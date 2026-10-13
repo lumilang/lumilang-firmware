@@ -57,6 +57,28 @@ board_io_touch_kind_t board_io_touch_kind(const char *controller);
 /* "GT911", "FT5x06", ...; "unknown" for UNKNOWN. */
 const char *board_io_touch_name(board_io_touch_kind_t kind);
 
+/* @req HW-67. An I2C IO expander a board drives its panel's reset, power, backlight or touch reset through. */
+typedef enum {
+    BOARD_IO_EXPANDER_NONE = 0,
+    BOARD_IO_EXPANDER_CH422G,    /* Waveshare ESP32-S3-Touch-LCD 4.3/5/7 */
+    BOARD_IO_EXPANDER_TCA9554,   /* also PCA9554(A) */
+    BOARD_IO_EXPANDER_XL9535,    /* TCA9535/PCA9535 register map, 16 pins */
+    BOARD_IO_EXPANDER_KIND_COUNT
+} board_io_expander_kind_t;
+
+/* The expander `chip` names, NONE for "" and NULL, KIND_COUNT for a chip with no driver here. */
+board_io_expander_kind_t board_io_expander_kind(const char *chip);
+
+/* What a board routes through its expander, in the order panel_config_t's expander_pins keeps them. */
+typedef enum {
+    BOARD_IO_EXPANDER_BACKLIGHT, BOARD_IO_EXPANDER_LCD_RESET, BOARD_IO_EXPANDER_LCD_POWER,
+    BOARD_IO_EXPANDER_TOUCH_RESET, BOARD_IO_EXPANDER_ROLE_COUNT
+} board_io_expander_role_t;
+
+/* @req HW-67. A bit per role that is active low, when a board says nothing: both resets, as every expander-driven
+ * panel and touch reset in Espressif's and Seeed's board support is; backlight and power active high. */
+#define BOARD_IO_EXPANDER_LOW_DEFAULT ((1 << BOARD_IO_EXPANDER_LCD_RESET) | (1 << BOARD_IO_EXPANDER_TOUCH_RESET))
+
 #define BOARD_IO_GT911_ADDRESS        0x5D   /* INT low while reset rises (Goodix GT911 datasheet) */
 #define BOARD_IO_GT911_ADDRESS_BACKUP 0x14   /* INT high while reset rises */
 

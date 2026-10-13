@@ -120,6 +120,9 @@ function nvsPanelcfg(line) {
     ...list('keys', 6, -1).map((v, i) => i32('k' + i, v)),   // @req HW-33 @req HW-42
     u8('rrst', on('rgbrst')), i32('rbb', int('bb', 0)),
     ...list('gap', 2, 0).map((v, i) => i32(['gapx', 'gapy'][i], v)),
+    [ns, 'exp', 'string', str('exp', 12, '')], i32('expa', 'expa' in f ? parseInt(f.expa) || 0 : 0),   // @req HW-67: 0x20 or 32
+    ...list('expbus', 2, -1).map((v, i) => i32(['exsda', 'exscl'][i], v)),
+    ...list('expio', 4, -1).map((v, i) => i32('x' + i, v)), i32('exlow', int('explow', 10)),
     [ns, 'src', 'string', 'page']];   // DEV-28: who wrote it
 }
 

@@ -152,6 +152,72 @@
   },
   {
    "type": "library",
+   "name": "esp_io_expander",
+   "scope": "required",
+   "group": "espressif",
+   "licenses": [
+    {
+     "expression": "Apache-2.0"
+    }
+   ],
+   "externalReferences": [
+    {
+     "type": "vcs",
+     "url": "https://github.com/espressif/esp-bsp"
+    }
+   ],
+   "bom-ref": "library:espressif/esp_io_expander"
+  },
+  {
+   "type": "library",
+   "name": "esp_io_expander_tca9554",
+   "scope": "required",
+   "group": "espressif",
+   "properties": [
+    {
+     "name": "idf-component-manager:constraint",
+     "value": "^2.0.3"
+    }
+   ],
+   "licenses": [
+    {
+     "expression": "Apache-2.0"
+    }
+   ],
+   "externalReferences": [
+    {
+     "type": "vcs",
+     "url": "https://github.com/espressif/esp-bsp"
+    }
+   ],
+   "bom-ref": "library:espressif/esp_io_expander_tca9554"
+  },
+  {
+   "type": "library",
+   "name": "esp_io_expander_tca95xx_16bit",
+   "scope": "required",
+   "group": "espressif",
+   "properties": [
+    {
+     "name": "idf-component-manager:constraint",
+     "value": "^2.0.2"
+    }
+   ],
+   "licenses": [
+    {
+     "expression": "Apache-2.0"
+    }
+   ],
+   "externalReferences": [
+    {
+     "type": "vcs",
+     "url": "https://github.com/espressif/esp-bsp"
+    }
+   ],
+   "bom-ref": "library:espressif/esp_io_expander_tca95xx_16bit"
+  },
+  {
+   "type": "library",
    "name": "esp_lcd_axs15231b",
    "scope": "required",
    "group": "espressif",

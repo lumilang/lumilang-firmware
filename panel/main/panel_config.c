@@ -15,6 +15,7 @@
 #include <math.h>
 
 #include "panel.h"
+#include "board_io.h"
 #include "epd_variant.h"
 
 /* Mid-range for the rectangular boards here (167, 165, 133). Stated as a
@@ -41,6 +42,8 @@ static void blank(panel_config_t *c)
     c->init_spi[0] = c->init_spi[1] = c->init_spi[2] = -1;
     c->touch_sda = c->touch_scl = c->touch_int = -1;
     memset(c->keys, -1, sizeof c->keys);
+    memset(c->expander_bus, -1, sizeof c->expander_bus);
+    memset(c->expander_pins, -1, sizeof c->expander_pins);
 }
 
 #if CONFIG_IDF_TARGET_ESP32P4
@@ -192,6 +195,21 @@ static void load_touch(nvs_handle_t h, panel_config_t *out)
     get_i32(h, "tmiso", &out->touch_miso, -1);
 }
 
+/* @req HW-67. An older configuration has none of these: no expander. */
+static void load_expander(nvs_handle_t h, panel_config_t *out)
+{
+    get_str(h, "exp", out->expander, sizeof(out->expander));
+    get_i32(h, "expa", &out->expander_address, 0);
+    get_i32(h, "exsda", &out->expander_bus[0], -1);
+    get_i32(h, "exscl", &out->expander_bus[1], -1);
+    for (int role = 0; role < 4; role++) {
+        char k[8];
+        snprintf(k, sizeof(k), "x%d", role);
+        get_i32(h, k, &out->expander_pins[role], -1);
+    }
+    get_i32(h, "exlow", &out->expander_low, BOARD_IO_EXPANDER_LOW_DEFAULT);
+}
+
 /* One namespace's configuration, as stored: ESP_ERR_NOT_FOUND for none,
  * ESP_ERR_INVALID_STATE for one with no id. No fallback, no checks. */
 static esp_err_t read_ns(const char *ns, panel_config_t *out)
@@ -248,6 +266,7 @@ static esp_err_t read_ns(const char *ns, panel_config_t *out)
     get_epd(h, out);
     get_str(h, "tctrl", out->touch_controller, sizeof(out->touch_controller));
     get_str(h, "src", out->src, sizeof(out->src));   /* @req DEV-28 */
+    load_expander(h, out);
     load_scan_timing(h, out);
     out->from_nvs = true;
     nvs_close(h);
@@ -405,6 +424,16 @@ static esp_err_t store_ns(const char *ns, const panel_config_t *c)
     put_i32(h, "rbb", c->rgb.bb_lines);
     put_i32(h, "gapx", c->gap_x);
     put_i32(h, "gapy", c->gap_y);
+    nvs_set_str(h, "exp", c->expander);               /* @req HW-67 */
+    put_i32(h, "expa", c->expander_address);
+    put_i32(h, "exsda", c->expander_bus[0]);
+    put_i32(h, "exscl", c->expander_bus[1]);
+    for (int i = 0; i < 4; i++) {
+        char k[8];
+        snprintf(k, sizeof(k), "x%d", i);
+        put_i32(h, k, c->expander_pins[i]);
+    }
+    put_i32(h, "exlow", c->expander_low);
     nvs_set_str(h, "src", c->src);                   /* @req DEV-28: last, so tools/nvsimage.js's order holds */
 
     err = nvs_commit(h);

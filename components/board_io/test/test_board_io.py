@@ -59,6 +59,12 @@ DRIVER = r"""
 int main(int count, char **words)
 {
     char line[256];
+    if (count > 2 && !strcmp(words[1], "expander")) {
+        board_io_expander_kind_t kind = board_io_expander_kind(words[2]);
+        printf("%s\n", kind == BOARD_IO_EXPANDER_CH422G ? "ch422g" : kind == BOARD_IO_EXPANDER_TCA9554 ? "tca9554"
+                      : kind == BOARD_IO_EXPANDER_XL9535 ? "xl9535" : kind == BOARD_IO_EXPANDER_NONE ? "none" : "refused");
+        return 0;
+    }
     if (count > 1 && !strcmp(words[1], "ids")) {
         for (int address = 0; address < 128; address++) {
             const board_io_chip_id_t *id = board_io_chip_id_for((uint8_t) address);
@@ -142,6 +148,41 @@ def panel_carried():
 
 def choose(program, carried, names):
     return classify(program, names, "choose", *carried)
+
+
+def check_expander(program):
+    """HW-67: chip names, and one io_expander block read the same by boardnvs (NVS) and mksite (setup line)."""
+    for chip, want in {"CH422G": "ch422g", "TCA9554": "tca9554", "PCA9554A": "tca9554", "XL9535": "xl9535",
+                       "": "none", "PCA9557": "refused", "AW9523": "refused"}.items():
+        got = subprocess.run([str(program), "expander", chip or " "], capture_output=True, text=True,
+                             check=True).stdout.strip()
+        check(got == want, f"expander {chip!r} is {got}, expected {want}")
+    sys.path.insert(0, str(ROOT / "tools"))
+    import boardgen
+    import mksite
+    import boardnvs
+    # The Waveshare ESP32-S3-Touch-LCD-4.3's wiring (Espressif's board header): TP_RST IO1, LCD_RST IO3, BL IO2, INT 4.
+    board = {"id": "expander-fixture", "mcu": {"chip": "ESP32-S3"},
+             "touch": {"controller": "GT911", "addr": "0x5D", "pins": {"sda": 8, "scl": 9, "int": 4, "rst": "none"}},
+             "io_expander": {"chip": "CH422G", "bus": "touch", "addr": "0x24", "backlight": 2, "lcd_reset": 3,
+                             "touch_reset": 1}}
+    check(boardgen.expander_of(board) == ("CH422G", 0x24, 8, 9, [2, 3, -1, 1], 0b1010),
+          f"both resets are active low by default; boardgen reads {boardgen.expander_of(board)}")
+    flat_touch = {"sda": 8, "scl": 9, "int": 4, "rst": "none", "controller": "GT911", "addr": "0x5D"}   # mksite flattens
+    line = mksite.expander_setup(board, flat_touch)
+    check(line == ["exp=CH422G", "expa=36", "expbus=8,9", "expio=2,3,-1,1", "explow=10", "tirq=4", "tadr=93"],
+          f"mksite writes {line}")
+    check(boardnvs.gt911_rows(board["touch"], board["touch"]["pins"], board) == [("tirq", "i32", 4), ("tadr", "i32", 0x5D)],
+          "boardnvs carries a GT911's INT beside an expander touch reset")
+    high = dict(board, io_expander=dict(board["io_expander"], active_high=["touch_reset"], active_low=["backlight"]))
+    check(boardgen.expander_of(high)[5] == 0b0011, f"active_high and active_low turn a role: {boardgen.expander_of(high)}")
+    check(mksite.expander_setup(high, flat_touch)[4] == "explow=3", "mksite applies the same rule")
+    for bad in ({"active_low": ["lcd_reset"], "active_high": ["lcd_reset"]}, {"active_low": ["reset"]}):
+        try:
+            boardgen.expander_of(dict(board, io_expander=dict(board["io_expander"], **bad)))
+            check(False, f"io_expander {bad} is ambiguous and must be refused")
+        except SystemExit:
+            pass
 
 
 def owned_boards():
@@ -259,6 +300,7 @@ def main():
         families = check_owned(program, boards)
         corpus = check_corpus(program)
         check_choice(program, boards, families, corpus)
+        check_expander(program)
         check_ids(program)
         check_tries(program)
         check_range(program)

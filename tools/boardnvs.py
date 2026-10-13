@@ -61,17 +61,28 @@ def rows(b):
             ("tctrl", "string", t.get("controller", "")),
             ("wmm", "i32", boardgen.mm(p.get("width_mm"))), ("hmm", "i32", boardgen.mm(p.get("height_mm"))),
             ("dmm", "i32", boardgen.mm(p.get("diagonal_mm"))), ("shape", "string", boardgen.shape_of(p.get("shape")))]
-    out += gt911_rows(t, tpins)
+    out += gt911_rows(t, tpins, b)
     keys = boardgen.key_gpios(b)   # @req HW-42: role-set order, as panel_config.c reads k0..k5
     out += [(f"k{i}", "i32", max(-1, keys[i]) if i < len(keys) else -1) for i in range(6)]
+    out += expander_rows(b)
     return out + {"rgb": rgb_rows}.get(bus, lambda _: [])(p)
 
 
-def gt911_rows(touch, touch_pins):
-    """@req HW-64. A GT911's INT and address, only beside its reset pin: the one case they select the
-    address (tools/mksite.py's setup line says the same)."""
-    paired = ("GT911" in str(touch.get("controller", "")).upper() and boardgen.pin(touch_pins.get("rst")) >= 0
-              and boardgen.pin(touch_pins.get("int")) >= 0)
+def expander_rows(b):
+    """@req HW-67. The io_expander's keys, as panel_config.c's load_expander() reads them; none without one."""
+    expander = boardgen.expander_of(b)
+    if not expander:
+        return []
+    chip, addr, sda, scl, pins, low = expander
+    return ([("exp", "string", chip), ("expa", "i32", addr), ("exsda", "i32", sda), ("exscl", "i32", scl)]
+            + [(f"x{i}", "i32", v) for i, v in enumerate(pins)] + [("exlow", "i32", low)])
+
+
+def gt911_rows(touch, touch_pins, board):
+    """@req HW-64. A GT911's INT and address, only beside its reset (a GPIO, or the io_expander's touch_reset,
+    HW-67): the one case they select the address (tools/mksite.py's setup line says the same)."""
+    reset = boardgen.pin(touch_pins.get("rst")) >= 0 or isinstance((board.get("io_expander") or {}).get("touch_reset"), int)
+    paired = "GT911" in str(touch.get("controller", "")).upper() and reset and boardgen.pin(touch_pins.get("int")) >= 0
     return [("tirq", "i32", boardgen.pin(touch_pins.get("int")) if paired else -1),
             ("tadr", "i32", int(str(touch.get("addr") or 0), 0) if paired else 0)]
 

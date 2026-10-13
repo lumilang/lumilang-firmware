@@ -148,6 +148,23 @@ const char *board_io_touch_name(board_io_touch_kind_t kind)
     return kind > 0 && kind < BOARD_IO_TOUCH_KIND_COUNT ? TOUCH_NAMES[kind] : TOUCH_NAMES[0];
 }
 
+board_io_expander_kind_t board_io_expander_kind(const char *chip)
+{
+    if (!chip || blank(chip)) {
+        return BOARD_IO_EXPANDER_NONE;
+    }
+    if (contains(chip, "ch422")) {
+        return BOARD_IO_EXPANDER_CH422G;
+    }
+    if (contains(chip, "9554")) {
+        return BOARD_IO_EXPANDER_TCA9554;
+    }
+    if (contains(chip, "9535")) {
+        return BOARD_IO_EXPANDER_XL9535;
+    }
+    return BOARD_IO_EXPANDER_KIND_COUNT;
+}
+
 void board_io_touch_tries(board_io_touch_kind_t named, uint16_t address, board_io_touch_try_t out[BOARD_IO_TOUCH_TRIES])
 {
     /* An unnamed (or SPI) controller starts at the FT5x06, the commonest; a named one at itself. */

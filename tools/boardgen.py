@@ -288,7 +288,39 @@ def i2c_parts(b):
               for p in b.get("peripherals") or [] if p.get("bus") or p.get("addr")]
     parts += [(f"io_expander of revision {r.get('id')}", e.get("bus"), e.get("addr"))
               for r in b.get("revisions") or [] for e in [r.get("io_expander")] if e]
-    return parts
+    e = b.get("io_expander")   # @req HW-67: the expander the panel drives
+    return parts + ([(f"io_expander {e.get('chip')}", e.get("bus"), e.get("addr"))] if e else [])
+
+
+# @req HW-67. What a board routes through its io_expander, in panel_config_t's expander_pins order.
+EXPANDER_ROLES = ("backlight", "lcd_reset", "lcd_power", "touch_reset")
+
+
+def expander_of(b):
+    """(chip, addr, sda, scl, pins, low mask) of the board's io_expander, or None. @req HW-67"""
+    e = b.get("io_expander")
+    if not e:
+        return None
+    sda, scl = check_i2c(b)[e["bus"]]
+    pins = [e[r] if isinstance(e.get(r), int) else -1 for r in EXPANDER_ROLES]
+    return str(e.get("chip", "")), int(str(e["addr"]), 0), sda, scl, pins, expander_low(e)
+
+
+# @req HW-67. Every expander-driven panel and touch reset in the vendors' board support is active low.
+EXPANDER_LOW_BY_DEFAULT = ("lcd_reset", "touch_reset")
+
+
+def expander_low(e):
+    """The active-low mask of an io_expander block: both resets low unless `active_high` lists them, backlight
+    and power high unless `active_low` does. A role in both lists, or a name that is no role, is refused, so a
+    panel is never held in reset by a polarity nobody stated. @req HW-67"""
+    low, high = set(e.get("active_low") or []), set(e.get("active_high") or [])
+    unknown = (low | high) - set(EXPANDER_ROLES)
+    if unknown or low & high:
+        raise SystemExit(f"io_expander: {sorted(unknown)} name no role ({', '.join(EXPANDER_ROLES)})" if unknown
+                         else f"io_expander: {sorted(low & high)} listed both active_low and active_high")
+    return sum(1 << i for i, r in enumerate(EXPANDER_ROLES)
+               if r in low or (r in EXPANDER_LOW_BY_DEFAULT and r not in high))
 
 
 def check_i2c(b):

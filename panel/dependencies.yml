@@ -45,6 +45,19 @@ components:
     license: Apache-2.0
     source: https://github.com/espressif/esp-iot-solution
     why: the AXS15231B's touch half, Guition JC3248W535 (HW-66), its QSPI display later; licence.txt read, Apache-2.0, 2026-10-12
+  espressif/esp_io_expander_tca9554:
+    license: Apache-2.0
+    source: https://github.com/espressif/esp-bsp
+    why: TCA9554/PCA9554 IO expander (HW-67); license.txt read, Apache-2.0, 2026-10-12
+  espressif/esp_io_expander_tca95xx_16bit:
+    license: Apache-2.0
+    source: https://github.com/espressif/esp-bsp
+    why: the TCA9535 register map the XL9535 expander shares (HW-67); license.txt read, Apache-2.0, 2026-10-12
+  espressif/esp_io_expander:
+    license: Apache-2.0
+    source: https://github.com/espressif/esp-bsp
+    why: the interface the TCA9554 and TCA95xx expander drivers implement (HW-67)
+    via: [espressif/esp_io_expander_tca9554, espressif/esp_io_expander_tca95xx_16bit]
   espressif/esp_lcd_touch:
     license: Apache-2.0
     source: https://github.com/espressif/esp-bsp
@@ -65,8 +78,8 @@ components:
   espressif/cmake_utilities:
     license: Apache-2.0
     source: https://github.com/espressif/esp-iot-solution
-    why: build helpers esp_lcd_ek79007 requires; nothing of it is linked
-    via: [espressif/esp_lcd_ek79007]
+    why: build helpers esp_lcd_ek79007 and esp_lcd_axs15231b require; nothing of it is linked
+    via: [espressif/esp_lcd_ek79007, espressif/esp_lcd_axs15231b]
     ships: false
   espressif/esp_lcd_qemu_rgb:
     license: Apache-2.0

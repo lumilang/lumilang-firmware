@@ -33,6 +33,7 @@
 #include "board_fp.h"
 #include "bfp_qr.h"
 #include "panel.h"
+#include "board_io.h"
 #include "board_io_st7701.h"
 #include "setup_pins.h"
 #include "store_url.h"
@@ -315,6 +316,10 @@ static const setup_field_t FIELDS[] = {
     FLD("gap", F_LIST, gap_x, 2),        /* @req HW-4: gap_x, gap_y are adjacent; absent is 0 */
     FLD("ispi", F_LIST, init_spi, 3),    /* @req HW-31: cs,sck,sda of the 3-wire init bus */
     FLD("keys", F_LIST, keys, 6),        /* @req HW-33 @req HW-42: key GPIOs in role-set order */
+    STR("exp", expander), FLD("expa", F_INT, expander_address, 1),   /* @req HW-67: chip, 7-bit address */
+    FLD("expbus", F_LIST, expander_bus, 2),   /* sda, scl */
+    FLD("expio", F_LIST, expander_pins, 4),   /* backlight, lcd reset, lcd power, touch reset; -1 none */
+    FLD("explow", F_INT, expander_low, 1),    /* bit per role: active low; absent, both resets */
 };
 _Static_assert(offsetof(panel_config_t, gap_y) == offsetof(panel_config_t, gap_x) + sizeof(int), "gap= writes gap_x, gap_y as a pair");
 #define NFIELDS (sizeof(FIELDS) / sizeof(FIELDS[0]))
@@ -336,6 +341,7 @@ static void setup_defaults(panel_config_t *c)
     strlcpy(c->controller, "unknown", sizeof(c->controller));
     c->bus = PANEL_BUS_I80;
     c->touch_sda = c->touch_scl = c->touch_rst = c->touch_int = c->touch_cs = c->touch_miso = -1;
+    c->expander_low = BOARD_IO_EXPANDER_LOW_DEFAULT;   /* @req HW-67: resets active low unless explow= says */
     for (size_t i = 0; i < NFIELDS; i++) {
         if (FIELDS[i].kind == F_LIST) {
             for (int j = 0; j < FIELDS[i].n; j++) {
@@ -464,6 +470,23 @@ static bool rgb_refused(const panel_config_t *c)
  * there is somebody to tell: a configuration failing them would be stored,
  * rejected at the next boot and replaced by the fallback. `nsig` is -1 when
  * the line left sig as stored. */
+/* What a line names beyond its pin map that the next boot could not use: an expander with no bus,
+ * a tri-colour choice with no variant, a DSI panel with no timing or link. */
+static bool parts_refused(const panel_config_t *c)
+{
+    if (c->expander[0] && (c->expander_bus[0] < 0 || c->expander_bus[1] < 0)) {   /* @req HW-67 */
+        emit("{\"t\":\"setup\",\"stored\":false,\"err\":\"an io expander with no bus\","
+             "\"note\":\"exp= names the chip; expbus=sda,scl says where it is.\"}");
+        return true;
+    }
+    if (!strcmp(c->epd, "tricolour") && strcmp(c->epd_opt, "bwr") && strcmp(c->epd_opt, "bwy")) {
+        emit("{\"t\":\"setup\",\"stored\":false,\"err\":\"epd=tricolour on a board that declares no variant\","
+             "\"note\":\"the board file's epdopt=bwr or bwy comes first.\"}");
+        return true;
+    }
+    return false;
+}
+
 static bool config_refused(const panel_config_t *c, int nsig)
 {
     /* An rgb map fills five of the seven signal slots, so the count is per bus. */
@@ -481,9 +504,7 @@ static bool config_refused(const panel_config_t *c, int nsig)
              c->width, c->height, c->sig[0], nsig, need_sig);
         return true;
     }
-    if (!strcmp(c->epd, "tricolour") && strcmp(c->epd_opt, "bwr") && strcmp(c->epd_opt, "bwy")) {
-        emit("{\"t\":\"setup\",\"stored\":false,\"err\":\"epd=tricolour on a board that declares no variant\","
-             "\"note\":\"the board file's epdopt=bwr or bwy comes first.\"}");
+    if (parts_refused(c)) {
         return true;
     }
     if (c->bus != PANEL_BUS_SPI && c->data_width <= 0) {
@@ -506,10 +527,12 @@ static int pins_of(const panel_config_t *c, int *out)
     out[n++] = c->touch_scl;
     out[n++] = c->touch_rst;
     out[n++] = c->touch_int;
+    out[n++] = c->expander_bus[0];   /* @req HW-67 */
+    out[n++] = c->expander_bus[1];
     return n;
 }
 
-#define PINS_MAX 31
+#define PINS_MAX 33
 
 /* The chip's own flash and PSRAM pins, on every path; over MQTT also a strap
  * the stored configuration (`was`, NULL: none) did not already drive.

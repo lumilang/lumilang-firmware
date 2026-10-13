@@ -157,6 +157,12 @@ board_io_touch_kind_t board_io_touch_open_any(i2c_master_bus_handle_t bus, board
     for (size_t attempt = 0; attempt < BOARD_IO_TOUCH_TRIES; attempt++) {
         board_io_touch_t one = *config;
         one.address = tries[attempt].address;
+        uint16_t address = one.address ? one.address : (uint16_t) io_config_for(tries[attempt].kind).dev_addr;
+        if (config->avoid_address && address == config->avoid_address) {   /* a write there drives another part */
+            ESP_LOGW(TAG, "%s not tried: 0x%02x belongs to another part on this bus",
+                     board_io_touch_name(tries[attempt].kind), address);
+            continue;
+        }
         one.clock_hz = tries[attempt].kind == BOARD_IO_TOUCH_GT911 ? gt911_hz : 0;
         /* @req HW-64. INT only beside a reset it can latch an address for; neither again after the first. */
         one.reset_gpio = tries[attempt].reset ? config->reset_gpio : -1;

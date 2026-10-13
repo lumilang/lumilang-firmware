@@ -38,6 +38,8 @@ uint64_t panel_lumip_owned(const panel_config_t *c)
     own(&m, c->touch_sda);
     own(&m, c->touch_scl);
     own(&m, c->touch_rst);
+    own(&m, c->expander_bus[0]);   /* @req HW-67 */
+    own(&m, c->expander_bus[1]);
     for (const board_hold_t *h = BOARD_HOLDS; h->board; h++) {
         if (!strcmp(h->board, c->id)) {
             own(&m, h->gpio);

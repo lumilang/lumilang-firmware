@@ -18,3 +18,6 @@ dependencies:
     version: "^2.0.2"
     rules:
       - if: "target in [esp32p4]"
+  # @req HW-67 - IO expanders: TCA9554 and the TCA9535 map the XL9535 shares (Apache-2.0); the CH422G is board_io's own.
+  espressif/esp_io_expander_tca9554: "^2.0.3"
+  espressif/esp_io_expander_tca95xx_16bit: "^2.0.2"

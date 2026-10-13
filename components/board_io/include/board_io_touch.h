@@ -17,6 +17,7 @@ typedef struct {
     uint16_t address;                      /* 0: the controller's default */
     uint32_t clock_hz;                     /* 0: the controller's default */
     int      timeout_ms;                   /* 0: the IO driver's default */
+    uint16_t avoid_address;                /* @req HW-67: another part decodes it (a CH422G's 0x38); 0 none */
     void    *driver_data;                  /* the driver's own config (a GT911's address); NULL: none */
 } board_io_touch_t;
 

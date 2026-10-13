@@ -19,6 +19,7 @@
 #include "epd_panel.h"
 #include "board_hold.h"
 #include "board_io_display.h"
+#include "board_io_expander.h"
 #include "board_io_i2c.h"
 #include "board_io_touch.h"
 #include "panel_env.h"
@@ -60,13 +61,85 @@ static uint32_t now_ms(void)
     return (uint32_t) (esp_timer_get_time() / 1000);
 }
 
+/* @req HW-67. The board's IO expander, when its panel's backlight, reset or power sit behind one. */
+static board_io_expander_handle_t s_expander;
+
+/* `role` driven to its active level when `on`, else the other; false when the board routes it through no expander. */
+static bool expander_role(board_io_expander_role_t role, bool on)
+{
+    int pin = s_cfg.expander_pins[role];
+    if (!s_expander || pin < 0) {
+        return false;
+    }
+    bool low = s_cfg.expander_low & (1 << role);
+    esp_err_t err = board_io_expander_set(s_expander, pin, low ? !on : on);
+    if (err != ESP_OK) {
+        ESP_LOGW(TAG, "expander pin %d (role %d) refused (%s)", pin, (int) role, esp_err_to_name(err));
+    }
+    return true;
+}
+
 void panel_display_backlight(bool on)
 {
+    if (expander_role(BOARD_IO_EXPANDER_BACKLIGHT, on)) {
+        return;
+    }
     int pin = s_cfg.sig[panel_backlight_slot(s_cfg.bus)];
     if (pin < 0) {
         return;
     }
     gpio_set_level(pin, s_cfg.backlight_active_low ? !on : on);
+}
+
+/* @req HW-67 @req HW-64. The panel and touch resets pulsed through the expander. A GT911 behind it latches its
+ * address from INT as reset rises, so INT is driven for the board's address (low 0x5D, high 0x14) from 10 ms before
+ * reset until 200 ms after, then let go - Espressif's ESP32_Display_Panel board headers for the Waveshare 4.3/7 and
+ * the CrowPanel 7.0 do the same. Reset is held 100 ms. */
+static void expander_resets(const panel_config_t *c)
+{
+    int irq = c->expander_pins[BOARD_IO_EXPANDER_TOUCH_RESET] >= 0 ? c->touch_int : -1;
+    if (irq >= 0) {
+        gpio_config_t g = {.pin_bit_mask = 1ULL << irq, .mode = GPIO_MODE_OUTPUT};
+        gpio_config(&g);
+        gpio_set_level(irq, c->touch_addr == BOARD_IO_GT911_ADDRESS_BACKUP);
+        vTaskDelay(pdMS_TO_TICKS(10));
+    }
+    bool resets = expander_role(BOARD_IO_EXPANDER_LCD_RESET, true) | expander_role(BOARD_IO_EXPANDER_TOUCH_RESET, true);
+    if (resets) {
+        vTaskDelay(pdMS_TO_TICKS(100));
+        expander_role(BOARD_IO_EXPANDER_LCD_RESET, false);
+        expander_role(BOARD_IO_EXPANDER_TOUCH_RESET, false);
+        vTaskDelay(pdMS_TO_TICKS(200));
+    }
+    if (irq >= 0) {
+        gpio_set_direction(irq, GPIO_MODE_INPUT);
+    }
+}
+
+/* @req HW-67. Opens the expander a board names, powers the panel, waits 50 ms, and pulses the panel's and the
+ * touch controller's resets through it. An expander chip with no driver here is refused, said. */
+static esp_err_t expander_start(const panel_config_t *c)
+{
+    if (!c->expander[0]) {
+        return ESP_OK;
+    }
+    board_io_expander_kind_t kind = board_io_expander_kind(c->expander);
+    i2c_master_bus_handle_t bus = board_io_i2c_bus(c->expander_bus[0], c->expander_bus[1]);
+    esp_err_t err = kind == BOARD_IO_EXPANDER_KIND_COUNT ? ESP_ERR_NOT_SUPPORTED
+                    : bus ? board_io_expander_open(bus, kind, (uint8_t) c->expander_address, &s_expander)
+                          : ESP_ERR_INVALID_STATE;
+    if (err != ESP_OK) {
+        ESP_LOGE(TAG, "io expander %s at 0x%02x on sda %d scl %d: %s - the panel behind it cannot be driven",
+                 c->expander, c->expander_address, c->expander_bus[0], c->expander_bus[1], esp_err_to_name(err));
+        return err;
+    }
+    expander_role(BOARD_IO_EXPANDER_BACKLIGHT, false);
+    if (expander_role(BOARD_IO_EXPANDER_LCD_POWER, true)) {
+        vTaskDelay(pdMS_TO_TICKS(50));   /* the supply settles before reset moves (Seeed reTerminal D1001 BSP) */
+    }
+    expander_resets(c);
+    ESP_LOGW(TAG, "io expander %s at 0x%02x: unverified on glass", c->expander, c->expander_address);
+    return ESP_OK;
 }
 
 /* -------------------------------------------------------- the instrument ---
@@ -1434,6 +1507,9 @@ static void open_touch(const panel_config_t *c)
         .interrupt_gpio = c->touch_int >= 0 ? c->touch_int : -1,   /* @req HW-64: picks a GT911's address */
         .address = (uint16_t) c->touch_addr,
         .timeout_ms = BOARD_IO_I2C_TIMEOUT_MS,
+        /* @req HW-67. A CH422G on the touch bus takes FT5x06 writes as its own output register. */
+        .avoid_address = s_expander && c->expander_bus[0] == c->touch_sda && c->expander_bus[1] == c->touch_scl
+                             ? board_io_expander_claims(board_io_expander_kind(c->expander)) : 0,
     };
     /* boards/waveshare-p4-7b.yml measured its GT911 at 400 kHz. */
     uint32_t gt911_hz = strcmp(c->id, WS_P4_7B) ? 0 : 400000;
@@ -1508,6 +1584,19 @@ static esp_err_t start_lcd(const panel_config_t *c, int span)
     return ESP_OK;
 }
 
+/* The expander's rails (HW-67), then the backlight pin driven dark until there is something to show. */
+static esp_err_t rails_up(const panel_config_t *c)
+{
+    ESP_RETURN_ON_ERROR(expander_start(c), TAG, "the io expander");
+    int bl = c->sig[panel_backlight_slot(c->bus)];
+    if (bl >= 0) {
+        gpio_config_t g = {.pin_bit_mask = 1ULL << bl, .mode = GPIO_MODE_OUTPUT};
+        gpio_config(&g);
+        panel_display_backlight(false);
+    }
+    return ESP_OK;
+}
+
 esp_err_t panel_display_start(const panel_config_t *c)
 {
     s_cfg = *c;
@@ -1563,11 +1652,9 @@ esp_err_t panel_display_start(const panel_config_t *c)
      * board did not state one. */
     LUMILANG_SCREEN_SET(shape, panel_shape(c));
 
-    int bl = c->sig[panel_backlight_slot(c->bus)];
-    if (bl >= 0) {
-        gpio_config_t g = {.pin_bit_mask = 1ULL << bl, .mode = GPIO_MODE_OUTPUT};
-        gpio_config(&g);
-        panel_display_backlight(false);     /* dark until there is something */
+    esp_err_t rails = rails_up(c);
+    if (rails != ESP_OK) {
+        return rails;
     }
 
     if (c->bus == PANEL_BUS_RGB) {
