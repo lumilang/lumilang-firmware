@@ -35,13 +35,13 @@ def check(ok, what):
 
 def candidates(text):
     """Parse PROBE_CANDIDATES rows: id, aliases, controller, bus, w, h, sig,
-    data, dw, init_spi, rot*3"""
+    data, dw, init_spi, rot*3, power_enable"""
     body = text.split("PROBE_CANDIDATES[] = {", 1)[1].split("\n};", 1)[0]
     rows = []
     for line in body.splitlines():
         m = re.match(r'\s*\{(".*?"), (".*?"), (".*?"), (\w+), (-?\d+), (-?\d+), '
                      r'\{([^}]*)\}, \{([^}]*)\}, (\d+), \{([^}]*)\}, '
-                     r'(\w+), (\w+), (\w+)\},', line)
+                     r'(\w+), (\w+), (\w+), \{(-?\d+), (-?\d+)\}\},', line)
         if m:
             rows.append({
                 "id": m.group(1).strip('"'),
@@ -54,6 +54,7 @@ def candidates(text):
                 "swap_xy": m.group(11) == "true",
                 "mirror_x": m.group(12) == "true",
                 "mirror_y": m.group(13) == "true",
+                "power_enable": (int(m.group(14)), int(m.group(15))),   # @req HW-78
             })
     return rows
 

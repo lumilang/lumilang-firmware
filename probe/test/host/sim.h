@@ -37,6 +37,7 @@ typedef enum {
     PR_OUTPUT_LOW,      /* another chip's output idling low (e-paper BUSY) */
     PR_LED,             /* an LED to ground on the board, not the screen */
     PR_BUS_FLOAT,       /* a panel input that reads free (the 2026-09-14 RGB board) */
+    PR_DEAD,            /* on a switched-off supply rail: a clamp into a dead net (HW-79) */
 } pin_role_t;
 
 typedef enum { GEO_BAND = 0, GEO_LIT_BLANK } geo_fault_t;
@@ -96,6 +97,9 @@ typedef struct {
     bool uart_bridge;         /* UART0 input is seen, so 19/20 are usable */
     bool no_driver;           /* a controller this build has no init for */
     bool size_assumed;        /* the map states no size; 240x320 assumed */
+    /* @req HW-79: a supply the panel and touch hang off, switched from a GPIO;
+     * off, the touch lines read dead, no I2C answers, no lamp, no controller */
+    int rail_pin, rail_level;
 } truth_t;
 
 extern truth_t T;
@@ -103,6 +107,7 @@ extern truth_t T;
 void world_reset(const truth_t *t);
 bool world_ctrl_has_driver(const char *controller);
 pin_role_t world_role(int gpio);
+bool world_rail_on(void);
 bool world_has_adc(int gpio);
 
 /* ---- the scene: what a person looking at the glass can see --------------- */

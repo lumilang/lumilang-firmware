@@ -424,6 +424,7 @@ int calib(int argc, char **argv);
 int one(int argc, char **argv);
 int check(int argc, char **argv);
 int coverage(int argc, char **argv);
+int console_mode(int argc, char **argv);
 
 int main(int argc, char **argv)
 {
@@ -434,8 +435,9 @@ int main(int argc, char **argv)
     if (argc >= 2 && !strcmp(argv[1], "calib")) return calib(argc - 2, argv + 2);
     if (argc >= 2 && !strcmp(argv[1], "check")) return check(argc - 2, argv + 2);
     if (argc >= 2 && !strcmp(argv[1], "coverage")) return coverage(argc - 2, argv + 2);
+    if (argc >= 2 && !strcmp(argv[1], "console")) return console_mode(argc - 2, argv + 2);
     fprintf(stderr, "usage: backtest selftest | one ISSUE TRUTH MUTANT [MODE K] |"
                     " wave1 [--owned] [--fallible] REPORT | calib TSV |"
-                    " coverage [--owned] [-j N] OUT.tsv\n");
+                    " coverage [--owned] [-j N] OUT.tsv | console TRUTH NEEDLES CMD...\n");
     return 2;
 }

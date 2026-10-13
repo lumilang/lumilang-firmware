@@ -17,7 +17,7 @@ REPORT  := ../backtest-report.md
 
 FW_SRC  := $(MAIN)/flow.c $(MAIN)/discover.c $(MAIN)/refine.c $(MAIN)/logic.c \
            $(MAIN)/handoff.c $(MAIN)/display.c $(MAIN)/pins.c $(MAIN)/console.c \
-           $(MAIN)/probe_main.c $(BFP)/bfp_core.c $(BFP)/bfp_adc.c $(BFP)/bfp_pin.c \
+           $(MAIN)/probe_main.c $(MAIN)/rail.c $(BFP)/bfp_core.c $(BFP)/bfp_adc.c $(BFP)/bfp_pin.c \
            $(addprefix $(BOARD_IO)/,board_io_select.c board_io_st7701.c board_io_bus.c board_io_panel.c board_io_touch.c \
              board_io_orient.c)
 SIM_SRC := sim_rtos.c simhw.c world.c simop.c tables.c truths.c mutants.c \
@@ -39,13 +39,13 @@ SIM_OBJ := $(patsubst %.c,$(BUILD)/sim/%.o,$(SIM_SRC))
 
 all: $(BUILD)/backtest
 
-$(BUILD)/fw/%.o: $(MAIN)/%.c shim_tables.h idf/idf_all.h | $(BUILD)/fw
+$(BUILD)/fw/%.o: $(MAIN)/%.c $(wildcard $(MAIN)/*.inc $(MAIN)/*.h) shim_tables.h idf/idf_all.h | $(BUILD)/fw
 	$(CC) $(FW_FLAGS) -c $< -o $@
 $(BUILD)/fw/%.o: $(BOARD_IO)/%.c | $(BUILD)/fw
 	$(CC) $(FW_FLAGS) -c $< -o $@
 $(BUILD)/fw/%.o: $(BFP)/%.c | $(BUILD)/fw
 	$(CC) $(FW_FLAGS) -c $< -o $@
-$(BUILD)/sim/%.o: %.c sim.h backtest.h simop.h idf/idf_all.h | $(BUILD)/sim
+$(BUILD)/sim/%.o: %.c sim.h backtest.h simop.h idf/idf_all.h $(MAIN)/board_profiles.h | $(BUILD)/sim
 	$(CC) $(SIM_FLAGS) -c $< -o $@
 $(BUILD)/fw $(BUILD)/sim:
 	mkdir -p $@
@@ -61,6 +61,8 @@ backtest: $(BUILD)/backtest
 	$(BUILD)/backtest calib $(BUILD)/frames.tsv $(BUILD)/report-calibration.txt
 	$(BUILD)/backtest wave1 --owned $(BUILD)/report-owned.md
 	$(BUILD)/backtest check findings.tsv
+	$(BUILD)/backtest console t_display_s3_rail_hypothesis '"t":"rail","gpio":15,"level":1,"source":"asked","drove":true,"changed":[16,17,18]|"t":"i2c","sda":18,"scl":17,"addr":"0x15"' "rail 15" "rail hold 15" "i2c 18 17" "rail release"
+	$(BUILD)/backtest console t_display_s3_rail_hypothesis '"t":"rail","gpio":12,"level":1,"source":"asked","drove":true,"changed":[]' "rail 12"
 
 # Minutes: every corpus truth and the fallible operator on the owned boards.
 # This is what writes probe/test/backtest-report.md.

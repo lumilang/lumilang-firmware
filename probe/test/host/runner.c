@@ -3,6 +3,7 @@
 #include <stdlib.h>
 #include <string.h>
 #include <time.h>
+#include <unistd.h>
 
 #include "backtest.h"
 #include "board_profiles.h"
@@ -31,6 +32,9 @@ bool truth_by_id(const char *id, truth_t *out)
             *out = s_owned[i];
             return true;
         }
+    }
+    if (truth_rail_board(id, out)) {
+        return true;
     }
     const probe_candidate_t *c = rom_candidate(id);
     return c && truth_from_candidate(c, PR_BL_GATE, out);
@@ -168,6 +172,74 @@ int selftest(void)
     return fails ? 1 : 0;
 }
 
+/* Every `|`-separated needle is in `text`; each one missing is printed. */
+static bool needles_in(const char *text, const char *id, const char *needles)
+{
+    bool everything = true;
+    for (const char *at = needles; *at; at += strcspn(at, "|"), at += (*at == '|')) {
+        char needle[256];
+        snprintf(needle, sizeof needle, "%.*s", (int) strcspn(at, "|"), at);
+        if (!strstr(text, needle)) {
+            printf("  %-4s transcript lacks %s\n", id, needle);
+            everything = false;
+        }
+    }
+    return everything;
+}
+
+/* A findings row's needles against the transcript its run kept. */
+static bool needles_found(const run_spec_t *planned, const char *id, const char *needles)
+{
+    if (!planned->keep_transcript) {
+        return true;
+    }
+    static char text[512 * 1024];
+    FILE *file = fopen(planned->transcript_path, "r");
+    size_t length = file ? fread(text, 1, sizeof text - 1, file) : 0;
+    if (file) fclose(file);
+    remove(planned->transcript_path);
+    text[length] = '\0';
+    return needles_in(text, id, needles);
+}
+
+/* console TRUTH NEEDLES CMD... - console commands against a truth, in this
+ * process; every `|`-separated needle must be in the transcript. @req HW-79 */
+int console_mode(int argc, char **argv)
+{
+    run_spec_t planned;
+    result_t outcome;
+    memset(&planned, 0, sizeof planned);
+    planned.op.k = -1;
+    if (argc < 3 || !truth_by_id(argv[0], &planned.truth) || !run_setup(&planned, &outcome)) {
+        fprintf(stderr, "console TRUTH NEEDLES CMD...\n");
+        return 2;
+    }
+    for (int command = 2; command < argc; command++) {
+        probe_console_dispatch(argv[command], NULL);
+    }
+    bool ok = needles_in(op_transcript(), argv[0], argv[1]);
+    printf("console %s: %s\n", argv[0], ok ? "ok" : "FAILED");
+    return ok ? 0 : 1;
+}
+
+/* One findings row (id, issue, truth, mutant, mode, k, outcome[, needles]) as a run; false, said, when it names
+ * a truth or mutant there is none of. */
+static bool row_run(char **fields, int field_count, run_spec_t *planned)
+{
+    memset(planned, 0, sizeof *planned);
+    planned->mutant = mutant_by(atoi(fields[1]), fields[3]);
+    if (!truth_by_id(fields[2], &planned->truth) || !planned->mutant) {
+        printf("  %s: no truth %s or no mutant %s\n", fields[0], fields[2], fields[3]);
+        return false;
+    }
+    planned->arg = planned->mutant->arg;
+    planned->op.mode = mode_of(fields[4], &planned->op);
+    planned->op.k = planned->op.mode == OP_TRUTHFUL ? -1 : atoi(fields[5]);
+    planned->keep_transcript = field_count >= 8 && fields[7][0];
+    snprintf(planned->transcript_path, sizeof planned->transcript_path, "/tmp/backtest-check-%d.jsonl", (int) getpid());
+    return true;
+}
+
 /* check FINDINGS.tsv: every finding's reproducer still shows it. A finding a
  * fix removes fails here on purpose - move it to the fixed list then. */
 int check(int argc, char **argv)
@@ -194,27 +266,14 @@ int check(int argc, char **argv)
             if (p) *p++ = '\0';
         }
         if (nf < 7) continue;
-        /* id, issue, truth, mutant, mode, k, expected outcome */
         run_spec_t spec;
-        memset(&spec, 0, sizeof spec);
-        if (!truth_by_id(fl[2], &spec.truth)) {
-            printf("  %s: no truth %s\n", fl[0], fl[2]);
+        if (!row_run(fl, nf, &spec)) {
             bad++;
             continue;
         }
-        spec.mutant = mutant_by(atoi(fl[1]), fl[3]);
-        if (!spec.mutant) {
-            printf("  %s: no mutant %s\n", fl[0], fl[3]);
-            bad++;
-            continue;
-        }
-        spec.arg = spec.mutant->arg;
-        spec.op.mode = mode_of(fl[4], &spec.op);
-        spec.op.k = atoi(fl[5]);
-        if (spec.op.mode == OP_TRUTHFUL) spec.op.k = -1;
         result_t r;
         run_one(&spec, &r);
-        bool ok = !strcmp(outcome_name(r.outcome), fl[6]);
+        bool ok = !strcmp(outcome_name(r.outcome), fl[6]) && needles_found(&spec, fl[0], nf >= 8 ? fl[7] : "");
         printf("  %-4s %-28s %s/%s %s@%s: %s%s\n", fl[0], fl[2], fl[1], fl[3], fl[4], fl[5],
                outcome_name(r.outcome), ok ? "" : "   <- the finding no longer reproduces");
         n++;

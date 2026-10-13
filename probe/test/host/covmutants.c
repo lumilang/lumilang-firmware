@@ -252,7 +252,23 @@ bool cov_applies(const mutant_t *m, const truth_t *t)
     return false;
 }
 
+/* @req HW-78. The corpus field the re-harvest will state: the prior map names the truth's switched rail. */
+static bool m_power_enable(truth_t *t, int arg, char *why, size_t n)   // namecheck: ok the mutant signature every entry here shares
+{
+    (void) arg;
+    probe_candidate_t *candidate = mutant_prior(t);
+    if (t->rail_pin < 0 || !candidate) {
+        snprintf(why, n, "the truth has no switched rail, or no prior map");
+        return false;
+    }
+    candidate->power_enable[0] = (int8_t) t->rail_pin;
+    candidate->power_enable[1] = (int8_t) t->rail_level;
+    snprintf(why, n, "%s names GPIO %d as its power enable", candidate->id, t->rail_pin);
+    return true;
+}
+
 const mutant_t COV_MUTANTS[] = {
+    {7, "corpus_power_enable", "backlight", "spi+i80", m_power_enable, 0},
     {7, "bgr_flip", "colour", "spi+i80", m_bgr, 0},
     {7, "invert_flip", "colour", "spi+i80", m_invert, 0},
     {7, "mirror_x", "geometry", "any", m_mirror, 1},

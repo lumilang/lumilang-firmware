@@ -618,6 +618,7 @@ static const char *HELP[] = {
     "boards            the board table generated from boards/*.yml",
     "i2c               scan every safe candidate pin pair",
     "i2c <sda> <scl>   scan one named bus",
+    "rail [gpio [high|low]]   drive each candidate (or one pin) weakly and report which other pins idle differently; rail hold <gpio> [high|low] | rail release",
     "gpio <n> <0|1>    drive a pin, refusing if something else already is",
     "gpio force <n> <l> drive it anyway - you are asserting nothing else does",
     "panel [board]     light the panel up and ask what appeared",
@@ -773,6 +774,7 @@ static void c_findrst(char *a)   { (void) a; probe_find_reset(); }
 static void c_bus(char *a)       { (void) a; probe_diagnose_bus(); }
 static void c_refine(char *a)    { (void) a; probe_refine(); }
 static void c_fingerprint(char *a) { probe_fingerprint(a); }   /* @req HW-34 */
+static void c_rail(char *a)      { probe_rail_command(a); }   /* @req HW-79 */   // namecheck: ok PLAIN's handler shape
 
 static const struct {
     const char *name;
@@ -780,7 +782,7 @@ static const struct {
 } PLAIN[] = {
     {"run", c_run}, {"discover", c_discover}, {"identify", c_identify}, {"board", c_board},
     {"efuse", c_efuse}, {"boards", c_boards}, {"findtouch", c_findtouch}, {"rescue", c_rescue},
-    {"findrst", c_findrst}, {"bus", c_bus}, {"refine", c_refine}, {"fingerprint", c_fingerprint},
+    {"findrst", c_findrst}, {"bus", c_bus}, {"refine", c_refine}, {"fingerprint", c_fingerprint}, {"rail", c_rail},
 };
 
 static bool plain_command(const char *cmd, char *arg)

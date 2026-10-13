@@ -86,6 +86,15 @@ const char *pl_panel_class_name(pl_panel_class_t declared);
  * mirror rule, is at the definition. @req HW-4 */
 bool pl_panel_class_excludes(pl_panel_class_t declared, pl_bus_t bus);
 
+/* One pin's idle level as the rail measurement reads it: digital level under the
+ * internal pull-up and under the pull-down, -1 when the pin is not watched. */
+typedef struct { signed char up, down; } pl_idle_t;
+
+/* Watched pins other than `driven` that read the same in both baselines and
+ * differently in `now`, as a bit mask. @req HW-79 */
+unsigned long long pl_idle_changed(const pl_idle_t *base, const pl_idle_t *again,   // namecheck: ok pl_ is logic.c's prefix
+                                   const pl_idle_t *now, int driven);
+
 /* One step of the halving search.
  *
  * Given the current bounds and whether the driven half responded, produce the
@@ -126,6 +135,9 @@ bool pl_json_escape_fits(size_t n, const char *src);
  * Truncates rather than overruns and always NUL-terminates; returns how many
  * were written, so a caller can notice it lost some. */
 int pl_join_ints(char *out, size_t n, const int *v, int count);
+
+/* The same, for the set bits of a pin mask, lowest first. */
+int pl_join_bits(char *out, size_t capacity, unsigned long long bits);   // namecheck: ok pl_ is logic.c's prefix
 
 int pl_unusable_pins(const int *pins, int n, unsigned long long reserved,
                      int *out, int max);

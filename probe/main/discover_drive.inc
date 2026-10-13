@@ -46,7 +46,7 @@ static void announce_pull(const char *what, const int *up, int n_up,
  * in one vTaskDelay let the stop time out while the task was still alive, and
  * the next blink_start() then refuses, which is a question asked about
  * nothing. */
-#define BLINK_HALF_MS  400
+#define BLINK_HALF_MS  500   /* 1 Hz: a faint IPS glow needs time to be seen. @req HW-76 */
 #define BLINK_TICK_MS   20
 /* Generous, because it is only ever spent when something has actually gone
  * wrong: the ordinary stop returns inside one tick. */

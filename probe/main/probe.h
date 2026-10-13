@@ -93,6 +93,11 @@ void probe_report_boards(void);            /* the generated board table */
  * are unusable on this chip. */
 int probe_scan_i2c(void);                  /* every safe candidate pair */
 int probe_scan_i2c_pins(int sda, int scl); /* one named bus */
+/* The switched supply rail this run holds on: never observed, pulled or released again. @req HW-79 */
+void probe_rail_hold(int gpio);
+int probe_rail_held(void);
+/* rail [GPIO [high|low]] | rail hold GPIO [high|low] | rail release - rail.c. @req HW-79 */
+void probe_rail_command(char *words);
 /* Same, but also reports which addresses answered, for callers that want to
  * go on and talk to them. */
 int probe_scan_i2c_pins_collect(int sda, int scl, uint8_t *out, int max);
@@ -173,6 +178,8 @@ bool probe_backlight_known(void);
  * counted off, and what probe_backlight_retry() refuses on. @req HW-4 */
 bool probe_backlight_settled(void);
 void probe_backlight_set_lampless(bool lampless);
+/* Lit, and no pin turns it off: settled with no pin to hold. @req HW-76 */
+void probe_backlight_set_always_on(const char *why);
 bool probe_backlight_retry(const char *reason, int hint);
 
 /* The lamp this run has proved, and the level that lights it.

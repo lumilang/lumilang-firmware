@@ -125,6 +125,17 @@ bool pl_json_escape_fits(size_t n, const char *src)
     return true;
 }
 
+int pl_join_bits(char *out, size_t capacity, unsigned long long bits)   // namecheck: ok pl_ is logic.c's prefix
+{
+    int pins[64], count = 0;
+    for (int bit = 0; bit < 64; bit++) {
+        if (bits >> bit & 1ULL) {
+            pins[count++] = bit;
+        }
+    }
+    return pl_join_ints(out, capacity, pins, count);
+}
+
 int pl_join_ints(char *out, size_t n, const int *v, int count)
 {
     if (!out || n == 0) {
@@ -369,6 +380,21 @@ bool pl_panel_class_excludes(pl_panel_class_t declared, pl_bus_t bus)
      * of 155 and cost a take-back this filter does not have. */
     return declared == PL_PANEL_EPAPER
         && (bus == PL_BUS_I80 || bus == PL_BUS_RGB);
+}
+
+unsigned long long pl_idle_changed(const pl_idle_t *base, const pl_idle_t *again,   // namecheck: ok pl_ is logic.c's prefix
+                                   const pl_idle_t *now, int driven)
+{
+    unsigned long long mask = 0;
+    for (int pin = 0; pin < 49; pin++) {
+        bool stable = base[pin].up >= 0 && base[pin].up == again[pin].up
+                      && base[pin].down == again[pin].down;
+        if (pin != driven && stable && now[pin].up >= 0
+            && (now[pin].up != base[pin].up || now[pin].down != base[pin].down)) {
+            mask |= 1ULL << pin;
+        }
+    }
+    return mask;
 }
 
 bool pl_inventory_decides(int claimed_pins)

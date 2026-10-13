@@ -1,6 +1,6 @@
 # Each wave-1 finding's reproducer and the outcome it shows today (backtest check).
 # A fix that removes a finding fails this on purpose: update the line with the fix.
-# id	issue	truth	mutant	operator	k	outcome
+# id	issue	truth	mutant	operator	k	outcome	[transcript needles, | separated]
 # operator: truthful | wrong | again | timeout | stale | pick:VALUE (question k answered VALUE,
 # "(timeout)" for none). Issue 7 is covmutants.c; A* are answer-coverage findings.
 F1	3	dlc35010r	bl_wrong_pin	truthful	0	corrected
@@ -28,6 +28,14 @@ A2	7	dis03024h	swap_xy	truthful	0	confidently-wrong
 A3	7	dlc35010r	swap_xy	truthful	0	confidently-wrong
 A4	1	dlc35010r	baseline	pick:right	11	confidently-wrong
 A4	7	m5dial	gap_x+20	truthful	0	reported-not-corrected
-A5	3	esp-box-lite	baseline	truthful	0	reported-not-corrected
+# A5 reads corrected since the blink went to 1 Hz (HW-76): the look lands in the lit phase. The gap it names, no
+# answer for a lit but blank screen, is unchanged (coverage-recommendations.txt).
+A5	3	esp-box-lite	baseline	truthful	0	corrected
 A6	6	esp32_8048s070	pclk_freq1	pick:(timeout)	55	reported-not-corrected
 A7	7	m5dial	invert_flip	truthful	0	confidently-wrong
+# R1: a hypothesis for the 2026-10-13 transcript's board (HW-78/HW-79): a T-Display-S3 whose panel hangs off GPIO 15.
+# Baseline: the corpus states no power enable yet (the re-harvest owns that), so no map draws, as on origin/main.
+# corpus_power_enable supplies that field: the map, tried with GPIO 15 held, draws. Neither is corrected: no flow finds
+# the touch bus behind the rail, and the panel does not hold GPIO 15 after the handoff.
+R1	1	t_display_s3_rail_hypothesis	baseline	truthful	0	reported-not-corrected
+R1	7	t_display_s3_rail_hypothesis	corpus_power_enable	truthful	0	reported-not-corrected	"t":"holding","pins":[15],"level":1,"ma":5,"why":"power enable"|"t":"verdict","found":"lilygo_t_display_s3"

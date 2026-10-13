@@ -26,6 +26,7 @@ static void blank(truth_t *t)
     t->pclk_max = 20 * 1000 * 1000;
     t->box_size = "";
     t->chip = PL_CHIP_S3;
+    t->rail_pin = -1;
 }
 
 /* Two off-map pins carrying a divider and a rail-like reading, chosen by
@@ -292,6 +293,30 @@ int truths_owned(truth_t *out, int max)
     add_off_map(&t);
     if (n < max) out[n++] = t;
     return n;
+}
+
+/* @req HW-79. A hypothesis, not the measured board: the 2026-10-13 transcript's board
+ * modelled as a LilyGO T-Display-S3 Touch whose LCD and CST816 hang off GPIO 15
+ * (LilyGO README; arduino-esp32 variant LCD_POWER_ON). The transcript itself is
+ * mixed evidence for this (38-48 read held high); the owner has not confirmed the board. */
+bool truth_rail_board(const char *id, truth_t *truth)
+{
+    const probe_candidate_t *candidate = rom_candidate("lilygo_t_display_s3");
+    if (strcmp(id, "t_display_s3_rail_hypothesis") || !candidate || !truth_from_candidate(candidate, PR_BL_GATE, truth)) {
+        return false;
+    }
+    truth->id = id;
+    truth->source = "a hypothesis for the 2026-10-13 transcript's board: corpus pins, LilyGO's pin_config.h";
+    truth->rail_pin = 15;
+    truth->rail_level = 1;
+    truth->diag_mm = 48;
+    truth->t_sda = 18; truth->t_scl = 17; truth->t_int = 16; truth->t_addr = 0x15; truth->t_chip = "CST816";
+    truth->has_touch = true;
+    truth->uart_bridge = false;
+    truth->n_extra = 0;
+    truth->extra[truth->n_extra].gpio = 15;           /* the switch's gate behind a pull-down: 'pulled', as measured */
+    truth->extra[truth->n_extra++].role = PR_BL_GATE;
+    return true;
 }
 
 const char *truths_skipped_owned(void)

@@ -1069,6 +1069,12 @@ remain are the ones with no instrument on the other side.
   pull is never *assumed* to have moved what it was applied to. Where it may
   not have, the same question is asked again with a line driven.
 - **Hand pins back.** A tool that mutates pins must be able to undo it.
+- **A held supply is nobody else's to touch.** `rail hold <gpio>` (HW-79) keeps a
+  supply enable driven, and the pin then reads as reserved: no observation,
+  pull, decay sweep or map reconfigures it, because doing so switches the panel
+  off mid-run. `rail <gpio>` only measures: driven at 5 mA, every other pin
+  re-read under both pulls, released, re-read; which pin is an enable is the
+  server's call from the corpus, since passive readings do not single it out.
 
 ---
 

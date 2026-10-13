@@ -446,8 +446,31 @@ static esp_err_t new_panel_for(const char *controller, probe_bus_t bus, int rese
     }
 }
 
+/* @req HW-78. A candidate map's power enable: the bring-up of `s_power_for` drives it, the next teardown lets it go. */
+static const probe_board_t *s_power_for;
+static int s_power_want[2] = {-1, -1};
+static int s_power_driven = -1;
+
+static void power_enable_apply(const probe_board_t *board)
+{
+    int pin = s_power_want[0], level = s_power_want[1] < 0 ? 1 : s_power_want[1];
+    if (board != s_power_for || pin < 0 || probe_pin_never_drive(pin) || !probe_drive_checked(pin, level)) {
+        return;
+    }
+    s_power_driven = pin;
+    probe_emitf("{\"t\":\"holding\",\"pins\":[%d],\"level\":%d,\"ma\":5,\"why\":\"power enable\","
+                "\"msg\":\"%s names GPIO %d as its panel supply switch, so it is held %s while this map is up\"}",
+                pin, level, board->id, pin, level ? "high" : "low");
+    vTaskDelay(pdMS_TO_TICKS(50));   /* the switched rail's soft start */
+}
+
 void probe_panel_down(void)
 {
+    if (s_power_driven >= 0) {
+        probe_release_one(s_power_driven);
+        probe_emitf("{\"t\":\"released\",\"what\":\"power enable\",\"pins\":[%d]}", s_power_driven);
+        s_power_driven = -1;
+    }
     /* Hand the backlight back as an input rather than leaving it driven; a
      * probe that mutates pins has to be able to undo it.
      *
@@ -934,10 +957,10 @@ static bool i80_panel_up(const probe_board_t *b)
 bool probe_panel_up(const probe_board_t *b)
 {
     probe_panel_down();
-
     if (bring_up_refused(b)) {
         return false;
     }
+    power_enable_apply(b);
 
     /* Whatever happens next, these are the pins this run is about to drive -
      * which is the field "the backlight just came on" looks in. Recorded here
@@ -1740,6 +1763,9 @@ bool probe_panel_up_candidate(const probe_candidate_t *c)
         return false;
     }
     memset(&s_scratch, 0, sizeof(s_scratch));
+    s_power_for = &s_scratch;
+    s_power_want[0] = c->power_enable[0];
+    s_power_want[1] = c->power_enable[1];
     s_scratch.id = c->id;
     s_scratch.name = c->aliases;
     s_scratch.controller = c->controller;

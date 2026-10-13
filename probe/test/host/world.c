@@ -126,6 +126,19 @@ pin_role_t world_role(int gpio)
     return (gpio >= 0 && gpio < 64) ? s_role[gpio] : PR_FREE;
 }
 
+bool world_rail_on(void)
+{
+    int pin = T.rail_pin;
+    return pin < 0 || (g_gpio.mode[pin] != GM_INPUT && g_gpio.out[pin] == T.rail_level);
+}
+
+/* A pin's role as the rail stands now: the touch lines hang off the rail. */
+static pin_role_t role_now(int gpio)
+{
+    bool on_rail = gpio == T.t_sda || gpio == T.t_scl || gpio == T.t_int;
+    return (T.rail_pin >= 0 && on_rail && !world_rail_on()) ? PR_DEAD : s_role[gpio];
+}
+
 /* ---- pads ------------------------------------------------------------------ */
 bool world_has_adc(int g)
 {
@@ -145,10 +158,29 @@ bool world_has_adc(int g)
 /* The role model's readings, as (mv under the pull-down, mv under the
  * pull-up). -1 is the role model's own "not measured", turned into what a
  * pad with an ADC would read from its digital level. */
+/* Readings for roles the role model does not carry, each as measured. */
+static const struct { pin_role_t role; int down_millivolts, up_millivolts; } MEASURED[] = {
+    /* the 4848's GT911 bus: sda 19 read held_high/3100 (4848s040-purple-and-2mm-reported.jsonl) */
+    {PR_I2C, 3000, 3100}, {PR_OUTPUT, 3100, 3100}, {PR_OUTPUT_LOW, 0, 0},
+    /* ttgo-t4-led-not-backlight.jsonl: GPIO 2, the module LED, analog/0 with mv_up 2241 */
+    {PR_LED, 0, 2241},
+    /* esp32-4827s043-band-ranking.jsonl: RGB colour lines free with mv_up 0-32, not ROLE_BUS's 12/2669 */
+    {PR_BUS_FLOAT, 1, 32},
+    /* the 2026-10-13 transcript: GPIO 17/18 analog 44/1450 */
+    {PR_DEAD, 44, 1450},
+};
+
 static void role_mv(pin_role_t r, int *dn, int *up)
 {
     const char *st;
     int mv = -1, mv_up = -1;
+    for (size_t entry = 0; entry < sizeof MEASURED / sizeof MEASURED[0]; entry++) {
+        if (MEASURED[entry].role == r) {
+            *dn = MEASURED[entry].down_millivolts;
+            *up = MEASURED[entry].up_millivolts;
+            return;
+        }
+    }
     switch (r) {
     case PR_BUS:        model_reads(ROLE_BUS, &st, &mv, &mv_up); break;
     case PR_CS:         model_reads(ROLE_CS, &st, &mv, &mv_up); break;
@@ -158,19 +190,6 @@ static void role_mv(pin_role_t r, int *dn, int *up)
     case PR_DIVIDER:    model_reads(ROLE_DIVIDER, &st, &mv, &mv_up); break;
     case PR_RAIL:
     case PR_PULLUP:     model_reads(ROLE_RAIL, &st, &mv, &mv_up); break;
-    /* Not in the role model; measured on the 4848's GT911 bus (sda 19 read
-     * held_high/3100 in 4848s040-purple-and-2mm-reported.jsonl). */
-    case PR_I2C:        mv = 3000; mv_up = 3100; break;
-    case PR_OUTPUT:     mv = 3100; mv_up = 3100; break;
-    case PR_OUTPUT_LOW: mv = 0; mv_up = 0; break;
-    /* MEASURED: ttgo-t4-led-not-backlight.jsonl, GPIO 2 (the module LED)
-     * read analog/0 with mv_up 2241. */
-    case PR_LED:        mv = 0; mv_up = 2241; break;
-    /* MEASURED: esp32-4827s043-band-ranking.jsonl, the RGB colour lines read
-     * free with mv_up 0-32 (e.g. GPIO 1: 1/32) - not the i80 board's damped
-     * 12/2669 the role model carries as ROLE_BUS. */
-    case PR_BUS_FLOAT:  mv = 1; mv_up = 32; break;
-    case PR_FREE:
     default:            model_reads(ROLE_UNCONNECTED, &st, &mv, &mv_up); break;
     }
     *dn = mv;
@@ -181,7 +200,9 @@ static void role_mv(pin_role_t r, int *dn, int *up)
 static int input_level(int g)
 {
     int pull = g_gpio.pull[g];
-    switch (s_role[g]) {
+    switch (role_now(g)) {
+    case PR_DEAD:
+        return pull == GP_UP;           /* "up":1 in the same record */
     case PR_CS:
     case PR_BL_PINNED:
     case PR_OUTPUT_LOW:
@@ -198,7 +219,7 @@ static int input_level(int g)
         return pull == GP_UP;           /* digital_up 1 in the same record */
     default: {
         int dn, up;
-        role_mv(s_role[g], &dn, &up);
+        role_mv(role_now(g), &dn, &up);
         if (pull == GP_UP) {
             return up < 0 ? 1 : up > 1650;
         }
@@ -219,7 +240,7 @@ int world_pad_level(int g)
         if (s_role[g] == PR_RAIL) {
             return 1;
         }
-        if (s_role[g] == PR_OUTPUT || s_role[g] == PR_OUTPUT_LOW) {
+        if (role_now(g) == PR_OUTPUT || role_now(g) == PR_OUTPUT_LOW) {
             return input_level(g);
         }
         return want;
@@ -239,7 +260,7 @@ int world_pad_mv(int g)
         return world_pad_level(g) ? 3100 : 0;
     }
     int dn, up;
-    role_mv(s_role[g], &dn, &up);
+    role_mv(role_now(g), &dn, &up);
     int v = (g_gpio.pull[g] == GP_UP) ? up : dn;
     if (v < 0) {
         v = input_level(g) ? 3100 : 0;
@@ -278,7 +299,7 @@ void world_note_drive(int g, int level, bool peripheral)
     if (g < 0 || g > 48) {
         return;
     }
-    pin_role_t r = s_role[g];
+    pin_role_t r = role_now(g);   // namecheck: ok world_note_drive's own name, one changed call
     bool push_pull = peripheral || g_gpio.mode[g] == GM_OUTPUT;
     if (push_pull && (r == PR_RAIL || r == PR_OUTPUT || r == PR_OUTPUT_LOW)) {
         int held = (r == PR_OUTPUT_LOW) ? 0 : 1;
@@ -428,9 +449,9 @@ static void snap_lcd(void)
 void world_lcd_started(void)
 {
     if (g_lcd.bus == BUS_SPI) {
-        g_lcd.ctrl_ok = spi_ctrl_ok();
+        g_lcd.ctrl_ok = spi_ctrl_ok() && world_rail_on();
     } else if (g_lcd.bus == BUS_I80) {
-        g_lcd.ctrl_ok = i80_ctrl_ok();
+        g_lcd.ctrl_ok = i80_ctrl_ok() && world_rail_on();
     }
     snap_lcd();
 }
@@ -441,7 +462,7 @@ void world_lcd_changed(void) { snap_lcd(); }
 /* ---- the lamp --------------------------------------------------------------- */
 static bool lamp_lit(void)
 {
-    if (T.epaper) {
+    if (T.epaper || !world_rail_on()) {
         return false;
     }
     int p = T.bl_pin;
@@ -732,7 +753,7 @@ bool world_i2c_answers(int sda, int scl, int addr, bool *timeout)
     if (*timeout) {
         return false;
     }
-    return T.t_sda >= 0 && sda == T.t_sda && scl == T.t_scl && addr == T.t_addr;
+    return T.t_sda >= 0 && sda == T.t_sda && scl == T.t_scl && addr == T.t_addr && world_rail_on();
 }
 
 bool world_touching(void) { return s_touching; }

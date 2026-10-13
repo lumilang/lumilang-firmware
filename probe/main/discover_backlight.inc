@@ -25,8 +25,8 @@ enum { BL_BLINKING = 0, BL_NOTHING = 1, BL_STEADY_ON = 2,
  * to GPIO2 - the onboard LED on most classic ESP32 modules - because
  * "something blinked" was true and there was no way to say it was not the
  * screen. Naming it here costs one clause and no extra button. */
-static const char BL_BLINK_Q[] =
-    "Watch the SCREEN - not any LED on the board. Is it blinking?";
+static const char BLINK_QUESTION[] =   /* @req HW-76: IPS glass shows a lamp as a faint glow */
+    "Watch the SCREEN, not an LED, shaded or at an angle - a faint grey glow counts. Is it blinking, about once a second?";
 
 /* No question was put, because nothing was being driven to ask about. */
 #define BL_NOT_DRIVEN (-10)
@@ -49,11 +49,11 @@ static int bl_drive_and_ask(const char *id, const int *pins, int n, int level)
         if (!blink_start(pins, n, level)) {
             return BL_NOT_DRIVEN;
         }
-        int a = probe_ask(id, BL_BLINK_Q, PROBE_UI_BUTTONS, BL_CHANGED, 5,
+        int answer = probe_ask(id, BLINK_QUESTION, PROBE_UI_BUTTONS, BL_CHANGED, 5,
                           120000);
         blink_stop();
-        if (a != BL_AGAIN) {
-            return a;
+        if (answer != BL_AGAIN) {
+            return answer;
         }
     }
     return BL_STOPPED;          /* asked to be shown again BL_SHOW_MAX times */

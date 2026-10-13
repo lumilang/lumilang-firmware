@@ -105,6 +105,7 @@ static const struct { int sda, scl; } I2C_CANDIDATES[] = {
     {19, 45},   /* ESP32-4848S040 4.0" - GT911 */
     {11, 12},   /* M5Stack Dial - FT3267 */
     {7, 8},     /* Waveshare P4 7B - GT911 */
+    {18, 17},   /* LilyGO T-Display-S3 - CST816 (arduino-esp32 variant: SDA 18, SCL 17) */
     /* Common on other cheap panels. */
     {21, 22}, {17, 18}, {15, 16}, {33, 32}, {19, 18}, {4, 5},
     {13, 14}, {25, 26}, {26, 27}, {8, 9},        /* 8/9 are safe on S3 only */
@@ -199,11 +200,27 @@ pl_chip_t probe_chip_kind(void)
     return PL_CHIP_S2_S3;
 }
 
+/* The supply rail this run switched on and holds (HW-79), or -1. */
+static int s_rail_gpio = -1;
+
+void probe_rail_hold(int gpio)
+{
+    s_rail_gpio = gpio;
+}
+
+int probe_rail_held(void)
+{
+    return s_rail_gpio;
+}
+
 bool probe_pin_is_dangerous(int gpio)
 {
     /* The rule itself is in logic.c, where it can be asked about a board that
      * is not on the desk. This reads the two facts it needs from the silicon
      * and hands them over. */
+    if (gpio >= 0 && gpio == s_rail_gpio) {
+        return true;    /* @req HW-79: a reconfigure here powers the panel down */
+    }
     unsigned pkg = 0;
 #if CONFIG_IDF_TARGET_ESP32
     pkg = esp_efuse_get_pkg_ver();

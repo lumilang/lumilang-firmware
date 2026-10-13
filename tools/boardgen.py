@@ -90,13 +90,21 @@ def controller_of(panel):
 
 
 def candidate_row(cid, aliases, controller, bus, w, h, sig, data, dw,
-                  init, rot):
+                  init, rotation_flags, power=(PIN_UNKNOWN, PIN_UNKNOWN)):
     """One PROBE_CANDIDATES row. Both callers build the same struct from
     differently shaped sources, so the literal lives here once."""
-    return "    {%s, %s, %s, %s, %d, %d, {%s}, {%s}, %d, {%s}, %s}," % (
+    return "    {%s, %s, %s, %s, %d, %d, {%s}, {%s}, %d, {%s}, %s, {%d, %d}}," % (
         c_str(cid), c_str(aliases), c_str(controller), bus, w, h,
         ", ".join(str(v) for v in sig), ", ".join(str(v) for v in data), dw,
-        init, ", ".join("true" if r else "false" for r in rot))
+        init, ", ".join("true" if flag else "false" for flag in rotation_flags), *power)
+
+
+LEVELS = {"high": 1, "low": 0}
+
+
+def native_power_enables(entry):
+    """A reference entry's power enables that are GPIOs, as (pin, level); level -1 where no source says. @req HW-78"""
+    return [(enable["pin"], LEVELS.get(enable.get("level"), -1)) for enable in entry.get("power_enable") or []]
 
 
 def init_spi(pins):
@@ -510,6 +518,35 @@ def board_row(a, b):
     a("    },")
 
 
+def first_power_enable(entry):
+    """The candidate's power_enable slot: its first native one, or none."""
+    return (native_power_enables(entry) or [(PIN_UNKNOWN, PIN_UNKNOWN)])[0]
+
+
+def power_enables_table(emit, corpus_path):
+    """PROBE_POWER_ENABLES: every distinct native power enable, most boards first - the rail measurement's first candidates. @req HW-79"""
+    seen = {}
+    corpus = yaml.safe_load(corpus_path.read_text()) if corpus_path.exists() else {}
+    for entry in (corpus or {}).get("boards", []):
+        for enable in native_power_enables(entry):
+            row = seen.setdefault(enable, [0, set()])
+            row[0] += 1
+            row[1].add(entry.get("mcu") or "unknown")
+    emit("")
+    emit("/* Native power enables named by the reference set, most boards first. @req HW-79 */")
+    emit("typedef struct { int8_t pin, level; uint8_t boards; const char *mcus; } probe_power_enable_t;")
+    emit("")
+    emit("static const probe_power_enable_t PROBE_POWER_ENABLES[] = {")
+    for (pin_number, level), (boards, chip_names) in sorted(seen.items(), key=lambda item: (-item[1][0], item[0])):
+        emit("    {%d, %d, %d, %s}," % (pin_number, level, boards, c_str("/".join(sorted(chip_names)))))
+    if not seen:
+        emit("    {-1, -1, 0, \"\"},   /* C has no empty initialiser list; the count below is 0 */")
+    emit("};")
+    emit("")
+    emit("#define PROBE_POWER_ENABLE_COUNT %d" % len(seen))
+    return len(seen)
+
+
 def main():
     boards = []
     keys = []
@@ -823,14 +860,13 @@ def main():
     a(" * bus out of ~30 usable GPIOs is 3e21 possibilities. */")
     a("typedef struct probe_candidate_s {")
     a("    const char *id, *aliases, *controller;")
-    a("    uint8_t bus;")
-    a("    int16_t width, height;")
+    a("    uint8_t bus;\n    int16_t width, height;")
     a("    int8_t sig[8];      /* same layout as probe_board_t */")
-    a("    int8_t data[16];")
-    a("    uint8_t data_width;")
+    a("    int8_t data[16];\n    uint8_t data_width;")
     a("    /* cs, sck, mosi of the controller's 3-wire init bus. @req HW-24 */")
     a("    int8_t init_spi[3];")
     a("    bool swap_xy, mirror_x, mirror_y;")
+    a("    int8_t power_enable[2];   /* pin, level (1 high, 0 low, -1 unsourced); pin -1: none. @req HW-78 */")
     a("} probe_candidate_t;")
     a("")
     a("static const probe_candidate_t PROBE_CANDIDATES[] = {")
@@ -898,11 +934,12 @@ def main():
                 {"spi": "BUS_SPI", "i80": "BUS_I80", "rgb": "BUS_RGB"}[bus],
                 panel.get("width") or 0, panel.get("height") or 0, sig,
                 (data + [PIN_UNKNOWN] * 16)[:16], len(data), init_spi(pn),
-                [False, False, False]))
+                [False, False, False], first_power_enable(rb)))
             ncand += 1
     a("};")
     a("")
     a("#define PROBE_CANDIDATE_COUNT %d" % ncand)
+    power_count = power_enables_table(a, ref_path)
     a("#define PROBE_BOARD_SAMPLE   %d" % (len(boards) + n_ref))
     text = "\n".join(L) + "\n"
 
@@ -913,7 +950,7 @@ def main():
     write_all(((OUT, text), *extra))
     print(f"wrote {OUT.relative_to(ROOT)} — {len(boards)} boards, {len(keys)} answer keys, "
           f"{n_ref} reference wirings, {rows} frequency rows, "
-          f"{ncand} candidate pin maps")
+          f"{ncand} candidate pin maps, {power_count} power enables")
     return 0
 
 
