@@ -285,6 +285,42 @@ static void test_number_parse(void)
     passed();
 }
 
+#define MODES ",\"options\":[\"off\",{\"value\":\"heat\",\"label\":\"Heat\"},{\"value\":\"cool\",\"label\":\"Cool\"}]"
+
+static void test_select(void)
+{
+    start("a select shows its value's label, lists its options, and a picked one reports its value (UI-109)");
+    s_texts = 0;
+    render(FIELD("select", MODES ",\"value\":{\"$\":\"m\"}"), "{\"m\":\"heat\"}", &rep);
+    snprintf(got, sizeof got, "shows '%s'", shown());
+    expect("the label of the server's value", !strcmp(shown(), "Heat"));
+    open_keys();
+    snprintf(got, sizeof got, "%d keys", keyboard_keys());
+    expect("one key per option", keyboard_keys() == 3);
+    key(LUMILANG_KEY_ACT, 1);                        /* the ring's first key: off */
+    snprintf(got, sizeof got, "%d text(s) '%s', keyboard %d, shows '%s'", s_texts, s_text, lumilang_keyboard_open(), shown());
+    expect("the value reported once as text, the list closed", s_texts == 1 && !strcmp(s_text, "off") && !lumilang_keyboard_open()
+           && !strcmp(shown(), "off"));
+    lumilang_patch("{\"m\":\"cool\"}", &rep);
+    snprintf(got, sizeof got, "shows '%s'", shown());
+    expect("the server's next value shows", !strcmp(shown(), "Cool"));
+    lumilang_patch("{\"m\":\"auto\"}", &rep);
+    snprintf(got, sizeof got, "shows '%s'", shown());
+    expect("a value no option has shows nothing chosen", !strcmp(shown(), ""));
+    passed();
+}
+
+static void test_segmented(void)
+{
+    start("a segmented field picks in place, with no list, and reports at once (UI-109)");
+    s_texts = 0;
+    render(FIELD("segmented", MODES ",\"value\":\"heat\""), NULL, &rep);
+    lvmock_fire(by_id(lv_screen_active(), "f"), LV_EVENT_CLICKED);   /* no pointer: a key's act takes the next one */
+    snprintf(got, sizeof got, "%d text(s) '%s', keyboard %d, shows '%s'", s_texts, s_text, lumilang_keyboard_open(), shown());
+    expect("cool reported, no keyboard", s_texts == 1 && !strcmp(s_text, "cool") && !lumilang_keyboard_open() && !strcmp(shown(), "Cool"));
+    passed();
+}
+
 #define LAYERED(dismiss) \
     "{\"lumilang\":1,\"id\":\"t\",\"root\":{\"type\":\"col\",\"children\":[{\"type\":\"input\",\"id\":\"f\",\"on\":{\"submit\":\"f.set\"}}]}," \
     "\"layers\":[{\"id\":\"ask\",\"anchor\":\"center\",\"dismiss\":\"" dismiss "\",\"on\":{\"dismiss\":{\"emit\":\"ask.close\"}}," \
@@ -360,4 +396,4 @@ static void setup(void)
 }
 
 RUN_ALL(setup, test_back, test_repeat, test_text, test_pin, test_password, test_language, test_compact, test_rebuild, test_submit_set,
-        test_number, test_number_parse)
+        test_number, test_number_parse, test_select, test_segmented)
