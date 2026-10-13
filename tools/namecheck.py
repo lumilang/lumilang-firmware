@@ -12,12 +12,15 @@
 Root `CLAUDE.md`, "Names are whole words". A declared name (function,
 variable, parameter, field, macro, class; C, Python, JavaScript) is split at
 `_` and camelCase boundaries; every part must be a word of `name-words.txt`
-(English the repo's own prose uses), an entry of `name-vocabulary.txt`
+(English the repo's own prose uses) or of `name-english.txt` (the common core of
+SCOWL/ESDB, 4+ letters, minus ABBREVIATION_LIKE, the words this tree uses as shortenings), an entry of `name-vocabulary.txt`
 (accepted acronyms, a reason each), or a plain inflection, prefix form or
 two-word compound of those. Loop variables are names too (`pin_index`,
 `row`); only `_` is bare. A trailing
 `# namecheck: ok <reason>` (`//` in C and JS) excepts one line; every use is
-counted and printed.
+counted and printed. A line the diff adds whose text it removes elsewhere (code
+moved between or within files) is not judged. `check` reports one diagnostic per file and name (the first
+line, with how many more declarations it covers).
 
 A name over its word limit (locals and parameters 3, fields and file scope 4,
 functions, macros and classes 6, tests 12) is flagged too. Only the declaration
@@ -45,6 +48,18 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parent.parent
 WORD_FILE = ROOT / "tools" / "name-words.txt"
 VOCABULARY_FILE = ROOT / "tools" / "name-vocabulary.txt"
+ENGLISH_FILE = ROOT / "tools" / "name-english.txt"
+# English words that name-english.txt carries but that this tree uses mostly as shortenings
+# (counted over declared names), so the baseline must not excuse them; each with what it shortens.
+ABBREVIATION_LIKE = {
+    "sock": "socket (29)",
+    "prop": "property (26)", "arch": "architecture (10)", "sect": "section (3)",
+    "thresh": "threshold", "equip": "equipment", "transact": "transaction",
+    "temp": "temperature or temporary", "spec": "specification (140)", "conn": "connection",
+    "auth": "authentication", "repo": "repository", "init": "initialise",
+    "config": "configuration", "sync": "synchronise", "stat": "statistics or status",
+    "prof": "profile", "exec": "execute", "trig": "trigger or trigonometry",
+}
 
 # commentcheck.py's SKIP plus what is not ours: stub headers that mimic ESP-IDF.
 SKIP = (
@@ -65,8 +80,10 @@ TEST_CALLABLE_LIMIT = 12
 MAX_DIAGNOSTICS = 50
 # One switch: False prints findings and exits 0 (advisory); True fails the build on a finding.
 ENFORCING = False
-# A chip or protocol part number: letters, then 3+ digits (xpt2046, sha256, dis03024h).
-PART_NUMBER = re.compile(r"[a-z]{2,5}\d{3,}[a-z]?")
+# A chip or protocol part number, one chunk: letters and 3+ digits (xpt2046, sha256, dis03024h);
+# letters, 1-4 digits, one letter, up to 3 digits (gc9a01, chsc6x, sht3x, esp32c3); a board code
+# of 3-4 digits, 1-2 letters, 2-3 digits (4848s040). `pass2`, `s3` and `abc` stay words to judge.
+PART_NUMBER = re.compile(r"[a-z]{2,5}\d{3,}[a-z]?|[a-z]{2,5}\d{1,4}[a-z]\d{0,3}|\d{3,4}[a-z]{1,2}\d{2,3}[a-z]?")
 
 
 class CannotRun(Exception):
@@ -86,11 +103,16 @@ def read_vocabulary(path):
     return entries
 
 
+def read_words(path):
+    """The words of a one-per-line file, `#` lines skipped."""
+    lines = (line.strip() for line in path.read_text().splitlines())
+    return {word for word in lines if word and not word.startswith("#")}
+
+
 class WordList:
     def __init__(self, words=None, vocabulary=None):
         if words is None:
-            lines = (line.strip() for line in WORD_FILE.read_text().splitlines())
-            words = {word for word in lines if word and not word.startswith("#")}
+            words = read_words(WORD_FILE) | (read_words(ENGLISH_FILE) - set(ABBREVIATION_LIKE))
         self.words = words
         self.vocabulary = read_vocabulary(VOCABULARY_FILE) if vocabulary is None else vocabulary
         self.terms = {term for term in self.vocabulary if not term.startswith("=")}
@@ -412,17 +434,43 @@ def merge_base(reference):
     raise CannotRun("no merge base: neither origin/main nor main resolves (give --base REF)")
 
 
-def added_lines(base):
-    """{path: set(line numbers)} of lines the working tree adds to `base`."""
-    added, path = {}, None
-    for line in git("diff", "-U0", "--no-color", "--diff-filter=ACMR", base).splitlines():
-        if line.startswith("+++ "):
+def parse_diff(text):
+    """({path: {line number: stripped text}} added, Counter of stripped removed texts)."""
+    added, removed, path, number, header = {}, collections.Counter(), None, 0, True
+    for line in text.splitlines():
+        if line.startswith("diff --git"):
+            header = True
+        elif header and line.startswith("+++ "):
             path = line[6:] if line.startswith("+++ b/") else None
-        elif line.startswith("@@") and path:
-            hunk = re.match(r"@@ -\S+ \+(\d+)(?:,(\d+))? @@", line)
-            start, count = int(hunk.group(1)), int(hunk.group(2) or 1)
-            added.setdefault(path, set()).update(range(start, start + count))
-    return added
+        elif line.startswith("@@"):
+            header = False
+            hunk = re.match(r"@@ -\S+ \+(\d+)(?:,\d+)? @@", line)
+            number = int(hunk.group(1)) if hunk else 0
+        elif header:
+            continue
+        elif line.startswith("+") and path:
+            added.setdefault(path, {})[number] = line[1:].strip()
+            number += 1
+        elif line.startswith("-"):
+            removed[line[1:].strip()] += 1
+    return added, removed
+
+
+def added_lines(base):
+    """{path: set(line numbers)} the working tree adds to `base`, minus moved lines.
+
+    A line whose stripped text is also removed elsewhere in the same diff (a block moved
+    between files or within one) is not introduced, so it is not judged. The match is on
+    identical text, one removed line excusing one added line; an edited line is still judged."""
+    added, removed = parse_diff(git("diff", "-U0", "--no-color", base))  # deleted files too: they are move sources
+    kept = {}
+    for path in sorted(added):
+        for number, text in sorted(added[path].items()):
+            if text and removed[text] > 0:
+                removed[text] -= 1
+            else:
+                kept.setdefault(path, set()).add(number)
+    return kept
 
 
 def new_file_problems(word_list, base):
@@ -444,16 +492,22 @@ def column_of(source_line, name):
 
 
 def diagnostics(violations, file_problems):
-    """[(path, line, column, message)] in file order, one per problem."""
-    found = []
+    """[(path, line, column, message)] in file order, one per problem and per (file, name)."""
+    groups = {}
     for path, number, name, unknown, too_long, column in violations:
+        groups.setdefault((path, name, tuple(unknown), too_long), []).append((number, column))
+    found = []
+    for (path, name, unknown, too_long), places in groups.items():
+        number, column = min(places)
+        more = len(places) - 1
+        also = f" (also on {more} more line{'s' if more > 1 else ''})" if more else ""
         if unknown:
             parts = ", ".join(f"`{part}`" for part in unknown)
-            found.append((path, number, column, f"`{name}` has {parts}: write the whole word"))
+            found.append((path, number, column, f"`{name}` has {parts}: write the whole word{also}"))
         if too_long:
             words, limit, scope = too_long
             found.append((path, number, column, f"`{name}` has {words} words, over {limit} for a {scope} name: "
-                          "drop words that repeat its type, file or enclosing function (never shorten a word)"))
+                          f"drop words that repeat its type, file or enclosing function (never shorten a word){also}"))
     for path, unknown in file_problems:
         parts = ", ".join(f"`{part}`" for part in unknown)
         found.append((path, 1, 1, f"new file name has {parts}: write the whole word"))
@@ -584,6 +638,17 @@ def selftest_names(word_list, expect):
     expect("a domain loop name passes", word_list.unknown_parts("pin_index"), [])
     expect("exact name", word_list.unknown_parts("do_GET"), [])
     expect("external prefix", word_list.unknown_parts("lv_obj_foo"), [])
+    expect("a common English word passes (baseline)", word_list.unknown_parts("prepare_south_apex"), [])
+    expect("a denylisted shortening is flagged", sorted(word_list.unknown_parts("temp_conn_repo")),
+           ["conn", "repo", "temp"])
+    expect("a single letter is flagged", word_list.unknown_parts("pin_q"), ["q"])
+    expect("alphanumeric part numbers are one chunk",
+           word_list.unknown_parts("board_io_create_gc9a01 chsc6x_read_data sht3x_read esp32c3_boot "
+                                   "st7789_init ili9488_init xpt2046_read panel_4848s040_init".replace(" ", "_")), [])
+    expect("a word with a digit tail is the word", word_list.unknown_parts("pass2_run"), [])
+    expect("an unknown word with a digit tail is judged", word_list.unknown_parts("bfp2_run"), ["bfp"])
+    expect("a bare letter and digit is judged", word_list.unknown_parts("s3_run"), ["s"])
+    expect("an unknown word beside a letter-digit tail is judged", word_list.unknown_parts("xyz_a1"), ["xyz"])
 
 
 
@@ -640,12 +705,64 @@ def selftest_sources(word_list, expect):
 
 
 
+def selftest_diagnostics(expect):
+    def violation(number, name, unknown=("bfp",), too_long=None):
+        return ("a.c", number, name, list(unknown), too_long, 5)
+
+    found = diagnostics([violation(3, "bfp_x"), violation(9, "bfp_x"), violation(12, "bfp_x"),
+                         violation(4, "bfp_y"), violation(5, "bfp_x", ("fp",))], [])
+    expect("recurring name: once, first line, counted",
+           [(line, message) for _, line, _, message in found if "`bfp_x` has `bfp`" in message],
+           [(3, "`bfp_x` has `bfp`: write the whole word (also on 2 more lines)")])
+    expect("a single declaration has no count", [text for _, _, _, text in found if "`bfp_y`" in text],
+           ["`bfp_y` has `bfp`: write the whole word"])
+    expect("other unknown parts stay separate", len(found), 3)
+    long_one = (7, 3, "local")
+    found = diagnostics([violation(1, "n", (), long_one), violation(2, "n", (), long_one)], [])
+    expect("a long name is counted too", [(row, "also on 1 more line)" in message) for _, row, _, message in found], [(1, True)])
+
+
+def scratch_git(scratch):
+    """A function running git inside the scratch repository `scratch`."""
+    def run_git(*arguments):
+        return subprocess.run(["git", "-C", scratch, "-c", "user.name=t", "-c", "user.email=t@t",
+                               *arguments], check=True, capture_output=True, text=True).stdout
+    return run_git
+
+
+def loader_source(statement):
+    """Python source that loads this file as a module rooted at the cwd, then runs `statement`."""
+    return ("import importlib.util, pathlib, sys; "
+            f"spec = importlib.util.spec_from_file_location('namecheck', {str(Path(__file__).resolve())!r}); "
+            "module = importlib.util.module_from_spec(spec); spec.loader.exec_module(module); "
+            "module.ROOT = pathlib.Path('.').resolve(); " + statement)
+
+
+def selftest_moved(expect):
+    with tempfile.TemporaryDirectory() as scratch:
+        git_in_scratch = scratch_git(scratch)
+        repository = Path(scratch)
+        git_in_scratch("init", "-q", "-b", "main")
+        (repository / "src.c").write_text("int bfp_moved(void);\nint bfp_edited(void);\nint bfp_twin(void);\n")
+        (repository / "gone.c").write_text("int bfp_from_gone(void);\n")
+        git_in_scratch("add", ".")
+        git_in_scratch("commit", "-qm", "base")
+        (repository / "src.c").write_text("")
+        (repository / "gone.c").unlink()
+        (repository / "dst.c").write_text("  int bfp_moved(void);\nint bfp_edited(int x);\nint bfp_twin(void);\n"
+                                          "int bfp_twin(void);\nint bfp_from_gone(void);\n")
+        git_in_scratch("add", "-A")
+        git_in_scratch("commit", "-qm", "move")
+        loader = loader_source("print(module.added_lines('HEAD~1'))")
+        run = subprocess.run([sys.executable, "-I", "-c", loader], cwd=scratch, capture_output=True, text=True)
+        # line 1 moved (indent differs), 2 edited, 3 moved, 4 a second copy of one removed line, 5 moved from a deleted file
+        expect("moved lines are not judged, edited and duplicated ones are",
+               (run.returncode, run.stdout.strip()), (0, "{'dst.c': {2, 4}}"))
+
+
 def selftest_diff(expect):
     with tempfile.TemporaryDirectory() as scratch:
-        def git_in_scratch(*arguments):
-            return subprocess.run(["git", "-C", scratch, "-c", "user.name=t", "-c", "user.email=t@t",
-                                   *arguments], check=True, capture_output=True, text=True).stdout
-
+        git_in_scratch = scratch_git(scratch)
         repository = Path(scratch)
         git_in_scratch("init", "-q", "-b", "main")
         (repository / "old.c").write_text("int bfp_old(void);\n")
@@ -655,12 +772,8 @@ def selftest_diff(expect):
         (repository / "bfp_core.c").write_text("int bfp_new(void);\n")
         git_in_scratch("add", ".")
         git_in_scratch("commit", "-qm", "change")
-        loader = ("import importlib.util, pathlib, sys; "
-                  f"spec = importlib.util.spec_from_file_location('namecheck', {str(Path(__file__).resolve())!r}); "
-                  "module = importlib.util.module_from_spec(spec); spec.loader.exec_module(module); "
-                  "module.ROOT = pathlib.Path('.').resolve(); "
-                  "module.ENFORCING = sys.argv[1] == 'enforce'; "
-                  "sys.exit(module.main(['check', '--base', 'HEAD~1'] + sys.argv[2:]))")
+        loader = loader_source("module.ENFORCING = sys.argv[1] == 'enforce'; "
+                               "sys.exit(module.main(['check', '--base', 'HEAD~1'] + sys.argv[2:]))")
         advisory = subprocess.run([sys.executable, "-I", "-c", loader, "advisory"], cwd=scratch,
                                   capture_output=True, text=True)
         expect("advisory: findings print, exit 0", (advisory.returncode, "advisory" in advisory.stdout), (0, True))
@@ -699,6 +812,8 @@ def command_selftest(_):
 
     selftest_names(word_list, expect)
     selftest_sources(word_list, expect)
+    selftest_diagnostics(expect)
+    selftest_moved(expect)
     selftest_diff(expect)
     for failure in failures:
         print("namecheck selftest FAIL:", failure)

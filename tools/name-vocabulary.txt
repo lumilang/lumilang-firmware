@@ -178,6 +178,23 @@ mvd  # record key
 mvu  # record key
 dn  # record key
 # --- names an external API dictates ---
+qspi  # Quad SPI bus, datasheet term
+dsi  # MIPI Display Serial Interface
+dbi  # MIPI Display Bus Interface
+mipi  # MIPI Alliance, the display interface family's name
+pclk  # pixel clock, RGB panel datasheet term
+sclk  # serial clock pin, SPI datasheet term
+cs  # chip select pin, SPI datasheet term
+dc  # data/command pin, display controller datasheet term
+bgr  # blue-green-red colour order, display datasheet term
+ips  # in-plane switching, an LCD panel type
+ldo  # low-dropout regulator, power datasheet term
+bsp  # board support package, ESP-IDF term
+wamr  # WebAssembly Micro Runtime, the project's name
+micropython  # the MicroPython project's name
+flappy  # Flappy Bird, the game's name
+uint  # C fixed-width unsigned type prefix (stdint.h)
+setjmp  # C standard library function
 =app_main  # ESP-IDF entry point
 =do_GET  # http.server.BaseHTTPRequestHandler hook
 =do_POST  # http.server.BaseHTTPRequestHandler hook
@@ -198,3 +215,16 @@ dn  # record key
 =ESP_*  # ESP-IDF API, mirrored by host stubs
 =MBEDTLS_*  # mbedTLS API
 =typeof  # JavaScript operator seen by the declaration scan
+=MICROPY_*  # MicroPython config macros, defined by a port to configure it
+=MP_*  # MicroPython API macros
+=mp_*  # MicroPython API, declared to call or implement it
+=nlr_jump_fail  # MicroPython port hook
+=__wrap_*  # linker --wrap shims, named after the function they wrap
+cls  # Python classmethod first argument (PEP 8) and JNI jclass convention
+args  # Python *args and argparse's parse_args() result, language convention
+kwargs  # Python **kwargs, language convention
+kw  # Python **kw, the standard library's own spelling
+fd  # POSIX file descriptor
+dx  # delta x, standard mathematical notation
+dy  # delta y, standard mathematical notation
+fs  # Node.js `fs` module and file system
