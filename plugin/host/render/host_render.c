@@ -1198,6 +1198,11 @@ static void bench_setup(const render_opts_t *o)
     if (o->gesture) bench_gesture(o);
     if (lumilang_s3_settles || lumilang_s3_moving_fills)
         printf("@@S3 {\"settles\":%u,\"moving_fills\":%u}\n", (unsigned) lumilang_s3_settles, (unsigned) lumilang_s3_moving_fills);
+    if (lumilang_s3_structures & 1)
+        printf("@@S3BSP {\"nodes\":%u,\"parts\":%u,\"cuts\":%u,\"uncut\":%u,\"stuck\":%u,\"bytes\":%u,\"part_bytes\":%u}\n",
+               (unsigned) lumilang_s3_bsp_stats[0], (unsigned) lumilang_s3_bsp_stats[1], (unsigned) lumilang_s3_bsp_stats[2],
+               (unsigned) lumilang_s3_bsp_stats[3], (unsigned) lumilang_s3_bsp_stats[4], (unsigned) lumilang_s3_bsp_stats[5],
+               (unsigned) lumilang_s3_bsp_stats[6]);
     uint32_t skipped, missed;
     lumilang_keys_debug_counts(&skipped, &missed);
     if (o->keys) printf("@@KEYS {\"skipped\":%u,\"missed\":%u}\n", (unsigned) skipped, (unsigned) missed);
@@ -1843,6 +1848,8 @@ static int render_all(render_opts_t *o)
 /* A command line, whichever entry point brought it. */
 static int render_cli(int argc, char **argv)
 {
+    const char *structures = getenv("LUMILANG_S3_STRUCTURES");   /* the 3D spike's flags under a whole test file */
+    if (structures) lumilang_s3_structures = atoi(structures);
     render_opts_t o;
     opts_defaults(&o);
     int rc = parse_args(argc, argv, &o);
