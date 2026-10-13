@@ -1,0 +1,130 @@
+/* @req HW-73 @req SEC-22
+ * A crash while a board-settings change is on trial, against doc_guard's boot-loop guard: doc_guard_boot() runs
+ * first and only counts the strike; screen_confirm_boot() then puts the last confirmed configuration back and
+ * restarts (a software reset, never a strike); a document that crashes again on that configuration is barred.
+ *
+ *     cc -Wall -Wextra -Werror -DESP_PLATFORM -o test_confirm_guard test_confirm_guard.c -Iguard_shim -I../main \
+ *        -I../../plugin/host/shim && ./test_confirm_guard
+ */
+#include "../main/doc_guard.c"
+#include "../main/screen_confirm.c"
+#include "fake_panel_nvs.h"
+
+static int fails;
+#define CHECK(condition, what) do { if (!(condition)) { printf("  FAIL  %s\n", what); fails++; } else { printf("  ok    %s\n", what); } } while (0)
+
+/* ---- what the two reach outside themselves -------------------------------------------------------------------- */
+uint32_t panel_lv_assert_restarted;   // namecheck: ok lv_assert_hook.c owns the name
+esp_log_level_t host_log_level = ESP_LOG_ERROR;
+static esp_reset_reason_t s_reason;
+esp_reset_reason_t esp_reset_reason(void) { return s_reason; }
+esp_err_t esp_timer_create(const esp_timer_create_args_t *args, esp_timer_handle_t *out) { (void) args; *out = (esp_timer_handle_t) 1; return ESP_OK; }
+esp_err_t esp_timer_start_once(esp_timer_handle_t timer, uint64_t timeout_us) { (void) timer; (void) timeout_us; return ESP_OK; }
+esp_err_t esp_timer_stop(esp_timer_handle_t timer) { (void) timer; return ESP_OK; }
+
+static panel_config_t s_current, s_previous;
+static bool s_have_previous, s_restart_asked;
+esp_err_t panel_config_keep_previous(void) { s_previous = s_current; s_have_previous = true; return ESP_OK; }
+esp_err_t panel_config_store(const panel_config_t *config) { s_current = *config; return ESP_OK; }
+esp_err_t panel_config_load(panel_config_t *config) { *config = s_current; return ESP_OK; }
+esp_err_t panel_config_forget(void) { return ESP_OK; }
+esp_err_t panel_config_restore(char *id, size_t size)
+{
+    if (!s_have_previous) {
+        return ESP_ERR_NOT_FOUND;
+    }
+    panel_config_t was = s_current;
+    s_current = s_previous;
+    s_previous = was;
+    snprintf(id, size, "%s", s_current.id);
+    return ESP_OK;
+}
+int panel_setup_line(const panel_config_t *config, char *out, size_t size) { return snprintf(out, size, "id=%s", config->id); }
+void panel_confirm_wake(void) {}
+void panel_confirm_restart(void) { s_restart_asked = true; }
+void panel_setup_mqtt_connected(void) {}
+const char *panel_confirm_firmware(void) { return "test"; }
+void panel_confirm_random(uint8_t *out, size_t size) { memset(out, 9, size); }
+
+static panel_config_t board(const char *id)
+{
+    panel_config_t config;
+    memset(&config, 0, sizeof(config));
+    snprintf(config.id, sizeof(config.id), "%s", id);
+    return config;
+}
+
+/* One boot of app_main's order: doc_guard first, then the trial; a revert asks for a software restart. */
+static confirm_boot_t boot(esp_reset_reason_t reason)
+{
+    s_reason = reason;
+    s_restart_asked = false;
+    doc_guard_boot();
+    return screen_confirm_boot();
+}
+
+static void reset_all(void)
+{
+    fake_nvs_reset();
+    memset(&s_rec, 0, sizeof(s_rec));
+    s_current = board("confirmed");
+    s_have_previous = false;
+    boot(ESP_RST_POWERON);
+}
+
+#define DOCUMENT 0x0123456789abcdefULL
+
+static void test_document_crashes_mid_trial(void)
+{
+    printf("a document crashes the panel while a change is on trial\n");
+    reset_all();
+    panel_config_t next = board("tried");
+    panel_settings_propose(&next, "serial", false);
+    CHECK(boot(ESP_RST_SW) == CONFIRM_BOOT_ASK, "the trial boot asks the glass");
+    CHECK(doc_guard_admit(DOCUMENT), "the app's document goes up meanwhile");
+    CHECK(boot(ESP_RST_PANIC) == CONFIRM_BOOT_REVERT && s_restart_asked, "it crashes: the next boot reverts the change and restarts");
+    CHECK(s_rec.strikes == 1 && s_rec.strike_id == DOCUMENT && s_rec.barred_id == 0, "doc_guard counted one strike, ran first, barred nothing");
+    CHECK(boot(ESP_RST_SW) == CONFIRM_BOOT_NOTHING && !strcmp(s_current.id, "confirmed"), "the revert's restart is no strike; back on the confirmed configuration");
+    CHECK(screen_confirm_queued(NULL, NULL) == 1, "the failed change is reported once");
+    CHECK(doc_guard_admit(DOCUMENT), "the document goes up again on the confirmed configuration");
+    boot(ESP_RST_PANIC);
+    CHECK(!doc_guard_admit(DOCUMENT), "it crashes again: the document is barred");
+    CHECK(!strcmp(s_current.id, "confirmed") && screen_confirm_queued(NULL, NULL) == 1, "the configuration stays the confirmed one, no second report");
+}
+
+static void test_configuration_crashes(void)
+{
+    printf("the tried configuration itself crashes the panel, before any document\n");
+    reset_all();
+    panel_config_t next = board("crashes");
+    panel_settings_propose(&next, "serial", false);
+    boot(ESP_RST_SW);
+    CHECK(boot(ESP_RST_PANIC) == CONFIRM_BOOT_REVERT && s_rec.strikes == 0, "reverted; no document was up, so no strike");
+    boot(ESP_RST_SW);
+    CHECK(!strcmp(s_current.id, "confirmed") && doc_guard_admit(DOCUMENT), "back on the confirmed one, and the document is not blamed");
+}
+
+static void test_document_settles(void)
+{
+    printf("a document that crashed once and then stays up\n");
+    reset_all();
+    panel_config_t next = board("tried");
+    panel_settings_propose(&next, "serial", false);
+    boot(ESP_RST_SW);
+    doc_guard_admit(DOCUMENT);
+    boot(ESP_RST_PANIC);
+    boot(ESP_RST_SW);
+    doc_guard_admit(DOCUMENT);
+    settled(NULL);   /* DOC_GUARD_SETTLE_MS passed with it up */
+    boot(ESP_RST_PANIC);   /* a later, unrelated crash */
+    CHECK(doc_guard_admit(DOCUMENT), "forgiven once it stayed up: one crash later is no second strike");
+}
+
+int main(void)
+{
+    test_document_crashes_mid_trial();
+    test_configuration_crashes();
+    test_document_settles();
+    printf(fails ? "%d FAILED\n" : "all passed\n", fails);
+    return fails != 0;
+}

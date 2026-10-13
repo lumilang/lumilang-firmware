@@ -36,6 +36,7 @@
 #include "board_io_orient.h"
 #include "board_io.h"
 #include "board_io_st7701.h"
+#include "screen_confirm.h"   /* @req HW-73: a stored line is a proposal the glass confirms */
 #include "setup_pins.h"
 #include "store_url.h"
 
@@ -429,6 +430,93 @@ static int field_set(panel_config_t *c, const setup_field_t *f, char *v)
     }
 }
 
+/* How many bytes of panel_config_t a field's value spans. */
+static size_t field_span(const setup_field_t *field)
+{
+    switch (field->kind) {
+    case F_STR: case F_SHAPE: case F_EPD: case F_PATH: return field->n;
+    case F_BOOL: return sizeof(bool);
+    case F_RGB: return sizeof(int) * 7 + sizeof(bool) * 4;   /* the timing; the guards are fields of their own */
+    case F_LIST: return sizeof(int) * field->n;
+    default: return sizeof(int);
+    }
+}
+
+/* Left out of a line: a field holding what setup_defaults() would, except the four a line always names. */
+static bool field_unsaid(const panel_config_t *config, const panel_config_t *blank, const setup_field_t *field)
+{
+    bool always = field->off == offsetof(panel_config_t, id) || field->kind == F_BUS ||
+                  field->off == offsetof(panel_config_t, width) || field->off == offsetof(panel_config_t, height);
+    return !always && !memcmp((const char *) config + field->off, (const char *) blank + field->off, field_span(field));
+}
+
+static int list_word(char *out, size_t size, const setup_field_t *field, const int *number)
+{
+    int used = snprintf(out, size, " %s=", field->key);
+    for (int item = 0; item < field->n && used > 0 && (size_t) used < size; item++) {
+        used += snprintf(out + used, size - (size_t) used, item ? ",%d" : "%d", number[item]);
+    }
+    return used;
+}
+
+static int timing_word(char *out, size_t size, const setup_field_t *field, const panel_rgb_timing_t *timing)
+{
+    int flags = (timing->hsync_idle_low ? 1 : 0) | (timing->vsync_idle_low ? 2 : 0) | (timing->de_idle_high ? 4 : 0) |
+                (timing->pclk_neg ? 8 : 0);
+    return snprintf(out, size, " %s=%d,%d,%d,%d,%d,%d,%d,%d", field->key, timing->pclk_hz, timing->hpw, timing->hbp,
+                    timing->hfp, timing->vpw, timing->vbp, timing->vfp, flags);
+}
+
+static const char *bus_word(panel_bus_t bus)
+{
+    return bus == PANEL_BUS_SPI ? "spi" : bus == PANEL_BUS_RGB ? "rgb" : bus == PANEL_BUS_QSPI ? "qspi"
+         : bus == PANEL_BUS_DSI ? "dsi" : "i80";
+}
+
+/* One field as ` key=value`, or nothing where field_unsaid(). */
+static int field_word(char *out, size_t size, const panel_config_t *config, const panel_config_t *blank,
+                      const setup_field_t *field)
+{
+    const void *at = (const char *) config + field->off;
+    if (field_unsaid(config, blank, field)) {
+        return 0;
+    }
+    switch (field->kind) {
+    case F_BOOL:
+        return snprintf(out, size, " %s=%d", field->key, *(const bool *) at ? 1 : 0);
+    case F_BUS:
+        return snprintf(out, size, " %s=%s", field->key, bus_word(*(const panel_bus_t *) at));
+    case F_LIST:
+        return list_word(out, size, field, at);
+    case F_RGB:
+        return timing_word(out, size, field, at);
+    case F_INT: case F_ROT: case F_BYTE:
+        return snprintf(out, size, " %s=%d", field->key, *(const int *) at);
+    default:
+        return ((const char *) at)[0] ? snprintf(out, size, " %s=%s", field->key, (const char *) at) : 0;
+    }
+}
+
+/* @req HW-72. The setup line that would store `config`: its fields only, never mac=, Wi-Fi or share=. */
+int panel_setup_line(const panel_config_t *config, char *out, size_t size)
+{
+    panel_config_t blank;
+    setup_defaults(&blank);
+    size_t used = 0;
+    for (size_t field_index = 0; field_index < NFIELDS && used < size; field_index++) {
+        int wrote = field_word(out + used, size - used, config, &blank, &FIELDS[field_index]);
+        if (wrote < 0 || (size_t) wrote >= size - used) {
+            return -1;
+        }
+        used += (size_t) wrote;
+    }
+    if (used == 0 || used >= size) {
+        return -1;
+    }
+    memmove(out, out + 1, used);   /* the leading space */
+    return (int) used - 1;
+}
+
 static int field_refused(const char *what, const char *key)
 {
     emit("{\"t\":\"setup\",\"stored\":false,\"err\":\"%s\",\"field\":\"%s\",\"note\":\"nothing was "
@@ -448,8 +536,9 @@ static int fields_apply(const char *args, panel_config_t *c, char *changed, size
         if (v) {
             *v++ = '\0';
         }
-        if (v && (!strcmp(key, "mac") || !strcmp(key, "ssid") || !strcmp(key, "pass"))) {
-            continue;
+        if (v && (!strcmp(key, "mac") || !strcmp(key, "ssid") || !strcmp(key, "pass") || !strcmp(key, "share") ||
+                  !strcmp(key, "fp"))) {
+            continue;   /* not the board's: setup_prefs() and setup_wifi() take these */
         }
         const setup_field_t *f = v ? field_named(key) : NULL;
         if (!f) {
@@ -659,7 +748,7 @@ static void setup_said(const panel_config_t *c, const char *mine, const char *ch
     }
     emit("{\"t\":\"setup\",\"stored\":true,\"id\":\"%s\",\"mac\":\"%s\",\"panel\":\"%dx%d\","
          "\"changed\":\"%s%s%s\",\"wifi\":%s,\"note\":\"saved. Restarting into it - the screen "
-         "comes up on the next boot.\"}", c ? c->id : "", mine, c ? c->width : 0, c ? c->height : 0,
+         "comes up on the next boot and asks to be confirmed on the glass.\"}", c ? c->id : "", mine, c ? c->width : 0, c ? c->height : 0,
          changed, ssid ? (*changed ? " ssid" : "ssid") : "", pass ? " pass=***" : "", word);
     ESP_LOGI(TAG, "stored%s%s - restarting", c ? " a configuration" : "", ssid ? " and Wi-Fi" : "");
 }
@@ -681,7 +770,7 @@ static bool setup_store(const panel_config_t *c, const char *args, const char *m
     /* Wi-Fi first: if it fails, the configuration is not written either. */
     esp_err_t err = wifi ? panel_wifi_store(ssid, pass) : ESP_OK;
     if (err == ESP_OK && c) {
-        err = panel_config_store(c);
+        err = panel_settings_propose(c, s_say ? "mqtt" : "serial", false);
     }
     if (err != ESP_OK) {
         emit("{\"t\":\"setup\",\"stored\":false,\"err\":\"%s\"}", esp_err_to_name(err));
@@ -705,21 +794,33 @@ static bool remote_wifi_refused(const char *args)
     return true;
 }
 
-/* Keeps the one replaced (for `setup restore`), stores, and puts a line from MQTT on trial. @req DEV-29 */
+/* `share=0|1` (@req HW-72) and `fp=skipped` (HW-51's NVS fp/state): the page's choices, not the board's; whether any came. */
+static bool setup_choices(const char *args)
+{
+    char *share = arg(args, "share");
+    if (share && (!strcmp(share, "0") || !strcmp(share, "1"))) {
+        screen_confirm_share(share[0] == '1');
+    }
+    bool said = share != NULL;
+    char *fingerprint = arg(args, "fp");
+    if (fingerprint && !strcmp(fingerprint, "skipped")) {
+        panel_nvs_text_set("fp", "state", "skipped");
+    }
+    return said || fingerprint != NULL;
+}
+
+/* Stores what the line changed as a proposal the glass confirms, the one replaced kept for `setup restore`. @req DEV-29 @req HW-73 */
 static bool setup_commit(panel_config_t *c, int n, const char *args, const char *mine, const char *changed)
 {
     strlcpy(c->src, s_say ? "mqtt" : "serial", sizeof(c->src));   /* @req DEV-28 */
     c->rotation = c->rotation < 0 ? c->rotation_mount : c->rotation;   /* @req HW-70: unsaid is as mounted */
-    if (n > 0 && panel_config_keep_previous() != ESP_OK) {
-        emit("{\"t\":\"setup\",\"stored\":false,\"err\":\"the current configuration could not be kept\","
-             "\"note\":\"nothing was changed: without it there is nothing to restore.\"}");
+    bool chosen = setup_choices(args);
+    if (chosen && n == 0 && !arg(args, "ssid")) {
+        emit("{\"t\":\"setup\",\"stored\":true,\"share\":%s,\"note\":\"saved; nothing about the board changed.\"}",
+             screen_confirm_sharing() ? "true" : "false");
         return false;
     }
-    if (!setup_store(n > 0 ? c : NULL, args, mine, changed)) {
-        return false;
-    }
-    panel_config_revert_arm(s_say != NULL && n > 0);
-    return true;
+    return setup_store(n > 0 ? c : NULL, args, mine, changed);
 }
 
 /* False, said, when mac= names another board; a whole line without mac= is taken with a warning. */
@@ -804,14 +905,14 @@ static void cmd_setup(char *args)
 static void setup_restore(void)
 {
     char id[32];
-    esp_err_t e = panel_config_restore(id, sizeof(id));
-    if (e == ESP_ERR_NOT_FOUND) {
+    esp_err_t restored = screen_confirm_restore(id, sizeof(id));
+    if (restored == ESP_ERR_NOT_FOUND) {
         emit("{\"t\":\"setup\",\"restored\":false,\"err\":\"nothing to restore\",\"note\":\"no setup line "
              "has replaced a configuration on this board.\"}");
         return;
     }
-    if (e != ESP_OK) {
-        emit("{\"t\":\"setup\",\"restored\":false,\"err\":\"%s\"}", esp_err_to_name(e));
+    if (restored != ESP_OK) {
+        emit("{\"t\":\"setup\",\"restored\":false,\"err\":\"%s\"}", esp_err_to_name(restored));
         return;
     }
     emit("{\"t\":\"setup\",\"restored\":true,\"id\":\"%s\",\"note\":\"the previous configuration is back%s. "
@@ -1078,6 +1179,11 @@ static void cmd_restart(char *args)
     esp_restart();
 }
 
+static void cmd_screen(char *args)   // namecheck: ok the door's cmd_<verb> table, as every verb here
+{
+    panel_confirm_command(args);   /* @req HW-72 */
+}
+
 /* @req HW-39. `proof <url|-> <digits> [colours]`: the screen proof the page sends after a setup. */
 static void cmd_proof(char *args)
 {
@@ -1119,6 +1225,8 @@ static void cmd_help(char *args)
          "manifest - see the store.\"}");
     emit("{\"t\":\"help\",\"cmd\":\"proof <url|-> <digits> [rgb]  the setup's screen proof: "
          "a QR code, the digits and a this-way-up arrow, until a touch or 10 minutes\"}");
+    emit("{\"t\":\"help\",\"cmd\":\"screen [ack|refused <id> | share 0|1 | confirm <digits>]  the reports a kept or "
+         "reverted configuration left, sharing them, the digits a board without input shows\"}");
     emit("{\"t\":\"help\",\"cmd\":\"restart            reboot\"}");
     char keys[NFIELDS * 12] = "";
     for (size_t i = 0; i < NFIELDS; i++) {
@@ -1126,7 +1234,7 @@ static void cmd_help(char *args)
         strlcat(keys, " ", sizeof(keys));
     }
     emit("{\"t\":\"help\",\"fields\":\"mac %s(lists a,b,..; flags 0|1); ssid=%%XX pass=%%XX "
-         "join Wi-Fi too (%%20 a space, %%25 a percent), absent keeps the stored one\"}", keys);
+         "join Wi-Fi too (%%20 a space, %%25 a percent), absent keeps the stored one; share=0 stops screen reports\"}", keys);
 }
 
 static const struct {
@@ -1136,7 +1244,7 @@ static const struct {
     {"setup", cmd_setup},   {"id", cmd_id},         {"who", cmd_id},
     {"forget", cmd_forget}, {"wifi", cmd_wifi},     {"keep", cmd_keep}, {"ident", cmd_ident},
     {"follow", cmd_follow}, {"restart", cmd_restart}, {"help", cmd_help}, {"proof", cmd_proof},
-    {"?", cmd_help},
+    {"screen", cmd_screen}, {"?", cmd_help},
 };
 
 /* The command whose name is the first `n` bytes of `word`, or NULL. */

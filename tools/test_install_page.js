@@ -1,5 +1,6 @@
 #!/usr/bin/env node
 // @req WEB-16
+// @req WEB-30
 //
 // The owner install page (install.html) against a panel that is not there:
 // an install link from Home Assistant, the typed flow without one, and every
@@ -58,6 +59,87 @@ const hidden = (P, id) => P.$(id).hidden === true;
 // Scenarios run in the order they are declared.
 const SCENARIOS = [];
 const def = (name, fn) => SCENARIOS.push([name, fn]);
+
+// @req WEB-30 @req HW-73: the owner's opt-out verbatim, the glass's verdict, and the report it leaves.
+const SHARE = 'During screen setup working configurations are shared so other can benefit from them, by checking this box I ' +
+  'declare that I do not want to assist by automatically sharing my screen configuration (no personal data is attached)';
+const API = 'https://api.test';
+function served() {
+  const posts = [];
+  const service = async (url, init) => {
+    posts.push({url, body: init.body});
+    return url === API + '/v1/screen-reports' ? {status: 201, body: {experimental: true}} : {status: 404, body: {}};
+  };
+  return {posts, extra: {env: {DF_SETUP_API: API}, service}};
+}
+
+def('the opt-out box carries the owner’s words verbatim and starts unticked (WEB-30)', async () => {
+  const installing = page({}, {hash: link()}), html = generatePage(undefined, 'install.html');
+  check(html.includes('<input type="checkbox" id="shareOff" style="width:auto"> ' + SHARE + '</label>'), 'the label, word for word');
+  check(installing.$('shareOff').checked !== true, 'unticked: sharing is on by default');
+});
+
+def('a fresh board restarts into its screen’s question, goes on once kept, and its report is posted and acknowledged', async () => {
+  const service = served(), installing = page({wpass: WIFI_PW}, Object.assign({hash: link()}, service.extra));
+  await installing.install('install');
+  await installing.clock.advance(1000);
+  check(/Touch each square/.test(installing.$('identifyText').textContent) && !hidden(installing, 's_identify'),
+        'the page says what the glass asks: ' + installing.$('identifyText').textContent);
+  await installing.clock.advance(8000);
+  check(!hidden(installing, 's_wifi'), 'kept: on to Wi-Fi');
+  const posted = service.posts.filter(request => request.url === API + '/v1/screen-reports');
+  check(posted.length === 1 && JSON.parse(posted[0].body).client.kind === 'page', 'one report posted, as the page');
+  check(installing.sim.sent.includes('screen ack ' + '5c'.repeat(16)), 'and acknowledged to the panel');
+});
+
+def('reverted on the glass: the page says so, names the corners, and goes no further', async () => {
+  const installing = page({glass: 'reverted'}, {hash: link()});
+  await installing.install('install');
+  await installing.clock.advance(6000);
+  check(/did not confirm this setup \(corners not reached: bottom-left\)/.test(installing.$('banner').innerHTML), 'said: ' + installing.$('banner').innerHTML);
+  check(hidden(installing, 's_wifi'), 'and no Wi-Fi step');
+});
+
+def('a test the glass did not conclude is reported after the revert, unless the box was ticked before it', async () => {
+  for (const tick of [false, true]) {
+    const service = served(), installing = page({glass: 'reverted'}, Object.assign({hash: link()}, service.extra));
+    installing.$('shareOff').checked = tick;
+    await installing.install('install');
+    await installing.clock.advance(9000);
+    check(installing.sim.sent.includes('screen'), 'the page asks the reverted panel for its report');
+    installing.sim.say({t: 'screen', report: {schema: 'screen/1', id: 'cd'.repeat(16), config: 'id=dlc35010r w=480 h=320',
+      result: {ok: false, input: 'touch', reason: 'timeout', unreached: ['bottom-left'], seconds: 30}, source: 'serial', dropped: 0,
+      record: null, client: {kind: 'page'}}});
+    await installing.clock.advance(100);
+    const posted = service.posts.filter(request => request.url === API + '/v1/screen-reports').length;
+    check(posted === (tick ? 0 : 1), (tick ? 'ticked: nothing posted' : 'default: the failure is posted') + ' (' + posted + ')');
+  }
+});
+
+def('a board without touch or keys: the digits typed here keep it', async () => {
+  const installing = page({input: 'digits'}, {hash: link()});
+  await installing.install('install');
+  await installing.clock.advance(1000);
+  check(!hidden(installing, 'confirmDigits') && /Type the two digits/.test(installing.$('identifyText').textContent), 'asks for the digits');
+  installing.$('digits').value = '42';
+  installing.click('digitsGo');
+  await installing.clock.advance(6000);
+  check(installing.sim.sent.includes('screen confirm 42') && !hidden(installing, 's_wifi'), 'sent, kept, on to Wi-Fi');
+});
+
+def('ticked: share=0 rides on the setup line, a set-up board is told, and nothing is posted', async () => {
+  const service = served(), installing = page({}, Object.assign({hash: link()}, service.extra));
+  installing.$('shareOff').checked = true;
+  await installing.install('install');
+  await installing.clock.advance(12000);
+  check(installing.sim.sent.some(line => line.startsWith('setup ') && line.split(' ').includes('share=0')), 'the setup line says share=0');
+  check(!service.posts.some(request => request.url.endsWith('/v1/screen-reports')) && !installing.sim.sent.some(line => line.startsWith('screen ack')), 'no report posted');
+  const configured = page({cfg: 'stored'}, {hash: link()});
+  configured.$('shareOff').checked = true;
+  await configured.install('install');
+  await configured.clock.advance(6000);
+  check(configured.sim.sent.includes('screen share 0'), 'a panel already set up is told by `screen share 0`');
+});
 
 def('an install link: only the Wi-Fi password is typed', async () => {
   const P = page({wpass: WIFI_PW}, {hash: link()});

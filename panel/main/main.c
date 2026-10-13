@@ -28,7 +28,7 @@
 #include "lumilang_theme.h"
 #include "images/icons_compiled.h"
 #include "panel.h"
-#include "panel_setup_mqtt.h"
+#include "screen_confirm.h"
 #include "store_url.h"
 #include "navbar.h"
 #include "panel_gesture.h"
@@ -781,7 +781,7 @@ void app_main(void)
      * into NVS, so without this the first tap on a set is refused with
      * ESP_ERR_NVS_NOT_INITIALIZED and the loop stops one step from the end. */
     bench_nvs_up();
-    panel_setup_mqtt_boot();   /* @req DEV-29 */
+    screen_confirm_boot();   /* @req HW-73: a configuration on trial counts this boot, or is reverted */
 
     lv_init();
     lv_tick_set_cb(lvgl_tick_cb);
@@ -793,7 +793,7 @@ void app_main(void)
 #else
     panel_config_t cfg;
     esp_err_t got = panel_config_load(&cfg);
-    panel_setup_mqtt_boot();   /* @req DEV-29: a configuration on trial counts this boot, or is reverted */
+    screen_confirm_boot();   /* @req HW-73: a configuration on trial counts this boot, or is reverted */
     panel_config_report(&cfg);
 
     /* The console comes up before the panel does, and says who this board is
@@ -900,6 +900,7 @@ void app_main(void)
     panel_plug_req_publish();   /* and this board's plugin storage: @req PLG-77 */
     plug_start_all();
     panel_lumip_start();   /* @req HW-37 @req HW-39 */
+    panel_confirm_start();   /* @req HW-73: the board-settings test, on this task's timers */
 
     /* 8192 -> 12288 (@req UI-15): a virtualised `each` container rebuilds
      * its realised window from inside LVGL's own scroll-event dispatch - a

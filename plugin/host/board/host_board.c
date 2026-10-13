@@ -408,3 +408,15 @@ void panel_input_read(panel_input_t *out)
 void panel_input_report(void)
 {
 }
+
+/* @req HW-75. The host has no touch controller: no raw point, nothing counted. */
+bool panel_touch_raw(int *x, int *y, int *strength)
+{
+    *x = *y = *strength = -1;
+    return false;
+}
+
+void panel_touch_counts(uint32_t *samples, uint32_t *errors)
+{
+    *samples = *errors = 0;
+}

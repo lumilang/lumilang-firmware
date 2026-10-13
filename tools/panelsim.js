@@ -1,4 +1,5 @@
 // @req WEB-16
+// @req HW-73
 //
 // The panel application's serial door (panel/main/panel_setup.c) as the owner
 // install page meets it: an announce at boot and on `id`; `keep` over mqtt-link's
@@ -13,6 +14,9 @@
 //   id       the board id it announces once its description is stored
 //   aps      [{ap, rssi, open}] what `wifi scan` hears (ap as the door escapes it)
 //   wpass    the one Wi-Fi password that joins; any other is "wrong password"
+//   glass    after a setup line's restart the screen asks (HW-73): 'kept' (a person touched all four corners),
+//            'reverted' (nobody did: back to not set up), 'none' (a panel from before it asks nothing)
+//   input    how it asks: 'touch' (default), 'keys' or 'digits' (kept once `screen confirm` names `digits`)
 
 'use strict';
 
@@ -32,6 +36,13 @@ class PanelSim {
     this.aps = opts.aps || [{ap: 'Home%20Net', rssi: -48, open: false}, {ap: 'Cellar', rssi: -79, open: false},
                             {ap: 'Caf%C3%A9', rssi: -63, open: true}];
     this.wpass = opts.wpass;
+    this.glass = opts.glass || 'kept';
+    this.input = opts.input || 'touch';
+    this.digits = '42';
+    this.trial = false;
+    this.report = {schema: 'screen/1', id: '5c'.repeat(16), config: 'id=dlc35010r ctrl=ILI9488 bus=i80 w=480 h=320',
+                   result: {ok: true, input: this.input}, source: 'serial', firmware: '0.1.0+testpage', dropped: 0,
+                   record: null, client: {kind: 'page'}};
     this.kept = {};
     this.sink = null;
     this.sent = [];
@@ -55,6 +66,7 @@ class PanelSim {
       this.raw('I (312) app_init: App version:      0.1.0+testpage');
       this.announce();
       if (this.cfg !== 'stored') this.say({t: 'needcfg', mac: this.mac, wait_s: 30});
+      if (this.trial && this.glass !== 'none') this.later(800, () => this.ask());
       if (this.wifi && this.joins) {
         const wrong = this.wpass !== undefined && this.kept.wpass !== undefined && this.kept.wpass !== this.wpass;
         this.later(3000, () => (wrong
@@ -62,6 +74,21 @@ class PanelSim {
           : this.joined()));
       }
     });
+  }
+  ask() {
+    this.say({t: 'confirm', state: 'asking', input: this.input, seconds: 30, target_px: 74});
+    if (this.input !== 'digits') this.later(800, () => this.verdict(this.glass === 'kept'));
+  }
+  verdict(kept) {
+    this.trial = false;
+    if (kept) {
+      this.say({t: 'confirm', state: 'kept', input: this.input});
+      this.later(200, () => this.say({t: 'screen', report: this.report}));
+      return;
+    }
+    this.cfg = 'fallback';   // namecheck: ok the announce line's wire key
+    this.say({t: 'confirm', state: 'reverted', input: this.input, reason: 'timeout', unreached: ['bottom-left'], back_on: ''});
+    this.later(300, () => this.boot());
   }
   joined() {
     this.raw('\x1b[0;32mI (4100) wifi: joined ' + (this.kept.ssid || 'Home') + ' as 192.168.1.50\x1b[0m');
@@ -95,6 +122,8 @@ class PanelSim {
       restart: () => { this.say({t: 'note', msg: 'restarting'}); this.later(100, () => this.boot()); },
       setup: () => {
         this.cfg = 'stored';
+        this.trial = true;
+        this.share = !words.includes('share=0');
         this.say({t: 'setup', stored: true, id: 'dlc35010r', mac: this.mac, panel: '480x320'});
         this.later(250, () => this.boot());
       },
@@ -109,6 +138,10 @@ class PanelSim {
         this.wifi = true;
         this.say({t: 'wifi', stored: true, ssid: this.kept.ssid});
         this.later(300, () => this.boot());
+      },
+      screen: () => {
+        if (words[1] === 'confirm' && this.trial) this.verdict(words[2] === this.digits);
+        else if (words[1] === 'share') this.share = words[2] === '1';
       },
     }[words[0]];
     if (handler) handler();

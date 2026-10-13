@@ -108,6 +108,20 @@ const probe_board_t *probe_file_for(const probe_board_t *b)
     return b;
 }
 
+/* @req HW-73. The panel's first boot on what this writes asks its glass to keep it (panel/main/screen_confirm.c). */
+static void put_trial(void)
+{
+    nvs_handle_t handle;
+    if (nvs_open("setuprvt", NVS_READWRITE, &handle) != ESP_OK) {
+        return;
+    }
+    nvs_set_u8(handle, "pend", 1);
+    nvs_set_u8(handle, "boots", 0);
+    nvs_set_str(handle, "src", "probe");
+    nvs_commit(handle);
+    nvs_close(handle);
+}
+
 bool probe_handoff_write(const probe_board_t *b, bool bgr, bool swap_bytes,
                          bool invert, bool mirror_x, bool mirror_y,
                          int touch_sda, int touch_scl)
@@ -124,6 +138,7 @@ bool probe_handoff_write(const probe_board_t *b, bool bgr, bool swap_bytes,
                     "carried rather than left here.\"}", esp_err_to_name(err));
         return false;
     }
+    put_trial();   /* before the configuration: a reset between the two must not leave it unconfirmed */
     /* Written whole, every time. A partially updated configuration is worse
      * than none: the reader cannot tell which half is stale. */
     nvs_erase_all(h);

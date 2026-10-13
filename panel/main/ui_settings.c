@@ -53,6 +53,7 @@
 #include "fps_overlay.h"
 #include "navbar.h"
 #include "panel.h"
+#include "screen_confirm.h"
 #include "board_io_orient.h"
 #include "panel_time.h"
 #include "plug.h"
@@ -861,10 +862,9 @@ static void dispatch_verb_orient(void)
         ui_settings_show();
         return;
     }
-    /* The confirm hook (board-confirm) takes over from the commit below once it lands. */
     esp_err_t result = panel_orient_apply((now.degrees + 90) % 360, NULL);
     if (result == ESP_OK) {
-        result = panel_orient_commit();
+        result = panel_orient_confirm("settings");   /* @req HW-73: stored once the glass confirms it */
     }
     if (result != ESP_OK) {
         ESP_LOGE(TAG, "rotation did not fully succeed (%s)", esp_err_to_name(result));

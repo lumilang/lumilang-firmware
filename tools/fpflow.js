@@ -1,11 +1,13 @@
 // @req WEB-25
 // @req WEB-26
 // @req WEB-28
+// @req WEB-30
 // The flashing page's identification, questions, identify session, soft confirmation, screen proof and contribution
 // (probe/FINGERPRINT.md §0, §5, §7.2). Inlined into FLOW_JS at __FP_JS__; makeFingerprint(env) reaches everything
 // outside itself through env, so the page wires it and the harness drives it. The package and the importer arrive as
 // window.BoardFingerprint / window.BoardImport from module scripts, read lazily: a module loads after this script.
-// Pick my board sends nothing; Identify my board records the session. Matching always runs here as well.
+// Pick my board sends nothing to the identify service; Identify my board records the session. Matching always runs here
+// as well. Either way the glass's verdict on the configuration is reported unless the opt-out box is ticked (WEB-30).
 
 function makeFingerprint(env) {
   const {$, esc} = env;
@@ -16,7 +18,8 @@ function makeFingerprint(env) {
   const WAIT = {silicon: 12000, pins: 15000, decay: 30000, i2c: 15000};
   const F = {active: false, raw: null, result: null, answers: {}, asked: [], skipped: false, want: null, tried: [],
              choice: null, imp: null, session: null, identify: null, t: {}, svcSaid: false, digits: null, proof: null,
-             outcome: null, lib: null, rom: {}, gate: null, hello: null, entry: null, legacy: false, noProbe: false};
+             outcome: null, lib: null, rom: {}, gate: null, hello: null, entry: null, legacy: false, noProbe: false,
+             confirm: null, posted: new Set(), attempt: null};
   const Q = makeFpQueue({idb: env.idb, rand: env.rand});
   const HEX16 = new RegExp('^[0-9a-f]{16}$'), HEX12 = new RegExp('^[0-9a-f]{12}$');
   const now = () => Date.now();
@@ -311,6 +314,7 @@ function makeFingerprint(env) {
     if (!B()) return;
     const p = B().parseRecord(line);
     if (!p.ok) { env.log('[fingerprint refused: ' + p.errors.join(', ') + ']'); return; }
+    if (p.record.src === 'panel') F.panelRecord = JSON.parse(line.slice(line.indexOf('{')));   // for a report sent without one
     if (!F.active && F.raw) return;
     F.raw = merged(JSON.parse(line.slice(line.indexOf('{'))));
     if (!F.active) return;
@@ -540,7 +544,87 @@ function makeFingerprint(env) {
     return c.how === 'none' && probed ? {board: probed, how: 'picked', variant: null} : c;
   }
 
-  async function setupDone() {
+  // --- the glass confirms the configuration (HW-73): four corners, a key, or the digits typed here --------------
+  function setupDone(options) {
+    if (F.proof || F.confirm) return;
+    if (!(options && options.trial)) { proofStep(); return; }
+    F.confirm = {state: 'waiting', reached: []};
+    F.confirmTimer = env.setTimeout(() => { if (F.confirm.state === 'waiting') glassSaid(null); }, 25000);   // a panel from before HW-73 never asks: the proof follows
+    renderConfirm();
+  }
+  function onConfirm(message) {
+    const confirm = F.confirm || (F.confirm = {state: 'waiting', reached: []});
+    if (message.state === 'asking') {
+      Object.assign(confirm, {state: 'asking', input: message.input, until: now() + 1000 * (Number(message.seconds) || 30), reached: [], msg: null});
+      env.clearTimeout(F.confirmTimer);
+      countdown();
+    } else if (message.state === 'reached' && !confirm.reached.includes(message.corner)) confirm.reached.push(String(message.corner));
+    else if (message.state === 'missed') confirm.msg = t('confirm.missed', {n: Number(message.misses) || 1, of: Number(message.of) || 3});
+    else if (message.state === 'digits') confirm.msg = message.right ? null : t('confirm.wrong', {tries: Number(message.tries_left) || 0});
+    else if (message.state === 'kept' || message.state === 'reverted') { glassSaid(message); return; }
+    renderConfirm();
+  }
+  function countdown() {
+    const confirm = F.confirm;
+    if (!confirm || confirm.state !== 'asking') return;
+    renderConfirm();
+    env.setTimeout(countdown, 1000);
+  }
+  function renderConfirm() {
+    const confirm = F.confirm, box = $('fpConfirm');
+    $('fpCheck').dataset.state = 'active';
+    if (confirm.state === 'waiting') { box.innerHTML = '<p>' + tx('confirm.wait') + '</p>'; return; }
+    const left = Math.max(0, Math.ceil((confirm.until - now()) / 1000));
+    box.innerHTML = '<p><strong>' + tx('confirm.' + (['touch', 'keys', 'digits'].includes(confirm.input) ? confirm.input : 'touch')) +
+      '</strong> ' + tx('confirm.left', {seconds: left}) + '</p>' +
+      (confirm.input === 'touch' ? '<p class="hint">' + tx('confirm.reached', {n: confirm.reached.length}) + '</p>' : '') +
+      (confirm.input === 'digits' ? '<p><input id="fpConfirmDigits" inputmode="numeric" maxlength="2" autocomplete="off" size="4"> ' +
+        '<button class="btn" id="fpConfirmGo">' + tx('proof.check') + '</button></p>' : '') +
+      (confirm.msg ? '<p class="hint">' + esc(confirm.msg) + '</p>' : '') +
+      '<p>' + (confirm.input === 'touch' ? '<button class="mini" id="fpTouchWrong">' + tx('confirm.touchwrong') + '</button>' : '') +
+      '<button class="mini" id="fpNothing">' + tx('confirm.nothing') + '</button></p>';
+    // Picture right, touch wrong: the panel goes on with the digits; nothing usable: reverted now, not in 30 s.
+    if (confirm.input === 'touch') $('fpTouchWrong').onclick = () => env.send('screen digits');
+    $('fpNothing').onclick = () => env.send('setup restore');
+    if (confirm.input === 'digits') $('fpConfirmGo').onclick = () => env.send('screen confirm ' + String($('fpConfirmDigits').value).trim().slice(0, 2));
+  }
+  // null: no verdict came (a panel from before HW-73), and the proof goes on as it did.
+  function glassSaid(message) {
+    env.clearTimeout(F.confirmTimer);
+    F.confirm.state = message ? message.state : 'none';
+    // The report is asked for too: a reverted first install comes back not set up, and lists nothing by itself.
+    if (message) env.setTimeout(() => env.send('screen'), 6000);
+    if (!message || message.state === 'kept') {
+      $('fpConfirm').innerHTML = message ? '<div class="notice good"><strong>' + tx('confirm.kept') + '</strong></div>' : '';
+      proofStep();
+      return;
+    }
+    const unreached = (Array.isArray(message.unreached) ? message.unreached : []).map(corner => t('corner.' + corner)).join(', ');
+    $('fpConfirm').innerHTML = '';
+    screenFailed(t('confirm.reverted', {why: t('confirm.why.' + (message.reason || 'timeout')), corners: unreached || '-'}));
+  }
+
+  // --- the panel's report of a verdict (HW-72): posted unless the box is ticked, then acknowledged ----------------
+  // A report to post: well formed, not posted yet, and sharing on.
+  const postable = report => !!report && !env.shareOff() && /^[0-9a-f]{32}$/.test(String(report.id)) && !F.posted.has(report.id);
+  // The panel's report with what only the page knows: the attempt's random id, where the line came from, the record.
+  function withPage(report) {
+    F.attempt = F.attempt || [...env.rand(16)].map(byte => byte.toString(16).padStart(2, '0')).join('');
+    const origin = env.probedBoard() ? 'probe' : {accepted: 'heuristic', imported: 'user'}[confirmed().how] || 'catalogue';
+    return Object.assign({}, report, {record: report.record || F.panelRecord || null, session: F.attempt, origin,
+                                      client: compact({kind: 'page', version: env.page ? String(env.page).slice(0, 40) : null})});
+  }
+  async function onScreen(message) {
+    const report = message && message.report;
+    if (!postable(report)) return;
+    const id = report.id;
+    F.posted.add(id);
+    const out = await call('POST', '/v1/screen-reports', withPage(report), null, true);
+    if (!out || out.rejected === 404) { F.posted.delete(id); return; }   // unreachable, busy or not there yet: the panel keeps it
+    env.send((out.rejected ? 'screen refused ' : 'screen ack ') + id);
+  }
+
+  async function proofStep() {
     if (F.proof) return;
     F.t.flash1 = now();
     F.outcome = {confirmed: confirmed(), success: true};
@@ -684,5 +768,5 @@ function makeFingerprint(env) {
     if (sessions().some(s => s.del)) deleteRecords(true).then(m => m && env.log('[identify records: ' + m.trim() + ']'));
   }
 
-  return {init, begin, onRecord, onRaw, onLine: G.line, onHello, unsupported, picked, setupDone, proofUnsupported};
+  return {init, begin, onRecord, onRaw, onLine: G.line, onHello, unsupported, picked, setupDone, proofUnsupported, onConfirm, onScreen};
 }

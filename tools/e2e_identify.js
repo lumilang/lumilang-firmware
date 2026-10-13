@@ -3,6 +3,8 @@
 // @req SRV-28
 // @req SRV-29
 // @req SRV-30
+// @req SRV-33
+// @req WEB-30
 // tools/e2e_identify.py's Node side: lumilang-fleet-api built by its own test factory on PGlite with a test clock, both
 // listeners on localhost, and the flashing page (tools/pageharness.js) driven against it. One JSON command per stdin
 // line, one `@@E2E {...}` reply per command on stdout.
@@ -150,6 +152,24 @@ async function pick({board, library}) {
   return {page: P.requests.length - health, server: S.counted.n - n - health, proof, works: P.$('fpProof').innerHTML.includes('screen works')};
 }
 
+// HW-72, WEB-30: a picked board kept on its glass prints its report (as QEMU printed one); the page posts it to the
+// real service and acknowledges it to the panel, or, with the opt-out box ticked, sends nothing.
+async function screen({board, report, shareOff}) {
+  const before = S.counted.n;
+  const picked = loadPage({probe: {mode: 'silent'}, env: {DF_SETUP_API: S.public}, service: forward(S.public)});
+  await picked.ready;
+  await picked.clock.advance(60);
+  picked.$('shareOff').checked = !!shareOff;
+  pickFromList(picked, board);
+  await picked.clock.advance(10);
+  await fpFinish(picked);
+  picked.sim.say(report);
+  await settle(picked);
+  const health = picked.requests.filter(request => new URL(request.url).pathname === '/v1/health').length;
+  return {posted: said(picked).filter(path => path.endsWith('/v1/screen-reports')).length, server: S.counted.n - before - health,
+          panel: picked.sim.sent.filter(line => line.startsWith('screen ') || line.startsWith('setup '))};
+}
+
 // The page's local path (no service) and the package's matcher, on one library.
 async function local({fp, board, library}) {
   const bf = await pkg();
@@ -167,7 +187,7 @@ async function parse({lines}) {
 }
 
 const COMMANDS = {
-  start, identify, contribute, pick, local, parse,
+  start, identify, contribute, pick, screen, local, parse,
   clock: async ({advance}) => ({t: (S.clock.t += advance)}),
   sql: async ({q, args}) => (await S.h.db.query(q, args || [])).rows,
   quit: async () => {

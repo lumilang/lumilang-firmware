@@ -34,8 +34,9 @@ One path for the page and for Home Assistant. Nothing in it blocks setup.
 1. **Two ways in** (the owner decided, 2026-10-08: identification is a normal operation
    of the API, not telemetry).
    - **Pick my board**: the list of well-defined boards (WEB-24), which also
-     ends in **Detect my board: use the probe**. Nothing is
-     sent or recorded beyond delivering the page.
+     ends in **Detect my board: use the probe**. Nothing goes to the
+     identify service. Like every path, it ends with the glass keeping or
+     reverting the configuration, and that verdict is reported (step 7).
    - **Identify my board** (behind the detect entry): uses the identify service, which records the
      identify session (§5). Beside the button there is one line, a link
      **"What identification records →"** to the explanation (§5.2). There is
@@ -70,11 +71,20 @@ One path for the page and for Home Assistant. Nothing in it blocks setup.
    confirmation's score. Without a phone, the person types the two digits,
    which score lower, or skips. *"I can't see anything"* records a failure at
    the `screen` stage. On the pick-from-the-list path there is no QR code:
-   the digits are checked on the page, and nothing is sent.
+   the digits are checked on the page, and nothing goes to the identify
+   service.
 6. **Contribute (optional, after confirmation)** (§5.7): maker, model, a
    photo of the test pattern with the QR code, and a shop link. This step,
    and only this step, carries the disclaimer and a required tick box.
    **Skip** leaves the record as it is.
+7. **The glass decides, and the verdict is shared** (HW-73, HW-72, WEB-30,
+   SRV-33; decided 2026-10-13). Every change to a board's settings restarts
+   into a pattern on the glass: four corners touched (a key, or two digits
+   typed on the page, on a board without touch) keep it within 30 s; anything
+   else puts the last confirmed configuration back. The verdict, the
+   configuration as a setup line and the fingerprint go to
+   `POST /v1/screen-reports` unless the person ticked the opt-out box shown
+   with the board choice. A report holds no MAC, address, Wi-Fi or account.
 
 ### 0.1 Where this deviates from the request, and why
 

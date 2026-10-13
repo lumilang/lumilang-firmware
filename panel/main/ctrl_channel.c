@@ -34,6 +34,7 @@
 #include "lumilang_dump.h"
 #include "net_console.h"
 #include "panel.h"
+#include "screen_confirm.h"
 #include "board_io_orient.h"
 #include "panel_env.h"
 #include "panel_ota_mqtt.h"
@@ -598,7 +599,7 @@ static void run_orient(void)
     }
     if (s_orient_change) {
         result = panel_orient_apply(s_orient_degrees, s_orient_by[0] ? s_orient_by : NULL);
-        result = result == ESP_OK ? panel_orient_commit() : result;
+        result = result == ESP_OK ? panel_orient_confirm("control") : result;   /* @req HW-73 */
     }
     board_io_orientation_t now;
     char line[192] = "";

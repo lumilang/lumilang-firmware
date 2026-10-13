@@ -201,9 +201,26 @@ esp_err_t board_display_init(lv_display_t **out_disp)
     return ESP_OK;
 }
 
+/* @req HW-75. The emulator has no touch controller (a tap is injected through the control channel): no raw point,
+ * and the samples counted are the virtual pointer's. */
+static uint32_t s_touch_samples;
+
+bool panel_touch_raw(int *x, int *y, int *strength)
+{
+    *x = *y = *strength = -1;
+    return false;
+}
+
+void panel_touch_counts(uint32_t *samples, uint32_t *errors)
+{
+    *samples = s_touch_samples;
+    *errors = 0;
+}
+
 static void touch_read_cb(lv_indev_t *indev, lv_indev_data_t *data)
 {
     (void) indev;
+    s_touch_samples += g_board_pointer.pressed;
     data->point.x = g_board_pointer.x;
     data->point.y = g_board_pointer.y;
     data->state = g_board_pointer.pressed ? LV_INDEV_STATE_PRESSED

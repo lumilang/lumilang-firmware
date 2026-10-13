@@ -5,8 +5,8 @@
  * and dn/setup/restore in, up/setup out. Behind exactly what a pushed image is
  * (panel_ota_mqtt.h): PANEL_MQTT_OTA, the dn/ota/approve approval, the
  * `server` credential; refused, like RESTART, while an image is on probation.
- * What it stores is on trial: no broker within PANEL_SETUP_REVERT_S of a boot,
- * or PANEL_SETUP_REVERT_BOOTS boots without one, puts the previous one back.
+ * What it stores is a proposal the glass confirms or reverts (screen_confirm.c, @req HW-73); the verdict is said
+ * on up/setup once the broker is reached.
  */
 #include "panel_setup_mqtt.h"
 
@@ -17,21 +17,12 @@
 #include <stdio.h>
 
 #include "esp_log.h"
-#include "esp_system.h"
-#include "freertos/FreeRTOS.h"
-#include "freertos/task.h"
 
 #include "panel.h"
 #include "panel_ota_mqtt.h"
+#include "screen_confirm.h"
 
 static const char *TAG = "setupmqtt";
-
-#ifndef PANEL_SETUP_REVERT_S
-#define PANEL_SETUP_REVERT_S 300
-#endif
-#ifndef PANEL_SETUP_REVERT_BOOTS
-#define PANEL_SETUP_REVERT_BOOTS 3
-#endif
 
 static struct {
     char base[64];              /* disp/<id>/dn/setup/ */
@@ -39,6 +30,7 @@ static struct {
     size_t basen;
     panel_setup_mqtt_say_t say;
     bool line;                  /* the message being assembled is a line, not a restore */
+    bool keep;                  /* dn/setup/keep: a lab bench answers the glass's test */
     bool ours;                  /* the message being assembled is on our subtree */
     char text[512];
     int textn;
@@ -59,81 +51,13 @@ static void refuse(const char *why, const char *note)
     say(out);
 }
 
-/* A stored id as a JSON string's bytes: the probe or an old image may have written anything. */
-static void plain(char *s)
-{
-    for (; *s; s++) {
-        *s = (unsigned char) *s < 0x20 || *s == '"' || *s == '\\' ? '.' : *s;
-    }
-}
-
-/* Put the previous configuration back and restart into it. */
-static void revert(const char *why)
-{
-    char id[32] = "";
-    esp_err_t e = panel_config_restore(id, sizeof(id));
-    plain(id);
-    if (e != ESP_OK) {
-        ESP_LOGW(TAG, "%s, and there is no previous configuration to put back", why);
-        panel_config_revert_arm(false);
-        return;
-    }
-    char note[96];
-    snprintf(note, sizeof(note), "%s; back on %s", why, id[0] ? id : "no configuration");
-    panel_config_revert_note(note);
-    ESP_LOGW(TAG, "configuration from MQTT reverted: %s - restarting", note);
-    vTaskDelay(pdMS_TO_TICKS(100));
-    esp_restart();
-}
-
-static void revert_task(void *arg)
-{
-    (void) arg;
-    vTaskDelay(pdMS_TO_TICKS(PANEL_SETUP_REVERT_S * 1000));
-    if (panel_config_revert_boot(false) > 0) {
-        char why[64];
-        snprintf(why, sizeof(why), "the broker was not reached within %d s", PANEL_SETUP_REVERT_S);
-        revert(why);
-    }
-    vTaskDelete(NULL);
-}
-
-void panel_setup_mqtt_boot(void)
-{
-    int boots = panel_config_revert_boot(true);
-    if (boots <= 0) {
-        return;
-    }
-    if (boots > PANEL_SETUP_REVERT_BOOTS) {
-        char why[64];
-        snprintf(why, sizeof(why), "%d boots without reaching the broker", boots - 1);
-        revert(why);
-        return;
-    }
-    ESP_LOGW(TAG, "configuration from MQTT on trial (boot %d of %d): it is put back unless the broker is "
-                  "reached within %d s", boots, PANEL_SETUP_REVERT_BOOTS, PANEL_SETUP_REVERT_S);
-    if (xTaskCreate(revert_task, "setup_revert", 4096, NULL, 2, NULL) != pdPASS) {
-        ESP_LOGE(TAG, "no room for the revert timer - only the boot count guards this configuration");
-    }
-}
-
+/* The verdict screen_confirm.c left (a JSON line, NVS setuprvt/why), said once. */
 void panel_setup_mqtt_connected(void)
 {
-    char note[96];
-    if (panel_config_revert_said(note, sizeof(note))) {
-        char out[160];
-        snprintf(out, sizeof(out), "{\"t\":\"setup\",\"reverted\":true,\"note\":\"%s\"}", note);
-        say(out);
-    }
-    if (panel_config_revert_boot(false) > 0) {
-        panel_config_revert_arm(false);
-        panel_config_t c;
-        bool stored = panel_config_load(&c) == ESP_OK;
-        plain(c.id);
-        char out[128];
-        snprintf(out, sizeof(out), "{\"t\":\"setup\",\"confirmed\":true,\"id\":\"%s\"}", stored ? c.id : "");
-        say(out);
-        ESP_LOGI(TAG, "configuration from MQTT confirmed: the broker is reachable on it");
+    char note[160];
+    if (s.say && panel_nvs_text_get("setuprvt", "why", note, sizeof(note))) {
+        say(note);
+        panel_nvs_erase("setuprvt", "why");
     }
 }
 
@@ -185,9 +109,10 @@ static bool first_piece(const char *verb, size_t vn, bool retained)
                                      "flag, and clear the retained one with an empty retained publish.");
         return false;
     }
-    if (!s.line && !(vn == 7 && !memcmp(verb, "restore", 7))) {
+    s.keep = vn == 4 && !memcmp(verb, "keep", 4);
+    if (!s.line && !s.keep && !(vn == 7 && !memcmp(verb, "restore", 7))) {
         refuse("not a setup verb", "dn/setup/line carries a setup line, dn/setup/restore puts the "
-                                   "previous configuration back.");
+                                   "previous configuration back, dn/setup/keep answers its test on a lab image.");
         return false;
     }
     return true;
@@ -214,6 +139,8 @@ bool panel_setup_mqtt_data(const char *topic, int topic_len, const char *data, i
     s.ours = false;
     if (s.over) {
         refuse("line too long", "a setup line is at most 511 bytes. Nothing was changed.");
+    } else if (s.keep) {
+        panel_confirm_command("keep");   /* @req HW-73: a lab bench, refused on a published image */
     } else if (may_run()) {
         /* Does not return when it stores: it restarts into the configuration. */
         panel_setup_remote(s.line ? s.text : "restore", say);
@@ -223,7 +150,6 @@ bool panel_setup_mqtt_data(const char *topic, int topic_len, const char *data, i
 
 #else /* not a PANEL_MQTT_OTA image: none of the above is linked */
 
-void panel_setup_mqtt_boot(void) {}
 void panel_setup_mqtt_connected(void) {}
 bool panel_setup_mqtt_available(void) { return false; }
 const char *panel_setup_mqtt_filter(void) { return ""; }

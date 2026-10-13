@@ -45,6 +45,7 @@
 #include "panel_xpt2046.h"
 #include "panel.h"
 #include "panel_rotation.h"
+#include "screen_confirm.h"
 
 static const char *TAG = "disp";
 
@@ -186,6 +187,9 @@ static uint32_t s_worst_poll_gap, s_worst_read_gap, s_worst_refr;
 static uint32_t s_edges_queued, s_edges_dropped;
 static uint32_t s_refr_begin;
 static volatile uint32_t s_flushes;      /* written from the transfer ISR */
+/* @req HW-75. The touch sampler's last point in the controller's frame, its strength, and its counts. */
+static volatile int s_raw_x = -1, s_raw_y = -1, s_raw_strength = -1;
+static volatile uint32_t s_touch_samples, s_touch_errors;
 
 /* @req HW-15
  *
@@ -848,6 +852,34 @@ void panel_input_report(void)
     s_input = in;
 }
 
+/* @req HW-75. esp_lcd_touch mirrors against its maxima, then swaps, in software (no controller here does it in
+ * hardware): undone, the point is the controller's own. */
+static void note_raw(uint16_t x, uint16_t y, uint16_t strength)
+{
+    /* The flags the set_*() calls wrote: the get_*() calls would add an indirect call the touch task's stack bound cannot see. */
+    int raw_x = x, raw_y = y;
+    confirm_touch_unmap(s_touch->config.flags.swap_xy, s_touch->config.flags.mirror_x, s_touch->config.flags.mirror_y,
+                        s_touch->config.x_max, s_touch->config.y_max, &raw_x, &raw_y);
+    s_raw_x = raw_x;
+    s_raw_y = raw_y;
+    s_raw_strength = strength == UINT16_MAX ? -1 : strength;
+    s_touch_samples++;
+}
+
+bool panel_touch_raw(int *x, int *y, int *strength)
+{
+    *x = s_raw_x;
+    *y = s_raw_y;
+    *strength = s_raw_strength;
+    return s_raw_x >= 0;
+}
+
+void panel_touch_counts(uint32_t *samples, uint32_t *errors)
+{
+    *samples = s_touch_samples;
+    *errors = s_touch_errors;
+}
+
 static void touch_task(void *arg)
 {
     (void) arg;
@@ -860,11 +892,16 @@ static void touch_task(void *arg)
     for (;;) {
         xTaskDelayUntil(&next, pdMS_TO_TICKS(GEST_SAMPLE_MS));
 
-        uint16_t x[1], y[1];
+        uint16_t x[1], y[1], strength[1] = {UINT16_MAX};
         uint8_t  count = 0;
-        board_io_i2c_note(s_touch_bus, esp_lcd_touch_read_data(s_touch));   /* @req HW-48 */
-        bool down = esp_lcd_touch_get_coordinates(s_touch, x, y, NULL, &count, 1)
+        esp_err_t read = esp_lcd_touch_read_data(s_touch);
+        s_touch_errors += read != ESP_OK;
+        board_io_i2c_note(s_touch_bus, read);   /* @req HW-48 */
+        bool down = esp_lcd_touch_get_coordinates(s_touch, x, y, strength, &count, 1)
                     && count;
+        if (down) {
+            note_raw(x[0], y[0], strength[0]);   /* @req HW-75 */
+        }
 
         uint32_t t, stamp = stamp_us(&t);
         uint32_t gap = t - last;

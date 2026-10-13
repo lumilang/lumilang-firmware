@@ -139,5 +139,15 @@ function nvsFp(skip) {
   return skip ? [['fp', 'state', 'string', 'skipped']] : [];
 }
 
-const NVS = {image: nvsImage, panelcfg: nvsPanelcfg, wifi: nvsWifi, fp: nvsFp, crc32: nvsCrc32};
+// @req HW-73: the install is a proposal the glass confirms at the panel's first boot (screen_confirm.c's trial).
+function nvsTrial() {
+  return [['setuprvt', 'pend', 'u8', 1], ['setuprvt', 'boots', 'u8', 0], ['setuprvt', 'src', 'string', 'page']];
+}
+
+// @req WEB-30: the opt-out box ticked stops the panel's screen reports; unticked writes nothing (absent is sharing on).
+function nvsShare(off) {
+  return off ? [['prefs', 'share', 'u8', 0]] : [];
+}
+
+const NVS = {image: nvsImage, panelcfg: nvsPanelcfg, wifi: nvsWifi, fp: nvsFp, trial: nvsTrial, share: nvsShare, crc32: nvsCrc32};
 if (typeof module !== 'undefined') module.exports = NVS;

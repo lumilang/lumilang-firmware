@@ -1,0 +1,612 @@
+/* @req HW-73 @req HW-72
+ * screen_confirm.c against a fake NVS and configuration pair: propose, confirm, timeout, wrong digits, revert, a
+ * restart mid-confirm, a live proposal, a second proposal on trial, no previous configuration, restore; the report's
+ * queue, its bound and drop count, sharing off; and what a report carries.
+ *
+ *     cc -Wall -Wextra -Werror -o test_screen_confirm test_screen_confirm.c -I../main -I../../plugin/host/shim && ./test_screen_confirm
+ */
+#include "../main/screen_confirm.c"
+
+#include <assert.h>
+
+static int fails;
+#define CHECK(condition, what) do { if (!(condition)) { printf("  FAIL  %s\n", what); fails++; } else { printf("  ok    %s\n", what); } } while (0)
+
+#include "fake_panel_nvs.h"
+
+/* ---- the configuration pair (panel_config.c's) ------------------------------------------------------------------ */
+static panel_config_t s_current, s_previous;
+static bool s_have_current, s_have_previous, s_kept_any;
+static int s_restarts, s_wakes, s_mqtt_said;
+
+static panel_config_t board(const char *id)
+{
+    panel_config_t config;
+    memset(&config, 0, sizeof(config));
+    snprintf(config.id, sizeof(config.id), "%s", id);
+    config.width = 480;
+    config.height = 480;
+    return config;
+}
+
+esp_err_t panel_config_keep_previous(void)
+{
+    s_previous = s_current;
+    s_have_previous = s_have_current;
+    s_kept_any = true;
+    return ESP_OK;
+}
+esp_err_t panel_config_store(const panel_config_t *config)
+{
+    s_current = *config;
+    s_have_current = true;
+    return ESP_OK;
+}
+esp_err_t panel_config_load(panel_config_t *config)
+{
+    *config = s_current;
+    return s_have_current ? ESP_OK : ESP_ERR_NOT_FOUND;
+}
+esp_err_t panel_config_forget(void)
+{
+    s_have_current = false;
+    return ESP_OK;
+}
+esp_err_t panel_config_restore(char *id, size_t size)
+{
+    if (!s_kept_any) {
+        return ESP_ERR_NOT_FOUND;
+    }
+    panel_config_t was = s_current;
+    bool had = s_have_current;
+    s_current = s_previous;
+    s_have_current = s_have_previous;
+    s_previous = was;
+    s_have_previous = had;
+    snprintf(id, size, "%s", s_have_current ? s_current.id : "");
+    return ESP_OK;
+}
+int panel_setup_line(const panel_config_t *config, char *out, size_t size)
+{
+    return snprintf(out, size, "id=%s ctrl=ST7701 bus=rgb w=%d h=%d tsda=19 tscl=45 tctrl=GT911", config->id, config->width,
+                    config->height);
+}
+void panel_confirm_wake(void) { s_wakes++; }
+void panel_confirm_restart(void) { s_restarts++; }
+void panel_setup_mqtt_connected(void) { s_mqtt_said++; }
+const char *panel_confirm_firmware(void) { return "0.9.0+launcher.abc1234"; }
+static uint8_t s_random = 1;
+void panel_confirm_random(uint8_t *out, size_t size)
+{
+    for (size_t at = 0; at < size; at++) {
+        out[at] = s_random++;
+    }
+}
+
+static void reset(void)
+{
+    fake_nvs_reset();
+    s_keep = s_undo = NULL;   /* a restart clears what a live try was holding */
+    s_current = board("confirmed-board");
+    s_have_current = true;
+    s_have_previous = s_kept_any = false;
+    s_restarts = s_wakes = s_mqtt_said = 0;
+}
+
+static bool pending(void) { return panel_nvs_byte_get("setuprvt", "pend", 0) != 0; }
+
+/* The newest queued body, copied out. */
+static char s_last[CONFIRM_REPORT_MAX];
+static bool keep_last(const char *body, void *context)
+{
+    (void) context;
+    snprintf(s_last, sizeof(s_last), "%s", body);
+    return true;
+}
+static const char *last_report(void)
+{
+    s_last[0] = '\0';
+    screen_confirm_queued(keep_last, NULL);
+    return s_last;
+}
+
+static const confirm_geometry_t SQUARE = {.width = 480, .height = 480, .target = 74, .round = false};
+
+/* A person touching the middle of each target as it is shown, `count` times. */
+static void touch_shown(confirm_ask_t *ask, int count)
+{
+    for (int _ = 0; _ < count; _++) {
+        int x, y;
+        confirm_corner_box(&SQUARE, confirm_ask_target(ask), &x, &y);
+        confirm_ask_touch(ask, x + SQUARE.target / 2, y + SQUARE.target / 2, &SQUARE, 0);
+    }
+}
+
+static void test_boot_steps(void)
+{
+    printf("the boot step\n");
+    CHECK(confirm_boot_step(false, 5) == CONFIRM_BOOT_NOTHING, "nothing on trial: nothing to do");
+    CHECK(confirm_boot_step(true, 1) == CONFIRM_BOOT_ASK, "the first boot of a proposal asks");
+    CHECK(confirm_boot_step(true, 2) == CONFIRM_BOOT_REVERT, "a second boot reverts: an unconfirmed one never survives a restart");
+}
+
+static void kept_report(void);
+
+static void test_kept(void)
+{
+    printf("propose, boot, four corners: kept\n");
+    reset();
+    panel_config_t next = board("new-board");
+    CHECK(panel_settings_propose(&next, "serial", false) == ESP_OK, "proposed");
+    CHECK(pending() && !strcmp(s_current.id, "new-board") && !strcmp(s_previous.id, "confirmed-board"),
+          "stored, on trial, the confirmed one kept");
+    CHECK(screen_confirm_boot() == CONFIRM_BOOT_ASK && s_wakes == 1, "its first boot asks the glass");
+    confirm_ask_t ask;
+    confirm_ask_begin(&ask, CONFIRM_TOUCH, 0, "42", 0);
+    touch_shown(&ask, 3);
+    CHECK(ask.state == CONFIRM_ASKING && ask.step == 3, "three targets, each as it is shown, are not enough");
+    confirm_ask_touch(&ask, 240, 240, &SQUARE, 0);
+    CHECK(ask.state == CONFIRM_ASKING && ask.misses == 1, "a touch beside the target shown is a miss, counted");
+    touch_shown(&ask, 1);
+    CHECK(ask.state == CONFIRM_KEPT, "the fourth keeps it");
+    CHECK(ask.touch_count == 5 && !ask.touches[3].hit && ask.touches[4].hit, "every press is kept as evidence, the miss too");
+    screen_confirm_verdict(&ask);
+    CHECK(!pending() && !strcmp(s_current.id, "new-board") && s_restarts == 0, "kept: trial over, no restart");
+    CHECK(screen_confirm_boot() == CONFIRM_BOOT_NOTHING, "and the next boot asks nothing");
+    kept_report();
+}
+
+/* What test_kept() left: the report and the up/setup note. */
+static void kept_report(void)
+{
+    const char *report = last_report();
+    CHECK(strstr(report, "\"ok\":true") && strstr(report, "\"input\":\"touch\"") && !strstr(report, "reason") && strstr(report, "id=new-board"),
+          "the report says kept, by touch, with the new line");
+    CHECK(strstr(report, "\"evidence\":{\"w\":480,\"h\":480,\"dpi\":0,\"target\":74,\"round\":false,\"rotation\":0,"
+                         "\"order\":[1,2,3,0]") && strstr(report, "[0,0,0,-1,-1,240,240,-1,0,0]"),
+          "with the events: the screen, the order shown, and the miss where it landed, its raw point unknown here");
+    char panel[33] = "";
+    CHECK(panel_nvs_text_get("prefs", "pid", panel, sizeof(panel)) && strlen(panel) == 32 && strstr(report, panel),
+          "and the panel's random id, drawn at its first kept configuration");
+    CHECK(s_mqtt_said == 1 && panel_nvs_text_get("setuprvt", "why", s_last, sizeof(s_last)) && strstr(s_last, "\"confirmed\":true"),
+          "up/setup gets {\"confirmed\":true}");
+}
+
+static void test_timeout(void)
+{
+    printf("propose, boot, two corners, the countdown runs out: reverted\n");
+    reset();
+    panel_config_t next = board("mirrored");
+    panel_settings_propose(&next, "mqtt", false);
+    screen_confirm_boot();
+    confirm_ask_t ask;
+    confirm_ask_begin(&ask, CONFIRM_TOUCH, 1000, "42", 0);
+    touch_shown(&ask, 2);   /* shuffle 0 shows top-right, bottom-right, bottom-left, top-left */
+    confirm_ask_tick(&ask, 1000 + CONFIRM_SECONDS * 1000 - 1);
+    CHECK(ask.state == CONFIRM_ASKING && confirm_seconds_left(&ask, 1000 + 29001) == 1, "still asking a millisecond before");
+    confirm_ask_tick(&ask, 1000 + CONFIRM_SECONDS * 1000);
+    CHECK(ask.state == CONFIRM_REVERTED && ask.reason == CONFIRM_REASON_TIMEOUT, "at 30 s it is reverted, timed out");
+    ask.elapsed_ms = CONFIRM_SECONDS * 1000;
+    screen_confirm_verdict(&ask);
+    CHECK(!strcmp(s_current.id, "confirmed-board") && !pending() && s_restarts == 1, "the confirmed one is back, and the panel restarts");
+    const char *report = last_report();
+    CHECK(strstr(report, "\"ok\":false") && strstr(report, "\"reason\":\"timeout\"") &&
+          strstr(report, "\"unreached\":[\"top-left\",\"bottom-left\"]") && strstr(report, "id=mirrored") && strstr(report, "\"source\":\"mqtt\""),
+          "the report names the failed line, the source and the corners not reached");
+    CHECK(strstr(report, "\"reached\":[\"top-right\",\"bottom-right\"]") && strstr(report, "\"seconds\":30"),
+          "and the corners that were reached, and how long it asked");
+}
+
+static void test_restart_mid_confirm(void)
+{
+    printf("a restart while asking reverts at the next boot\n");
+    reset();
+    panel_config_t next = board("crashes");
+    panel_settings_propose(&next, "page", false);
+    CHECK(screen_confirm_boot() == CONFIRM_BOOT_ASK, "the first boot asks");
+    screen_confirm_asking(CONFIRM_TOUCH);
+    CHECK(screen_confirm_boot() == CONFIRM_BOOT_REVERT, "the second reverts without asking");
+    CHECK(!strcmp(s_current.id, "confirmed-board") && !pending() && s_restarts == 1, "back on the confirmed one, restarting");
+    const char *report = last_report();
+    CHECK(strstr(report, "\"reason\":\"restarted\"") && strstr(report, "\"input\":\"touch\"") && !strstr(report, "unreached"),
+          "reported restarted, with the input it was asked by");
+    CHECK(screen_confirm_queued(NULL, NULL) == 1 && screen_confirm_boot() == CONFIRM_BOOT_NOTHING && screen_confirm_queued(NULL, NULL) == 1,
+          "once: the boot after the revert reports nothing more");
+    reset();
+    panel_settings_propose(&next, "probe", false);
+    screen_confirm_boot();
+    screen_confirm_boot();
+    CHECK(strstr(last_report(), "\"input\":\"none\""), "a boot that never reached the asking says input none");
+}
+
+static void test_live(void)
+{
+    printf("a live proposal (the settings sheet's rotation)\n");
+    reset();
+    panel_config_t turned = board("confirmed-board");
+    turned.swap_xy = true;
+    CHECK(panel_settings_propose(&turned, "settings", true) == ESP_OK && s_wakes == 1, "asks at once, without a boot");
+    CHECK(screen_confirm_boot() == CONFIRM_BOOT_REVERT, "a restart before the verdict reverts it");
+    CHECK(!s_current.swap_xy, "the unturned one is back");
+}
+
+static void test_second_proposal(void)
+{
+    printf("a second proposal while the first is on trial\n");
+    reset();
+    panel_config_t first = board("first"), second = board("second");
+    panel_settings_propose(&first, "serial", false);
+    panel_settings_propose(&second, "serial", false);
+    CHECK(!strcmp(s_previous.id, "confirmed-board"), "the confirmed one stays the one to go back to");
+    screen_confirm_boot();
+    screen_confirm_boot();
+    CHECK(!strcmp(s_current.id, "confirmed-board"), "a revert reaches past both");
+}
+
+static void test_no_previous(void)
+{
+    printf("nothing confirmed to go back to\n");
+    reset();
+    s_have_current = false;
+    s_kept_any = false;
+    panel_config_t first = board("first-install");
+    panel_nvs_byte_set("setuprvt", "pend", 1);   /* as the page's NVS image writes it */
+    panel_nvs_byte_set("setuprvt", "boots", 0);
+    panel_nvs_text_set("setuprvt", "src", "page");
+    panel_config_store(&first);
+    CHECK(screen_confirm_boot() == CONFIRM_BOOT_ASK, "the page's install is on trial at its first boot");
+    confirm_ask_t ask;
+    confirm_ask_begin(&ask, CONFIRM_KEYS, 0, "", 0);
+    confirm_ask_tick(&ask, CONFIRM_SECONDS * 1000);
+    screen_confirm_verdict(&ask);
+    CHECK(!s_have_current && !pending() && s_restarts == 1, "not confirmed: not set up, which drives no pin");
+    CHECK(strstr(last_report(), "\"source\":\"page\"") && strstr(last_report(), "\"input\":\"keys\""), "and reported, from the page, by keys");
+}
+
+static void test_digits_and_keys(void)
+{
+    printf("a key, or the digits typed on the page\n");
+    confirm_ask_t ask;
+    confirm_ask_begin(&ask, CONFIRM_KEYS, 0, "", 0);
+    confirm_ask_touch(&ask, 0, 0, &SQUARE, 0);
+    CHECK(ask.state == CONFIRM_ASKING, "a keys board ignores a touch");
+    confirm_ask_key(&ask);
+    CHECK(ask.state == CONFIRM_KEPT, "any key keeps it");
+    confirm_ask_begin(&ask, CONFIRM_DIGITS, 0, "57", 0);
+    confirm_ask_key(&ask);
+    CHECK(ask.state == CONFIRM_ASKING, "a digits board ignores a key");
+    CHECK(!confirm_ask_digits(&ask, "75") && ask.state == CONFIRM_ASKING, "a wrong pair keeps asking");
+    CHECK(confirm_ask_digits(&ask, "57") && ask.state == CONFIRM_KEPT, "the right pair keeps it");
+    confirm_ask_begin(&ask, CONFIRM_DIGITS, 0, "57", 0);
+    for (int _ = 0; _ < CONFIRM_DIGIT_TRIES; _++) {
+        confirm_ask_digits(&ask, "00");
+    }
+    CHECK(ask.state == CONFIRM_REVERTED && ask.reason == CONFIRM_REASON_DIGITS, "three wrong pairs revert");
+}
+
+static void test_restore(void)
+{
+    printf("setup restore\n");
+    reset();
+    panel_config_t next = board("next");
+    panel_settings_propose(&next, "serial", false);
+    char id[32];
+    CHECK(screen_confirm_restore(id, sizeof(id)) == ESP_OK && !pending() && !strcmp(id, "confirmed-board"),
+          "on trial: cancels the proposal");
+    CHECK(strstr(last_report(), "\"reason\":\"user\"") && strstr(last_report(), "id=next"),
+          "\"nothing usable on screen\": reported as reverted by the person, the tried line named");
+    CHECK(screen_confirm_restore(id, sizeof(id)) == ESP_OK && pending() && !strcmp(id, "next"),
+          "not on trial: proposes the previous one, which the glass confirms too");
+    reset();
+    CHECK(screen_confirm_restore(id, sizeof(id)) == ESP_ERR_NOT_FOUND && !pending(), "nothing kept: refused, no trial left");
+}
+
+static void test_queue(void)
+{
+    printf("the report queue\n");
+    reset();
+    confirm_ask_t ask;
+    confirm_ask_begin(&ask, CONFIRM_KEYS, 0, "", 0);
+    confirm_ask_key(&ask);
+    for (int _ = 0; _ < CONFIRM_QUEUE_MAX; _++) {
+        screen_confirm_verdict(&ask);
+    }
+    CHECK(screen_confirm_queued(NULL, NULL) == CONFIRM_QUEUE_MAX, "three wait");
+    screen_confirm_verdict(&ask);
+    CHECK(screen_confirm_queued(NULL, NULL) == CONFIRM_QUEUE_MAX, "a fourth drops the oldest");
+    CHECK(strstr(last_report(), "\"dropped\":1"), "and the newest carries the count");
+    for (int _ = 0; _ < CONFIRM_QUEUE_MAX; _++) {
+        screen_confirm_verdict(&ask);
+    }
+    CHECK(strstr(last_report(), "\"dropped\":2"), "a dropped report's own count is passed on with it");
+    char id[33];
+    const char *at = strstr(last_report(), "\"id\":\"") + 6;
+    memcpy(id, at, 32);
+    id[32] = '\0';
+    CHECK(screen_confirm_acknowledge(id) && screen_confirm_queued(NULL, NULL) == CONFIRM_QUEUE_MAX - 1, "an ack removes one");
+    CHECK(!screen_confirm_acknowledge(id), "and only once");
+    s_last[0] = '\0';
+    screen_confirm_queued(keep_last, NULL);
+    memcpy(id, strstr(s_last, "\"id\":\"") + 6, 32);
+    screen_confirm_refused(id);
+    CHECK(panel_nvs_count_get("screenq", "dropped") == 1, "a refusal is counted for the next report");
+    screen_confirm_share(false);
+    CHECK(screen_confirm_queued(NULL, NULL) == 0 && !screen_confirm_sharing(), "sharing off empties the queue");
+    screen_confirm_verdict(&ask);
+    CHECK(screen_confirm_queued(NULL, NULL) == 0, "and nothing is queued while it is off");
+    screen_confirm_share(true);
+    screen_confirm_verdict(&ask);
+    CHECK(screen_confirm_queued(NULL, NULL) == 1, "on again, the next verdict is");
+}
+
+/* Decided before any test (the page's box, `setup share=0`), so neither verdict is reported. */
+static void test_opted_out_before(void)
+{
+    printf("opted out before the test\n");
+    reset();
+    screen_confirm_share(false);
+    panel_config_t next = board("next");
+    panel_settings_propose(&next, "page", false);
+    screen_confirm_boot();
+    confirm_ask_t ask;
+    confirm_ask_begin(&ask, CONFIRM_TOUCH, 0, "", 0);
+    confirm_ask_tick(&ask, CONFIRM_SECONDS * 1000);
+    screen_confirm_verdict(&ask);
+    CHECK(screen_confirm_queued(NULL, NULL) == 0 && s_restarts == 1, "a timed-out test is reverted and reports nothing");
+    panel_settings_propose(&next, "page", false);
+    screen_confirm_boot();
+    confirm_ask_begin(&ask, CONFIRM_KEYS, 0, "", 0);
+    confirm_ask_key(&ask);
+    screen_confirm_verdict(&ask);
+    CHECK(screen_confirm_queued(NULL, NULL) == 0, "a kept one reports nothing either");
+    panel_settings_propose(&next, "page", false);
+    screen_confirm_boot();
+    screen_confirm_boot();
+    CHECK(screen_confirm_queued(NULL, NULL) == 0, "nor a restart mid-test");
+}
+
+static void test_report_contents(void)
+{
+    printf("what a report carries\n");
+    reset();
+    panel_nvs_text_set("wifi", "ssid", "HomeNet-0042");
+    panel_nvs_text_set("wifi", "pass", "hunter2-0042");
+    confirm_ask_t ask;
+    confirm_ask_begin(&ask, CONFIRM_TOUCH, 0, "", 0);
+    confirm_ask_tick(&ask, 99999);
+    screen_confirm_verdict(&ask);
+    char body[2048];
+    const char *record = "{\"t\":\"fp\",\"v\":1,\"src\":\"panel\",\"chip\":\"ESP32-S3\",\"pins\":\"0=H11\"}";
+    CHECK(confirm_report_body(body, sizeof(body), last_report(), record, "panel") > 0, "the body a sender posts");
+    CHECK(!strncmp(body, "{\"schema\":\"screen/1\",\"id\":\"", 27) && strstr(body, "\"record\":{\"t\":\"fp\"") &&
+          strstr(body, "\"client\":{\"kind\":\"panel\"}}"), "screen/1, the record and the client");
+    const char *forbidden[] = {"mac", "ssid", "pass", "HomeNet", "hunter2", "192.", "lab-", "disp/", "\"ip\""};
+    for (size_t at = 0; at < sizeof(forbidden) / sizeof(forbidden[0]); at++) {
+        char what[64];
+        snprintf(what, sizeof(what), "no \"%s\" in it", forbidden[at]);
+        CHECK(!strstr(body, forbidden[at]), what);
+    }
+    CHECK(confirm_report_body(body, sizeof(body), last_report(), NULL, "page") > 0 && strstr(body, "\"record\":null"),
+          "no record yet: null");
+    CHECK(confirm_report_body(body, 64, last_report(), record, "page") < 0, "a buffer too small refuses, never cuts");
+    confirm_report_t report = {.id = "00", .config = "id=a\"b\\c", .source = "x\ny", .firmware = "v"};
+    confirm_report_json(body, sizeof(body), &report, &ask);
+    CHECK(strstr(body, "id=a?b?c") && strstr(body, "\"source\":\"x?y\""), "quotes, backslashes and control bytes never reach the JSON");
+}
+
+static void test_geometry(void)
+{
+    printf("corner targets\n");
+    CHECK(confirm_target_pixels(165, 480, 320) == 65, "10 mm at 165 dpi, rounded up: 65 px");
+    CHECK(confirm_target_pixels(265, 240, 240) == 60, "a 1.28\" round panel: a quarter of its side");
+    confirm_geometry_t round = {.width = 240, .height = 240, .target = 60, .round = true};
+    for (int corner = 0; corner < CONFIRM_CORNERS; corner++) {
+        int x, y;
+        confirm_corner_box(&round, (confirm_corner_t) corner, &x, &y);
+        long dx = x + 30 - 120, dy = y + 30 - 120, distance_squared = dx * dx + dy * dy;
+        CHECK(dx != 0 && dy != 0 && distance_squared >= 80L * 80 && distance_squared <= 90L * 90,
+              "a round panel's target sits on its diagonal at 72 % of the radius, inside the rim");
+    }
+    confirm_ask_t ask;
+    confirm_ask_begin(&ask, CONFIRM_TOUCH, 0, "", 0);
+    CHECK(confirm_ask_touch(&ask, 240, 240, &SQUARE, 0) == -1 && ask.misses == 1, "the middle is a miss");
+    CHECK(confirm_ask_touch(&ask, 479, 0, &SQUARE, 0) == CONFIRM_TOP_RIGHT, "the shown target's last pixel counts");
+    CHECK(confirm_ask_touch(&ask, 479, 0, &SQUARE, 0) == -1, "and once only: the next target is elsewhere");
+    for (int _ = 0; _ < 4; _++) {
+        confirm_ask_touch(&ask, 240, 240, &SQUARE, 0);
+    }
+    CHECK(ask.state == CONFIRM_REVERTED && ask.reason == CONFIRM_REASON_MISSES, "three misses fail the test");
+}
+
+/* What a touch controller wired with the wrong swap or mirror reports for a press at (x, y). */
+static void transformed(int transform, const confirm_geometry_t *geometry, int x, int y, int *out_x, int *out_y)
+{
+    if (transform & 4) {
+        int kept = x;
+        x = y;
+        y = kept;
+    }
+    *out_x = transform & 1 ? geometry->width - 1 - x : x;
+    *out_y = transform & 2 ? geometry->height - 1 - y : y;
+}
+
+/* Every order of the targets, on a square, a wide and a round panel: only the identity passes; each of the seven wrong
+ * swap and mirror combinations fails, because a single target shown at a time is not where the wrong touch lands. */
+static void test_wrong_mappings_fail(void)
+{
+    printf("a touch wired wrong never passes\n");
+    const confirm_geometry_t PANELS[] = {SQUARE, {.width = 480, .height = 320, .target = 65, .round = false},
+                                         {.width = 240, .height = 240, .target = 60, .round = true}};
+    for (size_t panel = 0; panel < sizeof(PANELS) / sizeof(PANELS[0]); panel++) {
+        for (int transform = 0; transform < 8; transform++) {
+            int kept = 0;
+            for (uint32_t shuffle = 0; shuffle < 24; shuffle++) {
+                confirm_ask_t ask;
+                confirm_ask_begin(&ask, CONFIRM_TOUCH, 0, "", shuffle);
+                for (int tap = 0; tap < 12 && ask.state == CONFIRM_ASKING; tap++) {
+                    int x, y, seen_x, seen_y;
+                    confirm_corner_box(&PANELS[panel], confirm_ask_target(&ask), &x, &y);
+                    transformed(transform, &PANELS[panel], x + PANELS[panel].target / 2, y + PANELS[panel].target / 2,
+                                &seen_x, &seen_y);
+                    confirm_ask_touch(&ask, seen_x, seen_y, &PANELS[panel], 0);
+                }
+                kept += ask.state == CONFIRM_KEPT;
+            }
+            char what[96];
+            snprintf(what, sizeof(what), "%dx%d%s, swap %d mirror_x %d mirror_y %d: %s", PANELS[panel].width,
+                     PANELS[panel].height, PANELS[panel].round ? " round" : "", transform >> 2 & 1, transform & 1,
+                     transform >> 1 & 1, transform ? "fails in every order" : "passes in every order");
+            CHECK(transform ? kept == 0 : kept == 24, what);
+        }
+    }
+}
+
+/* esp_lcd_touch's forward transform: mirror against the maxima, then swap. */
+static void forward(int transform, int x_max, int y_max, int *x, int *y)
+{
+    *x = transform & 1 ? x_max - *x : *x;
+    *y = transform & 2 ? y_max - *y : *y;
+    if (transform & 4) {
+        int kept = *x;
+        *x = *y;
+        *y = kept;
+    }
+}
+
+static void test_raw_points(void)
+{
+    printf("raw and mapped points\n");
+    for (int transform = 0; transform < 8; transform++) {
+        bool undone = true;
+        for (int raw_x = 0; raw_x <= 480; raw_x += 37) {
+            for (int raw_y = 0; raw_y <= 320; raw_y += 29) {
+                int x = raw_x, y = raw_y;
+                forward(transform, 480, 320, &x, &y);
+                confirm_touch_unmap(transform & 4, transform & 1, transform & 2, 480, 320, &x, &y);
+                undone = undone && x == raw_x && y == raw_y;
+            }
+        }
+        char what[64];
+        snprintf(what, sizeof(what), "swap %d mirror_x %d mirror_y %d: raw is the mapped point undone", transform >> 2 & 1,
+                 transform & 1, transform >> 1 & 1);
+        CHECK(undone, what);
+    }
+    confirm_ask_t ask;
+    confirm_ask_begin(&ask, CONFIRM_TOUCH, 0, "", 0);
+    for (int _ = 0; _ < CONFIRM_TOUCHES_MAX + 5; _++) {
+        confirm_ask_touch(&ask, 1, 240, &SQUARE, 100);   /* a miss each, but the test fails at three: kept as asked */
+        ask.state = CONFIRM_ASKING;
+        confirm_ask_raw(&ask, 2, 3, 40);
+        confirm_ask_release(&ask, 180);
+    }
+    CHECK(ask.touch_count == CONFIRM_TOUCHES_MAX && ask.touches_dropped == 5, "24 events kept, the rest counted");
+    CHECK(ask.touches[0].raw_x == 2 && ask.touches[0].strength == 40 && ask.touches[0].down_ms == 100 && ask.touches[0].up_ms == 180,
+          "each with its raw point, strength, down and up");
+}
+
+static void test_panel_id(void)
+{
+    printf("the panel id\n");
+    reset();
+    confirm_ask_t ask;
+    confirm_ask_begin(&ask, CONFIRM_TOUCH, 0, "", 0);
+    confirm_ask_tick(&ask, CONFIRM_SECONDS * 1000);
+    screen_confirm_verdict(&ask);
+    char first[33] = "", again[33] = "";
+    CHECK(!panel_nvs_text_get("prefs", "pid", first, sizeof(first)), "a failed test draws no id");
+    panel_config_t back = board("confirmed-board");
+    panel_config_store(&back);   /* the failed one left the board not set up */
+    confirm_ask_begin(&ask, CONFIRM_KEYS, 0, "", 0);
+    confirm_ask_key(&ask);
+    screen_confirm_verdict(&ask);
+    screen_confirm_boot();   /* a reboot: NVS survives it */
+    screen_confirm_verdict(&ask);
+    CHECK(panel_nvs_text_get("prefs", "pid", first, sizeof(first)) && strlen(first) == 32 && strstr(last_report(), first),
+          "the first kept configuration draws it, and it survives a reboot onto the next report");
+    screen_confirm_share(false);
+    screen_confirm_share(true);
+    screen_confirm_verdict(&ask);
+    CHECK(panel_nvs_text_get("prefs", "pid", again, sizeof(again)) && strcmp(first, again), "the opt-out erases it: a new one is drawn");
+}
+
+static int s_kept_calls, s_undone_calls;
+static void kept_live(void) { s_kept_calls++; }
+static void undone_live(void) { s_undone_calls++; }
+
+static void test_live_try(void)
+{
+    printf("a live try (a rotation through HW-70's seam)\n");
+    reset();
+    panel_config_t turned = board("confirmed-board");
+    turned.rotation = 90;
+    CHECK(panel_settings_try(&turned, "settings", kept_live, undone_live) == ESP_OK && s_wakes == 1 && !pending(),
+          "asks at once and stores nothing");
+    confirm_ask_t ask;
+    confirm_ask_begin(&ask, CONFIRM_TOUCH, 0, "", 0);
+    touch_shown(&ask, 4);
+    screen_confirm_verdict(&ask);
+    CHECK(s_kept_calls == 1 && s_undone_calls == 0 && s_restarts == 0, "kept: committed, no restart");
+    panel_settings_try(&turned, "settings", kept_live, undone_live);
+    confirm_ask_begin(&ask, CONFIRM_TOUCH, 0, "", 0);
+    confirm_ask_tick(&ask, CONFIRM_SECONDS * 1000);
+    screen_confirm_verdict(&ask);
+    CHECK(s_undone_calls == 1 && s_restarts == 0 && strstr(last_report(), "\"reason\":\"timeout\""),
+          "timed out: the last committed one back, live, and reported");
+    panel_settings_try(&turned, "control", kept_live, undone_live);
+    int before = screen_confirm_queued(NULL, NULL);
+    screen_confirm_boot();
+    screen_confirm_boot();
+    CHECK(screen_confirm_queued(NULL, NULL) == before + 1 && strstr(last_report(), "\"reason\":\"restarted\"") &&
+          strstr(last_report(), "\"source\":\"control\""), "a restart mid-try reverts it by itself, reported once");
+}
+
+static void test_digits_fallback(void)
+{
+    printf("picture right, touch wrong\n");
+    confirm_ask_t ask;
+    confirm_ask_begin(&ask, CONFIRM_TOUCH, 0, "31", 0);
+    confirm_ask_touch(&ask, 240, 240, &SQUARE, 0);
+    confirm_ask_switch_digits(&ask);
+    CHECK(ask.input == CONFIRM_DIGITS && ask.state == CONFIRM_ASKING && ask.touch_count == 1, "the test goes on as digits, its press kept");
+    CHECK(confirm_ask_digits(&ask, "31") && ask.state == CONFIRM_KEPT, "and the digits keep it");
+}
+
+static void test_bench(void)
+{
+    printf("a lab bench answers for the glass\n");
+    reset();
+    panel_config_t next = board("bench-line");
+    panel_settings_propose(&next, "mqtt", false);
+    screen_confirm_boot();
+    confirm_ask_t ask;
+    confirm_ask_begin(&ask, CONFIRM_TOUCH, 0, "", 0);
+    confirm_ask_bench(&ask);
+    screen_confirm_verdict(&ask);
+    CHECK(ask.state == CONFIRM_KEPT && !pending() && !strcmp(s_current.id, "bench-line"), "kept, the trial over");
+    CHECK(screen_confirm_queued(NULL, NULL) == 0, "and not reported: a bench is no evidence");
+}
+
+int main(void)
+{
+    test_boot_steps();
+    test_kept();
+    test_timeout();
+    test_restart_mid_confirm();
+    test_live();
+    test_second_proposal();
+    test_no_previous();
+    test_digits_and_keys();
+    test_restore();
+    test_queue();
+    test_opted_out_before();
+    test_report_contents();
+    test_geometry();
+    test_wrong_mappings_fail();
+    test_raw_points();
+    test_panel_id();
+    test_live_try();
+    test_digits_fallback();
+    test_bench();
+    printf(fails ? "%d FAILED\n" : "all passed\n", fails);
+    return fails != 0;
+}

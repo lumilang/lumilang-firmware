@@ -909,7 +909,8 @@ function loadPage(opts = {}) {
 //       and identified. `svc`: a function (url, init) -> {status, body}; null: unreachable; fpSession.forward(base)
 //       sends every request to a real API (set env.DF_SETUP_API to that base).
 //   fpSession.oneGo(o)   the same, accepted and installed in one go (Wi-Fi o.ssid/o.pass), back on the proof stage.
-//   fpFinish(P)          flash the panel, let it store its line and restart: returns the proof line's words.
+//   fpFinish(P)          flash the panel, let it store its line, restart and its glass keep it: returns the proof line's words.
+//   confirmOnGlass(P, v) the glass asks, then gives verdict v (kept by default).
 const API = 'https://api.test';
 const BUILD = '0123456789abcdef';
 const HELLO = {fwk: 'probe', fw: 'a2c4173', build: BUILD};   // what `hello` answers in WEB-28's contract
@@ -925,10 +926,12 @@ const ROUTES = [
   ['POST', p => p.endsWith('/contribution'), () => ({status: 201, body: {status: 'pending'}})],
   ['POST', p => p.endsWith('/probe'), o => (o.probe403 ? {status: 403, body: {code: 'setup-probe-build-unknown'}} : {status: 200, body: {stored: {}}})],
   ['POST', p => p.endsWith('/answers'), () => ({status: 200, body: {}})],
+  ['POST', path => path === '/v1/screen-reports', options => (options.refuse ? {status: 422, body: {code: 'screen-report-invalid'}}
+    : {status: 201, body: {experimental: true}})],
   ['DELETE', () => true, o => (o.deleteFails ? {status: 503, body: {}} : {status: 204, body: null})],
 ];
 
-// down: true (nothing answers), 'later' (only the health check does); busy: seconds of 429; deleteFails.
+// down: true (nothing answers), 'later' (only the health check does); busy: seconds of 429; deleteFails; refuse (a screen report).
 function fakeService(opts = {}) {
   return async (url, init) => {
     const p = url.slice(url.indexOf('/', 8)), health = p === '/v1/health';
@@ -974,9 +977,18 @@ fpSession.oneGo = async o => {
   const nvsPart = JSON.parse(handed.blobs.get(handed.manifest).parts[0]).builds[0].parts.slice(-1)[0];
   P.nvs = Buffer.from(handed.blobs.get(nvsPart.path).parts[0]);
   P.sim.say({t: 'panel', mac: P.sim.mac, chip: 'ESP32-S3', version: '0.1.0', cfg: 'stored', id: 'esp32-4848s040c', wifi: !!o.ssid});
-  await P.clock.advance(300);
+  await confirmOnGlass(P);
   return P;
 };
+
+// HW-73: the restarted panel asks its glass, and a person keeps the setup ({state: 'reverted', ...} to refuse it).
+async function confirmOnGlass(page, verdict = {state: 'kept', input: 'touch'}) {
+  await page.clock.advance(200);
+  page.sim.say({t: 'confirm', state: 'asking', input: verdict.input || 'touch', seconds: 30, target_px: 74});
+  await page.clock.advance(100);
+  page.sim.say(Object.assign({t: 'confirm'}, verdict));
+  await page.clock.advance(200);
+}
 
 async function fpFinish(P) {
   P.sim.mode = 'panel';
@@ -987,8 +999,8 @@ async function fpFinish(P) {
   P.sim.say({t: 'setup', stored: true, mac, note: 'stored'});
   await P.clock.advance(50);
   P.sim.say({t: 'panel', mac, chip: 'ESP32-S3', version: '0.1.0', cfg: 'stored', id: 'x', panel: '480x480'});
-  await P.clock.advance(200);
+  await confirmOnGlass(P);
   return (P.sim.sent.find(l => l.indexOf('proof ') === 0) || '').split(' ');
 }
 
-module.exports = {loadPage, ProbeSim, FakePort, makeClock, generatePage, fpSession, fpFinish, API, BUILD, HELLO};
+module.exports = {loadPage, ProbeSim, FakePort, makeClock, generatePage, fpSession, fpFinish, confirmOnGlass, API, BUILD, HELLO};

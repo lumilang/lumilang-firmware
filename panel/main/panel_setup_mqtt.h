@@ -5,18 +5,13 @@
  * boards only: disp/<id>/dn/setup/line and dn/setup/restore in, up/setup out.
  * Compiled only with PANEL_MQTT_OTA, and gated on its per-board approval;
  * every other image links the stubs. panel_setup_mqtt.c says what it
- * refuses and how a configuration it wrote is reverted.
+ * refuses; screen_confirm.c how a configuration it wrote is kept or reverted.
  */
 #include <stdbool.h>
 
 typedef void (*panel_setup_mqtt_say_t)(const char *line);
 
-/* Early in app_main, after NVS: counts a boot of a configuration on trial
- * and starts its revert timer, or reverts it now after too many boots. */
-void panel_setup_mqtt_boot(void);
-
-/* The broker accepted the session: a configuration on trial is confirmed,
- * and a revert the last boot made is said. On up/setup. */
+/* The broker accepted the session, or a verdict was just reached: the verdict waiting is said on up/setup. */
 void panel_setup_mqtt_connected(void);
 
 bool panel_setup_mqtt_available(void);

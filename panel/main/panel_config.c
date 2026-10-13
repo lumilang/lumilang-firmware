@@ -17,6 +17,7 @@
 #include "panel.h"
 #include "board_io.h"
 #include "epd_variant.h"
+#include "screen_confirm.h"
 
 /* Mid-range for the rectangular boards here (167, 165, 133). Stated as a
  * constant so the number that gets used when nothing is known is one
@@ -488,15 +489,12 @@ esp_err_t panel_config_forget(void)
 }
 /* @req end */
 
-/* ------------------------------------------- the one before, and its trial
+/* ------------------------------------------- the one before
  *
- * @req DEV-29. "panelprev" holds the configuration the last setup line
- * replaced, written whole like "panelcfg"; no id in it means the board was
- * not set up. "setuprvt" holds the trial a configuration from
- * MQTT is on (pend, boots) and the note a revert leaves (why), apart from
- * both so neither write erases it. */
+ * @req DEV-29 @req HW-73. "panelprev" holds the last confirmed configuration while a proposal is on trial, else the
+ * one the last setup line replaced; written whole like "panelcfg", and no id in it means the board was not set up.
+ * screen_confirm.c owns the trial. */
 #define PREV_NS "panelprev"
-#define TRIAL_NS "setuprvt"
 
 esp_err_t panel_config_keep_previous(void)
 {
@@ -526,73 +524,79 @@ esp_err_t panel_config_restore(char *id, size_t n)
     }
     strlcpy(id, had == ESP_OK ? prev.id : "", n);
     if (err == ESP_OK) {
-        panel_config_revert_arm(false);
         ESP_LOGW(TAG, "restored the previous configuration: %s", had == ESP_OK ? prev.id : "nothing (not set up)");
     }
     return err;
 }
 
-void panel_config_revert_arm(bool on)
+/* @req HW-73 @req HW-72. One key at a time in a namespace of its own (the trial, the report queue, prefs), typed as
+ * the page's NVS image and the probe write them. */
+bool panel_nvs_text_get(const char *space, const char *key, char *out, size_t size)
 {
-    nvs_handle_t h;
-    if (nvs_open(TRIAL_NS, NVS_READWRITE, &h) != ESP_OK) {
-        return;
-    }
-    if (on) {
-        nvs_set_u8(h, "pend", 1);
-        nvs_set_u8(h, "boots", 0);
-    } else {
-        nvs_erase_key(h, "pend");
-        nvs_erase_key(h, "boots");
-    }
-    nvs_commit(h);
-    nvs_close(h);
-}
-
-int panel_config_revert_boot(bool count)
-{
-    nvs_handle_t h;
-    uint8_t pend = 0, boots = 0;
-    if (nvs_open(TRIAL_NS, count ? NVS_READWRITE : NVS_READONLY, &h) != ESP_OK) {
-        return 0;
-    }
-    if (nvs_get_u8(h, "pend", &pend) != ESP_OK || !pend) {
-        nvs_close(h);
-        return 0;
-    }
-    nvs_get_u8(h, "boots", &boots);
-    if (count && boots < 255) {
-        nvs_set_u8(h, "boots", ++boots);
-        nvs_commit(h);
-    }
-    nvs_close(h);
-    return boots ? boots : 1;
-}
-
-void panel_config_revert_note(const char *why)
-{
-    nvs_handle_t h;
-    if (nvs_open(TRIAL_NS, NVS_READWRITE, &h) == ESP_OK) {
-        nvs_set_str(h, "why", why);
-        nvs_commit(h);
-        nvs_close(h);
-    }
-}
-
-bool panel_config_revert_said(char *why, size_t n)
-{
-    nvs_handle_t h;
-    if (nvs_open(TRIAL_NS, NVS_READWRITE, &h) != ESP_OK) {
+    nvs_handle_t handle;
+    if (nvs_open(space, NVS_READONLY, &handle) != ESP_OK) {
         return false;
     }
-    size_t len = n;
-    bool had = nvs_get_str(h, "why", why, &len) == ESP_OK;
-    if (had) {
-        nvs_erase_key(h, "why");
-        nvs_commit(h);
+    size_t length = size;
+    bool got = nvs_get_str(handle, key, out, &length) == ESP_OK;
+    nvs_close(handle);
+    return got;
+}
+
+static void nvs_put(const char *space, const char *key, esp_err_t (*put)(nvs_handle_t, const char *, const void *),
+                    const void *value)
+{
+    nvs_handle_t handle;
+    if (nvs_open(space, NVS_READWRITE, &handle) != ESP_OK) {
+        return;
     }
-    nvs_close(h);
-    return had;
+    if (put(handle, key, value) == ESP_OK) {
+        nvs_commit(handle);
+    }
+    nvs_close(handle);
+}
+
+static esp_err_t put_text(nvs_handle_t handle, const char *key, const void *value) { return nvs_set_str(handle, key, value); }
+static esp_err_t put_byte(nvs_handle_t handle, const char *key, const void *value) { return nvs_set_u8(handle, key, *(const uint8_t *) value); }
+static esp_err_t put_count(nvs_handle_t handle, const char *key, const void *value) { return nvs_set_i32(handle, key, *(const int32_t *) value); }
+static esp_err_t put_none(nvs_handle_t handle, const char *key, const void *value) { (void) value; return nvs_erase_key(handle, key); }
+
+void panel_nvs_text_set(const char *space, const char *key, const char *value) { nvs_put(space, key, put_text, value); }
+void panel_nvs_erase(const char *space, const char *key) { nvs_put(space, key, put_none, NULL); }
+
+int panel_nvs_byte_get(const char *space, const char *key, int fallback)
+{
+    nvs_handle_t handle;
+    uint8_t value = 0;
+    if (nvs_open(space, NVS_READONLY, &handle) != ESP_OK) {
+        return fallback;
+    }
+    bool got = nvs_get_u8(handle, key, &value) == ESP_OK;
+    nvs_close(handle);
+    return got ? value : fallback;
+}
+
+void panel_nvs_byte_set(const char *space, const char *key, int value)
+{
+    uint8_t byte = (uint8_t) value;
+    nvs_put(space, key, put_byte, &byte);
+}
+
+uint32_t panel_nvs_count_get(const char *space, const char *key)
+{
+    nvs_handle_t handle;
+    int32_t value = 0;
+    if (nvs_open(space, NVS_READONLY, &handle) == ESP_OK) {
+        nvs_get_i32(handle, key, &value);
+        nvs_close(handle);
+    }
+    return value > 0 ? (uint32_t) value : 0;
+}
+
+void panel_nvs_count_set(const char *space, const char *key, uint32_t value)
+{
+    int32_t count = value > INT32_MAX ? INT32_MAX : (int32_t) value;
+    nvs_put(space, key, put_count, &count);
 }
 
 /* Preferences live in their own namespace, and that is the whole reason this

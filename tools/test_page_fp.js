@@ -1,5 +1,6 @@
 // @req WEB-25
 // @req WEB-26
+// @req WEB-30
 // The flashing page's identification, identify session, soft confirmation, screen proof and contribution against a
 // fake board and a fake service (probe/FINGERPRINT.md §7.2), run by tools/test_page.js. The library is
 // tools/testdata/bfp-library.json: four boards, one bench sample each.
@@ -8,6 +9,7 @@
 const fs = require('fs');
 const path = require('path');
 const {loadPage, fpSession, fpFinish, API, BUILD} = require('./pageharness');
+const {confirmOnGlass} = require('./pageharness');
 
 const G = [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 21, 38, 39, 40, 41, 42, 45, 46, 47, 48];
 const pins = cls => G.map((g, i) => g + '=' + cls[i] + ({H: '11', L: '00', F: '10'}[cls[i]] || '11')).join(' ');
@@ -36,6 +38,155 @@ const sent = P => P.requests.filter(r => !r.url.endsWith('/v1/health'));
 const bodies = P => sent(P).map(r => r.method + ' ' + r.url.slice(API.length) + ' ' + (typeof r.body === 'string' ? r.body : '')).join('\n');
 const outcomes = P => sent(P).filter(r => r.url.endsWith('/outcome'));
 const inBox = (P, id) => P.$('fpBox').innerHTML.includes('id="' + id + '"');
+
+// What a panel (QEMU, HW-72) printed for a kept configuration, and the service's screen reports among the requests.
+const QEMU_REPORT = JSON.parse(fs.readFileSync(path.join(__dirname, 'testdata', 'screen-report-qemu.json'), 'utf8'));
+const screenPosts = page => page.requests.filter(request => request.url === API + '/v1/screen-reports');
+
+// A picked board flashed and its line stored, up to the restart into the trial; the glass has not spoken yet.
+async function pickedAndStored(options = {}) {
+  const page = loadPage({probe: {mode: 'silent'}, env: {DF_SETUP_API: API}, service: fpSession.service(options.svc || {})});
+  await page.ready;
+  await page.clock.advance(60);
+  page.$('boardList').querySelectorAll('[data-pick]').find(x => x.dataset.pick === 'esp32-4848s040c').click();
+  page.$('shareOff').checked = !!options.shareOff;
+  page.click('usePick');
+  await page.clock.advance(10);
+  page.sim.mode = 'panel';
+  await page.install('panel');
+  const mac = page.sim.mac;
+  page.sim.say({t: 'panel', mac, chip: 'ESP32-S3', version: '0.1.0', cfg: 'fallback', id: 'x', panel: '480x480'});
+  await page.clock.advance(6000);
+  page.sim.say({t: 'setup', stored: true, mac, note: 'stored'});
+  await page.clock.advance(50);
+  page.sim.say({t: 'panel', mac, chip: 'ESP32-S3', version: '0.1.0', cfg: 'stored', id: 'x', panel: '480x480'});
+  await page.clock.advance(200);
+  return page;
+}
+const proofSent = page => page.sim.sent.some(line => line.indexOf('proof ') === 0);
+
+scenario('after the install the page says what the glass asks, counts down, and the proof waits for the verdict (HW-73)', async function confirm1() {
+  const page = await pickedAndStored();
+  check(page.$('fpConfirm').innerHTML.includes('asks you to confirm it') && !proofSent(page), 'waiting for the glass, no proof yet');
+  page.sim.say({t: 'confirm', state: 'asking', input: 'touch', seconds: 30, target_px: 74});
+  await page.clock.advance(50);
+  check(page.$('fpConfirm').innerHTML.includes('Touch each square') && page.$('fpConfirm').innerHTML.includes('30 s left'),
+        'touch all four corners, 30 s: ' + page.$('fpConfirm').innerHTML.slice(0, 160));
+  await page.clock.advance(5000);
+  page.sim.say({t: 'confirm', state: 'reached', corner: 'top-left'});
+  await page.clock.advance(50);
+  check(page.$('fpConfirm').innerHTML.includes('25 s left') && page.$('fpConfirm').innerHTML.includes('1 of 4'), 'counting down, one corner');
+  page.sim.say({t: 'confirm', state: 'kept', input: 'touch'});
+  await page.clock.advance(50);
+  check(page.$('fpConfirm').innerHTML.includes('Kept') && proofSent(page), 'kept, and then the proof as before');
+});
+
+scenario('reverted on the glass: the page names the corners not reached and starts no proof', async function confirm2() {
+  const page = await pickedAndStored();
+  await confirmOnGlass(page, {state: 'reverted', input: 'touch', reason: 'timeout', unreached: ['bottom-left', 'bottom-right'], back_on: ''});
+  const said = page.$('fpProof').innerHTML;
+  check(said.includes('last working setup') && said.includes('bottom left, bottom right') && !proofSent(page), 'said: ' + said.slice(0, 200));
+});
+
+scenario('picture right, touch wrong turns the test into the digits; nothing usable reverts at once', async function confirm5() {
+  const page = await pickedAndStored();
+  page.sim.say({t: 'confirm', state: 'asking', input: 'touch', seconds: 30, target_px: 74, target: 'top-left'});
+  await page.clock.advance(50);
+  page.click('fpTouchWrong');
+  check(page.sim.sent.includes('screen digits'), 'the panel is told to ask for the digits');
+  page.sim.say({t: 'confirm', state: 'asking', input: 'digits', seconds: 22});
+  await page.clock.advance(50);
+  check(page.$('fpConfirm').innerHTML.includes('id="fpConfirmDigits"'), 'and the page asks for them');
+  page.click('fpNothing');
+  check(page.sim.sent.includes('setup restore'), 'nothing usable: setup restore, now');
+});
+
+scenario('a board without touch or keys: the digits typed here go to the panel', async function confirm3() {
+  const page = await pickedAndStored();
+  page.sim.say({t: 'confirm', state: 'asking', input: 'digits', seconds: 30, target_px: 0});
+  await page.clock.advance(50);
+  check(page.$('fpConfirm').innerHTML.includes('Type the two digits the panel shows'), 'asks for the digits on the glass');
+  page.$('fpConfirmDigits').value = '42';
+  page.click('fpConfirmGo');
+  await page.clock.advance(10);
+  check(page.sim.sent.includes('screen confirm 42'), 'and sends them: ' + page.sim.sent.slice(-2));
+});
+
+scenario('a panel from before HW-73 never asks: the proof follows after 25 s', async function confirm4() {
+  const page = await pickedAndStored();
+  await page.clock.advance(24000);
+  check(!proofSent(page), 'not before');
+  await page.clock.advance(1500);
+  check(proofSent(page), 'then as before');
+});
+
+scenario('the panel’s report is posted on the pick path too, then acknowledged; ticked, nothing is (WEB-30)', async function report1() {
+  const page = await pickedAndStored();
+  await confirmOnGlass(page);
+  page.sim.say(QEMU_REPORT);
+  await page.clock.advance(50);
+  const posts = screenPosts(page), body = posts.length ? JSON.parse(posts[0].body) : {};
+  check(posts.length === 1 && body.id === QEMU_REPORT.report.id && body.client.kind === 'page' && body.record.t === 'fp',
+        'one POST /v1/screen-reports with the record, as the page: ' + JSON.stringify(body).slice(0, 120));
+  check(!/mac|ssid|pass/.test(posts.length ? posts[0].body : ''), 'nothing personal in it');
+  check(/^[0-9a-f]{32}$/.test(body.session) && body.origin === 'catalogue', 'the setup attempt it belongs to, and where the line came from');
+  check(page.sim.sent.includes('screen ack ' + QEMU_REPORT.report.id), 'acknowledged to the panel');
+  page.sim.say(QEMU_REPORT);
+  await page.clock.advance(50);
+  check(screenPosts(page).length === 1, 'the same report twice is posted once');
+  const ticked = await pickedAndStored({shareOff: true});
+  await confirmOnGlass(ticked);
+  ticked.sim.say(QEMU_REPORT);
+  await ticked.clock.advance(50);
+  check(screenPosts(ticked).length === 0 && !ticked.sim.sent.some(line => line.startsWith('screen ack')), 'ticked: no request, no ack');
+  check(ticked.sim.sent.some(line => line.startsWith('setup ') && line.split(' ').includes('share=0')), 'and the setup line told the panel');
+});
+
+// A test the glass could not conclude, as the panel reports it after the revert: the tried line, the corners, no record.
+const FAILED_REPORT = {t: 'screen', report: Object.assign({}, QEMU_REPORT.report, {id: 'ab'.repeat(16), record: null,
+  result: {ok: false, input: 'touch', reason: 'timeout', reached: ['top-left'], unreached: ['top-right', 'bottom-right', 'bottom-left'], seconds: 30}})};
+const PANEL_RECORD = Object.assign({}, QEMU_REPORT.report.record);
+
+scenario('by default a test that timed out is reported too: the page asks the panel after the revert and adds the trial boot’s record', async function report3() {
+  const page = await pickedAndStored();
+  page.sim.say(PANEL_RECORD);
+  await confirmOnGlass(page, {state: 'reverted', input: 'touch', reason: 'timeout', unreached: ['top-right', 'bottom-right', 'bottom-left'], back_on: ''});
+  await page.clock.advance(6500);
+  check(page.sim.sent.includes('screen'), 'the page asks for the report itself');
+  page.sim.say(FAILED_REPORT);
+  await page.clock.advance(50);
+  page.sim.say(FAILED_REPORT);
+  await page.clock.advance(50);
+  const posts = screenPosts(page), body = posts.length ? JSON.parse(posts[0].body) : {};
+  check(posts.length === 1 && body.result.ok === false && body.result.seconds === 30 && body.result.reached[0] === 'top-left',
+        'posted once, with the corners and the time: ' + JSON.stringify(body.result));
+  check(body.record && body.record.t === 'fp' && body.record.src === 'panel', 'with the fingerprint the panel printed on its trial boot');
+  check(page.sim.sent.includes('screen ack ' + FAILED_REPORT.report.id), 'and acknowledged');
+});
+
+scenario('opted out before the test: neither a kept nor a timed-out test is posted', async function report4() {
+  for (const verdict of [{state: 'kept', input: 'touch'}, {state: 'reverted', input: 'touch', reason: 'timeout', unreached: ['top-left']}]) {
+    const page = await pickedAndStored({shareOff: true});
+    await confirmOnGlass(page, verdict);
+    await page.clock.advance(6500);
+    page.sim.say(verdict.state === 'kept' ? QEMU_REPORT : FAILED_REPORT);
+    await page.clock.advance(50);
+    check(screenPosts(page).length === 0, verdict.state + ': nothing posted');
+  }
+});
+
+scenario('a report the service cannot take now stays on the panel; one it refuses is told to the panel', async function report2() {
+  const page = await pickedAndStored({svc: {down: 'later'}});
+  await confirmOnGlass(page);
+  page.sim.say(QEMU_REPORT);
+  await page.clock.advance(50);
+  check(!page.sim.sent.some(line => line.startsWith('screen ack') || line.startsWith('screen refused')), 'unreachable: no ack, the panel keeps it');
+  const ticked = await pickedAndStored({svc: {refuse: true}});
+  await confirmOnGlass(ticked);
+  ticked.sim.say(QEMU_REPORT);
+  await ticked.clock.advance(50);
+  check(ticked.sim.sent.includes('screen refused ' + QEMU_REPORT.report.id), 'refused: the panel drops and counts it');
+});
 
 scenario('the probe way offers Identify, with only a one-line link beside it, and the probe with nothing sent', async function fp0() {
   const P = loadPage({probe: {mode: 'silent'}, env: {DF_SETUP_API: API}, service: fpSession.service()});
