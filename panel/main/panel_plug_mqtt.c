@@ -35,6 +35,7 @@
 #include "plug.h"
 #include "plug_request.h"       /* plug_request_id_ok() - one rule, both directions */
 #include "plug_requires.h"
+#include "ctrl_channel.h"     /* ctrl_caps(): what this panel announces */
 #include "pluginfs.h"
 #include "pluginfs_esp.h"
 #include "pluginfs_esp_digest.h"
@@ -237,6 +238,30 @@ static const char *parse_begin_header(const cJSON *j, const char **id_out,
     *size_out = (uint32_t) jsize->valuedouble;
     snprintf(version, version_len, "%s", cJSON_IsString(jver) ? jver->valuestring : "1");
     return NULL;
+}
+
+/* The first capability the begin header's optional "caps" (an array of names) lists and this panel's
+ * announce lacks, into `missing`; false when there is one, or "caps" is not an array of short names.
+ * @req PLG-103 */
+static bool caps_announced(const cJSON *header, char *missing, size_t room)
+{
+    const cJSON *wanted = cJSON_GetObjectItem(header, "caps");
+    const char *announced = ctrl_caps();
+    if (wanted == NULL) return true;
+    if (!cJSON_IsArray(wanted)) {
+        snprintf(missing, room, "(caps is not an array)");
+        return false;
+    }
+    const cJSON *cap;
+    cJSON_ArrayForEach(cap, wanted) {
+        char quoted[24];
+        if (!cJSON_IsString(cap) || snprintf(quoted, sizeof quoted, "\"%s\"", cap->valuestring) >= (int) sizeof quoted
+            || !announced || !strstr(announced, quoted)) {
+            snprintf(missing, room, "%s", cJSON_IsString(cap) ? cap->valuestring : "(not a name)");
+            return false;
+        }
+    }
+    return true;
 }
 
 /* Reads the begin header's optional "requires" (an array of plugin id
@@ -551,8 +576,18 @@ static void do_begin(const char *json)
         return;
     }
 
+    char missing[24];
+    if (!caps_announced(j, missing, sizeof missing)) {
+        say("refused: '%s' needs the capability '%s', which this panel does not announce", id, missing);
+        cJSON_Delete(j);
+        return;
+    }
+
+    /* A python app (PLG-103) is a document; anything else is a module. */
+    const cJSON *kind = cJSON_GetObjectItem(j, "kind");
+    bool document = cJSON_IsString(kind) && !strcmp(kind->valuestring, "python");
     char filename[PLUGINFS_FILENAME_LEN];
-    snprintf(filename, sizeof(filename), "%s.wasm", id);
+    snprintf(filename, sizeof(filename), document ? "%s.json" : "%s.wasm", id);
 
     pluginfs_write_handle_t *wh = NULL;
     if (!open_write_session(id, filename, size, version, want, n_set, set_ids,

@@ -1,0 +1,25 @@
+{
+  "plugin": 1,
+  "id": "flappy",
+  "version": "0.1.0",
+  "title": "Flappy",
+  "kind": "python",
+  "document": "flappy.lumi.json",
+  "script": "flappy.py",
+  "summary": "Experimental. A Flappy-style game: tap to flap through the pipes; nobody tapping, it plays itself. A Python app: its script owns gravity, pipes, collision and score.",
+  "requires": [
+    { "cap": "python", "range": "^0.1.0" }
+  ],
+  "provides": [],
+  "provenance": {
+    "origin": "generated",
+    "request": "make Flappy a Python app plugin and list it in the plugin store, using only the python capability",
+    "source": "plugin/plugins/flappy",
+    "tested_against": [
+      "plugin/test/test_cap_python.py",
+      "panel/test/qemu_python.py"
+    ],
+    "note": "Ported from the browser-driven version that played it as a server, physics unchanged. The document is generate.py's output, drawn from flappy.py's constants; the script is flappy.py, joined to the document as `script` when the app is pushed."
+  },
+  "runtime_bounds": "the python capability's: a 64 KB heap, 20 ms per handler, the lumilang and math modules only, no file, network or machine access. It writes 12 local state keys and emits one verb, flappy_score."
+}

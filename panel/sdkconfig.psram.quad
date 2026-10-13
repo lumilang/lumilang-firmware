@@ -5,3 +5,5 @@
 # and kept masks run as on a board. Octal only on glass: never flash this.
 CONFIG_SPIRAM_MODE_QUAD=y
 # CONFIG_SPIRAM_MODE_OCT is not set
+# QEMU's esp32s3 SHA accelerator returns wrong digests (every PluginFS push refused, PLG-103): software SHA here.
+# CONFIG_MBEDTLS_HARDWARE_SHA is not set

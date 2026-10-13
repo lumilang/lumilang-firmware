@@ -184,7 +184,7 @@ static void test_replace(void)
     check(!cap_python_running(), "stop stops");
 }
 
-/* A whole script from a file (flappy.py's), played for `frames` frames with a tap at frame 50: it never stops. */
+/* A whole script from a file (Flappy's), played for `frames` frames with a tap at frame 50: it never stops. */
 static void test_play(const char *path, int frames)
 {
     FILE *file = fopen(path, "rb");

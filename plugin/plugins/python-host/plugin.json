@@ -1,0 +1,38 @@
+{
+  "plugin": 1,
+  "id": "python-host",
+  "version": "0.1.0",
+  "title": "Python apps",
+  "kind": "app",
+  "component": "python_host",
+  "symbol": "python_host_api",
+  "icon": "",
+  "shape": "rect",
+  "summary": "Experimental. Opens a stored Python app: shows its LumiLang document, whose script the python capability runs. Hosts any Python app and names none.",
+  "requires": [
+    { "cap": "python", "range": "^0.1.0" }
+  ],
+  "provides": [],
+  "uses": [
+    {
+      "header": "esp_heap_caps.h",
+      "why": "The lent app's document is copied into PSRAM (MALLOC_CAP_SPIRAM): a Python app's scene is tens of kilobytes, which internal RAM cannot spare, and the python capability is composed only where PSRAM is."
+    },
+    {
+      "header": "esp_log.h",
+      "why": "One line per refused app (no heap, over the bound, no memory), so no refusal is silent."
+    }
+  ],
+  "provenance": {
+    "origin": "generated",
+    "request": "make Flappy a Python app plugin delivered through the plugin store without reflashing, using only the python capability",
+    "source": "plugin/plugins/python-host",
+    "tested_against": [
+      "plugin/plugins/python-host/test_python_host.c",
+      "panel/test/qemu_python.py",
+      "plugin/test/test_boundaries.py"
+    ],
+    "note": "The module host's shape (wasm-host) for documents: reload() takes stored bytes, view() shows them. Nothing here runs the script; the renderer starts it with the document."
+  },
+  "runtime_bounds": "the lent document, at most four times the python capability's script bound, held in PSRAM from the loan to its return. The script it carries is bounded by the python capability: a 64 KB heap, a time budget per handler, the lumilang and math modules only."
+}

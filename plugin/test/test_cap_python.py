@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """test_cap_python - the `python` capability on the host: MicroPython's embed package (genembed.py),
 cap_python.c and python_vm.c compiled with cc, run against test_cap_python.c's fake renderer;
-then flappy.py's script played for 600 frames.
+then Flappy's script (plugin/plugins/flappy) played for 600 frames.
 
     python3 plugin/test/test_cap_python.py
 
@@ -9,7 +9,6 @@ UBSan only: the collector scans the C stack conservatively, which ASan reports a
 @req PLG-102
 """
 import concurrent.futures
-import json
 import os
 import subprocess
 import sys
@@ -53,8 +52,7 @@ def main() -> int:
         if subprocess.run([str(binary)]).returncode:
             return 1
         flappy = Path(out) / "flappy.py"
-        game = subprocess.run([sys.executable, str(CAP / "flappy.py")], capture_output=True, text=True, check=True)
-        flappy.write_text(json.loads(game.stdout)["script"])
+        flappy.write_text((ROOT / "plugin/plugins/flappy/flappy.py").read_text())
         return subprocess.run([str(binary), str(flappy)]).returncode
 
 

@@ -28,9 +28,14 @@
     "is checked (see `check`), and what cannot is dated and given an issue."
   ],
   "type": "object",
-  "required": ["plugin", "id", "version", "title", "kind", "component",
-               "symbol", "summary", "requires", "provides"],
+  "required": ["plugin", "id", "version", "title", "kind", "summary", "requires", "provides"],
   "additionalProperties": false,
+  "allOf": [{
+    "if": {"properties": {"kind": {"const": "python"}}, "required": ["kind"]},
+    "then": {"required": ["document", "script"], "not": {"anyOf": [{"required": ["component"]}, {"required": ["symbol"]}]},
+             "properties": {"requires": {"items": {"properties": {"cap": {"const": "python"}}}}}},
+    "else": {"required": ["component", "symbol"]}
+  }],
   "properties": {
 
     "plugin": {"const": 1, "description": "Manifest format version."},
@@ -43,8 +48,14 @@
     "title": {"type": "string", "minLength": 1,
               "description": "What a person sees. Not the id."},
 
-    "kind": {"enum": ["app", "library"],
-             "description": "An app has a screen and can be opened; a library only publishes capabilities to other plugins."},
+    "kind": {"enum": ["app", "library", "python"],
+             "description": "An app has a screen and can be opened; a library only publishes capabilities to other plugins; a python app (PLG-103) is a LumiLang document whose `script` the python capability runs: pushed to a panel, never composed, it compiles to nothing."},
+
+    "document": {"type": "string", "pattern": "^[a-z0-9_-]+\\.lumi\\.json$",
+                 "description": "A python app's LumiLang document, in the plugin's directory (PLG-103); lumilangcheck reads it as any other."},
+
+    "script": {"type": "string", "pattern": "^[a-z0-9_]+\\.py$",
+               "description": "A python app's MicroPython script, in the plugin's directory; joined to the document as its top-level `script` when the app is pushed (PLG-103)."},
 
     "component": {"type": "string", "pattern": "^[a-z][a-z0-9_]*$",
                   "description": "The IDF component directory name."},

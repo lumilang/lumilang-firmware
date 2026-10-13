@@ -16,5 +16,5 @@
     "cap_python_tick",
     "cap_python_report"
   ],
-  "note": "Composed by target, not by plugin: plugin/targets.json's `caps` puts it in the PSRAM tier of esp32s3, esp32s3-4mb and esp32p4, and the renderer (lumilang/engine/lumilang_python.inc) is its one caller. Building it sets PANEL_PYTHON for the whole build, which is how the core compiles its hooks in and how a no-PSRAM image stays byte for byte what it was."
+  "note": "Composed by target: plugin/targets.json's `psram_plugins` puts python-host, which requires it, in the PSRAM tier of esp32s3, esp32s3-4mb and esp32p4; the renderer (lumilang/engine/lumilang_python.inc) is what calls it. Building it sets PANEL_PYTHON for the whole build, which is how the core compiles its hooks in and how a no-PSRAM image stays byte for byte what it was."
 }

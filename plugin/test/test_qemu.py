@@ -878,7 +878,7 @@ def plug_conn(device, tag, *extra_topics):
     return c
 
 
-def mqtt_push(device, blob, plugin_id, timeout=60, done=None):
+def mqtt_push(device, blob, plugin_id, timeout=60, done=None, extra=None):
     """Approve `device` and push `blob` over dn/plug/{begin,data,end}.
 
     Reuses tools/otaflash.py's own Conn and chunks() - same MQTT 3.1.1
@@ -918,8 +918,8 @@ def mqtt_push(device, blob, plugin_id, timeout=60, done=None):
             sink(m)
 
     digest = hashlib.sha256(blob).hexdigest()
-    header = ('{"id":"%s","size":%d,"sha256":"%s","version":"pushed-472"}'
-              % (plugin_id, len(blob), digest))
+    header = json.dumps({"id": plugin_id, "size": len(blob), "sha256": digest, "version": "pushed-472",
+                         **(extra or {})}, separators=(",", ":"))   # extra: a python app's kind and caps (PLG-103)
     # "pushed bytes" is in both do_end() success lines ("loaded: ... is
     # now running THE pushed bytes" and "installed: ... is now recorded
     # as running pushed bytes") and in neither of its failure lines -

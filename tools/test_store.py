@@ -281,13 +281,36 @@ def test_a_duplicate_plugin_id_or_capability_name_is_refused():
     check("the real tree has no such collision", True)
 
 
+def test_a_python_app_is_listed_as_pushed_and_experimental():
+    """PLG-103: a python app is in the catalogue with what it needs, the panels whose PSRAM tier carries
+    python, its bytes and the experimental tag, and offers no compose checkbox, since no set holds it."""
+    with tempfile.TemporaryDirectory() as scratch:
+        catalogue = mkstore.build(Path(scratch))
+        page = (Path(scratch) / mkstore.SLUG / "index.html").read_text()
+    rows = {row["id"]: row for row in catalogue["plugins"]}
+    app = rows.get("flappy", {})
+    check("flappy is listed", app.get("state") == "listed", str(app.get("state")))
+    check("as a pushed python app", app.get("kind") == "python" and app.get("install") == "pushed", str(app))
+    check("marked experimental", "experimental" in app.get("tags", []), str(app.get("tags")))
+    check("naming the panels that run it", "esp32s3" in app.get("runs_on", [])
+          and "esp32c3" not in app.get("runs_on", []), str(app.get("runs_on")))
+    check("with its bytes", app.get("bytes") == len(plugc.python_app_bytes("flappy")), str(app.get("bytes")))
+    check("and no compose checkbox", 'data-plugin="flappy"' not in page)
+    try:
+        plugc.resolve(["flappy"])
+        check("plugc refuses to compose it", False, "it composed")
+    except plugc.Refused as refusal:
+        check("plugc refuses to compose it", "python app" in str(refusal), str(refusal))
+
+
 def main():
     for fn in (test_the_channel_names_what_the_image_says,
                test_a_dev_board_gets_the_dev_image,
                test_an_image_of_another_set_is_refused,
                test_a_commit_that_only_touches_panel_moves_the_version,
                test_a_duplicate_plugin_id_or_capability_name_is_refused,
-               test_a_shipped_set_without_lumilang_remote_is_refused):
+               test_a_shipped_set_without_lumilang_remote_is_refused,
+               test_a_python_app_is_listed_as_pushed_and_experimental):
         print(f"{fn.__name__}:")
         fn()
     print()

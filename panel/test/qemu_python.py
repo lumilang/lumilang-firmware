@@ -1,17 +1,19 @@
 #!/usr/bin/env python3
-"""A document's script runs on QEMU esp32s3 with quad PSRAM: every() moves a bound label, then Flappy plays.
+"""A document's script, and a Python app pushed as a plugin, on QEMU esp32s3 with quad PSRAM.
 
-    python3 panel/test/qemu_python.py [--no-build] [--seconds 20]
+    python3 panel/test/qemu_python.py [--no-build] [--seconds 12]
 
-espsim boots only the esp32c3, which has no PSRAM and so no `python`; this builds the launcher and lumilang-remote
-for esp32s3 with PANEL_SIM=1 (the QEMU backend and LUMILANG verb) and PANEL_PSRAM=quad, boots it under
-qemu-system-xtensa with -m 8M and an SDL dummy display (a refreshing framebuffer, no pixels), and drives the
-console. Proves: `python` comes up from PSRAM; a script's every() changes a label the widget tree dump shows;
-an over-budget handler is stopped and the screen keeps answering; Flappy (plugin/caps/cap_python/flappy.py)
-runs with taps and its handler cost is read from the stop line. Under -icount shift=3 a microsecond is 125
-instructions, so the cost is an instruction count; a board's time is not measured here.
+espsim boots only the esp32c3, which has no PSRAM and so no `python`; this builds the launcher, lumilang-remote and
+mqtt-link for esp32s3 with PANEL_SIM=1 (the QEMU backend and LUMILANG verb), PANEL_PSRAM=quad, the OpenCores NIC and
+the plugin receiver (PANEL_MQTT_PLUG), boots it under qemu-system-xtensa with -m 8M and an SDL dummy display, and
+drives the console. Proves (PLG-102): `python` comes up from PSRAM; every() moves a label in the widget tree dump;
+an over-budget handler is stopped and the panel answers. Proves (PLG-103), in a full lab with a broker: Flappy
+(plugin/plugins/flappy) pushed over dn/plug gets a home-screen tile, opens on python-host, and a tap moves its score
+label; its handler cost is read from the stop line. Then the same image boots without PSRAM, announces no `python`,
+and refuses the push naming it. Under -icount shift=3 a microsecond is 125 instructions; a board's time is not
+measured here.
 
-@req PLG-102
+@req PLG-102 @req PLG-103
 """
 import argparse
 import json
@@ -26,9 +28,11 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / "panel" / "test"))
-sys.path.insert(0, str(ROOT / "plugin" / "caps" / "cap_python"))
+sys.path.insert(0, str(ROOT / "plugin" / "test"))
+sys.path.insert(0, str(ROOT / "plugin"))
 from test_blend_pie import qemu_bin, sh  # noqa: E402  - the QEMU esp32s3 harness
-import flappy  # noqa: E402
+from test_qemu import mqtt_env_missing, mqtt_push  # noqa: E402  - the plugin push, as the stored-app case drives it
+import plugc  # noqa: E402
 
 SET = "pysim"
 BUILD = ROOT / "panel" / "sets" / "esp32s3" / SET / "build"
@@ -52,10 +56,11 @@ def check(ok, what):
 class Panel:
     """qemu-system-xtensa -M esp32s3 on the merged flash, its console as lines."""
 
-    def __init__(self, flash):
+    def __init__(self, flash, psram=True):
         env = dict(os.environ, SDL_VIDEODRIVER="dummy")
         self.process = subprocess.Popen(
-            [qemu_bin(), "-M", "esp32s3", "-m", "8M", "-icount", "shift=3,sleep=off", "-display", "sdl", "-serial", "stdio",
+            [qemu_bin(), "-M", "esp32s3", *(["-m", "8M"] if psram else []), "-icount", "shift=3,sleep=off",
+             "-display", "sdl", "-serial", "stdio", "-nic", "user,model=open_eth",
              "-drive", f"file={flash},if=mtd,format=raw"],
             stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, env=env, text=True, bufsize=1)
         self.lines = queue.Queue()
@@ -102,9 +107,10 @@ class Panel:
 
 
 def build():
-    env = dict(os.environ, PANEL_SIM="1", PANEL_PSRAM="quad")
+    env = dict(os.environ, PANEL_SIM="1", PANEL_PSRAM="quad", PLUG_LINK="openeth", PANEL_MQTT_OTA="1",
+               PANEL_MQTT_PLUG="1")
     subprocess.run([sys.executable, str(ROOT / "plugin/plugc.py"), "--target", "esp32s3", "build", "launcher",
-                    "lumilang-remote", "--name", SET], env=env, check=True)
+                    "lumilang-remote", "mqtt-link", "--name", SET], env=env, check=True)
 
 
 def merged():
@@ -142,44 +148,93 @@ def counter_proof(panel):
     check(panel.wait(r"@@HERE", 10) is not None, "and the panel still answers")
 
 
-def flappy_proof(panel, seconds):
-    """Flappy plays with a tap every 3 s; replacing it prints its handler cost, before @@LUMILANG."""
-    check(panel.push(flappy.document(320, 240)) is not None, "Flappy goes up")
-    seen = set()
+def node_centre(widgets, node_id):
+    for line in widgets:
+        if f'"name":"{node_id}"' in line:
+            found = re.search(r'"cx":(-?\d+),"cy":(-?\d+)', line)
+            return (int(found[1]), int(found[2])) if found else None
+    return None
+
+
+def push_flappy(done):
+    """Flappy's bytes over dn/plug as a python app; the reply `done` accepts, or why not."""
+    extra = {"kind": "python", "caps": ["python"]}
+    return mqtt_push(os.environ["PANEL_MQTT_USER"], plugc.python_app_bytes("flappy"), "flappy",
+                     timeout=120, done=done, extra=extra)
+
+
+def install_proof(panel, seconds):
+    """Flappy pushed, its tile on the home screen, opened, tapped: the score label moves. @req PLG-103"""
+    err = push_flappy(lambda reply: "not part of this image's linked set" in reply)
+    check(err is None, f"Flappy is pushed into the panel's plugin storage ({err or 'stored'})")
+    panel.send("NEXTAPP")   # leave and come home: the launcher reads storage when it is drawn
+    panel.drain(2)
+    panel.send("SWIPE 160 239 160 140 200")
+    panel.drain(3)
+    widgets = panel.tree()
+    tile = node_centre(widgets, "open_flappy")
+    check(tile is not None, "the home screen has a Flappy tile")
+    if tile is None:
+        return
+    panel.send(f"TAP {tile[0]} {tile[1]}")
+    opened = panel.wait(r'@@OPEN \{"id":"flappy"', 30)
+    print(f"  open: {opened}")
+    check(opened is not None and '"host":"python-host"' in opened, "the tile opens Flappy on python-host")
+    panel.drain(2)
+    seen = [label_text(panel.tree(), "score")]
     began = time.monotonic()
     while time.monotonic() - began < seconds:
-        panel.drain(1)
-        if int(time.monotonic() - began) % 3 == 0:
-            panel.send("TAP 160 120")
-        seen.add(label_text(panel.tree(), "score"))
-    check(len(seen) > 1 or any("flappy_score" in line for line in panel.log),
-          f"Flappy plays: score labels seen {sorted(map(str, seen))}")
+        panel.send("TAP 160 120")
+        panel.drain(0.5)
+        seen.append(label_text(panel.tree(), "score"))
+    print(f"  score labels: {seen}")
+    check(any(text not in (None, "") for text in seen) and len(set(seen)) > 1, "a tap moves the score label")
     before = len(panel.log)
-    panel.push(COUNTER)
+    panel.send("SWIPE 160 239 160 140 200")   # leaving Flappy stops its script and prints its handler cost
     pattern = r"python: stopped after \d+ handler calls"
-    cost = next((line for line in panel.log[before:] if re.search(pattern, line)), None) or panel.wait(pattern, 30)
+    cost = panel.wait(pattern, 30) or next((line for line in panel.log[before:] if re.search(pattern, line)), None)
     print(f"  flappy: {cost}")
     check(cost is not None, "Flappy's handler cost is reported when it stops")
+
+
+def refusal_proof(flash):
+    """The same image without PSRAM announces no `python`, and refuses Flappy naming it. @req PLG-103"""
+    panel = Panel(flash, psram=False)
+    try:
+        check(panel.wait(r"@@READY", 300) is not None, "the image boots without PSRAM")
+        check(any("`python` is not announced" in line for line in panel.log), "and says `python` is not announced")
+        err = push_flappy(lambda reply: "needs the capability 'python'" in reply)
+        check(err is None, f"a panel without `python` refuses Flappy naming the capability ({err or 'refused'})")
+    finally:
+        panel.stop()
+        Path("/tmp/qemu_python_nopsram.log").write_text("\n".join(panel.log) + "\n")
 
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
     parser.add_argument("--no-build", action="store_true", help="boot the last build")
-    parser.add_argument("--seconds", type=float, default=20, help="how long Flappy plays")
+    parser.add_argument("--seconds", type=float, default=12, help="how long Flappy is tapped")
     arguments = parser.parse_args()
     if not arguments.no_build:
         build()
-    panel = Panel(merged())
+    flash = merged()
+    broker = mqtt_env_missing()
+    panel = Panel(flash)
     try:
         check(panel.wait(r"@@READY", 300) is not None, "the esp32s3 image boots to @@READY under QEMU")
         check(any("python: up" in line for line in panel.log), "python came up from PSRAM at boot")
         counter_proof(panel)
-        flappy_proof(panel, arguments.seconds)
+        if broker:
+            print(f"  skip  the plugin path: {broker}")
+        else:
+            install_proof(panel, arguments.seconds)
         errors = [line for line in panel.log if "Guru Meditation" in line or "abort()" in line]
         check(not errors, "no panic")
     finally:
         panel.stop()
         Path("/tmp/qemu_python.log").write_text("\n".join(panel.log) + "\n")
+    if not broker:
+        refusal_proof(flash)
     print(f"qemu_python: {len(fails)} failed (console in /tmp/qemu_python.log)")
     return 1 if fails else 0
 

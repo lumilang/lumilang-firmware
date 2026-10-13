@@ -194,8 +194,53 @@ REPLACED = {
 ALSO_OWNS = {"nvs.h": {"ident"}}
 
 
+def every_manifest(where):
+    return [(path.parent, json.loads(path.read_text())) for path in sorted(where.glob("*/plugin.json"))]
+
+
 def manifests(pattern, where):
-    return [(f.parent, json.loads(f.read_text())) for f in sorted(where.glob(pattern))]
+    """Every manifest under `where`; under plugin/plugins/, the compiled ones (a python app is data)."""
+    found = [(path.parent, json.loads(path.read_text())) for path in sorted(where.glob(pattern))]
+    return [(folder, manifest) for folder, manifest in found
+            if where != PLUGINS or manifest.get("kind") != "python"]
+
+
+def python_manifests():
+    """The python apps (PLG-103): a document and a manifest, no source."""
+    return [(folder, manifest) for folder, manifest in every_manifest(PLUGINS) if manifest.get("kind") == "python"]
+
+
+def check_python_app(fail, folder, app):
+    """One python app: no source, only the python capability, a document with a top-level `script`."""
+    code = sorted(path.name for path in folder.iterdir()
+                  if path.suffix in (".c", ".h", ".cpp") or path.name == "CMakeLists.txt")
+    if code:
+        fail(f"{app['id']} is a python app and carries {', '.join(code)}: a python app compiles to nothing.")
+    if any(need["cap"] != "python" for need in app.get("requires", [])) or app.get("provides"):
+        fail(f"{app['id']} is a python app: it requires the python capability and nothing else, and provides none.")
+    document, script = folder / app.get("document", ""), folder / app.get("script", "")
+    try:
+        carried = json.loads(document.read_text()).get("script")
+    except (OSError, ValueError) as error:
+        fail(f"{app['id']}'s document {document.name} does not read as JSON: {error}")
+        return
+    if carried is not None:
+        fail(f"{app['id']}'s document carries a `script`; the script is {script.name}, joined when the app is pushed.")
+    if not script.is_file() or not script.read_text().strip():
+        fail(f"{app['id']} names the script {script.name}, which is missing or empty.")
+
+
+def check_python_apps(fail):
+    """A python app compiles to nothing and needs only capabilities, and no set composes it. @req PLG-103"""
+    apps = python_manifests()
+    for folder, app in apps:
+        check_python_app(fail, folder, app)
+        try:
+            plugc.resolve([app["id"]])
+            fail(f"{app['id']} is a python app and plugc composed it into a set.")
+        except plugc.Refused:
+            pass
+    print(f"python apps: {len(apps)} ({', '.join(app['id'] for _, app in apps)}), none compiled")
 
 
 def contract_entry_points(text):
@@ -222,7 +267,7 @@ def check_contract(fail):
 
 
 def check_core_has_no_plugin_names(fail):
-    words = set()
+    words = {app["id"] for _, app in python_manifests()}
     for _, p in manifests("*/plugin.json", PLUGINS):
         words |= {p["id"], p["component"], p["symbol"]}
         words |= {p["id"].replace("-", "_")}
@@ -1034,11 +1079,11 @@ def check_trust(fail):
         schema = json.loads(SCHEMA.read_text())
         jsonschema.Draft7Validator.check_schema(schema)
         v = jsonschema.Draft7Validator(schema)
-        for d, p in manifests("*/plugin.json", PLUGINS):
-            for e in sorted(v.iter_errors(p), key=lambda e: list(e.path)):
-                where = "/".join(str(x) for x in e.path) or "(root)"
-                fail(f"{d.name}/plugin.json is not a valid manifest at "
-                     f"{where}: {e.message}")
+        for folder, manifest in every_manifest(PLUGINS):
+            for error in sorted(v.iter_errors(manifest), key=lambda found: list(found.path)):
+                where = "/".join(str(x) for x in error.path) or "(root)"
+                fail(f"{folder.name}/plugin.json is not a valid manifest at "
+                     f"{where}: {error.message}")
 
     # Every capability is classified, so that a new one costs a decision. An
     # unclassified capability would read as `none` - the answer that needs the
@@ -1165,6 +1210,7 @@ def main():
     check_platform_doubles(fail)
     check_os_seam(fail)
     check_manifests(fail)
+    check_python_apps(fail)
     check_trust(fail)
     check_lvgl_pool_placement(fail)
     check_class_targets(fail)

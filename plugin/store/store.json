@@ -30,7 +30,9 @@
     "sonos-remote",
     "samsung-tv",
     "mqtt-link",
-    "lumilang-remote"
+    "lumilang-remote",
+    "python-host",
+    "flappy"
   ],
   "sets": [
     {

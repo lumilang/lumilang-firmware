@@ -1,5 +1,5 @@
 # MicroPython's embed package (genembed.py, at micropython.json's pin) compiled in. Composed by target
-# (plugin/targets.json `caps`), called by the renderer under PANEL_PYTHON. @req PLG-102
+# (plugin/targets.json `psram_plugins`), called by the renderer under PANEL_PYTHON. @req PLG-102
 idf_component_register(SRCS "cap_python.c" "python_vm.c"
                        INCLUDE_DIRS "include"
                        PRIV_INCLUDE_DIRS "port" "."

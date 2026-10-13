@@ -1,127 +1,44 @@
 #!/usr/bin/env python3
-"""flappy - a Flappy-style game whose physics, pipes, collision and score are the document's own script.
+"""generate - Flappy, a Python app: a LumiLang document whose `script` owns physics, pipes, collision and score.
 
-    python3 plugin/caps/cap_python/flappy.py [--size 480x320]   print the document
+    python3 plugin/plugins/flappy/generate.py           write flappy.lumi.json, the app's document
+    python3 plugin/plugins/flappy/generate.py --check   fail if flappy.lumi.json is stale
+
+The script is flappy.py; plugc.py's python_app_bytes() puts it into the document as `script` when the app is
+pushed, so the committed document is one lumilangcheck reads.
 
 One `shapes` widget draws the scene, every point read from state the script writes each frame;
 a tap is the emit `flap`, which the script hears through lumilang.on() and which still goes
 upstream. Nobody tapping, it plays itself; a crash shows the score, emits `flappy_score` and
-goes back to playing itself. The script uses `lumilang` and `math` only, and the document is self-contained:
-nothing of it is in an image. panel/test/qemu_python.py boots it. @req PLG-102
+goes back to playing itself. The script uses `lumilang` and `math` only; document and script are the whole
+app, pushed to a panel and never composed into an image. @req PLG-103
 """
 import argparse
+import ast
 import json
 import math
+import sys
+from pathlib import Path
 
-GROUND = 86
-BIRD_X = 28
-PIPE_W = 11
-GAP = 14   # half the opening
-PIPES = 3
+HERE = Path(__file__).resolve().parent
+OUT = HERE / "flappy.lumi.json"
+SCRIPT = HERE / "flappy.py"
+SIZE = (320, 240)   # the bench glass; the bird is drawn in pixels of this one
 
-SCRIPT = f"""
-GROUND = {GROUND}
-BIRD_X = {BIRD_X}
-PIPE_W = {PIPE_W}
-GAP = {GAP}
-PIPES = {PIPES}
-SPACING = 46
-SPEED = 26
-GRAVITY = 230
-FLAP = -62
-OVER_MS = 2600
 
-seed = 1
-def rand():
-    global seed
-    seed = (seed * 75 + 74) % 65537
-    return seed / 65537
+def constants() -> dict:
+    """The script's top-level UPPER_CASE numbers: the world both the script and the scene are drawn in."""
+    found = {}
+    for node in ast.parse(SCRIPT.read_text()).body:
+        if isinstance(node, ast.Assign) and len(node.targets) == 1 and isinstance(node.targets[0], ast.Name):
+            name = node.targets[0].id
+            if name.isupper():
+                found[name] = ast.literal_eval(node.value)
+    return found
 
-def gap_at():
-    return 30 + rand() * 32
 
-def fresh(mode):
-    px = [70 + pipe * SPACING for pipe in range(PIPES)]
-    return {{'by': 45, 'vy': 0, 'px': px, 'gy': [gap_at() for _ in px], 'gx': 0, 'score': 0,
-            'passed': [False] * PIPES, 'mode': mode, 'over_at': 0}}
-
-def hits(w):
-    if w['by'] >= GROUND - 3:
-        return True
-    for pipe in range(PIPES):
-        x = w['px'][pipe]
-        if BIRD_X + 3 > x - 1 and BIRD_X - 3 < x + PIPE_W + 1 and abs(w['by'] - w['gy'][pipe]) > GAP - 3:
-            return True
-    return False
-
-def step(w, dt, now):
-    if w['mode'] == 'over':
-        w['vy'] = min(w['vy'] + GRAVITY * dt, 120)
-        w['by'] = min(GROUND - 3, w['by'] + w['vy'] * dt)
-        return fresh('auto') if now - w['over_at'] > OVER_MS else w
-    for pipe in range(PIPES):
-        w['px'][pipe] -= SPEED * dt
-        if w['px'][pipe] < -PIPE_W - 2:
-            w['px'][pipe] = max(w['px']) + SPACING
-            w['gy'][pipe] = gap_at()
-            w['passed'][pipe] = False
-        if not w['passed'][pipe] and w['px'][pipe] + PIPE_W < BIRD_X:
-            w['passed'][pipe] = True
-            w['score'] += 1
-    w['gx'] = (w['gx'] + SPEED * dt) % 9
-    if w['mode'] == 'auto':
-        ahead = [pipe for pipe in range(PIPES) if w['px'][pipe] + PIPE_W > BIRD_X - 4]
-        aim = min(ahead, key=lambda pipe: w['px'][pipe]) if ahead else None
-        if w['by'] > (w['gy'][aim] + 5 if aim is not None else 50) and w['vy'] > -10:
-            w['vy'] = FLAP
-    w['vy'] = min(w['vy'] + GRAVITY * dt, 120)
-    w['by'] += w['vy'] * dt
-    if w['by'] < 3:
-        w['by'] = 3
-        w['vy'] = 0
-    if w['mode'] == 'play' and hits(w):
-        w['mode'] = 'over'
-        w['over_at'] = now
-        lumilang.emit('flappy_score', w['score'])
-    return w
-
-def tenth(value):
-    return round(value * 10) / 10
-
-def show(w):
-    state = {{'by': tenth(w['by']), 'ba': int(max(-25, min(70, w['vy'] * 0.9))), 'gx': tenth(w['gx']),
-             'score': '' if w['mode'] == 'auto' else str(w['score']),
-             'hint': 'Score ' + str(w['score']) if w['mode'] == 'over' else 'Tap to flap',
-             'show_hint': 0 if w['mode'] == 'play' else 1}}
-    for pipe in range(PIPES):
-        state['px' + str(pipe)] = tenth(w['px'][pipe])
-        state['gy' + str(pipe)] = tenth(w['gy'][pipe])
-    lumilang.set(**state)
-
-world = fresh('auto')
-last = lumilang.uptime()
-
-def tick():
-    global world, last
-    now = lumilang.uptime()
-    world = step(world, min(0.1, (now - last) / 1000), now)
-    last = now
-    show(world)
-
-def flap():
-    global world
-    if world['mode'] == 'over':
-        return
-    if world['mode'] == 'auto':
-        by = world['by']
-        world = fresh('play')
-        world['by'] = by
-    world['vy'] = FLAP
-
-lumilang.on('flap', flap)
-lumilang.every(40, tick)
-show(world)
-"""
+WORLD = constants()
+GROUND, BIRD_X, PIPE_W, GAP, PIPES = (WORLD[name] for name in ("GROUND", "BIRD_X", "PIPE_WIDTH", "GAP", "PIPES"))
 
 
 def document(width: int, height: int) -> dict:
@@ -182,7 +99,6 @@ def document(width: int, height: int) -> dict:
             "score": {"color": "#ffffff", "font": "display"},
             "hint": {"color": "#ffffff", "font": "title"},
         },
-        "script": SCRIPT,
         "root": {
             "type": "box", "id": "game", "class": "sky", "width": "fill", "height": "fill",
             "on": {"tap": "flap"},
@@ -216,9 +132,14 @@ def document(width: int, height: int) -> dict:
 
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
-    parser.add_argument("--size", default="480x320", help="the glass, WxH pixels")
-    width, height = (int(side) for side in parser.parse_args().size.split("x"))
-    print(json.dumps(document(width, height), indent=1))
+    parser.add_argument("--check", action="store_true", help="fail if flappy.lumi.json is stale")
+    text = json.dumps(document(*SIZE), separators=(",", ":")) + "\n"
+    if parser.parse_args().check:
+        if not OUT.exists() or OUT.read_text() != text:
+            print("generate: plugin/plugins/flappy/flappy.lumi.json is stale: run generate.py", file=sys.stderr)
+            return 1
+        return 0
+    OUT.write_text(text)
     return 0
 
 
