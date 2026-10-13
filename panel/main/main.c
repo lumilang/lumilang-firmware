@@ -34,6 +34,7 @@
 #include "panel_gesture.h"
 #include "panel_plug_req.h"
 #include "panel_globals.h"
+#include "ota_screen.h"
 #include "panel_time.h"
 #include "plug.h"
 #include "plug_doc.h"
@@ -274,6 +275,7 @@ static void patch_kept(const plug_entry_t *app, const char *state_json)
 
 static void render(const plug_entry_t *app, const char *state_json)
 {
+    if (lumilang_unloaded()) return;   /* an update holds the glass; the app keeps its view till restore (OTA-14) */
     const char *doc = (app && app->api->view) ? app->api->view() : EMPTY_VIEW;
     if (doc == plug_view_keep && on_glass(app)) {
         patch_kept(app, state_json);
@@ -445,11 +447,9 @@ static void lvgl_task(void *arg)
 
     if (!boot_open()) {
         /* No app to hand the screen to: a set of libraries only, or an image
-         * nobody composed a set into. Both are legitimate compositions and
-         * neither may leave the glass blank (DEV-9), so the view that says so
-         * — written for this case and until now never reached — goes up
-         * instead. On the bench this is the whole screen; there is no
-         * provisioning UI underneath it here. */
+         * nobody composed a set into. Neither may leave the glass blank
+         * (DEV-9), so the view that says so goes up; on the bench there is no
+         * provisioning UI under it. */
         render(NULL, NULL);
     }
 
@@ -597,6 +597,7 @@ static void lvgl_task(void *arg)
          * strip on a board. @req LAB-13 */
         ctrl_service();
         panel_globals_service();
+        ota_screen_service();
 #if PANEL_SIM
         /* 10 ms: a synthesised 120 ms tap must outlive two LVGL input reads; touch boards are already <=10 (UI-3). */
         if (wait > 10) {

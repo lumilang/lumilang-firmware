@@ -30,6 +30,7 @@
 #include "esp_secure_boot.h"
 #endif
 
+#include "ota_screen.h"
 #include "panel.h"
 #include "store_url.h"
 
@@ -131,6 +132,7 @@ void panel_ota_hold(bool hold)
 static void report(int pct, const char *state)
 {
     ESP_LOGI(TAG, "%s (%d%%)", state, pct);
+    ota_screen_progress(pct);
     if (s_cb) {
         s_cb(pct, state);
     }
@@ -139,12 +141,13 @@ static void report(int pct, const char *state)
 /* The version last refused, so the watch does not download it again every minute. */
 static char s_refused[sizeof(((esp_app_desc_t *) 0)->version)];
 
-static void refuse(const char *version, const char *why)
+static const char *refuse(const char *version, const char *why)
 {
     strlcpy(s_refused, version, sizeof(s_refused));
     ESP_LOGW(TAG, "%s refused: %s - the running image and boot slot are untouched",
              version, why);
     report(0, why);
+    return why;
 }
 
 /* @req OTA-2 - the first 8 bytes of the digest IDF checks updates against, as hex. */
@@ -426,11 +429,18 @@ static bool fetch_manifest(const char *url, char *version, size_t vn,
     return ok;
 }
 
+/* Said on the glass, and the reason an install stopped. */
+static const char *stopped(const char *why)
+{
+    report(0, why);
+    return why;
+}
+
 /* SEC-5: in an image built with PANEL_OTA_KEY, esp_https_ota_finish() refuses one its key did not sign. */
 /* Downloads and installs the image the manifest names. Everything before this
  * point is deciding whether to; from here on the only outcomes are a reboot
- * into the new firmware or an untouched board. */
-static void install(const char *version, const char *bin)
+ * into the new firmware or an untouched board; the reason it stopped otherwise. */
+static const char *download(const char *version, const char *bin)
 {
     ESP_LOGI(TAG, "%s -> %s from %s", panel_ota_running_version(), version, bin);
 
@@ -443,15 +453,13 @@ static void install(const char *version, const char *bin)
     esp_https_ota_config_t cfg = {.http_config = &http};
     esp_https_ota_handle_t h = NULL;
     if (esp_https_ota_begin(&cfg, &h) != ESP_OK) {
-        report(0, "download refused");
-        return;
+        return stopped("download refused");
     }
     esp_app_desc_t img;
     if (esp_https_ota_get_img_desc(h, &img) == ESP_OK
         && store_version_older(img.version, panel_ota_running_version())) {
         esp_https_ota_abort(h);
-        refuse(version, "older than the running version");
-        return;
+        return refuse(version, "older than the running version");
     }
     int total = esp_https_ota_get_image_size(h), last = -1;
     esp_err_t err;
@@ -465,21 +473,26 @@ static void install(const char *version, const char *bin)
     }
     if (err != ESP_OK || !esp_https_ota_is_complete_data_received(h)) {
         esp_https_ota_abort(h);
-        report(0, "download did not finish - nothing was changed");
-        return;
+        return stopped("download did not finish - nothing was changed");
     }
     esp_err_t fin = esp_https_ota_finish(h);
     if (fin == ESP_ERR_OTA_VALIDATE_FAILED) {
-        refuse(version, "not signed by this panel's key, or damaged");
-        return;
+        return refuse(version, "not signed by this panel's key, or damaged");
     }
     if (fin != ESP_OK) {
-        report(0, "image rejected");
-        return;
+        return stopped("image rejected");
     }
     report(100, "installed - restarting");
     vTaskDelay(pdMS_TO_TICKS(1500));
     esp_restart();
+    return NULL;
+}
+
+/* @req OTA-14 */
+static void install(const char *version, const char *bin, bool asked)
+{
+    if (ota_screen_store_clears(version, asked)) ota_screen_begin();   /* before the second TLS session */
+    ota_screen_failed(download(version, bin));
 }
 
 /* The followed manifest's verdict into version/bin; false when it could not be read. The url leaves the stack before an install. */
@@ -517,7 +530,7 @@ static __attribute__((noinline)) bool check(bool announce_no_change)
         }
         return false;
     }
-    install(version, bin);
+    install(version, bin, announce_no_change);
     return true;
 }
 
@@ -565,7 +578,7 @@ static __attribute__((noinline)) void watch_pass(int *failures)
     ESP_LOGI(TAG, "a newer firmware is published (%s, running %s) - "
                   "installing it", version, panel_ota_running_version());
     report(0, "updating");
-    install(version, bin);      /* reboots, or leaves the board untouched */
+    install(version, bin, false);      /* reboots, or leaves the board untouched */
     panel_ota_release();
 }
 

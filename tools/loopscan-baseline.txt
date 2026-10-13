@@ -7,7 +7,6 @@ lumilang_live_state_lookup
 forget_document
 track_screen
 adopt_screen
-reason_screen
 gate_unbuild
 lumilang_expr_pool_debug_refcount
 lumilang_line_flow_point

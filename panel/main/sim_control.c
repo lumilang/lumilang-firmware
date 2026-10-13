@@ -1,6 +1,6 @@
 /*
  * The console UART reader, and the bench's verbs that push a document, a
- * state or a theme in: LUMILANG, FSTATE, FTHEME. Every other verb is
+ * state or a theme in: LUMILANG, FSTATE, FTHEME, and OTASIM. Every other verb is
  * ctrl_channel.c's, on every backend. These stay behind PANEL_SIM because the
  * product already has their path, the server, and their buffers are most of
  * this file's .bss. QEMU has no touch controller, so the host drives the
@@ -11,6 +11,7 @@
 
 #include "esp_err.h"
 #include "lumilang.h"
+#include "ota_screen.h"
 #include "plug_view.h"
 #include "panel.h"
 #include "plug.h"
@@ -122,9 +123,35 @@ void sim_control_service(void)
     }
 }
 
-/* Likewise: the two verbs offered before the plugin registry gets a look. */
+/* OTASIM begin|pct N|fail: an update's calls around its write, without one, so the bench measures the clear. @req OTA-14 */
+static bool ota_step(const char *step)
+{
+    static bool claimed;   /* fail gives back only the claim begin took */
+    if (!strcmp(step, "begin")) {
+        if (claimed || !(claimed = panel_ota_claim())) return false;
+        printf("@@OTASIM {\"cleared\":%s}\n", ota_screen_begin() ? "true" : "false");
+    } else if (!strncmp(step, "pct ", 4) && claimed) {
+        ota_screen_progress(atoi(step + 4));
+        printf("@@OK OTASIM\n");
+    } else if (!strcmp(step, "fail") && claimed) {
+        ota_screen_failed("asked to fail from the console");
+        panel_ota_release();
+        claimed = false;
+        printf("@@OK OTASIM\n");
+    } else {
+        return false;
+    }
+    fflush(stdout);
+    return true;
+}
+
+/* Likewise: the verbs offered before the plugin registry gets a look. */
 bool sim_control_verb(const char *line)
 {
+    if (strncmp(line, "OTASIM ", 7) == 0) {
+        if (!ota_step(line + 7)) printf("@@ERR OTASIM begin|pct N|fail: begin while no update runs, the others after it\n");
+        return true;
+    }
     if (strncmp(line, "FSTATE ", 7) == 0) {
         snprintf(s_state_json, sizeof(s_state_json), "%s", line + 7);
         printf("@@OK FSTATE\n");

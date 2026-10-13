@@ -181,6 +181,7 @@ bool panel_ota_mqtt_assemble_text(char *buf, size_t buf_cap, int *textn, bool *o
 #include "nvs.h"
 #include "sdkconfig.h"
 
+#include "ota_screen.h"
 #include "panel.h"
 #include "store_url.h"
 
@@ -441,6 +442,7 @@ static void drop(const char *why)
     s.peeked = false;
     s.pren = 0;
     s.placed = false;
+    ota_screen_failed(why);
     /* Last, and only once we are certain we are done with the partition: this
      * is what lets panel_ota.c's watch task install from the store again. */
     panel_ota_release();
@@ -555,6 +557,7 @@ static bool write_bytes(const char *d, int n)
         || s.written - s.last_report >= REPORT_EVERY) {
         s.last_pct = pct;
         s.last_report = s.written;
+        ota_screen_progress(pct);
         say("%d%% (%u/%u)", pct, (unsigned) s.written, (unsigned) s.declared);
     }
     return true;
@@ -724,21 +727,17 @@ static void do_begin(const char *json)
         return;
     }
 
+    ota_screen_begin();   /* blocks this (esp-mqtt's) task up to 3 s while the UI task clears. @req OTA-14 */
     esp_err_t e = esp_ota_begin(part, size, &s.h);
     if (e != ESP_OK) {
         cJSON_Delete(j);
+        ota_screen_failed("the update partition would not open");
         panel_ota_release();
         if (e == ESP_ERR_OTA_ROLLBACK_INVALID_STATE) {
-            /* Not an error in the push - it is the safety net, refusing to
-             * write over the only slot known to work while the running image
-             * has not yet proved itself. Named rather than left as a code,
-             * because "ESP_ERR_OTA_ROLLBACK_INVALID_STATE" reads as a fault
-             * in this path and is the opposite: it is what stops a second bad
-             * push from taking the last good image with it. Seen on the bench
-             * every time, because main.c's `#if PANEL_SIM` compiles
-             * panel_ota_confirm() out - the emulator normally has one app
-             * slot and nothing to confirm. On a board it clears itself once
-             * the panel has drawn and the network is up. */
+            /* The safety net, not a fault in the push: the running image is on
+             * probation and its slot is the only one known to work. Every bench
+             * boot (main.c compiles panel_ota_confirm() out under PANEL_SIM);
+             * on a board it clears once the panel has drawn and is online. */
             say("refused: the running image is still on probation and has not "
                 "confirmed itself, so nothing may overwrite the slot it would "
                 "roll back to. Reboot, or let it confirm first.");
@@ -867,6 +866,7 @@ static void do_end(const char *verb)
     psa_hash_abort(&s.sha);
     if (e != ESP_OK) {
         s.active = false;
+        ota_screen_failed("the image did not validate");
         panel_ota_release();
         say("refused: %s (%s) - the running image and boot slot are untouched",
             e == ESP_ERR_OTA_VALIDATE_FAILED
@@ -880,6 +880,7 @@ static void do_end(const char *verb)
     s.active = false;
     panel_ota_release();
     if (e != ESP_OK) {
+        ota_screen_failed("the boot partition would not change");
         say("refused: could not set the boot partition (%s)",
             esp_err_to_name(e));
         return;

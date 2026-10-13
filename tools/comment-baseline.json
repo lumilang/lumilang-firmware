@@ -1800,12 +1800,6 @@
    "lines": 80,
    "words": 810
   },
-  "panel/main/panel_ota_mqtt.c::eef1889c24": {
-   "file": "panel/main/panel_ota_mqtt.c",
-   "line": 732,
-   "lines": 10,
-   "words": 119
-  },
   "panel/main/panel_ota_mqtt.h::5eb66d7d0b": {
    "file": "panel/main/panel_ota_mqtt.h",
    "line": 98,
