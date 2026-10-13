@@ -232,14 +232,10 @@ static void the_verbs_a_widget_carries(void)
        "a node with a tap verb is made clickable");
 }
 
-/* lumilang_action.inc used to say "A hold is delivered ONCE: LVGL's repeat event
- * is not registered". The reason - a document cannot say how often it wants to
- * be told - is still at the code; the claim is here.
- *
- * ONE descriptor on the object is the whole assertion: a repeat registration
- * would be a second one. Counting them, rather than reading the codes, is
- * deliberate - LV_EVENT_LONG_PRESSED_REPEAT is a name lumilang.c never writes, so
- * the fake LVGL does not define it and a test must not invent one. */
+/* A hold is delivered ONCE: LVGL's repeat event is registered only for a node
+ * that asks for a run with `on.repeat` (UI-108, test_lumilang_input.c's
+ * test_repeat), at the rate the device sets. ONE descriptor on the object is
+ * the whole assertion: a repeat registration would be a second one. */
 static void a_hold_is_registered_once(void)
 {
     world();

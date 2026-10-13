@@ -281,6 +281,49 @@ static void test_number_parse(void)
     passed();
 }
 
+#define STEPPER \
+    "{\"lumilang\":1,\"id\":\"t\",\"root\":{\"type\":\"col\",\"children\":[{\"type\":\"label\",\"id\":\"v\",\"text\":{\"$\":\"t\"}}," \
+    "{\"type\":\"button\",\"id\":\"up\",\"text\":\"+\",\"on\":{\"tap\":{\"set\":{\"t\":{\"expr\":\"t + 1\"}}}," \
+    "\"repeat\":{\"set\":{\"t\":{\"expr\":\"t + 1\"}}}}}]}}"
+
+static const char *value_shown(void)
+{
+    return lv_label_get_text(by_id(lv_screen_active(), "v"));
+}
+
+/* Hold `up` for `ms`, LVGL's repeat every 100 ms from the long press at 400 ms, then let go. */
+static void hold_up(uint32_t start, uint32_t ms)
+{
+    lv_obj_t *up = by_id(lv_screen_active(), "up");
+    lvmock_tick(start);
+    lvmock_fire(up, LV_EVENT_PRESSED);
+    for (uint32_t at = 500; at <= ms; at += 100) {
+        lvmock_tick(start + at);
+        lvmock_fire(up, LV_EVENT_LONG_PRESSED_REPEAT);
+    }
+    lvmock_fire(up, LV_EVENT_CLICKED);
+    lvmock_run_async();
+}
+
+static void test_repeat(void)
+{
+    start("a held stepper runs every 200 ms, its release is no extra tap, and a run stops at 50 (UI-108)");
+    render(STEPPER, "{\"t\":0}", &rep);
+    hold_up(1000, 1300);                          /* repeats at 500..1300 ms: through at 500, 700, 900, 1100, 1300 */
+    snprintf(got, sizeof got, "shows '%s'", value_shown());
+    expect("five steps in 1.3 s, none for the release", !strcmp(value_shown(), "5"));
+    lvmock_tick(5000);
+    lvmock_fire(by_id(lv_screen_active(), "up"), LV_EVENT_PRESSED);
+    lvmock_fire(by_id(lv_screen_active(), "up"), LV_EVENT_CLICKED);
+    lvmock_run_async();
+    snprintf(got, sizeof got, "shows '%s'", value_shown());
+    expect("a short press is one tap", !strcmp(value_shown(), "6"));
+    hold_up(10000, 20500);                        /* 100 steps' worth of holding */
+    snprintf(got, sizeof got, "shows '%s'", value_shown());
+    expect("the run stops at 50 steps", !strcmp(value_shown(), "56"));
+    passed();
+}
+
 static void setup(void)
 {
     world();
@@ -290,5 +333,5 @@ static void setup(void)
     (void) rebuilt;
 }
 
-RUN_ALL(setup, test_text, test_pin, test_password, test_language, test_compact, test_rebuild, test_submit_set, test_number,
-        test_number_parse)
+RUN_ALL(setup, test_repeat, test_text, test_pin, test_password, test_language, test_compact, test_rebuild, test_submit_set,
+        test_number, test_number_parse)

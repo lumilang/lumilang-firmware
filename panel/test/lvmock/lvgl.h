@@ -206,8 +206,13 @@ typedef enum {
     /* A press asks whether a point is on the object (lumilang_hit.inc); lv_mock_hit_test() sends it. */
     LV_EVENT_HIT_TEST,
     /* A text field's enter (lumilang_input.inc): it sends it to itself. */
-    LV_EVENT_READY
+    LV_EVENT_READY,
+    /* A held node's run (on.repeat, lumilang_action.inc's repeat_gate); lvmock_fire() sends it. */
+    LV_EVENT_LONG_PRESSED_REPEAT
 } lv_event_code_t;
+
+/* The rest of this event's listeners on the object are skipped (repeat_gate). */
+void lv_event_stop_processing(lv_event_t *e);
 
 lv_event_code_t lv_event_get_code(lv_event_t *e);
 /* @req UI-29 - line_draw_cb (lumilang_style.inc) reserves margin the same way

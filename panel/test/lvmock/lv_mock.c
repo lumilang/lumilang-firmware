@@ -322,9 +322,19 @@ uint32_t lvmock_image_recolor(const lv_obj_t *img)
  * NULL for every code but DRAW_MAIN. Same layout as the canonical struct
  * lv_event_t below (cannot be forward-referenced from here) - a handler
  * calling lv_event_get_layer()/get_code() must read something real. */
+static bool s_event_stopped;   /* lv_event_stop_processing() during the event being fired */
+
+void lv_event_stop_processing(lv_event_t *e)
+{
+    (void) e;
+    s_event_stopped = true;
+}
+
 static void fire_event_param(lv_obj_t *o, lv_event_code_t code, lv_layer_t *layer, void *param)
 {
-    for (uint32_t i = 0; i < o->n_ev; i++) {
+    bool outer = s_event_stopped;
+    s_event_stopped = false;
+    for (uint32_t i = 0; i < o->n_ev && !s_event_stopped; i++) {
         if ((o->ev[i].code == code || o->ev[i].code == LV_EVENT_ALL) && o->ev[i].cb) {
             struct lv_event_t {
                 lv_obj_t *target; void *user_data; lv_layer_t *layer; lv_event_code_t code; void *param;
@@ -332,6 +342,7 @@ static void fire_event_param(lv_obj_t *o, lv_event_code_t code, lv_layer_t *laye
             o->ev[i].cb((lv_event_t *) &e);
         }
     }
+    s_event_stopped = outer;
 }
 
 static void fire_event(lv_obj_t *o, lv_event_code_t code, lv_layer_t *layer)
