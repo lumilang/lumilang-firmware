@@ -1,6 +1,7 @@
 #!/usr/bin/env node
 // @req WEB-16
 // @req WEB-30
+// @req WEB-33
 //
 // The owner install page (install.html) against a panel that is not there:
 // an install link from Home Assistant, the typed flow without one, and every
@@ -9,7 +10,7 @@
 //     node tools/test_install_page.js
 
 'use strict';
-const {loadPage, generatePage} = require('./pageharness');
+const {loadPage, generatePage, BOARDS_FIXTURE, API} = require('./pageharness');
 const {PanelSim} = require('./panelsim');
 
 let fails = 0, checks = 0;
@@ -34,7 +35,10 @@ function link(over = {}) {
   return '#t=' + Buffer.from(JSON.stringify(t)).toString('base64url');
 }
 
-function page(panel = {}, extra = {}) {
+// Real turns for the fetches' promises, then the virtual clock past the search's pause.
+const settle = async P => { for (let turn = 0; turn < 3; turn++) { await new Promise(resolve => setImmediate(resolve)); await P.clock.advance(300); } };
+
+async function page(panel = {}, extra = {}) {
   const P = loadPage(Object.assign({page: 'install.html', makeSim: c => new PanelSim(c, panel)}, extra));
   P.said = [];
   const el = P.$('now'), d = Object.getOwnPropertyDescriptor(Object.getPrototypeOf(el), 'textContent');
@@ -47,6 +51,8 @@ function page(panel = {}, extra = {}) {
     if (hit) P.$('ap_' + hit[1]).click();
     return !!hit;
   };
+  await P.ready;
+  await settle(P);   // the board list arrives from the service
   return P;
 }
 const shown = P => ['banner', 'fromText', 'expectName', 'identifyText', 'mismatchText', 'aps', 'wifiErr',
@@ -63,7 +69,6 @@ const def = (name, fn) => SCENARIOS.push([name, fn]);
 // @req WEB-30 @req HW-73: the owner's opt-out verbatim, the glass's verdict, and the report it leaves.
 const SHARE = 'During screen setup working configurations are shared so other can benefit from them, by checking this box I ' +
   'declare that I do not want to assist by automatically sharing my screen configuration (no personal data is attached)';
-const API = 'https://api.test';
 function served() {
   const posts = [];
   const service = async (url, init) => {
@@ -74,13 +79,13 @@ function served() {
 }
 
 def('the opt-out box carries the owner’s words verbatim and starts unticked (WEB-30)', async () => {
-  const installing = page({}, {hash: link()}), html = generatePage(undefined, 'install.html');
+  const installing = await page({}, {hash: link()}), html = generatePage(undefined, 'install.html');
   check(html.includes('<input type="checkbox" id="shareOff" style="width:auto"> ' + SHARE + '</label>'), 'the label, word for word');
   check(installing.$('shareOff').checked !== true, 'unticked: sharing is on by default');
 });
 
 def('a fresh board restarts into its screen’s question, goes on once kept, and its report is posted and acknowledged', async () => {
-  const service = served(), installing = page({wpass: WIFI_PW}, Object.assign({hash: link()}, service.extra));
+  const service = served(), installing = await page({wpass: WIFI_PW}, Object.assign({hash: link()}, service.extra));
   await installing.install('install');
   await installing.clock.advance(1000);
   check(/Touch each square/.test(installing.$('identifyText').textContent) && !hidden(installing, 's_identify'),
@@ -93,7 +98,7 @@ def('a fresh board restarts into its screen’s question, goes on once kept, and
 });
 
 def('reverted on the glass: the page says so, names the corners, and goes no further', async () => {
-  const installing = page({glass: 'reverted'}, {hash: link()});
+  const installing = await page({glass: 'reverted'}, {hash: link()});
   await installing.install('install');
   await installing.clock.advance(6000);
   check(/did not confirm this setup \(corners not reached: bottom-left\)/.test(installing.$('banner').innerHTML), 'said: ' + installing.$('banner').innerHTML);
@@ -102,7 +107,7 @@ def('reverted on the glass: the page says so, names the corners, and goes no fur
 
 def('a test the glass did not conclude is reported after the revert, unless the box was ticked before it', async () => {
   for (const tick of [false, true]) {
-    const service = served(), installing = page({glass: 'reverted'}, Object.assign({hash: link()}, service.extra));
+    const service = served(), installing = await page({glass: 'reverted'}, Object.assign({hash: link()}, service.extra));
     installing.$('shareOff').checked = tick;
     await installing.install('install');
     await installing.clock.advance(9000);
@@ -117,7 +122,7 @@ def('a test the glass did not conclude is reported after the revert, unless the 
 });
 
 def('a board without touch or keys: the digits typed here keep it', async () => {
-  const installing = page({input: 'digits'}, {hash: link()});
+  const installing = await page({input: 'digits'}, {hash: link()});
   await installing.install('install');
   await installing.clock.advance(1000);
   check(!hidden(installing, 'confirmDigits') && /Type the two digits/.test(installing.$('identifyText').textContent), 'asks for the digits');
@@ -128,13 +133,13 @@ def('a board without touch or keys: the digits typed here keep it', async () => 
 });
 
 def('ticked: share=0 rides on the setup line, a set-up board is told, and nothing is posted', async () => {
-  const service = served(), installing = page({}, Object.assign({hash: link()}, service.extra));
+  const service = served(), installing = await page({}, Object.assign({hash: link()}, service.extra));
   installing.$('shareOff').checked = true;
   await installing.install('install');
   await installing.clock.advance(12000);
   check(installing.sim.sent.some(line => line.startsWith('setup ') && line.split(' ').includes('share=0')), 'the setup line says share=0');
   check(!service.posts.some(request => request.url.endsWith('/v1/screen-reports')) && !installing.sim.sent.some(line => line.startsWith('screen ack')), 'no report posted');
-  const configured = page({cfg: 'stored'}, {hash: link()});
+  const configured = await page({cfg: 'stored'}, {hash: link()});
   configured.$('shareOff').checked = true;
   await configured.install('install');
   await configured.clock.advance(6000);
@@ -142,7 +147,7 @@ def('ticked: share=0 rides on the setup line, a set-up board is told, and nothin
 });
 
 def('an install link: only the Wi-Fi password is typed', async () => {
-  const P = page({wpass: WIFI_PW}, {hash: link()});
+  const P = await page({wpass: WIFI_PW}, {hash: link()});
   check(P.win.url === '/cvsfl/install.html', 'the link is taken out of the address bar at once: ' + P.win.url);
   check(!hidden(P, 'from') && /installing “Kitchen panel” with your design “Kitchen”/.test(P.$('fromText').textContent),
         'the page says where it came from: ' + P.$('fromText').textContent);
@@ -187,8 +192,8 @@ def('an install link: only the Wi-Fi password is typed', async () => {
 
 def('a reload of the tab keeps the link until the panel is on Home Assistant', async () => {
   const session = new Map();
-  page({}, {hash: link(), session});
-  const P = page({wpass: WIFI_PW}, {session});
+  await page({}, {hash: link(), session});
+  const P = await page({wpass: WIFI_PW}, {session});
   check(!hidden(P, 'from') && /Kitchen panel/.test(P.$('fromText').textContent), 'reloaded without #t=, the link is back');
   await P.install('install');
   await P.clock.advance(12000);
@@ -200,7 +205,7 @@ def('a reload of the tab keeps the link until the panel is on Home Assistant', a
 });
 
 def('a failed step always offers a retry', async () => {
-  const P = page({wpass: WIFI_PW, refuse: 'not authorized'}, {hash: link()});
+  const P = await page({wpass: WIFI_PW, refuse: 'not authorized'}, {hash: link()});
   await P.install('install');
   await P.clock.advance(12000);
   P.pickNet('Home Net');
@@ -211,7 +216,7 @@ def('a failed step always offers a retry', async () => {
 });
 
 def('an expired link says so and leaves the typed flow', async () => {
-  const P = page({}, {hash: link({exp: 1000})});
+  const P = await page({}, {hash: link({exp: 1000})});
   check(/This install link has expired\. Make a new one in Home Assistant: Displays, then Install a panel/
         .test(P.$('banner').innerHTML), P.$('banner').innerHTML);
   check(hidden(P, 'from') && !hidden(P, 'pick'), 'no link: the board is picked');
@@ -219,12 +224,12 @@ def('an expired link says so and leaves the typed flow', async () => {
 });
 
 def('a link from a newer Home Assistant', async () => {
-  const P = page({}, {hash: link({v: 2})});
+  const P = await page({}, {hash: link({v: 2})});
   check(/from a newer Home Assistant/.test(P.$('banner').innerHTML) && hidden(P, 'from'), P.$('banner').innerHTML);
 });
 
 def('a link without a login: the broker is typed, the reserved id kept', async () => {
-  const P = page({wpass: WIFI_PW}, {hash: link({mqtt: null})});
+  const P = await page({wpass: WIFI_PW}, {hash: link({mqtt: null})});
   check(/your broker\u2019s address and password/.test(P.$('fromText').textContent), P.$('fromText').textContent);
   check(P.$('bid').value === 'df-3fa9c1d2' && P.$('bid').readOnly === true, 'the id Home Assistant reserved is kept');
   await P.install('install');
@@ -249,14 +254,14 @@ def('a link whose values would break the serial line is refused', async () => {
     ['a newline in the password', {mqtt: Object.assign({}, MQTT, {pass: 'x\nkeep erase mqtt-link uri'})}],
     ['a cn longer than mqtt-link holds', {mqtt: Object.assign({}, MQTT, {cn: 'c'.repeat(64)})}],
     ['a password over the limit in bytes', {mqtt: Object.assign({}, MQTT, {pass: 'é'.repeat(48)})}]]) {
-    const P = page({}, {hash: link(over)});
+    const P = await page({}, {hash: link(over)});
     check(/can’t be read/.test(P.$('banner').innerHTML), what + ': ' + P.$('banner').innerHTML);
   }
 });
 
 def('a password with a trailing space and accents reaches the panel whole', async () => {
   const pw = 'mötörhead ', wifi = 'café au lait ';
-  const P = page({wpass: wifi}, {hash: link({mqtt: Object.assign({}, MQTT, {pass: pw})})});
+  const P = await page({wpass: wifi}, {hash: link({mqtt: Object.assign({}, MQTT, {pass: pw})})});
   await P.install('install');
   await P.clock.advance(12000);
   P.pickNet('Home Net');
@@ -265,7 +270,7 @@ def('a password with a trailing space and accents reaches the panel whole', asyn
   await P.clock.advance(15000);
   check(P.sim.keep.pass === pw, 'the broker password is kept exactly: ' + JSON.stringify(P.sim.keep.pass));
   check(P.sim.kept.wpass === wifi, 'and the Wi-Fi password: ' + JSON.stringify(P.sim.kept.wpass));
-  const Q = page({}, {hash: link()});
+  const Q = await page({}, {hash: link()});
   await Q.install('install');
   await Q.clock.advance(12000);
   Q.pickNet('Home Net');
@@ -276,7 +281,7 @@ def('a password with a trailing space and accents reaches the panel whole', asyn
 });
 
 def('a link without a login onto a panel that keeps its broker still writes the id and the claim', async () => {
-  const P = page({cfg: 'stored', wifi: true, broker: 'old-id'}, {hash: link({mqtt: null})});
+  const P = await page({cfg: 'stored', wifi: true, broker: 'old-id'}, {hash: link({mqtt: null})});
   await P.install('install');
   await P.clock.advance(12000);
   P.pickNet('Keep the network it already has');
@@ -289,16 +294,16 @@ def('a link without a login onto a panel that keeps its broker still writes the 
 });
 
 def('a link that cannot be read', async () => {
-  const P = page({}, {hash: '#t=not*base64'});
+  const P = await page({}, {hash: '#t=not*base64'});
   check(/can’t be read/.test(P.$('banner').innerHTML), P.$('banner').innerHTML);
-  const Q = page({}, {hash: link({mqtt: Object.assign({}, MQTT, {uri: 'http://x'})})});
+  const Q = await page({}, {hash: link({mqtt: Object.assign({}, MQTT, {uri: 'http://x'})})});
   check(/can’t be read/.test(Q.$('banner').innerHTML), 'a login that is not mqtt:// is refused: ' + Q.$('banner').innerHTML);
-  const R = page({}, {hash: link({id: 'two words'})});
+  const R = await page({}, {hash: link({id: 'two words'})});
   check(/can’t be read/.test(R.$('banner').innerHTML), 'a malformed id is refused');
 });
 
 def('without a link: the owner types their broker', async () => {
-  const P = page({wpass: WIFI_PW});
+  const P = await page({wpass: WIFI_PW});
   await P.install('install');
   await P.clock.advance(12000);
   P.pickNet('Home Net');
@@ -326,7 +331,7 @@ def('without a link: the owner types their broker', async () => {
 });
 
 def('a wrong Wi-Fi password is the panel\'s reason, retried in place', async () => {
-  const P = page({wpass: WIFI_PW}, {hash: link()});
+  const P = await page({wpass: WIFI_PW}, {hash: link()});
   await P.install('install');
   await P.clock.advance(12000);
   P.pickNet('Home Net');
@@ -342,7 +347,7 @@ def('a wrong Wi-Fi password is the panel\'s reason, retried in place', async () 
 });
 
 def('a link Home Assistant no longer accepts', async () => {
-  const P = page({wpass: WIFI_PW, refuse: 'not authorized'}, {hash: link()});
+  const P = await page({wpass: WIFI_PW, refuse: 'not authorized'}, {hash: link()});
   await P.install('install');
   await P.clock.advance(12000);
   P.pickNet('Home Net');
@@ -354,7 +359,7 @@ def('a link Home Assistant no longer accepts', async () => {
 });
 
 def('a board that is not the one the design was made for', async () => {
-  const P = page({cfg: 'stored', id: 'jc3248w535'}, {hash: link()});
+  const P = await page({cfg: 'stored', id: 'jc3248w535'}, {hash: link()});
   P.$('skip').click();
   await P.clock.advance(4000);
   check(!hidden(P, 'mismatch') && /your design was made for a .*CrowPanel/.test(P.$('mismatchText').textContent),
@@ -366,7 +371,7 @@ def('a board that is not the one the design was made for', async () => {
 });
 
 def('the wrong chip is refused before anything is written', async () => {
-  const P = page();
+  const P = await page();
   const dlg = P.document.createElement('ewt-install-dialog');
   dlg._installState = {state: 'error', message: 'Your ESP32 board is not supported.',
                        details: {error: 'not_supported', details: 'ESP32'}};
@@ -374,7 +379,7 @@ def('the wrong chip is refused before anything is written', async () => {
   P.document._dialog = dlg;
   await P.clock.advance(400);
   check(/an ESP32, not the ESP32-S3/.test(P.$('banner').innerHTML), P.$('banner').innerHTML);
-  const Q = page({chip: 'ESP32'});
+  const Q = await page({chip: 'ESP32'});
   await Q.install('install');
   await Q.clock.advance(5000);
   check(Q.sim.sent.every(l => l === 'id'), 'a panel that announces another chip is sent nothing: ' +
@@ -382,7 +387,7 @@ def('the wrong chip is refused before anything is written', async () => {
 });
 
 def('a re-install keeps the network the panel already has', async () => {
-  const P = page({cfg: 'stored', wifi: true, broker: 'kitchen'}, {hash: link()});
+  const P = await page({cfg: 'stored', wifi: true, broker: 'kitchen'}, {hash: link()});
   await P.install('install');
   await P.clock.advance(12000);
   check(P.pickNet('Keep the network it already has'), 'keeping the network is offered first');
@@ -395,7 +400,7 @@ def('a re-install keeps the network the panel already has', async () => {
 });
 
 def('a panel that hears no networks', async () => {
-  const P = page({aps: [], wpass: WIFI_PW}, {hash: link()});
+  const P = await page({aps: [], wpass: WIFI_PW}, {hash: link()});
   await P.install('install');
   await P.clock.advance(12000);
   check(/heard no networks/.test(P.$('wifiText').textContent), P.$('wifiText').textContent);
@@ -407,46 +412,93 @@ def('a panel that hears no networks', async () => {
   check(P.sim.sent.some(l => l === 'wifi Hidden%20Net ' + WIFI_PW), 'a typed name goes as one escaped word');
 });
 
-def('the page lists every board: verified first, experimental flagged, the rest greyed, counted (WEB-29)', async () => {
-  const loaded = page();
-  const boards = loaded.win.INSTALL.boards;
-  check(boards[0].tier === 'verified' && boards[0].status === 'ready', 'a verified board comes first: ' + boards[0].id);
-  check(Object.keys(loaded.win.INSTALL.lines).join() === boards.filter(board => board.tier === 'verified' && board.status === 'ready').map(board => board.id).join(),
-        'only a verified board carries its line: ' + Object.keys(loaded.win.INSTALL.lines));
+const WITH_BUILTIN = {builds: ['probe-esp32.bin', 'probe-esp32s3.bin', 'panel-esp32s3.bin', 'panel-ota-esp32s3.bin', 'panel-esp32p4.bin']};
+const picks = P => [...P.$('boardList').innerHTML.matchAll(/data-pick="([^"]+)"/g)].map(m => m[1]);
+
+def('the page lists the service\'s boards: verified first, experimental flagged, the rest greyed, counted (WEB-29, WEB-33)', async () => {
+  const loaded = await page();
+  const cards = BOARDS_FIXTURE.boards;
+  check(loaded.boardRequests.length > 0 && loaded.boardRequests.every(r => r.method === 'GET' && r.url.startsWith(API + '/v1/boards?')),
+        'the list is GET /v1/boards: ' + loaded.boardRequests.map(r => r.url));
   const list = loaded.$('boardList').innerHTML;
-  check(list.indexOf('Verified') < list.indexOf('Experimental') && /class="badge">Experimental</.test(list), 'then the experimental ones, flagged');
-  const no = boards.filter(board => board.status === 'unsupported');
-  check(no.length > 100 && no.every(board => board.why), 'the boards this image cannot drive carry a reason: ' + no.length);
-  check(loaded.$('unsupportedCount').textContent === 'Show unsupported boards (' + no.length + ')', 'and are counted: ' + loaded.$('unsupportedCount').textContent);
-  check(/verified, \d+ experimental \(not yet installable\), \d+ this software cannot drive yet/.test(loaded.$('boardCount').textContent), loaded.$('boardCount').textContent);
+  check(list.indexOf('Verified') < list.indexOf('Experimental') && /class="badge">Experimental</.test(list), 'verified first, then the experimental ones, flagged');
+  const imaged = loaded.win.INSTALL.installable, no = cards.filter(card => card.status === 'unsupported' || !imaged.includes(card.id));
+  check(loaded.$('unsupportedCount').textContent === 'Show unsupported boards (' + no.length + ')', 'the unsupported are counted: ' + loaded.$('unsupportedCount').textContent);
+  check(no.every(card => loaded.$('unsupportedList').innerHTML.includes(card.id)), 'each of them, the service\'s and the ones this page has no image for');
+  check(/^\d+ verified, \d+ experimental, \d+ this software cannot drive yet$/.test(loaded.$('boardCount').textContent), loaded.$('boardCount').textContent);
+  check(loaded.$('serviceNote').hidden === true, 'and the service is not complained about');
   loaded.$('boardFilter').value = 'esp32-s3 320';
   loaded.$('boardFilter').fire('input');
-  const shown = [...loaded.$('boardList').innerHTML.matchAll(/data-pick="([^"]+)"/g)].map(m => m[1]);
-  const want = boards.filter(board => board.status !== 'unsupported' && /esp32-s3/.test(board.chip.toLowerCase()) && /320/.test(board.w + 'x' + board.h)).map(board => board.id);
-  check(shown.length > 0 && shown.join() === want.join(), 'a search narrows by chip and size: ' + shown + ' / ' + want);
+  await settle(loaded);
+  const want = cards.filter(card => card.status !== 'unsupported' && /esp32-s3/.test(card.chip.toLowerCase()) && /320/.test(card.w + 'x' + card.h)).map(card => card.id);
+  check(want.length > 0 && picks(loaded).sort().join() === want.sort().join(), 'a search is GET /v1/boards?q=: ' + picks(loaded) + ' / ' + want);
+  check(/[?&]q=esp32-s3%20320/.test(loaded.boardRequests[loaded.boardRequests.length - 1].url), loaded.boardRequests[loaded.boardRequests.length - 1].url);
 });
 
-def('an experimental board shows where its pins come from and cannot be installed before the board service', async () => {
-  const loaded = page();
-  const pick = loaded.win.INSTALL.boards.find(board => board.status === 'soon');
+def('the built page carries no setup line and no pin, and lists only the builtin boards (WEB-33)', async () => {
+  const loaded = await page({}, WITH_BUILTIN);
+  const data = JSON.stringify(loaded.win.INSTALL), html = generatePage(null, 'install.html'), index = generatePage(null, 'index.html');
+  check(!('lines' in loaded.win.INSTALL) && !/"setup"|pins|sck=|mosi=|dc=\d/.test(data), 'no setup line in the page data');
+  const lineTexts = Object.values(BOARDS_FIXTURE.lines).map(record => record.setup);
+  check(lineTexts.length > 5 && lineTexts.every(text => !html.includes(text) && !index.includes(text)), 'and none of the service\'s lines is anywhere in the page');
+  check(loaded.win.INSTALL.boards.length > 0 && loaded.win.INSTALL.boards.every(board => board.status === 'builtin'), 'the boards it carries are the builtin ones: ' + loaded.win.INSTALL.boards.map(board => board.id));
+});
+
+def('an experimental board is installable: its line is one request when the installer asks for it (WEB-33)', async () => {
+  const loaded = await page();
+  const pick = BOARDS_FIXTURE.boards.find(card => card.status === 'ready' && card.tier === 'experimental' && card.chip === 'ESP32-S3' && card.attribution.source && loaded.win.INSTALL.installable.includes(card.id));
   loaded.$('boardList').querySelectorAll('[data-pick]').find(element => element.dataset.pick === pick.id).click();
   check(/Experimental/.test(loaded.$('boardChosen').innerHTML) && /not been confirmed on a real screen/.test(loaded.$('boardChosen').innerHTML) &&
         /href="https:\/\//.test(loaded.$('boardChosen').innerHTML), 'untried, and where the pins come from: ' + loaded.$('boardChosen').innerHTML);
-  check(loaded.$('installBtn').hidden === true && /board service/.test(loaded.$('boardChosen').innerHTML), 'and nothing to install yet');
-  loaded.$('boardList').querySelectorAll('[data-pick]').find(element => element.dataset.pick === loaded.win.INSTALL.boards[0].id).click();
-  check(loaded.$('installBtn').hidden === false && loaded.$('installBtn').getAttribute('manifest') === loaded.win.INSTALL.boards[0].manifest, 'a verified board installs as before');
+  check(loaded.$('installBtn').hidden === false && loaded.$('installBtn').getAttribute('manifest') === 'install-' + pick.id + '.json', 'and it installs');
+  check(!loaded.boardRequests.some(r => r.method === 'POST'), 'no line was asked for by choosing it');
+  await loaded.install('install');
+  await loaded.clock.advance(12000);
+  const posts = loaded.boardRequests.filter(r => r.method === 'POST');
+  check(posts.length === 1 && posts[0].url === API + '/v1/boards/' + pick.id + '/setup', 'one POST for its line: ' + posts.map(r => r.url));
+  check(loaded.sim.sent.some(line => line.startsWith('setup mac=') && line.endsWith(BOARDS_FIXTURE.lines[pick.id].setup)), 'and the panel gets exactly that line');
 });
 
-def('a verified board\'s missing line stops the install and says so', async () => {
-  const loaded = page();
-  delete loaded.win.INSTALL.lines[loaded.win.INSTALL.boards[0].id];
+def('a board the service lists as unsupported shows its reason and cannot be chosen (WEB-33)', async () => {
+  const loaded = await page();
+  const card = BOARDS_FIXTURE.boards.find(entry => entry.status === 'unsupported');
+  const button = loaded.$('unsupportedList').querySelectorAll('[data-pick]').find(element => element.dataset.pick === card.id);
+  check(!!button && new RegExp('data-pick="' + card.id + '"[^>]*disabled').test(loaded.$('unsupportedList').innerHTML), 'the button is disabled');
+});
+
+def('a line the service does not give stops the install and says so (WEB-33)', async () => {
+  const loaded = await page({}, {boards: {lines: {}}});
   await loaded.install('install');
   await loaded.clock.advance(12000);
   check(/could not be loaded/.test(loaded.$('banner').innerHTML) && !loaded.sim.sent.some(line => line.startsWith('setup ')), loaded.$('banner').innerHTML);
 });
 
-def('a link that asks to detect the board says detection is not on this page and offers the list', async () => {
-  const loaded = page({}, {hash: link({board: '', detect: true})});
+def('the service down: the page says so, counts it, offers the builtin boards only, and retries (WEB-33)', async () => {
+  const loaded = await page({}, Object.assign({boards: {state: {down: true}}}, WITH_BUILTIN));
+  check(loaded.$('serviceNote').hidden === false && /did not answer/.test(loaded.$('serviceNote').innerHTML) &&
+        /1 failed request /.test(loaded.$('serviceNote').innerHTML), 'said and counted: ' + loaded.$('serviceNote').innerHTML);
+  const builtin = loaded.win.INSTALL.boards.map(board => board.id);
+  check(picks(loaded).sort().join() === builtin.sort().join() && builtin.length > 0, 'only the builtin boards: ' + picks(loaded));
+  check(/0 experimental, 0 this software cannot drive yet/.test(loaded.$('boardCount').textContent), loaded.$('boardCount').textContent);
+  loaded.$('serviceRetry').click();
+  await settle(loaded);
+  check(/2 failed requests /.test(loaded.$('serviceNote').innerHTML), 'a second failure is counted, not hidden: ' + loaded.$('serviceNote').innerHTML);
+  loaded.boards.state.down = false;
+  loaded.$('serviceRetry').click();
+  await settle(loaded);
+  check(loaded.$('serviceNote').hidden === true && picks(loaded).length > builtin.length, 'and the list returns when the service does');
+});
+
+def('the service refusing a line (daily limit) is said and counted (WEB-33)', async () => {
+  const loaded = await page();
+  loaded.boards.state.status = 429;
+  await loaded.install('install');
+  await loaded.clock.advance(12000);
+  check(/could not be loaded \(the board service: the daily limit was reached\)/.test(loaded.$('banner').innerHTML) && !loaded.sim.sent.some(line => line.startsWith('setup ')), loaded.$('banner').innerHTML);
+});
+
+def('a link that asks to detect the board says detection is on the flashing page and offers the list', async () => {
+  const loaded = await page({}, {hash: link({board: '', detect: true})});
   check(/asked to detect your board/.test(loaded.$('banner').innerHTML) && !hidden(loaded, 'pick') && !hidden(loaded, 'from'), loaded.$('banner').innerHTML);
 });
 

@@ -3,7 +3,7 @@
 // page (tools/test_page.js runs this). What a ticked "Skip board identification" writes is tested beside the NVS image there.
 
 'use strict';
-const {loadPage, generatePage} = require('./pageharness');
+const {loadPage, loadSettled, generatePage} = require('./pageharness');
 
 const TIP = 'While identifying, the board drives its pins with an estimated 0.07 mA for less than 1 ms each. ' +
   'This should have no impact on a display connected only to USB.';
@@ -12,7 +12,7 @@ const text = html => html.replace(new RegExp('<[^>]*>', 'g'), ' ').replace(new R
 
 module.exports = async function skipScenarios({check, scenario}) {
   await scenario('the picker ends with "Detect my board: use the probe", which shows the warning and the safety lines', async function detect() {
-    const html = generatePage(), P = loadPage({probe: {mode: 'silent'}, html});
+    const html = generatePage(), P = await loadSettled({probe: {mode: 'silent'}, html});
     await P.ready;
     await P.clock.advance(60);
     const all = picks(P), last = all[all.length - 1];
@@ -42,7 +42,7 @@ module.exports = async function skipScenarios({check, scenario}) {
   });
 
   await scenario('the tooltip carries the estimate exactly, and opens on focus, hover and tap, not on hover alone', async function tooltip() {
-    const html = generatePage(), P = loadPage({probe: {mode: 'silent'}, html});
+    const html = generatePage(), P = await loadSettled({probe: {mode: 'silent'}, html});
     check(html.includes('role="tooltip" id="fpTip" hidden>' + TIP + '</span>'), 'the words, exactly');
     check(!new RegExp('guarantee|certain|safe', 'i').test(TIP), 'an estimate, never a guarantee');
     check(html.includes('<input type="checkbox" id="skipIdent" aria-describedby="fpTip">'), 'the tick box is described by it, unticked');

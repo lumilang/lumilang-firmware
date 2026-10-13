@@ -8,7 +8,7 @@
 'use strict';
 const fs = require('fs');
 const path = require('path');
-const {loadPage, fpSession, fpFinish, API, BUILD} = require('./pageharness');
+const {loadPage, loadSettled, fpSession, fpFinish, API, BUILD} = require('./pageharness');
 const {confirmOnGlass} = require('./pageharness');
 
 const G = [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 21, 38, 39, 40, 41, 42, 45, 46, 47, 48];
@@ -189,7 +189,7 @@ scenario('a report the service cannot take now stays on the panel; one it refuse
 });
 
 scenario('the probe way offers Identify, with only a one-line link beside it, and the probe with nothing sent', async function fp0() {
-  const P = loadPage({probe: {mode: 'silent'}, env: {DF_SETUP_API: API}, service: fpSession.service()});
+  const P = await loadSettled({probe: {mode: 'silent'}, env: {DF_SETUP_API: API}, service: fpSession.service()});
   await P.ready;
   await P.clock.advance(60);
   const box = P.$('fpChoice').innerHTML;
@@ -207,17 +207,17 @@ scenario('the probe way offers Identify, with only a one-line link beside it, an
 });
 
 scenario('with no identify service set, the page offers local identification only', async function fp0b() {
-  const P = loadPage({probe: {mode: 'silent'}, env: {}});
+  const P = await loadSettled({probe: {mode: 'silent'}, env: {}});
   await P.ready;
   await P.clock.advance(60);
   const box = P.$('fpChoice').innerHTML;
   check(box.includes('id="fpProbeGo"') && !box.includes('id="fpIdentify"') && box.includes('identified on this computer'),
         'no Identify without a service: ' + box.slice(0, 240));
-  const Q = loadPage({probe: {mode: 'silent'}, env: {}, search: '?api=https://staging.example', service: fpSession.service()});
+  const Q = await loadSettled({probe: {mode: 'silent'}, env: {}, search: '?api=https://staging.example', service: fpSession.service()});
   await Q.ready;
   await Q.clock.advance(60);
   check(Q.$('fpChoice').innerHTML.includes('id="fpIdentify"'), '?api= sets one for a test or staging');
-  const R = loadPage({probe: {mode: 'silent'}, env: {}, search: '?api=http://evil.example'});
+  const R = await loadSettled({probe: {mode: 'silent'}, env: {}, search: '?api=http://evil.example'});
   await R.ready;
   await R.clock.advance(60);
   check(!R.$('fpChoice').innerHTML.includes('id="fpIdentify"'), 'but only https or http on localhost');
@@ -235,7 +235,7 @@ scenario('a busy service (429) is waited out by its Retry-After; identification 
 });
 
 scenario('Pick my board: the whole setup completes and nothing reaches the service', async function fp1() {
-  const P = loadPage({probe: {mode: 'silent'}, env: {DF_SETUP_API: API}, service: fpSession.service()});
+  const P = await loadSettled({probe: {mode: 'silent'}, env: {DF_SETUP_API: API}, service: fpSession.service()});
   await P.ready;
   await P.clock.advance(60);
   P.$('boardList').querySelectorAll('[data-pick]').find(x => x.dataset.pick === 'esp32-4848s040c').click();
@@ -262,7 +262,7 @@ scenario('a probe connected without choosing identifies locally, follows `next`,
   check(box.includes('0.05') && inBox(P, 'fpNot'), 'with the distances, and "It’s not this board" one tap away');
   P.click('fpAccept');
   await P.clock.advance(10);
-  check(P.$('step3').dataset.state === 'active' && P.$('nextBox').innerHTML.includes('pick-esp32-4848s040c.json'),
+  check(P.$('step3').dataset.state === 'active' && P.$('nextBox').innerHTML.includes('install-esp32-4848s040c.json'),
         '"Use" preselects the board as the picker does');
   await fpFinish(P);
   check(sent(P).length === 0, 'and no request at all: ' + bodies(P));
@@ -451,7 +451,7 @@ scenario('"Delete this setup’s record" deletes it by its key, says so, and not
   await Q.clock.advance(10);
   check(Q.$('banner').innerHTML.includes('could not be deleted now') && JSON.parse(Q.store.get('df.identify')).every(s => s.del),
         'a delete the service refused is said, and kept to retry');
-  const R = loadPage({probe: {mode: 'silent'}, env: {DF_SETUP_API: API}, service: fpSession.service(),
+  const R = await loadSettled({probe: {mode: 'silent'}, env: {DF_SETUP_API: API}, service: fpSession.service(),
                       seedStore: {'df.identify': JSON.parse(Q.store.get('df.identify'))}});
   await R.ready;
   await R.clock.advance(10);
@@ -580,7 +580,7 @@ scenario('a panel that cannot draw the check is asked about plainly', async func
 });
 
 scenario('a probe without the fingerprint command runs as before', async function fp10() {
-  const P = loadPage({probe: {mode: 'boot-report'}, env: {DF_SETUP_API: API}, service: fpSession.service()});
+  const P = await loadSettled({probe: {mode: 'boot-report'}, env: {DF_SETUP_API: API}, service: fpSession.service()});
   await P.ready;
   await P.clock.advance(2000);
   await P.attach();
@@ -665,7 +665,7 @@ scenario('an unreachable service leaves the record queued, retried with the same
   const rows = Q.idb.rows;
   check(rows.size === 1, 'a second down service');
   up = true;
-  const R = loadPage({probe: {mode: 'silent'}, env: {DF_SETUP_API: API}, service: svc, idbRows: rows});
+  const R = await loadSettled({probe: {mode: 'silent'}, env: {DF_SETUP_API: API}, service: svc, idbRows: rows});
   await R.ready;
   await R.clock.advance(100);
   check(sent(R).filter(IDENTIFY).length === 1 && R.idb.rows.size === 0 && JSON.parse(R.store.get('df.identify')).length === 1,

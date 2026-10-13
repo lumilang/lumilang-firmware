@@ -505,7 +505,7 @@ function makeFingerprint(env) {
     F.choice = {board: id, how, variant: variant ? variant.variant : null};
     confEvent();
     mark('flash0');
-    const b = env.boards.find(x => x.id === id && x.status !== 'probe');
+    const b = env.boards.find(x => x.id === id && (x.status === 'ready' || x.status === 'builtin'));
     if (b) { env.use(b); return; }
     $('fpBox').innerHTML = '<p class="hint">' + tx('preselect.none', {name: nameOf(id)}) + '</p>';
     env.runProbe();

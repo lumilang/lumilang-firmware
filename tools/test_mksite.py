@@ -546,7 +546,8 @@ def test_dev_channel_gets_its_own_manifest():
               [p["path"].split("/")[1] for p in own["builds"][0]["parts"]] == ["panel-esp32s3-dev"] * 4,
               own["builds"])
         page = (hidden / "install.html").read_text()
-        check("and offers it", '"devManifest": "install-dlc35010r-dev.json"' in page)
+        data = json.loads(re.search(r"window.INSTALL = (\{.*?\});</script>", page).group(1))
+        check("and offers it", "dlc35010r" in data["dev"] and "lines" not in data)
 
 
 def test_the_packages_are_inlined_unchanged():
@@ -599,35 +600,34 @@ def install_data(scratch):
 
 
 def test_the_install_page_keeps_pins_out():
-    """WEB-29: only a verified board's line travels with the page; an experimental board is listed with its source."""
+    """WEB-29, WEB-33: no setup line and no pin travels with either page; the board service answers them."""
     with tempfile.TemporaryDirectory() as scratch:
         hidden, page, data = install_data(scratch)
         if not hidden:
             return
-        boards = data["boards"]
-        verified = {board["id"] for board in boards if board["tier"] == "verified" and board["status"] == "ready"}
-        check("a verified board is offered first", boards[0]["tier"] == "verified" and boards[0]["status"] == "ready", boards[0])
-        check("only a verified board's line travels with the page", set(data["lines"]) == verified
-              and not any("setup" in board for board in boards))
-        soon = [board for board in boards if board["status"] == "soon"]
-        check("experimental boards are listed with their source and no manifest", len(soon) > 5
-              and all(board.get("source") and "manifest" not in board for board in soon), len(soon))
-        check("and no experimental pin", page.count("sig=") == len(data["lines"]))
+        check("no setup line travels with the page", "lines" not in data and "setup=" not in page)
+        check("and no pin", page.count("sig=") == 0 and not any("setup" in board for board in data["boards"]))
+        check("the boards it carries are the builtin ones", all(board["status"] == "builtin" for board in data["boards"]), data["boards"])
+        check("every board with a manifest is named, experimental ones too, and each manifest is a file",
+              len(data["installable"]) > 5 and "dlc35010r" in data["installable"] and "nm-epd-420" in data["installable"]
+              and all((hidden / f"install-{board}.json").is_file() for board in data["installable"]), data["installable"])
         check("no per-board setup file is published", not (hidden / "setup").exists() and not (hidden.parent / "install" / "setup").exists())
+        fleet = json.loads(re.search(r"window.FLEET = (\{.*?\});</script>", (hidden / "index.html").read_text()).group(1))
+        check("the bring-up page carries the same, and no setup line either",
+              "lines" not in fleet and fleet["installable"] == data["installable"] and fleet["boards"] == data["boards"])
 
 
-def test_the_install_page_never_drops_a_board():
-    """WEB-29: a catalogue board the image cannot drive is listed greyed with its reason."""
-    with tempfile.TemporaryDirectory() as scratch:
-        hidden, _, data = install_data(scratch)
-        if not hidden:
-            return
-        by = {board["id"]: board for board in data["boards"]}
-        left_out = experimental_boards.plan(mksite.PANEL_DRIVES)[1]
-        check("each is listed with a reason", all(by[item["id"]]["status"] == "unsupported" and by[item["id"]]["why"]
-                                                 for item in left_out if not (ROOT / "boards" / (item["id"] + ".yml")).exists()))
-        check("an unverified hand-written board is experimental, not verified",
-              by["nm-epd-420"]["tier"] == "experimental" and by["dlc35010r"]["tier"] == "verified")
+def test_the_listing_never_drops_a_board():
+    """WEB-29: install_boards, which the board service's catalogue is built from, lists a board the image cannot drive with its reason."""
+    boards = [b for b in map(mksite.read_board, sorted((ROOT / "boards").glob("*.yml"))) if b.get("id")]
+    experimental, left_out = experimental_boards.install_inputs(mksite.read_board, mksite.PANEL_DRIVES)
+    with tempfile.TemporaryDirectory() as hidden:
+        entries, _ = mksite.install_boards(boards, experimental, left_out, [], [], Path(hidden), "1")
+    by = {board["id"]: board for board in entries}
+    check("each left-out board is listed with a reason", all(by[item["id"]]["status"] == "unsupported" and by[item["id"]]["why"]
+                                                           for item in left_out if not (ROOT / "boards" / (item["id"] + ".yml")).exists()))
+    check("an unverified hand-written board is experimental, not verified",
+          by["nm-epd-420"]["tier"] == "experimental" and by["dlc35010r"]["tier"] == "verified")
 
 
 def test_no_board_is_compiled_in_outside_the_p4():
@@ -670,26 +670,16 @@ def test_the_picker_preselects_what_the_firmware_parses():
         hidden = published(Path(t))
         if not hidden:
             return
-        page = (hidden / "index.html").read_text()
-        data = json.loads(re.search(r"window.FLEET = (\{.*?\});</script>", page).group(1))
-        by = {e["id"]: e for e in data["boards"]}
-        check("every board file is listed, inert ones too",
-              set(by) == {p.stem for p in (ROOT / "boards").glob("*.yml")}, sorted(by))
-        e = by.get("esp32-4848s040c", {})
-        check("the 4848S040 is preselectable and marked unverified",
-              e.get("status") == "ready" and e.get("unverified") is True, e)
-        m = json.loads((hidden / e.get("manifest", "missing")).read_text()) if e.get("manifest") else {}
+        data = json.loads(re.search(r"window.INSTALL = (\{.*?\});</script>", (hidden / "install.html").read_text()).group(1))
+        have = set(data["installable"])
+        check("the 4848S040 has an image and a manifest",
+              "esp32-4848s040c" in have and (hidden / "install-esp32-4848s040c.json").is_file())
+        m = json.loads((hidden / "install-esp32-4848s040c.json").read_text())
         check("its manifest holds the ESP32-S3 build only",
               [x["chipFamily"] for x in m.get("builds", [])] == ["ESP32-S3"], m)
-        r = by.get("esp32-2424s012", {})
-        check("the 2424S012 waits for an ESP32-C3 build this fixture does not publish (HW-32)",
-              r.get("status") == "probe" and "ESP32-C3" in r.get("why", ""), r)
-        g = by.get("dis03024h", {})
-        check("the CrowPanel 2.4 waits for the 4 MB ESP32 class image, not a chip's (HW-54)",
-              g.get("status") == "probe" and "ESP32 with this flash size" in g.get("why", ""), g)
-        c = by.get("dis08070h", {})
-        check("the CrowPanel 7.0 waits for the 4 MB ESP32-S3 class image, not the 16 MB one (HW-54)",
-              c.get("status") == "probe" and "with this flash size" in c.get("why", ""), c)
+        check("the 2424S012 waits for an ESP32-C3 build this fixture does not publish (HW-32)", "esp32-2424s012" not in have)
+        check("the CrowPanel 2.4 waits for the 4 MB ESP32 class image, not a chip's (HW-54)", "dis03024h" not in have)
+        check("the CrowPanel 7.0 waits for the 4 MB ESP32-S3 class image, not the 16 MB one (HW-54)", "dis08070h" not in have)
 
 
 def test_a_class_gets_its_own_image():
@@ -713,20 +703,19 @@ def test_a_class_gets_its_own_image():
             check_board_image(hidden)
 
 
-def part_paths(hidden, entry):
-    """Every part path the manifest a picker entry names would write."""
-    m = json.loads((hidden / entry["manifest"]).read_text()) if entry.get("manifest") else {}
+def part_paths(hidden, board_id):
+    """Every part path the manifest of a board would write; none when it has no manifest."""
+    manifest = hidden / f"install-{board_id}.json"
+    m = json.loads(manifest.read_text()) if manifest.is_file() else {}
     return [p["path"] for x in m.get("builds", []) for p in x["parts"]]
 
 
 def check_board_image(hidden):
-    data = json.loads(re.search(r"window.FLEET = (\{.*?\});</script>",
-                                (hidden / "index.html").read_text()).group(1))
-    by = {e["id"]: e for e in data["boards"]}
-    paths = part_paths(hidden, by.get("dis08070h", {}))
-    check("the 7.0 is preselectable on its class image", by["dis08070h"].get("status") == "ready" and paths
-          and all(p.startswith("firmware/panel-esp32s3-4mb/") for p in paths), (by["dis08070h"], paths))
-    paths = part_paths(hidden, by.get("esp32-4848s040c", {}))
+    data = json.loads(re.search(r"window.FLEET = (\{.*?\});</script>", (hidden / "index.html").read_text()).group(1))
+    paths = part_paths(hidden, "dis08070h")
+    check("the 7.0 installs on its class image", "dis08070h" in data["installable"] and paths
+          and all(p.startswith("firmware/panel-esp32s3-4mb/") for p in paths), paths)
+    paths = part_paths(hidden, "esp32-4848s040c")
     check("the 4848 keeps the chip's image",
           paths and all(p.startswith("firmware/panel-esp32s3/") for p in paths), paths)
     m = json.loads((hidden / "panel-manifest.json").read_text())
@@ -803,7 +792,7 @@ def main():
                test_two_chips_ota_images_are_refused,
                test_the_owner_install_keeps_nvs_and_names_one_chip,
                test_the_install_page_keeps_pins_out,
-               test_the_install_page_never_drops_a_board,
+               test_the_listing_never_drops_a_board,
                test_the_packages_are_inlined_unchanged,
                test_no_board_is_compiled_in_outside_the_p4):
         print(f"{fn.__name__}:")

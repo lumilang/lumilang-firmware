@@ -17,7 +17,7 @@ const path = require('path');
 const readline = require('readline');
 const {randomBytes} = require('crypto');
 const {pathToFileURL} = require('url');
-const {loadPage, fpSession, fpFinish} = require('./pageharness');
+const {loadPage, loadSettled, fpSession, fpFinish} = require('./pageharness');
 
 const PKG_DIR = process.argv[2];
 const pkg = () => import(pathToFileURL(path.join(PKG_DIR, 'index.js')).href);
@@ -138,7 +138,7 @@ async function contribute({photo, maker, model, shop}) {
 // Pick my board, the whole setup, pointed at the real service: what reaches it is counted there.
 async function pick({board, library}) {
   const n = S.counted.n;
-  const P = loadPage({probe: {mode: 'silent'}, env: {BFP_LIBRARY: library, DF_SETUP_API: S.public}, service: forward(S.public)});
+  const P = await loadSettled({probe: {mode: 'silent'}, env: {BFP_LIBRARY: library, DF_SETUP_API: S.public}, service: forward(S.public)});
   await P.ready;
   await P.clock.advance(60);
   pickFromList(P, board);
@@ -177,7 +177,7 @@ async function local({fp, board, library}) {
   const m = bf.match(bf.parseRecord(fp).record, lib, {can: []});
   const P = await fpSession({fp: simFp(fp), svc: null, wait: 60000, env: {BFP_LIBRARY: library, DF_SETUP_API: ''}});
   let used = false;
-  if (P.click('fpAccept')) { await P.clock.advance(10); used = P.$('nextBox').innerHTML.includes('pick-' + board + '.json'); }
+  if (P.click('fpAccept')) { await P.clock.advance(10); used = P.$('nextBox').innerHTML.includes('install-' + board + '.json'); }
   return {pkg: {decision: m.decision, best: m.best}, page: {used, requests: P.requests.length}};
 }
 

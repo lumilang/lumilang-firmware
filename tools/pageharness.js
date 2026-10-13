@@ -662,14 +662,20 @@ const PAGES = {'index.html': {key: 'FLEET', marker: 'startRunWatch'},
 
 // What the page reaches beyond the DOM: object URLs a test can read back, the
 // manifests it fetches, and a console that keeps every line it was handed.
-function pageIO(files, service) {
-  const blobs = new Map(), consoleLines = [], requests = [];
+function pageIO(files, service, boardService) {
+  const blobs = new Map(), consoleLines = [], requests = [], boardRequests = [];
   let nblob = 0;
   const URLs = {createObjectURL: b => { const u = 'blob:' + (++nblob); blobs.set(u, b); return u; },
                 revokeObjectURL: u => blobs.delete(u)};
   function Blob(parts, o) { this.parts = parts; this.type = (o && o.type) || ''; }
   // Anything absolute is the setup service (WEB-26): logged whole, answered by `service` or refused as offline.
   const fetch = async (name, init = {}) => {
+    if (boardService && name.startsWith('http') && name.slice(name.indexOf('/', 8)).startsWith('/v1/boards')) {
+      const request = {url: name, method: init.method || 'GET', headers: init.headers || {}, body: init.body || null, credentials: init.credentials};
+      boardRequests.push(request);
+      const reply = await boardService(name.slice(name.indexOf('/', 8)), request);
+      return {ok: 400 > reply.status, status: reply.status, json: async () => reply.body, headers: {get: () => null}};
+    }
     if (name.startsWith('https:') || name.startsWith('http:')) {
       requests.push({url: name, method: init.method || 'GET', headers: init.headers || {}, body: init.body || null,
                      credentials: init.credentials});
@@ -683,7 +689,7 @@ function pageIO(files, service) {
   };
   const pageConsole = Object.fromEntries(['log', 'info', 'warn', 'error', 'debug'].map(k =>
     [k, (...a) => { consoleLines.push(a.map(String).join(' ')); }]));
-  return {URLs, Blob, fetch, pageConsole, blobs, consoleLines, requests};
+  return {URLs, Blob, fetch, pageConsole, blobs, consoleLines, requests, boardRequests};
 }
 
 // A module the page loads from a file it publishes (the importers, @lumilang/board-import), imported from the
@@ -786,7 +792,9 @@ function loadPage(opts = {}) {
   const location = {reload() { win.reloaded = true; }, search: opts.search || '', hash: opts.hash || '',
                     pathname: '/cvsfl/' + page};
 
-  const {URLs, Blob, fetch, pageConsole, blobs, consoleLines, requests} = pageIO(files, opts.service);
+  const boards = opts.boards === null ? null : fakeBoards(opts.boards);
+  const {URLs, Blob, fetch, pageConsole, blobs, consoleLines, requests, boardRequests} = pageIO(files, opts.service, boards);
+  if (boards && !DATA.api) DATA.api = API;   // the board service's base, as --identify-api sets it
   // The page's module scripts (the board-fingerprint package, the importers), imported as the ES modules they are;
   // their exports become the window global the page reads lazily. `ready` resolves when all are in.
   const MODULE = new RegExp('<script type="module" data-pkg="[^"]+"( data-src="([^"]+)")?>([\\s\\S]*?)</script>', 'g');
@@ -812,7 +820,7 @@ function loadPage(opts = {}) {
 
   const $ = id => document.getElementById(id);
   return {
-    clock, document, sim, port, $, win, store, idb, session, declared, ns, blobs, files, consoleLines, requests, ready,
+    clock, document, sim, port, $, win, store, idb, session, declared, ns, blobs, files, consoleLines, requests, boardRequests, boards, ready,
     // What the page has put on the screen, flattened, for assertions that are
     // about what the operator can see rather than about the DOM.
     screen: () => ['banner', 'congrats', 'nextBox', 'sendBox', 'stageNow', 'question', 'log']
@@ -942,11 +950,44 @@ function fakeService(opts = {}) {
   };
 }
 
+// The board service of lumilang-fleet-api's contract/boards.md over a trimmed copy of its catalogue: GET /v1/boards
+// (q, limit, cursor) lists cards without a setup line; POST /v1/boards/{id}/setup answers one line. `opts.cards`,
+// `opts.lines` replace the fixture; the returned handler's `state` (down, status, delay) can change between calls.
+const BOARDS_FIXTURE = JSON.parse(fs.readFileSync(path.join(ROOT, 'tools', 'testdata', 'boards-api.json'), 'utf8'));
+const cardText = card => [card.name, card.id, card.maker, card.chip, card.controller, card.bus, card.w + 'x' + card.h, card.inch].join(' ').toLowerCase();
+function boardsPage(hits, url) {
+  const limit = Math.min(50, Number(url.searchParams.get('limit')) || 50), from = Number(url.searchParams.get('cursor')) || 0;
+  const next = from + limit < hits.length ? String(from + limit) : null;
+  return {status: 200, body: {experimental: true, total: hits.length, next, boards: hits.slice(from, from + limit)}};
+}
+function boardsList(cards, url) {
+  const words = String(url.searchParams.get('q') || '').toLowerCase().split(' ').filter(Boolean);
+  return boardsPage(cards.filter(card => words.every(word => cardText(card).includes(word))), url);
+}
+function boardsSetup(cards, lines, id) {
+  if (!cards.some(card => card.id === id)) return {status: 404, body: {code: 'setup-not-found', what: 'board'}};
+  if (!lines[id]) return {status: 404, body: {code: 'setup-not-found', what: 'setup'}};
+  return {status: 200, body: {experimental: true, board: id, setup: lines[id].setup, source: lines[id].source}};
+}
+function fakeBoards(options = {}) {
+  const cards = options.cards || BOARDS_FIXTURE.boards, lines = options.lines || BOARDS_FIXTURE.lines;
+  const handler = async (route, request) => {
+    if (handler.state.down) throw new TypeError('Failed to fetch');
+    if (handler.state.status) return {status: handler.state.status, body: {code: 'setup-rate-limited'}};
+    const url = new URL('http://x' + route), found = new RegExp('^/v1/boards/([^/]+)/setup$').exec(url.pathname);
+    if (found && request.method === 'POST') return boardsSetup(cards, lines, decodeURIComponent(found[1]));
+    return url.pathname === '/v1/boards' && request.method === 'GET' ? boardsList(cards, url) : {status: 404, body: {}};
+  };
+  handler.state = Object.assign({down: false, status: 0}, options.state);
+  return handler;
+}
+
 async function fpSession(o = {}) {
   const P = loadPage(Object.assign({probe: {mode: 'boot-report', fp: o.fp, rom: o.rom, hello: o.hello === undefined ? HELLO : o.hello, helloSilent: o.helloSilent},
                                     env: Object.assign({BFP_LIBRARY: LIBRARY, DF_SETUP_API: API}, o.env),
                                     service: o.svc === null ? undefined : (o.svc || fakeService())}, o.page || {}));
   await P.ready;
+  await new Promise(resolve => setImmediate(resolve));
   await P.clock.advance(60);
   // Identify appears once GET /v1/health answers, which against a real service takes real time.
   for (let i = 0; o.identify && i < 100 && !P.$('fpChoice').innerHTML.includes('id="fpIdentify"'); i++) {
@@ -1003,4 +1044,12 @@ async function fpFinish(P) {
   return (P.sim.sent.find(l => l.indexOf('proof ') === 0) || '').split(' ');
 }
 
-module.exports = {loadPage, ProbeSim, FakePort, makeClock, generatePage, fpSession, fpFinish, confirmOnGlass, API, BUILD, HELLO};
+// loadPage, then wait for what the page asks of the board service on load (the list arrives in the next turns).
+async function loadSettled(opts) {
+  const P = loadPage(opts);
+  await P.ready;
+  await new Promise(resolve => setImmediate(resolve));
+  return P;
+}
+
+module.exports = {loadSettled, fakeBoards, BOARDS_FIXTURE, loadPage, ProbeSim, FakePort, makeClock, generatePage, fpSession, fpFinish, confirmOnGlass, API, BUILD, HELLO};
