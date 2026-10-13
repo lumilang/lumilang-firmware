@@ -64,6 +64,9 @@ BaseType_t xSemaphoreGiveFromISR(SemaphoreHandle_t s, BaseType_t *woken);
 /* ---- sdkconfig / soc ------------------------------------------------------ */
 #define SOC_LCD_RGB_SUPPORTED 1
 #define SOC_LCD_I80_SUPPORTED 1
+#define SOC_USB_SERIAL_JTAG_SUPPORTED 1
+#define SOC_GPIO_PIN_COUNT 49
+#define SOC_LCD_I80_SUPPORTED 1
 
 /* ---- chip, efuse, flash, mac, heap ---------------------------------------- */
 typedef enum {

@@ -185,6 +185,9 @@ pl_chip_t probe_chip_kind(void)
     if (chip.model == CHIP_ESP32) {
         return PL_CHIP_ESP32;
     }
+    if (chip.model == CHIP_ESP32C3) {
+        return PL_CHIP_C3;
+    }
 #if CONFIG_IDF_TARGET_ESP32S3
     if (chip.model == CHIP_ESP32S3) {
         return PL_CHIP_S3;
@@ -205,7 +208,7 @@ bool probe_pin_is_dangerous(int gpio)
 #if CONFIG_IDF_TARGET_ESP32
     pkg = esp_efuse_get_pkg_ver();
 #endif
-    if (pl_native_usb_relaxed(probe_console_uart0_input_seen(), gpio)) {
+    if (pl_native_usb_relaxed(probe_chip_kind(), probe_console_uart0_input_seen(), gpio)) {
         return false;
     }
     return pl_pin_reserved(probe_chip_kind(), pkg, gpio);

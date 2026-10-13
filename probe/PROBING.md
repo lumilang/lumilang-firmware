@@ -173,9 +173,9 @@ back at reserved, because nothing survives a reset to say otherwise.
 
 **What is proven here and what is not.** `pl_native_usb_relaxed()`'s
 decision logic is host-tested (`test_logic.c`); the driver install and
-both reader tasks build clean for esp32 and esp32s3. Neither of those
-proves the read side works on real silicon - this project has no QEMU
-boot path for probe at all (`esp32-sim` covers panel/'s ESP32-C3 only),
+both reader tasks build clean for the targets with USB-Serial-JTAG. Neither of those
+proves the read side works on real silicon - QEMU boots the probe on the
+S3 and C3 (`qemu_fp.py`) but emulates no USB-Serial-JTAG,
 so whether `usb_serial_jtag_driver_install()` coexists cleanly with the
 existing secondary-console output path, and whether an operator's
 keystrokes actually arrive, is unverified until it runs on a real

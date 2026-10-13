@@ -69,7 +69,7 @@ static bool s3_reserved(int gpio)
 
 static bool c3_reserved(int gpio)
 {
-    if (gpio >= 12 && gpio <= 17) return true;   /* SPI flash, in-package on the C3FN4 */
+    if (gpio >= 11 && gpio <= 17) return true;   /* 11 is VDD_SPI; 12-17 SPI flash, in-package on the C3FN4 */
     if (gpio == 18 || gpio == 19) return true;   /* native USB, the console on most C3 boards */
     if (gpio == 20 || gpio == 21) return true;   /* console UART0 */
     return gpio > 21;

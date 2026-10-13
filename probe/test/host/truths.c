@@ -88,7 +88,7 @@ static const char *size_text(int w, int h)
  * must have one) native USB's pins are ordinary GPIOs - pl_native_usb_relaxed. */
 static bool s3_reserved(int p)
 {
-    return pl_pin_reserved(PL_CHIP_S3, 0, p) && !pl_native_usb_relaxed(true, p);
+    return pl_pin_reserved(PL_CHIP_S3, 0, p) && !pl_native_usb_relaxed(PL_CHIP_S3, true, p);
 }
 
 bool truth_from_candidate(const probe_candidate_t *c, pin_role_t bl_role,

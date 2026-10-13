@@ -103,7 +103,7 @@ static int unused_pin(const truth_t *t, const probe_candidate_t *c)
 {
     for (int p = 1; p <= 48; p++) {
         if (pl_pin_reserved(t->chip, 0, p) || p == 0) continue;
-        if (pl_native_usb_relaxed(false, p) == false && (p == 19 || p == 20)
+        if (pl_native_usb_relaxed(t->chip, false, p) == false && (p == 19 || p == 20)
             && t->chip != PL_CHIP_ESP32) continue;
         bool used = p == t->bl_pin || p == t->t_sda || p == t->t_scl
                  || p == t->t_int || p == t->led_pin;

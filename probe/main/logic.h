@@ -31,6 +31,7 @@ typedef enum {
     PL_CHIP_S2_S3 = 1,      /* an S2, or an S3 nobody has distinguished */
     PL_CHIP_S3    = 2,
     PL_CHIP_P4    = 3,      /* @req HW-29: no panel bus the probe drives */
+    PL_CHIP_C3    = 4,      /* @req HW-71: no LCD_CAM, so no i80 or rgb; USB D-/D+ are 18/19 */
 } pl_chip_t;
 
 /* ---- the way out of a forced choice -------------------------------------
@@ -314,7 +315,7 @@ bool pl_pin_reserved(pl_chip_t chip, unsigned pkg_ver, int gpio);
  * over UART0 this boot, a bridge chip is proven to exist, so 19/20 no
  * longer need protecting. Kept apart from pl_pin_reserved() so that stays
  * pure over chip identity alone - PROBING.md 3.3 has the rest. */
-bool pl_native_usb_relaxed(bool uart0_input_seen, int gpio);
+bool pl_native_usb_relaxed(pl_chip_t chip, bool uart0_input_seen, int gpio);
 
 /* Why a candidate cannot be this board. */
 typedef enum {

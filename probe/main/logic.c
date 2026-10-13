@@ -384,19 +384,19 @@ bool pl_inventory_decides(int claimed_pins)
 /* @req HW-34. One rule for the probe and the panel's fingerprint, in probe/components/board_fp. */
 bool pl_pin_reserved(pl_chip_t chip, unsigned pkg_ver, int gpio)
 {
-    /* Native USB D-/D+ on S2/S3 are free once UART0 input shows they are not the console. */
-    if ((pkg_ver & PL_PKG_USB_RELAXED) && chip != PL_CHIP_ESP32 && chip != PL_CHIP_P4
-        && (gpio == 19 || gpio == 20)) {
+    if ((pkg_ver & PL_PKG_USB_RELAXED) && pl_native_usb_relaxed(chip, true, gpio)) {
         return false;
     }
-    return bfp_pin_reserved(chip == PL_CHIP_ESP32 ? BFP_ESP32 : chip == PL_CHIP_P4 ? BFP_ESP32P4
-                                                                               : BFP_ESP32S3,
-                            pkg_ver & ~PL_PKG_USB_RELAXED, gpio);
+    bfp_chip_t family = chip == PL_CHIP_ESP32 ? BFP_ESP32 : chip == PL_CHIP_P4 ? BFP_ESP32P4
+                      : chip == PL_CHIP_C3 ? BFP_ESP32C3 : BFP_ESP32S3;
+    return bfp_pin_reserved(family, pkg_ver & ~PL_PKG_USB_RELAXED, gpio);
 }
 
-bool pl_native_usb_relaxed(bool uart0_input_seen, int gpio)
+/* @req HW-71. Native USB D-/D+ are 19/20 on S2/S3 only: on a C3 they are 18/19 and 20 is UART0 RX. */
+bool pl_native_usb_relaxed(pl_chip_t chip, bool uart0_input_seen, int gpio)
 {
-    return uart0_input_seen && (gpio == 19 || gpio == 20);
+    return uart0_input_seen && (chip == PL_CHIP_S2_S3 || chip == PL_CHIP_S3)
+        && (gpio == 19 || gpio == 20);
 }
 
 bool pl_measured_loaded(const char *state)
@@ -427,9 +427,12 @@ bool pl_bus_drivable(pl_bus_t bus, pl_chip_t chip)
     if (chip == PL_CHIP_P4) {
         return false;
     }
-    /* esp_lcd's SPI and i80 paths, built for every target here. */
-    if (bus == PL_BUS_SPI || bus == PL_BUS_I80) {
+    if (bus == PL_BUS_SPI) {
         return true;
+    }
+    /* The C3 has no LCD_CAM and no i80 LCD unit (SOC_LCD_I80_SUPPORTED is absent). */
+    if (bus == PL_BUS_I80) {
+        return chip != PL_CHIP_C3;
     }
     /* RGB needs the LCD_CAM peripheral. SOC_LCD_RGB_SUPPORTED is defined for
      * the S3 and not for the classic ESP32, so this is a fact about the die
@@ -452,6 +455,10 @@ const char *pl_bus_undrivable_why(pl_bus_t bus, pl_chip_t chip)
         return "this is an ESP32-P4: its panels on file are MIPI-DSI, which this "
                "probe does not drive - the panel image carries the board's own "
                "configuration";
+    }
+    if (chip == PL_CHIP_C3) {
+        return "this is an ESP32-C3, which has no LCD_CAM peripheral - only an "
+               "spi panel can be driven here";
     }
     if (bus == PL_BUS_RGB) {
         /* Two different sentences, and the difference matters to whoever reads
@@ -648,6 +655,9 @@ bool pl_pin_boot_strap(pl_chip_t chip, int gpio)
     }
     if (chip == PL_CHIP_P4) {
         return gpio >= 34 && gpio <= 38;
+    }
+    if (chip == PL_CHIP_C3) {
+        return gpio == 2 || gpio == 8 || gpio == 9;   /* strapping: boot mode, ROM log, download */
     }
     return gpio == 45;                  /* S3 VDD_SPI */
 }

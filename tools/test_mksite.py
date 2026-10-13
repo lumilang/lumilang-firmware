@@ -148,6 +148,7 @@ def site(root, with_parts=True, version="0.1.0+testpage", **kw):
     fw.mkdir(parents=True, exist_ok=True)
     (fw / "panel-ota-esp32s3.bin").write_bytes(app_image(version))
     (fw / "probe-esp32.bin").write_bytes(app_image(project="probe"))
+    (fw / "probe-esp32c3.bin").write_bytes(app_image(project="probe"))   # @req HW-71
     if with_parts:
         d = parts_dir(root, **kw)
         (fw / "panel-esp32s3.bin").write_bytes(
@@ -293,6 +294,9 @@ def test_panel_is_published_as_parts():
         pm = json.loads((hidden / "probe-manifest.json").read_text())
         check("the probe is still published merged, from offset 0",
               [p["offset"] for p in pm["builds"][0]["parts"]] == [0])
+        check("a C3 is offered the probe (HW-71)",
+              "ESP32-C3" in [build["chipFamily"] for build in pm["builds"]],
+              str([build["chipFamily"] for build in pm["builds"]]))
         return hidden, build
 
 

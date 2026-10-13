@@ -136,7 +136,7 @@ bool probe_adc_unit(adc_unit_t unit, adc_oneshot_unit_handle_t *out)
     if (!ok && !said[idx]) {
         said[idx] = true;
         probe_emitf("{\"t\":\"err\",\"msg\":\"ADC unit %d could not be "
-                    "acquired, so every mv column in this run is -1. "
+                    "acquired (a C3's ADC2 never is), so mv on its pins is -1. "
                     "Reported once; not retried\",\"unit\":%d}",
                     idx + 1, idx + 1);
     }

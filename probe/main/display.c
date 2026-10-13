@@ -46,7 +46,9 @@
 
 #define STRIP_ROWS 20
 
+#if SOC_LCD_I80_SUPPORTED
 static esp_lcd_i80_bus_handle_t   s_i80;
+#endif
 static bool                       s_spi_bus_up;
 static esp_lcd_panel_io_handle_t  s_io;
 static esp_lcd_panel_handle_t     s_panel;
@@ -468,7 +470,9 @@ void probe_panel_down(void)
     release_init_pins();
     if (s_panel) { esp_lcd_panel_del(s_panel); s_panel = NULL; }
     if (s_io)    { esp_lcd_panel_io_del(s_io);  s_io = NULL; }
+#if SOC_LCD_I80_SUPPORTED
     if (s_i80)   { esp_lcd_del_i80_bus(s_i80);  s_i80 = NULL; }
+#endif
     if (s_spi_bus_up) { board_io_spi_bus_close(); s_spi_bus_up = false; }
     s_up = NULL;
 }
@@ -843,6 +847,90 @@ static bool driver_up(const probe_board_t *b, int reset_gpio)
     return true;
 }
 
+#if SOC_LCD_I80_SUPPORTED
+static bool i80_panel_up(const probe_board_t *board)
+{
+    /* RD is not part of esp_lcd_i80_bus_config_t - IDF has no concept of it,
+     * because its i80 driver only ever writes. But an 8080 panel samples RD
+     * too, and a floating RD can read low, which puts the controller in read
+     * mode and makes it ignore every write. Commands appear to succeed, init
+     * reports complete, and not one pixel lands.
+     *
+     * LovyanGFX keeps pin_rd in its own config and drives it by hand for the
+     * same reason. Hold it high for the whole session. */
+    int rd = lcd_pin(board->sig[1]);
+    if (rd >= 0 && !probe_pin_is_dangerous(rd)) {
+        gpio_set_level(rd, 1);
+        gpio_config_t rdc = {.pin_bit_mask = 1ULL << rd, .mode = GPIO_MODE_OUTPUT};
+        gpio_config(&rdc);
+        gpio_set_level(rd, 1);
+    }
+
+    int dw = s_width_override ? s_width_override : board->data_width;
+    int data_pins[16];
+    for (int i = 0; i < dw; i++) {
+        int src = i;
+        if (s_swap_data_halves && dw == 16) {
+            src = (i < 8) ? i + 8 : i - 8;
+        }
+        data_pins[i] = board->data[src];
+    }
+    board_io_i80_bus_t bus_cfg = {
+        .wr = lcd_pin(board->sig[0]),
+        .dc = lcd_pin(board->sig[2]),
+        .data = data_pins,
+        .data_width = dw,
+        .max_transfer = (size_t) board->width * STRIP_ROWS * sizeof(uint16_t),
+    };
+    if (board_io_i80_bus_open(&bus_cfg, &s_i80) != ESP_OK) {
+        probe_emitf("{\"t\":\"err\",\"msg\":\"i80 bus refused these pins\"}");
+        return false;
+    }
+
+    board_io_i80_io_t io_cfg = {
+        .cs = lcd_pin(board->sig[3]),
+        .pclk_hz = s_pclk_hz,
+        .queue_depth = 4,
+        .dc_data_low = s_dc_data_low,
+        .pclk_neg = s_pclk_neg,
+        .swap_bytes = s_swap_bytes,
+        .on_done = on_trans_done,
+    };
+    if (!s_flushed) {
+        s_flushed = xSemaphoreCreateCounting(16, 0);
+    }
+    if (board_io_i80_io_open(s_i80, &io_cfg, &s_io) != ESP_OK) {
+        probe_emitf("{\"t\":\"err\",\"msg\":\"i80 panel io failed\"}");
+        probe_panel_down();
+        return false;
+    }
+
+    if (!driver_up(board, lcd_pin(board->sig[4]))) {
+        return false;
+    }
+    /* The roles this map assigns, as data - a viewer can label the pins with
+     * it, and it is the clearest statement of what is being assumed. */
+    char i80_data[96];
+    pl_join_ints(i80_data, sizeof(i80_data), board->data, 16);
+    probe_emitf("{\"t\":\"roles\",\"bus\":\"i80\",\"wr\":%d,\"rd\":%d,\"dc\":%d,"
+                "\"cs\":%d,\"rst\":%d,\"backlight\":%d,\"data\":[%s]}",
+                board->sig[0], board->sig[1], board->sig[2], board->sig[3], board->sig[4], board->sig[5],
+                i80_data);
+    probe_emitf("{\"t\":\"panel\",\"board\":\"%s\",\"controller\":\"%s\","
+                "\"bus\":\"i80-%d\",\"rd\":%d,\"halves\":\"%s\","
+                "\"size\":\"%dx%d\",\"up\":true}",
+                board->id, board->controller, dw, rd,
+                s_swap_data_halves ? "swapped" : "as-listed", board->width, board->height);
+    return true;
+}
+#else
+static bool i80_panel_up(const probe_board_t *b)
+{
+    (void) b;
+    return false;   /* bring_up_refused already said why: this die has no i80 unit */
+}
+#endif
+
 bool probe_panel_up(const probe_board_t *b)
 {
     probe_panel_down();
@@ -902,78 +990,7 @@ bool probe_panel_up(const probe_board_t *b)
         return true;
     }
 
-    /* RD is not part of esp_lcd_i80_bus_config_t - IDF has no concept of it,
-     * because its i80 driver only ever writes. But an 8080 panel samples RD
-     * too, and a floating RD can read low, which puts the controller in read
-     * mode and makes it ignore every write. Commands appear to succeed, init
-     * reports complete, and not one pixel lands.
-     *
-     * LovyanGFX keeps pin_rd in its own config and drives it by hand for the
-     * same reason. Hold it high for the whole session. */
-    int rd = lcd_pin(b->sig[1]);
-    if (rd >= 0 && !probe_pin_is_dangerous(rd)) {
-        gpio_set_level(rd, 1);
-        gpio_config_t rdc = {.pin_bit_mask = 1ULL << rd, .mode = GPIO_MODE_OUTPUT};
-        gpio_config(&rdc);
-        gpio_set_level(rd, 1);
-    }
-
-    int dw = s_width_override ? s_width_override : b->data_width;
-    int data_pins[16];
-    for (int i = 0; i < dw; i++) {
-        int src = i;
-        if (s_swap_data_halves && dw == 16) {
-            src = (i < 8) ? i + 8 : i - 8;
-        }
-        data_pins[i] = b->data[src];
-    }
-    board_io_i80_bus_t bus_cfg = {
-        .wr = lcd_pin(b->sig[0]),
-        .dc = lcd_pin(b->sig[2]),
-        .data = data_pins,
-        .data_width = dw,
-        .max_transfer = (size_t) b->width * STRIP_ROWS * sizeof(uint16_t),
-    };
-    if (board_io_i80_bus_open(&bus_cfg, &s_i80) != ESP_OK) {
-        probe_emitf("{\"t\":\"err\",\"msg\":\"i80 bus refused these pins\"}");
-        return false;
-    }
-
-    board_io_i80_io_t io_cfg = {
-        .cs = lcd_pin(b->sig[3]),
-        .pclk_hz = s_pclk_hz,
-        .queue_depth = 4,
-        .dc_data_low = s_dc_data_low,
-        .pclk_neg = s_pclk_neg,
-        .swap_bytes = s_swap_bytes,
-        .on_done = on_trans_done,
-    };
-    if (!s_flushed) {
-        s_flushed = xSemaphoreCreateCounting(16, 0);
-    }
-    if (board_io_i80_io_open(s_i80, &io_cfg, &s_io) != ESP_OK) {
-        probe_emitf("{\"t\":\"err\",\"msg\":\"i80 panel io failed\"}");
-        probe_panel_down();
-        return false;
-    }
-
-    if (!driver_up(b, lcd_pin(b->sig[4]))) {
-        return false;
-    }
-    /* The roles this map assigns, as data - a viewer can label the pins with
-     * it, and it is the clearest statement of what is being assumed. */
-    char i80_data[96];
-    pl_join_ints(i80_data, sizeof(i80_data), b->data, 16);
-    probe_emitf("{\"t\":\"roles\",\"bus\":\"i80\",\"wr\":%d,\"rd\":%d,\"dc\":%d,"
-                "\"cs\":%d,\"rst\":%d,\"backlight\":%d,\"data\":[%s]}",
-                b->sig[0], b->sig[1], b->sig[2], b->sig[3], b->sig[4], b->sig[5],
-                i80_data);
-    probe_emitf("{\"t\":\"panel\",\"board\":\"%s\",\"controller\":\"%s\","
-                "\"bus\":\"i80-%d\",\"rd\":%d,\"halves\":\"%s\","
-                "\"size\":\"%dx%d\",\"up\":true}",
-                b->id, b->controller, dw, rd,
-                s_swap_data_halves ? "swapped" : "as-listed", b->width, b->height);
-    return true;
+    return i80_panel_up(b);
 }
 
 /* Every draw reads s_up's size. A rebuild that failed leaves no panel, and
