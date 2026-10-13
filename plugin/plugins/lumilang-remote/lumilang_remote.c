@@ -21,6 +21,7 @@
 
 #include "cap_control.h"
 #include "cap_https.h"
+#include "cap_tcp.h"
 #include "cap_time.h"
 #include "cJSON.h"
 #include "cap_mqtt.h"
@@ -87,11 +88,13 @@ typedef struct {
     int64_t due_ms, done_ms;
     uint32_t src;   /* a hash of the link last seen; 0 before the first */
     bool changed;   /* the link changed since the last fetch was submitted */
+    uint32_t barred;   /* the hash of the link last refused for its address, reported once */
     char etag[72];
 } cam_t;
 static cam_t s_cam[CAM_SLOTS];   /* UI task */
 static struct {
     unsigned folded;     /* link changes since the last report that waited for an earlier fetch */
+    unsigned barred;     /* fetches refused for their address, since boot */
     int64_t report_ms;
     bool over;           /* more linked images on the glass than CAM_SLOTS, reported once */
 } s_cam_log;
@@ -117,6 +120,7 @@ typedef struct {
     size_t len;
     int64_t expect;   /* Content-Length */
     bool refused;
+    const char *barred;   /* why the link's address is refused (link_barred()), NULL when it is not */
     char etag[72];
 } cam_done_t;
 
@@ -501,12 +505,114 @@ static bool cam_sink(const void *data, size_t n, void *ctx)
     return true;
 }
 
+/* An IPv4 address a document's link may not reach: this network (0/8), loopback (127/8), link-local (169.254/16, the
+ * cloud metadata address among them), multicast, reserved and broadcast (224/3). */
+static bool v4_barred(const uint8_t a[4])
+{
+    return a[0] == 0 || a[0] == 127 || (a[0] == 169 && a[1] == 254) || a[0] >= 224;
+}
+
+/* `text` as a dotted quad into `a`; false when it is not one. */
+static bool v4_of(const char *text, uint8_t a[4])
+{
+    unsigned v[4];
+    char end;
+    if (sscanf(text, "%3u.%3u.%3u.%3u%c", &v[0], &v[1], &v[2], &v[3], &end) != 4) return false;
+    for (int i = 0; i < 4; i++) {
+        if (v[i] > 255) return false;
+        a[i] = (uint8_t) v[i];
+    }
+    return true;
+}
+
+/* One side of an IPv6 address's `::`: hex groups, the last of them maybe a dotted IPv4 tail, into `g`; how many, or -1. */
+static int v6_side(const char *p, const char *end, uint16_t g[8])
+{
+    int n = 0;
+    while (p < end) {
+        uint8_t v4[4];
+        char tail[16];
+        size_t left = (size_t) (end - p);
+        if (memchr(p, '.', left) && left < sizeof tail) {   /* ::ffff:127.0.0.1 */
+            memcpy(tail, p, left);
+            tail[left] = '\0';
+            if (n > 6 || !v4_of(tail, v4)) return -1;
+            g[n++] = (uint16_t) (v4[0] << 8 | v4[1]);
+            g[n++] = (uint16_t) (v4[2] << 8 | v4[3]);
+            return n;
+        }
+        char *stop;
+        unsigned long v = strtoul(p, &stop, 16);
+        if (stop == p || stop - p > 4 || stop > end || n == 8) return -1;
+        g[n++] = (uint16_t) v;
+        p = stop;
+        if (p < end && *p++ != ':') return -1;
+    }
+    return n;
+}
+
+/* An IPv6 address as written between a link's brackets, into `a`; false when it is not one. */
+static bool v6_of(const char *text, uint8_t a[16])
+{
+    uint16_t head[8], tail[8], g[8] = { 0 };
+    const char *gap = strstr(text, "::"), *end = text + strlen(text);
+    int nh = v6_side(text, gap ? gap : end, head), nt = gap ? v6_side(gap + 2, end, tail) : 0;
+    if (nh < 0 || nt < 0 || nh + nt > 8 || (!gap && nh != 8)) return false;
+    memcpy(g, head, (size_t) nh * sizeof *g);
+    memcpy(g + 8 - nt, tail, (size_t) nt * sizeof *g);
+    for (int i = 0; i < 8; i++) {
+        a[2 * i] = (uint8_t) (g[i] >> 8);
+        a[2 * i + 1] = (uint8_t) g[i];
+    }
+    return true;
+}
+
+/* Unspecified, loopback, link-local (fe80::/10), multicast (ff00::/8), or an IPv4 one barred above, mapped or
+ * compatible. */
+static bool v6_barred(const uint8_t a[16])
+{
+    static const uint8_t zero[10] = {0};
+    if (a[0] == 0xFF || (a[0] == 0xFE && (a[1] & 0xC0) == 0x80)) return true;
+    bool v4ish = !memcmp(a, zero, 10) && ((a[10] == 0xFF && a[11] == 0xFF) || (a[10] == 0 && a[11] == 0));
+    return v4ish && v4_barred(a + 12);
+}
+
+/* Why a document's image link may not be fetched, or NULL: its host is, or now resolves to, an address barred above. A
+ * private LAN address is allowed - Home Assistant's camera links are on one. The fetch resolves the name again, so one
+ * whose answer changes in between (DNS rebinding) is not caught here. Worker: it may wait on DNS. @req SEC-23 */
+static const char *link_barred(const char *url)
+{
+    const char *p = strstr(url, "://");
+    p = p ? p + 3 : url;
+    size_t n = strcspn(p, "/?#");
+    const char *at = memchr(p, '@', n);   /* user:pass@ is not the host */
+    if (at) { n -= (size_t) (at + 1 - p); p = at + 1; }
+    char host[64];
+    if (n == 0 || n >= sizeof host) return "host";
+    memcpy(host, p, n);
+    host[n] = '\0';
+    if (host[0] == '[') {
+        char *close = strchr(host, ']');
+        uint8_t a[16];
+        if (!close) return "host";
+        *close = '\0';
+        return !v6_of(host + 1, a) ? "host" : v6_barred(a) ? "address" : NULL;
+    }
+    char *colon = strchr(host, ':');
+    if (colon) *colon = '\0';
+    char addr[48];
+    uint8_t a[4];
+    if (cap_tcp_resolve(host, addr, sizeof addr) != ESP_OK) return NULL;   /* the fetch fails on its own */
+    return !v4_of(addr, a) || v4_barred(a) ? "address" : NULL;
+}
+
 static void cam_fetch(void *arg)
 {
     cam_job_t *j = arg;
-    esp_err_t err = cap_https_get_stream_meta(j->url, &j->meta, cam_sink, j);
+    const char *barred = link_barred(j->url);
+    esp_err_t err = barred ? ESP_ERR_NOT_ALLOWED : cap_https_get_stream_meta(j->url, &j->meta, cam_sink, j);
     cam_done_t done = { .slot = j->slot, .status = j->meta.status, .err = err, .buf = j->buf, .lent = j->lent,
-                        .len = j->len, .expect = j->meta.length, .refused = j->refused };
+                        .len = j->len, .expect = j->meta.length, .refused = j->refused, .barred = barred };
     memcpy(done.etag, j->meta.etag, sizeof done.etag);
     if (!plug_publish(&done, sizeof done)) {
         plug_image_abandon(j->buf);
@@ -531,6 +637,15 @@ static cam_t *cam_of(uint32_t slot, bool make)
 static void cam_missed(const cam_done_t *d, cam_t *c, int64_t soonest)
 {
     plug_image_abandon(d->buf);
+    if (d->barred) {
+        s_cam_log.barred++;
+        char json[96];
+        snprintf(json, sizeof json, "{\"t\":\"refused\",\"what\":\"image\",\"why\":\"%s\",\"n\":%u}", d->barred,
+                 s_cam_log.barred);
+        if (c && c->barred != c->src) report_json(json);   /* once a link; every one counted */
+        if (c) c->barred = c->src;
+        return;
+    }
     if (!d->refused) return;
     if (c) c->due_ms = soonest + CAM_NO_ROOM_MS;
     refuse("image", d->expect > 0 ? "no_room" : "no_length", d->expect > 0 ? (size_t) d->expect : 0);

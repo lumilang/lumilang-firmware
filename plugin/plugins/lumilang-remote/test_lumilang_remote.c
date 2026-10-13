@@ -262,6 +262,51 @@ static void fetch_round(int wait_ms)
     hp_tick();
 }
 
+/* A document's link never makes the panel fetch from itself, its link-local neighbours or the cloud metadata address
+ * (A-crafted finding F5), written as an address or a name resolving to one: refused, counted, reported once a link. A
+ * private LAN address, Home Assistant's, is still fetched. @req SEC-23 */
+static void link_addresses(void)
+{
+    static const char *const barred[] = {
+        "http://169.254.169.254/latest/meta-data/",
+        "http://127.0.0.1:8080/",
+        "http://user@127.0.0.1/",
+        "http://metadata.evil.example/x",   /* resolves to 169.254.169.254 */
+        "http://loop.evil.example/x",       /* resolves to 127.0.0.1 */
+        "http://[::1]/",
+        "http://[fe80::1]/",
+        "http://[::ffff:169.254.169.254]/",
+        "http://[::]/",
+        "http://0.0.0.0/",
+        "http://224.0.0.1/",
+    };
+    fake_tcp_resolves("169.254.169.254", "169.254.169.254");
+    fake_tcp_resolves("127.0.0.1", "127.0.0.1");
+    fake_tcp_resolves("0.0.0.0", "0.0.0.0");
+    fake_tcp_resolves("224.0.0.1", "224.0.0.1");
+    fake_tcp_resolves("metadata.evil.example", "169.254.169.254");
+    fake_tcp_resolves("loop.evil.example", "127.0.0.1");
+    fake_tcp_resolves("ha.lan", "192.168.1.20");
+    s_slot = 9;
+    for (size_t i = 0; i < sizeof barred / sizeof barred[0]; i++) {
+        int calls = fake_https_call_count(), pubs = fake_mqtt_publish_count();
+        s_src = barred[i];
+        fetch_round(70000);
+        hp_check(fake_https_call_count() == calls, "%s is not fetched", barred[i]);
+        hp_check(fake_mqtt_publish_count() == pubs + 1 && strstr(last(), "\"what\":\"image\",\"why\":\"address\""),
+                 "and is reported refused for its address (was: %s)", last());
+        pubs = fake_mqtt_publish_count();
+        fetch_round(70000);
+        hp_check(fake_mqtt_publish_count() == pubs, "once: the next refusal of the same link is only counted");
+    }
+    int calls = fake_https_call_count();
+    s_src = "http://ha.lan:8123/api/lumilang/camera/tok9";
+    fetch_round(70000);
+    hp_eq_int(fake_https_call_count(), calls + 1, "a link on the LAN is still fetched");
+    s_slot = 0;
+    fetch_round(20000);
+}
+
 /* A camera link is fetched on the worker at the whole glass's pace; an
  * unchanged frame costs a 304 and no put, keyed by the slot so a rotated
  * link revalidates too; a frame with no room is refused before a byte is
@@ -360,6 +405,7 @@ static void camera_frames(void)
     int calls = fake_https_call_count();
     fetch_round(20000);
     hp_eq_int(fake_https_call_count(), calls, "a slot gone from the glass is not fetched");
+    link_addresses();
     plug_set_image_ops(NULL);
 }
 
