@@ -684,12 +684,9 @@ static void round_area(lv_event_t *e)
  * `lv_indev_read()` rather than a press now and a release one period later,
  * and a press is never left standing long enough to become a long press.
  *
- * `data->timestamp` is deliberately left at zero for LVGL to fill in. It looks
- * like the right place to hand over the sample's true time, and it is not:
- * `panel_gesture.c` reads that field and falls back to an `esp_timer` clock,
- * while LVGL's own press timing is against `lv_tick_get()`, and those two
- * differ by however long this board took to reach `lv_init()`. Filling it in
- * would make one of the two wrong by seconds. */
+ * `data->timestamp` is left at zero for LVGL to fill in with `lv_tick_get()`:
+ * the `esp_timer` milliseconds (tick_ms() below) that `panel_gesture.c` also
+ * falls back to, so both read the time of the read, not of the sample. */
 #define TOUCH_RING 8
 
 typedef struct {
@@ -881,9 +878,11 @@ static void touch_read(lv_indev_t *indev, lv_indev_data_t *data)
 }
 /* @req end */
 
-static void tick(void *arg)
+/* LVGL's clock read off esp_timer when asked: a 2 ms periodic timer to count it woke the esp_timer task 500 times a
+ * second, busy or idle. */
+static uint32_t tick_ms(void)
 {
-    lv_tick_inc(2);
+    return (uint32_t) (esp_timer_get_time() / 1000);
 }
 
 /* @req HW-15. One fixed budget for all draw buffers on every board: the old
@@ -1810,10 +1809,7 @@ esp_err_t panel_display_start(const panel_config_t *c)
         xTaskCreatePinnedToCore(touch_task, "touch", TOUCH_STACK, NULL, 6, &s_touch_task, 1);
     }
 
-    const esp_timer_create_args_t ta = {.callback = tick, .name = "lv_tick"};
-    esp_timer_handle_t t;
-    ESP_ERROR_CHECK(esp_timer_create(&ta, &t));
-    ESP_ERROR_CHECK(esp_timer_start_periodic(t, 2000));
+    lv_tick_set_cb(tick_ms);
 
     ESP_LOGI(TAG, "panel up: %dx%d, touch %s", c->width, c->height,
              s_touch ? "yes" : "no");
