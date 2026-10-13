@@ -20,6 +20,8 @@ TEE      a short wall in a T against a long one, frames on the long one far alon
 CAP      a decal covering a cuboid's whole top, seen from above, shows none of the top's own colour at its edge.
 DEEP     past S3_RUN items, a slab beside the foot of a 16-unit wall face, nearer by centroid but behind it, stays
          under it although whole windows of items lie between their centroids.
+ROOF     NeonPlan's gable roof past S3_RUN faces: the panels by the eave stay over their slope though a lid beside
+         the gable, which must follow them, lies beyond the gable in x, which must precede the slope.
 WHOLE    a scene drawn moving (`--scene-moving 1`) has only whole pixels of its faces' colour, drawn at rest it has edge
          blends, drawn with cheap edges (`2`) only quarter steps between them; a drag's frames turning turntable_house_3d are drawn whole, and once it rests the glass is full quality.
 FINAL    a first draw, one patch and patches 300 ms apart without a finger are full quality with no settle repaint; a
@@ -197,6 +199,38 @@ def wall_order(exe, tmp, fails):
     check(fails, shown >= alone * 0.97 and alone > 300, f"DEEP: a 16-unit face shows {shown} of {alone} px over a slab 40 items away")
 
 
+ROOF_CAMERA = {"angle": {"$": "yaw"}, "pitch": 41.3, "scale": [3, 4], "at": [50, 50], "position": [-5, -4, -10.5],
+               "light": [-0.3, 0.55, 0.78], "levels": [0.4]}
+
+
+def roof_house():
+    """A gable roof as NeonPlan's converter writes it: eaves, gables, undersides and slopes as faces, two rows of seven
+    panels 0.09 above the north slope (the upper written twice), two panels on the south slope and a lid by the gable."""
+    face = lambda style, points: {"type": "face", "class": style, "points": points}   # noqa: E731
+    row = lambda y0, z0, y1, z1, columns, style="tone0": [   # noqa: E731
+        face(style, [[x, y0, z0], [x + 1.13, y0, z0], [x + 1.13, y1, z1], [x, y1, z1]]) for x in columns]
+    columns = [0.76 + 1.155 * column for column in range(7)]
+    shell = [face("wall0", [[-0.64, y, 9.04], [10.64, y, 9.04], [10.64, y, 9.18], [-0.64, y, 9.18]]) for y in (-0.64, 8.64)]
+    shell += [face("wall0", [[x, a, 9.04], [x, b, 9.04], [x, 4.0, 12.01]]) for x in (-0.24, 10.24) for a, b in ((-0.24, 8.24), (8.24, -0.24))]
+    lid = face("slab", [[9.36, 8.08, 10.4], [10.14, 8.08, 10.4], [10.14, 6.9, 10.5], [9.36, 6.9, 10.5]])
+    under = [face("slab", [[-0.64, y, 9.04], [-0.64, 4.0, 12.29], [10.64, 4.0, 12.29], [10.64, y, 9.04]]) for y in (-0.64, 8.64)]
+    verge = [face("wall0", [[x, y, 9.04], [x, y, 9.18], [x, 4.0, 12.43], [x, 4.0, 12.29]]) for y in (-0.64, 8.64) for x in (-0.64, 10.64)]
+    slopes = [face("slab", [[-0.64, y, 9.18], [10.64, y, 9.18], [10.64, 4.0, 12.43], [-0.64, 4.0, 12.43]]) for y in (-0.64, 8.64)]
+    lower = row(8.07, 9.67, 6.66, 10.66, columns, "pane")
+    south = row(-0.07, 9.67, 1.34, 10.66, columns[:2])
+    upper = row(6.64, 10.67, 5.23, 11.66, columns) + row(6.64, 10.68, 5.23, 11.66, columns)
+    return lower, shell + lower + south + [lid] + under + verge + slopes + upper
+
+
+def roof(exe, tmp, fails):
+    """The panels by the eave stay over the slope they lie on at every yaw."""
+    lower, house = roof_house()
+    for yaw in (334, 339, 344):
+        alone = pixels(exe, tmp, f"roof_alone{yaw}", scene(lower, ROOF_CAMERA), {"yaw": yaw}, BLUE)
+        shown = pixels(exe, tmp, f"roof{yaw}", scene(house, ROOF_CAMERA), {"yaw": yaw}, BLUE)
+        check(fails, shown >= alone * 0.9 and alone > 1000, f"ROOF: yaw {yaw} the panels by the eave show {shown} of {alone} px")
+
+
 def seam_pixels(px):
     """Pixels unlike their two equal, coloured neighbours (left and right, or above and below): a crack or a seam."""
     at = lambda x, y: tuple(px[(y * W + x) * 3:(y * W + x) * 3 + 3])   # noqa: E731
@@ -274,6 +308,7 @@ def main():
         wall_order(exe, tmp, fails)
         joins(exe, tmp, fails)
         tee(exe, tmp, fails)
+        roof(exe, tmp, fails)
         whole(exe, tmp, fails)
         final(exe, tmp, fails)
     if fails:
