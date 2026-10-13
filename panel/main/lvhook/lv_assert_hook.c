@@ -7,10 +7,13 @@
 #define PANEL_ASSERT_PRINT(...) fprintf(stderr, __VA_ARGS__)
 #define PANEL_ASSERT_EXIT() __builtin_abort()
 #else
+#include "esp_attr.h"
 #include "esp_rom_sys.h"
 #include "esp_system.h"
 #define PANEL_ASSERT_PRINT esp_rom_printf
-#define PANEL_ASSERT_EXIT() esp_restart()
+/* doc_guard.c reads it after the reset: a restart this hook made is a fault, the settings sheet's is not. */
+RTC_NOINIT_ATTR uint32_t panel_lv_assert_restarted;
+#define PANEL_ASSERT_EXIT() (panel_lv_assert_restarted = 0x44475244u, esp_restart())
 #endif
 
 void panel_lv_assert_fail(const char *site, int line)

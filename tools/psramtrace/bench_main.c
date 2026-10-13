@@ -118,6 +118,14 @@ void *__wrap_heap_caps_realloc(void *p, size_t n, uint32_t caps)
     return r;
 }
 
+/* QEMU's SAR never finishes a conversion, so esp_adc's boot-time self-calibration would spin forever: skipped. */
+void __wrap_adc_calc_hw_calibration_code(int unit, int atten);
+void __wrap_adc_calc_hw_calibration_code(int unit, int atten)
+{
+    (void) unit;
+    (void) atten;
+}
+
 void __wrap_free(void *p)
 {
     if (s_track && p && s_fa_n) fa_drop(p);

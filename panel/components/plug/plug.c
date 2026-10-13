@@ -922,6 +922,11 @@ const char *plug_view_parsed(plug_doc_t *doc)
     return plug_view_doc;
 }
 
+const plug_doc_t *plug_view_waiting(void)
+{
+    return s_handed;
+}
+
 plug_doc_t *plug_view_take(void)
 {
     plug_doc_t *doc = s_handed;

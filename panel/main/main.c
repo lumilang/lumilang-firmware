@@ -48,6 +48,7 @@
  * below.
  * @req LAB-13 */
 #include "crash_report.h"
+#include "doc_guard.h"
 #include "panel_wdog.h"
 #include "ctrl_channel.h"
 
@@ -302,6 +303,32 @@ static void patch_kept(const plug_entry_t *app, const char *state_json)
     render_result(app, lumilang_patch_view(state_json, &rep), &rep);
 }
 
+/* What a barred document gets instead of the glass: the panel's own words, and the tree it handed over freed. */
+static const char *BARRED_VIEW =
+    "{\"lumilang\":1,\"id\":\"barred\",\"root\":{\"type\":\"col\",\"width\":\"fill\",\"height\":\"fill\","
+    "\"justify\":\"center\",\"align\":\"center\",\"padding\":4,\"children\":[{\"type\":\"label\","
+    "\"width\":\"fill\",\"max_lines\":4,\"text_overflow\":\"wrap\",\"text_align\":\"center\","
+    "\"text\":\"This screen restarted the panel and is not shown again until a new one arrives.\"}]}}";
+
+static uint64_t fnv1a64(const char *text)
+{
+    uint64_t h = 1469598103934665603ULL;
+    while (*text) h = (h ^ (unsigned char) *text++) * 1099511628211ULL;
+    return h;
+}
+
+/* A document that restarted the panel twice is not put up again (doc_guard.h); any other is armed. @req SEC-22 */
+static bool admitted(const char *doc)
+{
+    uint64_t id = doc == plug_view_doc ? plug_doc_fingerprint(plug_view_waiting())
+                : doc && doc != plug_view_keep && doc != EMPTY_VIEW ? fnv1a64(doc) : 0;
+    if (doc_guard_admit(id)) return true;
+    if (doc == plug_view_doc) plug_doc_free(plug_view_take());
+    lumilang_report_t rep;
+    lumilang_load_local(BARRED_VIEW, NULL, &rep);
+    return false;
+}
+
 static void render(const plug_entry_t *app, const char *state_json)
 {
     if (lumilang_unloaded()) return;   /* an update holds the glass; the app keeps its view till restore (OTA-14) */
@@ -311,10 +338,11 @@ static void render(const plug_entry_t *app, const char *state_json)
         return;
     }
     lumilang_report_t rep = { 0 };
-    esp_err_t err = lumilang_render_view(doc, state_json, &rep);
+    esp_err_t err = admitted(doc) ? lumilang_render_view(doc, state_json, &rep) : ESP_ERR_NOT_ALLOWED;
     if (err == ESP_OK) {
         s_glass_app = app;
         s_glass_id = lumilang_doc_id();
+        doc_guard_rendered();
     }
     render_result(app, err, &rep);
 }
@@ -740,7 +768,7 @@ void app_main(void)
      * to nothing in every other build - ctrl_channel.h says why the position
      * matters and what is still outside the window. @req MEA-2 */
     ctrl_heaptrace_boot();
-    crash_report_init();   /* @req DEV-21 */
+    crash_report_init(), doc_guard_boot();   /* @req DEV-21 @req SEC-22 */
 
 #if PANEL_SIM
     /* The bench target. There is no probe, no pin map and nobody at a console

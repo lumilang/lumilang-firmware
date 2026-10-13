@@ -120,6 +120,11 @@ static bool admit(const plug_doc_t *msg)
 const plug_doc_ops_t plug_doc_luminode_ops = { begin, feed, end, free_doc, name, bytes, merge, json, admit,
                                             lumilang_stamp_emit };
 
+uint64_t plug_doc_fingerprint(const plug_doc_t *doc)
+{
+    return doc ? doc->fp : 0;
+}
+
 luminode_doc_t *plug_doc_unwrap(plug_doc_t *doc, uint64_t *fp, size_t *len)
 {
     luminode_doc_t *d = doc->doc;

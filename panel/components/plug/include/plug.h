@@ -411,6 +411,8 @@ extern const char plug_view_doc[];
 const char *plug_view_parsed(plug_doc_t *doc);
 /* The core's side: the document plug_view_parsed() was handed, now the
  * caller's; NULL if none. */
+/* The tree plug_view_parsed() handed over, still there (NULL when none waits): plug_view_take() takes it. @req SEC-22 */
+const plug_doc_t *plug_view_waiting(void);
 plug_doc_t *plug_view_take(void);
 
 /* What the core parses with, registered once at boot like plug_set_render(). */

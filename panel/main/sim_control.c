@@ -8,6 +8,7 @@
  */
 #include "sim_control.h"
 #include "ctrl_channel.h"
+#include "doc_guard.h"
 
 #include "esp_err.h"
 #include "lumilang.h"
@@ -65,9 +66,18 @@ static void run_lumilang(void)
 {
     s_doc_ready = false;
     lumilang_report_t r;
+    /* The bench's push stands for a server's, so it meets the same guard (SEC-22). */
+    uint64_t id = 1469598103934665603ULL;
+    for (const char *at = s_doc; *at; at++) id = (id ^ (unsigned char) *at) * 1099511628211ULL;
+    if (!doc_guard_admit(id)) {
+        printf("@@LUMILANG {\"ok\":false,\"err\":\"barred\"}\n");
+        fflush(stdout);
+        return;
+    }
     int64_t t0 = esp_timer_get_time();
     esp_err_t err = lumilang_load(s_doc, s_state_json[0] ? s_state_json : NULL, &r);
     int64_t us = esp_timer_get_time() - t0;
+    if (err == ESP_OK) doc_guard_rendered();
 
     if (err != ESP_OK) {
         printf("@@LUMILANG {\"ok\":false,\"err\":\"%s\"}\n", esp_err_to_name(err));
