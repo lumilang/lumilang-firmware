@@ -22,6 +22,7 @@ MP_REGISTER_ROOT_POINTER(mp_obj_t lumilang_verbs);
 MP_REGISTER_ROOT_POINTER(mp_obj_t lumilang_timers);
 
 static bool s_running;
+static bool s_between;   /* see python_vm_between_calls() */
 static uint32_t s_handlers_run;
 static struct { uint32_t period, due; } s_timer_times[CAP_PYTHON_TIMERS_MAX];
 
@@ -245,6 +246,20 @@ bool python_vm_running(void) { return s_running; }
 
 uint32_t python_vm_handlers_run(void) { return s_handlers_run; }
 
+bool python_vm_between_calls(void) { return s_between; }
+
+/* A collection where no C local holds a Python object, when the heap is half used: the only kind a
+ * target whose stack the collector cannot scan (wasm) gets. */
+static void collect_between(void)
+{
+    gc_info_t heap;
+    gc_info(&heap);
+    if (heap.used < heap.free) return;
+    s_between = true;
+    gc_collect();
+    s_between = false;
+}
+
 bool python_vm_has_timers(void)
 {
     size_t count = 0;
@@ -292,6 +307,7 @@ void python_vm_stop(void)
 bool python_vm_verb(const char *verb)
 {
     if (!s_running) return false;
+    collect_between();
     mp_map_elem_t *handler = mp_map_lookup(mp_obj_dict_get_map(MP_STATE_VM(lumilang_verbs)),
                                            mp_obj_new_str(verb, strlen(verb)), MP_MAP_LOOKUP);
     if (!handler) return false;
@@ -306,6 +322,7 @@ bool python_vm_tick(uint32_t now_ms)
     size_t count = 0;
     mp_obj_t *handlers = NULL;
     if (!s_running) return false;
+    collect_between();
     mp_obj_list_get(MP_STATE_VM(lumilang_timers), &count, &handlers);
     for (size_t timer = 0; timer < count && s_running; timer++) {
         if ((int32_t) (now_ms - s_timer_times[timer].due) < 0) continue;

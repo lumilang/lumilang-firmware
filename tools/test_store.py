@@ -303,6 +303,23 @@ def test_a_python_app_is_listed_as_pushed_and_experimental():
         check("plugc refuses to compose it", "python app" in str(refusal), str(refusal))
 
 
+def test_a_psram_set_names_the_image_its_target_builds():
+    """PLG-103: a PSRAM set's id and version are those of the image its target builds (python-host composed in),
+    and it lists Flappy; a no-PSRAM set resolves exactly as before and lists no app."""
+    store = json.loads(mkstore.STORE.read_text())
+    for row in store["sets"]:
+        entry = mkstore.set_entry(row, {}, {})
+        plain = plugc.set_id(plugc.resolve(row["plugins"]), row["target"])
+        psram = plugc.target(row["target"]).get("psram_bytes", 0) > 0
+        if psram:
+            check(f"{row['name']} ({row['target']}) lists flappy", entry.get("apps") == ["flappy"], str(entry.get("apps")))
+            check(f"{row['name']} names the image python-host is composed into", entry.get("set_id") != plain
+                  and "python-host" in " ".join(entry["resolved"]["plugins"]), str(entry.get("set_id")))
+        else:
+            check(f"{row['name']} ({row['target']}) is unchanged and lists no app",
+                  entry.get("set_id") == plain and "apps" not in entry, str(entry.get("apps")))
+
+
 def main():
     for fn in (test_the_channel_names_what_the_image_says,
                test_a_dev_board_gets_the_dev_image,
@@ -310,7 +327,8 @@ def main():
                test_a_commit_that_only_touches_panel_moves_the_version,
                test_a_duplicate_plugin_id_or_capability_name_is_refused,
                test_a_shipped_set_without_lumilang_remote_is_refused,
-               test_a_python_app_is_listed_as_pushed_and_experimental):
+               test_a_python_app_is_listed_as_pushed_and_experimental,
+               test_a_psram_set_names_the_image_its_target_builds):
         print(f"{fn.__name__}:")
         fn()
     print()

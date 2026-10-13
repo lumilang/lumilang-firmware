@@ -56,9 +56,11 @@ static esp_err_t reload(const uint8_t *bytes, size_t len)
                  (unsigned) PYTHON_HOST_DOC_MAX);
         return ESP_ERR_INVALID_SIZE;
     }
-    char *copy = heap_caps_malloc(len + 1, MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT);
+    /* PSRAM where the part is (the python heap needs it on a board); a host's one heap where none is. */
+    uint32_t caps = heap_caps_get_total_size(MALLOC_CAP_SPIRAM) ? MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT : MALLOC_CAP_8BIT;
+    char *copy = heap_caps_malloc(len + 1, caps);
     if (copy == NULL) {
-        ESP_LOGW(TAG, "no %u bytes of PSRAM for a Python app's document: not opened", (unsigned) len + 1);
+        ESP_LOGW(TAG, "no %u bytes for a Python app's document: not opened", (unsigned) len + 1);
         return ESP_ERR_NO_MEM;
     }
     memcpy(copy, bytes, len);

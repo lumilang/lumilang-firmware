@@ -32,8 +32,8 @@
 #define MICROPY_VM_HOOK_RETURN                  MICROPY_VM_HOOK_POLL
 void python_budget_poll(void);
 
-#if defined(__xtensa__) || defined(__riscv)
-/* No register scanner for these in gchelper_generic.c; setjmp spills them onto the scanned stack. */
+#if defined(__xtensa__) || defined(__riscv) || defined(__wasm__)
+/* No register scanner for these in gchelper_generic.c; setjmp spills them onto the scanned stack (wasm collects without it). */
 #define MICROPY_GCREGS_SETJMP                   (1)
 /* nlrxtensa.c's `j nlr_push_tail` cannot reach across this image's flash: setjmp has no range. */
 #define MICROPY_NLR_SETJMP                      (1)

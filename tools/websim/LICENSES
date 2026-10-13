@@ -9,6 +9,7 @@ render.wasm | compiler-rt builtins | Apache-2.0 WITH LLVM-exception
 render.wasm | Figtree | OFL-1.1
 render.wasm | Young Serif | OFL-1.1
 render.wasm | Phosphor icons | MIT
+render.wasm | MicroPython, the python capability's interpreter (PLG-103) | MIT
 render-2x.wasm | LumiLang renderer and theme (display-fleet) | UNLICENSED
 render-2x.wasm | LVGL | MIT
 render-2x.wasm | Montserrat, LVGL's built-in font, with its Font Awesome symbols | OFL-1.1

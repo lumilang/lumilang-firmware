@@ -1483,6 +1483,9 @@ static void engine_init(void)
     if (s_engine_up) return;
     s_engine_up = 1;
     if (!lv_is_initialized()) lv_init();   /* a context after the first finds LVGL up (lumilang_ctx_select) */
+#if PANEL_PYTHON
+    lumilang_python_up();   /* @req PLG-103: the virtual panel's bundle runs a document's script */
+#endif
     lv_tick_set_cb(tick_cb);
     hp_render_hook = draw;
     plug_set_doc_ops(&plug_doc_luminode_ops);

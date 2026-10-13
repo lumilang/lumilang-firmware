@@ -16,7 +16,7 @@
   "uses": [
     {
       "header": "esp_heap_caps.h",
-      "why": "The lent app's document is copied into PSRAM (MALLOC_CAP_SPIRAM): a Python app's scene is tens of kilobytes, which internal RAM cannot spare, and the python capability is composed only where PSRAM is."
+      "why": "The lent app's document is copied into PSRAM (MALLOC_CAP_SPIRAM) where the board has some: a Python app's scene is tens of kilobytes, which internal RAM cannot spare. A host with one heap (the Android app) gets the plain heap."
     },
     {
       "header": "esp_log.h",
@@ -34,5 +34,5 @@
     ],
     "note": "The module host's shape (wasm-host) for documents: reload() takes stored bytes, view() shows them. Nothing here runs the script; the renderer starts it with the document."
   },
-  "runtime_bounds": "the lent document, at most four times the python capability's script bound, held in PSRAM from the loan to its return. The script it carries is bounded by the python capability: a 64 KB heap, a time budget per handler, the lumilang and math modules only."
+  "runtime_bounds": "the lent document, at most four times the python capability's script bound, held in PSRAM (or a host's one heap) from the loan to its return. The script it carries is bounded by the python capability: a 64 KB heap, a time budget per handler, the lumilang and math modules only."
 }

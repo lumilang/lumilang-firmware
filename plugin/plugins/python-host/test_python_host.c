@@ -41,10 +41,11 @@ int main(void)
     static const char MODULE[] = "\0asm\1\0\0\0";
     hp_check(python_host_api.reload((const uint8_t *) MODULE, sizeof MODULE - 1) == ESP_ERR_NOT_SUPPORTED,
              "a module's bytes are left to another host");
-    hp_check(python_host_api.reload((const uint8_t *) APP, strlen(APP)) == ESP_ERR_NO_MEM,
-             "a Python app finds no PSRAM to be copied into, and is refused");
+    hp_check(python_host_api.reload((const uint8_t *) APP, strlen(APP)) == ESP_OK,
+             "a Python app is taken into the one heap of a host with no PSRAM");
     fake_heap_spiram_free = SIZE_MAX;
-    hp_check(python_host_api.reload((const uint8_t *) APP, strlen(APP)) == ESP_OK, "a Python app is taken");
+    hp_check(python_host_api.reload((const uint8_t *) APP, strlen(APP)) == ESP_OK,
+             "and into PSRAM where there is some");
     hp_open("python-host");
     hp_check(has("\"id\":\"tiny_n\""), "the lent app's document is the host's view");
     python_host_api.reload(NULL, 0);

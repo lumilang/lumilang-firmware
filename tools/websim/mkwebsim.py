@@ -6,7 +6,11 @@ else - no server, no worker on the other end, no npm. It contains:
 
     render.wasm    tools/wasmsim's module, stripped. The panel's renderer:
                    lumilang/engine/lumilang.c, the theme, and every LVGL source,
-                   compiled for wasm32-wasip1.
+                   compiled for wasm32-wasip1; with the python capability, so a
+                   document's `script` runs (PLG-103). That needs wasm's
+                   exception handling, which browsers have and wasmsim's WAMR
+                   runner does not, so the module the checks run is its twin
+                   without it, tools/wasmsim/build/render.wasm.
     render-2x.wasm the same with LUMILANG_DENSITY (lumilang.h): --density 2, which
                    render.wasm and its metered twin refuse. docs/'s "2x pixels"
                    switch fetches it; the virtual panel's bundle does not carry it.
@@ -168,15 +172,16 @@ def build_meter(dest):
     return len(data)
 
 
-def build_wasm(rebuild=True, depth=None, debug=False, density=False):
+def build_wasm(rebuild=True, depth=None, debug=False, density=False, python=False):
     """The real module, or - with `depth` - the full-colour-depth reference
     twin docs/'s comparison toggle loads (docs/src/lib/lumilang.js's
     REF32_WASM_URL). Same build, same stripping, a different LV_COLOR_DEPTH
     (wasmsim.build_module()'s own `depth` argument)."""
     import wasmsim
     if rebuild:
-        wasmsim.build_module(mapfile=True, depth=depth, debug=debug, density=density)
-    suffix = wasmsim.harness.depth_suffix(depth) + ("-2x" if density else "") + ("-debug" if debug else "")
+        wasmsim.build_module(mapfile=True, depth=depth, debug=debug, density=density, python=python)
+    suffix = (wasmsim.harness.depth_suffix(depth) + ("-2x" if density else "") + ("-debug" if debug else "")
+              + ("-py" if python else ""))
     src = wasmsim.BUILD / f"render{suffix}.wasm"
     if not src.exists():
         raise SystemExit(f"no module at {src} - drop --no-build, or run "
@@ -196,7 +201,7 @@ def build_wasm(rebuild=True, depth=None, debug=False, density=False):
 # What the virtual panel ships, and what render.wasm links besides the theme's fonts.
 BUNDLE = ("render.wasm", "wasi.js", "panel.js", "bundle.json", "LICENSES")
 SITE_ONLY = ("render-2x.wasm",)   # named in LICENSES because the docs site publishes it; the panel bundle does not
-LINKED = ("LVGL", "Montserrat", "LwJSON", "wasi-libc", "compiler-rt")
+LINKED = ("LVGL", "Montserrat", "LwJSON", "wasi-libc", "compiler-rt", "MicroPython")
 
 
 def font_families():
@@ -282,11 +287,14 @@ def main():
     out.mkdir(parents=True, exist_ok=True)
     (out / "docs").mkdir(exist_ok=True)
 
-    wasm = build_wasm(rebuild=not args.no_build)
+    if not args.no_build:
+        build_wasm(rebuild=True)   # the checks' twin, which render.meter.wasm is metered from
+    # Always rebuilt, as render-2x.wasm below: the steps before this build only the twin. @req PLG-103
+    wasm = build_wasm(rebuild=True, python=True)
     shutil.copy2(wasm, out / "render.wasm")
     import wasmsim
     # Stripping keeps the data segment where the map put it, so the unstripped module's table holds. @req WEB-23
-    shutil.copy2(wasmsim.BUILD / "render.ctx.json", out / "render.ctx.json")
+    shutil.copy2(wasmsim.BUILD / "render-py.ctx.json", out / "render.ctx.json")
     # Not in BUNDLE. Always built, --no-build notwithstanding: CI parks tools/wasmsim/build between jobs (CI-12), so a
     # 2x module found there can predate g.uptime or shapes cache. The build is incremental (kept_objects): an
     # unchanged tree recompiles nothing and only relinks. A failure stops the publish. @req WEB-20

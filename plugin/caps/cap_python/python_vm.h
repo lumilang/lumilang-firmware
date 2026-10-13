@@ -16,6 +16,7 @@ bool python_vm_verb(const char *verb);
 bool python_vm_tick(uint32_t now_ms);
 bool python_vm_has_timers(void);
 uint32_t python_vm_handlers_run(void);   /* every handler and top level since boot */
+bool python_vm_between_calls(void);   /* no handler runs: every live object is reachable from the roots */
 
 /* cap_python.c, called by python_vm.c. */
 void python_budget_begin(uint32_t milliseconds);

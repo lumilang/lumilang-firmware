@@ -26,11 +26,15 @@
 #include "xtensa/hal.h"
 #endif
 #define PYTHON_STACK_BYTES 16384u
+#define PYTHON_STACK_MARGIN 2048u   /* below the stack check, for the C frames a raise still runs */
 #else
 #include <time.h>
-#define PYTHON_STACK_BYTES (256u * 1024u)
+#if !defined(__wasm__)
+#include <pthread.h>
 #endif
-#define PYTHON_STACK_MARGIN 2048u   /* below the stack check, for the C frames a raise still runs */
+#define PYTHON_STACK_BYTES (256u * 1024u)
+#define PYTHON_STACK_MARGIN (32u * 1024u)   /* guard page, TLS and a sanitizer's larger frames below the check */
+#endif
 
 /* One handler's effects, applied after it returned; in PSRAM with the heap. */
 typedef struct { char key[CAP_PYTHON_KEY_BYTES], literal[CAP_PYTHON_LITERAL_BYTES]; } python_write_t;
@@ -207,11 +211,13 @@ void gc_collect(void)
     gc_helper_collect_regs_and_stack();
     gc_collect_end();
 }
-#else
+#elif defined(__wasm__)
+/* No threads: the caller's stack, whose C locals the collector cannot see; it collects only between handlers. */
+#define WASM_STACK_LIMIT (32u * 1024u)
 static void dispatch(void)
 {
     mp_stack_ctrl_init();
-    mp_stack_set_limit(PYTHON_STACK_BYTES - PYTHON_STACK_MARGIN);
+    mp_stack_set_limit(WASM_STACK_LIMIT);
     run_job();
 }
 
@@ -219,6 +225,64 @@ static bool make_room(void)
 {
     s_room = calloc(1, sizeof *s_room);
     return s_room != NULL;
+}
+
+void gc_collect(void)
+{
+    if (!python_vm_between_calls()) return;   /* a value only a wasm local holds would be freed */
+    gc_collect_start();
+    gc_collect_end();
+}
+#else
+/* A thread of the interpreter's own, its stack a known size whatever thread the caller runs on. */
+static pthread_mutex_t s_lock = PTHREAD_MUTEX_INITIALIZER;
+static pthread_cond_t s_wake = PTHREAD_COND_INITIALIZER;
+static bool s_job_pending, s_job_done;
+
+static void *python_thread(void *unused)
+{
+    (void) unused;
+    mp_stack_ctrl_init();
+    mp_stack_set_limit(PYTHON_STACK_BYTES - PYTHON_STACK_MARGIN);
+    pthread_mutex_lock(&s_lock);
+    for (;;) {
+        while (!s_job_pending) pthread_cond_wait(&s_wake, &s_lock);
+        s_job_pending = false;
+        pthread_mutex_unlock(&s_lock);
+        run_job();
+        pthread_mutex_lock(&s_lock);
+        s_job_done = true;
+        pthread_cond_broadcast(&s_wake);
+    }
+    return NULL;
+}
+
+static void dispatch(void)
+{
+    pthread_mutex_lock(&s_lock);
+    s_job_done = false;
+    s_job_pending = true;
+    pthread_cond_broadcast(&s_wake);
+    while (!s_job_done) pthread_cond_wait(&s_wake, &s_lock);
+    pthread_mutex_unlock(&s_lock);
+}
+
+static bool make_room(void)
+{
+    pthread_attr_t attributes;
+    pthread_t thread;
+    s_room = calloc(1, sizeof *s_room);
+    bool started = s_room && !pthread_attr_init(&attributes) &&
+                   !pthread_attr_setstacksize(&attributes, PYTHON_STACK_BYTES) &&
+                   !pthread_create(&thread, &attributes, python_thread, NULL);
+    if (started) pthread_detach(thread);
+    else fprintf(stderr, "python: no %u-byte heap or %u-byte thread: `python` is not announced\n",
+                 (unsigned) sizeof *s_room, PYTHON_STACK_BYTES);
+    if (!started) {
+        free(s_room);
+        s_room = NULL;
+    }
+    return started;
 }
 
 void gc_collect(void)
@@ -237,14 +301,19 @@ void nlr_jump_fail(void *value)
 
 /* --------------------------------------------------------------- the surface -- */
 
+/* A board takes its PSRAM at boot, so a panel without it never announces `python`; a host's heap grows, so the
+ * room is taken by the first script and a page's documents without one cost nothing. */
 bool cap_python_up(const cap_python_host_t *host)
 {
-    if (s_room) return true;
     s_host = host;
-    return make_room();
+#ifdef ESP_PLATFORM
+    return s_room || make_room();
+#else
+    return host != NULL;
+#endif
 }
 
-bool cap_python_ready(void) { return s_room != NULL; }
+bool cap_python_ready(void) { return s_host != NULL; }
 
 bool cap_python_running(void) { return s_room && python_vm_running(); }
 
@@ -281,7 +350,7 @@ static void run_and_apply(bool tick)
 
 bool cap_python_start(const char *source, size_t length)
 {
-    if (!s_room) return false;
+    if (!s_host || (!s_room && !make_room())) return false;
     s_room->report[0] = '\0';
     if (length > CAP_PYTHON_SOURCE_MAX) {
         cap_python_stop();
