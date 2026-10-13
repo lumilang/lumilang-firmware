@@ -1,7 +1,7 @@
 /* @req SEC-10
  *
  * Once the link and the clock are up, and not before, mqtt-link has the key, its id and its self-signed certificate
- * made, once, on the worker; a panel that has them makes nothing, an unreadable key is never replaced, and no log
+ * made, once, on the worker (asked again every 5 s while the clock is unset, counted); a panel that has them makes nothing, an unreadable key is never replaced, and no log
  * line holds the key.
  *
  *     python3 plugin/host/harness.py test mqtt-link
@@ -26,6 +26,14 @@ static void run(int ticks)
     }
 }
 
+/* The identity line names at least one and at most `most` waits for the clock or link. */
+static bool waits_said(const char *said, unsigned most)
+{
+    unsigned waits = 0;
+    const char *after = said ? strstr(said, ", after ") : NULL;
+    return after && sscanf(after, ", after %u waits", &waits) == 1 && waits >= 1 && waits <= most;
+}
+
 static void restart(void)
 {
     hp_eq_int(plug_stop(plug_find("mqtt-link")), ESP_OK, "stops");
@@ -48,7 +56,7 @@ int main(void)
     hp_capture();
     host_log_level = ESP_LOG_VERBOSE;
     hp_check(hp_boot() == 0, "mqtt-link starts");
-    run(5);
+    run(30);
     hp_eq_int(fake_ident_made(), 0, "no key while the clock is unknown");
 
     fake_captime_answers(1800000000);
@@ -77,6 +85,8 @@ int main(void)
     char *said = hp_uncapture();
     host_log_level = ESP_LOG_WARN;
     hp_check(said && strstr(said, "identity ") && strstr(said, id), "the id is said once made");
+    hp_check(waits_said(said, 30 / 5 + 1),
+             "an unset clock is asked again every 5 s, not every pass, and the waits are counted and said");
     hp_check(said && !memmem(said, strlen(said), key, kl), "no log line carries the key");
     free(said);
 

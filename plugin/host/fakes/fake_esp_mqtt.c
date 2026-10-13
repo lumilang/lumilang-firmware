@@ -87,7 +87,7 @@ static esp_mqtt_client_handle_t s_current;
  * fake_mqtt_last_uri() can answer for an attempt that failed and was
  * destroyed, same as one still running. */
 static char s_last_uri[160];
-static char s_last_user[64], s_last_cn[96];
+static char s_last_user[64], s_last_client[64], s_last_cn[96];
 static esp_err_t (*s_last_attach)(void *conf);   /* the esp-tls hook the last client was given */
 static bool s_last_ca_buf;
 /* The client certificate and key the last client was given, copied: the plugin frees its own after the destroy. */
@@ -144,7 +144,7 @@ void fake_mqtt_reset(void)
     s_last_subscribe_qos = 0;
     s_last_buffer_size = s_last_out_buffer_size = 0;
     s_current = NULL;
-    s_last_uri[0] = s_last_user[0] = s_last_cn[0] = '\0';
+    s_last_uri[0] = s_last_user[0] = s_last_client[0] = s_last_cn[0] = '\0';
     s_last_cert_len = s_last_key_len = 0;
     s_last_pw = false;
 }
@@ -183,6 +183,7 @@ esp_mqtt_client_handle_t esp_mqtt_client_init(const esp_mqtt_client_config_t *co
              config->credentials.client_id : "");
     snprintf(s_last_uri, sizeof(s_last_uri), "%s", c->uri);
     snprintf(s_last_user, sizeof(s_last_user), "%s", c->username);
+    snprintf(s_last_client, sizeof(s_last_client), "%s", c->client_id);
     snprintf(s_last_cn, sizeof(s_last_cn), "%s",
              config->broker.verification.common_name ?
              config->broker.verification.common_name : "");
@@ -365,6 +366,7 @@ const char *fake_mqtt_last_uri(void)
 }
 
 const char *fake_mqtt_last_username(void) { return s_last_user; }
+const char *fake_mqtt_last_client_id(void) { return s_last_client; }
 const char *fake_mqtt_last_common_name(void) { return s_last_cn; }
 bool fake_mqtt_last_had_password(void) { return s_last_pw; }
 size_t fake_mqtt_last_cert(const uint8_t **p) { *p = s_last_cert; return s_last_cert_len; }

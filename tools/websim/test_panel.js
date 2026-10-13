@@ -84,8 +84,8 @@ check(t.sent.map((m) => m.leaf).join() === "announce,status" && t.sent.every((m)
 const ann = JSON.parse(t.take("announce")[0].text);
 check(t.take("status")[0]?.text === "online", "status is online on connect");
 check(boardKeys.length > 5 && JSON.stringify(Object.keys(ann))
-    === JSON.stringify([...boardKeys.filter((k) => k !== "board"), "virtual"]),
-    `announce keys are mqtt_link.c's, board left out, plus virtual (${Object.keys(ann).join(",")})`);
+    === JSON.stringify([...boardKeys.filter((k) => k !== "board" && k !== "ident"), "virtual"]),
+    `announce keys are mqtt_link.c's, board and the key-only ident left out, plus virtual (${Object.keys(ann).join(",")})`);
 check(JSON.stringify(ann.display) === JSON.stringify({ ...GEO, touch: true, color: "rgb565" })
     && ann.virtual === true && ann.id === "12345678" && ann.fw === "test+fw", "announce carries the chosen display and virtual: true");
 check(ann.caps.includes("mdi") && ann.caps.includes("theme"), `caps are the build's, theme included (${ann.caps})`);

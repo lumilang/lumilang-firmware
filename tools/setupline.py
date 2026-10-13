@@ -156,6 +156,12 @@ def main():
     if why:
         print("setupline: %s - nothing sent" % why)
         return 2
+    if not a.watch:
+        ns, why = otaflash.identity_gate(a.device)   # a line reaches every board on the namespace. @req DEV-35
+        if why:
+            print("setupline: %s - nothing sent" % why)
+            return 2
+        a.device = ns
     host, port = otaflash.env("MQTT_HOST"), int(os.environ.get("MQTT_PORT", "1883"))
     conn = otaflash.Conn(host, port, otaflash.env("MQTT_USERNAME"), otaflash.env("MQTT_PASSWORD"),
                          "setupline-%d" % (os.getpid() % 100000))

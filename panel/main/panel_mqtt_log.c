@@ -70,6 +70,7 @@
 #include "esp_log.h"
 #include "esp_timer.h"
 #include "mqtt_client.h"
+#include "nvs.h"
 #include "sdkconfig.h"
 
 static const char *TAG = "mqttlog";
@@ -131,6 +132,24 @@ static volatile uint32_t      s_dropped;
 static char                   s_topic[64];
 static char                   s_alive[64];   /* @req DEV-27: a QoS 1 beat whose PUBACK is an event on an idle link */
 static volatile bool          s_connected;
+
+/* Who this client is on the broker, as the control link decides it for its own. @req DEV-35
+ * The ident id names the session once the key exists ("<ident>-log", so two panels sharing a username never take
+ * over each other's), and the topics once the broker hands a probe on disp/<ident>/up/probe back; a grant is kept in
+ * NVS and used from the next boot. */
+#define KEY_ID_LENGTH 32
+__attribute__((weak)) esp_err_t cap_ident_id(char out[KEY_ID_LENGTH + 1]);   // namecheck: ok the capability's own function
+#define GRANT_NAMESPACE "mqttlog"
+#define GRANT_KEY "ns"
+static const char            *s_username;
+static char                   s_client_id[KEY_ID_LENGTH + 8];
+static bool                   s_client_named_by_key;
+static char                   s_key_id[KEY_ID_LENGTH + 1];
+static char                   s_probe[KEY_ID_LENGTH + 16];
+static char                   s_probe_said[16];
+static volatile bool          s_probe_seen;
+static unsigned               s_probe_round;
+static int                    s_probe_misses;   /* a grant is dropped after two rounds without an echo */
 
 /* The downlink. One topic, one verb: "check now". */
 static char                   s_ota_topic[64];
@@ -239,17 +258,109 @@ static int hook(const char *fmt, va_list ap)
     return n;
 }
 
+static bool grant_kept(void)
+{
+    char kept[KEY_ID_LENGTH + 1] = "";
+    size_t size = sizeof kept;
+    nvs_handle_t handle;
+    if (nvs_open(GRANT_NAMESPACE, NVS_READONLY, &handle) != ESP_OK) {
+        return false;
+    }
+    bool ok = nvs_get_str(handle, GRANT_KEY, kept, &size) == ESP_OK;
+    nvs_close(handle);
+    return ok && s_key_id[0] && strcmp(kept, s_key_id) == 0;
+}
+
+static void grant_keep(bool granted)
+{
+    nvs_handle_t handle;
+    if (nvs_open(GRANT_NAMESPACE, NVS_READWRITE, &handle) != ESP_OK) {
+        return;
+    }
+    esp_err_t written = granted ? nvs_set_str(handle, GRANT_KEY, s_key_id) : nvs_erase_key(handle, GRANT_KEY);
+    if (written == ESP_OK) {
+        nvs_commit(handle);
+    }
+    nvs_close(handle);
+}
+
+static void client_config(esp_mqtt_client_config_t *config)
+{
+    *config = (esp_mqtt_client_config_t) {
+        .broker.address.uri = PANEL_MQTT_URI,
+        .credentials = {
+            .username = PANEL_MQTT_USER,
+            .authentication.password = PANEL_MQTT_PASS,
+            .client_id = s_client_id,
+        },
+    };
+#ifdef PANEL_MQTT_TLS
+    /* @req PLAB-30. A NodePort address is not in the cert; the CN is what is verified. */
+    config->broker.verification.certificate = panel_mqtt_ca_start;
+    config->broker.verification.common_name = PANEL_MQTT_CN[0] ? PANEL_MQTT_CN : NULL;
+#endif
+}
+
+/* The session's name: "<ident>-log" once the key exists. The first key of a panel's life renames a running client;
+ * esp-mqtt reads the config again on start. Publisher task. @req DEV-35 */
+static void name_session(void)
+{
+    if (s_client_named_by_key || !cap_ident_id || cap_ident_id(s_key_id) != ESP_OK) {
+        if (!s_client_named_by_key && !s_client_id[0]) {
+            snprintf(s_client_id, sizeof(s_client_id), "%s-log", s_username);
+        }
+        return;
+    }
+    snprintf(s_client_id, sizeof(s_client_id), "%s-log", s_key_id);
+    snprintf(s_probe, sizeof(s_probe), "disp/%s/up/probe", s_key_id);
+    s_client_named_by_key = true;
+    if (s_cli) {
+        esp_mqtt_client_config_t renamed;
+        client_config(&renamed);   /* whole: esp_mqtt_set_config() also resets what it is not given */
+        ESP_LOGI(TAG, "the key exists: dialling again as %s", s_client_id);
+        esp_mqtt_client_stop(s_cli);
+        esp_mqtt_set_config(s_cli, &renamed);
+        esp_mqtt_client_start(s_cli);
+    }
+}
+
+/* One probe round per beat: the last round's verdict kept for the next boot, then a fresh nonce. @req DEV-35 */
+static void probe_step(void)
+{
+    if (!s_client_named_by_key) {
+        return;
+    }
+    s_probe_misses = s_probe_said[0] && !s_probe_seen ? s_probe_misses + 1 : 0;
+    if (s_probe_said[0] && (s_probe_seen || s_probe_misses >= 2)) {
+        bool was = grant_kept();
+        if (s_probe_seen != was) {
+            grant_keep(s_probe_seen);
+            ESP_LOGI(TAG, "the broker %s disp/%s/: from the next boot this log answers under %s", s_probe_seen ? "grants" : "no longer grants",
+                     s_key_id, s_probe_seen ? "it" : "the username");
+        }
+    }
+    s_probe_seen = false;
+    snprintf(s_probe_said, sizeof(s_probe_said), "log-%u", ++s_probe_round);
+    esp_mqtt_client_subscribe(s_cli, s_probe, 0);   /* again each round: one refused before a grant stays refused */
+    esp_mqtt_client_enqueue(s_cli, s_probe, s_probe_said, 0, 0, 0, true);
+}
+
 static void pub_task(void *arg)
 {
     (void) arg;
     line_t l;
-    int64_t beat_us = 0;
+    int64_t beat_us = 0, named_us = 0;
     for (;;) {
-        bool got = xQueueReceive(s_q, &l, pdMS_TO_TICKS(60000)) == pdTRUE;
+        bool got = xQueueReceive(s_q, &l, pdMS_TO_TICKS(s_client_named_by_key ? 60000 : 5000)) == pdTRUE;
         int64_t now = esp_timer_get_time();
+        if (!s_client_named_by_key && now - named_us >= 5000000LL) {
+            named_us = now;   /* connected or not: two sessions under one name keep each other down */
+            name_session();
+        }
         if (s_connected && now - beat_us >= 60000000LL) {
             beat_us = now;
             esp_mqtt_client_enqueue(s_cli, s_alive, "1", 1, 1, 0, true);
+            probe_step();
         }
         if (!got || !s_connected) {
             continue;           /* nothing to do with it; the UART still had it */
@@ -271,6 +382,14 @@ static void pub_task(void *arg)
 /* One message: the dn/ota trigger, else a push receiver's, fragments and all. */
 static void on_data(esp_mqtt_event_handle_t ev)
 {
+    size_t probe_length = strlen(s_probe);
+    if (probe_length && ev->topic && (size_t) ev->topic_len == probe_length && !memcmp(ev->topic, s_probe, probe_length)) {
+        size_t said = strlen(s_probe_said);   /* @req DEV-35: our own nonce back is the grant; the link's is not ours */
+        if (said && (size_t) ev->data_len == said && !memcmp(ev->data, s_probe_said, said)) {
+            s_probe_seen = true;
+        }
+        return;
+    }
     /* ev->topic is not NUL-terminated - it points into esp-mqtt's own
      * receive buffer, sized to this one message - so the comparison is
      * length-bounded rather than a strcmp. Payload is not inspected:
@@ -306,6 +425,7 @@ static void on_mqtt(void *arg, esp_event_base_t base, int32_t id, void *data)
     case MQTT_EVENT_CONNECTED:
         panel_wdog_mqtt_event();
         s_connected = true;
+        s_probe_said[0] = '\0';   /* a round open across a reconnect proves nothing */
         /* QoS 0: a dropped trigger costs nothing the watch task's own
          * timer does not already cover within the next minute, and this
          * exists so a person does not have to wait that minute - not so a
@@ -378,13 +498,11 @@ void panel_mqtt_log_start(const char *device_id, panel_ota_cb_t progress)
         ESP_LOGI(TAG, "no broker compiled in; logs stay on the console");
         return;
     }
-    /* The username is the device id and the ACL enforces that: the broker
-     * substitutes %u into disp/%u/up/# and disp/%u/dn/#, so a device cannot
-     * name another device's topic even by accident. Publishing or
-     * subscribing under a topic built from a different string than the one
-     * we authenticated with would simply be refused, so both are taken from
-     * the same place. */
-    const char *id = (device_id && device_id[0]) ? device_id : PANEL_MQTT_USER;
+    /* The ACL grants disp/%u/ and, once bound, disp/<ident>/; any other namespace is refused, so the topics are
+     * the username's unless a probe proved the ident id's (DEV-35). */
+    s_username = (device_id && device_id[0]) ? device_id : PANEL_MQTT_USER;
+    name_session();
+    const char *id = grant_kept() ? s_key_id : s_username;   /* @req DEV-35 */
     name_topics(id);
     s_ui_cb = progress;
 
@@ -419,32 +537,12 @@ void panel_mqtt_log_start(const char *device_id, panel_ota_cb_t progress)
         ESP_LOGW(TAG, "no room for the queue; logs stay on the console");
         return;
     }
-    /* Two clients, one credential. DEV-13 composes a control transport into
-     * the same image - a plugin this file does not know by name - and it
-     * authenticates as this same device with the device id as its client
-     * identifier. A broker keys sessions on the client identifier, not the
-     * username: a second CONNECT with the same one must drop the first
-     * [MQTT-3.1.4-2], so two reconnecting clients would drop each other for
-     * ever, once a second. This one takes a suffix. The username stays the
-     * device id, because that is what the ACL substitutes into disp/%u/... -
-     * the suffix is in the session name only, never in a topic.
+    /* Two clients, one credential: a broker drops a session when another CONNECTs under its client id
+     * [MQTT-3.1.4-2], so the control link's is the bare id and this one takes "-log" (name_session()).
      * @req DEV-13 */
-    static char client_id[48];
-    snprintf(client_id, sizeof(client_id), "%s-log", id);
-    esp_mqtt_client_config_t cfg = {
-        .broker.address.uri = PANEL_MQTT_URI,
-        .credentials = {
-            .username = PANEL_MQTT_USER,
-            .authentication.password = PANEL_MQTT_PASS,
-            .client_id = client_id,
-        },
-    };
-#ifdef PANEL_MQTT_TLS
-    /* @req PLAB-30. A NodePort address is not in the cert; the CN is what is verified. */
-    cfg.broker.verification.certificate = panel_mqtt_ca_start;
-    cfg.broker.verification.common_name = PANEL_MQTT_CN[0] ? PANEL_MQTT_CN : NULL;
-#endif
-    s_cli = esp_mqtt_client_init(&cfg);
+    esp_mqtt_client_config_t config;
+    client_config(&config);
+    s_cli = esp_mqtt_client_init(&config);
     if (!s_cli) {
         ESP_LOGW(TAG, "client would not init; logs stay on the console");
         return;

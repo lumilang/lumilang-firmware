@@ -40,7 +40,7 @@ export async function startPanel({ module, transport, id, fw = "", display = vie
     clock = () => new Date() }) {
     const { w, h, dpi, shape } = display;
     const format = colourFormat(display.color);
-    const announce = JSON.stringify({ v: 1, id, model: "wasm32", fw, lumilang: 1, remote: true,
+    const announce = JSON.stringify({ v: 1, id, account: id, model: "wasm32", fw, lumilang: 1, remote: true,
         brightness: false, display: { w, h, dpi, shape, touch: true, color: COLOR_NAME[format] },
         caps: LUMILANG_CAPS, virtual: true });
     const touches = [];

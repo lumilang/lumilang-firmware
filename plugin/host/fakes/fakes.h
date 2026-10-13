@@ -345,6 +345,7 @@ int  fake_mqtt_destroy_calls(void);
 int  fake_mqtt_live_clients(void);            /* nonzero: a client leaked */
 const char *fake_mqtt_last_uri(void);         /* what the last client dialled */
 const char *fake_mqtt_last_username(void);    /* and as whom ("" if none) */
+const char *fake_mqtt_last_client_id(void);   /* under which session name */
 const char *fake_mqtt_last_common_name(void); /* name it verifies ("" if none) */
 bool   fake_mqtt_last_had_password(void);
 size_t fake_mqtt_last_cert(const uint8_t **p); /* the client certificate it was given (DER), or 0 */

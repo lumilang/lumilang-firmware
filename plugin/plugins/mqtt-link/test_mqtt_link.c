@@ -171,7 +171,7 @@ static void presence_published(void)
     int qos, retain;
     hp_eq_int(fake_mqtt_publish_count(), 3, "connecting publishes the announce, the device and the status");
     hp_eq_str(or_none(fake_mqtt_published(ANNC, &qos, &retain)),
-              "{\"v\":1,\"id\":\"" ID "\",\"model\":\"host\",\"board\":\"dis03024h\","
+              "{\"v\":1,\"id\":\"" ID "\",\"account\":\"" ID "\",\"model\":\"host\",\"board\":\"dis03024h\","
               "\"fw\":\"1.2.3+abcd.ef01\",\"lumilang\":1,\"remote\":false,\"brightness\":false,"
               "\"display\":{\"w\":4096,\"h\":4096,\"dpi\":600,\"shape\":\"round\","
               "\"touch\":false,\"color\":\"rgb565\",\"classes\":\"round,regular,wide,landscape\"},"

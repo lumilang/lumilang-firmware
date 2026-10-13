@@ -796,8 +796,9 @@ static void health_append(char *out, size_t n, size_t *at, const char *fmt, ...)
     }
 }
 
-/* The identity's state, never a secret; absent in an image without the capability. @req SEC-10 */
+/* The identity's state and id, never a secret; absent in an image without the capability. @req SEC-10 */
 __attribute__((weak)) const char *cap_ident_state_name(void);
+__attribute__((weak)) esp_err_t cap_ident_id(char out[33]);   // namecheck: ok the capability's own function
 
 bool ctrl_health(char *out, size_t n)
 {
@@ -1687,6 +1688,17 @@ static void inject(stroke_kind_t k, int x, int y, int x1, int y1, int ms, int ho
     }
 }
 
+/* ALIVE's answer carries the ident id, so two panels answering under one name are two answers. @req DEV-35 */
+static void answer_alive(void)
+{
+    char key_id[33];
+    if (cap_ident_id && cap_ident_id(key_id) == ESP_OK) {
+        reply("@@HERE {\"ident\":\"%s\"}\n", key_id);
+    } else {
+        reply("@@HERE\n");
+    }
+}
+
 /* ALIVE/@@HERE: a bare, hardcoded connectivity echo, no plugin required -
  * was PING/@@PONG until it collided with a composed plugin's own real
  * "PING <ip>" verb and shadowed it permanently. @req LAB-16,
@@ -1718,7 +1730,7 @@ static void handle_line(char *line)
     }
 
     if (strncmp(line, "ALIVE", 5) == 0) {
-        reply("@@HERE\n");
+        answer_alive();
     } else if (sscanf(line, "TAP %d %d", &x, &y) == 2) {
         inject(STROKE_TAP, x, y, 0, 0, 0, 0);
     } else if (sscanf(line, "DOWN %d %d", &x, &y) == 2) {
