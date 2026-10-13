@@ -324,6 +324,33 @@ def press_track(n):
                 kind="col")
 
 
+def scene3d_plan(count):
+    """NeonPlan's overview in miniature: `count` solids and faces on a 14 x 10 floor plan, a third shaded walls
+    (cuboids), the rest floor tiles and wall panels (faces), at most 1000 to a scene and the scenes stacked as
+    NeonPlan's floors are, under its camera. A yaw step turns every scene: a drag's patch, sort, seams and repaint."""
+    cells = -(-count // 3)
+    side = max(1, math.ceil(math.sqrt(cells)))
+    width, depth = 14 / side, 10 / side
+    items = []
+    for cell in range(cells):
+        left, near = (cell % side) * width, (cell // side) * depth
+        wall = {"type": "cuboid", "class": "wa", "position": [round(left + width / 2, 3), round(near + 0.05 * depth, 3), 0],
+                "size": [round(width * 0.9, 3), round(depth * 0.1, 3), round(depth * 0.8, 3)]}
+        x, y, x2, y2, mid = (round(value, 3) for value in (left, near, left + width, near + depth, near + depth / 2))
+        items += [wall,
+                  {"type": "face", "class": "fl", "points": [[x, y, 0], [x2, y, 0], [x2, y2, 0], [x, y2, 0]]},
+                  {"type": "face", "class": "pn", "points": [[x, mid, 0], [x, mid, round(depth / 2, 3)],
+                                                             [x, y2, round(depth / 2, 3)], [x, y2, 0]]}]
+    items = items[:count]
+    camera = {"angle": {"expr": "yaw + 34.38"}, "pitch": 41.3, "scale": [3.41, 5.12], "at": [50, 50],
+              "position": [-6.8, -4.6, -3.44], "levels": [-0.18, 0.18, 0.45, 0.72]}
+    scenes = [shapes(items[first:first + 1000], camera=camera, id=f"scene{first // 1000}")
+              for first in range(0, count, 1000)]
+    ramp = {f"wa{step}": {"fill_color": colour}
+            for step, colour in enumerate(("#324b7d", "#3b5893", "#4263a5", "#486cb4", "#4c72be"))}
+    return {"root": page(scenes), "classes": {**CLASSES, **ramp, "fl": {"fill_color": "#d8e4ec"}, "pn": {"fill_color": "#3b62b1"}}}
+
+
 SHAPE_SIZES = (64, 256, 1024)
 WIDGET_SIZES = (16, 64, 128)
 # name: (builder, sizes, state(n), touching patch, unrelated patch, where the pattern lives in real documents)
@@ -374,6 +401,8 @@ PATTERNS = {
     "press_track": (press_track, (16, 64, 256), lambda n: {"hr": -1, "down": 0, "jx": 0, "jy": 0, "past": 0},
                     {"hr": 8, "down": 1, "jx": 45, "jy": -20, "past": 1},
                     "ha_widgets_history 16 bars scrubbed by `hour`; lumilang/examples/press_track"),
+    "scene3d_plan": (scene3d_plan, (100, 1000, 3000), lambda count: {"yaw": 30}, {"yaw": 31},
+                     "neonplan_spike-3d overview 1166 solids and faces in 3 stacked scenes; turntable_house_3d 80"),
     "labels": (labels, WIDGET_SIZES, lambda n: {f"t{k}": k for k in range(n)}, {"t0": 99},
                "heatpump 25 bound labels, diorama_house 23, voxel_house 21, turntable_house 21, ha_widgets_weather 11"),
 }

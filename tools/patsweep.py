@@ -6,7 +6,7 @@
 
 The empirical half of `@cost` (tools/loopscan.py). One patbench pattern (tools/patbench.py list) is
 generated at 5-7 sizes, doubling, and one event is run under callgrind, collecting only inside its
-symbol (build ph_build, patch ph_patch, frame ph_steady, drag drag_frame). Per function: inclusive
+symbol (build ph_build, patch ph_patch, frame ph_steady, drag drag_frame, step ph_patch and ph_settle). Per function: inclusive
 Ir and call count at each size, and the log-log slope of each against n over the sizes left after
 dropping the K smallest (fixed overhead). Slope ~1 is linear, ~2 quadratic.
 
@@ -42,8 +42,10 @@ sys.path.insert(0, str(ROOT / "tools"))
 import loopscan  # noqa: E402
 import patbench as pb  # noqa: E402
 
-EVENTS = {"build": "ph_build", "patch": "ph_patch", "frame": "ph_steady", "drag": "drag_frame"}
-SAME = {"build": {"build", "document"}, "patch": {"patch"}, "frame": {"frame", "draw"}, "drag": {"drag", "frame"}}
+EVENTS = {"build": "ph_build", "patch": "ph_patch", "frame": "ph_steady", "drag": "drag_frame",
+          "step": "ph_patch,ph_settle"}   # step: a patch and the frames after it (a 3D drag step's repaint)
+SAME = {"build": {"build", "document"}, "patch": {"patch"}, "frame": {"frame", "draw"}, "drag": {"drag", "frame"},
+        "step": {"patch", "update", "frame", "draw", "drag"}}
 DRAG = "120,160,360,160,8"
 FRAMES = 4
 
@@ -63,7 +65,7 @@ def native(tree, event, exe=None):
     that build compiles out (__WASMSIM__), so it takes a harness tier-2 build."""
     if exe:
         return Path(exe)
-    if event == "drag":
+    if event in ("drag", "step"):
         t2 = sorted((Path(tree) / "plugin" / "host" / "build" / "t2").glob("*/render"))
         if not t2:
             sys.exit("patsweep: a drag sweep needs a tier-2 render: `python3 plugin/host/harness.py render "
@@ -75,8 +77,8 @@ def native(tree, event, exe=None):
     return exe
 
 
-def argv_for(event, doc, st, touch):
-    a = ["--size", pb.SIZE, "--dpi", "150", "--partial", "--no-tree", "--doc", str(doc), "--state", json.dumps(st)]
+def argv_for(event, doc, st, touch, size=None, extra=()):
+    a = [*extra, "--size", size or pb.SIZE, "--dpi", "150", "--partial", "--no-tree", "--doc", str(doc), "--state", json.dumps(st)]
     if event == "drag":
         return a + ["--board-loop", "--redraw", "--drag-xy", DRAG]
     return a + ["--again-state", json.dumps(touch), "--phases", str(FRAMES)]
@@ -85,7 +87,7 @@ def argv_for(event, doc, st, touch):
 def callgrind(exe, event, argv, tmp):
     out = Path(tmp) / "cg.out"
     out.unlink(missing_ok=True)
-    r = subprocess.run(["valgrind", "--tool=callgrind", f"--toggle-collect={EVENTS[event]}*",
+    r = subprocess.run(["valgrind", "--tool=callgrind", *(f"--toggle-collect={symbol}*" for symbol in EVENTS[event].split(",")),
                         f"--callgrind-out-file={out}", str(exe), *argv],
                        capture_output=True, text=True, env={**os.environ, "LUMILANG_THEME": "hearth-dark"})
     if re.search(r"\brefus", r.stdout + r.stderr):
@@ -134,8 +136,9 @@ def short(fn):
 def fold(incl, calls, edges, event):
     """Merge a function's clones and recursion levels (max Ir, summed calls) and drop what is outside the
     event: its symbol, everything above it (their figures repeat its own) and unnamed addresses."""
-    top = max((v for f, v in incl.items() if short(f) == EVENTS[event]), default=0)
-    keep = lambda f: not f.startswith("0x") and short(f) != EVENTS[event] and incl.get(f, 0) < top  # noqa: E731
+    symbols = EVENTS[event].split(",")
+    top = sum(max((cost for function, cost in incl.items() if short(function) == symbol), default=0) for symbol in symbols)
+    keep = lambda f: not f.startswith("0x") and short(f) not in symbols and incl.get(f, 0) < top  # noqa: E731
     i2, c2, e2 = defaultdict(int), defaultdict(int), defaultdict(int)
     for f, v in incl.items():
         if keep(f):
@@ -171,7 +174,7 @@ def slope(ns, ys):
     return sum((p[0] - mx) * (p[1] - my) for p in pts) / den if den else None
 
 
-def sweep(pattern, event, sizes, tree=ROOT, log=print, exe=None):
+def sweep(pattern, event, sizes, tree=ROOT, log=print, exe=None, size=None, extra=()):
     exe = native(tree, event, exe)
     runs = []
     with tempfile.TemporaryDirectory(prefix="patsweep-") as tmp:
@@ -182,7 +185,7 @@ def sweep(pattern, event, sizes, tree=ROOT, log=print, exe=None):
             body.update(d if "root" in d else {"root": d}, id=body["id"])
             doc.write_text(json.dumps(body))
             st, touch, _ = pb.states_of(pattern, n)
-            got = callgrind(exe, event, argv_for(event, doc, st, touch), tmp)
+            got = callgrind(exe, event, argv_for(event, doc, st, touch, size, extra), tmp)
             if got is None:                 # past what the renderer builds: the sweep ends at the size before
                 log(f"  {pattern}@{n}: refused by the renderer; the sweep stops here", file=sys.stderr)
                 break
@@ -255,6 +258,9 @@ def args(argv):
     ap.add_argument("--tree", default=str(ROOT), help="measure the native binary built in this checkout")
     ap.add_argument("--exe", help="the render binary (default: the tree's wasmsim native build; a drag, a tier-2 one)")
     ap.add_argument("--json", help="write the analysis here")
+    ap.add_argument("--size", help=f"the display, WxH (default {pb.SIZE})")
+    ap.add_argument("--render-arg", action="append", default=[], help="passed to the render first, e.g. "
+                    "--render-arg=--scene-moving --render-arg=2 (repeatable)")
     a = ap.parse_args(argv)
     a.sizes = [int(s) for s in a.sizes.split(",")] if a.sizes else default_sizes(a.pattern)
     if len(a.sizes) < 4:
@@ -267,7 +273,7 @@ def main(argv=None):
     fns = loopscan.scan(loopscan.default_files())
     declared = {n: (r["declared"], (re.search(r"\bper\s+(\w+)", r["cost"]) or [None, None])[1])
                 for n, r in fns.items() if r["declared"] is not None}
-    runs = sweep(a.pattern, a.event, a.sizes, a.tree, exe=a.exe)
+    runs = sweep(a.pattern, a.event, a.sizes, a.tree, exe=a.exe, size=a.size, extra=a.render_arg)
     if len(runs) < 4:
         sys.exit(f"patsweep: only {len(runs)} sizes measured; a slope needs 4")
     sizes = [r[0] for r in runs]
@@ -290,7 +296,7 @@ def fmt_row(r):
 
 
 def report(a, sizes, rows, hidden, memo, always):
-    print(f"{a.pattern} / {a.event}, n = {sizes} (fit over n >= {sizes[min(a.drop, len(sizes) - 3)]}) [meas, host x86-64 Ir]")
+    print(f"{a.pattern} / {a.event} at {a.size or pb.SIZE}, n = {sizes} (fit over n >= {sizes[min(a.drop, len(sizes) - 3)]}) [meas, host x86-64 Ir]")
     print(f"{'function':34} {'slope':>6} {'Ir@nmax':>13} {'share':>6} {'calls':>9} {'c.slope':>7} @cost")
     lin = [r for r in rows if (r["slope"] or 0) < a.min_slope]
     rows = ([r for r in rows if (r["slope"] or 0) >= a.min_slope or r["fn"] in always]
