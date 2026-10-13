@@ -12,6 +12,7 @@
 
 #include "driver/gpio.h"
 #include "driver/i2c_master.h"
+#include "esp_check.h"
 #include "esp_heap_caps.h"
 #include "esp_lcd_panel_io.h"
 #include "esp_lcd_panel_ops.h"
@@ -1096,12 +1097,39 @@ static void window_and_invert(const panel_config_t *c)
     }
 }
 
-/* The SPI and i80 controllers this image drives. @req HW-64 */
+/* The SPI and i80 controllers this image drives (components/board_io/test reads this table). @req HW-64 @req HW-65 */
 static const board_io_panel_driver_t PANEL_DRIVERS[] = {
     {BOARD_IO_PANEL_ILI9341, board_io_create_ili9341},
     {BOARD_IO_PANEL_ILI9488, board_io_create_ili9488},
     {BOARD_IO_PANEL_GC9A01, board_io_create_gc9a01},   /* @req HW-32 */
+    {BOARD_IO_PANEL_ST7789, board_io_create_st7789},
+    {BOARD_IO_PANEL_ST7796, board_io_create_st7796},
 };
+#define PANEL_DRIVER_COUNT ((int) (sizeof PANEL_DRIVERS / sizeof PANEL_DRIVERS[0]))
+
+/* The family start_panel_driver() constructs, chosen before the bus is opened. */
+static board_io_panel_kind_t s_kind;
+
+/* @req HW-65. A controller with no driver here is refused, said, before its bus opens; one the
+ * corpus has always sent the ILI9341 init keeps it, and says so. */
+static esp_err_t choose_driver(const panel_config_t *c)
+{
+    board_io_panel_kind_t carried[PANEL_DRIVER_COUNT];
+    for (int entry = 0; entry < PANEL_DRIVER_COUNT; entry++) {
+        carried[entry] = PANEL_DRIVERS[entry].kind;
+    }
+    board_io_lcd_choice_t choice = board_io_lcd_choice(c->controller, carried, PANEL_DRIVER_COUNT, &s_kind);
+    if (choice == BOARD_IO_LCD_REFUSED) {
+        ESP_LOGE(TAG, "no driver here for controller \"%s\" - refused rather than sent another "
+                      "controller's init; a setup line naming a supported one replaces it", c->controller);
+        return ESP_ERR_NOT_SUPPORTED;
+    }
+    if (choice == BOARD_IO_LCD_FALLTHROUGH) {
+        ESP_LOGW(TAG, "controller \"%s\" has no driver of its own here: driven with the ILI9341 init, "
+                      "as before", c->controller);
+    }
+    return ESP_OK;
+}
 
 static void start_panel_driver(const panel_config_t *c,
                                esp_lcd_panel_io_handle_t io, int span)
@@ -1128,12 +1156,7 @@ static void start_panel_driver(const panel_config_t *c,
             .bgr = c->bgr,
             .buffer_pixels = (size_t) span * draw_buffer_lines(c, span),
         };
-        /* 9488 first, then GC9A01; every other controller gets the ILI9341's init. */
-        board_io_panel_kind_t kind = strstr(c->controller, "9488")       ? BOARD_IO_PANEL_ILI9488
-                                     : strcasestr(c->controller, "GC9A01") ? BOARD_IO_PANEL_GC9A01
-                                                                          : BOARD_IO_PANEL_ILI9341;
-        ESP_ERROR_CHECK(board_io_panel_driver(PANEL_DRIVERS, sizeof PANEL_DRIVERS / sizeof PANEL_DRIVERS[0], kind)
-                            ->create(&args, &s_panel));
+        ESP_ERROR_CHECK(board_io_panel_driver(PANEL_DRIVERS, PANEL_DRIVER_COUNT, s_kind)->create(&args, &s_panel));
     }
 }
 
@@ -1465,6 +1488,26 @@ static void orient_panel(const panel_config_t *c)
     }
 }
 
+/* An SPI, QSPI or i80 panel: its driver chosen (HW-65), its bus, its controller's init. */
+static esp_err_t start_lcd(const panel_config_t *c, int span)
+{
+    if (!controller_is_epd(c)) {
+        ESP_RETURN_ON_ERROR(choose_driver(c), TAG, "the controller");
+    }
+    esp_lcd_panel_io_handle_t io = NULL;
+    ESP_ERROR_CHECK(open_bus(c, &io));
+    /* Kept for the transfer-done callback, which cannot be registered
+     * until LVGL has a display to be told about. @req HW-13 */
+    s_io = io;
+
+    start_panel_driver(c, io, span);
+    ESP_ERROR_CHECK(esp_lcd_panel_reset(s_panel));
+    ESP_ERROR_CHECK(esp_lcd_panel_init(s_panel));
+    window_and_invert(c);
+    ESP_ERROR_CHECK(esp_lcd_panel_disp_on_off(s_panel, true));
+    return ESP_OK;
+}
+
 esp_err_t panel_display_start(const panel_config_t *c)
 {
     s_cfg = *c;
@@ -1552,17 +1595,7 @@ esp_err_t panel_display_start(const panel_config_t *c)
         return ESP_ERR_NOT_SUPPORTED;
 #endif
     } else {
-        esp_lcd_panel_io_handle_t io = NULL;
-        ESP_ERROR_CHECK(open_bus(c, &io));
-        /* Kept for the transfer-done callback, which cannot be registered
-         * until LVGL has a display to be told about. @req HW-13 */
-        s_io = io;
-
-        start_panel_driver(c, io, span);
-        ESP_ERROR_CHECK(esp_lcd_panel_reset(s_panel));
-        ESP_ERROR_CHECK(esp_lcd_panel_init(s_panel));
-        window_and_invert(c);
-        ESP_ERROR_CHECK(esp_lcd_panel_disp_on_off(s_panel, true));
+        ESP_RETURN_ON_ERROR(start_lcd(c, span), TAG, "the panel");
     }
 
     orient_panel(c);

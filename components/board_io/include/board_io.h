@@ -26,6 +26,19 @@ board_io_panel_kind_t board_io_panel_kind(const char *controller);
 /* Lower-case family name ("st7789"), "unknown" for UNKNOWN. */
 const char *board_io_panel_name(board_io_panel_kind_t kind);
 
+/* What an SPI or i80 panel image does with a board's controller. */
+typedef enum {
+    BOARD_IO_LCD_OWN,          /* the image carries this family's driver */
+    BOARD_IO_LCD_FALLTHROUGH,  /* driven with the ILI9341 init, as every unmatched SPI/i80 board was before HW-65 */
+    BOARD_IO_LCD_REFUSED,      /* a name no board file or corpus entry uses: refused, never guessed */
+} board_io_lcd_choice_t;
+
+/* The choice for `controller` given the families an image carries; `*kind` is the family to
+ * construct (ILI9341 on a fallthrough, UNKNOWN when refused). A string naming several families
+ * (a board that detects its panel at runtime) falls through until a read ID can choose. @req HW-65 */
+board_io_lcd_choice_t board_io_lcd_choice(const char *controller, const board_io_panel_kind_t *carried, int count,
+                                          board_io_panel_kind_t *kind);
+
 /* A touch controller family. FT5x06 covers FT6x36, FT3267 and FT3168. */
 typedef enum {
     BOARD_IO_TOUCH_UNKNOWN = 0,

@@ -47,6 +47,64 @@ board_io_panel_kind_t board_io_panel_kind(const char *controller)
     return BOARD_IO_PANEL_UNKNOWN;
 }
 
+/* Controllers SPI/i80 corpus boards name that no driver here matches, which the panel image has
+ * always sent the ILI9341 init (boards/reference, 2026-10-12): kept, said, never extended silently. */
+static const char *const ILI9341_FALLTHROUGH[] = {
+    "ST7735", "GC9107", "ILI9481", "ILI9486", "HX8357", "NV3041A", "RM67162", "JD9613",
+    "SH1107", "RM68140", "SSD1351", "SSD1963", "RM68120", "EPD", "unknown",
+};
+
+static bool names_several(const char *controller)
+{
+    board_io_panel_kind_t first = BOARD_IO_PANEL_UNKNOWN;
+    for (size_t entry = 0; entry < sizeof PANEL_NUMBERS / sizeof PANEL_NUMBERS[0]; entry++) {
+        if (contains(controller, PANEL_NUMBERS[entry].number)) {
+            if (first != BOARD_IO_PANEL_UNKNOWN && first != PANEL_NUMBERS[entry].kind) {
+                return true;
+            }
+            first = PANEL_NUMBERS[entry].kind;
+        }
+    }
+    return false;
+}
+
+static bool blank(const char *text)
+{
+    for (; *text; text++) {
+        if (*text != ' ' && *text != '\t') {
+            return false;
+        }
+    }
+    return true;
+}
+
+board_io_lcd_choice_t board_io_lcd_choice(const char *controller, const board_io_panel_kind_t *carried, int count,
+                                          board_io_panel_kind_t *kind)
+{
+    const char *name = controller ? controller : "";
+    *kind = BOARD_IO_PANEL_ILI9341;
+    if (names_several(name)) {
+        return BOARD_IO_LCD_FALLTHROUGH;
+    }
+    board_io_panel_kind_t named = board_io_panel_kind(name);
+    for (int entry = 0; named != BOARD_IO_PANEL_UNKNOWN && entry < count; entry++) {
+        if (carried[entry] == named) {
+            *kind = named;
+            return BOARD_IO_LCD_OWN;
+        }
+    }
+    if (blank(name)) {
+        return BOARD_IO_LCD_FALLTHROUGH;
+    }
+    for (size_t entry = 0; entry < sizeof ILI9341_FALLTHROUGH / sizeof ILI9341_FALLTHROUGH[0]; entry++) {
+        if (contains(name, ILI9341_FALLTHROUGH[entry])) {
+            return BOARD_IO_LCD_FALLTHROUGH;
+        }
+    }
+    *kind = BOARD_IO_PANEL_UNKNOWN;
+    return BOARD_IO_LCD_REFUSED;
+}
+
 const char *board_io_panel_name(board_io_panel_kind_t kind)
 {
     return kind > 0 && kind < BOARD_IO_PANEL_KIND_COUNT ? PANEL_NAMES[kind] : PANEL_NAMES[0];

@@ -8,8 +8,12 @@ Compiles board_io_select.c with a small driver and asks it what each board's
 controller and touch controller name. Owned boards are held to the family
 their driver is (a rename that moves one fails here); every corpus entry is
 classified so the counts are printed, and the chip id table is checked
-against the buffer the probe reads it into. Exits 1 on a failure.
+against the buffer the probe reads it into. HW-65: with the drivers
+panel_display.c's PANEL_DRIVERS table carries, no SPI/i80 corpus entry is
+refused, ST7789 and ST7796 get their own driver, and a name nobody uses is
+refused. Exits 1 on a failure.
 """
+import re
 import subprocess
 import sys
 import tempfile
@@ -38,6 +42,11 @@ SPELLINGS = {
     "ST7789 / ILI9341 runtime auto-detected": "st7789", "SSD1683:bwy": "ssd1683",
     "": "unknown", "ST7735": "unknown", "JD9365": "unknown",
 }
+
+# What the panel image does with names a board might give (HW-65).
+CHOICES = {"XYZ9999": ("refused", "unknown"), "ST7789V": ("own", "st7789"), "ST7796S": ("own", "st7796"),
+           "ILI9342C": ("own", "ili9341"), "": ("fallthrough", "ili9341"),
+           "['ST7789', 'ILI9341']": ("fallthrough", "ili9341"), "ST7735S": ("fallthrough", "ili9341")}
 
 DRIVER = r"""
 #include <stdio.h>
@@ -72,8 +81,24 @@ int main(int count, char **words)
         printf("%d\n", board_io_touch_scale((uint16_t) atoi(words[2]), atoi(words[3]), atoi(words[4])));
         return 0;
     }
+    board_io_panel_kind_t carried[16];
+    int carried_count = 0;
+    for (int word = 2; count > 1 && !strcmp(words[1], "choose") && word < count && carried_count < 16; word++) {
+        for (int kind = 0; kind < BOARD_IO_PANEL_KIND_COUNT; kind++) {
+            if (!strcmp(words[word], board_io_panel_name((board_io_panel_kind_t) kind))) {
+                carried[carried_count++] = (board_io_panel_kind_t) kind;
+            }
+        }
+    }
     while (fgets(line, sizeof line, stdin)) {
         line[strcspn(line, "\n")] = 0;
+        if (count > 1 && !strcmp(words[1], "choose")) {
+            board_io_panel_kind_t kind;
+            static const char *const CHOICES[] = {"own", "fallthrough", "refused"};
+            board_io_lcd_choice_t choice = board_io_lcd_choice(line, carried, carried_count, &kind);
+            printf("%s\t%s\n", CHOICES[choice], board_io_panel_name(kind));
+            continue;
+        }
         printf("%s\t%s\n", board_io_panel_name(board_io_panel_kind(line)),
                board_io_touch_name(board_io_touch_kind(line)));
     }
@@ -98,11 +123,22 @@ def build(directory):
     return program
 
 
-def classify(program, names):
-    """{name: (panel family, touch family)}."""
-    answer = subprocess.run([str(program)], input="".join(f"{name}\n" for name in names),
+def classify(program, names, *mode):
+    """{name: (panel family, touch family)}, or with `mode` ("choose", carried...) {name: (choice, family)}."""
+    answer = subprocess.run([str(program), *mode], input="".join(f"{name}\n" for name in names),
                             capture_output=True, text=True, check=True).stdout.splitlines()
     return {name: tuple(line.split("\t")) for name, line in zip(names, answer)}
+
+
+def panel_carried():
+    """The families panel_display.c's PANEL_DRIVERS table names, read from the source."""
+    text = (ROOT / "panel" / "main" / "panel_display.c").read_text()
+    table = text.split("PANEL_DRIVERS[] = {", 1)[1].split("};", 1)[0]
+    return [kind.lower() for kind in re.findall(r"\{BOARD_IO_PANEL_(\w+),", table)]
+
+
+def choose(program, carried, names):
+    return classify(program, names, "choose", *carried)
 
 
 def owned_boards():
@@ -142,6 +178,28 @@ def check_corpus(program):
         counts[corpus_families[name][0]] = counts.get(corpus_families[name][0], 0) + 1
     print("corpus panel families:", ", ".join(f"{k} {v}" for k, v in sorted(counts.items(), key=lambda kv: -kv[1])))
     return corpus
+
+
+def check_choice(program, boards, families, corpus):
+    """HW-65: no SPI/i80 corpus entry refused, owned boards on their own driver, a name nobody uses refused."""
+    carried = panel_carried()
+    check({"ili9341", "st7789", "st7796"} <= set(carried),
+          f"the panel carries {carried}")
+    lcd = [entry for entry in corpus if (entry.get("panel") or {}).get("bus") in ("spi", "i80")]
+    lcd_names = [str(entry["panel"].get("controller") or "") for entry in lcd]
+    choices = choose(program, carried, lcd_names + list(CHOICES))
+    for entry, name in zip(lcd, lcd_names):
+        check(choices[name][0] != "refused", f"corpus {entry['id']}: {name!r} would be refused")
+    for name, want in CHOICES.items():
+        check(choices[name] == want, f"{name!r} chose {choices[name]}, expected {want}")
+    fallthrough = sum(1 for name in lcd_names if choices[name][0] == "fallthrough")
+    print(f"spi/i80 corpus entries: {len(lcd)}, {fallthrough} still on the ILI9341 fallthrough")
+    for board in boards:
+        panel = board.get("panel") or {}
+        if panel.get("interface") in ("spi", "i80") and families[str(panel.get("controller"))][0] not in (
+                "ssd1683", "uc8179"):
+            got = choose(program, carried, [str(panel["controller"])])[str(panel["controller"])]
+            check(got == ("own", OWNED_PANEL[board["id"]]), f"{board['id']} chose {got}")
 
 
 def check_ids(program):
@@ -192,8 +250,9 @@ def main():
     with tempfile.TemporaryDirectory() as directory:
         program = build(directory)
         boards = list(owned_boards())
-        check_owned(program, boards)
-        check_corpus(program)
+        families = check_owned(program, boards)
+        corpus = check_corpus(program)
+        check_choice(program, boards, families, corpus)
         check_ids(program)
         check_tries(program)
         check_range(program)
