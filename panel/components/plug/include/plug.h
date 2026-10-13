@@ -8,12 +8,12 @@
  * capability by name and version, and the composer either satisfies that at
  * build time or refuses the build.
  *
- * Seven entry points, deliberately (five until @req PLG-50 added `reload`,
- * six until @req PLG-92 added `event_value`).
+ * Eight entry points, deliberately (`reload` @req PLG-50, `event_value`
+ * @req PLG-92, `event_text` @req UI-106 came later).
  * PLUG_API_ENTRY_POINTS below is asserted against the struct by
  * plugin/test/test_boundaries.py, so a seventh costs an edit to a test's
  * expected number: the integration surface can still grow, but only by
- * someone saying out loud in a diff that it is growing. That is the
+ * someone saying in a diff that it is growing. That is the
  * difference between an architecture and an intention.
  *
  * There are no plugin names in this file, and none anywhere else in the core.
@@ -28,7 +28,7 @@
 
 #include "esp_err.h"
 
-#define PLUG_API_ENTRY_POINTS 7
+#define PLUG_API_ENTRY_POINTS 8
 
 typedef struct {
     /* Once, at boot, after every capability the manifest asked for has been
@@ -59,6 +59,11 @@ typedef struct {
      * it moves - through the document it composes. `from` names what
      * moved: the node's id, or the state key a drag wrote. @req PLG-92 */
     void (*event_value)(const char *verb, const char *from, double value);
+
+    /* `event`, plus the text a field submitted (UTF-8, at most 64 characters); `secret` for a password or
+     * PIN: the plugin sends it where the document's verb says and never logs, keeps or echoes it. Optional:
+     * without it the verb arrives alone and the text is dropped, said on the console. @req UI-106 */
+    void (*event_text)(const char *verb, const char *from, const char *text, bool secret);
 
     /* Teardown, when the plugin's view is replaced. Present so a plugin that
      * holds a socket has somewhere to close it. */
@@ -179,6 +184,8 @@ void plug_dispatch(const char *verb);
 /* The same routing, to `event_value`, else to `event` with the verb alone:
  * the renderer reports a valued gesture only here. @req PLG-92 */
 void plug_dispatch_value(const char *verb, const char *from, double value);
+/* The same routing, to `event_text`, else to `event` with the verb alone. @req UI-106 */
+void plug_dispatch_text(const char *verb, const char *from, const char *text, bool secret);
 
 /* ---------------------------------------------------------------- rendering
  *

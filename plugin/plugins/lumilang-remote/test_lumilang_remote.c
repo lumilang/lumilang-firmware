@@ -478,6 +478,17 @@ static void stamps(void)
     hp_check(strstr(last(), "\"o\":") == NULL, "any other emit carries neither");
 }
 
+/* @req UI-106: a field's text goes up as a JSON string, escaped, UTF-8 kept; a secret the same, once. */
+static void field_texts(void)
+{
+    const plug_entry_t *remote = plug_find("lumilang-remote");
+    remote->api->event_text("wifi.ssid", "ssid", "Caf\xc3\xa9 \"5\"\\", false);
+    hp_eq_str(last(), "{\"doc\":\"page\",\"v\":\"wifi.ssid\",\"from\":\"ssid\",\"value\":\"Caf\xc3\xa9 \\\"5\\\"\\\\\"}",
+              "a field's text is a quoted, escaped value");
+    remote->api->event_text("door.code", "code", "0420", true);
+    hp_check(strstr(last(), "\"value\":\"0420\"") != NULL, "a pin keeps its leading zero");
+}
+
 int main(void)
 {
     fake_reset_all();
@@ -522,6 +533,8 @@ int main(void)
     hp_emit("tap.l");
     hp_eq_str(fake_mqtt_last_publish_topic(), "disp/host-test/up/lumilang/emit", "an emit goes up");
     hp_eq_str(last(), "{\"doc\":\"page\",\"v\":\"tap.l\"}", "naming the document and the verb");
+
+    field_texts();
 
     hp_refuse_next_render();
     fake_mqtt_deliver(TOPIC("doc"), NEXT);

@@ -204,7 +204,9 @@ typedef enum {
     /* lv_obj_set_state() fires it when the state moved; a `while` look listens. */
     LV_EVENT_STATE_CHANGED,
     /* A press asks whether a point is on the object (lumilang_hit.inc); lv_mock_hit_test() sends it. */
-    LV_EVENT_HIT_TEST
+    LV_EVENT_HIT_TEST,
+    /* A text field's enter (lumilang_input.inc): it sends it to itself. */
+    LV_EVENT_READY
 } lv_event_code_t;
 
 lv_event_code_t lv_event_get_code(lv_event_t *e);
@@ -662,7 +664,8 @@ static inline int32_t lv_obj_get_scroll_top(lv_obj_t *o) { (void) o; return 0; }
 static inline lv_group_t *lv_obj_get_group(const lv_obj_t *o) { (void) o; return NULL; }
 static inline int32_t lv_slider_get_min_value(const lv_obj_t *o) { (void) o; return 0; }
 static inline int32_t lv_slider_get_max_value(const lv_obj_t *o) { (void) o; return 0; }
-static inline void lv_obj_send_event(lv_obj_t *o, int code, void *p) { (void) o; (void) code; (void) p; }
+/* A no-op but for a text field's enter (LV_EVENT_READY, lumilang_input.inc), which runs its handlers. */
+void lv_obj_send_event(lv_obj_t *object, int code, void *parameter);
 static inline void lv_style_init(lv_style_t *s) { (void) s; }
 void lv_obj_report_style_change(lv_style_t *style);
 static inline void lv_style_set_outline_width(lv_style_t *s, int32_t v) { (void) s; (void) v; }
@@ -674,7 +677,8 @@ static inline void lv_obj_add_style(lv_obj_t *o, lv_style_t *s, uint32_t sel) { 
 /* A flow dot is one filled circle - the three fields lumilang.c sets. */
 #define LV_RADIUS_CIRCLE 0x7FFF
 /* A `shapes` box sets the border and gradient too (UI-59). */
-typedef enum { LV_BORDER_SIDE_NONE = 0, LV_BORDER_SIDE_FULL = 0x0F } lv_border_side_t;
+typedef enum { LV_BORDER_SIDE_NONE = 0, LV_BORDER_SIDE_TOP = 0x02, LV_BORDER_SIDE_FULL = 0x0F } lv_border_side_t;
+void lv_obj_set_style_border_side(lv_obj_t *object, lv_border_side_t side, lv_style_selector_t selector);
 typedef struct { lv_color_t color; lv_opa_t opa; uint8_t frac; } lv_grad_stop_t;
 typedef struct { lv_grad_stop_t stops[2]; lv_grad_dir_t dir; } lv_grad_dsc_t;
 typedef struct {
@@ -683,6 +687,12 @@ typedef struct {
 } lv_draw_rect_dsc_t;
 void lv_draw_rect_dsc_init(lv_draw_rect_dsc_t *d);
 void lv_draw_rect(lv_layer_t *layer, const lv_draw_rect_dsc_t *d, const lv_area_t *a);
+/* A text field and the keyboard draw their own text (lumilang_input.inc, UI-106). */
+typedef struct { const char *text; const lv_font_t *font; lv_color_t color; lv_text_align_t align; } lv_draw_label_dsc_t;
+void lv_draw_label_dsc_init(lv_draw_label_dsc_t *descriptor);
+void lv_draw_label(lv_layer_t *layer, const lv_draw_label_dsc_t *descriptor, const lv_area_t *area);
+void lv_obj_delete_async(lv_obj_t *object);
+lv_color_t lv_obj_get_style_text_color(const lv_obj_t *object, lv_style_selector_t selector);
 typedef struct { lv_point_precise_t p[3]; lv_color_t color; lv_opa_t opa; } lv_draw_triangle_dsc_t;
 void lv_draw_triangle_dsc_init(lv_draw_triangle_dsc_t *d);
 void lv_draw_triangle(lv_layer_t *layer, const lv_draw_triangle_dsc_t *d);

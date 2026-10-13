@@ -1015,10 +1015,10 @@ __attribute__((weak)) const char *cap_i2c_error_name(int32_t code);
 __attribute__((weak)) const char *cap_uart_error_name(int32_t code);
 
 /* The LumiLang features, and `i2c`/`uart` where the image carries the capability and the board lends one.
- * 120 bytes: cap_control.h's CAP_CONTROL_CAPS_MAX. @req DEV-18 @req HW-58 */
+ * At most cap_control.h's CAP_CONTROL_CAPS_MAX, 144 with `python`. @req DEV-18 @req HW-58 */
 const char *ctrl_caps(void)
 {
-    static char caps[121];
+    static char caps[145];
     const char *lumilang = lumilang_capabilities();
     bool i2c = cap_i2c_error_name && panel_ports_count && panel_ports_count('i') > 0;
     bool uart = cap_uart_error_name && panel_ports_count && panel_ports_count('u') > 0;

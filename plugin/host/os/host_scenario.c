@@ -196,16 +196,31 @@ static int deliver_key(cJSON *run, const char *which, int32_t hold, int32_t afte
     return 0;
 }
 
+/* A key of the on-screen keyboard, which draws its keys and has no widget each: its area by the name the tree
+ * dump gives it, `sys_kb.q`. @req UI-106 */
+static bool keyboard_key_area(const char *id, lv_area_t *area)
+{
+    lv_obj_t *sheet = find_target("sys_kb.sheet");
+    char name[32];
+    for (int key = 0, keys = lumilang_keyboard_keys(sheet); key < keys; key++) {
+        if (lumilang_keyboard_key(sheet, key, area, name) && !strcmp(name, id)) {
+            return true;
+        }
+    }
+    return false;
+}
+
 static int deliver_tap(const char *id, int32_t hold, int32_t gap,
                        char *hit, size_t hitn, char *verb, size_t verbn,
                        int32_t *out_x, int32_t *out_y)
 {
     lv_obj_t *t = find_target(id);
-    if (!t) {
+    lv_area_t a;
+    if (t) {
+        lv_obj_get_coords(t, &a);
+    } else if (!keyboard_key_area(id, &a)) {
         return 1;
     }
-    lv_area_t a;
-    lv_obj_get_coords(t, &a);
     int32_t x = (int32_t) ((a.x1 + a.x2) / 2);
     int32_t y = (int32_t) ((a.y1 + a.y2) / 2);
     g_board_pointer.x = x;
@@ -842,7 +857,8 @@ int main(int argc, char **argv)
             }
             pump_ms(after);
         } else if (!strcmp(action, "tap")) {
-            if (target[0] && !find_target(target)) {
+            if (target[0] && deliver_tap(target, hold, after, hit_name, sizeof(hit_name),
+                                         verb_name, sizeof(verb_name), &x, &y)) {
                 fprintf(stderr, "scenario: step %d (%s) taps '%s', which is not "
                                 "on this screen. The tree dump of the step "
                                 "before it says what is.\n",
@@ -850,8 +866,6 @@ int main(int argc, char **argv)
                 rc = 3;
                 break;
             }
-            deliver_tap(target, hold, after, hit_name, sizeof(hit_name),
-                        verb_name, sizeof(verb_name), &x, &y);
             snprintf(target_seen, sizeof(target_seen), "%s", target);
         } else if (!strcmp(action, "drag")) {
             /* A stroke, from a node's centre or from a bare coordinate. The

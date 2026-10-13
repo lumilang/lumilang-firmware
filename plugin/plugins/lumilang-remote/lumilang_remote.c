@@ -664,25 +664,35 @@ static void tick(void)
     cam_tick();
 }
 
+/* `value` is JSON already: a number, or a field's text quoted and escaped. A report the heap has no room for is
+ * dropped and counted, never cut. */
 static void emit(const char *verb, const char *from, const char *value)
 {
-    char v[64], f[40], json[256];
-    cap_control_json_safe(v, sizeof(v), verb);
-    cap_control_json_safe(f, sizeof(f), from ? from : "");
-    int n = snprintf(json, sizeof(json), "{\"doc\":\"%s\",\"v\":\"%s\"", s_id, v);
-    if (value) n += snprintf(json + n, sizeof(json) - n, ",\"from\":\"%s\",\"value\":%s", f, value);
+    char verb_safe[64], from_safe[40];
+    size_t cap = 192 + (value ? strlen(value) : 0);
+    char *json = malloc(cap);
+    if (!json) {
+        s_dropped++;
+        return;
+    }
+    cap_control_json_safe(verb_safe, sizeof(verb_safe), verb);
+    cap_control_json_safe(from_safe, sizeof(from_safe), from ? from : "");
+    int n = snprintf(json, cap, "{\"doc\":\"%s\",\"v\":\"%s\"", s_id, verb_safe);
+    if (value) n += snprintf(json + n, cap - n, ",\"from\":\"%s\",\"value\":%s", from_safe, value);
     char origin = 0;
     unsigned stamp = from ? plug_stamp_emit(from, &origin) : 0;   /* PRO-7: only a shared key's report */
-    if (stamp) n += snprintf(json + n, sizeof(json) - n, ",\"o\":\"%c\",\"n\":%u", origin, stamp);
+    if (stamp) n += snprintf(json + n, cap - n, ",\"o\":\"%c\",\"n\":%u", origin, stamp);
     if (s_dropped) {
-        n += snprintf(json + n, sizeof(json) - n, ",\"dropped\":%u", s_dropped);
+        n += snprintf(json + n, cap - n, ",\"dropped\":%u", s_dropped);
     }
-    snprintf(json + n, sizeof(json) - n, "}");
+    snprintf(json + n, cap - n, "}");
     if (cap_mqtt_publish("lumilang/emit", json, strlen(json), 0, false)) {
         s_dropped = 0;
     } else {
         s_dropped++;
     }
+    memset(json, 0, cap);   /* it may hold a field's secret */
+    free(json);
 }
 
 static void event(const char *verb)
@@ -695,6 +705,30 @@ static void event_value(const char *verb, const char *from, double value)
     char num[24];
     snprintf(num, sizeof(num), "%.6g", value);
     emit(verb, from, num);
+}
+
+/* A field's text as a JSON string, the same report a number makes; a secret one is wiped from the stack after.
+ * @req UI-106 */
+static void event_text(const char *verb, const char *from, const char *text, bool secret)
+{
+    size_t cap = 3 + 6 * strlen(text ? text : "");   /* each byte at most \u00XX, and the quotes */
+    char *quoted = malloc(cap);
+    if (!quoted) {
+        s_dropped++;
+        return;
+    }
+    size_t at = 0;
+    quoted[at++] = '"';
+    for (const unsigned char *byte = (const unsigned char *) (text ? text : ""); *byte; byte++) {
+        if (*byte == '"' || *byte == '\\') quoted[at++] = '\\';
+        if (*byte < 0x20) at += (size_t) snprintf(quoted + at, cap - at, "\\u%04x", *byte);
+        else quoted[at++] = (char) *byte;
+    }
+    quoted[at++] = '"';
+    quoted[at] = '\0';
+    emit(verb, from, quoted);
+    if (secret) memset(quoted, 0, cap);
+    free(quoted);
 }
 
 /* The zone Home Assistant publishes; the panel's own clock does the rest (HA-40). MQTT task. @req HA-40 */
@@ -736,6 +770,7 @@ const plug_api_t lumilang_remote_api = {
     .view        = view,
     .event       = event,
     .event_value = event_value,
+    .event_text = event_text,
     .stop        = stop,
     .tick        = tick,
 };

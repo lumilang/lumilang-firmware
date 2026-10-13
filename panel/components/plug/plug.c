@@ -281,6 +281,17 @@ void plug_dispatch_value(const char *verb, const char *from, double value)
     else if (s_active->api->event) s_active->api->event(verb);
 }
 
+void plug_dispatch_text(const char *verb, const char *from, const char *text, bool secret)
+{
+    if (!s_active || !running(s_active)) return;
+    if (s_active->api->event_text) {
+        s_active->api->event_text(verb, from, text, secret);
+        return;
+    }
+    ESP_LOGW(TAG, "%s takes no text: '%s' from %s arrives without it", s_active->id, verb, from);
+    if (s_active->api->event) s_active->api->event(verb);
+}
+
 /* ---------------------------------------------------------------- rendering
  *
  * plug.c has never heard of LumiLang and still has not: the application hands it

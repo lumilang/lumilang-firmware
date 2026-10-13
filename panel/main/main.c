@@ -87,6 +87,7 @@ __attribute__((weak)) void cap_store_provide(
 static void on_emit(const char *verb, const char *from);
 static void say_verb(const char *verb);
 static void on_emit_value(const char *verb, const char *from, double value);
+static void on_emit_text(const char *verb, const char *from, const char *text, bool secret);
 static void theme_for_glass(void);
 
 /* This panel's privileged verbs (restart, Wi-Fi and network setup, OTA, lock,
@@ -112,6 +113,7 @@ static void on_event(const lumilang_event_t *event)
 {
     if (!verb_admitted(event)) return;
     if (event->kind == LUMILANG_EVENT_VALUE) on_emit_value(event->verb, event->from, event->value);
+    else if (event->kind == LUMILANG_EVENT_TEXT) on_emit_text(event->verb, event->from, event->text, event->secret);
     else on_emit(event->verb, event->from);
 }
 
@@ -138,6 +140,14 @@ static void on_emit_value(const char *verb, const char *from, double value)
     }
     say_verb(verb);
     plug_dispatch_value(verb, from, value);
+}
+
+/* A field's text goes to the plugin and nowhere else: @@VERB says the verb, never the text. @req UI-106 */
+static void on_emit_text(const char *verb, const char *from, const char *text, bool secret)
+{
+    if (!verb || !strncmp(verb, "sys.", 4)) return;   /* a system verb takes no text from a document */
+    say_verb(verb);
+    plug_dispatch_text(verb, from, text, secret);
 }
 
 /* The e-paper panels are 1-bit, so mono: two inks, 1 bpp faces (UI-96), every

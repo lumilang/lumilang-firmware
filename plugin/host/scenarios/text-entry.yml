@@ -1,0 +1,101 @@
+# A 480x480 panel types into three fields with its own keyboard: a bound name edited and sent, a password that
+# shows bullets and reports only its length, a door code from the number pad that keeps its leading zero.
+#
+# the field, the keyboard and what enter reports:
+# @req UI-106
+# a scenario is a file, not a script:
+# @req LAB-6
+#
+#     python3 plugin/host/harness.py os --scenario plugin/host/scenarios/text-entry.yml --out /tmp/text-entry
+
+scenario: text-entry
+title: Three fields typed on the panel's own keyboard, each submitted once
+
+panel:
+  size: 480x480
+  shape: rect
+  nav: gesture
+  dpi: 170
+time:
+  tick: 33
+  settle: 3000
+
+wifi:
+  creds: true
+  join: false
+
+images:
+  - name: text
+    set: [launcher, plugin-manager, calculator, clock-face]
+    version: 0.1.0
+    boots: true
+
+steps:
+  - name: show
+    do: doc
+    doc: lumilang/examples/text-entry/text-entry.lumi.json
+    state: {ssid: Workshop, status: Not connected}
+    expect:
+      text: {ssid: Workshop, password: 8 characters or more}
+  - name: open-keyboard
+    do: tap
+    target: ssid
+    expect:
+      dispatched: []
+  - name: edit-name
+    do: tap
+    taps: [sys_kb.delete, sys_kb.delete, sys_kb.delete, sys_kb.delete, sys_kb.shift, sys_kb.s]
+    expect:
+      text: {ssid: WorkS}
+  - name: accents
+    do: tap
+    taps: [sys_kb.accents, "sys_kb.ü", sys_kb.letters, sys_kb.space, sys_kb.x]
+    expect:
+      text: {ssid: "WorkSü x"}
+  - name: submit-name
+    do: tap
+    target: sys_kb.enter
+    expect:
+      dispatched: [wifi.ssid]
+  - name: password
+    do: tap
+    taps: [password, sys_kb.h, sys_kb.u, sys_kb.n, sys_kb.t]
+    expect:
+      text: {password: "••••"}
+  - name: password-too-short
+    do: tap
+    target: sys_kb.enter
+    expect:
+      dispatched: []
+  - name: password-long-enough
+    do: tap
+    taps: [sys_kb.e, sys_kb.r, sys_kb.symbols, sys_kb.2, sys_kb.letters, sys_kb.s, sys_kb.enter]
+    expect:
+      dispatched: [wifi.join]
+      text: {password: 8 characters or more}
+  - name: door-code
+    do: tap
+    taps: [code, sys_kb.0, sys_kb.4, sys_kb.2, sys_kb.0]
+    expect:
+      text: {code: "••••"}
+  - name: door-code-sent
+    do: tap
+    target: sys_kb.enter
+    expect:
+      dispatched: [door.code]
+  - name: open-again
+    do: tap
+    target: ssid
+    expect:
+      hit: ssid
+  - name: the-scrim-closes-it
+    do: tap
+    target: ssid
+    expect:
+      hit: sys_kb
+      dispatched: []
+  - name: the-field-is-reachable-again
+    do: tap
+    target: ssid
+    expect:
+      hit: ssid

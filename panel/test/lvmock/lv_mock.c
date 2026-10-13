@@ -1295,3 +1295,20 @@ void lv_obj_set_style_transform_pivot_x(lv_obj_t *o, int32_t v, lv_style_selecto
 void lv_obj_set_style_transform_pivot_y(lv_obj_t *o, int32_t v, lv_style_selector_t s) { (void) o; (void) v; (void) s; }
 void lv_image_set_rotation(lv_obj_t *o, int32_t angle) { (void) o; (void) angle; }
 int32_t lv_image_get_rotation(lv_obj_t *o) { (void) o; return 0; }
+
+/* @req UI-106: a text field and the keyboard draw their own text; nothing here reads it. */
+void lv_draw_label_dsc_init(lv_draw_label_dsc_t *descriptor) { memset(descriptor, 0, sizeof *descriptor); }
+void lv_draw_label(lv_layer_t *layer, const lv_draw_label_dsc_t *descriptor, const lv_area_t *area)
+{
+    (void) layer;
+    (void) descriptor;
+    (void) area;
+}
+void lv_obj_delete_async(lv_obj_t *object) { lv_obj_delete(object); }
+void lv_obj_set_style_border_side(lv_obj_t *object, lv_border_side_t side, lv_style_selector_t selector) { (void) object; (void) side; (void) selector; }
+lv_color_t lv_obj_get_style_text_color(const lv_obj_t *object, lv_style_selector_t selector) { (void) object; (void) selector; return (lv_color_t) { 0 }; }
+void lv_obj_send_event(lv_obj_t *object, int code, void *parameter)
+{
+    (void) parameter;
+    if (code == LV_EVENT_READY) lvmock_fire(object, LV_EVENT_READY);
+}
