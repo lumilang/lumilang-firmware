@@ -119,6 +119,11 @@ REGISTER = [
     # show up. The waiting itself is asserted in test_qemu.py's `samsungwasm`,
     # against a mock television on the other side of slirp. @req PLG-64
     module("samsung-tv-wasm", kind="raw", probe="tv_alive:0,0=7301"),
+    # Its i2c and uart imports reach the real cap_i2c.c and cap_uart.c over the
+    # mock bus (no SHT3x answers, so it shows "I2C: nack") and the loopback
+    # port; the resource check sees both handles closed with the app. The
+    # sensor reading itself is test_peripherals_wasm.py's. @req PLG-104 @req PLG-105
+    module("sensor-echo-wasm", verbs="ping"),
     module("cap-contract", kind="none",
            why="native: it runs the capability contract against the real "
                "capabilities on the device and ships no module"),

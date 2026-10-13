@@ -22,43 +22,10 @@ static void check(int condition, const char *what)
 
 /* ------------------------------------------------------------ the fake renderer -- */
 
-#define STATE_KEYS 32
-static struct { char key[CAP_PYTHON_KEY_BYTES], literal[CAP_PYTHON_LITERAL_BYTES]; } s_state[STATE_KEYS];
-static int s_state_count, s_redraws, s_emit_count;
+#include "python_fake_state.h"
+
+static int s_redraws, s_emit_count;
 static char s_last_emit[64];
-static uint32_t s_now;
-
-static int state_find(const char *key)
-{
-    for (int slot = 0; slot < s_state_count; slot++)
-        if (!strcmp(s_state[slot].key, key)) return slot;
-    return -1;
-}
-
-static bool fake_get(const char *key, cap_python_value_t *out)
-{
-    int slot = state_find(key);
-    if (slot < 0) return false;
-    const char *literal = s_state[slot].literal;
-    size_t length = strlen(literal);
-    memset(out, 0, sizeof *out);
-    out->kind = literal[0] == '"' ? CAP_PYTHON_TEXT : CAP_PYTHON_NUMBER;   /* the fake holds no booleans */
-    if (out->kind == CAP_PYTHON_TEXT) memcpy(out->text, literal + 1, length - 2);
-    else out->number = atof(literal);
-    return true;
-}
-
-static bool fake_set(const char *key, const char *literal)
-{
-    int slot = state_find(key);
-    if (slot < 0) {
-        if (s_state_count == STATE_KEYS) return false;
-        slot = s_state_count++;
-    }
-    snprintf(s_state[slot].key, sizeof s_state[slot].key, "%s", key);
-    snprintf(s_state[slot].literal, sizeof s_state[slot].literal, "%s", literal);
-    return true;
-}
 
 static void fake_redraw(void) { s_redraws++; }
 
@@ -69,15 +36,7 @@ static void fake_emit(const char *verb, const double *value)
     else snprintf(s_last_emit, sizeof s_last_emit, "%s", verb);
 }
 
-static uint32_t fake_now(void) { return s_now; }
-
 static const cap_python_host_t HOST = { fake_get, fake_set, fake_redraw, fake_emit, fake_now };
-
-static const char *literal_of(const char *key)
-{
-    int slot = state_find(key);
-    return slot < 0 ? "" : s_state[slot].literal;
-}
 
 static bool start(const char *source) { return cap_python_start(source, strlen(source)); }
 

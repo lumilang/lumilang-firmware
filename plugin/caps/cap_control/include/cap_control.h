@@ -124,11 +124,12 @@ bool cap_control_board(char *out, size_t n);
  * panel; 832 bytes always fit. @req DEV-28 */
 bool cap_control_device(char *out, size_t n);
 
-/* The image's LumiLang features as a JSON array (tools/lumilangcaps.py); NULL: none known. @req DEV-18 */
+/* The image's LumiLang features as a JSON array (tools/lumilangcaps.py), with `i2c`/`uart` where the board lends one
+ * (HW-58); NULL: none known. @req DEV-18 */
 #if PANEL_PYTHON
-#define CAP_CONTROL_CAPS_MAX 112   /* and `python`, only in an image that carries it (PLG-102) */
+#define CAP_CONTROL_CAPS_MAX 128   /* and `python`, only in an image that carries it (PLG-102) */
 #else
-#define CAP_CONTROL_CAPS_MAX 104
+#define CAP_CONTROL_CAPS_MAX 120
 #endif
 const char *cap_control_caps(void);
 

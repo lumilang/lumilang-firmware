@@ -586,6 +586,47 @@ def check_i2c_boards():
     refused("nm-epd-420", lambda b: b["sensors"][0].update(addr="0x18"), "sensor AHT20", "codec", "0x18")
     epd = boardgen.env_header([boards["nm-epd-420"]])
     check('{"nm-epd-420", 39, 38, 0x38, 40, 1},' in epd, "nm-epd-420: its BOARD_ENV row changed")
+    check_plugin_ports(boards)
+
+
+def check_plugin_ports(boards):
+    """What a board hands plugins, and the refusals that keep the panel's own buses its own. @req HW-58"""
+    def ports_refused(board, edit, *words):
+        edited = copy.deepcopy(boards[board])
+        edit(edited)
+        try:
+            boardgen.plugin_ports(edited)
+            refusal = None
+        except SystemExit as exit_reason:
+            refusal = str(exit_reason)
+        check(refusal is not None and all(word in refusal for word in words),
+              f"{board}: expected a refusal naming {words}, got {refusal!r}")
+
+    check(boardgen.plugin_ports(boards["m5dial"]) == [("i2c", 0, 13, 15, [])], "m5dial: Port A is plugin I2C bus 0")
+    check(boardgen.plugin_ports(boards["dis03024h"]) == [("i2c", 0, 22, 21, []), ("uart", 0, 17, 16, [])],
+          "dis03024h: the Crowtail I2C and UART1 header are exposed")
+    check(boardgen.plugin_ports(boards["nm-epd-420"]) == [], "nm-epd-420 exposes nothing")
+    def touch_bus(board):
+        board["buses"].update(touch_twin={"sda": 11, "scl": 12, "plugins": True})
+    ports_refused("m5dial", touch_bus, "touch FT3267", "shareable")
+    shared = copy.deepcopy(boards["m5dial"])
+    del shared["buses"]["port_a"]
+    touch_bus(shared)
+    shared["buses"]["touch_twin"]["shareable"] = True
+    check(boardgen.plugin_ports(shared) == [("i2c", 0, 11, 12, [0x38])],
+          "m5dial: a shareable touch bus is exposed with the touch address reserved")
+    epd = copy.deepcopy(boards["nm-epd-420"])
+    epd["buses"]["i2c"]["plugins"] = True
+    check(boardgen.plugin_ports(epd) == [("i2c", 0, 39, 38, [0x18, 0x38])],
+          "nm-epd-420: its sensor and codec addresses are reserved on an exposed bus")
+    ports_refused("esp32-2424s012", lambda board: board["buses"]["uart"].update(plugins=True), "[20, 21]", "console")
+    allowed = copy.deepcopy(boards["esp32-2424s012"])
+    allowed["buses"]["uart"].update(plugins=True, console="allow")
+    check(boardgen.plugin_ports(allowed) == [("uart", 0, 21, 20, [])], "esp32-2424s012: `console: allow` exposes it")
+    ports_refused("dis03024h", lambda board: board["buses"].update(uart2={"tx": 25, "rx": 32, "plugins": True}), "second")
+    ports_refused("dis03024h", lambda board: board["buses"]["sd"].update(plugins=True), "neither")
+    header = boardgen.ports_header([boards["m5dial"]])
+    check('{"m5dial", \'i\', 0, 13, 15, 0, {0}},' in header, f"m5dial: board_ports.h row changed: {header}")
 
 
 def check_rgb_nvs():

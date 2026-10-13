@@ -1008,9 +1008,24 @@ bool ctrl_display(char *out, size_t n)
                  classes[0] ? ",\"classes\":\"" : "", classes, classes[0] ? "\"" : "") < n;
 }
 
+/* HW-58's ports and the capabilities that lend them; weak, so an image without either announces neither. */
+__attribute__((weak)) int panel_ports_count(char kind);
+__attribute__((weak)) const char *cap_i2c_error_name(int32_t code);
+__attribute__((weak)) const char *cap_uart_error_name(int32_t code);
+
+/* The LumiLang features, and `i2c`/`uart` where the image carries the capability and the board lends one.
+ * 120 bytes: cap_control.h's CAP_CONTROL_CAPS_MAX. @req DEV-18 @req HW-58 */
 const char *ctrl_caps(void)
 {
-    return lumilang_capabilities();
+    static char caps[121];
+    const char *lumilang = lumilang_capabilities();
+    bool i2c = cap_i2c_error_name && panel_ports_count && panel_ports_count('i') > 0;
+    bool uart = cap_uart_error_name && panel_ports_count && panel_ports_count('u') > 0;
+    size_t length = strlen(lumilang);
+    if ((!i2c && !uart) || length < 2) return lumilang;
+    int written = snprintf(caps, sizeof caps, "%.*s%s%s%s%s]", (int) length - 1, lumilang, length > 2 ? "," : "",
+                           i2c ? "\"i2c\"" : "", i2c && uart ? "," : "", uart ? "\"uart\"" : "");
+    return written > 0 && (size_t) written < sizeof caps ? caps : lumilang;
 }
 
 bool ctrl_board(char *out, size_t n)

@@ -1,6 +1,8 @@
 #!/usr/bin/env python3
 # @req OTA-5
 # @req PLG-5
+# @req PLG-104
+# @req PLG-105
 """
 What the store publishes about an image, checked against the image.
 
@@ -223,6 +225,27 @@ def test_a_shipped_set_without_lumilang_remote_is_refused():
         check(name, ok, why or "returned")
 
 
+def test_a_hardware_grant_is_compiled_and_shown():
+    """PLG-104/105: a manifest's `hardware` grant becomes plugin_set.c's tables and the store card's words, and a
+    grant whose capability the plugin does not require is refused rather than compiled unenforced."""
+    resolved = plugc.resolve(["sensor-echo-wasm"])
+    plugs = list(resolved["plugins"].values())
+    lines = "\n".join(plugc.hardware_grants(plugs, resolved["components"]))
+    check("the i2c grant is compiled", '{"sensor-echo-wasm", 0, 1, {0x44}},' in lines, lines)
+    check("the uart grant is compiled", '{"sensor-echo-wasm", 0, 115200, 256},' in lines, lines)
+    words = mkstore.hardware_text(resolved["plugins"]["sensor-echo-wasm"]["hardware"])
+    check("the store says what it may open",
+          words == "I2C bus 0 at 0x44; UART 0 up to 115200 baud, a 256-byte receive ring", words)
+    check("a plugin with no grant shows none", mkstore.hardware_text(None) is None)
+    ungranted = dict(plugs[0], requires=[need for need in plugs[0]["requires"] if need["cap"] != "uart"])
+    why = None
+    try:
+        plugc.hardware_grants([ungranted], resolved["components"])
+    except plugc.Refused as refusal:
+        why = str(refusal)
+    check("a grant without its capability is refused", why is not None and "hardware.uart" in why, why or "returned")
+
+
 def _write(path, obj):
     path.parent.mkdir(parents=True, exist_ok=True)
     path.write_text(json.dumps(obj))
@@ -327,6 +350,7 @@ def main():
                test_a_commit_that_only_touches_panel_moves_the_version,
                test_a_duplicate_plugin_id_or_capability_name_is_refused,
                test_a_shipped_set_without_lumilang_remote_is_refused,
+               test_a_hardware_grant_is_compiled_and_shown,
                test_a_python_app_is_listed_as_pushed_and_experimental,
                test_a_psram_set_names_the_image_its_target_builds):
         print(f"{fn.__name__}:")

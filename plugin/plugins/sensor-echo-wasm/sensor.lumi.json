@@ -1,0 +1,24 @@
+{
+  "lumilang": 1,
+  "id": "sensor_echo",
+  "classes": {
+    "big":  { "font": "title", "color": "fg" },
+    "sub":  { "font": "label", "color": "muted" }
+  },
+  "root": {
+    "type": "col", "width": "fill", "height": "fill", "justify": "center",
+    "align": "center", "gap": "1mm",
+    "children": [
+      { "type": "label", "id": "sensor_echo_temp", "text": { "$": "temp" }, "class": "big",
+        "width": "fill", "text_align": "center" },
+      { "type": "label", "id": "sensor_echo_rh", "text": { "$": "rh" }, "class": "sub",
+        "width": "fill", "text_align": "center" },
+      { "type": "label", "id": "sensor_echo_line", "text": { "$": "uart" }, "class": "sub",
+        "width": "fill", "text_align": "center" },
+      { "type": "button", "id": "sensor_echo_ping", "text": "Send ping", "height": "9mm",
+        "on": { "tap": { "emit": "ping" } } },
+      { "type": "label", "id": "sensor_echo_status", "text": { "$": "status" }, "class": "sub",
+        "width": "fill", "text_align": "center" }
+    ]
+  }
+}

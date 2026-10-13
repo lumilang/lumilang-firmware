@@ -275,6 +275,34 @@
       "type": "string",
       "description": "What bounds this plugin while it runs (BIZ-10). Under PLG-1 the honest answer is almost always \"nothing\", and it is stated rather than inferred."
     },
+    "hardware": {
+      "type": "object",
+      "additionalProperties": false,
+      "description": "The board ports this plugin may open (PLG-104, PLG-105): the grant the i2c and uart capabilities enforce and the store shows on install. A bus or port is an index into what the board file exposes (HW-58), never the board's own name for it.",
+      "properties": {
+        "i2c": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["bus", "addresses"],
+          "properties": {
+            "bus": {"type": "integer", "minimum": 0, "maximum": 1},
+            "addresses": {"type": "array", "minItems": 1, "maxItems": 8, "uniqueItems": true,
+                          "items": {"type": "string", "pattern": "^0x([0][89a-fA-F]|[1-6][0-9a-fA-F]|7[0-7])$"},
+                          "description": "Quoted 7-bit addresses, 0x08..0x77."}
+          }
+        },
+        "uart": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["port", "baud_max", "rx_ring"],
+          "properties": {
+            "port": {"type": "integer", "minimum": 0, "maximum": 0},
+            "baud_max": {"type": "integer", "minimum": 1200, "maximum": 921600},
+            "rx_ring": {"type": "integer", "minimum": 256, "maximum": 2048}
+          }
+        }
+      }
+    },
 
     "cost": {
       "type": "object",

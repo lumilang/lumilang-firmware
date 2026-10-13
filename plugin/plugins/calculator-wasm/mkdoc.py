@@ -6,7 +6,7 @@ document is identical, and a second copy of the JSON in the tree would drift.
 
     mkdoc.py SRC.lumi.json DST.h [ARRAY_NAME]
 
-Three callers: calculator-wasm, wasm-host and clock-face-wasm, each naming the
+Four callers: calculator-wasm, wasm-host, clock-face-wasm and sensor-echo-wasm, each naming the
 source document in its own CMakeLists."""
 import sys, pathlib
 src, dst = pathlib.Path(sys.argv[1]), pathlib.Path(sys.argv[2])

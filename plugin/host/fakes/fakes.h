@@ -65,6 +65,8 @@ void fake_ssdp_reset(void);
 void fake_tls_reset(void);
 void fake_wasm_reset(void);
 void fake_mqtt_reset(void);
+void fake_i2c_reset(void);
+void fake_uart_reset(void);
 
 /* Where fake_*_fixture() looks. Defaults to $FIXTURES, then to
  * plugin/host/fixtures. A test that hands a double a captured SOAP response
@@ -386,3 +388,31 @@ void fake_mqtt_deliver_fragment(const char *topic, const char *piece,
 /* Internal RAM free, as the esp_heap_caps.h shim reports it (default: as much as asked). */
 extern size_t fake_heap_internal_free;
 extern size_t fake_heap_spiram_free;   /* PSRAM free; 0 (default): the board has none */
+
+/* ------------------------------------------- i2c (the real capability, with a
+ * mock bus behind it) @req PLG-104                                           */
+
+/* Bus 0 is exposed and 0x38 is held by a board part, as on a board with a sensor; nothing answers until added. */
+void fake_i2c_expose(uint8_t bus_count, const uint8_t *reserved, size_t reserved_count);
+/* An SHT3x: {0x24, 0x00} starts a measurement, a 6-byte read returns it with CRC-8; a read before one NACKs. */
+void fake_i2c_add_climate_sensor(uint8_t address, int16_t temperature_hundredths, uint16_t humidity_hundredths);
+/* 256 registers: write {register, bytes...}; write-read {register} reads from it. */
+void fake_i2c_add_registers(uint8_t address);
+uint8_t fake_i2c_register(uint8_t address, uint8_t register_index);
+/* The next transfer or probe answers this CAP_I2C_ERR_* instead. */
+void fake_i2c_fail_next(int32_t code);
+int fake_i2c_transfers(void);                 /* reached the bus, probes included */
+uint32_t fake_i2c_last_timeout(void);
+int fake_i2c_lock_depth(void);                /* 0 between calls: every lock was released */
+
+/* ------------------------------------------ uart (the real capability, with a
+ * mock port behind it) @req PLG-105                                          */
+
+/* Port 0 is exposed and loops its TX back into its RX ring; the FIFO takes at most `fifo_room` bytes a write. */
+void fake_uart_expose(uint8_t port_count, size_t fifo_room, bool loopback);
+/* Bytes from the peer, into the ring; past the ring they are dropped and counted, as a FIFO overflow. */
+void fake_uart_inject(const uint8_t *bytes, size_t length);
+bool fake_uart_open(void);                    /* the port's driver is installed */
+uint32_t fake_uart_baud(void);
+uint32_t fake_uart_last_timeout(void);
+int fake_uart_lock_depth(void);

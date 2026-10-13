@@ -112,6 +112,14 @@ $CC -o "$OUT/test_cap_ident" test_cap_ident.c ../caps/cap_ident/cap_ident.c ../h
     -I../host/shim -I../host/fakes
 run test_cap_ident
 
+# The i2c and uart capabilities, their real logic over a mock bus and a loopback port. @req PLG-104 @req PLG-105
+$CC -o "$OUT/test_cap_i2c" test_cap_i2c.c ../caps/cap_i2c/cap_i2c.c ../host/fakes/fake_cap_i2c.c \
+    -I../caps/cap_i2c/include -I../host/fakes -I../host/shim
+run test_cap_i2c
+$CC -o "$OUT/test_cap_uart" test_cap_uart.c ../caps/cap_uart/cap_uart.c ../host/fakes/fake_cap_uart.c \
+    -I../caps/cap_uart/include -I../host/fakes -I../host/shim
+run test_cap_uart
+
 # PLG-45: the `ssdp` capability, unfaked, against a real UDP responder on
 # loopback - a real reply's shape, a lossy responder recovered by retry, and
 # a responder answering every retry reported once, not three times.
@@ -311,6 +319,11 @@ python3 test_wasm_pushed_lifecycle.py
 # interpreter.
 echo "== test_cap_wasm_dynamic_hosts"
 python3 test_cap_wasm_dynamic_hosts.py
+
+# PLG-104/105: sensor-echo-wasm's module reads a mock SHT3x and echoes over a loopback UART through the real
+# interpreter, onto the real cap_i2c and cap_uart, and leaves no handle open after it closes.
+echo "== test_peripherals_wasm"
+python3 test_peripherals_wasm.py
 
 # PLG-102: the python capability's real interpreter (MicroPython's embed port, fetched) against a fake renderer.
 echo "== test_cap_python"

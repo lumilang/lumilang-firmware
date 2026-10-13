@@ -30,9 +30,19 @@
 #include <string.h>
 #include <unistd.h>
 
+/* The grant every module here runs under for `i2c` and `uart`: the mock bus and loopback port behind them are
+ * fake_cap_i2c.c's and fake_cap_uart.c's. @req PLG-104 @req PLG-105 */
+#define CAP_GRANT_ID "conformance"
+#include "cap_i2c_wasm.h"
 #include "cap_time_wasm.h"
+#include "cap_uart_wasm.h"
 #include "cap_wasm.h"
 #include "cap_wasm_async.h"
+
+const cap_i2c_grant_t i2c_grants[] = {{CAP_GRANT_ID, 0, 1, {0x44}}};
+const size_t i2c_grant_count = 1;
+const cap_uart_grant_t uart_grants[] = {{CAP_GRANT_ID, 0, 115200, 256}};
+const size_t uart_grant_count = 1;
 
 /* What the plugin contract is, by agreed name, in the order the runtime calls
  * them. PLUG_API_ENTRY_POINTS is 5 and plugin/test/test_boundaries.py is what
@@ -205,6 +215,8 @@ static void h_res_close(void)
  * that stops being possible for that capability. @req PLG-62 */
 static const cap_wasm_host_t HOSTS[] = {
     CAP_TIME_WASM_HOSTS,
+    CAP_I2C_WASM_HOSTS,
+    CAP_UART_WASM_HOSTS,
     { "plug_refresh", CAP_WASM_HOST_S,   (void *) h_refresh   },
     { "plug_home",    CAP_WASM_HOST_V,   (void *) h_home      },
     { "probe_i",      CAP_WASM_HOST_I,   (void *) h_probe_i   },

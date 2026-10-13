@@ -34,6 +34,7 @@ SET_RE = re.compile(r'set\((?:PANEL_SRCS|LUMILANG_ENGINE_SRCS)\s+((?:\s*"[^"]+")
 INC_RE = re.compile(r'#include\s+"([^"]+\.inc)"')
 CAP_MARKER = re.compile(r"@lumilang-cap ([a-z][a-z0-9_]*)(?: if ([A-Z][A-Z0-9_]*))?")
 MAX_RE = re.compile(r"#define CAP_CONTROL_CAPS_MAX (\d+)")
+PORT_CAPS = ("i2c", "uart")  # ctrl_caps() appends them where the board lends a port (HW-58); the room is theirs too
 
 
 def compiled() -> list[Path]:
@@ -99,10 +100,10 @@ def build() -> tuple[dict[Path, str], list[str]]:
     header = CAP_H.read_text()
     for macro, more in [(None, []), *sorted(built_with.items())]:
         listed = sorted(out + more)
-        if len(json.dumps(listed, separators=(",", ":"))) >= room(header, macro):
+        if len(json.dumps(listed + list(PORT_CAPS), separators=(",", ":"))) >= room(header, macro):
             under = f" under {macro}" if macro else ""
-            errors.append(f"caps {listed} do not fit CAP_CONTROL_CAPS_MAX {room(header, macro)}{under} "
-                          f"in {CAP_H.relative_to(ROOT)}")
+            errors.append(f"caps {listed} and {PORT_CAPS} do not fit CAP_CONTROL_CAPS_MAX {room(header, macro)}"
+                          f"{under} in {CAP_H.relative_to(ROOT)}")
     return outputs(out, built_with), errors
 
 

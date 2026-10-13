@@ -15,6 +15,10 @@
     "instrumented_bytes": 10798,
     "code_bytes": 14463
   },
+  "sensor-echo-wasm": {
+    "instrumented_bytes": 0,
+    "code_bytes": 3536
+  },
   "wasm-add": {
     "instrumented_bytes": 0,
     "code_bytes": 14

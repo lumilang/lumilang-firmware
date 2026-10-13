@@ -1,0 +1,24 @@
+{
+  "capability": 1,
+  "name": "i2c",
+  "version": "0.1.0",
+  "component": "cap_i2c",
+  "header": "cap_i2c.h",
+  "wasm_header": "cap_i2c_wasm.h",
+  "python_source": "cap_i2c_python.c",
+  "summary": "Reach an I2C device on a bus the board file exposes to plugins, only at the addresses the plugin's manifest grants: scan, write, read and write-read, at most 64 bytes and 25 ms per call.",
+  "requires": [],
+  "exposes": [
+    "cap_i2c_grant_for",
+    "cap_i2c_open",
+    "cap_i2c_scan",
+    "cap_i2c_write",
+    "cap_i2c_read",
+    "cap_i2c_write_read",
+    "cap_i2c_close",
+    "cap_i2c_owned",
+    "cap_i2c_close_owner",
+    "cap_i2c_error_name"
+  ],
+  "note": "A grant is the manifest's `hardware.i2c` ({bus, addresses}); plugc compiles a set's grants into plugin_set.c and the store shows them. The bus is the panel's own handle (HW-58, panel/main/panel_ports.c), so transfers share the i2c_master driver's bus lock with touch and sensors. cap_i2c_wasm.h and cap_i2c_python.c are the two runtimes' adapters; neither holds logic of its own."
+}

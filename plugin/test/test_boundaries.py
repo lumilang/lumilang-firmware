@@ -187,6 +187,10 @@ BASE_HEADERS = {
 REPLACED = {
     "nvs.h": "keep",
     "nvs_flash.h": "keep",
+    # A bus reached around the grant is a bus the panel's own parts lose (PLG-104, PLG-105).
+    "driver/i2c_master.h": "i2c",
+    "driver/i2c.h": "i2c",
+    "driver/uart.h": "uart",
 }
 
 

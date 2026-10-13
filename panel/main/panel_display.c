@@ -23,6 +23,7 @@
 #include "board_io_i2c.h"
 #include "board_io_touch.h"
 #include "panel_env.h"
+#include "panel_ports.h"
 #include "esp_log.h"
 #include "esp_memory_utils.h"
 #include "soc/soc_caps.h"
@@ -1576,6 +1577,7 @@ static void apply_board_holds(const char *id)
         ESP_LOGI(TAG, "%s: GPIO %d held %s", h->why, h->gpio, h->level ? "high" : "low");
     }
     panel_env_start(id);   /* @req DEV-32: the board's own sensor, if its file declares one */
+    panel_ports_start(id);   /* @req HW-58: what the board file lends plugins; opens nothing */
 }
 
 /* The panel's mounting transform, set once after init. */
