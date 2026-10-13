@@ -8,15 +8,23 @@
  */
 #include "lumilang_test_util.h"
 #include "lumilang_dump.h"
+#include "lumilang_keyboard_math.h"   /* the number parse, pure */
 
 static char got[1024];
 static lumilang_report_t rep;
 static int s_texts;
 static char s_text[260], s_verb[48], s_from[48];
 static bool s_secret;
+static int s_values;
+static double s_value;
 
 static void on_event(const lumilang_event_t *event)
 {
+    if (event->kind == LUMILANG_EVENT_VALUE) {
+        s_values++;
+        s_value = event->value;
+        snprintf(s_verb, sizeof s_verb, "%s", event->verb);
+    }
     if (event->kind != LUMILANG_EVENT_TEXT) return;
     s_texts++;
     snprintf(s_text, sizeof s_text, "%s", event->text);
@@ -135,12 +143,25 @@ static void test_language(void)
     passed();
 }
 
-static int keyboard_keys(void)
+static lv_obj_t *keyboard_sheet(void)
 {
     lv_obj_t *top = lv_layer_top(), *sheet = NULL;
     for (uint32_t index = 0; !sheet && index < lv_obj_get_child_count(top); index++)
         sheet = by_id(lv_obj_get_child(top, index), "sys_kb.sheet");
-    return lumilang_keyboard_keys(sheet);
+    return sheet;
+}
+
+static int keyboard_keys(void)
+{
+    return lumilang_keyboard_keys(keyboard_sheet());
+}
+
+/* The width of key `index` on the sheet, in px. */
+static int32_t key_width(int index)
+{
+    lv_area_t area = { 0 };
+    char name[32];
+    return lumilang_keyboard_key(keyboard_sheet(), index, &area, name) ? lv_area_get_width(&area) : 0;
 }
 
 static void test_compact(void)
@@ -207,6 +228,59 @@ static void test_submit_set(void)
     passed();
 }
 
+static void test_number(void)
+{
+    start("a number field types on the number pad, keeps its places and range, and reports a number (UI-107)");
+    s_values = s_texts = 0;
+    render(FIELD("number", ",\"value\":{\"$\":\"t\"},\"min\":-5,\"max\":30,\"decimals\":1"), "{\"t\":21.5}", &rep);
+    snprintf(got, sizeof got, "shows '%s'", shown());
+    expect("the server's number with one place", !strcmp(shown(), "21.5"));
+    open_keys();                                  /* 1 2 3 delete / 4 5 6 sign / 7 8 9 . / 0 enter */
+    snprintf(got, sizeof got, "%d keys", keyboard_keys());
+    expect("the pad has its sign and point keys", keyboard_keys() == 14);
+    snprintf(got, sizeof got, "key 1 is %d px, 0 is %d px", (int) key_width(0), (int) key_width(12));
+    expect("four columns across 480 px: a digit over 100 px, the 0 three of them", key_width(0) > 100 && key_width(12) > 3 * 100);
+    key(LUMILANG_KEY_ACT, 1);                        /* 1: a second place */
+    key(LUMILANG_KEY_NEXT, 3);
+    key(LUMILANG_KEY_ACT, 1);                        /* delete */
+    key(LUMILANG_KEY_NEXT, 5);
+    key(LUMILANG_KEY_ACT, 2);                        /* 7, then 7 again: a second place */
+    key(LUMILANG_KEY_NEXT, 3);
+    key(LUMILANG_KEY_ACT, 1);                        /* . : a second point */
+    snprintf(got, sizeof got, "shows '%s'", shown());
+    expect("one place, one point", !strcmp(shown(), "21.7"));
+    key(LUMILANG_KEY_PREV, 4);
+    key(LUMILANG_KEY_ACT, 1);                        /* sign */
+    key(LUMILANG_KEY_NEXT, 6);
+    key(LUMILANG_KEY_ACT, 1);                        /* enter at -21.7 */
+    snprintf(got, sizeof got, "shows '%s', %d value(s), keyboard %d", shown(), s_values, lumilang_keyboard_open());
+    expect("-21.7 is below min -5: no report, the keyboard stays", !strcmp(shown(), "-21.7") && !s_values && lumilang_keyboard_open());
+    key(LUMILANG_KEY_PREV, 6);
+    key(LUMILANG_KEY_ACT, 1);                        /* sign off */
+    key(LUMILANG_KEY_NEXT, 6);
+    key(LUMILANG_KEY_ACT, 1);
+    snprintf(got, sizeof got, "%d value(s) %g %s, %d text(s), keyboard %d", s_values, s_value, s_verb, s_texts, lumilang_keyboard_open());
+    expect("21.7 reported once as a number, no text", s_values == 1 && s_value > 21.69 && s_value < 21.71 && !strcmp(s_verb, "f.set")
+           && !s_texts && !lumilang_keyboard_open());
+    render(FIELD("number", ""), NULL, &rep);
+    open_keys();
+    snprintf(got, sizeof got, "%d keys", keyboard_keys());
+    expect("0 to 100 with no places: no sign, no point", keyboard_keys() == 12);
+    lumilang_focus_back();
+    passed();
+}
+
+static void test_number_parse(void)
+{
+    start("a number field's text parses only as a number");
+    double value = 0;
+    expect("-12.5", keyboard_number_parse("-12.5", &value) && value == -12.5);
+    expect(".5", keyboard_number_parse(".5", &value) && value == 0.5);
+    expect("a lone sign, a lone point, two points", !keyboard_number_parse("-", &value) && !keyboard_number_parse(".", &value)
+           && !keyboard_number_parse("1.2.3", &value) && !keyboard_number_parse("", &value));
+    passed();
+}
+
 static void setup(void)
 {
     world();
@@ -216,4 +290,5 @@ static void setup(void)
     (void) rebuilt;
 }
 
-RUN_ALL(setup, test_text, test_pin, test_password, test_language, test_compact, test_rebuild, test_submit_set)
+RUN_ALL(setup, test_text, test_pin, test_password, test_language, test_compact, test_rebuild, test_submit_set, test_number,
+        test_number_parse)
