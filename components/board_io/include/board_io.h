@@ -39,13 +39,17 @@ typedef enum {
 board_io_lcd_choice_t board_io_lcd_choice(const char *controller, const board_io_panel_kind_t *carried, int count,
                                           board_io_panel_kind_t *kind);
 
-/* A touch controller family. FT5x06 covers FT6x36, FT3267 and FT3168. */
+/* A touch controller family. FT5x06 covers FT6x36, FT3267 and FT3168. GSL3680/GSL3670 is absent on purpose:
+ * its only driver is GPL-2.0-or-later and needs a firmware blob (HW-66). */
 typedef enum {
     BOARD_IO_TOUCH_UNKNOWN = 0,
     BOARD_IO_TOUCH_FT5X06,
     BOARD_IO_TOUCH_GT911,
     BOARD_IO_TOUCH_CST816,
     BOARD_IO_TOUCH_XPT2046,
+    BOARD_IO_TOUCH_CST328,      /* @req HW-66, 0x1A, 5 points */
+    BOARD_IO_TOUCH_AXS15231B,   /* @req HW-66, 0x3B, the touch half of the AXS15231B display IC */
+    BOARD_IO_TOUCH_CHSC6X,      /* @req HW-66, 0x2E, one point, 8-bit coordinates */
     BOARD_IO_TOUCH_KIND_COUNT
 } board_io_touch_kind_t;
 

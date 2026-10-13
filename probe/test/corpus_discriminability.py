@@ -25,8 +25,8 @@ except ImportError:
 ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 CORPUS = os.path.join(ROOT, "boards", "reference", "esp32-display-pinmaps.yaml")
 
-# The probe's own I2C table, probe/main/probe_main.c KNOWN_I2C.
-PROBE_I2C_ADDRS = {0x38, 0x5D, 0x14, 0x15, 0x1A, 0x40, 0x48, 0x51, 0x68}
+# The probe's own I2C table, components/board_io/board_io_select.c BOARD_IO_KNOWN_I2C.
+PROBE_I2C_ADDRS = {0x38, 0x5D, 0x14, 0x15, 0x1A, 0x3B, 0x2E, 0x5A, 0x40, 0x48, 0x51, 0x68}
 
 # 7-bit addresses for the touch parts the corpus names. Datasheet values; a
 # part with two addresses (GT911 selects on INT at reset) carries both.

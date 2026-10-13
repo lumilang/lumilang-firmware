@@ -42,6 +42,9 @@ SPELLINGS = {
     "ST7789 / ILI9341 runtime auto-detected": "st7789", "SSD1683:bwy": "ssd1683",
     "": "unknown", "ST7735": "unknown", "JD9365": "unknown",
 }
+# Touch spellings the corpus uses (HW-66); GSL3680 stays unknown, its only driver being GPL-only.
+TOUCH_SPELLINGS = {"CST328": "CST328", "AXS15231": "AXS15231B", "AXS15231B": "AXS15231B", "CHSC6540": "CHSC6x",
+                   "CHSC6X": "CHSC6x", "GSL3680": "unknown", "FT6336U": "FT5x06", "CST816T": "CST816"}
 
 # What the panel image does with names a board might give (HW-65).
 CHOICES = {"XYZ9999": ("refused", "unknown"), "ST7789V": ("own", "st7789"), "ST7796S": ("own", "st7796"),
@@ -153,7 +156,7 @@ def check_owned(program, boards):
     check({b["id"] for b in boards} == set(OWNED_PANEL), "every owned board has an expected panel family")
     names = [str((b.get("panel") or {}).get("controller", "")) for b in boards]
     names += [str((b.get("touch") or {}).get("controller", "")) for b in boards]
-    names += list(SPELLINGS)
+    names += list(SPELLINGS) + list(TOUCH_SPELLINGS)
     families = classify(program, names)
     for board in boards:
         panel = str((board.get("panel") or {}).get("controller", ""))
@@ -163,6 +166,8 @@ def check_owned(program, boards):
         if touch:
             check(families[str(touch)][1] == OWNED_TOUCH.get(board["id"]),
                   f"{board['id']}: touch {touch!r} is {families[str(touch)][1]}")
+    for spelling, family in TOUCH_SPELLINGS.items():
+        check(families[spelling][1] == family, f"touch {spelling!r} is {families[spelling][1]}, expected {family}")
     for spelling, family in SPELLINGS.items():
         check(families[spelling][0] == family, f"{spelling!r} is {families[spelling][0]}, expected {family}")
     return families
@@ -218,19 +223,20 @@ def run(program, *words):
 
 
 # board_io.h's enum values, as the driver prints them.
-UNKNOWN, FT5X06, GT911, CST816 = 0, 1, 2, 3
+UNKNOWN, FT5X06, GT911, CST816, XPT2046, CST328 = 0, 1, 2, 3, 4, 5
 
 
 def check_tries(program):
     """The touch chain resets once and tries a GT911 on both addresses, the board's first. @req HW-64"""
-    for named, address in ((GT911, 0), (GT911, 0x5D), (GT911, 0x14), (FT5X06, 0), (CST816, 0), (UNKNOWN, 0)):
+    for named, address in ((GT911, 0), (GT911, 0x5D), (GT911, 0x14), (FT5X06, 0), (CST816, 0), (UNKNOWN, 0), (XPT2046, 0), (CST328, 0)):
         rows = [tuple(map(int, run(program, "tries", named, address)[i:i + 3])) for i in range(0, 12, 3)]
         what = f"tries for kind {named} at 0x{address:02x}: {rows}"
         check([r[2] for r in rows] == [1, 0, 0, 0], f"{what}: only the first attempt resets")
-        check(sorted(r[1] for r in rows if r[0] == GT911) == [0x14, 0x5D], f"{what}: a GT911 on 0x5D and 0x14")
-        check({r[0] for r in rows} == {FT5X06, GT911, CST816}, f"{what}: every I2C family once at least")
+        gt911 = sorted(r[1] for r in rows if r[0] == GT911)
+        check(gt911 == ([0x14] if named == CST328 else [0x14, 0x5D]), f"{what}: a GT911 on 0x14 always, on 0x5D too unless a CST328 is named")
+        check({r[0] for r in rows} >= {FT5X06, GT911, CST816}, f"{what}: FT5x06, GT911 and CST816 each tried")
         first = rows[0]
-        check(first[0] == (named if named in (GT911, CST816) else FT5X06), f"{what}: the named family first")
+        check(first[0] == (FT5X06 if named in (UNKNOWN, XPT2046) else named), f"{what}: the named family first")
         if named == GT911:
             check(first[1] == (0x14 if address == 0x14 else 0x5D), f"{what}: the board's GT911 address first")
 

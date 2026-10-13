@@ -110,7 +110,9 @@ const char *board_io_panel_name(board_io_panel_kind_t kind)
     return kind > 0 && kind < BOARD_IO_PANEL_KIND_COUNT ? PANEL_NAMES[kind] : PANEL_NAMES[0];
 }
 
-static const char *const TOUCH_NAMES[BOARD_IO_TOUCH_KIND_COUNT] = {"unknown", "FT5x06", "GT911", "CST816", "XPT2046"};
+static const char *const TOUCH_NAMES[BOARD_IO_TOUCH_KIND_COUNT] = {
+    "unknown", "FT5x06", "GT911", "CST816", "XPT2046", "CST328", "AXS15231B", "CHSC6x",
+};
 
 board_io_touch_kind_t board_io_touch_kind(const char *controller)
 {
@@ -126,6 +128,15 @@ board_io_touch_kind_t board_io_touch_kind(const char *controller)
     if (contains(controller, "xpt2046")) {
         return BOARD_IO_TOUCH_XPT2046;
     }
+    if (contains(controller, "cst328")) {
+        return BOARD_IO_TOUCH_CST328;
+    }
+    if (contains(controller, "axs15231")) {
+        return BOARD_IO_TOUCH_AXS15231B;
+    }
+    if (contains(controller, "chsc6")) {
+        return BOARD_IO_TOUCH_CHSC6X;
+    }
     if (contains(controller, "ft5") || contains(controller, "ft6") || contains(controller, "ft3")) {
         return BOARD_IO_TOUCH_FT5X06;
     }
@@ -139,8 +150,9 @@ const char *board_io_touch_name(board_io_touch_kind_t kind)
 
 void board_io_touch_tries(board_io_touch_kind_t named, uint16_t address, board_io_touch_try_t out[BOARD_IO_TOUCH_TRIES])
 {
-    board_io_touch_kind_t want = named == BOARD_IO_TOUCH_GT911 || named == BOARD_IO_TOUCH_CST816 ? named
-                                                                                                 : BOARD_IO_TOUCH_FT5X06;
+    /* An unnamed (or SPI) controller starts at the FT5x06, the commonest; a named one at itself. */
+    board_io_touch_kind_t want = named == BOARD_IO_TOUCH_UNKNOWN || named == BOARD_IO_TOUCH_XPT2046
+                                     ? BOARD_IO_TOUCH_FT5X06 : named;
     uint16_t gt911 = want == BOARD_IO_TOUCH_GT911 && address == BOARD_IO_GT911_ADDRESS_BACKUP
                          ? BOARD_IO_GT911_ADDRESS_BACKUP : BOARD_IO_GT911_ADDRESS;
     out[0] = (board_io_touch_try_t) {want, want == BOARD_IO_TOUCH_GT911 ? gt911 : address, true};
@@ -170,7 +182,10 @@ const board_io_known_i2c_t BOARD_IO_KNOWN_I2C[] = {
     {0x5D, "GT911 (capacitive)"},
     {0x14, "GT911 alt addr (capacitive)"},
     {0x15, "CST816/CST820 (capacitive)"},
-    {0x1A, "CST226 (capacitive)"},
+    {0x1A, "CST328 (capacitive)"},          /* not CST226, which answers at 0x5A */
+    {0x3B, "AXS15231B touch (capacitive)"},  /* @req HW-66 */
+    {0x2E, "CHSC6x (capacitive)"},
+    {0x5A, "CST226 (capacitive)"},
     {0x40, "NS2009 (resistive controller)"},
     {0x48, "TSC2007 (resistive controller)"},
     {0x51, "PCF8563 (RTC)"},

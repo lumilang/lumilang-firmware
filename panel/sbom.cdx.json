@@ -152,6 +152,30 @@
   },
   {
    "type": "library",
+   "name": "esp_lcd_axs15231b",
+   "scope": "required",
+   "group": "espressif",
+   "properties": [
+    {
+     "name": "idf-component-manager:constraint",
+     "value": "^2.1.1"
+    }
+   ],
+   "licenses": [
+    {
+     "expression": "Apache-2.0"
+    }
+   ],
+   "externalReferences": [
+    {
+     "type": "vcs",
+     "url": "https://github.com/espressif/esp-iot-solution"
+    }
+   ],
+   "bom-ref": "library:espressif/esp_lcd_axs15231b"
+  },
+  {
+   "type": "library",
    "name": "esp_lcd_ek79007",
    "scope": "required",
    "group": "espressif",
@@ -497,6 +521,30 @@
     }
    ],
    "bom-ref": "library:lvgl/lvgl"
+  },
+  {
+   "type": "library",
+   "name": "esp_lcd_touch_cst328",
+   "scope": "required",
+   "group": "waveshare",
+   "properties": [
+    {
+     "name": "idf-component-manager:constraint",
+     "value": "^2.0.0"
+    }
+   ],
+   "licenses": [
+    {
+     "expression": "Apache-2.0"
+    }
+   ],
+   "externalReferences": [
+    {
+     "type": "vcs",
+     "url": "https://github.com/waveshareteam/Waveshare-ESP32-components"
+    }
+   ],
+   "bom-ref": "library:waveshare/esp_lcd_touch_cst328"
   },
   {
    "type": "framework",

@@ -37,6 +37,14 @@ components:
     license: Apache-2.0
     source: https://github.com/espressif/esp-bsp
     why: CST816 touch on the ESP32-2424S012 (HW-32)
+  waveshare/esp_lcd_touch_cst328:
+    license: Apache-2.0
+    source: https://github.com/waveshareteam/Waveshare-ESP32-components
+    why: CST328 touch, Waveshare ESP32-S3-Touch-LCD-2.8 (HW-66); licence.txt read, Apache-2.0, 2026-10-12
+  espressif/esp_lcd_axs15231b:
+    license: Apache-2.0
+    source: https://github.com/espressif/esp-iot-solution
+    why: the AXS15231B's touch half, Guition JC3248W535 (HW-66), its QSPI display later; licence.txt read, Apache-2.0, 2026-10-12
   espressif/esp_lcd_touch:
     license: Apache-2.0
     source: https://github.com/espressif/esp-bsp

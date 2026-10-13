@@ -46,6 +46,7 @@ Resolved by the IDF component manager at build time within each constraint; no `
 | espressif/cmake_utilities | via espressif/esp_lcd_ek79007 | Apache-2.0 | https://github.com/espressif/esp-iot-solution | no | build helpers esp_lcd_ek79007 requires; nothing of it is linked |
 | espressif/eppp_link | via espressif/wifi_remote_over_eppp | Apache-2.0 | https://github.com/espressif/esp-protocols | yes | the point-to-point link wifi_remote_over_eppp runs on |
 | espressif/esp_hosted | `~3.0.7` (panel/main) | Apache-2.0 | https://github.com/espressif/esp-hosted-mcu | yes | the host side of the ESP32-P4 to ESP32-C6 SDIO link (HW-30) |
+| espressif/esp_lcd_axs15231b | `^2.1.1` (components/board_io) | Apache-2.0 | https://github.com/espressif/esp-iot-solution | yes | the AXS15231B's touch half, Guition JC3248W535 (HW-66), its QSPI display later; licence.txt read, Apache-2.0, 2026-10-12 |
 | espressif/esp_lcd_ek79007 | `^2.0.2` (components/board_io) | Apache-2.0 | https://github.com/espressif/esp-iot-solution | yes | the Waveshare ESP32-P4 7-inch MIPI-DSI panel (HW-10) |
 | espressif/esp_lcd_gc9a01 | `^2.0.4` (components/board_io) | Apache-2.0 | https://github.com/espressif/esp-bsp | yes | GC9A01 round panel driver, tried by the probe image and driven by the panel (HW-32) |
 | espressif/esp_lcd_ili9341 | `^2.0.2` (components/board_io) | Apache-2.0 | https://github.com/espressif/esp-bsp | yes | ILI9341 panel driver |
@@ -61,6 +62,7 @@ Resolved by the IDF component manager at build time within each constraint; no `
 | espressif/wasm-micro-runtime | `~2.4.0` (plugin/caps/cap_wasm) | Apache-2.0 WITH LLVM-exception | https://github.com/espressif/wasm-micro-runtime | yes | the wasm sandbox plugins run in (cap_wasm) |
 | espressif/wifi_remote_over_eppp | via espressif/esp_wifi_remote | Apache-2.0 | https://github.com/espressif/esp-wifi-remote | yes | esp_wifi_remote's transport choice |
 | lvgl/lvgl | `~9.6.0` (panel/main, panel/test/blend_pie/main, panel/test/pool_s3/main) | MIT AND BSD-3-Clause | https://github.com/lvgl/lvgl | yes | the widget tree, layout and software renderer LumiLang draws through |
+| waveshare/esp_lcd_touch_cst328 | `^2.0.0` (components/board_io) | Apache-2.0 | https://github.com/waveshareteam/Waveshare-ESP32-components | yes | CST328 touch, Waveshare ESP32-S3-Touch-LCD-2.8 (HW-66); licence.txt read, Apache-2.0, 2026-10-12 |
 
 ## Pinned fetches (`deps/*.json`, `tools/fetchdep.py`)
 

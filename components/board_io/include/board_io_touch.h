@@ -20,6 +20,11 @@ typedef struct {
     void    *driver_data;                  /* the driver's own config (a GT911's address); NULL: none */
 } board_io_touch_t;
 
+/* @req HW-66. The CHSC6x as an esp_lcd_touch driver (board_io_chsc6x.c), at 0x2E. */
+#define BOARD_IO_CHSC6X_ADDRESS 0x2E
+esp_err_t board_io_touch_new_chsc6x(esp_lcd_panel_io_handle_t io, const esp_lcd_touch_config_t *config,
+                                    esp_lcd_touch_handle_t *out);
+
 /* A touch driver's constructor, as every esp_lcd_touch component spells it. */
 typedef esp_err_t (*board_io_touch_create_t)(esp_lcd_panel_io_handle_t io, const esp_lcd_touch_config_t *config,
                                              esp_lcd_touch_handle_t *touch);

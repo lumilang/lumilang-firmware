@@ -364,6 +364,14 @@ esp_err_t esp_lcd_touch_new_i2c_gt911(esp_lcd_panel_io_handle_t io, const esp_lc
                                       esp_lcd_touch_handle_t *out);
 esp_err_t esp_lcd_touch_new_i2c_cst816s(esp_lcd_panel_io_handle_t io, const esp_lcd_touch_config_t *c,
                                         esp_lcd_touch_handle_t *out);
+#define ESP_LCD_TOUCH_IO_I2C_CST328_CONFIG() { .dev_addr = 0x1A, .control_phase_bytes = 1, \
+    .lcd_cmd_bits = 16, .flags = { .disable_control_phase = 1 } }
+#define ESP_LCD_TOUCH_IO_I2C_AXS15231B_CONFIG() { .dev_addr = 0x3B, .control_phase_bytes = 1, \
+    .lcd_cmd_bits = 8, .flags = { .disable_control_phase = 1 } }
+esp_err_t esp_lcd_touch_new_i2c_cst328(esp_lcd_panel_io_handle_t io, const esp_lcd_touch_config_t *c,
+                                       esp_lcd_touch_handle_t *out);
+esp_err_t esp_lcd_touch_new_i2c_axs15231b(esp_lcd_panel_io_handle_t io, const esp_lcd_touch_config_t *c,
+                                          esp_lcd_touch_handle_t *out);
 esp_err_t esp_lcd_touch_del(esp_lcd_touch_handle_t t);
 esp_err_t esp_lcd_touch_read_data(esp_lcd_touch_handle_t t);
 esp_err_t esp_lcd_touch_get_data(esp_lcd_touch_handle_t t,
