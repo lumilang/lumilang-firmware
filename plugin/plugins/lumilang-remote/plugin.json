@@ -1,7 +1,7 @@
 {
   "plugin": 1,
   "id": "lumilang-remote",
-  "version": "0.6.0",
+  "version": "0.7.0",
   "title": "Remote screen",
   "kind": "app",
   "component": "lumilang_remote",

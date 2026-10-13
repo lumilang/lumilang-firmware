@@ -2,6 +2,7 @@
  * @req PLG-93
  * @req PLG-95
  * @req UI-61
+ * @req PLG-106
  *
  * lumilang-remote against the real mqtt-link and a scripted broker.
  *
@@ -435,10 +436,31 @@ static void setup_is(const char *icon, const char *title, const char *detail_has
              d ? d : "(none)");
 }
 
+/* Connected, nothing from Home Assistant yet: the demo, silent; its first message moves the words and `page`. @req PLG-106 */
+static void demo(void)
+{
+    hp_check(strstr(hp_doc(), "remote.demo") != NULL, "connected with no document: the demo");
+    hp_eq_str(hp_state_str("sys_title"), "Waiting for approval", "while Home Assistant has not added this panel");
+    hp_eq_str(hp_state_str("page"), "0", "on its status page");
+    hp_eq_str(hp_state_str("sp"), "21.5", "with the demo's own values");
+    int sent = fake_mqtt_publish_count();
+    const plug_entry_t *remote = plug_find("lumilang-remote");
+    hp_emit("tap.next");
+    remote->api->event_value("drag", "sp", 22);
+    hp_eq_int(fake_mqtt_publish_count(), sent, "nothing the demo is tapped with is published");
+    fake_captime_provide_zone();
+    fake_mqtt_deliver("disp/host-test/dn/config/time", "{\"tz\":\"UTC\",\"posix\":\"UTC0\"}");
+    pass();
+    hp_eq_str(hp_state_str("sys_title"), "Nothing to show yet", "once Home Assistant has spoken to it");
+    hp_eq_str(hp_state_str("page"), "-1", "and the status page is asked for again");
+    hp_check(strstr(hp_doc(), "remote.demo") != NULL, "the demo stays up");
+}
+
 static void setup_screens(void)
 {
     fake_mqtt_disconnect();
     setup_is("mdi:home-assistant", "Connecting to Home Assistant…", "", "a drop with the network up");
+    hp_check(strstr(hp_doc(), "remote.wait") != NULL, "off the broker: the setup screen, no demo");
     hp_check(strstr(hp_state(), "\"sys_more\":0") != NULL, "with no line under it, the line is hidden");
     fake_tcp_set_up(ESP_ERR_INVALID_STATE);
     setup_is("mdi:wifi-off", "No Wi-Fi", "Retrying", "the network gone after it was there");
@@ -448,7 +470,8 @@ static void setup_screens(void)
              "Wrong username or password. In Home Assistant, open Displays", "a refusal names its reason and the way out");
     hp_check(strstr(hp_state(), "\"sys_more\":1") != NULL, "and the line under it shows");
     fake_mqtt_connect();
-    setup_is("mdi:check-network-outline", "Connected", "Waiting for your screen", "up with no document yet");
+    setup_is("mdi:check-network-outline", "Nothing to show yet", "give this panel a screen", "up with no document yet");
+    hp_check(strstr(hp_doc(), "remote.demo") != NULL, "and back on the broker, the demo");
     hp_eq_str(hp_state_str("sys_id"), "host-test", "and names this panel under it");
 }
 
@@ -508,9 +531,9 @@ int main(void)
 
     hp_open("lumilang-remote");
     pass();
-    hp_check(strstr(hp_doc(), "remote.wait") != NULL, "before a document: the placeholder");
     hp_eq_str(hp_state_str("sys_id"), "host-test", "naming this panel");
     hp_eq_str(hp_state_str("sys_link"), "up", "and its link");
+    demo();
     setup_screens();
 
     const char *head = "{\"lumilang\":1,\"id\":\"page\",";
@@ -560,7 +583,8 @@ int main(void)
     hp_glass_lost();
     hp_open("lumilang-remote");
     hp_check(fake_mqtt_subscribe_count() > subs, "reopened after it left the glass, it is asked for again");
-    hp_check(strstr(hp_doc(), "remote.wait") != NULL, "with the placeholder up meanwhile");
+    pass();
+    hp_check(strstr(hp_doc(), "remote.demo") != NULL, "with the placeholder up meanwhile");
     fake_mqtt_deliver(TOPIC("doc"), PAGE);
     pass();
     hp_eq_str(hp_doc(), PAGE, "and the broker's retained copy goes back up");
@@ -579,7 +603,7 @@ int main(void)
     hp_eq_int(fake_mqtt_publish_count(), reports, "a cleared state retain is an empty state, not a refusal");
     fake_mqtt_deliver(TOPIC("doc"), "");
     pass();
-    hp_check(strstr(hp_doc(), "remote.wait") != NULL, "a cleared retain brings the placeholder back");
+    hp_check(strstr(hp_doc(), "remote.demo") != NULL, "a cleared retain brings the placeholder back");
     camera_frames();
     fake_mqtt_deliver(TOPIC("doc"), PAGE);
     pass();

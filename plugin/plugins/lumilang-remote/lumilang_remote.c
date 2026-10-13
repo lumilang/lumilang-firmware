@@ -8,8 +8,9 @@
  *     dn/config/time  retained, the zone: {"tz", "posix"} (HA-40)
  *
  * Each is parsed as its pieces arrive, no text held. @req CAP-6
- * mqtt-link's up/announce says `"remote":true` for a set with this (DEV-18).
+ * mqtt-link's up/announce says `"remote":true` (DEV-18).
  * Messages land on mqtt-link's task; the UI task takes them in view()/tick().
+ * Connected with no document: a local demo (PLG-106).
  */
 /* @req PLG-94 */
 #include <stdio.h>
@@ -28,6 +29,8 @@
 
 
 extern const char wait_view[] asm("_binary_wait_lumi_json_start");
+extern const char demo_view[] asm("_binary_demo_lumi_json_start");
+extern const char demo_values[] asm("_binary_demo_state_json_start");
 extern const plug_api_t lumilang_remote_api;
 
 /* Handed from the MQTT task to the UI task, under the critical section. A
@@ -61,6 +64,10 @@ static bool  s_link, s_unreported, s_refreshing, s_dirty;
 static cap_mqtt_state_t s_conn;   /* where the link is, while the setup screen shows */
 static const char *s_conn_why;
 static unsigned s_dropped;
+/* Home Assistant has sent this panel something since boot, so it has added it; set on the MQTT task. @req PLG-106 */
+static volatile bool s_heard;
+static bool s_known;       /* s_heard as the UI task last drew it */
+static bool s_demo;        /* the placeholder is the demo, not the bare setup screen */
 static char s_id[40];      /* the document on the glass, as emits name it */
 static char s_next_id[40]; /* the document last handed over, until reported */
 static size_t s_next_bytes;
@@ -220,6 +227,7 @@ static void took_patch(plug_doc_t *doc, size_t total) { took_state_or_patch(doc,
 static void on_pieces(plug_doc_reader_t **r, const char *what, void (*took)(plug_doc_t *, size_t),
                       const char *piece, size_t n, size_t off, size_t total)
 {
+    s_heard = true;
     if (off == 0 && *r) {                          /* a new message: the last one broke off */
         plug_doc_free(plug_doc_read_end(*r, NULL));
         *r = NULL;
@@ -339,8 +347,12 @@ static setup_words_t setup_words(cap_mqtt_state_t st)
     case CAP_MQTT_REACHING:
         return (setup_words_t){"mdi:home-assistant", "Connecting to Home Assistant\u2026", ""};
     case CAP_MQTT_UP:
-        return (setup_words_t){"mdi:check-network-outline", "Connected",
-                               "Waiting for your screen from Home Assistant\u2026"};
+        if (!s_known) {
+            return (setup_words_t){"mdi:home-assistant", "Waiting for approval",
+                                   "In Home Assistant, open Settings > Devices & services and add this panel."};
+        }
+        return (setup_words_t){"mdi:check-network-outline", "Nothing to show yet",
+                               "Connected. In Home Assistant, open Displays and give this panel a screen."};
     case CAP_MQTT_REFUSED:
         return (setup_words_t){"mdi:alert-circle", "Home Assistant refused this panel",
                                "In Home Assistant, open Displays and reinstall this panel."};
@@ -364,9 +376,16 @@ static void write_setup(plug_doc_writer_t *w)
                     why[0] || words.detail[0]);
 }
 
-/* The state a render gets: the server's, with `sys_link` over it, and the
- * device id and setup words while the placeholder shows. NULL when there is
- * no room. */
+/* The demo's sample values, parsed again for each render; NULL when there is no room. */
+static plug_doc_t *demo_state(void)
+{
+    plug_doc_reader_t *reader = plug_doc_read_begin();
+    if (reader) plug_doc_read(reader, demo_values, strlen(demo_values));
+    return plug_doc_read_end(reader, NULL);
+}
+
+/* The state a render gets: the server's or the demo's, `sys_link` over it, the setup words while the placeholder
+ * shows; NULL when there is no room. A moved `page` sends the demo back to its status page (UI-57's give-way). */
 static plug_doc_t *render_state(void)
 {
     plug_doc_writer_t *w = plug_doc_write_begin();
@@ -375,10 +394,13 @@ static plug_doc_t *render_state(void)
         plug_doc_writef(w, "\"sys_id\":\"%s\",", cap_mqtt_id());
         write_setup(w);
     }
+    if (s_demo) plug_doc_writef(w, "\"page\":%d,", s_known ? -1 : 0);
     plug_doc_write(w, "}");
     plug_doc_t *sys = plug_doc_write_end(w, NULL);
-    plug_doc_t *state = sys ? plug_doc_merge(s_state, sys, false, NULL) : NULL;
+    plug_doc_t *under = s_demo ? demo_state() : s_state;
+    plug_doc_t *state = sys && (under || !s_demo) ? plug_doc_merge(under, sys, false, NULL) : NULL;
     plug_doc_free(sys);
+    if (s_demo) plug_doc_free(under);
     return state;
 }
 
@@ -440,7 +462,7 @@ static const char *view(void)
         }
         ask_again();
     }
-    if (!s_doc) return wait_view;
+    if (!s_doc) return s_demo ? demo_view : wait_view;
     /* Handed over whole: the renderer keeps the tree, nothing here keeps text. */
     s_next_id[0] = '\0';
     plug_doc_name(s_doc, s_next_id, sizeof(s_next_id));
@@ -648,12 +670,17 @@ static void tick(void)
 {
     bool link = cap_mqtt_connected();
     const char *why = s_conn_why;
+    bool mail = take_mail();
     cap_mqtt_state_t conn = s_server ? s_conn : cap_mqtt_state(&why);   /* only while the setup screen shows */
-    bool changed = take_mail() || link != s_link || s_dirty ||
-                   (!s_server && (conn != s_conn || why != s_conn_why));
+    bool known = s_heard, demo = !s_server && conn == CAP_MQTT_UP;
+    bool changed = mail || link != s_link || s_dirty ||
+                   (!s_server && (conn != s_conn || why != s_conn_why || known != s_known));
+    s_repaint = s_repaint || demo != s_demo;   /* the placeholder changed documents */
     s_link = link;
     s_conn = conn;
     s_conn_why = why;
+    s_known = known;
+    s_demo = demo;
     s_dirty = false;
     if (changed) {
         refresh();
@@ -668,6 +695,7 @@ static void tick(void)
  * dropped and counted, never cut. */
 static void emit(const char *verb, const char *from, const char *value)
 {
+    if (!s_server) return;   /* the setup screen and the demo never publish @req PLG-106 */
     char verb_safe[64], from_safe[40];
     size_t cap = 192 + (value ? strlen(value) : 0);
     char *json = malloc(cap);
@@ -735,6 +763,7 @@ static void event_text(const char *verb, const char *from, const char *text, boo
 static void on_time(const char *leaf, char *msg, size_t n)
 {
     (void) leaf; (void) n;
+    s_heard = true;
     cJSON *j = msg ? cJSON_Parse(msg) : NULL;
     const cJSON *posix = cJSON_GetObjectItem(j, "posix");
     if (!cJSON_IsString(posix) || cap_time_zone(posix->valuestring) != ESP_OK) refuse("time", "zone", n);

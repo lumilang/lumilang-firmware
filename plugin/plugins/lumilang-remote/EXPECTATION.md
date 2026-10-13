@@ -18,11 +18,16 @@ state, so they read as one family (WEB-16):
 | no address yet | `wifi` | Joining Wi-Fi… | |
 | address lost | `wifi-off` | No Wi-Fi | out of reach, retrying |
 | broker not answered | `home-assistant` | Connecting to Home Assistant… | |
-| up, no document | `check-network-outline` | Connected | waiting for your screen |
+| up, nothing heard from Home Assistant | `home-assistant` | Waiting for approval | where to add the panel |
+| up, heard, no document | `check-network-outline` | Nothing to show yet | where to give it a screen |
 | refused | `alert-circle` | Home Assistant refused this panel | the broker's reason, then how to reinstall |
 | failed | `alert-circle` | Can't reach Home Assistant | the error, then restart |
 
-Nothing on it is a target.
+Nothing on it is a target, except on the two `up` rows: there a "Try the
+demo" key opens a local demo (PLG-106) - a thermostat, a light, an energy
+flow and the panel's clock - under a banner reading "Demo" and the status
+title, which taps back to the status page; the status page comes back by
+itself when the status changes, and a document replaces it all.
 
 **A new screen from the server** takes the glass by itself only from the home
 screen or a panel nobody has touched for a minute (PLG-94). Anywhere else
