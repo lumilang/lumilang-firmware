@@ -321,6 +321,28 @@ static void test_segmented(void)
     passed();
 }
 
+static void test_multiselect(void)
+{
+    start("a multiselect ticks options in its list and reports the ticked values on OK (UI-110)");
+    s_texts = 0;
+    render(FIELD("multiselect", MODES ",\"value\":\"heat\""), NULL, &rep);
+    snprintf(got, sizeof got, "shows '%s'", shown());
+    expect("the ticked label", !strcmp(shown(), "Heat"));
+    open_keys();
+    snprintf(got, sizeof got, "%d keys", keyboard_keys());
+    expect("three options and OK", keyboard_keys() == 4);
+    key(LUMILANG_KEY_ACT, 1);                        /* tick off */
+    snprintf(got, sizeof got, "shows '%s', %d text(s)", shown(), s_texts);
+    expect("ticked in the options' order, nothing sent yet", !strcmp(shown(), "off, Heat") && !s_texts && lumilang_keyboard_open());
+    key(LUMILANG_KEY_NEXT, 1);
+    key(LUMILANG_KEY_ACT, 1);                        /* untick heat */
+    key(LUMILANG_KEY_NEXT, 2);
+    key(LUMILANG_KEY_ACT, 1);                        /* OK */
+    snprintf(got, sizeof got, "%d text(s) '%s', keyboard %d", s_texts, s_text, lumilang_keyboard_open());
+    expect("the ticked values reported once, joined", s_texts == 1 && !strcmp(s_text, "off") && !lumilang_keyboard_open());
+    passed();
+}
+
 #define LAYERED(dismiss) \
     "{\"lumilang\":1,\"id\":\"t\",\"root\":{\"type\":\"col\",\"children\":[{\"type\":\"input\",\"id\":\"f\",\"on\":{\"submit\":\"f.set\"}}]}," \
     "\"layers\":[{\"id\":\"ask\",\"anchor\":\"center\",\"dismiss\":\"" dismiss "\",\"on\":{\"dismiss\":{\"emit\":\"ask.close\"}}," \
@@ -396,4 +418,5 @@ static void setup(void)
 }
 
 RUN_ALL(setup, test_back, test_repeat, test_text, test_pin, test_password, test_language, test_compact, test_rebuild, test_submit_set,
-        test_number, test_number_parse, test_select, test_segmented)
+        test_number, test_number_parse, test_select, test_segmented,
+        test_multiselect)
