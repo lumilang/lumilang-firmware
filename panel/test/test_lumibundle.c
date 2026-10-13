@@ -3,7 +3,6 @@
  * verdict on the same bytes; `--api FILE` also checks find, find_sha, view and the signature on a known bundle.
  * zlib is opened at run time, so a host without it reports deflate entries as `codec` and the driver says so.
  * @req FMT-14 @req SEC-2 @req SEC-21 */
-#include <dlfcn.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -11,21 +10,8 @@
 
 #include "lumibundle.h"
 
-/* sha256 and deflate from the host's own libcrypto and zlib, opened at run time: no headers needed, as in CI. */
-typedef unsigned char *(*sha256_fn)(const unsigned char *, size_t, unsigned char *);
-static sha256_fn s_sha256;
-static void sha256(const void *data, size_t len, uint8_t out[32]) { s_sha256(data, len, out); }
-
-typedef int (*uncompress_fn)(unsigned char *, unsigned long *, const unsigned char *, unsigned long);
-static uncompress_fn s_uncompress;
-static long inflate_z(void *dst, size_t dst_len, const void *src, size_t src_len, void *ctx)
-{
-    (void) ctx;
-    unsigned long n = dst_len;
-    return s_uncompress(dst, &n, src, src_len) == 0 ? (long) n : -1;
-}
-
-static lumibundle_ops_t s_ops = { sha256, NULL, NULL };
+/* sha256 and deflate from the host's libcrypto and zlib: lumilang/ports/host/lumibundle_host.c. */
+static const lumibundle_ops_t *s_ops;
 
 /* The file in a block of exactly its size, so ASan sees one byte past it. */
 static uint8_t *slurp(const char *path, size_t *len)
@@ -47,7 +33,7 @@ static void verdicts(const char *path)
     uint8_t *bytes = slurp(path, &len);
     if (!bytes) { printf("%s unreadable\n", path); failures++; return; }
     lumibundle_t b;
-    lumibundle_err_t err = lumibundle_open(&b, bytes, len, &s_ops, NULL);
+    lumibundle_err_t err = lumibundle_open(&b, bytes, len, s_ops, NULL);
     printf("%s open=%s", path, lumibundle_err_name(err));
     for (int i = 0; err == LUMIBUNDLE_OK && i < (int) b.count; i++) {
         lumibundle_entry_t e;
@@ -66,7 +52,7 @@ static void api(const char *path, const char *sha_src)
     size_t len = 0;
     uint8_t *bytes = slurp(path, &len);
     lumibundle_t b;
-    CHECK(bytes && lumibundle_open(&b, bytes, len, &s_ops, NULL) == LUMIBUNDLE_OK);
+    CHECK(bytes && lumibundle_open(&b, bytes, len, s_ops, NULL) == LUMIBUNDLE_OK);
     if (failures) { free(bytes); return; }
     int doc = lumibundle_find(&b, "main.lumi.json", 15);
     CHECK(doc >= 0);
@@ -91,25 +77,20 @@ static void api(const char *path, const char *sha_src)
     CHECK(lumibundle_signature(&b, &algorithm, &signature, &signature_len) && algorithm == 7 && signature_len == 64 && signature[0] == 0xA5);
     lumibundle_limits_t tight = { .max_raw = 16 };
     lumibundle_t c;
-    CHECK(lumibundle_open(&c, bytes, len, &s_ops, &tight) == LUMIBUNDLE_ERR_LIMIT);
+    CHECK(lumibundle_open(&c, bytes, len, s_ops, &tight) == LUMIBUNDLE_ERR_LIMIT);
     tight = (lumibundle_limits_t) { .max_bytes = (uint32_t) len - 1 };
-    CHECK(lumibundle_open(&c, bytes, len, &s_ops, &tight) == LUMIBUNDLE_ERR_LIMIT);
+    CHECK(lumibundle_open(&c, bytes, len, s_ops, &tight) == LUMIBUNDLE_ERR_LIMIT);
     tight = (lumibundle_limits_t) { .max_entries = 1 };
-    CHECK(lumibundle_open(&c, bytes, len, &s_ops, &tight) == LUMIBUNDLE_ERR_LIMIT);
+    CHECK(lumibundle_open(&c, bytes, len, s_ops, &tight) == LUMIBUNDLE_ERR_LIMIT);
     CHECK(lumibundle_open(&c, bytes, len, NULL, NULL) == LUMIBUNDLE_ERR_ARG);
     free(bytes);
 }
 
 int main(int argc, char **argv)
 {
-    void *crypto = dlopen("libcrypto.so.3", RTLD_NOW);
-    if (!crypto) crypto = dlopen("libcrypto.so.1.1", RTLD_NOW);
-    s_sha256 = crypto ? (sha256_fn) dlsym(crypto, "SHA256") : NULL;
-    if (!s_sha256) { printf("FAIL no libcrypto on this host: the reader needs a sha256\n"); return 1; }
-    void *z = dlopen("libz.so.1", RTLD_NOW);
-    s_uncompress = z ? (uncompress_fn) dlsym(z, "uncompress") : NULL;
-    if (s_uncompress) s_ops.inflate = inflate_z;
-    printf("zlib %s\n", s_uncompress ? "yes" : "no");
+    s_ops = lumibundle_port_ops();
+    if (!s_ops) { printf("FAIL no libcrypto on this host: the reader needs a sha256\n"); return 1; }
+    printf("zlib %s\n", s_ops->inflate ? "yes" : "no");
     for (int i = 1; i < argc; i++) {
         if (!strcmp(argv[i], "--api") && i + 2 < argc) {
             api(argv[i + 1], argv[i + 2]);

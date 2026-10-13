@@ -4,6 +4,7 @@ The C reader is held to the same bytes by panel/test/test_lumibundle.py. @req FM
 import base64
 import hashlib
 import json
+import re
 import sys
 import tempfile
 import unittest
@@ -14,6 +15,7 @@ ROOT = HERE.parent.parent
 sys.path.insert(0, str(HERE))
 
 import lumilangpack  # noqa: E402
+import lumilangsplit  # noqa: E402
 from lumibundle import MAX_ENTRIES, BundleError, Entry, pack, parse, read  # noqa: E402
 
 PICTURE = bytes([0x19, 0x12, 0, 0, 8, 0, 8, 0]) + bytes(range(256)) * 4
@@ -114,6 +116,81 @@ class Pack(unittest.TestCase):
             path = ROOT / "lumilang" / "examples" / f"{ex}.lumi.json"
             with self.subTest(ex):
                 self.assertLess(len(lumilangpack.build(json.loads(path.read_text()))), path.stat().st_size)
+
+
+EXAMPLES = ROOT / "lumilang" / "examples"
+SPLIT = ["torture_home", "pages", "pages_sonos"]
+
+
+def example(name):
+    return json.loads((EXAMPLES / name / f"{name}.lumi.json").read_text())
+
+
+def no_empty_components(doc):
+    return {k: v for k, v in doc.items() if not (k == "components" and not v)}
+
+
+class Split(unittest.TestCase):
+    """--screens (DESIGN.md E): a document's head and screens, each joined back alone or all together."""
+
+    def test_all_screens_joined_is_the_document(self):
+        for name in SPLIT:
+            doc = example(name)
+            pieces = lumilangsplit.fragments(doc)
+            ids = [s["screen"] for s in json.loads(pieces["doc/index"])["screens"]]
+            self.assertGreaterEqual(len(ids), 4, name)
+            self.assertEqual(json.loads(lumilangsplit.join(pieces, ids)), doc, name)
+
+    def test_each_screen_alone_is_the_head_with_that_screen(self):
+        for name in SPLIT:
+            doc = example(name)
+            pieces = lumilangsplit.fragments(doc)
+            head, screens, shared, needs = lumilangsplit.split(doc)
+            for sid in screens:
+                alone = json.loads(lumilangsplit.join(pieces, [sid]))
+                self.assertEqual(no_empty_components(alone),
+                                 no_empty_components(lumilangsplit.compose(head, screens, shared, needs, [sid])), (name, sid))
+                holder, idx = lumilangsplit.find_screens(alone["root"])
+                kept = [holder["children"][i]["id"] for i in idx if holder["children"][i].get("children")]
+                self.assertEqual(kept, [sid], (name, sid))
+
+    def test_a_document_without_a_screen_set_is_not_split(self):
+        self.assertIsNone(lumilangsplit.fragments(example("energy_house")))
+        b = lumilangpack.build(example("energy_house"), screens=True, budget=1 << 30)
+        self.assertIn("main.lumi.json", {e.name for e, _ in read(b)[1]})
+
+    def test_a_shared_component_is_an_entry_of_its_own(self):
+        doc = {"lumilang": 1, "id": "t", "components": {
+                   "dot": {"root": {"type": "box", "width": 4, "height": 4}},
+                   "only1": {"root": {"type": "label", "text": "one"}}},
+               "root": {"type": "col", "children": [
+                   {"type": "col", "id": "a", "hidden": {"expr": "page != 1"},
+                    "children": [{"type": "dot"}, {"type": "only1"}]},
+                   {"type": "col", "id": "b", "hidden": {"expr": "page != 2"}, "children": [{"type": "dot"}]}]}}
+        pieces = lumilangsplit.fragments(doc)
+        self.assertEqual(json.loads(b"{" + pieces["doc/component/dot"] + b"}"), {"dot": doc["components"]["dot"]})
+        self.assertIn("doc/screen/a.components", pieces)
+        self.assertNotIn("doc/screen/b.components", pieces)
+        self.assertEqual(json.loads(lumilangsplit.join(pieces, ["a", "b"])), doc)
+        self.assertEqual(set(json.loads(lumilangsplit.join(pieces, ["b"]))["components"]), {"dot"})
+
+    def test_index_keys_are_none_of_the_schemas(self):
+        """The engine reads doc/index by member name; a schema key would be classified, and its value with it."""
+        ids = (ROOT / "lumilang/engine/generated/lumilang_ids.h").read_text()
+        schema_keys = {m.lower() for m in re.findall(r"\bLUMIK_([A-Z0-9_]+)\b", ids)}
+        index = json.loads(lumilangsplit.fragments(example("pages"))["doc/index"])
+        keys = set(index) | {k for s in index["screens"] for k in s}
+        self.assertEqual(keys & schema_keys, set())
+
+    def test_packed_with_screens_roles(self):
+        b = lumilangpack.build(example("pages"), screens=True)
+        roles = {e.name: e.role for e, _ in read(b)[1]}
+        self.assertEqual(roles["doc/head"], "document")
+        self.assertEqual(roles["doc/index"], "index")
+        self.assertEqual(roles["doc/screen/p4"], "fragment")
+        self.assertNotIn("main.lumi.json", roles)
+        manifest = json.loads(next(d for e, d in read(b)[1] if e.name == "bundle.json"))
+        self.assertEqual((manifest["document"], manifest["split"]), ("doc/head", True))
 
 
 if __name__ == "__main__":

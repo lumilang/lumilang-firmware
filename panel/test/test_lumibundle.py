@@ -27,7 +27,7 @@ from lumibundle import HEADER, BundleError, Entry, decode, pack, parse  # noqa: 
 
 HERE = ROOT / "panel" / "test"
 
-SOURCES = [HERE / "test_lumibundle.c", ROOT / "lumilang" / "engine" / "lumibundle.c"]
+SOURCES = [HERE / "test_lumibundle.c", ROOT / "lumilang" / "engine" / "lumibundle.c", ROOT / "lumilang" / "ports" / "host" / "lumibundle_host.c"]
 FLAGS = ["-Wall", "-Wextra", "-Werror", "-O1", "-fsanitize=address,undefined", "-fno-omit-frame-pointer",
          "-fno-sanitize-recover=all", f"-I{ROOT / 'lumilang' / 'include'}"]
 EXAMPLES = ["thermostat/thermostat", "ha_concepts/ha_concepts-glass-nowplaying", "torture_home/torture_home"]

@@ -23,7 +23,8 @@ assert HEADER.size == 48 and ENTRY.size == 56
 FLAG_SIGNED = 1
 ALIGN = 4
 
-ROLES = {"manifest": 1, "document": 2, "state": 3, "bindings": 4, "image": 5, "theme": 6, "notes": 7}
+ROLES = {"manifest": 1, "document": 2, "state": 3, "bindings": 4, "image": 5, "theme": 6, "notes": 7,
+         "index": 8, "fragment": 9}   # 8, 9: a split document's doc/index and its pieces (DESIGN.md E)
 CODECS = {"none": 0, "deflate": 1}   # deflate is zlib-wrapped: ROM tinfl and zlib's uncompress() both read it
 ROLE_NAMES = {v: k for k, v in ROLES.items()}
 CODEC_NAMES = {v: k for k, v in CODECS.items()}

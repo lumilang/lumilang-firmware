@@ -2,7 +2,7 @@
 """lumilangpack - the compositor: a resolved LumiLang document and its store files packed into one bundle (FMT-14).
 
     lumilangpack pack DOC [--state NAME=FILE]... [--bindings FILE] [--class psram|internal] [--codec auto|none|deflate]
-                   [--budget BYTES] -o OUT
+                   [--budget BYTES] [--screens] -o OUT
     lumilangpack ls BUNDLE            every entry, checked as the panel's reader checks it
     lumilangpack unpack BUNDLE -d DIR the entries as files, at their store paths
     lumilangpack measure DOC...       bytes and pack time per codec, for research/lumilang-bundles-2026-10
@@ -26,6 +26,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from lumibundle import BundleError, Entry, pack, read  # noqa: E402
+import lumilangsplit  # noqa: E402
 
 DOCUMENT, BINDINGS, MANIFEST = "main.lumi.json", "bindings.json", "bundle.json"
 LVGL_MAGIC = 0x19
@@ -81,9 +82,17 @@ def codec_for(role: str, data: bytes, choice: str, device: str = "psram") -> str
     return "deflate"
 
 
-def entries_for(doc, states: dict[str, object], bindings=None, choice="auto", meta=None, device="psram"):
+def entries_for(doc, states: dict[str, object], bindings=None, choice="auto", meta=None, device="psram",
+                screens=False):
+    """`screens`: the document split into doc/head and a piece per screen (lumilangsplit.py), when it has a screen set."""
     lifted, images = lift_images(doc)
-    files = [("document", DOCUMENT, minified(lifted))]
+    pieces = lumilangsplit.fragments(lifted) if screens else None
+    if pieces:
+        files = [("document" if n == "doc/head" else "index" if n == "doc/index" else "fragment", n, b)
+                 for n, b in sorted(pieces.items())]
+        meta = {**(meta or {}), "document": "doc/head", "split": True}
+    else:
+        files = [("document", DOCUMENT, minified(lifted))]
     files += [("state", f"state/{n}.json", minified(s)) for n, s in sorted(states.items())]
     if bindings is not None:
         files.append(("bindings", BINDINGS, minified(bindings)))
@@ -94,9 +103,10 @@ def entries_for(doc, states: dict[str, object], bindings=None, choice="auto", me
     return [Entry(name, role, data, codec_for(role, data, choice, device)) for role, name, data in files]
 
 
-def build(doc, states=None, bindings=None, choice="auto", budget=None, meta=None, device="psram") -> bytes:
+def build(doc, states=None, bindings=None, choice="auto", budget=None, meta=None, device="psram",
+          screens=False) -> bytes:
     """The bundle, or BundleError naming the limit it is over: the class's budget unless `budget` says."""
-    out = pack(entries_for(doc, states or {}, bindings, choice, {**(meta or {}), "class": device}, device))
+    out = pack(entries_for(doc, states or {}, bindings, choice, {**(meta or {}), "class": device}, device, screens))
     limit = CLASSES[device]["budget"] if budget is None else budget
     if len(out) > limit:
         raise BundleError("bundle-budget", f"{len(out)} bytes, over the {device} class's {limit}")
@@ -117,7 +127,7 @@ def _pair(text: str) -> tuple[str, str]:
 def cmd_pack(a) -> int:
     states = {n: _load(f) for n, f in a.state}
     data = build(_load(a.document), states, _load(a.bindings) if a.bindings else None, a.codec, a.budget,
-                 device=a.device)
+                 device=a.device, screens=a.screens)
     Path(a.output).write_bytes(data)
     head, _ = read(data)
     print(f"{a.output}: {head['bytes']} bytes, {head['entries']} entries, sha256 {head['sha256']}")
@@ -188,6 +198,8 @@ def main(argv=None) -> int:
     p.add_argument("--class", dest="device", choices=sorted(CLASSES), default="psram")
     p.add_argument("--codec", choices=["auto", "none", "deflate"], default="auto")
     p.add_argument("--budget", type=int, help="refuse a bundle over this many bytes (default: the class's)")
+    p.add_argument("--screens", action="store_true",
+                   help="split the document into doc/head and one entry per screen, for a panel that builds them lazily")
     p.add_argument("-o", "--output", required=True)
     p.set_defaults(fn=cmd_pack)
     p = sub.add_parser("ls")
