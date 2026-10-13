@@ -23,6 +23,10 @@ their own checks rather than a file someone has to know to look for:
                     samsung_proto.c - bytes off a real network device
     ws_wire         plugin/test/fuzz_ws_wire.py         plugin/caps/cap_ws/ws_wire.c -
                     the websocket wire format test_ws_wire.c exercises
+    lumilang_doc, lumilang_state, lumilang_image, lumilang_scene3d, lumilang_expr
+                    lumilang/fuzz/fuzz_lumilang.py            the renderer itself, lumilang.c on
+                    the real host LVGL at 480x480 - named only, never in the
+                    default set (each is a separate, slower build)
 
 Each is independently runnable and documented (its own `--help`); this wraps
 `build_and_run()` from all three rather than reimplementing them, so there is
@@ -66,11 +70,15 @@ ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT / "panel" / "test"))
 sys.path.insert(0, str(ROOT / "plugin" / "test"))
 
+sys.path.insert(0, str(ROOT / "lumilang" / "fuzz"))
+import fuzz_lumilang          # noqa: E402
 import fuzz_luminode          # noqa: E402
 import fuzz_samsung_proto  # noqa: E402
 import fuzz_ws_wire        # noqa: E402
 
 TARGETS = ("luminode", "samsung_proto", "ws_wire")
+# The renderer's own targets (lumilang/fuzz/fuzz_lumilang.py): named only, so the nightly job's budget is a choice.
+LUMILANG_TARGETS = tuple(f"lumilang_{t}" for t in fuzz_lumilang.TARGETS)
 DEFAULT_RUNS = 3_000_000
 
 
@@ -91,6 +99,9 @@ def where():
     for s in fuzz_samsung_proto.SOURCES:
         print(f"src     {s} ({'present' if s.exists() else 'MISSING'})")
 
+    print("-- lumilang_* --")
+    print(f"targets {', '.join(LUMILANG_TARGETS)} (lumilang/fuzz/fuzz_lumilang.py --where for the rest)")
+
     print("-- ws_wire --")
     print(f"clang   {fuzz_ws_wire.clang()}")
     for s in fuzz_ws_wire.SOURCES:
@@ -107,6 +118,8 @@ def run_one(name, budget, corpus_root=None):
             rc = fuzz_luminode.build_and_run(tmp, budget, corpus_dir)
         elif name == "ws_wire":
             rc = fuzz_ws_wire.build_and_run(tmp, budget, corpus_dir)
+        elif name in LUMILANG_TARGETS:
+            rc = fuzz_lumilang.build_and_run(tmp, budget, corpus_dir, name[len("lumilang_"):])
         elif name == "samsung_proto":
             rc = fuzz_samsung_proto.build_and_run(
                 tmp, fuzz_samsung_proto.cjson(), budget, corpus_dir)
@@ -142,8 +155,8 @@ def parse_args(args):
         elif a.startswith("-"):
             sys.exit(f"unknown flag {a!r}")
         else:
-            if a not in TARGETS:
-                sys.exit(f"unknown target {a!r}; choose from {', '.join(TARGETS)}")
+            if a not in TARGETS + LUMILANG_TARGETS:
+                sys.exit(f"unknown target {a!r}; choose from {', '.join(TARGETS + LUMILANG_TARGETS)}")
             named.append(a)
         i += 1
     return named, runs, secs, corpus_root, show_where, show_help
