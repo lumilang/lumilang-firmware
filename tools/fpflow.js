@@ -2,6 +2,8 @@
 // @req WEB-26
 // @req WEB-28
 // @req WEB-30
+// @req WEB-34
+// @req WEB-35
 // The flashing page's identification, questions, identify session, soft confirmation, screen proof and contribution
 // (probe/FINGERPRINT.md §0, §5, §7.2). Inlined into FLOW_JS at __FP_JS__; makeFingerprint(env) reaches everything
 // outside itself through env, so the page wires it and the harness drives it. The package and the importer arrive as
@@ -16,7 +18,7 @@ function makeFingerprint(env) {
   const SESSIONS_KEY = 'df.identify';
   const SECTIONS = ['silicon', 'pins', 'decay', 'i2c'];
   const WAIT = {silicon: 12000, pins: 15000, decay: 30000, i2c: 15000};
-  const F = {active: false, raw: null, result: null, answers: {}, asked: [], skipped: false, want: null, tried: [],
+  const F = {active: false, raw: null, want: null, tried: [],
              choice: null, imp: null, session: null, identify: null, t: {}, svcSaid: false, digits: null, proof: null,
              outcome: null, lib: null, rom: {}, gate: null, hello: null, entry: null, legacy: false, noProbe: false,
              confirm: null, posted: new Set(), attempt: null};
@@ -76,8 +78,8 @@ function makeFingerprint(env) {
   // Every identify body is cut from one buildSetupPayload() output: what it does not allow never leaves.
   function payload() {
     return B().buildSetupPayload({
-      client: {kind: 'page', version: env.page}, record: F.raw, result: F.result,
-      asked: F.asked, answers: F.answers, outcome: F.outcome, import: F.imp, timing: timing(),
+      client: {kind: 'page', version: env.page}, record: F.raw,
+      asked: [], answers: {}, outcome: F.outcome, import: F.imp, timing: timing(),
       versions: {page: env.page, probe: F.raw && F.raw.fw, panel: env.panelVersion, library: F.lib && F.lib.version}}).payload;
   }
   function timing() {
@@ -93,7 +95,7 @@ function makeFingerprint(env) {
 
   // Bring the identify session up to date; on the pick path, or once deleted, nothing is sent.
   async function report(what) {
-    if (!B() || !F.raw || !F.result || !identifying()) return null;
+    if (!B() || !F.raw || !identifying()) return null;
     const p = payload();
     // One session per setup: a report that arrives while the first is starting waits for it.
     if (!F.session && !(await (F.starting = F.starting || startSession(p)))) return null;
@@ -204,7 +206,6 @@ function makeFingerprint(env) {
   }
   // The session came up late: bring it to where the person already is.
   function catchUp() {
-    if (F.asked.length) report('answers');
     if (F.outcome) report('outcome');
   }
 
@@ -257,15 +258,16 @@ function makeFingerprint(env) {
       '<p id="fpChoiceMsg" class="after" style="display:block"></p>';
     $('fpProbeGo').onclick = () => { F.identify = null; $('fpChoiceMsg').textContent = t('choice.local.started'); env.startIdentify(); };
     if (svc) $('fpIdentify').onclick = () => identify();
+    // The install page's "Detect my board" opens this page with #identify: start where the person pressed, once.
+    if (svc && !F.identify && !F.autoStarted && env.hash() === '#identify') { F.autoStarted = true; identify(); }
   }
   function identify() {
     F.identify = {at: new Date().toISOString()};
     $('fpChoiceMsg').textContent = t('choice.started');
     env.startIdentify();
-    if (F.result && !F.active) report('detect');
   }
 
-  // --- collecting the record, following `next` ---------------------------------------------------------------
+  // --- collecting the record, section by section ---------------------------------------------------------------
   function usb() {
     const i = env.portInfo();
     return i && Number.isInteger(i.usbVendorId) ? {vid: i.usbVendorId, pid: i.usbProductId} : null;
@@ -276,11 +278,11 @@ function makeFingerprint(env) {
     if (m) F.rom = {rst: parseInt(m[1], 16), strap: parseInt(m[2], 16)};
   }
   function begin() {
-    if (!B()) return false;
+    if (!B() || !identifying()) return false;
     const lr = B().loadLibrary(env.lib);
     F.lib = lr.library || {version: null, boards: {}, catalogue: {}};
     if (!lr.ok) env.log('[board library refused: ' + lr.errors.slice(0, 3).join(', ') + ']');
-    Object.assign(F, {active: true, raw: null, result: null, answers: {}, asked: [], skipped: false, tried: []});
+    Object.assign(F, {active: true, raw: null, tried: []});
     F.t.detect0 = now();
     $('fpBox').hidden = false;
     askHello();
@@ -296,13 +298,13 @@ function makeFingerprint(env) {
     $('fpBox').innerHTML = '<p class="fpwait">' + (section === 'decay' ? tx('read.decay') : tx('read.section', {section})) + '</p>';
     env.send('fingerprint ' + section);
   }
-  // No line in time: an older probe (nothing collected) runs as before; otherwise decide on what came.
+  // No line in time: an older probe (nothing collected) runs as before; otherwise go on with what came.
   function stalled(section) {
     if (!F.active) return;
     env.log('[no fingerprint ' + section + ' from the board]');
     if (!F.raw) { unsupported(); return; }
     F.want = null;
-    decide();
+    collected();
   }
   function unsupported() {
     env.clearTimeout(F.timer);
@@ -320,7 +322,7 @@ function makeFingerprint(env) {
     if (!F.active) return;
     env.clearTimeout(F.timer);
     F.want = null;
-    decide();
+    collected();
   }
   // The device's record, plus what the browser knows: usb from getInfo(), the ROM banner where firmware had null.
   function merged(raw) {
@@ -330,115 +332,148 @@ function makeFingerprint(env) {
     if (F.raw) for (const k of ['pins', 'decay', 'i2c']) if (!(k in raw) && k in F.raw) raw[k] = F.raw[k];
     return B().parseRecord(raw).ok ? raw : JSON.parse(JSON.stringify(Object.assign({}, raw, {rst: null, strap: null})));
   }
-  function rerun() {
-    const r = B().parseRecord(F.raw).record;
-    const can = ['decay', 'i2c'].filter(s => F.raw.src === 'probe' && !F.tried.includes(s));
-    return B().match(r, F.lib, {answers: F.answers, asked: F.asked, can});
+  // --- after the fingerprint: the service's candidates, one at a time (WEB-34) ------------------------------------
+  // The page ranks nothing. It carries the step each answer names to the probe (a map trial, `panel <board>`), the
+  // person's verdict and the probe's lines back, and asks again, until a candidate is kept or the person stops.
+  const loop = {n: 0, pending: [], lines: [], step: null, current: null, failures: 0, seen: [], rail: false};
+  const OBSERVATION = {dark: 'screen.black', garbled: 'image.garbled', bgr: 'colour.swapped', no_pixels: 'screen.white'};
+  const BOARD_ID = new RegExp('^[A-Za-z0-9_-]{1,64}$');
+  function nameOf(id) {
+    const board = env.boards.find(x => x.id === id), entry = F.lib && F.lib.catalogue[id];
+    if (board) return board.name;
+    if (!entry || !entry.name) return id;
+    return (entry.vendor && !entry.name.startsWith(entry.vendor) ? entry.vendor + ' ' : '') + entry.name;
   }
-  function decide() {
-    F.result = rerun();
-    const n = F.result.next;
-    if (F.active && SECTIONS.includes(n) && !F.tried.includes(n)) { collect(n); return; }
-    if (F.active) {
-      F.active = false;
-      F.t.detect1 = now();
-      env.status(t('status.read', {decision: F.result.decision}));
-      report('detect');
+
+  // Every section the probe can give, in order, then the session opens; matching is the service's alone.
+  function collected() {
+    const sections = F.raw && F.raw.src === 'probe' ? SECTIONS : SECTIONS.slice(0, 2);
+    const next = sections.find(section => !F.tried.includes(section));
+    if (!F.active) return;
+    if (next) { collect(next); return; }
+    F.active = false;
+    F.t.detect1 = now();
+    env.status(t('status.read'));
+    report('detect').then(() => { if (F.session) nextCandidate(); else loopDown(); });
+  }
+
+  // A console line the probe printed, as the service takes it: parsed, a MAC dropped at any depth, nothing credential-like.
+  function loopLine(raw) {
+    const text = String(raw).trim();
+    if (!text.startsWith('{') || FP_SECRET.test(text)) return;
+    let line = null;
+    try { line = JSON.parse(text, (key, value) => (key === 'mac' ? undefined : value)); } catch (error) { return; }
+    if (!line || typeof line !== 'object' || typeof line.t !== 'string') return;
+    loop.lines.push(line);
+    if (loop.lines.length > 1200) loop.lines.splice(0, loop.lines.length - 1200);
+    if (!loop.step) return;
+    if (line.t === 'verdict' && 'panel' in line) stepEnded(line.panel);
+    else if (line.t === 'err') stepEnded('err');
+  }
+
+  async function nextCandidate() {
+    if (!identifying() || !F.session) return;
+    const sent = {probe: loop.lines.splice(0, 600), attempts: loop.pending.splice(0)};
+    $('fpBox').innerHTML = '<p class="fpwait">' + tx('loop.asking') + '</p>';
+    const reply = await call('POST', '/v1/setups/' + encodeURIComponent(F.session.id) + '/candidates',
+      compact({client: compact(payload().client), share: true, probe: sent.probe.length ? sent.probe : null,
+               attempts: sent.attempts.length ? sent.attempts : null}), F.session.key, true);
+    if (!reply || reply.rejected) {
+      loop.lines.unshift(...sent.probe);
+      loop.pending.unshift(...sent.attempts);
+      loopDown(reply ? 'HTTP ' + reply.rejected : null);
+      return;
     }
-    render();
+    renderCandidate(reply);
   }
 
-  // --- the result, the questions, and "It's not this board" ----------------------------------------------------
-  const nameOf = id => {
-    const b = env.boards.find(x => x.id === id), c = F.lib && F.lib.catalogue[id];
-    return b ? b.name : c && c.name ? (c.vendor && !c.name.startsWith(c.vendor) ? c.vendor + ' ' : '') + c.name : id;
-  };
-  const closeness = d => t(0.15 > d ? 'close.0' : 0.3 > d ? 'close.1' : 'close.2');   // `d <` reads as a type argument to lizard
-
-  function noteAsk(q) {
-    if (q && !G.asked(q.id)) G.event({t: 'ask', seq: G.seq(), ms: ms(), q: q.id, qs: B().QS || 2});
+  function more() {
+    return '<p><button class="mini" id="fpPicker">' + tx('not.picker') + '</button> <button class="mini" id="fpRun">' +
+    tx('not.run') + '</button> <button class="mini" id="fpStop">' + tx('loop.stop') + '</button></p>' +
+    '<details id="fpImport"><summary>' + tx('not.import.title') + '</summary><p>' + tx('not.import') + '</p>' + importForm() + '</details>';
   }
-
-  function render() {
-    const r = F.result;
-    if (!r) return;
-    const best = r.best && r.decision === 'match' ? r.best : null;
-    const q = !F.skipped && 3 > F.asked.length && r.next === 'questions' ? r.question : null;
-    if (q && F.t.questions0 === undefined) F.t.questions0 = now();
-    noteAsk(q);
-    $('fpBox').innerHTML = headline(r, best) + candidates(r) + question(q) + (best || q ? '' : narrowed()) +
-      '<p>' + (best ? '<button class="btn" id="fpAccept">' + tx('use.board', {name: nameOf(best)}) + '</button> ' : '') +
-      '<button class="btn ghost" id="fpNot">' + tx('not') + '</button></p>' +
-      '<div id="fpNotBox"' + (best ? ' hidden' : '') + '></div>';
-    wire(r, best, q);
-    renderNot();
-  }
-  function wire(r, best, q) {
-    r.candidates.slice(0, 5).forEach((c, i) => {
-      $('fpUse-' + i).onclick = () => use(c.board, c.board === best ? 'accepted' : 'picked');
-    });
-    if (q) {
-      q.answers.forEach((a, i) => { $('fpA-' + i).onclick = () => answer(q.id, a); });
-      $('fpSkip').onclick = () => { G.event({t: 'ans', seq: G.seq(), ms: ms(), q: q.id, a: 'skip'}); F.skipped = true; F.t.questions1 = now(); render(); };
-    }
-    if (best) $('fpAccept').onclick = () => use(best, 'accepted');
-    else if (!q) $('fpNarrowRun').onclick = () => runProbe();
-    $('fpNot').onclick = () => { const n = $('fpNotBox'); n.hidden = !n.hidden; };
-  }
-  const headline = (r, best) => '<div class="notice' + (best ? ' good' : '') + '"><strong>' +
-    (best ? tx('head.match', {name: nameOf(best)}) + '</strong> — ' + esc(closeness(r.d))
-          : tx(r.decision === 'ambiguous' ? 'head.ambiguous' : 'head.new') + '</strong>') +
-    '<p class="after" style="display:block">' + tx('experimental') + ' ' + tx('library', {version: r.library || '—'}) +
-    '</p><p id="fpLibNote" class="after" style="display:block"></p></div>';
-  function candidates(r) {
-    const rows = r.candidates.slice(0, 5).map((c, i) => '<tr><td>' + esc(nameOf(c.board)) + ' <code>' + esc(c.board) +
-      '</code></td><td class="mono">' + (typeof c.p === 'number' ? Math.round(c.p * 100) + ' %' : '') + '</td><td class="mono">' +
-      c.d.toFixed(2) + '</td><td>' + esc(c.variant) + '</td><td>' +
-      '<button class="mini" id="fpUse-' + i + '">' + tx('use') + '</button></td></tr>').join('');
-    return rows ? '<table id="fpCands" class="fptab"><thead><tr><th>' + tx('th.board') + '</th><th>' + tx('th.p') + '</th><th>' + tx('th.distance') +
-      '</th><th>' + tx('th.module') + '</th><th></th></tr></thead><tbody>' + rows + '</tbody></table>' : '';
-  }
-  const question = q => (q ? '<div id="fpQ" class="notice"><strong>' + esc(t('q.' + q.id) === 'q.' + q.id ? q.text : t('q.' + q.id)) +
-    '</strong> <span class="after" style="display:inline">' + tx('q.of', {n: F.asked.length + 1}) + '</span><p>' +
-    q.answers.map((a, i) => '<button class="mini" id="fpA-' + i + '">' + esc(answerText(a)) + '</button>').join('') +
-    ' <button class="mini" id="fpSkip">' + tx('q.skip') + '</button></p></div>' : '');
-  const answerText = a => { const s = t('a.' + a); return s === 'a.' + a ? (B().ANSWER_TEXT[a] || a) : s; };
-  const narrowed = () => '<div class="notice"><p>' + tx('narrow.probe') + '</p><p><button class="btn" id="fpNarrowRun">' +
-    tx('narrow.run') + '</button></p></div>';
-
-  function answer(qid, a) {
-    G.event({t: 'ans', seq: G.seq(), ms: ms(), q: qid, a});
-    F.answers[qid] = a;
-    F.asked.push(qid);
-    F.t.questions1 = now();
-    F.result = rerun();
-    render();
-    report('answers');
-  }
-
-  function renderNot() {
-    const r = F.result, best = r.decision === 'match' ? r.best : null;
-    const alts = r.candidates.filter(c => c.board !== best).slice(0, 5);
-    const bi = BI(), fmts = bi && bi.FORMATS ? (Array.isArray(bi.FORMATS) ? bi.FORMATS : Object.keys(bi.FORMATS)) : [];
-    $('fpNotBox').innerHTML = '<div class="notice">' +
-      (alts.length ? '<p><strong>' + tx('not.next') + '</strong></p><p>' + alts.map((c, i) =>
-        '<button class="mini" id="fpAlt-' + i + '">' + esc(nameOf(c.board)) + ' · ' + c.d.toFixed(2) + '</button>').join('') + '</p>' : '') +
-      '<p><button class="mini" id="fpPicker">' + tx('not.picker') + '</button>' +
-      '<button class="mini" id="fpRun">' + tx('not.run') + '</button></p>' +
-      '<p>' + tx('not.import') + '</p>' +
-      '<p><select id="fpFmt"><option value="">' + tx('imp.detect') + '</option>' +
-      fmts.map(f => '<option value="' + esc(f) + '">' + esc(f) + '</option>').join('') + '</select></p>' +
-      '<textarea id="fpImpText" rows="5" spellcheck="false" placeholder="' + tx('imp.paste') + '"></textarea>' +
-      '<p><button class="mini" id="fpImpGo">' + tx('imp.go') + '</button></p><div id="fpImpOut"></div></div>';
-    alts.forEach((c, i) => { $('fpAlt-' + i).onclick = () => use(c.board, 'picked'); });
+  function wireMore() {
     $('fpPicker').onclick = () => env.showPicker();
     $('fpRun').onclick = () => runProbe();
+    $('fpStop').onclick = () => { loop.step = null; $('fpBox').innerHTML = '<p class="hint">' + tx('loop.stopped') + '</p>'; };
     $('fpImpGo').onclick = () => importNow();
   }
+
+  function renderCandidate(reply) {
+    const candidate = (reply.candidates || [])[0];
+    loop.rail = !!(reply.next_step && ['power_search', 'reset_search'].includes(reply.next_step.kind));
+    if (!candidate) { $('fpBox').innerHTML = '<div class="notice"><p>' + tx('loop.none') + '</p></div>' + more(); wireMore(); return; }
+    loop.n++;
+    loop.current = candidate;
+    if (!loop.seen.includes(candidate.board)) loop.seen.push(candidate.board);
+    $('fpBox').innerHTML = '<div id="fpLoop" class="notice"><strong>' + tx('loop.candidate', {n: loop.n, name: nameOf(candidate.board)}) +
+      '</strong> <code>' + esc(candidate.board) + '</code><p>' + esc(candidate.why) + ' <span class="after" style="display:inline">(' + esc(candidate.source) +
+      ')</span></p>' + (loop.rail ? '<p class="hint">' + tx('loop.rail') + '</p>' : '') +
+      '<p><button class="btn" id="fpTry">' + tx('loop.try') + '</button> <button class="btn ghost" id="fpNo">' + tx('loop.no') + '</button></p></div>' +
+      more();
+    wireMore();
+    $('fpTry').onclick = () => tryCandidate();
+    $('fpNo').onclick = () => { attempt('cancelled', 'user', []); nextCandidate(); };
+  }
+
+  function attempt(verdict, reason, observations) {
+    loop.pending.push(compact({line: loop.current.line, verdict, reason, observations: observations.length ? observations : null}));
+  }
+
+  function tryCandidate() {
+    const board = String(loop.current.board);
+    loop.lines.push({t: 'step', kind: 'map-trial', board, n: loop.n});
+    if (!BOARD_ID.test(board)) { attempt('cancelled', null, []); nextCandidate(); return; }
+    loop.step = {board};
+    env.clearTimeout(loop.timer);
+    loop.timer = env.setTimeout(() => stepEnded('timeout'), 180000);
+    $('fpBox').innerHTML = '<p class="fpwait">' + tx('loop.trying', {name: nameOf(board)}) + '</p>';
+    env.send('panel off');
+    env.send('panel ' + board);
+  }
+
+  // The map trial ended: the person's answer about the screen (the probe's verdict), the probe refusing it, or silence.
+  function stepEnded(verdict) {
+    if (!loop.step) return;
+    env.clearTimeout(loop.timer);
+    loop.step = null;
+    env.send('panel off');
+    if (verdict === 'ok') {
+      attempt('kept', null, []);
+      $('fpBox').innerHTML = '<div class="notice good"><strong>' + tx('loop.kept', {name: nameOf(loop.current.board)}) + '</strong><p>' +
+        '<button class="btn" id="fpUse">' + tx('use.board', {name: nameOf(loop.current.board)}) + '</button> ' +
+        '<button class="btn ghost" id="fpWrong">' + tx('loop.wrong') + '</button></p></div>' + more();
+      wireMore();
+      $('fpUse').onclick = () => use(loop.current.board, 'accepted');
+      $('fpWrong').onclick = () => { loop.pending.pop(); attempt('reverted', 'user', []); nextCandidate(); };
+      return;
+    }
+    const observed = OBSERVATION[verdict] ? [{kind: OBSERVATION[verdict], value: true, origin: 'user'}] : [];
+    attempt(verdict === 'err' || verdict === 'timeout' ? 'cancelled' : 'reverted', verdict === 'timeout' ? 'timeout' : null, observed);
+    nextCandidate();
+  }
+
+  // The service did not answer: said, counted, and the other ways stay open; nothing is invented.
+  function loopDown(why) {
+    loop.failures++;
+    $('fpBox').innerHTML = '<div id="fpLoopDown" class="notice warn"><strong>' + tx('loop.down', {why: why || (F.busyUntil > now() ? 'busy' : 'no answer'),
+      n: loop.failures}) + '</strong><p><button class="btn" id="fpAgain">' + tx('loop.again') + '</button></p></div>' + more();
+    wireMore();
+    $('fpAgain').onclick = () => (F.session ? nextCandidate() : retrySession());
+  }
+  function retrySession() { flush().then(() => { if (F.session) nextCandidate(); else loopDown(); }); }
   function runProbe() {
     F.choice = {board: null, how: 'none', variant: null};
     mark('flash0');
     env.runProbe();
+  }
+
+  function importForm() {
+    const bi = BI(), fmts = bi && bi.FORMATS ? (Array.isArray(bi.FORMATS) ? bi.FORMATS : Object.keys(bi.FORMATS)) : [];
+    return '<p><select id="fpFmt"><option value="">' + tx('imp.detect') + '</option>' +
+      fmts.map(f => '<option value="' + esc(f) + '">' + esc(f) + '</option>').join('') + '</select></p>' +
+      '<textarea id="fpImpText" rows="5" spellcheck="false" placeholder="' + tx('imp.paste') + '"></textarea>' +
+      '<p><button class="mini" id="fpImpGo">' + tx('imp.go') + '</button></p><div id="fpImpOut"></div>';
   }
 
   // The importer's options: what the device already said about itself wins over the pasted source.
@@ -501,8 +536,7 @@ function makeFingerprint(env) {
   }
 
   function use(id, how) {
-    const variant = ((F.result && F.result.candidates) || []).find(c => c.board === id);
-    F.choice = {board: id, how, variant: variant ? variant.variant : null};
+    F.choice = {board: id, how, variant: null};
     confEvent();
     mark('flash0');
     const b = env.boards.find(x => x.id === id && (x.status === 'ready' || x.status === 'builtin'));
@@ -518,10 +552,8 @@ function makeFingerprint(env) {
 
   // The picker used directly: picked, or accepted when it names the board just identified.
   function picked(id) {
-    if (!F.result || (F.choice && F.choice.board === id)) return;
-    const best = F.result.decision === 'match' ? F.result.best : null;
-    const c = F.result.candidates.find(x => x.board === id);
-    F.choice = {board: id, how: id === best ? 'accepted' : 'picked', variant: c ? c.variant : null};
+    if (!identifying() || (F.choice && F.choice.board === id)) return;
+    F.choice = {board: id, how: loop.current && loop.current.board === id ? 'accepted' : 'picked', variant: null};
     confEvent();
     mark('flash0');
   }
@@ -703,7 +735,7 @@ function makeFingerprint(env) {
   function renderContribute() {
     if (!identifying() || !F.session || !B()) return;
     const ids = F.outcome && F.outcome.confirmed.board ? [F.outcome.confirmed.board] : [];
-    for (const c of (F.result && F.result.candidates) || []) if (!ids.includes(c.board)) ids.push(c.board);
+    for (const board of loop.seen) if (!ids.includes(board)) ids.push(board);
     const s = B().suggestLabels(ids, F.lib);
     const box = $('fpContribute');
     box.hidden = false;
@@ -768,5 +800,5 @@ function makeFingerprint(env) {
     if (sessions().some(s => s.del)) deleteRecords(true).then(m => m && env.log('[identify records: ' + m.trim() + ']'));
   }
 
-  return {init, begin, onRecord, onRaw, onLine: G.line, onHello, unsupported, picked, setupDone, proofUnsupported, onConfirm, onScreen};
+  return {init, begin, onRecord, onRaw, onLine: line => { G.line(line); loopLine(line); }, onHello, unsupported, picked, setupDone, proofUnsupported, onConfirm, onScreen};
 }

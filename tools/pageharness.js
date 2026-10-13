@@ -523,6 +523,7 @@ class ProbeSim {
   verb(text) {
     const section = text.startsWith('fingerprint ') ? text.slice(12) : null;
     if (['silicon', 'pins', 'decay', 'i2c'].includes(section) && this.fp) { this.fingerprint(section); return true; }
+    if (text.startsWith('panel ') && this.fp) return true;   // a map trial: the person's verdict arrives as a line the test says
     if (text !== 'hello' || !this.hello) return false;
     if (!this.helloSilent) this.clock.setTimeout(() => this.say(Object.assign({t: 'hello'}, this.hello)), 50);
     return true;
@@ -929,6 +930,12 @@ const ROUTES = [
   ['GET', p => p === '/v1/health', o => (o.unhealthy ? {status: 503, body: {}} : {status: 200, body: {ok: true, version: 'test'}})],
   ['POST', p => p === '/v1/identify', () => ({status: 201, body: {experimental: true, library: {version: '2026.10.08.test'},
     decision: 'match', session: {id: 's1', key: 'k1'}}})],
+  ['POST', p => p.endsWith('/candidates'), o => {
+    const list = o.candidates || [{board: 'esp32-4848s040c', line: 'L1', why: 'pins match the bench sample', source: 'verified'}];
+    const c = list[o.served = o.served || 0];
+    o.served++;
+    return {status: 200, body: {experimental: true, candidates: c ? [c] : [], next_step: o.nextStep || null}};
+  }],
   ['POST', p => p.endsWith('/outcome'), () => ({status: 200, body: {state: 'confirmed',
     proof: {url: API + '/s/0123456789abcdefghjkmnpqrs', check: {digits: '47', colours: 'GBR'}}}})],
   ['POST', p => p.endsWith('/contribution'), () => ({status: 201, body: {status: 'pending'}})],
@@ -939,7 +946,8 @@ const ROUTES = [
   ['DELETE', () => true, o => (o.deleteFails ? {status: 503, body: {}} : {status: 204, body: null})],
 ];
 
-// down: true (nothing answers), 'later' (only the health check does); busy: seconds of 429; deleteFails; refuse (a screen report).
+// down: true (nothing answers), 'later' (only the health check does); busy: seconds of 429; deleteFails; refuse (a screen report);
+// candidates: the ordered list /candidates serves one by one (then none); nextStep: its next_step.
 function fakeService(opts = {}) {
   return async (url, init) => {
     const p = url.slice(url.indexOf('/', 8)), health = p === '/v1/health';
@@ -998,7 +1006,7 @@ async function fpSession(o = {}) {
   await P.clock.advance(2000);
   await P.attach();
   if (o.rom) P.sim.raw(o.rom);   // a reset's ROM banner, as the page sees it when it holds the port across the reset
-  await P.clock.advance(o.wait || 3000);
+  await P.clock.advance(o.wait || (o.identify ? 16000 : 3000));
   return P;
 }
 fpSession.service = fakeService;
@@ -1008,8 +1016,7 @@ fpSession.forward = base => async (url, init) => {
 };
 fpSession.oneGo = async o => {
   const P = await fpSession(Object.assign({page: {builds: [{name: 'panel-esp32s3'}, 'probe-esp32s3.bin', 'panel-ota-esp32s3.bin']}}, o));
-  P.click('fpAccept');
-  await P.clock.advance(10);
+  await fpAccept(P);
   P.$('wifiSsid').value = o.ssid || '';
   P.$('wifiPass').value = o.pass || '';
   await P.clock.advance(10);
@@ -1029,6 +1036,16 @@ async function confirmOnGlass(page, verdict = {state: 'kept', input: 'touch'}) {
   await page.clock.advance(100);
   page.sim.say(Object.assign({t: 'confirm'}, verdict));
   await page.clock.advance(200);
+}
+
+// The loop's happy path: try the shown candidate, the person says the screen is right, keep it.
+async function fpAccept(P) {
+  P.click('fpTry');
+  await P.clock.advance(10);
+  P.sim.say({t: 'verdict', panel: 'ok'});
+  await P.clock.advance(10);
+  P.click('fpUse');
+  await P.clock.advance(10);
 }
 
 async function fpFinish(P) {
@@ -1052,4 +1069,4 @@ async function loadSettled(opts) {
   return P;
 }
 
-module.exports = {loadSettled, fakeBoards, BOARDS_FIXTURE, loadPage, ProbeSim, FakePort, makeClock, generatePage, fpSession, fpFinish, confirmOnGlass, API, BUILD, HELLO};
+module.exports = {loadSettled, fakeBoards, BOARDS_FIXTURE, loadPage, ProbeSim, FakePort, makeClock, generatePage, fpSession, fpFinish, fpAccept, confirmOnGlass, API, BUILD, HELLO};

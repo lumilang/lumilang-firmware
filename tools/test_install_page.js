@@ -2,6 +2,7 @@
 // @req WEB-16
 // @req WEB-30
 // @req WEB-33
+// @req WEB-35
 //
 // The owner install page (install.html) against a panel that is not there:
 // an install link from Home Assistant, the typed flow without one, and every
@@ -487,6 +488,20 @@ def('the service down: the page says so, counts it, offers the builtin boards on
   loaded.$('serviceRetry').click();
   await settle(loaded);
   check(loaded.$('serviceNote').hidden === true && picks(loaded).length > builtin.length, 'and the list returns when the service does');
+});
+
+def('Detect my board is the first entry of the list, opens the detect flow, and says why when the service is down (WEB-35)', async () => {
+  const loaded = await page();
+  const box = loaded.$('detectBox').innerHTML;
+  check(/<a class="bpick detect" id="detectGo" href="index.html#identify"><b>Detect my board<\/b>/.test(box), 'a link to the detect flow: ' + box);
+  check(loaded.win.INSTALL.detect === 'index.html#identify' && !JSON.stringify(loaded.win.INSTALL).includes('cvsfl'), 'the address is the build\'s own, no unlisted slug');
+  const down = await page({}, Object.assign({boards: {state: {down: true}}}, WITH_BUILTIN));
+  const off = down.$('detectBox').innerHTML;
+  check(/<button class="bpick detect" id="detectGo" disabled>/.test(off) && /Needs the board service: /.test(off) && !/href=/.test(off), 'down: shown, disabled, with the reason: ' + off);
+  down.boards.state.down = false;
+  down.$('serviceRetry').click();
+  await settle(down);
+  check(/<a class="bpick detect"/.test(down.$('detectBox').innerHTML), 'and a link again when the service returns');
 });
 
 def('the service refusing a line (daily limit) is said and counted (WEB-33)', async () => {

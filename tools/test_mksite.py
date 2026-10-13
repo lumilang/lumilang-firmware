@@ -579,6 +579,12 @@ def test_the_owner_install_keeps_nvs_and_names_one_chip():
         public = (pub / "index.html").read_text()
         check("install links open the same page at /install/, never naming the unlisted slug",
               "INSTALL_FLOW" in public and "cvsfl" not in public)
+        detect = (pub / "detect.html").read_text()
+        check("the public address also holds the bring-up page, never naming the unlisted slug (WEB-35)",
+              "cvsfl" not in detect and 'id="fpChoice"' in detect, detect[:80])
+        check("with the probe's manifest, its parts and the importers beside it",
+              (pub / "probe-manifest.json").is_file() and (pub / "board-import" / "src" / "index.js").is_file() and
+              all((pub / p["path"]).is_file() for b in json.loads((pub / "probe-manifest.json").read_text())["builds"] for p in b["parts"]))
         pm = json.loads((pub / "install-dlc35010r.json").read_text())
         check("with its own manifest and every part it names beside it",
               all((pub / p["path"]).is_file() for b in pm["builds"] for p in b["parts"]), pm["builds"])
