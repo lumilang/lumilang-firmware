@@ -1138,6 +1138,11 @@ static esp_err_t start_rgb(const panel_config_t *c)
         cfg.data_gpio_nums[i] = c->data[i];
     }
     s_desc.rgb_bb = (int) (cfg.bounce_buffer_size_px / (size_t) c->width);
+    if (s_desc.rgb_bb != c->rgb.bb_lines) {
+        ESP_LOGW(TAG, "bb=%d asked, %d given: at most 16, a divisor of %d, with 32 KB internal DMA RAM "
+                      "left (%u B free)", c->rgb.bb_lines, s_desc.rgb_bb, c->height,
+                 (unsigned) heap_caps_get_free_size(MALLOC_CAP_INTERNAL | MALLOC_CAP_DMA));
+    }
 
     esp_err_t err = esp_lcd_new_rgb_panel(&cfg, &s_panel);
     if (err != ESP_OK) {
