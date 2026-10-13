@@ -80,12 +80,16 @@ for (const ex of docs) {
     const inst = await resident(module_, { env, files: new Map() });
     let ok = true, err = "";
     const rgbAt = new Map();
+    let first = null, moved = false;  // any frame differing from the first: a blink or a flick holds one step in many
     let boot = call(inst, ex.doc, 1000, false, ex.state);
     if (boot.code !== 0) { ok = false; err = `boot exit ${boot.code}: ${boot.stderr.slice(0, 200)}`; }
     for (let i = 0; ok && i < FRAMES; i++) {
         const out = call(inst, ex.doc, STEP_MS, true, ex.state);
         if (out.code !== 0) { ok = false; err = `frame ${i} exit ${out.code}: ${out.stderr.slice(0, 200)}`; break; }
-        if (i === 0 || i === FRAMES / 2 || i === FRAMES - 1) rgbAt.set(i, out.files.get(`f-${SIZE}.rgb`));
+        const rgb = out.files.get(`f-${SIZE}.rgb`);
+        if (i === 0 || i === FRAMES / 2 || i === FRAMES - 1) rgbAt.set(i, rgb);
+        if (i > 0 && rgb && first && Buffer.compare(rgb, first) !== 0) moved = true;
+        if (i === 0) first = rgb ? Buffer.from(rgb) : null;
     }
     check(ok, `${ex.name}: ${FRAMES} resumed frames at ${STEP_MS}ms with no trap`
         + `${ok ? "" : ` - ${err}`}`);
@@ -103,8 +107,8 @@ for (const ex of docs) {
     const a = rgbAt.get(0), b = rgbAt.get(FRAMES - 1);
     const same = a && b && a.length === b.length && a.every((v, i) => v === b[i]);
     if (hasAmbientMotion(ex.doc) && !STILL_AT_OPEN.has(ex.name)) {
-        check(!same, `${ex.name}: declares ambient motion and frame 0 differs `
-            + `from frame ${FRAMES - 1} (real, continuing lv_anim_t)`);
+        check(!same || moved, `${ex.name}: declares ambient motion and a frame differs `
+            + `from frame 0 (real, continuing lv_anim_t)`);
     } else {
         check(same, `${ex.name}: ${STILL_AT_OPEN.has(ex.name) ? "its motion is off the opening screen" : "no declared motion"}, frame 0 equals frame ${FRAMES - 1}`);
     }
