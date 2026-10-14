@@ -1,5 +1,5 @@
 {
-  "_doc": "Server-side ranking vectors (HW-76, HW-77, HW-79): rules the API's candidates endpoint ports; the probe only measures and executes. Pins and tiers are the 2026-10-13 transcript's (probe bdbb3ff). The board is unconfirmed: a T-Display-S3 is a hypothesis.",
+  "_doc": "Server-side ranking vectors (HW-76, HW-77, HW-79, HW-84, HW-85): rules the API's candidates endpoint ports; the probe only measures and executes. Pins and tiers are the 2026-10-13 transcript's (probe bdbb3ff). The board is unconfirmed: a T-Display-S3 is a hypothesis.",
   "power_enable_prior": {
     "rule": "score(pin) = sum over candidate boards b of P(b | fingerprint) for every b whose power_enable names pin; passive readings only gate (class R/B/O or a top candidate's bus/touch pin: 0, class H: 0.3). No corpus enable for any likely board: answer no_evidence, never a list.",
     "cases": [
@@ -15,11 +15,12 @@
     "falsifies": "none of those change with 15 held high; repeat on battery before concluding"
   },
   "lamp_group": {
-    "rule": "the map's own backlight first, then free, pulled and unknown tier pins in corpus order; never the map's bus pins, its power_enable, the live touch bus or the flash-voltage strap (GPIO45 on the S3); at most 8. Fill white with the group held and the map's power_enable applied; lit: release the group, still lit: take the map down too, still lit: always_on, else the lamp is a pin the map drives; dark after the release: halve the group, holding one half at a time.",
-    "tiers": {"free": [21, 4, 46, 14, 8, 0, 47], "pulled": [2, 5, 1, 3, 9, 16, 12, 18, 15, 17, 10], "unknown": [38, 48, 42]},
+    "rule": "every safe pin is a candidate, not only pins a map names (decided 2026-10-13), ordered by the catalogue prior: corpus maps with their backlight on that pin, a shortlisted map counting ten; then free, pulled and unknown tier, then pin number. Never the shown map's bus pins, its power_enable, the live touch bus, reserved pins, boot straps (GPIO45 among them on the S3), native USB in use or a pin held by something stronger than a pull. Groups of at most 8 in that order. Fill white with a group held and the map's power_enable applied; lit: release the group, still lit: take the map down too, still lit: always_on, else the lamp is a pin the map drives; dark after the release: halve the group, holding one half at a time.",
+    "server": "lumilang-tools board-fingerprint lampStep (rail/2), vectors/lamp.json; the cases below are its answers on the 2026-10-13 S3 inventory with the T-Display-S3 map's bus",
     "cases": [
-      {"map": "lilygo_t_display_s3", "own": 38, "bus": [8, 9, 7, 6, 5, 39, 40, 41, 42, 45, 46, 47, 48], "power_enable": 15, "expect": [38, 21, 4, 14, 0, 2, 1, 3]},
-      {"map": "esp32_s2_kaluga_1", "own": 6, "bus": [15, 9, 8, 11, 13, 16], "power_enable": null, "expect": [6, 21, 4, 46, 14, 0, 47, 2]}
+      {"shortlist": [], "power_enable": [], "touch_bus": null, "expect": [2, 38, 21, 4, 15, 14, 10, 12, 16, 17, 18, 1, 11]},
+      {"shortlist": ["lilygo_t_display_s3"], "power_enable": [], "touch_bus": null, "expect": [38, 2, 21, 4, 15, 14, 10, 12, 16, 17, 18, 1, 11]},
+      {"shortlist": [], "power_enable": [15], "touch_bus": [18, 17], "expect": [2, 38, 21, 4, 14, 10, 12, 16, 1, 11]}
     ]
   },
   "glass": {
