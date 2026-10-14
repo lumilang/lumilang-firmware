@@ -635,8 +635,19 @@ function standInParts(dir, {name, encrypted = false}) {
     app: {offset: '0x20000', file: 'panel.bin', encrypted: String(encrypted)}}));
 }
 
+// mksite.py is 1.1 s a run and the suites ask for a few dozen distinct pages 136 times, so each is generated once.
+const generated = new Map();
+
 // `files`, when given, receives every manifest the page could fetch.
-function generatePage(builds, page = 'index.html', files = null, env = {}) {
+function generatePage(builds, page = 'index.html', files = null, environment = {}) {
+  const key = JSON.stringify([builds, page, environment]);
+  if (!generated.has(key)) generated.set(key, generateFresh(builds, page, environment));
+  const {html, manifests} = generated.get(key);
+  if (files) for (const [name, text] of manifests) files.set(name, text);
+  return html;
+}
+
+function generateFresh(builds, page, environment) {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'pageharness-'));
   // Built from the images that exist, each a stand-in mksite.py reads a
   // version from: it refuses one without, and faking that away hides the check.
@@ -647,14 +658,13 @@ function generatePage(builds, page = 'index.html', files = null, env = {}) {
     else if (typeof f === 'object') standInParts(dir, f);
     else fs.writeFileSync(path.join(dir, 'firmware', f), standInImage());
   }
-  execFileSync('python3', [path.join(ROOT, 'tools', 'mksite.py'), dir].concat(env.DF_SETUP_API ? ['--identify-api', env.DF_SETUP_API] : []),
-               {stdio: 'pipe', env: Object.assign({}, process.env, env)});
+  execFileSync('python3', [path.join(ROOT, 'tools', 'mksite.py'), dir].concat(environment.DF_SETUP_API ? ['--identify-api', environment.DF_SETUP_API] : []),
+               {stdio: 'pipe', env: Object.assign({}, process.env, environment)});
   const html = fs.readFileSync(path.join(dir, 'cvsfl', page), 'utf8');
-  for (const f of files ? fs.readdirSync(path.join(dir, 'cvsfl')) : []) {
-    if (f.endsWith('.json')) files.set(f, fs.readFileSync(path.join(dir, 'cvsfl', f), 'utf8'));
-  }
+  const manifests = fs.readdirSync(path.join(dir, 'cvsfl')).filter(name => name.endsWith('.json'))
+    .map(name => [name, fs.readFileSync(path.join(dir, 'cvsfl', name), 'utf8')]);
   fs.rmSync(dir, {recursive: true, force: true});
-  return html;
+  return {html, manifests};
 }
 
 // The bring-up tool and the owner install page (WEB-16): what each publishes and how its script is found.
