@@ -5,6 +5,8 @@
 // @req SRV-30
 // @req SRV-33
 // @req WEB-30
+// @req WEB-32
+// @req WEB-34
 // tools/e2e_identify.py's Node side: lumilang-fleet-api built by its own test factory on PGlite with a test clock, both
 // listeners on localhost, and the flashing page (tools/pageharness.js) driven against it. One JSON command per stdin
 // line, one `@@E2E {...}` reply per command on stdout.
@@ -18,6 +20,7 @@ const readline = require('readline');
 const {randomBytes} = require('crypto');
 const {pathToFileURL} = require('url');
 const {loadPage, loadSettled, fpSession, fpFinish} = require('./pageharness');
+const {PanelSim} = require('./panelsim');
 
 const PKG_DIR = process.argv[2];
 const pkg = () => import(pathToFileURL(path.join(PKG_DIR, 'index.js')).href);
@@ -40,6 +43,11 @@ async function settle(P) {
     if (!pending.size) return;
   }
   throw new Error('the page\'s requests never settled');
+}
+
+// settle() until the page has nothing more to say: a request's answer can start the next one.
+async function quiet(P) {
+  for (let seen = -1; seen !== P.requests.length;) { seen = P.requests.length; await settle(P); }
 }
 
 async function start({api}) {
@@ -75,42 +83,32 @@ function pickFromList(P, board) {
   if (!P.click('usePick')) throw new Error('no usePick for ' + board);
 }
 
-const unesc = s => String(s || '').replace(new RegExp('&#(\\d+);', 'g'), (m, n) => String.fromCharCode(+n))
-  .replace(new RegExp('&(amp|lt|gt|quot);', 'g'), (m, k) => ({amp: '&', lt: '<', gt: '>', quot: '"'})[k]);
-
-// The question on screen answered as the board's catalogue entry would (Don't know where it says nothing).
-async function answerQuestion(P, attrs) {
-  const bf = await pkg(), html = P.$('fpBox').innerHTML;
-  const text = unesc((new RegExp('id="fpQ" class="notice"><strong>([^<]*)<').exec(html) || [])[1]);
-  const q = bf.QUESTIONS.find(x => x.text === text);
-  if (!q) throw new Error('a question the package does not ask: ' + text);
-  const aid = bf.outcome(q.id, attrs) || 'dont_know', want = bf.ANSWER_TEXT[aid];
-  const button = [...html.matchAll(new RegExp('id="fpA-(\\d+)">([^<]*)<', 'g'))].find(b => unesc(b[2]) === want);
-  if (!button) throw new Error('no button "' + want + '" for ' + q.id);
-  P.click('fpA-' + button[1]);
-  await settle(P);
-  return [q.id, aid];
-}
-
-// Identify my board, against the real service: answer the first question, skip any further, then use the board
-// (Use X when the page matched it, else It's not this board -> the picker), flash, and stop on the proof stage.
-async function identify({fp, board, library}) {
-  const bf = await pkg();
-  const attrs = bf.loadLibrary(JSON.parse(fs.readFileSync(library, 'utf8'))).library.catalogue[board].attrs;
+// Identify my board, against the real service: the page asks for candidates one at a time. Try the one that is the
+// board and keep it (Use X); decline any other (all of them with `decline`); with none left, or the board never offered, the picker. Then flash,
+// and stop on the proof stage.
+async function identify({fp, board, library, decline}) {
   const P = await fpSession({fp: simFp(fp), identify: true, svc: forward(S.public), wait: 60000,
                              env: {BFP_LIBRARY: library, DF_SETUP_API: S.public}});
   await settle(P);
-  const asked = P.$('fpBox').innerHTML.includes('id="fpQ"') ? await answerQuestion(P, attrs) : null;
-  if (P.$('fpBox').innerHTML.includes('id="fpSkip"')) { P.click('fpSkip'); await settle(P); }
-  const box = P.$('fpBox').innerHTML, best = (new RegExp('<code>([^<]+)</code>').exec(box) || [])[1];
-  const accept = box.includes('id="fpAccept"') && best === board;   // the first candidate is the match
-  if (accept) P.click('fpAccept');
-  else { P.click('fpPicker'); pickFromList(P, board); }
+  const offered = [];
+  let accepted = false;
+  for (let step = 0; step < 10 && !accepted; step++) {
+    const shown = (new RegExp('id="fpLoop"[^>]*>.*?<code>([^<]+)</code>').exec(P.$('fpBox').innerHTML) || [])[1];
+    if (!shown) break;
+    offered.push(shown);
+    if (decline || shown !== board) { P.click('fpNo'); await settle(P); continue; }
+    P.click('fpTry');
+    await P.clock.advance(10);
+    P.sim.say({t: 'verdict', panel: 'ok'});
+    await settle(P);
+    accepted = P.click('fpUse');
+  }
+  if (!accepted) { P.click('fpPicker'); pickFromList(P, board); }
   await P.clock.advance(10);
   await fpFinish(P);
   await settle(P);
   page = P;
-  return {requests: said(P), asked, accepted: accept, proof: proofLine(P),
+  return {requests: said(P), offered, accepted, proof: proofLine(P),
           session: JSON.parse(P.store.get('df.identify') || '[]')[0] || null, scanAsked: P.$('fpProof').innerHTML.includes('Scan this code')};
 }
 
@@ -170,15 +168,42 @@ async function screen({board, report, shareOff}) {
           panel: picked.sim.sent.filter(line => line.startsWith('screen ') || line.startsWith('setup '))};
 }
 
-// The page's local path (no service) and the package's matcher, on one library.
-async function local({fp, board, library}) {
+const unescapeHtml = text => String(text || '').replace(new RegExp('&#(\\d+);', 'g'), (whole, code) => String.fromCharCode(+code))
+  .replace(new RegExp('&(amp|lt|gt|quot);', 'g'), (whole, name) => ({amp: '&', lt: '<', gt: '>', quot: '"'})[name]);
+
+// WEB-32: the install page's evidence form, against the real service, with no detection: a guess and a listing open a
+// session, the page asks for the words-only suggestions, and the phone link is renewed by itself before it expires.
+async function evidence({guess, listing}) {
+  const real = S.clock.t, start = Date.UTC(2026, 0, 1, 0, 1);   // the page's own clock starts on 2026-01-01
+  S.clock.t = start;
+  const P = loadPage({page: 'install.html', makeSim: clock => new PanelSim(clock, {}), env: {DF_SETUP_API: S.public}, service: forward(S.public)});
+  await P.ready;
+  await quiet(P);
+  P.$('ssDetails').open = true;
+  P.$('ssDetails').ontoggle();
+  await quiet(P);
+  P.$('ssGuess').value = guess;
+  P.$('ssListing').value = listing;
+  P.$('ssSend').onclick();
+  await quiet(P);
+  const session = JSON.parse(P.store.get('df.identify') || '[]')[0] || null;
+  const live = P.$('ssLive').innerHTML, text = id => unescapeHtml((new RegExp('id="' + id + '"[^>]*>([^<]*)<').exec(live) || [])[1]);
+  const before = {suggest: text('ssSuggest'), ai: text('ssAi'), said: text('ssSaid'), link: /<code>([^<]*\/u\/[^<]*)<\/code>/.exec(P.$('ssLive').innerHTML)};
+  S.clock.t = start + 15.5 * 60000;   // the token lasts 15 minutes from the first request; the page renews 30 s before
+  await P.clock.advance(15.5 * 60000);
+  await quiet(P);
+  const after = /<code>([^<]*\/u\/[^<]*)<\/code>/.exec(P.$('ssLive').innerHTML);
+  S.clock.t = real;
+  return {session, requests: said(P).filter(request => request.includes('/v1/setups')), suggest: before.suggest, ai: before.ai, said: before.said, asked: answered.filter(reply => reply.path.endsWith('/candidates')).slice(-1).map(reply => ({status: reply.status, suggestions: reply.body && reply.body.suggestions, ai: reply.body && reply.body.ai, reason: reply.body && reply.body.ai_reason, error: reply.body && reply.body.code})),
+          first: before.link && before.link[1], renewed: after && after[1]};
+}
+
+// The package's matcher on one library, for a fingerprint.
+async function match({fp, library}) {
   const bf = await pkg();
   const lib = bf.loadLibrary(JSON.parse(fs.readFileSync(library, 'utf8'))).library;
-  const m = bf.match(bf.parseRecord(fp).record, lib, {can: []});
-  const P = await fpSession({fp: simFp(fp), svc: null, wait: 60000, env: {BFP_LIBRARY: library, DF_SETUP_API: ''}});
-  let used = false;
-  if (P.click('fpAccept')) { await P.clock.advance(10); used = P.$('nextBox').innerHTML.includes('install-' + board + '.json'); }
-  return {pkg: {decision: m.decision, best: m.best}, page: {used, requests: P.requests.length}};
+  const result = bf.match(bf.parseRecord(fp).record, lib, {can: []});
+  return {decision: result.decision, best: result.best};
 }
 
 async function parse({lines}) {
@@ -187,7 +212,7 @@ async function parse({lines}) {
 }
 
 const COMMANDS = {
-  start, identify, contribute, pick, screen, local, parse,
+  start, identify, contribute, pick, screen, evidence, match, parse,
   clock: async ({advance}) => ({t: (S.clock.t += advance)}),
   sql: async ({q, args}) => (await S.h.db.query(q, args || [])).rows,
   quit: async () => {

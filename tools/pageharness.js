@@ -948,7 +948,7 @@ const ROUTES = [
     decision: 'match', session: {id: 's1', key: 'k1'}}})],
   ['GET', p => p === '/v1/setups/consent', () => ({status: 200, body: CONSENT})],
   ['POST', p => p === '/v1/setups', o => (o.refuseSetups ? {status: o.refuseSetups, body: {code: 'setup-rate-limited'}}
-    : {status: 201, body: {experimental: true, session: {id: 't1', key: 'k-t1', delete_token: 'd-t1'}, upload: UPLOAD, consent: CONSENT, identification: null, evidence: {}}})],
+    : {status: 201, body: {experimental: true, session: {id: 't1', key: 'k-t1', delete_token: 'd-t1'}, upload: Object.assign({}, UPLOAD, o.expires ? {expires: o.expires} : {}), consent: CONSENT, identification: null, evidence: {}}})],
   ['POST', p => p.startsWith('/v1/setups/') && p.endsWith('/evidence'), (o, init) => (init.body instanceof FormData
     ? {status: 200, body: {experimental: true, upload: 'upload-1', photos: init.body.getAll('photo').map((file, i) => ({sha256: 'ab'.repeat(31) + '0' + i, w: 64, h: 64}))}}
     : {status: 200, body: {experimental: true, identification: null, url: {url: 'https://shop.example/x', status: o.urlStatus || 'fetched', title: 'Shop title'}}})],
@@ -957,7 +957,8 @@ const ROUTES = [
     const list = o.candidates || [{board: 'esp32-4848s040c', line: 'L1', why: 'pins match the bench sample', source: 'verified'}];
     const c = list[o.served = o.served || 0];
     o.served++;
-    return {status: 200, body: {experimental: true, candidates: c ? [c] : [], next_step: o.nextStep || null}};
+    return {status: 200, body: {experimental: true, candidates: c ? [c] : [], next_step: o.nextStep || null, suggestions: o.suggestions || [],
+      ai: o.ai || 'none', ai_reason: o.aiReason || null}};
   }],
   ['POST', p => p.endsWith('/outcome'), () => ({status: 200, body: {state: 'confirmed',
     proof: {url: API + '/s/0123456789abcdefghjkmnpqrs', check: {digits: '47', colours: 'GBR'}}}})],
@@ -970,7 +971,8 @@ const ROUTES = [
 ];
 
 // down: true (nothing answers), 'later' (only the health check does); busy: seconds of 429; deleteFails; refuse (a screen report);
-// candidates: the ordered list /candidates serves one by one (then none); nextStep: its next_step.
+// candidates: the ordered list /candidates serves one by one (then none); nextStep: its next_step; suggestions, ai, aiReason: its words-only cards and AI verdict;
+// expires: when the first phone link of a new session runs out.
 function fakeService(opts = {}) {
   return async (url, init) => {
     const p = url.slice(url.indexOf('/', 8)), health = p === '/v1/health';

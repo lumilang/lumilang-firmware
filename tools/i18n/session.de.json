@@ -30,5 +30,13 @@
   "ss.noapi": "Für diese Seite ist kein Board-Dienst eingerichtet; es wird nichts gesendet.",
   "ss.busy": "Der Board-Dienst ist ausgelastet; versuch es gleich noch einmal.",
   "ss.down": "Der Board-Dienst hat nicht geantwortet ({why}); bisher {n} Fehler. Es wurde nichts gesendet.",
-  "ss.refused": "Der Board-Dienst hat das abgelehnt (HTTP {status})."
+  "ss.refused": "Der Board-Dienst hat das abgelehnt (HTTP {status}).",
+  "ss.suggest": "Wahrscheinlich: {names}. Eine Vermutung aus deinen Worten; am Board ändert sich nichts.",
+  "ss.nosuggest": "Deine Worte passen noch auf kein Board im Katalog.",
+  "ss.ai.no-key": "KI-Hilfe ist bei diesem Dienst noch nicht eingerichtet.",
+  "ss.ai.off": "KI-Hilfe ist bei diesem Dienst abgeschaltet.",
+  "ss.ai.budget": "KI-Hilfe hat ihr Budget für dieses Setup aufgebraucht.",
+  "ss.ai.cost-cap": "KI-Hilfe hat das heutige Kostenlimit erreicht.",
+  "ss.ai.failed": "KI-Hilfe hat nicht geantwortet.",
+  "ss.ai.pending": "KI-Hilfe liest noch deine Fotos und das Angebot; füge etwas hinzu oder sieh gleich noch einmal nach."
 }

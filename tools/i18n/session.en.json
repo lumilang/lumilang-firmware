@@ -30,5 +30,13 @@
   "ss.noapi": "No board service is set up for this page; nothing is sent.",
   "ss.busy": "The board service is busy; try again in a little while.",
   "ss.down": "The board service did not answer ({why}); {n} failed so far. Nothing was sent.",
-  "ss.refused": "The board service refused this (HTTP {status})."
+  "ss.refused": "The board service refused this (HTTP {status}).",
+  "ss.suggest": "Probably: {names}. A guess from your words; nothing on your board changes.",
+  "ss.nosuggest": "Your words match no board in the catalogue yet.",
+  "ss.ai.no-key": "AI help is not set up on this service yet.",
+  "ss.ai.off": "AI help is switched off on this service.",
+  "ss.ai.budget": "AI help has used its budget for this setup.",
+  "ss.ai.cost-cap": "AI help has reached today's cost limit.",
+  "ss.ai.failed": "AI help did not answer.",
+  "ss.ai.pending": "AI help is still reading your photos and listing; add something or look again in a moment."
 }

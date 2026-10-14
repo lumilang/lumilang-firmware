@@ -529,6 +529,7 @@ def('a link that asks to detect the board says detection is on the flashing page
 // --- the setup session (WEB-32) ---------------------------------------------------------------------------------
 const PHOTO = () => new File([Buffer.from([0xff, 0xd8, 0xff, 0xe0])], 'board.jpg', {type: 'image/jpeg'});
 const setupRequests = P => P.requests.filter(r => r.url.includes('/v1/setups') || r.method === 'DELETE');
+const evidenceRequests = P => setupRequests(P).filter(r => r.method === 'POST' && !r.url.endsWith('/candidates'));
 async function openForm(extra = {}) {
   const loaded = await page({}, Object.assign({service: fpSession.service()}, extra));
   loaded.$('ssDetails').open = true;
@@ -564,6 +565,7 @@ def('the session form: nothing is sent until asked, the consent text is the API\
   check(upload.body instanceof FormData && upload.body.get('consent') === 'photo-consent-1' && upload.body.getAll('photo').length === 1 &&
         upload.headers.authorization === 'Bearer k-t1', 'multipart with the consent version and the session key');
   check((upload.headers || {})['content-type'] === undefined && posts.every(r => r.credentials === 'omit'), 'no cookies, and the browser sets the multipart type');
+  check(loaded.$('ssMine').innerHTML.includes('1 photo') === false && loaded.$('ssMine').innerHTML.includes('data-forget="all:0"'), 'the session just opened is in My setups without a reload: ' + loaded.$('ssMine').innerHTML.slice(0, 160));
   const shown = loaded.$('ssLive').innerHTML;
   check(shown.includes('<svg') && shown.includes('https://api.test/u/u1') && shown.includes('1 photo(s) in this setup'), 'the phone QR and the received photo: ' + shown.slice(-300));
   const kept = JSON.parse(loaded.store.get('df.identify'));
@@ -581,14 +583,14 @@ def('the session form: a guess, a shop link and a pasted title open the session 
   loaded.$('ssListing').value = '  4.0 inch IPS 480x480  ';
   loaded.$('ssSend').onclick();
   await settle(loaded);
-  const open = setupRequests(loaded).filter(r => r.method === 'POST');
+  const open = evidenceRequests(loaded);
   const body = JSON.parse((open[0] || {body: '{}'}).body);
   check(open.length === 1 && JSON.stringify(body.hints) === '{"text":"4.0 inch IPS 480x480","url":"https://shop.example/item/1"}' && body.claimed_board === 'Guition ESP32-4848S040' &&
         body.client.kind === 'page' && body.share === true, 'one request opens the session with all three: ' + (open[0] || {}).body);
   loaded.$('ssUrl').value = 'https://shop.example/item/2';
   loaded.$('ssSend').onclick();
   await settle(loaded);
-  const more = setupRequests(loaded).filter(r => r.method === 'POST').slice(1);
+  const more = evidenceRequests(loaded).slice(1);
   check(more.length === 1 && more[0].url === API + '/v1/setups/t1/evidence' && JSON.parse(more[0].body).url === 'https://shop.example/item/2', 'later ones are evidence of the same session');
   const shopOut = fpSession.service({urlStatus: 'blocked'});
   check(shopOut !== null, 'sanity');
@@ -610,6 +612,48 @@ def('the session form: a guess, a shop link and a pasted title open the session 
   shut.$('ssSend').onclick();
   await settle(shut);
   check(/did not answer/.test(shut.$('ssSaid').textContent + shut.$('ssTextOut').textContent), 'no service: said, not silent');
+});
+
+def('without a fingerprint the words alone name boards, and the AI source says why it did not help (WEB-32)', async () => {
+  const loaded = await openForm({service: fpSession.service({suggestions: [{id: 'esp32-4848s040c', name: 'Guition ESP32-4848S040'}, {id: 'm5dial', name: 'M5Stack Dial'}], aiReason: 'no-key'})});
+  loaded.$('ssGuess').value = 'Guition 4848';
+  loaded.$('ssSend').onclick();
+  await settle(loaded);
+  const asked = setupRequests(loaded).filter(request => request.url.endsWith('/candidates'));
+  check(asked.length === 1 && asked[0].url === API + '/v1/setups/t1/candidates' && asked[0].headers.authorization === 'Bearer k-t1' && !asked[0].body.includes('probe'),
+        'one candidates request of the session, with its key and no probe line: ' + asked.map(request => request.url + ' ' + request.body));
+  const shown = loaded.$('ssLive').innerHTML;
+  check(shown.includes('Probably: Guition ESP32-4848S040, M5Stack Dial.') && shown.includes('AI help is not set up on this service yet.'), 'suggestions and the AI reason: ' + shown);
+  const none = await openForm({service: fpSession.service({aiReason: 'unknown-reason'})});
+  none.$('ssGuess').value = 'zzz';
+  none.$('ssSend').onclick();
+  await settle(none);
+  check(none.$('ssLive').innerHTML.includes('match no board') && !none.$('ssLive').innerHTML.includes('ssAi'), 'no match is said, an unknown reason is not shown');
+  const down = await openForm({service: fpSession.service()});
+  down.$('ssGuess').value = 'x';
+  down.$('ssSend').onclick();
+  await settle(down);
+  check(setupRequests(down).filter(request => request.url.endsWith('/candidates')).length === 1, 'the first words ask once');
+  down.$('ssListing').value = 'a title';
+  down.$('ssSend').onclick();
+  await settle(down);
+  check(setupRequests(down).filter(request => request.url.endsWith('/candidates')).length === 2, 'each piece of words asks again: ' + setupRequests(down).map(request => request.url));
+});
+
+def('the phone link is renewed by itself shortly before it expires, and a refusal stops the renewing (WEB-32)', async () => {
+  const loaded = await openForm({service: fpSession.service({expires: '2026-01-01T00:05:00Z'})});
+  loaded.$('ssGuess').value = 'x';
+  loaded.$('ssSend').onclick();
+  await settle(loaded);
+  const links = () => setupRequests(loaded).filter(request => request.url.endsWith('/upload')).length;
+  check(links() === 0 && loaded.$('ssLive').innerHTML.includes('/u/u1'), 'a fresh link is left alone');
+  await loaded.clock.advance(60000);
+  check(links() === 0, 'and not renewed a minute in');
+  await loaded.clock.advance(240000);
+  await settle(loaded);
+  check(links() === 1 && loaded.$('ssLive').innerHTML.includes('/u/u2'), 'renewed before it ran out, the code on screen is the new one: ' + links());
+  await loaded.clock.advance(3600000);
+  check(links() === 1, 'the new link is good for a long time: no renewing again');
 });
 
 def('My setups lists what this browser holds and deletes photos or everything by key, else by the delete-only token, and keeps what was not confirmed (WEB-32)', async () => {
