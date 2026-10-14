@@ -1,0 +1,7 @@
+# @req HW-94
+# Quad PSRAM (N8R2, N4R2, FH4R2), after sdkconfig.psram; an octal build does not find a quad part.
+# Code and rodata stay in flash: a 2 MB part cannot hold a 2 MB app.
+CONFIG_SPIRAM_MODE_QUAD=y
+# CONFIG_SPIRAM_MODE_OCT is not set
+# CONFIG_SPIRAM_FETCH_INSTRUCTIONS is not set
+# CONFIG_SPIRAM_RODATA is not set

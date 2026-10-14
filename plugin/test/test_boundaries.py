@@ -1173,11 +1173,11 @@ def check_lvgl_pool_placement(fail):
 
 def check_class_targets(fail):
     """A class target names no board, is shipped (never the QEMU bench), reads fragments that exist, and every
-    alias resolves to one; the three per-board names the fleet used stay valid."""
+    alias resolves to one; the three per-board names the fleet used stay valid. @req HW-94"""
     ts = json.loads(plugc.TARGETS.read_text())["targets"]
     classes = {n: t for n, t in ts.items() if t.get("publish") == "class"}
-    if set(classes) != {"esp32s3-4mb", "esp32c3-4mb", "esp32-4mb"}:
-        fail(f"HW-54: the 4 MB classes are {sorted(classes)}")
+    if set(classes) != {"esp32s3-4mb", "esp32c3-4mb", "esp32-4mb", "esp32s3-4mb-quad"}:
+        fail(f"HW-54: the classes are {sorted(classes)}")
     for n, t in classes.items():
         check_class_target(fail, n, t)
     if not plugc.bench_target(ts["esp32c3"]):
@@ -1190,11 +1190,13 @@ def check_class_targets(fail):
 def check_class_target(fail, n, t):
     if "board" in t or plugc.bench_target(t):
         fail(f"HW-54: class {n} names a board or reads as the QEMU bench target")
-    if t["flash_bytes"] != 4 << 20:
-        fail(f"HW-54: class {n} is not a 4 MB class")
-    for f in t.get("fragments", []):
-        if not (plugc.HOST / f).is_file() or any(b in f for b in ("dis0", "2424")):
-            fail(f"HW-54: class {n} reads {f}, a missing file or one named for a board")
+    if t["flash_bytes"] != int(re.search(r"-(\d+)mb", n)[1]) << 20:
+        fail(f"HW-54: class {n} has a flash size its name does not say")
+    if not t.get("psram_modes"):
+        fail(f"HW-94: class {n} names no psram_modes")
+    for fragment in t.get("fragments", []) + t.get("psram_fragments", []):
+        if not (plugc.HOST / fragment).is_file() or any(board in fragment for board in ("dis0", "2424")):
+            fail(f"HW-54: class {n} reads {fragment}, a missing file or one named for a board")
 
 
 def main():

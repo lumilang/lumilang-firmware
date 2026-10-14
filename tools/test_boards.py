@@ -554,7 +554,15 @@ def check_color_modes():
     check(boardgen.controller_of(ok["panel"]) == "SSD1683", "a bw board's controller string changed")
 
 
+# @req HW-94 - a board file names the image it takes, and it is the one its chip, flash and PSRAM give.
+def check_image_classes():
+    for board in live_boards():
+        named, derived = (board.get("mcu") or {}).get("image_class"), boardgen.image_class(board)
+        check(named == derived, f"{board['id']}: mcu.image_class is {named}, its chip, flash and PSRAM give {derived}")
+
+
 def check_board_buses():
+    check_image_classes()
     check_touch_scanned()
     check_sensors_and_peripherals()
     check_i2c_boards()

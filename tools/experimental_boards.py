@@ -358,8 +358,16 @@ def pin_use_problem(used, chip_key, table, psram_pins_taken=True):
     return None
 
 
+def psram_mode_of(entry):
+    """The board file's `psram_mode` for the catalogue's stated PSRAM type, or None."""
+    return {"octal": "oct", "quad": "quad"}.get((entry.get("module") or {}).get("psram_type"))
+
+
 def takes_psram_pins(entry):
-    """False for a classic ESP32 whose module leaves GPIO 16/17 free: the esp32 image enables no PSRAM. Every other chip keeps its reserve."""
+    """Whether the chip's PSRAM bus is the PSRAM's: on an S3 only with stated octal PSRAM, whose image alone holds GPIO 33-37
+    (HW-94); on a classic ESP32 when its module uses GPIO 16/17, since the esp32 image enables no PSRAM. Other chips keep it."""
+    if entry["mcu"] == "ESP32-S3":
+        return psram_mode_of(entry) == "oct"
     names = " ".join(str(name) for name in [entry["id"], entry.get("board"), *(entry.get("aliases") or [])])
     return entry["mcu"] != "ESP32" or bool((entry.get("module") or {}).get("psram") or PSRAM_MODULE.search(names))
 
@@ -428,7 +436,7 @@ def build_record(entry, shown, data, touch, touch_note, taken):
     taken.add(short)   # two long ids cut to one word would share a panel id
     return {"id": short, "catalogue_id": ident, "vendor": vendor,
             "name": title_of(entry.get("board") or (names[0] if names else None), vendor, LIBRARY_SETUP_PREFIX.sub("", ident)),
-            "chip": entry["mcu"], "flash_mb": flash_mb, "flash_source": flash_source,
+            "chip": entry["mcu"], "flash_mb": flash_mb, "flash_source": flash_source, "psram_mode": psram_mode_of(entry),
             "bus": panel["bus"], "controller": panel["controller"].strip(),
             "width": panel["width"], "height": panel["height"], "pins": shown, "data": data, "touch": touch,
             "backlight_active": entry["backlight_active"] if entry.get("backlight_active") in ("high", "low") else None,
@@ -629,10 +637,21 @@ def touch_lines(record):
     return lines + [f"    {role}: {touch[role]}" for role in ("sda", "scl", "cs", "miso", "irq", "rst", "int") if role in touch]
 
 
+def image_class_of(record):
+    """The published image the board takes, from its chip, flash and PSRAM (boardgen.image_class). @req HW-94"""
+    sys.path.insert(0, str(ROOT / "tools"))
+    import boardgen
+    return boardgen.image_class({"mcu": {"chip": record["chip"], "flash_mb": record["flash_mb"],
+                                         "psram_mode": record["psram_mode"]}})
+
+
 def render(record):
     lines = identity_lines(record) + panel_lines(record) + touch_lines(record)
-    flash = [f"  flash_mb: {record['flash_mb']}", f"  flash_source: {record['flash_source']}"] if record["flash_mb"] else []
-    return "\n".join(lines + ["", "mcu:", f"  chip: {record['chip']}"] + flash + ["  unverified: true"] + supply_lines(record)
+    mcu = [f"  flash_mb: {record['flash_mb']}", f"  flash_source: {record['flash_source']}"] if record["flash_mb"] else []
+    mcu += [f"  psram_mode: {record['psram_mode']}"] if record["psram_mode"] else []
+    image = image_class_of(record)
+    mcu += [f"  image_class: {image}"] if image else []
+    return "\n".join(lines + ["", "mcu:", f"  chip: {record['chip']}"] + mcu + ["  unverified: true"] + supply_lines(record)
                      + coprocessor_lines(record) + [""])
 
 
@@ -645,7 +664,7 @@ def catalogue(root=ROOT):
     for ident, record in sorted(offered.items()):
         board = mksite.read_board_text(render(record))
         boards.append({"id": ident, "catalogue_id": record["catalogue_id"], "name": record["name"], "maker": record["vendor"],
-                       "chip": record["chip"], "bus": record["bus"], "controller": record["controller"],
+                       "chip": record["chip"], "image_class": image_class_of(record), "bus": record["bus"], "controller": record["controller"],
                        "width": record["width"], "height": record["height"], "status": "experimental", "confirmations": 0,
                        "source": record["sources"][0] if record["sources"] else None, "sources": record["sources"],
                        "also_listed_as": sorted(record.get("also_listed_as", [])), "disagrees": record.get("disagrees", []),
@@ -703,7 +722,8 @@ def report(root=ROOT, listing=False):
 
 
 def lines(root=ROOT):
-    """One "<chip key>\\t<setup line>" per experimental file; a file the page cannot make a line of is an error."""
+    """One "<chip key>[+psram]\\t<setup line>" per experimental file, +psram where the chip's PSRAM bus is held (an S3
+    with octal PSRAM, HW-94); a file the page cannot make a line of is an error."""
     sys.path.insert(0, str(ROOT / "tools"))
     import mksite
     for path in sorted((root / "boards" / "experimental").glob("*.yml")):
@@ -711,7 +731,8 @@ def lines(root=ROOT):
         line = mksite.board_setup(board, unverified_ok=True)
         if not line:
             raise SystemExit(f"{path.name}: no setup line")
-        print(f"{CHIP_KEY[board['mcu']['chip']]}\t{line}")
+        held = board["mcu"]["chip"] == "ESP32-S3" and board["mcu"].get("psram_mode") == "oct"
+        print(f"{CHIP_KEY[board['mcu']['chip']]}{'+psram' if held else ''}\t{line}")
 
 
 def main():

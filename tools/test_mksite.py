@@ -746,6 +746,9 @@ def check_board_image(hidden):
     paths = part_paths(hidden, "dis08070h")
     check("the 7.0 installs on its class image", "dis08070h" in data["installable"] and paths
           and all(p.startswith("firmware/panel-esp32s3-4mb/") for p in paths), paths)
+    builds = json.loads((hidden / "install-dis08070h.json").read_text())["builds"]
+    check("its build names its flash header and PSRAM modes (HW-94)",
+          [(x.get("flashMb"), x.get("psram")) for x in builds] == [(4, ["oct"])], builds)
     paths = part_paths(hidden, "esp32-4848s040c")
     check("the 4848 keeps the chip's image",
           paths and all(p.startswith("firmware/panel-esp32s3/") for p in paths), paths)
@@ -794,8 +797,8 @@ def test_the_flash_a_board_has_decides_its_image():
     check("an 8 MB ESP32-S3 gets the 4 MB header, never the 16 MB one", picked("ESP32-S3", flash_mb=8) == "esp32s3-4mb")
     check("a 16 MB ESP32 gets the 4 MB class, the only image it has", picked("ESP32", flash_mb=16) == "esp32-4mb")
     check("a 16 MB and a 32 MB ESP32-S3 get the chip's 16 MB image", picked("ESP32-S3", flash_mb=16) == picked("ESP32-S3", flash_mb=32) == "chip")
-    check("a P4 without 32 MB gets no image, since its header says 32", picked("ESP32-P4") is None and picked("ESP32-P4", flash_mb=16) is None
-          and picked("ESP32-P4", flash_mb=32) == "chip")
+    check("a P4 with 16 or 32 MB gets the chip's 16 MB-header image, one with no stated flash none",
+          picked("ESP32-P4") is None and picked("ESP32-P4", flash_mb=16) == picked("ESP32-P4", flash_mb=32) == "chip")
     check("a flash that is not a number is no evidence", picked("ESP32-S3", flash_mb="unknown") == "esp32s3-4mb")
     for text, mb in (("ESP32-S3-WROOM-1-N16R8", 16), ("esp32_s3_wroom_1_n4r2", 4), ("ESP32-WROOM-32E-N8", 8), ("ESP32-PICO-D4", 4),
                      ("ESP32-D2WD", 2), ("ESP32-S3FH4R2", 4), ("ESP32-C3FN4", 4), ("m5stack_core_n8", None), ("ESP32-WROVER-E", None)):
@@ -814,12 +817,12 @@ def test_the_flash_a_board_has_decides_its_image():
     moved = mksite.flash_fields({"mcu": {"chip": "ESP32-S3", "flash_mb": 4}}, chained).get("flashNote", "")
     check("a chain-loading image says an installed board moves its layout once (OTA-11)", "moves it, once" in moved, moved)
     with tempfile.TemporaryDirectory() as scratch:
-        entry, _ = mksite.install_entry({"id": "x", "name": "X", "experimental": True, "mcu": {"chip": "ESP32-P4", "flash_mb": 16},
+        entry, _ = mksite.install_entry({"id": "x", "name": "X", "experimental": True, "mcu": {"chip": "ESP32-P4", "flash_mb": 8},
                                          "panel": {"interface": "spi", "controller": "ST7789", "width": 1, "height": 1, "unverified": True,
                                                    "sck": 1, "mosi": 2, "cs": 3, "dc": 4, "rst": 5, "backlight": 6}},
                                         builds, [], Path(scratch), "1", set())
     check("a board below every image of its chip is listed with the flash as the reason",
-          entry["status"] == "unsupported" and entry["why"] == "This build has no panel image for ESP32-P4 with 16 MB flash.", entry)
+          entry["status"] == "unsupported" and entry["why"] == "This build has no panel image for ESP32-P4 with 8 MB flash.", entry)
 
 
 def test_a_new_install_knows_where_nvs_is():
@@ -993,6 +996,7 @@ def test_the_first_flash_follows_the_flash_size():
         check("ESP32-S3 has a first flash for 4, 8 and 16 MB; the ESP32-C3 has no panel, so none",
               sorted((build["chipFamily"], build["flash"]) for build in builds) == [("ESP32-S3", 4), ("ESP32-S3", 8), ("ESP32-S3", 16)],
               [(build["chipFamily"], build["flash"]) for build in builds])
+        check("each says the PSRAM its image is for (HW-94)", all(build["psram"] == ["oct"] for build in builds), builds)
         if len(builds) != 3:
             return
         probe = (hidden / "firmware" / "probe-esp32s3.bin").read_bytes()

@@ -69,7 +69,7 @@ def test_only_a_whole_consistent_pin_map_is_generated():
                     entry("no_driver", "https://example.org/b", panel={"width": 1, "height": 1, "bus": "spi", "controller": "XYZ123"}),
                     entry("rgb", "https://example.org/c", panel={"width": 1, "height": 1, "bus": "rgb", "controller": "ST7701"}),
                     entry("twice", "https://example.org/d", pins={"sck": 12, "mosi": 12, "miso": 13, "cs": 10, "dc": 9, "rst": 8, "backlight": 7}),
-                    entry("flash_pin", "https://example.org/e", pins={"sck": 12, "mosi": 11, "miso": 13, "cs": 10, "dc": 9, "rst": 8, "backlight": 35}),
+                    entry("flash_pin", "https://example.org/e", pins={"sck": 12, "mosi": 11, "miso": 13, "cs": 10, "dc": 9, "rst": 8, "backlight": 30}),
                     entry("no_cs", "https://example.org/f", pins={"sck": 12, "mosi": 11, "dc": 9, "rst": 8, "backlight": 7})])
         offered, left_out = generator.plan(mksite.PANEL_DRIVES, root)
         check("the whole one is generated", list(offered) == ["good"], list(offered))
@@ -174,14 +174,18 @@ def test_ili9488_on_spi_stays_refused_and_says_why():
 
 
 def test_gpio_16_17_stay_free_unless_the_module_uses_them():
-    """HW-74: the esp32 image enables no PSRAM, so only a module that wires GPIO 16/17 to PSRAM or flash reserves them."""
+    """HW-74: the esp32 image enables no PSRAM, so only a module that wires GPIO 16/17 to PSRAM or flash reserves them;
+    an S3 keeps 33-37 only for stated octal PSRAM (HW-94)."""
     pins = {"sck": 18, "mosi": 23, "miso": 19, "cs": 5, "dc": 16, "rst": 17, "backlight": 32}
+    psram_bus_pins = {"sck": 12, "mosi": 11, "miso": 13, "cs": 10, "dc": 36, "rst": 8, "backlight": 7}
     offered, why = planned([entry("plain", "https://example.org/a", mcu="ESP32", pins=pins),
                             entry("states_psram", "https://example.org/b", mcu="ESP32", pins=pins, module={"psram": True}),
                             entry("wrover_kit", "https://example.org/c", mcu="ESP32", pins=pins),
                             entry("named", "https://example.org/d", mcu="ESP32", pins=pins, board="Acme ESP32-PICO-D4 board"),
-                            entry("octal_s3", "https://example.org/e", mcu="ESP32-S3", pins={"sck": 12, "mosi": 11, "miso": 13, "cs": 10, "dc": 36, "rst": 8, "backlight": 7})])
-    check("a plain ESP32 takes 16 and 17", list(offered) == ["plain"], (list(offered), why))
+                            entry("octal_s3", "https://example.org/e", mcu="ESP32-S3", pins=psram_bus_pins, module={"psram": True, "psram_type": "octal"}),
+                            entry("quad_s3", "https://example.org/f", mcu="ESP32-S3", pins=psram_bus_pins, module={"psram": True, "psram_type": "quad"})])
+    check("a plain ESP32 takes 16 and 17, a quad S3 takes 36", sorted(offered) == ["plain", "quad_s3"], (list(offered), why))
+    check("the quad S3 names the quad class", generator.image_class_of(offered["quad_s3"]) == "esp32s3-4mb-quad", offered["quad_s3"])
     check("PSRAM, WROVER and PICO-D4 keep them reserved", all("on GPIO 1" in why.get(name, "") for name in ("states_psram", "wrover_kit", "named")), why)
     check("an S3 keeps GPIO 33-37 for its octal PSRAM", "GPIO 36" in why.get("octal_s3", ""), why)
 

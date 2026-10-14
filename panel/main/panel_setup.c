@@ -39,6 +39,9 @@
 #include "board_io_st7701.h"
 #include "screen_confirm.h"   /* @req HW-73: a stored line is a proposal the glass confirms */
 #include "setup_pins.h"
+#if CONFIG_SPIRAM
+#include "esp_psram.h"
+#endif
 #include "store_url.h"
 
 /* cap_keep ships with the capability; weak so an image without it links. */
@@ -91,6 +94,16 @@ static bool s_ext = true;
 #else
 static bool s_ext = false;
 #endif
+
+/* @req HW-94: a PSRAM bus is the chip's only while a part came up on it; octal flash always holds 33-37. */
+static bool psram_bus_held(void)
+{
+#if CONFIG_SPIRAM && !CONFIG_ESPTOOLPY_OCT_FLASH
+    return esp_psram_is_initialized();
+#else
+    return true;
+#endif
+}
 
 /* Structured, one object per line, for the same reason the probe's output is:
  * a page can drive its UI from it, and a person reading a plain terminal can
@@ -715,7 +728,7 @@ static bool pins_refused(const panel_config_t *c, const panel_config_t *was, boo
         if (pin[i] < 0) {
             continue;
         }
-        const char *why = setup_pin_reserved(s_chip, s_ext, pin[i]);
+        const char *why = setup_pin_reserved(s_chip, s_ext && psram_bus_held(), pin[i]);
         bool known = false;
         for (int j = 0; j < m && !known; j++) {
             known = old[j] == pin[i];

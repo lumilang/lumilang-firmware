@@ -6,6 +6,7 @@
     "factor of three, which is a product statement as much as a technical one.",
     "agent_io_bytes is the largest payload one control-channel frame carries. Two buffers that size live in .bss for the life of the image, so it is a property of the board's RAM and not a constant: 96 KiB of heap on a C3 after LVGL is a different budget from 8 MB of PSRAM on an S3.",
     "A `publish: class` target is a memory class: one image per silicon family and flash size, offered to every board file of that chip and flash (HW-54); the board comes from the stored configuration. `aliases` keep the per-board names working.",
+    "`psram_modes`: the PSRAM a published image is the image for (oct, quad, hex, none); `publish: chip` marks a chip's own published image. `psram_fragments` follow sdkconfig.psram on the PSRAM tier, so a class can change its mode (HW-94).",
     "psram_plugins are plugins only a target's PSRAM tier composes into every set (plugc.py add_psram_plugins): python-host (PLG-103) brings the `python` capability (PLG-102), whose 64 KB heap and 16 KB stack are in PSRAM. A PANEL_PSRAM=0 build of the same target leaves them out."
   ],
   "targets": {
@@ -34,6 +35,8 @@
     "esp32s3": {
       "psram_plugins": ["python-host"],
       "chip": "esp32s3",
+      "publish": "chip",
+      "psram_modes": ["oct"],
       "flash_bytes": 16777216,
       "app_slot_bytes": 3145728,
       "psram_bytes": 8388608,
@@ -46,18 +49,21 @@
     "esp32p4": {
       "psram_plugins": ["python-host"],
       "chip": "esp32p4",
-      "flash_bytes": 33554432,
+      "publish": "chip",
+      "psram_modes": ["hex"],
+      "flash_bytes": 16777216,
       "app_slot_bytes": 3145728,
       "psram_bytes": 33554432,
       "slots": 2,
       "partition_table": "panel/partitions.csv",
       "base_app_bytes": 0,
-      "note": "The Waveshare ESP32-P4-WIFI6-Touch-LCD-7B: 32 MB flash mapped as 16 MB (24-bit), 32 MB hex PSRAM, silicon rev 1.3, no radio of its own (Wi-Fi through the ESP32-C6, HW-30). The S3's partition table, which ends below 16 MB. base_app_bytes is 0 until measured. Unverified on glass.",
+      "note": "The Waveshare ESP32-P4-WIFI6-Touch-LCD-7B: 32 MB flash mapped as 16 MB (24-bit), so flash_bytes is the 16 MB header the build writes (HW-54), 32 MB hex PSRAM, silicon rev 1.3, no radio of its own (Wi-Fi through the ESP32-C6, HW-30). The S3's partition table, which ends below 16 MB. base_app_bytes is 0 until measured. Unverified on glass.",
       "agent_io_bytes": 16384
     },
     "esp32c3-4mb": {
       "chip": "esp32c3",
       "publish": "class",
+      "psram_modes": ["none"],
       "flash_bytes": 4194304,
       "app_slot_bytes": 2818048,
       "psram_bytes": 0,
@@ -86,6 +92,7 @@
       "psram_plugins": ["python-host"],
       "chip": "esp32s3",
       "publish": "class",
+      "psram_modes": ["oct"],
       "flash_bytes": 4194304,
       "app_slot_bytes": 2818048,
       "psram_bytes": 8388608,
@@ -98,9 +105,30 @@
         "sdkconfig.esp32s3-4mb"
       ]
     },
+    "esp32s3-4mb-quad": {
+      "psram_plugins": ["python-host"],
+      "chip": "esp32s3",
+      "publish": "class",
+      "psram_modes": ["quad", "none"],
+      "flash_bytes": 4194304,
+      "app_slot_bytes": 2818048,
+      "psram_bytes": 2097152,
+      "slots": 1,
+      "partition_table": "panel/partitions.chain-4mb.csv (OTA-11), as esp32s3-4mb",
+      "base_app_bytes": 0,
+      "note": "HW-94: the ESP32-S3 with quad PSRAM (N8R2, N4R2, FH4R2) or none, on any flash size: a smaller header on a larger flash is safe (HW-54). Quad mode is a build choice, so an octal image does not find a quad part; this one does, and leaves GPIO 33-37 to the board. Code stays in flash, since a 2 MB part cannot hold the app. psram_bytes is the smallest quad part.",
+      "agent_io_bytes": 16384,
+      "fragments": [
+        "sdkconfig.esp32s3-4mb"
+      ],
+      "psram_fragments": [
+        "sdkconfig.esp32s3-quad"
+      ]
+    },
     "esp32-4mb": {
       "chip": "esp32",
       "publish": "class",
+      "psram_modes": ["none"],
       "flash_bytes": 4194304,
       "app_slot_bytes": 3080192,
       "psram_bytes": 0,

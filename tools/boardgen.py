@@ -6,6 +6,7 @@ hold the pin helpers tools/boardnvs.py and tools/mksite.py read a board file wit
 
 A field nobody has sourced is written `unknown` in the YAML and becomes PIN_UNKNOWN (-1).
 """
+import json
 import sys
 from pathlib import Path
 
@@ -16,6 +17,7 @@ HOLD_OUT = ROOT / "panel" / "main" / "board_hold.h"
 ENV_OUT = ROOT / "panel" / "main" / "board_env.h"
 PORTS_OUT = ROOT / "panel" / "main" / "board_ports.h"
 KEYS_OUT = ROOT / "panel" / "main" / "board_keys.h"
+TARGETS = ROOT / "plugin" / "targets.json"
 
 PIN_UNKNOWN = -1   # nobody has sourced it
 PIN_NONE = -2      # sourced, and deliberately not wired
@@ -31,6 +33,21 @@ BUS_PINS = {"spi": SPI_PINS, "i80": I80_PINS, "parallel": I80_PINS, "rgb": RGB_P
             "qspi": QSPI_PINS}
 TOUCH_PINS = ["sda", "scl", "int", "rst"]
 BUS_FLAGS = {"plugins", "shareable", "console"}   # HW-58's words on a bus entry, not pins
+
+
+def image_class(board):
+    """The published image (targets.json `publish`) a board file takes: its chip's, for its PSRAM mode (the chip's
+    own image's when unstated), with the largest flash header its flash holds (4 MB when unstated). @req HW-94"""
+    mcu = board.get("mcu") or {}
+    chip = str(mcu.get("chip", "")).lower().replace("-", "")
+    targets = json.loads(TARGETS.read_text())["targets"]
+    mode = "none" if mcu.get("psram_mb") == "none" else mcu.get("psram_mode")
+    mode = mode or (targets.get(chip, {}).get("psram_modes") or ["none"])[0]
+    flash = (mcu.get("flash_mb") if isinstance(mcu.get("flash_mb"), int) else 4) << 20   # `unknown` is no evidence
+    fits = [(target["flash_bytes"], target["publish"] == "chip", name) for name, target in targets.items()
+            if target.get("publish") and target["chip"] == chip and target["flash_bytes"] <= flash
+            and mode in target["psram_modes"]]
+    return max(fits)[2] if fits else None
 
 
 def key_gpios(board):
