@@ -1,0 +1,23 @@
+# Contributing
+
+## Sign the CLA
+
+Each commit author signs the [contributor licence agreement](CLA.md) once per
+repository: comment `I have read the CLA Document and I hereby sign the CLA` on
+your pull request. The check `Every author has signed the CLA` then passes;
+comment `recheck` to run it again. If your employer may hold rights in your
+work, they sign the entity version, [CLA-entity.md](CLA-entity.md); open an
+issue to arrange it.
+
+## Pull requests
+
+- Branch from `main`, one change per pull request, titled as a full sentence.
+- The register comes first: an entry in `requirements.yml`, then code with
+  `@req <ID>` markers (`python3 tools/reqtrace.py check`).
+- `git config core.hooksPath .githooks` runs the fast checks before a push; CI
+  (`build`) runs the rest, and `main` takes only a pull request whose required
+  checks pass.
+
+## Agents
+
+Read [CLAUDE.md](CLAUDE.md) first.
