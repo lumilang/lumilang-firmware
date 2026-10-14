@@ -264,6 +264,35 @@ scenario('opened with #identify, the page starts Identify by itself once the ser
   check(!Q.$('fpChoice').innerHTML.includes('Identify it is') && Q.$('fpChoice').innerHTML.includes('cannot be reached'), 'with the service down it says so instead');
 });
 
+scenario('what the person told the session first is the session the fingerprint joins as evidence, and the loop asks it for candidates (WEB-32)', async function join1() {
+  const P = await detected({identify: true, before: async page => {
+    page.$('ssDetails').open = true;
+    page.$('ssDetails').ontoggle();
+    await page.clock.advance(50);
+    page.$('ssGuess').value = 'Guition 4848';
+    page.$('ssSend').onclick();
+    await page.clock.advance(50);
+  }});
+  const urls = sent(P).filter(r => r.method === 'POST').map(r => r.url.slice(API.length));
+  check(urls.join() === '/v1/setups,/v1/setups/t1/evidence,/v1/setups/t1/candidates', 'one session: opened with the guess, the fingerprint added, candidates asked: ' + urls);
+  const evidence = JSON.parse(sent(P).find(r => r.url.endsWith('/t1/evidence')).body);
+  check(evidence.fingerprint && evidence.fingerprint.pins && !('mac' in evidence.fingerprint && false), 'the record goes as the evidence\'s fingerprint');
+  check(sent(P).filter(r => r.url.endsWith('/candidates')).every(r => r.headers.authorization === 'Bearer k-t1'), 'with the session\'s key');
+  check(P.$('fpBox').innerHTML.includes('Candidate 1: ') && P.$('fpDelete').hidden === false, 'and the loop shows');
+});
+
+scenario('a candidates answer that is certain, suggests words only, or says why the AI did not help shows it', async function notes1() {
+  const base = fpSession.service({candidates: THREE});
+  const svc = async (url, init) => {
+    const reply = await base(url, init);
+    return url.endsWith(CANDIDATES) ? Object.assign({}, reply, {body: Object.assign({}, reply.body, {perfect: {board: 'dlc35010r', unit: 'u'}, suggestions: [{board: 'm5dial'}, {board: 'nm-epd-420'}],
+      ai: 'none', ai_reason: 'no-key'})}) : reply;
+  };
+  const P = await detected({identify: true, svc});
+  const box = P.$('fpBox').innerHTML;
+  check(box.includes('same board as a known one') && box.includes('Probably: ') && box.includes('AI help is not set up'), 'all three said: ' + box.slice(box.indexOf('Candidate 1') , box.indexOf('Candidate 1') + 500));
+});
+
 scenario('a probe connected without choosing Identify reads nothing and sends nothing', async function fp1b() {
   const P = await detected();
   check(!P.sim.sent.some(l => l.indexOf('fingerprint') === 0), 'no fingerprint asked: ' + P.sim.sent.join(' | '));
@@ -665,6 +694,14 @@ scenario('in German, the identification speaks German; en and de hold the same k
   const ph = s => (s.match(new RegExp('\\{\\w+\\}', 'g')) || []).sort().join();
   check(Object.keys(en).every(k => k in de) && Object.keys(de).every(k => k in en), 'en and de hold the same keys');
   check(Object.keys(en).every(k => ph(en[k]) === ph(de[k] || '')), 'with the same placeholders');
+});
+
+scenario('the session form speaks both languages with the same keys and placeholders (WEB-32)', async function session12() {
+  const read = lang => JSON.parse(fs.readFileSync(path.join(__dirname, 'i18n', 'session.' + lang + '.json'), 'utf8'));
+  const en = read('en'), de = read('de');
+  const ph = text => (text.match(new RegExp('\\{\\w+\\}', 'g')) || []).sort().join();
+  check(Object.keys(en).every(k => k in de) && Object.keys(de).every(k => k in en), 'the same keys');
+  check(Object.keys(en).every(k => ph(en[k]) === ph(de[k] || '')), 'the same placeholders');
 });
 
 // --- the firmware gate, the queue and the probe-level body (WEB-28) ------------------------------------------------

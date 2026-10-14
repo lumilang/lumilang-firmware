@@ -1,0 +1,251 @@
+// @req WEB-32
+// The setup session as the person sees it, shared by the install page and the bring-up page (inlined into both): what they
+// know about the board (a guess, a shop link or pasted title, photos with consent, a QR for the phone) goes into one session
+// of the board service, and "My setups" lists the sessions this browser holds, each deletable with the key or the delete-only
+// token kept in local storage (`df.identify`). The board service is the only place anything is decided or stored.
+
+// The sessions this browser holds (`df.identify`), and which one this tab is working on (`df.current`).
+function setupStore(env) {
+  const KEY = 'df.identify', CURRENT = 'df.current';
+  const read = () => { try { const v = JSON.parse(env.store.getItem(KEY) || '[]'); return Array.isArray(v) ? v : []; } catch (e) { return []; } };
+  const mine = id => read().find(entry => entry.id === id) || null;
+  function update(id, change) {
+    const list = read(), at = list.findIndex(entry => entry.id === id);
+    if (at < 0) return;
+    if (change === null) list.splice(at, 1); else list[at] = Object.assign({}, list[at], change);
+    try { env.store.setItem(KEY, JSON.stringify(list)); } catch (e) { /* the service still has it */ }
+  }
+  function add(entry) {
+    try { env.store.setItem(KEY, JSON.stringify(read().concat([entry]))); env.session.setItem(CURRENT, entry.id); } catch (e) { /* the list may be full */ }
+  }
+  function current() {
+    let id = null;
+    try { id = env.session.getItem(CURRENT); } catch (e) { return null; }
+    const entry = id && mine(id);
+    return entry && !entry.del ? entry : null;
+  }
+  function leave(id) {
+    try { if (env.session.getItem(CURRENT) === id) env.session.removeItem(CURRENT); } catch (e) { /* none */ }
+  }
+  return {read, mine, update, add, current, leave};
+}
+
+// A 64 px square of the photo, kept only in this browser for "My setups"; null where the browser cannot draw it.
+async function setupThumbnail(file) {
+  try {
+    const bitmap = await createImageBitmap(file), canvas = document.createElement('canvas');
+    canvas.width = canvas.height = 64;
+    const side = Math.min(bitmap.width, bitmap.height);
+    canvas.getContext('2d').drawImage(bitmap, (bitmap.width - side) / 2, (bitmap.height - side) / 2, side, side, 0, 0, 64, 64);
+    return canvas.toDataURL('image/jpeg', 0.6);
+  } catch (e) { return null; }
+}
+
+// The board service, as this form uses it: the answer, or null (said and counted); a refusal is {rejected: status}.
+function setupCalls(env, state, t) {
+  async function call(method, path, body, bearer) {
+    if (!env.api()) { state.said = t('ss.noapi'); return null; }
+    const multipart = body instanceof env.FormData;
+    try {
+      const response = await env.fetch(env.api() + path, {method, credentials: 'omit', mode: 'cors',
+        headers: Object.assign(body && !multipart ? {'content-type': 'application/json'} : {}, bearer ? {authorization: 'Bearer ' + bearer} : {}),
+        body: body && !multipart ? JSON.stringify(body) : body});
+      if (response.status === 204) return {};
+      const answer = await response.json().catch(() => ({}));
+      if (response.status === 429) { state.said = t('ss.busy'); return null; }
+      return response.ok ? answer : {rejected: response.status, body: answer};
+    } catch (e) { state.failures++; state.said = t('ss.down', {why: (e && e.message) || 'offline', n: state.failures}); return null; }
+  }
+  // The answer when the service took it; null, with what was said, when it did not.
+  async function taken(method, path, body, bearer) {
+    const answer = await call(method, path, body, bearer);
+    if (answer && answer.rejected) state.said = t('ss.refused', {status: answer.rejected});
+    return answer && !answer.rejected ? answer : null;
+  }
+  return {call, taken};
+}
+
+function setupSessionBody(env, first) {
+  const body = {client: {kind: 'page', version: env.page}, share: !env.shareOff()};
+  if (first && first.claimed_board) body.claimed_board = first.claimed_board;
+  if (first && (first.listing || first.url)) body.hints = {};
+  if (first && first.listing) body.hints.text = first.listing;
+  if (first && first.url) body.hints.url = first.url;
+  return body;
+}
+
+function makeSetupSession(env) {
+  const t = (key, params) => String((env.strings[env.lang] || {})[key] || env.strings.en[key] || key)
+    .replace(new RegExp('\\{(\\w+)\\}', 'g'), (whole, name) => (params && name in params ? params[name] : whole));
+  const S = {consent: null, upload: null, failures: 0, said: ''};
+  const store = setupStore(env), {call, taken} = setupCalls(env, S, t);
+  const at = entry => '/v1/setups/' + encodeURIComponent(entry.id);
+
+  async function loadConsent() {
+    if (S.consent) return S.consent;
+    const answer = await taken('GET', '/v1/setups/consent');
+    if (answer && answer.version) S.consent = {version: answer.version, text: answer.text, notice: answer.notice};
+    return S.consent;
+  }
+
+  // One session per page view: the first thing the person gives opens it.
+  async function open(first) {
+    const had = store.current();
+    if (had) return had;
+    const answer = await taken('POST', '/v1/setups', setupSessionBody(env, first));
+    if (!answer || !answer.session || !answer.session.id) return null;
+    const entry = {id: answer.session.id, key: answer.session.key, token: answer.session.delete_token || null,
+      at: new Date(env.now()).toISOString(), guess: (first && first.claimed_board) || null, photos: []};
+    store.add(entry);
+    S.upload = answer.upload || null;
+    if (answer.consent && answer.consent.version) S.consent = {version: answer.consent.version, text: answer.consent.text, notice: answer.consent.notice};
+    S.first = answer.evidence || null;
+    return entry;
+  }
+
+  // The text evidence: a guess, a shop link, a pasted title or specification.
+  async function addText(fields) {
+    const clean = Object.fromEntries(Object.entries(fields).filter(([, v]) => typeof v === 'string' && v.trim()).map(([k, v]) => [k, v.trim()]));
+    if (!Object.keys(clean).length) return null;
+    const had = store.current(), entry = await open(clean);
+    if (!entry) return null;
+    if (!had) return S.first || {};
+    const answer = await taken('POST', at(entry) + '/evidence', clean, entry.key);
+    if (answer && clean.claimed_board) store.update(entry.id, {guess: clean.claimed_board});
+    return answer;
+  }
+
+  // Photos: only with the consent box ticked, and the upload names the text's version.
+  async function addPhotos(files, ticked) {
+    const consent = await loadConsent();
+    if (!ticked || !consent || !files.length) return null;
+    const entry = await open();
+    if (!entry) return null;
+    const form = new env.FormData();
+    form.append('consent', consent.version);
+    files.slice(0, 4).forEach(file => form.append('photo', file));
+    const answer = await taken('POST', at(entry) + '/evidence', form, entry.key);
+    if (!answer) return null;
+    const kept = [];
+    for (let i = 0; i < (answer.photos || []).length; i++) {
+      kept.push({sha256: answer.photos[i].sha256, thumb: files[i] ? await (env.thumb || setupThumbnail)(files[i]) : null});
+    }
+    store.update(entry.id, {photos: (store.mine(entry.id).photos || []).concat(kept)});
+    return answer;
+  }
+
+  async function newLink() {
+    const entry = store.current();
+    const answer = entry && await taken('POST', at(entry) + '/upload', null, entry.key);
+    if (answer && answer.upload) S.upload = answer.upload;
+    return S.upload;
+  }
+
+  // Deletion: the key, else the delete-only token. A refusal keeps the entry marked, so it is tried again and never forgotten silently.
+  async function remove(id, photo) {
+    const entry = store.mine(id);
+    if (!entry) return true;
+    const path = at(entry) + (photo === undefined ? '' : '/photos' + (photo ? '/' + encodeURIComponent(photo) : ''));
+    const answer = await call('DELETE', path, null, entry.key || entry.token);
+    if (!answer || (answer.rejected && answer.rejected !== 404)) { store.update(id, {del: true}); return false; }
+    if (photo === undefined) { store.update(id, null); store.leave(id); }
+    else store.update(id, {photos: photo ? (entry.photos || []).filter(p => p.sha256 !== photo) : []});
+    return true;
+  }
+
+  const api = {open, addText, addPhotos, newLink, remove, loadConsent, t, state: S, current: store.current, mine: store.mine, read: store.read, update: store.update};
+  return Object.assign(api, setupForms(env, api));
+}
+
+// The forms drawn from it: the evidence form, and "My setups".
+function setupForms(env, ss) {
+  const $ = env.$, esc = env.esc, S = ss.state, t = ss.t;
+  const tx = (key, params) => esc(t(key, params));
+  const current = ss.current, newLink = ss.newLink, remove = ss.remove, read = ss.read, addText = ss.addText, addPhotos = ss.addPhotos, loadConsent = ss.loadConsent;
+
+  // --- the evidence form: the fields are drawn once, only the live part (the QR, the photos received, what was said) again ---
+  function drawEvidence() {
+    const box = $('ssEvidence');
+    if (!box) return;
+    const consent = S.consent;
+    box.innerHTML = '<h3>' + tx('ss.title') + '</h3><p class="hint">' + tx('ss.intro') + '</p>' +
+      '<label for="ssGuess">' + tx('ss.guess') + '</label><input id="ssGuess" autocomplete="off" placeholder="' + tx('ss.guess.ph') + '">' +
+      '<label for="ssUrl">' + tx('ss.url') + '</label><input id="ssUrl" type="url" autocomplete="off" placeholder="https://">' +
+      '<label for="ssListing">' + tx('ss.listing') + '</label><textarea id="ssListing" rows="3" spellcheck="false"></textarea>' +
+      '<p><button class="mini" id="ssSend">' + tx('ss.send') + '</button> <span id="ssTextOut" class="hint"></span></p>' +
+      '<label for="ssPhotos">' + tx('ss.photos') + '</label><input id="ssPhotos" type="file" accept="image/*" multiple>' +
+      (consent ? '<p class="hint" id="ssNotice">' + esc(consent.notice) + '</p>' +
+        '<label class="hint"><input type="checkbox" id="ssConsent" style="width:auto"> <span id="ssConsentText">' + esc(consent.text) + '</span></label>' +
+        '<p><button class="mini" id="ssUpload" disabled>' + tx('ss.upload') + '</button> <span id="ssPhotoOut" class="hint"></span></p>'
+        : '<p class="hint" id="ssNoConsent">' + tx('ss.noconsent') + '</p>') +
+      '<div id="ssLive"></div>';
+    wireEvidence();
+    drawLive();
+  }
+  function drawLive() {
+    const live = $('ssLive');
+    if (!live) return;
+    const entry = current(), up = S.upload, photos = (entry && entry.photos) || [];
+    live.innerHTML = (entry && up && up.url ? '<div id="ssQr"><p class="hint">' + tx('ss.qr') + '</p>' + env.qr(up.url, t('ss.qr.label')) +
+        '<p class="hint"><code>' + esc(up.url) + '</code> <button class="mini" id="ssLink">' + tx('ss.newlink') + '</button></p></div>' : '') +
+      '<p id="ssSaid" class="hint" role="status">' + esc(S.said) + '</p>' +
+      (photos.length ? '<div id="ssReceived"><p class="hint">' + tx('ss.received', {n: photos.length}) + '</p>' +
+        photos.map(p => p.thumb ? '<img alt="" width="64" height="64" src="' + esc(p.thumb) + '"> ' : '<code>' + esc(String(p.sha256).slice(0, 8)) + '</code> ').join('') + '</div>' : '');
+    if ($('ssLink')) $('ssLink').onclick = async () => { await newLink(); drawLive(); };
+  }
+  function wireEvidence() {
+    const files = () => Array.from($('ssPhotos').files || []);
+    $('ssSend').onclick = async () => {
+      const answer = await addText({claimed_board: $('ssGuess').value, url: $('ssUrl').value, listing: $('ssListing').value});
+      const info = answer && answer.url;
+      $('ssTextOut').textContent = !answer ? S.said : info ? t('ss.url.' + info.status, {title: info.title || '', why: info.why || ''}) : t('ss.added');
+      drawLive();
+    };
+    if (!$('ssConsent')) return;
+    const sync = () => { $('ssUpload').disabled = !($('ssConsent').checked && files().length); };
+    $('ssConsent').onchange = sync;
+    $('ssPhotos').onchange = sync;
+    $('ssUpload').onclick = async () => {
+      if (!$('ssConsent').checked || !files().length) return;
+      $('ssUpload').disabled = true;
+      const answer = await addPhotos(files(), true);
+      if (answer) { $('ssPhotos').value = ''; $('ssPhotos').files = []; $('ssConsent').checked = false; $('ssPhotoOut').textContent = t('ss.uploaded', {n: (answer.photos || []).length}); }
+      else sync();
+      drawLive();
+    };
+  }
+  async function renderEvidence() {
+    await loadConsent();
+    drawEvidence();
+  }
+
+  // --- My setups ----------------------------------------------------------------------------------------------------
+  function renderMine() {
+    const box = $('ssMine');
+    if (!box) return;
+    const list = read();
+    box.innerHTML = '<h3>' + tx('ss.mine') + '</h3>' + (list.length ? list.map((entry, i) =>
+      '<div class="ssrow"><b>' + esc((entry.at || '').slice(0, 10)) + '</b> ' + (entry.guess ? esc(entry.guess) + ' ' : '') +
+      (entry.del ? '<span class="badge">' + tx('ss.pending') + '</span> ' : '') +
+      (entry.photos || []).map(p => (p.thumb ? '<img alt="" width="40" height="40" src="' + esc(p.thumb) + '">' : '<code>' + esc(String(p.sha256).slice(0, 6)) + '</code>')).join(' ') +
+      ' <button class="mini" data-forget="photos:' + i + '"' + ((entry.photos || []).length ? '' : ' disabled') + '>' + tx('ss.delphotos') + '</button>' +
+      ' <button class="mini" data-forget="all:' + i + '">' + tx('ss.delall') + '</button></div>').join('') : '<p class="hint">' + tx('ss.none') + '</p>') +
+      '<p class="hint" id="ssMineOut"></p>';
+    box.querySelectorAll('[data-forget]').forEach(button => {
+      const [what, index] = button.dataset.forget.split(':');
+      button.onclick = async () => finish(await remove(list[Number(index)].id, what === 'photos' ? '' : undefined), what);
+    });
+  }
+  function finish(done, what) {
+    renderMine();
+    if ($('ssMineOut')) $('ssMineOut').textContent = done ? t('ss.deleted.' + what) : t('ss.delfail');
+    drawLive();
+  }
+  // Deletions the service did not take are tried again when the page opens.
+  async function retryDeletes() {
+    for (const entry of read().filter(e => e.del)) await remove(entry.id);
+    renderMine();
+  }
+  return {renderEvidence, renderMine, retryDeletes};
+}
+if (typeof module !== 'undefined') module.exports = {makeSetupSession};

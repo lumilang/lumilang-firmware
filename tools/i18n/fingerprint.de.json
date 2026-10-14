@@ -98,5 +98,13 @@
   "corner.top-left": "oben links",
   "corner.top-right": "oben rechts",
   "corner.bottom-right": "unten rechts",
-  "corner.bottom-left": "unten links"
+  "corner.bottom-left": "unten links",
+  "loop.perfect": "Das ist dasselbe Board wie ein bekanntes: {name}.",
+  "loop.suggest": "Wahrscheinlich: {names}.",
+  "loop.ai.no-key": "KI-Hilfe ist bei diesem Dienst noch nicht eingerichtet.",
+  "loop.ai.off": "KI-Hilfe ist bei diesem Dienst abgeschaltet.",
+  "loop.ai.budget": "KI-Hilfe hat ihr Budget für dieses Setup aufgebraucht.",
+  "loop.ai.cost-cap": "KI-Hilfe hat das heutige Kostenlimit erreicht.",
+  "loop.ai.failed": "KI-Hilfe hat nicht geantwortet.",
+  "loop.ai.pending": "KI-Hilfe liest noch deine Fotos und das Angebot; versuch es gleich noch einmal."
 }

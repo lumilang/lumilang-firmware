@@ -3,6 +3,7 @@
 // @req WEB-30
 // @req WEB-33
 // @req WEB-35
+// @req WEB-32
 //
 // The owner install page (install.html) against a panel that is not there:
 // an install link from Home Assistant, the typed flow without one, and every
@@ -11,7 +12,7 @@
 //     node tools/test_install_page.js
 
 'use strict';
-const {loadPage, generatePage, BOARDS_FIXTURE, API} = require('./pageharness');
+const {loadPage, generatePage, fpSession, BOARDS_FIXTURE, API} = require('./pageharness');
 const {PanelSim} = require('./panelsim');
 
 let fails = 0, checks = 0;
@@ -490,6 +491,14 @@ def('the service down: the page says so, counts it, offers the builtin boards on
   check(loaded.$('serviceNote').hidden === true && picks(loaded).length > builtin.length, 'and the list returns when the service does');
 });
 
+def('the page remembers the board that was chosen between visits, and a later visit starts on it (WEB-33)', async () => {
+  const first = await page();
+  const saved = JSON.parse(first.store.get('LumiLang:install') || '{}');
+  check(typeof saved.board === 'string' && saved.board.length > 0, 'the chosen board is saved: ' + JSON.stringify(saved));
+  const later = await page({}, {seedStore: {'LumiLang:install': {board: 'esp32-4848s040c'}}});
+  check(JSON.parse(later.store.get('LumiLang:install')).board === 'esp32-4848s040c', 'and a later visit keeps it');
+});
+
 def('Detect my board is the first entry of the list, opens the detect flow, and says why when the service is down (WEB-35)', async () => {
   const loaded = await page();
   const box = loaded.$('detectBox').innerHTML;
@@ -515,6 +524,117 @@ def('the service refusing a line (daily limit) is said and counted (WEB-33)', as
 def('a link that asks to detect the board says detection is on the flashing page and offers the list', async () => {
   const loaded = await page({}, {hash: link({board: '', detect: true})});
   check(/asked to detect your board/.test(loaded.$('banner').innerHTML) && !hidden(loaded, 'pick') && !hidden(loaded, 'from'), loaded.$('banner').innerHTML);
+});
+
+// --- the setup session (WEB-32) ---------------------------------------------------------------------------------
+const PHOTO = () => new File([Buffer.from([0xff, 0xd8, 0xff, 0xe0])], 'board.jpg', {type: 'image/jpeg'});
+const setupRequests = P => P.requests.filter(r => r.url.includes('/v1/setups') || r.method === 'DELETE');
+async function openForm(extra = {}) {
+  const loaded = await page({}, Object.assign({service: fpSession.service()}, extra));
+  loaded.$('ssDetails').open = true;
+  loaded.$('ssDetails').ontoggle();
+  await settle(loaded);
+  return loaded;
+}
+
+def('the session form: nothing is sent until asked, the consent text is the API\'s, photos go only when it is ticked and name its version (WEB-32)', async () => {
+  const loaded = await page({}, {service: fpSession.service()});
+  check(setupRequests(loaded).length === 0, 'closed, the form asks nothing');
+  loaded.$('ssDetails').open = true;
+  loaded.$('ssDetails').ontoggle();
+  await settle(loaded);
+  const form = loaded.$('ssEvidence').innerHTML;
+  check(form.includes('I confirm the photo shows only the board.') && form.includes('Photos are kept and used to identify boards.') &&
+        form.includes('id="ssConsent"') && !/ssConsent"[^>]*checked/.test(form), 'the API\'s consent text and notice, box unticked: ' + form.slice(form.indexOf('ssNotice') - 20, form.indexOf('ssNotice') + 300));
+  check(setupRequests(loaded).map(r => r.method + ' ' + r.url.slice(API.length)).join() === 'GET /v1/setups/consent', 'only the consent text was fetched');
+  loaded.$('ssPhotos').files = [PHOTO()];
+  loaded.$('ssPhotos').onchange();
+  check(loaded.$('ssUpload').disabled === true, 'a photo chosen, the box unticked: upload stays off');
+  loaded.$('ssUpload').onclick();
+  await settle(loaded);
+  check(!setupRequests(loaded).some(r => r.method === 'POST'), 'and a forced click sends nothing');
+  loaded.$('ssConsent').checked = true;
+  loaded.$('ssConsent').onchange();
+  check(loaded.$('ssUpload').disabled === false, 'ticked, upload turns on');
+  loaded.$('ssUpload').onclick();
+  await settle(loaded);
+  const posts = setupRequests(loaded).filter(r => r.method === 'POST');
+  check(posts.map(r => r.url.slice(API.length)).join() === '/v1/setups,/v1/setups/t1/evidence', 'a session opens, then the photos join it: ' + posts.map(r => r.url));
+  const upload = posts[1] || {};
+  check(upload.body instanceof FormData && upload.body.get('consent') === 'photo-consent-1' && upload.body.getAll('photo').length === 1 &&
+        upload.headers.authorization === 'Bearer k-t1', 'multipart with the consent version and the session key');
+  check((upload.headers || {})['content-type'] === undefined && posts.every(r => r.credentials === 'omit'), 'no cookies, and the browser sets the multipart type');
+  const shown = loaded.$('ssLive').innerHTML;
+  check(shown.includes('<svg') && shown.includes('https://api.test/u/u1') && shown.includes('1 photo(s) in this setup'), 'the phone QR and the received photo: ' + shown.slice(-300));
+  const kept = JSON.parse(loaded.store.get('df.identify'));
+  check(kept.length === 1 && kept[0].id === 't1' && kept[0].key === 'k-t1' && kept[0].token === 'd-t1' && kept[0].photos.length === 1,
+        'id, key and the delete-only token are kept for My setups: ' + JSON.stringify(kept).slice(0, 160));
+  loaded.$('ssLink').onclick();
+  await settle(loaded);
+  check(loaded.$('ssLive').innerHTML.includes('/u/u2'), 'a new link renews the QR');
+});
+
+def('the session form: a guess, a shop link and a pasted title open the session with them, and a blocked shop page asks for the title (WEB-32)', async () => {
+  const loaded = await openForm({service: fpSession.service({urlStatus: 'blocked'})});
+  loaded.$('ssGuess').value = 'Guition ESP32-4848S040';
+  loaded.$('ssUrl').value = 'https://shop.example/item/1';
+  loaded.$('ssListing').value = '  4.0 inch IPS 480x480  ';
+  loaded.$('ssSend').onclick();
+  await settle(loaded);
+  const open = setupRequests(loaded).filter(r => r.method === 'POST');
+  const body = JSON.parse((open[0] || {body: '{}'}).body);
+  check(open.length === 1 && JSON.stringify(body.hints) === '{"text":"4.0 inch IPS 480x480","url":"https://shop.example/item/1"}' && body.claimed_board === 'Guition ESP32-4848S040' &&
+        body.client.kind === 'page' && body.share === true, 'one request opens the session with all three: ' + (open[0] || {}).body);
+  loaded.$('ssUrl').value = 'https://shop.example/item/2';
+  loaded.$('ssSend').onclick();
+  await settle(loaded);
+  const more = setupRequests(loaded).filter(r => r.method === 'POST').slice(1);
+  check(more.length === 1 && more[0].url === API + '/v1/setups/t1/evidence' && JSON.parse(more[0].body).url === 'https://shop.example/item/2', 'later ones are evidence of the same session');
+  const shopOut = fpSession.service({urlStatus: 'blocked'});
+  check(shopOut !== null, 'sanity');
+  const blocked = await openForm({service: fpSession.service({urlStatus: 'blocked'})});
+  blocked.$('ssUrl').value = 'https://shop.example/x';
+  blocked.$('ssSend').onclick();
+  await settle(blocked);
+  blocked.$('ssUrl').value = 'https://shop.example/y';
+  blocked.$('ssSend').onclick();
+  await settle(blocked);
+  check(blocked.$('ssTextOut').textContent.includes('paste its title'), 'blocked: ' + blocked.$('ssTextOut').textContent);
+  const ticked = await openForm({service: fpSession.service({refuseSetups: 429})});
+  ticked.$('ssGuess').value = 'x';
+  ticked.$('ssSend').onclick();
+  await settle(ticked);
+  check(/busy/.test(ticked.$('ssSaid').textContent + ticked.$('ssTextOut').textContent) && !ticked.store.get('df.identify'), 'a busy service is said and nothing is kept');
+  const shut = await openForm({service: null});
+  shut.$('ssGuess').value = 'x';
+  shut.$('ssSend').onclick();
+  await settle(shut);
+  check(/did not answer/.test(shut.$('ssSaid').textContent + shut.$('ssTextOut').textContent), 'no service: said, not silent');
+});
+
+def('My setups lists what this browser holds and deletes photos or everything by key, else by the delete-only token, and keeps what was not confirmed (WEB-32)', async () => {
+  const seed = {'df.identify': [{id: 'a1', key: 'k-a1', token: 'd-a1', at: '2026-10-13T10:00:00Z', guess: 'M5Dial', photos: [{sha256: 'aa'.repeat(32), thumb: null}]},
+                                 {id: 'b2', token: 'd-b2', at: '2026-10-12T10:00:00Z', photos: []}]};
+  const loaded = await page({}, {service: fpSession.service(), seedStore: seed});
+  check(loaded.$('ssMine').innerHTML.includes('M5Dial') && loaded.$('ssMine').innerHTML.includes('2026-10-12') && loaded.$('ssMine').innerHTML.includes('Delete everything'), 'both listed');
+  loaded.$('ssMine').querySelectorAll('[data-forget]')[0].onclick();
+  await settle(loaded);
+  let del = loaded.requests.filter(r => r.method === 'DELETE');
+  check(del.length === 1 && del[0].url === API + '/v1/setups/a1/photos' && del[0].headers.authorization === 'Bearer k-a1', 'photos: by the session key: ' + del.map(r => r.url));
+  check(JSON.parse(loaded.store.get('df.identify'))[0].photos.length === 0, 'and gone from the list');
+  loaded.$('ssMine').querySelectorAll('[data-forget]')[3].onclick();
+  await settle(loaded);
+  del = loaded.requests.filter(r => r.method === 'DELETE');
+  check(del[1].url === API + '/v1/setups/b2' && del[1].headers.authorization === 'Bearer d-b2', 'everything: with only the delete token, that is what is used');
+  check(JSON.parse(loaded.store.get('df.identify')).map(e => e.id).join() === 'a1', 'the deleted setup leaves the list');
+  const failing = await page({}, {service: fpSession.service({deleteFails: true}), seedStore: seed});
+  failing.$('ssMine').querySelectorAll('[data-forget]')[1].onclick();
+  await settle(failing);
+  check(JSON.parse(failing.store.get('df.identify')).length === 2 && JSON.parse(failing.store.get('df.identify'))[0].del === true &&
+        /did not confirm/.test(failing.$('ssMineOut').textContent), 'a deletion the service did not take is said and kept to retry');
+  const again = await page({}, {service: fpSession.service(), seedStore: {'df.identify': JSON.parse(failing.store.get('df.identify'))}});
+  await settle(again);
+  check(again.requests.filter(r => r.method === 'DELETE').length >= 1 && JSON.parse(again.store.get('df.identify')).length === 1, 'and tried again when the page opens');
 });
 
 (async () => {

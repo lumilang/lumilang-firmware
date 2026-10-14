@@ -98,7 +98,7 @@ function makeFingerprint(env) {
     if (!B() || !F.raw || !identifying()) return null;
     const p = payload();
     // One session per setup: a report that arrives while the first is starting waits for it.
-    if (!F.session && !(await (F.starting = F.starting || startSession(p)))) return null;
+    if (!(await ensureSession(p))) return null;
     const at = '/v1/identify/' + encodeURIComponent(F.session.id);
     let out = null;
     if (what === 'answers') out = await call('POST', at + '/answers', {answers: p.answers, asked: p.asked}, F.session.key);
@@ -108,6 +108,17 @@ function makeFingerprint(env) {
     }
     await probeUpload();
     return out;
+  }
+  // The session the person opened with what they know (WEB-32) is the one the fingerprint joins, as evidence.
+  async function ensureSession(p) {
+    const open = !F.session && !F.starting && env.setup && env.setup.current();
+    if (open) F.session = {id: open.id, key: open.key, joined: true};
+    if (!F.session) return !!(await (F.starting = F.starting || startSession(p)));
+    if (!F.session.joined || F.session.sent) return true;
+    if (env.api && !(await gateOpen())) return false;
+    F.session.sent = true; $('fpDelete').hidden = false;
+    await call('POST', '/v1/setups/' + encodeURIComponent(F.session.id) + '/evidence', {fingerprint: identifyBody(p).record}, F.session.key, true);
+    return true;
   }
   // How the screen was confirmed without a scan (§5.4): `proof` "digits" with the digits typed, or "skipped". The
   // builder carries them once lumilang-tools#77 lands; until then exactly these two checked fields are added here.
@@ -176,7 +187,7 @@ function makeFingerprint(env) {
     const key = r.session.key || (F.legacy ? null : e.session_key);
     await Q.del(e.client_id);
     if (!key) return false;
-    write(SESSIONS_KEY, sessions().concat([{id: r.session.id, key}]));
+    write(SESSIONS_KEY, sessions().concat([compact({id: r.session.id, key, token: r.session.delete_token, at: new Date().toISOString()})]));
     const mine = F.entry && F.entry.client_id === e.client_id;
     if (mine && !identifying()) { await deleteRecords(false); return false; }   // deleted while it was starting
     if (!mine) return true;
@@ -338,12 +349,7 @@ function makeFingerprint(env) {
   const loop = {n: 0, pending: [], lines: [], step: null, current: null, failures: 0, seen: [], rail: false};
   const OBSERVATION = {dark: 'screen.black', garbled: 'image.garbled', bgr: 'colour.swapped', no_pixels: 'screen.white'};
   const BOARD_ID = new RegExp('^[A-Za-z0-9_-]{1,64}$');
-  function nameOf(id) {
-    const board = env.boards.find(x => x.id === id), entry = F.lib && F.lib.catalogue[id];
-    if (board) return board.name;
-    if (!entry || !entry.name) return id;
-    return (entry.vendor && !entry.name.startsWith(entry.vendor) ? entry.vendor + ' ' : '') + entry.name;
-  }
+  const nameOf = id => boardName(id, env.boards, F.lib);
 
   // Every section the probe can give, in order, then the session opens; matching is the service's alone.
   function collected() {
@@ -402,14 +408,14 @@ function makeFingerprint(env) {
   function renderCandidate(reply) {
     const candidate = (reply.candidates || [])[0];
     loop.rail = !!(reply.next_step && ['power_search', 'reset_search'].includes(reply.next_step.kind));
-    if (!candidate) { $('fpBox').innerHTML = '<div class="notice"><p>' + tx('loop.none') + '</p></div>' + more(); wireMore(); return; }
+    if (!candidate) { $('fpBox').innerHTML = '<div class="notice"><p>' + tx('loop.none') + '</p>' + replyNotes(reply, nameOf, tx) + '</div>' + more(); wireMore(); return; }
     loop.n++;
     loop.current = candidate;
     if (!loop.seen.includes(candidate.board)) loop.seen.push(candidate.board);
     $('fpBox').innerHTML = '<div id="fpLoop" class="notice"><strong>' + tx('loop.candidate', {n: loop.n, name: nameOf(candidate.board)}) +
       '</strong> <code>' + esc(candidate.board) + '</code><p>' + esc(candidate.why) + ' <span class="after" style="display:inline">(' + esc(candidate.source) +
       ')</span></p>' + (loop.rail ? '<p class="hint">' + tx('loop.rail') + '</p>' : '') +
-      '<p><button class="btn" id="fpTry">' + tx('loop.try') + '</button> <button class="btn ghost" id="fpNo">' + tx('loop.no') + '</button></p></div>' +
+      replyNotes(reply, nameOf, tx) + '<p><button class="btn" id="fpTry">' + tx('loop.try') + '</button> <button class="btn ghost" id="fpNo">' + tx('loop.no') + '</button></p></div>' +
       more();
     wireMore();
     $('fpTry').onclick = () => tryCandidate();
@@ -468,13 +474,7 @@ function makeFingerprint(env) {
     env.runProbe();
   }
 
-  function importForm() {
-    const bi = BI(), fmts = bi && bi.FORMATS ? (Array.isArray(bi.FORMATS) ? bi.FORMATS : Object.keys(bi.FORMATS)) : [];
-    return '<p><select id="fpFmt"><option value="">' + tx('imp.detect') + '</option>' +
-      fmts.map(f => '<option value="' + esc(f) + '">' + esc(f) + '</option>').join('') + '</select></p>' +
-      '<textarea id="fpImpText" rows="5" spellcheck="false" placeholder="' + tx('imp.paste') + '"></textarea>' +
-      '<p><button class="mini" id="fpImpGo">' + tx('imp.go') + '</button></p><div id="fpImpOut"></div>';
-  }
+  const importForm = () => importFormHtml(BI(), tx, esc);
 
   // The importer's options: what the device already said about itself wins over the pasted source.
   function importNow() {
@@ -801,4 +801,30 @@ function makeFingerprint(env) {
   }
 
   return {init, begin, onRecord, onRaw, onLine: line => { G.line(line); loopLine(line); }, onHello, unsupported, picked, setupDone, proofUnsupported, onConfirm, onScreen};
+}
+
+// What else a candidates answer says: a certain match, words-only suggestions, and why the AI source did or did not help.
+const HELP_REASONS = ['no-key', 'off', 'budget', 'cost-cap', 'failed'];
+function replyNotes(reply, nameOf, tx) {
+  const names = (reply.suggestions || []).slice(0, 3).map(card => nameOf(card.board || card.id));
+  const why = reply.ai === 'pending' ? 'pending' : HELP_REASONS.includes(reply.ai_reason) ? reply.ai_reason : null;
+  return (reply.perfect && reply.perfect.board ? '<p class="hint">' + tx('loop.perfect', {name: nameOf(reply.perfect.board)}) + '</p>' : '') +
+    (names.length ? '<p class="hint">' + tx('loop.suggest', {names: names.join(', ')}) + '</p>' : '') +
+    (why ? '<p class="hint">' + tx('loop.ai.' + why) + '</p>' : '');
+}
+
+function boardName(id, boards, library) {
+  const board = boards.find(x => x.id === id), entry = library && library.catalogue[id];
+  if (board) return board.name;
+  if (!entry || !entry.name) return id;
+  return (entry.vendor && !entry.name.startsWith(entry.vendor) ? entry.vendor + ' ' : '') + entry.name;
+}
+
+// The import form: a format list and a box to paste into.
+function importFormHtml(importer, tx, esc) {
+  const formats = importer && importer.FORMATS ? (Array.isArray(importer.FORMATS) ? importer.FORMATS : Object.keys(importer.FORMATS)) : [];
+  const options = formats.map(f => '<option value="' + esc(f) + '">' + esc(f) + '</option>').join('');
+  return '<p><select id="fpFmt"><option value="">' + tx('imp.detect') + '</option>' + options + '</select></p>' +
+    '<textarea id="fpImpText" rows="5" spellcheck="false" placeholder="' + tx('imp.paste') + '"></textarea>' +
+    '<p><button class="mini" id="fpImpGo">' + tx('imp.go') + '</button></p><div id="fpImpOut"></div>';
 }

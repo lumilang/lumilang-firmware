@@ -98,5 +98,13 @@
   "corner.top-left": "top left",
   "corner.top-right": "top right",
   "corner.bottom-right": "bottom right",
-  "corner.bottom-left": "bottom left"
+  "corner.bottom-left": "bottom left",
+  "loop.perfect": "This is the same board as a known one: {name}.",
+  "loop.suggest": "Probably: {names}.",
+  "loop.ai.no-key": "AI help is not set up on this service yet.",
+  "loop.ai.off": "AI help is switched off on this service.",
+  "loop.ai.budget": "AI help has used its budget for this setup.",
+  "loop.ai.cost-cap": "AI help has reached today's cost limit.",
+  "loop.ai.failed": "AI help did not answer.",
+  "loop.ai.pending": "AI help is still reading your photos and listing; try again in a moment."
 }

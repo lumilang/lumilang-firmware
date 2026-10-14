@@ -244,3 +244,5 @@ fd  # POSIX file descriptor
 dx  # delta x, standard mathematical notation
 dy  # delta y, standard mathematical notation
 fs  # Node.js `fs` module and file system
+qr  # Quick Response code, ISO/IEC 18004
+svg  # W3C image format

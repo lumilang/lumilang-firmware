@@ -925,11 +925,20 @@ const BUILD = '0123456789abcdef';
 const HELLO = {fwk: 'probe', fw: 'a2c4173', build: BUILD};   // what `hello` answers in WEB-28's contract
 const LIBRARY = path.join(ROOT, 'tools', 'testdata', 'bfp-library.json');
 
+const CONSENT = {version: 'photo-consent-1', text: 'I confirm the photo shows only the board.', notice: 'Photos are kept and used to identify boards.'};
+const UPLOAD = {token: 'u1', url: 'https://api.test/u/u1', expires: '2026-10-14T00:00:00Z'};
 // The service's routes as [method, path test, answer]; the first that matches answers.
 const ROUTES = [
   ['GET', p => p === '/v1/health', o => (o.unhealthy ? {status: 503, body: {}} : {status: 200, body: {ok: true, version: 'test'}})],
   ['POST', p => p === '/v1/identify', () => ({status: 201, body: {experimental: true, library: {version: '2026.10.08.test'},
     decision: 'match', session: {id: 's1', key: 'k1'}}})],
+  ['GET', p => p === '/v1/setups/consent', () => ({status: 200, body: CONSENT})],
+  ['POST', p => p === '/v1/setups', o => (o.refuseSetups ? {status: o.refuseSetups, body: {code: 'setup-rate-limited'}}
+    : {status: 201, body: {experimental: true, session: {id: 't1', key: 'k-t1', delete_token: 'd-t1'}, upload: UPLOAD, consent: CONSENT, identification: null, evidence: {}}})],
+  ['POST', p => p.startsWith('/v1/setups/') && p.endsWith('/evidence'), (o, init) => (init.body instanceof FormData
+    ? {status: 200, body: {experimental: true, upload: 'upload-1', photos: init.body.getAll('photo').map((file, i) => ({sha256: 'ab'.repeat(31) + '0' + i, w: 64, h: 64}))}}
+    : {status: 200, body: {experimental: true, identification: null, url: {url: 'https://shop.example/x', status: o.urlStatus || 'fetched', title: 'Shop title'}}})],
+  ['POST', p => p.startsWith('/v1/setups/') && p.endsWith('/upload'), () => ({status: 200, body: {experimental: true, upload: Object.assign({}, UPLOAD, {url: 'https://api.test/u/u2'})}})],
   ['POST', p => p.endsWith('/candidates'), o => {
     const list = o.candidates || [{board: 'esp32-4848s040c', line: 'L1', why: 'pins match the bench sample', source: 'verified'}];
     const c = list[o.served = o.served || 0];
@@ -954,7 +963,7 @@ function fakeService(opts = {}) {
     if (opts.down && !(opts.down === 'later' && health)) throw new TypeError('Failed to fetch');
     if (opts.busy && !health) return {status: 429, headers: {'retry-after': String(opts.busy)}, body: {code: 'setup-rate-limited'}};
     const r = ROUTES.find(([m, test]) => m === init.method && test(p));
-    return r ? r[2](opts) : {status: 404, body: {}};
+    return r ? r[2](opts, init) : {status: 404, body: {}};
   };
 }
 
@@ -1002,6 +1011,7 @@ async function fpSession(o = {}) {
     await new Promise(r => setTimeout(r, 20));
     await P.clock.advance(1);
   }
+  if (o.before) await o.before(P);   // what the person does first, with the page up
   if (o.identify) P.click('fpIdentify');
   await P.clock.advance(2000);
   await P.attach();
@@ -1069,4 +1079,4 @@ async function loadSettled(opts) {
   return P;
 }
 
-module.exports = {loadSettled, fakeBoards, BOARDS_FIXTURE, loadPage, ProbeSim, FakePort, makeClock, generatePage, fpSession, fpFinish, fpAccept, confirmOnGlass, API, BUILD, HELLO};
+module.exports = {loadSettled, fakeBoards, BOARDS_FIXTURE, loadPage, ProbeSim, FakePort, makeClock, generatePage, fpSession, fpFinish, fpAccept, confirmOnGlass, API, BUILD, HELLO, CONSENT};
