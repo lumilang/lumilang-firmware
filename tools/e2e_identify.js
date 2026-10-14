@@ -133,7 +133,7 @@ async function pumpUntil(P, test, ms) {
 const box = P => P.$('fpBox').innerHTML;
 const inBox = (P, id) => box(P).includes('id="' + id + '"');
 // The loop waits on the person: a question, an install, or nothing left to offer.
-const waiting = P => !pending.size && (inBox(P, 'fpAnswer0') || inBox(P, 'fpUse') || inBox(P, 'fpAgain') || box(P).includes('no further configuration'));
+const waiting = P => !pending.size && (inBox(P, 'fpAnswer0') || inBox(P, 'fpUse') || inBox(P, 'fpAgain') || inBox(P, 'fpNotFound'));
 
 // Install the offered candidate and let the glass judge it, as the panel would (HW-73).
 async function installJudged(P, kept) {

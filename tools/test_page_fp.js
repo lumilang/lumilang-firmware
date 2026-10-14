@@ -313,7 +313,8 @@ scenario('a service unreachable at load: Pick only, nothing sent, and the setup 
   await P.ready;
   await P.clock.advance(60);
   const choice = P.$('fpChoice').innerHTML;
-  check(!choice.includes('id="fpIdentify"') && choice.includes('cannot be reached right now'), 'no Identify, and said: ' + choice.slice(0, 260));
+  check(!choice.includes('id="fpIdentify"') && choice.includes('Local network access') && choice.includes('id="fpHealthAgain"'),
+        'no Identify, said with what the browser may have refused, and a way to try again: ' + choice.slice(0, 260));
   check(sent(P).length === 0, 'nothing was sent');
 });
 
@@ -893,4 +894,33 @@ scenario('no request after the page asked to delete carries a queued record', as
   P.click('fpDelete');
   await P.clock.advance(20);
   check(P.idb.rows.size === 0, 'deleting the setup’s record empties the queue');
+});
+
+scenario('a candidates answer with no candidate yet but a probe step runs the step on the probe and asks again', async function loopNoCandidate() {
+  const base = fpSession.service({candidates: THREE});
+  let calls = 0;
+  const service = async (url, init) => {
+    const reply = await base(url, init);
+    if (!url.endsWith(CANDIDATES) || calls++) return reply;
+    return Object.assign({}, reply, {body: {experimental: true, candidates: [], more: false, served: 0, limit: 8, ai: 'off', ai_reason: 'no-key',
+      perfect: null, suggestions: [], step: {kind: 'scan', commands: ['i2cscan 4 15', 'i2cscan 5 4'], why: 'the pairs boards on this chip use'}}});
+  };
+  const page = await detected({identify: true, steps: probeSteps(), svc: service});
+  check(probeSaid(page).join() === 'i2cscan 4 15,i2cscan 5 4', 'the scan runs before any candidate: ' + probeSaid(page).join(' | ') + ' / ' + page.$('fpBox').innerHTML.slice(0, 300));
+  const posts = asked(page);
+  check(posts.length >= 2 && posts[1].probe.some(line => line.t === 'sent' && line.kind === 'scan'), 'and the service is asked again with its lines: ' + posts.length);
+  check(page.$('fpBox').innerHTML.includes('Candidate 1: '), 'whose candidate is then offered');
+});
+
+scenario('a candidates answer with nothing to offer or test shows one not-found card, its reason and the ways on', async function loopNotFound() {
+  const base = fpSession.service({candidates: THREE});
+  const service = async (url, init) => {
+    const reply = await base(url, init);
+    return url.endsWith(CANDIDATES) ? Object.assign({}, reply, {body: {experimental: true, candidates: [], more: false, served: 0, limit: 8, ai: 'off',
+      ai_reason: 'off', perfect: null, suggestions: [], step: {kind: 'none', why: 'no board on file fits these pins'}}}) : reply;
+  };
+  const page = await detected({identify: true, steps: probeSteps(), svc: service});
+  const box = page.$('fpBox').innerHTML;
+  check(inBox(page, 'fpNotFound') && box.includes('No matching board found.') && box.includes('no board on file fits these pins'), 'said, with the reason: ' + box.slice(0, 300));
+  check(!inBox(page, 'fpUse') && inBox(page, 'fpPicker') && inBox(page, 'fpRun') && inBox(page, 'fpImpGo'), 'no install offered; the list, the probe again and the import are');
 });

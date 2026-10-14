@@ -276,9 +276,10 @@ function makeFingerprint(env) {
     const svc = env.api && F.healthy;
     $('fpChoice').innerHTML = (svc ? '<p><button class="btn" id="fpIdentify">' + tx('choice.identify') + '</button></p>' +
         '<details id="fpHow"><summary>' + tx('choice.link') + '</summary><p class="hint">' + tx('choice.how') + '</p></details>'
-      : '<p class="hint">' + tx(!env.api ? 'choice.local' : F.healthChecked ? 'choice.down' : 'choice.checking') + '</p>') +
+      : serviceDownHtml(env.api, F, tx)) +
       '<p id="fpChoiceMsg" class="after" style="display:block"></p>';
     if (svc) $('fpIdentify').onclick = () => identify();
+    if (!svc && $('fpHealthAgain')) $('fpHealthAgain').onclick = () => { F.healthChecked = false; F.healthRefused = false; renderChoice(); health().then(flush); };
     // The install page's "Detect my board" opens this page with #identify: start where the person pressed, once.
     if (svc && !F.identify && !F.autoStarted && env.hash() === '#identify') { F.autoStarted = true; identify(); }
   }
@@ -358,7 +359,6 @@ function makeFingerprint(env) {
   // a candidate's line to install for the board-settings test (confirm). The page carries it out, posts the probe's
   // lines and a `sent` line back, and asks again, until a candidate is kept on the glass or the person stops.
   const loop = {n: 0, pending: [], lines: [], step: null, current: null, failures: 0, seen: [], installed: null, probeGone: false};
-  const PROBE_STEPS = ['scan', 'rail', 'lamp', 'draw'];
   // The record that ends each console verb's work; an `err` ends any of them.
   const STEP_DONE = {i2cscan: 'i2cscan', step: 'step', touchrst: 'touch_reset', expander: 'expander_step', rail: 'rail', lamp: 'lamp', 'lamp map': 'lamp_map',
                      draw: 'draw', xpt2046: 'xpt2046'};
@@ -432,13 +432,11 @@ function makeFingerprint(env) {
 
   function renderCandidate(reply) {
     const candidate = (reply.candidates || [])[0], step = reply.step || {kind: 'confirm', line: candidate && candidate.line, why: ''};
-    if (!candidate) { $('fpBox').innerHTML = '<div class="notice"><p>' + tx('loop.none') + '</p>' + replyNotes(reply, nameOf, tx) + '</div>' + more(); wireMore(); return; }
-    if (!loop.current || loop.current.line !== candidate.line) loop.n++;
-    loop.current = candidate;
+    const probeStep = isProbeStep(step);
     loop.reply = reply;
-    if (!loop.seen.includes(candidate.board)) loop.seen.push(candidate.board);
-    const probeStep = PROBE_STEPS.includes(step.kind) && Array.isArray(step.commands) && step.commands.length > 0;
+    loop.current = candidate ? opened(loop, candidate) : null;   // a probe step can come before any candidate: its lines are what the service ranks by
     if (probeStep && !loop.probeGone && F.hello && F.hello.fwk === 'probe') { runStep(step); return; }
+    if (!candidate || NOT_FOUND.includes(step.kind)) { $('fpBox').innerHTML = notFoundHtml(reply, step, nameOf, tx, esc) + more(); wireMore(); return; }
     $('fpBox').innerHTML = '<div id="fpLoop" class="notice">' + heading(candidate, reply) + offer(probeStep, step) + '</div>' + more();
     wireMore();
     const line = step.kind === 'confirm' && step.line ? String(step.line) : candidate.line;
@@ -480,7 +478,7 @@ function makeFingerprint(env) {
     const step = loop.step, asked = step.asking, mine = step.question && asked && step.question.id === asked.id && Array.isArray(step.question.options);
     const question = mine ? step.question : asked && {text: asked.q, options: asked.opts.map(option => ({value: option.v, label: option.l}))};
     const asking = !!asked && !!question;
-    $('fpBox').innerHTML = '<div id="fpLoop" class="notice">' + heading(loop.current, loop.reply) +
+    $('fpBox').innerHTML = '<div id="fpLoop" class="notice">' + (loop.current ? heading(loop.current, loop.reply) : replyNotes(loop.reply, nameOf, tx)) +
       '<p class="fpwait">' + tx('loop.step.' + step.kind) + ' ' + esc(step.why) + ' ' + tx('loop.step.at', {at: Math.min(step.at + 1, step.commands.length), n: step.commands.length}) + '</p>' +
       (asking ? '<p><strong>' + esc(question.text) + '</strong></p><p>' + question.options.map((option, index) =>
         '<button class="btn' + (index ? ' ghost' : '') + '" id="fpAnswer' + index + '">' + esc(option.label) + '</button>').join(' ') + '</p>' : '') +
@@ -845,7 +843,7 @@ function makeFingerprint(env) {
     try {
       const r = await env.fetch(env.api + '/v1/health', {method: 'GET', credentials: 'omit', mode: 'cors'});
       F.healthy = !!(r.ok && (await r.json()).ok);
-    } catch (e) { F.healthy = false; }
+    } catch (error) { F.healthy = false; F.healthRefused = true; }
     F.healthChecked = true;
     if (B()) renderChoice();
   }
@@ -862,6 +860,26 @@ function makeFingerprint(env) {
   }
 
   return {init, begin, onRecord, onRaw, onLine: line => { G.line(line); loopLine(line); }, onHello, unsupported, picked, setupDone, proofUnsupported, onConfirm, onScreen};
+}
+
+// A step the probe carries out: console lines of one of its kinds.
+const PROBE_STEPS = ['scan', 'rail', 'lamp', 'draw'], NOT_FOUND = ['none', 'not_found'];
+const isProbeStep = step => PROBE_STEPS.includes(step.kind) && Array.isArray(step.commands) && step.commands.length > 0;
+// A candidate the loop shows: counted when it is a new one.
+function opened(loop, candidate) {
+  if (!loop.current || loop.current.line !== candidate.line) loop.n++;
+  if (!loop.seen.includes(candidate.board)) loop.seen.push(candidate.board);
+  return candidate;
+}
+// No board the service can offer or test: said as that, with its reason, before the ways on.
+function notFoundHtml(reply, step, nameOf, tx, escapeHtml) {
+  return '<div id="fpNotFound" class="notice"><p><strong>' + tx('loop.notfound') + '</strong></p>' +
+    (step.why ? '<p class="hint">' + escapeHtml(step.why) + '</p>' : '') + replyNotes(reply, nameOf, tx) + '</div>';
+}
+// The service unknown, unreachable, or refused by the browser; once checked, a way to check again.
+function serviceDownHtml(api, state, tx) {
+  const key = !api ? 'choice.local' : !state.healthChecked ? 'choice.checking' : state.healthRefused ? 'choice.refused' : 'choice.down';
+  return '<p class="hint">' + tx(key) + '</p>' + (api && state.healthChecked ? '<p><button class="mini" id="fpHealthAgain">' + tx('choice.again') + '</button></p>' : '');
 }
 
 // What else a candidates answer says: a certain match, words-only suggestions, and why the AI source did or did not help.
