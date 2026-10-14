@@ -78,6 +78,81 @@ def test_only_a_whole_consistent_pin_map_is_generated():
               and all(why.values()), why)
 
 
+def planned(entries):
+    with tempfile.TemporaryDirectory() as scratch:
+        root = Path(scratch)
+        tree(root, entries)
+        offered, left_out = generator.plan(mksite.PANEL_DRIVES, root)
+        return offered, {item["id"]: item["why"] for item in left_out}
+
+
+def line_of(record):
+    return mksite.board_setup(mksite.read_board_text(generator.render(record)), unverified_ok=True)
+
+
+QSPI_PINS = {"sck": 47, "io0": 21, "io1": 48, "io2": 40, "io3": 39, "cs": 45}
+
+
+def test_a_qspi_board_with_a_driver_is_generated():
+    """HW-74, HW-68: a QSPI panel whose controller the image drives gets a file; the unstated reset and backlight are none."""
+    qspi = {"width": 320, "height": 480, "bus": "qspi", "controller": "AXS15231B"}
+    offered, why = planned([
+        entry("amoled", "https://example.org/a", panel={**qspi, "controller": "CO5300"}, pins=QSPI_PINS),
+        entry("lcd", "https://example.org/b", panel=qspi, pins={**QSPI_PINS, "rst": 4, "backlight": 1, "data": [21, 48, 40, 39]}),
+        entry("no_driver", "https://example.org/c", panel={**qspi, "controller": "RM690B0"}, pins=QSPI_PINS),
+        entry("no_io2", "https://example.org/d", panel=qspi, pins={key: pin for key, pin in QSPI_PINS.items() if key != "io2"}),
+        entry("odd_data", "https://example.org/e", panel=qspi, pins={**QSPI_PINS, "data": [1, 2, 3, 4]})])
+    check("the two with a driver and every needed pin are generated", sorted(offered) == ["amoled", "lcd"], (list(offered), why))
+    check("the unstated reset and backlight are none, the line keeps its eighth field",
+          "bus=qspi" in line_of(offered["amoled"]) and "sig=47,21,48,40,39,45,-1,-1 " in line_of(offered["amoled"]), line_of(offered["amoled"]))
+    check("a stated reset and backlight travel", "sig=47,21,48,40,39,45,4,1 " in line_of(offered["lcd"]), line_of(offered["lcd"]))
+    check("a controller with no QSPI driver says so", "no RM690B0 driver on qspi" in why.get("no_driver", ""), why)
+    check("a missing data line and a data list that is not io0-io3 are refused", "io2" in why.get("no_io2", "") and "differ" in why.get("odd_data", ""), why)
+
+
+def test_ili9488_on_spi_stays_refused_and_says_why():
+    """HW-74: the panel opens an ILI9488 at 16 bits a pixel, which it does not take over SPI; on i80 it is driven."""
+    parallel = {"sck": 0, "wr": 12, "rd": 11, "dc": 9, "cs": 10, "rst": 8, "backlight": 7, "data": [1, 2, 3, 4, 5, 6, 13, 14]}
+    offered, why = planned([entry("serial", "https://example.org/a", panel={"width": 320, "height": 480, "bus": "spi", "controller": "ILI9488"}),
+                            entry("parallel", "https://example.org/b", panel={"width": 320, "height": 480, "bus": "i80", "controller": "ILI9488"}, pins=parallel)])
+    check("SPI is left out with the 16-bit reason", "serial" not in offered and "16 bits" in why.get("serial", ""), why)
+    check("i80 is generated", "parallel" in offered, why)
+
+
+def test_gpio_16_17_stay_free_unless_the_module_uses_them():
+    """HW-74: the esp32 image enables no PSRAM, so only a module that wires GPIO 16/17 to PSRAM or flash reserves them."""
+    pins = {"sck": 18, "mosi": 23, "miso": 19, "cs": 5, "dc": 16, "rst": 17, "backlight": 32}
+    offered, why = planned([entry("plain", "https://example.org/a", mcu="ESP32", pins=pins),
+                            entry("states_psram", "https://example.org/b", mcu="ESP32", pins=pins, module={"psram": True}),
+                            entry("wrover_kit", "https://example.org/c", mcu="ESP32", pins=pins),
+                            entry("named", "https://example.org/d", mcu="ESP32", pins=pins, board="Acme ESP32-PICO-D4 board"),
+                            entry("octal_s3", "https://example.org/e", mcu="ESP32-S3", pins={"sck": 12, "mosi": 11, "miso": 13, "cs": 10, "dc": 36, "rst": 8, "backlight": 7})])
+    check("a plain ESP32 takes 16 and 17", list(offered) == ["plain"], (list(offered), why))
+    check("PSRAM, WROVER and PICO-D4 keep them reserved", all("on GPIO 1" in why.get(name, "") for name in ("states_psram", "wrover_kit", "named")), why)
+    check("an S3 keeps GPIO 33-37 for its octal PSRAM", "GPIO 36" in why.get("octal_s3", ""), why)
+
+
+def test_the_flash_a_source_states_is_written_with_that_source():
+    """HW-54: module.flash_mb, else a part number in the names, goes into mcu: with where it came from; no source, no line."""
+    def on(dc):
+        return {"sck": 12, "mosi": 11, "miso": 13, "cs": 10, "dc": dc, "rst": 8, "backlight": 7}
+    offered, _ = planned([entry("stated", "https://example.org/a", module={"flash_mb": 8}, pins=on(1)),
+                          entry("named", "https://example.org/b", aliases=["ESP32-S3-WROOM-1-N16R8"], pins=on(2)),
+                          entry("silent", "https://example.org/c", pins=on(4))])
+    mcu = {ident: mksite.read_board_text(generator.render(record))["mcu"] for ident, record in offered.items()}
+    check("a stated flash is written with the corpus as its source",
+          mcu["stated"].get("flash_mb") == 8 and mcu["stated"].get("flash_source") == "corpus module.flash_mb", mcu["stated"])
+    check("a part number gives 16 MB", mcu["named"].get("flash_mb") == 16 and "part number" in mcu["named"].get("flash_source", ""), mcu["named"])
+    check("no source, no flash line", "flash_mb" not in mcu["silent"], mcu["silent"])
+
+
+def test_two_long_ids_cut_to_one_word_stay_two_boards():
+    prefix = "waveshare_esp32_s3_touch_amoled_"
+    offered, why = planned([entry(prefix + "1_64", "https://example.org/a"), entry(prefix + "1_8", "https://example.org/b",
+                                                                                   pins={"sck": 12, "mosi": 11, "miso": 13, "cs": 10, "dc": 9, "rst": 8, "backlight": 6})])
+    check("both are generated under distinct panel ids", len(offered) == 2 and all(len(ident) <= generator.ID_MAX for ident in offered), (list(offered), why))
+
+
 def test_a_hand_written_file_is_never_overwritten():
     with tempfile.TemporaryDirectory() as scratch:
         root = Path(scratch)
@@ -140,6 +215,9 @@ def test_every_committed_board_gives_a_line_the_page_sends():
 
 def main():
     for test in (test_one_physical_board_is_one_file_from_the_best_source, test_only_a_whole_consistent_pin_map_is_generated,
+               test_a_qspi_board_with_a_driver_is_generated, test_ili9488_on_spi_stays_refused_and_says_why,
+               test_gpio_16_17_stay_free_unless_the_module_uses_them,
+               test_the_flash_a_source_states_is_written_with_that_source, test_two_long_ids_cut_to_one_word_stay_two_boards,
                test_a_hand_written_file_is_never_overwritten, test_the_same_catalogue_writes_the_same_bytes_and_stale_files_go,
                test_every_committed_board_gives_a_line_the_page_sends):
         print(test.__name__)

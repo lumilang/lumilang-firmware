@@ -415,11 +415,13 @@ def('a panel that hears no networks', async () => {
   check(P.sim.sent.some(l => l === 'wifi Hidden%20Net ' + WIFI_PW), 'a typed name goes as one escaped word');
 });
 
+// The 4 MB class is what a board of unknown or 8 MB flash is offered (HW-54), as CI publishes it beside the chip's image.
+const WITH_CLASS = {builds: ['probe-esp32.bin', 'probe-esp32s3.bin', 'panel-esp32s3.bin', 'panel-ota-esp32s3.bin', {name: 'panel-esp32s3-4mb'}]};
 const WITH_BUILTIN = {builds: ['probe-esp32.bin', 'probe-esp32s3.bin', 'panel-esp32s3.bin', 'panel-ota-esp32s3.bin', 'panel-esp32p4.bin']};
 const picks = P => [...P.$('boardList').innerHTML.matchAll(/data-pick="([^"]+)"/g)].map(m => m[1]);
 
 def('the page lists the service\'s boards: verified first, experimental flagged, the rest greyed, counted (WEB-29, WEB-33)', async () => {
-  const loaded = await page();
+  const loaded = await page({}, WITH_CLASS);
   const cards = BOARDS_FIXTURE.boards;
   check(loaded.boardRequests.length > 0 && loaded.boardRequests.every(r => r.method === 'GET' && r.url.startsWith(API + '/v1/boards?')),
         'the list is GET /v1/boards: ' + loaded.boardRequests.map(r => r.url));
@@ -448,7 +450,7 @@ def('the built page carries no setup line and no pin, and lists only the builtin
 });
 
 def('an experimental board is installable: its line is one request when the installer asks for it (WEB-33)', async () => {
-  const loaded = await page();
+  const loaded = await page({}, WITH_CLASS);
   const pick = BOARDS_FIXTURE.boards.find(card => card.status === 'ready' && card.tier === 'experimental' && card.chip === 'ESP32-S3' && card.attribution.source && loaded.win.INSTALL.installable.includes(card.id));
   loaded.$('boardList').querySelectorAll('[data-pick]').find(element => element.dataset.pick === pick.id).click();
   check(/Experimental/.test(loaded.$('boardChosen').innerHTML) && /not been confirmed on a real screen/.test(loaded.$('boardChosen').innerHTML) &&
@@ -460,6 +462,18 @@ def('an experimental board is installable: its line is one request when the inst
   const posts = loaded.boardRequests.filter(r => r.method === 'POST');
   check(posts.length === 1 && posts[0].url === API + '/v1/boards/' + pick.id + '/setup', 'one POST for its line: ' + posts.map(r => r.url));
   check(loaded.sim.sent.some(line => line.startsWith('setup mac=') && line.endsWith(BOARDS_FIXTURE.lines[pick.id].setup)), 'and the panel gets exactly that line');
+});
+
+def('a board offered an image built for less flash than it has, or for a flash nobody stated, says so (HW-54)', async () => {
+  const loaded = await page({}, WITH_CLASS);
+  const notes = loaded.win.INSTALL.flashNote || {};
+  const pick = BOARDS_FIXTURE.boards.find(card => card.status === 'ready' && notes[card.id] && loaded.win.INSTALL.installable.includes(card.id));
+  check(!!pick, 'the page carries a note for a board it offers: ' + Object.keys(notes));
+  loaded.$('boardList').querySelectorAll('[data-pick]').find(element => element.dataset.pick === pick.id).click();
+  check(loaded.$('boardChosen').hidden === false && loaded.$('boardChosen').innerHTML.includes(notes[pick.id].slice(0, 40)), 'it is shown: ' + loaded.$('boardChosen').innerHTML);
+  const verified = BOARDS_FIXTURE.boards.find(card => card.tier === 'verified' && card.status === 'ready' && !notes[card.id]);
+  loaded.$('boardList').querySelectorAll('[data-pick]').find(element => element.dataset.pick === verified.id).click();
+  check(loaded.$('boardChosen').hidden === true, 'a verified board with a fitting image says nothing');
 });
 
 def('a board the service lists as unsupported shows its reason and cannot be chosen (WEB-33)', async () => {

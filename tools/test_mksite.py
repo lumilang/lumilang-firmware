@@ -741,13 +741,11 @@ def test_a_new_board_of_a_class_needs_no_rule():
     builds = [chip_s3] + [{"chipFamily": f, "parts": part, "class": n} for n, f in classes.items()]
     for n, f in classes.items():
         b = {"id": "new-" + n, "name": "New", "mcu": {"chip": f, "flash_mb": "4"}}
-        check(f"a new 4 MB {f} board file is the {n} class", mksite.class_of(b) == n, mksite.class_of(b))
         with tempfile.TemporaryDirectory() as t:
             out = mksite.board_manifests(b, builds, [], Path(t), "1", "pick")
             got = json.loads((Path(t) / out["manifest"]).read_text())["builds"] if out else []
             check(f"{f} 4 MB gets the class image and no other", [x.get("class") for x in got] == [n], got)
     sixteen = {"id": "new-16", "name": "New", "mcu": {"chip": "ESP32-S3", "flash_mb": 16}}
-    check("a 16 MB ESP32-S3 board file is no class", mksite.class_of(sixteen) is None)
     with tempfile.TemporaryDirectory() as t:
         out = mksite.board_manifests(sixteen, builds, [], Path(t), "1", "pick")
         got = json.loads((Path(t) / out["manifest"]).read_text())["builds"]
@@ -756,7 +754,46 @@ def test_a_new_board_of_a_class_needs_no_rule():
           [x.get("class") for x in mksite.chip_builds(builds)] == [None, "esp32c3-4mb", "esp32-4mb"],
           mksite.chip_builds(builds))
     check("a 4 MB board file of a chip with no class waits, never the other flash size's image",
-          mksite.class_of({"mcu": {"chip": "ESP32-S2", "flash_mb": 4}}) is None)
+          mksite.pick_build({"mcu": {"chip": "ESP32-S2", "flash_mb": 4}}, builds) is None)
+
+
+def test_the_flash_a_board_has_decides_its_image():
+    """HW-54: the largest image whose flash header fits; an unknown flash is 4 MB and says so; the 16 MB header needs a stated 16 MB."""
+    part = [{"path": "firmware/x/panel.bin", "offset": 0}]
+    builds = [{"chipFamily": family, "parts": part, **({"class": name} if name else {})} for family, name in
+              (("ESP32-S3", None), ("ESP32-P4", None), ("ESP32-S3", "esp32s3-4mb"), ("ESP32-C3", "esp32c3-4mb"), ("ESP32", "esp32-4mb"))]
+
+    def picked(chip, **mcu):
+        build = mksite.pick_build({"mcu": {"chip": chip, **mcu}}, builds)
+        return build and (build.get("class") or "chip")
+    for chip, name in (("ESP32", "esp32-4mb"), ("ESP32-C3", "esp32c3-4mb"), ("ESP32-S3", "esp32s3-4mb")):
+        check(f"{chip} with no stated flash gets the 4 MB image, not a larger one", picked(chip) == name, picked(chip))
+    check("an 8 MB ESP32-S3 gets the 4 MB header, never the 16 MB one", picked("ESP32-S3", flash_mb=8) == "esp32s3-4mb")
+    check("a 16 MB ESP32 gets the 4 MB class, the only image it has", picked("ESP32", flash_mb=16) == "esp32-4mb")
+    check("a 16 MB and a 32 MB ESP32-S3 get the chip's 16 MB image", picked("ESP32-S3", flash_mb=16) == picked("ESP32-S3", flash_mb=32) == "chip")
+    check("a P4 without 32 MB gets no image, since its header says 32", picked("ESP32-P4") is None and picked("ESP32-P4", flash_mb=16) is None
+          and picked("ESP32-P4", flash_mb=32) == "chip")
+    check("a flash that is not a number is no evidence", picked("ESP32-S3", flash_mb="unknown") == "esp32s3-4mb")
+    for text, mb in (("ESP32-S3-WROOM-1-N16R8", 16), ("esp32_s3_wroom_1_n4r2", 4), ("ESP32-WROOM-32E-N8", 8), ("ESP32-PICO-D4", 4),
+                     ("ESP32-D2WD", 2), ("ESP32-S3FH4R2", 4), ("ESP32-C3FN4", 4), ("m5stack_core_n8", None), ("ESP32-WROVER-E", None)):
+        check(f"the part number {text} fixes {mb} MB of flash", mksite.part_flash_mb(text) == mb, mksite.part_flash_mb(text))
+    named = {"mcu": {"chip": "ESP32-S3", "module": "ESP32-S3-WROOM-1-N16R8"}}
+    check("a module part number is evidence when no flash is stated", mksite.flash_of(named) == (16, "part number ESP32-S3-WROOM-1-N16R8"))
+    check("and a stated flash outranks it", mksite.flash_of({"mcu": {**named["mcu"], "flash_mb": 8, "flash_source": "corpus module.flash_mb"}})
+          == (8, "corpus module.flash_mb"))
+    check("a 2 MB package fits no image", picked("ESP32", module="ESP32-D2WD") is None)
+    boards = {label: {"mcu": {"chip": "ESP32-S3", **mcu}} for label, mcu in (("unknown", {}), ("eight", {"flash_mb": 8}), ("sixteen", {"flash_mb": 16}))}
+    notes = {label: mksite.flash_fields(board, mksite.pick_build(board, builds)) for label, board in boards.items()}
+    check("an assumed flash says it was assumed", notes["unknown"]["flashSource"] == "assumed" and "not stated" in notes["unknown"]["flashNote"], notes)
+    check("a larger flash than the image's says the rest is unused", "8 MB" in notes["eight"]["flashNote"] and "unused" in notes["eight"]["flashNote"], notes)
+    check("a flash the image fits says nothing", "flashNote" not in notes["sixteen"], notes)
+    with tempfile.TemporaryDirectory() as scratch:
+        entry, _ = mksite.install_entry({"id": "x", "name": "X", "experimental": True, "mcu": {"chip": "ESP32-P4", "flash_mb": 16},
+                                         "panel": {"interface": "spi", "controller": "ST7789", "width": 1, "height": 1, "unverified": True,
+                                                   "sck": 1, "mosi": 2, "cs": 3, "dc": 4, "rst": 5, "backlight": 6}},
+                                        builds, [], Path(scratch), "1", set())
+    check("a board below every image of its chip is listed with the flash as the reason",
+          entry["status"] == "unsupported" and entry["why"] == "This build has no panel image for ESP32-P4 with 16 MB flash.", entry)
 
 
 def test_a_new_install_knows_where_nvs_is():
@@ -897,6 +934,7 @@ def main():
     for fn in (test_the_picker_preselects_what_the_firmware_parses,
                test_a_class_gets_its_own_image,
                test_a_new_board_of_a_class_needs_no_rule,
+               test_the_flash_a_board_has_decides_its_image,
                test_an_epaper_line_carries_busy,
                test_a_new_install_knows_where_nvs_is,
                test_partition_table_matches_the_layout,
