@@ -1,8 +1,8 @@
 /* @req HW-34
- * `fingerprint [silicon|pins|decay|i2c|all|collect [order=down]]`: one record v1 line (probe/FINGERPRINT.md §1).
+ * `fingerprint [silicon|pins|decay|i2c|all|collect [order=down]]`: one record v2 line (probe/FINGERPRINT.md §1).
  * silicon is step 1 alone; pins adds the inventory; decay (the quick sweep, ~0.3 s) and i2c add theirs on top of
- * pins. collect is for the library: pins, the full sweep (~7 s) and the quick one on the same boot, one record
- * holding both, the raw scan as fpscan lines. The slow sections stay in every later record of the session, so a
+ * pins. collect is for the library: pins, the full sweep (~7 s) in the record and the quick one on the same boot
+ * beside it, both as fpscan lines. The slow sections stay in every later record of the session, so a
  * page following the stop rule (pins, then decay, then i2c) always holds the whole record. */
 #include <stdlib.h>
 #include <string.h>
@@ -16,8 +16,9 @@
 
 typedef enum { LUMIP_SILICON, LUMIP_PINS, LUMIP_DECAY, LUMIP_I2C, LUMIP_ALL, LUMIP_COLLECT } lumip_level_t;
 
-/* The session's decay and i2c sections; heap, made on first use. */
+/* The session's decay and i2c sections; heap, made on first use. The raw values live once, in s_session_obs. */
 static bfp_record_t *s_session;
+static bfp_decay_obs_t *s_session_obs;
 
 typedef struct {
     bfp_decay_obs_t obs[BFP_GPIO_LIMIT];
@@ -32,9 +33,9 @@ static void on_decay_pin(void *ctx, const bfp_decay_obs_t *o)
     }
 }
 
-/* One sweep's classes into the record, judged against this run's own medians. The quick sweep leaves out the pins the
- * inventory found held: their class follows from the pin class. */
-static bool sweep_classes(bfp_record_t *r, bool quick, bool down, int sid, int *temp)
+/* One sweep: with `store` its classes and raw values go into `r`, judged against this run's own medians; without, it
+ * runs for the fpscan lines alone. The quick sweep leaves out the pins the inventory found held: their class follows from the pin class. */
+static bool run_sweep(bfp_record_t *r, bool store, bool quick, bool down, int sid)
 {
     decay_acc_t *a = calloc(1, sizeof(*a));
     const char **state = calloc(49, sizeof(*state));
@@ -49,10 +50,11 @@ static bool sweep_classes(bfp_record_t *r, bool quick, bool down, int sid, int *
         bool skip = !c || c == 'R' || c == 'B' || (quick && (c == 'H' || c == 'L'));
         state[g] = skip ? NULL : probe_pin_word(c);
     }
+    bfp_decay_scan_t scan = {0};
     probe_decay_opts_t o = {.only_gpio = -1, .descending = down, .on_pin = on_decay_pin, .ctx = a,
-                            .quick = quick, .sid = sid, .temp_dc = temp};
+                            .quick = quick, .sid = sid, .scan = &scan};
     probe_pins_decay_sweep(state, &o);
-    bool ok = bfp_decay_classes(r, a->obs, a->n, quick);
+    bool ok = store ? bfp_decay_classes(r, a->obs, a->n, &scan) : a->n >= BFP_DECAY_MIN_PINS;
     if (!ok) {
         probe_emitf("{\"t\":\"note\",\"msg\":\"fingerprint: fewer than %d pins measured, no %s decay\"}",
                     BFP_DECAY_MIN_PINS, quick ? "quick" : "full");
@@ -64,8 +66,8 @@ static bool sweep_classes(bfp_record_t *r, bool quick, bool down, int sid, int *
 
 static int s_sid;   /* one per collect on this boot: the fpscan lines and the record that names them */
 
-/* Step 3. decay is the quick sweep, for matching; collect adds the full one first, then the quick one beside it, so
- * the two see the same boot and the same die temperature. */
+/* Step 3. decay is the quick sweep, for matching; collect runs the full one into the record, then the quick one beside it
+ * for the fpscan lines (into the record only when the full one measured too few pins), on the same boot. */
 static void collect_decay(bfp_record_t *r, bool full, bool down)
 {
     if (probe_panel_is_up()) {
@@ -73,16 +75,9 @@ static void collect_decay(bfp_record_t *r, bool full, bool down)
                     "driven - run: panel off\"}");
         return;
     }
-    int sid = full ? ++s_sid : 0, t_full = BFP_TEMP_NONE, t_quick = BFP_TEMP_NONE;
-    bool have_full = full && sweep_classes(r, false, down, sid, &t_full);
-    bool have_quick = sweep_classes(r, true, down, sid, &t_quick);
-    if (have_full) {
-        r->temp_dc = t_full;
-    }
-    if (have_quick) {
-        *(have_full ? &r->temp_dc_quick : &r->temp_dc) = t_quick;
-    }
-    r->scan = full && (have_full || have_quick) ? sid : 0;
+    int sid = full ? ++s_sid : 0;
+    bool have_full = full && run_sweep(r, true, false, down, sid);
+    run_sweep(r, !have_full, true, down, sid);
 }
 
 /* An I2C device's ID register (§1.4), where a part we know answered. */
@@ -214,17 +209,12 @@ static bool level_of(const char *what, lumip_level_t *out)
     return false;
 }
 
-/* The decay group of a record, as one: the sections, their mode, temperatures and scan id travel together. */
+/* The decay group of a record, as one: the classes, the sweep that wrote them and its settings travel together. */
 static void copy_decay(bfp_record_t *to, const bfp_record_t *from)
 {
     memcpy(to->decay, from->decay, sizeof(to->decay));
-    memcpy(to->decay_quick, from->decay_quick, sizeof(to->decay_quick));
     to->have_decay = from->have_decay;
-    to->have_decay_quick = from->have_decay_quick;
-    to->decay_is_quick = from->decay_is_quick;
-    to->temp_dc = from->temp_dc;
-    to->temp_dc_quick = from->temp_dc_quick;
-    to->scan = from->scan;
+    to->decay_scan = from->decay_scan;
 }
 
 /* This session's decay and i2c: collected now when asked for, else carried from earlier. */
@@ -261,11 +251,6 @@ static void emit_record(bfp_record_t *r, char *line)
         cut++;
         len = bfp_format(r, line, BFP_RECORD_MAX + 1);
     }
-    if (len < 0 && r->have_decay_quick) {   /* the quick classes repeat the full ones' pins: the cheapest to shed */
-        r->have_decay_quick = false;
-        len = bfp_format(r, line, BFP_RECORD_MAX + 1);
-        probe_emitf("{\"t\":\"note\",\"msg\":\"fingerprint: decay_quick left out to fit %d bytes\"}", BFP_RECORD_MAX);
-    }
     if (len < 0) {
         probe_emitf("{\"t\":\"err\",\"msg\":\"fingerprint: no record - over %d bytes, or the "
                     "chip or flash size unread\"}", BFP_RECORD_MAX);
@@ -289,9 +274,11 @@ void probe_fingerprint(const char *what)
     char *line = malloc(BFP_RECORD_MAX + 1);
     if (!s_session) {
         s_session = calloc(1, sizeof(*s_session));
+        s_session_obs = calloc(BFP_GPIO_LIMIT, sizeof(*s_session_obs));
     }
-    if (r && line && s_session) {
+    if (r && line && s_session && s_session_obs) {
         bfp_esp_silicon(r, "probe");
+        r->decay_obs = s_session_obs;
         r->con_u0 = probe_console_uart0_input_seen();
         r->con_usj = probe_console_usj_input_seen();
         if (lv >= LUMIP_PINS) {

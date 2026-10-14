@@ -11,6 +11,7 @@
 #include "esp_chip_info.h"
 #include "esp_efuse.h"
 #include "esp_flash.h"
+#include "esp_private/esp_clk.h"
 #include "esp_rom_sys.h"
 #include "freertos/FreeRTOS.h"
 #include "freertos/task.h"
@@ -116,6 +117,7 @@ void bfp_esp_silicon(bfp_record_t *r, const char *src)
     strlcpy(r->fw, d && d->version[0] ? d->version : "unknown", sizeof(r->fw));
     r->rev = (int) efuse_hal_chip_revision();
     r->cores = c.cores;
+    r->cpu_mhz = (int) (esp_clk_cpu_freq() / 1000000);
     r->blk = (int) efuse_hal_blk_version();
     r->strap = bfp_esp_strap();
     r->rst = bfp_esp_reset_reason();

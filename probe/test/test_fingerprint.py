@@ -1,10 +1,10 @@
 #!/usr/bin/env python3
-"""The fingerprint record v1 and the screen proof, on the host (HW-34, HW-39).
+"""The fingerprint record v2 and the screen proof, on the host (HW-34, HW-39).
 
     python3 probe/test/test_fingerprint.py
 
-1. test_fp.c: board_fp's class table, R/O/B gating, decay classes, I2C entry and the 1536-byte
-   budget, for esp32, esp32s3, esp32c3 and esp32p4; every record it prints is validated here.
+1. test_fp.c: board_fp's class table, R/O/B gating, decay raw values and classes, I2C entry and the
+   record budget, for esp32, esp32s3, esp32c3 and esp32p4; every record it prints is validated here.
 2. test_fp_qr.c: the proof drawn per display class and decoded back with quirc.
 3. probe/test/fp_runs/*.log: fp lines captured from booted images (QEMU), each validated, none
    carrying the board's MAC, and the rescans of one boot within distance 0.15 of each other
@@ -31,13 +31,15 @@ FP = ROOT / "probe" / "components" / "board_fp"
 RUNS = Path(__file__).resolve().parent / "fp_runs"
 # The package's Python twin (packages/board-fingerprint/python in the lumilang tools), where a lab has it.
 PACKAGE = Path(os.environ.get("BOARD_FINGERPRINT_PY", "/nonexistent"))
-BUDGET = 1536
+BUDGET = 3072
 
 CHIPS = {"ESP32", "ESP32-S2", "ESP32-S3", "ESP32-C3", "ESP32-C5", "ESP32-C6", "ESP32-H2", "ESP32-P4"}
-TOP = {"t", "v", "src", "fw", "chip", "rev", "cores", "pkg", "blk", "strap", "rst", "flash", "psram",
-       "con", "usb", "pins", "decay", "decay_mode", "decay_quick", "temp_dc", "temp_dc_quick", "scan", "i2c"}
+TOP = {"t", "v", "src", "fw", "chip", "rev", "cores", "cpu_mhz", "pkg", "blk", "strap", "rst", "flash", "psram",
+       "con", "usb", "pins", "temp_dc", "decay", "i2c"}
+DECAY_KEYS = {"sweep", "cap_us", "pull_cap_us", "watch_us", "trials", "order", "scan", "pins"}
 PIN = re.compile(r"(\d+)=([FHLAXUORBN])([01-])([01-])(?::(\d+|-),(\d+|-))?$")
-DECAY = re.compile(r"(\d+)=([bsvhd])([umn])([umn])$")
+DECLINED = re.compile(r"(\d+)=dnn$")
+DECAY = re.compile(r"(\d+)=([bsvh])([umn])([umn])([01-]):(-?\d+),(-?\d+),(-?\d+),(-?\d+),(\d+|-),(\d+|-),(\d+|-)!?$")
 HEX2 = re.compile(r"[0-9a-f]{2}$")
 
 
@@ -63,7 +65,7 @@ def keys(obj, allowed, required, where):
 def validate_silicon(rec):
     keys(rec, TOP, {"v", "src", "chip", "rev", "cores", "pkg", "blk", "strap", "rst", "flash",
                     "psram", "con"}, "record")
-    need(rec.get("t", "fp") == "fp" and rec["v"] == 1, "t/v")
+    need(rec.get("t", "fp") == "fp" and rec["v"] == 2, "t/v")
     need(rec["src"] in ("probe", "panel"), "src")
     need(isinstance(rec.get("fw", ""), str) and len(rec.get("fw", "")) <= 40, "fw")
     need(rec["chip"] in CHIPS, "chip")
@@ -103,23 +105,26 @@ def validate_pins(text):
     return pins
 
 
-def validate_decay(rec, key, quick):
+def validate_decay(rec):
+    """§1.3: the sweep's settings, the clock and temperature beside them, the pins ascending."""
+    if "decay" not in rec:
+        need("temp_dc" not in rec, "temp_dc without decay")
+        return
+    d = rec["decay"]
+    keys(d, DECAY_KEYS, DECAY_KEYS - {"scan"}, "decay")
+    need(is_int(rec.get("cpu_mhz")) and "temp_dc" in rec and is_int(rec["temp_dc"], True), "decay needs cpu_mhz and temp_dc")
+    need(d["sweep"] in ("quick", "full") and d["order"] in ("up", "down"), "decay sweep/order")
+    need(all(is_int(d[k]) for k in ("cap_us", "pull_cap_us", "watch_us", "trials")) and "pins" in rec, "decay settings")
     last = -1
-    for e in rec[key].split(" ") if rec.get(key) else []:
-        m = DECAY.match(e)
-        need(m and int(m.group(1)) > last and "pins" in rec, f"{key} entry {e!r}")
-        need(not quick or "m" not in m.group(3, 4), f"{key} entry {e!r}: the quick form has no m")
+    for e in d["pins"].split(" "):
+        m = DECAY.match(e) or DECLINED.match(e)
+        need(m and int(m.group(1)) > last, f"decay entry {e!r}")
+        need(d["sweep"] == "full" or "m" not in (m.group(3, 4) if m.lastindex > 1 else ""), f"decay entry {e!r}: the quick form has no m")
         last = int(m.group(1))
 
 
 def validate_sections(rec):
-    need("decay_mode" not in rec or "decay" in rec, "decay_mode names a decay")
-    need(rec.get("decay_mode", "full") in ("quick", "full"), "decay_mode")
-    need("decay_quick" not in rec or rec.get("decay_mode") == "full", "decay_quick sits beside a full decay")
-    validate_decay(rec, "decay", rec.get("decay_mode") == "quick")
-    validate_decay(rec, "decay_quick", True)
-    for k in ("temp_dc", "temp_dc_quick", "scan"):
-        need(k not in rec or is_int(rec[k]), k)
+    validate_decay(rec)
     need(isinstance(rec.get("i2c", []), list), "i2c")
     for e in rec.get("i2c", []):
         keys(e, {"sda", "scl", "a", "id", "src"}, {"sda", "scl", "a"}, "i2c entry")

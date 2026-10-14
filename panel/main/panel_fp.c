@@ -66,6 +66,7 @@ uint64_t panel_lumip_owned(const panel_config_t *c)
 #include "freertos/task.h"
 
 static const char *TAG = "fp";
+#define PANEL_LUMIP_MAX 1536   /* silicon and pins only: the panel runs no decay or I2C scan */
 
 #if PANEL_SIM
 /* The bench reads no ADC: linking esp_adc runs a self-calibration QEMU's SAR never finishes. */
@@ -104,7 +105,7 @@ static void lumip_task(void *arg)
 {
     (void) arg;
     bfp_record_t *r = malloc(sizeof(*r));
-    char *buf = malloc(BFP_RECORD_MAX + 1);
+    char *buf = malloc(PANEL_LUMIP_MAX + 1);
     if (r && buf) {
         bfp_esp_silicon(r, "panel");
         panel_setup_console_seen(&r->con_u0, &r->con_usj);
@@ -117,7 +118,7 @@ static void lumip_task(void *arg)
         }
         bfp_collect_pins(r, LUMIP_HAL(), owned, false);
         LUMIP_HAL_DONE();
-        int len = bfp_format(r, buf, BFP_RECORD_MAX + 1);
+        int len = bfp_format(r, buf, PANEL_LUMIP_MAX + 1);
         char *keep = len > 0 ? heap_caps_malloc_prefer((size_t) len + 1, 2, MALLOC_CAP_SPIRAM,
                                                        MALLOC_CAP_DEFAULT) : NULL;
         if (keep) {

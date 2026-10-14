@@ -133,7 +133,7 @@ bool cap_control_device(char *out, size_t n);
 #endif
 const char *cap_control_caps(void);
 
-/* The board's fingerprint record v1 (probe/FINGERPRINT.md §1), at most 1536 bytes, or NULL
+/* The board's fingerprint record v2 (probe/FINGERPRINT.md §1), at most 1536 bytes, or NULL
  * until the panel collected it a few seconds after boot. @req HW-37 */
 const char *cap_control_fingerprint(void);
 

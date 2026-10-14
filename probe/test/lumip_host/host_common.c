@@ -46,6 +46,7 @@ void bfp_esp_silicon(bfp_record_t *r, const char *src)
     snprintf(r->fw, sizeof(r->fw), "host-test");
     r->rev = 1;
     r->cores = CHIPS[s_chip].cores;
+    r->cpu_mhz = 160;
     r->blk = 1;
     r->strap = 8;
     r->rst = 1;

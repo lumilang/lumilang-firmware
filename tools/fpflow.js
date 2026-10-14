@@ -340,7 +340,7 @@ function makeFingerprint(env) {
     const u = usb();
     if (u && !raw.usb) raw.usb = u;
     for (const k of ['rst', 'strap']) if (raw[k] === null || raw[k] === undefined) if (F.rom[k] !== undefined) raw[k] = F.rom[k];
-    if (F.raw) for (const k of ['pins', 'decay', 'i2c']) if (!(k in raw) && k in F.raw) raw[k] = F.raw[k];
+    if (F.raw) for (const k of ['pins', 'decay', 'i2c', 'temp_dc', 'cpu_mhz']) if (!(k in raw) && k in F.raw) raw[k] = F.raw[k];
     return B().parseRecord(raw).ok ? raw : JSON.parse(JSON.stringify(Object.assign({}, raw, {rst: null, strap: null})));
   }
   // --- after the fingerprint: the service's candidates, one at a time (WEB-34) ------------------------------------

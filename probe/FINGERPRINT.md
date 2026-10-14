@@ -1,6 +1,6 @@
 # Board fingerprints: the record, the matcher, the library, setup questions, the identify service and the QR proof
 
-Status: **v1 draft, experimental.** This is the contract the probe firmware,
+Status: **draft, experimental; record version 2.** This is the contract the probe firmware,
 the panel firmware, the flashing page, the detection server and Home
 Assistant build against. The fingerprinting is **experimental and needs data
 to work**: with five scanned boards in the library it will call most boards
@@ -103,7 +103,7 @@ One path for the page and for Home Assistant. Nothing in it blocks setup.
 
 | what | version | changes when |
 |---|---|---|
-| record | `v: 1` in every record | a field is added, removed or redefined. Parsers refuse unknown versions |
+| record | `v: 2` in every record | a field is added, removed or redefined. Parsers refuse any other version. The numbering is 2, not a reset to 1: version 1 lacked the CPU speed and the raw decay times, the owner decided (2026-10-13) it holds no measurements worth keeping, and nothing reads or writes it. The library samples and vectors were re-encoded once offline |
 | question set | `qs: 2` in the package and in every request (qs 1 read as is) | a question, an answer id or an attribute mapping changes. Old answers are mapped or dropped, never reinterpreted |
 | matcher model | the package version (`0.x`, 0.2.0 = likelihood ratios), echoed as `matcher` in every result | a weight or threshold in `model/model.json` changes (minimum-data rule, §2.4) |
 | library | `version: YYYY.MM.DD.n` and `sha256` | any sample or catalogue entry changes |
@@ -130,24 +130,26 @@ One path for the page and for Home Assistant. Nothing in it blocks setup.
 
 ---
 
-## 1. The fingerprint record v1
+## 1. The fingerprint record v2
 
 One JSON object. On the console it is one line, `{"t":"fp", ...}`, emitted
 by the probe's `fingerprint` command and by the panel at boot; over MQTT the
 panel publishes the same object retained on `disp/<id>/up/fingerprint`.
-**Budget: ≤ 1536 bytes serialised for every chip family**, all optional
-sections included (the probe's `probe_emitf` buffer is 1024 bytes, so the
-collector emits from its own buffer).
+**Budget: ≤ 3072 bytes serialised for every chip family**, all sections
+included (the probe's `probe_emitf` buffer is 1024 bytes, so the collector
+emits from its own buffer). The owner's full-sweep run on an ESP32-S3 is 1548 bytes; the worst case the probe test builds (every pin's longest decay entry, no I2C pair) is 2340 bytes on the S3, 2825 on the P4.
 
 ```json
-{"t":"fp","v":1,"src":"probe","fw":"a2c4173",
- "chip":"ESP32-S3","rev":2,"cores":2,"pkg":0,"blk":104,"strap":24,"rst":1,
+{"t":"fp","v":2,"src":"probe","fw":"a2c4173",
+ "chip":"ESP32-S3","rev":2,"cores":2,"cpu_mhz":160,"pkg":0,"blk":104,"strap":24,"rst":1,
  "flash":{"mb":16,"mfr":"68","dev":"4018"},
  "psram":{"mb":8,"mode":"oct","vid":"0d","src":"mr"},
  "con":{"u0":true,"usj":false},
  "usb":{"vid":6790,"pid":29987},
  "pins":"0=H11 1=F10:30,0 2=F10:30,0 11=A10:24,0 38=X11 ...",
- "decay":"1=bnn 2=bnn 11=sun ...","decay_mode":"quick","temp_dc":243,
+ "temp_dc":243,
+ "decay":{"sweep":"quick","cap_us":1000,"pull_cap_us":1000,"watch_us":0,"trials":1,"order":"up","scan":1,
+  "pins":"0=dnn 1=bnn1:3843,3849,-1,-1,0,0,- 2=hnn0:-1,-2,-1,-2,0,0,- 11=bun1:3851,3853,-1,27,0,2,- ..."},
  "i2c":[{"sda":19,"scl":45,"a":["14","5d"],"id":{"5d":"911"}}]}
 ```
 
@@ -156,12 +158,13 @@ collector emits from its own buffer).
 | field | type | meaning | how it is read | step class |
 |---|---|---|---|---|
 | `t` | `"fp"` | console event tag; optional elsewhere | – | – |
-| `v` | `1` | record version | – | – |
+| `v` | `2` | record version | – | – |
 | `src` | `"probe"` \| `"panel"` | which firmware collected it | – | – |
 | `fw` | string ≤ 40 | firmware version as the boot banner prints it | build | – |
 | `chip` | `ESP32` `ESP32-S2` `ESP32-S3` `ESP32-C3` `ESP32-C5` `ESP32-C6` `ESP32-H2` `ESP32-P4` | chip family, the hard gate | `esp_chip_info()` | passive |
 | `rev` | int | chip revision, major×100+minor (v0.2 → 2, v1.1 → 101) | `efuse_hal_chip_revision()` | passive |
 | `cores` | int | cores | `esp_chip_info()` | passive |
+| `cpu_mhz` | int, optional | CPU clock when the record was taken; the pulled times in `decay` are CPU cycles and divide by it to give µs. Required when `decay` is present, absent only on an inventory taken without the sweep | `esp_clk_cpu_freq()` | passive |
 | `pkg` | int | package version | `esp_efuse_get_pkg_ver()` | passive |
 | `blk` | int \| null | eFuse block revision major×100+minor (v1.4 → 104); the batch indicator. No unique id, no MAC | `efuse_hal_blk_version()` | passive |
 | `strap` | int \| null | strap word latched at reset | `GPIO_STRAP_REG` | passive |
@@ -177,11 +180,8 @@ collector emits from its own buffer).
 | `con.usj` | bool | a line arrived on USB-Serial-JTAG this boot | console reader | passive |
 | `usb.vid`, `usb.pid` | int | **added by the page** from Web Serial `port.getInfo()`; firmware never writes it | page | passive |
 | `pins` | string | passive pin inventory (§1.2) | pulls + ADC | **pulls-only** |
-| `decay` | string, optional | decay classes (§1.3) | timed pulls | **pulls-only**, quick ~0.3 s, full ~7 s |
-| `decay_mode` | `quick` \| `full` | which sweep wrote `decay`; absent on a record from before the quick sweep means full | – | – |
-| `decay_quick` | string, optional | the quick classes beside a full `decay` from the same boot (`collect`) | timed pulls | **pulls-only** |
-| `temp_dc`, `temp_dc_quick` | int, optional | die temperature in tenths of a degree when each sweep began; absent on a chip with no sensor | temperature sensor | passive |
-| `scan` | int, optional | id of the `fpscan` lines (§1.3) this decay was measured in | – | – |
+| `temp_dc` | int \| null | die temperature in tenths of a degree when the sweep began; `null` on a chip with no sensor. Present exactly when `decay` is | temperature sensor | passive |
+| `decay` | object, optional | the decay sweep that ran: its settings and every measured pin's raw values and classes (§1.3). Present when the sweep ran; a record whose `decay` lacks `cpu_mhz`, `temp_dc` or a setting is refused | timed pulls | **pulls-only**, quick ~0.3 s, full ~7 s |
 | `i2c` | array, optional | gated I2C scan (§1.4) | open-drain clocking | **light-driving**, probe only |
 | `user` | object, optional | `{qs, shape?, diagonal?, touch?, tech?}`: a person's answers (§4), written by the page or HA, never firmware | – | – |
 
@@ -191,10 +191,10 @@ may read `strap` and `rst` from that banner at connect, before anything is flash
 old firmware's app header, which stays out (§3.3).
 
 Absent optional section = not collected. `null` field = could not be read.
-**Compatibility:** fields are only added within v1, and every one is optional. A reader ignores a field it does
-not know and reports it as a warning, and `knownRecord()` strips it before storing. Removing, renaming or
-redefining a field is v2, which a v1 reader refuses. The JSON Schema is published in the package
-(`schema/record.v1.schema.json`).
+**Compatibility:** a reader accepts `v: 2` only; any other version is refused, with no migration. Within v2 fields
+are only added, and a new one is optional. A reader ignores a field it does not know and reports it as a warning,
+and `knownRecord()` strips it before storing. Removing, renaming or redefining a field is v3. The JSON Schema is
+published in the package (`schema/record.v2.schema.json`).
 
 ### 1.2 `pins`: the passive inventory
 
@@ -219,20 +219,51 @@ Safety, from `probe/PROBING.md` §8: reading is input mode with a 45 kΩ pull
 is **refused while a panel is driven** (`B`), and it never touches a
 reserved pin (`R`). The pin is released as a plain input afterwards.
 
-### 1.3 `decay`: optional decay classes
+### 1.3 `decay`: the sweep and its raw values
 
-Entries `<gpio>=<pull><fall><rise>` for each measured pin, all other pins Hi-Z, pulls only:
+```json
+"temp_dc":318,
+"decay":{"sweep":"full","cap_us":20000,"pull_cap_us":1000,"watch_us":3000,"trials":3,"order":"up","scan":1,
+ "pins":"0=dnn 1=hnn0:-1,-2,-1,-2,0,0,- 4=bmn1:3843,3849,-1,16740,0,5,3 ..."}
+```
 
-- `pull`: the pulled rise time against the median of its pad group (S3:
-  GPIO ≤ 21 and ≥ 26 separately): `b` < 1.05×, `s` < 3×, `v` ≥ 3×, `h`
-  held (never rose), `d` declined.
-- `fall`, `rise`: the first floating crossing over all trials. The **full**
-  sweep (`decay_mode` `full`, 3 trials, 20 ms ceiling, ~7 s) writes `u`
-  < 1 ms, `m` ≥ 1 ms, `n` none. The **quick** sweep (`decay_mode` `quick`, the
-  identify scan) writes `u` < 1 ms (`BFP_DECAY_CAP_US`, the full sweep's own boundary) and `n`, never `m`:
-  one trial, both directions, no post-crossing watch, the pins the inventory
-  found held left out, at least 8 pins measured or no section. About 0.3 s
-  for 23 pins.
+Settings, all ints except the two enums: `sweep` `quick` \| `full`; `cap_us` the floating phase ceiling;
+`pull_cap_us` the pulled phase ceiling; `watch_us` how long a crossing is watched after (0: stop at the first);
+`trials`; `order` `up` \| `down`; `scan`, optional, the id of the `fpscan` lines of the same boot. The CPU clock
+(`cpu_mhz`) and `temp_dc` are the record's own, beside `decay`.
+
+`pins`: space-separated entries, ascending GPIO, every pin the sweep measured:
+
+- a pin the sweep declined (a strap hazard): `<gpio>=dnn`, nothing else;
+- any other: `<gpio>=<pull><fall><rise><idle>:<rpu>,<fpd>,<rf>,<ff>,<er>,<ef>,<sp>[!]`.
+
+| part | meaning |
+|---|---|
+| `pull` `fall` `rise` | the classes, derived from the values after the colon (below) |
+| `idle` | the level read with no pull applied: `0`, `1`, `-` not read |
+| `rpu`, `fpd` | pulled rise and pulled fall, CPU cycles (÷ `cpu_mhz` = µs), the least over the trials |
+| `rf`, `ff` | floating first rise and first fall crossing, µs, the least over the trials |
+| `er`, `ef` | edges counted after the rise and fall crossings; `-` not recorded |
+| `sp` | the largest spread of the floating times between trials, %; `-` none comparable; a trailing `!` marks the pin unstable (two trials disagreed past 10 %, or one crossed and another did not) |
+
+A value that is a number is a measurement. A negative one is a code, never a time: `-1` no crossing, `-2` could not
+start (the pin was already at the target level), `-3` declined. A cell with a number in some trials and a code in
+others holds the number. When every trial gave a code the cell holds it (the first trial's), which is how the
+**held direction** survives: a pin held low has `rpu` -1 and `fpd` -2, held high `rpu` -2 and `fpd` -1. The package
+exposes the direction as `held` (`H`, `L`, `-`) from those two codes; it is not stored twice. `idle` and the held
+direction are the two fields research/scan-overlay-2026-10-13 found stable on repeats (0 flips in 93 and 244
+readings) and different between boards (61 % and 40 %). The record keeps raw values only; the matcher decides weights.
+
+Classes, per pin `<pull><fall><rise>`, from the values and the sweep's own settings, exactly as the probe
+(`bfp_decay_classes`) and the package (`deriveDecay`) compute them. The record's written classes are checked against
+the derived ones and a mismatch is refused:
+
+- `pull`: `rpu` against the median `rpu` of its pad group (S3: GPIO ≤ 21 and ≥ 26 separately; declined pins and pins
+  that never rose are out of the median): `b` < 1.05×, `s` < 3×, `v` ≥ 3×, `h` held (`rpu` < 0), `d` declined.
+- `fall`, `rise` (from `ff`, `rf`): `u` a crossing under 1 ms, `n` none (a negative value, or at or past `cap_us`),
+  `m` a crossing of 1 ms or more, only in a `full` sweep. The **full** sweep (3 trials, 20 ms ceiling, ~7 s) writes
+  `u`, `m`, `n`. The **quick** sweep (the identify scan: one trial, 1 ms ceiling, no post-crossing watch, the pins the
+  inventory found held left out, at least 8 pins measured or no `decay`; about 0.3 s for 23 pins) writes `u` and `n`.
 
 The 1 ms ceiling sits in the gap of the first-crossing times measured on 3
 boards: 80 at ≤ 35 µs, 95 at 10–19 ms, three between (1.4, 3.7, 6.3 ms). A
@@ -251,23 +282,18 @@ yield per pin, not one per phase, because a yield after each of the four phases 
 and the total at about 2.7 s; its phases last at most 1 ms each, so the idle task and the task watchdog are still served
 once per pin. The pins step dominates; a 1.3 s total would need a shorter pull watch there.
 
-**What is stored and what is compared.** A record keeps its classes as
-written; a library sample keeps `m`. Only the matcher folds `m` into `n`, at
-compare time on both sides (the quick form cannot produce `m`), and where a
-record holds both sweeps it compares the quick classes. The package re-derives
-classes from the raw scan with any ceiling and trial count (`deriveDecay`);
-on the 5 recorded full sweeps the quick form agrees with the full one, `m`
-read as `n`, on 114 of 117 pins (97.4 %).
+**What is stored and what is compared.** A record holds one sweep, with its raw values; its classes are
+derived from them, never trusted as written. Only the matcher folds `m` into `n`, at compare time on both sides
+(the quick form cannot produce `m`), so a full record and a quick one compare. `fingerprint collect` runs the full
+sweep for the record and the quick one beside it for the `fpscan` lines, so the library can still check the quick
+form against the full one: on the 5 recorded full sweeps they agree, `m` read as `n`, on 114 of 117 pins (97.4 %).
 
-**Raw scan.** `fingerprint collect` prints, beside the record, `fpscan` lines
-with the numbers the classes come from (library sample `scan`, schema
-`scan.v1`): a `begin` line (sweep, ceiling, trials, pull ceiling, watch,
-order, cpu MHz, die temperature), one line per pin (`seq`, inventory word,
-per trial `[pulled rise cycles, pulled fall cycles, first rise crossing µs,
-first fall crossing µs]`, negative numbers are codes: −1 no crossing, −2 no
-start, −3 declined) and a `done` line (pins, ms, die temperature). A pin line
-is about 100 bytes (full) or 60 (quick); a 30-pin collect is about 3.5 kB on
-the console, outside the 1536-byte record and never on the retained topic.
+**Raw scan.** `fingerprint collect` also prints `fpscan` lines with every trial (library sample `scan`, schema
+`scan.v1`): a `begin` line (sweep, ceiling, trials, pull ceiling, watch, order, cpu MHz, die temperature), one line
+per pin (`seq`, inventory word, per trial `[pulled rise cycles, pulled fall cycles, first rise crossing µs, first
+fall crossing µs]`, negative numbers are codes) and a `done` line (pins, ms, die temperature). A pin line is about
+100 bytes (full) or 60 (quick); a 30-pin collect is about 3.5 kB on the console, outside the record and never on
+the retained topic. The record's `decay.pins` is the per-pin least over those trials plus idle level, edges and spread.
 
 Measured: the class differs on 0–1 of 30 pins between runs of one board,
 and on 20–27 of 28–31 between boards (3 boards, one bench). Whether decay is
@@ -291,7 +317,7 @@ string or 2-hex byte. **Light-driving: probe only.**
 | 1 silicon | chip … `psram`, `con` | passive | always | always |
 | 1 page | `usb` | passive (host side) | page adds | page adds when it flashed the panel |
 | 2 inventory | `pins` | pulls-only | on request, refused while a panel is driven | **once at boot, only on pins neither the board config nor any capability in the composed set claims**; those are `O`; never while a display is up on them |
-| 3 decay | `decay` | pulls-only | quick (~0.3 s) on request (stop rule); `collect` adds the full sweep (~7 s) and the raw scan, once, with the person's consent | **never** in v1 (pin activity on a running panel) |
+| 3 decay | `decay` | pulls-only | quick (~0.3 s) on request (stop rule); `collect` records the full sweep (~7 s) and prints the raw scan, once, with the person's consent | **never** (pin activity on a running panel) |
 | 4 I2C | `i2c` | light-driving | on request, gated | **never scans**; may list devices its own drivers already talk to, with `"src":"driver"` on the entry |
 
 **The panel firmware never drives, pulls or reconfigures a pin its own board
@@ -399,7 +425,7 @@ own board +12 to +46 bits; the best other board −9.7 bits or lower.
 {"board":"esp32-4848s040c","sample":"b-2026-09-18a","unit":"u1",
  "prov":{"origin":"bench","date":"2026-09-18","confidence":"high",
          "evidence":"GT911 on 19/45, ST7701 480x480 drew"},
- "fp":{ ...record v1... }}
+ "fp":{ ...record v2... }}
 ```
 
 - `board`: a `boards/*.yml` `id` when a board file exists, else
@@ -475,7 +501,7 @@ signal separates (5 of the 12 groups in DETECTION-STRATEGY §4).
 **Answering.** Every answer is evidence with its reliability (§2.1). It is never a filter. `dont_know` adds nothing.
 
 **Answers that stay with the fingerprint.** The page and HA write the answers to shape, diagonal, touch and tech
-into the record's optional `user` section, `{"qs": 2, "shape": …}`. This is additive within v1 and written by
+into the record's optional `user` section, `{"qs": 2, "shape": …}`. This is additive within v2 and written by
 software that asked a person, never by firmware. The matcher reads them as answers, and explicit answers override
 them. They travel with a confirmed sample into the library, which teaches the catalogue (it knows touch for 252 and
 the size for 208 of 262 boards; `library/attributes.json` holds the product sizes) and measures ρ.
@@ -544,7 +570,7 @@ Recorded on the identify path. The body is built by `buildSetupPayload()`
 in the package, by **allowlist**: a field it does not know is dropped,
 never passed through. It holds:
 
-- the fingerprint record v1;
+- the fingerprint record v2;
 - the detection: decision, candidates `[{board, d, variant}]` (top 5), the
   steps run, the questions asked and the answers;
 - the outcome: the board the user confirmed or picked, how (`accepted`
@@ -830,7 +856,7 @@ recorded").
 ### 7.1 Firmware collector (probe and panel), HW-34 / HW-37
 
 1. `fingerprint [silicon|pins|decay|i2c|all|collect]` on the probe prints one
-   `{"t":"fp",...}` line that the package's `parseRecord()` accepts, ≤ 1536
+   `{"t":"fp",...}` line that the package's `parseRecord()` accepts, ≤ 3072
    bytes, for esp32 and esp32s3 builds (a host test feeds a captured line
    to both implementations).
 2. `rev`, `pkg`, `blk`, `strap`, `rst`, `flash.mfr/dev`, `psram.*` come

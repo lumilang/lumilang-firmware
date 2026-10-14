@@ -14,13 +14,15 @@ const {confirmOnGlass} = require('./pageharness');
 
 const G = [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 21, 38, 39, 40, 41, 42, 45, 46, 47, 48];
 const pins = cls => G.map((g, i) => g + '=' + cls[i] + ({H: '11', L: '00', F: '10'}[cls[i]] || '11')).join(' ');
-const RECORD = {v: 1, src: 'probe', fw: 'a2c4173', chip: 'ESP32-S3', rev: 2, cores: 2, pkg: 0, blk: 104, strap: null,
+const RECORD = {v: 2, src: 'probe', fw: 'a2c4173', chip: 'ESP32-S3', rev: 2, cores: 2, cpu_mhz: 160, pkg: 0, blk: 104, strap: null,
                 rst: null, flash: {mb: 16, mfr: '68', dev: '4018'}, psram: {mb: 8, mode: 'oct', vid: '0d', src: 'mr'},
                 con: {u0: true, usj: false}};
-const SOME = {decay: '1=bmn 2=bmn 3=bun 4=sun 5=bmn 6=bmn', i2c: [{sda: 38, scl: 39, a: ['38']}]};
+const SOME = {temp_dc: 318, decay: {sweep: 'full', cap_us: 20000, pull_cap_us: 1000, watch_us: 3000, trials: 3, order: 'up',
+              pins: '1=bmn0:3950,3958,-1,4084,0,0,0 2=bmn0:3950,3958,-1,4084,0,0,0 3=bun0:3950,3958,-1,25,0,0,0 ' +
+                    '4=sun0:6000,3958,-1,25,0,0,0 5=bmn0:3950,3958,-1,4084,0,0,0 6=bmn0:3950,3958,-1,4084,0,0,0'},
+              i2c: [{sda: 38, scl: 39, a: ['38']}]};
 const BOARD = Object.assign({record: RECORD, pins: pins('HFFFAAXHLFFHHLLAFFHLHHXLFFHLF')}, SOME);          // esp32-4848s040c's, one pin off
-const TWINS = {record: RECORD, pins: pins('HFHFFLXFFHHLLFFAFFHLXFFHHLFXL'),          // between dlc35010r and nm-epd-420
-               decay: '1=bmn 2=bmn 3=bun 4=sun 5=bmn 6=bmn', i2c: [{sda: 38, scl: 39, a: ['38']}]};
+const TWINS = Object.assign({record: RECORD, pins: pins('HFHFFLXFFHHLLFFAFFHLXFFHHLFXL')}, SOME);          // between dlc35010r and nm-epd-420
 const STRANGER = {record: RECORD, pins: pins('LLLLLLLLLLLLLLLLLLLLLLLLLLLLL')};      // like nothing in the library
 const MAC = 'C0:4E:30:00:8B:00', SSID = 'Workshop Net 7', PASS = 'not-a-real-pass-9Z';
 // What the real importer (lumilang-tools#75 at dab6474) returns for its m5stack-dial ESPHome fixture.

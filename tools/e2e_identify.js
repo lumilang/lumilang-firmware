@@ -62,8 +62,8 @@ async function start({api}) {
 
 // A library sample's fp as the page harness's probe answers it: silicon, then each section when asked.
 function simFp(fp) {
-  const {pins, decay, i2c, ...record} = fp;
-  return Object.assign({record}, pins === undefined ? {} : {pins}, decay === undefined ? {} : {decay}, i2c === undefined ? {} : {i2c});
+  const {pins, decay, temp_dc, i2c, ...record} = fp;
+  return Object.assign({record}, pins === undefined ? {} : {pins}, decay === undefined ? {} : {decay}, temp_dc === undefined ? {} : {temp_dc}, i2c === undefined ? {} : {i2c});
 }
 const said = P => P.requests.map(r => r.method + ' ' + new URL(r.url).pathname);
 const proofLine = P => (P.sim.sent.find(l => l.startsWith('proof ')) || '').split(' ');

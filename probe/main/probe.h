@@ -396,7 +396,7 @@ typedef struct {
     void *ctx;
     bool quick;             /* the identify scan: BFP_DECAY_CAP_US ceiling, one trial, no watch, one yield per pin */
     int  sid;               /* > 0 with on_pin: also print the raw scan as fpscan lines tagged with this */
-    int *temp_dc;           /* out: die temperature when the sweep began (BFP_TEMP_NONE: no sensor) */
+    bfp_decay_scan_t *scan; /* out: the settings the sweep ran with and its die temperature (BFP_TEMP_NONE: no sensor) */
 } probe_decay_opts_t;
 
 void probe_pins_decay_sweep(const char **state, const probe_decay_opts_t *opts);
@@ -463,7 +463,7 @@ bool probe_console_uart0_input_seen(void);
 bool probe_console_usj_input_seen(void);
 /* One preformatted line to the current sink, past probe_emitf's 1024-byte buffer. */
 void probe_emit_line(const char *line);
-/* `fingerprint [silicon|pins|decay|i2c|all|collect [order=down]]`: one record v1 line. @req HW-34 */
+/* `fingerprint [silicon|pins|decay|i2c|all|collect [order=down]]`: one record v2 line. @req HW-34 */
 void probe_fingerprint(const char *what);
 
 /* Say where the run is and what it is waiting on, without changing either.

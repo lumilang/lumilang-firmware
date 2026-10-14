@@ -170,8 +170,29 @@ class Unit:
                       for g, v in m.decay.items()}
 
 
-def scan(u, rng, sc, decay=False, i2c=False):
-    """One probe run of a unit as a record v1 (the sections asked for)."""
+PULL_RAW = {"b": (4000, 4000), "s": (8000, 4000), "v": (20000, 4000), "h": (-2, -1)}
+CROSS_RAW = {"u": 25, "m": 4084, "n": -1}
+
+
+def raw_pins(rows):
+    """`decay.pins` for classes the model drew: raw values that show them. Medians can move a class, so the string
+    carries the classes the package derives from the raw values, which is what a probe would have written."""
+    def entry(g, c):
+        rpu, fpd = PULL_RAW[c[0]]
+        if c[0] == "h":
+            return f"{g}={c}1:-2,-1,-2,-1,0,0,-"
+        return f"{g}={c}0:{rpu},{fpd},{CROSS_RAW[c[2]]},{CROSS_RAW[c[1]]},0,0,0"
+    return " ".join(entry(g, c) for g, c in rows)
+
+
+def derived_rows(bf, chip, rows):
+    section = {"cap_us": 20000, "pins": raw_pins(rows)}
+    classes = bf.decay_classes(section, chip)
+    return [(g, classes.get(str(g), c)) for g, c in rows]
+
+
+def scan(u, rng, sc, decay=False, i2c=False, bf=None):
+    """One probe run of a unit as a record v2 (the sections asked for)."""
     m = u.m
     parts = []
     for g in sorted(u.state):
@@ -183,13 +204,16 @@ def scan(u, rng, sc, decay=False, i2c=False):
             e += f":{min(31, max(0, math.floor((u.mv[g] + rng.gauss(0, sc['mv_sigma'])) / 100 + 0.5)))},-"
         parts.append(e)
     flash, psram, mode = u.variant
-    r = {"v": 1, "src": "probe", "fw": "sim", "chip": m.chip, "rev": u.rev, "strap": m.strap,
+    r = {"v": 2, "src": "probe", "fw": "sim", "chip": m.chip, "rev": u.rev, "cores": 2, "cpu_mhz": 160, "strap": m.strap,
          "flash": {"mb": flash, "mfr": u.mfr, "dev": None},
          "psram": {"mb": psram, "mode": mode or "none", "vid": None, "src": "efuse"},
          "usb": {"vid": m.vid, "pid": 1}, "pins": " ".join(parts)}
     if decay:
-        r["decay"] = " ".join(f"{g}={v[0]}{rng.choice('umn') if rng.random() < sc['decay_flip'] else v[1]}{v[2]}"
-                              for g, v in sorted(u.decay.items()))
+        rows = [(g, v[0] + (rng.choice("umn") if rng.random() < sc["decay_flip"] else v[1]) + v[2]) for g, v in sorted(u.decay.items())]
+        rows = derived_rows(bf, m.chip, rows)
+        r["temp_dc"] = 300
+        r["decay"] = {"sweep": "full", "cap_us": 20000, "pull_cap_us": 1000, "watch_us": 3000, "trials": 3, "order": "up",
+                      "pins": raw_pins(rows)}
     if i2c and rng.random() < 0.5:
         r["i2c"] = [{"sda": 1, "scl": 2, "a": m.i2c}]
     return r
@@ -201,11 +225,11 @@ def staged(bf, lib, unit, rng, sc):
     res = bf.match(bf.parse_record(r)["record"], lib)
     steps = ["pins"]
     if res["next"] == "decay":
-        r = scan(unit, rng, sc, decay=True)
+        r = scan(unit, rng, sc, decay=True, bf=bf)
         res = bf.match(bf.parse_record(r)["record"], lib)
         steps.append("decay")
         if res["next"] == "i2c":
-            r = scan(unit, rng, sc, decay=True, i2c=True)
+            r = scan(unit, rng, sc, decay=True, i2c=True, bf=bf)
             res = bf.match(bf.parse_record(r)["record"], lib, can=[])
             steps.append("i2c")
     return res, steps
@@ -227,7 +251,7 @@ def run(bf, models, fid, sc, seed, n_lib=100, n_new=300):
     boards, units = {}, []
     for n, i in enumerate(lib_ids):
         u = Unit(models[i], rng, sc["p_unit"], sc["p_unit_decay"])
-        r = scan(u, rng, sc, decay=True, i2c=True)
+        r = scan(u, rng, sc, decay=True, i2c=True, bf=bf)
         boards.setdefault(fid[i], {"samples": []})["samples"].append({"sample": f"s{n}", "unit": "u1", "prov": {}, "fp": r})
         units.append((i, u))
     lib = bf.load_library({"format": "board-fingerprint-library", "v": 1, "version": "sim", "boards": boards})["library"]

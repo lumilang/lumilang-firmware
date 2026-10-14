@@ -1,5 +1,5 @@
 /* @req HW-34 @req HW-37
- * A board's fingerprint record v1 (probe/FINGERPRINT.md §1), shared by probe/ and panel/.
+ * A board's fingerprint record v2 (probe/FINGERPRINT.md §1), shared by probe/ and panel/.
  * This header and bfp_core.c are portable C: no ESP-IDF header, so a host test drives them.
  * bfp_esp.c reads the silicon and is the only part that touches a pin. */
 #pragma once
@@ -8,7 +8,7 @@
 #include <stddef.h>
 #include <stdint.h>
 
-#define BFP_RECORD_MAX  1536   /* serialised, every chip family, every section */
+#define BFP_RECORD_MAX  3072   /* serialised, every chip family, every section */
 #define BFP_GPIO_LIMIT  56     /* the largest universe: the P4's GPIO 0-54 */
 #define BFP_I2C_MAX     8
 #define BFP_I2C_ADDRS   4
@@ -67,6 +67,29 @@ char bfp_observe(const bfp_hal_t *hal, int gpio, bfp_reading_t *out);
 
 /* ---- the record ------------------------------------------------------- */
 
+/* One pin's decay outcome. The cells hold the least number over the trials, else the first trial's code:
+ * -1 no crossing, -2 could not start, -3 declined. */
+typedef struct {
+    int     gpio;
+    bool    declined;            /* a strap hazard kept it out */
+    int32_t rise_pu;             /* pulled rise, CPU cycles */
+    int32_t fall_pd;             /* pulled fall, CPU cycles */
+    int32_t rise_us, fall_us;    /* floating first crossings, us */
+    int16_t edges_after_rise, edges_after_fall;   /* -1 not counted */
+    int16_t spread_percent;      /* the floating times' largest disagreement between trials; -1 none comparable */
+    int8_t  idle_level;          /* with no pull applied: 0, 1, -1 not read */
+    bool    unstable;
+} bfp_decay_obs_t;
+
+/* The sweep that ran, as the record states it. */
+typedef struct {
+    bool    quick;
+    bool    descending;
+    int     cap_us, pull_cap_us, watch_us, trials;
+    int     temp_dc;             /* when the sweep began; BFP_TEMP_NONE no sensor */
+    int     id;                  /* the fpscan lines' sid; 0 none */
+} bfp_decay_scan_t;
+
 typedef struct {
     char   cls;                  /* 0: not on this chip; else F H L A X U O R B N */
     int8_t up, dn;               /* 0/1, -1 not read */
@@ -96,13 +119,11 @@ typedef struct {
     const char *psram_src;       /* "efuse" "mr" "none" */
     bool        con_u0, con_usj;
     bool        have_pins, have_decay, have_i2c;
-    bool        decay_is_quick;              /* decay holds the quick sweep's classes (u and n only) */
-    bool        have_decay_quick;            /* decay is the full sweep and decay_quick the same boot's quick one */
-    int         temp_dc, temp_dc_quick;      /* die temperature, tenths of a degree, when each sweep began */
-    int         scan;                        /* the fpscan lines' sid this decay was taken in; 0 none */
+    int         cpu_mhz;                     /* 0 unread */
+    bfp_decay_scan_t decay_scan;             /* the sweep that wrote decay */
+    bfp_decay_obs_t *decay_obs;              /* raw values by GPIO, the caller's storage; valid where decay[gpio][0] is set */
     bfp_pin_t   pins[BFP_GPIO_LIMIT];
     char        decay[BFP_GPIO_LIMIT][4];   /* pull fall rise, "" not measured */
-    char        decay_quick[BFP_GPIO_LIMIT][4];
     int         n_i2c;
     bfp_i2c_t   i2c[BFP_I2C_MAX];
 } bfp_record_t;
@@ -119,23 +140,16 @@ void bfp_collect_pins(bfp_record_t *r, const bfp_hal_t *hal, uint64_t owned, boo
 void     bfp_claim(int gpio);
 uint64_t bfp_claimed(void);
 
-/* Step 3's classes from the decay sweep's per-pin outcome (§1.3). `quick` writes the quick sweep's: u/n against
- * BFP_DECAY_CAP_US. The full sweep goes to decay, with m; the quick one to decay_quick when decay already holds a
- * full sweep, else to decay with decay_is_quick. Fewer than BFP_DECAY_MIN_PINS measured pins write nothing and
- * return false. */
-typedef struct {
-    int     gpio;
-    bool    declined;            /* a strap hazard kept it out */
-    int32_t rise_pu;             /* least pulled-rise count over the trials; < 0 never rose */
-    int32_t fall_us, rise_us;    /* least floating crossing over the trials; < 0 none */
-} bfp_decay_obs_t;
-bool bfp_decay_classes(bfp_record_t *r, const bfp_decay_obs_t *obs, int n, bool quick);
+/* Step 3's classes from the decay sweep's per-pin outcome (§1.3): the sweep written to decay is the one passed, its raw values
+ * go to decay_obs. The classes are u/n against BFP_DECAY_CAP_US for the quick sweep, u/m/n for the full one. Fewer than
+ * BFP_DECAY_MIN_PINS measured pins write nothing and return false. */
+bool bfp_decay_classes(bfp_record_t *r, const bfp_decay_obs_t *obs, int n, const bfp_decay_scan_t *scan);
 
 /* One I2C pair's entry; false when the record already holds BFP_I2C_MAX. */
 bool bfp_add_i2c(bfp_record_t *r, int sda, int scl, const uint8_t *addr, const char (*id)[8],
                  int n, bool from_driver);
 
-/* The record as one JSON line (no newline), `{"t":"fp","v":1,...}`. Returns its length, or -1
+/* The record as one JSON line (no newline), `{"t":"fp","v":2,...}`. Returns its length, or -1
  * when it would not fit min(n - 1, BFP_RECORD_MAX): never a truncated record. */
 int bfp_format(const bfp_record_t *r, char *out, size_t n);
 

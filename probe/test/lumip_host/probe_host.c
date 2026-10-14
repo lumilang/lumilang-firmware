@@ -72,10 +72,20 @@ void probe_release_one(int gpio)
 
 void probe_pins_decay_sweep(const char **state, const probe_decay_opts_t *opts)
 {
+    if (opts->scan) {
+        *opts->scan = (bfp_decay_scan_t) {.quick = opts->quick, .descending = opts->descending,
+                                          .cap_us = opts->quick ? BFP_DECAY_CAP_US : 20000, .pull_cap_us = 1000,
+                                          .watch_us = opts->quick ? 0 : 3000, .trials = opts->quick ? 1 : 3,
+                                          .temp_dc = 243, .id = opts->sid};
+    }
     for (int g = 0; g < 49; g++) {
         if (state[g]) {
-            bfp_decay_obs_t o = {.gpio = g, .declined = g == 45 || g == 46, .rise_pu = 40 + g * 13 % 90,
-                                 .fall_us = 3 + g * 7 % 50, .rise_us = 2 + g * 11 % 40};
+            bool declined = g == 45 || g == 46;
+            int32_t rise_pu = 40 + g * 13 % 90;
+            bfp_decay_obs_t o = {.gpio = g, .declined = declined, .rise_pu = declined ? -3 : rise_pu,
+                                 .fall_pd = declined ? -3 : 41 + g * 5 % 80, .fall_us = 3 + g * 7 % 50,
+                                 .rise_us = 2 + g * 11 % 40, .edges_after_rise = g % 3, .edges_after_fall = g % 2,
+                                 .spread_percent = g % 4 ? -1 : g % 11, .idle_level = g % 3 - 1, .unstable = g % 7 == 0};
             opts->on_pin(opts->ctx, &o);
         }
     }

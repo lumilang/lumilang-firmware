@@ -530,11 +530,12 @@ class ProbeSim {
   }
 
   // @req WEB-25: the `fingerprint` command (probe/FINGERPRINT.md §7.1): one {"t":"fp"} line holding silicon and
-  // every section collected so far. `fp` is {record, pins, decay, i2c}; a section left out is never answered.
+  // every section collected so far. `fp` is {record, pins, decay, temp_dc, i2c}; a section left out is never answered.
   fingerprint(section) {
     const f = this.fp;
     if (section !== 'silicon' && f[section] === undefined) return;
-    this.fpHave = Object.assign(this.fpHave || {}, section === 'silicon' ? {} : {[section]: f[section]});
+    this.fpHave = Object.assign(this.fpHave || {}, section === 'silicon' ? {} : {[section]: f[section]},
+                                section === 'decay' && f.temp_dc !== undefined ? {temp_dc: f.temp_dc} : {});
     this.clock.setTimeout(() => this.say(Object.assign({t: 'fp'}, f.record, this.fpHave)),
                           section === 'decay' ? 9000 : 200);
   }

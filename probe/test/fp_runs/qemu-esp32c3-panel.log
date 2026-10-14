@@ -5,6 +5,6 @@
 @@OPEN {"id":"launcher"}
 @@READY
 @@MEM {"used":6844,"free":89360,"max_used":7432,"biggest":89144,"total":96204,"frag_pct":1,"used_cnt":150,"max_nodes":250,"fit_nodes":151}
-{"t":"fp","v":1,"src":"panel","fw":"0.1.2+323f60a5.dev","chip":"ESP32-C3","rev":3,"cores":1,"pkg":0,"blk":103,"strap":8,"rst":1,"flash":{"mb":4,"mfr":"c8","dev":"4016"},"psram":{"mb":null,"mode":null,"vid":null,"src":"none"},"con":{"u0":false,"usj":false},"pins":"0=L00 1=L00 2=L00 3=L00 4=L00 5=L00 6=L00 7=L00 8=L00 9=L00 10=L00 11=L00 12=R-- 13=R-- 14=R-- 15=R-- 16=R-- 17=R-- 18=R-- 19=R-- 20=R-- 21=R--"}
+{"t":"fp","v":2,"src":"panel","fw":"0.1.2+f2dccfc5.dev","chip":"ESP32-C3","rev":3,"cores":1,"cpu_mhz":160,"pkg":0,"blk":103,"strap":8,"rst":12,"flash":{"mb":4,"mfr":"c8","dev":"4016"},"psram":{"mb":null,"mode":null,"vid":null,"src":"none"},"con":{"u0":false,"usj":false},"pins":"0=L00 1=L00 2=L00 3=L00 4=L00 5=L00 6=L00 7=L00 8=L00 9=L00 10=L00 11=R-- 12=R-- 13=R-- 14=R-- 15=R-- 16=R-- 17=R-- 18=R-- 19=R-- 20=R-- 21=R--"}
 {"t":"proof","ok":true,"qr":true}
 @@MEM {"used":8248,"free":87780,"max_used":10084,"biggest":87708,"total":96028,"frag_pct":1,"used_cnt":197,"max_nodes":250,"fit_nodes":148}

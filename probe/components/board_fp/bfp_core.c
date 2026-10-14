@@ -155,7 +155,7 @@ void bfp_record_init(bfp_record_t *r, const char *src, bfp_chip_t chip, unsigned
     r->chip = chip;
     r->pkg = pkg;
     r->blk = r->strap = r->rst = BFP_NULL;
-    r->temp_dc = r->temp_dc_quick = BFP_TEMP_NONE;
+    r->decay_scan.temp_dc = BFP_TEMP_NONE;
     r->flash_mfr = r->flash_dev = r->psram_vid = BFP_NULL;
     r->psram_src = "none";
 }
@@ -261,35 +261,31 @@ static char pull_class(const bfp_decay_obs_t *o, int64_t median)
     return (int64_t) o->rise_pu < median * 3 ? 's' : 'v';
 }
 
-bool bfp_decay_classes(bfp_record_t *r, const bfp_decay_obs_t *obs, int n, bool quick)
+bool bfp_decay_classes(bfp_record_t *r, const bfp_decay_obs_t *obs, int n, const bfp_decay_scan_t *scan)
 {
     int measured = 0;
     for (int i = 0; i < n; i++) {
         measured += !obs[i].declined && obs[i].gpio >= 0 && obs[i].gpio < BFP_GPIO_LIMIT;
     }
-    if (measured < BFP_DECAY_MIN_PINS) {
+    if (measured < BFP_DECAY_MIN_PINS || !r->decay_obs) {
         return false;
     }
     int32_t median[2] = {group_median(r, obs, n, 0), group_median(r, obs, n, 1)};
-    bool beside = quick && r->have_decay && !r->decay_is_quick;
-    char (*cls)[4] = beside ? r->decay_quick : r->decay;
+    memset(r->decay, 0, sizeof(r->decay));
     for (int i = 0; i < n; i++) {
         const bfp_decay_obs_t *o = &obs[i];
         if (o->gpio < 0 || o->gpio >= BFP_GPIO_LIMIT) {
             continue;
         }
-        char *c = cls[o->gpio];
+        char *c = r->decay[o->gpio];
         c[0] = pull_class(o, median[pad_group(r->chip, o->gpio)]);
-        c[1] = o->declined ? 'n' : crossing(o->fall_us, quick);
-        c[2] = o->declined ? 'n' : crossing(o->rise_us, quick);
+        c[1] = o->declined ? 'n' : crossing(o->fall_us, scan->quick);
+        c[2] = o->declined ? 'n' : crossing(o->rise_us, scan->quick);
         c[3] = '\0';
+        r->decay_obs[o->gpio] = *o;
     }
-    if (beside) {
-        r->have_decay_quick = true;
-    } else {
-        r->have_decay = true;
-        r->decay_is_quick = quick;
-    }
+    r->decay_scan = *scan;
+    r->have_decay = true;
     return true;
 }
 
@@ -413,12 +409,15 @@ int bfp_format_pins(const bfp_record_t *r, char *out, size_t n)
 
 static void put_silicon(out_t *o, const bfp_record_t *r)
 {
-    put(o, "{\"t\":\"fp\",\"v\":1,\"src\":");
+    put(o, "{\"t\":\"fp\",\"v\":2,\"src\":");
     put_str(o, r->src);
     put(o, ",\"fw\":");
     put_str(o, r->fw);
-    put(o, ",\"chip\":\"%s\",\"rev\":%d,\"cores\":%d,\"pkg\":%u", bfp_chip_name(r->chip), r->rev,
-        r->cores, r->pkg);
+    put(o, ",\"chip\":\"%s\",\"rev\":%d,\"cores\":%d", bfp_chip_name(r->chip), r->rev, r->cores);
+    if (r->cpu_mhz > 0) {
+        put(o, ",\"cpu_mhz\":%d", r->cpu_mhz);
+    }
+    put(o, ",\"pkg\":%u", r->pkg);
     put_int(o, "blk", r->blk);
     put_int(o, "strap", r->strap);
     put_int(o, "rst", r->rst);
@@ -453,37 +452,57 @@ static void put_psram_con(out_t *o, const bfp_record_t *r)
     put(o, ",\"con\":{\"u0\":%s,\"usj\":%s}", r->con_u0 ? "true" : "false", r->con_usj ? "true" : "false");
 }
 
-static void put_classes(out_t *o, const char (*cls)[4])
+/* A cell or count that is a code or unread prints as `-` when the grammar allows it, else as the number. */
+static void put_optional(out_t *o, int v)
 {
-    put(o, "\"");
-    bool first = true;
-    for (int g = 0; g < BFP_GPIO_LIMIT; g++) {
-        if (cls[g][0]) {
-            put(o, "%s%d=%s", first ? "" : " ", g, cls[g]);
-            first = false;
-        }
+    if (v < 0) {
+        put(o, "-");
+    } else {
+        put(o, "%d", v);
     }
-    put(o, "\"");
+}
+
+static void put_decay_pin(out_t *o, const bfp_record_t *r, int gpio)
+{
+    const bfp_decay_obs_t *p = &r->decay_obs[gpio];
+    if (p->declined) {
+        put(o, "%d=dnn", gpio);
+        return;
+    }
+    put(o, "%d=%s%c:%d,%d,%d,%d,", gpio, r->decay[gpio], p->idle_level < 0 ? '-' : '0' + p->idle_level,
+        (int) p->rise_pu, (int) p->fall_pd, (int) p->rise_us, (int) p->fall_us);
+    put_optional(o, p->edges_after_rise);
+    put(o, ",");
+    put_optional(o, p->edges_after_fall);
+    put(o, ",");
+    put_optional(o, p->spread_percent);
+    put(o, "%s", p->unstable ? "!" : "");
 }
 
 static void put_decay(out_t *o, const bfp_record_t *r)
 {
-    put(o, ",\"decay\":");
-    put_classes(o, (const char (*)[4]) r->decay);
-    put(o, ",\"decay_mode\":\"%s\"", r->decay_is_quick ? "quick" : "full");
-    if (r->have_decay_quick) {
-        put(o, ",\"decay_quick\":");
-        put_classes(o, (const char (*)[4]) r->decay_quick);
+    const bfp_decay_scan_t *s = &r->decay_scan;
+    if (s->temp_dc != BFP_TEMP_NONE) {
+        put(o, ",\"temp_dc\":%d", s->temp_dc);
+    } else {
+        put(o, ",\"temp_dc\":null");
     }
-    if (r->temp_dc != BFP_TEMP_NONE) {
-        put(o, ",\"temp_dc\":%d", r->temp_dc);
+    put(o, ",\"decay\":{\"sweep\":\"%s\",\"cap_us\":%d,\"pull_cap_us\":%d,\"watch_us\":%d,\"trials\":%d,"
+           "\"order\":\"%s\"", s->quick ? "quick" : "full", s->cap_us, s->pull_cap_us, s->watch_us, s->trials,
+        s->descending ? "down" : "up");
+    if (s->id > 0) {
+        put(o, ",\"scan\":%d", s->id);
     }
-    if (r->have_decay_quick && r->temp_dc_quick != BFP_TEMP_NONE) {
-        put(o, ",\"temp_dc_quick\":%d", r->temp_dc_quick);
+    put(o, ",\"pins\":\"");
+    bool first = true;
+    for (int g = 0; g < BFP_GPIO_LIMIT; g++) {
+        if (r->decay[g][0]) {
+            put(o, "%s", first ? "" : " ");
+            put_decay_pin(o, r, g);
+            first = false;
+        }
     }
-    if (r->scan > 0) {
-        put(o, ",\"scan\":%d", r->scan);
-    }
+    put(o, "\"}");
 }
 
 static void put_i2c_entry(out_t *o, const bfp_i2c_t *e, bool first_entry)
@@ -508,6 +527,9 @@ int bfp_format(const bfp_record_t *r, char *out, size_t n)
 {
     if (!bfp_chip_name(r->chip) || !n || !r->flash_bytes || !r->fw[0] || r->cores < 1) {
         return -1;   /* chip, fw, cores and flash.mb are required (§1.1): no record without them */
+    }
+    if (r->have_decay && r->cpu_mhz <= 0) {
+        return -1;   /* the cycles in decay mean nothing without the clock */
     }
     out_t o = {.p = out, .cap = n > BFP_RECORD_MAX + 1 ? BFP_RECORD_MAX + 1 : n};
     put_silicon(&o, r);

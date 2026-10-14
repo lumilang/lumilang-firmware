@@ -160,7 +160,7 @@ char  # the language's own type name
 int  # the language's own type name
 argc  # the signature C's main() is given
 argv  # the signature C's main() is given
-# --- fingerprint record v1 keys (probe/FINGERPRINT.md section 1): wire names are governed by the spec ---
+# --- fingerprint record v2 keys (probe/FINGERPRINT.md section 1): wire names are governed by the spec ---
 fw  # record key
 fwk  # record key
 elec  # record key

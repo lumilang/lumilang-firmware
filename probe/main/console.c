@@ -233,7 +233,7 @@ void probe_emitf(const char *fmt, ...)
 }
 
 /* A line built elsewhere and longer than probe_emitf's buffer may be: the fingerprint record
- * (1536 bytes, probe/FINGERPRINT.md §1). @req HW-34 */
+ * (up to 3072 bytes, probe/FINGERPRINT.md §1). @req HW-34 */
 void probe_emit_line(const char *line)
 {
     s_sink(line);
