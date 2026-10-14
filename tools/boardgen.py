@@ -100,6 +100,9 @@ def candidate_row(cid, aliases, controller, bus, w, h, sig, data, dw,
 
 
 LEVELS = {"high": 1, "low": 0}
+# The probe's tables are built from the corpus as it stood when ranking moved to the API: they do not grow, and go
+# with the tables. The live corpus (boards/reference/) feeds the API. @req HW-82
+PROBE_CORPUS = ROOT / "probe" / "main" / "board_profiles_corpus.yaml"
 
 
 def native_power_enables(entry):
@@ -673,7 +676,7 @@ def main():
             freq[role][pn] += 1
 
     n_ref = 0
-    ref_path = ROOT / "boards" / "reference" / "esp32-display-pinmaps.yaml"
+    ref_path = PROBE_CORPUS   # namecheck: ok the existing name, only re-pointed
     if ref_path.exists():
         seen = set()
         for rb in (yaml.safe_load(ref_path.read_text()) or {}).get("boards", []):

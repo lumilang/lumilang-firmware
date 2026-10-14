@@ -271,12 +271,20 @@ def check_corpus(program):
     return corpus
 
 
+EPAPER = re.compile(r"^(?:IL38|IT89|GDE|UC81|JD79|SSD16[78]|EPD)", re.I)
+
+
+def is_epaper(entry):
+    """An e-paper panel (a busy line, or an e-paper controller's name) never takes an LCD driver."""
+    return "busy" in (entry.get("pins") or {}) or bool(EPAPER.match(str((entry.get("panel") or {}).get("controller") or "")))
+
+
 def check_choice(program, boards, families, corpus):
     """HW-65: no SPI/i80 corpus entry refused, owned boards on their own driver, a name nobody uses refused."""
     carried = panel_carried()
     check({"ili9341", "st7789", "st7796", "axs15231b", "sh8601", "co5300"} <= set(carried),
           f"the panel carries {carried}")
-    lcd = [entry for entry in corpus if (entry.get("panel") or {}).get("bus") in ("spi", "i80")]
+    lcd = [entry for entry in corpus if (entry.get("panel") or {}).get("bus") in ("spi", "i80") and not is_epaper(entry)]
     lcd_names = [str(entry["panel"].get("controller") or "") for entry in lcd]
     choices = choose(program, carried, lcd_names + list(CHOICES))
     for entry, name in zip(lcd, lcd_names):

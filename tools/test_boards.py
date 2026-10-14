@@ -385,7 +385,7 @@ def check_rgb_control(text):
     - the table is in frequency order, which is what makes the sweep find the
       commonest board first."""
     import yaml
-    corpus = ROOT / "boards" / "reference" / "esp32-display-pinmaps.yaml"
+    corpus = boardgen.PROBE_CORPUS
     if not corpus.exists() or "PROBE_RGB_CONTROL[] = {" not in text:
         check(False, "no PROBE_RGB_CONTROL table in the generated header")
         return
