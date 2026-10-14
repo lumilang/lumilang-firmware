@@ -1,0 +1,62 @@
+/* @req HW-42. A configuration stored without k0 takes its board file's keys; one with k0 keeps its own. */
+#include <stdlib.h>
+
+#include "../main/panel_config.c"
+#include "platform.h"
+
+esp_log_level_t host_log_level = ESP_LOG_INFO;   /* the shim's log gate: the report's lines are shown */
+
+void host_error_check_failed(esp_err_t result, const char *expression, const char *file, int line)
+{
+    fprintf(stderr, "%s:%d: %s = %d\n", file, line, expression, result);
+    abort();
+}
+
+static int s_failures;
+
+static void check(bool ok, const char *what)
+{
+    printf("%s  %s\n", ok ? "ok  " : "FAIL", what);
+    s_failures += !ok;
+}
+
+/* The rows a setup line stores for a 400x300 SPI panel with no touch, and no key. */
+static void store_board(const char *id)
+{
+    fake_nvs_reset();
+    fake_nvs_put_str(NS, "id", id);
+    fake_nvs_put_i32(NS, "bus", PANEL_BUS_SPI);
+    fake_nvs_put_i32(NS, "w", 400);
+    fake_nvs_put_i32(NS, "h", 300);
+    fake_nvs_put_i32(NS, "s0", 12);
+}
+
+static bool loads_keys(panel_config_t *config, int first, int second)
+{
+    static const int none[4] = {-1, -1, -1, -1};
+    return panel_config_load(config) == ESP_OK && config->keys[0] == first && config->keys[1] == second &&
+           !memcmp(&config->keys[2], none, sizeof none);
+}
+
+int main(void)
+{
+    panel_config_t config;
+    store_board("nm-epd-420");
+    check(loads_keys(&config, 45, 0), "nm-epd-420 with no k0 stored gets the board file's USER 45, BOOT 0");
+    check(!strcmp(key_source(&config), "from the board file (none stored)"), "the report names the board file as the source");
+    panel_config_report(&config);
+
+    store_board("nm-epd-420");
+    fake_nvs_put_i32(NS, "k0", 7);
+    check(loads_keys(&config, 7, -1), "a stored k0 wins over the board file");
+    check(!strcmp(key_source(&config), "stored"), "the report names NVS as the source");
+
+    store_board("nm-epd-420");
+    fake_nvs_put_i32(NS, "k0", -1);
+    check(loads_keys(&config, -1, -1), "a stored k0 of -1 is no key, not the board file's");
+
+    store_board("dlc35010r");
+    check(loads_keys(&config, -1, -1) && !strcmp(key_source(&config), "none stored"), "a board file with no keys gives none");
+    panel_config_report(&config);
+    return s_failures ? 1 : 0;
+}

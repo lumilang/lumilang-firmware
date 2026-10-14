@@ -497,6 +497,9 @@ def check_keys_line():
         want = [f"keys={','.join(map(str, gpios))}"] if gpios else []
         check(mksite.keys_field(mksite.read_board(path)) == want, f"{path.name}: the setup line's keys are {want} in boardgen, not on the page")
     check(boardgen.key_gpios(yaml.safe_load((ROOT / "boards" / "nm-epd-420.yml").read_text())) == [45, 0], "nm-epd-420: keys are USER 45, BOOT 0")
+    header = boardgen.keys_header([yaml.safe_load((ROOT / "boards" / name).read_text()) for name in ("nm-epd-420.yml", "m5dial.yml")])
+    check('{"nm-epd-420", {45, 0, -1, -1, -1, -1}},' in header and "m5dial" not in header,
+          f"board_keys.h: nm-epd-420 carries its two keys, an encoder board none: {header}")
 
 
 # @req HW-31 @req HW-89. An ST7701 scans nothing without its init, so its board file has to name the bus: GPIOs, or

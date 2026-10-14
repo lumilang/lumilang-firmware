@@ -184,9 +184,8 @@ static void build_key(lv_obj_t *row, int i)
     lv_obj_set_style_bg_color(b, C(TOK_SURFACE3), LV_PART_MAIN | LV_STATE_PRESSED);
     lv_obj_set_style_pad_all(b, 0, LV_PART_MAIN);
     lv_obj_set_style_radius(b, PX_0_9MM, LV_PART_MAIN);
-    /* The `key` class carries an outline as well as a fill. lumilang applies the
-     * class to the button and again to the label it makes for the button's
-     * text, so both carry it here too. */
+    /* The `key` class carries an outline as well as a fill; the label lumilang makes for the text takes only its
+     * text paint (UI-19). */
     lv_obj_set_style_border_color(b, C(TOK_OUTLINE), LV_PART_MAIN);
     lv_obj_set_style_border_width(b, 1, LV_PART_MAIN);
     lv_obj_set_style_opa(b, 255, LV_PART_MAIN);
@@ -200,11 +199,6 @@ static void build_key(lv_obj_t *row, int i)
     lv_obj_remove_flag(l, LV_OBJ_FLAG_SCROLLABLE);
     lv_label_set_text(l, t);
     lv_obj_center(l);
-    lv_obj_set_style_bg_color(l, C(TOK_SURFACE2), LV_PART_MAIN);
-    lv_obj_set_style_bg_opa(l, LV_OPA_COVER, LV_PART_MAIN);
-    lv_obj_set_style_radius(l, PX_0_9MM, LV_PART_MAIN);
-    lv_obj_set_style_border_color(l, C(TOK_OUTLINE), LV_PART_MAIN);
-    lv_obj_set_style_border_width(l, 1, LV_PART_MAIN);
     lv_obj_set_style_opa(l, 255, LV_PART_MAIN);
     lv_obj_set_style_text_font(l, &hearth_title_22, LV_PART_MAIN);
     lv_obj_set_style_text_color(l, C(TOK_FG), LV_PART_MAIN);

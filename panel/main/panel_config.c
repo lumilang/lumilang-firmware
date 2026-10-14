@@ -18,6 +18,7 @@
 
 #include "panel.h"
 #include "board_io.h"
+#include "board_keys.h"
 #include "epd_variant.h"
 #include "screen_confirm.h"
 
@@ -181,13 +182,59 @@ static void put_epd(nvs_handle_t h, const panel_config_t *c)
     }
 }
 
-/* @req HW-33 @req HW-42: k0..k5, the declared keys in role order; -1 for a key the board lacks. */
+/* @req HW-42. The board file's keys for `id`; false, keys untouched, for a board that declares none. */
+static bool board_keys_of(const char *id, int keys[6])
+{
+    for (const board_keys_t *row = BOARD_KEYS; row->board; row++) {
+        if (!strcmp(row->board, id)) {
+            memcpy(keys, row->keys, sizeof row->keys);
+            return true;
+        }
+    }
+    return false;
+}
+
+static bool keys_stored(nvs_handle_t handle)
+{
+    int32_t first;
+    return nvs_get_i32(handle, "k0", &first) == ESP_OK;
+}
+
+/* @req HW-33 @req HW-42: k0..k5, the declared keys in role order; -1 for a key the board lacks. With no k0
+ * (set up before the setup line carried keys) the board file's, since an image update never writes NVS. */
 static void load_keys(nvs_handle_t h, panel_config_t *out)
 {
-    for (int i = 0; i < 6; i++) {
-        char k[8];
-        snprintf(k, sizeof(k), "k%d", i);
-        get_i32(h, k, &out->keys[i], -1);
+    memset(out->keys, -1, sizeof out->keys);
+    if (!keys_stored(h)) {
+        board_keys_of(out->id, out->keys);
+        return;
+    }
+    for (int slot = 0; slot < 6; slot++) {
+        char key[8];
+        snprintf(key, sizeof(key), "k%d", slot);
+        get_i32(h, key, &out->keys[slot], -1);
+    }
+}
+
+/* @req HW-42. Where the keys came from: NVS, else load_keys()'s board file, else none at all. */
+static const char *key_source(const panel_config_t *config)
+{
+    nvs_handle_t handle;
+    bool stored = false;
+    if (config->from_nvs && nvs_open(NS, NVS_READONLY, &handle) == ESP_OK) {
+        stored = keys_stored(handle);
+        nvs_close(handle);
+    }
+    return stored ? "stored" : config->keys[0] >= 0 ? "from the board file (none stored)" : "none stored";
+}
+
+static void report_keys(const panel_config_t *config)
+{
+    const int *keys = config->keys;
+    ESP_LOGI(TAG, "  keys %d,%d,%d,%d,%d,%d, %s", keys[0], keys[1], keys[2], keys[3], keys[4], keys[5],
+             key_source(config));
+    if (config->from_nvs && keys[0] < 0 && config->touch_sda < 0 && config->touch_cs < 0) {
+        ESP_LOGW(TAG, "  no keys and no touch: nothing on this board can be pressed - send a setup line with keys=");
     }
 }
 
@@ -945,7 +992,7 @@ void panel_config_report(const panel_config_t *c)
     } else {
         ESP_LOGI(TAG, "  touch %s", c->touch_sda >= 0 ? "on the I2C bus the probe found" : "none");
     }
-    ESP_LOGI(TAG, "  keys %d,%d,%d,%d,%d,%d", c->keys[0], c->keys[1], c->keys[2], c->keys[3], c->keys[4], c->keys[5]);
+    report_keys(c);
     /* @req HW-11. Printed beside the pin map rather than only when a density
      * is asked for, because "what does this board think it is" is one
      * question and the answer is incomplete without its physics. */
