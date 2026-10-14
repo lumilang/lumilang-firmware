@@ -75,6 +75,11 @@ static void collect_decay(bfp_record_t *r, bool full, bool down)
                     "driven - run: panel off\"}");
         return;
     }
+#if PROBE_QEMU
+    /* QEMU never finishes the sweep (no answer in 400 s), and every later command would queue behind it. */
+    probe_emitf("{\"t\":\"note\",\"msg\":\"fingerprint: no decay on a QEMU image\"}");
+    return;
+#endif
     int sid = full ? ++s_sid : 0;
     bool have_full = full && run_sweep(r, true, false, down, sid);
     run_sweep(r, !have_full, true, down, sid);

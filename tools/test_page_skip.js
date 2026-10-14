@@ -28,7 +28,8 @@ module.exports = async function skipScenarios({check, scenario}) {
              'Never flash a board that is connected to mains.'].every(l => w.includes(l)), id + ' carries the three safety lines: ' + w);
     }
     check(P.$('boardList').innerHTML.includes('drives pins with a low current'), 'and the entry itself says so');
-    check(P.$('fpChoice').innerHTML.includes('id="fpProbeGo"'), 'the identify choice sits in the probe way');
+    check(P.$('fpChoice').innerHTML.includes('No board service is set up') && !P.$('fpChoice').innerHTML.includes('id="fpProbeGo"'),
+          'the identify choice sits in the probe way, with no probe mode outside a session');
     check(picks(P).find(x => x.dataset.pick === '__probe').getAttribute('aria-pressed') === 'true', 'and the entry shows as chosen');
     pick(P, 'esp32-4848s040c');
     check(P.$('probeWay').hidden === true && P.$('boardPick').innerHTML.includes('Use this board'),

@@ -10,7 +10,7 @@
 const fs = require('fs');
 const path = require('path');
 const {loadPage, loadSettled, fpSession, fpFinish, fpAccept, API, BUILD} = require('./pageharness');
-const {confirmOnGlass} = require('./pageharness');
+const {confirmOnGlass, probeSteps} = require('./pageharness');
 
 const G = [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 21, 38, 39, 40, 41, 42, 45, 46, 47, 48];
 const pins = cls => G.map((g, i) => g + '=' + cls[i] + ({H: '11', L: '00', F: '10'}[cls[i]] || '11')).join(' ');
@@ -192,15 +192,15 @@ scenario('a report the service cannot take now stays on the panel; one it refuse
   check(ticked.sim.sent.includes('screen refused ' + QEMU_REPORT.report.id), 'refused: the panel drops and counts it');
 });
 
-scenario('the probe way offers Identify, with only a one-line link beside it, and the probe with nothing sent', async function fp0() {
+scenario('the probe way offers Identify, with only a one-line link beside it, and no probe without the service', async function fp0() {
   const P = await loadSettled({probe: {mode: 'silent'}, env: {DF_SETUP_API: API}, service: fpSession.service()});
   await P.ready;
   await P.clock.advance(60);
   const box = P.$('fpChoice').innerHTML;
   check(P.requests.length === 1 && P.requests[0].method === 'GET' && P.requests[0].url === API + '/v1/health',
         'the only request on load is the health check: ' + P.requests.map(r => r.method + ' ' + r.url));
-  check(box.includes('>Identify my board<') && box.includes('id="fpProbeGo"') && !box.includes('Pick my board'),
-        'Identify, or the probe with nothing sent: ' + box.slice(0, 200));
+  check(box.includes('>Identify my board<') && !box.includes('id="fpProbeGo"') && !box.includes('nothing sent') && !box.includes('Pick my board'),
+        'Identify only: the probe runs through the session: ' + box.slice(0, 200));
   check(box.includes('<summary>What identification records →</summary>'), 'the one-line link');
   const beside = box.split('id="fpIdentify"')[1].split('<details')[0];
   check(beside.replace(new RegExp('<[^>]*>', 'g'), '').replace('>', '').trim() === 'Identify my board', 'and nothing else beside the button: ' + beside);
@@ -210,13 +210,13 @@ scenario('the probe way offers Identify, with only a one-line link beside it, an
   check(sent(P).length === 0, 'nothing else is sent before anything is chosen');
 });
 
-scenario('with no identify service set, the page offers local identification only', async function fp0b() {
+scenario('with no identify service set, the page offers the list only: no probe mode without it', async function fp0b() {
   const P = await loadSettled({probe: {mode: 'silent'}, env: {}});
   await P.ready;
   await P.clock.advance(60);
   const box = P.$('fpChoice').innerHTML;
-  check(box.includes('id="fpProbeGo"') && !box.includes('id="fpIdentify"') && box.includes('No board service is set up'),
-        'no Identify without a service: ' + box.slice(0, 240));
+  check(!box.includes('id="fpProbeGo"') && !box.includes('id="fpIdentify"') && box.includes('choose your board from the list.'),
+        'no Identify and no probe without a service, the list: ' + box.slice(0, 240));
   const Q = await loadSettled({probe: {mode: 'silent'}, env: {}, search: '?api=https://staging.example', service: fpSession.service()});
   await Q.ready;
   await Q.clock.advance(60);
@@ -298,7 +298,7 @@ scenario('a candidates answer that is certain, suggests words only, or says why 
 scenario('a probe connected without choosing Identify reads nothing and sends nothing', async function fp1b() {
   const P = await detected();
   check(!P.sim.sent.some(l => l.indexOf('fingerprint') === 0), 'no fingerprint asked: ' + P.sim.sent.join(' | '));
-  check(!P.$('fpBox').innerHTML.includes('fpTry') && sent(P).length === 0, 'and no request: ' + bodies(P));
+  check(!P.$('fpBox').innerHTML.includes('fpUse') && sent(P).length === 0, 'and no request: ' + bodies(P));
 });
 
 scenario('the record carries what the browser saw: usb from getInfo() and the ROM banner’s reset and strap', async function fp1c() {
@@ -317,12 +317,17 @@ scenario('a service unreachable at load: Pick only, nothing sent, and the setup 
   check(sent(P).length === 0, 'nothing was sent');
 });
 
-const TRY = P => P.sim.sent.filter(l => l.indexOf('panel ') === 0 && l !== 'panel off');
 const CANDIDATES = '/v1/setups/s1/candidates';
 const asked = P => sent(P).filter(r => r.url === API + CANDIDATES).map(r => JSON.parse(r.body));
 const THREE = [{board: 'nm-epd-420', line: 'L-a', why: 'same silicon and pins', source: 'verified'},
                {board: 'dlc35010r', line: 'L-b', why: 'pins agree', source: 'learned'},
                {board: 'esp32-4848s040c', line: 'L-c', why: 'bench sample', source: 'builtin'}];
+const LAMP_QUESTION = {id: 'lamp.lit', text: 'Is it lit? On an IPS panel a faint grey glow counts (the service).',
+                options: [{value: 'lit', label: 'Lit'}, {value: 'dark', label: 'Dark'}]};
+const SCAN = {kind: 'scan', commands: ['i2cscan 8 18', 'i2cscan 18 17'], why: 'the pairs boards on this chip use'};
+const LAMP = {kind: 'lamp', commands: ['lamp map clear', 'lamp map id=nm-epd-420 ctrl=SSD1683 bus=spi', 'lamp white=1 hold=20000'],
+              question: LAMP_QUESTION, why: 'nm-epd-420 drawn white with its own pins'};
+const probeSaid = P => P.sim.sent.filter(line => /^(i2cscan|lamp|step|touchrst|expander|rail) /.test(line) || /^@\d+ /.test(line));
 
 scenario('the loop: the page reads every section, then shows the service’s first candidate and ranks nothing', async function loop1() {
   const P = await detected({identify: true, fp: TWINS, wait: 16000, svc: fpSession.service({candidates: THREE})});
@@ -331,83 +336,78 @@ scenario('the loop: the page reads every section, then shows the service’s fir
   check(box.includes('Candidate 1: ') && box.includes('nm-epd-420') && box.includes('same silicon and pins') && box.includes('verified'),
         'the first candidate as the service gave it: ' + box.slice(0, 240));
   const first = asked(P)[0] || {};
-  check(asked(P).length === 1 && first.share === true && first.client.kind === 'page' && !first.attempts && first.probe.length > 0,
-        'one request, shared, nothing attempted yet: ' + JSON.stringify(first).slice(0, 200));
+  check(asked(P).length === 1 && first.share === true && first.stay === true && first.client.kind === 'page' && !first.attempts && first.probe.length > 0,
+        'one request, shared, staying on the open candidate, nothing attempted yet: ' + JSON.stringify(first).slice(0, 200));
   check(sent(P).filter(r => r.url === API + CANDIDATES).every(r => r.headers.authorization === 'Bearer k1'), 'with the session key');
-  check(TRY(P).length === 0, 'nothing is tried on the panel before the person asks');
+  check(inBox(P, 'fpUse') && probeSaid(P).length === 0 && !P.sim.sent.some(l => l.startsWith('setup ')), 'nothing is run or installed before the person asks');
 });
 
-scenario('the loop: two refused, the third kept, in the service’s order, every step and verdict posted', async function loop2() {
-  const P = await detected({identify: true, svc: fpSession.service({candidates: THREE})});
-  P.click('fpTry');
-  await P.clock.advance(10);
-  check(TRY(P).join() === 'panel nm-epd-420', 'the map trial is `panel <board>`: ' + P.sim.sent.slice(-3).join(' | '));
-  P.sim.say({t: 'verdict', panel: 'dark'});
-  await P.clock.advance(10);
-  check(P.$('fpBox').innerHTML.includes('Candidate 2: ') && P.$('fpBox').innerHTML.includes('dlc35010r'), 'dark: the next one is asked for and shown');
-  P.click('fpTry');
-  await P.clock.advance(10);
-  P.sim.say({t: 'verdict', panel: 'garbled'});
-  await P.clock.advance(10);
-  P.click('fpTry');
-  await P.clock.advance(10);
-  P.sim.say({t: 'verdict', panel: 'ok'});
-  await P.clock.advance(10);
-  check(TRY(P).join() === 'panel nm-epd-420,panel dlc35010r,panel esp32-4848s040c', 'in the service’s order: ' + TRY(P));
-  const posts = asked(P);
-  const second = posts[1] || {}, third = posts[2] || {};
-  check(posts.length === 3 && JSON.stringify(second.attempts) === '[{"line":"L-a","verdict":"reverted","observations":[{"kind":"screen.black","value":true,"origin":"user"}]}]',
-        'dark is posted as a reverted attempt with the observation: ' + JSON.stringify(second.attempts));
-  check(JSON.stringify(third.attempts).includes('image.garbled') && JSON.stringify(third.attempts).includes('"line":"L-b"'), 'garbled the same');
-  check(JSON.stringify(second.probe).includes('"map-trial"') && second.probe.some(l => l.t === 'verdict'), 'the step and the probe’s verdict line go with it');
+scenario('the loop: each step the service names runs on the probe in its order, its question is answered here, and every line goes back', async function loop2() {
+  const P = await detected({identify: true, steps: probeSteps(), svc: fpSession.service({candidates: THREE, steps: [Object.assign({}, SCAN), Object.assign({}, LAMP)]})});
+  check(probeSaid(P).join() === 'i2cscan 8 18,i2cscan 18 17,lamp map clear,lamp map id=nm-epd-420 ctrl=SSD1683 bus=spi,lamp white=1 hold=20000',
+        'the service’s lines, in its order, one at a time: ' + probeSaid(P).join(' | '));
   const box = P.$('fpBox').innerHTML;
-  check(box.includes('lit the panel as it should') && box.includes('id="fpUse"') && box.includes('id="fpWrong"'), 'kept: Use or looks wrong: ' + box.slice(0, 200));
+  check(box.includes(LAMP_QUESTION.text) && inBox(P, 'fpLamp0') && inBox(P, 'fpLamp1') && box.includes('Candidate 1: '), 'the service’s own question, its options: ' + box.slice(0, 300));
+  P.click('fpLamp1');
+  await P.clock.advance(100);
+  check(P.sim.sent.includes('@1 dark'), 'the answer goes to the probe’s open question: ' + P.sim.sent.slice(-2).join(' | '));
+  const posts = asked(P);
+  check(posts.length === 3 && posts.every(post => post.stay === true && !post.attempts), 'three requests, each staying on the candidate: ' + posts.length);
+  check(posts[1].probe.some(l => l.t === 'sent' && l.kind === 'scan' && l.commands.join() === SCAN.commands.join()) &&
+        posts[1].probe.filter(l => l.t === 'i2cscan').length === 2, 'the scan step and both its records are posted');
+  check(posts[2].probe.some(l => l.t === 'lamp' && l.answer === 'dark') && posts[2].probe.some(l => l.t === 'sent' && l.kind === 'lamp'), 'and the lamp step with the answer');
+  check(inBox(P, 'fpUse') && P.$('fpBox').innerHTML.includes('Candidate 1: '), 'then the board-settings test of the same candidate is offered');
+});
+
+// Install the offered candidate and let the glass judge it, as fpFinish does.
+async function installJudged(P, verdict) {
   P.click('fpUse');
   await P.clock.advance(10);
-  check(P.$('step3').dataset.state === 'active' && P.$('nextBox').innerHTML.includes('install-esp32-4848s040c.json'), 'Use preselects it, as the picker does');
-  await fpFinish(P);
-  const out = outcomes(P)[0] ? JSON.parse(outcomes(P)[0].body) : {};
-  check(JSON.stringify(out.confirmed).includes('"board":"esp32-4848s040c"') && JSON.stringify(out.confirmed).includes('"how":"accepted"'), 'recorded: ' + JSON.stringify(out.confirmed));
+  P.sim.mode = 'panel';
+  await P.install('panel');
+  const mac = P.sim.mac;
+  P.sim.say({t: 'panel', mac, chip: 'ESP32-S3', version: '0.1.0', cfg: 'fallback', id: 'x', panel: '480x480'});
+  await P.clock.advance(6000);
+  P.sim.say({t: 'setup', stored: true, mac, note: 'stored'});
+  await P.clock.advance(50);
+  P.sim.say({t: 'panel', mac, chip: 'ESP32-S3', version: '0.1.0', cfg: 'stored', id: 'x', panel: '480x480'});
+  await confirmOnGlass(P, verdict);
+  await P.clock.advance(100);
+}
+
+scenario('the loop: a confirm step installs the service’s line; reverted on the glass it is posted and the loop goes on, a probe step then needs the probe', async function loop3() {
+  const edited = 'id=esp32-4848s040c ctrl=ST7701 bus=rgb sig=18,17,16,21,38 bl_low=0';
+  const P = await detected({identify: true, svc: fpSession.service({candidates: [THREE[2], THREE[0]],
+    steps: [{kind: 'confirm', board: 'esp32-4848s040c', line: edited, why: 'GPIO 38 lights the screen; the line drives it'}, Object.assign({}, LAMP)]})});
+  check(P.$('fpBox').innerHTML.includes('GPIO 38 lights the screen') && inBox(P, 'fpUse'), 'the step’s reason, and the install');
+  await installJudged(P, {state: 'reverted', input: 'touch', reason: 'timeout', unreached: ['top-left'], back_on: ''});
+  check(P.sim.sent.some(l => l.startsWith('setup ') && l.includes('sig=18,17,16,21,38')), 'the service’s line went to the panel: ' + P.sim.sent.filter(l => l.startsWith('setup ')).join(' | '));
+  const last = asked(P).slice(-1)[0] || {};
+  check(JSON.stringify(last.attempts) === JSON.stringify([{line: edited, verdict: 'reverted', reason: 'timeout'}]), 'reverted, posted with the line it tested: ' + JSON.stringify(last.attempts));
+  const box = P.$('fpBox').innerHTML;
+  check(box.includes('Candidate 2: ') && box.includes('no longer on the board') && inBox(P, 'fpRun') && inBox(P, 'fpUse') && probeSaid(P).length === 0,
+        'the next one’s lamp step needs the probe, which is said; nothing is sent to a panel: ' + box.slice(0, 260));
 });
 
-scenario('the loop: "Not this one" and "looks wrong after all" are posted, and the service has the last word', async function loop3() {
+scenario('the loop: kept on the glass is posted and ends it; "Not this one" is posted and the service has the last word', async function loop4() {
   const P = await detected({identify: true, svc: fpSession.service({candidates: THREE})});
   P.click('fpNo');
   await P.clock.advance(10);
-  P.click('fpTry');
-  await P.clock.advance(10);
-  P.sim.say({t: 'verdict', panel: 'ok'});
-  await P.clock.advance(10);
-  P.click('fpWrong');
-  await P.clock.advance(10);
-  const posts = asked(P);
-  check(JSON.stringify(posts[1].attempts) === '[{"line":"L-a","verdict":"cancelled","reason":"user"}]', 'declined: ' + JSON.stringify(posts[1].attempts));
-  check(JSON.stringify(posts[2].attempts) === '[{"line":"L-b","verdict":"reverted","reason":"user"}]', 'taken back: ' + JSON.stringify(posts[2].attempts));
-  check(P.$('fpBox').innerHTML.includes('Candidate 3: '), 'and the third is next');
-  P.click('fpNo');
-  await P.clock.advance(10);
-  check(P.$('fpBox').innerHTML.includes('no further configuration'), 'the list ends and says so: ' + P.$('fpBox').innerHTML.slice(0, 120));
-  check(['fpPicker', 'fpRun', 'fpImpGo'].every(id => inBox(P, id)), 'the picker, the probe and the import stay open');
+  check(JSON.stringify(asked(P)[1].attempts) === '[{"line":"L-a","verdict":"cancelled","reason":"user"}]', 'declined: ' + JSON.stringify(asked(P)[1].attempts));
+  check(P.$('fpBox').innerHTML.includes('Candidate 2: '), 'and the second is next');
+  await installJudged(P, {state: 'kept', input: 'touch'});
+  const last = asked(P).slice(-1)[0] || {};
+  check(JSON.stringify(last.attempts) === '[{"line":"L-b","verdict":"kept"}]', 'kept, posted: ' + JSON.stringify(last.attempts));
+  check(!P.$('fpBox').innerHTML.includes('Candidate 3: ') && P.$('fpConfirm').innerHTML.includes('Kept'), 'and the loop ends there');
 });
 
-scenario('the loop: a map trial the probe refuses, or nobody answers, is cancelled and the next asked for', async function loop4() {
-  const P = await detected({identify: true, svc: fpSession.service({candidates: THREE})});
-  P.click('fpTry');
-  await P.clock.advance(10);
-  P.sim.say({t: 'err', msg: 'no such board'});
-  await P.clock.advance(10);
-  P.click('fpTry');
-  await P.clock.advance(10);
-  await P.clock.advance(181000);
+scenario('the loop: a line the probe refuses ends its part of the step, a question nobody answers ends with its hold, and neither loops', async function loop5() {
+  const P = await detected({identify: true, steps: probeSteps(['i2cscan']), svc: fpSession.service({candidates: THREE, steps: [Object.assign({}, SCAN), Object.assign({}, LAMP)]})});
+  check(probeSaid(P).slice(0, 2).join() === 'i2cscan 8 18,i2cscan 18 17', 'each refused line is followed by the next: ' + probeSaid(P).join(' | '));
+  check(asked(P)[1].probe.filter(l => l.t === 'err').length === 2, 'the refusals are posted');
+  await P.clock.advance(50001);
   const posts = asked(P);
-  check(JSON.stringify(posts[1].attempts) === '[{"line":"L-a","verdict":"cancelled"}]', 'refused: ' + JSON.stringify(posts[1].attempts));
-  check(JSON.stringify(posts[2].attempts) === '[{"line":"L-b","verdict":"cancelled","reason":"timeout"}]', 'silence: ' + JSON.stringify(posts[2].attempts));
-  check(P.sim.sent.filter(l => l === 'panel off').length >= 2, 'the panel is switched back each time');
-});
-
-scenario('the loop: a power or reset step the probe cannot do is skipped and said', async function loop5() {
-  const P = await detected({identify: true, svc: fpSession.service({candidates: THREE, nextStep: {kind: 'power_search'}})});
-  check(P.$('fpBox').innerHTML.includes('cannot do that step yet'), 'said: ' + P.$('fpBox').innerHTML.slice(0, 200));
+  check(posts.length === 3 && posts[2].probe.some(l => l.t === 'sent' && l.kind === 'lamp'), 'the unanswered lamp step ends after its hold: ' + posts.length);
 });
 
 scenario('the loop: the service failing is said and counted, Try again asks the same again, nothing is invented', async function loop6() {
@@ -415,7 +415,7 @@ scenario('the loop: the service failing is said and counted, Try again asks the 
   const base = fpSession.service({candidates: THREE});
   const flaky = async (url, init) => (fail && url.endsWith(CANDIDATES) ? {status: 503, body: {}} : base(url, init));
   const P = await detected({identify: true, svc: flaky});
-  check(P.$('fpBox').innerHTML.includes('did not answer (no answer); 1 failed so far') && !inBox(P, 'fpTry'), 'said, counted: ' + P.$('fpBox').innerHTML.slice(0, 200));
+  check(P.$('fpBox').innerHTML.includes('did not answer (no answer); 1 failed so far') && !inBox(P, 'fpUse'), 'said, counted: ' + P.$('fpBox').innerHTML.slice(0, 200));
   P.click('fpAgain');
   await P.clock.advance(10);
   check(P.$('fpBox').innerHTML.includes('2 failed so far'), 'counted again');
@@ -716,18 +716,34 @@ const KEY22 = new RegExp('^[A-Za-z0-9_-]{22}$');
 const WITH_LIST = ['probe-esp32.bin', 'probe-esp32s3.bin', 'panel-esp32s3.bin', 'panel-ota-esp32s3.bin',
                    {file: 'probe-builds.json', text: JSON.stringify({builds: [{build: BUILD}]})}];
 
-scenario('a board that does not answer hello with our firmware is identified here, queued nowhere, and the page says so once', async function gate1() {
+scenario('a probe that does not answer hello opens the session with its own probe record: asked again, then the record decides (HW-52)', async function gate1() {
   for (const o of [{hello: null}, {hello: {fwk: 'vendor', fw: 'x'}}, {helloSilent: true}]) {
     const P = await detected(Object.assign({identify: true, wait: 16000}, o));
-    check(P.sim.sent.includes('hello'), 'the page asked: ' + P.sim.sent.join(' | '));
-    check(sent(P).length === 0 && P.idb.rows.size === 0, JSON.stringify(o) + ': nothing sent, nothing queued: ' + bodies(P));
-    check(P.$('fpSvc').textContent.includes('did not say it runs our firmware'), 'and says so: ' + P.$('fpSvc').textContent);
-    check(inBox(P, 'fpAgain') && !inBox(P, 'fpTry'), 'no candidate is asked for: the service is not told of a board that is not ours');
-    await fpAccept(P);
-    await P.clock.advance(10);
-    await fpFinish(P);
-    check(sent(P).length === 0 && P.$('fpDelete').hidden === true, 'and the setup finishes with nothing sent');
+    check(P.sim.sent.includes('hello'), JSON.stringify(o) + ': hello is asked: ' + P.sim.sent.join(' | '));
+    const identify = sent(P).find(IDENTIFY), record = identify ? JSON.parse(identify.body).record : {};
+    check(record.fwk === 'probe' && record.build === undefined, 'the session opens on the probe’s record, without a build it never gave: ' + JSON.stringify(record).slice(-60));
+    check(!sent(P).some(request => request.url.endsWith('/probe')), 'so no probe-level body is sent');
+    check(inBox(P, 'fpUse') && !P.$('fpBox').innerHTML.includes('did not answer') && !P.$('fpSvc').textContent, 'the loop runs; nothing says the service failed');
   }
+});
+
+scenario('a slow hello opens the gate when it comes, and the gate closed is said as that, never as the service failing (HW-52)', async function gate1b() {
+  const P = loadPage({probe: {mode: 'boot-report', fp: BOARD, helloSilent: true}, env: {DF_SETUP_API: API}, service: fpSession.service()});
+  await P.ready;
+  await P.clock.advance(60);
+  P.click('fpIdentify');
+  await P.clock.advance(2000);
+  await P.attach();
+  await P.clock.advance(5000);
+  P.sim.helloSilent = false;
+  P.sim.say({t: 'hello', fwk: 'probe', fw: 'x', build: BUILD});
+  await P.clock.advance(16000);
+  const identify = sent(P).find(IDENTIFY);
+  check(identify && JSON.parse(identify.body).record.build === BUILD, 'a hello after 5 s still counts: ' + bodies(P).slice(0, 120));
+  const quiet = await loadSettled({probe: {mode: 'silent'}, env: {DF_SETUP_API: API}, service: fpSession.service()});
+  await quiet.ready;
+  await quiet.clock.advance(60);
+  check(!quiet.$('fpBox').innerHTML.includes('did not answer') && sent(quiet).length === 0, 'no request, no claim that the service did not answer');
 });
 
 scenario('a board that says hello is queued before anything is sent, with its fwk and build and a client-made id and key', async function gate2() {

@@ -8,8 +8,8 @@
 // @req WEB-32
 // @req WEB-34
 // tools/e2e_identify.py's Node side: lumilang-fleet-api built by its own test factory on PGlite with a test clock, both
-// listeners on localhost, and the flashing page (tools/pageharness.js) driven against it. One JSON command per stdin
-// line, one `@@E2E {...}` reply per command on stdout.
+// listeners on localhost, or a fleet API at `api`, and the flashing page (tools/pageharness.js) driven against it, its
+// serial port the harness's probe or a QEMU probe. One JSON command per stdin line, one `@@E2E {...}` reply per command on stdout.
 //
 //     node tools/e2e_identify.js <board-fingerprint package dir>
 
@@ -18,8 +18,9 @@ const fs = require('fs');
 const path = require('path');
 const readline = require('readline');
 const {randomBytes} = require('crypto');
+const {spawn} = require('child_process');
 const {pathToFileURL} = require('url');
-const {loadPage, loadSettled, fpSession, fpFinish} = require('./pageharness');
+const {loadPage, loadSettled, fpSession, fpFinish, confirmOnGlass, probeSteps, ProbeSim} = require('./pageharness');
 const {PanelSim} = require('./panelsim');
 
 const PKG_DIR = process.argv[2];
@@ -83,33 +84,142 @@ function pickFromList(P, board) {
   if (!P.click('usePick')) throw new Error('no usePick for ' + board);
 }
 
-// Identify my board, against the real service: the page asks for candidates one at a time. Try the one that is the
-// board and keep it (Use X); decline any other (all of them with `decline`); with none left, or the board never offered, the picker. Then flash,
-// and stop on the proof stage.
-async function identify({fp, board, library, decline}) {
-  const P = await fpSession({fp: simFp(fp), identify: true, svc: forward(S.public), wait: 60000,
-                             env: {BFP_LIBRARY: library, DF_SETUP_API: S.public}});
-  await settle(P);
-  const offered = [];
-  let accepted = false;
-  for (let step = 0; step < 10 && !accepted; step++) {
-    const shown = (new RegExp('id="fpLoop"[^>]*>.*?<code>([^<]+)</code>').exec(P.$('fpBox').innerHTML) || [])[1];
-    if (!shown) break;
-    offered.push(shown);
-    if (decline || shown !== board) { P.click('fpNo'); await settle(P); continue; }
-    P.click('fpTry');
-    await P.clock.advance(10);
-    P.sim.say({t: 'verdict', panel: 'ok'});
-    await settle(P);
-    accepted = P.click('fpUse');
+// The probe on QEMU as the page's serial port (a PROBE_QEMU image, probe/test/qemu_fp.py): its console in real time,
+// the page's lines written to it. Once the page installs the panel, a ProbeSim in panel mode answers in its place.
+class QemuProbe {
+  constructor(clock, {chip, image}) {
+    const architecture = chip === 'esp32c3' ? 'riscv32' : 'xtensa', root = '/opt/esp/tools/qemu-' + architecture;
+    const version = fs.readdirSync(root).sort().pop();
+    this.process = spawn(path.join(root, version, 'qemu', 'bin', 'qemu-system-' + architecture),
+      ['-nographic', '-M', chip, '-m', '4M', '-drive', 'file=' + image + ',if=mtd,format=raw', '-serial', 'mon:stdio'], {stdio: ['pipe', 'pipe', 'ignore']});
+    Object.assign(this, {panel: new ProbeSim(clock, {mode: 'panel'}), sink: null, sent: [], emitted: [], kind: 'probe', mac: '00:00:00:00:00:00'});
+    let buffer = '';
+    this.process.stdout.on('data', data => {
+      buffer += data.toString('latin1');
+      const lines = buffer.split('\n');
+      buffer = lines.pop();
+      for (const line of lines.map(text => text.replace(new RegExp('\\r$'), ''))) {
+        if (this.kind !== 'probe') continue;
+        this.emitted.push(line);
+        if (this.sink) this.sink(line);
+      }
+    });
   }
-  if (!accepted) { P.click('fpPicker'); pickFromList(P, board); }
+  get mode() { return this.kind; }
+  set mode(kind) {
+    this.kind = kind;
+    if (kind === 'panel') { this.kill(); this.panel.attach(this.sink); }
+  }
+  attach(sink) { this.sink = sink; if (this.kind === 'panel') this.panel.attach(sink); }
+  detach() { this.sink = null; this.panel.detach(); }
+  line(text) { this.sent.push(text); if (this.kind === 'panel') this.panel.line(text); else this.process.stdin.write(text + '\n'); }
+  say(object) { this.panel.say(object); }
+  raw(line) { this.panel.raw(line); }
+  reset() {}   // QEMU's chip never sees the port's RTS
+  kill() { if (this.process.exitCode === null) this.process.kill('SIGKILL'); }
+}
+
+const sleep = ms => new Promise(resolve => setTimeout(resolve, ms));
+// The page's virtual clock kept with the wall clock while QEMU and the service answer in real time.
+async function pumpUntil(P, test, ms) {
+  for (const end = Date.now() + ms; Date.now() < end;) {
+    if (test()) return true;
+    await sleep(50);
+    await P.clock.advance(50);
+  }
+  return test();
+}
+
+const box = P => P.$('fpBox').innerHTML;
+const inBox = (P, id) => box(P).includes('id="' + id + '"');
+// The loop waits on the person: a question, an install, or nothing left to offer.
+const waiting = P => !pending.size && (inBox(P, 'fpLamp0') || inBox(P, 'fpUse') || inBox(P, 'fpAgain') || box(P).includes('no further configuration'));
+
+// Install the offered candidate and let the glass judge it, as the panel would (HW-73).
+async function installJudged(P, kept) {
+  P.click('fpUse');
   await P.clock.advance(10);
-  await fpFinish(P);
+  P.sim.mode = 'panel';
+  await P.install('panel');
+  const mac = P.sim.mac;
+  P.sim.say({t: 'panel', mac, chip: 'ESP32-S3', version: '0.1.0', cfg: 'fallback', id: 'x', panel: '480x480'});
+  await P.clock.advance(6000);
+  P.sim.say({t: 'setup', stored: true, mac, note: 'stored'});
+  await P.clock.advance(50);
+  P.sim.say({t: 'panel', mac, chip: 'ESP32-S3', version: '0.1.0', cfg: 'stored', id: 'x', panel: '480x480'});
+  await confirmOnGlass(P, kept ? {state: 'kept', input: 'touch'} : {state: 'reverted', input: 'touch', reason: 'timeout', unreached: ['top-left'], back_on: ''});
   await settle(P);
+}
+
+// A page whose serial port is a QEMU probe, booted, with Identify pressed and the port attached.
+async function qemuPage(qemu, env, api) {
+  let probe = null;
+  const P = loadPage({makeSim: clock => (probe = new QemuProbe(clock, qemu)), env, service: forward(api)});
+  await P.ready;
+  if (!(await pumpUntil(P, () => P.$('fpChoice').innerHTML.includes('id="fpIdentify"'), 60000))) throw new Error('Identify never offered');
+  if (!(await pumpUntil(P, () => probe.emitted.some(line => line.includes('"t":"state"')), 300000))) throw new Error('the QEMU probe never booted');
+  P.click('fpIdentify');
+  await pumpUntil(P, () => false, 2000);
+  await P.attach();
+  return P;
+}
+
+// One turn of the loop: the question answered, or the shown candidate declined or installed and judged; false when
+// the page offers nothing more.
+async function turnOnce(P, run) {
+  if (!(await pumpUntil(P, () => waiting(P), run.wait))) throw new Error('the loop stalled: ' + box(P).slice(0, 400));
+  if (inBox(P, 'fpLamp0')) {
+    run.log.push({lamp: run.lit ? 'lit' : 'dark'});
+    P.click(run.lit ? 'fpLamp0' : 'fpLamp1');
+    await pumpUntil(P, () => !inBox(P, 'fpLamp0'), 30000);
+    return true;
+  }
+  if (!inBox(P, 'fpUse')) return false;
+  const shown = (new RegExp('id="fpLoop"[^>]*>.*?<code>([^<]+)</code>').exec(box(P)) || [])[1];
+  if (!run.offered.includes(shown)) run.offered.push(shown);
+  if (run.decline || (run.board && shown !== run.board)) { run.log.push({declined: shown}); P.click('fpNo'); await settle(P); return true; }
+  const kept = !run.left.length || run.left.shift() === 'kept';
+  await installJudged(P, kept);
+  run.log.push({installed: shown, kept});
+  run.accepted = kept;
+  return true;
+}
+
+// Identify my board against a service: the page asks it for one step at a time and does it. Probe steps run on the
+// probe (QEMU, or the harness's for `fp`); a lamp question is answered dark (`lit` lit); a confirm step for `board`, or
+// every one without `board`, is installed and judged by `verdicts` in turn (then kept); any other is declined. Kept
+// nowhere: the picker, when `board` is given. Stops on the proof stage.
+async function identify({fp, board, library, decline, api, qemu, verdicts = [], lit = false, turns = 80}) {
+  const P = await identifyPage({fp, library, api, qemu});
+  const run = {offered: [], log: [], left: verdicts.slice(), accepted: false, board, decline, lit, wait: qemu ? 900000 : 120000};
+  try {
+    for (let turn = 0; turn < turns && !run.accepted && (await turnOnce(P, run)); turn++);
+    if (!run.accepted && board) { P.click('fpPicker'); pickFromList(P, board); await P.clock.advance(10); await fpFinish(P); await settle(P); }
+  } finally { if (P.sim.kill) P.sim.kill(); }
+  const {offered, log, accepted} = run;
   page = P;
-  return {requests: said(P), offered, accepted, proof: proofLine(P),
+  return {requests: said(P), offered, accepted, log, steps: answeredSteps(), records: recordKinds(P.sim.emitted), proof: proofLine(P),
           session: JSON.parse(P.store.get('df.identify') || '[]')[0] || null, scanAsked: P.$('fpProof').innerHTML.includes('Scan this code')};
+}
+
+// The page against the local service or `api`, its probe QEMU's or the harness's answering `fp`.
+async function identifyPage({fp, library, api, qemu}) {
+  const base = api || S.public, env = Object.assign({DF_SETUP_API: api ? 'https://fleet-api.example' : base}, library ? {BFP_LIBRARY: library} : {});
+  return qemu ? qemuPage(qemu, env, base) : fpSession({fp: simFp(fp), identify: true, svc: forward(base), wait: 60000, env, steps: probeSteps()});
+}
+
+// Each candidates answer the service gave: its status, candidate, lines served and the step it named.
+const answeredSteps = () => answered.filter(reply => reply.path.endsWith('/candidates') && reply.body).map(reply =>
+  ({status: reply.status, candidate: ((reply.body.candidates || [])[0] || {}).board || null, served: reply.body.served, step: reply.body.step || null}));
+
+// How many records of each kind the probe printed.
+function recordKinds(lines) {
+  const count = {};
+  for (const line of lines) {
+    const kind = (new RegExp('^\\{"t":"(\\w+)"').exec(line) || [])[1];
+    if (kind) count[kind] = (count[kind] || 0) + 1;
+  }
+  return Object.entries(count);
 }
 
 // The phone has scanned: the page's "I scanned it", then the contribution with the photo and the tick box.

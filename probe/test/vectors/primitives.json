@@ -1,5 +1,5 @@
 {
-  "_doc": "Probe primitives the server drives (HW-79, HW-80, HW-84, HW-85, HW-86): console command in, records out. The probe refuses anything unsafe and says why in an err record; it decides nothing. Records below are from the host backtest (probe/test/host), not a board.",
+  "_doc": "Probe primitives the server drives (HW-52, HW-79, HW-80, HW-84, HW-85, HW-86): console command in, records out. The probe refuses anything unsafe and says why in an err record; it decides nothing. Records below are from the host backtest (probe/test/host), not a board.",
   "i2cscan": {
     "command": "i2cscan <sda> <scl>",
     "outcomes": ["ok", "clamped", "stuck_low", "no_rise", "contention", "implausible"],
@@ -49,5 +49,6 @@
     "map_record": {"t": "lamp_map", "id": "lilygo_t_display_s3", "ctrl": "ST7789", "bus": "i80", "ready": true, "pins": [5, 6, 7, 8, 9, 15, 39, 40, 41, 42, 45, 46, 47, 48], "ignored": "tsda"},
     "record": {"t": "lamp", "asked": "38:1", "drove": [38], "failed": [], "map": "lilygo_t_display_s3", "white": true, "pwr": "15:1", "answer": "lit", "hold_ms": 1000, "ignored": "tsda"},
     "answer": "lit, dark, or null when nobody answered within the hold; white is true, false or \"failed\" (the map did not come up)"
-  }
+  },
+  "hello": {"command": "hello", "record": {"t": "hello", "fwk": "probe", "fw": "host", "build": "0123456789abcdef"}, "note": "the host backtest's own (fw and build are its stub's); on a board fw is the app version and build the first 16 hex of the ELF sha256. the flashing page's test harness answers `hello` with this record, and the backtest holds the firmware to it"}
 }

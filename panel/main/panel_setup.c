@@ -1241,6 +1241,18 @@ static void cmd_proof(char *args)
     }
 }
 
+/* @req HW-52. Which firmware and build answers, for the page's gate (WEB-28): the build is the ELF sha256's first 8 bytes. */
+static void cmd_hello(char *args)   // namecheck: ok COMMANDS' handler shape
+{
+    (void) args;
+    const esp_app_desc_t *app = esp_app_get_description();
+    char build[17] = "0000000000000000";
+    for (int index = 0; app && index < 8; index++) {
+        snprintf(build + 2 * index, 3, "%02x", app->app_elf_sha256[index]);
+    }
+    emit("{\"t\":\"hello\",\"fwk\":\"panel\",\"fw\":\"%s\",\"build\":\"%s\"}", app ? printable(app->version) : "?", build);
+}
+
 static void cmd_help(char *args)
 {
     (void) args;
@@ -1286,7 +1298,7 @@ static const struct {
     {"setup", cmd_setup},   {"id", cmd_id},         {"who", cmd_id},
     {"forget", cmd_forget}, {"wifi", cmd_wifi},     {"keep", cmd_keep}, {"ident", cmd_ident},
     {"follow", cmd_follow}, {"restart", cmd_restart}, {"help", cmd_help}, {"proof", cmd_proof},
-    {"screen", cmd_screen}, {"?", cmd_help},
+    {"screen", cmd_screen}, {"?", cmd_help}, {"hello", cmd_hello},
 };
 
 /* The command whose name is the first `n` bytes of `word`, or NULL. */

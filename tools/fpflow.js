@@ -9,8 +9,8 @@
 // (probe/FINGERPRINT.md §0, §5, §7.2). Inlined into FLOW_JS at __FP_JS__; makeFingerprint(env) reaches everything
 // outside itself through env, so the page wires it and the harness drives it. The package and the importer arrive as
 // window.BoardFingerprint / window.BoardImport from module scripts, read lazily: a module loads after this script.
-// Pick my board sends nothing to the identify service; Identify my board records the session. Matching always runs here
-// as well. Either way the glass's verdict on the configuration is reported unless the opt-out box is ticked (WEB-30).
+// Pick my board sends nothing to the identify service; Identify my board records the session, and the service alone
+// ranks and orders. Either way the glass's verdict on the configuration is reported unless the opt-out box is ticked (WEB-30).
 
 function makeFingerprint(env) {
   const {$, esc} = env;
@@ -131,24 +131,35 @@ function makeFingerprint(env) {
   }
 
   // --- the gate and the queue (WEB-28): nothing is queued for a board that did not say it runs our firmware ------
+  // `hello` is asked HELLO_TRIES times, HELLO_EVERY apart: a board just flashed or handed over may still be booting.
+  const HELLO_TRIES = 5, HELLO_EVERY = 2500;
   function askHello() {
     F.hello = null;
+    F.helloTries = 0;
     F.gate = new Promise(res => { F.gateDone = res; });
+    sayHello();
+  }
+  function sayHello() {
     env.clearTimeout(F.gateTimer);
-    F.gateTimer = env.setTimeout(() => onHello(null), 2000);
+    if (F.hello) return;
+    if (F.helloTries >= HELLO_TRIES) { if (F.gateDone) F.gateDone(null); return; }
+    F.helloTries++;
+    env.log('[hello ' + F.helloTries + ' of ' + HELLO_TRIES + ']');
+    F.gateTimer = env.setTimeout(sayHello, HELLO_EVERY);
     env.send('hello');
   }
-  // msg null: the board did not know the verb, or did not answer in time.
+  // msg null or another firmware's: nothing yet; a later try or the board's own record may still open the gate. A gate
+  // its record opened takes the build a later hello gives.
   function onHello(msg) {
-    const ok = msg && (msg.fwk === 'probe' || msg.fwk === 'panel');
-    F.hello = ok ? {fwk: msg.fwk, build: HEX16.test(String(msg.build)) ? String(msg.build) : null} : null;
+    if (!msg || (msg.fwk !== 'probe' && msg.fwk !== 'panel') || (F.hello && (F.hello.build || !msg.build))) return;
+    F.hello = {fwk: msg.fwk, build: HEX16.test(String(msg.build)) ? String(msg.build) : null};
     env.clearTimeout(F.gateTimer);
     if (F.gateDone) F.gateDone(F.hello);
   }
   async function gateOpen() {
-    const h = F.gate ? await F.gate : null;
-    if (!h) svcNote('', 'gate.none');
-    return !!h;
+    if (F.gate) await F.gate;
+    if (!F.hello) svcNote('', 'gate.none');
+    return !!F.hello;
   }
 
   // The device's own mac, fwk and build, only in their typed shapes; the package's builder does not carry them yet.
@@ -266,9 +277,7 @@ function makeFingerprint(env) {
     $('fpChoice').innerHTML = (svc ? '<p><button class="btn" id="fpIdentify">' + tx('choice.identify') + '</button></p>' +
         '<details id="fpHow"><summary>' + tx('choice.link') + '</summary><p class="hint">' + tx('choice.how') + '</p></details>'
       : '<p class="hint">' + tx(!env.api ? 'choice.local' : F.healthChecked ? 'choice.down' : 'choice.checking') + '</p>') +
-      '<p><button class="btn ghost" id="fpProbeGo">' + tx('choice.probe') + '</button></p>' +
       '<p id="fpChoiceMsg" class="after" style="display:block"></p>';
-    $('fpProbeGo').onclick = () => { F.identify = null; $('fpChoiceMsg').textContent = t('choice.local.started'); env.startIdentify(); };
     if (svc) $('fpIdentify').onclick = () => identify();
     // The install page's "Detect my board" opens this page with #identify: start where the person pressed, once.
     if (svc && !F.identify && !F.autoStarted && env.hash() === '#identify') { F.autoStarted = true; identify(); }
@@ -329,6 +338,7 @@ function makeFingerprint(env) {
     const p = B().parseRecord(line);
     if (!p.ok) { env.log('[fingerprint refused: ' + p.errors.join(', ') + ']'); return; }
     if (p.record.src === 'panel') F.panelRecord = JSON.parse(line.slice(line.indexOf('{')));   // for a report sent without one
+    onHello({fwk: p.record.src});   // a probe or panel from before `hello` names itself in its record (no build)
     if (!F.active && F.raw) return;
     F.raw = merged(JSON.parse(line.slice(line.indexOf('{'))));
     if (!F.active) return;
@@ -344,12 +354,15 @@ function makeFingerprint(env) {
     if (F.raw) for (const k of ['pins', 'decay', 'i2c', 'temp_dc', 'cpu_mhz']) if (!(k in raw) && k in F.raw) raw[k] = F.raw[k];
     return B().parseRecord(raw).ok ? raw : JSON.parse(JSON.stringify(Object.assign({}, raw, {rst: null, strap: null})));
   }
-  // --- after the fingerprint: the service's candidates, one at a time (WEB-34) ------------------------------------
-  // The page ranks nothing. It carries the step each answer names to the probe (a map trial, `panel <board>`), the
-  // person's verdict and the probe's lines back, and asks again, until a candidate is kept or the person stops.
-  const loop = {n: 0, pending: [], lines: [], step: null, current: null, failures: 0, seen: [], rail: false};
-  const OBSERVATION = {dark: 'screen.black', garbled: 'image.garbled', bgr: 'colour.swapped', no_pixels: 'screen.white'};
-  const BOARD_ID = new RegExp('^[A-Za-z0-9_-]{1,64}$');
+  // --- after the fingerprint: the service's steps, one at a time (WEB-34) ------------------------------------------
+  // The page ranks and orders nothing. Each answer names one `step`: console lines for the probe (scan, rail, lamp), or
+  // a candidate's line to install for the board-settings test (confirm). The page carries it out, posts the probe's
+  // lines and a `sent` line back, and asks again, until a candidate is kept on the glass or the person stops.
+  const loop = {n: 0, pending: [], lines: [], step: null, current: null, failures: 0, seen: [], installed: null, probeGone: false};
+  const PROBE_STEPS = ['scan', 'rail', 'lamp'];
+  // The record that ends each console verb's work; an `err` ends any of them.
+  const STEP_DONE = {i2cscan: 'i2cscan', step: 'step', touchrst: 'touch_reset', expander: 'expander_step', rail: 'rail', lamp: 'lamp', 'lamp map': 'lamp_map'};
+  const REASONS = ['timeout', 'misses', 'digits', 'restarted', 'user'];
   const nameOf = id => boardName(id, env.boards, F.lib);
 
   // Every section the probe can give, in order, then the session opens; matching is the service's alone.
@@ -361,7 +374,7 @@ function makeFingerprint(env) {
     F.active = false;
     F.t.detect1 = now();
     env.status(t('status.read'));
-    report('detect').then(() => { if (F.session) nextCandidate(); else loopDown(); });
+    report('detect').then(sessionOrSaid);
   }
 
   // A console line the probe printed, as the service takes it: parsed, a MAC dropped at any depth, nothing credential-like.
@@ -373,25 +386,31 @@ function makeFingerprint(env) {
     if (!line || typeof line !== 'object' || typeof line.t !== 'string') return;
     loop.lines.push(line);
     if (loop.lines.length > 1200) loop.lines.splice(0, loop.lines.length - 1200);
-    if (!loop.step) return;
-    if (line.t === 'verdict' && 'panel' in line) stepEnded(line.panel);
-    else if (line.t === 'err') stepEnded('err');
+    if (line.t === 'panel') loop.probeGone = true;
+    if (loop.step) stepLine(loop.step, line);
+  }
+  // A probe line during a step: its question opens, its record or an `err` ends the console line in flight.
+  function stepLine(step, line) {
+    if (line.t === 'ask' && line.id === 'lamp.lit' && Number.isInteger(line.seq)) { step.asking = line.seq; renderStep(); return; }
+    const command = step.commands[step.at] || '';
+    const verb = command.startsWith('lamp map') ? 'lamp map' : command.split(' ')[0];
+    if (line.t === 'err' || line.t === STEP_DONE[verb]) { step.at++; step.asking = null; sendNext(); }
   }
 
-  async function nextCandidate() {
+  async function nextCandidate(extra) {
     if (!identifying() || !F.session) return;
     const sent = {probe: loop.lines.splice(0, 600), attempts: loop.pending.splice(0)};
-    $('fpBox').innerHTML = '<p class="fpwait">' + tx('loop.asking') + '</p>';
+    if (!extra) $('fpBox').innerHTML = '<p class="fpwait">' + tx('loop.asking') + '</p>';
     const reply = await call('POST', '/v1/setups/' + encodeURIComponent(F.session.id) + '/candidates',
       compact({client: compact(payload().client), share: true, probe: sent.probe.length ? sent.probe : null,
-               attempts: sent.attempts.length ? sent.attempts : null}), F.session.key, true);
+               attempts: sent.attempts.length ? sent.attempts : null, stay: true}), F.session.key, true);
     if (!reply || reply.rejected) {
       loop.lines.unshift(...sent.probe);
       loop.pending.unshift(...sent.attempts);
-      loopDown(reply ? 'HTTP ' + reply.rejected : null);
+      if (!extra) loopDown(reply ? 'HTTP ' + reply.rejected : null);
       return;
     }
-    renderCandidate(reply);
+    if (!extra) renderCandidate(reply);
   }
 
   function more() {
@@ -406,58 +425,75 @@ function makeFingerprint(env) {
     $('fpImpGo').onclick = () => importNow();
   }
 
+  function heading(candidate, reply) {
+    return '<strong>' + tx('loop.candidate', {n: loop.n, name: nameOf(candidate.board)}) + '</strong> <code>' + esc(candidate.board) + '</code><p>' +
+      esc(candidate.why) + ' <span class="after" style="display:inline">(' + esc(candidate.source) + ')</span></p>' + replyNotes(reply, nameOf, tx);
+  }
+
   function renderCandidate(reply) {
-    const candidate = (reply.candidates || [])[0];
-    loop.rail = !!(reply.next_step && ['power_search', 'reset_search'].includes(reply.next_step.kind));
+    const candidate = (reply.candidates || [])[0], step = reply.step || {kind: 'confirm', line: candidate && candidate.line, why: ''};
     if (!candidate) { $('fpBox').innerHTML = '<div class="notice"><p>' + tx('loop.none') + '</p>' + replyNotes(reply, nameOf, tx) + '</div>' + more(); wireMore(); return; }
-    loop.n++;
+    if (!loop.current || loop.current.line !== candidate.line) loop.n++;
     loop.current = candidate;
+    loop.reply = reply;
     if (!loop.seen.includes(candidate.board)) loop.seen.push(candidate.board);
-    $('fpBox').innerHTML = '<div id="fpLoop" class="notice"><strong>' + tx('loop.candidate', {n: loop.n, name: nameOf(candidate.board)}) +
-      '</strong> <code>' + esc(candidate.board) + '</code><p>' + esc(candidate.why) + ' <span class="after" style="display:inline">(' + esc(candidate.source) +
-      ')</span></p>' + (loop.rail ? '<p class="hint">' + tx('loop.rail') + '</p>' : '') +
-      replyNotes(reply, nameOf, tx) + '<p><button class="btn" id="fpTry">' + tx('loop.try') + '</button> <button class="btn ghost" id="fpNo">' + tx('loop.no') + '</button></p></div>' +
-      more();
+    const probeStep = PROBE_STEPS.includes(step.kind) && Array.isArray(step.commands) && step.commands.length > 0;
+    if (probeStep && !loop.probeGone && F.hello && F.hello.fwk === 'probe') { runStep(step); return; }
+    $('fpBox').innerHTML = '<div id="fpLoop" class="notice">' + heading(candidate, reply) + offer(probeStep, step) + '</div>' + more();
     wireMore();
-    $('fpTry').onclick = () => tryCandidate();
-    $('fpNo').onclick = () => { attempt('cancelled', 'user', []); nextCandidate(); };
+    const line = step.kind === 'confirm' && step.line ? String(step.line) : candidate.line;
+    $('fpUse').onclick = () => { loop.installed = {line}; use(candidate.board, 'accepted', line); };
+    $('fpNo').onclick = () => { attempt('cancelled', 'user', [], candidate.line); nextCandidate(); };
   }
 
-  function attempt(verdict, reason, observations) {
-    loop.pending.push(compact({line: loop.current.line, verdict, reason, observations: observations.length ? observations : null}));
+  // The install, or with a probe step the probe is no longer there for, the install anyway.
+  function offer(probeStep, step) {
+    return '<p class="hint">' + (probeStep ? tx('loop.needs.probe') : esc(step.why || '')) + '</p><p><button class="btn" id="fpUse">' +
+      tx(probeStep ? 'loop.anyway' : 'loop.install') + '</button> <button class="btn ghost" id="fpNo">' + tx('loop.no') + '</button></p>';
   }
 
-  function tryCandidate() {
-    const board = String(loop.current.board);
-    loop.lines.push({t: 'step', kind: 'map-trial', board, n: loop.n});
-    if (!BOARD_ID.test(board)) { attempt('cancelled', null, []); nextCandidate(); return; }
-    loop.step = {board};
+  function attempt(verdict, reason, observations, line) {
+    loop.pending.push(compact({line: line || loop.current.line, verdict, reason, observations: observations.length ? observations : null}));
+  }
+
+  // A probe step: its console lines one at a time, each until its record, an `err`, or its hold and half a minute more.
+  function runStep(step) {
+    loop.step = {kind: step.kind, commands: step.commands.map(String), at: 0, question: step.question || null, why: step.why || '', asking: null};
+    sendNext();
+  }
+  function sendNext() {
+    const step = loop.step;
     env.clearTimeout(loop.timer);
-    loop.timer = env.setTimeout(() => stepEnded('timeout'), 180000);
-    $('fpBox').innerHTML = '<p class="fpwait">' + tx('loop.trying', {name: nameOf(board)}) + '</p>';
-    env.send('panel off');
-    env.send('panel ' + board);
-  }
-
-  // The map trial ended: the person's answer about the screen (the probe's verdict), the probe refusing it, or silence.
-  function stepEnded(verdict) {
-    if (!loop.step) return;
-    env.clearTimeout(loop.timer);
-    loop.step = null;
-    env.send('panel off');
-    if (verdict === 'ok') {
-      attempt('kept', null, []);
-      $('fpBox').innerHTML = '<div class="notice good"><strong>' + tx('loop.kept', {name: nameOf(loop.current.board)}) + '</strong><p>' +
-        '<button class="btn" id="fpUse">' + tx('use.board', {name: nameOf(loop.current.board)}) + '</button> ' +
-        '<button class="btn ghost" id="fpWrong">' + tx('loop.wrong') + '</button></p></div>' + more();
-      wireMore();
-      $('fpUse').onclick = () => use(loop.current.board, 'accepted');
-      $('fpWrong').onclick = () => { loop.pending.pop(); attempt('reverted', 'user', []); nextCandidate(); };
+    if (step.at >= step.commands.length) {
+      loop.step = null;
+      loop.lines.push({t: 'sent', kind: step.kind, commands: step.commands});
+      nextCandidate();
       return;
     }
-    const observed = OBSERVATION[verdict] ? [{kind: OBSERVATION[verdict], value: true, origin: 'user'}] : [];
-    attempt(verdict === 'err' || verdict === 'timeout' ? 'cancelled' : 'reverted', verdict === 'timeout' ? 'timeout' : null, observed);
-    nextCandidate();
+    const command = step.commands[step.at], hold = Number((new RegExp('hold=(\\d+)').exec(command) || [])[1]) || 0;
+    loop.timer = env.setTimeout(() => { if (loop.step === step) { step.at++; sendNext(); } }, hold + 30000);
+    renderStep();
+    env.send(command);
+  }
+  function renderStep() {
+    const step = loop.step, q = step.question;
+    const asking = step.asking !== null && q && Array.isArray(q.options);
+    $('fpBox').innerHTML = '<div id="fpLoop" class="notice">' + heading(loop.current, loop.reply) +
+      '<p class="fpwait">' + tx('loop.step.' + step.kind) + ' ' + esc(step.why) + ' ' + tx('loop.step.at', {at: Math.min(step.at + 1, step.commands.length), n: step.commands.length}) + '</p>' +
+      (asking ? '<p><strong>' + esc(q.text) + '</strong></p><p>' + q.options.map((option, index) =>
+        '<button class="btn' + (index ? ' ghost' : '') + '" id="fpLamp' + index + '">' + esc(option.label) + '</button>').join(' ') + '</p>' : '') +
+      '</div>' + more();
+    wireMore();
+    if (asking) q.options.forEach((option, index) => { $('fpLamp' + index).onclick = () => env.send('@' + step.asking + ' ' + option.value); });
+  }
+
+  // The board-settings test's verdict on an installed candidate (HW-73): kept ends the loop, reverted goes on to the next.
+  function installed(message) {
+    if (!loop.installed || !identifying() || !F.session) return;
+    const line = loop.installed.line, kept = !!message && message.state === 'kept';
+    loop.installed = null;
+    attempt(kept ? 'kept' : 'reverted', kept ? null : REASONS.includes(message && message.reason) ? message.reason : null, [], line);
+    nextCandidate(kept);
   }
 
   // The service did not answer: said, counted, and the other ways stay open; nothing is invented.
@@ -468,7 +504,23 @@ function makeFingerprint(env) {
     wireMore();
     $('fpAgain').onclick = () => (F.session ? nextCandidate() : retrySession());
   }
-  function retrySession() { flush().then(() => { if (F.session) nextCandidate(); else loopDown(); }); }
+  function retrySession() { flush().then(sessionOrSaid); }
+  // The session is open: the loop; the gate stayed shut: said as that, with no request counted as the service's failure.
+  function sessionOrSaid() {
+    if (F.session) nextCandidate();
+    else if (env.api && !F.hello) gateDown();
+    else loopDown();
+  }
+  function gateDown() {
+    $('fpBox').innerHTML = '<div id="fpGateDown" class="notice warn"><strong>' + tx('gate.closed') + '</strong><p><button class="btn" id="fpHelloAgain">' +
+      tx('gate.again') + '</button></p></div>' + more();
+    wireMore();
+    $('fpHelloAgain').onclick = () => {
+      F.starting = null;
+      askHello();
+      F.gate.then(open => (open ? report('detect').then(sessionOrSaid) : gateDown()));
+    };
+  }
   function runProbe() {
     F.choice = {board: null, how: 'none', variant: null};
     mark('flash0');
@@ -536,11 +588,12 @@ function makeFingerprint(env) {
     return Number.isInteger(tp.sda) && Number.isInteger(tp.scl) ? {sda: tp.sda, scl: tp.scl, controller: (tc || {}).controller} : null;
   }
 
-  function use(id, how) {
+  function use(id, how, line) {
     F.choice = {board: id, how, variant: null};
     confEvent();
     mark('flash0');
     const b = env.boards.find(x => x.id === id && (x.status === 'ready' || x.status === 'builtin'));
+    if (b && line && env.useLine) { env.useLine(b, line); return; }
     if (b) { env.use(b); return; }
     $('fpBox').innerHTML = '<p class="hint">' + tx('preselect.none', {name: nameOf(id)}) + '</p>';
     env.runProbe();
@@ -625,6 +678,7 @@ function makeFingerprint(env) {
   function glassSaid(message) {
     env.clearTimeout(F.confirmTimer);
     F.confirm.state = message ? message.state : 'none';
+    installed(message);
     // The report is asked for too: a reverted first install comes back not set up, and lists nothing by itself.
     if (message) env.setTimeout(() => env.send('screen'), 6000);
     if (!message || message.state === 'kept') {

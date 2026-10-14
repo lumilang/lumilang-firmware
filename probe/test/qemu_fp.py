@@ -4,7 +4,9 @@ and all, in probe/test/fp_runs/qemu-<chip>.log, which test_fingerprint.py valida
 line (for its MAC), three `fingerprint pins` rescans and a `fingerprint all`. Built with
 PROBE_QEMU=1 (probe/main/probe_qemu.c); a lab has the toolchain and QEMU, nothing is fetched.
 
-    python3 probe/test/qemu_fp.py [esp32s3|esp32c3] [--no-build]
+    python3 probe/test/qemu_fp.py [esp32s3|esp32c3] [--no-build | --build-only]
+
+--build-only writes /tmp/probe-qemu-<chip>/flash.bin and stops (tools/e2e_identify.py boots it itself).
 
 @req HW-34
 """
@@ -34,9 +36,10 @@ def build():
     fragment.write_text(("CONFIG_SPIRAM_MODE_QUAD=y\n" if CHIP == "esp32s3" else "")
                     + "CONFIG_ESPTOOLPY_FLASHSIZE_4MB=y\n")
     defaults = "sdkconfig.defaults" + (";sdkconfig.defaults.esp32s3" if CHIP == "esp32s3" else "")
+    # Configured by idf.py, built by ninja at four jobs: a lab shares its node's memory.
     sh(f"idf.py -C {PROBE} -B {BUILD_DIRECTORY} -DIDF_TARGET={CHIP} -DSDKCONFIG={BUILD_DIRECTORY}/sdkconfig "
-       f"'-DSDKCONFIG_DEFAULTS={defaults};{fragment}' build "
-       f">{BUILD_DIRECTORY}/build.log 2>&1 || (tail -30 {BUILD_DIRECTORY}/build.log; false)", {"PROBE_QEMU": "1"})
+       f"'-DSDKCONFIG_DEFAULTS={defaults};{fragment}' reconfigure >{BUILD_DIRECTORY}/build.log 2>&1 && "
+       f"ninja -C {BUILD_DIRECTORY} -j4 >>{BUILD_DIRECTORY}/build.log 2>&1 || (tail -30 {BUILD_DIRECTORY}/build.log; false)", {"PROBE_QEMU": "1"})
     sh(f"cd {BUILD_DIRECTORY} && esptool.py --chip {CHIP} merge_bin -o flash.bin @flash_args "
        f"--flash-size 4MB --fill-flash-size 4MB >/dev/null")
 
@@ -64,8 +67,13 @@ class Console:
 
 
 def main():
+    if "-h" in sys.argv or "--help" in sys.argv:
+        print(__doc__.strip())
+        return 0
     if "--no-build" not in sys.argv:
         build()
+    if "--build-only" in sys.argv:
+        return 0
     architecture = "riscv32" if CHIP == "esp32c3" else "xtensa"
     qemu_binaries = sorted(glob.glob(f"/opt/esp/tools/qemu-{architecture}/*/qemu/bin/qemu-system-{architecture}")
                            + glob.glob(os.path.expanduser(f"~/.espressif/tools/qemu-{architecture}/*/qemu/bin/qemu-system-{architecture}")))

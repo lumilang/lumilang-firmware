@@ -32,6 +32,7 @@
 #if SOC_USB_SERIAL_JTAG_SUPPORTED   /* native USB console */
 #include "driver/usb_serial_jtag.h"
 #endif
+#include "esp_app_desc.h"
 #include "freertos/FreeRTOS.h"
 #include "freertos/queue.h"
 #include "freertos/task.h"
@@ -623,6 +624,7 @@ static const char *HELP[] = {
     "expander sda=S scl=C addr=A chip=K pin=N level=L [hold=ms] [pairs=...]   switch one IO expander pin briefly, re-read, put it back; expander [clear] lists or empties the blacklist",
     "touchrst rst=G pair=sda/scl [int=G] [level=0|1]   pulse a touch reset candidate with a GT911's INT strap, then scan the pair",
     "lamp map KEY=VALUE ... | lamp [pins=G:L,...] [white=0|1] [hold=ms]   hold a group, draw white through the staged map, ask if lit, let go",
+    "hello   which firmware and build this is: {\"t\":\"hello\",\"fwk\":\"probe\",...}",
     "rail [gpio [high|low]]   drive each candidate (or one pin) weakly and report which other pins idle differently; rail hold <gpio> [high|low] | rail release",
     "gpio <n> <0|1>    drive a pin, refusing if something else already is",
     "gpio force <n> <l> drive it anyway - you are asserting nothing else does",
@@ -785,6 +787,16 @@ static void c_expander(char *words) { probe_expander_command(words); }   /* @req
 static void c_touchrst(char *words) { probe_touch_reset_command(words); }   /* @req HW-85 */   // namecheck: ok PLAIN's handler shape
 static void console_lamp(char *words) { probe_lamp_command(words); }   /* @req HW-86 */
 
+/* @req HW-52. Which firmware and build answers, for the page's gate (WEB-28). */
+static void console_hello(char *words)
+{
+    (void) words;
+    char build[17], version[64];
+    esp_app_get_elf_sha256(build, sizeof build);
+    probe_emitf("{\"t\":\"hello\",\"fwk\":\"probe\",\"fw\":\"%s\",\"build\":\"%s\"}",
+                jesc(version, sizeof version, esp_app_get_description()->version), build);
+}
+
 /* @req HW-80 */
 static void c_i2cscan(char *words)   // namecheck: ok PLAIN's handler shape
 {
@@ -804,7 +816,7 @@ static const struct {
     {"efuse", c_efuse}, {"boards", c_boards}, {"findtouch", c_findtouch}, {"rescue", c_rescue},
     {"findrst", c_findrst}, {"bus", c_bus}, {"refine", c_refine}, {"fingerprint", c_fingerprint}, {"rail", c_rail},
     {"i2cscan", c_i2cscan}, {"step", c_step}, {"expander", c_expander}, {"touchrst", c_touchrst},
-    {"lamp", console_lamp},
+    {"lamp", console_lamp}, {"hello", console_hello},
 };
 
 static bool plain_command(const char *cmd, char *arg)

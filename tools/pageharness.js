@@ -407,6 +407,8 @@ class ProbeSim {
     this.helloSilent = !!opts.helloSilent;          // swallows `hello` without a word
     this.hello = opts.hello || null;                // answers `hello` with this when set; a firmware from before the gate does not (WEB-28)
     this.rom = opts.rom || null;
+    this.steps = opts.steps || null;                // answers the service's step verbs (WEB-34): (line, sim) => true when taken
+    this.asked = 0;                                 // the `seq` of the last question, as the probe numbers them
     this.sink = null;
     this.sent = [];        // every line the page wrote
     this.emitted = [];     // every line the probe wrote
@@ -473,9 +475,10 @@ class ProbeSim {
     }
   }
 
-  ask(id, q, opts) {
-    this.pending = {id, opts, line: JSON.stringify(
-      {t: 'ask', id, q, ui: 'buttons', opts: opts.map(v => ({v, l: v})), timeout_ms: 120000})};
+  // `then`: what an answer leads to, instead of the guided run's next stage.
+  ask(id, q, opts, then = null) {
+    this.pending = {id, opts, then, line: JSON.stringify(
+      {t: 'ask', id, seq: ++this.asked, q, ui: 'buttons', opts: opts.map(v => ({v, l: v})), timeout_ms: 120000})};
     this.say({t: 'ask', id, msg: 'YOUR TURN - answer with the buttons below'});
     this.emitted.push(this.pending.line);
     if (this.sink) this.sink(this.pending.line);
@@ -505,13 +508,15 @@ class ProbeSim {
     }
     if (this.pending) {
       const p = this.pending;
+      text = this.untagged(text);
       if (!p.opts.includes(text)) {
         this.say({t: 'err', msg: 'not one of the options', id: p.id, got: text});
         return;
       }
       this.pending = null;
       this.say({t: 'answer', id: p.id, value: text});
-      this.next(p.id, text);
+      if (p.then) p.then(text);
+      else this.next(p.id, text);
       return;
     }
     if (text === 'run') { this.phase = 'running'; this.report(); this.stage4(); return; }
@@ -520,12 +525,18 @@ class ProbeSim {
     this.say({t: 'err', msg: 'unknown command', cmd: text});
   }
 
+  // An answer tagged with the open question's number, as the page sends one, without its tag.
+  untagged(text) {
+    const tag = new RegExp('^@(\\d+) ').exec(text);
+    return tag && Number(tag[1]) === this.asked ? text.slice(tag[0].length) : text;
+  }
+
   // The verbs a firmware may or may not know; true when one was answered. `hello` (WEB-28) is answered with `this.hello`,
   // swallowed when `helloSilent`, and an unknown command (the default) before the gate existed.
   verb(text) {
     const section = text.startsWith('fingerprint ') ? text.slice(12) : null;
     if (['silicon', 'pins', 'decay', 'i2c'].includes(section) && this.fp) { this.fingerprint(section); return true; }
-    if (text.startsWith('panel ') && this.fp) return true;   // a map trial: the person's verdict arrives as a line the test says
+    if (this.steps && this.steps(text, this)) return true;
     if (text !== 'hello' || !this.hello) return false;
     if (!this.helloSilent) this.clock.setTimeout(() => this.say(Object.assign({t: 'hello'}, this.hello)), 50);
     return true;
@@ -938,7 +949,8 @@ function loadPage(opts = {}) {
 //   confirmOnGlass(P, v) the glass asks, then gives verdict v (kept by default).
 const API = 'https://api.test';
 const BUILD = '0123456789abcdef';
-const HELLO = {fwk: 'probe', fw: 'a2c4173', build: BUILD};   // what `hello` answers in WEB-28's contract
+// What `hello` answers: the probe's own record (probe/test/vectors/primitives.json, which its backtest holds it to), with a release build.
+const HELLO = (({t, ...fields}) => Object.assign(fields, {build: BUILD}))(JSON.parse(fs.readFileSync(path.join(ROOT, 'probe', 'test', 'vectors', 'primitives.json'), 'utf8')).hello.record);
 const LIBRARY = path.join(ROOT, 'tools', 'testdata', 'bfp-library.json');
 
 const CONSENT = {version: 'photo-consent-1', text: 'I confirm the photo shows only the board.', notice: 'Photos are kept and used to identify boards.'};
@@ -961,12 +973,12 @@ const ROUTES = [
     ? {status: 200, body: {experimental: true, upload: 'upload-1', photos: init.body.getAll('photo').map((file, i) => ({sha256: 'ab'.repeat(31) + '0' + i, w: 64, h: 64}))}}
     : {status: 200, body: {experimental: true, identification: null, url: {url: 'https://shop.example/x', status: o.urlStatus || 'fetched', title: 'Shop title'}}})],
   ['POST', p => p.startsWith('/v1/setups/') && p.endsWith('/upload'), () => ({status: 200, body: {experimental: true, upload: Object.assign({}, UPLOAD, {url: 'https://api.test/u/u2'})}})],
-  ['POST', p => p.endsWith('/candidates'), o => {
-    const list = o.candidates || [{board: 'esp32-4848s040c', line: 'L1', why: 'pins match the bench sample', source: 'verified'}];
-    const c = list[o.served = o.served || 0];
-    o.served++;
-    return {status: 200, body: {experimental: true, candidates: c ? [c] : [], next_step: o.nextStep || null, suggestions: o.suggestions || [],
-      ai: o.ai || 'none', ai_reason: o.aiReason || null}};
+  ['POST', p => p.endsWith('/candidates'), (o, init) => {
+    const candidate = servedCandidate(o, JSON.parse(init.body || '{}'));
+    const step = (o.steps || []).shift() || (candidate ? {kind: 'confirm', board: candidate.board, line: candidate.line, why: 'the board-settings test decides'}
+      : {kind: 'none', why: 'none'});
+    return {status: 200, body: {experimental: true, candidates: candidate ? [candidate] : [], next_step: o.nextStep || null, step,
+      suggestions: o.suggestions || [], ai: o.ai || 'none', ai_reason: o.aiReason || null}};
   }],
   ['POST', p => p.endsWith('/outcome'), () => ({status: 200, body: {state: 'confirmed',
     proof: {url: API + '/s/0123456789abcdefghjkmnpqrs', check: {digits: '47', colours: 'GBR'}}}})],
@@ -987,7 +999,16 @@ const ROUTES = [
 ];
 
 // down: true (nothing answers), 'later' (only the health check does); busy: seconds of 429; deleteFails; refuse (a screen report);
-// candidates: the ordered list /candidates serves one by one (then none); nextStep: its next_step; suggestions, ai, aiReason: its words-only cards and AI verdict;
+// The candidate a /candidates request gets: the next of `options.candidates`, or with `stay` and no attempt the one it got before.
+function servedCandidate(options, body) {
+  const list = options.candidates || [{board: 'esp32-4848s040c', line: BOARDS_FIXTURE.lines['esp32-4848s040c'].setup, why: 'pins match the bench sample', source: 'verified'}];
+  options.served = options.served || 0;
+  if (body.stay && options.served && !(body.attempts || []).length) return list[options.served - 1];
+  return list[options.served++];
+}
+
+// candidates: the ordered list /candidates serves one by one (then none; `stay` without an attempt serves the same again); steps: the
+// `step` each answer names in turn (then confirm the candidate); nextStep: its next_step; suggestions, ai, aiReason: its words-only cards and AI verdict;
 // expires: when the first phone link of a new session runs out.
 function fakeService(opts = {}) {
   return async (url, init) => {
@@ -1032,7 +1053,8 @@ function fakeBoards(options = {}) {
 }
 
 async function fpSession(o = {}) {
-  const P = loadPage(Object.assign({probe: {mode: 'boot-report', fp: o.fp, rom: o.rom, hello: o.hello === undefined ? HELLO : o.hello, helloSilent: o.helloSilent},
+  const P = loadPage(Object.assign({probe: {mode: 'boot-report', fp: o.fp, rom: o.rom, hello: o.hello === undefined ? HELLO : o.hello, helloSilent: o.helloSilent,
+                                            steps: o.steps},
                                     env: Object.assign({BFP_LIBRARY: LIBRARY, DF_SETUP_API: API}, o.env),
                                     service: o.svc === null ? undefined : (o.svc || fakeService())}, o.page || {}));
   await P.ready;
@@ -1080,12 +1102,8 @@ async function confirmOnGlass(page, verdict = {state: 'kept', input: 'touch'}) {
   await page.clock.advance(200);
 }
 
-// The loop's happy path: try the shown candidate, the person says the screen is right, keep it.
+// The loop's happy path: the service's step is the board-settings test of its candidate; install it.
 async function fpAccept(P) {
-  P.click('fpTry');
-  await P.clock.advance(10);
-  P.sim.say({t: 'verdict', panel: 'ok'});
-  await P.clock.advance(10);
   P.click('fpUse');
   await P.clock.advance(10);
 }
@@ -1103,6 +1121,21 @@ async function fpFinish(P) {
   return (P.sim.sent.find(l => l.indexOf('proof ') === 0) || '').split(' ');
 }
 
+// The probe's side of the service's step verbs (WEB-34) for a ProbeSim: each prints its record, `lamp` asks first and
+// `answer` (lit or dark) is the default the person gives; `refuse` names the verbs it refuses with an `err`.
+function probeSteps(refuse = []) {
+  return (text, sim) => {
+    const verb = text.startsWith('lamp map') ? 'lamp map' : text.split(' ')[0], words = text.split(' ');
+    if (refuse.includes(verb)) { sim.say({t: 'err', msg: verb + ' refused'}); return true; }
+    if (verb === 'i2cscan') sim.say({t: 'i2cscan', sda: +words[1], scl: +words[2], outcome: 'ok', confirmed: {}, acked_only: []});
+    else if (verb === 'lamp map') sim.say({t: 'lamp_map', ready: true});
+    else if (verb === 'lamp') sim.ask('lamp.lit', 'Is it lit?', ['lit', 'dark'], value => sim.say({t: 'lamp', asked: '', white: true, answer: value}));
+    else if (['step', 'touchrst', 'expander', 'rail'].includes(verb)) sim.say({t: {step: 'step', touchrst: 'touch_reset', expander: 'expander_step', rail: 'rail'}[verb], group: 'test'});
+    else return false;
+    return true;
+  };
+}
+
 // loadPage, then wait for what the page asks of the board service on load (the list arrives in the next turns).
 async function loadSettled(opts) {
   const P = loadPage(opts);
@@ -1111,4 +1144,4 @@ async function loadSettled(opts) {
   return P;
 }
 
-module.exports = {loadSettled, fakeBoards, BOARDS_FIXTURE, loadPage, ProbeSim, FakePort, makeClock, generatePage, fpSession, fpFinish, fpAccept, confirmOnGlass, API, BUILD, HELLO, CONSENT, SUPPORT};
+module.exports = {loadSettled, fakeBoards, BOARDS_FIXTURE, loadPage, ProbeSim, FakePort, makeClock, generatePage, fpSession, fpFinish, fpAccept, confirmOnGlass, probeSteps, API, BUILD, HELLO, CONSENT, SUPPORT};
