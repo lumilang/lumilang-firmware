@@ -273,13 +273,7 @@ bool pl_measured_loaded(const char *state)
     if (!state) {
         return false;
     }
-    return strcmp(state, "free") != 0 && strcmp(state, "reserved") != 0;
-}
-
-/* @req HW-12 */
-int pl_adc_mv_checked(int mv, int ceil_mv)
-{
-    return (mv < 0 || mv > ceil_mv) ? -1 : mv;
+    return strcmp(state, "free") != 0 && strcmp(state, "reserved") != 0 && strcmp(state, "strap") != 0;
 }
 
 /* @req HW-7 */

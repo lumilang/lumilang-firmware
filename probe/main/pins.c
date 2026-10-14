@@ -62,10 +62,10 @@ bool probe_adc_unit(adc_unit_t unit, adc_oneshot_unit_handle_t *out)
     return ok;
 }
 
-static int hal_read_mv(void *ctx, int gpio)
+static int hal_read_millivolts(void *context, int gpio, bool up, bool down)
 {
-    (void) ctx;
-    return bfp_esp_read_mv(gpio, probe_adc_unit);
+    (void) context;
+    return board_fingerprint_read_millivolts(gpio, up, down, probe_adc_unit);
 }
 
 static bool hal_reserved(void *ctx, int gpio)
@@ -82,7 +82,7 @@ const bfp_hal_t *probe_pin_hal(void)
     if (!hal.read_pull) {
         hal = *bfp_esp_hal();
         hal.reserved = hal_reserved;
-        hal.read_mv = hal_read_mv;
+        hal.read_millivolts = hal_read_millivolts;
     }
     return &hal;
 }
@@ -114,7 +114,8 @@ const char *probe_pin_observe_ex(int gpio, int *out_mv,
     /* Measured and classed by the fingerprint's own observer (board_fp), so the record's pin
      * classes are exactly this function's words. @req HW-34 */
     bfp_reading_t rd;
-    char cls = bfp_observe(probe_pin_hal(), gpio, &rd);
+    bfp_chip_t chip = bfp_esp_chip();
+    char cls = bfp_observe(probe_pin_hal(), chip, gpio, &rd);
     if (out_mv) {
         *out_mv = rd.mv_dn;
     }
@@ -124,6 +125,10 @@ const char *probe_pin_observe_ex(int gpio, int *out_mv,
         out->mv_up = rd.mv_up;
         out->mv_dn = rd.mv_dn;
         out->moved = rd.moved;
+    }
+    /* @req HW-12. A strap kept from a pull is unmeasured, neither free nor unusable. */
+    if (cls == 'N' && (board_fingerprint_pull_hazard(chip, gpio, true) || board_fingerprint_pull_hazard(chip, gpio, false))) {
+        return "strap";
     }
     return probe_pin_word(cls);
 }

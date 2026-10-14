@@ -15,13 +15,10 @@
 #include <stdio.h>
 #include <string.h>
 
-#include "driver/gpio.h"
-#include "driver/i2c_master.h"
 #include "esp_attr.h"
 #include "esp_chip_info.h"
 #include "esp_flash.h"
 #include "esp_mac.h"
-#include "esp_rom_sys.h"
 #include "esp_system.h"
 #include "freertos/FreeRTOS.h"
 #include "freertos/task.h"
@@ -237,196 +234,55 @@ bool probe_pin_is_dangerous(int gpio)
     return pl_pin_reserved(probe_chip_kind(), pkg, gpio);
 }
 
-/* A device interrupted mid-byte holds SDA low and will hold it until it sees
- * enough clocks to finish. Nine of them covers a byte plus the ACK, and a STOP
- * closes it out. Without this, our *own* previous probe run can leave a bus
- * looking permanently empty - which is the most misleading possible result. */
-static bool i2c_unstick(int sda, int scl)
+/* @req HW-80. The name the address table gives an address that answered, or "unlisted". */
+static const char *known_name(uint8_t address)
 {
-    gpio_config_t in = {
-        .pin_bit_mask = (1ULL << sda),
-        .mode = GPIO_MODE_INPUT,
-        .pull_up_en = GPIO_PULLUP_ENABLE,
-    };
-    gpio_config(&in);
-    if (gpio_get_level(sda)) {
-        return false;                       /* not stuck; nothing to do */
+    for (int entry = 0; entry < BOARD_IO_KNOWN_I2C_COUNT; entry++) {
+        if (BOARD_IO_KNOWN_I2C[entry].address == address) {
+            return BOARD_IO_KNOWN_I2C[entry].chip;
+        }
     }
-
-    /* Open-drain only: never drive a line of unknown wiring high. */
-    gpio_set_level(scl, 1);
-    gpio_config_t od = {
-        .pin_bit_mask = (1ULL << scl),
-        .mode = GPIO_MODE_OUTPUT_OD,
-        .pull_up_en = GPIO_PULLUP_ENABLE,
-    };
-    gpio_config(&od);
-    for (int i = 0; i < 9 && !gpio_get_level(sda); i++) {
-        gpio_set_level(scl, 0);
-        esp_rom_delay_us(5);
-        gpio_set_level(scl, 1);
-        esp_rom_delay_us(5);
-    }
-
-    /* STOP: SDA released while SCL is high. */
-    od.pin_bit_mask = (1ULL << sda);
-    gpio_config(&od);
-    gpio_set_level(sda, 0);
-    esp_rom_delay_us(5);
-    gpio_set_level(sda, 1);
-    esp_rom_delay_us(5);
-
-    /* Both lines were open-drain *outputs* just now, so both carry a
-     * reservation that configuring them back to inputs would not return - see
-     * probe_release_one(). This is the first place in a run that drives
-     * anything, which is why "conflict found for GPIO[38]" started at the I2C
-     * sweep and never stopped. */
-    probe_release_one(scl);
-    probe_release_one(sda);
-    gpio_config(&in);
-    bool freed = gpio_get_level(sda);
-    probe_emitf("{\"t\":\"note\",\"msg\":\"SDA was held low - clocked the bus to "
-                "release a device left mid-transaction\",\"sda\":%d,\"scl\":%d,"
-                "\"freed\":%s}", sda, scl, freed ? "true" : "false");
-    return freed;
+    return "unlisted";
 }
 
-int probe_scan_i2c_pins(int sda, int scl)
+/* A touch part's name up to its first space, "GT911", which a driver is selected by; false for any other part. */
+static bool touch_name(const char *name, char *out, size_t size)
 {
-    return probe_scan_i2c_pins_collect(sda, scl, NULL, 0);
+    if (!strstr(name, "capacitive") && !strstr(name, "resistive")) {
+        return false;
+    }
+    size_t length = strcspn(name, " ");
+    snprintf(out, size, "%.*s", (int) (length < size ? length : size - 1), name);
+    return true;
 }
 
-int probe_scan_i2c_pins_collect(int sda, int scl, uint8_t *out, int max)
+/* @req HW-80. Returns the addresses kept, or -1 when refused. */
+int probe_scan_i2c_pair(int sda, int scl)
 {
-    /* The whole reason the first build boot-looped: never drive a pin the
-     * flash is on. */
     if (probe_pin_is_dangerous(sda) || probe_pin_is_dangerous(scl)) {
+        probe_emitf("{\"t\":\"i2cscan\",\"sda\":%d,\"scl\":%d,\"outcome\":\"reserved\"}", sda, scl);
         return -1;
     }
-
-    /* Look at the wires before believing the bus. An idle I2C line reads either
-     * free (no external pull-up) or held_high (the usual 4.7k); anything else
-     * is not a bus. GPIO17 on the 3.5" board is a battery divider parked at
-     * mid-rail, and a line sitting at mid-rail ACKs whatever you ask it. */
-    int mv_a = -1, mv_b = -1;
-    const char *st_a = probe_pin_observe(sda, &mv_a);
-    const char *st_b = probe_pin_observe(scl, &mv_b);
-    bool ok_a = !strcmp(st_a, "free") || !strcmp(st_a, "held_high");
-    bool ok_b = !strcmp(st_b, "free") || !strcmp(st_b, "held_high");
-    if (!ok_a && !strcmp(st_a, "held_low") && i2c_unstick(sda, scl)) {
-        st_a = probe_pin_observe(sda, &mv_a);
-        ok_a = !strcmp(st_a, "free") || !strcmp(st_a, "held_high");
+    probe_i2c_found_t found;
+    probe_i2c_scan(sda, scl, NULL, &found);
+    if (strcmp(found.outcome, "ok")) {
+        return -1;
     }
-    if (!ok_a || !ok_b) {
-        probe_emitf("{\"t\":\"note\",\"msg\":\"not scanned - a line is not idling "
-                    "like a bus\",\"sda\":%d,\"sda_state\":\"%s\",\"sda_mv\":%d,"
-                    "\"scl\":%d,\"scl_state\":\"%s\",\"scl_mv\":%d}",
-                    sda, st_a, mv_a, scl, st_b, mv_b);
-        return 0;
+    char chip[sizeof s_last_chip];
+    bool touch = false;
+    for (int index = 0; index < found.count; index++) {
+        const char *name = known_name(found.address[index]);
+        probe_emitf("{\"t\":\"i2c\",\"sda\":%d,\"scl\":%d,\"addr\":\"0x%02X\",\"likely\":\"%s\",\"confirmed\":true}",
+                    sda, scl, found.address[index], name);
+        touch = touch || touch_name(name, chip, sizeof chip);
     }
-
-    i2c_master_bus_config_t cfg = {
-        .i2c_port = -1,
-        .sda_io_num = sda,
-        .scl_io_num = scl,
-        .clk_source = I2C_CLK_SRC_DEFAULT,
-        .glitch_ignore_cnt = 7,
-        .flags.enable_internal_pullup = true,
-    };
-    i2c_master_bus_handle_t bus;
-    if (i2c_new_master_bus(&cfg, &bus) != ESP_OK) {
-        return -1;                          /* pins not usable on this chip */
-    }
-
-    /* An empty bus NACKs, which is fast and quiet. A bus whose pins are not
-     * an I2C bus at all *times out* - and the 3.5" board taught us that the
-     * first transaction on such a bus can come back as a false ACK. (GPIO17
-     * there is a battery divider sitting near VBAT/2, which drags SDA to a
-     * level the first probe misreads.) So: count timeouts, and never believe
-     * a single ACK - a real device answers every time it is asked. */
-    struct { uint8_t addr; const char *chip; } hits[8];
-    int found = 0, timeouts = 0;
-    for (int k = 0; k < BOARD_IO_KNOWN_I2C_COUNT; k++) {   /* @req HW-64 */
-        esp_err_t r = i2c_master_probe(bus, BOARD_IO_KNOWN_I2C[k].address, 50);
-        if (r == ESP_ERR_TIMEOUT) {
-            timeouts++;
-            continue;
-        }
-        if (r != ESP_OK) {
-            continue;                       /* NACK - nothing at this address */
-        }
-        if (i2c_master_probe(bus, BOARD_IO_KNOWN_I2C[k].address, 50) != ESP_OK) {
-            probe_emitf("{\"t\":\"note\",\"msg\":\"address answered once then "
-                        "did not answer again - treating as a false ACK, not a "
-                        "device\",\"sda\":%d,\"scl\":%d,\"addr\":\"0x%02X\"}",
-                        sda, scl, BOARD_IO_KNOWN_I2C[k].address);
-            continue;
-        }
-        if (found < (int) (sizeof(hits) / sizeof(hits[0]))) {
-            hits[found].addr = BOARD_IO_KNOWN_I2C[k].address;
-            hits[found].chip = BOARD_IO_KNOWN_I2C[k].chip;
-        }
-        found++;
-    }
-
-    /* Only now decide whether to believe any of it. A healthy bus with nothing
-     * on it NACKs quietly; one that times out is not a bus, and a hit on it is
-     * an artefact of whatever else those pins are wired to. Asking twice was
-     * not enough - 17/18 on the 3.5" board ACKs repeatably, because GPIO17 is
-     * a battery divider holding SDA near a level the master reads as low. */
-    if (timeouts) {
-        probe_emitf("{\"t\":\"note\",\"msg\":\"bus did not release - not an I2C "
-                    "bus, so any address that answered on it is discarded\","
-                    "\"sda\":%d,\"scl\":%d,\"timeouts\":%d,\"discarded\":%d}",
-                    sda, scl, timeouts, found);
-        i2c_del_master_bus(bus);
-        return 0;
-    }
-
-    /* Real devices are sparse. A panel carries a touch controller and maybe an
-     * RTC - never most of a lookup table. A line that answers to everything is
-     * answering to nothing, and it does it without a single timeout, so
-     * sparsity has to be checked separately from bus health. */
-    if (found > 2) {
-        probe_emitf("{\"t\":\"note\",\"msg\":\"%d of %d addresses answered - a bus "
-                    "with that many devices does not exist, so the line is stuck "
-                    "rather than populated. All discarded.\",\"sda\":%d,\"scl\":%d}",
-                    found, BOARD_IO_KNOWN_I2C_COUNT, sda, scl);
-        i2c_del_master_bus(bus);
-        return 0;
-    }
-    for (int h = 0; h < found && h < (int) (sizeof(hits) / sizeof(hits[0])); h++) {
-        probe_emitf("{\"t\":\"i2c\",\"sda\":%d,\"scl\":%d,\"addr\":\"0x%02X\","
-                    "\"likely\":\"%s\",\"confirmed\":true}",
-                    sda, scl, hits[h].addr, hits[h].chip);
-        if (out && h < max) {
-            out[h] = hits[h].addr;
-        }
-    }
-    if (found > 0) {
+    /* A touch part's bus wins the slot stages 3 and 7 read; any other answering bus takes it only while it is empty. */
+    if (found.count && (touch || !s_last_chip[0])) {
         s_last_sda = sda;
         s_last_scl = scl;
-        /* The part name up to its first space: "GT911 (capacitive)" travels as
-         * "GT911", which is what a driver is selected by. An RTC is not a
-         * touch controller, so it does not claim the slot. */
-        s_last_chip[0] = '\0';
-        for (int h = 0; h < found && h < (int) (sizeof(hits) / sizeof(hits[0])); h++) {
-            if (strstr(hits[h].chip, "capacitive") == NULL
-                && strstr(hits[h].chip, "resistive") == NULL) {
-                continue;
-            }
-            size_t k = 0;
-            while (hits[h].chip[k] && hits[h].chip[k] != ' '
-                   && k < sizeof(s_last_chip) - 1) {
-                s_last_chip[k] = hits[h].chip[k];
-                k++;
-            }
-            s_last_chip[k] = '\0';
-            break;
-        }
+        snprintf(s_last_chip, sizeof s_last_chip, "%s", touch ? chip : "");
     }
-    i2c_del_master_bus(bus);
-    return found;
+    return found.count;
 }
 
 int probe_i2c_candidates(int (*out)[2], int most)
@@ -441,13 +297,20 @@ int probe_i2c_candidates(int (*out)[2], int most)
 
 int probe_scan_i2c(void)
 {
-    int found = 0;
-    for (size_t p = 0; p < sizeof(I2C_CANDIDATES) / sizeof(I2C_CANDIDATES[0]); p++) {
-        int n = probe_scan_i2c_pins(I2C_CANDIDATES[p].sda, I2C_CANDIDATES[p].scl);
-        if (n > 0) {
-            found += n;
-        }
+    if (probe_panel_is_up() || probe_safe_mode()) {
+        probe_emitf("{\"t\":\"note\",\"msg\":\"no I2C sweep while a panel is driven or in safe mode\"}");
+        return 0;
     }
+    int found = 0, scanned = 0, refused = 0, answering = 0;
+    for (size_t p = 0; p < sizeof(I2C_CANDIDATES) / sizeof(I2C_CANDIDATES[0]); p++) {
+        int kept = probe_scan_i2c_pair(I2C_CANDIDATES[p].sda, I2C_CANDIDATES[p].scl);
+        scanned += kept >= 0;
+        refused += kept < 0;
+        answering += kept > 0;
+        found += kept > 0 ? kept : 0;
+    }
+    probe_emitf("{\"t\":\"i2c_sweep\",\"scanned\":%d,\"refused\":%d,\"answering\":%d,\"addresses\":%d}",
+                scanned, refused, answering, found);
     return found;
 }
 

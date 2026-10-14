@@ -1,13 +1,11 @@
 /* @req HW-34
- * `fingerprint [silicon|pins|decay|i2c|all|collect [order=down]]`: one record v2 line (probe/FINGERPRINT.md §1).
- * silicon is step 1 alone; pins adds the inventory; decay (the quick sweep, ~0.3 s) and i2c add theirs on top of
- * pins. collect is for the library: pins, the full sweep (~7 s) in the record and the quick one on the same boot
- * beside it, both as fpscan lines. The slow sections stay in every later record of the session, so a
- * page following the stop rule (pins, then decay, then i2c) always holds the whole record. */
+ * `fingerprint [silicon|pins|decay|i2c [pairs=S/C,...]|all|collect [order=down]]`: one record v3 line (FINGERPRINT.md
+ * §1). pins adds the inventory; decay (the quick sweep, ~0.3 s) and i2c (the pairs given, else the board files' and the
+ * corpus's) add theirs on top. collect puts the full sweep (~7 s) in the record and runs the quick one beside it, both as
+ * fpscan lines. The slow sections stay in every later record of the session. */
+#include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
-
-#include "driver/i2c_master.h"
 
 #include "bfp_esp.h"
 #include "board_io.h"
@@ -85,48 +83,22 @@ static void collect_decay(bfp_record_t *r, bool full, bool down)
     run_sweep(r, !have_full, true, down, sid);
 }
 
-/* An I2C device's ID register (§1.4), where a part we know answered. */
-static void read_id(int sda, int scl, uint8_t addr, char out[8])
-{
-    out[0] = '\0';
-    const board_io_chip_id_t *id = board_io_chip_id_for(addr);   /* @req HW-64 */
-    if (!id) {
-        return;
-    }
-    i2c_master_bus_config_t bc = {.i2c_port = -1, .sda_io_num = sda, .scl_io_num = scl,
-                                  .clk_source = I2C_CLK_SRC_DEFAULT, .glitch_ignore_cnt = 7,
-                                  .flags.enable_internal_pullup = true};
-    i2c_master_bus_handle_t bus;
-    if (i2c_new_master_bus(&bc, &bus) != ESP_OK) {
-        return;
-    }
-    i2c_device_config_t dc = {.dev_addr_length = I2C_ADDR_BIT_LEN_7, .device_address = addr,
-                              .scl_speed_hz = 100000};
-    i2c_master_dev_handle_t dev;
-    uint8_t answer[4] = {0};
-    if (i2c_master_bus_add_device(bus, &dc, &dev) == ESP_OK) {
-        if (i2c_master_transmit_receive(dev, id->register_bytes, id->register_length, answer, id->length, 100)
-            == ESP_OK) {
-            board_io_chip_id_format(id, answer, out);
-        }
-        i2c_master_bus_rm_device(dev);
-    }
-    i2c_del_master_bus(bus);
-    probe_release_one(scl);
-    probe_release_one(sda);
-}
-
 typedef struct {
     int sda, scl;
 } pair_t;
+
+/* The idle gate: free or held high, or a strap read high under the one pull it allows. */
+static bool idles_high(const bfp_pin_t *pin)
+{
+    return pin->cls == 'F' || pin->cls == 'H' || (pin->cls == 'N' && pin->up == 1);
+}
 
 static bool usable_pair(const bfp_record_t *r, int sda, int scl)
 {
     if (sda < 0 || scl < 0 || sda == scl || sda >= BFP_GPIO_LIMIT || scl >= BFP_GPIO_LIMIT) {
         return false;
     }
-    char a = r->pins[sda].cls, b = r->pins[scl].cls;   /* the idle gate: free or held high */
-    return (a == 'F' || a == 'H') && (b == 'F' || b == 'H');
+    return idles_high(&r->pins[sda]) && idles_high(&r->pins[scl]);
 }
 
 #define PAIRS_LIMIT 32   /* the boot scan lists 19 */
@@ -143,44 +115,75 @@ static int candidate_pairs(const bfp_record_t *record, pair_t *out, int most)
     return usable;
 }
 
-/* One pair: its entry with ID registers read where a known part answered; false if unusable. */
-static bool scan_pair(bfp_record_t *r, pair_t p, bool *answered)
+/* @req HW-80 */
+static bool scan_pair(bfp_record_t *record, pair_t pair, bool *answered)
 {
-    uint8_t addr[BFP_I2C_ADDRS];
-    char id[BFP_I2C_ADDRS][8];
-    int got = probe_scan_i2c_pins_collect(p.sda, p.scl, addr, BFP_I2C_ADDRS);
-    if (got < 0) {
+    *answered = false;
+    if (probe_pin_is_dangerous(pair.sda) || probe_pin_is_dangerous(pair.scl) || pair.sda == pair.scl) {
+        probe_emitf("{\"t\":\"i2cscan\",\"sda\":%d,\"scl\":%d,\"outcome\":\"reserved\"}", pair.sda, pair.scl);
         return false;
     }
-    got = got > BFP_I2C_ADDRS ? BFP_I2C_ADDRS : got;
-    for (int i = 0; i < got; i++) {
-        read_id(p.sda, p.scl, addr[i], id[i]);
+    probe_i2c_found_t found;
+    probe_i2c_scan(pair.sda, pair.scl, NULL, &found);
+    if (strcmp(found.outcome, "ok")) {
+        return false;
     }
-    *answered = got > 0;
-    return got == 0 || bfp_add_i2c(r, p.sda, p.scl, addr, (const char (*)[8]) id, got, false);
+    int kept = found.count > BFP_I2C_ADDRS ? BFP_I2C_ADDRS : found.count;
+    *answered = kept > 0;
+    return kept == 0
+           || bfp_add_i2c(record, pair.sda, pair.scl, found.address, (const char (*)[8]) found.identity, kept, false);
 }
 
-/* Step 4, gated (§1.4): pairs that answered go in first, empty ones fill the room left. */
-static void collect_i2c(bfp_record_t *r)
+/* `pairs=S/C,S/C,...`, at most BFP_I2C_MAX; 0 without the word, -1 when it is malformed. */
+static int given_pairs(const char *what, pair_t *out)
+{
+    const char *at = what ? strstr(what, "pairs=") : NULL;
+    char list[96];
+    size_t length = at ? strcspn(at + 6, " ") : 0;
+    if (!at || length >= sizeof list) {
+        return at ? -1 : 0;
+    }
+    snprintf(list, sizeof list, "%.*s", (int) length, at + 6);
+    int count = 0;
+    for (char *token = strtok(list, ","); token; token = strtok(NULL, ",")) {
+        int sda, scl;
+        char tail;
+        if (count >= BFP_I2C_MAX || sscanf(token, "%d/%d%c", &sda, &scl, &tail) != 2 || sda < 0 || scl < 0
+            || sda >= BFP_GPIO_LIMIT || scl >= BFP_GPIO_LIMIT) {
+            return -1;
+        }
+        out[count++] = (pair_t) {sda, scl};
+    }
+    return count ? count : -1;
+}
+
+static void collect_i2c(bfp_record_t *record, const char *what)
 {
     if (probe_panel_is_up() || probe_safe_mode()) {
         probe_emitf("{\"t\":\"note\",\"msg\":\"fingerprint: no I2C scan while a panel is "
                     "driven or in safe mode\"}");
         return;
     }
-    pair_t pair[PAIRS_LIMIT], empty[PAIRS_LIMIT];
-    int n = candidate_pairs(r, pair, PAIRS_LIMIT), n_empty = 0, dropped = 0;
-    r->have_i2c = true;
-    for (int k = 0; k < n; k++) {
+    pair_t pair[PAIRS_LIMIT + BFP_I2C_MAX], empty[PAIRS_LIMIT + BFP_I2C_MAX];
+    int count = given_pairs(what, pair), n_empty = 0, dropped = 0;
+    if (count < 0) {
+        probe_emitf("{\"t\":\"err\",\"msg\":\"usage: fingerprint i2c pairs=S/C,S/C (at most %d)\"}", BFP_I2C_MAX);
+        return;
+    }
+    if (count == 0) {
+        count = candidate_pairs(record, pair, PAIRS_LIMIT);
+    }
+    record->have_i2c = true;
+    for (int index = 0; index < count; index++) {
         bool answered = false;
-        if (!scan_pair(r, pair[k], &answered)) {
+        if (!scan_pair(record, pair[index], &answered)) {
             dropped += answered;
         } else if (!answered) {
-            empty[n_empty++] = pair[k];
+            empty[n_empty++] = pair[index];
         }
     }
-    for (int k = 0; k < n_empty; k++) {
-        dropped += !bfp_add_i2c(r, empty[k].sda, empty[k].scl, NULL, NULL, 0, false);
+    for (int index = 0; index < n_empty; index++) {
+        dropped += !bfp_add_i2c(record, empty[index].sda, empty[index].scl, NULL, NULL, 0, false);
     }
     if (dropped) {
         probe_emitf("{\"t\":\"note\",\"msg\":\"fingerprint: %d scanned I2C pairs left out, "
@@ -197,7 +200,7 @@ static bool level_of(const char *what, lumip_level_t *out)
     }
     for (int i = 0; i <= LUMIP_COLLECT; i++) {
         size_t n = strlen(NAME[i]);
-        if (!strncmp(what, NAME[i], n) && (!what[n] || (i == LUMIP_COLLECT && what[n] == ' '))) {
+        if (!strncmp(what, NAME[i], n) && (!what[n] || ((i == LUMIP_COLLECT || i == LUMIP_I2C) && what[n] == ' '))) {
             *out = (lumip_level_t) i;
             return true;
         }
@@ -214,27 +217,28 @@ static void copy_decay(bfp_record_t *to, const bfp_record_t *from)
 }
 
 /* This session's decay and i2c: collected now when asked for, else carried from earlier. */
-static void session_sections(bfp_record_t *r, lumip_level_t lv, bool down)
+static void session_sections(bfp_record_t *record, lumip_level_t level, const char *what)
 {
-    if (lv == LUMIP_DECAY || lv == LUMIP_ALL || lv == LUMIP_COLLECT) {
-        collect_decay(r, lv == LUMIP_COLLECT, down);
+    bool down = what && strstr(what, "order=down");
+    if (level == LUMIP_DECAY || level == LUMIP_ALL || level == LUMIP_COLLECT) {
+        collect_decay(record, level == LUMIP_COLLECT, down);
     }
-    if (r->have_decay) {
-        copy_decay(s_session, r);
+    if (record->have_decay) {
+        copy_decay(s_session, record);
     } else {   /* not asked for, or refused (a panel is driven): the session's own, if any */
-        copy_decay(r, s_session);
+        copy_decay(record, s_session);
     }
-    if (lv == LUMIP_I2C || lv == LUMIP_ALL) {
-        collect_i2c(r);
+    if (level == LUMIP_I2C || level == LUMIP_ALL) {
+        collect_i2c(record, level == LUMIP_I2C ? what : NULL);
     }
-    if (r->have_i2c) {
-        memcpy(s_session->i2c, r->i2c, sizeof(r->i2c));
-        s_session->n_i2c = r->n_i2c;
+    if (record->have_i2c) {
+        memcpy(s_session->i2c, record->i2c, sizeof(record->i2c));
+        s_session->n_i2c = record->n_i2c;
         s_session->have_i2c = true;
     } else {
-        memcpy(r->i2c, s_session->i2c, sizeof(r->i2c));
-        r->n_i2c = s_session->n_i2c;
-        r->have_i2c = s_session->have_i2c;
+        memcpy(record->i2c, s_session->i2c, sizeof(record->i2c));
+        record->n_i2c = s_session->n_i2c;
+        record->have_i2c = s_session->have_i2c;
     }
 }
 
@@ -263,7 +267,7 @@ void probe_fingerprint(const char *what)
 {
     lumip_level_t lv;
     if (!level_of(what, &lv)) {
-        probe_emitf("{\"t\":\"err\",\"msg\":\"usage: fingerprint [silicon|pins|decay|i2c|all|collect [order=down]]\"}");
+        probe_emitf("{\"t\":\"err\",\"msg\":\"usage: fingerprint [silicon|pins|decay|i2c [pairs=S/C,...]|all|collect [order=down]]\"}");
         return;
     }
     bfp_record_t *r = malloc(sizeof(*r));
@@ -279,7 +283,7 @@ void probe_fingerprint(const char *what)
         r->con_usj = probe_console_usj_input_seen();
         if (lv >= LUMIP_PINS) {
             bfp_collect_pins(r, probe_pin_hal(), 0, probe_panel_is_up());
-            session_sections(r, lv, what && strstr(what, "order=down"));
+            session_sections(r, lv, what);
         }
         emit_record(r, line);
     } else {

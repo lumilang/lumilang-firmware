@@ -59,8 +59,6 @@ void bfp_esp_silicon(bfp_record_t *r, const char *src)
     r->psram_src = CHIPS[s_chip].src;
 }
 
-static bool s_last_up;
-
 static int level_of(int g, bool up)
 {
     if (g % 9 == 4) {
@@ -73,14 +71,19 @@ static int host_read_pull(void *ctx, int g, bool up, bool *moved)
 {
     (void) ctx;
     (void) moved;
-    s_last_up = up;
     return level_of(g, up);
 }
 
-static int host_read_mv(void *ctx, int g)
+static int host_read_millivolts(void *context, int gpio, bool up, bool down)
 {
-    (void) ctx;
-    return g % 17 == 5 ? 1650 : level_of(g, s_last_up) * 3300;
+    (void) context;
+    return gpio % 17 == 5 || (up && down) ? 1650 : level_of(gpio, up) * 3139;
+}
+
+static const char *host_adc_scheme(void *context, int unit)
+{
+    (void) context;
+    return unit == 0 ? "curve_fitting" : NULL;
 }
 
 static void host_release(void *ctx, int g)
@@ -89,7 +92,8 @@ static void host_release(void *ctx, int g)
     (void) g;
 }
 
-static const bfp_hal_t HAL = {.read_pull = host_read_pull, .read_mv = host_read_mv, .release = host_release};
+static const bfp_hal_t HAL = {.read_pull = host_read_pull, .read_millivolts = host_read_millivolts, .release = host_release,
+                              .adc_scheme = host_adc_scheme};
 
 const bfp_hal_t *host_hal(void)
 {

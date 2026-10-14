@@ -123,6 +123,8 @@ ssdp  # UPnP discovery protocol name
 aht  # sensor family prefix (AHT20), a part name
 # --- units and symbols ---
 ms  # milliseconds
+ohms  # the SI unit of resistance, a whole word
+attenuation  # an English word: the ADC's input attenuation
 mbps  # megabits per second, a lane rate in every MIPI-DSI datasheet
 us  # microseconds
 ns  # nanoseconds

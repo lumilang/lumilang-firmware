@@ -295,6 +295,14 @@ without PSRAM and 800 ms with it, so 75 ms or 200 ms. Both come from the
 build's own config, and the `begin` header states the ceilings the run
 actually used.
 
+A pulled phase parks the pin under the opposite pull, reads the pad's pull
+register once, and starts with one store that clears that pull bit and sets
+the other; the input is then polled from IRAM (a dedicated-GPIO input on the
+S3, C3 and P4, `GPIO_IN` on the classic ESP32). Until 2026-10-14 the phase
+began with a whole `gpio_config()`, 3300-5100 cycles that every pin's reading
+contained. The `begin` header states `input` and `poll_cyc`, the cycles 64
+polls take with nothing flipped (HW-12).
+
 **Why `order` exists.** The sweep runs in pin order, so pin number and
 measurement position are the same axis and a result that follows one cannot
 be told from a result that follows the other. Reversing the order separates
@@ -1075,12 +1083,16 @@ remain are the ones with no instrument on the other side.
   re-read under both pulls, released, re-read; which pin is an enable is the
   server's call from the corpus, since passive readings do not single it out.
 - **An I2C scan believes nothing once.** `i2cscan` (HW-80) uses only the
-  internal pull-ups, refuses a line that idles low or clamped below 2.3 V,
+  internal pull-ups, refuses a line that idles low or clamped below 2.3 V
+  (with `low`: `clamp` for both lines low or a partial level, `stuck` for
+  SDA alone),
   clocks no faster than five rise times allow, and keeps an address only
   when it answers three times; a stuck-low SDA acknowledges every address.
   A slow line costs time: about 0.2 s at 10 kHz, about 1.7 s at the 1 kHz
   floor (a 150 us rise). That is accepted (2026-10-13): a scan that is right
-  once beats a fast one that has to be repeated.
+  once beats a fast one that has to be repeated. Stage 2 scans every candidate
+  pair this way and ends with an `i2c_sweep` count; `touch=1` first asks for a
+  finger on the glass, which wakes a controller that sleeps untouched.
 - **A held supply goes with the result.** The hand-off writes the held rail
   and the shown map's power enable as `pwr=` (HW-83), so the panel holds them
   from boot instead of coming up on dead glass.

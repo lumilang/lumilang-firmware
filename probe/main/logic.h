@@ -201,18 +201,6 @@ bool pl_native_usb_relaxed(pl_chip_t chip, bool uart0_input_seen, int gpio);
 /* True when a measured state means something is holding or damping the pin. */
 bool pl_measured_loaded(const char *state);
 
-/* ---- an ADC reading the probe is allowed to believe ---------------------
- * @req HW-12
- *
- * A calibrated conversion can come back above the supply: the scheme is
- * fitted inside the converter's characterised range, and an internal pull
- * parks a pin well past it. A pad cannot exceed its own rail, so such a
- * number is not a measurement. `ceil_mv` is the part's maximum supply, not
- * its nominal one. Returns the reading, or -1 - which is what "not measured"
- * is everywhere else in this firmware, and stays here.
- */
-int pl_adc_mv_checked(int mv, int ceil_mv);
-
 /* True when a map carries enough to actually drive the panel.
  *
  * This replaces a cruder test that counted distinct pins in the seven signal

@@ -31,10 +31,12 @@ static int read_pull(void *ctx, int g, bool up, bool *moved)
     return up ? 1 : 0;
 }
 
-static int read_mv(void *ctx, int g)
+static int read_millivolts(void *context, int gpio, bool up, bool down)
 {
-    (void) ctx;
-    touch(g);
+    (void) context;
+    (void) up;
+    (void) down;
+    touch(gpio);
     return -1;
 }
 
@@ -78,7 +80,7 @@ static bfp_chip_t chip_of(const char *s)
 
 int main(void)
 {
-    static const bfp_hal_t HAL = {.read_pull = read_pull, .read_mv = read_mv, .release = release};
+    static const bfp_hal_t HAL = {.read_pull = read_pull, .read_millivolts = read_millivolts, .release = release};
     char line[1024], chip[16];
     while (fgets(line, sizeof(line), stdin)) {
         line[strcspn(line, "\n")] = '\0';

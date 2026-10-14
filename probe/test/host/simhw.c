@@ -98,7 +98,7 @@ esp_err_t gpio_config(const gpio_config_t *cfg)
                      : (cfg->mode == GPIO_MODE_OUTPUT_OD
                         || cfg->mode == GPIO_MODE_INPUT_OUTPUT_OD) ? GM_OD : GM_INPUT;
         g_gpio.mode[g] = mode;
-        g_gpio.pull[g] = cfg->pull_up_en ? GP_UP : cfg->pull_down_en ? GP_DOWN : GP_NONE;
+        g_gpio.pull[g] = (cfg->pull_up_en ? GP_UP : GP_NONE) | (cfg->pull_down_en ? GP_DOWN : GP_NONE);
         if (mode != GM_INPUT) {
             g_gpio.reserved[g] = true;     /* IDF 6.1: any output mode reserves */
             world_note_drive(g, g_gpio.out[g], false);
@@ -137,6 +137,22 @@ esp_err_t gpio_reset_pin(int gpio)
     world_gpio_written(gpio);
     return ESP_OK;
 }
+
+/* One pull bit, the other left as it is: the read path puts back the pulls a channel configuration took off. */
+static esp_err_t pull_bit(int gpio, int bit, bool on)
+{
+    if (gpio < 0 || gpio > 48) {
+        return ESP_ERR_INVALID_ARG;
+    }
+    g_gpio.pull[gpio] = on ? g_gpio.pull[gpio] | bit : g_gpio.pull[gpio] & ~bit;
+    world_gpio_written(gpio);
+    return ESP_OK;
+}
+
+esp_err_t gpio_pullup_en(int gpio) { return pull_bit(gpio, GP_UP, true); }   // namecheck: ok ESP-IDF's name
+esp_err_t gpio_pullup_dis(int gpio) { return pull_bit(gpio, GP_UP, false); }   // namecheck: ok ESP-IDF's name
+esp_err_t gpio_pulldown_en(int gpio) { return pull_bit(gpio, GP_DOWN, true); }   // namecheck: ok ESP-IDF's name
+esp_err_t gpio_pulldown_dis(int gpio) { return pull_bit(gpio, GP_DOWN, false); }   // namecheck: ok ESP-IDF's name
 
 esp_err_t gpio_set_drive_capability(int gpio, gpio_drive_cap_t cap)
 {
@@ -183,10 +199,35 @@ esp_err_t adc_oneshot_io_to_channel(int gpio, adc_unit_t *unit, adc_channel_t *c
     return ESP_OK;
 }
 
+/* gpio_config_as_analog(), as IDF does it: both pulls off. */
 esp_err_t adc_oneshot_config_channel(adc_oneshot_unit_handle_t h, adc_channel_t ch,
                                      const adc_oneshot_chan_cfg_t *c)
 {
-    (void) h; (void) ch; (void) c;
+    (void) h; (void) c;
+    g_gpio.pull[ch] = GP_NONE;
+    world_gpio_written(ch);
+    return ESP_OK;
+}
+
+static int s_calibration_dummy;
+
+esp_err_t adc_cali_create_scheme_curve_fitting(const adc_cali_curve_fitting_config_t *config, adc_cali_handle_t *out)   // namecheck: ok ESP-IDF's name
+{
+    (void) config;
+    *out = (adc_cali_handle_t) &s_calibration_dummy;
+    return ESP_OK;
+}
+
+esp_err_t adc_cali_delete_scheme_curve_fitting(adc_cali_handle_t handle)   // namecheck: ok ESP-IDF's name
+{
+    (void) handle;
+    return ESP_OK;
+}
+
+esp_err_t adc_cali_raw_to_voltage(adc_cali_handle_t handle, int raw, int *millivolts)   // namecheck: ok ESP-IDF's name
+{
+    (void) handle;
+    *millivolts = raw * 3100 / 4095;
     return ESP_OK;
 }
 
@@ -197,7 +238,7 @@ esp_err_t adc_oneshot_read(adc_oneshot_unit_handle_t h, adc_channel_t ch, int *r
     if (mv < 0) {
         return ESP_FAIL;
     }
-    /* pins.c turns raw back with raw * 3100 / 4095; round up so it lands on mv */
+    /* adc_cali_raw_to_voltage() turns raw back with raw * 3100 / 4095; round up so it lands on mv */
     *raw = (mv * 4095 + 3099) / 3100;
     return ESP_OK;
 }
@@ -908,11 +949,18 @@ esp_err_t esp_lcd_touch_get_data(esp_lcd_touch_handle_t t,
 
 /* pinchar.c times pins on the CPU cycle counter, so it is replaced here and says so in every transcript. */
 #include "probe.h"
+#include "bfp_esp.h"
 
+bfp_chip_t bfp_esp_chip(void)   // namecheck: ok board_fp's declared name
+{
+    return T.chip == PL_CHIP_ESP32 ? BFP_ESP32 : T.chip == PL_CHIP_P4 ? BFP_ESP32P4
+         : T.chip == PL_CHIP_C3 ? BFP_ESP32C3 : BFP_ESP32S3;
+}
+
+/* The firmware's rule, so a host run refuses the pulls a board would. */
 const char *pinchar_pull_hazard(int gpio, bool pull_down)
 {
-    (void) gpio; (void) pull_down;
-    return NULL;
+    return board_fingerprint_pull_hazard(bfp_esp_chip(), gpio, pull_down) ? "a boot strap" : NULL;
 }
 
 void probe_pins_characterise(int only_gpio, const probe_board_t *board)

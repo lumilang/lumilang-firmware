@@ -551,7 +551,7 @@ static const char *HELP[] = {
     "i2c               scan every safe candidate pin pair",
     "i2c <sda> <scl>   scan one named bus",
     "step pins=G:L,... [hold=ms] [pairs=sda/scl,...] [control=G]   drive a group, re-read every pin, scan the pairs, let go, compare with the control pin",
-    "i2cscan <sda> <scl>   one pair on the internal pull-ups: lines measured, clock from their rise, every address asked three times, identities read",
+    "i2cscan <sda> <scl> [touch=1] [int=G]   one pair on the internal pull-ups: lines measured, clock from their rise, every address asked three times, identities read; touch=1 asks for a finger first, int=G counts that pin's edges meanwhile",
     "expander sda=S scl=C addr=A chip=K pin=N level=L [hold=ms] [pairs=...]   switch one IO expander pin briefly, re-read, put it back; expander [clear] lists or empties the blacklist",
     "touchrst rst=G pair=sda/scl [int=G] [level=0|1]   pulse a touch reset candidate with a GT911's INT strap, then scan the pair",
     "lamp map KEY=VALUE ... | lamp [pins=G:L,...] [white=0|1] [hold=ms]   hold a group, draw white through the staged map, ask if lit, let go",
@@ -565,7 +565,7 @@ static const char *HELP[] = {
     "observe [pin]     measure what is holding a pin, or sweep them all",
     "charac [pin]      characterise pins: stiffness, impedance class, capacitance",
     "decay [cap_us] [n] [pin=N] [order=up|down] [pullcap=us]   time every pin charging through a pull and decaying through none",
-    "fingerprint [silicon|pins|decay|i2c|all|collect [order=down]]   one {t:fp} record line (probe/FINGERPRINT.md); decay (quick) and i2c stay in it for the session; collect = full + quick decay, ~8 s",
+    "fingerprint [silicon|pins|decay|i2c [pairs=S/C,...]|all|collect [order=down]]   one {t:fp} record line (probe/FINGERPRINT.md); decay (quick) and i2c stay in it for the session; i2c scans the pairs given, else the board files'; collect = full + quick decay, ~8 s",
     "findint [seconds] find the touch INT line by what moves under a finger",
     NULL,
 };
@@ -716,15 +716,7 @@ static void console_hello(char *words)
 }
 
 /* @req HW-80 */
-static void c_i2cscan(char *words)   // namecheck: ok PLAIN's handler shape
-{
-    int sda = -1, scl = -1;
-    if (!next_int(&words, &sda) || !next_int(&words, &scl)) {
-        probe_emitf("{\"t\":\"err\",\"msg\":\"usage: i2cscan <sda> <scl>\"}");
-        return;
-    }
-    probe_i2c_scan_pair(sda, scl);
-}
+static void c_i2cscan(char *words) { probe_i2c_scan_command(words); }   // namecheck: ok PLAIN's handler shape
 
 static const struct {
     const char *name;
@@ -780,14 +772,7 @@ void probe_console_dispatch(const char *line, probe_sink_fn reply)
         int sda, scl;
         char *p = arg;
         if (next_int(&p, &sda) && next_int(&p, &scl)) {
-            int n = probe_scan_i2c_pins(sda, scl);
-            if (n < 0) {
-                probe_emitf("{\"t\":\"err\",\"msg\":\"pins unusable on this chip\","
-                            "\"sda\":%d,\"scl\":%d}", sda, scl);
-            } else if (n == 0) {
-                probe_emitf("{\"t\":\"note\",\"msg\":\"nothing answered\","
-                            "\"sda\":%d,\"scl\":%d}", sda, scl);
-            }
+            probe_scan_i2c_pair(sda, scl);   /* its i2cscan record says what answered or why not */
         } else if (probe_scan_i2c() == 0) {
             probe_emitf("{\"t\":\"note\",\"msg\":\"nothing answered on any safe "
                         "candidate pair\"}");

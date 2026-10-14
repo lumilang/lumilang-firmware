@@ -1,7 +1,7 @@
 /* @req HW-34 @req HW-37
  * The record's portable half: which pins a chip has and keeps, how one pin is classed, the
  * decay classes, and the serialiser. probe/FINGERPRINT.md §1 is the contract; a field added
- * here is record v2. */
+ * here is record v3. */
 #include "board_fp.h"
 
 #include <ctype.h>
@@ -116,36 +116,85 @@ bool bfp_mv_says_analog(int mv_dn, int mv_up)
     return (mv_dn >= 700 && mv_dn <= 2400) || (mv_up >= 400 && mv_up < BFP_DIVIDER_CEIL_MV);
 }
 
-char bfp_observe(const bfp_hal_t *hal, int gpio, bfp_reading_t *out)
+/* @req HW-12 */
+int board_fingerprint_rail_checked(int millivolts)
+{
+    return millivolts < 0 || millivolts > BOARD_FINGERPRINT_CEILING_MILLIVOLTS ? -1 : millivolts;
+}
+
+/* @req HW-12 */
+bool board_fingerprint_pull_hazard(bfp_chip_t chip, int gpio, bool pull_down)
+{
+    /* Each strap's level for a normal flash boot; -1 floats at reset, so either pull changes it. */
+    static const struct {
+        bfp_chip_t chip;
+        int8_t     gpio, boot_level;
+    } straps[] = {
+        {BFP_ESP32, 0, 1}, {BFP_ESP32, 2, 0}, {BFP_ESP32, 5, 1}, {BFP_ESP32, 12, 0}, {BFP_ESP32, 15, 1},
+        {BFP_ESP32S2, 0, 1}, {BFP_ESP32S2, 45, 0}, {BFP_ESP32S2, 46, 0},
+        {BFP_ESP32S3, 0, 1}, {BFP_ESP32S3, 3, -1}, {BFP_ESP32S3, 45, 0}, {BFP_ESP32S3, 46, 0},
+        {BFP_ESP32C3, 2, 1}, {BFP_ESP32C3, 8, 1}, {BFP_ESP32C3, 9, 1},
+        {BFP_ESP32P4, 34, -1}, {BFP_ESP32P4, 35, 1}, {BFP_ESP32P4, 36, -1}, {BFP_ESP32P4, 37, -1}, {BFP_ESP32P4, 38, -1},
+    };
+    bool chip_known = false;
+    for (size_t row = 0; row < sizeof straps / sizeof straps[0]; row++) {
+        chip_known = chip_known || straps[row].chip == chip;
+        if (straps[row].chip == chip && straps[row].gpio == gpio) {
+            return straps[row].boot_level < 0 || straps[row].boot_level == (pull_down ? 1 : 0);
+        }
+    }
+    return !chip_known;
+}
+
+/* @req HW-12 */
+board_fingerprint_ohms_t board_fingerprint_external_pull_ohms(int millivolts, int top_millivolts, bool pulled_up)
+{
+    board_fingerprint_ohms_t none = {-1, -1, -1};
+    if (millivolts < BOARD_FINGERPRINT_RAIL_MARGIN_MILLIVOLTS || millivolts > top_millivolts - BOARD_FINGERPRINT_RAIL_MARGIN_MILLIVOLTS) {
+        return none;
+    }
+    /* Under the pull-up the external resistor is the divider's lower leg; under the pull-down, its upper one. */
+    int64_t lower = pulled_up ? millivolts : top_millivolts - millivolts;
+    int64_t upper = pulled_up ? top_millivolts - millivolts : millivolts;
+    return (board_fingerprint_ohms_t) {
+        .ohms = (int) ((BOARD_FINGERPRINT_PULL_OHMS * lower + upper / 2) / upper),
+        .low = (int) ((BOARD_FINGERPRINT_PULL_OHMS_LOW * lower + upper / 2) / upper),
+        .high = (int) ((BOARD_FINGERPRINT_PULL_OHMS_HIGH * lower + upper / 2) / upper),
+    };
+}
+
+char bfp_observe(const bfp_hal_t *hal, bfp_chip_t chip, int gpio, bfp_reading_t *out)   // namecheck: ok the component's existing prefix
 {
     /* Both pulls, not one: a 10k bus pull-up and a divider overlap under one pull, and a
      * divider is tied to both rails so neither internal pull can win against it. */
     bool moved = false;
-    int pu = hal->read_pull(hal->ctx, gpio, true, &moved);
-    int mv_pu = hal->read_mv(hal->ctx, gpio);
-    int pd = hal->read_pull(hal->ctx, gpio, false, &moved);
-    int mv_pd = hal->read_mv(hal->ctx, gpio);
+    bool up_safe = !board_fingerprint_pull_hazard(chip, gpio, false);
+    bool down_safe = !board_fingerprint_pull_hazard(chip, gpio, true);
+    int level_up = up_safe ? hal->read_pull(hal->ctx, gpio, true, &moved) : -1;
+    int millivolts_up = up_safe ? hal->read_millivolts(hal->ctx, gpio, true, false) : -1;
+    int level_down = down_safe ? hal->read_pull(hal->ctx, gpio, false, &moved) : -1;
+    int millivolts_down = down_safe ? hal->read_millivolts(hal->ctx, gpio, false, true) : -1;
     hal->release(hal->ctx, gpio);
     if (out) {
-        *out = (bfp_reading_t) {.digital_up = pu, .digital_dn = pd, .mv_up = mv_pu,
-                                .mv_dn = mv_pd, .moved = moved};
+        *out = (bfp_reading_t) {.digital_up = level_up, .digital_dn = level_down, .mv_up = millivolts_up,
+                                .mv_dn = millivolts_down, .moved = moved};
     }
-    if (pu < 0 || pd < 0) {
+    if (level_up < 0 || level_down < 0) {
         return 'N';
     }
     if (moved) {
         return 'X';   /* something drives it: outranks every other class */
     }
-    if (pu == 0 && pd == 0) {
+    if (level_up == 0 && level_down == 0) {
         return 'L';
     }
-    if (bfp_mv_says_analog(mv_pd, mv_pu)) {
+    if (bfp_mv_says_analog(millivolts_down, millivolts_up)) {
         return 'A';
     }
-    if (pu == 1 && pd == 0) {
+    if (level_up == 1 && level_down == 0) {
         return 'F';
     }
-    return pu == 1 ? 'H' : 'U';
+    return level_up == 1 ? 'H' : 'U';
 }
 
 void bfp_record_init(bfp_record_t *r, const char *src, bfp_chip_t chip, unsigned pkg)
@@ -156,17 +205,60 @@ void bfp_record_init(bfp_record_t *r, const char *src, bfp_chip_t chip, unsigned
     r->pkg = pkg;
     r->blk = r->strap = r->rst = BFP_NULL;
     r->decay_scan.temp_dc = BFP_TEMP_NONE;
+    r->decay_scan.poll_cycles = r->decay_scan.floor_cycles = -1;
+    r->adc.reference_gpio = r->adc.pull_held = -1;
     r->flash_mfr = r->flash_dev = r->psram_vid = BFP_NULL;
     r->psram_src = "none";
 }
 
-static int8_t hundreds(int mv)
+static int16_t millivolts16(int millivolts)
 {
-    if (mv < 0) {
-        return -1;
+    return (int16_t) (millivolts < 0 ? -1 : millivolts > INT16_MAX ? INT16_MAX : millivolts);
+}
+
+/* Hazard: both pulls on a strap put it mid-rail if a reset lands, so either direction's hazard skips them. */
+static void read_operating_points(const bfp_record_t *record, const bfp_hal_t *hal, int gpio, const bfp_reading_t *reading,
+                                  bfp_pin_t *pin)
+{
+    bool up_safe = !board_fingerprint_pull_hazard(record->chip, gpio, false);
+    bool down_safe = !board_fingerprint_pull_hazard(record->chip, gpio, true);
+    bool both_safe = up_safe && down_safe;
+    int first[3] = {reading->mv_up, reading->mv_dn, both_safe ? hal->read_millivolts(hal->ctx, gpio, true, true) : -1};
+    int again[3] = {up_safe ? hal->read_millivolts(hal->ctx, gpio, true, false) : -1,
+                    down_safe ? hal->read_millivolts(hal->ctx, gpio, false, true) : -1,
+                    both_safe ? hal->read_millivolts(hal->ctx, gpio, true, true) : -1};
+    hal->release(hal->ctx, gpio);
+    int spread = -1;
+    for (int point = 0; point < 3; point++) {
+        int gap = first[point] > again[point] ? first[point] - again[point] : again[point] - first[point];
+        spread = first[point] >= 0 && again[point] >= 0 && gap > spread ? gap : spread;
     }
-    int h = (mv + 50) / 100;
-    return (int8_t) (h > 31 ? 31 : h);
+    pin->millivolts_up = millivolts16(first[0]);
+    pin->millivolts_down = millivolts16(first[1]);
+    pin->millivolts_both = millivolts16(first[2]);
+    pin->millivolts_spread = millivolts16(spread);
+}
+
+static void adc_reference(bfp_record_t *record, const bfp_hal_t *hal)
+{
+    board_fingerprint_adc_t *adc = &record->adc;
+    *adc = (board_fingerprint_adc_t) {.reference_gpio = -1, .pull_held = -1, .reference_up = -1, .reference_down = -1,
+                                      .reference_both = -1};
+    for (int unit = 0; unit < 2; unit++) {
+        adc->scheme[unit] = hal->adc_scheme ? hal->adc_scheme(hal->ctx, unit) : NULL;
+    }
+    for (int gpio = 0; gpio < BFP_GPIO_LIMIT; gpio++) {
+        const bfp_pin_t *pin = &record->pins[gpio];
+        if (pin->cls == 'F' && pin->millivolts_up >= 0 && pin->millivolts_down >= 0) {
+            adc->reference_gpio = (int8_t) gpio;
+            adc->reference_up = pin->millivolts_up;
+            adc->reference_down = pin->millivolts_down;
+            adc->reference_both = pin->millivolts_both;
+            adc->pull_held = pin->millivolts_up >= BOARD_FINGERPRINT_HIGH_MILLIVOLTS
+                             && pin->millivolts_down <= BOARD_FINGERPRINT_LOW_MILLIVOLTS;
+            return;
+        }
+    }
 }
 
 void bfp_collect_pins(bfp_record_t *r, const bfp_hal_t *hal, uint64_t owned, bool busy)
@@ -174,7 +266,8 @@ void bfp_collect_pins(bfp_record_t *r, const bfp_hal_t *hal, uint64_t owned, boo
     r->have_pins = true;
     for (int g = 0; g < BFP_GPIO_LIMIT; g++) {
         bfp_pin_t *p = &r->pins[g];
-        *p = (bfp_pin_t) {.cls = 0, .up = -1, .dn = -1, .mvu = -1, .mvd = -1};
+        *p = (bfp_pin_t) {.cls = 0, .up = -1, .dn = -1, .millivolts_up = -1, .millivolts_down = -1,
+                          .millivolts_both = -1, .millivolts_spread = -1};
         if (!bfp_gpio_exists(r->chip, r->pkg, g)) {
             continue;
         }
@@ -186,13 +279,15 @@ void bfp_collect_pins(bfp_record_t *r, const bfp_hal_t *hal, uint64_t owned, boo
             p->cls = 'B';
         } else {
             bfp_reading_t rd;
-            p->cls = bfp_observe(hal, g, &rd);
+            p->cls = bfp_observe(hal, r->chip, g, &rd);
             p->up = (int8_t) (rd.digital_up < 0 ? -1 : rd.digital_up);
             p->dn = (int8_t) (rd.digital_dn < 0 ? -1 : rd.digital_dn);
-            p->mvu = hundreds(rd.mv_up);
-            p->mvd = hundreds(rd.mv_dn);
+            if (rd.mv_up >= 0 || rd.mv_dn >= 0) {
+                read_operating_points(r, hal, g, &rd, p);
+            }
         }
     }
+    adc_reference(r, hal);
 }
 
 static uint64_t s_claimed;
@@ -209,13 +304,6 @@ uint64_t bfp_claimed(void)
     return s_claimed;
 }
 
-/* S3 pads below 22 and above 25 sit in two regions of the die whose pulled rise differs
- * (pin_decay_replay.py's retraction); each pin is judged against its own region. */
-static int pad_group(bfp_chip_t chip, int gpio)
-{
-    return chip == BFP_ESP32S3 && gpio >= 26;
-}
-
 static int cmp_i32(const void *a, const void *b)
 {
     int32_t x = *(const int32_t *) a, y = *(const int32_t *) b;
@@ -230,14 +318,14 @@ static char crossing(int32_t us, bool quick)
     return us < 0 ? 'n' : us < 1000 ? 'u' : 'm';
 }
 
-/* The pulled-rise median of one pad group, over the pins that rose and were not declined. */
-static int32_t group_median(const bfp_record_t *r, const bfp_decay_obs_t *obs, int n, int grp)
+/* The pulled-rise median over the pins that rose and were not declined. */
+static int32_t rise_median(const bfp_decay_obs_t *observations, int count)
 {
     int32_t v[BFP_GPIO_LIMIT];
     int k = 0;
-    for (int i = 0; i < n && k < BFP_GPIO_LIMIT; i++) {
-        if (!obs[i].declined && obs[i].rise_pu >= 0 && pad_group(r->chip, obs[i].gpio) == grp) {
-            v[k++] = obs[i].rise_pu;
+    for (int index = 0; index < count && k < BFP_GPIO_LIMIT; index++) {
+        if (!observations[index].declined && observations[index].rise_pu >= 0) {
+            v[k++] = observations[index].rise_pu;
         }
     }
     if (!k) {
@@ -270,21 +358,25 @@ bool bfp_decay_classes(bfp_record_t *r, const bfp_decay_obs_t *obs, int n, const
     if (measured < BFP_DECAY_MIN_PINS || !r->decay_obs) {
         return false;
     }
-    int32_t median[2] = {group_median(r, obs, n, 0), group_median(r, obs, n, 1)};
+    int32_t median = rise_median(obs, n), floor_cycles = -1;
     memset(r->decay, 0, sizeof(r->decay));
     for (int i = 0; i < n; i++) {
         const bfp_decay_obs_t *o = &obs[i];
         if (o->gpio < 0 || o->gpio >= BFP_GPIO_LIMIT) {
             continue;
         }
+        if (!o->declined && o->rise_pu >= 0 && (floor_cycles < 0 || o->rise_pu < floor_cycles)) {
+            floor_cycles = o->rise_pu;
+        }
         char *c = r->decay[o->gpio];
-        c[0] = pull_class(o, median[pad_group(r->chip, o->gpio)]);
+        c[0] = pull_class(o, median);
         c[1] = o->declined ? 'n' : crossing(o->fall_us, scan->quick);
         c[2] = o->declined ? 'n' : crossing(o->rise_us, scan->quick);
         c[3] = '\0';
         r->decay_obs[o->gpio] = *o;
     }
     r->decay_scan = *scan;
+    r->decay_scan.floor_cycles = floor_cycles;
     r->have_decay = true;
     return true;
 }
@@ -377,6 +469,16 @@ static void put_str(out_t *o, const char *s)
     put(o, "\"");
 }
 
+/* A cell or count that is a code or unread prints as `-` when the grammar allows it, else as the number. */
+static void put_optional(out_t *o, int v)
+{
+    if (v < 0) {
+        put(o, "-");
+    } else {
+        put(o, "%d", v);
+    }
+}
+
 static void put_pins(out_t *o, const bfp_record_t *r)
 {
     bool first = true;
@@ -387,14 +489,47 @@ static void put_pins(out_t *o, const bfp_record_t *r)
         }
         put(o, "%s%d=%c%c%c", first ? "" : " ", g, p->cls,
             p->up < 0 ? '-' : '0' + p->up, p->dn < 0 ? '-' : '0' + p->dn);
-        if (p->mvu >= 0 || p->mvd >= 0) {
-            char a[8] = "-", b[8] = "-";
-            if (p->mvu >= 0) snprintf(a, sizeof(a), "%d", p->mvu);
-            if (p->mvd >= 0) snprintf(b, sizeof(b), "%d", p->mvd);
-            put(o, ":%s,%s", a, b);
+        if (p->millivolts_up >= 0 || p->millivolts_down >= 0) {
+            put(o, ":");
+            put_optional(o, p->millivolts_up);
+            put(o, ",");
+            put_optional(o, p->millivolts_down);
+            put(o, ",");
+            put_optional(o, p->millivolts_both);
+            if (p->millivolts_spread >= 0) {
+                put(o, "~%d", p->millivolts_spread);
+            }
         }
         first = false;
     }
+}
+
+static void put_nullable(out_t *out, const char *key, int value)
+{
+    put_int(out, key, value < 0 ? BFP_NULL : value);
+}
+
+static void put_adc(out_t *out, const board_fingerprint_adc_t *adc)
+{
+    put(out, ",\"adc\":{\"path\":%d,\"scheme\":[", BOARD_FINGERPRINT_ADC_PATH);
+    for (int unit = 0; unit < 2; unit++) {
+        put(out, "%s", unit ? "," : "");
+        if (adc->scheme[unit]) {
+            put_str(out, adc->scheme[unit]);
+        } else {
+            put(out, "null");
+        }
+    }
+    put(out, "],\"atten\":%d,\"settle_us\":%d,\"n\":%d,\"pull_held\":%s", BOARD_FINGERPRINT_ADC_ATTENUATION_DECIBELS,
+        BOARD_FINGERPRINT_ADC_SETTLE_US, BOARD_FINGERPRINT_ADC_SAMPLES,
+        adc->pull_held < 0 ? "null" : adc->pull_held ? "true" : "false");
+    if (adc->reference_gpio < 0) {
+        put(out, ",\"ref\":null}");
+        return;
+    }
+    put(out, ",\"ref\":{\"pin\":%d,\"up\":%d,\"dn\":%d", adc->reference_gpio, adc->reference_up, adc->reference_down);
+    put_nullable(out, "both", adc->reference_both);
+    put(out, "}}");
 }
 
 int bfp_format_pins(const bfp_record_t *r, char *out, size_t n)
@@ -409,7 +544,7 @@ int bfp_format_pins(const bfp_record_t *r, char *out, size_t n)
 
 static void put_silicon(out_t *o, const bfp_record_t *r)
 {
-    put(o, "{\"t\":\"fp\",\"v\":2,\"src\":");
+    put(o, "{\"t\":\"fp\",\"v\":3,\"src\":");
     put_str(o, r->src);
     put(o, ",\"fw\":");
     put_str(o, r->fw);
@@ -452,16 +587,6 @@ static void put_psram_con(out_t *o, const bfp_record_t *r)
     put(o, ",\"con\":{\"u0\":%s,\"usj\":%s}", r->con_u0 ? "true" : "false", r->con_usj ? "true" : "false");
 }
 
-/* A cell or count that is a code or unread prints as `-` when the grammar allows it, else as the number. */
-static void put_optional(out_t *o, int v)
-{
-    if (v < 0) {
-        put(o, "-");
-    } else {
-        put(o, "%d", v);
-    }
-}
-
 static void put_decay_pin(out_t *o, const bfp_record_t *r, int gpio)
 {
     const bfp_decay_obs_t *p = &r->decay_obs[gpio];
@@ -493,6 +618,15 @@ static void put_decay(out_t *o, const bfp_record_t *r)
     if (s->id > 0) {
         put(o, ",\"scan\":%d", s->id);
     }
+    put(o, ",\"method\":\"reg\",\"input\":");
+    if (s->input) {
+        put_str(o, s->input);
+    } else {
+        put(o, "null");
+    }
+    put(o, ",\"polls\":%d", BOARD_FINGERPRINT_POLLS);
+    put_nullable(o, "poll_cyc", (int) s->poll_cycles);
+    put_nullable(o, "floor_cyc", (int) s->floor_cycles);
     put(o, ",\"pins\":\"");
     bool first = true;
     for (int g = 0; g < BFP_GPIO_LIMIT; g++) {
@@ -538,6 +672,7 @@ int bfp_format(const bfp_record_t *r, char *out, size_t n)
         put(&o, ",\"pins\":\"");
         put_pins(&o, r);
         put(&o, "\"");
+        put_adc(&o, &r->adc);
     }
     if (r->have_decay) {
         put_decay(&o, r);

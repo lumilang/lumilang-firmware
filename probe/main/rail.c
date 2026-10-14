@@ -28,7 +28,7 @@ static unsigned long long s_driven;   /* never pulled while they are the pins un
 static bool watched(int gpio)
 {
     return gpio > 0 && !(s_driven >> gpio & 1ULL) && !probe_pin_is_dangerous(gpio)
-           && !pl_pin_boot_strap(probe_chip_kind(), gpio);
+           && !pinchar_pull_hazard(gpio, true) && !pinchar_pull_hazard(gpio, false);
 }
 
 static void pull_all(bool up)

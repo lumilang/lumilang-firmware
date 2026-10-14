@@ -215,8 +215,7 @@ board_io_range_t board_io_gt911_range(const uint8_t stored[4], int x_max, int y_
     return *range_x == x_max && *range_y == y_max ? BOARD_IO_RANGE_SAME : BOARD_IO_RANGE_SCALE;
 }
 
-/* Touch controllers used on cheap ESP32 panels, by I2C address. Finding one
- * pins down half the board in a single scan. */
+/* @req HW-64 @req HW-80. Labels for a scan's answers, never a verdict: 0x40, 0x48 and 0x68 are many parts. */
 const board_io_known_i2c_t BOARD_IO_KNOWN_I2C[] = {
     {0x38, "FT6236/FT5x06 (capacitive)"},
     {0x5D, "GT911 (capacitive)"},
@@ -232,6 +231,12 @@ const board_io_known_i2c_t BOARD_IO_KNOWN_I2C[] = {
     {0x48, "TSC2007 (resistive controller)"},
     {0x51, "PCF8563 (RTC)"},
     {0x68, "DS3231/RTC"},
+    {0x18, "ES8311 (codec)"},
+    {0x24, "TT21100 (capacitive)"},
+    {0x34, "AXP2101/AXP192 (PMU)"},
+    {0x20, "PCA/TCA expander"}, {0x21, "PCA/TCA expander"}, {0x22, "PCA/TCA expander"}, {0x23, "PCA/TCA expander"},
+    {0x25, "PCA/TCA expander"}, {0x26, "PCA/TCA expander"}, {0x27, "PCA/TCA expander"},
+    {0x58, "AW9523 expander"}, {0x59, "AW9523 expander"}, {0x5B, "AW9523 expander"},
 };
 const int BOARD_IO_KNOWN_I2C_COUNT = (int) (sizeof BOARD_IO_KNOWN_I2C / sizeof BOARD_IO_KNOWN_I2C[0]);
 
@@ -240,6 +245,8 @@ static const board_io_chip_id_t CHIP_IDS[] = {
     {0x14, {0x81, 0x40}, 2, 4, true},
     {0x38, {0xA8}, 1, 1, false},         /* FT6x36 vendor id */
     {0x15, {0xA7}, 1, 1, false},         /* CST816 chip id */
+    {0x34, {0x03}, 1, 1, false},         /* AXP2101 0x4A, AXP192 0x03: IC type */
+    {0x18, {0xFD}, 1, 1, false},         /* ES8311 chip id 1, 0x83 */
 };
 
 const board_io_chip_id_t *board_io_chip_id_for(uint8_t address)

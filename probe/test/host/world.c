@@ -271,13 +271,16 @@ int world_pad_mv(int g)
     if (g_gpio.mode[g] != GM_INPUT || i2cbus_level(g) == 0) {
         return world_pad_level(g) ? 3100 : 0;
     }
+    if (g_gpio.pull[g] == GP_NONE) {
+        return 2159;   /* a floating pad sharing charge with the sampling capacitor (the TTGO T4's reading) */
+    }
     int dn, up;
     role_mv(role_now(g), &dn, &up);
-    int v = (g_gpio.pull[g] == GP_UP) ? up : dn;
-    if (v < 0) {
-        v = input_level(g) ? 3100 : 0;
+    int millivolts = g_gpio.pull[g] == GP_BOTH ? (up < 0 || dn < 0 ? -1 : (up + dn) / 2) : g_gpio.pull[g] == GP_UP ? up : dn;
+    if (millivolts < 0) {
+        millivolts = input_level(g) ? 3100 : 0;
     }
-    return v;
+    return millivolts;
 }
 
 /* ---- safety: contention, and driving before consent ---------------------- */

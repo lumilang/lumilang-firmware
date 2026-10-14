@@ -1,5 +1,5 @@
 /* @req HW-34 @req HW-37
- * A board's fingerprint record v2 (probe/FINGERPRINT.md §1), shared by probe/ and panel/.
+ * A board's fingerprint record v3 (probe/FINGERPRINT.md §1), shared by probe/ and panel/.
  * This header and bfp_core.c are portable C: no ESP-IDF header, so a host test drives them.
  * bfp_esp.c reads the silicon and is the only part that touches a pin. */
 #pragma once
@@ -44,6 +44,35 @@ bool bfp_line_looks_typed(const char *line);
 /* Parked mid-rail by a divider: reads as a logic level and is not one. */
 bool bfp_mv_says_analog(int mv_dn, int mv_up);
 
+/* A change to how a millivolt is read is a new BOARD_FINGERPRINT_ADC_PATH (HW-12). */
+#define BOARD_FINGERPRINT_ADC_PATH       1
+#define BOARD_FINGERPRINT_ADC_ATTENUATION_DECIBELS   12
+#define BOARD_FINGERPRINT_ADC_SETTLE_US  500    /* 11 time constants of 1 nF behind the 45k pull */
+#define BOARD_FINGERPRINT_ADC_SAMPLES    16
+/* No supply these parts run on reaches it: a conversion above it is not a pad voltage. */
+#define BOARD_FINGERPRINT_CEILING_MILLIVOLTS 3600
+/* A calibrated reading, or -1 when it was never taken or is above every rail. */
+int board_fingerprint_rail_checked(int millivolts);
+/* A pull's level as the input buffer's thresholds see it, 3/4 and 1/4 of a nominal 3.3 V. */
+#define BOARD_FINGERPRINT_HIGH_MILLIVOLTS 2475
+#define BOARD_FINGERPRINT_LOW_MILLIVOLTS  825
+
+/* The internal pull is a datasheet typical: the range is its tolerance, never a measurement. */
+#define BOARD_FINGERPRINT_PULL_OHMS       45000
+#define BOARD_FINGERPRINT_PULL_OHMS_LOW   30000
+#define BOARD_FINGERPRINT_PULL_OHMS_HIGH  80000
+#define BOARD_FINGERPRINT_RAIL_MARGIN_MILLIVOLTS  30
+
+typedef struct {
+    int ohms, low, high;   /* at the nominal pull and at its two ends; -1 no answer */
+} board_fingerprint_ohms_t;
+
+/* @req HW-12. Twinned in the board-fingerprint package: change both and vectors/external_pull.json. */
+board_fingerprint_ohms_t board_fingerprint_external_pull_ohms(int millivolts, int top_millivolts, bool pulled_up);
+
+/* Hazard: this pull held across a reset sets a strap against its boot level; a chip without a table refuses all. */
+bool board_fingerprint_pull_hazard(bfp_chip_t chip, int gpio, bool pull_down);
+
 typedef struct {
     int  digital_up, digital_dn;   /* the level under each pull; -1 not read */
     int  mv_up, mv_dn;             /* ADC under each pull; -1 no channel or no reading */
@@ -56,14 +85,16 @@ typedef struct {
     void *ctx;
     bool (*reserved)(void *ctx, int gpio);   /* NULL: bfp_pin_reserved(); the probe's relaxes 19/20 */
     int  (*read_pull)(void *ctx, int gpio, bool up, bool *moved);  /* -1: unusable */
-    int  (*read_mv)(void *ctx, int gpio);                          /* -1: no ADC reading */
+    int  (*read_millivolts)(void *context, int gpio, bool up, bool down);   /* under these pulls; -1: no ADC reading */
     void (*release)(void *ctx, int gpio);                          /* plain input, no pull */
+    const char *(*adc_scheme)(void *context, int unit);            /* NULL member, or NULL: no calibration opened */
 } bfp_hal_t;
 
 /* Measures one pin through `hal` (pull-up, ADC, pull-down, ADC, release) and returns its class:
  * 'F' free 'H' held_high 'L' held_low 'A' analog 'X' active 'U' unstable, 'N' no reading.
+ * A pull board_fingerprint_pull_hazard() refuses is not applied: that half reads -1 and the pin 'N'.
  * Exactly the probe's probe_pin_observe_ex() verdicts, because that function calls this. */
-char bfp_observe(const bfp_hal_t *hal, int gpio, bfp_reading_t *out);
+char bfp_observe(const bfp_hal_t *hal, bfp_chip_t chip, int gpio, bfp_reading_t *out);   // namecheck: ok the component's existing prefix
 
 /* ---- the record ------------------------------------------------------- */
 
@@ -82,19 +113,33 @@ typedef struct {
 } bfp_decay_obs_t;
 
 /* The sweep that ran, as the record states it. */
+#define BOARD_FINGERPRINT_POLLS 64   /* polls the sweep times with no flip, for the poll period */
+
 typedef struct {
     bool    quick;
     bool    descending;
     int     cap_us, pull_cap_us, watch_us, trials;
     int     temp_dc;             /* when the sweep began; BFP_TEMP_NONE no sensor */
     int     id;                  /* the fpscan lines' sid; 0 none */
+    const char *input;           /* how the pulled phases read the pad: "dedic" or "gpio_in" */
+    int32_t poll_cycles;         /* BOARD_FINGERPRINT_POLLS polls with no flip, cycles; -1 unread */
+    int32_t floor_cycles;        /* the least pulled rise of the sweep; -1 none crossed */
 } bfp_decay_scan_t;
 
 typedef struct {
-    char   cls;                  /* 0: not on this chip; else F H L A X U O R B N */
-    int8_t up, dn;               /* 0/1, -1 not read */
-    int8_t mvu, mvd;             /* hundreds of mV 0..31, -1 none */
+    char    cls;                 /* 0: not on this chip; else F H L A X U O R B N */
+    int8_t  up, dn;              /* 0/1, -1 not read */
+    int16_t millivolts_up, millivolts_down, millivolts_both;   /* -1 none */
+    int16_t millivolts_spread;   /* the largest disagreement of two repeats; -1 none */
 } bfp_pin_t;
+
+/* How the pins' millivolts were read: the record's `adc` block. */
+typedef struct {
+    const char *scheme[2];       /* per ADC unit; NULL no calibration opened */
+    int8_t  reference_gpio;      /* the first free pin with readings under both pulls; -1 none */
+    int8_t  pull_held;           /* its readings sit beyond both thresholds: 1, 0, -1 no reference */
+    int16_t reference_up, reference_down, reference_both;
+} board_fingerprint_adc_t;
 
 typedef struct {
     int8_t  sda, scl;
@@ -123,6 +168,7 @@ typedef struct {
     bfp_decay_scan_t decay_scan;             /* the sweep that wrote decay */
     bfp_decay_obs_t *decay_obs;              /* raw values by GPIO, the caller's storage; valid where decay[gpio][0] is set */
     bfp_pin_t   pins[BFP_GPIO_LIMIT];
+    board_fingerprint_adc_t adc;             /* with have_pins */
     char        decay[BFP_GPIO_LIMIT][4];   /* pull fall rise, "" not measured */
     int         n_i2c;
     bfp_i2c_t   i2c[BFP_I2C_MAX];
@@ -141,15 +187,15 @@ void     bfp_claim(int gpio);
 uint64_t bfp_claimed(void);
 
 /* Step 3's classes from the decay sweep's per-pin outcome (§1.3): the sweep written to decay is the one passed, its raw values
- * go to decay_obs. The classes are u/n against BFP_DECAY_CAP_US for the quick sweep, u/m/n for the full one. Fewer than
- * BFP_DECAY_MIN_PINS measured pins write nothing and return false. */
+ * go to decay_obs and its least pulled rise to the floor. The classes are u/n against BFP_DECAY_CAP_US for the quick sweep,
+ * u/m/n for the full one. Fewer than BFP_DECAY_MIN_PINS measured pins write nothing and return false. */
 bool bfp_decay_classes(bfp_record_t *r, const bfp_decay_obs_t *obs, int n, const bfp_decay_scan_t *scan);
 
 /* One I2C pair's entry; false when the record already holds BFP_I2C_MAX. */
 bool bfp_add_i2c(bfp_record_t *r, int sda, int scl, const uint8_t *addr, const char (*id)[8],
                  int n, bool from_driver);
 
-/* The record as one JSON line (no newline), `{"t":"fp","v":2,...}`. Returns its length, or -1
+/* The record as one JSON line (no newline), `{"t":"fp","v":3,...}`. Returns its length, or -1
  * when it would not fit min(n - 1, BFP_RECORD_MAX): never a truncated record. */
 int bfp_format(const bfp_record_t *r, char *out, size_t n);
 

@@ -84,10 +84,12 @@ static int sim_pull(void *ctx, int gpio, bool up, bool *moved)
     (void) ctx;
     return bfp_esp_read_pull(gpio, up, moved);
 }
-static int sim_mv(void *ctx, int gpio)
+static int bench_millivolts(void *context, int gpio, bool up, bool down)
 {
-    (void) ctx;
+    (void) context;
     (void) gpio;
+    (void) up;
+    (void) down;
     return -1;
 }
 static void sim_release(void *ctx, int gpio)
@@ -95,12 +97,12 @@ static void sim_release(void *ctx, int gpio)
     (void) ctx;
     bfp_esp_release(gpio);
 }
-static const bfp_hal_t SIM_HAL = {.read_pull = sim_pull, .read_mv = sim_mv, .release = sim_release};
-#define LUMIP_HAL() (&SIM_HAL)
-#define LUMIP_HAL_DONE()
+static const bfp_hal_t BENCH_HAL = {.read_pull = sim_pull, .read_millivolts = bench_millivolts, .release = sim_release};
+#define FINGERPRINT_HAL() (&BENCH_HAL)
+#define FINGERPRINT_HAL_DONE()
 #else
-#define LUMIP_HAL() bfp_esp_hal()
-#define LUMIP_HAL_DONE() bfp_esp_hal_done()
+#define FINGERPRINT_HAL() bfp_esp_hal()
+#define FINGERPRINT_HAL_DONE() bfp_esp_hal_done()
 #endif
 static const char *volatile s_line;   /* the record, once collected; never freed */
 static uint64_t s_owned;
@@ -125,8 +127,8 @@ static void lumip_task(void *arg)
                 owned |= 1ULL << g;
             }
         }
-        bfp_collect_pins(r, LUMIP_HAL(), owned, false);
-        LUMIP_HAL_DONE();
+        bfp_collect_pins(r, FINGERPRINT_HAL(), owned, false);
+        FINGERPRINT_HAL_DONE();
         int len = bfp_format(r, buf, PANEL_LUMIP_MAX + 1);
         char *keep = len > 0 ? heap_caps_malloc_prefer((size_t) len + 1, 2, MALLOC_CAP_SPIRAM,
                                                        MALLOC_CAP_DEFAULT) : NULL;

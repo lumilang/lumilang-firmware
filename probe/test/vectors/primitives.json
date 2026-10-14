@@ -1,13 +1,14 @@
 {
   "_doc": "Probe primitives the server drives (HW-52, HW-79, HW-80, HW-84, HW-85, HW-86, HW-87): console command in, records out. The probe refuses anything unsafe and says why in an err record; it decides nothing. Records below are from the host backtest (probe/test/host), not a board.",
   "i2cscan": {
-    "command": "i2cscan <sda> <scl>",
+    "command": "i2cscan <sda> <scl> [touch=1] [int=G]",
     "outcomes": ["ok", "clamped", "stuck_low", "no_rise", "contention", "implausible"],
-    "rules": "lines pulled low or released onto the internal pull-ups only; below 2300 mV under the pull-up is clamped; a line near 0 V gets nine clocks and a STOP first; half-period = 5 x the slower rise, 50-500 us; 0x08-0x77 once, each ACK asked twice more; >8 kept or 4 neighbours is implausible unless it is the CH422G's 0x23/0x24/0x26/0x38; identities read where known",
+    "rules": "lines pulled low or released onto the internal pull-ups only; below 2300 mV under the pull-up is clamped; a line near 0 V gets nine clocks and a STOP first; half-period = 5 x the slower rise, 50-500 us; 0x08-0x77 once, each ACK asked twice more; >8 kept or 4 neighbours is implausible unless it is the CH422G's 0x23/0x24/0x26/0x38; identities read where known; a refused-low record carries low: clamp (both lines low, or a line 400 mV-2.3 V), stuck (SDA alone low after recovery) or unknown; touch=1 first asks i2c.touch (ready or skip, 60 s) and records touch: held, skipped or timeout; int=G counts G's level changes for 500 ms while the finger is held",
     "examples": [
       {"case": "CST816 on 18/17", "record": {"t": "i2cscan", "sda": 18, "scl": 17, "outcome": "ok", "sda_mv": 3100, "scl_mv": 3100, "sda_rise_us": 2, "scl_rise_us": 2, "recovered": false, "half_us": 50, "hz": 10000, "confirmed": {"0x15": "b5"}, "acked_only": [], "ms": 197}},
-      {"case": "touch pair on a switched-off rail", "record": {"t": "i2cscan", "sda": 18, "scl": 17, "outcome": "clamped", "sda_mv": 1450, "scl_mv": 1450, "sda_rise_us": 2, "scl_rise_us": 2, "recovered": false, "half_us": 50, "hz": 10000, "ms": 54}},
-      {"case": "a device that ACKs once", "record": {"t": "i2cscan", "sda": 18, "scl": 17, "outcome": "ok", "confirmed": {}, "acked_only": []}}
+      {"case": "touch pair on a switched-off rail", "record": {"t": "i2cscan", "sda": 18, "scl": 17, "outcome": "clamped", "low": "clamp", "sda_mv": 1450, "scl_mv": 1450, "sda_rise_us": 2, "scl_rise_us": 2, "recovered": false, "half_us": 50, "hz": 10000, "ms": 55}},
+      {"case": "a device that ACKs once", "record": {"t": "i2cscan", "sda": 18, "scl": 17, "outcome": "ok", "confirmed": {}, "acked_only": []}},
+      {"case": "CST816 woken by a finger, INT on 16 (touch=1 int=16)", "record": {"t": "i2cscan", "sda": 18, "scl": 17, "outcome": "ok", "sda_mv": 3100, "scl_mv": 3100, "sda_rise_us": 0, "scl_rise_us": 0, "recovered": false, "half_us": 50, "hz": 10000, "confirmed": {"0x15": "b5"}, "acked_only": [], "touch": "held", "int": 16, "int_edges": 54, "int_watch_ms": 500, "ms": 195}}
     ],
     "cost": "about 0.2 s at 10 kHz; about 1.7 s at the 1 kHz floor (a 150 us rise): accepted 2026-10-13, reliability over speed"
   },

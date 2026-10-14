@@ -7,7 +7,6 @@
 #include <string.h>
 
 #include "panel_map.h"
-#include "driver/i2c_master.h"
 #include "host_common.h"
 #include "probe.h"
 
@@ -76,7 +75,8 @@ void probe_pins_decay_sweep(const char **state, const probe_decay_opts_t *opts)
         *opts->scan = (bfp_decay_scan_t) {.quick = opts->quick, .descending = opts->descending,
                                           .cap_us = opts->quick ? BFP_DECAY_CAP_US : 20000, .pull_cap_us = 1000,
                                           .watch_us = opts->quick ? 0 : 3000, .trials = opts->quick ? 1 : 3,
-                                          .temp_dc = 243, .id = opts->sid};
+                                          .temp_dc = 243, .id = opts->sid, .input = "dedic", .poll_cycles = 150,
+                                          .floor_cycles = -1};
     }
     for (int g = 0; g < 49; g++) {
         if (state[g]) {
@@ -102,53 +102,21 @@ int probe_i2c_candidates(int (*out)[2], int most)
     return count;
 }
 
-int probe_scan_i2c_pins_collect(int sda, int scl, uint8_t *out, int max)
+bool probe_pin_is_dangerous(int gpio)
 {
-    int n = 0;
-    if ((sda + scl) % 3 == 0 && max >= 2) {
-        out[n++] = 0x38;
-        out[n++] = 0x5d;
+    return gpio == 43 || gpio == 44;
+}
+
+/* i2cscan.c's scan on a synthetic bus: a pair whose numbers sum to a multiple of 3 answers at 0x38 and 0x5D. */
+void probe_i2c_scan(int sda_gpio, int scl_gpio, const probe_i2c_scan_options_t *options, probe_i2c_found_t *found)
+{
+    (void) options;
+    *found = (probe_i2c_found_t) {.outcome = "ok"};
+    if ((sda_gpio + scl_gpio) % 3 == 0) {
+        *found = (probe_i2c_found_t) {.outcome = "ok", .count = 2, .address = {0x38, 0x5d}, .identity = {"11", "9110"}};
     }
-    return n;
-}
-
-esp_err_t i2c_new_master_bus(const i2c_master_bus_config_t *cfg, i2c_master_bus_handle_t *out)
-{
-    (void) cfg;
-    *out = NULL;
-    return ESP_OK;
-}
-
-esp_err_t i2c_master_bus_add_device(i2c_master_bus_handle_t bus, const i2c_device_config_t *cfg,
-                                    i2c_master_dev_handle_t *out)
-{
-    (void) bus;
-    (void) cfg;
-    *out = NULL;
-    return ESP_OK;
-}
-
-esp_err_t i2c_master_transmit_receive(i2c_master_dev_handle_t dev, const uint8_t *w, size_t wn, uint8_t *r,
-                                      size_t rn, int timeout_ms)
-{
-    (void) dev;
-    (void) w;
-    (void) wn;
-    (void) timeout_ms;
-    memcpy(r, "911", rn < 4 ? rn : 4);
-    return ESP_OK;
-}
-
-esp_err_t i2c_master_bus_rm_device(i2c_master_dev_handle_t dev)
-{
-    (void) dev;
-    return ESP_OK;
-}
-
-esp_err_t i2c_del_master_bus(i2c_master_bus_handle_t bus)
-{
-    (void) bus;
-    return ESP_OK;
+    probe_emitf("{\"t\":\"i2cscan\",\"sda\":%d,\"scl\":%d,\"outcome\":\"ok\",\"kept\":%d}", sda_gpio, scl_gpio,
+                found->count);
 }
 
 void probe_fingerprint(const char *what);

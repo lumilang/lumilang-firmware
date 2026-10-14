@@ -9,6 +9,8 @@ idf_component_register(SRCS ${srcs} INCLUDE_DIRS ".")
 if(DEFINED ENV{PROBE_QEMU})
     message(WARNING "probe: PROBE_QEMU is set - ADC calibration and reads are stubbed. QEMU only.")
     target_compile_definitions(${COMPONENT_LIB} PRIVATE PROBE_QEMU=1)
+    # -u: only board_fp and esp_hw_support, linked after main, call them, so nothing else pulls probe_qemu.o in.
     target_link_libraries(${COMPONENT_LIB} INTERFACE "-Wl,--wrap=adc_hal_self_calibration"
-                          "-Wl,--wrap=adc_oneshot_read")
+                          "-Wl,--wrap=adc_oneshot_read" "-u __wrap_adc_hal_self_calibration"
+                          "-u __wrap_adc_oneshot_read")
 endif()

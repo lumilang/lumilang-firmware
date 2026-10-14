@@ -1,9 +1,6 @@
-/* A bit-level I2C bus for the scan tests (HW-80): devices on the truth's touch
- * pair, driven by the probe's own pin writes. Lines are wired-AND of the probe and
- * the device, rise only after T.i2c_rise_us from a released low, and only where a
- * pull-up exists (the truth's or the internal one). Only truths with T.i2c_model
- * use it, so no other run changes. Beside the touch part, an IO expander (HW-84)
- * with its register file, and a touch part held in reset until a strap (HW-85). */
+/* A bit-level I2C bus (HW-80) on every truth's touch pair, driven by the probe's own pin writes: wired-AND lines
+ * that rise T.i2c_rise_us after a release where a pull-up exists. T.i2c_model marks the scan-only truths. Beside
+ * the touch part, an IO expander (HW-84) and a touch part held in reset until a strap (HW-85). */
 #include <string.h>
 
 #include "sim.h"
@@ -26,7 +23,7 @@ static struct {
 
 static bool modelled(int gpio)
 {
-    return T.i2c_model && (gpio == T.t_sda || gpio == T.t_scl);
+    return (T.i2c_model || T.t_sda >= 0) && (gpio == T.t_sda || gpio == T.t_scl);
 }
 
 static bool master_low(int gpio)

@@ -25,7 +25,18 @@ void bfp_esp_release(int gpio);
 
 /* An ADC unit handle, from whoever owns the units in this firmware. */
 typedef bool (*bfp_adc_unit_fn)(adc_unit_t unit, adc_oneshot_unit_handle_t *out);
-int  bfp_esp_read_mv(int gpio, bfp_adc_unit_fn unit);
+
+/* @req HW-12. The one ADC read path, the pull held during conversion; -1 unread or above every rail. */
+int board_fingerprint_read_millivolts(int gpio, bool up, bool down, bfp_adc_unit_fn unit_of);
+/* The calibration a unit (0, 1) was read with, NULL before its first reading. */
+const char *board_fingerprint_adc_scheme(int unit);
+
+typedef struct {
+    bool seen;
+    int  raw, millivolts;
+} board_fingerprint_above_rail_t;
+/* The last conversion a unit refused for coming back above any supply, so a caller can say it once. */
+bool board_fingerprint_adc_above_rail(int unit, board_fingerprint_above_rail_t *out);
 
 /* The firmware's one owner of the ADC unit handles: a second adc_oneshot_new_unit() is refused
  * by the driver. False when the unit could not be acquired (not retried). @req HW-12 */

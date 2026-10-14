@@ -27,10 +27,11 @@ void probe_boot_report(void)
     probe_report_efuse();
 
     stage(2, "wiring", "which pins are already spoken for, and which buses are idling");
+    /* @req HW-80: every pair's i2cscan record, then the i2c_sweep count of scanned and refused ones. */
     if (probe_scan_i2c() == 0) {
-        probe_emitf("{\"t\":\"note\",\"msg\":\"no I2C answered. A resistive panel "
-                    "on SPI looks exactly like this, so it is not evidence of "
-                    "nothing being there.\"}");
+        probe_emitf("{\"t\":\"note\",\"msg\":\"no I2C address answered on a pair that was scanned. A pair "
+                    "the scan refused is unknown, not empty - its i2cscan record says why - and a resistive "
+                    "panel on SPI looks exactly like this too.\"}");
     }
     probe_emitf("{\"t\":\"note\",\"msg\":\"that is everything this board says without a pin driven or a question "
                 "asked; the flashing page's Detect my board orders each next step from the setup service\"}");

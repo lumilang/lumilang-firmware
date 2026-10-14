@@ -1,10 +1,11 @@
 #!/usr/bin/env python3
-"""The fingerprint record v2 and the screen proof, on the host (HW-34, HW-39).
+"""The fingerprint record v3 and the screen proof, on the host (HW-12, HW-34, HW-39).
 
     python3 probe/test/test_fingerprint.py
 
 1. test_fp.c: board_fp's class table, R/O/B gating, decay raw values and classes, I2C entry and the
-   record budget, for esp32, esp32s3, esp32c3 and esp32p4; every record it prints is validated here.
+   record budget, for esp32, esp32s3, esp32c3 and esp32p4; every record it prints is validated here, and the
+   external-pull formula against probe/test/vectors/external_pull.json (the package's twins hold the same file).
 2. test_fp_qr.c: the proof drawn per display class and decoded back with quirc.
 3. probe/test/fp_runs/*.log: fp lines captured from booted images (QEMU), each validated, none
    carrying the board's MAC, and the rescans of one boot within distance 0.15 of each other
@@ -13,7 +14,7 @@
 Records are validated against probe/FINGERPRINT.md §1 by `validate()` below and, with
 $BOARD_FINGERPRINT_PY set to the package's python/ directory, by its own parse_record.
 
-@req HW-34 @req HW-39
+@req HW-12 @req HW-34 @req HW-39
 """
 import json
 import os
@@ -35,11 +36,13 @@ BUDGET = 3072
 
 CHIPS = {"ESP32", "ESP32-S2", "ESP32-S3", "ESP32-C3", "ESP32-C5", "ESP32-C6", "ESP32-H2", "ESP32-P4"}
 TOP = {"t", "v", "src", "fw", "chip", "rev", "cores", "cpu_mhz", "pkg", "blk", "strap", "rst", "flash", "psram",
-       "con", "usb", "pins", "temp_dc", "decay", "i2c"}
-DECAY_KEYS = {"sweep", "cap_us", "pull_cap_us", "watch_us", "trials", "order", "scan", "pins"}
-PIN = re.compile(r"(\d+)=([FHLAXUORBN])([01-])([01-])(?::(\d+|-),(\d+|-))?$")
+       "con", "usb", "pins", "adc", "temp_dc", "decay", "i2c"}
+DECAY_KEYS = {"sweep", "cap_us", "pull_cap_us", "watch_us", "trials", "order", "scan", "method", "input", "polls",
+              "poll_cyc", "floor_cyc", "pins"}
+ADC_KEYS = {"path", "scheme", "atten", "settle_us", "n", "pull_held", "ref"}
+PIN = re.compile(r"(\d+)=([FHLAXUORBN])([01-])([01-])(?::(\d+|-),(\d+|-),(\d+|-)(?:~(\d+))?)?$")
 DECLINED = re.compile(r"(\d+)=dnn$")
-DECAY = re.compile(r"(\d+)=([bsvh])([umn])([umn])([01-]):(-?\d+),(-?\d+),(-?\d+),(-?\d+),(\d+|-),(\d+|-),(\d+|-)!?$")
+DECAY = re.compile(r"(\d+)=([bsvh-])([umn])([umn])([01-]):(-?\d+|-),(-?\d+|-),(-?\d+),(-?\d+),(\d+|-),(\d+|-),(\d+|-)!?$")
 HEX2 = re.compile(r"[0-9a-f]{2}$")
 
 
@@ -65,7 +68,7 @@ def keys(obj, allowed, required, where):
 def validate_silicon(rec):
     keys(rec, TOP, {"v", "src", "chip", "rev", "cores", "pkg", "blk", "strap", "rst", "flash",
                     "psram", "con"}, "record")
-    need(rec.get("t", "fp") == "fp" and rec["v"] == 2, "t/v")
+    need(rec.get("t", "fp") == "fp" and rec["v"] == 3, "t/v")
     need(rec["src"] in ("probe", "panel"), "src")
     need(isinstance(rec.get("fw", ""), str) and len(rec.get("fw", "")) <= 40, "fw")
     need(rec["chip"] in CHIPS, "chip")
@@ -91,18 +94,42 @@ def validate_memory(rec):
 
 
 def validate_pins(text):
-    """§1.2's string, ascending; returns {gpio: class}."""
+    """§1.2's string, ascending, millivolts in full; returns {gpio: class}."""
     pins, last = {}, -1
     for e in text.split(" "):
         m = PIN.match(e)
         need(m, f"pins entry {e!r}")
-        g, cls, up, dn, mvu, mvd = m.groups()
-        need(int(g) > last, f"pins not ascending at {e}")
-        need(cls not in "ORB" or (up == dn == "-" and mvu is None), f"{e}: an unmeasured pin carries no reading")
-        need(all(mv in (None, "-") or 0 <= int(mv) <= 31 for mv in (mvu, mvd)), f"{e}: mv out of 0..31")
-        last = int(g)
+        gpio, cls, up, dn, millivolts_up, millivolts_down, millivolts_both, spread = m.groups()
+        need(int(gpio) > last, f"pins not ascending at {e}")
+        need(cls not in "ORB" or (up == dn == "-" and millivolts_up is None), f"{e}: an unmeasured pin carries no reading")
+        need(all(millivolts in (None, "-") or 0 <= int(millivolts) <= 3600 for millivolts in (millivolts_up, millivolts_down, millivolts_both)), f"{e}: millivolts out of 0..3600")
+        need(millivolts_up is None or millivolts_up != "-" or millivolts_down != "-", f"{e}: millivolts written with no reading")
+        last = int(gpio)
         pins[last] = cls
     return pins
+
+
+def validate_adc(record):
+    """§1.2's adc block, beside pins and only there."""
+    need(("adc" in record) == ("pins" in record), "adc goes with pins")
+    if "adc" not in record:
+        return
+    adc = record["adc"]
+    keys(adc, ADC_KEYS, ADC_KEYS, "adc")
+    need(adc["path"] in (0, 1) and adc["atten"] == 12 and is_int(adc["settle_us"]) and is_int(adc["n"]), "adc path/atten/settle/n")
+    need(isinstance(adc["scheme"], list) and len(adc["scheme"]) == 2 and all(scheme is None or isinstance(scheme, str) for scheme in adc["scheme"]),
+         "adc scheme per unit")
+    need(adc["pull_held"] in (True, False, None) and (adc["ref"] is None) == (adc["pull_held"] is None), "adc pull_held and ref")
+    if adc["ref"] is not None:
+        keys(adc["ref"], {"pin", "up", "dn", "both"}, {"pin", "up", "dn", "both"}, "adc ref")
+        need(all(is_int(adc["ref"][key]) for key in ("pin", "up", "dn")) and is_int(adc["ref"]["both"], True), "adc ref values")
+
+
+def validate_method(decay):
+    """§1.3's pulled-phase method; only a v2 record re-encoded offline (method cfg) has unread pulled cycles."""
+    need(decay["method"] in ("reg", "cfg") and decay["input"] in ("dedic", "gpio_in", None) and decay["polls"] == 64
+         and is_int(decay["poll_cyc"], True) and is_int(decay["floor_cyc"], True), "decay method, input, poll and floor")
+    need(decay["method"] == "cfg" or not re.search(r"=[bsvhd-][umn][umn][01-]:-,|=-", decay["pins"]), "unread cycles in a reg sweep")
 
 
 def validate_decay(rec):
@@ -115,6 +142,7 @@ def validate_decay(rec):
     need(is_int(rec.get("cpu_mhz")) and "temp_dc" in rec and is_int(rec["temp_dc"], True), "decay needs cpu_mhz and temp_dc")
     need(d["sweep"] in ("quick", "full") and d["order"] in ("up", "down"), "decay sweep/order")
     need(all(is_int(d[k]) for k in ("cap_us", "pull_cap_us", "watch_us", "trials")) and "pins" in rec, "decay settings")
+    validate_method(d)
     last = -1
     for e in d["pins"].split(" "):
         m = DECAY.match(e) or DECLINED.match(e)
@@ -139,6 +167,7 @@ def validate(rec):
     validate_memory(rec)
     if "pins" in rec:
         validate_pins(rec["pins"])
+    validate_adc(rec)
     validate_sections(rec)
 
 
@@ -205,6 +234,9 @@ def replay_agreement(exe, fails):
 
 TICK_S = 0.010        # one scheduler tick at CONFIG_FREERTOS_HZ=100: the yield between pins (pinchar.c)
 PIN_WATCH_S = 0.024   # bfp_esp_read_level() watches 24 ms per pull, two pulls per pin
+ADC_READ_SECONDS = 0.0013   # board_fingerprint_read_millivolts(): a 0.5 ms settle and 16 conversions, modelled at 50 us each
+ADC_READS = 6         # three operating points, each read twice
+ADC_PINS = range(1, 21)   # the recorded sweeps are all ESP32-S3, whose ADC1 and ADC2 reach GPIO 1-20
 BUDGET_S = 2.0        # the whole electrical fingerprint on a first boot: pins plus quick decay
 
 
@@ -212,7 +244,7 @@ def modelled_seconds(sc, cap_us=1000, yields_per_pin=1):
     """pins step + quick decay of a recorded sweep's pins, from its measured cells. A MODEL, not a measurement: QEMU has
     no pad capacitance, so the float phases are the recorded crossing times (first trial) or the ceiling; the pulled phases
     are the recorded cycles at 160 MHz, capped at 1 ms; every yield is a whole tick."""
-    pins = len(sc["pins"]) * 2 * PIN_WATCH_S
+    pins = len(sc["pins"]) * 2 * PIN_WATCH_S + sum(int(gpio) in ADC_PINS for gpio in sc["pins"]) * ADC_READS * ADC_READ_SECONDS
     decay = 0.0
     for p in sc["pins"].values():
         rp, fp, rf, ff = p["tr"][0]
@@ -250,6 +282,7 @@ def c_tests(tmp, fails):
     print("\n".join(line for line in r.stdout.splitlines() if not line.startswith("RECORD ")))
     fails += ["test_fp"] if r.returncode else []
     replay_agreement(exe, fails)
+    pull_vectors(exe, fails)
     time_budget(fails)
     records = [("test_fp", line[7:]) for line in r.stdout.splitlines() if line.startswith("RECORD ")]
     objs = []   # quirc is third-party: built without our warning flags
@@ -281,6 +314,20 @@ def captured_run(log, pkg, fails):
     return [(log.name, fp) for fp in fps]
 
 
+def pull_vectors(program, fails):
+    """HW-12: board_fingerprint_external_pull_ohms() answers every shared vector."""
+    cases = json.loads(Path(__file__).with_name("vectors").joinpath("external_pull.json").read_text())["cases"]
+    text = "".join(f"{case['millivolts']} {case['top']} {int(case['up'])}\n" for case in cases)
+    got = subprocess.run([str(program), "pull"], input=text, capture_output=True, text=True, check=True).stdout.split("\n")
+    for case, line in zip(cases, got):
+        fails += [f"external pull, {case['name']}: {line} (want {case['ohms']})"] if [int(value) for value in line.split()] != case["ohms"] else []
+    twin = ROOT / "lumilang-tools" / "packages" / "board-fingerprint" / "vectors" / "external_pull.json"
+    if twin.exists():   # the package's copy, which its JavaScript and Python twins are held to
+        fails += ["external_pull.json differs from the board-fingerprint package's"] if json.loads(twin.read_text()) != json.loads(
+            Path(__file__).with_name("vectors").joinpath("external_pull.json").read_text()) else []
+    print(f"  external pull: {len(cases)} shared vectors{', the same as the package' if twin.exists() else ''}")
+
+
 def check_record(pkg, line):
     need(len(line.encode()) <= BUDGET, f"{len(line.encode())} bytes")
     validate(json.loads(line))
@@ -288,10 +335,21 @@ def check_record(pkg, line):
     need(got["ok"], f"the package refuses it: {got.get('errors')}")
 
 
+def reencoded(fails):
+    """fingerprint_reencode.py's selftest, and its re-encoded v2 sample held to §1 like any record."""
+    sys.path.insert(0, str(Path(__file__).resolve().parent))
+    import fingerprint_reencode  # noqa: E402
+    fails += ["fingerprint_reencode selftest"] if fingerprint_reencode.selftest() else []
+    sample = dict(fingerprint_reencode.SAMPLE, pkg=0, blk=None, strap=None, rst=None, flash={"mb": 4}, psram={"src": "none"},
+                  con={"u0": True, "usj": False}, pins="0=A10:22,0 2=A10:25,0 4=F10:22,0 6=R-- 13=H11:31,31 27=L00:7,0")
+    return [("fingerprint_reencode", json.dumps(fingerprint_reencode.reencode_record(sample)))]
+
+
 def main():
     fails, pkg = [], package()
     with tempfile.TemporaryDirectory() as tmp:
         records = c_tests(tmp, fails)
+    records += reencoded(fails)
     for log in sorted(RUNS.glob("*.log")):
         records += captured_run(log, pkg, fails)
     for where, line in records:

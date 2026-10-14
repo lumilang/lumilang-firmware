@@ -163,7 +163,7 @@ unsigned world_glass_rgb(const scene_t *s, int gx, int gy);
 
 /* ---- what the probe has done to the hardware (simhw.c writes, world.c reads) */
 enum { GM_INPUT = 0, GM_OUTPUT = 1, GM_OD = 2 };
-enum { GP_NONE = 0, GP_UP = 1, GP_DOWN = 2 };
+enum { GP_NONE = 0, GP_UP = 1, GP_DOWN = 2, GP_BOTH = 3 };   /* bits: up 1, down 2 */
 
 typedef struct {
     int mode[64], pull[64], out[64];

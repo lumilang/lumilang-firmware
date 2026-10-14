@@ -1,10 +1,11 @@
 #!/usr/bin/env python3
-"""Boot the probe on QEMU's esp32s3 (quad PSRAM) or esp32c3 and keep its console, typed commands
-and all, in probe/test/fp_runs/qemu-<chip>.log, which test_fingerprint.py validates: the board
-line (for its MAC), three `fingerprint pins` rescans and a `fingerprint all`. Built with
-PROBE_QEMU=1 (probe/main/probe_qemu.c); a lab has the toolchain and QEMU, nothing is fetched.
+"""Boot the probe on QEMU's esp32s3 (quad PSRAM), esp32c3 or esp32 and keep its console, typed
+commands and all, in probe/test/fp_runs/qemu-<chip>.log, which test_fingerprint.py validates: the
+board line (for its MAC), three `fingerprint pins` rescans, a `fingerprint all`, stage 2's I2C
+sweep, one `i2cscan` and a `fingerprint i2c pairs=` (HW-80). Built with PROBE_QEMU=1
+(probe/main/probe_qemu.c); a lab has the toolchain and QEMU, nothing is fetched.
 
-    python3 probe/test/qemu_fp.py [esp32s3|esp32c3] [--no-build | --build-only]
+    python3 probe/test/qemu_fp.py [esp32s3|esp32c3|esp32] [--no-build | --build-only]
 
 --build-only writes /tmp/probe-qemu-<chip>/flash.bin and stops (tools/e2e_identify.py boots it itself).
 
@@ -20,9 +21,12 @@ from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
 PROBE = HERE.parent
-CHIP = next((argument for argument in sys.argv[1:] if argument in ("esp32s3", "esp32c3")), "esp32s3")
+CHIP = next((argument for argument in sys.argv[1:] if argument in ("esp32s3", "esp32c3", "esp32")), "esp32s3")
 BUILD_DIRECTORY = Path("/tmp/probe-qemu-" + CHIP)
-COMMANDS = ["board", "fingerprint pins", "fingerprint pins", "fingerprint pins", "fingerprint all"]
+COMMANDS = ["board", "fingerprint pins", "fingerprint pins", "fingerprint pins", "fingerprint all", "i2c", "i2cscan 4 5",
+            "fingerprint i2c pairs=4/5,13/14"]
+# The record that ends each command that is not a fingerprint.
+ENDS = {"board": b'"t":"board"', "i2c": b'"t":"i2c_sweep"', "i2cscan 4 5": b'"t":"i2cscan"'}
 
 
 def sh(cmd, env=None):
@@ -88,7 +92,7 @@ def main():
         if cmd.startswith("fingerprint"):
             ok &= console.until(lambda output, count=count: output.count(b'{"t":"fp"') > count and output.endswith(b"\n"), 300)
         else:
-            console.until(lambda output: b'"t":"board"' in output.split(b"> board")[-1], 30)
+            console.until(lambda output, command=cmd: ENDS[command] in output.split(f"> {command}".encode())[-1], 120)
     console.p.kill()
     text = console.out.decode(errors="replace").replace("\r\n", "\n")
     # The record lines, the commands and the ROM's reset line; the IDF log names source paths.

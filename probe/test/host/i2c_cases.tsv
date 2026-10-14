@@ -9,8 +9,8 @@ i2c_midbyte	18 17	"recovered":true|"confirmed":{"0x15":"b5"}
 i2c_flaky	18 17	"outcome":"ok"|"confirmed":{},"acked_only":[]
 i2c_empty	18 17	"outcome":"ok"|"confirmed":{},"acked_only":[]
 i2c_any	18 17	"outcome":"implausible","sda_mv"
-i2c_stuck	18 17	"outcome":"stuck_low","sda_mv":0
-i2c_clamped	18 17	"outcome":"clamped","sda_mv":1450,"scl_mv":1450
+i2c_stuck	18 17	"outcome":"stuck_low","low":"stuck","sda_mv":0
+i2c_clamped	18 17	"outcome":"clamped","low":"clamp","sda_mv":1450,"scl_mv":1450
 i2c_pca9554	8 9	"confirmed":{"0x20":"PCA9554 defaults"}
 i2c_aw9523	6 5	"confirmed":{"0x58":"AW9523"}
 i2c_ch422g	8 9	"confirmed":{"0x23":"CH422G","0x24":"CH422G","0x26":"CH422G","0x38":"CH422G"}

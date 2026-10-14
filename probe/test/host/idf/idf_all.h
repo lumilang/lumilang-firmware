@@ -124,6 +124,10 @@ esp_err_t gpio_config(const gpio_config_t *cfg);
 esp_err_t gpio_set_level(int gpio, uint32_t level);
 int gpio_get_level(int gpio);
 esp_err_t gpio_reset_pin(int gpio);
+esp_err_t gpio_pullup_en(int gpio);
+esp_err_t gpio_pullup_dis(int gpio);
+esp_err_t gpio_pulldown_en(int gpio);
+esp_err_t gpio_pulldown_dis(int gpio);
 esp_err_t gpio_set_drive_capability(int gpio, gpio_drive_cap_t cap);
 bool esp_gpio_is_reserved(uint64_t mask);
 
@@ -142,6 +146,12 @@ esp_err_t adc_oneshot_io_to_channel(int gpio, adc_unit_t *unit, adc_channel_t *c
 esp_err_t adc_oneshot_config_channel(adc_oneshot_unit_handle_t h, adc_channel_t ch,
                                      const adc_oneshot_chan_cfg_t *c);
 esp_err_t adc_oneshot_read(adc_oneshot_unit_handle_t h, adc_channel_t ch, int *raw);
+#define ADC_CALI_SCHEME_CURVE_FITTING_SUPPORTED 1
+typedef struct adc_cali_scheme_t *adc_cali_handle_t;
+typedef struct { adc_unit_t unit_id; int chan; adc_atten_t atten; adc_bitwidth_t bitwidth; } adc_cali_curve_fitting_config_t;
+esp_err_t adc_cali_create_scheme_curve_fitting(const adc_cali_curve_fitting_config_t *c, adc_cali_handle_t *out);
+esp_err_t adc_cali_delete_scheme_curve_fitting(adc_cali_handle_t h);
+esp_err_t adc_cali_raw_to_voltage(adc_cali_handle_t h, int raw, int *mv);
 
 /* ---- i2c ------------------------------------------------------------------ */
 typedef int i2c_port_num_t;

@@ -259,6 +259,12 @@ static bool go_question(const char *id)
     return !strcmp(id, "discover.go") || !strcmp(id, "rgb.go") || !strcmp(id, "bl.pinned") || !strcmp(id, "expander.go");
 }
 
+/* A finger on the glass when asked: touch.hold, and i2c.touch before a scan (HW-80). */
+static bool touch_question(const char *id)
+{
+    return !strcmp(id, "touch.hold") || !strcmp(id, "i2c.touch");
+}
+
 /* @req HW-92. The four bars' hues, left to right, as one of draw.bars's options. */
 static const char *bars_seen(const scene_t *scene)
 {
@@ -296,7 +302,7 @@ static const char *plain_answer(const char *id, const scene_t *scene)
     if (!strncmp(id, "draw.", 5)) return draw_answer(id, scene);
     if (!strcmp(id, "board.marks")) return "done";
     if (!strcmp(id, "board.touch")) return T.has_touch ? "yes" : "no";
-    if (!strcmp(id, "touch.hold")) return "ready";
+    if (touch_question(id)) return "ready";
     if (!strcmp(id, "board.panel_class")) return T.epaper ? "epaper" : "lcd";
     if (!strcmp(id, "lamp.lit")) return scene->lit ? "lit" : "dark";   /* @req HW-86 */
     return go_question(id) ? "go" : NULL;
@@ -474,7 +480,7 @@ static int wrong_of(const probe_option_t *o, size_t n, int right)
 
 static bool consent_question(const char *id)
 {
-    return go_question(id) || !strcmp(id, "touch.hold");
+    return go_question(id) || touch_question(id);
 }
 
 static void log_q(const char *id, const char *honest_v, const char *given,
@@ -634,7 +640,7 @@ int sim_op_ask(const char *id, const char *question, int ui, const void *vopts,
     if (idx == OP_HOOK_TIMEOUT) {
         return no_answer(id, h, flags, &s, timeout_ms, k);
     }
-    if (!strcmp(o[idx].value, "ready") && !strcmp(id, "touch.hold")) {
+    if (!strcmp(o[idx].value, "ready") && touch_question(id)) {
         world_set_touching(true);
     }
     world_consent(id, o[idx].value);

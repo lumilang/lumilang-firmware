@@ -7,6 +7,7 @@
  */
 /* @req HW-80 begin */
 #include <stdio.h>
+#include <stdlib.h>
 #include <string.h>
 
 #include "driver/gpio.h"
@@ -22,6 +23,8 @@
 
 #define HIGH_THRESHOLD_MILLIVOLTS          2300   /* 0.7 x 3.3 V */
 #define LOW_MILLIVOLTS           400
+#define TOUCH_WAIT_MS          60000
+#define INTERRUPT_WATCH_MS       500
 #define RISE_CAP_US     1000
 #define STRETCH_CAP_US 10000
 #define HALF_FLOOR_US     50   /* 10 kHz */
@@ -161,8 +164,8 @@ static bool read_registers(bus_t *bus, uint8_t address, const uint8_t *register_
     return ok && !bus->failed;
 }
 
-/* A touch part's id register (board_io's table): GT911 reads "911", the one-byte ids neither 0x00 nor 0xFF. */
-static bool touch_identity(bus_t *bus, uint8_t address, char *text)
+/* A part's id register (board_io's table): GT911 reads "911", the one-byte ids neither 0x00 nor 0xFF. */
+static bool register_identity(bus_t *bus, uint8_t address, char *text)
 {
     uint8_t answer[4] = {0};
     const board_io_chip_id_t *id = board_io_chip_id_for(address);
@@ -232,9 +235,11 @@ static const char *expander_name(bus_t *bus, uint8_t address)
 
 /* What the identity read says about `address`, or NULL for none it can confirm; an id register names its chip, a
  * chip known only by its power-on registers says so. */
-static const char *identity(bus_t *bus, uint8_t address, char *text, size_t size)
+static const char *identity(bus_t *bus, uint8_t address, char *text, size_t size, char register_text[8])
 {
-    if (touch_identity(bus, address, text)) {
+    register_text[0] = '\0';
+    if (register_identity(bus, address, text)) {
+        snprintf(register_text, 8, "%.7s", text);
         return text;
     }
     const char *expander = expander_name(bus, address);
@@ -251,7 +256,7 @@ static void measure_line(int gpio, line_t *out)
     const bfp_hal_t *hal = probe_pin_hal();
     bool moved = false;
     out->idle = hal->read_pull(hal->ctx, gpio, true, &moved);
-    out->millivolts = hal->read_mv(hal->ctx, gpio);
+    out->millivolts = hal->read_millivolts(hal->ctx, gpio, true, false);
     release_to_pull(gpio);
     down(gpio);
     esp_rom_delay_us(20);
@@ -281,6 +286,19 @@ static bool held_low(const line_t *line)
 static bool clamped(const line_t *line)
 {
     return line->millivolts >= 0 && line->millivolts < HIGH_THRESHOLD_MILLIVOLTS;
+}
+
+/* SCL is never held by a device left mid-byte, so both lines low is a clamp, not a stuck bus. */
+static const char *low_kind(const line_t *sda, const line_t *scl, const char *outcome)
+{
+    if (!outcome || (strcmp(outcome, "stuck_low") && strcmp(outcome, "clamped"))) {
+        return NULL;
+    }
+    bool partial = (sda->millivolts >= LOW_MILLIVOLTS && clamped(sda)) || (scl->millivolts >= LOW_MILLIVOLTS && clamped(scl));
+    if (partial || (sda->idle == 0 && scl->idle == 0)) {
+        return "clamp";
+    }
+    return sda->idle == 0 && sda->millivolts < LOW_MILLIVOLTS ? "stuck" : "unknown";
 }
 
 /* Why the lines refuse a scan, or NULL. A stuck-low SDA acknowledges every address. */
@@ -341,28 +359,81 @@ static bool implausible(const uint8_t *kept, int count)
 }
 
 static void report(const bus_t *bus, const line_t *sda, const line_t *scl, const char *outcome, bool recovered,
-                   const char *found, int ms)
+                   const char *found, const char *asked, int ms)
 {
-    probe_emitf("{\"t\":\"i2cscan\",\"sda\":%d,\"scl\":%d,\"outcome\":\"%s\",\"sda_mv\":%d,\"scl_mv\":%d,"
-                "\"sda_rise_us\":%d,\"scl_rise_us\":%d,\"recovered\":%s,\"half_us\":%d,\"hz\":%d,%s\"ms\":%d}",
-                bus->sda, bus->scl, outcome, sda->millivolts, scl->millivolts, sda->rise_us, scl->rise_us,
-                recovered ? "true" : "false", bus->half_us, bus->half_us ? 500000 / bus->half_us : 0, found, ms);
+    const char *low = low_kind(sda, scl, outcome);
+    probe_emitf("{\"t\":\"i2cscan\",\"sda\":%d,\"scl\":%d,\"outcome\":\"%s\",%s%s%s\"sda_mv\":%d,\"scl_mv\":%d,"
+                "\"sda_rise_us\":%d,\"scl_rise_us\":%d,\"recovered\":%s,\"half_us\":%d,\"hz\":%d,%s%s\"ms\":%d}",
+                bus->sda, bus->scl, outcome, low ? "\"low\":\"" : "", low ? low : "", low ? "\"," : "", sda->millivolts,
+                scl->millivolts, sda->rise_us, scl->rise_us, recovered ? "true" : "false", bus->half_us,
+                bus->half_us ? 500000 / bus->half_us : 0, found, asked, ms);
 }
 
-/* The addresses as `"confirmed":{...},"acked_only":[...],` for the record. */
-static void found_json(bus_t *bus, const uint8_t *kept, int count, char *out, size_t size)
+/* The addresses as `"confirmed":{...},"acked_only":[...],` for the record, and each kept one into `out`. */
+static void found_json(bus_t *bus, const uint8_t *kept, int count, char *json, size_t size, probe_i2c_found_t *out)
 {
-    char confirmed[160] = "", acked[96] = "", text[24];
+    char confirmed[160] = "", acked[96] = "", text[24], register_text[8];
     for (int index = 0; index < count; index++) {
-        const char *name = ch422g(kept, count) ? "CH422G" : identity(bus, kept[index], text, sizeof text);
+        const char *name = ch422g(kept, count) ? "CH422G"
+                                               : identity(bus, kept[index], text, sizeof text, register_text);
+        if (ch422g(kept, count)) {
+            register_text[0] = '\0';
+        }
         size_t used = strlen(name ? confirmed : acked);
         if (name) {
             snprintf(confirmed + used, sizeof confirmed - used, "%s\"0x%02X\":\"%s\"", used ? "," : "", kept[index], name);
         } else {
             snprintf(acked + used, sizeof acked - used, "%s\"0x%02X\"", used ? "," : "", kept[index]);
         }
+        if (index < PROBE_I2C_FOUND_MAX) {
+            out->address[index] = kept[index];
+            memcpy(out->identity[index], register_text, sizeof register_text);
+        }
     }
-    snprintf(out, size, "\"confirmed\":{%s},\"acked_only\":[%s],", confirmed, acked);
+    out->count = count < PROBE_I2C_FOUND_MAX ? count : PROBE_I2C_FOUND_MAX;
+    snprintf(json, size, "\"confirmed\":{%s},\"acked_only\":[%s],", confirmed, acked);
+}
+
+/* Level changes on an INT candidate while the finger is held, polled every 20 us with a tick's yield each 10 ms. */
+static int interrupt_edges(int gpio)
+{
+    gpio_config_t input = {.pin_bit_mask = 1ULL << gpio, .mode = GPIO_MODE_INPUT, .pull_up_en = GPIO_PULLUP_ENABLE};
+    gpio_config(&input);
+    int last = gpio_get_level(gpio), edges = 0;
+    for (int millisecond = 0; millisecond < INTERRUPT_WATCH_MS; millisecond++) {
+        for (int poll = 0; poll < 50; poll++) {
+            int level = gpio_get_level(gpio);
+            edges += level != last;
+            last = level;
+            esp_rom_delay_us(20);
+        }
+        if (millisecond % 10 == 9) {
+            vTaskDelay(1);
+        }
+    }
+    probe_release_one(gpio);
+    return edges;
+}
+
+/* The touch ask and the INT watch as the record's `"touch":...,` fields; nothing without options. */
+static void ask_touch(const probe_i2c_scan_options_t *options, char *json, size_t size)
+{
+    json[0] = '\0';
+    if (!options || !options->touch) {
+        return;
+    }
+    static const probe_option_t TOUCHING[] = {
+        {"ready", "I am touching it now"},
+        {"skip",  "Skip this"},
+    };
+    int answer = probe_ask("i2c.touch", "Press and HOLD a finger on the screen, keep it there for about five seconds, "
+                           "then let go", PROBE_UI_BUTTONS, TOUCHING, 2, TOUCH_WAIT_MS);
+    const char *touch = answer == 0 ? "held" : answer == 1 ? "skipped" : "timeout";
+    int used = snprintf(json, size, "\"touch\":\"%s\",", touch);
+    if (options->interrupt_gpio >= 0 && answer == 0) {
+        snprintf(json + used, size - (size_t) used, "\"int\":%d,\"int_edges\":%d,\"int_watch_ms\":%d,",
+                 options->interrupt_gpio, interrupt_edges(options->interrupt_gpio), INTERRUPT_WATCH_MS);
+    }
 }
 
 /* Half a clock from the slower line's rise: five rises, 50-500 us. */
@@ -370,6 +441,13 @@ static int half_period(const line_t *sda, const line_t *scl)
 {
     int slower = sda->rise_us > scl->rise_us ? sda->rise_us : scl->rise_us;
     return slower * 5 < HALF_FLOOR_US ? HALF_FLOOR_US : slower * 5 > HALF_CEIL_US ? HALF_CEIL_US : slower * 5;
+}
+
+/* @req HW-12. The scan holds every line under the pull-up; -1 is no line. */
+static bool pull_up_refused(int sda_gpio, int scl_gpio, int interrupt_gpio)
+{
+    return pinchar_pull_hazard(sda_gpio, false) || pinchar_pull_hazard(scl_gpio, false)
+           || (interrupt_gpio >= 0 && pinchar_pull_hazard(interrupt_gpio, false));
 }
 
 /* @req HW-84. The scan's line checks and clock, for a caller that reads and writes registers. */
@@ -380,6 +458,9 @@ const char *probe_i2c_open(probe_i2c_bus_t *bus, int sda_gpio, int scl_gpio)
     *bus = (probe_i2c_bus_t) {.sda = sda_gpio, .scl = scl_gpio, .half_us = HALF_FLOOR_US};
     if (probe_pin_is_dangerous(sda_gpio) || probe_pin_is_dangerous(scl_gpio) || sda_gpio == scl_gpio) {
         return "reserved or held";
+    }
+    if (pull_up_refused(sda_gpio, scl_gpio, -1)) {
+        return "a boot strap the pull-up would set against its boot level";
     }
     const char *refused = lines_refuse(bus, &sda, &scl, &recovered);
     bus->half_us = refused ? bus->half_us : half_period(&sda, &scl);
@@ -422,32 +503,92 @@ void probe_i2c_close(probe_i2c_bus_t *bus)
     probe_release_one(bus->scl);
 }
 
-int probe_i2c_scan_pair(int sda_gpio, int scl_gpio)
+void probe_i2c_scan(int sda_gpio, int scl_gpio, const probe_i2c_scan_options_t *options, probe_i2c_found_t *found)
 {
-    if (probe_panel_is_up() || probe_pin_is_dangerous(sda_gpio) || probe_pin_is_dangerous(scl_gpio)
-        || sda_gpio == scl_gpio || probe_safe_mode()) {
-        probe_emitf("{\"t\":\"err\",\"msg\":\"i2cscan refused: a pin is reserved or held, the two are one, a "
-                    "panel is up, or safe mode\",\"sda\":%d,\"scl\":%d}", sda_gpio, scl_gpio);
-        return -1;
-    }
+    char asked[96], json[300] = "";
+    ask_touch(options, asked, sizeof asked);
     TickType_t began = xTaskGetTickCount();
     bus_t bus = {.sda = sda_gpio, .scl = scl_gpio, .half_us = HALF_FLOOR_US};
     line_t sda = {0}, scl = {0};
     bool recovered = false;
     uint8_t kept[KEPT_MAX + 1];
-    char found[300] = "";
+    *found = (probe_i2c_found_t) {0};
     const char *outcome = lines_refuse(&bus, &sda, &scl, &recovered);
-    int count = 0;
     if (!outcome) {
         bus.half_us = half_period(&sda, &scl);
-        count = scan(&bus, kept);
+        int count = scan(&bus, kept);
         outcome = bus.failed ? "contention" : implausible(kept, count) ? "implausible" : "ok";
         if (!strcmp(outcome, "ok")) {
-            found_json(&bus, kept, count, found, sizeof found);
+            found_json(&bus, kept, count, json, sizeof json, found);
         }
     }
+    found->outcome = outcome;
     probe_i2c_close(&bus);
-    report(&bus, &sda, &scl, outcome, recovered, found, (int) ((xTaskGetTickCount() - began) * portTICK_PERIOD_MS));
-    return strcmp(outcome, "ok") ? -1 : count;
+    report(&bus, &sda, &scl, outcome, recovered, json, asked, (int) ((xTaskGetTickCount() - began) * portTICK_PERIOD_MS));
+}
+
+/* Why a scan may not touch these pins, or NULL. */
+static const char *scan_refused(int sda_gpio, int scl_gpio, int interrupt_gpio)
+{
+    bool interrupt_bad = interrupt_gpio >= 0 && (probe_pin_is_dangerous(interrupt_gpio) || interrupt_gpio == sda_gpio
+                                                 || interrupt_gpio == scl_gpio);
+    if (probe_panel_is_up() || probe_pin_is_dangerous(sda_gpio) || probe_pin_is_dangerous(scl_gpio)
+        || sda_gpio == scl_gpio || probe_safe_mode() || interrupt_bad) {
+        return "a pin is reserved or held, the two are one, int is one of them, a panel is up, or safe mode";
+    }
+    return pull_up_refused(sda_gpio, scl_gpio, interrupt_gpio) ? "a boot strap the pull-up would set against its boot level"
+                                                               : NULL;
+}
+
+int probe_i2c_scan_pair(int sda_gpio, int scl_gpio)
+{
+    const char *refused = scan_refused(sda_gpio, scl_gpio, -1);
+    if (refused) {
+        probe_emitf("{\"t\":\"err\",\"msg\":\"i2cscan refused: %s\",\"sda\":%d,\"scl\":%d}", refused, sda_gpio,
+                    scl_gpio);
+        return -1;
+    }
+    probe_i2c_found_t found;
+    probe_i2c_scan(sda_gpio, scl_gpio, NULL, &found);
+    return strcmp(found.outcome, "ok") ? -1 : found.count;
+}
+
+static bool option_int(const char *word, const char *key, int *out)
+{
+    size_t length = strlen(key);
+    char *end = NULL;
+    if (strncmp(word, key, length)) {
+        return false;
+    }
+    long value = strtol(word + length, &end, 10);
+    if (end == word + length || *end) {
+        return false;
+    }
+    *out = (int) value;
+    return true;
+}
+
+void probe_i2c_scan_command(char *words)
+{
+    int sda = -1, scl = -1, touch = 0, words_read = 0;
+    probe_i2c_scan_options_t options = {.interrupt_gpio = -1};
+    bool usable = true;
+    for (char *word = strtok(words, " "); word; word = strtok(NULL, " "), words_read++) {
+        int *position = words_read == 0 ? &sda : words_read == 1 ? &scl : NULL;
+        usable = usable && (position ? option_int(word, "", position)
+                                     : option_int(word, "touch=", &touch) || option_int(word, "int=", &options.interrupt_gpio));
+    }
+    if (!usable || words_read < 2 || touch < 0 || touch > 1) {
+        probe_emitf("{\"t\":\"err\",\"msg\":\"usage: i2cscan <sda> <scl> [touch=1] [int=G]\"}");
+        return;
+    }
+    options.touch = touch == 1;
+    const char *refused = scan_refused(sda, scl, options.interrupt_gpio);
+    if (refused) {
+        probe_emitf("{\"t\":\"err\",\"msg\":\"i2cscan refused: %s\",\"sda\":%d,\"scl\":%d}", refused, sda, scl);
+        return;
+    }
+    probe_i2c_found_t found;
+    probe_i2c_scan(sda, scl, &options, &found);
 }
 /* @req end */

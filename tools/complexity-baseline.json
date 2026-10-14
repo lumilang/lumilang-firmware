@@ -441,8 +441,8 @@
    92
   ],
   "probe/main/console.c::probe_console_dispatch": [
-   43,
-   121
+   41,
+   114
   ],
   "probe/main/display.c::rgb_panel_up": [
    18,
@@ -453,12 +453,8 @@
    55
   ],
   "probe/main/pinchar.c::probe_pins_characterise": [
-   61,
-   274
-  ],
-  "probe/main/probe_main.c::probe_scan_i2c_pins_collect": [
-   31,
-   132
+   50,
+   237
   ],
   "probe/test/host/simop.c::honest": [
    111,
@@ -629,6 +625,6 @@
   "ccn": 15,
   "length": 100
  },
- "measured": 16987,
+ "measured": 17040,
  "why": "Today's complexity, so that tomorrow's may not be worse. See tools/complexcheck.py. These numbers may only go down."
 }

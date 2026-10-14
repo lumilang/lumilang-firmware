@@ -32,7 +32,7 @@ COMP = ROOT / "probe" / "components" / "board_fp"
 PKG = Path(os.environ["BOARD_FINGERPRINT_DIR"]).resolve()   # the package's directory, from the caller
 CHIPS = ("esp32", "esp32s3", "esp32c3")
 # The line types the probe's fingerprint code prints; a new one is a decision, so it fails here.
-KNOWN_T = {"fp", "note", "err"}
+KNOWN_TYPES = {"fp", "note", "err", "i2cscan"}
 PROBE_ONLY = ("decay", "i2c", "fpscan", "sess")
 TEST_MAC = "02:00:00:00:00:01"
 CC = ["cc", "-Wall", "-Wextra", "-Werror", f"-I{FPH}/stubs", f"-I{ROOT}/plugin/host/shim", f"-I{FPH}",
@@ -90,7 +90,7 @@ def check_capture(name, text, sess, fails):
     for r in sess["records"]:
         if r["warnings"]:
             fails.append(f"{name}: the parser does not know {r['warnings']}")
-    unknown = {e["t"] for e in sess["index"]} - KNOWN_T
+    unknown = {entry["t"] for entry in sess["index"]} - KNOWN_TYPES
     if unknown:
         fails.append(f"{name}: line types {sorted(unknown)} are not on the list")
     if len(text.encode()) > 0 and not fp_lines(text):

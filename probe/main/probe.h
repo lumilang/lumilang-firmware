@@ -92,7 +92,7 @@ void probe_report_efuse(void);
  * are unusable on this chip. */
 int probe_scan_i2c(void);                  /* every safe candidate pair */
 int probe_i2c_candidates(int (*out)[2], int most);   /* the safe pairs probe_scan_i2c reads, into out; how many */
-int probe_scan_i2c_pins(int sda, int scl); /* one named bus */
+int probe_scan_i2c_pair(int sda, int scl); /* one named bus, as stage 2 scans it */
 /* The switched supply rail this run holds on: never observed, pulled or released again. @req HW-79 */
 void probe_rail_hold(int gpio, int level);
 int probe_rail_held(int *level);   /* level: NULL, or where its level goes */
@@ -150,9 +150,24 @@ void probe_expander_boot(void);   /* a switch the last boot never finished black
 /* One pair, internal pull-ups only, measured, slow and repeated; one {t:i2cscan} record. Returns the
  * addresses kept, or -1 when the lines refused or the result was not plausible. @req HW-80 */
 int probe_i2c_scan_pair(int sda_gpio, int scl_gpio);
-/* Same, but also reports which addresses answered, for callers that want to
- * go on and talk to them. */
-int probe_scan_i2c_pins_collect(int sda, int scl, uint8_t *out, int max);
+
+/* @req HW-80. touch asks for a finger first: a CST816 sleeps untouched. */
+typedef struct {
+    bool touch;
+    int  interrupt_gpio;       /* -1 none */
+} probe_i2c_scan_options_t;
+
+#define PROBE_I2C_FOUND_MAX 8   /* the scan calls more than 8 addresses implausible */
+typedef struct {
+    const char *outcome;       /* the record's: ok, stuck_low, clamped, no_rise, contention, implausible */
+    int     count;             /* addresses kept, with outcome ok */
+    uint8_t address[PROBE_I2C_FOUND_MAX];
+    char    identity[PROBE_I2C_FOUND_MAX][8];   /* the ID register's reading for the record, "" none */
+} probe_i2c_found_t;
+/* The scan behind every caller, its record printed; the caller has refused pins it may not touch. */
+void probe_i2c_scan(int sda_gpio, int scl_gpio, const probe_i2c_scan_options_t *options, probe_i2c_found_t *found);
+/* `i2cscan <sda> <scl> [touch=1] [int=G]`, refusals as an err. */
+void probe_i2c_scan_command(char *words);
 
 struct probe_candidate_s;
 
@@ -268,7 +283,8 @@ bool probe_panel_is_up(void);
 /* What a pin is actually doing right now, measured rather than declared:
  * "free" (follows an internal pull both ways), "held_high", "held_low",
  * "analog" (parked at mid-rail by a divider - reads as a logic level and is
- * not one), "unstable", "reserved" or "unusable". mv is -1 with no ADC. */
+ * not one), "unstable", "reserved", "unusable" or "strap" (read under its one
+ * safe pull only). mv is -1 with no ADC. */
 /* Everything one observation produces, not just the word it is filed under.
  *
  * The classification is lossy on purpose - the probe has to act on something -
