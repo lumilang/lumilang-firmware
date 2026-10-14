@@ -1,0 +1,282 @@
+#!/usr/bin/env python3
+"""Is everything the published site should hold there? One line per missing or broken thing; exit 1 on any.
+
+    python3 tools/sitecheck.py SITE_DIR          # the tree the pages job is about to push
+    python3 tools/sitecheck.py --url BASE_URL    # a published site, e.g. https://OWNER.github.io/lumilang
+
+Checked: every page; every manifest the pages name parses, and each part it names exists with a plausible size at
+the offset its flasher_args.json gives; a probe image per chip the probe job builds and a panel image per target;
+firmware.json's images; every script, stylesheet, link and module import a page names resolves (external ones by
+HTTP). It reads files by name, so a published site is checked the same way as a local tree.
+
+@req WEB-36
+"""
+import argparse
+import html.parser
+import json
+import re
+import sys
+import time
+import urllib.error
+import urllib.parse
+import urllib.request
+from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+import mksite  # noqa: E402 - the writer's own names: slug, chip families, class targets
+
+HIDDEN = mksite.SLUG
+# build.yml's probe matrix and the panel job's flash-parts directories besides the class images.
+PROBE_TARGETS = ("esp32", "esp32c3", "esp32s3", "esp32p4")
+PANEL_TARGETS = ("esp32s3", "esp32s3-dev", "esp32p4")
+PAGES = ("index.html", "robots.txt", f"{HIDDEN}/index.html", f"{HIDDEN}/install.html", "install/index.html",
+         f"{HIDDEN}/sim/index.html", f"{HIDDEN}/sim/render.wasm", f"{HIDDEN}/docs/index.html")
+MANIFESTS = (f"{HIDDEN}/probe-manifest.json", f"{HIDDEN}/panel-manifest.json", f"{HIDDEN}/panel-dev-manifest.json")
+OTA = f"{HIDDEN}/firmware/firmware.json"
+DATA = re.compile(r"window\.(?:FLEET|INSTALL) = (\{.*?\});</script>", re.S)
+MODULE_IMPORT = re.compile(r"""(?:\bfrom|\bimport)\s*\(?\s*["'](\.{1,2}/[^"']+)["']""")
+IMAGE_MAGIC = 0xE9
+MINIMUM_APP_BYTES = 64 * 1024
+MERGED_BOOTLOADER = {"ESP32": 0x1000, "ESP32-P4": 0x2000}
+
+
+class Site:
+    """Files by site-relative path, from a directory or a base URL; None when absent."""
+
+    def __init__(self, where):
+        self.where, self.cache = where, {}
+        self.remote = where.startswith(("http://", "https://"))
+
+    def read(self, relative):
+        if relative not in self.cache:
+            self.cache[relative] = fetch(self.where.rstrip("/") + "/" + relative) if self.remote else local(Path(self.where) / relative)
+        return self.cache[relative]
+
+
+def local(path):
+    return path.read_bytes() if path.is_file() else None
+
+
+def fetch(url, attempts=3):
+    """The body at `url`, or None once every attempt failed: a CDN drops a request now and then."""
+    request = urllib.request.Request(url, headers={"User-Agent": "LumiLang sitecheck"})
+    for attempt in range(attempts):
+        try:
+            with urllib.request.urlopen(request, timeout=60) as response:
+                return response.read()
+        except urllib.error.HTTPError as error:
+            if error.code == 404:
+                return None
+        except (urllib.error.URLError, TimeoutError, ConnectionError):
+            pass
+        time.sleep(2 * (attempt + 1))
+    return None
+
+
+def joined(base, reference):
+    """`reference` as a site-relative path from the page or manifest at `base`; a directory reads its index.html."""
+    path = urllib.parse.urljoin("/" + base, urllib.parse.urlsplit(reference).path)
+    path = path.lstrip("/")
+    return path + "index.html" if path.endswith("/") or not path else path
+
+
+class References(html.parser.HTMLParser):
+    """What a page loads or links: src/href/manifest attributes and import-map targets."""
+
+    SKIP_RELATIONS = {"preconnect", "dns-prefetch"}
+
+    def __init__(self):
+        super().__init__()
+        self.found, self.importmap = [], False
+
+    def handle_starttag(self, tag, attrs):  # namecheck: ok HTMLParser names it
+        named = dict(attrs)
+        self.importmap = tag == "script" and named.get("type") == "importmap"
+        if tag == "link" and self.SKIP_RELATIONS & set((named.get("rel") or "").split()):
+            return
+        self.found += [named[key] for key in ("src", "href", "manifest") if named.get(key)]
+
+    def handle_data(self, data):
+        if self.importmap:
+            self.found += list(json.loads(data).get("imports", {}).values())
+            self.importmap = False
+
+
+def references(text):
+    parser = References()
+    parser.feed(text)
+    return [reference for reference in parser.found if not reference.startswith(("#", "data:", "mailto:", "javascript:", "blob:"))]
+
+
+def check_links(site, page, text, problems, seen):
+    for reference in references(text):
+        if reference.startswith(("http://", "https://")):
+            if reference not in seen and fetch(reference) is None:
+                problems.append(f"{page}: {reference} does not load")
+            seen.add(reference)
+        else:
+            check_module(site, page, joined(page, reference), problems, seen)
+
+
+def check_module(site, page, relative, problems, seen):
+    """An internal file a page names, and for a script every relative module it imports."""
+    if relative in seen:
+        return
+    seen.add(relative)
+    body = site.read(relative)
+    if body is None:
+        problems.append(f"{page}: {relative} is missing")
+    elif relative.endswith((".js", ".mjs")):
+        for reference in MODULE_IMPORT.findall(body.decode(errors="replace")):
+            check_module(site, relative, joined(relative, reference), problems, seen)
+
+
+def page_manifests(text):
+    """Every manifest a page's data names, and installable boards with none.
+
+    Boards carry `manifest`/`devManifest`; ids in `installable`/`dev` have theirs named as the page's boardOf() does (WEB-33).
+    """
+    match = DATA.search(text)
+    data = json.loads(match.group(1)) if match else {}
+    found = [f"install-{board}.json" for board in data.get("installable", [])]
+    found += [f"install-{board}-dev.json" for board in data.get("dev", [])]
+    unnamed = []
+    for board in data.get("boards", []):
+        found += [board[key] for key in ("manifest", "devManifest") if isinstance(board.get(key), str)]
+        if board.get("status") in ("ready", "builtin") and not board.get("manifest"):
+            unnamed.append(board.get("id"))
+    return found, unnamed
+
+
+def part_problem(name, body, offset, next_offset, magic_at=0):
+    """Why one flashed part is implausible, or None."""
+    if body is None:
+        return "is missing"
+    size = len(body)
+    if next_offset is not None and offset + size > next_offset:
+        return f"overruns the next part at {next_offset:#x}"
+    if name.endswith("partition-table.bin"):
+        return None if size == 3072 and body[:2] == b"\xaa\x50" else f"is not a partition table ({size} bytes)"
+    if name.endswith("ota_data_initial.bin"):
+        return None if size == 8192 else f"is {size} bytes, not 8192"
+    if size <= magic_at or body[magic_at] != IMAGE_MAGIC:
+        return f"has no ESP image at {magic_at:#x}"
+    floor = 4096 if "bootloader" in name else MINIMUM_APP_BYTES
+    return None if size >= floor else f"is {size} bytes, under {floor}"
+
+
+def check_parts(site, where, build, problems):
+    parts = sorted(build.get("parts") or [], key=lambda part: part.get("offset", 0))
+    if not parts:
+        problems.append(f"{where}: {build.get('chipFamily')} names no parts")
+    # A merged image starts with the chip's bootloader, which ESP32 and ESP32-P4 place past 0x0.
+    merged_magic = MERGED_BOOTLOADER.get(build.get("chipFamily"), 0) if len(parts) == 1 else 0
+    for index, part in enumerate(parts):
+        following = parts[index + 1]["offset"] if index + 1 < len(parts) else None
+        relative = joined(where, part["path"])
+        why = part_problem(relative, site.read(relative), part["offset"], following, merged_magic)
+        if why:
+            problems.append(f"{where}: {relative} at {part['offset']:#x} {why}")
+    directory = re.match(r"firmware/([^/]+)/", parts[0]["path"]) if parts else None
+    if directory:
+        check_offsets(site, where, directory.group(1), parts, problems)
+
+
+def check_offsets(site, where, build_name, parts, problems):
+    """The manifest's parts are exactly the flash_files of the build they come from, as the pages job published it."""
+    arguments_path = f"{HIDDEN}/firmware/{build_name}/flasher_args.json"
+    flasher_arguments = site.read(arguments_path)
+    if flasher_arguments is None:
+        problems.append(f"{where}: {arguments_path} is missing")
+        return
+    built = {int(offset, 16): f"firmware/{build_name}/{relative}" for offset, relative in json.loads(flasher_arguments)["flash_files"].items()}
+    named = {part["offset"]: part["path"] for part in parts}
+    if built != named:
+        problems.append(f"{where}: parts {sorted((hex(offset), path) for offset, path in named.items())} are not "
+                        f"{arguments_path}'s {sorted((hex(offset), path) for offset, path in built.items())}")
+
+
+def check_manifest(site, relative, problems):
+    """Returns the chip families the manifest offers."""
+    body = site.read(relative)
+    if body is None:
+        problems.append(f"{relative} is missing")
+        return set()
+    try:
+        builds = json.loads(body)["builds"]
+    except (ValueError, KeyError, TypeError) as error:
+        problems.append(f"{relative} does not parse as a manifest: {error}")
+        return set()
+    if not builds:
+        problems.append(f"{relative} offers no build")
+    for build in builds:
+        check_parts(site, relative, build, problems)
+    return {build.get("chipFamily") for build in builds}
+
+
+def check_images(site, families, problems):
+    """A probe per chip the probe job builds; a panel per target; the OTA manifest's images."""
+    for target in PROBE_TARGETS:
+        if mksite.CHIP_FAMILY[target] not in families.get(f"{HIDDEN}/probe-manifest.json", set()):
+            problems.append(f"{HIDDEN}/probe-manifest.json offers no probe for {target}")
+    for target in (*PANEL_TARGETS, *mksite.class_targets()):
+        directory = f"{HIDDEN}/firmware/panel-{target}"
+        flasher_arguments = site.read(directory + "/flasher_args.json")
+        if flasher_arguments is None:
+            problems.append(f"{directory}/flasher_args.json is missing: no panel image for {target}")
+            continue
+        build = {"chipFamily": target, "parts": [{"path": f"firmware/panel-{target}/{relative}", "offset": int(offset, 16)}
+                                                 for offset, relative in json.loads(flasher_arguments)["flash_files"].items()]}
+        check_parts(site, f"{HIDDEN}/panel-{target}", build, problems)
+    check_ota(site, problems)
+
+
+def check_ota(site, problems):
+    body = site.read(OTA)
+    if body is None:
+        problems.append(f"{OTA} is missing")
+        return
+    manifest = json.loads(body)
+    for url in {manifest.get("url"), *(image.get("url") for image in manifest.get("images", []))} - {None}:
+        image = site.read(joined(OTA, url))
+        if image is None or len(image) < MINIMUM_APP_BYTES or image[0] != IMAGE_MAGIC:
+            problems.append(f"{OTA}: {url} is missing or not an app image")
+
+
+def check(where):
+    site, problems, seen, families = Site(where), [], set(), {}
+    manifests = list(MANIFESTS)
+    for page in PAGES:
+        body = site.read(page)
+        if body is None:
+            problems.append(f"{page} is missing")
+            continue
+        if page.endswith(".html"):
+            text = body.decode(errors="replace")
+            check_links(site, page, text, problems, seen)
+            named, unnamed = page_manifests(text)
+            manifests += [joined(page, relative) for relative in named]
+            problems += [f"{page}: {board} is installable and names no manifest" for board in unnamed]
+    for relative in dict.fromkeys(manifests):
+        families[relative] = check_manifest(site, relative, problems)
+    check_images(site, families, problems)
+    return problems
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__.strip().split("\n\n")[0])
+    parser.add_argument("site", nargs="?", help="the generated site directory")
+    parser.add_argument("--url", help="a published site's base URL instead")
+    arguments = parser.parse_args()
+    if bool(arguments.site) == bool(arguments.url):
+        parser.error("give SITE_DIR or --url, one of them")
+    where = arguments.url or arguments.site
+    problems = check(where)
+    for problem in problems:
+        print("FAIL " + problem)
+    print(f"sitecheck: {len(problems)} problem(s) in {where}")
+    return 1 if problems else 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

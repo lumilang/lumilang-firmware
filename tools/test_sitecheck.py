@@ -1,0 +1,138 @@
+#!/usr/bin/env python3
+"""tools/sitecheck.py passes a complete stand-in site and names each thing removed or broken in a copy of it.
+
+    python3 tools/test_sitecheck.py
+
+@req WEB-36
+"""
+import json
+import shutil
+import sys
+import tempfile
+from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+import mksite  # noqa: E402
+import sitecheck  # noqa: E402
+
+HIDDEN = mksite.SLUG
+PANEL_FILES = {"0x0": "bootloader/bootloader.bin", "0x8000": "partition_table/partition-table.bin",
+               "0xf000": "ota_data_initial.bin", "0x20000": "panel.bin"}
+failures = []
+
+
+def image(magic_at=0, size=sitecheck.MINIMUM_APP_BYTES):
+    body = bytearray(b"\xff" * (magic_at + size))
+    body[magic_at] = sitecheck.IMAGE_MAGIC
+    return bytes(body)
+
+
+def write(root, relative, body):
+    path = root / relative
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_bytes(body if isinstance(body, bytes) else body.encode())
+
+
+def panel_build(root, target):
+    folder = f"{HIDDEN}/firmware/panel-{target}"
+    write(root, f"{folder}/flasher_args.json", json.dumps({"flash_files": PANEL_FILES}))
+    contents = {"bootloader/bootloader.bin": image(size=4096),
+                "partition_table/partition-table.bin": b"\xaa\x50" + b"\xff" * 3070,
+                "ota_data_initial.bin": b"\xff" * 8192, "panel.bin": image()}
+    for relative, body in contents.items():
+        write(root, f"{folder}/{relative}", body)
+    return {"chipFamily": "ESP32-S3", "parts": [{"path": f"firmware/panel-{target}/{relative}", "offset": int(offset, 16)}
+                                                for offset, relative in PANEL_FILES.items()]}
+
+
+def page(data_name, manifest):
+    data = json.dumps({"boards": [{"id": "board", "status": "ready", "manifest": manifest}]})
+    return f'<html><script>window.{data_name} = {data};</script></html>'
+
+
+def complete_site(root):
+    """The smallest tree holding everything sitecheck expects."""
+    probes = [{"chipFamily": mksite.CHIP_FAMILY[target], "parts": [{"path": f"firmware/probe-{target}.bin", "offset": 0}]}
+              for target in sitecheck.PROBE_TARGETS]
+    for target in sitecheck.PROBE_TARGETS:
+        write(root, f"{HIDDEN}/firmware/probe-{target}.bin",
+              image(sitecheck.MERGED_BOOTLOADER.get(mksite.CHIP_FAMILY[target], 0)))
+    write(root, f"{HIDDEN}/probe-manifest.json", json.dumps({"builds": probes}))
+    builds = {target: panel_build(root, target) for target in (*sitecheck.PANEL_TARGETS, *mksite.class_targets())}
+    for name, target in (("panel-manifest.json", "esp32s3"), ("panel-dev-manifest.json", "esp32s3-dev"),
+                         ("pick-board.json", "esp32s3")):
+        write(root, f"{HIDDEN}/{name}", json.dumps({"builds": [builds[target]]}))
+    shutil.copytree(root / HIDDEN / "firmware" / "panel-esp32s3", root / "install/firmware/panel-esp32s3")
+    write(root, "install/install-board.json", json.dumps({"builds": [builds["esp32s3"]]}))
+    write(root, f"{HIDDEN}/firmware/panel-ota-esp32s3.bin", image())
+    write(root, sitecheck.OTA, json.dumps({"url": "panel-ota-esp32s3.bin"}))
+    write(root, "index.html", "<html></html>")
+    write(root, "robots.txt", "User-agent: *\n")
+    write(root, f"{HIDDEN}/index.html", page("FLEET", "pick-board.json").replace(
+        "</html>", '<script type="module" src="board-import/src/index.js"></script></html>'))
+    write(root, f"{HIDDEN}/board-import/src/index.js", 'export * from "./parse.js";\n')
+    write(root, f"{HIDDEN}/board-import/src/parse.js", "export const parse = 1;\n")
+    write(root, f"{HIDDEN}/install.html", page("INSTALL", "../install/install-board.json"))
+    write(root, "install/index.html", '<script>window.INSTALL = {"installable": ["board"], "boards": []};</script>')
+    write(root, f"{HIDDEN}/sim/index.html", '<script src="sim.js"></script>')
+    write(root, f"{HIDDEN}/sim/sim.js", "")
+    write(root, f"{HIDDEN}/sim/render.wasm", b"\0asm")
+    write(root, f"{HIDDEN}/docs/index.html", '<link relative="stylesheet" href="./assets/site.css">')
+    write(root, f"{HIDDEN}/docs/assets/site.css", "")
+
+
+def remove(relative):
+    return lambda root: (root / relative).unlink()
+
+
+def rewrite(relative, old, new):
+    return lambda root: (root / relative).write_text((root / relative).read_text().replace(old, new))
+
+
+def shrink(relative, size):
+    return lambda root: (root / relative).write_bytes((root / relative).read_bytes()[:size])
+
+
+BREAKS = {
+    "a page": (remove(f"{HIDDEN}/install.html"), f"{HIDDEN}/install.html is missing"),
+    "the simulator's module": (remove(f"{HIDDEN}/sim/render.wasm"), "sim/render.wasm is missing"),
+    "a probe chip": (remove(f"{HIDDEN}/firmware/probe-esp32c3.bin"), "probe-esp32c3.bin at 0x0 is missing"),
+    "a probe offer": (rewrite(f"{HIDDEN}/probe-manifest.json", '"ESP32-P4"', '"ESP32-X"'), "no probe for esp32p4"),
+    "a class image": (remove(f"{HIDDEN}/firmware/panel-esp32c3-4mb/flasher_args.json"), "no panel image for esp32c3-4mb"),
+    "a part of a public copy": (remove("install/firmware/panel-esp32s3/panel.bin"), "install/firmware/panel-esp32s3/panel.bin"),
+    "a moved offset": (rewrite(f"{HIDDEN}/panel-manifest.json", '"offset": 131072', '"offset": 135168'),
+                       "are not cvsfl/firmware/panel-esp32s3/flasher_args.json's"),
+    "a truncated app": (shrink(f"{HIDDEN}/firmware/panel-esp32s3/panel.bin", 1000), "under 65536"),
+    "a merged image without its bootloader": (shrink(f"{HIDDEN}/firmware/probe-esp32.bin", 0x800), "no ESP image at 0x1000"),
+    "a manifest an installable id implies": (remove("install/install-board.json"), "install/install-board.json is missing"),
+    "a manifest a board names": (remove(f"{HIDDEN}/pick-board.json"), "pick-board.json is missing"),
+    "an unparsable manifest": (rewrite(f"{HIDDEN}/panel-dev-manifest.json", "{", "["), "does not parse"),
+    "a module a script imports": (remove(f"{HIDDEN}/board-import/src/parse.js"), "board-import/src/parse.js is missing"),
+    "a stylesheet": (remove(f"{HIDDEN}/docs/assets/site.css"), "docs/assets/site.css is missing"),
+    "the OTA image": (remove(f"{HIDDEN}/firmware/panel-ota-esp32s3.bin"), "panel-ota-esp32s3.bin is missing"),
+}
+
+
+def main():
+    with tempfile.TemporaryDirectory() as scratch:
+        complete = Path(scratch) / "complete"
+        complete_site(complete)
+        found = sitecheck.check(str(complete))
+        print(f"  {'ok  ' if not found else 'FAIL'}  a complete site passes" + (f": {found}" if found else ""))
+        failures.extend(found)
+        for name, (damage, expected) in BREAKS.items():
+            broken = Path(scratch) / "broken"
+            shutil.copytree(complete, broken)
+            damage(broken)
+            found = sitecheck.check(str(broken))
+            caught = any(expected in problem for problem in found)
+            print(f"  {'ok  ' if caught else 'FAIL'}  {name} is named" + ("" if caught else f": {found}"))
+            if not caught:
+                failures.append(name)
+            shutil.rmtree(broken)
+    print(f"FAILED: {len(failures)}" if failures else "ok - every break is named")
+    return 1 if failures else 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())
