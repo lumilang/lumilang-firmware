@@ -34,6 +34,7 @@ BUILD_TREES = ("probe/", "panel/", "lumilang/", "plugin/", "android/")
 CODE = (".py", ".sh", ".js", ".mjs", ".c", ".h")  # a script under a prose tree is still run by a check (a skill's test)
 PROSE = ("research/", "lessons/", ".claude/", ".codex/", ".agents/", "benchmarks/")
 TOOLING = ("tools/", ".githooks/", "k8s/", ".github/")
+IMAGES = (".png", ".jpg", ".jpeg", ".gif")   # pointercheck reads them (CI-36), so a prose-tree image runs the register checks
 DOCUMENT = re.compile(r"^lumilang/examples/([^/]+)/")
 
 # Gated jobs a class may start (ci_changes.TABLE still says which of them read the path); None: as TABLE.
@@ -41,7 +42,7 @@ JOBS = {"prose": frozenset(), "register": frozenset(), "document": frozenset(),
         "submodule": frozenset(), "lumilang": frozenset({"os_e2e", "lvglcmp"}),
         "firmware": None, "tooling": None}
 CLASS_GROUPS = {
-    "prose": (), "register": ("reg", "ids"), "document": ("doc", "site", "npm"),
+    "prose": (), "register": ("reg", "ids"), "document": ("doc", "site", "npm", "reg"),
     "lumilang": ("lint", "npm", "pack", "site", "lang", "doc", "theme", "schema", "bound", "reg"),
     "firmware": ("lint", "host", "npm", "lang", "doc", "theme", "schema", "bound", "reg"),
     "tooling": ("lint", "host", "reg", "bound", "cidog"), "submodule": ("sub",),
@@ -82,6 +83,8 @@ def path_class(path, subs):
     if path.startswith(LUMILANG):
         return "lumilang", CLASS_GROUPS["lumilang"]
     if path.startswith(PROSE):
+        if path.endswith(IMAGES):
+            return "register", CLASS_GROUPS["register"]
         if path.endswith(CODE):
             return "tooling", _tooling_groups(path)
         return "prose", CLASS_GROUPS["prose"]
@@ -160,9 +163,10 @@ def cmd_show(base, head):
 def _cases():
     yield "prose alone runs no group", ["research/a.md", "README.md", ".claude/x", "mcp/README.md"], "prose", set()
     yield "a .md in a build tree keeps its class", ["lumilang/TOUCH.md"], "lumilang", set(CLASS_GROUPS["lumilang"])
+    yield "an image in a prose tree runs the register checks", ["research/a-shots/a.png"], "register", {"reg", "ids"}
     yield "a requirement runs the register checks", ["requirements/CI-9.md"], "register", {"reg", "ids"}
     yield "a document runs its own checks and the site", ["lumilang/examples/thermostat/thermostat.lumi.json"], \
-        "document", {"doc", "site", "npm"}
+        "document", {"doc", "site", "npm", "reg"}
     yield "a shared example script is lumilang code", ["lumilang/examples/check_examples.py"], "lumilang", \
         set(CLASS_GROUPS["lumilang"])
     yield "a shared example helper is lumilang code", ["lumilang/examples/_common.py"], "lumilang", set(CLASS_GROUPS["lumilang"])
