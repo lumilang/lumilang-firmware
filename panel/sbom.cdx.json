@@ -1394,6 +1394,24 @@
   },
   {
    "type": "data",
+   "name": "panel controller init tables",
+   "scope": "required",
+   "version": "esp-bsp f259a6a (M5Stack Tab5), Seeed reTerminal-D1001 BSP esp_lcd_jd9365_8, waveshare/esp32_s3_touch_lcd_4b 2.0.0",
+   "licenses": [
+    {
+     "expression": "Apache-2.0"
+    }
+   ],
+   "externalReferences": [
+    {
+     "type": "vcs",
+     "url": "https://github.com/espressif/esp-bsp/tree/f259a6abd5808019b1903a422092a4234ca95a51/bsp/m5stack_tab5/priv_include"
+    }
+   ],
+   "bom-ref": "data:panel controller init tables"
+  },
+  {
+   "type": "data",
    "name": "probe fault pictures",
    "scope": "excluded",
    "licenses": [

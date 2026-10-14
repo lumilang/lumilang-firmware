@@ -434,8 +434,50 @@ static void start_ap(void)
              cfg.ap.ssid);
 }
 
+/* @req HW-88. A coprocessor that did not come up: esp_wifi_init() would abort on it, so Wi-Fi is not started. */
+static bool s_radio_down;
+
+#if CONFIG_ESP_HOSTED_HOST
+#include "esp_hosted.h"
+#include "esp_hosted_transport_config.h"
+
+/* @req HW-88. esp_hosted starts here rather than in its constructor (sdkconfig.defaults.esp32p4), on the board's SDIO
+ * pins where its configuration names them, after the display has powered the coprocessor through any expander. */
+bool panel_wifi_coprocessor(const panel_config_t *config)
+{
+    const int *wired = config->coprocessor_pins;
+    if (wired[0] >= 0) {
+        struct esp_hosted_sdio_config link = esp_hosted_get_default_sdio_config();
+        int *pins[7] = {&link.pin_clk.pin, &link.pin_cmd.pin, &link.pin_d0.pin, &link.pin_d1.pin,
+                        &link.pin_d2.pin, &link.pin_d3.pin, &link.pin_reset.pin};
+        for (int line = 0; line < 7; line++) {
+            *pins[line] = wired[line];
+        }
+        esp_hosted_transport_err_t set = esp_hosted_sdio_set_config(&link);
+        ESP_LOGI(TAG, "coprocessor on sdio clk %d cmd %d d0-d3 %d %d %d %d reset %d: %s", wired[0], wired[1],
+                 wired[2], wired[3], wired[4], wired[5], wired[6], esp_err_to_name((esp_err_t) set));
+    }
+    int init = esp_hosted_init();
+    int status = init == 0 ? esp_hosted_connect_to_slave() : init;
+    s_radio_down = status != 0;
+    if (s_radio_down) {
+        ESP_LOGE(TAG, "the Wi-Fi chip did not answer (code %d) - no Wi-Fi this boot", status);
+    }
+    return !s_radio_down;
+}
+#else
+bool panel_wifi_coprocessor(const panel_config_t *config)
+{
+    (void) config;
+    return true;
+}
+#endif
+
 esp_err_t panel_wifi_start(panel_wifi_cb_t on_change)
 {
+    if (s_radio_down) {
+        return ESP_ERR_INVALID_STATE;
+    }
     s_cb = on_change;
     ESP_ERROR_CHECK(esp_netif_init());
     /* Tolerated, not checked, and cap_tcp.c:115 makes the same allowance for

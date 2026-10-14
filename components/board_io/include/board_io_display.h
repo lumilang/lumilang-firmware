@@ -123,6 +123,8 @@ typedef struct {
     int  de, vsync, hsync, pclk;
     const int *data;              /* 16 pins */
     const int *init_spi;          /* cs, sck, sda of the controller's init bus */
+    const char *board;            /* board id: picks an ST7701 sequence (HW-89) */
+    const struct st7701_port *init_port;   /* the init bus on expander pins; NULL: init_spi's GPIOs */
     int  bounce_lines;            /* already bounded by board_io_rgb_bounce_lines() */
     bool restart_vsync;           /* restart the GDMA every VSYNC (HW-31) */
 } board_io_rgb_t;

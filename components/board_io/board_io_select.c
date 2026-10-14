@@ -171,6 +171,9 @@ board_io_expander_kind_t board_io_expander_kind(const char *chip)
     if (contains(chip, "9535")) {
         return BOARD_IO_EXPANDER_XL9535;
     }
+    if (contains(chip, "6408")) {
+        return BOARD_IO_EXPANDER_PI4IOE5V6408;
+    }
     return BOARD_IO_EXPANDER_KIND_COUNT;
 }
 
@@ -211,6 +214,7 @@ const board_io_known_i2c_t BOARD_IO_KNOWN_I2C[] = {
     {0x1A, "CST328 (capacitive)"},          /* not CST226, which answers at 0x5A */
     {0x3B, "AXS15231B touch (capacitive)"},  /* @req HW-66 */
     {0x2E, "CHSC6x (capacitive)"},
+    {0x55, "ST7123 touch (capacitive)"},     /* @req HW-90: the M5Stack Tab5's later panels */
     {0x5A, "CST226 (capacitive)"},
     {0x40, "NS2009 (resistive controller)"},
     {0x48, "TSC2007 (resistive controller)"},

@@ -312,6 +312,13 @@ assets:
     version: lvgl/lvgl's, CONFIG_LV_FONT_MONTSERRAT_14/20/28/48
     why: LVGL's default faces, compiled in by sdkconfig.defaults
     note: its LV_SYMBOL_* glyphs are FontAwesome Free (icons CC-BY-4.0, font OFL-1.1)
+  panel controller init tables:
+    files: [components/board_io/board_io_init.c, components/board_io/board_io_st7701.c]
+    license: Apache-2.0
+    source: https://github.com/espressif/esp-bsp/tree/f259a6abd5808019b1903a422092a4234ca95a51/bsp/m5stack_tab5/priv_include
+    version: esp-bsp f259a6a (M5Stack Tab5), Seeed reTerminal-D1001 BSP esp_lcd_jd9365_8, waveshare/esp32_s3_touch_lcd_4b 2.0.0
+    why: a board's own controller init where the driver's default does not fit its glass (HW-69, HW-90, HW-89)
+    note: command tables transcribed from Apache-2.0 BSPs, each source named beside its table; the Waveshare 7B's and the Guition 4848S040's are first-party or measured
   probe fault pictures:
     files: [probe/faults/*.png]
     license: LicenseRef-LumiLang

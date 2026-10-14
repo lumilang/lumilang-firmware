@@ -3,7 +3,7 @@
 idf_component_register(
     SRCS "board_io_select.c" "board_io_st7701.c" "board_io_i2c.c" "board_io_bus.c" "board_io_panel.c"
          "board_io_rgb.c" "board_io_dsi.c" "board_io_touch.c" "board_io_chsc6x.c"
-         "board_io_expander.c" "board_io_init.c" "board_io_orient.c" "board_io_power.c"
+         "board_io_expander.c" "board_io_init.c" "board_io_orient.c" "board_io_power.c" "board_io_revision.c"
     INCLUDE_DIRS "include"
     REQUIRES esp_lcd esp_driver_i2c espressif__esp_lcd_touch
     PRIV_REQUIRES esp_driver_gpio esp_driver_spi esp_hw_support esp_mm log)

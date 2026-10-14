@@ -24,10 +24,10 @@ typedef enum {
     BOARD_IO_PANEL_CO5300,     /* @req HW-68, QSPI AMOLED */
     BOARD_IO_PANEL_JD9365,     /* @req HW-69, MIPI-DSI: Guition JC8012P4A1; the reTerminal D1001 has an override */
     BOARD_IO_PANEL_JD9165,     /* @req HW-69, MIPI-DSI: Guition JC1060P470 */
-    BOARD_IO_PANEL_ILI9881C,   /* @req HW-69, MIPI-DSI: Espressif P4 EV board, M5Stack Tab5 v1 (Tab5 not yet supported) */
+    BOARD_IO_PANEL_ILI9881C,   /* @req HW-69, MIPI-DSI: Espressif P4 EV board, M5Stack Tab5's first panel (HW-90) */
     BOARD_IO_PANEL_ST7703,     /* @req HW-69, MIPI-DSI: Waveshare ESP32-P4-86 (inferred) */
-    BOARD_IO_PANEL_ST7123,     /* @req HW-69, MIPI-DSI with integrated touch (M5Stack Tab5 v2, not yet supported) */
-    BOARD_IO_PANEL_ST7121,     /* @req HW-69, MIPI-DSI (a Tab5 variant, not yet supported) */
+    BOARD_IO_PANEL_ST7123,     /* @req HW-69, MIPI-DSI with integrated touch (M5Stack Tab5, HW-90) */
+    BOARD_IO_PANEL_ST7121,     /* @req HW-69, MIPI-DSI (M5Stack Tab5, HW-90) */
     BOARD_IO_PANEL_KIND_COUNT
 } board_io_panel_kind_t;
 
@@ -72,6 +72,41 @@ const board_io_init_override_t *board_io_init_override(const char *board, board_
 /* True for a controller board_io drives over MIPI-DSI. */
 bool board_io_dsi_controller(board_io_panel_kind_t kind);
 
+/* @req HW-90. One production revision of a board whose panel changed under the same name: how it is told apart on the
+ * touch bus (an address that answers, and a byte its 16-bit register reads, -1 for any), then what drives it. */
+typedef struct {
+    const char           *name;            /* for the boot log */
+    uint8_t               probe_address;
+    int                   probe_register, probe_value;
+    const char           *controller;      /* as a setup line names it */
+    const char           *touch;
+    uint16_t              touch_address;
+    int                   hold_low_gpio;   /* held low once chosen; -1 none */
+    int                   lane_mbps, pclk_hz;
+    int                   hsync_pulse, hsync_back, hsync_front, vsync_pulse, vsync_back, vsync_front;
+} board_io_revision_t;
+
+/* A board's revisions in the order they are probed, and how long its touch controller needs after its reset. */
+typedef struct {
+    const char                *board;
+    int                        settle_ms;
+    const board_io_revision_t *revisions;
+    int                        count;
+} board_io_revisions_t;
+
+/* What the probe asks of the touch bus: does `address` answer, and the byte `register_index` (sent high byte first)
+ * reads. */
+typedef struct {
+    bool  (*answers)(void *context, uint8_t address);
+    bool  (*read)(void *context, uint8_t address, uint16_t register_index, uint8_t *value);
+    void  *context;
+} board_io_revision_bus_t;
+
+/* `board`'s revision table, or NULL for a board whose panel never changed. */
+const board_io_revisions_t *board_io_revisions(const char *board);
+/* The first revision in `table` the bus confirms, or NULL. */
+const board_io_revision_t *board_io_revision_pick(const board_io_revisions_t *table, const board_io_revision_bus_t *bus);
+
 /* A touch controller family. FT5x06 covers FT6x36, FT3267 and FT3168. GSL3680/GSL3670 is absent on purpose:
  * its only driver is GPL-2.0-or-later and needs a firmware blob (HW-66). */
 typedef enum {
@@ -97,17 +132,28 @@ typedef enum {
     BOARD_IO_EXPANDER_CH422G,    /* Waveshare ESP32-S3-Touch-LCD 4.3/5/7 */
     BOARD_IO_EXPANDER_TCA9554,   /* also PCA9554(A) */
     BOARD_IO_EXPANDER_XL9535,    /* TCA9535/PCA9535 register map, 16 pins */
+    BOARD_IO_EXPANDER_PI4IOE5V6408,   /* M5Stack Tab5: 0x43 and 0x44 */
     BOARD_IO_EXPANDER_KIND_COUNT
 } board_io_expander_kind_t;
 
 /* The expander `chip` names, NONE for "" and NULL, KIND_COUNT for a chip with no driver here. */
 board_io_expander_kind_t board_io_expander_kind(const char *chip);
 
-/* What a board routes through its expander, in the order panel_config_t's expander_pins keeps them. */
+/* What a board routes through its expander, in the order panel_config_t's expander_pins keeps them; the last three
+ * are an RGB controller's 3-wire init bus (HW-89). */
 typedef enum {
     BOARD_IO_EXPANDER_BACKLIGHT, BOARD_IO_EXPANDER_LCD_RESET, BOARD_IO_EXPANDER_LCD_POWER,
-    BOARD_IO_EXPANDER_TOUCH_RESET, BOARD_IO_EXPANDER_ROLE_COUNT
+    BOARD_IO_EXPANDER_TOUCH_RESET, BOARD_IO_EXPANDER_INIT_CS, BOARD_IO_EXPANDER_INIT_SCK,
+    BOARD_IO_EXPANDER_INIT_SDA, BOARD_IO_EXPANDER_ROLE_COUNT
 } board_io_expander_role_t;
+
+/* @req HW-67. The PI4IOE5V6408's Device ID and Control register: manufacturer ID 101 in bits 7-5, firmware revision
+ * 000 in bits 4-2 (Diodes DS40583 rev 3-5, table 3; Linux gpio-pi4ioe5v6408.c checks the same six bits). */
+#define BOARD_IO_DIODES_ID_REGISTER 0x01
+static inline bool board_io_diodes_identity(uint8_t id)
+{
+    return (id & 0xFC) == 0xA0;
+}
 
 /* @req HW-67. A bit per role that is active low, when a board says nothing: both resets, as every expander-driven
  * panel and touch reset in Espressif's and Seeed's board support is; backlight and power active high. */

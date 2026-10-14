@@ -8,7 +8,7 @@ from boards/<id>.yml, so a board flashed over USB with esptool boots the panel
 image on its own pins (write it at the `nvs` offset, 0x9000). --csv prints the
 nvs_partition_gen input instead. Exit 0 written, 2 refused.
 
-@req HW-1 @req HW-23 @req HW-40 @req HW-46 @req HW-70 @req HW-83
+@req HW-1 @req HW-23 @req HW-40 @req HW-46 @req HW-70 @req HW-83 @req HW-88
 """
 import argparse
 import csv
@@ -88,13 +88,17 @@ def dsi_rows(p):
 
 
 def expander_rows(b):
-    """@req HW-67. The io_expander's keys, as panel_config.c's load_expander() reads them; none without one."""
+    """@req HW-67 @req HW-88. The io_expander's keys and the coprocessor's pins, as panel_config.c's load_expander()
+    reads them; none without either."""
+    coprocessor = [(f"sdio{line}", "i32", pin) for line, pin in enumerate(boardgen.sdio_pins(b))]
     expander = boardgen.expander_of(b)
     if not expander:
-        return []
+        return coprocessor
     chip, addr, sda, scl, pins, low = expander
     return ([("exp", "string", chip), ("expa", "i32", addr), ("exsda", "i32", sda), ("exscl", "i32", scl)]
-            + [(f"x{i}", "i32", v) for i, v in enumerate(pins)] + [("exlow", "i32", low)])
+            + [(f"x{role}", "i32", pin) for role, pin in enumerate(pins)] + [("exlow", "i32", low)]
+            + [("exup", "i32", boardgen.expander_pull_up(b["io_expander"])),
+               ("exhold", "string", boardgen.expander_hold_text(b))] + coprocessor)
 
 
 def power_rows(board):

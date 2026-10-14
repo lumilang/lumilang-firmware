@@ -67,11 +67,12 @@ static bool expander_at(int address)
     return ch422g || (T.expander_chip && address == T.expander_address);
 }
 
-/* Output and direction registers by chip; direction 1 is input on all of them. */
+/* Output and direction registers by chip; direction 1 is input on all of them but the PI4IOE5V6408's. */
 static void expander_registers(int *output, int *direction)
 {
-    *output = expander_is("PCA9554") ? 0x01 : 0x02;
-    *direction = expander_is("PCA9554") ? 0x03 : expander_is("AW9523") ? 0x04 : 0x06;
+    bool diodes = expander_is("PI4IOE5V6408");
+    *output = expander_is("PCA9554") ? 0x01 : diodes ? 0x05 : 0x02;
+    *direction = expander_is("PCA9554") || diodes ? 0x03 : expander_is("AW9523") ? 0x04 : 0x06;
 }
 
 /* True when the chip drives `pin` as an output; its level into *level. */
@@ -84,7 +85,19 @@ static bool expander_output(int pin, int *level)
     int output, direction;
     expander_registers(&output, &direction);
     *level = s_bus.expander[output + pin / 8] >> pin % 8 & 1;
+    if (expander_is("PI4IOE5V6408")) {   /* 1 is an output, unless its high-impedance bit floats it */
+        return (s_bus.expander[0x03] >> pin & 1) && !(s_bus.expander[0x07] >> pin & 1);
+    }
     return T.expander_chip && !(s_bus.expander[direction + pin / 8] >> pin % 8 & 1);
+}
+
+/* Where an undriven pin rests: the PI4IOE5V6408's pull as its registers set it, else the chip's pull-up. */
+static int expander_rest(int pin)
+{
+    if (expander_is("PI4IOE5V6408")) {
+        return (s_bus.expander[0x0B] >> pin & 1) && (s_bus.expander[0x0D] >> pin & 1);
+    }
+    return !expander_is("AW9523");
 }
 
 bool i2cbus_expander_drives(int pin, int level)
@@ -100,7 +113,7 @@ static uint8_t expander_inputs(int port)
     for (int bit = 0; bit < 8; bit++) {
         int pin = port * 8 + bit, level = 1;
         if (!expander_output(pin, &level)) {
-            level = T.expander_driven >> pin & 1 ? (int) (T.expander_driven_levels >> pin & 1) : !expander_is("AW9523");
+            level = T.expander_driven >> pin & 1 ? (int) (T.expander_driven_levels >> pin & 1) : expander_rest(pin);
         }
         value |= (uint8_t) (level << bit);
     }
@@ -111,7 +124,8 @@ static uint8_t expander_inputs(int port)
 static int expander_pointer(int index)
 {
     int first = s_bus.pointer[0];
-    return expander_is("PCA9554") ? first : expander_is("TCA9555") ? (index & 1 ? first ^ 1 : first) : first + index;
+    bool fixed = expander_is("PCA9554") || expander_is("PI4IOE5V6408");
+    return fixed ? first : expander_is("TCA9555") ? (index & 1 ? first ^ 1 : first) : first + index;
 }
 
 static uint8_t expander_read(int index)
@@ -120,8 +134,9 @@ static uint8_t expander_read(int index)
         return s_bus.address == 0x26 ? expander_inputs(0) : 0xFF;
     }
     int at = expander_pointer(index) & 0x1F;
-    bool input = expander_is("PCA9554") ? at == 0 : at <= 1;
-    return input ? expander_inputs(at) : s_bus.expander[at];
+    bool diodes = expander_is("PI4IOE5V6408");
+    bool input = expander_is("PCA9554") ? at == 0 : diodes ? at == 0x0F : at <= 1;
+    return input ? expander_inputs(diodes ? 0 : at) : s_bus.expander[at];
 }
 
 static void expander_write(uint8_t value)
@@ -149,6 +164,11 @@ static void expander_defaults(void)
     memset(s_bus.expander + output, 0xFF, (size_t) ports);
     memset(s_bus.expander + direction, 0xFF, (size_t) ports);
     s_bus.expander[0x10] = expander_is("AW9523") ? 0x23 : 0;
+    if (expander_is("PI4IOE5V6408")) {   /* Diodes DS40583 table 2: id 0xA2, all inputs on pull-downs, outputs floating */
+        memset(s_bus.expander, 0, sizeof s_bus.expander);
+        s_bus.expander[0x01] = 0xA2;
+        s_bus.expander[0x07] = s_bus.expander[0x0B] = 0xFF;
+    }
     s_bus.ch422g_mode = 0;
     s_bus.ch422g_out = 0xFF;
 }

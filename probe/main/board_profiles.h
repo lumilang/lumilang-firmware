@@ -109,6 +109,22 @@ static const probe_board_t PROBE_BOARDS[] = {
         .in_use_n = 18,
     },
     {
+        .id = "m5stack-tab5", .name = "M5Stack Tab5",
+        .bus = BUS_DSI, .controller = "ST7123",
+        .width = 720, .height = 1280,
+        .width_mm = 0, .height_mm = 0, .diagonal_mm = 127,
+        .shape = "rect",
+        .sig = {-2, 22, -1, -1, -1, -1, -1, -1},
+        .data = {-1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1},
+        .data_width = 0,
+        .backlight_active_low = false,
+        .swap_xy = false, .mirror_x = false, .mirror_y = false, .rotation = 90,
+        .touch_controller = "ST7123", .touch_addr = "0x55",
+        .touch = {31, 32, 23, -2},
+        .in_use = {8, 9, 10, 11, 12, 13, 15, 22, 23, 31, 32},
+        .in_use_n = 11,
+    },
+    {
         .id = "nm-epd-420", .name = "NM-EPD-420 E-Paper Board",
         .bus = BUS_SPI, .controller = "SSD1683",
         .width = 400, .height = 300,
@@ -141,6 +157,22 @@ static const probe_board_t PROBE_BOARDS[] = {
         .in_use_n = 12,
     },
     {
+        .id = "waveshare-esp32-s3-smart-86-box", .name = "Waveshare ESP32-S3 Smart 86 Box 4.0\" 480x480",
+        .bus = BUS_RGB, .controller = "ST7701",
+        .width = 480, .height = 480,
+        .width_mm = 0, .height_mm = 0, .diagonal_mm = 102,
+        .shape = "rect",
+        .sig = {17, 3, 46, 9, 4, -1, -1, -1},
+        .data = {40, 41, 42, 2, 1, 21, 8, 18, 45, 38, 39, 10, 11, 12, 13, 14},
+        .data_width = 16,
+        .backlight_active_low = true,
+        .swap_xy = false, .mirror_x = false, .mirror_y = false, .rotation = 0,
+        .touch_controller = "GT911", .touch_addr = "0x5D",
+        .touch = {47, 48, -2, -2},
+        .in_use = {1, 2, 3, 4, 8, 9, 10, 11, 12, 13, 14, 17, 18, 21, 38, 39, 40, 41, 42, 45, 46, 47, 48},
+        .in_use_n = 23,
+    },
+    {
         .id = "waveshare-p4-7b", .name = "Waveshare ESP32-P4-WIFI6-Touch-LCD-7B",
         .bus = BUS_DSI, .controller = "EK79007",
         .width = 1024, .height = 600,
@@ -158,7 +190,7 @@ static const probe_board_t PROBE_BOARDS[] = {
     },
 };
 
-#define PROBE_BOARD_COUNT 7
+#define PROBE_BOARD_COUNT 9
 
 /* Board files marked `probe: answer_key` (tools/boardgen.py): driven by
  * the panel, kept out of every table above and below, and here only for
@@ -217,10 +249,10 @@ static const probe_pin_freq_t PROBE_PIN_FREQ[] = {
     {"backlight", 27, 10},
     {"backlight", 38, 8},
     {"backlight", 5, 7},
-    {"backlight", 22, 6},
+    {"backlight", 22, 7},
+    {"backlight", 4, 6},
     {"backlight", 48, 6},
     {"backlight", 1, 5},
-    {"backlight", 4, 5},
     {"backlight", 3, 4},
     {"battery_adc", 1, 1},
     {"battery_adc", 3, 1},
@@ -243,12 +275,19 @@ static const probe_pin_freq_t PROBE_PIN_FREQ[] = {
     {"buzzer", 3, 1},
     {"buzzer", 20, 1},
     {"codec_en", 44, 1},
+    {"coproc_clk", 12, 1},
     {"coproc_clk", 18, 1},
+    {"coproc_cmd", 13, 1},
     {"coproc_cmd", 19, 1},
+    {"coproc_d0", 11, 1},
     {"coproc_d0", 14, 1},
+    {"coproc_d1", 10, 1},
     {"coproc_d1", 15, 1},
+    {"coproc_d2", 9, 1},
     {"coproc_d2", 16, 1},
+    {"coproc_d3", 8, 1},
     {"coproc_d3", 17, 1},
+    {"coproc_reset", 15, 1},
     {"crowtail_a", 19, 1},
     {"crowtail_d", 40, 1},
     {"cs", 15, 31},
@@ -263,18 +302,18 @@ static const probe_pin_freq_t PROBE_PIN_FREQ[] = {
     {"cs", 45, 5},
     {"cs", 6, 4},
     {"cs", 17, 4},
-    {"data", 14, 42},
+    {"data", 14, 43},
     {"data", 15, 37},
-    {"data", 8, 33},
-    {"data", 13, 32},
+    {"data", 8, 34},
+    {"data", 13, 33},
+    {"data", 12, 32},
     {"data", 9, 31},
-    {"data", 12, 31},
     {"data", 16, 30},
     {"data", 3, 29},
-    {"data", 21, 28},
+    {"data", 21, 29},
     {"data", 7, 26},
+    {"data", 11, 26},
     {"data", 4, 25},
-    {"data", 5, 25},
     {"dc", 2, 27},
     {"dc", 4, 14},
     {"dc", 27, 10},
@@ -291,12 +330,12 @@ static const probe_pin_freq_t PROBE_PIN_FREQ[] = {
     {"de", 40, 6},
     {"de", 41, 4},
     {"de", 5, 3},
+    {"de", 17, 2},
     {"de", 39, 2},
     {"de", 45, 2},
     {"de", 2, 1},
     {"de", 13, 1},
     {"de", 15, 1},
-    {"de", 17, 1},
     {"de", 43, 1},
     {"enable", 33, 1},
     {"encoder_a", 41, 1},
@@ -306,7 +345,7 @@ static const probe_pin_freq_t PROBE_PIN_FREQ[] = {
     {"hold_panel_power", 43, 1},
     {"hsync", 39, 8},
     {"hsync", 16, 6},
-    {"hsync", 46, 4},
+    {"hsync", 46, 5},
     {"hsync", 5, 2},
     {"hsync", 6, 1},
     {"hsync", 11, 1},
@@ -379,7 +418,7 @@ static const probe_pin_freq_t PROBE_PIN_FREQ[] = {
     {"pclk", 42, 8},
     {"pclk", 21, 7},
     {"pclk", 7, 4},
-    {"pclk", 9, 2},
+    {"pclk", 9, 3},
     {"pclk", 47, 2},
     {"pclk", 0, 1},
     {"pclk", 1, 1},
@@ -453,11 +492,11 @@ static const probe_pin_freq_t PROBE_PIN_FREQ[] = {
     {"touch_int", 40, 3},
     {"touch_int", 14, 2},
     {"touch_int", 18, 2},
+    {"touch_int", 23, 2},
     {"touch_int", 39, 2},
     {"touch_int", 5, 1},
     {"touch_int", 7, 1},
     {"touch_int", 8, 1},
-    {"touch_int", 10, 1},
     {"touch_irq", 36, 4},
     {"touch_irq", 18, 2},
     {"touch_irq", 0, 1},
@@ -486,29 +525,29 @@ static const probe_pin_freq_t PROBE_PIN_FREQ[] = {
     {"touch_sck", 14, 1},
     {"touch_sck", 18, 1},
     {"touch_scl", 8, 7},
+    {"touch_scl", 32, 6},
     {"touch_scl", 18, 5},
-    {"touch_scl", 32, 5},
     {"touch_scl", 39, 5},
     {"touch_scl", 3, 3},
     {"touch_scl", 5, 3},
     {"touch_scl", 9, 3},
     {"touch_scl", 20, 3},
+    {"touch_scl", 48, 3},
     {"touch_scl", 1, 2},
     {"touch_scl", 11, 2},
     {"touch_scl", 12, 2},
-    {"touch_scl", 22, 2},
     {"touch_sda", 8, 9},
     {"touch_sda", 7, 6},
     {"touch_sda", 19, 5},
     {"touch_sda", 38, 4},
     {"touch_sda", 2, 3},
     {"touch_sda", 4, 3},
+    {"touch_sda", 31, 3},
+    {"touch_sda", 47, 3},
     {"touch_sda", 11, 2},
     {"touch_sda", 12, 2},
     {"touch_sda", 21, 2},
-    {"touch_sda", 31, 2},
     {"touch_sda", 33, 2},
-    {"touch_sda", 47, 2},
     {"touch_separate_spi_bus", 1, 6},
     {"touch_separate_spi_bus", 0, 2},
     {"uart_rx", 20, 1},
@@ -517,7 +556,7 @@ static const probe_pin_freq_t PROBE_PIN_FREQ[] = {
     {"usb_dp", 19, 1},
     {"vsync", 17, 6},
     {"vsync", 41, 6},
-    {"vsync", 3, 4},
+    {"vsync", 3, 5},
     {"vsync", 40, 4},
     {"vsync", 4, 1},
     {"vsync", 5, 1},
@@ -537,7 +576,7 @@ static const probe_pin_freq_t PROBE_PIN_FREQ[] = {
     {"wr", 17, 1},
 };
 
-#define PROBE_PIN_FREQ_COUNT 326
+#define PROBE_PIN_FREQ_COUNT 333
 
 /* Reference boards identifiable from an I2C touch bus alone. */
 typedef struct {
@@ -645,6 +684,7 @@ static const probe_candidate_t PROBE_CANDIDATES[] = {
     {"m5dial", "board file, unverified", "GC9A01", BUS_SPI, 240, 240, {6, 5, -2, 7, 4, 8, 9, -1}, {-1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1}, 0, {-1, -1, -1}, false, false, false, {-1, -1}},
     {"nm-epd-420", "board file, unverified", "SSD1683", BUS_SPI, 400, 300, {2, 1, -2, 46, 4, 5, -2, 6}, {-1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1}, 0, {-1, -1, -1}, false, false, false, {-1, -1}},
     {"trmnl-og-75", "board file, unverified", "UC8179", BUS_SPI, 800, 480, {7, 9, -2, 44, 10, 38, -2, 4}, {-1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1}, 0, {-1, -1, -1}, false, false, false, {-1, -1}},
+    {"waveshare-esp32-s3-smart-86-box", "board file, unverified", "ST7701", BUS_RGB, 480, 480, {17, 3, 46, 9, 4, -1, -1, -1}, {40, 41, 42, 2, 1, 21, 8, 18, 45, 38, 39, 10, 11, 12, 13, 14}, 16, {-3, -3, -3}, false, false, false, {-1, -1}},
     {"ad35_s3", "", "ST7796", BUS_I80, 0, 0, {10, -1, 45, -1, -1, -1, -1, -1}, {9, 4, 3, 8, 18, 17, 16, 15, -1, -1, -1, -1, -1, -1, -1, -1}, 8, {-1, -1, -1}, false, false, false, {-1, -1}},
     {"adafruit_35_featherwing", "", "HX8357", BUS_SPI, 0, 0, {5, 18, -1, 15, 33, 4, 2, -1}, {-1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1}, 0, {-1, -1, -1}, false, false, false, {-1, -1}},
     {"adafruit_camera_esp32s3", "", "unknown", BUS_SPI, 0, 0, {-1, -1, -1, 39, 40, 38, 45, -1}, {-1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1}, 0, {-1, -1, -1}, false, false, false, {-1, -1}},
@@ -798,7 +838,7 @@ static const probe_candidate_t PROBE_CANDIDATES[] = {
     {"waveshare_esp32_s3_touch_lcd_35", "ESP32-S3-Touch-LCD-3.5", "ST7796", BUS_SPI, 320, 480, {5, 1, 2, -1, 3, -1, 6, -1}, {-1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1}, 0, {-1, -1, -1}, false, false, false, {-1, -1}},
 };
 
-#define PROBE_CANDIDATE_COUNT 157
+#define PROBE_CANDIDATE_COUNT 158
 
 /* Native power enables named by the reference set, most boards first. @req HW-79 */
 typedef struct { int8_t pin, level; uint8_t boards; const char *mcus; } probe_power_enable_t;
@@ -808,4 +848,4 @@ static const probe_power_enable_t PROBE_POWER_ENABLES[] = {
 };
 
 #define PROBE_POWER_ENABLE_COUNT 0
-#define PROBE_BOARD_SAMPLE   219
+#define PROBE_BOARD_SAMPLE   221

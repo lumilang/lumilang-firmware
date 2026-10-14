@@ -11,7 +11,8 @@ classified so the counts are printed, and the chip id table is checked
 against the buffer the probe reads it into. HW-65: with the drivers
 panel_display.c's PANEL_DRIVERS table carries, no SPI/i80 corpus entry is
 refused, ST7789 and ST7796 get their own driver, and a name nobody uses is
-refused. Exits 1 on a failure.
+refused. HW-67/87/88/89: the M5Stack Tab5's and the Smart 86 Box's files as NVS and setup line, the
+PI4IOE5V6408 identity, the Tab5 revision table and the vendor init tables against digests. Exits 1 on a failure.
 """
 import re
 import subprocess
@@ -30,10 +31,12 @@ OWNED_PANEL = {
     "dis03024h": "ili9341", "dis08070h": "unknown", "dlc35010r": "ili9488",
     "esp32-2424s012": "gc9a01", "esp32-4848s040c": "st7701", "m5dial": "gc9a01",
     "nm-epd-420": "ssd1683", "trmnl-og-75": "uc8179", "waveshare-p4-7b": "ek79007",
+    "m5stack-tab5": "st7123", "waveshare-esp32-s3-smart-86-box": "st7701",
 }
 OWNED_TOUCH = {
     "dis03024h": "XPT2046", "dis08070h": "GT911", "dlc35010r": "FT5x06", "esp32-2424s012": "CST816",
     "esp32-4848s040c": "GT911", "m5dial": "FT5x06", "waveshare-p4-7b": "GT911",
+    "m5stack-tab5": "ST7123", "waveshare-esp32-s3-smart-86-box": "GT911",
 }
 # The spellings the corpus and vendors use, against the family.
 SPELLINGS = {
@@ -57,13 +60,66 @@ DRIVER = r"""
 #include <stdlib.h>
 #include <string.h>
 #include "board_io.h"
+#include "board_io_st7701.h"
+/* A touch bus: each word pair is an address that answers and the byte its register reads (-1 none). */
+static char **s_simulated;
+static int s_simulated_count;
+static bool sim_answers(void *context, uint8_t address)
+{
+    (void) context;
+    for (int index = 0; index + 1 < s_simulated_count; index += 2) {
+        if (strtol(s_simulated[index], NULL, 0) == address) return true;
+    }
+    return false;
+}
+static bool sim_read(void *context, uint8_t address, uint16_t register_index, uint8_t *value)
+{
+    (void) context;
+    (void) register_index;
+    for (int index = 0; index + 1 < s_simulated_count; index += 2) {
+        if (strtol(s_simulated[index], NULL, 0) == address && atoi(s_simulated[index + 1]) >= 0) {
+            *value = (uint8_t) atoi(s_simulated[index + 1]);
+            return true;
+        }
+    }
+    return false;
+}
 int main(int count, char **words)
 {
     char line[256];
     if (count > 2 && !strcmp(words[1], "expander")) {
         board_io_expander_kind_t kind = board_io_expander_kind(words[2]);
         printf("%s\n", kind == BOARD_IO_EXPANDER_CH422G ? "ch422g" : kind == BOARD_IO_EXPANDER_TCA9554 ? "tca9554"
-                      : kind == BOARD_IO_EXPANDER_XL9535 ? "xl9535" : kind == BOARD_IO_EXPANDER_NONE ? "none" : "refused");
+                      : kind == BOARD_IO_EXPANDER_XL9535 ? "xl9535" : kind == BOARD_IO_EXPANDER_PI4IOE5V6408 ? "pi4ioe5v6408"
+                      : kind == BOARD_IO_EXPANDER_NONE ? "none" : "refused");
+        return 0;
+    }
+    if (count > 2 && !strcmp(words[1], "pi4ioe")) {   /* pi4ioe <id byte>: 1 when it names the chip */
+        printf("%d\n", board_io_diodes_identity((uint8_t) strtol(words[2], NULL, 0)));
+        return 0;
+    }
+    if (count > 2 && !strcmp(words[1], "st7701")) {   /* st7701 <board>: the sequence it is sent */
+        int steps = 0;
+        const st7701_op_t *sequence = board_io_st7701_sequence(words[2], &steps);
+        for (int step = 0; step < steps; step++) {
+            printf("%02x %u %u", sequence[step].cmd, sequence[step].n, sequence[step].ms);
+            for (int byte = 0; byte < sequence[step].n; byte++) printf(" %02x", sequence[step].d[byte]);
+            printf("\n");
+        }
+        return 0;
+    }
+    if (count > 2 && !strcmp(words[1], "revision")) {   /* revision <board> [answering address register-byte]... */
+        const board_io_revisions_t *table = board_io_revisions(words[2]);
+        board_io_revision_bus_t bus = {.answers = sim_answers, .read = sim_read, .context = NULL};
+        s_simulated = words + 3;
+        s_simulated_count = count - 3;
+        const board_io_revision_t *found = board_io_revision_pick(table, &bus);
+        printf("%s\n", !table ? "no table" : found ? found->controller : "none");
+        if (found) {
+            printf("%s %d %d %d %d %d %d %d %d %d %d\n", found->touch, found->touch_address, found->hold_low_gpio,
+                   found->lane_mbps, found->pclk_hz, found->hsync_pulse, found->hsync_back, found->hsync_front,
+                   found->vsync_pulse, found->vsync_back, found->vsync_front);
+        }
         return 0;
     }
     if (count > 3 && !strcmp(words[1], "override")) {
@@ -148,7 +204,8 @@ def build(directory):
     source.write_text(DRIVER)
     program = Path(directory) / "board_io_driver"
     subprocess.run(["cc", "-Wall", "-Wextra", "-Werror", f"-I{COMPONENT / 'include'}", "-o", str(program),
-                    str(source), str(COMPONENT / "board_io_select.c"), str(COMPONENT / "board_io_init.c")], check=True)
+                    str(source), str(COMPONENT / "board_io_select.c"), str(COMPONENT / "board_io_init.c"),
+                    str(COMPONENT / "board_io_revision.c"), str(COMPONENT / "board_io_st7701.c")], check=True)
     return program
 
 
@@ -173,7 +230,7 @@ def choose(program, carried, names):
 def check_expander(program):
     """HW-67: chip names, and one io_expander block read the same by boardnvs (NVS) and mksite (setup line)."""
     for chip, want in {"CH422G": "ch422g", "TCA9554": "tca9554", "PCA9554A": "tca9554", "XL9535": "xl9535",
-                       "": "none", "PCA9557": "refused", "AW9523": "refused"}.items():
+                       "PI4IOE5V6408": "pi4ioe5v6408", "": "none", "PCA9557": "refused", "AW9523": "refused"}.items():
         got = subprocess.run([str(program), "expander", chip or " "], capture_output=True, text=True,
                              check=True).stdout.strip()
         check(got == want, f"expander {chip!r} is {got}, expected {want}")
@@ -186,11 +243,11 @@ def check_expander(program):
              "touch": {"controller": "GT911", "addr": "0x5D", "pins": {"sda": 8, "scl": 9, "int": 4, "rst": "none"}},
              "io_expander": {"chip": "CH422G", "bus": "touch", "addr": "0x24", "backlight": 2, "lcd_reset": 3,
                              "touch_reset": 1}}
-    check(boardgen.expander_of(board) == ("CH422G", 0x24, 8, 9, [2, 3, -1, 1], 0b1010),
+    check(boardgen.expander_of(board) == ("CH422G", 0x24, 8, 9, [2, 3, -1, 1, -1, -1, -1], 0b1010),
           f"both resets are active low by default; boardgen reads {boardgen.expander_of(board)}")
     flat_touch = {"sda": 8, "scl": 9, "int": 4, "rst": "none", "controller": "GT911", "addr": "0x5D"}   # mksite flattens
     line = mksite.expander_setup(board, flat_touch)
-    check(line == ["exp=CH422G", "expa=36", "expbus=8,9", "expio=2,3,-1,1", "explow=10", "tirq=4", "tadr=93"],
+    check(line == ["exp=CH422G", "expa=36", "expbus=8,9", "expio=2,3,-1,1,-1,-1,-1", "explow=10", "tirq=4", "tadr=93"],
           f"mksite writes {line}")
     check(boardnvs.gt911_rows(board["touch"], board["touch"]["pins"], board) == [("tirq", "i32", 4), ("tadr", "i32", 0x5D)],
           "boardnvs carries a GT911's INT beside an expander touch reset")
@@ -203,6 +260,89 @@ def check_expander(program):
             check(False, f"io_expander {bad} is ambiguous and must be refused")
         except SystemExit:
             pass
+
+
+def check_new_board_files():
+    """HW-67, HW-88, HW-89: the Tab5's and the Smart 86 Box's files, read alike by boardnvs (NVS) and mksite."""
+    sys.path.insert(0, str(ROOT / "tools"))
+    import boardnvs
+    import mksite
+    tab5_path, box_path = ROOT / "boards" / "m5stack-tab5.yml", ROOT / "boards" / "waveshare-esp32-s3-smart-86-box.yml"
+    nvs = {key: value for key, _, value in boardnvs.rows(yaml.safe_load(tab5_path.read_text()))}
+    check((nvs["exp"], nvs["expa"], nvs["x1"], nvs["x3"], nvs["exup"], nvs["exhold"]) == ("PI4IOE5V6408", 0x43, 4, 5, 2, "0x44:0:1"),
+          f"boardnvs: the Tab5's expander, its pull-up release and the C6 hold, got {nvs}")
+    check([nvs[f"sdio{line}"] for line in range(7)] == [12, 13, 11, 10, 9, 8, 15] and nvs["bus"] == 4 and nvs["dmbps"] == 1000,
+          f"boardnvs: the Tab5's SDIO pins and DSI link, got {nvs}")
+    line = mksite.board_setup(mksite.read_board(tab5_path), unverified_ok=True) or ""
+    for word in ("bus=dsi", "dsi=2,1000,3,2500", "rgb=70000000,2,40,40,2,8,220,0", "exp=PI4IOE5V6408", "expa=67",
+                 "expio=-1,4,-1,5,-1,-1,-1", "expup=2", "exhold=0x44:0:1", "sdio=12,13,11,10,9,8,15", "tctrl=ST7123"):
+        check(f" {word}" in f" {line} ", f"mksite: the Tab5's line lacks {word}: {line}")
+    check(mksite.board_setup(mksite.read_board(ROOT / "boards" / "waveshare-p4-7b.yml"), unverified_ok=True) is None,
+          "the Waveshare 7B keeps its compiled-in configuration: no line")
+    box_nvs = {key: value for key, _, value in boardnvs.rows(yaml.safe_load(box_path.read_text()))}
+    check([box_nvs[f"x{role}"] for role in range(7)] == [-1, 7, -1, 5, 0, 2, 1] and box_nvs["ics"] == -1 and box_nvs["bl_low"] == 1,
+          f"boardnvs: the Smart 86 Box's expander roles and init bus, got {box_nvs}")
+    box_line = mksite.board_setup(mksite.read_board(box_path), unverified_ok=True) or ""
+    check(" expio=-1,7,-1,5,0,2,1 " in f" {box_line} " and " ispi=" not in box_line and " bl_low=1 " in f" {box_line} ",
+          f"mksite: the Smart 86 Box's line carries its init bus as expander roles: {box_line}")
+
+
+def check_new_board_refusals():
+    """HW-67: a pull-up release on a chip without one, or naming no role, and a malformed hold are refused."""
+    sys.path.insert(0, str(ROOT / "tools"))
+    import boardgen
+    for bad in ({"chip": "TCA9554", "pull_up_release": ["lcd_reset"]}, {"chip": "PI4IOE5V6408", "pull_up_release": ["reset"]}):
+        try:
+            boardgen.expander_pull_up(bad)
+            check(False, f"pull_up_release {bad} must be refused")
+        except SystemExit:
+            pass
+    for bad in ([{"addr": "0x44", "pin": 16, "level": "high"}], [{"addr": "0x44", "pin": 0, "level": "on"}],
+                [{"addr": "68", "pin": 0, "level": "high"}], [{"addr": "0xg4", "pin": 0, "level": "high"}],
+                [{"addr": "0x44", "pin": 0, "level": "high"}] * 2):
+        try:
+            boardgen.expander_hold_text({"id": "bad", "io_expander": {"chip": "PI4IOE5V6408"}, "expander_hold": bad})
+            check(False, f"expander_hold {bad} must be refused")
+        except SystemExit:
+            pass
+
+
+def check_tab5_revisions(program):
+    """HW-90: the PI4IOE5V6408 identity, and the Tab5's revisions as esp-bsp's bsp_get_board_version() tells them
+    apart (0x55 first, then 0x14), held to the board file's list."""
+    for id_byte, want in ((0xA2, "1"), (0xA0, "1"), (0xA3, "1"), (0xE2, "0"), (0x00, "0"), (0xA4, "0")):   # DS40583 table 3
+        check(run(program, "pi4ioe", id_byte) == [want], f"PI4IOE5V6408 id 0x{id_byte:02x} is {want}")
+    answers = {"st7123": ("0x55", "3"), "st7121": ("0x55", "1"), "ili9881c": ("0x14", "-1")}
+    for bus, want in ((answers["st7123"], "ST7123"), (answers["st7121"], "ST7121"), (answers["ili9881c"], "ILI9881C"),
+                      (("0x55", "2"), "none"), (("0x5D", "-1"), "none"), (("0x55", "3", "0x14", "-1"), "ST7123")):
+        check(run(program, "revision", "m5stack-tab5", *bus)[:1] == [want], f"Tab5 with {bus} picks {want}")
+    check(run(program, "revision", "m5stack-tab5", "0x14", "-1")[1:] == ["GT911", "20", "23", "1000", "60000000", "40", "140",
+                                                                          "40", "4", "20", "20"], "the GT911 panel's touch, held INT and timing")
+    check(run(program, "revision", "waveshare-p4-7b", "0x14", "-1") == ["no", "table"], "a board whose panel never changed has none")
+    tab5 = yaml.safe_load((ROOT / "boards" / "m5stack-tab5.yml").read_text())
+    for revision in tab5["revisions"]:
+        check(run(program, "revision", "m5stack-tab5", *answers[revision["id"]])[:1] == [revision["controller"]],
+              f"the board file's revision {revision['id']} is the table's")
+
+
+def check_vendor_tables(program):
+    """HW-90, HW-89: the transcribed init sequences held to sha256 digests of the upstream tables, as
+    "cmd count delay bytes" lines."""
+    import hashlib
+    digests = {("override", "m5stack-tab5", "ILI9881C"): (195, "4d109989c1dfc1819b1714e7e0dc5a64b6a2116680d32e4a4e847b84b80f564d"),
+               # upstream's 0xA3 and 0xE8 counts cut to the bytes it lists (board_io_init.c says why)
+               ("override", "m5stack-tab5", "ST7123"): (27, "005f93228408672a1206cbc6e81506cc1d319f37f00119265d1ae27ebcc3f1b5")}
+    for words, (steps, digest) in digests.items():
+        lines = subprocess.run([str(program), *words], capture_output=True, text=True, check=True).stdout.splitlines()
+        got = hashlib.sha256("\n".join(lines).encode()).hexdigest()
+        check(len(lines) == steps and got == digest, f"{words}: {len(lines)} steps, sha256 {got}; esp-bsp's has {steps}, {digest}")
+    box_steps = subprocess.run([str(program), "st7701", "waveshare-esp32-s3-smart-86-box"], capture_output=True, text=True,
+                               check=True).stdout.splitlines()
+    # esp_lcd_st7701's own three, then the BSP's lcd_init_cmds (35 commands).
+    check(box_steps[:3] == ["ff 5 0 77 01 00 00 00", "36 1 0 00", "3a 1 0 60"], f"the driver's own three first: {box_steps[:3]}")
+    got = hashlib.sha256("\n".join(box_steps[3:]).encode()).hexdigest()
+    check(len(box_steps) == 38 and got == "b938c58a5bf710c2cb1823e6cec172a92e7c655f018f7f74b6db22ace8387c55",
+          f"the Smart 86 Box's ST7701 table is Waveshare's lcd_init_cmds: {len(box_steps)} steps, sha256 {got}")
 
 
 def check_power():
@@ -378,6 +518,10 @@ def main():
         corpus = check_corpus(program)
         check_choice(program, boards, families, corpus)
         check_expander(program)
+        check_new_board_files()
+        check_new_board_refusals()
+        check_tab5_revisions(program)
+        check_vendor_tables(program)
         check_power()
         check_dsi(program)
         check_ids(program)

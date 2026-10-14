@@ -739,6 +739,7 @@ static void report_beyond_four(const char *const *ids, int n)
         "esp32_s3_lcd_ev_board", "gs_t3e", "lilygo_t_rgb",
         "makerfabs_esp32_s3_tft_4_0", "wz8048c050", "zx2d10ge10r_v4848",
         "zx3d95ce01s_tr", "zx7d00ce01s",
+        "waveshare-esp32-s3-smart-86-box",   /* HW-89: its control tuple is its own, so a known board asks it first */
     };
     checkf(id_sets_equal(ids, n, BEYOND_FOUR_EXPECTED, ID_CAP(BEYOND_FOUR_EXPECTED)),
            "the beyond-four set printed above no longer matches "

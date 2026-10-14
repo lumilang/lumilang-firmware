@@ -578,7 +578,7 @@ static bool rgb_send_init(const probe_board_t *b)
     }
     int ip[3] = {s_init_spi[0], s_init_spi[1], s_init_spi[2]};
     uint64_t m = (1ULL << ip[0]) | (1ULL << ip[1]) | (1ULL << ip[2]);
-    if (esp_gpio_is_reserved(m) || board_io_st7701_init(ip) != ESP_OK) {
+    if (esp_gpio_is_reserved(m) || board_io_st7701_init(ip, b->id) != ESP_OK) {
         probe_emitf("{\"t\":\"refused\",\"id\":\"%s\",\"bus\":\"rgb\","
                     "\"msg\":\"the %s init bus (cs %d, sck %d, sda %d) "
                     "could not be driven, so this map is not tried\"}",
@@ -587,9 +587,11 @@ static bool rgb_send_init(const probe_board_t *b)
     }
     s_init_sent = true;
     s_init_owned |= m;
+    int steps = 0;
+    board_io_st7701_sequence(b->id, &steps);
     probe_emitf("{\"t\":\"init\",\"id\":\"%s\",\"controller\":\"%s\","
                 "\"cs\":%d,\"sck\":%d,\"sda\":%d,\"ops\":%d}",
-                b->id, b->controller, ip[0], ip[1], ip[2], BOARD_IO_ST7701_INIT_COUNT);
+                b->id, b->controller, ip[0], ip[1], ip[2], steps);
     return true;
 }
 

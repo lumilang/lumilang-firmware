@@ -811,6 +811,7 @@ void app_main(void)
                       "useful without it");
         return;
     }
+    panel_wifi_coprocessor(&cfg);   /* @req HW-88: before any plugin reaches for the network */
 #endif
 
     /* A no-op call in every build but one - see pluginfs_esp_selftest.h.
@@ -913,16 +914,8 @@ void app_main(void)
     xTaskCreatePinnedToCore(lvgl_task, "lvgl", 12288, NULL, 5, NULL, 0);
 
 #if !PANEL_SIM
-    /* Started after the UI exists, so the first connection callback has
-     * something to draw on.
-     *
-     * Absent on the bench, and absent rather than failing quietly: the QEMU
-     * fork models no Wi-Fi peripheral at all, so esp_wifi_init() does not
-     * return an error a caller could route around - it aborts, and the panel
-     * reboot-loops a few seconds after drawing its first frame, which looks
-     * exactly like a rendering bug and is not one. What the emulator has
-     * instead is an OpenCores MAC, which is what cap_tcp reaches through when
-     * a set asks for the network. */
+    /* After the UI, so the first connection callback has something to draw on. Absent on the bench: the QEMU
+     * fork has no Wi-Fi, and esp_wifi_init() aborts there rather than failing; cap_tcp reaches its OpenCores MAC. */
     panel_wifi_start(on_wifi);
 #endif
 }

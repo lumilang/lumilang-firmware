@@ -106,6 +106,8 @@ static const struct { int sda, scl; } I2C_CANDIDATES[] = {
     {11, 12},   /* M5Stack Dial - FT3267 */
     {7, 8},     /* Waveshare P4 7B - GT911 */
     {18, 17},   /* LilyGO T-Display-S3 - CST816 (arduino-esp32 variant: SDA 18, SCL 17) */
+    {31, 32},   /* M5Stack Tab5 - PI4IOE5V6408 x2, then GT911 or ST7123 touch (HW-90) */
+    {47, 48},   /* Waveshare ESP32-S3-Touch-LCD-4B (Smart 86 Box) - TCA9554, GT911 */
     /* Common on other cheap panels. */
     {21, 22}, {17, 18}, {15, 16}, {33, 32}, {19, 18}, {4, 5},
     {13, 14}, {25, 26}, {26, 27}, {8, 9},        /* 8/9 are safe on S3 only */

@@ -390,6 +390,7 @@ bool truth_expander_case(const char *id, truth_t *truth)
         {"exp_tca9554", "PCA9554", "CST816", 0x20, 0x15, 2, 5, -1, 1u << 6, 0},
         {"exp_tca9555", "TCA9555", "CST816", 0x21, 0x15, 9, -1, -1, 0, 0},
         {"exp_ch422g", "CH422G", "CST816", -1, 0x15, 3, -1, -1, 0, 0},
+        {"exp_pi4ioe", "PI4IOE5V6408", "CST816", 0x43, 0x15, 5, -1, -1, 1u << 6, 1u << 6},   /* the Tab5's 0x43 */
         {"rst_gt911", NULL, "GT911", -1, 0x5D, -1, -1, 21, 0, 0},
     };
     size_t index = 0, count = sizeof CASES / sizeof CASES[0];

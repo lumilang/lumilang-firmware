@@ -25,18 +25,22 @@
 #define KEY_BLOCKED "expbl"   /* this session's blacklist, "0xAA:N,..." */
 #define BLOCKED_TEXT 64       /* eight entries of "0x20:15," */
 
-/* A register map: input, output and direction (1 = input on every chip here); `pulled` when inputs idle high. */
+/* A register map: input, output and direction (1 = input, or 1 = output where `output_one`), a high-impedance
+ * register (-1 none), and where inputs idle: `pull` +1 high, 0 unknown, -1 per the pull enable and select
+ * registers (`pull_enable`, a 1 in `pull_select` an up). */
 typedef struct {
     const char *name;
     int pins, input, output, direction;
-    bool pulled;
+    bool output_one;
+    int high_z, pull, pull_enable, pull_select;
 } chip_map_t;
 
 static const chip_map_t CHIPS[] = {
-    {"PCA9554", 8, 0x00, 0x01, 0x03, true},
-    {"TCA9555", 16, 0x00, 0x02, 0x06, true},
-    {"AW9523", 16, 0x00, 0x02, 0x04, false},
-    {"CH422G", 8, -1, -1, -1, true},   /* commands, not registers: 0x24 mode, 0x38 outputs, 0x26 inputs */
+    {"PCA9554", 8, 0x00, 0x01, 0x03, false, -1, 1, -1, -1},
+    {"TCA9555", 16, 0x00, 0x02, 0x06, false, -1, 1, -1, -1},
+    {"AW9523", 16, 0x00, 0x02, 0x04, false, -1, 0, -1, -1},
+    {"CH422G", 8, -1, -1, -1, false, -1, 1, -1, -1},   /* commands, not registers: 0x24 mode, 0x38 outputs, 0x26 inputs */
+    {"PI4IOE5V6408", 8, 0x0F, 0x05, 0x03, true, 0x07, -1, 0x0B, 0x0D},   /* Diodes DS40583 rev 3-5, table 2 */
 };
 
 typedef struct {
@@ -45,7 +49,7 @@ typedef struct {
     const chip_map_t *chip;
     const char *chip_name;   /* as the server named it */
     int sda, scl, address, pin, level, hold_ms;
-    unsigned inputs, output, direction;   /* as read before the switch */
+    unsigned inputs, output, direction, high_z;   /* as read before the switch */
     bool restored;
 } switch_t;
 
@@ -164,32 +168,61 @@ static bool confirmed(switch_t *job)
     return every;
 }
 
+/* Where the pin's input idles: +1 high, -1 low, 0 unknown (no pull, or one this chip does not say). */
+static int idle_level(switch_t *job, unsigned bit, bool *read)
+{
+    unsigned enabled = 0, select = 0;
+    if (job->chip->pull >= 0) {
+        return job->chip->pull;
+    }
+    *read = *read && read_port(job, job->chip->pull_enable, &enabled) && read_port(job, job->chip->pull_select, &select);
+    return !(enabled & bit) ? 0 : (select & bit) ? 1 : -1;
+}
+
+/* The output, direction and high-impedance registers as they are before the switch; false on a missed read. */
+static bool read_state(switch_t *job)
+{
+    job->high_z = 0;
+    if (job->chip->input < 0) {
+        job->direction = 0xFF;   /* a CH422G starts with every IO pin an input */
+        return true;
+    }
+    return read_port(job, job->chip->output, &job->output) && read_port(job, job->chip->direction, &job->direction)
+           && (job->chip->high_z < 0 || read_port(job, job->chip->high_z, &job->high_z));
+}
+
+/* Why an input resting on a pull at `idle` may not be switched; NULL when it may. */
+static const char *input_refused(const switch_t *job, unsigned bit, int idle)
+{
+    unsigned others = job->chip->input < 0 ? 0xFFu : bit;   /* a CH422G drives all eight */
+    if (!idle) {
+        return "an input with no pull on this chip, so whether something drives it cannot be read";
+    }
+    if (idle < 0) {
+        return job->inputs & bit ? "an input reading high against its pull-down: something else drives it" : NULL;
+    }
+    return (job->inputs & others) != others ? "an input reading low against its pull-up: something else drives it" : NULL;
+}
+
 /* Why the pin may not be switched, from two input reads and the chip's state; NULL when it may. */
 static const char *pin_refused(switch_t *job)
 {
     unsigned again = 0, bit = 1u << job->pin;
     bool read = read_inputs(job, &job->inputs);
     vTaskDelay(pdMS_TO_TICKS(REREAD_MS));
-    read = read && read_inputs(job, &again);
-    if (job->chip->input >= 0) {
-        read = read && read_port(job, job->chip->output, &job->output) && read_port(job, job->chip->direction, &job->direction);
-    } else {
-        job->direction = 0xFF;   /* a CH422G starts with every IO pin an input */
-    }
+    read = read && read_inputs(job, &again) && read_state(job);
+    int idle = idle_level(job, bit, &read);
     if (!read) {
         return "a register read went unacknowledged";
     }
     if ((job->inputs ^ again) & bit) {
         return "its input toggles: something else drives it";
     }
-    if (!(job->direction & bit)) {
+    bool output = (job->chip->output_one ? (job->direction & bit) != 0 : !(job->direction & bit)) && !(job->high_z & bit);
+    if (output) {
         return (job->inputs ^ job->output) & bit ? "an output reading against its own level: something else drives it" : NULL;
     }
-    if (!job->chip->pulled) {
-        return "an input with no pull-up on this chip, so whether something drives it cannot be read";
-    }
-    unsigned others = job->chip->input < 0 ? 0xFFu : bit;   /* a CH422G drives all eight */
-    return (job->inputs & others) != others ? "an input reading low against its pull-up: something else drives it" : NULL;
+    return input_refused(job, bit, idle);
 }
 
 /* A CH422G's switch: all eight IO pins at the levels they read with this one at the server's, or all inputs again. */
@@ -202,12 +235,19 @@ static bool ch422g_change(switch_t *job, bool apply)
                  : probe_i2c_write(&job->bus, 0x24, &mode, 1) && probe_i2c_write(&job->bus, 0x38, &levels, 1);
 }
 
-/* A register chip's switch: the level before the direction, and put back the other way round. */
+/* A register chip's switch: the level, then the output's drive, then the direction, and put back the other way
+ * round. */
 static bool register_change(switch_t *job, bool apply)
 {
+    const chip_map_t *chip = job->chip;
     unsigned bit = 1u << job->pin, level = (job->output & ~bit) | (job->level ? bit : 0);
-    return apply ? write_port(job, job->chip->output, level) && write_port(job, job->chip->direction, job->direction & ~bit)
-                 : write_port(job, job->chip->direction, job->direction) && write_port(job, job->chip->output, job->output);
+    unsigned direction = chip->output_one ? job->direction | bit : job->direction & ~bit;
+    if (apply) {
+        return write_port(job, chip->output, level) && (chip->high_z < 0 || write_port(job, chip->high_z, job->high_z & ~bit))
+               && write_port(job, chip->direction, direction);
+    }
+    return write_port(job, chip->direction, job->direction) && (chip->high_z < 0 || write_port(job, chip->high_z, job->high_z))
+           && write_port(job, chip->output, job->output);
 }
 
 /* probe_change_t: the pin to the server's level, or put back. */

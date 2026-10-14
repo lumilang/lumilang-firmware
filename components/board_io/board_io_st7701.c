@@ -9,6 +9,34 @@
 
 #include "board_io_st7701.h"
 
+/* Runs the Guition and the Waveshare sequences below share byte for byte. */
+#define ST7701_GAMMA_THEN_BANK_1                                                                 \
+    {0xB0, 16, {0x00, 0x11, 0x18, 0x0E, 0x11, 0x06, 0x07, 0x08,                                  \
+                0x07, 0x22, 0x04, 0x12, 0x0F, 0xAA, 0x31, 0x18}, 0},                             \
+    {0xB1, 16, {0x00, 0x11, 0x19, 0x0E, 0x12, 0x07, 0x08, 0x08,                                  \
+                0x08, 0x22, 0x04, 0x11, 0x11, 0xA9, 0x32, 0x18}, 0},                             \
+    {0xFF, 5, {0x77, 0x01, 0x00, 0x00, 0x11}, 0},                   /* bank 1 */                 \
+    {0xB0, 1, {0x60}, 0}
+#define ST7701_POWER                                                                             \
+    {0xB3, 1, {0x80}, 0}, {0xB5, 1, {0x49}, 0}, {0xB7, 1, {0x85}, 0}, {0xB8, 1, {0x21}, 0},     \
+    {0xC1, 1, {0x78}, 0}
+#define ST7701_GATE_TIMING                                                                       \
+    {0xE0, 3, {0x00, 0x1B, 0x02}, 0},                                                            \
+    {0xE1, 11, {0x08, 0xA0, 0x00, 0x00, 0x07, 0xA0, 0x00, 0x00, 0x00, 0x44, 0x44}, 0},          \
+    {0xE2, 12, {0x11, 0x11, 0x44, 0x44, 0xED, 0xA0, 0x00, 0x00, 0xEC, 0xA0, 0x00, 0x00}, 0},    \
+    {0xE3, 4, {0x00, 0x00, 0x11, 0x11}, 0},                                                      \
+    {0xE4, 2, {0x44, 0x44}, 0},                                                                  \
+    {0xE5, 16, {0x0A, 0xE9, 0xD8, 0xA0, 0x0C, 0xEB, 0xD8, 0xA0,                                  \
+                0x0E, 0xED, 0xD8, 0xA0, 0x10, 0xEF, 0xD8, 0xA0}, 0},                             \
+    {0xE6, 4, {0x00, 0x00, 0x11, 0x11}, 0},                                                      \
+    {0xE7, 2, {0x44, 0x44}, 0},                                                                  \
+    {0xE8, 16, {0x09, 0xE8, 0xD8, 0xA0, 0x0B, 0xEA, 0xD8, 0xA0,                                  \
+                0x0D, 0xEC, 0xD8, 0xA0, 0x0F, 0xEE, 0xD8, 0xA0}, 0},                             \
+    {0xEB, 7, {0x02, 0x00, 0xE4, 0xE4, 0x88, 0x00, 0x40}, 0},                                    \
+    {0xEC, 2, {0x3C, 0x00}, 0},                                                                  \
+    {0xED, 16, {0xAB, 0x89, 0x76, 0x54, 0x02, 0xFF, 0xFF, 0xFF,                                  \
+                0xFF, 0xFF, 0xFF, 0x20, 0x45, 0x67, 0x98, 0xBA}, 0}
+
 /* Guition ESP32-4848S040 (boards/esp32-4848s040c.yml). Arduino_GFX
  * st7701_type9_init_operations and esp32-smartdisplay's
  * st7701_vendor_specific_init_default carry this same sequence; the host test
@@ -21,35 +49,12 @@ const st7701_op_t BOARD_IO_ST7701_INIT[] = {
     {0xC1, 2, {0x0D, 0x02}, 0},
     {0xC2, 2, {0x31, 0x05}, 0},
     {0xCD, 1, {0x00}, 0},
-    {0xB0, 16, {0x00, 0x11, 0x18, 0x0E, 0x11, 0x06, 0x07, 0x08,
-                0x07, 0x22, 0x04, 0x12, 0x0F, 0xAA, 0x31, 0x18}, 0},
-    {0xB1, 16, {0x00, 0x11, 0x19, 0x0E, 0x12, 0x07, 0x08, 0x08,
-                0x08, 0x22, 0x04, 0x11, 0x11, 0xA9, 0x32, 0x18}, 0},
-    {0xFF, 5, {0x77, 0x01, 0x00, 0x00, 0x11}, 0},                   /* bank 1 */
-    {0xB0, 1, {0x60}, 0},
+    ST7701_GAMMA_THEN_BANK_1,
     {0xB1, 1, {0x32}, 0},
     {0xB2, 1, {0x07}, 0},
-    {0xB3, 1, {0x80}, 0},
-    {0xB5, 1, {0x49}, 0},
-    {0xB7, 1, {0x85}, 0},
-    {0xB8, 1, {0x21}, 0},
-    {0xC1, 1, {0x78}, 0},
+    ST7701_POWER,
     {0xC2, 1, {0x78}, 0},
-    {0xE0, 3, {0x00, 0x1B, 0x02}, 0},
-    {0xE1, 11, {0x08, 0xA0, 0x00, 0x00, 0x07, 0xA0, 0x00, 0x00, 0x00, 0x44, 0x44}, 0},
-    {0xE2, 12, {0x11, 0x11, 0x44, 0x44, 0xED, 0xA0, 0x00, 0x00, 0xEC, 0xA0, 0x00, 0x00}, 0},
-    {0xE3, 4, {0x00, 0x00, 0x11, 0x11}, 0},
-    {0xE4, 2, {0x44, 0x44}, 0},
-    {0xE5, 16, {0x0A, 0xE9, 0xD8, 0xA0, 0x0C, 0xEB, 0xD8, 0xA0,
-                0x0E, 0xED, 0xD8, 0xA0, 0x10, 0xEF, 0xD8, 0xA0}, 0},
-    {0xE6, 4, {0x00, 0x00, 0x11, 0x11}, 0},
-    {0xE7, 2, {0x44, 0x44}, 0},
-    {0xE8, 16, {0x09, 0xE8, 0xD8, 0xA0, 0x0B, 0xEA, 0xD8, 0xA0,
-                0x0D, 0xEC, 0xD8, 0xA0, 0x0F, 0xEE, 0xD8, 0xA0}, 0},
-    {0xEB, 7, {0x02, 0x00, 0xE4, 0xE4, 0x88, 0x00, 0x40}, 0},
-    {0xEC, 2, {0x3C, 0x00}, 0},
-    {0xED, 16, {0xAB, 0x89, 0x76, 0x54, 0x02, 0xFF, 0xFF, 0xFF,
-                0xFF, 0xFF, 0xFF, 0x20, 0x45, 0x67, 0x98, 0xBA}, 0},
+    ST7701_GATE_TIMING,
     {0xFF, 5, {0x77, 0x01, 0x00, 0x00, 0x13}, 0},                   /* bank 3 */
     {0xE5, 1, {0xE4}, 0},
     {0xFF, 5, {0x77, 0x01, 0x00, 0x00, 0x00}, 0},                   /* command set */
@@ -58,6 +63,54 @@ const st7701_op_t BOARD_IO_ST7701_INIT[] = {
     {0x29, 0, {0}, 0},                                              /* display on */
 };
 const int BOARD_IO_ST7701_INIT_COUNT = (int) (sizeof(BOARD_IO_ST7701_INIT) / sizeof(BOARD_IO_ST7701_INIT[0]));
+
+/* @req HW-89. Waveshare ESP32-S3-Touch-LCD-4B (the Smart 86 Box): what its BSP sends through esp_lcd_st7701 2.0.3,
+ * which writes bank 0, MADCTL and COLMOD (esp_lcd_st7701_rgb.c lines 214-223) before the board's lcd_init_cmds
+ * (waveshare/esp32_s3_touch_lcd_4b 2.0.0, esp32_s3_touch_lcd_4b.c lines 58-95, Apache-2.0). Unlike the Guition table:
+ * other power settings, COLMOD 0x66 and display inversion on (0x21). */
+static const st7701_op_t SMART_86_BOX[] = {
+    {0xFF, 5, {0x77, 0x01, 0x00, 0x00, 0x00}, 0},   /* esp_lcd_st7701's own three first */
+    {0x36, 1, {0x00}, 0},
+    {0x3A, 1, {0x60}, 0},
+    {0x11, 0, {0}, 120},
+    {0xFF, 5, {0x77, 0x01, 0x00, 0x00, 0x10}, 0},
+    {0xC0, 2, {0x3B, 0x00}, 0},
+    {0xC1, 2, {0x0D, 0x02}, 0},
+    {0xC2, 2, {0x21, 0x08}, 0},
+    {0xCD, 1, {0x08}, 0},
+    ST7701_GAMMA_THEN_BANK_1,
+    {0xB1, 1, {0x30}, 0},
+    {0xB2, 1, {0x87}, 0},
+    ST7701_POWER,
+    {0xC2, 1, {0x78}, 20},
+    ST7701_GATE_TIMING,
+    {0xFF, 5, {0x77, 0x01, 0x00, 0x00, 0x00}, 0},
+    {0x36, 1, {0x00}, 0},
+    {0x3A, 1, {0x66}, 0},
+    {0x21, 0, {0}, 120},
+    {0x29, 0, {0}, 0},
+};
+
+static const struct {
+    const char        *board;
+    const st7701_op_t *steps;
+    int                count;
+} SEQUENCES[] = {
+    {"waveshare-esp32-s3-smart-86-box", SMART_86_BOX,
+     (int) (sizeof SMART_86_BOX / sizeof SMART_86_BOX[0])},
+};
+
+const st7701_op_t *board_io_st7701_sequence(const char *board, int *count)
+{
+    for (size_t entry = 0; board && entry < sizeof SEQUENCES / sizeof SEQUENCES[0]; entry++) {
+        if (!strcmp(SEQUENCES[entry].board, board)) {
+            *count = SEQUENCES[entry].count;
+            return SEQUENCES[entry].steps;
+        }
+    }
+    *count = BOARD_IO_ST7701_INIT_COUNT;
+    return BOARD_IO_ST7701_INIT;
+}
 
 bool board_io_st7701_wants(const char *controller)
 {
@@ -74,21 +127,21 @@ static void word9(const st7701_port_t *p, bool data, uint8_t v)
     }
 }
 
-void board_io_st7701_send(const st7701_port_t *p)
+void board_io_st7701_send(const st7701_port_t *port, const st7701_op_t *steps, int count)
 {
-    p->pin(p->ctx, 0, 1);
-    p->pin(p->ctx, 1, 0);
-    for (int i = 0; i < BOARD_IO_ST7701_INIT_COUNT; i++) {
-        const st7701_op_t *op = &BOARD_IO_ST7701_INIT[i];
-        p->pin(p->ctx, 0, 0);
-        word9(p, false, op->cmd);
-        for (int k = 0; k < op->n; k++) {
-            word9(p, true, op->d[k]);
+    port->pin(port->ctx, 0, 1);
+    port->pin(port->ctx, 1, 0);
+    for (int index = 0; index < count; index++) {
+        const st7701_op_t *step = &steps[index];
+        port->pin(port->ctx, 0, 0);
+        word9(port, false, step->cmd);
+        for (int byte = 0; byte < step->n; byte++) {
+            word9(port, true, step->d[byte]);
         }
-        p->pin(p->ctx, 1, 0);
-        p->pin(p->ctx, 0, 1);
-        if (op->ms) {
-            p->wait_ms(p->ctx, op->ms);
+        port->pin(port->ctx, 1, 0);
+        port->pin(port->ctx, 0, 1);
+        if (step->ms) {
+            port->wait_ms(port->ctx, step->ms);
         }
     }
 }
@@ -112,7 +165,7 @@ static void esp_wait(void *ctx, int ms)
     vTaskDelay(pdMS_TO_TICKS(ms));
 }
 
-esp_err_t board_io_st7701_init(const int pins[3])
+esp_err_t board_io_st7701_init(const int pins[3], const char *board)
 {
     uint64_t mask = 0;
     for (int i = 0; i < 3; i++) {
@@ -129,9 +182,10 @@ esp_err_t board_io_st7701_init(const int pins[3])
         return err;
     }
     st7701_port_t port = {.pin = esp_pin, .wait_ms = esp_wait, .ctx = (void *) pins};
-    board_io_st7701_send(&port);
-    ESP_LOGI("st7701", "init sent: %d ops over cs %d sck %d sda %d",
-             BOARD_IO_ST7701_INIT_COUNT, pins[0], pins[1], pins[2]);
+    int count = 0;
+    const st7701_op_t *steps = board_io_st7701_sequence(board, &count);
+    board_io_st7701_send(&port, steps, count);
+    ESP_LOGI("st7701", "init sent: %d ops over cs %d sck %d sda %d", count, pins[0], pins[1], pins[2]);
     return ESP_OK;
 }
 #endif

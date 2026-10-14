@@ -1,4 +1,4 @@
-/* @req HW-83. Every form board_io_power_parse() takes and refuses.
+/* @req HW-83 @req HW-67. Every form board_io_power_parse() and board_io_expander_holds_parse() take and refuse.
  * cc -Wall -Wextra -Werror -o test_board_io_power test_board_io_power.c ../board_io_power.c -I../include */
 #include "board_io_power.h"
 
@@ -20,8 +20,41 @@ static void expect(const char *text, int count, const int *pins, const int *leve
     }
 }
 
+static void expect_holds(const char *text, int count, const board_io_expander_hold_t *want)
+{
+    board_io_expander_hold_t got[BOARD_IO_HOLD_MAX];
+    int parsed = board_io_expander_holds_parse(text, got);
+    int same = parsed == count;
+    for (int hold = 0; same && hold < count; hold++) {
+        same = got[hold].address == want[hold].address && got[hold].pin == want[hold].pin
+               && got[hold].level == want[hold].level;
+    }
+    if (!same) {
+        failures++;
+        printf("FAIL holds \"%s\": got %d, wanted %d\n", text ? text : "(null)", parsed, count);
+    }
+}
+
+static void holds(void)
+{
+    expect_holds("", 0, NULL);
+    expect_holds("0x44:0:1", 1, (board_io_expander_hold_t[]) {{0x44, 0, 1}});
+    expect_holds("0X44:15:0,0x43:3:1", 2, (board_io_expander_hold_t[]) {{0x44, 15, 0}, {0x43, 3, 1}});
+    expect_holds("0x08:0:1,0x77:1:0,0x20:2:1,0x20:3:0", 4,
+                 (board_io_expander_hold_t[]) {{0x08, 0, 1}, {0x77, 1, 0}, {0x20, 2, 1}, {0x20, 3, 0}});
+    static const char *const REFUSED[] = {
+        NULL, "0x44", "0x44:0", "0x44:0:", "0x44:0:2", "44:0:1", "0x4:0:1", "0x444:0:1", "0x07:0:1", "0x78:0:1",
+        "0x44:16:1", "0x44:00:1", "0x44:0:1,", ",0x44:0:1", "0x44:0:1,0x44:0:0", "0xg4:0:1", "0x44:0:1 ",
+        "0x44:0:1,0x44:1:1,0x44:2:1,0x44:3:1,0x44:4:1", "0x", "0",
+    };
+    for (size_t index = 0; index < sizeof REFUSED / sizeof REFUSED[0]; index++) {
+        expect_holds(REFUSED[index], -1, NULL);
+    }
+}
+
 int main(void)
 {
+    holds();
     expect("", 0, NULL, NULL);
     expect("15:1", 1, (int[]) {15}, (int[]) {1});
     expect("0:0", 1, (int[]) {0}, (int[]) {0});

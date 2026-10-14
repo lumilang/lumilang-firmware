@@ -8,7 +8,9 @@ CONFIG_ESP_CONSOLE_USB_SERIAL_JTAG=y
 CONFIG_ESP_CONSOLE_SECONDARY_NONE=y
 # The bootloader must fit 0x2000..0x8000, before the partition table.
 CONFIG_BOOTLOADER_LOG_LEVEL_WARN=y
-# @req HW-30 - the C6 on SDIO slot 1, 4-bit, 40 MHz, as the board file measures.
+# @req HW-30 - the C6 on SDIO slot 1, 4-bit, 40 MHz, as the board file measures. The pins are the
+# Waveshare 7B's; a board whose setup line has sdio= gets its own, so esp_hosted waits for the panel (HW-88).
+CONFIG_ESP_HOSTED_AUTO_CALL_INIT_BEFORE_APP_MAIN=n
 CONFIG_SLAVE_IDF_TARGET_ESP32C6=y
 CONFIG_ESP_HOSTED_SDIO_HOST_INTERFACE=y
 CONFIG_ESP_HOSTED_SDIO_SLOT_1=y

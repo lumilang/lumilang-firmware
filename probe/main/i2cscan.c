@@ -214,21 +214,31 @@ static bool tca9555_defaults(bus_t *bus, uint8_t address)
            && !memcmp(answer, DEFAULTS, sizeof DEFAULTS);
 }
 
+/* @req HW-84. PI4IOE5V6408 (0x43, 0x44): its Device ID and Control register reads manufacturer 101, firmware 000. */
+static bool diodes_expander(bus_t *bus, uint8_t address)
+{
+    static const uint8_t ID_REGISTER = BOARD_IO_DIODES_ID_REGISTER;
+    uint8_t answer = 0;
+    return (address == 0x43 || address == 0x44) && read_registers(bus, address, &ID_REGISTER, 1, &answer, 1)
+           && board_io_diodes_identity(answer);
+}
+
 /* @req HW-84. The expander a register read confirms at `address`, or NULL; the 16-bit part is asked first. */
 static const char *expander_name(bus_t *bus, uint8_t address)
 {
-    return aw9523(bus, address) ? "AW9523" : tca9555_defaults(bus, address) ? "TCA9555"
-           : pca9554_defaults(bus, address) ? "PCA9554" : NULL;
+    return aw9523(bus, address) ? "AW9523" : diodes_expander(bus, address) ? "PI4IOE5V6408"
+           : tca9555_defaults(bus, address) ? "TCA9555" : pca9554_defaults(bus, address) ? "PCA9554" : NULL;
 }
 
-/* What the identity read says about `address`, or NULL for none it can confirm. */
+/* What the identity read says about `address`, or NULL for none it can confirm; an id register names its chip, a
+ * chip known only by its power-on registers says so. */
 static const char *identity(bus_t *bus, uint8_t address, char *text, size_t size)
 {
     if (touch_identity(bus, address, text)) {
         return text;
     }
     const char *expander = expander_name(bus, address);
-    if (expander && strcmp(expander, "AW9523")) {
+    if (expander && strcmp(expander, "AW9523") && strcmp(expander, "PI4IOE5V6408")) {
         snprintf(text, size, "%s defaults", expander);
         return text;
     }

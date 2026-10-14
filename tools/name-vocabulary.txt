@@ -123,6 +123,7 @@ ssdp  # UPnP discovery protocol name
 aht  # sensor family prefix (AHT20), a part name
 # --- units and symbols ---
 ms  # milliseconds
+mbps  # megabits per second, a lane rate in every MIPI-DSI datasheet
 us  # microseconds
 ns  # nanoseconds
 km  # kilometres
@@ -182,6 +183,8 @@ dn  # record key
 # --- names an external API dictates ---
 qspi  # Quad SPI bus, datasheet term
 dsi  # MIPI Display Serial Interface
+sdio  # SD Input/Output, the bus ESP-Hosted reaches a Wi-Fi coprocessor over (ESP-IDF term)
+coprocessor  # English word, ESP-Hosted's own term for the chip that carries the radio
 dbi  # MIPI Display Bus Interface
 madctl  # MIPI DCS memory access control register (0x36), the controller datasheet term
 mipi  # MIPI Alliance, the display interface family's name

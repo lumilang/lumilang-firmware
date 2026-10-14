@@ -22,6 +22,7 @@
 #include "board_io_display.h"
 #include "board_io_expander.h"
 #include "board_io_i2c.h"
+#include "board_io_st7701.h"
 #include "board_io_touch.h"
 #include "panel_env.h"
 #include "panel_ports.h"
@@ -72,19 +73,52 @@ static uint32_t now_ms(void)
 /* @req HW-67. The board's IO expander, when its panel's backlight, reset or power sit behind one. */
 static board_io_expander_handle_t s_expander;
 
-/* `role` driven to its active level when `on`, else the other; false when the board routes it through no expander. */
+/* `role` driven to its active level when `on`, else the other, a high one released to the chip's pull-up where the
+ * board says (expup=); false when the board routes it through no expander. */
 static bool expander_role(board_io_expander_role_t role, bool on)
 {
     int pin = s_cfg.expander_pins[role];
     if (!s_expander || pin < 0) {
         return false;
     }
-    bool low = s_cfg.expander_low & (1 << role);
-    esp_err_t err = board_io_expander_set(s_expander, pin, low ? !on : on);
-    if (err != ESP_OK) {
-        ESP_LOGW(TAG, "expander pin %d (role %d) refused (%s)", pin, (int) role, esp_err_to_name(err));
+    bool level = (s_cfg.expander_low & (1 << role)) ? !on : on;
+    esp_err_t result = level && (s_cfg.expander_pull_up & (1 << role)) ? board_io_expander_release(s_expander, pin)
+                                                                        : board_io_expander_set(s_expander, pin, level);
+    if (result != ESP_OK) {
+        ESP_LOGW(TAG, "expander pin %d (role %d) refused (%s)", pin, (int) role, esp_err_to_name(result));
     }
     return true;
+}
+
+/* @req HW-67. The line's exhold= outputs, each on the board's expander chip at its own address and bus: the Tab5's C6
+ * supply sits on a second PI4IOE5V6408. A hold that cannot be driven is said and skipped. */
+typedef struct {
+    int                        address;
+    board_io_expander_handle_t handle;
+} held_expander_t;
+
+static void expander_holds(const panel_config_t *config, board_io_expander_kind_t kind, i2c_master_bus_handle_t bus)
+{
+    static held_expander_t opened[BOARD_IO_HOLD_MAX];   /* kept: nothing closes an expander */
+    board_io_expander_hold_t holds[BOARD_IO_HOLD_MAX];
+    int count = board_io_expander_holds_parse(config->expander_holds, holds), used = 0;
+    for (int index = 0; index < count; index++) {
+        int address = holds[index].address;
+        board_io_expander_handle_t chip = address == config->expander_address ? s_expander : NULL;
+        for (int known = 0; !chip && known < used; known++) {
+            chip = opened[known].address == address ? opened[known].handle : NULL;
+        }
+        esp_err_t result = ESP_OK;
+        if (!chip) {
+            result = board_io_expander_open(bus, kind, (uint8_t) address, &chip);
+            if (result == ESP_OK) {
+                opened[used++] = (held_expander_t) {address, chip};
+            }
+        }
+        result = result == ESP_OK ? board_io_expander_set(chip, holds[index].pin, holds[index].level) : result;
+        ESP_LOGI(TAG, "expander 0x%02x P%d held %s: %s", address, holds[index].pin,
+                 holds[index].level ? "high" : "low", esp_err_to_name(result));
+    }
 }
 
 void panel_display_backlight(bool on)
@@ -142,6 +176,7 @@ static esp_err_t expander_start(const panel_config_t *c)
         return err;
     }
     expander_role(BOARD_IO_EXPANDER_BACKLIGHT, false);
+    expander_holds(c, kind, bus);
     if (expander_role(BOARD_IO_EXPANDER_LCD_POWER, true)) {
         vTaskDelay(pdMS_TO_TICKS(50));   /* the supply settles before reset moves (Seeed reTerminal D1001 BSP) */
     }
@@ -1182,8 +1217,24 @@ static board_io_sync_t panel_sync(const panel_config_t *c)
  * is sent nothing; an ST7701 scans nothing until its 3-wire init arrives, so
  * that goes first (@req HW-31). The whole-panel frame buffer needs PSRAM. */
 #if SOC_LCD_RGB_SUPPORTED
+/* @req HW-89. The ST7701's 3-wire bus on expander pins: cs, sck, sda are the last three expander roles. */
+static void init_pin(void *context, int which, int level)
+{
+    (void) context;
+    board_io_expander_set(s_expander, s_cfg.expander_pins[BOARD_IO_EXPANDER_INIT_CS + which], level);
+}
+
+static void init_wait(void *context, int ms)
+{
+    (void) context;
+    vTaskDelay(pdMS_TO_TICKS(ms));
+}
+
 static esp_err_t start_rgb(const panel_config_t *c)
 {
+    static const st7701_port_t EXPANDER_PORT = {.pin = init_pin, .wait_ms = init_wait};
+    const int *wired = &c->expander_pins[BOARD_IO_EXPANDER_INIT_CS];
+    bool on_expander = s_expander && wired[0] >= 0 && wired[1] >= 0 && wired[2] >= 0;
     board_io_rgb_t rgb = {
         .controller = c->controller,
         .width = c->width, .height = c->height,
@@ -1194,6 +1245,8 @@ static esp_err_t start_rgb(const panel_config_t *c)
         .de = c->sig[0], .vsync = c->sig[1], .hsync = c->sig[2], .pclk = c->sig[3],
         .data = c->data,
         .init_spi = c->init_spi,
+        .board = c->id,
+        .init_port = on_expander ? &EXPANDER_PORT : NULL,
         .bounce_lines = board_io_rgb_bounce_lines(c->rgb.bb_lines, c->width, c->height,
                                                   heap_caps_get_free_size(MALLOC_CAP_INTERNAL | MALLOC_CAP_DMA)),
         .restart_vsync = c->rgb.restart_vsync,
@@ -1706,6 +1759,65 @@ static esp_err_t start_lcd(const panel_config_t *c, int span)
     return ESP_OK;
 }
 
+/* @req HW-90. What the revision probe asks of the touch bus: an address that answers, a 16-bit register's byte. */
+static bool revision_answers(void *context, uint8_t address)
+{
+    return i2c_master_probe(context, address, BOARD_IO_I2C_TIMEOUT_MS) == ESP_OK;
+}
+
+static bool revision_read(void *context, uint8_t address, uint16_t register_index, uint8_t *value)
+{
+    i2c_device_config_t device = {.dev_addr_length = I2C_ADDR_BIT_LEN_7, .device_address = address,
+                                  .scl_speed_hz = 100000};
+    i2c_master_dev_handle_t handle = NULL;
+    if (i2c_master_bus_add_device(context, &device, &handle) != ESP_OK) {
+        return false;
+    }
+    uint8_t bytes[2] = {(uint8_t) (register_index >> 8), (uint8_t) register_index};
+    esp_err_t result = i2c_master_transmit_receive(handle, bytes, 2, value, 1, BOARD_IO_I2C_TIMEOUT_MS);
+    i2c_master_bus_rm_device(handle);
+    return result == ESP_OK;
+}
+
+/* @req HW-90. A board whose panel changed under its name: the revision its touch bus confirms, once the expander has
+ * let its touch out of reset, replaces the line's controller, link, timing and touch; with none, the line's, said.
+ * The configuration to drive from here on: s_cfg. */
+static const panel_config_t *pick_revision(void)
+{
+    const board_io_revisions_t *table = board_io_revisions(s_cfg.id);
+    i2c_master_bus_handle_t bus = table ? board_io_i2c_bus(s_cfg.touch_sda, s_cfg.touch_scl) : NULL;
+    if (!bus) {
+        return &s_cfg;
+    }
+    vTaskDelay(pdMS_TO_TICKS(table->settle_ms));
+    board_io_revision_bus_t asker = {.answers = revision_answers, .read = revision_read, .context = bus};
+    const board_io_revision_t *found = board_io_revision_pick(table, &asker);
+    if (!found) {
+        ESP_LOGE(TAG, "%s: none of its %d panel revisions answered on sda %d scl %d - driving the line's %s",
+                 s_cfg.id, table->count, s_cfg.touch_sda, s_cfg.touch_scl, s_cfg.controller);
+        return &s_cfg;
+    }
+    strlcpy(s_cfg.controller, found->controller, sizeof s_cfg.controller);
+    strlcpy(s_cfg.touch_controller, found->touch, sizeof s_cfg.touch_controller);
+    s_cfg.touch_addr = found->touch_address;
+    s_cfg.touch_int = -1;
+    s_cfg.dsi_lane_mbps = found->lane_mbps;
+    s_cfg.rgb.pclk_hz = found->pclk_hz;
+    s_cfg.rgb.hpw = found->hsync_pulse;
+    s_cfg.rgb.hbp = found->hsync_back;
+    s_cfg.rgb.hfp = found->hsync_front;
+    s_cfg.rgb.vpw = found->vsync_pulse;
+    s_cfg.rgb.vbp = found->vsync_back;
+    s_cfg.rgb.vfp = found->vsync_front;
+    if (found->hold_low_gpio >= 0) {
+        hold_pin(found->hold_low_gpio, 0, "this revision's touch INT, which a pull-up blocks");
+    }
+    ESP_LOGI(TAG, "%s: revision \"%s\" (0x%02x answered): %s, %d Mbps a lane, dpi %d Hz, touch %s at 0x%02x",
+             s_cfg.id, found->name, found->probe_address, found->controller, found->lane_mbps, found->pclk_hz,
+             found->touch, found->touch_address);
+    return &s_cfg;
+}
+
 /* The expander's rails (HW-67), then the backlight pin driven dark until there is something to show. */
 static esp_err_t rails_up(const panel_config_t *c)
 {
@@ -1763,21 +1875,15 @@ esp_err_t panel_display_start(const panel_config_t *c)
 #endif
              );
 
-    /* @req HW-11
-     *
-     * The board's shape reaching the renderer, at the moment the board comes
-     * up and before anything is laid out. It goes here rather than beside
-     * the screen's dpi in main.c because a shape is a property of the display
-     * being started, and because the host tier (plugin/host/board/) answers
-     * the same entry point - so both paths get it from one place instead of
-     * two that can disagree. panel_shape() says so on the console when the
-     * board did not state one. */
+    /* @req HW-11. The shape reaches the renderer before anything is laid out, here because the host tier
+     * (plugin/host/board/) answers this same entry point; panel_shape() says so when the board stated none. */
     LUMILANG_SCREEN_SET(shape, panel_shape(c));
 
     esp_err_t rails = rails_up(c);
     if (rails != ESP_OK) {
         return rails;
     }
+    c = pick_revision();
 
     if (c->bus == PANEL_BUS_RGB) {
 #if SOC_LCD_RGB_SUPPORTED

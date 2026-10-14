@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""flashcost - what each change costs in flash: the panel image built for esp32s3 and esp32c3, commit by commit.
+"""flashcost - what each change costs in flash: the panel image built for esp32s3 and esp32c3 (--targets adds esp32p4), commit by commit.
 
     flashcost.py BASE HEAD [--md]       build both, print the delta (and a PR-comment table with --md)
     flashcost.py measure [--commit REV]    rows for one commit, to stdout
@@ -38,7 +38,7 @@ COLUMNS = ["commit", "commit_date", "subject", "pr", "content_key", "target", "s
 METRICS = ["text", "data", "bss", "bin_bytes", "flash_bytes"]
 THRESHOLD = 16                                  # bytes: below this a step is not a cost worth a row in the ledger
 INPUT_PATHS = ["panel", "plugin", "boards", "lumilang/schema", "tools/wasmsim", "plugin/targets.json"]
-SIZE_TOOL = {"esp32s3": "xtensa-esp32s3-elf-size", "esp32c3": "riscv32-esp-elf-size"}
+SIZE_TOOL = {"esp32s3": "xtensa-esp32s3-elf-size", "esp32c3": "riscv32-esp-elf-size", "esp32p4": "riscv32-esp-elf-size"}
 SUBCOMMANDS = {"measure", "record", "backfill", "bisect", "ledger", "diff", "clean", "selftest"}
 
 

@@ -525,11 +525,15 @@ I2C_TABLE = {
     "dis03024h": ({"i2c_crowtail": (22, 21)}, set()),   # the Crowtail port; no part declared on it
     "dis08070h": ({"touch": (19, 20)}, {("touch", 0x5D), ("touch", 0x18)}),   # GT911; V3's PCA9557
     "dlc35010r": ({"touch": (38, 39)}, {("touch", 0x38)}),                    # FT6236
+    # ST7123 touch, PI4IOE5V6408 x2, ES8388, ES7210, BMI270, RX8130CE, INA226
+    "m5stack-tab5": ({"touch": (31, 32)}, {("touch", address) for address in (0x55, 0x43, 0x44, 0x10, 0x40, 0x68, 0x32, 0x41)}),
     "esp32-2424s012": ({"touch": (4, 5)}, {("touch", 0x15)}),                 # CST816, a one-port C3
     "esp32-4848s040c": ({"touch": (19, 45)}, {("touch", 0x5D)}),              # GT911
     "m5dial": ({"touch": (11, 12), "port_a": (13, 15)}, {("touch", 0x38)}),   # FT3267; the Grove port
     "nm-epd-420": ({"i2c": (39, 38)}, {("i2c", 0x38), ("i2c", 0x18)}),        # AHT20; ES8311
     "trmnl-og-75": ({}, set()),
+    # GT911, TCA9554, AXP2101, PCF85063, QMI8658, ES8311, ES7210
+    "waveshare-esp32-s3-smart-86-box": ({"touch": (47, 48)}, {("touch", address) for address in (0x5D, 0x20, 0x34, 0x51, 0x6B, 0x18, 0x40)}),
     "waveshare-p4-7b": ({"touch": (7, 8)}, {("touch", 0x5D)}),                # GT911
 }
 
@@ -748,13 +752,17 @@ def check_answer_keys(text, rows):
     print(f"answer keys: {len(keys)} ({', '.join(sorted(keys)) or 'none'}), none in the probe's tables")
 
 
-# @req HW-31. An ST7701 scans nothing without its init, so its board file has to name the bus.
+# @req HW-31 @req HW-89. An ST7701 scans nothing without its init, so its board file has to name the bus: GPIOs, or
+# `init_spi: expander` and the io_expander's three lcd_init_* pins.
 def check_init_bus(b):
     p = b.get("panel") or {}
     if p.get("interface") == "rgb" and str(p.get("controller", "")).upper().startswith("ST7701"):
         spi = (p.get("pins") or {}).get("init_spi") or {}
-        check(all(isinstance(spi.get(k), int) for k in ("cs", "sck", "mosi")),
-              f"{b['id']}: an ST7701 board needs panel.pins.init_spi {{cs, sck, mosi}}")
+        expander = b.get("io_expander") or {}
+        on_expander = spi == "expander" and all(isinstance(expander.get(f"lcd_init_{line}"), int) for line in ("cs", "sck", "sda"))
+        check(on_expander or (isinstance(spi, dict) and all(isinstance(spi.get(line), int) for line in ("cs", "sck", "mosi"))),
+              f"{b['id']}: an ST7701 board needs panel.pins.init_spi {{cs, sck, mosi}}, or init_spi: expander and "
+              f"io_expander.lcd_init_cs, _sck, _sda")
 
 
 # @req HW-46. A colour e-paper names its inks; only an SSD1683 has the colour plane driver; a colour mode that is

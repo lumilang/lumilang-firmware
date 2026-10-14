@@ -47,6 +47,7 @@ static void blank(panel_config_t *c)
     memset(c->keys, -1, sizeof c->keys);
     memset(c->expander_bus, -1, sizeof c->expander_bus);
     memset(c->expander_pins, -1, sizeof c->expander_pins);
+    memset(c->coprocessor_pins, -1, sizeof c->coprocessor_pins);   /* @req HW-88 */
     c->madctl = -1;   /* @req HW-70 */
 }
 
@@ -201,19 +202,36 @@ static void load_touch(nvs_handle_t h, panel_config_t *out)
     get_i32(h, "tmiso", &out->touch_miso, -1);
 }
 
-/* @req HW-67. An older configuration has none of these: no expander. */
+_Static_assert(sizeof(((panel_config_t *) 0)->expander_pins) == BOARD_IO_EXPANDER_ROLE_COUNT * sizeof(int) &&
+               BOARD_IO_EXPANDER_ROLE_COUNT == 7, "an expander pin per board_io role, seven as store_ns writes them");
+_Static_assert(sizeof(((panel_config_t *) 0)->expander_holds) == BOARD_IO_HOLD_TEXT, "exhold's text, as board_io sizes it");
+
+/* @req HW-67. An older configuration has none of these: no expander, x4..x6 none, no pull-up release, no holds;
+ * holds that do not parse are dropped whole and said. */
 static void load_expander(nvs_handle_t h, panel_config_t *out)
 {
+    board_io_expander_hold_t holds[BOARD_IO_HOLD_MAX];
     get_str(h, "exp", out->expander, sizeof(out->expander));
     get_i32(h, "expa", &out->expander_address, 0);
     get_i32(h, "exsda", &out->expander_bus[0], -1);
     get_i32(h, "exscl", &out->expander_bus[1], -1);
-    for (int role = 0; role < 4; role++) {
-        char k[8];
-        snprintf(k, sizeof(k), "x%d", role);
-        get_i32(h, k, &out->expander_pins[role], -1);
+    for (int role = 0; role < BOARD_IO_EXPANDER_ROLE_COUNT; role++) {
+        char key[8];
+        snprintf(key, sizeof(key), "x%d", role);
+        get_i32(h, key, &out->expander_pins[role], -1);
     }
     get_i32(h, "exlow", &out->expander_low, BOARD_IO_EXPANDER_LOW_DEFAULT);
+    get_i32(h, "exup", &out->expander_pull_up, 0);
+    get_str(h, "exhold", out->expander_holds, sizeof(out->expander_holds));
+    if (board_io_expander_holds_parse(out->expander_holds, holds) < 0) {
+        ESP_LOGW(TAG, "stored exhold is not 0xAA:P:L,... - no expander hold is driven");
+        out->expander_holds[0] = '\0';
+    }
+    for (int line = 0; line < 7; line++) {   /* @req HW-88 */
+        char key[8];
+        snprintf(key, sizeof(key), "sdio%d", line);
+        get_i32(h, key, &out->coprocessor_pins[line], -1);
+    }
 }
 
 _Static_assert(sizeof(((panel_config_t *) 0)->power_enable) == BOARD_IO_POWER_TEXT, "pwr's text, as board_io sizes it");
@@ -352,6 +370,18 @@ static void put_i32(nvs_handle_t h, const char *k, int v)
     nvs_set_i32(h, k, (int32_t) v);
 }
 
+/* `count` ints as `prefix`0, `prefix`1, ...: what the loaders read item by item (tools/test_page.js parses this form). */
+static void put_list(nvs_handle_t handle, const char *prefix, const int *items, int count)
+{
+    for (int item = 0; item < count; item++) {
+        char key[16];   /* NVS keys are at most 15 characters */
+        int length = snprintf(key, sizeof(key), "%s%d", prefix, item);
+        if (length > 0 && length < (int) sizeof(key)) {
+            put_i32(handle, key, items[item]);
+        }
+    }
+}
+
 /* @req HW-70 */
 static void put_rotation(nvs_handle_t handle, const panel_config_t *config)
 {
@@ -451,11 +481,7 @@ static esp_err_t store_ns(const char *ns, const panel_config_t *c)
     put_i32(h, "ics", c->init_spi[0]);
     put_i32(h, "isck", c->init_spi[1]);
     put_i32(h, "isda", c->init_spi[2]);
-    for (int i = 0; i < 6; i++) {
-        char k[8];
-        snprintf(k, sizeof(k), "k%d", i);
-        put_i32(h, k, c->keys[i]);
-    }
+    put_list(h, "k", c->keys, 6);
     put_bool(h, "rrst", c->rgb.restart_vsync);
     put_i32(h, "rbb", c->rgb.bb_lines);
     put_i32(h, "gapx", c->gap_x);
@@ -464,12 +490,11 @@ static esp_err_t store_ns(const char *ns, const panel_config_t *c)
     put_i32(h, "expa", c->expander_address);
     put_i32(h, "exsda", c->expander_bus[0]);
     put_i32(h, "exscl", c->expander_bus[1]);
-    for (int i = 0; i < 4; i++) {
-        char k[8];
-        snprintf(k, sizeof(k), "x%d", i);
-        put_i32(h, k, c->expander_pins[i]);
-    }
+    put_list(h, "x", c->expander_pins, 7);
     put_i32(h, "exlow", c->expander_low);
+    put_i32(h, "exup", c->expander_pull_up);
+    nvs_set_str(h, "exhold", c->expander_holds);
+    put_list(h, "sdio", c->coprocessor_pins, 7);     /* @req HW-88 */
     nvs_set_str(h, "pwr", c->power_enable);          /* @req HW-83 */
     nvs_set_str(h, "src", c->src);                   /* @req DEV-28: last, so tools/nvsimage.js's order holds */
 

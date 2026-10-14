@@ -103,11 +103,19 @@ function nvsPower(text = '') {
   return text && pairs.length <= 4 && pairs.every(Boolean) && new Set(gpios).size === gpios.length ? text : '';
 }
 
+// @req HW-67. board_io_expander_holds_parse()'s form, or "": the panel drops any other at boot, so none is written.
+function nvsHolds(text = '') {
+  const holds = text.split(',').map(hold => /^0[xX]([0-9a-fA-F]{2}):([0-9]|1[0-5]):([01])$/.exec(hold));
+  const ok = holds.every(hold => hold && parseInt(hold[1], 16) >= 0x08 && parseInt(hold[1], 16) <= 0x77);
+  const keys = holds.map(hold => hold && parseInt(hold[1], 16) + ':' + hold[2]);
+  return text && holds.length <= 4 && ok && new Set(keys).size === keys.length ? text : '';
+}
+
 // What the door's `setup` verb would store for this line, in panel_config_store's order; `mac=` is the door's check.
 function nvsPanelcfg(line) {
   const {f, list, int, on, str} = nvsSetupFields(line);
   const sig = list('sig', 8, -1), rgb = list('rgb', 8, null).includes(null) ? Array(8).fill(0) : list('rgb', 8, 0);
-  if (!f.id || int('w', 0) <= 0 || int('h', 0) <= 0 || sig[0] < 0) {
+  if (!f.id || int('w', 0) <= 0 || int('h', 0) <= 0 || (sig[0] < 0 && f.bus !== 'dsi')) {   // DSI: rst may be absent (HW-69)
     throw new Error('this setup line does not describe a panel');
   }
   const ns = 'panelcfg', i32 = (k, v) => [ns, k, 'i32', v], u8 = (k, v) => [ns, k, 'u8', v ? 1 : 0];
@@ -127,9 +135,11 @@ function nvsPanelcfg(line) {
     ...list('keys', 6, -1).map((v, i) => i32('k' + i, v)),   // @req HW-33 @req HW-42
     u8('rrst', on('rgbrst')), i32('rbb', int('bb', 0)),
     ...list('gap', 2, 0).map((v, i) => i32(['gapx', 'gapy'][i], v)),
-    [ns, 'exp', 'string', str('exp', 12, '')], i32('expa', 'expa' in f ? parseInt(f.expa) || 0 : 0),   // @req HW-67: 0x20 or 32
+    [ns, 'exp', 'string', str('exp', 16, '')], i32('expa', 'expa' in f ? parseInt(f.expa) || 0 : 0),   // @req HW-67: 0x20 or 32
     ...list('expbus', 2, -1).map((v, i) => i32(['exsda', 'exscl'][i], v)),
-    ...list('expio', 4, -1).map((v, i) => i32('x' + i, v)), i32('exlow', int('explow', 10)),
+    ...list('expio', 7, -1).map((pin, role) => i32('x' + role, pin)), i32('exlow', int('explow', 10)),
+    i32('exup', int('expup', 0)), [ns, 'exhold', 'string', nvsHolds(f.exhold)],
+    ...list('sdio', 7, -1).map((pin, line) => i32('sdio' + line, pin)),   // @req HW-88
     [ns, 'pwr', 'string', nvsPower(f.pwr)],   // @req HW-83
     [ns, 'src', 'string', 'page']];   // DEV-28: who wrote it
 }

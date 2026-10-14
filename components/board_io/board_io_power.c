@@ -1,8 +1,9 @@
-/* @req HW-83. Strict on purpose: a value the panel drives at boot is refused whole, never half read. */
+/* @req HW-83 @req HW-67. Strict on purpose: a value the panel drives at boot is refused whole, never half read. */
 #include "board_io_power.h"
 
 #include <stdbool.h>
 #include <string.h>
+#include <strings.h>
 
 /* A GPIO number at *at, 0-48 with no leading zero; -1 when there is none. */
 static int gpio_at(const char **at)
@@ -20,17 +21,23 @@ static int gpio_at(const char **at)
     return gpio <= 48 ? gpio : -1;
 }
 
-/* One `G:L` at *at and the comma after it, unless it ends the text; false on anything else. */
-static bool pair_at(const char **at, int *gpio, int *level)
+/* `:L` at *at and the comma after it, unless it ends the text; false on anything else. */
+static bool level_at(const char **at, int *level)
 {
-    *gpio = gpio_at(at);
     const char *text = *at;
-    if (*gpio < 0 || text[0] != ':' || (text[1] != '0' && text[1] != '1')) {
+    if (text[0] != ':' || (text[1] != '0' && text[1] != '1')) {
         return false;
     }
     *level = text[1] - '0';
     *at = text + 2 + (text[2] == ',');
     return !text[2] || (text[2] == ',' && text[3]);
+}
+
+/* One `G:L` at *at and the comma after it, unless it ends the text; false on anything else. */
+static bool pair_at(const char **at, int *gpio, int *level)
+{
+    *gpio = gpio_at(at);
+    return *gpio >= 0 && level_at(at, level);
 }
 
 int board_io_power_parse(const char *text, int *pins, int *levels)
@@ -45,6 +52,49 @@ int board_io_power_parse(const char *text, int *pins, int *levels)
         }
         for (int earlier = 0; earlier < count; earlier++) {
             if (pins[earlier] == pins[count]) {
+                return -1;
+            }
+        }
+    }
+    return count;
+}
+
+static int hex_digit(char digit)
+{
+    return digit >= '0' && digit <= '9' ? digit - '0' : digit >= 'a' && digit <= 'f' ? digit - 'a' + 10
+           : digit >= 'A' && digit <= 'F' ? digit - 'A' + 10 : -1;
+}
+
+/* One `0xAA:P:L` at *at and the comma after it, unless it ends the text; false on anything else. */
+static bool hold_at(const char **at, board_io_expander_hold_t *hold)
+{
+    const char *text = *at;
+    if (strncasecmp(text, "0x", 2)) {
+        return false;
+    }
+    int high = hex_digit(text[2]), low = high < 0 ? -1 : hex_digit(text[3]);
+    if (low < 0 || text[4] != ':') {
+        return false;
+    }
+    hold->address = high * 16 + low;
+    *at = text + 5;
+    hold->pin = gpio_at(at);
+    return hold->address >= 0x08 && hold->address <= 0x77 && hold->pin >= 0 && hold->pin <= 15
+           && level_at(at, &hold->level);
+}
+
+int board_io_expander_holds_parse(const char *text, board_io_expander_hold_t *holds)
+{
+    if (!text || strlen(text) >= BOARD_IO_HOLD_TEXT) {
+        return -1;
+    }
+    int count = 0;
+    for (const char *at = text; *at; count++) {
+        if (count == BOARD_IO_HOLD_MAX || !hold_at(&at, &holds[count])) {
+            return -1;
+        }
+        for (int earlier = 0; earlier < count; earlier++) {
+            if (holds[earlier].address == holds[count].address && holds[earlier].pin == holds[count].pin) {
                 return -1;
             }
         }

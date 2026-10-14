@@ -15,4 +15,5 @@ i2c_pca9554	8 9	"confirmed":{"0x20":"PCA9554 defaults"}
 i2c_aw9523	6 5	"confirmed":{"0x58":"AW9523"}
 i2c_ch422g	8 9	"confirmed":{"0x23":"CH422G","0x24":"CH422G","0x26":"CH422G","0x38":"CH422G"}
 exp_tca9555	8 9	"confirmed":{"0x21":"TCA9555 defaults"},"acked_only":[]
+exp_pi4ioe	8 9	"confirmed":{"0x43":"PI4IOE5V6408"},"acked_only":[]
 rst_gt911	8 9	"outcome":"ok"|"confirmed":{},"acked_only":[]

@@ -1,8 +1,9 @@
-/* @req HW-31
+/* @req HW-31 @req HW-89
  *
  * The ST7701 init on the host: the table against an independent transcription
  * of Arduino_GFX's st7701_type9_init_operations, and the bit stream the
- * 3-wire bus carries decoded back into commands and parameters.
+ * 3-wire bus carries decoded back into commands and parameters; a board's own
+ * sequence chosen by its id (HW-89).
  *
  *   cc -Wall -Wextra -Werror -o test_board_io_st7701 test_board_io_st7701.c ../board_io_st7701.c -I../include
  */
@@ -90,6 +91,20 @@ static void fpin(void *ctx, int which, int level)
 }
 static void fwait(void *ctx, int ms) { (void) ctx; s_waited += ms; }
 
+/* @req HW-89. The Smart 86 Box's own sequence; any other id, and none, the Guition one. */
+static void check_sequences(void)
+{
+    int count = 0;
+    const st7701_op_t *steps = board_io_st7701_sequence("waveshare-esp32-s3-smart-86-box", &count);
+    CHECK(count == 38 && steps[0].cmd == 0xFF && steps[1].cmd == 0x36 && steps[2].cmd == 0x3A && steps[3].cmd == 0x11,
+          "the 4B starts with esp_lcd_st7701's bank 0, MADCTL and COLMOD, then sleep-out: %d steps", count);
+    CHECK(steps[count - 2].cmd == 0x21 && steps[count - 2].ms == 120 && steps[count - 1].cmd == 0x29,
+          "and ends with inversion on, 120 ms, display on");
+    CHECK(board_io_st7701_sequence("esp32-4848s040c", &count) == BOARD_IO_ST7701_INIT
+          && count == BOARD_IO_ST7701_INIT_COUNT && board_io_st7701_sequence(NULL, &count) == BOARD_IO_ST7701_INIT,
+          "every other board gets the Guition sequence");
+}
+
 int main(void)
 {
     int want[1024];
@@ -98,7 +113,7 @@ int main(void)
 
     s_lv[0] = 1;
     st7701_port_t port = {.pin = fpin, .wait_ms = fwait, .ctx = NULL};
-    board_io_st7701_send(&port);
+    board_io_st7701_send(&port, BOARD_IO_ST7701_INIT, BOARD_IO_ST7701_INIT_COUNT);
 
     CHECK(s_nw >= 1 && s_words[0] == 0x101, "the init starts with SWRESET (no reset line)");
     CHECK(s_nw - 1 == nwant, "words after SWRESET: %d, Arduino_GFX type9 has %d", s_nw - 1, nwant);
@@ -115,6 +130,8 @@ int main(void)
     CHECK(board_io_st7701_wants("ST7701") && board_io_st7701_wants("st7701s")
           && !board_io_st7701_wants("ST7262") && !board_io_st7701_wants(NULL),
           "ST7701 and ST7701S want the init, a TCON does not");
+
+    check_sequences();
 
     /* @req HW-31. The bounce-buffer bound the RGB bus is opened with. */
     CHECK(board_io_rgb_bounce_lines(4, 480, 480, 100000) == 4, "four lines fit beside the reserve");
