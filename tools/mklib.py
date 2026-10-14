@@ -6,7 +6,7 @@
 
 `lumilanglib build` writes a library's canonical text; its sha256 is what a document pins as `ha@1.2.0#<sha256>`
 and lumilang-ha pins as LIB_HA_VERSION. It is served at <store>/lib/ha/<version>/ha-<version>.lib.json,
-beside an index.json (version -> sha256, bytes) keeping the last KEEP versions and every tools/lib-pins.json
+beside an index.json (version -> sha256, bytes, and "pinned" for a pin) keeping the last KEEP versions and every tools/lib-pins.json
 pin (docs/architecture/component-library.md §6), the way virtual-panel/ is.
 
   mklib.py check <built.lib.json> <git-ref> <dir> [prev]   PR time, against gh-pages itself, not a CDN copy
@@ -52,15 +52,15 @@ def reused(published, version, sha):
                       f"bytes are {sha}. A version names its bytes: bump library.json's version.")
 
 
-def publish(src, root, version, name, pins=(), keep=KEEP, strict=True):
+def publish(src, root, version, name, pins=(), keep=KEEP, strict=True, named=()):
     """Put `src` at <root>/<version>/<name> and rewrite <root>/index.json, in place.
 
     Order is publish order and never changes: a new version is appended, a republished one stays where it is.
-    Kept: the last `keep` in that order, and `pins`. `strict`: other bytes at a published version refuse;
-    otherwise the published bytes stay and a warning says so (a build that is not reproducible)."""
+    Kept: the last `keep` in that order, `pins` (marked "pinned" in the index: a consumer may rely on them)
+    and `named`. `strict`: other bytes at a published version refuse; otherwise the published bytes stay and a warning says so (a build that is not reproducible)."""
     root = Path(root)
     place(Path(src).read_bytes(), root / version / name.format(v=version), version, strict)
-    rewrite_index(root, version, name, set(pins), keep)
+    rewrite_index(root, version, name, set(pins), keep, set(named))
     return version
 
 
@@ -75,21 +75,23 @@ def place(blob, dest, version, strict):
         print(f"::warning::{version} is already published with other bytes, which stay", file=sys.stderr)
 
 
-def rewrite_index(root, version, name, pins, keep):
-    """index.json in publish order, pruned to the last `keep` plus `pins`."""
+def rewrite_index(root, version, name, pins, keep, named=frozenset()):
+    """index.json in publish order, pruned to the last `keep` plus `pins` and `named`; a pin is marked "pinned"."""
     listed = root / "index.json"
     order = list(json.loads(listed.read_text())) if listed.is_file() else []
     have = {p.name for p in root.iterdir() if (p / name.format(v=p.name)).is_file()}
     order = [v for v in order if v in have]
     order += sorted(have - set(order) - {version}) + ([] if version in order else [version])
-    kept = set(order[-keep:]) | set(pins) | {version}
+    kept = set(order[-keep:]) | pins | named | {version}
     for v in sorted(set(pins) - have):
         print(f"::warning::pinned {v} is not published", file=sys.stderr)
     for v in [v for v in order if v not in kept]:
         shutil.rmtree(root / v)
         print(f"{v}: pruned", file=sys.stderr)
     files = {v: root / v / name.format(v=v) for v in order if v in kept}
-    index = {v: {"sha256": digest(f.read_bytes()), "bytes": f.stat().st_size} for v, f in files.items()}
+    index = {kept_version: {"sha256": digest(file.read_bytes()), "bytes": file.stat().st_size,
+                            **({"pinned": True} if kept_version in pins else {})}
+             for kept_version, file in files.items()}
     listed.write_text(json.dumps(index, indent=1) + "\n")
 
 

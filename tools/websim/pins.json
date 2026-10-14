@@ -4,5 +4,6 @@
  "0.1.2+ebb33be1.2286e84": "lumilang-ha VIRTUAL_FW (live dn/lumilang/theme, UI-89 globals; display-fleet-ha#185)",
  "0.1.2+ebb33be1.dca6079": "lumilang-ha VIRTUAL_FW (g.time from the browser clock, unchanged theme a no-op)",
  "0.1.2+ebb33be1.072ddb4": "lumilang-ha VIRTUAL_FW (WEB-17, pointer moves coalesced as the board's)",
- "0.1.2+ebb33be1.03d6a04": "lumilang-ha VIRTUAL_FW (UI-27, WEB-17: drawn in the board's colour format, e-paper I1)"
+ "0.1.2+ebb33be1.03d6a04": "lumilang-ha VIRTUAL_FW (UI-27, WEB-17: drawn in the board's colour format, e-paper I1)",
+ "0.1.2+e4d67f00.e03fb90": "lumilang-ha VIRTUAL_FW (install page, WEB-34; pinned so it is marked in index.json)"
 }

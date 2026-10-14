@@ -62,6 +62,10 @@ def test_publish(tmp):
         mklib.publish(built(tmp, v, v), root, v, LIB, pins=["1.0.0"], keep=2)
     check(order(root) == ["1.0.0", "1.3.0", "1.4.0"], "the last `keep` stay, plus the pins")
     check(not (root / "1.1.0").exists(), "a pruned version's folder goes")
+    listed = json.loads((root / "index.json").read_text())
+    check([version for version in listed if listed[version].get("pinned")] == ["1.0.0"], "only a pin is marked pinned")
+    mklib.publish(built(tmp, "1.5.0", "1.5.0"), root, "1.5.0", LIB, pins=["1.0.0"], keep=1, named=["1.3.0"])
+    check(order(root) == ["1.0.0", "1.3.0", "1.5.0"], "a named version stays, unmarked")
 
 
 def gh_pages(tmp, files):
