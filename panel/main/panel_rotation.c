@@ -32,16 +32,7 @@ static bool choice_valid(const char *choice)
 /* The path for `choice` on this backend; NULL, *reason why, where it has none. */
 static const char *path_for(const char *choice, const char **reason)
 {
-    const char *path = board_io_rotation_path(s_port.bus, choice, reason);
-    if (!strcmp(path, "controller") && !s_port.controller_turn) {
-        path = "cpu";
-        *reason = "this backend has no controller to ask";
-    }
-    if (!strcmp(path, "cpu") && !s_port.flush_turns) {
-        *reason = "this backend can neither ask a controller nor turn its flush";
-        return NULL;
-    }
-    return path;
+    return board_io_rotation_route(s_port.bus, choice, s_port.controller_turn != NULL, s_port.flush_turns, reason);
 }
 
 static void log_line(void)
@@ -169,6 +160,19 @@ bool panel_orient_live_capable(void)
 {
     const char *reason;
     return s_started && path_for(s_rotate_by, &reason);
+}
+
+const char *panel_orient_choice(void)
+{
+    return s_rotate_by[0] ? s_rotate_by : "auto";
+}
+
+void panel_orient_modes(char *out, size_t size)
+{
+    out[0] = '\0';
+    if (s_started) {
+        board_io_rotation_modes(s_port.bus, s_port.controller_turn != NULL, s_port.flush_turns, out, size);
+    }
 }
 
 bool panel_orient_state(board_io_orientation_t *out)

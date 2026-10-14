@@ -38,5 +38,13 @@ void board_io_pixels_turned(uint16_t *source, uint16_t *target, int width, int h
  * ("auto", "controller", "cpu", or "" for auto); *reason says why, for the log line. */
 const char *board_io_rotation_path(const char *bus, const char *choice, const char **reason);
 
+/* board_io_rotation_path() as a backend can carry it: "controller" falls to "cpu" without a command channel, and
+ * "cpu" is NULL, *reason saying why, where the flush cannot turn either. */
+const char *board_io_rotation_route(const char *bus, const char *choice, bool controller_turns, bool flush_turns,
+                                    const char **reason);
+
+/* The choices that route to themselves, comma-joined with "auto" first, into `out`; empty where nothing turns. */
+void board_io_rotation_modes(const char *bus, bool controller_turns, bool flush_turns, char *out, size_t size);
+
 /* The one orientation line the panel logs at boot and at every change; snprintf's return. */
 int board_io_orientation_line(char *out, size_t size, const board_io_orientation_t *orientation);

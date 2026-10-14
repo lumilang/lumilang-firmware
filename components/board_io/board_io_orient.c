@@ -103,6 +103,37 @@ const char *board_io_rotation_path(const char *bus, const char *choice, const ch
     return "controller";
 }
 
+const char *board_io_rotation_route(const char *bus, const char *choice, bool controller_turns, bool flush_turns,
+                                    const char **reason)
+{
+    const char *path = board_io_rotation_path(bus, choice, reason);
+    if (!strcmp(path, "controller") && !controller_turns) {
+        path = "cpu";
+        *reason = "this backend has no controller to ask";
+    }
+    if (!strcmp(path, "cpu") && !flush_turns) {
+        *reason = "this backend can neither ask a controller nor turn its flush";
+        return NULL;
+    }
+    return path;
+}
+
+void board_io_rotation_modes(const char *bus, bool controller_turns, bool flush_turns, char *out, size_t size)
+{
+    const char *reason;
+    out[0] = '\0';
+    if (!board_io_rotation_route(bus, "auto", controller_turns, flush_turns, &reason)) {
+        return;
+    }
+    snprintf(out, size, "auto");
+    for (const char *const *mode = (const char *const[]) {"controller", "cpu", NULL}; *mode; mode++) {
+        const char *path = board_io_rotation_route(bus, *mode, controller_turns, flush_turns, &reason);
+        if (path && !strcmp(path, *mode)) {   /* a choice that falls to the other path is not a mode of its own */
+            snprintf(out + strlen(out), size - strlen(out), ",%s", *mode);
+        }
+    }
+}
+
 static const char *touch_words(board_io_flip_t flip)
 {
     static const char *const WORDS[8] = {

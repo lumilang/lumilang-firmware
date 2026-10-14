@@ -13,7 +13,7 @@ import tempfile
 from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
-MAX = 832   # device_info.h's DEVICE_INFO_MAX and mqtt-link's MQTT_LINK_DEVICE_MAX
+MAX = 896   # device_info.h's DEVICE_INFO_MAX and mqtt-link's MQTT_LINK_DEVICE_MAX
 fails = []
 
 
@@ -66,9 +66,10 @@ EXPECT = [
      "e-paper: 1 bit on the wire, full frames, ten partials between fulls, no backlight or touch, S3R8"),
     ("c3", {"mem": {"psram_kb": 0, "psram": "none", "pool_kb": 32}, "chip": {"cores": 1},
             "touch": {"kind": "capacitive", "points": 1}}, [], "C3: no PSRAM, a 32 KB pool, one core, CST816S"),
-    ("dsi", {"display": {"bus": "dsi", "pclk": 52000000, "rotation": 180, "rotate_by": "cpu"}, "cfg": "fallback"}, [],
-     "dsi: its DPI clock, on the fallback, turned 180 on the CPU (HW-70)"),
-    ("bench", {"cfg": "bench", "display": {"buf": "direct"}}, ["board", "display.rotation"],
+    ("dsi", {"display": {"bus": "dsi", "pclk": 52000000, "rotation": 180, "rotate_by": "cpu",
+                       "rotate_set": "auto", "rotate_modes": "auto,controller,cpu"}, "cfg": "fallback"}, [],
+     "dsi: its DPI clock, on the fallback, turned 180 on the CPU by auto, with the modes it offers (HW-70)"),
+    ("bench", {"cfg": "bench", "display": {"buf": "direct"}}, ["board", "display.rotation", "display.rotate_set", "display.rotate_modes"],
      "bench: no board, direct into VRAM, no rotation said where none is up"),
 ]
 

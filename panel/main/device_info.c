@@ -95,6 +95,22 @@ static void chip(w_t *w, const device_info_t *d)
     put(w, "}");
 }
 
+/* @req HW-70. Said only where a rotation is up: the degrees, the path in use, the choice stored and the choices offered. */
+static void rotation_fields(w_t *writer, const device_info_t *info)
+{
+    if (!set(info->rotate_by)) {
+        return;
+    }
+    num(writer, "rotation", info->rotation);
+    str(writer, "rotate_by", info->rotate_by);
+    if (set(info->rotate_set)) {
+        str(writer, "rotate_set", info->rotate_set);
+    }
+    if (info->rotate_modes[0]) {
+        str(writer, "rotate_modes", info->rotate_modes);
+    }
+}
+
 /* Only what this board states: a zero size or an absent guard is left out. */
 static void glass(w_t *w, const device_info_t *d)
 {
@@ -114,10 +130,7 @@ static void glass(w_t *w, const device_info_t *d)
             flag(w, FLAG[i], true);
         }
     }
-    if (set(d->rotate_by)) {   /* @req HW-70 */
-        num(w, "rotation", d->rotation);
-        str(w, "rotate_by", d->rotate_by);
-    }
+    rotation_fields(w, d);
     if (d->w_mm > 0 && d->h_mm > 0) {
         num(w, "w_mm", d->w_mm);
         num(w, "h_mm", d->h_mm);

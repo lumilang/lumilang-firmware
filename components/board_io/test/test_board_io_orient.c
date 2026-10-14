@@ -190,6 +190,28 @@ static void paths_and_the_line(void)
                         "touch swapped, mirrored y"), "the line: %s", line);
 }
 
+static void modes_are_the_paths_a_backend_takes_as_themselves(void)
+{
+    static const struct {
+        const char *bus;
+        bool controller, flush;
+        const char *want;
+    } CASES[] = {
+        {"spi", true, true, "auto,controller,cpu"}, {"dsi", true, true, "auto,controller,cpu"},
+        {"rgb", false, true, "auto,cpu"},           {"epd", true, false, "auto,controller"},
+        {"epd", true, true, "auto,controller"},     {"spi", true, false, "auto,controller"},
+        {"rgb", false, false, ""},                  {"spi", false, false, ""},
+    };
+    for (size_t index = 0; index < sizeof CASES / sizeof CASES[0]; index++) {
+        char modes[32];
+        board_io_rotation_modes(CASES[index].bus, CASES[index].controller, CASES[index].flush, modes, sizeof modes);
+        CHECK(!strcmp(modes, CASES[index].want), "%s controller=%d flush=%d offers '%s', not '%s'", CASES[index].bus,
+              CASES[index].controller, CASES[index].flush, modes, CASES[index].want);
+    }
+    const char *reason;
+    CHECK(!board_io_rotation_route("rgb", "auto", false, false, &reason), "no way to turn: no path");
+}
+
 int main(void)
 {
     areas_cover_the_panel_once();
@@ -197,6 +219,7 @@ int main(void)
     a_tap_lands_on_what_is_drawn();
     quarter_turns_stay_rotations();
     paths_and_the_line();
+    modes_are_the_paths_a_backend_takes_as_themselves();
     if (failures) {
         printf("%d failure(s)\n", failures);
         return 1;

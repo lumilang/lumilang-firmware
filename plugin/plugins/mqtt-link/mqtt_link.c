@@ -193,7 +193,7 @@ static char s_announce[78 + 32 + 11 + 31 + 11 + 31 + 11 + 120 + 8 + 44 + 43 + CA
  * The published half is written on the UI task and copied out on the MQTT
  * task, both under the critical section. NULL: no room (said once).
  * panel/main/device_info.h's DEVICE_INFO_MAX. @req DEV-28 */
-#define MQTT_LINK_DEVICE_MAX 832
+#define MQTT_LINK_DEVICE_MAX 896
 static char *s_device;
 static bool s_bound;
 static bool s_connected;

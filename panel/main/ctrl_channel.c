@@ -1164,6 +1164,8 @@ bool ctrl_device(char *out, size_t n)
     if (panel_orient_state(&orientation)) {   /* @req HW-70 */
         d.rotation = orientation.degrees;
         d.rotate_by = orientation.path;
+        d.rotate_set = panel_orient_choice();
+        panel_orient_modes(d.rotate_modes, sizeof d.rotate_modes);
     }
 
 #if PANEL_SIM
