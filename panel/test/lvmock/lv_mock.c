@@ -674,6 +674,10 @@ void lv_obj_set_style_border_width(lv_obj_t *o, int32_t w, lv_style_selector_t s
 { if (o && s == LV_PART_MAIN) o->border_width = w; }
 void lv_obj_set_style_pad_all(lv_obj_t *o, int32_t v, lv_style_selector_t s)
 { if (o && s == LV_PART_MAIN) { o->pad_top = o->pad_bottom = o->pad_left = o->pad_right = v; } }
+void lv_obj_set_style_pad_hor(lv_obj_t *obj, int32_t value, lv_style_selector_t selector) // namecheck: ok LVGL's own parameter names
+{ if (obj && selector == LV_PART_MAIN) { obj->pad_left = obj->pad_right = value; } }
+void lv_obj_set_style_pad_ver(lv_obj_t *obj, int32_t value, lv_style_selector_t selector) // namecheck: ok LVGL's own parameter names
+{ if (obj && selector == LV_PART_MAIN) { obj->pad_top = obj->pad_bottom = value; } }
 void lv_obj_set_style_pad_bottom(lv_obj_t *o, int32_t v, lv_style_selector_t s)
 { if (o && s == LV_PART_MAIN) o->pad_bottom = v; }
 void lv_obj_set_style_pad_right(lv_obj_t *o, int32_t v, lv_style_selector_t s)
