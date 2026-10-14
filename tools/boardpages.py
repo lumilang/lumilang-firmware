@@ -10,7 +10,7 @@ import json
 import re
 from pathlib import Path
 
-import yaml
+import experimental_boards
 
 ROOT = Path(__file__).resolve().parent.parent
 PIN_NUMBER = re.compile(r"\bGPIO ?\d+", re.I)
@@ -60,7 +60,7 @@ def head(title, description, robots="index,follow"):
 
 def corpus_licences(root=ROOT):
     """repository URL -> (repository, commit, licence) of every source the reference corpus was built from."""
-    sources = yaml.safe_load((root / "boards" / "reference" / "esp32-display-pinmaps.yaml").read_text()).get("sources", [])
+    sources = experimental_boards.catalogue_document(root).get("sources", [])
     return {source["repository"].rstrip("/"): source for source in sources if source.get("repository")}
 
 
