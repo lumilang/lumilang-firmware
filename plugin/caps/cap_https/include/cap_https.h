@@ -141,6 +141,7 @@ esp_err_t cap_https_post_stream(const char *url, const char *content_type,
  * costs a 304 and no body. The rest of the contract is get_stream()'s. */
 typedef struct {
     const char *if_none_match;   /* in: sent as If-None-Match, or NULL */
+    const char *address;         /* in: dotted IPv4 to connect to instead of resolving the host, or NULL */
     int         status;          /* out: the HTTP status, set before the first piece */
     int64_t     length;          /* out: Content-Length, -1 when the answer has none */
     char        etag[72];        /* out: the ETag as sent, "" when none or too long */
@@ -148,6 +149,11 @@ typedef struct {
 
 /* GET `url` into `sink`, filling `meta` before the first piece. A status
  * other than 2xx is ESP_OK with `meta->status` set and nothing handed to the
- * sink: what it means is the caller's to decide. */
+ * sink: what it means is the caller's to decide.
+ *
+ * With `meta->address` the name in `url` is not resolved: the connection goes
+ * to that address and the name stays Host, SNI and certificate name, so a
+ * second DNS answer cannot replace a checked one (SEC-23). ESP_ERR_INVALID_ARG
+ * when `url` has no plain host[:port] to pin. */
 esp_err_t cap_https_get_stream_meta(const char *url, cap_https_meta_t *meta,
                                     cap_https_sink_t sink, void *ctx);

@@ -406,6 +406,13 @@ static esp_err_t run_stream(const char *method, const char *url,
     if (built != ESP_OK) {
         return built;
     }
+    struct curl_slist *connect_to = NULL;
+    if (meta && meta->address) {
+        char entry[24];
+        snprintf(entry, sizeof(entry), "::%s:", meta->address);   /* any host, any port, to this address */
+        connect_to = curl_slist_append(NULL, entry);
+        curl_easy_setopt(cli, CURLOPT_CONNECT_TO, connect_to);
+    }
 
     CURLcode rc = curl_easy_perform(cli);
     esp_err_t err = classify(rc, stream.stopped, ESP_OK, cli);
@@ -413,6 +420,7 @@ static esp_err_t run_stream(const char *method, const char *url,
         meta_known(&stream);   /* a 304 has no body to have asked on */
     }
     curl_slist_free_all(headers);
+    curl_slist_free_all(connect_to);
     curl_easy_cleanup(cli);
     return err;
 }

@@ -264,7 +264,7 @@ static void fetch_round(int wait_ms)
 
 /* A document's link never makes the panel fetch from itself, its link-local neighbours or the cloud metadata address
  * (A-crafted finding F5), written as an address or a name resolving to one: refused, counted, reported once a link. A
- * private LAN address, Home Assistant's, is still fetched. @req SEC-23 */
+ * private LAN address, Home Assistant's, is still fetched, from the address checked (DNS rebinding). @req SEC-23 */
 static void link_addresses(void)
 {
     static const char *const barred[] = {
@@ -303,6 +303,15 @@ static void link_addresses(void)
     s_src = "http://ha.lan:8123/api/lumilang/camera/tok9";
     fetch_round(70000);
     hp_eq_int(fake_https_call_count(), calls + 1, "a link on the LAN is still fetched");
+
+    fake_tcp_rebinds("rebind.evil.example", "192.168.1.30", "127.0.0.1");
+    s_src = "http://rebind.evil.example/cam";
+    fetch_round(70000);
+    hp_eq_int(fake_https_call_count(), calls + 2, "a name that answers a LAN address is fetched");
+    hp_eq_str(fake_https_last_address(), "192.168.1.30", "from the address checked, not a second DNS answer (loopback)");
+    s_src = "http://nowhere.example/cam";
+    fetch_round(70000);
+    hp_eq_int(fake_https_call_count(), calls + 2, "a name that does not resolve is not fetched");
     s_slot = 0;
     fetch_round(20000);
 }
@@ -314,6 +323,7 @@ static void link_addresses(void)
 static void camera_frames(void)
 {
     plug_set_image_ops(&t_ops);
+    fake_tcp_resolves("ha.local", "192.168.1.20");
     fake_https_reply_of_size("/api/lumilang/camera/", 12 + 96 * 96 * 2);
     fake_https_etag("\"v1\"");
     s_slot = 7;
@@ -399,7 +409,6 @@ static void camera_frames(void)
     hp_eq_int(fake_mqtt_publish_count(), pubs, "once");
     s_slots_n = 1;
     fetch_round(5000);
-
 
     s_slot = 0;
     int calls = fake_https_call_count();

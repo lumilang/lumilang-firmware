@@ -80,6 +80,7 @@ static char   s_header[128];
 static char  *s_body;
 static size_t s_body_len;
 static char   s_why[80];
+static char   s_address[20];
 
 /* @req PLG-58. 0 means "the whole body in one call", the default - a test
  * that does not care about chunking should not have to ask for a
@@ -105,7 +106,7 @@ void fake_https_reset(void)
 {
     drop_rules();
     s_ncalls = 0;
-    s_method[0] = s_ctype[0] = s_header[0] = s_why[0] = '\0';
+    s_method[0] = s_ctype[0] = s_header[0] = s_why[0] = s_address[0] = '\0';
     free(s_body);
     s_body = NULL;
     s_body_len = 0;
@@ -288,9 +289,34 @@ esp_err_t cap_https_get_stream(const char *url, cap_https_sink_t sink, void *ctx
     return transact_stream("GET", url, NULL, sink, ctx);
 }
 
+/* Where a fetch of `url` connects: the pinned address, or the name resolved again as esp_http_client would. */
+static void record_address(const char *url, const char *pinned)
+{
+    char host[64] = "";
+    const char *start = strstr(url, "://");
+    start = start ? start + 3 : url;
+    size_t span = strcspn(start, "/?#");
+    const char *at = memchr(start, '@', span);
+    if (at) {
+        span -= (size_t) (at + 1 - start);
+        start = at + 1;
+    }
+    span = strcspn(start, ":/?#");
+    if (span < sizeof(host)) {
+        memcpy(host, start, span);
+        host[span] = '\0';
+    }
+    if (pinned) {
+        snprintf(s_address, sizeof(s_address), "%s", pinned);
+    } else if (cap_tcp_resolve(host, s_address, sizeof(s_address)) != ESP_OK) {
+        s_address[0] = '\0';
+    }
+}
+
 esp_err_t cap_https_get_stream_meta(const char *url, cap_https_meta_t *meta,
                                     cap_https_sink_t sink, void *ctx)
 {
+    record_address(url, meta->address);
     snprintf(s_header, sizeof(s_header), "%s%s", meta->if_none_match ? "If-None-Match: " : "",
              meta->if_none_match ? meta->if_none_match : "");
     return transact_stream("GET", url, meta, sink, ctx);
@@ -445,6 +471,7 @@ void fake_https_reply_of_size(const char *match, size_t n)
 }
 
 int fake_https_call_count(void) { return s_ncalls; }
+const char *fake_https_last_address(void) { return s_address; }
 
 const char *fake_https_url_at(int i)
 {

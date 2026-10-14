@@ -44,7 +44,7 @@
 
 static struct { char host[64]; int port; } s_listen[MAX_LISTEN];
 static int  s_nlisten;
-static struct { char host[64]; char addr[20]; } s_name[MAX_LISTEN];
+static struct { char host[64]; char address[20]; char then[20]; } s_name[MAX_LISTEN];
 static int  s_nnames;
 static esp_err_t s_up_err = ESP_OK;
 static int  s_probes, s_connects, s_open, s_latency, s_ups, s_resolves;
@@ -107,7 +107,10 @@ esp_err_t cap_tcp_resolve(const char *host, char *out, size_t cap)
     }
     for (int i = 0; i < s_nnames; i++) {
         if (!strcmp(s_name[i].host, host)) {
-            snprintf(out, cap, "%s", s_name[i].addr);
+            snprintf(out, cap, "%s", s_name[i].address);
+            if (s_name[i].then[0]) {
+                memcpy(s_name[i].address, s_name[i].then, sizeof s_name[i].address);
+            }
             return ESP_OK;
         }
     }
@@ -181,14 +184,20 @@ void fake_tcp_listen(const char *host, int port)
     s_nlisten++;
 }
 
-void fake_tcp_resolves(const char *host, const char *addr)
+void fake_tcp_rebinds(const char *host, const char *first, const char *then)
 {
     if (s_nnames >= MAX_LISTEN) {
         return;
     }
     snprintf(s_name[s_nnames].host, sizeof(s_name[0].host), "%s", host ? host : "");
-    snprintf(s_name[s_nnames].addr, sizeof(s_name[0].addr), "%s", addr ? addr : "");
+    snprintf(s_name[s_nnames].address, sizeof(s_name[0].address), "%s", first ? first : "");
+    snprintf(s_name[s_nnames].then, sizeof(s_name[0].then), "%s", then ? then : "");
     s_nnames++;
+}
+
+void fake_tcp_resolves(const char *host, const char *addr)
+{
+    fake_tcp_rebinds(host, addr, NULL);
 }
 
 int  fake_tcp_resolve_count(void) { return s_resolves; }

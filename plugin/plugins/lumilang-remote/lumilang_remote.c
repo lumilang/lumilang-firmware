@@ -120,7 +120,7 @@ typedef struct {
     size_t len;
     int64_t expect;   /* Content-Length */
     bool refused;
-    const char *barred;   /* why the link's address is refused (link_barred()), NULL when it is not */
+    const char *barred;   /* why the link's address is refused (link_address()), NULL when it is not */
     char etag[72];
 } cam_done_t;
 
@@ -577,41 +577,48 @@ static bool v6_barred(const uint8_t a[16])
     return v4ish && v4_barred(a + 12);
 }
 
-/* Why a document's image link may not be fetched, or NULL: its host is, or now resolves to, an address barred above. A
- * private LAN address is allowed - Home Assistant's camera links are on one. The fetch resolves the name again, so one
- * whose answer changes in between (DNS rebinding) is not caught here. Worker: it may wait on DNS. @req SEC-23 */
-static const char *link_barred(const char *url)
+/* The IPv4 address `url` is fetched from, resolved once, into `address` ("" for a bracketed IPv6 literal); `*barred`
+ * names why it may not be fetched (its host is, or resolves to, an address barred above), else NULL. A private LAN
+ * address is allowed - Home Assistant's camera links are on one. Worker: it may wait on DNS. @req SEC-23 */
+static esp_err_t link_address(const char *url, char address[16], const char **barred)
 {
+    address[0] = '\0';
+    *barred = "host";
     const char *p = strstr(url, "://");
     p = p ? p + 3 : url;
     size_t n = strcspn(p, "/?#");
     const char *at = memchr(p, '@', n);   /* user:pass@ is not the host */
     if (at) { n -= (size_t) (at + 1 - p); p = at + 1; }
     char host[64];
-    if (n == 0 || n >= sizeof host) return "host";
+    if (n == 0 || n >= sizeof host) return ESP_OK;
     memcpy(host, p, n);
     host[n] = '\0';
     if (host[0] == '[') {
         char *close = strchr(host, ']');
         uint8_t a[16];
-        if (!close) return "host";
-        *close = '\0';
-        return !v6_of(host + 1, a) ? "host" : v6_barred(a) ? "address" : NULL;
+        if (close) *close = '\0';
+        *barred = !close || !v6_of(host + 1, a) ? "host" : v6_barred(a) ? "address" : NULL;
+        return ESP_OK;
     }
     char *colon = strchr(host, ':');
     if (colon) *colon = '\0';
-    char addr[48];
     uint8_t a[4];
-    if (cap_tcp_resolve(host, addr, sizeof addr) != ESP_OK) return NULL;   /* the fetch fails on its own */
-    return !v4_of(addr, a) || v4_barred(a) ? "address" : NULL;
+    *barred = NULL;
+    esp_err_t resolved = cap_tcp_resolve(host, address, 16);
+    if (resolved == ESP_OK && (!v4_of(address, a) || v4_barred(a))) *barred = "address";
+    return resolved;
 }
 
 static void cam_fetch(void *arg)
 {
     cam_job_t *j = arg;
-    const char *barred = link_barred(j->url);
-    esp_err_t err = barred ? ESP_ERR_NOT_ALLOWED : cap_https_get_stream_meta(j->url, &j->meta, cam_sink, j);
-    cam_done_t done = { .slot = j->slot, .status = j->meta.status, .err = err, .buf = j->buf, .lent = j->lent,
+    char address[16];
+    const char *barred;
+    esp_err_t outcome = link_address(j->url, address, &barred);
+    j->meta.address = address[0] ? address : NULL;   /* the checked address: no second DNS answer */
+    if (barred) outcome = ESP_ERR_NOT_ALLOWED;
+    else if (outcome == ESP_OK) outcome = cap_https_get_stream_meta(j->url, &j->meta, cam_sink, j);
+    cam_done_t done = { .slot = j->slot, .status = j->meta.status, .err = outcome, .buf = j->buf, .lent = j->lent,
                         .len = j->len, .expect = j->meta.length, .refused = j->refused, .barred = barred };
     memcpy(done.etag, j->meta.etag, sizeof done.etag);
     if (!plug_publish(&done, sizeof done)) {

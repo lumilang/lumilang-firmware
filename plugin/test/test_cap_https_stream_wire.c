@@ -1,67 +1,10 @@
 /* @req PLG-58
- *
- * cap_https_get_stream()/cap_https_get() against a real HTTP/1.1 responder
- * on loopback, serving a body strictly larger than
- * plugin/plugins/upnp-av/upnp_av.c's UPNP_AV_DESC_CAP (14336) - the largest
- * fixed buffer any caller in this tree has ever handed cap_https_get()/post().
- * Same technique as test_ssdp_wire.c (PLG-45) and PLG-54/PR #551's
- * test_cap_https_wire.c (not merged as of this writing, so it will not be
- * in this tree yet - see that PR for the file itself): a minimal responder
- * this file forks on 127.0.0.1, compiling plugin/host/real/real_cap_https.c
- * unchanged - the same libcurl-backed file a real device build never sees,
- * but a `--https=real` host build links in its place - against it.
- *
- *     cd plugin/test
- *     cc -std=gnu17 -Wall -Wextra -Werror -g \
- *        -o test_cap_https_stream_wire test_cap_https_stream_wire.c \
- *        ../host/real/real_cap_https.c ../host/fakes/fake_cap_tcp.c \
- *        -I../caps/cap_https/include -I../caps/cap_tcp/include \
- *        -I../host/shim -I../host/fakes \
- *        -lcurl
- *     ./test_cap_https_stream_wire
- *
- * What this proves, that test_cap_https_wire.c does not: PLG-58's own accept
- * line is "verified by a real fetch of a response larger than any single
- * read chunk, checking the sink saw more than one call" - and every
- * existing streaming test in this tree (test_json_stream.c,
- * test_https_json.c) feeds a document of a couple hundred bytes, small
- * enough that the old, pre-PLG-58 whole-buffer approach would have passed
- * too. LARGE_LEN below (65536) is not just "more than one read chunk" - it
- * is more than four times UPNP_AV_DESC_CAP, the largest buffer this project
- * has ever sized for a real cap_https_get() caller, so passing here is
- * strictly harder than passing against any buffer this codebase has shipped.
- *
- * What this does not prove: PLG-58's accept line names both real transports,
- * ESP-IDF's plugin/caps/cap_https/cap_https.c and this file's
- * real_cap_https.c. Only the latter is host-compilable with plain `cc`;
- * cap_https.c links against esp_http_client and only ever runs under a real
- * IDF build, which this tier (host, plain cc, no QEMU) cannot exercise.
- * requirements/PLG-58.md's ## note and the follow-up issue it links say so
- * plainly rather than let this test's green run be read as covering both.
- *
- * Three cases:
- *   - case_stream_delivers_large_response(): the sink is called more than
- *     once (real_cap_https.c's on_write_stream() forwards whatever
- *     CURLOPT_WRITEFUNCTION hands it - libcurl's own internal read buffer,
- *     CURLOPT_BUFFERSIZE, defaults to 16384 bytes, so a 65536-byte body
- *     cannot arrive in one call without this file, or real_cap_https.c,
- *     doing something to reassemble it first - neither does), every byte is
- *     accounted for, and the reassembled body matches the known pattern
- *     exactly, not just in length.
- *   - case_stream_sink_stops_early(): a sink returning false partway through
- *     stops the transfer - less than the full body arrives - and the call
- *     still reports ESP_OK, per cap_https.h's own contract for a
- *     sink-initiated stop (classify() in real_cap_https.c passes
- *     write_stopped_code=ESP_OK for the streaming path, unlike the
- *     whole-buffer path's ESP_ERR_INVALID_SIZE).
- *   - case_whole_buffer_refuses_same_oversized_response(): the contrast -
- *     the existing cap_https_get(), against the identical oversized body,
- *     into a buffer no larger than this project's other fixed buffers
- *     (BUFFER_CAP 4096, matching sonos_remote.c's ART_CAP), refuses with
- *     ESP_ERR_INVALID_SIZE and writes nothing. The old path cannot take this
- *     response at all; the streaming path just did, in bounded per-chunk
- *     memory - which is the entire point of PLG-58.
- */
+ * @req SEC-23
+ * real_cap_https.c (libcurl) against a loopback HTTP/1.1 responder this file forks: a 65536-byte body (four times
+ * UPNP_AV_DESC_CAP, the largest buffer a caller sized) reaches the sink in several calls, byte-exact; a sink that stops
+ * early ends the transfer with ESP_OK; cap_https_get() refuses the same body with ESP_ERR_INVALID_SIZE, writing
+ * nothing; a conditional GET reports 200, 304 and 404; a pinned address is connected to with the link's name as Host.
+ * ESP-IDF's cap_https.c is not compiled here. Built by plugin/test/host_tests.sh. */
 #include <errno.h>
 #include <signal.h>
 #include <stdbool.h>
@@ -214,8 +157,10 @@ static void serve_large(int listen_fd)
 }
 
 /* PLG-58's conditional GET: "hello" under ETag "\"v1\"", a 304 to a
- * request naming it, or a 404 with a body when `s_missing`. */
+ * request naming it, or a 404 with a body when `s_missing` or when the
+ * request lacks the `s_host` line. */
 static bool s_conditional, s_missing;
+static const char *s_host;
 
 static void serve_conditional(int listen_fd)
 {
@@ -227,7 +172,7 @@ static void serve_conditional(int listen_fd)
     ssize_t n = recv(c, req, sizeof(req) - 1, 0);
     req[n > 0 ? n : 0] = '\0';
     const char *reply =
-        s_missing ? "HTTP/1.1 404 Not Found\r\nContent-Length: 4\r\nConnection: close\r\n\r\nnope"
+        s_missing || (s_host && !strstr(req, s_host)) ? "HTTP/1.1 404 Not Found\r\nContent-Length: 4\r\nConnection: close\r\n\r\nnope"
         : strstr(req, "If-None-Match: \"v1\"")
             ? "HTTP/1.1 304 Not Modified\r\nETag: \"v1\"\r\nConnection: close\r\n\r\n"
             : "HTTP/1.1 200 OK\r\nETag: \"v1\"\r\nContent-Length: 5\r\nConnection: close\r\n\r\nhello";
@@ -397,15 +342,36 @@ static void case_whole_buffer_refuses_same_oversized_response(void)
     ok(out_len == 0xdeadbeef, "...and out_len is left untouched too");
 }
 
-static esp_err_t get_meta(cap_https_meta_t *m, stream_ctx_t *ctx)
+static esp_err_t get_meta_from(const char *url, cap_https_meta_t *meta, stream_ctx_t *collected)
 {
     pid_t pid = spawn_responder(RESPONDER_PORT);
     if (!spawned(pid)) {
         return ESP_FAIL;
     }
-    esp_err_t rc = cap_https_get_stream_meta(RESPONDER_URL, m, sink_collect, ctx);
+    esp_err_t result = cap_https_get_stream_meta(url, meta, sink_collect, collected);
     reap(pid);
-    return rc;
+    return result;
+}
+
+static esp_err_t get_meta(cap_https_meta_t *meta, stream_ctx_t *collected)
+{
+    return get_meta_from(RESPONDER_URL, meta, collected);
+}
+
+/* SEC-23: a caller's checked address replaces DNS; the name stays the Host. */
+static void case_pinned_address(void)
+{
+    unsigned char *got = malloc(LARGE_LEN);
+    s_conditional = true;
+    s_host = "Host: pinned.invalid:" STR(RESPONDER_PORT) "\r\n";
+    stream_ctx_t collected = { .buf = got };
+    cap_https_meta_t meta = { .address = "127.0.0.1" };
+    ok(get_meta_from("http://pinned.invalid:" STR(RESPONDER_PORT) "/", &meta, &collected) == ESP_OK
+       && meta.status == 200 && collected.len == 5,
+       "a name that does not resolve is fetched from the pinned address, with its own name as Host");
+    s_conditional = false;
+    s_host = NULL;
+    free(got);
 }
 
 static void case_conditional_get(void)
@@ -441,6 +407,7 @@ int main(void)
     case_stream_sink_stops_early();
     case_whole_buffer_refuses_same_oversized_response();
     case_conditional_get();
+    case_pinned_address();
 
     printf("cap_https stream wire: %d checks, %d failures\n", checks, fails);
     return fails ? 1 : 0;

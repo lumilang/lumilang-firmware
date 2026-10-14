@@ -169,6 +169,8 @@ void fake_tcp_listen(const char *host, int port);
  * so this is only needed when a test cares that the name and the address are
  * different things - which is the case a captive portal produces. */
 void fake_tcp_resolves(const char *host, const char *addr);
+/* A name that answers `first` once and `then` from the next lookup on: DNS rebinding. */
+void fake_tcp_rebinds(const char *host, const char *first, const char *then);
 int  fake_tcp_resolve_count(void);
 /* How long a probe of this host:port takes to answer, in milliseconds. The
  * real capability returns the measured round trip, and a plugin that averages
@@ -233,6 +235,8 @@ const char *fake_https_last_url(void);
 const char *fake_https_last_method(void);  /* "GET" or "POST" */
 const char *fake_https_last_content_type(void);
 const char *fake_https_last_header(void);  /* the one extra header, verbatim */
+/* The address the last conditional GET connected to: the caller's pinned one, else what its name resolves to now. */
+const char *fake_https_last_address(void);
 /* What the plugin actually sent. cap_https shipped for months posting every
  * body with Content-Length: 0, and it was a double that read this that found
  * it. A test that asserts on a request without asserting on its body is a

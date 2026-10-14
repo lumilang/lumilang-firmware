@@ -2712,12 +2712,6 @@
    "lines": 12,
    "words": 152
   },
-  "plugin/caps/cap_https/cap_https.c::f965ac958d": {
-   "file": "plugin/caps/cap_https/cap_https.c",
-   "line": 57,
-   "lines": 30,
-   "words": 270
-  },
   "plugin/caps/cap_https/include/cap_https.h::0196fee26b": {
    "file": "plugin/caps/cap_https/include/cap_https.h",
    "line": 44,
@@ -4781,12 +4775,6 @@
    "line": 169,
    "lines": 10,
    "words": 119
-  },
-  "plugin/test/test_cap_https_stream_wire.c::b3971d3cc7": {
-   "file": "plugin/test/test_cap_https_stream_wire.c",
-   "line": 1,
-   "lines": 64,
-   "words": 550
   },
   "plugin/test/test_cap_https_wasm.c::18ad626b7e": {
    "file": "plugin/test/test_cap_https_wasm.c",

@@ -54,36 +54,9 @@
 
 static const char *TAG = "cap.https";
 
-/* The net record. One line per step, same grammar cap_tcp.c documents:
- *
- *     net <step>=<outcome> [key=value ...]
- *
- * The steps this file writes, in the order they happen:
- *
- *   net req host=H port=P tls=0|1 to=MS      every request, before anything
- *   net open=begin heap=B blk=B              the byte before connect+handshake
- *   net open=ok ms=N                         connected and the headers went out
- *   net http=STATUS len=N ms=N               the answer, and how long it all took
- *   net done=ok ms=N | net done=<code> ms=N  the outcome a caller sees
- *   net open=fail ms=N err=0x.. tls=0x.. code=-0x.. flags=0x..
- *   net dns=ok addr=A ms=N | net dns=fail ms=N        only after a failure
- *   net tcp=ok ms=N | net tcp=fail ms=N               only after a failure
- *   net verdict=<name> why="<sentence>"
- *
- * `open=begin` carries the heap because that is the moment mbedTLS asks for
- * its buffers, and an allocation it could not make and a handshake that ran
- * out of time are the same ESP_ERR_HTTP_CONNECT to everybody above.
- *
- * The dns and tcp steps run only on the failure path, and that is a decision
- * rather than an omission: doing them up front would resolve every name twice
- * and open every connection twice, on a device that polls a speaker every few
- * seconds. They cost nothing until something is wrong, and when something is
- * wrong they are the whole answer.
- *
- * Derived once. The same walk fills these records and the sentence
- * cap_https_why() hands the panel; they are one finding rendered for two
- * readers, and there is no second copy of the reasoning to drift.
- */
+/* The net record, one line per step (grammar: cap_tcp.c), in order: `pin name addr` (a caller's checked address
+ * replaces DNS), `req host port tls to`, `open=begin heap blk` (mbedTLS allocates next), `open=ok|fail`, `http`, `done`;
+ * after a failure only, so a healthy poll never resolves or connects twice: `dns`, `tcp`, `verdict why`. */
 
 /* cap_https.h publishes this code so a caller does not have to include
  * esp_http_client.h to read it. Here is where the two are held together. */
@@ -731,6 +704,44 @@ esp_err_t cap_https_get_stream(const char *url, cap_https_sink_t sink, void *ctx
     return cap_https_get_stream_meta(url, NULL, sink, ctx);
 }
 
+/* `url` with its host replaced by `address` (malloc'd), its host into `name`
+ * and host[:port] into `authority`; NULL unless the authority is exactly
+ * [userinfo@]host[:digits], so the client cannot parse a different host out of
+ * the result than the one replaced. */
+static char *pin_url(const char *url, const char *address, char name[64],
+                     char authority[72])
+{
+    const char *host = strstr(url, "://");
+    if (!host) {
+        return NULL;
+    }
+    host += 3;
+    size_t span = strcspn(host, "/?#");
+    const char *at = memchr(host, '@', span);
+    if (at) {
+        span -= (size_t) (at + 1 - host);
+        host = at + 1;
+    }
+    size_t host_length = strcspn(host, ":/?#");
+    size_t port_length = span - host_length;
+    if (memchr(host, '@', span) || host[0] == '[' || host_length == 0
+        || host_length >= 64 || span >= 72
+        || (port_length && strspn(host + host_length + 1, "0123456789") != port_length - 1)) {
+        return NULL;
+    }
+    memcpy(name, host, host_length);
+    name[host_length] = '\0';
+    memcpy(authority, host, span);
+    authority[span] = '\0';
+    size_t head = (size_t) (host - url), tail = strlen(host + host_length);
+    size_t size = head + strlen(address) + tail + 1;
+    char *pinned = malloc(size);
+    if (pinned) {
+        snprintf(pinned, size, "%.*s%s%s", (int) head, url, address, host + host_length);
+    }
+    return pinned;
+}
+
 esp_err_t cap_https_get_stream_meta(const char *url, cap_https_meta_t *meta,
                                     cap_https_sink_t sink, void *ctx)
 {
@@ -744,8 +755,15 @@ esp_err_t cap_https_get_stream_meta(const char *url, cap_https_meta_t *meta,
         meta->length = -1;
         meta->etag[0] = '\0';
     }
+    char name[64], authority[72];
+    char *pinned = meta && meta->address ? pin_url(url, meta->address, name, authority) : NULL;
+    if (meta && meta->address && !pinned) {
+        snprintf(s_why, sizeof(s_why), "no host to connect by address");
+        return ESP_ERR_INVALID_ARG;
+    }
     esp_http_client_config_t cfg = {
-        .url = url,
+        .url = pinned ? pinned : url,
+        .common_name = pinned ? name : NULL,   /* SNI and the certificate's name */
         .crt_bundle_attach = esp_crt_bundle_attach,
         .timeout_ms = timeout_for(url),
         .event_handler = on_http_event,
@@ -753,14 +771,20 @@ esp_err_t cap_https_get_stream_meta(const char *url, cap_https_meta_t *meta,
     };
     esp_http_client_handle_t cli = esp_http_client_init(&cfg);
     if (!cli) {
+        free(pinned);
         snprintf(s_why, sizeof(s_why), "no memory for a client");
         return ESP_ERR_NO_MEM;
+    }
+    if (pinned) {
+        ESP_LOGI(TAG, "net pin name=%s addr=%s", name, meta->address);
+        esp_http_client_set_header(cli, "Host", authority);
     }
     if (meta && meta->if_none_match) {
         esp_http_client_set_header(cli, "If-None-Match", meta->if_none_match);
     }
-    err = run_stream(cli, url, NULL, sink, ctx, &d);
+    err = run_stream(cli, cfg.url, NULL, sink, ctx, &d);
     esp_http_client_cleanup(cli);
+    free(pinned);
     return err;
 }
 
