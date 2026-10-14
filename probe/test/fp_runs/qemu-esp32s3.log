@@ -1,9 +1,9 @@
 rst:0x1 (POWERON),boot:0x4 (SPI_FLASH_BOOT)
-{"t":"stage","n":1,"of":7,"run":0,"name":"silicon","doing":"what the chip says about itself - costs nothing, drives nothing","stack_free":9624}
-{"t":"board","chip":"ESP32-S3","rev":0,"cores":2,"flash_mb":4.0,"psram_kb":4096,"psram_mode":"quad","flash_src":"physical","flash_mfr":"c8","flash_dev":"4016","strap":4,"rst":1,"free_heap_kb":4432,"mac":"00:00:00:00:00:00"}
+{"t":"stage","n":1,"of":2,"run":0,"name":"silicon","doing":"what the chip says about itself - costs nothing, drives nothing","stack_free":9672}
+{"t":"board","chip":"ESP32-S3","rev":0,"cores":2,"flash_mb":4.0,"psram_kb":4096,"psram_mode":"quad","flash_src":"physical","flash_mfr":"c8","flash_dev":"4016","strap":4,"rst":1,"free_heap_kb":4439,"mac":"00:00:00:00:00:00"}
 {"t":"package","pkg_ver":0}
 {"t":"efuse","psram_cap":"none","psram_vendor":"none","flash_cap":"none","flash_vendor":0,"note":"in-package silicon only - none means not in the package, not absent from the board"}
-{"t":"stage","n":2,"of":7,"run":0,"name":"wiring","doing":"which pins are already spoken for, and which buses are idling","stack_free":7672}
+{"t":"stage","n":2,"of":2,"run":0,"name":"wiring","doing":"which pins are already spoken for, and which buses are idling","stack_free":7912}
 {"t":"i2cscan","sda":38,"scl":39,"outcome":"stuck_low","low":"clamp","sda_mv":-1,"scl_mv":-1,"sda_rise_us":-1,"scl_rise_us":-1,"recovered":false,"half_us":50,"hz":10000,"ms":210}
 {"t":"i2cscan","sda":19,"scl":20,"outcome":"reserved"}
 {"t":"i2cscan","sda":22,"scl":21,"outcome":"reserved"}
@@ -11,6 +11,8 @@ rst:0x1 (POWERON),boot:0x4 (SPI_FLASH_BOOT)
 {"t":"i2cscan","sda":11,"scl":12,"outcome":"stuck_low","low":"clamp","sda_mv":-1,"scl_mv":-1,"sda_rise_us":-1,"scl_rise_us":-1,"recovered":false,"half_us":50,"hz":10000,"ms":210}
 {"t":"i2cscan","sda":7,"scl":8,"outcome":"stuck_low","low":"clamp","sda_mv":-1,"scl_mv":-1,"sda_rise_us":-1,"scl_rise_us":-1,"recovered":false,"half_us":50,"hz":10000,"ms":210}
 {"t":"i2cscan","sda":18,"scl":17,"outcome":"stuck_low","low":"clamp","sda_mv":-1,"scl_mv":-1,"sda_rise_us":-1,"scl_rise_us":-1,"recovered":false,"half_us":50,"hz":10000,"ms":210}
+{"t":"i2cscan","sda":31,"scl":32,"outcome":"reserved"}
+{"t":"i2cscan","sda":47,"scl":48,"outcome":"stuck_low","low":"clamp","sda_mv":-1,"scl_mv":-1,"sda_rise_us":-1,"scl_rise_us":-1,"recovered":false,"half_us":50,"hz":10000,"ms":200}
 {"t":"i2cscan","sda":21,"scl":22,"outcome":"reserved"}
 {"t":"i2cscan","sda":17,"scl":18,"outcome":"stuck_low","low":"clamp","sda_mv":-1,"scl_mv":-1,"sda_rise_us":-1,"scl_rise_us":-1,"recovered":false,"half_us":50,"hz":10000,"ms":210}
 {"t":"i2cscan","sda":15,"scl":16,"outcome":"stuck_low","low":"clamp","sda_mv":-1,"scl_mv":-1,"sda_rise_us":-1,"scl_rise_us":-1,"recovered":false,"half_us":50,"hz":10000,"ms":210}
@@ -21,41 +23,32 @@ rst:0x1 (POWERON),boot:0x4 (SPI_FLASH_BOOT)
 {"t":"i2cscan","sda":25,"scl":26,"outcome":"reserved"}
 {"t":"i2cscan","sda":26,"scl":27,"outcome":"reserved"}
 {"t":"i2cscan","sda":8,"scl":9,"outcome":"stuck_low","low":"clamp","sda_mv":-1,"scl_mv":-1,"sda_rise_us":-1,"scl_rise_us":-1,"recovered":false,"half_us":50,"hz":10000,"ms":210}
-{"t":"i2c_sweep","scanned":0,"refused":17,"answering":0,"addresses":0}
+{"t":"i2c_sweep","scanned":0,"refused":19,"answering":0,"addresses":0}
 {"t":"note","msg":"no I2C address answered on a pair that was scanned. A pair the scan refused is unknown, not empty - its i2cscan record says why - and a resistive panel on SPI looks exactly like this too."}
-{"t":"stage","n":3,"of":7,"run":0,"name":"identity","doing":"narrowing against every board on file","stack_free":6952}
-{"t":"note","msg":"no I2C device answered on a scanned pair, so there is no touch bus to match on. That is what resistive touch looks like, and a refused pair is unknown rather than empty. Matching on the measured pins instead."}
-{"t":"match","source":"pin inventory","id":"dlc35010r","panel":"480x320","controller":"ILI9488","bus":"i80","pins_known":true,"loaded":20,"of":20,"backlight":46,"bl_tier":"unknown"}
-{"t":"match","source":"pin inventory","id":"esp32-2424s012","panel":"240x240","controller":"GC9A01","bus":"spi","pins_known":true,"loaded":5,"of":5,"backlight":3,"bl_tier":"unknown"}
-{"t":"ruled_out","source":"pin inventory","id":"esp32-4848s040c","by":"a pin this chip does not provide","pin":20,"pins":1,"of":21,"note":"the board file claims pins this silicon reserves or does not have, so whatever is on this desk, it is not that"}
-{"t":"match","source":"pin inventory","id":"m5dial","panel":"240x240","controller":"GC9A01","bus":"spi","pins_known":true,"loaded":6,"of":6,"backlight":9,"bl_tier":"unknown"}
-{"t":"match","source":"pin inventory","id":"nm-epd-420","panel":"400x300","controller":"SSD1683","bus":"spi","pins_known":true,"loaded":6,"of":6,"backlight":-2,"bl_tier":"never"}
-{"t":"ruled_out","source":"pin inventory","id":"trmnl-og-75","by":"a pin this chip does not provide","pin":44,"pins":1,"of":6,"note":"the board file claims pins this silicon reserves or does not have, so whatever is on this desk, it is not that"}
-{"t":"ruled_out","source":"pin inventory","id":"waveshare-p4-7b","by":"a pin this chip does not provide","pin":33,"pins":2,"of":2,"note":"the board file claims pins this silicon reserves or does not have, so whatever is on this desk, it is not that"}
-{"t":"note","msg":"1 board file(s) state a map too sparse for the agreement test below to mean anything - a panel's inputs are high-impedance, so a few pins reading free is what a correct map looks like too. They were named above, and each is tried before the harvested corpus rather than ranked inside it.","named":1}
-{"t":"note","msg":"3 board files this chip could be running each have every claimed pin measuring as wired to something. That is not proof for any one of them, so none is named - but each is worth a trial before 154 harvested ones.","count":3}
-{"t":"note","msg":"that is everything this board can establish without driving a pin or asking a question. The rest of the bring-up does both, so it waits to be asked for: send run. The flashing page sends it for you."}
-{"t":"board","chip":"ESP32-S3","rev":0,"cores":2,"flash_mb":4.0,"psram_kb":4096,"psram_mode":"quad","flash_src":"physical","flash_mfr":"c8","flash_dev":"4016","strap":4,"rst":1,"free_heap_kb":4432,"mac":"00:00:00:00:00:00"}
-{"t":"state"
+{"t":"note","msg":"that is everything this board says without a pin driven or a question asked; the flashing page's Detect my board orders each next step from the setup service"}
+{"t":"board","chip":"ESP32-S3","rev":0,"cores":2,"flash_mb":4.0,"psram_kb":4096,"psram_mode":"quad","flash_src":"physical","flash_mfr":"c8","flash_dev":"4016","strap":4,"rst":1,"free_heap_kb":4439,"mac":"00:00:00:00:00:00"}
+{"t":"state","
 > board
-{"t":"board","chip":"ESP32-S3",
+{"t":"board","chip":"E
 > fingerprint pins
-{"t":"fp","v":3,"src":"probe","fw":"9cfb82f-dirty","chip":"ESP32-S3","rev":0,"cores":2,"cpu_mhz":160,"pkg":0,"blk":0,"strap":4,"rst":1,"flash":{"mb":4,"mfr":"c8","dev":"4016"},"psram":{"mb":4,"mode":"quad","vid":null,"src":"mr"},"con":{"u0":true,"usj":false},"pins":"0=L00 1=L00 2=L00 3=L00 4=L00 5=L00 6=L00 7=L00 8=L00 9=L00 10=L00 11=L00 12=L00 13=L00 14=L00 15=L00 16=L00 17=L00 18=L00 19=L00 20=L00 21=L00 26=R-- 27=R-- 28=R-- 29=R-- 30=R-- 31=R-- 32=R-- 33=R-- 34=R-- 35=R-- 36=R-- 37=R-- 38=L00 39=L00 40=L00 41=L00 42=L00 43=R-- 44=R-- 45=L00 46=L00 47=L00 48=L00","adc":{"path":1,"scheme":["none","none"],"atten":12,"settle_us":500,"n":16,"pull_held":null,"ref":null}}
+{"t":"fp","v":3,"src":"probe","fw":"1028b90","chip":"ESP32-S3","rev":0,"cores":2,"cpu_mhz":160,"pkg":0,"blk":0,"strap":4,"rst":1,"flash":{"mb":4,"mfr":"c8","dev":"4016"},"psram":{"mb":4,"mode":"quad","vid":null,"src":"mr"},"con":{"u0":true,"usj":false},"pins":"0=L00 1=L00 2=L00 3=L00 4=L00 5=L00 6=L00 7=L00 8=L00 9=L00 10=L00 11=L00 12=L00 13=L00 14=L00 15=L00 16=L00 17=L00 18=L00 19=L00 20=L00 21=L00 26=R-- 27=R-- 28=R-- 29=R-- 30=R-- 31=R-- 32=R-- 33=R-- 34=R-- 35=R-- 36=R-- 37=R-- 38=L00 39=L00 40=L00 41=L00 42=L00 43=R-- 44=R-- 45=L00 46=L00 47=L00 48=L00","adc":{"path":1,"scheme":["none","none"],"atten":12,"settle_us":500,"n":16,"pull_held":null,"ref":null}}
 > fingerprint pins
-{"t":"fp","v":3,"src":"probe","fw":"9cfb82f-dirty","chip":"ESP32-S3","rev":0,"cores":2,"cpu_mhz":160,"pkg":0,"blk":0,"strap":4,"rst":1,"flash":{"mb":4,"mfr":"c8","dev":"4016"},"psram":{"mb":4,"mode":"quad","vid":null,"src":"mr"},"con":{"u0":true,"usj":false},"pins":"0=L00 1=L00 2=L00 3=L00 4=L00 5=L00 6=L00 7=L00 8=L00 9=L00 10=L00 11=L00 12=L00 13=L00 14=L00 15=L00 16=L00 17=L00 18=L00 19=L00 20=L00 21=L00 26=R-- 27=R-- 28=R-- 29=R-- 30=R-- 31=R-- 32=R-- 33=R-- 34=R-- 35=R-- 36=R-- 37=R-- 38=L00 39=L00 40=L00 41=L00 42=L00 43=R-- 44=R-- 45=L00 46=L00 47=L00 48=L00","adc":{"path":1,"scheme":["none","none"],"atten":12,"settle_us":500,"n":16,"pull_held":null,"ref":null}}
+{"t":"fp","v":3,"src":"probe","fw":"1028b90","chip":"ESP32-S3","rev":0,"cores":2,"cpu_mhz":160,"pkg":0,"blk":0,"strap":4,"rst":1,"flash":{"mb":4,"mfr":"c8","dev":"4016"},"psram":{"mb":4,"mode":"quad","vid":null,"src":"mr"},"con":{"u0":true,"usj":false},"pins":"0=L00 1=L00 2=L00 3=L00 4=L00 5=L00 6=L00 7=L00 8=L00 9=L00 10=L00 11=L00 12=L00 13=L00 14=L00 15=L00 16=L00 17=L00 18=L00 19=L00 20=L00 21=L00 26=R-- 27=R-- 28=R-- 29=R-- 30=R-- 31=R-- 32=R-- 33=R-- 34=R-- 35=R-- 36=R-- 37=R-- 38=L00 39=L00 40=L00 41=L00 42=L00 43=R-- 44=R-- 45=L00 46=L00 47=L00 48=L00","adc":{"path":1,"scheme":["none","none"],"atten":12,"settle_us":500,"n":16,"pull_held":null,"ref":null}}
 > fingerprint pins
-{"t":"fp","v":3,"src":"probe","fw":"9cfb82f-dirty","chip":"ESP32-S3","rev":0,"cores":2,"cpu_mhz":160,"pkg":0,"blk":0,"strap":4,"rst":1,"flash":{"mb":4,"mfr":"c8","dev":"4016"},"psram":{"mb":4,"mode":"quad","vid":null,"src":"mr"},"con":{"u0":true,"usj":false},"pins":"0=L00 1=L00 2=L00 3=L00 4=L00 5=L00 6=L00 7=L00 8=L00 9=L00 10=L00 11=L00 12=L00 13=L00 14=L00 15=L00 16=L00 17=L00 18=L00 19=L00 20=L00 21=L00 26=R-- 27=R-- 28=R-- 29=R-- 30=R-- 31=R-- 32=R-- 33=R-- 34=R-- 35=R-- 36=R-- 37=R-- 38=L00 39=L00 40=L00 41=L00 42=L00 43=R-- 44=R-- 45=L00 46=L00 47=L00 48=L00","adc":{"path":1,"scheme":["none","none"],"atten":12,"settle_us":500,"n":16,"pull_held":null,"ref":null}}
+{"t":"fp","v":3,"src":"probe","fw":"1028b90","chip":"ESP32-S3","rev":0,"cores":2,"cpu_mhz":160,"pkg":0,"blk":0,"strap":4,"rst":1,"flash":{"mb":4,"mfr":"c8","dev":"4016"},"psram":{"mb":4,"mode":"quad","vid":null,"src":"mr"},"con":{"u0":true,"usj":false},"pins":"0=L00 1=L00 2=L00 3=L00 4=L00 5=L00 6=L00 7=L00 8=L00 9=L00 10=L00 11=L00 12=L00 13=L00 14=L00 15=L00 16=L00 17=L00 18=L00 19=L00 20=L00 21=L00 26=R-- 27=R-- 28=R-- 29=R-- 30=R-- 31=R-- 32=R-- 33=R-- 34=R-- 35=R-- 36=R-- 37=R-- 38=L00 39=L00 40=L00 41=L00 42=L00 43=R-- 44=R-- 45=L00 46=L00 47=L00 48=L00","adc":{"path":1,"scheme":["none","none"],"atten":12,"settle_us":500,"n":16,"pull_held":null,"ref":null}}
 > fingerprint all
 {"t":"note","msg":"fingerprint: no decay on a QEMU image"}
-{"t":"fp","v":3,"src":"probe","fw":"9cfb82f-dirty","chip":"ESP32-S3","rev":0,"cores":2,"cpu_mhz":160,"pkg":0,"blk":0,"strap":4,"rst":1,"flash":{"mb":4,"mfr":"c8","dev":"4016"},"psram":{"mb":4,"mode":"quad","vid":null,"src":"mr"},"con":{"u0":true,"usj":false},"pins":"0=L00 1=L00 2=L00 3=L00 4=L00 5=L00 6=L00 7=L00 8=L00 9=L00 10=L00 11=L00 12=L00 13=L00 14=L00 15=L00 16=L00 17=L00 18=L00 19=L00 20=L00 21=L00 26=R-- 27=R-- 28=R-- 29=R-- 30=R-- 31=R-- 32=R-- 33=R-- 34=R-- 35=R-- 36=R-- 37=R-- 38=L00 39=L00 40=L00 41=L00 42=L00 43=R-- 44=R-- 45=L00 46=L00 47=L00 48=L00","adc":{"path":1,"scheme":["none","none"],"atten":12,"settle_us":500,"n":16,"pull_held":null,"ref":null},"i2c":[]}
+{"t":"fp","v":3,"src":"probe","fw":"1028b90","chip":"ESP32-S3","rev":0,"cores":2,"cpu_mhz":160,"pkg":0,"blk":0,"strap":4,"rst":1,"flash":{"mb":4,"mfr":"c8","dev":"4016"},"psram":{"mb":4,"mode":"quad","vid":null,"src":"mr"},"con":{"u0":true,"usj":false},"pins":"0=L00 1=L00 2=L00 3=L00 4=L00 5=L00 6=L00 7=L00 8=L00 9=L00 10=L00 11=L00 12=L00 13=L00 14=L00 15=L00 16=L00 17=L00 18=L00 19=L00 20=L00 21=L00 26=R-- 27=R-- 28=R-- 29=R-- 30=R-- 31=R-- 32=R-- 33=R-- 34=R-- 35=R-- 36=R-- 37=R-- 38=L00 39=L00 40=L00 41=L00 42=L00 43=R-- 44=R-- 45=L00 46=L00 47=L00 48=L00","adc":{"path":1,"scheme":["none","none"],"atten":12,"settle_us":500,"n":16,"pull_held":null,"ref":null},"i2c":[]}
 > i2c
-{"t":"i2cscan","sda":38,"scl":39,"outcome":"stuck_low","low":"clamp","sda_mv":-1,"scl_mv":-1,"sda_rise_us":-1,"scl_rise_us":-1,"recovered":false,"half_us":50,"hz":10000,"ms":210}
+{"t":"i2cscan","sda":38,"scl":39,"outcome":"stuck_low","low":"clamp","sda_mv":-1,"scl_mv":-1,"sda_rise_us":-1,"scl_rise_us":-1,"recovered":false,"half_us":50,"hz":10000,"ms":200}
 {"t":"i2cscan","sda":19,"scl":20,"outcome":"stuck_low","low":"clamp","sda_mv":-1,"scl_mv":-1,"sda_rise_us":-1,"scl_rise_us":-1,"recovered":false,"half_us":50,"hz":10000,"ms":220}
 {"t":"i2cscan","sda":22,"scl":21,"outcome":"reserved"}
-{"t":"i2cscan","sda":19,"scl":45,"outcome":"stuck_low","low":"clamp","sda_mv":-1,"scl_mv":-1,"sda_rise_us":-1,"scl_rise_us":-1,"recovered":false,"half_us":50,"hz":10000,"ms":210}
-{"t":"i2cscan","sda":11,"scl":12,"outcome":"stuck_low","low":"clamp","sda_mv":-1,"scl_mv":-1,"sda_rise_us":-1,"scl_rise_us":-1,"recovered":false,"half_us":50,"hz":10000,"ms":210}
+{"t":"i2cscan","sda":19,"scl":45,"outcome":"stuck_low","low":"clamp","sda_mv":-1,"scl_mv":-1,"sda_rise_us":-1,"scl_rise_us":-1,"recovered":false,"half_us":50,"hz":10000,"ms":200}
+{"t":"i2cscan","sda":11,"scl":12,"outcome":"stuck_low","low":"clamp","sda_mv":-1,"scl_mv":-1,"sda_rise_us":-1,"scl_rise_us":-1,"recovered":false,"half_us":50,"hz":10000,"ms":200}
 {"t":"i2cscan","sda":7,"scl":8,"outcome":"stuck_low","low":"clamp","sda_mv":-1,"scl_mv":-1,"sda_rise_us":-1,"scl_rise_us":-1,"recovered":false,"half_us":50,"hz":10000,"ms":210}
 {"t":"i2cscan","sda":18,"scl":17,"outcome":"stuck_low","low":"clamp","sda_mv":-1,"scl_mv":-1,"sda_rise_us":-1,"scl_rise_us":-1,"recovered":false,"half_us":50,"hz":10000,"ms":210}
+{"t":"i2cscan","sda":31,"scl":32,"outcome":"reserved"}
+{"t":"i2cscan","sda":47,"scl":48,"outcome":"stuck_low","low":"clamp","sda_mv":-1,"scl_mv":-1,"sda_rise_us":-1,"scl_rise_us":-1,"recovered":false,"half_us":50,"hz":10000,"ms":200}
 {"t":"i2cscan","sda":21,"scl":22,"outcome":"reserved"}
 {"t":"i2cscan","sda":17,"scl":18,"outcome":"stuck_low","low":"clamp","sda_mv":-1,"scl_mv":-1,"sda_rise_us":-1,"scl_rise_us":-1,"recovered":false,"half_us":50,"hz":10000,"ms":210}
 {"t":"i2cscan","sda":15,"scl":16,"outcome":"stuck_low","low":"clamp","sda_mv":-1,"scl_mv":-1,"sda_rise_us":-1,"scl_rise_us":-1,"recovered":false,"half_us":50,"hz":10000,"ms":210}
@@ -66,11 +59,11 @@ rst:0x1 (POWERON),boot:0x4 (SPI_FLASH_BOOT)
 {"t":"i2cscan","sda":25,"scl":26,"outcome":"reserved"}
 {"t":"i2cscan","sda":26,"scl":27,"outcome":"reserved"}
 {"t":"i2cscan","sda":8,"scl":9,"outcome":"stuck_low","low":"clamp","sda_mv":-1,"scl_mv":-1,"sda_rise_us":-1,"scl_rise_us":-1,"recovered":false,"half_us":50,"hz":10000,"ms":210}
-{"t":"i2c_sweep","s
+{"t":"i2c_sweep","sc
 > i2cscan 4 5
 {"t":"note","msg":"nothing answered on any safe candidate pair"}
-{"t":"i2cscan","sda":4
+{"t":"i2cscan","sda":4,"scl":5,"o
 > fingerprint i2c pairs=4/5,13/14
 {"t":"i2cscan","sda":4,"scl":5,"outcome":"stuck_low","low":"clamp","sda_mv":-1,"scl_mv":-1,"sda_rise_us":-1,"scl_rise_us":-1,"recovered":false,"half_us":50,"hz":10000,"ms":210}
 {"t":"i2cscan","sda":13,"scl":14,"outcome":"stuck_low","low":"clamp","sda_mv":-1,"scl_mv":-1,"sda_rise_us":-1,"scl_rise_us":-1,"recovered":false,"half_us":50,"hz":10000,"ms":210}
-{"t":"fp","v":3,"src":"probe","fw":"9cfb82f-dirty","chip":"ESP32-S3","rev":0,"cores":2,"cpu_mhz":160,"pkg":0,"blk":0,"strap":4,"rst":1,"flash":{"mb":4,"mfr":"c8","dev":"4016"},"psram":{"mb":4,"mode":"quad","vid":null,"src":"mr"},"con":{"u0":true,"usj":false},"pins":"0=L00 1=L00 2=L00 3=L00 4=L00 5=L00 6=L00 7=L00 8=L00 9=L00 10=L00 11=L00 12=L00 13=L00 14=L00 15=L00 16=L00 17=L00 18=L00 19=L00 20=L00 21=L00 26=R-- 27=R-- 28=R-- 29=R-- 30=R-- 31=R-- 32=R-- 33=R-- 34=R-- 35=R-- 36=R-- 37=R-- 38=L00 39=L00 40=L00 41=L00 42=L00 43=R-- 44=R-- 45=L00 46=L00 47=L00 48=L00","adc":{"path":1,"scheme":["none","none"],"atten":12,"settle_us":500,"n":16,"pull_held":null,"ref":null},"i2c":[]}
+{"t":"fp","v":3,"src":"probe","fw":"1028b90","chip":"ESP32-S3","rev":0,"cores":2,"cpu_mhz":160,"pkg":0,"blk":0,"strap":4,"rst":1,"flash":{"mb":4,"mfr":"c8","dev":"4016"},"psram":{"mb":4,"mode":"quad","vid":null,"src":"mr"},"con":{"u0":true,"usj":false},"pins":"0=L00 1=L00 2=L00 3=L00 4=L00 5=L00 6=L00 7=L00 8=L00 9=L00 10=L00 11=L00 12=L00 13=L00 14=L00 15=L00 16=L00 17=L00 18=L00 19=L00 20=L00 21=L00 26=R-- 27=R-- 28=R-- 29=R-- 30=R-- 31=R-- 32=R-- 33=R-- 34=R-- 35=R-- 36=R-- 37=R-- 38=L00 39=L00 40=L00 41=L00 42=L00 43=R-- 44=R-- 45=L00 46=L00 47=L00 48=L00","adc":{"path":1,"scheme":["none","none"],"atten":12,"settle_us":500,"n":16,"pull_held":null,"ref":null},"i2c":[]}
