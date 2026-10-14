@@ -631,22 +631,37 @@ function standInImage(version = '0.1.0+testpage', project = 'panel') {
   return buf;
 }
 
-// A build as ESP-IDF leaves one to be flashed as parts (WEB-4), with the real
-// partition table; `encrypted` marks its app the way flasher_args.json does.
-function standInParts(dir, {name, encrypted = false}) {
-  const d = path.join(dir, 'firmware', name), files = {
-    '0x0': ['bootloader/bootloader.bin', standInImage()],
+// panel/partitions.chain-4mb.csv as gen_esp32part.py writes it (OTA-11).
+const CHAIN_TABLE = Buffer.concat([['nvs', 1, 2, 0x9000, 0x6000], ['phy_init', 1, 1, 0xF000, 0x1000], ['app', 0, 0x10, 0x10000, 0x2B0000],
+  ['loader', 0, 0x11, 0x2C0000, 0xF0000], ['otadata', 1, 0, 0x3B0000, 0x2000], ['storage', 1, 0x82, 0x3B2000, 0x4E000]].map(([label, kind, subtype, offset, size]) => {
+  const entry = Buffer.alloc(32, 0);
+  entry.writeUInt16LE(0x50AA, 0);
+  entry.writeUInt8(kind, 2);
+  entry.writeUInt8(subtype, 3);
+  entry.writeUInt32LE(offset, 4);
+  entry.writeUInt32LE(size, 8);
+  entry.write(label, 12, 16, 'ascii');
+  return entry;
+}).concat([Buffer.alloc(32, 0xFF)]));
+
+// A build as ESP-IDF leaves one to be flashed as parts (WEB-4), with the real partition table, or the chain table;
+// `encrypted` marks its app the way flasher_args.json does. The bootloader's header says 16 MB, or 4 on the chain table.
+function standInParts(directory, {name, encrypted = false, chain = false}) {
+  const bootloader = standInImage();
+  bootloader.writeUInt8(chain ? 0x2F : 0x4F, 3);
+  const folder = path.join(directory, 'firmware', name), files = {
+    '0x0': ['bootloader/bootloader.bin', bootloader],
     '0x8000': ['partition_table/partition-table.bin',
-               fs.readFileSync(path.join(ROOT, 'tools', 'testdata', 'panel-partition-table.bin'))],
-    '0xf000': ['ota_data_initial.bin', Buffer.alloc(0x2000, 0xFF)],
-    '0x20000': ['panel.bin', standInImage()]};
+               chain ? CHAIN_TABLE : fs.readFileSync(path.join(ROOT, 'tools', 'testdata', 'panel-partition-table.bin'))],
+    [chain ? '0x3b0000' : '0xf000']: ['ota_data_initial.bin', Buffer.alloc(0x2000, 0xFF)],
+    [chain ? '0x10000' : '0x20000']: ['panel.bin', standInImage()]};
   for (const [rel, bytes] of Object.values(files)) {
-    fs.mkdirSync(path.dirname(path.join(d, rel)), {recursive: true});
-    fs.writeFileSync(path.join(d, rel), bytes);
+    fs.mkdirSync(path.dirname(path.join(folder, rel)), {recursive: true});
+    fs.writeFileSync(path.join(folder, rel), bytes);
   }
-  fs.writeFileSync(path.join(d, 'flasher_args.json'), JSON.stringify({
+  fs.writeFileSync(path.join(folder, 'flasher_args.json'), JSON.stringify({
     flash_files: Object.fromEntries(Object.entries(files).map(([o, [rel]]) => [o, rel])),
-    app: {offset: '0x20000', file: 'panel.bin', encrypted: String(encrypted)}}));
+    app: {offset: chain ? '0x10000' : '0x20000', file: 'panel.bin', encrypted: String(encrypted)}}));
 }
 
 // mksite.py is 1.1 s a run and the suites ask for a few dozen distinct pages 136 times, so each is generated once.
@@ -687,13 +702,21 @@ const PAGES = {'index.html': {key: 'FLEET', marker: 'startRunWatch'},
 
 // What the page reaches beyond the DOM: object URLs a test can read back, the
 // manifests it fetches, and a console that keeps every line it was handed.
-function pageIO(files, service, boardService) {
-  const blobs = new Map(), consoleLines = [], requests = [], boardRequests = [];
+function pageIO(files, service, boardService, missingParts = []) {
+  const blobs = new Map(), consoleLines = [], requests = [], boardRequests = [], parts = [];
   let nblob = 0;
   const URLs = {createObjectURL: b => { const u = 'blob:' + (++nblob); blobs.set(u, b); return u; },
                 revokeObjectURL: u => blobs.delete(u)};
   function Blob(parts, o) { this.parts = parts; this.type = (o && o.type) || ''; }
   // Anything absolute is the setup service (WEB-26): logged whole, answered by `service` or refused as offline.
+  const serviceFetch = async (name, init) => {
+    requests.push({url: name, method: init.method || 'GET', headers: init.headers || {}, body: init.body || null,
+                   credentials: init.credentials});
+    if (!service) throw new TypeError('Failed to fetch');
+    const r = await service(name, init);
+    const h = r.headers || {};
+    return {ok: 400 > r.status, status: r.status, json: async () => r.body, headers: {get: k => h[k.toLowerCase()] || null}};
+  };
   const fetch = async (name, init = {}) => {
     if (boardService && name.startsWith('http') && name.slice(name.indexOf('/', 8)).startsWith('/v1/boards')) {
       const request = {url: name, method: init.method || 'GET', headers: init.headers || {}, body: init.body || null, credentials: init.credentials};
@@ -701,20 +724,53 @@ function pageIO(files, service, boardService) {
       const reply = await boardService(name.slice(name.indexOf('/', 8)), request);
       return {ok: 400 > reply.status, status: reply.status, json: async () => reply.body, headers: {get: () => null}};
     }
-    if (name.startsWith('https:') || name.startsWith('http:')) {
-      requests.push({url: name, method: init.method || 'GET', headers: init.headers || {}, body: init.body || null,
-                     credentials: init.credentials});
-      if (!service) throw new TypeError('Failed to fetch');
-      const r = await service(name, init);
-      const h = r.headers || {};
-      return {ok: 400 > r.status, status: r.status, json: async () => r.body, headers: {get: k => h[k.toLowerCase()] || null}};
+    if (name.startsWith('https:') || name.startsWith('http:')) return serviceFetch(name, init);
+    if (name.startsWith('firmware/') && !missingParts.includes(name)) {   // a part the page writes itself (WEB-39)
+      parts.push(name);
+      return {ok: true, status: 200, arrayBuffer: async () => new ArrayBuffer(16)};
     }
-    if (!files.has(name)) return {ok: false, status: 404, json: async () => { throw new Error('404 ' + name); }};
+    if (!files.has(name)) return {ok: false, status: 404, json: async () => { throw new Error('404 ' + name); },
+                                  arrayBuffer: async () => new TextEncoder().encode('<h1>404</h1>').buffer};
     return {ok: true, status: 200, json: async () => JSON.parse(files.get(name))};
   };
   const pageConsole = Object.fromEntries(['log', 'info', 'warn', 'error', 'debug'].map(k =>
     [k, (...a) => { consoleLines.push(a.map(String).join(' ')); }]));
-  return {URLs, Blob, fetch, pageConsole, blobs, consoleLines, requests, boardRequests};
+  return {URLs, Blob, fetch, pageConsole, blobs, consoleLines, requests, boardRequests, parts};
+}
+
+// esptool-js 0.6 as the page drives it: the ROM loader holds the port from main() to disconnect(), and
+// after('hard_reset') pulses RTS as its HardReset does. `rom`: chip, flashId, flashCap (C3/S3 only), unreachable.
+function fakeEsptool(clock, rom, writes) {
+  const sleep = ms => new Promise(resolve => clock.setTimeout(resolve, ms));
+  class Transport {
+    constructor(device) { this.device = device; }
+    async disconnect() { this.device.resetsAtHandover = this.device.resets; this.device.held = false; }
+  }
+  class ESPLoader {
+    constructor({transport}) {
+      this.transport = transport;
+      this.chip = Object.assign({CHIP_NAME: rom.chip}, rom.flashCap === undefined ? {} : {getFlashCap: async () => rom.flashCap});
+    }
+    async main() {
+      if (rom.unreachable) throw new Error('Failed to connect with the device');
+      this.transport.device.held = true;
+      await sleep(100);
+      return rom.chip;
+    }
+    async readFlashId() { return rom.flashId; }
+    async writeFlash(options) {
+      writes.push({addresses: options.fileArray.map(file => file.address), eraseAll: options.eraseAll});
+      options.fileArray.forEach((file, index) => options.reportProgress(index, file.data.length, file.data.length));
+      await sleep(300);
+    }
+    async after() {
+      if (rom.hardReset === false) return;
+      await this.transport.device.setSignals({dataTerminalReady: false, requestToSend: true});
+      await sleep(100);
+      await this.transport.device.setSignals({dataTerminalReady: false, requestToSend: false});
+    }
+  }
+  return {Transport, ESPLoader};
 }
 
 // A module the page loads from a file it publishes (the importers, @lumilang/board-import), imported from the
@@ -821,7 +877,10 @@ function loadPage(opts = {}) {
                     pathname: '/cvsfl/' + page};
 
   const boards = opts.boards === null ? null : fakeBoards(opts.boards);
-  const {URLs, Blob, fetch, pageConsole, blobs, consoleLines, requests, boardRequests} = pageIO(files, opts.service, boards);
+  const {URLs, Blob, fetch, pageConsole, blobs, consoleLines, requests, boardRequests, parts} = pageIO(files, opts.service, boards, opts.missingParts);
+  // The flash the ROM loader reads (WEB-39): 16 MB by its ID unless a scenario says otherwise.
+  const rom = Object.assign({chip: 'ESP32-S3', flashId: 0x1840ef}, opts.rom || {}), writes = [];
+  if (opts.rom !== null) win.esptool = fakeEsptool(clock, rom, writes);
   if (boards && !DATA.api) DATA.api = API;   // the board service's base, as --identify-api sets it
   // The page's module scripts (the board-fingerprint package, the importers), imported as the ES modules they are;
   // their exports become the window global the page reads lazily. `ready` resolves when all are in.
@@ -849,6 +908,7 @@ function loadPage(opts = {}) {
   const $ = id => document.getElementById(id);
   return {
     clock, document, sim, port, $, win, store, idb, session, declared, ns, blobs, files, consoleLines, requests, boardRequests, boards, ready, copied: () => opts.copied || [],
+    rom, writes, parts,
     // What the page has put on the screen, flattened, for assertions that are
     // about what the operator can see rather than about the DOM.
     screen: () => ['banner', 'congrats', 'nextBox', 'sendBox', 'stageNow', 'question', 'log']
@@ -897,7 +957,9 @@ function loadPage(opts = {}) {
     ports,
     fireSerial,
     ...link,
-    // A whole install, in the order esp-web-tools 10.4.0 performs one: the
+    // Step 1 is the page's own esptool-js session (WEB-39): the button, the ROM loader holding the port, the write,
+    // its hard reset (none with `installerReset: false`) and the port let go.
+    // Every other install is esp-web-tools 10.4.0's, in the order it performs one: the
     // button is pressed, a dialog appears and takes the port, the write
     // finishes, the installer hard-resets the board over RTS and lets go, and
     // the dialog closes. The page reads that dialog rather than listening to
@@ -908,7 +970,14 @@ function loadPage(opts = {}) {
     // leaves the chip exactly where it flashed it, in the ROM loader.
     async install(which, opts = {}) {
       const chip = opts.chip || 'ESP32-S3';
-      const host = $({panel: 'panelBtn', new: 'newBtn', install: 'installBtn'}[which] || 'probeBtn');
+      if (which === 'probe') {
+        Object.assign(rom, {chip, hardReset: opts.installerReset !== false});
+        $('probeBtn').click();
+        await clock.advance(1000);
+        await clock.advance(2000);
+        return writes[writes.length - 1];
+      }
+      const host = $({panel: 'panelBtn', new: 'newBtn', install: 'installBtn'}[which]);
       host.querySelector('button[slot=activate]').fire('click');
       // What the installer was handed, read before the page lets go of it on close.
       const handed = {manifest: host.getAttribute('manifest'), blobs: new Map(blobs)};

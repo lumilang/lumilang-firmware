@@ -41,6 +41,7 @@ the NVS read back by ESP-IDF's nvs_tool.py. It agreed with this, which is why
 this is allowed to be the fast version that runs on every push.
 """
 import html.parser
+import hashlib
 import json
 import re
 import shutil
@@ -955,8 +956,77 @@ def test_no_board_page_carries_a_pin():
     source = pages["cyd_2432s028r_2usb"]
     check("a corpus source names its repository, commit and licence", "licence: MIT" in source and "0564a140c76d" in source)
 
+
+def table_image(rows):
+    """A partition table image from (label, type, subtype, offset, size) rows, as gen_esp32part.py lays them out."""
+    return b"".join(b"\xaa\x50" + bytes([kind, subtype]) + struct.pack("<II", offset, size)
+                    + label.encode().ljust(16, b"\0") + b"\0" * 4 for label, kind, subtype, offset, size in rows) + b"\xff" * 32
+
+
+CHAIN_TABLE = [("nvs", 1, 2, 0x9000, 0x6000), ("phy_init", 1, 1, 0xF000, 0x1000), ("app", 0, 0x10, 0x10000, 0x2B0000),
+               ("loader", 0, 0x11, 0x2C0000, 0xF0000), ("otadata", 1, 0, 0x3B0000, 0x2000),
+               ("storage", 1, 0x82, 0x3B2000, 0x4E000)]   # panel/partitions.chain-4mb.csv
+
+
+def first_flash_of(hidden, size):
+    builds = json.loads((hidden / "first-manifest.json").read_text())["builds"]
+    return next((build for build in builds if build["chipFamily"] == "ESP32-S3" and build["flash"] == size), None)
+
+
+def test_the_first_flash_follows_the_flash_size():
+    """WEB-39: one build per flash size a panel serves, the probe in ota_1 and otadata selecting it; nvs is kept."""
+    with tempfile.TemporaryDirectory() as scratch:
+        root = Path(scratch)
+        site(root)
+        chain = parts_dir(root, name="panel-esp32s3-4mb", files={"0x0": "bootloader/bootloader.bin",
+                          "0x8000": "partition_table/partition-table.bin", "0x3b0000": "ota_data_initial.bin",
+                          "0x10000": "panel.bin"})
+        boot = bytearray(bootloader_image())
+        boot[3] = 0x2F                                   # 4 MB header
+        (chain / "bootloader" / "bootloader.bin").write_bytes(boot)
+        (chain / "partition_table" / "partition-table.bin").write_bytes(table_image(CHAIN_TABLE))
+        (root / "firmware" / "probe-esp32s3.bin").write_bytes(app_image(project="probe"))
+        result = run_mksite(root)
+        check("mksite.py ran", result.returncode == 0, result.stderr.strip()[-300:])
+        hidden = root / "cvsfl"
+        builds = json.loads((hidden / "first-manifest.json").read_text())["builds"] if result.returncode == 0 else []
+        check("ESP32-S3 has a first flash for 4, 8 and 16 MB; the ESP32-C3 has no panel, so none",
+              sorted((build["chipFamily"], build["flash"]) for build in builds) == [("ESP32-S3", 4), ("ESP32-S3", 8), ("ESP32-S3", 16)],
+              [(build["chipFamily"], build["flash"]) for build in builds])
+        if len(builds) != 3:
+            return
+        probe = (hidden / "firmware" / "probe-esp32s3.bin").read_bytes()
+        for size, ota_1, otadata, bootloader in ((4, 0x2C0000, 0x3B0000, "firmware/panel-esp32s3-4mb/bootloader/bootloader.bin"),
+                                                 (8, 0x320000, OTA_OFF, "firmware/first-esp32s3/bootloader-8mb.bin"),
+                                                 (16, 0x320000, OTA_OFF, "firmware/panel-esp32s3/bootloader/bootloader.bin")):
+            build = first_flash_of(hidden, size)
+            flash = apply_parts(board_in_the_field(), hidden, build)
+            check(f"{size} MB: the probe is in ota_1 at {ota_1:#x}", bytes(flash[ota_1:ota_1 + 32]) == probe[:32])
+            entry = bytes(flash[otadata:otadata + 32])
+            check(f"{size} MB: otadata boots ota_1",
+                  entry[:4] == (2).to_bytes(4, "little") and entry[28:] == (zlib.crc32(entry[:4], 0xFFFFFFFF) & 0xFFFFFFFF).to_bytes(4, "little"))
+            check(f"{size} MB: nvs is kept", nvs_of(flash) == (DATA / "nvs-fixture.bin").read_bytes())
+            written = [part["path"] for part in build["parts"] if part["offset"] == 0][0]
+            check(f"{size} MB: the bootloader is {bootloader}, its header {size} MB", written == bootloader
+                  and (hidden / written).read_bytes()[3] >> 4 == mksite.firstflash.HEADER_SIZES.index(size), written)
+            check(f"{size} MB: the panel's blank otadata is not written", not any(
+                part["path"].endswith("ota_data_initial.bin") for part in build["parts"]))
+
+
+def test_a_patched_header_keeps_its_digest():
+    """WEB-39: a bootloader with an appended sha256 gets one that matches its new header."""
+    image = bytearray(bootloader_image(pad=32))          # the header and one empty segment
+    image[23] = 1
+    image += bytes((len(image) + 1 + 15) // 16 * 16 - len(image))
+    image += hashlib.sha256(bytes(image)).digest()
+    patched = mksite.firstflash.with_header(bytes(image), 8)
+    check("the header says 8 MB and the digest covers it", patched[3] >> 4 == 3
+          and patched[-32:] == hashlib.sha256(patched[:-32]).digest() and patched[:3] == bytes(image[:3]))
+
+
 def main():
     for fn in (test_the_picker_preselects_what_the_firmware_parses,
+               test_the_first_flash_follows_the_flash_size, test_a_patched_header_keeps_its_digest,
                test_a_class_gets_its_own_image,
                test_a_new_board_of_a_class_needs_no_rule,
                test_the_flash_a_board_has_decides_its_image,

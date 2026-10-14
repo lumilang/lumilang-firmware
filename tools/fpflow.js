@@ -5,6 +5,7 @@
 // @req WEB-34
 // @req WEB-35
 // @req WEB-37
+// @req WEB-39
 // The flashing page's identification, questions, identify session, soft confirmation, screen proof and contribution
 // (probe/FINGERPRINT.md §0, §5, §7.2). Inlined into FLOW_JS at __FP_JS__; makeFingerprint(env) reaches everything
 // outside itself through env, so the page wires it and the harness drives it. The package and the importer arrive as
@@ -906,4 +907,58 @@ function importFormHtml(importer, tx, esc) {
   return '<p><select id="fpFmt"><option value="">' + tx('imp.detect') + '</option>' + options + '</select></p>' +
     '<textarea id="fpImpText" rows="5" spellcheck="false" placeholder="' + tx('imp.paste') + '"></textarea>' +
     '<p><button class="mini" id="fpImpGo">' + tx('imp.go') + '</button></p><div id="fpImpOut"></div>';
+}
+
+// --- the first flash (WEB-39): the measured flash picks the build; the smaller size wins when the two sources disagree ---
+const EFUSE_FLASH_MB = {'ESP32-C3': {1: 4, 2: 2, 3: 1, 4: 8}, 'ESP32-S3': {1: 8, 2: 4}};   // esptool-js getChipFeatures
+
+// MB from the ID's capacity byte (2^n bytes; 0x3n and 0x2n are vendor variants esptool knows), or null.
+function jedecFlashMb(flashId) {
+  const code = (flashId >> 16) & 0xff;
+  const power = code >= 0x12 && code <= 0x1c ? code - 0x14 : code >= 0x32 && code <= 0x38 ? code - 0x34
+    : code >= 0x20 && code <= 0x22 ? code - 0x1a : null;
+  return power === null ? null : Math.pow(2, power);
+}
+
+function measuredFlash(chip, flashId, efuseCode) {
+  const jedec = jedecFlashMb(flashId), efuse = (EFUSE_FLASH_MB[chip] || {})[efuseCode] || null;
+  return {mb: jedec && efuse ? Math.min(jedec, efuse) : jedec || efuse, jedec, efuse, disagree: !!(jedec && efuse && jedec !== efuse)};
+}
+
+function firstFlashBuild(builds, chip, mb) {
+  return (builds || []).filter(build => build.chipFamily === chip && build.flash <= mb).sort((smaller, larger) => larger.flash - smaller.flash)[0] || null;
+}
+
+// One ROM-loader session: measure, pick, write, reset; build is null when nothing is built for the chip.
+async function firstFlash(flasher) {
+  const transport = new flasher.esptool.Transport(flasher.port);
+  const loader = new flasher.esptool.ESPLoader({transport, baudrate: 115200,
+    terminal: {clean() {}, writeLine: flasher.log, write: flasher.log}});
+  try {
+    flasher.progress(2, 'reaching the ROM loader');
+    await loader.main();
+    const chip = loader.chip.CHIP_NAME;
+    const flash = measuredFlash(chip, await loader.readFlashId(), loader.chip.getFlashCap ? await loader.chip.getFlashCap(loader) : null);
+    const combined = flash.mb ? firstFlashBuild(flasher.manifests.first.builds, chip, flash.mb) : null;
+    const build = combined || (flasher.manifests.probe.builds || []).find(candidate => candidate.chipFamily === chip) || null;
+    if (!build) return {chip, flash, build, combined: false};
+    const fileArray = [];
+    for (const part of build.parts) fileArray.push({data: await flasher.part(part.path), address: part.offset});
+    await loader.writeFlash({fileArray, flashMode: 'keep', flashFreq: 'keep', flashSize: 'keep', eraseAll: !!flasher.erase, compress: true,
+      reportProgress: (index, written, total) => flasher.progress(5 + Math.round(90 * (index + written / total) / fileArray.length),
+        'writing part ' + (index + 1) + ' of ' + fileArray.length)});
+    try { await loader.after('hard_reset'); } catch (error) { flasher.log('the reset after the write failed: ' + ((error && error.message) || error)); }
+    return {chip, flash, build, combined: !!combined};
+  } finally {
+    try { await transport.disconnect(); } catch (closed) { /* already closed */ }
+  }
+}
+
+// What the first flash wrote, in one line for the progress bar.
+function firstFlashSaid(result) {
+  const flash = result.flash, size = flash.mb ? flash.mb + ' MB of flash' : 'flash of unknown size';
+  const sources = flash.disagree ? ' (the flash chip says ' + flash.jedec + ' MB, the eFuse ' + flash.efuse + ' MB: the smaller is used)' : '';
+  return result.chip + ', ' + size + sources + ': ' + (result.combined
+    ? 'wrote the probe and the panel beside it. The probe runs first.'
+    : 'wrote the probe alone; no panel image is laid out for this chip and flash.');
 }

@@ -562,6 +562,7 @@ static const char *HELP[] = {
     "gpio <n> <0|1>    drive a pin, refusing if something else already is",
     "gpio force <n> <l> drive it anyway - you are asserting nothing else does",
     "panel off         shut down a panel a step left up",
+    "boot panel        restart into the panel this flash holds beside the probe; one that never confirms rolls back here",
     "observe [pin]     measure what is holding a pin, or sweep them all",
     "charac [pin]      characterise pins: stiffness, impedance class, capacitance",
     "decay [cap_us] [n] [pin=N] [order=up|down] [pullcap=us]   time every pin charging through a pull and decaying through none",
@@ -715,6 +716,16 @@ static void console_hello(char *words)
                 jesc(version, sizeof version, esp_app_get_description()->version), build);
 }
 
+/* @req WEB-39 */
+static void console_boot(char *words)
+{
+    if (strcmp(words, "panel") == 0) {
+        probe_boot_panel();
+    } else {
+        probe_emitf("{\"t\":\"err\",\"msg\":\"usage: boot panel\"}");
+    }
+}
+
 /* @req HW-80 */
 static void c_i2cscan(char *words) { probe_i2c_scan_command(words); }   // namecheck: ok PLAIN's handler shape
 
@@ -724,7 +735,7 @@ static const struct {
 } PLAIN[] = {
     {"identify", c_identify}, {"board", c_board}, {"efuse", c_efuse}, {"fingerprint", c_fingerprint}, {"rail", c_rail},
     {"i2cscan", c_i2cscan}, {"step", c_step}, {"expander", c_expander}, {"touchrst", c_touchrst},
-    {"lamp", console_lamp}, {"draw", console_draw}, {"hello", console_hello}, {"xpt2046", console_xpt2046},
+    {"lamp", console_lamp}, {"draw", console_draw}, {"hello", console_hello}, {"xpt2046", console_xpt2046}, {"boot", console_boot},
 };
 
 static bool plain_command(const char *cmd, char *arg)

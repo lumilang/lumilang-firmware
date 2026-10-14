@@ -6,6 +6,8 @@
 CONFIG_ESP_CONSOLE_UART_DEFAULT=y
 CONFIG_ESP_MAIN_TASK_STACK_SIZE=6144
 CONFIG_COMPILER_OPTIMIZATION_SIZE=y
+# `boot panel` marks the panel's slot new, so the bootloader rolls an unconfirmed panel back to the probe (WEB-39).
+CONFIG_BOOTLOADER_APP_ROLLBACK_ENABLE=y
 
 # Flash size in the image header, and why it is deliberately small.
 #

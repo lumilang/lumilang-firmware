@@ -62,6 +62,11 @@ def complete_site(root):
     for name, target in (("panel-manifest.json", "esp32s3"), ("panel-dev-manifest.json", "esp32s3-dev"),
                          ("pick-board.json", "esp32s3")):
         write(root, f"{HIDDEN}/{name}", json.dumps({"builds": [builds[target]]}))
+    first = {"chipFamily": "ESP32-S3", "flash": 16, "parts": [part for part in builds["esp32s3"]["parts"] if part["offset"] != 0xf000]
+             + [{"path": "firmware/first-esp32s3/otadata.bin", "offset": 0xf000}, {"path": "firmware/first-esp32s3/probe.bin", "offset": 0x320000}]}
+    write(root, f"{HIDDEN}/firmware/first-esp32s3/otadata.bin", b"\xff" * 8192)
+    write(root, f"{HIDDEN}/firmware/first-esp32s3/probe.bin", image())
+    write(root, f"{HIDDEN}/first-manifest.json", json.dumps({"builds": [first]}))   # WEB-39
     shutil.copytree(root / HIDDEN / "firmware" / "panel-esp32s3", root / "install/firmware/panel-esp32s3")
     write(root, "install/install-board.json", json.dumps({"builds": [builds["esp32s3"]]}))
     write(root, f"{HIDDEN}/firmware/panel-ota-esp32s3.bin", image())
@@ -101,6 +106,7 @@ BREAKS = {
     "a page": (remove(f"{HIDDEN}/install.html"), f"{HIDDEN}/install.html is missing"),
     "the simulator's module": (remove(f"{HIDDEN}/sim/render.wasm"), "sim/render.wasm is missing"),
     "a probe chip": (remove(f"{HIDDEN}/firmware/probe-esp32c3.bin"), "probe-esp32c3.bin at 0x0 is missing"),
+    "a first-flash probe": (remove(f"{HIDDEN}/firmware/first-esp32s3/probe.bin"), "probe.bin at 0x320000 is missing"),
     "a probe offer": (rewrite(f"{HIDDEN}/probe-manifest.json", '"ESP32-P4"', '"ESP32-X"'), "no probe for esp32p4"),
     "a class image": (remove(f"{HIDDEN}/firmware/panel-esp32c3-4mb/flasher_args.json"), "no panel image for esp32c3-4mb"),
     "a part of a public copy": (remove("install/firmware/panel-esp32s3/panel.bin"), "install/firmware/panel-esp32s3/panel.bin"),

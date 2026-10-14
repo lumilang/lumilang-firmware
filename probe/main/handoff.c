@@ -2,6 +2,10 @@
 #include <string.h>
 
 #include "esp_log.h"
+#include "esp_ota_ops.h"
+#include "esp_system.h"
+#include "freertos/FreeRTOS.h"
+#include "freertos/task.h"
 #include "nvs.h"
 #include "nvs_flash.h"
 
@@ -26,4 +30,23 @@ bool probe_handoff_init(void)
         return false;
     }
     return true;
+}
+
+/* @req WEB-39. The first flash puts the panel in ota_0 beside this probe; a panel that never confirms rolls back here. */
+void probe_boot_panel(void)
+{
+    const esp_partition_t *panel = esp_partition_find_first(ESP_PARTITION_TYPE_APP, ESP_PARTITION_SUBTYPE_APP_OTA_0, NULL);
+    if (!panel || panel == esp_ota_get_running_partition()) {
+        probe_emitf("{\"t\":\"err\",\"msg\":\"no panel beside the probe: this flash has no ota_0 slot to boot\"}");
+        return;
+    }
+    esp_err_t refused = esp_ota_set_boot_partition(panel);
+    if (refused != ESP_OK) {
+        probe_emitf("{\"t\":\"err\",\"msg\":\"the panel in ota_0 did not verify (%s); still the probe\"}",
+                    esp_err_to_name(refused));
+        return;
+    }
+    probe_emitf("{\"t\":\"boot\",\"to\":\"panel\",\"slot\":\"ota_0\",\"at\":%lu}", (unsigned long) panel->address);
+    vTaskDelay(pdMS_TO_TICKS(100));   /* the line above must leave the UART before the reset cuts it */
+    esp_restart();
 }

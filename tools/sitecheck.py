@@ -31,7 +31,8 @@ PROBE_TARGETS = ("esp32", "esp32c3", "esp32s3", "esp32p4")
 PANEL_TARGETS = ("esp32s3", "esp32s3-dev", "esp32p4")
 PAGES = ("index.html", "robots.txt", f"{HIDDEN}/index.html", f"{HIDDEN}/install.html", "install/index.html", "boards/index.html", "support/expired/index.html",
          f"{HIDDEN}/sim/index.html", f"{HIDDEN}/sim/render.wasm", f"{HIDDEN}/docs/index.html")
-MANIFESTS = (f"{HIDDEN}/probe-manifest.json", f"{HIDDEN}/panel-manifest.json", f"{HIDDEN}/panel-dev-manifest.json")
+MANIFESTS = (f"{HIDDEN}/probe-manifest.json", f"{HIDDEN}/first-manifest.json", f"{HIDDEN}/panel-manifest.json",
+             f"{HIDDEN}/panel-dev-manifest.json")
 OTA = f"{HIDDEN}/firmware/firmware.json"
 DATA = re.compile(r"window\.(?:FLEET|INSTALL) = (\{.*?\});</script>", re.S)
 MODULE_IMPORT = re.compile(r"""(?:\bfrom|\bimport)\s*\(?\s*["'](\.{1,2}/[^"']+)["']""")
@@ -157,7 +158,7 @@ def part_problem(name, body, offset, next_offset, magic_at=0):
         return f"overruns the next part at {next_offset:#x}"
     if name.endswith("partition-table.bin"):
         return None if size == 3072 and body[:2] == b"\xaa\x50" else f"is not a partition table ({size} bytes)"
-    if name.endswith("ota_data_initial.bin"):
+    if name.endswith(("ota_data_initial.bin", "/otadata.bin")):
         return None if size == 8192 else f"is {size} bytes, not 8192"
     if size <= magic_at or body[magic_at] != IMAGE_MAGIC:
         return f"has no ESP image at {magic_at:#x}"
@@ -178,7 +179,7 @@ def check_parts(site, where, build, problems):
         if why:
             problems.append(f"{where}: {relative} at {part['offset']:#x} {why}")
     directory = re.match(r"firmware/([^/]+)/", parts[0]["path"]) if parts else None
-    if directory:
+    if directory and "flash" not in build:   # a first flash (WEB-39) is composed across directories; mksite checks its spans
         check_offsets(site, where, directory.group(1), parts, problems)
 
 

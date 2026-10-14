@@ -198,11 +198,10 @@ int probe_backlight_slot(const struct probe_board_s *b);
 void probe_panel_colour_opts(bool bgr, bool swap_bytes);
 bool probe_panel_bgr(void);
 
-/* Mounts NVS. Nothing else in this firmware needs a key-value store, so it
- * was never mounted, and every run ended with
- * "cannot open NVS (ESP_ERR_NVS_NOT_INITIALIZED)" - the one line that says
- * the result of the whole run was thrown away. Called once at startup. */
+/* Mounts NVS, once at startup; false when it would not mount. */
 bool probe_handoff_init(void);
+/* `boot panel`: otadata to ota_0 and restart; returns only when there is no panel there to boot. */
+void probe_boot_panel(void);
 
 bool probe_panel_swap_bytes(void);
 void probe_panel_bus_opts(int pclk_hz, bool pclk_neg, bool dc_data_low,
