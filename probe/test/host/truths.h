@@ -7,3 +7,4 @@
 bool truth_rail_board(const char *id, truth_t *truth);
 bool truth_i2c_case(const char *id, truth_t *truth);
 bool truth_expander_case(const char *id, truth_t *truth);   /* @req HW-84 @req HW-85 */
+bool truth_fingerprint_profile(const char *id, truth_t *truth);   /* @req HW-34 */

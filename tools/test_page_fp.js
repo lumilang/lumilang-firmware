@@ -411,6 +411,18 @@ scenario('the loop: a confirm step installs the service’s line; reverted on th
         'the next one’s lamp step needs the probe, which is said; nothing is sent to a panel: ' + box.slice(0, 260));
 });
 
+// @req WEB-34
+scenario('the loop: a candidate the probe could not test says so with the reason, and can still be installed with its line', async function loop3untested() {
+  const why = 'no map to draw white through: an undriven IPS panel stays black whatever its lamp does';
+  const page = await detected({identify: true, svc: fpSession.service({candidates: [THREE[2]],
+    steps: [{kind: 'untested', board: 'esp32-4848s040c', line: 'id=esp32-4848s040c ctrl=ST7701 bus=rgb bl_low=0', why}]})});
+  const box = page.$('fpBox').innerHTML;
+  check(inBox(page, 'fpUntested') && box.includes('Install it untested: ' + why) && box.includes('>Install it untested<') && inBox(page, 'fpNo'),
+        'the reason the probe could not test it, and the install, said as untested: ' + box.slice(0, 400));
+  await installJudged(page, {state: 'kept', input: 'touch'});
+  check(page.sim.sent.some(line => line.startsWith('setup ') && line.includes('bl_low=0')), 'the step’s line went to the panel: ' + page.sim.sent.filter(line => line.startsWith('setup ')).join(' | '));
+});
+
 scenario('a first install reverted on the glass reports its failure with the board tried and how it was chosen, never a null how', async function loop3b() {
   const page = await detected({identify: true, svc: fpSession.service({candidates: [THREE[2], THREE[0]]})});
   await installJudged(page, {state: 'reverted', input: 'touch', reason: 'timeout', unreached: ['top-left'], back_on: ''});

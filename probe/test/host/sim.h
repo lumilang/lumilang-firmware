@@ -8,6 +8,7 @@
 #include <stdint.h>
 #include <stdio.h>
 
+#include "board_fp.h"
 #include "logic.h"
 
 /* ---- clock (sim_rtos.c) ---------------------------------------------------- */
@@ -89,8 +90,13 @@ typedef struct {
     const char *t_chip;
     bool touch_rotated;       /* reserved: touch axes as the glass, for now */
     /* everything else measurable on the board */
-    struct { int gpio; pin_role_t role; } extra[8];
+    struct { int gpio; pin_role_t role; } extra[10];   /* lumip_esp32_classic's ten */
     int n_extra;
+    /* what the fingerprint reads off the silicon (bfp_stub.c) */
+    struct {
+        int revision, package, block, strap, flash_megabytes, flash_maker, flash_device, psram_megabytes, cpu_megahertz;
+        const char *psram_mode, *psram_source;
+    } silicon;
     /* what the operator knows about the board without any instrument */
     const char *box_size;     /* rgb.size answer, "" when nothing on the box */
     bool has_touch;
@@ -123,6 +129,8 @@ int  i2cbus_level(int gpio);          /* -1: not on the modelled bus */
 void i2cbus_written(int gpio);
 void i2cbus_reset(void);
 bool world_has_adc(int gpio);
+/* The quick decay sweep's values for one pad from its role's RC network, at the truth's CPU clock. */
+void world_pad_decay(int gpio, bfp_decay_obs_t *observation);
 bool i2cbus_expander_drives(int pin, int level);   /* @req HW-84: an expander output at that level */
 void simulated_board_reset(void);                         /* runner.c: the board resets under the probe */
 

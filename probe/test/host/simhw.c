@@ -35,7 +35,7 @@ void esp_chip_info(esp_chip_info_t *out)
 {
     memset(out, 0, sizeof(*out));
     out->model = (T.chip == PL_CHIP_ESP32) ? CHIP_ESP32 : CHIP_ESP32S3;
-    out->revision = 2;
+    out->revision = (uint16_t) T.silicon.revision;
     out->cores = 2;
 }
 
@@ -211,6 +211,26 @@ esp_err_t adc_oneshot_config_channel(adc_oneshot_unit_handle_t h, adc_channel_t 
 
 static int s_calibration_dummy;
 
+#if CONFIG_IDF_TARGET_ESP32
+esp_err_t adc_cali_scheme_line_fitting_check_efuse(adc_cali_line_fitting_efuse_val_t *out)   // namecheck: ok ESP-IDF's name
+{
+    *out = ADC_CALI_LINE_FITTING_EFUSE_VAL_EFUSE_VREF;
+    return ESP_OK;
+}
+
+esp_err_t adc_cali_create_scheme_line_fitting(const adc_cali_line_fitting_config_t *config, adc_cali_handle_t *out)   // namecheck: ok ESP-IDF's name
+{
+    (void) config;
+    *out = (adc_cali_handle_t) &s_calibration_dummy;
+    return ESP_OK;
+}
+
+esp_err_t adc_cali_delete_scheme_line_fitting(adc_cali_handle_t handle)   // namecheck: ok ESP-IDF's name
+{
+    (void) handle;
+    return ESP_OK;
+}
+#else
 esp_err_t adc_cali_create_scheme_curve_fitting(const adc_cali_curve_fitting_config_t *config, adc_cali_handle_t *out)   // namecheck: ok ESP-IDF's name
 {
     (void) config;
@@ -223,6 +243,7 @@ esp_err_t adc_cali_delete_scheme_curve_fitting(adc_cali_handle_t handle)   // na
     (void) handle;
     return ESP_OK;
 }
+#endif
 
 esp_err_t adc_cali_raw_to_voltage(adc_cali_handle_t handle, int raw, int *millivolts)   // namecheck: ok ESP-IDF's name
 {
@@ -957,9 +978,27 @@ void probe_pins_characterise(int only_gpio, const probe_board_t *board)
                 "is not modelled\"}");
 }
 
+/* The fingerprint's quick sweep from each pad's RC network (world_pad_decay); the full one and the console's own are not modelled. */
 void probe_pins_decay_sweep(const char **state, const probe_decay_opts_t *opts)
 {
-    (void) state; (void) opts;
-    probe_emitf("{\"t\":\"note\",\"msg\":\"host backtest: decay sweep not "
-                "modelled - it decides nothing\"}");
+    if (!state || !opts || !opts->quick || !opts->on_pin) {
+        probe_emitf("{\"t\":\"note\",\"msg\":\"host backtest: only the fingerprint's quick decay sweep "
+                    "is modelled\"}");
+        return;
+    }
+    bool classic = T.chip == PL_CHIP_ESP32;
+    if (opts->scan) {
+        *opts->scan = (bfp_decay_scan_t) {.quick = true, .descending = opts->descending, .cap_us = BFP_DECAY_CAP_US,
+                                          .pull_cap_us = 1000, .trials = 1, .temp_dc = classic ? BFP_TEMP_NONE : 243,
+                                          .id = opts->sid, .input = classic ? "gpio_in" : "dedic",
+                                          .poll_cycles = classic ? 1525 : 150, .floor_cycles = -1};
+    }
+    for (int index = 0; index < 49; index++) {
+        int gpio = opts->descending ? 48 - index : index;
+        if (state[gpio] && !probe_pin_is_dangerous(gpio)) {
+            bfp_decay_obs_t observation;
+            world_pad_decay(gpio, &observation);
+            opts->on_pin(opts->ctx, &observation);
+        }
+    }
 }

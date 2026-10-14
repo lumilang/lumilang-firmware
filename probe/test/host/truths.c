@@ -1,4 +1,5 @@
 /* The boards the console tests run against, written out here: the probe holds no board table to take them from. */
+#include <stdlib.h>
 #include <string.h>
 
 #include "panel_map.h"
@@ -24,6 +25,9 @@ static void blank(truth_t *t)
     t->chip = PL_CHIP_S3;
     t->rail_pin = -1;
     t->expander_power_pin = t->expander_latch_pin = t->touch_reset = -1;
+    t->silicon = (typeof(t->silicon)) {.revision = 2, .block = 104, .strap = 8, .flash_megabytes = 16, .flash_maker = 0xEF,
+                                       .flash_device = 0x4018, .psram_megabytes = 8, .cpu_megahertz = 160, .psram_mode = "oct",
+                                       .psram_source = "efuse"};
 }
 
 /* @req HW-79. A hypothesis, not the measured board: the 2026-10-13 transcript's board
@@ -153,5 +157,49 @@ bool truth_expander_case(const char *id, truth_t *truth)
     truth->expander_driven = CASES[index].driven;
     truth->expander_driven_levels = CASES[index].levels;
     truth->touch_reset = CASES[index].reset;
+    return true;
+}
+
+static void add_role(truth_t *truth, int gpio, pin_role_t role)
+{
+    if (truth->n_extra >= (int) (sizeof truth->extra / sizeof truth->extra[0])) {
+        abort();   /* sim.h sizes extra[] to the largest profile */
+    }
+    truth->extra[truth->n_extra].gpio = gpio;
+    truth->extra[truth->n_extra++].role = role;
+}
+
+/* @req HW-34. The golden records' boards (lumilang-tools packages/board-fingerprint/fixtures/golden/), each read as the page
+ * reads it: `backtest golden ID`. */
+bool truth_fingerprint_profile(const char *id, truth_t *truth)
+{
+    if (!strcmp(id, "lumip_esp32_classic")) {
+        static const int HELD_HIGH[] = {5, 12, 13, 14, 19, 23, 25, 32};
+        blank(truth);
+        truth->source = "modelled on DEV session 35984978's ESP32 classic rev 1.1, 4 MB, no PSRAM, behind a CH340";
+        truth->chip = PL_CHIP_ESP32;
+        truth->uart_bridge = true;
+        truth->silicon = (typeof(truth->silicon)) {.revision = 101, .strap = 19, .flash_megabytes = 4, .flash_maker = 0x5E,
+                                                   .flash_device = 0x4016, .cpu_megahertz = 160, .psram_source = "none"};
+        truth->t_sda = 21;   /* pulled-up I2C lines with nothing on them */
+        truth->t_scl = 22;
+        for (size_t index = 0; index < sizeof HELD_HIGH / sizeof HELD_HIGH[0]; index++) {
+            add_role(truth, HELD_HIGH[index], PR_PULLUP);
+        }
+        add_role(truth, 26, PR_BL_GATE);
+        add_role(truth, 27, PR_CS);
+    } else if (!strcmp(id, "lumip_t_display_s3")) {
+        truth_rail_board("t_display_s3_rail_bus", truth);   /* rail off: the touch pair clamps into its dead net */
+        add_role(truth, 4, PR_DIVIDER);                       /* the battery divider LilyGO puts on GPIO 4 */
+    } else if (!strcmp(id, "lumip_gt911_s3")) {
+        truth_i2c_case("i2c_gt911", truth);
+        truth->bl_pin = 38;
+        add_role(truth, 2, PR_LED);
+    } else if (!strcmp(id, "lumip_expander_s3")) {
+        truth_expander_case("exp_tca9554", truth);
+    } else {
+        return false;
+    }
+    truth->id = id;
     return true;
 }

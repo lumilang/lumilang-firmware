@@ -438,17 +438,11 @@ function makeFingerprint(env) {
     loop.current = candidate ? opened(loop, candidate) : null;   // a probe step can come before any candidate: its lines are what the service ranks by
     if (probeStep && !loop.probeGone && F.hello && F.hello.fwk === 'probe') { runStep(step); return; }
     if (!candidate || NOT_FOUND.includes(step.kind)) { $('fpBox').innerHTML = notFoundHtml(reply, step, nameOf, tx, esc) + more(); wireMore(); return; }
-    $('fpBox').innerHTML = '<div id="fpLoop" class="notice">' + heading(candidate, reply) + offer(probeStep, step) + '</div>' + more();
+    $('fpBox').innerHTML = '<div id="fpLoop" class="notice">' + heading(candidate, reply) + offerHtml(probeStep, step, tx, esc) + '</div>' + more();
     wireMore();
-    const line = step.kind === 'confirm' && step.line ? String(step.line) : candidate.line;
+    const line = ['confirm', 'untested'].includes(step.kind) && step.line ? String(step.line) : candidate.line;
     $('fpUse').onclick = () => { loop.installed = {line}; use(candidate.board, 'accepted', line); };
     $('fpNo').onclick = () => { attempt('cancelled', 'user', [], candidate.line); nextCandidate(); };
-  }
-
-  // The install, or with a probe step the probe is no longer there for, the install anyway.
-  function offer(probeStep, step) {
-    return '<p class="hint">' + (probeStep ? tx('loop.needs.probe') : esc(step.why || '')) + '</p><p><button class="btn" id="fpUse">' +
-      tx(probeStep ? 'loop.anyway' : 'loop.install') + '</button> <button class="btn ghost" id="fpNo">' + tx('loop.no') + '</button></p>';
   }
 
   function attempt(verdict, reason, observations, line) {
@@ -876,6 +870,14 @@ function opened(loop, candidate) {
 function notFoundHtml(reply, step, nameOf, tx, escapeHtml) {
   return '<div id="fpNotFound" class="notice"><p><strong>' + tx('loop.notfound') + '</strong></p>' +
     (step.why ? '<p class="hint">' + escapeHtml(step.why) + '</p>' : '') + replyNotes(reply, nameOf, tx) + '</div>';
+}
+// The install, or with a probe step the probe is no longer there for, the install anyway; one the probe could not test says why.
+function offerHtml(probeStep, step, tx, escapeHtml) {
+  const untested = !probeStep && step.kind === 'untested';
+  const hint = probeStep ? tx('loop.needs.probe') : untested ? tx('loop.untested', {why: step.why || ''}) : escapeHtml(step.why || '');
+  return '<p class="hint"' + (untested ? ' id="fpUntested"' : '') + '>' + hint + '</p><p><button class="btn" id="fpUse">' +
+    tx(probeStep ? 'loop.anyway' : untested ? 'loop.install.untested' : 'loop.install') + '</button> <button class="btn ghost" id="fpNo">' +
+    tx('loop.no') + '</button></p>';
 }
 // The service unknown, unreachable, or refused by the browser; once checked, a way to check again.
 function serviceDownHtml(api, state, tx) {

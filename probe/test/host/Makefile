@@ -1,15 +1,24 @@
 # Host tests of the probe's console commands: the real firmware sources against idf/ stubs and a simulated board
 # (truths.c), each command's transcript checked for the records the Makefile names.
 #
-#   make -C probe/test/host backtest     every console case (seconds); what CI runs
+#   make -C probe/test/host backtest      every console case (seconds); what CI runs
+#   make -C probe/test/host golden        each profile's console against lumilang-tools' golden records (HW-34)
+#   make -C probe/test/host golden-write  rewrite them there, for review and a lumilang-tools pull request
+#   TARGET=esp32 builds the classic's own binary into build/esp32 (bfp_adc.c's calibration is compile-time)
 
 CC      ?= cc
 MAIN    := ../../main
 BOARD_IO := ../../../components/board_io
 BFP     := ../../components/board_fp
-BUILD   := build
+TARGET  ?= esp32s3
+BUILD   := build$(if $(filter esp32,$(TARGET)),/esp32)
+GOLDEN  := ../../../lumilang-tools/packages/board-fingerprint/fixtures/golden
+GOLDEN_esp32s3 := lumip_t_display_s3 lumip_gt911_s3 lumip_expander_s3
+GOLDEN_esp32   := lumip_esp32_classic
+TARGET_FLAGS_esp32s3 := -DCONFIG_IDF_TARGET_ESP32S3=1 -DCONFIG_SPIRAM=1 -DCONFIG_SPIRAM_MODE_OCT=1
+TARGET_FLAGS_esp32   := -DCONFIG_IDF_TARGET_ESP32=1
 
-FW_SRC  := $(MAIN)/flow.c $(MAIN)/logic.c \
+FW_SRC  := $(MAIN)/flow.c $(MAIN)/logic.c $(MAIN)/fingerprint.c \
            $(MAIN)/handoff.c $(MAIN)/display.c $(MAIN)/pins.c $(MAIN)/console.c \
            $(MAIN)/probe_main.c $(MAIN)/rail.c $(MAIN)/i2cscan.c $(MAIN)/expander.c $(MAIN)/lamp.c $(MAIN)/xpt2046.c $(BFP)/bfp_core.c $(BFP)/bfp_adc.c $(BFP)/bfp_pin.c \
            $(addprefix $(BOARD_IO)/,board_io_select.c board_io_st7701.c board_io_bus.c board_io_panel.c board_io_touch.c \
@@ -17,7 +26,7 @@ FW_SRC  := $(MAIN)/flow.c $(MAIN)/logic.c \
 SIM_SRC := sim_rtos.c simhw.c world.c i2cbus.c simop.c truths.c backtest.c bfp_stub.c
 
 COMMON  := -std=gnu11 -O1 -g -Iidf -I$(MAIN) -I$(BFP)/include -I$(BOARD_IO)/include -I.. -I. \
-           -DCONFIG_IDF_TARGET_ESP32S3=1 -DCONFIG_SPIRAM=1 -DCONFIG_SPIRAM_MODE_OCT=1
+           $(TARGET_FLAGS_$(TARGET))
 FW_FLAGS  := $(COMMON) -DESP_PLATFORM -Wall -Wextra -Wno-unused-parameter
 SIM_FLAGS := $(COMMON) -Wall -Wextra -Wno-unused-const-variable -Wno-unused-function \
              -Wno-missing-field-initializers
@@ -25,7 +34,7 @@ SIM_FLAGS := $(COMMON) -Wall -Wextra -Wno-unused-const-variable -Wno-unused-func
 FW_OBJ  := $(patsubst %.c,$(BUILD)/fw/%.o,$(notdir $(FW_SRC)))
 SIM_OBJ := $(patsubst %.c,$(BUILD)/sim/%.o,$(SIM_SRC))
 
-.PHONY: all backtest clean
+.PHONY: all backtest golden golden-write clean
 
 all: $(BUILD)/backtest
 
@@ -64,5 +73,21 @@ backtest: $(BUILD)/backtest
 	while IFS='	' read -r truth pins needles; do case "$$truth" in '#'*|'') continue;; esac; \
 	  $(BUILD)/backtest console "$$truth" "$$needles" "i2cscan $$pins" || exit 1; done < i2c_cases.tsv
 
+# A probe change that moves a record fails here until lumilang-tools holds the new file and LumiLang pins it.
+golden:
+	$(MAKE) TARGET=esp32 build/esp32/backtest
+	$(MAKE) TARGET=esp32s3 build/backtest
+	for profile in $(GOLDEN_esp32); do build/esp32/backtest golden $$profile | diff -u $(GOLDEN)/$$profile.console - \
+	  || { echo "$$profile: the probe's output moved; make golden-write, commit it in lumilang-tools, pin it"; exit 1; }; done
+	for profile in $(GOLDEN_esp32s3); do build/backtest golden $$profile | diff -u $(GOLDEN)/$$profile.console - \
+	  || { echo "$$profile: the probe's output moved; make golden-write, commit it in lumilang-tools, pin it"; exit 1; }; done
+
+golden-write:
+	$(MAKE) TARGET=esp32 build/esp32/backtest
+	$(MAKE) TARGET=esp32s3 build/backtest
+	mkdir -p $(GOLDEN)
+	for profile in $(GOLDEN_esp32); do build/esp32/backtest golden $$profile > $(GOLDEN)/$$profile.console || exit 1; done
+	for profile in $(GOLDEN_esp32s3); do build/backtest golden $$profile > $(GOLDEN)/$$profile.console || exit 1; done
+
 clean:
-	rm -rf $(BUILD)
+	rm -rf build

@@ -103,6 +103,8 @@
   "loop.ai.failed": "AI help did not answer.",
   "loop.ai.pending": "AI help is still reading your photos and listing; try again in a moment.",
   "loop.install": "Install it and test it on the screen",
+  "loop.untested": "Install it untested: {why}",
+  "loop.install.untested": "Install it untested",
   "loop.needs.probe": "The service's next step runs on the probe, which is no longer on the board. Run the probe again for it, or install this candidate and let the screen decide.",
   "loop.anyway": "Install it and test it anyway",
   "loop.step.scan": "Reading the touch bus pairs boards like this use:",

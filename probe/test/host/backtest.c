@@ -1,5 +1,8 @@
-/* The console harness: the probe's console commands against a simulated board (truths.c), each run's transcript
- * checked for the needles the Makefile names. `backtest console TRUTH NEEDLES CMD...`. @req HW-79 */
+/* The console harness: the probe's console commands against a simulated board (truths.c).
+ *   backtest console TRUTH NEEDLES CMD...   each run's transcript checked for the needles the Makefile names
+ *   backtest golden TRUTH                   the console the page's hello and fingerprint sections draw (HW-34)
+ *   backtest serve TRUTH                    one console line per stdin line, each record on stdout as printed (WEB-34)
+ * @req HW-79 @req HW-34 @req WEB-34 */
 #define _GNU_SOURCE
 #include <setjmp.h>
 #include <stdarg.h>
@@ -28,15 +31,16 @@ void sim_note(const char *what, const char *fmt, ...)
 
 static bool truth_by_id(const char *id, truth_t *out)
 {
-    return truth_rail_board(id, out) || truth_i2c_case(id, out) || truth_expander_case(id, out);
+    return truth_rail_board(id, out) || truth_i2c_case(id, out) || truth_expander_case(id, out)
+           || truth_fingerprint_profile(id, out);
 }
 
-static void setup(const truth_t *truth)
+static void setup(const truth_t *truth, void (*sink)(const char *line))
 {
     world_reset(truth);
     op_cfg = (op_cfg_t) {.k = -1};
     op_reset();
-    probe_emit_set(sim_op_sink);
+    probe_emit_set(sink);
     probe_ask_set((probe_ask_fn) sim_op_ask);
     probe_handoff_init();
     probe_console_start(NULL);
@@ -83,15 +87,83 @@ static void dispatch_until_reset(const char *command)
     s_reset_target = NULL;
 }
 
+/* A record the page reads, on stdout the moment the probe prints it; the operator still sees it. */
+static void serve_sink(const char *line)
+{
+    sim_op_sink(line);
+    printf("%s\n", line);
+}
+
+#define CONSOLE_LINE_KEPT 95   /* console.c's PROBE_LINE_MAX less its terminator: the reader drops the rest of a line */
+
+static int serve(void)
+{
+    char *line = NULL;
+    size_t capacity = 0;
+    while (getline(&line, &capacity, stdin) >= 0) {
+        line[strcspn(line, "\r\n")] = '\0';
+        line[strnlen(line, CONSOLE_LINE_KEPT)] = '\0';
+        dispatch_until_reset(line);
+    }
+    free(line);
+    return 0;
+}
+
+/* The page's reading of a board (tools/fpflow.js begin() and collected()). */
+static int golden(void)
+{
+    static const char *const PAGE[] = {"hello", "fingerprint silicon", "fingerprint pins", "fingerprint decay", "fingerprint i2c"};
+    for (size_t step = 0; step < sizeof PAGE / sizeof PAGE[0]; step++) {
+        dispatch_until_reset(PAGE[step]);
+    }
+    fputs(op_transcript(), stdout);
+    return op_log.tx_truncated;
+}
+
+typedef enum { RUN_USAGE, RUN_CONSOLE, RUN_GOLDEN, RUN_SERVE } run_mode_t;
+
+static run_mode_t run_mode(int argc, char **argv)
+{
+    if (argc >= 5 && !strcmp(argv[1], "console")) {
+        return RUN_CONSOLE;
+    }
+    if (argc == 3 && !strcmp(argv[1], "golden")) {
+        return RUN_GOLDEN;
+    }
+    return argc == 3 && !strcmp(argv[1], "serve") ? RUN_SERVE : RUN_USAGE;
+}
+
+/* A record the page reads needs the build its chip calibrates with: bfp_adc.c picks the scheme at compile time. */
+static bool built_for(const truth_t *truth)
+{
+#if CONFIG_IDF_TARGET_ESP32
+    bool classic = true;
+#else
+    bool classic = false;
+#endif
+    if ((truth->chip == PL_CHIP_ESP32) == classic) {
+        return true;
+    }
+    fprintf(stderr, "backtest: %s needs the %s build (make TARGET=%s)\n", truth->id, classic ? "esp32s3" : "esp32", classic ? "esp32s3" : "esp32");
+    return false;
+}
+
 int main(int argc, char **argv)
 {
     setvbuf(stdout, NULL, _IOLBF, 0);
     truth_t truth;
-    if (argc < 5 || strcmp(argv[1], "console") || !truth_by_id(argv[2], &truth)) {
-        fprintf(stderr, "usage: backtest console TRUTH NEEDLES CMD...\n");
+    run_mode_t mode = run_mode(argc, argv);
+    if (mode == RUN_USAGE || !truth_by_id(argv[2], &truth)) {
+        fprintf(stderr, "usage: backtest console TRUTH NEEDLES CMD... | golden TRUTH | serve TRUTH\n");
         return 2;
     }
-    setup(&truth);
+    if (mode != RUN_CONSOLE && !built_for(&truth)) {
+        return 2;
+    }
+    setup(&truth, mode == RUN_SERVE ? serve_sink : sim_op_sink);
+    if (mode != RUN_CONSOLE) {
+        return mode == RUN_SERVE ? serve() : golden();
+    }
     for (int command = 4; command < argc; command++) {
         dispatch_until_reset(argv[command]);
     }

@@ -9,7 +9,7 @@
 // @req WEB-34
 // tools/e2e_identify.py's Node side: lumilang-fleet-api built by its own test factory on PGlite with a test clock, both
 // listeners on localhost, or a fleet API at `api`, and the flashing page (tools/pageharness.js) driven against it, its
-// serial port the harness's probe or a QEMU probe. One JSON command per stdin line, one `@@E2E {...}` reply per command on stdout.
+// serial port the harness's probe, a QEMU probe or the probe's host build. One JSON command per stdin line, one `@@E2E {...}` reply per command on stdout.
 //
 //     node tools/e2e_identify.js <board-fingerprint package dir>
 
@@ -84,14 +84,11 @@ function pickFromList(P, board) {
   if (!P.click('usePick')) throw new Error('no usePick for ' + board);
 }
 
-// The probe on QEMU as the page's serial port (a PROBE_QEMU image, probe/test/qemu_fp.py): its console in real time,
-// the page's lines written to it. Once the page installs the panel, a ProbeSim in panel mode answers in its place.
-class QemuProbe {
-  constructor(clock, {chip, image}) {
-    const architecture = chip === 'esp32c3' ? 'riscv32' : 'xtensa', root = '/opt/esp/tools/qemu-' + architecture;
-    const version = fs.readdirSync(root).sort().pop();
-    this.process = spawn(path.join(root, version, 'qemu', 'bin', 'qemu-system-' + architecture),
-      ['-nographic', '-M', chip, '-m', '4M', '-drive', 'file=' + image + ',if=mtd,format=raw', '-serial', 'mon:stdio'], {stdio: ['pipe', 'pipe', 'ignore']});
+// A probe process as the page's serial port: its console in real time, the page's lines written to it. Once the page installs
+// the panel, a ProbeSim in panel mode answers in its place.
+class ProbeProcess {
+  constructor(clock, file, args) {
+    this.process = spawn(file, args, {stdio: ['pipe', 'pipe', 'ignore']});
     Object.assign(this, {panel: new ProbeSim(clock, {mode: 'panel'}), sink: null, sent: [], emitted: [], kind: 'probe', mac: '00:00:00:00:00:00'});
     let buffer = '';
     this.process.stdout.on('data', data => {
@@ -115,8 +112,55 @@ class QemuProbe {
   line(text) { this.sent.push(text); if (this.kind === 'panel') this.panel.line(text); else this.process.stdin.write(text + '\n'); }
   say(object) { this.panel.say(object); }
   raw(line) { this.panel.raw(line); }
-  reset() {}   // QEMU's chip never sees the port's RTS
+  reset() {}   // neither QEMU's chip nor the host build sees the port's RTS
   kill() { if (this.process.exitCode === null) this.process.kill('SIGKILL'); }
+}
+
+// The probe on QEMU: a PROBE_QEMU image (probe/test/qemu_fp.py), booted until it prints its state.
+function qemuProbe(clock, {chip, image}) {
+  const architecture = chip === 'esp32c3' ? 'riscv32' : 'xtensa', root = '/opt/esp/tools/qemu-' + architecture;
+  const version = fs.readdirSync(root).sort().pop();
+  return new ProbeProcess(clock, path.join(root, version, 'qemu', 'bin', 'qemu-system-' + architecture),
+    ['-nographic', '-M', chip, '-m', '4M', '-drive', 'file=' + image + ',if=mtd,format=raw', '-serial', 'mon:stdio']);
+}
+const qemuBooted = probe => probe.emitted.some(line => line.includes('"t":"state"'));
+// The probe's host build on a simulated board (probe/test/host `backtest serve PROFILE`): ready at once.
+const hostProbe = (clock, {binary, profile}) => new ProbeProcess(clock, binary, ['serve', profile]);
+
+// A recorded real-board console as the probe: hello and each fingerprint section answer with the recording's lines, an
+// `i2cscan` with the recorded scan of that pair, anything else with an err, as a probe refusing it would.
+// lumilang-fleet-api's REPLAY_BUILD (src/setups/sources.ts): its maintainers count a replayed session apart from the board it recorded.
+const REPLAY_BUILD = '7265706c61790000';
+class ReplayProbe {
+  constructor(clock, {console: file}) {
+    const lines = fs.readFileSync(file, 'utf8').split('\n').filter(line => line.startsWith('{'));
+    const parsed = lines.map(line => JSON.parse(line)), fps = parsed.map((line, index) => [line, lines[index]]).filter(([line]) => line.t === 'fp');
+    const lastRecord = test => (fps.filter(([line]) => test(line)).pop() || [])[1];
+    const scannedBefore = lines.findIndex(line => line === lastRecord(line => 'i2c' in line));
+    this.answers = {
+      hello: lines.filter((line, index) => parsed[index].t === 'hello').map(line => line.replace(new RegExp('"build":"[0-9a-f]+"'), '"build":"' + REPLAY_BUILD + '"')),
+      '!sync': lines.filter((line, index) => ['board', 'state'].includes(parsed[index].t)),
+      'fingerprint silicon': [lastRecord(line => !('pins' in line))], 'fingerprint pins': [lastRecord(line => 'pins' in line && !('decay' in line))],
+      'fingerprint decay': [lastRecord(line => 'decay' in line && !('i2c' in line))],
+      'fingerprint i2c': [...lines.slice(0, Math.max(scannedBefore, 0)).filter((line, index) => parsed[index].t === 'i2cscan'), lastRecord(line => 'i2c' in line)],
+    };
+    for (const [index, line] of parsed.entries()) if (line.t === 'i2cscan') this.answers['i2cscan ' + line.sda + ' ' + line.scl] = [lines[index]];
+    Object.assign(this, {panel: new ProbeSim(clock, {mode: 'panel'}), sink: null, sent: [], emitted: [], kind: 'probe', mac: '00:00:00:00:00:00'});
+  }
+  get mode() { return this.kind; }
+  set mode(kind) { this.kind = kind; if (kind === 'panel') this.panel.attach(this.sink); }
+  attach(sink) { this.sink = sink; if (this.kind === 'panel') this.panel.attach(sink); }
+  detach() { this.sink = null; this.panel.detach(); }
+  line(text) {
+    this.sent.push(text);
+    if (this.kind === 'panel') { this.panel.line(text); return; }
+    const answer = (this.answers[text] || []).filter(Boolean);
+    const said = answer.length ? answer : [JSON.stringify({t: 'err', msg: 'not in the recording', cmd: text.slice(0, 40)})];
+    setImmediate(() => { for (const line of said) { this.emitted.push(line); if (this.sink) this.sink(line); } });
+  }
+  say(object) { this.panel.say(object); }
+  raw(line) { this.panel.raw(line); }
+  reset() {}
 }
 
 const sleep = ms => new Promise(resolve => setTimeout(resolve, ms));
@@ -134,6 +178,9 @@ const box = P => P.$('fpBox').innerHTML;
 const inBox = (P, id) => box(P).includes('id="' + id + '"');
 // The loop waits on the person: a question, an install, or nothing left to offer.
 const waiting = P => !pending.size && (inBox(P, 'fpAnswer0') || inBox(P, 'fpUse') || inBox(P, 'fpAgain') || inBox(P, 'fpNotFound'));
+// The card the loop waits on.
+const cardOf = page => (inBox(page, 'fpAnswer0') ? 'question' : inBox(page, 'fpNotFound') ? 'notfound' : inBox(page, 'fpUntested') ? 'untested'
+  : inBox(page, 'fpUse') ? 'install' : 'other');
 
 // Install the offered candidate and let the glass judge it, as the panel would (HW-73).
 async function installJudged(P, kept) {
@@ -151,13 +198,13 @@ async function installJudged(P, kept) {
   await settle(P);
 }
 
-// A page whose serial port is a QEMU probe, booted, with Identify pressed and the port attached.
-async function qemuPage(qemu, environment, api, html) {
+// A page whose serial port is a probe process, booted, with Identify pressed and the port attached.
+async function serialPage(makeProbe, booted, environment, api, html) {
   let probe = null;
-  const harnessPage = loadPage({html, makeSim: clock => (probe = new QemuProbe(clock, qemu)), env: environment, service: forward(api)});
+  const harnessPage = loadPage({html, makeSim: clock => (probe = makeProbe(clock)), env: environment, service: forward(api)});
   await harnessPage.ready;
   if (!(await pumpUntil(harnessPage, () => harnessPage.$('fpChoice').innerHTML.includes('id="fpIdentify"'), 60000))) throw new Error('Identify never offered');
-  if (!(await pumpUntil(harnessPage, () => probe.emitted.some(line => line.includes('"t":"state"')), 300000))) throw new Error('the QEMU probe never booted');
+  if (!(await pumpUntil(harnessPage, () => booted(probe), 300000))) throw new Error('the probe never booted');
   harnessPage.click('fpIdentify');
   await pumpUntil(harnessPage, () => false, 2000);
   await harnessPage.attach();
@@ -168,6 +215,7 @@ async function qemuPage(qemu, environment, api, html) {
 // the page offers nothing more.
 async function turnOnce(P, run) {
   if (!(await pumpUntil(P, () => waiting(P), run.wait))) throw new Error('the loop stalled: ' + box(P).slice(0, 400));
+  run.cards.push({card: cardOf(P), step: (answeredSteps().slice(-1)[0] || {}).step || null});
   if (inBox(P, 'fpAnswer0')) {
     run.log.push({answered: box(P).includes('IPS') ? (run.lit ? 'lit' : 'dark') : 'first'});
     P.click(run.lit || !box(P).includes('IPS') ? 'fpAnswer0' : 'fpAnswer1');   // the lamp question: dark unless `lit`; a picture: as drawn
@@ -186,27 +234,34 @@ async function turnOnce(P, run) {
 }
 
 // Identify my board against a service: the page asks it for one step at a time and does it. Probe steps run on the
-// probe (QEMU, or the harness's for `fp`); a lamp question is answered dark (`lit` lit); a confirm step for `board`, or
-// every one without `board`, is installed and judged by `verdicts` in turn (then kept); any other is declined. Kept
-// nowhere: the picker, when `board` is given. Stops on the proof stage.
-async function identify({fp: fingerprint, board, library, decline, api, qemu, page: published, verdicts = [], lit = false, turns = 80}) {
-  const harnessPage = await identifyPage({fingerprint, library, api, qemu, published});
-  const run = {offered: [], log: [], left: verdicts.slice(), accepted: false, board, decline, lit, wait: qemu ? 900000 : 120000};
+// probe (QEMU, the host build, a recorded console, or the harness's for `fp`); a lamp question is answered dark (`lit` lit); a confirm step for
+// `board`, or every one without `board`, is installed and judged by `verdicts` in turn (then kept); any other is declined.
+// Kept nowhere: the picker, when `board` is given. Stops on the proof stage. `cards`: each card the loop waited on, with the
+// step of the answer behind it.
+async function identify({fp: fingerprint, board, library, decline, api, qemu, host, replay, page: published, verdicts = [], lit = false, turns = 80}) {
+  const harnessPage = await identifyPage({fingerprint, library, api, qemu, host, replay, published});
+  const run = {offered: [], log: [], cards: [], left: verdicts.slice(), accepted: false, board, decline, lit, wait: qemu ? 900000 : 120000};
   try {
     for (let turn = 0; turn < turns && !run.accepted && (await turnOnce(harnessPage, run)); turn++);
     if (!run.accepted && board) { harnessPage.click('fpPicker'); pickFromList(harnessPage, board); await harnessPage.clock.advance(10); await fpFinish(harnessPage); await settle(harnessPage); }
   } finally { if (harnessPage.sim.kill) harnessPage.sim.kill(); }
-  const {offered, log, accepted} = run;
+  const {offered, log, accepted, cards} = run;
   page = harnessPage;
-  return {requests: said(harnessPage), offered, accepted, log, steps: answeredSteps(), records: recordKinds(harnessPage.sim.emitted), proof: proofLine(harnessPage),
+  const printed = (harnessPage.sim.emitted || []).filter(line => new RegExp('^\\{"t":"(fp|i2cscan)"').test(line));
+  const identified = (answered.find(reply => reply.path === '/v1/identify') || {}).status || null;
+  const attempts = harnessPage.requests.filter(request => request.url.endsWith('/candidates')).flatMap(request => JSON.parse(request.body || '{}').attempts || []);
+  return {requests: said(harnessPage), offered, accepted, log, cards, printed, identified, attempts, sent: harnessPage.sim.sent || [], steps: answeredSteps(), records: recordKinds(harnessPage.sim.emitted), proof: proofLine(harnessPage),
           session: JSON.parse(harnessPage.store.get('df.identify') || '[]')[0] || null, scanAsked: harnessPage.$('fpProof').innerHTML.includes('Scan this code')};
 }
 
-// The page against the local service or `api`, its probe QEMU's or the harness's answering `fp`.
-async function identifyPage({fingerprint, library, api, qemu, published}) {
+// The page against the local service or `api`, its probe QEMU's, the host build's or the harness's answering `fp`.
+async function identifyPage({fingerprint, library, api, qemu, host, replay, published}) {
   const base = api || S.public, environment = Object.assign({DF_SETUP_API: api ? 'https://fleet-api.example' : base}, library ? {BFP_LIBRARY: library} : {});
   const html = published ? fs.readFileSync(published, 'utf8') : undefined;   // a published page's own bytes, else one built here
-  return qemu ? qemuPage(qemu, environment, base, html) : fpSession({fp: simFp(fingerprint), identify: true, svc: forward(base), wait: 60000, env: environment, steps: probeSteps(), page: {html}});
+  if (qemu) return serialPage(clock => qemuProbe(clock, qemu), qemuBooted, environment, base, html);
+  if (host) return serialPage(clock => hostProbe(clock, host), () => true, environment, base, html);
+  if (replay) return serialPage(clock => new ReplayProbe(clock, replay), () => true, environment, base, html);
+  return fpSession({fp: simFp(fingerprint), identify: true, svc: forward(base), wait: 60000, env: environment, steps: probeSteps(), page: {html}});
 }
 
 // Each candidates answer the service gave: its status, candidate, lines served and the step it named.

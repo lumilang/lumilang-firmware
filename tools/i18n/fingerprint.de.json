@@ -103,6 +103,8 @@
   "loop.ai.failed": "KI-Hilfe hat nicht geantwortet.",
   "loop.ai.pending": "KI-Hilfe liest noch deine Fotos und das Angebot; versuch es gleich noch einmal.",
   "loop.install": "Installieren und am Bildschirm testen",
+  "loop.untested": "Ungetestet installieren: {why}",
+  "loop.install.untested": "Ungetestet installieren",
   "loop.needs.probe": "Der nächste Schritt des Dienstes läuft auf der Probe, die nicht mehr auf dem Board ist. Starte die Probe dafür noch einmal, oder installiere diesen Kandidaten und lass den Bildschirm entscheiden.",
   "loop.anyway": "Trotzdem installieren und testen",
   "loop.step.scan": "Lese die Touch-Bus-Paare, die Boards wie dieses nutzen:",

@@ -6,6 +6,7 @@
  * Glass-dependent physics (HV/DE mode, line start, clock edge) is a truth field. */
 #include <stdarg.h>
 #include <stdlib.h>
+#include <math.h>
 #include <string.h>
 
 #include "panel_map.h"
@@ -176,6 +177,8 @@ static const struct { pin_role_t role; int down_millivolts, up_millivolts; } MEA
     {PR_BUS_FLOAT, 1, 32},
     /* the 2026-10-13 transcript: GPIO 17/18 analog 44/1450 */
     {PR_DEAD, 44, 1450},
+    /* DEV session 35984978 (an ESP32 classic): every free pin with an ADC read 128 down, 3139 up */
+    {PR_FREE, 128, 3139},
 };
 
 static void role_mv(pin_role_t r, int *dn, int *up)
@@ -281,6 +284,81 @@ int world_pad_mv(int g)
         millivolts = input_level(g) ? 3100 : 0;
     }
     return millivolts;
+}
+
+/* ---- decay: the quick sweep's RC model ------------------------------------- */
+/* What hangs on a pad besides the internal pulls: its capacitance and a resistance to ground or to 3V3 (0: none). */
+typedef struct {
+    int picofarads, ohms_to_ground, ohms_to_supply;   // namecheck: ok picofarads is the unit, written whole
+} pad_network_t;
+
+static pad_network_t pad_network(int gpio)
+{
+    int trace = 4 + 3 * (gpio % 5);   /* a pad and its trace, 4-16 pF */
+    switch (role_now(gpio)) {
+    case PR_BUS:
+    case PR_BUS_FLOAT: return (pad_network_t) {trace + 8, 0, 0};
+    case PR_BL_GATE:   return (pad_network_t) {220, 100000, 0};   /* a MOSFET gate behind its pull-down */
+    case PR_CS:
+    case PR_BL_PINNED:
+    case PR_OUTPUT_LOW: return (pad_network_t) {trace, 10000, 0};
+    case PR_DIVIDER:   return (pad_network_t) {trace + 100, 100000, 100000};
+    case PR_LED:       return (pad_network_t) {trace, 47000, 0};
+    case PR_DEAD:      return (pad_network_t) {trace + 20, 4700, 0};   /* clamped into an unpowered net */
+    case PR_I2C:       return (pad_network_t) {trace + 10, 0, 4700};
+    case PR_RESET:
+    case PR_RAIL:
+    case PR_PULLUP:
+    case PR_OUTPUT:    return (pad_network_t) {trace, 0, 10000};
+    default:           return (pad_network_t) {trace, 0, 0};
+    }
+}
+
+#define SUPPLY_MILLIVOLTS    3300.0
+#define THRESHOLD_MILLIVOLTS 1650.0
+#define INTERNAL_PULL_OHMS   45000.0
+
+static double parallel(double first, double second)
+{
+    return first <= 0 ? second : second <= 0 ? first : first * second / (first + second);
+}
+
+/* Microseconds from `from` to the threshold on the way to the divider's level; -1 when that level never crosses it. */
+static double crossing_us(double from, double to_ground, double to_supply, int picofarads)   // namecheck: ok picofarads is the unit, written whole
+{
+    if (to_ground <= 0 && to_supply <= 0) {
+        return -1;
+    }
+    double level = to_supply <= 0 ? 0 : to_ground <= 0 ? SUPPLY_MILLIVOLTS : SUPPLY_MILLIVOLTS * to_ground / (to_ground + to_supply);
+    if ((level - THRESHOLD_MILLIVOLTS) * (from - THRESHOLD_MILLIVOLTS) >= 0) {
+        return -1;
+    }
+    double time_constant_us = parallel(to_ground, to_supply) * picofarads * 1e-6;
+    return time_constant_us * log((level - from) / (level - THRESHOLD_MILLIVOLTS));
+}
+
+void world_pad_decay(int gpio, bfp_decay_obs_t *observation)
+{
+    pad_network_t pad = pad_network(gpio);
+    int cycles_per_us = T.silicon.cpu_megahertz, floor_cycles = T.chip == PL_CHIP_ESP32 ? 60 : 38;
+    double pulled_rise = crossing_us(0, pad.ohms_to_ground, parallel(INTERNAL_PULL_OHMS, pad.ohms_to_supply), pad.picofarads);
+    double pulled_fall = crossing_us(SUPPLY_MILLIVOLTS, parallel(INTERNAL_PULL_OHMS, pad.ohms_to_ground), pad.ohms_to_supply, pad.picofarads);
+    double rise_float = crossing_us(0, pad.ohms_to_ground, pad.ohms_to_supply, pad.picofarads);
+    double fall_float = crossing_us(SUPPLY_MILLIVOLTS, pad.ohms_to_ground, pad.ohms_to_supply, pad.picofarads);
+    /* A crossing past the 1 ms ceilings is no crossing, as the sweep records it. */
+    int32_t pulled[2], floating[2];
+    double pulled_us[2] = {pulled_rise, pulled_fall}, floating_us[2] = {rise_float, fall_float};
+    for (int cell = 0; cell < 2; cell++) {
+        pulled[cell] = pulled_us[cell] < 0 || pulled_us[cell] > BFP_DECAY_CAP_US ? -1
+                       : floor_cycles + (int32_t) lround(pulled_us[cell] * cycles_per_us * (1.0 + 0.08 * cell * (gpio % 3)));
+        floating[cell] = floating_us[cell] < 0 || floating_us[cell] > BFP_DECAY_CAP_US ? -1 : (int32_t) lround(floating_us[cell]);
+    }
+    bool free_pad = !pad.ohms_to_ground && !pad.ohms_to_supply;
+    *observation = (bfp_decay_obs_t) {
+        .gpio = gpio, .rise_pu = pulled[0], .fall_pd = pulled[1], .rise_us = floating[0], .fall_us = floating[1],
+        .edges_after_rise = 0, .edges_after_fall = 0, .spread_percent = -1,
+        .idle_level = (int8_t) (free_pad ? (gpio * 7) % 3 != 0 : pad.ohms_to_supply && (!pad.ohms_to_ground || pad.ohms_to_ground >= pad.ohms_to_supply)),
+    };
 }
 
 /* ---- safety: contention, and driving before consent ---------------------- */

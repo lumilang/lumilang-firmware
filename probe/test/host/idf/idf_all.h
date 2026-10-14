@@ -146,11 +146,22 @@ esp_err_t adc_oneshot_io_to_channel(int gpio, adc_unit_t *unit, adc_channel_t *c
 esp_err_t adc_oneshot_config_channel(adc_oneshot_unit_handle_t h, adc_channel_t ch,
                                      const adc_oneshot_chan_cfg_t *c);
 esp_err_t adc_oneshot_read(adc_oneshot_unit_handle_t h, adc_channel_t ch, int *raw);
-#define ADC_CALI_SCHEME_CURVE_FITTING_SUPPORTED 1
 typedef struct adc_cali_scheme_t *adc_cali_handle_t;
+#if CONFIG_IDF_TARGET_ESP32
+#define ADC_CALI_SCHEME_LINE_FITTING_SUPPORTED 1
+typedef struct { adc_unit_t unit_id; adc_atten_t atten; adc_bitwidth_t bitwidth; uint32_t default_vref; } adc_cali_line_fitting_config_t;
+typedef enum {
+    ADC_CALI_LINE_FITTING_EFUSE_VAL_EFUSE_VREF, ADC_CALI_LINE_FITTING_EFUSE_VAL_EFUSE_TP, ADC_CALI_LINE_FITTING_EFUSE_VAL_DEFAULT_VREF,
+} adc_cali_line_fitting_efuse_val_t;
+esp_err_t adc_cali_scheme_line_fitting_check_efuse(adc_cali_line_fitting_efuse_val_t *out);
+esp_err_t adc_cali_create_scheme_line_fitting(const adc_cali_line_fitting_config_t *c, adc_cali_handle_t *out);
+esp_err_t adc_cali_delete_scheme_line_fitting(adc_cali_handle_t h);
+#else
+#define ADC_CALI_SCHEME_CURVE_FITTING_SUPPORTED 1
 typedef struct { adc_unit_t unit_id; int chan; adc_atten_t atten; adc_bitwidth_t bitwidth; } adc_cali_curve_fitting_config_t;
 esp_err_t adc_cali_create_scheme_curve_fitting(const adc_cali_curve_fitting_config_t *c, adc_cali_handle_t *out);
 esp_err_t adc_cali_delete_scheme_curve_fitting(adc_cali_handle_t h);
+#endif
 esp_err_t adc_cali_raw_to_voltage(adc_cali_handle_t h, int raw, int *mv);
 
 /* ---- i2c ------------------------------------------------------------------ */
