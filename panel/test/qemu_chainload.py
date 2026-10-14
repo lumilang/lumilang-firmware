@@ -1,7 +1,10 @@
 #!/usr/bin/env python3
-"""Chain-loading end to end in QEMU (esp32c3, the 4 MB chain table): an app
-hands over to the loader, which fetches the next app over the network and boots
-it - from a url, through a download cut short, through a power cut mid-write,
+"""Chain-loading end to end in QEMU (esp32c3, the 4 MB chain table), from a
+first flash with the probe in the loader slot: CHAIN is refused while it is
+there, LOADER replaces it with otadata untouched, a power cut mid-LOADER leaves
+the slot without an image and the app booting, and otaflash then installs the
+loader and orders a chain update in one run. The loader then fetches the next
+app from a url, through a download cut short, through a power cut mid-write,
 and (a dev image) from retained broker chunks.
 
 Full lab only (a NIC, the lab's broker identity and the operator credential):
@@ -10,6 +13,7 @@ Full lab only (a NIC, the lab's broker identity and the operator credential):
 
 @req OTA-11
 @req OTA-13
+@req OTA-15
 """
 import argparse
 import http.server
@@ -25,6 +29,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parent.parent.parent
 for tools_dir in ("panel/tools", "tools"):
     sys.path.insert(0, str(ROOT / tools_dir))
+import chainload  # noqa: E402
 import espsim  # noqa: E402
 import otaflash  # noqa: E402
 
@@ -61,9 +66,12 @@ class Serve(http.server.SimpleHTTPRequestHandler):
             self.close_connection = True
             return
         if Serve.mode == "slow":
-            for i in range(0, len(data), 4096):
-                dst.write(data[i:i + 4096])
-                time.sleep(0.05)
+            try:
+                for offset in range(0, len(data), 4096):
+                    dst.write(data[offset:offset + 4096])
+                    time.sleep(0.05)
+            except (BrokenPipeError, ConnectionResetError):
+                pass                                # the power cut steps kill QEMU mid-transfer
             return
         dst.write(data)
 
@@ -143,23 +151,88 @@ def booted(off, ver, timeout=240):
     return text, ver in text
 
 
-def by_url(apps):
-    print("2. CHAIN from a url, over the broker", flush=True)
-    rc, log, ok = chained(0, "--image", str(apps["v2"][0]), "--chain-url", ORIGIN + "app-v2.bin")
-    check(ok and "chain loader" in log and "installed " + apps["v2"][1] in log, "the loader fetched, verified and installed it")
-    check(rc == 0, "otaflash --chain-url saw the board come back on the new version")
+def slot(flash, label):
+    """The bytes of one partition in the flash file, by the table at 0x8000."""
+    blob = flash.read_bytes()
+    _, _, offset, size = chainload.table(blob[0x8000:0x9000])[label]
+    return blob[offset:offset + size]
 
 
-def cut_download(apps):
-    print("3. a download cut at 40 % is retried", flush=True)
+def report(off):
+    """The bare CHAIN report: what the loader slot holds, by the board's own reading."""
+    espsim.send("CHAIN")
+    text = espsim.wait_for(r'@@CHAIN \{"layout".*\}', off, 20) or ""
+    found = re.search(r'"loader":"([^"]*)","loader_version":"([^"]*)"', text)
+    return found.groups() if found else (None, None)
+
+
+def loader_order(loader):
+    blob = loader.read_bytes()
+    return (f"src=url url={ORIGIN}loader/chainload.bin size={len(blob)} sha256={otaflash.hashlib.sha256(blob).hexdigest()} "
+            f"version={otaflash.describe(blob)['version']} board={os.environ['MQTT_LINK_ID']}")
+
+
+def probe_slot(apps, flash, loader):
+    print("2. with the probe in the loader slot, CHAIN is refused and the board says why", flush=True)
+    off = espsim.log_size()
+    check(report(off)[0] == "board-probe", "the board reports board-probe in its loader slot")
+    version = apps["v2"][1]
+    espsim.send(f"CHAIN src=url url={ORIGIN}app-v2.bin version={version} board={os.environ['MQTT_LINK_ID']}")
+    text = espsim.wait_for(r"@@ERR CHAIN", off, 20) or ""
+    check("holds board-probe, not the loader" in text, "CHAIN refused, naming the probe")
+
+
+def loader_install(apps, flash, loader):
+    print("3. LOADER replaces the probe in the loader slot, otadata untouched", flush=True)
+    espsim.wait_for(r'@@MQTT \{"up":true', 0, 120)       # the link is up, so LOADER finds a network
+    before = slot(flash, "otadata")
+    off = espsim.log_size()
+    espsim.send("LOADER " + loader_order(loader))
+    text = espsim.wait_for(r"loader install: .* is in the loader slot|loader install failed", off, 300) or ""
+    version = otaflash.describe(loader.read_bytes())["version"]
+    check("is in the loader slot" in text, "the panel wrote and verified the loader")
+    check(report(espsim.log_size()) == ("chainload", version), f"the board reports chainload {version} there")
+    check(slot(flash, "loader")[:len(loader.read_bytes())] == loader.read_bytes(), "the slot holds the loader's bytes")
+    check(slot(flash, "otadata") == before, "otadata is byte for byte what it was")
+
+
+def loader_power_cut(apps, flash, loader):
+    print("4. a power cut mid-LOADER leaves the slot with no image, and the app boots from ota_0", flush=True)
+    before = slot(flash, "otadata")
+    Serve.mode = "slow"
+    off = espsim.log_size()
+    espsim.send("LOADER " + loader_order(loader))
+    mid = espsim.wait_for(r"loader install: 30%", off, 120)
+    restart_qemu()                                  # the power cut: QEMU killed mid-write, the flash file as it was
+    Serve.mode = "ok"
+    text, fine = booted(0, apps["v1"][1])
+    check(mid is not None and fine and "chain loader" not in text, f"cut part-way, and {apps['v1'][1]} booted")
+    check(slot(flash, "loader")[0] == 0xFF, "the loader slot holds no image header")
+    check(report(espsim.log_size())[0] == "empty", "the board reports its loader slot empty")
+    check(slot(flash, "otadata") == before, "otadata is byte for byte what it was")
+
+
+def by_url(apps, flash, loader):
+    print("5. otaflash installs the missing loader, then orders a chain update from a url", flush=True)
+    before = slot(flash, "otadata")
+    exit_code, log, ok = chained(0, "--image", str(apps["v2"][0]), "--chain-url", ORIGIN + "app-v2.bin",
+                                 "--loader-url", ORIGIN + "loader/chainload.bin", "--loader-image", str(loader))
+    check("loader install: " in log and "is in the loader slot" in log, "otaflash sent LOADER first and it installed")
+    check(ok and "chain loader" in log and "installed " + apps["v2"][1] in log, "the new loader fetched, verified and installed the app")
+    check(exit_code == 0, "otaflash --chain-url saw the board come back on the new version")
+    check(slot(flash, "otadata") != before, "otadata did change once CHAIN ordered the loader (the comparison sees a write)")
+
+
+def cut_download(apps, flash, loader):
+    print("6. a download cut at 40 % is retried", flush=True)
     Serve.mode, Serve.cuts = "cut", 0
     rc, log, ok = chained(0, "--image", str(apps["v3"][0]), "--chain-url", ORIGIN + "app-v3.bin")
     check("the download stopped at" in log and "retrying in" in log, "the cut download failed and was retried")
     check(ok and rc == 0 and "installed " + apps["v3"][1] in log, "and the retry installed it")
 
 
-def power_cut(apps):
-    print("4. a power cut mid-write ends in the loader, which finishes the job", flush=True)
+def power_cut(apps, flash, loader):
+    print("7. a power cut mid-write ends in the loader, which finishes the job", flush=True)
     Serve.mode = "slow"
     v4, ver4 = apps["v4"]
     sha = otaflash.hashlib.sha256(v4.read_bytes()).hexdigest()
@@ -177,14 +250,14 @@ def power_cut(apps):
     check(fine, f"and booted {ver4} once it was written")
 
 
-def by_topic(apps):
-    print("5. a dev image takes the image from retained broker chunks", flush=True)
+def by_topic(apps, flash, loader):
+    print("8. a dev image takes the image from retained broker chunks", flush=True)
     rc, log, ok = chained(0, "--image", str(apps["v5"][0]), "--chain-topic")
     check(ok and rc == 0 and "installed " + apps["v5"][1] in log, "otaflash --chain-topic confirmed it")
 
 
-def rollback(apps):
-    print("6. an app that never confirms itself is rolled back to the loader, which says so", flush=True)
+def rollback(apps, flash, loader):
+    print("9. an app that never confirms itself is rolled back to the loader, which says so", flush=True)
     ver5 = apps["v5"][1]
     off = espsim.log_size()
     espsim.send(f"CHAIN src=url url={ORIGIN}app-v5.bin version={ver5} board={os.environ['MQTT_LINK_ID']}")
@@ -209,11 +282,15 @@ def main():
                PANEL_MQTT_OTA="1")
 
     run(sys.executable, "tools/chainload.py", "build", "esp32c3", "--dev", "--qemu", "-B", str(work / "loader"), env=env)
-    _, v1 = build_app(work, "v1", env)
+    loader = work / "loader" / "chainload.bin"
+    probe = work / "probe"
+    run("bash", "-c", f'. "$IDF_PATH/export.sh" >/dev/null 2>&1 && idf.py -C probe -B "{probe}" '
+        f'-DSDKCONFIG="{probe}/sdkconfig" -DIDF_TARGET=esp32c3 build >/dev/null')
+    apps = {"v1": build_app(work, "v1", env)}
     flash = work / "flash.bin"
-    run(sys.executable, "tools/chainload.py", "image", str(espsim.PANEL / "build"), str(work / "loader" / "chainload.bin"),
+    run(sys.executable, "tools/chainload.py", "image", str(espsim.PANEL / "build"), str(probe / "board-probe.bin"),
         "--nvs", str(nvs_image(work)), "-o", str(flash))
-    apps = {v: build_app(work, v, env) for v in ("v2", "v3", "v4", "v5")}
+    apps.update({name: build_app(work, name, env) for name in ("v2", "v3", "v4", "v5")})
 
     srv = http.server.ThreadingHTTPServer(("0.0.0.0", PORT), lambda *x: Serve(*x, directory=str(work)))
     threading.Thread(target=srv.serve_forever, daemon=True).start()
@@ -224,11 +301,11 @@ def main():
     print("1. a fresh flash boots the app (blank otadata)", flush=True)
     run("espsim", "start")                          # truncates the serial log: offsets restart at 0
     off = 0
-    text, ok = booted(off, v1)
-    check(ok and "chain loader" not in text, f"booted {v1} without the loader")
+    text, ok = booted(off, apps["v1"][1])
+    check(ok and "chain loader" not in text, f"booted {apps['v1'][1]} without the loader")
 
-    for step in (by_url, cut_download, power_cut, by_topic, rollback):
-        step(apps)
+    for step in (probe_slot, loader_install, loader_power_cut, by_url, cut_download, power_cut, by_topic, rollback):
+        step(apps, flash, loader)
 
     srv.shutdown()
     if not a.keep:

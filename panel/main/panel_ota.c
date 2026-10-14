@@ -435,7 +435,7 @@ static bool fetch_manifest(const char *url, char *version, size_t vn,
 }
 
 /* The host tier's stand-ins for panel_chain.c. Never weak on a target: a weak definition here would
- * satisfy every reference and panel_chain.o would never be pulled out of the archive. @req OTA-11 */
+ * satisfy every reference and panel_chain.o would never be pulled out of the archive. @req OTA-11 @req OTA-15 */
 #ifndef ESP_PLATFORM
 __attribute__((weak)) bool panel_chain_table(void) { return false; }
 __attribute__((weak)) bool panel_chain_install(const char *version, const char *url) { (void) version; (void) url; return false; }
@@ -448,6 +448,18 @@ __attribute__((weak)) bool panel_chain_verb(const char *args, const char *self, 
 }
 __attribute__((weak)) void panel_chain_restart(void) {}
 __attribute__((weak)) void panel_chain_boot(void) {}
+__attribute__((weak)) bool panel_chain_loader(char project[32], char version[32])
+{
+    (void) project;
+    (void) version;
+    return false;
+}
+__attribute__((weak)) void panel_loader_verb(const char *args, const char *self, char *out, size_t out_size)
+{
+    (void) args;
+    (void) self;
+    snprintf(out, out_size, "@@ERR LOADER this image cannot chain-load\n");
+}
 #endif
 
 /* Said on the glass, and the reason an install stopped. */

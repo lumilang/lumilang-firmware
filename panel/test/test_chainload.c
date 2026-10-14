@@ -1,7 +1,8 @@
 /* @req OTA-11
  * @req OTA-13
+ * @req OTA-15
  *
- * The chain-load order's text form. Built twice by CI: plain (a release build,
+ * The chain-load order's text form, and what may be written into a slot. Built twice by CI: plain (a release build,
  * where src=topic must be refused) and with -DPANEL_MQTT_OTA (a dev build).
  */
 #include <stdio.h>
@@ -69,11 +70,82 @@ static void topic(void)
 #endif
 }
 
+static void loader_orders(void)
+{
+    chain_order_t order;
+    char why[160];
+    CHECK(chain_loader_order_parse("src=url url=https://h/chainload.bin size=856064 sha256=" SHA " version=0.2.0 board=lab-x",
+                                   &order, why, sizeof(why)));
+    CHECK(order.size == 856064 && order.has_sha && !strcmp(order.board, "lab-x"));
+    const char *bad[] = {
+        "src=url url=https://h/chainload.bin sha256=" SHA " version=0.2.0 board=lab-x",
+        "src=url url=https://h/chainload.bin size=856064 version=0.2.0 board=lab-x",
+        "src=url url=https://h/chainload.bin version=0.2.0 board=lab-x",
+        "src=url size=856064 sha256=" SHA " version=0.2.0",
+    };
+    for (size_t index = 0; index < sizeof(bad) / sizeof(bad[0]); index++) {
+        CHECK(!chain_loader_order_parse(bad[index], &order, why, sizeof(why)) && why[0]);
+    }
+#if CHAIN_HAS_TOPIC
+    CHECK(!chain_loader_order_parse("src=topic size=10000 sha256=" SHA " chunk=4096 version=1", &order, why, sizeof(why)));
+    CHECK(strstr(why, "src=url") != NULL);
+#endif
+}
+
+static void slot_writable(void)
+{
+    char why[160];
+    CHECK(chain_slot_writable(false, false, why, sizeof(why)));
+    CHECK(!chain_slot_writable(true, false, why, sizeof(why)) && strstr(why, "running"));
+    CHECK(!chain_slot_writable(false, true, why, sizeof(why)) && strstr(why, "probation"));
+}
+
+/* An image head as esptool lays it out: header, first segment header, esp_app_desc_t. */
+static void make_head(uint8_t head[CHAIN_HEAD_BYTES], uint16_t chip, const char *project, const char *version)
+{
+    memset(head, 0, CHAIN_HEAD_BYTES);
+    head[0] = 0xE9;
+    head[12] = (uint8_t) chip;
+    head[13] = (uint8_t) (chip >> 8);
+    static const uint8_t magic[4] = {0x32, 0x54, 0xCD, 0xAB};
+    memcpy(head + 32, magic, 4);
+    strncpy((char *) head + 48, version, 32);
+    strncpy((char *) head + 80, project, 32);
+}
+
+static void heads(void)
+{
+    uint8_t head[CHAIN_HEAD_BYTES];
+    char why[160];
+    make_head(head, 5, "chainload", "0.2.0");
+    CHECK(chain_head_ok(head, true, 5, "0.2.0", why, sizeof(why)));
+    CHECK(!chain_head_ok(head, false, 5, "0.2.0", why, sizeof(why)) && strstr(why, "a loader, not an app"));
+    CHECK(!chain_head_ok(head, true, 9, "0.2.0", why, sizeof(why)) && strstr(why, "chip"));
+    CHECK(!chain_head_ok(head, true, 5, "0.2.1", why, sizeof(why)) && strstr(why, "the order said 0.2.1"));
+    make_head(head, 5, "board-probe", "0.2.0");
+    CHECK(!chain_head_ok(head, true, 5, "0.2.0", why, sizeof(why)) && strstr(why, "board-probe"));
+    make_head(head, 5, "panel", "1.0.0");
+    CHECK(chain_head_ok(head, false, 5, "1.0.0", why, sizeof(why)));
+    CHECK(!chain_head_ok(head, true, 5, "1.0.0", why, sizeof(why)) && strstr(why, "panel"));
+    head[33] = 0;
+    CHECK(!chain_head_ok(head, false, 5, "1.0.0", why, sizeof(why)) && strstr(why, "descriptor"));
+    make_head(head, 5, "panel", "1.0.0");
+    head[0] = 0xFF;
+    CHECK(!chain_head_ok(head, false, 5, "1.0.0", why, sizeof(why)) && strstr(why, "0xff"));
+    /* a 32-byte project with no terminator is read as its first 31 bytes, never past the field */
+    make_head(head, 5, "chainloadXXXXXXXXXXXXXXXXXXXXXXX", "1.0.0");
+    memset(head + 112, 'Y', 16);
+    CHECK(!chain_head_ok(head, true, 5, "1.0.0", why, sizeof(why)) && !strstr(why, "Y"));
+}
+
 int main(void)
 {
     url_round_trip();
     refusals();
     topic();
+    loader_orders();
+    slot_writable();
+    heads();
     printf("test_chainload (%s): %s\n", CHAIN_HAS_TOPIC ? "dev" : "release", fails ? "FAIL" : "ok");
     return fails != 0;
 }

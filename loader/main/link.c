@@ -14,6 +14,7 @@
 #include "esp_log.h"
 #include "freertos/FreeRTOS.h"
 #include "freertos/event_groups.h"
+#include "freertos/semphr.h"
 #include "mqtt_client.h"
 #include "nvs.h"
 
@@ -65,6 +66,8 @@ static void reply(const char *format, ...)
 }
 
 #if CHAIN_HAS_TOPIC
+static chain_sink_t *s_sink;   /* the transfer link_fetch_topic() feeds, written from the MQTT task */
+static SemaphoreHandle_t s_chunk_lock;   /* a fragment's write against the chunk ending: the sink is freed after */
 /* The chunk being fetched: its topic, its expected offset, and whether it arrived whole. */
 static struct {
     char topic[64];
@@ -142,7 +145,7 @@ static void on_chunk(esp_mqtt_event_handle_t event, bool first)
         }
     }
     if (chunk.placed && !chunk.bad && remaining > 0) {
-        chunk.bad = !sink_write(data, (size_t) remaining, chunk.why, sizeof(chunk.why));
+        chunk.bad = !chain_sink_write(s_sink, data, (size_t) remaining, chunk.why, sizeof(chunk.why));
         chunk.received += (uint32_t) remaining;
     }
     if (event->current_data_offset + event->data_len < event->total_data_len) {
@@ -197,7 +200,11 @@ static void on_data(esp_mqtt_event_handle_t event)
     }
 #if CHAIN_HAS_TOPIC
     if (route == CHUNK_DATA) {
-        on_chunk(event, first);
+        xSemaphoreTake(s_chunk_lock, portMAX_DELAY);
+        if (chunk.active) {   /* a fragment after a timeout must not reach a sink already freed */
+            on_chunk(event, first);
+        }
+        xSemaphoreGive(s_chunk_lock);
         return;
     }
 #endif
@@ -217,12 +224,14 @@ static void on_mqtt(void *argument, esp_event_base_t base, int32_t id, void *dat
     case MQTT_EVENT_DISCONNECTED:
         xEventGroupClearBits(s_events, UP);
 #if CHAIN_HAS_TOPIC
+        xSemaphoreTake(s_chunk_lock, portMAX_DELAY);
         if (chunk.active) {
             chunk.bad = true;
             chunk.active = false;
             snprintf(chunk.why, sizeof(chunk.why), "the broker session dropped mid-chunk");
             xEventGroupSetBits(s_events, CHUNK);
         }
+        xSemaphoreGive(s_chunk_lock);
 #endif
         break;
     case MQTT_EVENT_DATA:
@@ -242,6 +251,9 @@ static bool keep_get(nvs_handle_t handle, const char *key, char *out, size_t siz
 void link_start(void)
 {
     s_events = xEventGroupCreate();
+#if CHAIN_HAS_TOPIC
+    s_chunk_lock = xSemaphoreCreateMutex();
+#endif
     nvs_handle_t handle;
     if (nvs_open(KEEP_NS, NVS_READONLY, &handle) != ESP_OK) {
         ESP_LOGW(TAG, "no broker provisioned (NVS %s): installing without reporting", KEEP_NS);
@@ -294,37 +306,40 @@ bool link_wait_order(int timeout_seconds)
 
 #if CHAIN_HAS_TOPIC
 /* One retained chunk at a time, subscribed in order: retained delivery order across topics is not defined. */
-bool link_fetch_topic(const chain_order_t *order, char *why, size_t why_size)
+bool link_fetch_topic(const chain_order_t *order, chain_sink_t *sink, char *why, size_t why_size)
 {
     if (!link_ready(30)) {
         snprintf(why, why_size, "no broker session to fetch the image over");
-        sink_abort();
         return false;
     }
+    s_sink = sink;
     uint32_t chunks = chain_order_chunks(order);
     for (uint32_t chunk_index = 0; chunk_index < chunks; chunk_index++) {
+        xSemaphoreTake(s_chunk_lock, portMAX_DELAY);
         memset(&chunk, 0, sizeof(chunk));
         chain_chunk_topic(s_id, chunk_index, chunk.topic, sizeof(chunk.topic));
         chunk.offset = chunk_index * order->chunk;
         chunk.expected = (chunk_index + 1 < chunks) ? order->chunk : order->size - chunk.offset;
         xEventGroupClearBits(s_events, CHUNK);
         chunk.active = true;
+        xSemaphoreGive(s_chunk_lock);
         esp_mqtt_client_subscribe(s_cli, chunk.topic, 1);
         bool arrived = xEventGroupWaitBits(s_events, CHUNK, pdTRUE, pdTRUE, pdMS_TO_TICKS(30000)) & CHUNK;
-        esp_mqtt_client_unsubscribe(s_cli, chunk.topic);
+        xSemaphoreTake(s_chunk_lock, portMAX_DELAY);
         chunk.active = false;
+        xSemaphoreGive(s_chunk_lock);
+        esp_mqtt_client_unsubscribe(s_cli, chunk.topic);
         if (!arrived || chunk.bad) {
             if (arrived) {
                 snprintf(why, why_size, "%s", chunk.why);
             } else {
                 snprintf(why, why_size, "%s is not waiting on the broker (30 s)", chunk.topic);
             }
-            sink_abort();
             return false;
         }
         if (chunk_index % 16 == 0 || chunk_index + 1 == chunks) {
-            say("%u%% (%u/%u)", (unsigned) ((uint64_t) sink_written() * 100 / order->size),
-                (unsigned) sink_written(), (unsigned) order->size);
+            say("%u%% (%u/%u)", (unsigned) ((uint64_t) chain_sink_written(sink) * 100 / order->size),
+                (unsigned) chain_sink_written(sink), (unsigned) order->size);
         }
     }
     return true;

@@ -1,4 +1,6 @@
-/* @req OTA-11 */
+/* @req OTA-11
+ * @req OTA-15
+ */
 #include "chainload.h"
 
 #include <stdio.h>
@@ -53,26 +55,26 @@ static esp_err_t get(const char *key, char *out, size_t n)
     return e == ESP_ERR_NVS_NOT_FOUND ? ESP_ERR_NOT_FOUND : e;
 }
 
-esp_err_t chain_order_store(const chain_order_t *o)
+esp_err_t chain_order_store(const chain_order_t *order)
 {
     char text[CHAIN_TEXT_MAX];
-    if (!chain_order_format(o, text, sizeof(text))) {
+    if (!chain_order_format(order, text, sizeof(text))) {
         return ESP_ERR_INVALID_SIZE;
     }
     return put(CHAIN_KEY_ORDER, text);
 }
 
-esp_err_t chain_order_load(chain_order_t *o, char *why, size_t whyn)
+esp_err_t chain_order_load(chain_order_t *order, char *why, size_t why_size)
 {
     char text[CHAIN_TEXT_MAX];
     esp_err_t e = get(CHAIN_KEY_ORDER, text, sizeof(text));
     if (e != ESP_OK) {
         if (e != ESP_ERR_NOT_FOUND) {
-            snprintf(why, whyn, "the order could not be read (%s)", esp_err_to_name(e));
+            snprintf(why, why_size, "the order could not be read (%s)", esp_err_to_name(e));
         }
         return e;
     }
-    if (!chain_order_parse(text, o, why, whyn)) {
+    if (!chain_order_parse(text, order, why, why_size)) {
         put(CHAIN_KEY_ORDER, NULL);   /* an order nobody can carry out would loop the loader forever */
         return ESP_ERR_INVALID_ARG;
     }
@@ -109,29 +111,48 @@ bool chain_last_take(char *out, size_t n)
     return true;
 }
 
-esp_err_t chain_handover(const chain_order_t *o, char *why, size_t whyn)
+esp_err_t chain_handover(const chain_order_t *order, char *why, size_t why_size)
 {
     const esp_partition_t *loader, *app;
     if (!chain_layout(&loader, &app)) {
-        snprintf(why, whyn, "this board has no loader slot: its partition table is not a chain-load table");
+        snprintf(why, why_size, "this board has no loader slot: its partition table is not a chain-load table");
         return ESP_ERR_NOT_SUPPORTED;
     }
-    if (o->size > app->size) {
-        snprintf(why, whyn, "the image is %u bytes and the app slot holds %u",
-                 (unsigned) o->size, (unsigned) app->size);
+    char held[CHAIN_VER_MAX], held_version[CHAIN_VER_MAX];
+    chain_loader_held(held, held_version);
+    if (strcmp(held, CHAIN_LOADER_PROJECT)) {
+        snprintf(why, why_size, "the loader slot holds %s, not the loader: LOADER installs it first", held);
+        return ESP_ERR_INVALID_STATE;
+    }
+    if (order->size > app->size) {
+        snprintf(why, why_size, "the image is %u bytes and the app slot holds %u",
+                 (unsigned) order->size, (unsigned) app->size);
         return ESP_ERR_INVALID_SIZE;
     }
-    esp_err_t e = chain_order_store(o);
-    if (e != ESP_OK) {
-        snprintf(why, whyn, "the order could not be stored (%s)", esp_err_to_name(e));
-        return e;
+    esp_err_t result = chain_order_store(order);
+    if (result != ESP_OK) {
+        snprintf(why, why_size, "the order could not be stored (%s)", esp_err_to_name(result));
+        return result;
     }
     /* esp_ota_set_boot_partition() validates the loader image first, so an empty or damaged loader slot refuses here, not after a reboot. */
-    e = esp_ota_set_boot_partition(loader);
-    if (e != ESP_OK) {
+    result = esp_ota_set_boot_partition(loader);
+    if (result != ESP_OK) {
         chain_order_clear();
-        snprintf(why, whyn, "the loader slot holds no bootable loader (%s)", esp_err_to_name(e));
-        return e;
+        snprintf(why, why_size, "the loader slot holds no bootable loader (%s)", esp_err_to_name(result));
+        return result;
     }
     return ESP_OK;
+}
+
+void chain_loader_held(char project[CHAIN_VER_MAX], char version[CHAIN_VER_MAX])
+{
+    const esp_partition_t *loader;
+    esp_app_desc_t description;
+    if (!chain_layout(&loader, NULL) || esp_ota_get_partition_description(loader, &description) != ESP_OK) {
+        snprintf(project, CHAIN_VER_MAX, "empty");
+        version[0] = '\0';
+        return;
+    }
+    snprintf(project, CHAIN_VER_MAX, "%.31s", description.project_name);
+    snprintf(version, CHAIN_VER_MAX, "%.31s", description.version);
 }

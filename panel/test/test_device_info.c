@@ -1,4 +1,5 @@
 /* @req DEV-28
+ * @req OTA-15
  *
  * up/device's object for every board class this tree drives, printed one per
  * line as `<class>\t<json>` for test_device_info.py to parse and check, and
@@ -62,6 +63,7 @@ static const device_info_t C3 = {
     .ctrl = "GC9A01", .bus = "spi", .w = 240, .h = 240, .render = "rgb565s", .wire = "rgb565", .bits = 16,
     .invert = true, .diag_mm = 32, .dpi = 270, .shape = "round", .inset = 35, .buf = "partial",
     .buf_mem = "internal", .bufs = 1, .buf_lines = 20, .tctrl = "CST816S", .touch = true, .bl_pin = true,
+    .loader = "board-probe", .loader_version = "v6.1-probe",
 };
 
 static const device_info_t DSI = {
@@ -94,6 +96,7 @@ static const device_info_t WIDEST = {
     .w_mm = 9999, .h_mm = 9999, .diag_mm = 9999, .dpi = 9999, .inset = 9999, .shape = "round", .epd = true, .epd_partials = 999, .buf = "partial",
     .buf_mem = "internal", .bufs = 99, .buf_lines = 9999, .pclk_hz = 999999999, .rgb_bb = 99,
     .rgb_rst = true, .tctrl = "CST816" W31, .touch = true, .bl_pin = true, .bl_dim = true,
+    .loader = W31, .loader_version = W31,
 };
 
 /* Bytes a JSON string must not carry raw, in every stored string. */

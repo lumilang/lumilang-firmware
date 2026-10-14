@@ -3,18 +3,19 @@
 
     python3 tools/chainload.py build <chip> [--dev] [--qemu] [-B dir]
     python3 tools/chainload.py parts <flash-parts-dir> <chainload.bin>
-    python3 tools/chainload.py image <app-build-dir> <chainload.bin> -o flash.bin [--nvs nvs.bin]
+    python3 tools/chainload.py image <app-build-dir> <chainload.bin|probe.bin> -o flash.bin [--nvs nvs.bin]
 
 build: loader/ for one chip; refuses an image over OTA-12's budget or within
 16 KiB of the size where signing adds a 64 KiB step, one that links LVGL, and
 a release image (no --dev) carrying the broker-topic path (OTA-13). With PANEL_OTA_KEY set, a chip plugc signs for is built to check signatures and signed.
 parts: adds the loader to a published flash-parts dir's flasher_args.json at
 the `loader` slot its own partition table names, so the page writes it.
-image: one 4 MB flash image (bootloader, table, app, loader, optional NVS)
-for QEMU; otadata stays blank, which boots the app.
+image: one 4 MB flash image (bootloader, table, app, the `loader` slot's
+image, optional NVS) for QEMU; otadata stays blank, which boots the app. The
+slot takes the loader, or the probe a combined first flash leaves there.
 Exit 0 done, 1 refused, 2 usage.
 
-@req OTA-11 @req OTA-12 @req OTA-13
+@req OTA-11 @req OTA-12 @req OTA-13 @req OTA-15
 """
 import argparse
 import json
@@ -171,6 +172,7 @@ def cmd_image(a):
         put(int(off, 16), (b / rel).read_bytes())
     loader = Path(a.loader).read_bytes()
     put(slot(tab, "loader", len(loader)), loader)
+    project = loader[80:112].split(b"\0")[0].decode(errors="replace")   # esp_app_desc_t.project_name
     if a.nvs:
         _, _, off, size = tab["nvs"]
         nvs = Path(a.nvs).read_bytes()
@@ -178,7 +180,8 @@ def cmd_image(a):
             refuse(f"the NVS image is {len(nvs)} bytes and `nvs` is {size}")
         put(off, nvs)
     Path(a.o).write_bytes(img)
-    print(f"{a.o}: {len(spec['flash_files'])} build parts, loader at {tab['loader'][2]:#x}{', nvs' if a.nvs else ''}")
+    print(f"{a.o}: {len(spec['flash_files'])} build parts, {project} in the loader slot at {tab['loader'][2]:#x}"
+          f"{', nvs' if a.nvs else ''}")
 
 
 def main():

@@ -1,7 +1,7 @@
 /* @req DEV-28
  *
  * What a panel is made of, as one JSON object for the retained up/device:
- * chip, memory, the glass and how it is driven, touch, backlight. Static
+ * chip, memory, the glass and how it is driven, touch, backlight, the loader slot. Static
  * facts only - what changes while it runs is up/health's and up/input's.
  * Pure and IDF-free so panel/test/test_device_info.c can build every board
  * class with plain cc; ctrl_channel.c fills the struct.
@@ -12,9 +12,9 @@
 #include <stddef.h>
 
 /* Room for the longest object a real board can send: every string at its
- * 31-byte cut, every flag and section present (889 B, test_device_info.c).
+ * 31-byte cut, every flag and section present (983 B, test_device_info.c).
  * A typical one is ~500; the transport's buffer matches it. */
-#define DEVICE_INFO_MAX 896
+#define DEVICE_INFO_MAX 984
 
 typedef struct {
     const char *board;      /* stored board id; NULL or "" when on the fallback */
@@ -51,6 +51,8 @@ typedef struct {
     bool touch;             /* a pointer device is registered */
     /* backlight */
     bool bl_pin, bl_dim;
+    /* @req OTA-15: what a chain table's loader slot holds (chainload, board-probe, empty); NULL off one */
+    const char *loader, *loader_version;
 } device_info_t;
 
 /* capacitive / resistive and how many points, for a touch controller name

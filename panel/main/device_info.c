@@ -1,4 +1,6 @@
-/* @req DEV-28 - see device_info.h. */
+/* @req DEV-28 - see device_info.h.
+ * @req OTA-15
+ */
 #include "device_info.h"
 
 #include <stdarg.h>
@@ -193,6 +195,10 @@ bool device_info_json(const device_info_t *d, char *out, size_t n)
         put(&w, "}");
     }
     str(&w, "backlight", !d->bl_pin ? "none" : d->bl_dim ? "pwm" : "switch");
+    if (set(d->loader)) {
+        str(&w, "loader", d->loader);
+        str(&w, "loader_version", d->loader_version);
+    }
     put(&w, "}");
     if (!w.ok) {
         out[0] = '\0';

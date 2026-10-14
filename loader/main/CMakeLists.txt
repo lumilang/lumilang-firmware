@@ -1,5 +1,5 @@
 # @req OTA-11 @req OTA-13
-set(srcs "loader.c" "sink.c" "network.c" "link.c" "../../panel/main/store_url.c")
+set(srcs "loader.c" "network.c" "link.c" "../../panel/main/store_url.c")
 idf_component_register(
     SRCS ${srcs}
     INCLUDE_DIRS "." "../../panel/main" "../../plugin/plugins/mqtt-link/include"

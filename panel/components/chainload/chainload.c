@@ -1,5 +1,6 @@
 /* @req OTA-11
  * @req OTA-13
+ * @req OTA-15
  */
 #include "chainload.h"
 
@@ -16,16 +17,16 @@ static int nibble(char c)
     return (c >= 'a' && c <= 'f') ? c - 'a' + 10 : -1;
 }
 
-static bool unhex(const char *t, size_t n, uint8_t out[32])
+static bool unhex(const char *text, size_t length, uint8_t out[32])
 {
-    for (size_t i = 0; n == 64 && i < 32; i++) {
-        int hi = nibble(t[2 * i]), lo = nibble(t[2 * i + 1]);
-        if (hi < 0 || lo < 0) {
+    for (size_t byte_index = 0; length == 64 && byte_index < 32; byte_index++) {
+        int high = nibble(text[2 * byte_index]), low = nibble(text[2 * byte_index + 1]);
+        if (high < 0 || low < 0) {
             return false;
         }
-        out[i] = (uint8_t) (hi << 4 | lo);
+        out[byte_index] = (uint8_t) (high << 4 | low);
     }
-    return n == 64;
+    return length == 64;
 }
 
 void chain_hex(const uint8_t sha[32], char out[65])
@@ -35,17 +36,17 @@ void chain_hex(const uint8_t sha[32], char out[65])
     }
 }
 
-static bool num(const char *v, size_t n, uint32_t *out)
+static bool decimal(const char *value, size_t length, uint32_t *out)
 {
-    if (n == 0 || n > 10) {
+    if (length == 0 || length > 10) {
         return false;
     }
     uint64_t x = 0;
-    for (size_t i = 0; i < n; i++) {
-        if (v[i] < '0' || v[i] > '9') {
+    for (size_t digit_index = 0; digit_index < length; digit_index++) {
+        if (value[digit_index] < '0' || value[digit_index] > '9') {
             return false;
         }
-        x = x * 10 + (uint64_t) (v[i] - '0');
+        x = x * 10 + (uint64_t) (value[digit_index] - '0');
     }
     if (x > UINT32_MAX) {
         return false;
@@ -54,29 +55,29 @@ static bool num(const char *v, size_t n, uint32_t *out)
     return true;
 }
 
-static bool copy(char *dst, size_t cap, const char *v, size_t n)
+static bool copy(char *destination, size_t cap, const char *value, size_t length)
 {
-    if (n == 0 || n >= cap) {
+    if (length == 0 || length >= cap) {
         return false;
     }
-    memcpy(dst, v, n);
-    dst[n] = '\0';
+    memcpy(destination, value, length);
+    destination[length] = '\0';
     return true;
 }
 
-#define REFUSE(...) do { snprintf(why, whyn, __VA_ARGS__); return false; } while (0)
+#define REFUSE(...) do { snprintf(why, why_size, __VA_ARGS__); return false; } while (0)
 
-typedef bool (*field_fn)(chain_order_t *o, const char *v, size_t n, char *why, size_t whyn);
+typedef bool (*field_parser)(chain_order_t *order, const char *value, size_t length, char *why, size_t why_size);
 
-static bool f_src(chain_order_t *o, const char *v, size_t n, char *why, size_t whyn)
+static bool parse_source(chain_order_t *order, const char *value, size_t length, char *why, size_t why_size)
 {
-    if (n == 3 && !memcmp(v, "url", 3)) {
-        o->src = CHAIN_SRC_URL;
+    if (length == 3 && !memcmp(value, "url", 3)) {
+        order->src = CHAIN_SRC_URL;
         return true;
     }
-    if (n == 5 && !memcmp(v, "topic", 5)) {
+    if (length == 5 && !memcmp(value, "topic", 5)) {
 #if CHAIN_HAS_TOPIC
-        o->src = CHAIN_SRC_TOPIC;
+        order->src = CHAIN_SRC_TOPIC;
         return true;
 #else
         REFUSE("this is a release build: it fetches only from an https url, never from a broker topic");
@@ -85,84 +86,84 @@ static bool f_src(chain_order_t *o, const char *v, size_t n, char *why, size_t w
     REFUSE("src is url or topic");
 }
 
-static bool f_url(chain_order_t *o, const char *v, size_t n, char *why, size_t whyn)
+static bool parse_url(chain_order_t *order, const char *value, size_t length, char *why, size_t why_size)
 {
-    if (!copy(o->url, sizeof(o->url), v, n)) {
+    if (!copy(order->url, sizeof(order->url), value, length)) {
         REFUSE("url is empty or longer than %d", CHAIN_URL_MAX - 1);
     }
     return true;
 }
 
-static bool f_size(chain_order_t *o, const char *v, size_t n, char *why, size_t whyn)
+static bool parse_size(chain_order_t *order, const char *value, size_t length, char *why, size_t why_size)
 {
-    if (!num(v, n, &o->size) || o->size == 0) {
+    if (!decimal(value, length, &order->size) || order->size == 0) {
         REFUSE("size is a positive byte count");
     }
     return true;
 }
 
-static bool f_sha(chain_order_t *o, const char *v, size_t n, char *why, size_t whyn)
+static bool parse_sha256(chain_order_t *order, const char *value, size_t length, char *why, size_t why_size)
 {
-    if (!unhex(v, n, o->sha)) {
+    if (!unhex(value, length, order->sha)) {
         REFUSE("sha256 is 64 hex characters");
     }
-    o->has_sha = true;
+    order->has_sha = true;
     return true;
 }
 
-static bool f_version(chain_order_t *o, const char *v, size_t n, char *why, size_t whyn)
+static bool parse_version(chain_order_t *order, const char *value, size_t length, char *why, size_t why_size)
 {
-    if (!copy(o->version, sizeof(o->version), v, n)) {
+    if (!copy(order->version, sizeof(order->version), value, length)) {
         REFUSE("version is 1 to %d characters", CHAIN_VER_MAX - 1);
     }
     return true;
 }
 
-static bool f_chunk(chain_order_t *o, const char *v, size_t n, char *why, size_t whyn)
+static bool parse_chunk(chain_order_t *order, const char *value, size_t length, char *why, size_t why_size)
 {
-    if (!num(v, n, &o->chunk) || o->chunk < CHAIN_CHUNK_MIN || o->chunk > CHAIN_CHUNK_MAX) {
+    if (!decimal(value, length, &order->chunk) || order->chunk < CHAIN_CHUNK_MIN || order->chunk > CHAIN_CHUNK_MAX) {
         REFUSE("chunk is %d..%d bytes", CHAIN_CHUNK_MIN, CHAIN_CHUNK_MAX);
     }
     return true;
 }
 
-static bool f_board(chain_order_t *o, const char *v, size_t n, char *why, size_t whyn)
+static bool parse_board(chain_order_t *order, const char *value, size_t length, char *why, size_t why_size)
 {
-    if (!copy(o->board, sizeof(o->board), v, n)) {
+    if (!copy(order->board, sizeof(order->board), value, length)) {
         REFUSE("board is 1 to %d characters", CHAIN_ID_MAX - 1);
     }
     return true;
 }
 
-static const struct { const char *key; field_fn fn; } FIELDS[] = {
-    {"src", f_src}, {"url", f_url}, {"size", f_size}, {"sha256", f_sha},
-    {"version", f_version}, {"chunk", f_chunk}, {"board", f_board},
+static const struct { const char *key; field_parser parse; } FIELDS[] = {
+    {"src", parse_source}, {"url", parse_url}, {"size", parse_size}, {"sha256", parse_sha256},
+    {"version", parse_version}, {"chunk", parse_chunk}, {"board", parse_board},
 };
 
-static bool field(chain_order_t *o, const char *k, size_t kn, const char *v, size_t vn, char *why, size_t whyn)
+static bool field(chain_order_t *order, const char *key, size_t key_length, const char *value, size_t value_length, char *why, size_t why_size)
 {
-    for (size_t i = 0; i < sizeof(FIELDS) / sizeof(FIELDS[0]); i++) {
-        if (strlen(FIELDS[i].key) == kn && !memcmp(FIELDS[i].key, k, kn)) {
-            return FIELDS[i].fn(o, v, vn, why, whyn);
+    for (size_t field_index = 0; field_index < sizeof(FIELDS) / sizeof(FIELDS[0]); field_index++) {
+        if (strlen(FIELDS[field_index].key) == key_length && !memcmp(FIELDS[field_index].key, key, key_length)) {
+            return FIELDS[field_index].parse(order, value, value_length, why, why_size);
         }
     }
-    REFUSE("unknown key '%.*s'", (int) kn, k);
+    REFUSE("unknown key '%.*s'", (int) key_length, key);
 }
 
 /* Whether the fields together make an order one source can carry out. */
-static bool complete(const chain_order_t *o, char *why, size_t whyn)
+static bool complete(const chain_order_t *order, char *why, size_t why_size)
 {
-    if (!o->version[0]) {
+    if (!order->version[0]) {
         REFUSE("an order names the version it installs: the image is held to it, and an older one is refused");
     }
-    if (o->src == CHAIN_SRC_URL) {
-        if (!o->url[0] || o->chunk) {
+    if (order->src == CHAIN_SRC_URL) {
+        if (!order->url[0] || order->chunk) {
             REFUSE("src=url needs url= and takes no chunk=");
         }
         return true;
     }
-    if (o->src == CHAIN_SRC_TOPIC) {
-        if (o->url[0] || !o->size || !o->has_sha || !o->chunk) {
+    if (order->src == CHAIN_SRC_TOPIC) {
+        if (order->url[0] || !order->size || !order->has_sha || !order->chunk) {
             REFUSE("src=topic needs size, sha256 and chunk, and takes no url: nothing else says when the image is whole");
         }
         return true;
@@ -175,10 +176,10 @@ static bool space(char c)
     return c == ' ' || c == '\t' || c == '\r' || c == '\n';
 }
 
-bool chain_order_parse(const char *text, chain_order_t *o, char *why, size_t whyn)
+bool chain_order_parse(const char *text, chain_order_t *order, char *why, size_t why_size)
 {
-    memset(o, 0, sizeof(*o));
-    if (why && whyn) {
+    memset(order, 0, sizeof(*order));
+    if (why && why_size) {
         why[0] = '\0';
     }
     if (!text || strlen(text) >= CHAIN_TEXT_MAX) {
@@ -202,42 +203,42 @@ bool chain_order_parse(const char *text, chain_order_t *o, char *why, size_t why
         while (*end && !space(*end)) {
             end++;
         }
-        if (!field(o, p, (size_t) (eq - p), eq + 1, (size_t) (end - eq - 1), why, whyn)) {
+        if (!field(order, p, (size_t) (eq - p), eq + 1, (size_t) (end - eq - 1), why, why_size)) {
             return false;
         }
         p = end;
     }
-    return complete(o, why, whyn);
+    return complete(order, why, why_size);
 }
 
-bool chain_order_format(const chain_order_t *o, char *out, size_t n)
+bool chain_order_format(const chain_order_t *order, char *out, size_t out_size)
 {
-    if (o->src != CHAIN_SRC_URL && o->src != CHAIN_SRC_TOPIC) {
+    if (order->src != CHAIN_SRC_URL && order->src != CHAIN_SRC_TOPIC) {
         return false;
     }
     char head[CHAIN_URL_MAX + 16], size[24] = "", sha[80] = "", ver[CHAIN_VER_MAX + 16] = "";
-    if (o->src == CHAIN_SRC_URL) {
-        snprintf(head, sizeof(head), "src=url url=%s", o->url);
+    if (order->src == CHAIN_SRC_URL) {
+        snprintf(head, sizeof(head), "src=url url=%s", order->url);
     } else {
-        snprintf(head, sizeof(head), "src=topic chunk=%u", (unsigned) o->chunk);
+        snprintf(head, sizeof(head), "src=topic chunk=%u", (unsigned) order->chunk);
     }
-    if (o->size) {
-        snprintf(size, sizeof(size), " size=%u", (unsigned) o->size);
+    if (order->size) {
+        snprintf(size, sizeof(size), " size=%u", (unsigned) order->size);
     }
-    if (o->has_sha) {
+    if (order->has_sha) {
         char hex[65];
-        chain_hex(o->sha, hex);
+        chain_hex(order->sha, hex);
         snprintf(sha, sizeof(sha), " sha256=%s", hex);
     }
-    if (o->version[0]) {
-        snprintf(ver, sizeof(ver), " version=%s", o->version);
+    if (order->version[0]) {
+        snprintf(ver, sizeof(ver), " version=%s", order->version);
     }
     char board[CHAIN_ID_MAX + 8] = "";
-    if (o->board[0]) {
-        snprintf(board, sizeof(board), " board=%s", o->board);
+    if (order->board[0]) {
+        snprintf(board, sizeof(board), " board=%s", order->board);
     }
-    int w = snprintf(out, n, "%s%s%s%s%s", head, size, sha, ver, board);
-    return w > 0 && (size_t) w < n;
+    int written = snprintf(out, out_size, "%s%s%s%s%s", head, size, sha, ver, board);
+    return written > 0 && (size_t) written < out_size;
 }
 
 bool chain_order_same(const chain_order_t *a, const chain_order_t *b)
@@ -246,14 +247,75 @@ bool chain_order_same(const chain_order_t *a, const chain_order_t *b)
 }
 
 #if CHAIN_HAS_TOPIC
-uint32_t chain_order_chunks(const chain_order_t *o)
+uint32_t chain_order_chunks(const chain_order_t *order)
 {
-    return o->chunk ? (o->size + o->chunk - 1) / o->chunk : 0;
+    return order->chunk ? (order->size + order->chunk - 1) / order->chunk : 0;
 }
 
-bool chain_chunk_topic(const char *id, uint32_t seq, char *out, size_t n)
+bool chain_chunk_topic(const char *id, uint32_t sequence, char *out, size_t length)
 {
-    int w = snprintf(out, n, "disp/%s/dn/fw/%u", id, (unsigned) seq);
-    return w > 0 && (size_t) w < n;
+    int written = snprintf(out, length, "disp/%s/dn/fw/%u", id, (unsigned) sequence);
+    return written > 0 && (size_t) written < length;
 }
 #endif
+
+bool chain_loader_order_parse(const char *text, chain_order_t *order, char *why, size_t why_size)
+{
+    if (!chain_order_parse(text, order, why, why_size)) {
+        return false;
+    }
+    if (order->src != CHAIN_SRC_URL || !order->size || !order->has_sha) {
+        REFUSE("LOADER is src=url with size and sha256: the probe is erased only for bytes already named");
+    }
+    return true;
+}
+
+bool chain_slot_writable(bool slot_running, bool on_probation, char *why, size_t why_size)
+{
+    if (slot_running) {
+        REFUSE("that slot is the running image");
+    }
+    if (on_probation) {
+        REFUSE("the running image is on probation and would roll back to that slot: try again once it is confirmed");
+    }
+    return true;
+}
+
+/* A descriptor string: at most 31 bytes, terminated or not. */
+static void field_text(char out[CHAIN_VER_MAX], const uint8_t *at)
+{
+    memcpy(out, at, CHAIN_VER_MAX - 1);
+    out[CHAIN_VER_MAX - 1] = '\0';
+}
+
+bool chain_head_ok(const uint8_t *head, bool loader_slot, uint16_t chip_id, const char *version,
+                   char *why, size_t why_size)
+{
+    enum { CHIP_AT = 12, DESC_AT = 24 + 8, VERSION_AT = DESC_AT + 16, PROJECT_AT = DESC_AT + 48 };
+    if (head[0] != 0xE9) {
+        REFUSE("not an application image (first byte 0x%02x)", head[0]);
+    }
+    uint16_t chip = (uint16_t) (head[CHIP_AT] | head[CHIP_AT + 1] << 8);
+    if (chip != chip_id) {
+        REFUSE("the image is for chip id %u and this chip is %u", chip, chip_id);
+    }
+    uint32_t magic = (uint32_t) head[DESC_AT] | (uint32_t) head[DESC_AT + 1] << 8
+                     | (uint32_t) head[DESC_AT + 2] << 16 | (uint32_t) head[DESC_AT + 3] << 24;
+    if (magic != 0xABCD5432) {
+        REFUSE("no app descriptor where one has to be");
+    }
+    char project[CHAIN_VER_MAX], image_version[CHAIN_VER_MAX];
+    field_text(project, head + PROJECT_AT);
+    field_text(image_version, head + VERSION_AT);
+    bool loader = !strcmp(project, CHAIN_LOADER_PROJECT);
+    if (loader_slot && !loader) {
+        REFUSE("the loader slot takes the loader, and that image is %s", project);
+    }
+    if (!loader_slot && loader) {
+        REFUSE("that image is a loader, not an app");
+    }
+    if (version && version[0] && strcmp(image_version, version)) {
+        REFUSE("the image says %s, the order said %s", image_version, version);
+    }
+    return true;
+}

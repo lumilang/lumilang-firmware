@@ -1,5 +1,6 @@
 /* @req OTA-11
  * @req OTA-13
+ * @req OTA-15
  *
  * The chain-load order: one NVS string (all of it or none after a power cut),
  * the same text the CHAIN verb takes (board= names the board it is for, as RESTART does):
@@ -19,6 +20,8 @@
 #define CHAIN_LOADER_LABEL "loader"
 #define CHAIN_APP_LABEL    "app"
 #define CHAIN_LOADER_PROJECT "chainload"   /* the loader's esp_app_desc project_name */
+#define CHAIN_PROBE_PROJECT  "board-probe" /* what a combined first flash leaves in the loader slot */
+#define CHAIN_HEAD_BYTES     288           /* image header, first segment header, esp_app_desc_t */
 
 #define CHAIN_URL_MAX   240               /* store_url_ok()'s own limit */
 #define CHAIN_VER_MAX   32                /* esp_app_desc_t.version */
@@ -48,24 +51,35 @@ typedef struct {
 #endif
 
 /* Parses the text form. On refusal `why` holds an operator sentence. */
-bool chain_order_parse(const char *text, chain_order_t *out, char *why, size_t whyn);
+bool chain_order_parse(const char *text, chain_order_t *out, char *why, size_t why_size);
 
 /* The text form of `o`; false if it does not fit. Round-trips through parse. */
-bool chain_order_format(const chain_order_t *o, char *out, size_t n);
+bool chain_order_format(const chain_order_t *order, char *out, size_t out_size);
 
 /* Two orders are the same order. */
 bool chain_order_same(const chain_order_t *a, const chain_order_t *b);
 
 #if CHAIN_HAS_TOPIC
 /* Chunks a topic order is split into. */
-uint32_t chain_order_chunks(const chain_order_t *o);
+uint32_t chain_order_chunks(const chain_order_t *order);
 
-/* "disp/<id>/dn/fw/<seq>": where retained chunk `seq` waits. */
-bool chain_chunk_topic(const char *id, uint32_t seq, char *out, size_t n);
+/* "disp/<id>/dn/fw/<sequence>": where retained chunk `sequence` waits. */
+bool chain_chunk_topic(const char *id, uint32_t sequence, char *out, size_t out_size);
 #endif
 
 /* Lowercase hex of 32 bytes into out[65]. */
 void chain_hex(const uint8_t sha[32], char out[65]);
+
+/* LOADER's order: the CHAIN grammar, src=url only, size and sha256 required. */
+bool chain_loader_order_parse(const char *text, chain_order_t *out, char *why, size_t why_size);
+
+/* A slot may be written unless it is running, or the running image is on probation (it rolls back there). */
+bool chain_slot_writable(bool slot_running, bool on_probation, char *why, size_t why_size);
+
+/* The first CHAIN_HEAD_BYTES of an image, judged before anything is erased: an app for `chip_id`,
+ * the loader exactly when `loader_slot`, at `version` when one is given. */
+bool chain_head_ok(const uint8_t *head, bool loader_slot, uint16_t chip_id, const char *version,
+                   char *why, size_t why_size);
 
 #ifdef ESP_PLATFORM
 #include "esp_err.h"
@@ -75,8 +89,8 @@ void chain_hex(const uint8_t sha[32], char out[65]);
 bool chain_layout(const esp_partition_t **loader, const esp_partition_t **app);
 
 /* The order in NVS. load: ESP_ERR_NOT_FOUND when there is none; a record that no longer parses is erased. */
-esp_err_t chain_order_store(const chain_order_t *o);
-esp_err_t chain_order_load(chain_order_t *o, char *why, size_t whyn);
+esp_err_t chain_order_store(const chain_order_t *order);
+esp_err_t chain_order_load(chain_order_t *order, char *why, size_t why_size);
 esp_err_t chain_order_clear(void);
 
 /* This board approved for a pushed image (NVS ota/push_ok, DEV-14's approval). */
@@ -86,6 +100,29 @@ bool chain_push_ok(void);
 esp_err_t chain_last_set(const char *line);
 bool chain_last_take(char *out, size_t n);
 
-/* Store `o` and point otadata at the loader; the caller restarts. On failure the order is cleared and `why` says why. */
-esp_err_t chain_handover(const chain_order_t *o, char *why, size_t whyn);
+/* Store `o` and point otadata at the loader; the caller restarts. On failure the order is cleared and `why` says why.
+ * Refused while the loader slot holds anything but the loader (a probe would boot with the order pending). */
+esp_err_t chain_handover(const chain_order_t *order, char *why, size_t why_size);
+
+/* What the loader slot holds: its project ("empty" when no image) and version ("" then). */
+void chain_loader_held(char project[CHAIN_VER_MAX], char version[CHAIN_VER_MAX]);
+
+/* The image sink: every byte into `slot` as it arrives. The head is held back and judged by chain_head_ok()
+ * before the erase, and written last, so the slot holds an image only once all of it passed. Never touches otadata. */
+typedef struct chain_sink chain_sink_t;
+/* NULL, with `why`, when the slot may not be written or the size does not fit it. */
+chain_sink_t *chain_sink_begin(const esp_partition_t *slot, uint32_t size, const chain_order_t *order,
+                               char *why, size_t why_size);
+bool chain_sink_write(chain_sink_t *sink, const void *data, size_t length, char *why, size_t why_size);
+uint32_t chain_sink_written(const chain_sink_t *sink);
+/* Length, sha256 (when ordered), then the head, then image validation (and signature in a signed build).
+ * True with the image's version in `why`. Frees the sink either way. */
+bool chain_sink_end(chain_sink_t *sink, char *why, size_t why_size);
+/* Drops the transfer and frees the sink; the slot is left with no image. NULL is a no-op. */
+void chain_sink_abort(chain_sink_t *sink);
+
+/* GET order->url into `slot` through a sink; the caller checks the url first (store_fw_url_ok).
+ * `progress` (may be NULL) is called at each 10 %. True with the image's version in `why`. */
+bool chain_fetch_url(const esp_partition_t *slot, const chain_order_t *order,
+                     void (*progress)(uint32_t done, uint32_t total), char *why, size_t why_size);
 #endif

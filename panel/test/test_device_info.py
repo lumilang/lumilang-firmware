@@ -5,6 +5,7 @@ must say, bounded by DEVICE_INFO_MAX, and no stored byte that ends a string.
     python3 panel/test/test_device_info.py
 
 @req DEV-28
+@req OTA-15
 """
 import json
 import subprocess
@@ -13,7 +14,7 @@ import tempfile
 from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
-MAX = 896   # device_info.h's DEVICE_INFO_MAX and mqtt-link's MQTT_LINK_DEVICE_MAX
+MAX = 984   # device_info.h's DEVICE_INFO_MAX and mqtt-link's MQTT_LINK_DEVICE_MAX
 fails = []
 
 
@@ -58,14 +59,15 @@ EXPECT = [
              "touch": {"ctrl": "FT6236", "kind": "capacitive", "points": 2}}, [],
      "i80 ILI9488: rendered rgb565, sent rgb666, bgr; FT6236 capacitive, two points"),
     ("rgb", {"display": {"pclk": 14000000, "bb": 10, "rgbrst": True}}, [], "rgb: pixel clock and both DMA guards"),
-    ("spi", {"display": {"render": "rgb565s", "swap": True}}, ["display.pclk", "display.bb", "display.invert", "touch"],
-     "spi: byte-swapped rgb565; no pclk, guards, unset flag or touch section"),
+    ("spi", {"display": {"render": "rgb565s", "swap": True}}, ["display.pclk", "display.bb", "display.invert", "touch", "loader"],
+     "spi: byte-swapped rgb565; no pclk, guards, unset flag, touch section or loader slot"),
     ("round", {"display": {"shape": "round", "inset": 35}}, [], "round: shape and its inset"),
     ("epd", {"display": {"refresh": "epd", "partials": 10, "wire": "bw", "bits": 1, "buf": "full"},
              "backlight": "none", "mem": {"emb": "psram"}}, ["touch"],
      "e-paper: 1 bit on the wire, full frames, ten partials between fulls, no backlight or touch, S3R8"),
     ("c3", {"mem": {"psram_kb": 0, "psram": "none", "pool_kb": 32}, "chip": {"cores": 1},
-            "touch": {"kind": "capacitive", "points": 1}}, [], "C3: no PSRAM, a 32 KB pool, one core, CST816S"),
+            "touch": {"kind": "capacitive", "points": 1}, "loader": "board-probe", "loader_version": "v6.1-probe"}, [],
+     "C3: no PSRAM, a 32 KB pool, one core, CST816S, the probe in its loader slot"),
     ("dsi", {"display": {"bus": "dsi", "pclk": 52000000, "rotation": 180, "rotate_by": "cpu",
                        "rotate_set": "auto", "rotate_modes": "auto,controller,cpu"}, "cfg": "fallback"}, [],
      "dsi: its DPI clock, on the fallback, turned 180 on the CPU by auto, with the modes it offers (HW-70)"),

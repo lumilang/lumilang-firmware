@@ -14,8 +14,6 @@
 #include <string.h>
 
 #include "esp_app_desc.h"
-#include "esp_crt_bundle.h"
-#include "esp_http_client.h"
 #include "esp_log.h"
 #include "esp_ota_ops.h"
 #include "esp_system.h"
@@ -48,28 +46,9 @@ static bool app_bootable(char *why, size_t why_size)
     return true;
 }
 
-/* The body into the sink, progress every 10 %. */
-static bool stream(esp_http_client_handle_t client, uint32_t size, char *why, size_t why_size)
+static void progress(uint32_t done, uint32_t total)
 {
-    static char block[4096];
-    int last_percent = -1;
-    while (sink_written() < size) {
-        int received = esp_http_client_read(client, block, sizeof(block));
-        if (received <= 0) {
-            snprintf(why, why_size, "the download stopped at %u of %u bytes", (unsigned) sink_written(), (unsigned) size);
-            sink_abort();
-            return false;
-        }
-        if (!sink_write(block, (size_t) received, why, why_size)) {
-            return false;
-        }
-        int percent = (int) ((uint64_t) sink_written() * 100 / size);
-        if (percent / 10 != last_percent / 10) {
-            last_percent = percent;
-            say("%d%% (%u/%u)", percent, (unsigned) sink_written(), (unsigned) size);
-        }
-    }
-    return true;
+    say("%u%% (%u/%u)", (unsigned) ((uint64_t) done * 100 / total), (unsigned) done, (unsigned) total);
 }
 
 static bool fetch_url(const chain_order_t *order, char *why, size_t why_size)
@@ -77,50 +56,11 @@ static bool fetch_url(const chain_order_t *order, char *why, size_t why_size)
     if (!store_fw_url_ok(order->url, why, why_size)) {
         return false;
     }
-    esp_http_client_config_t client_config = {
-        .url = order->url,
-        .crt_bundle_attach = esp_crt_bundle_attach,
-        .timeout_ms = 20000,
-        .buffer_size = 4096,
-    };
-    esp_http_client_handle_t client = esp_http_client_init(&client_config);
-    if (!client) {
-        snprintf(why, why_size, "no memory for an http client");
-        return false;
-    }
-    bool ok = false;
-    esp_err_t result = esp_http_client_open(client, 0);
-    if (result != ESP_OK) {
-        snprintf(why, why_size, "could not reach %.120s (%s)", order->url, esp_err_to_name(result));
-        goto out;
-    }
-    int64_t content_length = esp_http_client_fetch_headers(client);
-    int status = esp_http_client_get_status_code(client);
-    if (status != 200) {
-        snprintf(why, why_size, "the server answered %d", status);
-        goto out;
-    }
-    if (order->size && content_length > 0 && content_length != (int64_t) order->size) {
-        snprintf(why, why_size, "the server offers %lld bytes, the order said %u", (long long) content_length, (unsigned) order->size);
-        goto out;
-    }
-    uint32_t size = order->size ? order->size : (uint32_t) (content_length > 0 ? content_length : 0);
-    if (!size) {
-        snprintf(why, why_size, "no Content-Length and no size in the order: nothing bounds the write before the erase");
-        goto out;
-    }
-    if (!sink_begin(s_app, size, why, why_size)) {
-        goto out;
-    }
-    say("fetching %u bytes from %s", (unsigned) size, order->url);
-    ok = stream(client, size, why, why_size);
-out:
-    esp_http_client_close(client);
-    esp_http_client_cleanup(client);
-    return ok;
+    say("fetching %s", order->url);
+    return chain_fetch_url(s_app, order, progress, why, why_size);
 }
 
-/* Carries out one order. True only once otadata points at a verified app. */
+/* Carries out one order. True only once otadata points at a verified app; `why` then holds its version. */
 static bool carry_out(const chain_order_t *order, char *why, size_t why_size)
 {
     bool got;
@@ -129,14 +69,28 @@ static bool carry_out(const chain_order_t *order, char *why, size_t why_size)
     }
 #if CHAIN_HAS_TOPIC
     else if (order->src == CHAIN_SRC_TOPIC) {
-        got = sink_begin(s_app, order->size, why, why_size) && link_fetch_topic(order, why, why_size);
+        chain_sink_t *sink = chain_sink_begin(s_app, order->size, order, why, why_size);
+        got = sink && link_fetch_topic(order, sink, why, why_size);
+        if (got) {
+            got = chain_sink_end(sink, why, why_size);   /* frees the sink either way */
+        } else {
+            chain_sink_abort(sink);
+        }
     }
 #endif
     else {
         snprintf(why, why_size, "this loader cannot fetch that source");
         return false;
     }
-    return got && sink_end(order, why, why_size);
+    if (!got) {
+        return false;
+    }
+    esp_err_t result = esp_ota_set_boot_partition(s_app);
+    if (result != ESP_OK) {
+        snprintf(why, why_size, "esp_ota_set_boot_partition: %s", esp_err_to_name(result));
+        return false;
+    }
+    return true;
 }
 
 static void boot_app(const char *because)

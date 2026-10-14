@@ -1190,6 +1190,11 @@ bool ctrl_device(char *out, size_t n)
     d.tctrl = c.touch_sda >= 0 ? c.touch_controller : NULL;
     d.bl_pin = panel_darkens(&c);
 #endif
+    char loader[32], loader_version[32];
+    if (panel_chain_loader(loader, loader_version)) {   /* @req OTA-15 */
+        d.loader = loader;
+        d.loader_version = loader_version;
+    }
     if (device_info_json(&d, out, n)) {
         return true;
     }
@@ -1806,6 +1811,14 @@ static void chain_verb(const char *arguments)
     panel_chain_restart();
 }
 
+/* LOADER: the loader into the loader slot, on a task of its own; the answer says it started. @req OTA-15 */
+static void loader_verb(const char *arguments)
+{
+    char out[240];
+    panel_loader_verb(arguments, s_board_name, out, sizeof(out));
+    reply("%s", out);
+}
+
 /* Verbs matched as a whole word, each handed the rest of its line. */
 static const struct {
     const char *word;
@@ -1815,6 +1828,7 @@ static const struct {
     {"ROTATE", rotate_verb},
     {"MADCTL", madctl_verb},
     {"CHAIN", chain_verb},
+    {"LOADER", loader_verb},
 };
 
 static bool word_verb(const char *line)
