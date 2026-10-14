@@ -168,6 +168,8 @@ typedef struct {
 void probe_i2c_scan(int sda_gpio, int scl_gpio, const probe_i2c_scan_options_t *options, probe_i2c_found_t *found);
 /* `i2cscan <sda> <scl> [touch=1] [int=G]`, refusals as an err. */
 void probe_i2c_scan_command(char *words);
+/* Whether a scan's pull-up on these lines would set a strap against its boot level; -1 is no interrupt line. */
+bool probe_i2c_pull_up_refused(int sda_gpio, int scl_gpio, int interrupt_gpio);
 
 struct probe_candidate_s;
 

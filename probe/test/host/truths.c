@@ -97,6 +97,8 @@ bool truth_i2c_case(const char *id, truth_t *truth)
         {"i2c_pca9554", "PCA9554", 8, 9, 0x20, 2, 0, 0, false, false, false, false, false},
         {"i2c_aw9523", "AW9523", 6, 5, 0x58, 2, 0, 0, false, false, false, false, false},
         {"i2c_ch422g", "CH422G", 8, 9, -1, 2, 0, 0, false, false, false, false, false},
+        {"i2c_s3_straps", "CST816", 3, 46, 0x15, 2, 0, 0, false, false, false, false, false},
+        {"i2c_esp32_strap", "CST816", 12, 13, 0x15, 2, 0, 0, false, false, false, false, false},
     };
     for (size_t index = 0; index < sizeof CASES / sizeof CASES[0]; index++) {
         if (strcmp(id, CASES[index].id)) {
@@ -104,6 +106,7 @@ bool truth_i2c_case(const char *id, truth_t *truth)
         }
         modelled_bus(truth, CASES[index].id, "a scan case for the modelled bus", CASES[index].chip, CASES[index].sda,
                      CASES[index].scl, CASES[index].address);
+        truth->chip = strcmp(id, "i2c_esp32_strap") ? truth->chip : PL_CHIP_ESP32;   /* @req HW-12 */
         truth->i2c_rise_us = CASES[index].rise_us;
         truth->i2c_stretch_us = CASES[index].stretch_us;
         truth->i2c_hold_clocks = CASES[index].hold_clocks;

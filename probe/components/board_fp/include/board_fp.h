@@ -72,6 +72,8 @@ board_fingerprint_ohms_t board_fingerprint_external_pull_ohms(int millivolts, in
 
 /* Hazard: this pull held across a reset sets a strap against its boot level; a chip without a table refuses all. */
 bool board_fingerprint_pull_hazard(bfp_chip_t chip, int gpio, bool pull_down);
+/* The same for an open-drain bus line held under the pull-up; -1 is no line. */
+bool board_fingerprint_bus_pull_up_hazard(bfp_chip_t chip, int gpio);
 
 typedef struct {
     int  digital_up, digital_dn;   /* the level under each pull; -1 not read */

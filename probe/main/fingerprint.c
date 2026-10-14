@@ -87,10 +87,10 @@ typedef struct {
     int sda, scl;
 } pair_t;
 
-/* The idle gate: free or held high, or a strap read high under the one pull it allows. */
+/* The idle gate: free or held high, or a strap not read low under the pull-up (the scan refuses one it may not pull). */
 static bool idles_high(const bfp_pin_t *pin)
 {
-    return pin->cls == 'F' || pin->cls == 'H' || (pin->cls == 'N' && pin->up == 1);
+    return pin->cls == 'F' || pin->cls == 'H' || (pin->cls == 'N' && pin->up != 0);
 }
 
 static bool usable_pair(const bfp_record_t *r, int sda, int scl)
@@ -119,7 +119,8 @@ static int candidate_pairs(const bfp_record_t *record, pair_t *out, int most)
 static bool scan_pair(bfp_record_t *record, pair_t pair, bool *answered)
 {
     *answered = false;
-    if (probe_pin_is_dangerous(pair.sda) || probe_pin_is_dangerous(pair.scl) || pair.sda == pair.scl) {
+    if (probe_pin_is_dangerous(pair.sda) || probe_pin_is_dangerous(pair.scl) || pair.sda == pair.scl
+        || probe_i2c_pull_up_refused(pair.sda, pair.scl, -1)) {
         probe_emitf("{\"t\":\"i2cscan\",\"sda\":%d,\"scl\":%d,\"outcome\":\"reserved\"}", pair.sda, pair.scl);
         return false;
     }

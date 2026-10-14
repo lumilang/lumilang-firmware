@@ -146,6 +146,12 @@ bool board_fingerprint_pull_hazard(bfp_chip_t chip, int gpio, bool pull_down)
     return !chip_known;
 }
 
+/* @req HW-12. The S3 latches straps only at Chip Reset, which resets every pull first (TRM v1.8 7.1.3, 8.1). */
+bool board_fingerprint_bus_pull_up_hazard(bfp_chip_t chip, int gpio)
+{
+    return gpio >= 0 && chip != BFP_ESP32S3 && board_fingerprint_pull_hazard(chip, gpio, false);
+}
+
 /* @req HW-12 */
 board_fingerprint_ohms_t board_fingerprint_external_pull_ohms(int millivolts, int top_millivolts, bool pulled_up)
 {

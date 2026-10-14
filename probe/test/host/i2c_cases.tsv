@@ -17,3 +17,5 @@ i2c_ch422g	8 9	"confirmed":{"0x23":"CH422G","0x24":"CH422G","0x26":"CH422G","0x3
 exp_tca9555	8 9	"confirmed":{"0x21":"TCA9555 defaults"},"acked_only":[]
 exp_pi4ioe	8 9	"confirmed":{"0x43":"PI4IOE5V6408"},"acked_only":[]
 rst_gt911	8 9	"outcome":"ok"|"confirmed":{},"acked_only":[]
+i2c_s3_straps	3 46	"outcome":"ok"|"confirmed":{"0x15":"b5"}
+i2c_esp32_strap	12 13	a boot strap the pull-up would set against its boot level

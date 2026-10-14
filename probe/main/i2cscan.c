@@ -15,6 +15,7 @@
 #include "freertos/FreeRTOS.h"
 #include "freertos/task.h"
 
+#include "bfp_esp.h"
 #include "board_fp.h"
 #include "panel_map.h"
 #include "board_io.h"
@@ -443,11 +444,11 @@ static int half_period(const line_t *sda, const line_t *scl)
     return slower * 5 < HALF_FLOOR_US ? HALF_FLOOR_US : slower * 5 > HALF_CEIL_US ? HALF_CEIL_US : slower * 5;
 }
 
-/* @req HW-12. The scan holds every line under the pull-up; -1 is no line. */
-static bool pull_up_refused(int sda_gpio, int scl_gpio, int interrupt_gpio)
+bool probe_i2c_pull_up_refused(int sda_gpio, int scl_gpio, int interrupt_gpio)
 {
-    return pinchar_pull_hazard(sda_gpio, false) || pinchar_pull_hazard(scl_gpio, false)
-           || (interrupt_gpio >= 0 && pinchar_pull_hazard(interrupt_gpio, false));
+    bfp_chip_t chip = bfp_esp_chip();
+    return board_fingerprint_bus_pull_up_hazard(chip, sda_gpio) || board_fingerprint_bus_pull_up_hazard(chip, scl_gpio)
+           || board_fingerprint_bus_pull_up_hazard(chip, interrupt_gpio);
 }
 
 /* @req HW-84. The scan's line checks and clock, for a caller that reads and writes registers. */
@@ -459,7 +460,7 @@ const char *probe_i2c_open(probe_i2c_bus_t *bus, int sda_gpio, int scl_gpio)
     if (probe_pin_is_dangerous(sda_gpio) || probe_pin_is_dangerous(scl_gpio) || sda_gpio == scl_gpio) {
         return "reserved or held";
     }
-    if (pull_up_refused(sda_gpio, scl_gpio, -1)) {
+    if (probe_i2c_pull_up_refused(sda_gpio, scl_gpio, -1)) {
         return "a boot strap the pull-up would set against its boot level";
     }
     const char *refused = lines_refuse(bus, &sda, &scl, &recovered);
@@ -536,7 +537,7 @@ static const char *scan_refused(int sda_gpio, int scl_gpio, int interrupt_gpio)
         || sda_gpio == scl_gpio || probe_safe_mode() || interrupt_bad) {
         return "a pin is reserved or held, the two are one, int is one of them, a panel is up, or safe mode";
     }
-    return pull_up_refused(sda_gpio, scl_gpio, interrupt_gpio) ? "a boot strap the pull-up would set against its boot level"
+    return probe_i2c_pull_up_refused(sda_gpio, scl_gpio, interrupt_gpio) ? "a boot strap the pull-up would set against its boot level"
                                                                : NULL;
 }
 
