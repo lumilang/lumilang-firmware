@@ -272,7 +272,7 @@ function makeFingerprint(env) {
   }
 
   // --- the probe way: Identify my board with one line to what it records, or the probe with nothing sent ----------
-  // The board list itself is the first stage (WEB-24); this is what "Detect my board: use the probe" leads to.
+  // The board list itself is the first stage (WEB-24); this is the detect panel "Can't find your board? Detect it" opens (WEB-35).
   function renderChoice() {
     const svc = env.api && F.healthy;
     $('fpChoice').innerHTML = (svc ? '<p><button class="btn" id="fpIdentify">' + tx('choice.identify') + '</button></p>' +
@@ -281,8 +281,6 @@ function makeFingerprint(env) {
       '<p id="fpChoiceMsg" class="after" style="display:block"></p>';
     if (svc) $('fpIdentify').onclick = () => identify();
     if (!svc && $('fpHealthAgain')) $('fpHealthAgain').onclick = () => { F.healthChecked = false; F.healthRefused = false; renderChoice(); health().then(flush); };
-    // The install page's "Detect my board" opens this page with #identify: start where the person pressed, once.
-    if (svc && !F.identify && !F.autoStarted && env.hash() === '#identify') { F.autoStarted = true; identify(); }
   }
   function identify() {
     F.identify = {at: new Date().toISOString()};
@@ -359,7 +357,7 @@ function makeFingerprint(env) {
   // The page ranks and orders nothing. Each answer names one `step`: console lines for the probe (scan, rail, lamp), or
   // a candidate's line to install for the board-settings test (confirm). The page carries it out, posts the probe's
   // lines and a `sent` line back, and asks again, until a candidate is kept on the glass or the person stops.
-  const loop = {n: 0, pending: [], lines: [], step: null, current: null, failures: 0, seen: [], installed: null, probeGone: false};
+  const loop = {pending: [], lines: [], step: null, current: null, failures: 0, seen: [], installed: null, probeGone: false};
   // The record that ends each console verb's work; an `err` ends any of them.
   const STEP_DONE = {i2cscan: 'i2cscan', step: 'step', touchrst: 'touch_reset', expander: 'expander_step', rail: 'rail', lamp: 'lamp', 'lamp map': 'lamp_map',
                      draw: 'draw', xpt2046: 'xpt2046'};
@@ -401,7 +399,7 @@ function makeFingerprint(env) {
   async function nextCandidate(extra) {
     if (!identifying() || !F.session) return;
     const sent = {probe: loop.lines.splice(0, 600), attempts: loop.pending.splice(0)};
-    if (!extra) $('fpBox').innerHTML = '<p class="fpwait">' + tx('loop.asking') + '</p>';
+    if (!extra) { env.waiting(false); $('fpBox').innerHTML = '<p class="fpwait">' + tx('loop.asking') + '</p>'; }
     const reply = await call('POST', '/v1/setups/' + encodeURIComponent(F.session.id) + '/candidates',
       compact({client: compact(payload().client), share: true, probe: sent.probe.length ? sent.probe : null,
                attempts: sent.attempts.length ? sent.attempts : null, stay: true}), F.session.key, true);
@@ -422,23 +420,22 @@ function makeFingerprint(env) {
   function wireMore() {
     $('fpPicker').onclick = () => env.showPicker();
     $('fpRun').onclick = () => runProbe();
-    $('fpStop').onclick = () => { loop.step = null; $('fpBox').innerHTML = '<p class="hint">' + tx('loop.stopped') + '</p>'; };
+    $('fpStop').onclick = () => { loop.step = null; env.waiting(false); $('fpBox').innerHTML = '<p class="hint">' + tx('loop.stopped') + '</p>'; };
     $('fpImpGo').onclick = () => importNow();
   }
 
   function heading(candidate, reply) {
-    return '<strong>' + tx('loop.candidate', {n: loop.n, name: nameOf(candidate.board)}) + '</strong> <code>' + esc(candidate.board) + '</code><p>' +
-      esc(candidate.why) + ' <span class="after" style="display:inline">(' + esc(candidate.source) + ')</span></p>' + replyNotes(reply, nameOf, tx);
+    return '<strong>' + tx('loop.candidate', {name: nameOf(candidate.board)}) + '</strong><p>' + esc(candidate.why) + '</p>' + replyNotes(reply, nameOf, tx);
   }
 
   function renderCandidate(reply) {
-    const candidate = (reply.candidates || [])[0], step = reply.step || {kind: 'confirm', line: candidate && candidate.line, why: ''};
-    const probeStep = isProbeStep(step);
+    const candidate = (reply.candidates || [])[0], step = reply.step || {kind: 'confirm', line: candidate && candidate.line, why: ''}, probeStep = isProbeStep(step);
     loop.reply = reply;
     loop.current = candidate ? opened(loop, candidate) : null;   // a probe step can come before any candidate: its lines are what the service ranks by
     if (probeStep && !loop.probeGone && F.hello && F.hello.fwk === 'probe') { runStep(step); return; }
-    if (!candidate || NOT_FOUND.includes(step.kind)) { $('fpBox').innerHTML = notFoundHtml(reply, step, nameOf, tx, esc) + more(); wireMore(); return; }
-    $('fpBox').innerHTML = '<div id="fpLoop" class="notice">' + heading(candidate, reply) + offerHtml(probeStep, step, tx, esc) + '</div>' + more();
+    if (!candidate || NOT_FOUND.includes(step.kind)) { env.waiting(false); $('fpBox').innerHTML = notFoundHtml(reply, step, nameOf, tx, esc) + more(); wireMore(); return; }
+    env.waiting(true);   // the silent stop: the person decides now, and the page says so
+    $('fpBox').innerHTML = '<div id="fpLoop" class="notice" data-board="' + esc(candidate.board) + '">' + heading(candidate, reply) + offerHtml(probeStep, step, tx, esc) + '</div>' + more();
     wireMore();
     const line = ['confirm', 'untested'].includes(step.kind) && step.line ? String(step.line) : candidate.line;
     $('fpUse').onclick = () => { loop.installed = {line}; use(candidate.board, 'accepted', line); };
@@ -473,13 +470,15 @@ function makeFingerprint(env) {
     const step = loop.step, asked = step.asking, mine = step.question && asked && step.question.id === asked.id && Array.isArray(step.question.options);
     const question = mine ? step.question : asked && {text: asked.q, options: asked.opts.map(option => ({value: option.v, label: option.l}))};
     const asking = !!asked && !!question;
-    $('fpBox').innerHTML = '<div id="fpLoop" class="notice">' + (loop.current ? heading(loop.current, loop.reply) : replyNotes(loop.reply, nameOf, tx)) +
+    $('fpBox').innerHTML = '<div id="fpLoop" class="notice"' + (loop.current ? ' data-board="' + esc(loop.current.board) + '">' + heading(loop.current, loop.reply)
+      : '>' + replyNotes(loop.reply, nameOf, tx)) +
       '<p class="fpwait">' + tx('loop.step.' + step.kind) + ' ' + esc(step.why) + ' ' + tx('loop.step.at', {at: Math.min(step.at + 1, step.commands.length), n: step.commands.length}) + '</p>' +
-      (asking ? '<p><strong>' + esc(question.text) + '</strong></p><p>' + question.options.map((option, index) =>
-        '<button class="btn' + (index ? ' ghost' : '') + '" id="fpAnswer' + index + '">' + esc(option.label) + '</button>').join(' ') + '</p>' : '') +
-      '</div>' + more();
+      (asking ? questionHtml(question, step.unsure, tx, esc) : '') + '</div>' + more();
     wireMore();
-    if (asking) question.options.forEach((option, index) => { $('fpAnswer' + index).onclick = () => env.send('@' + asked.seq + ' ' + option.value); });
+    env.waiting(asking && !step.unsure);
+    if (!asking) return;
+    question.options.forEach((option, index) => { $('fpAnswer' + index).onclick = () => env.send('@' + asked.seq + ' ' + option.value); });
+    $('fpUnsure').onclick = () => { step.unsure = true; renderStep(); };
   }
 
   // The board-settings test's verdict on an installed candidate (HW-73): kept ends the loop, reverted goes on to the next.
@@ -656,8 +655,8 @@ function makeFingerprint(env) {
     if (confirm.state === 'waiting') { box.innerHTML = '<p>' + tx('confirm.wait') + '</p>'; return; }
     const left = Math.max(0, Math.ceil((confirm.until - now()) / 1000));
     box.innerHTML = '<p><strong>' + tx('confirm.' + (['touch', 'keys', 'digits'].includes(confirm.input) ? confirm.input : 'touch')) +
-      '</strong> ' + tx('confirm.left', {seconds: left}) + '</p>' +
-      (confirm.input === 'touch' ? '<p class="hint">' + tx('confirm.reached', {n: confirm.reached.length}) + '</p>' : '') +
+      '</strong></p><p class="hint">' + (confirm.input === 'touch' ? tx('confirm.reached', {n: confirm.reached.length}) + ' \u00b7 ' : '') +
+      tx('confirm.left', {seconds: left}) + '</p>' +
       (confirm.input === 'digits' ? '<p><input id="fpConfirmDigits" inputmode="numeric" maxlength="2" autocomplete="off" size="4"> ' +
         '<button class="btn" id="fpConfirmGo">' + tx('proof.check') + '</button></p>' : '') +
       (confirm.msg ? '<p class="hint">' + esc(confirm.msg) + '</p>' : '') +
@@ -676,7 +675,8 @@ function makeFingerprint(env) {
     // The report is asked for too: a reverted first install comes back not set up, and lists nothing by itself.
     if (message) env.setTimeout(() => env.send('screen'), 6000);
     if (!message || message.state === 'kept') {
-      $('fpConfirm').innerHTML = message ? '<div class="notice good"><strong>' + tx('confirm.kept') + '</strong></div>' : '';
+      $('fpConfirm').innerHTML = message ? keptHtml(tx, env.named()) : '';
+      if (message) $('fpAnother').onclick = () => env.again();
       proofStep();
       return;
     }
@@ -860,12 +860,21 @@ function makeFingerprint(env) {
 // A step the probe carries out: console lines of one of its kinds.
 const PROBE_STEPS = ['scan', 'rail', 'lamp', 'draw'], NOT_FOUND = ['none', 'not_found'];
 const isProbeStep = step => PROBE_STEPS.includes(step.kind) && Array.isArray(step.commands) && step.commands.length > 0;
-// A candidate the loop shows: counted when it is a new one.
+// A candidate the loop shows, and the boards it has shown.
 function opened(loop, candidate) {
-  if (!loop.current || loop.current.line !== candidate.line) loop.n++;
   if (!loop.seen.includes(candidate.board)) loop.seen.push(candidate.board);
   return candidate;
 }
+// The probe takes no answer outside its options: "I don't know" sends nothing and leaves the question to its own timeout.
+function questionHtml(question, unsure, tx, escapeHtml) {
+  return '<p><strong>' + escapeHtml(question.text) + '</strong></p><p>' + question.options.map((option, index) =>
+    '<button class="btn' + (index ? ' ghost' : '') + '" id="fpAnswer' + index + '">' + escapeHtml(option.label) + '</button>').join(' ') +
+    ' <button class="link" id="fpUnsure">' + tx('loop.dontknow') + '</button></p>' + (unsure ? '<p class="hint">' + tx('loop.dontknow.wait') + '</p>' : '');
+}
+// The glass kept it: done, with the board named, and the next board one click away.
+const keptHtml = (tx, name) => '<div class="notice good"><strong>' + tx('confirm.kept', {name}) + '</strong><p><button class="btn" id="fpAnother">' +
+  tx('confirm.another') + '</button></p></div>';
+
 // No board the service can offer or test: said as that, with its reason, before the ways on.
 function notFoundHtml(reply, step, nameOf, tx, escapeHtml) {
   return '<div id="fpNotFound" class="notice"><p><strong>' + tx('loop.notfound') + '</strong></p>' +
@@ -931,8 +940,14 @@ function firstFlashBuild(builds, chip, mb) {
   return (builds || []).filter(build => build.chipFamily === chip && build.flash <= mb).sort((smaller, larger) => larger.flash - smaller.flash)[0] || null;
 }
 
-// One ROM-loader session: measure, pick, write, reset; build is null when nothing is built for the chip.
-async function firstFlash(flasher) {
+// The S3's eFuse names the PSRAM in its package (esptool getPsramCap): 8 MB is octal, 2 MB quad; 0 says nothing.
+const EFUSE_PSRAM_MODE = {'ESP32-S3': {1: 'oct', 2: 'quad'}};
+async function measuredPsram(loader, chip) {
+  return EFUSE_PSRAM_MODE[chip] && loader.chip.getPsramCap ? EFUSE_PSRAM_MODE[chip][await loader.chip.getPsramCap(loader)] || null : null;
+}
+
+// One ROM-loader session: measure, let `choose` pick the build (and any part it adds), write, reset; no build writes nothing.
+async function romFlash(flasher, choose) {
   const transport = new flasher.esptool.Transport(flasher.port);
   const loader = new flasher.esptool.ESPLoader({transport, baudrate: 115200,
     terminal: {clean() {}, writeLine: flasher.log, write: flasher.log}});
@@ -941,19 +956,54 @@ async function firstFlash(flasher) {
     await loader.main();
     const chip = loader.chip.CHIP_NAME;
     const flash = measuredFlash(chip, await loader.readFlashId(), loader.chip.getFlashCap ? await loader.chip.getFlashCap(loader) : null);
-    const combined = flash.mb ? firstFlashBuild(flasher.manifests.first.builds, chip, flash.mb) : null;
-    const build = combined || (flasher.manifests.probe.builds || []).find(candidate => candidate.chipFamily === chip) || null;
-    if (!build) return {chip, flash, build, combined: false};
+    const psram = await measuredPsram(loader, chip), picked = Object.assign({chip, flash, psram}, choose(chip, flash, psram));
+    if (!picked.build) return picked;
     const fileArray = [];
-    for (const part of build.parts) fileArray.push({data: await flasher.part(part.path), address: part.offset});
+    for (const part of picked.build.parts) fileArray.push({data: await flasher.part(part.path), address: part.offset});
+    fileArray.push(...(picked.extra || []));
     await loader.writeFlash({fileArray, flashMode: 'keep', flashFreq: 'keep', flashSize: 'keep', eraseAll: !!flasher.erase, compress: true,
       reportProgress: (index, written, total) => flasher.progress(5 + Math.round(90 * (index + written / total) / fileArray.length),
         'writing part ' + (index + 1) + ' of ' + fileArray.length)});
     try { await loader.after('hard_reset'); } catch (error) { flasher.log('the reset after the write failed: ' + ((error && error.message) || error)); }
-    return {chip, flash, build, combined: !!combined};
+    return picked;
   } finally {
     try { await transport.disconnect(); } catch (closed) { /* already closed */ }
   }
+}
+
+async function firstFlash(flasher) {
+  return romFlash(flasher, (chip, flash) => {
+    const combined = flash.mb ? firstFlashBuild(flasher.manifests.first.builds, chip, flash.mb) : null;
+    return {build: combined || (flasher.manifests.probe.builds || []).find(candidate => candidate.chipFamily === chip) || null, combined: !!combined};
+  });
+}
+
+// A header larger than the flash fails to boot (HW-54), and an image for another PSRAM leaves it unused (HW-94): the largest that
+// fits, of the measured PSRAM, else of the PSRAM the board file's class states.
+function boardBuild(classes, chip, mb, psram, stated) {
+  const modes = build => build.psram || [], wanted = psram ? [psram] : modes(stated || {});
+  const fits = (classes || []).filter(build => build.chipFamily === chip && build.flashMb && build.flashMb <= mb &&
+    (!wanted.length || !modes(build).length || wanted.some(mode => modes(build).includes(mode))));
+  return fits.sort((smaller, larger) => larger.flashMb - smaller.flashMb || !!smaller.class - !!larger.class)[0] || null;
+}
+async function boardFlash(flasher) {
+  return romFlash(flasher, (chip, flash, psram) => {
+    if (flasher.want && chip !== flasher.want) return {build: null, wrong: true};
+    const build = flash.mb ? boardBuild(flasher.classes || flasher.builds, chip, flash.mb, psram, (flasher.builds || [])[0])
+      : (flasher.builds || []).find(candidate => candidate.chipFamily === chip) || null;
+    if (!build || !flasher.nvs) return {build};
+    if (!build.nvs || build.nvs.refused) {
+      return {build: null, why: (build.nvs && build.nvs.refused) || 'This build is published as one merged image, with no partition table to place NVS by.'};
+    }
+    return {build, extra: [{data: flasher.nvs(build), address: build.nvs.offset}]};
+  });
+}
+
+// What a write measured and wrote, in one line for the progress bar.
+function boardFlashSaid(result) {
+  const flash = result.flash.mb ? result.flash.mb + ' MB of flash' : 'flash of unknown size';
+  return result.chip + ', ' + flash + (result.psram ? ', ' + result.psram + ' PSRAM' : '') + ': wrote the ' +
+    (result.build.flashMb ? result.build.flashMb + ' MB ' : '') + 'panel image.';
 }
 
 // What the first flash wrote, in one line for the progress bar.

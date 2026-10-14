@@ -80,8 +80,7 @@ const proofLine = P => (P.sim.sent.find(l => l.startsWith('proof ')) || '').spli
 function pickFromList(P, board) {
   const item = P.$('boardList').querySelectorAll('[data-pick]').find(x => x.dataset.pick === board);
   if (!item) throw new Error('the picker does not offer ' + board);
-  item.click();
-  if (!P.click('usePick')) throw new Error('no usePick for ' + board);
+  item.click();   // its card opens, with Install on this board
 }
 
 // A probe process as the page's serial port: its console in real time, the page's lines written to it. Once the page installs
@@ -198,7 +197,7 @@ async function installJudged(P, kept) {
   await settle(P);
 }
 
-// A page whose serial port is a probe process, booted, with Identify pressed and the port attached.
+// A page whose serial port is a probe process, booted, with Start detection pressed: a probe answering `hello` is used as it is.
 async function serialPage(makeProbe, booted, environment, api, html) {
   let probe = null;
   const harnessPage = loadPage({html, makeSim: clock => (probe = makeProbe(clock)), env: environment, service: forward(api)});
@@ -206,8 +205,7 @@ async function serialPage(makeProbe, booted, environment, api, html) {
   if (!(await pumpUntil(harnessPage, () => harnessPage.$('fpChoice').innerHTML.includes('id="fpIdentify"'), 60000))) throw new Error('Identify never offered');
   if (!(await pumpUntil(harnessPage, () => booted(probe), 300000))) throw new Error('the probe never booted');
   harnessPage.click('fpIdentify');
-  await pumpUntil(harnessPage, () => false, 2000);
-  await harnessPage.attach();
+  await pumpUntil(harnessPage, () => false, 3000);
   return harnessPage;
 }
 
@@ -223,7 +221,7 @@ async function turnOnce(P, run) {
     return true;
   }
   if (!inBox(P, 'fpUse')) return false;
-  const shown = (new RegExp('id="fpLoop"[^>]*>.*?<code>([^<]+)</code>').exec(box(P)) || [])[1];
+  const shown = (new RegExp('id="fpLoop"[^>]*data-board="([^"]+)"').exec(box(P)) || [])[1];
   if (!run.offered.includes(shown)) run.offered.push(shown);
   if (run.decline || (run.board && shown !== run.board)) { run.log.push({declined: shown}); P.click('fpNo'); await settle(P); return true; }
   const kept = !run.left.length || run.left.shift() === 'kept';

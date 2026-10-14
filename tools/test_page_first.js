@@ -1,10 +1,11 @@
 // @req WEB-39
 // @req HW-71
-// Step 1's own flash: the ROM loader's flash ID (and the eFuse capacity, where the chip has one) picks the
-// first-manifest build, the probe in ota_1 beside the panel, or the probe alone (tools/test_page.js runs this).
+// Detection's own flash: on a board that does not answer `hello`, Start detection writes the first-manifest build the
+// ROM loader's flash ID (and the eFuse capacity, where the chip has one) picks: the probe in ota_1 beside the panel, or the
+// probe alone (tools/test_page.js runs this).
 
 'use strict';
-const {loadSettled} = require('./pageharness');
+const {detectPage} = require('./pageharness');
 
 // Both panel layouts and the S3 probe, so the S3 has a first flash for 4, 8 and 16 MB; the ESP32 has a probe only.
 const BUILDS = ['probe-esp32.bin', 'probe-esp32s3.bin', {name: 'panel-esp32s3'}, {name: 'panel-esp32s3-4mb', chain: true},
@@ -12,10 +13,11 @@ const BUILDS = ['probe-esp32.bin', 'probe-esp32s3.bin', {name: 'panel-esp32s3'},
 const FLASH_ID = {4: 0x1640ef, 8: 0x1740ef, 16: 0x1840ef};
 
 async function flashed(rom, options = {}) {
-  const page = await loadSettled({probe: {mode: 'boot-report'}, builds: options.builds || BUILDS, rom, missingParts: options.missing});
+  const page = await detectPage({probe: {mode: 'boot-report'}, builds: options.builds || BUILDS, rom, missingParts: options.missing,
+                                  env: options.erase ? {debug: true} : {}});
   if (options.erase) page.$('probeErase').checked = true;
   const write = await page.install('probe', {chip: rom.chip});
-  return {page, write: write || {addresses: []}, said: page.progress('p1')};
+  return {page, write: write || {addresses: []}, said: page.$('flashSaid').textContent + ' ' + page.$('banner').textContent};
 }
 
 module.exports = async function firstFlashScenarios({check, scenario}) {
@@ -65,8 +67,14 @@ module.exports = async function firstFlashScenarios({check, scenario}) {
   await scenario('a chip the probe has no build for is told what to do, and nothing is written (HW-71)', async function noProbeBuild() {
     const {page, said} = await flashed({chip: 'ESP32-C2', flashId: FLASH_ID[4]});
     check(/ESP32-C2/.test(said) && /probe is built for ESP32/.test(said) && /nothing was written/.test(said)
-          && /Which board is it/.test(said), 'it names the chip, the probe’s chips and the way on: ' + said);
+          && /Choose the board from the list/.test(said), 'it names the chip, the probe’s chips and the way on: ' + said);
     check(page.writes.length === 0, 'and writes nothing');
+  });
+
+  await scenario('a board that already runs the probe is detected as it is: nothing is flashed', async function already() {
+    const page = await detectPage({probe: {mode: 'boot-report', hello: {fwk: 'probe', build: '0123456789abcdef'}}, builds: BUILDS, rom: {chip: 'ESP32-S3', flashId: FLASH_ID[8]}});
+    await page.install('probe');
+    check(page.writes.length === 0 && page.sim.sent.includes('hello') && page.sim.sent.includes('!sync'), 'hello answered, so no write: ' + page.sim.sent.slice(0, 4));
   });
 
   await scenario('a part that does not load is never written: the flash stops before it starts', async function missingPart() {
@@ -76,6 +84,6 @@ module.exports = async function firstFlashScenarios({check, scenario}) {
 
   await scenario('a board that never reaches its ROM loader is told how to get there', async function unreachable() {
     const {page, said} = await flashed({chip: 'ESP32-S3', flashId: FLASH_ID[8], unreachable: true});
-    check(/hold BOOT, press RESET/.test(said) && page.writes.length === 0 && !page.port.held, said);
+    check(/Hold BOOT on the board, tap RESET/.test(said) && page.writes.length === 0 && !page.port.held, said);
   });
 };

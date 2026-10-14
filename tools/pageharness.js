@@ -62,6 +62,7 @@ function makeClock() {
     clear(id) { timers.delete(id); },
     async advance(ms) {
       const target = now + ms;
+      await flush();   // what is already under way (a line in a stream) may arm the next timer
       for (;;) {
         let pick = null;
         for (const [id, t] of timers) {
@@ -187,6 +188,7 @@ const strip = h => String(h).replace(RE.tags, ' ').replace(RE.space, ' ').trim()
 function makeDocument(El, byId) {
   const document = {
     _dialog: null,
+    title: 'LumiLang',
     createElement(tag) { return new El(tag, document); },
     getElementById(id) {
       if (!byId.has(id)) byId.set(id, Object.assign(new El('div', document), {id}));
@@ -326,12 +328,19 @@ function makeSerial(clock, sim, port, opts) {
   // A browser without Web Serial is not a browser with a broken one: the
   // property is simply absent, which is what Firefox and Safari look like.
   const clipboard = {writeText: async text => { (opts.copied = opts.copied || []).push(text); }};
+  // `chooser.refuse`: the name of the error the port chooser throws (NotFoundError: dismissed or empty; SecurityError: blocked).
+  const chooser = {refuse: null};
+  const permissions = opts.permission ? {query: async () => ({state: opts.permission})} : undefined;
   const navigator = opts.noSerial ? {language: opts.lang, clipboard} : {
     language: opts.lang,
     clipboard,
+    permissions,
     serial: {
       getPorts: async () => (opts.noPorts ? [] : ports.slice()),
-      requestPort: async () => ports[0] || port,
+      requestPort: async () => {
+        if (chooser.refuse) throw Object.assign(new Error('No port selected by the user.'), {name: chooser.refuse});
+        return ports[0] || port;
+      },
       addEventListener: (ev, fn) => {
         (listeners[ev] = listeners[ev] || []).push(fn);
       },
@@ -373,7 +382,7 @@ function makeSerial(clock, sim, port, opts) {
       return p2;
     },
   };
-  return {navigator, ports, fireSerial, link};
+  return {navigator, ports, fireSerial, link, chooser};
 }
 
 // ------------------------------------------------------------------ the probe
@@ -687,7 +696,8 @@ function generateFresh(builds, page, environment) {
     else if (typeof f === 'object') standInParts(dir, f);
     else fs.writeFileSync(path.join(dir, 'firmware', f), standInImage());
   }
-  execFileSync('python3', [path.join(ROOT, 'tools', 'mksite.py'), dir].concat(environment.DF_SETUP_API ? ['--identify-api', environment.DF_SETUP_API] : []),
+  execFileSync('python3', [path.join(ROOT, 'tools', 'mksite.py'), dir].concat(environment.DF_SETUP_API ? ['--identify-api', environment.DF_SETUP_API] : [],
+                                                                       environment.debug ? ['--debug'] : []),
                {stdio: 'pipe', env: Object.assign({}, process.env, environment)});
   const html = fs.readFileSync(path.join(dir, 'cvsfl', page), 'utf8');
   const manifests = fs.readdirSync(path.join(dir, 'cvsfl')).filter(name => name.endsWith('.json'))
@@ -722,7 +732,8 @@ function pageIO(files, service, boardService, missingParts = []) {
       const request = {url: name, method: init.method || 'GET', headers: init.headers || {}, body: init.body || null, credentials: init.credentials};
       boardRequests.push(request);
       const reply = await boardService(name.slice(name.indexOf('/', 8)), request);
-      return {ok: 400 > reply.status, status: reply.status, json: async () => reply.body, headers: {get: () => null}};
+      const headers = reply.headers || {};
+      return {ok: 400 > reply.status, status: reply.status, json: async () => reply.body, headers: {get: key => headers[key.toLowerCase()] || null}};
     }
     if (name.startsWith('https:') || name.startsWith('http:')) return serviceFetch(name, init);
     if (name.startsWith('firmware/') && !missingParts.includes(name)) {   // a part the page writes itself (WEB-39)
@@ -739,7 +750,8 @@ function pageIO(files, service, boardService, missingParts = []) {
 }
 
 // esptool-js 0.6 as the page drives it: the ROM loader holds the port from main() to disconnect(), and
-// after('hard_reset') pulses RTS as its HardReset does. `rom`: chip, flashId, flashCap (C3/S3 only), unreachable.
+// after('hard_reset') pulses RTS as its HardReset does. `rom`: chip, flashId, flashCap (C3/S3 only), psramCap (S3), unreachable,
+// failAt (the write throws after that many parts). Each write keeps its parts' addresses and bytes.
 function fakeEsptool(clock, rom, writes) {
   const sleep = ms => new Promise(resolve => clock.setTimeout(resolve, ms));
   class Transport {
@@ -749,9 +761,11 @@ function fakeEsptool(clock, rom, writes) {
   class ESPLoader {
     constructor({transport}) {
       this.transport = transport;
-      this.chip = Object.assign({CHIP_NAME: rom.chip}, rom.flashCap === undefined ? {} : {getFlashCap: async () => rom.flashCap});
+      this.chip = Object.assign({CHIP_NAME: rom.chip}, rom.flashCap === undefined ? {} : {getFlashCap: async () => rom.flashCap},
+                                rom.psramCap === undefined ? {} : {getPsramCap: async () => rom.psramCap});
     }
     async main() {
+      if (rom.busy) throw Object.assign(new Error("Failed to execute 'open' on 'SerialPort': Failed to open serial port."), {name: 'NetworkError'});
       if (rom.unreachable) throw new Error('Failed to connect with the device');
       this.transport.device.held = true;
       await sleep(100);
@@ -759,8 +773,12 @@ function fakeEsptool(clock, rom, writes) {
     }
     async readFlashId() { return rom.flashId; }
     async writeFlash(options) {
-      writes.push({addresses: options.fileArray.map(file => file.address), eraseAll: options.eraseAll});
-      options.fileArray.forEach((file, index) => options.reportProgress(index, file.data.length, file.data.length));
+      writes.push({addresses: options.fileArray.map(file => file.address), eraseAll: options.eraseAll,
+                   files: new Map(options.fileArray.map(file => [file.address, file.data]))});
+      for (const [index, file] of options.fileArray.entries()) {
+        if (rom.failAt === index) throw new Error('Timed out waiting for packet header');
+        options.reportProgress(index, file.data.length, file.data.length);
+      }
       await sleep(300);
     }
     async after() {
@@ -861,7 +879,7 @@ function loadPage(opts = {}) {
 
   const sim = (opts.makeSim || (c => new ProbeSim(c, opts.probe || {})))(clock);
   const port = new FakePort(sim, Object.assign({held: !!opts.portHeld}, opts.port || {}));
-  const {navigator, ports, fireSerial, link} = makeSerial(clock, sim, port, opts);
+  const {navigator, ports, fireSerial, link, chooser} = makeSerial(clock, sim, port, opts);
 
   const RealDate = Date;
   function FakeDate(...a) { return a.length ? new RealDate(...a) : new RealDate(clock.EPOCH + clock.now); }
@@ -876,7 +894,7 @@ function loadPage(opts = {}) {
   const location = {reload() { win.reloaded = true; }, search: opts.search || '', hash: opts.hash || '',
                     pathname: '/cvsfl/' + page};
 
-  const boards = opts.boards === null ? null : fakeBoards(opts.boards);
+  const boards = opts.boards === null ? null : fakeBoards(opts.boards, clock);
   const {URLs, Blob, fetch, pageConsole, blobs, consoleLines, requests, boardRequests, parts} = pageIO(files, opts.service, boards, opts.missingParts);
   // The flash the ROM loader reads (WEB-39): 16 MB by its ID unless a scenario says otherwise.
   const rom = Object.assign({chip: 'ESP32-S3', flashId: 0x1840ef}, opts.rom || {}), writes = [];
@@ -908,12 +926,12 @@ function loadPage(opts = {}) {
   const $ = id => document.getElementById(id);
   return {
     clock, document, sim, port, $, win, store, idb, session, declared, ns, blobs, files, consoleLines, requests, boardRequests, boards, ready, copied: () => opts.copied || [],
-    rom, writes, parts,
+    rom, writes, parts, chooser,
     // What the page has put on the screen, flattened, for assertions that are
     // about what the operator can see rather than about the DOM.
-    screen: () => ['banner', 'congrats', 'nextBox', 'sendBox', 'stageNow', 'question', 'log']
+    screen: () => ['banner', 'boardPick', 'sendBox', 'fpConfirm', 'fpBox', 'stageNow', 'question', 'log']
         .map(id => $(id).textContent + ' ' + $(id).innerHTML).join('\n'),
-    progress: id => $(id).querySelector('.msg').textContent,
+    progress: () => $('progress').querySelector('.msg').textContent,
     // Answer whatever question is on screen the way an operator would: find
     // the option and press it. An option button carries its value in a data
     // attribute because its visible text is now a child element - some
@@ -952,59 +970,57 @@ function loadPage(opts = {}) {
       return el ? {classes: [...el.classList._s], title: el.title || ''} : null;
     },
     click(id) { const el = $(id); if (!el) return false; el.click(); return true; },
+    // The debug view's "just connect" (a page built with `debug: true`); the published page connects through Start detection.
     async attach() { $('justConnect').click(); await clock.advance(1); },
 
     ports,
     fireSerial,
     ...link,
-    // Step 1 is the page's own esptool-js session (WEB-39): the button, the ROM loader holding the port, the write,
-    // its hard reset (none with `installerReset: false`) and the port let go.
-    // Every other install is esp-web-tools 10.4.0's, in the order it performs one: the
-    // button is pressed, a dialog appears and takes the port, the write
-    // finishes, the installer hard-resets the board over RTS and lets go, and
-    // the dialog closes. The page reads that dialog rather than listening to
-    // it, so the dialog is what has to be simulated.
-    //
-    // `installerReset: false` is the board this whole investigation is about
-    // - one where those two lines reach nothing, so the installer's own reset
-    // leaves the chip exactly where it flashed it, in the ROM loader.
+    // Every write is the page's own esptool-js session (WEB-39): detection's first flash (`probe`, Start detection on a board
+    // that does not answer `hello`), or the board card's Install (`new`) and Update (`panel`); the ROM loader holds the port,
+    // writes, hard-resets (none with `installerReset: false`) and lets go. Returns that write: addresses and bytes.
     async install(which, opts = {}) {
-      const chip = opts.chip || 'ESP32-S3';
+      if (which === 'install') return installerDialog(opts);   // namecheck: ok the method's parameter as it was
+      Object.assign(rom, {chip: opts.chip || 'ESP32-S3', hardReset: opts.installerReset !== false});
+      const before = writes.length;
       if (which === 'probe') {
-        Object.assign(rom, {chip, hardReset: opts.installerReset !== false});
-        $('probeBtn').click();
-        await clock.advance(1000);
-        await clock.advance(2000);
-        return writes[writes.length - 1];
+        await clock.advance(60);   // Start detection is drawn once the identify service answers its health check
+        $('fpIdentify').click();
+        await clock.advance(3000);
+      } else {
+        $({new: 'installGo', panel: 'updateGo'}[which]).click();
+        await clock.advance(1);
       }
-      const host = $({panel: 'panelBtn', new: 'newBtn', install: 'installBtn'}[which]);
-      host.querySelector('button[slot=activate]').fire('click');
-      // What the installer was handed, read before the page lets go of it on close.
-      const handed = {manifest: host.getAttribute('manifest'), blobs: new Map(blobs)};
-      port.held = true;
-      const dlg = new El('ewt-install-dialog', document);
-      dlg.port = port;
-      dlg._closeDialog = () => { document._dialog = null; };
-      dlg._installState = {state: 'writing', chipFamily: chip,
-                           details: {percentage: 50}};
-      document._dialog = dlg;
-      await clock.advance(400);
-      dlg._installState = {state: 'finished', chipFamily: chip};
-      await clock.advance(600);
-      if (opts.installerReset !== false) {
-        await port.setSignals({dataTerminalReady: false, requestToSend: true});
-        await clock.advance(200);
-        await port.setSignals({dataTerminalReady: false, requestToSend: false});
-      }
-      // The mark. Everything after this is the page's own doing, which is the
-      // only thing a test of the page may look at: a page that relied on the
-      // installer having reset the board would pass a test that counted both.
-      port.resetsAtHandover = port.resets;
-      port.held = false;
+      await clock.advance(1000);
       await clock.advance(2000);
-      return handed;
+      return writes.length > before ? writes[writes.length - 1] : null;
     },
   };
+  // The install page's esp-web-tools 10.4.0, in the order it performs one: the button is pressed, a dialog takes the port,
+  // the write finishes, the installer hard-resets over RTS (not with `installerReset: false`), lets go, and closes.
+  async function installerDialog(options) {
+    const host = $('installBtn');
+    host.querySelector('button[slot=activate]').fire('click');
+    const handed = {manifest: host.getAttribute('manifest'), blobs: new Map(blobs)};
+    port.held = true;
+    const dlg = new El('ewt-install-dialog', document);
+    dlg.port = port;
+    dlg._closeDialog = () => { document._dialog = null; };
+    dlg._installState = {state: 'writing', chipFamily: options.chip || 'ESP32-S3', details: {percentage: 50}};
+    document._dialog = dlg;
+    await clock.advance(400);
+    dlg._installState = {state: 'finished', chipFamily: options.chip || 'ESP32-S3'};
+    await clock.advance(600);
+    if (options.installerReset !== false) {
+      await port.setSignals({dataTerminalReady: false, requestToSend: true});
+      await clock.advance(200);
+      await port.setSignals({dataTerminalReady: false, requestToSend: false});
+    }
+    port.resetsAtHandover = port.resets;   // what follows is the page's own doing
+    port.held = false;
+    await clock.advance(2000);
+    return handed;
+  }
 }
 
 // ------------------------------------------------- identification (WEB-25, WEB-26)
@@ -1093,6 +1109,9 @@ function fakeService(opts = {}) {
 // (q, limit, cursor) lists cards without a setup line; POST /v1/boards/{id}/setup answers one line. `opts.cards`,
 // `opts.lines` replace the fixture; the returned handler's `state` (down, status, delay) can change between calls.
 const BOARDS_FIXTURE = JSON.parse(fs.readFileSync(path.join(ROOT, 'tools', 'testdata', 'boards-api.json'), 'utf8'));
+// A card as the index carries it: no confirmations, and of its attribution only the source.
+const INDEX_KEYS = ['id', 'name', 'maker', 'chip', 'controller', 'bus', 'w', 'h', 'inch', 'shape', 'touch', 'tier', 'status', 'reason'];
+const indexCard = card => Object.assign(Object.fromEntries(INDEX_KEYS.map(key => [key, card[key]])), {attribution: {source: (card.attribution || {}).source || null}});
 const cardText = card => [card.name, card.id, card.maker, card.chip, card.controller, card.bus, card.w + 'x' + card.h, card.inch].join(' ').toLowerCase();
 function boardsPage(hits, url) {
   const limit = Math.min(50, Number(url.searchParams.get('limit')) || 50), from = Number(url.searchParams.get('cursor')) || 0;
@@ -1108,14 +1127,19 @@ function boardsSetup(cards, lines, id) {
   if (!lines[id]) return {status: 404, body: {code: 'setup-not-found', what: 'setup'}};
   return {status: 200, body: {experimental: true, board: id, setup: lines[id].setup, source: lines[id].source}};
 }
-function fakeBoards(options = {}) {
+function fakeBoards(options = {}, clock = null) {
   const cards = options.cards || BOARDS_FIXTURE.boards, lines = options.lines || BOARDS_FIXTURE.lines;
   const handler = async (route, request) => {
+    if (handler.state.delay && clock) await new Promise(resolve => clock.setTimeout(resolve, handler.state.delay));
     if (handler.state.down) throw new TypeError('Failed to fetch');
     if (handler.state.status) return {status: handler.state.status, body: {code: 'setup-rate-limited'}};
     const url = new URL('http://x' + route), found = new RegExp('^/v1/boards/([^/]+)/setup$').exec(url.pathname);
     if (found && request.method === 'POST') return boardsSetup(cards, lines, decodeURIComponent(found[1]));
-    return url.pathname === '/v1/boards' && request.method === 'GET' ? boardsList(cards, url) : {status: 404, body: {}};
+    if (url.pathname !== '/v1/boards' || request.method !== 'GET') return {status: 404, body: {}};
+    // The whole index in one answer, tagged by its content (lumilang-fleet-api contract/boards.md `fields=index`).
+    if (url.searchParams.get('fields') === 'index') return {status: 200, headers: {etag: '"' + cards.length + '-' + cardText(cards[0] || {}).length + '"'},
+      body: {experimental: true, total: cards.length, next: null, boards: cards.map(indexCard)}};
+    return boardsList(cards, url);
   };
   handler.state = Object.assign({down: false, status: 0}, options.state);
   return handler;
@@ -1124,7 +1148,7 @@ function fakeBoards(options = {}) {
 async function fpSession(o = {}) {
   const P = loadPage(Object.assign({probe: {mode: 'boot-report', fp: o.fp, rom: o.rom, hello: o.hello === undefined ? HELLO : o.hello, helloSilent: o.helloSilent,
                                             steps: o.steps},
-                                    env: Object.assign({BFP_LIBRARY: LIBRARY, DF_SETUP_API: API}, o.env),
+                                    env: Object.assign({BFP_LIBRARY: LIBRARY, DF_SETUP_API: API}, o.identify ? {} : {debug: true}, o.env),
                                     service: o.svc === null ? undefined : (o.svc || fakeService())}, o.page || {}));
   await P.ready;
   await new Promise(resolve => setImmediate(resolve));
@@ -1135,9 +1159,10 @@ async function fpSession(o = {}) {
     await P.clock.advance(1);
   }
   if (o.before) await o.before(P);   // what the person does first, with the page up
+  // Start detection connects, and a probe that answers `hello` is used as it is; without Identify, the debug view's connect.
   if (o.identify) P.click('fpIdentify');
+  else await P.attach();
   await P.clock.advance(2000);
-  await P.attach();
   if (o.rom) P.sim.raw(o.rom);   // a reset's ROM banner, as the page sees it when it holds the port across the reset
   await P.clock.advance(o.wait || (o.identify ? 16000 : 3000));
   return P;
@@ -1154,9 +1179,8 @@ fpSession.oneGo = async o => {
   P.$('wifiPass').value = o.pass || '';
   await P.clock.advance(10);
   P.sim.mode = 'panel';
-  const handed = await P.install('new');
-  const nvsPart = JSON.parse(handed.blobs.get(handed.manifest).parts[0]).builds[0].parts.slice(-1)[0];
-  P.nvs = Buffer.from(handed.blobs.get(nvsPart.path).parts[0]);
+  const written = await P.install('new');
+  P.nvs = Buffer.from(written.files.get(written.addresses[written.addresses.length - 1]));   // the NVS image is the last part
   P.sim.say({t: 'panel', mac: P.sim.mac, chip: 'ESP32-S3', version: '0.1.0', cfg: 'stored', id: 'esp32-4848s040c', wifi: !!o.ssid});
   await confirmOnGlass(P);
   return P;
@@ -1178,6 +1202,8 @@ async function fpAccept(P) {
 }
 
 async function fpFinish(P) {
+  // Without a candidate on screen the person chooses the board from the list, and installs from its card.
+  if (!P.$('boardPick').innerHTML) P.$('boardList').querySelectorAll('[data-pick]').find(x => x.dataset.pick === 'esp32-4848s040c').click();
   P.sim.mode = 'panel';
   await P.install('panel');
   const mac = P.sim.mac;   // the same chip the probe ran on
@@ -1216,4 +1242,9 @@ async function loadSettled(opts) {
   return P;
 }
 
-module.exports = {loadSettled, fakeBoards, BOARDS_FIXTURE, loadPage, ProbeSim, FakePort, makeClock, generatePage, fpSession, fpFinish, fpAccept, confirmOnGlass, probeSteps, API, BUILD, HELLO, CONSENT, SUPPORT};
+// A page detection runs on: the identify service answers, so the detect panel offers Start detection (WEB-35).
+function detectPage(options = {}) {
+  return loadSettled(Object.assign({service: fakeService()}, options, {env: Object.assign({BFP_LIBRARY: LIBRARY, DF_SETUP_API: API}, options.env)}));
+}
+
+module.exports = {loadSettled, detectPage, fakeBoards, BOARDS_FIXTURE, loadPage, ProbeSim, FakePort, makeClock, generatePage, fpSession, fpFinish, fpAccept, confirmOnGlass, probeSteps, API, BUILD, HELLO, CONSENT, SUPPORT};

@@ -914,9 +914,10 @@ recorded").
    `next`, and shows the decision with its candidates and distances.
 2. Questions from `chooseQuestion()` are shown with `dont_know`; at most
    three; an answer re-runs the match.
-3. The first stage is the WEB-24 list of boards, ending in **Detect my board:
-   use the probe**; that entry leads to **Identify my board**. Beside the
-   identify button there is only the one-line link
+3. The first stage is the WEB-24 list of boards. Detection is a helper, not
+   the way in: under the list, and in a search that matches nothing, **Can't
+   find your board? Detect it** opens the detect panel (WEB-35). Beside its one
+   **Start detection** button there is only the one-line link
    "What identification records →" to the explanation of §5.2: no
    disclaimer and no checkbox. On the pick path a test sees **no request**
    to the service at all, and the flow completes offline.

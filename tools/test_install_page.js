@@ -423,8 +423,8 @@ const picks = P => [...P.$('boardList').innerHTML.matchAll(/data-pick="([^"]+)"/
 def('the page lists the service\'s boards: verified first, experimental flagged, the rest greyed, counted (WEB-29, WEB-33)', async () => {
   const loaded = await page({}, WITH_CLASS);
   const cards = BOARDS_FIXTURE.boards;
-  check(loaded.boardRequests.length > 0 && loaded.boardRequests.every(r => r.method === 'GET' && r.url.startsWith(API + '/v1/boards?')),
-        'the list is GET /v1/boards: ' + loaded.boardRequests.map(r => r.url));
+  check(loaded.boardRequests.length === 1 && loaded.boardRequests[0].method === 'GET' && loaded.boardRequests[0].url === API + '/v1/boards?fields=index',
+        'the list is one GET of the whole index: ' + loaded.boardRequests.map(request => request.url));
   const list = loaded.$('boardList').innerHTML;
   check(list.indexOf('Verified') < list.indexOf('Experimental') && /class="badge">Experimental</.test(list), 'verified first, then the experimental ones, flagged');
   const imaged = loaded.win.INSTALL.installable, no = cards.filter(card => card.status === 'unsupported' || !imaged.includes(card.id));
@@ -436,8 +436,8 @@ def('the page lists the service\'s boards: verified first, experimental flagged,
   loaded.$('boardFilter').fire('input');
   await settle(loaded);
   const want = cards.filter(card => card.status !== 'unsupported' && /esp32-s3/.test(card.chip.toLowerCase()) && /320/.test(card.w + 'x' + card.h)).map(card => card.id);
-  check(want.length > 0 && picks(loaded).sort().join() === want.sort().join(), 'a search is GET /v1/boards?q=: ' + picks(loaded) + ' / ' + want);
-  check(/[?&]q=esp32-s3%20320/.test(loaded.boardRequests[loaded.boardRequests.length - 1].url), loaded.boardRequests[loaded.boardRequests.length - 1].url);
+  check(want.length > 0 && picks(loaded).sort().join() === want.sort().join(), 'a search runs here, every word matching: ' + picks(loaded) + ' / ' + want);
+  check(loaded.boardRequests.length === 1, 'and asks the service nothing: ' + loaded.boardRequests.map(request => request.url));
 });
 
 def('the built page carries no setup line and no pin, and lists only the builtin boards (WEB-33)', async () => {
@@ -514,18 +514,23 @@ def('the page remembers the board that was chosen between visits, and a later vi
   check(JSON.parse(later.store.get('LumiLang:install')).board === 'esp32-4848s040c', 'and a later visit keeps it');
 });
 
-def('Detect my board is the first entry of the list, opens the detect flow, and says why when the service is down (WEB-35)', async () => {
+def('"Can\u2019t find your board? Detect it" sits under the list, opens the detect flow, and says why when the service is down (WEB-35)', async () => {
   const loaded = await page();
-  const box = loaded.$('detectBox').innerHTML;
-  check(/<a class="bpick detect" id="detectGo" href="index.html#identify"><b>Detect my board<\/b>/.test(box), 'a link to the detect flow: ' + box);
+  const html = generatePage(null, 'install.html');
+  check(html.indexOf('id="detectBox"') > html.indexOf('id="unsupportedBox"'), 'under the list, never its first entry');
+  check(loaded.$('detectBox').innerHTML === '<a id="detectGo" href="index.html#identify">Can\u2019t find your board? Detect it</a>', 'a link to the detect flow: ' + loaded.$('detectBox').innerHTML);
   check(loaded.win.INSTALL.detect === 'index.html#identify' && !JSON.stringify(loaded.win.INSTALL).includes('cvsfl'), 'the address is the build\'s own, no unlisted slug');
+  loaded.$('boardFilter').value = 'no-such-board-anywhere';
+  loaded.$('boardFilter').fire('input');
+  check(/No board matches/.test(loaded.$('boardList').innerHTML) && /href="index.html#identify">Detect my board</.test(loaded.$('boardList').innerHTML),
+        'an empty search leads there too: ' + loaded.$('boardList').innerHTML);
   const down = await page({}, Object.assign({boards: {state: {down: true}}}, WITH_BUILTIN));
   const off = down.$('detectBox').innerHTML;
-  check(/<button class="bpick detect" id="detectGo" disabled>/.test(off) && /Needs the board service: /.test(off) && !/href=/.test(off), 'down: shown, disabled, with the reason: ' + off);
+  check(/needs the board service: /.test(off) && !/href=/.test(off), 'down: said, with the reason, and no link: ' + off);
   down.boards.state.down = false;
   down.$('serviceRetry').click();
   await settle(down);
-  check(/<a class="bpick detect"/.test(down.$('detectBox').innerHTML), 'and a link again when the service returns');
+  check(/<a id="detectGo"/.test(down.$('detectBox').innerHTML), 'and a link again when the service returns');
 });
 
 def('the service refusing a line (daily limit) is said and counted (WEB-33)', async () => {

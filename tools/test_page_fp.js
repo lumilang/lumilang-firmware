@@ -9,7 +9,7 @@
 'use strict';
 const fs = require('fs');
 const path = require('path');
-const {loadPage, loadSettled, fpSession, fpFinish, fpAccept, API, BUILD} = require('./pageharness');
+const {loadPage, loadSettled, detectPage, fpSession, fpFinish, fpAccept, API, BUILD, HELLO, BOARDS_FIXTURE} = require('./pageharness');   // namecheck: ok the harness's own exports
 const {confirmOnGlass, probeSteps} = require('./pageharness');
 
 const G = [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 21, 38, 39, 40, 41, 42, 45, 46, 47, 48];
@@ -42,6 +42,8 @@ const sent = P => P.requests.filter(r => !r.url.endsWith('/v1/health'));
 const bodies = P => sent(P).map(r => r.method + ' ' + r.url.slice(API.length) + ' ' + (typeof r.body === 'string' ? r.body : '')).join('\n');
 const outcomes = P => sent(P).filter(r => r.url.endsWith('/outcome'));
 const inBox = (P, id) => P.$('fpBox').innerHTML.includes('id="' + id + '"');
+// The candidate card names the board by its name (WEB-35): "This looks like: {name}".
+const shows = (page, id) => page.$('fpBox').innerHTML.includes('This looks like: ' + BOARDS_FIXTURE.boards.find(card => card.id === id).name);
 
 // What a panel (QEMU, HW-72) printed for a kept configuration, and the service's screen reports among the requests.
 const QEMU_REPORT = JSON.parse(fs.readFileSync(path.join(__dirname, 'testdata', 'screen-report-qemu.json'), 'utf8'));
@@ -54,8 +56,6 @@ async function pickedAndStored(options = {}) {
   await page.clock.advance(60);
   page.$('boardList').querySelectorAll('[data-pick]').find(x => x.dataset.pick === 'esp32-4848s040c').click();
   page.$('shareOff').checked = !!options.shareOff;
-  page.click('usePick');
-  await page.clock.advance(10);
   page.sim.mode = 'panel';
   await page.install('panel');
   const mac = page.sim.mac;
@@ -82,7 +82,7 @@ scenario('after the install the page says what the glass asks, counts down, and 
   check(page.$('fpConfirm').innerHTML.includes('25 s left') && page.$('fpConfirm').innerHTML.includes('1 of 4'), 'counting down, one corner');
   page.sim.say({t: 'confirm', state: 'kept', input: 'touch'});
   await page.clock.advance(50);
-  check(page.$('fpConfirm').innerHTML.includes('Kept') && proofSent(page), 'kept, and then the proof as before');
+  check(page.$('fpConfirm').innerHTML.includes('Done. Guition') && page.$('fpAnother') && proofSent(page), 'kept: done, with the board named and the next one offered, and the proof as before');
 });
 
 scenario('reverted on the glass: the page names the corners not reached and starts no proof', async function confirm2() {
@@ -192,18 +192,18 @@ scenario('a report the service cannot take now stays on the panel; one it refuse
   check(ticked.sim.sent.includes('screen refused ' + QEMU_REPORT.report.id), 'refused: the panel drops and counts it');
 });
 
-scenario('the probe way offers Identify, with only a one-line link beside it, and no probe without the service', async function fp0() {
+scenario('the detect panel offers Start detection, with only a one-line link beside it, and no probe without the service', async function detectPanel() {
   const P = await loadSettled({probe: {mode: 'silent'}, env: {DF_SETUP_API: API}, service: fpSession.service()});
   await P.ready;
   await P.clock.advance(60);
   const box = P.$('fpChoice').innerHTML;
   check(P.requests.length === 1 && P.requests[0].method === 'GET' && P.requests[0].url === API + '/v1/health',
         'the only request on load is the health check: ' + P.requests.map(r => r.method + ' ' + r.url));
-  check(box.includes('>Identify my board<') && !box.includes('id="fpProbeGo"') && !box.includes('nothing sent') && !box.includes('Pick my board'),
-        'Identify only: the probe runs through the session: ' + box.slice(0, 200));
+  check(box.includes('>Start detection<') && !box.includes('id="fpProbeGo"') && !box.includes('nothing sent') && !box.includes('Pick my board'),
+        'one Start detection: the probe runs through the session: ' + box.slice(0, 200));
   check(box.includes('<summary>What identification records →</summary>'), 'the one-line link');
   const beside = box.split('id="fpIdentify"')[1].split('<details')[0];
-  check(beside.replace(new RegExp('<[^>]*>', 'g'), '').replace('>', '').trim() === 'Identify my board', 'and nothing else beside the button: ' + beside);
+  check(beside.replace(new RegExp('<[^>]*>', 'g'), '').replace('>', '').trim() === 'Start detection', 'and nothing else beside the button: ' + beside);
   const how = box.split('<details')[1] || '';
   check(['90 days', 'Delete this setup', 'experimental', 'no MAC'].every(w => how.includes(w)), 'the link says what, how long, how to delete');
   check(!box.includes('checkbox'), 'no opt-in checkbox');
@@ -242,8 +242,6 @@ scenario('Pick my board: the whole setup completes and nothing reaches the servi
   await P.ready;
   await P.clock.advance(60);
   P.$('boardList').querySelectorAll('[data-pick]').find(x => x.dataset.pick === 'esp32-4848s040c').click();
-  P.click('usePick');
-  await P.clock.advance(10);
   const proof = await fpFinish(P);
   check(proof[0] === 'proof' && proof[1] === '-' && /^\d\d$/.test(proof[2]), 'no URL, the page picks the digits: ' + proof.join(' '));
   check(!P.$('fpProof').innerHTML.includes('Scan this code'), 'and asks for no scan');
@@ -255,15 +253,16 @@ scenario('Pick my board: the whole setup completes and nothing reaches the servi
   check(sent(P).length === 0, 'no request at all: ' + bodies(P));
 });
 
-scenario('opened with #identify, the page starts Identify by itself once the service answers (WEB-35)', async function fp0c() {
+scenario('opened with #identify, the page opens the detect panel, one click from Start detection (WEB-35)', async function fp0c() {
   const P = await loadSettled({probe: {mode: 'silent'}, env: {DF_SETUP_API: API}, service: fpSession.service(), hash: '#identify'});
   await P.ready;
   await P.clock.advance(60);
-  check(P.$('fpChoiceMsg').textContent.includes('Identify it is'), 'started: ' + P.$('fpChoice').innerHTML.slice(0, 160));
+  check(P.$('side').dataset.open === 'yes' && P.$('detectPanel').hidden === false && P.$('fpChoice').innerHTML.includes('id="fpIdentify"') && P.port.open_ !== true,
+        'the panel is open, and no port is asked for before the person presses Start detection: ' + P.$('fpChoice').innerHTML.slice(0, 160));
   const Q = await loadSettled({probe: {mode: 'silent'}, env: {DF_SETUP_API: API}, service: fpSession.service({unhealthy: true}), hash: '#identify'});
   await Q.ready;
   await Q.clock.advance(60);
-  check(!Q.$('fpChoice').innerHTML.includes('Identify it is') && Q.$('fpChoice').innerHTML.includes('cannot be reached'), 'with the service down it says so instead');
+  check(Q.$('side').dataset.open === 'yes' && Q.$('fpChoice').innerHTML.includes('cannot be reached'), 'with the service down it says so instead');
 });
 
 scenario('what the person told the session first is the session the fingerprint joins as evidence, and the loop asks it for candidates (WEB-32)', async function join1() {
@@ -280,7 +279,7 @@ scenario('what the person told the session first is the session the fingerprint 
   const evidence = JSON.parse(sent(P).find(r => r.url.endsWith('/t1/evidence')).body);
   check(evidence.fingerprint && evidence.fingerprint.pins && !('mac' in evidence.fingerprint && false), 'the record goes as the evidence\'s fingerprint');
   check(sent(P).filter(r => r.url.endsWith('/candidates')).every(r => r.headers.authorization === 'Bearer k-t1'), 'with the session\'s key');
-  check(P.$('fpBox').innerHTML.includes('Candidate 1: ') && P.$('fpDelete').hidden === false, 'and the loop shows');
+  check(P.$('fpBox').innerHTML.includes('This looks like: ') && P.$('fpDelete').hidden === false, 'and the loop shows');
 });
 
 scenario('a candidates answer that is certain, suggests words only, or says why the AI did not help shows it', async function notes1() {
@@ -292,7 +291,7 @@ scenario('a candidates answer that is certain, suggests words only, or says why 
   };
   const P = await detected({identify: true, svc});
   const box = P.$('fpBox').innerHTML;
-  check(box.includes('same board as a known one') && box.includes('Probably: ') && box.includes('AI help is not set up'), 'all three said: ' + box.slice(box.indexOf('Candidate 1') , box.indexOf('Candidate 1') + 500));
+  check(box.includes('same board as a known one') && box.includes('Probably: ') && box.includes('AI help is not set up'), 'all three said: ' + box.slice(0, 500));
 });
 
 scenario('a probe connected without choosing Identify reads nothing and sends nothing', async function fp1b() {
@@ -334,8 +333,9 @@ scenario('the loop: the page reads every section, then shows the service’s fir
   const P = await detected({identify: true, fp: TWINS, wait: 16000, svc: fpSession.service({candidates: THREE})});
   check(['silicon', 'pins', 'decay', 'i2c'].every(s => P.sim.sent.includes('fingerprint ' + s)), 'all sections read: ' + P.sim.sent.join(' | '));
   const box = P.$('fpBox').innerHTML;
-  check(box.includes('Candidate 1: ') && box.includes('nm-epd-420') && box.includes('same silicon and pins') && box.includes('verified'),
-        'the first candidate as the service gave it: ' + box.slice(0, 240));
+  check(shows(P, 'nm-epd-420') && box.includes('same silicon and pins'), 'the first candidate as the service gave it: ' + box.slice(0, 240));
+  check(P.document.title.startsWith('\u25cf Your answer is needed') && P.progress() === 'Waiting for you',
+        'and the page says it waits for the person, in the tab too: ' + P.progress());
   const first = asked(P)[0] || {};
   check(asked(P).length === 1 && first.share === true && first.stay === true && first.client.kind === 'page' && !first.attempts && first.probe.length > 0,
         'one request, shared, staying on the open candidate, nothing attempted yet: ' + JSON.stringify(first).slice(0, 200));
@@ -348,7 +348,7 @@ scenario('the loop: each step the service names runs on the probe in its order, 
   check(probeSaid(P).join() === 'i2cscan 8 18,i2cscan 18 17,lamp map clear,lamp map id=nm-epd-420 ctrl=SSD1683 bus=spi,lamp white=1 hold=20000',
         'the service’s lines, in its order, one at a time: ' + probeSaid(P).join(' | '));
   const box = P.$('fpBox').innerHTML;
-  check(box.includes(LAMP_QUESTION.text) && inBox(P, 'fpAnswer0') && inBox(P, 'fpAnswer1') && box.includes('Candidate 1: '), 'the service’s own question, its options: ' + box.slice(0, 300));
+  check(box.includes(LAMP_QUESTION.text) && inBox(P, 'fpAnswer0') && inBox(P, 'fpAnswer1') && inBox(P, 'fpUnsure') && shows(P, 'nm-epd-420'), 'the service’s own question, its options and I don\u2019t know: ' + box.slice(0, 300));
   P.click('fpAnswer1');
   await P.clock.advance(100);
   check(P.sim.sent.includes('@1 dark'), 'the answer goes to the probe’s open question: ' + P.sim.sent.slice(-2).join(' | '));
@@ -357,7 +357,17 @@ scenario('the loop: each step the service names runs on the probe in its order, 
   check(posts[1].probe.some(l => l.t === 'sent' && l.kind === 'scan' && l.commands.join() === SCAN.commands.join()) &&
         posts[1].probe.filter(l => l.t === 'i2cscan').length === 2, 'the scan step and both its records are posted');
   check(posts[2].probe.some(l => l.t === 'lamp' && l.answer === 'dark') && posts[2].probe.some(l => l.t === 'sent' && l.kind === 'lamp'), 'and the lamp step with the answer');
-  check(inBox(P, 'fpUse') && P.$('fpBox').innerHTML.includes('Candidate 1: '), 'then the board-settings test of the same candidate is offered');
+  check(inBox(P, 'fpUse') && shows(P, 'nm-epd-420'), 'then the board-settings test of the same candidate is offered');
+});
+
+scenario('"I don\u2019t know" answers nothing for the person: the probe\u2019s own timeout closes the question, and the page says so', async function unsure() {
+  const page = await detected({identify: true, steps: probeSteps(), svc: fpSession.service({candidates: THREE, steps: [Object.assign({}, LAMP)]})});
+  check(inBox(page, 'fpUnsure') && page.progress() === 'Waiting for you', 'offered beside the options, while the page waits for the person');
+  const before = page.sim.sent.length;
+  page.click('fpUnsure');
+  await page.clock.advance(10);
+  check(page.sim.sent.length === before && page.$('fpBox').innerHTML.includes('closes this question by itself') && page.progress() !== 'Waiting for you',
+        'nothing is sent as an answer, the page says what happens next and stops waiting: ' + page.sim.sent.slice(before).join(' | '));
 });
 
 scenario('the loop: a draw step’s question is shown in the probe’s own words and answered there (HW-92)', async function loop2b() {
@@ -407,7 +417,7 @@ scenario('the loop: a confirm step installs the service’s line; reverted on th
   const last = asked(P).slice(-1)[0] || {};
   check(JSON.stringify(last.attempts) === JSON.stringify([{line: edited, verdict: 'reverted', reason: 'timeout'}]), 'reverted, posted with the line it tested: ' + JSON.stringify(last.attempts));
   const box = P.$('fpBox').innerHTML;
-  check(box.includes('Candidate 2: ') && box.includes('no longer on the board') && inBox(P, 'fpRun') && inBox(P, 'fpUse') && probeSaid(P).length === 0,
+  check(shows(P, 'nm-epd-420') && box.includes('no longer on the board') && inBox(P, 'fpRun') && inBox(P, 'fpUse') && probeSaid(P).length === 0,
         'the next one’s lamp step needs the probe, which is said; nothing is sent to a panel: ' + box.slice(0, 260));
 });
 
@@ -437,11 +447,11 @@ scenario('the loop: kept on the glass is posted and ends it; "Not this one" is p
   P.click('fpNo');
   await P.clock.advance(10);
   check(JSON.stringify(asked(P)[1].attempts) === '[{"line":"L-a","verdict":"cancelled","reason":"user"}]', 'declined: ' + JSON.stringify(asked(P)[1].attempts));
-  check(P.$('fpBox').innerHTML.includes('Candidate 2: '), 'and the second is next');
+  check(shows(P, 'dlc35010r'), 'and the second is next');
   await installJudged(P, {state: 'kept', input: 'touch'});
   const last = asked(P).slice(-1)[0] || {};
   check(JSON.stringify(last.attempts) === '[{"line":"L-b","verdict":"kept"}]', 'kept, posted: ' + JSON.stringify(last.attempts));
-  check(!P.$('fpBox').innerHTML.includes('Candidate 3: ') && P.$('fpConfirm').innerHTML.includes('Kept'), 'and the loop ends there');
+  check(!shows(P, 'esp32-4848s040c') && P.$('fpConfirm').innerHTML.includes('Done.'), 'and the loop ends there');
 });
 
 scenario('the loop: a line the probe refuses ends its part of the step, a question nobody answers ends with its hold, and neither loops', async function loop5() {
@@ -466,7 +476,7 @@ scenario('the loop: the service failing is said and counted, Try again asks the 
   P.click('fpAgain');
   await P.clock.advance(10);
   const posts = sent(P).filter(r => r.url.endsWith(CANDIDATES)).map(r => JSON.parse(r.body));
-  check(P.$('fpBox').innerHTML.includes('Candidate 1: ') && posts.length === 3 && JSON.stringify(posts[0].probe) === JSON.stringify(posts[2].probe),
+  check(shows(P, 'nm-epd-420') && posts.length === 3 && JSON.stringify(posts[0].probe) === JSON.stringify(posts[2].probe),
         'then the same probe lines are sent again, none lost');
 });
 
@@ -644,7 +654,6 @@ scenario('Another way: a board from the full picker is recorded as picked', asyn
   const {o} = await outcomeAfter(async P => {
     P.click('fpPicker');
     P.$('boardList').querySelectorAll('[data-pick]').find(x => x.dataset.pick === 'dlc35010r').click();
-    P.click('usePick');
     await P.clock.advance(10);
   });
   check(confirmed(o) === '{"board":"dlc35010r","variant":null,"how":"picked"}', 'picked: ' + confirmed(o));
@@ -661,7 +670,8 @@ scenario('Another way: an import is sent as format, importer, scrubbed board and
     check(P.$('fpImpOut').innerHTML.includes('Imported GC9A01 240×240'), 'the importer’s board is read: ' + P.$('fpImpOut').innerHTML.slice(0, 120));
     P.click('fpImpUse');
     await P.clock.advance(10);
-    check(P.$('step3').dataset.state === 'active', 'and leads to flashing the panel');
+    check(P.$('boardCard').hidden === false && P.$('installRow').hidden === false && /Imported configuration/.test(P.$('boardPick').innerHTML),
+          'and opens a card of its own, with Install');
   }, {page: {modules: {BoardImport: spy}}});
   check(seen && seen.chip === 'ESP32-S3' && seen.uartConsole === true, 'the device’s own chip and console go to the importer: ' + JSON.stringify(seen));
   const im = o.import || {};
@@ -683,7 +693,7 @@ scenario('"I can’t see anything" is a failure at the screen stage', async func
   const last = outcomes(P).slice(-1)[0];
   const o = last ? JSON.parse(last.body) : {};
   check(o.success === false && o.failed_stage === 'screen', 'success false at the screen: ' + (last && last.body));
-  check(P.$('banner').innerHTML.includes('did not come up'), 'and the page offers the way on');
+  check(P.$('banner').innerHTML.includes('did not keep these settings') && P.$('againInstall') && P.$('againDetect'), 'and the page offers Try again and Detect it');
   check(P.$('fpContribute').innerHTML === '', 'no contribution after a failure');
   check(P.$('ssHelp').hidden === false && P.$('ssHelp').innerHTML.includes('id="ssHelpStart"') && !sent(P).some(request => request.url.includes('/support')),
         'Get help is offered, and nothing is published until it is pressed (WEB-37)');
@@ -724,8 +734,8 @@ scenario('a probe without the fingerprint command is said to be too old, and not
 scenario('in German, the identification speaks German; en and de hold the same keys and placeholders', async function fp12() {
   const P = await detected({identify: true, page: {lang: 'de-DE'}});
   const choice = P.$('fpChoice').innerHTML, box = P.$('fpBox').innerHTML;
-  check(choice.includes('Mein Board erkennen') && choice.includes('Was die Erkennung speichert →'), 'the first stage: ' + choice.slice(0, 160));
-  check(box.includes('Kandidat 1: ') && box.includes('Aus allen bekannten Boards wählen'), 'the result: ' + box.slice(0, 160));
+  check(choice.includes('Erkennung starten') && choice.includes('Was die Erkennung speichert →'), 'the first stage: ' + choice.slice(0, 160));
+  check(box.includes('Das sieht aus wie: ') && box.includes('Zurück zur Liste'), 'the result: ' + box.slice(0, 160));
   const en = JSON.parse(fs.readFileSync(path.join(__dirname, 'i18n', 'fingerprint.en.json'), 'utf8'));
   const de = JSON.parse(fs.readFileSync(path.join(__dirname, 'i18n', 'fingerprint.de.json'), 'utf8'));
   const ph = s => (s.match(new RegExp('\\{\\w+\\}', 'g')) || []).sort().join();
@@ -921,7 +931,7 @@ scenario('a candidates answer with no candidate yet but a probe step runs the st
   check(probeSaid(page).join() === 'i2cscan 4 15,i2cscan 5 4', 'the scan runs before any candidate: ' + probeSaid(page).join(' | ') + ' / ' + page.$('fpBox').innerHTML.slice(0, 300));
   const posts = asked(page);
   check(posts.length >= 2 && posts[1].probe.some(line => line.t === 'sent' && line.kind === 'scan'), 'and the service is asked again with its lines: ' + posts.length);
-  check(page.$('fpBox').innerHTML.includes('Candidate 1: '), 'whose candidate is then offered');
+  check(page.$('fpBox').innerHTML.includes('This looks like: '), 'whose candidate is then offered');
 });
 
 scenario('a candidates answer with nothing to offer or test shows one not-found card, its reason and the ways on', async function loopNotFound() {
@@ -933,6 +943,47 @@ scenario('a candidates answer with nothing to offer or test shows one not-found 
   };
   const page = await detected({identify: true, steps: probeSteps(), svc: service});
   const box = page.$('fpBox').innerHTML;
-  check(inBox(page, 'fpNotFound') && box.includes('No matching board found.') && box.includes('no board on file fits these pins'), 'said, with the reason: ' + box.slice(0, 300));
+  check(inBox(page, 'fpNotFound') && box.includes('We don’t know this board yet. What it measured is saved for 90 days so it can be added.') &&
+        box.includes('no board on file fits these pins') && page.progress() !== 'Waiting for you', 'said, with the reason: ' + box.slice(0, 300));
   check(!inBox(page, 'fpUse') && inBox(page, 'fpPicker') && inBox(page, 'fpRun') && inBox(page, 'fpImpGo'), 'no install offered; the list, the probe again and the import are');
+});
+
+// @req WEB-39: the first flash wrote the panel beside the probe, so the detected board's install is `boot panel` and its line.
+const FIRST_BUILDS = ['probe-esp32s3.bin', {name: 'panel-esp32s3'}, 'panel-ota-esp32s3.bin'];
+async function detectedAfterFlash(onBoot) {
+  const steps = (text, probe) => {
+    if (text !== 'boot panel') return false;
+    onBoot(probe);
+    return true;
+  };
+  const page = await detectPage({builds: FIRST_BUILDS, rom: {chip: 'ESP32-S3', flashId: 0x1740ef},
+    probe: {mode: 'boot-report', fp: BOARD, hello: HELLO, helloSilent: true, steps}, service: fpSession.service({candidates: [THREE[2]]})});
+  await page.install('probe');
+  page.sim.helloSilent = false;   // the probe just written answers `hello`; what ran before it did not
+  await page.clock.advance(20000);
+  return page;
+}
+
+scenario('a detected board whose panel the first flash already wrote starts with `boot panel` and gets its line, nothing flashed again (WEB-39)', async function bootPanel() {
+  const page = await detectedAfterFlash(probe => {
+    probe.say({t: 'boot', to: 'panel', slot: 'ota_0', at: 0x20000});
+    probe.mode = 'panel';
+    probe.clock.setTimeout(() => probe.say({t: 'panel', mac: probe.mac, chip: 'ESP32-S3', version: '0.1.0', cfg: 'none', id: 'fallback', panel: '0x0'}), 1500);
+  });
+  check(page.writes.length === 1 && inBox(page, 'fpUse'), 'one write, the first flash, and the candidate offered: ' + page.writes.length);
+  page.click('fpUse');
+  await page.clock.advance(8000);
+  const setups = page.sim.sent.filter(line => line.startsWith('setup '));
+  check(page.sim.sent.includes('boot panel') && page.writes.length === 1, 'the panel is started, not written again: ' + page.sim.sent.slice(-4).join(' | '));
+  check(setups.length === 1 && setups[0].startsWith('setup mac=' + page.sim.mac + ' ' + THREE[2].line), 'and the candidate’s line goes to it: ' + setups.join(' | '));
+  check(/Already installed by detection/.test(page.$('boardPick').innerHTML) && /Detected/.test(page.$('boardList').innerHTML) &&
+        page.$('boardList').innerHTML.includes('aria-pressed="true" data-pick="esp32-4848s040c"'), 'the board lands in the list selected and badged Detected, its card open');
+});
+
+scenario('a probe with no panel beside it refuses `boot panel`, and the card offers the install (WEB-39)', async function bootRefused() {
+  const page = await detectedAfterFlash(probe => probe.say({t: 'err', msg: 'no panel beside the probe: this flash has no ota_0 slot to boot'}));
+  page.click('fpUse');
+  await page.clock.advance(5000);
+  check(/not on the board yet/.test(page.$('banner').innerHTML) && page.$('installRow').hidden !== true && !page.sim.sent.some(line => line.startsWith('setup ')),
+        'said, with Install on this board, and nothing sent: ' + page.$('banner').innerHTML);
 });
