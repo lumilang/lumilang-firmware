@@ -316,7 +316,6 @@ virt_template
 virt_measure
 virt_rebuild
 virt_resync
-virt_scroll_cb
 settle_virt
 gate_swap
 gate_hand_back
