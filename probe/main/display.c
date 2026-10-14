@@ -963,6 +963,11 @@ static bool i80_panel_up(const probe_board_t *b)
 bool probe_panel_up(const probe_board_t *b)
 {
     probe_panel_down();
+#if PROBE_QEMU
+    /* QEMU's SPI and LCD_CAM never complete a panel transaction, so a bring-up would stall the console. */
+    probe_emitf("{\"t\":\"refused\",\"id\":\"%s\",\"msg\":\"a QEMU image draws on no panel\"}", b->id);
+    return false;
+#endif
     if (bring_up_refused(b)) {
         return false;
     }
@@ -1796,6 +1801,42 @@ bool probe_panel_up_candidate(const probe_candidate_t *c)
     s_scratch.touch_controller = "unknown";
     s_scratch.touch_addr = "0x00";
     return probe_panel_up(&s_scratch);
+}
+
+/* @req HW-86. A map the server sent; its power enables are the caller's (lamp.c), so none is held here. */
+bool probe_panel_up_map(const lamp_map_t *map)
+{
+    if (map->bus == PL_BUS_RGB && !rgb_consent_given(map->id)) {
+        return false;
+    }
+    memset(&s_scratch, 0, sizeof(s_scratch));
+    s_power_for = NULL;
+    s_scratch.id = map->id[0] ? map->id : "sent";
+    s_scratch.name = "a map the server sent";
+    s_scratch.controller = map->controller;
+    s_scratch.bus = (probe_bus_t) map->bus;
+    s_scratch.width = map->width ? map->width : 240;
+    s_scratch.height = map->height ? map->height : 240;
+    for (int index = 0; index < 8; index++) { s_scratch.sig[index] = map->signals[index]; }
+    for (int index = 0; index < 16; index++) { s_scratch.data[index] = map->data[index]; }
+    s_scratch.data_width = map->data_width;
+    s_scratch.backlight_active_low = map->backlight_active_low;
+    s_scratch.swap_xy = map->swap_xy;
+    s_scratch.mirror_x = map->mirror_x;
+    s_scratch.mirror_y = map->mirror_y;
+    for (int index = 0; index < 3; index++) { s_init_spi[index] = (signed char) map->init_spi[index]; }
+    for (int index = 0; index < 4; index++) { s_scratch.touch[index] = PIN_UNKNOWN; }
+    s_scratch.touch_controller = "unknown";
+    s_scratch.touch_addr = "0x00";
+    pl_rgb_timing_t timing = map->rgb;
+    timing.h_res = s_scratch.width;
+    timing.v_res = s_scratch.height;
+    probe_panel_rgb_timing(map->rgb_set ? &timing : NULL);
+    if (!probe_panel_up(&s_scratch)) {
+        return false;
+    }
+    probe_panel_invert(map->invert);
+    return true;
 }
 
 /* Rebuild the panel that is up, with whatever colour options are now set. */

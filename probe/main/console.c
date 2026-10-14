@@ -622,6 +622,7 @@ static const char *HELP[] = {
     "i2cscan <sda> <scl>   one pair on the internal pull-ups: lines measured, clock from their rise, every address asked three times, identities read",
     "expander sda=S scl=C addr=A chip=K pin=N level=L [hold=ms] [pairs=...]   switch one IO expander pin briefly, re-read, put it back; expander [clear] lists or empties the blacklist",
     "touchrst rst=G pair=sda/scl [int=G] [level=0|1]   pulse a touch reset candidate with a GT911's INT strap, then scan the pair",
+    "lamp map KEY=VALUE ... | lamp [pins=G:L,...] [white=0|1] [hold=ms]   hold a group, draw white through the staged map, ask if lit, let go",
     "rail [gpio [high|low]]   drive each candidate (or one pin) weakly and report which other pins idle differently; rail hold <gpio> [high|low] | rail release",
     "gpio <n> <0|1>    drive a pin, refusing if something else already is",
     "gpio force <n> <l> drive it anyway - you are asserting nothing else does",
@@ -782,6 +783,7 @@ static void c_rail(char *a)      { probe_rail_command(a); }   /* @req HW-79 */  
 static void c_step(char *a)      { probe_step_command(a); }   /* @req HW-79 */   // namecheck: ok PLAIN's handler shape
 static void c_expander(char *words) { probe_expander_command(words); }   /* @req HW-84 */   // namecheck: ok PLAIN's handler shape
 static void c_touchrst(char *words) { probe_touch_reset_command(words); }   /* @req HW-85 */   // namecheck: ok PLAIN's handler shape
+static void console_lamp(char *words) { probe_lamp_command(words); }   /* @req HW-86 */
 
 /* @req HW-80 */
 static void c_i2cscan(char *words)   // namecheck: ok PLAIN's handler shape
@@ -802,6 +804,7 @@ static const struct {
     {"efuse", c_efuse}, {"boards", c_boards}, {"findtouch", c_findtouch}, {"rescue", c_rescue},
     {"findrst", c_findrst}, {"bus", c_bus}, {"refine", c_refine}, {"fingerprint", c_fingerprint}, {"rail", c_rail},
     {"i2cscan", c_i2cscan}, {"step", c_step}, {"expander", c_expander}, {"touchrst", c_touchrst},
+    {"lamp", console_lamp},
 };
 
 static bool plain_command(const char *cmd, char *arg)

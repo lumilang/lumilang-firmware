@@ -248,7 +248,7 @@ static bool is_glass_question(const char *id)
     return !strncmp(id, "bl.", 3) || !strncmp(id, "rgb.", 4)
         || !strcmp(id, "discover.saw") || !strncmp(id, "rescue.", 7)
         || !strncmp(id, "refine.", 7) || !strncmp(id, "panel.", 6)
-        || !strcmp(id, "rst.split") || !strcmp(id, "bus.stripes");
+        || !strcmp(id, "rst.split") || !strcmp(id, "bus.stripes") || !strcmp(id, "lamp.lit");
 }
 
 /* The honest answer as an option value, or NULL with s_describe set when no
@@ -259,18 +259,25 @@ static bool go_question(const char *id)
     return !strcmp(id, "discover.go") || !strcmp(id, "rgb.go") || !strcmp(id, "bl.pinned") || !strcmp(id, "expander.go");
 }
 
+/* The answers one fact settles, or NULL. */
+static const char *plain_answer(const char *id, const scene_t *scene)
+{
+    if (!strcmp(id, "board.marks")) return "done";
+    if (!strcmp(id, "board.touch")) return T.has_touch ? "yes" : "no";
+    if (!strcmp(id, "touch.hold")) return "ready";
+    if (!strcmp(id, "board.panel_class")) return T.epaper ? "epaper" : "lcd";
+    if (!strcmp(id, "lamp.lit")) return scene->lit ? "lit" : "dark";   /* @req HW-86 */
+    return go_question(id) ? "go" : NULL;
+}
+
 static const char *honest(const char *id, const char *q, const scene_t *s,
                           const probe_option_t *o, size_t n)
 {
     bool came_on = !s_prev_lit && s->lit;
     bool went_dark = s_prev_lit && !s->lit && !s->lamp_toggled;
     s_describe[0] = '\0';
-
-    if (!strcmp(id, "board.marks")) return "done";
-    if (!strcmp(id, "board.touch")) return T.has_touch ? "yes" : "no";
-    if (!strcmp(id, "touch.hold")) return "ready";
-    if (!strcmp(id, "board.panel_class")) return T.epaper ? "epaper" : "lcd";
-    if (go_question(id)) return "go";
+    const char *plain = plain_answer(id, s);
+    if (plain) return plain;
 
     if (!strcmp(id, "bl.baseline")) {
         s_baseline_dark = !s->lit;

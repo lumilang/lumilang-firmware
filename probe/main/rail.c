@@ -261,18 +261,18 @@ const char *probe_step_pin_refused(int gpio, const probe_pairs_t *pairs)
     return (!strcmp(state, "active") || !strcmp(state, "unstable")) ? "measured driven by another chip" : NULL;
 }
 
-static bool step_parse_pins(step_t *step, char *value)
+bool probe_pin_levels_parse(char *value, int *pins, int *levels, int *count, int most)
 {
     char *save = NULL;
     for (char *item = strtok_r(value, ",", &save); item; item = strtok_r(NULL, ",", &save)) {
-        if (step->count == STEP_GROUP_MAX) {
+        if (*count == most) {
             return false;
         }
         char *colon = strchr(item, ':');
-        step->pins[step->count] = atoi(item);
-        step->levels[step->count++] = colon ? atoi(colon + 1) != 0 : 1;
+        pins[*count] = atoi(item);
+        levels[(*count)++] = colon ? atoi(colon + 1) != 0 : 1;
     }
-    return step->count > 0;
+    return *count > 0;
 }
 
 bool probe_pairs_parse(probe_pairs_t *pairs, char *value)
@@ -307,7 +307,7 @@ bool probe_words_parse(char *words, probe_word_t take, void *target)
 static bool step_word(void *target, const char *key, char *value)
 {
     step_t *step = target;
-    return !strcmp(key, "pins") ? step_parse_pins(step, value)
+    return !strcmp(key, "pins") ? probe_pin_levels_parse(value, step->pins, step->levels, &step->count, STEP_GROUP_MAX)
          : !strcmp(key, "pairs") ? probe_pairs_parse(&step->pairs, value)
          : !strcmp(key, "hold") ? (step->hold_ms = atoi(value)) >= STEP_HOLD_MIN_MS
          : !strcmp(key, "control") ? (step->control = atoi(value)) > 0 : false;

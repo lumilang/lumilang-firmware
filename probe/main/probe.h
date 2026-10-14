@@ -106,6 +106,10 @@ void probe_rail_command(char *words);
 void probe_step_command(char *words);
 /* touchrst rst=G pair=SDA/SCL [int=G] [level=0|1] - rail.c. @req HW-85 */
 void probe_touch_reset_command(char *words);
+/* lamp map KEY=VALUE ... | lamp [pins=G:L,...] [white=0|1] [hold=MS] - lamp.c. @req HW-86 */
+void probe_lamp_command(char *words);
+/* The staged map up, oriented and inverted as its line says; false having said why. @req HW-86 */
+bool probe_panel_up_map(const lamp_map_t *map);
 
 /* @req HW-79 @req HW-84. The I2C pairs a step scans before and during its change. */
 #define PROBE_PAIRS_MAX 4
@@ -113,6 +117,8 @@ typedef struct {
     int pins[PROBE_PAIRS_MAX][2], count;
 } probe_pairs_t;
 bool probe_pairs_parse(probe_pairs_t *pairs, char *value);   /* SDA/SCL,...; false past PROBE_PAIRS_MAX */
+/* G[:L],... appended to pins/levels (level 1 when absent); false past `most` or when none. */
+bool probe_pin_levels_parse(char *value, int *pins, int *levels, int *count, int most);
 void probe_pairs_json(const probe_pairs_t *pairs, char *out, size_t size);   /* [SDA,SCL],... for a record */
 /* Each `key=value` word handed to `take`; false at the first without `=` or that `take` refuses. */
 typedef bool (*probe_word_t)(void *target, const char *key, char *value);
@@ -188,6 +194,7 @@ void probe_panel_rgb_control_init(const char *controller,
  * a timeout both read false: a timeout is not consent. Every rgb bring-up a
  * discovery path makes is refused while this is false. @req HW-8 */
 bool probe_rgb_consented(void);
+bool probe_rgb_consent(void);   /* asks rgb.go once a run; the answer */
 
 /* Pins this run must never give full drive to, whatever map names them: a
  * BUSY or touch INT a board file in contention names, and any pin measurement

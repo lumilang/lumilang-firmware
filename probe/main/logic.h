@@ -802,3 +802,27 @@ int pl_mm_to_px(double mm, int w, int h, int diag_mm);
  * back porch and giving it to the front porch. False, changing nothing, when a
  * back porch would go below 1. */
 bool pl_rgb_shift(pl_rgb_timing_t *t, int dx, int dy);
+
+/* ---- a pin map sent for one lamp step (HW-86) ---------------------------- */
+
+#define LAMP_POWER_MAX 4   /* pwr='s 1 to 4 pairs (HW-83) */
+
+/* A setup line's display keys, staged by `lamp map`. Pins -1: none. */
+typedef struct {
+    char id[40], controller[16];
+    pl_bus_t bus;
+    int width, height, data_width;
+    int signals[8], data[16], init_spi[3];   /* signals: the setup line's sig */
+    int power[LAMP_POWER_MAX][2], power_count;   /* gpio, level */
+    bool invert, backlight_active_low, swap_xy, mirror_x, mirror_y, rgb_set;
+    pl_rgb_timing_t rgb;
+    char ignored[96];   /* keys kept out, comma-separated */
+} lamp_map_t;
+
+void lamp_map_clear(lamp_map_t *map);
+/* One `key=value`: stored, or kept out as ignored; why it is refused, or NULL. */
+const char *lamp_map_word(lamp_map_t *map, const char *key, const char *value);
+/* ctrl, bus and sig are staged: enough to bring the map up. */
+bool lamp_map_ready(const lamp_map_t *map);
+/* Every GPIO the map drives or holds: bus, data, init bus, power enables. */
+unsigned long long lamp_map_pins(const lamp_map_t *map);

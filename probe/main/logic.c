@@ -1,4 +1,5 @@
 #include <ctype.h>
+#include <stddef.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -1688,5 +1689,192 @@ bool pl_rgb_shift(pl_rgb_timing_t *t, int dx, int dy)
         t->vsync_front_porch += dy;
     }
     return true;
+}
+/* @req end */
+
+/* ---- a pin map sent for one lamp step (HW-86) ---------------------------- */
+/* @req HW-86 begin */
+
+void lamp_map_clear(lamp_map_t *map)
+{
+    memset(map, 0, sizeof *map);
+    for (int index = 0; index < 8; index++) {
+        map->signals[index] = -1;
+    }
+    for (int index = 0; index < 16; index++) {
+        map->data[index] = -1;
+    }
+    for (int index = 0; index < 3; index++) {
+        map->init_spi[index] = -1;
+    }
+}
+
+/* Comma-separated integers in [low, high] into out[0..most); how many, or -1. */
+static int lamp_ints(const char *value, int *out, int most, int low, int high)
+{
+    int count = 0;
+    for (const char *at = value; *at; count++) {
+        char *end = NULL;
+        long number = strtol(at, &end, 10);
+        if (end == at || count == most || number < low || number > high || (*end && *end != ',')) {
+            return -1;
+        }
+        out[count] = (int) number;
+        at = *end ? end + 1 : end;
+    }
+    return count;
+}
+
+static const char *lamp_power(lamp_map_t *map, const char *value)
+{
+    static const char WHY[] = "pwr is 1 to 4 GPIO:LEVEL pairs";
+    int count = 0;
+    map->power_count = 0;
+    for (const char *at = value; *at; count++) {
+        char *end = NULL;
+        long gpio = strtol(at, &end, 10);
+        if (end == at || *end != ':' || count == LAMP_POWER_MAX || gpio < 0 || gpio > 48) {
+            return WHY;
+        }
+        long level = strtol(end + 1, &end, 10);
+        if ((level != 0 && level != 1) || (*end && *end != ',')) {
+            return WHY;
+        }
+        map->power[count][0] = (int) gpio;
+        map->power[count][1] = (int) level;
+        at = *end ? end + 1 : end;
+    }
+    map->power_count = count;
+    return count ? NULL : WHY;
+}
+
+/* rgb=pclk_hz,hpw,hbp,hfp,vpw,vbp,vfp,flags as the panel's setup line writes it. */
+static const char *lamp_rgb(lamp_map_t *map, const char *value)
+{
+    int word[8];
+    if (lamp_ints(value, word, 8, 0, 80000000) != 8 || word[0] == 0) {
+        return "rgb is pclk_hz,hpw,hbp,hfp,vpw,vbp,vfp,flags";
+    }
+    map->rgb = (pl_rgb_timing_t) {
+        .pclk_hz = word[0], .hsync_pulse_width = word[1], .hsync_back_porch = word[2], .hsync_front_porch = word[3],
+        .vsync_pulse_width = word[4], .vsync_back_porch = word[5], .vsync_front_porch = word[6],
+        .hsync_idle_low = word[7] & 1, .vsync_idle_low = word[7] & 2, .de_idle_high = word[7] & 4,
+        .pclk_active_neg = word[7] & 8,
+    };
+    map->rgb_set = true;
+    return NULL;
+}
+
+static const char *lamp_name(char *out, size_t size, const char *value)
+{
+    size_t length = strlen(value);
+    for (size_t index = 0; index < length; index++) {
+        if (!isalnum((unsigned char) value[index]) && !strchr("_-.", value[index])) {
+            return "a name is letters, digits, _ - and .";
+        }
+    }
+    if (length == 0 || length >= size) {
+        return "a name too long or empty";
+    }
+    memcpy(out, value, length + 1);
+    return NULL;
+}
+
+static const char *lamp_ignore(lamp_map_t *map, const char *key)
+{
+    size_t used = strlen(map->ignored);
+    if (used + strlen(key) + 2 > sizeof map->ignored) {
+        return "too many keys this probe does not use";
+    }
+    snprintf(map->ignored + used, sizeof map->ignored - used, "%s%s", used ? "," : "", key);
+    return NULL;
+}
+
+typedef enum { LAMP_NAME, LAMP_NUMBER, LAMP_PINS, LAMP_FLAG } lamp_kind_t;
+
+/* The keys stored as they come: where, how many, and the range. */
+static const struct {
+    const char *key;
+    lamp_kind_t kind;
+    size_t offset;
+    int count, low, high;
+} LAMP_KEYS[] = {
+    {"id", LAMP_NAME, offsetof(lamp_map_t, id), sizeof ((lamp_map_t *) 0)->id, 0, 0},
+    {"ctrl", LAMP_NAME, offsetof(lamp_map_t, controller), sizeof ((lamp_map_t *) 0)->controller, 0, 0},
+    {"w", LAMP_NUMBER, offsetof(lamp_map_t, width), 1, 1, 2048},
+    {"h", LAMP_NUMBER, offsetof(lamp_map_t, height), 1, 1, 2048},
+    {"dw", LAMP_NUMBER, offsetof(lamp_map_t, data_width), 1, 0, 16},
+    {"sig", LAMP_PINS, offsetof(lamp_map_t, signals), 8, -1, 48},
+    {"data", LAMP_PINS, offsetof(lamp_map_t, data), 16, -1, 48},
+    {"ispi", LAMP_PINS, offsetof(lamp_map_t, init_spi), 3, -1, 48},
+    {"invert", LAMP_FLAG, offsetof(lamp_map_t, invert), 1, 0, 1},
+    {"bl_low", LAMP_FLAG, offsetof(lamp_map_t, backlight_active_low), 1, 0, 1},
+    {"swap_xy", LAMP_FLAG, offsetof(lamp_map_t, swap_xy), 1, 0, 1},
+    {"mirror_x", LAMP_FLAG, offsetof(lamp_map_t, mirror_x), 1, 0, 1},
+    {"mirror_y", LAMP_FLAG, offsetof(lamp_map_t, mirror_y), 1, 0, 1},
+};
+
+static const char *lamp_stored(lamp_map_t *map, int row, const char *value)
+{
+    char *field = (char *) map + LAMP_KEYS[row].offset;
+    int count = LAMP_KEYS[row].count, number = 0;
+    switch (LAMP_KEYS[row].kind) {
+    case LAMP_NAME:
+        return lamp_name(field, (size_t) count, value);
+    case LAMP_PINS:
+        for (int index = 0; index < count; index++) {
+            ((int *) field)[index] = -1;
+        }
+        return lamp_ints(value, (int *) field, count, -1, 48) < 0 ? "a pin list holds GPIOs 0-48 or -1" : NULL;
+    case LAMP_FLAG:
+        if (strcmp(value, "0") && strcmp(value, "1")) {
+            return "a flag is 0 or 1";
+        }
+        *(bool *) field = value[0] == '1';
+        return NULL;
+    default:
+        if (lamp_ints(value, &number, 1, LAMP_KEYS[row].low, LAMP_KEYS[row].high) != 1) {
+            return "a size or data width out of range";
+        }
+        *(int *) field = number;
+        return NULL;
+    }
+}
+
+const char *lamp_map_word(lamp_map_t *map, const char *key, const char *value)
+{
+    for (int row = 0; row < (int) (sizeof LAMP_KEYS / sizeof LAMP_KEYS[0]); row++) {
+        if (!strcmp(key, LAMP_KEYS[row].key)) {
+            return lamp_stored(map, row, value);
+        }
+    }
+    if (!strcmp(key, "bus")) {
+        map->bus = !strcmp(value, "spi") ? PL_BUS_SPI : !strcmp(value, "i80") ? PL_BUS_I80
+                 : !strcmp(value, "rgb") ? PL_BUS_RGB : PL_BUS_UNKNOWN;
+        return map->bus == PL_BUS_UNKNOWN ? "bus is spi, i80 or rgb" : NULL;
+    }
+    return !strcmp(key, "pwr") ? lamp_power(map, value) : !strcmp(key, "rgb") ? lamp_rgb(map, value)
+         : lamp_ignore(map, key);
+}
+
+bool lamp_map_ready(const lamp_map_t *map)
+{
+    return map->controller[0] && map->bus != PL_BUS_UNKNOWN && map->signals[0] >= 0;
+}
+
+unsigned long long lamp_map_pins(const lamp_map_t *map)
+{
+    unsigned long long pins = 0;
+    const int *lists[] = {map->signals, map->data, map->init_spi};
+    const int sizes[] = {8, 16, 3};
+    for (int list = 0; list < 3; list++) {
+        for (int index = 0; index < sizes[list]; index++) {
+            pins |= lists[list][index] >= 0 ? 1ULL << lists[list][index] : 0;
+        }
+    }
+    for (int index = 0; index < map->power_count; index++) {
+        pins |= 1ULL << map->power[index][0];
+    }
+    return pins;
 }
 /* @req end */

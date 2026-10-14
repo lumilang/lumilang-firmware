@@ -259,7 +259,7 @@ static const probe_rgb_control_t *ctl_corpus(const signed char *sig)
  * outputs on unidentified hardware is smaller than twenty and is not zero. The
  * question says both numbers, so a yes is given knowing which one it usually
  * buys: most maps are now settled on four. */
-static bool rgb_consent(void)
+bool probe_rgb_consent(void)
 {
     static const probe_option_t RGBGO[] = {
         {"go",   "Yes - drive the RGB pins"},
@@ -1070,7 +1070,7 @@ static int rgb_tuple_sweep(const char *const *state, pl_chip_t chip,
                 "question even for a board that is in no table. Four pins at a "
                 "time, most seen first\"}",
                 (int) PROBE_RGB_CONTROL_COUNT, (int) PROBE_RGB_CONTROL_COUNT);
-    if (!rgb_consent()) {
+    if (!probe_rgb_consent()) {
         return -1;
     }
     int asked = 0;
@@ -1242,7 +1242,7 @@ static rgb_try_t try_rgb(const probe_candidate_t *c,
                                            : "computed from the resolution",
                 t.pclk_hz, t.h_res * t.v_res * 2, n_alt, cautions);
 
-    if (!rgb_consent()) {
+    if (!probe_rgb_consent()) {
         return RGBT_REFUSED;
     }
 
