@@ -100,6 +100,7 @@ esp_err_t board_io_create_ili9488_ips(const board_io_panel_args_t *args, esp_lcd
 esp_err_t board_io_create_st7789(const board_io_panel_args_t *args, esp_lcd_panel_handle_t *out);
 esp_err_t board_io_create_st7796(const board_io_panel_args_t *args, esp_lcd_panel_handle_t *out);
 esp_err_t board_io_create_gc9a01(const board_io_panel_args_t *args, esp_lcd_panel_handle_t *out);
+esp_err_t board_io_create_st7735(const board_io_panel_args_t *args, esp_lcd_panel_handle_t *out);
 /* @req HW-68. Each with its driver's own default init; no board's init override is known yet. */
 esp_err_t board_io_create_axs15231b(const board_io_panel_args_t *args, esp_lcd_panel_handle_t *out);
 esp_err_t board_io_create_sh8601(const board_io_panel_args_t *args, esp_lcd_panel_handle_t *out);

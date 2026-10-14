@@ -36,6 +36,13 @@ def refuse_untimed(b):
     return bus
 
 
+def window_rows(panel):
+    """@req HW-74: NVS `gapx`/`gapy` from panel.offset, as mksite's `gap=`."""
+    offset = panel.get("offset")
+    whole = isinstance(offset, list) and len(offset) == 2
+    return [("gapx", "i32", int(offset[0])), ("gapy", "i32", int(offset[1]))] if whole else []
+
+
 def rows(b):
     p, t = b.get("panel") or {}, b.get("touch") or {}
     pins, tpins = p.get("pins") or {}, t.get("pins") or {}
@@ -55,7 +62,7 @@ def rows(b):
              "mirror_x": wiring.get("mirror_x"), "mirror_y": wiring.get("mirror_y"),
              "bgr": p.get("rgb_order") == "bgr", "swap_bytes": False, "invert": p.get("invert")}
     out += [(k, "u8", 1 if v else 0) for k, v in flags.items()]
-    out += [("rotm", "i32", mount), ("rot", "i32", mount)]
+    out += [("rotm", "i32", mount), ("rot", "i32", mount)] + window_rows(p)
     if p.get("rotate_by"):   # @req HW-70: controller where a board's controller is known to turn, cpu where not
         if p["rotate_by"] not in ("auto", "controller", "cpu"):
             raise SystemExit(f"{b['id']}: panel.rotate_by must be auto, controller or cpu, got {p['rotate_by']!r}")

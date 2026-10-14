@@ -5,6 +5,8 @@
 #include "esp_lcd_ili9488.h"
 #include "esp_lcd_panel_st7789.h"
 #include "esp_lcd_panel_vendor.h"
+#include "esp_lcd_st7735.h"
+#include "esp_log.h"
 #if __has_include("esp_lcd_st7796.h")
 #include "esp_lcd_st7796.h"
 #endif
@@ -70,6 +72,14 @@ esp_err_t board_io_create_gc9a01(const board_io_panel_args_t *args, esp_lcd_pane
 {
     esp_lcd_panel_dev_config_t device = device_config(args);
     return esp_lcd_new_panel_gc9a01(args->io, &device, out);
+}
+
+/* @req HW-65. The driver's own default init; the panel restates `invert` and MADCTL after it. */
+esp_err_t board_io_create_st7735(const board_io_panel_args_t *args, esp_lcd_panel_handle_t *out)
+{
+    esp_log_level_set("st7735", ESP_LOG_WARN);   /* the driver logs each init command at INFO, which the broker gets */
+    esp_lcd_panel_dev_config_t device = device_config(args);
+    return esp_lcd_new_panel_st7735(args->io, &device, out);
 }
 
 /* @req HW-68. QSPI controllers: the vendor config says which interface; NULL init uses the driver's own. */

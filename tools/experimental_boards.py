@@ -44,7 +44,11 @@ UNSTATED_OK = {"qspi": ("rst", "backlight")}   # an AMOLED has no backlight pin;
 DRIVER_WHY = {("spi", "ILI9488"): "the panel opens an ILI9488 at 16 bits a pixel, which it does not take over SPI"}
 BUS_WHY = {"rgb": "an RGB panel needs timing that the source does not give",
            "mipi_dsi": "a MIPI-DSI panel is not described by a setup line yet"}
-TOUCH_NAMES = ("FT5x06", "GT911", "CST816", "XPT2046", "CST328", "AXS15231B", "CHSC6x", "ST7123")
+TOUCH_NAMES = ("FT5x06", "GT911", "CST816", "XPT2046", "CST328", "AXS15231B", "CHSC6x", "ST7123", "TT21100", "GT1151",
+               "STMPE610")
+SPI_TOUCH = ("XPT2046", "STMPE610")
+# Glass that is a window into a larger controller RAM, at an offset that differs by board (HW-74).
+WINDOWED = ("ST7735", "GC9107")
 VENDOR_RANK = ((r"espressif/esp-bsp", 0), (r"lovyan03/LovyanGFX", 1),
                (r"moononournation/Arduino_GFX", 2), (r"Bodmer/TFT_eSPI", 3))
 ACRONYMS = {"esp", "tft", "lcd", "led", "usb", "otg", "cyd", "hmi", "eye", "box", "ttgo", "bsp"}
@@ -131,14 +135,14 @@ def whole_pin(value):
     return pin if pin is not None and pin >= 0 else None
 
 
-def spi_touch(touch, panel_pins):
+def spi_touch(touch, panel_pins, known):
     """(dict, None) for an SPI touch controller sharing the panel's bus, else (None, why)."""
     if touch.get("separate_spi_bus") or any(int_pin(touch.get(role)) not in (None, panel_pins.get(role)) for role in ("sck", "mosi")):
         return None, "touch is on its own SPI bus"
     if whole_pin(touch.get("cs")) is None:
         return None, "touch chip select is not stated"
     miso = int_pin(touch.get("miso"))
-    out = {"controller": "XPT2046", "bus": "spi", "cs": touch["cs"], "miso": panel_pins.get("miso", -1) if miso is None else miso}
+    out = {"controller": known if known in SPI_TOUCH else "XPT2046", "bus": "spi", "cs": touch["cs"], "miso": panel_pins.get("miso", -1) if miso is None else miso}
     if int_pin(touch.get("irq")) is not None:
         out["irq"] = touch["irq"]
     return out, None
@@ -162,8 +166,8 @@ def touch_of(entry, panel_pins):
     known = next((candidate for candidate in TOUCH_NAMES if candidate.lower() in name.lower()), None)
     if not known or re.search(r"\bor\b|/|auto|selectable", name, re.I):
         return None, f"touch controller {name!r} is not one the panel image names"
-    if known == "XPT2046" or touch.get("bus") == "spi":
-        return spi_touch(touch, panel_pins)
+    if known in SPI_TOUCH or touch.get("bus") == "spi":
+        return spi_touch(touch, panel_pins, known)
     return i2c_touch(touch, known)
 
 
@@ -206,6 +210,21 @@ def stated_pins(bus, pins):
     if any(shown[role] < 0 for role in MUST_BE_PIN[bus]):
         return None, "a signal the bus needs is marked unused"
     return shown, None
+
+
+def window_problem(entry):
+    """Why glass that is a window into a larger controller RAM cannot be placed, or None."""
+    panel = entry["panel"]
+    if str(panel["controller"]).upper().startswith(WINDOWED) and window_of(panel) is None:
+        return f"the source does not state where the {panel['controller']} glass sits in the controller's RAM"
+    return None
+
+
+def window_of(panel):
+    """The glass's [x, y] offset in controller RAM when the catalogue states one, else None."""
+    offset = panel.get("offset")
+    whole = isinstance(offset, list) and len(offset) == 2 and all(type(number) is int and number >= 0 for number in offset)
+    return offset if whole else None
 
 
 def display_pins(entry):
@@ -254,7 +273,7 @@ def pins_in_use(shown, data, touch):
 
 def entry_problem(entry, drives):
     """Why an entry cannot become a board file before its pins are looked at, or None."""
-    why = controller_problem(entry, drives)
+    why = controller_problem(entry, drives) or window_problem(entry)
     ident = str(entry["id"])
     if not why and re.sub(r"[^A-Za-z0-9._-]", "", ident) != ident:
         why = "id is not a plain word"
@@ -299,6 +318,8 @@ def build_record(entry, shown, data, touch, touch_note, taken):
             "bus": panel["bus"], "controller": panel["controller"].strip(),
             "width": panel["width"], "height": panel["height"], "pins": shown, "data": data, "touch": touch,
             "backlight_active": entry["backlight_active"] if entry.get("backlight_active") in ("high", "low") else None,
+            "offset": window_of(panel), "invert": panel.get("invert") if isinstance(panel.get("invert"), bool) else None,
+            "rgb_order": panel.get("rgb_order") if panel.get("rgb_order") in ("rgb", "bgr") else None,
             "sources": sources_of(entry), "rank": source_rank(entry), "touch_note": touch_note,
             "conflict_on": [str(role) for role in entry.get("conflict_on") or []], "names": names}
 
@@ -431,7 +452,14 @@ def identity_lines(record):
 
 def panel_lines(record):
     lines = ["", "panel:", f"  width: {record['width']}", f"  height: {record['height']}",
-             f"  interface: {record['bus']}", f"  controller: {record['controller']}", "  unverified: true", "  pins:"]
+             f"  interface: {record['bus']}", f"  controller: {record['controller']}", "  unverified: true"]
+    if record["offset"]:
+        lines.append(f"  offset: [{record['offset'][0]}, {record['offset'][1]}]")
+    if record["invert"] is not None:
+        lines.append(f"  invert: {'true' if record['invert'] else 'false'}")
+    if record["rgb_order"]:
+        lines.append(f"  rgb_order: {record['rgb_order']}")
+    lines.append("  pins:")
     for role in ROLES[record["bus"]] + (("miso",) if record["bus"] == "spi" else ()):
         lines.append(f"    {role}: {pin_text(record['pins'][role])}")
     if record["data"]:

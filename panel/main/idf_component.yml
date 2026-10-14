@@ -35,3 +35,8 @@ dependencies:
     version: "^1.0.6"
     rules:
       - if: "target in [esp32]"
+  # @req HW-66 - the STMPE610 resistive touch (Apache-2.0 license.txt), SPI on the panel's bus like the XPT2046.
+  espressif/esp_lcd_touch_stmpe610:
+    version: "^1.0.9"
+    rules:
+      - if: "target in [esp32]"

@@ -32,12 +32,13 @@ static const struct {
     {"5300", BOARD_IO_PANEL_CO5300},     {"9365", BOARD_IO_PANEL_JD9365},
     {"9165", BOARD_IO_PANEL_JD9165},     {"9881", BOARD_IO_PANEL_ILI9881C},
     {"7703", BOARD_IO_PANEL_ST7703},     {"7123", BOARD_IO_PANEL_ST7123},
-    {"7121", BOARD_IO_PANEL_ST7121},
+    {"7121", BOARD_IO_PANEL_ST7121},     {"7735", BOARD_IO_PANEL_ST7735},
 };
 
 static const char *const PANEL_NAMES[BOARD_IO_PANEL_KIND_COUNT] = {
     "unknown", "ili9341", "ili9488", "st7789", "st7796", "gc9a01", "st7701", "ek79007", "ssd1683", "uc8179",
     "axs15231b", "sh8601", "co5300", "jd9365", "jd9165", "ili9881c", "st7703", "st7123", "st7121",
+    "st7735",
 };
 
 board_io_panel_kind_t board_io_panel_kind(const char *controller)
@@ -56,7 +57,7 @@ board_io_panel_kind_t board_io_panel_kind(const char *controller)
 /* Controllers SPI/i80 corpus boards name that no driver here matches, which the panel image has
  * always sent the ILI9341 init (boards/reference, 2026-10-12): kept, said, never extended silently. */
 static const char *const ILI9341_FALLTHROUGH[] = {
-    "ST7735", "GC9107", "ILI9481", "ILI9486", "HX8357", "NV3041A", "RM67162", "JD9613",
+    "GC9107", "ILI9481", "ILI9486", "HX8357", "NV3041A", "RM67162", "JD9613",
     "SH1107", "RM68140", "SSD1351", "SSD1963", "RM68120", "EPD", "unknown",
 };
 
@@ -117,7 +118,7 @@ const char *board_io_panel_name(board_io_panel_kind_t kind)
 }
 
 static const char *const TOUCH_NAMES[BOARD_IO_TOUCH_KIND_COUNT] = {
-    "unknown", "FT5x06", "GT911", "CST816", "XPT2046", "CST328", "AXS15231B", "CHSC6x", "ST7123",
+    "unknown", "FT5x06", "GT911", "CST816", "XPT2046", "CST328", "AXS15231B", "CHSC6x", "ST7123", "TT21100", "GT1151", "STMPE610",
 };
 
 board_io_touch_kind_t board_io_touch_kind(const char *controller)
@@ -145,6 +146,15 @@ board_io_touch_kind_t board_io_touch_kind(const char *controller)
     }
     if (contains(controller, "st7123")) {
         return BOARD_IO_TOUCH_ST7123;
+    }
+    if (contains(controller, "tt21100")) {
+        return BOARD_IO_TOUCH_TT21100;
+    }
+    if (contains(controller, "gt1151")) {
+        return BOARD_IO_TOUCH_GT1151;
+    }
+    if (contains(controller, "stmpe610")) {
+        return BOARD_IO_TOUCH_STMPE610;
     }
     if (contains(controller, "ft5") || contains(controller, "ft6") || contains(controller, "ft3")) {
         return BOARD_IO_TOUCH_FT5X06;
@@ -181,6 +191,7 @@ void board_io_touch_tries(board_io_touch_kind_t named, uint16_t address, board_i
 {
     /* An unnamed (or SPI) controller starts at the FT5x06, the commonest; a named one at itself. */
     board_io_touch_kind_t want = named == BOARD_IO_TOUCH_UNKNOWN || named == BOARD_IO_TOUCH_XPT2046
+                                         || named == BOARD_IO_TOUCH_STMPE610
                                      ? BOARD_IO_TOUCH_FT5X06 : named;
     uint16_t gt911 = want == BOARD_IO_TOUCH_GT911 && address == BOARD_IO_GT911_ADDRESS_BACKUP
                          ? BOARD_IO_GT911_ADDRESS_BACKUP : BOARD_IO_GT911_ADDRESS;
@@ -212,6 +223,7 @@ const board_io_known_i2c_t BOARD_IO_KNOWN_I2C[] = {
     {0x14, "GT911 alt addr (capacitive)"},
     {0x15, "CST816/CST820 (capacitive)"},
     {0x1A, "CST328 (capacitive)"},          /* not CST226, which answers at 0x5A */
+    {0x24, "TT21100 (capacitive)"},         /* @req HW-66 */
     {0x3B, "AXS15231B touch (capacitive)"},  /* @req HW-66 */
     {0x2E, "CHSC6x (capacitive)"},
     {0x55, "ST7123 touch (capacitive)"},     /* @req HW-90: the M5Stack Tab5's later panels */

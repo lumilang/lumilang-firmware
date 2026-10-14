@@ -28,6 +28,7 @@ typedef enum {
     BOARD_IO_PANEL_ST7703,     /* @req HW-69, MIPI-DSI: Waveshare ESP32-P4-86 (inferred) */
     BOARD_IO_PANEL_ST7123,     /* @req HW-69, MIPI-DSI with integrated touch (M5Stack Tab5, HW-90) */
     BOARD_IO_PANEL_ST7121,     /* @req HW-69, MIPI-DSI (M5Stack Tab5, HW-90) */
+    BOARD_IO_PANEL_ST7735,     /* @req HW-65, SPI: ST7735S too; 80x160 and 128x128 glass sit at an offset (`gap=`) */
     BOARD_IO_PANEL_KIND_COUNT
 } board_io_panel_kind_t;
 
@@ -107,8 +108,8 @@ const board_io_revisions_t *board_io_revisions(const char *board);
 /* The first revision in `table` the bus confirms, or NULL. */
 const board_io_revision_t *board_io_revision_pick(const board_io_revisions_t *table, const board_io_revision_bus_t *bus);
 
-/* A touch controller family. FT5x06 covers FT6x36, FT3267 and FT3168. GSL3680/GSL3670 is absent on purpose:
- * its only driver is GPL-2.0-or-later and needs a firmware blob (HW-66). */
+/* A touch controller family. FT5x06 covers FT6x36, FT3267 and FT3168. GSL3680/GSL3670 is absent on purpose: every
+ * driver is GPL or loads a firmware table no licence covers (HW-66, #2150). XPT2046 and STMPE610 are SPI. */
 typedef enum {
     BOARD_IO_TOUCH_UNKNOWN = 0,
     BOARD_IO_TOUCH_FT5X06,
@@ -119,6 +120,9 @@ typedef enum {
     BOARD_IO_TOUCH_AXS15231B,   /* @req HW-66, 0x3B, the touch half of the AXS15231B display IC */
     BOARD_IO_TOUCH_CHSC6X,      /* @req HW-66, 0x2E, one point, 8-bit coordinates */
     BOARD_IO_TOUCH_ST7123,      /* @req HW-69, 0x55, the touch half of the ST7123 display IC */
+    BOARD_IO_TOUCH_TT21100,     /* @req HW-66, 0x24 */
+    BOARD_IO_TOUCH_GT1151,      /* @req HW-66, the GT911's 0x14/0x5D: opened only when named */
+    BOARD_IO_TOUCH_STMPE610,    /* @req HW-66, SPI on the panel's bus */
     BOARD_IO_TOUCH_KIND_COUNT
 } board_io_touch_kind_t;
 

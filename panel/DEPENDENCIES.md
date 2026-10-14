@@ -67,14 +67,18 @@ Resolved by the IDF component manager at build time within each constraint; no `
 | espressif/esp_lcd_touch | `*` (components/board_io) | Apache-2.0 | https://github.com/espressif/esp-bsp | yes | the touch driver interface the controller drivers implement |
 | espressif/esp_lcd_touch_cst816s | `^1.1.2` (components/board_io) | Apache-2.0 | https://github.com/espressif/esp-bsp | yes | CST816 touch on the ESP32-2424S012 (HW-32) |
 | espressif/esp_lcd_touch_ft5x06 | `^1.1.1` (components/board_io) | Apache-2.0 | https://github.com/espressif/esp-bsp | yes | FT5x06 capacitive touch |
+| espressif/esp_lcd_touch_gt1151 | `^1.1.1` (components/board_io) | Apache-2.0 | https://github.com/espressif/esp-bsp | yes | GT1151 capacitive touch, ESP32-S3-LCD-EV (HW-66); the registry says Custom, license.txt is Apache-2.0 (read 2026-10-14) |
 | espressif/esp_lcd_touch_gt911 | `^1.2.1` (components/board_io) | Apache-2.0 | https://github.com/espressif/esp-bsp | yes | GT911 capacitive touch |
 | espressif/esp_lcd_touch_st7123 | `^1.0.2` (components/board_io) | Apache-2.0 | https://github.com/espressif/esp-iot-solution | yes | the ST7123's integrated touch, M5Stack Tab5 v2 (HW-69); licence.txt and SPDX read, Apache-2.0, 2026-10-12 |
+| espressif/esp_lcd_touch_stmpe610 | `^1.0.9` (panel/main) | Apache-2.0 | https://github.com/espressif/esp-bsp | yes | STMPE610 resistive touch on the panel's SPI bus, esp32 only (HW-66); the registry says Custom, license.txt is Apache-2.0 (read 2026-10-14) |
+| espressif/esp_lcd_touch_tt21100 | `^1.2.1` (components/board_io) | Apache-2.0 | https://github.com/espressif/esp-bsp | yes | TT21100 capacitive touch, ESP32-S3-BOX (HW-66); the registry says Custom, license.txt is Apache-2.0 (read 2026-10-14) |
 | espressif/esp_serial_slave_link | via espressif/esp_hosted | Apache-2.0 | https://github.com/espressif/idf-extra-components | yes | the SDIO master esp_hosted drives the C6 with |
 | espressif/esp_wifi_remote | `^1.6.5` (panel/main) | Apache-2.0 | https://github.com/espressif/esp-wifi-remote | yes | esp_wifi_* on the radio-less ESP32-P4, forwarded to its ESP32-C6 (HW-30) |
 | espressif/mqtt | `^1.1.0` (panel/main, plugin/plugins/mqtt-link) | Apache-2.0 | https://github.com/espressif/esp-mqtt | yes | the MQTT client the panel reaches its broker with |
 | espressif/wasm-micro-runtime | `~2.4.0` (plugin/caps/cap_wasm) | Apache-2.0 WITH LLVM-exception | https://github.com/espressif/wasm-micro-runtime | yes | the wasm sandbox plugins run in (cap_wasm) |
 | espressif/wifi_remote_over_eppp | via espressif/esp_wifi_remote | Apache-2.0 | https://github.com/espressif/esp-wifi-remote | yes | esp_wifi_remote's transport choice |
 | lvgl/lvgl | `~9.6.0` (panel/main, panel/test/blend_pie/main, panel/test/pool_s3/main) | MIT AND BSD-3-Clause | https://github.com/lvgl/lvgl | yes | the widget tree, layout and software renderer LumiLang draws through |
+| waveshare/esp_lcd_st7735 | `^2.0.0` (components/board_io) | MIT | https://github.com/waveshareteam/Waveshare-ESP32-components | yes | ST7735 panel driver (HW-65); the package has no licence file, its manifest says MIT and the repository's LICENSE Apache-2.0 (read 2026-10-14) |
 | waveshare/esp_lcd_touch_cst328 | `^2.0.0` (components/board_io) | Apache-2.0 | https://github.com/waveshareteam/Waveshare-ESP32-components | yes | CST328 touch, Waveshare ESP32-S3-Touch-LCD-2.8 (HW-66); licence.txt read, Apache-2.0, 2026-10-12 |
 
 ## Pinned fetches (`deps/*.json`, `tools/fetchdep.py`)

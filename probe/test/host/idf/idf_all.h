@@ -31,6 +31,7 @@ const char *esp_err_to_name(esp_err_t e);
 #define ESP_LOGE(tag, ...) ((void) (tag))
 #define ESP_LOGW(tag, ...) ((void) (tag))
 #define ESP_LOGI(tag, ...) ((void) (tag))
+#define esp_log_level_set(tag, level) ((void) (tag))
 #define RTC_NOINIT_ATTR
 #define IRAM_ATTR
 
@@ -330,6 +331,8 @@ esp_err_t esp_lcd_new_panel_sh8601(esp_lcd_panel_io_handle_t io, const esp_lcd_p
                                    esp_lcd_panel_handle_t *out);
 esp_err_t esp_lcd_new_panel_co5300(esp_lcd_panel_io_handle_t io, const esp_lcd_panel_dev_config_t *c,
                                    esp_lcd_panel_handle_t *out);
+esp_err_t esp_lcd_new_panel_st7735(esp_lcd_panel_io_handle_t io, const esp_lcd_panel_dev_config_t *c,
+                                   esp_lcd_panel_handle_t *out);
 esp_err_t esp_lcd_new_panel_ili9488_ips(esp_lcd_panel_io_handle_t io,
                                         const esp_lcd_panel_dev_config_t *c,
                                         size_t buffer_size,
@@ -412,6 +415,14 @@ esp_err_t esp_lcd_touch_new_i2c_st7123(esp_lcd_panel_io_handle_t io, const esp_l
                                        esp_lcd_touch_handle_t *out);
 esp_err_t esp_lcd_touch_new_i2c_axs15231b(esp_lcd_panel_io_handle_t io, const esp_lcd_touch_config_t *c,
                                           esp_lcd_touch_handle_t *out);
+#define ESP_LCD_TOUCH_IO_I2C_TT21100_CONFIG() { .dev_addr = 0x24, .control_phase_bytes = 1, \
+    .lcd_cmd_bits = 16, .flags = { .disable_control_phase = 1 } }
+#define ESP_LCD_TOUCH_IO_I2C_GT1151_CONFIG() { .dev_addr = 0x14, .control_phase_bytes = 1, \
+    .lcd_cmd_bits = 16, .flags = { .disable_control_phase = 1 } }
+esp_err_t esp_lcd_touch_new_i2c_tt21100(esp_lcd_panel_io_handle_t io, const esp_lcd_touch_config_t *c,
+                                        esp_lcd_touch_handle_t *out);
+esp_err_t esp_lcd_touch_new_i2c_gt1151(esp_lcd_panel_io_handle_t io, const esp_lcd_touch_config_t *c,
+                                       esp_lcd_touch_handle_t *out);
 esp_err_t esp_lcd_touch_del(esp_lcd_touch_handle_t t);
 esp_err_t esp_lcd_touch_read_data(esp_lcd_touch_handle_t t);
 esp_err_t esp_lcd_touch_get_data(esp_lcd_touch_handle_t t,

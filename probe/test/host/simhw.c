@@ -813,6 +813,27 @@ esp_err_t esp_lcd_new_panel_co5300(esp_lcd_panel_io_handle_t io, const esp_lcd_p
     return ESP_ERR_NOT_SUPPORTED;
 }
 
+esp_err_t esp_lcd_new_panel_st7735(esp_lcd_panel_io_handle_t io, const esp_lcd_panel_dev_config_t *config,
+                                   esp_lcd_panel_handle_t *out)
+{
+    (void) io; (void) config; (void) out;
+    return ESP_ERR_NOT_SUPPORTED;
+}
+
+esp_err_t esp_lcd_touch_new_i2c_tt21100(esp_lcd_panel_io_handle_t io, const esp_lcd_touch_config_t *config,
+                                        esp_lcd_touch_handle_t *out)
+{
+    (void) io; (void) config; (void) out;
+    return ESP_ERR_NOT_SUPPORTED;
+}
+
+esp_err_t esp_lcd_touch_new_i2c_gt1151(esp_lcd_panel_io_handle_t io, const esp_lcd_touch_config_t *config,
+                                       esp_lcd_touch_handle_t *out)
+{
+    (void) io; (void) config; (void) out;
+    return ESP_ERR_NOT_SUPPORTED;
+}
+
 esp_err_t esp_lcd_touch_new_i2c_cst328(esp_lcd_panel_io_handle_t io, const esp_lcd_touch_config_t *c,
                                        esp_lcd_touch_handle_t *out)
 {

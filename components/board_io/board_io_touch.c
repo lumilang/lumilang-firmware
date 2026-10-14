@@ -1,13 +1,15 @@
-/* @req HW-64 @req HW-32 @req HW-66. GT911, FT5x06, CST816, CST328, AXS15231B and CHSC6x through esp_lcd_touch;
- * logged under the display's tag. */
+/* @req HW-64 @req HW-32 @req HW-66. GT911, FT5x06, CST816, CST328, AXS15231B, CHSC6x, TT21100 and GT1151 through
+ * esp_lcd_touch; logged under the display's tag. */
 #include "board_io_touch.h"
 
 #include "esp_lcd_axs15231b.h"
 #include "esp_lcd_touch_cst328.h"
 #include "esp_lcd_touch_cst816s.h"
 #include "esp_lcd_touch_ft5x06.h"
+#include "esp_lcd_touch_gt1151.h"
 #include "esp_lcd_touch_gt911.h"
 #include "esp_lcd_touch_st7123.h"
+#include "esp_lcd_touch_tt21100.h"
 #include "esp_log.h"
 
 static const char *TAG = "disp";
@@ -35,6 +37,10 @@ static esp_lcd_panel_io_i2c_config_t io_config_for(board_io_touch_kind_t kind)
             return (esp_lcd_panel_io_i2c_config_t) ESP_LCD_TOUCH_IO_I2C_AXS15231B_CONFIG();
         case BOARD_IO_TOUCH_ST7123:
             return (esp_lcd_panel_io_i2c_config_t) ESP_LCD_TOUCH_IO_I2C_ST7123_CONFIG();
+        case BOARD_IO_TOUCH_TT21100:
+            return (esp_lcd_panel_io_i2c_config_t) ESP_LCD_TOUCH_IO_I2C_TT21100_CONFIG();
+        case BOARD_IO_TOUCH_GT1151:
+            return (esp_lcd_panel_io_i2c_config_t) ESP_LCD_TOUCH_IO_I2C_GT1151_CONFIG();
         case BOARD_IO_TOUCH_CHSC6X: {
             /* The FT5x06's framing (one register byte, no control phase) at the CHSC6x's address. */
             esp_lcd_panel_io_i2c_config_t chsc6x = ESP_LCD_TOUCH_IO_I2C_FT5x06_CONFIG();
@@ -55,6 +61,8 @@ static board_io_touch_create_t creator_for(board_io_touch_kind_t kind)
         case BOARD_IO_TOUCH_AXS15231B: return esp_lcd_touch_new_i2c_axs15231b;
         case BOARD_IO_TOUCH_CHSC6X:    return board_io_touch_new_chsc6x;
         case BOARD_IO_TOUCH_ST7123:    return esp_lcd_touch_new_i2c_st7123;
+        case BOARD_IO_TOUCH_TT21100:   return esp_lcd_touch_new_i2c_tt21100;
+        case BOARD_IO_TOUCH_GT1151:    return esp_lcd_touch_new_i2c_gt1151;
         default:                       return esp_lcd_touch_new_i2c_ft5x06;
     }
 }

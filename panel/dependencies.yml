@@ -102,7 +102,8 @@ components:
     license: Apache-2.0
     source: https://github.com/espressif/esp-bsp
     why: the touch driver interface the controller drivers implement
-    via: [espressif/esp_lcd_touch_ft5x06, espressif/esp_lcd_touch_gt911, espressif/esp_lcd_touch_cst816s, atanisoft/esp_lcd_touch_xpt2046]
+    via: [espressif/esp_lcd_touch_ft5x06, espressif/esp_lcd_touch_gt911, espressif/esp_lcd_touch_cst816s, atanisoft/esp_lcd_touch_xpt2046,
+          espressif/esp_lcd_touch_tt21100, espressif/esp_lcd_touch_gt1151, espressif/esp_lcd_touch_stmpe610]
   espressif/esp_lcd_touch_ft5x06:
     license: Apache-2.0
     source: https://github.com/espressif/esp-bsp
@@ -111,6 +112,22 @@ components:
     license: Apache-2.0
     source: https://github.com/espressif/esp-bsp
     why: GT911 capacitive touch
+  espressif/esp_lcd_touch_tt21100:
+    license: Apache-2.0
+    source: https://github.com/espressif/esp-bsp
+    why: TT21100 capacitive touch, ESP32-S3-BOX (HW-66); the registry says Custom, license.txt is Apache-2.0 (read 2026-10-14)
+  espressif/esp_lcd_touch_gt1151:
+    license: Apache-2.0
+    source: https://github.com/espressif/esp-bsp
+    why: GT1151 capacitive touch, ESP32-S3-LCD-EV (HW-66); the registry says Custom, license.txt is Apache-2.0 (read 2026-10-14)
+  espressif/esp_lcd_touch_stmpe610:
+    license: Apache-2.0
+    source: https://github.com/espressif/esp-bsp
+    why: STMPE610 resistive touch on the panel's SPI bus, esp32 only (HW-66); the registry says Custom, license.txt is Apache-2.0 (read 2026-10-14)
+  waveshare/esp_lcd_st7735:
+    license: MIT
+    source: https://github.com/waveshareteam/Waveshare-ESP32-components
+    why: ST7735 panel driver (HW-65); the package has no licence file, its manifest says MIT and the repository's LICENSE Apache-2.0 (read 2026-10-14)
   espressif/esp_lcd_ek79007:
     license: Apache-2.0
     source: https://github.com/espressif/esp-iot-solution

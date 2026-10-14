@@ -650,6 +650,30 @@
   },
   {
    "type": "library",
+   "name": "esp_lcd_touch_gt1151",
+   "scope": "required",
+   "group": "espressif",
+   "properties": [
+    {
+     "name": "idf-component-manager:constraint",
+     "value": "^1.1.1"
+    }
+   ],
+   "licenses": [
+    {
+     "expression": "Apache-2.0"
+    }
+   ],
+   "externalReferences": [
+    {
+     "type": "vcs",
+     "url": "https://github.com/espressif/esp-bsp"
+    }
+   ],
+   "bom-ref": "library:espressif/esp_lcd_touch_gt1151"
+  },
+  {
+   "type": "library",
    "name": "esp_lcd_touch_gt911",
    "scope": "required",
    "group": "espressif",
@@ -695,6 +719,54 @@
     }
    ],
    "bom-ref": "library:espressif/esp_lcd_touch_st7123"
+  },
+  {
+   "type": "library",
+   "name": "esp_lcd_touch_stmpe610",
+   "scope": "required",
+   "group": "espressif",
+   "properties": [
+    {
+     "name": "idf-component-manager:constraint",
+     "value": "^1.0.9"
+    }
+   ],
+   "licenses": [
+    {
+     "expression": "Apache-2.0"
+    }
+   ],
+   "externalReferences": [
+    {
+     "type": "vcs",
+     "url": "https://github.com/espressif/esp-bsp"
+    }
+   ],
+   "bom-ref": "library:espressif/esp_lcd_touch_stmpe610"
+  },
+  {
+   "type": "library",
+   "name": "esp_lcd_touch_tt21100",
+   "scope": "required",
+   "group": "espressif",
+   "properties": [
+    {
+     "name": "idf-component-manager:constraint",
+     "value": "^1.2.1"
+    }
+   ],
+   "licenses": [
+    {
+     "expression": "Apache-2.0"
+    }
+   ],
+   "externalReferences": [
+    {
+     "type": "vcs",
+     "url": "https://github.com/espressif/esp-bsp"
+    }
+   ],
+   "bom-ref": "library:espressif/esp_lcd_touch_tt21100"
   },
   {
    "type": "library",
@@ -827,6 +899,30 @@
     }
    ],
    "bom-ref": "library:lvgl/lvgl"
+  },
+  {
+   "type": "library",
+   "name": "esp_lcd_st7735",
+   "scope": "required",
+   "group": "waveshare",
+   "properties": [
+    {
+     "name": "idf-component-manager:constraint",
+     "value": "^2.0.0"
+    }
+   ],
+   "licenses": [
+    {
+     "expression": "MIT"
+    }
+   ],
+   "externalReferences": [
+    {
+     "type": "vcs",
+     "url": "https://github.com/waveshareteam/Waveshare-ESP32-components"
+    }
+   ],
+   "bom-ref": "library:waveshare/esp_lcd_st7735"
   },
   {
    "type": "library",

@@ -43,17 +43,20 @@ SPELLINGS = {
     "ST7789V": "st7789", "st7789v3": "st7789", "ILI9341V": "ili9341", "ILI9342C": "ili9341",
     "GC9A01A": "gc9a01", "gc9a01": "gc9a01", "ST7796S": "st7796", "ST7701S": "st7701",
     "ST7789 / ILI9341 runtime auto-detected": "st7789", "SSD1683:bwy": "ssd1683",
-    "": "unknown", "ST7735": "unknown", "JD9365": "jd9365", "ST7123": "st7123",
+    "": "unknown", "ST7735": "st7735", "ST7735S": "st7735", "GC9107": "unknown", "JD9365": "jd9365", "ST7123": "st7123",
     "AXS15231B": "axs15231b", "SH8601Z": "sh8601", "CO5300": "co5300",
 }
 # Touch spellings the corpus uses (HW-66); GSL3680 stays unknown, its only driver being GPL-only.
 TOUCH_SPELLINGS = {"CST328": "CST328", "AXS15231": "AXS15231B", "AXS15231B": "AXS15231B", "CHSC6540": "CHSC6x",
-                   "CHSC6X": "CHSC6x", "GSL3680": "unknown", "FT6336U": "FT5x06", "CST816T": "CST816"}
+                   "CHSC6X": "CHSC6x", "GSL3680": "unknown", "FT6336U": "FT5x06", "CST816T": "CST816",
+                   "TT21100": "TT21100", "GT1151": "GT1151", "STMPE610": "STMPE610",
+                   "TT21100 / GT911 (runtime auto-detected via I2C probe)": "GT911"}
 
 # What the panel image does with names a board might give (HW-65).
 CHOICES = {"XYZ9999": ("refused", "unknown"), "ST7789V": ("own", "st7789"), "ST7796S": ("own", "st7796"),
            "ILI9342C": ("own", "ili9341"), "": ("fallthrough", "ili9341"),
-           "['ST7789', 'ILI9341']": ("fallthrough", "ili9341"), "ST7735S": ("fallthrough", "ili9341")}
+           "['ST7789', 'ILI9341']": ("fallthrough", "ili9341"), "ST7735S": ("own", "st7735"),
+           "GC9107": ("fallthrough", "ili9341"), "['ST7735S', 'ILI9341']": ("fallthrough", "ili9341")}
 
 DRIVER = r"""
 #include <stdio.h>
@@ -446,7 +449,7 @@ def is_epaper(entry):
 def check_choice(program, boards, families, corpus):
     """HW-65: no SPI/i80 corpus entry refused, owned boards on their own driver, a name nobody uses refused."""
     carried = panel_carried()
-    check({"ili9341", "st7789", "st7796", "axs15231b", "sh8601", "co5300"} <= set(carried),
+    check({"ili9341", "st7789", "st7796", "axs15231b", "sh8601", "co5300", "st7735"} <= set(carried),
           f"the panel carries {carried}")
     lcd = [entry for entry in corpus if (entry.get("panel") or {}).get("bus") in ("spi", "i80") and not is_epaper(entry)]
     lcd_names = [str(entry["panel"].get("controller") or "") for entry in lcd]
@@ -482,19 +485,22 @@ def run(program, *words):
 
 # board_io.h's enum values, as the driver prints them.
 UNKNOWN, FT5X06, GT911, CST816, XPT2046, CST328 = 0, 1, 2, 3, 4, 5
+TT21100, GT1151, STMPE610 = 9, 10, 11
 
 
 def check_tries(program):
     """The touch chain resets once and tries a GT911 on both addresses, the board's first. @req HW-64"""
-    for named, address in ((GT911, 0), (GT911, 0x5D), (GT911, 0x14), (FT5X06, 0), (CST816, 0), (UNKNOWN, 0), (XPT2046, 0), (CST328, 0)):
+    for named, address in ((GT911, 0), (GT911, 0x5D), (GT911, 0x14), (FT5X06, 0), (CST816, 0), (UNKNOWN, 0), (XPT2046, 0),
+                           (CST328, 0), (TT21100, 0), (GT1151, 0), (STMPE610, 0)):
         rows = [tuple(map(int, run(program, "tries", named, address)[i:i + 3])) for i in range(0, 12, 3)]
         what = f"tries for kind {named} at 0x{address:02x}: {rows}"
         check([r[2] for r in rows] == [1, 0, 0, 0], f"{what}: only the first attempt resets")
         gt911 = sorted(r[1] for r in rows if r[0] == GT911)
-        check(gt911 == ([0x14] if named == CST328 else [0x14, 0x5D]), f"{what}: a GT911 on 0x14 always, on 0x5D too unless a CST328 is named")
+        once = named in (CST328, TT21100, GT1151)
+        check(gt911 == ([0x14] if once else [0x14, 0x5D]), f"{what}: a GT911 on 0x14 always, on 0x5D too unless another I2C part is named")
         check({r[0] for r in rows} >= {FT5X06, GT911, CST816}, f"{what}: FT5x06, GT911 and CST816 each tried")
         first = rows[0]
-        check(first[0] == (FT5X06 if named in (UNKNOWN, XPT2046) else named), f"{what}: the named family first")
+        check(first[0] == (FT5X06 if named in (UNKNOWN, XPT2046, STMPE610) else named), f"{what}: the named family first")
         if named == GT911:
             check(first[1] == (0x14 if address == 0x14 else 0x5D), f"{what}: the board's GT911 address first")
 

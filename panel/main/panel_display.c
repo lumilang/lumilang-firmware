@@ -16,6 +16,9 @@
 #include "esp_heap_caps.h"
 #include "esp_lcd_panel_io.h"
 #include "esp_lcd_panel_ops.h"
+#if __has_include("esp_lcd_touch_stmpe610.h")
+#include "esp_lcd_touch_stmpe610.h"
+#endif
 #include "epd_panel.h"
 #include "board_hold.h"
 #include "board_io_power.h"
@@ -1281,18 +1284,19 @@ static esp_err_t start_dsi(const panel_config_t *c)
 }
 #endif
 
-/* @req HW-23. Split out of panel_display_start(): a board's driver
- * (the SSD1683/UC8179 e-papers vs the ili9341/9488 pair) is one self-contained
- * decision, not inline weight in the function that also owns buffers and
- * callbacks. Sets s_is_epd (file-static, read by all three). */
-/* The controller's window offset (@req HW-4) and colour inversion. */
+/* The controller's window offset (@req HW-4) and colour inversion. @req HW-65: an ST7735's default init resets
+ * MADCTL with a software reset, its BGR bit too, so both are restated from the line. */
 static void window_and_invert(const panel_config_t *c)
 {
     if (c->gap_x || c->gap_y) {
         ESP_ERROR_CHECK(esp_lcd_panel_set_gap(s_panel, c->gap_x, c->gap_y));
     }
-    if (c->invert) {
-        ESP_ERROR_CHECK(esp_lcd_panel_invert_color(s_panel, true));
+    bool restate = !s_is_epd && s_kind == BOARD_IO_PANEL_ST7735;
+    if (c->invert || restate) {
+        ESP_ERROR_CHECK(esp_lcd_panel_invert_color(s_panel, c->invert));
+    }
+    if (restate) {
+        ESP_ERROR_CHECK(esp_lcd_panel_mirror(s_panel, false, false));   /* the rotation's starting state */
     }
 }
 
@@ -1306,6 +1310,7 @@ static const board_io_panel_driver_t PANEL_DRIVERS[] = {
     {BOARD_IO_PANEL_AXS15231B, board_io_create_axs15231b},   /* @req HW-68 */
     {BOARD_IO_PANEL_SH8601, board_io_create_sh8601},
     {BOARD_IO_PANEL_CO5300, board_io_create_co5300},
+    {BOARD_IO_PANEL_ST7735, board_io_create_st7735},   /* @req HW-65 */
 };
 #define PANEL_DRIVER_COUNT ((int) (sizeof PANEL_DRIVERS / sizeof PANEL_DRIVERS[0]))
 
@@ -1335,6 +1340,7 @@ static esp_err_t choose_driver(const panel_config_t *c)
     return ESP_OK;
 }
 
+/* @req HW-23. A board's driver: an e-paper's own, else this image's table. Sets s_is_epd. */
 static void start_panel_driver(const panel_config_t *c,
                                esp_lcd_panel_io_handle_t io, int span)
 {
@@ -1606,14 +1612,47 @@ static esp_err_t start_draw_buffers(const panel_config_t *c, int span)
     return ESP_OK;
 }
 
-/* @req HW-40. An SPI touch controller on the panel's bus: the XPT2046, fitted to the glass first. */
+#if __has_include("esp_lcd_touch_stmpe610.h")
+/* @req HW-66. The driver scales from its own fixed raw range (150-3800): no three-tap fit, unlike the XPT2046. */
+static esp_err_t open_stmpe610(const panel_config_t *config)
+{
+    esp_lcd_panel_io_spi_config_t io_config = ESP_LCD_TOUCH_IO_SPI_STMPE610_CONFIG(config->touch_cs);
+    esp_lcd_panel_io_handle_t io = NULL;
+    ESP_RETURN_ON_ERROR(esp_lcd_new_panel_io_spi((esp_lcd_spi_bus_handle_t) SPI2_HOST, &io_config, &io), TAG,
+                        "STMPE610 io");
+    esp_lcd_touch_config_t touch = {
+        .x_max = config->swap_xy ? config->height : config->width,
+        .y_max = config->swap_xy ? config->width : config->height,
+        .rst_gpio_num = -1,
+        .int_gpio_num = -1,
+        .flags = {.swap_xy = config->swap_xy, .mirror_x = config->mirror_x, .mirror_y = config->mirror_y},
+    };
+    esp_err_t error = esp_lcd_touch_new_spi_stmpe610(io, &touch, &s_touch);
+    if (error != ESP_OK) {
+        esp_lcd_panel_io_del(io);
+    }
+    return error;
+}
+#endif
+
+/* @req HW-40 @req HW-66. An SPI touch controller on the panel's bus: an STMPE610 when named, else the XPT2046,
+ * fitted to the glass first. */
 static void open_spi_touch(const panel_config_t *c)
 {
     if (c->touch_cs < 0) {
         return;
     }
+#if __has_include("esp_lcd_touch_stmpe610.h")
+    if (board_io_touch_kind(c->touch_controller) == BOARD_IO_TOUCH_STMPE610 && c->bus == PANEL_BUS_SPI
+        && open_stmpe610(c) == ESP_OK) {
+        ESP_LOGW(TAG, "touch: STMPE610 on the panel's spi bus, cs %d, at the driver's fixed range, not fitted",
+                 c->touch_cs);
+        return;
+    }
+#endif
 #if PANEL_HAS_XPT2046
-    if (c->bus == PANEL_BUS_SPI && panel_xpt2046_open(c, &s_touch) == ESP_OK) {
+    if (board_io_touch_kind(c->touch_controller) != BOARD_IO_TOUCH_STMPE610 && c->bus == PANEL_BUS_SPI
+        && panel_xpt2046_open(c, &s_touch) == ESP_OK) {
         panel_xpt2046_settle(c, s_panel, s_io, s_touch);
         ESP_LOGI(TAG, "touch: XPT2046 on the panel's spi bus, cs %d", c->touch_cs);
         return;

@@ -5,11 +5,16 @@ dependencies:
   atanisoft/esp_lcd_ili9488: "^1.1.1"
   # @req HW-32 - the ESP32-2424S012's round GC9A01 panel and its CST816 touch (both Apache-2.0).
   espressif/esp_lcd_gc9a01: "^2.0.4"
+  # @req HW-65 - ST7735 (waveshare: manifest MIT, repository LICENSE Apache-2.0, read 2026-10-14).
+  waveshare/esp_lcd_st7735: "^2.0.0"
   espressif/esp_lcd_st7796: "*"
   espressif/esp_lcd_touch: "*"
   espressif/esp_lcd_touch_ft5x06: "^1.1.1"
   espressif/esp_lcd_touch_gt911: "^1.2.1"
   espressif/esp_lcd_touch_cst816s: "^1.1.2"
+  # @req HW-66 - license.txt Apache-2.0 for both; the registry says Custom from these releases on (read 2026-10-14).
+  espressif/esp_lcd_touch_tt21100: "^1.2.1"
+  espressif/esp_lcd_touch_gt1151: "^1.1.1"
   # @req HW-66 - CST328 (Waveshare 2.8" S3) and the AXS15231B's touch (Guition JC3248W535), both Apache-2.0.
   waveshare/esp_lcd_touch_cst328: "^2.0.0"
   espressif/esp_lcd_axs15231b: "^2.1.1"

@@ -153,6 +153,18 @@ def test_two_long_ids_cut_to_one_word_stay_two_boards():
     check("both are generated under distinct panel ids", len(offered) == 2 and all(len(ident) <= generator.ID_MAX for ident in offered), (list(offered), why))
 
 
+def test_windowed_glass_is_generated_only_with_its_offset():
+    """HW-74: an ST7735 needs the offset of its glass in controller RAM; it reaches the line with inversion and colour order."""
+    small = {"width": 80, "height": 160, "bus": "spi", "controller": "ST7735"}
+    offered, why = planned([entry("placed", "https://example.org/p", panel=dict(small, offset=[26, 1], invert=True, rgb_order="bgr"),
+                                  touch={"controller": "STMPE610", "bus": "spi", "cs": 14}),
+                            entry("unplaced", "https://example.org/u", panel=small)])
+    check("an ST7735 with no stated offset is left out", list(offered) == ["placed"] and "RAM" in why.get("unplaced", ""), why)
+    line = line_of(offered["placed"]).split()
+    check("its offset, inversion and colour order reach the line", {"gap=26,1", "invert=1", "bgr=1"} <= set(line), line)
+    check("an SPI touch keeps its own name", {"tctrl=STMPE610", "tcs=14"} <= set(line), line)
+
+
 def test_a_hand_written_file_is_never_overwritten():
     with tempfile.TemporaryDirectory() as scratch:
         root = Path(scratch)
@@ -218,6 +230,7 @@ def main():
                test_a_qspi_board_with_a_driver_is_generated, test_ili9488_on_spi_stays_refused_and_says_why,
                test_gpio_16_17_stay_free_unless_the_module_uses_them,
                test_the_flash_a_source_states_is_written_with_that_source, test_two_long_ids_cut_to_one_word_stay_two_boards,
+               test_windowed_glass_is_generated_only_with_its_offset,
                test_a_hand_written_file_is_never_overwritten, test_the_same_catalogue_writes_the_same_bytes_and_stale_files_go,
                test_every_committed_board_gives_a_line_the_page_sends):
         print(test.__name__)
