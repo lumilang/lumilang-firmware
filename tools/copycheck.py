@@ -133,7 +133,7 @@ SKIP = complexcheck.SKIP + ("requirements/", "research/", "boards/experimental/"
 # pinmap table is the same shape: 14 of 20 yaml detections in CI-10.md's
 # sample, 103 of 427 fingerprints. k8s manifests and `build.yml` stay in:
 # they embed shell scripts, and a pasted script is what CI-10 is for.
-SKIP_FILES = ("requirements.yml", "boards/reference/esp32-display-pinmaps.yaml", "probe/main/board_profiles_corpus.yaml")
+SKIP_FILES = ("requirements.yml", "boards/reference/esp32-display-pinmaps.yaml")
 
 MIN_LINES = 5
 MIN_TOKENS = 50

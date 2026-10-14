@@ -194,7 +194,7 @@
   ],
   "panel/main/main.c::app_main": [
    10,
-   164
+   157
   ],
   "panel/main/main.c::lvgl_task": [
    19,
@@ -202,7 +202,7 @@
   ],
   "panel/main/panel_display.c::panel_display_start": [
    16,
-   127
+   121
   ],
   "panel/main/panel_gesture.c::handle_show": [
    16,
@@ -438,159 +438,27 @@
   ],
   "probe/main/console.c::console_ask": [
    22,
-   107
+   92
   ],
   "probe/main/console.c::probe_console_dispatch": [
-   55,
-   161
-  ],
-  "probe/main/discover.c::probe_discover": [
-   195,
-   1254
-  ],
-  "probe/main/discover_backlight.inc::probe_backlight_note_driven": [
-   18,
-   22
-  ],
-  "probe/main/discover_backlight.inc::probe_backlight_retry": [
-   20,
-   100
-  ],
-  "probe/main/discover_rgb.inc::ctl_ask": [
-   27,
-   167
-  ],
-  "probe/main/discover_rgb.inc::try_rgb": [
-   64,
-   514
-  ],
-  "probe/main/display.c::ask_what_colour": [
-   21,
-   119
-  ],
-  "probe/main/display.c::probe_touch_test": [
-   19,
-   59
+   43,
+   121
   ],
   "probe/main/display.c::rgb_panel_up": [
    18,
    141
   ],
-  "probe/main/flow.c::fix_orientation": [
-   19,
-   103
-  ],
-  "probe/main/flow.c::fix_touch": [
-   22,
-   86
-  ],
-  "probe/main/flow.c::probe_flow_run": [
-   16,
-   120
-  ],
   "probe/main/logic.c::pl_map_drivable": [
    18,
    55
-  ],
-  "probe/main/logic.c::pl_rgb_control_check": [
-   23,
-   50
-  ],
-  "probe/main/logic.c::pl_rgb_control_split": [
-   28,
-   66
-  ],
-  "probe/main/logic.c::pl_rgb_correct": [
-   30,
-   113
-  ],
-  "probe/main/logic.c::pl_rgb_pclk_alternatives": [
-   21,
-   59
-  ],
-  "probe/main/logic.c::score_impl": [
-   21,
-   63
   ],
   "probe/main/pinchar.c::probe_pins_characterise": [
    61,
    274
   ],
-  "probe/main/pins.c::probe_find_touch_bus": [
-   21,
-   69
-  ],
-  "probe/main/pins.c::probe_pins_suggest": [
-   16,
-   68
-  ],
   "probe/main/probe_main.c::probe_scan_i2c_pins_collect": [
    31,
    132
-  ],
-  "probe/main/refine.c::probe_diagnose_bus": [
-   27,
-   115
-  ],
-  "probe/main/refine.c::probe_find_reset": [
-   19,
-   88
-  ],
-  "probe/main/refine.c::probe_refine": [
-   28,
-   141
-  ],
-  "probe/main/refine.c::probe_rescue_white": [
-   33,
-   159
-  ],
-  "probe/test/host/backtest.c::glass_summary": [
-   19,
-   34
-  ],
-  "probe/test/host/backtest.c::named_what_is_wrong": [
-   16,
-   22
-  ],
-  "probe/test/host/backtest.c::row_diffs": [
-   18,
-   63
-  ],
-  "probe/test/host/calib.c::build_truth": [
-   16,
-   58
-  ],
-  "probe/test/host/calib.c::calib": [
-   19,
-   99
-  ],
-  "probe/test/host/calib.c::draw": [
-   19,
-   18
-  ],
-  "probe/test/host/calib.c::opts_for": [
-   19,
-   35
-  ],
-  "probe/test/host/calib.c::replay": [
-   19,
-   52
-  ],
-  "probe/test/host/calib.c::set_frame": [
-   62,
-   134
-  ],
-  "probe/test/host/calib.py::frames": [
-   43,
-   59
-  ],
-  "probe/test/host/mutants.c::unused_pin": [
-   19,
-   16
-  ],
-  "probe/test/host/runner.c::selftest": [
-   18,
-   48
   ],
   "probe/test/host/simop.c::honest": [
    111,
@@ -599,30 +467,6 @@
   "probe/test/host/simop.c::sim_op_ask": [
    31,
    97
-  ],
-  "probe/test/host/truths.c::truth_from_candidate": [
-   20,
-   58
-  ],
-  "probe/test/host/truths.c::truths_owned": [
-   8,
-   135
-  ],
-  "probe/test/host/wave1.c::corpus_summary": [
-   18,
-   51
-  ],
-  "probe/test/host/wave1.c::fallible_section": [
-   19,
-   56
-  ],
-  "probe/test/host/wave1.c::wave1": [
-   17,
-   50
-  ],
-  "probe/test/host/wave1.c::write_report": [
-   21,
-   73
   ],
   "probe/test/host/world.c::decode_3wire": [
    16,
@@ -648,41 +492,9 @@
    44,
    142
   ],
-  "probe/test/test_logic.c::test_rgb_band": [
-   21,
-   86
-  ],
-  "probe/test/test_logic.c::test_rgb_size_hint": [
-   16,
-   47
-  ],
-  "probe/test/test_replay.py::check_run": [
-   197,
-   401
-  ],
-  "probe/test/test_simulate.c::backlight_tiers": [
-   18,
-   28
-  ],
-  "probe/test/test_simulate.c::sweep_control": [
-   32,
-   171
-  ],
-  "probe/test/test_simulate.c::sweep_one": [
-   35,
-   134
-  ],
-  "probe/test/test_simulate.c::synthesize": [
-   19,
-   46
-  ],
   "tools/benchcheck.py::check_record": [
    32,
    74
-  ],
-  "tools/boardgen.py::main": [
-   119,
-   405
   ],
   "tools/lumilanggen.py::atoms": [
    19,
@@ -702,7 +514,7 @@
   ],
   "tools/fpflow.js::makeFingerprint": [
    3,
-   681
+   679
   ],
   "tools/heaptrace.py::_report": [
    25,
@@ -788,21 +600,9 @@
    22,
    96
   ],
-  "tools/test_boards.py::check_physics": [
-   19,
-   56
-  ],
-  "tools/test_boards.py::check_rgb_control": [
-   23,
-   74
-  ],
-  "tools/test_boards.py::main": [
-   21,
-   68
-  ],
   "tools/test_page.js::(anonymous)": [
    6,
-   921
+   660
   ],
   "tools/test_reqtrace.py::test_split_and_prove": [
    22,
@@ -829,6 +629,6 @@
   "ccn": 15,
   "length": 100
  },
- "measured": 17448,
+ "measured": 16987,
  "why": "Today's complexity, so that tomorrow's may not be worse. See tools/complexcheck.py. These numbers may only go down."
 }

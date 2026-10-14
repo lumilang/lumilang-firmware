@@ -15,7 +15,7 @@
 #include "freertos/task.h"
 
 #include "board_fp.h"
-#include "board_profiles.h"
+#include "panel_map.h"
 #include "board_io.h"
 #include "logic.h"
 #include "probe.h"

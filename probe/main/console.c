@@ -38,7 +38,7 @@
 #include "freertos/task.h"
 
 
-#include "board_profiles.h"
+#include "panel_map.h"
 #include "logic.h"
 #include "probe.h"
 
@@ -98,31 +98,10 @@ static bool is_resync(const char *line)
  * its stored configuration on the MAC in it and a second, differently-built
  * line would be a second source of truth for the same fact. */
 static char s_last_board[320];
-/* 1280, not the 1024 this carried until rgb.saw grew two more options
- * (worse/better - logic.h's PL_RGB_SAW_N). The bound this buffer is actually
- * standing in for is not a real one: TX on this UART is unbuffered
- * (`uart_driver_install`'s tx_buffer_size argument is 0, so a write blocks
- * until it is on the wire rather than being size-limited), and the flashing
- * page's read loop (`tools/mksite.py`, readLoop) accumulates into a plain JS
- * string with no length cap of its own. So there was no wire or transport
- * reason to hold this at 1024 - it was sized to "the questions this
- * firmware happened to ask" and rgb.saw's new content just stopped fitting
- * that comfortably, at 977 of the 992 bytes console_ask actually has to work
- * with (1024 minus the 32-byte tail reserve below) - 15 bytes of headroom
- * for the next label edit. 1280 leaves rgb.saw about 270 bytes of headroom
- * instead, measured against its real content rather than rounded up on
- * instinct - internal RAM on the real target is scarce enough
- * (CLAUDE.md's "Internal RAM is scarce") that the fix for "too tight" is the
- * smallest margin that stops being tight, not the largest one that feels
- * safe. */
-static char s_ask_line[1280];
+/* Longest ask is draw.corners, 579 bytes at INT_MAX seq/run/stage; the option loop keeps 32 for the tail. */
+static char s_ask_line[640];
 static char s_ask_id[64];
 static bool s_ask_open;
-
-/* Where the guided run has got to. Only three states are worth a host
- * distinguishing: it has never run, it is running now, or it has ended. */
-typedef enum { RUN_NONE, RUN_ACTIVE, RUN_ENDED } run_state_t;
-static run_state_t s_run = RUN_NONE;
 
 /* @req HW-3
  * Which run, which stage, which question. Every ask, answer and state line
@@ -157,15 +136,6 @@ static const char *untag(const char *line)
     return *end ? end + 1 : end;
 }
 
-void probe_run_state_set(int active)
-{
-    if (active) {
-        s_run_no++;
-        s_stage = 0;
-    }
-    s_run = active ? RUN_ACTIVE : RUN_ENDED;
-}
-
 /* ---- output sink ------------------------------------------------------- */
 
 static void stdout_sink(const char *line)
@@ -189,19 +159,7 @@ size_t probe_stack_headroom(void)
     return uxTaskGetStackHighWaterMark(NULL);
 }
 
-/* Every report line goes through here, and every one of them is JSON.
- *
- * vsnprintf truncates silently and returns what it *would* have written, which
- * is the only warning anyone gets. A truncated line is not a shorter report; it
- * is an unparseable one - the closing brace is gone - so a viewer drops it and
- * the fact it carried disappears without an error anywhere. Two lines in
- * discover.c are already split in two by hand with a comment saying "both on
- * one exceeds the emit buffer", which is a rule enforced by whoever last
- * counted the characters.
- *
- * So the truncation is detected and the line is replaced with a valid one that
- * says what was lost. Dropping a line loudly is recoverable; corrupting one
- * quietly is the failure mode PROBING.md section 5 is about. */
+/* vsnprintf truncates silently and a cut JSON line is dropped unseen, so a truncated line is replaced with one saying so. */
 /* 1024. The longest format literal in probe/main/ is 706 bytes, and a literal
  * may use at most 85% of this buffer because its own length is only a lower
  * bound on what it prints - at 768 the ceiling would be 652 and that literal
@@ -258,13 +216,11 @@ void probe_state_report(void)
     } else {
         strlcpy(id, "null", sizeof(id));
     }
-    probe_emitf("{\"t\":\"state\",\"phase\":\"%s\",\"asking\":%s,"
+    probe_emitf("{\"t\":\"state\",\"phase\":\"idle\",\"asking\":%s,"
                 "\"run\":%d,\"stage\":%d,\"seq\":%d,"
-                "\"safe_mode\":%s,\"cmd\":\"run\","
+                "\"safe_mode\":%s,"
                 "\"note\":\"this line answers " RESYNC_TOKEN ", which is safe to "
                 "send at any moment - it is never taken as an answer\"}",
-                s_run == RUN_ACTIVE ? "running"
-                                    : (s_run == RUN_ENDED ? "done" : "idle"),
                 id, s_run_no, s_stage, s_seq,
                 probe_safe_mode() ? "true" : "false");
     if (s_ask_open) {
@@ -335,24 +291,9 @@ static bool pop_answer(char *line, TickType_t wait)
 static int console_ask(const char *id, const char *question, probe_ui_t ui,
                        const probe_option_t *opts, size_t n, int timeout_ms)
 {
-    /* Emitted as one line so a host can parse it without buffering state. */
-    /* One line, and it must be *valid* - a truncated question is worse than a
-     * short one, because the page cannot parse it, renders no controls, and
-     * leaves the operator staring at a broken line while the probe waits for
-     * an answer it never offered. So build it, and if it will not fit, fall
-     * back to a compact form rather than emitting half of one. */
-    /* Static for the same reason: 1.3 kB of locals in a function called from
-     * deep inside the discovery chain is what overflowed the task stack. Only
-     * the console task ever asks, so there is nothing to race. */
-    /* Sized for the questions actually asked, not for a guess. e1 was 160
-     * bytes, which is under the length of several questions in this firmware -
-     * the header list in discover.c and the stripe-position question in
-     * refine.c are both about 150 characters before escaping - so those were
-     * being cut off mid-sentence and sent as valid JSON asking half a
-     * question. Nothing errored, because nothing was malformed. That is rule 6
-     * of PROBING.md's questionnaire failing in exactly the way rule 6 is
-     * about, and the length check below is the part that was missing. */
-    static char e1[512], e2[192];
+    /* Too long falls back to a compact ask; never emit half a question. Static: only the console task asks.
+     * Longest question is expander.go (182 bytes), longest label 50. */
+    static char e1[256], e2[64];
     char *buf = s_ask_line;
     const size_t bufsz = sizeof(s_ask_line);
     bool ok = pl_json_escape_fits(sizeof(e1), question);
@@ -446,13 +387,8 @@ static int console_ask(const char *id, const char *question, probe_ui_t ui,
 int probe_ask_line(const char *id, const char *question, char *out, size_t n,
                    int timeout_ms)
 {
-    /* 96 bytes, and the two free-text questions this firmware asks are 148 and
-     * 158 characters. Both were being cut in half - "Are GPIO numbers printed
-     * next to any headers or pads (IO40, IO19...)? Type them separ" - and both
-     * still arrived as valid JSON. Static rather than on the stack: this is
-     * called from inside the discovery chain, which is what overflowed a task
-     * stack once already, and only the console task ever asks. */
-    static char e1[512];
+    /* Only typed question is pl_ask_escape_question() (57 bytes); jesc truncates silently past e1. */
+    static char e1[128];
     s_seq++;
     int len = snprintf(s_ask_line, sizeof(s_ask_line),
                        "{\"t\":\"ask\",\"id\":\"%s\",\"seq\":%d,\"run\":%d,"
@@ -567,9 +503,7 @@ int probe_ask(const char *id, const char *question, probe_ui_t ui,
     probe_emitf("{\"t\":\"ask\",\"id\":\"%s\",\"msg\":\"YOUR TURN - answer with "
                 "the buttons below\"}", id);
 
-    /* Static rather than on the stack for the reason probe_ask_line's buffers
-     * already are: this is called from inside the discovery chain, which has
-     * overflowed a task stack once, and only the console task ever asks. */
+    /* Static, not on the stack: only the console task ever asks, so one copy is safe. */
     static probe_option_t escaped[PL_ASK_MAX_OPTS];
     const probe_option_t *ask = opts;
     size_t nask = n;
@@ -609,14 +543,11 @@ int probe_ask(const char *id, const char *question, probe_ui_t ui,
 /* ---- commands ---------------------------------------------------------- */
 
 static const char *HELP[] = {
-    "run               guided bring-up, start to finish",
-    RESYNC_TOKEN "             where the run is, and the open question again",
-    "discover          work out a board that is in no board file",
+    RESYNC_TOKEN "             the open question again, and what the probe is doing",
     "help              this list",
     "identify          board, efuse and a full I2C sweep",
     "board             chip, flash, PSRAM, MAC",
     "efuse             what the silicon says about its own package",
-    "boards            the board table generated from boards/*.yml",
     "i2c               scan every safe candidate pin pair",
     "i2c <sda> <scl>   scan one named bus",
     "step pins=G:L,... [hold=ms] [pairs=sda/scl,...] [control=G]   drive a group, re-read every pin, scan the pairs, let go, compare with the control pin",
@@ -630,21 +561,12 @@ static const char *HELP[] = {
     "rail [gpio [high|low]]   drive each candidate (or one pin) weakly and report which other pins idle differently; rail hold <gpio> [high|low] | rail release",
     "gpio <n> <0|1>    drive a pin, refusing if something else already is",
     "gpio force <n> <l> drive it anyway - you are asserting nothing else does",
-    "panel [board]     light the panel up and ask what appeared",
-    "panel off         shut the panel down",
-    "refine            fix colour and geometry on a lit panel",
-    "bus               16 stripes, one per data line - names a dead wire",
-    "findrst           bisect the free pins to find panel reset",
-    "rescue            work through the causes of a lit but blank panel",
-    "touch [seconds]   draw a target and check where taps land",
-    "pins <role> [brd] propose a pin for a role, eliminating those in use",
+    "panel off         shut down a panel a step left up",
     "observe [pin]     measure what is holding a pin, or sweep them all",
     "charac [pin]      characterise pins: stiffness, impedance class, capacitance",
     "decay [cap_us] [n] [pin=N] [order=up|down] [pullcap=us]   time every pin charging through a pull and decaying through none",
     "fingerprint [silicon|pins|decay|i2c|all|collect [order=down]]   one {t:fp} record line (probe/FINGERPRINT.md); decay (quick) and i2c stay in it for the session; collect = full + quick decay, ~8 s",
-    "findtouch         find an I2C touch bus by its pull-ups, then confirm it",
     "findint [seconds] find the touch INT line by what moves under a finger",
-    "match [sda] [scl] name every board known to use that touch bus",
     NULL,
 };
 
@@ -737,7 +659,7 @@ static void cmd_pinchar(const char *cmd, char *arg)
     } else {
         int n = -1;
         next_opt_ints(arg, &n, NULL);
-        probe_pins_characterise(n, probe_pin_matched_file());
+        probe_pins_characterise(n, NULL);
     }
 }
 
@@ -771,17 +693,9 @@ static void cmd_identify(void)
 }
 
 /* The commands that are one call each, by name. */
-static void c_run(char *a)       { (void) a; probe_flow_run(); }
-static void c_discover(char *a)  { (void) a; probe_discover(); }
 static void c_identify(char *a)  { (void) a; cmd_identify(); }
 static void c_board(char *a)     { (void) a; probe_report_board(); }
 static void c_efuse(char *a)     { (void) a; probe_report_efuse(); }
-static void c_boards(char *a)    { (void) a; probe_report_boards(); }
-static void c_findtouch(char *a) { (void) a; probe_find_touch_bus(); }
-static void c_rescue(char *a)    { (void) a; probe_rescue_white(); }
-static void c_findrst(char *a)   { (void) a; probe_find_reset(); }
-static void c_bus(char *a)       { (void) a; probe_diagnose_bus(); }
-static void c_refine(char *a)    { (void) a; probe_refine(); }
 static void c_fingerprint(char *a) { probe_fingerprint(a); }   /* @req HW-34 */
 static void c_rail(char *a)      { probe_rail_command(a); }   /* @req HW-79 */   // namecheck: ok PLAIN's handler shape
 static void c_step(char *a)      { probe_step_command(a); }   /* @req HW-79 */   // namecheck: ok PLAIN's handler shape
@@ -816,9 +730,7 @@ static const struct {
     const char *name;
     void (*run)(char *arg);
 } PLAIN[] = {
-    {"run", c_run}, {"discover", c_discover}, {"identify", c_identify}, {"board", c_board},
-    {"efuse", c_efuse}, {"boards", c_boards}, {"findtouch", c_findtouch}, {"rescue", c_rescue},
-    {"findrst", c_findrst}, {"bus", c_bus}, {"refine", c_refine}, {"fingerprint", c_fingerprint}, {"rail", c_rail},
+    {"identify", c_identify}, {"board", c_board}, {"efuse", c_efuse}, {"fingerprint", c_fingerprint}, {"rail", c_rail},
     {"i2cscan", c_i2cscan}, {"step", c_step}, {"expander", c_expander}, {"touchrst", c_touchrst},
     {"lamp", console_lamp}, {"draw", console_draw}, {"hello", console_hello}, {"xpt2046", console_xpt2046},
 };
@@ -925,24 +837,6 @@ void probe_console_dispatch(const char *line, probe_sink_fn reply)
         } else {
             probe_emitf("{\"t\":\"err\",\"msg\":\"usage: gpio <n> <0|1>\"}");
         }
-    } else if (strcmp(buf, "pins") == 0) {
-        char *sp = strchr(arg, ' ');
-        const probe_board_t *b = NULL;
-        if (sp) {
-            *sp++ = '\0';
-            for (size_t i = 0; i < PROBE_BOARD_COUNT; i++) {
-                if (strcmp(PROBE_BOARDS[i].id, sp) == 0) {
-                    b = &PROBE_BOARDS[i];
-                }
-            }
-        }
-        if (arg[0] == '\0') {
-            probe_emitf("{\"t\":\"err\",\"msg\":\"usage: pins <role> [board]\","
-                        "\"roles\":\"backlight dc cs rst wr rd sck mosi miso "
-                        "touch_sda touch_scl touch_int\"}");
-        } else {
-            probe_pins_suggest(arg, b);
-        }
     } else if (strcmp(buf, "charac") == 0 || strcmp(buf, "decay") == 0) {
         cmd_pinchar(buf, arg);
     } else if (strcmp(buf, "observe") == 0) {
@@ -955,16 +849,6 @@ void probe_console_dispatch(const char *line, probe_sink_fn reply)
         } else {
             probe_pins_observe_all();
         }
-    } else if (strcmp(buf, "match") == 0) {
-        int sda, scl;
-        char *p = arg;
-        if (!(next_int(&p, &sda) && next_int(&p, &scl))
-            && !probe_last_i2c_bus(&sda, &scl)) {
-            probe_emitf("{\"t\":\"err\",\"msg\":\"no bus has answered yet - run "
-                        "i2c or findtouch first, or give pins: match <sda> <scl>\"}");
-        } else {
-            probe_match_boards(sda, scl);
-        }
     } else if (strcmp(buf, "findint") == 0) {
         int secs = 10;
         char *p = arg;
@@ -973,21 +857,9 @@ void probe_console_dispatch(const char *line, probe_sink_fn reply)
             secs = 10;
         }
         probe_find_touch_int(secs);
-    } else if (strcmp(buf, "panel") == 0) {
-        if (strcmp(arg, "off") == 0) {
-            probe_panel_down();
-            probe_emitf("{\"t\":\"panel\",\"up\":false}");
-        } else {
-            probe_panel_test(arg);
-        }
-    } else if (strcmp(buf, "touch") == 0) {
-        int secs = 20;
-        char *p = arg;
-        next_int(&p, &secs);
-        if (secs < 1 || secs > 120) {
-            secs = 20;
-        }
-        probe_touch_test(secs);
+    } else if (strcmp(buf, "panel") == 0 && strcmp(arg, "off") == 0) {
+        probe_panel_down();
+        probe_emitf("{\"t\":\"panel\",\"up\":false}");
     } else {
         probe_emitf("{\"t\":\"err\",\"msg\":\"unknown command\",\"cmd\":\"%s\","
                     "\"note\":\"try help, or menu to be asked instead\"}", buf);

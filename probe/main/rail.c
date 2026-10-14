@@ -14,7 +14,7 @@
 #include "freertos/FreeRTOS.h"
 #include "freertos/task.h"
 
-#include "board_profiles.h"
+#include "panel_map.h"
 #include "logic.h"
 #include "probe.h"
 
@@ -60,22 +60,6 @@ static void snapshot(pl_idle_t *out)
     }
 }
 
-static bool chip_named(const char *chip_names)
-{
-    static const char *const NAMES[] = {
-        [PL_CHIP_ESP32] = "ESP32", [PL_CHIP_S2_S3] = "ESP32-S2", [PL_CHIP_S3] = "ESP32-S3", [PL_CHIP_P4] = "ESP32-P4",
-    };
-    pl_chip_t chip = probe_chip_kind();
-    const char *mine = (size_t) chip < sizeof(NAMES) / sizeof(NAMES[0]) ? NAMES[chip] : NULL;
-    for (const char *at = chip_names; mine && *at; at += strcspn(at, "/"), at += (*at == '/')) {
-        size_t length = strcspn(at, "/");
-        if ((length == strlen(mine) && !strncmp(at, mine, length)) || (length == 7 && !strncmp(at, "unknown", 7))) {
-            return true;
-        }
-    }
-    return false;
-}
-
 static int add(int *pins, int *levels, int count, int gpio, int level)
 {
     for (int earlier = 0; earlier < count; earlier++) {
@@ -88,18 +72,10 @@ static int add(int *pins, int *levels, int count, int gpio, int level)
     return count + 1;
 }
 
-/* The corpus's power enables for this chip, most boards first, then every pin a
- * lamp search may drive; never one both pulls already read high. */
-static int candidates(int *pins, int *levels, int *from_corpus)
+/* Every pin a lamp search may drive; never one both pulls already read high. Which is a supply enable is the server's. */
+static int candidates(int *pins, int *levels)
 {
     int count = 0;
-    for (int row = 0; row < PROBE_POWER_ENABLE_COUNT; row++) {
-        const probe_power_enable_t *enable = &PROBE_POWER_ENABLES[row];
-        if (watched(enable->pin) && chip_named(enable->mcus)) {
-            count = add(pins, levels, count, enable->pin, enable->level);
-        }
-    }
-    *from_corpus = count;
     for (int gpio = 1; gpio < 49; gpio++) {
         int millivolts = -1;
         probe_pin_reading_t raw;
@@ -140,21 +116,19 @@ static void measure(int gpio, int level, const char *source)
 static void sweep(int only, int level)
 {
     static int pins[49], levels[49];
-    int from_corpus = 0, count = 1;
+    int count = 1;
     snapshot(s_base);
     snapshot(s_again);
     pins[0] = only;
     levels[0] = level;
     if (only < 0) {
-        count = candidates(pins, levels, &from_corpus);
+        count = candidates(pins, levels);
     }
     char list[200];
     pl_join_ints(list, sizeof list, pins, count);
-    probe_emitf("{\"t\":\"note\",\"msg\":\"rail measurement, the corpus's power enables first: %s. These are the "
-                "only pins about to be driven.\"}", list);
+    probe_emitf("{\"t\":\"note\",\"msg\":\"rail measurement: %s. These are the only pins about to be driven.\"}", list);
     for (int pin_index = 0; pin_index < count; pin_index++) {
-        measure(pins[pin_index], levels[pin_index],
-                pin_index < from_corpus ? "corpus" : only >= 0 ? "asked" : "search");
+        measure(pins[pin_index], levels[pin_index], only >= 0 ? "asked" : "search");
     }
     probe_emitf("{\"t\":\"rail\",\"phase\":\"done\",\"pins\":%d,\"note\":\"measured, not decided: which pin is "
                 "a supply enable is the server's call\"}", count);

@@ -49,12 +49,12 @@ typedef struct {
                                * fault for any further mutant) */
     const char *source;       /* where the facts below come from */
     pl_chip_t chip;
-    int bus;                  /* BUS_* of board_profiles.h */
+    int bus;                  /* BUS_* of panel_map.h */
     const char *controller;
     int w, h;                 /* native glass, in the panel's own scan order */
     int diag_mm;
     bool epaper;
-    int sig[8];               /* wiring in board_profiles.h's slot layout */
+    int sig[8];               /* wiring in panel_map.h's slot layout */
     int data[16];             /* data[j] = GPIO the panel reads its bit j from */
     int data_width;
     /* controller */

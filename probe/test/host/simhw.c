@@ -11,7 +11,7 @@
 #include <string.h>
 
 #include "idf_all.h"
-#include "board_profiles.h"
+#include "panel_map.h"
 #include "sim.h"
 
 gpio_state_t g_gpio;
@@ -885,11 +885,7 @@ esp_err_t esp_lcd_touch_get_data(esp_lcd_touch_handle_t t,
     return ESP_OK;
 }
 
-/* ---- pinchar.c, which this build does not compile ------------------------
- * Characterisation and the decay sweep time pins against the CPU cycle counter
- * and decide nothing (discover.c: "nothing downstream reads a decay record").
- * Replaced, and said so in every transcript, so a reader never mistakes the
- * absence of decay records for a probe that skipped them. */
+/* pinchar.c times pins on the CPU cycle counter, so it is replaced here and says so in every transcript. */
 #include "probe.h"
 
 const char *pinchar_pull_hazard(int gpio, bool pull_down)

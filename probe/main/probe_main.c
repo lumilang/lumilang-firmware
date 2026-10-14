@@ -29,7 +29,7 @@
 
 #include "bfp_esp.h"
 #include "board_io.h"
-#include "board_profiles.h"
+#include "panel_map.h"
 #include "logic.h"
 #include "probe.h"
 
@@ -429,6 +429,16 @@ int probe_scan_i2c_pins_collect(int sda, int scl, uint8_t *out, int max)
     return found;
 }
 
+int probe_i2c_candidates(int (*out)[2], int most)
+{
+    int count = 0;
+    for (; count < most && count < (int) (sizeof I2C_CANDIDATES / sizeof I2C_CANDIDATES[0]); count++) {
+        out[count][0] = I2C_CANDIDATES[count].sda;
+        out[count][1] = I2C_CANDIDATES[count].scl;
+    }
+    return count;
+}
+
 int probe_scan_i2c(void)
 {
     int found = 0;
@@ -439,20 +449,6 @@ int probe_scan_i2c(void)
         }
     }
     return found;
-}
-
-/* @req HW-1 */
-void probe_report_boards(void)
-{
-    for (size_t i = 0; i < PROBE_BOARD_COUNT; i++) {
-        const probe_board_t *b = &PROBE_BOARDS[i];
-        probe_emitf("{\"t\":\"boardspec\",\"id\":\"%s\",\"panel\":\"%dx%d\","
-                    "\"bus\":%d,\"controller\":\"%s\",\"touch\":\"%s\","
-                    "\"touch_sda\":%d,\"touch_scl\":%d,\"panel_pins_known\":%s}",
-                    b->id, b->width, b->height, (int) b->bus, b->controller,
-                    b->touch_controller, b->touch[0], b->touch[1],
-                    b->sig[0] == PIN_UNKNOWN ? "false" : "true");
-    }
 }
 
 void probe_report_board(void)

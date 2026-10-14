@@ -648,7 +648,7 @@ def corpus_boards(corpus_path):
 def corpus_narrowing(sizes, corpus_path, controlled=False):
     """Does an observed structure narrow the corpus, and by how much?
 
-    The same discriminability question `probe/test/corpus_discriminability.py`
+    The same discriminability question the removed `probe/test/corpus_discriminability.py`
     answers for the binary inventory, asked of bundle CARDINALITY instead - so
     it is deliberately the same shape, reading the same file. Fold it into that
     script when the two land together rather than keeping two analyses.

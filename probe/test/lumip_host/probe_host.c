@@ -6,7 +6,7 @@
 #include <stdio.h>
 #include <string.h>
 
-#include "board_profiles.h"
+#include "panel_map.h"
 #include "driver/i2c_master.h"
 #include "host_common.h"
 #include "probe.h"
@@ -89,6 +89,17 @@ void probe_pins_decay_sweep(const char **state, const probe_decay_opts_t *opts)
             opts->on_pin(opts->ctx, &o);
         }
     }
+}
+
+int probe_i2c_candidates(int (*out)[2], int most)
+{
+    static const int PAIRS[][2] = {{8, 9}, {18, 17}, {6, 5}, {21, 22}};
+    int count = 0;
+    for (; count < most && count < (int) (sizeof(PAIRS) / sizeof(PAIRS[0])); count++) {
+        out[count][0] = PAIRS[count][0];
+        out[count][1] = PAIRS[count][1];
+    }
+    return count;
 }
 
 int probe_scan_i2c_pins_collect(int sda, int scl, uint8_t *out, int max)

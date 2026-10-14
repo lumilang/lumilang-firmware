@@ -1,4 +1,4 @@
-set(srcs "probe_main.c" "console.c" "display.c" "pins.c" "pinchar.c" "flow.c" "discover.c" "refine.c"
+set(srcs "probe_main.c" "console.c" "display.c" "pins.c" "pinchar.c" "flow.c"
          "logic.c" "handoff.c" "fingerprint.c" "rail.c" "i2cscan.c" "expander.c" "lamp.c"
          "xpt2046.c")
 # @req HW-34. PROBE_QEMU=1 (probe/test/qemu_fp.py): the ADC waits QEMU never ends return at once.

@@ -14,7 +14,7 @@
 #include "freertos/task.h"
 #include "nvs.h"
 
-#include "board_profiles.h"
+#include "panel_map.h"
 #include "logic.h"
 #include "probe.h"
 
@@ -434,17 +434,10 @@ static bool job_word(void *target, const char *key, char *value)
          : !strcmp(key, "taps") ? (job->taps = !strcmp(value, "1")) || !strcmp(value, "0") : false;
 }
 
-/* What the job left empty: CS pins two or more boards on file use; every input-only pin and `moved` as INT. */
+/* What the job left empty: every input-only pin and `moved` as INT. CS is the server's to name (`cs=`). */
 static void defaults(job_t *job, uint64_t moved)
 {
-    bool chip_selects = !job->chip_select_count, interrupts = !job->interrupt_count;
-    for (size_t index = 0; chip_selects && index < PROBE_PIN_FREQ_COUNT; index++) {
-        const probe_pin_freq_t *entry = &PROBE_PIN_FREQ[index];
-        if (!strcmp(entry->role, "touch_cs") && entry->count >= 2 && !drive_refused(entry->pin)
-            && job->chip_select_count < CHIP_SELECT_MOST) {
-            job->chip_selects[job->chip_select_count++] = entry->pin;
-        }
-    }
+    bool interrupts = !job->interrupt_count;
     for (int gpio = 0; interrupts && gpio < 49; gpio++) {
         bool candidate = pin_read_only(probe_chip_kind(), gpio) || (moved >> gpio & 1ULL);
         if (candidate && readable(gpio) && !display_pin(gpio) && job->interrupt_count < INTERRUPT_MOST) {
@@ -493,63 +486,4 @@ void probe_xpt2046_command(char *words)
     remember(&job, run(&job, board ? &frame : NULL));
 }
 
-/* Stage 7 with no I2C touch and an operator who said there is touch: the common case, on the display's bus. */
-bool probe_xpt2046_fallback(const xpt2046_frame_t *frame)
-{
-    job_t job = {.clock = -1, .data_out = -1, .data_in = -1, .taps = true};
-    s_found = (probe_xpt2046_t) {.chip_select = -1, .data_in = -1, .interrupt = -1};
-    if (!s_touch_claimed || !display_bus_ready()) {
-        probe_emitf("{\"t\":\"note\",\"msg\":\"no I2C touch, and %s - no SPI touch to try\"}",
-                    s_touch_claimed ? "the panel is not on an SPI bus with a MISO and a CS" : "touch was not reported");
-        return false;
-    }
-    defaults(&job, s_touch_moved);
-    if (!job.chip_select_count || job_refused(&job)) {
-        probe_emitf("{\"t\":\"note\",\"msg\":\"no I2C touch, and no safe XPT2046 CS candidate to try\"}");
-        return false;
-    }
-    probe_emitf("{\"t\":\"note\",\"msg\":\"no I2C touch answered - trying an XPT2046 resistive controller on the "
-                "display's SPI bus\"}");
-    remember(&job, run(&job, frame));
-    return s_found.found;
-}
-
-/* ---- what the panel reads ----------------------------------------------- */
-
-const probe_xpt2046_t *probe_xpt2046_result(void)
-{
-    return &s_found;
-}
-
-/* After probe_handoff_write(), which erases `panelcfg`: the touch keys there, and the fit in `prefs` or none.
- * An I2C bus wins over a resistive result left by an earlier console step. */
-void probe_xpt2046_handoff(void)
-{
-    nvs_handle_t handle;
-    int sda, scl;
-    if (!s_found.found || probe_last_i2c_bus(&sda, &scl) || nvs_open("panelcfg", NVS_READWRITE, &handle) != ESP_OK) {
-        return;
-    }
-    nvs_set_str(handle, "tctrl", "XPT2046");
-    nvs_set_i32(handle, "tcs", s_found.chip_select);
-    nvs_set_i32(handle, "tmiso", s_found.data_in);
-    nvs_set_i32(handle, "tirq", s_found.interrupt);
-    esp_err_t stored = nvs_commit(handle);
-    nvs_close(handle);
-    static const char *const KEYS[5] = {"tcx0", "tcx1", "tcy0", "tcy1", "tcsw"};
-    const int values[5] = {s_found.fit.x0, s_found.fit.x1, s_found.fit.y0, s_found.fit.y1, s_found.fit.swap};
-    if (stored == ESP_OK && nvs_open("prefs", NVS_READWRITE, &handle) == ESP_OK) {
-        for (int index = 0; index < 5; index++) {
-            if (s_found.fitted) {
-                nvs_set_i32(handle, KEYS[index], values[index]);
-            } else {
-                nvs_erase_key(handle, KEYS[index]);   /* a stale fit would be trusted; none asks for the panel's taps */
-            }
-        }
-        stored = nvs_commit(handle);
-        nvs_close(handle);
-    }
-    probe_emitf("{\"t\":\"handoff\",\"touch\":\"XPT2046\",\"stored\":%s,\"fit\":%s}", stored == ESP_OK ? "true" : "false",
-                s_found.fitted ? "true" : "false");
-}
 /* @req end */

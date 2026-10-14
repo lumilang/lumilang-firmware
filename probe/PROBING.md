@@ -10,10 +10,9 @@ Nothing here identifies a board on its own. Measurement narrows the field to
 something a person can settle in a couple of questions, and the questions are
 only the ones with no instrument on the other side.
 
-`DETECTION-STRATEGY.md` is the other half: what the corpus can and cannot
-distinguish, measured, and the order the stages below should run in as a
-result. Where the two disagree, that file carries the numbers and this one
-carries the mechanism.
+Since 2026-10-14 the probe runs no guided stages and ranks nothing: the setup service orders each step (SRV-36,
+WEB-34) and the probe executes it. The mechanisms below are what those steps measure; `DETECTION-STRATEGY.md` is the
+record of the on-device ranking that came before.
 
 ---
 

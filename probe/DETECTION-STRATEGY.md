@@ -1,5 +1,9 @@
 # Board detection — the strategy, argued from the corpus
 
+> Historical since 2026-10-14: the probe no longer ranks or holds a board table (its compiled corpus and
+> `corpus_discriminability.py` are removed); ranking is the setup service's (SRV-36). The measurements below stand.
+
+
 `PROBING.md` owns *how* each step works and why each safety rule exists. This
 file owns a different question: **given the corpus we have, what is the best
 order to spend measurements and operator attention in, and what can that order

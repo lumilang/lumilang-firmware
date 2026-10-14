@@ -6,7 +6,7 @@
 #include "freertos/FreeRTOS.h"
 #include "freertos/task.h"
 
-#include "board_profiles.h"
+#include "panel_map.h"
 #include "logic.h"
 #include "probe.h"
 

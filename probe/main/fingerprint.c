@@ -11,7 +11,7 @@
 
 #include "bfp_esp.h"
 #include "board_io.h"
-#include "board_profiles.h"
+#include "panel_map.h"
 #include "probe.h"
 
 typedef enum { LUMIP_SILICON, LUMIP_PINS, LUMIP_DECAY, LUMIP_I2C, LUMIP_ALL, LUMIP_COLLECT } lumip_level_t;
@@ -129,27 +129,18 @@ static bool usable_pair(const bfp_record_t *r, int sda, int scl)
     return (a == 'F' || a == 'H') && (b == 'F' || b == 'H');
 }
 
-/* The touch buses the board files name, then the corpus's for this chip, once each. */
-static int candidate_pairs(const bfp_record_t *r, pair_t *out, int max)
+#define PAIRS_LIMIT 32   /* the boot scan lists 19 */
+
+/* The boot scan's safe touch pairs; which pairs a board uses is the server's to order (i2cscan). */
+static int candidate_pairs(const bfp_record_t *record, pair_t *out, int most)
 {
-    const char *chip = bfp_chip_name(r->chip);
-    int n = 0;
-    for (size_t i = 0; i < PROBE_BOARD_COUNT + PROBE_REF_COUNT && n < max; i++) {
-        bool file = i < PROBE_BOARD_COUNT;
-        const probe_ref_board_t *f = file ? NULL : &PROBE_REF[i - PROBE_BOARD_COUNT];
-        if (f && (!chip || strcmp(f->mcu, chip))) {
-            continue;
-        }
-        pair_t p = file ? (pair_t) {PROBE_BOARDS[i].touch[0], PROBE_BOARDS[i].touch[1]} : (pair_t) {f->sda, f->scl};
-        bool dup = false;
-        for (int k = 0; k < n; k++) {
-            dup |= out[k].sda == p.sda && out[k].scl == p.scl;
-        }
-        if (!dup && usable_pair(r, p.sda, p.scl)) {
-            out[n++] = p;
+    int listed[PAIRS_LIMIT][2], usable = 0, count = probe_i2c_candidates(listed, most < PAIRS_LIMIT ? most : PAIRS_LIMIT);
+    for (int pair_index = 0; pair_index < count; pair_index++) {
+        if (usable_pair(record, listed[pair_index][0], listed[pair_index][1])) {
+            out[usable++] = (pair_t) {listed[pair_index][0], listed[pair_index][1]};
         }
     }
-    return n;
+    return usable;
 }
 
 /* One pair: its entry with ID registers read where a known part answered; false if unusable. */
@@ -177,8 +168,8 @@ static void collect_i2c(bfp_record_t *r)
                     "driven or in safe mode\"}");
         return;
     }
-    pair_t pair[PROBE_BOARD_COUNT + PROBE_REF_COUNT], empty[PROBE_BOARD_COUNT + PROBE_REF_COUNT];
-    int n = candidate_pairs(r, pair, PROBE_BOARD_COUNT + PROBE_REF_COUNT), n_empty = 0, dropped = 0;
+    pair_t pair[PAIRS_LIMIT], empty[PAIRS_LIMIT];
+    int n = candidate_pairs(r, pair, PAIRS_LIMIT), n_empty = 0, dropped = 0;
     r->have_i2c = true;
     for (int k = 0; k < n; k++) {
         bool answered = false;

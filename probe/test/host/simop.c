@@ -1,12 +1,12 @@
 /* The operator: answers every question from what the world model puts on
- * the glass. Its perception is its own - colour names from a hue angle, not
- * pl_hue_of() - and with no honest option it takes probe_ask's escape
- * (PROBING.md section 6, rule 2). op_cfg injects the fallible variants. */
+ * the glass. Its perception is its own - colour names from a hue angle - and
+ * with no honest option it takes probe_ask's escape (PROBING.md section 6,
+ * rule 2). op_cfg injects the fallible variants. */
 #include <math.h>
 #include <stdlib.h>
 #include <string.h>
 
-#include "board_profiles.h"
+#include "panel_map.h"
 #include "probe.h"
 #include "sim.h"
 #include "simop.h"

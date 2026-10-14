@@ -331,7 +331,6 @@ function makeFingerprint(env) {
     env.clearTimeout(F.timer);
     F.active = false;
     $('fpBox').innerHTML = '<p class="hint">' + tx('read.old') + '</p>';
-    env.runProbe();
   }
   function onRecord(line) {
     if (!B()) return;
@@ -387,7 +386,7 @@ function makeFingerprint(env) {
     if (!line || typeof line !== 'object' || typeof line.t !== 'string') return;
     loop.lines.push(line);
     if (loop.lines.length > 1200) loop.lines.splice(0, loop.lines.length - 1200);
-    if (line.t === 'panel') loop.probeGone = true;
+    if (line.t === 'panel' && !('up' in line)) loop.probeGone = true;   // the probe's own map record carries `up`
     if (loop.step) stepLine(loop.step, line);
   }
   // A probe line during a step: its question opens, its record or an `err` ends the console line in flight.
@@ -599,7 +598,6 @@ function makeFingerprint(env) {
     if (b && line && env.useLine) { env.useLine(b, line); return; }
     if (b) { env.use(b); return; }
     $('fpBox').innerHTML = '<p class="hint">' + tx('preselect.none', {name: nameOf(id)}) + '</p>';
-    env.runProbe();
   }
   function confEvent() {
     const variant = ['same', 'other'].includes(F.choice.variant) ? F.choice.variant : 'unknown';

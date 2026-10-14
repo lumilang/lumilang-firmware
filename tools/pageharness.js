@@ -1121,12 +1121,13 @@ async function fpFinish(P) {
   return (P.sim.sent.find(l => l.indexOf('proof ') === 0) || '').split(' ');
 }
 
-// The probe's side of the service's step verbs (WEB-34) for a ProbeSim: each prints its record, `lamp` asks first and
-// `answer` (lit or dark) is the default the person gives; `refuse` names the verbs it refuses with an `err`.
+// The probe's side of the service's step verbs (WEB-34) for a ProbeSim: each prints its record; `lamp` and `draw` first
+// print the map's `panel` record (with `up`) and ask; `refuse` names the verbs it refuses with an `err`.
 function probeSteps(refuse = []) {
   return (text, sim) => {
     const verb = text.startsWith('lamp map') ? 'lamp map' : text.split(' ')[0], words = text.split(' ');
     if (refuse.includes(verb)) { sim.say({t: 'err', msg: verb + ' refused'}); return true; }
+    if (verb === 'lamp' || verb === 'draw') sim.say({t: 'panel', board: 'map', up: true});
     if (verb === 'i2cscan') sim.say({t: 'i2cscan', sda: +words[1], scl: +words[2], outcome: 'ok', confirmed: {}, acked_only: []});
     else if (verb === 'lamp map') sim.say({t: 'lamp_map', ready: true});
     else if (verb === 'lamp') sim.ask('lamp.lit', 'Is it lit?', ['lit', 'dark'], value => sim.say({t: 'lamp', asked: '', white: true, answer: value}));

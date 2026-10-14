@@ -12,8 +12,8 @@
  * or the clock. Each is a different fix, and the operator does not have to
  * know any of that to answer "what colour is it".
  *
- * Pins come from the board file via board_profiles.h, never from a guess: a
- * profile with unknown pins is refused rather than driven.
+ * Pins come from the map the setup service sends (`lamp map`), never from a guess: a pin it leaves unknown is
+ * never driven.
  */
 /* @req HW-4 begin */
 #include <stdlib.h>
@@ -36,7 +36,7 @@
 #include "freertos/semphr.h"
 #include "freertos/task.h"
 
-#include "board_profiles.h"
+#include "panel_map.h"
 #include "logic.h"
 #include "probe.h"
 #include "board_io_display.h"
@@ -140,7 +140,6 @@ bool probe_panel_rgb_used(pl_rgb_timing_t *out)
  * is generated exactly as it would be in a full trial. That identity is the
  * point: a control set proved this way is proved for the trial that follows,
  * because nothing about the peripheral's configuration differs between them. */
-static bool s_rgb_control_only;
 
 /* @req HW-31. The 3-wire init bus of the candidate being driven, -1 for none. */
 static signed char s_init_spi[3] = {-1, -1, -1};
@@ -252,16 +251,6 @@ static bool on_trans_done(esp_lcd_panel_io_handle_t io,
  * reach a driver. */
 static int lcd_pin(int v) { return v == PIN_NONE ? -1 : v; }
 
-static const probe_board_t *board_by_id(const char *id)
-{
-    for (size_t i = 0; i < PROBE_BOARD_COUNT; i++) {
-        if (strcmp(PROBE_BOARDS[i].id, id) == 0) {
-            return &PROBE_BOARDS[i];
-        }
-    }
-    return NULL;
-}
-
 /* Is this board file complete enough to drive from, on a bus this build has?
  * Must cover every bus this build can drive (62.5% of the corpus is SPI) -
  * a schematic-verified board file is the best evidence available and must
@@ -321,11 +310,6 @@ int probe_backlight_slot(const struct probe_board_s *b)
  * state the warning two stages earlier exists to prevent. */
 static int backlight_pin(const probe_board_t *b, int *active)
 {
-    int known_pin = -1, known_level = 1;
-    if (probe_backlight_verdict(&known_pin, &known_level)) {
-        *active = known_level;
-        return known_pin;
-    }
     *active = b->backlight_active_low ? 0 : 1;
     return lcd_pin(b->sig[probe_backlight_slot(b)]);
 }
@@ -446,37 +430,8 @@ static esp_err_t new_panel_for(const char *controller, probe_bus_t bus, int rese
     }
 }
 
-/* @req HW-78. A candidate map's power enable: the bring-up of `s_power_for` drives it, the next teardown lets it go. */
-static const probe_board_t *s_power_for;
-static int s_power_want[2] = {-1, -1};
-static int s_power_driven = -1;
-
-static void power_enable_apply(const probe_board_t *board)
-{
-    int pin = s_power_want[0], level = s_power_want[1] < 0 ? 1 : s_power_want[1];
-    if (board != s_power_for || pin < 0 || probe_pin_never_drive(pin) || !probe_drive_checked(pin, level)) {
-        return;
-    }
-    s_power_driven = pin;
-    probe_emitf("{\"t\":\"holding\",\"pins\":[%d],\"level\":%d,\"ma\":5,\"why\":\"power enable\","
-                "\"msg\":\"%s names GPIO %d as its panel supply switch, so it is held %s while this map is up\"}",
-                pin, level, board->id, pin, level ? "high" : "low");
-    vTaskDelay(pdMS_TO_TICKS(50));   /* the switched rail's soft start */
-}
-
-int probe_panel_power_driven(int *level)
-{
-    *level = s_power_want[1] < 0 ? 1 : s_power_want[1];
-    return s_power_driven;
-}
-
 void probe_panel_down(void)
 {
-    if (s_power_driven >= 0) {
-        probe_release_one(s_power_driven);
-        probe_emitf("{\"t\":\"released\",\"what\":\"power enable\",\"pins\":[%d]}", s_power_driven);
-        s_power_driven = -1;
-    }
     /* Hand the backlight back as an input rather than leaving it driven; a
      * probe that mutates pins has to be able to undo it.
      *
@@ -485,10 +440,8 @@ void probe_panel_down(void)
      * a dark screen and the operator is asked what they can see on it. So a
      * verdict pin stays held, and only a map's own guess is handed back. */
     if (s_up) {
-        int known_pin = -1;
-        bool have = probe_backlight_verdict(&known_pin, NULL);
         int bl = lcd_pin(s_up->sig[probe_backlight_slot(s_up)]);
-        if (bl >= 0 && !(have && bl == known_pin)) {
+        if (bl >= 0) {
             /* Through probe_release_one(), not a bare input config: the
              * backlight was a GPIO_MODE_OUTPUT a moment ago and that
              * reservation has to be handed back with it. */
@@ -552,19 +505,10 @@ static void rgb_report_up(const probe_board_t *b, const pl_rgb_timing_t *tp,
                 "\"bus\":\"%s\",\"size\":\"%dx%d\",\"up\":true,"
                 "\"note\":\"%s\"}",
                 b->id, b->controller,
-                s_rgb_control_only ? "rgb-control" : "rgb-16",
-                tp->h_res, tp->v_res,
-                s_rgb_control_only
-                  ? "the four control pins only. Sixteen data_gpio_nums are -1, "
-                    "which the rgb driver skips rather than routes, so the "
-                    "peripheral clocks and syncs exactly as it would in a full "
-                    "trial and no colour line reaches a pad"
-                  : s_init_sent
-                    ? "the controller's init was sent first, then the timing "
-                      "and the pins"
-                    : "no init sequence was sent - this is the timing and the "
-                      "pins alone, which is the whole test only for a panel "
-                      "whose controller needs no init");
+                "rgb-16", tp->h_res, tp->v_res,
+                s_init_sent ? "the controller's init was sent first, then the timing and the pins"
+                            : "no init sequence was sent - this is the timing and the pins alone, which is the whole "
+                              "test only for a panel whose controller needs no init");
 }
 
 /* @req HW-31. An ST7701 scans nothing until its init arrives; false (and
@@ -973,13 +917,11 @@ bool probe_panel_up(const probe_board_t *b)
     if (bring_up_refused(b)) {
         return false;
     }
-    power_enable_apply(b);
 
     /* Whatever happens next, these are the pins this run is about to drive -
      * which is the field "the backlight just came on" looks in. Recorded here
      * rather than in the caller because this is where the driving happens, and
      * every path to a lit pin comes through it. */
-    probe_backlight_note_driven(b);
 
     if (b->bus == BUS_RGB) {
         return rgb_panel_up(b);
@@ -1134,442 +1076,7 @@ bool probe_bars(void)
     return draw_strips(buf, NULL);
 }
 
-/* The one question the hardware cannot answer for itself. Every answer other
- * than "red" is a different, named fault - which is the point of asking. */
-/* HW-23: screen CLASS from the transition's BEHAVIOUR, asked before and
- * independent of ask_what_colour()'s result-only diagnosis. LCD: instant,
- * once. EPD: flashes/flickers before settling. No change: a third outcome
- * (dead bus, or a BUSY wait cut short) - never read as either of the other
- * two. Diagnostic, not face-value: a contradiction against the board
- * profile is reported, per HW-5. @req HW-23 */
-static int ask_transition_behaviour(const probe_board_t *b)
-{
-    static const probe_option_t OPTS[] = {
-        {"instant", "Changed instantly, once, and stayed that way"},
-        {"flash",   "Flashed / flickered a few times before settling"},
-        {"none",    "No visible change at all, even after a few seconds"},
-    };
-    int i = probe_ask("panel.transition",
-                      "How did the screen behave just now, during and "
-                      "right after the write?",
-                      PROBE_UI_BUTTONS, OPTS, 3, 120000);
-    bool claims_busy = b && b->sig[7] != PIN_UNKNOWN;
-    if (i == 1) {
-        probe_emitf("{\"t\":\"note\",\"msg\":\"flash/flicker before "
-                    "settling is the EPD full-refresh signature - this "
-                    "looks like a write-only, BUSY-gated panel, not a "
-                    "continuous-tone LCD\"}");
-        if (!claims_busy) {
-            probe_emitf("{\"t\":\"note\",\"msg\":\"the board profile "
-                        "names no busy pin, so this cannot be corroborated "
-                        "against a known one - it stands on the operator's "
-                        "observation alone\"}");
-        }
-    } else if (i == 0 && claims_busy) {
-        probe_emitf("{\"t\":\"contradiction\",\"msg\":\"the board "
-                    "profile names a busy pin (BUSY-gated EPD), but the "
-                    "operator reports an instant, one-time change (LCD "
-                    "signature) - reporting the contradiction rather than "
-                    "picking a side\",\"id\":\"%s\"}", b->id);
-    } else if (i == 2) {
-        probe_emitf("{\"t\":\"note\",\"msg\":\"no visible change does "
-                    "not by itself mean a dead bus - it is also what a "
-                    "BUSY-gated panel looks like if its wait was cut short. "
-                    "Re-ask or extend the wait before concluding either "
-                    "way\"}");
-    }
-    return i;
-}
-
-/* @req HW-23. Where ask_transition_behaviour()'s "flash" branch hands off -
- * not ask_what_colour()'s vocabulary, built around a continuous RGB565 range
- * (BGR swap, colour bars) this panel class lacks. Waits out the real
- * BUSY-gated refresh rather than assuming instant. Sends a packed 1bpp
- * top/bottom split (not probe_fill()'s RGB565 buffer, which draw_bitmap()
- * here does not interpret as colour) - exact bit polarity is unverified
- * until real hardware confirms it, so the question asks about the split
- * being present and correctly oriented, not which half is which colour. */
-static void probe_epd_pattern(const probe_board_t *b)
-{
-    int w = s_up->width, h = s_up->height;
-    size_t stride = ((size_t) w + 7) / 8;
-    size_t buf_bytes = stride * (size_t) h;
-    uint8_t *buf = heap_caps_malloc(buf_bytes, MALLOC_CAP_8BIT);
-    if (!buf) {
-        probe_emitf("{\"t\":\"err\",\"msg\":\"no memory for the epaper test "
-                    "pattern (%u bytes)\"}", (unsigned) buf_bytes);
-        return;
-    }
-    memset(buf, 0x00, stride * (size_t) (h / 2));
-    memset(buf + stride * (size_t) (h / 2), 0xFF,
-          buf_bytes - stride * (size_t) (h / 2));
-    esp_err_t err = esp_lcd_panel_draw_bitmap(s_panel, 0, 0, w, h, buf);
-    free(buf);
-    if (err != ESP_OK) {
-        probe_emitf("{\"t\":\"err\",\"msg\":\"the panel refused the epaper "
-                    "test pattern\",\"esp_err\":%d}", (int) err);
-        return;
-    }
-    int busy_gpio = (b && b->sig[7] != PIN_UNKNOWN) ? b->sig[7] : -1;
-    if (busy_gpio >= 0) {
-        /* HIGH while a refresh is in progress, per RockBase's own README
-         * for the one board this is verified against - requirements/HW-23.md
-         * cites the real measured hold time this cap is margined over. */
-        probe_wait_busy_deassert(busy_gpio, true);
-    } else {
-        /* No busy pin known - the profile said "flash/flicker" without one,
-         * or this is a fully unknown board. Wait the same real-measured
-         * order of magnitude blind rather than ask immediately into a
-         * refresh that has not settled. */
-        vTaskDelay(pdMS_TO_TICKS(3000));
-    }
-
-    static const probe_option_t OPTS[] = {
-        {"split",   "Top half one colour, bottom half the other - a clean split"},
-        {"inverted","A split, but the halves are swapped top/bottom"},
-        {"solid",   "One colour, no visible split"},
-        {"garbled", "Noise, partial pattern, or streaking"},
-        {"none",    "No visible change at all"},
-    };
-    int i = probe_ask("panel.epd_pattern",
-                      "A test pattern was sent and the panel given time to "
-                      "refresh. What does the panel show now?",
-                      PROBE_UI_BUTTONS, OPTS, 5, 120000);
-    const char *v = (i >= 0 && i < 5) ? OPTS[i].value : "none";
-    if (!strcmp(v, "split")) {
-        probe_emitf("{\"t\":\"verdict\",\"panel\":\"ok\",\"note\":\"a clean "
-                    "top/bottom split - the pin map, bus and BUSY wait are "
-                    "all correct for this panel\"}");
-    } else if (!strcmp(v, "inverted")) {
-        probe_emitf("{\"t\":\"verdict\",\"panel\":\"epd_row_order\",\"note\":"
-                    "\"the split is present but the halves are swapped - "
-                    "suspect the panel's row-scan direction (mirror_y) "
-                    "rather than the pin map, which a swapped colour order "
-                    "cannot explain here (there is no colour order)\"}");
-    } else if (!strcmp(v, "solid")) {
-        probe_emitf("{\"t\":\"verdict\",\"panel\":\"epd_no_pixels\",\"note\":"
-                    "\"no split reached the glass - command writes may be "
-                    "landing while pixel data is not; suspect the bus width "
-                    "or DC timing rather than the pin map\"}");
-    } else if (!strcmp(v, "garbled")) {
-        probe_emitf("{\"t\":\"verdict\",\"panel\":\"garbled\",\"note\":"
-                    "\"pixels are reaching the glass in the wrong places - "
-                    "suspect bus width or SPI clock rate\"}");
-    } else {
-        probe_emitf("{\"t\":\"verdict\",\"panel\":\"epd_no_change\",\"note\":"
-                    "\"no visible change after the wait - this is either a "
-                    "dead bus or a BUSY wait cut short before the refresh "
-                    "settled; re-ask with a longer wait before concluding "
-                    "either way, per ask_transition_behaviour's own "
-                    "caveat\"}");
-    }
-}
-
-static void ask_what_colour(void)
-{
-    static const probe_option_t OPTS[] = {
-        {"red",     "Solid red"},
-        {"blue",    "Solid blue"},
-        {"white",   "Solid white"},
-        {"dark",    "Nothing / black"},
-        {"garbled", "Noise or stripes"},
-        {"other",   "Some other colour"},
-        /* Last, and offered only while the lamp is unknown, so every index
-         * above it is unchanged. Every other option here describes a colour,
-         * and a dark panel has none - so without this the honest answer is not
-         * on offer and gets folded into "Nothing / black", which reads as a
-         * fact about the bus. */
-        {"backlight", "The BACKLIGHT just came on - the screen lit up"},
-    };
-    int i = -1;
-    /* Twice at most. The standing backlight option is the only answer that
-     * comes back here, and the retry is bounded to once a run, so this cannot
-     * spin - but a second pass is the whole point: the first answer was about
-     * a panel with nothing lighting it. */
-    for (int round = 0; round < 2; round++) {
-        i = probe_ask("panel.colour",
-                      round ? "The backlight has been found and the panel "
-                              "filled with RED again. What is on it now?"
-                            : "The panel was filled with RED. What is on it?",
-                      PROBE_UI_BUTTONS, OPTS, probe_backlight_settled() ? 6 : 7,
-                      120000);
-        if (i != 6) {
-            break;
-        }
-        /* The retry puts the panel back up before it returns, so all this
-         * needs is the fill and the question again. */
-        if (!probe_backlight_retry("the operator reported the backlight coming "
-                                   "on during the colour test", -1)
-            || !probe_fill(0xF800)) {
-            return;
-        }
-    }
-    if (i < 0 || i == 6) {
-        return;
-    }
-    const char *v = OPTS[i].value;
-    if (!strcmp(v, "red")) {
-        probe_emitf("{\"t\":\"verdict\",\"panel\":\"ok\",\"note\":\"pin map, bus "
-                    "width and colour order are all correct\"}");
-    } else if (!strcmp(v, "blue")) {
-        probe_emitf("{\"t\":\"verdict\",\"panel\":\"bgr\",\"note\":\"red and blue "
-                    "are swapped - the panel is BGR; set rgb_ele_order to BGR in "
-                    "the board file rather than changing the pin map\"}");
-    } else if (!strcmp(v, "white")) {
-        /* White is the ambiguous answer: it is both "every data line high" and
-         * "nothing reached GRAM at all", and a solid fill cannot separate them.
-         * Bars can, so draw them and ask again rather than guessing. */
-        probe_emitf("{\"t\":\"note\",\"msg\":\"white is ambiguous - it means "
-                    "either every data line is high or no pixel data reached the "
-                    "panel. Drawing four vertical bars, which only appear if "
-                    "pixels are landing where they were addressed.\"}");
-        if (!probe_bars()) {
-            return;
-        }
-        static const probe_option_t BARS[] = {
-            {"rgbw",  "Four bars: red green blue white"},
-            {"bars",  "Four bars, but not those colours"},
-            {"white", "Still solid white"},
-            {"other", "Something else"},
-        };
-        int j = probe_ask("panel.bars", "Left to right, what is on the panel now?",
-                          PROBE_UI_BUTTONS, BARS, 4, 120000);
-        if (j == 0) {
-            probe_emitf("{\"t\":\"verdict\",\"panel\":\"ok\",\"note\":\"bars in the "
-                        "right order - the bus and the data line order are both "
-                        "correct, and the earlier white was the fill, not the "
-                        "wiring\"}");
-        } else if (j == 1) {
-            probe_emitf("{\"t\":\"verdict\",\"panel\":\"data_order\",\"note\":\"bars "
-                        "appear, so addressing works and pixels land - the data "
-                        "lines are mis-ordered rather than stuck\"}");
-        } else if (j == 2) {
-            probe_emitf("{\"t\":\"verdict\",\"panel\":\"no_pixels\",\"note\":\"nothing "
-                        "reaches GRAM. The panel initialised, so command writes "
-                        "are landing and pixel writes are not - suspect the bus "
-                        "width or WR timing rather than the pin map\"}");
-        } else {
-            probe_emitf("{\"t\":\"verdict\",\"panel\":\"unexpected\"}");
-        }
-    } else if (!strcmp(v, "dark")) {
-        /* Inferred rather than volunteered. A dark panel with no backlight
-         * verdict is not a statement about the bus - the bus reported no
-         * errors - so go back to the lamp with the pins this map named, which
-         * is the same mechanism the volunteered answer above uses. */
-        if (!probe_backlight_known()
-            && probe_backlight_retry("the colour test reports a dark screen "
-                                     "and no backlight was ever found, so that "
-                                     "answer is about the lamp rather than the "
-                                     "pin map", -1)) {
-            return;
-        }
-        /* Name the pin that is actually being held, which is the run's own
-         * verdict where there is one and the map's declaration only where
-         * there is not - the same rule the driving follows. Pointing at a
-         * map's declared pin while a different one is holding the lamp sends
-         * the operator to measure the wrong thing. */
-        int lit = 1;
-        int pin = backlight_pin(s_up, &lit);
-        probe_emitf("{\"t\":\"verdict\",\"panel\":\"dark\",\"note\":\"the bus was "
-                    "driven without error, so suspect the backlight pin (%d, "
-                    "active %s) or the init sequence - not the data pins\"}",
-                    pin, lit ? "high" : "low");
-    } else if (!strcmp(v, "garbled")) {
-        probe_emitf("{\"t\":\"verdict\",\"panel\":\"garbled\",\"note\":\"pixels are "
-                    "reaching the glass, so the pin map is close - suspect bus "
-                    "width, pclk or the WR polarity\"}");
-    } else {
-        probe_emitf("{\"t\":\"verdict\",\"panel\":\"unexpected\",\"note\":\"a solid "
-                    "wrong colour suggests the data lines are mis-ordered rather "
-                    "than absent\"}");
-    }
-}
-
-/* @req HW-23. Both bring-up call sites route through here so the
- * transition-behaviour question and its two result diagnostics stay one
- * decision, not a second paste. */
-static void probe_screen_diagnostic(const probe_board_t *b)
-{
-    int transition = ask_transition_behaviour(b);
-    if (transition == 1) {
-        probe_epd_pattern(b);
-    } else {
-        ask_what_colour();
-    }
-}
-
-void probe_panel_test(const char *board_id)
-{
-    const probe_board_t *b = NULL;
-
-    if (board_id && board_id[0]) {
-        b = board_by_id(board_id);
-        if (!b) {
-            probe_emitf("{\"t\":\"err\",\"msg\":\"no such board\",\"id\":\"%s\"}", board_id);
-            return;
-        }
-    } else {
-        /* A real fork: several boards could be the one on the desk, and only a
-         * person knows which. One candidate is not a question. */
-        probe_option_t opts[PROBE_BOARD_COUNT];
-        const probe_board_t *cand[PROBE_BOARD_COUNT];
-        size_t n = 0;
-        for (size_t i = 0; i < PROBE_BOARD_COUNT; i++) {
-            if (probe_pins_known(&PROBE_BOARDS[i])) {
-                cand[n] = &PROBE_BOARDS[i];
-                opts[n].value = PROBE_BOARDS[i].id;
-                opts[n].label = PROBE_BOARDS[i].name;
-                n++;
-            }
-        }
-        if (n == 0) {
-            probe_emitf("{\"t\":\"err\",\"msg\":\"no board file has a complete i80 "
-                        "pin map - refusing to drive pins on a guess\"}");
-            return;
-        }
-        if (n == 1) {
-            b = cand[0];
-        } else {
-            int i = probe_ask("panel.board", "Which board is this?",
-                              PROBE_UI_SELECT, opts, n, 120000);
-            if (i < 0) {
-                return;
-            }
-            b = cand[i];
-        }
-    }
-
-    if (!probe_pins_known(b)) {
-        probe_emitf("{\"t\":\"err\",\"msg\":\"this board file has no complete i80 "
-                    "pin map (or is not an i80 panel) - refusing to guess\","
-                    "\"id\":\"%s\"}", b->id);
-        return;
-    }
-    if (!probe_panel_up(b) || !probe_fill(0xF800 /* red, RGB565 */)) {
-        return;
-    }
-    probe_screen_diagnostic(b);
-}
-
-void probe_touch_test(int seconds)
-{
-    if (!s_up) {
-        probe_emitf("{\"t\":\"err\",\"msg\":\"bring a panel up first: panel\"}");
-        return;
-    }
-    if (s_up->touch[0] == PIN_UNKNOWN || s_up->touch[1] == PIN_UNKNOWN) {
-        probe_emitf("{\"t\":\"err\",\"msg\":\"no touch pins in this board file\"}");
-        return;
-    }
-
-    if (!probe_touch_open(s_up->touch[0], s_up->touch[1], s_up->swap_xy, s_up->mirror_x, s_up->mirror_y)) {
-        probe_emitf("{\"t\":\"err\",\"msg\":\"the touch controller did not open on these pins\"}");
-        return;
-    }
-
-    /* Draw a target in a corner we know, so the reported coordinates can be
-     * checked against where it was actually drawn rather than described. */
-    uint16_t *sq = heap_caps_malloc(40 * 40 * sizeof(uint16_t), MALLOC_CAP_DMA);
-    if (sq) {
-        for (int i = 0; i < 40 * 40; i++) {
-            sq[i] = 0xFFFF;
-        }
-        esp_lcd_panel_draw_bitmap(s_panel, 0, 0, 40, 40, sq);
-        free(sq);
-    }
-    probe_emitf("{\"t\":\"touch\",\"note\":\"a white square is at the panel's own "
-                "(0,0)-(40,40), top-left unless the board is mounted turned. Tap it. Coordinates "
-                "near 0,0 mean the axes are right; anything else names the swap or mirror.\","
-                "\"mounted\":%d,\"listening_s\":%d}", s_up->rotation, seconds);
-
-    TickType_t end = xTaskGetTickCount() + pdMS_TO_TICKS(seconds * 1000);
-    int reported = 0;
-    while (xTaskGetTickCount() < end) {
-        esp_lcd_touch_point_data_t pt[1];
-        uint8_t cnt = 0;
-        esp_lcd_touch_read_data(s_touch);
-        if (esp_lcd_touch_get_data(s_touch, pt, &cnt, 1) == ESP_OK && cnt) {
-            uint16_t tx = pt[0].x, ty = pt[0].y;
-            const char *verdict =
-                  (tx < 60 && ty < 60)                        ? "matches the target"
-                : (tx > s_up->width - 60 && ty < 60)          ? "mirrored in X"
-                : (tx < 60 && ty > s_up->height - 60)         ? "mirrored in Y"
-                : (tx > s_up->width - 60 && ty > s_up->height - 60) ? "mirrored in both"
-                                                              : "far from the target - suspect an axis swap";
-            probe_emitf("{\"t\":\"tap\",\"x\":%u,\"y\":%u,\"verdict\":\"%s\"}",
-                        tx, ty, verdict);
-            reported++;
-            vTaskDelay(pdMS_TO_TICKS(250));
-        } else {
-            vTaskDelay(pdMS_TO_TICKS(30));
-        }
-    }
-    if (!reported) {
-        probe_emitf("{\"t\":\"note\",\"msg\":\"no taps seen - the controller "
-                    "answered on I2C but reported no touches\"}");
-    }
-    probe_touch_close();
-}
 /* @req end */
-
-/*
- * The whole point of the probe is to get a panel lit, so it goes there by
- * itself rather than waiting to be asked. Which board is on the desk is the
- * one thing it cannot work out - driving a guessed pin map is the one action
- * with a real cost - so that is the question, and it is the first one asked.
- */
-void probe_panel_offer(void)
-{
-    probe_option_t opts[PROBE_BOARD_COUNT + 1];
-    const probe_board_t *cand[PROBE_BOARD_COUNT];
-    size_t n = 0;
-
-    for (size_t i = 0; i < PROBE_BOARD_COUNT; i++) {
-        if (probe_pins_known(&PROBE_BOARDS[i])) {
-            cand[n] = &PROBE_BOARDS[i];
-            opts[n].value = PROBE_BOARDS[i].id;
-            opts[n].label = PROBE_BOARDS[i].name;
-            n++;
-        }
-    }
-    if (n == 0) {
-        probe_emitf("{\"t\":\"note\",\"msg\":\"no board file has a complete pin map "
-                    "for a bus this build can drive, so there is no panel to "
-                    "offer. Use: pins <role> to work one out.\"}");
-        return;
-    }
-    opts[n].value = "skip";
-    opts[n].label = "Not now";
-
-    int i = probe_ask("panel.board",
-                      "Ready to light the panel. Which board is this? "
-                      "(its pins will be driven)",
-                      n + 1 > 4 ? PROBE_UI_SELECT : PROBE_UI_BUTTONS,
-                      opts, n + 1, 180000);
-    if (i < 0 || (size_t) i == n) {
-        probe_emitf("{\"t\":\"note\",\"msg\":\"no panel driven. Type panel to come "
-                    "back to this, or help for everything else.\"}");
-        return;
-    }
-
-    const probe_board_t *b = cand[i];
-    probe_emitf("{\"t\":\"note\",\"msg\":\"driving %s on %s\",\"controller\":\"%s\"}",
-                b->controller, b->id, b->controller);
-    if (!probe_panel_up(b) || !probe_fill(0xF800 /* red, RGB565 */)) {
-        return;
-    }
-    probe_screen_diagnostic(b);
-
-    static const probe_option_t YN[] = {
-        {"yes", "Yes, test touch"},
-        {"no",  "No, stop here"},
-    };
-    if (probe_ask("touch.go", "Check the touch panel too?",
-                  PROBE_UI_BUTTONS, YN, 2, 120000) == 0) {
-        probe_touch_test(20);
-    }
-}
-
 
 /* ---- primitives the guided flow drives -------------------------------- */
 
@@ -1692,12 +1199,28 @@ bool probe_touch_wait(int *out_x, int *out_y, int timeout_ms)
 
 /* ---- driving a candidate map from the reference set -------------------- */
 
-/* The discovery paths drive an rgb map only on a yes to rgb.go. Checked here,
- * where the pins move, because a path that forgot to ask - the end-of-list
- * rescue did - must not be able to drive twenty pins on a timeout. */
+static bool s_rgb_asked, s_rgb_allowed;
+
+/* Asked once a run, before any rgb pin moves: twenty pins at a pixel clock is the probe's biggest commitment. */
+bool probe_rgb_consent(void)
+{
+    static const probe_option_t GO[] = {
+        {"go", "Yes - drive the RGB pins"},
+        {"stop", "No - skip the RGB maps"},
+    };
+    if (!s_rgb_asked) {
+        s_rgb_asked = true;
+        s_rgb_allowed = probe_ask("rgb.go", "This map is an RGB panel: about 20 pins are driven at a pixel clock. Pins the "
+                                  "chip reserves and pins something else drives are already excluded. Drive them?",
+                                  PROBE_UI_BUTTONS, GO, 2, 120000) == 0;
+    }
+    return s_rgb_allowed;
+}
+
+/* Checked where the pins move: a path that forgot to ask must not drive twenty pins on a timeout. */
 static bool rgb_consent_given(const char *id)
 {
-    if (probe_rgb_consented()) {
+    if (s_rgb_asked && s_rgb_allowed) {
         return true;
     }
     probe_emitf("{\"t\":\"refused\",\"id\":\"%s\",\"bus\":\"rgb\","
@@ -1710,109 +1233,14 @@ static bool rgb_consent_given(const char *id)
  * candidate is unpacked into has to outlive the call. */
 static probe_board_t s_scratch;
 
-/* Four pins, and nothing else.
- *
- * `sig` is the candidate layout - de, vsync, hsync, pclk - and the run's proved
- * backlight comes from backlight_pin() like every other bring-up, so this
- * inherits the lamp rather than restating it. The sixteen data entries are
- * PIN_UNKNOWN, which lcd_pin turns into the -1 the driver skips.
- *
- * Everything else about the panel is the same object a full trial builds: the
- * caller has already set the timing with probe_panel_rgb_timing(), the frame
- * buffer is the same size in the same PSRAM and the DMA reads it the same way.
- * That is deliberate. A cheaper bring-up - no frame buffer, a bounce buffer in
- * internal RAM - would put different pressure on the memory the pixel clock is
- * bounded by, and then "it scanned during the four-pin test" would not carry
- * over to the trial that follows it. */
-/* The controller and init bus of the candidate whose tuple the four-pin
- * scan is testing, or none for a bare corpus tuple. An ST7701 scans nothing
- * until its init arrives, so a scan without it answered "nothing" for every
- * clock and dropped the right map before the full trial. @req HW-31 */
-static const char *s_ctl_controller;
-static signed char s_ctl_init[3] = {-1, -1, -1};
 
-void probe_panel_rgb_control_init(const char *controller,
-                                  const signed char *init_spi)
-{
-    s_ctl_controller = controller;
-    for (int i = 0; i < 3; i++) {
-        s_ctl_init[i] = init_spi ? init_spi[i] : -1;
-    }
-}
-
-bool probe_panel_rgb_control(const char *id, const signed char *sig,
-                             int width, int height)
-{
-    if (!rgb_consent_given(id)) {
-        return false;
-    }
-    memset(&s_scratch, 0, sizeof(s_scratch));
-    s_scratch.id = id;
-    s_scratch.name = "control pins only";
-    s_scratch.controller = s_ctl_controller ? s_ctl_controller
-                                            : "unknown - a four-pin test names no panel";
-    s_scratch.bus = BUS_RGB;
-    s_scratch.width = (int16_t) width;
-    s_scratch.height = (int16_t) height;
-    for (int i = 0; i < 8; i++)  { s_scratch.sig[i] = PIN_UNKNOWN; }
-    for (int i = 0; i < 4; i++)  { s_scratch.sig[i] = sig[i]; }
-    for (int i = 0; i < 16; i++) { s_scratch.data[i] = PIN_UNKNOWN; }
-    s_scratch.data_width = 0;
-    for (int i = 0; i < 4; i++)  { s_scratch.touch[i] = PIN_UNKNOWN; }
-    s_scratch.touch_controller = "unknown";
-    s_scratch.touch_addr = "0x00";
-    for (int i = 0; i < 3; i++) {
-        s_init_spi[i] = s_ctl_init[i];
-    }
-    s_rgb_control_only = true;
-    bool ok = probe_panel_up(&s_scratch);
-    s_rgb_control_only = false;
-    return ok;
-}
-
-bool probe_panel_up_candidate(const probe_candidate_t *c)
-{
-    if (c->bus == BUS_RGB && !rgb_consent_given(c->id)) {
-        return false;
-    }
-    memset(&s_scratch, 0, sizeof(s_scratch));
-    s_power_for = &s_scratch;
-    s_power_want[0] = c->power_enable[0];
-    s_power_want[1] = c->power_enable[1];
-    s_scratch.id = c->id;
-    s_scratch.name = c->aliases;
-    s_scratch.controller = c->controller;
-    s_scratch.bus = (probe_bus_t) c->bus;
-    /* Many corpus entries never state a resolution. Drawing a small block is
-     * correct on every panel at least that big, so an unknown size costs a
-     * smaller test pattern rather than a failed test. */
-    s_scratch.width  = c->width  ? c->width  : 240;
-    s_scratch.height = c->height ? c->height : 240;
-    for (int i = 0; i < 8; i++)  { s_scratch.sig[i] = c->sig[i]; }
-    for (int i = 0; i < 16; i++) { s_scratch.data[i] = c->data[i]; }
-    s_scratch.data_width = c->data_width;
-    /* The rotation a board file states is part of its pin map, not a
-     * decoration on top of it. Losing it here brought the panel up unrotated,
-     * which made the corner corrections chase an axis that was not the one
-     * being mirrored, and made the touch maxima wrong enough to underflow. */
-    s_scratch.swap_xy = c->swap_xy;
-    s_scratch.mirror_x = c->mirror_x;
-    s_scratch.mirror_y = c->mirror_y;
-    for (int i = 0; i < 3; i++)  { s_init_spi[i] = c->init_spi[i]; }
-    for (int i = 0; i < 4; i++)  { s_scratch.touch[i] = PIN_UNKNOWN; }
-    s_scratch.touch_controller = "unknown";
-    s_scratch.touch_addr = "0x00";
-    return probe_panel_up(&s_scratch);
-}
-
-/* @req HW-86. A map the server sent; its power enables are the caller's (lamp.c), so none is held here. */
+/* @req HW-86. A map the server sent; its power enables are the caller's (lamp.c). */
 bool probe_panel_up_map(const lamp_map_t *map)
 {
     if (map->bus == PL_BUS_RGB && !rgb_consent_given(map->id)) {
         return false;
     }
     memset(&s_scratch, 0, sizeof(s_scratch));
-    s_power_for = NULL;
     s_scratch.id = map->id[0] ? map->id : "sent";
     s_scratch.name = "a map the server sent";
     s_scratch.controller = map->controller;

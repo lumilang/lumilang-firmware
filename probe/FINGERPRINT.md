@@ -395,7 +395,7 @@ probe, so the library gains 2-3 units per model, repeats (`order=down` as a seco
 ### 2.5 Measured performance
 
 `model_eval.py` (reports/board-fingerprint) runs v1's and v2's own Python matchers on identical scans in
-`probe/test/fingerprint_sim.py`'s world: 5 libraries of 100 boards, and in each, 100 new units, 100 rescans and
+`probe/test/fingerprint_sim.py`'s world (removed 2026-10-14 with the probe's corpus; the results stand): 5 libraries of 100 boards, and in each, 100 new units, 100 rescans and
 300 unseen models.
 
 **Bench (measured):** 13/13 scans match their own board; no board that is left out is matched to another. Margins:

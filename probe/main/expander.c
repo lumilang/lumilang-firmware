@@ -13,7 +13,7 @@
 #include "freertos/task.h"
 #include "nvs.h"
 
-#include "board_profiles.h"
+#include "panel_map.h"
 #include "probe.h"
 
 #define HOLD_DEFAULT_MS  200

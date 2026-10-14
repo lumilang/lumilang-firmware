@@ -91,7 +91,7 @@ PART_NUMBER = re.compile(r"[a-z]{2,5}\d{3,}[a-z]?|[a-z]{2,5}\d{1,4}[a-z]\d{0,3}|
 _DIGITS = r"(?:\d+(?![dD](?![a-zA-Z])))?"
 PART = re.compile(r"\d+[dD](?![a-zA-Z])|[A-Z]+(?![a-z])" + _DIGITS + r"|[A-Z]?[a-z]+" + _DIGITS + r"|\d+")
 DIMENSION = re.compile(r"[23][dD]")
-# A file that says in its first lines that a tool wrote it (lumilang_msgs.h, board_profiles.h).
+# A file that says in its first lines that a tool wrote it (lumilang_msgs.h, board_hold.h).
 GENERATED = re.compile(r"\bgenerated (?:by|with)\b|do not edit|@generated", re.IGNORECASE)
 
 

@@ -2,13 +2,13 @@
  * inverted into pull and ADC levels so pins.c's real classifier runs on them.
  * The glass answers from PROBING.md's panel physics (6, 6.1, 6.2 and
  * research/rgb-st7701-init-requirement.md), never from the probe's correction
- * code; the one shared function is pl_rgb565_through, wiring arithmetic.
+ * code.
  * Glass-dependent physics (HV/DE mode, line start, clock edge) is a truth field. */
 #include <stdarg.h>
 #include <stdlib.h>
 #include <string.h>
 
-#include "board_profiles.h"
+#include "panel_map.h"
 #include "rolemodel.h"
 #include "sim.h"
 
@@ -695,6 +695,27 @@ scene_t world_look(int ms)
     return s;
 }
 
+/* 0xRRGGBB of RGB565 `value` driven on `drive[bit]` and read on `wire[line]`
+ * (5 blue, 6 green, 5 red, LSB first; -1 none). */
+static unsigned rgb565_through(unsigned value, const signed char *drive,
+                               const signed char *wire)
+{
+    unsigned seen = 0;
+    for (int line = 0; line < 16; line++) {
+        if (wire[line] < 0) {
+            continue;
+        }
+        for (int bit = 0; bit < 16; bit++) {
+            if (drive[bit] == wire[line] && ((value >> bit) & 1)) {
+                seen |= 1u << line;
+                break;
+            }
+        }
+    }
+    unsigned b = seen & 0x1F, g = (seen >> 5) & 0x3F, r = (seen >> 11) & 0x1F;
+    return ((r * 255 / 31) << 16) | ((g * 255 / 63) << 8) | (b * 255 / 31);
+}
+
 /* A host pixel, as the glass shows it. */
 static unsigned through_glass(unsigned px)
 {
@@ -704,7 +725,7 @@ static unsigned through_glass(unsigned px)
             drive[k] = (signed char) g_lcd.rgb_data[k];
             wire[k] = (signed char) (k < T.data_width ? T.data[k] : -1);
         }
-        return pl_rgb565_through(px, drive, wire);
+        return rgb565_through(px, drive, wire);
     }
     unsigned v = px & 0xFFFF;
     if (g_lcd.bus == BUS_I80) {

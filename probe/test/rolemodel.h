@@ -1,7 +1,5 @@
-/* The calibrated per-role pin measurement model, shared by test_simulate.c
- * (scoring sweeps) and host/ (the backtest's electrical model). Moved here
- * from test_simulate.c unchanged; calibrate() there still holds it to the
- * readings below. @req HW-1 */
+/* The calibrated per-role pin measurement model: host/'s electrical model of a simulated board. Every reading below
+ * was taken off real hardware. @req HW-1 */
 #pragma once
 
 #include <stdbool.h>

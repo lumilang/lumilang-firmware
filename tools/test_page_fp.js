@@ -327,7 +327,7 @@ const LAMP_QUESTION = {id: 'lamp.lit', text: 'Is it lit? On an IPS panel a faint
 const SCAN = {kind: 'scan', commands: ['i2cscan 8 18', 'i2cscan 18 17'], why: 'the pairs boards on this chip use'};
 const LAMP = {kind: 'lamp', commands: ['lamp map clear', 'lamp map id=nm-epd-420 ctrl=SSD1683 bus=spi', 'lamp white=1 hold=20000'],
               question: LAMP_QUESTION, why: 'nm-epd-420 drawn white with its own pins'};
-const probeSaid = P => P.sim.sent.filter(line => /^(i2cscan|lamp|step|touchrst|expander|rail) /.test(line) || /^@\d+ /.test(line));
+const probeSaid = P => P.sim.sent.filter(line => /^(i2cscan|lamp|draw|step|touchrst|expander|rail) /.test(line) || /^@\d+ /.test(line));
 
 scenario('the loop: the page reads every section, then shows the service’s first candidate and ranks nothing', async function loop1() {
   const P = await detected({identify: true, fp: TWINS, wait: 16000, svc: fpSession.service({candidates: THREE})});
@@ -368,6 +368,16 @@ scenario('the loop: a draw step’s question is shown in the probe’s own words
   const last = asked(P).slice(-1)[0] || {};
   check(P.sim.sent.includes('@1 bgrw') && last.probe.some(line => line.t === 'draw' && line.answer === 'bgrw') && last.probe.some(line => line.t === 'sent' && line.kind === 'draw'),
         'the answer reaches the probe, and its record and the step go back: ' + JSON.stringify(last.probe || []).slice(0, 200));
+});
+
+scenario('the loop: the probe’s own panel record before a lamp ask leaves the probe in charge, so the next step still runs on it', async function loop2c() {
+  const DRAW = {kind: 'draw', commands: ['draw bars hold=60000'], why: 'its colours'};
+  const P = await detected({identify: true, steps: probeSteps(), svc: fpSession.service({candidates: THREE, steps: [Object.assign({}, LAMP), DRAW]})});
+  check(inBox(P, 'fpAnswer0'), 'the lamp question: ' + P.$('fpBox').innerHTML.slice(0, 200));
+  P.click('fpAnswer0');
+  await P.clock.advance(100);
+  check(P.sim.sent.includes('@1 lit') && probeSaid(P).slice(-1)[0] === 'draw bars hold=60000',
+        'lit, then the draw step on the probe: ' + P.sim.sent.slice(-4).join(' | '));
 });
 
 // Install the offered candidate and let the glass judge it, as fpFinish does.
@@ -642,18 +652,6 @@ scenario('Another way: an import is sent as format, importer, scrubbed board and
   check(['kitchen', SSID, PASS].every(v => !bodies(P).includes(v)), 'and the pasted text never leaves');
 });
 
-scenario('Another way: "none of these" runs the probe, and what it finds is recorded as picked', async function fp7d() {
-  const {P, o} = await outcomeAfter(async P => {
-    P.click('fpRun');
-    await P.clock.advance(10);
-    check(P.sim.sent.includes('run'), '"none of these" runs the probe');
-    await P.clock.advance(3000);
-    for (const v of ['bars', 'tl']) { P.press(v); await P.clock.advance(100); }
-    await P.clock.advance(2000);
-  });
-  check(confirmed(o) === '{"board":"dlc35010r","variant":null,"how":"picked"}', 'the probe found it (§5.5): ' + confirmed(o) + ' ' + sent(P).length);
-});
-
 scenario('"I can’t see anything" is a failure at the screen stage', async function fp8() {
   const P = await detected({identify: true});
   await fpAccept(P);
@@ -694,9 +692,10 @@ scenario('a panel that cannot draw the check is asked about plainly', async func
   check(P.$('fpProof').innerHTML.includes('screen works'), 'and "it looks right" finishes it');
 });
 
-scenario('a probe without the fingerprint command runs as before', async function fp10() {
+scenario('a probe without the fingerprint command is said to be too old, and nothing is run', async function fp10() {
   const P = await detected({identify: true, fp: null, wait: 15000});
-  check(P.sim.sent.includes('fingerprint silicon') && P.sim.sent.includes('run'), 'it asks, is refused, and runs: ' + P.sim.sent.join(' | '));
+  check(P.sim.sent.includes('fingerprint silicon') && !P.sim.sent.includes('run') && P.$('fpBox').innerHTML.includes('cannot report a fingerprint'),
+        'it asks, is refused, and says so: ' + P.sim.sent.join(' | '));
   check(sent(P).length === 0, 'and nothing went to the service');
 });
 
