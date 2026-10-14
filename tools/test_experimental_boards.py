@@ -110,6 +110,60 @@ def test_a_qspi_board_with_a_driver_is_generated():
     check("a missing data line and a data list that is not io0-io3 are refused", "io2" in why.get("no_io2", "") and "differ" in why.get("odd_data", ""), why)
 
 
+RGB_TIMING = {"pclk_hz": 16000000, "hsync_pulse_width": 4, "hsync_back_porch": 8, "hsync_front_porch": 8, "vsync_pulse_width": 4,
+              "vsync_back_porch": 8, "vsync_front_porch": 8, "hsync_idle_low": True, "vsync_idle_low": False, "pclk_active_neg": True}
+RGB_PINS = {"de": 40, "vsync": 41, "hsync": 39, "pclk": 42, "backlight": 2, "data": [1, *range(3, 18)]}   # R0-R4 1, 3-6; G0-G5 7-12; B0-B4 13-17
+RGB_PANEL = {"width": 800, "height": 480, "bus": "rgb", "controller": "ST7262"}
+
+
+def rgb(ident, **over):
+    fields = {"panel": RGB_PANEL, "pins": RGB_PINS, "timing": RGB_TIMING, "data_order": "R0-R4,G0-G5,B0-B4"} | over
+    return entry(ident, f"https://example.org/{ident}", **fields)
+
+
+def test_an_rgb_board_is_generated_only_with_its_timing():
+    """HW-74: an RGB panel's timing is its driver, so it travels whole, its data lines in esp_lcd's B, G, R order."""
+    init = {**RGB_PINS, "init_spi": {"cs": 38, "sck": 45, "mosi": 48}}
+    offered, why = planned([rgb("tcon"), rgb("slower", timing={**RGB_TIMING, "pclk_hz": 12000000}),
+                            rgb("st7701", panel={**RGB_PANEL, "controller": "ST7701"}, pins=init),
+                            rgb("no_init", panel={**RGB_PANEL, "controller": "ST7701"}),
+                            rgb("no_polarity", timing={key: value for key, value in RGB_TIMING.items() if key != "vsync_idle_low"}),
+                            rgb("no_porch", timing={key: value for key, value in RGB_TIMING.items() if key != "hsync_back_porch"}),
+                            rgb("idles_high", timing={**RGB_TIMING, "pclk_idle_high": True}),
+                            rgb("unlabelled", data_order=None), rgb("classic", mcu="ESP32"),
+                            rgb("expander", expanders=[{"name": "CH422G", "chip": "CH422G", "roles": {"backlight": {"pin": 2}}}])])
+    check("the stated ones are generated, and another pixel clock is another board", sorted(offered) == ["slower", "st7701", "tcon"],
+          (list(offered), why))
+    line = line_of(offered["tcon"])
+    check("the line carries the timing, sync levels and pclk edge", " rgb=16000000,4,8,8,4,8,8,9 " in line, line)
+    check("data is B0-B4, G0-G5, R0-R4", "data=13,14,15,16,17,7,8,9,10,11,12,1,3,4,5,6 " in line, line)
+    check("an ST7701 carries its init bus", "ispi=38,45,48" in line_of(offered["st7701"]), line_of(offered["st7701"]))
+    check("each gap says why", "init" in why.get("no_init", "") and "vsync_idle_low" in why.get("no_polarity", "")
+          and "hsync_back_porch" in why.get("no_porch", "") and "idles high" in why.get("idles_high", "")
+          and "labelled" in why.get("unlabelled", "") and "no rgb LCD peripheral" in why.get("classic", "")
+          and "expander" in why.get("expander", ""), why)
+
+
+def test_a_dsi_board_is_generated_with_its_link_and_coprocessor():
+    """HW-74, HW-69, HW-88: a DSI panel needs its link and PHY LDO; a P4's coprocessor pins and a stated supply travel."""
+    link = {"data_lanes": 2, "lane_bitrate_mbps": 750, "phy_ldo": {"channel": 3, "mv": 2500}}
+    timing = {key: RGB_TIMING[key] for key in generator.TIMING} | {"pclk_hz": 60000000}
+    sdio = {"chip": "ESP32-C6", "clk": 18, "cmd": 19, "d0": 14, "d1": 15, "d2": 16, "d3": 17, "reset": 54}
+    dsi = {"width": 800, "height": 1280, "bus": "mipi_dsi", "controller": "JD9365", "init": "jd9365_type1_init_operations"}
+    common = {"mcu": "ESP32-P4", "panel": dsi, "pins": {"rst": 27, "backlight": 23}, "timing": timing}
+    offered, why = planned([entry("p4", "https://example.org/a", **common, mipi_dsi=link, coprocessor=sdio,
+                                  power_enable=[{"name": "LCD_BK_POWER", "pin": 29, "level": "low", "powers": "display"}]),
+                            entry("no_ldo", "https://example.org/b", **common, mipi_dsi={**link, "phy_ldo": {}}),
+                            entry("s3", "https://example.org/c", **{**common, "mcu": "ESP32-S3"}, mipi_dsi=link)])
+    check("the whole one is generated", list(offered) == ["p4"], (list(offered), why))
+    line = line_of(offered["p4"])
+    check("the line carries the DPI timing and the link", " bus=dsi " in line and " rgb=60000000,4,8,8,4,8,8,0 " in line
+          and " dsi=2,750,3,2500" in line, line)
+    check("and the supply and the coprocessor's pins", " pwr=29:0" in line and line.endswith(" sdio=18,19,14,15,16,17,54"), line)
+    check("the init source is named", "init_source: jd9365_type1_init_operations" in generator.render(offered["p4"]))
+    check("no PHY LDO or no DSI peripheral says why", "PHY LDO" in why.get("no_ldo", "") and "mipi_dsi" in why.get("s3", ""), why)
+
+
 def test_ili9488_on_spi_stays_refused_and_says_why():
     """HW-74: the panel opens an ILI9488 at 16 bits a pixel, which it does not take over SPI; on i80 it is driven."""
     parallel = {"sck": 0, "wr": 12, "rd": 11, "dc": 9, "cs": 10, "rst": 8, "backlight": 7, "data": [1, 2, 3, 4, 5, 6, 13, 14]}
@@ -227,7 +281,8 @@ def test_every_committed_board_gives_a_line_the_page_sends():
 
 def main():
     for test in (test_one_physical_board_is_one_file_from_the_best_source, test_only_a_whole_consistent_pin_map_is_generated,
-               test_a_qspi_board_with_a_driver_is_generated, test_ili9488_on_spi_stays_refused_and_says_why,
+               test_a_qspi_board_with_a_driver_is_generated, test_an_rgb_board_is_generated_only_with_its_timing,
+               test_a_dsi_board_is_generated_with_its_link_and_coprocessor, test_ili9488_on_spi_stays_refused_and_says_why,
                test_gpio_16_17_stay_free_unless_the_module_uses_them,
                test_the_flash_a_source_states_is_written_with_that_source, test_two_long_ids_cut_to_one_word_stay_two_boards,
                test_windowed_glass_is_generated_only_with_its_offset,
