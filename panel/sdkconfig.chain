@@ -1,0 +1,7 @@
+# @req OTA-11
+# The chain-load table on the bench: plugc appends this after sdkconfig.qemu
+# when PLUG_TABLE=chain, so QEMU boots the layout a 4 MB board ships.
+CONFIG_ESPTOOLPY_FLASHSIZE_4MB=y
+CONFIG_ESPTOOLPY_FLASHSIZE="4MB"
+CONFIG_PARTITION_TABLE_CUSTOM=y
+CONFIG_PARTITION_TABLE_CUSTOM_FILENAME="partitions.chain-4mb.csv"

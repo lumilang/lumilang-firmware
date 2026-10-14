@@ -1,0 +1,15 @@
+# @req OTA-11
+# @req OTA-12
+# A 4 MB board that updates by chain-loading (panel/PARTITIONS.md): one large
+# app slot and the loader slot. Both are OTA subtypes, so otadata alone decides
+# what boots. `app` is ota_0: IDF's flash_args (and so the flashing page) write
+# an image to ota_0 when there is no factory slot, and blank otadata boots it.
+# It keeps the old factory slot's offset, 0x10000.
+#
+# Name,        Type, SubType,  Offset,    Size
+nvs,           data, nvs,      0x9000,    0x6000
+phy_init,      data, phy,      0xf000,    0x1000
+app,           app,  ota_0,    0x10000,   0x2B0000
+loader,        app,  ota_1,    0x2C0000,  0xF0000
+otadata,       data, ota,      0x3B0000,  0x2000
+storage,       data, spiffs,   0x3B2000,  0x4E000

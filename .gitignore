@@ -14,6 +14,13 @@
 # CMakeLists.txt and failed on every commit, and reqtrace could not find the
 # code carrying the OTA-1 and OTA-3 markers because it was never in the tree.
 !/panel/**
+# The chain loader ships beside it, on a 4 MB board's loader slot (OTA-11).
+!/loader/**
+/loader/build*/
+/loader/sdkconfig
+/loader/sdkconfig.old
+/loader/managed_components/
+/loader/dependencies.lock
 # The plugin architecture ships: the format and composer in plugin/, and
 # panel/, the application a composed set is built into.
 # Composed sets and the symlink plugc points at the current one. Both moved

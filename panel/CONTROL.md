@@ -29,6 +29,7 @@ owns it, not its wire format.
 | `PLUGRM <id>` | remove a plugin PluginFS holds (`PLG-12`) |
 | `DEBUG <level>` | set the log level (`none`/`info`/`debug`/`verbose`) |
 | `FOLLOW [HOLD\|RELEASE]` | report or change whether this image holds itself off the OTA manifest (`OTA-5`) |
+| `CHAIN [order]` | on a 4 MB chain-load table: store `src=url url=https://... [size= sha256= version=]` (or, PANEL_MQTT_OTA builds on an approved board only, `src=topic size= sha256= chunk=`) and restart into the loader, which fetches the image (`OTA-11`, `OTA-13`); bare `CHAIN` reports the layout. The loader answers the same verb on `dn/ctrl` |
 | `EPDVARIANT [proven\|tricolour]` | read or set the e-paper driver variant the next boot runs: the `epd` key `setup epd=` writes, same checks; refused on a board that declares no `epdopt` (`HW-46`, tri-colour unconfirmed on glass). Undo with `EPDVARIANT proven` then `RESTART` |
 | `ROTATE [0\|90\|180\|270] [auto\|controller\|cpu]` | the rotation on the glass, applied live and stored, as the settings row does; bare, the state. `@@ROTATE {rotation, by, result, refused, line}`; any other word refused and counted; the state is also in the retained `up/device` (`rotation`, `rotate_by`, `rotate_set`, `rotate_modes`) (`HW-70`, `UI-18`) |
 | `MADCTL <hex byte>` | write the controller's register 0x36 raw, live, and log it: the glass test of whether a controller obeys MADCTL; the rotation is unchanged (`HW-70`) |

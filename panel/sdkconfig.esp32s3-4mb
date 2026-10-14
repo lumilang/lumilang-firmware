@@ -4,9 +4,9 @@
 # sdkconfig.defaults (and IDF's own sdkconfig.defaults.esp32s3) by plugin/targets.json's `fragments`; the PSRAM tier is
 # the target's psram_bytes, and the LVGL pool follows the PSRAM that boots (HW-55).
 
-# 4 MB, one factory slot: the S3 image's 16 MB header fails the flash-size check at
-# boot here, and its table's storage partition at 0x620000 would wrap into the app.
+# 4 MB: the S3 image's 16 MB header fails the flash-size check at boot here, and its
+# table's storage would wrap into the app. The app chain-loads (partitions.chain-4mb.csv). @req OTA-11
 CONFIG_ESPTOOLPY_FLASHSIZE_4MB=y
 CONFIG_ESPTOOLPY_FLASHSIZE="4MB"
 CONFIG_PARTITION_TABLE_CUSTOM=y
-CONFIG_PARTITION_TABLE_CUSTOM_FILENAME="partitions.esp32c3-4mb.csv"
+CONFIG_PARTITION_TABLE_CUSTOM_FILENAME="partitions.chain-4mb.csv"

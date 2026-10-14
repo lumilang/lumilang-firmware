@@ -1,0 +1,26 @@
+# @req OTA-12 - the loader's size levers; its budget is the 0xF0000 slot less 64 KiB.
+CONFIG_PARTITION_TABLE_CUSTOM=y
+CONFIG_PARTITION_TABLE_CUSTOM_FILENAME="../panel/partitions.chain-4mb.csv"
+CONFIG_ESPTOOLPY_FLASHSIZE_4MB=y
+CONFIG_ESPTOOLPY_FLASHSIZE="4MB"
+CONFIG_BOOTLOADER_APP_ROLLBACK_ENABLE=y
+CONFIG_COMPILER_OPTIMIZATION_SIZE=y
+# Everything the loader reports goes out at WARN (say()); INFO strings are ~80 KB of rodata.
+CONFIG_LOG_DEFAULT_LEVEL_WARN=y
+CONFIG_BOOTLOADER_LOG_LEVEL_WARN=y
+# A station only: it never serves an access point.
+CONFIG_ESP_WIFI_SOFTAP_SUPPORT=n
+CONFIG_ESP_TLS_INSECURE=n
+CONFIG_MBEDTLS_CERTIFICATE_BUNDLE_DEFAULT_CMN=y
+CONFIG_LWIP_IPV6=n
+CONFIG_LWIP_DNS_SUPPORT_MDNS_QUERIES=n
+CONFIG_NEWLIB_NANO_FORMAT=y
+CONFIG_ESP_MAIN_TASK_STACK_SIZE=8192
+CONFIG_ESP_TASK_WDT_PANIC=n
+# The loader dials out and never serves: TLS client only (the curves, ciphers and formats stay, a peer's chain decides them).
+CONFIG_MBEDTLS_TLS_CLIENT_ONLY=y
+CONFIG_MBEDTLS_SSL_CACHE_C=n
+# A failed assert still aborts; only its file and expression text goes (48 KB of strings across IDF).
+CONFIG_COMPILER_OPTIMIZATION_ASSERTIONS_SILENT=y
+# A station only (no access point), so no DHCP server.
+CONFIG_LWIP_DHCPS=n

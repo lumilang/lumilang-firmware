@@ -1788,6 +1788,24 @@ static void answer_alive(void)
     }
 }
 
+/* CHAIN: stores the order and points otadata at the loader. Like RESTART, the answer is written
+ * through and the bracket closed here, or it would be queued behind a reboot. @req OTA-11 */
+static void chain_verb(const char *arguments)
+{
+    char out[240];
+    if (!panel_chain_verb(arguments, s_board_name, out, sizeof(out))) {
+        reply("%s", out);
+        return;
+    }
+    restart_say("%s", out);
+    if (s_tag[0]) {
+        printf("@@DONE %s\n", s_tag);
+        s_tag[0] = '\0';
+        fflush(stdout);
+    }
+    panel_chain_restart();
+}
+
 /* Verbs matched as a whole word, each handed the rest of its line. */
 static const struct {
     const char *word;
@@ -1796,6 +1814,7 @@ static const struct {
     {"EPDVARIANT", epd_variant_verb},
     {"ROTATE", rotate_verb},
     {"MADCTL", madctl_verb},
+    {"CHAIN", chain_verb},
 };
 
 static bool word_verb(const char *line)

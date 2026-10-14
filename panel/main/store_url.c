@@ -3,6 +3,7 @@
  * @req OTA-3
  * @req OTA-5
  * @req OTA-2
+ * @req OTA-13
  *
  * The three decisions behind following a store channel, with nothing else in
  * them. See store_url.h for why they are separated out.
@@ -14,7 +15,8 @@
 #include <stdlib.h>
 #include <string.h>
 
-bool store_url_ok(const char *url, char *why, size_t whyn)
+/* Present, short enough to store, https when `origin` is, and no "..". */
+static bool url_basics(const char *url, const char *origin, char *why, size_t whyn)
 {
     if (why && whyn) {
         why[0] = '\0';
@@ -33,8 +35,7 @@ bool store_url_ok(const char *url, char *why, size_t whyn)
         return false;
     }
     /* Against the origin, not the literal "https", so a bench origin needs a different image, not a relaxed check. */
-    if (strncmp(PANEL_STORE_ORIGIN, "https://", 8) == 0 &&
-        strncmp(url, "https://", 8) != 0) {
+    if (strncmp(origin, "https://", 8) == 0 && strncmp(url, "https://", 8) != 0) {
         snprintf(why, whyn, "a channel must be https. A manifest fetched in "
                  "the clear can be rewritten by anyone on the path.");
         return false;
@@ -46,11 +47,36 @@ bool store_url_ok(const char *url, char *why, size_t whyn)
                  "segment can walk out of the origin this checks for.");
         return false;
     }
-    if (strncmp(url, PANEL_STORE_ORIGIN, strlen(PANEL_STORE_ORIGIN)) != 0) {
+    return true;
+}
+
+static bool under(const char *url, const char *origin)
+{
+    return strncmp(url, origin, strlen(origin)) == 0;
+}
+
+bool store_url_ok(const char *url, char *why, size_t whyn)
+{
+    if (!url_basics(url, PANEL_STORE_ORIGIN, why, whyn)) {
+        return false;
+    }
+    if (!under(url, PANEL_STORE_ORIGIN)) {
         snprintf(why, whyn, "that is not a channel of this store. A panel that "
                  "a line on a console can point anywhere is a panel that can "
                  "be pointed at somebody else's build. This one follows "
                  "%s...", PANEL_STORE_ORIGIN);
+        return false;
+    }
+    return true;
+}
+
+bool store_fw_url_ok(const char *url, char *why, size_t whyn)
+{
+    if (!url_basics(url, PANEL_FW_ORIGIN, why, whyn)) {
+        return false;
+    }
+    if (!under(url, PANEL_STORE_ORIGIN) && !under(url, PANEL_FW_ORIGIN)) {
+        snprintf(why, whyn, "an image comes from %s or %s, nowhere else", PANEL_STORE_ORIGIN, PANEL_FW_ORIGIN);
         return false;
     }
     return true;
@@ -121,6 +147,15 @@ bool store_target_ok(const char *manifest_target, const char *running_target)
         return true;    /* nothing to compare against; not a reason to refuse */
     }
     return strcmp(manifest_target, running_target) == 0;
+}
+
+bool store_table_ok(const char *manifest_table, const char *manifest_target, const char *running_table)
+{
+    bool named = manifest_table && *manifest_table;
+    if (!running_table || !*running_table) {
+        return !named;
+    }
+    return named && !strcmp(manifest_table, running_table) && manifest_target && *manifest_target;
 }
 
 /* One dotted number off the base; false at anything that is not one. */

@@ -941,6 +941,17 @@ void panel_ota_mqtt_bind(const char *device_id,
              s.filter, (unsigned) sizeof(s), panel_ota_mqtt_approval());
 }
 
+/* A chain-load table's other slot is the loader: a push would write over it. @req OTA-11 */
+static void begin(const char *json)
+{
+    if (panel_chain_table()) {
+        say("refused: this board chain-loads - its other slot is the loader. "
+            "Use CHAIN (otaflash.py --chain-url) instead");
+        return;
+    }
+    do_begin(json);
+}
+
 bool panel_ota_mqtt_data(const char *topic, int topic_len,
                          const char *data, int data_len,
                          int offset, int total)
@@ -1010,7 +1021,7 @@ bool panel_ota_mqtt_data(const char *topic, int topic_len,
             return true;
         }
         switch (s.stream) {
-        case ST_BEGIN:   do_begin(s.text);   break;
+        case ST_BEGIN:   begin(s.text);      break;
         case ST_APPROVE: do_approve(s.text); break;
         case ST_REVOKE:  do_revoke();        break;
         default:         do_end(s.text);     break;

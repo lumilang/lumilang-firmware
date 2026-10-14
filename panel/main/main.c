@@ -666,14 +666,13 @@ static void lvgl_task(void *arg)
         }
 #endif
         vTaskDelay(pdMS_TO_TICKS(wait ? wait : 5));
-#if PANEL_SIM
-        /* No OTA slot pair on the bench, so there is no image on probation and
-         * nothing to confirm. */
-        continue;
-#else
         if (confirmed || ++ticks <= 600) {
             continue;
         }
+#if PANEL_SIM
+        panel_ota_confirm();   /* no Wi-Fi to wait for; a chain-load table's image is on probation. @req OTA-11 */
+        confirmed = true;
+#else
         if (s_net_up || !panel_wifi_have_creds()) {
             panel_ota_confirm();
             confirmed = true;
@@ -886,17 +885,11 @@ void app_main(void)
      * the network to exist yet, and panel_time.c says so at length. */
     panel_time_sync();
 
-    /* The debug log sink, if this image was built with a broker - and, with
-     * it, the dn/ota trigger. Outside every `#if` for the same reason
-     * panel_time_sync() just moved out here: esp-mqtt has its own bounded
-     * reconnect backoff, so it does not need a route to already exist any
-     * more than SNTP does, and gating this on a Wi-Fi association callback
-     * meant it never ran at all on a board whose link is not Wi-Fi - which
-     * is every board in this lab. Inert on any image built without a
-     * broker, which is every image not made for debugging.
-     * `ui_ota_progress` is what a trigger over MQTT drives on the screen -
-     * the same callback a button or the watch task would. */
+    /* The debug log sink and dn/ota trigger, if built with a broker; outside every `#if`, like
+     * panel_time_sync(): esp-mqtt backs off on its own, and gating it on Wi-Fi left every
+     * non-Wi-Fi board without it. `ui_ota_progress` is what an MQTT trigger drives on screen. */
     panel_mqtt_log_start(NULL, ui_ota_progress);
+    panel_chain_boot();   /* after the log sink, so the loader's outcome reaches up/log. @req OTA-11 */
 
     panel_plug_req_publish();   /* and this board's plugin storage: @req PLG-77 */
     plug_start_all();

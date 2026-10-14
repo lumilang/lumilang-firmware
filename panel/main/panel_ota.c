@@ -4,6 +4,7 @@
  * @req OTA-3
  * @req OTA-5
  * @req HW-21
+ * @req OTA-11
  *
  * Pulling firmware from a static page: firmware.json names a version and a
  * url resolved against the manifest's own location, so the panel downloads
@@ -362,6 +363,10 @@ static bool manifest_accept(const char *url, const cJSON *j, char *version, size
                       "device is '%s', so it is not installed: "
                       "the bootloader would refuse it unseen.",
                  url, tgt->valuestring, PANEL_TARGET ? PANEL_TARGET : "?");
+    } else if (!store_table_ok(cJSON_GetStringValue(cJSON_GetObjectItem(j, "table")), cJSON_GetStringValue(tgt),
+                               panel_chain_table() ? "chain-4mb" : NULL)) {
+        /* @req OTA-11 - otherwise a chain board would order, fail and retry the chip's image every minute. */
+        ESP_LOGW(TAG, "%s names no image for this board's flash layout - not installing", url);
     } else if (cJSON_IsString(v) && cJSON_IsString(u)) {
         const char *pick = manifest_pick(j, u->valuestring);
         if (pick) {
@@ -429,6 +434,22 @@ static bool fetch_manifest(const char *url, char *version, size_t vn,
     return ok;
 }
 
+/* The host tier's stand-ins for panel_chain.c. Never weak on a target: a weak definition here would
+ * satisfy every reference and panel_chain.o would never be pulled out of the archive. @req OTA-11 */
+#ifndef ESP_PLATFORM
+__attribute__((weak)) bool panel_chain_table(void) { return false; }
+__attribute__((weak)) bool panel_chain_install(const char *version, const char *url) { (void) version; (void) url; return false; }
+__attribute__((weak)) bool panel_chain_verb(const char *args, const char *self, char *out, size_t n)
+{
+    (void) args;
+    (void) self;
+    snprintf(out, n, "@@ERR CHAIN this image cannot chain-load\n");
+    return false;
+}
+__attribute__((weak)) void panel_chain_restart(void) {}
+__attribute__((weak)) void panel_chain_boot(void) {}
+#endif
+
 /* Said on the glass, and the reason an install stopped. */
 static const char *stopped(const char *why)
 {
@@ -443,6 +464,15 @@ static const char *stopped(const char *why)
 static const char *download(const char *version, const char *bin)
 {
     ESP_LOGI(TAG, "%s -> %s from %s", panel_ota_running_version(), version, bin);
+    /* On a chain-load table the next update partition is the loader's slot: esp_https_ota would write over the loader. */
+    if (panel_chain_table()) {
+        if (panel_chain_install(version, bin)) {
+            report(100, "handed to the loader - restarting");
+            panel_chain_restart();
+            return NULL;
+        }
+        return stopped("the loader refused the order - nothing was changed");
+    }
 
     esp_http_client_config_t http = {
         .url = bin,

@@ -74,7 +74,7 @@ SCAN_DIRS = ["panel/main", "panel", "plugin", "components",
              "mcp", "plugin-labs", "k8s/esp32-lab", ".claude/skills", "android",
              "benchmarks", "k8s/ci-runners", "k8s/home-assistant", "docs",
              ".githooks", "lumilang-tools", ".github/actions", "lumilang-ha",
-             "lumilang-fleet-api"]
+             "lumilang-fleet-api", "loader"]
 # Each root and extension holds code, not prose about it (a hook, skill, manifest, benchmark
 # record, lumilang_*.inc, sdkconfig fragment): a marker outside the scan reads as traced and counts nothing.
 # In .md only an HTML comment is a marker (MD_MARKER); prose there names ids freely (#436).

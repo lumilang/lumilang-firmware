@@ -1,0 +1,79 @@
+/* @req OTA-11
+ * @req OTA-13
+ *
+ * The chain-load order's text form. Built twice by CI: plain (a release build,
+ * where src=topic must be refused) and with -DPANEL_MQTT_OTA (a dev build).
+ */
+#include <stdio.h>
+#include <string.h>
+
+#include "chainload.h"
+
+static int fails;
+#define CHECK(c) do { if (!(c)) { fprintf(stderr, "FAIL %s:%d %s\n", __FILE__, __LINE__, #c); fails++; } } while (0)
+
+#define SHA "00112233445566778899aabbccddeeff00112233445566778899aabbccddeeff"
+
+static void url_round_trip(void)
+{
+    chain_order_t o, p;
+    char why[160], text[CHAIN_TEXT_MAX];
+    CHECK(chain_order_parse("src=url url=https://h/x/panel.bin size=2097152 sha256=" SHA " version=0.1.2+ab.c3 board=lab-x",
+                            &o, why, sizeof(why)));
+    CHECK(o.src == CHAIN_SRC_URL && o.size == 2097152 && o.has_sha && o.sha[1] == 0x11);
+    CHECK(!strcmp(o.url, "https://h/x/panel.bin") && !strcmp(o.version, "0.1.2+ab.c3"));
+    CHECK(chain_order_format(&o, text, sizeof(text)));
+    CHECK(chain_order_parse(text, &p, why, sizeof(why)));
+    CHECK(chain_order_same(&o, &p) && !strcmp(p.board, "lab-x"));
+    /* size and sha256 are optional for a url: the signature and the image's own hash still bind it */
+    CHECK(chain_order_parse("src=url url=https://h/p.bin version=1\n", &o, why, sizeof(why)));
+    CHECK(o.size == 0 && !o.has_sha && !chain_order_same(&o, &p));
+}
+
+static void refusals(void)
+{
+    chain_order_t o;
+    char why[160];
+    const char *bad[] = {
+        "", "url=https://h/p.bin", "src=url", "src=ftp url=x", "src=url url=https://h size=0 version=1",
+        "src=url url=https://h size=4294967296 version=1", "src=url url=https://h sha256=abc version=1",
+        "src=url url=https://h sha256=" SHA "0 version=1", "src=url url=https://h colour=red version=1",
+        "src=url url=https://h chunk=4096 version=1", "src=url url", "src=url version=0123456789012345678901234567890123 url=https://h",
+        "src=url url=https://h/p.bin", "src=url url=https://h version=1 board=0123456789012345678901234567890123",
+    };
+    for (size_t i = 0; i < sizeof(bad) / sizeof(bad[0]); i++) {
+        CHECK(!chain_order_parse(bad[i], &o, why, sizeof(why)));
+        CHECK(why[0] != '\0');
+    }
+    char big[CHAIN_TEXT_MAX + 8];
+    memset(big, 'a', sizeof(big) - 1);
+    big[sizeof(big) - 1] = '\0';
+    memcpy(big, "src=url url=", 12);
+    CHECK(!chain_order_parse(big, &o, why, sizeof(why)));
+}
+
+static void topic(void)
+{
+    chain_order_t o;
+    char why[160];
+    bool ok = chain_order_parse("src=topic size=10000 sha256=" SHA " chunk=4096 version=1", &o, why, sizeof(why));
+#if CHAIN_HAS_TOPIC
+    CHECK(ok && o.src == CHAIN_SRC_TOPIC && chain_order_chunks(&o) == 3);
+    char t[64];
+    CHECK(chain_chunk_topic("lab-x", 2, t, sizeof(t)) && !strcmp(t, "disp/lab-x/dn/fw/2"));
+    CHECK(!chain_order_parse("src=topic size=10000 chunk=4096 version=1", &o, why, sizeof(why)));
+    CHECK(!chain_order_parse("src=topic size=10000 sha256=" SHA " chunk=100 version=1", &o, why, sizeof(why)));
+    CHECK(!chain_order_parse("src=topic size=1 sha256=" SHA " chunk=4096 version=1 url=https://h", &o, why, sizeof(why)));
+#else
+    CHECK(!ok && strstr(why, "release build"));   /* @req OTA-13 */
+#endif
+}
+
+int main(void)
+{
+    url_round_trip();
+    refusals();
+    topic();
+    printf("test_chainload (%s): %s\n", CHAIN_HAS_TOPIC ? "dev" : "release", fails ? "FAIL" : "ok");
+    return fails != 0;
+}

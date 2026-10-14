@@ -809,6 +809,9 @@ def test_the_flash_a_board_has_decides_its_image():
     check("an assumed flash says it was assumed", notes["unknown"]["flashSource"] == "assumed" and "not stated" in notes["unknown"]["flashNote"], notes)
     check("a larger flash than the image's says the rest is unused", "8 MB" in notes["eight"]["flashNote"] and "unused" in notes["eight"]["flashNote"], notes)
     check("a flash the image fits says nothing", "flashNote" not in notes["sixteen"], notes)
+    chained = dict(builds[2], parts=part + [{"path": "firmware/x/chainload.bin", "offset": 0x2C0000}])
+    moved = mksite.flash_fields({"mcu": {"chip": "ESP32-S3", "flash_mb": 4}}, chained).get("flashNote", "")
+    check("a chain-loading image says an installed board moves its layout once (OTA-11)", "moves it, once" in moved, moved)
     with tempfile.TemporaryDirectory() as scratch:
         entry, _ = mksite.install_entry({"id": "x", "name": "X", "experimental": True, "mcu": {"chip": "ESP32-P4", "flash_mb": 16},
                                          "panel": {"interface": "spi", "controller": "ST7789", "width": 1, "height": 1, "unverified": True,

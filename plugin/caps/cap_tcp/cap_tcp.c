@@ -44,6 +44,7 @@
 #ifdef CAP_TCP_LINK_OPENETH
 #include "esp_eth.h"
 #include "esp_eth_mac_openeth.h"
+#include "esp_system.h"
 #endif
 
 static const char *TAG = "cap.tcp";
@@ -86,6 +87,14 @@ static bool s_link;
 #endif
 
 #ifdef CAP_TCP_LINK_OPENETH
+/* QEMU does not reset open_eth on a software CPU reset: a running MAC DMAs packets into the next image's RAM. @req OTA-11 */
+static esp_eth_mac_t *s_mac;
+
+static void link_quiet(void)
+{
+    s_mac->stop(s_mac);
+}
+
 /* The emulator's link. QEMU's PHY negotiates instantly and openeth carries no
  * eFuse MAC of its own, which are the two places a copy of the usual Ethernet
  * bring-up goes wrong. */
@@ -101,7 +110,7 @@ static esp_err_t link_start(void)
     phy_cfg.autonego_timeout_ms = 100;
     phy_cfg.reset_gpio_num = -1;
 
-    esp_eth_mac_t *mac = esp_eth_mac_new_openeth(&mac_cfg);
+    esp_eth_mac_t *mac = s_mac = esp_eth_mac_new_openeth(&mac_cfg);
     /* Generic, not dp83848: ESP-IDF 6.0 moved the vendor PHY drivers to the
      * Component Registry. PLUG_LINK=openeth is off by default, so naming one
      * here broke only sets built WITH it - a compile error, not a link error -
@@ -124,6 +133,7 @@ static esp_err_t link_start(void)
     if (err != ESP_OK) {
         return err;
     }
+    esp_register_shutdown_handler(link_quiet);
     return esp_eth_start(eth);
 }
 #endif

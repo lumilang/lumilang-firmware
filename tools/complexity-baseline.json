@@ -194,11 +194,11 @@
   ],
   "panel/main/main.c::app_main": [
    10,
-   157
+   151
   ],
   "panel/main/main.c::lvgl_task": [
    19,
-   197
+   196
   ],
   "panel/main/panel_display.c::panel_display_start": [
    16,
@@ -541,8 +541,8 @@
    123
   ],
   "tools/otaflash.py::main": [
-   77,
-   417
+   69,
+   399
   ],
   "tools/otaflash.py::set_verdict": [
    20,
@@ -625,6 +625,6 @@
   "ccn": 15,
   "length": 100
  },
- "measured": 17065,
+ "measured": 17187,
  "why": "Today's complexity, so that tomorrow's may not be worse. See tools/complexcheck.py. These numbers may only go down."
 }

@@ -53,6 +53,17 @@
  * `why` holds a sentence for the operator; on success it is cleared. */
 bool store_url_ok(const char *url, char *why, size_t whyn);
 
+/* The dev firmware site (tools/mksite.py SLUG; panel_ota.c's DEFAULT_MANIFEST lives under it). */
+#ifdef PANEL_STORE_ORIGIN_OVERRIDE
+#define PANEL_FW_ORIGIN PANEL_STORE_ORIGIN_OVERRIDE
+#else
+#define PANEL_FW_ORIGIN "https://OWNER.github.io/lumilang/cvsfl/"
+#endif
+
+/* May a chain loader fetch an image from `url`? store_url_ok()'s rules, under
+ * the store's origin or the firmware site's. @req OTA-13 */
+bool store_fw_url_ok(const char *url, char *why, size_t whyn);
+
 /* The set identifier out of an app version string.
  *
  * PLG-5 puts it there: the version is "<base>+<setid>", and since OTA-5
@@ -105,6 +116,12 @@ bool store_app_ok(const char *manifest_app, const char *running_app);
  * existed, and refusing those would stop the fleet updating at all.
  */
 bool store_target_ok(const char *manifest_target, const char *running_target);
+
+/* May a manifest naming `manifest_table` (and `manifest_target`) feed a board whose partition
+ * table is `running_table` (NULL: a table without a loader slot)? Strict, unlike the two above: a
+ * chain-load board takes only a manifest naming its table and a chip, since the chip's own manifest
+ * holds an image for another flash layout; any other board takes only a manifest naming no table. @req OTA-11 */
+bool store_table_ok(const char *manifest_table, const char *manifest_target, const char *running_table);
 
 /* Is `candidate`'s base (the dotted numbers before '+') lower than `running`'s?
  * False when either has no numeric base: an unordered pair is not a replay. */

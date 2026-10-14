@@ -2,6 +2,7 @@
  * @req PLG-5
  * @req OTA-5
  * @req OTA-2
+ * @req OTA-13
  *
  * What a panel will and will not follow.
  *
@@ -175,6 +176,16 @@ static void targets(void)
        "nothing to compare against is not a reason to refuse");
 }
 
+static void tables(void)
+{
+    ok(store_table_ok(NULL, NULL, NULL), "a board without a loader slot takes the chip's manifest");
+    ok(!store_table_ok(NULL, "esp32s3", "chain-4mb"),
+       "a chain-load board refuses the chip's manifest: its image is for another flash layout");
+    ok(!store_table_ok("chain-4mb", NULL, "chain-4mb"), "and one naming its table but no chip");
+    ok(store_table_ok("chain-4mb", "esp32c3", "chain-4mb"), "and takes one naming both");
+    ok(!store_table_ok("chain-4mb", "esp32c3", NULL), "a board without a loader slot refuses a chain-load manifest");
+}
+
 static void versions(void)
 {
     ok(store_version_older("0.1.1+aa.bb", "0.1.2+aa.bb"), "a lower patch is older");
@@ -205,13 +216,27 @@ static void keys(void)
        "a manifest naming no keys is url, as before");
 }
 
+/* Where a chain loader may fetch an image from. @req OTA-13 */
+static void fw_urls(void)
+{
+    char why[256];
+    ok(store_fw_url_ok(PANEL_FW_ORIGIN "firmware/panel-esp32c3.bin", why, sizeof(why)) && !why[0], "fw: the firmware site");
+    ok(store_fw_url_ok(PANEL_STORE_ORIGIN "c/abc/panel.bin", why, sizeof(why)), "fw: the store");
+    ok(!store_fw_url_ok("https://evil.example/panel.bin", why, sizeof(why)) && why[0], "fw: elsewhere refused, with a reason");
+    ok(!store_fw_url_ok("http://OWNER.github.io/lumilang/cvsfl/x.bin", why, sizeof(why)), "fw: plaintext refused");
+    ok(!store_fw_url_ok(PANEL_FW_ORIGIN "../../x.bin", why, sizeof(why)), "fw: .. refused");
+    ok(!store_fw_url_ok("", why, sizeof(why)), "fw: empty refused");
+}
+
 int main(void)
 {
+    fw_urls();
     urls();
     sets();
     builds();
     apps();
     targets();
+    tables();
     versions();
     keys();
     printf("panel store urls: %d checks, %d failures\n", checks, fails);
