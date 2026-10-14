@@ -152,16 +152,16 @@ async function installJudged(P, kept) {
 }
 
 // A page whose serial port is a QEMU probe, booted, with Identify pressed and the port attached.
-async function qemuPage(qemu, env, api, html) {
+async function qemuPage(qemu, environment, api, html) {
   let probe = null;
-  const P = loadPage({html, makeSim: clock => (probe = new QemuProbe(clock, qemu)), env, service: forward(api)});
-  await P.ready;
-  if (!(await pumpUntil(P, () => P.$('fpChoice').innerHTML.includes('id="fpIdentify"'), 60000))) throw new Error('Identify never offered');
-  if (!(await pumpUntil(P, () => probe.emitted.some(line => line.includes('"t":"state"')), 300000))) throw new Error('the QEMU probe never booted');
-  P.click('fpIdentify');
-  await pumpUntil(P, () => false, 2000);
-  await P.attach();
-  return P;
+  const harnessPage = loadPage({html, makeSim: clock => (probe = new QemuProbe(clock, qemu)), env: environment, service: forward(api)});
+  await harnessPage.ready;
+  if (!(await pumpUntil(harnessPage, () => harnessPage.$('fpChoice').innerHTML.includes('id="fpIdentify"'), 60000))) throw new Error('Identify never offered');
+  if (!(await pumpUntil(harnessPage, () => probe.emitted.some(line => line.includes('"t":"state"')), 300000))) throw new Error('the QEMU probe never booted');
+  harnessPage.click('fpIdentify');
+  await pumpUntil(harnessPage, () => false, 2000);
+  await harnessPage.attach();
+  return harnessPage;
 }
 
 // One turn of the loop: the question answered, or the shown candidate declined or installed and judged; false when
@@ -189,24 +189,24 @@ async function turnOnce(P, run) {
 // probe (QEMU, or the harness's for `fp`); a lamp question is answered dark (`lit` lit); a confirm step for `board`, or
 // every one without `board`, is installed and judged by `verdicts` in turn (then kept); any other is declined. Kept
 // nowhere: the picker, when `board` is given. Stops on the proof stage.
-async function identify({fp, board, library, decline, api, qemu, page: published, verdicts = [], lit = false, turns = 80}) {
-  const P = await identifyPage({fp, library, api, qemu, published});
+async function identify({fp: fingerprint, board, library, decline, api, qemu, page: published, verdicts = [], lit = false, turns = 80}) {
+  const harnessPage = await identifyPage({fingerprint, library, api, qemu, published});
   const run = {offered: [], log: [], left: verdicts.slice(), accepted: false, board, decline, lit, wait: qemu ? 900000 : 120000};
   try {
-    for (let turn = 0; turn < turns && !run.accepted && (await turnOnce(P, run)); turn++);
-    if (!run.accepted && board) { P.click('fpPicker'); pickFromList(P, board); await P.clock.advance(10); await fpFinish(P); await settle(P); }
-  } finally { if (P.sim.kill) P.sim.kill(); }
+    for (let turn = 0; turn < turns && !run.accepted && (await turnOnce(harnessPage, run)); turn++);
+    if (!run.accepted && board) { harnessPage.click('fpPicker'); pickFromList(harnessPage, board); await harnessPage.clock.advance(10); await fpFinish(harnessPage); await settle(harnessPage); }
+  } finally { if (harnessPage.sim.kill) harnessPage.sim.kill(); }
   const {offered, log, accepted} = run;
-  page = P;
-  return {requests: said(P), offered, accepted, log, steps: answeredSteps(), records: recordKinds(P.sim.emitted), proof: proofLine(P),
-          session: JSON.parse(P.store.get('df.identify') || '[]')[0] || null, scanAsked: P.$('fpProof').innerHTML.includes('Scan this code')};
+  page = harnessPage;
+  return {requests: said(harnessPage), offered, accepted, log, steps: answeredSteps(), records: recordKinds(harnessPage.sim.emitted), proof: proofLine(harnessPage),
+          session: JSON.parse(harnessPage.store.get('df.identify') || '[]')[0] || null, scanAsked: harnessPage.$('fpProof').innerHTML.includes('Scan this code')};
 }
 
 // The page against the local service or `api`, its probe QEMU's or the harness's answering `fp`.
-async function identifyPage({fp, library, api, qemu, published}) {
-  const base = api || S.public, env = Object.assign({DF_SETUP_API: api ? 'https://fleet-api.example' : base}, library ? {BFP_LIBRARY: library} : {});
+async function identifyPage({fingerprint, library, api, qemu, published}) {
+  const base = api || S.public, environment = Object.assign({DF_SETUP_API: api ? 'https://fleet-api.example' : base}, library ? {BFP_LIBRARY: library} : {});
   const html = published ? fs.readFileSync(published, 'utf8') : undefined;   // a published page's own bytes, else one built here
-  return qemu ? qemuPage(qemu, env, base, html) : fpSession({fp: simFp(fp), identify: true, svc: forward(base), wait: 60000, env, steps: probeSteps(), page: {html}});
+  return qemu ? qemuPage(qemu, environment, base, html) : fpSession({fp: simFp(fingerprint), identify: true, svc: forward(base), wait: 60000, env: environment, steps: probeSteps(), page: {html}});
 }
 
 // Each candidates answer the service gave: its status, candidate, lines served and the step it named.
