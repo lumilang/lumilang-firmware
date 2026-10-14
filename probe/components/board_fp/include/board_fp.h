@@ -70,11 +70,6 @@ typedef struct {
 /* @req HW-12. Twinned in the board-fingerprint package: change both and vectors/external_pull.json. */
 board_fingerprint_ohms_t board_fingerprint_external_pull_ohms(int millivolts, int top_millivolts, bool pulled_up);
 
-/* Hazard: this pull held across a reset sets a strap against its boot level; a chip without a table refuses all. */
-bool board_fingerprint_pull_hazard(bfp_chip_t chip, int gpio, bool pull_down);
-/* The same for an open-drain bus line held under the pull-up; -1 is no line. */
-bool board_fingerprint_bus_pull_up_hazard(bfp_chip_t chip, int gpio);
-
 typedef struct {
     int  digital_up, digital_dn;   /* the level under each pull; -1 not read */
     int  mv_up, mv_dn;             /* ADC under each pull; -1 no channel or no reading */
@@ -94,9 +89,8 @@ typedef struct {
 
 /* Measures one pin through `hal` (pull-up, ADC, pull-down, ADC, release) and returns its class:
  * 'F' free 'H' held_high 'L' held_low 'A' analog 'X' active 'U' unstable, 'N' no reading.
- * A pull board_fingerprint_pull_hazard() refuses is not applied: that half reads -1 and the pin 'N'.
  * Exactly the probe's probe_pin_observe_ex() verdicts, because that function calls this. */
-char bfp_observe(const bfp_hal_t *hal, bfp_chip_t chip, int gpio, bfp_reading_t *out);   // namecheck: ok the component's existing prefix
+char bfp_observe(const bfp_hal_t *hal, int gpio, bfp_reading_t *out);   // namecheck: ok the component's existing prefix
 
 /* ---- the record ------------------------------------------------------- */
 

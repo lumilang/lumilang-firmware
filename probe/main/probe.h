@@ -168,8 +168,6 @@ typedef struct {
 void probe_i2c_scan(int sda_gpio, int scl_gpio, const probe_i2c_scan_options_t *options, probe_i2c_found_t *found);
 /* `i2cscan <sda> <scl> [touch=1] [int=G]`, refusals as an err. */
 void probe_i2c_scan_command(char *words);
-/* Whether a scan's pull-up on these lines would set a strap against its boot level; -1 is no interrupt line. */
-bool probe_i2c_pull_up_refused(int sda_gpio, int scl_gpio, int interrupt_gpio);
 
 struct probe_candidate_s;
 
@@ -285,8 +283,7 @@ bool probe_panel_is_up(void);
 /* What a pin is actually doing right now, measured rather than declared:
  * "free" (follows an internal pull both ways), "held_high", "held_low",
  * "analog" (parked at mid-rail by a divider - reads as a logic level and is
- * not one), "unstable", "reserved", "unusable" or "strap" (read under its one
- * safe pull only). mv is -1 with no ADC. */
+ * not one), "unstable", "reserved" or "unusable". mv is -1 with no ADC. */
 /* Everything one observation produces, not just the word it is filed under.
  *
  * The classification is lossy on purpose - the probe has to act on something -
@@ -327,11 +324,6 @@ void probe_pins_observe_all(void);
  * run can be scored against a netlist. Drives nothing: internal pulls only.
  * @req HW-12 */
 void probe_pins_characterise(int only_gpio, const struct probe_board_s *board);
-/* Why an internal pull must not be left on this pin in this direction, or
- * NULL when it is safe. Straps only - a pull left on one across a reset
- * changes the next boot rather than the current measurement. @req HW-12 */
-const char *pinchar_pull_hazard(int gpio, bool pull_down);
-
 /* Time every usable pin charging through an internal pull and then decaying
  * through nothing, and log the raw counts beside what the inventory already
  * concluded about that pin. Collects; it decides nothing and nothing reads it.

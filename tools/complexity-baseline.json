@@ -453,8 +453,8 @@
    55
   ],
   "probe/main/pinchar.c::probe_pins_characterise": [
-   50,
-   237
+   33,
+   212
   ],
   "probe/test/host/simop.c::honest": [
    111,
@@ -625,6 +625,6 @@
   "ccn": 15,
   "length": 100
  },
- "measured": 17040,
+ "measured": 17065,
  "why": "Today's complexity, so that tomorrow's may not be worse. See tools/complexcheck.py. These numbers may only go down."
 }

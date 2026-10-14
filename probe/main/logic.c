@@ -273,7 +273,7 @@ bool pl_measured_loaded(const char *state)
     if (!state) {
         return false;
     }
-    return strcmp(state, "free") != 0 && strcmp(state, "reserved") != 0 && strcmp(state, "strap") != 0;
+    return strcmp(state, "free") != 0 && strcmp(state, "reserved") != 0;
 }
 
 /* @req HW-7 */

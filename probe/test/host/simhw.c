@@ -949,19 +949,6 @@ esp_err_t esp_lcd_touch_get_data(esp_lcd_touch_handle_t t,
 
 /* pinchar.c times pins on the CPU cycle counter, so it is replaced here and says so in every transcript. */
 #include "probe.h"
-#include "bfp_esp.h"
-
-bfp_chip_t bfp_esp_chip(void)   // namecheck: ok board_fp's declared name
-{
-    return T.chip == PL_CHIP_ESP32 ? BFP_ESP32 : T.chip == PL_CHIP_P4 ? BFP_ESP32P4
-         : T.chip == PL_CHIP_C3 ? BFP_ESP32C3 : BFP_ESP32S3;
-}
-
-/* The firmware's rule, so a host run refuses the pulls a board would. */
-const char *pinchar_pull_hazard(int gpio, bool pull_down)
-{
-    return board_fingerprint_pull_hazard(bfp_esp_chip(), gpio, pull_down) ? "a boot strap" : NULL;
-}
 
 void probe_pins_characterise(int only_gpio, const probe_board_t *board)
 {

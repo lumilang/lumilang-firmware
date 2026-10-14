@@ -107,13 +107,6 @@ bool probe_pin_is_dangerous(int gpio)
     return gpio == 43 || gpio == 44;
 }
 
-bool probe_i2c_pull_up_refused(int sda_gpio, int scl_gpio, int interrupt_gpio)
-{
-    bfp_chip_t chip = bfp_esp_chip();
-    return board_fingerprint_bus_pull_up_hazard(chip, sda_gpio) || board_fingerprint_bus_pull_up_hazard(chip, scl_gpio)
-           || board_fingerprint_bus_pull_up_hazard(chip, interrupt_gpio);
-}
-
 /* i2cscan.c's scan on a synthetic bus: a pair whose numbers sum to a multiple of 3 answers at 0x38 and 0x5D. */
 void probe_i2c_scan(int sda_gpio, int scl_gpio, const probe_i2c_scan_options_t *options, probe_i2c_found_t *found)
 {

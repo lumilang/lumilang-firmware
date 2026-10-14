@@ -27,8 +27,7 @@ static unsigned long long s_driven;   /* never pulled while they are the pins un
 
 static bool watched(int gpio)
 {
-    return gpio > 0 && !(s_driven >> gpio & 1ULL) && !probe_pin_is_dangerous(gpio)
-           && !pinchar_pull_hazard(gpio, true) && !pinchar_pull_hazard(gpio, false);
+    return gpio > 0 && !(s_driven >> gpio & 1ULL) && !probe_pin_is_dangerous(gpio);
 }
 
 static void pull_all(bool up)
@@ -79,7 +78,7 @@ static int candidates(int *pins, int *levels)
     for (int gpio = 1; gpio < 49; gpio++) {
         int millivolts = -1;
         probe_pin_reading_t raw;
-        if (!watched(gpio) || (s_base[gpio].up == 1 && s_base[gpio].down == 1)) {
+        if (!watched(gpio) || pl_pin_boot_strap(probe_chip_kind(), gpio) || (s_base[gpio].up == 1 && s_base[gpio].down == 1)) {
             continue;
         }
         pl_bl_tier_t tier = pl_backlight_tier(probe_pin_observe_ex(gpio, &millivolts, &raw), millivolts, raw.mv_up);

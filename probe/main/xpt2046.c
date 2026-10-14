@@ -73,9 +73,6 @@ static const char *drive_refused(int gpio)
     if (why || display_pin(gpio)) {
         return why ? why : "a pin of the display bus";
     }
-    if (pinchar_pull_hazard(gpio, false)) {
-        return "a boot strap the pull-up would set against its boot level";
-    }
     gpio_config_t input = {.pin_bit_mask = 1ULL << gpio, .mode = GPIO_MODE_INPUT, .pull_up_en = GPIO_PULLUP_ENABLE};
     gpio_config(&input);
     esp_rom_delay_us(1000);
@@ -128,7 +125,7 @@ static void output_high(int gpio)
 
 static void input(int gpio)
 {
-    bool pull = !pin_read_only(probe_chip_kind(), gpio) && !pinchar_pull_hazard(gpio, false);   /* @req HW-12 */
+    bool pull = !pin_read_only(probe_chip_kind(), gpio);
     gpio_config_t config = {.pin_bit_mask = 1ULL << gpio, .mode = GPIO_MODE_INPUT,
                             .pull_up_en = pull ? GPIO_PULLUP_ENABLE : GPIO_PULLUP_DISABLE};
     gpio_config(&config);

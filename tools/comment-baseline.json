@@ -1538,55 +1538,55 @@
   },
   "panel/main/panel_display.c::148fbfcffe": {
    "file": "panel/main/panel_display.c",
-   "line": 493,
+   "line": 496,
    "lines": 34,
    "words": 357
   },
   "panel/main/panel_display.c::3500d2d09a": {
    "file": "panel/main/panel_display.c",
-   "line": 253,
+   "line": 256,
    "lines": 15,
    "words": 164
   },
   "panel/main/panel_display.c::5106a7f2a2": {
    "file": "panel/main/panel_display.c",
-   "line": 1488,
+   "line": 1494,
    "lines": 9,
    "words": 109
   },
   "panel/main/panel_display.c::703a7de1d9": {
    "file": "panel/main/panel_display.c",
-   "line": 1533,
+   "line": 1539,
    "lines": 35,
    "words": 354
   },
   "panel/main/panel_display.c::96c7c45a4b": {
    "file": "panel/main/panel_display.c",
-   "line": 1844,
+   "line": 1883,
    "lines": 14,
    "words": 167
   },
   "panel/main/panel_display.c::a9b37e6e1c": {
    "file": "panel/main/panel_display.c",
-   "line": 1092,
+   "line": 1095,
    "lines": 28,
    "words": 308
   },
   "panel/main/panel_display.c::e7c9266ff6": {
    "file": "panel/main/panel_display.c",
-   "line": 751,
+   "line": 754,
    "lines": 52,
    "words": 586
   },
   "panel/main/panel_display.c::ee30f792ed": {
    "file": "panel/main/panel_display.c",
-   "line": 1062,
+   "line": 1065,
    "lines": 21,
    "words": 239
   },
   "panel/main/panel_display.c::feb7f5a93b": {
    "file": "panel/main/panel_display.c",
-   "line": 188,
+   "line": 191,
    "lines": 29,
    "words": 294
   },
@@ -5160,57 +5160,57 @@
    "lines": 15,
    "words": 186
   },
-  "probe/main/pinchar.c::19fc08309b": {
-   "file": "probe/main/pinchar.c",
-   "line": 1,
-   "lines": 58,
-   "words": 581
-  },
   "probe/main/pinchar.c::5b52826d1c": {
    "file": "probe/main/pinchar.c",
-   "line": 95,
+   "line": 93,
    "lines": 19,
    "words": 204
   },
   "probe/main/pinchar.c::6b8e7ed48a": {
    "file": "probe/main/pinchar.c",
-   "line": 1082,
+   "line": 1052,
    "lines": 26,
    "words": 267
   },
   "probe/main/pinchar.c::7f5aad8530": {
    "file": "probe/main/pinchar.c",
-   "line": 860,
+   "line": 843,
    "lines": 14,
    "words": 124
   },
   "probe/main/pinchar.c::8acfd384a6": {
    "file": "probe/main/pinchar.c",
-   "line": 1182,
+   "line": 1140,
    "lines": 9,
    "words": 108
   },
   "probe/main/pinchar.c::8d53c6a0b6": {
    "file": "probe/main/pinchar.c",
-   "line": 254,
+   "line": 242,
    "lines": 14,
    "words": 130
   },
+  "probe/main/pinchar.c::af2ed8fc1f": {
+   "file": "probe/main/pinchar.c",
+   "line": 1,
+   "lines": 56,
+   "words": 571
+  },
   "probe/main/pinchar.c::b6f5045ce0": {
    "file": "probe/main/pinchar.c",
-   "line": 1071,
+   "line": 1041,
    "lines": 11,
    "words": 115
   },
   "probe/main/pinchar.c::da98622eb5": {
    "file": "probe/main/pinchar.c",
-   "line": 792,
+   "line": 775,
    "lines": 20,
    "words": 222
   },
   "probe/main/pins.c::3b576fec84": {
    "file": "probe/main/pins.c",
-   "line": 210,
+   "line": 205,
    "lines": 21,
    "words": 217
   },
@@ -5222,19 +5222,19 @@
   },
   "probe/main/pins.c::b245b38b11": {
    "file": "probe/main/pins.c",
-   "line": 368,
+   "line": 363,
    "lines": 23,
    "words": 256
   },
   "probe/main/pins.c::b64d557c04": {
    "file": "probe/main/pins.c",
-   "line": 189,
+   "line": 184,
    "lines": 14,
    "words": 132
   },
   "probe/main/pins.c::cf2df3ea19": {
    "file": "probe/main/pins.c",
-   "line": 482,
+   "line": 477,
    "lines": 16,
    "words": 200
   },
@@ -5252,7 +5252,7 @@
   },
   "probe/main/probe.h::0d388cca08": {
    "file": "probe/main/probe.h",
-   "line": 409,
+   "line": 403,
    "lines": 9,
    "words": 125
   },
@@ -5264,7 +5264,7 @@
   },
   "probe/main/probe.h::d58b21b77c": {
    "file": "probe/main/probe.h",
-   "line": 288,
+   "line": 287,
    "lines": 11,
    "words": 132
   },
@@ -5372,13 +5372,13 @@
   },
   "tools/mksite.py::534aed8782": {
    "file": "tools/mksite.py",
-   "line": 1921,
+   "line": 1951,
    "lines": 17,
    "words": 171
   },
   "tools/mksite.py::b187f73e28": {
    "file": "tools/mksite.py",
-   "line": 1323,
+   "line": 1353,
    "lines": 22,
    "words": 207
   },
@@ -5474,6 +5474,6 @@
   }
  },
  "gate_words": 100,
- "measured": 5081,
+ "measured": 5078,
  "why": "Today's over-long comments, so that tomorrow's may not add more. See tools/commentcheck.py. These may only go down."
 }

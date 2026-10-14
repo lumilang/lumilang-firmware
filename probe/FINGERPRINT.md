@@ -220,9 +220,8 @@ GPIO, every GPIO of the chip's universe that exists on the package.
   `0`/`1`, `-` when not read.
 - `mv_up`, `mv_dn`, `mv_both`: millivolts under the pull-up, the pull-down and both pulls, through the one read
   path: channel configured, the pull put back, a 0.5 ms settle, 16 conversions averaged, calibrated where the part
-  allows. Only on pins with an ADC channel that returned a reading; `-` for a missing one. A pull against a strap's
-  boot level (HW-12's per-chip table, `board_fingerprint_pull_hazard()`) is never applied: that half is `-`, the
-  class `N`, and `mv_both` is `-` on every strap. `spread`: the largest disagreement in
+  allows. Only on pins with an ADC channel that returned a reading; `-` for a missing one. A strap is read like any
+  pin: each chip latches straps only at a reset that clears every pull first (HW-12). `spread`: the largest disagreement in
   mV between two repeats of the same point.
 
 `adc` (with `pins`): `path` the read path's version (1), `scheme` each unit's calibration (`curve_fitting`,
@@ -255,7 +254,7 @@ sweep, `null` when none rose. The CPU clock (`cpu_mhz`) and `temp_dc` are the re
 
 `pins`: space-separated entries, ascending GPIO, every pin the sweep measured:
 
-- a pin the sweep declined (a strap hazard): `<gpio>=dnn`, nothing else;
+- a pin the sweep declined: `<gpio>=dnn`, nothing else (the probe no longer declines one; older records carry it);
 - any other: `<gpio>=<pull><fall><rise><idle>:<rpu>,<fpd>,<rf>,<ff>,<er>,<ef>,<sp>[!]`.
 
 | part | meaning |

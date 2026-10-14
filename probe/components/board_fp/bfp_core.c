@@ -123,36 +123,6 @@ int board_fingerprint_rail_checked(int millivolts)
 }
 
 /* @req HW-12 */
-bool board_fingerprint_pull_hazard(bfp_chip_t chip, int gpio, bool pull_down)
-{
-    /* Each strap's level for a normal flash boot; -1 floats at reset, so either pull changes it. */
-    static const struct {
-        bfp_chip_t chip;
-        int8_t     gpio, boot_level;
-    } straps[] = {
-        {BFP_ESP32, 0, 1}, {BFP_ESP32, 2, 0}, {BFP_ESP32, 5, 1}, {BFP_ESP32, 12, 0}, {BFP_ESP32, 15, 1},
-        {BFP_ESP32S2, 0, 1}, {BFP_ESP32S2, 45, 0}, {BFP_ESP32S2, 46, 0},
-        {BFP_ESP32S3, 0, 1}, {BFP_ESP32S3, 3, -1}, {BFP_ESP32S3, 45, 0}, {BFP_ESP32S3, 46, 0},
-        {BFP_ESP32C3, 2, 1}, {BFP_ESP32C3, 8, 1}, {BFP_ESP32C3, 9, 1},
-        {BFP_ESP32P4, 34, -1}, {BFP_ESP32P4, 35, 1}, {BFP_ESP32P4, 36, -1}, {BFP_ESP32P4, 37, -1}, {BFP_ESP32P4, 38, -1},
-    };
-    bool chip_known = false;
-    for (size_t row = 0; row < sizeof straps / sizeof straps[0]; row++) {
-        chip_known = chip_known || straps[row].chip == chip;
-        if (straps[row].chip == chip && straps[row].gpio == gpio) {
-            return straps[row].boot_level < 0 || straps[row].boot_level == (pull_down ? 1 : 0);
-        }
-    }
-    return !chip_known;
-}
-
-/* @req HW-12. The S3 latches straps only at Chip Reset, which resets every pull first (TRM v1.8 7.1.3, 8.1). */
-bool board_fingerprint_bus_pull_up_hazard(bfp_chip_t chip, int gpio)
-{
-    return gpio >= 0 && chip != BFP_ESP32S3 && board_fingerprint_pull_hazard(chip, gpio, false);
-}
-
-/* @req HW-12 */
 board_fingerprint_ohms_t board_fingerprint_external_pull_ohms(int millivolts, int top_millivolts, bool pulled_up)
 {
     board_fingerprint_ohms_t none = {-1, -1, -1};
@@ -169,17 +139,15 @@ board_fingerprint_ohms_t board_fingerprint_external_pull_ohms(int millivolts, in
     };
 }
 
-char bfp_observe(const bfp_hal_t *hal, bfp_chip_t chip, int gpio, bfp_reading_t *out)   // namecheck: ok the component's existing prefix
+char bfp_observe(const bfp_hal_t *hal, int gpio, bfp_reading_t *out)   // namecheck: ok the component's existing prefix
 {
     /* Both pulls, not one: a 10k bus pull-up and a divider overlap under one pull, and a
      * divider is tied to both rails so neither internal pull can win against it. */
     bool moved = false;
-    bool up_safe = !board_fingerprint_pull_hazard(chip, gpio, false);
-    bool down_safe = !board_fingerprint_pull_hazard(chip, gpio, true);
-    int level_up = up_safe ? hal->read_pull(hal->ctx, gpio, true, &moved) : -1;
-    int millivolts_up = up_safe ? hal->read_millivolts(hal->ctx, gpio, true, false) : -1;
-    int level_down = down_safe ? hal->read_pull(hal->ctx, gpio, false, &moved) : -1;
-    int millivolts_down = down_safe ? hal->read_millivolts(hal->ctx, gpio, false, true) : -1;
+    int level_up = hal->read_pull(hal->ctx, gpio, true, &moved);
+    int millivolts_up = hal->read_millivolts(hal->ctx, gpio, true, false);
+    int level_down = hal->read_pull(hal->ctx, gpio, false, &moved);
+    int millivolts_down = hal->read_millivolts(hal->ctx, gpio, false, true);
     hal->release(hal->ctx, gpio);
     if (out) {
         *out = (bfp_reading_t) {.digital_up = level_up, .digital_dn = level_down, .mv_up = millivolts_up,
@@ -222,17 +190,11 @@ static int16_t millivolts16(int millivolts)
     return (int16_t) (millivolts < 0 ? -1 : millivolts > INT16_MAX ? INT16_MAX : millivolts);
 }
 
-/* Hazard: both pulls on a strap put it mid-rail if a reset lands, so either direction's hazard skips them. */
-static void read_operating_points(const bfp_record_t *record, const bfp_hal_t *hal, int gpio, const bfp_reading_t *reading,
-                                  bfp_pin_t *pin)
+static void read_operating_points(const bfp_hal_t *hal, int gpio, const bfp_reading_t *reading, bfp_pin_t *pin)
 {
-    bool up_safe = !board_fingerprint_pull_hazard(record->chip, gpio, false);
-    bool down_safe = !board_fingerprint_pull_hazard(record->chip, gpio, true);
-    bool both_safe = up_safe && down_safe;
-    int first[3] = {reading->mv_up, reading->mv_dn, both_safe ? hal->read_millivolts(hal->ctx, gpio, true, true) : -1};
-    int again[3] = {up_safe ? hal->read_millivolts(hal->ctx, gpio, true, false) : -1,
-                    down_safe ? hal->read_millivolts(hal->ctx, gpio, false, true) : -1,
-                    both_safe ? hal->read_millivolts(hal->ctx, gpio, true, true) : -1};
+    int first[3] = {reading->mv_up, reading->mv_dn, hal->read_millivolts(hal->ctx, gpio, true, true)};
+    int again[3] = {hal->read_millivolts(hal->ctx, gpio, true, false), hal->read_millivolts(hal->ctx, gpio, false, true),
+                    hal->read_millivolts(hal->ctx, gpio, true, true)};
     hal->release(hal->ctx, gpio);
     int spread = -1;
     for (int point = 0; point < 3; point++) {
@@ -285,11 +247,11 @@ void bfp_collect_pins(bfp_record_t *r, const bfp_hal_t *hal, uint64_t owned, boo
             p->cls = 'B';
         } else {
             bfp_reading_t rd;
-            p->cls = bfp_observe(hal, r->chip, g, &rd);
+            p->cls = bfp_observe(hal, g, &rd);
             p->up = (int8_t) (rd.digital_up < 0 ? -1 : rd.digital_up);
             p->dn = (int8_t) (rd.digital_dn < 0 ? -1 : rd.digital_dn);
             if (rd.mv_up >= 0 || rd.mv_dn >= 0) {
-                read_operating_points(r, hal, g, &rd, p);
+                read_operating_points(hal, g, &rd, p);
             }
         }
     }

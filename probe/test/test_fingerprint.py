@@ -10,6 +10,7 @@
 3. probe/test/fp_runs/*.log: fp lines captured from booted images (QEMU), each validated, none
    carrying the board's MAC, and the rescans of one boot within distance 0.15 of each other
    (the package's §2.1 distance; without the package, identical pins).
+4. No pad hold anywhere the probe compiles: a held pull is the one way one could reach a strap latch (HW-12).
 
 Records are validated against probe/FINGERPRINT.md §1 by `validate()` below and, with
 $BOARD_FINGERPRINT_PY set to the package's python/ directory, by its own parse_record.
@@ -345,8 +346,35 @@ def reencoded(fails):
     return [("fingerprint_reencode", json.dumps(fingerprint_reencode.reencode_record(sample)))]
 
 
+# What would carry a pad's pull across a reset; the straps are safe to pull only while nothing does.
+PAD_HOLD = re.compile(r"\b(?:rtc_)?gpio_(?:deep_sleep_)?hold_en\s*\(|\bgpio_force_hold_all\s*\(|\brtc_gpio_force_hold_en_all\s*\("
+                      r"|\b\w*PAD_HOLD\w*|\b\w*_FORCE_HOLD\b|\bhal_gpio_hold_en|\bgpio_ll_hold_en")
+HOLD_TREES = ("probe/main", "probe/components", "components/board_io")
+
+
+def pad_holds(root):
+    """Every line under the probe's sources that holds a pad, as `path:line`."""
+    found = []
+    for tree in HOLD_TREES:
+        for source in sorted((root / tree).rglob("*")):
+            if source.suffix in (".c", ".h", ".inc", ".cpp") and "build" not in source.parts:
+                lines = source.read_text(errors="replace").splitlines()
+                found += [f"{source.relative_to(root)}:{number}" for number, line in enumerate(lines, 1) if PAD_HOLD.search(line)]
+    return found
+
+
+def no_pad_hold(fails):
+    with tempfile.TemporaryDirectory() as scratch:
+        planted = Path(scratch) / HOLD_TREES[0] / "planted.c"
+        planted.parent.mkdir(parents=True)
+        planted.write_text("void f(void) { rtc_gpio_hold_en(GPIO_NUM_0); gpio_hold_en(2); }\n")
+        fails += ["the pad-hold check missed a planted rtc_gpio_hold_en"] if len(pad_holds(Path(scratch))) != 1 else []
+    fails += [f"{where}: holds a pad" for where in pad_holds(ROOT)]
+
+
 def main():
     fails, pkg = [], package()
+    no_pad_hold(fails)
     with tempfile.TemporaryDirectory() as tmp:
         records = c_tests(tmp, fails)
     records += reencoded(fails)

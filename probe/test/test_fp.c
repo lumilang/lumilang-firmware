@@ -63,7 +63,7 @@ static char classify(int up, int dn, int mv_up, int mv_dn, bool moved)
 {
     script_t script = {up, dn, mv_up, mv_dn, moved, 0, -1, 0, {0}, 0, 0, 0};
     bfp_hal_t hal = {.ctx = &script, .read_pull = s_read_pull, .read_millivolts = s_read_millivolts, .release = s_release};
-    return bfp_observe(&hal, BFP_ESP32S3, 5, NULL);
+    return bfp_observe(&hal, 5, NULL);
 }
 
 static void test_classes(void)
@@ -127,45 +127,37 @@ static void test_collect(void)
     free(r);
 }
 
-/* @req HW-12. Each chip's straps written out here, not read from the rule under test. */
+/* @req HW-12. Each chip's straps written out here: every one the chip does not reserve takes both pulls. */
 static void test_straps(void)
 {
     static const struct {
         bfp_chip_t chip;
-        uint64_t   never_down, never_up;
-    } straps[] = {
-        {BFP_ESP32,   1ULL << 0 | 1ULL << 5 | 1ULL << 15, 1ULL << 2 | 1ULL << 12},
-        {BFP_ESP32S2, 1ULL << 0, 1ULL << 45 | 1ULL << 46},
-        {BFP_ESP32S3, 1ULL << 0 | 1ULL << 3, 1ULL << 3 | 1ULL << 45 | 1ULL << 46},
-        {BFP_ESP32C3, 1ULL << 2 | 1ULL << 8 | 1ULL << 9, 0},
-        {BFP_ESP32P4, 0x1FULL << 34, 0x1FULL << 34 & ~(1ULL << 35)},
+        uint64_t   straps;
+    } chips[] = {
+        {BFP_ESP32, 1ULL << 0 | 1ULL << 2 | 1ULL << 5 | 1ULL << 12 | 1ULL << 15},
+        {BFP_ESP32S2, 1ULL << 0 | 1ULL << 45 | 1ULL << 46},
+        {BFP_ESP32S3, 1ULL << 0 | 1ULL << 3 | 1ULL << 45 | 1ULL << 46},
+        {BFP_ESP32C3, 1ULL << 2 | 1ULL << 8 | 1ULL << 9},
     };
     bfp_record_t *record = malloc(sizeof(*record));
-    for (size_t row = 0; row < sizeof straps / sizeof straps[0]; row++) {
+    for (size_t row = 0; row < sizeof chips / sizeof chips[0]; row++) {
         script_t script = {1, 0, 2000, 1000, false, 0, 1500, 0, {0}, 0, 0, 0};
         bfp_hal_t hal = {.ctx = &script, .read_pull = s_read_pull, .read_millivolts = s_read_millivolts,
                          .release = s_release};
-        bfp_record_init(record, "probe", straps[row].chip, 0);
+        bfp_record_init(record, "probe", chips[row].chip, 0);
         bfp_collect_pins(record, &hal, 0, false);
-        CHECK(!(script.pulled_down & straps[row].never_down) && !(script.pulled_up & straps[row].never_up),
-              "%s: no strap pulled against its boot level (down %llx, up %llx)", bfp_chip_name(straps[row].chip),
-              (unsigned long long) (script.pulled_down & straps[row].never_down),
-              (unsigned long long) (script.pulled_up & straps[row].never_up));
+        uint64_t both = script.pulled_up & script.pulled_down & script.both_on;
+        CHECK((both & chips[row].straps) == chips[row].straps, "%s: every strap under the pull-up, the pull-down and both (%llx)",
+              bfp_chip_name(chips[row].chip), (unsigned long long) (chips[row].straps & ~both));
     }
-    script_t script = {1, 0, -1, -1, false, 0, -1, 0, {0}, 0, 0, 0};
-    bfp_hal_t hal = {.ctx = &script, .read_pull = s_read_pull, .read_millivolts = s_read_millivolts, .release = s_release};
-    bfp_record_init(record, "probe", BFP_ESP32C3, 0);
-    bfp_collect_pins(record, &hal, 0, false);
-    CHECK(record->pins[9].cls == 'N' && record->pins[9].up == 1 && record->pins[9].dn == -1,
-          "C3 GPIO9 keeps its pull-up half and says the other was not read");
     free(record);
 }
 
 static void silicon_fields(bfp_record_t *record);
 static void operating_points_record(bfp_record_t *record, char *out);
 
-/* @req HW-12. On a pin whose ADC answered: three operating points, each read twice, the largest gap kept; both pulls
- * never on a strap that one direction would change; the first free pin with readings is the run's reference. */
+/* @req HW-12. On a pin whose ADC answered: three operating points, each read twice, the largest gap kept; the first
+ * free pin with readings is the run's reference. */
 static void test_operating_points(void)
 {
     script_t script = {1, 0, 3139, 128, false, 0, 1650, 7, {0}, 0, 0, 0};
@@ -179,11 +171,7 @@ static void test_operating_points(void)
     CHECK(pin->millivolts_up == 3139 && pin->millivolts_down == 128 && pin->millivolts_both == 1650
               && pin->millivolts_spread == 7, "the first reading of each point and the gap to its repeat: %d %d %d ~%d",
           pin->millivolts_up, pin->millivolts_down, pin->millivolts_both, pin->millivolts_spread);
-    CHECK(!(script.both_on & (1ULL << 0 | 1ULL << 3 | 1ULL << 45 | 1ULL << 46)) && (script.both_on & 1ULL << 47),
-          "both pulls never on an S3 strap");
-    CHECK(record->pins[0].millivolts_both == -1 && record->pins[0].millivolts_down == -1
-              && record->pins[0].millivolts_spread == 7, "a strap keeps its safe single-pull point");
-    CHECK(record->adc.reference_gpio == 1 && record->adc.pull_held == 1 && record->adc.reference_up == 3139
+    CHECK(record->adc.reference_gpio == 0 && record->adc.pull_held == 1 && record->adc.reference_up == 3139
               && !strcmp(record->adc.scheme[0], "curve_fitting") && !record->adc.scheme[1], "the reference pin and the schemes");
     operating_points_record(record, out);
     script.mv_up = 1200;
@@ -194,14 +182,14 @@ static void test_operating_points(void)
     free(record);
 }
 
-/* The collected record as v3 prints it: full millivolts, a strap with its refused half unread, the adc block. */
+/* The collected record as v3 prints it: full millivolts, the adc block. */
 static void operating_points_record(bfp_record_t *record, char *out)
 {
     silicon_fields(record);
     CHECK(bfp_format(record, out, 4096) > 0 && strstr(out, "\"v\":3,") && strstr(out, " 5=F10:3139,128,1650~7 ")
-              && strstr(out, "\"pins\":\"0=N1-:3139,-,-~7 ")
+              && strstr(out, "\"pins\":\"0=F10:3139,128,1650~7 ")
               && strstr(out, "\"adc\":{\"path\":1,\"scheme\":[\"curve_fitting\",null],\"atten\":12,\"settle_us\":500,"
-                             "\"n\":16,\"pull_held\":true,\"ref\":{\"pin\":1,\"up\":3139,\"dn\":128,\"both\":1650}}"),
+                             "\"n\":16,\"pull_held\":true,\"ref\":{\"pin\":0,\"up\":3139,\"dn\":128,\"both\":1650}}"),
           "v3 pins and the adc block: %s", out);
     printf("RECORD %s\n", out);
 }
