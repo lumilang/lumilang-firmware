@@ -410,6 +410,15 @@ scenario('the loop: a confirm step installs the service’s line; reverted on th
         'the next one’s lamp step needs the probe, which is said; nothing is sent to a panel: ' + box.slice(0, 260));
 });
 
+scenario('a first install reverted on the glass reports its failure with the board tried and how it was chosen, never a null how', async function loop3b() {
+  const page = await detected({identify: true, svc: fpSession.service({candidates: [THREE[2], THREE[0]]})});
+  await installJudged(page, {state: 'reverted', input: 'touch', reason: 'timeout', unreached: ['top-left'], back_on: ''});
+  const last = outcomes(page).slice(-1)[0];
+  const outcome = last ? JSON.parse(last.body) : {}, chosen = outcome.confirmed || {};
+  check(outcome.success === false && outcome.failed_stage === 'screen', 'the failure at the screen is reported: ' + (last && last.body));
+  check(chosen.how === 'accepted' && chosen.board === THREE[2].board, 'with the candidate tried and how, which the service requires: ' + JSON.stringify(chosen));
+});
+
 scenario('the loop: kept on the glass is posted and ends it; "Not this one" is posted and the service has the last word', async function loop4() {
   const P = await detected({identify: true, svc: fpSession.service({candidates: THREE})});
   P.click('fpNo');

@@ -786,7 +786,8 @@ function makeFingerprint(env) {
     G.event({t: 'qr', out: 'fail', ms: ms()});
     $('fpProof').innerHTML = '<div class="notice warn"><strong>' + tx('fail.head') + '</strong> ' + esc(text) + '</div>';
     env.troubleshoot();
-    F.outcome = Object.assign({}, F.outcome, {success: false, failed_stage: 'screen'});
+    // The service refuses an outcome without the board tried and how it was chosen; a first failure has no outcome yet.
+    F.outcome = Object.assign({confirmed: confirmed()}, F.outcome, {success: false, failed_stage: 'screen'});
     if (identifying() && F.session) await report('outcome');
     offerHelp();
   }

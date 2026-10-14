@@ -449,6 +449,28 @@ def test_two_chips_ota_images_are_refused():
               "it was published" if r.returncode == 0 else "")
 
 
+def test_the_probe_images_name_their_released_builds():
+    """WEB-28, SRV-31: the builds a probe's `hello` names (16 hex of its ELF sha256) come from the probe images
+    published, a bare app or a merged image's app partition, and the page and install/probe-builds.json carry the same list."""
+    def with_sha(image, sha):
+        image_bytes = bytearray(image)
+        image_bytes[0x20 + 144:0x20 + 152] = bytes.fromhex(sha)
+        return bytes(image_bytes)
+    merged = bytearray(b"\xff" * 0x10000)
+    struct.pack_into("<2sBBII16sI", merged, 0x8000, b"\xaa\x50", 0, 0x10, 0x10000, 0x100000, b"factory", 0)
+    merged += with_sha(app_image(project="probe"), "a1217595a06009a0")
+    with tempfile.TemporaryDirectory() as temporary:
+        root = site(Path(temporary))
+        (root / "firmware" / "probe-esp32.bin").write_bytes(with_sha(app_image(project="probe"), "0efe33d400e14045"))
+        (root / "firmware" / "probe-esp32c3.bin").write_bytes(bytes(merged))
+        result = run_mksite(root)
+        check("mksite.py ran", result.returncode == 0, result.stderr.strip()[-200:])
+        listed = json.loads((root / "install" / "probe-builds.json").read_text())["builds"]
+        check("both images' builds are listed", listed == ["0efe33d400e14045", "a1217595a06009a0"], str(listed))
+        page = (root / "install" / "detect.html").read_text()
+        check("and the page carries the same list", '"probeBuilds": ["0efe33d400e14045", "a1217595a06009a0"]' in page, "")
+
+
 def test_the_version_carries_the_build():
     """OTA-5: the set is the part before the dot, the build the part after it,
     and both the page and the manifest name the version the image names."""
@@ -956,7 +978,7 @@ def main():
                test_the_packages_are_inlined_unchanged,
                test_no_board_is_compiled_in_outside_the_p4,
                test_a_rerun_prunes_leftovers_and_unneeded_merged_images_are_not_published,
-               test_every_reference_in_the_published_pages_resolves):
+               test_every_reference_in_the_published_pages_resolves, test_the_probe_images_name_their_released_builds):
         print(f"{fn.__name__}:")
         fn()
     print()
