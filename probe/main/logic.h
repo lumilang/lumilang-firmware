@@ -826,3 +826,62 @@ const char *lamp_map_word(lamp_map_t *map, const char *key, const char *value);
 bool lamp_map_ready(const lamp_map_t *map);
 /* Every GPIO the map drives or holds: bus, data, init bus, power enables. */
 unsigned long long lamp_map_pins(const lamp_map_t *map);
+
+/* ---- an XPT2046 resistive touch controller (HW-87) ----------------------- */
+/* @req HW-87 begin */
+
+/* Input-only pins: unsafe to drive, always safe to read with no pull. */
+bool pin_read_only(pl_chip_t chip, int gpio);
+
+/* One reading, 12-bit counts: pressure Z1 and Z2, then X (0xD0) and Y (0x90). */
+typedef struct {
+    int z1, z2, x, y;
+} xpt2046_sample_t;
+
+#define XPT2046_PRESSURE_MIN 400   /* the panel driver's CONFIG_XPT2046_Z_THRESHOLD */
+#define XPT2046_EDGE 50            /* the panel driver drops X or Y this close to either rail */
+#define XPT2046_MIN_SPAN 400       /* panel/main/xpt2046_fit.h XPT_MIN_SPAN */
+
+/* Z1 + 4095 - Z2 under the threshold. A line stuck at either rail reads Z1 == Z2, which is never at rest. */
+bool xpt2046_at_rest(const xpt2046_sample_t *sample);
+/* At or above the threshold with X and Y inside the rails. */
+bool xpt2046_pressed(const xpt2046_sample_t *sample);
+
+typedef enum {
+    XPT2046_PRESENT = 0,
+    XPT2046_SILENT,          /* under three quarters at rest while untouched: no controller, or a stuck line */
+    XPT2046_NOT_PRESSED,     /* under half pressed while held */
+    XPT2046_NOT_RELEASED,    /* under three quarters at rest after letting go */
+} xpt2046_verdict_t;
+
+/* Samples in each phase that read at rest (idle, released) or pressed (held), and how many were taken. An INT
+ * candidate's levels tally the same way, high at rest and low pressed: it follows the panel when that verdict is present. */
+typedef struct {
+    int idle_at_rest, idle_count, held_pressed, held_count, released_at_rest, released_count;
+} xpt2046_tally_t;
+
+/* A CS answers when at least three quarters of its idle samples are at rest. */
+bool xpt2046_answers_at_rest(const xpt2046_tally_t *tally);
+xpt2046_verdict_t xpt2046_verdict(const xpt2046_tally_t *tally);
+const char *xpt2046_verdict_name(xpt2046_verdict_t verdict);
+
+/* The frame the probe draws in and hands on: configured width and height, then its swap and mirrors. */
+typedef struct {
+    int width, height;
+    bool swap_xy, mirror_x, mirror_y;
+} xpt2046_frame_t;
+
+/* The panel's fit (panel/main/xpt2046_fit.h xpt_cal_t, NVS tcx0 tcx1 tcy0 tcy1 tcsw): raw at native x 0 and w-1, y 0 and h-1. */
+typedef struct {
+    int x0, x1, y0, y1, swap;
+} xpt2046_fit_t;
+
+/* One tap: the configured point it was asked at, the raw counts it read. */
+typedef struct {
+    int target_x, target_y, raw_x, raw_y;
+} xpt2046_tap_t;
+
+/* Four corner taps to the panel's native-frame fit; false when they do not split into two columns and two rows,
+ * the two pairs along an axis disagree by as much as they move, or a span is under 400 counts. */
+bool xpt2046_corner_fit(const xpt2046_frame_t *frame, const xpt2046_tap_t taps[4], xpt2046_fit_t *out);
+/* @req end */

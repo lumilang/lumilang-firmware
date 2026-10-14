@@ -371,6 +371,29 @@ static void emit_panel_config(const probe_board_t *b, bool mx, bool my)
     emit_power_config();   /* @req HW-83 */
 }
 
+/* The touch this run found: an I2C bus, an XPT2046 on SPI (HW-87), or none. */
+static void emit_touch_config(void)
+{
+    int sda, scl;
+    const probe_xpt2046_t *resistive = probe_xpt2046_result();
+    if (probe_last_i2c_bus(&sda, &scl)) {
+        probe_emitf("{\"t\":\"config\",\"touch\":{\"sda\":%d,\"scl\":%d,"
+                    "\"controller\":\"%s\"}}",
+                    sda, scl, probe_last_i2c_chip());
+    } else if (resistive->found) {   /* @req HW-87 */
+        char calibration[80] = "null";
+        if (resistive->fitted) {
+            snprintf(calibration, sizeof calibration, "{\"x0\":%d,\"x1\":%d,\"y0\":%d,\"y1\":%d,\"swap\":%d}",
+                     resistive->fit.x0, resistive->fit.x1, resistive->fit.y0, resistive->fit.y1, resistive->fit.swap);
+        }
+        probe_emitf("{\"t\":\"config\",\"touch\":{\"controller\":\"XPT2046\",\"bus\":\"spi\",\"cs\":%d,"
+                    "\"miso\":%d,\"int\":%d,\"calibration\":%s}}",
+                    resistive->chip_select, resistive->data_in, resistive->interrupt, calibration);
+    } else {
+        probe_emitf("{\"t\":\"config\",\"touch\":null}");
+    }
+}
+
 /* Stages 4 and 5: a map that draws, its colour and geometry, and the second
  * pass when the lamp turned out to be the last thing found. NULL having
  * said why the run ends with nothing to hand on. */
@@ -442,8 +465,9 @@ void probe_flow_run(void)
     if (probe_last_i2c_bus(&sda, &scl)) {
         fix_touch(b, sda, scl);
     } else {
-        probe_emitf("{\"t\":\"note\",\"msg\":\"no touch bus was found earlier, so "
-                    "there is no transform to derive\"}");
+        /* @req HW-87: resistive touch has no I2C part; the panel's own SPI bus is where it usually sits. */
+        const xpt2046_frame_t frame = {b->width, b->height, b->swap_xy, mx, my};
+        probe_xpt2046_fallback(&frame);
     }
 
     /* Everything this run established, in one place - not scattered across
@@ -521,13 +545,8 @@ void probe_flow_run(void)
     emit_panel_config(b, mx, my);
 
     int tsda = -1, tscl = -1;
-    if (probe_last_i2c_bus(&tsda, &tscl)) {
-        probe_emitf("{\"t\":\"config\",\"touch\":{\"sda\":%d,\"scl\":%d,"
-                    "\"controller\":\"%s\"}}",
-                    tsda, tscl, probe_last_i2c_chip());
-    } else {
-        probe_emitf("{\"t\":\"config\",\"touch\":null}");
-    }
+    probe_last_i2c_bus(&tsda, &tscl);
+    emit_touch_config();
 
     probe_emitf("{\"t\":\"note\",\"msg\":\"the config lines above are the whole "
                 "result of this run - pin map, panel settings and touch. Every "
@@ -544,6 +563,7 @@ void probe_flow_run(void)
                     "\"note\":\"saved to this board's NVS, in the keys the "
                     "panel application reads. Flash the panel with Update "
                     "firmware (it writes no NVS) and it boots configured.\"}");
+        probe_xpt2046_handoff();   /* @req HW-87: after the write above, which erases panelcfg */
     }
 }
 /* @req end */

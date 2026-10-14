@@ -1,5 +1,5 @@
 {
-  "_doc": "Probe primitives the server drives (HW-52, HW-79, HW-80, HW-84, HW-85, HW-86): console command in, records out. The probe refuses anything unsafe and says why in an err record; it decides nothing. Records below are from the host backtest (probe/test/host), not a board.",
+  "_doc": "Probe primitives the server drives (HW-52, HW-79, HW-80, HW-84, HW-85, HW-86, HW-87): console command in, records out. The probe refuses anything unsafe and says why in an err record; it decides nothing. Records below are from the host backtest (probe/test/host), not a board.",
   "i2cscan": {
     "command": "i2cscan <sda> <scl>",
     "outcomes": ["ok", "clamped", "stuck_low", "no_rise", "contention", "implausible"],
@@ -49,6 +49,20 @@
     "map_record": {"t": "lamp_map", "id": "lilygo_t_display_s3", "ctrl": "ST7789", "bus": "i80", "ready": true, "pins": [5, 6, 7, 8, 9, 15, 39, 40, 41, 42, 45, 46, 47, 48], "ignored": "tsda"},
     "record": {"t": "lamp", "asked": "38:1", "drove": [38], "failed": [], "map": "lilygo_t_display_s3", "white": true, "pwr": "15:1", "answer": "lit", "hold_ms": 1000, "ignored": "tsda"},
     "answer": "lit, dark, or null when nobody answered within the hold; white is true, false or \"failed\" (the map did not come up)"
+  },
+  "xpt2046": {
+    "command": "xpt2046 [cs=G,...] [int=G,...] [sck=G mosi=G miso=G] [taps=1]",
+    "limits": {"cs_max": 4, "int_max": 8, "hz": 1000000, "idle_samples": 16, "held_samples": 30, "released_samples": 16, "sample_ms": 20},
+    "defaults": "cs: PROBE_PIN_FREQ touch_cs pins seen on 2 or more boards; int: the chip's input-only pins (ESP32 34-39), read with no pull",
+    "refuses": ["no sck/mosi/miso and no panel up on SPI with a MISO and a CS of its own", "sck, mosi or a CS that step refuses, that is a display pin, or that reads low under the pull-up", "miso or an INT neither safe to drive nor input-only, or a display pin", "safe mode"],
+    "ask": [{"id": "touch.press", "options": ["ready", "skip"], "when": "a CS answered at rest"}, {"id": "touch.release", "options": ["ready", "skip"]}],
+    "begin_record": {"t": "xpt2046", "phase": "begin", "bus": "own", "sck": 10, "mosi": 11, "miso": 12, "cs": [13], "int": [14], "read_only": [], "drove": [13, 10, 11], "hz": 0, "bit_banged": true},
+    "sample_record": {"t": "xpt2046", "phase": "held", "cs": 33, "s": [489, 3361, 2010, 1895], "int": [0]},
+    "verdict_record": {"t": "xpt2046", "phase": "verdict", "cs": 33, "verdict": "present", "idle_at_rest": 16, "idle": 16, "held_pressed": 28, "held": 30, "released_at_rest": 16, "released": 16},
+    "interrupt_record": {"t": "xpt2046", "phase": "interrupt", "pin": 36, "follows": true, "high_idle": 16, "low_held": 29, "high_released": 16},
+    "tap_record": {"t": "xpt2046", "phase": "tap", "cs": 33, "corner": "top-left", "x": 24, "y": 24, "raw_x": 717, "raw_y": 3576, "tapped": true},
+    "fit_record": {"t": "xpt2046", "phase": "fit", "ok": true, "x0": 369, "x1": 3862, "y0": 3820, "y1": 557, "swap": 0, "frame": {"width": 240, "height": 320, "swap_xy": false, "mirror_x": false, "mirror_y": false}},
+    "verdicts": "present, silent (under 3/4 of idle samples at rest), not_pressed (under 1/2 held pressed), not_released (under 3/4 released at rest); the begin record is the host backtest's, the others are shaped on the synthetic vectors/xpt2046_samples.jsonl"
   },
   "hello": {"command": "hello", "record": {"t": "hello", "fwk": "probe", "fw": "host", "build": "0123456789abcdef"}, "note": "the host backtest's own (fw and build are its stub's); on a board fw is the app version and build the first 16 hex of the ELF sha256. the flashing page's test harness answers `hello` with this record, and the backtest holds the firmware to it"}
 }

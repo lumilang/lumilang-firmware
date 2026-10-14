@@ -289,6 +289,23 @@ esp_err_t spi_bus_initialize(spi_host_device_t host, const spi_bus_config_t *c,
     return ESP_OK;
 }
 
+/* @req HW-87: no world has an SPI touch controller, so a device is refused and xpt2046.c reads nothing. */
+esp_err_t spi_bus_add_device(spi_host_device_t host, const spi_device_interface_config_t *config,
+                             spi_device_handle_t *out)
+{
+    (void) host; (void) config;
+    *out = NULL;
+    return ESP_ERR_NOT_SUPPORTED;
+}
+
+esp_err_t spi_bus_remove_device(spi_device_handle_t device) { (void) device; return ESP_OK; }
+
+esp_err_t spi_device_transmit(spi_device_handle_t device, spi_transaction_t *transaction)
+{
+    (void) device; (void) transaction;
+    return ESP_ERR_NOT_SUPPORTED;
+}
+
 esp_err_t spi_bus_free(spi_host_device_t host)
 {
     (void) host;

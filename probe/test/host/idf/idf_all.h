@@ -186,6 +186,22 @@ typedef struct {
 esp_err_t spi_bus_initialize(spi_host_device_t host, const spi_bus_config_t *c,
                              spi_dma_chan_t dma);
 esp_err_t spi_bus_free(spi_host_device_t host);
+/* @req HW-87: an SPI device on the display's bus, for xpt2046.c; the sim has none. */
+typedef struct spi_device_s *spi_device_handle_t;
+typedef struct {
+    int clock_speed_hz, mode, spics_io_num, queue_size;
+} spi_device_interface_config_t;
+#define SPI_TRANS_USE_RXDATA (1 << 2)
+#define SPI_TRANS_USE_TXDATA (1 << 3)
+typedef struct {
+    uint32_t flags;
+    size_t length;
+    uint8_t tx_data[4], rx_data[4];
+} spi_transaction_t;
+esp_err_t spi_bus_add_device(spi_host_device_t host, const spi_device_interface_config_t *config,
+                             spi_device_handle_t *out);
+esp_err_t spi_bus_remove_device(spi_device_handle_t device);
+esp_err_t spi_device_transmit(spi_device_handle_t device, spi_transaction_t *transaction);
 
 /* ---- uart / usb console ----------------------------------------------------- */
 typedef int uart_port_t;

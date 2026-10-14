@@ -491,59 +491,99 @@ void probe_find_touch_bus(void)
  *    it needs a drive-one-read-the-rest sweep, which is a different shape
  *    from this one.
  */
-int probe_touch_moved(uint64_t *moved, int seconds)
+/* Shared by the two watches below, which never run at once. */
+static int s_watch_pins[32], s_watch_base[32];
+
+static bool idles_free_or_high(int gpio)
 {
-    static int pins[32], base[32];
-    size_t n = 0;
-    *moved = 0;
-
-    for (int p = 0; p < 49 && n < sizeof(pins) / sizeof(pins[0]); p++) {
-        if (probe_pin_is_dangerous(p)) {
-            continue;
-        }
-        const char *st = probe_pin_observe(p, NULL);
-        if (strcmp(st, "held_high") != 0 && strcmp(st, "free") != 0) {
-            continue;
-        }
-        gpio_config_t cfg = {
-            .pin_bit_mask = 1ULL << p,
-            .mode = GPIO_MODE_INPUT,
-            .pull_up_en = GPIO_PULLUP_ENABLE,
-        };
-        gpio_config(&cfg);
-        pins[n] = p;
-        base[n] = gpio_get_level(p);
-        n++;
+    if (probe_pin_is_dangerous(gpio)) {
+        return false;
     }
+    const char *state = probe_pin_observe(gpio, NULL);
+    return !strcmp(state, "held_high") || !strcmp(state, "free");
+}
 
+/* Pins a finger may move: free or idling high under the pull-up, and the chip's input-only pins read with no
+ * pull (an ESP32's 34-39, where a resistive panel's PENIRQ sits); one of those not holding still is dropped. */
+static int touch_watch_setup(char *read_only, size_t size)
+{
+    int count = 0, quiet[8], quiet_count = 0;
+    for (int gpio = 0; gpio < 49 && count < (int) (sizeof s_watch_pins / sizeof s_watch_pins[0]); gpio++) {
+        bool input_only = pin_read_only(probe_chip_kind(), gpio);   /* @req HW-87 */
+        if (!input_only && !idles_free_or_high(gpio)) {
+            continue;
+        }
+        gpio_config_t config = {
+            .pin_bit_mask = 1ULL << gpio,
+            .mode = GPIO_MODE_INPUT,
+            .pull_up_en = input_only ? GPIO_PULLUP_DISABLE : GPIO_PULLUP_ENABLE,
+        };
+        gpio_config(&config);
+        int level = gpio_get_level(gpio);
+        bool steady = true;
+        for (int read = 0; input_only && read < 8; read++) {
+            vTaskDelay(pdMS_TO_TICKS(2));
+            steady = steady && gpio_get_level(gpio) == level;
+        }
+        if (!steady) {
+            continue;
+        }
+        if (input_only) {
+            quiet[quiet_count++] = gpio;
+        }
+        s_watch_pins[count] = gpio;
+        s_watch_base[count++] = level;
+    }
+    pl_join_ints(read_only, size, quiet, quiet_count);
+    return count;
+}
+
+/* The pins set up, named, and a finger asked for: how many are watched, or -1 when the operator skipped. */
+static int touch_watch_start(void)
+{
+    char read_only[40];
+    int count = touch_watch_setup(read_only, sizeof read_only);
     static const probe_option_t GO[] = {
         {"ready", "I am touching it now"},
         {"skip",  "Skip this"},
     };
-    probe_emitf("{\"t\":\"note\",\"msg\":\"watching %d pins. Press and HOLD a "
-                "finger anywhere on the panel, then confirm.\"}", (int) n);
+    probe_emitf("{\"t\":\"note\",\"msg\":\"watching %d pins, those in read_only as inputs with no pull. Press and "
+                "HOLD a finger anywhere on the panel, then confirm.\",\"read_only\":[%s]}", count, read_only);
     if (probe_ask("touch.hold", "Hold a finger on the panel and confirm",
                   PROBE_UI_BUTTONS, GO, 2, 60000) != 0) {
+        return -1;
+    }
+    return count;
+}
+
+int probe_touch_moved(uint64_t *moved, int seconds)
+{
+    *moved = 0;
+    probe_xpt2046_note_touch(0);   /* @req HW-87: asked only after the operator said there is touch */
+    int watched_count = touch_watch_start();
+    if (watched_count < 0) {
         return -1;
     }
 
     int count = 0;
     TickType_t end = xTaskGetTickCount() + pdMS_TO_TICKS(seconds * 1000);
     while (xTaskGetTickCount() < end) {
-        for (size_t i = 0; i < n; i++) {
-            if (gpio_get_level(pins[i]) != base[i]) {
-                if (!(*moved >> pins[i] & 1ULL)) {
+        for (int watched = 0; watched < watched_count; watched++) {
+            int gpio = s_watch_pins[watched];
+            if (gpio_get_level(gpio) != s_watch_base[watched]) {
+                if (!(*moved >> gpio & 1ULL)) {
                     probe_emitf("{\"t\":\"activity\",\"pin\":%d,\"idle\":%d,"
                                 "\"note\":\"moved under a finger - wired to touch, "
-                                "so not a display pin\"}", pins[i], base[i]);
+                                "so not a display pin\"}", gpio, s_watch_base[watched]);
                     count++;
                 }
-                *moved |= 1ULL << pins[i];
-                base[i] = !base[i];
+                *moved |= 1ULL << gpio;
+                s_watch_base[watched] = !s_watch_base[watched];
             }
         }
         vTaskDelay(pdMS_TO_TICKS(10));
     }
+    probe_xpt2046_note_touch(*moved);
     return count;
 }
 
@@ -560,48 +600,20 @@ void probe_find_touch_int(int seconds)
         probe_emitf("{\"t\":\"err\",\"msg\":\"a panel is up - run: panel off\"}");
         return;
     }
-
-    static int pins[24], base[24];
-    size_t n = 0;
-    for (int p = 0; p < 49 && n < sizeof(pins) / sizeof(pins[0]); p++) {
-        if (probe_pin_is_dangerous(p)) {
-            continue;
-        }
-        const char *st = probe_pin_observe(p, NULL);
-        if (strcmp(st, "held_high") != 0 && strcmp(st, "free") != 0) {
-            continue;
-        }
-        gpio_config_t cfg = {
-            .pin_bit_mask = 1ULL << p,
-            .mode = GPIO_MODE_INPUT,
-            .pull_up_en = GPIO_PULLUP_ENABLE,
-        };
-        gpio_config(&cfg);
-        pins[n] = p;
-        base[n] = gpio_get_level(p);
-        n++;
-    }
-
-    static const probe_option_t GO[] = {
-        {"ready", "I am touching it now"},
-        {"skip",  "Skip this test"},
-    };
-    probe_emitf("{\"t\":\"note\",\"msg\":\"watching %d pins. Press and HOLD a "
-                "finger on the panel, then answer.\"}", (int) n);
-    if (probe_ask("touch.hold", "Hold a finger on the panel and confirm",
-                  PROBE_UI_BUTTONS, GO, 2, 60000) != 0) {
+    int watched_count = touch_watch_start();
+    if (watched_count < 0) {
         return;
     }
 
     int moved = 0;
     TickType_t end = xTaskGetTickCount() + pdMS_TO_TICKS(seconds * 1000);
     while (xTaskGetTickCount() < end) {
-        for (size_t i = 0; i < n; i++) {
-            if (gpio_get_level(pins[i]) != base[i]) {
+        for (int watched = 0; watched < watched_count; watched++) {
+            if (gpio_get_level(s_watch_pins[watched]) != s_watch_base[watched]) {
                 probe_emitf("{\"t\":\"activity\",\"pin\":%d,\"idle\":%d,\"now\":%d,"
                             "\"likely\":\"touch INT - it moved while the panel was "
-                            "held\"}", pins[i], base[i], !base[i]);
-                base[i] = !base[i];
+                            "held\"}", s_watch_pins[watched], s_watch_base[watched], !s_watch_base[watched]);
+                s_watch_base[watched] = !s_watch_base[watched];
                 moved++;
             }
         }

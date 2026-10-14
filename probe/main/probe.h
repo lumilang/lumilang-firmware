@@ -485,6 +485,20 @@ void probe_find_touch_int(int seconds);
  * not display pins. Returns how many moved, or -1 if it was skipped. */
 int probe_touch_moved(uint64_t *moved, int seconds);
 
+/* @req HW-87. An XPT2046 on SPI: the console step, stage 7's try when the operator said there is touch and no
+ * I2C part answered, and what the handoff writes for the panel. */
+typedef struct {
+    bool found, fitted;
+    int chip_select, data_in, interrupt;   /* -1: none */
+    xpt2046_fit_t fit;
+} probe_xpt2046_t;
+
+void probe_xpt2046_note_touch(uint64_t moved);   /* the operator said there is touch; these pins moved */
+void probe_xpt2046_command(char *words);
+bool probe_xpt2046_fallback(const xpt2046_frame_t *frame);
+const probe_xpt2046_t *probe_xpt2046_result(void);
+void probe_xpt2046_handoff(void);
+
 /* True for a pin that must never be driven on the running chip. */
 bool probe_pin_is_dangerous(int gpio);
 

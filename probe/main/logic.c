@@ -1878,3 +1878,121 @@ unsigned long long lamp_map_pins(const lamp_map_t *map)
     return pins;
 }
 /* @req end */
+
+/* @req HW-87 begin */
+bool pin_read_only(pl_chip_t chip, int gpio)
+{
+    return chip == PL_CHIP_ESP32 && gpio >= 34 && gpio <= 39;
+}
+
+bool xpt2046_at_rest(const xpt2046_sample_t *sample)
+{
+    return sample->z1 + 4095 - sample->z2 < XPT2046_PRESSURE_MIN;
+}
+
+bool xpt2046_pressed(const xpt2046_sample_t *sample)
+{
+    const int top = 4095 - XPT2046_EDGE;
+    return !xpt2046_at_rest(sample) && sample->x >= XPT2046_EDGE && sample->x <= top && sample->y >= XPT2046_EDGE
+           && sample->y <= top;
+}
+
+bool xpt2046_answers_at_rest(const xpt2046_tally_t *tally)
+{
+    return tally->idle_count > 0 && tally->idle_at_rest * 4 >= tally->idle_count * 3;
+}
+
+xpt2046_verdict_t xpt2046_verdict(const xpt2046_tally_t *tally)
+{
+    if (!xpt2046_answers_at_rest(tally)) {
+        return XPT2046_SILENT;
+    }
+    if (tally->held_count <= 0 || tally->held_pressed * 2 < tally->held_count) {
+        return XPT2046_NOT_PRESSED;
+    }
+    return tally->released_count > 0 && tally->released_at_rest * 4 >= tally->released_count * 3
+           ? XPT2046_PRESENT : XPT2046_NOT_RELEASED;
+}
+
+const char *xpt2046_verdict_name(xpt2046_verdict_t verdict)
+{
+    static const char *const NAMES[] = {"present", "silent", "not_pressed", "not_released"};
+    return verdict <= XPT2046_NOT_RELEASED ? NAMES[verdict] : "?";
+}
+
+static int rounded(double value)
+{
+    return (int) (value < 0 ? value - 0.5 : value + 0.5);
+}
+
+/* One raw axis against one native axis: the pair of taps nearer 0 and the pair nearer the far edge. */
+typedef struct {
+    int at_start, at_end;
+    double spread, disagreement;
+} axis_line_t;
+
+static bool axis_fit(const int native[4], const int raw[4], int length, axis_line_t *out)
+{
+    int near_raw[2], far_raw[2], near_count = 0, far_count = 0;
+    double near_native = 0, far_native = 0;
+    for (int tap = 0; tap < 4; tap++) {
+        bool near = native[tap] < length / 2;
+        if ((near ? near_count : far_count) == 2) {
+            return false;
+        }
+        if (near) {
+            near_raw[near_count++] = raw[tap];
+            near_native += native[tap] / 2.0;
+        } else {
+            far_raw[far_count++] = raw[tap];
+            far_native += native[tap] / 2.0;
+        }
+    }
+    double near_mean = (near_raw[0] + near_raw[1]) / 2.0, far_mean = (far_raw[0] + far_raw[1]) / 2.0;
+    double slope = (far_mean - near_mean) / (far_native - near_native);
+    out->at_start = rounded(near_mean - slope * near_native);
+    out->at_end = rounded(near_mean + slope * (length - 1 - near_native));
+    out->spread = far_mean > near_mean ? far_mean - near_mean : near_mean - far_mean;
+    out->disagreement = abs(near_raw[0] - near_raw[1]) + abs(far_raw[0] - far_raw[1]);
+    return true;
+}
+
+/* Both axes under one assignment of raw axes to native ones; false when either does not separate cleanly. */
+static bool assignment_fit(const int native_x[4], const int native_y[4], const int raw_for_x[4],
+                           const int raw_for_y[4], const int size[2], axis_line_t line[2])
+{
+    return axis_fit(native_x, raw_for_x, size[0], &line[0]) && axis_fit(native_y, raw_for_y, size[1], &line[1])
+           && line[0].disagreement < line[0].spread && line[1].disagreement < line[1].spread;
+}
+
+/* How far the taps move along both axes, less how much each pair disagrees. */
+static double fit_score(const axis_line_t line[2])
+{
+    return line[0].spread + line[1].spread - line[0].disagreement - line[1].disagreement;
+}
+
+bool xpt2046_corner_fit(const xpt2046_frame_t *frame, const xpt2046_tap_t taps[4], xpt2046_fit_t *out)
+{
+    const int size[2] = {frame->swap_xy ? frame->height : frame->width, frame->swap_xy ? frame->width : frame->height};
+    int native_x[4], native_y[4], raw_x[4], raw_y[4];
+    for (int tap = 0; tap < 4; tap++) {
+        /* The panel's configured_to_native(): esp_lcd_touch mirrors against the native maxima, then swaps. */
+        int x = frame->swap_xy ? taps[tap].target_y : taps[tap].target_x;
+        int y = frame->swap_xy ? taps[tap].target_x : taps[tap].target_y;
+        native_x[tap] = frame->mirror_x ? size[0] - x : x;
+        native_y[tap] = frame->mirror_y ? size[1] - y : y;
+        raw_x[tap] = taps[tap].raw_x;
+        raw_y[tap] = taps[tap].raw_y;
+    }
+    axis_line_t straight[2], crossed[2];
+    bool straight_ok = assignment_fit(native_x, native_y, raw_x, raw_y, size, straight);
+    bool crossed_ok = assignment_fit(native_x, native_y, raw_y, raw_x, size, crossed);
+    if (!straight_ok && !crossed_ok) {
+        return false;
+    }
+    bool swap = !straight_ok || (crossed_ok && fit_score(crossed) > fit_score(straight));
+    const axis_line_t *line = swap ? crossed : straight;
+    *out = (xpt2046_fit_t) {line[0].at_start, line[0].at_end, line[1].at_start, line[1].at_end, swap};
+    return abs(out->x1 - out->x0) >= XPT2046_MIN_SPAN && abs(out->y1 - out->y0) >= XPT2046_MIN_SPAN;
+}
+/* @req end */
