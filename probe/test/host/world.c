@@ -71,6 +71,12 @@ static void set_role(int g, pin_role_t r)
     }
 }
 
+/* @req HW-85. A touch part held in reset drives nothing on INT. */
+static pin_role_t interrupt_role(void)
+{
+    return T.touch_reset >= 0 ? PR_FREE : PR_OUTPUT;
+}
+
 void world_reset(const truth_t *t)
 {
     T = *t;
@@ -88,7 +94,7 @@ void world_reset(const truth_t *t)
     set_role(T.t_sda, T.i2c_no_pullups ? PR_FREE : PR_I2C);
     set_role(T.t_scl, T.i2c_no_pullups ? PR_FREE : PR_I2C);
     i2cbus_reset();
-    set_role(T.t_int, PR_OUTPUT);
+    set_role(T.t_int, interrupt_role());
     for (int i = 0; i < T.n_extra; i++) {
         set_role(T.extra[i].gpio, T.extra[i].role);
     }
@@ -130,7 +136,8 @@ pin_role_t world_role(int gpio)
 bool world_rail_on(void)
 {
     int pin = T.rail_pin;
-    return pin < 0 || (g_gpio.mode[pin] != GM_INPUT && g_gpio.out[pin] == T.rail_level);
+    bool expander_on = !T.expander_chip || T.expander_power_pin < 0 || i2cbus_expander_drives(T.expander_power_pin, T.expander_power_level);
+    return expander_on && (pin < 0 || (g_gpio.mode[pin] != GM_INPUT && g_gpio.out[pin] == T.rail_level));
 }
 
 /* A pin's role as the rail stands now: the touch lines hang off the rail. */

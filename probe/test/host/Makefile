@@ -17,7 +17,7 @@ REPORT  := ../backtest-report.md
 
 FW_SRC  := $(MAIN)/flow.c $(MAIN)/discover.c $(MAIN)/refine.c $(MAIN)/logic.c \
            $(MAIN)/handoff.c $(MAIN)/display.c $(MAIN)/pins.c $(MAIN)/console.c \
-           $(MAIN)/probe_main.c $(MAIN)/rail.c $(MAIN)/i2cscan.c $(BFP)/bfp_core.c $(BFP)/bfp_adc.c $(BFP)/bfp_pin.c \
+           $(MAIN)/probe_main.c $(MAIN)/rail.c $(MAIN)/i2cscan.c $(MAIN)/expander.c $(BFP)/bfp_core.c $(BFP)/bfp_adc.c $(BFP)/bfp_pin.c \
            $(addprefix $(BOARD_IO)/,board_io_select.c board_io_st7701.c board_io_bus.c board_io_panel.c board_io_touch.c \
              board_io_orient.c)
 SIM_SRC := sim_rtos.c simhw.c world.c i2cbus.c simop.c tables.c truths.c mutants.c \
@@ -63,8 +63,12 @@ backtest: $(BUILD)/backtest
 	$(BUILD)/backtest check findings.tsv
 	$(BUILD)/backtest console t_display_s3_rail_hypothesis '"t":"rail","gpio":15,"level":1,"source":"asked","drove":true,"changed":[16,17,18]|"t":"i2c","sda":18,"scl":17,"addr":"0x15"' "rail 15" "rail hold 15" "i2c 18 17" "rail release"
 	$(BUILD)/backtest console t_display_s3_rail_hypothesis '"t":"rail","gpio":12,"level":1,"source":"asked","drove":true,"changed":[]' "rail 12"
-	$(BUILD)/backtest console t_display_s3_rail_bus '"t":"step","group":"test","drove":[15],"hold_ms":50,"changed":[16,17,18],"came_back":[16,17,18],"returned":true,"kept_before":[-1],"kept_during":[1]|"t":"step","group":"control","drove":[12],"hold_ms":50,"changed":[],"came_back":[],"returned":true,"kept_before":[-1],"kept_during":[-1]' 'step pins=15:1 pairs=18/17 control=12'
+	$(BUILD)/backtest console t_display_s3_rail_bus '"t":"step","group":"test","asked":"15:1","drove":[15],"hold_ms":50,"pairs":[[18,17]],"changed":[16,17,18],"came_back":[16,17,18],"returned":true,"kept_before":[-1],"kept_during":[1]|"t":"step","group":"control","asked":"12:1","drove":[12],"hold_ms":50,"pairs":[[18,17]],"changed":[],"came_back":[],"returned":true,"kept_before":[-1],"kept_during":[-1]' 'step pins=15:1 pairs=18/17 control=12'
 	$(BUILD)/backtest console t_display_s3_rail_bus 'GPIO 0 is a boot strap|GPIO 17 is one of the pairs to scan|usage: step' 'step pins=0:1' 'step pins=17:1 pairs=18/17' 'step pins=1,2,4,5,6,7,8,9,10'
+	$(BUILD)/backtest console exp_tca9554 '"t":"expander_step","addr":"0x20","chip":"PCA9554","pin":2,"level":1,"hold_ms":200|"pairs":[[8,9]]|"kept_before":[1],"kept_during":[2],"restored":true' 'expander sda=8 scl=9 addr=0x20 chip=PCA9554 pin=2 level=1 pairs=8/9'
+	$(BUILD)/backtest console exp_tca9554 'reading low against its pull-up|does not read as the one named|no register map this probe trusts|"blacklisted":"0x20:5","kept":true|blacklisted: the board reset|"blacklist":""' 'expander sda=8 scl=9 addr=0x20 chip=PCA9554 pin=6 level=1' 'expander sda=8 scl=9 addr=0x20 chip=TCA9555 pin=2 level=1' 'expander sda=8 scl=9 addr=0x20 chip=CH32V003 pin=2 level=1' 'expander sda=8 scl=9 addr=0x20 chip=PCA9554 pin=5 level=1' 'expander sda=8 scl=9 addr=0x20 chip=PCA9554 pin=5 level=1' 'expander clear'
+	$(BUILD)/backtest console exp_ch422g '"chip":"CH422G","pin":3,"level":1|"kept_before":[4],"kept_during":[5],"restored":true' 'expander sda=8 scl=9 addr=0x24 chip=CH422G pin=3 level=1 pairs=8/9'
+	$(BUILD)/backtest console rst_gt911 '"confirmed":{"0x5D":"9110"}|"int_level":0,"selects":"0x5D","pulsed":true,"sda":8,"scl":9,"kept":1|"confirmed":{"0x14":"9110"}|"rst":14,"int":-1,"int_level":0,"selects":"none","pulsed":true,"sda":8,"scl":9,"kept":0' 'touchrst rst=21 int=16 level=0 pair=8/9' 'touchrst rst=21 int=16 level=1 pair=8/9' 'touchrst rst=14 pair=8/9'
 	while IFS='	' read -r truth pins needles; do case "$$truth" in '#'*|'') continue;; esac; \
 	  $(BUILD)/backtest console "$$truth" "$$needles" "i2cscan $$pins" || exit 1; done < i2c_cases.tsv
 

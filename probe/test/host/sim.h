@@ -103,6 +103,14 @@ typedef struct {
     /* @req HW-80: the touch pair as a bit-level bus (i2cbus.c) rather than the IDF stub */
     bool i2c_model, i2c_stuck_sda, i2c_flaky, i2c_any_address, i2c_no_pullups;
     int i2c_rise_us, i2c_stretch_us, i2c_hold_clocks;   /* hold: SDA low until that many SCL rises */
+    /* @req HW-84: an IO expander on the touch pair (expander_chip NULL: none). Its pin expander_power_pin, an output at
+     * expander_power_level, is the touch rail; expander_latch_pin made an output resets the board; expander_driven pins are held
+     * by another part at expander_driven_levels. */
+    const char *expander_chip;
+    int expander_address, expander_power_pin, expander_power_level, expander_latch_pin;
+    unsigned expander_driven, expander_driven_levels;
+    /* @req HW-85: the touch part answers only after a rise on touch_reset: at 0x5D with INT low then, 0x14 high. */
+    int touch_reset;
 } truth_t;
 
 extern truth_t T;
@@ -115,6 +123,8 @@ int  i2cbus_level(int gpio);          /* -1: not on the modelled bus */
 void i2cbus_written(int gpio);
 void i2cbus_reset(void);
 bool world_has_adc(int gpio);
+bool i2cbus_expander_drives(int pin, int level);   /* @req HW-84: an expander output at that level */
+void simulated_board_reset(void);                         /* runner.c: the board resets under the probe */
 
 /* ---- the scene: what a person looking at the glass can see --------------- */
 typedef enum {

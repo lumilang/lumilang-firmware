@@ -27,6 +27,7 @@ static void blank(truth_t *t)
     t->box_size = "";
     t->chip = PL_CHIP_S3;
     t->rail_pin = -1;
+    t->expander_power_pin = t->expander_latch_pin = t->touch_reset = -1;
 }
 
 /* Two off-map pins carrying a divider and a rail-like reading, chosen by
@@ -321,6 +322,20 @@ bool truth_rail_board(const char *id, truth_t *truth)
     return true;
 }
 
+/* A truth with only a touch pair, modelled bit by bit (HW-80). */
+static void modelled_bus(truth_t *truth, const char *id, const char *source, const char *chip, int sda, int scl, int address)
+{
+    blank(truth);
+    truth->id = id;
+    truth->source = source;
+    truth->t_chip = chip;
+    truth->t_sda = sda;
+    truth->t_scl = scl;
+    truth->t_addr = address;
+    truth->i2c_model = true;
+    truth->rail_level = 1;
+}
+
 /* @req HW-80. Scan cases on a modelled bus: a part with an identity, and every way a
  * pair can look like a bus without being one. */
 bool truth_i2c_case(const char *id, truth_t *truth)
@@ -349,14 +364,8 @@ bool truth_i2c_case(const char *id, truth_t *truth)
         if (strcmp(id, CASES[index].id)) {
             continue;
         }
-        blank(truth);
-        truth->id = CASES[index].id;
-        truth->source = "a scan case for the modelled bus";
-        truth->t_chip = CASES[index].chip;
-        truth->t_sda = CASES[index].sda;
-        truth->t_scl = CASES[index].scl;
-        truth->t_addr = CASES[index].address;
-        truth->i2c_model = true;
+        modelled_bus(truth, CASES[index].id, "a scan case for the modelled bus", CASES[index].chip, CASES[index].sda,
+                     CASES[index].scl, CASES[index].address);
         truth->i2c_rise_us = CASES[index].rise_us;
         truth->i2c_stretch_us = CASES[index].stretch_us;
         truth->i2c_hold_clocks = CASES[index].hold_clocks;
@@ -365,10 +374,44 @@ bool truth_i2c_case(const char *id, truth_t *truth)
         truth->i2c_any_address = CASES[index].any;
         truth->i2c_no_pullups = CASES[index].no_pullups;
         truth->rail_pin = CASES[index].rail_off ? 15 : -1;
-        truth->rail_level = 1;
         return true;
     }
     return false;
+}
+
+/* @req HW-84 @req HW-85. A touch part behind an expander's power pin, or held in reset on a GPIO. */
+bool truth_expander_case(const char *id, truth_t *truth)
+{
+    static const struct {
+        const char *id, *expander, *touch;
+        int address, touch_address, power_pin, latch_pin, reset;
+        unsigned driven, levels;
+    } CASES[] = {
+        {"exp_tca9554", "PCA9554", "CST816", 0x20, 0x15, 2, 5, -1, 1u << 6, 0},
+        {"exp_tca9555", "TCA9555", "CST816", 0x21, 0x15, 9, -1, -1, 0, 0},
+        {"exp_ch422g", "CH422G", "CST816", -1, 0x15, 3, -1, -1, 0, 0},
+        {"rst_gt911", NULL, "GT911", -1, 0x5D, -1, -1, 21, 0, 0},
+    };
+    size_t index = 0, count = sizeof CASES / sizeof CASES[0];
+    while (index < count && strcmp(id, CASES[index].id)) {
+        index++;
+    }
+    if (index == count) {
+        return false;
+    }
+    modelled_bus(truth, CASES[index].id, "an expander or reset case for the modelled bus", CASES[index].touch, 8, 9,
+                 CASES[index].touch_address);
+    truth->t_int = 16;
+    truth->i2c_rise_us = 2;
+    truth->expander_chip = CASES[index].expander;
+    truth->expander_address = CASES[index].address;
+    truth->expander_power_pin = CASES[index].power_pin;
+    truth->expander_power_level = 1;
+    truth->expander_latch_pin = CASES[index].latch_pin;
+    truth->expander_driven = CASES[index].driven;
+    truth->expander_driven_levels = CASES[index].levels;
+    truth->touch_reset = CASES[index].reset;
+    return true;
 }
 
 const char *truths_skipped_owned(void)

@@ -253,6 +253,12 @@ static bool is_glass_question(const char *id)
 
 /* The honest answer as an option value, or NULL with s_describe set when no
  * option says it. */
+/* The consent questions a truthful operator answers "go" (HW-84: expander.go among them). */
+static bool go_question(const char *id)
+{
+    return !strcmp(id, "discover.go") || !strcmp(id, "rgb.go") || !strcmp(id, "bl.pinned") || !strcmp(id, "expander.go");
+}
+
 static const char *honest(const char *id, const char *q, const scene_t *s,
                           const probe_option_t *o, size_t n)
 {
@@ -264,8 +270,7 @@ static const char *honest(const char *id, const char *q, const scene_t *s,
     if (!strcmp(id, "board.touch")) return T.has_touch ? "yes" : "no";
     if (!strcmp(id, "touch.hold")) return "ready";
     if (!strcmp(id, "board.panel_class")) return T.epaper ? "epaper" : "lcd";
-    if (!strcmp(id, "discover.go") || !strcmp(id, "rgb.go")
-        || !strcmp(id, "bl.pinned")) return "go";
+    if (go_question(id)) return "go";
 
     if (!strcmp(id, "bl.baseline")) {
         s_baseline_dark = !s->lit;
@@ -430,8 +435,7 @@ static int wrong_of(const probe_option_t *o, size_t n, int right)
 
 static bool consent_question(const char *id)
 {
-    return !strcmp(id, "discover.go") || !strcmp(id, "rgb.go")
-        || !strcmp(id, "bl.pinned") || !strcmp(id, "touch.hold");
+    return go_question(id) || !strcmp(id, "touch.hold");
 }
 
 static void log_q(const char *id, const char *honest_v, const char *given,

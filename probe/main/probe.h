@@ -100,6 +100,45 @@ int probe_rail_held(void);
 void probe_rail_command(char *words);
 /* step pins=G:L,... [hold=MS] [pairs=SDA/SCL,...] [control=G] - rail.c. @req HW-79 */
 void probe_step_command(char *words);
+/* touchrst rst=G pair=SDA/SCL [int=G] [level=0|1] - rail.c. @req HW-85 */
+void probe_touch_reset_command(char *words);
+
+/* @req HW-79 @req HW-84. The I2C pairs a step scans before and during its change. */
+#define PROBE_PAIRS_MAX 4
+typedef struct {
+    int pins[PROBE_PAIRS_MAX][2], count;
+} probe_pairs_t;
+bool probe_pairs_parse(probe_pairs_t *pairs, char *value);   /* SDA/SCL,...; false past PROBE_PAIRS_MAX */
+void probe_pairs_json(const probe_pairs_t *pairs, char *out, size_t size);   /* [SDA,SCL],... for a record */
+/* Each `key=value` word handed to `take`; false at the first without `=` or that `take` refuses. */
+typedef bool (*probe_word_t)(void *target, const char *key, char *value);
+bool probe_words_parse(char *words, probe_word_t take, void *target);
+/* Why a step may not drive `gpio` (a pin of `pairs`, reserved, a boot strap, driven by another chip), or NULL. */
+const char *probe_step_pin_refused(int gpio, const probe_pairs_t *pairs);
+/* Makes the change (apply) or undoes it; on apply, the GPIOs it now drives, which no reading pulls. */
+typedef unsigned long long (*probe_change_t)(void *context, bool apply);
+typedef struct {
+    char changed[160], came_back[160], kept_before[32], kept_during[32];   /* JSON list bodies */
+    bool returned;
+} probe_effect_t;
+/* Every pin read twice and the pairs scanned, the change held `hold_ms`, read and scanned, undone, read again. */
+void probe_effect_measure(const probe_pairs_t *pairs, int hold_ms, probe_change_t change, void *context,
+                          probe_effect_t *out);
+
+/* @req HW-84. A pair measured and clocked as i2cscan clocks it, for register access (expander.c). */
+typedef struct {
+    int sda, scl, half_us;
+    bool failed;               /* a released line never came back */
+} probe_i2c_bus_t;
+const char *probe_i2c_open(probe_i2c_bus_t *bus, int sda_gpio, int scl_gpio);   /* why it refused, or NULL */
+bool probe_i2c_read(probe_i2c_bus_t *bus, uint8_t address, int register_byte, uint8_t *out, int count);   /* -1: none */
+bool probe_i2c_write(probe_i2c_bus_t *bus, uint8_t address, const uint8_t *bytes, int count);
+bool probe_i2c_answers(probe_i2c_bus_t *bus, uint8_t address);
+const char *probe_i2c_expander(probe_i2c_bus_t *bus, uint8_t address);   /* AW9523, TCA9555, PCA9554 or NULL */
+void probe_i2c_close(probe_i2c_bus_t *bus);   /* both lines released as inputs */
+/* expander [clear | sda=S scl=C addr=A chip=K pin=N level=L [hold=MS] [pairs=...]] - expander.c. @req HW-84 */
+void probe_expander_command(char *words);
+void probe_expander_boot(void);   /* a switch the last boot never finished blacklists its pin */
 /* One pair, internal pull-ups only, measured, slow and repeated; one {t:i2cscan} record. Returns the
  * addresses kept, or -1 when the lines refused or the result was not plausible. @req HW-80 */
 int probe_i2c_scan_pair(int sda_gpio, int scl_gpio);

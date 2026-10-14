@@ -1,5 +1,5 @@
 {
-  "_doc": "Probe primitives the server drives (HW-79, HW-80): console command in, records out. The probe refuses anything unsafe and says why in an err record; it decides nothing. Records below are from the host backtest (probe/test/host), not a board.",
+  "_doc": "Probe primitives the server drives (HW-79, HW-80, HW-84, HW-85): console command in, records out. The probe refuses anything unsafe and says why in an err record; it decides nothing. Records below are from the host backtest (probe/test/host), not a board.",
   "i2cscan": {
     "command": "i2cscan <sda> <scl>",
     "outcomes": ["ok", "clamped", "stuck_low", "no_rise", "contention", "implausible"],
@@ -15,13 +15,28 @@
     "command": "step pins=G:L,... [hold=MS] [pairs=SDA/SCL,...] [control=G]",
     "limits": {"group_max": 8, "hold_min_ms": 50, "pairs_max": 4},
     "refuses": ["reserved or held pin", "boot strap (0, 3, 45, 46 on the S3)", "pin measured driven by another chip", "a pin of a pair to scan"],
-    "record": {"t": "step", "group": "test", "drove": [15], "hold_ms": 50, "changed": [16, 17, 18], "came_back": [16, 17, 18], "returned": true, "kept_before": [-1], "kept_during": [1]},
-    "control_record": {"t": "step", "group": "control", "drove": [12], "hold_ms": 50, "changed": [], "came_back": [], "returned": true, "kept_before": [-1], "kept_during": [-1]},
-    "kept": "per pair, the addresses kept by i2cscan; -1 when the lines refused or the result was implausible; each scan also emits its own i2cscan record"
+    "record": {"t": "step", "group": "test", "asked": "15:1", "drove": [15], "hold_ms": 50, "pairs": [[18, 17]], "changed": [16, 17, 18], "came_back": [16, 17, 18], "returned": true, "kept_before": [-1], "kept_during": [1]},
+    "control_record": {"t": "step", "group": "control", "asked": "12:1", "drove": [12], "hold_ms": 50, "pairs": [[18, 17]], "changed": [], "came_back": [], "returned": true, "kept_before": [-1], "kept_during": [-1]},
+    "kept": "per pair in `pairs`, the addresses kept by i2cscan; -1 when the lines refused or the result was implausible; `asked` is the group as the server gave it; each scan also emits its own i2cscan record"
   },
   "rail": {
     "commands": ["rail [GPIO [high|low]]", "rail hold GPIO [high|low]", "rail release"],
     "record": {"t": "rail", "gpio": 15, "level": 1, "source": "asked", "drove": true, "changed": [16, 17, 18], "came_back": [16, 17, 18]}
   },
-  "not_yet": ["expander pin steps (switch expander pin N through the identified chip)", "reset search (GT911 INT-level address strap timing)"]
+  "expander": {
+    "command": "expander sda=S scl=C addr=A chip=K pin=N level=0|1 [hold=MS] [pairs=SDA/SCL,...]; expander [clear]",
+    "chips": {"PCA9554": "8 pins; input 0x00, output 0x01, direction 0x03; no pointer increment", "TCA9555": "16 pins (XL95xx alike); input 0x00, output 0x02, direction 0x06; the pointer toggles within a pair", "AW9523": "16 pins; input 0x00, output 0x02, direction 0x04; no input pull-up, so an input pin is refused", "CH422G": "8 IO pins; commands 0x24 mode (IO_OE turns all eight to outputs), 0x38 outputs, 0x26 inputs", "CH32V00x": "named by the server from its address and known boards; the probe has no register map and refuses"},
+    "limits": {"hold_ms": [50, 1000], "hold_default_ms": 200},
+    "refuses": ["a chip the address does not read as now", "a chip without a register map here", "a pin the chip lacks", "a pin that toggles between two reads", "an input reading low against its pull-up, or an output reading against its level", "on a CH422G, any IO pin reading low", "a pin blacklisted this session", "expander.go not answered yes"],
+    "sequence": "inputs read twice 10 ms apart; NVS probe/expsw records the switch; output level, then direction; hold; every GPIO re-read and the pairs scanned; direction, then level, put back; the record cleared",
+    "record": {"t": "expander_step", "addr": "0x20", "chip": "PCA9554", "pin": 2, "level": 1, "hold_ms": 200, "inputs": "0x00BF", "pairs": [[8, 9]], "changed": [8, 9], "came_back": [8, 9], "returned": true, "kept_before": [1], "kept_during": [2], "restored": true},
+    "latch": {"t": "expander", "blacklisted": "0x20:5", "kept": true, "why": "the board reset while this expander pin was switched: a power latch, so it is never switched again this session"}
+  },
+  "touchrst": {
+    "command": "touchrst rst=G pair=SDA/SCL [int=G] [level=0|1]",
+    "timing": "INT driven to level, RST low 10 ms, RST high, INT held 200 ms then released, the pair scanned (i2cscan), RST released",
+    "selects": {"0": "0x5D", "1": "0x14"},
+    "refuses": "what step refuses, for rst and int: reserved or held, a boot strap, driven by another chip, a pin of the pair",
+    "record": {"t": "touch_reset", "rst": 21, "int": 16, "int_level": 0, "selects": "0x5D", "pulsed": true, "sda": 8, "scl": 9, "kept": 1}
+  }
 }

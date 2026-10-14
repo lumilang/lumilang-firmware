@@ -620,6 +620,8 @@ static const char *HELP[] = {
     "i2c <sda> <scl>   scan one named bus",
     "step pins=G:L,... [hold=ms] [pairs=sda/scl,...] [control=G]   drive a group, re-read every pin, scan the pairs, let go, compare with the control pin",
     "i2cscan <sda> <scl>   one pair on the internal pull-ups: lines measured, clock from their rise, every address asked three times, identities read",
+    "expander sda=S scl=C addr=A chip=K pin=N level=L [hold=ms] [pairs=...]   switch one IO expander pin briefly, re-read, put it back; expander [clear] lists or empties the blacklist",
+    "touchrst rst=G pair=sda/scl [int=G] [level=0|1]   pulse a touch reset candidate with a GT911's INT strap, then scan the pair",
     "rail [gpio [high|low]]   drive each candidate (or one pin) weakly and report which other pins idle differently; rail hold <gpio> [high|low] | rail release",
     "gpio <n> <0|1>    drive a pin, refusing if something else already is",
     "gpio force <n> <l> drive it anyway - you are asserting nothing else does",
@@ -778,6 +780,8 @@ static void c_refine(char *a)    { (void) a; probe_refine(); }
 static void c_fingerprint(char *a) { probe_fingerprint(a); }   /* @req HW-34 */
 static void c_rail(char *a)      { probe_rail_command(a); }   /* @req HW-79 */   // namecheck: ok PLAIN's handler shape
 static void c_step(char *a)      { probe_step_command(a); }   /* @req HW-79 */   // namecheck: ok PLAIN's handler shape
+static void c_expander(char *words) { probe_expander_command(words); }   /* @req HW-84 */   // namecheck: ok PLAIN's handler shape
+static void c_touchrst(char *words) { probe_touch_reset_command(words); }   /* @req HW-85 */   // namecheck: ok PLAIN's handler shape
 
 /* @req HW-80 */
 static void c_i2cscan(char *words)   // namecheck: ok PLAIN's handler shape
@@ -797,7 +801,7 @@ static const struct {
     {"run", c_run}, {"discover", c_discover}, {"identify", c_identify}, {"board", c_board},
     {"efuse", c_efuse}, {"boards", c_boards}, {"findtouch", c_findtouch}, {"rescue", c_rescue},
     {"findrst", c_findrst}, {"bus", c_bus}, {"refine", c_refine}, {"fingerprint", c_fingerprint}, {"rail", c_rail},
-    {"i2cscan", c_i2cscan}, {"step", c_step},
+    {"i2cscan", c_i2cscan}, {"step", c_step}, {"expander", c_expander}, {"touchrst", c_touchrst},
 };
 
 static bool plain_command(const char *cmd, char *arg)

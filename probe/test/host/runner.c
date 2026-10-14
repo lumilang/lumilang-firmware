@@ -1,5 +1,6 @@
 /* backtest's modes: selftest, one, wave1 (the suite and its report). */
 #include <stdio.h>
+#include <setjmp.h>
 #include <stdlib.h>
 #include <string.h>
 #include <time.h>
@@ -33,7 +34,7 @@ bool truth_by_id(const char *id, truth_t *out)
             return true;
         }
     }
-    if (truth_rail_board(id, out) || truth_i2c_case(id, out)) {
+    if (truth_rail_board(id, out) || truth_i2c_case(id, out) || truth_expander_case(id, out)) {
         return true;
     }
     const probe_candidate_t *c = rom_candidate(id);
@@ -202,6 +203,31 @@ static bool needles_found(const run_spec_t *planned, const char *id, const char 
     return needles_in(text, id, needles);
 }
 
+static jmp_buf *s_reset_target;
+
+void simulated_board_reset(void)
+{
+    if (s_reset_target) {
+        longjmp(*s_reset_target, 1);
+    }
+}
+
+/* One console command; a board reset under it ends it there and runs what the probe runs at boot. @req HW-84 */
+static void dispatch_until_reset(const char *command)
+{
+    jmp_buf target;
+    s_reset_target = &target;
+    if (setjmp(target)) {
+        s_reset_target = NULL;
+        i2cbus_reset();
+        probe_emitf("{\"t\":\"sim\",\"msg\":\"the board reset\"}");
+        probe_expander_boot();
+        return;
+    }
+    probe_console_dispatch(command, NULL);
+    s_reset_target = NULL;
+}
+
 /* console TRUTH NEEDLES CMD... - console commands against a truth, in this
  * process; every `|`-separated needle must be in the transcript. @req HW-79 */
 int console_mode(int argc, char **argv)
@@ -215,7 +241,7 @@ int console_mode(int argc, char **argv)
         return 2;
     }
     for (int command = 2; command < argc; command++) {
-        probe_console_dispatch(argv[command], NULL);
+        dispatch_until_reset(argv[command]);
     }
     bool ok = needles_in(op_transcript(), argv[0], argv[1]);
     if (!ok) {

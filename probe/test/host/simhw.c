@@ -349,10 +349,54 @@ esp_err_t nvs_open(const char *ns, nvs_open_mode_t mode, nvs_handle_t *out)
     if (!s_nvs_init) {
         return ESP_ERR_NVS_NOT_INITIALIZED;
     }
+    if (!strcmp(ns, "probe")) {   /* @req HW-84: expander.c's switch in flight and blacklist */
+        *out = 2;
+        return ESP_OK;
+    }
     if (strcmp(ns, "panelcfg") != 0) {
         return ESP_ERR_NOT_FOUND;
     }
     *out = 1;
+    return ESP_OK;
+}
+
+/* @req HW-84. The probe namespace's strings: a few, and they outlive simulated_board_reset() as NVS does. */
+static struct {
+    char key[16], value[72];
+} s_probe_rows[8];
+
+static int probe_row(const char *key, bool make)
+{
+    int empty = -1;
+    for (int index = 0; index < 8; index++) {
+        if (!strcmp(s_probe_rows[index].key, key)) {
+            return index;
+        }
+        empty = empty < 0 && !s_probe_rows[index].key[0] ? index : empty;
+    }
+    if (make && empty >= 0) {
+        snprintf(s_probe_rows[empty].key, sizeof s_probe_rows[empty].key, "%s", key);
+    }
+    return make ? empty : -1;
+}
+
+esp_err_t nvs_get_str(nvs_handle_t handle, const char *key, char *out, size_t *length)   // namecheck: ok ESP-IDF's name
+{
+    int index = handle == 2 ? probe_row(key, false) : -1;
+    if (index < 0 || strlen(s_probe_rows[index].value) + 1 > *length) {
+        return ESP_ERR_NVS_NOT_FOUND;
+    }
+    snprintf(out, *length, "%s", s_probe_rows[index].value);
+    return ESP_OK;
+}
+
+esp_err_t nvs_erase_key(nvs_handle_t handle, const char *key)
+{
+    int index = handle == 2 ? probe_row(key, false) : -1;
+    if (index < 0) {
+        return ESP_ERR_NVS_NOT_FOUND;
+    }
+    memset(&s_probe_rows[index], 0, sizeof s_probe_rows[index]);
     return ESP_OK;
 }
 
@@ -399,7 +443,13 @@ esp_err_t nvs_set_u8(nvs_handle_t h, const char *k, uint8_t v)
 
 esp_err_t nvs_set_str(nvs_handle_t h, const char *k, const char *v)
 {
-    (void) h;
+    int index = h == 2 ? probe_row(k, true) : -1;
+    if (h == 2) {
+        if (index >= 0) {
+            snprintf(s_probe_rows[index].value, sizeof s_probe_rows[index].value, "%s", v);
+        }
+        return index >= 0 ? ESP_OK : ESP_FAIL;
+    }
     nvs_row_t *r = row(k);
     if (r) { r->kind = 2; snprintf(r->s, sizeof(r->s), "%s", v); }
     return ESP_OK;

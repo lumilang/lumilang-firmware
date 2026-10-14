@@ -31,10 +31,7 @@
 #define RUN_MAX            4
 #define KEPT_MAX          16
 
-typedef struct {
-    int sda, scl, half_us;
-    bool failed;               /* a released line never came back */
-} bus_t;
+typedef probe_i2c_bus_t bus_t;
 
 typedef struct {
     int millivolts, idle, rise_us;
@@ -143,14 +140,17 @@ static bool answers(bus_t *bus, uint8_t address)
     return acknowledged && !bus->failed;
 }
 
-/* `count` bytes from `register_bytes` (one or two pointer bytes); false when any part went unacknowledged. */
+/* `count` bytes from `register_bytes` (none, one or two pointer bytes); false when any part went unacknowledged. */
 static bool read_registers(bus_t *bus, uint8_t address, const uint8_t *register_bytes, int register_length, uint8_t *out,
                            int count)
 {
-    start(bus);
-    bool ok = write_byte(bus, (uint8_t) (address << 1));
-    for (int index = 0; ok && index < register_length; index++) {
-        ok = write_byte(bus, register_bytes[index]);
+    bool ok = true;
+    if (register_length > 0) {
+        start(bus);
+        ok = write_byte(bus, (uint8_t) (address << 1));
+        for (int index = 0; ok && index < register_length; index++) {
+            ok = write_byte(bus, register_bytes[index]);
+        }
     }
     start(bus);
     ok = ok && write_byte(bus, (uint8_t) (address << 1 | 1));
@@ -185,14 +185,40 @@ static bool aw9523(bus_t *bus, uint8_t address)
            && answer == 0x23;
 }
 
+/* Registers `first`.. read `width` at a time (a PCA9554 never moves its pointer, a TCA9555 only within a pair). */
+static bool read_each(bus_t *bus, uint8_t address, uint8_t first, int width, uint8_t *out, int count)
+{
+    bool ok = true;
+    for (int at = 0; ok && at < count; at += width) {
+        uint8_t pointer = (uint8_t) (first + at);
+        ok = read_registers(bus, address, &pointer, 1, out + at, width);
+    }
+    return ok;
+}
+
 /* PCA/TCA9554 at its power-on defaults: output 0xFF, polarity 0x00, configuration 0xFF. */
 static bool pca9554_defaults(bus_t *bus, uint8_t address)
 {
-    static const uint8_t OUTPUT_REGISTER = 0x01;
     uint8_t answer[3] = {0};
     bool range = (address >= 0x20 && address <= 0x27) || (address >= 0x38 && address <= 0x3F);
-    return range && read_registers(bus, address, &OUTPUT_REGISTER, 1, answer, 3)
+    return range && read_each(bus, address, 0x01, 1, answer, 3)
            && answer[0] == 0xFF && answer[1] == 0x00 && answer[2] == 0xFF;
+}
+
+/* @req HW-84. TCA9555/XL95xx at its defaults: outputs 0xFF 0xFF, polarity 0x00 0x00, configuration 0xFF 0xFF. */
+static bool tca9555_defaults(bus_t *bus, uint8_t address)
+{
+    static const uint8_t DEFAULTS[6] = {0xFF, 0xFF, 0x00, 0x00, 0xFF, 0xFF};
+    uint8_t answer[6] = {0};
+    return address >= 0x20 && address <= 0x27 && read_each(bus, address, 0x02, 2, answer, 6)
+           && !memcmp(answer, DEFAULTS, sizeof DEFAULTS);
+}
+
+/* @req HW-84. The expander a register read confirms at `address`, or NULL; the 16-bit part is asked first. */
+static const char *expander_name(bus_t *bus, uint8_t address)
+{
+    return aw9523(bus, address) ? "AW9523" : tca9555_defaults(bus, address) ? "TCA9555"
+           : pca9554_defaults(bus, address) ? "PCA9554" : NULL;
 }
 
 /* What the identity read says about `address`, or NULL for none it can confirm. */
@@ -201,14 +227,12 @@ static const char *identity(bus_t *bus, uint8_t address, char *text, size_t size
     if (touch_identity(bus, address, text)) {
         return text;
     }
-    if (aw9523(bus, address)) {
-        return "AW9523";
-    }
-    if (pca9554_defaults(bus, address)) {
-        snprintf(text, size, "PCA9554 defaults");
+    const char *expander = expander_name(bus, address);
+    if (expander && strcmp(expander, "AW9523")) {
+        snprintf(text, size, "%s defaults", expander);
         return text;
     }
-    return NULL;
+    return expander;
 }
 
 /* The line under the internal pull-up, and its rise from a released low. */
@@ -331,6 +355,63 @@ static void found_json(bus_t *bus, const uint8_t *kept, int count, char *out, si
     snprintf(out, size, "\"confirmed\":{%s},\"acked_only\":[%s],", confirmed, acked);
 }
 
+/* Half a clock from the slower line's rise: five rises, 50-500 us. */
+static int half_period(const line_t *sda, const line_t *scl)
+{
+    int slower = sda->rise_us > scl->rise_us ? sda->rise_us : scl->rise_us;
+    return slower * 5 < HALF_FLOOR_US ? HALF_FLOOR_US : slower * 5 > HALF_CEIL_US ? HALF_CEIL_US : slower * 5;
+}
+
+/* @req HW-84. The scan's line checks and clock, for a caller that reads and writes registers. */
+const char *probe_i2c_open(probe_i2c_bus_t *bus, int sda_gpio, int scl_gpio)
+{
+    line_t sda = {0}, scl = {0};
+    bool recovered = false;
+    *bus = (probe_i2c_bus_t) {.sda = sda_gpio, .scl = scl_gpio, .half_us = HALF_FLOOR_US};
+    if (probe_pin_is_dangerous(sda_gpio) || probe_pin_is_dangerous(scl_gpio) || sda_gpio == scl_gpio) {
+        return "reserved or held";
+    }
+    const char *refused = lines_refuse(bus, &sda, &scl, &recovered);
+    bus->half_us = refused ? bus->half_us : half_period(&sda, &scl);
+    if (refused) {
+        probe_i2c_close(bus);
+    }
+    return refused;
+}
+
+bool probe_i2c_read(probe_i2c_bus_t *bus, uint8_t address, int register_byte, uint8_t *out, int count)
+{
+    uint8_t pointer = (uint8_t) register_byte;
+    return read_registers(bus, address, &pointer, register_byte < 0 ? 0 : 1, out, count);
+}
+
+bool probe_i2c_write(probe_i2c_bus_t *bus, uint8_t address, const uint8_t *bytes, int count)
+{
+    start(bus);
+    bool ok = write_byte(bus, (uint8_t) (address << 1));
+    for (int index = 0; ok && index < count; index++) {
+        ok = write_byte(bus, bytes[index]);
+    }
+    stop(bus);
+    return ok && !bus->failed;
+}
+
+bool probe_i2c_answers(probe_i2c_bus_t *bus, uint8_t address)
+{
+    return answers(bus, address);
+}
+
+const char *probe_i2c_expander(probe_i2c_bus_t *bus, uint8_t address)
+{
+    return expander_name(bus, address);
+}
+
+void probe_i2c_close(probe_i2c_bus_t *bus)
+{
+    probe_release_one(bus->sda);
+    probe_release_one(bus->scl);
+}
+
 int probe_i2c_scan_pair(int sda_gpio, int scl_gpio)
 {
     if (probe_panel_is_up() || probe_pin_is_dangerous(sda_gpio) || probe_pin_is_dangerous(scl_gpio)
@@ -348,16 +429,14 @@ int probe_i2c_scan_pair(int sda_gpio, int scl_gpio)
     const char *outcome = lines_refuse(&bus, &sda, &scl, &recovered);
     int count = 0;
     if (!outcome) {
-        int slower = sda.rise_us > scl.rise_us ? sda.rise_us : scl.rise_us;
-        bus.half_us = slower * 5 < HALF_FLOOR_US ? HALF_FLOOR_US : slower * 5 > HALF_CEIL_US ? HALF_CEIL_US : slower * 5;
+        bus.half_us = half_period(&sda, &scl);
         count = scan(&bus, kept);
         outcome = bus.failed ? "contention" : implausible(kept, count) ? "implausible" : "ok";
         if (!strcmp(outcome, "ok")) {
             found_json(&bus, kept, count, found, sizeof found);
         }
     }
-    probe_release_one(sda_gpio);
-    probe_release_one(scl_gpio);
+    probe_i2c_close(&bus);
     report(&bus, &sda, &scl, outcome, recovered, found, (int) ((xTaskGetTickCount() - began) * portTICK_PERIOD_MS));
     return strcmp(outcome, "ok") ? -1 : count;
 }

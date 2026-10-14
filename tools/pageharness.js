@@ -713,8 +713,11 @@ async function publishedModule(src) {
   if (!YAML) return null;
   if (!hooked) {
     hooked = true;
-    require('module').registerHooks({resolve: (spec, ctx, next) => (spec === 'yaml'
-      ? {url: require('url').pathToFileURL(path.join(YAML, 'browser', 'index.js')).href, shortCircuit: true} : next(spec, ctx))});
+    const url = require('url').pathToFileURL(path.join(YAML, 'browser', 'index.js')).href, Module = require('module');
+    // Node before 22.15 has no registerHooks; register() takes the same hook from a module of its own.
+    const resolve = (specifier, context, nextResolve) => (specifier === 'yaml' ? {url, shortCircuit: true} : nextResolve(specifier, context));
+    if (Module.registerHooks) Module.registerHooks({resolve});
+    else Module.register('data:text/javascript,' + encodeURIComponent('const url = ' + JSON.stringify(url) + '; export const resolve = ' + resolve));
   }
   const rel = src.replace(new RegExp('^board-import/'), '');
   const pkg = [path.join(ROOT, 'node_modules', '@LumiLang', 'board-import'), path.join(ROOT, 'lumilang-tools', 'packages', 'board-import')]

@@ -1079,6 +1079,13 @@ remain are the ones with no instrument on the other side.
   internal pull-ups, refuses a line that idles low or clamped below 2.3 V,
   clocks no faster than five rise times allow, and keeps an address only
   when it answers three times; a stuck-low SDA acknowledges every address.
+- **An expander pin is switched only once its chip and its pin are known.**
+  `expander` (HW-84) re-reads the chip's identity, reads every pin twice and
+  refuses one something else drives, records the switch in NVS, switches one
+  pin for about 200 ms and puts it back. A switch the next boot finds
+  unfinished was a power latch: that pin is blacklisted for the session.
+  `touchrst` (HW-85) pulses one reset candidate with a GT911's INT strap
+  (INT low: 0x5D, high: 0x14; 10 ms before the rise, 200 ms after).
 
 ---
 

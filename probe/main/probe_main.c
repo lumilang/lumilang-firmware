@@ -595,6 +595,8 @@ void app_main(void)
                     (unsigned long) s_boot_count, (unsigned long) s_boot_count);
     }
 
+    probe_expander_boot();   /* @req HW-84: a switch the last boot never finished was a power latch */
+
     /* Runs stages 1-3 (measure/identify, ask nothing) unattended, then stops
      * before stage 4 (which asks). At boot, stage 4 would block on a question
      * nobody can see: the flashing page isn't listening yet (esp-web-tools is

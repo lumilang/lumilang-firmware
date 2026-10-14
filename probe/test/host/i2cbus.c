@@ -1,8 +1,9 @@
-/* A bit-level I2C bus for the scan tests (HW-80): one device on the truth's touch
+/* A bit-level I2C bus for the scan tests (HW-80): devices on the truth's touch
  * pair, driven by the probe's own pin writes. Lines are wired-AND of the probe and
  * the device, rise only after T.i2c_rise_us from a released low, and only where a
  * pull-up exists (the truth's or the internal one). Only truths with T.i2c_model
- * use it, so no other run changes. */
+ * use it, so no other run changes. Beside the touch part, an IO expander (HW-84)
+ * with its register file, and a touch part held in reset until a strap (HW-85). */
 #include <string.h>
 
 #include "sim.h"
@@ -11,12 +12,16 @@ typedef enum { BUS_IDLE, BUS_ADDRESS, BUS_WRITE, BUS_READ } phase_t;
 
 static struct {
     phase_t phase;
-    int bits, shift, pointer_bytes, read_index, pass, scl_rises;
+    int bits, shift, pointer_bytes, read_index, pass, scl_rises, address, written;
     bool selected, reading, ack_bit, device_low, master_ack;
     uint8_t pointer[2];
     uint64_t released_at[64], scl_held_until;
     bool was_low[64];
     int last_sda, last_scl;
+    /* @req HW-84: the expander's registers (AW9523's id at 0x10), the CH422G's mode and outputs */
+    uint8_t expander[0x20], ch422g_mode, ch422g_out;
+    /* @req HW-85: the address a reset latched (-1: held in reset), and RST as last seen */
+    int strapped, reset_level;
 } s_bus;
 
 static bool modelled(int gpio)
@@ -49,25 +54,135 @@ int i2cbus_level(int gpio)
     return !held && rise_done && pulled_up(gpio);
 }
 
+/* ---- the expander (HW-84) --------------------------------------------------------------------------- */
+
+static bool expander_is(const char *chip)
+{
+    return T.expander_chip && !strcmp(T.expander_chip, chip);
+}
+
+static bool expander_at(int address)
+{
+    bool ch422g = expander_is("CH422G") && (address == 0x23 || address == 0x24 || address == 0x26 || address == 0x38);
+    return ch422g || (T.expander_chip && address == T.expander_address);
+}
+
+/* Output and direction registers by chip; direction 1 is input on all of them. */
+static void expander_registers(int *output, int *direction)
+{
+    *output = expander_is("PCA9554") ? 0x01 : 0x02;
+    *direction = expander_is("PCA9554") ? 0x03 : expander_is("AW9523") ? 0x04 : 0x06;
+}
+
+/* True when the chip drives `pin` as an output; its level into *level. */
+static bool expander_output(int pin, int *level)
+{
+    if (expander_is("CH422G")) {
+        *level = s_bus.ch422g_out >> pin & 1;
+        return s_bus.ch422g_mode & 1;
+    }
+    int output, direction;
+    expander_registers(&output, &direction);
+    *level = s_bus.expander[output + pin / 8] >> pin % 8 & 1;
+    return T.expander_chip && !(s_bus.expander[direction + pin / 8] >> pin % 8 & 1);
+}
+
+bool i2cbus_expander_drives(int pin, int level)
+{
+    int got = 0;
+    return expander_output(pin, &got) && got == level;
+}
+
+/* What an input register reads for pins 8*port..: the chip's output, another part, or the pull-up. */
+static uint8_t expander_inputs(int port)
+{
+    uint8_t value = 0;
+    for (int bit = 0; bit < 8; bit++) {
+        int pin = port * 8 + bit, level = 1;
+        if (!expander_output(pin, &level)) {
+            level = T.expander_driven >> pin & 1 ? (int) (T.expander_driven_levels >> pin & 1) : !expander_is("AW9523");
+        }
+        value |= (uint8_t) (level << bit);
+    }
+    return value;
+}
+
+/* The register a read's `index`th byte comes from: PCA9554 repeats, TCA9555 toggles in its pair, AW9523 counts. */
+static int expander_pointer(int index)
+{
+    int first = s_bus.pointer[0];
+    return expander_is("PCA9554") ? first : expander_is("TCA9555") ? (index & 1 ? first ^ 1 : first) : first + index;
+}
+
+static uint8_t expander_read(int index)
+{
+    if (expander_is("CH422G")) {
+        return s_bus.address == 0x26 ? expander_inputs(0) : 0xFF;
+    }
+    int at = expander_pointer(index) & 0x1F;
+    bool input = expander_is("PCA9554") ? at == 0 : at <= 1;
+    return input ? expander_inputs(at) : s_bus.expander[at];
+}
+
+static void expander_write(uint8_t value)
+{
+    if (expander_is("CH422G")) {
+        s_bus.ch422g_mode = s_bus.address == 0x24 ? value : s_bus.ch422g_mode;
+        s_bus.ch422g_out = s_bus.address == 0x38 ? value : s_bus.ch422g_out;
+    } else if (s_bus.written == 0) {
+        s_bus.pointer[0] = value;
+    } else {
+        s_bus.expander[expander_pointer(s_bus.written - 1) & 0x1F] = value;
+    }
+    int level = 0;
+    if (T.expander_latch_pin >= 0 && expander_output(T.expander_latch_pin, &level)) {
+        simulated_board_reset();   /* the pin cut the board's own supply */
+    }
+}
+
+static void expander_defaults(void)
+{
+    memset(s_bus.expander, 0, sizeof s_bus.expander);
+    int output, direction;
+    expander_registers(&output, &direction);
+    int ports = expander_is("PCA9554") ? 1 : 2;
+    memset(s_bus.expander + output, 0xFF, (size_t) ports);
+    memset(s_bus.expander + direction, 0xFF, (size_t) ports);
+    s_bus.expander[0x10] = expander_is("AW9523") ? 0x23 : 0;
+    s_bus.ch422g_mode = 0;
+    s_bus.ch422g_out = 0xFF;
+}
+
+/* ---- the touch part --------------------------------------------------------------------------------- */
+
 /* Register `pointer` of the truth's chip, as its identity read returns it. */
 static uint8_t register_byte(int index)
 {
+    if (expander_at(s_bus.address)) {
+        return expander_read(index);
+    }
     int register_address = s_bus.pointer_bytes == 2 ? s_bus.pointer[0] << 8 | s_bus.pointer[1] : s_bus.pointer[0];
     const char *chip = T.t_chip ? T.t_chip : "";
     if (!strcmp(chip, "GT911") && register_address == 0x8140) return (uint8_t) "9110"[index & 3];
     if (!strcmp(chip, "CST816") && register_address == 0xA7) return 0xB5;
     if (!strcmp(chip, "FT6236") && register_address == 0xA8) return 0x11;
     if (!strcmp(chip, "AW9523") && register_address == 0x10) return 0x23;
-    if (!strcmp(chip, "PCA9554")) return register_address + index == 2 ? 0x00 : 0xFF;   /* power-on defaults */
+    if (!strcmp(chip, "PCA9554")) return register_address == 2 ? 0x00 : 0xFF;   /* power-on defaults, no increment */
     return 0xFF;
+}
+
+/* The touch part's address now: as the truth says, or as its last reset strapped it (HW-85). */
+static int touch_address(void)
+{
+    return T.touch_reset >= 0 ? s_bus.strapped : T.t_addr;
 }
 
 static bool device_answers(int address)
 {
     bool ch422g = T.t_chip && !strcmp(T.t_chip, "CH422G")
                   && (address == 0x23 || address == 0x24 || address == 0x26 || address == 0x38);
-    bool here = T.i2c_any_address || address == T.t_addr || ch422g;
-    return here && world_rail_on() && !(T.i2c_flaky && s_bus.pass > 0 && address == T.t_addr);
+    bool here = T.i2c_any_address || address == touch_address() || ch422g;
+    return expander_at(address) || (here && world_rail_on() && !(T.i2c_flaky && s_bus.pass > 0 && address == T.t_addr));
 }
 
 /* SCL rose: sample what the device or probe put on SDA. */
@@ -96,8 +211,13 @@ static void byte_done(void)
         int address = s_bus.shift >> 1;
         s_bus.reading = s_bus.shift & 1;
         s_bus.selected = device_answers(address);
+        s_bus.address = address;
+        s_bus.written = 0;
         s_bus.pass += address == T.t_addr && !s_bus.reading;
         s_bus.pointer_bytes = s_bus.reading ? s_bus.pointer_bytes : 0;
+    } else if (s_bus.phase == BUS_WRITE && expander_at(s_bus.address)) {
+        expander_write((uint8_t) s_bus.shift);
+        s_bus.written++;
     } else if (s_bus.phase == BUS_WRITE && s_bus.pointer_bytes < 2) {
         s_bus.pointer[s_bus.pointer_bytes++] = (uint8_t) s_bus.shift;
     }
@@ -144,8 +264,24 @@ static void scl_changed(int sda, int scl)
     }
 }
 
+/* @req HW-85. RST held low keeps the part in reset; its rise latches INT's level as the address. */
+static void reset_written(void)
+{
+    int level = g_gpio.mode[T.touch_reset] != GM_INPUT ? g_gpio.out[T.touch_reset] : 0;   /* a pull-down when released */
+    if (level && !s_bus.reset_level) {
+        int interrupt = T.t_int >= 0 && g_gpio.mode[T.t_int] != GM_INPUT ? g_gpio.out[T.t_int] : 0;
+        s_bus.strapped = interrupt ? 0x14 : 0x5D;
+    } else if (!level) {
+        s_bus.strapped = -1;
+    }
+    s_bus.reset_level = level;
+}
+
 void i2cbus_written(int gpio)
 {
+    if (T.touch_reset >= 0 && gpio == T.touch_reset) {
+        reset_written();
+    }
     if (!modelled(gpio)) {
         return;
     }
@@ -168,4 +304,6 @@ void i2cbus_reset(void)
 {
     memset(&s_bus, 0, sizeof s_bus);
     s_bus.last_sda = s_bus.last_scl = 1;
+    s_bus.strapped = -1;
+    expander_defaults();
 }
