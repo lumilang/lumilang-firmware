@@ -856,6 +856,43 @@ def test_a_rerun_prunes_leftovers_and_unneeded_merged_images_are_not_published()
               and (hidden / "firmware" / "probe-esp32.bin").is_file())
 
 
+def board_pages_site(out):
+    """(listed entries, page text by id, the index, the expired page, the count written, every setup line) for WEB-38's tests."""
+    import boardpages
+    boards = [board for board in map(mksite.read_board, sorted((ROOT / "boards").glob("*.yml"))) if board.get("id")]
+    experimental, left_out = experimental_boards.install_inputs(mksite.read_board, mksite.PANEL_DRIVES)
+    catalogue = json.loads((ROOT / "boards" / "experimental" / "boards.json").read_text())
+    lines = [item["setup"] for item in catalogue["boards"] if item.get("setup")] + [line for line in map(mksite.board_setup, boards) if line]
+    entries, _ = mksite.install_boards(boards, experimental, left_out, [], [], out / "hidden", "1")
+    for entry in entries[:3]:
+        entry["status"] = "ready"   # without a firmware fixture nothing is installable; three are, to see the install link
+    count = boardpages.write(out, entries, boards + experimental, "https://api.example")
+    pages = {entry["id"]: (out / "boards" / entry["id"] / "index.html").read_text() for entry in entries}
+    return entries, pages, (out / "boards" / "index.html").read_text(), (out / "support" / "expired" / "index.html").read_text(), count, lines
+
+
+def test_every_listed_board_has_a_public_page():
+    """WEB-38: a page per board the install page lists, indexed and linked, the install link with the board chosen; the expired support page."""
+    with tempfile.TemporaryDirectory() as scratch:
+        entries, pages, index, expired, count, _ = board_pages_site(Path(scratch))
+        listed = json.loads((Path(scratch) / "boards" / "index.json").read_text())
+    check("a page per listed board, and the index lists exactly them", count == len(entries) > 300 and listed == sorted(pages), count)
+    check("the index links every page", all(f'href="{board}/"' in index for board in pages))
+    first = entries[0]["id"]
+    check("an installable board links the install page with it chosen", f'href="../../install/?board={first}"' in pages[first])
+    check("board pages are indexed, the expired support page is not", 'content="index,follow"' in pages[first] and 'content="noindex,nofollow"' in expired)
+    check("robots allows the board pages and nothing else", mksite.ROBOTS == "User-agent: *\nAllow: /boards/\nDisallow: /\n")
+
+
+def test_no_board_page_carries_a_pin():
+    """WEB-38, bulk-copy rule: no setup line, pin or pin number on any board page; a corpus source keeps its licence."""
+    with tempfile.TemporaryDirectory() as scratch:
+        _, pages, _, _, _, lines = board_pages_site(Path(scratch))
+    leaks = [board for board, text in pages.items() if re.search(r"sig=|tsda=|bl_low=|GPIO ?\d", text) or any(line in text for line in lines)]
+    check("no setup line, pin or pin number on any page", not leaks, leaks[:5])
+    source = pages["cyd_2432s028r_2usb"]
+    check("a corpus source names its repository, commit and licence", "licence: MIT" in source and "0564a140c76d" in source)
+
 def main():
     for fn in (test_the_picker_preselects_what_the_firmware_parses,
                test_a_class_gets_its_own_image,
@@ -876,6 +913,8 @@ def main():
                test_the_owner_install_keeps_nvs_and_names_one_chip,
                test_the_install_page_keeps_pins_out,
                test_the_listing_never_drops_a_board,
+               test_every_listed_board_has_a_public_page,
+               test_no_board_page_carries_a_pin,
                test_the_packages_are_inlined_unchanged,
                test_no_board_is_compiled_in_outside_the_p4,
                test_a_rerun_prunes_leftovers_and_unneeded_merged_images_are_not_published,

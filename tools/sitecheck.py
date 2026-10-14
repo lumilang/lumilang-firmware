@@ -4,7 +4,7 @@
     python3 tools/sitecheck.py SITE_DIR          # the tree the pages job is about to push
     python3 tools/sitecheck.py --url BASE_URL    # a published site, e.g. https://OWNER.github.io/lumilang
 
-Checked: every page; every manifest the pages name parses, and each part it names exists with a plausible size at
+Checked: every page; a board page for every board the install page lists (boards/index.json, WEB-38) and its internal links; every manifest the pages name parses, and each part it names exists with a plausible size at
 the offset its flasher_args.json gives; a probe image per chip the probe job builds and a panel image per target;
 firmware.json's images; every script, stylesheet, link and module import a page names resolves (external ones by
 HTTP). It reads files by name, so a published site is checked the same way as a local tree.
@@ -29,7 +29,7 @@ HIDDEN = mksite.SLUG
 # build.yml's probe matrix and the panel job's flash-parts directories besides the class images.
 PROBE_TARGETS = ("esp32", "esp32c3", "esp32s3", "esp32p4")
 PANEL_TARGETS = ("esp32s3", "esp32s3-dev", "esp32p4")
-PAGES = ("index.html", "robots.txt", f"{HIDDEN}/index.html", f"{HIDDEN}/install.html", "install/index.html",
+PAGES = ("index.html", "robots.txt", f"{HIDDEN}/index.html", f"{HIDDEN}/install.html", "install/index.html", "boards/index.html", "support/expired/index.html",
          f"{HIDDEN}/sim/index.html", f"{HIDDEN}/sim/render.wasm", f"{HIDDEN}/docs/index.html")
 MANIFESTS = (f"{HIDDEN}/probe-manifest.json", f"{HIDDEN}/panel-manifest.json", f"{HIDDEN}/panel-dev-manifest.json")
 OTA = f"{HIDDEN}/firmware/firmware.json"
@@ -243,6 +243,30 @@ def check_ota(site, problems):
             problems.append(f"{OTA}: {url} is missing or not an app image")
 
 
+def check_board_pages(site, problems, seen):
+    """Every listed board has its page, the index links it, and each page's internal links resolve. @req WEB-38"""
+    listed, index = site.read("boards/index.json"), site.read("boards/index.html")
+    if listed is None or index is None:
+        problems.append("boards/index.json or boards/index.html is missing")
+        return
+    ids = json.loads(listed)
+    if not ids:
+        problems.append("boards/index.json lists no board")
+    linked = set(references(index.decode(errors="replace")))
+    for board in ids:
+        page = f"boards/{board}/index.html"
+        body = site.read(page)
+        if body is None:
+            problems.append(f"{page} is missing")
+            continue
+        if f"{board}/" not in linked:
+            problems.append(f"boards/index.html does not link {board}")
+        # Internal links only: a source link per board would be hundreds of fetches of upstream repositories.
+        for reference in references(body.decode(errors="replace")):
+            if not reference.startswith(("http://", "https://")):
+                check_module(site, page, joined(page, reference), problems, seen)
+
+
 def check(where):
     site, problems, seen, families = Site(where), [], set(), {}
     manifests = list(MANIFESTS)
@@ -257,6 +281,7 @@ def check(where):
             named, unnamed = page_manifests(text)
             manifests += [joined(page, relative) for relative in named]
             problems += [f"{page}: {board} is installable and names no manifest" for board in unnamed]
+    check_board_pages(site, problems, seen)
     for relative in dict.fromkeys(manifests):
         families[relative] = check_manifest(site, relative, problems)
     check_images(site, families, problems)

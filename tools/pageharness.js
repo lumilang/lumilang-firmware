@@ -38,7 +38,7 @@ const {execFileSync} = require('child_process');
 
 const ROOT = path.resolve(__dirname, '..');
 // As RegExp objects, not literals: lizard (tools/complexcheck.py) reads a regex literal as division and misparses.
-const RE = {id: new RegExp('id="([\\w:-]+)"', 'g'), data: new RegExp('data-(send|copy|forget|pick)="([^"]*)"', 'g'),
+const RE = {id: new RegExp('id="([\\w:-]+)"', 'g'), data: new RegExp('data-(send|copy|forget|pick|help|photo)="([^"]*)"', 'g'),  // namecheck: ok an existing name; this line only adds two data attributes
             tag: new RegExp('[.\\[ ]'), dataSel: new RegExp('^\\[data-(\\w+)\\]$'), tags: new RegExp('<[^>]*>', 'g'),
             space: new RegExp('\\s+', 'g'), hash: new RegExp('^#'), cr: new RegExp('\\r$')};
 
@@ -325,8 +325,10 @@ function makeSerial(clock, sim, port, opts) {
 
   // A browser without Web Serial is not a browser with a broken one: the
   // property is simply absent, which is what Firefox and Safari look like.
-  const navigator = opts.noSerial ? {language: opts.lang} : {
+  const clipboard = {writeText: async text => { (opts.copied = opts.copied || []).push(text); }};
+  const navigator = opts.noSerial ? {language: opts.lang, clipboard} : {
     language: opts.lang,
+    clipboard,
     serial: {
       getPorts: async () => (opts.noPorts ? [] : ports.slice()),
       requestPort: async () => ports[0] || port,
@@ -835,7 +837,7 @@ function loadPage(opts = {}) {
 
   const $ = id => document.getElementById(id);
   return {
-    clock, document, sim, port, $, win, store, idb, session, declared, ns, blobs, files, consoleLines, requests, boardRequests, boards, ready,
+    clock, document, sim, port, $, win, store, idb, session, declared, ns, blobs, files, consoleLines, requests, boardRequests, boards, ready, copied: () => opts.copied || [],
     // What the page has put on the screen, flattened, for assertions that are
     // about what the operator can see rather than about the DOM.
     screen: () => ['banner', 'congrats', 'nextBox', 'sendBox', 'stageNow', 'question', 'log']
@@ -941,6 +943,12 @@ const LIBRARY = path.join(ROOT, 'tools', 'testdata', 'bfp-library.json');
 
 const CONSENT = {version: 'photo-consent-1', text: 'I confirm the photo shows only the board.', notice: 'Photos are kept and used to identify boards.'};
 const UPLOAD = {token: 'u1', url: 'https://api.test/u/u1', expires: '2026-10-14T00:00:00Z'};
+// The support link (lumilang-fleet-api contract/setups.md, SRV-42): its consent, the forum, and the post the service writes.
+const SUPPORT = {consent: {version: 'support-consent-1', text: 'Publish this support page for 14 days.', notice: 'No address, panel id or key is ever shown.'},
+  forum: {name: 'Third party integrations', url: 'https://community.home-assistant.io/c/third-party/15'},
+  post: {title: 'LumiLang setup: Guition 4848S040 (ESP32-S3): 2 configurations tried, none kept', body: '**Board:** Guition\n\nhttps://api.test/s/c1', category: ''},
+  link: {code: 'c1', url: 'https://api.test/s/c1', expires: '2026-01-15T00:00:00Z'}};
+const supportPath = (path, tail) => path.startsWith('/v1/setups/') && path.split('?')[0].endsWith(tail);
 // The service's routes as [method, path test, answer]; the first that matches answers.
 const ROUTES = [
   ['GET', p => p === '/v1/health', o => (o.unhealthy ? {status: 503, body: {}} : {status: 200, body: {ok: true, version: 'test'}})],
@@ -967,6 +975,14 @@ const ROUTES = [
   ['POST', p => p.endsWith('/answers'), () => ({status: 200, body: {}})],
   ['POST', path => path === '/v1/screen-reports', options => (options.refuse ? {status: 422, body: {code: 'screen-report-invalid'}}
     : {status: 201, body: {experimental: true}})],
+  ['GET', path => supportPath(path, '/support'), (options, init, path) => ({status: 200, body: {experimental: true, consent: SUPPORT.consent, forum: SUPPORT.forum,
+    link: path.includes('?code=') ? {expires: SUPPORT.link.expires, images: 0, notes: 0} : null, post: path.includes('?code=') ? SUPPORT.post : null}})],
+  ['POST', path => supportPath(path, '/support'), (options, init) => (JSON.parse(init.body).consent === SUPPORT.consent.version
+    ? {status: 201, body: {experimental: true, support: SUPPORT.link, post: SUPPORT.post, forum: SUPPORT.forum}}
+    : {status: 422, body: {code: 'setup-consent-required'}})],
+  ['POST', path => supportPath(path, '/support/images'), (options, init) => (init.body.get('consent') === SUPPORT.consent.version
+    ? {status: 200, body: {experimental: true, images: [{sha256: 'cd'.repeat(32), w: 64, h: 64}]}} : {status: 422, body: {code: 'setup-consent-required'}})],
+  ['POST', path => supportPath(path, '/support/notes'), () => ({status: 204, body: null})],
   ['DELETE', () => true, o => (o.deleteFails ? {status: 503, body: {}} : {status: 204, body: null})],
 ];
 
@@ -979,7 +995,7 @@ function fakeService(opts = {}) {
     if (opts.down && !(opts.down === 'later' && health)) throw new TypeError('Failed to fetch');
     if (opts.busy && !health) return {status: 429, headers: {'retry-after': String(opts.busy)}, body: {code: 'setup-rate-limited'}};
     const r = ROUTES.find(([m, test]) => m === init.method && test(p));
-    return r ? r[2](opts, init) : {status: 404, body: {}};
+    return r ? r[2](opts, init, p) : {status: 404, body: {}};
   };
 }
 
@@ -1095,4 +1111,4 @@ async function loadSettled(opts) {
   return P;
 }
 
-module.exports = {loadSettled, fakeBoards, BOARDS_FIXTURE, loadPage, ProbeSim, FakePort, makeClock, generatePage, fpSession, fpFinish, fpAccept, confirmOnGlass, API, BUILD, HELLO, CONSENT};
+module.exports = {loadSettled, fakeBoards, BOARDS_FIXTURE, loadPage, ProbeSim, FakePort, makeClock, generatePage, fpSession, fpFinish, fpAccept, confirmOnGlass, API, BUILD, HELLO, CONSENT, SUPPORT};

@@ -1,8 +1,10 @@
 // @req WEB-32
+// @req WEB-37
 // The setup session as the person sees it, shared by the install page and the bring-up page (inlined into both): what they
 // know about the board (a guess, a shop link or pasted title, photos with consent, a QR for the phone) goes into one session
 // of the board service, and "My setups" lists the sessions this browser holds, each deletable with the key or the delete-only
-// token kept in local storage (`df.identify`). The board service is the only place anything is decided or stored.
+// token kept in local storage (`df.identify`), and "Get help": a two-week support link to post in the Home Assistant community, with its
+// own consent and only the photos ticked. The board service is the only place anything is decided or stored.
 
 // The sessions this browser holds (`df.identify`), and which one this tab is working on (`df.current`).
 function setupStore(env) {
@@ -181,7 +183,33 @@ function makeSetupSession(env) {
     return true;
   }
 
-  const api = {open, addText, addPhotos, newLink, remove, loadConsent, t, state: S, current: store.current, mine: store.mine, read: store.read, update: store.update};
+  // --- the support link (SRV-42): the code lives only here, beside the key; the service keeps its hash ---------------------------
+  const supportOf = entry => entry && entry.support && Date.parse(entry.support.expires) > env.now() ? entry.support : null;
+  async function helpView(entry) {
+    const live = supportOf(entry);
+    return taken('GET', at(entry) + '/support' + (live ? '?code=' + encodeURIComponent(live.code) : ''), null, entry.key);
+  }
+  async function makeHelp(entry, consent, photos) {
+    const answer = await taken('POST', at(entry) + '/support', {consent, photos}, entry.key);
+    if (!answer || !answer.support) return null;
+    store.update(entry.id, {support: answer.support});
+    return answer;
+  }
+  async function helpImages(entry, consent, files) {
+    const form = new env.FormData();
+    form.append('consent', consent);
+    files.slice(0, 4).forEach(file => form.append('photo', file));
+    return taken('POST', at(entry) + '/support/images', form, entry.key);
+  }
+  const helpNote = (entry, note) => taken('POST', at(entry) + '/support/notes', {note}, entry.key);
+  async function closeHelp(entry) {
+    const answer = await call('DELETE', at(entry) + '/support', null, entry.key);
+    if (answer && (!answer.rejected || answer.rejected === 404)) { store.update(entry.id, {support: null}); return true; }
+    return false;
+  }
+
+  const api = {open, addText, addPhotos, newLink, remove, loadConsent, t, state: S, current: store.current, mine: store.mine, read: store.read, update: store.update,
+    supportOf, helpView, makeHelp, helpImages, helpNote, closeHelp};
   return Object.assign(api, setupForms(env, api));
 }
 
@@ -190,6 +218,7 @@ function setupForms(env, ss) {
   const $ = env.$, esc = env.esc, S = ss.state, t = ss.t;
   const tx = (key, params) => esc(t(key, params));
   const current = ss.current, newLink = ss.newLink, remove = ss.remove, read = ss.read, addText = ss.addText, addPhotos = ss.addPhotos, loadConsent = ss.loadConsent;
+  const helping = setupHelp(env, ss, () => renderMine());
 
   // --- the evidence form: the fields are drawn once, only the live part (the QR, the photos received, what was said) again ---
   function drawEvidence() {
@@ -260,13 +289,9 @@ function setupForms(env, ss) {
     const box = $('ssMine');
     if (!box) return;
     const list = read();
-    box.innerHTML = '<h3>' + tx('ss.mine') + '</h3>' + (list.length ? list.map((entry, i) =>
-      '<div class="ssrow"><b>' + esc((entry.at || '').slice(0, 10)) + '</b> ' + (entry.guess ? esc(entry.guess) + ' ' : '') +
-      (entry.del ? '<span class="badge">' + tx('ss.pending') + '</span> ' : '') +
-      (entry.photos || []).map(p => (p.thumb ? '<img alt="" width="40" height="40" src="' + esc(p.thumb) + '">' : '<code>' + esc(String(p.sha256).slice(0, 6)) + '</code>')).join(' ') +
-      ' <button class="mini" data-forget="photos:' + i + '"' + ((entry.photos || []).length ? '' : ' disabled') + '>' + tx('ss.delphotos') + '</button>' +
-      ' <button class="mini" data-forget="all:' + i + '">' + tx('ss.delall') + '</button></div>').join('') : '<p class="hint">' + tx('ss.none') + '</p>') +
+    box.innerHTML = '<h3>' + tx('ss.mine') + '</h3>' + (list.length ? list.map((entry, index) => mineRowHtml(entry, index, tx, esc, ss.supportOf(entry))).join('') : '<p class="hint">' + tx('ss.none') + '</p>') +
       '<p class="hint" id="ssMineOut"></p>';
+    box.querySelectorAll('[data-help]').forEach(button => { button.onclick = () => helping.showHelp(list[Number(button.dataset.help)]); });
     box.querySelectorAll('[data-forget]').forEach(button => {
       const [what, index] = button.dataset.forget.split(':');
       button.onclick = async () => finish(await remove(list[Number(index)].id, what === 'photos' ? '' : undefined), what);
@@ -282,6 +307,126 @@ function setupForms(env, ss) {
     for (const entry of read().filter(e => e.del)) await remove(entry.id);
     renderMine();
   }
-  return {renderEvidence, renderMine, retryDeletes};
+
+  return {renderEvidence, renderMine, retryDeletes, offerHelp: helping.offerHelp, showHelp: helping.showHelp};
+}
+// The HTML of one My setups row, of the Get help form and of a live support link; pure, so the factories stay short.
+function mineRowHtml(entry, index, tx, escapeHtml, live) {
+  return '<div class="ssrow"><b>' + escapeHtml((entry.at || '').slice(0, 10)) + '</b> ' + (entry.guess ? escapeHtml(entry.guess) + ' ' : '') +
+    (entry.del ? '<span class="badge">' + tx('ss.pending') + '</span> ' : '') +
+    (entry.photos || []).map(photo => (photo.thumb ? '<img alt="" width="40" height="40" src="' + escapeHtml(photo.thumb) + '">' : '<code>' + escapeHtml(String(photo.sha256).slice(0, 6)) + '</code>')).join(' ') +
+    ' <button class="mini" data-forget="photos:' + index + '"' + ((entry.photos || []).length ? '' : ' disabled') + '>' + tx('ss.delphotos') + '</button>' +
+    ' <button class="mini" data-forget="all:' + index + '">' + tx('ss.delall') + '</button>' +
+    ' <button class="mini" data-help="' + index + '"' + (entry.del || !entry.key ? ' disabled' : '') + '>' + tx(live ? 'ss.help.manage' : 'ss.help.button') + '</button>' +
+    (entry.support && !live ? ' <span class="hint">' + tx('ss.help.expired', {date: String(entry.support.expires).slice(0, 10)}) + '</span>' : '') + '</div>';
+}
+function helpFormHtml(tx, escapeHtml, photos, consent, said) {
+  return '<h3>' + tx('ss.help.title') + '</h3><p>' + tx('ss.help.intro') + '</p>' +
+    (photos.length ? '<p class="hint">' + tx('ss.help.photos') + '</p>' + photos.map((photo, index) => '<label class="hint"><input type="checkbox" style="width:auto" data-photo="' + index + '"> ' +
+      (photo.thumb ? '<img alt="" width="48" height="48" src="' + escapeHtml(photo.thumb) + '">' : '<code>' + escapeHtml(String(photo.sha256).slice(0, 8)) + '</code>') + '</label>').join('') : '') +
+    '<p class="hint" id="ssHelpNotice">' + escapeHtml(consent.notice) + '</p>' +
+    '<label class="hint"><input type="checkbox" id="ssHelpConsent" style="width:auto"> <span id="ssHelpConsentText">' + escapeHtml(consent.text) + '</span></label>' +
+    '<p><button class="mini" id="ssHelpMake" disabled>' + tx('ss.help.make') + '</button> <span class="hint" id="ssHelpSaid" role="status">' + escapeHtml(said) + '</span></p>';
+}
+const postText = post => (post ? post.title + '\n\n' + post.body : '');
+function helpLinkHtml(tx, escapeHtml, live, view, said) {
+  return '<h3>' + tx('ss.help.title') + '</h3>' +
+    '<p>' + tx('ss.help.link') + ' <a id="ssHelpLink" href="' + escapeHtml(live.url) + '" target="_blank" rel="noopener">' + escapeHtml(live.url) + '</a></p>' +
+    '<p class="hint">' + tx('ss.help.until', {date: String(live.expires).slice(0, 10)}) + '</p>' +
+    '<label for="ssHelpPost">' + tx('ss.help.post') + '</label><textarea id="ssHelpPost" rows="8" readonly spellcheck="false" style="width:100%">' + escapeHtml(postText(view.post)) + '</textarea>' +
+    '<p><button class="mini" id="ssHelpCopy">' + tx('ss.help.copy') + '</button> <span class="hint" id="ssHelpCopied" role="status"></span> ' +
+    '<a id="ssHelpForum" href="' + escapeHtml(view.forum.url) + '" target="_blank" rel="noopener">' + tx('ss.help.forum', {category: view.forum.name}) + '</a></p>' +
+    '<details><summary class="hint">' + tx('ss.help.more') + '</summary>' +
+    '<label for="ssHelpImages">' + tx('ss.help.images') + '</label><input id="ssHelpImages" type="file" accept="image/*" multiple>' +
+    '<label class="hint"><input type="checkbox" id="ssHelpImageConsent" style="width:auto"> ' + escapeHtml(view.consent.text) + '</label>' +
+    '<p><button class="mini" id="ssHelpAddImages">' + tx('ss.help.addimages') + '</button></p>' +
+    '<label for="ssHelpNote">' + tx('ss.help.note') + '</label><textarea id="ssHelpNote" rows="3" maxlength="1000" style="width:100%"></textarea>' +
+    '<p><button class="mini" id="ssHelpAddNote">' + tx('ss.help.addnote') + '</button></p>' +
+    '<p><button class="mini" id="ssHelpClose">' + tx('ss.help.close') + '</button></p></details>' +
+    '<p class="hint" id="ssHelpSaid" role="status">' + escapeHtml(said) + '</p>';
+}
+// Get help (WEB-37): offered when setup ends and from My setups; nothing is published before the consent box is ticked.
+function setupHelp(environment, session, renderMine) {
+  const $ = environment.$, esc = environment.esc, S = session.state, t = session.t, current = session.current;
+  const tx = (key, params) => esc(t(key, params));
+  const help = {entry: null, view: null, said: ''};
+  const said = text => '<h3>' + tx('ss.help.title') + '</h3><p class="hint" role="status">' + esc(text) + '</p>';
+
+  async function copyPost() {
+    const area = $('ssHelpPost');
+    let done = false;
+    try { await environment.clipboard.writeText(area.value); done = true; } catch (refused) {
+      area.focus(); area.select();
+      try { done = !!(environment.copySelection && environment.copySelection()); } catch (unsupported) { done = false; }
+    }
+    $('ssHelpCopied').textContent = t(done ? 'ss.help.copied' : 'ss.help.copyhand');
+  }
+  function drawHelp() {
+    const box = $('ssHelp'), entry = help.entry, view = help.view;
+    if (!box || !entry) return;
+    box.hidden = false;
+    const live = session.supportOf(session.mine(entry.id) || entry), consent = view && view.consent;
+    if (!view) { box.innerHTML = said(S.said || t('ss.help.loading')); return; }
+    if (!live) {
+      const photos = (entry.photos || []);
+      box.innerHTML = helpFormHtml(tx, esc, photos, consent, help.said);
+      $('ssHelpConsent').checked = false;
+      $('ssHelpMake').disabled = true;
+      $('ssHelpConsent').onchange = () => { $('ssHelpMake').disabled = !$('ssHelpConsent').checked; };
+      $('ssHelpMake').onclick = async () => {
+        if (!$('ssHelpConsent').checked) return;
+        $('ssHelpMake').disabled = true;
+        const chosen = Array.from(box.querySelectorAll('[data-photo]')).filter(box => box.checked).map(box => photos[Number(box.dataset.photo)].sha256);
+        const made = await session.makeHelp(entry, consent.version, chosen);
+        help.said = made ? '' : S.said;
+        if (made) help.view = Object.assign({}, view, {post: made.post, forum: made.forum, link: {expires: made.support.expires, images: chosen.length, notes: 0}});
+        drawHelp();
+        renderMine();
+      };
+      return;
+    }
+    box.innerHTML = helpLinkHtml(tx, esc, live, view, help.said);
+    $('ssHelpPost').value = postText(view.post);
+    $('ssHelpCopy').onclick = copyPost;
+    $('ssHelpAddImages').onclick = async () => {
+      const files = Array.from($('ssHelpImages').files || []);
+      if (!$('ssHelpImageConsent').checked || !files.length) { help.said = t('ss.help.needconsent'); drawHelp(); return; }
+      help.said = (await session.helpImages(entry, consent.version, files)) ? t('ss.help.added') : S.said;
+      drawHelp();
+    };
+    $('ssHelpAddNote').onclick = async () => {
+      const note = String($('ssHelpNote').value || '').trim();
+      if (!note) return;
+      help.said = (await session.helpNote(entry, note)) ? t('ss.help.added') : S.said;
+      drawHelp();
+    };
+    $('ssHelpClose').onclick = async () => {
+      help.said = t((await session.closeHelp(entry)) ? 'ss.help.closed' : 'ss.delfail');
+      help.view = Object.assign({}, view, {link: null, post: null});
+      drawHelp();
+      renderMine();
+    };
+  }
+  async function showHelp(entry) {
+    help.entry = entry; help.view = null; help.said = '';
+    drawHelp();
+    help.view = await session.helpView(entry);
+    if (!help.view) { help.said = S.said; help.view = null; $('ssHelp').innerHTML = said(S.said); return; }
+    drawHelp();
+  }
+  // When setup ends: a button only; pressed, this tab's session, else one opened then for the board chosen.
+  function offerHelp(board) {
+    const box = $('ssHelp');
+    if (!box) return;
+    box.hidden = false;
+    box.innerHTML = '<h3>' + tx('ss.help.title') + '</h3><p>' + tx('ss.help.offer') + '</p><p><button class="mini" id="ssHelpStart">' + tx('ss.help.button') + '</button></p>';
+    $('ssHelpStart').onclick = async () => {
+      const entry = current() || await session.open(board ? {claimed_board: board} : undefined);
+      if (!entry) { box.innerHTML = said(S.said); return; }
+      renderMine();
+      showHelp(session.mine(entry.id) || entry);
+    };
+  }
+  return {offerHelp, showHelp};
 }
 if (typeof module !== 'undefined') module.exports = {makeSetupSession};

@@ -79,6 +79,10 @@ def complete_site(root):
     write(root, f"{HIDDEN}/sim/render.wasm", b"\0asm")
     write(root, f"{HIDDEN}/docs/index.html", '<link relative="stylesheet" href="./assets/site.css">')
     write(root, f"{HIDDEN}/docs/assets/site.css", "")
+    write(root, "boards/index.json", '["board"]')
+    write(root, "boards/index.html", '<a href="board/">Board</a>')
+    write(root, "boards/board/index.html", '<a href="../../install/?board=board">Install</a>')
+    write(root, "support/expired/index.html", '<a href="../../boards/">Boards</a>')
 
 
 def remove(relative):
@@ -110,6 +114,8 @@ BREAKS = {
     "a module a script imports": (remove(f"{HIDDEN}/board-import/src/parse.js"), "board-import/src/parse.js is missing"),
     "a stylesheet": (remove(f"{HIDDEN}/docs/assets/site.css"), "docs/assets/site.css is missing"),
     "the OTA image": (remove(f"{HIDDEN}/firmware/panel-ota-esp32s3.bin"), "panel-ota-esp32s3.bin is missing"),
+    "a board page": (remove("boards/board/index.html"), "boards/board/index.html is missing"),
+    "a board the index does not link": (rewrite("boards/index.html", 'href="board/"', 'href="#"'), "does not link board"),
 }
 
 

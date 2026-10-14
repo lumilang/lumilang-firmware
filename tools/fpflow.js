@@ -4,6 +4,7 @@
 // @req WEB-30
 // @req WEB-34
 // @req WEB-35
+// @req WEB-37
 // The flashing page's identification, questions, identify session, soft confirmation, screen proof and contribution
 // (probe/FINGERPRINT.md §0, §5, §7.2). Inlined into FLOW_JS at __FP_JS__; makeFingerprint(env) reaches everything
 // outside itself through env, so the page wires it and the harness drives it. The package and the importer arrive as
@@ -720,7 +721,10 @@ function makeFingerprint(env) {
       await report('outcome');
     } else if (identifying() && F.session) await probeUpload();   // a scan is the service's to record; the log is still ours
     renderContribute();
+    offerHelp();
   }
+  // @req WEB-37 - Get help once the screen check ends, kept or failed: a support link to post in the Home Assistant community.
+  function offerHelp() { if (env.setup && env.setup.offerHelp) env.setup.offerHelp(confirmed().board); }
 
   async function screenFailed(text) {
     F.t.screen1 = now();
@@ -729,6 +733,7 @@ function makeFingerprint(env) {
     env.troubleshoot();
     F.outcome = Object.assign({}, F.outcome, {success: false, failed_stage: 'screen'});
     if (identifying() && F.session) await report('outcome');
+    offerHelp();
   }
 
   // --- Contribute: last, optional, only on a live identify session; the tick box gates the send -----------------

@@ -507,6 +507,7 @@ scenario('Contribute refuses a shop link that is not https or carries credential
   P.click('fpProofSkip');
   await P.clock.advance(10);
   check(P.$('fpProof').innerHTML.includes('Skipped'), 'the proof can be skipped');
+  check(P.$('ssHelp').hidden === false && P.$('ssHelp').innerHTML.includes('Get help'), 'a kept setup offers Get help too (WEB-37)');
   P.$('fpLicence').checked = true;
   P.$('fpLicence').onchange();
   for (const bad of ['http://shop.example/x', 'https://me:pw@shop.example/x']) {
@@ -653,6 +654,8 @@ scenario('"I can’t see anything" is a failure at the screen stage', async func
   check(o.success === false && o.failed_stage === 'screen', 'success false at the screen: ' + (last && last.body));
   check(P.$('banner').innerHTML.includes('did not come up'), 'and the page offers the way on');
   check(P.$('fpContribute').innerHTML === '', 'no contribution after a failure');
+  check(P.$('ssHelp').hidden === false && P.$('ssHelp').innerHTML.includes('id="ssHelpStart"') && !sent(P).some(request => request.url.includes('/support')),
+        'Get help is offered, and nothing is published until it is pressed (WEB-37)');
 });
 
 scenario('a service that is down is said once and never stops the flow', async function fp9() {

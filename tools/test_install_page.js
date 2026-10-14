@@ -4,6 +4,7 @@
 // @req WEB-33
 // @req WEB-35
 // @req WEB-32
+// @req WEB-37
 //
 // The owner install page (install.html) against a panel that is not there:
 // an install link from Home Assistant, the typed flow without one, and every
@@ -679,6 +680,79 @@ def('My setups lists what this browser holds and deletes photos or everything by
   const again = await page({}, {service: fpSession.service(), seedStore: {'df.identify': JSON.parse(failing.store.get('df.identify'))}});
   await settle(again);
   check(again.requests.filter(r => r.method === 'DELETE').length >= 1 && JSON.parse(again.store.get('df.identify')).length === 1, 'and tried again when the page opens');
+});
+
+// --- Get help (WEB-37) ----------------------------------------------------------------------------------------------
+const supportRequests = loaded => loaded.requests.filter(request => request.url.includes('/support'));
+
+def('Get help at the end of setup is a button: nothing is opened or published until it is pressed (WEB-37)', async () => {
+  const loaded = await page({wpass: WIFI_PW}, {hash: link(), service: fpSession.service()});
+  await loaded.install('install');
+  await loaded.clock.advance(12000);
+  loaded.pickNet('Home Net');
+  loaded.$('wpass').value = WIFI_PW;
+  loaded.$('wifiGo').click();
+  await loaded.clock.advance(15000);
+  check(!hidden(loaded, 's_done') && !hidden(loaded, 'ssHelp') && loaded.$('ssHelp').innerHTML.includes('id="ssHelpStart"'), 'done, and Get help is offered: ' + loaded.$('ssHelp').innerHTML.slice(0, 200));
+  check(!loaded.requests.some(request => request.method === 'POST' && request.url.includes('/v1/setups')), 'no session opened and nothing published before it is pressed');
+  loaded.$('ssHelpStart').onclick();
+  await settle(loaded);
+  const open = loaded.requests.find(request => request.method === 'POST' && request.url === API + '/v1/setups');
+  check(open && JSON.parse(open.body).claimed_board === 'dlc35010r', 'pressed, a session opens for the board installed');
+  check(loaded.$('ssHelp').innerHTML.includes('Publish this support page for 14 days.') && !loaded.$('ssHelpConsent').checked && loaded.$('ssHelpMake').disabled,
+        'the publication consent, unticked, and making the link is off');
+  check(!supportRequests(loaded).some(request => request.method === 'POST'), 'still nothing published');
+});
+
+def('Get help from My setups: consent first, only ticked photos, the post copied with the forum linked, then notes and closing (WEB-37)', async () => {
+  const photos = [{sha256: 'aa'.repeat(32), thumb: null}, {sha256: 'bb'.repeat(32), thumb: null}];
+  const seed = {'df.identify': [{id: 'a1', key: 'k-a1', token: 'd-a1', at: '2026-10-13T10:00:00Z', guess: 'M5Dial', photos},
+                                 {id: 'b2', token: 'd-b2', at: '2026-10-12T10:00:00Z', photos: []}]};
+  const loaded = await page({}, {service: fpSession.service(), seedStore: seed});
+  const buttons = loaded.$('ssMine').querySelectorAll('[data-help]');
+  check(buttons.length === 2 && /data-help="1" disabled/.test(loaded.$('ssMine').innerHTML), 'a setup held only by its delete token cannot publish');
+  buttons[0].onclick();
+  await settle(loaded);
+  const view = supportRequests(loaded)[0] || {};
+  check(view.method === 'GET' && view.url === API + '/v1/setups/a1/support' && view.headers.authorization === 'Bearer k-a1', 'the link\'s state, by the session key');
+  check(!loaded.$('ssHelpConsent').checked && loaded.$('ssHelpMake').disabled && loaded.$('ssHelp').querySelectorAll('[data-photo]').length === 2 &&
+        [...loaded.$('ssHelp').querySelectorAll('[data-photo]')].every(box => !box.checked), 'consent and both photos start unticked');
+  loaded.$('ssHelpMake').onclick();
+  await settle(loaded);
+  check(!supportRequests(loaded).some(request => request.method === 'POST'), 'a forced click without the consent publishes nothing');
+  loaded.$('ssHelp').querySelectorAll('[data-photo]')[1].checked = true;
+  loaded.$('ssHelpConsent').checked = true;
+  loaded.$('ssHelpConsent').onchange();
+  loaded.$('ssHelpMake').onclick();
+  await settle(loaded);
+  const made = supportRequests(loaded).find(request => request.method === 'POST');
+  check(made && JSON.stringify(JSON.parse(made.body)) === JSON.stringify({consent: 'support-consent-1', photos: ['bb'.repeat(32)]}) && made.headers.authorization === 'Bearer k-a1',
+        'the consent version and only the ticked photo: ' + (made && made.body));
+  check(JSON.parse(loaded.store.get('df.identify'))[0].support.code === 'c1', 'the code is kept beside the key');
+  const help = loaded.$('ssHelp').innerHTML;
+  check(help.includes('id="ssHelpLink" href="https://api.test/s/c1"') && loaded.$('ssHelpPost').value.startsWith('LumiLang setup: Guition') &&
+        help.includes('id="ssHelpForum" href="https://community.home-assistant.io/c/third-party/15"'), 'the link, the ready post and the forum category');
+  loaded.$('ssHelpCopy').onclick();
+  await settle(loaded);
+  check(loaded.copied().length === 1 && loaded.copied()[0] === loaded.$('ssHelpPost').value && /Copied/.test(loaded.$('ssHelpCopied').textContent), 'one click copies the whole post');
+  loaded.$('ssHelpNote').value = 'The backlight flickers.';
+  loaded.$('ssHelpAddNote').onclick();
+  await settle(loaded);
+  const note = supportRequests(loaded).find(request => request.url.endsWith('/support/notes'));
+  check(note && JSON.parse(note.body).note === 'The backlight flickers.', 'a note goes to the support page');
+  loaded.$('ssHelpAddImages').onclick();
+  await settle(loaded);
+  check(!supportRequests(loaded).some(request => request.url.endsWith('/support/images')), 'no image without one chosen and the box ticked');
+  loaded.$('ssHelpClose').onclick();
+  await settle(loaded);
+  check(supportRequests(loaded).some(request => request.method === 'DELETE' && request.url === API + '/v1/setups/a1/support') && !JSON.parse(loaded.store.get('df.identify'))[0].support,
+        'closing deletes it at the service and forgets the code');
+});
+
+def('an expired support link reads as expired in My setups and offers a new one (WEB-37)', async () => {
+  const seed = {'df.identify': [{id: 'a1', key: 'k-a1', at: '2025-12-01T10:00:00Z', photos: [], support: {code: 'old', url: 'https://api.test/s/old', expires: '2025-12-15T00:00:00Z'}}]};
+  const loaded = await page({}, {service: fpSession.service(), seedStore: seed});
+  check(/support link expired 2025-12-15/.test(loaded.$('ssMine').innerHTML) && /data-help="0">Get help</.test(loaded.$('ssMine').innerHTML), loaded.$('ssMine').innerHTML.slice(0, 300));
 });
 
 (async () => {
