@@ -1832,6 +1832,8 @@ bool probe_panel_up_map(const lamp_map_t *map)
     timing.h_res = s_scratch.width;
     timing.v_res = s_scratch.height;
     probe_panel_rgb_timing(map->rgb_set ? &timing : NULL);
+    probe_panel_colour_opts(map->bgr, map->swap_bytes);
+    probe_panel_gap(map->gap[0], map->gap[1]);
     if (!probe_panel_up(&s_scratch)) {
         return false;
     }

@@ -1,5 +1,5 @@
 /* One lamp step at the server's word (HW-86; the order is HW-76's): the probe decides nothing. */
-/* @req HW-86 begin */
+/* @req HW-86 @req HW-92 begin */
 #include <stdlib.h>
 #include <string.h>
 
@@ -17,6 +17,7 @@
 #define LAMP_SOFT_START_MS 50      /* a switched rail's soft start, as for a map's power enable */
 
 static lamp_map_t s_map;
+static bool power_refused(void);
 static bool s_map_cleared;
 
 typedef struct {
@@ -89,16 +90,7 @@ static bool lamp_refused(const lamp_step_t *step)
         }
         seen |= 1ULL << gpio;
     }
-    for (int index = 0; step->white && index < s_map.power_count; index++) {
-        int gpio = s_map.power[index][0];
-        const char *why = probe_step_pin_refused(gpio, NULL);
-        if (why) {
-            probe_emitf("{\"t\":\"err\",\"msg\":\"lamp refused: the map's power enable GPIO %d is %s\",\"pin\":%d}",
-                        gpio, why, gpio);
-            return true;
-        }
-    }
-    return false;
+    return step->white && power_refused();
 }
 
 static bool lamp_parse(lamp_step_t *step, char *words)
@@ -119,13 +111,41 @@ static bool lamp_parse(lamp_step_t *step, char *words)
     return !lamp_refused(step);
 }
 
-static const char *lamp_white(unsigned long long *failed)
+/* The map's power enables held, then the map up; `failed` gains an enable whose readback did not arrive. */
+static bool map_up(unsigned long long *failed)
 {
     for (int index = 0; index < s_map.power_count; index++) {
         *failed |= probe_drive_checked(s_map.power[index][0], s_map.power[index][1]) ? 0 : 1ULL << s_map.power[index][0];
     }
     vTaskDelay(pdMS_TO_TICKS(LAMP_SOFT_START_MS));
-    return probe_panel_up_map(&s_map) && probe_fill(0xFFFF) ? "true" : "\"failed\"";
+    return probe_panel_up_map(&s_map);
+}
+
+static void map_down(void)
+{
+    probe_panel_down();
+    for (int index = 0; index < s_map.power_count; index++) {
+        probe_release_one(s_map.power[index][0]);
+    }
+}
+
+/* A power enable `step` refuses (reserved, a strap, driven by another chip), said; false when none. */
+static bool power_refused(void)
+{
+    for (int index = 0; index < s_map.power_count; index++) {
+        int gpio = s_map.power[index][0];
+        const char *why = probe_step_pin_refused(gpio, NULL);
+        if (why) {
+            probe_emitf("{\"t\":\"err\",\"msg\":\"refused: the map's power enable GPIO %d is %s\",\"pin\":%d}", gpio, why, gpio);
+            return true;
+        }
+    }
+    return false;
+}
+
+static const char *lamp_white(unsigned long long *failed)
+{
+    return map_up(failed) && probe_fill(0xFFFF) ? "true" : "\"failed\"";
 }
 
 static int lamp_ask(int hold_ms)
@@ -185,11 +205,111 @@ void probe_lamp_command(char *words)
     }
     const char *white = step.white ? lamp_white(&failed) : "false";
     int answer = lamp_ask(step.hold_ms);
-    probe_panel_down();
-    for (int index = 0; step.white && index < s_map.power_count; index++) {
-        probe_release_one(s_map.power[index][0]);
+    if (step.white) {
+        map_down();
     }
     probe_release(step.pins, step.count);
     lamp_record(&step, drove, failed, white, answer);
+}
+/* ---- draw: one picture through the staged map, and the person's answer about it -------------------------- */
+
+typedef struct {
+    const char *name, *id, *question;
+    const probe_option_t *options;
+    int count;
+} draw_pattern_t;
+
+static const probe_option_t BARS[] = {
+    {"rgbw", "Red, green, blue, white"}, {"bgrw", "Blue, green, red, white"},
+    {"inverted", "Cyan, magenta, yellow, black"}, {"inverted_bgr", "Yellow, magenta, cyan, black"},
+    {"garbled", "Noise, stripes or wrong shapes"}, {"dark", "Nothing"},
+};
+static const probe_option_t STRIPES[] = {
+    {"ok", "Each colour group dims smoothly from left to right"}, {"order", "A bright stripe sits among dim ones"},
+    {"tinted", "Every stripe is tinted one colour"}, {"halves", "The colour groups come in the wrong order"},
+    {"garbled", "Noise, or no stripes at all"}, {"dark", "Nothing"},
+};
+static const probe_option_t CORNER[] = {
+    {"tl", "Top left"}, {"tr", "Top right"}, {"bl", "Bottom left"}, {"br", "Bottom right"}, {"none", "No square"},
+};
+static const probe_option_t CORNERS[] = {
+    {"both", "Both squares sit exactly in their corners"}, {"right", "Too far right: a gap at the left edge"},
+    {"left", "Too far left: cut off at the left edge"}, {"down", "Too far down: a gap at the top edge"},
+    {"up", "Too far up: cut off at the top edge"}, {"cut", "A square is missing entirely"}, {"skip", "Cannot tell"},
+};
+static const probe_option_t MILLIMETRES[] = {
+    {"1", "About 1 mm"}, {"2", "About 2 mm"}, {"3", "About 3 mm"}, {"5", "About 5 mm"}, {"8", "8 mm or more"},
+};
+
+static const draw_pattern_t PATTERNS[] = {
+    {"bars", "draw.bars", "Four bars were drawn, left to right. What colours do you see?", BARS, 6},
+    {"stripes", "draw.stripes", "Sixteen stripes were drawn, three colour groups each dimming from left to right. What do you see?", STRIPES, 6},
+    {"corner", "draw.corner", "A white square was drawn in the top-left corner of the picture. Where is it on the glass?", CORNER, 5},
+    {"corners", "draw.corners", "Two white squares were drawn in opposite corners. Where do they sit on the glass?", CORNERS, 7},
+};
+
+static bool draw_picture(const char *name)
+{
+    if (!strcmp(name, "bars")) {
+        return probe_bars();
+    }
+    if (!strcmp(name, "stripes")) {
+        return probe_bit_stripes();
+    }
+    bool drawn = probe_fill(0x0000) && probe_mark_corner(0, 0xFFFF);
+    return !strcmp(name, "corners") ? drawn && probe_mark_corner(3, 0xFFFF) : drawn;
+}
+
+static void draw_record(const draw_pattern_t *pattern, bool drawn, const char *answer, int millimetres,
+                        unsigned long long failed, int hold_ms)
+{
+    char failed_list[64], quoted[16] = "null";
+    pl_join_bits(failed_list, sizeof failed_list, failed);
+    if (answer) {
+        snprintf(quoted, sizeof quoted, "\"%s\"", answer);
+    }
+    probe_emitf("{\"t\":\"draw\",\"pattern\":\"%s\",\"map\":\"%s\",\"drawn\":%s,\"answer\":%s,\"mm\":%d,\"failed\":[%s],"
+                "\"hold_ms\":%d}", pattern->name, s_map.id, drawn ? "true" : "\"failed\"", quoted, millimetres, failed_list, hold_ms);
+}
+
+/* The pattern `words` names and its hold, or NULL having said why. */
+static const draw_pattern_t *draw_parse(char *words, int *hold_ms)
+{
+    char *save = NULL, *name = strtok_r(words, " ", &save), *hold_word = strtok_r(NULL, " ", &save);
+    const draw_pattern_t *pattern = NULL;
+    *hold_ms = hold_word && !strncmp(hold_word, "hold=", 5) ? atoi(hold_word + 5) : LAMP_HOLD_MS;
+    for (size_t index = 0; name && index < sizeof PATTERNS / sizeof PATTERNS[0]; index++) {
+        pattern = !strcmp(name, PATTERNS[index].name) ? &PATTERNS[index] : pattern;
+    }
+    if (pattern && *hold_ms >= LAMP_HOLD_MIN_MS && *hold_ms <= LAMP_HOLD_MAX_MS && lamp_map_ready(staged())
+        && !probe_safe_mode() && !probe_panel_is_up() && !power_refused()) {
+        return pattern;
+    }
+    probe_emitf("{\"t\":\"err\",\"msg\":\"usage: draw bars|stripes|corner|corners [hold=MS, %d-%d] - after lamp map, "
+                "not while a panel is up or in safe mode\"}", LAMP_HOLD_MIN_MS, LAMP_HOLD_MAX_MS);
+    return NULL;
+}
+
+/* `draw bars|stripes|corner|corners [hold=MS]`: the staged map up with its power enables, one picture, one question. */
+void probe_draw_command(char *words)
+{
+    int hold_ms;
+    const draw_pattern_t *pattern = draw_parse(words, &hold_ms);
+    if (!pattern) {
+        return;
+    }
+    if (s_map.bus == PL_BUS_RGB) {
+        probe_rgb_consent();
+    }
+    unsigned long long failed = 0;
+    bool drawn = map_up(&failed) && draw_picture(pattern->name);
+    int answer = drawn ? probe_ask(pattern->id, pattern->question, PROBE_UI_BUTTONS, pattern->options, pattern->count, hold_ms) : -1;
+    int millimetres = -1;
+    if (pattern->options == CORNERS && answer >= 1 && answer <= 4) {
+        int pick = probe_ask("draw.mm", "About how far off is it?", PROBE_UI_BUTTONS, MILLIMETRES, 5, hold_ms);
+        millimetres = pick >= 0 ? atoi(MILLIMETRES[pick].value) : -1;
+    }
+    map_down();
+    draw_record(pattern, drawn, answer >= 0 ? pattern->options[answer].value : NULL, millimetres, failed, hold_ms);
 }
 /* @req end */

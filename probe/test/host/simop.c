@@ -248,7 +248,7 @@ static bool is_glass_question(const char *id)
     return !strncmp(id, "bl.", 3) || !strncmp(id, "rgb.", 4)
         || !strcmp(id, "discover.saw") || !strncmp(id, "rescue.", 7)
         || !strncmp(id, "refine.", 7) || !strncmp(id, "panel.", 6)
-        || !strcmp(id, "rst.split") || !strcmp(id, "bus.stripes") || !strcmp(id, "lamp.lit");
+        || !strcmp(id, "rst.split") || !strcmp(id, "bus.stripes") || !strcmp(id, "lamp.lit") || !strncmp(id, "draw.", 5);
 }
 
 /* The honest answer as an option value, or NULL with s_describe set when no
@@ -259,9 +259,41 @@ static bool go_question(const char *id)
     return !strcmp(id, "discover.go") || !strcmp(id, "rgb.go") || !strcmp(id, "bl.pinned") || !strcmp(id, "expander.go");
 }
 
+/* @req HW-92. The four bars' hues, left to right, as one of draw.bars's options. */
+static const char *bars_seen(const scene_t *scene)
+{
+    static const char *const SEEN[][2] = {{"rgbw", "rgbw"}, {"bgrw", "bgrw"}, {"cpyk", "inverted"}, {"ypck", "inverted_bgr"}};
+    char initials[5] = "";
+    for (int bar = 0; bar < 4; bar++) {
+        const char *hue = op_hue_name(world_glass_rgb(scene, scene->glass_w * (2 * bar + 1) / 8, scene->glass_h / 2));
+        initials[bar] = !strcmp(hue, "black") ? 'k' : hue[0];
+    }
+    for (size_t row = 0; row < sizeof SEEN / sizeof SEEN[0]; row++) {
+        if (!strcmp(initials, SEEN[row][0])) return SEEN[row][1];
+    }
+    return "garbled";
+}
+
+/* @req HW-92. What a person says about a `draw` picture, from the glass. */
+static const char *draw_answer(const char *id, const scene_t *scene)
+{
+    static const char *const CORNER[4] = {"tl", "tr", "bl", "br"};
+    if (!strcmp(id, "draw.corner")) {
+        for (int corner = 0; corner < 4 && scene->lit; corner++) {
+            if (square_at(scene, corner, 0xFFFFFF)) return CORNER[corner];
+        }
+        return "none";
+    }
+    if (!strcmp(id, "draw.corners")) return scene->lit && square_at(scene, 0, 0xFFFFFF) && square_at(scene, 3, 0xFFFFFF) ? "both" : "cut";
+    if (!scene->lit) return "dark";
+    if (!strcmp(id, "draw.stripes")) return scene->kind == G_PICTURE ? "ok" : "garbled";
+    return bars_seen(scene);
+}
+
 /* The answers one fact settles, or NULL. */
 static const char *plain_answer(const char *id, const scene_t *scene)
 {
+    if (!strncmp(id, "draw.", 5)) return draw_answer(id, scene);
     if (!strcmp(id, "board.marks")) return "done";
     if (!strcmp(id, "board.touch")) return T.has_touch ? "yes" : "no";
     if (!strcmp(id, "touch.hold")) return "ready";

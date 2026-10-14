@@ -359,9 +359,10 @@ function makeFingerprint(env) {
   // a candidate's line to install for the board-settings test (confirm). The page carries it out, posts the probe's
   // lines and a `sent` line back, and asks again, until a candidate is kept on the glass or the person stops.
   const loop = {n: 0, pending: [], lines: [], step: null, current: null, failures: 0, seen: [], installed: null, probeGone: false};
-  const PROBE_STEPS = ['scan', 'rail', 'lamp'];
+  const PROBE_STEPS = ['scan', 'rail', 'lamp', 'draw'];
   // The record that ends each console verb's work; an `err` ends any of them.
-  const STEP_DONE = {i2cscan: 'i2cscan', step: 'step', touchrst: 'touch_reset', expander: 'expander_step', rail: 'rail', lamp: 'lamp', 'lamp map': 'lamp_map'};
+  const STEP_DONE = {i2cscan: 'i2cscan', step: 'step', touchrst: 'touch_reset', expander: 'expander_step', rail: 'rail', lamp: 'lamp', 'lamp map': 'lamp_map',
+                     draw: 'draw', xpt2046: 'xpt2046'};
   const REASONS = ['timeout', 'misses', 'digits', 'restarted', 'user'];
   const nameOf = id => boardName(id, env.boards, F.lib);
 
@@ -391,7 +392,7 @@ function makeFingerprint(env) {
   }
   // A probe line during a step: its question opens, its record or an `err` ends the console line in flight.
   function stepLine(step, line) {
-    if (line.t === 'ask' && line.id === 'lamp.lit' && Number.isInteger(line.seq)) { step.asking = line.seq; renderStep(); return; }
+    if (line.t === 'ask' && Number.isInteger(line.seq) && Array.isArray(line.opts)) { step.asking = line; renderStep(); return; }
     const command = step.commands[step.at] || '';
     const verb = command.startsWith('lamp map') ? 'lamp map' : command.split(' ')[0];
     if (line.t === 'err' || line.t === STEP_DONE[verb]) { step.at++; step.asking = null; sendNext(); }
@@ -475,16 +476,18 @@ function makeFingerprint(env) {
     renderStep();
     env.send(command);
   }
+  // The probe's open question: in the service's words when it gave its own for that id, else in the probe's.
   function renderStep() {
-    const step = loop.step, q = step.question;
-    const asking = step.asking !== null && q && Array.isArray(q.options);
+    const step = loop.step, asked = step.asking, mine = step.question && asked && step.question.id === asked.id && Array.isArray(step.question.options);
+    const question = mine ? step.question : asked && {text: asked.q, options: asked.opts.map(option => ({value: option.v, label: option.l}))};
+    const asking = !!asked && !!question;
     $('fpBox').innerHTML = '<div id="fpLoop" class="notice">' + heading(loop.current, loop.reply) +
       '<p class="fpwait">' + tx('loop.step.' + step.kind) + ' ' + esc(step.why) + ' ' + tx('loop.step.at', {at: Math.min(step.at + 1, step.commands.length), n: step.commands.length}) + '</p>' +
-      (asking ? '<p><strong>' + esc(q.text) + '</strong></p><p>' + q.options.map((option, index) =>
-        '<button class="btn' + (index ? ' ghost' : '') + '" id="fpLamp' + index + '">' + esc(option.label) + '</button>').join(' ') + '</p>' : '') +
+      (asking ? '<p><strong>' + esc(question.text) + '</strong></p><p>' + question.options.map((option, index) =>
+        '<button class="btn' + (index ? ' ghost' : '') + '" id="fpAnswer' + index + '">' + esc(option.label) + '</button>').join(' ') + '</p>' : '') +
       '</div>' + more();
     wireMore();
-    if (asking) q.options.forEach((option, index) => { $('fpLamp' + index).onclick = () => env.send('@' + step.asking + ' ' + option.value); });
+    if (asking) question.options.forEach((option, index) => { $('fpAnswer' + index).onclick = () => env.send('@' + asked.seq + ' ' + option.value); });
   }
 
   // The board-settings test's verdict on an installed candidate (HW-73): kept ends the loop, reverted goes on to the next.

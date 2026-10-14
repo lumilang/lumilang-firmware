@@ -1130,6 +1130,8 @@ function probeSteps(refuse = []) {
     if (verb === 'i2cscan') sim.say({t: 'i2cscan', sda: +words[1], scl: +words[2], outcome: 'ok', confirmed: {}, acked_only: []});
     else if (verb === 'lamp map') sim.say({t: 'lamp_map', ready: true});
     else if (verb === 'lamp') sim.ask('lamp.lit', 'Is it lit?', ['lit', 'dark'], value => sim.say({t: 'lamp', asked: '', white: true, answer: value}));
+    else if (verb === 'draw') sim.ask('draw.' + words[1], 'Four bars were drawn. What colours do you see?', ['rgbw', 'bgrw'],
+      value => sim.say({t: 'draw', pattern: words[1], drawn: true, answer: value}));
     else if (['step', 'touchrst', 'expander', 'rail'].includes(verb)) sim.say({t: {step: 'step', touchrst: 'touch_reset', expander: 'expander_step', rail: 'rail'}[verb], group: 'test'});
     else return false;
     return true;

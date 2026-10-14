@@ -347,8 +347,8 @@ scenario('the loop: each step the service names runs on the probe in its order, 
   check(probeSaid(P).join() === 'i2cscan 8 18,i2cscan 18 17,lamp map clear,lamp map id=nm-epd-420 ctrl=SSD1683 bus=spi,lamp white=1 hold=20000',
         'the service’s lines, in its order, one at a time: ' + probeSaid(P).join(' | '));
   const box = P.$('fpBox').innerHTML;
-  check(box.includes(LAMP_QUESTION.text) && inBox(P, 'fpLamp0') && inBox(P, 'fpLamp1') && box.includes('Candidate 1: '), 'the service’s own question, its options: ' + box.slice(0, 300));
-  P.click('fpLamp1');
+  check(box.includes(LAMP_QUESTION.text) && inBox(P, 'fpAnswer0') && inBox(P, 'fpAnswer1') && box.includes('Candidate 1: '), 'the service’s own question, its options: ' + box.slice(0, 300));
+  P.click('fpAnswer1');
   await P.clock.advance(100);
   check(P.sim.sent.includes('@1 dark'), 'the answer goes to the probe’s open question: ' + P.sim.sent.slice(-2).join(' | '));
   const posts = asked(P);
@@ -357,6 +357,17 @@ scenario('the loop: each step the service names runs on the probe in its order, 
         posts[1].probe.filter(l => l.t === 'i2cscan').length === 2, 'the scan step and both its records are posted');
   check(posts[2].probe.some(l => l.t === 'lamp' && l.answer === 'dark') && posts[2].probe.some(l => l.t === 'sent' && l.kind === 'lamp'), 'and the lamp step with the answer');
   check(inBox(P, 'fpUse') && P.$('fpBox').innerHTML.includes('Candidate 1: '), 'then the board-settings test of the same candidate is offered');
+});
+
+scenario('the loop: a draw step’s question is shown in the probe’s own words and answered there (HW-92)', async function loop2b() {
+  const DRAW = {kind: 'draw', commands: ['lamp map clear', 'lamp map id=nm-epd-420.1a2b3c4d ctrl=SSD1683 bus=spi', 'draw bars hold=60000'], why: 'its colours'};
+  const P = await detected({identify: true, steps: probeSteps(), svc: fpSession.service({candidates: THREE, steps: [DRAW]})});
+  check(P.$('fpBox').innerHTML.includes('Four bars were drawn') && inBox(P, 'fpAnswer1'), 'the probe’s question and options: ' + P.$('fpBox').innerHTML.slice(0, 200));
+  P.click('fpAnswer1');
+  await P.clock.advance(100);
+  const last = asked(P).slice(-1)[0] || {};
+  check(P.sim.sent.includes('@1 bgrw') && last.probe.some(line => line.t === 'draw' && line.answer === 'bgrw') && last.probe.some(line => line.t === 'sent' && line.kind === 'draw'),
+        'the answer reaches the probe, and its record and the step go back: ' + JSON.stringify(last.probe || []).slice(0, 200));
 });
 
 // Install the offered candidate and let the glass judge it, as fpFinish does.

@@ -108,6 +108,8 @@ void probe_step_command(char *words);
 void probe_touch_reset_command(char *words);
 /* lamp map KEY=VALUE ... | lamp [pins=G:L,...] [white=0|1] [hold=MS] - lamp.c. @req HW-86 */
 void probe_lamp_command(char *words);
+/* draw bars|stripes|corner|corners [hold=MS] - lamp.c. @req HW-92 */
+void probe_draw_command(char *words);
 /* The staged map up, oriented and inverted as its line says; false having said why. @req HW-86 */
 bool probe_panel_up_map(const lamp_map_t *map);
 

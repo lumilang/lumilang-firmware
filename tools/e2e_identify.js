@@ -133,7 +133,7 @@ async function pumpUntil(P, test, ms) {
 const box = P => P.$('fpBox').innerHTML;
 const inBox = (P, id) => box(P).includes('id="' + id + '"');
 // The loop waits on the person: a question, an install, or nothing left to offer.
-const waiting = P => !pending.size && (inBox(P, 'fpLamp0') || inBox(P, 'fpUse') || inBox(P, 'fpAgain') || box(P).includes('no further configuration'));
+const waiting = P => !pending.size && (inBox(P, 'fpAnswer0') || inBox(P, 'fpUse') || inBox(P, 'fpAgain') || box(P).includes('no further configuration'));
 
 // Install the offered candidate and let the glass judge it, as the panel would (HW-73).
 async function installJudged(P, kept) {
@@ -168,10 +168,10 @@ async function qemuPage(qemu, env, api) {
 // the page offers nothing more.
 async function turnOnce(P, run) {
   if (!(await pumpUntil(P, () => waiting(P), run.wait))) throw new Error('the loop stalled: ' + box(P).slice(0, 400));
-  if (inBox(P, 'fpLamp0')) {
-    run.log.push({lamp: run.lit ? 'lit' : 'dark'});
-    P.click(run.lit ? 'fpLamp0' : 'fpLamp1');
-    await pumpUntil(P, () => !inBox(P, 'fpLamp0'), 30000);
+  if (inBox(P, 'fpAnswer0')) {
+    run.log.push({answered: box(P).includes('IPS') ? (run.lit ? 'lit' : 'dark') : 'first'});
+    P.click(run.lit || !box(P).includes('IPS') ? 'fpAnswer0' : 'fpAnswer1');   // the lamp question: dark unless `lit`; a picture: as drawn
+    await pumpUntil(P, () => !inBox(P, 'fpAnswer0'), 30000);
     return true;
   }
   if (!inBox(P, 'fpUse')) return false;

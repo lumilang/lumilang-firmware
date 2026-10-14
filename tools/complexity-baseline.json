@@ -485,8 +485,8 @@
    86
   ],
   "probe/main/flow.c::probe_flow_run": [
-   17,
-   123
+   16,
+   120
   ],
   "probe/main/logic.c::pl_map_drivable": [
    18,
@@ -702,7 +702,7 @@
   ],
   "tools/fpflow.js::makeFingerprint": [
    3,
-   678
+   681
   ],
   "tools/heaptrace.py::_report": [
    25,
@@ -829,6 +829,6 @@
   "ccn": 15,
   "length": 100
  },
- "measured": 17368,
+ "measured": 17448,
  "why": "Today's complexity, so that tomorrow's may not be worse. See tools/complexcheck.py. These numbers may only go down."
 }

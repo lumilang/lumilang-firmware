@@ -1812,6 +1812,9 @@ static const struct {
     {"swap_xy", LAMP_FLAG, offsetof(lamp_map_t, swap_xy), 1, 0, 1},
     {"mirror_x", LAMP_FLAG, offsetof(lamp_map_t, mirror_x), 1, 0, 1},
     {"mirror_y", LAMP_FLAG, offsetof(lamp_map_t, mirror_y), 1, 0, 1},
+    {"bgr", LAMP_FLAG, offsetof(lamp_map_t, bgr), 1, 0, 1},
+    {"swap_bytes", LAMP_FLAG, offsetof(lamp_map_t, swap_bytes), 1, 0, 1},
+    {"gap", LAMP_PINS, offsetof(lamp_map_t, gap), 2, 0, 400},
 };
 
 static const char *lamp_stored(lamp_map_t *map, int row, const char *value)
@@ -1825,7 +1828,7 @@ static const char *lamp_stored(lamp_map_t *map, int row, const char *value)
         for (int index = 0; index < count; index++) {
             ((int *) field)[index] = -1;
         }
-        return lamp_ints(value, (int *) field, count, -1, 48) < 0 ? "a pin list holds GPIOs 0-48 or -1" : NULL;
+        return lamp_ints(value, (int *) field, count, LAMP_KEYS[row].low, LAMP_KEYS[row].high) < 0 ? "a list out of range" : NULL;
     case LAMP_FLAG:
         if (strcmp(value, "0") && strcmp(value, "1")) {
             return "a flag is 0 or 1";

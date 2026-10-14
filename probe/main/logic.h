@@ -814,7 +814,8 @@ typedef struct {
     int width, height, data_width;
     int signals[8], data[16], init_spi[3];   /* signals: the setup line's sig */
     int power[LAMP_POWER_MAX][2], power_count;   /* gpio, level */
-    bool invert, backlight_active_low, swap_xy, mirror_x, mirror_y, rgb_set;
+    bool invert, backlight_active_low, swap_xy, mirror_x, mirror_y, bgr, swap_bytes, rgb_set;
+    int gap[2];   /* the controller window's x, y offset */
     pl_rgb_timing_t rgb;
     char ignored[96];   /* keys kept out, comma-separated */
 } lamp_map_t;
