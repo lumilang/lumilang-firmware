@@ -40,6 +40,7 @@ build, with the merged image produced by `esptool merge_bin @flash_args` and
 the NVS read back by ESP-IDF's nvs_tool.py. It agreed with this, which is why
 this is allowed to be the fast version that runs on every push.
 """
+import html.parser
 import json
 import re
 import shutil
@@ -47,6 +48,7 @@ import struct
 import subprocess
 import sys
 import tempfile
+import urllib.parse
 import zlib
 from pathlib import Path
 
@@ -141,9 +143,9 @@ def parts_dir(root, name="panel-esp32s3", files=None, drop=()):
 def site(root, with_parts=True, version="0.1.0+testpage", **kw):
     """The firmware directory CI assembles, in the shape the pages job leaves it.
 
-    The merged `panel-esp32s3.bin` is published too - a bench still wants one
-    for `esptool write_flash 0x0` - so this fixture carries both shapes for one
-    chip family, which is the case the page has to resolve the right way round.
+    The merged `panel-esp32s3.bin` is built beside the parts, as CI does, so this fixture
+    carries both shapes for one chip family, which is the case the page has to resolve
+    the right way round (mksite then publishes only the parts).
     """
     fw = root / "firmware"
     fw.mkdir(parents=True, exist_ok=True)
@@ -321,7 +323,7 @@ def test_the_old_shape_destroys_what_the_new_one_keeps():
               booted_slot(before) == 1)
 
         # OLD — one merged blob at offset 0, which is what the page served.
-        merged = (hidden / "firmware" / "panel-esp32s3.bin").read_bytes()
+        merged = merged_from(build["parts"], hidden)
         old = board_in_the_field()
         old[0:len(merged)] = merged
         check("OLD: a merged image spans the nvs partition",
@@ -779,6 +781,81 @@ def test_a_new_install_knows_where_nvs_is():
               "encrypts NVS" in mksite.nvs_slot(d).get("refused", ""), mksite.nvs_slot(d))
 
 
+class References(html.parser.HTMLParser):
+    """The files a page's tags name (src, href, manifest) and its import map's targets."""
+
+    def __init__(self):
+        super().__init__()
+        self.found, self.in_importmap = [], False
+
+    def handle_starttag(self, tag, attrs):  # namecheck: ok HTMLParser names it
+        named = dict(attrs)
+        self.in_importmap = tag == "script" and named.get("type") == "importmap"
+        self.found += [named[key] for key in ("src", "href", "manifest") if named.get(key)]
+
+    def handle_data(self, data):
+        if self.in_importmap:
+            self.found += list(json.loads(data).get("imports", {}).values())
+            self.in_importmap = False
+
+
+def page_references(text):
+    """Every reference a page makes to a file of the site: its tags, the modules it imports, the address its data names for Detect."""
+    parser = References()
+    parser.feed(text)
+    found = parser.found + re.findall(r'from "(\./[^"]+)"', text)
+    detect = re.search(r'"detect": "([^"#]+)', text)
+    return [reference for reference in found + ([detect.group(1)] if detect else []) if not reference.startswith(("http:", "https:", "data:", "#", "mailto:"))]
+
+
+def test_every_reference_in_the_published_pages_resolves():
+    """No dead page or link: each file a page or a manifest names is in the tree, and the public install tree names only its own."""
+    with tempfile.TemporaryDirectory() as scratch:
+        hidden = published(Path(scratch))
+        if not hidden:
+            return
+        root = hidden.parent
+        missing = []
+        for page in ("index.html", "cvsfl/index.html", "cvsfl/install.html", "install/index.html", "install/detect.html"):
+            for reference in page_references((root / page).read_text()):
+                target = (root / page).parent / urllib.parse.urlsplit(reference).path
+                if not target.resolve().is_relative_to(root.resolve()) or not target.is_file():
+                    missing.append(f"{page} -> {reference}")
+        check("every page's script, stylesheet, link and module resolves to a file", not missing, missing[:5])
+        lost = []
+        for manifest in sorted(root.glob("*/*manifest*.json")) + sorted(root.glob("*/install-*.json")):
+            for build in json.loads(manifest.read_text())["builds"]:
+                lost += [f"{manifest.relative_to(root)} -> {part['path']}" for part in build["parts"]
+                         if not (manifest.parent / part["path"]).is_file()]
+        check("every part of every manifest is published beside it", not lost, lost[:5])
+        public = [path.relative_to(root).as_posix() for path in (root / "install").rglob("*.html")]
+        check("the public tree never names the unlisted slug", not any("cvsfl" in (root / name).read_text() for name in public), public)
+
+
+def test_a_rerun_prunes_leftovers_and_unneeded_merged_images_are_not_published():
+    """Stale generated files go; a merged panel image goes unless a board file names it; the OTA image and probes stay."""
+    with tempfile.TemporaryDirectory() as scratch:
+        root = Path(scratch)
+        parts_dir(root, name="panel-esp32-4mb", files={"0x1000": "bootloader/bootloader.bin", "0x8000": "partition_table/partition-table.bin",
+                                                          "0xf000": "ota_data_initial.bin", "0x20000": "panel.bin"})
+        site(root)
+        (root / "firmware" / "panel-esp32-4mb.bin").write_bytes(app_image())
+        stale = [root / "cvsfl" / "install-gone-board.json", root / "cvsfl" / "panel-dev-manifest.json",
+                 root / "install" / "old" / "part.bin", root / "cvsfl" / "board-import" / "src" / "gone.js"]
+        for path in stale:
+            path.parent.mkdir(parents=True, exist_ok=True)
+            path.write_text("{}")
+        ran = run_mksite(root)
+        check("mksite.py ran over a tree with leftovers", ran.returncode == 0, ran.stderr.strip()[-200:])
+        hidden = root / "cvsfl"
+        check("the leftovers of an earlier run are gone", not any(path.exists() for path in stale), [path.name for path in stale if path.exists()])
+        check("and the manifests it writes are there", (hidden / "panel-manifest.json").is_file() and (root / "install" / "index.html").is_file())
+        check("a merged image beside its parts is not published", not (hidden / "firmware" / "panel-esp32s3.bin").exists())
+        check("one a board file names (esptool write_flash 0x0 ...) is", (hidden / "firmware" / "panel-esp32-4mb.bin").is_file())
+        check("the OTA image and the probes stay", (hidden / "firmware" / "panel-ota-esp32s3.bin").is_file()
+              and (hidden / "firmware" / "probe-esp32.bin").is_file())
+
+
 def main():
     for fn in (test_the_picker_preselects_what_the_firmware_parses,
                test_a_class_gets_its_own_image,
@@ -800,7 +877,9 @@ def main():
                test_the_install_page_keeps_pins_out,
                test_the_listing_never_drops_a_board,
                test_the_packages_are_inlined_unchanged,
-               test_no_board_is_compiled_in_outside_the_p4):
+               test_no_board_is_compiled_in_outside_the_p4,
+               test_a_rerun_prunes_leftovers_and_unneeded_merged_images_are_not_published,
+               test_every_reference_in_the_published_pages_resolves):
         print(f"{fn.__name__}:")
         fn()
     print()
