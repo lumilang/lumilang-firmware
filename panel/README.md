@@ -32,7 +32,10 @@ configuration back over the console:
 
 `panel_setup.c` parses that, writes it whole, and restarts into it. `rot=`/`rotm=` (0, 90, 180, 270: shown,
 mounted), `rotby=` (auto, controller, cpu) and `madctl=` (-1, or a byte written to 0x36 at boot) are the
-rotation (HW-70); `ROTATE` and `MADCTL` change it live over the control channel (`CONTROL.md`). The line
+rotation (HW-70); `ROTATE` and `MADCTL` change it live over the control channel (`CONTROL.md`). `pwr=G:L,...`
+(1 to 4 GPIO:level pairs, HW-83) names power enables the panel drives and holds from display start, before display
+and touch; any other form, or a pin the line gives another role, is refused, and a stored one that does not parse
+drives nothing and is reported as `pwr_refused` in the boot's `{"t":"panel"}` line. The line
 carries the MAC it was measured on and this board refuses one addressed
 somewhere else — a pin map belongs to the board it was measured on, and
 writing one board's map into another drives sixteen pins according to a

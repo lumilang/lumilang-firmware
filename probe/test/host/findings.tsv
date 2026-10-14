@@ -36,6 +36,6 @@ A7	7	m5dial	invert_flip	truthful	0	confidently-wrong
 # R1: a hypothesis for the 2026-10-13 transcript's board (HW-78/HW-79): a T-Display-S3 whose panel hangs off GPIO 15.
 # Baseline: the corpus states no power enable yet (the re-harvest owns that), so no map draws, as on origin/main.
 # corpus_power_enable supplies that field: the map, tried with GPIO 15 held, draws. Neither is corrected: no flow finds
-# the touch bus behind the rail, and the panel does not hold GPIO 15 after the handoff.
+# the touch bus behind the rail. The hand-off carries GPIO 15 as pwr=15:1 (HW-83), so the panel holds it.
 R1	1	t_display_s3_rail_hypothesis	baseline	truthful	0	reported-not-corrected
-R1	7	t_display_s3_rail_hypothesis	corpus_power_enable	truthful	0	reported-not-corrected	"t":"holding","pins":[15],"level":1,"ma":5,"why":"power enable"|"t":"verdict","found":"lilygo_t_display_s3"
+R1	7	t_display_s3_rail_hypothesis	corpus_power_enable	truthful	0	reported-not-corrected	"t":"holding","pins":[15],"level":1,"ma":5,"why":"power enable"|"t":"verdict","found":"lilygo_t_display_s3"|"t":"config","power":"15:1"

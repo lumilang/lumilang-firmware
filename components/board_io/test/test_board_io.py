@@ -205,6 +205,30 @@ def check_expander(program):
             pass
 
 
+def check_power():
+    """HW-83: a board file's power_enable read the same by boardgen, boardnvs (NVS) and mksite (setup line)."""
+    sys.path.insert(0, str(ROOT / "tools"))
+    import boardgen
+    import boardnvs
+    import mksite
+    board = mksite.read_board_text("id: power-fixture\npower_enable:\n  - {gpio: 15, level: high}\n  - {gpio: 16, level: low}\n")
+    check(boardgen.power_enable_text(board) == "15:1,16:0", f"the small reader and boardgen read {board}")
+    fixture = (ROOT / "boards" / "dlc35010r.yml").read_text() + "\npower_enable:\n  - {gpio: 17, level: high}\n"
+    line = mksite.board_setup(mksite.read_board_text(fixture), unverified_ok=True) or ""
+    check(line.endswith(" pwr=17:1"), f"mksite ends the line with pwr=: {line}")
+    rows = boardnvs.rows(dict(boardgen.yaml.safe_load(fixture)))
+    check(("pwr", "string", "17:1") in rows, "boardnvs writes the NVS row pwr")
+    check(not [row for row in boardnvs.rows(boardgen.yaml.safe_load((ROOT / "boards" / "dlc35010r.yml").read_text()))
+               if row[0] == "pwr"], "a board without power_enable writes no pwr")
+    for bad in ([{"gpio": 15}], [{"gpio": 49, "level": "high"}], [{"gpio": 15, "level": "high"}] * 2,
+                [{"gpio": gpio, "level": "low"} for gpio in range(5)], [{"pin": 15, "level": "high"}]):
+        try:
+            boardgen.power_enable_text({"id": "bad", "power_enable": bad})
+            check(False, f"power_enable {bad} must be refused")
+        except SystemExit:
+            pass
+
+
 def check_dsi(program):
     """HW-69: which families speak DSI, and the init overrides held to what their boards measured."""
     capable = dict(line.split() for line in
@@ -354,6 +378,7 @@ def main():
         corpus = check_corpus(program)
         check_choice(program, boards, families, corpus)
         check_expander(program)
+        check_power()
         check_dsi(program)
         check_ids(program)
         check_tries(program)

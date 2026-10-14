@@ -166,7 +166,7 @@ static void hold(int gpio, int level)
         probe_emitf("{\"t\":\"err\",\"msg\":\"GPIO %d cannot be held: reserved, struck off or contended\"}", gpio);
         return;
     }
-    probe_rail_hold(gpio);
+    probe_rail_hold(gpio, level);
     probe_emitf("{\"t\":\"holding\",\"pins\":[%d],\"level\":%d,\"ma\":5,\"why\":\"power rail\",\"msg\":\"GPIO %d "
                 "is held %s at the weakest drive until `rail release`; nothing measures, pulls or releases it "
                 "before then\"}", gpio, level, gpio, level ? "high" : "low");
@@ -174,12 +174,12 @@ static void hold(int gpio, int level)
 
 static void release(void)
 {
-    int was = probe_rail_held();
+    int was = probe_rail_held(NULL);
     if (was < 0) {
         probe_emitf("{\"t\":\"err\",\"msg\":\"no rail is held\"}");
         return;
     }
-    probe_rail_hold(-1);
+    probe_rail_hold(-1, 1);
     probe_release_one(was);
     probe_emitf("{\"t\":\"released\",\"what\":\"power rail\",\"pins\":[%d]}", was);
 }

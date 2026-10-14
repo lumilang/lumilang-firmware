@@ -18,6 +18,7 @@
 #include "esp_lcd_panel_ops.h"
 #include "epd_panel.h"
 #include "board_hold.h"
+#include "board_io_power.h"
 #include "board_io_display.h"
 #include "board_io_expander.h"
 #include "board_io_i2c.h"
@@ -1606,20 +1607,30 @@ static void open_touch(const panel_config_t *c)
              c->touch_sda, c->touch_scl);
 }
 
-/* @req HW-23. A board file's `hold:` (tools/boardgen.py): level set before the pin turns output, so it never glitches. */
-static void apply_board_holds(const char *id)
+/* Level set before the pin turns output, so it never glitches. */
+static void hold_pin(int gpio, int level, const char *why)
 {
-    for (const board_hold_t *h = BOARD_HOLDS; h->board; h++) {
-        if (strcmp(h->board, id)) {
-            continue;
-        }
-        gpio_set_level(h->gpio, h->level);
-        gpio_config_t o = {.pin_bit_mask = 1ULL << h->gpio, .mode = GPIO_MODE_OUTPUT};
-        gpio_config(&o);
-        ESP_LOGI(TAG, "%s: GPIO %d held %s", h->why, h->gpio, h->level ? "high" : "low");
+    gpio_set_level(gpio, level);
+    gpio_config_t output = {.pin_bit_mask = 1ULL << gpio, .mode = GPIO_MODE_OUTPUT};
+    gpio_config(&output);
+    ESP_LOGI(TAG, "%s: GPIO %d held %s", why, gpio, level ? "high" : "low");
+}
+
+/* @req HW-23 @req HW-83. The line's power enables (`pwr=`), then a board file's `hold:` (tools/boardgen.py). */
+static void apply_board_holds(const panel_config_t *config)
+{
+    int pins[BOARD_IO_POWER_MAX], levels[BOARD_IO_POWER_MAX];
+    int powered = board_io_power_parse(config->power_enable, pins, levels);
+    for (int power_index = 0; power_index < powered; power_index++) {
+        hold_pin(pins[power_index], levels[power_index], "power enable");
     }
-    panel_env_start(id);   /* @req DEV-32: the board's own sensor, if its file declares one */
-    panel_ports_start(id);   /* @req HW-58: what the board file lends plugins; opens nothing */
+    for (const board_hold_t *h = BOARD_HOLDS; h->board; h++) {
+        if (!strcmp(h->board, config->id)) {
+            hold_pin(h->gpio, h->level, h->why);
+        }
+    }
+    panel_env_start(config->id);   /* @req DEV-32: the board's own sensor, if its file declares one */
+    panel_ports_start(config->id);   /* @req HW-58: what the board file lends plugins; opens nothing */
 }
 
 /* @req HW-70. panel_rotation.c's way to the controller: the swap first, since a mirror before it mirrors the
@@ -1711,7 +1722,7 @@ static esp_err_t rails_up(const panel_config_t *c)
 esp_err_t panel_display_start(const panel_config_t *c)
 {
     s_cfg = *c;
-    apply_board_holds(c->id);
+    apply_board_holds(c);
     /* @req UI-18. See open_bus()'s own copy of this comment: the wider
      * dimension, because a live 90/270 rotation can make either one the
      * logical width and every buffer below is sized once, here, for the

@@ -96,6 +96,13 @@ function nvsSetupFields(line) {
           on: k => /^[1ty]/.test(f[k] || ''), str: (k, n, d) => (k in f ? f[k] : d).slice(0, n - 1)};
 }
 
+// @req HW-83. board_io_power_parse()'s form, or "": the panel refuses any other at boot, so none is written.
+function nvsPower(text = '') {
+  const pairs = text.split(',').map(pair => /^([0-9]|[1-3][0-9]|4[0-8]):([01])$/.exec(pair));
+  const gpios = pairs.map(pair => pair && pair[1]);
+  return text && pairs.length <= 4 && pairs.every(Boolean) && new Set(gpios).size === gpios.length ? text : '';
+}
+
 // What the door's `setup` verb would store for this line, in panel_config_store's order; `mac=` is the door's check.
 function nvsPanelcfg(line) {
   const {f, list, int, on, str} = nvsSetupFields(line);
@@ -123,6 +130,7 @@ function nvsPanelcfg(line) {
     [ns, 'exp', 'string', str('exp', 12, '')], i32('expa', 'expa' in f ? parseInt(f.expa) || 0 : 0),   // @req HW-67: 0x20 or 32
     ...list('expbus', 2, -1).map((v, i) => i32(['exsda', 'exscl'][i], v)),
     ...list('expio', 4, -1).map((v, i) => i32('x' + i, v)), i32('exlow', int('explow', 10)),
+    [ns, 'pwr', 'string', nvsPower(f.pwr)],   // @req HW-83
     [ns, 'src', 'string', 'page']];   // DEV-28: who wrote it
 }
 

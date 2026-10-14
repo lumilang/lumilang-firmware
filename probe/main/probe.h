@@ -94,8 +94,12 @@ void probe_report_boards(void);            /* the generated board table */
 int probe_scan_i2c(void);                  /* every safe candidate pair */
 int probe_scan_i2c_pins(int sda, int scl); /* one named bus */
 /* The switched supply rail this run holds on: never observed, pulled or released again. @req HW-79 */
-void probe_rail_hold(int gpio);
-int probe_rail_held(void);
+void probe_rail_hold(int gpio, int level);
+int probe_rail_held(int *level);   /* level: NULL, or where its level goes */
+/* @req HW-83. The held rail and the shown map's power enable as `pwr=`'s text ("" none); false when it did not fit. */
+bool probe_power_enables(char *out, size_t size);
+/* The power enable the map now up drives (HW-78), or -1; its level into *level. */
+int probe_panel_power_driven(int *level);
 /* rail [GPIO [high|low]] | rail hold GPIO [high|low] | rail release - rail.c. @req HW-79 */
 void probe_rail_command(char *words);
 /* step pins=G:L,... [hold=MS] [pairs=SDA/SCL,...] [control=G] - rail.c. @req HW-79 */

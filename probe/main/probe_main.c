@@ -200,16 +200,20 @@ pl_chip_t probe_chip_kind(void)
     return PL_CHIP_S2_S3;
 }
 
-/* The supply rail this run switched on and holds (HW-79), or -1. */
-static int s_rail_gpio = -1;
+/* The supply rail this run switched on and holds (HW-79), or -1, and its level. */
+static int s_rail_gpio = -1, s_rail_level = 1;
 
-void probe_rail_hold(int gpio)
+void probe_rail_hold(int gpio, int level)
 {
     s_rail_gpio = gpio;
+    s_rail_level = level;
 }
 
-int probe_rail_held(void)
+int probe_rail_held(int *level)
 {
+    if (level) {
+        *level = s_rail_level;
+    }
     return s_rail_gpio;
 }
 

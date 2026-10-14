@@ -108,6 +108,18 @@ const probe_board_t *probe_file_for(const probe_board_t *b)
     return b;
 }
 
+/* @req HW-83. Two at most, so "48:1,47:0" always fits the panel's 20 bytes. */
+bool probe_power_enables(char *out, size_t size)
+{
+    int rail_level = 1, map_level = 1;
+    int rail = probe_rail_held(&rail_level), map = probe_panel_power_driven(&map_level);
+    int used = rail >= 0 ? snprintf(out, size, "%d:%d", rail, rail_level) : snprintf(out, size, "%s", "");
+    if (map >= 0 && map != rail && used >= 0 && (size_t) used < size) {
+        used += snprintf(out + used, size - (size_t) used, "%s%d:%d", used ? "," : "", map, map_level);
+    }
+    return used >= 0 && (size_t) used < size;
+}
+
 /* @req HW-73. The panel's first boot on what this writes asks its glass to keep it (panel/main/screen_confirm.c). */
 static void put_trial(void)
 {
@@ -179,6 +191,10 @@ bool probe_handoff_write(const probe_board_t *b, bool bgr, bool swap_bytes,
      * carries zeroes and an empty shape, which panel_dpi() and panel_shape()
      * announce rather than assume. */
     put_found(h, b);
+    char power[20];
+    if (probe_power_enables(power, sizeof power) && power[0]) {
+        nvs_set_str(h, "pwr", power);   /* @req HW-83 */
+    }
     /* On an rgb bus the timing is the driver, so a pin map without it is not
      * a configuration. Writing the pins and not the numbers would leave a
      * store the panel loads, checks, refuses and replaces with its fallback -

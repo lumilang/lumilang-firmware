@@ -34,6 +34,7 @@
 #include "bfp_qr.h"
 #include "panel.h"
 #include "board_io_orient.h"
+#include "board_io_power.h"
 #include "board_io.h"
 #include "board_io_st7701.h"
 #include "screen_confirm.h"   /* @req HW-73: a stored line is a proposal the glass confirms */
@@ -168,10 +169,11 @@ void panel_setup_announce(const panel_config_t *cfg)
 
     /* `wifi` says whether a re-install kept a network. @req WEB-16 */
     emit("{\"t\":\"panel\",\"mac\":\"%s\",\"chip\":\"%s\",\"version\":\"%s\","
-         "\"cfg\":\"%s\",\"id\":\"%s\",\"panel\":\"%dx%d\",\"wifi\":%s}",
+         "\"cfg\":\"%s\",\"id\":\"%s\",\"panel\":\"%dx%d\",\"wifi\":%s%s}",
          mac, model, app ? app->version : "unknown",
          cfg->from_nvs ? "stored" : cfg->id[0] ? "fallback" : "none", printable(cfg->id),
-         cfg->width, cfg->height, panel_wifi_have_creds() ? "true" : "false");
+         cfg->width, cfg->height, panel_wifi_have_creds() ? "true" : "false",
+         cfg->power_refused ? ",\"pwr_refused\":true" : "");   /* @req HW-83 */
 }
 
 /* ---- parsing ------------------------------------------------------------ */
@@ -284,7 +286,7 @@ static void ssid_word(char *out, size_t n, const char *ssid)
 
 /* ---- the setup line: one table entry per field -------------------------- */
 
-typedef enum { F_STR, F_INT, F_BOOL, F_LIST, F_BUS, F_SHAPE, F_RGB, F_EPD, F_ROT, F_PATH, F_BYTE } field_kind_t;
+typedef enum { F_STR, F_INT, F_BOOL, F_LIST, F_BUS, F_SHAPE, F_RGB, F_EPD, F_ROT, F_PATH, F_BYTE, F_POWER } field_kind_t;
 
 typedef struct {
     const char *key;
@@ -326,6 +328,7 @@ static const setup_field_t FIELDS[] = {
     FLD("expbus", F_LIST, expander_bus, 2),   /* sda, scl */
     FLD("expio", F_LIST, expander_pins, 4),   /* backlight, lcd reset, lcd power, touch reset; -1 none */
     FLD("explow", F_INT, expander_low, 1),    /* bit per role: active low; absent, both resets */
+    FLD("pwr", F_POWER, power_enable, sizeof(((panel_config_t *) 0)->power_enable)),   /* @req HW-83 */
 };
 _Static_assert(offsetof(panel_config_t, gap_y) == offsetof(panel_config_t, gap_x) + sizeof(int), "gap= writes gap_x, gap_y as a pair");
 _Static_assert(offsetof(panel_config_t, dsi_ldo_mv) == offsetof(panel_config_t, dsi_lanes) + 3 * sizeof(int),
@@ -400,6 +403,20 @@ static int rotation_set(const setup_field_t *field, const char *value, void *at)
            (field->kind == F_ROT ? board_io_rotation_valid(*number) : *number >= -1 && *number <= 0xff);
 }
 
+/* The kinds with a parser of their own: rgb's timing, pwr's enables (HW-83), rotation's words. */
+static int parsed_set(const setup_field_t *field, char *value, void *at)
+{
+    int pins[BOARD_IO_POWER_MAX], levels[BOARD_IO_POWER_MAX];
+    switch (field->kind) {
+    case F_RGB:
+        return rgb_of(value, at);
+    case F_POWER:
+        return board_io_power_parse(value, pins, levels) >= 0 && strlcpy(at, value, field->n) < field->n;
+    default:
+        return rotation_set(field, value, at);
+    }
+}
+
 /* Writes one value into c; how many list items it held (1 for a scalar), 0 when this key does not take it. */
 static int field_set(panel_config_t *c, const setup_field_t *f, char *v)
 {
@@ -426,7 +443,7 @@ static int field_set(panel_config_t *c, const setup_field_t *f, char *v)
     case F_BUS:
         return bus_of(v, at);
     default:
-        return f->kind == F_RGB ? rgb_of(v, at) : rotation_set(f, v, at);
+        return parsed_set(f, v, at);
     }
 }
 
@@ -434,7 +451,7 @@ static int field_set(panel_config_t *c, const setup_field_t *f, char *v)
 static size_t field_span(const setup_field_t *field)
 {
     switch (field->kind) {
-    case F_STR: case F_SHAPE: case F_EPD: case F_PATH: return field->n;
+    case F_STR: case F_SHAPE: case F_EPD: case F_PATH: case F_POWER: return field->n;
     case F_BOOL: return sizeof(bool);
     case F_RGB: return sizeof(int) * 7 + sizeof(bool) * 4;   /* the timing; the guards are fields of their own */
     case F_LIST: return sizeof(int) * field->n;
@@ -648,10 +665,32 @@ static int pins_of(const panel_config_t *c, int *out)
     out[n++] = c->touch_int;
     out[n++] = c->expander_bus[0];   /* @req HW-67 */
     out[n++] = c->expander_bus[1];
-    return n;
+    int power_levels[BOARD_IO_POWER_MAX];   /* @req HW-83 */
+    int powered = board_io_power_parse(c->power_enable, out + n, power_levels);
+    return n + (powered > 0 ? powered : 0);
 }
 
-#define PINS_MAX 33
+#define PINS_MAX (33 + BOARD_IO_POWER_MAX)
+
+/* @req HW-83. A power enable the line also gives another role: driving it at boot would fight that role. */
+static bool power_refused(const panel_config_t *config)
+{
+    int pin[PINS_MAX], others = pins_of(config, pin);
+    int power_pins[BOARD_IO_POWER_MAX], power_levels[BOARD_IO_POWER_MAX];
+    int powered = board_io_power_parse(config->power_enable, power_pins, power_levels);
+    others -= powered > 0 ? powered : 0;
+    for (int power_index = 0; power_index < powered; power_index++) {
+        for (int other = 0; other < others; other++) {
+            if (pin[other] == power_pins[power_index]) {
+                emit("{\"t\":\"setup\",\"stored\":false,\"err\":\"a power enable the line also uses\",\"gpio\":%d,"
+                     "\"note\":\"pwr= names pins held from boot; one of them has another role in this line.\"}",
+                     power_pins[power_index]);
+                return true;
+            }
+        }
+    }
+    return false;
+}
 
 /* The chip's own flash and PSRAM pins, on every path; over MQTT also a strap
  * the stored configuration (`was`, NULL: none) did not already drive.
@@ -660,6 +699,9 @@ static bool pins_refused(const panel_config_t *c, const panel_config_t *was, boo
 {
     int pin[PINS_MAX], old[PINS_MAX];
     int n = pins_of(c, pin), m = was ? pins_of(was, old) : 0;
+    if (power_refused(c)) {
+        return true;
+    }
     for (int i = 0; i < n; i++) {
         if (pin[i] < 0) {
             continue;

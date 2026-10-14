@@ -8,7 +8,7 @@ from boards/<id>.yml, so a board flashed over USB with esptool boots the panel
 image on its own pins (write it at the `nvs` offset, 0x9000). --csv prints the
 nvs_partition_gen input instead. Exit 0 written, 2 refused.
 
-@req HW-1 @req HW-23 @req HW-40 @req HW-46 @req HW-70
+@req HW-1 @req HW-23 @req HW-40 @req HW-46 @req HW-70 @req HW-83
 """
 import argparse
 import csv
@@ -69,7 +69,7 @@ def rows(b):
     out += gt911_rows(t, tpins, b)
     keys = boardgen.key_gpios(b)   # @req HW-42: role-set order, as panel_config.c reads k0..k5
     out += [(f"k{i}", "i32", max(-1, keys[i]) if i < len(keys) else -1) for i in range(6)]
-    out += expander_rows(b)
+    out += expander_rows(b) + power_rows(b)
     return out + {"rgb": rgb_rows, "mipi_dsi": dsi_rows}.get(bus, lambda _: [])(p)
 
 
@@ -95,6 +95,12 @@ def expander_rows(b):
     chip, addr, sda, scl, pins, low = expander
     return ([("exp", "string", chip), ("expa", "i32", addr), ("exsda", "i32", sda), ("exscl", "i32", scl)]
             + [(f"x{i}", "i32", v) for i, v in enumerate(pins)] + [("exlow", "i32", low)])
+
+
+def power_rows(board):
+    """@req HW-83. `power_enable` as the string panel_config.c's load_power() reads; none without one."""
+    power = boardgen.power_enable_text(board)
+    return [("pwr", "string", power)] if power else []
 
 
 def gt911_rows(touch, touch_pins, board):

@@ -341,6 +341,15 @@ static const probe_board_t *as_established(const probe_board_t *b)
     return &e;
 }
 
+/* @req HW-83. The held rail and the map's power enable, which the page writes as pwr=. */
+static void emit_power_config(void)
+{
+    char power[20];
+    if (probe_power_enables(power, sizeof power) && power[0]) {
+        probe_emitf("{\"t\":\"config\",\"power\":\"%s\"}", power);
+    }
+}
+
 static void emit_panel_config(const probe_board_t *b, bool mx, bool my)
 {
     /* Everything probe_handoff_write() stores is here too: the page keeps a
@@ -359,6 +368,7 @@ static void emit_panel_config(const probe_board_t *b, bool mx, bool my)
                 probe_panel_swap_bytes() ? "true" : "false",
                 b->backlight_active_low ? "true" : "false", gx, gy,
                 probe_file_for(b)->diagonal_mm);
+    emit_power_config();   /* @req HW-83 */
 }
 
 /* Stages 4 and 5: a map that draws, its colour and geometry, and the second

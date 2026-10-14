@@ -1079,6 +1079,12 @@ remain are the ones with no instrument on the other side.
   internal pull-ups, refuses a line that idles low or clamped below 2.3 V,
   clocks no faster than five rise times allow, and keeps an address only
   when it answers three times; a stuck-low SDA acknowledges every address.
+  A slow line costs time: about 0.2 s at 10 kHz, about 1.7 s at the 1 kHz
+  floor (a 150 us rise). That is accepted (2026-10-13): a scan that is right
+  once beats a fast one that has to be repeated.
+- **A held supply goes with the result.** The hand-off writes the held rail
+  and the shown map's power enable as `pwr=` (HW-83), so the panel holds them
+  from boot instead of coming up on dead glass.
 - **An expander pin is switched only once its chip and its pin are known.**
   `expander` (HW-84) re-reads the chip's identity, reads every pin twice and
   refuses one something else drives, records the switch in NVS, switches one

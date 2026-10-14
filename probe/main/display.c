@@ -464,6 +464,12 @@ static void power_enable_apply(const probe_board_t *board)
     vTaskDelay(pdMS_TO_TICKS(50));   /* the switched rail's soft start */
 }
 
+int probe_panel_power_driven(int *level)
+{
+    *level = s_power_want[1] < 0 ? 1 : s_power_want[1];
+    return s_power_driven;
+}
+
 void probe_panel_down(void)
 {
     if (s_power_driven >= 0) {

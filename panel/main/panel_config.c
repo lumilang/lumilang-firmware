@@ -12,6 +12,8 @@
 #include "nvs.h"
 #include "nvs_flash.h"
 
+#include "board_io_power.h"
+
 #include <math.h>
 
 #include "panel.h"
@@ -214,6 +216,20 @@ static void load_expander(nvs_handle_t h, panel_config_t *out)
     get_i32(h, "exlow", &out->expander_low, BOARD_IO_EXPANDER_LOW_DEFAULT);
 }
 
+_Static_assert(sizeof(((panel_config_t *) 0)->power_enable) == BOARD_IO_POWER_TEXT, "pwr's text, as board_io sizes it");
+
+/* @req HW-83. Absent is none; a value that does not parse is dropped whole and said. */
+static void load_power(nvs_handle_t handle, panel_config_t *out)
+{
+    int pins[BOARD_IO_POWER_MAX], levels[BOARD_IO_POWER_MAX];
+    get_str(handle, "pwr", out->power_enable, sizeof(out->power_enable));
+    if (board_io_power_parse(out->power_enable, pins, levels) < 0) {
+        ESP_LOGW(TAG, "stored pwr is not G:L,... - no power enable is driven");
+        out->power_enable[0] = '\0';
+        out->power_refused = true;
+    }
+}
+
 /* One namespace's configuration, as stored: ESP_ERR_NOT_FOUND for none,
  * ESP_ERR_INVALID_STATE for one with no id. No fallback, no checks. */
 static esp_err_t read_ns(const char *ns, panel_config_t *out)
@@ -276,6 +292,7 @@ static esp_err_t read_ns(const char *ns, panel_config_t *out)
     get_str(h, "tctrl", out->touch_controller, sizeof(out->touch_controller));
     get_str(h, "src", out->src, sizeof(out->src));   /* @req DEV-28 */
     load_expander(h, out);
+    load_power(h, out);
     load_scan_timing(h, out);
     out->from_nvs = true;
     nvs_close(h);
@@ -453,6 +470,7 @@ static esp_err_t store_ns(const char *ns, const panel_config_t *c)
         put_i32(h, k, c->expander_pins[i]);
     }
     put_i32(h, "exlow", c->expander_low);
+    nvs_set_str(h, "pwr", c->power_enable);          /* @req HW-83 */
     nvs_set_str(h, "src", c->src);                   /* @req DEV-28: last, so tools/nvsimage.js's order holds */
 
     err = nvs_commit(h);

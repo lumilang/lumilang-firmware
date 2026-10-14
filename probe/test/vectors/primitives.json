@@ -9,7 +9,7 @@
       {"case": "touch pair on a switched-off rail", "record": {"t": "i2cscan", "sda": 18, "scl": 17, "outcome": "clamped", "sda_mv": 1450, "scl_mv": 1450, "sda_rise_us": 2, "scl_rise_us": 2, "recovered": false, "half_us": 50, "hz": 10000, "ms": 54}},
       {"case": "a device that ACKs once", "record": {"t": "i2cscan", "sda": 18, "scl": 17, "outcome": "ok", "confirmed": {}, "acked_only": []}}
     ],
-    "cost": "about 0.2 s at 10 kHz; about 1.7 s at the 1 kHz floor (a 150 us rise), above the one-second target"
+    "cost": "about 0.2 s at 10 kHz; about 1.7 s at the 1 kHz floor (a 150 us rise): accepted 2026-10-13, reliability over speed"
   },
   "step": {
     "command": "step pins=G:L,... [hold=MS] [pairs=SDA/SCL,...] [control=G]",
