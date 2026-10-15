@@ -154,6 +154,15 @@ def test_split_and_prove():
     ok(any("replaces the section" in n for n in notes3), "the merge is said")
 
 
+def test_split_ignores_blank_spacing():
+    register_path = tree() / "requirements.yml"
+    new, prose, _notes = reqsplit.split_file(register_path, MONO, {})
+    spaced = {path.resolve(): text.replace("\n\n## ", "\n## ") + "\n\n"
+              for path, text in prose.items()}
+    ok(not reqsplit.split_file(register_path, new, spaced)[1],
+       "a trailing blank line or a closed-up heading is not rewritten")
+
+
 def test_include_cycle_and_faults():
     d = tree()
     (d / "child").mkdir()
@@ -505,12 +514,15 @@ def test_register_shape():
     merged, conflicts = register_format.merge_sides(messy, messy.replace("title: First", "title: First, renamed"), messy + "\n" + entry % (5, 5))
     ok(conflicts == 0 and "T-5" in merged, "a side in the old shape and one in the new merge by entry, not by line")
     real = reqtrace.REG.read_text()
+    tree_prose = {path.resolve(): path.read_text() for path in (reqtrace.ROOT / "requirements").glob("*.md")}
+    ok(not reqsplit.split_file(reqtrace.REG, real, tree_prose)[1], "reqsplit apply rewrites nothing on this tree")
     ok(register_format.normalise(real) == real, "requirements.yml is normalised: python3 tools/register_format.py write")
     ok(real[:real.index("\nmeta:")].count("\n") <= 15, "the header stays short: vocabulary lives in requirements/FIELDS.md")
 
 
 def main():
     test_split_and_prove()
+    test_split_ignores_blank_spacing()
     test_include_cycle_and_faults()
     test_prose_reader_refuses_silent_loss()
     test_accepts_reads_as_a_list()

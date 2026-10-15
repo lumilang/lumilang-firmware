@@ -139,6 +139,12 @@ def render_md(rid, title, sections):
     return "\n".join(out).rstrip("\n") + "\n"
 
 
+def without_blanks(text):
+    """A prose file's lines minus blank ones: how hand and trim edits space
+    sections is theirs, so only content differing earns a rewrite."""
+    return [line for line in text.splitlines() if line.strip()]
+
+
 def parse_md(text, path):
     """A prose file -> (heading line, {section: [raw lines]}), for merging.
 
@@ -218,7 +224,7 @@ def split_file(path, text, existing):
                              f"section in {reqtrace.rel(target)}")
             sections[k] = body
         md = render_md(rid, title, sections)
-        if md != (old or ""):
+        if without_blanks(md) != without_blanks(old or ""):
             prose[target] = md
             if old and not inline:
                 notes.append(f"{rid:<8} heading re-synced in "
