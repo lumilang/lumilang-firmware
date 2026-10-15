@@ -367,7 +367,7 @@ scenario('the loop: the page reads every section, then shows the service’s fir
   const P = await detected({identify: true, fp: TWINS, wait: 16000, svc: fpSession.service({candidates: THREE})});
   check(['silicon', 'pins', 'decay', 'i2c'].every(s => P.sim.sent.includes('fingerprint ' + s)), 'all sections read: ' + P.sim.sent.join(' | '));
   const box = P.$('fpBox').innerHTML;
-  check(shows(P, 'nm-epd-420') && box.includes('same silicon and pins'), 'the first candidate as the service gave it: ' + box.slice(0, 240));
+  check(shows(P, 'nm-epd-420') && !box.includes('same silicon and pins'), 'the first candidate, without the service\u2019s text: ' + box.slice(0, 240));
   check(P.document.title.startsWith('\u25cf Your answer is needed') && P.progress() === 'Waiting for you',
         'and the page says it waits for the person, in the tab too: ' + P.progress());
   const first = asked(P)[0] || {};
@@ -1225,15 +1225,41 @@ scenario('a candidate is a proposal: the card asks before any pin is driven, and
   check(!bodies(page).includes('lamp map') && !bodies(page).includes('"t":"sent","kind":"lamp"'), 'and no drive step was posted as sent');
 });
 
-scenario('the consent card names the board, the pins in plain words, the service\u2019s evidence and the warning when it is weak', async function consentWords() {
+const hidden = page => !/shortlist|rank \d|score|pin inventory|I2C evidence|2026-09-18a-inv|same_model|decay insufficient|What the service|Was der Dienst/.test(page.$('fpBox').innerHTML + plain(page).join(' '));
+const LIBRARY_EVIDENCE = {board: 'nm-epd-420', line: 'L-a', source: 'shortlist', why: 'the same design as library sample 2026-09-18a-inv by its pin readings (decay insufficient, pin readings same_model)'};
+const pinsOf = page => ({innerHTML: (/<details id="fpConsentPins".*<\/details>/.exec(page.$('fpBox').innerHTML) || [''])[0]});
+
+scenario('the consent card names the board and one step button, keeps the pins in a closed disclosure, and shows the weak warning in its own words', async function consentWords() {
   const page = await consentPage();
   const text = plain(page).join(' | ');
   check(inBox(page, 'fpConsent') && inBox(page, 'fpTry') && inBox(page, 'fpNotThis') && inBox(page, 'fpSkip') && !inBox(page, 'fpUse'), 'the card with its three buttons: ' + text);
-  check(text.includes('This looks like: NM-EPD-420') && text.includes('SSD1683, 4.2 inch, rectangular') && text.includes('would drive these pins: 1, 2, 4, 5, 6, 46 for a short moment') &&
-        text.includes('that is wrong for it'), 'the board, and the pins it would drive in plain words: ' + text);
-  check(text.includes("the probe's shortlist, rank 1 (score 6, pin inventory); I2C evidence 0") && inBox(page, 'fpConsentWeak') && text.includes('Nothing but pin states points to this board; I2C found nothing that confirms it.'),
-        'the API’s evidence, and the warning that only pin states point to it');
-  check(text.includes('Try this board') && text.includes('Not this board') && text.includes('Skip detection') && page.document.activeElement === page.$('fpNotThis'), 'Not this board has the focus');
+  check(text.includes('This looks like: NM-EPD-420') && text.includes('SSD1683, 4.2 inch, rectangular'), 'the board: ' + text);
+  check(pinsOf(page).innerHTML && !/<details[^>]* open/.test(page.$('fpBox').innerHTML) && pinsOf(page).innerHTML.includes('drives pins 1, 2, 4, 5, 6, 46') && text.includes('Which pins?') && !page.$('fpBox').innerHTML.includes('would drive'), 'the pins sit in a closed disclosure: ' + text);
+  check(hidden(page) && inBox(page, 'fpConsentWeak') && text.includes('Nothing but pin states points to this board; I2C found nothing that confirms it.'), 'the warning, none of the API text: ' + text);
+  check(text.includes('[Find background light]') && text.includes('[Not this board]') && text.includes('Skip detection') && page.document.activeElement === page.$('fpNotThis'), 'Not this board has the focus: ' + text);
+});
+
+scenario('the card never shows the API\u2019s why, in English or German, and a weak flag decides the warning', async function consentHidesWhy() {
+  for (const language of ['en-US', 'de-DE']) {
+    const page = await consentPage({page: {lang: language}, svc: fpSession.service({candidates: [LIBRARY_EVIDENCE], steps: [SCAN, SIGNED('nm-epd-420', '2,1,-1,46,4,5,-1,6')]})});
+    check(inBox(page, 'fpConsent') && hidden(page) && !page.$('fpBox').innerHTML.includes('library sample') && !plain(page).join(' ').includes('library sample') && inBox(page, 'fpConsentWeak') === false,
+          language + ': no service text, no warning without a signal: ' + plain(page).join(' | '));
+  }
+  const weakFlag = await consentPage({svc: fpSession.service({candidates: [Object.assign({}, LIBRARY_EVIDENCE, {weak: true})], steps: [SCAN, SIGNED('nm-epd-420', '2,1')]})});
+  check(inBox(weakFlag, 'fpConsentWeak') && hidden(weakFlag), 'weak: true shows the warning in the page\u2019s words');
+  const strongFlag = await consentPage({svc: fpSession.service({candidates: [Object.assign({}, WEAK, {weak: false})], steps: [SCAN, SIGNED('nm-epd-420', '2,1')]})});
+  check(!inBox(strongFlag, 'fpConsentWeak') && hidden(strongFlag), 'weak: false wins over the parsed text');
+});
+
+const LIGHT_KNOWN = (board, backlight) => Object.assign(SIGNED(board, '2,1,-1,46,4,5,' + backlight), {commands: ['lamp map clear', 'lamp map id=' + board + ' ctrl=SSD1683 bus=spi sig=2,1,-1,46,4,5,' + backlight, 'lamp white=1 hold=20000']});
+scenario('the button is named for its step, in English and German, and nothing is driven before the press', async function consentButtons() {
+  const cases = [[LIGHT_KNOWN('nm-epd-420', 9), 'Test background light', 'Hintergrundbeleuchtung testen'], [LIGHT_KNOWN('nm-epd-420', -1), 'Find background light', 'Hintergrundbeleuchtung suchen'],
+                 [{kind: 'draw', commands: ['lamp map clear', 'draw bars hold=60000'], why: ''}, 'Test the display', 'Display testen'],
+                 [{kind: 'rail', commands: ['touchrst 4 5'], why: ''}, 'Test touch', 'Touch testen'], [{kind: 'rail', commands: ['rail 4:1'], why: ''}, 'Test this board', 'Dieses Board testen']];
+  for (const [step, english, german] of cases) for (const [language, label] of [['en-US', english], ['de-DE', german]]) {
+    const page = await consentPage({page: {lang: language}, svc: fpSession.service({candidates: [WEAK], steps: [SCAN, step]})});
+    check(plain(page).join(' ').includes('[' + label + ']') && driven(page).length === 0, language + ' ' + step.kind + ' wants ' + label + ': ' + plain(page).join(' | ') + ' / driven ' + driven(page).length);
+  }
 });
 
 scenario('the consent card has no timer: ten minutes later nothing is driven and nothing is answered for the person', async function consentNoTimer() {
@@ -1262,7 +1288,7 @@ scenario('Not this board goes to the next candidate without driving, and the nex
   check(driven(page).length === 0 && last.attempts.length === 1 && last.attempts[0].verdict === 'cancelled' && last.probe.some(row => row.t === 'consent' && row.board === 'nm-epd-420' && row.answer === 'no'),
         'nothing driven; the refusal posted as a cancelled attempt and a consent row: ' + JSON.stringify(last).slice(0, 300));
   const text = plain(page).join(' | ');
-  check(inBox(page, 'fpConsent') && text.includes('rank 2') && text.includes('would drive these pins: 7, 8') && !inBox(page, 'fpConsentWeak'), 'the second candidate has its own card, with its own pins and no warning: ' + text);
+  check(inBox(page, 'fpConsent') && pinsOf(page).innerHTML.includes('drives pins 7, 8') && hidden(page) && !inBox(page, 'fpConsentWeak'), 'the second candidate has its own card, with its own pins in the disclosure and no warning: ' + text);
   const requests = sent(page).length;
   page.click('fpSkip');
   await page.clock.advance(60000);
@@ -1272,8 +1298,7 @@ scenario('Not this board goes to the next candidate without driving, and the nex
 scenario('the consent card in German', async function consentGerman() {
   const page = await consentPage({page: {lang: 'de-DE'}});
   const text = plain(page).join(' | ');
-  check(text.includes('würde kurz diese Pins ansteuern: 1, 2, 4, 5, 6, 46') && text.includes('Nur Pin-Zustände sprechen für dieses Board') && text.includes('[Dieses Board ausprobieren]') &&
-        text.includes('[Nicht dieses Board]') && text.includes('[Erkennung überspringen]') && driven(page).length === 0, 'in German: ' + text);
+  check(pinsOf(page).innerHTML.includes('steuert die Probe kurz die Pins 1, 2, 4, 5, 6, 46 an') && text.includes('Welche Pins?') && text.includes('[Hintergrundbeleuchtung suchen]') && hidden(page) && text.includes('Nur Pin-Zustände sprechen für dieses Board') && text.includes('[Nicht dieses Board]') && text.includes('[Erkennung überspringen]') && driven(page).length === 0, 'in German: ' + text);
 });
 
 scenario('a restart asks again: the agreement was for one candidate in one run', async function consentRestart() {

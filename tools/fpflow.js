@@ -420,7 +420,7 @@ function makeFingerprint(env) {
   function stopDetecting() { loop.step = null; env.waiting(false); $('fpBox').innerHTML = '<p class="hint">' + tx('loop.stopped') + '</p>'; }
 
   function heading(candidate, reply) {
-    return '<strong>' + tx('loop.candidate', {name: nameOf(candidate.board)}) + '</strong><p>' + esc(candidate.why) + '</p>' + replyNotes(reply, nameOf, tx);
+    return '<strong>' + tx('loop.candidate', {name: nameOf(candidate.board)}) + '</strong>' + replyNotes(reply, nameOf, tx);
   }
 
   // The one definition of a passed probe (DEC-130): whole record taken, hello answered, and the API's `confirm` step; anything else gets no install.
@@ -445,7 +445,7 @@ function makeFingerprint(env) {
   // WEB-34: no candidate's pins are driven until the person agrees to try that board.
   function askConsent(candidate, reply, step) {
     const board = candidate.board, record = (value, then) => () => { loop.consent[board] = value; loop.lines.push({t: 'consent', board, answer: value}); then(); };
-    showConsent($, env, tx, {candidate, card: env.boards.find(x => x.id === board) || {}, commands: step.commands.map(String), board: esc(board), name: nameOf(board), notes: replyNotes(reply, nameOf, tx)},
+    showConsent($, env, tx, {candidate, step, card: env.boards.find(x => x.id === board) || {}, commands: step.commands.map(String), board: esc(board), name: nameOf(board), notes: replyNotes(reply, nameOf, tx)},
       {yes: record('yes', () => runStep(step)), no: record('no', () => { attempt('cancelled', 'user', [], candidate.line); nextCandidate(); }), skip: stopDetecting});
   }
 
@@ -972,17 +972,28 @@ function makeFingerprint(env) {
   return {say: t, probeCard: answer => probeCardHtml(answer, env.probeCurrent || [], t, tx), testPlan, testBoard, passed: (board, line) => !!F.passedLine && F.passedLine.board === board && F.passedLine.line === line, init, begin, onRecord, onRaw, onLine: line => { G.line(line); loopLine(line); }, onHello, unsupported, picked, setupDone, proofUnsupported, onConfirm, onScreen};
 }
 
-// The consent card: the board, the pins its step would drive, the service's evidence and a warning when only pin states back it. It has no timer.
+// The button names the step it consents to; a lamp map whose backlight slot (last of the bus's signals, as the probe's pl_backlight_slot) is a pin is a test, else a search.
+const BACKLIGHT_SLOT = {spi: 6, rgb: 4};
+function consentAction(step) {
+  const lines = step.commands.map(String), word = (line, key) => ((line.split(' ').find(part => part.startsWith(key + '=')) || '').split('=')[1] || '');
+  const map = lines.find(line => line.startsWith('lamp map ') && line !== 'lamp map clear') || '';
+  const known = Number(word(map, 'sig').split(',')[BACKLIGHT_SLOT[word(map, 'bus')] || 5]) >= 0;
+  if (step.kind === 'lamp') return known ? 'consent.act.lamp' : 'consent.act.find';
+  if (step.kind === 'draw') return 'consent.act.draw';
+  return lines.some(line => /^(touchrst|xpt2046) /.test(line)) ? 'consent.act.touch' : 'consent.try';
+}
+// The consent card: the board, one button naming the step, the pins in a closed disclosure and a warning when only pin states back it. It has no timer; the API's evidence text stays in the trace.
 function showConsent($, environment, tx, shown, handlers) {
-  const {candidate, card, commands} = shown, pins = drivenPins(commands), why = String(candidate.why || ''), i2c = Number((/I2C evidence (-?[\d.]+)/.exec(why) || [])[1]);
-  const weak = why.includes('probe\'s shortlist') && !(i2c > 0);
+  const {candidate, card, commands, step} = shown, pins = drivenPins(commands), why = String(candidate.why || ''), i2c = Number((/I2C evidence (-?[\d.]+)/.exec(why) || [])[1]);
+  const weak = typeof candidate.weak === 'boolean' ? candidate.weak : why.includes('probe\'s shortlist') && !(i2c > 0);   // the text is only parsed, never shown
   const parts = [card.controller, card.inch && tx('consent.size', {inch: card.inch}), ['round', 'rect'].includes(card.shape) && tx('consent.shape.' + card.shape)].filter(Boolean);
   environment.waiting(true);
   $('fpBox').innerHTML = '<div id="fpConsent" class="notice" data-board="' + shown.board + '"><strong>' + tx('loop.candidate', {name: shown.name}) + '</strong>' +
-    (parts.length ? '<p>' + parts.join(', ') + '</p>' : '') + '<p>' + tx(pins.length ? 'consent.drive' : 'consent.drive.some', {pins: pins.join(', ')}) + '</p>' +
-    '<p class="hint">' + tx('consent.evidence', {why}) + '</p>' + (weak ? '<p class="hint warn" id="fpConsentWeak">' + tx('consent.weak') + '</p>' : '') +
-    shown.notes + '<p><button class="btn ghost" id="fpTry">' + tx('consent.try') + '</button> <button class="btn" id="fpNotThis">' + tx('consent.no') +
-    '</button> <button class="link" id="fpSkip">' + tx('consent.skip') + '</button></p></div>';
+    (parts.length ? '<p>' + parts.join(', ') + '</p>' : '') + '<p><button class="btn ghost" id="fpTry">' + tx(consentAction(step)) + '</button> <button class="btn" id="fpNotThis">' + tx('consent.no') +
+    '</button> <button class="link" id="fpSkip">' + tx('consent.skip') + '</button></p>' +
+    (pins.length ? '<details id="fpConsentPins"><summary>' + tx('consent.pins') + '</summary><p>' + tx('consent.drive', {pins: pins.join(', ')}) + '</p></details>' : '') +
+    (weak ? '<p class="hint warn" id="fpConsentWeak">' + tx('consent.weak') + '</p>' : '') +
+    shown.notes + '</div>';
   $('fpTry').onclick = handlers.yes;
   $('fpNotThis').onclick = handlers.no;
   $('fpSkip').onclick = handlers.skip;
