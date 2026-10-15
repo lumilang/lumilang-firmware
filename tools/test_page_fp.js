@@ -382,7 +382,7 @@ scenario('the loop: each step the service names runs on the probe in its order, 
   check(probeSaid(P).join() === 'i2cscan 8 18,i2cscan 18 17,lamp map clear,lamp map id=nm-epd-420 ctrl=SSD1683 bus=spi,lamp white=1 hold=20000',
         'the service’s lines, in its order, one at a time: ' + probeSaid(P).join(' | '));
   const box = P.$('fpBox').innerHTML;
-  check(box.includes(LAMP_QUESTION.text) && inBox(P, 'fpAnswer0') && inBox(P, 'fpAnswer1') && inBox(P, 'fpUnsure') && shows(P, 'nm-epd-420'), 'the service’s own question, its options and I don\u2019t know: ' + box.slice(0, 300));
+  check(box.includes("Is it lit?") && inBox(P, 'fpAnswer0') && inBox(P, 'fpAnswer1') && inBox(P, 'fpUnsure') && shows(P, 'nm-epd-420'), 'the question, its options and I don\u2019t know: ' + box.slice(0, 300));
   P.click('fpAnswer1');
   await P.clock.advance(100);
   check(P.sim.sent.includes('@1 dark'), 'the answer goes to the probe’s open question: ' + P.sim.sent.slice(-2).join(' | '));
@@ -472,7 +472,7 @@ scenario('the loop: a confirm step installs the service’s line; reverted on th
   const edited = 'id=esp32-4848s040c ctrl=ST7701 bus=rgb sig=18,17,16,21,38 bl_low=0';
   const P = await detected({identify: true, svc: fpSession.service({candidates: [THREE[2], THREE[0]],
     steps: [{kind: 'confirm', board: 'esp32-4848s040c', line: edited, why: 'GPIO 38 lights the screen; the line drives it'}, Object.assign({}, LAMP)]})});
-  check(P.$('fpBox').innerHTML.includes('GPIO 38 lights the screen') && inBox(P, 'fpUse'), 'the step’s reason, and the install');
+  check(inBox(P, 'fpUse'), 'the install, without the service’s English reason');
   await installJudged(P, {state: 'reverted', input: 'touch', reason: 'timeout', unreached: ['top-left'], back_on: ''});
   check(P.sim.sent.some(l => l.startsWith('setup ') && l.includes('sig=18,17,16,21,38')), 'the service’s line went to the panel: ' + P.sim.sent.filter(l => l.startsWith('setup ')).join(' | '));
   const last = asked(P).slice(-1)[0] || {};
@@ -494,6 +494,20 @@ function cardOffers(page, expectInstall, ways, what) {
   check(ids.every(id => id === 'fpUse' || id.startsWith('fpImp') || allowed.includes(id)), what + ': no other control: ' + ids);
   check(!buttons.some(button => new RegExp('untested|unverified|anyway|ungetestet', 'i').test(button.id + ' ' + button.label)), what + ': no untested install action: ' + JSON.stringify(buttons));
 }
+// @req WEB-34
+scenario('the loop: the lamp question and an e-paper confirm are the page’s own words in both languages, never the service’s English', async function epaperWords() {
+  const EPAPER = {kind: 'confirm', board: 'nm-epd-420', line: 'L-a', note: 'epaper_untested', why: 'the probe has no e-paper driver, so the screen is checked after the install'};
+  for (const [language, lamp, note] of [['en', ['The probe shows the screen white.', 'Is it lit?'], 'This probe cannot test e-paper screens yet. Check the picture on the screen yourself after install.'],
+    ['de-DE', ['Die Probe zeigt den Bildschirm weiß an.', 'Leuchtet er?'], 'Diese Probe kann E-Paper-Displays noch nicht testen. Prüfe das Bild nach der Installation selbst.']]) {
+    const asking = await detected({identify: true, steps: probeSteps(), page: {lang: language}, svc: fpSession.service({candidates: [THREE[0]], steps: [Object.assign({}, LAMP)]})});
+    const box = asking.$('fpBox').innerHTML;
+    check(lamp.every(words => box.includes(words)) && !box.includes('drawn white with its own pins') && !box.includes('the service'), language + ' lamp question: ' + box.slice(0, 300));
+    const done = await detected({identify: true, page: {lang: language}, svc: fpSession.service({candidates: [THREE[0]], steps: [EPAPER]})});
+    const card = done.$('fpBox').innerHTML;
+    check(card.includes(note) && inBox(done, 'fpUse') && !card.includes('no e-paper driver'), language + ' e-paper confirm: ' + card.slice(0, 300));
+  }
+});
+
 const NOT_PASSED = 'no map to draw white through: an undriven IPS panel stays black whatever its lamp does';
 const UNTESTED = {kind: 'untested', board: 'esp32-4848s040c', line: 'id=esp32-4848s040c ctrl=ST7701 bus=rgb bl_low=0', why: NOT_PASSED};
 

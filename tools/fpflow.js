@@ -476,11 +476,11 @@ function makeFingerprint(env) {
   // The probe's open question: in the service's words when it gave its own for that id, else in the probe's.
   function renderStep() {
     const step = loop.step, asked = step.asking, mine = step.question && asked && step.question.id === asked.id && Array.isArray(step.question.options);
-    const question = mine ? step.question : asked && {text: asked.q, options: asked.opts.map(option => ({value: option.v, label: option.l}))};
+    const question = mine ? ownQuestion(step, t, tx) : asked && {text: asked.q, options: asked.opts.map(option => ({value: option.v, label: option.l}))};
     const asking = !!asked && !!question, own = !!step.after;
     $('fpBox').innerHTML = '<div id="fpLoop" class="notice"' + (own ? '>' + step.head + '<p class="fpwait">' + tx('loop.step.' + step.kind) + '</p>'
       : (loop.current ? ' data-board="' + esc(loop.current.board) + '">' + heading(loop.current, loop.reply) : '>' + replyNotes(loop.reply, nameOf, tx)) +
-      '<p class="fpwait">' + tx('loop.step.' + step.kind) + ' ' + esc(step.why) + ' ' + tx('loop.step.at', {at: Math.min(step.at + 1, step.commands.length), n: step.commands.length}) + '</p>') +
+      '<p class="fpwait">' + tx('loop.step.' + step.kind) + ' ' + tx('loop.step.at', {at: Math.min(step.at + 1, step.commands.length), n: step.commands.length}) + '</p>') +
       (asking ? questionHtml(question, step.unsure, tx, esc, answerTag(asked).length) : '') + '</div>' + (own ? '' : more());
     if (!own) wireMore();
     env.waiting(asking && !step.unsure);
@@ -1103,6 +1103,13 @@ function wireTextAnswer(field, send, submit) {
   field.onkeydown = event => { if (event.key === 'Enter') send.onclick(); };
   field.focus();
 }
+// The lamp question in the page's language, with what the step drives; the service's words stay English.
+function ownQuestion(step, translate, tx) {
+  if (step.question.id !== 'lamp.lit') return step.question;
+  const last = step.commands[step.commands.length - 1], pins = drivenPins([last]);
+  const drives = tx(/white=1/.test(last) ? 'ask.lamp.white' : 'ask.lamp.nothing') + (pins.length ? ' ' + tx('ask.lamp.pins', {pins: pins.join(', ')}) : '');
+  return {id: 'lamp.lit', text: translate('ask.lamp.lit', {drives}), options: [{value: 'lit', label: translate('ask.lamp.lit.yes')}, {value: 'dark', label: translate('ask.lamp.lit.no')}]};
+}
 function questionHtml(question, unsure, tx, escapeHtml, tagLength) {
   const choices = question.options.length
     ? question.options.map((option, index) =>
@@ -1140,7 +1147,7 @@ function wireNotRecognised($, environment) {
 }
 // The install only for a passed probe; else the reason, and the card's ways on (run the probe again, next, list, stop) stay.
 function offerHtml(passed, probeStep, step, tx, escapeHtml) {
-  const hint = passed ? escapeHtml(step.why || '') : probeStep ? tx('loop.needs.probe') : tx('loop.notpassed', {why: step.why || ''});
+  const hint = passed ? (step.note === 'epaper_untested' ? tx('loop.epaper') : '') : probeStep ? tx('loop.needs.probe') : tx('loop.notpassed', {why: step.why || ''});
   return '<p class="hint"' + (passed ? '' : ' id="fpNotPassed"') + '>' + hint + '</p><p>' +
     (passed ? '<button class="btn" id="fpUse">' + tx('loop.install') + '</button> ' : '') +
     '<button class="btn ghost" id="fpNo">' + tx('loop.no') + '</button></p>';
