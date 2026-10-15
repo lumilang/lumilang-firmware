@@ -648,6 +648,18 @@ def test_the_install_page_keeps_pins_out():
               "lines" not in fleet and fleet["installable"] == data["installable"] and fleet["boards"] == data["boards"])
 
 
+def test_no_published_page_takes_its_service_from_its_address():
+    """WEB-35: a query override of the board service is a test hook; no published page reads one (WEB-22's rule)."""
+    with tempfile.TemporaryDirectory() as scratch:
+        hidden = published(Path(scratch))
+        if not hidden:
+            return
+        pages = sorted(hidden.glob("*.html"))
+        override = re.compile(r"""\.get\(\s*['"]api['"]\s*\)""")
+        check("pages were read", len(pages) >= 2, pages)
+        check("none reads an api query", not [page.name for page in pages if override.search(page.read_text())])
+
+
 def test_the_listing_never_drops_a_board():
     """WEB-29: install_boards, which the board service's catalogue is built from, lists a board the image cannot drive with its reason."""
     boards = [b for b in map(mksite.read_board, sorted((ROOT / "boards").glob("*.yml"))) if b.get("id")]
@@ -1049,6 +1061,7 @@ def main():
                test_two_chips_ota_images_are_refused,
                test_the_owner_install_keeps_nvs_and_names_one_chip,
                test_the_install_page_keeps_pins_out,
+               test_no_published_page_takes_its_service_from_its_address,
                test_the_listing_never_drops_a_board,
                test_every_listed_board_has_a_public_page,
                test_no_board_page_carries_a_pin,

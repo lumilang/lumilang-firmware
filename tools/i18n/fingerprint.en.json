@@ -76,16 +76,16 @@
   "loop.stopped": "Stopped. Nothing more is sent to the service.",
   "not.import.title": "Import a configuration",
   "confirm.wait": "The panel restarts into the new setup and then asks you to confirm it on its screen.",
-  "confirm.touch": "Look at the panel. Touch each square as it appears to keep this setup.",
+  "confirm.touch": "Touch each square on the panel's screen as it appears to keep this setup.",
   "confirm.keys": "Press any key on the panel to keep this setup.",
   "confirm.digits": "Type the two digits the panel shows to keep this setup:",
-  "confirm.left": "{seconds} s left",
-  "confirm.reached": "Corners reached: {n} of 4",
+  "confirm.left": "{seconds} s left; otherwise the panel goes back to its last working setup.",
+  "confirm.reached": "Corners reached: {n} of 4.",
   "confirm.wrong": "Those digits are not the ones on the screen; {tries} tries left.",
   "confirm.missed": "That touch missed the square shown ({n} of {of}).",
   "confirm.touchwrong": "Picture right, touch wrong",
   "confirm.nothing": "Nothing usable on screen",
-  "confirm.kept": "Done. {name} is installed and its screen confirmed it.",
+  "confirm.kept": "Kept: the screen confirmed this setup.",
   "confirm.reverted": "The panel went back to its last working setup ({why}). Corners not reached: {corners}.",
   "confirm.why.timeout": "nobody confirmed it in time",
   "confirm.why.restarted": "it restarted before it was confirmed",
@@ -114,6 +114,5 @@
   "gate.closed": "The board did not identify itself, so no setup session was opened and nothing was sent.",
   "gate.again": "Ask the board again",
   "loop.dontknow": "I don’t know",
-  "loop.dontknow.wait": "The board closes this question by itself in a moment; the next step follows then.",
-  "confirm.another": "Set up another board"
+  "loop.dontknow.wait": "The board closes this question by itself in a moment; the next step follows then."
 }

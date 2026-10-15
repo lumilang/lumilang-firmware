@@ -79,15 +79,16 @@ scenario('after the install the page says what the glass asks, counts down, and 
   check(page.$('fpConfirm').innerHTML.includes('asks you to confirm it') && !proofSent(page), 'waiting for the glass, no proof yet');
   page.sim.say({t: 'confirm', state: 'asking', input: 'touch', seconds: 30, target_px: 74});
   await page.clock.advance(50);
-  check(page.$('fpConfirm').innerHTML.includes('Touch each square') && page.$('fpConfirm').innerHTML.includes('30 s left'),
-        'touch all four corners, 30 s: ' + page.$('fpConfirm').innerHTML.slice(0, 160));
+  const words = () => page.$('fpConfirm').textContent.replace(/\s+/g, ' ').trim();
+  check(words().startsWith('Touch each square on the panel\'s screen as it appears to keep this setup. 30 s left; otherwise the panel goes back to its last working setup. Corners reached: 0 of 4.'),
+        'the touch card keeps its wording, pinned (HW-73): ' + words());
   await page.clock.advance(5000);
   page.sim.say({t: 'confirm', state: 'reached', corner: 'top-left'});
   await page.clock.advance(50);
-  check(page.$('fpConfirm').innerHTML.includes('25 s left') && page.$('fpConfirm').innerHTML.includes('1 of 4'), 'counting down, one corner');
+  check(words().includes('25 s left; otherwise') && words().includes('Corners reached: 1 of 4.'), 'counting down, one corner: ' + words());
   page.sim.say({t: 'confirm', state: 'kept', input: 'touch'});
   await page.clock.advance(50);
-  check(page.$('fpConfirm').innerHTML.includes('Done. Guition') && page.$('fpAnother') && proofSent(page), 'kept: done, with the board named and the next one offered, and the proof as before');
+  check(words() === 'Kept: the screen confirmed this setup.' && !page.$('fpConfirm').innerHTML.includes('fpAnother') && proofSent(page), 'kept says only that, pinned, and the proof goes as before: ' + words());
 });
 
 scenario('reverted on the glass: the page names the corners not reached and starts no proof', async function confirm2() {
@@ -222,14 +223,25 @@ scenario('with no identify service set, the page offers the list only: no probe 
   const box = P.$('fpChoice').innerHTML;
   check(!box.includes('id="fpProbeGo"') && !box.includes('id="fpIdentify"') && box.includes('choose your board from the list.'),
         'no Identify and no probe without a service, the list: ' + box.slice(0, 240));
-  const Q = await loadSettled({probe: {mode: 'silent'}, env: {}, search: '?api=https://staging.example', service: fpSession.service()});
-  await Q.ready;
-  await Q.clock.advance(60);
-  check(Q.$('fpChoice').innerHTML.includes('id="fpIdentify"'), '?api= sets one for a test or staging');
-  const R = await loadSettled({probe: {mode: 'silent'}, env: {}, search: '?api=http://evil.example'});
-  await R.ready;
-  await R.clock.advance(60);
-  check(!R.$('fpChoice').innerHTML.includes('id="fpIdentify"'), 'but only https or http on localhost');
+  const buildSet = await loadSettled({probe: {mode: 'silent'}, env: {DF_SETUP_API: 'https://staging.example'}, service: fpSession.service()});
+  await buildSet.ready;
+  await buildSet.clock.advance(60);
+  check(buildSet.$('fpChoice').innerHTML.includes('id="fpIdentify"'), 'the build sets one (the tests build with their own)');
+  const queryIgnored = await loadSettled({probe: {mode: 'silent'}, env: {}, search: '?api=https://evil.example', service: fpSession.service()});
+  await queryIgnored.ready;
+  await queryIgnored.clock.advance(60);
+  check(!queryIgnored.$('fpChoice').innerHTML.includes('id="fpIdentify"') && !queryIgnored.requests.some(request => request.url.includes('evil.example')),
+        'an api query in the address changes nothing (WEB-35)');
+});
+
+scenario('the card of an unverified board names where its pins come from (WEB-29)', async function pinsSource() {
+  const page = loadPage({probe: {mode: 'silent'}, env: {DF_SETUP_API: API}, service: fpSession.service()});
+  await page.ready;
+  await page.clock.advance(60);
+  page.$('boardList').querySelectorAll('[data-pick]').find(x => x.dataset.pick === 'esp32-4848s040c').click();
+  const card = page.$('boardPick').innerHTML;
+  check(card.includes('Its settings come from the sources at <a href="https://github.com/rzeldent/') && card.includes('>github.com</a> and have not been seen'),
+        'a link to the source: ' + card.slice(0, 400));
 });
 
 scenario('a busy service (429) is waited out by its Retry-After; identification goes on here meanwhile', async function fp9b() {
@@ -472,7 +484,7 @@ scenario('the loop: kept on the glass is posted and ends it; "Not this one" is p
   await installJudged(P, {state: 'kept', input: 'touch'});
   const last = asked(P).slice(-1)[0] || {};
   check(JSON.stringify(last.attempts) === '[{"line":"L-b","verdict":"kept"}]', 'kept, posted: ' + JSON.stringify(last.attempts));
-  check(!shows(P, 'esp32-4848s040c') && P.$('fpConfirm').innerHTML.includes('Done.'), 'and the loop ends there');
+  check(!shows(P, 'esp32-4848s040c') && P.$('fpConfirm').innerHTML.includes('Kept:'), 'and the loop ends there');
 });
 
 scenario('the loop: a line the probe refuses ends its part of the step, a question nobody answers ends with its hold, and neither loops', async function loop5() {

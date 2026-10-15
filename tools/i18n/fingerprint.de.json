@@ -76,16 +76,16 @@
   "loop.stopped": "Angehalten. Es wird nichts mehr an den Dienst gesendet.",
   "not.import.title": "Eine Konfiguration importieren",
   "confirm.wait": "Das Panel startet mit der neuen Einrichtung neu und bittet dich dann, sie auf seinem Bildschirm zu bestätigen.",
-  "confirm.touch": "Schau aufs Panel. Berühr jedes Quadrat, sobald es erscheint, um diese Einrichtung zu behalten.",
+  "confirm.touch": "Tippe jedes Quadrat auf dem Panel-Bildschirm an, sobald es erscheint, um diese Einrichtung zu behalten.",
   "confirm.keys": "Drück eine beliebige Taste am Panel, um diese Einrichtung zu behalten.",
   "confirm.digits": "Tipp die zwei Ziffern ein, die das Panel zeigt, um diese Einrichtung zu behalten:",
-  "confirm.left": "noch {seconds} s",
-  "confirm.reached": "Ecken erreicht: {n} von 4",
+  "confirm.left": "Noch {seconds} s; sonst kehrt das Panel zur letzten funktionierenden Einrichtung zurück.",
+  "confirm.reached": "Erreichte Ecken: {n} von 4.",
   "confirm.wrong": "Das sind nicht die Ziffern auf dem Bildschirm; noch {tries} Versuche.",
   "confirm.missed": "Diese Berührung hat das gezeigte Quadrat verfehlt ({n} von {of}).",
   "confirm.touchwrong": "Bild stimmt, Berührung nicht",
   "confirm.nothing": "Nichts Brauchbares auf dem Bildschirm",
-  "confirm.kept": "Fertig. {name} ist installiert, und sein Bildschirm hat es bestätigt.",
+  "confirm.kept": "Behalten: Der Bildschirm hat diese Einrichtung bestätigt.",
   "confirm.reverted": "Das Panel ist zur letzten funktionierenden Einrichtung zurückgekehrt ({why}). Nicht erreichte Ecken: {corners}.",
   "confirm.why.timeout": "niemand hat rechtzeitig bestätigt",
   "confirm.why.restarted": "es hat vor der Bestätigung neu gestartet",
@@ -114,6 +114,5 @@
   "gate.closed": "Das Board hat sich nicht gemeldet, deshalb wurde keine Einrichtungssitzung geöffnet und nichts gesendet.",
   "gate.again": "Board erneut fragen",
   "loop.dontknow": "Weiß ich nicht",
-  "loop.dontknow.wait": "Das Board schließt diese Frage gleich von selbst; danach geht es weiter.",
-  "confirm.another": "Ein weiteres Board einrichten"
+  "loop.dontknow.wait": "Das Board schließt diese Frage gleich von selbst; danach geht es weiter."
 }

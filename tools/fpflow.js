@@ -656,8 +656,8 @@ function makeFingerprint(env) {
     if (confirm.state === 'waiting') { box.innerHTML = '<p>' + tx('confirm.wait') + '</p>'; return; }
     const left = Math.max(0, Math.ceil((confirm.until - now()) / 1000));
     box.innerHTML = '<p><strong>' + tx('confirm.' + (['touch', 'keys', 'digits'].includes(confirm.input) ? confirm.input : 'touch')) +
-      '</strong></p><p class="hint">' + (confirm.input === 'touch' ? tx('confirm.reached', {n: confirm.reached.length}) + ' \u00b7 ' : '') +
-      tx('confirm.left', {seconds: left}) + '</p>' +
+      '</strong> ' + tx('confirm.left', {seconds: left}) + '</p>' +
+      (confirm.input === 'touch' ? '<p class="hint">' + tx('confirm.reached', {n: confirm.reached.length}) + '</p>' : '') +
       (confirm.input === 'digits' ? '<p><input id="fpConfirmDigits" inputmode="numeric" maxlength="2" autocomplete="off" size="4"> ' +
         '<button class="btn" id="fpConfirmGo">' + tx('proof.check') + '</button></p>' : '') +
       (confirm.msg ? '<p class="hint">' + esc(confirm.msg) + '</p>' : '') +
@@ -676,8 +676,7 @@ function makeFingerprint(env) {
     // The report is asked for too: a reverted first install comes back not set up, and lists nothing by itself.
     if (message) env.setTimeout(() => env.send('screen'), 6000);
     if (!message || message.state === 'kept') {
-      $('fpConfirm').innerHTML = message ? keptHtml(tx, env.named()) : '';
-      if (message) $('fpAnother').onclick = () => env.again();
+      $('fpConfirm').innerHTML = message ? '<div class="notice good"><strong>' + tx('confirm.kept') + '</strong></div>' : '';
       proofStep();
       return;
     }
@@ -874,9 +873,6 @@ function questionHtml(question, unsure, tx, escapeHtml) {
     '<button class="btn' + (index ? ' ghost' : '') + '" id="fpAnswer' + index + '">' + escapeHtml(option.label) + '</button>').join(' ') +
     ' <button class="link" id="fpUnsure">' + tx('loop.dontknow') + '</button></p>' + (unsure ? '<p class="hint">' + tx('loop.dontknow.wait') + '</p>' : '');
 }
-// The glass kept it: done, with the board named, and the next board one click away.
-const keptHtml = (tx, name) => '<div class="notice good"><strong>' + tx('confirm.kept', {name}) + '</strong><p><button class="btn" id="fpAnother">' +
-  tx('confirm.another') + '</button></p></div>';
 
 // No board the service can offer or test: said as that, with its reason, before the ways on.
 function notFoundHtml(reply, step, nameOf, tx, escapeHtml) {
