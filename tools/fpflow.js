@@ -1033,6 +1033,21 @@ async function ownerConfirmed(flasher, picked) {
   return true;
 }
 
+// An update writes only app slots and otadata: never NVS, its key partition, storage or pluginstore. A write overlapping
+// one of those, or a build with no partition table to tell, is refused whole; the bootloader and table are left as they are.
+// @req WEB-4
+const NVS_RANGE = {offset: 0x9000, size: 0x6000}, PLAIN_DATA = [0, 1];   // otadata, phy_init
+function updateWrites(files, table, say) {
+  if (!table || !table.length) return {why: say('flash.update.merged')};
+  const kept = table.filter(entry => entry.type === 1 && !PLAIN_DATA.includes(entry.subtype)).concat([NVS_RANGE]);
+  const overlap = (file, entry) => file.address < entry.offset + entry.size && entry.offset < file.address + file.data.length;
+  const hit = files.find(file => kept.some(entry => overlap(file, entry)));
+  if (hit) return {why: say('flash.update.overlap', {address: '0x' + hit.address.toString(16)})};
+  const slots = table.filter(entry => entry.type === 0 || (entry.type === 1 && entry.subtype === 0));
+  const written = files.filter(file => slots.some(entry => file.address >= entry.offset && file.address + file.data.length <= entry.offset + entry.size));
+  return written.length ? {files: written} : {why: say('flash.update.noslot')};
+}
+
 // One ROM-loader session: measure, let `choose` pick the build (and any part it adds), ask, write, reset; no build, or no
 // yes, writes nothing. The only erase or write of a board in the page (WEB-39); loader.main() and readFlashId() touch RAM and read only.
 async function romFlash(flasher, choose) {
@@ -1046,9 +1061,14 @@ async function romFlash(flasher, choose) {
     const flash = measuredFlash(chip, await loader.readFlashId(), loader.chip.getFlashCap ? await loader.chip.getFlashCap(loader) : null);
     const psram = await measuredPsram(loader, chip), picked = Object.assign({chip, flash, psram}, choose(chip, flash, psram));
     if (!picked.build) return picked;
-    const fileArray = [];
+    let fileArray = [];
     for (const part of picked.build.parts) fileArray.push({data: await flasher.part(part.path), address: part.offset});
     fileArray.push(...(picked.extra || []));
+    if (picked.update) {
+      const verdict = updateWrites(fileArray, picked.build.table, flasher.say);
+      if (!verdict.files) return Object.assign(picked, {build: null, why: verdict.why});
+      fileArray = verdict.files;
+    }
     picked.settings = settingsFate(fileArray, !!flasher.erase, picked.build.nvs);
     if (!(await ownerConfirmed(flasher, picked))) return Object.assign(picked, {build: null, declined: true});
     const progress = writeProgress(fileArray.map(file => file.data.length), flasher.say, flasher.now);
@@ -1056,7 +1076,7 @@ async function romFlash(flasher, choose) {
     const stopTicking = flasher.every(show, 1000);
     show();
     try {
-      await loader.writeFlash({fileArray, flashMode: 'keep', flashFreq: 'keep', flashSize: 'keep', eraseAll: !!flasher.erase, compress: true,
+      await loader.writeFlash({fileArray, flashMode: 'keep', flashFreq: 'keep', flashSize: 'keep', eraseAll: !!flasher.erase && !picked.update, compress: true,
         reportProgress: (index, written, total) => { progress.event(index, written, total); show(); }});
     } finally { stopTicking(); }
     try { await loader.after('hard_reset'); } catch (error) { flasher.log('the reset after the write failed: ' + ((error && error.message) || error)); }
@@ -1086,7 +1106,8 @@ async function boardFlash(flasher) {
     if (flasher.want && chip !== flasher.want) return {build: null, wrong: true};
     const build = flash.mb ? boardBuild(flasher.classes || flasher.builds, chip, flash.mb, psram, (flasher.builds || [])[0])
       : (flasher.builds || []).find(candidate => candidate.chipFamily === chip) || null;
-    if (!build || !flasher.nvs) return {build};
+    if (!build) return {build};
+    if (!flasher.nvs) return {build, update: true};
     if (!build.nvs || build.nvs.refused) {
       return {build: null, why: (build.nvs && build.nvs.refused) || 'This build is published as one merged image, with no partition table to place NVS by.'};
     }
@@ -1102,10 +1123,10 @@ function boardFlashSaid(result) {
 }
 
 // What the first flash wrote, in one line for the progress bar.
-function firstFlashSaid(result) {
+function firstFlashSaid(result, say) {
   const flash = result.flash, size = flash.mb ? flash.mb + ' MB of flash' : 'flash of unknown size';
   const sources = flash.disagree ? ' (the flash chip says ' + flash.jedec + ' MB, the eFuse ' + flash.efuse + ' MB: the smaller is used)' : '';
   return result.chip + ', ' + size + sources + ': ' + (result.combined
     ? 'wrote the probe and the panel beside it. The probe runs first.'
-    : 'wrote the probe alone; no panel image is laid out for this chip and flash.');
+    : 'wrote the probe alone; no panel image is laid out for this chip and flash. ' + say('flash.probe.replaced'));
 }

@@ -136,5 +136,14 @@
   "flash.use": "Use this board",
   "flash.not": "Not this board (choose another port or stop)",
   "flash.declined": "Nothing was written to the board.",
-  "flash.another": "Choose another port"
+  "flash.another": "Choose another port",
+  "flash.install.button": "Install on this board",
+  "flash.install.hint": "Replaces everything on the board, including its settings, with the panel software, this board’s settings and your Wi-Fi.",
+  "flash.update.button": "Update the software only",
+  "flash.update.hint": "Keeps the board’s settings. Writes only the application and its slot choice; the settings stored on the board are never written.",
+  "flash.update.merged": "This build is published as one merged image, which would replace the board’s settings.",
+  "flash.update.overlap": "Writing at {address} would replace the board’s stored settings.",
+  "flash.update.noslot": "This build has no application slot to update.",
+  "flash.probe.replaced": "This replaced everything on the board, including its settings.",
+  "choice.writes": "On a board that does not answer, detection writes the probe. Where the flash has room it goes beside the panel and keeps the board’s settings; otherwise the probe is written alone, which replaces everything on the board, including its settings."
 }

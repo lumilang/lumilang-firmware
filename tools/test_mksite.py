@@ -847,6 +847,9 @@ def test_a_new_install_knows_where_nvs_is():
         spec = json.loads((d / "flasher_args.json").read_text())
         spec["app"] = {"offset": "0x20000", "file": "panel.bin", "encrypted": "true"}
         (d / "flasher_args.json").write_text(json.dumps(spec))
+        published = mksite.builds_for(Path(t) / "firmware", "panel")[0]
+        check("each parts build publishes its partition table, which the page's update reads to keep NVS and storage",
+              any(row["label"] == "nvs" and row["offset"] == NVS_OFF for row in published["table"]), published.get("table"))
         check("an encrypted build is refused", "encrypts its flash" in mksite.nvs_slot(d).get("refused", ""))
         spec["app"]["encrypted"] = "false"
         (d / "flasher_args.json").write_text(json.dumps(spec))

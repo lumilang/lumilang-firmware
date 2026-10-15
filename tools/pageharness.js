@@ -642,38 +642,52 @@ function standInImage(version = '0.1.0+testpage', project = 'panel') {
   return buf;
 }
 
-// panel/partitions.chain-4mb.csv as gen_esp32part.py writes it (OTA-11).
-const CHAIN_TABLE = Buffer.concat([['nvs', 1, 2, 0x9000, 0x6000], ['phy_init', 1, 1, 0xF000, 0x1000], ['app', 0, 0x10, 0x10000, 0x2B0000],
-  ['loader', 0, 0x11, 0x2C0000, 0xF0000], ['otadata', 1, 0, 0x3B0000, 0x2000], ['storage', 1, 0x82, 0x3B2000, 0x4E000]].map(([label, kind, subtype, offset, size]) => {
-  const entry = Buffer.alloc(32, 0);
-  entry.writeUInt16LE(0x50AA, 0);
-  entry.writeUInt8(kind, 2);
-  entry.writeUInt8(subtype, 3);
-  entry.writeUInt32LE(offset, 4);
-  entry.writeUInt32LE(size, 8);
-  entry.write(label, 12, 16, 'ascii');
-  return entry;
-}).concat([Buffer.alloc(32, 0xFF)]));
+// A partition table as gen_esp32part.py writes it, read from one of the panel's own CSVs; with where its otadata and first app slot are.
+function csvTable(file) {
+  const subtypes = {nvs: 2, phy: 1, ota: 0, spiffs: 0x82, factory: 0, ota_0: 0x10, ota_1: 0x11};
+  const number = text => (/K$/.test(text) ? parseInt(text) * 1024 : Number(text));
+  const rows = fs.readFileSync(path.join(ROOT, file), 'utf8').split('\n').filter(line => line.trim() && !line.startsWith('#')).map(line => {
+    const [label, kind, subtype, offset, size] = line.split(',').map(field => field.trim());
+    return {label, type: kind === 'app' ? 0 : 1, subtype: subtype in subtypes ? subtypes[subtype] : Number(subtype), offset: number(offset), size: number(size)};
+  });
+  const bin = Buffer.concat(rows.map(({label, type, subtype, offset, size}) => {
+    const entry = Buffer.alloc(32, 0);
+    entry.writeUInt16LE(0x50AA, 0);
+    entry.writeUInt8(type, 2);
+    entry.writeUInt8(subtype, 3);
+    entry.writeUInt32LE(offset, 4);
+    entry.writeUInt32LE(size, 8);
+    entry.write(label, 12, 16, 'ascii');
+    return entry;
+  }).concat([Buffer.alloc(32, 0xFF)]));
+  const otadata = rows.find(row => row.type === 1 && row.subtype === 0);
+  return {bin, rows, otadata: otadata && otadata.offset, app: rows.find(row => row.type === 0).offset};
+}
 
-// A build as ESP-IDF leaves one to be flashed as parts (WEB-4), with the real partition table, or the chain table;
-// `encrypted` marks its app the way flasher_args.json does. The bootloader's header says 16 MB, or 4 on the chain table.
-function standInParts(directory, {name, encrypted = false, chain = false}) {
+// A build as ESP-IDF leaves one to be flashed as parts (WEB-4), with the real partition table, the chain table or any of the
+// panel's partition CSVs (`csv`); `encrypted` marks its app the way flasher_args.json does. The bootloader's header says 16 MB, or 4 on the chain table.
+function standInParts(directory, {name, encrypted = false, chain = false, csv = chain ? 'panel/partitions.chain-4mb.csv' : null}) {
   const bootloader = standInImage();
   bootloader.writeUInt8(chain ? 0x2F : 0x4F, 3);
+  const grid = csv && csvTable(csv), otadata = grid ? grid.otadata : 0xf000, app = grid ? grid.app : 0x20000;
   const folder = path.join(directory, 'firmware', name), files = {
     '0x0': ['bootloader/bootloader.bin', bootloader],
-    '0x8000': ['partition_table/partition-table.bin',
-               chain ? CHAIN_TABLE : fs.readFileSync(path.join(ROOT, 'tools', 'testdata', 'panel-partition-table.bin'))],
-    [chain ? '0x3b0000' : '0xf000']: ['ota_data_initial.bin', Buffer.alloc(0x2000, 0xFF)],
-    [chain ? '0x10000' : '0x20000']: ['panel.bin', standInImage()]};
+    '0x8000': ['partition_table/partition-table.bin', grid ? grid.bin : fs.readFileSync(path.join(ROOT, 'tools', 'testdata', 'panel-partition-table.bin'))],
+    ...(otadata === undefined ? {} : {['0x' + otadata.toString(16)]: ['ota_data_initial.bin', Buffer.alloc(0x2000, 0xFF)]}),
+    ['0x' + app.toString(16)]: ['panel.bin', standInImage()]};
   for (const [rel, bytes] of Object.values(files)) {
     fs.mkdirSync(path.dirname(path.join(folder, rel)), {recursive: true});
     fs.writeFileSync(path.join(folder, rel), bytes);
   }
   fs.writeFileSync(path.join(folder, 'flasher_args.json'), JSON.stringify({
     flash_files: Object.fromEntries(Object.entries(files).map(([o, [rel]]) => [o, rel])),
-    app: {offset: chain ? '0x10000' : '0x20000', file: 'panel.bin', encrypted: String(encrypted)}}));
+    app: {offset: '0x' + app.toString(16), file: 'panel.bin', encrypted: String(encrypted)}}));
 }
+
+// What a page is generated from unless a test names its builds: the panel as parts, which an update can write.
+// MERGED_BUILDS is the panel as one image from 0x0, which an update refuses.
+const DEFAULT_BUILDS = ['probe-esp32.bin', 'probe-esp32s3.bin', {name: 'panel-esp32s3'}, 'panel-ota-esp32s3.bin'];
+const MERGED_BUILDS = ['probe-esp32.bin', 'probe-esp32s3.bin', 'panel-esp32s3.bin', 'panel-ota-esp32s3.bin'];
 
 // mksite.py is 1.1 s a run and the suites ask for a few dozen distinct pages 136 times, so each is generated once.
 const generated = new Map();
@@ -692,11 +706,10 @@ function generateFresh(builds, page, environment) {
   // Built from the images that exist, each a stand-in mksite.py reads a
   // version from: it refuses one without, and faking that away hides the check.
   fs.mkdirSync(path.join(dir, 'firmware'), {recursive: true});
-  for (const f of builds || ['probe-esp32.bin', 'probe-esp32s3.bin',
-                             'panel-esp32s3.bin', 'panel-ota-esp32s3.bin']) {
-    if (typeof f === 'object' && f.file) fs.writeFileSync(path.join(dir, 'firmware', f.file), f.text);   // a file CI writes beside the images
-    else if (typeof f === 'object') standInParts(dir, f);
-    else fs.writeFileSync(path.join(dir, 'firmware', f), standInImage());
+  for (const artefact of builds || DEFAULT_BUILDS) {
+    if (typeof artefact === 'object' && artefact.file) fs.writeFileSync(path.join(dir, 'firmware', artefact.file), artefact.text);   // a file CI writes beside the images
+    else if (typeof artefact === 'object') standInParts(dir, artefact);
+    else fs.writeFileSync(path.join(dir, 'firmware', artefact), standInImage());
   }
   execFileSync('python3', [path.join(ROOT, 'tools', 'mksite.py'), dir].concat(environment.DF_SETUP_API ? ['--identify-api', environment.DF_SETUP_API] : [],
                                                                        environment.debug ? ['--debug'] : []),
@@ -1278,4 +1291,4 @@ function detectPage(options = {}) {
   return loadSettled(Object.assign({service: fakeService()}, options, {env: Object.assign({BFP_LIBRARY: LIBRARY, DF_SETUP_API: API}, options.env)}));
 }
 
-module.exports = {loadSettled, detectPage, fakeBoards, BOARDS_FIXTURE, loadPage, ProbeSim, FakePort, makeClock, generatePage, fpSession, fpFinish, fpAccept, confirmOnGlass, probeSteps, API, BUILD, HELLO, CONSENT, SUPPORT};
+module.exports = {csvTable, standInParts, standInImage, MERGED_BUILDS, loadSettled, detectPage, fakeBoards, BOARDS_FIXTURE, loadPage, ProbeSim, FakePort, makeClock, generatePage, fpSession, fpFinish, fpAccept, confirmOnGlass, probeSteps, API, BUILD, HELLO, CONSENT, SUPPORT};

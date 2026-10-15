@@ -878,7 +878,7 @@ scenario('the session form speaks both languages with the same keys and placehol
 const IDENTIFY = r => r.method === 'POST' && r.url === API + '/v1/identify';
 const UUID4 = new RegExp('^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$');
 const KEY22 = new RegExp('^[A-Za-z0-9_-]{22}$');
-const WITH_LIST = ['probe-esp32.bin', 'probe-esp32s3.bin', 'panel-esp32s3.bin', 'panel-ota-esp32s3.bin',
+const WITH_LIST = ['probe-esp32.bin', 'probe-esp32s3.bin', {name: 'panel-esp32s3'}, 'panel-ota-esp32s3.bin',
                    {file: 'probe-builds.json', text: JSON.stringify({builds: [{build: BUILD}]})}];
 
 scenario('a probe that does not answer hello opens the session with its own probe record: asked again, then the record decides (HW-52)', async function gate1() {

@@ -53,7 +53,7 @@ module.exports = async function firstFlashScenarios({check, scenario}) {
   await scenario('a chip with no panel layout gets the probe alone, as before, and an unknown size does too', async function alone() {
     const {write, said} = await flashed({chip: 'ESP32', flashId: FLASH_ID[4]});
     check(write.addresses.join() === '0', 'the merged probe from 0: ' + write.addresses);
-    check(/probe alone/.test(said), said);
+    check(/probe alone/.test(said) && /replaced everything on the board, including its settings/.test(said), said);
     const unknown = await flashed({chip: 'ESP32-S3', flashId: 0xffffff});
     check(unknown.write.addresses.join() === '0' && /unknown size/.test(unknown.said), unknown.said);
   });

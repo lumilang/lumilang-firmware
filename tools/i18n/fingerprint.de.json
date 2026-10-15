@@ -136,5 +136,14 @@
   "flash.use": "Dieses Board verwenden",
   "flash.not": "Nicht dieses Board (anderen Port wählen oder abbrechen)",
   "flash.declined": "Auf das Board wurde nichts geschrieben.",
-  "flash.another": "Anderen Port wählen"
+  "flash.another": "Anderen Port wählen",
+  "flash.install.button": "Auf diesem Board installieren",
+  "flash.install.hint": "Ersetzt alles auf dem Board, auch seine Einstellungen, durch die Panel-Software, die Einstellungen dieses Boards und dein WLAN.",
+  "flash.update.button": "Nur die Software aktualisieren",
+  "flash.update.hint": "Behält die Einstellungen des Boards. Schreibt nur die Anwendung und die Wahl des Slots; die auf dem Board gespeicherten Einstellungen werden nie geschrieben.",
+  "flash.update.merged": "Dieser Build ist als ein zusammengefügtes Image veröffentlicht, das die Einstellungen des Boards ersetzen würde.",
+  "flash.update.overlap": "Ein Schreiben bei {address} würde die gespeicherten Einstellungen des Boards ersetzen.",
+  "flash.update.noslot": "Dieser Build hat keinen Anwendungs-Slot zum Aktualisieren.",
+  "flash.probe.replaced": "Dabei wurde alles auf dem Board ersetzt, auch seine Einstellungen.",
+  "choice.writes": "Bei einem Board, das nicht antwortet, schreibt die Erkennung die Probe. Wo der Flash Platz hat, kommt sie neben das Panel und die Einstellungen des Boards bleiben; sonst wird die Probe allein geschrieben, und das ersetzt alles auf dem Board, auch seine Einstellungen."
 }
