@@ -57,6 +57,7 @@ import argparse
 from concurrent.futures import ThreadPoolExecutor
 import json
 import os
+import base64
 import re
 import shutil
 import subprocess
@@ -139,6 +140,11 @@ def base_of(ref):
     return b or ref
 
 
+def new_ids(shown_as_added, defined_before):
+    """An entry the diff shows as added but the base already defines was moved, not allocated."""
+    return set(shown_as_added) - set(defined_before)
+
+
 def added_here():
     """(ids this working tree adds, the base it was compared against).
 
@@ -146,7 +152,8 @@ def added_here():
     before it is committed, not after it is pushed."""
     ref = trunk_ref()
     base = base_of(ref)
-    ids = set(REG_ID.findall(git("diff", "-U0", base, "--", "requirements.yml")))
+    ids = new_ids(REG_ID.findall(git("diff", "-U0", base, "--", "requirements.yml")),
+                  set(ANY_ID.findall(git("show", f"{base}:requirements.yml", check=False))))
     for line in git("diff", "--name-status", base, "--",
                     f"{PROSE}/").splitlines():
         parts = line.split("\t")
@@ -246,6 +253,20 @@ def open_prs():
     return out
 
 
+def register_ids_of(number, listed_file):
+    """The ids a pull request's requirements.yml shows as added: from its patch, or from the file
+    itself when GitHub declines to render a patch that large."""
+    patch = listed_file.get("patch")
+    if patch is not None:
+        return REG_ID.findall(patch)
+    url = listed_file.get("contents_url", "")
+    if not url.startswith("https://api.github.com/"):
+        raise CannotAsk(f"PR #{number} changes requirements.yml and GitHub returned neither a patch nor "
+                        f"a file to read, so the ids it adds cannot be read")
+    blob = api(url[len("https://api.github.com"):])
+    return ANY_ID.findall(base64.b64decode(blob.get("content", "")).decode())
+
+
 def added_by(number):
     """The ids one open pull request adds, read from its own diff.
 
@@ -267,17 +288,8 @@ def added_by(number):
                     # "we both add UI-36" from "we both add the SAME UI-36".
                     ids[m.group(1)] = f.get("sha")
             if name == "requirements.yml" and f.get("status") != "removed":
-                patch = f.get("patch")
-                if patch is None:
-                    # GitHub declines to render a patch that is too large. The
-                    # honest answer is that this one could not be read, not
-                    # that it added nothing.
-                    raise CannotAsk(
-                        f"PR #{number} changes requirements.yml and GitHub "
-                        f"returned no patch for it (too large to render), so "
-                        f"the ids it adds cannot be read")
-                for i in REG_ID.findall(patch):
-                    ids.setdefault(i, None)
+                for new_id in new_ids(register_ids_of(number, f), ids_on(trunk_ref())):
+                    ids.setdefault(new_id, None)
     return ids
 
 
@@ -695,6 +707,11 @@ def cmd_selftest(_args):
         bad += 1
         print("  FAIL  a collision between two other PRs was not even "
               "reported")
+    if new_ids(["HW-16", "HW-99"], ["HW-16"]) == {"HW-99"}:
+        print("  ok    an entry that only moved in the file is not an allocation")
+    else:
+        bad += 1
+        print("  FAIL  a moved entry read as a new id")
     bad += stacked_base_case()
     bad += same_allocation_case()
 

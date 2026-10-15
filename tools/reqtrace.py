@@ -66,6 +66,8 @@ from pathlib import Path
 
 import yaml
 
+import register_format
+
 ROOT = Path(__file__).resolve().parent.parent
 REG = ROOT / "requirements.yml"
 SCAN_DIRS = ["panel/main", "panel", "plugin", "components",
@@ -200,7 +202,7 @@ LESSON_TEMPLATE = "TEMPLATE.md"
 # argument - the same carve-out LESSON_TEMPLATE gives lessons/TEMPLATE.md,
 # for the same reason: a real file with no `text:` link, by design, not an
 # argument nobody can reach.
-REQ_DIR_ORIENTATION = "CLAUDE.md"
+PROSE_EXEMPT_DOCS = ("CLAUDE.md", "FIELDS.md")
 
 # Filled by load_register(): what could not be resolved, in words, and which
 # file each entry came from. Module state rather than a return value so the
@@ -499,7 +501,7 @@ def orphan_prose():
         if d.is_dir():
             out += [rel(f) for f in sorted(d.glob("*.md"))
                     if f.resolve() not in linked
-                    and f.name != REQ_DIR_ORIENTATION]
+                    and f.name not in PROSE_EXEMPT_DOCS]
     return out
 
 
@@ -829,6 +831,16 @@ def dangling_references(reqs, ids):
     return dangling
 
 
+def shape_faults():
+    """The root register file, if it is not the shape `register_format.py write` makes."""
+    path = LOADED[0]
+    try:
+        tidy = register_format.normalise(path.read_text())
+    except register_format.FormatError as error:
+        return [f"{rel(path)}: {error}"]
+    return [f"{rel(path)}: run python3 tools/register_format.py write"] if tidy != path.read_text() else []
+
+
 def cmd_check(reqs, hits, _):
     ids = {r["id"] for r in reqs}
     bad = 0
@@ -856,7 +868,7 @@ def cmd_check(reqs, hits, _):
     # `text:` that does not resolve is an argument nobody can read.
     report("the register's own structure — includes, text: links, prose "
            "files (reqsplit.py apply fixes the inline ones):",
-           list(FAULTS))
+           list(FAULTS) + shape_faults())
     report("prose files no entry links — an argument nobody can reach:",
            orphan_prose())
     lessons = load_lessons()

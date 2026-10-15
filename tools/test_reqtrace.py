@@ -16,6 +16,7 @@ from pathlib import Path
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
 import reqtrace  # noqa: E402
+import register_format  # noqa: E402
 import reqsplit  # noqa: E402
 
 ROOT_HEAD = """meta:
@@ -444,6 +445,70 @@ def test_scan_reaches_config_and_markdown():
        "every id of a chained marker traces, not only the last")
 
 
+def test_register_shape():
+    messy = ROOT_HEAD + """requirements:
+
+  # leads T-10
+
+  - id: T-10
+    status: done
+    title: >
+      Tenth, folded
+      over two lines
+    text: requirements/T-10.md
+    depends_on:
+      - T-2
+      - T-1
+    kind: constraint
+    projects: all
+    serves:
+      - why
+
+  - id: T-2
+    text: requirements/T-2.md
+    projects: [one]
+    kind: capability
+    title: "Second: quoted"
+    status: next
+    costs: {a: 1,
+      b: 2}
+  - id: T-1
+    text: requirements/T-1.md
+    projects: [one]
+    kind: capability
+    title: First
+    status: next
+"""
+    tidy = register_format.normalise(messy)
+    ids = [line.split(":")[1].strip() for line in tidy.splitlines() if line.startswith("  - id:")]
+    ok(ids == ["T-1", "T-2", "T-10"], f"natural order, T-2 before T-10: {ids}")
+    ok(register_format.normalise(tidy) == tidy, "normalising twice changes nothing")
+    ok("    depends_on: [T-2, T-1]\n" in tidy and "    serves: [why]\n" in tidy
+       and "    projects: all\n" in tidy, "lists on one line, `all` stays a word")
+    ok("    title: Tenth, folded over two lines\n    status: done\n" in tidy, "title first, folded to one line")
+    ok("  # leads T-10\n  - id: T-10" in tidy, "a comment travels with the entry after it")
+    ok("    title: \"Second: quoted\"" in tidy and "    costs: {a: 1,\n      b: 2}\n" in tidy,
+       "quoting kept, a multi-line map untouched")
+    ok("\n\n  - id: T-1\n" in tidy and "\n\n  - id: T-2\n" in tidy and "\n\n  # leads T-10\n" in tidy,
+       "one blank line before each entry, or its comment")
+    ok(reqtrace.parse_entries(tidy)[0] == sorted(reqtrace.parse_entries(messy)[0], key=lambda item: register_format.natural_key(item["id"])),
+       "same entries, same values, only the order differs")
+    addition = "\n  - id: T-3\n    title: Added\n    status: next\n    text: requirements/T-3.md\n"
+    grown = register_format.normalise(tidy + addition)
+    ok(set(tidy.splitlines()) <= set(grown.splitlines()), "adding an entry changes none of the others' lines")
+    try:
+        register_format.normalise(messy + "  - id: T-1\n    title: again\n")
+        ok(False, "a duplicate id is refused")
+    except register_format.FormatError:
+        ok(True, "a duplicate id is refused")
+    entry = "  - id: T-%d\n    title: Added\n    status: next\n    text: requirements/T-%d.md\n"
+    merged, conflicts = register_format.merge_sides(messy, messy.replace("title: First", "title: First, renamed"), messy + "\n" + entry % (5, 5))
+    ok(conflicts == 0 and "T-5" in merged, "a side in the old shape and one in the new merge by entry, not by line")
+    real = reqtrace.REG.read_text()
+    ok(register_format.normalise(real) == real, "requirements.yml is normalised: python3 tools/register_format.py write")
+    ok(real[:real.index("\nmeta:")].count("\n") <= 15, "the header stays short: vocabulary lives in requirements/FIELDS.md")
+
+
 def main():
     test_split_and_prove()
     test_include_cycle_and_faults()
@@ -456,6 +521,7 @@ def main():
     test_dangling_references_handles_a_list_superseded_by()
     test_unscanned_code_paths()
     test_scan_reaches_config_and_markdown()
+    test_register_shape()
     print(f"ok — {checks} checks")
 
 

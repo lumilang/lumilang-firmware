@@ -47,6 +47,7 @@ import tempfile
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
+import register_format  # noqa: E402
 import reqtrace  # noqa: E402
 
 PROSE_DIR = "requirements"
@@ -234,7 +235,7 @@ def split_file(path, text, existing):
             first = False
     for i, j, repl in sorted(edits, reverse=True):
         lines[i:j] = repl
-    return "\n".join(lines) + ("\n" if text.endswith("\n") else ""), prose, notes
+    return register_format.normalise("\n".join(lines) + ("\n" if text.endswith("\n") else "")), prose, notes
 
 
 # --- the proof ------------------------------------------------------------
@@ -275,30 +276,29 @@ def compare(before, after, raw_of, allow_added=False):
     elif added:
         restored.append(f"{len(added)} requirement(s) not in the old file, "
                         f"compared with nothing: {', '.join(added)}")
-    common_b = [r for r in before if r["id"] in set(a_ids)]
-    common_a = [r for r in after if r["id"] in set(b_ids)]
-    if [r["id"] for r in common_b] != [r["id"] for r in common_a]:
-        problems.append("the order of the requirements changed")
-        return problems, restored
-    for rb, ra in zip(common_b, common_a):
-        rid = rb["id"]
-        kb, ka = set(rb) - {"text"}, set(ra) - {"text"}
-        if kb != ka:
-            problems.append(f"{rid:<8} fields differ: "
-                            f"lost {sorted(kb - ka)}, gained {sorted(ka - kb)}")
+    # A normalised register is id-sorted, so the file's order carries no meaning.
+    by_id = lambda requirement: register_format.natural_key(requirement["id"])
+    common_before = sorted((x for x in before if x["id"] in set(a_ids)), key=by_id)
+    common_after = sorted((x for x in after if x["id"] in set(b_ids)), key=by_id)
+    for requirement_before, requirement_after in zip(common_before, common_after):
+        requirement_id = requirement_before["id"]
+        keys_before, keys_after = set(requirement_before) - {"text"}, set(requirement_after) - {"text"}
+        if keys_before != keys_after:
+            problems.append(f"{requirement_id:<8} fields differ: "
+                            f"lost {sorted(keys_before - keys_after)}, gained {sorted(keys_after - keys_before)}")
             continue
-        for k in sorted(kb):
-            if rb[k] == ra[k]:
+        for field in sorted(keys_before):
+            if requirement_before[field] == requirement_after[field]:
                 continue
-            raw = raw_of(rid, k) if k in SECTIONS else None
-            if (raw is not None and rb[k] == legacy_folded(raw)
-                    and ra[k] == folded(raw)):
-                restored.append(f"{rid:<8} {k}: a line beginning with `#` "
+            raw = raw_of(requirement_id, field) if field in SECTIONS else None
+            if (raw is not None and requirement_before[field] == legacy_folded(raw)
+                    and requirement_after[field] == folded(raw)):
+                restored.append(f"{requirement_id:<8} {field}: a line beginning with `#` "
                                 f"the inline reader had dropped is back")
                 continue
-            problems.append(f"{rid:<8} {k}: value differs\n"
-                            f"           before: {str(rb[k])[:70]}\n"
-                            f"           after:  {str(ra[k])[:70]}")
+            problems.append(f"{requirement_id:<8} {field}: value differs\n"
+                            f"           before: {str(requirement_before[field])[:70]}\n"
+                            f"           after:  {str(requirement_after[field])[:70]}")
     return problems, restored
 
 
@@ -476,6 +476,8 @@ def main():
     a = p.parse_args()
     try:
         sys.exit(a.fn(a) or 0)
+    except register_format.FormatError as error:
+        sys.exit(f"reqsplit: {error}")
     except reqtrace.ProseError as e:
         # A prose file's shape refused parse_md/split_sections outright -
         # the documented "1 ... or a prose file could not be parsed" exit,
