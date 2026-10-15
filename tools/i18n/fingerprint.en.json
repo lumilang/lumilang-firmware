@@ -271,5 +271,21 @@
   "step.ask.photo.add": "Add a photo",
   "step.ask.photo.send": "Send photos",
   "step.ask.photo.failed": "The photos could not be sent. Try again or skip.",
-  "step.ask.photo.offline": "Photos cannot be sent right now. You can skip this."
+  "step.ask.photo.offline": "Photos cannot be sent right now. You can skip this.",
+  "page.port.back": "taking the port back from the flasher",
+  "page.port.back.again": "taking the port back…",
+  "page.port.lost": "could not take the port back",
+  "page.link.lost": "lost the port — looking for it again",
+  "page.board.gone": "the board has not come back",
+  "page.looking": "looking for a running probe",
+  "page.asking.where": "connected — asking the board where it is",
+  "page.board.back": "the board is back; asking it where it is",
+  "page.link.silent": "connected — the board is not answering",
+  "page.board.silent": "the board is not answering",
+  "page.unplug": "The board is not on the cable. Unplug the cable and plug it back in; this page carries on by itself.",
+  "page.silent": "The board does not answer. Press its RESET button, or unplug the cable and plug it back in.",
+  "said.psram": ", {mode} PSRAM",
+  "said.board": "{chip}, {flash}{psram}: wrote the panel image.",
+  "said.board.mb": "{chip}, {flash}{psram}: wrote the {mb} MB panel image.",
+  "page.signals.refused": "This port will not take reset signals ({why}). Press the board’s RESET button."
 }

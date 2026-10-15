@@ -54,7 +54,7 @@ module.exports = async function gateScenarios({check, scenario, PARTS}) {
     check(page.writes.length === 0 && page.writes.stray.length === 0 && !page.port.held, 'no write, the port let go');
     check(/Nothing was written to the board/.test(asked(page)) && page.$('declinedAgain'), asked(page));
     page.$('declinedAgain').click();
-    await page.clock.advance(5000);
+    await page.clock.advance(7000);
     check(asking(page) && page.writes.length === 0, 'another port asks again before any write');
   });
 

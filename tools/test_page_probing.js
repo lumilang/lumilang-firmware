@@ -4,7 +4,7 @@
 // button. The progress block leads with a status sentence, the overall percent, a details row and the warning, in English and German.
 
 'use strict';
-const {detectPage, generatePage, API} = require('./pageharness');
+const {detectPage, generatePage, FakePort, API} = require('./pageharness');
 const {BOARD} = require('./test_page_fp');
 
 const FIRST = ['probe-esp32.bin', 'probe-esp32s3.bin', {name: 'panel-esp32s3'}, {name: 'panel-esp32s3-4mb', chain: true}, 'panel-ota-esp32s3.bin'];
@@ -61,10 +61,14 @@ module.exports = async function probingScenarios({check, scenario}) {
     page.port.unplug();
     page.fireSerial('disconnect', page.port);
     await page.clock.advance(1000);
-    check(hasButton(page) && page.$('fpIdentify').disabled !== true, 'a lost port ends the run: the button is back and enabled');
-    page.$('fpIdentify').click();
-    await page.clock.advance(3000);
-    check(page.sim.sent.filter(line => line === 'hello').length >= 2, 'and pressing it starts a detection again');
+    check(!hasButton(page), 'no start button while the page looks for the port again');
+    await page.clock.advance(65000);
+    check(!hasButton(page) && page.$('banner').innerHTML.includes('stuckAgain'), 'a lost port ends the run in the card with a next step, not beside Start detection');
+    const replugged = new FakePort(page.sim, {info: page.port.info});
+    page.ports.push(replugged);
+    page.fireSerial('connect', replugged);
+    await page.clock.advance(8000);
+    check(!page.$('banner').innerHTML.includes('stuckAgain') && page.sim.sent.filter(line => line === '!sync').length >= 2, 'the board plugged back in is taken without a press and asked where it is');
   });
 
   await scenario('an idle board keeps the button; a board whose state says running loses it without a session being started', async function reload() {

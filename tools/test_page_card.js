@@ -21,7 +21,7 @@ async function restarted(hello, language = 'en') {
   const page = await fpSession({fp: BOARD, identify: true, hello: HELLO, page: {lang: language, builds: BUILDS, rom: FLASHER}});
   if (hello === null) page.sim.helloSilent = true; else page.sim.hello = hello;
   page.click('fpIdentify');
-  await page.clock.advance(3000);
+  await page.clock.advance(7000);   // a silent board is asked for 6 s before it is flashed
   return page;
 }
 const hello = (build, fw) => Object.assign({}, HELLO, {build, fw});

@@ -104,7 +104,7 @@ module.exports = async function portScenarios({check, scenario}) {
     page.$('flashNot').click();
     await page.clock.advance(5000);
     page.$('declinedAgain').click();
-    await page.clock.advance(5000);
+    await page.clock.advance(7000);
     check(page.chooser.calls === 1 && /Use this board/.test(asked(page)) && page.writes.length === 0, 'a reused port asks again and writes nothing: ' + page.chooser.calls + ' ' + asked(page));
   });
 

@@ -1356,6 +1356,8 @@ function settingsFate(files, eraseAll, nvs) {
 // dropped connection is retried after PART_BACKOFF_MS (Retry-After wins, up to PART_WAIT_MAX_MS); another status fails at once.
 // The parts wait on `run`, so a retry after a failed write downloads nothing. The manifests carry no hash, so none is checked.
 const PART_BACKOFF_MS = [500, 1500, 4000], PART_WAIT_MAX_MS = 30000;
+// A port that died with the chip's own USB never settles a reset or a close: the flasher gives up on both after this.
+const RESET_WAIT_MS = 3000;
 const RUN_BYTES_MAX = 32 * 1048576;   // the largest flash a board file names; a build's parts fit its flash
 const downloadError = (flasher, key, params) => Object.assign(new Error(flasher.say(key, params)), {download: true});
 async function downloadPart(flasher, part) {
@@ -1451,10 +1453,10 @@ async function romFlash(flasher, choose) {
     } catch (error) { throw Object.assign(error, {boardTouched: true, noBlockConfirmed: confirmedBlocks === 0});
     } finally { stopTicking(); }
     if (flasher.run) delete flasher.run.parts;
-    try { await loader.after('hard_reset'); } catch (error) { flasher.log('the reset after the write failed: ' + ((error && error.message) || error)); }
+    try { await Promise.race([loader.after('hard_reset'), flasher.wait(RESET_WAIT_MS)]); } catch (error) { flasher.log('the reset after the write failed: ' + ((error && error.message) || error)); }
     return picked;
   } finally {
-    try { await transport.disconnect(); } catch (closed) { /* already closed */ }
+    try { await Promise.race([transport.disconnect(), flasher.wait(RESET_WAIT_MS)]); } catch (closed) { /* already closed */ }
   }
 }
 
@@ -1502,11 +1504,11 @@ async function boardFlash(flasher) {
   });
 }
 
-// What a write measured and wrote, in one line for the progress bar.
-function boardFlashSaid(result) {
-  const flash = result.flash.mb ? result.flash.mb + ' MB of flash' : 'flash of unknown size';
-  return result.chip + ', ' + flash + (result.psram ? ', ' + result.psram + ' PSRAM' : '') + ': wrote the ' +
-    (result.build.flashMb ? result.build.flashMb + ' MB ' : '') + 'panel image.';
+// What a write measured and wrote, in one line for the progress bar (tools/i18n/fingerprint.<lang>.json).
+const flashSize = (flash, say) => (flash.mb ? say('flash.size', {mb: flash.mb}) : say('flash.size.unknown'));
+function boardFlashSaid(result, say) {
+  return say(result.build.flashMb ? 'said.board.mb' : 'said.board',
+    {chip: result.chip, flash: flashSize(result.flash, say), psram: result.psram ? say('said.psram', {mode: result.psram}) : '', mb: result.build.flashMb});
 }
 
 // What the first flash wrote, in one line for the progress bar.

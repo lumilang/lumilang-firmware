@@ -1046,7 +1046,7 @@ function loadPage(opts = {}) {
       if (which === 'probe') {
         await clock.advance(60);   // Start detection is drawn once the identify service answers its health check
         $('fpIdentify').click();
-        await clock.advance(3000);
+        await clock.advance(6500);
       } else {
         $({new: 'installGo', panel: 'updateGo'}[which]).click();
         await clock.advance(1);

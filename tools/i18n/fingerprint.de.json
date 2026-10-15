@@ -271,5 +271,21 @@
   "step.ask.photo.add": "Foto hinzufügen",
   "step.ask.photo.send": "Fotos senden",
   "step.ask.photo.failed": "Die Fotos konnten nicht gesendet werden. Versuche es noch einmal oder überspringe.",
-  "step.ask.photo.offline": "Fotos lassen sich gerade nicht senden. Du kannst das überspringen."
+  "step.ask.photo.offline": "Fotos lassen sich gerade nicht senden. Du kannst das überspringen.",
+  "page.port.back": "nehme den Port vom Flasher zurück",
+  "page.port.back.again": "nehme den Port zurück …",
+  "page.port.lost": "Der Port ließ sich nicht zurücknehmen",
+  "page.link.lost": "Port verloren — suche ihn wieder",
+  "page.board.gone": "Das Board ist nicht zurückgekommen",
+  "page.looking": "Suche eine laufende Probe",
+  "page.asking.where": "verbunden — frage das Board, wo es steht",
+  "page.board.back": "Das Board ist zurück; frage es, wo es steht",
+  "page.link.silent": "verbunden — das Board antwortet nicht",
+  "page.board.silent": "Das Board antwortet nicht",
+  "page.unplug": "Das Board ist nicht am Kabel. Zieh das Kabel ab und steck es wieder ein; die Seite macht dann von selbst weiter.",
+  "page.silent": "Das Board antwortet nicht. Drück seine RESET-Taste, oder zieh das Kabel ab und steck es wieder ein.",
+  "said.psram": ", {mode} PSRAM",
+  "said.board": "{chip}, {flash}{psram}: Panel-Image geschrieben.",
+  "said.board.mb": "{chip}, {flash}{psram}: {mb}-MB-Panel-Image geschrieben.",
+  "page.signals.refused": "Dieser Port nimmt keine Reset-Signale an ({why}). Drück die RESET-Taste am Board."
 }

@@ -23,7 +23,7 @@ Scope: `tools/mksite.py` (page `index.html`, copy `install/detect.html`, owner p
 
 **Connect (O).** Needs Web Serial in a secure context, else one card "This page needs Chrome or Edge" with a copy-address button. `choosePort` reuses a granted port when it is the held one or the only granted port of the same USB device; otherwise it shows the chooser. A cancelled chooser offers "Choose the port" and "The list was empty". A port that will not open (`NetworkError`, `InvalidStateError`) shows "Another program is using this port". Opening sends `setSignals(DTR=0, RTS=0)`.
 
-**Detect (O, D-130/134).** Start detection opens the port and sends `hello` once, waiting up to 2.5 s. `probe` continues; `busy` (stopped on a question) restarts the probe; no answer flashes the probe. The probe then reads the fingerprint sections silicon, pins, decay or race, i2c. The page posts them, asks the service for the next step and carries it out. Nothing is installed before the probe has passed.
+**Detect (O, D-130/134).** Start detection opens the port and sends `hello` every 500 ms for 6 s (progress "looking for a running probe"). `probe` continues (a restart, or the first press on a port granted before a reload, shows the probe card first); `busy` (stopped on a question) restarts the probe; no answer flashes the probe. The probe then reads the fingerprint sections silicon, pins, decay or race, i2c. The page posts them, asks the service for the next step and carries it out. Nothing is installed before the probe has passed.
 
 **Consent step (O, D-134/140/141).** A step that drives pins waits behind a card naming the candidate board. One consent per board; the button names the step: Test this board, Test background light, Find background light, Test the display, Test touch. A weak candidate makes "Not this board" the primary button. The pins sit in a closed disclosure. Only `i2cscan` runs without consent. Service text is never printed.
 
@@ -31,9 +31,9 @@ Scope: `tools/mksite.py` (page `index.html`, copy `install/detect.html`, owner p
 
 **Flash (O, D-145).** Press Install or Update. The page fetches every part whole and size-checks it, then reaches the ROM loader and measures chip, flash and PSRAM. It asks "Use this board" only when the press does not already answer (chip and flash class match, button announced the settings fate). It then writes, shows progress and hard-resets. A retry builds a new loader and keeps the downloaded parts.
 
-**Handover and retry after reset (O).** The flasher lets go; the page polls `getPorts` for up to 20 s and opens the port. On an adapter known to ignore DTR/RTS it asks for the RESET button; otherwise it pulses RTS 250 ms and watches 3 s for any line, then tries the USB-Serial-JTAG sequence, then asks for the button. It sends `!sync` every 2 s, up to 8 times. A lost port is polled for 60 s, then "went off the cable" (re-armed by a `connect` event). `PENDING` page-port-handover: bounds on open, setSignals and close; no page reset after the flasher's reset on native USB; listen for `connect`; per-wait watchdog.
+**Handover and retry after reset (O).** The flasher lets go; the page polls `getPorts` for up to 20 s and opens the port. On an adapter known to ignore DTR/RTS it asks for the RESET button; otherwise it pulses RTS 250 ms and watches 3 s for any line, then tries the USB-Serial-JTAG sequence, then asks for the button. It sends `!sync` every 2 s, up to 8 times. Only a port the browser lists now is opened, never the object from before a re-enumeration. On an Espressif native-USB port the page sends no pulse of its own after the flasher's reset and listens. Open waits 8 s (an open that lands late is closed), setSignals, close and cancel 3 s; none can hold the page. A lost port is polled for 60 s, a failed takeback for 20 s; then a card offers "Try again" and "Choose another port" (the takeback card says "Another program" only when a listed port will not open), and a `connect` event runs the card's retry by itself.
 
-**Reload with a running probe (O, with a gap).** After a reload the first Start detection sends `hello` once. A probe that answers `probe` is continued without a card on the first press; a single lost `hello` falls through to a flash (I, reproduced in the port-handover report). Later presses show the restart card: current build gets Continue first, older gets the flash first. `PENDING`: repeated `hello`, the card on the first press, no flash while a probe may be booting.
+**Reload with a running probe (O).** The first Start detection after a reload (a granted port reused) asks `hello` for 6 s, so a chip silent for 1.5 s after the open reset is still asked, and shows the restart card: a current build gets Continue first, an older one the flash first. Only silence is flashed.
 
 **Remembered board (O, D-136).** When the probe reports a MAC with a stored record the page shows one question: "Check it with the probe" or "Detect it again". It never installs from memory; the answer is the probe test.
 
@@ -79,7 +79,7 @@ Phases in `S.phase` (not drawn): ready, flashProbe, handover, probing, flashPane
 
 ## 3. Constants
 
-Baud 115200, buffer 8192. Reset hold 250 ms; boot evidence 3 s; sync every 2 s, 8 tries; `hello` gate 5 tries every 2.5 s; relink 60 s; port takeback 20 s; panel announce wait 9 s with `id` every 3 s; matched Send countdown 3 s. Section waits: silicon 12, pins 15, decay 30, race 15, i2c 15 s. Probe step: hold plus 30 s. Glass fallback 25 s. Part download retry 0.5, 1.5, 4 s (Retry-After wins, capped 30 s); run limit 32 MiB. Queue retry min(300 s, 15 s doubling). Console line 95 characters. Log 1,000,000 characters, 1200 probe lines held, 600 per post. Service 429 waits Retry-After, default 60 s.
+Baud 115200, buffer 8192. Reset hold 250 ms; boot evidence 3 s; sync every 2 s, 8 tries; `hello` every 500 ms for 6 s; relink 60 s; port takeback 20 s; panel announce wait 9 s with `id` every 3 s; matched Send countdown 3 s. Section waits: silicon 12, pins 15, decay 30, race 15, i2c 15 s. Probe step: hold plus 30 s. Glass fallback 25 s. Part download retry 0.5, 1.5, 4 s (Retry-After wins, capped 30 s); run limit 32 MiB. Queue retry min(300 s, 15 s doubling). Console line 95 characters. Log 1,000,000 characters, 1200 probe lines held, 600 per post. Service 429 waits Retry-After, default 60 s.
 
 ## 4. Web Serial
 
@@ -156,12 +156,13 @@ Uses esp-web-tools 10.4.0; reads `#t=` link (v1, exp, mqtt); steps install, iden
 
 ## 14. UNSPECIFIED and PENDING
 
-1. MISMATCH: many banners are hard-coded English (mksite.py:2043, 2180, 2203, 2693); only `fingerprint.*.json` keys translate.
+1. MISMATCH: some banners are still hard-coded English; only `fingerprint.*.json` keys translate (the handover, relink and "said" lines now do).
 2. MISMATCH: "detected" memory text exists but only picked boards are stored (mksite.py:3117); the erase box exists only with `--debug` (mksite.py:2758).
 3. UNSPECIFIED: board card has two equal buttons, and not-found and probe-silent cards have no primary action.
 4. UNSPECIFIED: expiry of remembered boards, manual language choice, 400 px acceptance.
-5. PENDING: page-port-handover (§1); req-session-page register PR (no page change); verify-no-touch-screen (no-touch confirmation, §1).
+5. PENDING: req-session-page register PR (no page change); verify-no-touch-screen (no-touch confirmation, §1).
 6. MISMATCH: the page posts `success:true` after a glass `kept`, after no verdict and for a board with no trial (fpflow.js:638, 680-689), and the probe-first install (WEB-24) runs `bars` and `corner` only, with no touch test (fpflow.js:1015, 1038).
+7. UNVERIFIED on glass: the native-USB handover (no second reset) and the 6 s `hello`.
 
 ## 15. Backtesting
 
