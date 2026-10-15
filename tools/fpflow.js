@@ -1341,6 +1341,7 @@ async function romFlash(flasher, choose) {
   try {
     flasher.progress(2, flasher.say('flash.reach'));
     await loader.main();
+    if (loader.syncStubDetected) loader.IS_STUB = true;   // esptool-js 0.6 keeps the ROM dialect for a stub left by a failed write
     const chip = loader.chip.CHIP_NAME;
     const flash = measuredFlash(chip, await loader.readFlashId(), loader.chip.getFlashCap ? await loader.chip.getFlashCap(loader) : null);
     const psram = await measuredPsram(loader, chip), picked = Object.assign({chip, flash, psram}, choose(chip, flash, psram));
@@ -1361,10 +1362,11 @@ async function romFlash(flasher, choose) {
     const show = () => { const {percent, text} = progress.view(); flasher.progress(percent, text); };
     const stopTicking = flasher.every(show, 1000);
     show();
+    let confirmedBlocks = 0;
     try {
       await loader.writeFlash({fileArray, flashMode: 'keep', flashFreq: 'keep', flashSize: 'keep', eraseAll: !!flasher.erase && !picked.update, compress: true,
-        reportProgress: (index, written, total) => { progress.event(index, written, total); show(); }});
-    } catch (error) { throw Object.assign(error, {boardTouched: true});
+        reportProgress: (index, written, total) => { confirmedBlocks++; progress.event(index, written, total); show(); }});
+    } catch (error) { throw Object.assign(error, {boardTouched: true, noBlockConfirmed: confirmedBlocks === 0});
     } finally { stopTicking(); }
     if (flasher.run) delete flasher.run.parts;
     try { await loader.after('hard_reset'); } catch (error) { flasher.log('the reset after the write failed: ' + ((error && error.message) || error)); }

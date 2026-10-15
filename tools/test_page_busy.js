@@ -101,7 +101,7 @@ module.exports = async function busyScenarios({check, scenario, PARTS}) {
     page.$('boardList').querySelectorAll('[data-pick]').find(button => button.dataset.pick === 'esp32-4848s040c').click();
     await page.install('new', {chip: 'ESP32-S3'});
     await page.clock.advance(30000);
-    check(/Writing stopped/.test(text(page.$('banner').innerHTML)) && page.$('writeAgain'), 'the failure card: ' + text(page.$('banner').innerHTML));
+    check(/failed before the first block was confirmed/.test(text(page.$('banner').innerHTML)) && page.$('writeAgain'), 'the failure card: ' + text(page.$('banner').innerHTML));
     check(freed(page).length === 0 && page.$('unplug').hidden, 'every control is back: ' + JSON.stringify(freed(page)));
   });
 

@@ -784,7 +784,8 @@ function pageIO(files, service, boardService, missingParts = [], partBytes = nul
 // esptool-js 0.6 as the page drives it: the ROM loader holds the port from main() to disconnect(), and
 // after('hard_reset') pulses RTS as its HardReset does. `rom`: chip, flashId, flashCap (C3/S3 only), psramCap (S3), unreachable,
 // manualGate (the page's question before a write is left to the test; else "Use this board" is pressed once it shows),
-// failAt (the write throws after that many parts), partBytes (the size of every part), script (fileArray => steps
+// failAt (the write throws failError, else a timeout, after that many parts), stubOutlives (the first write fails with the RAM stub left running; a
+// loader that syncs onto it must use the stub's commands, as the library does once IS_STUB is set; the board's reset clears it), partBytes (the size of every part), script (fileArray => steps
 // {wait, index, written, total, look} the library reports, `look` called after each). Each write keeps its parts' addresses and bytes.
 function fakeEsptool(clock, rom, writes, answerGate) {
   const sleep = ms => new Promise(resolve => clock.setTimeout(resolve, ms));
@@ -800,9 +801,12 @@ function fakeEsptool(clock, rom, writes, answerGate) {
     }
     async main() {
       if (rom.busy) throw Object.assign(new Error("Failed to execute 'open' on 'SerialPort': Failed to open serial port."), {name: 'NetworkError'});
+      if (this.transport.device.gone) throw Object.assign(new Error('The device has been lost.'), {name: 'NetworkError'});
       if (rom.unreachable) throw new Error('Failed to connect with the device');
       writes.calls.push('main');
       this.transport.device.held = true;
+      this.syncStubDetected = !!this.transport.device.stubRunning;
+      if (rom.stubOutlives) this.transport.device.stubRunning = true;
       await sleep(100);
       return rom.chip;
     }
@@ -815,20 +819,23 @@ function fakeEsptool(clock, rom, writes, answerGate) {
     }
     async writeFlash(options) {
       writes.calls.push('writeFlash');
+      if (rom.stubOutlives && this.syncStubDetected && !this.IS_STUB) throw new Error('No serial data received.');
       writes.push({addresses: options.fileArray.map(file => file.address), eraseAll: options.eraseAll,
                    files: new Map(options.fileArray.map(file => [file.address, file.data]))});
+      if (rom.stubOutlives && writes.length === 1) throw new Error('Timed out waiting for packet header');
       for (const step of rom.script ? rom.script(options.fileArray) : []) {
         await sleep(step.wait);
         if (step.written !== undefined) options.reportProgress(step.index, step.written, step.total);
         if (step.look) step.look();
       }
       if (!rom.script) for (const [index, file] of options.fileArray.entries()) {
-        if (rom.failAt === index) throw new Error('Timed out waiting for packet header');
+        if (rom.failAt === index) throw rom.failError || new Error('Timed out waiting for packet header');
         options.reportProgress(index, file.data.length, file.data.length);
       }
       await sleep(300);
     }
     async after() {
+      this.transport.device.stubRunning = false;
       if (rom.hardReset === false) return;
       await this.transport.device.setSignals({dataTerminalReady: false, requestToSend: true});
       await sleep(100);
