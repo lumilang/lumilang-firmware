@@ -285,6 +285,17 @@ static void test_number_parse(void)
     passed();
 }
 
+/* The P4 7B: 3 mm is 20 px across at 168.11 dpi and 21 down at 176.18; 20 on the mean. @req HW-95 */
+static void test_key_reach(void)
+{
+    start("a press beside a key reaches it within 3 mm on each axis");
+    keyboard_plan_t plan = {.count = 1, .keys = {{.x = 0, .y = 0, .w = 10, .h = 10}}};
+    expect("21 px below its centre: 3 mm down", keyboard_key_at(&plan, 5, 26, 20, 21) == 0);
+    expect("21 px right of it: past 3 mm across", keyboard_key_at(&plan, 26, 5, 20, 21) == -1);
+    expect("square pixels: the circle it was", keyboard_key_at(&plan, 19, 19, 20, 20) == 0 && keyboard_key_at(&plan, 20, 20, 20, 20) == -1);
+    passed();
+}
+
 #define MODES ",\"options\":[\"off\",{\"value\":\"heat\",\"label\":\"Heat\"},{\"value\":\"cool\",\"label\":\"Cool\"}]"
 
 static void test_select(void)
@@ -440,5 +451,5 @@ static void setup(void)
 }
 
 RUN_ALL(setup, test_back, test_repeat, test_text, test_pin, test_password, test_language, test_compact, test_rebuild, test_submit_set,
-        test_number, test_number_parse, test_select, test_segmented,
+        test_number, test_number_parse, test_key_reach, test_select, test_segmented,
         test_multiselect, test_pattern)

@@ -192,6 +192,7 @@ static void kept_report(void)
     CHECK(strstr(report, "\"evidence\":{\"w\":480,\"h\":480,\"dpi\":0,\"target\":74,\"round\":false,\"rotation\":0,"
                          "\"order\":[1,2,3,0]") && strstr(report, "[0,0,0,-1,-1,240,240,-1,0,0]"),
           "with the events: the screen, the order shown, and the miss where it landed, its raw point unknown here");
+    CHECK(!strstr(report, "dpi_x"), "square pixels: one density, no axes");
     char panel[33] = "";
     CHECK(panel_nvs_text_get("prefs", "pid", panel, sizeof(panel)) && strlen(panel) == 32 && strstr(report, panel),
           "and the panel's random id, drawn at its first kept configuration");
@@ -445,11 +446,16 @@ static void test_geometry(void)
     /* @req HW-95: the P4 7B's 168.11 dpi across and 176.18 down. */
     CHECK(confirm_target_pixels(168.11, 1024, 600) == 67 && confirm_target_pixels(176.18, 1024, 600) == 70,
           "10 mm is 67 px across and 70 down where pixels are not square");
-    const confirm_geometry_t wide_pixels = {.width = 1024, .height = 600, .target = 70, .target_x = 67};
+    const confirm_geometry_t wide_pixels = {.width = 1024, .height = 600, .target = 70, .target_x = 67, .dpi_x = 168.11, .dpi_y = 176.18};
     confirm_ask_t corner_ask;
     confirm_ask_begin(&corner_ask, CONFIRM_TOUCH, 0, "", 0);
     CHECK(confirm_ask_touch(&corner_ask, 956, 69, &wide_pixels, 0) == -1, "the top right target starts 67 px in");
     CHECK(confirm_ask_touch(&corner_ask, 957, 69, &wide_pixels, 0) == CONFIRM_TOP_RIGHT, "and is 70 px tall");
+    char body[CONFIRM_REPORT_MAX];
+    confirm_report_t report = {.id = "00", .config = "id=p4", .source = "serial", .firmware = "v"};
+    CHECK(confirm_report_json(body, sizeof(body), &report, &corner_ask) > 0 &&
+          strstr(body, "\"dpi\":176,\"dpi_x\":168.11,\"dpi_y\":176.18,\"target\":70,"),
+          "the evidence states both densities where pixels are not square");
     confirm_geometry_t round = {.width = 240, .height = 240, .target = 60, .target_x = 60, .round = true};
     for (int corner = 0; corner < CONFIRM_CORNERS; corner++) {
         int x, y;

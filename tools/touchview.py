@@ -40,7 +40,7 @@ def targets(rows):
 def inside(r, x, y, pad):
     """The press lands on `r` at panel pixel (x, y), exactly (pad 0) or in its pad too."""
     if r.get("outline"):
-        return uihit.outline_contains(r["outline"], x - r["x"], y - r["y"], pad)
+        return uihit.outline_contains(r["outline"], x - r["x"], y - r["y"], pad, r.get("pad_y", pad) if pad else 0)
     if r.get("hit"):
         return uihit.contains(r["hit"], r["w"], r["h"], x - r["x"], y - r["y"])
     gx, gy, gw, gh = r["grab"] if (pad and r.get("grab")) else (r["x"], r["y"], r["w"], r["h"])
@@ -50,8 +50,9 @@ def inside(r, x, y, pad):
 def paint(px, size, r, c):
     """Fill r's exact area (strong) and its pad ring (light) into the layer's pixels."""
     pad = r.get("pad", 0) if r.get("outline") else 0
+    down = r.get("pad_y", pad) if r.get("outline") else 0
     grab = r.get("grab")
-    gx, gy, gw, gh = grab if grab and not r.get("outline") else (r["x"] - pad, r["y"] - pad, r["w"] + 2 * pad, r["h"] + 2 * pad)
+    gx, gy, gw, gh = grab if grab and not r.get("outline") else (r["x"] - pad, r["y"] - down, r["w"] + 2 * pad, r["h"] + 2 * down)
     for y in range(max(0, gy), min(size[1], gy + gh)):
         for x in range(max(0, gx), min(size[0], gx + gw)):
             if inside(r, x, y, 0):
@@ -67,7 +68,7 @@ def overlay(img, rows):
     out = Image.alpha_composite(img.convert("RGBA"), layer)
     d = ImageDraw.Draw(out)
     for k, r in enumerate(targets(rows)):
-        d.rectangle([r["x"], r["y"], r["x"] + r["w"] - 1, r["y"] + r["h"] - 1], outline=(255, 255, 255, 150))
+        d.rectangle([r["x"], r["y"], r["x"] + max(r["w"], 1) - 1, r["y"] + max(r["h"], 1) - 1], outline=(255, 255, 255, 150))
         d.text((r["x"] + 2, r["y"] + 2), r["name"], fill=COLOURS[k % len(COLOURS)] + (255,))
     return out.convert("RGB")
 
@@ -85,7 +86,9 @@ def main(argv):
     base = Path(f"{prefix}-{a.size}.png")
     overlay(Image.open(base), rows).save(a.out)
     for r in targets(rows):
-        kind = "outline+pad %s" % r.get("pad", 0) if r.get("outline") else "hit" if r.get("hit") else "grab %s" % r.get("grab")
+        kind = "hit" if r.get("hit") else "grab %s" % r.get("grab")
+        if r.get("outline"):
+            kind = "outline+pad %s" % r.get("pad", 0) + (" x %s" % r["pad_y"] if "pad_y" in r else "")
         print(f"{r['name']:10} box {r['x']},{r['y']} {r['w']}x{r['h']}  {kind}")
     print("wrote", a.out)
 

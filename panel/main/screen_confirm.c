@@ -484,8 +484,8 @@ static void corner_list(char *out, size_t size, const char *key, unsigned mask)
     snprintf(out + at, at < size ? size - at : 0, "]");
 }
 
-/* `,"evidence":{...}` for a touch test: the screen, the order shown, the panel's counts and every press as
- * [shown, down, up, raw x, raw y, x, y, strength, corner shown, hit]. */
+/* `,"evidence":{...}` for a touch test: the screen (both densities where pixels are not square), the order shown, the
+ * panel's counts and every press as [shown, down, up, raw x, raw y, x, y, strength, corner shown, hit]. @req HW-95 */
 static void touch_evidence(char *out, size_t size, const confirm_ask_t *ask)
 {
     out[0] = '\0';
@@ -493,10 +493,16 @@ static void touch_evidence(char *out, size_t size, const confirm_ask_t *ask)
         return;
     }
     const confirm_geometry_t *geometry = &ask->geometry;
+    long across = (long) (geometry->dpi_x * 100 + 0.5), down = (long) (geometry->dpi_y * 100 + 0.5);
+    char densities[64] = "";   /* -Wformat-truncation sizes two longs, not dpi <= 2000 */
+    if (across != down) {
+        snprintf(densities, sizeof(densities), ",\"dpi_x\":%ld.%02ld,\"dpi_y\":%ld.%02ld", across / 100, across % 100,
+                 down / 100, down % 100);
+    }
     /* setup.js's checkEvidence() refuses a key it does not list: a new one waits for it there. */
-    int at = snprintf(out, size, ",\"evidence\":{\"w\":%d,\"h\":%d,\"dpi\":%d,\"target\":%d,\"round\":%s,\"rotation\":%d,"
+    int at = snprintf(out, size, ",\"evidence\":{\"w\":%d,\"h\":%d,\"dpi\":%d%s,\"target\":%d,\"round\":%s,\"rotation\":%d,"
                       "\"order\":[%d,%d,%d,%d],\"counters\":{\"frames\":%lu,\"touch_samples\":%lu,\"touch_errors\":%lu},\"events\":[",
-                      geometry->width, geometry->height, (int) (geometry->dpi_y + 0.5), geometry->target, geometry->round ? "true" : "false",
+                      geometry->width, geometry->height, (int) (geometry->dpi_y + 0.5), densities, geometry->target, geometry->round ? "true" : "false",
                       geometry->rotation, ask->order[0], ask->order[1], ask->order[2], ask->order[3],
                       (unsigned long) ask->counters.frames, (unsigned long) ask->counters.touch_samples,
                       (unsigned long) ask->counters.touch_errors);
