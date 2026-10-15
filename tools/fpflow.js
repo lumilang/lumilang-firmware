@@ -861,7 +861,7 @@ function makeFingerprint(env) {
     if (sessions().some(s => s.del)) deleteRecords(true).then(m => m && env.log('[identify records: ' + m.trim() + ']'));
   }
 
-  return {say: t, init, begin, onRecord, onRaw, onLine: line => { G.line(line); loopLine(line); }, onHello, unsupported, picked, setupDone, proofUnsupported, onConfirm, onScreen};
+  return {say: t, probeCard: answer => probeCardHtml(answer, env.probeCurrent || [], t, tx), init, begin, onRecord, onRaw, onLine: line => { G.line(line); loopLine(line); }, onHello, unsupported, picked, setupDone, proofUnsupported, onConfirm, onScreen};
 }
 
 // The consent card: the board, the pins its step would drive, the service's evidence and a warning when only pin states back it. It has no timer.
@@ -1008,6 +1008,21 @@ function importFormHtml(importer, tx, esc) {
   return '<p><select id="fpFmt"><option value="">' + tx('imp.detect') + '</option>' + options + '</select></p>' +
     '<textarea id="fpImpText" rows="5" spellcheck="false" placeholder="' + tx('imp.paste') + '"></textarea>' +
     '<p><button class="mini" id="fpImpGo">' + tx('imp.go') + '</button></p><div id="fpImpOut"></div>';
+}
+
+// The one comparison: a probe's hello `build` (16 hex of its app ELF sha256) against the builds of the probe images this page flashes.
+const runsCurrentProbe = (answer, current) => !!answer && new RegExp('^[0-9a-f]{16}$').test(String(answer.build)) && current.includes(answer.build);
+
+// @req WEB-35 - the card a restart shows when a probe answers hello: the current one offers Continue first, an older or unreadable one the flash.
+function probeCardHtml(answer, currentBuilds, say, tx) {
+  const current = runsCurrentProbe(answer, currentBuilds), fw = answer && typeof answer.fw === 'string' ? answer.fw.trim().slice(0, 40) : '';
+  const version = fw || say('probe.card.unknown'), primary = current ? 'probeContinue' : 'probeFlash';
+  const style = id => (id === primary ? 'btn' : 'link');
+  const keep = '<button class="' + style('probeContinue') + '" id="probeContinue">' + tx('probe.card.continue') + '</button>';
+  const flash = '<button class="' + style('probeFlash') + '" id="probeFlash">' + tx(current ? 'probe.card.again' : 'probe.card.current') + '</button>';
+  return {primary, html: current
+    ? '<strong>' + tx('probe.card.is.current') + '</strong><p class="hint">' + tx('probe.card.has', {version}) + '</p><p>' + keep + ' ' + flash + '</p>'
+    : '<strong>' + tx('probe.card.is.older', {version}) + '</strong><p>' + flash + ' ' + keep + '</p>'};
 }
 
 // --- the first flash (WEB-39): the measured flash picks the build; the smaller size wins when the two sources disagree ---

@@ -1171,6 +1171,8 @@ const probeSent = (page, line) => page.sim.sent.filter(sent => sent === line).le
 async function restarted(page, press) {
   const before = {hello: probeSent(page, 'hello'), fingerprint: probeSent(page, 'fingerprint silicon'), sessions: sessionPosts(page)};
   page.click(press);
+  await page.clock.advance(3000);
+  if (page.$('banner').innerHTML.includes('probeContinue')) page.click('probeContinue');   // the card a restart on a probe that answers hello shows
   await page.clock.advance(20000);
   check(page.chooser.calls === 1, press + ' asks no chooser: ' + page.chooser.calls);
   check(probeSent(page, 'hello') > before.hello && probeSent(page, 'fingerprint silicon') === before.fingerprint + 1, 'hello and the fingerprint run again: ' + page.sim.sent.slice(-6).join(' | '));

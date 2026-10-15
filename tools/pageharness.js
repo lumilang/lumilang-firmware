@@ -636,13 +636,14 @@ class ProbeSim {
  * version. Layout is mksite.py's APP_DESC_OFFSET/APP_DESC_MAGIC and the field
  * offsets beside them; if that file's constants move, this moves with them and
  * the suite says so rather than a page silently losing its version. */
-function standInImage(version = '0.1.0+testpage', project = 'panel') {
+function standInImage(version = '0.1.0+testpage', project = 'panel', build = '') {
   const buf = Buffer.alloc(0x100, 0);
   buf.writeUInt8(0xE9, 0);                 // image magic
   buf.writeUInt8(1, 1);                    // one segment
   buf.writeUInt32LE(0xABCD5432, 0x20);     // esp_app_desc_t magic
   buf.write(version, 0x20 + 16, 32, 'utf8');
   buf.write(project, 0x20 + 48, 32, 'utf8');
+  if (build) Buffer.from(build, 'hex').copy(buf, 0x20 + 144);   // app_elf_sha256: the 16 hex a probe's hello names
   return buf;
 }
 
@@ -800,18 +801,20 @@ function fakeEsptool(clock, rom, writes, answerGate) {
     async main() {
       if (rom.busy) throw Object.assign(new Error("Failed to execute 'open' on 'SerialPort': Failed to open serial port."), {name: 'NetworkError'});
       if (rom.unreachable) throw new Error('Failed to connect with the device');
+      writes.calls.push('main');
       this.transport.device.held = true;
       await sleep(100);
       return rom.chip;
     }
-    async eraseFlash() { writes.stray.push('eraseFlash'); }
-    async eraseRegion() { writes.stray.push('eraseRegion'); }
+    async eraseFlash() { writes.calls.push('eraseFlash'); writes.stray.push('eraseFlash'); }
+    async eraseRegion() { writes.calls.push('eraseRegion'); writes.stray.push('eraseRegion'); }
     async readFlashId() {
       const answer = tries => clock.setTimeout(() => { if (!answerGate() && tries < 20) answer(tries + 1); }, 50);
       if (!rom.manualGate) answer(0);
       return rom.flashId;
     }
     async writeFlash(options) {
+      writes.calls.push('writeFlash');
       writes.push({addresses: options.fileArray.map(file => file.address), eraseAll: options.eraseAll,
                    files: new Map(options.fileArray.map(file => [file.address, file.data]))});
       for (const step of rom.script ? rom.script(options.fileArray) : []) {
@@ -941,7 +944,7 @@ function loadPage(opts = {}) {
   const boards = opts.boards === null ? null : fakeBoards(opts.boards, clock);
   const {URLs, Blob, fetch, pageConsole, blobs, consoleLines, requests, boardRequests, parts} = pageIO(files, opts.service, boards, opts.missingParts, (opts.rom || {}).partBytes === undefined ? null : opts.rom.partBytes, opts.partReply);
   // The flash the ROM loader reads (WEB-39): 16 MB by its ID unless a scenario says otherwise.
-  const rom = Object.assign({chip: 'ESP32-S3', flashId: 0x1840ef}, opts.rom || {}), writes = Object.assign([], {stray: []});   // stray: an erase that did not come with a write
+  const rom = Object.assign({chip: 'ESP32-S3', flashId: 0x1840ef}, opts.rom || {}), writes = Object.assign([], {stray: [], calls: []});   // stray: an erase that did not come with a write
   if (opts.rom !== null) win.esptool = fakeEsptool(clock, rom, writes, () => {
     const use = document.getElementById('flashUse');
     if (use && !use.disabled) use.click();
