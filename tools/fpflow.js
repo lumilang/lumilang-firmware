@@ -1,3 +1,4 @@
+// @req WEB-24
 // @req WEB-25
 // @req WEB-26
 // @req WEB-28
@@ -23,7 +24,7 @@ function makeFingerprint(env) {
   const F = {active: false, raw: null, want: null, tried: [],
              choice: null, imp: null, session: null, identify: null, t: {}, svcSaid: false, digits: null, proof: null,
              outcome: null, lib: null, rom: {}, gate: null, hello: null, entry: null, legacy: false, noProbe: false,
-             confirm: null, posted: new Set(), attempt: null};
+             confirm: null, posted: new Set(), attempt: null, passedLine: null};
   const Q = makeFpQueue({idb: env.idb, rand: env.rand});
   const HEX16 = new RegExp('^[0-9a-f]{16}$');
   // A MAC is identity (the fingerprint never tracks): the probe's `board` and the panel's lines print one, so the log loses it.
@@ -296,7 +297,7 @@ function makeFingerprint(env) {
     if (!lr.ok) env.log('[board library refused: ' + lr.errors.slice(0, 3).join(', ') + ']');
     // A restart is a new run: the old session is abandoned (still in the browser's list, so its record can be deleted), its steps dropped.
     env.clearTimeout(loop.timer); Object.assign(loop, {pending: [], lines: [], step: null, current: null, reply: null, failures: 0, seen: [], consent: {}, installed: null, probeGone: false});
-    Object.assign(F, {active: true, raw: null, tried: [], sectionMissing: false, session: null, starting: null, entry: null, outcome: null, attempt: null});
+    Object.assign(F, {active: true, raw: null, tried: [], sectionMissing: false, session: null, starting: null, entry: null, outcome: null, attempt: null, passedLine: null});
     F.t.detect0 = now();
     $('fpBox').hidden = false;
     askHello();
@@ -381,6 +382,7 @@ function makeFingerprint(env) {
   }
   // A probe line during a step: its question opens, its record or an `err` ends the console line in flight.
   function stepLine(step, line) {
+    if (step.after) step.seen.push(line);
     if (line.t === 'ask' && Number.isInteger(line.seq) && Array.isArray(line.opts)) { step.asking = line; renderStep(); return; }
     const command = step.commands[step.at] || '';
     const verb = command.startsWith('lamp map') ? 'lamp map' : command.split(' ')[0];
@@ -436,7 +438,7 @@ function makeFingerprint(env) {
     env.waiting(true);   // the silent stop: the person decides now, and the page says so
     $('fpBox').innerHTML = '<div id="fpLoop" class="notice" data-board="' + esc(candidate.board) + '">' + heading(candidate, reply) + offerHtml(passed, probeStep, step, tx, esc) + '</div>' + more();
     wireMore();
-    if (passed) $('fpUse').onclick = () => { const line = String(step.line || candidate.line); loop.installed = {line}; use(candidate.board, 'accepted', line); };
+    if (passed) $('fpUse').onclick = () => { const line = String(step.line || candidate.line); loop.installed = {line}; F.passedLine = {board: candidate.board, line}; use(candidate.board, 'accepted', line); };
     $('fpNo').onclick = () => { attempt('cancelled', 'user', [], candidate.line); nextCandidate(); };
   }
 
@@ -453,7 +455,7 @@ function makeFingerprint(env) {
 
   // A probe step: its console lines one at a time, each until its record, an `err`, or its hold and half a minute more.
   function runStep(step) {
-    loop.step = {kind: step.kind, commands: step.commands.map(String), at: 0, question: step.question || null, why: step.why || '', asking: null};
+    loop.step = {kind: step.kind, commands: step.commands.map(String), at: 0, question: step.question || null, why: step.why || '', asking: null, after: step.after || null, head: step.head, seen: []};
     sendNext();
   }
   function sendNext() {
@@ -461,6 +463,7 @@ function makeFingerprint(env) {
     env.clearTimeout(loop.timer);
     if (step.at >= step.commands.length) {
       loop.step = null;
+      if (step.after) { step.after(step.seen); return; }
       loop.lines.push({t: 'sent', kind: step.kind, commands: step.commands});
       nextCandidate();
       return;
@@ -474,12 +477,12 @@ function makeFingerprint(env) {
   function renderStep() {
     const step = loop.step, asked = step.asking, mine = step.question && asked && step.question.id === asked.id && Array.isArray(step.question.options);
     const question = mine ? step.question : asked && {text: asked.q, options: asked.opts.map(option => ({value: option.v, label: option.l}))};
-    const asking = !!asked && !!question;
-    $('fpBox').innerHTML = '<div id="fpLoop" class="notice"' + (loop.current ? ' data-board="' + esc(loop.current.board) + '">' + heading(loop.current, loop.reply)
-      : '>' + replyNotes(loop.reply, nameOf, tx)) +
-      '<p class="fpwait">' + tx('loop.step.' + step.kind) + ' ' + esc(step.why) + ' ' + tx('loop.step.at', {at: Math.min(step.at + 1, step.commands.length), n: step.commands.length}) + '</p>' +
-      (asking ? questionHtml(question, step.unsure, tx, esc, answerTag(asked).length) : '') + '</div>' + more();
-    wireMore();
+    const asking = !!asked && !!question, own = !!step.after;
+    $('fpBox').innerHTML = '<div id="fpLoop" class="notice"' + (own ? '>' + step.head + '<p class="fpwait">' + tx('loop.step.' + step.kind) + '</p>'
+      : (loop.current ? ' data-board="' + esc(loop.current.board) + '">' + heading(loop.current, loop.reply) : '>' + replyNotes(loop.reply, nameOf, tx)) +
+      '<p class="fpwait">' + tx('loop.step.' + step.kind) + ' ' + esc(step.why) + ' ' + tx('loop.step.at', {at: Math.min(step.at + 1, step.commands.length), n: step.commands.length}) + '</p>') +
+      (asking ? questionHtml(question, step.unsure, tx, esc, answerTag(asked).length) : '') + '</div>' + (own ? '' : more());
+    if (!own) wireMore();
     env.waiting(asking && !step.unsure);
     if (!asking) return;
     question.options.forEach((option, index) => { $('fpAnswer' + index).onclick = () => env.send(answerTag(asked) + option.value); });
@@ -834,6 +837,111 @@ function makeFingerprint(env) {
     const r = await call('POST', '/v1/identify/' + encodeURIComponent(F.session.id) + '/contribution', form, F.session.key);
     $('fpContribute').innerHTML = '<p class="after" style="display:block">' + tx(r ? 'contrib.sent' : 'contrib.failed') + '</p>';
   }
+  // --- a chosen board's install starts with the probe (DEC-136, WEB-24) -------------------------------------------
+  // The page writes the first-flash layout, the probe tests the board's setup line on the glass with the owner's answers, and only a passed
+  // test lets `boot panel` run. A flag flip the service's rule table names may repair a failed picture; a pin is never changed here.
+  const trial = {job: null};
+  const stopTest = () => { env.testing(false); env.waiting(false); trial.job = null; };
+  const testCard = (id, body) => { env.waiting(true); $('fpBox').innerHTML = '<div id="' + id + '" class="notice">' + body + '</div>'; };
+  const testButtons = handlers => { for (const [key, action] of Object.entries(handlers)) $(key).onclick = action; };
+  const testHead = job => '<strong>' + tx('test.head') + '</strong><p>' + esc(job.name) + '</p>';
+  const stopButton = () => '<button class="link" id="testStop">' + tx('test.stop') + '</button>';
+  const stopped = () => { stopTest(); $('fpBox').innerHTML = '<p class="hint">' + tx('test.stopped') + '</p>'; };
+
+  async function testBoard(job) {
+    Object.assign(loop, {pending: [], lines: [], step: null, current: null, reply: {}, consent: {}});
+    trial.job = Object.assign({repairs: 0, original: job.line}, job);
+    env.testing(true);
+    askHello();
+    const hello = await F.gate;
+    if (!trial.job) return;
+    if (!hello || hello.fwk !== 'probe') { testFailed('test.nohello'); return; }
+    testConsent();
+  }
+
+  // Every drive asks first (DEC-134): the card names the pins the map drives and has no timer.
+  function testConsent(changed) {
+    const job = trial.job, pins = drivenPins(job.plan.lines);
+    testCard('fpTest', testHead(job) + (changed ? '<p>' + tx('repair.try', {settings: esc(changed)}) + '</p>' : '') +
+      '<p>' + tx(pins.length ? 'consent.drive' : 'consent.drive.some', {pins: pins.join(', ')}) + '</p><p><button class="btn ghost" id="testTry">' + tx('consent.try') + '</button> ' + stopButton() + '</p>');
+    $('testStop').focus();
+    testButtons({testTry: testDrive, testStop: stopped});
+  }
+
+  function testDrive() {
+    const job = trial.job;
+    env.waiting(false);
+    runStep({kind: 'draw', commands: job.plan.lines.concat(PICTURES.map(picture => 'draw ' + picture + ' hold=' + PICTURE_HOLD_MS)), head: testHead(job), after: seen => testRead(seen)});
+  }
+
+  // Each picture's answer is a pass, a fault a flag can mend, or a failure no flag mends (no picture, noise, a missing square).
+  function testRead(seen) {
+    const job = trial.job, map = seen.filter(line => line.t === 'lamp_map').pop(), drawn = PICTURES.map(picture => seen.find(line => line.t === 'draw' && line.pattern === picture));
+    if (!map || map.ready !== true || drawn.some(line => !line || line.drawn !== true)) { testFailed('test.nodraw'); return; }
+    const faults = drawn.map(line => (PICTURE_FAULTS[line.pattern] || {})[line.answer]);
+    if (faults.some(fault => !fault)) { testFailed('test.fail'); return; }
+    const kinds = [...new Set(faults.flat())];
+    if (!kinds.length) { job.repaired ? testKeep() : testPassed(); return; }
+    if (job.repairs) { testFailed('repair.still'); return; }
+    testRepair(kinds);
+  }
+
+  function testPassed() {
+    const job = trial.job;
+    F.passedLine = {board: job.board, line: job.line};
+    stopTest();
+    $('fpBox').innerHTML = '<div id="fpTestPassed" class="notice good"><strong>' + tx(job.combined ? 'test.passed' : 'test.passed.second') + '</strong></div>';
+    env.passedTest(job);
+  }
+
+  function testFailed(key) {
+    const job = trial.job;
+    env.testing(false);
+    testCard('fpTestFailed', '<strong>' + tx('test.failed') + '</strong><p>' + tx(key) + '</p><p class="hint">' + tx('test.failed.end') + '</p><p><button class="btn" id="testAgain">' +
+      tx('test.again') + '</button> <button class="mini" id="testPicker">' + tx('not.picker') + '</button> ' + stopButton() + '</p>');
+    testButtons({testAgain: () => { job.line = job.original; job.repairs = 0; job.repaired = false; job.plan = {lines: mapLines(job.original)}; env.testing(true); testConsent(); },
+                 testPicker: () => { stopTest(); env.showPicker(); }, testStop: stopped});
+  }
+
+  // The service's rule table names the flags to flip for what the owner saw; asking sends the board and the answers, so the owner is asked first (WEB-26).
+  function testRepair(kinds) {
+    const job = trial.job, ask = () => testAsk(kinds);
+    if (!env.api) { testFailed('repair.none'); return; }
+    if (F.session) { ask(); return; }
+    testCard('fpRepairAsk', testHead(job) + '<p>' + tx('repair.ask') + '</p><p><button class="btn" id="repairYes">' + tx('repair.yes') + '</button> ' + stopButton() + '</p>');
+    testButtons({repairYes: ask, testStop: stopped});
+  }
+  async function testAsk(kinds) {
+    const job = trial.job;
+    $('fpBox').innerHTML = '<p class="fpwait">' + tx('loop.asking') + '</p>';
+    env.waiting(false);
+    const reply = (await testSession(job)) ? await call('POST', '/v1/setups/' + encodeURIComponent(F.session.id) + '/candidates', compact({
+      client: compact(payloadClient()), share: !env.shareOff(), attempts: [{line: job.line, verdict: 'reverted',
+        observations: kinds.map(kind => ({kind, value: kind === 'image.rotated' ? 180 : true, origin: 'user'}))}]}), F.session.key, true) : null;
+    const candidate = reply && !reply.rejected && (reply.candidates || [])[0], repaired = candidate && candidate.source === 'heuristic' ? flagRepair(job.line, candidate.line) : null;
+    if (!repaired) { testFailed(reply ? 'repair.none' : 'repair.down'); return; }
+    Object.assign(job, {line: repaired.line, repairs: 1, changed: repaired.changed, repaired: true});
+    job.plan = Object.assign({}, job.plan, {lines: mapLines(repaired.line)});
+    testConsent(repaired.changed);
+  }
+  const payloadClient = () => ({kind: 'page', version: env.page});
+  // A session for the chosen board alone: no fingerprint, so nothing of the board's measurements leaves the browser.
+  async function testSession(job) {
+    if (F.session) return true;
+    const answer = await call('POST', '/v1/setups', {client: payloadClient(), share: !env.shareOff(), claimed_board: job.board}, null, true);
+    if (!answer || answer.rejected || !answer.session || !answer.session.id) return false;
+    write(SESSIONS_KEY, sessions().concat([compact({id: answer.session.id, key: answer.session.key, token: answer.session.delete_token, at: new Date().toISOString()})]));
+    F.identify = {at: new Date().toISOString()};
+    F.session = {id: answer.session.id, key: answer.session.key};
+    $('fpDelete').hidden = false;
+    return true;
+  }
+  function testKeep() {
+    const job = trial.job;
+    testCard('fpTestKeep', testHead(job) + '<p><strong>' + tx('repair.keep', {settings: esc(job.changed)}) + '</strong></p><p><button class="btn" id="testKeep">' +
+      tx('repair.keep.yes') + '</button> <button class="btn ghost" id="testNot">' + tx('repair.keep.no') + '</button></p>');
+    testButtons({testKeep: testPassed, testNot: () => testFailed('repair.declined')});
+  }
 
   // --- start ---------------------------------------------------------------------------------------------------
   // Identify is offered only once the service answers GET /v1/health; until then, or if it does not, Pick and
@@ -861,7 +969,7 @@ function makeFingerprint(env) {
     if (sessions().some(s => s.del)) deleteRecords(true).then(m => m && env.log('[identify records: ' + m.trim() + ']'));
   }
 
-  return {say: t, probeCard: answer => probeCardHtml(answer, env.probeCurrent || [], t, tx), init, begin, onRecord, onRaw, onLine: line => { G.line(line); loopLine(line); }, onHello, unsupported, picked, setupDone, proofUnsupported, onConfirm, onScreen};
+  return {say: t, probeCard: answer => probeCardHtml(answer, env.probeCurrent || [], t, tx), testPlan, testBoard, passed: (board, line) => !!F.passedLine && F.passedLine.board === board && F.passedLine.line === line, init, begin, onRecord, onRaw, onLine: line => { G.line(line); loopLine(line); }, onHello, unsupported, picked, setupDone, proofUnsupported, onConfirm, onScreen};
 }
 
 // The consent card: the board, the pins its step would drive, the service's evidence and a warning when only pin states back it. It has no timer.
@@ -879,6 +987,54 @@ function showConsent($, environment, tx, shown, handlers) {
   $('fpNotThis').onclick = handlers.no;
   $('fpSkip').onclick = handlers.skip;
   $('fpNotThis').focus();
+}
+
+// --- the probe-first install's pure parts ----------------------------------------------------------------------
+// The pictures the probe draws for a chosen board, and what an answer to each means: a list of the faults a flag mends, [] for a pass;
+// an answer not listed (noise, nothing, no square) is no flag's to mend.
+const PICTURES = ['bars', 'corner'], PICTURE_HOLD_MS = 60000;
+const PICTURE_FAULTS = {
+  bars: {rgbw: [], bgrw: ['colour.swapped'], inverted: ['colour.inverted'], inverted_bgr: ['colour.inverted', 'colour.swapped']},
+  corner: {tl: [], tr: ['image.mirrored_x'], bl: ['image.mirrored_y'], br: ['image.rotated']},
+};
+const MAP_KEYS = ['ctrl', 'bus', 'w', 'h', 'dw', 'sig', 'data', 'ispi', 'rgb', 'invert', 'bl_low', 'swap_xy', 'mirror_x', 'mirror_y', 'pwr', 'bgr', 'swap_bytes', 'gap'];
+const MAP_BUSES = ['spi', 'i80', 'rgb'], REPAIR_FLAGS = ['invert', 'bgr', 'swap_xy', 'mirror_x', 'mirror_y', 'swap_bytes'];
+const SPACES = new RegExp('\\s+'), MAP_ID = new RegExp('^[A-Za-z0-9_.-]{1,39}$'), EPAPER = new RegExp('^(SSD168|UC81)');
+const lineFields = line => Object.fromEntries(String(line || '').split(SPACES).filter(word => word.includes('=') && !word.startsWith('mac=')).map(word => [word.slice(0, word.indexOf('=')), word.slice(word.indexOf('=') + 1)]));
+// The console lines that stage a setup line on the probe (`lamp map`, 95 bytes at most each), `lamp map clear` first; null when a word does not fit.
+function mapLines(line) {
+  const fields = lineFields(line), words = ['id=' + (MAP_ID.test(fields.id || '') ? fields.id : 'chosen')].concat(MAP_KEYS.filter(key => key in fields).map(key => key + '=' + fields[key]));
+  const lines = ['lamp map clear'];
+  let current = 'lamp map';
+  for (const word of words) {
+    if (('lamp map ' + word).length > QUESTION_LINE_MAX) return null;
+    if ((current + ' ' + word).length > QUESTION_LINE_MAX) { lines.push(current); current = 'lamp map'; }
+    current += ' ' + word;
+  }
+  return lines.concat(current);
+}
+// What the probe can test of a chosen board, or why not: {lines} or {why}. The probe drives spi, i80 and rgb displays through `lamp map`; a DSI or QSPI
+// panel, an e-paper (one picture, no touch), an I/O expander on the way, no setup line, or no probe build for the chip is checked on the panel after install.
+function testPlan(chip, line, probeChips) {
+  const fields = lineFields(line);
+  if (!line) return {why: 'line'};
+  if (chip === 'ESP32-P4' || !(probeChips || []).includes(chip)) return {why: 'chip'};
+  if (!MAP_BUSES.includes(fields.bus)) return {why: 'bus'};
+  if ('exp' in fields) return {why: 'expander'};
+  if (EPAPER.test(fields.ctrl || '')) return {why: 'epaper'};
+  const lines = mapLines(line);
+  return lines ? {lines} : {why: 'long'};
+}
+// The service's repaired line judged: only flags of the chosen line differ, and those are flipped on the chosen line itself, so no pin or word
+// the service's normal form dropped is lost. {line, changed} or null.
+function flagRepair(original, offered) {
+  const mine = lineFields(original), theirs = lineFields(offered);
+  if (MAP_KEYS.some(key => !REPAIR_FLAGS.includes(key) && key !== 'bl_low' && (mine[key] || '') !== (theirs[key] || ''))) return null;
+  const flips = REPAIR_FLAGS.filter(key => (theirs[key] || '0') !== (mine[key] || '0'));
+  if (!flips.length) return null;
+  const words = String(original).split(SPACES).filter(Boolean).map(word => (flips.includes(word.split('=')[0]) ? word.split('=')[0] + '=' + theirs[word.split('=')[0]] : word));
+  for (const key of flips) if (!(key in mine)) words.push(key + '=' + theirs[key]);
+  return {line: words.join(' '), changed: flips.map(key => key + '=' + theirs[key]).join(', ')};
 }
 // A console line the probe printed, as the service takes it: parsed, a MAC dropped at any depth; null for anything else or credential-like.
 function probeLineOf(raw) {
@@ -902,13 +1058,13 @@ const PROBE_STEPS = ['scan', 'rail', 'lamp', 'draw'], NOT_FOUND = ['none', 'not_
 // Only i2cscan measures without driving: every other verb holds or pulses pins the candidate's map names.
 const drivesPins = step => step.commands.some(command => String(command).split(' ')[0] !== 'i2cscan');
 const needsConsent = (loop, candidate, step) => drivesPins(step) && !(candidate && loop.consent[candidate.board] === 'yes');
-const PIN_KEYS = ['sig', 'pairs', 'sda', 'scl', 'rst', 'int', 'cs', 'sck', 'mosi', 'miso', 'pin', 'control'];
+const PIN_KEYS = ['sig', 'data', 'ispi', 'pairs', 'sda', 'scl', 'rst', 'int', 'cs', 'sck', 'mosi', 'miso', 'pin', 'control'];
 // The pins a step's lines name, as numbers, sorted: `sig=` and the pin keys list them, `pins=` pairs each with a level.
 function drivenPins(commands) {
   const pins = new Set();
   for (const command of commands) for (const word of command.split(' ').slice(1)) {
     const [key, value = ''] = word.split('=');
-    if (key === 'pins') value.split(',').forEach(entry => pins.add(entry.split(':')[0]));
+    if (key === 'pins' || key === 'pwr') value.split(',').forEach(entry => pins.add(entry.split(':')[0]));
     else if (PIN_KEYS.includes(key)) value.split(/[,/]/).forEach(pin => pins.add(pin));
   }
   return [...pins].filter(pin => /^\d+$/.test(pin)).map(Number).sort((first, second) => first - second);
@@ -1041,8 +1197,11 @@ function measuredFlash(chip, flashId, efuseCode) {
   return {mb: jedec && efuse ? Math.min(jedec, efuse) : jedec || efuse, jedec, efuse, disagree: !!(jedec && efuse && jedec !== efuse)};
 }
 
-function firstFlashBuild(builds, chip, mb) {
-  return (builds || []).filter(build => build.chipFamily === chip && build.flash <= mb).sort((smaller, larger) => larger.flash - smaller.flash)[0] || null;
+// The published directory a build's panel parts live in, which names its image class (panel-esp32s3-4mb-quad).
+const panelDirectory = build => ((build.parts || []).map(part => part.path.split('/')).find(path => path[1] && path[1].startsWith('panel-')) || [])[1] || null;
+function firstFlashBuild(builds, chip, mb, directory) {
+  return (builds || []).filter(build => build.chipFamily === chip && build.flash <= mb && (!directory || panelDirectory(build) === directory))
+    .sort((smaller, larger) => larger.flash - smaller.flash)[0] || null;
 }
 
 // The S3's eFuse names the PSRAM in its package (esptool getPsramCap): 8 MB is octal, 2 MB quad; 0 says nothing.
@@ -1197,10 +1356,22 @@ async function romFlash(flasher, choose) {
   }
 }
 
+// `flasher.board` ({classes, builds}, a chosen board's manifest) makes the panel beside the probe that board's own image class, and `want` its chip.
+// A chosen board: its own panel image beside the probe, or the refusal that stops before anything is erased (no image that fits; a second write that could not carry NVS).
+function boardFirst(flasher, chip, flash, psram, combinedFor) {
+  const own = boardBuild(flasher.board.classes || flasher.board.builds, chip, flash.mb, psram, (flasher.board.builds || [])[0]);
+  if (!own) return {build: null};
+  const combined = combinedFor(panelDirectory(own));
+  if (!combined && (!own.nvs || own.nvs.refused)) return {build: null, why: (own.nvs && own.nvs.refused) || NO_NVS_WHY};
+  return {combined};
+}
 async function firstFlash(flasher) {
-  return romFlash(flasher, (chip, flash) => {
-    const combined = flash.mb ? firstFlashBuild(flasher.manifests.first.builds, chip, flash.mb) : null;
-    return {build: combined || (flasher.manifests.probe.builds || []).find(candidate => candidate.chipFamily === chip) || null, combined: !!combined};
+  return romFlash(flasher, (chip, flash, psram) => {
+    if (flasher.want && chip !== flasher.want) return {build: null, wrong: true};
+    const combinedFor = directory => (flash.mb ? firstFlashBuild(flasher.manifests.first.builds, chip, flash.mb, directory) : null);
+    const picked = flasher.board && flash.mb ? boardFirst(flasher, chip, flash, psram, combinedFor) : {combined: combinedFor(undefined)};
+    if (!('combined' in picked)) return picked;
+    return {build: picked.combined || (flasher.manifests.probe.builds || []).find(candidate => candidate.chipFamily === chip) || null, combined: !!picked.combined};
   });
 }
 
@@ -1212,6 +1383,7 @@ function boardBuild(classes, chip, mb, psram, stated) {
     (!wanted.length || !modes(build).length || wanted.some(mode => modes(build).includes(mode))));
   return fits.sort((smaller, larger) => larger.flashMb - smaller.flashMb || !!smaller.class - !!larger.class)[0] || null;
 }
+const NO_NVS_WHY = 'This build is published as one merged image, with no partition table to place NVS by.';
 async function boardFlash(flasher) {
   return romFlash(flasher, (chip, flash, psram) => {
     if (flasher.want && chip !== flasher.want) return {build: null, wrong: true};
@@ -1219,9 +1391,7 @@ async function boardFlash(flasher) {
       : (flasher.builds || []).find(candidate => candidate.chipFamily === chip) || null;
     if (!build) return {build};
     if (!flasher.nvs) return {build, update: true};
-    if (!build.nvs || build.nvs.refused) {
-      return {build: null, why: (build.nvs && build.nvs.refused) || 'This build is published as one merged image, with no partition table to place NVS by.'};
-    }
+    if (!build.nvs || build.nvs.refused) return {build: null, why: (build.nvs && build.nvs.refused) || NO_NVS_WHY};
     return {build, extra: [{data: flasher.nvs(build), address: build.nvs.offset}]};
   });
 }

@@ -64,7 +64,7 @@ module.exports = async function updateScenarios({check, scenario}) {
   });
 
   await scenario('Install is the write that erases: the whole chip, then the parts and the new NVS, and its button says so', async function install() {
-    const {page, written} = await update([{name: 'panel-esp32s3'}, 'probe-esp32s3.bin', 'panel-ota-esp32s3.bin'], 'new');
+    const {page, written} = await update([{name: 'panel-esp32s3'}, 'panel-ota-esp32s3.bin'], 'new');   // no probe build: nothing tests the board first
     check(written && written.eraseAll === true && written.addresses.includes(0x9000), 'erased, and NVS written: ' + (written && written.eraseAll));
     check(/Replaces everything on the board, including its settings/.test(page.$('installHint').textContent) &&
           /Keeps the board’s settings/.test(page.$('updateHint').textContent), 'each button says what it does to the settings');

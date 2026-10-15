@@ -73,7 +73,7 @@ module.exports = async function gateScenarios({check, scenario, PARTS}) {
   });
 
   await scenario('Install on this board asks, and says everything is erased and the page’s settings are written', async function install() {
-    const page = await connectedForBoard(true, {chip: 'ESP32-S3', flashId: FLASH_ID[8]}, PARTS);
+    const page = await connectedForBoard(true, {chip: 'ESP32-S3', flashId: FLASH_ID[8]}, PARTS.filter(build => build !== 'probe-esp32s3.bin'));   // no probe build: the old install
     check(page.writes.length === 0 && page.writes.stray.length === 0, 'nothing before the answer');
     check(/ESP32-S3, 8 MB of flash/.test(asked(page)) && /Everything on the board is erased, including its saved settings/.test(asked(page)), asked(page));
     page.$('flashUse').click();
