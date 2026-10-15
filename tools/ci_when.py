@@ -1,12 +1,14 @@
 #!/usr/bin/env python3
 """ci_when - run a command only when the pull request changed a path it reads, or its own step. @req CI-12
 
-    python3 tools/ci_when.py [--base SHA] [--step JOB/NAME] PATH... -- COMMAND...
+    python3 tools/ci_when.py [--base SHA] [--step JOB/NAME [--traced]] PATH... -- COMMAND...
 
 PATH is a prefix. $CI_BASE_SHA is the base when --base is absent; with neither (a push, a lab), an
 unreadable diff, a changed PATH, or an edit of the build.yml step JOB/NAME (a `parallel:` member too),
 COMMAND runs and its exit status is this one's. Otherwise it prints that it did not run, and why, and
 exits 0. A build.yml edit that leaves no step JOB/NAME exits 2: a renamed step would hide its own edits.
+--traced takes the step's reads from tools/localgate_scope.py, where they were traced, instead of PATH;
+a step it has none for exits 2.
 """
 import argparse
 import os
@@ -38,11 +40,24 @@ def step_edited(base, step):
     return now != (step_named(shown[0].stdout, job, name) if shown[0].returncode == 0 else None)
 
 
-def skip_reason(base, paths, step):
+def untraced(step, changed):
+    """The localgate_scope group whose traced reads this diff leaves alone, or None when it touches them."""
+    import localgate_scope
+    job, _, name = step.partition("/")
+    if (job, name) not in localgate_scope.STEPS:
+        print(f"ci_when: tools/localgate_scope.py traced no reads for {step}", file=sys.stderr)
+        raise SystemExit(2)
+    return localgate_scope.unaffected(job, name, changed)
+
+
+def skip_reason(base, paths, step, traced=False):
     """Why COMMAND need not run, or "" when it must; exits 2 on a --step build.yml no longer has."""
     diff = subprocess.run(["git", "diff", "--name-only", base, "HEAD"], capture_output=True, text=True)
     changed = diff.stdout.split()
     if diff.returncode != 0 or any(path.startswith(tuple(paths)) for path in changed):
+        return ""
+    group = untraced(step, changed) if traced else None
+    if traced and group is None:
         return ""
     if step and WORKFLOW in changed:
         edited = step_edited(base, step)
@@ -51,7 +66,8 @@ def skip_reason(base, paths, step):
             raise SystemExit(2)
         if edited:
             return ""
-    return f"this change touches nothing under {' '.join(paths)}" + (f" and leaves the step {step} as it was" if step else "")
+    reads = f"nothing {group} reads (traced in tools/localgate_scope.py)" if traced else f"nothing under {' '.join(paths)}"
+    return f"this change touches {reads}" + (f" and leaves the step {step} as it was" if step else "")
 
 
 def main():
@@ -63,13 +79,14 @@ def main():
     ap = argparse.ArgumentParser(add_help=False)
     ap.add_argument("--base", default=os.environ.get("CI_BASE_SHA", ""))
     ap.add_argument("--step", default="")
-    ap.add_argument("paths", nargs="+")
+    ap.add_argument("--traced", action="store_true")
+    ap.add_argument("paths", nargs="*")
     a = ap.parse_args(argv[:cut])
     cmd = argv[cut + 1:]
-    if not cmd:
-        print("ci_when: no command after --", file=sys.stderr)
+    if not cmd or not (a.paths or a.traced) or (a.traced and not a.step):
+        print("ci_when: name a PATH, or --traced with --step, and a command after --", file=sys.stderr)
         return 2
-    reason = skip_reason(a.base, a.paths, a.step) if a.base else ""
+    reason = skip_reason(a.base, a.paths, a.step, a.traced) if a.base else ""
     if reason:
         print(f"skipped: {reason}; main runs it ({' '.join(cmd)[:80]})")
         return 0

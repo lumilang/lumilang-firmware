@@ -49,6 +49,9 @@ DECLARED = {
                           ".github/workflows/*.yml", "k8s/esp32-lab/idf-image.yml"),
     # A hint in an error message names idfcheck; the suite never runs it.
     "panel/test/lvglcmp/suite.py": (),
+    # A step's gate: the workflow, and the reads localgate_scope traced (patterns, which it opens nothing for).
+    "tools/ci_when.py": (".github/workflows/build.yml", "tools/localgate_scope.py"),
+    "tools/localgate_scope.py": (),
     # The firmware inventory's data (LIC-2): no build opens it; the k8s files it names are depinventory's.
     "panel/dependencies.yml": (),
     # Its long strings are the pages it writes; these are the files it opens.
@@ -70,6 +73,8 @@ ONLY_READ_BY = {
     ".github/ci-requirements.txt": ("panel", "os-e2e"),
     # lumilang/test_ha_look.py opens its compiled-screen fixtures; other jobs' lumilang/ scan only sees the name.
     "lumilang-ha": ("lvglcmp", "os-e2e"),
+    # ci_when imports it for --traced, which only logic and validate pass.
+    "tools/localgate_scope.py": (),
 }
 
 # A bare file name that a toolchain or a build directory resolves, not the repo copy.
@@ -234,16 +239,16 @@ def load_jobs(repo):
 
 
 def entries(repo, job):
-    ent, texts = set(), [json.dumps(job.get("env", {}))]
-    for s in job["steps"]:
-        texts += [_no_comments(str(s.get(k, ""))) for k in ("run", "uses")]
-        texts += [json.dumps(s.get(k, {})) for k in ("with", "env")]
-        u = s.get("uses", "")
-        if u.startswith("./"):
-            ent |= {f for f in repo.files if f.startswith(u[2:] + "/")}
+    found, texts = set(), [json.dumps(job.get("env", {}))]
+    for step in (member for top in job["steps"] for member in top.get("parallel", [top])):
+        texts += [_no_comments(str(step.get(key, ""))) for key in ("run", "uses")]
+        texts += [json.dumps(step.get(key, {})) for key in ("with", "env")]
+        uses = step.get("uses", "")
+        if uses.startswith("./"):
+            found |= {path for path in repo.files if path.startswith(uses[2:] + "/")}
     for t in TOK.findall("\n".join(texts)):
-        ent |= repo.resolve(t)
-    return ent
+        found |= repo.resolve(t)
+    return found
 
 
 def is_prose(f):

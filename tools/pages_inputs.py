@@ -29,9 +29,9 @@ def find(sha, get=api):
     if not sha:
         return None
     runs = get(f"/repos/{slug()}/actions/workflows/build.yml/runs?head_sha={sha}&branch=main&per_page=20")["workflow_runs"]
-    for run in sorted(runs, key=lambda r: r["created_at"], reverse=True):
+    for run in sorted(runs, key=lambda listed: listed["created_at"], reverse=True):
         kept = get(f"/repos/{slug()}/actions/runs/{run['id']}/artifacts?name={NAME}")["artifacts"]
-        if any(not a.get("expired") for a in kept):
+        if any(not artifact.get("expired") for artifact in kept):
             return run["id"]
     return None
 
@@ -41,8 +41,8 @@ def fill(previous, current, prefixes):
     a job that ran, or one no job makes any more, is never taken."""
     previous, current = Path(previous), Path(current)
     current.mkdir(parents=True, exist_ok=True)
-    have = {p.name for p in current.iterdir()}
-    take = {p.name for p in previous.iterdir() if p.is_dir() and p.name.startswith(tuple(prefixes))} - have \
+    have = {path.name for path in current.iterdir()}
+    take = {path.name for path in previous.iterdir() if path.is_dir() and path.name.startswith(tuple(prefixes))} - have \
         if previous.is_dir() and prefixes else set()
     take |= {name for name, leader in FOLLOWS.items() if leader in take and (previous / name).is_dir()}
     moved = []
@@ -59,20 +59,20 @@ def selftest():
     def check(label, ok):
         print(("ok   " if ok else "FAIL ") + label)
         bad.extend([] if ok else [label])
-    with tempfile.TemporaryDirectory() as d:
-        prev, cur = Path(d, "prev"), Path(d, "cur")
-        for side, names in ((prev, ("panel-esp32s3", "virtual-panel", "websim", "probe-esp32")), (cur, ("websim", "virtual-panel"))):
+    with tempfile.TemporaryDirectory() as scratch:
+        published, current = Path(scratch, "prev"), Path(scratch, "cur")
+        for side, names in ((published, ("panel-esp32s3", "virtual-panel", "websim", "probe-esp32")), (current, ("websim", "virtual-panel"))):
             for name in names:
                 (side / name).mkdir(parents=True)
                 (side / name / "from").write_text(side.name)
-        moved = dict(fill(prev, cur, ["panel-", "probe-", "virtual-panel"]))
-        check("what this run did not build comes from the published run", (cur / "probe-esp32" / "from").read_text() == "prev")
-        check("what this run built stays its own", (cur / "websim" / "from").read_text() == "cur")
-        check("the virtual panel follows the panel image it names", (cur / "virtual-panel" / "from").read_text() == "prev"
+        moved = dict(fill(published, current, ["panel-", "probe-", "virtual-panel"]))
+        check("what this run did not build comes from the published run", (current / "probe-esp32" / "from").read_text() == "prev")
+        check("what this run built stays its own", (current / "websim" / "from").read_text() == "cur")
+        check("the virtual panel follows the panel image it names", (current / "virtual-panel" / "from").read_text() == "prev"
               and "virtual-panel" in moved)
-        check("nothing to reuse moves nothing", fill(Path(d, "none"), cur, ["panel-"]) == [])
-        (prev / "lumilangdocs").mkdir()
-        check("an artifact of a job that ran is not taken", fill(prev, cur, ["panel-"]) == [] and not (cur / "lumilangdocs").exists())
+        check("nothing to reuse moves nothing", fill(Path(scratch, "none"), current, ["panel-"]) == [])
+        (published / "lumilangdocs").mkdir()
+        check("an artifact of a job that ran is not taken", fill(published, current, ["panel-"]) == [] and not (current / "lumilangdocs").exists())
     runs = {"workflow_runs": [{"id": 1, "created_at": "2026-10-14T10:00:00Z"}, {"id": 2, "created_at": "2026-10-14T11:00:00Z"}]}
     arts = {1: [{"expired": False}], 2: [{"expired": True}]}
     get = lambda path: runs if "/runs?" in path else {"artifacts": arts[int(path.split("/runs/")[1].split("/")[0])]}  # noqa: E731
@@ -88,8 +88,8 @@ def main(argv):
     if argv[:1] == ["find"] and len(argv) == 2:
         try:
             run_id = find(argv[1])
-        except CannotAsk as e:
-            print(f"pages_inputs: GitHub not read, nothing reused: {e}", file=sys.stderr)
+        except CannotAsk as error:
+            print(f"pages_inputs: GitHub not read, nothing reused: {error}", file=sys.stderr)
             return 0
         print(f"run_id={run_id}" if run_id else "run_id=")
         return 0
