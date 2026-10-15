@@ -1170,8 +1170,15 @@ async function fpSession(o = {}) {
 }
 fpSession.service = fakeService;
 fpSession.forward = base => async (url, init) => {
-  const r = await fetch(base + url.slice(url.indexOf('/', 8)), init);
-  return {status: r.status, body: r.status === 204 ? null : await r.json().catch(() => null)};
+  for (let attempt = 0; ; attempt++) {
+    const r = await fetch(base + url.slice(url.indexOf('/', 8)), init);
+    // A shared API's rate limit is not its answer to the page: wait as long as it asks, three times at most.
+    if (r.status === 429 && attempt < 3) {
+      await new Promise(done => setTimeout(done, 1000 * Math.min(60, Number(r.headers.get('retry-after')) || 10 * (attempt + 1))));
+      continue;
+    }
+    return {status: r.status, body: r.status === 204 ? null : await r.json().catch(() => null)};
+  }
 };
 fpSession.oneGo = async o => {
   const P = await fpSession(Object.assign({page: {builds: [{name: 'panel-esp32s3'}, 'probe-esp32s3.bin', 'panel-ota-esp32s3.bin']}}, o));
