@@ -562,6 +562,11 @@ bool pl_panel_init_sendable(const char *controller)
     return controller && ci_contains(controller, "ST7701");
 }
 
+bool panel_init_unavailable(const char *controller)
+{
+    return controller && ci_contains(controller, "GC9503");
+}
+
 bool pl_panel_init_pins_usable(const signed char *init_spi)
 {
     if (!init_spi) {
@@ -672,6 +677,23 @@ static const char *lamp_name(char *out, size_t size, const char *value)
     return NULL;
 }
 
+/* A setup line may join controllers with '+'; the first is kept, and the cut is flagged. */
+static const char *lamp_controller(lamp_map_t *map, const char *value)
+{
+    size_t length = strcspn(value, "+");
+    for (size_t index = 0; value[index]; index++) {
+        if (!isalnum((unsigned char) value[index]) && !strchr("_-.+", value[index])) {
+            return "a name is letters, digits, _ - . and +";
+        }
+    }
+    if (length == 0) {
+        return "a name too long or empty";
+    }
+    snprintf(map->controller, sizeof map->controller, "%.*s", (int) length, value);
+    map->controller_cut = value[length] || length >= sizeof map->controller;
+    return NULL;
+}
+
 static const char *lamp_ignore(lamp_map_t *map, const char *key)
 {
     size_t used = strlen(map->ignored);
@@ -692,7 +714,6 @@ static const struct {
     int count, low, high;
 } LAMP_KEYS[] = {
     {"id", LAMP_NAME, offsetof(lamp_map_t, id), sizeof ((lamp_map_t *) 0)->id, 0, 0},
-    {"ctrl", LAMP_NAME, offsetof(lamp_map_t, controller), sizeof ((lamp_map_t *) 0)->controller, 0, 0},
     {"w", LAMP_NUMBER, offsetof(lamp_map_t, width), 1, 1, 2048},
     {"h", LAMP_NUMBER, offsetof(lamp_map_t, height), 1, 1, 2048},
     {"dw", LAMP_NUMBER, offsetof(lamp_map_t, data_width), 1, 0, 16},
@@ -738,6 +759,9 @@ static const char *lamp_stored(lamp_map_t *map, int row, const char *value)
 
 const char *lamp_map_word(lamp_map_t *map, const char *key, const char *value)
 {
+    if (!strcmp(key, "ctrl")) {
+        return lamp_controller(map, value);
+    }
     for (int row = 0; row < (int) (sizeof LAMP_KEYS / sizeof LAMP_KEYS[0]); row++) {
         if (!strcmp(key, LAMP_KEYS[row].key)) {
             return lamp_stored(map, row, value);
@@ -752,9 +776,17 @@ const char *lamp_map_word(lamp_map_t *map, const char *key, const char *value)
          : lamp_ignore(map, key);
 }
 
+const char *lamp_map_missing(const lamp_map_t *map)
+{
+    if (!map->controller[0] || (map->controller_cut && map->bus != PL_BUS_RGB)) {
+        return "ctrl";
+    }
+    return map->bus == PL_BUS_UNKNOWN ? "bus" : map->signals[0] < 0 ? "sig" : NULL;
+}
+
 bool lamp_map_ready(const lamp_map_t *map)
 {
-    return map->controller[0] && map->bus != PL_BUS_UNKNOWN && map->signals[0] >= 0;
+    return !lamp_map_missing(map);
 }
 
 unsigned long long lamp_map_pins(const lamp_map_t *map)

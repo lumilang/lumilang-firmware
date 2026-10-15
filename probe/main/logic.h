@@ -302,6 +302,8 @@ bool pl_panel_init_pins_usable(const signed char *init_spi);
 /* Whether this build carries an init for `controller`: the ST7701 sequence
  * components/board_io/board_io_st7701.c sends (@req HW-31). GC9503 has none yet. */
 bool pl_panel_init_sendable(const char *controller);
+/* Whether `controller` is an RGB controller that scans nothing until an init this build lacks (GC9503). */
+bool panel_init_unavailable(const char *controller);
 
 /* The ceiling this build will clock a panel at.
  *
@@ -319,7 +321,8 @@ bool pl_panel_init_sendable(const char *controller);
 
 /* A setup line's display keys, staged by `lamp map`. Pins -1: none. */
 typedef struct {
-    char id[40], controller[16];
+    char id[40], controller[16];   /* controller: the first '+'-joined part, cut to fit */
+    bool controller_cut;           /* the name had more than this holds */
     pl_bus_t bus;
     int width, height, data_width;
     int signals[8], data[16], init_spi[3];   /* signals: the setup line's sig */
@@ -333,7 +336,8 @@ typedef struct {
 void lamp_map_clear(lamp_map_t *map);
 /* One `key=value`: stored, or kept out as ignored; why it is refused, or NULL. */
 const char *lamp_map_word(lamp_map_t *map, const char *key, const char *value);
-/* ctrl, bus and sig are staged: enough to bring the map up. */
+/* What keeps the map from coming up: "ctrl", "bus" or "sig" (not staged), else NULL. Only an RGB map may carry a cut name. */
+const char *lamp_map_missing(const lamp_map_t *map);
 bool lamp_map_ready(const lamp_map_t *map);
 /* Every GPIO the map drives or holds: bus, data, init bus, power enables. */
 unsigned long long lamp_map_pins(const lamp_map_t *map);

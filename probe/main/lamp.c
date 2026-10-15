@@ -54,9 +54,11 @@ static void map_command(char *words)
     }
     char pins[200];
     pl_join_bits(pins, sizeof pins, lamp_map_pins(&s_map));
-    probe_emitf("{\"t\":\"lamp_map\",\"id\":\"%s\",\"ctrl\":\"%s\",\"bus\":\"%s\",\"ready\":%s,\"pins\":[%s],"
-                "\"ignored\":\"%s\"}", s_map.id, s_map.controller, pl_bus_name(s_map.bus),
-                lamp_map_ready(&s_map) ? "true" : "false", pins, s_map.ignored);
+    const char *missing = lamp_map_missing(&s_map);
+    probe_emitf("{\"t\":\"lamp_map\",\"id\":\"%s\",\"ctrl\":\"%s\",\"bus\":\"%s\",\"ready\":%s,\"why\":%s%s%s,"
+                "\"pins\":[%s],\"ignored\":\"%s\"}", s_map.id, s_map.controller, pl_bus_name(s_map.bus),
+                missing ? "false" : "true", missing ? "\"" : "", missing ? missing : "null", missing ? "\"" : "", pins,
+                s_map.ignored);
 }
 
 static bool lamp_word(void *target, const char *key, char *value)

@@ -436,12 +436,17 @@ static void driver_say(const char *controller, drv_t driver, const char *why)
                 controller ? controller : "unknown", driver_name(driver), why, driver == DRV_NO_DRIVER ? ",\"drove\":[]" : "");
 }
 
-/* RGB panels carry their own init (rgb_send_init); every other bus needs a driver from the table above. */
+/* RGB panels carry their own init (rgb_send_init), none when the controller needs none; every other bus needs a driver from the table above. */
 bool probe_driver_check(const lamp_map_t *map)
 {
     char why[64];
     if (map->bus == PL_BUS_RGB) {
-        return true;
+        bool missing = panel_init_unavailable(map->controller);
+        if (missing) {
+            snprintf(why, sizeof why, "no init sequence for %s", map->controller);
+            driver_say(map->controller, DRV_NO_DRIVER, why);
+        }
+        return !missing;
     }
     drv_t driver = choose_driver(map->controller, (probe_bus_t) map->bus, map->signals[7], why, sizeof why);
     if (driver == DRV_NO_DRIVER) {

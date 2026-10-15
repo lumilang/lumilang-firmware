@@ -58,7 +58,7 @@
     "drove": []
   },
   "driver_note": "using is a driver name or \"none\": the probe has no driver for that controller, so lamp (white \"none\") and draw (drawn \"none\") drive nothing and ask nothing; read it as cannot test, not as failed; drove appears only with none",
-  "map_record": {"t": "lamp_map", "id": "lilygo_t_display_s3", "ctrl": "ST7789", "bus": "i80", "ready": true, "pins": [5, 6, 7, 8, 9, 15, 39, 40, 41, 42, 45, 46, 47, 48], "ignored": "tsda"},
+  "map_record": {"t": "lamp_map", "id": "lilygo_t_display_s3", "ctrl": "ST7789", "bus": "i80", "ready": true, "why": null, "pins": [5, 6, 7, 8, 9, 15, 39, 40, 41, 42, 45, 46, 47, 48], "ignored": "tsda"},
     "record": {"t": "lamp", "asked": "38:1", "drove": [38], "failed": [], "map": "lilygo_t_display_s3", "white": true, "pwr": "15:1", "answer": "lit", "hold_ms": 1000, "ignored": "tsda"},
     "answer": "lit, dark, or null when nobody answered within the hold; white is true, false or \"failed\" (the map did not come up)"
   },

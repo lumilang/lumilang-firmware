@@ -73,6 +73,9 @@ optionally brings the staged map up (`lamp map KEY=VALUE`, power enables first, 
 `lamp.lit` (lit, dark, or none of these) for `hold` ms (default 20 s), then releases everything. The record names what
 was asked, driven and failed. The server picks the groups; the probe never searches.
 
+A `ctrl` joined with `+` keeps its first part: an RGB map stays ready (the Elecrow 7-inch, `EK9716BD3+EK73002ACGB`), any
+other bus is unready, and the `lamp_map` record's `why` (ctrl, bus, sig, else null) says which key is missing.
+
 WHY: the person is the only instrument for light. HW-86, HW-76, HW-25.
 
 ### 0.7 Display draw test
