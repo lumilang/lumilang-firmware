@@ -1454,3 +1454,10 @@ thing that matters. An RGB map on an S3 is now ranked and tried like any other,
 so the question "can measurement tell me this board is out of reach" is only
 asked about QSPI, MIPI-DSI and I²C, and on a classic ESP32 about RGB as well.
 The answer is still no, and the refusal is still the exact one.
+
+## 12. Backtesting
+
+Decay, pin test, I2C and lamp are judged on recorded real data (DEC-150): the corpus and library samples and the `fixtures/golden/` console records in lumilang-tools' `packages/board-fingerprint`, DEV `setups.sessions` rows from real boards (told apart from QEMU runs), and the boards we own. A constant or rule is set or changed with a backtest report: sample size, units per model (one unit is not a model), before/after numbers. Real data used to set a statistic is not the only data it is judged on: hold some out. QEMU readings are not real data (all GPIOs read 0 there). `make -C probe/test/host backtest` drives a simulated board, so it proves the console steps, not a constant; `probe/test/pin_decay_replay.py` re-reads real decay transcripts; `make -C probe/test/host golden` diffs against the real records.
+
+Confidence (DEC-150): each backtested decision names the real data it was judged on and its size (records, units, models), what that supports and what it cannot, and one label: `backtested-real` (enough real data, held out), `backtested-thin` (real but few units or models) or `simulated-only` (no real record). Thin and simulated-only stay marked until more data exists, and the entry names the cheapest next measurement that would raise it.
+

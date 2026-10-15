@@ -159,3 +159,10 @@ Uses esp-web-tools 10.4.0; reads `#t=` link (v1, exp, mqtt); steps install, iden
 3. UNSPECIFIED: board card has two equal buttons, and not-found and probe-silent cards have no primary action.
 4. UNSPECIFIED: expiry of remembered boards, manual language choice, 400 px acceptance.
 5. PENDING: page-port-handover (§1); req-session-page register PR (no page change).
+
+## 15. Backtesting
+
+Page flows are replayed against recorded real sessions (DEC-150): `python3 tools/e2e_identify.py --replay` makes a recorded real-board console (DEV session 35984978, an ESP32 classic, from lumilang-tools' `fixtures/golden/`) the serial port of the page harness (`tools/pageharness.js`). A flow, timeout or text rule that depends on probe timing or answers is set or changed with a backtest report: sample size, units per model (one unit is not a model), before/after numbers. QEMU readings are not real data. Recordings used to set a rule are not the only ones it is judged on: hold some out. `tools/simulated_owner.js` simulates the owner and is used only where no recording covers the flow, and the PR says so.
+
+Confidence (DEC-150): each backtested decision names the real data it was judged on and its size (records, units, models), what that supports and what it cannot, and one label: `backtested-real` (enough real data, held out), `backtested-thin` (real but few units or models) or `simulated-only` (no real record). Thin and simulated-only stay marked until more data exists, and the entry names the cheapest next measurement that would raise it.
+
