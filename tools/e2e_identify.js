@@ -184,7 +184,7 @@ async function pumpUntil(P, test, ms) {
 const box = P => P.$('fpBox').innerHTML;
 const inBox = (P, id) => box(P).includes('id="' + id + '"');
 // The loop waits on the person: a question, an install, or nothing left to offer.
-const waiting = page => !pending.size && ['fpAnswer0', 'fpUse', 'fpNotPassed', 'fpAgain', 'fpNotFound', 'fpNotRecognised'].some(id => inBox(page, id));
+const waiting = page => !pending.size && ['fpAnswer0', 'fpTry', 'fpUse', 'fpNotPassed', 'fpAgain', 'fpNotFound', 'fpNotRecognised'].some(id => inBox(page, id));
 // The card the loop waits on.
 const cardOf = page => (inBox(page, 'fpAnswer0') ? 'question' : inBox(page, 'fpNotFound') ? 'notfound' : inBox(page, 'fpNotRecognised') ? 'notrecognised' : inBox(page, 'fpNotPassed') ? 'untested'
   : inBox(page, 'fpUse') ? 'install' : 'other');
@@ -228,6 +228,13 @@ async function turnOnce(P, run) {
     run.log.push({answered: box(P).includes('IPS') ? (run.lit ? 'lit' : 'dark') : 'first'});
     P.click(run.lit || !box(P).includes('IPS') ? 'fpAnswer0' : 'fpAnswer1');   // the lamp question: dark unless `lit`; a picture: as drawn
     await pumpUntil(P, () => !inBox(P, 'fpAnswer0'), 30000);
+    return true;
+  }
+  if (inBox(P, 'fpTry')) {
+    const named = (new RegExp('id="fpConsent"[^>]*data-board="([^"]+)"').exec(box(P)) || [])[1];
+    if (!run.offered.includes(named)) run.offered.push(named);
+    if (run.decline || (run.board && named !== run.board)) { run.log.push({declined: named}); P.click('fpNotThis'); } else P.click('fpTry');
+    await settle(P);
     return true;
   }
   if (inBox(P, 'fpNotPassed')) { run.log.push({declined: 'not passed'}); P.click('fpNo'); await settle(P); return true; }   // no install before the probe passed

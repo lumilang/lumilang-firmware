@@ -143,7 +143,7 @@ function makeDom(clock) {
     append(...kids) { for (const k of kids) { k.parent = this; this.children.push(k); } }
     replaceChildren(...kids) { this.children = []; this._html = ''; this.append(...kids); }
     remove() {}
-    focus() {}
+    focus() { this.doc.activeElement = this; }
     select() {}
     click() { if (this.onclick) this.onclick(); }
     scrollIntoView() {}
@@ -1064,7 +1064,7 @@ function loadPage(opts = {}) {
 // ------------------------------------------------- identification (WEB-25, WEB-26)
 //
 // Entry points for driving the identify flow, also from an end-to-end test against the real service:
-//   fpSession({fp, identify, svc, wait, rom, page, env})  a page with a probe that answers `fingerprint`, attached
+//   fpSession({fp, identify, svc, wait, rom, page, env, agree})  a page with a probe that answers `fingerprint`, attached
 //       and identified. `svc`: a function (url, init) -> {status, body}; null: unreachable; fpSession.forward(base)
 //       sends every request to a real API (set env.DF_SETUP_API to that base).
 //   fpSession.oneGo(o)   the same, accepted and installed in one go (Wi-Fi o.ssid/o.pass), back on the proof stage.
@@ -1204,8 +1204,16 @@ async function fpSession(o = {}) {
   else await P.attach();
   await P.clock.advance(2000);
   if (o.rom) P.sim.raw(o.rom);   // a reset's ROM banner, as the page sees it when it holds the port across the reset
-  await P.clock.advance(o.wait || (o.identify ? 16000 : 3000));
+  await waitAgreeing(P, o.wait || (o.identify ? 16000 : 3000), o.agree === undefined ? o.steps : o.agree);
   return P;
+}
+// The wait, with a person who agrees to try every candidate the probe would drive (default when `steps` run; `agree: false` leaves the card standing).
+async function waitAgreeing(page, wait, agree) {
+  for (let spent = 0; agree && spent < wait; spent += 100) {
+    await page.clock.advance(100);
+    if (page.$('fpBox').innerHTML.includes('id="fpTry"')) page.click('fpTry');
+  }
+  if (!agree) await page.clock.advance(wait);
 }
 fpSession.service = fakeService;
 fpSession.forward = base => async (url, init) => {

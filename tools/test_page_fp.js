@@ -1201,3 +1201,89 @@ scenario('Start detection on a probe stopped on a question restarts it and does 
   await restarted(page, 'fpIdentify');
   check(page.port.resets > resets && !page.sim.pending, 'the probe was reset, which closed its question: ' + page.port.resets);
 });
+
+// @req WEB-34: no candidate's pins are driven until the person agrees to try that board.
+const SHORTLIST = (rank, score, i2c) => "the probe's shortlist, rank " + rank + ' (score ' + score + ', pin inventory); I2C evidence ' + i2c;
+const WEAK = {board: 'nm-epd-420', line: 'L-a', why: SHORTLIST(1, 6, 0), source: 'shortlist'};
+const STRONG = {board: 'dlc35010r', line: 'L-b', why: SHORTLIST(2, 5, 3), source: 'shortlist'};
+const SIGNED = (board, signature) => ({kind: 'lamp', commands: ['lamp map clear', 'lamp map id=' + board + ' ctrl=SSD1683 bus=spi sig=' + signature, 'lamp white=1 hold=20000'],
+                                 question: LAMP_QUESTION, why: board + ' drawn white with its own pins'});
+const DRIVES = /^(lamp|draw|step|touchrst|expander|rail|xpt2046) /;
+const driven = page => page.sim.sent.filter(line => DRIVES.test(line));
+const plain = page => page.$('fpBox').innerHTML.replace(/<button[^>]*>([^<]*)<\/button>/g, '[$1]').replace(/<[^>]+>/g, '\n').replace(/&quot;/g, '"').split('\n').map(line => line.trim()).filter(Boolean);
+const consentPage = (options = {}) => detected(Object.assign({identify: true, agree: false, steps: probeSteps(), svc: fpSession.service({candidates: [WEAK, STRONG],
+  steps: [SCAN, SIGNED('nm-epd-420', '2,1,-1,46,4,5,-1,6'), SIGNED('dlc35010r', '7,8')]})}, options));
+// The posted trace in order: every driving step the page reports sent is preceded by the person's yes.
+const rowsPosted = page => sent(page).filter(request => request.url === API + CANDIDATES).flatMap(request => JSON.parse(request.body).probe || []);
+const driveWithoutConsent = page => rowsPosted(page).some((row, index, rows) => row.t === 'sent' && row.kind !== 'scan' && !rows.slice(0, index).some(prior => prior.t === 'consent' && prior.answer === 'yes'));
+
+scenario('a candidate is a proposal: the card asks before any pin is driven, and Not this board is focused', async function consentCard() {
+  const page = await consentPage();
+  check(page.sim.sent.includes('i2cscan 8 18') && driven(page).length === 0, 'the measurement ran, no drive command reached the probe: ' + page.sim.sent.slice(-4).join(' | '));
+  check(!bodies(page).includes('lamp map') && !bodies(page).includes('"t":"sent","kind":"lamp"'), 'and no drive step was posted as sent');
+});
+
+scenario('the consent card names the board, the pins in plain words, the service\u2019s evidence and the warning when it is weak', async function consentWords() {
+  const page = await consentPage();
+  const text = plain(page).join(' | ');
+  check(inBox(page, 'fpConsent') && inBox(page, 'fpTry') && inBox(page, 'fpNotThis') && inBox(page, 'fpSkip') && !inBox(page, 'fpUse'), 'the card with its three buttons: ' + text);
+  check(text.includes('This looks like: NM-EPD-420') && text.includes('SSD1683, 4.2 inch, rectangular') && text.includes('would drive these pins: 1, 2, 4, 5, 6, 46 for a short moment') &&
+        text.includes('that is wrong for it'), 'the board, and the pins it would drive in plain words: ' + text);
+  check(text.includes("the probe's shortlist, rank 1 (score 6, pin inventory); I2C evidence 0") && inBox(page, 'fpConsentWeak') && text.includes('Nothing but pin states points to this board; I2C found nothing that confirms it.'),
+        'the API’s evidence, and the warning that only pin states point to it');
+  check(text.includes('Try this board') && text.includes('Not this board') && text.includes('Skip detection') && page.document.activeElement === page.$('fpNotThis'), 'Not this board has the focus');
+});
+
+scenario('the consent card has no timer: ten minutes later nothing is driven and nothing is answered for the person', async function consentNoTimer() {
+  const page = await consentPage();
+  await page.clock.advance(600000);
+  check(driven(page).length === 0 && inBox(page, 'fpConsent') && asked(page).length === 2, 'ten minutes later: still no drive, no answer taken for the person, no request: ' + asked(page).length);
+});
+
+scenario('Try this board drives the step, and the trace shows the answer before the step it covers', async function consentTry() {
+  const page = await consentPage();
+  page.click('fpTry');
+  await page.clock.advance(100);
+  check(driven(page).join() === 'lamp map clear,lamp map id=nm-epd-420 ctrl=SSD1683 bus=spi sig=2,1,-1,46,4,5,-1,6,lamp white=1 hold=20000', 'Try this board drives the step: ' + driven(page).join(' | '));
+  page.click('fpAnswer0');
+  await page.clock.advance(100);
+  const rows = rowsPosted(page).filter(row => row.t === 'consent');
+  check(rows.length === 1 && rows[0].board === 'nm-epd-420' && Object.keys(rows[0]).sort().join() === 'answer,board,t' && !/mac|[0-9A-F]{2}(:[0-9A-F]{2}){5}/i.test(JSON.stringify(rows)), 'the trace has one consent row, no address: ' + JSON.stringify(rows));
+  check(rowsPosted(page).some(row => row.t === 'sent' && row.kind === 'lamp') && !driveWithoutConsent(page), 'the drive step was posted only after the consent row');
+});
+
+scenario('Not this board goes to the next candidate without driving, and the next asks for itself; Skip detection ends', async function consentDecline() {
+  const page = await consentPage();
+  page.click('fpNotThis');
+  await page.clock.advance(100);
+  const last = asked(page).slice(-1)[0];
+  check(driven(page).length === 0 && last.attempts.length === 1 && last.attempts[0].verdict === 'cancelled' && last.probe.some(row => row.t === 'consent' && row.board === 'nm-epd-420' && row.answer === 'no'),
+        'nothing driven; the refusal posted as a cancelled attempt and a consent row: ' + JSON.stringify(last).slice(0, 300));
+  const text = plain(page).join(' | ');
+  check(inBox(page, 'fpConsent') && text.includes('rank 2') && text.includes('would drive these pins: 7, 8') && !inBox(page, 'fpConsentWeak'), 'the second candidate has its own card, with its own pins and no warning: ' + text);
+  const requests = sent(page).length;
+  page.click('fpSkip');
+  await page.clock.advance(60000);
+  check(driven(page).length === 0 && sent(page).length === requests && page.$('fpBox').innerHTML.includes('Nothing more is sent'), 'Skip detection drives nothing and sends nothing more');
+});
+
+scenario('the consent card in German', async function consentGerman() {
+  const page = await consentPage({page: {lang: 'de-DE'}});
+  const text = plain(page).join(' | ');
+  check(text.includes('würde kurz diese Pins ansteuern: 1, 2, 4, 5, 6, 46') && text.includes('Nur Pin-Zustände sprechen für dieses Board') && text.includes('[Dieses Board ausprobieren]') &&
+        text.includes('[Nicht dieses Board]') && text.includes('[Erkennung überspringen]') && driven(page).length === 0, 'in German: ' + text);
+});
+
+scenario('a restart asks again: the agreement was for one candidate in one run', async function consentRestart() {
+  const page = await consentPage({svc: fpSession.service({candidates: [WEAK, WEAK], steps: [SIGNED('nm-epd-420', '2,1'), SIGNED('nm-epd-420', '2,1')]})});
+  page.click('fpTry');
+  await page.clock.advance(100);
+  check(driven(page).length === 3 && !inBox(page, 'fpConsent'), 'agreed once, driven: ' + driven(page).length);
+  await restarted(page, 'fpRun');
+  check(!driveWithoutConsent(page) && inBox(page, 'fpConsent') && driven(page).length === 3, 'the new run asks again before it drives: ' + plain(page).join(' | '));
+});
+
+scenario('a step the service names for no candidate drives nothing', async function consentNoCandidate() {
+  const page = await consentPage({svc: fpSession.service({candidates: [], steps: [SIGNED('nm-epd-420', '2,1')]})});
+  check(driven(page).length === 0 && !inBox(page, 'fpConsent') && !inBox(page, 'fpTry'), 'no card to agree to and no drive: ' + page.$('fpBox').innerHTML.slice(0, 200));
+});

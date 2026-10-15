@@ -86,16 +86,7 @@ function makeFingerprint(env) {
       asked: [], answers: {}, outcome: F.outcome, import: F.imp, timing: timing(),
       versions: {page: env.page, probe: F.raw && F.raw.fw, panel: env.panelVersion, library: F.lib && F.lib.version}}).payload;
   }
-  function timing() {
-    const out = {};
-    for (const k of ['detect', 'questions', 'flash', 'screen']) {
-      if (F.t[k + '0'] !== undefined && F.t[k + '1'] !== undefined) out[k] = Math.max(0, F.t[k + '1'] - F.t[k + '0']);
-    }
-    return out;
-  }
-
-  // The package writes an absent optional as null; the service's strict schemas want it left out.
-  const compact = o => Object.fromEntries(Object.entries(o).filter(([, v]) => v !== null && v !== undefined));
+  const timing = () => timingOf(F.t);
 
   // Bring the identify session up to date; on the pick path, or once deleted, nothing is sent.
   async function report(what) {
@@ -304,7 +295,7 @@ function makeFingerprint(env) {
     F.lib = lr.library || {version: null, boards: {}, catalogue: {}};
     if (!lr.ok) env.log('[board library refused: ' + lr.errors.slice(0, 3).join(', ') + ']');
     // A restart is a new run: the old session is abandoned (still in the browser's list, so its record can be deleted), its steps dropped.
-    env.clearTimeout(loop.timer); Object.assign(loop, {pending: [], lines: [], step: null, current: null, reply: null, failures: 0, seen: [], installed: null, probeGone: false});
+    env.clearTimeout(loop.timer); Object.assign(loop, {pending: [], lines: [], step: null, current: null, reply: null, failures: 0, seen: [], consent: {}, installed: null, probeGone: false});
     Object.assign(F, {active: true, raw: null, tried: [], sectionMissing: false, session: null, starting: null, entry: null, outcome: null, attempt: null});
     F.t.detect0 = now();
     $('fpBox').hidden = false;
@@ -360,7 +351,7 @@ function makeFingerprint(env) {
   // The page ranks and orders nothing. Each answer names one `step`: console lines for the probe (scan, rail, lamp), or
   // a candidate's line to install for the board-settings test (confirm). The page carries it out, posts the probe's
   // lines and a `sent` line back, and asks again, until a candidate is kept on the glass or the person stops.
-  const loop = {pending: [], lines: [], step: null, current: null, failures: 0, seen: [], installed: null, probeGone: false};
+  const loop = {pending: [], lines: [], step: null, current: null, failures: 0, seen: [], consent: {}, installed: null, probeGone: false};
   // The record that ends each console verb's work; an `err` ends any of them.
   const STEP_DONE = {i2cscan: 'i2cscan', step: 'step', touchrst: 'touch_reset', expander: 'expander_step', rail: 'rail', lamp: 'lamp', 'lamp map': 'lamp_map',
                      draw: 'draw', xpt2046: 'xpt2046'};
@@ -380,13 +371,9 @@ function makeFingerprint(env) {
     report('detect').then(sessionOrSaid);
   }
 
-  // A console line the probe printed, as the service takes it: parsed, a MAC dropped at any depth, nothing credential-like.
   function loopLine(raw) {
-    const text = String(raw).trim();
-    if (!text.startsWith('{') || FP_SECRET.test(text)) return;
-    let line = null;
-    try { line = JSON.parse(text, (key, value) => (key === 'mac' ? undefined : value)); } catch (error) { return; }
-    if (!line || typeof line !== 'object' || typeof line.t !== 'string') return;
+    const line = probeLineOf(raw);
+    if (!line) return;
     loop.lines.push(line);
     if (loop.lines.length > 1200) loop.lines.splice(0, loop.lines.length - 1200);
     if (line.t === 'panel' && !('up' in line)) loop.probeGone = true;   // the probe's own map record carries `up`
@@ -424,9 +411,11 @@ function makeFingerprint(env) {
   function wireMore() {
     $('fpPicker').onclick = () => env.showPicker();
     $('fpRun').onclick = () => runProbe();
-    $('fpStop').onclick = () => { loop.step = null; env.waiting(false); $('fpBox').innerHTML = '<p class="hint">' + tx('loop.stopped') + '</p>'; };
+    $('fpStop').onclick = stopDetecting;
     $('fpImpGo').onclick = () => importNow();
   }
+
+  function stopDetecting() { loop.step = null; env.waiting(false); $('fpBox').innerHTML = '<p class="hint">' + tx('loop.stopped') + '</p>'; }
 
   function heading(candidate, reply) {
     return '<strong>' + tx('loop.candidate', {name: nameOf(candidate.board)}) + '</strong><p>' + esc(candidate.why) + '</p>' + replyNotes(reply, nameOf, tx);
@@ -439,7 +428,9 @@ function makeFingerprint(env) {
     const candidate = (reply.candidates || [])[0], step = reply.step || {kind: 'unconfirmed', why: ''}, probeStep = isProbeStep(step), passed = probePassed(candidate, step);
     loop.reply = reply;
     loop.current = candidate ? opened(loop, candidate) : null;   // a probe step can come before any candidate: its lines are what the service ranks by
-    if (probeStep && !loop.probeGone && F.hello && F.hello.fwk === 'probe') { runStep(step); return; }
+    const probeHere = probeStep && !loop.probeGone && F.hello && F.hello.fwk === 'probe';
+    if (probeHere && !needsConsent(loop, candidate, step)) { runStep(step); return; }
+    if (probeHere && candidate) { askConsent(candidate, reply, step); return; }   // no candidate: nothing to name, so nothing is driven
     if (!candidate && reply.not_recognised) { env.waiting(false); $('fpBox').innerHTML = notRecognisedHtml(reply, nameOf, tx); wireNotRecognised($, env); return; }
     if (!candidate || NOT_FOUND.includes(step.kind)) { env.waiting(false); $('fpBox').innerHTML = notFoundHtml(reply, step, nameOf, tx, esc) + more(); wireMore(); return; }
     env.waiting(true);   // the silent stop: the person decides now, and the page says so
@@ -447,6 +438,13 @@ function makeFingerprint(env) {
     wireMore();
     if (passed) $('fpUse').onclick = () => { const line = String(step.line || candidate.line); loop.installed = {line}; use(candidate.board, 'accepted', line); };
     $('fpNo').onclick = () => { attempt('cancelled', 'user', [], candidate.line); nextCandidate(); };
+  }
+
+  // WEB-34: no candidate's pins are driven until the person agrees to try that board.
+  function askConsent(candidate, reply, step) {
+    const board = candidate.board, record = (value, then) => () => { loop.consent[board] = value; loop.lines.push({t: 'consent', board, answer: value}); then(); };
+    showConsent($, env, tx, {candidate, card: env.boards.find(x => x.id === board) || {}, commands: step.commands.map(String), board: esc(board), name: nameOf(board), notes: replyNotes(reply, nameOf, tx)},
+      {yes: record('yes', () => runStep(step)), no: record('no', () => { attempt('cancelled', 'user', [], candidate.line); nextCandidate(); }), skip: stopDetecting});
   }
 
   function attempt(verdict, reason, observations, line) {
@@ -866,8 +864,55 @@ function makeFingerprint(env) {
   return {say: t, init, begin, onRecord, onRaw, onLine: line => { G.line(line); loopLine(line); }, onHello, unsupported, picked, setupDone, proofUnsupported, onConfirm, onScreen};
 }
 
+// The consent card: the board, the pins its step would drive, the service's evidence and a warning when only pin states back it. It has no timer.
+function showConsent($, environment, tx, shown, handlers) {
+  const {candidate, card, commands} = shown, pins = drivenPins(commands), why = String(candidate.why || ''), i2c = Number((/I2C evidence (-?[\d.]+)/.exec(why) || [])[1]);
+  const weak = why.includes('probe\'s shortlist') && !(i2c > 0);
+  const parts = [card.controller, card.inch && tx('consent.size', {inch: card.inch}), ['round', 'rect'].includes(card.shape) && tx('consent.shape.' + card.shape)].filter(Boolean);
+  environment.waiting(true);
+  $('fpBox').innerHTML = '<div id="fpConsent" class="notice" data-board="' + shown.board + '"><strong>' + tx('loop.candidate', {name: shown.name}) + '</strong>' +
+    (parts.length ? '<p>' + parts.join(', ') + '</p>' : '') + '<p>' + tx(pins.length ? 'consent.drive' : 'consent.drive.some', {pins: pins.join(', ')}) + '</p>' +
+    '<p class="hint">' + tx('consent.evidence', {why}) + '</p>' + (weak ? '<p class="hint warn" id="fpConsentWeak">' + tx('consent.weak') + '</p>' : '') +
+    shown.notes + '<p><button class="btn ghost" id="fpTry">' + tx('consent.try') + '</button> <button class="btn" id="fpNotThis">' + tx('consent.no') +
+    '</button> <button class="link" id="fpSkip">' + tx('consent.skip') + '</button></p></div>';
+  $('fpTry').onclick = handlers.yes;
+  $('fpNotThis').onclick = handlers.no;
+  $('fpSkip').onclick = handlers.skip;
+  $('fpNotThis').focus();
+}
+// A console line the probe printed, as the service takes it: parsed, a MAC dropped at any depth; null for anything else or credential-like.
+function probeLineOf(raw) {
+  const text = String(raw).trim();
+  if (!text.startsWith('{') || FP_SECRET.test(text)) return null;
+  try {
+    const line = JSON.parse(text, (key, value) => (key === 'mac' ? undefined : value));
+    return line && typeof line === 'object' && typeof line.t === 'string' ? line : null;
+  } catch (error) { return null; }
+}
+// Milliseconds each phase took, for the phases that started and ended.
+function timingOf(times) {
+  const out = {};
+  for (const phase of ['detect', 'questions', 'flash', 'screen']) if (times[phase + '0'] !== undefined && times[phase + '1'] !== undefined) out[phase] = Math.max(0, times[phase + '1'] - times[phase + '0']);
+  return out;
+}
+// The package writes an absent optional as null; the service's strict schemas want it left out.
+const compact = object => Object.fromEntries(Object.entries(object).filter(([, value]) => value !== null && value !== undefined));
 // A step the probe carries out: console lines of one of its kinds.
 const PROBE_STEPS = ['scan', 'rail', 'lamp', 'draw'], NOT_FOUND = ['none', 'not_found'];
+// Only i2cscan measures without driving: every other verb holds or pulses pins the candidate's map names.
+const drivesPins = step => step.commands.some(command => String(command).split(' ')[0] !== 'i2cscan');
+const needsConsent = (loop, candidate, step) => drivesPins(step) && !(candidate && loop.consent[candidate.board] === 'yes');
+const PIN_KEYS = ['sig', 'pairs', 'sda', 'scl', 'rst', 'int', 'cs', 'sck', 'mosi', 'miso', 'pin', 'control'];
+// The pins a step's lines name, as numbers, sorted: `sig=` and the pin keys list them, `pins=` pairs each with a level.
+function drivenPins(commands) {
+  const pins = new Set();
+  for (const command of commands) for (const word of command.split(' ').slice(1)) {
+    const [key, value = ''] = word.split('=');
+    if (key === 'pins') value.split(',').forEach(entry => pins.add(entry.split(':')[0]));
+    else if (PIN_KEYS.includes(key)) value.split(/[,/]/).forEach(pin => pins.add(pin));
+  }
+  return [...pins].filter(pin => /^\d+$/.test(pin)).map(Number).sort((first, second) => first - second);
+}
 const isProbeStep = step => PROBE_STEPS.includes(step.kind) && Array.isArray(step.commands) && step.commands.length > 0;
 // While the board is written the page's one busy state refuses what would start a second serial action.
 function busyNow(environment) { return !!(environment.busy && environment.busy()); }
