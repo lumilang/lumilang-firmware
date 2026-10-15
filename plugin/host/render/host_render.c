@@ -147,7 +147,7 @@ static void *s_buf2;   /* --partial only: the second of two banded buffers */
 /* @req WEB-10 - the pointer a resumed frame drives, the same shape
  * plugin/host/board/host_board.c's g_board_pointer is: a position and a
  * pressed bit, read by LVGL's own indev task rather than by anything in
- * this file. `--touch` writes it; nothing else does, so a document with no
+ * this file. `--touch`, `--tap` and `--drag` write it; nothing else does, so a document with no
  * touch never sees a state but RELEASED at 0,0 and renders exactly as it
  * always has. Registered once, in engine_init(), and re-pointed at each
  * display display_open() creates - an indev outlives the display it reads
@@ -175,17 +175,19 @@ static void touch_set(int32_t x, int32_t y, int down)
 static void touch_read_cb(lv_indev_t *indev, lv_indev_data_t *data)
 {
     (void) indev;
+    int32_t x = s_touch_x, y = s_touch_y;
+    int down = s_touch_down;
     if (s_edge_tail != s_edge_head) {
-        unsigned i = s_edge_tail++ % TOUCH_EDGES;
-        data->point.x = s_edge[i].x;
-        data->point.y = s_edge[i].y;
-        data->state = s_edge[i].down ? LV_INDEV_STATE_PRESSED : LV_INDEV_STATE_RELEASED;
+        unsigned edge = s_edge_tail++ % TOUCH_EDGES;
+        x = s_edge[edge].x;
+        y = s_edge[edge].y;
+        down = s_edge[edge].down;
         data->continue_reading = 1;   /* then the rest, then the live point */
-        return;
     }
-    data->point.x = s_touch_x;
-    data->point.y = s_touch_y;
-    data->state = s_touch_down ? LV_INDEV_STATE_PRESSED : LV_INDEV_STATE_RELEASED;
+    lumilang_touch_sample(x, y, down, lv_tick_get());   /* @req UI-113 */
+    data->point.x = x;
+    data->point.y = y;
+    data->state = down ? LV_INDEV_STATE_PRESSED : LV_INDEV_STATE_RELEASED;
 }
 
 /* The display, and the default theme lv_display_create() would otherwise reuse with its paddings. @req WEB-10 */

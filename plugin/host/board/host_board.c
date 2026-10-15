@@ -105,6 +105,7 @@ static uint32_t tick_cb(void)
 static void touch_read(lv_indev_t *indev, lv_indev_data_t *data)
 {
     (void) indev;
+    lumilang_touch_sample(g_board_pointer.x, g_board_pointer.y, g_board_pointer.pressed, lv_tick_get());   /* @req UI-113 */
     data->point.x = g_board_pointer.x;
     data->point.y = g_board_pointer.y;
     data->state = g_board_pointer.pressed ? LV_INDEV_STATE_PRESSED

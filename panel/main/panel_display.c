@@ -993,11 +993,6 @@ static void touch_task(void *arg)
 static void touch_read(lv_indev_t *indev, lv_indev_data_t *data)
 {
     (void) indev;
-    if (!s_touch) {
-        data->state = LV_INDEV_STATE_RELEASED;
-        return;
-    }
-
     static uint32_t last_read;
     uint32_t t, sample, stamp = stamp_us(&t);
     uint32_t gap = last_read ? t - last_read : 0;
@@ -1034,6 +1029,7 @@ static void touch_read(lv_indev_t *indev, lv_indev_data_t *data)
     s_rd_down   = down;
     s_drag_on  &= down;
 
+    lumilang_touch_sample(x, y, down, lv_tick_get());   /* @req UI-113 */
     data->point.x = x;
     data->point.y = y;
     data->state   = down ? LV_INDEV_STATE_PRESSED : LV_INDEV_STATE_RELEASED;

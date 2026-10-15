@@ -16,6 +16,7 @@
 #include "freertos/FreeRTOS.h"
 #include "freertos/task.h"
 
+#include "lumilang.h"
 #include "panel.h"
 #include "panel_rotation.h"
 
@@ -228,6 +229,7 @@ static void touch_read_cb(lv_indev_t *indev, lv_indev_data_t *data)
 {
     (void) indev;
     s_touch_samples += g_board_pointer.pressed;
+    lumilang_touch_sample(g_board_pointer.x, g_board_pointer.y, g_board_pointer.pressed, lv_tick_get());   /* @req UI-113 */
     data->point.x = g_board_pointer.x;
     data->point.y = g_board_pointer.y;
     data->state = g_board_pointer.pressed ? LV_INDEV_STATE_PRESSED
