@@ -256,11 +256,25 @@ static bool touch_name(const char *name, char *out, size_t size)
     return true;
 }
 
+/* @req HW-80. Why a scan leaves this pair out because of the console, or NULL. */
+const char *probe_i2c_skip_reason(int sda, int scl)
+{
+    return logic_scan_skips_pair(probe_console_is_native_usb(), sda, scl) ? "native_usb_console" : NULL;
+}
+
+/* @req HW-80. The record of a pair the scan will not drive; `skipped` names the console that owns its pins. */
+void probe_i2c_emit_reserved(int sda, int scl)
+{
+    const char *skipped = probe_i2c_skip_reason(sda, scl);
+    probe_emitf("{\"t\":\"i2cscan\",\"sda\":%d,\"scl\":%d,\"outcome\":\"reserved\"%s%s%s}", sda, scl,
+                skipped ? ",\"skipped\":\"" : "", skipped ? skipped : "", skipped ? "\"" : "");
+}
+
 /* @req HW-80. Returns the addresses kept, or -1 when refused. */
 int probe_scan_i2c_pair(int sda, int scl)
 {
     if (probe_pin_is_dangerous(sda) || probe_pin_is_dangerous(scl)) {
-        probe_emitf("{\"t\":\"i2cscan\",\"sda\":%d,\"scl\":%d,\"outcome\":\"reserved\"}", sda, scl);
+        probe_i2c_emit_reserved(sda, scl);
         return -1;
     }
     probe_i2c_found_t found;

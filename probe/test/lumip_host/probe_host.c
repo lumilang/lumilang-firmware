@@ -129,6 +129,11 @@ bool probe_pin_is_dangerous(int gpio)
     return gpio == 43 || gpio == 44;
 }
 
+void probe_i2c_emit_reserved(int sda, int scl)
+{
+    probe_emitf("{\"t\":\"i2cscan\",\"sda\":%d,\"scl\":%d,\"outcome\":\"reserved\"}", sda, scl);
+}
+
 /* i2cscan.c's scan on a synthetic bus: a pair whose numbers sum to a multiple of 3 answers at 0x38 and 0x5D. */
 void probe_i2c_scan(int sda_gpio, int scl_gpio, const probe_i2c_scan_options_t *options, probe_i2c_found_t *found)
 {

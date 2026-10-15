@@ -388,14 +388,14 @@ esp_err_t uart_driver_install(uart_port_t p, int rx, int tx, int qsize,
 {
     (void) p; (void) rx; (void) tx; (void) qsize; (void) q; (void) flags;
     s_uart_fed = 0;
-    return T.uart_bridge ? ESP_OK : ESP_FAIL;
+    return T.uart_bridge || T.native_usb ? ESP_OK : ESP_FAIL;
 }
 
 int uart_read_bytes(uart_port_t p, void *buf, uint32_t len, TickType_t wait)
 {
     (void) p; (void) len; (void) wait;
     static const char RUN[] = "run\n";
-    if (s_uart_fed < (int) sizeof(RUN) - 1) {
+    if (T.uart_bridge && s_uart_fed < (int) sizeof(RUN) - 1) {
         *(char *) buf = RUN[s_uart_fed++];
         return 1;
     }
@@ -408,12 +408,20 @@ bool usb_serial_jtag_is_driver_installed(void) { return false; }
 esp_err_t usb_serial_jtag_driver_install(usb_serial_jtag_driver_config_t *c)
 {
     (void) c;
-    return ESP_FAIL;
+    return T.native_usb ? ESP_OK : ESP_FAIL;
 }
 int usb_serial_jtag_read_bytes(void *buf, uint32_t len, TickType_t wait)
 {
-    (void) buf; (void) len; (void) wait;
-    return 0;
+    (void) len; (void) wait;
+    static int fed;
+    static const char RUN[] = "run\n";
+    if (T.native_usb && fed < (int) sizeof(RUN) - 1) {
+        *(char *) buf = RUN[fed++];
+        return 1;
+    }
+    for (;;) {
+        vTaskDelay(3600u * 1000u);
+    }
 }
 
 /* ---- nvs: an in-memory namespace, which is the run's result --------------- */

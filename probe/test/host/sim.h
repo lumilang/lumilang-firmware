@@ -101,6 +101,7 @@ typedef struct {
     const char *box_size;     /* rgb.size answer, "" when nothing on the box */
     bool has_touch;
     bool uart_bridge;         /* UART0 input is seen, so 19/20 are usable */
+    bool native_usb;          /* the console is the chip's USB: input arrives there, none on UART0 */
     bool no_driver;           /* a controller this build has no init for */
     bool size_assumed;        /* the map states no size; 240x320 assumed */
     /* @req HW-79: a supply the panel and touch hang off, switched from a GPIO;

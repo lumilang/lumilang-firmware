@@ -145,7 +145,7 @@ static bool scan_pair(bfp_record_t *record, pair_t pair, bool *answered)
 {
     *answered = false;
     if (probe_pin_is_dangerous(pair.sda) || probe_pin_is_dangerous(pair.scl) || pair.sda == pair.scl) {
-        probe_emitf("{\"t\":\"i2cscan\",\"sda\":%d,\"scl\":%d,\"outcome\":\"reserved\"}", pair.sda, pair.scl);
+        probe_i2c_emit_reserved(pair.sda, pair.scl);
         return false;
     }
     probe_i2c_found_t found;

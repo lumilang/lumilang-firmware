@@ -198,6 +198,12 @@ bool pl_pin_reserved(pl_chip_t chip, unsigned pkg_ver, int gpio);
  * pure over chip identity alone - PROBING.md 3.3 has the rest. */
 bool pl_native_usb_relaxed(pl_chip_t chip, bool uart0_input_seen, int gpio);
 
+/* @req HW-80. The console is the chip's own USB: lines arrived over it and none over UART0 (S2/S3 only). */
+bool logic_console_is_native_usb(pl_chip_t chip, bool uart0_input_seen, bool usb_input_seen);
+
+/* @req HW-80. An I2C scan leaves a pair out, unknown rather than clean, when it touches 19 or 20 on a native USB console. */
+bool logic_scan_skips_pair(bool native_usb_console, int sda, int scl);
+
 /* True when a measured state means something is holding or damping the pin. */
 bool pl_measured_loaded(const char *state);
 

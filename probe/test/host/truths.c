@@ -36,7 +36,9 @@ static void blank(truth_t *t)
 bool truth_rail_board(const char *id, truth_t *truth)
 {
     static const int SIG[8] = {8, 9, 7, 6, 5, 38, -1, -1}, DATA[8] = {39, 40, 41, 42, 45, 46, 47, 48};
-    bool bus = !strcmp(id, "t_display_s3_rail_bus");
+    bool usb = !strcmp(id, "t_display_s3_native_usb");
+    bool bridge = !strcmp(id, "t_display_s3_uart_bridge");
+    bool bus = usb || bridge || !strcmp(id, "t_display_s3_rail_bus");
     if (strcmp(id, "t_display_s3_rail_hypothesis") && !bus) {
         return false;
     }
@@ -60,6 +62,8 @@ bool truth_rail_board(const char *id, truth_t *truth)
     truth->has_touch = true;
     truth->extra[truth->n_extra].gpio = 15;           /* the switch's gate behind a pull-down: 'pulled', as measured */
     truth->extra[truth->n_extra++].role = PR_BL_GATE;
+    truth->uart_bridge = bridge;   /* @req HW-80: USB-C behind a UART bridge: 19/20 are free to scan */
+    truth->native_usb = usb;   /* @req HW-80: the same board, its console on the chip's own USB */
     truth->i2c_model = bus;   /* @req HW-80: the same board with its touch pair as a bit-level bus */
     return true;
 }

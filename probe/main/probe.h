@@ -93,6 +93,10 @@ void probe_report_efuse(void);
 int probe_scan_i2c(void);                  /* every safe candidate pair */
 int probe_i2c_candidates(int (*out)[2], int most);   /* the safe pairs probe_scan_i2c reads, into out; how many */
 int probe_scan_i2c_pair(int sda, int scl); /* one named bus, as stage 2 scans it */
+/* @req HW-80. "native_usb_console" when the console owns a pin of the pair, else NULL. */
+const char *probe_i2c_skip_reason(int sda, int scl);
+/* @req HW-80. The `reserved` i2cscan record, with `skipped` when the console is why. */
+void probe_i2c_emit_reserved(int sda, int scl);
 /* The switched supply rail this run holds on: never observed, pulled or released again. @req HW-79 */
 void probe_rail_hold(int gpio, int level);
 int probe_rail_held(int *level);   /* level: NULL, or where its level goes */
@@ -420,6 +424,8 @@ void probe_console_start(void (*on_ready)(void));
 bool probe_console_uart0_input_seen(void);
 /* The same for a line on the native USB-Serial-JTAG; never relaxes 19/20. @req HW-34 */
 bool probe_console_usj_input_seen(void);
+/* True when the console is the chip's own USB, so 19/20 are its D-/D+. @req HW-80 */
+bool probe_console_is_native_usb(void);
 /* One preformatted line to the current sink, past probe_emitf's 1024-byte buffer. */
 void probe_emit_line(const char *line);
 /* `fingerprint [silicon|pins|decay|i2c|all|collect [order=down]]`: one record v4 line. @req HW-34 */

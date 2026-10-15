@@ -67,6 +67,11 @@ bool probe_console_usj_input_seen(void)
     return s_usj_input_seen;
 }
 
+bool probe_console_is_native_usb(void)
+{
+    return logic_console_is_native_usb(probe_chip_kind(), s_uart0_input_seen, s_usj_input_seen);
+}
+
 /* The one word a host may send at any moment without it being mistaken for an
  * answer.
  *

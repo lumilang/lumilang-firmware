@@ -520,6 +520,10 @@ void probe_i2c_scan(int sda_gpio, int scl_gpio, const probe_i2c_scan_options_t *
 /* Why a scan may not touch these pins, or NULL. */
 static const char *scan_refused(int sda_gpio, int scl_gpio, int interrupt_gpio)
 {
+    const char *skipped = probe_i2c_skip_reason(sda_gpio, scl_gpio);
+    if (skipped) {
+        return skipped;
+    }
     bool interrupt_bad = interrupt_gpio >= 0 && (probe_pin_is_dangerous(interrupt_gpio) || interrupt_gpio == sda_gpio
                                                  || interrupt_gpio == scl_gpio);
     return probe_panel_is_up() || probe_pin_is_dangerous(sda_gpio) || probe_pin_is_dangerous(scl_gpio)

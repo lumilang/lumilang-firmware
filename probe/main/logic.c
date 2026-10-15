@@ -268,6 +268,16 @@ bool pl_native_usb_relaxed(pl_chip_t chip, bool uart0_input_seen, int gpio)
         && (gpio == 19 || gpio == 20);
 }
 
+bool logic_console_is_native_usb(pl_chip_t chip, bool uart0_input_seen, bool usb_input_seen)
+{
+    return usb_input_seen && !uart0_input_seen && (chip == PL_CHIP_S2_S3 || chip == PL_CHIP_S3);
+}
+
+bool logic_scan_skips_pair(bool native_usb_console, int sda, int scl)
+{
+    return native_usb_console && (sda == 19 || sda == 20 || scl == 19 || scl == 20);
+}
+
 bool pl_measured_loaded(const char *state)
 {
     if (!state) {
