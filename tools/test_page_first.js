@@ -79,7 +79,7 @@ module.exports = async function firstFlashScenarios({check, scenario}) {
 
   await scenario('a part that does not load is never written: the flash stops before it starts', async function missingPart() {
     const {page, said} = await flashed({chip: 'ESP32-S3', flashId: FLASH_ID[8]}, {missing: ['firmware/first-esp32s3/probe.bin']});
-    check(page.writes.length === 0 && /probe\.bin did not load \(HTTP 404\)/.test(said), said);
+    check(page.writes.length === 0 && /probe\.bin is not available \(HTTP 404\)/.test(said), said);
   });
 
   await scenario('a board that never reaches its ROM loader is told how to get there', async function unreachable() {

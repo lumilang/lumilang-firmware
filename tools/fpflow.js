@@ -1078,6 +1078,44 @@ function settingsFate(files, eraseAll, nvs) {
   return eraseAll || files.some(reaches) ? 'erased' : 'kept';
 }
 
+// @req WEB-39 - every part a run writes is fetched whole and size-checked before the board is asked or touched. A 5xx, a 429 or a
+// dropped connection is retried after PART_BACKOFF_MS (Retry-After wins, up to PART_WAIT_MAX_MS); another status fails at once.
+// The parts wait on `run`, so a retry after a failed write downloads nothing. The manifests carry no hash, so none is checked.
+const PART_BACKOFF_MS = [500, 1500, 4000], PART_WAIT_MAX_MS = 30000;
+const RUN_BYTES_MAX = 32 * 1048576;   // the largest flash a board file names; a build's parts fit its flash
+const downloadError = (flasher, key, params) => Object.assign(new Error(flasher.say(key, params)), {download: true});
+async function downloadPart(flasher, part) {
+  const failed = (key, params) => downloadError(flasher, key, Object.assign({path: part.path}, params));
+  for (let attempt = 0; ; attempt++) {
+    let response = null, data = null;
+    try {
+      response = await flasher.fetch(part.path);
+      if (response.ok) data = new Uint8Array(await response.arrayBuffer());
+    } catch (dropped) { response = null; }
+    if (data) {
+      if (data.length !== part.bytes) throw failed('flash.download.size', {got: data.length, want: part.bytes});
+      return data;
+    }
+    if (response && response.status !== 429 && response.status < 500) throw failed('flash.download.missing', {status: response.status});
+    if (attempt === PART_BACKOFF_MS.length) throw failed('flash.download.failed', {why: response ? 'HTTP ' + response.status : flasher.say('flash.download.offline')});
+    const header = response && response.headers && response.headers.get('retry-after'), seconds = header ? Number(header) : NaN;
+    await flasher.wait(seconds >= 0 ? Math.min(seconds * 1000, PART_WAIT_MAX_MS) : PART_BACKOFF_MS[attempt]);
+  }
+}
+async function downloadParts(flasher, parts) {
+  const total = parts.reduce((sum, part) => sum + part.bytes, 0);
+  if (total > RUN_BYTES_MAX) throw downloadError(flasher, 'flash.download.big', {mb: Math.ceil(total / 1048576), max: RUN_BYTES_MAX / 1048576});
+  const run = flasher.run || {}, held = run.parts || (run.parts = new Map()), files = [];
+  for (const [index, part] of parts.entries()) {
+    if (!held.has(part.path)) {
+      flasher.progress(2, flasher.say('flash.download', {part: index + 1, parts: parts.length}));
+      held.set(part.path, await downloadPart(flasher, part));
+    }
+    files.push({data: held.get(part.path), address: part.offset});
+  }
+  return files;
+}
+
 // The owner has confirmed this port and chip in this run (`flasher.run`, the page's, emptied when a run starts), or says so now.
 async function ownerConfirmed(flasher, picked) {
   const run = flasher.run || {};
@@ -1115,8 +1153,7 @@ async function romFlash(flasher, choose) {
     const flash = measuredFlash(chip, await loader.readFlashId(), loader.chip.getFlashCap ? await loader.chip.getFlashCap(loader) : null);
     const psram = await measuredPsram(loader, chip), picked = Object.assign({chip, flash, psram}, choose(chip, flash, psram));
     if (!picked.build) return picked;
-    let fileArray = [];
-    for (const part of picked.build.parts) fileArray.push({data: await flasher.part(part.path), address: part.offset});
+    let fileArray = await downloadParts(flasher, picked.build.parts);
     fileArray.push(...(picked.extra || []));
     if (picked.update) {
       const verdict = updateWrites(fileArray, picked.build.table, flasher.say);
@@ -1132,7 +1169,9 @@ async function romFlash(flasher, choose) {
     try {
       await loader.writeFlash({fileArray, flashMode: 'keep', flashFreq: 'keep', flashSize: 'keep', eraseAll: !!flasher.erase && !picked.update, compress: true,
         reportProgress: (index, written, total) => { progress.event(index, written, total); show(); }});
+    } catch (error) { throw Object.assign(error, {boardTouched: true});
     } finally { stopTicking(); }
+    if (flasher.run) delete flasher.run.parts;
     try { await loader.after('hard_reset'); } catch (error) { flasher.log('the reset after the write failed: ' + ((error && error.message) || error)); }
     return picked;
   } finally {

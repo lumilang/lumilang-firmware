@@ -729,9 +729,16 @@ function generateFresh(builds, page, environment) {
 const PAGES = {'index.html': {key: 'FLEET', marker: 'startRunWatch'},
                'install.html': {key: 'INSTALL', marker: 'INSTALL_FLOW'}};
 
+// The size a manifest publishes for a part: what a part served as it is published weighs.
+function publishedBytes(files, name) {
+  let found;
+  for (const text of files.values()) JSON.parse(text, (key, value) => { if (value && value.path === name && found === undefined) found = value.bytes; return value; });
+  return found;
+}
+
 // What the page reaches beyond the DOM: object URLs a test can read back, the
 // manifests it fetches, and a console that keeps every line it was handed.
-function pageIO(files, service, boardService, missingParts = [], partBytes = 16) {
+function pageIO(files, service, boardService, missingParts = [], partBytes = null, partReply = null) {
   const blobs = new Map(), consoleLines = [], requests = [], boardRequests = [], parts = [];
   let nblob = 0;
   const URLs = {createObjectURL: b => { const u = 'blob:' + (++nblob); blobs.set(u, b); return u; },
@@ -746,6 +753,14 @@ function pageIO(files, service, boardService, missingParts = [], partBytes = 16)
     const h = r.headers || {};
     return {ok: 400 > r.status, status: r.status, json: async () => r.body, headers: {get: k => h[k.toLowerCase()] || null}};
   };
+  // A firmware part as the Pages CDN serves it: its published size, or what `partReply(name, attempt)` says (a status, headers, a size).
+  const partResponse = name => {
+    parts.push(name);
+    const reply = partReply && partReply(name, parts.filter(part => part === name).length);
+    if (reply && reply.bytes !== undefined) return {ok: true, status: 200, arrayBuffer: async () => new ArrayBuffer(reply.bytes)};
+    if (reply) return {ok: false, status: reply.status, headers: {get: key => (reply.headers || {})[key.toLowerCase()] || null}};
+    return {ok: true, status: 200, arrayBuffer: async () => new ArrayBuffer(partBytes === null ? publishedBytes(files, name) : partBytes)};
+  };
   const fetch = async (name, init = {}) => {
     if (boardService && name.startsWith('http') && name.slice(name.indexOf('/', 8)).startsWith('/v1/boards')) {
       const request = {url: name, method: init.method || 'GET', headers: init.headers || {}, body: init.body || null, credentials: init.credentials};
@@ -755,13 +770,10 @@ function pageIO(files, service, boardService, missingParts = [], partBytes = 16)
       return {ok: 400 > reply.status, status: reply.status, json: async () => reply.body, headers: {get: key => headers[key.toLowerCase()] || null}};
     }
     if (name.startsWith('https:') || name.startsWith('http:')) return serviceFetch(name, init);
-    if (name.startsWith('firmware/') && !missingParts.includes(name)) {   // a part the page writes itself (WEB-39)
-      parts.push(name);
-      return {ok: true, status: 200, arrayBuffer: async () => new ArrayBuffer(partBytes)};
-    }
+    if (name.startsWith('firmware/') && !missingParts.includes(name)) return partResponse(name);   // a part the page writes itself (WEB-39)
     if (!files.has(name)) return {ok: false, status: 404, json: async () => { throw new Error('404 ' + name); },
                                   arrayBuffer: async () => new TextEncoder().encode('<h1>404</h1>').buffer};
-    return {ok: true, status: 200, json: async () => JSON.parse(files.get(name))};
+    return {ok: true, status: 200, json: async () => JSON.parse(files.get(name), (key, value) => key === 'bytes' && partBytes !== null ? partBytes : value)};
   };
   const pageConsole = Object.fromEntries(['log', 'info', 'warn', 'error', 'debug'].map(k =>
     [k, (...a) => { consoleLines.push(a.map(String).join(' ')); }]));
@@ -927,7 +939,7 @@ function loadPage(opts = {}) {
                     pathname: '/cvsfl/' + page};
 
   const boards = opts.boards === null ? null : fakeBoards(opts.boards, clock);
-  const {URLs, Blob, fetch, pageConsole, blobs, consoleLines, requests, boardRequests, parts} = pageIO(files, opts.service, boards, opts.missingParts, (opts.rom || {}).partBytes);
+  const {URLs, Blob, fetch, pageConsole, blobs, consoleLines, requests, boardRequests, parts} = pageIO(files, opts.service, boards, opts.missingParts, (opts.rom || {}).partBytes === undefined ? null : opts.rom.partBytes, opts.partReply);
   // The flash the ROM loader reads (WEB-39): 16 MB by its ID unless a scenario says otherwise.
   const rom = Object.assign({chip: 'ESP32-S3', flashId: 0x1840ef}, opts.rom || {}), writes = Object.assign([], {stray: []});   // stray: an erase that did not come with a write
   if (opts.rom !== null) win.esptool = fakeEsptool(clock, rom, writes, () => {
