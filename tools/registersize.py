@@ -9,7 +9,9 @@
     python3 tools/registersize.py selftest      prove each rule can fire
 
 Budget, in words (`len(text.split())`, as `wc -w`): `need` 150, each `accepts`
-line 60, `note` 150. What belongs in an entry is requirements/CLAUDE.md; this
+line 60, `note` 150; and the whole entry (need, accepts and note together) 800
+words and 16 accepts lines, because the sections can each pass and the entry
+still be huge. What belongs in an entry is requirements/CLAUDE.md; this
 only counts. Obsolete entries are not judged.
 
 A ratchet in the shape of commentcheck.py, kept per entry. An entry over budget
@@ -40,7 +42,7 @@ import reqtrace  # noqa: E402
 
 ROOT = Path(__file__).resolve().parent.parent
 BASELINE = ROOT / "tools" / "registersize-baseline.json"
-BUDGET = {"need": 150, "accepts": 60, "note": 150}
+BUDGET = {"need": 150, "accepts": 60, "note": 150, "total": 800, "lines": 16}
 WARNINGS_PRINTED = 12   # figure-carrying lines `check` prints; `top --figures` prints all
 
 UNIT = r"(?:ms|µs|us|s|KB|kB|MB|B|bytes|instructions|Ir|%|x|×)"
@@ -52,11 +54,15 @@ def words(text):
     return len(text.split())
 
 
-def breaches(entry):
-    """The sections of `entry` over budget, {"need": n, "accepts": [n, ...], "note": n, "hash": h}, and its figure lines."""
-    need, note = entry.get("need") or "", entry.get("note") or ""
+def entry_parts(entry):
+    """(need, accepts lines, note) of `entry` as text."""
     lines = entry.get("accepts") or []
     lines = [lines] if isinstance(lines, str) else [str(line) for line in lines]
+    return entry.get("need") or "", lines, entry.get("note") or ""
+
+
+def section_breaches(need, lines, note):
+    """The per-section overruns: {"need": n, "accepts": [n, ...], "note": n}."""
     over = {}
     if words(need) > BUDGET["need"]:
         over["need"] = words(need)
@@ -65,6 +71,24 @@ def breaches(entry):
         over["accepts"] = long_lines
     if words(note) > BUDGET["note"]:
         over["note"] = words(note)
+    return over
+
+
+def entry_breaches(need, lines, note):
+    """The whole-entry overruns: {"total": words, "lines": count}."""
+    over = {}
+    total = words(need) + words(note) + sum(words(line) for line in lines)
+    if total > BUDGET["total"]:
+        over["total"] = total
+    if len(lines) > BUDGET["lines"]:
+        over["lines"] = len(lines)
+    return over
+
+
+def breaches(entry):
+    """What of `entry` is over budget, {"need": n, ..., "hash": h}, and its figure lines."""
+    need, lines, note = entry_parts(entry)
+    over = dict(section_breaches(need, lines, note), **entry_breaches(need, lines, note))
     if over:
         over["hash"] = hashlib.sha1(json.dumps([need, lines, note]).encode()).hexdigest()[:10]
     return over, [(entry["id"], words(line), line) for line in lines if FIGURE.search(line)]
@@ -85,7 +109,7 @@ def measure(entries):
 
 def within(now, cap):
     """Is the measured breach `now` no bigger than the recorded `cap`, section by section, line by line?"""
-    for section in ("need", "note"):
+    for section in ("need", "note", "total", "lines"):
         if now.get(section, 0) > cap.get(section, 0):
             return False
     lines_now, lines_cap = now.get("accepts", []), cap.get("accepts", [])
@@ -124,6 +148,10 @@ def describe(over):
         parts.append(f"{len(over['accepts'])} accepts line(s), longest {over['accepts'][0]}/{BUDGET['accepts']}")
     if "note" in over:
         parts.append(f"note {over['note']}/{BUDGET['note']}")
+    if "total" in over:
+        parts.append(f"entry {over['total']}/{BUDGET['total']} words")
+    if "lines" in over:
+        parts.append(f"{over['lines']}/{BUDGET['lines']} accepts lines")
     return ", ".join(parts)
 
 
@@ -162,7 +190,8 @@ def run_check(_args):
             print(f"  ... {len(figures) - WARNINGS_PRINTED} more: `python3 tools/registersize.py top --figures`")
     print(f"registersize: {live - len(over)} of {live} live entries within budget, "
           f"{len(over)} over ({len(baseline['entries'])} baselined); "
-          f"budget need {BUDGET['need']} / accepts line {BUDGET['accepts']} / note {BUDGET['note']} words")
+          f"budget need {BUDGET['need']} / accepts line {BUDGET['accepts']} / note {BUDGET['note']} words, "
+          f"entry {BUDGET['total']} words / {BUDGET['lines']} accepts lines")
     return 1 if failures else 0
 
 
@@ -174,31 +203,34 @@ def run_top(args):
         return 0
     rows = []
     for entry_id, found in over.items():
-        rows += [(found.get("need", 0), entry_id, "need"), (found.get("note", 0), entry_id, "note")]
+        rows += [(found.get("need", 0), entry_id, "need"), (found.get("note", 0), entry_id, "note"),
+                 (found.get("total", 0), entry_id, "entry")]
         rows += [(count, entry_id, "accepts") for count in found.get("accepts", [])]
     for count, entry_id, section in sorted((row for row in rows if row[0]), reverse=True)[:args.n]:
         print(f"{count:>6}  {entry_id:<8}{section}")
     return 0
 
 
-def run_record(args):
-    over, _ = measure(reqtrace.load_register())
-    baseline = load_baseline()
-    if baseline is None:
-        baseline = {"budget": BUDGET, "entries": {}}
-        added = dict(over)
-    else:
-        baseline["budget"] = BUDGET
-        added = {}
-    recorded = baseline["entries"]
-    if args.approve:
-        if args.approve not in over:
-            print(f"{args.approve} is not over budget; nothing to approve", file=sys.stderr)
-            return 1
-        if not args.why or not re.search(r"\d{4}-\d{2}-\d{2}", args.why) or not re.search(r"#\d+|https?://", args.why):
-            print("--why needs a date (YYYY-MM-DD) and an issue or PR link", file=sys.stderr)
-            return 1
-        added[args.approve] = dict(over[args.approve], approved=args.why)
+def adopted(baseline, over):
+    """Entries over only the whole-entry cap, seeded once when the baseline predates the cap."""
+    if "total" in baseline.get("budget", {}):
+        return {}
+    return {i: dict(f) for i, f in over.items() if i not in baseline["entries"] and ("total" in f or "lines" in f)}
+
+
+def approval(args, over):
+    """({id: breaches + reason}, error) for `record --approve`."""
+    if not args.approve:
+        return {}, None
+    if args.approve not in over:
+        return {}, f"{args.approve} is not over budget; nothing to approve"
+    if not args.why or not re.search(r"\d{4}-\d{2}-\d{2}", args.why) or not re.search(r"#\d+|https?://", args.why):
+        return {}, "--why needs a date (YYYY-MM-DD) and an issue or PR link"
+    return {args.approve: dict(over[args.approve], approved=args.why)}, None
+
+
+def lower(recorded, over):
+    """Turn the ratchet on `recorded` in place; the ids edited while still over budget."""
     refused = []
     for entry_id in list(recorded):
         was = recorded[entry_id]
@@ -209,6 +241,25 @@ def run_record(args):
                 recorded[entry_id] = dict(over[entry_id], approved=was["approved"])
         elif over[entry_id]["hash"] != was["hash"]:
             refused.append(entry_id)         # edited and still over: shorten it
+    return refused
+
+
+def run_record(args):
+    over, _ = measure(reqtrace.load_register())
+    baseline = load_baseline()
+    added = {}
+    if baseline is None:
+        baseline, added = {"budget": BUDGET, "entries": {}}, dict(over)
+    else:
+        added = adopted(baseline, over)
+        baseline["budget"] = BUDGET
+    approved, error = approval(args, over)
+    if error:
+        print(error, file=sys.stderr)
+        return 1
+    added.update(approved)
+    recorded = baseline["entries"]
+    refused = lower(recorded, over)
     recorded.update(added)
     refused += [entry_id for entry_id in over if entry_id not in recorded]
     if refused:
@@ -258,6 +309,11 @@ def run_selftest(_args):
     bigger, _ = measure([sample("A-1", note="w " * 260)])
     check(len(judge(bigger, approved)) == 1, "an approved entry may not grow")
     check(len(judge({}, {"budget": {"need": 1}, "entries": {}})) == 1, "a different budget fails")
+    many, _ = measure([sample("A-1", accepts=["w"] * 17)])
+    check("lines" in many["A-1"] and len(judge(many, empty)) == 1, "a new entry of 17 accepts lines fails")
+    huge, _ = measure([sample("A-1", need="w " * 150, accepts=["w " * 55] * 10, note="w " * 150)])
+    check("total" in huge["A-1"] and "need" not in huge["A-1"] and len(judge(huge, empty)) == 1,
+          "sections within budget but the entry over 800 words fails")
     _, figures = measure([sample("A-1", accepts=["boot took 4.2 s before the change"])])
     check(len(figures) == 1 and judge({}, empty) == [], "a figure line is a warning only")
     _, figures = measure([sample("A-1", accepts=["a press costs at most 1.2x LVGL's own search"])])
@@ -267,7 +323,7 @@ def run_selftest(_args):
 
 def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__.split("\n")[0], formatter_class=argparse.RawTextHelpFormatter,
-                                     epilog="Budget: need 150, accepts line 60, note 150 words. See requirements/CLAUDE.md.")
+                                     epilog="Budget: need 150, accepts line 60, note 150 words; entry 800 words, 16 accepts lines. See requirements/CLAUDE.md.")
     commands = parser.add_subparsers(dest="command", required=True)
     commands.add_parser("check", help="fail on a new breach, a touched entry still over, or a stale baseline")
     top = commands.add_parser("top", help="the largest breaches")
