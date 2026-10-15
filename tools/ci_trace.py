@@ -26,7 +26,7 @@ import tempfile
 import time
 from pathlib import Path
 
-import yaml
+import ci_workflow
 
 ROOT = Path(__file__).resolve().parent.parent
 # Steps that build or install what later steps share: they run whenever any step of the job does.
@@ -42,10 +42,9 @@ CHAIN = ("The renderer, built and rendered where a pointer is four bytes", "What
 
 
 def steps(job):
-    for top in job.get("steps", []):
-        for step in top.get("parallel", [top]):
-            if "run" in step and step.get("name"):
-                yield step
+    for step in ci_workflow.steps(job):
+        if "run" in step and step.get("name"):
+            yield step
 
 
 def tracked():
@@ -71,7 +70,7 @@ def trace_step(step, environment, files):
 
 
 def trace_job(job_name, out_path, skip):
-    job = yaml.safe_load((ROOT / ".github/workflows/build.yml").read_text())["jobs"][job_name]
+    job = ci_workflow.load(ROOT)["jobs"][job_name]
     head = subprocess.run(["git", "rev-parse", "HEAD"], capture_output=True, text=True, check=True, cwd=ROOT).stdout.strip()
     environment = {**os.environ, **{key: str(value) for key, value in (job.get("env") or {}).items()},
            "GITHUB_SHA": head, "GITHUB_WORKSPACE": str(ROOT), "CI_BASE_SHA": head, "CI_PR_BASE": "",

@@ -31,6 +31,8 @@ import subprocess
 from collections import defaultdict
 from pathlib import Path
 
+import ci_workflow
+
 WORKFLOW = ".github/workflows/build.yml"
 
 TOK = re.compile(
@@ -236,13 +238,12 @@ def js_imports(repo, f):
 
 
 def load_jobs(repo):
-    import yaml
-    return yaml.safe_load(repo.text(WORKFLOW))["jobs"]
+    return ci_workflow.parse(repo.text(WORKFLOW))["jobs"]
 
 
 def entries(repo, job):
     found, texts = set(), [json.dumps(job.get("env", {}))]
-    for step in (member for top in job["steps"] for member in top.get("parallel", [top])):
+    for step in ci_workflow.steps(job):
         texts += [_no_comments(str(step.get(key, ""))) for key in ("run", "uses")]
         texts += [json.dumps(step.get(key, {})) for key in ("with", "env")]
         uses = step.get("uses", "")

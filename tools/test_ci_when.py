@@ -79,6 +79,9 @@ cases += [("--check on a diff outside its traced reads: exits 1, says why", run(
            lambda status, out: status == 0),
           ("--traced on a step nothing traced: exits 2", run(head, [], "--check", step="os-e2e/no such step", traced=True),
            lambda status, out: status == 2)]
+cases.append(("ci_workflow, the one reader of build.yml, is shown able to fail",
+              (subprocess.run([sys.executable, str(ROOT / "tools/ci_workflow.py"), "selftest"], capture_output=True, text=True).returncode, ""),
+              lambda status, out: status == 0))
 bad = [name for name, got, ok in cases if not ok(*got)]
 for name, _, _ in cases:
     print(("FAIL " if name in bad else "ok   ") + name)

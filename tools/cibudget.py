@@ -44,6 +44,7 @@ from pathlib import Path
 
 import yaml
 
+import ci_workflow
 from reqidcheck import CannotAsk, api, slug
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -71,9 +72,9 @@ def day(s):
 def steps(wf):
     """(job id, step key, step) for every step, a `parallel:` block's too; key is the name, else the first line of run."""
     for jid, job in wf["jobs"].items():
-        for st in (x for top in job.get("steps", []) for x in top.get("parallel", [top])):
-            key = st.get("name") or (st.get("run") or st.get("uses") or "?").strip().splitlines()[0][:80]
-            yield jid, key, st
+        for step in ci_workflow.steps(job):
+            key = step.get("name") or (step.get("run") or step.get("uses") or "?").strip().splitlines()[0][:80]
+            yield jid, key, step
 
 
 def run_steps(wf):
@@ -198,14 +199,14 @@ def static_findings(wf, files, reg, base, req_text, now):
 
 
 def load(root):
-    wf = yaml.safe_load((root / GATE_FILES[0]).read_text())
+    workflow = ci_workflow.load(root)
     files = {p: (root / p).read_text() for p in GATE_FILES if (root / p).exists()}
     for p in sorted((root / ".github/workflows").glob("*.yml")):
         files.setdefault(str(p.relative_to(root)), p.read_text())
     reg = yaml.safe_load((root / REGISTER).read_text())
     base = json.loads((root / BASELINE).read_text())
     req = (root / "requirements/CI-23.md").read_text()
-    return wf, files, reg, base, req
+    return workflow, files, reg, base, req
 
 
 def cmd_check(root):

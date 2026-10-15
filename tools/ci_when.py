@@ -22,13 +22,10 @@ WORKFLOW = ".github/workflows/build.yml"
 
 def step_named(text, job, name):
     """The step called `name` in `job` of a build.yml text, or None."""
-    import yaml
-    loader = getattr(yaml, "CSafeLoader", yaml.SafeLoader)
-    jobs = (yaml.load(text, Loader=loader) or {}).get("jobs") or {}
-    for top in (jobs.get(job) or {}).get("steps") or []:
-        for step in top.get("parallel", [top]):
-            if step.get("name") == name:
-                return step
+    import ci_workflow
+    for step in ci_workflow.steps((ci_workflow.parse(text).get("jobs") or {}).get(job) or {}):
+        if step.get("name") == name:
+            return step
     return None
 
 

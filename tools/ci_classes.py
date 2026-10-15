@@ -211,11 +211,11 @@ def _jobs_problems():
 
 def _workflow_problems():
     """#1619: a lumilang-tools pin bump runs lumilanggen's staleness check in a cheap job; os-e2e skips it."""
-    import yaml
-    jobs = yaml.safe_load((Path(__file__).resolve().parent.parent / ".github/workflows/build.yml").read_text())["jobs"]
-    ifs = [str(s.get("if", "")) for j in ("logic", "validate") for s in jobs[j]["steps"]
-           if "tools/lumilanggen.py --check" in str(s.get("run", ""))]
-    if not any("g_%s " % g in i for i in ifs for g in path_class("lumilang-tools", {"lumilang-tools"})[1]):
+    import ci_workflow
+    jobs = ci_workflow.load(Path(__file__).resolve().parent.parent)["jobs"]
+    conditions = [str(step.get("if", "")) for job in ("logic", "validate") for step in ci_workflow.steps(jobs[job])
+                  if "tools/lumilanggen.py --check" in str(step.get("run", ""))]
+    if not any("g_%s " % group in condition for condition in conditions for group in path_class("lumilang-tools", {"lumilang-tools"})[1]):
         return ["a lumilang-tools pointer runs lumilanggen --check in no logic or validate step"]
     return []
 
