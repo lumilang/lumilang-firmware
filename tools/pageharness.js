@@ -487,7 +487,7 @@ class ProbeSim {
   // `then`: what an answer leads to, instead of the guided run's next stage.
   ask(id, q, opts, then = null) {
     this.pending = {id, opts, then, line: JSON.stringify(
-      {t: 'ask', id, seq: ++this.asked, q, ui: 'buttons', opts: opts.map(v => ({v, l: v})), timeout_ms: 120000})};
+      {t: 'ask', id, seq: ++this.asked, q, ui: opts.length ? 'buttons' : 'text', opts: opts.map(value => ({v: value, l: value})), timeout_ms: 120000})};
     this.say({t: 'ask', id, msg: 'YOUR TURN - answer with the buttons below'});
     this.emitted.push(this.pending.line);
     if (this.sink) this.sink(this.pending.line);
@@ -518,7 +518,7 @@ class ProbeSim {
     if (this.pending) {
       const p = this.pending;
       text = this.untagged(text);
-      if (!p.opts.includes(text)) {
+      if (p.opts.length && !p.opts.includes(text)) {
         this.say({t: 'err', msg: 'not one of the options', id: p.id, got: text});
         return;
       }
@@ -1239,6 +1239,7 @@ function probeSteps(refuse = []) {
     if (verb === 'i2cscan') sim.say({t: 'i2cscan', sda: +words[1], scl: +words[2], outcome: 'ok', confirmed: {}, acked_only: []});
     else if (verb === 'lamp map') sim.say({t: 'lamp_map', ready: true});
     else if (verb === 'lamp') sim.ask('lamp.lit', 'Is it lit?', ['lit', 'dark'], value => sim.say({t: 'lamp', asked: '', white: true, answer: value}));
+    else if (verb === 'draw' && words[1] === 'describe') sim.ask('draw.describe', 'Describe what you see, in your own words - short is fine.', [], value => sim.say({t: 'draw', pattern: 'describe', drawn: true, answer: value}));
     else if (verb === 'draw') sim.ask('draw.' + words[1], 'Four bars were drawn. What colours do you see?', ['rgbw', 'bgrw'],
       value => sim.say({t: 'draw', pattern: words[1], drawn: true, answer: value}));
     else if (['step', 'touchrst', 'expander', 'rail'].includes(verb)) sim.say({t: {step: 'step', touchrst: 'touch_reset', expander: 'expander_step', rail: 'rail'}[verb], group: 'test'});

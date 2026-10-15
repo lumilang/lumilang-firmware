@@ -110,9 +110,12 @@
   "loop.step.scan": "Reading the touch bus pairs boards like this use:",
   "loop.step.rail": "Testing what powers the panel and touch:",
   "loop.step.lamp": "Looking for the backlight:",
+  "loop.step.draw": "Drawing a test pattern:",
   "loop.step.at": "(step {at} of {n})",
   "gate.closed": "The board did not identify itself, so no setup session was opened and nothing was sent.",
   "gate.again": "Ask the board again",
+  "loop.answer.placeholder": "Type what you see",
+  "loop.answer.send": "Send",
   "loop.dontknow": "I don’t know",
   "loop.dontknow.wait": "The board closes this question by itself in a moment; the next step follows then."
 }

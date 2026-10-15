@@ -110,9 +110,12 @@
   "loop.step.scan": "Lese die Touch-Bus-Paare, die Boards wie dieses nutzen:",
   "loop.step.rail": "Teste, was Panel und Touch mit Strom versorgt:",
   "loop.step.lamp": "Suche die Hintergrundbeleuchtung:",
+  "loop.step.draw": "Zeichne ein Testbild:",
   "loop.step.at": "(Schritt {at} von {n})",
   "gate.closed": "Das Board hat sich nicht gemeldet, deshalb wurde keine Einrichtungssitzung geöffnet und nichts gesendet.",
   "gate.again": "Board erneut fragen",
+  "loop.answer.placeholder": "Beschreibe, was du siehst",
+  "loop.answer.send": "Senden",
   "loop.dontknow": "Weiß ich nicht",
   "loop.dontknow.wait": "Das Board schließt diese Frage gleich von selbst; danach geht es weiter."
 }

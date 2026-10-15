@@ -474,11 +474,12 @@ function makeFingerprint(env) {
     $('fpBox').innerHTML = '<div id="fpLoop" class="notice"' + (loop.current ? ' data-board="' + esc(loop.current.board) + '">' + heading(loop.current, loop.reply)
       : '>' + replyNotes(loop.reply, nameOf, tx)) +
       '<p class="fpwait">' + tx('loop.step.' + step.kind) + ' ' + esc(step.why) + ' ' + tx('loop.step.at', {at: Math.min(step.at + 1, step.commands.length), n: step.commands.length}) + '</p>' +
-      (asking ? questionHtml(question, step.unsure, tx, esc) : '') + '</div>' + more();
+      (asking ? questionHtml(question, step.unsure, tx, esc, answerTag(asked).length) : '') + '</div>' + more();
     wireMore();
     env.waiting(asking && !step.unsure);
     if (!asking) return;
-    question.options.forEach((option, index) => { $('fpAnswer' + index).onclick = () => env.send('@' + asked.seq + ' ' + option.value); });
+    question.options.forEach((option, index) => { $('fpAnswer' + index).onclick = () => env.send(answerTag(asked) + option.value); });
+    if (!question.options.length) wireTextAnswer($('fpAnswerText'), $('fpAnswerSend'), line => env.send(answerTag(asked) + line));
     $('fpUnsure').onclick = () => { step.unsure = true; renderStep(); };
   }
 
@@ -868,9 +869,22 @@ function opened(loop, candidate) {
   return candidate;
 }
 // The probe takes no answer outside its options: "I don't know" sends nothing and leaves the question to its own timeout.
-function questionHtml(question, unsure, tx, escapeHtml) {
-  return '<p><strong>' + escapeHtml(question.text) + '</strong></p><p>' + question.options.map((option, index) =>
-    '<button class="btn' + (index ? ' ghost' : '') + '" id="fpAnswer' + index + '">' + escapeHtml(option.label) + '</button>').join(' ') +
+// A question with no options is free text (the probe's `ui: text`); its console line holds 95 characters, the tag included.
+const QUESTION_LINE_MAX = 95;
+const answerTag = asked => '@' + asked.seq + ' ';
+// One send per question: the field and button lock, a second line would reach the probe as a stale answer.
+function wireTextAnswer(field, send, submit) {
+  send.onclick = () => { field.disabled = send.disabled = true; submit(field.value.replace(/[\r\n]+/g, ' ')); };
+  field.onkeydown = event => { if (event.key === 'Enter') send.onclick(); };
+  field.focus();
+}
+function questionHtml(question, unsure, tx, escapeHtml, tagLength) {
+  const choices = question.options.length
+    ? question.options.map((option, index) =>
+      '<button class="btn' + (index ? ' ghost' : '') + '" id="fpAnswer' + index + '">' + escapeHtml(option.label) + '</button>').join(' ')
+    : '<input id="fpAnswerText" type="text" maxlength="' + (QUESTION_LINE_MAX - tagLength) + '" placeholder="' + tx('loop.answer.placeholder') +
+      '"> <button class="btn" id="fpAnswerSend">' + tx('loop.answer.send') + '</button>';
+  return '<p><strong>' + escapeHtml(question.text) + '</strong></p><p>' + choices +
     ' <button class="link" id="fpUnsure">' + tx('loop.dontknow') + '</button></p>' + (unsure ? '<p class="hint">' + tx('loop.dontknow.wait') + '</p>' : '');
 }
 

@@ -414,6 +414,33 @@ scenario('the loop: a draw step’s question is shown in the probe’s own words
         'the answer reaches the probe, and its record and the step go back: ' + JSON.stringify(last.probe || []).slice(0, 200));
 });
 
+// @req WEB-34
+scenario('the loop: every question kind offers a usable input, and the answer goes to the probe as the contract says', async function loopAnswers() {
+  const DESCRIBE = {kind: 'draw', commands: ['draw describe hold=60000'], why: 'its colours'};
+  const open = async step => detected({identify: true, steps: probeSteps(), svc: fpSession.service({candidates: THREE, steps: [step]})});
+  const choice = await open(Object.assign({}, LAMP, {question: null}));   // the probe's own two options, no service wording
+  check(inBox(choice, 'fpAnswer0') && inBox(choice, 'fpAnswer1') && !inBox(choice, 'fpAnswerText') && inBox(choice, 'fpUnsure'), 'a choice: one button per option, I don’t know beside them');
+  choice.click('fpAnswer0');
+  await choice.clock.advance(100);
+  check(choice.sim.sent.includes('@1 lit'), 'and the option’s value is sent tagged: ' + choice.sim.sent.slice(-2).join(' | '));
+  const text = await open(DESCRIBE);
+  const html = text.$('fpBox').innerHTML;
+  check(inBox(text, 'fpAnswerText') && inBox(text, 'fpAnswerSend') && inBox(text, 'fpUnsure') && !inBox(text, 'fpAnswer0') && html.includes('in your own words') && !html.includes('loop.'),
+        'free text: the probe’s question, a text box, a send button and I don’t know: ' + html.slice(0, 300));
+  check(/id="fpAnswerText"[^>]*maxlength="9[0-9]"/.test(html) && 95 - Number(/maxlength="(\d+)"/.exec(html)[1]) === '@1 '.length, 'the box holds what the probe’s console line holds after the tag: ' + html.slice(0, 300));
+  const field = text.$('fpAnswerText');
+  field.value = 'a purple band';
+  field.fire('keydown', {key: 'Enter'});
+  await text.clock.advance(100);
+  check(text.sim.sent.includes('@1 a purple band') && text.sim.sent.filter(line => line.startsWith('@1 ')).length === 1, 'Enter sends the words tagged, once: ' + text.sim.sent.slice(-3).join(' | '));
+  check(asked(text).slice(-1)[0].probe.some(line => line.t === 'draw' && line.answer === 'a purple band'), 'and the probe’s record goes back to the service');
+  const button = await open(DESCRIBE);
+  button.$('fpAnswerText').value = 'dark';
+  button.click('fpAnswerSend');
+  await button.clock.advance(100);
+  check(button.sim.sent.includes('@1 dark'), 'the send button sends it too: ' + button.sim.sent.slice(-2).join(' | '));
+});
+
 scenario('the loop: the probe’s own panel record before a lamp ask leaves the probe in charge, so the next step still runs on it', async function loop2c() {
   const DRAW = {kind: 'draw', commands: ['draw bars hold=60000'], why: 'its colours'};
   const P = await detected({identify: true, steps: probeSteps(), svc: fpSession.service({candidates: THREE, steps: [Object.assign({}, LAMP), DRAW]})});
