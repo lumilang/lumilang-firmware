@@ -980,7 +980,8 @@ function loadPage(opts = {}) {
     // that does not answer `hello`), or the board card's Install (`new`) and Update (`panel`); the ROM loader holds the port,
     // writes, hard-resets (none with `installerReset: false`) and lets go. Returns that write: addresses and bytes.
     async install(which, opts = {}) {
-      if (which === 'install') return installerDialog(opts);   // namecheck: ok the method's parameter as it was
+      if (which === 'install') return installerDialog('installBtn', opts);   // namecheck: ok the method's parameter as it was
+      if (which === 'panel' && declared.has('panelBtn')) return installerDialog('panelBtn', opts);   // a page published before 2026-10-14
       Object.assign(rom, {chip: opts.chip || 'ESP32-S3', hardReset: opts.installerReset !== false});
       const before = writes.length;
       if (which === 'probe') {
@@ -998,8 +999,8 @@ function loadPage(opts = {}) {
   };
   // The install page's esp-web-tools 10.4.0, in the order it performs one: the button is pressed, a dialog takes the port,
   // the write finishes, the installer hard-resets over RTS (not with `installerReset: false`), lets go, and closes.
-  async function installerDialog(options) {
-    const host = $('installBtn');
+  async function installerDialog(button, options) {
+    const host = $(button);
     host.querySelector('button[slot=activate]').fire('click');
     const handed = {manifest: host.getAttribute('manifest'), blobs: new Map(blobs)};
     port.held = true;

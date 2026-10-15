@@ -206,6 +206,8 @@ async function serialPage(makeProbe, booted, environment, api, html) {
   if (!(await pumpUntil(harnessPage, () => booted(probe), 300000))) throw new Error('the probe never booted');
   harnessPage.click('fpIdentify');
   await pumpUntil(harnessPage, () => false, 3000);
+  // A page published before Start detection connected (2026-10-14) is connected through its own button.
+  if (!harnessPage.port.open_ && harnessPage.declared.has('justConnect')) await harnessPage.attach();
   return harnessPage;
 }
 
