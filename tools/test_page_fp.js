@@ -24,6 +24,11 @@ const SOME = {temp_dc: 318, decay: {sweep: 'full', cap_us: 20000, pull_cap_us: 1
 const BOARD = Object.assign({record: RECORD, pins: pins('HFFFAAXHLFFHHLLAFFHLHHXLFFHLF')}, SOME);          // esp32-4848s040c's, one pin off
 const TWINS = Object.assign({record: RECORD, pins: pins('HFHFFLXFFHHLLFFAFFHLXFFHHLFXL')}, SOME);          // between dlc35010r and nm-epd-420
 const STRANGER = {record: RECORD, pins: pins('LLLLLLLLLLLLLLLLLLLLLLLLLLLLL')};      // like nothing in the library
+// A record v4 as the probe's host build prints it (probe/test/lumip_host/captures), in the sections ProbeSim answers.
+const PRINTED = JSON.parse(fs.readFileSync(path.join(__dirname, '..', 'probe', 'test', 'lumip_host', 'captures', 'probe-esp32s3.console'), 'utf8')
+  .split('\n').filter(line => line.startsWith('{"t":"fp"')).at(-1));
+const {t: _type, adc: _adc, pins: printedPins, decay: printedDecay, temp_dc: printedTemperature, race: printedRace, i2c: printedI2c, ...printedRecord} = PRINTED;   // adc needs pins: left out
+const PROBED = {record: printedRecord, pins: printedPins, decay: printedDecay, temp_dc: printedTemperature, race: printedRace, i2c: printedI2c};
 const MAC = 'C0:4E:30:00:8B:00', SSID = 'Workshop Net 7', PASS = 'not-a-real-pass-9Z';
 // What the real importer (lumilang-tools#75 at dab6474) returns for its m5stack-dial ESPHome fixture.
 const IMPORTED = JSON.parse(fs.readFileSync(path.join(__dirname, 'testdata', 'import-m5dial.json'), 'utf8')).result;
@@ -328,6 +333,21 @@ const SCAN = {kind: 'scan', commands: ['i2cscan 8 18', 'i2cscan 18 17'], why: 't
 const LAMP = {kind: 'lamp', commands: ['lamp map clear', 'lamp map id=nm-epd-420 ctrl=SSD1683 bus=spi', 'lamp white=1 hold=20000'],
               question: LAMP_QUESTION, why: 'nm-epd-420 drawn white with its own pins'};
 const probeSaid = P => P.sim.sent.filter(line => /^(i2cscan|lamp|draw|step|touchrst|expander|rail) /.test(line) || /^@\d+ /.test(line));
+
+// @req WEB-40: the decay runs only where the service's health allows it; elsewhere the race runs alone and the flow goes on.
+for (const [where, decay, allowed] of [['placed outside the US', true, true], ['placed in the US', false, false], ['the service does not place', undefined, false]]) {
+  scenario('a client ' + where + ': ' + (allowed ? 'the decay runs, with the race' : 'no decay command and no decay in the record, the race runs alone') +
+           ', and the loop asks for candidates', async function region1() {
+    const page = await detected({identify: true, fp: PROBED, wait: 16000, svc: fpSession.service({decay, candidates: THREE})});
+    const commands = page.sim.sent.filter(line => line.startsWith('fingerprint '));
+    check(commands.join(' | ') === ['silicon', 'pins', allowed ? 'decay' : 'race', 'i2c'].map(section => 'fingerprint ' + section).join(' | '),
+          'the sections read: ' + commands.join(' | '));
+    const record = JSON.parse((sent(page).find(request => request.url === API + '/v1/identify') || {}).body || '{}').record || {};
+    check(['decay' in record, 'temp_dc' in record, 'race' in record].join() === [allowed, allowed, true].join(),
+          'decay ' + ('decay' in record) + ', temp_dc ' + ('temp_dc' in record) + ', race ' + ('race' in record));
+    check(asked(page).length === 1 && shows(page, 'nm-epd-420'), 'the session opened and the first candidate is shown: ' + page.$('fpBox').innerHTML.slice(0, 160));
+  });
+}
 
 scenario('the loop: the page reads every section, then shows the service’s first candidate and ranks nothing', async function loop1() {
   const P = await detected({identify: true, fp: TWINS, wait: 16000, svc: fpSession.service({candidates: THREE})});

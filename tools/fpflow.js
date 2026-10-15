@@ -6,6 +6,7 @@
 // @req WEB-35
 // @req WEB-37
 // @req WEB-39
+// @req WEB-40
 // The flashing page's identification, questions, identify session, soft confirmation, screen proof and contribution
 // (probe/FINGERPRINT.md §0, §5, §7.2). Inlined into FLOW_JS at __FP_JS__; makeFingerprint(env) reaches everything
 // outside itself through env, so the page wires it and the harness drives it. The package and the importer arrive as
@@ -18,8 +19,7 @@ function makeFingerprint(env) {
   const B = () => env.win.BoardFingerprint || null;
   const BI = () => env.win.BoardImport || null;
   const SESSIONS_KEY = 'df.identify';
-  const SECTIONS = ['silicon', 'pins', 'decay', 'i2c'];
-  const WAIT = {silicon: 12000, pins: 15000, decay: 30000, i2c: 15000};
+  const WAIT = {silicon: 12000, pins: 15000, decay: 30000, race: 15000, i2c: 15000};
   const F = {active: false, raw: null, want: null, tried: [],
              choice: null, imp: null, session: null, identify: null, t: {}, svcSaid: false, digits: null, proof: null,
              outcome: null, lib: null, rom: {}, gate: null, hello: null, entry: null, legacy: false, noProbe: false,
@@ -364,9 +364,10 @@ function makeFingerprint(env) {
   const REASONS = ['timeout', 'misses', 'digits', 'restarted', 'user'];
   const nameOf = id => boardName(id, env.boards, F.lib);
 
-  // Every section the probe can give, in order, then the session opens; matching is the service's alone.
+  // Every section the probe can give, in order, then the session opens; matching is the service's alone. The decay runs
+  // only where the service's health said so, else the race alone (WEB-40).
   function collected() {
-    const sections = F.raw && F.raw.src === 'probe' ? SECTIONS : SECTIONS.slice(0, 2);
+    const sections = F.raw && F.raw.src === 'probe' ? ['silicon', 'pins', F.decayAllowed ? 'decay' : 'race', 'i2c'] : ['silicon', 'pins'];
     const next = sections.find(section => !F.tried.includes(section));
     if (!F.active) return;
     if (next) { collect(next); return; }
@@ -832,12 +833,14 @@ function makeFingerprint(env) {
 
   // --- start ---------------------------------------------------------------------------------------------------
   // Identify is offered only once the service answers GET /v1/health; until then, or if it does not, Pick and
-  // local identification. The health check carries nothing.
+  // local identification. The health check carries nothing; its answer says whether this client may run the decay.
   async function health() {
     if (!env.api) return;
     try {
       const r = await env.fetch(env.api + '/v1/health', {method: 'GET', credentials: 'omit', mode: 'cors'});
-      F.healthy = !!(r.ok && (await r.json()).ok);
+      const answer = r.ok ? await r.json() : {};
+      F.healthy = !!answer.ok;
+      F.decayAllowed = answer.decay === true;
     } catch (error) { F.healthy = false; F.healthRefused = true; }
     F.healthChecked = true;
     if (B()) renderChoice();

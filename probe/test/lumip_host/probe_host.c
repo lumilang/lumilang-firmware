@@ -150,13 +150,13 @@ int main(int argc, char **argv)
         return rc;
     }
     host_seed_secrets();
-    static const char *const SESSION[] = {NULL, "silicon", "pins", "pins", "decay", "i2c", "all", "pins", "bogus"};
-    for (size_t i = 0; i < sizeof(SESSION) / sizeof(SESSION[0]); i++) {
-        probe_fingerprint(SESSION[i]);
+    static const char *const SESSION[] = {NULL, "silicon", "pins", "pins", "race", "decay", "i2c", "all", "pins", "bogus"};
+    for (size_t command = 0; command < sizeof(SESSION) / sizeof(SESSION[0]); command++) {
+        probe_fingerprint(SESSION[command]);
     }
     s_panel_up = true;
-    for (size_t i = 4; i < 7; i++) {
-        probe_fingerprint(SESSION[i]);
+    for (size_t command = 4; command < 8; command++) {   /* race, decay, i2c and all, refused while a panel is driven */
+        probe_fingerprint(SESSION[command]);
     }
     return 0;
 }

@@ -544,7 +544,7 @@ class ProbeSim {
   // swallowed when `helloSilent`, and an unknown command (the default) before the gate existed.
   verb(text) {
     const section = text.startsWith('fingerprint ') ? text.slice(12) : null;
-    if (['silicon', 'pins', 'decay', 'i2c'].includes(section) && this.fp) { this.fingerprint(section); return true; }
+    if (['silicon', 'pins', 'decay', 'race', 'i2c'].includes(section) && this.fp) { this.fingerprint(section); return true; }
     if (this.steps && this.steps(text, this)) return true;
     if (text !== 'hello' || !this.hello) return false;
     if (!this.helloSilent) this.clock.setTimeout(() => this.say(Object.assign({t: 'hello'}, this.hello)), 50);
@@ -552,12 +552,14 @@ class ProbeSim {
   }
 
   // @req WEB-25: the `fingerprint` command (probe/FINGERPRINT.md §7.1): one {"t":"fp"} line holding silicon and
-  // every section collected so far. `fp` is {record, pins, decay, temp_dc, i2c}; a section left out is never answered.
+  // every section collected so far. `fp` is {record, pins, decay, temp_dc, race, i2c}; a section left out is never answered,
+  // and decay brings temp_dc and the race with it, as the probe's does.
   fingerprint(section) {
     const f = this.fp;
     if (section !== 'silicon' && f[section] === undefined) return;
+    const along = section === 'decay' ? {temp_dc: f.temp_dc, race: f.race} : {};
     this.fpHave = Object.assign(this.fpHave || {}, section === 'silicon' ? {} : {[section]: f[section]},
-                                section === 'decay' && f.temp_dc !== undefined ? {temp_dc: f.temp_dc} : {});
+                                Object.fromEntries(Object.entries(along).filter(([, value]) => value !== undefined)));
     this.clock.setTimeout(() => this.say(Object.assign({t: 'fp'}, f.record, this.fpHave)),
                           section === 'decay' ? 9000 : 200);
   }
@@ -1049,7 +1051,9 @@ const SUPPORT = {consent: {version: 'support-consent-1', text: 'Publish this sup
 const supportPath = (path, tail) => path.startsWith('/v1/setups/') && path.split('?')[0].endsWith(tail);
 // The service's routes as [method, path test, answer]; the first that matches answers.
 const ROUTES = [
-  ['GET', p => p === '/v1/health', o => (o.unhealthy ? {status: 503, body: {}} : {status: 200, body: {ok: true, version: 'test'}})],
+  // `decay` as the service placed the client (WEB-40): true unless an option says false, or undefined for a service that does not say.
+  ['GET', path => path === '/v1/health', options => (options.unhealthy ? {status: 503, body: {}}
+    : {status: 200, body: Object.assign({ok: true, version: 'test'}, 'decay' in options ? (options.decay === undefined ? {} : {decay: options.decay}) : {decay: true})})],
   ['POST', p => p === '/v1/identify', () => ({status: 201, body: {experimental: true, library: {version: '2026.10.08.test'},
     decision: 'match', session: {id: 's1', key: 'k1'}}})],
   ['GET', p => p === '/v1/setups/consent', () => ({status: 200, body: CONSENT})],

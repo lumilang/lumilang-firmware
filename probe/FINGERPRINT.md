@@ -370,9 +370,9 @@ pulls; the classic ESP32's 32 and 33 share one, so they flip in one store), the 
 repeats, and polls the input registers for a fixed budget. An outcome is `[repeats, [pins of rank 1], [pins of rank
 2], ...]`: pins whose first flip lands in the same sample share a rank, a pin that did not flip is not listed, and each
 distinct outcome appears once with how many of the `n` repeats gave it, so every pair's win tally follows. It runs
-after the decay in `fingerprint decay`, `all` and `collect`, also on a QEMU image, and stays in the session's later
-records. Only pins and tallies are written: no cycle count, poll count or time, per pin or per race. Nothing ranks or
-matches on it yet.
+after the decay in `fingerprint decay`, `all` and `collect`, alone in `fingerprint race` where the decay may not run (WEB-40),
+also on a QEMU image, and stays in the session's later records. Only pins and tallies are written: no cycle count, poll
+count or time, per pin or per race. Nothing ranks or matches on it yet.
 
 ---
 
@@ -905,7 +905,7 @@ recorded").
 
 ### 7.1 Firmware collector (probe and panel), HW-34 / HW-37
 
-1. `fingerprint [silicon|pins|decay|i2c|all|collect]` on the probe prints one
+1. `fingerprint [silicon|pins|decay|race|i2c|all|collect]` on the probe prints one
    `{"t":"fp",...}` line that the package's `parseRecord()` accepts, ≤ 3072
    bytes, for esp32 and esp32s3 builds (a host test feeds a captured line
    to both implementations).

@@ -8,15 +8,15 @@ supplies the silicon, pads and bus around them), runs both for three chip famili
 console to the package's JavaScript parser and its Python twin: they must give identical results,
 every field must be known to the parser, no seeded credential may appear in any output, the panel
 prints its fingerprint record and nothing else, and truncated, spliced and interleaved lines parse. The pin race
-ranks the host model's loads (probe_host.c) in order on every repeat, leaving out the pin that never flips, and the
-package derives the pins whose decay never crossed from decayEligible alone.
+ranks the host model's loads (probe_host.c) in order on every repeat, leaving out the pin that never flips, and runs
+alone with no decay; the package derives the pins whose decay never crossed from decayEligible alone.
 
 The host has no pad capacitance: the decay values are a formula, so only the line format and the
 field set are the firmware's own. lumip_host/captures/ is what this prints, written by --regen and
 never by hand; a firmware change that moves it fails here until it is regenerated and reviewed.
 The recorded probe runs (runs/, fp_runs/) are real boards' consoles and are held to the same rules.
 
-@req HW-34 @req CLD-81 @req HW-96
+@req HW-34 @req CLD-81 @req HW-96 @req WEB-40
 """
 import json
 import os
@@ -188,6 +188,13 @@ def check_race(name, text, fails):
                 fails.append(f"{name}: the {side} race is {race[side]}, the loads give {want}")
 
 
+def check_race_alone(name, text, fails):
+    """`fingerprint race` before any decay: its record carries the race and no decay (WEB-40)."""
+    first = next((json.loads(line) for line in fp_lines(text) if '"race"' in line), {})
+    if "decay" in first:
+        fails.append(f"{name}: the first record with the race also carries a decay")
+
+
 def check_absent(name, text, fails):
     """A pin that crossed nowhere is not in decay.pins, and decayClass gives it no crossing in every phase."""
     sys.path.insert(0, str(PKG / "python"))
@@ -258,6 +265,7 @@ def main():
             check_panel(name, outs[k], fails)
             continue
         check_race(name, outs[k], fails)
+        check_race_alone(name, outs[k], fails)
         check_absent(name, outs[k], fails)
         check_mixed(name, outs[k], canaries, fails)
         check_cuts(name, outs[k], fails)

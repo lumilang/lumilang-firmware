@@ -58,14 +58,14 @@ async function start({api}) {
   const {createMaintainerApp} = await load('src/setups/maintain.ts');
   const {FsObjects} = await load('src/setups/objects.ts');
   const clock = {t: Date.UTC(2026, 9, 8, 9)};
-  const h = await asHarness(PROFILES[0], {clock});
+  const harness = await asHarness(PROFILES[0], {clock, setups: {countryOf: () => 'DE'}});   // placed outside the US, so the decay runs (WEB-40)
   const token = randomBytes(24).toString('hex');
-  const m = createMaintainerApp({db: h.db, objects: new FsObjects(h.objectsDir), token, now: () => clock.t,
+  const maintainer = createMaintainerApp({db: harness.db, objects: new FsObjects(harness.objectsDir), token, now: () => clock.t,
                                  self: new URL('https://maintain.example.test')});
   const counted = {n: 0};
-  h.app.addHook('onRequest', async () => { counted.n++; });
+  harness.app.addHook('onRequest', async () => { counted.n++; });
   const url = async app => { await app.listen({host: '127.0.0.1', port: 0}); return 'http://127.0.0.1:' + app.server.address().port; };
-  S = {h, m, clock, counted, public: await url(h.app), maintain: await url(m)};
+  S = {h: harness, m: maintainer, clock, counted, public: await url(harness.app), maintain: await url(maintainer)};
   return {public: S.public, maintain: S.maintain, token};
 }
 
@@ -141,6 +141,7 @@ class ReplayProbe {
       '!sync': lines.filter((line, index) => ['board', 'state'].includes(parsed[index].t)),
       'fingerprint silicon': [lastRecord(line => !('pins' in line))], 'fingerprint pins': [lastRecord(line => 'pins' in line && !('decay' in line))],
       'fingerprint decay': [lastRecord(line => 'decay' in line && !('i2c' in line))],
+      'fingerprint race': [lastRecord(line => 'pins' in line && !('decay' in line))],   // the recording ran no race alone
       'fingerprint i2c': [...lines.slice(0, Math.max(scannedBefore, 0)).filter((line, index) => parsed[index].t === 'i2cscan'), lastRecord(line => 'i2c' in line)],
     };
     for (const [index, line] of parsed.entries()) if (line.t === 'i2cscan') this.answers['i2cscan ' + line.sda + ' ' + line.scl] = [lines[index]];
