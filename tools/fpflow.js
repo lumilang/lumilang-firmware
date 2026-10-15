@@ -275,11 +275,11 @@ function makeFingerprint(env) {
   // The board list itself is the first stage (WEB-24); this is the detect panel "Can't find your board? Detect it" opens (WEB-35).
   function renderChoice() {
     const svc = env.api && F.healthy;
-    $('fpChoice').innerHTML = (svc ? '<p><button class="btn" id="fpIdentify">' + tx('choice.identify') + '</button></p>' +
+    $('fpChoice').innerHTML = (svc ? identifyButton(env, tx) +
         '<details id="fpHow"><summary>' + tx('choice.link') + '</summary><p class="hint">' + tx('choice.how') + '</p></details>'
       : serviceDownHtml(env.api, F, tx)) +
       '<p id="fpChoiceMsg" class="after" style="display:block"></p>';
-    if (svc) $('fpIdentify').onclick = () => identify();
+    if (svc) $('fpIdentify').onclick = () => busyNow(env) || identify();
     if (!svc && $('fpHealthAgain')) $('fpHealthAgain').onclick = () => { F.healthChecked = false; F.healthRefused = false; renderChoice(); health().then(flush); };
   }
   function identify() {
@@ -869,6 +869,13 @@ function makeFingerprint(env) {
 // A step the probe carries out: console lines of one of its kinds.
 const PROBE_STEPS = ['scan', 'rail', 'lamp', 'draw'], NOT_FOUND = ['none', 'not_found'];
 const isProbeStep = step => PROBE_STEPS.includes(step.kind) && Array.isArray(step.commands) && step.commands.length > 0;
+// While the board is written the page's one busy state refuses what would start a second serial action.
+function busyNow(environment) { return !!(environment.busy && environment.busy()); }
+function identifyButton(environment, tx) {
+  const busy = busyNow(environment);
+  return '<p><button class="btn" id="fpIdentify"' + (busy ? ' disabled aria-disabled="true"' : '') + '>' + tx('choice.identify') + '</button></p>' +
+    '<p class="busywhy" id="identifyWhy"' + (busy ? '>' + tx('busy.' + environment.busy()) : ' hidden>') + '</p>';
+}
 // A candidate the loop shows, and the boards it has shown.
 function opened(loop, candidate) {
   if (!loop.seen.includes(candidate.board)) loop.seen.push(candidate.board);
