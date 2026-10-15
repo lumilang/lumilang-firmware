@@ -97,6 +97,8 @@ bool truth_i2c_case(const char *id, truth_t *truth)
         {"i2c_internal", "CST816", 18, 17, 0x15, 40, 0, 0, false, false, false, true, false},
         {"i2c_slow", "CST816", 18, 17, 0x15, 150, 0, 0, false, false, false, false, false},
         {"i2c_stretch", "FT6236", 18, 17, 0x38, 2, 3000, 0, false, false, false, false, false},
+        {"i2c_aht20", "AHT20", 18, 17, 0x38, 2, 0, 0, false, false, false, false, false},
+        {"i2c_eeprom", "EEPROM", 18, 17, 0x50, 2, 0, 0, false, false, false, false, false},
         {"i2c_flaky", "CST816", 18, 17, 0x15, 2, 0, 0, false, true, false, false, false},
         {"i2c_any", "CST816", 18, 17, 0x15, 2, 0, 0, false, false, true, false, false},
         {"i2c_stuck", "CST816", 18, 17, 0x15, 2, 0, 0, true, false, false, false, false},

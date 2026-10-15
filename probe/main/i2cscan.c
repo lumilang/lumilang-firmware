@@ -148,6 +148,7 @@ static bool read_registers(bus_t *bus, uint8_t address, const uint8_t *register_
                            int count)
 {
     bool ok = true;
+    bus->reads++;
     if (register_length > 0) {
         start(bus);
         ok = write_byte(bus, (uint8_t) (address << 1));
@@ -369,29 +370,55 @@ static void report(const bus_t *bus, const line_t *sda, const line_t *scl, const
                 bus->half_us ? 500000 / bus->half_us : 0, found, asked, ms);
 }
 
-/* The addresses as `"confirmed":{...},"acked_only":[...],` for the record, and each kept one into `out`. */
+/* Appends `"0xNN":"value"` to the body of a JSON object, or just `"0xNN"` to an array's when `value` is NULL. */
+static void add_listed(char *json, size_t size, uint8_t address, const char *value)
+{
+    size_t used = strlen(json);
+    snprintf(json + used, size - used, value ? "%s\"0x%02X\":\"%s\"" : "%s\"0x%02X\"", used ? "," : "", address, value);
+}
+
+/* `"0xNN":"ok|none|skipped"` into `outcomes`; a read never tried (`outcome` NULL) says why in `reasons`. */
+static void add_read_outcome(char outcomes[136], char reasons[200], uint8_t address, const char *outcome, bool grouped)
+{
+    add_listed(outcomes, 136, address, outcome ? outcome : "skipped");
+    if (!outcome) {
+        add_listed(reasons, 200, address, grouped ? "address_group" : "no_id_register");
+    }
+}
+
+/* A bare one-byte read (no pointer written) of the AHT20's status at 0x38; the byte is evidence, not an identity. */
+static void bare_status(bus_t *bus, uint8_t address, bool known, char *json, size_t size)
+{
+    uint8_t status = 0;
+    if (address == 0x38 && !known && read_registers(bus, address, NULL, 0, &status, 1)) {
+        snprintf(json, size, "\"bare\":{\"0x38\":\"%02x\"},", status);   /* AHT20 datasheet status word: not verified */
+    }
+}
+
+/* The addresses as `"confirmed"`, `"acked_only"`, `"id_read"` (ok, none, skipped) and `"id_why"`, each kept one into `out`. */
 static void found_json(bus_t *bus, const uint8_t *kept, int count, char *json, size_t size, probe_i2c_found_t *out)
 {
-    char confirmed[160] = "", acked[96] = "", text[24], register_text[8];
+    char confirmed[160] = "", acked[96] = "", outcomes[136] = "", reasons[200] = "", bare[32] = "", text[24], register_text[8];
+    bool grouped = ch422g(kept, count);
     for (int index = 0; index < count; index++) {
-        const char *name = ch422g(kept, count) ? "CH422G"
-                                               : identity(bus, kept[index], text, sizeof text, register_text);
-        if (ch422g(kept, count)) {
-            register_text[0] = '\0';
-        }
-        size_t used = strlen(name ? confirmed : acked);
-        if (name) {
-            snprintf(confirmed + used, sizeof confirmed - used, "%s\"0x%02X\":\"%s\"", used ? "," : "", kept[index], name);
-        } else {
-            snprintf(acked + used, sizeof acked - used, "%s\"0x%02X\"", used ? "," : "", kept[index]);
-        }
+        int reads_before = bus->reads;
+        const char *name = grouped ? "CH422G" : identity(bus, kept[index], text, sizeof text, register_text);
+        bool tried = bus->reads != reads_before;
+        bare_status(bus, kept[index], grouped || name, bare, sizeof bare);
+        register_text[0] = grouped ? '\0' : register_text[0];
+        add_listed(name ? confirmed : acked, name ? sizeof confirmed : sizeof acked, kept[index], name);
+        add_read_outcome(outcomes, reasons, kept[index], tried ? (name ? "ok" : "none") : NULL, grouped);
         if (index < PROBE_I2C_FOUND_MAX) {
             out->address[index] = kept[index];
             memcpy(out->identity[index], register_text, sizeof register_text);
         }
     }
     out->count = count < PROBE_I2C_FOUND_MAX ? count : PROBE_I2C_FOUND_MAX;
-    snprintf(json, size, "\"confirmed\":{%s},\"acked_only\":[%s],", confirmed, acked);
+    int used = snprintf(json, size, "\"confirmed\":{%s},\"acked_only\":[%s],", confirmed, acked);
+    if (count > 0) {
+        snprintf(json + used, size - (size_t) used, "%s\"id_read\":{%s},%s%s%s", bare, outcomes,
+                 reasons[0] ? "\"id_why\":{" : "", reasons, reasons[0] ? "}," : "");
+    }
 }
 
 /* Level changes on an INT candidate while the finger is held, polled every 20 us with a tick's yield each 10 ms. */
@@ -495,7 +522,7 @@ void probe_i2c_close(probe_i2c_bus_t *bus)
 
 void probe_i2c_scan(int sda_gpio, int scl_gpio, const probe_i2c_scan_options_t *options, probe_i2c_found_t *found)
 {
-    char asked[96], json[300] = "";
+    char asked[96], json[700] = "";
     ask_touch(options, asked, sizeof asked);
     TickType_t began = xTaskGetTickCount();
     bus_t bus = {.sda = sda_gpio, .scl = scl_gpio, .half_us = HALF_FLOOR_US};

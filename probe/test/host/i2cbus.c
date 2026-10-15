@@ -172,11 +172,20 @@ static void expander_defaults(void)
 
 /* ---- the touch part --------------------------------------------------------------------------------- */
 
+/* The AHT20's status word, which a bare read gets and a register read does not. */
+static bool aht20_status(void)
+{
+    return T.t_chip && !strcmp(T.t_chip, "AHT20") && s_bus.pointer_bytes == 0;
+}
+
 /* Register `pointer` of the truth's chip, as its identity read returns it. */
 static uint8_t register_byte(int index)
 {
     if (expander_at(s_bus.address)) {
         return expander_read(index);
+    }
+    if (aht20_status()) {
+        return 0x1C;   /* calibrated, idle */
     }
     int register_address = s_bus.pointer_bytes == 2 ? s_bus.pointer[0] << 8 | s_bus.pointer[1] : s_bus.pointer[0];
     const char *chip = T.t_chip ? T.t_chip : "";
@@ -270,6 +279,7 @@ static void start_or_stop(int sda)
     s_bus.bits = s_bus.shift = 0;
     s_bus.ack_bit = s_bus.device_low = false;
     s_bus.read_index = sda ? 0 : s_bus.read_index;
+    s_bus.pointer_bytes = sda ? 0 : s_bus.pointer_bytes;   /* a STOP forgets the pointer */
 }
 
 static void scl_changed(int sda, int scl)

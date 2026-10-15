@@ -143,6 +143,7 @@ void probe_effect_measure(const probe_pairs_t *pairs, int hold_ms, probe_change_
 typedef struct {
     int sda, scl, half_us;
     bool failed;               /* a released line never came back */
+    int reads;                 /* register reads begun, so a scan can tell an identity never tried from one that failed */
 } probe_i2c_bus_t;
 const char *probe_i2c_open(probe_i2c_bus_t *bus, int sda_gpio, int scl_gpio);   /* why it refused, or NULL */
 bool probe_i2c_read(probe_i2c_bus_t *bus, uint8_t address, int register_byte, uint8_t *out, int count);   /* -1: none */

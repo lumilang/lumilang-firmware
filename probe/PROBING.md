@@ -1093,6 +1093,9 @@ remain are the ones with no instrument on the other side.
   SDA alone),
   clocks no faster than five rise times allow, and keeps an address only
   when it answers three times; a stuck-low SDA acknowledges every address.
+  `id_read` says per kept address whether an identity read was tried: `ok`, `none` (tried, nothing sensible: an
+  AHT20 at 0x38) or `skipped` (never tried; `id_why` says why).
+  An unconfirmed 0x38 also gets one bare read, no pointer byte written; its byte is `bare`, evidence only.
   A slow line costs time: about 0.2 s at 10 kHz, about 1.7 s at the 1 kHz
   floor (a 150 us rise). That is accepted (2026-10-13): a scan that is right
   once beats a fast one that has to be repeated. Stage 2 scans every candidate

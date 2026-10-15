@@ -1,10 +1,12 @@
 # i2cscan on the modelled bus (HW-80): truth<TAB>sda scl<TAB>needles (| separated) the record must carry.
 # A case with no device must report no address: its needles pin the outcome or the empty lists.
-i2c_cst816	18 17	"outcome":"ok"|"confirmed":{"0x15":"b5"},"acked_only":[]
-i2c_gt911	8 9	"confirmed":{"0x5D":"9110"},"acked_only":[]
+i2c_cst816	18 17	"outcome":"ok"|"confirmed":{"0x15":"b5"},"acked_only":[],"id_read":{"0x15":"ok"}
+i2c_gt911	8 9	"confirmed":{"0x5D":"9110"},"acked_only":[],"id_read":{"0x5D":"ok"}
 i2c_internal	18 17	"sda_rise_us":40,"scl_rise_us":40|"half_us":200,"hz":2500|"confirmed":{"0x15":"b5"}
 i2c_slow	18 17	"half_us":500,"hz":1000|"confirmed":{"0x15":"b5"}
-i2c_stretch	18 17	"confirmed":{"0x38":"11"},"acked_only":[]
+i2c_stretch	18 17	"confirmed":{"0x38":"11"},"acked_only":[],"id_read":{"0x38":"ok"}
+i2c_aht20	18 17	"confirmed":{},"acked_only":["0x38"],"bare":{"0x38":"1c"},"id_read":{"0x38":"none"}
+i2c_eeprom	18 17	"acked_only":["0x50"],"id_read":{"0x50":"skipped"},"id_why":{"0x50":"no_id_register"}
 i2c_midbyte	18 17	"recovered":true|"confirmed":{"0x15":"b5"}
 i2c_flaky	18 17	"outcome":"ok"|"confirmed":{},"acked_only":[]
 i2c_empty	18 17	"outcome":"ok"|"confirmed":{},"acked_only":[]
@@ -13,7 +15,7 @@ i2c_stuck	18 17	"outcome":"stuck_low","low":"stuck","sda_mv":0
 i2c_clamped	18 17	"outcome":"clamped","low":"clamp","sda_mv":1450,"scl_mv":1450
 i2c_pca9554	8 9	"confirmed":{"0x20":"PCA9554 defaults"}
 i2c_aw9523	6 5	"confirmed":{"0x58":"AW9523"}
-i2c_ch422g	8 9	"confirmed":{"0x23":"CH422G","0x24":"CH422G","0x26":"CH422G","0x38":"CH422G"}
+i2c_ch422g	8 9	"confirmed":{"0x23":"CH422G","0x24":"CH422G","0x26":"CH422G","0x38":"CH422G"}|"id_read":{"0x23":"skipped","0x24":"skipped","0x26":"skipped","0x38":"skipped"},"id_why":{"0x23":"address_group"
 exp_tca9555	8 9	"confirmed":{"0x21":"TCA9555 defaults"},"acked_only":[]
 exp_pi4ioe	8 9	"confirmed":{"0x43":"PI4IOE5V6408"},"acked_only":[]
 rst_gt911	8 9	"outcome":"ok"|"confirmed":{},"acked_only":[]
