@@ -34,6 +34,7 @@ const char *esp_err_to_name(esp_err_t e);
 #define esp_log_level_set(tag, level) ((void) (tag))
 #define RTC_NOINIT_ATTR
 #define IRAM_ATTR
+#define NOINLINE_ATTR __attribute__((noinline))
 
 /* ---- FreeRTOS: fibers on a virtual clock (sim_rtos.c) ------------------- */
 typedef int BaseType_t;

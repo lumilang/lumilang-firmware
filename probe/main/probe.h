@@ -346,6 +346,32 @@ typedef struct {
 
 void probe_pins_decay_sweep(const char **state, const probe_decay_opts_t *opts);
 
+/* The decay sweep and the pin race take GPIO 0-48 (the package's decayEligible says the same). */
+#define PROBE_SWEPT_GPIOS 49
+
+/* @req HW-96. The writes that reverse a parked group's pulls, one per pull register. */
+typedef struct {
+    uintptr_t address[BFP_GPIO_LIMIT];
+    uint32_t  value[BFP_GPIO_LIMIT];
+    int       count;
+} probe_race_stores_t;
+
+/* The pads the pin race touches, internal pulls only; groups are GPIO_IN bank masks. */
+typedef struct {
+    /* Every pin of `group` under the pull opposite `rising`, settled; `watched` the pins at the start level. */
+    void (*park)(const uint32_t group[2], bool rising, probe_race_stores_t *stores, uint32_t watched[2]);
+    void (*release)(const probe_race_stores_t *stores, bool backward);   /* interrupts off, then the stores */
+    uint32_t (*read)(int bank);
+    void (*finish)(void);                                                /* interrupts back on */
+    void (*done)(const uint32_t group[2]);                               /* plain inputs, no pull */
+} probe_race_hal_t;
+
+const probe_race_hal_t *probe_race_hal(void);
+/* Host tests only (probe/test/race_model.c): samples until a parked pin flips, 0 never. */
+int race_model_samples(int gpio, bool rising);
+/* The candidates (a GPIO mask) below PROBE_SWEPT_GPIOS that are not dangerous, raced 8 times each way; ranks only. */
+void probe_pins_race(uint64_t candidates, board_fingerprint_race_t *out);
+
 /* The last I2C bus that answered, if any. */
 bool probe_last_i2c_bus(int *sda, int *scl);
 /* The touch part that answered on it, up to its first space - "GT911",
@@ -396,7 +422,7 @@ bool probe_console_uart0_input_seen(void);
 bool probe_console_usj_input_seen(void);
 /* One preformatted line to the current sink, past probe_emitf's 1024-byte buffer. */
 void probe_emit_line(const char *line);
-/* `fingerprint [silicon|pins|decay|i2c|all|collect [order=down]]`: one record v2 line. @req HW-34 */
+/* `fingerprint [silicon|pins|decay|i2c|all|collect [order=down]]`: one record v4 line. @req HW-34 */
 void probe_fingerprint(const char *what);
 
 /* Say where the run is and what it is waiting on, without changing either.

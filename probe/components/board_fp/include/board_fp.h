@@ -1,5 +1,5 @@
 /* @req HW-34 @req HW-37
- * A board's fingerprint record v3 (probe/FINGERPRINT.md §1), shared by probe/ and panel/.
+ * A board's fingerprint record (probe/FINGERPRINT.md §1): v4 from the probe, v3 from the panel, shared by both.
  * This header and bfp_core.c are portable C: no ESP-IDF header, so a host test drives them.
  * bfp_esp.c reads the silicon and is the only part that touches a pin. */
 #pragma once
@@ -122,6 +122,18 @@ typedef struct {
     int32_t floor_cycles;        /* the least pulled rise of the sweep; -1 none crossed */
 } bfp_decay_scan_t;
 
+/* ---- the pin race (HW-96): which pins flip first, never when ------------ */
+
+#define BOARD_FINGERPRINT_RACE_REPEATS 8
+enum { BOARD_FINGERPRINT_RISE, BOARD_FINGERPRINT_FALL };
+
+/* rank[direction][repeat][pin index]: dense from 1 in flip order, one rank per sample; 0 did not flip. */
+typedef struct {
+    int     count;
+    int8_t  gpio[BFP_GPIO_LIMIT];   /* ascending */
+    uint8_t rank[2][BOARD_FINGERPRINT_RACE_REPEATS][BFP_GPIO_LIMIT];
+} board_fingerprint_race_t;
+
 typedef struct {
     char    cls;                 /* 0: not on this chip; else F H L A X U O R B N */
     int8_t  up, dn;              /* 0/1, -1 not read */
@@ -163,6 +175,7 @@ typedef struct {
     int         cpu_mhz;                     /* 0 unread */
     bfp_decay_scan_t decay_scan;             /* the sweep that wrote decay */
     bfp_decay_obs_t *decay_obs;              /* raw values by GPIO, the caller's storage; valid where decay[gpio][0] is set */
+    const board_fingerprint_race_t *race;    /* the probe's, the caller's storage; NULL or no pins: none */
     bfp_pin_t   pins[BFP_GPIO_LIMIT];
     board_fingerprint_adc_t adc;             /* with have_pins */
     char        decay[BFP_GPIO_LIMIT][4];   /* pull fall rise, "" not measured */
@@ -191,7 +204,7 @@ bool bfp_decay_classes(bfp_record_t *r, const bfp_decay_obs_t *obs, int n, const
 bool bfp_add_i2c(bfp_record_t *r, int sda, int scl, const uint8_t *addr, const char (*id)[8],
                  int n, bool from_driver);
 
-/* The record as one JSON line (no newline), `{"t":"fp","v":3,...}`. Returns its length, or -1
+/* The record as one JSON line (no newline), `{"t":"fp","v":4,...}` (src "panel": v3). Returns its length, or -1
  * when it would not fit min(n - 1, BFP_RECORD_MAX): never a truncated record. */
 int bfp_format(const bfp_record_t *r, char *out, size_t n);
 

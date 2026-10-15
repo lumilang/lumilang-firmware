@@ -186,11 +186,11 @@ static void test_operating_points(void)
 static void operating_points_record(bfp_record_t *record, char *out)
 {
     silicon_fields(record);
-    CHECK(bfp_format(record, out, 4096) > 0 && strstr(out, "\"v\":3,") && strstr(out, " 5=F10:3139,128,1650~7 ")
+    CHECK(bfp_format(record, out, 4096) > 0 && strstr(out, "\"v\":4,") && strstr(out, " 5=F10:3139,128,1650~7 ")
               && strstr(out, "\"pins\":\"0=F10:3139,128,1650~7 ")
               && strstr(out, "\"adc\":{\"path\":1,\"scheme\":[\"curve_fitting\",null],\"atten\":12,\"settle_us\":500,"
                              "\"n\":16,\"pull_held\":true,\"ref\":{\"pin\":0,\"up\":3139,\"dn\":128,\"both\":1650}}"),
-          "v3 pins and the adc block: %s", out);
+          "v4 (v3 pins) and the adc block: %s", out);
     printf("RECORD %s\n", out);
 }
 
@@ -278,8 +278,8 @@ static void test_decay_record(bfp_record_t *r, char *out, const bfp_decay_obs_t 
     CHECK(bfp_decay_classes(r, more, n, &QUICK_SWEEP) && r->have_decay && r->decay_scan.quick, "a quick sweep fills decay and says so");
     CHECK(bfp_format(r, out, 4096) > 0 && strstr(out, "\"cpu_mhz\":160") && strstr(out, "\"temp_dc\":null,\"decay\":{\"sweep\":\"quick\","
               "\"cap_us\":1000,\"pull_cap_us\":1000,\"watch_us\":0,\"trials\":1,\"order\":\"up\",\"method\":\"reg\","
-              "\"input\":\"gpio_in\",\"polls\":64,\"poll_cyc\":null,\"floor_cyc\":1000,\"pins\":\"1=hnn0:-1,-2,-1,-1,3,0,12! 2=bnn-:")
-              && !strstr(out, "scan\":"), "quick: clock, null temperature, a held pin keeps its codes and flags: %s", out);
+              "\"input\":\"gpio_in\",\"polls\":64,\"poll_cyc\":null,\"floor_cyc\":1000,\"pins\":\"2=u1000d3855a0b0 3=")
+              && !strstr(out, "scan\":"), "quick: clock, null temperature, a pin that crossed nowhere left out, no codes: %s", out);
     printf("RECORD %s\n", out);
     CHECK(bfp_decay_classes(r, o, n, &(bfp_decay_scan_t) {.cap_us = 20000, .pull_cap_us = 1000, .watch_us = 3000, .trials = 3,
                                                           .temp_dc = 243, .descending = true, .id = 2, .input = "dedic",
@@ -287,7 +287,7 @@ static void test_decay_record(bfp_record_t *r, char *out, const bfp_decay_obs_t 
     CHECK(!strcmp(r->decay[2], "bmm") && !strcmp(r->decay[3], "bmn"), "full keeps m: %s %s", r->decay[2], r->decay[3]);
     CHECK(bfp_format(r, out, 4096) > 0 && strstr(out, "\"temp_dc\":243,\"decay\":{\"sweep\":\"full\",\"cap_us\":20000,")
               && strstr(out, "\"order\":\"down\",\"scan\":2,\"method\":\"reg\",\"input\":\"dedic\",\"polls\":64,"
-                             "\"poll_cyc\":150,\"floor_cyc\":1000,\"pins\":\"1=buu-:1000,3855,999,35,0,0,-"),
+                             "\"poll_cyc\":150,\"floor_cyc\":1000,\"pins\":\"1=u1000d3855r999f35a0b0 2="),
           "full: sweep settings, scan id and the raw values: %s", out);
     printf("RECORD %s\n", out);
     r->cpu_mhz = 0;

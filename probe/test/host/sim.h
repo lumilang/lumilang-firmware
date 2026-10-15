@@ -131,6 +131,8 @@ void i2cbus_reset(void);
 bool world_has_adc(int gpio);
 /* The quick decay sweep's values for one pad from its role's RC network, at the truth's CPU clock. */
 void world_pad_decay(int gpio, bfp_decay_obs_t *observation);
+/* @req HW-96. Nanoseconds for a parked pad to cross the threshold once its pull is reversed; -1 never. */
+int world_pad_race_nanoseconds(int gpio, bool rising);
 bool i2cbus_expander_drives(int pin, int level);   /* @req HW-84: an expander output at that level */
 void simulated_board_reset(void);                         /* runner.c: the board resets under the probe */
 

@@ -37,12 +37,14 @@ BUDGET = 3072
 
 CHIPS = {"ESP32", "ESP32-S2", "ESP32-S3", "ESP32-C3", "ESP32-C5", "ESP32-C6", "ESP32-H2", "ESP32-P4"}
 TOP = {"t", "v", "src", "fw", "chip", "rev", "cores", "cpu_mhz", "pkg", "blk", "strap", "rst", "flash", "psram",
-       "con", "usb", "pins", "adc", "temp_dc", "decay", "i2c"}
+       "con", "usb", "pins", "adc", "temp_dc", "decay", "race", "i2c"}
 DECAY_KEYS = {"sweep", "cap_us", "pull_cap_us", "watch_us", "trials", "order", "scan", "method", "input", "polls",
               "poll_cyc", "floor_cyc", "pins"}
 ADC_KEYS = {"path", "scheme", "atten", "settle_us", "n", "pull_held", "ref"}
 PIN = re.compile(r"(\d+)=([FHLAXUORBN])([01-])([01-])(?::(\d+|-),(\d+|-),(\d+|-)(?:~(\d+))?)?$")
 DECLINED = re.compile(r"(\d+)=dnn$")
+# v4: each field after its letter, in this order, only when measured; nothing negative (FINGERPRINT.md §1.3).
+DECAY_LETTERED = re.compile(r"(\d+)=((?:u\d+)?(?:d\d+)?(?:r\d+)?(?:f\d+)?(?:a\d+)?(?:b\d+)?(?:s\d+)?(?:i[01])?)!?$")
 DECAY = re.compile(r"(\d+)=([bsvh-])([umn])([umn])([01-]):(-?\d+|-),(-?\d+|-),(-?\d+),(-?\d+),(\d+|-),(\d+|-),(\d+|-)!?$")
 HEX2 = re.compile(r"[0-9a-f]{2}$")
 
@@ -69,7 +71,7 @@ def keys(obj, allowed, required, where):
 def validate_silicon(rec):
     keys(rec, TOP, {"v", "src", "chip", "rev", "cores", "pkg", "blk", "strap", "rst", "flash",
                     "psram", "con"}, "record")
-    need(rec.get("t", "fp") == "fp" and rec["v"] == 3, "t/v")
+    need(rec.get("t", "fp") == "fp" and rec["v"] in (3, 4), "t/v")
     need(rec["src"] in ("probe", "panel"), "src")
     need(isinstance(rec.get("fw", ""), str) and len(rec.get("fw", "")) <= 40, "fw")
     need(rec["chip"] in CHIPS, "chip")
@@ -126,11 +128,20 @@ def validate_adc(record):
         need(all(is_int(adc["ref"][key]) for key in ("pin", "up", "dn")) and is_int(adc["ref"]["both"], True), "adc ref values")
 
 
-def validate_method(decay):
-    """§1.3's pulled-phase method; only a v2 record re-encoded offline (method cfg) has unread pulled cycles."""
-    need(decay["method"] in ("reg", "cfg") and decay["input"] in ("dedic", "gpio_in", None) and decay["polls"] == 64
+def validate_method(decay, version):
+    """§1.3's pulled-phase method; only a v2 record re-encoded offline (method cfg, v3) has unread pulled cycles."""
+    need(decay["method"] in (("reg",) if version == 4 else ("reg", "cfg")) and decay["input"] in ("dedic", "gpio_in", None) and decay["polls"] == 64
          and is_int(decay["poll_cyc"], True) and is_int(decay["floor_cyc"], True), "decay method, input, poll and floor")
     need(decay["method"] == "cfg" or not re.search(r"=[bsvhd-][umn][umn][01-]:-,|=-", decay["pins"]), "unread cycles in a reg sweep")
+
+
+def validate_lettered_pins(text):
+    """§1.3's v4 entries: ascending, at least one crossed phase, nothing else."""
+    last = -1
+    for entry in filter(None, text.split(" ")):
+        match = DECAY_LETTERED.match(entry)
+        need(match and match.group(2) and int(match.group(1)) > last and re.match(r"[udrf]", match.group(2)), f"decay entry {entry!r}")
+        last = int(match.group(1))
 
 
 def validate_decay(rec):
@@ -143,7 +154,10 @@ def validate_decay(rec):
     need(is_int(rec.get("cpu_mhz")) and "temp_dc" in rec and is_int(rec["temp_dc"], True), "decay needs cpu_mhz and temp_dc")
     need(d["sweep"] in ("quick", "full") and d["order"] in ("up", "down"), "decay sweep/order")
     need(all(is_int(d[k]) for k in ("cap_us", "pull_cap_us", "watch_us", "trials")) and "pins" in rec, "decay settings")
-    validate_method(d)
+    validate_method(d, rec["v"])
+    if rec["v"] == 4:
+        validate_lettered_pins(d["pins"])
+        return
     last = -1
     for e in d["pins"].split(" "):
         m = DECAY.match(e) or DECLINED.match(e)
@@ -152,8 +166,30 @@ def validate_decay(rec):
         last = int(m.group(1))
 
 
+def validate_race(record):
+    """§1.6, HW-96: every number in `race` is the repeat count, a raced pin or a tally; no time, no code."""
+    if "race" not in record:
+        return
+    race = record["race"]
+    keys(race, {"n", "pins", "rise", "fall"}, {"n", "pins", "rise", "fall"}, "race")
+    pins = race["pins"]
+    need(race["n"] == 8 and pins == sorted(set(pins)) and all(is_int(gpio) and gpio >= 0 for gpio in pins), "race n and pins")
+    for side in ("rise", "fall"):
+        tallies = 0
+        for outcome in race[side]:
+            need(is_int(outcome[0]) and outcome[0] >= 1, f"race {side}: a tally first")
+            tallies += outcome[0]
+            flat = [gpio for group in outcome[1:] for gpio in group]
+            need(all(isinstance(group, list) and group == sorted(group) and group for group in outcome[1:]), f"race {side}: rank groups")
+            need(len(flat) == len(set(flat)) and set(flat) <= set(pins), f"race {side}: a number that is neither a raced pin nor a tally")
+        need(tallies == race["n"], f"race {side}: the tallies add up to n")
+
+
 def validate_sections(rec):
     validate_decay(rec)
+    validate_race(rec)
+    need(rec["v"] < 4 or not re.search(r"-\d", json.dumps({key: rec[key] for key in ("decay", "race") if key in rec})),
+         "a v4 decay or race carries a negative number")
     need(isinstance(rec.get("i2c", []), list), "i2c")
     for e in rec.get("i2c", []):
         keys(e, {"sda", "scl", "a", "id", "src"}, {"sda", "scl", "a"}, "i2c entry")

@@ -1,7 +1,7 @@
 /* @req HW-34 @req HW-37
  * The record's portable half: which pins a chip has and keeps, how one pin is classed, the
  * decay classes, and the serialiser. probe/FINGERPRINT.md §1 is the contract; a field added
- * here is record v3. */
+ * here is record v4 (v3 for the panel, whose record has no decay). */
 #include "board_fp.h"
 
 #include <ctype.h>
@@ -437,7 +437,7 @@ static void put_str(out_t *o, const char *s)
     put(o, "\"");
 }
 
-/* A cell or count that is a code or unread prints as `-` when the grammar allows it, else as the number. */
+/* An unread millivolt prints as `-`. */
 static void put_optional(out_t *o, int v)
 {
     if (v < 0) {
@@ -512,7 +512,7 @@ int bfp_format_pins(const bfp_record_t *r, char *out, size_t n)
 
 static void put_silicon(out_t *o, const bfp_record_t *r)
 {
-    put(o, "{\"t\":\"fp\",\"v\":3,\"src\":");
+    put(o, "{\"t\":\"fp\",\"v\":%d,\"src\":", r->src && !strcmp(r->src, "probe") ? 4 : 3);
     put_str(o, r->src);
     put(o, ",\"fw\":");
     put_str(o, r->fw);
@@ -555,56 +555,119 @@ static void put_psram_con(out_t *o, const bfp_record_t *r)
     put(o, ",\"con\":{\"u0\":%s,\"usj\":%s}", r->con_u0 ? "true" : "false", r->con_usj ? "true" : "false");
 }
 
-static void put_decay_pin(out_t *o, const bfp_record_t *r, int gpio)
+/* v4 (§1.3): only what was measured, each after its letter; a phase that did not cross is left out, never coded. */
+static bool put_decay_pin(out_t *out, const bfp_record_t *record, int gpio, bool first)
 {
-    const bfp_decay_obs_t *p = &r->decay_obs[gpio];
-    if (p->declined) {
-        put(o, "%d=dnn", gpio);
-        return;
+    const bfp_decay_obs_t *observation = &record->decay_obs[gpio];
+    int cap = record->decay_scan.cap_us;
+    const struct {
+        const char *name;
+        int value;
+        bool kept;
+    } field[] = {
+        {"u", (int) observation->rise_pu, observation->rise_pu >= 0},
+        {"d", (int) observation->fall_pd, observation->fall_pd >= 0},
+        {"r", (int) observation->rise_us, observation->rise_us >= 0 && observation->rise_us < cap},
+        {"f", (int) observation->fall_us, observation->fall_us >= 0 && observation->fall_us < cap},
+        {"a", observation->edges_after_rise, observation->edges_after_rise >= 0},
+        {"b", observation->edges_after_fall, observation->edges_after_fall >= 0},
+        {"s", observation->spread_percent, observation->spread_percent >= 0},
+        {"i", observation->idle_level, observation->idle_level >= 0},
+    };
+    if (observation->declined || !(field[0].kept || field[1].kept || field[2].kept || field[3].kept)) {
+        return false;
     }
-    put(o, "%d=%s%c:%d,%d,%d,%d,", gpio, r->decay[gpio], p->idle_level < 0 ? '-' : '0' + p->idle_level,
-        (int) p->rise_pu, (int) p->fall_pd, (int) p->rise_us, (int) p->fall_us);
-    put_optional(o, p->edges_after_rise);
-    put(o, ",");
-    put_optional(o, p->edges_after_fall);
-    put(o, ",");
-    put_optional(o, p->spread_percent);
-    put(o, "%s", p->unstable ? "!" : "");
+    put(out, "%s%d=", first ? "" : " ", gpio);
+    for (size_t index = 0; index < sizeof(field) / sizeof(field[0]); index++) {
+        if (field[index].kept) {
+            put(out, "%s%d", field[index].name, field[index].value);
+        }
+    }
+    put(out, "%s", observation->unstable ? "!" : "");
+    return true;
 }
 
-static void put_decay(out_t *o, const bfp_record_t *r)
+static void put_decay(out_t *out, const bfp_record_t *record)
 {
-    const bfp_decay_scan_t *s = &r->decay_scan;
-    if (s->temp_dc != BFP_TEMP_NONE) {
-        put(o, ",\"temp_dc\":%d", s->temp_dc);
+    const bfp_decay_scan_t *scan = &record->decay_scan;
+    if (scan->temp_dc != BFP_TEMP_NONE) {
+        put(out, ",\"temp_dc\":%d", scan->temp_dc);
     } else {
-        put(o, ",\"temp_dc\":null");
+        put(out, ",\"temp_dc\":null");
     }
-    put(o, ",\"decay\":{\"sweep\":\"%s\",\"cap_us\":%d,\"pull_cap_us\":%d,\"watch_us\":%d,\"trials\":%d,"
-           "\"order\":\"%s\"", s->quick ? "quick" : "full", s->cap_us, s->pull_cap_us, s->watch_us, s->trials,
-        s->descending ? "down" : "up");
-    if (s->id > 0) {
-        put(o, ",\"scan\":%d", s->id);
+    put(out, ",\"decay\":{\"sweep\":\"%s\",\"cap_us\":%d,\"pull_cap_us\":%d,\"watch_us\":%d,\"trials\":%d,"
+           "\"order\":\"%s\"", scan->quick ? "quick" : "full", scan->cap_us, scan->pull_cap_us, scan->watch_us,
+        scan->trials, scan->descending ? "down" : "up");
+    if (scan->id > 0) {
+        put(out, ",\"scan\":%d", scan->id);
     }
-    put(o, ",\"method\":\"reg\",\"input\":");
-    if (s->input) {
-        put_str(o, s->input);
+    put(out, ",\"method\":\"reg\",\"input\":");
+    if (scan->input) {
+        put_str(out, scan->input);
     } else {
-        put(o, "null");
+        put(out, "null");
     }
-    put(o, ",\"polls\":%d", BOARD_FINGERPRINT_POLLS);
-    put_nullable(o, "poll_cyc", (int) s->poll_cycles);
-    put_nullable(o, "floor_cyc", (int) s->floor_cycles);
-    put(o, ",\"pins\":\"");
+    put(out, ",\"polls\":%d", BOARD_FINGERPRINT_POLLS);
+    put_nullable(out, "poll_cyc", (int) scan->poll_cycles);
+    put_nullable(out, "floor_cyc", (int) scan->floor_cycles);
+    put(out, ",\"pins\":\"");
     bool first = true;
-    for (int g = 0; g < BFP_GPIO_LIMIT; g++) {
-        if (r->decay[g][0]) {
-            put(o, "%s", first ? "" : " ");
-            put_decay_pin(o, r, g);
+    for (int gpio = 0; gpio < BFP_GPIO_LIMIT; gpio++) {
+        if (record->decay[gpio][0] && put_decay_pin(out, record, gpio, first)) {
             first = false;
         }
     }
-    put(o, "\"}");
+    put(out, "\"}");
+}
+
+/* One direction's outcomes (§1.6): each distinct one once, [repeats, then each rank's pins], unflipped pins unlisted. */
+static void put_race_direction(out_t *out, const board_fingerprint_race_t *race, int direction)
+{
+    const uint8_t (*rank)[BFP_GPIO_LIMIT] = race->rank[direction];
+    size_t width = (size_t) race->count;
+    const char *outcome_comma = "";
+    for (int repeat = 0; repeat < BOARD_FINGERPRINT_RACE_REPEATS; repeat++) {
+        int same = 0, top = 0;
+        bool seen = false;
+        for (int other = 0; other < BOARD_FINGERPRINT_RACE_REPEATS; other++) {
+            bool equal = !memcmp(rank[other], rank[repeat], width);
+            seen |= equal && other < repeat;
+            same += equal;
+        }
+        if (seen) {
+            continue;
+        }
+        for (size_t pin = 0; pin < width; pin++) {
+            top = rank[repeat][pin] > top ? rank[repeat][pin] : top;
+        }
+        put(out, "%s[%d", outcome_comma, same);
+        for (int place = 1; place <= top; place++) {
+            const char *pin_comma = "";
+            put(out, ",[");
+            for (size_t pin = 0; pin < width; pin++) {
+                if (rank[repeat][pin] == place) {
+                    put(out, "%s%d", pin_comma, race->gpio[pin]);
+                    pin_comma = ",";
+                }
+            }
+            put(out, "]");
+        }
+        put(out, "]");
+        outcome_comma = ",";
+    }
+}
+
+static void put_race(out_t *out, const board_fingerprint_race_t *race)
+{
+    put(out, ",\"race\":{\"n\":%d,\"pins\":[", BOARD_FINGERPRINT_RACE_REPEATS);
+    for (int pin = 0; pin < race->count; pin++) {
+        put(out, "%s%d", pin ? "," : "", race->gpio[pin]);
+    }
+    put(out, "],\"rise\":[");
+    put_race_direction(out, race, BOARD_FINGERPRINT_RISE);
+    put(out, "],\"fall\":[");
+    put_race_direction(out, race, BOARD_FINGERPRINT_FALL);
+    put(out, "]}");
 }
 
 static void put_i2c_entry(out_t *o, const bfp_i2c_t *e, bool first_entry)
@@ -625,6 +688,24 @@ static void put_i2c_entry(out_t *o, const bfp_i2c_t *e, bool first_entry)
     put(o, "}%s}", e->from_driver ? ",\"src\":\"driver\"" : "");
 }
 
+/* Steps 3 and 4: decay, the race and the I2C pairs, each when collected. */
+static void put_measured(out_t *out, const bfp_record_t *record)
+{
+    if (record->have_decay) {
+        put_decay(out, record);
+    }
+    if (record->race && record->race->count > 0) {
+        put_race(out, record->race);
+    }
+    if (record->have_i2c) {
+        put(out, ",\"i2c\":[");
+        for (int index = 0; index < record->n_i2c; index++) {
+            put_i2c_entry(out, &record->i2c[index], index == 0);
+        }
+        put(out, "]");
+    }
+}
+
 int bfp_format(const bfp_record_t *r, char *out, size_t n)
 {
     if (!bfp_chip_name(r->chip) || !n || !r->flash_bytes || !r->fw[0] || r->cores < 1) {
@@ -642,16 +723,7 @@ int bfp_format(const bfp_record_t *r, char *out, size_t n)
         put(&o, "\"");
         put_adc(&o, &r->adc);
     }
-    if (r->have_decay) {
-        put_decay(&o, r);
-    }
-    if (r->have_i2c) {
-        put(&o, ",\"i2c\":[");
-        for (int i = 0; i < r->n_i2c; i++) {
-            put_i2c_entry(&o, &r->i2c[i], i == 0);
-        }
-        put(&o, "]");
-    }
+    put_measured(&o, r);
     put(&o, "}");
     return o.over ? -1 : (int) o.len;
 }

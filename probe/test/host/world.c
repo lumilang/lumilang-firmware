@@ -361,6 +361,15 @@ void world_pad_decay(int gpio, bfp_decay_obs_t *observation)
     };
 }
 
+int world_pad_race_nanoseconds(int gpio, bool rising)
+{
+    pad_network_t pad = pad_network(gpio);
+    double us = rising ? crossing_us(0, pad.ohms_to_ground, parallel(INTERNAL_PULL_OHMS, pad.ohms_to_supply), pad.picofarads)
+                       : crossing_us(SUPPLY_MILLIVOLTS, parallel(INTERNAL_PULL_OHMS, pad.ohms_to_ground), pad.ohms_to_supply,
+                                     pad.picofarads);
+    return us < 0 ? -1 : (int) lround(us * 1000);
+}
+
 /* ---- safety: contention, and driving before consent ---------------------- */
 static bool s_consent_discover, s_consent_rgb;
 

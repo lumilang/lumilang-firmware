@@ -978,6 +978,13 @@ void probe_pins_characterise(int only_gpio, const probe_board_t *board)
                 "is not modelled\"}");
 }
 
+/* @req HW-96. The pin race's loads from each pad's RC network, one sample per 50 ns; 0 never flips. */
+int race_model_samples(int gpio, bool rising)
+{
+    int crossing = world_pad_race_nanoseconds(gpio, rising);
+    return crossing < 0 ? 0 : 1 + crossing / 50;
+}
+
 /* The fingerprint's quick sweep from each pad's RC network (world_pad_decay); the full one and the console's own are not modelled. */
 void probe_pins_decay_sweep(const char **state, const probe_decay_opts_t *opts)
 {

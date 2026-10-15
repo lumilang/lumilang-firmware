@@ -1,7 +1,7 @@
 /* @req HW-34
  * probe/main/fingerprint.c, unchanged, on the host: the probe's `fingerprint` command run through
  * its levels, the session carry-over and the panel-driven refusals, against a synthetic board.
- * Prints exactly what the firmware prints. The decay timings come from a formula, not from a pad. */
+ * Prints exactly what the firmware prints. The decay timings and the race's loads come from a formula, not from a pad. */
 #include <stdarg.h>
 #include <stdio.h>
 #include <string.h>
@@ -69,6 +69,24 @@ void probe_release_one(int gpio)
     (void) gpio;
 }
 
+/* GPIO 45 and 46 cross in no phase, 41's floating phases not at all: the record leaves out what did not cross. */
+static bfp_decay_obs_t host_decay(int gpio)
+{
+    bool none = gpio == 45 || gpio == 46, still = none || gpio == 41;
+    bfp_decay_obs_t observation = {.gpio = gpio, .rise_pu = 40 + gpio * 13 % 90, .fall_pd = 41 + gpio * 5 % 80,
+                                   .fall_us = 3 + gpio * 7 % 50, .rise_us = 2 + gpio * 11 % 40, .edges_after_rise = gpio % 3,
+                                   .edges_after_fall = gpio % 2, .spread_percent = gpio % 4 ? -1 : gpio % 11,
+                                   .idle_level = (int8_t) (gpio % 3 - 1), .unstable = gpio % 7 == 0};
+    if (still) {
+        observation.fall_us = observation.rise_us = observation.edges_after_rise = observation.edges_after_fall = -1;
+    }
+    if (none) {
+        observation.rise_pu = -1;
+        observation.fall_pd = -2;
+    }
+    return observation;
+}
+
 void probe_pins_decay_sweep(const char **state, const probe_decay_opts_t *opts)
 {
     if (opts->scan) {
@@ -78,17 +96,21 @@ void probe_pins_decay_sweep(const char **state, const probe_decay_opts_t *opts)
                                           .temp_dc = 243, .id = opts->sid, .input = "dedic", .poll_cycles = 150,
                                           .floor_cycles = -1};
     }
-    for (int g = 0; g < 49; g++) {
-        if (state[g]) {
-            bool declined = g == 45 || g == 46;
-            int32_t rise_pu = 40 + g * 13 % 90;
-            bfp_decay_obs_t o = {.gpio = g, .declined = declined, .rise_pu = declined ? -3 : rise_pu,
-                                 .fall_pd = declined ? -3 : 41 + g * 5 % 80, .fall_us = 3 + g * 7 % 50,
-                                 .rise_us = 2 + g * 11 % 40, .edges_after_rise = g % 3, .edges_after_fall = g % 2,
-                                 .spread_percent = g % 4 ? -1 : g % 11, .idle_level = g % 3 - 1, .unstable = g % 7 == 0};
-            opts->on_pin(opts->ctx, &o);
+    for (int gpio = 0; gpio < 49; gpio++) {
+        if (state[gpio]) {
+            bfp_decay_obs_t observation = host_decay(gpio);
+            opts->on_pin(opts->ctx, &observation);
         }
     }
+}
+
+/* The race's loads, in samples since the stores; 0 never flips. */
+int race_model_samples(int gpio, bool rising)
+{
+    if (gpio == (rising ? 7 : 8)) {
+        return 0;
+    }
+    return rising ? 1 + gpio * 7 % 5 : 1 + gpio * 3 % 4;
 }
 
 int probe_i2c_candidates(int (*out)[2], int most)

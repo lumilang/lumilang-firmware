@@ -7,14 +7,16 @@ Builds probe/main/fingerprint.c and panel/main/panel_fp.c unchanged on the host 
 supplies the silicon, pads and bus around them), runs both for three chip families and feeds each
 console to the package's JavaScript parser and its Python twin: they must give identical results,
 every field must be known to the parser, no seeded credential may appear in any output, the panel
-prints its fingerprint record and nothing else, and truncated, spliced and interleaved lines parse.
+prints its fingerprint record and nothing else, and truncated, spliced and interleaved lines parse. The pin race
+ranks the host model's loads (probe_host.c) in order on every repeat, leaving out the pin that never flips, and the
+package derives the pins whose decay never crossed from decayEligible alone.
 
 The host has no pad capacitance: the decay values are a formula, so only the line format and the
 field set are the firmware's own. lumip_host/captures/ is what this prints, written by --regen and
 never by hand; a firmware change that moves it fails here until it is regenerated and reviewed.
 The recorded probe runs (runs/, fp_runs/) are real boards' consoles and are held to the same rules.
 
-@req HW-34 @req CLD-81
+@req HW-34 @req CLD-81 @req HW-96
 """
 import json
 import os
@@ -43,7 +45,7 @@ def build(tmp):
     common = [FPH / "host_common.c", COMP / "bfp_core.c"]
     exes = {"probe": Path(tmp) / "probe_host", "panel": Path(tmp) / "panel_host"}
     subprocess.run([*CC, f"-I{ROOT}/probe/main", f"-I{ROOT}/components/board_io/include", "-o", exes["probe"],
-                    FPH / "probe_host.c", ROOT / "probe/main/fingerprint.c",
+                    FPH / "probe_host.c", ROOT / "probe/main/fingerprint.c", ROOT / "probe/main/pinrace.c", HERE / "race_model.c",
                     ROOT / "components/board_io/board_io_select.c", *common], check=True)
     subprocess.run([*CC, f"-I{ROOT}/panel/main", f"-I{ROOT}/components/board_io/include", "-DESP_PLATFORM", "-o",
                     exes["panel"], FPH / "panel_host.c", ROOT / "panel/main/panel_fp.c",
@@ -166,6 +168,62 @@ def check_splices(name, text, fails):
         fails.append(f"{name}: {len(bad)} of {len(texts)} spliced lines were accepted or broke the next line")
 
 
+def race_load(gpio, rising):
+    """probe_host.c's race_model_samples(): samples until the pin flips, 0 never."""
+    if gpio == (7 if rising else 8):
+        return 0
+    return 1 + gpio * 7 % 5 if rising else 1 + gpio * 3 % 4
+
+
+def check_race(name, text, fails):
+    """Every repeat ranks the raced pins by load, ties in one rank, the never-flipping pin unlisted."""
+    races = [json.loads(line)["race"] for line in fp_lines(text) if '"race"' in line]
+    if not races:
+        fails.append(f"{name}: no record carries the race")
+    for race in races:
+        for side, rising in (("rise", True), ("fall", False)):
+            loads = sorted({race_load(gpio, rising) for gpio in race["pins"]} - {0})
+            want = [[8, *[[gpio for gpio in race["pins"] if race_load(gpio, rising) == load] for load in loads]]]
+            if race[side] != want:
+                fails.append(f"{name}: the {side} race is {race[side]}, the loads give {want}")
+
+
+def check_absent(name, text, fails):
+    """A pin that crossed nowhere is not in decay.pins, and decayClass gives it no crossing in every phase."""
+    sys.path.insert(0, str(PKG / "python"))
+    import board_fingerprint as package  # noqa: E402
+    for line in fp_lines(text):
+        record = json.loads(line)
+        if "decay" not in record or record["v"] != 4 or "45=" not in record["pins"] or record["pins"].count("=B") > 0:
+            continue
+        written = package.parse_decay_pins(record["decay"]["pins"], 4)
+        absent = set(package.decay_eligible(record)) - {int(gpio) for gpio in written}
+        classes = package.decay_class(record)
+        if 46 not in absent or 46 in {int(gpio) for gpio in written} or classes.get("46") != "hnn" or classes.get("41", "")[1:] != "nn":
+            fails.append(f"{name}: GPIO 46 never crossed: absent {sorted(absent)}, classes {classes.get('46')} {classes.get('41')}")
+
+
+def check_golden_race(fails):
+    """The goldens (the backtest's pads, probe/test/host/world.c): each rise rank's pins rose under the pull no later than
+    the next rank's, by the decay's own pulled cycles, so the race order is the load order."""
+    sys.path.insert(0, str(PKG / "python"))
+    import board_fingerprint as package  # noqa: E402
+    checked = 0
+    for path in sorted(golden for golden in (PKG / "fixtures" / "golden").glob("fp_*.console") if not golden.name.startswith("lumip_host")):
+        for line in fp_lines(path.read_text()):
+            record = json.loads(line)
+            if record.get("v") != 4 or "race" not in record or "decay" not in record:
+                continue
+            rise = package.parse_decay_pins(record["decay"]["pins"], 4)
+            for outcome in record["race"]["rise"]:
+                cycles = [[rise[str(gpio)]["rpu"] for gpio in group] for group in outcome[1:]]
+                if any(max(earlier) > min(later) for earlier, later in zip(cycles, cycles[1:])):
+                    fails.append(f"{path.name}: the rise race {outcome} is not the pulled-rise order {cycles}")
+            checked += 1
+    if not checked:
+        fails.append("no golden record carries a v4 decay and a race")
+
+
 def check_recorded(fails):
     paths = sorted((HERE / "runs").glob("*.jsonl")) + sorted((HERE / "fp_runs").glob("*.log"))
     texts = [p.read_text(errors="replace") for p in paths]
@@ -199,10 +257,13 @@ def main():
         if k[0] == "panel":
             check_panel(name, outs[k], fails)
             continue
+        check_race(name, outs[k], fails)
+        check_absent(name, outs[k], fails)
         check_mixed(name, outs[k], canaries, fails)
         check_cuts(name, outs[k], fails)
         check_splices(name, outs[k], fails)
     n = check_recorded(fails)
+    check_golden_race(fails)
     for f in fails:
         print("  FAIL ", f)
     print(f"test_fp_console: {len(outs)} firmware consoles, {n} recorded runs, {'FAIL' if fails else 'ok'}")
