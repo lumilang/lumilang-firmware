@@ -63,18 +63,19 @@ DECLARED = {
 ALSO_READS = {
     # `wasmsim.py ram` checks its heap figures against the lvglcmp record.
     "os-e2e": ("panel/test/lvglcmp/baseline.json", "tools/os-e2e-reads.json", "tools/localgate_scope.py"),
+    "os-e2e-web": ("panel/test/lvglcmp/baseline.json", "tools/os-e2e-reads.json", "tools/localgate_scope.py"),
 }
 
 # Files whose readers were settled by reading them: a chain of mentions through
 # tests or messages that reaches them from another job (harness.py's error text
 # names test_boundaries.py, an include dir sits under panel/test/) is not a read.
 ONLY_READ_BY = {
-    "panel/test/lvglcmp/baseline.json": ("lvglcmp", "os-e2e"),
-    ".github/ci-requirements.txt": ("panel", "os-e2e"),
+    "panel/test/lvglcmp/baseline.json": ("lvglcmp", "os-e2e", "os-e2e-web"),
+    ".github/ci-requirements.txt": ("panel", "os-e2e", "os-e2e-web"),
     # lumilang/test_ha_look.py opens its compiled-screen fixtures; other jobs' lumilang/ scan only sees the name.
-    "lumilang-ha": ("lvglcmp", "os-e2e"),
+    "lumilang-ha": ("lvglcmp", "os-e2e", "os-e2e-web"),
     # ci_when imports it for --traced, which panel never passes.
-    "tools/localgate_scope.py": ("os-e2e",),
+    "tools/localgate_scope.py": ("os-e2e", "os-e2e-web"),
 }
 
 # A bare file name that a toolchain or a build directory resolves, not the repo copy.
@@ -91,6 +92,7 @@ HOMES = {
     "probe": ("probe/",),
     "panel": FIRMWARE_TREES,
     "os-e2e": FIRMWARE_TREES + ("docs/",),
+    "os-e2e-web": FIRMWARE_TREES + ("docs/",),
     "lvglcmp": FIRMWARE_TREES,
     "android": FIRMWARE_TREES + ("android/",),
 }
