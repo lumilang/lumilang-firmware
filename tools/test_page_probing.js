@@ -1,0 +1,101 @@
+// @req WEB-35
+// The detect card follows the probe: once the probe runs, after a flash this page started or because its state says so, the card
+// shows the running sentence in place of Start detection and the session begins once without a press; an idle board keeps the
+// button. The progress block leads with a status sentence, the overall percent, a details row and the warning, in English and German.
+
+'use strict';
+const {detectPage, generatePage, API} = require('./pageharness');
+const {BOARD} = require('./test_page_fp');
+
+const FIRST = ['probe-esp32.bin', 'probe-esp32s3.bin', {name: 'panel-esp32s3'}, {name: 'panel-esp32s3-4mb', chain: true}, 'panel-ota-esp32s3.bin'];
+const FLASHER = {chip: 'ESP32-S3', flashId: 0x1740ef};
+const WORDS = {
+  en: {running: 'The probe is running. Do not unplug the board. The next question appears here when the probe asks.', probing: 'Testing your board',
+    writing: 'Writing the firmware', downloading: 'Downloading the firmware', unplug: 'Do not unplug the board.', details: /^Part \d of \d · [\d.]+ of [\d.]+ (MB|KB) · (\d+|…) KB\/s/},
+  de: {running: 'Die Probe läuft. Zieh das Board nicht ab. Die nächste Frage erscheint hier, sobald die Probe fragt.', probing: 'Dein Board wird getestet',
+    writing: 'Die Firmware wird geschrieben', downloading: 'Die Firmware wird geladen', unplug: 'Zieh das Board nicht ab.', details: /^Teil \d von \d · [\d,]+ von [\d,]+ (MB|KB) · (\d+|…) KB\/s/},
+};
+const text = html => html.replace(new RegExp('<[^>]*>', 'g'), ' ').replace(new RegExp('\\s+', 'g'), ' ').trim();
+const hasButton = page => page.$('fpChoice').innerHTML.includes('id="fpIdentify"');
+const sessions = page => page.requests.filter(request => request.method === 'POST' && request.url === API + '/v1/identify').length;
+const fingerprints = page => page.sim.sent.filter(line => line === 'fingerprint silicon').length;
+const status = page => ({sentence: page.$('progStatus').textContent, note: page.$('unplug').hidden ? '' : page.$('unplug').textContent});
+
+// A write that stays under way for two virtual seconds; `look` runs in the middle of it.
+const slowWrite = look => () => [{wait: 1000, index: 0, written: 10, total: 100, look}, {wait: 1000}];
+
+// The pixel size a rule gives a text: the built CSS is the contract, a browser run checks the computed value.
+function sizeOf(css, selector) {
+  const rule = new RegExp(selector.replace(new RegExp('[.#]', 'g'), '\\$&') + '\\{([^}]*)\\}').exec(css);
+  const size = rule && /font-size:([\d.]+)rem/.exec(rule[1]);
+  return {rule: rule ? rule[1] : '', px: size ? Number(size[1]) * 16 : 0};
+}
+
+module.exports = async function probingScenarios({check, scenario}) {
+  for (const language of ['en', 'de']) {
+    await scenario('after a flash the probe runs on its own: the card says so, has no start button, and the session starts once (WEB-35, ' + language + ')', async function afterFlash() {
+      const words = WORDS[language], seen = {};
+      let page = null;
+      const look = () => { seen.write = Object.assign(status(page), {percent: page.$('progPct').textContent, details: page.$('progress').querySelector('.msg').textContent}); };
+      page = await detectPage({probe: {mode: 'boot-report', runsAtBoot: true, fp: BOARD}, lang: language, builds: FIRST, rom: Object.assign({script: slowWrite(look)}, FLASHER)});
+      await page.install('probe');   // six virtual seconds: the write is over and the probe has read part of its fingerprint
+      check(seen.write && seen.write.sentence === words.writing && seen.write.note === words.unplug && /^\d+%$/.test(seen.write.percent) && words.details.test(seen.write.details),
+            'mid-write: sentence, percent, details row and warning: ' + JSON.stringify(seen.write));
+      check(page.writes.length === 1, 'the flash ran once: ' + page.writes.length);
+      check(!hasButton(page) && text(page.$('fpChoice').innerHTML).includes(words.running), 'no start button, the running sentence: ' + text(page.$('fpChoice').innerHTML));
+      check(JSON.stringify(status(page)) === JSON.stringify({sentence: words.probing, note: words.unplug}), 'mid-probe status and warning: ' + JSON.stringify(status(page)));
+      check(generatePage(FIRST).includes('id="progStatus" aria-live="polite"'), 'the status sentence is a polite live region');
+      check(fingerprints(page) === 1, 'the fingerprint was asked for once with nothing pressed after Start detection: ' + fingerprints(page));
+      await page.clock.advance(60000);
+      check(sessions(page) === 1 && fingerprints(page) === 1, 'and no second begin later: ' + sessions(page) + ' ' + fingerprints(page));
+      check(hasButton(page), 'once the card waits on the person with a candidate, the probe is idle and the button is back');
+    });
+  }
+
+  await scenario('a probe that is idle after the flash is followed too, and an unplug brings Start detection back', async function idleAfterFlash() {
+    const page = await detectPage({probe: {mode: 'boot-report', fp: BOARD}, builds: FIRST, rom: FLASHER});
+    await page.clock.advance(60);
+    check(hasButton(page), 'before anything: the button');
+    await page.install('probe');
+    check(!hasButton(page) && sessions(page) === 0 && fingerprints(page) === 1, 'running, the fingerprint is being read: ' + hasButton(page) + sessions(page));
+    page.port.unplug();
+    page.fireSerial('disconnect', page.port);
+    await page.clock.advance(1000);
+    check(hasButton(page) && page.$('fpIdentify').disabled !== true, 'a lost port ends the run: the button is back and enabled');
+    page.$('fpIdentify').click();
+    await page.clock.advance(3000);
+    check(page.sim.sent.filter(line => line === 'hello').length >= 2, 'and pressing it starts a detection again');
+  });
+
+  await scenario('an idle board keeps the button; a board whose state says running loses it without a session being started', async function reload() {
+    const idle = await detectPage({probe: {mode: 'boot-report', fp: BOARD}, builds: FIRST, env: {debug: true}});
+    await idle.attach();
+    await idle.clock.advance(3000);
+    check(hasButton(idle) && JSON.stringify(status(idle)) === JSON.stringify({sentence: '', note: ''}) && sessions(idle) === 0, 'idle: the button, no status, no session: ' + JSON.stringify(status(idle)));
+    const busy = await detectPage({probe: {mode: 'boot-report', runsAtBoot: true, fp: BOARD}, builds: FIRST, env: {debug: true}});
+    await busy.attach();
+    await busy.clock.advance(3000);
+    check(!hasButton(busy) && sessions(busy) === 0 && fingerprints(busy) === 0, 'running: no button, and no session without a press: ' + sessions(busy));
+  });
+
+  await scenario('the progress block states what is happening before the numbers, in both languages (WEB-35)', async function block() {
+    for (const language of ['en', 'de']) {
+      const words = WORDS[language], seen = {};
+      let page = null;
+      page = await detectPage({probe: {mode: 'boot-report', fp: BOARD}, lang: language, builds: FIRST,
+        rom: FLASHER, partReply: (name, count) => (count === 1 ? new Promise(resolve => page.clock.setTimeout(() => { seen.download = Object.assign(status(page), {percent: page.$('progPct').textContent}); resolve(null); }, 500)) : null)});
+      await page.install('probe');
+      await page.clock.advance(30000);
+      check(seen.download && seen.download.sentence === words.downloading && seen.download.percent === '' && seen.download.note !== '' , language + ' download: ' + JSON.stringify(seen.download));
+    }
+  });
+
+  await scenario('the built CSS gives the status sentence 18 px, the percent more, the details 14 px without monospace, and the warning bold', async function css() {
+    const css = generatePage(FIRST).match(new RegExp('<style>[^]*?</style>', 'g')).join('');
+    const sentence = sizeOf(css, '.prog .pstatus'), percent = sizeOf(css, '.prog .ppct'), details = sizeOf(css, '.prog .msg'), warning = sizeOf(css, '#unplug');
+    check(sentence.px >= 18 && /font-weight:700/.test(sentence.rule), 'sentence: ' + sentence.rule);
+    check(percent.px > sentence.px && /tabular-nums/.test(percent.rule), 'percent: ' + percent.rule);
+    check(details.px >= 14 && /tabular-nums/.test(details.rule) && !/monospace|Mono/.test(details.rule), 'details: ' + details.rule);
+    check(warning.px >= 16 && /font-weight:700/.test(warning.rule), 'warning: ' + warning.rule);
+  });
+};

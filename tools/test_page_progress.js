@@ -1,5 +1,5 @@
 // @req WEB-35
-// What the page says while it writes: percent of the part and of all bytes, bytes, smoothed speed, time left once steady,
+// What the page says while it writes: part n of m, bytes, smoothed speed, time left once steady, the overall percent beside the bar,
 // the names of the phases that report nothing, and the same in German (tools/test_page.js runs this).
 
 'use strict';
@@ -10,7 +10,7 @@ const MEGABYTE = 1048576, KILOBYTE = 1024;
 async function written(language) {
   const seen = [], shown = {};
   let page = null;
-  const look = label => () => { seen.push(label + ': ' + page.progress()); shown[label] = page.$('progress').querySelector('.bar i').style.width; };
+  const look = label => () => { seen.push(label + ': ' + page.progress()); shown[label] = page.$('progress').querySelector('.bar i').style.width; shown[label + 'Percent'] = page.$('progPct').textContent; };
   const script = fileArray => {
     const total = fileArray.reduce((sum, file) => sum + file.data.length, 0), steps = [];
     const sent = bytes => {   // the library counts compressed bytes of the current part: half the real ones
@@ -44,12 +44,13 @@ module.exports = async function progressScenarios({check, scenario}) {
     const {seen, shown} = await written();
     const text = label => (seen.find(line => line.startsWith(label + ':')) || '');
     check(/erasing, 2 s/.test(text('erase')), text('erase'));
-    check(/MB, … KB\/s$/.test(text('steady1')) && /MB, 512 KB\/s$/.test(text('steady2')), 'speed from 1 s, no time left yet: ' + text('steady2'));
-    check(/512 KB\/s, 0:16 left$/.test(text('steady4')), 'time left once steady: ' + text('steady4'));
+    check(/MB · … KB\/s$/.test(text('steady1')) && /MB · 512 KB\/s$/.test(text('steady2')), 'speed from 1 s, no time left yet: ' + text('steady2'));
+    check(/512 KB\/s · 0:16 left$/.test(text('steady4')), 'time left once steady: ' + text('steady4'));
     check(/307 KB\/s$/.test(text('stall2')), 'a stall drops the time left and the speed: ' + text('stall2'));
-    check(!/left/.test(text('again1')) && /1024 KB\/s, \d:\d\d left$/.test(text('again6')), 'it stays hidden until the window is clean, then returns: ' + text('again1') + ' / ' + text('again6'));
-    check(/, 0 KB\/s$/.test(text('stall6')), 'and the speed: ' + text('stall6'));
+    check(!/left/.test(text('again1')) && /1024 KB\/s · \d:\d\d left$/.test(text('again6')), 'it stays hidden until the window is clean, then returns: ' + text('again1') + ' / ' + text('again6'));
+    check(/ · 0 KB\/s$/.test(text('stall6')), 'and the speed: ' + text('stall6'));
     check(/verifying, 2 s/.test(text('verify')) && shown.verify === '100%', text('verify'));
+    check(shown.steady4Percent === '20%' && shown.verifyPercent === '100%', 'the overall percent is large beside the bar: ' + shown.steady4Percent + ' ' + shown.verifyPercent);
     check(parseFloat(shown.steady4) > parseFloat(shown.steady1) && parseFloat(shown.again1) > parseFloat(shown.stall6), 'the bar follows the bytes: ' + JSON.stringify(shown));
   });
 
@@ -57,7 +58,7 @@ module.exports = async function progressScenarios({check, scenario}) {
     const {seen} = await written('de');
     const text = label => (seen.find(line => line.startsWith(label + ':')) || '');
     check(/^erase: löscht, 2 s$/.test(text('erase')), text('erase'));
-    check(/^steady4: schreibt Teil 2 von 5: 0% des Teils, 20% insgesamt, 2,0 \/ 10,0 MB, 512 KB\/s, noch 0:16$/.test(text('steady4')), text('steady4'));
+    check(/^steady4: Teil 2 von 5 · 2,0 von 10,0 MB · 512 KB\/s · noch 0:16$/.test(text('steady4')), text('steady4'));
     check(/^verify: prüft, 2 s$/.test(text('verify')), text('verify'));
   });
 };

@@ -24,7 +24,7 @@ function makeFingerprint(env) {
   const F = {active: false, raw: null, want: null, tried: [],
              choice: null, imp: null, session: null, identify: null, t: {}, svcSaid: false, digits: null, proof: null,
              outcome: null, lib: null, rom: {}, gate: null, hello: null, entry: null, legacy: false, noProbe: false,
-             confirm: null, posted: new Set(), attempt: null, passedLine: null};
+             confirm: null, posted: new Set(), attempt: null, passedLine: null, running: false};
   const Q = makeFpQueue({idb: env.idb, rand: env.rand});
   const HEX16 = new RegExp('^[0-9a-f]{16}$');
   // A MAC is identity (the fingerprint never tracks): the probe's `board` and the panel's lines print one, so the log loses it.
@@ -84,10 +84,9 @@ function makeFingerprint(env) {
   function payload() {
     return B().buildSetupPayload({
       client: {kind: 'page', version: env.page}, record: F.raw,
-      asked: [], answers: {}, outcome: F.outcome, import: F.imp, timing: timing(),
+      asked: [], answers: {}, outcome: F.outcome, import: F.imp, timing: timingOf(F.t),
       versions: {page: env.page, probe: F.raw && F.raw.fw, panel: env.panelVersion, library: F.lib && F.lib.version}}).payload;
   }
-  const timing = () => timingOf(F.t);
 
   // Bring the identify session up to date; on the pick path, or once deleted, nothing is sent.
   async function report(what) {
@@ -217,12 +216,8 @@ function makeFingerprint(env) {
     for (const e of await Q.all()) {
       if (F.busyUntil > now()) { retryLater(); return; }
       const mine = F.entry && F.entry.client_id === e.client_id;
-      if (await deliver(e) && mine) catchUp();
+      if (await deliver(e) && mine && F.outcome) report('outcome');   // the session came up late: bring it to where the person already is
     }
-  }
-  // The session came up late: bring it to where the person already is.
-  function catchUp() {
-    if (F.outcome) report('outcome');
   }
 
   // --- what the probe-level body carries: its console log and the typed events, never a line the page sent ---------
@@ -254,6 +249,7 @@ function makeFingerprint(env) {
   }
   async function deleteNow() {
     if (F.identify) F.identify.deleted = true;
+    running(false);
     F.session = null;
     F.starting = null;
     for (const e of await Q.all()) await Q.del(e.client_id);   // what was never delivered is not sent
@@ -267,13 +263,15 @@ function makeFingerprint(env) {
   // The board list itself is the first stage (WEB-24); this is the detect panel "Can't find your board? Detect it" opens (WEB-35).
   function renderChoice() {
     const svc = env.api && F.healthy;
-    $('fpChoice').innerHTML = (svc ? identifyButton(env, tx) +
+    $('fpChoice').innerHTML = (svc ? identifyButton(env, tx, F.running) +
         '<details id="fpHow"><summary>' + tx('choice.link') + '</summary><p class="hint">' + tx('choice.how') + '</p></details>'
       : serviceDownHtml(env.api, F, tx)) +
       '<p id="fpChoiceMsg" class="after" style="display:block"></p>';
     if (svc) $('fpIdentify').onclick = () => busyNow(env) || identify();
     if (!svc && $('fpHealthAgain')) $('fpHealthAgain').onclick = () => { F.healthChecked = false; F.healthRefused = false; renderChoice(); health().then(flush); };
   }
+  // @req WEB-35 - the card shows the probe running in place of Start detection, so a second press cannot collide with it.
+  function running(on) { if (F.running !== !!on) { F.running = !!on; env.runChanged(); if (B()) renderChoice(); } }
   function identify() {
     F.identify = {at: new Date().toISOString()};
     $('fpChoiceMsg').textContent = t('choice.started');
@@ -324,7 +322,7 @@ function makeFingerprint(env) {
   }
   function unsupported() {
     env.clearTimeout(F.timer);
-    F.active = false;
+    F.active = false; running(false);
     $('fpBox').innerHTML = '<p class="hint">' + tx('read.old') + '</p>';
   }
   function onRecord(line) {
@@ -417,7 +415,7 @@ function makeFingerprint(env) {
     $('fpImpGo').onclick = () => importNow();
   }
 
-  function stopDetecting() { loop.step = null; env.waiting(false); $('fpBox').innerHTML = '<p class="hint">' + tx('loop.stopped') + '</p>'; }
+  function stopDetecting() { loop.step = null; running(false); env.waiting(false); $('fpBox').innerHTML = '<p class="hint">' + tx('loop.stopped') + '</p>'; }
 
   function heading(candidate, reply) {
     return '<strong>' + tx('loop.candidate', {name: nameOf(candidate.board)}) + '</strong>' + replyNotes(reply, nameOf, tx);
@@ -432,6 +430,7 @@ function makeFingerprint(env) {
     loop.current = candidate ? opened(loop, candidate) : null;   // a probe step can come before any candidate: its lines are what the service ranks by
     const probeHere = probeStep && !loop.probeGone && F.hello && F.hello.fwk === 'probe';
     if (probeHere && !needsConsent(loop, candidate, step)) { runStep(step); return; }
+    running(false);   // from here the card waits on the person, and the probe on the card
     if (probeHere && candidate) { askConsent(candidate, reply, step); return; }   // no candidate: nothing to name, so nothing is driven
     if (!candidate && reply.not_recognised) { env.waiting(false); $('fpBox').innerHTML = notRecognisedHtml(reply, nameOf, tx); wireNotRecognised($, env); return; }
     if (!candidate || NOT_FOUND.includes(step.kind)) { env.waiting(false); $('fpBox').innerHTML = notFoundHtml(reply, step, nameOf, tx, esc) + more(); wireMore(); return; }
@@ -455,6 +454,7 @@ function makeFingerprint(env) {
 
   // A probe step: its console lines one at a time, each until its record, an `err`, or its hold and half a minute more.
   function runStep(step) {
+    running(true);
     loop.step = {kind: step.kind, commands: step.commands.map(String), at: 0, question: step.question || null, why: step.why || '', asking: null, after: step.after || null, head: step.head, seen: []};
     sendNext();
   }
@@ -501,13 +501,12 @@ function makeFingerprint(env) {
 
   // The service did not answer: said, counted, and the other ways stay open; nothing is invented.
   function loopDown(why) {
-    loop.failures++;
+    loop.failures++; running(false);
     $('fpBox').innerHTML = '<div id="fpLoopDown" class="notice warn"><strong>' + tx('loop.down', {why: why || (F.busyUntil > now() ? 'busy' : 'no answer'),
       n: loop.failures}) + '</strong><p><button class="btn" id="fpAgain">' + tx('loop.again') + '</button></p></div>' + more();
     wireMore();
-    $('fpAgain').onclick = () => (F.session ? nextCandidate() : retrySession());
+    $('fpAgain').onclick = () => (F.session ? nextCandidate() : flush().then(sessionOrSaid));
   }
-  function retrySession() { flush().then(sessionOrSaid); }
   // The session is open: the loop; the gate stayed shut: said as that, with no request counted as the service's failure.
   function sessionOrSaid() {
     if (F.session) nextCandidate();
@@ -515,6 +514,7 @@ function makeFingerprint(env) {
     else loopDown();
   }
   function gateDown() {
+    running(false);
     $('fpBox').innerHTML = '<div id="fpGateDown" class="notice warn"><strong>' + tx('gate.closed') + '</strong><p><button class="btn" id="fpHelloAgain">' +
       tx('gate.again') + '</button></p></div>' + more();
     wireMore();
@@ -969,7 +969,7 @@ function makeFingerprint(env) {
     if (sessions().some(s => s.del)) deleteRecords(true).then(m => m && env.log('[identify records: ' + m.trim() + ']'));
   }
 
-  return {say: t, probeCard: answer => probeCardHtml(answer, env.probeCurrent || [], t, tx), testPlan, testBoard, passed: (board, line) => !!F.passedLine && F.passedLine.board === board && F.passedLine.line === line, init, begin, onRecord, onRaw, onLine: line => { G.line(line); loopLine(line); }, onHello, unsupported, picked, setupDone, proofUnsupported, onConfirm, onScreen};
+  return {say: t, probeCard: answer => probeCardHtml(answer, env.probeCurrent || [], t, tx), testPlan, testBoard, passed: (board, line) => !!F.passedLine && F.passedLine.board === board && F.passedLine.line === line, init, begin, running, isRunning: () => F.running, identifying, onRecord, onRaw, onLine: line => { G.line(line); loopLine(line); }, onHello, unsupported, picked, setupDone, proofUnsupported, onConfirm, onScreen};
 }
 
 // The button names the step it consents to; a lamp map whose backlight slot (last of the bus's signals, as the probe's pl_backlight_slot) is a pin is a test, else a search.
@@ -1083,8 +1083,9 @@ function drivenPins(commands) {
 const isProbeStep = step => PROBE_STEPS.includes(step.kind) && Array.isArray(step.commands) && step.commands.length > 0;
 // While a run prepares or writes the board the page's one busy state refuses what would start a second serial action.
 function busyNow(environment) { return !!(environment.busy && environment.busy()); }
-function identifyButton(environment, tx) {
+function identifyButton(environment, tx, running) {
   const busy = busyNow(environment);
+  if (running && !busy) return '<p class="fprunning" id="fpRunning"><strong>' + tx('choice.running') + '</strong> ' + tx('choice.running.next') + '</p>';
   return '<p><button class="btn" id="fpIdentify"' + (busy ? ' disabled aria-disabled="true"' : '') + '>' + tx('choice.identify') + '</button></p>' +
     '<p class="busywhy" id="identifyWhy"' + (busy ? '>' + tx('busy.' + environment.busy()) : ' hidden>') + '</p>';
 }

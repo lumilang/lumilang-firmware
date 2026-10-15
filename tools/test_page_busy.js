@@ -12,19 +12,21 @@ const CONTROLS = ['updateGo', 'installGo', 'detectOpen', 'fpIdentify', 'fpRun', 
   'portEmpty', 'wrongDetect', 'declinedAgain', 'bootDone', 'noBoot', 'writeAgain', 'justConnect', 'resetBoard', 'rerunRun'];
 const PRESSED = ['installGo', 'updateGo', 'fpIdentify', 'detectOpen', 'justConnect', 'resetBoard', 'rerunRun'];
 const WORDS = {
-  en: {reason: 'Wait until the write has finished.', unplug: 'Do not unplug the board.', interrupted: /the write was interrupted/,
-    download: ['Wait until the firmware has downloaded.', 'Downloading the firmware; your board is not touched yet.'],
+  en: {reason: 'Wait until the write has finished.', unplug: 'Do not unplug the board.', probing: 'Testing your board', interrupted: /the write was interrupted/,
+    download: ['Wait until the firmware has downloaded.', 'Your board is not touched yet.'],
     prepare: ['Wait until the page has prepared the write.', 'Your board is not touched yet.'], nothingWritten: /unplugged before anything was written/,
     failed: /could not be downloaded \(HTTP 503\)/},
-  de: {reason: 'Warte, bis das Schreiben fertig ist.', unplug: 'Zieh das Board nicht ab.', interrupted: /deshalb wurde das Schreiben unterbrochen/,
-    download: ['Warte, bis die Firmware geladen ist.', 'Die Firmware wird geladen; dein Board wird noch nicht verändert.'],
+  de: {reason: 'Warte, bis das Schreiben fertig ist.', unplug: 'Zieh das Board nicht ab.', probing: 'Dein Board wird getestet', interrupted: /deshalb wurde das Schreiben unterbrochen/,
+    download: ['Warte, bis die Firmware geladen ist.', 'Dein Board wird noch nicht verändert.'],
     prepare: ['Warte, bis die Seite das Schreiben vorbereitet hat.', 'Dein Board wird noch nicht verändert.'], nothingWritten: /abgezogen, bevor etwas geschrieben wurde/,
     failed: /konnte nicht geladen werden \(HTTP 503\)/},
 };
 const FIRST_PART = 'firmware/first-esp32s3/bootloader-8mb.bin';   // the part a run downloads first
 const text = html => html.replace(new RegExp('<[^>]*>', 'g'), ' ').replace(new RegExp('\\s+', 'g'), ' ').trim();
-const mixed = page => CONTROLS.filter(id => !(page.$(id).disabled === true && page.$(id).getAttribute('aria-disabled') === 'true'));
-const freed = page => CONTROLS.filter(id => page.$(id).disabled !== false || page.$(id).getAttribute('aria-disabled') !== 'false');
+// Start detection is not on the card once the probe runs (WEB-35): a control that is not drawn is neither disabled nor free.
+const drawn = (page, id) => id !== 'fpIdentify' || page.$('fpChoice').innerHTML.includes('id="fpIdentify"');
+const mixed = page => CONTROLS.filter(id => drawn(page, id) && !(page.$(id).disabled === true && page.$(id).getAttribute('aria-disabled') === 'true'));
+const freed = page => CONTROLS.filter(id => drawn(page, id) && (page.$(id).disabled !== false || page.$(id).getAttribute('aria-disabled') !== 'false'));
 const counts = page => JSON.stringify([page.chooser.calls, page.writes.length, page.writes.stray.length]);
 
 const reasons = page => ['updateWhy', 'installWhy', 'identifyWhy'].map(id => page.$(id).hidden ? '' : page.$(id).textContent);
@@ -73,7 +75,7 @@ module.exports = async function busyScenarios({check, scenario, PARTS}) {
       check(seen.banner === '' && seen.said[0] && seen.said[1], 'no earlier card or earlier result is left: ' + seen.banner);
       check(seen.after === seen.before && seen.banner2 === '', 'pressing every entry point started nothing, asked for no port and drew no card: ' + seen.before + ' ' + seen.after);
       check(page.writes.length === 1, 'one write only: ' + page.writes.length);
-      check(freed(page).length === 0 && page.$('unplug').hidden && page.$('installWhy').hidden, 'the write ending clears the state: ' + JSON.stringify(freed(page)));
+      check(freed(page).length === 0 && page.$('progStatus').textContent === words.probing && page.$('installWhy').hidden, 'the write ending clears the state, and the probe it starts is followed: ' + JSON.stringify(freed(page)));
     });
   }
 
@@ -147,7 +149,7 @@ async function downloadScenarios({check, scenario}) {
         'once the write runs the warning shows: ' + JSON.stringify(seen.write));
       check(early.length === 0, 'the warning never shows before the first write: ' + early);
       check(disabled.length >= 4 && disabled.slice(0, -1).every(value => value === true) && disabled[disabled.length - 1] === false, 'the button is disabled from the press to the end, once: ' + disabled);
-      check(page.writes.length === 1 && freed(page).length === 0 && page.$('unplug').hidden, 'one write, and the state clears: ' + page.writes.length + ' ' + JSON.stringify(freed(page)));
+      check(page.writes.length === 1 && freed(page).length === 0 && note(page) === words.unplug, 'one write, and the state clears into the probe it starts: ' + page.writes.length + ' ' + JSON.stringify(freed(page)));
     });
 
     await scenario('a download that fails clears the busy state with its message, and an unplug before the write says nothing was written (WEB-35, ' + language + ')', async function downloadFails() {

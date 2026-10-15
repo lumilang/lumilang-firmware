@@ -417,6 +417,7 @@ class ProbeSim {
     this.outcome = opts.outcome || 'identified';   // or 'abandoned'
     this.fp = opts.fp || null;                      // answers `fingerprint` when set (WEB-25)
     this.oldPanel = !!opts.oldPanel;
+    this.runsAtBoot = !!opts.runsAtBoot;            // the probe starts its run at once after a reset: its state says running
     this.helloSilent = !!opts.helloSilent;          // swallows `hello` without a word
     this.hello = opts.hello || null;                // answers `hello` with this when set; a firmware from before the gate does not (WEB-28)
     this.rom = opts.rom || null;
@@ -426,7 +427,7 @@ class ProbeSim {
     this.sent = [];        // every line the page wrote
     this.emitted = [];     // every line the probe wrote
     this.pending = null;
-    this.phase = 'idle';
+    this.phase = this.runsAtBoot ? 'running' : 'idle';
     this.lastBoard = null;
     this.booted = false;
     this.boot();
@@ -440,7 +441,7 @@ class ProbeSim {
     if (this.sink) this.sink(line);
   }
   raw(line) { this.emitted.push(line); if (this.sink) this.sink(line); }
-  reset() { this.pending = null; this.phase = 'idle'; this.booted = false; this.boot(); }
+  reset() { this.pending = null; this.phase = this.runsAtBoot ? 'running' : 'idle'; this.booted = false; this.boot(); }
 
   boot() {
     if (this.mode === 'silent' || this.mode === 'panel') return;
