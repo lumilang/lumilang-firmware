@@ -33,7 +33,7 @@ whoever next notices it disagrees with the code. `tools/reqtrace.py check` catch
 what to do, not to research why. A citation inside instruction text — a PR
 number, a report name, a measured figure — invites the reader to go chase
 evidence instead of following the rule, for no operational gain. State the
-rule plainly; the incident belongs in `decisions.md`, if anywhere.
+rule plainly; the incident belongs in a decision (`tools/decisions.py new`), if anywhere.
 
 ## Write it lean, not just cleaned up later
 
