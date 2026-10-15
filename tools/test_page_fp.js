@@ -1073,6 +1073,57 @@ scenario('a candidates answer with nothing to offer or test shows one not-found 
   check(!inBox(page, 'fpUse') && inBox(page, 'fpPicker') && inBox(page, 'fpRun') && inBox(page, 'fpImpGo'), 'no install offered; the list, the probe again and the import are');
 });
 
+// The answer lumilang-fleet-api returns for a board no library board is near: no candidate, `not_recognised`, and the matcher's other sources silent.
+const notRecognisedService = field => async (url, init) => {
+  const reply = await fpSession.service({candidates: THREE})(url, init);
+  if (!url.endsWith(CANDIDATES)) return reply;
+  const body = {experimental: true, candidates: [], more: false, served: 0, limit: 8, ai: 'off', ai_reason: 'off', perfect: null, suggestions: [], step: {kind: 'none', why: ''}};
+  return Object.assign({}, reply, {body: field === undefined ? body : Object.assign(body, {not_recognised: field})});
+};
+
+scenario('not_recognised with no candidate says so, offers the list, describe and report and no install (display-fleet#2303)', async function notRecognised() {
+  const page = await detected({identify: true, steps: probeSteps(), svc: notRecognisedService({can: ['choose', 'describe', 'report']})});
+  const box = page.$('fpBox').innerHTML;
+  check(inBox(page, 'fpNotRecognised') && box.includes('This board is not recognised.') && box.includes('not close to any board we know'), 'said: ' + box.slice(0, 300));
+  check(!box.includes('This looks like') && !inBox(page, 'fpUse') && !inBox(page, 'fpNo') && !inBox(page, 'fpNotFound') && !page.sim.sent.some(line => line.startsWith('setup ')),
+        'no board named and no install');
+  check(inBox(page, 'fpPicker') && inBox(page, 'fpDescribe') && inBox(page, 'fpReportNote') && !inBox(page, 'fpRun') && !inBox(page, 'fpImpGo'), 'exactly the three actions: ' + box);
+  page.click('fpPicker');
+  check(page.$('flow').dataset.view === 'list', 'choosing opens the list');
+  page.click('fpDescribe');
+  await page.clock.advance(50);
+  check(page.$('ssDetails').open === true && page.$('ssEvidence').innerHTML.includes('ssGuess'), 'describing opens the form for what the person knows');
+});
+
+scenario('not_recognised offers only what its can lists', async function notRecognisedCan() {
+  const page = await detected({identify: true, steps: probeSteps(), svc: notRecognisedService({can: ['choose']})});
+  check(inBox(page, 'fpNotRecognised') && inBox(page, 'fpPicker') && !inBox(page, 'fpDescribe') && !inBox(page, 'fpReportNote'), page.$('fpBox').innerHTML);
+});
+
+scenario('not_recognised in German is German throughout', async function notRecognisedGerman() {
+  const page = await detected({identify: true, page: {lang: 'de-DE'}, steps: probeSteps(), svc: notRecognisedService({can: ['choose', 'describe', 'report']})});
+  const text = page.$('fpBox').innerHTML.replace(/<[^>]*>/g, ' ');
+  check(text.includes('Dieses Board wird nicht erkannt.') && text.includes('Board aus der Liste wählen') && text.includes('Board beschreiben') && text.includes('melden'), text);
+  check(!/\b(board|the|not|list|describe|install|reporting)\b/i.test(text.replace(/Board/g, '')), 'no English word: ' + text);
+});
+
+scenario('a null or missing not_recognised leaves the not-found card as it was', async function notRecognisedAbsent() {
+  for (const field of [null, undefined]) {
+    const page = await detected({identify: true, steps: probeSteps(), svc: notRecognisedService(field)});
+    check(inBox(page, 'fpNotFound') && !inBox(page, 'fpNotRecognised') && inBox(page, 'fpPicker') && inBox(page, 'fpRun'), String(field) + ': ' + page.$('fpBox').innerHTML.slice(0, 200));
+  }
+});
+
+scenario('a candidate beside not_recognised is judged by the probe as any candidate is: no install without the confirm step', async function notRecognisedCandidate() {
+  const base = fpSession.service({candidates: THREE});
+  const service = async (url, init) => {
+    const reply = await base(url, init);
+    return url.endsWith(CANDIDATES) ? Object.assign({}, reply, {body: Object.assign({}, reply.body, {not_recognised: {can: ['choose']}, step: {kind: 'untested', why: 'x'}})}) : reply;
+  };
+  const page = await detected({identify: true, steps: probeSteps(), svc: service});
+  check(inBox(page, 'fpLoop') && !inBox(page, 'fpNotRecognised') && !inBox(page, 'fpUse'), page.$('fpBox').innerHTML.slice(0, 200));
+});
+
 // @req WEB-39: the first flash wrote the panel beside the probe, so the detected board's install is `boot panel` and its line.
 const FIRST_BUILDS = ['probe-esp32s3.bin', {name: 'panel-esp32s3'}, 'panel-ota-esp32s3.bin'];
 async function detectedAfterFlash(onBoot) {

@@ -184,9 +184,9 @@ async function pumpUntil(P, test, ms) {
 const box = P => P.$('fpBox').innerHTML;
 const inBox = (P, id) => box(P).includes('id="' + id + '"');
 // The loop waits on the person: a question, an install, or nothing left to offer.
-const waiting = page => !pending.size && ['fpAnswer0', 'fpUse', 'fpNotPassed', 'fpAgain', 'fpNotFound'].some(id => inBox(page, id));
+const waiting = page => !pending.size && ['fpAnswer0', 'fpUse', 'fpNotPassed', 'fpAgain', 'fpNotFound', 'fpNotRecognised'].some(id => inBox(page, id));
 // The card the loop waits on.
-const cardOf = page => (inBox(page, 'fpAnswer0') ? 'question' : inBox(page, 'fpNotFound') ? 'notfound' : inBox(page, 'fpNotPassed') ? 'untested'
+const cardOf = page => (inBox(page, 'fpAnswer0') ? 'question' : inBox(page, 'fpNotFound') ? 'notfound' : inBox(page, 'fpNotRecognised') ? 'notrecognised' : inBox(page, 'fpNotPassed') ? 'untested'
   : inBox(page, 'fpUse') ? 'install' : 'other');
 
 // Install the offered candidate and let the glass judge it, as the panel would (HW-73).

@@ -438,6 +438,7 @@ function makeFingerprint(env) {
     loop.reply = reply;
     loop.current = candidate ? opened(loop, candidate) : null;   // a probe step can come before any candidate: its lines are what the service ranks by
     if (probeStep && !loop.probeGone && F.hello && F.hello.fwk === 'probe') { runStep(step); return; }
+    if (!candidate && reply.not_recognised) { env.waiting(false); $('fpBox').innerHTML = notRecognisedHtml(reply, nameOf, tx); wireNotRecognised($, env); return; }
     if (!candidate || NOT_FOUND.includes(step.kind)) { env.waiting(false); $('fpBox').innerHTML = notFoundHtml(reply, step, nameOf, tx, esc) + more(); wireMore(); return; }
     env.waiting(true);   // the silent stop: the person decides now, and the page says so
     $('fpBox').innerHTML = '<div id="fpLoop" class="notice" data-board="' + esc(candidate.board) + '">' + heading(candidate, reply) + offerHtml(passed, probeStep, step, tx, esc) + '</div>' + more();
@@ -895,6 +896,26 @@ function questionHtml(question, unsure, tx, escapeHtml, tagLength) {
 function notFoundHtml(reply, step, nameOf, tx, escapeHtml) {
   return '<div id="fpNotFound" class="notice"><p><strong>' + tx('loop.notfound') + '</strong></p>' +
     (step.why ? '<p class="hint">' + escapeHtml(step.why) + '</p>' : '') + replyNotes(reply, nameOf, tx) + '</div>';
+}
+// The service says no library board is near: only the actions its `can` lists, and never an install.
+// Reporting has no button: the contribution endpoint takes only a confirmed session (contract/setups.md), which an unrecognised board never reaches.
+function notRecognisedHtml(reply, nameOf, tx) {
+  const can = Array.isArray(reply.not_recognised.can) ? reply.not_recognised.can : [];
+  const buttons = (can.includes('choose') ? '<button class="btn" id="fpPicker">' + tx('notrec.choose') + '</button> ' : '') +
+    (can.includes('describe') ? '<button class="btn" id="fpDescribe">' + tx('notrec.describe') + '</button>' : '');
+  return '<div id="fpNotRecognised" class="notice"><p><strong>' + tx('notrec.head') + '</strong></p><p class="hint">' + tx('notrec.why') + '</p>' +
+    replyNotes(reply, nameOf, tx) + (buttons ? '<p>' + buttons + '</p>' : '') + (can.includes('report') ? '<p class="hint" id="fpReportNote">' + tx('notrec.report') + '</p>' : '') + '</div>';
+}
+// Two actions have a button; reporting is only said (see notRecognisedHtml). Describe opens the WEB-32 form.
+function wireNotRecognised($, environment) {
+  if ($('fpPicker')) $('fpPicker').onclick = () => environment.showPicker();
+  if (!$('fpDescribe')) return;
+  $('fpDescribe').onclick = () => {
+    const details = $('ssDetails');
+    details.open = true;
+    if (details.ontoggle) details.ontoggle();
+    if (details.scrollIntoView) details.scrollIntoView();
+  };
 }
 // The install only for a passed probe; else the reason, and the card's ways on (run the probe again, next, list, stop) stay.
 function offerHtml(passed, probeStep, step, tx, escapeHtml) {
