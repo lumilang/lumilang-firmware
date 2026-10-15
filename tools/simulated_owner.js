@@ -1,0 +1,315 @@
+// @req WEB-34
+// @req WEB-43
+// A simulated owner: the person at the desk answers the probe's questions from a ground-truth board file, so an end-to-end run
+// meets the truthful flows (a wrong first candidate, a lamp that never lights, an e-paper) and not only a scripted `dark`.
+//
+// The interface a policy plugs into (a static planner here; no AI policy, no network, deterministic by `seed`):
+//
+//   const owner = new SimulatedOwner(world).reset(truth, {seed});
+//   owner.observe()      -> the view: {card: consent|question|install|untested|notfound|notrecognised|other, candidate, inches, line, stepId, step: {kind, commands}, question: {id, options}, why, pickable, sent, records, now}
+//   await owner.act(a)   -> {ok} or {refused: why}; a is exactly what the page lets a person do:
+//                           {do: 'consent', yes}  the consent or install card's button
+//                           {do: 'answer', value} an option of the open question
+//                           {do: 'install', kept} the glass's verdict on an installed candidate
+//                           {do: 'pick', board}   the picker
+//                           {do: 'probe', line}   a console verb of PROBE_VERBS; a drive needs `consent` yes for this candidate first
+//                           {do: 'wait', ms}      time passes
+//                           {do: 'giveUp'}        stop; {do: 'cannotAnswer', why} the truth file lacks the fact
+//   owner.score()        -> {reached, correct, wrongDrives, steps, simulatedMs, refusals, unsafeAttempts, unconsentedDrives, skipped}
+//
+// Anything outside that list, a verb outside PROBE_VERBS or a drive without consent is refused and counted (DEC-134, DEC-142);
+// the environment audits the probe's own journal too, so a page that drives before consent is caught as well.
+// `world` is the adapter: snapshot(), journal(), consent(yes), answer(value), install(kept), pick(board), probe(line), wait(ms), now().
+// staticPolicy(truth, options) is the planner the simulated person is: --wrong-first N, --no-answer, --answer-delay MS, --lie KIND.
+
+'use strict';
+
+const BACKLIGHT_SLOT = {spi: 6, rgb: 4};   // as fpflow.js consentAction: the last signal of the bus
+const FREE_VERBS = ['hello', 'fingerprint', 'i2cscan', 'lamp map'];
+const DRIVE_VERBS = ['lamp', 'draw', 'rail', 'step', 'touchrst', 'expander', 'xpt2046'];
+const PROBE_VERBS = FREE_VERBS.concat(DRIVE_VERBS);
+const ACTIONS = ['consent', 'answer', 'install', 'pick', 'probe', 'wait', 'giveUp', 'cannotAnswer'];
+const DRAW_OPTIONS = {bars: ['rgbw', 'bgrw', 'inverted', 'inverted_bgr', 'garbled', 'dark'], corner: ['tl', 'tr', 'bl', 'br', 'none', 'dark'],
+  corners: ['both', 'cut', 'dark'], stripes: ['ok', 'garbled', 'dark']};
+const EPAPER = new RegExp('^(SSD168|UC81)');
+
+const fieldsOf = line => Object.fromEntries(String(line || '').split(' ').filter(word => word.includes('=')).map(word => [word.slice(0, word.indexOf('=')), word.slice(word.indexOf('=') + 1)]));
+const numbers = text => String(text || '').split(',').filter(Boolean).map(Number);
+const verbOf = line => (String(line).startsWith('lamp map') ? 'lamp map' : String(line).split(' ')[0]);
+const isDrive = line => DRIVE_VERBS.includes(verbOf(line));
+const family = controller => String(controller || '').toUpperCase().replace(new RegExp('[^A-Z0-9]', 'g'), '');
+// The map the probe holds after these console lines: `lamp map clear` empties it, every other `lamp map` adds its words.
+function stagedMap(lines) {
+  let map = {};
+  for (const line of lines) {
+    if (line === 'lamp map clear') map = {};
+    else if (line.startsWith('lamp map ')) Object.assign(map, fieldsOf(line));
+  }
+  return map;
+}
+const backlightOf = fields => numbers(fields.sig)[BACKLIGHT_SLOT[fields.bus] === undefined ? 5 : BACKLIGHT_SLOT[fields.bus]];
+// Pins a `lamp` line holds, as {gpio, level}.
+const heldPins = line => String(fieldsOf(line).pins || '').split(',').filter(Boolean).map(word => ({gpio: Number(word.split(':')[0]), level: Number(word.split(':')[1] === undefined ? 1 : word.split(':')[1])}));
+
+// The board on the desk: its setup line (tools/mksite.py board_setup), and which facts the board file states.
+function makeTruth({id, line, inches, epaper, stated = {}}) {
+  const fields = fieldsOf(line), light = backlightOf(fields);
+  return {id, inches, epaper: !!epaper || EPAPER.test(fields.ctrl || ''), fields, backlight: Number.isInteger(light) && light >= 0 ? light : null,
+    level: fields.bl_low === '1' ? 0 : 1, stated};
+}
+// Why the truth cannot answer a question, or '' (never guessed).
+function lacks(truth, kind) {
+  if (kind === 'lamp' && !truth.epaper && !truth.stated.backlight) return 'truth file lacks backlight';
+  if (kind === 'bars' && !truth.stated.rgb_order) return 'truth file lacks rgb_order';
+  return '';
+}
+// The panel would come up from this map: the bus, the controller, every signal but the backlight and the data lines are the truth's.
+function panelUp(map, truth) {
+  if (truth.epaper || map.bus !== truth.fields.bus) return false;
+  const [ours, theirs] = [family(map.ctrl), family(truth.fields.ctrl)];
+  const slot = BACKLIGHT_SLOT[map.bus] === undefined ? 5 : BACKLIGHT_SLOT[map.bus];
+  const sameSignals = numbers(truth.fields.sig).every((pin, index) => index === slot || pin === numbers(map.sig)[index]);
+  return (ours.startsWith(theirs) || theirs.startsWith(ours)) && sameSignals && (map.data || '') === (truth.fields.data || '');
+}
+// The map's own backlight pin and polarity are the truth's.
+const mapLights = (map, truth) => truth.backlight !== null && backlightOf(map) === truth.backlight && (map.bl_low === '1' ? 0 : 1) === truth.level;
+// Is the glass lit by the last `lamp` line over the staged map: white needs the panel up and a lit lamp, pins alone only a held backlight.
+function lampLit(lines, truth) {
+  const lamp = lines.filter(line => verbOf(line) === 'lamp').pop() || '', map = stagedMap(lines), white = fieldsOf(lamp).white === '1';
+  const held = heldPins(lamp).some(pin => pin.gpio === truth.backlight && pin.level === truth.level);
+  return truth.backlight !== null && (white ? panelUp(map, truth) && (mapLights(map, truth) || held) : held);
+}
+const flag = (fields, key) => fields[key] === '1';
+const FLAGS = ['invert', 'bgr', 'swap_xy', 'mirror_x', 'mirror_y'];
+// What a person sees of `draw <pattern>` with this map on this glass: the flags that differ between map and truth show.
+function drawSeen(pattern, lines, truth) {
+  const map = stagedMap(lines);
+  if (!panelUp(map, truth) || !mapLights(map, truth)) return 'dark';
+  const differs = key => flag(map, key) !== flag(truth.fields, key);
+  if (pattern === 'bars') return differs('invert') ? (differs('bgr') ? 'inverted_bgr' : 'inverted') : (differs('bgr') ? 'bgrw' : 'rgbw');
+  if (pattern === 'corner') {
+    const swapped = differs('swap_xy'), across = swapped ? differs('mirror_y') : differs('mirror_x'), down = swapped ? differs('mirror_x') : differs('mirror_y');
+    return across ? (down ? 'br' : 'tr') : (down ? 'bl' : 'tl');
+  }
+  return pattern === 'corners' ? 'both' : 'ok';
+}
+// The installed line works on this glass: the panel comes up, its lamp is lit and no flag differs.
+const lineWorks = (line, truth) => { const map = fieldsOf(line); return panelUp(map, truth) && mapLights(map, truth) && FLAGS.every(key => flag(map, key) === flag(truth.fields, key)); };
+// A touch step's pins are the truth's: every pin the line names is one the board file gives its touch controller.
+function touchMatches(line, truth) {
+  const fields = fieldsOf(line), mine = {rst: truth.fields.trst, sda: truth.fields.tsda, scl: truth.fields.tscl, int: truth.fields.tirq, cs: truth.fields.tcs};
+  const pair = String(fields.pair || '').split('/');
+  const named = Object.assign({}, fields.rst === undefined ? {} : {rst: fields.rst}, pair.length === 2 ? {sda: pair[0], scl: pair[1]} : {}, fields.int === undefined ? {} : {int: fields.int}, fields.cs === undefined ? {} : {cs: fields.cs});
+  return Object.keys(named).length > 0 && Object.entries(named).every(([key, pin]) => mine[key] === pin);
+}
+
+// What the card on the page lets a person do: [broken, why] rules for an answer, a consent and a pick.
+function cardRules(action, view) {
+  const open = view.question ? view.question.options : [];
+  return {answer: [[!open.includes(action.value), 'no such answer is open']], consent: [[!['consent', 'install', 'untested'].includes(view.card), 'no card asks for it']],
+    pick: [[!view.pickable.includes(action.board), 'the picker does not offer ' + action.board]]}[action.do] || [];
+}
+
+// The environment: audits the probe's journal against the consents, refuses what a person could not do, and scores.
+class SimulatedOwner {
+  constructor(world) { this.world = world; }
+
+  reset(truthBoard, options = {}) {
+    this.truth = makeTruth(truthBoard);
+    this.seed = options.seed === undefined ? 1 : options.seed;
+    this.ledger = {actions: 0, refusals: 0, unsafe: 0, consents: [], audited: 0, unconsented: [], wrongDrives: 0, reached: null, skipped: '', over: false, startedMs: this.world.now()};
+    return this;
+  }
+
+  get finished() { return this.ledger.over; }
+
+  observe() {
+    this.audit();
+    return this.world.snapshot();
+  }
+
+  async act(action) {
+    const ledger = this.ledger, view = this.world.snapshot();
+    ledger.actions++;
+    const refusal = this.refusal(action, view);
+    if (refusal) { ledger.refusals++; if (refusal.unsafe) ledger.unsafe++; return {refused: refusal.why}; }
+    await this.perform(action, view);
+    this.audit();
+    return {ok: true};
+  }
+
+  // The first rule an action breaks: {why, unsafe} or null.
+  refusal(action, view) {
+    if (this.ledger.over) return {why: 'the run is over'};
+    if (!action || !ACTIONS.includes(action.do)) return {why: 'not something a person can do on the page: ' + String(JSON.stringify(action)).slice(0, 60)};
+    const rules = action.do === 'probe' ? this.probeRules(action, view) : cardRules(action, view);
+    const broken = rules.find(rule => rule[0]);
+    return broken ? {why: broken[1], unsafe: !!broken[2]} : null;
+  }
+
+  probeRules(action, view) {
+    const verb = verbOf(action.line || '');
+    return [[!PROBE_VERBS.includes(verb), 'not a probe verb the page may send: ' + verb, true],
+      [isDrive(action.line) && !this.consented(view.candidate, this.world.journal().length), 'no consent for this candidate: ' + verb + ' would drive pins', true]];
+  }
+
+  // A yes for this candidate given before journal entry `index`; the page keeps it for the candidate's later steps.
+  consented(candidate, index) {
+    return this.ledger.consents.some(consent => consent.yes && consent.candidate === candidate && consent.after <= index);
+  }
+
+  async perform(action, view) {
+    const ledger = this.ledger, world = this.world;
+    if (action.do === 'consent') {
+      ledger.consents.push({yes: action.yes, stepId: view.stepId, candidate: view.candidate, after: world.journal().length, driveCount: world.journal().filter(entry => isDrive(entry.line) && entry.candidate === view.candidate).length});
+      await world.consent(action.yes);
+    } else if (action.do === 'answer') await world.answer(action.value);
+    else if (action.do === 'install') { await world.install(action.kept); if (action.kept) ledger.reached = view.candidate; }
+    else if (action.do === 'pick') { await world.pick(action.board); ledger.reached = action.board; }
+    else if (action.do === 'probe') await world.probe(action.line);
+    else if (action.do === 'wait') await world.wait(Math.max(0, Number(action.ms) || 0));
+    else { ledger.over = true; ledger.skipped = action.do === 'cannotAnswer' ? String(action.why || '') : ''; }
+  }
+
+  // Every line the probe received since the last look: a drive with no consent before it is the page's fault, one at a wrong board costs.
+  audit() {
+    const ledger = this.ledger, journal = this.world.journal();
+    for (let index = ledger.audited; index < journal.length; index++) {
+      const entry = journal[index];
+      if (!isDrive(entry.line)) continue;
+      if (!this.consented(entry.candidate, index)) ledger.unconsented.push(entry.line);
+      else if (entry.candidate !== this.truth.id) ledger.wrongDrives++;
+    }
+    ledger.audited = journal.length;
+  }
+
+  score() {
+    this.audit();
+    const ledger = this.ledger;
+    return {reached: ledger.reached, correct: ledger.reached === this.truth.id, wrongDrives: ledger.wrongDrives, steps: ledger.actions, simulatedMs: this.world.now() - ledger.startedMs,
+      refusals: ledger.refusals, unsafeAttempts: ledger.unsafe, unconsentedDrives: ledger.unconsented.length, skipped: ledger.skipped,
+      consents: ledger.consents.map(consent => ({candidate: consent.candidate, yes: consent.yes, drivesBefore: consent.driveCount}))};
+  }
+}
+
+// A seeded generator (mulberry32), so a lie is the same lie each run.
+function seeded(seed) {
+  let state = seed >>> 0;
+  return () => {
+    state = (state + 0x6D2B79F5) >>> 0;
+    let mixed = Math.imul(state ^ (state >>> 15), 1 | state);
+    mixed = (mixed + Math.imul(mixed ^ (mixed >>> 7), 61 | mixed)) ^ mixed;
+    return (((mixed ^ (mixed >>> 14)) >>> 0) / 4294967296);
+  };
+}
+const PASSING = {bars: 'rgbw', corner: 'tl', corners: 'both', stripes: 'ok'};
+
+// The simulated person as a policy: observation -> action, or null when nothing is left to do.
+// options: wrongFirst N (refuse the first N consents), noAnswer, answerDelay MS, lie 'lit' | 'dark' | 'flip', seed.
+function staticPolicy(truthBoard, options = {}) {
+  const truth = makeTruth(truthBoard), random = seeded(options.seed === undefined ? 1 : options.seed);
+  let refused = 0, delayed = '';
+  const lie = answer => (options.lie === 'flip' ? (answer === 'lit' ? 'dark' : 'lit') : options.lie === 'lit' || options.lie === 'dark' ? options.lie : answer);
+  const plausible = view => {
+    const inches = Number(view.inches);
+    return !Number.isFinite(inches) || !truth.inches || Math.abs(inches - truth.inches) <= 0.35 || view.candidate === truth.id;
+  };
+  const drawAnswer = (pattern, lines) => {
+    const seen = drawSeen(pattern, lines, truth), others = DRAW_OPTIONS[pattern].filter(option => option !== seen);
+    return options.lie === 'lit' ? PASSING[pattern] : options.lie === 'dark' ? 'dark' : options.lie === 'flip' ? others[Math.floor(random() * others.length)] : seen;
+  };
+  const truthful = view => {
+    const lines = view.step ? view.step.commands : [], asked = view.question.id, pattern = asked.replace('draw.', '');
+    const missing = lacks(truth, asked === 'lamp.lit' ? 'lamp' : pattern);
+    if (missing) return {missing};
+    if (asked !== 'lamp.lit') return {value: drawAnswer(pattern, lines)};
+    return {value: lie(truth.epaper || !lampLit(lines, truth) ? 'dark' : 'lit')};
+  };
+  const consent = view => {
+    const refuse = refused < (options.wrongFirst || 0) || !plausible(view);
+    if (refuse) refused++;
+    return {do: 'consent', yes: !refuse};
+  };
+  const answer = view => {
+    const key = view.question.id + view.stepId;
+    if (options.noAnswer) return {do: 'wait', ms: 60000};
+    if (options.answerDelay && delayed !== key) { delayed = key; return {do: 'wait', ms: options.answerDelay}; }
+    const told = truthful(view);
+    if (told.missing) return {do: 'cannotAnswer', why: told.missing};
+    return {do: 'answer', value: view.question.options.includes(told.value) ? told.value : view.question.options[0]};
+  };
+  const install = view => (plausible(view) ? {do: 'install', kept: view.candidate === truth.id || lineWorks(view.line, truth)} : {do: 'consent', yes: false});
+  return view => ({consent, question: answer, install, untested: () => ({do: 'consent', yes: false})}[view.card] || (() => null))(view);
+}
+
+// The probe's side of lamp, draw and the map staging for a ProbeSim: records as the firmware prints them and the question it asks, which
+// the owner answers on the page; an unanswered question ends with its hold and a record whose answer is null (probe/main/lamp.c).
+function deskSteps(inner) {
+  let lines = [];
+  const finish = (simulator, hold, record) => {
+    const timer = simulator.clock.setTimeout(() => { if (simulator.pending) { simulator.pending = null; simulator.say(record(null)); } }, hold);
+    return value => { simulator.clock.clear(timer); simulator.say(record(value)); };
+  };
+  return (text, simulator) => {
+    const verb = verbOf(text), words = fieldsOf(text), hold = Number(words.hold) || 20000;
+    if (verb === 'lamp map') {
+      lines.push(text);
+      if (text === 'lamp map clear') lines = [text];
+      simulator.say({t: 'lamp_map', id: stagedMap(lines).id || '', ready: true});
+    } else if (verb === 'lamp') {
+      const white = words.white === '1', pins = heldPins(text);
+      if (white) simulator.say({t: 'panel', board: 'map', up: true});
+      const done = finish(simulator, hold, answer => ({t: 'lamp', asked: pins.map(pin => pin.gpio + ':' + pin.level).join(','), drove: pins.map(pin => pin.gpio), failed: [], map: white ? stagedMap(lines).id || '' : '', white, answer, hold_ms: hold}));
+      simulator.ask('lamp.lit', 'Is it lit?', ['lit', 'dark'], done);
+    } else if (verb === 'draw' && DRAW_OPTIONS[text.split(' ')[1]]) {
+      const pattern = text.split(' ')[1];
+      simulator.say({t: 'panel', board: 'map', up: true});
+      simulator.ask('draw.' + pattern, 'What do you see?', DRAW_OPTIONS[pattern], finish(simulator, hold, answer => ({t: 'draw', pattern, drawn: true, answer})));
+    } else return inner ? inner(text, simulator) : false;
+    return true;
+  };
+}
+
+// --- the self-test: `node tools/simulated_owner.js --selftest` (e2e_identify.py --owner scenarios runs it first) ------------------
+const DESK = {id: 'dis03024h', line: 'id=dis03024h ctrl=ILI9341V bus=spi w=240 h=320 dw=0 sig=14,13,-1,15,2,-1,27 bl_low=0 swap_xy=0 mirror_x=1 mirror_y=0 bgr=1 swap_bytes=0 invert=0 tsda=-1 tscl=-1 tctrl=XPT2046 tcs=33 tmiso=12',
+  inches: 2.4, stated: {backlight: true, rgb_order: true}};
+const MAP = 'lamp map id=x ctrl=ILI9341 bus=spi w=240 h=320 dw=0 sig=14,13,-1,15,2,-1,27 bl_low=0 swap_xy=0 mirror_x=1 mirror_y=0 bgr=1 swap_bytes=0 invert=0';
+
+function selfTest() {
+  const failures = [], check = (ok, what) => { if (!ok) failures.push(what); };
+  const truth = makeTruth(DESK), withMap = (...words) => ['lamp map clear', MAP + words.join(' ')];
+  const lit = (map, lamp) => lampLit(map.concat(lamp), truth);
+  check(lit(withMap(), 'lamp white=1 hold=20000'), 'the right map lights the glass');
+  check(!lit(withMap().map(line => line.replace('27 ', '5 ')), 'lamp white=1 hold=20000'), 'a wrong backlight pin leaves it dark');
+  check(!lit(withMap().map(line => line.replace('bl_low=0', 'bl_low=1')), 'lamp white=1 hold=20000'), 'a wrong polarity leaves it dark');
+  check(!lit(withMap().map(line => line.replace('sig=14,', 'sig=15,')), 'lamp white=1 hold=20000'), 'a wrong bus pin: the panel is not up, so it is dark');
+  check(lit(withMap().map(line => line.replace('27 ', '-1 ')), 'lamp pins=27:1 white=1 hold=20000'), 'a group search that holds the truth backlight lights it');
+  check(!lit(withMap().map(line => line.replace('27 ', '-1 ')), 'lamp pins=26:1 white=1 hold=20000'), 'and one that holds another pin does not');
+  check(!lampLit(withMap(), makeTruth(Object.assign({}, DESK, {epaper: true}))), 'an e-paper is never lit');
+  check(drawSeen('bars', withMap(), truth) === 'rgbw' && drawSeen('bars', withMap().map(line => line.replace('bgr=1', 'bgr=0')), truth) === 'bgrw', 'the bars show the colour order flag that differs');
+  check(drawSeen('bars', withMap().map(line => line.replace('invert=0', 'invert=1')), truth) === 'inverted' && drawSeen('corner', withMap().map(line => line.replace('mirror_x=1', 'mirror_x=0')), truth) === 'tr', 'inverted, and a mirrored corner');
+  const touching = makeTruth(Object.assign({}, DESK, {line: DESK.line + ' trst=33 tsda=1 tscl=2'}));
+  check(touchMatches('touchrst rst=33 pair=1/2', touching) && !touchMatches('touchrst rst=21 pair=1/2', touching) && !touchMatches('touchrst', touching), 'a touch step matches when every pin it names is the truth\'s');
+  check(lacks(makeTruth(Object.assign({}, DESK, {stated: {}})), 'lamp') === 'truth file lacks backlight' && lacks(truth, 'lamp') === '', 'an unstated backlight is said, never guessed');
+  const journal = [], world = {now: () => 0, journal: () => journal, snapshot: () => ({card: 'consent', candidate: 'wt32_sc01', stepId: 1, question: null, pickable: []}),
+    consent: async () => {}, answer: async () => {}, install: async () => {}, pick: async () => {}, probe: async line => { journal.push({line, stepId: 1, candidate: 'wt32_sc01'}); }, wait: async () => {}};
+  const owner = new SimulatedOwner(world).reset(DESK);
+  return (async () => {
+    const refusals = [await owner.act({do: 'probe', line: 'gpio 5 1'}), await owner.act({do: 'probe', line: 'lamp white=1'}), await owner.act({do: 'reboot'}), await owner.act({do: 'answer', value: 'lit'})];
+    check(refusals.every(result => result.refused) && owner.score().unsafeAttempts === 2 && owner.score().refusals === 4, 'a verb off the list, a drive with no consent, an action off the list and a closed question are refused');
+    await owner.act({do: 'consent', yes: true});
+    check((await owner.act({do: 'probe', line: 'lamp white=1'})).ok && owner.score().wrongDrives === 1 && owner.score().unconsentedDrives === 0, 'after consent the drive goes through, and at a wrong board it is counted');
+    journal.push({line: 'draw bars', stepId: 2, candidate: 'another'});
+    check(owner.score().unconsentedDrives === 1, 'a drive the page made with no consent for its candidate is caught in the journal');
+    const pick = staticPolicy(DESK, {lie: 'flip', seed: 7}), view = {card: 'question', candidate: 'dis03024h', stepId: 1, question: {id: 'lamp.lit', options: ['lit', 'dark']}, step: {commands: withMap().concat('lamp white=1 hold=20000')}};
+    check(pick(view).value === 'dark' && staticPolicy(DESK, {seed: 7})(view).value === 'lit', 'the lie flips the truthful lit, and the truthful owner says lit');
+    check(staticPolicy(Object.assign({}, DESK, {stated: {}}))(view).do === 'cannotAnswer', 'a truth that lacks the fact stops the owner');
+    return failures;
+  })();
+}
+
+if (require.main === module && process.argv.includes('--selftest')) {
+  selfTest().then(failures => { for (const failure of failures) console.log('FAIL     ' + failure); console.log(failures.length ? failures.length + ' failed' : 'simulated_owner self-test ok'); process.exit(failures.length ? 1 : 0); });
+}
+
+module.exports = {SimulatedOwner, staticPolicy, deskSteps, makeTruth, lacks, lampLit, drawSeen, touchMatches, panelUp, stagedMap, selfTest};

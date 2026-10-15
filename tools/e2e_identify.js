@@ -7,6 +7,7 @@
 // @req WEB-30
 // @req WEB-32
 // @req WEB-34
+// @req WEB-43
 // tools/e2e_identify.py's Node side: lumilang-fleet-api built by its own test factory on PGlite with a test clock, both
 // listeners on localhost, or a fleet API at `api`, and the flashing page (tools/pageharness.js) driven against it, its
 // serial port the harness's probe, a QEMU probe or the probe's host build. One JSON command per stdin line, one `@@E2E {...}` reply per command on stdout.
@@ -22,6 +23,7 @@ const {spawn} = require('child_process');
 const {pathToFileURL} = require('url');
 const {loadPage, loadSettled, fpSession, fpFinish, confirmOnGlass, probeSteps, ProbeSim} = require('./pageharness');
 const {PanelSim} = require('./panelsim');
+const {SimulatedOwner, staticPolicy, deskSteps} = require('./simulated_owner');
 
 const PKG_DIR = process.argv[2];
 const pkg = () => import(pathToFileURL(path.join(PKG_DIR, 'index.js')).href);
@@ -91,10 +93,16 @@ function pickFromList(P, board) {
 
 // A probe process as the page's serial port: its console in real time, the page's lines written to it. Once the page installs
 // the panel, a ProbeSim in panel mode answers in its place.
+// With `desk`, lamp and draw are the board on the desk's (tools/simulated_owner.js): the page's person answers them, the host build never sees them.
 class ProbeProcess {
-  constructor(clock, file, args) {
+  constructor(clock, file, args, desk = false) {
     this.process = spawn(file, args, {stdio: ['pipe', 'pipe', 'ignore']});
-    Object.assign(this, {panel: new ProbeSim(clock, {mode: 'panel'}), sink: null, sent: [], emitted: [], kind: 'probe', mac: '00:00:00:00:00:00'});
+    Object.assign(this, {panel: new ProbeSim(clock, {mode: 'panel'}), sink: null, sent: [], emitted: [], kind: 'probe', mac: '00:00:00:00:00:00', glass: null});
+    if (desk) {
+      this.glass = new ProbeSim(clock, {mode: 'silent', steps: deskSteps(null)});
+      this.glass.mode = 'desk';   // booted silent; a desk answers lines
+      this.glass.attach(line => { this.emitted.push(line); if (this.sink) this.sink(line); });
+    }
     let buffer = '';
     this.process.stdout.on('data', data => {
       buffer += data.toString('latin1');
@@ -114,7 +122,12 @@ class ProbeProcess {
   }
   attach(sink) { this.sink = sink; if (this.kind === 'panel') this.panel.attach(sink); }
   detach() { this.sink = null; this.panel.detach(); }
-  line(text) { this.sent.push(text); if (this.kind === 'panel') this.panel.line(text); else this.process.stdin.write(text + '\n'); }
+  line(text) {
+    this.sent.push(text);
+    if (this.kind === 'panel') this.panel.line(text);
+    else if (this.glass && (this.glass.pending || new RegExp('^(lamp|draw)\\b').test(text))) this.glass.line(text);
+    else this.process.stdin.write(text + '\n');
+  }
   say(object) { this.panel.say(object); }
   raw(line) { this.panel.raw(line); }
   reset() {}   // neither QEMU's chip nor the host build sees the port's RTS
@@ -130,7 +143,7 @@ function qemuProbe(clock, {chip, image}) {
 }
 const qemuBooted = probe => probe.emitted.some(line => line.includes('"t":"state"'));
 // The probe's host build on a simulated board (probe/test/host `backtest serve PROFILE`): ready at once.
-const hostProbe = (clock, {binary, profile}) => new ProbeProcess(clock, binary, ['serve', profile]);
+const hostProbe = (clock, {binary, profile}, desk) => new ProbeProcess(clock, binary, ['serve', profile], desk);
 
 // A recorded real-board console as the probe: hello and each fingerprint section answer with the recording's lines, an
 // `i2cscan` with the recorded scan of that pair, anything else with an err, as a probe refusing it would.
@@ -249,17 +262,76 @@ async function turnOnce(P, run) {
   return true;
 }
 
+// The page as the simulated owner's world (tools/simulated_owner.js): what the person sees, and what the person can do.
+const cardKinds = [['fpAnswer0', 'question'], ['fpTry', 'consent'], ['fpUse', 'install'], ['fpNotPassed', 'untested'], ['fpNotFound', 'notfound'], ['fpNotRecognised', 'notrecognised']];
+const lastReply = () => (answered.filter(reply => reply.path.endsWith('/candidates') && reply.body).slice(-1)[0] || {}).body || {};
+const candidatesAnswered = () => answered.filter(reply => reply.path.endsWith('/candidates')).length;
+const shownBoard = page => (new RegExp('id="fp(?:Consent|Loop)"[^>]*data-board="([^"]+)"').exec(box(page)) || [])[1] || ((lastReply().candidates || [])[0] || {}).board || null;
+
+function ownerWorld(page, journal) {
+  const pendingAsk = () => page.sim.pending || (page.sim.glass && page.sim.glass.pending);
+  return {
+    now: () => page.clock.now,
+    journal: () => journal,
+    snapshot() {
+      const reply = lastReply(), candidate = (reply.candidates || [])[0] || {}, ask = pendingAsk(), kind = cardKinds.find(([id]) => inBox(page, id));
+      const card = ask && inBox(page, 'fpAnswer0') ? 'question' : (kind ? kind[1] : 'other');
+      const inches = (new RegExp('([0-9.]+) inch').exec(box(page)) || [])[1];
+      return {card, candidate: shownBoard(page), inches: inches === undefined ? null : Number(inches), line: String((reply.step || {}).line || candidate.line || ''), stepId: candidatesAnswered(),
+        step: reply.step && reply.step.commands ? {kind: reply.step.kind, commands: reply.step.commands.map(String)} : null,
+        question: card === 'question' ? {id: ask.id, options: ask.opts.slice()} : null, why: (reply.step || {}).why || '',
+        pickable: page.$('boardList').querySelectorAll('[data-pick]').map(item => item.dataset.pick), records: (page.sim.emitted || []).length, sent: journal.length};
+    },
+    async consent(yes) {
+      page.click(inBox(page, 'fpTry') ? (yes ? 'fpTry' : 'fpNotThis') : 'fpNo');
+      await settle(page);
+    },
+    async answer(value) {
+      const ask = pendingAsk();
+      page.click('fpAnswer' + ask.opts.indexOf(value));
+      await pumpUntil(page, () => !pendingAsk(), 30000);
+      await settle(page);
+    },
+    async install(kept) { await installJudged(page, kept); },
+    async pick(board) { page.click('fpPicker'); pickFromList(page, board); await page.clock.advance(10); await fpFinish(page); await settle(page); },
+    async probe(line) { page.sim.line(line); await page.clock.advance(50); },
+    async wait(ms) { await page.clock.advance(ms); await settle(page); },
+  };
+}
+
+// The loop with the simulated owner in the person's place: the policy reads the view, the environment audits and acts. Returns the score and the questions asked.
+async function ownerLoop(page, run, options, turns) {
+  const journal = [], original = page.sim.line.bind(page.sim);
+  page.sim.line = text => { journal.push({line: text, stepId: candidatesAnswered(), candidate: shownBoard(page)}); return original(text); };
+  const owner = new SimulatedOwner(ownerWorld(page, journal)).reset(options.truth, {seed: options.seed}), policy = staticPolicy(options.truth, options), asked = [];
+  for (let turn = 0; turn < turns && !owner.finished; turn++) {
+    if (!(await pumpUntil(page, () => waiting(page), run.wait))) throw new Error('the loop stalled: ' + box(page).slice(0, 400));
+    const view = owner.observe(), action = policy(view);
+    run.cards.push({card: cardOf(page), step: (answeredSteps().slice(-1)[0] || {}).step || null});
+    if (!action) break;
+    if (action.do === 'answer') asked.push({id: view.question.id, value: action.value, commands: view.step ? view.step.commands : []});
+    if (action.do === 'consent' && view.candidate && !run.offered.includes(view.candidate)) run.offered.push(view.candidate);
+    const result = await owner.act(action);
+    if (result.refused) throw new Error('the environment refused ' + JSON.stringify(action) + ': ' + result.refused);
+    run.log.push(Object.assign({}, action));
+    if (action.do === 'install' && action.kept) run.accepted = true;
+  }
+  return Object.assign(owner.score(), {asked, drives: journal.filter(entry => /^(lamp|draw|rail|step|touchrst|expander|xpt2046)\b/.test(entry.line) && !entry.line.startsWith('lamp map')).map(entry => entry.line)});
+}
+
 // Identify my board against a service: the page asks it for one step at a time and does it. Probe steps run on the
-// probe (QEMU, the host build, a recorded console, or the harness's for `fp`); a lamp question is answered dark (`lit` lit); a confirm step for
+// probe (QEMU, the host build, a recorded console, or the harness's for `fp`); a lamp question is answered dark (`lit` lit), or every question by `owner`, a simulated person (tools/simulated_owner.js); a confirm step for
 // `board`, or every one without `board`, is installed and judged by `verdicts` in turn (then kept); any other is declined.
 // Kept nowhere: the picker, when `board` is given. Stops on the proof stage. `cards`: each card the loop waited on, with the
 // step of the answer behind it.
-async function identify({fp: fingerprint, board, library, decline, api, qemu, host, replay, page: published, verdicts = [], lit = false, turns = 80}) {
-  if (host || replay) answered.length = 0;   // one process runs several loops: each judges its own answers
-  const harnessPage = await identifyPage({fingerprint, library, api, qemu, host, replay, published});
+async function identify({fp: fingerprint, board, library, decline, api, qemu, host, replay, page: published, verdicts = [], lit = false, turns = 80, owner}) {
+  if (host || replay || owner) answered.length = 0;   // one process runs several loops: each judges its own answers
+  const harnessPage = await identifyPage({fingerprint, library, api, qemu, host, replay, published, desk: !!owner});
   const run = {offered: [], log: [], cards: [], left: verdicts.slice(), accepted: false, board, decline, lit, wait: qemu ? 900000 : 120000};
+  let ownerScore = null;
   try {
-    for (let turn = 0; turn < turns && !run.accepted && (await turnOnce(harnessPage, run)); turn++);
+    if (owner) ownerScore = await ownerLoop(harnessPage, run, owner, turns);
+    else for (let turn = 0; turn < turns && !run.accepted && (await turnOnce(harnessPage, run)); turn++);
     if (!run.accepted && board) { harnessPage.click('fpPicker'); pickFromList(harnessPage, board); await harnessPage.clock.advance(10); await fpFinish(harnessPage); await settle(harnessPage); }
   } finally { if (harnessPage.sim.kill) harnessPage.sim.kill(); }
   const {offered, log, accepted, cards} = run;
@@ -270,17 +342,17 @@ async function identify({fp: fingerprint, board, library, decline, api, qemu, ho
   return {requests: said(harnessPage), offered, accepted, log, cards, printed, identified, attempts, sent: harnessPage.sim.sent || [], steps: answeredSteps(), records: recordKinds(harnessPage.sim.emitted), proof: proofLine(harnessPage),
           refused: answered.filter(reply => reply.status >= 400).map(reply => `${reply.path} ${reply.status}`),
           macSent: harnessPage.requests.filter(request => /"mac"|([0-9a-f]{2}:){5}[0-9a-f]{2}/i.test(request.body || '')).map(request => request.url),
-          session: JSON.parse(harnessPage.store.get('df.identify') || '[]')[0] || null, scanAsked: harnessPage.$('fpProof').innerHTML.includes('Scan this code')};
+          session: JSON.parse(harnessPage.store.get('df.identify') || '[]')[0] || null, scanAsked: harnessPage.$('fpProof').innerHTML.includes('Scan this code'), owner: ownerScore};
 }
 
 // The page against the local service or `api`, its probe QEMU's, the host build's or the harness's answering `fp`.
-async function identifyPage({fingerprint, library, api, qemu, host, replay, published}) {
+async function identifyPage({fingerprint, library, api, qemu, host, replay, published, desk}) {
   const base = api || running.public, environment = Object.assign({DF_SETUP_API: api ? 'https://fleet-api.example' : base}, library ? {BFP_LIBRARY: library} : {});
   const html = published ? fs.readFileSync(published, 'utf8') : undefined;   // a published page's own bytes, else one built here
   if (qemu) return serialPage(clock => qemuProbe(clock, qemu), qemuBooted, environment, base, html);
-  if (host) return serialPage(clock => hostProbe(clock, host), () => true, environment, base, html);
+  if (host) return serialPage(clock => hostProbe(clock, host, desk), () => true, environment, base, html);
   if (replay) return serialPage(clock => new ReplayProbe(clock, replay), () => true, environment, base, html);
-  return fpSession({fp: simFp(fingerprint), identify: true, svc: forward(base), wait: 60000, env: environment, steps: probeSteps(), page: {html}});
+  return fpSession({fp: simFp(fingerprint), identify: true, svc: forward(base), wait: 60000, env: environment, steps: desk ? deskSteps(probeSteps()) : probeSteps(), agree: !desk, page: {html}});
 }
 
 // Each candidates answer the service gave: its status, candidate, lines served and the step it named.
