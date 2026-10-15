@@ -66,6 +66,11 @@ def submodules(gitmodules="", read=None):
     return set(re.findall(r"^\s*path\s*=\s*(\S+)", text, re.M))
 
 
+def prose_note(path):
+    """A .md outside the build trees, or an agent's CLAUDE.md or AGENTS.md anywhere: no check reads it as code."""
+    return path.endswith(".md") and (not path.startswith(BUILD_TREES) or path.endswith(("CLAUDE.md", "AGENTS.md")))
+
+
 def path_class(path, subs):
     """(class, groups-it-adds) for one path; class None when no rule names it."""
     if path in subs:
@@ -76,7 +81,7 @@ def path_class(path, subs):
         return "register", CLASS_GROUPS["register"]
     if DOCUMENT.match(path):
         return "document", CLASS_GROUPS["document"]
-    if path.endswith(".md") and not path.startswith(BUILD_TREES):
+    if prose_note(path):
         return "prose", CLASS_GROUPS["prose"]
     if path.startswith(FIRMWARE):
         return "firmware", CLASS_GROUPS["firmware"]
@@ -163,6 +168,7 @@ def cmd_show(base, head):
 def _cases():
     yield "prose alone runs no group", ["research/a.md", "README.md", ".claude/x", "mcp/README.md"], "prose", set()
     yield "a .md in a build tree keeps its class", ["lumilang/TOUCH.md"], "lumilang", set(CLASS_GROUPS["lumilang"])
+    yield "an agent's CLAUDE.md in a build tree is prose", ["probe/CLAUDE.md", "panel/CLAUDE.md"], "prose", set()
     yield "an image in a prose tree runs the register checks", ["research/a-shots/a.png"], "register", {"reg", "ids"}
     yield "a requirement runs the register checks", ["requirements/CI-9.md"], "register", {"reg", "ids"}
     yield "a document runs its own checks and the site", ["lumilang/examples/thermostat/thermostat.lumi.json"], \
