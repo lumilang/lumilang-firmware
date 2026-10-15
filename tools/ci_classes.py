@@ -22,7 +22,7 @@ GROUPS = ("lint", "host", "npm", "pack", "site", "lang", "doc", "theme", "schema
 LOGIC = ("lint", "host", "npm", "pack", "site", "lang")
 VALIDATE = ("doc", "theme", "schema", "bound", "reg", "ids", "lab", "cidog", "sub")
 
-SHARED = (".github/workflows/build.yml", ".github/ci-requirements.txt", ".github/actions/",
+SHARED = (".github/workflows/build.yml", ".github/workflows-src/", ".github/ci-requirements.txt", ".github/actions/",
           "tools/ci_changes.py", "tools/ci_reads.py", "tools/ci_classes.py", "package.json",
           "package-lock.json", "ruff.toml", ".gitmodules")
 FIRMWARE = ("panel/", "plugin/", "probe/", "boards/", "android/", "mcp/", "netscout/", "plugin-labs/",

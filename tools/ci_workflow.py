@@ -8,6 +8,7 @@ A step layout change (a generated file, step groups) is learned here and nowhere
 `PyYAML` is imported on use: the IDF image has none, and a caller there must degrade, not crash.
 """
 import argparse
+import difflib
 import json
 import subprocess
 import sys
@@ -100,8 +101,8 @@ def main():
         print("\n".join(lines(load(ROOT, args.revision))))
         return 0
     before, after = lines(load(ROOT, args.revision)), lines(load(ROOT))
-    changed = [pair for pair in zip(before, after) if pair[0] != pair[1]]
-    print(f"{len(before)} entries at {args.revision}, {len(after)} here, {len(changed)} differ")
+    delta = [line[0] for line in difflib.unified_diff(before, after, lineterm="", n=0) if line[0] in "+-" and line[:3] not in ("+++", "---")]
+    print(f"{len(before)} entries at {args.revision}, {len(after)} here, {delta.count('+')} added or changed, {delta.count('-')} removed or changed")
     return 0 if before == after else 1
 
 
