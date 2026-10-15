@@ -190,7 +190,7 @@ typedef enum { LV_INDEV_STATE_RELEASED, LV_INDEV_STATE_PRESSED } lv_indev_state_
 typedef enum {
     LV_EVENT_ALL = 0,
     LV_EVENT_CLICKED = 1, LV_EVENT_LONG_PRESSED, LV_EVENT_VALUE_CHANGED,
-    LV_EVENT_SCROLL, LV_EVENT_DELETE, LV_EVENT_DRAW_MAIN,
+    LV_EVENT_SCROLL, LV_EVENT_SCROLL_BEGIN, LV_EVENT_SCROLL_END, LV_EVENT_DELETE, LV_EVENT_DRAW_MAIN,
     LV_EVENT_REFR_EXT_DRAW_SIZE,
     /* @req UI-43 - a line's own box-resize trigger
      * (line_pt_expr_resize_cb(), lumilang_style.inc). Nothing here runs a

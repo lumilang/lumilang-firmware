@@ -91,17 +91,13 @@ function step(inst, tickMs, x, y, down) {
  * clock to run LVGL's own snap-to-boundary animation to completion inside
  * ONE resumed call's internal pump (pump_clock_ms() steps in 16ms ticks
  * regardless of how large the requested advance is). */
-async function drag(x1, y, x2, y2, settleMs = 800) {
+async function drag(x1, y, x2, y2, stepMs = 66, settleMs = 800) {
     const inst = await resident(module_, { env, files: new Map() });
     const before = await boot(inst);
-    // 66ms/step - plugin/host/os/host_scenario.c's own deliver_drag() paces
-    // its ten samples at `s_tick_ms * 2` with `s_tick_ms`'s 33ms default;
-    // matching it matters here because LVGL's scroll throw is velocity-based
-    // - the same total distance delivered over 160ms instead of 660ms reads
-    // as a much harder flick and overshoots past the intended card.
-    for (let i = 1; i <= 10; i++) {
-        const x = x1 + (x2 - x1) * i / 10;
-        step(inst, 66, x, y2, 1);
+    // 66ms/step by default: host_scenario.c's deliver_drag() paces its ten samples at twice its 33ms tick.
+    for (let sample = 1; sample <= 10; sample++) {
+        const x = x1 + (x2 - x1) * sample / 10;
+        step(inst, stepMs, x, y2, 1);
     }
     const out = step(inst, settleMs, x2, y2, 0);
     return { before, after: xOf(out.stdout ?? "") };
@@ -130,6 +126,11 @@ const SMALL = Math.round(PITCH * 0.2);
 const small = await drag(200, 140, 200 - SMALL, 140);
 check(small.after.living === START,
     `a ${SMALL}px drag settles back where it started (living x=${small.after.living}, want ${START})`);
+
+/* #1460: LVGL's snap follows the release speed, so a flick once skipped cards. @req UI-5 */
+const fast = await drag(200, 140, 200 - BIG, 140, 16);
+check(fast.after.kitchen === START,
+    `a ${BIG}px flick in 160ms settles kitchen at the container start (x=${fast.after.kitchen}, want ${START})`);
 
 console.log(fail.length ? `\n${fail.length} FAILED:\n  ${fail.join("\n  ")}` : "\nall checks passed");
 process.exitCode = fail.length ? 1 : 0;
