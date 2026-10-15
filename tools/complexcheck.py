@@ -65,6 +65,7 @@ import os
 import subprocess
 import tempfile
 import sys
+from concurrent.futures import ProcessPoolExecutor
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -97,8 +98,13 @@ UNPARSEABLE = (
 )
 
 
+def _analyse(relative):
+    import lizard
+    return [(function.name, function.cyclomatic_complexity, function.length) for function in lizard.analyze_file(str(ROOT / relative)).function_list]
+
+
 def measure():
-    """Every function lizard can read, as {key: (ccn, length)}."""
+    """Every function lizard can read, as {key: (complexity, length)}."""
     try:
         import lizard
     except ImportError:
@@ -117,26 +123,30 @@ def measure():
             and not any(s in "/" + f for s in SKIP + UNPARSEABLE)]
     out = {}
     cache, path = load_cache(lizard)
-    fresh = {}
-    for rel in want:
-        p = ROOT / rel
-        if not p.exists():
+    fresh, found = {}, []
+    for relative in want:
+        source = ROOT / relative
+        if not source.exists():
             continue
-        data = p.read_bytes()
-        digest = hashlib.sha256(p.suffix.encode() + b"\0" + data).hexdigest()
-        fns = cache.get(digest)
-        if fns is None:
-            fns = [(fn.name, fn.cyclomatic_complexity, fn.length) for fn in lizard.analyze_file(str(p)).function_list]
-        fresh[digest] = fns
-        for name, ccn, length in fns:
+        digest = hashlib.sha256(source.suffix.encode() + b"\0" + source.read_bytes()).hexdigest()
+        found.append((relative, digest))
+    todo = sorted({relative for relative, digest in found if digest not in cache})
+    analysed = {}
+    if todo:  # a cold cache is lizard's pure-Python pass over the whole tree, spread over processes @req PLAB-37
+        with ProcessPoolExecutor(min(4, os.cpu_count() or 1)) as pool:
+            analysed = dict(zip(todo, pool.map(_analyse, todo, chunksize=16)))
+    for relative, digest in found:
+        functions = analysed[relative] if digest not in cache else cache[digest]
+        fresh[digest] = functions
+        for name, complexity, length in functions:
             # Keyed by name, not by line, so that moving a function down a
             # file is not a regression. Same-named functions collapse into one
             # key, worst of each dimension separately: `over_gate` ORs the two,
             # so comparing tuples lets a long low-CCN function hide behind a
             # short high-CCN one.
-            key = "%s::%s" % (rel, name)
+            key = "%s::%s" % (relative, name)
             was = out.get(key, (0, 0))
-            out[key] = (max(ccn, was[0]), max(length, was[1]))
+            out[key] = (max(complexity, was[0]), max(length, was[1]))
     save_cache(path, fresh)
     return out
 

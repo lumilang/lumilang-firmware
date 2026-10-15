@@ -160,15 +160,15 @@ def _own_nodes(scope):
     return out
 
 
-def _inline_reads(scope):
+def _inline_reads(own):
     """`subprocess.run(...).stdout` - the result is dropped on the spot, so
     the status is unreachable, not merely unread."""
-    for n in _own_nodes(scope):
-        if not isinstance(n, ast.Attribute) or n.attr not in ("stdout", "stderr"):
+    for node in own:
+        if not isinstance(node, ast.Attribute) or node.attr not in ("stdout", "stderr"):
             continue
-        call = _run_call(n.value)
+        call = _run_call(node.value)
         if call is not None and not _checked(call):
-            yield n.lineno
+            yield node.lineno
 
 
 def _run_binds(own):
@@ -209,9 +209,8 @@ def _attr_use(own, names):
     return read, statused
 
 
-def _bound_reads(scope):
+def _bound_reads(own):
     """`r = subprocess.run(...)`, `r.stdout` read, `r.returncode` never."""
-    own = _own_nodes(scope)
     bound = _run_binds(own)
     read, statused = _attr_use(own, bound)
     for name, linenos in bound.items():
@@ -221,6 +220,8 @@ def _bound_reads(scope):
 
 def scan_python(rel, text):
     """Findings in one .py file, as (detector, lineno)."""
+    if "subprocess" not in text:  # every detector needs a `subprocess.run` Call; skips the parse @req PLAB-37
+        return
     try:
         tree = ast.parse(text)
     except SyntaxError:
@@ -229,10 +230,11 @@ def scan_python(rel, text):
                        if isinstance(n, (ast.FunctionDef, ast.AsyncFunctionDef))]
     seen = set()
     for scope in scopes:
-        for lineno in list(_inline_reads(scope)) + list(_bound_reads(scope)):
-            if lineno not in seen:
-                seen.add(lineno)
-                yield (PY_RUN, lineno)
+        own = _own_nodes(scope)
+        for line_number in list(_inline_reads(own)) + list(_bound_reads(own)):
+            if line_number not in seen:
+                seen.add(line_number)
+                yield (PY_RUN, line_number)
 
 
 # -------------------------------------------------------------- shell: regex

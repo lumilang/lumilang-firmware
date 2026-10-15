@@ -218,7 +218,11 @@ def rel(p):
         return Path(p).as_posix()
 
 
-class _RegisterLoader(yaml.BaseLoader):
+# libyaml reads the 7,000-line register in a third of the time; a PyYAML built without it falls back. @req PLAB-37
+_BaseLoader = getattr(yaml, "CBaseLoader", yaml.BaseLoader)
+
+
+class _RegisterLoader(_BaseLoader):
     """Reads a register file exactly as the hand-rolled reader always did:
     every field a string, unless it is itself a list or a mapping.
     `yaml.SafeLoader` would resolve a bare `2026-09-03` to a `date`, a bare
@@ -241,7 +245,7 @@ class _RegisterLoader(yaml.BaseLoader):
 
 
 def _construct_mapping_with_line(loader, node, deep=False):
-    mapping = yaml.BaseLoader.construct_mapping(loader, node, deep=deep)
+    mapping = _BaseLoader.construct_mapping(loader, node, deep=deep)
     rid = mapping.get("id")
     if isinstance(rid, str):
         loader.req_lines.setdefault(rid, node.start_mark.line + 1)
