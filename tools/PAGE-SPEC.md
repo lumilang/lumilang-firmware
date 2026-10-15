@@ -27,6 +27,8 @@ Scope: `tools/mksite.py` (page `index.html`, copy `install/detect.html`, owner p
 
 **Consent step (O, D-134/140/141).** A step that drives pins waits behind a card naming the candidate board. One consent per board; the button names the step: Test this board, Test background light, Find background light, Test the display, Test touch. A weak candidate makes "Not this board" the primary button. The pins sit in a closed disclosure. Only `i2cscan` runs without consent. Service text is never printed.
 
+**Confirm the setup (O; HW-73, WEB-24, WEB-34, SRV-29).** After the setup line is applied the panel asks and the page draws the glass card (`confirm.touch` four corners, `.keys`, or `.digits` typed here) from the panel's `confirm` lines; the panel reverts after 3 misses, 3 wrong digit pairs or 30 s, and the page waits 25 s for a first line (a panel from before HW-73 falls through to the proof). Only `kept` reaches the proof card: the outcome `success:true` returns `proof {url, check{digits, colours}}` and the person scans, types the digits or skips; typed wrong digits have no limit on the page (UNSPECIFIED). A touch board's touch test proves the configuration; no-touch methods are PENDING (verify-no-touch-screen). The server side is lumilang-fleet-api `contract/setups.md`, "Confirming a setup on the glass".
+
 **Flash (O, D-145).** Press Install or Update. The page fetches every part whole and size-checks it, then reaches the ROM loader and measures chip, flash and PSRAM. It asks "Use this board" only when the press does not already answer (chip and flash class match, button announced the settings fate). It then writes, shows progress and hard-resets. A retry builds a new loader and keeps the downloaded parts.
 
 **Handover and retry after reset (O).** The flasher lets go; the page polls `getPorts` for up to 20 s and opens the port. On an adapter known to ignore DTR/RTS it asks for the RESET button; otherwise it pulses RTS 250 ms and watches 3 s for any line, then tries the USB-Serial-JTAG sequence, then asks for the button. It sends `!sync` every 2 s, up to 8 times. A lost port is polled for 60 s, then "went off the cable" (re-armed by a `connect` event). `PENDING` page-port-handover: bounds on open, setSignals and close; no page reset after the flasher's reset on native USB; listen for `connect`; per-wait watchdog.
@@ -158,7 +160,8 @@ Uses esp-web-tools 10.4.0; reads `#t=` link (v1, exp, mqtt); steps install, iden
 2. MISMATCH: "detected" memory text exists but only picked boards are stored (mksite.py:3117); the erase box exists only with `--debug` (mksite.py:2758).
 3. UNSPECIFIED: board card has two equal buttons, and not-found and probe-silent cards have no primary action.
 4. UNSPECIFIED: expiry of remembered boards, manual language choice, 400 px acceptance.
-5. PENDING: page-port-handover (§1); req-session-page register PR (no page change).
+5. PENDING: page-port-handover (§1); req-session-page register PR (no page change); verify-no-touch-screen (no-touch confirmation, §1).
+6. MISMATCH: the page posts `success:true` after a glass `kept`, after no verdict and for a board with no trial (fpflow.js:638, 680-689), and the probe-first install (WEB-24) runs `bars` and `corner` only, with no touch test (fpflow.js:1015, 1038).
 
 ## 15. Backtesting
 

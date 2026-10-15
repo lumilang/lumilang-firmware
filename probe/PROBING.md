@@ -82,7 +82,13 @@ bars, sixteen bit-stripes (stripe N is data bit N), or 48 px white squares on bl
 "none of these" escape; `corners` adds a millimetre question. The next question waits two frames (at least 250 ms) after a
 draw. A controller with no driver (every e-paper) drives nothing and reports `none`, meaning cannot test.
 
-WHY: a wrong answer must name a fault, and an unlit or untested panel must not read as failed. HW-92, HW-26, HW-25.
+NECESSARY: the probe does not confirm a board without a passed display test. Passed: the `draw` record has `drawn` true
+and the owner's answer names no fault (the page asks `bars` rgbw and `corner` tl); a fault a flag mends is repaired once,
+redrawn and asked again, and anything else is failed. `drawn` "failed" is failed; `drawn` "none" is untestable, so an
+e-paper board is checked by the owner on the panel after install (no-touch verification, PENDING). `lamp white=1` follows
+the same rule for the backlight: lit passes, dark fails, white "none" is untestable. One consent per board (DEC-134, DEC-140).
+
+WHY: a wrong answer must name a fault, and an unlit or untested panel must not read as failed. HW-92, HW-86, HW-26, HW-25, HW-4, WEB-24.
 
 ### 0.8 Touch tests
 
@@ -92,7 +98,16 @@ selects 0x5D, high 0x14; 10 ms before the rise, 200 ms after), then scans. `xpt2
 held and released (verdict present, silent, not_pressed, not_released) and may fit four corner taps. FT and CST parts
 are labelled by address only.
 
-WHY: a finger changes only a real touch signal. HW-85, HW-87.
+Identification is by the board file's declared part, never by a read in 0x20-0x27 or 0x38-0x3F (0.5): GT911 by `touchrst`
+and its id register reading `911`, FT (0x38) and CST (0x15; id bytes unseen on a board) by address, XPT2046 by `xpt2046`.
+The bus and pins are the declared touch pins or the ones the server orders.
+
+NECESSARY where the board has touch: no confirmation without a passed touch test. Passed: the declared part answers and a
+held finger moves its signal (`int_edges` above 0, or `xpt2046` verdict present; with `taps=1` the four-corner fit also
+holds). A silent part is failed. An I2C part's coordinates are not read by the probe (UNSPECIFIED); the point test is the
+panel's own after install (HW-73).
+
+WHY: a finger changes only a real touch signal. HW-85, HW-87, HW-4, HW-73.
 
 ### 0.9 RGB discovery
 
@@ -144,6 +159,17 @@ WHY: a cut JSON line is unparseable, a stale answer looks like progress. HW-3, H
 3. `lamp` with no pins and `white=0` asks `lamp.lit` with nothing driven; intended?
 4. The `@@` reply framing and the flash layout (factory/ota_1 slots, 983,040 B) are not in the probe sources read here; not described.
 5. The `rgb.scan` four-pin phase in sections 6.1-6.2 has no code in the probe today (the server orders steps); those sections are history.
+
+### 0.15 Test results
+
+The probe prints records and judges nothing (SRV-36); the page turns them into one word per test: `passed`; `failed` (answered
+wrongly or not at all); `untestable` (no driver, e-paper, a bus the probe does not drive; the probe says `none`);
+`skipped` (the owner declined, stopped or answered "I don't know"). A board is confirmed by the probe only when its display
+test, and its touch test where it has touch, are `passed`; any other word leaves it unverified. A board without touch has
+no touch result. Recorded: the probe lines go to the session, the verdict as the attempt's `verdict` and obs/1
+observations (`ok`, `touch.none`, `touch.answering`), `untestable` as `unknown`. The four words are not a field in code (UNSPECIFIED).
+
+WHY: an untested panel must not read as failed or as passed. WEB-34, WEB-24, SRV-29, HW-4.
 
 ---
 
