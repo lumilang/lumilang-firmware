@@ -121,14 +121,14 @@ static void build_targets(void)
         lv_obj_t *target = lv_obj_create(s_root);
         lv_obj_remove_style_all(target);
         lv_obj_set_pos(target, x, y);
-        lv_obj_set_size(target, s_geometry.target_x, s_geometry.target);
+        lv_obj_set_size(target, s_geometry.target, s_geometry.target);
         lv_obj_set_style_border_color(target, lv_color_black(), 0);
         lv_obj_set_style_border_width(target, s_geometry.target >= 40 ? 4 : 2, 0);
         lv_obj_set_style_radius(target, s_geometry.round ? LV_RADIUS_CIRCLE : 0, 0);
         lv_obj_set_clickable(target, false);
         lv_obj_t *dot = lv_obj_create(target);   /* where to press */
         lv_obj_remove_style_all(dot);
-        lv_obj_set_size(dot, s_geometry.target_x / 3, s_geometry.target / 3);
+        lv_obj_set_size(dot, s_geometry.target / 3, s_geometry.target / 3);
         lv_obj_center(dot);
         lv_obj_set_style_bg_color(dot, lv_color_black(), 0);
         lv_obj_set_style_bg_opa(dot, LV_OPA_COVER, 0);
@@ -325,10 +325,8 @@ static void begin(void)
     s_geometry.width = lv_display_get_horizontal_resolution(display);
     s_geometry.height = lv_display_get_vertical_resolution(display);
     s_geometry.round = !strcmp(lumilang_screen().shape, "round");
-    s_geometry.dpi_x = lumilang_dpi_x();
-    s_geometry.dpi_y = lumilang_dpi_y();
-    s_geometry.target = confirm_target_pixels(s_geometry.dpi_y, s_geometry.width, s_geometry.height);
-    s_geometry.target_x = confirm_target_pixels(s_geometry.dpi_x, s_geometry.width, s_geometry.height);
+    s_geometry.target = confirm_target_pixels(lumilang_screen().dpi, s_geometry.width, s_geometry.height);
+    s_geometry.dpi = lumilang_screen().dpi;
     board_io_orientation_t turned;
     s_geometry.rotation = panel_orient_state(&turned) ? turned.degrees : 0;
     counters(&s_counted);
@@ -358,8 +356,8 @@ static void begin(void)
     listen(true);
     panel_display_full_next();
     printf("{\"t\":\"confirm\",\"state\":\"asking\",\"input\":\"%s\",\"seconds\":%d,\"target_px\":%d,\"target\":\"%s\","
-           "\"fitting\":%s,\"target_x_px\":%d}\n", confirm_input_name(s_ask->input), CONFIRM_SECONDS, s_geometry.target,
-           confirm_corner_name(confirm_ask_target(s_ask)), s_ask->fitting ? "true" : "false", s_geometry.target_x);
+           "\"fitting\":%s}\n", confirm_input_name(s_ask->input), CONFIRM_SECONDS, s_geometry.target,
+           confirm_corner_name(confirm_ask_target(s_ask)), s_ask->fitting ? "true" : "false");
     fflush(stdout);
     ESP_LOGW(TAG, "board settings on trial: asking the glass (%s) for %d s", confirm_input_name(s_ask->input),
              CONFIRM_SECONDS);

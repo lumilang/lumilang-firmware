@@ -267,24 +267,23 @@ confirm_corner_t confirm_ask_target(const confirm_ask_t *ask)
          ? (confirm_corner_t) ask->order[ask->step] : CONFIRM_CORNERS;
 }
 
-int confirm_target_pixels(double dpi, int width, int height)
+int confirm_target_pixels(int dpi, int width, int height)
 {
-    long hundredths = (long) (dpi * 100 + 0.5);
-    int pixels = (int) ((CONFIRM_TARGET_MILLIMETRES * hundredths + 2539) / 2540);   /* rounded up: a minimum, as TOUCH.md says */
+    int pixels = (CONFIRM_TARGET_MILLIMETRES * dpi * 10 + 253) / 254;   /* rounded up: a minimum, as TOUCH.md says */
     int most = (width < height ? width : height) / 4;
     return pixels < most ? pixels : most;
 }
 
 void confirm_corner_box(const confirm_geometry_t *geometry, confirm_corner_t corner, int *x, int *y)
 {
-    int target = geometry->target, target_x = geometry->target_x;
-    int left = 0, top = 0, right = geometry->width - target_x, bottom = geometry->height - target;
+    int target = geometry->target;
+    int left = 0, top = 0, right = geometry->width - target, bottom = geometry->height - target;
     if (geometry->round) {
         int radius = (geometry->width < geometry->height ? geometry->width : geometry->height) / 2;
         int along = radius * 72 / 100 * 7071 / 10000;   /* 72 % of the radius, on the 45 degree diagonal */
-        left = geometry->width / 2 - along - target_x / 2;
+        left = geometry->width / 2 - along - target / 2;
         top = geometry->height / 2 - along - target / 2;
-        right = geometry->width / 2 + along - target_x / 2;
+        right = geometry->width / 2 + along - target / 2;
         bottom = geometry->height / 2 + along - target / 2;
     }
     *x = corner == CONFIRM_TOP_LEFT || corner == CONFIRM_BOTTOM_LEFT ? left : right;
@@ -345,7 +344,7 @@ int confirm_ask_touch(confirm_ask_t *ask, int x, int y, const confirm_geometry_t
     int left, top;
     confirm_corner_box(geometry, shown, &left, &top);
     /* Unfitted, the mapped point means nothing: the press is the tap, and the fit judges the four. */
-    bool hit = ask->fitting || (x >= left && x < left + geometry->target_x && y >= top && y < top + geometry->target);
+    bool hit = ask->fitting || (x >= left && x < left + geometry->target && y >= top && y < top + geometry->target);
     keep_touch(ask, x, y, shown, hit, now_ms);
     if (hit) {
         ask->reached |= (uint8_t) (1u << shown);
@@ -386,7 +385,7 @@ bool confirm_ask_taps(const confirm_ask_t *ask, int x[CONFIRM_CORNERS], int y[CO
             return false;
         }
         confirm_corner_box(&ask->geometry, (confirm_corner_t) touch->shown, &x[tap], &y[tap]);
-        x[tap] += ask->geometry.target_x / 2;
+        x[tap] += ask->geometry.target / 2;
         y[tap] += ask->geometry.target / 2;
         raw_x[tap] = touch->raw_x;
         raw_y[tap] = touch->raw_y;
@@ -484,8 +483,8 @@ static void corner_list(char *out, size_t size, const char *key, unsigned mask)
     snprintf(out + at, at < size ? size - at : 0, "]");
 }
 
-/* `,"evidence":{...}` for a touch test: the screen (both densities where pixels are not square), the order shown, the
- * panel's counts and every press as [shown, down, up, raw x, raw y, x, y, strength, corner shown, hit]. @req HW-95 */
+/* `,"evidence":{...}` for a touch test: the screen, the order shown, the panel's counts and every press as
+ * [shown, down, up, raw x, raw y, x, y, strength, corner shown, hit]. */
 static void touch_evidence(char *out, size_t size, const confirm_ask_t *ask)
 {
     out[0] = '\0';
@@ -493,16 +492,9 @@ static void touch_evidence(char *out, size_t size, const confirm_ask_t *ask)
         return;
     }
     const confirm_geometry_t *geometry = &ask->geometry;
-    long across = (long) (geometry->dpi_x * 100 + 0.5), down = (long) (geometry->dpi_y * 100 + 0.5);
-    char densities[64] = "";   /* -Wformat-truncation sizes two longs, not dpi <= 2000 */
-    if (across != down) {
-        snprintf(densities, sizeof(densities), ",\"dpi_x\":%ld.%02ld,\"dpi_y\":%ld.%02ld", across / 100, across % 100,
-                 down / 100, down % 100);
-    }
-    /* setup.js's checkEvidence() refuses a key it does not list: a new one waits for it there. */
-    int at = snprintf(out, size, ",\"evidence\":{\"w\":%d,\"h\":%d,\"dpi\":%d%s,\"target\":%d,\"round\":%s,\"rotation\":%d,"
+    int at = snprintf(out, size, ",\"evidence\":{\"w\":%d,\"h\":%d,\"dpi\":%d,\"target\":%d,\"round\":%s,\"rotation\":%d,"
                       "\"order\":[%d,%d,%d,%d],\"counters\":{\"frames\":%lu,\"touch_samples\":%lu,\"touch_errors\":%lu},\"events\":[",
-                      geometry->width, geometry->height, (int) (geometry->dpi_y + 0.5), densities, geometry->target, geometry->round ? "true" : "false",
+                      geometry->width, geometry->height, geometry->dpi, geometry->target, geometry->round ? "true" : "false",
                       geometry->rotation, ask->order[0], ask->order[1], ask->order[2], ask->order[3],
                       (unsigned long) ask->counters.frames, (unsigned long) ask->counters.touch_samples,
                       (unsigned long) ask->counters.touch_errors);

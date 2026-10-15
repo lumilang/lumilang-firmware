@@ -502,8 +502,6 @@ lv_opa_t lv_obj_get_style_opa(const lv_obj_t *o, lv_style_selector_t s);
 void lv_obj_set_style_radius(lv_obj_t *o, int32_t r, lv_style_selector_t s);
 void lv_obj_set_style_shadow_width(lv_obj_t *o, int32_t w, lv_style_selector_t s);
 void lv_obj_set_style_pad_all(lv_obj_t *o, int32_t v, lv_style_selector_t s);
-void lv_obj_set_style_pad_hor(lv_obj_t *obj, int32_t value, lv_style_selector_t selector); // namecheck: ok LVGL's own parameter names
-void lv_obj_set_style_pad_ver(lv_obj_t *obj, int32_t value, lv_style_selector_t selector); // namecheck: ok LVGL's own parameter names
 void lv_obj_set_style_pad_bottom(lv_obj_t *o, int32_t v, lv_style_selector_t s);
 void lv_obj_set_style_pad_right(lv_obj_t *o, int32_t v, lv_style_selector_t s);
 void lv_obj_set_style_pad_row(lv_obj_t *o, int32_t v, lv_style_selector_t s);

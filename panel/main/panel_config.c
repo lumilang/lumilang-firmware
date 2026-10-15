@@ -17,7 +17,6 @@
 #include <math.h>
 
 #include "panel.h"
-#include "panel_density.h"
 #include "board_io.h"
 #include "board_keys.h"
 #include "epd_variant.h"
@@ -1019,8 +1018,8 @@ void panel_config_report(const panel_config_t *c)
  * 461, and a target sized against 150 comes out at a quarter of a fingertip.
  */
 
-/* The diagonal in millimetres: Pythagoras on the width-and-height pair, else `dmm`, else 0. Whole millimetres are too
- * coarse for a density per axis (1 mm of 86 is 1.2 %), so panel_dpi_axes() splits this by `pxa`. */
+/* The diagonal in millimetres: Pythagoras on the width-and-height pair, else `dmm`, else 0; one density for the panel,
+ * which is what lumilang_set_dpi() takes. */
 static double physical_diag_mm(const panel_config_t *c)
 {
     if (c->width_mm > 0 && c->height_mm > 0) {
@@ -1068,21 +1067,6 @@ int panel_dpi(const panel_config_t *c)
         }
     }
     return dpi;
-}
-
-bool panel_dpi_axes(const panel_config_t *config, double *dpi_x, double *dpi_y)
-{
-    int aspect = config ? config->pixel_aspect : 0;
-    if (aspect == 0 || aspect == 1000) {
-        return false;
-    }
-    if (!panel_density_axes(config->width, config->height, physical_diag_mm(config), aspect, dpi_x, dpi_y)) {
-        ESP_LOGW(TAG, "pxa %d ignored: it needs a size and %d..%d, so pixels are taken as square", aspect,
-                 PANEL_ASPECT_MIN, PANEL_ASPECT_MAX);
-        return false;
-    }
-    ESP_LOGI(TAG, "a pixel is %d/1000 as wide as tall: %.2f dpi across, %.2f down", aspect, *dpi_x, *dpi_y);
-    return true;
 }
 
 /* @req HW-11

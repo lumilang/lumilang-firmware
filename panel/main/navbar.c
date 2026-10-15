@@ -51,17 +51,16 @@ nav_mode_t navbar_mode(void)
     return s_mode;
 }
 
-/* @req HW-95. On the axis the length lies along: the bar's height down, the pill's width across. */
-static int32_t millimetres_to_pixels(double millimetres, double dpi)
+static int32_t mm_px(double mm)
 {
-    double px = millimetres * dpi / 25.4;
+    double px = mm * lumilang_screen().dpi / 25.4;
     int32_t down = (int32_t) px;
     return LUMILANG_PX((px - down <= 0.05) ? down : down + 1);    /* lumilang.c's rounding */
 }
 
 static int32_t bar_h(void)
 {
-    return millimetres_to_pixels(NAVBAR_TARGET_MM + 2 * NAVBAR_PAD_MM, lumilang_dpi_y());
+    return mm_px(NAVBAR_TARGET_MM + 2 * NAVBAR_PAD_MM);
 }
 
 int navbar_inset_px(void)
@@ -176,8 +175,7 @@ static void pill_show(void)
     if (!s_pill) {
         s_pill = holder("sys_nav");
     }
-    lv_obj_set_size(s_pill, millimetres_to_pixels(NAVBAR_EDGE_W_MM, lumilang_dpi_x()),
-                    millimetres_to_pixels(NAVBAR_TARGET_MM, lumilang_dpi_y()));
+    lv_obj_set_size(s_pill, mm_px(NAVBAR_EDGE_W_MM), mm_px(NAVBAR_TARGET_MM));
     lv_obj_align(s_pill, LV_ALIGN_BOTTOM_MID, 0, 0);
     if (render_chrome(s_pill, PILL_DOC) != ESP_OK) {
         ESP_LOGE(TAG, "the edge pill did not render");

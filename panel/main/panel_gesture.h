@@ -45,10 +45,10 @@
 
 #include "gesture.h"
 
-/* Start recognising on this pointer. Geometry and densities are the panel's own,
- * the numbers lumilang_set_dpi_axes() is given, because a gesture threshold in
+/* Start recognising on this pointer. Geometry and density are the panel's own,
+ * the same numbers lumilang_set_dpi() is given, because a gesture threshold in
  * millimetres is worth no more than the density it is converted with. */
-void panel_gesture_start(lv_indev_t *indev, int width, int height, double dpi_x, double dpi_y, bool round);
+void panel_gesture_start(lv_indev_t *indev, int w, int h, int dpi, bool round);
 
 /* Called once per pass of the UI loop, on the LVGL task. Draws the overlay
  * and performs whatever committed.
@@ -64,16 +64,13 @@ void panel_gesture_service(void);
  * `home` on a board that has not been provisioned yet has nowhere to go. */
 void panel_gesture_enable(bool on);
 
-/* After a quarter turn's lumilang_set_dpi_axes(): every threshold on the axis it now travels, @@GEST again; nothing before start. @req HW-95 */
-void panel_gesture_turned(void);
-
 /* A system verb from the navigation bar (navbar.h): sys.back, sys.home or
  * sys.settings. Queued as the matching gesture's action and acted on in the
  * next service pass. Returns false for any other verb. */
 bool panel_gesture_verb(const char *verb);
 
-/* The wider of the two strip widths in device pixels, which the tree dump reports as `safe` (UI-4). Zero before
- * panel_gesture_start(). */
+/* The strip width in device pixels: what a document has to stay out of, and
+ * what lumilang.c insets every root by. Zero before panel_gesture_start(). */
 int panel_gesture_inset(void);
 
 /* ---------------------------------------------------------- the display timeout

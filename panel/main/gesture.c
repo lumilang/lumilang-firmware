@@ -28,25 +28,9 @@
  * the same conversion lumilang.c does, and rounded for the same reason: 4 mm at
  * 167 dpi is 26.3 px and truncation would make every threshold slightly
  * tighter than the one that was written down. */
-static int32_t millimetres_to_pixels(double dpi, double millimetres)
+static int32_t mm_px(int dpi, double mm)
 {
-    return (int32_t) ((millimetres * dpi / 25.4) + 0.5);
-}
-
-static double density(double dpi)
-{
-    return dpi > 0 ? dpi : 150;   /* lumilang.c's stated default */
-}
-
-static gesture_reach_t reach_at(double dpi)
-{
-    return (gesture_reach_t) {millimetres_to_pixels(dpi, GEST_STRIP_MM), millimetres_to_pixels(dpi, GEST_CLAIM_MM), millimetres_to_pixels(dpi, GEST_COMMIT_MM),
-                           millimetres_to_pixels(dpi, GEST_CANCEL_MM), millimetres_to_pixels(dpi, GEST_FLING_MM_S)};
-}
-
-const gesture_reach_t *gesture_edge_reach(const gest_t *gesture, gest_edge_t edge)
-{
-    return &gesture->reach[edge == GEST_EDGE_LEFT || edge == GEST_EDGE_RIGHT ? GESTURE_AXIS_X : GESTURE_AXIS_Y];
+    return (int32_t) ((mm * dpi / 25.4) + 0.5);
 }
 
 static int32_t iabs(int32_t v)
@@ -62,8 +46,12 @@ void gest_init(gest_t *g, const gest_panel_t *panel)
     *g = z;
     g->panel = *panel;
 
-    g->reach[GESTURE_AXIS_X] = reach_at(density(panel->dpi_x));
-    g->reach[GESTURE_AXIS_Y] = reach_at(density(panel->dpi_y));
+    int dpi = panel->dpi > 0 ? panel->dpi : 150;   /* lumilang.c's stated default */
+    g->strip_px  = mm_px(dpi, GEST_STRIP_MM);
+    g->claim_px  = mm_px(dpi, GEST_CLAIM_MM);
+    g->commit_px = mm_px(dpi, GEST_COMMIT_MM);
+    g->cancel_px = mm_px(dpi, GEST_CANCEL_MM);
+    g->fling_px_s = mm_px(dpi, GEST_FLING_MM_S);
 
     /* A strip may never be so wide that it is most of the panel. On a very
      * small or very dense display 4 mm can be a third of the width, and a
@@ -71,14 +59,11 @@ void gest_init(gest_t *g, const gest_panel_t *panel)
      * it is a broken screen. An eighth of the short axis is the cap. */
     int32_t shortest = panel->w < panel->h ? panel->w : panel->h;
     int32_t cap = shortest / 8;
-    for (int axis = GESTURE_AXIS_X; axis <= GESTURE_AXIS_Y; axis++) {
-        int32_t *strip = &g->reach[axis].strip_px;
-        if (cap > 0 && *strip > cap) {
-            *strip = cap;
-        }
-        if (*strip < 1) {
-            *strip = 1;
-        }
+    if (cap > 0 && g->strip_px > cap) {
+        g->strip_px = cap;
+    }
+    if (g->strip_px < 1) {
+        g->strip_px = 1;
     }
 }
 
@@ -144,22 +129,27 @@ gest_edge_t gest_edge_at(const gest_t *g, int32_t x, int32_t y)
         return dy < 0 ? GEST_EDGE_TOP : GEST_EDGE_BOTTOM;
     }
 
-    /* Rectangular: the nearest edge in strips (millimetres where the axes differ) wins, so a corner means what a person
-     * can predict; a tie goes to back, the gesture that costs least when it fires by accident. */
-    static const gest_edge_t EDGES[4] = {GEST_EDGE_LEFT, GEST_EDGE_RIGHT, GEST_EDGE_TOP, GEST_EDGE_BOTTOM};
-    const int32_t distance[4] = {x, w - 1 - x, y, h - 1 - y};
-    gest_edge_t nearest = GEST_EDGE_NONE;
-    int64_t nearest_distance = 0, nearest_strip = 1;
-    for (int side = 0; side < 4; side++) {
-        int32_t strip = gesture_edge_reach(g, EDGES[side])->strip_px;
-        if (distance[side] < strip &&
-            (nearest == GEST_EDGE_NONE || (int64_t) distance[side] * nearest_strip < nearest_distance * strip)) {
-            nearest = EDGES[side];
-            nearest_distance = distance[side];
-            nearest_strip = strip;
-        }
+    /* Rectangular: the nearest edge wins, rather than the first one tested.
+     * The corners are the reason. A point at (0, 0) is inside both the left
+     * strip and the top strip, and "whichever the code happened to check
+     * first" is a rule nobody can predict from the outside - it would make the
+     * top-left corner mean back and the top-right corner mean settings for no
+     * reason a person could see. Nearest is at least a rule you can state. */
+    int32_t dl = x, dr = w - 1 - x, dt = y, db = h - 1 - y;
+    int32_t best = dl;
+    if (dr < best) best = dr;
+    if (dt < best) best = dt;
+    if (db < best) best = db;
+    if (best >= g->strip_px) {
+        return GEST_EDGE_NONE;
     }
-    return nearest;
+    /* Ties go to back. A corner is ambiguous by construction and back is the
+     * gesture whose accidental firing costs least: it goes up one level, and
+     * the level it came from is one gesture away. */
+    if (best == dl) return GEST_EDGE_LEFT;
+    if (best == dr) return GEST_EDGE_RIGHT;
+    if (best == dt) return GEST_EDGE_TOP;
+    return GEST_EDGE_BOTTOM;
 }
 
 /* Travel perpendicular to the edge, positive inward. */
@@ -205,19 +195,18 @@ int gest_progress(const gest_t *g)
     if (g->phase != GEST_PHASE_DRAG && g->phase != GEST_PHASE_COMMIT) {
         return 0;
     }
-    int32_t commit = gesture_edge_reach(g, g->edge)->commit_px;
-    if (commit <= 0) {
+    if (g->commit_px <= 0) {
         return 0;
     }
     int32_t t = g->travel;
     if (t < 0) t = 0;
-    long thousandths = (long) t * 1000 / commit;
-    return thousandths > 1000 ? 1000 : (int) thousandths;
+    long p = (long) t * 1000 / g->commit_px;
+    return p > 1000 ? 1000 : (int) p;
 }
 
 bool gest_will_commit(const gest_t *g)
 {
-    return g->phase == GEST_PHASE_DRAG && g->travel >= gesture_edge_reach(g, g->edge)->commit_px;
+    return g->phase == GEST_PHASE_DRAG && g->travel >= g->commit_px;
 }
 
 /* ------------------------------------------------------------- the velocity
@@ -336,18 +325,19 @@ gest_phase_t gest_feed(gest_t *g, int32_t x, int32_t y, bool pressed,
     if (!pressed) {
         if (g->phase == GEST_PHASE_DRAG) {
             int32_t travel = inward(g->edge, x - g->sx, y - g->sy);
-            /* px per second over a real GEST_VEL_MS of history, not the gap to the previous sample. An unmoved or
-             * zero-duration sample is not a fling, which is the safe way for this to be wrong. */
+            /* px per second over a real GEST_VEL_MS of history rather than
+             * over the gap to the previous sample. An unmoved or
+             * zero-duration sample is not a fling, which is the safe way for
+             * this to be wrong. */
             uint32_t dt = 0;
             long speed = vel_speed(g, travel, ms, &dt);
             g->last_speed = (int32_t) speed;
             g->last_speed_ms = dt;
 
             g->travel = travel;
-            const gesture_reach_t *reach = gesture_edge_reach(g, g->edge);
-            if (travel >= reach->commit_px) {
+            if (travel >= g->commit_px) {
                 g->phase = GEST_PHASE_COMMIT;        /* far enough, whatever the speed */
-            } else if (travel >= reach->cancel_px && speed >= reach->fling_px_s) {
+            } else if (travel >= g->cancel_px && speed >= g->fling_px_s) {
                 /* Short, but thrown rather than placed. The floor matters as
                  * much as the speed does: a 3 mm twitch can easily be moving
                  * at 1000 px/s, and firing back on it would make the edges of
@@ -410,7 +400,7 @@ gest_phase_t gest_feed(gest_t *g, int32_t x, int32_t y, bool pressed,
             g->phase = GEST_PHASE_IDLE;
             return g->phase;
         }
-        if (t < gesture_edge_reach(g, g->edge)->claim_px) {
+        if (t < g->claim_px) {
             return g->phase;
         }
         /* One more condition than the distance, and it is the one that stops
@@ -578,19 +568,11 @@ void gest_pan_init(gest_pan_t *p, const gest_panel_t *panel)
 {
     gest_pan_t z = {0};
     *p = z;
-    gesture_reach_t across = reach_at(density(panel->dpi_x));
-    p->claim_px   = across.claim_px;
-    p->cancel_px  = across.cancel_px;
-    p->fling_px_s = across.fling_px_s;
-    p->claim_y_px = reach_at(density(panel->dpi_y)).claim_px;
+    int dpi = panel->dpi > 0 ? panel->dpi : 150;
+    p->claim_px   = mm_px(dpi, GEST_CLAIM_MM);
+    p->cancel_px  = mm_px(dpi, GEST_CANCEL_MM);
+    p->fling_px_s = mm_px(dpi, GEST_FLING_MM_S);
     p->turn_px    = panel->w * GEST_PAN_TURN_PER_MILLE / 1000;
-}
-
-void gest_turn(gest_t *gesture, gest_pan_t *pan)
-{
-    gest_panel_t turned = { .w = gesture->panel.h, .h = gesture->panel.w, .dpi_x = gesture->panel.dpi_y, .dpi_y = gesture->panel.dpi_x, .round = gesture->panel.round };
-    gest_init(gesture, &turned);
-    gest_pan_init(pan, &turned);
 }
 
 static void pan_hist(gest_pan_t *p, int32_t dx, uint32_t ms)
@@ -634,7 +616,7 @@ static gest_phase_t pan_press(gest_pan_t *p, int32_t x, int32_t y, uint32_t ms, 
 /* WATCH to DRAG: 4 mm mostly sideways inside the claim window; slow or vertical goes back to the document. */
 static gest_phase_t pan_claim(gest_pan_t *p, int32_t dx, int32_t dy, uint32_t ms)
 {
-    if (ms - p->st > GEST_CLAIM_MS || (iabs(dy) > iabs(dx) && iabs(dy) >= p->claim_y_px)) {
+    if (ms - p->st > GEST_CLAIM_MS || (iabs(dy) > iabs(dx) && iabs(dy) >= p->claim_px)) {
         return GEST_PHASE_IDLE;
     }
     return iabs(dx) >= p->claim_px && iabs(dy) <= iabs(dx) ? GEST_PHASE_DRAG : GEST_PHASE_WATCH;

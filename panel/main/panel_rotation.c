@@ -5,9 +5,7 @@
 
 #include "esp_heap_caps.h"
 #include "esp_log.h"
-#include "lumilang.h"
 #include "panel.h"
-#include "panel_gesture.h"
 #include "plug.h"
 
 static const char *TAG = "orient";
@@ -110,10 +108,6 @@ static esp_err_t turn(int degrees, const char *choice)
         ESP_LOGW(TAG, "touch did not take its turn: taps may land elsewhere");
     }
     bool resized = resolution_set(degrees);
-    if (degrees % 180 != s_now.degrees % 180) {
-        lumilang_set_dpi_axes(lumilang_dpi_y(), lumilang_dpi_x());   /* @req HW-95: a quarter turn trades a pixel's width for its height */
-        panel_gesture_turned();
-    }
     s_by_cpu = by_cpu;
     s_now.degrees = degrees;
     s_now.path = path;

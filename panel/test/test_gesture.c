@@ -32,33 +32,33 @@ static void ok(int cond, const char *what)
  *    4 mm claim  = 26 px       6 mm cancel  = 39 px
  *    6 mm fling  = 39 px      30 mm/s       = 197 px/s
  */
-static const gest_panel_t BENCH = { .w = 320, .h = 240, .dpi_x = 167, .dpi_y = 167, .round = false };
+static const gest_panel_t BENCH = { .w = 320, .h = 240, .dpi = 167, .round = false };
 /* The 1.28" round panel: 240x240 at 265 dpi, the densest small panel here. */
-static const gest_panel_t ROUND = { .w = 240, .h = 240, .dpi_x = 265, .dpi_y = 265, .round = true };
+static const gest_panel_t ROUND = { .w = 240, .h = 240, .dpi = 265, .round = true };
 
 static void thresholds(void)
 {
     gest_t g;
     gest_init(&g, &BENCH);
-    ok(g.reach[GESTURE_AXIS_Y].strip_px == 26, "4 mm is 26 px at 167 dpi");
-    ok(g.reach[GESTURE_AXIS_Y].commit_px == 79, "12 mm is 79 px at 167 dpi");
-    ok(g.reach[GESTURE_AXIS_Y].fling_px_s == 197, "30 mm/s is 197 px/s");
-    ok(g.reach[GESTURE_AXIS_Y].cancel_px == 39, "and 6 mm is the floor nothing commits below");
+    ok(g.strip_px == 26, "4 mm is 26 px at 167 dpi");
+    ok(g.commit_px == 79, "12 mm is 79 px at 167 dpi");
+    ok(g.fling_px_s == 197, "30 mm/s is 197 px/s");
+    ok(g.cancel_px == 39, "and 6 mm is the floor nothing commits below");
 
     /* The same millimetres are a different number of pixels on a different
      * panel, which is the entire argument of TOUCH.md rule 1 applied to a
      * threshold instead of to a target. */
     gest_t r;
     gest_init(&r, &ROUND);
-    ok(r.reach[GESTURE_AXIS_Y].commit_px == 125, "12 mm is 125 px at 265 dpi - the same gesture, "
+    ok(r.commit_px == 125, "12 mm is 125 px at 265 dpi - the same gesture, "
        "twice the pixels");
 
     /* A panel where 4 mm would be most of the screen gets a capped strip
      * rather than a screen that is mostly gesture. */
-    gest_panel_t dense = { .w = 128, .h = 128, .dpi_x = 600, .dpi_y = 600, .round = false };
+    gest_panel_t dense = { .w = 128, .h = 128, .dpi = 600, .round = false };
     gest_t d;
     gest_init(&d, &dense);
-    ok(d.reach[GESTURE_AXIS_Y].strip_px == 16, "4 mm at 600 dpi would be 94 px on a 128 px panel, so "
+    ok(d.strip_px == 16, "4 mm at 600 dpi would be 94 px on a 128 px panel, so "
        "the strip is capped at an eighth of the short axis");
 }
 
@@ -105,8 +105,8 @@ static void round_sectors(void)
     /* The invariant that lets the annulus be the strip without a guard: the
      * strip cap is an eighth of the short axis, and the annulus is 29% of the
      * radius, so the annulus is always the wider of the two. */
-    ok(g.reach[GESTURE_AXIS_Y].strip_px <= 240 / 8, "the strip is capped at an eighth of the short axis");
-    ok(120 - (120 * 707 / 1000) > g.reach[GESTURE_AXIS_Y].strip_px,
+    ok(g.strip_px <= 240 / 8, "the strip is capped at an eighth of the short axis");
+    ok(120 - (120 * 707 / 1000) > g.strip_px,
        "and the annulus outside the inscribed square is wider than that, on "
        "every round panel there can be");
 
@@ -675,9 +675,9 @@ static void the_bottom_strip_never_scrolls(void)
      * GEST_STRIP_MM changes, these two follow it and the hand-worked pixels
      * above fail - which is the pair of failures that says the number moved
      * rather than the rule breaking. */
-    ok(!gest_scroll_allowed(&g, 160, 240 - g.reach[GESTURE_AXIS_Y].strip_px),
+    ok(!gest_scroll_allowed(&g, 160, 240 - g.strip_px),
        "the first row of the strip, wherever the strip starts");
-    ok(gest_scroll_allowed(&g, 160, 240 - g.reach[GESTURE_AXIS_Y].strip_px - 1),
+    ok(gest_scroll_allowed(&g, 160, 240 - g.strip_px - 1),
        "and the row above it, wherever that is");
 }
 
@@ -929,7 +929,7 @@ static void a_key_wakes_the_panel_and_does_nothing_else(void)
  * px. The same strokes are lumilang-ha's frontend/test/gesture.test.ts. */
 static gest_phase_t pan_stroke(const int (*pts)[3], int n, bool owned, gest_pan_t *out)
 {
-    gest_panel_t panel = { .w = 480, .h = 320, .dpi_x = 165, .dpi_y = 165, .round = false };
+    gest_panel_t panel = { .w = 480, .h = 320, .dpi = 165, .round = false };
     gest_pan_t p;
     gest_pan_init(&p, &panel);
     gest_pan_feed(&p, pts[0][0], pts[0][1], true, (uint32_t) pts[0][2], owned);
@@ -945,7 +945,7 @@ static gest_phase_t pan_stroke(const int (*pts)[3], int n, bool owned, gest_pan_
 
 static void the_page_drag(void)
 {
-    gest_panel_t panel = { .w = 480, .h = 320, .dpi_x = 165, .dpi_y = 165, .round = false };
+    gest_panel_t panel = { .w = 480, .h = 320, .dpi = 165, .round = false };
     gest_pan_t p;
     gest_pan_init(&p, &panel);
     ok(p.claim_px == 26 && p.cancel_px == 39 && p.fling_px_s == 195 && p.turn_px == 120, "page drag thresholds at 165 dpi");
@@ -973,42 +973,6 @@ static void the_page_drag(void)
     ok(pan_stroke(vertical, 3, false, NULL) == GEST_PHASE_IDLE, "a vertical stroke is the document's");
     ok(pan_stroke(slow, 4, false, NULL) == GEST_PHASE_IDLE, "a press held past the claim window is a control's");
     ok(pan_stroke(owned, 3, true, NULL) == GEST_PHASE_IDLE, "a control or a sideways scroller under the finger keeps its drag");
-}
-
-/* The P4 7B's 168.11 dpi across and 176.18 down (test_screen_confirm.c derives them): 4 mm is a 26 px strip at the
- * sides and 28 at the top and bottom, 12 mm is 79 px across and 83 down. @req HW-95 */
-static void pixels_that_are_not_square(void)
-{
-    gest_panel_t seven = { .w = 1024, .h = 600, .dpi_x = 168.11, .dpi_y = 176.18, .round = false };
-    gest_t gesture;
-    gest_init(&gesture, &seven);
-    ok(gesture.reach[GESTURE_AXIS_X].strip_px == 26 && gesture.reach[GESTURE_AXIS_Y].strip_px == 28, "4 mm: 26 px at the sides, 28 at the top");
-    ok(gesture.reach[GESTURE_AXIS_X].commit_px == 79 && gesture.reach[GESTURE_AXIS_Y].commit_px == 83, "12 mm: 79 px across, 83 down");
-    ok(gest_edge_at(&gesture, 25, 300) == GEST_EDGE_LEFT && gest_edge_at(&gesture, 26, 300) == GEST_EDGE_NONE, "the left strip is 26 px");
-    ok(gest_edge_at(&gesture, 512, 27) == GEST_EDGE_TOP && gest_edge_at(&gesture, 512, 28) == GEST_EDGE_NONE, "the top one 28");
-    ok(gest_edge_at(&gesture, 20, 21) == GEST_EDGE_TOP, "20 px from the left is further in millimetres than 21 from the top");
-
-    gest_feed(&gesture, 2, 300, true, 0, false);
-    ok(gest_feed(&gesture, 40, 300, true, 50, false) == GEST_PHASE_DRAG, "back is claimed past 26 px across");
-    ok(gest_feed(&gesture, 81, 300, false, 600, false) == GEST_PHASE_COMMIT, "and commits, slowly, at 79");
-    gest_feed(&gesture, 512, 598, true, 0, false);
-    ok(gest_feed(&gesture, 512, 560, true, 50, false) == GEST_PHASE_DRAG, "home is claimed past 28 px down");
-    ok(gest_feed(&gesture, 512, 518, false, 600, false) == GEST_PHASE_CANCEL, "80 px up is short of its 83");
-    gest_feed(&gesture, 512, 598, true, 0, false);
-    gest_feed(&gesture, 512, 560, true, 50, false);
-    ok(gest_feed(&gesture, 512, 515, false, 600, false) == GEST_PHASE_COMMIT, "83 commits");
-
-    gest_pan_t pan;
-    gest_pan_init(&pan, &seven);
-    ok(pan.claim_px == 26 && pan.claim_y_px == 28, "a page drag claims at 26 px across and gives back at 28 down");
-
-    gest_feed(&gesture, 2, 300, true, 0, false);
-    gest_turn(&gesture, &pan);
-    ok(gesture.panel.w == 600 && gesture.panel.h == 1024 && !gesture.down && gesture.phase == GEST_PHASE_IDLE, "a quarter turn swaps the glass and drops the stroke in flight");
-    ok(gesture.reach[GESTURE_AXIS_X].strip_px == 28 && gesture.reach[GESTURE_AXIS_Y].strip_px == 26, "turned, 4 mm is 28 px at the sides and 26 at the top");
-    ok(gesture.reach[GESTURE_AXIS_X].commit_px == 83 && gesture.reach[GESTURE_AXIS_Y].commit_px == 79, "and 12 mm 83 px across, 79 down");
-    ok(gest_edge_at(&gesture, 27, 512) == GEST_EDGE_LEFT && gest_edge_at(&gesture, 300, 25) == GEST_EDGE_TOP && gest_edge_at(&gesture, 300, 26) == GEST_EDGE_NONE, "the left strip is 28 px, the top one 26");
-    ok(pan.claim_px == 28 && pan.claim_y_px == 26 && pan.turn_px == 150, "a page drag claims at 28 px across, gives back at 26 down and turns at a quarter of 600");
 }
 
 int main(void)
@@ -1039,7 +1003,6 @@ int main(void)
     a_key_is_debounced_armed_and_timed();
     a_key_wakes_the_panel_and_does_nothing_else();
     the_page_drag();
-    pixels_that_are_not_square();
     printf("system gestures: %d checks, %d failures\n", checks, fails);
     return fails ? 1 : 0;
 }

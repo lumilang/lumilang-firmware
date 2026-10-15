@@ -78,11 +78,11 @@ bool ctrl_display(char *out, size_t n);
 bool ctrl_display(char *out, size_t n)
 {
     if (s_turned) {
-        return says(out, n, "{\"w\":320,\"h\":480,\"dpi\":165,\"dpi_x\":165.00,\"dpi_y\":165.00,\"shape\":\"rect\","
+        return says(out, n, "{\"w\":320,\"h\":480,\"dpi\":165,\"shape\":\"rect\","
                             "\"touch\":true,\"color\":\"rgb565\",\"classes\":\"regular,portrait\"}");
     }
     /* The longest a board's can be: four-digit sizes, round, every class it can be in at once. @req DEV-25 */
-    return says(out, n, "{\"w\":4096,\"h\":4096,\"dpi\":700,\"dpi_x\":700.00,\"dpi_y\":700.00,\"shape\":\"round\","
+    return says(out, n, "{\"w\":4096,\"h\":4096,\"dpi\":600,\"shape\":\"round\","
                         "\"touch\":false,\"color\":\"rgb565\",\"classes\":\"round,regular,wide,landscape\"}");
 }
 
@@ -173,7 +173,7 @@ static void presence_published(void)
     hp_eq_str(or_none(fake_mqtt_published(ANNC, &qos, &retain)),
               "{\"v\":1,\"id\":\"" ID "\",\"account\":\"" ID "\",\"model\":\"host\",\"board\":\"dis03024h\","
               "\"fw\":\"1.2.3+abcd.ef01\",\"lumilang\":1,\"remote\":false,\"brightness\":false,"
-              "\"display\":{\"w\":4096,\"h\":4096,\"dpi\":700,\"dpi_x\":700.00,\"dpi_y\":700.00,\"shape\":\"round\","
+              "\"display\":{\"w\":4096,\"h\":4096,\"dpi\":600,\"shape\":\"round\","
               "\"touch\":false,\"color\":\"rgb565\",\"classes\":\"round,regular,wide,landscape\"},"
               "\"caps\":[\"image\",\"theme\"]}",
               "the announce: id, chip, board, version, glass, caps, no lumilang-remote in this set");

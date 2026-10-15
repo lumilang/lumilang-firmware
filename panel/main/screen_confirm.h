@@ -70,11 +70,9 @@ confirm_boot_t screen_confirm_boot(void);
 confirm_boot_t confirm_boot_step(bool pending, int boots);
 
 typedef struct {
-    int width, height;
-    int target, target_x;    /* a corner target's height and width in px: 10 mm on each axis (HW-95) */
+    int width, height, target;
     bool round;
-    double dpi_x, dpi_y;
-    int rotation;
+    int dpi, rotation;
 } confirm_geometry_t;
 
 /* One press during a touch test, as evidence a server can check for plausibility: when its target appeared, when the
@@ -145,7 +143,7 @@ int confirm_seconds_left(const confirm_ask_t *ask, int64_t now_ms);
 
 /* A corner target's square: 10 mm, at most a quarter of the short side; on round glass on the diagonals at 72 % of the
  * radius, inside the rim, so both axes still differ. */
-int confirm_target_pixels(double dpi, int width, int height);
+int confirm_target_pixels(int dpi, int width, int height);
 void confirm_corner_box(const confirm_geometry_t *geometry, confirm_corner_t corner, int *x, int *y);
 const char *confirm_corner_name(confirm_corner_t corner);
 const char *confirm_input_name(confirm_input_t input);

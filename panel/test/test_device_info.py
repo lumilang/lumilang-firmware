@@ -14,7 +14,7 @@ import tempfile
 from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
-MAX = 1027   # device_info.h's DEVICE_INFO_MAX and mqtt-link's MQTT_LINK_DEVICE_MAX
+MAX = 995   # device_info.h's DEVICE_INFO_MAX and mqtt-link's MQTT_LINK_DEVICE_MAX
 fails = []
 
 
@@ -71,8 +71,8 @@ EXPECT = [
     ("dsi", {"display": {"bus": "dsi", "pclk": 52000000, "rotation": 180, "rotate_by": "cpu",
                        "rotate_set": "auto", "rotate_modes": "auto,controller,cpu"}, "cfg": "fallback"}, [],
      "dsi: its DPI clock, on the fallback, turned 180 on the CPU by auto, with the modes it offers (HW-70)"),
-    ("dsi", {"display": {"dpi": 176, "dpi_x": 168.11, "dpi_y": 176.18, "pxa": 1048}}, [],
-     "dsi: a pixel wider than tall, both densities and the aspect, dpi the vertical one (HW-95)"),
+    ("dsi", {"display": {"dpi": 169, "pxa": 1048}}, [],
+     "dsi: a pixel wider than tall says its aspect (HW-95)"),
     ("bench", {"cfg": "bench", "display": {"buf": "direct"}}, ["board", "display.rotation", "display.rotate_set", "display.rotate_modes"],
      "bench: no board, direct into VRAM, no rotation said where none is up"),
 ]
@@ -93,9 +93,8 @@ def classes(got):
     for name, want, missing, what in EXPECT:
         check(holds(got[name], want) and all(absent(got[name], p) for p in missing), what)
     square = [name for name in ("i80", "rgb", "spi", "round", "epd", "c3", "bench")
-              if got[name]["display"].get("dpi_x") != got[name]["display"]["dpi"] or
-              got[name]["display"].get("dpi_y") != got[name]["display"]["dpi"] or got[name]["display"].get("pxa") != 1000]
-    check(not square, f"a square panel states dpi_x = dpi_y = dpi and pxa 1000 (HW-95; not: {square})")
+              if got[name]["display"].get("pxa") != 1000]
+    check(not square, f"a square panel states pxa 1000 (HW-95; not: {square})")
 
 
 def keys(o):

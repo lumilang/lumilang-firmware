@@ -283,29 +283,12 @@ static void winding(void)
     ok(differ == 0, "a ring wound clockwise holds the same pixels as the same ring wound counter-clockwise: all of a 40x30 box");
 }
 
-/* A circle piece at a pixel aspect of 0.95: a 30 mm disc in a 200 x 190 px box is round in millimetres. @req HW-95 */
-static void not_square(void)
-{
-    blob_t circle;
-    blob_init(&circle);
-    blob_round(&circle, HIT_CIRCLE, 5000, 5000, 5000, 0);
-    int bad = 0, width = 200, height = 190;
-    for (int y = 0; y < height; y++)
-        for (int x = 0; x < width; x++) {
-            double across = x + 0.5 - width / 2.0, down = (y + 0.5 - height / 2.0) * width / height, distance = sqrt(across * across + down * down);
-            if (fabs(distance - width / 2.0) < 0.6) continue;
-            bad += hit_test_aspect(circle.w, width, height, x, y, HIT_ASPECT_ONE * width / height) != (distance < width / 2.0);
-        }
-    ok(bad == 0, "a circle piece in a 200 x 190 px box at a 0.95 aspect reaches both edges: round in millimetres");
-}
-
 int main(void)
 {
     star_and_u();
     random_points();
     rects_and_round();
     winding();
-    not_square();
     printf("UI-88 hit shapes: %d checks, %d failure(s)\n", checks, fails);
     return fails ? 1 : 0;
 }

@@ -44,7 +44,6 @@
 #include "store_url.h"
 #include "ui_recycler.h"
 
-#include <math.h>
 #include <stdarg.h>
 #include <stdio.h>
 #include <string.h>
@@ -1037,13 +1036,12 @@ bool ctrl_display(char *out, size_t n)
     }
     char classes[64];   /* lumilang_report_t's `classes` @req DEV-25 */
     if (!lumilang_display_classes(classes, sizeof(classes))) classes[0] = '\0';
-    long dpi_x = lround(lumilang_dpi_x() * 100), dpi_y = lround(lumilang_dpi_y() * 100);   /* @req HW-95 */
     return (size_t) snprintf(out, n,
-                 "{\"w\":%d,\"h\":%d,\"dpi\":%d,\"dpi_x\":%ld.%02ld,\"dpi_y\":%ld.%02ld,\"shape\":\"%s\","
+                 "{\"w\":%d,\"h\":%d,\"dpi\":%d,\"shape\":\"%s\","
                  "\"touch\":%s,\"color\":\"%s\"%s%s%s}",
                  (int) lv_display_get_horizontal_resolution(d),
                  (int) lv_display_get_vertical_resolution(d),
-                 lumilang_screen().dpi, dpi_x / 100, dpi_x % 100, dpi_y / 100, dpi_y % 100, lumilang_screen().shape,
+                 lumilang_screen().dpi, lumilang_screen().shape,
                  in ? "true" : "false",
                  panel_display_epd_palette() ?: color_name(lv_display_get_color_format(d)),   /* HW-46: a palette's ink set */
                  classes[0] ? ",\"classes\":\"" : "", classes, classes[0] ? "\"" : "") < n;
@@ -1055,10 +1053,10 @@ __attribute__((weak)) const char *cap_i2c_error_name(int32_t code);
 __attribute__((weak)) const char *cap_uart_error_name(int32_t code);
 
 /* The LumiLang features, and `i2c`/`uart` where the image carries the capability and the board lends one.
- * At most cap_control.h's CAP_CONTROL_CAPS_MAX, 156 with `python`. @req DEV-18 @req HW-58 */
+ * At most cap_control.h's CAP_CONTROL_CAPS_MAX, 144 with `python`. @req DEV-18 @req HW-58 */
 const char *ctrl_caps(void)
 {
-    static char caps[157];
+    static char caps[145];
     const char *lumilang = lumilang_capabilities();
     bool i2c = cap_i2c_error_name && panel_ports_count && panel_ports_count('i') > 0;
     bool uart = cap_uart_error_name && panel_ports_count && panel_ports_count('u') > 0;
@@ -1160,9 +1158,6 @@ bool ctrl_device(char *out, size_t n)
     }
     d.touch = in != NULL;
     d.dpi = lumilang_screen().dpi;
-    d.dpi_x_hundredths = (int) lround(lumilang_dpi_x() * 100);   /* @req HW-95 */
-    d.dpi_y_hundredths = (int) lround(lumilang_dpi_y() * 100);
-    d.pixel_aspect = (int) lround(lumilang_dpi_y() / lumilang_dpi_x() * 1000);
     d.shape = lumilang_screen().shape;
     d.inset = lumilang_screen().safe_inset;
     board_io_orientation_t orientation;
@@ -1190,6 +1185,7 @@ bool ctrl_device(char *out, size_t n)
     d.diag_mm = c.diagonal_mm;
     d.w_mm = c.width_mm;
     d.h_mm = c.height_mm;
+    d.pixel_aspect = c.pixel_aspect;
     d.pclk_hz = c.bus == PANEL_BUS_RGB || c.bus == PANEL_BUS_DSI ? c.rgb.pclk_hz : 0;
     d.rgb_rst = c.rgb.restart_vsync;
     d.tctrl = c.touch_sda >= 0 ? c.touch_controller : NULL;
