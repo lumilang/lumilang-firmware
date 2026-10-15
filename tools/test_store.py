@@ -191,6 +191,40 @@ def test_a_rebuild_with_another_build_configures_again():
         check("a tree never configured is left to its first configure", plugc.restamp_if_stale(setdir / "none", "v") == "v")
 
 
+def _image(version):
+    """A one-segment app image as esptool lays it out: header, the descriptor, checksum, appended SHA-256."""
+    import hashlib
+    desc = (0xABCD5432).to_bytes(4, "little") + bytes(12) + version.encode().ljust(32, b"\0") + bytes(208)
+    data = desc + bytes(range(256)) * 3
+    body = bytes([0xE9, 1]) + bytes(21) + b"\x01" + (0x3C000020).to_bytes(4, "little") + len(data).to_bytes(4, "little") + data
+    checksum = 0xEF
+    for byte in data:
+        checksum ^= byte
+    body += bytes(15 - len(body) % 16) + bytes([checksum])
+    return body + hashlib.sha256(body).digest()
+
+
+def test_a_new_build_is_stamped_into_the_built_image():
+    """OTA-5: the build id is written into the linked image, its checksum and hash with it, so a new commit
+    configures nothing; the result is byte for byte what esptool would have produced for that version."""
+    with tempfile.TemporaryDirectory(prefix="stamp-") as scratch:
+        app = Path(scratch) / "panel.bin"
+        app.write_bytes(_image("0.1.2+aa.dev"))
+        plugc.stamp_version(app, "0.1.2+aa.def5678")
+        check("the stamped image is the one built with that version", app.read_bytes() == _image("0.1.2+aa.def5678"))
+        built = _image("0.1.2+aa.dev")
+        app.write_bytes(built + b"\xff" * (-len(built) % 4096) + b"\xe7\x02" + bytes(4094))
+        plugc.stamp_version(app, "0.1.2+aa.def5678")
+        check("a signature an earlier build left is dropped for sign() to add again", app.read_bytes() == _image("0.1.2+aa.def5678"))
+        app.write_bytes(b"\x00" * 64)
+        try:
+            plugc.stamp_version(app, "v")
+            refused = False
+        except plugc.Refused:
+            refused = True
+        check("a file that is no app image is refused, not stamped", refused)
+
+
 def _set_plug_build(value):
     """PLUG_BUILD to `value`, or unset for None."""
     if value is None:
@@ -367,6 +401,7 @@ def main():
                test_an_image_of_another_set_is_refused,
                test_a_commit_that_only_touches_panel_moves_the_version,
                test_a_rebuild_with_another_build_configures_again,
+               test_a_new_build_is_stamped_into_the_built_image,
                test_a_duplicate_plugin_id_or_capability_name_is_refused,
                test_a_shipped_set_without_lumilang_remote_is_refused,
                test_a_hardware_grant_is_compiled_and_shown,
