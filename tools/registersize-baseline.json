@@ -3,10 +3,7 @@
  "entries": {
   "CI-23": {"need": 302, "accepts": [223, 119, 97, 78, 75], "hash": "6343ae1dbb"},
   "CI-9": {"total": 1623, "lines": 34, "hash": "490101edda"},
-  "DEV-14": {"total": 1992, "lines": 45, "hash": "cca2e7b377"},
   "PLG-73": {"need": 193, "note": 328, "hash": "7e173bea06"},
-  "UI-58": {"total": 1511, "lines": 35, "hash": "d32ee66af9"},
-  "UI-66": {"total": 1607, "lines": 33, "hash": "3b80c2b37f"},
   "WEB-12": {"accepts": [177, 139, 138, 124, 103, 93, 80, 74, 67, 64], "hash": "1d6ac47f8a"}
  }
 }
