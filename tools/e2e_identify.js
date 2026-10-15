@@ -247,6 +247,7 @@ async function turnOnce(P, run) {
 // Kept nowhere: the picker, when `board` is given. Stops on the proof stage. `cards`: each card the loop waited on, with the
 // step of the answer behind it.
 async function identify({fp: fingerprint, board, library, decline, api, qemu, host, replay, page: published, verdicts = [], lit = false, turns = 80}) {
+  if (host || replay) answered.length = 0;   // one process runs several loops: each judges its own answers
   const harnessPage = await identifyPage({fingerprint, library, api, qemu, host, replay, published});
   const run = {offered: [], log: [], cards: [], left: verdicts.slice(), accepted: false, board, decline, lit, wait: qemu ? 900000 : 120000};
   try {
