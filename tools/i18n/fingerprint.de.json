@@ -117,5 +117,11 @@
   "loop.answer.placeholder": "Beschreibe, was du siehst",
   "loop.answer.send": "Senden",
   "loop.dontknow": "Weiß ich nicht",
-  "loop.dontknow.wait": "Das Board schließt diese Frage gleich von selbst; danach geht es weiter."
+  "loop.dontknow.wait": "Das Board schließt diese Frage gleich von selbst; danach geht es weiter.",
+  "flash.reach": "Verbindung zum ROM-Lader",
+  "flash.erasing": "löscht, {seconds} s",
+  "flash.verifying": "prüft, {seconds} s",
+  "flash.writing": "schreibt Teil {part} von {parts}: {partPercent}% des Teils, {totalPercent}% insgesamt, {done} / {all} {unit}, {speed} KB/s",
+  "flash.left": ", noch {time}",
+  "flash.decimal": ","
 }

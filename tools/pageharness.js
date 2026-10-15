@@ -714,7 +714,7 @@ const PAGES = {'index.html': {key: 'FLEET', marker: 'startRunWatch'},
 
 // What the page reaches beyond the DOM: object URLs a test can read back, the
 // manifests it fetches, and a console that keeps every line it was handed.
-function pageIO(files, service, boardService, missingParts = []) {
+function pageIO(files, service, boardService, missingParts = [], partBytes = 16) {
   const blobs = new Map(), consoleLines = [], requests = [], boardRequests = [], parts = [];
   let nblob = 0;
   const URLs = {createObjectURL: b => { const u = 'blob:' + (++nblob); blobs.set(u, b); return u; },
@@ -740,7 +740,7 @@ function pageIO(files, service, boardService, missingParts = []) {
     if (name.startsWith('https:') || name.startsWith('http:')) return serviceFetch(name, init);
     if (name.startsWith('firmware/') && !missingParts.includes(name)) {   // a part the page writes itself (WEB-39)
       parts.push(name);
-      return {ok: true, status: 200, arrayBuffer: async () => new ArrayBuffer(16)};
+      return {ok: true, status: 200, arrayBuffer: async () => new ArrayBuffer(partBytes)};
     }
     if (!files.has(name)) return {ok: false, status: 404, json: async () => { throw new Error('404 ' + name); },
                                   arrayBuffer: async () => new TextEncoder().encode('<h1>404</h1>').buffer};
@@ -753,7 +753,8 @@ function pageIO(files, service, boardService, missingParts = []) {
 
 // esptool-js 0.6 as the page drives it: the ROM loader holds the port from main() to disconnect(), and
 // after('hard_reset') pulses RTS as its HardReset does. `rom`: chip, flashId, flashCap (C3/S3 only), psramCap (S3), unreachable,
-// failAt (the write throws after that many parts). Each write keeps its parts' addresses and bytes.
+// failAt (the write throws after that many parts), partBytes (the size of every part), script (fileArray => steps
+// {wait, index, written, total, look} the library reports, `look` called after each). Each write keeps its parts' addresses and bytes.
 function fakeEsptool(clock, rom, writes) {
   const sleep = ms => new Promise(resolve => clock.setTimeout(resolve, ms));
   class Transport {
@@ -777,7 +778,12 @@ function fakeEsptool(clock, rom, writes) {
     async writeFlash(options) {
       writes.push({addresses: options.fileArray.map(file => file.address), eraseAll: options.eraseAll,
                    files: new Map(options.fileArray.map(file => [file.address, file.data]))});
-      for (const [index, file] of options.fileArray.entries()) {
+      for (const step of rom.script ? rom.script(options.fileArray) : []) {
+        await sleep(step.wait);
+        if (step.written !== undefined) options.reportProgress(step.index, step.written, step.total);
+        if (step.look) step.look();
+      }
+      if (!rom.script) for (const [index, file] of options.fileArray.entries()) {
         if (rom.failAt === index) throw new Error('Timed out waiting for packet header');
         options.reportProgress(index, file.data.length, file.data.length);
       }
@@ -897,7 +903,7 @@ function loadPage(opts = {}) {
                     pathname: '/cvsfl/' + page};
 
   const boards = opts.boards === null ? null : fakeBoards(opts.boards, clock);
-  const {URLs, Blob, fetch, pageConsole, blobs, consoleLines, requests, boardRequests, parts} = pageIO(files, opts.service, boards, opts.missingParts);
+  const {URLs, Blob, fetch, pageConsole, blobs, consoleLines, requests, boardRequests, parts} = pageIO(files, opts.service, boards, opts.missingParts, (opts.rom || {}).partBytes);
   // The flash the ROM loader reads (WEB-39): 16 MB by its ID unless a scenario says otherwise.
   const rom = Object.assign({chip: 'ESP32-S3', flashId: 0x1840ef}, opts.rom || {}), writes = [];
   if (opts.rom !== null) win.esptool = fakeEsptool(clock, rom, writes);

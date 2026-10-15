@@ -857,7 +857,7 @@ function makeFingerprint(env) {
     if (sessions().some(s => s.del)) deleteRecords(true).then(m => m && env.log('[identify records: ' + m.trim() + ']'));
   }
 
-  return {init, begin, onRecord, onRaw, onLine: line => { G.line(line); loopLine(line); }, onHello, unsupported, picked, setupDone, proofUnsupported, onConfirm, onScreen};
+  return {say: t, init, begin, onRecord, onRaw, onLine: line => { G.line(line); loopLine(line); }, onHello, unsupported, picked, setupDone, proofUnsupported, onConfirm, onScreen};
 }
 
 // A step the probe carries out: console lines of one of its kinds.
@@ -959,13 +959,46 @@ async function measuredPsram(loader, chip) {
   return EFUSE_PSRAM_MODE[chip] && loader.chip.getPsramCap ? EFUSE_PSRAM_MODE[chip][await loader.chip.getPsramCap(loader)] || null : null;
 }
 
+// The library reports only bytes sent: none sent reads as erasing, all sent as verifying; the speed window is what makes a stall show.
+// @req WEB-35
+const SPEED_WINDOW_MS = 5000, STEADY_MS = 3000, STALL_MS = 1500, MIN_SPEED = 1024;
+function writeProgress(sizes, say, now) {
+  const total = sizes.reduce((sum, size) => sum + size, 0), startedAt = now(), megabyte = 1048576;
+  const decimal = value => value.toFixed(1).replace('.', say('flash.decimal'));
+  const amount = (bytes, inMegabytes) => inMegabytes ? decimal(bytes / megabyte) : String(Math.round(bytes / 1024));
+  let samples = [], part = 0, partFraction = 0, sentAllAt = null;
+  function event(index, written, partTotal) {
+    part = index; partFraction = partTotal ? Math.min(1, written / partTotal) : 1;
+    const bytes = sizes.slice(0, index).reduce((sum, size) => sum + size, 0) + partFraction * sizes[index];
+    samples.push({at: now(), bytes});
+    if (bytes >= total && sentAllAt === null) sentAllAt = now();
+  }
+  function view() {
+    const at = now(), seconds = since => Math.round((at - since) / 1000);
+    while (samples.length > 1 && samples[1].at <= at - SPEED_WINDOW_MS) samples.shift();
+    const last = samples[samples.length - 1];
+    if (!last || last.bytes === 0) return {percent: 0, text: say('flash.erasing', {seconds: seconds(startedAt)})};
+    if (sentAllAt !== null) return {percent: 100, text: say('flash.verifying', {seconds: seconds(sentAllAt)})};
+    const span = at - samples[0].at, speed = span >= 1000 ? (last.bytes - samples[0].bytes) / (span / 1000) : null;
+    const gaps = samples.map((sample, index) => (index + 1 < samples.length ? samples[index + 1].at : at) - sample.at);
+    const steady = span >= STEADY_MS && Math.max(...gaps) <= STALL_MS && speed >= MIN_SPEED;
+    const left = steady ? Math.round((total - last.bytes) / speed) : null, inMegabytes = total >= megabyte;
+    const text = say('flash.writing', {part: part + 1, parts: sizes.length, partPercent: Math.floor(100 * partFraction),
+      totalPercent: Math.floor(100 * last.bytes / total), done: amount(last.bytes, inMegabytes), all: amount(total, inMegabytes),
+      unit: inMegabytes ? 'MB' : 'KB', speed: speed === null ? '…' : Math.round(speed / 1024)});
+    return {percent: Math.floor(100 * last.bytes / total),
+            text: text + (left === null ? '' : say('flash.left', {time: Math.floor(left / 60) + ':' + String(left % 60).padStart(2, '0')}))};
+  }
+  return {event, view};
+}
+
 // One ROM-loader session: measure, let `choose` pick the build (and any part it adds), write, reset; no build writes nothing.
 async function romFlash(flasher, choose) {
   const transport = new flasher.esptool.Transport(flasher.port);
   const loader = new flasher.esptool.ESPLoader({transport, baudrate: 115200,
     terminal: {clean() {}, writeLine: flasher.log, write: flasher.log}});
   try {
-    flasher.progress(2, 'reaching the ROM loader');
+    flasher.progress(2, flasher.say('flash.reach'));
     await loader.main();
     const chip = loader.chip.CHIP_NAME;
     const flash = measuredFlash(chip, await loader.readFlashId(), loader.chip.getFlashCap ? await loader.chip.getFlashCap(loader) : null);
@@ -974,9 +1007,14 @@ async function romFlash(flasher, choose) {
     const fileArray = [];
     for (const part of picked.build.parts) fileArray.push({data: await flasher.part(part.path), address: part.offset});
     fileArray.push(...(picked.extra || []));
-    await loader.writeFlash({fileArray, flashMode: 'keep', flashFreq: 'keep', flashSize: 'keep', eraseAll: !!flasher.erase, compress: true,
-      reportProgress: (index, written, total) => flasher.progress(5 + Math.round(90 * (index + written / total) / fileArray.length),
-        'writing part ' + (index + 1) + ' of ' + fileArray.length)});
+    const progress = writeProgress(fileArray.map(file => file.data.length), flasher.say, flasher.now);
+    const show = () => { const {percent, text} = progress.view(); flasher.progress(percent, text); };
+    const stopTicking = flasher.every(show, 1000);
+    show();
+    try {
+      await loader.writeFlash({fileArray, flashMode: 'keep', flashFreq: 'keep', flashSize: 'keep', eraseAll: !!flasher.erase, compress: true,
+        reportProgress: (index, written, total) => { progress.event(index, written, total); show(); }});
+    } finally { stopTicking(); }
     try { await loader.after('hard_reset'); } catch (error) { flasher.log('the reset after the write failed: ' + ((error && error.message) || error)); }
     return picked;
   } finally {
