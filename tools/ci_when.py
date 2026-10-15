@@ -2,13 +2,15 @@
 """ci_when - run a command only when the pull request changed a path it reads, or its own step. @req CI-12
 
     python3 tools/ci_when.py [--base SHA] [--step JOB/NAME [--traced]] PATH... -- COMMAND...
+    python3 tools/ci_when.py [--base SHA] --step JOB/NAME --traced --check     a script's first line
 
 PATH is a prefix. $CI_BASE_SHA is the base when --base is absent; with neither (a push, a lab), an
 unreadable diff, a changed PATH, or an edit of the build.yml step JOB/NAME (a `parallel:` member too),
 COMMAND runs and its exit status is this one's. Otherwise it prints that it did not run, and why, and
 exits 0. A build.yml edit that leaves no step JOB/NAME exits 2: a renamed step would hide its own edits.
 --traced takes the step's reads from tools/localgate_scope.py, where they were traced, instead of PATH;
-a step it has none for exits 2.
+a step it has none for exits 2. --check runs nothing: it exits 0 when the step must run and 1, having
+said why, when it need not, so a script can start `ci_when.py ... --check || exit 0`.
 """
 import argparse
 import os
@@ -70,27 +72,41 @@ def skip_reason(base, paths, step, traced=False):
     return f"this change touches {reads}" + (f" and leaves the step {step} as it was" if step else "")
 
 
+def parse(argv):
+    """(options, command) from argv, or None when it names no PATH (nor --traced with --step) and no command."""
+    if "--check" in argv and "--" not in argv:
+        argv = [word for word in argv if word != "--check"] + ["--", "--check"]
+    cut = argv.index("--")
+    parser = argparse.ArgumentParser(add_help=False)
+    parser.add_argument("--base", default=os.environ.get("CI_BASE_SHA", ""))
+    parser.add_argument("--step", default="")
+    parser.add_argument("--traced", action="store_true")
+    parser.add_argument("paths", nargs="*")
+    options, command = parser.parse_args(argv[:cut]), argv[cut + 1:]
+    named = command and (options.paths or options.traced) and (options.step or not options.traced)
+    return (options, command) if named else None
+
+
 def main():
     argv = sys.argv[1:]
-    if "--" not in argv or "--help" in argv[: argv.index("--")] or "-h" in argv[: argv.index("--")]:
+    head = argv[: argv.index("--")] if "--" in argv else argv
+    if "--help" in head or "-h" in head or ("--" not in argv and "--check" not in argv):
         print(__doc__)
-        return 0 if "--help" in argv or "-h" in argv else 2
-    cut = argv.index("--")
-    ap = argparse.ArgumentParser(add_help=False)
-    ap.add_argument("--base", default=os.environ.get("CI_BASE_SHA", ""))
-    ap.add_argument("--step", default="")
-    ap.add_argument("--traced", action="store_true")
-    ap.add_argument("paths", nargs="*")
-    a = ap.parse_args(argv[:cut])
-    cmd = argv[cut + 1:]
-    if not cmd or not (a.paths or a.traced) or (a.traced and not a.step):
+        return 0 if "--help" in head or "-h" in head else 2
+    parsed = parse(argv)
+    if parsed is None:
         print("ci_when: name a PATH, or --traced with --step, and a command after --", file=sys.stderr)
         return 2
-    reason = skip_reason(a.base, a.paths, a.step, a.traced) if a.base else ""
+    options, command = parsed
+    reason = skip_reason(options.base, options.paths, options.step, options.traced) if options.base else ""
+    if command == ["--check"]:
+        if reason:
+            print(f"skipped: {reason}; main runs it")
+        return 1 if reason else 0
     if reason:
-        print(f"skipped: {reason}; main runs it ({' '.join(cmd)[:80]})")
+        print(f"skipped: {reason}; main runs it ({' '.join(command)[:80]})")
         return 0
-    return subprocess.call(cmd)
+    return subprocess.call(command)
 
 
 if __name__ == "__main__":

@@ -62,7 +62,7 @@ DECLARED = {
 # Reads a job makes through a variable the scan cannot follow, found in the workflow.
 ALSO_READS = {
     # `wasmsim.py ram` checks its heap figures against the lvglcmp record.
-    "os-e2e": ("panel/test/lvglcmp/baseline.json",),
+    "os-e2e": ("panel/test/lvglcmp/baseline.json", "tools/os-e2e-reads.json", "tools/localgate_scope.py"),
 }
 
 # Files whose readers were settled by reading them: a chain of mentions through
@@ -73,8 +73,8 @@ ONLY_READ_BY = {
     ".github/ci-requirements.txt": ("panel", "os-e2e"),
     # lumilang/test_ha_look.py opens its compiled-screen fixtures; other jobs' lumilang/ scan only sees the name.
     "lumilang-ha": ("lvglcmp", "os-e2e"),
-    # ci_when imports it for --traced, which only logic and validate pass.
-    "tools/localgate_scope.py": (),
+    # ci_when imports it for --traced, which panel never passes.
+    "tools/localgate_scope.py": ("os-e2e",),
 }
 
 # A bare file name that a toolchain or a build directory resolves, not the repo copy.

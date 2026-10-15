@@ -10,9 +10,10 @@ TOOL = Path(__file__).resolve().parent / "ci_when.py"
 ROOT = TOOL.parent.parent
 
 
-def run(base, paths, command="echo ran", step="", directory=ROOT):
+def run(base, paths, command="echo ran", step="", directory=ROOT, traced=False):
+    tail = ["--check"] if command == "--check" else ["--", *command.split()]
     result = subprocess.run([sys.executable, str(TOOL), *(["--base", base] if base else []), *(["--step", step] if step else []),
-                             *paths, "--", *command.split()], capture_output=True, text=True, cwd=directory,
+                             *(["--traced"] if traced else []), *paths, *tail], capture_output=True, text=True, cwd=directory,
                             env={name: value for name, value in os.environ.items() if name != "CI_BASE_SHA"})
     return result.returncode, result.stdout
 
@@ -65,6 +66,13 @@ cases = [
 if parent and changed:
     cases.append(("a changed path: runs", run(parent[0], [changed[0]]), lambda rc, out: out.strip() == "ran"))
 cases += list(step_cases())
+TRACED = "os-e2e/Nine documents at five geometries lay out the way they did"
+cases += [("--check on a diff outside its traced reads: exits 1, says why", run(head, [], "--check", step=TRACED, traced=True),
+           lambda status, out: status == 1 and out.startswith("skipped:")),
+          ("--check with no base: exits 0, so the step runs", run("", [], "--check", step=TRACED, traced=True),
+           lambda status, out: status == 0),
+          ("--traced on a step nothing traced: exits 2", run(head, [], "--check", step="os-e2e/no such step", traced=True),
+           lambda status, out: status == 2)]
 bad = [name for name, got, ok in cases if not ok(*got)]
 for name, _, _ in cases:
     print(("FAIL " if name in bad else "ok   ") + name)
