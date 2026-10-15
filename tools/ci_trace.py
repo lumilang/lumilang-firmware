@@ -2,6 +2,7 @@
 """ci_trace - which tracked files each step of a build.yml job reads, measured, and the OS job's table of them. @req CI-9
 
     python3 tools/ci_trace.py run JOB OUT.jsonl [--skip TEXT]...   in a lab with the job's toolchain
+    python3 tools/ci_trace.py run os-e2e-web OUT.jsonl && python3 tools/ci_trace.py run os-e2e OUT.jsonl
     python3 tools/ci_trace.py table OUT.jsonl > tools/os-e2e-reads.json
     python3 tools/ci_trace.py selftest
 
@@ -12,6 +13,9 @@ line of OUT. A step whose output another reads (the wasm module, the harness obj
 the order build.yml runs it. `table` turns the lines into each step's reads as path patterns: a file at
 depth one or two as itself, a deeper one as its two-level directory; a step that failed, and the steps
 that build what others share, take every step's reads; the browser-simulator chain shares one set.
+`wasm_path` is what only the browser-simulator shard reads, which starts it on a pull request (CI-37):
+the files its steps read and no host-renderer step does, each as the shallowest directory holding no
+file a host step read, else as itself. A trace without both jobs has none, and the shard always runs.
 """
 import json
 import os
@@ -34,8 +38,7 @@ CHAIN = ("The renderer, built and rendered where a pointer is four bytes", "What
          "The browser simulator is assembled from the built module", "The same renderer, through the browser's WASI host",
          "One instance, held against the cold boot", "The 2x renderer, twice the layout and none of a panel's figures",
          "Resumed frames - a real drag, and minutes of them with no trap", "Taps, drags and scrolls through the renderer",
-         "The tree dump's internal judgements, only where they belong", "Touch surfaces, against the hit model",
-         "The virtual panel, and its bundle")
+         "The tree dump's internal judgements, only where they belong", "The virtual panel, and its bundle")
 
 
 def steps(job):
@@ -61,9 +64,10 @@ def trace_step(step, environment, files):
         os.utime(ROOT / path, (1, now))
     started = time.time()
     local = {**environment, **{key: expand(str(value), environment) for key, value in (step.get("env") or {}).items()}}
-    result = subprocess.run(["bash", "-e", "-c", expand(step["run"], environment)], environment=local, cwd=ROOT, capture_output=True, text=True)
+    result = subprocess.run(["bash", "-e", "-c", expand(step["run"], environment)], env=local, cwd=ROOT, capture_output=True, text=True)
     reads = [path for path in files if os.stat(ROOT / path).st_atime > 100]
-    return {"step": step["name"], "rc": result.returncode, "secs": round(time.time() - started, 1), "reads": reads}
+    line = {"step": step["name"], "rc": result.returncode, "secs": round(time.time() - started, 1), "reads": reads}
+    return {**line, "error": result.stderr[-2000:]} if result.returncode else line
 
 
 def trace_job(job_name, out_path, skip):
@@ -77,7 +81,7 @@ def trace_job(job_name, out_path, skip):
         for step in steps(job):
             if any(text in step["name"] for text in skip):
                 continue
-            line = trace_step(step, environment, files)
+            line = {"job": job_name, **trace_step(step, environment, files)}
             out.write(json.dumps(line) + "\n")
             out.flush()
             print("%3d %6.1fs %4d reads  %s" % (line["rc"], line["secs"], len(line["reads"]), line["step"]), flush=True)
@@ -104,13 +108,40 @@ def table(lines):
     return dict(sorted(out.items()))
 
 
+def wasm_path(lines):
+    """The patterns only the browser-simulator shard reads, or None when the lines do not hold both jobs."""
+    def reads(job, shared):
+        return {path for line in lines if line.get("job") == job and (shared or line["step"] not in SHARED)
+                for path in line["reads"]}
+    web, host = reads("os-e2e-web", False), reads("os-e2e", True)
+    if not web or not host:
+        return None
+    host_directories = {path.rsplit("/", depth)[0] + "/" for path in host for depth in range(1, path.count("/") + 1)}
+    out = set()
+    for path in web - host:
+        parts = path.split("/")
+        prefixes = ["/".join(parts[:depth]) + "/" for depth in range(1, len(parts))]
+        out.add(next((prefix for prefix in prefixes if prefix not in host_directories), path))
+    return sorted(out)
+
+
 def selftest():
     lines = [{"step": "a", "rc": 0, "reads": ["lumilang/engine/lumilang.c", "lumilang/test_a.py"]},
              {"step": "b", "rc": 1, "reads": ["tools/x.py"]},
              {"step": SHARED[0], "rc": 0, "reads": []},
              {"step": CHAIN[0], "rc": 0, "reads": ["tools/wasmsim/wasmsim.py"]}]
     got = table(lines)
-    checks = [("a deep file is its two-level directory, a shallow one itself", got["a"] == ["lumilang/engine/", "lumilang/test_a.py"]),
+    both_jobs = [{"job": "os-e2e-web", "step": CHAIN[0], "rc": 0,
+               "reads": ["lumilang/engine/lumilang.c", "tools/wasmsim/wasmsim.py", "tools/websim/sim.js", "tools/websim/test_drag.js"]},
+              {"job": "os-e2e-web", "step": SHARED[0], "rc": 0, "reads": ["lumilang/render_harness/build.py"]},
+              {"job": "os-e2e", "step": "host", "rc": 0, "reads": ["lumilang/engine/lumilang.c", "tools/websim/sim.js"]}]
+    wasm = wasm_path(both_jobs)
+    checks = [("wasm_path: a file both jobs read is left out", "lumilang/engine/lumilang.c" not in wasm),
+              ("wasm_path: a directory no host step reads is a prefix", "tools/wasmsim/" in wasm),
+              ("wasm_path: in a directory a host step reads, a file is itself", wasm == ["tools/wasmsim/", "tools/websim/test_drag.js"]),
+              ("wasm_path: a shared build step of the web shard adds nothing", "lumilang/render_harness/" not in wasm),
+              ("wasm_path: lines without both jobs give none", wasm_path(lines) is None and wasm_path(both_jobs[:2]) is None),
+              ("a deep file is its two-level directory, a shallow one itself", got["a"] == ["lumilang/engine/", "lumilang/test_a.py"]),
               ("a failed step takes every step's reads", "lumilang/engine/" in got["b"] and "tools/x.py" in got["b"]),
               ("a shared step takes every step's reads", "tools/wasmsim/" in got[SHARED[0]]),
               ("a chain step untraced still gets the chain's reads", got[CHAIN[-1]] == ["tools/wasmsim/"])]
@@ -128,7 +159,9 @@ def main(argv):
         return trace_job(argv[1], argv[2], skip)
     if argv[:1] == ["table"] and len(argv) == 2:
         lines = [json.loads(text) for text in Path(argv[1]).read_text().splitlines() if text.strip()]
-        print(json.dumps({"how": "python3 tools/ci_trace.py run os-e2e, then table", "steps": table(lines)}, indent=1))
+        out = {"how": "python3 tools/ci_trace.py run os-e2e-web and os-e2e, then table", "steps": table(lines)}
+        wasm = wasm_path(lines)
+        print(json.dumps(out if wasm is None else {**out, "wasm_path": wasm}, indent=1))
         return 0
     print(__doc__)
     return 0 if argv[:1] in (["--help"], ["-h"]) else 2
