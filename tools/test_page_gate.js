@@ -1,0 +1,125 @@
+// @req WEB-39
+// The page erases and writes nothing until the owner presses "Use this board" (DEC-131): each start path stops at the question
+// with no erase or write on the fake flasher, confirm starts exactly one run, cancel writes nothing, and nothing but the one
+// guarded function in tools/fpflow.js calls the flasher (tools/test_page.js runs this).
+
+'use strict';
+const fs = require('fs');
+const path = require('path');
+const {loadSettled, detectPage} = require('./pageharness');
+
+const FLASH_ID = {4: 0x1640ef, 8: 0x1740ef};
+const FIRST = ['probe-esp32.bin', 'probe-esp32s3.bin', {name: 'panel-esp32s3'}, {name: 'panel-esp32s3-4mb', chain: true}, 'panel-ota-esp32s3.bin'];
+const NVS_START = 0x9000, NVS_END = 0xf000;
+const text = html => html.replace(new RegExp('<[^>]*>', 'g'), ' ').replace(new RegExp('\\s+', 'g'), ' ').trim();
+const regions = write => [...write.files].map(([address, data]) => [address, data.length]);
+const touchesSettings = write => regions(write).some(([address, length]) => address < NVS_END && address + length > NVS_START);
+const manual = rom => Object.assign({manualGate: true}, rom);
+const asked = page => text(page.$('banner').innerHTML);
+const asking = page => /Use this board/.test(asked(page));   // the fake DOM keeps a removed button, so the card's text is what says it is open
+
+async function connectedForProbe(rom, extra = {}) {
+  const page = await detectPage(Object.assign({probe: {mode: 'boot-report'}, builds: FIRST, rom: manual(rom)}, extra));
+  await page.install('probe', {chip: rom.chip});
+  return page;
+}
+async function connectedForBoard(settings, rom, builds) {
+  const page = await loadSettled({probe: {mode: 'silent'}, builds, rom: manual(rom)});
+  page.$('boardList').querySelectorAll('[data-pick]').find(button => button.dataset.pick === 'esp32-4848s040c').click();
+  await page.install(settings ? 'new' : 'panel', {chip: rom.chip});
+  return page;
+}
+
+module.exports = async function gateScenarios({check, scenario, PARTS}) {
+  await scenario('detection on a board in download mode asks first, starts nothing, and starts once on confirm (DEC-131)', async function detection() {
+    const page = await connectedForProbe({chip: 'ESP32-S3', flashId: FLASH_ID[8]});
+    check(page.writes.length === 0 && page.writes.stray.length === 0, 'no erase or write before the answer');
+    check(/I found a board in flash mode: ESP32-S3, 8 MB of flash\. Do you want to use it\? Installing replaces what is on it\./.test(asked(page)), asked(page));
+    check(/Use this board/.test(asked(page)) && /Not this board \(choose another port or stop\)/.test(asked(page)), 'both controls: ' + asked(page));
+    check(!/[0-9A-Fa-f]{2}(:[0-9A-Fa-f]{2}){5}/.test(page.$('banner').innerHTML), 'no MAC on it');
+    check(/settings saved on the board .* are kept/.test(asked(page)), 'the combined flash writes no settings area: ' + asked(page));
+    const use = page.$('flashUse');
+    use.click(); use.click();
+    await page.clock.advance(5000);
+    check(page.writes.length === 1 && page.writes.stray.length === 0, 'one run after confirm, and a second press starts none: ' + page.writes.length);
+    const write = page.writes[0];
+    check(write.eraseAll === false && !touchesSettings(write) && write.addresses.includes(0x320000),
+          'regions: ' + JSON.stringify(regions(write).map(([address, length]) => [address.toString(16), length])));
+  });
+
+  await scenario('cancel leaves the board untouched and offers another port', async function cancel() {
+    const page = await connectedForProbe({chip: 'ESP32-S3', flashId: FLASH_ID[8]});
+    page.$('flashNot').click();
+    await page.clock.advance(5000);
+    check(page.writes.length === 0 && page.writes.stray.length === 0 && !page.port.held, 'no write, the port let go');
+    check(/Nothing was written to the board/.test(asked(page)) && page.$('declinedAgain'), asked(page));
+    page.$('declinedAgain').click();
+    await page.clock.advance(5000);
+    check(asking(page) && page.writes.length === 0, 'another port asks again before any write');
+  });
+
+  await scenario('the erasing probe flash says the settings are erased; the probe alone from 0 does too (merged image)', async function erasing() {
+    const wiped = await connectedForProbe({chip: 'ESP32-S3', flashId: FLASH_ID[8]}, {env: {debug: true}});
+    check(/are kept/.test(asked(wiped)), 'unticked: kept');
+    const ticked = await detectPage({probe: {mode: 'boot-report'}, builds: FIRST, rom: manual({chip: 'ESP32-S3', flashId: FLASH_ID[8]}), env: {debug: true}});
+    ticked.$('probeErase').checked = true;
+    await ticked.install('probe', {chip: 'ESP32-S3'});
+    check(/settings saved on the board .* are erased/.test(asked(ticked)) && ticked.writes.length === 0, 'ticked erase-all: ' + asked(ticked));
+    const merged = await connectedForProbe({chip: 'ESP32', flashId: FLASH_ID[4], partBytes: 0x10000});
+    check(/are erased/.test(asked(merged)) && merged.writes.length === 0, 'a merged image from 0 covers the settings area: ' + asked(merged));
+    merged.$('flashUse').click();
+    await merged.clock.advance(5000);
+    check(merged.writes.length === 1 && touchesSettings(merged.writes[0]), 'and it does write over it');
+  });
+
+  await scenario('Install on this board asks, and says everything is erased and the page’s settings are written', async function install() {
+    const page = await connectedForBoard(true, {chip: 'ESP32-S3', flashId: FLASH_ID[8]}, PARTS);
+    check(page.writes.length === 0 && page.writes.stray.length === 0, 'nothing before the answer');
+    check(/ESP32-S3, 8 MB of flash/.test(asked(page)) && /Everything on the board is erased, including its saved settings/.test(asked(page)), asked(page));
+    page.$('flashUse').click();
+    await page.clock.advance(5000);
+    const write = page.writes[0];
+    check(page.writes.length === 1 && write.eraseAll === true && write.addresses.includes(NVS_START), 'erase-all, and the settings area written: ' + write.addresses);
+  });
+
+  await scenario('Update the software only asks, and the settings area is neither erased nor written (DEC-131)', async function update() {
+    const page = await connectedForBoard(false, {chip: 'ESP32-S3', flashId: FLASH_ID[8]}, PARTS);
+    check(page.writes.length === 0 && page.writes.stray.length === 0, 'nothing before the answer');
+    check(/settings saved on the board .* are kept/.test(asked(page)), asked(page));
+    page.$('flashUse').click();
+    await page.clock.advance(5000);
+    const write = page.writes[0];
+    check(page.writes.length === 1 && write.eraseAll === false && !touchesSettings(write) && write.addresses.length > 1,
+          'one write, no erase-all, parts at their own offsets: ' + JSON.stringify(regions(write).map(([address, length]) => [address.toString(16), length])));
+  });
+
+  await scenario('a reset-reconnect in the confirmed run does not ask again; a different chip or a new press does', async function session() {
+    const page = await connectedForBoard(false, {chip: 'ESP32-S3', flashId: FLASH_ID[8], failAt: 1}, PARTS);
+    page.$('flashUse').click();
+    await page.clock.advance(5000);
+    check(page.writes.length === 1 && page.$('writeAgain'), 'the write broke after the answer');
+    page.rom.failAt = undefined;
+    page.$('writeAgain').click();
+    await page.clock.advance(5000);
+    check(page.writes.length === 2 && !asking(page), 'the retry wrote without a second question: ' + asked(page));
+    const other = await connectedForProbe({chip: 'ESP32-S3', flashId: FLASH_ID[8], failAt: 1});
+    other.$('flashUse').click();
+    await other.clock.advance(5000);
+    other.rom.failAt = undefined; other.rom.chip = 'ESP32';
+    other.$('writeAgain').click();
+    await other.clock.advance(5000);
+    check(other.writes.length === 1 && asking(other), 'another chip on the same port asks again, writing nothing yet: ' + asked(other));
+  });
+
+  await scenario('only one function calls the flasher to erase or write, and it asks first', async function oneCaller() {
+    const call = new RegExp('\\.(writeFlash|eraseFlash|eraseRegion|flashBegin|flashData|flashDeflBegin|flashDeflBlock)\\(', 'g');
+    const flow = fs.readFileSync(path.join(__dirname, 'fpflow.js'), 'utf8'), site = fs.readFileSync(path.join(__dirname, 'mksite.py'), 'utf8');
+    const inFlow = flow.match(call) || [], inSite = site.match(call) || [];
+    check(inFlow.length === 1 && inFlow[0] === '.writeFlash(' && inSite.length === 0, 'one call site in all: ' + inFlow + ' / ' + inSite);
+    const body = flow.slice(flow.indexOf('async function romFlash('));
+    check(body.indexOf('ownerConfirmed(flasher, picked)') > 0 && body.indexOf('ownerConfirmed(flasher, picked)') < body.indexOf('.writeFlash('),
+          'and it comes after the question');
+    check(flow.match(/romFlash\(/g).length === 3 && /new flasher\.esptool\.ESPLoader/.test(flow) && flow.match(/new flasher\.esptool\.ESPLoader/g).length === 1,
+          'every flash goes through romFlash, which opens the one loader');
+  });
+};

@@ -126,5 +126,15 @@
   "flash.verifying": "verifying, {seconds} s",
   "flash.writing": "writing part {part} of {parts}: {partPercent}% of the part, {totalPercent}% in all, {done} / {all} {unit}, {speed} KB/s",
   "flash.left": ", {time} left",
-  "flash.decimal": "."
+  "flash.decimal": ".",
+  "flash.confirm": "I found a board in flash mode: {chip}, {flash}. Do you want to use it? Installing replaces what is on it.",
+  "flash.size": "{mb} MB of flash",
+  "flash.size.unknown": "flash of unknown size",
+  "flash.settings.kept": "The settings saved on the board (Wi-Fi, board setup) are kept.",
+  "flash.settings.erased": "The settings saved on the board (Wi-Fi, board setup) are erased.",
+  "flash.settings.replaced": "Everything on the board is erased, including its saved settings; the settings from this page are written.",
+  "flash.use": "Use this board",
+  "flash.not": "Not this board (choose another port or stop)",
+  "flash.declined": "Nothing was written to the board.",
+  "flash.another": "Choose another port"
 }

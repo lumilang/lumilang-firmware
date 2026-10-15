@@ -126,5 +126,15 @@
   "flash.verifying": "prüft, {seconds} s",
   "flash.writing": "schreibt Teil {part} von {parts}: {partPercent}% des Teils, {totalPercent}% insgesamt, {done} / {all} {unit}, {speed} KB/s",
   "flash.left": ", noch {time}",
-  "flash.decimal": ","
+  "flash.decimal": ",",
+  "flash.confirm": "Ich habe ein Board im Flash-Modus gefunden: {chip}, {flash}. Möchtest du es verwenden? Die Installation ersetzt, was darauf ist.",
+  "flash.size": "{mb} MB Flash",
+  "flash.size.unknown": "Flash unbekannter Größe",
+  "flash.settings.kept": "Die auf dem Board gespeicherten Einstellungen (WLAN, Board-Setup) bleiben erhalten.",
+  "flash.settings.erased": "Die auf dem Board gespeicherten Einstellungen (WLAN, Board-Setup) werden gelöscht.",
+  "flash.settings.replaced": "Alles auf dem Board wird gelöscht, auch die gespeicherten Einstellungen; die Einstellungen von dieser Seite werden geschrieben.",
+  "flash.use": "Dieses Board verwenden",
+  "flash.not": "Nicht dieses Board (anderen Port wählen oder abbrechen)",
+  "flash.declined": "Auf das Board wurde nichts geschrieben.",
+  "flash.another": "Anderen Port wählen"
 }

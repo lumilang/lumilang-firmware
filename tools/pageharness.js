@@ -753,9 +753,10 @@ function pageIO(files, service, boardService, missingParts = [], partBytes = 16)
 
 // esptool-js 0.6 as the page drives it: the ROM loader holds the port from main() to disconnect(), and
 // after('hard_reset') pulses RTS as its HardReset does. `rom`: chip, flashId, flashCap (C3/S3 only), psramCap (S3), unreachable,
+// manualGate (the page's question before a write is left to the test; else "Use this board" is pressed once it shows),
 // failAt (the write throws after that many parts), partBytes (the size of every part), script (fileArray => steps
 // {wait, index, written, total, look} the library reports, `look` called after each). Each write keeps its parts' addresses and bytes.
-function fakeEsptool(clock, rom, writes) {
+function fakeEsptool(clock, rom, writes, answerGate) {
   const sleep = ms => new Promise(resolve => clock.setTimeout(resolve, ms));
   class Transport {
     constructor(device) { this.device = device; }
@@ -774,7 +775,13 @@ function fakeEsptool(clock, rom, writes) {
       await sleep(100);
       return rom.chip;
     }
-    async readFlashId() { return rom.flashId; }
+    async eraseFlash() { writes.stray.push('eraseFlash'); }
+    async eraseRegion() { writes.stray.push('eraseRegion'); }
+    async readFlashId() {
+      const answer = tries => clock.setTimeout(() => { if (!answerGate() && tries < 20) answer(tries + 1); }, 50);
+      if (!rom.manualGate) answer(0);
+      return rom.flashId;
+    }
     async writeFlash(options) {
       writes.push({addresses: options.fileArray.map(file => file.address), eraseAll: options.eraseAll,
                    files: new Map(options.fileArray.map(file => [file.address, file.data]))});
@@ -905,8 +912,12 @@ function loadPage(opts = {}) {
   const boards = opts.boards === null ? null : fakeBoards(opts.boards, clock);
   const {URLs, Blob, fetch, pageConsole, blobs, consoleLines, requests, boardRequests, parts} = pageIO(files, opts.service, boards, opts.missingParts, (opts.rom || {}).partBytes);
   // The flash the ROM loader reads (WEB-39): 16 MB by its ID unless a scenario says otherwise.
-  const rom = Object.assign({chip: 'ESP32-S3', flashId: 0x1840ef}, opts.rom || {}), writes = [];
-  if (opts.rom !== null) win.esptool = fakeEsptool(clock, rom, writes);
+  const rom = Object.assign({chip: 'ESP32-S3', flashId: 0x1840ef}, opts.rom || {}), writes = Object.assign([], {stray: []});   // stray: an erase that did not come with a write
+  if (opts.rom !== null) win.esptool = fakeEsptool(clock, rom, writes, () => {
+    const use = document.getElementById('flashUse');
+    if (use && !use.disabled) use.click();
+    return !!use;
+  });
   if (boards && !DATA.api) DATA.api = API;   // the board service's base, as --identify-api sets it
   // The page's module scripts (the board-fingerprint package, the importers), imported as the ES modules they are;
   // their exports become the window global the page reads lazily. `ready` resolves when all are in.

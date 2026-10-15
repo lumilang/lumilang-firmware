@@ -1015,7 +1015,26 @@ function writeProgress(sizes, say, now) {
   return {event, view};
 }
 
-// One ROM-loader session: measure, let `choose` pick the build (and any part it adds), write, reset; no build writes nothing.
+// What the write does to the settings area: 'kept' only when no erase-all and no part reaches it, 'replaced' when a part starts on it;
+// a build that names no NVS slot is judged by the IDF default table's (0x9000, 24 KB).
+function settingsFate(files, eraseAll, nvs) {
+  const start = nvs && nvs.size ? nvs.offset : 0x9000, end = start + (nvs && nvs.size ? nvs.size : 0x6000);
+  const reaches = file => file.address < end && file.address + file.data.length > start;
+  if (files.some(file => file.address === start && file.data.length)) return 'replaced';
+  return eraseAll || files.some(reaches) ? 'erased' : 'kept';
+}
+
+// The owner has confirmed this port and chip in this run (`flasher.run`, the page's, emptied when a run starts), or says so now.
+async function ownerConfirmed(flasher, picked) {
+  const run = flasher.run || {};
+  if (run.port === flasher.port && run.chip === picked.chip) return true;
+  if (!(await flasher.confirm(picked))) return false;
+  Object.assign(run, {port: flasher.port, chip: picked.chip});
+  return true;
+}
+
+// One ROM-loader session: measure, let `choose` pick the build (and any part it adds), ask, write, reset; no build, or no
+// yes, writes nothing. The only erase or write of a board in the page (WEB-39); loader.main() and readFlashId() touch RAM and read only.
 async function romFlash(flasher, choose) {
   const transport = new flasher.esptool.Transport(flasher.port);
   const loader = new flasher.esptool.ESPLoader({transport, baudrate: 115200,
@@ -1030,6 +1049,8 @@ async function romFlash(flasher, choose) {
     const fileArray = [];
     for (const part of picked.build.parts) fileArray.push({data: await flasher.part(part.path), address: part.offset});
     fileArray.push(...(picked.extra || []));
+    picked.settings = settingsFate(fileArray, !!flasher.erase, picked.build.nvs);
+    if (!(await ownerConfirmed(flasher, picked))) return Object.assign(picked, {build: null, declined: true});
     const progress = writeProgress(fileArray.map(file => file.data.length), flasher.say, flasher.now);
     const show = () => { const {percent, text} = progress.view(); flasher.progress(percent, text); };
     const stopTicking = flasher.every(show, 1000);
