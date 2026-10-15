@@ -91,7 +91,7 @@ One path for the page and for Home Assistant. Nothing in it blocks setup.
 | request | spec | reason |
 |---|---|---|
 | an opt-in checkbox with the text "Allow this tool to collect telemetry of the setup procedure, this is vital to improve the board detection." | **replaced** (the owner, 2026-10-08) by the choice between the board list and the identify service. Beside the button there is one line linking to "What identification records", and the terms of service carry the usage sentence (§5.2) | using the service is what records. The list is the way to use the tool without sending anything |
-| deletion | "Delete this setup's record" deletes, by the setup's key, what this client sent | the person can always undo a record they caused, without an account |
+| deletion | "Delete this setup's record" removes, by the setup's key, the photos, free text and key link this client sent; the scan stays (SRV-43) | the person can always take back what identifies them, without an account |
 | library promotion from confirmations | scored soft confirmations: QR 1.0, digits 0.5, skipped 0.25, a failure −1.0. A fingerprint → config pair is promoted at a score ≥ 3.0 from ≥ 3 sessions on ≥ 2 days with at least one QR scan, **or** with one QR scan plus a maintainer's approval. Never from one confirmation alone, and every release is a reviewed PR (§5.5) | one person can repeat a setup. Days and sessions make a single source slower to count as several, and the release review catches the rest |
 | questions: shape and type always | asked only when the information gain is ≥ 0.2 bits, at most three, never after a confident match | each question costs attention; on a confident match it adds nothing |
 | contribution (maker, model, photo, shop link) | optional, after confirmation, behind a required tick box. The **text** is released under CC0 1.0, a dedication with no named licensee (the owner, 2026-10-08). The **photo** is used only to verify the settings, seen only by maintainers, and deleted once verified or after 30 days at most. It is never published and never kept with a library sample. It is re-encoded without metadata. Links are moderated before anything is public | a photo is evidence for a maintainer, not content. A photo can carry GPS and serials in its metadata |
@@ -113,11 +113,8 @@ One path for the page and for Home Assistant. Nothing in it blocks setup.
 
 ### 0.3 Open questions for the owner
 
-1. **Retention**: 90 days for raw setup records after their last write, and
-   30 days for proof links. Proven pairs survive as anonymous library samples.
-   Pending confirmations (anonymous: board, fingerprint, score, day) are kept
-   for up to 12 months, because promotion needs several confirmations over
-   time and raw records do not last that long. Is 12 months right?
+1. ~~Retention~~ decided 2026-10-15 (SRV-43): setup records, confirmations
+   and learned entries are kept without expiry; proof links last 30 days.
 2. ~~Photo retention~~ decided (the owner): the photo is used only for
    verification and deleted once verified, or after 30 days at most.
 3. [lawyer] The exact tick-box wording in §5.7 and the terms-of-service
@@ -598,7 +595,7 @@ The identify button carries no disclaimer, only a one-line link: **"What
 identification records →"**. It opens a short explanation built from
 §5.3–§5.5: what the session records (the fingerprint, the answers, the
 linked board configuration, the outcome and the screen check, and nothing
-about the person), that records are kept 90 days, how to delete one, and
+about the person), that records are kept without expiry, how to delete the photos, free text and key link, and
 that identification is experimental.
 
 The data is designed to be non-personal, and has to stay that way:
@@ -661,7 +658,7 @@ Paths avoid `telemetry`, `analytics`, `track`, `collect`, `fingerprint`,
 | `POST /v1/identify/{id}/contribution` | multipart: `meta` = `{maker?, model?, shop_url?, licence:{version:"contribution-licence-2", accepted:true}}`, `photo?` (JPEG/PNG/WebP), Bearer | `{status:"pending", maker, model, shop_url, photo:{w, h}?}` | the contribution, pending moderation |
 | `DELETE /v1/identify/{id}/contribution` | Bearer | 204 | deletes the contribution and its photo at once |
 | `GET /v1/contributions?status=pending`, `POST /v1/contributions/{cid}/approve\|reject` | maintainer bearer | the moderation queue | the decision |
-| `DELETE /v1/identify/{id}` | Bearer | 204 | deletes the record and its proof link |
+| `DELETE /v1/identify/{id}` | Bearer | 204 | removes the free text, photos, key link and proof link; the scan stays (SRV-43) |
 | `GET /v1/boards/promotable` | – (maintainer bearer) | pairs the promotion rule passes, or that wait for a maintainer: `[{board, variant, fp, score, sessions, days, qr, approved, answers}]` | – |
 | `GET /v1/boards/proven-setups` | – (maintainer bearer) | `[{state: "proven", board, answers}]` for `estimate_model.py --setups` (answer reliability) | – |
 | `POST /v1/boards/pending/{pid}/approve` | maintainer bearer | 204 | a maintainer's approval of one pending pair |
@@ -686,12 +683,10 @@ page's and HA's own local matcher.
   the validator's codes; at most 10 answers, 1 import of ≤ 8 KB, labels ≤
   128 characters raw.
 - Deletion: "Delete this setup's record" sends `DELETE /v1/identify/{id}`
-  with the key the page keeps in `localStorage` (HA: in its store). Live
-  storage is cleared at once.
-- Retention ("temporarily", proposed, the owner to confirm): setup records
-  **90 days** after their last write, then deleted (a test moves the clock
-  past it); proof links 30 days. Promoted pairs outlive the record only as
-  anonymous library samples (§5.5).
+  with the key the page keeps in `localStorage` (HA: in its store). It
+  removes photos, free text and the key's link at once; the scan stays (SRV-43).
+- Retention (decided 2026-10-15, SRV-43): setup records are kept without
+  expiry, a test moves the clock 10 years on; proof links last 30 days.
 - CORS: `Access-Control-Allow-Origin: *` without credentials on
   `/v1/identify*` (no cookies are used; the bearer
   key is the only credential), preflight answered for `content-type` and
@@ -990,8 +985,8 @@ recorded").
    The shared rate-limit table is swept (issue #26).
 4. A test posts forbidden fields and finds none stored; the request log for
    these routes holds no client address.
-5. Retention (90 days after the last write, proof links 30 days) tested with
-   a moved clock; `DELETE` removes the row and the proof token.
+5. Retention (none, proof links 30 days) tested with a moved clock;
+   `DELETE` removes the free text, the photos, the key link and the proof token.
 6. The proof page records the first scan time only, shows §5.6's content,
    in the i18n catalogues, and answers 410 after expiry.
 7. CORS preflight from an arbitrary origin succeeds without credentials.
