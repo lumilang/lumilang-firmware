@@ -754,10 +754,10 @@ function pageIO(files, service, boardService, missingParts = [], partBytes = nul
     const h = r.headers || {};
     return {ok: 400 > r.status, status: r.status, json: async () => r.body, headers: {get: k => h[k.toLowerCase()] || null}};
   };
-  // A firmware part as the Pages CDN serves it: its published size, or what `partReply(name, attempt)` says (a status, headers, a size).
-  const partResponse = name => {
+  // A firmware part as the Pages CDN serves it: its published size, or what `partReply(name, attempt)` says (a status, headers, a size; a promise holds the answer back).
+  const partResponse = async name => {
     parts.push(name);
-    const reply = partReply && partReply(name, parts.filter(part => part === name).length);
+    const reply = partReply && await partReply(name, parts.filter(part => part === name).length);
     if (reply && reply.bytes !== undefined) return {ok: true, status: 200, arrayBuffer: async () => new ArrayBuffer(reply.bytes)};
     if (reply) return {ok: false, status: reply.status, headers: {get: key => (reply.headers || {})[key.toLowerCase()] || null}};
     return {ok: true, status: 200, arrayBuffer: async () => new ArrayBuffer(partBytes === null ? publishedBytes(files, name) : partBytes)};

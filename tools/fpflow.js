@@ -914,7 +914,7 @@ function drivenPins(commands) {
   return [...pins].filter(pin => /^\d+$/.test(pin)).map(Number).sort((first, second) => first - second);
 }
 const isProbeStep = step => PROBE_STEPS.includes(step.kind) && Array.isArray(step.commands) && step.commands.length > 0;
-// While the board is written the page's one busy state refuses what would start a second serial action.
+// While a run prepares or writes the board the page's one busy state refuses what would start a second serial action.
 function busyNow(environment) { return !!(environment.busy && environment.busy()); }
 function identifyButton(environment, tx) {
   const busy = busyNow(environment);
@@ -1168,7 +1168,9 @@ async function romFlash(flasher, choose) {
     const flash = measuredFlash(chip, await loader.readFlashId(), loader.chip.getFlashCap ? await loader.chip.getFlashCap(loader) : null);
     const psram = await measuredPsram(loader, chip), picked = Object.assign({chip, flash, psram}, choose(chip, flash, psram));
     if (!picked.build) return picked;
+    flasher.busy('downloading');
     let fileArray = await downloadParts(flasher, picked.build.parts);
+    flasher.busy('preparing');
     fileArray.push(...(picked.extra || []));
     if (picked.update) {
       const verdict = updateWrites(fileArray, picked.build.table, flasher.say);
@@ -1177,6 +1179,7 @@ async function romFlash(flasher, choose) {
     }
     picked.settings = settingsFate(fileArray, !!flasher.erase, picked.build.nvs);
     if (!(await ownerConfirmed(flasher, picked))) return Object.assign(picked, {build: null, declined: true});
+    flasher.busy('writing');   // from here the board is erased and written
     const progress = writeProgress(fileArray.map(file => file.data.length), flasher.say, flasher.now);
     const show = () => { const {percent, text} = progress.view(); flasher.progress(percent, text); };
     const stopTicking = flasher.every(show, 1000);
