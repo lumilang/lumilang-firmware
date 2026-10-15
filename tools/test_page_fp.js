@@ -477,20 +477,83 @@ scenario('the loop: a confirm step installs the service’s line; reverted on th
   const last = asked(P).slice(-1)[0] || {};
   check(JSON.stringify(last.attempts) === JSON.stringify([{line: edited, verdict: 'reverted', reason: 'timeout'}]), 'reverted, posted with the line it tested: ' + JSON.stringify(last.attempts));
   const box = P.$('fpBox').innerHTML;
-  check(shows(P, 'nm-epd-420') && box.includes('no longer on the board') && inBox(P, 'fpRun') && inBox(P, 'fpUse') && probeSaid(P).length === 0,
-        'the next one’s lamp step needs the probe, which is said; nothing is sent to a panel: ' + box.slice(0, 260));
+  check(shows(P, 'nm-epd-420') && box.includes('no longer on the board') && inBox(P, 'fpRun') && !inBox(P, 'fpUse') && probeSaid(P).length === 0,
+        'the next one’s lamp step needs the probe, which is said; no install, nothing is sent to a panel: ' + box.slice(0, 260));
 });
 
 // @req WEB-34
-scenario('the loop: a candidate the probe could not test says so with the reason, and can still be installed with its line', async function loop3untested() {
-  const why = 'no map to draw white through: an undriven IPS panel stays black whatever its lamp does';
-  const page = await detected({identify: true, svc: fpSession.service({candidates: [THREE[2]],
-    steps: [{kind: 'untested', board: 'esp32-4848s040c', line: 'id=esp32-4848s040c ctrl=ST7701 bus=rgb bl_low=0', why}]})});
+// DEC-130: the detect path installs nothing before the probe passed. Every card the loop shows is checked for its buttons.
+const WAYS_ON = ['fpNo', 'fpPicker', 'fpRun', 'fpStop'];
+const buttonsOf = page => [...page.$('fpBox').innerHTML.matchAll(new RegExp('<button[^>]*id="(\\w+)"[^>]*>([^<]*)', 'g'))].map(found => ({id: found[1], label: found[2]}));
+function cardOffers(page, expectInstall, ways, what) {
+  const buttons = buttonsOf(page), ids = buttons.map(button => button.id);
+  const allowed = expectInstall ? ['fpUse', ...ways] : ways;
+  check(ways.every(id => ids.includes(id)), what + ': the ways on are offered: ' + ids);
+  check(ids.includes('fpUse') === expectInstall, what + (expectInstall ? ': the install is offered' : ': no install control') + ': ' + ids);
+  check(ids.every(id => id === 'fpUse' || id.startsWith('fpImp') || allowed.includes(id)), what + ': no other control: ' + ids);
+  check(!buttons.some(button => new RegExp('untested|unverified|anyway|ungetestet', 'i').test(button.id + ' ' + button.label)), what + ': no untested install action: ' + JSON.stringify(buttons));
+}
+const NOT_PASSED = 'no map to draw white through: an undriven IPS panel stays black whatever its lamp does';
+const UNTESTED = {kind: 'untested', board: 'esp32-4848s040c', line: 'id=esp32-4848s040c ctrl=ST7701 bus=rgb bl_low=0', why: NOT_PASSED};
+
+scenario('the loop: a passed probe (the confirm step) offers the install, and only that and the ways on', async function passed() {
+  const page = await detected({identify: true, svc: fpSession.service({candidates: [THREE[2]]})});
+  cardOffers(page, true, WAYS_ON, 'confirm step');
+});
+
+scenario('the loop: a lamp test nobody answered ends untested; no install is offered, the card says why and offers the ways on', async function notPassedLamp() {
+  const page = await detected({identify: true, steps: probeSteps(), svc: fpSession.service({candidates: [THREE[2]], steps: [Object.assign({}, LAMP), UNTESTED]})});
+  check(inBox(page, 'fpAnswer0'), 'the lamp question waits');
+  await page.clock.advance(50001);
+  cardOffers(page, false, WAYS_ON, 'lamp test unanswered');
   const box = page.$('fpBox').innerHTML;
-  check(inBox(page, 'fpUntested') && box.includes('Install it untested: ' + why) && box.includes('>Install it untested<') && inBox(page, 'fpNo'),
-        'the reason the probe could not test it, and the install, said as untested: ' + box.slice(0, 400));
-  await installJudged(page, {state: 'kept', input: 'touch'});
-  check(page.sim.sent.some(line => line.startsWith('setup ') && line.includes('bl_low=0')), 'the step’s line went to the panel: ' + page.sim.sent.filter(line => line.startsWith('setup ')).join(' | '));
+  check(inBox(page, 'fpNotPassed') && box.includes('Not installed: the probe did not pass this candidate') && box.includes(NOT_PASSED), 'and says why: ' + box.slice(0, 300));
+  check(!page.sim.sent.some(line => line.startsWith('setup ')), 'nothing was sent to a panel');
+});
+
+scenario('the loop: no install without a passed probe in any other state, whatever the service says', async function notPassedStates() {
+  const states = [
+    ['an untested step', {candidates: [THREE[2]], steps: [UNTESTED]}, {}],
+    ['an answer with no step', {candidates: [THREE[2]], steps: [null]}, {}],
+  ];
+  for (const [what, service, options] of states) {
+    const base = fpSession.service(service);
+    const withoutStep = async (url, init) => {
+      const reply = await base(url, init);
+      return url.endsWith(CANDIDATES) && what === 'an answer with no step' ? Object.assign({}, reply, {body: Object.assign({}, reply.body, {step: undefined})}) : reply;
+    };
+    const page = await detected(Object.assign({identify: true, svc: withoutStep}, options));
+    cardOffers(page, false, WAYS_ON, what);
+  }
+});
+
+scenario('the loop: a record with a section the probe never gave is not a passed probe', async function notPassedRecord() {
+  const page = await detected({identify: true, fp: Object.assign({}, BOARD, {i2c: undefined}), svc: fpSession.service({candidates: [THREE[2]]}), wait: 60000});
+  check(page.sim.sent.includes('fingerprint i2c') && !page.$('fpBox').innerHTML.includes('Reading'), 'the probe did not answer the last section: ' + page.$('fpBox').innerHTML.slice(0, 120));
+  cardOffers(page, false, WAYS_ON, 'incomplete record');
+});
+
+scenario('the loop: a board that never said hello and a service that refuses show no install', async function notPassedGateAndService() {
+  const silent = loadPage({probe: {mode: 'silent'}, env: {DF_SETUP_API: API}, service: fpSession.service({candidates: THREE})});
+  await silent.ready;
+  await silent.clock.advance(60);
+  silent.click('fpIdentify');
+  await silent.clock.advance(2000);
+  await silent.attach();
+  await silent.clock.advance(30000);
+  check(!buttonsOf(silent).some(button => button.id === 'fpUse') && !asked(silent).length, 'no hello and no record: no install control, nothing asked: ' + silent.$('fpBox').innerHTML.slice(0, 160));
+  for (const status of [503, 429, 403]) {
+    const base = fpSession.service({candidates: THREE});
+    const refusing = await detected({identify: true, svc: async (url, init) => (url.endsWith(CANDIDATES) ? {status, body: {code: 'setup-rate-limited'}} : base(url, init))});
+    cardOffers(refusing, false, ['fpAgain', 'fpPicker', 'fpRun', 'fpStop'], 'API answering ' + status);
+  }
+});
+
+scenario('no card the loop builds carries an untested or unverified install action', async function noUntestedAction() {
+  const source = fs.readFileSync(path.join(__dirname, 'fpflow.js'), 'utf8');
+  const keys = JSON.parse(fs.readFileSync(path.join(__dirname, 'i18n', 'fingerprint.en.json'), 'utf8'));
+  check(!/loop\.(install\.untested|anyway)|id="fpUntested"/.test(source), 'the page script has no untested install button');
+  check(!Object.keys(keys).some(key => /^loop\.(install\.untested|anyway)$/.test(key)), 'and no string for one');
 });
 
 scenario('a first install reverted on the glass reports its failure with the board tried and how it was chosen, never a null how', async function loop3b() {

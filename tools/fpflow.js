@@ -303,7 +303,7 @@ function makeFingerprint(env) {
     const lr = B().loadLibrary(env.lib);
     F.lib = lr.library || {version: null, boards: {}, catalogue: {}};
     if (!lr.ok) env.log('[board library refused: ' + lr.errors.slice(0, 3).join(', ') + ']');
-    Object.assign(F, {active: true, raw: null, tried: []});
+    Object.assign(F, {active: true, raw: null, tried: [], sectionMissing: false});
     F.t.detect0 = now();
     $('fpBox').hidden = false;
     askHello();
@@ -324,6 +324,7 @@ function makeFingerprint(env) {
     if (!F.active) return;
     env.log('[no fingerprint ' + section + ' from the board]');
     if (!F.raw) { unsupported(); return; }
+    F.sectionMissing = true;
     F.want = null;
     collected();
   }
@@ -429,17 +430,19 @@ function makeFingerprint(env) {
     return '<strong>' + tx('loop.candidate', {name: nameOf(candidate.board)}) + '</strong><p>' + esc(candidate.why) + '</p>' + replyNotes(reply, nameOf, tx);
   }
 
+  // The one definition of a passed probe (DEC-130): whole record taken, hello answered, and the API's `confirm` step; anything else gets no install.
+  const probePassed = (candidate, step) => !!(F.session && F.hello && F.raw && !F.sectionMissing && candidate && step.kind === 'confirm' && (step.line || candidate.line));
+
   function renderCandidate(reply) {
-    const candidate = (reply.candidates || [])[0], step = reply.step || {kind: 'confirm', line: candidate && candidate.line, why: ''}, probeStep = isProbeStep(step);
+    const candidate = (reply.candidates || [])[0], step = reply.step || {kind: 'unconfirmed', why: ''}, probeStep = isProbeStep(step), passed = probePassed(candidate, step);
     loop.reply = reply;
     loop.current = candidate ? opened(loop, candidate) : null;   // a probe step can come before any candidate: its lines are what the service ranks by
     if (probeStep && !loop.probeGone && F.hello && F.hello.fwk === 'probe') { runStep(step); return; }
     if (!candidate || NOT_FOUND.includes(step.kind)) { env.waiting(false); $('fpBox').innerHTML = notFoundHtml(reply, step, nameOf, tx, esc) + more(); wireMore(); return; }
     env.waiting(true);   // the silent stop: the person decides now, and the page says so
-    $('fpBox').innerHTML = '<div id="fpLoop" class="notice" data-board="' + esc(candidate.board) + '">' + heading(candidate, reply) + offerHtml(probeStep, step, tx, esc) + '</div>' + more();
+    $('fpBox').innerHTML = '<div id="fpLoop" class="notice" data-board="' + esc(candidate.board) + '">' + heading(candidate, reply) + offerHtml(passed, probeStep, step, tx, esc) + '</div>' + more();
     wireMore();
-    const line = ['confirm', 'untested'].includes(step.kind) && step.line ? String(step.line) : candidate.line;
-    $('fpUse').onclick = () => { loop.installed = {line}; use(candidate.board, 'accepted', line); };
+    if (passed) $('fpUse').onclick = () => { const line = String(step.line || candidate.line); loop.installed = {line}; use(candidate.board, 'accepted', line); };
     $('fpNo').onclick = () => { attempt('cancelled', 'user', [], candidate.line); nextCandidate(); };
   }
 
@@ -893,13 +896,12 @@ function notFoundHtml(reply, step, nameOf, tx, escapeHtml) {
   return '<div id="fpNotFound" class="notice"><p><strong>' + tx('loop.notfound') + '</strong></p>' +
     (step.why ? '<p class="hint">' + escapeHtml(step.why) + '</p>' : '') + replyNotes(reply, nameOf, tx) + '</div>';
 }
-// The install, or with a probe step the probe is no longer there for, the install anyway; one the probe could not test says why.
-function offerHtml(probeStep, step, tx, escapeHtml) {
-  const untested = !probeStep && step.kind === 'untested';
-  const hint = probeStep ? tx('loop.needs.probe') : untested ? tx('loop.untested', {why: step.why || ''}) : escapeHtml(step.why || '');
-  return '<p class="hint"' + (untested ? ' id="fpUntested"' : '') + '>' + hint + '</p><p><button class="btn" id="fpUse">' +
-    tx(probeStep ? 'loop.anyway' : untested ? 'loop.install.untested' : 'loop.install') + '</button> <button class="btn ghost" id="fpNo">' +
-    tx('loop.no') + '</button></p>';
+// The install only for a passed probe; else the reason, and the card's ways on (run the probe again, next, list, stop) stay.
+function offerHtml(passed, probeStep, step, tx, escapeHtml) {
+  const hint = passed ? escapeHtml(step.why || '') : probeStep ? tx('loop.needs.probe') : tx('loop.notpassed', {why: step.why || ''});
+  return '<p class="hint"' + (passed ? '' : ' id="fpNotPassed"') + '>' + hint + '</p><p>' +
+    (passed ? '<button class="btn" id="fpUse">' + tx('loop.install') + '</button> ' : '') +
+    '<button class="btn ghost" id="fpNo">' + tx('loop.no') + '</button></p>';
 }
 // The service unknown, unreachable, or refused by the browser; once checked, a way to check again.
 function serviceDownHtml(api, state, tx) {

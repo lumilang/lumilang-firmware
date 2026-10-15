@@ -184,9 +184,9 @@ async function pumpUntil(P, test, ms) {
 const box = P => P.$('fpBox').innerHTML;
 const inBox = (P, id) => box(P).includes('id="' + id + '"');
 // The loop waits on the person: a question, an install, or nothing left to offer.
-const waiting = P => !pending.size && (inBox(P, 'fpAnswer0') || inBox(P, 'fpUse') || inBox(P, 'fpAgain') || inBox(P, 'fpNotFound'));
+const waiting = page => !pending.size && ['fpAnswer0', 'fpUse', 'fpNotPassed', 'fpAgain', 'fpNotFound'].some(id => inBox(page, id));
 // The card the loop waits on.
-const cardOf = page => (inBox(page, 'fpAnswer0') ? 'question' : inBox(page, 'fpNotFound') ? 'notfound' : inBox(page, 'fpUntested') ? 'untested'
+const cardOf = page => (inBox(page, 'fpAnswer0') ? 'question' : inBox(page, 'fpNotFound') ? 'notfound' : inBox(page, 'fpNotPassed') ? 'untested'
   : inBox(page, 'fpUse') ? 'install' : 'other');
 
 // Install the offered candidate and let the glass judge it, as the panel would (HW-73).
@@ -230,6 +230,7 @@ async function turnOnce(P, run) {
     await pumpUntil(P, () => !inBox(P, 'fpAnswer0'), 30000);
     return true;
   }
+  if (inBox(P, 'fpNotPassed')) { run.log.push({declined: 'not passed'}); P.click('fpNo'); await settle(P); return true; }   // no install before the probe passed
   if (!inBox(P, 'fpUse')) return false;
   const shown = (new RegExp('id="fpLoop"[^>]*data-board="([^"]+)"').exec(box(P)) || [])[1];
   if (!run.offered.includes(shown)) run.offered.push(shown);
