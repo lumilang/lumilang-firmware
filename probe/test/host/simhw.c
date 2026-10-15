@@ -11,6 +11,7 @@
 #include <string.h>
 
 #include "idf_all.h"
+#include "lcd_trace.h"
 #include "panel_map.h"
 #include "sim.h"
 
@@ -348,6 +349,7 @@ esp_err_t spi_bus_initialize(spi_host_device_t host, const spi_bus_config_t *c,
 {
     HAL_DRIVE();
     (void) host; (void) dma;
+    lcd_trace_spi_bus(c);
     g_lcd.sck = c->sclk_io_num;
     g_lcd.mosi = c->mosi_io_num;
     g_lcd.miso = c->miso_io_num;
@@ -376,6 +378,7 @@ esp_err_t spi_device_transmit(spi_device_handle_t device, spi_transaction_t *tra
 esp_err_t spi_bus_free(spi_host_device_t host)
 {
     (void) host;
+    lcd_trace_line("spi_bus_free");
     route(g_lcd.sck, false);
     route(g_lcd.mosi, false);
     g_lcd.sck = g_lcd.mosi = g_lcd.miso = -1;
@@ -617,6 +620,7 @@ esp_err_t esp_lcd_new_panel_io_spi(esp_lcd_spi_bus_handle_t bus,
 {
     HAL_DRIVE();
     (void) bus;
+    lcd_trace_io_spi(c);
     g_lcd.bus = BUS_SPI;
     g_lcd.dc = c->dc_gpio_num;
     route(c->dc_gpio_num, true);
@@ -628,6 +632,7 @@ esp_err_t esp_lcd_new_i80_bus(const esp_lcd_i80_bus_config_t *c,
                               esp_lcd_i80_bus_handle_t *out)
 {
     HAL_DRIVE();
+    lcd_trace_i80_bus(c);
     g_lcd.bus = BUS_I80;
     g_lcd.wr = c->wr_gpio_num;
     g_lcd.dc = c->dc_gpio_num;
@@ -647,6 +652,7 @@ esp_err_t esp_lcd_new_i80_bus(const esp_lcd_i80_bus_config_t *c,
 esp_err_t esp_lcd_del_i80_bus(esp_lcd_i80_bus_handle_t b)
 {
     (void) b;
+    lcd_trace_line("i80_bus_del");
     route(g_lcd.wr, false);
     route(g_lcd.dc, false);
     for (int i = 0; i < g_lcd.bus_width; i++) {
@@ -663,6 +669,7 @@ esp_err_t esp_lcd_new_panel_io_i80(esp_lcd_i80_bus_handle_t bus,
 {
     HAL_DRIVE();
     (void) bus;
+    lcd_trace_io_i80(c);
     g_lcd.swap_bytes = c->flags.swap_color_bytes;
     g_lcd.pclk_neg = c->flags.pclk_active_neg;
     g_lcd.dc_cmd_level = (int) c->dc_levels.dc_cmd_level;
@@ -684,6 +691,7 @@ esp_err_t esp_lcd_new_panel_io_i2c(i2c_master_bus_handle_t bus,
 esp_err_t esp_lcd_panel_io_del(esp_lcd_panel_io_handle_t io)
 {
     if (io && !io->touch) {
+        lcd_trace_line("io_del");
         route(g_lcd.cs, false);
         route(g_lcd.dc, false);
         g_lcd.cs = g_lcd.dc = -1;
@@ -695,14 +703,21 @@ esp_err_t esp_lcd_panel_io_del(esp_lcd_panel_io_handle_t io)
     return ESP_OK;
 }
 
-static esp_err_t new_panel(int drv, const esp_lcd_panel_dev_config_t *c,
+static const char *driver_trace_name(int driver)
+{
+    static const char *const NAMES[] = {"none", "ili9341", "ili9488", "ili9488_ips", "st7789", "st7796", "gc9a01"};
+    return NAMES[driver];
+}
+
+static esp_err_t new_panel(int driver, const esp_lcd_panel_dev_config_t *config, int buffer,
                            esp_lcd_panel_handle_t *out)
 {
+    lcd_trace_panel_new(driver_trace_name(driver), config, -1, buffer);
     g_lcd.exists = true;
-    g_lcd.driver = drv;
-    g_lcd.rst = c->reset_gpio_num;
-    g_lcd.bgr = c->rgb_ele_order == LCD_RGB_ELEMENT_ORDER_BGR;
-    route(c->reset_gpio_num, true);
+    g_lcd.driver = driver;
+    g_lcd.rst = config->reset_gpio_num;
+    g_lcd.bgr = config->rgb_ele_order == LCD_RGB_ELEMENT_ORDER_BGR;
+    route(config->reset_gpio_num, true);
     *out = &s_panel_obj;
     return ESP_OK;
 }
@@ -710,33 +725,34 @@ static esp_err_t new_panel(int drv, const esp_lcd_panel_dev_config_t *c,
 esp_err_t esp_lcd_new_panel_ili9341(esp_lcd_panel_io_handle_t io,
                                     const esp_lcd_panel_dev_config_t *c,
                                     esp_lcd_panel_handle_t *out)
-{ (void) io; return new_panel(DRV_9341, c, out); }
+{ (void) io; return new_panel(DRV_9341, c, -1, out); }
 esp_err_t esp_lcd_new_panel_st7789(esp_lcd_panel_io_handle_t io,
                                    const esp_lcd_panel_dev_config_t *c,
                                    esp_lcd_panel_handle_t *out)
-{ (void) io; return new_panel(DRV_7789, c, out); }
+{ (void) io; return new_panel(DRV_7789, c, -1, out); }
 esp_err_t esp_lcd_new_panel_st7796(esp_lcd_panel_io_handle_t io,
                                    const esp_lcd_panel_dev_config_t *c,
                                    esp_lcd_panel_handle_t *out)
-{ (void) io; return new_panel(DRV_7796, c, out); }
+{ (void) io; return new_panel(DRV_7796, c, -1, out); }
 esp_err_t esp_lcd_new_panel_gc9a01(esp_lcd_panel_io_handle_t io,
                                    const esp_lcd_panel_dev_config_t *c,
                                    esp_lcd_panel_handle_t *out)
-{ (void) io; return new_panel(DRV_9A01, c, out); }
+{ (void) io; return new_panel(DRV_9A01, c, -1, out); }
 esp_err_t esp_lcd_new_panel_ili9488(esp_lcd_panel_io_handle_t io,
                                     const esp_lcd_panel_dev_config_t *c,
                                     size_t buffer_size, esp_lcd_panel_handle_t *out)
-{ (void) io; (void) buffer_size; return new_panel(DRV_9488, c, out); }
+{ (void) io; return new_panel(DRV_9488, c, (buffer_size != 0), out); }
 esp_err_t esp_lcd_new_panel_ili9488_ips(esp_lcd_panel_io_handle_t io,
                                         const esp_lcd_panel_dev_config_t *c,
                                         size_t buffer_size,
                                         esp_lcd_panel_handle_t *out)
-{ (void) io; (void) buffer_size; return new_panel(DRV_9488IPS, c, out); }
+{ (void) io; return new_panel(DRV_9488IPS, c, (buffer_size != 0), out); }
 
 esp_err_t esp_lcd_new_rgb_panel(const esp_lcd_rgb_panel_config_t *c,
                                 esp_lcd_panel_handle_t *out)
 {
     HAL_DRIVE();
+    lcd_trace_rgb(c);
     g_lcd.bus = BUS_RGB;
     g_lcd.exists = true;
     g_lcd.de = c->de_gpio_num;
@@ -776,12 +792,22 @@ esp_err_t esp_lcd_new_rgb_panel(const esp_lcd_rgb_panel_config_t *c,
     return ESP_OK;
 }
 
-esp_err_t esp_lcd_panel_reset(esp_lcd_panel_handle_t panel) { (void) panel; HAL_DRIVE(); return ESP_OK; }
+esp_err_t esp_lcd_panel_reset(esp_lcd_panel_handle_t panel)
+{
+    (void) panel;
+    HAL_DRIVE();
+    lcd_trace_line("panel_reset");
+    return ESP_OK;
+}
 
 esp_err_t esp_lcd_panel_init(esp_lcd_panel_handle_t p)
 {
     HAL_DRIVE();
     (void) p;
+    lcd_trace_line("panel_init");
+    if (g_lcd.bus != BUS_RGB) {
+        lcd_trace_panel_init(driver_trace_name(g_lcd.driver), g_lcd.bgr);
+    }
     if (g_lcd.bus != BUS_RGB && !g_lcd.fb) {
         /* The controller's own frame memory, addressed in its native order:
          * sized generously so any window the probe opens lands somewhere. */
@@ -797,6 +823,7 @@ esp_err_t esp_lcd_panel_init(esp_lcd_panel_handle_t p)
 esp_err_t esp_lcd_panel_del(esp_lcd_panel_handle_t p)
 {
     (void) p;
+    lcd_trace_line("panel_del");
     if (g_lcd.bus == BUS_RGB) {
         route(g_lcd.de, false);
         route(g_lcd.vsync, false);
@@ -818,6 +845,7 @@ esp_err_t esp_lcd_panel_draw_bitmap(esp_lcd_panel_handle_t p, int x0, int y0,
 {
     HAL_DRIVE();
     (void) p;
+    lcd_trace_draw(x0, y0, x1, y1);
     const uint16_t *px = data;
     int w = x1 - x0;
     for (int y = y0; y < y1; y++) {
@@ -836,15 +864,15 @@ esp_err_t esp_lcd_panel_draw_bitmap(esp_lcd_panel_handle_t p, int x0, int y0,
 }
 
 esp_err_t esp_lcd_panel_swap_xy(esp_lcd_panel_handle_t p, bool swap)
-{ (void) p; g_lcd.swap_xy = swap; world_lcd_changed(); return ESP_OK; }
+{ (void) p; lcd_trace_line("panel_swap_xy %d", swap); g_lcd.swap_xy = swap; world_lcd_changed(); return ESP_OK; }
 esp_err_t esp_lcd_panel_mirror(esp_lcd_panel_handle_t p, bool mx, bool my)
-{ (void) p; g_lcd.mirror_x = mx; g_lcd.mirror_y = my; world_lcd_changed(); return ESP_OK; }
+{ (void) p; lcd_trace_line("panel_mirror %d %d", mx, my); g_lcd.mirror_x = mx; g_lcd.mirror_y = my; world_lcd_changed(); return ESP_OK; }
 esp_err_t esp_lcd_panel_set_gap(esp_lcd_panel_handle_t p, int x, int y)
-{ (void) p; g_lcd.gap_x = x; g_lcd.gap_y = y; world_lcd_changed(); return ESP_OK; }
+{ (void) p; lcd_trace_line("panel_gap %d %d", x, y); g_lcd.gap_x = x; g_lcd.gap_y = y; world_lcd_changed(); return ESP_OK; }
 esp_err_t esp_lcd_panel_invert_color(esp_lcd_panel_handle_t p, bool on)
-{ (void) p; g_lcd.invert = on; world_lcd_changed(); return ESP_OK; }
+{ (void) p; lcd_trace_line("panel_invert %d", on); g_lcd.invert = on; world_lcd_changed(); return ESP_OK; }
 esp_err_t esp_lcd_panel_disp_on_off(esp_lcd_panel_handle_t p, bool on)
-{ (void) p; g_lcd.disp_on = on; world_lcd_changed(); return ESP_OK; }
+{ (void) p; lcd_trace_line("panel_disp_on %d", on); g_lcd.disp_on = on; world_lcd_changed(); return ESP_OK; }
 
 /* ---- touch: taps land where the operator puts a finger ------------------- */
 

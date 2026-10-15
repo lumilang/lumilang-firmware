@@ -1,0 +1,144 @@
+== dis03024h spi
+spi_bus sclk=14 mosi=13 miso=-1
+io_spi cs=15 dc=2 pclk_hz=40000000 queue=10 mode=0 cmd_bits=8 param_bits=8 quad=0 done=0
+panel_new driver=ili9341 reset=-1 bgr=1 bits=16 quad=-1 buffer=-1
+panel_reset
+panel_init
+tx_param 0x11
+tx_param 0xCF 00 C1 30
+tx_param 0xC0 23
+tx_param 0x36 08
+panel_disp_on 1
+== wt32_sc01 spi
+spi_bus sclk=14 mosi=13 miso=-1
+io_spi cs=15 dc=21 pclk_hz=40000000 queue=10 mode=0 cmd_bits=8 param_bits=8 quad=0 done=0
+panel_new driver=st7796 reset=22 bgr=0 bits=16 quad=-1 buffer=-1
+panel_reset
+panel_init
+tx_param 0x11
+tx_param 0xF0 C3
+tx_param 0xB4 01
+tx_param 0x36 00
+panel_disp_on 1
+== esp32-2424s012 spi
+spi_bus sclk=6 mosi=7 miso=-1
+io_spi cs=10 dc=2 pclk_hz=40000000 queue=10 mode=0 cmd_bits=8 param_bits=8 quad=0 done=0
+panel_new driver=gc9a01 reset=-1 bgr=1 bits=16 quad=-1 buffer=-1
+panel_reset
+panel_init
+tx_param 0x11
+tx_param 0xEF
+tx_param 0xEB 14
+tx_param 0x36 08
+panel_invert 1
+panel_disp_on 1
+== m5dial spi
+spi_bus sclk=6 mosi=5 miso=-1
+io_spi cs=7 dc=4 pclk_hz=40000000 queue=10 mode=0 cmd_bits=8 param_bits=8 quad=0 done=0
+panel_new driver=gc9a01 reset=8 bgr=0 bits=16 quad=-1 buffer=-1
+panel_reset
+panel_init
+tx_param 0x11
+tx_param 0xEF
+tx_param 0xEB 14
+tx_param 0x36 00
+panel_disp_on 1
+== st7789_class spi
+spi_bus sclk=12 mosi=11 miso=-1
+io_spi cs=10 dc=21 pclk_hz=40000000 queue=10 mode=0 cmd_bits=8 param_bits=8 quad=0 done=0
+panel_new driver=st7789 reset=14 bgr=0 bits=16 quad=-1 buffer=-1
+panel_reset
+panel_init
+tx_param 0x11
+tx_param 0xB2 0C 0C 00 33
+tx_param 0xB7 35
+tx_param 0x36 00
+panel_gap 34 0
+panel_invert 1
+panel_disp_on 1
+== st7735_class spi
+spi_bus sclk=5 mosi=3 miso=-1
+io_spi cs=4 dc=2 pclk_hz=40000000 queue=10 mode=0 cmd_bits=8 param_bits=8 quad=0 done=0
+panel_new driver=st7735 reset=1 bgr=1 bits=16 quad=-1 buffer=-1
+panel_reset
+panel_init
+tx_param 0x11
+tx_param 0xB1 01 2C 2D
+tx_param 0xC0 A2 02 84
+tx_param 0x36 08
+panel_gap 26 1
+panel_invert 1
+panel_mirror 0 0
+panel_disp_on 1
+== unnamed_spi spi
+fallthrough: driven with the ILI9341 init
+spi_bus sclk=12 mosi=11 miso=-1
+io_spi cs=10 dc=21 pclk_hz=40000000 queue=10 mode=0 cmd_bits=8 param_bits=8 quad=0 done=0
+panel_new driver=ili9341 reset=14 bgr=0 bits=16 quad=-1 buffer=-1
+panel_reset
+panel_init
+tx_param 0x11
+tx_param 0xCF 00 C1 30
+tx_param 0xC0 23
+tx_param 0x36 00
+panel_disp_on 1
+== dlc35010r i80
+i80_bus wr=18 dc=45 width=16 data=47,21,14,13,12,11,10,9,3,8,16,15,7,6,5,4
+io_i80 cs=-1 pclk_hz=20000000 queue=10 cmd_bits=8 param_bits=8 dc_cmd_level=0 dc_data_level=1 swap_bytes=0 pclk_neg=0 done=0
+panel_new driver=ili9488 reset=-1 bgr=1 bits=16 quad=-1 buffer=1
+panel_reset
+panel_init
+tx_param 0x11
+tx_param 0xE0 00 03 09 08
+tx_param 0xC0 17 15
+tx_param 0x36 08
+panel_disp_on 1
+== dlc35010r_swapped i80
+i80_bus wr=18 dc=45 width=16 data=47,21,14,13,12,11,10,9,3,8,16,15,7,6,5,4
+io_i80 cs=-1 pclk_hz=20000000 queue=10 cmd_bits=8 param_bits=8 dc_cmd_level=0 dc_data_level=1 swap_bytes=0 pclk_neg=0 done=0
+panel_new driver=ili9488 reset=-1 bgr=1 bits=16 quad=-1 buffer=1
+panel_reset
+panel_init
+tx_param 0x11
+tx_param 0xE0 00 03 09 08
+tx_param 0xC0 17 15
+tx_param 0x36 08
+panel_disp_on 1
+== dis08070h rgb
+rgb_panel pclk_hz=15000000 res=800x480 hsync=48,40,40 vsync=31,13,1 idle_low=1,1 de_idle_high=0 pclk_neg=1 fbs=2 bounce_px=3200 fb_in_psram=1
+rgb_pins hsync=39 vsync=40 de=41 pclk=0 data=15,7,6,5,4,9,46,3,8,16,1,14,21,47,48,45
+rgb_vsync_callback 1
+panel_reset
+panel_init
+== nm-epd-420 spi
+epd: no board_io driver; the byte stream is panel/test/test_epd_frame.c
+== jc3248w535 qspi
+spi_bus sclk=47 quad=21,48,40,39
+io_spi cs=45 dc=-1 pclk_hz=40000000 queue=10 mode=3 cmd_bits=32 param_bits=8 quad=1 done=0
+panel_new driver=axs15231b reset=-1 bgr=0 bits=16 quad=1 buffer=-1
+panel_reset
+panel_init
+tx_param 0x11
+tx_param 0xBB 5A
+tx_param 0x36 00
+panel_disp_on 1
+== sh8601_class qspi
+spi_bus sclk=11 quad=4,5,6,7
+io_spi cs=12 dc=-1 pclk_hz=40000000 queue=10 mode=0 cmd_bits=32 param_bits=8 quad=1 done=0
+panel_new driver=sh8601 reset=-1 bgr=0 bits=16 quad=1 buffer=-1
+panel_reset
+panel_init
+tx_param 0x11
+tx_param 0xFE 20
+tx_param 0x36 00
+panel_disp_on 1
+== co5300_class qspi
+spi_bus sclk=12 quad=11,13,14,15
+io_spi cs=10 dc=-1 pclk_hz=40000000 queue=10 mode=0 cmd_bits=32 param_bits=8 quad=1 done=0
+panel_new driver=co5300 reset=17 bgr=0 bits=16 quad=1 buffer=-1
+panel_reset
+panel_init
+tx_param 0x11
+tx_param 0xFE 00
+tx_param 0x36 00
+panel_disp_on 1

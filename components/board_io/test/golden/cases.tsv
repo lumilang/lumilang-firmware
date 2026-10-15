@@ -1,0 +1,16 @@
+# id	controller	bus	width	height	sig	data	flags	source
+# sig is the panel's order: spi sck,mosi,miso,cs,dc,rst,backlight,busy; i80 wr,rd,dc,cs,rst,backlight; rgb de,vsync,hsync,pclk,backlight; qspi sck,d0..d3,cs,rst
+dis03024h	ILI9341V	spi	240	320	14,13,-1,15,2,-1,27,-1	-	bgr	boards/dis03024h.yml
+wt32_sc01	ST7796	spi	320	480	14,13,-1,15,21,22,23,-1	-	-	boards/reference tft_espi_setup201_wt32_sc01 (not owned)
+esp32-2424s012	GC9A01	spi	240	240	6,7,-1,10,2,-1,3,-1	-	bgr,invert	boards/esp32-2424s012.yml (round)
+m5dial	GC9A01	spi	240	240	6,5,-1,7,4,8,9,-1	-	-	boards/m5dial.yml (round, with a reset pin)
+st7789_class	ST7789	spi	172	320	12,11,-1,10,21,14,-1,-1	-	invert,gap=34:0	class: reference atd147_s3 pins; invert and gap are typical of the 1.47 in glass, not a board's
+st7735_class	ST7735	spi	80	160	5,3,-1,4,2,1,38,-1	-	bgr,invert,gap=26:1	class: reference tft_espi_setup209_lilygo_t_dongle_s3
+unnamed_spi	unknown	spi	240	240	12,11,-1,10,21,14,-1,-1	-	-	class: a map naming no controller (probe guesses ST7789, panel falls through to ILI9341)
+dlc35010r	ILI9488	i80	480	320	18,48,45,-1,-1,46,-1,-1	47,21,14,13,12,11,10,9,3,8,16,15,7,6,5,4	bgr	boards/dlc35010r.yml
+dlc35010r_swapped	ILI9488	i80	480	320	18,48,45,-1,-1,46,-1,-1	47,21,14,13,12,11,10,9,3,8,16,15,7,6,5,4	bgr,swap_bytes	the same board with the probe's byte-swap option set, which the panel has no field for
+dis08070h	EK9716BD3	rgb	800	480	41,40,39,0,2,-1,-1,-1	15,7,6,5,4,9,46,3,8,16,1,14,21,47,48,45	pclk=15000000,hsync=48:40:40,vsync=31:13:1,hsync_low,vsync_low,pclk_neg,bounce=4,restart	boards/dis08070h.yml (config struct only)
+nm-epd-420	SSD1683	spi	400	300	2,1,-1,46,4,5,-1,6	-	-	boards/nm-epd-420.yml; the panel's byte stream is panel/test/test_epd_frame.c, the probe has no driver
+jc3248w535	AXS15231B	qspi	320	480	47,21,48,40,39,45,-1,-1	-	-	class: reference jc3248w535 (config only; the probe opens no QSPI bus)
+sh8601_class	SH8601	qspi	368	448	11,4,5,6,7,12,-1,-1	-	-	class: reference waveshare_esp32_s3_touch_amoled_1_8 (config only)
+co5300_class	CO5300	qspi	280	456	12,11,13,14,15,10,17,-1	-	-	class: reference lilygo_t_display_s3_amoled_1_64 (config only)

@@ -1,0 +1,163 @@
+== dis03024h spi
+spi_bus sclk=14 mosi=13 miso=-1
+io_spi cs=15 dc=2 pclk_hz=10000000 queue=4 mode=0 cmd_bits=8 param_bits=8 quad=0 done=1
+panel_new driver=ili9341 reset=-1 bgr=1 bits=16 quad=-1 buffer=-1
+panel_reset
+panel_init
+tx_param 0x11
+tx_param 0xCF 00 C1 30
+tx_param 0xC0 23
+tx_param 0x36 08
+panel_swap_xy 0
+panel_mirror 0 0
+panel_disp_on 1
+panel_invert 0
+draw_bitmap first=0,0,240,20 count=16
+panel_del
+io_del
+spi_bus_free
+== wt32_sc01 spi
+spi_bus sclk=14 mosi=13 miso=-1
+io_spi cs=15 dc=21 pclk_hz=10000000 queue=4 mode=0 cmd_bits=8 param_bits=8 quad=0 done=1
+panel_new driver=st7796 reset=22 bgr=0 bits=16 quad=-1 buffer=-1
+panel_reset
+panel_init
+tx_param 0x11
+tx_param 0xF0 C3
+tx_param 0xB4 01
+tx_param 0x36 00
+panel_swap_xy 0
+panel_mirror 0 0
+panel_disp_on 1
+panel_invert 0
+draw_bitmap first=0,0,320,20 count=24
+panel_del
+io_del
+spi_bus_free
+== esp32-2424s012 spi
+spi_bus sclk=6 mosi=7 miso=-1
+io_spi cs=10 dc=2 pclk_hz=10000000 queue=4 mode=0 cmd_bits=8 param_bits=8 quad=0 done=1
+panel_new driver=gc9a01 reset=-1 bgr=1 bits=16 quad=-1 buffer=-1
+panel_reset
+panel_init
+tx_param 0x11
+tx_param 0xEF
+tx_param 0xEB 14
+tx_param 0x36 08
+panel_swap_xy 0
+panel_mirror 0 0
+panel_disp_on 1
+panel_invert 1
+draw_bitmap first=0,0,240,20 count=12
+panel_del
+io_del
+spi_bus_free
+== m5dial spi
+spi_bus sclk=6 mosi=5 miso=-1
+io_spi cs=7 dc=4 pclk_hz=10000000 queue=4 mode=0 cmd_bits=8 param_bits=8 quad=0 done=1
+panel_new driver=gc9a01 reset=8 bgr=0 bits=16 quad=-1 buffer=-1
+panel_reset
+panel_init
+tx_param 0x11
+tx_param 0xEF
+tx_param 0xEB 14
+tx_param 0x36 00
+panel_swap_xy 0
+panel_mirror 0 0
+panel_disp_on 1
+panel_invert 0
+draw_bitmap first=0,0,240,20 count=12
+panel_del
+io_del
+spi_bus_free
+== st7789_class spi
+spi_bus sclk=12 mosi=11 miso=-1
+io_spi cs=10 dc=21 pclk_hz=10000000 queue=4 mode=0 cmd_bits=8 param_bits=8 quad=0 done=1
+panel_new driver=st7789 reset=14 bgr=0 bits=16 quad=-1 buffer=-1
+panel_reset
+panel_init
+tx_param 0x11
+tx_param 0xB2 0C 0C 00 33
+tx_param 0xB7 35
+tx_param 0x36 00
+panel_swap_xy 0
+panel_mirror 0 0
+panel_disp_on 1
+panel_gap 34 0
+panel_invert 1
+draw_bitmap first=0,0,172,20 count=16
+panel_del
+io_del
+spi_bus_free
+== st7735_class spi
+(no esp_lcd call: the probe refuses this map)
+== unnamed_spi spi
+spi_bus sclk=12 mosi=11 miso=-1
+io_spi cs=10 dc=21 pclk_hz=10000000 queue=4 mode=0 cmd_bits=8 param_bits=8 quad=0 done=1
+panel_new driver=st7789 reset=14 bgr=0 bits=16 quad=-1 buffer=-1
+panel_reset
+panel_init
+tx_param 0x11
+tx_param 0xB2 0C 0C 00 33
+tx_param 0xB7 35
+tx_param 0x36 00
+panel_swap_xy 0
+panel_mirror 0 0
+panel_disp_on 1
+panel_invert 0
+draw_bitmap first=0,0,240,20 count=12
+panel_del
+io_del
+spi_bus_free
+== dlc35010r i80
+i80_bus wr=18 dc=45 width=16 data=47,21,14,13,12,11,10,9,3,8,16,15,7,6,5,4
+io_i80 cs=-1 pclk_hz=10000000 queue=4 cmd_bits=8 param_bits=8 dc_cmd_level=0 dc_data_level=1 swap_bytes=0 pclk_neg=0 done=1
+panel_new driver=ili9488 reset=-1 bgr=1 bits=16 quad=-1 buffer=0
+panel_reset
+panel_init
+tx_param 0x11
+tx_param 0xE0 00 03 09 08
+tx_param 0xC0 17 15
+tx_param 0x36 08
+panel_swap_xy 0
+panel_mirror 0 0
+panel_disp_on 1
+panel_invert 0
+draw_bitmap first=0,0,480,20 count=16
+panel_del
+io_del
+i80_bus_del
+== dlc35010r_swapped i80
+i80_bus wr=18 dc=45 width=16 data=47,21,14,13,12,11,10,9,3,8,16,15,7,6,5,4
+io_i80 cs=-1 pclk_hz=10000000 queue=4 cmd_bits=8 param_bits=8 dc_cmd_level=0 dc_data_level=1 swap_bytes=1 pclk_neg=0 done=1
+panel_new driver=ili9488 reset=-1 bgr=1 bits=16 quad=-1 buffer=0
+panel_reset
+panel_init
+tx_param 0x11
+tx_param 0xE0 00 03 09 08
+tx_param 0xC0 17 15
+tx_param 0x36 08
+panel_swap_xy 0
+panel_mirror 0 0
+panel_disp_on 1
+panel_invert 0
+draw_bitmap first=0,0,480,20 count=16
+panel_del
+io_del
+i80_bus_del
+== dis08070h rgb
+rgb_panel pclk_hz=14000000 res=800x480 hsync=4,8,8 vsync=4,8,8 idle_low=0,0 de_idle_high=0 pclk_neg=1 fbs=1 bounce_px=0 fb_in_psram=1
+rgb_pins hsync=39 vsync=40 de=41 pclk=0 data=15,7,6,5,4,9,46,3,8,16,1,14,21,47,48,45
+panel_reset
+panel_init
+panel_invert 0
+draw_bitmap first=0,0,800,20 count=24
+panel_del
+== nm-epd-420 spi
+(no esp_lcd call: the probe refuses this map)
+== jc3248w535 qspi
+(no esp_lcd call: the probe refuses this map)
+== sh8601_class qspi
+(no esp_lcd call: the probe refuses this map)
+== co5300_class qspi
+(no esp_lcd call: the probe refuses this map)

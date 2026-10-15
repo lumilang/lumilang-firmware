@@ -1,6 +1,7 @@
 /* The console harness: the probe's console commands against a simulated board (truths.c).
  *   backtest console TRUTH NEEDLES CMD...   each run's transcript checked for the needles the Makefile names
  *   backtest golden TRUTH                   the console the page's hello and fingerprint sections draw (HW-34)
+ *   backtest lcdtrace TRUTH CMD...          the esp_lcd calls those commands made, as text (HW-97)
  *   backtest serve TRUTH                    one console line per stdin line, each record on stdout as printed (WEB-34)
  * @req HW-79 @req HW-34 @req WEB-34 */
 #define _GNU_SOURCE
@@ -10,6 +11,7 @@
 #include <stdlib.h>
 #include <string.h>
 
+#include "lcd_trace.h"
 #include "panel_map.h"
 #include "probe.h"
 #include "sim.h"
@@ -141,12 +143,25 @@ static int golden(void)
     return op_log.tx_truncated;
 }
 
-typedef enum { RUN_USAGE, RUN_CONSOLE, RUN_GOLDEN, RUN_SERVE } run_mode_t;
+/* @req HW-97. The esp_lcd calls the commands made, as the golden streams hold them. */
+static int trace(int argc, char **argv)
+{
+    for (int command = 3; command < argc; command++) {
+        dispatch_until_reset(argv[command]);
+    }
+    fputs(lcd_trace_text(), stdout);
+    return 0;
+}
+
+typedef enum { RUN_USAGE, RUN_CONSOLE, RUN_GOLDEN, RUN_SERVE, RUN_TRACE } run_mode_t;
 
 static run_mode_t run_mode(int argc, char **argv)
 {
     if (argc >= 5 && !strcmp(argv[1], "console")) {
         return RUN_CONSOLE;
+    }
+    if (argc >= 4 && !strcmp(argv[1], "lcdtrace")) {
+        return RUN_TRACE;
     }
     if (argc == 3 && !strcmp(argv[1], "golden")) {
         return RUN_GOLDEN;
@@ -175,13 +190,16 @@ int main(int argc, char **argv)
     truth_t truth;
     run_mode_t mode = run_mode(argc, argv);
     if (mode == RUN_USAGE || !truth_by_id(argv[2], &truth)) {
-        fprintf(stderr, "usage: backtest console TRUTH NEEDLES CMD... | golden TRUTH | serve TRUTH\n");
+        fprintf(stderr, "usage: backtest console TRUTH NEEDLES CMD... | lcdtrace TRUTH CMD... | golden TRUTH | serve TRUTH\n");
         return 2;
     }
-    if (mode != RUN_CONSOLE && !built_for(&truth)) {
+    if (mode != RUN_CONSOLE && mode != RUN_TRACE && !built_for(&truth)) {
         return 2;
     }
     setup(&truth, mode == RUN_SERVE ? serve_sink : sim_op_sink);
+    if (mode == RUN_TRACE) {
+        return trace(argc, argv);
+    }
     if (mode != RUN_CONSOLE) {
         return mode == RUN_SERVE ? serve() : golden();
     }

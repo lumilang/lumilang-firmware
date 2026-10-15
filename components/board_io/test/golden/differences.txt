@@ -1,0 +1,64 @@
+# Expected differences between the probe's and the panel's streams for one board (tools/lcdgolden.py).
+# clock: probe opens its panel io at 10 MHz; the panel at 40 MHz (spi, qspi) or 20 MHz (i80)
+# queue: probe queues 4 transfers; the panel 10
+# callback: probe registers the transfer-done callback when it opens the io; the panel registers it after LVGL starts
+# buffer: the panel gives the ILI9488 a staging buffer sized from its draw buffer; the probe lets the driver choose
+# i80-options: the probe's ladder can set the byte swap, clock edge and D/C polarity of an i80 io; the panel has no field
+# rgb-timing: the probe derives an rgb timing from the resolution; the panel takes the board's own figures
+# order: after create the probe orients before disp_on and sets the gap after it; the panel sets gap, invert, disp_on
+# probe-only: the probe orients (swap, mirror), draws its test picture and tears the panel down; the panel does neither here
+# panel-only: calls only the panel makes: an ST7735's restated invert and mirror (its init resets MADCTL), the RGB vsync restart
+# driver: a map naming no controller: the probe guesses ST7789 on spi, the panel falls through to the ILI9341 init
+# refused: one side builds a driver the other refuses or does not have
+dis03024h	callback	io_spi.done probe=1 panel=0
+dis03024h	clock	io_spi.pclk_hz probe=10000000 panel=40000000
+dis03024h	queue	io_spi.queue probe=4 panel=10
+dis03024h	probe-only	panel_swap_xy panel_mirror panel_invert draw_bitmap panel_del io_del spi_bus_free
+wt32_sc01	callback	io_spi.done probe=1 panel=0
+wt32_sc01	clock	io_spi.pclk_hz probe=10000000 panel=40000000
+wt32_sc01	queue	io_spi.queue probe=4 panel=10
+wt32_sc01	probe-only	panel_swap_xy panel_mirror panel_invert draw_bitmap panel_del io_del spi_bus_free
+esp32-2424s012	callback	io_spi.done probe=1 panel=0
+esp32-2424s012	clock	io_spi.pclk_hz probe=10000000 panel=40000000
+esp32-2424s012	queue	io_spi.queue probe=4 panel=10
+esp32-2424s012	probe-only	panel_swap_xy panel_mirror draw_bitmap panel_del io_del spi_bus_free
+esp32-2424s012	order	probe: panel_reset panel_init tx_param 0x11 tx_param 0xEF tx_param 0xEB 14 tx_param 0x36 08 panel_disp_on panel_invert | panel: panel_reset panel_init tx_param 0x11 tx_param 0xEF tx_param 0xEB 14 tx_param 0x36 08 panel_invert panel_disp_on
+m5dial	callback	io_spi.done probe=1 panel=0
+m5dial	clock	io_spi.pclk_hz probe=10000000 panel=40000000
+m5dial	queue	io_spi.queue probe=4 panel=10
+m5dial	probe-only	panel_swap_xy panel_mirror panel_invert draw_bitmap panel_del io_del spi_bus_free
+st7789_class	callback	io_spi.done probe=1 panel=0
+st7789_class	clock	io_spi.pclk_hz probe=10000000 panel=40000000
+st7789_class	queue	io_spi.queue probe=4 panel=10
+st7789_class	probe-only	panel_swap_xy panel_mirror draw_bitmap panel_del io_del spi_bus_free
+st7789_class	order	probe: panel_reset panel_init tx_param 0x11 tx_param 0xB2 0C 0C 00 33 tx_param 0xB7 35 tx_param 0x36 00 panel_disp_on panel_gap panel_invert | panel: panel_reset panel_init tx_param 0x11 tx_param 0xB2 0C 0C 00 33 tx_param 0xB7 35 tx_param 0x36 00 panel_gap panel_invert panel_disp_on
+st7735_class	refused	probe: (no esp_lcd call: the probe refuses this map) | panel: builds panel_new driver=st7735 reset=1 bgr=1 bits=16 quad=-1 buffer=-1
+unnamed_spi	callback	io_spi.done probe=1 panel=0
+unnamed_spi	clock	io_spi.pclk_hz probe=10000000 panel=40000000
+unnamed_spi	queue	io_spi.queue probe=4 panel=10
+unnamed_spi	driver	panel_new.driver probe=st7789 panel=ili9341
+unnamed_spi	probe-only	tx_param 0xB2 0C 0C 00 33 tx_param 0xB7 35 panel_swap_xy panel_mirror panel_invert draw_bitmap panel_del io_del spi_bus_free
+unnamed_spi	panel-only	tx_param 0xCF 00 C1 30 tx_param 0xC0 23
+dlc35010r	callback	io_i80.done probe=1 panel=0
+dlc35010r	clock	io_i80.pclk_hz probe=10000000 panel=20000000
+dlc35010r	queue	io_i80.queue probe=4 panel=10
+dlc35010r	buffer	panel_new.buffer probe=0 panel=1
+dlc35010r	probe-only	panel_swap_xy panel_mirror panel_invert draw_bitmap panel_del io_del i80_bus_del
+dlc35010r_swapped	callback	io_i80.done probe=1 panel=0
+dlc35010r_swapped	clock	io_i80.pclk_hz probe=10000000 panel=20000000
+dlc35010r_swapped	queue	io_i80.queue probe=4 panel=10
+dlc35010r_swapped	i80-options	io_i80.swap_bytes probe=1 panel=0
+dlc35010r_swapped	buffer	panel_new.buffer probe=0 panel=1
+dlc35010r_swapped	probe-only	panel_swap_xy panel_mirror panel_invert draw_bitmap panel_del io_del i80_bus_del
+dis08070h	rgb-timing	rgb_panel.bounce_px probe=0 panel=3200
+dis08070h	rgb-timing	rgb_panel.fbs probe=1 panel=2
+dis08070h	rgb-timing	rgb_panel.hsync probe=4,8,8 panel=48,40,40
+dis08070h	rgb-timing	rgb_panel.idle_low probe=0,0 panel=1,1
+dis08070h	rgb-timing	rgb_panel.pclk_hz probe=14000000 panel=15000000
+dis08070h	rgb-timing	rgb_panel.vsync probe=4,8,8 panel=31,13,1
+dis08070h	probe-only	panel_invert draw_bitmap panel_del
+dis08070h	panel-only	rgb_vsync_callback
+nm-epd-420	refused	probe: (no esp_lcd call: the probe refuses this map) | panel: epd: no board_io driver; the byte stream is panel/test/test_epd_frame.c
+jc3248w535	refused	probe: (no esp_lcd call: the probe refuses this map) | panel: builds panel_new driver=axs15231b reset=-1 bgr=0 bits=16 quad=1 buffer=-1
+sh8601_class	refused	probe: (no esp_lcd call: the probe refuses this map) | panel: builds panel_new driver=sh8601 reset=-1 bgr=0 bits=16 quad=1 buffer=-1
+co5300_class	refused	probe: (no esp_lcd call: the probe refuses this map) | panel: builds panel_new driver=co5300 reset=17 bgr=0 bits=16 quad=1 buffer=-1

@@ -205,7 +205,7 @@ typedef struct {
     int max_transfer_sz;
     uint32_t flags;
 } spi_bus_config_t;
-#define SPICOMMON_BUSFLAG_QUAD 0
+#define SPICOMMON_BUSFLAG_QUAD 1
 esp_err_t spi_bus_initialize(spi_host_device_t host, const spi_bus_config_t *c,
                              spi_dma_chan_t dma);
 esp_err_t spi_bus_free(spi_host_device_t host);
@@ -381,6 +381,12 @@ typedef struct {
 } esp_lcd_rgb_panel_config_t;
 esp_err_t esp_lcd_new_rgb_panel(const esp_lcd_rgb_panel_config_t *c,
                                 esp_lcd_panel_handle_t *out);
+/* board_io_rgb.c's vsync restart; only the components/board_io host test builds it. */
+typedef struct { int unused; } esp_lcd_rgb_panel_event_data_t;
+typedef struct { bool (*on_vsync)(esp_lcd_panel_handle_t panel, const esp_lcd_rgb_panel_event_data_t *event, void *context); } esp_lcd_rgb_panel_event_callbacks_t;
+esp_err_t esp_lcd_rgb_panel_restart(esp_lcd_panel_handle_t panel);
+esp_err_t esp_lcd_rgb_panel_register_event_callbacks(esp_lcd_panel_handle_t panel,
+                                                     const esp_lcd_rgb_panel_event_callbacks_t *callbacks, void *context);
 
 esp_err_t esp_lcd_panel_reset(esp_lcd_panel_handle_t p);
 esp_err_t esp_lcd_panel_init(esp_lcd_panel_handle_t p);

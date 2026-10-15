@@ -25,14 +25,14 @@ FW_SRC  := $(MAIN)/flow.c $(MAIN)/logic.c $(MAIN)/fingerprint.c $(MAIN)/pinrace.
              board_io_orient.c)
 SIM_SRC := ../race_model.c sim_rtos.c simhw.c world.c i2cbus.c simop.c truths.c backtest.c bfp_stub.c
 
-COMMON  := -std=gnu11 -O1 -g -Iidf -I$(MAIN) -I$(BFP)/include -I$(BOARD_IO)/include -I.. -I. \
+COMMON  := -std=gnu11 -O1 -g -Iidf -I$(MAIN) -I$(BFP)/include -I$(BOARD_IO)/include -I$(BOARD_IO)/test -I.. -I. \
            $(TARGET_FLAGS_$(TARGET))
 FW_FLAGS  := $(COMMON) -DESP_PLATFORM -Wall -Wextra -Wno-unused-parameter
 SIM_FLAGS := $(COMMON) -Wall -Wextra -Wno-unused-const-variable -Wno-unused-function \
              -Wno-missing-field-initializers
 
 FW_OBJ  := $(patsubst %.c,$(BUILD)/fw/%.o,$(notdir $(FW_SRC)))
-SIM_OBJ := $(patsubst %.c,$(BUILD)/sim/%.o,$(SIM_SRC))
+SIM_OBJ := $(patsubst %.c,$(BUILD)/sim/%.o,$(SIM_SRC)) $(BUILD)/sim/lcd_trace.o
 
 .PHONY: all backtest golden golden-write clean
 
@@ -45,6 +45,8 @@ $(BUILD)/fw/%.o: $(BOARD_IO)/%.c | $(BUILD)/fw
 $(BUILD)/fw/%.o: $(BFP)/%.c | $(BUILD)/fw
 	$(CC) $(FW_FLAGS) -c $< -o $@
 $(BUILD)/sim/%.o: %.c sim.h simop.h truths.h idf/idf_all.h $(MAIN)/panel_map.h | $(BUILD)/sim
+	$(CC) $(SIM_FLAGS) -c $< -o $@
+$(BUILD)/sim/lcd_trace.o: $(BOARD_IO)/test/lcd_trace.c $(BOARD_IO)/test/lcd_trace.h idf/idf_all.h | $(BUILD)/sim
 	$(CC) $(SIM_FLAGS) -c $< -o $@
 $(BUILD)/fw $(BUILD)/sim:
 	mkdir -p $@
