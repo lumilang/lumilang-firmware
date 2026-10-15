@@ -27,14 +27,20 @@ const PKG_DIR = process.argv[2];
 const pkg = () => import(pathToFileURL(path.join(PKG_DIR, 'index.js')).href);
 const pending = new Set(), answered = [];
 let S = null, page = null;
+let refused = null;   // the first 429 forward() answered, thrown by the next pumpUntil()
 
 // Every request the page makes goes to the real listener; settle() waits for the ones in flight.
 function forward(base) {
   const go = fpSession.forward(base);
   return (url, init) => {
-    const p = go(url, init).then(r => { answered.push({path: new URL(url).pathname, status: r.status, body: r.body}); return r; });
-    pending.add(p);
-    return p.finally(() => pending.delete(p));
+    const request = go(url, init).then(reply => {
+      const where = new URL(url).pathname, params = (reply.body && reply.body.params) || {};
+      answered.push({path: where, status: reply.status, body: reply.body});
+      if (reply.status === 429 && !refused) refused = new Error(`${where} is rate limited: ${params.max} per client, spent until ${params.resetsAt}`);
+      return reply;
+    });
+    pending.add(request);
+    return request.finally(() => pending.delete(request));
   };
 }
 async function settle(P) {
@@ -167,6 +173,7 @@ const sleep = ms => new Promise(resolve => setTimeout(resolve, ms));
 // The page's virtual clock kept with the wall clock while QEMU and the service answer in real time.
 async function pumpUntil(P, test, ms) {
   for (const end = Date.now() + ms; Date.now() < end;) {
+    if (refused) { const error = refused; refused = null; throw error; }
     if (test()) return true;
     await sleep(50);
     await P.clock.advance(50);
@@ -396,6 +403,7 @@ rl.on('line', line => {
     let out;
     try {
       const cmd = JSON.parse(line);
+      refused = null;
       out = {ok: true, value: await COMMANDS[cmd.do](cmd)};
     } catch (e) { out = {ok: false, error: String((e && e.stack) || e)}; }
     process.stdout.write('@@E2E ' + JSON.stringify(out) + '\n');
