@@ -150,6 +150,30 @@ def mm(v):
     return int(round(v))
 
 
+def active_area(panel):
+    """(width, height) in decimal mm: the stated active area, else the pixel pitch times the resolution, else None."""
+    pitch = panel.get("pixel_pitch_mm")
+    if panel.get("width_mm") is not None and panel.get("height_mm") is not None:
+        return float(panel["width_mm"]), float(panel["height_mm"])
+    if isinstance(pitch, list) and len(pitch) == 2 and panel.get("width") and panel.get("height"):
+        return float(pitch[0]) * int(panel["width"]), float(pitch[1]) * int(panel["height"])
+    return None
+
+
+def whole_millimetres(panel):
+    """(width, height) of active_area() in whole mm, as NVS and the setup line carry them; (0, 0) without one."""
+    area = active_area(panel)
+    return (mm(area[0]), mm(area[1])) if area else (0, 0)
+
+
+def pixel_aspect(panel):
+    """The setup line's `pxa`: a pixel's width over its height times 1000, from active_area(); None without one."""
+    area = active_area(panel)
+    if not area or not panel.get("width") or not panel.get("height"):
+        return None
+    return round(1000 * (area[0] / int(panel["width"])) / (area[1] / int(panel["height"])))
+
+
 def shape_of(v):
     """rect, round, or nothing said. Refused rather than defaulted: a typo
     that silently becomes `rect` is a round panel laying out in corners it

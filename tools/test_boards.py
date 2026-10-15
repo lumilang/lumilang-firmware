@@ -66,9 +66,9 @@ SHAPES = {"rect", "round"}
 # length. A board file outside it is not a panel, it is a units mistake.
 DPI_MIN, DPI_MAX = 60, 700
 
-# One panel has one density, so its two axes have to agree. 3% is loose enough
-# for whole-millimetre rounding on a small panel and tight enough that nothing
-# a person actually gets wrong survives it.
+# Most glass has square pixels, so axes that disagree by more than 3% are a
+# swapped or enclosure-read size - unless panel.size_source cites the active
+# area or pitch that says the pixels are not square (HW-95).
 AXIS_TOL = 0.03
 # Two statements of the same size - a diagonal beside a width and height, or a
 # diagonal beside the vendor's inches at the top of the file - agree to 2%.
@@ -104,6 +104,37 @@ def compiled_fallbacks():
     return out
 
 
+def stated_area(who, panel):
+    """The active area a panel states in mm or as a pitch, or None; a half-stated one fails. @req HW-11"""
+    stated_width, stated_height, pitch = panel.get("width_mm"), panel.get("height_mm"), panel.get("pixel_pitch_mm")
+    if (stated_width is None) != (stated_height is None):
+        check(False, f"{who}: panel states {'width_mm' if stated_width else 'height_mm'} "
+                     f"and not the other - one axis is not a size")
+        return None
+    if pitch is not None and not (isinstance(pitch, list) and len(pitch) == 2 and all(
+            isinstance(axis, (int, float)) and not isinstance(axis, bool) and axis > 0 for axis in pitch)):
+        check(False, f"{who}: panel.pixel_pitch_mm is {pitch!r}, and a pitch is [x, y] in positive mm")
+        return None
+    return boardgen.active_area(panel)
+
+
+def check_area(who, panel, area):
+    """Its two densities: plausible, and apart by more than 3% only where a citation says so. @req HW-11 @req HW-95"""
+    columns, rows = panel["width"], panel["height"]
+    dpi_x, dpi_y = columns / (area[0] / 25.4), rows / (area[1] / 25.4)
+    mean = (dpi_x + dpi_y) / 2
+    said = f"{columns}x{rows} over {area[0]:g}x{area[1]:g} mm"
+    check(abs(dpi_x - dpi_y) / mean <= AXIS_TOL or str(panel.get("size_source") or "").strip(),
+          f"{who}: {said} is {dpi_x:.0f} dpi across and {dpi_y:.0f} dpi "
+          f"down - pixels that are not square need panel.size_source "
+          f"citing the active area or pitch, else one of those numbers is "
+          f"not this panel's")
+    check(DPI_MIN <= mean <= DPI_MAX,
+          f"{who}: {said} is {mean:.0f} dpi, which "
+          f"is outside {DPI_MIN}-{DPI_MAX} and is a units mistake "
+          f"rather than a panel")
+
+
 def check_board_physics(b):
     """One board's stated physics against its own resolution. Returns the
     fields the generated header must carry, or None for a board with no size
@@ -112,8 +143,7 @@ def check_board_physics(b):
     who = b["id"]
     p = b.get("panel", {}) or {}
     w, h = p.get("width"), p.get("height")
-    wm, hm, dm, shape = (p.get("width_mm"), p.get("height_mm"),
-                         p.get("diagonal_mm"), p.get("shape"))
+    diagonal, shape = p.get("diagonal_mm"), p.get("shape")
 
     # Shape is required, because nothing can derive it and because the
     # cost of the wrong answer is not symmetric: a round panel silently
@@ -129,40 +159,28 @@ def check_board_physics(b):
     if not (w and h):
         return None
 
-    if (wm is None) != (hm is None):
-        check(False, f"{who}: panel states {'width_mm' if wm else 'height_mm'} "
-                     f"and not the other - one axis is not a size")
-    elif wm is not None:
-        dpi_x = w / (wm / 25.4)
-        dpi_y = h / (hm / 25.4)
-        mean = (dpi_x + dpi_y) / 2
-        check(abs(dpi_x - dpi_y) / mean <= AXIS_TOL,
-              f"{who}: {w}x{h} over {wm}x{hm} mm is {dpi_x:.0f} dpi across "
-              f"and {dpi_y:.0f} dpi down - one panel has one density, so "
-              f"one of those numbers is not this panel's")
-        check(DPI_MIN <= mean <= DPI_MAX,
-              f"{who}: {w}x{h} over {wm}x{hm} mm is {mean:.0f} dpi, which "
-              f"is outside {DPI_MIN}-{DPI_MAX} and is a units mistake "
-              f"rather than a panel")
+    area = stated_area(who, p)
+    if area:
+        check_area(who, p, area)
 
-    if dm is not None:
-        dpi = dpi_of(w, h, dm)
+    if diagonal is not None:
+        dpi = dpi_of(w, h, diagonal)
         check(DPI_MIN <= dpi <= DPI_MAX,
-              f"{who}: {w}x{h} over {dm} mm of diagonal is {dpi:.0f} dpi, "
+              f"{who}: {w}x{h} over {diagonal} mm of diagonal is {dpi:.0f} dpi, "
               f"which is outside {DPI_MIN}-{DPI_MAX} - an inch figure in a "
               f"millimetre field reads exactly like this")
-        if wm is not None and hm is not None:
-            pair = (wm ** 2 + hm ** 2) ** 0.5
-            check(abs(pair - dm) / dm <= SAME_TOL,
-                  f"{who}: {wm}x{hm} mm has a diagonal of {pair:.1f} mm and "
-                  f"the file states {dm} - two statements of one size")
+        if area:
+            pair = (area[0] ** 2 + area[1] ** 2) ** 0.5
+            check(abs(pair - diagonal) / diagonal <= SAME_TOL,
+                  f"{who}: {area[0]:g}x{area[1]:g} mm has a diagonal of {pair:.1f} mm and "
+                  f"the file states {diagonal} - two statements of one size")
         inch = b.get("diagonal_inch")
         if isinstance(inch, (int, float)):
-            check(abs(inch * 25.4 - dm) / dm <= SAME_TOL,
+            check(abs(inch * 25.4 - diagonal) / diagonal <= SAME_TOL,
                   f"{who}: diagonal_inch {inch} is {inch * 25.4:.1f} mm and "
-                  f"panel.diagonal_mm is {dm} - the same fact twice, "
+                  f"panel.diagonal_mm is {diagonal} - the same fact twice, "
                   f"disagreeing")
-    return {"width_mm": wm, "height_mm": hm, "diagonal_mm": dm, "shape": shape}
+    return {"width_mm": area and area[0], "height_mm": area and area[1], "diagonal_mm": diagonal, "shape": shape}
 
 
 def check_physics():

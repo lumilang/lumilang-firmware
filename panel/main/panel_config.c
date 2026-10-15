@@ -79,6 +79,8 @@ static void fallback(panel_config_t *c)
     c->touch_rst = c->touch_int = -1;
     c->touch_cs = c->touch_miso = -1;
     strlcpy(c->touch_controller, "GT911", sizeof(c->touch_controller));
+    c->width_mm = 155;
+    c->height_mm = 86;
     c->diagonal_mm = 178;
     strlcpy(c->shape, "rect", sizeof(c->shape));
     c->from_nvs = false;

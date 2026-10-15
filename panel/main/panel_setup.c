@@ -581,6 +581,18 @@ static int field_refused(const char *what, const char *key)
     return -1;
 }
 
+/* Keys the line carries that are no field: setup_prefs() and setup_wifi() take five, HW-95 will read `pxa` (@req HW-11). */
+static bool not_a_field(const char *key)
+{
+    static const char *const OTHERS[] = {"mac", "ssid", "pass", "share", "fp", "pxa"};
+    for (size_t other = 0; other < sizeof(OTHERS) / sizeof(OTHERS[0]); other++) {
+        if (!strcmp(key, OTHERS[other])) {
+            return true;
+        }
+    }
+    return false;
+}
+
 /* Applies the line's table fields to c, naming each in `changed`; how many, or -1 when refused. */
 static int fields_apply(const char *args, panel_config_t *c, char *changed, size_t n, int *nsig)
 {
@@ -592,9 +604,8 @@ static int fields_apply(const char *args, panel_config_t *c, char *changed, size
         if (v) {
             *v++ = '\0';
         }
-        if (v && (!strcmp(key, "mac") || !strcmp(key, "ssid") || !strcmp(key, "pass") || !strcmp(key, "share") ||
-                  !strcmp(key, "fp"))) {
-            continue;   /* not the board's: setup_prefs() and setup_wifi() take these */
+        if (v && not_a_field(key)) {
+            continue;
         }
         const setup_field_t *f = v ? field_named(key) : NULL;
         if (!f) {

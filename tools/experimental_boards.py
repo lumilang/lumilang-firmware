@@ -427,6 +427,16 @@ def flash_of(entry):
     return (found, "part number in the names") if found else (None, None)
 
 
+def size_of(entry):
+    """(width, height, citation) of the active area the catalogue states, or None. @req HW-11 @req HW-82"""
+    panel = entry.get("panel") or {}
+    if not all(isinstance(panel.get(key), (int, float)) for key in ("width_mm", "height_mm")):
+        return None
+    cited = next((f"{key.removeprefix('datasheet:')}, {paths['panel.width_mm']}" for key, paths in (entry.get("provenance") or {}).items()
+                  if isinstance(paths, dict) and "panel.width_mm" in paths), None)
+    return panel["width_mm"], panel["height_mm"], cited
+
+
 def build_record(entry, shown, data, touch, touch_note, taken):
     panel, ident = entry["panel"], str(entry["id"])
     names = [str(alias) for alias in entry.get("aliases") or []]
@@ -440,7 +450,7 @@ def build_record(entry, shown, data, touch, touch_note, taken):
             "bus": panel["bus"], "controller": panel["controller"].strip(),
             "width": panel["width"], "height": panel["height"], "pins": shown, "data": data, "touch": touch,
             "backlight_active": entry["backlight_active"] if entry.get("backlight_active") in ("high", "low") else None,
-            "offset": window_of(panel), "invert": panel.get("invert") if isinstance(panel.get("invert"), bool) else None,
+            "offset": window_of(panel), "size": size_of(entry), "invert": panel.get("invert") if isinstance(panel.get("invert"), bool) else None,
             "rgb_order": panel.get("rgb_order") if panel.get("rgb_order") in ("rgb", "bgr") else None,
             "sources": sources_of(entry), "rank": source_rank(entry), "touch_note": touch_note,
             "conflict_on": [str(role) for role in entry.get("conflict_on") or []], "names": names}
@@ -582,6 +592,9 @@ def identity_lines(record):
 def panel_lines(record):
     lines = ["", "panel:", f"  width: {record['width']}", f"  height: {record['height']}",
              f"  interface: {record['bus']}", f"  controller: {record['controller']}", "  unverified: true"]
+    if record["size"]:
+        width, height, cited = record["size"]
+        lines += [f"  width_mm: {width}", f"  height_mm: {height}"] + ([f"  size_source: {cited}"] if cited else [])
     if record["offset"]:
         lines.append(f"  offset: [{record['offset'][0]}, {record['offset'][1]}]")
     if record["invert"] is not None:

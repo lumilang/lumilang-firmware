@@ -67,11 +67,12 @@ def rows(b):
         if p["rotate_by"] not in ("auto", "controller", "cpu"):
             raise SystemExit(f"{b['id']}: panel.rotate_by must be auto, controller or cpu, got {p['rotate_by']!r}")
         out += [("rotby", "string", p["rotate_by"])]
+    width_millimetres, height_millimetres = boardgen.whole_millimetres(p)
     out += [("tsda", "i32", boardgen.pin(tpins.get("sda"))), ("tscl", "i32", boardgen.pin(tpins.get("scl"))),
             ("trst", "i32", max(-1, boardgen.pin(tpins.get("rst")))),
             ("tcs", "i32", max(-1, boardgen.pin(tpins.get("cs")))), ("tmiso", "i32", max(-1, boardgen.pin(tpins.get("miso")))),
             ("tctrl", "string", t.get("controller", "")),
-            ("wmm", "i32", boardgen.mm(p.get("width_mm"))), ("hmm", "i32", boardgen.mm(p.get("height_mm"))),
+            ("wmm", "i32", width_millimetres), ("hmm", "i32", height_millimetres),
             ("dmm", "i32", boardgen.mm(p.get("diagonal_mm"))), ("shape", "string", boardgen.shape_of(p.get("shape")))]
     out += gt911_rows(t, tpins, b)
     keys = boardgen.key_gpios(b)   # @req HW-42: role-set order, as panel_config.c reads k0..k5
