@@ -16,6 +16,137 @@ record of the on-device ranking that came before.
 
 ---
 
+## 0. Methods today
+
+One short description per method the probe runs now; each ends with its WHY and ids. Every method measures or
+executes what the server orders and decides nothing (SRV-36). Replies are one JSON object per line.
+
+### 0.1 Decay scan
+
+`decay` times every usable pin (GPIO 0-48, not reserved) in two phases. Floating: an internal pull brings the pad to a
+start level, the pull is released and the time until the pad crosses the logic threshold is taken, up to a ceiling
+(default 20 ms, three trials). Pulled: the opposite pull is applied and the crossing time taken (ceiling 1 ms). A pin
+that never crossed reports -1, one that never started -2, a declined pin -3; die temperature is recorded. The scan
+collects, the server interprets.
+
+WHY: a powered high-impedance input has no DC path, so only timing reaches it. HW-12, HW-34.
+
+### 0.2 Pin test
+
+Observe reads a pin under the internal pull-up and pull-down, plus the ADC where one exists, and names it free,
+held_high, held_low, analog, reserved or busy. Drive (`probe_drive_checked`) latches the level, enables the output at
+the weakest strength (about 5 mA), and waits up to 8 ms for the pad to follow. A pad arriving after 0.5 ms is reported
+as slow; one that never arrives is released and never driven again this run. Reserved pins, straps and
+a measured driver are refused; nothing retries harder.
+
+WHY: winning a contest is the one outcome that damages hardware. HW-8, HW-79.
+
+### 0.3 I2C port detection
+
+Each line is read under the internal pull-up (level and millivolts), released from low, and its rise timed (cap 1 ms).
+A line low at idle gets nine clocks and a stop, once. The pair is refused as `stuck_low`, `clamped` (below 2.3 V) or
+`no_rise`. A pair touching GPIO 19/20 is skipped when the console is the chip's own USB. Pull-ups are internal only.
+
+WHY: a divider reads as a bus and acknowledges everything (PROBING section 5). HW-80.
+
+### 0.4 I2C address detection
+
+Open-drain, no line is driven high. The half period is five rise times, 50-500 us (10 kHz down to 1 kHz). Addresses
+0x08-0x77 are each addressed three times; one missed acknowledge drops the address. More than eight answers, or four in
+a row, mark the whole bus `implausible`; a released one reading low is `contention`. Only address bytes are written.
+
+WHY: a real device answers every time; a fault answers for nobody. HW-80.
+
+### 0.5 I2C identification (do not implement)
+
+Do not read identity registers. An unidentified part at 0x20-0x27 or 0x38-0x3F may be a PCF8574, which drives its port
+from any byte written, or a CH422G, which takes the byte as its mode. A pointer or command byte there changes outputs.
+Read only after a board is selected with confidence, and never from memory of a datasheet.
+
+WHY: DEC-142, HW-80. Today the code still reads ids at addresses outside those ranges (GT911, CST816, AXP, ES8311, AW9523, PI4IOE5V6408)
+and, after `expander.go`, expander defaults; removal is an open question (section 0.14).
+
+### 0.6 Lamp (backlight) step
+
+`lamp pins=G:L,... [white=0|1] [hold=1000-60000]` drives a group of at most eight distinct pins with the checked drive,
+optionally brings the staged map up (`lamp map KEY=VALUE`, power enables first, 50 ms soft start) and fills white, asks
+`lamp.lit` (lit, dark, or none of these) for `hold` ms (default 20 s), then releases everything. The record names what
+was asked, driven and failed. The server picks the groups; the probe never searches.
+
+WHY: the person is the only instrument for light. HW-86, HW-76, HW-25.
+
+### 0.7 Display draw test
+
+`draw bars|stripes|corner|corners [hold=ms]` brings the staged map up and draws one picture in 20-row strips: four RGBW
+bars, sixteen bit-stripes (stripe N is data bit N), or 48 px white squares on black. One question follows, with a
+"none of these" escape; `corners` adds a millimetre question. The next question waits two frames (at least 250 ms) after a
+draw. A controller with no driver (every e-paper) drives nothing and reports `none`, meaning cannot test.
+
+WHY: a wrong answer must name a fault, and an unlit or untested panel must not read as failed. HW-92, HW-26, HW-25.
+
+### 0.8 Touch tests
+
+`i2cscan ... touch=1` asks for a finger (60 s) and counts INT edges for 500 ms. `findint [1-60 s]` watches pulled-up
+inputs under a held finger and names pins that moved. `touchrst` pulses a reset with a GT911 INT strap (INT low
+selects 0x5D, high 0x14; 10 ms before the rise, 200 ms after), then scans. `xpt2046` reads pressure, X and Y at rest,
+held and released (verdict present, silent, not_pressed, not_released) and may fit four corner taps. FT and CST parts
+are labelled by address only.
+
+WHY: a finger changes only a real touch signal. HW-85, HW-87.
+
+### 0.9 RGB discovery
+
+An RGB map (`bus=rgb`) is driven only after `rgb.go` (once per boot, 120 s; a timeout is a no). It is refused on any die
+but the S3, with a reserved pin, with no resolution, or with less PSRAM than width x height x 2. Timing comes from the
+map's `rgb=` or a per-resolution seed (else 55 Hz, clamped 4-20 MHz), one frame buffer. An ST7701 gets its three-wire init first.
+
+WHY: about 20 pins at a pixel clock is the largest commitment the probe makes. HW-31, HW-8.
+
+### 0.10 Pin race
+
+`fingerprint` ranks candidate pins (not dangerous, GPIO 0-48) by one internal pull reversed on the whole group at once.
+The probe polls the input banks up to 2048 times with interrupts off, and keeps only the order in which pins flip
+(rank 0: never). It runs eight repeats, rising and falling, alternating store order. Ranks only, no times.
+
+WHY: a pull is not a drive and cannot contend; order survives what absolute timing does not. HW-96, HW-34.
+
+### 0.11 Rail and step
+
+`rail [gpio]` drives each candidate (or one pin) weakly, re-reads every other pin under both pulls, releases, re-reads
+after 200 ms and reports changed and came-back pins; `rail hold` keeps an enable driven until `rail release`. `step`
+does the same for a group of at most eight (hold at least 50 ms, optional control pin and I2C pairs to scan).
+Straps and measured drivers are refused; nothing runs with a panel up or in safe mode.
+
+WHY: which pin is a supply enable is the server's call. HW-79, HW-83.
+
+### 0.12 Expander step
+
+`expander` asks `expander.go` (120 s), confirms the chip by what it reads, reads the pin twice, refuses one something else
+drives, records the switch in NVS, switches one pin for 50-1000 ms (default 200) and puts it back. A switch found
+unfinished at the next boot blacklists its pin until `expander clear`; the 64-byte list is not cleared by a power cycle.
+
+WHY: a pin that cuts the board's own power resets it. HW-84, DEC-142.
+
+### 0.13 Console, hello and records
+
+`hello` answers `{"t":"hello","fwk":"probe","fw":<version>,"build":<16 hex of the ELF hash>}` only on request, not at boot.
+Lines end at LF (CR ignored), at most 95 characters, from UART0 and, where the chip has it, USB-Serial-JTAG. A reply
+over 1023 bytes becomes an `err` line. A question is an `ask` line; an answer may be `@seq value`; `!sync` repeats state
+and is never an answer. Boot prints silicon, efuse and an I2C sweep, then `state` (about 1.5 s after reset). The
+fingerprint record is in FINGERPRINT.md.
+
+WHY: a cut JSON line is unparseable, a stale answer looks like progress. HW-3, HW-34, HW-52.
+
+### 0.14 Open for the owner
+
+1. Should the identity reads of 0.5 that exist today be removed from `i2cscan`, or kept outside the 0x20-0x27 and 0x38-0x3F ranges?
+2. `expander` blacklist is called a session list but lives in NVS and survives power cycles; which is meant?
+3. `lamp` with no pins and `white=0` asks `lamp.lit` with nothing driven; intended?
+4. The `@@` reply framing and the flash layout (factory/ota_1 slots, 983,040 B) are not in the probe sources read here; not described.
+5. The `rgb.scan` four-pin phase in sections 6.1-6.2 has no code in the probe today (the server orders steps); those sections are history.
+
+---
+
 ## 1. Why this exists
 
 The normal way to set up one of these panels is to read the marking on the
