@@ -126,6 +126,7 @@ function nvsPanelcfg(line) {
     i32('tsda', int('tsda', -1)), i32('tscl', int('tscl', -1)), i32('trst', int('trst', -1)),
     i32('tirq', int('tirq', -1)), i32('tadr', Number(f.tadr) || 0),   // @req HW-64
     i32('tcs', int('tcs', -1)), i32('tmiso', int('tmiso', -1)),
+    ...list('tcal', 5, -1).map((count, item) => i32('tcal' + item, count)),   // @req HW-40: an XPT2046's fit, -1 none
     i32('wmm', int('wmm', 0)), i32('hmm', int('hmm', 0)), i32('dmm', int('dmm', 0)),
     [ns, 'shape', 'string', /^(rect|round)$/.test(f.shape || '') ? f.shape : ''], [ns, 'tctrl', 'string', str('tctrl', 16, '')],
     ...['rpclk', 'rhpw', 'rhbp', 'rhfp', 'rvpw', 'rvbp', 'rvfp'].map((k, i) => i32(k, rgb[i])),

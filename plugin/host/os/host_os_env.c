@@ -11,6 +11,7 @@
 #include "host_os_env.h"
 #include "panel.h"
 #include "platform.h"
+#include "screen_confirm.h"
 
 void host_os_store_board(int32_t w, int32_t h, const char *id)
 {
@@ -38,6 +39,7 @@ void host_os_store_board(int32_t w, int32_t h, const char *id)
     fake_nvs_put_u8("panelcfg", "bgr", 1);
     fake_nvs_put_i32("panelcfg", "tsda", 38);
     fake_nvs_put_i32("panelcfg", "tscl", 39);
+    screen_confirm_bench_kept();   /* @req HW-73: the bench's own board, no install to test */
 }
 
 int32_t host_os_lv_used_pct(void)

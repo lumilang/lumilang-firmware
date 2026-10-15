@@ -228,6 +228,7 @@ static uint32_t s_refr_begin;
 static volatile uint32_t s_flushes;      /* written from the transfer ISR */
 /* @req HW-75. The touch sampler's last point in the controller's frame, its strength, and its counts. */
 static volatile int s_raw_x = -1, s_raw_y = -1, s_raw_strength = -1;
+static bool s_touch_resistive;   /* @req HW-40: an XPT2046, whose own point is its ADC counts */
 static volatile uint32_t s_touch_samples, s_touch_errors;
 
 /* @req HW-15
@@ -910,7 +911,23 @@ bool panel_touch_raw(int *x, int *y, int *strength)
     *x = s_raw_x;
     *y = s_raw_y;
     *strength = s_raw_strength;
+#if PANEL_HAS_XPT2046
+    if (s_touch_resistive) {
+        *strength = -1;
+        return panel_xpt2046_counts(x, y);
+    }
+#endif
     return s_raw_x >= 0;
+}
+
+bool panel_touch_calibrate(const int *x, const int *y, const int *raw_x, const int *raw_y, int fit[5])
+{
+#if PANEL_HAS_XPT2046
+    return s_touch_resistive && panel_xpt2046_calibrate(x, y, raw_x, raw_y, fit);
+#else
+    (void) x, (void) y, (void) raw_x, (void) raw_y, (void) fit;
+    return false;
+#endif
 }
 
 void panel_touch_counts(uint32_t *samples, uint32_t *errors)
@@ -1636,7 +1653,7 @@ static esp_err_t open_stmpe610(const panel_config_t *config)
 #endif
 
 /* @req HW-40 @req HW-66. An SPI touch controller on the panel's bus: an STMPE610 when named, else the XPT2046,
- * fitted to the glass first. */
+ * mapped by the configuration's tcal (the board-settings test fits one that has none). */
 static void open_spi_touch(const panel_config_t *c)
 {
     if (c->touch_cs < 0) {
@@ -1653,7 +1670,7 @@ static void open_spi_touch(const panel_config_t *c)
 #if PANEL_HAS_XPT2046
     if (board_io_touch_kind(c->touch_controller) != BOARD_IO_TOUCH_STMPE610 && c->bus == PANEL_BUS_SPI
         && panel_xpt2046_open(c, &s_touch) == ESP_OK) {
-        panel_xpt2046_settle(c, s_panel, s_io, s_touch);
+        s_touch_resistive = true;
         ESP_LOGI(TAG, "touch: XPT2046 on the panel's spi bus, cs %d", c->touch_cs);
         return;
     }

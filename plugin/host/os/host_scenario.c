@@ -76,6 +76,7 @@
 #include "plug.h"
 #include "png_write.h"
 #include "lumilang_theme.h"
+#include "screen_confirm.h"
 
 void app_main(void);
 
@@ -592,6 +593,7 @@ static void restore_run(cJSON *run, int32_t w, int32_t h)
         fake_nvs_put_i32("panelcfg", "wmm", (w * 254 + dpi * 5) / (dpi * 10));
         fake_nvs_put_i32("panelcfg", "hmm", (h * 254 + dpi * 5) / (dpi * 10));
     }
+    screen_confirm_bench_kept();   /* @req HW-73: as rewritten here, still the bench's own board */
 }
 
 static char *slurp(const char *path)

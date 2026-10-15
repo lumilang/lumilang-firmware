@@ -1,6 +1,7 @@
 /* @req HW-73 @req HW-72 @req HW-75
  * The glass's half of a board-settings trial: a full-screen pattern on the top layer with four corner targets (or a
- * key, or two digits), a countdown, and the verdict handed to screen_confirm.c. Also the console's `screen` verb, the
+ * key, or two digits; an unfitted resistive panel's four taps, HW-40), a countdown, and the verdict handed to
+ * screen_confirm.c. Also the console's `screen` verb, the
  * page's way to read and acknowledge reports and set sharing. */
 #include <math.h>
 #include <stdio.h>
@@ -33,8 +34,8 @@ static char s_typed[3];                /* digits from the console, taken by the 
 static volatile bool s_said;           /* this boot listed its queued reports */
 
 static confirm_ask_t *s_ask;          /* about 0.5 KB with its 24 events: on the heap, PSRAM first */
-static volatile bool s_to_digits;
-static volatile bool s_bench_keep;     /* `screen keep` on a lab image */      /* "picture right, touch wrong" from the page */
+static volatile bool s_to_digits;     /* "picture right, touch wrong" from the page */
+static volatile bool s_bench_keep;     /* `screen keep` on a lab image */
 static confirm_counters_t s_counted;   /* the counts when the test began */
 static confirm_geometry_t s_geometry;
 static lv_obj_t *s_root;               /* the pattern, NULL when nothing is asked */
@@ -207,7 +208,8 @@ static void build_text(void)
     int top, band, width;
     text_band(&top, &band, &width);
     char ask[64];
-    snprintf(ask, sizeof(ask), s_ask->input == CONFIRM_TOUCH ? "Touch each square as it appears." :
+    snprintf(ask, sizeof(ask), s_ask->fitting ? "Press each square firmly as it appears." :
+             s_ask->input == CONFIRM_TOUCH ? "Touch each square as it appears." :
              s_ask->input == CONFIRM_KEYS ? "Press any key." : "Type %s on the setup page.", s_ask->digits);
     confirm_fonts_t fonts = pick_fonts(ask, band, width);
     lv_obj_t *column = lv_obj_create(s_root);
@@ -247,6 +249,20 @@ static void counters(confirm_counters_t *out)
     panel_touch_counts(&out->touch_samples, &out->touch_errors);
 }
 
+/* @req HW-40. The fourth tap lifted: its counts are the press's average now; the fit keeps the test or reverts it. */
+static void fit_taps(void)
+{
+    int x[CONFIRM_CORNERS], y[CONFIRM_CORNERS], raw_x[CONFIRM_CORNERS], raw_y[CONFIRM_CORNERS], fit[5] = {-1, -1, -1, -1, -1};
+    if (!confirm_ask_taps(s_ask, x, y, raw_x, raw_y)) {
+        return;
+    }
+    bool fitted = panel_touch_calibrate(x, y, raw_x, raw_y, fit);
+    confirm_ask_fitted(s_ask, fitted ? fit : NULL);
+    printf("{\"t\":\"confirm\",\"state\":\"fitted\",\"ok\":%s,\"tcal\":\"%d,%d,%d,%d,%d\"}\n", fitted ? "true" : "false",
+           fit[0], fit[1], fit[2], fit[3], fit[4]);
+    fflush(stdout);
+}
+
 static void on_input(lv_event_t *event)
 {
     lv_indev_t *indev = (lv_indev_t *) lv_event_get_target(event);
@@ -254,7 +270,12 @@ static void on_input(lv_event_t *event)
         return;
     }
     if (lv_indev_get_type(indev) == LV_INDEV_TYPE_POINTER && lv_event_get_code(event) == LV_EVENT_RELEASED) {
+        int raw_x, raw_y, strength;
+        if (s_ask->fitting && panel_touch_raw(&raw_x, &raw_y, &strength)) {
+            confirm_ask_raw(s_ask, raw_x, raw_y, strength);   /* averaged over the whole press */
+        }
         confirm_ask_release(s_ask, now_ms());
+        fit_taps();
         return;
     }
     if (lv_indev_get_type(indev) == LV_INDEV_TYPE_POINTER) {
@@ -312,6 +333,10 @@ static void begin(void)
     char digits[3];
     snprintf(digits, sizeof(digits), "%02u", (unsigned) (10 + esp_random() % 90));
     confirm_ask_begin(s_ask, input_here(), now_ms(), digits, esp_random());
+    panel_config_t config;
+    if (panel_config_load(&config) == ESP_OK && confirm_needs_fit(&config)) {
+        confirm_ask_fitting(s_ask);   /* @req HW-40 */
+    }
     screen_confirm_asking(s_ask->input);
     s_root = lv_obj_create(lv_layer_top());
     lv_obj_remove_style_all(s_root);
@@ -330,8 +355,9 @@ static void begin(void)
     panel_gesture_enable(false);
     listen(true);
     panel_display_full_next();
-    printf("{\"t\":\"confirm\",\"state\":\"asking\",\"input\":\"%s\",\"seconds\":%d,\"target_px\":%d,\"target\":\"%s\"}\n",
-           confirm_input_name(s_ask->input), CONFIRM_SECONDS, s_geometry.target, confirm_corner_name(confirm_ask_target(s_ask)));
+    printf("{\"t\":\"confirm\",\"state\":\"asking\",\"input\":\"%s\",\"seconds\":%d,\"target_px\":%d,\"target\":\"%s\","
+           "\"fitting\":%s}\n", confirm_input_name(s_ask->input), CONFIRM_SECONDS, s_geometry.target,
+           confirm_corner_name(confirm_ask_target(s_ask)), s_ask->fitting ? "true" : "false");
     fflush(stdout);
     ESP_LOGW(TAG, "board settings on trial: asking the glass (%s) for %d s", confirm_input_name(s_ask->input),
              CONFIRM_SECONDS);

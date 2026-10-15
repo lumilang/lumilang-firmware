@@ -409,6 +409,17 @@ void panel_input_report(void)
 {
 }
 
+/* @req HW-40. The host has no resistive touch controller to fit. */
+bool panel_touch_calibrate(const int *x, const int *y, const int *raw_x, const int *raw_y, int fit[5])
+{
+    (void) x;
+    (void) y;
+    (void) raw_x;
+    (void) raw_y;
+    (void) fit;
+    return false;
+}
+
 /* @req HW-75. The host has no touch controller: no raw point, nothing counted. */
 bool panel_touch_raw(int *x, int *y, int *strength)
 {

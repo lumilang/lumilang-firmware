@@ -1,9 +1,10 @@
 /* @req HW-73 @req HW-72
  * screen_confirm.c against a fake NVS and configuration pair: propose, confirm, timeout, wrong digits, revert, a
- * restart mid-confirm, a live proposal, a second proposal on trial, no previous configuration, restore; the report's
- * queue, its bound and drop count, sharing off; and what a report carries.
+ * restart mid-confirm, a live proposal, a second proposal on trial, no previous configuration, restore; the first boot
+ * after an install, built in or stored without a proposal; a resistive panel fitted by the test; the report's queue,
+ * its bound and drop count, sharing off; and what a report carries.
  *
- *     cc -Wall -Wextra -Werror -o test_screen_confirm test_screen_confirm.c -I../main -I../../plugin/host/shim && ./test_screen_confirm
+ *     cc -Wall -Wextra -Werror -o test_screen_confirm test_screen_confirm.c -I../main -I../../plugin/host/shim -lm && ./test_screen_confirm
  */
 #include "../main/screen_confirm.c"
 
@@ -15,7 +16,7 @@ static int fails;
 #include "fake_panel_nvs.h"
 
 /* ---- the configuration pair (panel_config.c's) ------------------------------------------------------------------ */
-static panel_config_t s_current, s_previous;
+static panel_config_t s_current, s_previous, s_built_in;
 static bool s_have_current, s_have_previous, s_kept_any;
 static int s_restarts, s_wakes, s_mqtt_said;
 
@@ -26,6 +27,7 @@ static panel_config_t board(const char *id)
     snprintf(config.id, sizeof(config.id), "%s", id);
     config.width = 480;
     config.height = 480;
+    memset(config.touch_calibration, -1, sizeof(config.touch_calibration));
     return config;
 }
 
@@ -42,10 +44,22 @@ esp_err_t panel_config_store(const panel_config_t *config)
     s_have_current = true;
     return ESP_OK;
 }
+/* Nothing stored reads the image's built-in configuration: none (no id) unless a test gives one. */
 esp_err_t panel_config_load(panel_config_t *config)
 {
-    *config = s_current;
+    *config = s_have_current ? s_current : s_built_in;
     return s_have_current ? ESP_OK : ESP_ERR_NOT_FOUND;
+}
+esp_err_t panel_config_previous(panel_config_t *config)
+{
+    *config = s_previous;
+    return s_kept_any && s_have_previous ? ESP_OK : ESP_ERR_NOT_FOUND;
+}
+esp_err_t panel_config_forget_previous(void)
+{
+    s_have_previous = false;
+    s_kept_any = true;   /* an empty panelprev: a restore finds it and ends not set up */
+    return ESP_OK;
 }
 esp_err_t panel_config_forget(void)
 {
@@ -68,9 +82,16 @@ esp_err_t panel_config_restore(char *id, size_t size)
 }
 int panel_setup_line(const panel_config_t *config, char *out, size_t size)
 {
+    const int *fit = config->touch_calibration;
+    if (fit[0] != -1) {
+        return snprintf(out, size, "id=%s ctrl=ILI9341 bus=spi w=%d h=%d tctrl=XPT2046 tcs=33 tcal=%d,%d,%d,%d,%d", config->id,
+                        config->width, config->height, fit[0], fit[1], fit[2], fit[3], fit[4]);
+    }
     return snprintf(out, size, "id=%s ctrl=ST7701 bus=rgb w=%d h=%d tsda=19 tscl=45 tctrl=GT911", config->id, config->width,
                     config->height);
 }
+static bool s_updated;   /* the image is on probation: an update over the air */
+bool panel_ota_unconfirmed(void) { return s_updated; }
 void panel_confirm_wake(void) { s_wakes++; }
 void panel_confirm_restart(void) { s_restarts++; }
 void panel_setup_mqtt_connected(void) { s_mqtt_said++; }
@@ -90,7 +111,10 @@ static void reset(void)
     s_current = board("confirmed-board");
     s_have_current = true;
     s_have_previous = s_kept_any = false;
+    memset(&s_built_in, 0, sizeof(s_built_in));
     s_restarts = s_wakes = s_mqtt_said = 0;
+    s_updated = false;
+    digest_note("kept", &s_current);   /* the glass confirmed it once */
 }
 
 static bool pending(void) { return panel_nvs_byte_get("setuprvt", "pend", 0) != 0; }
@@ -586,6 +610,234 @@ static void test_bench(void)
     CHECK(screen_confirm_queued(NULL, NULL) == 0, "and not reported: a bench is no evidence");
 }
 
+/* An install the panel was not told about: a configuration in NVS with no trial (the probe's handover, an older
+ * image, a hand-made NVS image), or one built into the image. */
+static void test_install(void)
+{
+    printf("the first boot after an install\n");
+    reset();
+    s_current = board("handed-over");   /* stored, no trial, never kept */
+    CHECK(screen_confirm_boot() == CONFIRM_BOOT_ASK && pending() && s_wakes == 1, "a stored configuration no verdict kept is asked for");
+    char source[16] = "";
+    panel_nvs_text_get("setuprvt", "src", source, sizeof(source));
+    CHECK(!strcmp(source, "install"), "on trial as an install");
+    confirm_ask_t ask;
+    confirm_ask_begin(&ask, CONFIRM_TOUCH, 0, "", 0);
+    touch_shown(&ask, 4);
+    screen_confirm_verdict(&ask);
+    CHECK(!pending() && !strcmp(s_current.id, "handed-over") && s_restarts == 0, "kept by its four targets");
+    CHECK(strstr(last_report(), "\"source\":\"install\"") != NULL, "and reported as an install");
+    CHECK(screen_confirm_boot() == CONFIRM_BOOT_NOTHING && screen_confirm_boot() == CONFIRM_BOOT_NOTHING,
+          "later boots ask nothing");
+    s_current.width = 320;   /* written again without a proposal: another configuration */
+    CHECK(screen_confirm_boot() == CONFIRM_BOOT_ASK, "until the configuration changes");
+
+    printf("an install by keys, and one by digits\n");
+    reset();
+    s_current = board("keys-board");
+    screen_confirm_boot();
+    confirm_ask_begin(&ask, CONFIRM_KEYS, 0, "", 0);
+    confirm_ask_key(&ask);
+    screen_confirm_verdict(&ask);
+    CHECK(!pending() && screen_confirm_boot() == CONFIRM_BOOT_NOTHING, "a key keeps a board without touch, for good");
+    s_current = board("digits-board");
+    screen_confirm_boot();
+    confirm_ask_begin(&ask, CONFIRM_DIGITS, 0, "64", 0);
+    confirm_ask_digits(&ask, "64");
+    screen_confirm_verdict(&ask);
+    CHECK(!pending() && screen_confirm_boot() == CONFIRM_BOOT_NOTHING, "the page's digits keep one with neither");
+}
+
+/* An existing board updated over the air: the image before this one kept no digest. */
+static void old_board(const char *id)
+{
+    reset();
+    fake_nvs_reset();
+    s_current = board(id);
+    s_updated = true;
+}
+
+static void test_grandfathered(void)
+{
+    printf("an update over the air, and installs\n");
+    old_board("in-a-wall");
+    char source[16] = "";
+    CHECK(screen_confirm_boot() == CONFIRM_BOOT_NOTHING && !pending() && s_wakes == 0,
+          "an existing board that updates over the air is not tested");
+    CHECK(panel_nvs_text_get("setuprvt", "ksrc", source, sizeof(source)) && !strcmp(source, "grandfathered") &&
+          digest_is("kept", &s_current), "its configuration is kept, as grandfathered");
+    s_updated = false;
+    CHECK(screen_confirm_boot() == CONFIRM_BOOT_NOTHING, "and later boots ask nothing");
+
+    s_current.width = 320;   /* an update that brings another configuration */
+    s_updated = true;
+    CHECK(screen_confirm_boot() == CONFIRM_BOOT_ASK, "an update that changes the configuration is tested");
+
+    old_board("first-flash");
+    panel_nvs_byte_set("setuprvt", "fresh", 1);   /* as the probe writes it before booting the panel */
+    CHECK(screen_confirm_boot() == CONFIRM_BOOT_ASK && panel_nvs_byte_get("setuprvt", "fresh", 0) == 0,
+          "the probe's handover (the first flash) is an install: tested, the marker read once");
+
+    old_board("usb-flash");
+    s_updated = false;
+    CHECK(screen_confirm_boot() == CONFIRM_BOOT_ASK, "a flash with no probation (esptool, a hand-made NVS image) is tested");
+
+    old_board("page-install");
+    panel_nvs_byte_set("setuprvt", "pend", 1);   /* the page's NVS image */
+    panel_nvs_text_set("setuprvt", "src", "page");
+    CHECK(screen_confirm_boot() == CONFIRM_BOOT_ASK, "the page's install is tested, on probation or not");
+
+    old_board("refused-one");
+    digest_note("kept", &s_previous);   /* a digest of another: this image has kept before */
+    CHECK(screen_confirm_boot() == CONFIRM_BOOT_ASK, "an image that kept a digest before grandfathers nothing");
+}
+
+static void test_carry(void)
+{
+    printf("a change the panel makes itself\n");
+    reset();
+    panel_config_t before = s_current;
+    s_current.width = 400;   /* as an e-paper strike's fallback rewrites a key */
+    screen_confirm_carry(&before);
+    CHECK(screen_confirm_boot() == CONFIRM_BOOT_NOTHING, "to a kept configuration: still kept, not asked for");
+    reset();
+    before = s_current = board("never-kept");
+    s_current.width = 400;
+    screen_confirm_carry(&before);
+    CHECK(screen_confirm_boot() == CONFIRM_BOOT_ASK, "to one nobody kept: asked for as before");
+}
+
+static void test_install_reverted(void)
+{
+    printf("an install nobody confirms\n");
+    reset();
+    s_previous = board("never-kept");   /* panelprev from a setup line no verdict kept */
+    s_have_previous = s_kept_any = true;
+    s_current = board("unseen");
+    CHECK(screen_confirm_boot() == CONFIRM_BOOT_ASK, "asked for");
+    confirm_ask_t ask;
+    confirm_ask_begin(&ask, CONFIRM_TOUCH, 0, "", 0);
+    confirm_ask_tick(&ask, CONFIRM_SECONDS * 1000);
+    screen_confirm_verdict(&ask);
+    CHECK(!s_have_current && s_restarts == 1, "timed out: not set up, not the panelprev nobody kept");
+    CHECK(screen_confirm_boot() == CONFIRM_BOOT_NOTHING, "and not set up asks nothing");
+
+    reset();
+    s_previous = s_current;   /* the kept one, as a setup line left it */
+    s_have_previous = s_kept_any = true;
+    s_current = board("unseen");
+    screen_confirm_boot();
+    CHECK(screen_confirm_boot() == CONFIRM_BOOT_REVERT && !strcmp(s_current.id, "confirmed-board"),
+          "a restart mid-test goes back to the panelprev a verdict kept");
+
+    reset();
+    s_have_current = false;
+    s_built_in = board("built-in");   /* the P4's one board */
+    CHECK(screen_confirm_boot() == CONFIRM_BOOT_ASK, "a configuration built into the image is asked for");
+    confirm_ask_begin(&ask, CONFIRM_TOUCH, 0, "", 0);
+    confirm_ask_tick(&ask, CONFIRM_SECONDS * 1000);
+    screen_confirm_verdict(&ask);
+    CHECK(s_restarts == 1 && screen_confirm_boot() == CONFIRM_BOOT_NOTHING,
+          "reverted, it comes back by itself and is not asked for at every boot");
+    s_built_in.width = 1024;
+    CHECK(screen_confirm_boot() == CONFIRM_BOOT_ASK, "an image with another built-in one asks again");
+
+    reset();
+    s_have_current = false;
+    CHECK(screen_confirm_boot() == CONFIRM_BOOT_NOTHING && !pending(), "not set up: nothing to ask for");
+}
+
+/* What a resistive panel with calibration `truth` reads where the glass shows a target (no mirror, no swap). */
+static void resistive_taps(confirm_ask_t *ask, const int truth[5], int noise)
+{
+    for (int _ = 0; _ < 4; _++) {
+        int x, y;
+        confirm_corner_box(&SQUARE, confirm_ask_target(ask), &x, &y);
+        x += SQUARE.target / 2;
+        y += SQUARE.target / 2;
+        confirm_ask_touch(ask, 3, 470, &SQUARE, 0);   /* unfitted, the mapped point lands anywhere */
+        confirm_ask_raw(ask, truth[0] + (truth[1] - truth[0]) * x / 479 + noise, truth[2] + (truth[3] - truth[2]) * y / 479 - noise, -1);
+        noise = -noise;
+    }
+}
+
+static void test_fitted_by_the_test(void)
+{
+    printf("a resistive panel fitted by its first test\n");
+    reset();
+    panel_config_t resistive = board("cyd");
+    snprintf(resistive.touch_controller, sizeof(resistive.touch_controller), "XPT2046");
+    CHECK(confirm_needs_fit(&resistive), "an XPT2046 without tcal needs a fit");
+    resistive.touch_calibration[0] = 3800;
+    CHECK(confirm_needs_fit(&resistive), "so does one whose tcal is no fit");
+    const int truth[5] = {3800, 300, 250, 3700, 0};
+    memcpy(resistive.touch_calibration, truth, sizeof(truth));
+    CHECK(!confirm_needs_fit(&resistive), "one with a usable tcal is hit-tested as any board");
+    panel_config_t capacitive = board("gt911");
+    snprintf(capacitive.touch_controller, sizeof(capacitive.touch_controller), "GT911");
+    CHECK(!confirm_needs_fit(&capacitive), "a capacitive one never is");
+
+    memset(resistive.touch_calibration, -1, sizeof(resistive.touch_calibration));
+    s_current = resistive;
+    screen_confirm_boot();
+    confirm_ask_t ask;
+    confirm_ask_begin(&ask, CONFIRM_TOUCH, 0, "", 0);
+    confirm_ask_fitting(&ask);
+    int x[4], y[4], raw_x[4], raw_y[4];
+    resistive_taps(&ask, truth, 8);
+    CHECK(ask.state == CONFIRM_ASKING && ask.misses == 0 && ask.reached == CONFIRM_ALL_CORNERS,
+          "each press while a target is shown is that corner's tap, wherever it maps");
+    CHECK(confirm_ask_taps(&ask, x, y, raw_x, raw_y) && x[0] == 480 - 37 && y[0] == 37,
+          "the four taps come out with the point each target was shown at");
+    xpt_cal_t fit;
+    CHECK(xpt2046_fit_shown(x, y, raw_x, raw_y, 4, false, false, false, 480, 480, &fit) && abs(fit.x0 - 3800) < 40 &&
+          abs(fit.y1 - 3700) < 40 && fit.swap == 0, "and fit the glass");
+    const int numbers[5] = {fit.x0, fit.x1, fit.y0, fit.y1, fit.swap};
+    confirm_ask_fitted(&ask, numbers);
+    screen_confirm_verdict(&ask);
+    CHECK(!pending() && s_current.touch_calibration[0] == fit.x0 && s_current.touch_calibration[4] == 0,
+          "kept, the fit is stored with the configuration as its tcal");
+    char calibration_text[48];
+    snprintf(calibration_text, sizeof(calibration_text), "tcal=%d,%d,%d,%d,0", fit.x0, fit.x1, fit.y0, fit.y1);
+    CHECK(strstr(last_report(), calibration_text) != NULL, "and the report's line carries it");
+    CHECK(screen_confirm_boot() == CONFIRM_BOOT_NOTHING, "the next boot asks nothing: tested, with its fit");
+
+    reset();
+    s_current = resistive;
+    screen_confirm_boot();
+    confirm_ask_begin(&ask, CONFIRM_TOUCH, 0, "", 0);
+    confirm_ask_fitting(&ask);
+    resistive_taps(&ask, truth, 8);
+    confirm_ask_fitted(&ask, NULL);
+    CHECK(ask.state == CONFIRM_REVERTED && ask.reason == CONFIRM_REASON_CALIBRATION, "four taps that do not fit revert it");
+    screen_confirm_verdict(&ask);
+    CHECK(s_restarts == 1 && strstr(last_report(), "\"reason\":\"calibration\"") != NULL, "reported, reason calibration");
+
+    printf("a fit made during a live rotation\n");
+    reset();
+    s_current = resistive;
+    digest_note("kept", &s_current);
+    panel_config_t turned = s_current;
+    turned.rotation = 90;
+    panel_settings_try(&turned, "settings", kept_live, undone_live);
+    confirm_ask_begin(&ask, CONFIRM_TOUCH, 0, "", 0);
+    confirm_ask_fitting(&ask);
+    resistive_taps(&ask, truth, 8);
+    confirm_ask_fitted(&ask, numbers);
+    screen_confirm_verdict(&ask);
+    CHECK(s_current.touch_calibration[0] == fit.x0 && screen_confirm_boot() == CONFIRM_BOOT_NOTHING,
+          "kept: its fit is stored as well, and the next boot asks nothing");
+
+    confirm_ask_begin(&ask, CONFIRM_TOUCH, 0, "12", 0);
+    confirm_ask_fitting(&ask);
+    confirm_ask_switch_digits(&ask);
+    confirm_ask_digits(&ask, "12");
+    CHECK(ask.state == CONFIRM_KEPT && !ask.fitting, "switched to digits, nothing is fitted");
+    confirm_ask_begin(&ask, CONFIRM_KEYS, 0, "", 0);
+    confirm_ask_fitting(&ask);
+    CHECK(!ask.fitting, "and a keys test has nothing to fit");
+}
+
 int main(void)
 {
     test_boot_steps();
@@ -607,6 +859,11 @@ int main(void)
     test_live_try();
     test_digits_fallback();
     test_bench();
+    test_install();
+    test_install_reverted();
+    test_carry();
+    test_grandfathered();
+    test_fitted_by_the_test();
     printf(fails ? "%d FAILED\n" : "all passed\n", fails);
     return fails != 0;
 }

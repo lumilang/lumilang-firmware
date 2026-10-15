@@ -46,6 +46,7 @@ static void blank(panel_config_t *c)
     c->init_spi[0] = c->init_spi[1] = c->init_spi[2] = -1;
     c->touch_sda = c->touch_scl = c->touch_int = -1;
     memset(c->keys, -1, sizeof c->keys);
+    memset(c->touch_calibration, -1, sizeof c->touch_calibration);   /* @req HW-40 */
     memset(c->expander_bus, -1, sizeof c->expander_bus);
     memset(c->expander_pins, -1, sizeof c->expander_pins);
     memset(c->coprocessor_pins, -1, sizeof c->coprocessor_pins);   /* @req HW-88 */
@@ -247,6 +248,11 @@ static void load_touch(nvs_handle_t h, panel_config_t *out)
     get_i32(h, "tadr", &out->touch_addr, 0);
     get_i32(h, "tcs", &out->touch_cs, -1);       /* @req HW-40 */
     get_i32(h, "tmiso", &out->touch_miso, -1);
+    for (int item = 0; item < 5; item++) {
+        char key[8];
+        snprintf(key, sizeof(key), "tcal%d", item);
+        get_i32(h, key, &out->touch_calibration[item], -1);
+    }
 }
 
 _Static_assert(sizeof(((panel_config_t *) 0)->expander_pins) == BOARD_IO_EXPANDER_ROLE_COUNT * sizeof(int) &&
@@ -504,6 +510,7 @@ static esp_err_t store_ns(const char *ns, const panel_config_t *c)
     put_i32(h, "tadr", c->touch_addr);
     put_i32(h, "tcs", c->touch_cs);              /* @req HW-40 */
     put_i32(h, "tmiso", c->touch_miso);
+    put_list(h, "tcal", c->touch_calibration, 5);   /* @req HW-40 */
     put_i32(h, "wmm", c->width_mm);          /* @req HW-11 */
     put_i32(h, "hmm", c->height_mm);
     put_i32(h, "dmm", c->diagonal_mm);
@@ -595,6 +602,18 @@ esp_err_t panel_config_keep_previous(void)
         return store_ns(PREV_NS, &cur);
     }
     return erase_ns(PREV_NS);   /* an empty "panelprev": nothing was stored before */
+}
+
+esp_err_t panel_config_previous(panel_config_t *out)
+{
+    nvs_up();
+    return read_ns(PREV_NS, out);
+}
+
+esp_err_t panel_config_forget_previous(void)
+{
+    nvs_up();
+    return erase_ns(PREV_NS);
 }
 
 esp_err_t panel_config_restore(char *id, size_t n)
@@ -778,6 +797,8 @@ void panel_epd_strike(bool completed)
     if (now != old) {
         nvs_set_u8(h, "epdstrike", (uint8_t) now);
     }
+    panel_config_t before;
+    bool fell_back = now >= EPD_VARIANT_STRIKES && panel_config_load(&before) == ESP_OK;
     if (now >= EPD_VARIANT_STRIKES) {
         nvs_set_str(h, "epd", "proven");
         nvs_set_u8(h, "epdstrike", 0);
@@ -785,6 +806,9 @@ void panel_epd_strike(bool completed)
     }
     nvs_commit(h);
     nvs_close(h);
+    if (fell_back) {
+        screen_confirm_carry(&before);   /* @req HW-73: the panel's own fallback is no install to test */
+    }
 }
 
 /* ------------------------------------------------------- the display timeout
@@ -875,42 +899,6 @@ void panel_pref_fps_load(bool *out)
         *out = (v != 0);
     }
     nvs_close(h);
-}
-
-/* @req HW-40. Five i32 keys rather than a blob: every NVS this file is built against has those. */
-static const char *const TCAL_KEYS[5] = {"tcx0", "tcx1", "tcy0", "tcy1", "tcsw"};
-
-bool panel_pref_tcal_load(int out[5])
-{
-    nvs_handle_t h;
-    if (nvs_open(PREFS_NS, NVS_READONLY, &h) != ESP_OK) {
-        return false;
-    }
-    bool ok = true;
-    for (int i = 0; i < 5 && ok; i++) {
-        int32_t v = 0;
-        ok = nvs_get_i32(h, TCAL_KEYS[i], &v) == ESP_OK;
-        out[i] = v;
-    }
-    nvs_close(h);
-    return ok;
-}
-
-esp_err_t panel_pref_tcal_store(const int cal[5])
-{
-    nvs_handle_t h;
-    esp_err_t err = nvs_open(PREFS_NS, NVS_READWRITE, &h);
-    if (err != ESP_OK) {
-        return err;
-    }
-    for (int i = 0; i < 5 && err == ESP_OK; i++) {
-        err = nvs_set_i32(h, TCAL_KEYS[i], cal[i]);
-    }
-    if (err == ESP_OK) {
-        err = nvs_commit(h);
-    }
-    nvs_close(h);
-    return err;
 }
 
 esp_err_t panel_pref_fps_store(bool on)

@@ -40,6 +40,12 @@ void probe_boot_panel(void)
         probe_emitf("{\"t\":\"err\",\"msg\":\"no panel beside the probe: this flash has no ota_0 slot to boot\"}");
         return;
     }
+    nvs_handle_t trial;   /* @req HW-73: the panel's next boot is an install, tested, never grandfathered as an update */
+    if (nvs_open("setuprvt", NVS_READWRITE, &trial) == ESP_OK) {
+        nvs_set_u8(trial, "fresh", 1);
+        nvs_commit(trial);
+        nvs_close(trial);
+    }
     esp_err_t refused = esp_ota_set_boot_partition(panel);
     if (refused != ESP_OK) {
         probe_emitf("{\"t\":\"err\",\"msg\":\"the panel in ota_0 did not verify (%s); still the probe\"}",

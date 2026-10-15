@@ -217,6 +217,13 @@ void panel_touch_counts(uint32_t *samples, uint32_t *errors)
     *errors = 0;
 }
 
+/* @req HW-40. No resistive controller here to fit. */
+bool panel_touch_calibrate(const int *x, const int *y, const int *raw_x, const int *raw_y, int fit[5])
+{
+    (void) x, (void) y, (void) raw_x, (void) raw_y, (void) fit;
+    return false;
+}
+
 static void touch_read_cb(lv_indev_t *indev, lv_indev_data_t *data)
 {
     (void) indev;

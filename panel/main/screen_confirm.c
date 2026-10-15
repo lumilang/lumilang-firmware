@@ -1,11 +1,16 @@
 /* @req HW-73 @req HW-72 @req HW-75
  * Propose, ask, keep or revert, and the report each verdict leaves. NVS "setuprvt" holds the trial (pend, boots,
- * src, in, why), "screenq" the reports (r0..r2, next, dropped), "prefs" share and the panel's random id (pid). */
+ * src, in, why), the digests of the configurations last kept and last refused (kept, refused; ksrc grandfathered
+ * when an update kept it) and the probe's install marker (fresh), "screenq" the
+ * reports (r0..r2, next, dropped), "prefs" share and the panel's random id (pid). */
 #include "screen_confirm.h"
 
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <strings.h>
+
+#include "xpt2046_fit.h"
 
 #define TRIAL "setuprvt"
 #define QUEUE "screenq"
@@ -32,7 +37,7 @@ const char *confirm_reason_name(confirm_reason_t reason)
 {
     return reason == CONFIRM_REASON_TIMEOUT ? "timeout" : reason == CONFIRM_REASON_RESTARTED ? "restarted"
          : reason == CONFIRM_REASON_DIGITS ? "digits" : reason == CONFIRM_REASON_MISSES ? "misses"
-         : reason == CONFIRM_REASON_USER ? "user" : "";
+         : reason == CONFIRM_REASON_USER ? "user" : reason == CONFIRM_REASON_CALIBRATION ? "calibration" : "";
 }
 
 /* ---- the trial ------------------------------------------------------------------------------------------------ */
@@ -64,6 +69,97 @@ static void trial_end(void)
     panel_nvs_erase(TRIAL, "boots");
     panel_nvs_erase(TRIAL, "src");
     panel_nvs_erase(TRIAL, "in");
+}
+
+/* FNV-1a over the configuration's setup line, eight hex digits; false when it has none. A change to what
+ * panel_setup_line() writes for a stored configuration changes its digest, and the panel asks once more. */
+static bool config_digest(const panel_config_t *config, char digest[9])
+{
+    char *line = malloc(512);
+    bool made = line && panel_setup_line(config, line, 512) > 0;
+    uint32_t hash = 2166136261u;
+    for (const char *at = line; made && *at; at++) {
+        hash = (hash ^ (uint8_t) *at) * 16777619u;
+    }
+    snprintf(digest, 9, "%08lx", (unsigned long) hash);
+    free(line);
+    return made;
+}
+
+static bool digest_is(const char *key, const panel_config_t *config)
+{
+    char digest[9], stored[9];
+    return config_digest(config, digest) && panel_nvs_text_get(TRIAL, key, stored, sizeof(stored)) && !strcmp(digest, stored);
+}
+
+static void digest_note(const char *key, const panel_config_t *config)
+{
+    char digest[9];
+    if (config_digest(config, digest)) {
+        panel_nvs_text_set(TRIAL, key, digest);
+    }
+}
+
+void screen_confirm_carry(const panel_config_t *before)
+{
+    panel_config_t after;
+    if (digest_is("kept", before) && panel_config_load(&after) == ESP_OK) {
+        digest_note("kept", &after);
+    }
+}
+
+void screen_confirm_bench_kept(void)
+{
+    panel_config_t config;
+    if (panel_config_load(&config) == ESP_OK) {
+        digest_note("kept", &config);
+    }
+}
+
+/* @req HW-40. A kept fit goes into the configuration as its tcal and is stored; on a failed store, as stored: unfitted. */
+static void store_fit(panel_config_t *config, const confirm_ask_t *ask)
+{
+    if (ask->state != CONFIRM_KEPT || !ask->fitting || ask->input != CONFIRM_TOUCH) {
+        return;
+    }
+    memcpy(config->touch_calibration, ask->fit, sizeof(config->touch_calibration));
+    if (panel_config_store(config) != ESP_OK) {
+        memset(config->touch_calibration, -1, sizeof(config->touch_calibration));
+    }
+}
+
+static void plain_text(char *out, size_t size, const char *text);
+
+/* An update over the air from an image that kept no digest: the configuration it ran is kept, never tested unattended. */
+static void grandfather(const panel_config_t *config)
+{
+    char id[32];
+    digest_note("kept", config);
+    panel_nvs_text_set(TRIAL, "ksrc", "grandfathered");
+    plain_text(id, sizeof(id), config->id);
+    printf("{\"t\":\"confirm\",\"state\":\"grandfathered\",\"id\":\"%s\"}\n", id);
+    fflush(stdout);
+}
+
+/* The first boot after an install: a configuration that describes a panel and that no verdict kept or refused goes on
+ * trial, unless an update over the air brought it from an older image; panelprev stays the one to go back to only if a
+ * verdict kept it. */
+static void install_trial(bool fresh)
+{
+    panel_config_t config;   /* one at a time: app_main's stack holds another */
+    char kept[9];
+    panel_config_load(&config);   /* none stored: the image's built-in one, or no id */
+    if (!config.id[0] || digest_is("kept", &config) || digest_is("refused", &config)) {
+        return;
+    }
+    if (!fresh && !panel_nvs_text_get(TRIAL, "kept", kept, sizeof(kept)) && panel_ota_unconfirmed()) {
+        grandfather(&config);
+        return;
+    }
+    if (panel_config_previous(&config) != ESP_OK || !digest_is("kept", &config)) {
+        panel_config_forget_previous();
+    }
+    trial_start("install", false);
 }
 
 esp_err_t panel_settings_propose(const panel_config_t *config, const char *source, bool live)
@@ -119,6 +215,11 @@ void screen_confirm_asking(confirm_input_t input)
 confirm_boot_t screen_confirm_boot(void)
 {
     try_interrupted();
+    bool fresh = panel_nvs_byte_get(TRIAL, "fresh", 0) != 0;   /* the probe booted this image: an install */
+    panel_nvs_erase(TRIAL, "fresh");
+    if (!trial_pending()) {
+        install_trial(fresh);
+    }
     if (!trial_pending()) {
         return CONFIRM_BOOT_NOTHING;
     }
@@ -242,12 +343,13 @@ int confirm_ask_touch(confirm_ask_t *ask, int x, int y, const confirm_geometry_t
     ask->geometry = *geometry;
     int left, top;
     confirm_corner_box(geometry, shown, &left, &top);
-    bool hit = x >= left && x < left + geometry->target && y >= top && y < top + geometry->target;
+    /* Unfitted, the mapped point means nothing: the press is the tap, and the fit judges the four. */
+    bool hit = ask->fitting || (x >= left && x < left + geometry->target && y >= top && y < top + geometry->target);
     keep_touch(ask, x, y, shown, hit, now_ms);
     if (hit) {
         ask->reached |= (uint8_t) (1u << shown);
         ask->shown_ms = since(ask, now_ms);   /* the next target appears now */
-        if (++ask->step == CONFIRM_CORNERS) {
+        if (++ask->step == CONFIRM_CORNERS && !ask->fitting) {
             ask->state = CONFIRM_KEPT;
         }
         return (int) shown;
@@ -259,10 +361,55 @@ int confirm_ask_touch(confirm_ask_t *ask, int x, int y, const confirm_geometry_t
     return -1;
 }
 
+bool confirm_needs_fit(const panel_config_t *config)
+{
+    const int *numbers = config->touch_calibration;
+    xpt_cal_t fit = {numbers[0], numbers[1], numbers[2], numbers[3], numbers[4]};
+    return !strncasecmp(config->touch_controller, "XPT2046", 7) && !xpt_cal_ok(&fit);
+}
+
+void confirm_ask_fitting(confirm_ask_t *ask)
+{
+    ask->fitting = ask->input == CONFIRM_TOUCH;
+}
+
+bool confirm_ask_taps(const confirm_ask_t *ask, int x[CONFIRM_CORNERS], int y[CONFIRM_CORNERS],
+                      int raw_x[CONFIRM_CORNERS], int raw_y[CONFIRM_CORNERS])
+{
+    if (!ask->fitting || ask->state != CONFIRM_ASKING || ask->step != CONFIRM_CORNERS || ask->touch_count != CONFIRM_CORNERS) {
+        return false;
+    }
+    for (int tap = 0; tap < CONFIRM_CORNERS; tap++) {
+        const confirm_touch_t *touch = &ask->touches[tap];
+        if (touch->raw_x < 0 || touch->raw_y < 0) {
+            return false;
+        }
+        confirm_corner_box(&ask->geometry, (confirm_corner_t) touch->shown, &x[tap], &y[tap]);
+        x[tap] += ask->geometry.target / 2;
+        y[tap] += ask->geometry.target / 2;
+        raw_x[tap] = touch->raw_x;
+        raw_y[tap] = touch->raw_y;
+    }
+    return true;
+}
+
+void confirm_ask_fitted(confirm_ask_t *ask, const int *fit)
+{
+    if (!ask->fitting || ask->state != CONFIRM_ASKING) {
+        return;
+    }
+    if (fit) {
+        memcpy(ask->fit, fit, sizeof(ask->fit));
+    }
+    ask->state = fit ? CONFIRM_KEPT : CONFIRM_REVERTED;
+    ask->reason = fit ? CONFIRM_REASON_NONE : CONFIRM_REASON_CALIBRATION;
+}
+
 void confirm_ask_switch_digits(confirm_ask_t *ask)
 {
     if (ask->state == CONFIRM_ASKING && ask->input == CONFIRM_TOUCH) {
         ask->input = CONFIRM_DIGITS;
+        ask->fitting = false;   /* no taps to fit: touch runs on what it had */
     }
 }
 
@@ -599,6 +746,11 @@ static void try_verdict(const confirm_ask_t *ask)
     if (then) {
         then();
     }
+    panel_config_t config;
+    if (ask->state == CONFIRM_KEPT && panel_config_load(&config) == ESP_OK) {
+        store_fit(&config, ask);   /* after keep(), which stores the turn */
+        digest_note("kept", &config);
+    }
 }
 
 /* A live try a restart cut short: reverted by the restart itself, said once. */
@@ -623,16 +775,26 @@ void screen_confirm_verdict(const confirm_ask_t *ask)
         return;
     }
     panel_config_t config;
-    char back_on[32] = "";
+    char back_on[32] = "", source[16] = "";
     bool stored = panel_config_load(&config) == ESP_OK;
+    if (stored) {
+        store_fit(&config, ask);
+    }
     if (stored && screen_confirm_sharing() && ask->input != CONFIRM_BENCH) {   /* a bench is no evidence */
         report_verdict(&config, ask);
     }
     if (ask->state == CONFIRM_KEPT) {
         trial_end();
+        if (config.id[0]) {
+            digest_note("kept", &config);
+        }
         plain_text(back_on, sizeof(back_on), stored ? config.id : "");
         say_verdict(ask, back_on);
         return;
+    }
+    panel_nvs_text_get(TRIAL, "src", source, sizeof(source));
+    if (!strcmp(source, "install") && config.id[0]) {
+        digest_note("refused", &config);   /* a built-in one comes back after the revert: not asked at every boot */
     }
     esp_err_t restored = panel_config_restore(back_on, sizeof(back_on));
     if (restored == ESP_ERR_NOT_FOUND) {

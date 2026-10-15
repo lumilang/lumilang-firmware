@@ -3,7 +3,8 @@
  * Pure arithmetic, so the host can test it (panel/test/test_xpt2046_fit.c).
  * The fit maps raw counts into the panel's native frame - the frame a
  * capacitive controller reports in - and esp_lcd_touch then applies the
- * panel's own mirror and swap, so a live rotation needs no new fit. */
+ * panel's own mirror and swap, so a live rotation needs no new fit. The
+ * setup line carries it as tcal=x0,x1,y0,y1,swap. */
 #pragma once
 
 #include <stdbool.h>
@@ -17,6 +18,7 @@ typedef struct {
 
 /* A fit spanning less than this many counts across the glass is a slip, not a panel. */
 #define XPT_MIN_SPAN 400
+#define XPT2046_TAPS_MAX 4
 
 static inline bool xpt_cal_ok(const xpt_cal_t *k)
 {
@@ -37,35 +39,55 @@ static inline void xpt_apply(const xpt_cal_t *k, int w, int h, uint16_t rx, uint
     *y = xpt_axis(k->swap ? rx : ry, k->y0, k->y1, h);
 }
 
-/* Least squares r = p*n + q over three taps; returns |corr(n, r)| (0..1) and the counts at n = 0 and n = len-1. */
-static inline double xpt_line(const int n[3], const int r[3], int len, int *at0, int *at1)
+/* Least squares raw = slope * native + offset over `count` taps; returns |corr(native, raw)| (0..1) and the counts at
+ * native 0 and length-1. */
+static inline double xpt2046_axis_line(const int *native, const int *raw, int count, int length, int *at_start, int *at_end)
 {
-    double mn = (n[0] + n[1] + n[2]) / 3.0, mr = (r[0] + r[1] + r[2]) / 3.0, snn = 0, srr = 0, snr = 0;
-    for (int i = 0; i < 3; i++) {
-        snn += (n[i] - mn) * (n[i] - mn);
-        srr += (r[i] - mr) * (r[i] - mr);
-        snr += (n[i] - mn) * (r[i] - mr);
+    double mean_native = 0, mean_raw = 0, native_spread = 0, raw_spread = 0, together = 0;
+    for (int tap = 0; tap < count; tap++) {
+        mean_native += native[tap] / (double) count;
+        mean_raw += raw[tap] / (double) count;
     }
-    if (snn <= 0 || srr <= 0) {
+    for (int tap = 0; tap < count; tap++) {
+        native_spread += (native[tap] - mean_native) * (native[tap] - mean_native);
+        raw_spread += (raw[tap] - mean_raw) * (raw[tap] - mean_raw);
+        together += (native[tap] - mean_native) * (raw[tap] - mean_raw);
+    }
+    if (native_spread <= 0 || raw_spread <= 0) {
         return 0;
     }
-    double p = snr / snn, q = mr - p * mn;
-    *at0 = (int) (q + (q < 0 ? -0.5 : 0.5));
-    double e = p * (len - 1) + q;
-    *at1 = (int) (e + (e < 0 ? -0.5 : 0.5));
-    double c = snr / __builtin_sqrt(snn * srr);
-    return c < 0 ? -c : c;
+    double slope = together / native_spread, offset = mean_raw - slope * mean_native, end = slope * (length - 1) + offset;
+    *at_start = (int) (offset + (offset < 0 ? -0.5 : 0.5));
+    *at_end = (int) (end + (end < 0 ? -0.5 : 0.5));
+    double correlation = together / __builtin_sqrt(native_spread * raw_spread);
+    return correlation < 0 ? -correlation : correlation;
 }
 
-/* Three taps at native points (nx, ny) read raw (rx, ry): which raw axis follows which native
- * one, and where each reads at the glass's edges. False when no assignment correlates well. */
-static inline bool xpt_fit(const int nx[3], const int ny[3], const int rx[3], const int ry[3], int w, int h,
-                           xpt_cal_t *out)
+/* `count` taps at native points read raw counts: which raw axis follows which native one, and where each reads at the
+ * glass's edges. False when no assignment correlates well. */
+static inline bool xpt2046_fit_taps(const int *native_x, const int *native_y, const int *raw_x, const int *raw_y, int count,
+                                    int width, int height, xpt_cal_t *out)
 {
-    xpt_cal_t s = {0}, t = {0};
-    double ss = xpt_line(nx, rx, w, &s.x0, &s.x1) + xpt_line(ny, ry, h, &s.y0, &s.y1);
-    double ts = xpt_line(nx, ry, w, &t.x0, &t.x1) + xpt_line(ny, rx, h, &t.y0, &t.y1);
-    t.swap = 1;
-    *out = ts > ss ? t : s;
-    return (ts > ss ? ts : ss) >= 1.8 && xpt_cal_ok(out);
+    xpt_cal_t straight = {0}, crossed = {0};
+    double straight_score = xpt2046_axis_line(native_x, raw_x, count, width, &straight.x0, &straight.x1)
+                            + xpt2046_axis_line(native_y, raw_y, count, height, &straight.y0, &straight.y1);
+    double crossed_score = xpt2046_axis_line(native_x, raw_y, count, width, &crossed.x0, &crossed.x1)
+                           + xpt2046_axis_line(native_y, raw_x, count, height, &crossed.y0, &crossed.y1);
+    crossed.swap = 1;
+    *out = crossed_score > straight_score ? crossed : straight;
+    return (crossed_score > straight_score ? crossed_score : straight_score) >= 1.8 && xpt_cal_ok(out);
+}
+
+/* Taps at points shown on the glass: esp_lcd_touch's mirror then swap of a native width x height frame, undone, then
+ * fitted. */
+static inline bool xpt2046_fit_shown(const int *shown_x, const int *shown_y, const int *raw_x, const int *raw_y, int count,
+                                     bool swap_xy, bool mirror_x, bool mirror_y, int width, int height, xpt_cal_t *out)
+{
+    int native_x[XPT2046_TAPS_MAX], native_y[XPT2046_TAPS_MAX];
+    for (int tap = 0; tap < count && tap < XPT2046_TAPS_MAX; tap++) {
+        int across = swap_xy ? shown_y[tap] : shown_x[tap], down = swap_xy ? shown_x[tap] : shown_y[tap];
+        native_x[tap] = mirror_x ? width - across : across;
+        native_y[tap] = mirror_y ? height - down : down;
+    }
+    return count <= XPT2046_TAPS_MAX && xpt2046_fit_taps(native_x, native_y, raw_x, raw_y, count, width, height, out);
 }

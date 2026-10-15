@@ -39,11 +39,14 @@ esp_err_t panel_config_restore(char *id, size_t size)
     snprintf(id, size, "%s", s_current.id);
     return ESP_OK;
 }
+esp_err_t panel_config_previous(panel_config_t *config) { *config = s_previous; return s_have_previous ? ESP_OK : ESP_ERR_NOT_FOUND; }
+esp_err_t panel_config_forget_previous(void) { memset(&s_previous, 0, sizeof(s_previous)); return ESP_OK; }
 int panel_setup_line(const panel_config_t *config, char *out, size_t size) { return snprintf(out, size, "id=%s", config->id); }
 void panel_confirm_wake(void) {}
 void panel_confirm_restart(void) { s_restart_asked = true; }
 void panel_setup_mqtt_connected(void) {}
 const char *panel_confirm_firmware(void) { return "test"; }
+bool panel_ota_unconfirmed(void) { return false; }   /* a USB flash: no probation */
 void panel_confirm_random(uint8_t *out, size_t size) { memset(out, 9, size); }
 
 static panel_config_t board(const char *id)
@@ -69,6 +72,7 @@ static void reset_all(void)
     memset(&s_rec, 0, sizeof(s_rec));
     s_current = board("confirmed");
     s_have_previous = false;
+    digest_note("kept", &s_current);   /* the glass confirmed it once */
     boot(ESP_RST_POWERON);
 }
 

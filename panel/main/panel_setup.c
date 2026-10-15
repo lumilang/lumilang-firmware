@@ -38,6 +38,7 @@
 #include "board_io.h"
 #include "board_io_st7701.h"
 #include "screen_confirm.h"   /* @req HW-73: a stored line is a proposal the glass confirms */
+#include "xpt2046_fit.h"
 #include "setup_pins.h"
 #if CONFIG_SPIRAM
 #include "esp_psram.h"
@@ -299,7 +300,7 @@ static void ssid_word(char *out, size_t n, const char *ssid)
 
 /* ---- the setup line: one table entry per field -------------------------- */
 
-typedef enum { F_STR, F_INT, F_BOOL, F_LIST, F_BUS, F_SHAPE, F_RGB, F_EPD, F_ROT, F_PATH, F_BYTE, F_POWER, F_HOLDS } field_kind_t;
+typedef enum { F_STR, F_INT, F_BOOL, F_LIST, F_BUS, F_SHAPE, F_RGB, F_EPD, F_ROT, F_PATH, F_BYTE, F_POWER, F_HOLDS, F_FIT } field_kind_t;
 
 typedef struct {
     const char *key;
@@ -327,6 +328,7 @@ static const setup_field_t FIELDS[] = {
     STR("tctrl", touch_controller),
     FLD("tirq", F_INT, touch_int, 1), FLD("tadr", F_INT, touch_addr, 1),   /* @req HW-64: GT911 INT, address */
     FLD("tcs", F_INT, touch_cs, 1), FLD("tmiso", F_INT, touch_miso, 1),   /* @req HW-40: SPI touch */
+    FLD("tcal", F_FIT, touch_calibration, 5),   /* @req HW-40: an XPT2046's fit x0,x1,y0,y1,swap (xpt2046_fit.h) */
     FLD("wmm", F_INT, width_mm, 1), FLD("hmm", F_INT, height_mm, 1),   /* @req HW-11 */
     FLD("dmm", F_INT, diagonal_mm, 1), FLD("shape", F_SHAPE, shape, sizeof(((panel_config_t *) 0)->shape)),
     FLD("epd", F_EPD, epd, sizeof(((panel_config_t *) 0)->epd)),   /* @req HW-46: proven | tricolour */
@@ -370,7 +372,7 @@ static void setup_defaults(panel_config_t *c)
     c->touch_sda = c->touch_scl = c->touch_rst = c->touch_int = c->touch_cs = c->touch_miso = -1;
     c->expander_low = BOARD_IO_EXPANDER_LOW_DEFAULT;   /* @req HW-67: resets active low unless explow= says */
     for (size_t i = 0; i < NFIELDS; i++) {
-        if (FIELDS[i].kind == F_LIST) {
+        if (FIELDS[i].kind == F_LIST || FIELDS[i].kind == F_FIT) {
             for (int j = 0; j < FIELDS[i].n; j++) {
                 ((int *) ((char *) c + FIELDS[i].off))[j] = -1;
             }
@@ -419,12 +421,30 @@ static int rotation_set(const setup_field_t *field, const char *value, void *at)
            (field->kind == F_ROT ? board_io_rotation_valid(*number) : *number >= -1 && *number <= 0xff);
 }
 
-/* The kinds with a parser of their own: rgb's timing, pwr's enables (HW-83), exhold's holds (HW-67), rotation's words. */
+/* @req HW-40. Five numbers that make a fit: each axis spans XPT_MIN_SPAN counts, swap is 0 or 1. */
+static int fit_set(char *value, int *at)
+{
+    int numbers[5];
+    if (list_of(value, numbers, 5) != 5) {
+        return 0;
+    }
+    xpt_cal_t fit = {numbers[0], numbers[1], numbers[2], numbers[3], numbers[4]};
+    if (!xpt_cal_ok(&fit)) {
+        return 0;
+    }
+    memcpy(at, numbers, sizeof(numbers));
+    return 1;
+}
+
+/* The kinds with a parser of their own: rgb's timing, pwr's enables (HW-83), exhold's holds (HW-67), tcal's fit (HW-40),
+ * rotation's words. */
 static int parsed_set(const setup_field_t *field, char *value, void *at)
 {
     int pins[BOARD_IO_POWER_MAX], levels[BOARD_IO_POWER_MAX];
     board_io_expander_hold_t holds[BOARD_IO_HOLD_MAX];
     switch (field->kind) {
+    case F_FIT:
+        return fit_set(value, at);
     case F_RGB:
         return rgb_of(value, at);
     case F_POWER:
@@ -473,7 +493,7 @@ static size_t field_span(const setup_field_t *field)
     case F_STR: case F_SHAPE: case F_EPD: case F_PATH: case F_POWER: case F_HOLDS: return field->n;
     case F_BOOL: return sizeof(bool);
     case F_RGB: return sizeof(int) * 7 + sizeof(bool) * 4;   /* the timing; the guards are fields of their own */
-    case F_LIST: return sizeof(int) * field->n;
+    case F_LIST: case F_FIT: return sizeof(int) * field->n;
     default: return sizeof(int);
     }
 }
@@ -522,7 +542,7 @@ static int field_word(char *out, size_t size, const panel_config_t *config, cons
         return snprintf(out, size, " %s=%d", field->key, *(const bool *) at ? 1 : 0);
     case F_BUS:
         return snprintf(out, size, " %s=%s", field->key, bus_word(*(const panel_bus_t *) at));
-    case F_LIST:
+    case F_LIST: case F_FIT:
         return list_word(out, size, field, at);
     case F_RGB:
         return timing_word(out, size, field, at);

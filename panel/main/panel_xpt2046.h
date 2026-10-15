@@ -5,16 +5,16 @@
 #include "panel.h"
 
 #if __has_include("esp_lcd_touch_xpt2046.h")
-#include "esp_lcd_panel_ops.h"
 #include "esp_lcd_touch.h"
 
 #define PANEL_HAS_XPT2046 1
 
-/* On SPI2_HOST, which the panel's own bus already opened with MISO = touch_miso. */
+/* On SPI2_HOST, which the panel's own bus already opened with MISO = touch_miso; mapped by the configuration's tcal. */
 esp_err_t panel_xpt2046_open(const panel_config_t *c, esp_lcd_touch_handle_t *out);
-/* Before the touch task starts: the stored fit, or three taps for one (first boot, or the screen held). */
-void      panel_xpt2046_settle(const panel_config_t *c, esp_lcd_panel_handle_t panel,
-                               esp_lcd_panel_io_handle_t io, esp_lcd_touch_handle_t tp);
+/* The last press's raw counts, averaged over it; false before any. */
+bool      panel_xpt2046_counts(int *x, int *y);
+/* panel.h's panel_touch_calibrate(), for this controller. */
+bool      panel_xpt2046_calibrate(const int *x, const int *y, const int *raw_x, const int *raw_y, int fit[5]);
 #else
 #define PANEL_HAS_XPT2046 0
 #endif

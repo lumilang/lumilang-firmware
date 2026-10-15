@@ -22,7 +22,7 @@ typedef enum { CONFIRM_TOP_LEFT, CONFIRM_TOP_RIGHT, CONFIRM_BOTTOM_RIGHT, CONFIR
 typedef enum { CONFIRM_ASKING, CONFIRM_KEPT, CONFIRM_REVERTED } confirm_state_t;
 typedef enum {
     CONFIRM_REASON_NONE, CONFIRM_REASON_TIMEOUT, CONFIRM_REASON_RESTARTED, CONFIRM_REASON_DIGITS, CONFIRM_REASON_MISSES,
-    CONFIRM_REASON_USER
+    CONFIRM_REASON_USER, CONFIRM_REASON_CALIBRATION
 } confirm_reason_t;
 typedef enum { CONFIRM_BOOT_NOTHING, CONFIRM_BOOT_ASK, CONFIRM_BOOT_REVERT } confirm_boot_t;
 
@@ -60,7 +60,12 @@ esp_err_t panel_orient_confirm(const char *source);
  * configuration. 0, or the error. */
 esp_err_t screen_confirm_restore(char *id, size_t size);
 
-/* Early in app_main: counts a boot on trial and wakes the asking; a second boot of one reverts here and restarts. */
+/* A change the panel made itself (an e-paper strike's fallback): a configuration kept before it stays kept. */
+void screen_confirm_carry(const panel_config_t *before);
+/* The host OS, a bench that wrote its own board into NVS: nobody is at its glass, so that board counts as kept. */
+void screen_confirm_bench_kept(void);
+/* Early in app_main: a configuration no kept verdict confirmed goes on trial (the first boot after an install), then a
+ * boot on trial is counted and wakes the asking; a second boot of one reverts here and restarts. */
 confirm_boot_t screen_confirm_boot(void);
 confirm_boot_t confirm_boot_step(bool pending, int boots);
 
@@ -102,6 +107,8 @@ typedef struct {
     confirm_counters_t counters;  /* over the test, set at the verdict */
     confirm_touch_t touches[CONFIRM_TOUCHES_MAX];
     int touch_count, touches_dropped;
+    bool fitting;                 /* @req HW-40: unfitted resistive touch: the press made is the shown corner's tap */
+    int fit[5];                   /* what the four taps fitted, tcal's numbers, once kept */
 } confirm_ask_t;
 
 /* `shuffle` picks the order the corners are shown in: one at a time, so a mirrored or swapped touch lands outside the
@@ -117,6 +124,14 @@ void confirm_ask_raw(confirm_ask_t *ask, int raw_x, int raw_y, int strength);
 void confirm_ask_release(confirm_ask_t *ask, int64_t now_ms);
 /* esp_lcd_touch's software mirror then swap, undone: the controller's point for a mapped one. */
 void confirm_touch_unmap(bool swap_xy, bool mirror_x, bool mirror_y, int x_max, int y_max, int *x, int *y);
+/* @req HW-40. An XPT2046 configured without a usable tcal= is fitted by the test; confirm_ask_fitting() after begin. */
+bool confirm_needs_fit(const panel_config_t *config);
+void confirm_ask_fitting(confirm_ask_t *ask);
+/* All four taps of a fitting test, in tap order: the point shown and the counts read; false until then. */
+bool confirm_ask_taps(const confirm_ask_t *ask, int x[CONFIRM_CORNERS], int y[CONFIRM_CORNERS],
+                      int raw_x[CONFIRM_CORNERS], int raw_y[CONFIRM_CORNERS]);
+/* The fit they made keeps the test (stored as tcal with the configuration); NULL reverts it, reason calibration. */
+void confirm_ask_fitted(confirm_ask_t *ask, const int *fit);
 /* "Picture right, touch wrong": the touch test goes on as the digits test, its presses kept. */
 void confirm_ask_switch_digits(confirm_ask_t *ask);
 /* A lab bench answered for the glass: kept, input bench. */

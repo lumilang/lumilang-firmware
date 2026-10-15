@@ -12,6 +12,8 @@ void host_error_check_failed(esp_err_t result, const char *expression, const cha
     abort();
 }
 
+void screen_confirm_carry(const panel_config_t *before) { (void) before; }   /* screen_confirm.c's: no trial here */
+
 static int s_failures;
 
 static void check(bool ok, const char *what)
