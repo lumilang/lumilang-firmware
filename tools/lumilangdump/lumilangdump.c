@@ -70,10 +70,10 @@ static void extra_fields(lv_obj_t *obj, const lv_area_t *a, const char *text, lv
     if (dx || dy) fprintf(out, ",\"clip\":[%d,%d]", dx, dy);
     if (starved) fputs(",\"starved\":true", out);
     if (node_offscreen(obj, a)) fputs(",\"off\":true", out);
-    int32_t pad;
-    if (lumilang_node_grab_area(obj, &pad)) {
-        fprintf(out, ",\"grab\":[%d,%d,%d,%d]", (int) a->x1 - (int) pad, (int) a->y1 - (int) pad,
-                (int) lv_area_get_width(a) + 2 * (int) pad, (int) lv_area_get_height(a) + 2 * (int) pad);
+    int32_t pad_x, pad_y;
+    if (lumilang_node_grab_area(obj, &pad_x, &pad_y)) {
+        fprintf(out, ",\"grab\":[%d,%d,%d,%d]", (int) a->x1 - (int) pad_x, (int) a->y1 - (int) pad_y,
+                (int) lv_area_get_width(a) + 2 * (int) pad_x, (int) lv_area_get_height(a) + 2 * (int) pad_y);
     }
     /* A transformed widget is drawn through one ARGB layer allocated whole: its box and 5 px a side (#1173). */
     if (lv_obj_get_layer_type(obj) == LV_LAYER_TYPE_TRANSFORM)

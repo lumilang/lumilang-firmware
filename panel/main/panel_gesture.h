@@ -64,6 +64,9 @@ void panel_gesture_service(void);
  * `home` on a board that has not been provisioned yet has nowhere to go. */
 void panel_gesture_enable(bool on);
 
+/* After a quarter turn's lumilang_set_dpi_axes(): every threshold on the axis it now travels, @@GEST again; nothing before start. @req HW-95 */
+void panel_gesture_turned(void);
+
 /* A system verb from the navigation bar (navbar.h): sys.back, sys.home or
  * sys.settings. Queued as the matching gesture's action and acted on in the
  * next service pass. Returns false for any other verb. */

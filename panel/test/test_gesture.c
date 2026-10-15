@@ -1001,6 +1001,14 @@ static void pixels_that_are_not_square(void)
     gest_pan_t pan;
     gest_pan_init(&pan, &seven);
     ok(pan.claim_px == 26 && pan.claim_y_px == 28, "a page drag claims at 26 px across and gives back at 28 down");
+
+    gest_feed(&gesture, 2, 300, true, 0, false);
+    gest_turn(&gesture, &pan);
+    ok(gesture.panel.w == 600 && gesture.panel.h == 1024 && !gesture.down && gesture.phase == GEST_PHASE_IDLE, "a quarter turn swaps the glass and drops the stroke in flight");
+    ok(gesture.reach[GESTURE_AXIS_X].strip_px == 28 && gesture.reach[GESTURE_AXIS_Y].strip_px == 26, "turned, 4 mm is 28 px at the sides and 26 at the top");
+    ok(gesture.reach[GESTURE_AXIS_X].commit_px == 83 && gesture.reach[GESTURE_AXIS_Y].commit_px == 79, "and 12 mm 83 px across, 79 down");
+    ok(gest_edge_at(&gesture, 27, 512) == GEST_EDGE_LEFT && gest_edge_at(&gesture, 300, 25) == GEST_EDGE_TOP && gest_edge_at(&gesture, 300, 26) == GEST_EDGE_NONE, "the left strip is 28 px, the top one 26");
+    ok(pan.claim_px == 28 && pan.claim_y_px == 26 && pan.turn_px == 150, "a page drag claims at 28 px across, gives back at 26 down and turns at a quarter of 600");
 }
 
 int main(void)

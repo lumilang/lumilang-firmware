@@ -76,9 +76,7 @@ drag_put_all_back
 drag_release
 drag_on
 drag_cb
-apply_drag
 drag_handover_cb
-lumilang_drag_debug
 drag_readout
 global_slot
 global_decl
@@ -325,7 +323,6 @@ gate_take
 gate_head
 gate_close_swapped
 gate_close
-apply_zone
 zone_exact
 zone_walk
 zone_is_above

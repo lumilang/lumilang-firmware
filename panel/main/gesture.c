@@ -586,6 +586,13 @@ void gest_pan_init(gest_pan_t *p, const gest_panel_t *panel)
     p->turn_px    = panel->w * GEST_PAN_TURN_PER_MILLE / 1000;
 }
 
+void gest_turn(gest_t *gesture, gest_pan_t *pan)
+{
+    gest_panel_t turned = { .w = gesture->panel.h, .h = gesture->panel.w, .dpi_x = gesture->panel.dpi_y, .dpi_y = gesture->panel.dpi_x, .round = gesture->panel.round };
+    gest_init(gesture, &turned);
+    gest_pan_init(pan, &turned);
+}
+
 static void pan_hist(gest_pan_t *p, int32_t dx, uint32_t ms)
 {
     p->hist_dx[p->hist_head] = dx;

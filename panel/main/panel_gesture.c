@@ -357,6 +357,20 @@ static void drop_stroke(void)
     s_pending_swipe = NULL;
 }
 
+/* @@GEST: what the harness asserts about the strips, and what tells a boot log something watches the pointer. */
+static void gesture_line(double dpi_x, double dpi_y)
+{
+    const gesture_reach_t *down = &s_g.reach[GESTURE_AXIS_Y], *across = &s_g.reach[GESTURE_AXIS_X];   /* @req HW-95 */
+    printf("@@GEST {\"strip\":%d,\"claim\":%d,\"commit\":%d,\"cancel\":%d,"
+           "\"fling\":%d,\"sample_ms\":%d,\"dpi\":%d,\"round\":%s,\"dpi_x\":%.2f,\"dpi_y\":%.2f,"
+           "\"strip_x\":%d,\"claim_x\":%d,\"commit_x\":%d,\"cancel_x\":%d,\"fling_x\":%d}\n",
+           (int) down->strip_px, (int) down->claim_px, (int) down->commit_px,
+           (int) down->cancel_px, (int) down->fling_px_s, GEST_SAMPLE_MS,
+           (int) lround(dpi_y), s_g.panel.round ? "true" : "false", dpi_x, dpi_y, (int) across->strip_px,
+           (int) across->claim_px, (int) across->commit_px, (int) across->cancel_px, (int) across->fling_px_s);
+    fflush(stdout);
+}
+
 void panel_gesture_start(lv_indev_t *indev, int width, int height, double dpi_x, double dpi_y, bool round)
 {
     gest_panel_t geometry = { .w = width, .h = height, .dpi_x = LUMILANG_PX(dpi_x), .dpi_y = LUMILANG_PX(dpi_y),
@@ -391,36 +405,34 @@ void panel_gesture_start(lv_indev_t *indev, int width, int height, double dpi_x,
         }
     }
     s_started = true;
+    gesture_line(dpi_x, dpi_y);
+}
 
-    /* Machine-readable, because the harness has to be able to assert that an
-     * image has gestures and what size its strips are - and because a person
-     * reading a boot log should be able to see that something is watching the
-     * pointer. A privilege nobody can see is a privilege nobody audits. */
-    const gesture_reach_t *down = &s_g.reach[GESTURE_AXIS_Y], *across = &s_g.reach[GESTURE_AXIS_X];   /* @req HW-95 */
-    printf("@@GEST {\"strip\":%d,\"claim\":%d,\"commit\":%d,\"cancel\":%d,"
-           "\"fling\":%d,\"sample_ms\":%d,\"dpi\":%d,\"round\":%s,\"dpi_x\":%.2f,\"dpi_y\":%.2f,"
-           "\"strip_x\":%d,\"claim_x\":%d,\"commit_x\":%d,\"cancel_x\":%d,\"fling_x\":%d}\n",
-           (int) down->strip_px, (int) down->claim_px, (int) down->commit_px,
-           (int) down->cancel_px, (int) down->fling_px_s, GEST_SAMPLE_MS,
-           (int) lround(dpi_y), round ? "true" : "false", dpi_x, dpi_y, (int) across->strip_px,
-           (int) across->claim_px, (int) across->commit_px, (int) across->cancel_px, (int) across->fling_px_s);
-    fflush(stdout);
+/* A stroke that will never see its release: dropped, and what the bottom strip pinned given back. @req UI-5 */
+static void abandon_stroke(void)
+{
+    drop_stroke();
+    unpin_scrollables(lv_screen_active());
+    unpin_scrollables(lv_layer_top());
+    handle_kill();
 }
 
 void panel_gesture_enable(bool on)
 {
     s_on = on;
     if (!on) {
-        /* Drop any stroke in flight rather than leaving the state machine
-         * half-way through one that will never be released. */
-        drop_stroke();
-        /* And give back anything the bottom strip was holding still. A stroke
-         * abandoned here never sees its release sample, and a list that stayed
-         * pinned would read as a list that had stopped working. @req UI-5 */
-        unpin_scrollables(lv_screen_active());
-        unpin_scrollables(lv_layer_top());
-        handle_kill();
+        abandon_stroke();
     }
+}
+
+void panel_gesture_turned(void)
+{
+    if (!s_started) {
+        return;
+    }
+    abandon_stroke();
+    gest_turn(&s_g, &s_pan);
+    gesture_line(lumilang_dpi_x(), lumilang_dpi_y());
 }
 
 int panel_gesture_inset(void)

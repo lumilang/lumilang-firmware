@@ -287,14 +287,15 @@ static void zones(void)
 
 static void slop(void)
 {
-    near(drag_slop(5, 5, 12, -1), DRAG_WAIT, "below the slop the press waits: a tap");
-    near(drag_slop(13, 2, 12, DRAG_X), DRAG_TAKE, "past it along a slider's axis the drag takes it");
-    near(drag_slop(2, 13, 12, DRAG_X), DRAG_YIELD, "across a horizontal slider's axis it goes to the scroll");
-    near(drag_slop(13, 2, 12, DRAG_Y), DRAG_YIELD, "and across a vertical one's");
-    near(drag_slop(2, 13, 12, -1), DRAG_TAKE, "a 2-D or polar drag takes any direction");
-    near(drag_slop(0, 0, 0, DRAG_X), DRAG_TAKE, "slop 0: the first move drags");
-    near(zone_pad_auto(300, 18, 42), 12, "a 3 mm track's grab area grows 2 mm each side, to 7 mm");
-    near(zone_pad_auto(300, 42, 42), 0, "a 7 mm one needs no pad");
+    near(drag_slop(5, 5, 12, 12, -1), DRAG_WAIT, "below the slop the press waits: a tap");
+    near(drag_slop(13, 2, 12, 12, DRAG_X), DRAG_TAKE, "past it along a slider's axis the drag takes it");
+    near(drag_slop(2, 13, 12, 12, DRAG_X), DRAG_YIELD, "across a horizontal slider's axis it goes to the scroll");
+    near(drag_slop(13, 2, 12, 12, DRAG_Y), DRAG_YIELD, "and across a vertical one's");
+    near(drag_slop(2, 13, 12, 12, -1), DRAG_TAKE, "a 2-D or polar drag takes any direction");
+    near(drag_slop(0, 0, 0, 0, DRAG_X), DRAG_TAKE, "slop 0: the first move drags");
+    zone_pad_t track = zone_pad_axes(300, 18, 42, 42), wide = zone_pad_axes(300, 42, 42, 42);
+    yes(track.x == 12 && track.y == 12, "a 3 mm track's grab area grows 2 mm each side, to 7 mm");
+    yes(wide.x == 0 && wide.y == 0, "a 7 mm one needs no pad");
 }
 
 /* The key padded 9 px whose grab area holds (x, y) with the nearest centre, as zone_walk() picks; -1 none. */
@@ -303,7 +304,7 @@ static int pick(const zone_box_t *k, int n, int32_t x, int32_t y)
     int best = -1;
     int64_t d2 = INT64_MAX;
     for (int i = 0; i < n; i++)
-        if (zone_holds(k[i], 9, x, y) && zone_d2(k[i], x, y) < d2) best = i, d2 = zone_d2(k[i], x, y);
+        if (zone_holds(k[i], (zone_pad_t) { 9, 9 }, x, y) && zone_d2(k[i], x, y) < d2) best = i, d2 = zone_d2(k[i], x, y);
     return best;
 }
 
@@ -311,8 +312,8 @@ static int pick(const zone_box_t *k, int n, int32_t x, int32_t y)
 static void grab(void)
 {
     const zone_box_t k[] = { { 0, 0, 23, 23 }, { 36, 0, 59, 23 }, { 0, 36, 23, 59 } };
-    near(zone_holds(k[0], 9, -6, 12), 1, "a key padded 9 px holds a point 6 px off its box");
-    near(zone_holds(k[0], 0, -6, 12), 0, "and without a pad does not");
+    near(zone_holds(k[0], (zone_pad_t) { 9, 9 }, -6, 12), 1, "a key padded 9 px holds a point 6 px off its box");
+    near(zone_holds(k[0], (zone_pad_t) { 0, 0 }, -6, 12), 0, "and without a pad does not");
     near(pick(k, 3, 12, 28), 0, "4 px below the upper key, in both pads: the upper key's centre is nearer");
     near(pick(k, 3, 12, 32), 2, "8 px below it: the lower key, across rows");
     int32_t x = -6, y = 30;
@@ -369,8 +370,27 @@ static void inside(void)
 static float coord_at(drag_box_t area, int32_t px, int32_t py, int which)
 {
     float c[4], diam, cy;
-    drag_coords(area, px, py, c, &diam, &cy);
+    drag_coords(area, px, py, 1.0f, c, &diam, &cy);
     return c[which];
+}
+
+/* A pixel aspect of 0.95 (168.66 x 177.37 dpi): 7 mm is 47 px across and 49 down; a 30 mm knob is 200 x 190 px. @req HW-95 */
+static void pixels_that_are_not_square(void)
+{
+    zone_pad_t dot = zone_pad_axes(2, 2, 47, 49), line = zone_pad_axes(7, 300, 47, 49);
+    yes(2 + 2 * dot.x >= 47 && 2 + 2 * dot.x <= 48 && 2 + 2 * dot.y >= 49 && 2 + 2 * dot.y <= 50, "a 2 px dot's grab area reaches 7 mm on both axes: 47 px across, 49 down");
+    yes(line.x == 20 && line.y == 21, "a 1 mm wide line grows 3 mm a side: 20 px across, 21 down");
+    near(drag_slop(0, 41, 40, 42, -1), DRAG_WAIT, "41 px down is inside a slop of 40 px across and 42 down");
+    near(drag_slop(41, 0, 40, 42, -1), DRAG_TAKE, "41 px across is past it");
+    near(drag_slop(30, 31, 40, 42, DRAG_X), DRAG_TAKE, "30 px across and 31 down runs along a slider in millimetres");
+    drag_box_t knob_box = { 0, 0, 199, 189 };
+    float pointer[4], diameter, centre_y, aspect = 200.0f / 190.0f;
+    drag_coords(knob_box, 200, 95, aspect, pointer, &diameter, &centre_y);
+    float side = pointer[DRAG_RADIUS];
+    drag_coords(knob_box, 100, 0, aspect, pointer, &diameter, &centre_y);
+    yes(fabsf(side - 50) < 0.5f && fabsf(pointer[DRAG_RADIUS] - 50) < 0.5f, "a 200 x 190 px knob's rim is radius 50 across and down");
+    drag_coords(knob_box, 171, 28, aspect, pointer, &diameter, &centre_y);
+    yes(fabsf(pointer[DRAG_ANGLE] - 315) < 0.5f && fabsf(pointer[DRAG_RADIUS] - 50) < 0.5f, "and 45 degrees up its rim is 315 degrees, radius 50");
 }
 
 /* A fader's value with the pointer at row `py`: 11 wide, `bh` tall at the origin, `pad` on every side (audio_mixer on 320x240: 16 padded), -60..10 to_top. */
@@ -602,6 +622,7 @@ int main(int nargs, const char *argv[])
     inside();
     vertical();
     narrow_fader();
+    pixels_that_are_not_square();
     blend();
     fling();
     /* every argument is a display height in px, a shipped board's (test_drag_boards.py passes them) */

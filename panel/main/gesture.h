@@ -489,6 +489,8 @@ typedef struct {
 } gest_pan_t;
 
 void gest_pan_init(gest_pan_t *p, const gest_panel_t *panel);
+/* A quarter turn: both recognisers derived again with the sides and the densities swapped, a stroke in flight dropped. @req HW-95 */
+void gest_turn(gest_t *gesture, gest_pan_t *pan);
 
 /* One sample. `owned` is read on the press only: an edge strip, a control
  * that owns its drag, or a sideways scroller under the finger. DRAG is the
