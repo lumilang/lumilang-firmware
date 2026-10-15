@@ -48,7 +48,7 @@ module.exports = async function probingScenarios({check, scenario}) {
       check(fingerprints(page) === 1, 'the fingerprint was asked for once with nothing pressed after Start detection: ' + fingerprints(page));
       await page.clock.advance(60000);
       check(sessions(page) === 1 && fingerprints(page) === 1, 'and no second begin later: ' + sessions(page) + ' ' + fingerprints(page));
-      check(hasButton(page), 'once the card waits on the person with a candidate, the probe is idle and the button is back');
+      check(!hasButton(page) && !page.$('fpBox').innerHTML.includes('id="fpRunning"'), 'a candidate card waits on the person: its buttons are the choice, no Start beside it (test_page_onestep.js)');
     });
   }
 

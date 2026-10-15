@@ -267,7 +267,7 @@ function makeFingerprint(env) {
         '<details id="fpHow"><summary>' + tx('choice.link') + '</summary><p class="hint">' + tx('choice.how') + '</p></details>'
       : serviceDownHtml(env.api, F, tx)) +
       '<p id="fpChoiceMsg" class="after" style="display:block"></p>';
-    if (svc) $('fpIdentify').onclick = () => busyNow(env) || identify();
+    if (svc && $('fpIdentify')) $('fpIdentify').onclick = () => busyNow(env) || identify();   // no button while the probe runs or a card asks
     if (!svc && $('fpHealthAgain')) $('fpHealthAgain').onclick = () => { F.healthChecked = false; F.healthRefused = false; renderChoice(); health().then(flush); };
   }
   // @req WEB-35 - the card shows the probe running in place of Start detection, so a second press cannot collide with it.
@@ -418,7 +418,7 @@ function makeFingerprint(env) {
   function stopDetecting() { loop.step = null; running(false); env.waiting(false); $('fpBox').innerHTML = '<p class="hint">' + tx('loop.stopped') + '</p>'; }
 
   function heading(candidate, reply) {
-    return '<strong>' + tx('loop.candidate', {name: nameOf(candidate.board)}) + '</strong>' + replyNotes(reply, nameOf, tx);
+    return '<strong>' + tx(weakOf(candidate) ? 'loop.possibly' : 'loop.candidate', {name: nameOf(candidate.board)}) + '</strong>' + earlierNote(env, candidate.board, nameOf, tx) + replyNotes(reply, nameOf, tx);
   }
 
   // The one definition of a passed probe (DEC-130): whole record taken, hello answered, and the API's `confirm` step; anything else gets no install.
@@ -433,7 +433,7 @@ function makeFingerprint(env) {
     running(false);   // from here the card waits on the person, and the probe on the card
     if (probeHere && candidate) { askConsent(candidate, reply, step); return; }   // no candidate: nothing to name, so nothing is driven
     if (!candidate && reply.not_recognised) { env.waiting(false); $('fpBox').innerHTML = notRecognisedHtml(reply, nameOf, tx); wireNotRecognised($, env); return; }
-    if (!candidate || NOT_FOUND.includes(step.kind)) { env.waiting(false); $('fpBox').innerHTML = notFoundHtml(reply, step, nameOf, tx, esc) + more(); wireMore(); return; }
+    if (!candidate || NOT_FOUND.includes(step.kind)) { env.waiting(false); $('fpBox').innerHTML = notFoundHtml(reply, nameOf, tx) + more(); wireMore(); return; }
     env.waiting(true);   // the silent stop: the person decides now, and the page says so
     $('fpBox').innerHTML = '<div id="fpLoop" class="notice" data-board="' + esc(candidate.board) + '">' + heading(candidate, reply) + offerHtml(passed, probeStep, step, tx, esc) + '</div>' + more();
     wireMore();
@@ -444,7 +444,7 @@ function makeFingerprint(env) {
   // WEB-34: no candidate's pins are driven until the person agrees to try that board.
   function askConsent(candidate, reply, step) {
     const board = candidate.board, record = (value, then) => () => { loop.consent[board] = value; loop.lines.push({t: 'consent', board, answer: value}); then(); };
-    showConsent($, env, tx, {candidate, step, card: env.boards.find(x => x.id === board) || {}, commands: step.commands.map(String), board: esc(board), name: nameOf(board), notes: replyNotes(reply, nameOf, tx)},
+    showConsent($, env, tx, {candidate, step, card: env.boards.find(x => x.id === board) || {}, commands: step.commands.map(String), board: esc(board), name: nameOf(board), notes: earlierNote(env, board, nameOf, tx) + replyNotes(reply, nameOf, tx)},
       {yes: record('yes', () => runStep(step)), no: record('no', () => { attempt('cancelled', 'user', [], candidate.line); nextCandidate(); }), skip: stopDetecting});
   }
 
@@ -455,7 +455,7 @@ function makeFingerprint(env) {
   // A probe step: its console lines one at a time, each until its record, an `err`, or its hold and half a minute more.
   function runStep(step) {
     running(true);
-    loop.step = {kind: step.kind, commands: step.commands.map(String), at: 0, question: step.question || null, why: step.why || '', asking: null, after: step.after || null, head: step.head, seen: []};
+    loop.step = {kind: step.kind, commands: step.commands.map(String), at: 0, question: step.question || null, asking: null, after: step.after || null, head: step.head, seen: []};
     sendNext();
   }
   function sendNext() {
@@ -863,8 +863,8 @@ function makeFingerprint(env) {
   function testConsent(changed) {
     const job = trial.job, pins = drivenPins(job.plan.lines);
     testCard('fpTest', testHead(job) + (changed ? '<p>' + tx('repair.try', {settings: esc(changed)}) + '</p>' : '') +
-      '<p>' + tx(pins.length ? 'consent.drive' : 'consent.drive.some', {pins: pins.join(', ')}) + '</p><p><button class="btn ghost" id="testTry">' + tx('consent.try') + '</button> ' + stopButton() + '</p>');
-    $('testStop').focus();
+      '<p>' + tx(pins.length ? 'consent.drive' : 'consent.drive.some', {pins: pins.join(', ')}) + '</p><p><button class="btn" id="testTry">' + tx('consent.try') + '</button> ' + stopButton() + '</p>');
+    $('testTry').focus();
     testButtons({testTry: testDrive, testStop: stopped});
   }
 
@@ -969,7 +969,7 @@ function makeFingerprint(env) {
     if (sessions().some(s => s.del)) deleteRecords(true).then(m => m && env.log('[identify records: ' + m.trim() + ']'));
   }
 
-  return {say: t, probeCard: answer => probeCardHtml(answer, env.probeCurrent || [], t, tx), testPlan, testBoard, passed: (board, line) => !!F.passedLine && F.passedLine.board === board && F.passedLine.line === line, init, begin, running, isRunning: () => F.running, identifying, onRecord, onRaw, onLine: line => { G.line(line); loopLine(line); }, onHello, unsupported, picked, setupDone, proofUnsupported, onConfirm, onScreen};
+  return {say: t, probeCard: answer => probeCardHtml(answer, env.probeCurrent || [], t, tx), testPlan, testBoard, passed: (board, line) => !!F.passedLine && F.passedLine.board === board && F.passedLine.line === line, init, begin, running, redraw: () => { if (B()) renderChoice(); }, isRunning: () => F.running, identifying, onRecord, onRaw, onLine: line => { G.line(line); loopLine(line); }, onHello, unsupported, picked, setupDone, proofUnsupported, onConfirm, onScreen};
 }
 
 // The button names the step it consents to; a lamp map whose backlight slot (last of the bus's signals, as the probe's pl_backlight_slot) is a pin is a test, else a search.
@@ -982,22 +982,31 @@ function consentAction(step) {
   if (step.kind === 'draw') return 'consent.act.draw';
   return lines.some(line => /^(touchrst|xpt2046) /.test(line)) ? 'consent.act.touch' : 'consent.try';
 }
-// The consent card: the board, one button naming the step, the pins in a closed disclosure and a warning when only pin states back it. It has no timer; the API's evidence text stays in the trace.
+// The board this browser set the panel up as before, when it differs from the candidate: both stay on the card.
+function earlierNote(environment, board, nameOf, tx) {
+  const known = environment.remembered && environment.remembered();
+  return known && known !== board ? '<p class="hint" id="fpEarlier">' + tx('cand.earlier', {board: nameOf(known)}) + '</p>' : '';
+}
+// A weak candidate: the API says so, else only the probe's pin readings back it (the text is only parsed, never shown).
+function weakOf(candidate) {
+  const why = String(candidate.why || ''), i2c = Number((/I2C evidence (-?[\d.]+)/.exec(why) || [])[1]);
+  return typeof candidate.weak === 'boolean' ? candidate.weak : why.includes('probe\'s shortlist') && !(i2c > 0);
+}
+// The consent card: the board, what is known of it, the buttons, then the pins in a closed disclosure. The one primary button is the focused one: the step for a strong candidate, Not this board for a weak one.
 function showConsent($, environment, tx, shown, handlers) {
-  const {candidate, card, commands, step} = shown, pins = drivenPins(commands), why = String(candidate.why || ''), i2c = Number((/I2C evidence (-?[\d.]+)/.exec(why) || [])[1]);
-  const weak = typeof candidate.weak === 'boolean' ? candidate.weak : why.includes('probe\'s shortlist') && !(i2c > 0);   // the text is only parsed, never shown
+  const {candidate, card, commands, step} = shown, pins = drivenPins(commands), weak = weakOf(candidate);
   const parts = [card.controller, card.inch && tx('consent.size', {inch: card.inch}), ['round', 'rect'].includes(card.shape) && tx('consent.shape.' + card.shape)].filter(Boolean);
   environment.waiting(true);
-  $('fpBox').innerHTML = '<div id="fpConsent" class="notice" data-board="' + shown.board + '"><strong>' + tx('loop.candidate', {name: shown.name}) + '</strong>' +
-    (parts.length ? '<p>' + parts.join(', ') + '</p>' : '') + '<p><button class="btn ghost" id="fpTry">' + tx(consentAction(step)) + '</button> <button class="btn" id="fpNotThis">' + tx('consent.no') +
+  $('fpBox').innerHTML = '<div id="fpConsent" class="notice" data-board="' + shown.board + '"><strong>' + tx(weak ? 'loop.possibly' : 'loop.candidate', {name: shown.name}) + '</strong>' +
+    (parts.length ? '<p>' + parts.join(', ') + '</p>' : '') + (weak ? '<p class="hint warn" id="fpConsentWeak">' + tx('consent.weak') + '</p>' : '') + shown.notes +
+    '<p><button class="btn' + (weak ? ' ghost' : '') + '" id="fpTry">' + tx(consentAction(step)) + '</button> <button class="btn' + (weak ? '' : ' ghost') + '" id="fpNotThis">' + tx('consent.no') +
     '</button> <button class="link" id="fpSkip">' + tx('consent.skip') + '</button></p>' +
-    (pins.length ? '<details id="fpConsentPins"><summary>' + tx('consent.pins') + '</summary><p>' + tx('consent.drive', {pins: pins.join(', ')}) + '</p></details>' : '') +
-    (weak ? '<p class="hint warn" id="fpConsentWeak">' + tx('consent.weak') + '</p>' : '') +
-    shown.notes + '</div>';
+    (pins.length ? '<details id="fpConsentPins"><summary>' + tx('consent.pins') + '</summary><p>' + tx('consent.drive', {pins: pins.join(', ')}) + '</p></details>' : '') + '</div>';
   $('fpTry').onclick = handlers.yes;
   $('fpNotThis').onclick = handlers.no;
   $('fpSkip').onclick = handlers.skip;
-  $('fpNotThis').focus();
+  $(weak ? 'fpNotThis' : 'fpTry').focus();
+  $('fpConsent').scrollIntoView({block: 'nearest'});
 }
 
 // --- the probe-first install's pure parts ----------------------------------------------------------------------
@@ -1085,6 +1094,7 @@ const isProbeStep = step => PROBE_STEPS.includes(step.kind) && Array.isArray(ste
 function busyNow(environment) { return !!(environment.busy && environment.busy()); }
 function identifyButton(environment, tx, running) {
   const busy = busyNow(environment);
+  if (environment.holding && environment.holding()) return '';   // a candidate card or the remembered board waits on the person: its button is the one
   if (running && !busy) return '<p class="fprunning" id="fpRunning"><strong>' + tx('choice.running') + '</strong> ' + tx('choice.running.next') + '</p>';
   return '<p><button class="btn" id="fpIdentify"' + (busy ? ' disabled aria-disabled="true"' : '') + '>' + tx('choice.identify') + '</button></p>' +
     '<p class="busywhy" id="identifyWhy"' + (busy ? '>' + tx('busy.' + environment.busy()) : ' hidden>') + '</p>';
@@ -1122,9 +1132,9 @@ function questionHtml(question, unsure, tx, escapeHtml, tagLength) {
 }
 
 // No board the service can offer or test: said as that, with its reason, before the ways on.
-function notFoundHtml(reply, step, nameOf, tx, escapeHtml) {
+function notFoundHtml(reply, nameOf, tx) {
   return '<div id="fpNotFound" class="notice"><p><strong>' + tx('loop.notfound') + '</strong></p>' +
-    (step.why ? '<p class="hint">' + escapeHtml(step.why) + '</p>' : '') + replyNotes(reply, nameOf, tx) + '</div>';
+    replyNotes(reply, nameOf, tx) + '</div>';
 }
 // The service says no library board is near: only the actions its `can` lists, and never an install.
 // Reporting has no button: the contribution endpoint takes only a confirmed session (contract/setups.md), which an unrecognised board never reaches.
@@ -1148,10 +1158,10 @@ function wireNotRecognised($, environment) {
 }
 // The install only for a passed probe; else the reason, and the card's ways on (run the probe again, next, list, stop) stay.
 function offerHtml(passed, probeStep, step, tx, escapeHtml) {
-  const hint = passed ? (step.note === 'epaper_untested' ? tx('loop.epaper') : '') : probeStep ? tx('loop.needs.probe') : tx('loop.notpassed', {why: step.why || ''});
+  const hint = passed ? (step.note === 'epaper_untested' ? tx('loop.epaper') : '') : probeStep ? tx('loop.needs.probe') : tx('loop.notpassed');
   return '<p class="hint"' + (passed ? '' : ' id="fpNotPassed"') + '>' + hint + '</p><p>' +
     (passed ? '<button class="btn" id="fpUse">' + tx('loop.install') + '</button> ' : '') +
-    '<button class="btn ghost" id="fpNo">' + tx('loop.no') + '</button></p>';
+    '<button class="btn' + (passed ? ' ghost' : '') + '" id="fpNo">' + tx('loop.no') + '</button></p>';
 }
 // The service unknown, unreachable, or refused by the browser; once checked, a way to check again.
 function serviceDownHtml(api, state, tx) {
@@ -1430,9 +1440,7 @@ function boardFlashSaid(result) {
 
 // What the first flash wrote, in one line for the progress bar.
 function firstFlashSaid(result, say) {
-  const flash = result.flash, size = flash.mb ? flash.mb + ' MB of flash' : 'flash of unknown size';
-  const sources = flash.disagree ? ' (the flash chip says ' + flash.jedec + ' MB, the eFuse ' + flash.efuse + ' MB: the smaller is used)' : '';
-  return result.chip + ', ' + size + sources + ': ' + (result.combined
-    ? 'wrote the probe and the panel beside it. The probe runs first.'
-    : 'wrote the probe alone; no panel image is laid out for this chip and flash. ' + say('flash.probe.replaced'));
+  const flash = result.flash, size = flash.mb ? say('flash.size', {mb: flash.mb}) : say('flash.size.unknown');
+  const sources = flash.disagree ? ' ' + say('flash.disagree', {jedec: flash.jedec, efuse: flash.efuse}) : '';
+  return result.chip + ', ' + size + sources + ': ' + say(result.combined ? 'flash.first.combined' : 'flash.first.alone') + (result.combined ? '' : ' ' + say('flash.probe.replaced'));
 }

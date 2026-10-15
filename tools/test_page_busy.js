@@ -142,8 +142,8 @@ async function downloadScenarios({check, scenario}) {
       check(seen.download && seen.download.mixed.length === 0, 'during the download every control is disabled: ' + JSON.stringify(seen.download));
       check(seen.download.reasons.every(line => line === words.download[0]) && seen.download.note === words.download[1], 'with the download reason and the untouched note: ' + JSON.stringify(seen.download));
       check(seen.download.after === seen.download.before && /,0,0\]$/.test(seen.download.before), 'pressing every entry point started and wrote nothing: ' + seen.download.before + ' ' + seen.download.after);
-      check(seen.confirm.mixed.length === 0 && seen.confirm.reasons.every(line => line === words.prepare[0]) && seen.confirm.note === words.prepare[1] && seen.confirm.after === seen.confirm.before,
-        'at the question the board is still untouched and the controls stay disabled: ' + JSON.stringify(seen.confirm));
+      check(seen.confirm.mixed.length === 0 && seen.confirm.reasons.every(line => line === '') && seen.confirm.note === '' && seen.confirm.after === seen.confirm.before,
+        'at the question the controls stay disabled, with no working reason beside the owner\u2019s question: ' + JSON.stringify(seen.confirm));
       check(seen.handover.mixed.length === 0 && seen.handover.after === seen.handover.before, 'between the answer and the write nothing can start: ' + JSON.stringify(seen.handover));
       check(seen.write.mixed.length === 0 && seen.write.note === words.unplug && seen.write.reasons.every(line => line === words.reason) && seen.write.after === seen.write.before,
         'once the write runs the warning shows: ' + JSON.stringify(seen.write));

@@ -27,7 +27,7 @@ module.exports = async function firstFlashScenarios({check, scenario}) {
           'probe at 0x320000, panel at 0x20000, otadata at 0xf000: ' + write.addresses.map(address => address.toString(16)));
     check(page.parts.includes('firmware/first-esp32s3/bootloader-8mb.bin') && page.parts.includes('firmware/first-esp32s3/probe.bin'),
           'its own bootloader and the probe: ' + page.parts);
-    check(/8 MB of flash/.test(said) && /the probe and the panel beside it/.test(said), 'and it says so: ' + said);
+    check(/8 MB of flash/.test(said) && /probe and the panel beside it/.test(said), 'and it says so: ' + said);
     check(!write.addresses.some(address => address >= 0x9000 && address < 0xf000), 'nvs is not written');
     check(page.port.resets - page.port.resetsAtHandover === 1, 'the page restarts the board itself after the write');
   });
@@ -53,7 +53,7 @@ module.exports = async function firstFlashScenarios({check, scenario}) {
   await scenario('a chip with no panel layout gets the probe alone, as before, and an unknown size does too', async function alone() {
     const {write, said} = await flashed({chip: 'ESP32', flashId: FLASH_ID[4]});
     check(write.addresses.join() === '0', 'the merged probe from 0: ' + write.addresses);
-    check(/probe alone/.test(said) && /replaced everything on the board, including its settings/.test(said), said);
+    check(/The probe goes on first\. After it passed, the panel is written/.test(said) && /replaced everything on the board, including its settings/.test(said), said);
     const unknown = await flashed({chip: 'ESP32-S3', flashId: 0xffffff});
     check(unknown.write.addresses.join() === '0' && /unknown size/.test(unknown.said), unknown.said);
   });

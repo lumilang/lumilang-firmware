@@ -368,7 +368,7 @@ scenario('the loop: the page reads every section, then shows the service’s fir
   check(['silicon', 'pins', 'decay', 'i2c'].every(s => P.sim.sent.includes('fingerprint ' + s)), 'all sections read: ' + P.sim.sent.join(' | '));
   const box = P.$('fpBox').innerHTML;
   check(shows(P, 'nm-epd-420') && !box.includes('same silicon and pins'), 'the first candidate, without the service\u2019s text: ' + box.slice(0, 240));
-  check(P.document.title.startsWith('\u25cf Your answer is needed') && P.progress() === 'Waiting for you',
+  check(P.document.title.startsWith('\u25cf Your answer is needed') && P.progress() === 'Waiting for your answer',
         'and the page says it waits for the person, in the tab too: ' + P.progress());
   const first = asked(P)[0] || {};
   check(asked(P).length === 1 && first.share === true && first.stay === true && first.client.kind === 'page' && !first.attempts && first.probe.length > 0,
@@ -396,11 +396,11 @@ scenario('the loop: each step the service names runs on the probe in its order, 
 
 scenario('"I don\u2019t know" answers nothing for the person: the probe\u2019s own timeout closes the question, and the page says so', async function unsure() {
   const page = await detected({identify: true, steps: probeSteps(), svc: fpSession.service({candidates: THREE, steps: [Object.assign({}, LAMP)]})});
-  check(inBox(page, 'fpUnsure') && page.progress() === 'Waiting for you', 'offered beside the options, while the page waits for the person');
+  check(inBox(page, 'fpUnsure') && page.progress() === 'Waiting for your answer', 'offered beside the options, while the page waits for the person');
   const before = page.sim.sent.length;
   page.click('fpUnsure');
   await page.clock.advance(10);
-  check(page.sim.sent.length === before && page.$('fpBox').innerHTML.includes('closes this question by itself') && page.progress() !== 'Waiting for you',
+  check(page.sim.sent.length === before && page.$('fpBox').innerHTML.includes('closes this question by itself') && page.progress() !== 'Waiting for your answer',
         'nothing is sent as an answer, the page says what happens next and stops waiting: ' + page.sim.sent.slice(before).join(' | '));
 });
 
@@ -522,7 +522,7 @@ scenario('the loop: a lamp test nobody answered ends untested; no install is off
   await page.clock.advance(50001);
   cardOffers(page, false, WAYS_ON, 'lamp test unanswered');
   const box = page.$('fpBox').innerHTML;
-  check(inBox(page, 'fpNotPassed') && box.includes('Not installed: the probe did not pass this candidate') && box.includes(NOT_PASSED), 'and says why: ' + box.slice(0, 300));
+  check(inBox(page, 'fpNotPassed') && box.includes('Not installed: the probe did not pass this candidate') && !box.includes(NOT_PASSED), 'and says, in the page\u2019s words, why: ' + box.slice(0, 300));
   check(!page.sim.sent.some(line => line.startsWith('setup ')), 'nothing was sent to a panel');
 });
 
@@ -872,7 +872,7 @@ scenario('a probe without the fingerprint command is said to be too old, and not
 scenario('in German, the identification speaks German; en and de hold the same keys and placeholders', async function fp12() {
   const P = await detected({identify: true, page: {lang: 'de-DE'}});
   const choice = P.$('fpChoice').innerHTML, box = P.$('fpBox').innerHTML;
-  check(choice.includes('Erkennung starten') && choice.includes('Was die Erkennung speichert →'), 'the first stage: ' + choice.slice(0, 160));
+  check(!choice.includes('id="fpIdentify"') && choice.includes('Was die Erkennung speichert →'), 'the first stage keeps no Start beside the open card: ' + choice.slice(0, 160));
   check(box.includes('Das sieht aus wie: ') && box.includes('Zurück zur Liste'), 'the result: ' + box.slice(0, 160));
   const en = JSON.parse(fs.readFileSync(path.join(__dirname, 'i18n', 'fingerprint.en.json'), 'utf8'));
   const de = JSON.parse(fs.readFileSync(path.join(__dirname, 'i18n', 'fingerprint.de.json'), 'utf8'));
@@ -1084,7 +1084,7 @@ scenario('a candidates answer with nothing to offer or test shows one not-found 
   const page = await detected({identify: true, steps: probeSteps(), svc: service});
   const box = page.$('fpBox').innerHTML;
   check(inBox(page, 'fpNotFound') && box.includes('We don’t know this board yet. What it measured is saved for 90 days so it can be added.') &&
-        box.includes('no board on file fits these pins') && page.progress() !== 'Waiting for you', 'said, with the reason: ' + box.slice(0, 300));
+        !box.includes('no board on file fits these pins') && page.progress() !== 'Waiting for your answer', 'said, without the service\u2019s reason: ' + box.slice(0, 300));
   check(!inBox(page, 'fpUse') && inBox(page, 'fpPicker') && inBox(page, 'fpRun') && inBox(page, 'fpImpGo'), 'no install offered; the list, the probe again and the import are');
 });
 
@@ -1247,9 +1247,9 @@ scenario('the consent card names the board and one step button, keeps the pins i
   const page = await consentPage();
   const text = plain(page).join(' | ');
   check(inBox(page, 'fpConsent') && inBox(page, 'fpTry') && inBox(page, 'fpNotThis') && inBox(page, 'fpSkip') && !inBox(page, 'fpUse'), 'the card with its three buttons: ' + text);
-  check(text.includes('This looks like: NM-EPD-420') && text.includes('SSD1683, 4.2 inch, rectangular'), 'the board: ' + text);
+  check(text.includes('Possibly: NM-EPD-420') && text.includes('SSD1683, 4.2 inch, rectangular'), 'the board: ' + text);
   check(pinsOf(page).innerHTML && !/<details[^>]* open/.test(page.$('fpBox').innerHTML) && pinsOf(page).innerHTML.includes('drives pins 1, 2, 4, 5, 6, 46') && text.includes('Which pins?') && !page.$('fpBox').innerHTML.includes('would drive'), 'the pins sit in a closed disclosure: ' + text);
-  check(hidden(page) && inBox(page, 'fpConsentWeak') && text.includes('Nothing but pin states points to this board; I2C found nothing that confirms it.'), 'the warning, none of the API text: ' + text);
+  check(hidden(page) && inBox(page, 'fpConsentWeak') && text.includes('Only the pin readings point to this board.'), 'the warning, none of the API text: ' + text);
   check(text.includes('[Find background light]') && text.includes('[Not this board]') && text.includes('Skip detection') && page.document.activeElement === page.$('fpNotThis'), 'Not this board has the focus: ' + text);
 });
 
@@ -1312,7 +1312,7 @@ scenario('Not this board goes to the next candidate without driving, and the nex
 scenario('the consent card in German', async function consentGerman() {
   const page = await consentPage({page: {lang: 'de-DE'}});
   const text = plain(page).join(' | ');
-  check(pinsOf(page).innerHTML.includes('steuert die Probe kurz die Pins 1, 2, 4, 5, 6, 46 an') && text.includes('Welche Pins?') && text.includes('[Hintergrundbeleuchtung suchen]') && hidden(page) && text.includes('Nur Pin-Zustände sprechen für dieses Board') && text.includes('[Nicht dieses Board]') && text.includes('[Erkennung überspringen]') && driven(page).length === 0, 'in German: ' + text);
+  check(pinsOf(page).innerHTML.includes('steuert die Probe kurz die Pins 1, 2, 4, 5, 6, 46 an') && text.includes('Welche Pins?') && text.includes('[Hintergrundbeleuchtung suchen]') && hidden(page) && text.includes('Nur die Pin-Zustände sprechen für dieses Board') && text.includes('[Nicht dieses Board]') && text.includes('[Erkennung überspringen]') && driven(page).length === 0, 'in German: ' + text);
 });
 
 scenario('a restart asks again: the agreement was for one candidate in one run', async function consentRestart() {
@@ -1328,3 +1328,5 @@ scenario('a step the service names for no candidate drives nothing', async funct
   const page = await consentPage({svc: fpSession.service({candidates: [], steps: [SIGNED('nm-epd-420', '2,1')]})});
   check(driven(page).length === 0 && !inBox(page, 'fpConsent') && !inBox(page, 'fpTry'), 'no card to agree to and no drive: ' + page.$('fpBox').innerHTML.slice(0, 200));
 });
+
+Object.assign(module.exports, {WEAK, STRONG, SCAN, SIGNED, consentPage, plain, inBox, asked, probeSteps});

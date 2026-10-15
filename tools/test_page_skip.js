@@ -37,7 +37,7 @@ module.exports = async function skipScenarios({check, scenario}) {
 
   await scenario('the probe warning is a plain sentence, with no legal wording', async function plain() {
     const html = generatePage();
-    const warn = html.slice(html.indexOf('const PROBE_WARN'), html.indexOf('const pickable'));
+    const warn = JSON.stringify(Object.entries(require('./i18n/fingerprint.en.json')).filter(([key]) => key.startsWith('probe.warn.')));
     check(warn.length > 0 && !new RegExp('liab|warrant|responsib|terms|agree|consent', 'i').test(warn), 'no legal terms: ' + warn.slice(0, 200));
   });
 
