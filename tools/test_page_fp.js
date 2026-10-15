@@ -335,7 +335,8 @@ const LAMP = {kind: 'lamp', commands: ['lamp map clear', 'lamp map id=nm-epd-420
 const probeSaid = P => P.sim.sent.filter(line => /^(i2cscan|lamp|draw|step|touchrst|expander|rail) /.test(line) || /^@\d+ /.test(line));
 
 // @req WEB-40: the decay runs only where the service's health allows it; elsewhere the race runs alone and the flow goes on.
-for (const [where, decay, allowed] of [['placed outside the US', true, true], ['placed in the US', false, false], ['the service does not place', undefined, false]]) {
+for (const [where, decay, allowed] of [['placed outside the US or not placed at all', true, true], ['placed in the US', false, false],
+                                       ['whose health has no decay flag', undefined, false]]) {
   scenario('a client ' + where + ': ' + (allowed ? 'the decay runs, with the race' : 'no decay command and no decay in the record, the race runs alone') +
            ', and the loop asks for candidates', async function region1() {
     const page = await detected({identify: true, fp: PROBED, wait: 16000, svc: fpSession.service({decay, candidates: THREE})});
