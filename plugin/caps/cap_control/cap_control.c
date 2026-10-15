@@ -134,6 +134,17 @@ bool cap_control_health(char *out, size_t n)
     return out && n && ctrl_health(out, n);
 }
 
+/* The display's presence changes, for a transport to say at once; weak like ctrl_health(). @req DEV-18 */
+__attribute__((weak)) void presence_watcher_set(void (*watcher)(void))
+{
+    (void) watcher;
+}
+
+void cap_control_watch_present(void (*watcher)(void))
+{
+    presence_watcher_set(watcher);
+}
+
 /* The panel's touch figures; weak for the same reason as ctrl_health(). @req UI-90 */
 __attribute__((weak)) bool ctrl_input(char *out, size_t n)
 {

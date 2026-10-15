@@ -409,6 +409,7 @@ typedef struct {
 
     panel_present_t state;
     uint32_t seen_ms;      /* when a finger was last on the glass */
+    uint32_t since_ms;     /* when `state` last changed */
     bool     down;         /* and whether one is on it now */
     /* ...and whether that finger is the one that woke the panel, in which
      * case nothing it does counts, including letting go. */
@@ -445,6 +446,13 @@ const char *wake_present_name(panel_present_t p);
 
 /* A key on a board that has one, the third thing a press can be. @req HW-33 */
 bool wake_key(wake_t *w, uint32_t ms);   /* a key went down: wakes the panel; false when it was off, so the key does nothing */
+
+/* Whole seconds `state` has held, up to `ms`: what up/health says beside the state. */
+uint32_t wake_since_seconds(const wake_t *machine, uint32_t ms);
+
+/* The remote wake: only an off panel is woken, by the key's path and never as a touch, so nothing under it is
+ * pressed; an active or dim panel is left alone, its timer too. True when it woke one. */
+bool wake_remote(wake_t *machine, uint32_t ms);
 
 #define GKEY_DEBOUNCE_MS 30   /* a level must hold this long before it counts */
 #define GKEY_LONG_MS     600  /* held this long, the key fires its long event while still down */

@@ -931,6 +931,13 @@ void panel_idle_start(uint32_t dim_ms, uint32_t off_ms, bool darkens)
     fflush(stdout);
 }
 
+static void (*s_presence_watcher)(void);
+
+void presence_watcher_set(void (*watcher)(void))
+{
+    s_presence_watcher = watcher;
+}
+
 panel_present_t panel_present(void)
 {
     return wake_state(&s_w);
@@ -942,6 +949,16 @@ uint32_t panel_quiet_ms(void)
         return 0;
     }
     return now_ms() - s_w.seen_ms;
+}
+
+uint32_t panel_present_since_seconds(void)
+{
+    return wake_since_seconds(&s_w, now_ms());
+}
+
+bool panel_wake_remote(void)
+{
+    return wake_remote(&s_w, now_ms());
 }
 
 bool panel_idle_key(void)
@@ -1012,6 +1029,9 @@ static void present_apply(panel_present_t was, panel_present_t p)
            wake_present_name(p), s_darkens ? "dark" : "held");
     fflush(stdout);
     ESP_LOGI(TAG, "panel is %s", wake_present_name(p));
+    if (s_presence_watcher) {
+        s_presence_watcher();   /* @req DEV-18 */
+    }
 }
 
 /* A committed page drag: the document's own swipe, as an edge stroke's. @req UI-98 */

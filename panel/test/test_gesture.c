@@ -913,6 +913,26 @@ static void a_key_is_debounced_armed_and_timed(void)
     ok(!strcmp(log, "D"), "a key read released at boot is armed at once");
 }
 
+/* @req DEV-18 @req UI-13 */
+static void presence_is_reported_with_its_age_and_woken_only_when_off(void)
+{
+    wake_t idle_timer;
+    wake_init(&idle_timer, 60000, 180000, 1000);
+    ok(wake_state(&idle_timer) == PANEL_PRESENT_ACTIVE && wake_since_seconds(&idle_timer, 4000) == 3, "active, and for 3 s");
+    ok(!wake_remote(&idle_timer, 5000) && wake_since_seconds(&idle_timer, 5000) == 4, "WAKE on an active panel does nothing");
+    ok(wake_tick(&idle_timer, 70000) == PANEL_PRESENT_DIM, "dim after a minute");
+    ok(wake_since_seconds(&idle_timer, 72000) == 2, "the age restarts at the change");
+    ok(!wake_remote(&idle_timer, 72000) && wake_state(&idle_timer) == PANEL_PRESENT_DIM, "WAKE on a dim panel does nothing");
+    ok(wake_tick(&idle_timer, 190000) == PANEL_PRESENT_OFF, "off");
+    ok(wake_tick(&idle_timer, 250000) == PANEL_PRESENT_OFF && wake_since_seconds(&idle_timer, 250000) == 60, "and the age keeps counting");
+    ok(wake_remote(&idle_timer, 250000), "WAKE on an off panel wakes it");
+    ok(wake_state(&idle_timer) == PANEL_PRESENT_ACTIVE && wake_since_seconds(&idle_timer, 251000) == 1 && !wake_eating(&idle_timer),
+       "active again, its age restarted, no touch being eaten");
+    ok(wake_tick(&idle_timer, 251000) == PANEL_PRESENT_ACTIVE, "and the timer restarted");
+    wake_init(&idle_timer, 0, 0, 0xFFFFF000u);
+    ok(wake_since_seconds(&idle_timer, 0xFFFFF000u + 5000u) == 5, "the age is right across the 49-day wrap");
+}
+
 static void a_key_wakes_the_panel_and_does_nothing_else(void)
 {
     wake_t w;
@@ -1002,6 +1022,7 @@ int main(void)
     the_states_are_spelled_one_way();
     a_key_is_debounced_armed_and_timed();
     a_key_wakes_the_panel_and_does_nothing_else();
+    presence_is_reported_with_its_age_and_woken_only_when_off();
     the_page_drag();
     printf("system gestures: %d checks, %d failures\n", checks, fails);
     return fails ? 1 : 0;

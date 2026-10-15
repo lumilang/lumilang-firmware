@@ -34,6 +34,7 @@
 #include "lumilang_dump.h"
 #include "net_console.h"
 #include "panel.h"
+#include "panel_gesture.h"
 #include "screen_confirm.h"
 #include "board_io_orient.h"
 #include "panel_env.h"
@@ -199,6 +200,7 @@ static void log_health(void);   /* @req UI-90 */
 static volatile bool s_info_requested;
 static volatile bool s_health_requested;
 static volatile bool s_mem_requested;
+static volatile bool s_wake_requested;
 
 /* PLUGSTART/PLUGSTOP, deferred the way TREE and SCROLLTO are. @req PLG-37
  *
@@ -527,6 +529,14 @@ static void run_health(void)
     }
 }
 
+/* WAKE: an off panel comes back as a key would bring it, never as a touch. @req UI-13 */
+static void run_wake(void)
+{
+    const char *was = wake_present_name(panel_present());
+    bool awakened = panel_wake_remote();
+    deferred_reply("@@WAKE {\"was\":\"%s\",\"woke\":%s}\n", was, awakened ? "true" : "false");
+}
+
 static void run_mem(void)
 {
     /* The LVGL pool, not the ESP heap INFO already reports: CAP-1 and UI-15
@@ -584,7 +594,7 @@ static bool deferred_work_pending(void)
 {
     return s_next_app || s_scroll_pending || s_tree_requested || s_plug_op ||
            s_recycler || s_info_requested || s_health_requested ||
-           s_mem_requested || s_orient_pending;
+           s_mem_requested || s_wake_requested || s_orient_pending;
 }
 
 /* @req HW-70. Applied, then stored: the confirm hook (board-confirm) takes the commit over once it lands. */
@@ -610,6 +620,16 @@ static void run_orient(void)
            line[0] ? now.degrees : -1, line[0] ? now.path : "none", esp_err_to_name(result), panel_orient_refusals(),
            line);
 }
+
+static const struct {
+    volatile bool *flag;
+    void         (*run)(void);
+} ANSWERS[] = {
+    { &s_info_requested,   run_info   },
+    { &s_health_requested, run_health },
+    { &s_mem_requested,    run_mem    },
+    { &s_wake_requested,   run_wake   },
+};
 
 void ctrl_service(void)
 {
@@ -667,21 +687,13 @@ void ctrl_service(void)
         lumilang_dump_tree(lv_screen_active());
     }
 
-    /* INFO/HEALTH/MEM: armed by deferred_verb() above, answered here on the
-     * LVGL task via run_info()/run_health()/run_mem() above. @req CI-11 */
-    if (s_info_requested) {
-        s_info_requested = false;
-        run_info();
-    }
-
-    if (s_health_requested) {
-        s_health_requested = false;
-        run_health();
-    }
-
-    if (s_mem_requested) {
-        s_mem_requested = false;
-        run_mem();
+    /* INFO/HEALTH/MEM/WAKE: armed by deferred_verb() below, answered here on the
+     * LVGL task. @req CI-11 */
+    for (size_t row = 0; row < sizeof(ANSWERS) / sizeof(ANSWERS[0]); row++) {
+        if (*ANSWERS[row].flag) {
+            *ANSWERS[row].flag = false;
+            ANSWERS[row].run();
+        }
     }
 
     if (s_orient_pending) {
@@ -929,6 +941,9 @@ bool ctrl_health(char *out, size_t n)
     /* @req DEV-28. The internal arena's own low-water mark (heap_min folds PSRAM in) and the LVGL pool's peak. */
     health_append(out, n, &at, ",\"heap_int_min\":%u,\"lv_max\":%u",
                   (unsigned) heap_caps_get_minimum_free_size(MALLOC_CAP_INTERNAL), (unsigned) m.max_used);
+    /* @req DEV-18. The display's presence state and its seconds: `off` is why a pushed document shows nothing. */
+    health_append(out, n, &at, ",\"present\":\"%s\",\"present_s\":%u",
+                  wake_present_name(panel_present()), (unsigned) panel_present_since_seconds());
 
     return snprintf(out + at, n - at, "}") == 1;
 }
@@ -957,17 +972,8 @@ static __attribute__((noinline)) void input_log(char *line, size_t n)
  * LVGL task (ctrl_service). Out of line: tools/stackbound.py bounds it. */
 static __attribute__((noinline)) void log_health(void)
 {
-    /* 192 -> 288 -> 320 -> 416: `version` is up to 31 characters and
-     * `target` up to 8, `ota_push` up to 10, and the numeric half of
-     * this line already reached ~180 on a board with PSRAM. A health
-     * line that does not fit is a health line that is not printed at
-     * all - ctrl_health() returns false rather than truncating - so
-     * the buffer moves with the payload. The last step is UI-21's four
-     * watermarks: four names and four uint32 at their full width is 88
-     * characters, and 320 had about 130 spare on the widest line
-     * observed, which is not enough to be sure of.
-     * @req DEV-14 @req UI-21 */
-    char line[416];
+    /* The whole health line must fit: a field past the end is dropped, and this line is the one up/log carries. @req DEV-14 @req UI-21 @req DEV-18 */
+    char line[480];
     if (ctrl_health(line, sizeof(line))) {
         ESP_LOGI(TAG, "%s", line);
     }
@@ -1305,6 +1311,7 @@ static const struct {
     { "INFO",     4, &s_info_requested,   NULL            },
     { "HEALTH",   6, &s_health_requested, NULL            },
     { "MEM",      3, &s_mem_requested,    NULL            },
+    { "WAKE",     4, &s_wake_requested,   NULL            },
 };
 
 static bool deferred_verb(const char *line)

@@ -35,6 +35,7 @@ owns it, not its wire format.
 | `ROTATE [0\|90\|180\|270] [auto\|controller\|cpu]` | the rotation on the glass, applied live and stored, as the settings row does; bare, the state. `@@ROTATE {rotation, by, result, refused, line}`; any other word refused and counted; the state is also in the retained `up/device` (`rotation`, `rotate_by`, `rotate_set`, `rotate_modes`) (`HW-70`, `UI-18`) |
 | `MADCTL <hex byte>` | write the controller's register 0x36 raw, live, and log it: the glass test of whether a controller obeys MADCTL; the rotation is unchanged (`HW-70`) |
 | `RESTART` | reboot; the whole word only, never a prefix |
+| `WAKE` | bring an off panel back as a board key does, never as a touch, so nothing under it is pressed; `@@WAKE {was, woke}`, and nothing changes on a panel that is active or dim (`UI-13`). `up/health` says `present` and `present_s` (`DEV-18`) |
 | `INFO`/`HEALTH`/`MEM` | device identity, heap/LVGL-pool health, and an `lv_mem_monitor()` dump (`DEV-12`) |
 | `HEAPTASKS` | per-task heap usage (`CONFIG_HEAP_TASK_TRACKING` builds only) |
 | `HEAPTRACE` | `tools/heaptrace.py`'s allocation trace (`MEA-2`; `CONFIG_HEAP_TRACING_STANDALONE` builds only) |

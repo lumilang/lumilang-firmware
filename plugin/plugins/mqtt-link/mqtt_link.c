@@ -896,6 +896,14 @@ static void publish_health(void)
     publish_line(s_health, cap_control_health, s_line, sizeof(s_line));
 }
 
+/* The display went active, dim or off: health says so now, not at the next tick. UI task. @req DEV-18 */
+static void present_changed(void)
+{
+    if (s_connected) {
+        publish_health();
+    }
+}
+
 /* The panel's touch figures, on their own topic beside health and on the same
  * terms: retained, QoS 0, nothing allocated. Their own topic because they are
  * windows that move both ways and health's fields only grow (UI-21), and
@@ -1516,6 +1524,7 @@ static esp_err_t init(void)
     }
 
     cap_mqtt_subscribe("setup/proof", PROOF_MAX, on_proof);
+    cap_control_watch_present(present_changed);
 
     /* Always defer to wait_for_link(), even when cap_tcp_up() would already
      * answer ESP_OK: that path used to call start_client() here directly and
@@ -1576,6 +1585,7 @@ static void stop(void)
     ca_drop();
     drop_identity();
     cap_mqtt_unsubscribe(on_proof);
+    cap_control_watch_present(NULL);
     asm_drop(true);   /* after the destroy: the MQTT task may be mid-message */
     pc_drop();
     heap_caps_free(s_device);

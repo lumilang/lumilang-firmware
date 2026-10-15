@@ -435,6 +435,15 @@ void wake_init(wake_t *w, uint32_t dim_ms, uint32_t off_ms, uint32_t ms)
     w->off_ms  = off_ms;
     w->state   = PANEL_PRESENT_ACTIVE;
     w->seen_ms = ms;
+    w->since_ms = ms;
+}
+
+static void wake_enter(wake_t *machine, panel_present_t state, uint32_t ms)
+{
+    if (machine->state != state) {
+        machine->state = state;
+        machine->since_ms = ms;
+    }
 }
 
 panel_present_t wake_tick(wake_t *w, uint32_t ms)
@@ -457,11 +466,11 @@ panel_present_t wake_tick(wake_t *w, uint32_t ms)
      * off is active again the moment something is seen, without a path
      * through dim on the way back. */
     if (w->off_ms && idle >= w->off_ms) {
-        w->state = PANEL_PRESENT_OFF;
+        wake_enter(w, PANEL_PRESENT_OFF, ms);
     } else if (w->dim_ms && idle >= w->dim_ms) {
-        w->state = PANEL_PRESENT_DIM;
+        wake_enter(w, PANEL_PRESENT_DIM, ms);
     } else {
-        w->state = PANEL_PRESENT_ACTIVE;
+        wake_enter(w, PANEL_PRESENT_ACTIVE, ms);
     }
     return w->state;
 }
@@ -478,7 +487,7 @@ bool wake_input(wake_t *w, bool pressed, uint32_t ms)
         if (w->state == PANEL_PRESENT_OFF) {
             w->eating = true;
         }
-        w->state = PANEL_PRESENT_ACTIVE;
+        wake_enter(w, PANEL_PRESENT_ACTIVE, ms);
         return !w->eating;
     }
     if (pressed) {
@@ -521,9 +530,23 @@ const char *wake_present_name(panel_present_t p)
 bool wake_key(wake_t *w, uint32_t ms)
 {
     bool asleep = w->state == PANEL_PRESENT_OFF;
-    w->state = PANEL_PRESENT_ACTIVE;
+    wake_enter(w, PANEL_PRESENT_ACTIVE, ms);
     w->seen_ms = ms;
     return !asleep;
+}
+
+uint32_t wake_since_seconds(const wake_t *machine, uint32_t ms)
+{
+    return (ms - machine->since_ms) / 1000;
+}
+
+bool wake_remote(wake_t *machine, uint32_t ms)
+{
+    if (machine->state != PANEL_PRESENT_OFF) {
+        return false;
+    }
+    wake_key(machine, ms);
+    return true;
 }
 
 void gkey_init(gkey_t *k, uint32_t ms)

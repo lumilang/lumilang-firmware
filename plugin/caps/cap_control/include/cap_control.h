@@ -102,6 +102,10 @@ FILE *cap_control_sink(void);
  * @req DEV-12 */
 bool cap_control_health(char *out, size_t n);
 
+/* Calls `watcher` on the UI task whenever the display goes active, dim or off, so a transport can publish health at
+ * once; one watcher, NULL stops it (do so in stop()). Nothing on an image with no panel. @req DEV-18 */
+void cap_control_watch_present(void (*watcher)(void));
+
 /* How far the glass trails a drag, and how evenly the finger is sampled: one
  * line of JSON, recomputed by the panel every 30 s; 320 bytes always fit.
  * False on an image with no panel. Windows rather than watermarks, so not on

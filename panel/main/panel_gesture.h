@@ -101,6 +101,13 @@ void panel_idle_start(uint32_t dim_ms, uint32_t off_ms, bool darkens);
  * never has to sit and wait for. */
 panel_present_t panel_present(void);
 
+/* One transport asks to be called, on the UI task, when the presence state changes (NULL stops it). @req DEV-18 */
+void presence_watcher_set(void (*watcher)(void));
+
+/* Whole seconds panel_present() has held, and the remote wake (wake_remote()): the control verb WAKE. @req UI-13 */
+uint32_t panel_present_since_seconds(void);
+bool panel_wake_remote(void);
+
 /* Whether anything drawn now would reach the glass at all. False while the
  * panel is off, and the one screen in this tree that redraws itself on a
  * timer asks before it does (ui_lock.c) - otherwise "off means stop updating"
