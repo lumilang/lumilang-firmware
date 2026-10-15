@@ -231,6 +231,29 @@ def check_golden_race(fails):
         fails.append("no golden record carries a v4 decay and a race")
 
 
+def check_inventory(fails):
+    """The ranking sees every pin and I2C pair of a golden record, in the JavaScript package and the Python twin alike (ft#131, ft#133)."""
+    sys.path.insert(0, str(PKG / "python"))
+    import board_rank as rank  # noqa: E402
+    records = {path.name: json.loads(fp_lines(path.read_text())[-1]) for path in sorted((PKG / "fixtures" / "golden").glob("*.console"))
+               if fp_lines(path.read_text()) and not path.name.startswith("lumip_host")}
+    names = [name for name, record in records.items() if record.get("pins")]
+    out = subprocess.run(["node", str(HERE / "fp_console.mjs"), str(PKG), "inventory"], input=json.dumps([records[name] for name in names]),
+                         capture_output=True, text=True, check=True).stdout
+    for name, from_js in zip(names, json.loads(out)):
+        record = records[name]
+        wanted = {entry.split("=")[0] for entry in record["pins"].split()}
+        pairs = {(pair["sda"], pair["scl"]) for pair in record.get("i2c", [])}
+        for side, inventory in (("JavaScript", from_js), ("Python", json.loads(json.dumps(rank.inventory_from_record(record))))):
+            if set(inventory["pins"]) != wanted:
+                fails.append(f"{name}: the {side} inventory lacks pins {sorted(wanted - set(inventory['pins']))} or adds {sorted(set(inventory['pins']) - wanted)}")
+            seen = {(scan["sda"], scan["scl"]) for scan in inventory["i2c"]}
+            if not pairs <= seen:
+                fails.append(f"{name}: the {side} inventory lacks I2C pairs {sorted(pairs - seen)}")
+    if not names:
+        fails.append("no golden record carries pins")
+
+
 def check_recorded(fails):
     paths = sorted((HERE / "runs").glob("*.jsonl")) + sorted((HERE / "fp_runs").glob("*.log"))
     texts = [p.read_text(errors="replace") for p in paths]
@@ -272,6 +295,7 @@ def main():
         check_splices(name, outs[k], fails)
     n = check_recorded(fails)
     check_golden_race(fails)
+    check_inventory(fails)
     for f in fails:
         print("  FAIL ", f)
     print(f"test_fp_console: {len(outs)} firmware consoles, {n} recorded runs, {'FAIL' if fails else 'ok'}")

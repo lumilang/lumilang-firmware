@@ -26,7 +26,7 @@ const {PanelSim} = require('./panelsim');
 const PKG_DIR = process.argv[2];
 const pkg = () => import(pathToFileURL(path.join(PKG_DIR, 'index.js')).href);
 const pending = new Set(), answered = [];
-let S = null, page = null;
+let running = null, page = null, country = 'DE';
 let refused = null;   // the first 429 forward() answered, thrown by the next pumpUntil()
 
 // Every request the page makes goes to the real listener; settle() waits for the ones in flight.
@@ -64,15 +64,15 @@ async function start({api}) {
   const {createMaintainerApp} = await load('src/setups/maintain.ts');
   const {FsObjects} = await load('src/setups/objects.ts');
   const clock = {t: Date.UTC(2026, 9, 8, 9)};
-  const harness = await asHarness(PROFILES[0], {clock, setups: {countryOf: () => 'DE'}});   // placed outside the US, so the decay runs (WEB-40)
+  const harness = await asHarness(PROFILES[0], {clock, setups: {countryOf: () => country}});   // `country` command: outside the US the decay runs, inside it the race (WEB-40)
   const token = randomBytes(24).toString('hex');
   const maintainer = createMaintainerApp({db: harness.db, objects: new FsObjects(harness.objectsDir), token, now: () => clock.t,
                                  self: new URL('https://maintain.example.test')});
   const counted = {n: 0};
   harness.app.addHook('onRequest', async () => { counted.n++; });
   const url = async app => { await app.listen({host: '127.0.0.1', port: 0}); return 'http://127.0.0.1:' + app.server.address().port; };
-  S = {h: harness, m: maintainer, clock, counted, public: await url(harness.app), maintain: await url(maintainer)};
-  return {public: S.public, maintain: S.maintain, token};
+  running = {h: harness, m: maintainer, clock, counted, public: await url(harness.app), maintain: await url(maintainer)};
+  return {public: running.public, maintain: running.maintain, token};
 }
 
 // A library sample's fp as the page harness's probe answers it: silicon, then each section when asked.
@@ -144,7 +144,7 @@ class ReplayProbe {
     const scannedBefore = lines.findIndex(line => line === lastRecord(line => 'i2c' in line));
     this.answers = {
       hello: lines.filter((line, index) => parsed[index].t === 'hello').map(line => line.replace(new RegExp('"build":"[0-9a-f]+"'), '"build":"' + REPLAY_BUILD + '"')),
-      '!sync': lines.filter((line, index) => ['board', 'state'].includes(parsed[index].t)),
+      '!sync': lines.filter((line, index) => ['board', 'state'].includes(parsed[index].t)).map(line => line.replace('{"t":"board"', '{"t":"board","mac":"02:00:00:00:00:01"')),   // a real board prints its MAC; the recording has it redacted
       'fingerprint silicon': [lastRecord(line => !('pins' in line))], 'fingerprint pins': [lastRecord(line => 'pins' in line && !('decay' in line))],
       'fingerprint decay': [lastRecord(line => 'decay' in line && !('i2c' in line))],
       'fingerprint race': [lastRecord(line => 'pins' in line && !('decay' in line))],   // the recording ran no race alone
@@ -261,12 +261,14 @@ async function identify({fp: fingerprint, board, library, decline, api, qemu, ho
   const identified = (answered.find(reply => reply.path === '/v1/identify') || {}).status || null;
   const attempts = harnessPage.requests.filter(request => request.url.endsWith('/candidates')).flatMap(request => JSON.parse(request.body || '{}').attempts || []);
   return {requests: said(harnessPage), offered, accepted, log, cards, printed, identified, attempts, sent: harnessPage.sim.sent || [], steps: answeredSteps(), records: recordKinds(harnessPage.sim.emitted), proof: proofLine(harnessPage),
+          refused: answered.filter(reply => reply.status >= 400).map(reply => `${reply.path} ${reply.status}`),
+          macSent: harnessPage.requests.filter(request => /"mac"|([0-9a-f]{2}:){5}[0-9a-f]{2}/i.test(request.body || '')).map(request => request.url),
           session: JSON.parse(harnessPage.store.get('df.identify') || '[]')[0] || null, scanAsked: harnessPage.$('fpProof').innerHTML.includes('Scan this code')};
 }
 
 // The page against the local service or `api`, its probe QEMU's, the host build's or the harness's answering `fp`.
 async function identifyPage({fingerprint, library, api, qemu, host, replay, published}) {
-  const base = api || S.public, environment = Object.assign({DF_SETUP_API: api ? 'https://fleet-api.example' : base}, library ? {BFP_LIBRARY: library} : {});
+  const base = api || running.public, environment = Object.assign({DF_SETUP_API: api ? 'https://fleet-api.example' : base}, library ? {BFP_LIBRARY: library} : {});
   const html = published ? fs.readFileSync(published, 'utf8') : undefined;   // a published page's own bytes, else one built here
   if (qemu) return serialPage(clock => qemuProbe(clock, qemu), qemuBooted, environment, base, html);
   if (host) return serialPage(clock => hostProbe(clock, host), () => true, environment, base, html);
@@ -311,8 +313,8 @@ async function contribute({photo, maker, model, shop}) {
 
 // Pick my board, the whole setup, pointed at the real service: what reaches it is counted there.
 async function pick({board, library}) {
-  const n = S.counted.n;
-  const P = await loadSettled({probe: {mode: 'silent'}, env: {BFP_LIBRARY: library, DF_SETUP_API: S.public}, service: forward(S.public)});
+  const n = running.counted.n;
+  const P = await loadSettled({probe: {mode: 'silent'}, env: {BFP_LIBRARY: library, DF_SETUP_API: running.public}, service: forward(running.public)});
   await P.ready;
   await P.clock.advance(60);
   pickFromList(P, board);
@@ -323,14 +325,14 @@ async function pick({board, library}) {
   P.click('fpDigitsGo');
   await settle(P);
   const health = P.requests.filter(request => new URL(request.url).pathname === '/v1/health').length;   // fpflow.js health(): carries nothing
-  return {page: P.requests.length - health, server: S.counted.n - n - health, proof, works: P.$('fpProof').innerHTML.includes('screen works')};
+  return {page: P.requests.length - health, server: running.counted.n - n - health, proof, works: P.$('fpProof').innerHTML.includes('screen works')};
 }
 
 // HW-72, WEB-30: a picked board kept on its glass prints its report (as QEMU printed one); the page posts it to the
 // real service and acknowledges it to the panel, or, with the opt-out box ticked, sends nothing.
 async function screen({board, report, shareOff}) {
-  const before = S.counted.n;
-  const picked = loadPage({probe: {mode: 'silent'}, env: {DF_SETUP_API: S.public}, service: forward(S.public)});
+  const before = running.counted.n;
+  const picked = loadPage({probe: {mode: 'silent'}, env: {DF_SETUP_API: running.public}, service: forward(running.public)});
   await picked.ready;
   await picked.clock.advance(60);
   picked.$('shareOff').checked = !!shareOff;
@@ -340,7 +342,7 @@ async function screen({board, report, shareOff}) {
   picked.sim.say(report);
   await settle(picked);
   const health = picked.requests.filter(request => new URL(request.url).pathname === '/v1/health').length;
-  return {posted: said(picked).filter(path => path.endsWith('/v1/screen-reports')).length, server: S.counted.n - before - health,
+  return {posted: said(picked).filter(path => path.endsWith('/v1/screen-reports')).length, server: running.counted.n - before - health,
           panel: picked.sim.sent.filter(line => line.startsWith('screen ') || line.startsWith('setup '))};
 }
 
@@ -350,9 +352,9 @@ const unescapeHtml = text => String(text || '').replace(new RegExp('&#(\\d+);', 
 // WEB-32: the install page's evidence form, against the real service, with no detection: a guess and a listing open a
 // session, the page asks for the words-only suggestions, and the phone link is renewed by itself before it expires.
 async function evidence({guess, listing}) {
-  const real = S.clock.t, start = Date.UTC(2026, 0, 1, 0, 1);   // the page's own clock starts on 2026-01-01
-  S.clock.t = start;
-  const P = loadPage({page: 'install.html', makeSim: clock => new PanelSim(clock, {}), env: {DF_SETUP_API: S.public}, service: forward(S.public)});
+  const real = running.clock.t, start = Date.UTC(2026, 0, 1, 0, 1);   // the page's own clock starts on 2026-01-01
+  running.clock.t = start;
+  const P = loadPage({page: 'install.html', makeSim: clock => new PanelSim(clock, {}), env: {DF_SETUP_API: running.public}, service: forward(running.public)});
   await P.ready;
   await quiet(P);
   P.$('ssDetails').open = true;
@@ -365,11 +367,11 @@ async function evidence({guess, listing}) {
   const session = JSON.parse(P.store.get('df.identify') || '[]')[0] || null;
   const live = P.$('ssLive').innerHTML, text = id => unescapeHtml((new RegExp('id="' + id + '"[^>]*>([^<]*)<').exec(live) || [])[1]);
   const before = {suggest: text('ssSuggest'), ai: text('ssAi'), said: text('ssSaid'), link: /<code>([^<]*\/u\/[^<]*)<\/code>/.exec(P.$('ssLive').innerHTML)};
-  S.clock.t = start + 15.5 * 60000;   // the token lasts 15 minutes from the first request; the page renews 30 s before
+  running.clock.t = start + 15.5 * 60000;   // the token lasts 15 minutes from the first request; the page renews 30 s before
   await P.clock.advance(15.5 * 60000);
   await quiet(P);
   const after = /<code>([^<]*\/u\/[^<]*)<\/code>/.exec(P.$('ssLive').innerHTML);
-  S.clock.t = real;
+  running.clock.t = real;
   return {session, requests: said(P).filter(request => request.includes('/v1/setups')), suggest: before.suggest, ai: before.ai, said: before.said, asked: answered.filter(reply => reply.path.endsWith('/candidates')).slice(-1).map(reply => ({status: reply.status, suggestions: reply.body && reply.body.suggestions, ai: reply.body && reply.body.ai, reason: reply.body && reply.body.ai_reason, error: reply.body && reply.body.code})),
           first: before.link && before.link[1], renewed: after && after[1]};
 }
@@ -389,10 +391,11 @@ async function parse({lines}) {
 
 const COMMANDS = {
   start, identify, contribute, pick, screen, evidence, match, parse,
-  clock: async ({advance}) => ({t: (S.clock.t += advance)}),
-  sql: async ({q, args}) => (await S.h.db.query(q, args || [])).rows,
+  clock: async ({advance}) => ({t: (running.clock.t += advance)}),
+  sql: async ({q, args}) => (await running.h.db.query(q, args || [])).rows,
+  country: async ({code}) => { country = code; return {}; },
   quit: async () => {
-    if (S) { await S.m.close(); await S.h.app.close(); await S.h.mock.close(); }
+    if (running) { await running.m.close(); await running.h.app.close(); await running.h.mock.close(); }
     setImmediate(() => process.exit(0));
     return {};
   },
