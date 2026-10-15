@@ -23,7 +23,7 @@ const {spawn} = require('child_process');
 const {pathToFileURL} = require('url');
 const {loadPage, loadSettled, fpSession, fpFinish, confirmOnGlass, probeSteps, ProbeSim} = require('./pageharness');
 const {PanelSim} = require('./panelsim');
-const {SimulatedOwner, staticPolicy, deskSteps} = require('./simulated_owner');
+const {SimulatedOwner, staticPolicy, deskSteps, askActions, askIdOf} = require('./simulated_owner');
 
 const PKG_DIR = process.argv[2];
 const pkg = () => import(pathToFileURL(path.join(PKG_DIR, 'index.js')).href);
@@ -197,9 +197,9 @@ async function pumpUntil(P, test, ms) {
 const box = P => P.$('fpBox').innerHTML;
 const inBox = (P, id) => box(P).includes('id="' + id + '"');
 // The loop waits on the person: a question, an install, or nothing left to offer.
-const waiting = page => !pending.size && ['fpAnswer0', 'fpTry', 'fpUse', 'fpNotPassed', 'fpAgain', 'fpNotFound', 'fpNotRecognised'].some(id => inBox(page, id));
+const waiting = page => !pending.size && ['fpAnswer0', 'fpAskSkip', 'fpTry', 'fpUse', 'fpNotPassed', 'fpAgain', 'fpNotFound', 'fpNotRecognised'].some(id => inBox(page, id));
 // The card the loop waits on.
-const cardOf = page => (inBox(page, 'fpAnswer0') ? 'question' : inBox(page, 'fpNotFound') ? 'notfound' : inBox(page, 'fpNotRecognised') ? 'notrecognised' : inBox(page, 'fpNotPassed') ? 'untested'
+const cardOf = page => (inBox(page, 'fpAnswer0') ? 'question' : inBox(page, 'fpAsk') ? 'ask' : inBox(page, 'fpNotFound') ? 'notfound' : inBox(page, 'fpNotRecognised') ? 'notrecognised' : inBox(page, 'fpNotPassed') ? 'untested'
   : inBox(page, 'fpUse') ? 'install' : 'other');
 
 // Install the offered candidate and let the glass judge it, as the panel would (HW-73).
@@ -243,6 +243,7 @@ async function turnOnce(P, run) {
     await pumpUntil(P, () => !inBox(P, 'fpAnswer0'), 30000);
     return true;
   }
+  if (inBox(P, 'fpAsk')) { run.log.push({skipped: 'ask'}); P.click('fpAskSkip'); await settle(P); return true; }
   if (inBox(P, 'fpTry')) {
     const named = (new RegExp('id="fpConsent"[^>]*data-board="([^"]+)"').exec(box(P)) || [])[1];
     if (!run.offered.includes(named)) run.offered.push(named);
@@ -263,7 +264,7 @@ async function turnOnce(P, run) {
 }
 
 // The page as the simulated owner's world (tools/simulated_owner.js): what the person sees, and what the person can do.
-const cardKinds = [['fpAnswer0', 'question'], ['fpTry', 'consent'], ['fpUse', 'install'], ['fpNotPassed', 'untested'], ['fpNotFound', 'notfound'], ['fpNotRecognised', 'notrecognised']];
+const cardKinds = [['fpAnswer0', 'question'], ['fpAsk', 'ask'], ['fpTry', 'consent'], ['fpUse', 'install'], ['fpNotPassed', 'untested'], ['fpNotFound', 'notfound'], ['fpNotRecognised', 'notrecognised']];
 const lastReply = () => (answered.filter(reply => reply.path.endsWith('/candidates') && reply.body).slice(-1)[0] || {}).body || {};
 const candidatesAnswered = () => answered.filter(reply => reply.path.endsWith('/candidates')).length;
 const shownBoard = page => (new RegExp('id="fp(?:Consent|Loop)"[^>]*data-board="([^"]+)"').exec(box(page)) || [])[1] || ((lastReply().candidates || [])[0] || {}).board || null;
@@ -279,7 +280,7 @@ function ownerWorld(page, journal) {
       const inches = (new RegExp('([0-9.]+) inch').exec(box(page)) || [])[1];
       return {card, candidate: shownBoard(page), inches: inches === undefined ? null : Number(inches), line: String((reply.step || {}).line || candidate.line || ''), stepId: candidatesAnswered(),
         step: reply.step && reply.step.commands ? {kind: reply.step.kind, commands: reply.step.commands.map(String)} : null,
-        question: card === 'question' ? {id: ask.id, options: ask.opts.slice()} : null, why: (reply.step || {}).why || '',
+        question: card === 'question' ? {id: ask.id, options: ask.opts.slice()} : null, ask: card === 'ask' ? {id: askIdOf(box(page))} : null, why: (reply.step || {}).why || '',
         pickable: page.$('boardList').querySelectorAll('[data-pick]').map(item => item.dataset.pick), records: (page.sim.emitted || []).length, sent: journal.length};
     },
     async consent(yes) {
@@ -293,6 +294,7 @@ function ownerWorld(page, journal) {
       await settle(page);
     },
     async install(kept) { await installJudged(page, kept); },
+    ...askActions(page, () => settle(page)),
     async pick(board) { page.click('fpPicker'); pickFromList(page, board); await page.clock.advance(10); await fpFinish(page); await settle(page); },
     async probe(line) { page.sim.line(line); await page.clock.advance(50); },
     async wait(ms) { await page.clock.advance(ms); await settle(page); },
@@ -340,6 +342,7 @@ async function identify({fp: fingerprint, board, library, decline, api, qemu, ho
   const identified = (answered.find(reply => reply.path === '/v1/identify') || {}).status || null;
   const attempts = harnessPage.requests.filter(request => request.url.endsWith('/candidates')).flatMap(request => JSON.parse(request.body || '{}').attempts || []);
   return {requests: said(harnessPage), offered, accepted, log, cards, printed, identified, attempts, sent: harnessPage.sim.sent || [], steps: answeredSteps(), records: recordKinds(harnessPage.sim.emitted), proof: proofLine(harnessPage),
+          answersPosted: harnessPage.requests.filter(request => request.url.endsWith('/answers')).map(request => JSON.parse(request.body)), photosUploaded: harnessPage.requests.filter(request => request.url.endsWith('/evidence') && typeof request.body !== 'string').length,
           refused: answered.filter(reply => reply.status >= 400).map(reply => `${reply.path} ${reply.status}`),
           macSent: harnessPage.requests.filter(request => /"mac"|([0-9a-f]{2}:){5}[0-9a-f]{2}/i.test(request.body || '')).map(request => request.url),
           session: JSON.parse(harnessPage.store.get('df.identify') || '[]')[0] || null, scanAsked: harnessPage.$('fpProof').innerHTML.includes('Scan this code'), owner: ownerScore};

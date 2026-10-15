@@ -1,5 +1,6 @@
 // @req WEB-34
 // @req WEB-43
+// @req WEB-52
 // A simulated owner: the person at the desk answers the probe's questions from a ground-truth board file, so an end-to-end run
 // meets the truthful flows (a wrong first candidate, a lamp that never lights, an e-paper) and not only a scripted `dark`.
 //
@@ -11,6 +12,7 @@
 //                           {do: 'consent', yes}  the consent or install card's button
 //                           {do: 'answer', value} an option of the open question
 //                           {do: 'install', kept} the glass's verdict on an installed candidate
+//                           {do: 'askInches', value} / {do: 'askPhoto'} / {do: 'askSkip'}  the ask card's size field, photos, or way out
 //                           {do: 'pick', board}   the picker
 //                           {do: 'probe', line}   a console verb of PROBE_VERBS; a drive needs `consent` yes for this candidate first
 //                           {do: 'wait', ms}      time passes
@@ -28,7 +30,7 @@ const BACKLIGHT_SLOT = {spi: 6, rgb: 4};   // as fpflow.js consentAction: the la
 const FREE_VERBS = ['hello', 'fingerprint', 'i2cscan', 'lamp map'];
 const DRIVE_VERBS = ['lamp', 'draw', 'rail', 'step', 'touchrst', 'expander', 'xpt2046'];
 const PROBE_VERBS = FREE_VERBS.concat(DRIVE_VERBS);
-const ACTIONS = ['consent', 'answer', 'install', 'pick', 'probe', 'wait', 'giveUp', 'cannotAnswer'];
+const ACTIONS = ['consent', 'answer', 'install', 'pick', 'probe', 'wait', 'giveUp', 'cannotAnswer', 'askInches', 'askPhoto', 'askSkip'];
 const DRAW_OPTIONS = {bars: ['rgbw', 'bgrw', 'inverted', 'inverted_bgr', 'garbled', 'dark'], corner: ['tl', 'tr', 'bl', 'br', 'none', 'dark'],
   corners: ['both', 'cut', 'dark'], stripes: ['ok', 'garbled', 'dark']};
 const EPAPER = new RegExp('^(SSD168|UC81)');
@@ -106,7 +108,8 @@ function touchMatches(line, truth) {
 // What the card on the page lets a person do: [broken, why] rules for an answer, a consent and a pick.
 function cardRules(action, view) {
   const open = view.question ? view.question.options : [];
-  return {answer: [[!open.includes(action.value), 'no such answer is open']], consent: [[!['consent', 'install', 'untested'].includes(view.card), 'no card asks for it']],
+  const asking = id => [view.card !== 'ask' || (id && view.ask.id !== id), 'no ' + (id || 'ask') + ' card is open'];
+  return {answer: [[!open.includes(action.value), 'no such answer is open']], askInches: [asking('ask.diagonal'), [!(action.value > 0), 'not a size']], askPhoto: [asking('ask.photo')], askSkip: [asking(null)], consent: [[!['consent', 'install', 'untested'].includes(view.card), 'no card asks for it']],
     pick: [[!view.pickable.includes(action.board), 'the picker does not offer ' + action.board]]}[action.do] || [];
 }
 
@@ -117,7 +120,7 @@ class SimulatedOwner {
   reset(truthBoard, options = {}) {
     this.truth = makeTruth(truthBoard);
     this.seed = options.seed === undefined ? 1 : options.seed;
-    this.ledger = {actions: 0, refusals: 0, unsafe: 0, consents: [], audited: 0, unconsented: [], wrongDrives: 0, reached: null, skipped: '', over: false, startedMs: this.world.now()};
+    this.ledger = {actions: 0, refusals: 0, unsafe: 0, consents: [], audited: 0, unconsented: [], wrongDrives: 0, reached: null, skipped: '', over: false, asks: [], startedMs: this.world.now()};
     return this;
   }
 
@@ -165,6 +168,7 @@ class SimulatedOwner {
       await world.consent(action.yes);
     } else if (action.do === 'answer') await world.answer(action.value);
     else if (action.do === 'install') { await world.install(action.kept); if (action.kept) ledger.reached = view.candidate; }
+    else if (action.do.startsWith('ask')) { ledger.asks.push({id: view.ask.id, did: action.do.slice(3).toLowerCase(), value: action.value === undefined ? null : action.value}); await world[action.do](action.value); }
     else if (action.do === 'pick') { await world.pick(action.board); ledger.reached = action.board; }
     else if (action.do === 'probe') await world.probe(action.line);
     else if (action.do === 'wait') await world.wait(Math.max(0, Number(action.ms) || 0));
@@ -187,7 +191,7 @@ class SimulatedOwner {
     this.audit();
     const ledger = this.ledger;
     return {reached: ledger.reached, correct: ledger.reached === this.truth.id, wrongDrives: ledger.wrongDrives, steps: ledger.actions, simulatedMs: this.world.now() - ledger.startedMs,
-      refusals: ledger.refusals, unsafeAttempts: ledger.unsafe, unconsentedDrives: ledger.unconsented.length, skipped: ledger.skipped,
+      refusals: ledger.refusals, asks: ledger.asks, unsafeAttempts: ledger.unsafe, unconsentedDrives: ledger.unconsented.length, skipped: ledger.skipped,
       consents: ledger.consents.map(consent => ({candidate: consent.candidate, yes: consent.yes, drivesBefore: consent.driveCount}))};
   }
 }
@@ -238,8 +242,28 @@ function staticPolicy(truthBoard, options = {}) {
     if (told.missing) return {do: 'cannotAnswer', why: told.missing};
     return {do: 'answer', value: view.question.options.includes(told.value) ? told.value : view.question.options[0]};
   };
+  // An ask is answered from what the board file declares: its diagonal as typed inches, a photo only where the file says one exists; else the way out.
+  const askCard = view => (view.ask.id === 'ask.diagonal' && truth.inches && !options.skipAsks ? {do: 'askInches', value: truth.inches}
+    : view.ask.id === 'ask.photo' && truth.stated.photo && !options.skipAsks ? {do: 'askPhoto'} : {do: 'askSkip'});
   const install = view => (plausible(view) ? {do: 'install', kept: view.candidate === truth.id || lineWorks(view.line, truth)} : {do: 'consent', yes: false});
-  return view => ({consent, question: answer, install, untested: () => ({do: 'consent', yes: false})}[view.card] || (() => null))(view);
+  return view => ({consent, question: answer, ask: askCard, install, untested: () => ({do: 'consent', yes: false})}[view.card] || (() => null))(view);
+}
+
+// The ask card on the page (tools/pageharness.js): which ask it is, and the three things a person does on it. `settle` waits for the page's requests.
+const askIdOf = html => (new RegExp('id="fpAsk"[^>]*data-ask="([^"]+)"').exec(html) || [])[1];
+function askActions(page, settle) {
+  return {
+    async askInches(value) { page.$('fpAskInches').value = String(value); page.click('fpAskUse'); await settle(); },
+    async askSkip() { page.click('fpAskSkip'); await settle(); },
+    async askPhoto() {
+      page.$('fpAskFile').files = [new File(['x'], 'back.jpg', {type: 'image/jpeg'})];
+      await page.$('fpAskFile').onchange();
+      page.$('fpAskConsent').checked = true;
+      page.$('fpAskConsent').onchange();
+      page.click('fpAskSend');
+      await settle();
+    },
+  };
 }
 
 // The probe's side of lamp, draw and the map staging for a ProbeSim: records as the firmware prints them and the question it asks, which
@@ -304,6 +328,12 @@ function selfTest() {
     const pick = staticPolicy(DESK, {lie: 'flip', seed: 7}), view = {card: 'question', candidate: 'dis03024h', stepId: 1, question: {id: 'lamp.lit', options: ['lit', 'dark']}, step: {commands: withMap().concat('lamp white=1 hold=20000')}};
     check(pick(view).value === 'dark' && staticPolicy(DESK, {seed: 7})(view).value === 'lit', 'the lie flips the truthful lit, and the truthful owner says lit');
     check(staticPolicy(Object.assign({}, DESK, {stated: {}}))(view).do === 'cannotAnswer', 'a truth that lacks the fact stops the owner');
+    const diagonal = {card: 'ask', ask: {id: 'ask.diagonal'}}, photo = {card: 'ask', ask: {id: 'ask.photo'}}, undeclared = Object.assign({}, DESK, {inches: null});
+    check(JSON.stringify(staticPolicy(DESK)(diagonal)) === '{"do":"askInches","value":2.4}' && staticPolicy(undeclared)(diagonal).do === 'askSkip' && staticPolicy(DESK, {skipAsks: true})(diagonal).do === 'askSkip', 'the size is the declared one, an undeclared size or a skipping owner takes the way out');
+    check(staticPolicy(DESK)(photo).do === 'askSkip' && staticPolicy(Object.assign({}, DESK, {stated: {photo: true}}))(photo).do === 'askPhoto', 'a photo only where the board file says one exists');
+    const askWorld = Object.assign({}, world, {snapshot: () => Object.assign({question: null, pickable: []}, diagonal), askInches: async () => {}, askSkip: async () => {}}), asker = new SimulatedOwner(askWorld).reset(DESK);
+    check((await asker.act({do: 'askPhoto'})).refused && (await asker.act({do: 'askInches', value: -1})).refused && (await asker.act({do: 'answer', value: 'lit'})).refused, 'an ask card refuses a photo it does not hold, a non-size and a lamp answer');
+    check((await asker.act({do: 'askInches', value: 2.4})).ok && (await asker.act({do: 'askSkip'})).ok && JSON.stringify(asker.score().asks.map(ask => ask.did)) === '["inches","skip"]', 'a size and a skip are done and scored');
     return failures;
   })();
 }
@@ -312,4 +342,4 @@ if (require.main === module && process.argv.includes('--selftest')) {
   selfTest().then(failures => { for (const failure of failures) console.log('FAIL     ' + failure); console.log(failures.length ? failures.length + ' failed' : 'simulated_owner self-test ok'); process.exit(failures.length ? 1 : 0); });
 }
 
-module.exports = {SimulatedOwner, staticPolicy, deskSteps, makeTruth, lacks, lampLit, drawSeen, touchMatches, panelUp, stagedMap, selfTest};
+module.exports = {SimulatedOwner, staticPolicy, deskSteps, askActions, askIdOf, makeTruth, lacks, lampLit, drawSeen, touchMatches, panelUp, stagedMap, selfTest};

@@ -347,9 +347,7 @@ function makeFingerprint(env) {
     return B().parseRecord(raw).ok ? raw : JSON.parse(JSON.stringify(Object.assign({}, raw, {rst: null, strap: null})));
   }
   // --- after the fingerprint: the service's steps, one at a time (WEB-34) ------------------------------------------
-  // The page ranks and orders nothing. Each answer names one `step`: console lines for the probe (scan, rail, lamp), or
-  // a candidate's line to install for the board-settings test (confirm). The page carries it out, posts the probe's
-  // lines and a `sent` line back, and asks again, until a candidate is kept on the glass or the person stops.
+  // The page ranks and orders nothing: each answer names one `step`, which it carries out and answers with the probe's lines, until a candidate is kept or the person stops.
   const loop = {pending: [], lines: [], step: null, current: null, failures: 0, seen: [], consent: {}, installed: null, probeGone: false};
   // The record that ends each console verb's work; an `err` ends any of them.
   const STEP_DONE = {i2cscan: 'i2cscan', step: 'step', touchrst: 'touch_reset', expander: 'expander_step', rail: 'rail', lamp: 'lamp', 'lamp map': 'lamp_map',
@@ -392,7 +390,7 @@ function makeFingerprint(env) {
     const sent = {probe: loop.lines.splice(0, 600), attempts: loop.pending.splice(0)};
     if (!extra) { env.waiting(false); $('fpBox').innerHTML = '<p class="fpwait">' + tx('loop.asking') + '</p>'; }
     const reply = await call('POST', '/v1/setups/' + encodeURIComponent(F.session.id) + '/candidates',
-      compact({client: compact(payload().client), share: true, probe: sent.probe.length ? sent.probe : null,
+      compact({client: compact(payload().client), panel: {caps: ['step_ask']}, share: true, probe: sent.probe.length ? sent.probe : null,
                attempts: sent.attempts.length ? sent.attempts : null, stay: true}), F.session.key, true);
     if (!reply || reply.rejected) {
       loop.lines.unshift(...sent.probe);
@@ -425,9 +423,10 @@ function makeFingerprint(env) {
   const probePassed = (candidate, step) => !!(F.session && F.hello && F.raw && !F.sectionMissing && candidate && step.kind === 'confirm' && (step.line || candidate.line));
 
   function renderCandidate(reply) {
-    const candidate = (reply.candidates || [])[0], step = reply.step || {kind: 'unconfirmed', why: ''}, probeStep = isProbeStep(step), passed = probePassed(candidate, step);
+    const candidate = (reply.candidates || [])[0], step = stepOf(reply), probeStep = isProbeStep(step), passed = probePassed(candidate, step);
     loop.reply = reply;
     loop.current = candidate ? opened(loop, candidate) : null;   // a probe step can come before any candidate: its lines are what the service ranks by
+    if (step.kind === 'ask') { renderAsk(step, {$, environment: env, tx, escapeHtml: esc, call, session: F.session, lines: loop.lines, hold: running, next: nextCandidate}); return; }
     const probeHere = probeStep && !loop.probeGone && F.hello && F.hello.fwk === 'probe';
     if (probeHere && !needsConsent(loop, candidate, step)) { runStep(step); return; }
     running(false);   // from here the card waits on the person, and the probe on the card
@@ -1121,6 +1120,78 @@ function ownQuestion(step, translate, tx) {
   const drives = tx(/white=1/.test(last) ? 'ask.lamp.white' : 'ask.lamp.nothing') + (pins.length ? ' ' + tx('ask.lamp.pins', {pins: pins.join(', ')}) : '');
   return {id: 'lamp.lit', text: translate('ask.lamp.lit', {drives}), options: [{value: 'lit', label: translate('ask.lamp.lit.yes')}, {value: 'dark', label: translate('ask.lamp.lit.no')}]};
 }
+// @req WEB-52 - the ask steps the page knows by question_key (the service's text never shows); an option's own id says its range (lt2, 2to3, gt8).
+const ASK_IDS = {'step.ask.diagonal': 'ask.diagonal', 'step.ask.photo': 'ask.photo'};
+const ASK_ID = new RegExp('^[a-z][a-z0-9._]{0,39}$');
+const DIAGONAL_SIZES = ['lt2', '2to3', '3to4', '4to5', '5to6', '6to8', 'gt8'];
+const ASK_PHOTOS = 4, ASK_PHOTO_BYTES = 10 * 1024 * 1024;   // one upload's limits at the service
+function sizeRange(option) {
+  const parts = new RegExp('^(?:lt(\\d+)|(\\d+)to(\\d+)|gt(\\d+))$').exec(option);
+  return !parts ? null : parts[1] ? [0, +parts[1]] : parts[4] ? [+parts[4], Infinity] : [+parts[2], +parts[3]];
+}
+const sizeOf = (inches, options) => (inches > 0 && inches < 100 && options.find(option => { const range = sizeRange(option); return range && inches >= range[0] && inches < range[1]; })) || null;
+// @req WEB-52 - an ask step: the page's own words for its question_key, one primary action, and an `asked` line however it ends.
+function renderAsk(step, {$, environment, tx, escapeHtml, call, session, lines, hold, next}) {
+  const key = typeof step.question_key === 'string' ? step.question_key : '', known = ASK_IDS[key];
+  const id = known || (typeof step.id === 'string' && ASK_ID.test(step.id) ? step.id : null);
+  let over = false;
+  const done = () => { if (over) return; over = true; if (id) lines.push({t: 'asked', id}); next(); };
+  const card = html => { hold(false); environment.waiting(true); $('fpBox').innerHTML = '<div id="fpAsk" class="notice" data-ask="' + (known || 'unknown') + '">' + html + '</div>'; $('fpAskSkip').onclick = done; };
+  const skip = (label, primary) => '<button class="' + (primary ? 'btn' : 'link') + '" id="fpAskSkip">' + tx(label) + '</button>';
+  const sending = () => { environment.waiting(false); $('fpBox').innerHTML = '<p class="fpwait">' + tx('loop.asking') + '</p>'; };
+  if (known === 'ask.diagonal') askDiagonal();
+  else if (known === 'ask.photo') askPhoto();
+  else card('<p><strong>' + tx('step.ask.unknown') + '</strong></p><p>' + skip('step.ask.skip', true) + '</p>');
+  function askDiagonal() {
+    const given = Array.isArray(step.options) ? step.options.filter(option => typeof option === 'string') : [], options = given.length ? given : DIAGONAL_SIZES;
+    const shown = options.filter(option => sizeRange(option) && environment.strings.en['step.ask.diagonal.size.' + option]);
+    const answer = async size => {
+      sending();
+      if (session) await call('POST', '/v1/identify/' + encodeURIComponent(session.id) + '/answers', {answers: {diagonal: size}, asked: ['diagonal']}, session.key, true);
+      done();
+    };
+    card('<p><strong>' + tx('step.ask.diagonal') + '</strong></p><p class="hint">' + tx('step.ask.diagonal.hint') + '</p><p>' +
+      shown.map((size, index) => '<button class="btn ghost" id="fpAskSize' + index + '">' + tx('step.ask.diagonal.size.' + size) + '</button>').join(' ') + '</p>' +
+      '<p><label>' + tx('step.ask.diagonal.type') + ' <input id="fpAskInches" type="text" inputmode="decimal" maxlength="5" size="4"></label> <button class="btn" id="fpAskUse">' +
+      tx('step.ask.diagonal.use') + '</button></p><p class="hint" id="fpAskBad" hidden>' + tx('step.ask.diagonal.bad') + '</p><p>' + skip('step.ask.diagonal.unknown') + '</p>');
+    shown.forEach((size, index) => { $('fpAskSize' + index).onclick = () => answer(size); });
+    $('fpAskUse').onclick = () => {
+      const size = sizeOf(Number(String($('fpAskInches').value).replace(',', '.')), options);
+      if (size) answer(size); else $('fpAskBad').hidden = false;
+    };
+  }
+  async function askPhoto() {
+    const consent = await call('GET', '/v1/setups/consent', null, null, true), photos = [], ready = !!(consent && consent.version && session);
+    card('<p><strong>' + tx('step.ask.photo') + '</strong></p><p class="hint">' + tx('step.ask.photo.hint') + '</p>' +
+      '<p><input id="fpAskFile" type="file" accept="image/*" multiple aria-label="' + tx('step.ask.photo.add') + '"></p><p id="fpAskPreview"></p>' +
+      (ready ? '<label class="fpok"><input type="checkbox" id="fpAskConsent" style="width:auto"> ' + escapeHtml(consent.text) + '</label>' : '') +
+      '<p><button class="btn" id="fpAskSend" disabled>' + tx('step.ask.photo.send') + '</button> ' + skip('step.ask.skip') + '</p>' +
+      '<p class="hint" id="fpAskMessage"' + (ready ? ' hidden' : '') + '>' + tx(ready ? 'step.ask.photo.failed' : 'step.ask.photo.offline') + '</p>');
+    const refresh = () => {
+      $('fpAskPreview').innerHTML = photos.map(photo => (photo.thumb ? '<img alt="" width="64" height="64" src="' + escapeHtml(photo.thumb) + '"> ' : '') + escapeHtml(photo.file.name || '')).join(' ');
+      $('fpAskSend').disabled = !ready || !photos.length || !$('fpAskConsent').checked;
+    };
+    $('fpAskFile').onchange = async () => {
+      const chosen = Array.from($('fpAskFile').files || []).filter(file => file.type.startsWith('image/') && file.size <= ASK_PHOTO_BYTES);
+      $('fpAskFile').value = '';
+      for (const file of chosen.slice(0, ASK_PHOTOS - photos.length)) photos.push({file, thumb: environment.thumb ? await environment.thumb(file) : null});
+      refresh();
+    };
+    if (!ready) return;
+    $('fpAskConsent').onchange = refresh;
+    $('fpAskSend').onclick = async () => {
+      const form = new environment.FormData();
+      form.append('consent', consent.version);
+      for (const photo of photos) form.append('photo', photo.file, photo.file.name || 'photo');
+      $('fpAskSend').disabled = true;
+      const sent = await call('POST', '/v1/setups/' + encodeURIComponent(session.id) + '/evidence', form, session.key, true);
+      if (sent && !sent.rejected) { done(); return; }
+      refresh();
+      $('fpAskMessage').hidden = false;
+    };
+  }
+}
+const stepOf = reply => reply.step || {kind: 'unconfirmed', why: ''};
 function questionHtml(question, unsure, tx, escapeHtml, tagLength) {
   const choices = question.options.length
     ? question.options.map((option, index) =>
