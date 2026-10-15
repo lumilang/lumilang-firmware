@@ -173,6 +173,24 @@ def test_a_commit_that_only_touches_panel_moves_the_version():
           f"{first} / {third} / set {sid}")
 
 
+def test_a_rebuild_with_another_build_configures_again():
+    """OTA-5: the version is read at configure time, so a set tree configured for one build is made to configure
+    again for another (the image kept the old version while plugc printed the new one), and left alone for its own."""
+    with tempfile.TemporaryDirectory(prefix="restamp-") as scratch:
+        setdir = Path(scratch)
+        listfile = setdir / "components" / "plug" / "CMakeLists.txt"
+        listfile.parent.mkdir(parents=True)
+        listfile.write_text("")
+        os.utime(listfile, (1, 1))
+        (setdir / "build").mkdir()
+        (setdir / "build" / "project_description.json").write_text(json.dumps({"project_version": "0.1.2+aa.abc1234"}))
+        plugc.restamp_if_stale(setdir, "0.1.2+aa.abc1234")
+        check("the build it was configured for leaves the tree alone", listfile.stat().st_mtime == 1)
+        check("another build touches the set's CMake files",
+              plugc.restamp_if_stale(setdir, "0.1.2+aa.def5678") == "0.1.2+aa.def5678" and listfile.stat().st_mtime > 1)
+        check("a tree never configured is left to its first configure", plugc.restamp_if_stale(setdir / "none", "v") == "v")
+
+
 def _set_plug_build(value):
     """PLUG_BUILD to `value`, or unset for None."""
     if value is None:
@@ -348,6 +366,7 @@ def main():
                test_a_dev_board_gets_the_dev_image,
                test_an_image_of_another_set_is_refused,
                test_a_commit_that_only_touches_panel_moves_the_version,
+               test_a_rebuild_with_another_build_configures_again,
                test_a_duplicate_plugin_id_or_capability_name_is_refused,
                test_a_shipped_set_without_lumilang_remote_is_refused,
                test_a_hardware_grant_is_compiled_and_shown,

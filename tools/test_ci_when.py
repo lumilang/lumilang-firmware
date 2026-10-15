@@ -3,16 +3,49 @@
 import os
 import subprocess
 import sys
+import tempfile
 from pathlib import Path
 
 TOOL = Path(__file__).resolve().parent / "ci_when.py"
 ROOT = TOOL.parent.parent
 
 
-def run(base, paths, cmd="echo ran"):
-    r = subprocess.run([sys.executable, str(TOOL), *(["--base", base] if base else []), *paths, "--", *cmd.split()],
-                       capture_output=True, text=True, cwd=ROOT, env={k: v for k, v in os.environ.items() if k != "CI_BASE_SHA"})
-    return r.returncode, r.stdout
+def run(base, paths, command="echo ran", step="", directory=ROOT):
+    result = subprocess.run([sys.executable, str(TOOL), *(["--base", base] if base else []), *(["--step", step] if step else []),
+                             *paths, "--", *command.split()], capture_output=True, text=True, cwd=directory,
+                            env={name: value for name, value in os.environ.items() if name != "CI_BASE_SHA"})
+    return result.returncode, result.stdout
+
+
+FLOW = """jobs:
+  a:
+    steps:
+      - {name: s, run: "true"}
+      - parallel:
+          - {name: p, run: "true"}
+      - {name: t, run: "true"}
+"""
+
+
+def step_cases():
+    """--step against a throwaway repository: an edit of the step runs it, an edit of another does not."""
+    with tempfile.TemporaryDirectory(prefix="ci-when-") as scratch:
+        def commit(text, on=None):
+            if on:
+                subprocess.run(["git", "checkout", "-q", on], cwd=scratch, check=True)
+            Path(scratch, ".github/workflows").mkdir(parents=True, exist_ok=True)
+            Path(scratch, ".github/workflows/build.yml").write_text(text)
+            subprocess.run(["git", "add", "-A"], cwd=scratch, check=True)
+            subprocess.run(["git", "-c", "user.email=t@t", "-c", "user.name=t", "commit", "-q", "-m", "x"], cwd=scratch, check=True)
+            return subprocess.run(["git", "rev-parse", "HEAD"], cwd=scratch, capture_output=True, text=True, check=True).stdout.strip()
+        subprocess.run(["git", "init", "-q"], cwd=scratch, check=True)
+        base = commit(FLOW)
+        commit(FLOW.replace('name: s, run: "true"', 'name: s, run: "false"'), on=base)
+        yield "its own step edited: runs", run(base, ["x/"], step="a/s", directory=scratch), lambda status, out: out.strip() == "ran"
+        yield "another step edited: skips", run(base, ["x/"], step="a/t", directory=scratch), lambda status, out: out.startswith("skipped:")
+        commit(FLOW.replace('name: p, run: "true"', 'name: p, run: "false"'), on=base)
+        yield "a parallel member edited: runs", run(base, ["x/"], step="a/p", directory=scratch), lambda status, out: out.strip() == "ran"
+        yield "a step build.yml no longer has: exits 2", run(base, ["x/"], step="a/gone", directory=scratch), lambda status, out: status == 2
 
 
 def git(*args):
@@ -31,6 +64,7 @@ cases = [
 ]
 if parent and changed:
     cases.append(("a changed path: runs", run(parent[0], [changed[0]]), lambda rc, out: out.strip() == "ran"))
+cases += list(step_cases())
 bad = [name for name, got, ok in cases if not ok(*got)]
 for name, _, _ in cases:
     print(("FAIL " if name in bad else "ok   ") + name)
