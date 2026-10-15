@@ -17,6 +17,15 @@
 #include "truths.h"
 
 static char s_notes[2048];
+static int s_writes_before_consent = -1;   /* i2cbus_writes(-1) when expander.go was asked, else -1 */
+
+static int ask_noting_writes(const char *id, const char *question, int ui, const void *options, size_t count, int timeout_ms)
+{
+    if (!strcmp(id, "expander.go")) {
+        s_writes_before_consent = (int) i2cbus_writes(-1);
+    }
+    return sim_op_ask(id, question, ui, options, count, timeout_ms);
+}
 
 void sim_note(const char *what, const char *fmt, ...)
 {
@@ -41,7 +50,7 @@ static void setup(const truth_t *truth, void (*sink)(const char *line))
     op_cfg = (op_cfg_t) {.k = -1};
     op_reset();
     probe_emit_set(sink);
-    probe_ask_set((probe_ask_fn) sim_op_ask);
+    probe_ask_set((probe_ask_fn) ask_noting_writes);
     probe_handoff_init();
     probe_console_start(NULL);
     sim_advance_us(1000);
@@ -68,6 +77,18 @@ void simulated_board_reset(void)
 {
     if (s_reset_target) {
         longjmp(*s_reset_target, 1);
+    }
+}
+
+/* The data bytes written after an address byte, per address, as `0x38:1,0x20:2`; "none" for no byte. */
+static void writes_text(char *out, size_t size)
+{
+    size_t used = 0;
+    snprintf(out, size, "none");
+    for (int address = 0; address < 128 && used + 12 < size; address++) {
+        if (i2cbus_writes(address)) {
+            used += (size_t) snprintf(out + used, size - used, "%s0x%02X:%u", used ? "," : "", address, i2cbus_writes(address));
+        }
     }
 }
 
@@ -168,8 +189,10 @@ int main(int argc, char **argv)
     for (int command = 4; command < argc; command++) {
         dispatch_until_reset(argv[command]);
     }
-    char *seen = NULL;   /* the transcript and what the run did to the simulated hardware */
-    if (asprintf(&seen, "%s\nhal_drives=%u\n", op_transcript(), g_hal_drives) < 0) {
+    char *seen = NULL, written[160];   /* the transcript and what the run did to the simulated hardware */
+    writes_text(written, sizeof written);
+    if (asprintf(&seen, "%s\nhal_drives=%u\ni2c_writes=%s\nwrites_before_consent=%d\n", op_transcript(), g_hal_drives, written,
+                 s_writes_before_consent) < 0) {
         return 2;
     }
     bool ok = needles_in(seen, argv[2], argv[3]);

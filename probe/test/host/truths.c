@@ -99,6 +99,8 @@ bool truth_i2c_case(const char *id, truth_t *truth)
         {"i2c_stretch", "FT6236", 18, 17, 0x38, 2, 3000, 0, false, false, false, false, false},
         {"i2c_aht20", "AHT20", 18, 17, 0x38, 2, 0, 0, false, false, false, false, false},
         {"i2c_eeprom", "EEPROM", 18, 17, 0x50, 2, 0, 0, false, false, false, false, false},
+        {"i2c_ft6236", "FT6236", 18, 17, 0x38, 2, 0, 0, false, false, false, false, false},
+        {"i2c_pcf8574a", "PCF8574A", 18, 17, 0x38, 2, 0, 0, false, false, false, false, false},
         {"i2c_flaky", "CST816", 18, 17, 0x15, 2, 0, 0, false, true, false, false, false},
         {"i2c_any", "CST816", 18, 17, 0x15, 2, 0, 0, false, false, true, false, false},
         {"i2c_stuck", "CST816", 18, 17, 0x15, 2, 0, 0, true, false, false, false, false},
@@ -141,6 +143,8 @@ bool truth_expander_case(const char *id, truth_t *truth)
         {"exp_tca9554", "PCA9554", "CST816", 0x20, 0x15, 2, 5, -1, 1u << 6, 0},
         {"exp_tca9555", "TCA9555", "CST816", 0x21, 0x15, 9, -1, -1, 0, 0},
         {"exp_ch422g", "CH422G", "CST816", -1, 0x15, 3, -1, -1, 0, 0},
+        {"exp_ch422g_gt911", "CH422G", "GT911", -1, 0x5D, -1, -1, -1, 0, 0},   /* three corpus boards share a bus so */
+        {"exp_ft_pca9554", "PCA9554", "FT6236", 0x20, 0x38, -1, -1, -1, 0, 0},
         {"exp_pi4ioe", "PI4IOE5V6408", "CST816", 0x43, 0x15, 5, -1, -1, 1u << 6, 1u << 6},   /* the Tab5's 0x43 */
         {"rst_gt911", NULL, "GT911", -1, 0x5D, -1, -1, 21, 0, 0},
     };

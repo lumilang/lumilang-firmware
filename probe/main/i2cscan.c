@@ -165,7 +165,14 @@ static bool read_registers(bus_t *bus, uint8_t address, const uint8_t *register_
     return ok && !bus->failed;
 }
 
-/* A part's id register (board_io's table): GT911 reads "911", the one-byte ids neither 0x00 nor 0xFF. */
+/* Id bytes from datasheets, not yet read on a board: CST816S/T/D, AXP2101/AXP192, ES8311; any other answer stays unidentified. */
+static bool expected_id(uint8_t address, uint8_t byte)
+{
+    return address == 0x15 ? byte >= 0xB4 && byte <= 0xB6 : address == 0x34 ? byte == 0x4A || byte == 0x03
+           : address == 0x18 && byte == 0x83;
+}
+
+/* A part's id register (board_io's table): GT911 reads "911", the one-byte ids a byte expected_id knows. */
 static bool register_identity(bus_t *bus, uint8_t address, char *text)
 {
     uint8_t answer[4] = {0};
@@ -173,7 +180,7 @@ static bool register_identity(bus_t *bus, uint8_t address, char *text)
     if (!id || !read_registers(bus, address, id->register_bytes, id->register_length, answer, id->length)) {
         return false;
     }
-    bool sensible = id->text ? !memcmp(answer, "911", 3) : answer[0] != 0x00 && answer[0] != 0xFF;
+    bool sensible = id->text ? !memcmp(answer, "911", 3) : expected_id(address, answer[0]);
     if (sensible) {
         board_io_chip_id_format(id, answer, text);
     }
@@ -227,28 +234,32 @@ static bool diodes_expander(bus_t *bus, uint8_t address)
            && board_io_diodes_identity(answer);
 }
 
-/* @req HW-84. The expander a register read confirms at `address`, or NULL; the 16-bit part is asked first. */
+/* @req HW-84. The expander a register read confirms at `address`, or NULL; the 16-bit part is asked first. Only after
+ * expander.go: the defaults reads write pointer bytes. */
 static const char *expander_name(bus_t *bus, uint8_t address)
 {
     return aw9523(bus, address) ? "AW9523" : diodes_expander(bus, address) ? "PI4IOE5V6408"
            : tca9555_defaults(bus, address) ? "TCA9555" : pca9554_defaults(bus, address) ? "PCA9554" : NULL;
 }
 
-/* What the identity read says about `address`, or NULL for none it can confirm; an id register names its chip, a
- * chip known only by its power-on registers says so. */
-static const char *identity(bus_t *bus, uint8_t address, char *text, size_t size, char register_text[8])
+/* A PCF8574 drives its port from any written byte and a CH422G takes it as its mode: no pointer byte to these until a board is selected. */
+static bool pointer_unproven(uint8_t address)
+{
+    return (address >= 0x20 && address <= 0x27) || (address >= 0x38 && address <= 0x3F);
+}
+
+/* What the identity read says about `address`, or NULL; no pointer byte goes to a part that may lack one (DEC-142). */
+static const char *identity(bus_t *bus, uint8_t address, char *text, char register_text[8])
 {
     register_text[0] = '\0';
+    if (pointer_unproven(address)) {
+        return NULL;
+    }
     if (register_identity(bus, address, text)) {
         snprintf(register_text, 8, "%.7s", text);
         return text;
     }
-    const char *expander = expander_name(bus, address);
-    if (expander && strcmp(expander, "AW9523") && strcmp(expander, "PI4IOE5V6408")) {
-        snprintf(text, size, "%s defaults", expander);
-        return text;
-    }
-    return expander;
+    return aw9523(bus, address) ? "AW9523" : diodes_expander(bus, address) ? "PI4IOE5V6408" : NULL;
 }
 
 /* The line under the internal pull-up, and its rise from a released low. */
@@ -339,19 +350,26 @@ static int scan(bus_t *bus, uint8_t *kept)
     return count;
 }
 
-/* The CH422G answers at these four addresses at once. */
+static bool kept_has(const uint8_t *kept, int count, uint8_t address)
+{
+    for (int index = 0; index < count; index++) {
+        if (kept[index] == address) {
+            return true;
+        }
+    }
+    return false;
+}
+
+/* The CH422G answers at these four addresses at once; other parts may share the bus. */
 static bool ch422g(const uint8_t *kept, int count)
 {
-    static const uint8_t PATTERN[] = {0x23, 0x24, 0x26, 0x38};
-    return count == 4 && !memcmp(kept, PATTERN, sizeof PATTERN);
+    return kept_has(kept, count, 0x23) && kept_has(kept, count, 0x24) && kept_has(kept, count, 0x26)
+           && kept_has(kept, count, 0x38);
 }
 
 /* Above the bound, or a run of neighbours, is a line answering for nobody. */
 static bool implausible(const uint8_t *kept, int count)
 {
-    if (ch422g(kept, count)) {
-        return false;
-    }
     int run = 1;
     for (int index = 1; index < count && run < RUN_MAX; index++) {
         run = kept[index] == kept[index - 1] + 1 ? run + 1 : 1;
@@ -370,6 +388,16 @@ static void report(const bus_t *bus, const line_t *sda, const line_t *scl, const
                 bus->half_us ? 500000 / bus->half_us : 0, found, asked, ms);
 }
 
+static bool ch422g_address(uint8_t address)
+{
+    return address == 0x23 || address == 0x24 || address == 0x26 || address == 0x38;
+}
+
+static const char *skip_reason(bool grouped, uint8_t address)
+{
+    return grouped ? "address_group" : pointer_unproven(address) ? "no_pointer_proven" : "no_id_register";
+}
+
 /* Appends `"0xNN":"value"` to the body of a JSON object, or just `"0xNN"` to an array's when `value` is NULL. */
 static void add_listed(char *json, size_t size, uint8_t address, const char *value)
 {
@@ -382,7 +410,7 @@ static void add_read_outcome(char outcomes[136], char reasons[200], uint8_t addr
 {
     add_listed(outcomes, 136, address, outcome ? outcome : "skipped");
     if (!outcome) {
-        add_listed(reasons, 200, address, grouped ? "address_group" : "no_id_register");
+        add_listed(reasons, 200, address, skip_reason(grouped, address));
     }
 }
 
@@ -399,15 +427,17 @@ static void bare_status(bus_t *bus, uint8_t address, bool known, char *json, siz
 static void found_json(bus_t *bus, const uint8_t *kept, int count, char *json, size_t size, probe_i2c_found_t *out)
 {
     char confirmed[160] = "", acked[96] = "", outcomes[136] = "", reasons[200] = "", bare[32] = "", text[24], register_text[8];
-    bool grouped = ch422g(kept, count);
+    bool chip = ch422g(kept, count);
     for (int index = 0; index < count; index++) {
+        uint8_t at = kept[index];
+        bool grouped = chip && ch422g_address(at);
         int reads_before = bus->reads;
-        const char *name = grouped ? "CH422G" : identity(bus, kept[index], text, sizeof text, register_text);
+        const char *name = grouped ? "CH422G" : identity(bus, at, text, register_text);
         bool tried = bus->reads != reads_before;
-        bare_status(bus, kept[index], grouped || name, bare, sizeof bare);
+        bare_status(bus, at, grouped || name, bare, sizeof bare);
         register_text[0] = grouped ? '\0' : register_text[0];
-        add_listed(name ? confirmed : acked, name ? sizeof confirmed : sizeof acked, kept[index], name);
-        add_read_outcome(outcomes, reasons, kept[index], tried ? (name ? "ok" : "none") : NULL, grouped);
+        add_listed(name ? confirmed : acked, name ? sizeof confirmed : sizeof acked, at, name);
+        add_read_outcome(outcomes, reasons, at, tried ? (name ? "ok" : "none") : NULL, grouped);
         if (index < PROBE_I2C_FOUND_MAX) {
             out->address[index] = kept[index];
             memcpy(out->identity[index], register_text, sizeof register_text);

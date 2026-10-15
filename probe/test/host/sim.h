@@ -134,6 +134,7 @@ bool world_has_adc(int gpio);
 void world_pad_decay(int gpio, bfp_decay_obs_t *observation);
 /* @req HW-96. Nanoseconds for a parked pad to cross the threshold once its pull is reversed; -1 never. */
 int world_pad_race_nanoseconds(int gpio, bool rising);
+unsigned i2cbus_writes(int address);                 /* data bytes written to it (-1: to any address) */
 bool i2cbus_expander_drives(int pin, int level);   /* @req HW-84: an expander output at that level */
 void simulated_board_reset(void);                         /* runner.c: the board resets under the probe */
 

@@ -327,15 +327,17 @@ static void refuse(const char *why, const switch_t *job)
                 job->pin);
 }
 
-/* Reads the pin's neighbourhood, records the switch in flight, switches, measures and puts it back. */
+/* Consent comes first: reading the chip writes pointer bytes (DEC-142). */
 static void run_switch(switch_t *job)
 {
-    const char *why = probe_i2c_open(&job->bus, job->sda, job->scl);
-    why = why ? why : !confirmed(job) ? "the chip at that address does not read as the one named" : pin_refused(job);
-    probe_i2c_close(&job->bus);
+    const char *why = consented() ? probe_i2c_open(&job->bus, job->sda, job->scl) : "expander.go was not answered yes";
+    if (!why) {
+        why = !confirmed(job) ? "the chip at that address does not read as the one named" : pin_refused(job);
+        probe_i2c_close(&job->bus);
+    }
     char flight[16];
     snprintf(flight, sizeof flight, "0x%02X:%d", job->address, job->pin);
-    why = why ? why : !consented() ? "expander.go was not answered yes" : !store_text(KEY_SWITCH, flight)
+    why = why ? why : !store_text(KEY_SWITCH, flight)
               ? "NVS would not record the switch, so a reset could not be told from a latch" : NULL;
     if (why) {
         refuse(why, job);

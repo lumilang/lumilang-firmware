@@ -1096,6 +1096,8 @@ remain are the ones with no instrument on the other side.
   `id_read` says per kept address whether an identity read was tried: `ok`, `none` (tried, nothing sensible: an
   AHT20 at 0x38) or `skipped` (never tried; `id_why` says why).
   An unconfirmed 0x38 also gets one bare read, no pointer byte written; its byte is `bare`, evidence only.
+  It writes no data byte to 0x20-0x27 or 0x38-0x3F (a PCF8574 would drive its port from it, a CH422G take it as
+  its mode; DEC-142): those addresses stay `acked_only`, `skipped` with `no_pointer_proven`.
   A slow line costs time: about 0.2 s at 10 kHz, about 1.7 s at the 1 kHz
   floor (a 150 us rise). That is accepted (2026-10-13): a scan that is right
   once beats a fast one that has to be repeated. Stage 2 scans every candidate
@@ -1105,7 +1107,7 @@ remain are the ones with no instrument on the other side.
   and the shown map's power enable as `pwr=` (HW-83), so the panel holds them
   from boot instead of coming up on dead glass.
 - **An expander pin is switched only once its chip and its pin are known.**
-  `expander` (HW-84) re-reads the chip's identity, reads every pin twice and
+  `expander` (HW-84) asks `expander.go` first, re-reads the chip's identity, reads every pin twice and
   refuses one something else drives, records the switch in NVS, switches one
   pin for about 200 ms and puts it back. A switch the next boot finds
   unfinished was a power latch: that pin is blacklisted for the session.

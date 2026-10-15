@@ -17,6 +17,8 @@ static struct {
     int last_sda, last_scl;
     /* @req HW-84: the expander's registers (AW9523's id at 0x10), the CH422G's mode and outputs */
     uint8_t expander[0x20], ch422g_mode, ch422g_out;
+    /* data bytes written after each address byte: what a part without a pointer register would take as its port */
+    unsigned writes[128];
     /* @req HW-85: the address a reset latched (-1: held in reset), and RST as last seen */
     int strapped, reset_level;
 } s_bus;
@@ -242,9 +244,11 @@ static void byte_done(void)
         s_bus.pass += address == T.t_addr && !s_bus.reading;
         s_bus.pointer_bytes = s_bus.reading ? s_bus.pointer_bytes : 0;
     } else if (s_bus.phase == BUS_WRITE && expander_at(s_bus.address)) {
+        s_bus.writes[s_bus.address & 0x7F]++;
         expander_write((uint8_t) s_bus.shift);
         s_bus.written++;
     } else if (s_bus.phase == BUS_WRITE && s_bus.pointer_bytes < 2) {
+        s_bus.writes[s_bus.address & 0x7F]++;
         s_bus.pointer[s_bus.pointer_bytes++] = (uint8_t) s_bus.shift;
     }
     s_bus.device_low = s_bus.selected && s_bus.phase != BUS_READ;
@@ -325,6 +329,15 @@ void i2cbus_written(int gpio)
     }
     s_bus.last_sda = !master_low(T.t_sda) && !s_bus.device_low;
     s_bus.last_scl = scl;
+}
+
+unsigned i2cbus_writes(int address)
+{
+    unsigned total = 0;
+    for (int at = 0; at < 128; at++) {
+        total += address < 0 || at == address ? s_bus.writes[at] : 0;
+    }
+    return total;
 }
 
 void i2cbus_reset(void)

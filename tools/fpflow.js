@@ -1066,7 +1066,7 @@ function timingOf(times) {
 const compact = object => Object.fromEntries(Object.entries(object).filter(([, value]) => value !== null && value !== undefined));
 // A step the probe carries out: console lines of one of its kinds.
 const PROBE_STEPS = ['scan', 'rail', 'lamp', 'draw'], NOT_FOUND = ['none', 'not_found'];
-// Only i2cscan measures without driving: every other verb holds or pulses pins the candidate's map names.
+// Only i2cscan needs no button: it pulls the candidate pair low and sends addresses, no data byte (DEC-142); every other verb holds or pulses pins the candidate's map names.
 const drivesPins = step => step.commands.some(command => String(command).split(' ')[0] !== 'i2cscan');
 const needsConsent = (loop, candidate, step) => drivesPins(step) && !(candidate && loop.consent[candidate.board] === 'yes');
 const PIN_KEYS = ['sig', 'data', 'ispi', 'pairs', 'sda', 'scl', 'rst', 'int', 'cs', 'sck', 'mosi', 'miso', 'pin', 'control'];
