@@ -1392,7 +1392,8 @@ async function firstFlash(flasher) {
     const combinedFor = directory => (flash.mb ? firstFlashBuild(flasher.manifests.first.builds, chip, flash.mb, directory) : null);
     const picked = flasher.board && flash.mb ? boardFirst(flasher, chip, flash, psram, combinedFor) : {combined: combinedFor(undefined)};
     if (!('combined' in picked)) return picked;
-    return {build: picked.combined || (flasher.manifests.probe.builds || []).find(candidate => candidate.chipFamily === chip) || null, combined: !!picked.combined};
+    return {build: picked.combined || (flasher.manifests.probe.builds || []).find(candidate => candidate.chipFamily === chip) || null, combined: !!picked.combined,
+            ...(flasher.board ? classMatches(flash, (flasher.board.builds || [])[0]) : {})};
   });
 }
 
@@ -1404,6 +1405,8 @@ function boardBuild(classes, chip, mb, psram, stated) {
     (!wanted.length || !modes(build).length || wanted.some(mode => modes(build).includes(mode))));
   return fits.sort((smaller, larger) => larger.flashMb - smaller.flashMb || !!smaller.class - !!larger.class)[0] || null;
 }
+// The owner named this board: its chip was read and its flash holds the image class the board file states (the question is skipped, WEB-39).
+const classMatches = (flash, stated) => ({matched: !!(flash.mb && stated && stated.flashMb && flash.mb >= stated.flashMb), needMb: stated && stated.flashMb});
 const NO_NVS_WHY = 'This build is published as one merged image, with no partition table to place NVS by.';
 async function boardFlash(flasher) {
   return romFlash(flasher, (chip, flash, psram) => {
@@ -1411,9 +1414,10 @@ async function boardFlash(flasher) {
     const build = flash.mb ? boardBuild(flasher.classes || flasher.builds, chip, flash.mb, psram, (flasher.builds || [])[0])
       : (flasher.builds || []).find(candidate => candidate.chipFamily === chip) || null;
     if (!build) return {build};
-    if (!flasher.nvs) return {build, update: true};
+    const named = flasher.want ? classMatches(flash, (flasher.builds || [])[0]) : {};
+    if (!flasher.nvs) return {build, update: true, ...named};
     if (!build.nvs || build.nvs.refused) return {build: null, why: (build.nvs && build.nvs.refused) || NO_NVS_WHY};
-    return {build, extra: [{data: flasher.nvs(build), address: build.nvs.offset}]};
+    return {build, extra: [{data: flasher.nvs(build), address: build.nvs.offset}], ...named};
   });
 }
 

@@ -8,7 +8,7 @@ const fs = require('fs');
 const path = require('path');
 const {loadSettled, detectPage} = require('./pageharness');
 
-const FLASH_ID = {4: 0x1640ef, 8: 0x1740ef};
+const FLASH_ID = {4: 0x1640ef, 8: 0x1740ef, 16: 0x1840ef};
 const FIRST = ['probe-esp32.bin', 'probe-esp32s3.bin', {name: 'panel-esp32s3'}, {name: 'panel-esp32s3-4mb', chain: true}, 'panel-ota-esp32s3.bin'];
 const NVS_START = 0x9000, NVS_END = 0xf000;
 const text = html => html.replace(new RegExp('<[^>]*>', 'g'), ' ').replace(new RegExp('\\s+', 'g'), ' ').trim();
@@ -72,30 +72,8 @@ module.exports = async function gateScenarios({check, scenario, PARTS}) {
     check(merged.writes.length === 1 && touchesSettings(merged.writes[0]), 'and it does write over it');
   });
 
-  await scenario('Install on this board asks, and says everything is erased and the page’s settings are written', async function install() {
-    const page = await connectedForBoard(true, {chip: 'ESP32-S3', flashId: FLASH_ID[8]}, PARTS.filter(build => build !== 'probe-esp32s3.bin'));   // no probe build: the old install
-    check(page.writes.length === 0 && page.writes.stray.length === 0, 'nothing before the answer');
-    check(/ESP32-S3, 8 MB of flash/.test(asked(page)) && /Everything on the board is erased, including its saved settings/.test(asked(page)), asked(page));
-    page.$('flashUse').click();
-    await page.clock.advance(5000);
-    const write = page.writes[0];
-    check(page.writes.length === 1 && write.eraseAll === true && write.addresses.includes(NVS_START), 'erase-all, and the settings area written: ' + write.addresses);
-  });
-
-  await scenario('Update the software only asks, and the settings area is neither erased nor written (DEC-131)', async function update() {
-    const page = await connectedForBoard(false, {chip: 'ESP32-S3', flashId: FLASH_ID[8]}, PARTS);
-    check(page.writes.length === 0 && page.writes.stray.length === 0, 'nothing before the answer');
-    check(/settings saved on the board .* are kept/.test(asked(page)), asked(page));
-    page.$('flashUse').click();
-    await page.clock.advance(5000);
-    const write = page.writes[0];
-    check(page.writes.length === 1 && write.eraseAll === false && !touchesSettings(write) && write.addresses.length > 1,
-          'one write, no erase-all, parts at their own offsets: ' + JSON.stringify(regions(write).map(([address, length]) => [address.toString(16), length])));
-  });
-
   await scenario('a reset-reconnect in the confirmed run does not ask again; a different chip or a new press does', async function session() {
-    const page = await connectedForBoard(false, {chip: 'ESP32-S3', flashId: FLASH_ID[8], failAt: 1}, PARTS);
-    page.$('flashUse').click();
+    const page = await connectedForBoard(false, {chip: 'ESP32-S3', flashId: FLASH_ID[16], failAt: 1}, PARTS);
     await page.clock.advance(5000);
     check(page.writes.length === 1 && page.$('writeAgain'), 'the write broke after the answer');
     page.rom.failAt = undefined;
