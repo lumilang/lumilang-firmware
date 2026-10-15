@@ -215,7 +215,8 @@ def adopted(baseline, over):
     """Entries over only the whole-entry cap, seeded once when the baseline predates the cap."""
     if "total" in baseline.get("budget", {}):
         return {}
-    return {i: dict(f) for i, f in over.items() if i not in baseline["entries"] and ("total" in f or "lines" in f)}
+    return {entry_id: dict(found) for entry_id, found in over.items()
+            if entry_id not in baseline["entries"] and ("total" in found or "lines" in found)}
 
 
 def approval(args, over):
