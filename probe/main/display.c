@@ -369,27 +369,36 @@ bool probe_panel_is_up(void)
  */
 typedef enum {
     DRV_AUTO = 0, DRV_ILI9341, DRV_ILI9488, DRV_ILI9488_IPS,
-    DRV_ST7789, DRV_ST7796, DRV_GC9A01,
+    DRV_ST7789, DRV_ST7796, DRV_GC9A01, DRV_NO_DRIVER,
 } drv_t;
 
-static const char *drv_name(drv_t d)
+static const char *driver_name(drv_t driver)
 {
-    switch (d) {
+    switch (driver) {
         case DRV_ILI9341:     return "ili9341";
         case DRV_ILI9488:     return "ili9488";
         case DRV_ILI9488_IPS: return "ili9488_ips";
         case DRV_ST7789:      return "st7789";
         case DRV_ST7796:      return "st7796";
         case DRV_GC9A01:      return "gc9a01";
+        case DRV_NO_DRIVER:   return "none";
         default:              return "auto";
     }
 }
 
-/* The family board_io_panel_kind() reads off the part number (HW-64), on the
- * drivers the rescue ladder can name. */
-static drv_t drv_for_controller(const char *c, probe_bus_t bus)
+/* A map names a controller when it says something other than "unknown". */
+static bool controller_named(const char *controller)
 {
-    switch (board_io_panel_kind(c)) {
+    return controller && controller[0] && strcmp(controller, "unknown");
+}
+
+/* The family board_io_panel_kind() reads off the part number (HW-64), on the drivers this build has. A named
+ * controller without one gets none: any other init table is a guess that can write to the wrong chip (an
+ * SSD1683 e-paper takes ST7789's INVOFF as master activation). Only a map naming nothing and wired as an LCD
+ * (no busy pin) falls back to the commonest controller of its bus, announced as the guess it is. */
+static drv_t driver_for_controller(const char *controller, probe_bus_t bus, int busy_pin)
+{
+    switch (board_io_panel_kind(controller)) {
         case BOARD_IO_PANEL_ST7789:  return DRV_ST7789;
         case BOARD_IO_PANEL_ST7796:  return DRV_ST7796;
         case BOARD_IO_PANEL_GC9A01:  return DRV_GC9A01;
@@ -397,30 +406,54 @@ static drv_t drv_for_controller(const char *c, probe_bus_t bus)
         case BOARD_IO_PANEL_ILI9488: return DRV_ILI9488;
         default:                     break;
     }
-    /* Nothing named. The default has to be *some* controller, so pick the one
-     * the corpus makes most likely for that bus rather than the one this
-     * firmware happened to be written against first: ST7789 leads the SPI
-     * boards 58 to 37, and the parallel boards are ILI9488-shaped. It is a
-     * guess either way, which is why it is announced as one. */
+    if (controller_named(controller) || busy_pin >= 0) {
+        return DRV_NO_DRIVER;
+    }
     return (bus == BUS_SPI) ? DRV_ST7789 : DRV_ILI9488;
 }
 
-static esp_err_t new_panel_for(const char *controller, probe_bus_t bus, int reset_gpio,
-                               esp_lcd_panel_handle_t *out)
+/* The driver for this map and why, in `why`. A rescue override replaces a driver, never the absence of one. */
+static drv_t choose_driver(const char *controller, probe_bus_t bus, int busy_pin, char *why, size_t why_size)
 {
-    drv_t d = (drv_t) s_driver_override;
-    const char *why = "asked for by the rescue ladder";
-    if (d == DRV_AUTO) {
-        d = drv_for_controller(controller, bus);
-        why = (controller && controller[0] && strcmp(controller, "unknown"))
-              ? "the controller this map declares"
-              : "no controller declared - the commonest one on this bus";
+    drv_t driver = driver_for_controller(controller, bus, busy_pin);
+    const char *reason = controller_named(controller) ? "the controller this map declares"
+                                                      : "no controller declared - the commonest one on this bus";
+    if (driver == DRV_NO_DRIVER) {
+        snprintf(why, why_size, "no driver for %s", controller_named(controller) ? controller : "a map wired as e-paper");
+        return driver;
     }
-    probe_emitf("{\"t\":\"driver\",\"controller\":\"%s\",\"using\":\"%s\","
-                "\"why\":\"%s\"}",
-                controller ? controller : "unknown", drv_name(d), why);
+    if (s_driver_override != DRV_AUTO) {
+        driver = (drv_t) s_driver_override;
+        reason = "asked for by the rescue ladder";
+    }
+    snprintf(why, why_size, "%s", reason);
+    return driver;
+}
+
+static void driver_say(const char *controller, drv_t driver, const char *why)
+{
+    probe_emitf("{\"t\":\"driver\",\"controller\":\"%s\",\"using\":\"%s\",\"why\":\"%s\"%s}",
+                controller ? controller : "unknown", driver_name(driver), why, driver == DRV_NO_DRIVER ? ",\"drove\":[]" : "");
+}
+
+/* RGB panels carry their own init (rgb_send_init); every other bus needs a driver from the table above. */
+bool probe_driver_check(const lamp_map_t *map)
+{
+    char why[64];
+    if (map->bus == PL_BUS_RGB) {
+        return true;
+    }
+    drv_t driver = choose_driver(map->controller, (probe_bus_t) map->bus, map->signals[7], why, sizeof why);
+    if (driver == DRV_NO_DRIVER) {
+        driver_say(map->controller, driver, why);
+    }
+    return driver != DRV_NO_DRIVER;
+}
+
+static esp_err_t new_panel_for(drv_t driver, int reset_gpio, esp_lcd_panel_handle_t *out)
+{
     board_io_panel_args_t args = {.io = s_io, .reset_gpio = reset_gpio, .bgr = s_bgr};
-    switch (d) {
+    switch (driver) {
         case DRV_ILI9341:     return board_io_create_ili9341(&args, out);
         case DRV_ST7789:      return board_io_create_st7789(&args, out);
         case DRV_ST7796:      return board_io_create_st7796(&args, out);
@@ -806,24 +839,24 @@ static bool bring_up_refused(const probe_board_t *b)
 /* The controller's driver on s_io, reset, initialised, oriented and lit. The swap goes in
  * before any pixel: addressing a portrait-native window as landscape puts every column past
  * its end, which looks like a dead data bus and is not one. False, said, with the bus down. */
-static bool driver_up(const probe_board_t *b, int reset_gpio)
+static bool driver_up(const probe_board_t *board, drv_t driver, int reset_gpio)
 {
-    if (new_panel_for(b->controller, b->bus, reset_gpio, &s_panel) != ESP_OK) {
+    if (new_panel_for(driver, reset_gpio, &s_panel) != ESP_OK) {
         probe_emitf("{\"t\":\"err\",\"msg\":\"panel driver init failed\"}");
         probe_panel_down();
         return false;
     }
     esp_lcd_panel_reset(s_panel);
     esp_lcd_panel_init(s_panel);
-    esp_lcd_panel_swap_xy(s_panel, b->swap_xy);
-    esp_lcd_panel_mirror(s_panel, b->mirror_x, b->mirror_y);
+    esp_lcd_panel_swap_xy(s_panel, board->swap_xy);
+    esp_lcd_panel_mirror(s_panel, board->mirror_x, board->mirror_y);
     esp_lcd_panel_disp_on_off(s_panel, true);
-    panel_now_up(b);
+    panel_now_up(board);
     return true;
 }
 
 #if SOC_LCD_I80_SUPPORTED
-static bool i80_panel_up(const probe_board_t *board)
+static bool i80_panel_up(const probe_board_t *board, drv_t driver)
 {
     /* RD is not part of esp_lcd_i80_bus_config_t - IDF has no concept of it,
      * because its i80 driver only ever writes. But an 8080 panel samples RD
@@ -880,7 +913,7 @@ static bool i80_panel_up(const probe_board_t *board)
         return false;
     }
 
-    if (!driver_up(board, lcd_pin(board->sig[4]))) {
+    if (!driver_up(board, driver, lcd_pin(board->sig[4]))) {
         return false;
     }
     /* The roles this map assigns, as data - a viewer can label the pins with
@@ -899,9 +932,10 @@ static bool i80_panel_up(const probe_board_t *board)
     return true;
 }
 #else
-static bool i80_panel_up(const probe_board_t *b)
+static bool i80_panel_up(const probe_board_t *board, drv_t driver)
 {
-    (void) b;
+    (void) board;
+    (void) driver;
     return false;   /* bring_up_refused already said why: this die has no i80 unit */
 }
 #endif
@@ -925,6 +959,13 @@ bool probe_panel_up(const probe_board_t *b)
 
     if (b->bus == BUS_RGB) {
         return rgb_panel_up(b);
+    }
+
+    char why[64];
+    drv_t driver = choose_driver(b->controller, b->bus, b->sig[7], why, sizeof why);
+    driver_say(b->controller, driver, why);
+    if (driver == DRV_NO_DRIVER) {
+        return false;
     }
 
     if (b->bus == BUS_SPI) {
@@ -955,7 +996,7 @@ bool probe_panel_up(const probe_board_t *b)
             probe_panel_down();
             return false;
         }
-        if (!driver_up(b, lcd_pin(b->sig[5]))) {
+        if (!driver_up(b, driver, lcd_pin(b->sig[5]))) {
             return false;
         }
         probe_emitf("{\"t\":\"roles\",\"bus\":\"spi\",\"sck\":%d,\"mosi\":%d,"
@@ -968,7 +1009,7 @@ bool probe_panel_up(const probe_board_t *b)
         return true;
     }
 
-    return i80_panel_up(b);
+    return i80_panel_up(b, driver);
 }
 
 /* Every draw reads s_up's size. A rebuild that failed leaves no panel, and

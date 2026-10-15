@@ -164,13 +164,19 @@ int main(int argc, char **argv)
     if (mode != RUN_CONSOLE) {
         return mode == RUN_SERVE ? serve() : golden();
     }
+    g_hal_drives = 0;
     for (int command = 4; command < argc; command++) {
         dispatch_until_reset(argv[command]);
     }
-    bool ok = needles_in(op_transcript(), argv[2], argv[3]);
-    if (!ok) {
-        fputs(op_transcript(), stdout);
+    char *seen = NULL;   /* the transcript and what the run did to the simulated hardware */
+    if (asprintf(&seen, "%s\nhal_drives=%u\n", op_transcript(), g_hal_drives) < 0) {
+        return 2;
     }
+    bool ok = needles_in(seen, argv[2], argv[3]);
+    if (!ok) {
+        fputs(seen, stdout);
+    }
+    free(seen);
     printf("console %s: %s\n", argv[2], ok ? "ok" : "FAILED");
     return ok ? 0 : 1;
 }

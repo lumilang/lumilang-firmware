@@ -210,6 +210,7 @@ typedef struct {
 } lcd_state_t;
 
 extern gpio_state_t g_gpio;
+extern unsigned g_hal_drives;
 extern lcd_state_t g_lcd;
 /* coverage.c: the configuration last started or changed, kept after a
  * teardown - the probe's working hypothesis between trials. */

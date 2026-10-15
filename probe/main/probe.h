@@ -110,6 +110,8 @@ void probe_touch_reset_command(char *words);
 void probe_lamp_command(char *words);
 /* draw bars|stripes|corner|corners [hold=MS] - lamp.c. @req HW-92 */
 void probe_draw_command(char *words);
+/* False, having said `{"t":"driver","using":"none"}`, when this build has no driver for the map's controller. @req HW-86 */
+bool probe_driver_check(const lamp_map_t *map);
 /* The staged map up, oriented and inverted as its line says; false having said why. @req HW-86 */
 bool probe_panel_up_map(const lamp_map_t *map);
 

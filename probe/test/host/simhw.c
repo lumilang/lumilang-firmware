@@ -84,8 +84,11 @@ size_t heap_caps_get_free_size(uint32_t caps)
 }
 
 /* ---- gpio ------------------------------------------------------------------ */
+unsigned g_hal_drives;   /* every call that moves a pin, a bus or a panel; the console test asserts it stays 0 */
+#define HAL_DRIVE() (g_hal_drives++)
 esp_err_t gpio_config(const gpio_config_t *cfg)
 {
+    HAL_DRIVE();
     for (int g = 0; g < 64; g++) {
         if (!(cfg->pin_bit_mask >> g & 1ULL)) {
             continue;
@@ -110,6 +113,7 @@ esp_err_t gpio_config(const gpio_config_t *cfg)
 
 esp_err_t gpio_set_level(int gpio, uint32_t level)
 {
+    HAL_DRIVE();
     if (gpio < 0 || gpio > 48) {
         return ESP_ERR_INVALID_ARG;
     }
@@ -342,6 +346,7 @@ static void route(int g, bool on)
 esp_err_t spi_bus_initialize(spi_host_device_t host, const spi_bus_config_t *c,
                              spi_dma_chan_t dma)
 {
+    HAL_DRIVE();
     (void) host; (void) dma;
     g_lcd.sck = c->sclk_io_num;
     g_lcd.mosi = c->mosi_io_num;
@@ -610,6 +615,7 @@ esp_err_t esp_lcd_new_panel_io_spi(esp_lcd_spi_bus_handle_t bus,
                                    const esp_lcd_panel_io_spi_config_t *c,
                                    esp_lcd_panel_io_handle_t *out)
 {
+    HAL_DRIVE();
     (void) bus;
     g_lcd.bus = BUS_SPI;
     g_lcd.dc = c->dc_gpio_num;
@@ -621,6 +627,7 @@ esp_err_t esp_lcd_new_panel_io_spi(esp_lcd_spi_bus_handle_t bus,
 esp_err_t esp_lcd_new_i80_bus(const esp_lcd_i80_bus_config_t *c,
                               esp_lcd_i80_bus_handle_t *out)
 {
+    HAL_DRIVE();
     g_lcd.bus = BUS_I80;
     g_lcd.wr = c->wr_gpio_num;
     g_lcd.dc = c->dc_gpio_num;
@@ -654,6 +661,7 @@ esp_err_t esp_lcd_new_panel_io_i80(esp_lcd_i80_bus_handle_t bus,
                                    const esp_lcd_panel_io_i80_config_t *c,
                                    esp_lcd_panel_io_handle_t *out)
 {
+    HAL_DRIVE();
     (void) bus;
     g_lcd.swap_bytes = c->flags.swap_color_bytes;
     g_lcd.pclk_neg = c->flags.pclk_active_neg;
@@ -728,6 +736,7 @@ esp_err_t esp_lcd_new_panel_ili9488_ips(esp_lcd_panel_io_handle_t io,
 esp_err_t esp_lcd_new_rgb_panel(const esp_lcd_rgb_panel_config_t *c,
                                 esp_lcd_panel_handle_t *out)
 {
+    HAL_DRIVE();
     g_lcd.bus = BUS_RGB;
     g_lcd.exists = true;
     g_lcd.de = c->de_gpio_num;
@@ -767,10 +776,11 @@ esp_err_t esp_lcd_new_rgb_panel(const esp_lcd_rgb_panel_config_t *c,
     return ESP_OK;
 }
 
-esp_err_t esp_lcd_panel_reset(esp_lcd_panel_handle_t p) { (void) p; return ESP_OK; }
+esp_err_t esp_lcd_panel_reset(esp_lcd_panel_handle_t panel) { (void) panel; HAL_DRIVE(); return ESP_OK; }
 
 esp_err_t esp_lcd_panel_init(esp_lcd_panel_handle_t p)
 {
+    HAL_DRIVE();
     (void) p;
     if (g_lcd.bus != BUS_RGB && !g_lcd.fb) {
         /* The controller's own frame memory, addressed in its native order:
@@ -806,6 +816,7 @@ esp_err_t esp_lcd_panel_del(esp_lcd_panel_handle_t p)
 esp_err_t esp_lcd_panel_draw_bitmap(esp_lcd_panel_handle_t p, int x0, int y0,
                                     int x1, int y1, const void *data)
 {
+    HAL_DRIVE();
     (void) p;
     const uint16_t *px = data;
     int w = x1 - x0;
@@ -935,6 +946,7 @@ esp_err_t board_io_touch_new_chsc6x(esp_lcd_panel_io_handle_t io, const esp_lcd_
 
 esp_err_t esp_lcd_panel_io_tx_param(esp_lcd_panel_io_handle_t io, int command, const void *parameters, size_t size)
 {
+    HAL_DRIVE();
     (void) io; (void) command; (void) parameters; (void) size;
     return ESP_OK;
 }

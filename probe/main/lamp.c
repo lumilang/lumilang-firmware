@@ -194,6 +194,10 @@ void probe_lamp_command(char *words)
     if (!lamp_parse(&step, words)) {
         return;
     }
+    if (step.white && !probe_driver_check(&s_map)) {
+        lamp_record(&step, 0, 0, "\"none\"", -1);   /* nothing driven: not even the group */
+        return;
+    }
     if (step.white && s_map.bus == PL_BUS_RGB) {
         probe_rgb_consent();   /* asked before any pin moves; a no makes the frame "failed" */
     }
@@ -260,7 +264,7 @@ static bool draw_picture(const char *name)
     return !strcmp(name, "corners") ? drawn && probe_mark_corner(3, 0xFFFF) : drawn;
 }
 
-static void draw_record(const draw_pattern_t *pattern, bool drawn, const char *answer, int millimetres,
+static void draw_record(const draw_pattern_t *pattern, const char *drawn, const char *answer, int millimetres,
                         unsigned long long failed, int hold_ms)
 {
     char failed_list[64], quoted[16] = "null";
@@ -269,7 +273,7 @@ static void draw_record(const draw_pattern_t *pattern, bool drawn, const char *a
         snprintf(quoted, sizeof quoted, "\"%s\"", answer);
     }
     probe_emitf("{\"t\":\"draw\",\"pattern\":\"%s\",\"map\":\"%s\",\"drawn\":%s,\"answer\":%s,\"mm\":%d,\"failed\":[%s],"
-                "\"hold_ms\":%d}", pattern->name, s_map.id, drawn ? "true" : "\"failed\"", quoted, millimetres, failed_list, hold_ms);
+                "\"hold_ms\":%d}", pattern->name, s_map.id, drawn, quoted, millimetres, failed_list, hold_ms);
 }
 
 /* The pattern `words` names and its hold, or NULL having said why. */
@@ -298,6 +302,10 @@ void probe_draw_command(char *words)
     if (!pattern) {
         return;
     }
+    if (!probe_driver_check(&s_map)) {
+        draw_record(pattern, "\"none\"", NULL, -1, 0, hold_ms);
+        return;
+    }
     if (s_map.bus == PL_BUS_RGB) {
         probe_rgb_consent();
     }
@@ -310,6 +318,6 @@ void probe_draw_command(char *words)
         millimetres = pick >= 0 ? atoi(MILLIMETRES[pick].value) : -1;
     }
     map_down();
-    draw_record(pattern, drawn, answer >= 0 ? pattern->options[answer].value : NULL, millimetres, failed, hold_ms);
+    draw_record(pattern, drawn ? "true" : "\"failed\"", answer >= 0 ? pattern->options[answer].value : NULL, millimetres, failed, hold_ms);
 }
 /* @req end */

@@ -848,6 +848,11 @@ part a dozen ways. Where nothing is declared the default is the commonest
 controller **for that bus** — ST7789 on SPI, ILI9488 on parallel — and it is
 announced as the guess it is.
 
+A controller the build has no driver for (every e-paper part, any name not in the table) gets **none**: the
+`driver` record says `"using":"none"`, `"why":"no driver for SSD1683"` and `"drove":[]`, `lamp` and `draw` then end
+with white or drawn `"none"` having driven no pin, sent no SPI and pulsed no reset. The page reads that as *cannot
+test*, never as *failed*. The rescue ladder cannot override it: ST7789's INVOFF is master activation on an SSD1683.
+
 The rescue ladder still tries a deliberately *different* controller, and that
 stays: a pin map can be right while the corpus is wrong about the part, and
 switching the init table is the only way to find out. The change is that doing
