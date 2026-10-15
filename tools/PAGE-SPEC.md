@@ -1,0 +1,161 @@
+# Flashing and detect page: specification
+
+Scope: `tools/mksite.py` (page `index.html`, copy `install/detect.html`, owner page `install.html`), `tools/fpflow.js`, `fpqueue.js`, `nvsimage.js`, `tools/i18n/*`. Tests: `tools/pageharness.js`, `tools/test_page*.js`, `tools/simulated_owner.js`. The `--debug` console is not specified here. Marks: **O** observed in code or test, **D** decision, **I** inferred. `PENDING` = in flight, not on main.
+
+| Topic | Where |
+|---|---|
+| Flows | §1 |
+| States, primary action, i18n key | §2 |
+| Constants | §3 |
+| Web Serial | §4 |
+| esptool-js and write plans | §5 |
+| Manifests | §6 |
+| Probe protocol | §7 |
+| API calls | §8 |
+| Remembered boards, storage, privacy | §9 |
+| Consent, naming, never-list | §10 |
+| Accessibility, layout, language | §11 |
+| Owner page `install.html` | §12 |
+| Conformance | §13 |
+| UNSPECIFIED / PENDING | §14 |
+
+## 1. Flows
+
+**Connect (O).** Needs Web Serial in a secure context, else one card "This page needs Chrome or Edge" with a copy-address button. `choosePort` reuses a granted port when it is the held one or the only granted port of the same USB device; otherwise it shows the chooser. A cancelled chooser offers "Choose the port" and "The list was empty". A port that will not open (`NetworkError`, `InvalidStateError`) shows "Another program is using this port". Opening sends `setSignals(DTR=0, RTS=0)`.
+
+**Detect (O, D-130/134).** Start detection opens the port and sends `hello` once, waiting up to 2.5 s. `probe` continues; `busy` (stopped on a question) restarts the probe; no answer flashes the probe. The probe then reads the fingerprint sections silicon, pins, decay or race, i2c. The page posts them, asks the service for the next step and carries it out. Nothing is installed before the probe has passed.
+
+**Consent step (O, D-134/140/141).** A step that drives pins waits behind a card naming the candidate board. One consent per board; the button names the step: Test this board, Test background light, Find background light, Test the display, Test touch. A weak candidate makes "Not this board" the primary button. The pins sit in a closed disclosure. Only `i2cscan` runs without consent. Service text is never printed.
+
+**Flash (O, D-145).** Press Install or Update. The page fetches every part whole and size-checks it, then reaches the ROM loader and measures chip, flash and PSRAM. It asks "Use this board" only when the press does not already answer (chip and flash class match, button announced the settings fate). It then writes, shows progress and hard-resets. A retry builds a new loader and keeps the downloaded parts.
+
+**Handover and retry after reset (O).** The flasher lets go; the page polls `getPorts` for up to 20 s and opens the port. On an adapter known to ignore DTR/RTS it asks for the RESET button; otherwise it pulses RTS 250 ms and watches 3 s for any line, then tries the USB-Serial-JTAG sequence, then asks for the button. It sends `!sync` every 2 s, up to 8 times. A lost port is polled for 60 s, then "went off the cable" (re-armed by a `connect` event). `PENDING` page-port-handover: bounds on open, setSignals and close; no page reset after the flasher's reset on native USB; listen for `connect`; per-wait watchdog.
+
+**Reload with a running probe (O, with a gap).** After a reload the first Start detection sends `hello` once. A probe that answers `probe` is continued without a card on the first press; a single lost `hello` falls through to a flash (I, reproduced in the port-handover report). Later presses show the restart card: current build gets Continue first, older gets the flash first. `PENDING`: repeated `hello`, the card on the first press, no flash while a probe may be booting.
+
+**Remembered board (O, D-136).** When the probe reports a MAC with a stored record the page shows one question: "Check it with the probe" or "Detect it again". It never installs from memory; the answer is the probe test.
+
+## 2. States: visible heading, one primary action
+
+Language: `navigator.language` starting `de` selects German, else English (§11). Strings marked `EN-only` are hard-coded English (§14). Progress block `data-state` is idle, working (status.preparing, downloading, writing, probing) or waiting (status.waiting); waiting hides the bar.
+
+| State | Heading (key) | Primary action |
+|---|---|---|
+| list | search and filters | pick a board |
+| no browser support | "This page needs Chrome or Edge" EN-only | Copy this page's address |
+| board card | board name | Install on this board (`flash.install.button`); Update is a second `.btn` of equal weight |
+| detect panel idle | `detect.head` | Start detection (`choice.identify`) |
+| port chooser | "Choose the board in the window" EN-only | the browser chooser |
+| port refused | "No port was chosen" EN-only | Choose the port |
+| port busy | "Another program is using this port" EN-only | Try again |
+| restart card, current | `probe.card.is.current` | `probe.card.continue` |
+| restart card, older | `probe.card.is.older` | `probe.card.current` (flash) |
+| confirm board | `flash.confirm` | `flash.use` (`flash.anyway` if smaller) |
+| declined | `flash.declined` | `flash.another` |
+| preparing, downloading, writing | `status.*` | none, controls disabled |
+| write failed | `flash.stopped`, `flash.firstblock`, `flash.lost` | `flash.again` |
+| chip silent | "Hold BOOT, tap RESET" EN-only | Done, try again |
+| link retry, gone | "lost the port", "went off the cable" EN-only | none (automatic) |
+| waiting for RESET | "Press the RESET button" EN-only | I pressed it |
+| probe silent | "The board does not answer" EN-only | none (text says RESET) |
+| reading fingerprint | `status.reading` | none |
+| known board | `known.*` | `known.check` |
+| consent | `loop.candidate`, `loop.possibly` | step button; weak: `consent.no` |
+| probe question | the question | first option |
+| passed candidate | `loop.candidate` | `loop.install` |
+| not passed | `loop.notpassed` | `loop.no` |
+| test consent, failed | `test.head`, `test.failed` | `consent.try`, `test.again` |
+| not found | `loop.notfound` | none primary (§14) |
+| not recognised | `notrec.head` | `notrec.choose` |
+| service or gate down | `loop.down`, `gate.closed` | `loop.again`, `gate.again` |
+| glass confirm | `confirm.touch`, `.keys`, `.digits` | none on page; digits: `proof.check` |
+| screen proof | `proof.qr`, `proof.digits` | `proof.scanned`, `proof.check` |
+| screen failed | `fail.head` | Try again |
+| contribute | `contrib.head` | `contrib.send` (off until the licence box is ticked) |
+
+Phases in `S.phase` (not drawn): ready, flashProbe, handover, probing, flashPanel, handback, sending, complete. Link: idle, live, retry, gone. Busy: preparing, downloading, writing, testing, null.
+
+## 3. Constants
+
+Baud 115200, buffer 8192. Reset hold 250 ms; boot evidence 3 s; sync every 2 s, 8 tries; `hello` gate 5 tries every 2.5 s; relink 60 s; port takeback 20 s; panel announce wait 9 s with `id` every 3 s; matched Send countdown 3 s. Section waits: silicon 12, pins 15, decay 30, race 15, i2c 15 s. Probe step: hold plus 30 s. Glass fallback 25 s. Part download retry 0.5, 1.5, 4 s (Retry-After wins, capped 30 s); run limit 32 MiB. Queue retry min(300 s, 15 s doubling). Console line 95 characters. Log 1,000,000 characters, 1200 probe lines held, 600 per post. Service 429 waits Retry-After, default 60 s.
+
+## 4. Web Serial
+
+`requestPort`, `getPorts`, `open({baudRate:115200,bufferSize:8192})`, `setSignals`, `close`; events `disconnect` (accelerator only) and `connect` (only while link is gone). Read failure is the loss signal. The port signature is `vendor:product`; two Espressif products (0x303a) are the same device, since native USB changes product id on reset. The signature is kept in sessionStorage `LumiLang:port-sig`. The ordinary pulse is DTR=0/RTS=0, RTS=1, hold, RTS=0. The fallback sequence is eight signal steps ending EN released, IO0 high. An adapter whose resets did nothing is remembered under `LumiLang:noreset` and cleared when a reset is seen to work. All signal refusals are logged once. During a write the page does not hold the port; `disconnect` then reports "interrupted" (writing) or "unplugged" (before).
+
+## 5. esptool-js 0.6.0 and write plans
+
+`ESPLoader` over `Transport`, 115200, default stub, `loader.main()`; a stub left running sets `IS_STUB = true` (0.6.0 does not). Flash measured as min(JEDEC id, eFuse code) (C3, S3); PSRAM from the S3 eFuse. `writeFlash` uses flashMode, freq, size `keep`, `compress`, then `hard_reset`. A transport disconnect always runs.
+
+| Plan | Parts | Erase | Settings |
+|---|---|---|---|
+| Install, board named | board's own class (largest `flashMb` <= measured, PSRAM mode fits) plus NVS image part | erase-all | replaced |
+| Install, tested board, room for both | `first-manifest` build in the same panel directory, no NVS | erase-all | erased |
+| Install, tested, no room | probe alone, then the panel (second write, same confirmation) | erase-all | erased |
+| Detect, probe not answering | largest first build <= flash, else probe alone | none | kept if combined, else replaced |
+| Update | panel parts that fit an app slot or otadata only; refused if any part overlaps NVS or a data partition, or the build has no table | none | kept |
+
+A wrong chip, no fitting image or a build with no NVS slot writes nothing. The erase checkbox is debug-only (§14).
+
+## 6. Manifests
+
+`panel-manifest.json`, `panel-dev-manifest.json`, `probe-manifest.json`, `first-manifest.json`: `{name, version, new_install_prompt_erase:true, new_install_improv_wait_time:0, builds[]}`. `install-<id>[-dev].json` adds `classes[]`. Build: `{chipFamily, parts[{path,offset,bytes}], nvs{offset,size,refused?}, table[{label,type,subtype,offset,size}], class?, flashMb, psram[], flash?}`. No hashes (size only). The page picks by chip, then measured flash, then PSRAM; the board file's `mcu.image_class` breaks ties.
+
+## 7. Probe protocol
+
+Lines end `\n`; JSON lines have `t`. Page sends: `!sync`, `hello`, `fingerprint <section>`, `lamp map ...`, step commands, `@<seq> <answer>`, `setup ...`, `boot panel`, `id`, `proof`, `screen ...`. Receives: `state{phase,asking,safe_mode}`, `ask{id,seq,q,opts}`, `hello{fwk,build,fw}`, `fp`, `board`, `panel`, `confirm`, `screen`, `err`. A `!sync` repeats the open question and is never an answer. A probe stopped on a question answers `hello` with `not one of the options`. Older probes answer `unknown command` (page treats as unsupported). Setup passwords are masked in the log.
+
+## 8. API (all `credentials:omit`, CORS; no service means local pick only)
+
+- `GET /v1/boards?fields=index` revalidated by ETag; `GET /v1/health` gives `{ok,decay}`.
+- `POST /v1/boards/{id}/setup` `{client:{kind:'page'}}` gives `{setup,source,experimental}`.
+- `POST /v1/identify` creates the session (201, or 200 for a repeat of `client_id`); an older service rejecting `client_id` gets one retry without it.
+- `POST /v1/identify/{id}/answers|outcome|probe`; `DELETE /v1/identify/{id}`; `POST /v1/setups`; `POST /v1/setups/{id}/evidence`.
+- `POST /v1/setups/{id}/candidates` `{client,share,probe,attempts,stay}` gives candidates and the next `step`.
+- `POST /v1/screen-reports`; `POST /v1/identify/{id}/contribution` (multipart).
+- Errors: 429 waits; 4xx on soft calls return `rejected`; other failures raise one notice. The queue in IndexedDB `df.fp` redelivers.
+- Cloud enrolment: the page has none (O); the local path needs no account.
+
+## 9. Memory and privacy
+
+`localStorage LumiLang:board:<mac>` plus `LumiLang:index` (record `{mac,chip,board_id,preset,presetLine,probed_at,config,no_auto_reset}`); `LumiLang:noreset`; `LumiLang:board-index`; `df.identify` (session id, key, delete token); sessionStorage port signature. Picked means `preset` and no `probed_at`. No expiry on the page (server keeps 90 days). MAC never leaves: dropped from posted lines, replaced in logs. Wi-Fi password never stored or logged. Opt-out box stops screen reports.
+
+## 10. Rules
+
+D-134 consent per candidate; D-140 one consent per board, step-named buttons; D-141 no raw service text; D-145 press as confirmation; D-130 no install before a pass; D-136 every install starts with the probe. The page never calls an AI provider, never drives pins without consent, never writes outside a confirmed run.
+
+## 11. Accessibility, layout, language
+
+Status sentence and banner are live regions; tooltip opens on hover, focus, tap, closes on Escape; a consent card focuses its primary button. Under 760 px the side panel replaces the list (Back link). `prefers-reduced-motion` stops bar and sweep animation. 400 px layout: UNTESTED. No language switch.
+
+## 12. Owner page `install.html`
+
+Uses esp-web-tools 10.4.0; reads `#t=` link (v1, exp, mqtt); steps install, identify, wifi, ha, done; writes broker keys through `keep` lines. Out of detail here.
+
+## 13. Conformance
+
+| Rule | Proof |
+|---|---|
+| list, offline | test_page.js |
+| busy lock, interrupted | test_page_busy.js |
+| restart card | test_page_card.js |
+| first flash | test_page_first.js |
+| erase only after confirm | test_page_gate.js |
+| one primary, no service text | test_page_onestep.js |
+| port reuse | test_page_port.js |
+| download retry | test_page_prefetch.js |
+| press as confirmation | test_page_press.js |
+| probe-first install | test_page_probefirst.js |
+| progress text | test_page_progress.js |
+| update guard | test_page_update.js |
+| identify, consent, proof | test_page_fp.js |
+| owner ground truth | simulated_owner.js |
+| 400 px, i18n key parity, aria | UNTESTED |
+
+## 14. UNSPECIFIED and PENDING
+
+1. MISMATCH: many banners are hard-coded English (mksite.py:2043, 2180, 2203, 2693); only `fingerprint.*.json` keys translate.
+2. MISMATCH: "detected" memory text exists but only picked boards are stored (mksite.py:3117); the erase box exists only with `--debug` (mksite.py:2758).
+3. UNSPECIFIED: board card has two equal buttons, and not-found and probe-silent cards have no primary action.
+4. UNSPECIFIED: expiry of remembered boards, manual language choice, 400 px acceptance.
+5. PENDING: page-port-handover (§1); req-session-page register PR (no page change).
