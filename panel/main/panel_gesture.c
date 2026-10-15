@@ -8,6 +8,7 @@
  */
 #include "panel_gesture.h"
 
+#include <math.h>
 #include <stdio.h>
 #include <string.h>
 
@@ -356,11 +357,12 @@ static void drop_stroke(void)
     s_pending_swipe = NULL;
 }
 
-void panel_gesture_start(lv_indev_t *indev, int w, int h, int dpi, bool round)
+void panel_gesture_start(lv_indev_t *indev, int width, int height, double dpi_x, double dpi_y, bool round)
 {
-    gest_panel_t p = { .w = w, .h = h, .dpi = LUMILANG_PX(dpi), .round = round };
-    gest_init(&s_g, &p);
-    gest_pan_init(&s_pan, &p);
+    gest_panel_t geometry = { .w = width, .h = height, .dpi_x = LUMILANG_PX(dpi_x), .dpi_y = LUMILANG_PX(dpi_y),
+                              .round = round };
+    gest_init(&s_g, &geometry);
+    gest_pan_init(&s_pan, &geometry);
 
     s_indev = indev;
     if (indev) {
@@ -394,11 +396,14 @@ void panel_gesture_start(lv_indev_t *indev, int w, int h, int dpi, bool round)
      * image has gestures and what size its strips are - and because a person
      * reading a boot log should be able to see that something is watching the
      * pointer. A privilege nobody can see is a privilege nobody audits. */
+    const gesture_reach_t *down = &s_g.reach[GESTURE_AXIS_Y], *across = &s_g.reach[GESTURE_AXIS_X];   /* @req HW-95 */
     printf("@@GEST {\"strip\":%d,\"claim\":%d,\"commit\":%d,\"cancel\":%d,"
-           "\"fling\":%d,\"sample_ms\":%d,\"dpi\":%d,\"round\":%s}\n",
-           (int) s_g.strip_px, (int) s_g.claim_px, (int) s_g.commit_px,
-           (int) s_g.cancel_px, (int) s_g.fling_px_s, GEST_SAMPLE_MS,
-           dpi, round ? "true" : "false");
+           "\"fling\":%d,\"sample_ms\":%d,\"dpi\":%d,\"round\":%s,\"dpi_x\":%.2f,\"dpi_y\":%.2f,"
+           "\"strip_x\":%d,\"claim_x\":%d,\"commit_x\":%d,\"cancel_x\":%d,\"fling_x\":%d}\n",
+           (int) down->strip_px, (int) down->claim_px, (int) down->commit_px,
+           (int) down->cancel_px, (int) down->fling_px_s, GEST_SAMPLE_MS,
+           (int) lround(dpi_y), round ? "true" : "false", dpi_x, dpi_y, (int) across->strip_px,
+           (int) across->claim_px, (int) across->commit_px, (int) across->cancel_px, (int) across->fling_px_s);
     fflush(stdout);
 }
 
@@ -420,7 +425,8 @@ void panel_gesture_enable(bool on)
 
 int panel_gesture_inset(void)
 {
-    return s_started ? (int) s_g.strip_px : 0;
+    int32_t across = s_g.reach[GESTURE_AXIS_X].strip_px, down = s_g.reach[GESTURE_AXIS_Y].strip_px;
+    return s_started ? (int) (across > down ? across : down) : 0;   /* the wider, so no draggable sits unseen in one */
 }
 
 /*
@@ -707,7 +713,7 @@ static void handle_show(void)
          * much further" is a length and not a guess. */
         int32_t len = s_g.travel;
         int32_t min = across;
-        int32_t max = s_g.commit_px + mm(2);
+        int32_t max = gesture_edge_reach(&s_g, s_g.edge)->commit_px + mm(2);
         if (len < min) len = min;
         if (len > max) len = max;
 

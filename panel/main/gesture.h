@@ -86,9 +86,16 @@ typedef enum {
 
 typedef struct {
     int32_t w, h;      /* panel geometry in device pixels */
-    int     dpi;       /* the panel's own density; see lumilang_dpi() */
+    double  dpi_x, dpi_y;   /* the panel's densities across and down (lumilang_dpi_x/y()); 0 is 150 */
     bool    round;     /* a round panel is not a small rectangle */
 } gest_panel_t;
+
+/* The millimetre thresholds below in device pixels on one axis: a side strip and its travel are on x, the top and
+ * bottom ones on y. @req HW-95 */
+typedef enum { GESTURE_AXIS_X = 0, GESTURE_AXIS_Y = 1 } gesture_axis_t;
+typedef struct {
+    int32_t strip_px, claim_px, commit_px, cancel_px, fling_px_s;
+} gesture_reach_t;
 
 /*
  * The thresholds, in millimetres, and why each one is that number.
@@ -203,10 +210,10 @@ typedef struct {
     gest_panel_t panel;
 
     /* The millimetre thresholds above, resolved once against this panel's
-     * density. Public so the wiring can size the strips it draws and so the
-     * tree dump can report them - a checker that cannot see the strip cannot
-     * reason about it. */
-    int32_t strip_px, claim_px, commit_px, cancel_px, fling_px_s;
+     * density on each axis (gesture_axis_t). Public so the wiring can size the
+     * strips it draws and so the tree dump can report them - a checker that
+     * cannot see the strip cannot reason about it. */
+    gesture_reach_t reach[2];
 
     /* live stroke state */
     gest_phase_t phase;
@@ -231,6 +238,8 @@ typedef struct {
 } gest_t;
 
 void gest_init(gest_t *g, const gest_panel_t *panel);
+/* The thresholds a stroke from edge `e` travels against. */
+const gesture_reach_t *gesture_edge_reach(const gest_t *gesture, gest_edge_t edge);
 
 /*
  * One sample of the pointer. `ms` is any monotonic millisecond clock.
@@ -468,7 +477,8 @@ gkey_event_t gkey_feed(gkey_t *k, bool down, uint32_t ms);
 #define GEST_PAN_TURN_PER_MILLE 250
 
 typedef struct {
-    int32_t  claim_px, cancel_px, fling_px_s, turn_px;
+    int32_t  claim_px, cancel_px, fling_px_s, turn_px;   /* on x: a page drag travels sideways */
+    int32_t  claim_y_px;        /* the vertical travel that gives the stroke back */
     gest_phase_t phase;
     bool     down;
     int32_t  sx, sy, dx;        /* the press, and the sideways travel since */

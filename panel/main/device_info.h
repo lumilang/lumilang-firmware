@@ -12,9 +12,9 @@
 #include <stddef.h>
 
 /* Room for the longest object a real board can send: every string at its
- * 31-byte cut, every flag and section present (983 B, test_device_info.c).
- * A typical one is ~500; the transport's buffer matches it. */
-#define DEVICE_INFO_MAX 984
+ * 31-byte cut, every flag and section present (1026 B, test_device_info.c).
+ * A typical one is ~550; the transport's buffer matches it. */
+#define DEVICE_INFO_MAX 1027
 
 typedef struct {
     const char *board;      /* stored board id; NULL or "" when on the fallback */
@@ -38,6 +38,8 @@ typedef struct {
     const char *rotate_set; /* the choice as stored: auto, controller, cpu */
     char rotate_modes[28];  /* the choices offered, "auto,controller,cpu" at most */
     int diag_mm, w_mm, h_mm, dpi, inset;
+    int dpi_x_hundredths, dpi_y_hundredths;   /* @req HW-95: the densities across and down, x 100 */
+    int pixel_aspect;       /* `pxa` in use, 1000 when square */
     const char *shape;
     bool epd;               /* refresh class: e-paper, else instant */
     int epd_partials;       /* partial refreshes between full ones */

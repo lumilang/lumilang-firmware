@@ -121,15 +121,15 @@ bool cap_control_board(char *out, size_t n);
 
 /* What the panel is made of, for the retained up/device (panel/main/
  * device_info.h); UI task only. False when it does not fit or there is no
- * panel; 832 bytes always fit. @req DEV-28 */
+ * panel; device_info.h's DEVICE_INFO_MAX always fits. @req DEV-28 */
 bool cap_control_device(char *out, size_t n);
 
 /* The image's LumiLang features as a JSON array (tools/lumilangcaps.py), with `i2c`/`uart` where the board lends one
  * (HW-58); NULL: none known. @req DEV-18 */
 #if PANEL_PYTHON
-#define CAP_CONTROL_CAPS_MAX 144   /* and `python`, only in an image that carries it (PLG-102) */
+#define CAP_CONTROL_CAPS_MAX 156   /* and `python`, only in an image that carries it (PLG-102) */
 #else
-#define CAP_CONTROL_CAPS_MAX 136
+#define CAP_CONTROL_CAPS_MAX 148
 #endif
 const char *cap_control_caps(void);
 

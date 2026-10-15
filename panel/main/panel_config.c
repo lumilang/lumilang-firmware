@@ -17,6 +17,7 @@
 #include <math.h>
 
 #include "panel.h"
+#include "panel_density.h"
 #include "board_io.h"
 #include "board_keys.h"
 #include "epd_variant.h"
@@ -82,6 +83,7 @@ static void fallback(panel_config_t *c)
     c->width_mm = 155;
     c->height_mm = 86;
     c->diagonal_mm = 178;
+    c->pixel_aspect = 1048;   /* @req HW-95: 154.58 x 86.42 mm over 1024 x 600 */
     strlcpy(c->shape, "rect", sizeof(c->shape));
     c->from_nvs = false;
 }
@@ -360,6 +362,7 @@ static esp_err_t read_ns(const char *ns, panel_config_t *out)
     get_i32(h, "wmm", &out->width_mm, 0);
     get_i32(h, "hmm", &out->height_mm, 0);
     get_i32(h, "dmm", &out->diagonal_mm, 0);
+    get_i32(h, "pxa", &out->pixel_aspect, 0);   /* @req HW-95 */
     get_str(h, "shape", out->shape, sizeof(out->shape));
     get_epd(h, out);
     get_str(h, "tctrl", out->touch_controller, sizeof(out->touch_controller));
@@ -516,6 +519,7 @@ static esp_err_t store_ns(const char *ns, const panel_config_t *c)
     put_i32(h, "wmm", c->width_mm);          /* @req HW-11 */
     put_i32(h, "hmm", c->height_mm);
     put_i32(h, "dmm", c->diagonal_mm);
+    put_i32(h, "pxa", c->pixel_aspect);   /* @req HW-95 */
     nvs_set_str(h, "shape", c->shape);
     nvs_set_str(h, "tctrl", c->touch_controller);
     put_epd(h, c);
@@ -1015,16 +1019,8 @@ void panel_config_report(const panel_config_t *c)
  * 461, and a target sized against 150 comes out at a quarter of a fingertip.
  */
 
-/* The physical diagonal in millimetres, from whichever statement the board
- * made, and 0 from a board that made none.
- *
- * The width-and-height pair wins where it exists, because it is the stronger
- * statement: a diagonal has to be combined with the resolution to get a
- * density, and doing that assumes the pixels are square. Deriving the
- * diagonal back out of the pair is not the same assumption - it is Pythagoras
- * on two measured lengths - and it keeps one density for the panel, which is
- * what lumilang_set_dpi() takes and what a millimetre in TOUCH.md means in
- * either axis. */
+/* The diagonal in millimetres: Pythagoras on the width-and-height pair, else `dmm`, else 0. Whole millimetres are too
+ * coarse for a density per axis (1 mm of 86 is 1.2 %), so panel_dpi_axes() splits this by `pxa`. */
 static double physical_diag_mm(const panel_config_t *c)
 {
     if (c->width_mm > 0 && c->height_mm > 0) {
@@ -1072,6 +1068,21 @@ int panel_dpi(const panel_config_t *c)
         }
     }
     return dpi;
+}
+
+bool panel_dpi_axes(const panel_config_t *config, double *dpi_x, double *dpi_y)
+{
+    int aspect = config ? config->pixel_aspect : 0;
+    if (aspect == 0 || aspect == 1000) {
+        return false;
+    }
+    if (!panel_density_axes(config->width, config->height, physical_diag_mm(config), aspect, dpi_x, dpi_y)) {
+        ESP_LOGW(TAG, "pxa %d ignored: it needs a size and %d..%d, so pixels are taken as square", aspect,
+                 PANEL_ASPECT_MIN, PANEL_ASPECT_MAX);
+        return false;
+    }
+    ESP_LOGI(TAG, "a pixel is %d/1000 as wide as tall: %.2f dpi across, %.2f down", aspect, *dpi_x, *dpi_y);
+    return true;
 }
 
 /* @req HW-11

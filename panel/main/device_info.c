@@ -71,6 +71,13 @@ static void num(w_t *w, const char *key, long long v)
     put(w, "%s\"%s\":%lld", w->out[w->at - 1] != '{' ? "," : "", key, v);
 }
 
+/* `v` / 100 to two decimals, without the float printf a small libc may lack. */
+static void hundredths(w_t *writer, const char *key, int value)
+{
+    value = value < 0 ? 0 : value;
+    put(writer, ",\"%s\":%d.%02d", key, value / 100, value % 100);
+}
+
 static void flag(w_t *w, const char *key, bool v)
 {
     put(w, "%s\"%s\":%s", w->out[w->at - 1] != '{' ? "," : "", key, v ? "true" : "false");
@@ -141,6 +148,9 @@ static void glass(w_t *w, const device_info_t *d)
         num(w, "diag_mm", d->diag_mm);
     }
     num(w, "dpi", d->dpi);
+    hundredths(w, "dpi_x", d->dpi_x_hundredths);
+    hundredths(w, "dpi_y", d->dpi_y_hundredths);
+    num(w, "pxa", d->pixel_aspect);
     str(w, "shape", d->shape);
     if (d->inset > 0) {
         num(w, "inset", d->inset);

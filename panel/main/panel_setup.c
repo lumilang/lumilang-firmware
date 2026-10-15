@@ -33,6 +33,7 @@
 #include "board_fp.h"
 #include "bfp_qr.h"
 #include "panel.h"
+#include "panel_density.h"
 #include "board_io_orient.h"
 #include "board_io_power.h"
 #include "board_io.h"
@@ -300,7 +301,7 @@ static void ssid_word(char *out, size_t n, const char *ssid)
 
 /* ---- the setup line: one table entry per field -------------------------- */
 
-typedef enum { F_STR, F_INT, F_BOOL, F_LIST, F_BUS, F_SHAPE, F_RGB, F_EPD, F_ROT, F_PATH, F_BYTE, F_POWER, F_HOLDS, F_FIT } field_kind_t;
+typedef enum { F_STR, F_INT, F_BOOL, F_LIST, F_BUS, F_SHAPE, F_RGB, F_EPD, F_ROT, F_PATH, F_BYTE, F_POWER, F_HOLDS, F_FIT, F_ASPECT } field_kind_t;
 
 typedef struct {
     const char *key;
@@ -330,7 +331,8 @@ static const setup_field_t FIELDS[] = {
     FLD("tcs", F_INT, touch_cs, 1), FLD("tmiso", F_INT, touch_miso, 1),   /* @req HW-40: SPI touch */
     FLD("tcal", F_FIT, touch_calibration, 5),   /* @req HW-40: an XPT2046's fit x0,x1,y0,y1,swap (xpt2046_fit.h) */
     FLD("wmm", F_INT, width_mm, 1), FLD("hmm", F_INT, height_mm, 1),   /* @req HW-11 */
-    FLD("dmm", F_INT, diagonal_mm, 1), FLD("shape", F_SHAPE, shape, sizeof(((panel_config_t *) 0)->shape)),
+    FLD("dmm", F_INT, diagonal_mm, 1), FLD("pxa", F_ASPECT, pixel_aspect, 1),   /* @req HW-95 @lumilang-cap setup_pxa */
+    FLD("shape", F_SHAPE, shape, sizeof(((panel_config_t *) 0)->shape)),
     FLD("epd", F_EPD, epd, sizeof(((panel_config_t *) 0)->epd)),   /* @req HW-46: proven | tricolour */
     STR("epdopt", epd_opt),              /* the tri-colour mode the board file declares: bwr | bwy */
     FLD("rgb", F_RGB, rgb, 8),           /* pclk_hz,hpw,hbp,hfp,vpw,vbp,vfp,flags */
@@ -445,6 +447,8 @@ static int parsed_set(const setup_field_t *field, char *value, void *at)
     switch (field->kind) {
     case F_FIT:
         return fit_set(value, at);
+    case F_ASPECT:
+        return int_of(value, at) && panel_aspect_plausible(*(int *) at);
     case F_RGB:
         return rgb_of(value, at);
     case F_POWER:
@@ -546,7 +550,7 @@ static int field_word(char *out, size_t size, const panel_config_t *config, cons
         return list_word(out, size, field, at);
     case F_RGB:
         return timing_word(out, size, field, at);
-    case F_INT: case F_ROT: case F_BYTE:
+    case F_INT: case F_ROT: case F_BYTE: case F_ASPECT:
         return snprintf(out, size, " %s=%d", field->key, *(const int *) at);
     default:
         return ((const char *) at)[0] ? snprintf(out, size, " %s=%s", field->key, (const char *) at) : 0;
@@ -581,10 +585,10 @@ static int field_refused(const char *what, const char *key)
     return -1;
 }
 
-/* Keys the line carries that are no field: setup_prefs() and setup_wifi() take five, HW-95 will read `pxa` (@req HW-11). */
+/* Keys the line carries that are no field: setup_prefs() and setup_wifi() take them. */
 static bool not_a_field(const char *key)
 {
-    static const char *const OTHERS[] = {"mac", "ssid", "pass", "share", "fp", "pxa"};
+    static const char *const OTHERS[] = {"mac", "ssid", "pass", "share", "fp"};
     for (size_t other = 0; other < sizeof(OTHERS) / sizeof(OTHERS[0]); other++) {
         if (!strcmp(key, OTHERS[other])) {
             return true;

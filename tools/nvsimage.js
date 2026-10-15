@@ -128,6 +128,7 @@ function nvsPanelcfg(line) {
     i32('tcs', int('tcs', -1)), i32('tmiso', int('tmiso', -1)),
     ...list('tcal', 5, -1).map((count, item) => i32('tcal' + item, count)),   // @req HW-40: an XPT2046's fit, -1 none
     i32('wmm', int('wmm', 0)), i32('hmm', int('hmm', 0)), i32('dmm', int('dmm', 0)),
+    i32('pxa', int('pxa', 0) >= 750 && int('pxa', 0) <= 1333 ? int('pxa', 0) : 0),   // @req HW-95: the door's range
     [ns, 'shape', 'string', /^(rect|round)$/.test(f.shape || '') ? f.shape : ''], [ns, 'tctrl', 'string', str('tctrl', 16, '')],
     ...['rpclk', 'rhpw', 'rhbp', 'rhfp', 'rvpw', 'rvbp', 'rvfp'].map((k, i) => i32(k, rgb[i])),
     ...['rhsl', 'rvsl', 'rdeh', 'rpn'].map((k, i) => u8(k, rgb[7] & (1 << i))),

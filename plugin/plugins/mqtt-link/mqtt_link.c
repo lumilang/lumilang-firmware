@@ -187,13 +187,13 @@ static char s_env[MQTT_LINK_NS_MAX + 12];
  * health line is ~450 on its own and DEV-21's fault adds up to ~150 (@req DEV-21 @req DEV-27). */
 static char s_line[640];
 /* Fixed text, then the longest id, target, version, board, display, caps, account and ident id it admits. @req DEV-18 */
-static char s_announce[78 + 32 + 11 + 31 + 11 + 31 + 11 + 120 + 8 + 44 + 43 + CAP_CONTROL_CAPS_MAX + 1];
+static char s_announce[78 + 32 + 11 + 31 + 11 + 31 + 11 + 152 + 8 + 44 + 43 + CAP_CONTROL_CAPS_MAX + 1];
 /* up/device: the object as last published, then a scratch the UI task builds
  * the next one in; one allocation, PSRAM where there is some (asm_alloc).
  * The published half is written on the UI task and copied out on the MQTT
  * task, both under the critical section. NULL: no room (said once).
  * panel/main/device_info.h's DEVICE_INFO_MAX. @req DEV-28 */
-#define MQTT_LINK_DEVICE_MAX 984
+#define MQTT_LINK_DEVICE_MAX 1027
 static char *s_device;
 static bool s_bound;
 static bool s_connected;
@@ -933,8 +933,8 @@ static void health_str(const char *health, const char *key, char *out, size_t n)
 /* UI task only (both read LVGL); `remote` means composed in, not running. @req DEV-18 */
 static void snapshot_announce(void)
 {
-    /* display: 120 at four-digit sizes, the longest shape a board states and its classes (DEV-25). */
-    char health[320], fw[32] = "", model[12] = "", board[32], display[121];
+    /* display: 152 at four-digit sizes and densities, the longest shape a board states and its classes (DEV-25). */
+    char health[320], fw[32] = "", model[12] = "", board[32], display[153];
     if (cap_control_health(health, sizeof(health))) {
         health_str(health, "\"version\":\"", fw, sizeof(fw));
         health_str(health, "\"target\":\"", model, sizeof(model));

@@ -1518,12 +1518,6 @@
    "lines": 18,
    "words": 169
   },
-  "panel/main/panel_config.c::c42e4ea0e6": {
-   "file": "panel/main/panel_config.c",
-   "line": 1018,
-   "lines": 10,
-   "words": 109
-  },
   "panel/main/panel_config.c::e42667c724": {
    "file": "panel/main/panel_config.c",
    "line": 1077,
@@ -2519,18 +2513,6 @@
    "line": 704,
    "lines": 16,
    "words": 141
-  },
-  "panel/test/test_gesture.c::457b355ab0": {
-   "file": "panel/test/test_gesture.c",
-   "line": 649,
-   "lines": 15,
-   "words": 178
-  },
-  "panel/test/test_gesture.c::d839953484": {
-   "file": "panel/test/test_gesture.c",
-   "line": 1,
-   "lines": 22,
-   "words": 202
   },
   "panel/test/test_lvgl_boundary.py::57c4c2f293": {
    "file": "panel/test/test_lvgl_boundary.py",

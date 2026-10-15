@@ -28,6 +28,7 @@
 #include "lumilang_theme.h"
 #include "images/icons_compiled.h"
 #include "panel.h"
+#include "board_io_orient.h"
 #include "screen_confirm.h"
 #include "store_url.h"
 #include "navbar.h"
@@ -485,6 +486,16 @@ static void on_wifi(bool connected)
     }
 }
 
+/* The escapes, the strips and the saved preferences, before anything is drawn. @req UI-3 */
+static void gestures_start(void)
+{
+    panel_gesture_start(lv_indev_get_next(NULL), lv_display_get_horizontal_resolution(NULL),
+                        lv_display_get_vertical_resolution(NULL), lumilang_dpi_x(), lumilang_dpi_y(),
+                        !strcmp(lumilang_screen().shape, "round"));
+    LUMILANG_SCREEN_SET(safe_inset, panel_gesture_inset());
+    apply_boot_prefs();
+}
+
 /* LVGL wants one thread and only one. Everything that touches a widget runs
  * here; everything else leaves a value behind for a timer to pick up. */
 static void lvgl_task(void *arg)
@@ -495,12 +506,7 @@ static void lvgl_task(void *arg)
      * showing a lock screen no key can open would just be scenery. */
     /* The pointer is wrapped before anything is drawn on it, so there is no
      * window in which a screen is up and the escapes are not. @req UI-3 */
-    panel_gesture_start(lv_indev_get_next(NULL),
-                        lv_display_get_horizontal_resolution(NULL),
-                        lv_display_get_vertical_resolution(NULL),
-                        lumilang_screen().dpi, !strcmp(lumilang_screen().shape, "round"));
-    LUMILANG_SCREEN_SET(safe_inset, panel_gesture_inset());
-    apply_boot_prefs();
+    gestures_start();
 
     if (!boot_open()) {
         /* No app to hand the screen to: a set of libraries only, or an image
@@ -537,12 +543,7 @@ static void lvgl_task(void *arg)
      * worse than either position. Same order as the bench above, and for the
      * reason the bench gives - there is no window in which a screen is up and
      * the escapes are not. @req UI-3 */
-    panel_gesture_start(lv_indev_get_next(NULL),
-                        lv_display_get_horizontal_resolution(NULL),
-                        lv_display_get_vertical_resolution(NULL),
-                        lumilang_screen().dpi, !strcmp(lumilang_screen().shape, "round"));
-    LUMILANG_SCREEN_SET(safe_inset, panel_gesture_inset());
-    apply_boot_prefs();
+    gestures_start();
 
     /* A board with no credentials comes up on the screen that fixes that.
      * Reading NVS rather than waiting for the radio is what lets this be
@@ -706,8 +707,22 @@ static void panel_idle_begin(const panel_config_t *c)
                      panel_darkens(c));
 }
 
+/* @req HW-95. LumiLang's densities: panel_dpi(), then both axes where the board states a pixel aspect, swapped while the
+ * glass is turned a quarter. */
+static void density_apply(const panel_config_t *config)
+{
+    LUMILANG_SCREEN_SET(dpi, panel_dpi(config));
+    double dpi_x, dpi_y;
+    board_io_orientation_t turned;
+    if (panel_dpi_axes(config, &dpi_x, &dpi_y)) {
+        bool quarter = panel_orient_state(&turned) && turned.degrees % 180;
+        lumilang_set_dpi_axes(quarter ? dpi_y : dpi_x, quarter ? dpi_x : dpi_y);
+    }
+}
+
 #if PANEL_SIM
-/* The bench's density, shape and idle timer: board.h's geometry, or a board target's (HW-32). */
+/* The bench's density, shape and idle timer: board.h's geometry, or a board target's (HW-32), or the physics a stored
+ * setup line states for these pixels (HW-95). */
 static void bench_density(void)
 {
     static panel_config_t bench = {
@@ -724,7 +739,16 @@ static void bench_density(void)
         strlcpy(bench.shape, "round", sizeof(bench.shape));
         LUMILANG_SCREEN_SET(shape, panel_shape(&bench));
     }
-    LUMILANG_SCREEN_SET(dpi, panel_dpi(&bench));
+    panel_config_t stored;
+    bool sized = panel_config_load(&stored) == ESP_OK && stored.width == bench.width && stored.height == bench.height &&
+                 (stored.diagonal_mm > 0 || (stored.width_mm > 0 && stored.height_mm > 0));
+    if (sized) {
+        bench.width_mm = stored.width_mm;
+        bench.height_mm = stored.height_mm;
+        bench.diagonal_mm = stored.diagonal_mm;
+        bench.pixel_aspect = stored.pixel_aspect;
+    }
+    density_apply(&bench);
     panel_idle_begin(&bench);
 }
 #endif
@@ -830,7 +854,7 @@ void app_main(void)
 #if PANEL_SIM
     bench_density();
 #else
-    LUMILANG_SCREEN_SET(dpi, panel_dpi(&cfg));
+    density_apply(&cfg);
     panel_idle_begin(&cfg);
     panel_keys_start(&cfg);   /* @req HW-33 */
 #endif

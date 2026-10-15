@@ -18,7 +18,7 @@ static const device_info_t I80 = {
     .board = "dlc35010r", .cfg = "serial", .target = "esp32s3", .idf = "v5.5.1", .rev = 2, .cores = 2,
     .mhz = 240, .flash_kb = 16384, .psram_kb = 8192, .psram = "octal", .pool_kb = 96,
     .ctrl = "ILI9488", .bus = "i80", .w = 480, .h = 320, .render = "rgb565", .wire = "rgb666", .bits = 18,
-    .bgr = true, .swap_xy = true, .mirror_y = true, .diag_mm = 89, .dpi = 165, .shape = "rect",
+    .bgr = true, .swap_xy = true, .mirror_y = true, .diag_mm = 89, .dpi = 165, .dpi_x_hundredths = 16500, .dpi_y_hundredths = 16500, .pixel_aspect = 1000, .shape = "rect",
     .buf = "partial", .buf_mem = "internal", .bufs = 2, .buf_lines = 51, .tctrl = "FT6236", .touch = true,
     .bl_pin = true,
 };
@@ -27,7 +27,7 @@ static const device_info_t RGB = {
     .board = "esp32-4848s040", .cfg = "mqtt", .target = "esp32s3", .idf = "v5.5.1", .rev = 2, .cores = 2,
     .mhz = 240, .flash_kb = 16384, .psram_kb = 8192, .psram = "octal", .pool_kb = 96,
     .ctrl = "ST7701", .bus = "rgb", .w = 480, .h = 480, .render = "rgb565", .wire = "rgb565", .bits = 16,
-    .diag_mm = 102, .dpi = 167, .shape = "rect", .buf = "partial", .buf_mem = "internal", .bufs = 2,
+    .diag_mm = 102, .dpi = 167, .dpi_x_hundredths = 16700, .dpi_y_hundredths = 16700, .pixel_aspect = 1000, .shape = "rect", .buf = "partial", .buf_mem = "internal", .bufs = 2,
     .buf_lines = 51, .pclk_hz = 14000000, .rgb_bb = 10, .rgb_rst = true, .tctrl = "GT911", .touch = true,
     .bl_pin = true,
 };
@@ -36,7 +36,7 @@ static const device_info_t SPI = {
     .board = "dis03024h", .cfg = "stored", .target = "esp32", .idf = "v5.5.1", .rev = 3, .cores = 2,
     .mhz = 240, .flash_kb = 4096, .psram_kb = 4096, .psram = "quad", .pool_kb = 96,
     .ctrl = "ILI9341", .bus = "spi", .w = 320, .h = 240, .render = "rgb565s", .wire = "rgb565", .bits = 16,
-    .swap_bytes = true, .swap_xy = true, .diag_mm = 61, .dpi = 167, .shape = "rect", .buf = "partial",
+    .swap_bytes = true, .swap_xy = true, .diag_mm = 61, .dpi = 167, .dpi_x_hundredths = 16700, .dpi_y_hundredths = 16700, .pixel_aspect = 1000, .shape = "rect", .buf = "partial",
     .buf_mem = "psram", .bufs = 2, .buf_lines = 76, .touch = false, .bl_pin = true,
 };
 
@@ -44,7 +44,7 @@ static const device_info_t ROUND = {
     .board = "m5stack-dial", .cfg = "serial", .target = "esp32s3", .idf = "v5.5.1", .rev = 2, .cores = 2,
     .mhz = 240, .flash_kb = 8192, .psram_kb = 0, .psram = NULL, .pool_kb = 96, .flash_emb = true,
     .ctrl = "GC9A01", .bus = "spi", .w = 240, .h = 240, .render = "rgb565s", .wire = "rgb565", .bits = 16,
-    .invert = true, .diag_mm = 32, .dpi = 270, .shape = "round", .inset = 35, .buf = "partial",
+    .invert = true, .diag_mm = 32, .dpi = 270, .dpi_x_hundredths = 27000, .dpi_y_hundredths = 27000, .pixel_aspect = 1000, .shape = "round", .inset = 35, .buf = "partial",
     .buf_mem = "internal", .bufs = 2, .buf_lines = 102, .tctrl = "FT3267", .touch = true, .bl_pin = true,
 };
 
@@ -52,7 +52,7 @@ static const device_info_t EPD = {
     .board = "nm-epd-420", .cfg = "serial", .target = "esp32s3", .idf = "v5.5.1", .rev = 2, .cores = 2,
     .mhz = 240, .flash_kb = 16384, .psram_kb = 8192, .psram = "octal", .psram_emb = true, .pool_kb = 96,
     .ctrl = "SSD1683", .bus = "spi", .w = 400, .h = 300, .render = "l8", .wire = "bw", .bits = 1,
-    .diag_mm = 107, .dpi = 119, .shape = "rect", .epd = true, .epd_partials = 10, .buf = "full",
+    .diag_mm = 107, .dpi = 119, .dpi_x_hundredths = 11900, .dpi_y_hundredths = 11900, .pixel_aspect = 1000, .shape = "rect", .epd = true, .epd_partials = 10, .buf = "full",
     .buf_mem = "psram", .bufs = 1, .bl_pin = false,
 };
 
@@ -61,7 +61,7 @@ static const device_info_t C3 = {
     .board = "esp32-2424s012", .cfg = "serial", .target = "esp32c3", .idf = "v5.5.1", .rev = 4, .cores = 1,
     .mhz = 160, .flash_kb = 4096, .flash_emb = true, .pool_kb = 32,
     .ctrl = "GC9A01", .bus = "spi", .w = 240, .h = 240, .render = "rgb565s", .wire = "rgb565", .bits = 16,
-    .invert = true, .diag_mm = 32, .dpi = 270, .shape = "round", .inset = 35, .buf = "partial",
+    .invert = true, .diag_mm = 32, .dpi = 270, .dpi_x_hundredths = 27000, .dpi_y_hundredths = 27000, .pixel_aspect = 1000, .shape = "round", .inset = 35, .buf = "partial",
     .buf_mem = "internal", .bufs = 1, .buf_lines = 20, .tctrl = "CST816S", .touch = true, .bl_pin = true,
     .loader = "board-probe", .loader_version = "v6.1-probe",
 };
@@ -70,7 +70,7 @@ static const device_info_t DSI = {
     .board = "waveshare-p4-7b", .cfg = "fallback", .target = "esp32p4", .idf = "v5.5.1", .rev = 1, .cores = 2,
     .mhz = 360, .flash_kb = 16384, .psram_kb = 32768, .psram = "hex", .psram_emb = true, .pool_kb = 96,
     .ctrl = "EK79007", .bus = "dsi", .w = 1024, .h = 600, .render = "rgb565", .wire = "rgb565", .bits = 16,
-    .diag_mm = 178, .dpi = 169, .shape = "rect", .buf = "partial", .buf_mem = "internal", .bufs = 1,
+    .diag_mm = 178, .dpi = 176, .dpi_x_hundredths = 16811, .dpi_y_hundredths = 17618, .pixel_aspect = 1048, .shape = "rect", .buf = "partial", .buf_mem = "internal", .bufs = 1,
     .buf_lines = 48, .pclk_hz = 52000000, .tctrl = "GT911", .touch = true, .bl_pin = true,
     .rotation = 180, .rotate_by = "cpu", .rotate_set = "auto", .rotate_modes = "auto,controller,cpu",
 };
@@ -78,7 +78,7 @@ static const device_info_t DSI = {
 static const device_info_t BENCH = {
     .cfg = "bench", .target = "esp32c3", .idf = "v5.5.1", .cores = 1, .mhz = 160, .flash_kb = 4096,
     .pool_kb = 96, .ctrl = "qemu-rgb", .bus = "virtual", .w = 320, .h = 240, .render = "rgb565",
-    .wire = "rgb565", .bits = 16, .dpi = 167, .shape = "rect", .buf = "direct", .buf_mem = "internal",
+    .wire = "rgb565", .bits = 16, .dpi = 167, .dpi_x_hundredths = 16700, .dpi_y_hundredths = 16700, .pixel_aspect = 1000, .shape = "rect", .buf = "direct", .buf_mem = "internal",
     .bufs = 1, .buf_lines = 240, .tctrl = "virtual", .touch = true,
 };
 
@@ -93,7 +93,7 @@ static const device_info_t WIDEST = {
     .render = "rgb565s", .wire = "rgb666", .bits = 99, .bgr = true, .swap_bytes = true, .invert = true,
     .swap_xy = true, .mirror_x = true, .mirror_y = true, .rotation = 270, .rotate_by = "controller", .rotate_set = "controller",
     .rotate_modes = "auto,controller,cpu",
-    .w_mm = 9999, .h_mm = 9999, .diag_mm = 9999, .dpi = 9999, .inset = 9999, .shape = "round", .epd = true, .epd_partials = 999, .buf = "partial",
+    .w_mm = 9999, .h_mm = 9999, .diag_mm = 9999, .dpi = 9999, .dpi_x_hundredths = 999999, .dpi_y_hundredths = 999999, .pixel_aspect = 9999, .inset = 9999, .shape = "round", .epd = true, .epd_partials = 999, .buf = "partial",
     .buf_mem = "internal", .bufs = 99, .buf_lines = 9999, .pclk_hz = 999999999, .rgb_bb = 99,
     .rgb_rst = true, .tctrl = "CST816" W31, .touch = true, .bl_pin = true, .bl_dim = true,
     .loader = W31, .loader_version = W31,

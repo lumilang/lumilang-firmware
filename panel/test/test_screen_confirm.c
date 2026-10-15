@@ -9,6 +9,9 @@
 #include "../main/screen_confirm.c"
 
 #include <assert.h>
+#include <math.h>
+
+#include "panel_density.h"
 
 static int fails;
 #define CHECK(condition, what) do { if (!(condition)) { printf("  FAIL  %s\n", what); fails++; } else { printf("  ok    %s\n", what); } } while (0)
@@ -134,7 +137,7 @@ static const char *last_report(void)
     return s_last;
 }
 
-static const confirm_geometry_t SQUARE = {.width = 480, .height = 480, .target = 74, .round = false};
+static const confirm_geometry_t SQUARE = {.width = 480, .height = 480, .target = 74, .target_x = 74, .round = false};
 
 /* A person touching the middle of each target as it is shown, `count` times. */
 static void touch_shown(confirm_ask_t *ask, int count)
@@ -418,12 +421,36 @@ static void test_report_contents(void)
     CHECK(strstr(body, "id=a?b?c") && strstr(body, "\"source\":\"x?y\""), "quotes, backslashes and control bytes never reach the JSON");
 }
 
+/* The P4 7B: 1024x600 over 155 x 86 mm, a pixel 1048/1000 as wide as tall. @req HW-95 */
+static void test_densities(void)
+{
+    printf("densities\n");
+    double dpi_x = 0, dpi_y = 0;
+    CHECK(panel_density_axes(1024, 600, hypot(155, 86), 1048, &dpi_x, &dpi_y) && fabs(dpi_x - 168.11) < 0.01 &&
+          fabs(dpi_y - 176.18) < 0.01, "the diagonal split by pxa 1048 is 168.11 dpi across and 176.18 down");
+    double kept = 1;
+    CHECK(panel_density_axes(1024, 600, 177, 1000, &kept, &kept) && fabs(kept - 25.4 * hypot(1024, 600) / 177) < 1e-9,
+          "pxa 1000 is the one density a diagonal gives");
+    kept = 1;
+    CHECK(!panel_density_axes(1024, 600, 177, 749, &kept, &kept) && !panel_density_axes(1024, 600, 177, 1334, &kept, &kept)
+          && !panel_density_axes(1024, 600, 0, 1048, &kept, &kept) && !panel_density_axes(0, 600, 177, 1048, &kept, &kept)
+          && kept == 1, "an aspect past 4:3, or no size, gives no densities and touches neither");
+}
+
 static void test_geometry(void)
 {
     printf("corner targets\n");
     CHECK(confirm_target_pixels(165, 480, 320) == 65, "10 mm at 165 dpi, rounded up: 65 px");
     CHECK(confirm_target_pixels(265, 240, 240) == 60, "a 1.28\" round panel: a quarter of its side");
-    confirm_geometry_t round = {.width = 240, .height = 240, .target = 60, .round = true};
+    /* @req HW-95: the P4 7B's 168.11 dpi across and 176.18 down. */
+    CHECK(confirm_target_pixels(168.11, 1024, 600) == 67 && confirm_target_pixels(176.18, 1024, 600) == 70,
+          "10 mm is 67 px across and 70 down where pixels are not square");
+    const confirm_geometry_t wide_pixels = {.width = 1024, .height = 600, .target = 70, .target_x = 67};
+    confirm_ask_t corner_ask;
+    confirm_ask_begin(&corner_ask, CONFIRM_TOUCH, 0, "", 0);
+    CHECK(confirm_ask_touch(&corner_ask, 956, 69, &wide_pixels, 0) == -1, "the top right target starts 67 px in");
+    CHECK(confirm_ask_touch(&corner_ask, 957, 69, &wide_pixels, 0) == CONFIRM_TOP_RIGHT, "and is 70 px tall");
+    confirm_geometry_t round = {.width = 240, .height = 240, .target = 60, .target_x = 60, .round = true};
     for (int corner = 0; corner < CONFIRM_CORNERS; corner++) {
         int x, y;
         confirm_corner_box(&round, (confirm_corner_t) corner, &x, &y);
@@ -459,8 +486,8 @@ static void transformed(int transform, const confirm_geometry_t *geometry, int x
 static void test_wrong_mappings_fail(void)
 {
     printf("a touch wired wrong never passes\n");
-    const confirm_geometry_t PANELS[] = {SQUARE, {.width = 480, .height = 320, .target = 65, .round = false},
-                                         {.width = 240, .height = 240, .target = 60, .round = true}};
+    const confirm_geometry_t PANELS[] = {SQUARE, {.width = 480, .height = 320, .target = 65, .target_x = 65, .round = false},
+                                         {.width = 240, .height = 240, .target = 60, .target_x = 60, .round = true}};
     for (size_t panel = 0; panel < sizeof(PANELS) / sizeof(PANELS[0]); panel++) {
         for (int transform = 0; transform < 8; transform++) {
             int kept = 0;
@@ -852,6 +879,7 @@ int main(void)
     test_queue();
     test_opted_out_before();
     test_report_contents();
+    test_densities();
     test_geometry();
     test_wrong_mappings_fail();
     test_raw_points();
