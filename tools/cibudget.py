@@ -10,6 +10,7 @@ cibudget - hold CI to its time budget, its scope and its declared value.
   - a `run:` step is in neither the register nor the baseline (a new check must declare
     what it catches, evidence it ever did, its cost, an owner, a review date);
   - a declared check's evidence date or review has lapsed;
+  - the register's checks are not in step order (two new checks then merge clean, CI-40);
   - a run step globs a growing set (lumilang/examples/* ...) without the shared example set (representative.json),
     unless its `if:` holds it to the scheduled run;
   - a disabled step or "temporarily" carries no `until YYYY-MM-DD`, or the date has passed;
@@ -45,6 +46,7 @@ from pathlib import Path
 import yaml
 
 import ci_workflow
+import test_baseline_merge
 from reqidcheck import CannotAsk, api, slug
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -149,6 +151,10 @@ def declared_findings(reg, keys, now):
             bad.append(f"check {k} declares no {', '.join(miss)}")
         else:
             bad += evidence_findings(k, c, b["review_days"], now)
+    names = [check["step"] for check in reg["checks"]]
+    unsorted = [name for before, name in zip(names, names[1:]) if name < before]
+    if unsorted:
+        bad.append(f"check {unsorted[0]} is out of step order: keep {REGISTER} sorted, so two new checks merge clean (CI-40)")
     return bad
 
 
@@ -429,6 +435,7 @@ def selftest_static():
         ("evidence lapsed", lambda w, r, b: r["checks"][0].update(evidence="none yet, review by 2026-09-01"), "review date"),
         ("evidence not a ref", lambda w, r, b: r["checks"][0].update(evidence="it is useful"), "evidence is"),
         ("no owner", lambda w, r, b: r["checks"][0].update(owner=""), "declares no owner"),
+        ("checks out of order", lambda workflow, register, baseline: register["checks"].insert(0, dict(register["checks"][0], step="b/z")), "out of step order"),
         ("review stale", lambda w, r, b: r["checks"][0].update(reviewed="2026-01-01"), "reviewed"),
         ("glob", lambda w, r, b: (add_step(w, "g", "for f in lumilang/examples/*/x.json; do :; done"), b["undeclared"].append("a/g")), "growing set"),
         ("glob, scheduled", lambda w, r, b: (add_step(w, "g", "x lumilang/examples/*"), b["undeclared"].append("a/g"),
@@ -541,6 +548,7 @@ def selftest():
     selftest_measure()
     selftest_real_work()
     selftest_unread()
+    test_baseline_merge.main()
     print("cibudget selftest: ok")
     return 0
 
