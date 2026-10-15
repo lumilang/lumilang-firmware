@@ -34,6 +34,10 @@ def step_named(text, job, name):
 
 def step_edited(base, step):
     """True when build.yml's step JOB/NAME differs between base and HEAD; None when HEAD has no such step."""
+    try:
+        import yaml  # noqa: F401
+    except ImportError:
+        return True   # no PyYAML on this runner (the IDF image): the step cannot be compared, so it runs
     job, _, name = step.partition("/")
     shown = [subprocess.run(["git", "show", f"{rev}:{WORKFLOW}"], capture_output=True, text=True) for rev in (base, "HEAD")]
     now = step_named(shown[1].stdout, job, name) if shown[1].returncode == 0 else None

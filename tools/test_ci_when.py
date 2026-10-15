@@ -10,11 +10,12 @@ TOOL = Path(__file__).resolve().parent / "ci_when.py"
 ROOT = TOOL.parent.parent
 
 
-def run(base, paths, command="echo ran", step="", directory=ROOT, traced=False):
+def run(base, paths, command="echo ran", step="", directory=ROOT, traced=False, path=""):
     tail = ["--check"] if command == "--check" else ["--", *command.split()]
     result = subprocess.run([sys.executable, str(TOOL), *(["--base", base] if base else []), *(["--step", step] if step else []),
                              *(["--traced"] if traced else []), *paths, *tail], capture_output=True, text=True, cwd=directory,
-                            env={name: value for name, value in os.environ.items() if name != "CI_BASE_SHA"})
+                            env={**{name: value for name, value in os.environ.items() if name != "CI_BASE_SHA"},
+                                 **({"PYTHONPATH": path} if path else {})})
     return result.returncode, result.stdout
 
 
@@ -47,6 +48,11 @@ def step_cases():
         commit(FLOW.replace('name: p, run: "true"', 'name: p, run: "false"'), on=base)
         yield "a parallel member edited: runs", run(base, ["x/"], step="a/p", directory=scratch), lambda status, out: out.strip() == "ran"
         yield "a step build.yml no longer has: exits 2", run(base, ["x/"], step="a/gone", directory=scratch), lambda status, out: status == 2
+        blocker = Path(scratch, "noyaml")
+        blocker.mkdir()
+        (blocker / "yaml.py").write_text("raise ImportError('no PyYAML here')\n")
+        yield ("no PyYAML, as on the IDF image: a step whose build.yml may have changed runs",
+               run(base, ["x/"], step="a/t", directory=scratch, path=str(blocker)), lambda status, out: out.strip() == "ran")
 
 
 def git(*args):
