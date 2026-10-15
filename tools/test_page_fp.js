@@ -41,6 +41,7 @@ module.exports = async function fingerprintScenarios(t) {
   for (const [name, fn] of SCENARIOS) await t.scenario(name, fn);
 };
 
+module.exports.BOARD = BOARD;
 const detected = (o = {}) => fpSession(Object.assign({fp: BOARD}, o));
 // What reached the service beyond the health check, which carries nothing.
 const sent = P => P.requests.filter(r => !r.url.endsWith('/v1/health'));
@@ -1162,4 +1163,41 @@ scenario('a probe with no panel beside it refuses `boot panel`, and the card off
   await page.clock.advance(5000);
   check(/not on the board yet/.test(page.$('banner').innerHTML) && page.$('installRow').hidden !== true && !page.sim.sent.some(line => line.startsWith('setup ')),
         'said, with Install on this board, and nothing sent: ' + page.$('banner').innerHTML);
+});
+
+// A restart is a new run on the held port: hello and the fingerprint again, a session of its own, the old one abandoned and never deleted behind the owner.
+const sessionPosts = page => page.requests.filter(request => request.method === 'POST' && request.url === API + '/v1/identify').length;
+const probeSent = (page, line) => page.sim.sent.filter(sent => sent === line).length;
+async function restarted(page, press) {
+  const before = {hello: probeSent(page, 'hello'), fingerprint: probeSent(page, 'fingerprint silicon'), sessions: sessionPosts(page)};
+  page.click(press);
+  await page.clock.advance(20000);
+  check(page.chooser.calls === 1, press + ' asks no chooser: ' + page.chooser.calls);
+  check(probeSent(page, 'hello') > before.hello && probeSent(page, 'fingerprint silicon') === before.fingerprint + 1, 'hello and the fingerprint run again: ' + page.sim.sent.slice(-6).join(' | '));
+  check(sessionPosts(page) === before.sessions + 1 && !page.requests.some(request => request.method === 'DELETE'), 'a fresh session opens and the old one is left alone: ' + sessionPosts(page));
+  check(page.writes.length === 0 && !/Hold BOOT/.test(page.$('banner').textContent), 'nothing was flashed');
+}
+
+scenario('Start detection after a recommendation answered "No" restarts on the held port with a fresh session', async function restartAfterNo() {
+  const page = await detected({identify: true, svc: fpSession.service({candidates: [THREE[2], THREE[2]]})});
+  check(sessionPosts(page) === 1 && inBox(page, 'fpNo'), 'the first run recommended a board: ' + sessionPosts(page));
+  page.click('fpNo');
+  await page.clock.advance(500);
+  await restarted(page, 'fpIdentify');
+});
+
+scenario('Run the probe again after a candidate the probe did not pass restarts the run with a fresh session', async function restartAfterNotPassed() {
+  const page = await detected({identify: true, steps: probeSteps(), svc: fpSession.service({candidates: [THREE[2], THREE[2]], steps: [Object.assign({}, LAMP), UNTESTED]})});
+  await page.clock.advance(50001);
+  check(inBox(page, 'fpNotPassed') && !inBox(page, 'fpUse'), 'the first run is not passed: no install');
+  await restarted(page, 'fpRun');
+});
+
+scenario('Start detection on a probe stopped on a question restarts it and does not flash (the probe answers hello with an error)', async function restartOnQuestion() {
+  const page = await detected({identify: true, svc: fpSession.service({candidates: [THREE[2], THREE[2]]})});
+  page.sim.ask('lamp.lit', 'Is it lit?', ['lit', 'dark']);
+  await page.clock.advance(100);
+  const resets = page.port.resets;
+  await restarted(page, 'fpIdentify');
+  check(page.port.resets > resets && !page.sim.pending, 'the probe was reset, which closed its question: ' + page.port.resets);
 });

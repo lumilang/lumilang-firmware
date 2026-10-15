@@ -204,7 +204,7 @@ def('a reload of the tab keeps the link until the panel is on Home Assistant', a
   P.$('wpass').value = WIFI_PW;
   P.$('wifiGo').click();
   await P.clock.advance(15000);
-  check(!hidden(P, 's_done') && session.size === 0, 'done, and the tab no longer holds it');
+  check(!hidden(P, 's_done') && [...session.keys()].every(key => key === 'LumiLang:port-sig'), 'done, and the tab no longer holds it (the port ids stay)');
 });
 
 def('a failed step always offers a retry', async () => {

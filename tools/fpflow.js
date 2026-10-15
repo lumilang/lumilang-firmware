@@ -303,7 +303,9 @@ function makeFingerprint(env) {
     const lr = B().loadLibrary(env.lib);
     F.lib = lr.library || {version: null, boards: {}, catalogue: {}};
     if (!lr.ok) env.log('[board library refused: ' + lr.errors.slice(0, 3).join(', ') + ']');
-    Object.assign(F, {active: true, raw: null, tried: [], sectionMissing: false});
+    // A restart is a new run: the old session is abandoned (still in the browser's list, so its record can be deleted), its steps dropped.
+    env.clearTimeout(loop.timer); Object.assign(loop, {pending: [], lines: [], step: null, current: null, reply: null, failures: 0, seen: [], installed: null, probeGone: false});
+    Object.assign(F, {active: true, raw: null, tried: [], sectionMissing: false, session: null, starting: null, entry: null, outcome: null, attempt: null});
     F.t.detect0 = now();
     $('fpBox').hidden = false;
     askHello();

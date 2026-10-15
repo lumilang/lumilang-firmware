@@ -317,7 +317,7 @@ class FakePort {
 // that listens only for the event handles one case of three, and `dropStream`
 // is the one that catches that.
 function makeSerial(clock, sim, port, opts) {
-  const ports = [port];
+  const ports = opts.granted ? [port] : [];   // the ports this page has been granted: none until the chooser grants one, as in a browser
   const listeners = {};
   const fireSerial = (ev, p) => {
     const e = {type: ev, port: p, target: p};
@@ -329,7 +329,7 @@ function makeSerial(clock, sim, port, opts) {
   // property is simply absent, which is what Firefox and Safari look like.
   const clipboard = {writeText: async text => { (opts.copied = opts.copied || []).push(text); }};
   // `chooser.refuse`: the name of the error the port chooser throws (NotFoundError: dismissed or empty; SecurityError: blocked).
-  const chooser = {refuse: null};
+  const chooser = {refuse: null, calls: 0};
   const permissions = opts.permission ? {query: async () => ({state: opts.permission})} : undefined;
   const navigator = opts.noSerial ? {language: opts.lang, clipboard} : {
     language: opts.lang,
@@ -338,8 +338,12 @@ function makeSerial(clock, sim, port, opts) {
     serial: {
       getPorts: async () => (opts.noPorts ? [] : ports.slice()),
       requestPort: async () => {
+        chooser.calls++;
+        if (chooser.during) chooser.during();
         if (chooser.refuse) throw Object.assign(new Error('No port selected by the user.'), {name: chooser.refuse});
-        return ports[0] || port;
+        const chosen = chooser.pick || port;
+        if (!ports.includes(chosen)) ports.push(chosen);
+        return chosen;
       },
       addEventListener: (ev, fn) => {
         (listeners[ev] = listeners[ev] || []).push(fn);
@@ -1036,6 +1040,7 @@ function loadPage(opts = {}) {
     host.querySelector('button[slot=activate]').fire('click');
     const handed = {manifest: host.getAttribute('manifest'), blobs: new Map(blobs)};
     port.held = true;
+    if (!ports.includes(port)) ports.push(port);   // the installer's own chooser granted it
     const dlg = new El('ewt-install-dialog', document);
     dlg.port = port;
     dlg._closeDialog = () => { document._dialog = null; };
