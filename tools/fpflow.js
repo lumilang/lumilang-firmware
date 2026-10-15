@@ -25,7 +25,9 @@ function makeFingerprint(env) {
              outcome: null, lib: null, rom: {}, gate: null, hello: null, entry: null, legacy: false, noProbe: false,
              confirm: null, posted: new Set(), attempt: null};
   const Q = makeFpQueue({idb: env.idb, rand: env.rand});
-  const HEX16 = new RegExp('^[0-9a-f]{16}$'), HEX12 = new RegExp('^[0-9a-f]{12}$');
+  const HEX16 = new RegExp('^[0-9a-f]{16}$');
+  // A MAC is identity (the fingerprint never tracks): the probe's `board` and the panel's lines print one, so the log loses it.
+  const MAC_SHAPED = new RegExp('\\b[0-9a-f]{2}([:-])(?:[0-9a-f]{2}\\1){4}[0-9a-f]{2}\\b', 'gi');
   const now = () => Date.now();
   const identifying = () => !!F.identify && !F.identify.deleted;
 
@@ -163,11 +165,9 @@ function makeFingerprint(env) {
     return !!F.hello;
   }
 
-  // The device's own mac, fwk and build, only in their typed shapes; the package's builder does not carry them yet.
+  // The device's fwk and build, only in their typed shapes, read when the gate opens: a hello after the report still counts.
   function extras() {
     const r = F.raw || {}, h = F.hello || {}, out = {};
-    const mac = String(r.mac || '').split(':').join('').split('-').join('').toLowerCase();
-    if (HEX12.test(mac)) out.mac = mac;
     const fwk = h.fwk || r.fwk, build = String(h.build || r.build || '');
     if (fwk === 'probe' || fwk === 'panel') out.fwk = fwk;
     if (HEX16.test(build)) out.build = build;
@@ -245,7 +245,7 @@ function makeFingerprint(env) {
     const hash = await env.sha256(JSON.stringify(fpCanonical(e.body.record))), rec = hash.slice(0, 16);
     const events = G.events().map(x => Object.assign({}, x, {rec}));
     const r = await call('POST', '/v1/identify/' + encodeURIComponent(F.session.id) + '/probe',
-      {src: 'probe', fwk: 'probe', build: h.build, events, log: G.text()}, F.session.key, true);
+      {src: 'probe', fwk: 'probe', build: h.build, events, log: G.text().replace(MAC_SHAPED, 'redacted')}, F.session.key, true);
     if (r && r.rejected) F.noProbe = true;
   }
 

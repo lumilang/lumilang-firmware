@@ -802,8 +802,8 @@ scenario('a board that says hello is queued before anything is sent, with its fw
   await P.clock.advance(10);
   const body = JSON.parse(sent(P).find(IDENTIFY).body);
   check(body.client_id === row.client_id && body.session_key === row.session_key, 'the same id and key go out');
-  check(body.record.fwk === 'probe' && body.record.build === BUILD && body.record.mac === 'c04e30008b00',
-        'with the device’s own fwk, build and mac, in their typed shapes: ' + JSON.stringify(body.record).slice(-120));
+  check(body.record.fwk === 'probe' && body.record.build === BUILD && !('mac' in body.record) && !/c04e30008b00/i.test(JSON.stringify(body)),
+        'with the device’s own fwk and build in their typed shapes, and never its MAC: ' + JSON.stringify(body.record).slice(-120));
   check(P.idb.rows.size === 0 && JSON.parse(P.store.get('df.identify')).length === 1 && P.$('fpDelete').hidden === false,
         'the answer takes it off the queue and keeps the session for deletion');
   check(!JSON.stringify(body).includes('02:') && !/[0-9a-f]{2}:[0-9a-f]{2}:[0-9a-f]{2}/i.test(JSON.stringify(body)), 'no colon-form MAC anywhere');
@@ -868,6 +868,7 @@ scenario('a service from before client_id gets the request again without it, and
 scenario('the probe-level body carries the probe’s log and the typed events, never a setup, wifi or credential line', async function probe1() {
   const P = await detected({identify: true, fp: TWINS, wait: 16000, page: {builds: WITH_LIST}});
   P.sim.raw('boot: ready, chip ESP32-S3');
+  P.sim.say({t: 'board', chip: 'ESP32-S3', mac: MAC});
   P.sim.raw('setup mac=C0:4E:30:00:8B:00 id=x ssid=Workshop%20Net pass=hunter2');
   P.sim.raw('> wifi ssid=Neighbour');
   P.sim.say({t: 'wifi', ssid: 'Neighbour', rssi: -40});
@@ -887,6 +888,7 @@ scenario('the probe-level body carries the probe’s log and the typed events, n
   check(body.log.includes('boot: ready, chip ESP32-S3') && body.log.includes('{"t":"fp"'), 'the probe’s own lines, in order, with timestamps: ' + body.log.slice(0, 100));
   check(new RegExp('^\\+\\d+ ', 'm').test(body.log), 'each behind its offset in ms');
   check(!['hunter2', 'Workshop', 'Neighbour', 'eyJ', 'setup mac', 'mqtt user'].some(w => body.log.includes(w)), 'none of the dropped lines: ' + body.log);
+  check(body.log.includes('{"t":"board","chip":"ESP32-S3","mac":"redacted"}') && !body.log.toUpperCase().includes(MAC), 'the board line kept, its MAC replaced');
   const kinds = body.events.map(e => e.t).join();
   check(kinds.startsWith('conf') && kinds.includes('conf') && kinds.includes('qr') && body.events.every(e => /^[0-9a-f]{16}$/.test(e.rec)),
         'the typed events, each tied to the record: ' + kinds);
