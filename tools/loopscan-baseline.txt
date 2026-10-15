@@ -324,7 +324,6 @@ gate_head
 gate_close_swapped
 gate_close
 zone_exact
-zone_walk
 zone_is_above
 zone_holds_one
 zone_pick
