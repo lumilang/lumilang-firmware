@@ -1521,3 +1521,10 @@ scenario('a step the service names for no candidate drives nothing', async funct
 });
 
 Object.assign(module.exports, {WEAK, STRONG, SCAN, SIGNED, consentPage, plain, inBox, asked, probeSteps});
+
+if (require.main === module) {
+  let fails = 0;
+  const check = (ok, what) => { if (!ok) fails++; console.log((ok ? '  ok    ' : '  FAIL  ') + what); };
+  const scenario = async (name, run) => { console.log(name); try { await run(); } catch (error) { fails++; console.log('  THREW ' + (error && error.stack || error)); } };
+  module.exports({check, scenario}).then(() => { console.log(fails ? fails + ' failed' : 'all passed'); process.exit(fails ? 1 : 0); });
+}

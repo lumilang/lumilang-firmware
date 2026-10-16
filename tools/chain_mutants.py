@@ -8,7 +8,7 @@ runs the gates, cheapest first, until one goes red. A mutant no gate catches is 
     chain_mutants.py list                                                           each mutant, the mistake it repeats, its set
     chain_mutants.py selftest                                                       proves a missed mutant and a stale edit each fail
 
-The gates: linecheck, golden (make -C probe/test/host golden), backtest, replay (tools/e2e_identify.py --replay), decay and
+The gates: linecheck, golden (make -C probe/test/host golden), backtest, page (tools/test_page_fp.js), replay (tools/e2e_identify.py --replay), decay and
 race (--host, one golden profile each) and console (probe/test/test_fp_console.py). Each mutant names the gate that must catch it;
 `fast` is the mutants a gate under 5 s catches, `slow` the rest. --matrix runs every gate on every mutant, for the report.
 @req WEB-41 @req WEB-34 @req HW-34
@@ -29,6 +29,7 @@ GATES = {   # cheapest first
     "linecheck": ["python3", "tools/linecheck.py", "check"],
     "golden": ["make", "-C", "probe/test/host", "golden"],
     "backtest": ["make", "-C", "probe/test/host", "backtest"],
+    "page": ["node", "tools/test_page_fp.js"],
     "replay": ["python3", "tools/e2e_identify.py", "--replay"],
     "decay": ["python3", "tools/e2e_identify.py", "--host", "lumip_esp32_classic"],   # a client placed outside the US: the decay runs
     "race": ["python3", "tools/e2e_identify.py", "--host", "lumip_gt911_s3"],   # a client placed in the US: the race runs, the decay does not
@@ -61,14 +62,14 @@ MUTANTS = {
                             [(SCAN, '\\"outcome\\":\\"%s\\"', '\\"result\\":\\"%s\\"')]),
     "hello-dropped": ("df#1950: the firmware does not answer hello", ("backtest",), [(
         "probe/main/console.c", "(void) words;\n    char build[17], version[64];", "(void) words;\n    return;\n    char build[17], version[64];")]),
-    "page-sends-mac": ("the page forwards the MAC the probe prints", ("replay",), [(FINGERPRINT_FLOW, "(key === 'mac' ? undefined : value)", "value")]),
+    "page-sends-mac": ("the page forwards the MAC the probe prints (the replay no longer carries the board line)", ("page",), [(FINGERPRINT_FLOW, "(key === 'mac' ? undefined : value)", "value")]),
     "page-key-unknown": ("the page sends an identify key the API refuses", ("replay",),
                          [(FINGERPRINT_FLOW, "client: compact(p.client)})", "client: compact(p.client), setup: 'x'})")]),
     "identify-400": ("ffa#66: every page identify refused with 400, the API not knowing client_id", ("replay",),
                      [(ROUTES, "client_id: z.uuid().optional(),", "")]),
     "identify-always-400": ("POST /v1/identify answers 400", ("replay",), [(ROUTES, "Identify.parse(req.body)", "Identify.parse(null)")]),
     "scan-step-dropped": ("the page does not run the probe step the API orders (the dropped scan)", ("replay",),
-                          [(FINGERPRINT_FLOW, "if (probeStep && !loop.probeGone", "if (false && probeStep && !loop.probeGone")]),
+                          [(FINGERPRINT_FLOW, "const probeHere = probeStep && !loop.probeGone", "const probeHere = false && probeStep && !loop.probeGone")]),
     "decay-dropped-allowed": ("health said decay:true and the page asks the race instead", ("decay",),
                               [(FINGERPRINT_FLOW, "F.decayAllowed ? 'decay' : 'race'", "'race'")]),
     "decay-kept-race": ("health said decay:false (US) and the page still runs the decay", ("race",),
