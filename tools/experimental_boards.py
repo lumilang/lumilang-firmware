@@ -615,11 +615,16 @@ def refusal(record, offered, hand):
     return "its shortened id is taken by another board" if record["id"] in offered else None
 
 
-def merge_duplicates(kept, hand):
-    """({id: record}, [left-out listing]) from the candidates, best source first."""
+def merge_duplicates(kept, hand, published=frozenset()):
+    """({id: record}, [left-out listing]) from the candidates, best source first; a board already published under its
+    id keeps its file when a better-ranked new listing of the same board arrives, which becomes its alias."""
     offered, left_out = {}, []
     for record in sorted(kept, key=lambda record: (record["rank"], record["id"])):
         twin = find_twin(record, offered)
+        if twin and record["id"] in published and twin["id"] not in published and signature(twin) == signature(record):
+            del offered[twin["id"]]
+            record, twin = twin, record
+            offered[twin["id"]] = twin
         why = None if twin else refusal(record, offered, hand)
         if twin:
             twin["facts"] = {**record["facts"], **twin["facts"]}   # a fact only the twin's listing states
@@ -630,6 +635,11 @@ def merge_duplicates(kept, hand):
         else:
             offered[record["id"]] = record
     return offered, left_out
+
+
+def published_ids(root):
+    """Ids of the generated board files on disk: boards a page already offers."""
+    return {path.stem for path in (root / "boards" / "experimental").glob("*.yml") if path.read_text().startswith(MARK)}
 
 
 def catalogue_document(root=ROOT):
@@ -653,7 +663,7 @@ def plan(drives=None, root=ROOT):
             left_out.append(left_out_of(entry, why))
         else:
             kept.append(record)
-    offered, more = merge_duplicates(kept, hand)
+    offered, more = merge_duplicates(kept, hand, published_ids(root))
     return offered, sorted(left_out + more, key=lambda item: item["id"])
 
 

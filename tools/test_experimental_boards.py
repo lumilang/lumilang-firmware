@@ -60,6 +60,20 @@ def test_one_physical_board_is_one_file_from_the_best_source():
               board.get("disagrees"))
 
 
+def test_a_published_board_keeps_its_file_for_a_better_source():
+    with tempfile.TemporaryDirectory() as scratch:
+        root = Path(scratch)
+        tree(root, [entry("acme_old", "https://example.org/x")])
+        generator.write(root)
+        (root / "boards" / "reference" / "esp32-display-pinmaps.yaml").write_text(json.dumps({"boards": [
+            entry("acme_old", "https://example.org/x"),
+            entry("acme_new", "https://github.com/acme-rd/board/blob/x/board.yaml")]}))
+        offered, _ = generator.plan(mksite.PANEL_DRIVES, root)
+        check("the vendor's own listing ranks first", generator.source_rank(entry("acme_new", "https://github.com/acme-rd/b")) == 0)
+        check("yet the published id keeps the file and names the new one", list(offered) == ["acme_old"]
+              and offered["acme_old"]["also_listed_as"] == ["acme_new"], {key: value.get("also_listed_as") for key, value in offered.items()})
+
+
 def test_only_a_whole_consistent_pin_map_is_generated():
     with tempfile.TemporaryDirectory() as scratch:
         root = Path(scratch)
@@ -346,7 +360,8 @@ def test_display_facts_reach_the_file_the_catalogue_and_the_listing():
 
 
 def main():
-    for test in (test_one_physical_board_is_one_file_from_the_best_source, test_only_a_whole_consistent_pin_map_is_generated,
+    for test in (test_one_physical_board_is_one_file_from_the_best_source,
+                 test_a_published_board_keeps_its_file_for_a_better_source, test_only_a_whole_consistent_pin_map_is_generated,
                test_a_qspi_board_with_a_driver_is_generated, test_an_rgb_board_is_generated_only_with_its_timing,
                test_a_dsi_board_is_generated_with_its_link_and_coprocessor, test_ili9488_on_spi_stays_refused_and_says_why,
                test_an_expander_the_panel_drives_is_written_and_another_says_why, test_a_revision_three_chip_is_left_out,

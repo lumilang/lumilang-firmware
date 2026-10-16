@@ -56,11 +56,15 @@ TOUCH_SPELLINGS = {"CST328": "CST328", "AXS15231": "AXS15231B", "AXS15231B": "AX
                    "TT21100": "TT21100", "GT1151": "GT1151", "STMPE610": "STMPE610",
                    "TT21100 / GT911 (runtime auto-detected via I2C probe)": "GT911"}
 
+# No driver and no init to borrow: the panel refuses it and experimental_boards.py leaves the board out, so the corpus may hold it.
+UNDRIVEN = ("GC9309",)
+
 # What the panel image does with names a board might give (HW-65).
 CHOICES = {"XYZ9999": ("refused", "unknown"), "ST7789V": ("own", "st7789"), "ST7796S": ("own", "st7796"),
            "ILI9342C": ("own", "ili9341"), "": ("fallthrough", "ili9341"),
            "['ST7789', 'ILI9341']": ("fallthrough", "ili9341"), "ST7735S": ("own", "st7735"),
-           "GC9107": ("fallthrough", "ili9341"), "['ST7735S', 'ILI9341']": ("fallthrough", "ili9341")}
+           "GC9107": ("fallthrough", "ili9341"), "GC9309": ("refused", "unknown"),
+           "['ST7735S', 'ILI9341']": ("fallthrough", "ili9341")}
 
 DRIVER = r"""
 #include <stdio.h>
@@ -480,6 +484,11 @@ def is_epaper(entry):
     return "busy" in (entry.get("pins") or {}) or bool(EPAPER.match(str((entry.get("panel") or {}).get("controller") or "")))
 
 
+def check_none_refused(choices, lcd, lcd_names):
+    for entry, name in zip(lcd, lcd_names):
+        check(choices[name][0] != "refused" or name in UNDRIVEN, f"corpus {entry['id']}: {name!r} would be refused")
+
+
 def check_choice(program, boards, families, corpus):
     """HW-65: no SPI/i80 corpus entry refused, owned boards on their own driver, a name nobody uses refused."""
     carried = panel_carried()
@@ -488,8 +497,7 @@ def check_choice(program, boards, families, corpus):
     lcd = [entry for entry in corpus if (entry.get("panel") or {}).get("bus") in ("spi", "i80") and not is_epaper(entry)]
     lcd_names = [str(entry["panel"].get("controller") or "") for entry in lcd]
     choices = choose(program, carried, lcd_names + list(CHOICES))
-    for entry, name in zip(lcd, lcd_names):
-        check(choices[name][0] != "refused", f"corpus {entry['id']}: {name!r} would be refused")
+    check_none_refused(choices, lcd, lcd_names)
     for name, want in CHOICES.items():
         check(choices[name] == want, f"{name!r} chose {choices[name]}, expected {want}")
     fallthrough = sum(1 for name in lcd_names if choices[name][0] == "fallthrough")

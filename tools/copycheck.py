@@ -133,7 +133,7 @@ SKIP = complexcheck.SKIP + ("requirements/", "research/", "boards/experimental/"
 # pinmap table is the same shape: 14 of 20 yaml detections in CI-10.md's
 # sample, 103 of 427 fingerprints. k8s manifests and `build.yml` stay in:
 # they embed shell scripts, and a pasted script is what CI-10 is for.
-SKIP_FILES = ("requirements.yml", "boards/reference/esp32-display-pinmaps.yaml")
+SKIP_FILES = ("requirements.yml", "boards/reference/esp32-display-pinmaps.yaml", "boards/documents.yaml")   # link records: one datasheet under each board
 
 MIN_LINES = 5
 MIN_TOKENS = 50
@@ -534,6 +534,7 @@ def _selftest_scope_excludes_prose_and_vendor():
             and not _in_scope("requirements.yml")
             and _in_scope("benchmarks/wasm-closure-esp32c3.yml")
             and not _in_scope("boards/reference/esp32-display-pinmaps.yaml")
+            and not _in_scope("boards/documents.yaml")
             and not _in_scope("boards/experimental/wt32_sc01.yml")
             and _in_scope(".github/workflows/build.yml"))
 

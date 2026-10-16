@@ -23,6 +23,7 @@ import boardgen  # noqa: E402
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT / "tools"))
 sys.path.insert(0, str(ROOT / "tools" / "harvest_boards"))
+import board_documents  # noqa: E402
 import boardnvs  # noqa: E402
 import display_facts  # noqa: E402
 
@@ -604,6 +605,18 @@ def check_board_buses():
         check_init_bus(b)
 
 
+# @req HW-114
+def check_documents():
+    for problem in board_documents.problems():
+        check(False, f"documents: {problem}")
+    good = {"kind": "schematic", "url": "https://github.com/acme/board/blob/" + "0" * 40 + "/sch.pdf", "retrieved": "2026-10-16",
+            "verified": True, "licence": "link only", "source_class": "vendor_repo", "match": "exact"}
+    check(not board_documents.item_problems("good", good), "documents: a well-formed link is refused")
+    for key, value in (("url", "https://github.com/acme/board/blob/main/sch.pdf"), ("licence", "CC-BY"), ("kind", "photo"),
+                       ("retrieved", "16.10.2026"), ("verified", False)):
+        check(board_documents.item_problems("bad", dict(good, **{key: value})), f"documents: a link with {key} {value!r} passes")
+
+
 def main():
     # Regenerating must change nothing: a stale header is firmware disagreeing with its board files.
     r = subprocess.run([sys.executable, str(ROOT / "tools" / "boardgen.py"), "--check"],
@@ -612,6 +625,7 @@ def main():
     check_board_declarations()
     check_board_buses()
     check_physics()
+    check_documents()
     if fails:
         print(f"{len(fails)} problem(s):")
         for f in fails:
