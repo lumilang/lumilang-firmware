@@ -64,7 +64,7 @@ MUTANTS = {
         "probe/main/console.c", "(void) words;\n    char build[17], version[64];", "(void) words;\n    return;\n    char build[17], version[64];")]),
     "page-sends-mac": ("the page forwards the MAC the probe prints (the replay no longer carries the board line)", ("page",), [(FINGERPRINT_FLOW, "(key === 'mac' ? undefined : value)", "value")]),
     "page-key-unknown": ("the page sends an identify key the API refuses", ("replay",),
-                         [(FINGERPRINT_FLOW, "client: compact(p.client)})", "client: compact(p.client), setup: 'x'})")]),
+                         [(FINGERPRINT_FLOW, "client: compact(built.client)});", "client: compact(built.client), setup: 'x'});")]),
     "identify-400": ("ffa#66: every page identify refused with 400, the API not knowing client_id", ("replay",),
                      [(ROUTES, "client_id: z.uuid().optional(),", "")]),
     "identify-always-400": ("POST /v1/identify answers 400", ("replay",), [(ROUTES, "Identify.parse(unlabelled)", "Identify.parse(null)")]),
