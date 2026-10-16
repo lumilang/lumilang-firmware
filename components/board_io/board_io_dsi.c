@@ -197,6 +197,12 @@ static int s_turn_degrees;
 /* NULL once the PPA refused an area: the CPU copies from then on, as a refusal would recur every flush. */
 static ppa_client_handle_t s_turner;
 static bool (*s_copy_end)(esp_lcd_panel_handle_t panel);   /* the driver's; it calls copy_done() */
+static volatile int s_parts_left;   /* PPA transactions of this copy still running */
+/* @req HW-95. Squeezing in strips of 16 logical columns: where each starts on the glass, unturned, and its scale. */
+static const uint16_t *s_strip_starts;
+static const uint8_t *s_strip_sixteenths;
+static int s_source_x, s_source_width;   /* the logical columns of the next copy; width 0: no squeeze */
+static bool s_strips_refused;            /* the PPA refused a run once: the CPU squeezes from then on */
 
 static bool copy_done(esp_lcd_panel_handle_t panel, esp_lcd_dpi_panel_event_data_t *event, void *context)
 {
@@ -211,6 +217,9 @@ static bool turn_done(ppa_client_handle_t client, ppa_event_data_t *event, void 
 {
     (void) client;
     (void) event;
+    if (__atomic_sub_fetch(&s_parts_left, 1, __ATOMIC_ACQ_REL) > 0) {
+        return false;
+    }
     return s_copy_end(panel);
 }
 
@@ -235,12 +244,125 @@ static void copy_by_cpu(const esp_lcd_draw_bitmap_hook_data_t *hook, int degrees
                     ESP_CACHE_MSYNC_FLAG_DIR_C2M | ESP_CACHE_MSYNC_FLAG_UNALIGNED);
 }
 
+/* @req HW-95. Glass column x of the area, counted from the left of the landed area's unturned frame. */
+static int strip_glass_x(const esp_lcd_draw_bitmap_hook_data_t *hook, int start, int end, int degrees)
+{
+    return degrees == 180 ? hook->dst_x_size - end : start;
+}
+
+/* @req HW-95. One strip squeezed (nearest column) and turned on the CPU, where the PPA refused. */
+static void strip_by_cpu(const esp_lcd_draw_bitmap_hook_data_t *hook, int strip, int degrees)
+{
+    const uint16_t *source = hook->src_data;
+    uint16_t *frame = hook->dst_data;
+    int rows = hook->dst_y_end - hook->dst_y_start;
+    int in_x = strip * 16 - s_source_x, in_width = s_source_x + s_source_width - strip * 16;
+    in_width = in_width > 16 ? 16 : in_width;
+    int start = s_strip_starts[strip], out = s_strip_starts[strip + 1] - start;
+    for (int row = 0; row < rows; row++) {
+        const uint16_t *from = source + (size_t) row * s_source_width + in_x;
+        int frame_row = degrees == 180 ? hook->dst_y_end - 1 - row : hook->dst_y_start + row;
+        for (int column = 0; column < out; column++) {
+            int glass_x = degrees == 180 ? hook->dst_x_size - 1 - start - column : start + column;
+            frame[(size_t) frame_row * hook->dst_x_size + glass_x] = from[(2 * column + 1) * in_width / (2 * out)];
+        }
+    }
+}
+
+/* The PPA's output: the framebuffer, written from column `x` and the area's first row. */
+static ppa_out_pic_blk_config_t framebuffer_block(const esp_lcd_draw_bitmap_hook_data_t *hook, int x)
+{
+    return (ppa_out_pic_blk_config_t) {.buffer = hook->dst_data,
+                                       .buffer_size = (uint32_t) hook->dst_x_size * hook->dst_y_size * hook->bits_per_pixel / 8,
+                                       .pic_w = hook->dst_x_size, .pic_h = hook->dst_y_size, .block_offset_x = x,
+                                       .block_offset_y = hook->dst_y_start, .srm_cm = PPA_SRM_COLOR_MODE_RGB565};
+}
+
+/* The last strip of the run that starts at `strip`: whole strips at its scale. */
+static int run_end(int strip, int last)
+{
+    int end = strip;
+    while (end < last && s_strip_sixteenths[end + 1] == s_strip_sixteenths[strip] &&
+           s_source_x + s_source_width - (end + 1) * 16 >= 16) {
+        end++;
+    }
+    return end;
+}
+
+/* Only an invalid argument would recur every flush; anything else costs this run the CPU. */
+static void strips_refused(esp_err_t result, int strip, int end)
+{
+    bool recurs = result == ESP_ERR_INVALID_ARG;
+    ESP_LOGW(TAG, "the PPA refused strips %d..%d (%s): the CPU squeezes %s", strip, end, esp_err_to_name(result),
+             recurs ? "from now on" : "this run");
+    s_strips_refused = s_strips_refused || recurs;
+}
+
+/* @req HW-95. The logical area in strips: each run of whole strips at one scale is scaled onto its columns (and turned
+ * at 180) by the PPA in one transaction, the copy done when the last reports. A run the PPA refuses, and every later
+ * one, goes to the CPU strip by strip. */
+static void strips_copy(esp_lcd_panel_handle_t panel, const esp_lcd_draw_bitmap_hook_data_t *hook, int degrees)
+{
+    int first = s_source_x / 16, last = (s_source_x + s_source_width - 1) / 16;
+    int rows = hook->dst_y_end - hook->dst_y_start;
+    __atomic_store_n(&s_parts_left, 1, __ATOMIC_RELEASE);   /* held until every run is queued */
+    bool cpu_touched = false;
+    for (int strip = first; strip <= last;) {
+        int in_x = strip * 16 - s_source_x;
+        int end = run_end(strip, last);
+        int in_width = s_source_x + s_source_width - strip * 16;
+        in_width = in_width > (end - strip + 1) * 16 ? (end - strip + 1) * 16 : in_width;
+        if (in_x < 0 || in_width <= 0) {
+            strip = end + 1;   /* off the strip grid: nothing to copy */
+            continue;
+        }
+        if (s_turner && !s_strips_refused) {
+            ppa_srm_oper_config_t squeeze = {
+                .in = {.buffer = hook->src_data, .pic_w = s_source_width, .pic_h = rows,
+                       .block_w = in_width, .block_h = rows, .block_offset_x = in_x,
+                       .srm_cm = PPA_SRM_COLOR_MODE_RGB565},
+                .out = framebuffer_block(hook, strip_glass_x(hook, s_strip_starts[strip], s_strip_starts[end + 1], degrees)),
+                .rotation_angle = degrees == 180 ? PPA_SRM_ROTATION_ANGLE_180 : PPA_SRM_ROTATION_ANGLE_0,
+                .scale_x = s_strip_sixteenths[strip] / 16.0f,
+                .scale_y = 1.0f,
+                .mode = PPA_TRANS_MODE_NON_BLOCKING,
+                .user_data = panel,
+            };
+            __atomic_add_fetch(&s_parts_left, 1, __ATOMIC_ACQ_REL);
+            esp_err_t result = ppa_do_scale_rotate_mirror(s_turner, &squeeze);
+            if (result == ESP_OK) {
+                strip = end + 1;
+                continue;
+            }
+            __atomic_sub_fetch(&s_parts_left, 1, __ATOMIC_ACQ_REL);
+            strips_refused(result, strip, end);
+        }
+        for (; strip <= end; strip++) {
+            strip_by_cpu(hook, strip, degrees);
+        }
+        cpu_touched = true;
+    }
+    if (cpu_touched) {
+        uint16_t *frame = hook->dst_data;
+        esp_cache_msync(frame + (size_t) hook->dst_y_start * hook->dst_x_size, (size_t) rows * hook->dst_x_size * 2,
+                        ESP_CACHE_MSYNC_FLAG_DIR_C2M | ESP_CACHE_MSYNC_FLAG_UNALIGNED);
+    }
+    if (__atomic_sub_fetch(&s_parts_left, 1, __ATOMIC_ACQ_REL) == 0) {   /* the held one: every run is done */
+        hook->on_hook_end(panel);
+    }
+}
+
 /* draw_bitmap derives the source's shape from the landed area, which a quarter turn transposes: undone here. */
 static esp_err_t copy_hook(esp_lcd_panel_handle_t panel, const esp_lcd_draw_bitmap_hook_data_t *hook, void *context)
 {
     (void) context;
     int degrees = s_turn_degrees;
     s_copy_end = hook->on_hook_end;
+    if (s_strip_starts && s_source_width && degrees % 180 == 0) {   /* @req HW-95 */
+        strips_copy(panel, hook, degrees);
+        return ESP_OK;
+    }
+    __atomic_store_n(&s_parts_left, 1, __ATOMIC_RELEASE);
     if (s_turner) {
         bool quarter = degrees % 180;
         uint32_t landed_width = hook->dst_x_end - hook->dst_x_start, landed_height = hook->dst_y_end - hook->dst_y_start;
@@ -250,11 +372,7 @@ static esp_err_t copy_hook(esp_lcd_panel_handle_t panel, const esp_lcd_draw_bitm
         ppa_srm_oper_config_t copy = {
             .in = {.buffer = hook->src_data, .pic_w = width, .pic_h = height, .block_w = width, .block_h = height,
                    .srm_cm = PPA_SRM_COLOR_MODE_RGB565},
-            .out = {.buffer = hook->dst_data,
-                    .buffer_size = (uint32_t) hook->dst_x_size * hook->dst_y_size * hook->bits_per_pixel / 8,
-                    .pic_w = hook->dst_x_size, .pic_h = hook->dst_y_size,
-                    .block_offset_x = hook->dst_x_start, .block_offset_y = hook->dst_y_start,
-                    .srm_cm = PPA_SRM_COLOR_MODE_RGB565},
+            .out = framebuffer_block(hook, hook->dst_x_start),
             .rotation_angle = COUNTER_CLOCKWISE[degrees / 90 % 4],
             .scale_x = 1.0f,
             .scale_y = 1.0f,
@@ -318,5 +436,38 @@ esp_err_t board_io_dsi_copy_turn(int degrees)
     }
     s_turn_degrees = degrees;
     return ESP_OK;
+}
+
+bool board_io_dsi_copy_strips(const uint16_t *starts, const uint8_t *sixteenths, int strips)
+{
+    if (!s_turner || !starts || !sixteenths || strips <= 0) {
+        return false;   /* without the PPA the CPU's own squeeze stays */
+    }
+    /* One transaction a run of strips at one scale, all queued before the first ends. */
+    int runs = 1;
+    for (int strip = 1; strip < strips; strip++) {
+        runs += sixteenths[strip] != sixteenths[strip - 1];
+    }
+    ppa_client_handle_t wider = NULL;
+    ppa_client_config_t client = {.oper_type = PPA_OPERATION_SRM, .max_pending_trans_num = (uint32_t) runs + 1};
+    ppa_event_callbacks_t events = {.on_trans_done = turn_done};
+    if (ppa_register_client(&client, &wider) != ESP_OK || ppa_client_register_event_callbacks(wider, &events) != ESP_OK) {
+        ESP_LOGW(TAG, "no PPA client for %d runs of strips: the CPU squeezes", runs);
+        if (wider) {
+            ppa_unregister_client(wider);
+        }
+        return false;
+    }
+    ppa_unregister_client(s_turner);
+    s_turner = wider;
+    s_strip_starts = starts;
+    s_strip_sixteenths = sixteenths;
+    return true;
+}
+
+void board_io_dsi_copy_source(int logical_x, int logical_width)
+{
+    s_source_x = logical_x;
+    s_source_width = logical_width;
 }
 #endif

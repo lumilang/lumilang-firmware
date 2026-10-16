@@ -18,6 +18,7 @@ typedef struct {
     board_io_flip_t wiring;
     int degrees, mount;                 /* stored and mounted; invalid ones read as the mount, then 0 */
     const char *rotate_by;
+    int squeeze_columns;                /* @req HW-95: the columns LVGL draws at 0 and 180 when the PPA squeezes them; 0: none */
     int stretch_rows;                   /* @req HW-95: the rows LVGL draws at 0 and 180 when the flush stretches them; 0: none */
     bool flush_turns;                   /* the flush goes through panel_rotation_flush() */
     esp_err_t (*copy_turn)(int degrees);   /* @req HW-93. the backend's copy turns the pixels; flush only moves the area */
@@ -38,6 +39,12 @@ uint8_t *panel_rotation_flush(const lv_area_t *area, uint8_t *pixels, lv_area_t 
 
 /* @req HW-95. The rows LVGL draws now when the flush stretches them (0 and 180 degrees); 0 when it does not. */
 int panel_rotation_stretch_rows(void);
+
+/* @req HW-95. The columns LVGL draws now when the PPA squeezes them onto the glass's, else 0. */
+int panel_rotation_squeeze_columns(void);
+
+/* @req HW-95. The logical column under glass column `x`. */
+int panel_rotation_touch_column(int x);
 
 /* @req HW-95. A flush callback while rows are stretched: the area to the glass through `draw`, returning the calls made;
  * 0, and nothing drawn, when rows are not stretched. */

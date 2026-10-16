@@ -6,6 +6,7 @@
 #include "esp_heap_caps.h"
 #include "esp_log.h"
 #include "panel.h"
+#include "pixel_strips.h"
 #include "plug.h"
 
 static const char *TAG = "orient";
@@ -80,10 +81,16 @@ static int stretched_at(int degrees)
 }
 
 /* LVGL's resolution for `degrees`; true when it moved. */
+/* The columns LVGL draws at `degrees`: squeezed ones at 0 and 180 only, like stretched rows. */
+static int squeezed_at(int degrees)
+{
+    return degrees % 180 ? 0 : s_port.squeeze_columns;
+}
+
 static bool resolution_set(int degrees)
 {
     bool quarter = degrees % 180;
-    int width = quarter ? s_port.height : s_port.width;
+    int width = quarter ? s_port.height : squeezed_at(degrees) ? s_port.squeeze_columns : s_port.width;
     int height = quarter ? s_port.width : stretched_at(degrees) ? s_port.stretch_rows : s_port.height;
     if (lv_display_get_horizontal_resolution(s_port.display) == width &&
         lv_display_get_vertical_resolution(s_port.display) == height) {
@@ -91,6 +98,13 @@ static bool resolution_set(int degrees)
     }
     lv_display_set_resolution(s_port.display, width, height);
     return true;
+}
+
+static void uncorrected_said(int degrees)
+{
+    if ((s_port.stretch_rows && !stretched_at(degrees)) || (s_port.squeeze_columns && !squeezed_at(degrees))) {
+        ESP_LOGI(TAG, "pixels are not corrected at %d degrees", degrees);   /* @req HW-95 */
+    }
 }
 
 /* Everything but storage; the state moves only once the hardware has. */
@@ -118,9 +132,7 @@ static esp_err_t turn(int degrees, const char *choice)
         ESP_LOGW(TAG, "touch did not take its turn: taps may land elsewhere");
     }
     bool resized = resolution_set(degrees);
-    if (s_port.stretch_rows && !stretched_at(degrees)) {
-        ESP_LOGI(TAG, "rows are not stretched at %d degrees", degrees);   /* @req HW-95 */
-    }
+    uncorrected_said(degrees);
     s_by_cpu = by_cpu;
     s_now.degrees = degrees;
     s_now.path = path;
@@ -171,6 +183,17 @@ uint8_t *panel_rotation_flush(const lv_area_t *area, uint8_t *pixels, lv_area_t 
     bool in_place = s_now.degrees == 180 && !s_port.buffer_kept;
     board_io_pixels_turned((uint16_t *) pixels, in_place ? NULL : s_scratch, width, height, s_now.degrees);
     return in_place ? pixels : (uint8_t *) s_scratch;
+}
+
+int panel_rotation_squeeze_columns(void)
+{
+    return s_started ? squeezed_at(s_now.degrees) : 0;
+}
+
+int panel_rotation_touch_column(int x)
+{
+    int columns = panel_rotation_squeeze_columns();
+    return columns ? pixel_strips_touch_column(x, columns, s_port.width) : x;
 }
 
 int panel_rotation_stretch_rows(void)

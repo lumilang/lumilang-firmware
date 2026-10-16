@@ -51,6 +51,7 @@
 #include "panel.h"
 #include "panel_rotation.h"
 #include "pixel_fix.h"
+#include "pixel_strips.h"
 #include "screen_confirm.h"
 
 static const char *TAG = "disp";
@@ -610,6 +611,9 @@ const char *panel_display_epd_palette(void)
 /* @req HW-95. What pxby came to, resolved once in start_rotation(). */
 static pixel_fix_mode_t s_pixel_mode;
 static const char *s_pixel_why;
+static bool s_copy_by_ppa;       /* the DSI copy has a PPA client */
+static uint16_t *s_strip_starts; /* where each strip of PIXEL_STRIP_COLUMNS logical columns lands on the glass; PPA mode */
+static int s_logical_columns;
 
 /* What the draw-buffer and RGB setup below settled on. @req DEV-28 */
 static panel_display_desc_t s_desc;
@@ -677,6 +681,19 @@ static void draw_rows(void *unused, int x_start, int y_start, int x_end, int y_e
 static void flush(lv_display_t *d, const lv_area_t *a, uint8_t *px)
 {
     lat_flush_begin(d);   /* @req UI-90 */
+#if SOC_MIPI_DSI_SUPPORTED
+    lv_area_t strips;
+    if (s_strip_starts) {   /* @req HW-95: the copy squeezes the logical area; the area moves to its strips' columns */
+        bool squeezing = panel_rotation_squeeze_columns() != 0;
+        board_io_dsi_copy_source(a->x1, squeezing ? lv_area_get_width(a) : 0);
+        if (squeezing) {
+            strips = *a;
+            strips.x1 = s_strip_starts[a->x1 / PIXEL_STRIP_COLUMNS];
+            strips.x2 = s_strip_starts[a->x2 / PIXEL_STRIP_COLUMNS + 1] - 1;
+            a = &strips;
+        }
+    }
+#endif
     if (panel_rotation_stretch_rows()) {   /* @req HW-95 */
         s_chunks_left = s_flush_async ? panel_rotation_stretch_calls(a) : 0;
         panel_rotation_flush_rows(a, px, draw_rows, NULL);
@@ -1066,6 +1083,7 @@ static void touch_read(lv_indev_t *indev, lv_indev_data_t *data)
     s_drag_on  &= down;
 
     y = panel_rotation_touch_row((int) y);   /* @req HW-95: LVGL's rows are fewer than the glass's */
+    x = panel_rotation_touch_column((int) x);   /* @req HW-95: or its columns are more */
     lumilang_touch_sample(x, y, down, lv_tick_get());   /* @req UI-113 */
     data->point.x = x;
     data->point.y = y;
@@ -1436,6 +1454,7 @@ static void register_flush_done_callbacks(void)
     } else if (s_cfg.bus == PANEL_BUS_DSI) {   /* @req HW-93 */
         const char *copy = board_io_dsi_copy_start(s_panel, dsi_copied, s_lv_disp);
         s_flush_async = copy != NULL;
+        s_copy_by_ppa = copy && !strcmp(copy, "ppa");
         ESP_LOGI(TAG, "dsi flushes reach the framebuffer by %s", copy ? copy : "the driver's own copy");
 #endif
     } else if (s_io) {
@@ -1810,23 +1829,84 @@ static esp_err_t store_rotation(int degrees, const char *rotate_by)
     return panel_config_store(&s_cfg);
 }
 
+#if SOC_MIPI_DSI_SUPPORTED
+/* @req HW-95. Widened to whole strips, so every strip is copied whole and lands where it always does. */
+static void strip_area(lv_event_t *event)
+{
+    if (!panel_rotation_squeeze_columns()) {
+        return;
+    }
+    lv_area_t *area = lv_event_get_param(event);
+    area->x1 = area->x1 / PIXEL_STRIP_COLUMNS * PIXEL_STRIP_COLUMNS;
+    area->x2 = (area->x2 / PIXEL_STRIP_COLUMNS + 1) * PIXEL_STRIP_COLUMNS - 1;
+    area->x2 = area->x2 >= s_logical_columns ? s_logical_columns - 1 : area->x2;
+}
+
+/* @req HW-95. The logical width the PPA squeezes onto the glass's, or 0 where it cannot be set up. */
+static int start_strips(const panel_config_t *config)
+{
+    int logical = pixel_strips_logical_width(config->width, config->pixel_aspect);
+    int strips = (logical + PIXEL_STRIP_COLUMNS - 1) / PIXEL_STRIP_COLUMNS;
+    s_strip_starts = heap_caps_malloc(sizeof *s_strip_starts * (size_t) (strips + 1), MALLOC_CAP_INTERNAL);
+    uint8_t *sixteenths = heap_caps_malloc((size_t) strips, MALLOC_CAP_INTERNAL);
+    for (int strip = 0; s_strip_starts && sixteenths && strip <= strips; strip++) {
+        s_strip_starts[strip] = (uint16_t) pixel_strips_start(strip, logical, config->width);
+        if (strip) {
+            int in = logical - (strip - 1) * PIXEL_STRIP_COLUMNS;
+            sixteenths[strip - 1] = (uint8_t) pixel_strips_sixteenths(in < PIXEL_STRIP_COLUMNS ? in : PIXEL_STRIP_COLUMNS,
+                                                                      s_strip_starts[strip] - s_strip_starts[strip - 1]);
+        }
+    }
+    if (s_strip_starts && sixteenths && board_io_dsi_copy_strips(s_strip_starts, sixteenths, strips)) {
+        s_logical_columns = logical;
+        lv_display_add_event_cb(s_lv_disp, strip_area, LV_EVENT_INVALIDATE_AREA, NULL);
+        return logical;
+    }
+    heap_caps_free(s_strip_starts);
+    heap_caps_free(sixteenths);
+    s_strip_starts = NULL;
+    return 0;
+}
+#endif
+
+/* @req HW-95. What pxby comes to on this panel, said once: the rows (stretch) or columns (ppa) LVGL draws, else 0 for both. */
+static void resolve_pixel_fix(const panel_config_t *config, int *stretched, int *squeezed)
+{
+    pixel_fix_panel_t glass = {.bus = s_is_epd ? "epd" : bus_name(config->bus), .pixel_aspect = config->pixel_aspect,
+                               .width = config->width, .partial_buffers = !s_is_epd, .ppa_copy = s_copy_by_ppa};
+    s_pixel_mode = pixel_fix_resolve(config->pixel_by, &glass, &s_pixel_why);
+    *squeezed = 0;
+#if SOC_MIPI_DSI_SUPPORTED
+    if (s_pixel_mode == PIXEL_FIX_PPA) {
+        *squeezed = start_strips(config);
+        if (!*squeezed) {
+            s_pixel_mode = PIXEL_FIX_OFF;
+            s_pixel_why = "ppa";
+        }
+    }
+#endif
+    *stretched = s_pixel_mode == PIXEL_FIX_STRETCH ? row_stretch_logical_rows(config->height, config->pixel_aspect) : 0;
+    if (s_pixel_why) {
+        ESP_LOGW(TAG, "pxa %d is not corrected, pixels stay as drawn (%s)", config->pixel_aspect, s_pixel_why);
+    } else if (*squeezed) {
+        ESP_LOGI(TAG, "pxa %d: LVGL draws %d columns, the PPA squeezes them onto %d in strips of %d", config->pixel_aspect,
+                 *squeezed, config->width, PIXEL_STRIP_COLUMNS);
+    } else if (*stretched) {
+        ESP_LOGI(TAG, "pxa %d: LVGL draws %d rows, the flush writes %d", config->pixel_aspect, *stretched, config->height);
+    }
+}
+
 /* @req HW-70 @req UI-18. The stored rotation on the glass, once the display and touch are up. */
 static void start_rotation(const panel_config_t *config, int span)
 {
     if (!s_is_epd && config->bus != PANEL_BUS_RGB && !s_command_io) {
         s_command_io = s_io;
     }
-    pixel_fix_panel_t glass = {.bus = s_is_epd ? "epd" : bus_name(config->bus), .pixel_aspect = config->pixel_aspect,
-                               .partial_buffers = !s_is_epd};
-    s_pixel_mode = pixel_fix_resolve(config->pixel_by, &glass, &s_pixel_why);
-    int stretched = s_pixel_mode == PIXEL_FIX_STRETCH ? row_stretch_logical_rows(config->height, config->pixel_aspect) : 0;
-    if (s_pixel_why) {
-        ESP_LOGW(TAG, "pxa %d is not corrected, rows stay as drawn (%s)", config->pixel_aspect, s_pixel_why);
-    } else if (stretched) {
-        ESP_LOGI(TAG, "pxa %d: LVGL draws %d rows, the flush writes %d", config->pixel_aspect, stretched, config->height);
-    }
+    int stretched, squeezed;
+    resolve_pixel_fix(config, &stretched, &squeezed);
     panel_rotation_port_t port = {
         .stretch_rows = stretched,
+        .squeeze_columns = squeezed,
         .display = s_lv_disp, .width = config->width, .height = config->height,
         .bus = s_is_epd ? "epd" : bus_name(config->bus),
         .wiring = {config->swap_xy, config->mirror_x, config->mirror_y},

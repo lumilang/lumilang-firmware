@@ -1323,8 +1323,8 @@ static void cmd_help(char *args)
          "configuration, without id= only the fields named change; restarts into it\"}");
     emit("{\"t\":\"help\",\"cmd\":\"setup rot=0|90|180|270 rotm=... rotby=auto|controller|cpu "
          "madctl=-1..255  the rotation shown and mounted, who turns it, a raw MADCTL at boot\"}");   /* @req HW-70 */
-    emit("{\"t\":\"help\",\"cmd\":\"setup pxa=750..1333 pxby=auto|off|stretch  the pixel's width over its height "
-         "times 1000, and who corrects a tall pixel: stretch writes some rows twice\"}");   /* @req HW-95 */
+    emit("{\"t\":\"help\",\"cmd\":\"setup pxa=750..1333 pxby=auto|off|stretch|ppa  the pixel's width over its height "
+         "times 1000, and who corrects a tall pixel: stretch writes some rows twice, ppa squeezes columns on a P4\"}");   /* @req HW-95 */
     emit("{\"t\":\"help\",\"cmd\":\"setup restore      the configuration the last setup "
          "replaced, back; again undoes it\"}");
     emit("{\"t\":\"help\",\"cmd\":\"forget             erase the stored "

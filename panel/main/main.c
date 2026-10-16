@@ -723,13 +723,15 @@ static bool wait_for_setup(panel_config_t *cfg)
 #endif
 
 #if !PANEL_SIM
-/* @req HW-95. The density of the rows LVGL draws: a stretched panel's pixels are square on them. */
+/* @req HW-95. The density of the pixels LVGL draws: a corrected panel's pixels are square on them. */
 static int drawn_dpi(panel_config_t *config)
 {
-    int glass_rows = config->height;
+    int glass_rows = config->height, glass_columns = config->width;
     config->height = panel_rotation_stretch_rows() ? panel_rotation_stretch_rows() : glass_rows;
+    config->width = panel_rotation_squeeze_columns() ? panel_rotation_squeeze_columns() : glass_columns;
     int dpi = panel_dpi(config);
     config->height = glass_rows;
+    config->width = glass_columns;
     return dpi;
 }
 #endif

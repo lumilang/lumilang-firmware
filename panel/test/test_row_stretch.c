@@ -176,6 +176,21 @@ static void modes_resolved(void)
     CHECK(pixel_fix_resolve("", &rgb, &why) == PIXEL_FIX_OFF && !why, "a nearly square panel is left alone, silently");
     CHECK(pixel_fix_resolve("stretch", &rgb, &why) == PIXEL_FIX_OFF && why && !strcmp(why, "aspect"),
           "stretch asked of a square panel is refused: aspect");
+    CHECK(pixel_fix_resolve("ppa", &rgb, &why) == PIXEL_FIX_OFF && why && !strcmp(why, "aspect"),
+          "ppa asked of a square panel is refused: aspect");
+}
+
+static void ppa_resolved(void)
+{
+    const char *why;
+    pixel_fix_panel_t dsi = {.bus = "dsi", .pixel_aspect = 1048, .width = 1024, .partial_buffers = true, .ppa_copy = true};
+    CHECK(pixel_fix_resolve("ppa", &dsi, &why) == PIXEL_FIX_PPA && !why, "ppa squeezes a 1048 dsi panel with a PPA");
+    CHECK(pixel_fix_resolve("", &dsi, &why) == PIXEL_FIX_STRETCH && !why, "auto does not pick ppa");
+    dsi.ppa_copy = false;
+    CHECK(pixel_fix_resolve("ppa", &dsi, &why) == PIXEL_FIX_OFF && why && !strcmp(why, "ppa"), "ppa without a PPA copy: ppa");
+    dsi.ppa_copy = true;
+    dsi.bus = "rgb";
+    CHECK(pixel_fix_resolve("ppa", &dsi, &why) == PIXEL_FIX_OFF && why && !strcmp(why, "ppa"), "ppa on an rgb panel: ppa");
 }
 
 static void modes_refused(void)
@@ -187,7 +202,7 @@ static void modes_refused(void)
     CHECK(pixel_fix_resolve("stretch", &direct, &why) == PIXEL_FIX_OFF && why && !strcmp(why, "buffers"),
           "whole-frame buffers are left alone: buffers");
     CHECK(pixel_fix_word_valid("") && pixel_fix_word_valid("auto") && pixel_fix_word_valid("off") &&
-              pixel_fix_word_valid("stretch") && !pixel_fix_word_valid("ppa") && !pixel_fix_word_valid("Stretch") &&
+              pixel_fix_word_valid("stretch") && pixel_fix_word_valid("ppa") && !pixel_fix_word_valid("Stretch") &&
               !pixel_fix_word_valid("draw"),
           "the words the line takes");
     CHECK(row_stretch_logical_rows(600, 1048) == 573 && row_stretch_logical_rows(600, 1000) == 600 &&
@@ -213,6 +228,7 @@ int main(void)
     disc();
     modes_resolved();
     modes_refused();
+    ppa_resolved();
     printf("%s\n", failures ? "FAILED" : "PASS test_row_stretch");
     return failures != 0;
 }

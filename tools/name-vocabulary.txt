@@ -65,6 +65,7 @@ os  # operating system
 io  # input and output
 ui  # user interface
 cli  # command line interface
+ppa  # the ESP32-P4 Pixel-Processing Accelerator, ESP-IDF driver name
 qr  # QR code, trademark-derived but the only name
 esp  # Espressif, the vendor and the ESP-IDF prefix
 idf  # ESP-IDF
@@ -249,5 +250,6 @@ fd  # POSIX file descriptor
 dx  # delta x, standard mathematical notation
 dy  # delta y, standard mathematical notation
 fs  # Node.js `fs` module and file system
+ppa  # the ESP32-P4 Pixel-Processing Accelerator, ESP-IDF driver name
 qr  # Quick Response code, ISO/IEC 18004
 svg  # W3C image format
