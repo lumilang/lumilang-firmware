@@ -76,7 +76,21 @@ void board_io_pixels_turned(uint16_t *source, uint16_t *target, int width, int h
     }
 }
 
-const char *board_io_rotation_path(const char *bus, const char *choice, const char **reason)
+static const char *auto_path(const char *bus, bool ppa_copies, const char **reason)
+{
+    if (!strcmp(bus, "rgb")) {
+        *reason = "auto: rgb has no command channel";
+        return "cpu";
+    }
+    if (!strcmp(bus, "dsi")) {
+        *reason = ppa_copies ? "auto: the PPA turns the copy" : "auto: a dsi controller may ignore MADCTL";
+        return ppa_copies ? "ppa" : "cpu";
+    }
+    *reason = "auto: the controller takes MADCTL";
+    return "controller";
+}
+
+const char *board_io_rotation_path(const char *bus, const char *choice, bool ppa_copies, const char **reason)
 {
     bool epd = !strcmp(bus, "epd");
     if (choice && !strcmp(choice, "controller")) {
@@ -87,47 +101,49 @@ const char *board_io_rotation_path(const char *bus, const char *choice, const ch
         *reason = "rotby=cpu";
         return "cpu";
     }
+    if (choice && !strcmp(choice, "ppa") && !epd) {
+        *reason = ppa_copies ? "rotby=ppa" : "rotby=ppa, but nothing here copies by PPA";
+        return ppa_copies ? "ppa" : "cpu";
+    }
     if (epd) {
         *reason = "e-paper: whole frames, no flush to turn";
         return "controller";
     }
-    if (!strcmp(bus, "rgb")) {
-        *reason = "auto: rgb has no command channel";
-        return "cpu";
-    }
-    if (!strcmp(bus, "dsi")) {
-        *reason = "auto: a dsi controller may ignore MADCTL";
-        return "cpu";
-    }
-    *reason = "auto: the controller takes MADCTL";
-    return "controller";
+    return auto_path(bus, ppa_copies, reason);
 }
 
-const char *board_io_rotation_route(const char *bus, const char *choice, bool controller_turns, bool flush_turns,
-                                    const char **reason)
+const char *board_io_rotation_route(const char *bus, const char *choice, board_io_turners_t turners, const char **reason)
 {
-    const char *path = board_io_rotation_path(bus, choice, reason);
-    if (!strcmp(path, "controller") && !controller_turns) {
+    const char *path = board_io_rotation_path(bus, choice, turners.ppa, reason);
+    if (!strcmp(path, "controller") && !turners.controller) {
         path = "cpu";
         *reason = "this backend has no controller to ask";
     }
-    if (!strcmp(path, "cpu") && !flush_turns) {
+    if (!strcmp(path, "cpu") && !turners.flush) {
         *reason = "this backend can neither ask a controller nor turn its flush";
         return NULL;
     }
     return path;
 }
 
-void board_io_rotation_modes(const char *bus, bool controller_turns, bool flush_turns, char *out, size_t size)
+const char *board_io_rotation_why(const char *bus, const char *choice, const char *path)
+{
+    if (!choice || !strcmp(choice, path) || !strcmp(choice, "auto") || !choice[0]) {
+        return NULL;
+    }
+    return !strcmp(choice, "ppa") && !strcmp(bus, "dsi") ? "ppa" : !strcmp(choice, "controller") ? "controller" : "bus";
+}
+
+void board_io_rotation_modes(const char *bus, board_io_turners_t turners, char *out, size_t size)
 {
     const char *reason;
     out[0] = '\0';
-    if (!board_io_rotation_route(bus, "auto", controller_turns, flush_turns, &reason)) {
+    if (!board_io_rotation_route(bus, "auto", turners, &reason)) {
         return;
     }
     snprintf(out, size, "auto");
-    for (const char *const *mode = (const char *const[]) {"controller", "cpu", NULL}; *mode; mode++) {
-        const char *path = board_io_rotation_route(bus, *mode, controller_turns, flush_turns, &reason);
+    for (const char *const *mode = (const char *const[]) {"controller", "cpu", "ppa", NULL}; *mode; mode++) {
+        const char *path = board_io_rotation_route(bus, *mode, turners, &reason);
         if (path && !strcmp(path, *mode)) {   /* a choice that falls to the other path is not a mode of its own */
             snprintf(out + strlen(out), size - strlen(out), ",%s", *mode);
         }

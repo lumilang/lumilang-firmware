@@ -1959,6 +1959,7 @@ static void start_rotation(const panel_config_t *config, int span)
         .flush_turns = !s_is_epd,
 #if SOC_MIPI_DSI_SUPPORTED
         .copy_turn = config->bus == PANEL_BUS_DSI ? board_io_dsi_copy_turn : NULL,   /* @req HW-93 */
+        .copy_by_ppa = s_copy_by_ppa,
 #endif
         .buffer_bytes = (size_t) span * (size_t) draw_buffer_lines(config, span) * DRAW_BYTES_PER_PIXEL,
         .controller_turn = controller_turn,

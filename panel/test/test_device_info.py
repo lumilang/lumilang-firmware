@@ -14,7 +14,7 @@ import tempfile
 from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
-MAX = 1040   # device_info.h's DEVICE_INFO_MAX and mqtt-link's MQTT_LINK_DEVICE_MAX
+MAX = 1072   # device_info.h's DEVICE_INFO_MAX and mqtt-link's MQTT_LINK_DEVICE_MAX
 fails = []
 
 
@@ -68,9 +68,9 @@ EXPECT = [
     ("c3", {"mem": {"psram_kb": 0, "psram": "none", "pool_kb": 32}, "chip": {"cores": 1},
             "touch": {"kind": "capacitive", "points": 1}, "loader": "board-probe", "loader_version": "v6.1-probe"}, [],
      "C3: no PSRAM, a 32 KB pool, one core, CST816S, the probe in its loader slot"),
-    ("dsi", {"display": {"bus": "dsi", "pclk": 52000000, "rotation": 180, "rotate_by": "cpu",
-                       "rotate_set": "auto", "rotate_modes": "auto,controller,cpu"}, "cfg": "fallback"}, [],
-     "dsi: its DPI clock, on the fallback, turned 180 on the CPU by auto, with the modes it offers (HW-70)"),
+    ("dsi", {"display": {"bus": "dsi", "pclk": 52000000, "rotation": 180, "rotate_by": "ppa",
+                       "rotate_set": "auto", "rotate_modes": "auto,controller,cpu,ppa"}, "cfg": "fallback"}, ["display.rotate_why"],
+     "dsi: its DPI clock, on the fallback, turned 180 by the PPA under auto, with the modes it offers (HW-70)"),
     ("dsi", {"display": {"dpi": 169, "pxa": 1048, "pxby": "stretch"}}, ["display.pxby_why"],
      "dsi: a pixel wider than tall says its aspect and that rows are stretched (HW-95)"),
     ("bench", {"cfg": "bench", "display": {"buf": "direct"}}, ["board", "display.rotation", "display.rotate_set", "display.rotate_modes"],
@@ -109,6 +109,8 @@ def bounds(lines, got):
           and hostile["touch"]["ctrl"] == "GT9.11" and "kind" not in hostile["touch"],
           "stored strings: quote, backslash, control and high bytes become '.'")
     check("\\" not in lines["hostile"], "and nothing needed escaping")
+    check(json.loads(lines["widest"])["display"].get("rotate_why") == "controller",
+          "a choice that ran as another path says why (HW-70)")
     check(len(lines["widest"]) < MAX, f"widest object {len(lines['widest'])} B fits {MAX}")
     check(not set().union(*(keys(o) for o in got.values())) & {"mac", "ssid", "pass", "ip"},
           "no mac, ssid, pass or ip key in any object")

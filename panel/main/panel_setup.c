@@ -323,7 +323,7 @@ static const setup_field_t FIELDS[] = {
     FLD("mirror_x", F_BOOL, mirror_x, 1), FLD("mirror_y", F_BOOL, mirror_y, 1),
     FLD("bgr", F_BOOL, bgr, 1), FLD("swap_bytes", F_BOOL, swap_bytes, 1),
     FLD("invert", F_BOOL, invert, 1),
-    /* @req HW-70: degrees shown and mounted, who turns (auto, controller, cpu), a raw MADCTL byte at boot (-1 none) */
+    /* @req HW-70: degrees shown and mounted, who turns (auto, controller, cpu, ppa), a raw MADCTL byte at boot (-1 none) */
     FLD("rot", F_ROT, rotation, 1), FLD("rotm", F_ROT, rotation_mount, 1),
     FLD("rotby", F_PATH, rotate_by, sizeof(((panel_config_t *) 0)->rotate_by)), FLD("madctl", F_BYTE, madctl, 1),
     FLD("tsda", F_INT, touch_sda, 1), FLD("tscl", F_INT, touch_scl, 1), FLD("trst", F_INT, touch_rst, 1),   /* @req HW-32 */
@@ -417,7 +417,7 @@ static bool one_of(bool first, const char *v, const char *a, const char *b, cons
 static int rotation_set(const setup_field_t *field, const char *value, void *at)
 {
     if (field->kind == F_PATH) {
-        return (!strcmp(value, "auto") || !strcmp(value, "controller") || !strcmp(value, "cpu")) &&
+        return (!strcmp(value, "auto") || !strcmp(value, "controller") || !strcmp(value, "cpu") || !strcmp(value, "ppa")) &&
                strlcpy(at, value, field->n) < field->n;
     }
     int *number = at;
@@ -1328,7 +1328,7 @@ static void cmd_help(char *args)
          "and whether it has a stored configuration\"}");
     emit("{\"t\":\"help\",\"cmd\":\"setup <fields>     id=... replaces the "
          "configuration, without id= only the fields named change; restarts into it\"}");
-    emit("{\"t\":\"help\",\"cmd\":\"setup rot=0|90|180|270 rotm=... rotby=auto|controller|cpu "
+    emit("{\"t\":\"help\",\"cmd\":\"setup rot=0|90|180|270 rotm=... rotby=auto|controller|cpu|ppa "
          "madctl=-1..255  the rotation shown and mounted, who turns it, a raw MADCTL at boot\"}");   /* @req HW-70 */
     emit("{\"t\":\"help\",\"cmd\":\"setup pxa=750..1333 pxby=auto|off|stretch|ppa  the pixel's width over its height "
          "times 1000, and who corrects a tall pixel: stretch writes some rows twice, ppa squeezes columns on a P4\"}");   /* @req HW-95 */

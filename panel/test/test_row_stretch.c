@@ -521,6 +521,31 @@ static void chip_without_ppa(void)
 }
 #endif
 
+/* @req HW-70. What each rotation path keeps of the lines LVGL was asked to draw, at 0, 90, 180 and 270. */
+static void corrections_follow_the_path(void)
+{
+    static const struct {
+        const char *name;
+        bool cpu, ppa;
+        bool rows[4], columns[4];
+    } PATHS[] = {
+        {"controller", false, false, {true, false, true, false}, {true, false, true, false}},
+        {"cpu", true, false, {true, true, true, true}, {true, false, false, false}},
+        {"ppa", true, true, {true, true, true, true}, {true, true, true, true}},
+    };
+    for (size_t path = 0; path < sizeof PATHS / sizeof PATHS[0]; path++) {
+        for (int turn = 0; turn < 4; turn++) {
+            pixel_fix_frame_t frame = {.degrees = turn * 90, .glass_width = 1024, .glass_height = 600, .rows_drawn = 573,
+                                       .columns_drawn = 1073, .cpu_turn = PATHS[path].cpu, .copy_turn = PATHS[path].ppa};
+            pixel_fix_keep_corrections(&frame);
+            CHECK((frame.rows_drawn != 0) == PATHS[path].rows[turn] && (frame.columns_drawn != 0) == PATHS[path].columns[turn],
+                  "%s at %d keeps rows %d columns %d", PATHS[path].name, turn * 90, frame.rows_drawn, frame.columns_drawn);
+            CHECK(!PATHS[path].ppa || pixel_fix_lines_are_columns(&frame) == (turn % 2 == 1),
+                  "ppa at %d: a stretched line is a column exactly at quarter turns", turn * 90);
+        }
+    }
+}
+
 int main(void)
 {
     static const int SIZES[][2] = {{573, 600}, {446, 480}, {240, 250}, {100, 133}, {300, 400}, {1, 1}, {600, 600}, {5, 7}};
@@ -541,6 +566,7 @@ int main(void)
     modes_refused();
     four_turns_stretched();
     disc_at_every_turn();
+    corrections_follow_the_path();
 #if PIXEL_FIX_PPA_CHIP
     ppa_resolved();
     four_turns_squeezed();

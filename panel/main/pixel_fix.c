@@ -62,6 +62,16 @@ static bool quarter(const pixel_fix_frame_t *frame)
     return frame->degrees % 180 != 0;
 }
 
+void pixel_fix_keep_corrections(pixel_fix_frame_t *frame)
+{
+    if (quarter(frame) && !frame->cpu_turn) {
+        frame->rows_drawn = 0;
+    }
+    if (!frame->copy_turn && frame->degrees != 0 && !(frame->degrees == 180 && !frame->cpu_turn)) {
+        frame->columns_drawn = 0;
+    }
+}
+
 void pixel_fix_drawn_size(const pixel_fix_frame_t *frame, int *width, int *height)
 {
     int along_columns = frame->columns_drawn ? frame->columns_drawn : frame->glass_width;

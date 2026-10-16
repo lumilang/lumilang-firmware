@@ -72,7 +72,7 @@ static const device_info_t DSI = {
     .ctrl = "EK79007", .bus = "dsi", .w = 1024, .h = 600, .render = "rgb565", .wire = "rgb565", .bits = 16,
     .diag_mm = 178, .dpi = 169, .pixel_aspect = 1048, .shape = "rect", .buf = "partial", .buf_mem = "internal", .bufs = 1,
     .buf_lines = 48, .pclk_hz = 52000000, .tctrl = "GT911", .touch = true, .bl_pin = true,
-    .rotation = 180, .rotate_by = "cpu", .rotate_set = "auto", .rotate_modes = "auto,controller,cpu",
+    .rotation = 180, .rotate_by = "ppa", .rotate_set = "auto", .rotate_modes = "auto,controller,cpu,ppa",
     .pixel_by = "stretch",
 };
 
@@ -92,8 +92,8 @@ static const device_info_t WIDEST = {
     .mhz = 9999, .flash_kb = 99999999u, .psram_kb = 99999999u, .psram = "octal", .flash_emb = true,
     .psram_emb = true, .pool_kb = 99999, .ctrl = W31, .bus = "rgb", .w = 9999, .h = 9999,
     .render = "rgb565s", .wire = "rgb666", .bits = 99, .bgr = true, .swap_bytes = true, .invert = true,
-    .swap_xy = true, .mirror_x = true, .mirror_y = true, .rotation = 270, .rotate_by = "controller", .rotate_set = "controller",
-    .rotate_modes = "auto,controller,cpu", .pixel_by = "stretch", .pixel_why = "buffers",
+    .swap_xy = true, .mirror_x = true, .mirror_y = true, .rotation = 270, .rotate_by = "cpu", .rotate_set = "controller",
+    .rotate_why = "controller", .rotate_modes = "auto,controller,cpu,ppa", .pixel_by = "stretch", .pixel_why = "buffers",
     .w_mm = 9999, .h_mm = 9999, .diag_mm = 9999, .dpi = 9999, .pixel_aspect = 9999, .inset = 9999, .shape = "round", .epd = true, .epd_partials = 999, .buf = "partial",
     .buf_mem = "internal", .bufs = 99, .buf_lines = 9999, .pclk_hz = 999999999, .rgb_bb = 99,
     .rgb_rst = true, .tctrl = "CST816" W31, .touch = true, .bl_pin = true, .bl_dim = true,

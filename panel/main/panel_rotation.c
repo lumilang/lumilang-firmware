@@ -15,8 +15,9 @@ static panel_rotation_port_t s_port;
 static bool s_started;
 static board_io_orientation_t s_now;
 static pixel_fix_frame_t s_frame;       /* @req HW-95. the glass as LVGL's drawing meets it at the turn now */
-static char s_rotate_by[12];            /* the choice as stored: "", auto, controller or cpu */
-static bool s_by_cpu;
+static char s_rotate_by[12];            /* the choice as stored: "", auto, controller, cpu or ppa */
+static bool s_by_cpu;                   /* the flush moves each area: path cpu or ppa */
+static bool s_by_ppa;
 static board_io_flip_t s_controller;    /* what the controller was last asked for; nothing at boot */
 static uint16_t *s_scratch;             /* 90/270 on the CPU, one draw buffer, made at the first quarter turn */
 static int s_refusals;
@@ -28,13 +29,19 @@ static bool flip_equal(board_io_flip_t one, board_io_flip_t other)
 
 static bool choice_valid(const char *choice)
 {
-    return !choice[0] || !strcmp(choice, "auto") || !strcmp(choice, "controller") || !strcmp(choice, "cpu");
+    return !choice[0] || !strcmp(choice, "auto") || !strcmp(choice, "controller") || !strcmp(choice, "cpu") ||
+           !strcmp(choice, "ppa");
+}
+
+static board_io_turners_t turners(void)
+{
+    return (board_io_turners_t) {s_port.controller_turn != NULL, s_port.flush_turns, s_port.copy_by_ppa};
 }
 
 /* The path for `choice` on this backend; NULL, *reason why, where it has none. */
 static const char *path_for(const char *choice, const char **reason)
 {
-    return board_io_rotation_route(s_port.bus, choice, s_port.controller_turn != NULL, s_port.flush_turns, reason);
+    return board_io_rotation_route(s_port.bus, choice, turners(), reason);
 }
 
 static void log_line(void)
@@ -47,7 +54,7 @@ static void log_line(void)
 /* The copy a CPU turn lands in, made once; false, said, where there is no room for it. */
 static bool scratch_ready(int degrees, bool by_cpu)
 {
-    if (!by_cpu || s_port.copy_turn || s_scratch || !(degrees % 180 || (degrees && s_port.buffer_kept))) {
+    if (!by_cpu || s_scratch || !(degrees % 180 || (degrees && s_port.buffer_kept))) {
         return true;
     }
     s_scratch = heap_caps_malloc_prefer(s_port.buffer_bytes, 2, MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT, MALLOC_CAP_8BIT);
@@ -75,15 +82,14 @@ static esp_err_t controller_asked(board_io_flip_t controller, bool by_cpu, int d
     return ESP_OK;
 }
 
-/* The frame at `degrees`: a quarter turn corrects only where the flush turns the pixels, which is how it knows which of
- * LVGL's lines lie along the glass's rows. */
-static pixel_fix_frame_t frame_at(int degrees, bool by_cpu)
+/* The frame at `degrees` by the path that turns it. */
+static pixel_fix_frame_t frame_at(int degrees, bool by_cpu, bool by_ppa)
 {
-    bool corrected = degrees % 180 == 0 || by_cpu;
-    return (pixel_fix_frame_t) {.degrees = degrees, .glass_width = s_port.width, .glass_height = s_port.height,
-                                .rows_drawn = corrected ? s_port.stretch_rows : 0,
-                                .columns_drawn = corrected ? s_port.squeeze_columns : 0,
-                                .cpu_turn = by_cpu, .copy_turn = s_port.copy_turn != NULL};
+    pixel_fix_frame_t frame = {.degrees = degrees, .glass_width = s_port.width, .glass_height = s_port.height,
+                               .rows_drawn = s_port.stretch_rows, .columns_drawn = s_port.squeeze_columns,
+                               .cpu_turn = by_cpu, .copy_turn = by_ppa};
+    pixel_fix_keep_corrections(&frame);
+    return frame;
 }
 
 /* LVGL's resolution for `frame`; true when it moved. */
@@ -114,14 +120,14 @@ static esp_err_t turn(int degrees, const char *choice)
         ESP_LOGE(TAG, "rotation %d refused: %s", degrees, reason);
         return ESP_ERR_NOT_SUPPORTED;
     }
-    bool by_cpu = !strcmp(path, "cpu");
-    if (!scratch_ready(degrees, by_cpu)) {
+    bool by_ppa = !strcmp(path, "ppa"), by_cpu = by_ppa || !strcmp(path, "cpu");
+    if (!scratch_ready(degrees, by_cpu && !by_ppa)) {
         return ESP_ERR_NO_MEM;
     }
     board_io_flip_t controller = by_cpu ? s_port.wiring : board_io_flip_turned(s_port.wiring, -degrees);
     esp_err_t result = controller_asked(controller, by_cpu, degrees);
     if (result == ESP_OK && s_port.copy_turn) {
-        result = s_port.copy_turn(by_cpu ? degrees : 0);   /* @req HW-93 */
+        result = s_port.copy_turn(by_ppa ? degrees : 0);   /* @req HW-93 */
     }
     if (result != ESP_OK) {
         return result;
@@ -130,11 +136,12 @@ static esp_err_t turn(int degrees, const char *choice)
     if (s_port.touch_turn && s_port.touch_turn(touch) != ESP_OK) {
         ESP_LOGW(TAG, "touch did not take its turn: taps may land elsewhere");
     }
-    pixel_fix_frame_t frame = frame_at(degrees, by_cpu);
+    pixel_fix_frame_t frame = frame_at(degrees, by_cpu, by_ppa);
     bool resized = resolution_set(&frame);
     uncorrected_said(&frame, degrees);
     s_frame = frame;
     s_by_cpu = by_cpu;
+    s_by_ppa = by_ppa;
     s_now.degrees = degrees;
     s_now.path = path;
     s_now.reason = reason;
@@ -177,7 +184,7 @@ uint8_t *panel_rotation_flush(const lv_area_t *area, uint8_t *pixels, lv_area_t 
     board_io_area_t turned = board_io_area_turned((board_io_area_t) {area->x1, area->y1, area->x2, area->y2},
                                                   s_now.degrees, s_port.width, s_port.height);
     *landed = (lv_area_t) {.x1 = turned.x1, .y1 = turned.y1, .x2 = turned.x2, .y2 = turned.y2};
-    if (s_port.copy_turn) {   /* @req HW-93 */
+    if (s_by_ppa) {   /* @req HW-93 */
         return pixels;
     }
     bool in_place = s_now.degrees == 180 && !s_port.buffer_kept;
@@ -249,8 +256,13 @@ void panel_orient_modes(char *out, size_t size)
 {
     out[0] = '\0';
     if (s_started) {
-        board_io_rotation_modes(s_port.bus, s_port.controller_turn != NULL, s_port.flush_turns, out, size);
+        board_io_rotation_modes(s_port.bus, turners(), out, size);
     }
+}
+
+const char *panel_orient_why(void)
+{
+    return s_started ? board_io_rotation_why(s_port.bus, s_rotate_by, s_now.path) : NULL;
 }
 
 bool panel_orient_state(board_io_orientation_t *out)
@@ -268,7 +280,7 @@ esp_err_t panel_orient_apply(int degrees, const char *rotate_by)
     rotate_by = rotate_by ? rotate_by : s_rotate_by;
     if (!board_io_rotation_valid(degrees) || !choice_valid(rotate_by)) {
         s_refusals++;
-        ESP_LOGW(TAG, "rotation %d by '%.12s' refused: 0, 90, 180 or 270 by auto, controller or cpu (%d refused)",
+        ESP_LOGW(TAG, "rotation %d by '%.12s' refused: 0, 90, 180 or 270 by auto, controller, cpu or ppa (%d refused)",
                  degrees, rotate_by, s_refusals);
         return ESP_ERR_INVALID_ARG;
     }

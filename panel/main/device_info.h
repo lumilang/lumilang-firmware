@@ -14,7 +14,7 @@
 /* Room for the longest object a real board can send: every string at its
  * 31-byte cut, every flag and section present (test_device_info.c).
  * A typical one is ~510; the transport's buffer matches it. */
-#define DEVICE_INFO_MAX 1040
+#define DEVICE_INFO_MAX 1072
 
 typedef struct {
     const char *board;      /* stored board id; NULL or "" when on the fallback */
@@ -34,9 +34,10 @@ typedef struct {
     int bits;               /* colour depth on the glass */
     bool bgr, swap_bytes, invert, swap_xy, mirror_x, mirror_y;   /* swap/mirror: the wiring */
     int rotation;           /* @req HW-70: degrees shown */
-    const char *rotate_by;  /* controller, cpu, none; NULL: not up */
-    const char *rotate_set; /* the choice as stored: auto, controller, cpu */
-    char rotate_modes[28];  /* the choices offered, "auto,controller,cpu" at most */
+    const char *rotate_by;  /* controller, cpu, ppa, none; NULL: not up */
+    const char *rotate_set; /* the choice as stored: auto, controller, cpu, ppa */
+    const char *rotate_why; /* bus, ppa, controller: why it is not what the choice asked, NULL if it is */
+    char rotate_modes[28];  /* the choices offered, "auto,controller,cpu,ppa" at most */
     int diag_mm, w_mm, h_mm, dpi, inset;
     int pixel_aspect;       /* @req HW-95: `pxa` as stored, 0 when none (said as 1000) */
     const char *pixel_by, *pixel_why;   /* @req HW-95: off|stretch|ppa as it runs; why it is not what the line asked, NULL if it is */

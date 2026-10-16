@@ -21,7 +21,8 @@ typedef struct {
     int squeeze_columns;                /* @req HW-95: the lines LVGL draws along the glass's columns when the PPA squeezes them; 0: none */
     int stretch_rows;                   /* @req HW-95: the lines LVGL draws along the glass's rows when the flush stretches them; 0: none */
     bool flush_turns;                   /* the flush goes through panel_rotation_flush() */
-    esp_err_t (*copy_turn)(int degrees);   /* @req HW-93. the backend's copy turns the pixels; flush only moves the area */
+    esp_err_t (*copy_turn)(int degrees);   /* @req HW-93. the backend's copy, told the turn it must make (0: none) */
+    bool copy_by_ppa;                   /* @req HW-70: that copy is the PPA's, so the `ppa` path turns there and the flush only moves the area */
     bool buffer_kept;                   /* LVGL keeps the draw buffer between frames (FULL): 180 copies too */
     size_t buffer_bytes;                /* one draw buffer: the size of the 90/270 scratch */
     esp_err_t (*controller_turn)(board_io_flip_t flip);   /* NULL: no command channel */

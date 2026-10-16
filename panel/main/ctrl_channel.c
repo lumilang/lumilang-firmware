@@ -1173,6 +1173,7 @@ bool ctrl_device(char *out, size_t n)
         d.rotation = orientation.degrees;
         d.rotate_by = orientation.path;
         d.rotate_set = panel_orient_choice();
+        d.rotate_why = panel_orient_why();
         panel_orient_modes(d.rotate_modes, sizeof d.rotate_modes);
     }
 
@@ -1721,7 +1722,7 @@ static void rotate_word(const char *word)
     }
 }
 
-/* @req HW-70. ROTATE [0|90|180|270] [auto|controller|cpu]; bare, the state. */
+/* @req HW-70. ROTATE [0|90|180|270] [auto|controller|cpu|ppa]; bare, the state. */
 static void rotate_verb(const char *arguments)
 {
     s_orient_change = false;

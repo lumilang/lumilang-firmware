@@ -108,6 +108,9 @@ static void rotation_fields(w_t *writer, const device_info_t *info)
     if (set(info->rotate_set)) {
         str(writer, "rotate_set", info->rotate_set);
     }
+    if (set(info->rotate_why)) {
+        str(writer, "rotate_why", info->rotate_why);
+    }
     if (info->rotate_modes[0]) {
         str(writer, "rotate_modes", info->rotate_modes);
     }

@@ -31,7 +31,7 @@ configuration back over the console:
           sig=18,48,45,-1,-1,46,-1 data=47,21,.. bgr=1 swap_xy=1 tsda=38 tscl=39
 
 `panel_setup.c` parses that, writes it whole, and restarts into it. `rot=`/`rotm=` (0, 90, 180, 270: shown,
-mounted), `rotby=` (auto, controller, cpu) and `madctl=` (-1, or a byte written to 0x36 at boot) are the
+mounted), `rotby=` (auto, controller, cpu, ppa) and `madctl=` (-1, or a byte written to 0x36 at boot) are the
 rotation (HW-70); `ROTATE` and `MADCTL` change it live over the control channel (`CONTROL.md`). `pwr=G:L,...`
 (1 to 4 GPIO:level pairs, HW-83) names power enables the panel drives and holds from display start, before display
 and touch; any other form, or a pin the line gives another role, is refused, and a stored one that does not parse

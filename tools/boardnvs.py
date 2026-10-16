@@ -64,8 +64,8 @@ def rows(b):
     out += [(k, "u8", 1 if v else 0) for k, v in flags.items()]
     out += [("rotm", "i32", mount), ("rot", "i32", mount)] + window_rows(p)
     if p.get("rotate_by"):   # @req HW-70: controller where a board's controller is known to turn, cpu where not
-        if p["rotate_by"] not in ("auto", "controller", "cpu"):
-            raise SystemExit(f"{b['id']}: panel.rotate_by must be auto, controller or cpu, got {p['rotate_by']!r}")
+        if p["rotate_by"] not in ("auto", "controller", "cpu", "ppa"):
+            raise SystemExit(f"{b['id']}: panel.rotate_by must be auto, controller, cpu or ppa, got {p['rotate_by']!r}")
         out += [("rotby", "string", p["rotate_by"])]
     width_millimetres, height_millimetres = boardgen.whole_millimetres(p)
     out += [("tsda", "i32", boardgen.pin(tpins.get("sda"))), ("tscl", "i32", boardgen.pin(tpins.get("scl"))),

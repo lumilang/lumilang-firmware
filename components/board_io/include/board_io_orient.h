@@ -17,7 +17,7 @@ typedef struct {
 
 typedef struct board_io_orientation {
     int degrees, mount;
-    const char *path, *reason;   /* board_io_rotation_path()'s */
+    const char *path, *reason;   /* board_io_rotation_route()'s */
     board_io_flip_t touch;
 } board_io_orientation_t;
 
@@ -34,17 +34,24 @@ board_io_area_t board_io_area_turned(board_io_area_t area, int degrees, int widt
  * 180 with `target` NULL reverses `source` in place. */
 void board_io_pixels_turned(uint16_t *source, uint16_t *target, int width, int height, int degrees);
 
-/* "controller" or "cpu" for a bus ("spi", "i80", "qspi", "rgb", "dsi", "epd") and a choice
- * ("auto", "controller", "cpu", or "" for auto); *reason says why, for the log line. */
-const char *board_io_rotation_path(const char *bus, const char *choice, const char **reason);
+/* What a backend can turn with: a command channel, its own flush, a PPA copy (@req HW-70). */
+typedef struct {
+    bool controller, flush, ppa;
+} board_io_turners_t;
+
+/* "controller", "cpu" or "ppa" for a bus ("spi", "i80", "qspi", "rgb", "dsi", "epd"), a choice ("auto", "controller",
+ * "cpu", "ppa", or "" for auto) and whether the PPA copies; *reason says why, for the log line. */
+const char *board_io_rotation_path(const char *bus, const char *choice, bool ppa_copies, const char **reason);
 
 /* board_io_rotation_path() as a backend can carry it: "controller" falls to "cpu" without a command channel, and
  * "cpu" is NULL, *reason saying why, where the flush cannot turn either. */
-const char *board_io_rotation_route(const char *bus, const char *choice, bool controller_turns, bool flush_turns,
-                                    const char **reason);
+const char *board_io_rotation_route(const char *bus, const char *choice, board_io_turners_t turners, const char **reason);
+
+/* "bus", "ppa" or "controller" where `path` is not what `choice` asked for, else NULL: up/device's rotate_why. */
+const char *board_io_rotation_why(const char *bus, const char *choice, const char *path);
 
 /* The choices that route to themselves, comma-joined with "auto" first, into `out`; empty where nothing turns. */
-void board_io_rotation_modes(const char *bus, bool controller_turns, bool flush_turns, char *out, size_t size);
+void board_io_rotation_modes(const char *bus, board_io_turners_t turners, char *out, size_t size);
 
 /* The one orientation line the panel logs at boot and at every change; snprintf's return. */
 int board_io_orientation_line(char *out, size_t size, const board_io_orientation_t *orientation);

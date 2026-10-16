@@ -147,6 +147,8 @@ def proof_on_esp32s3(no_build):
     try:
         check(panel.wait(r"@@READY", 180) is not None, "the esp32s3 image boots to @@READY")
         panel.drain(2)
+        panel.send("ROTATE ppa")   # @req HW-70: no PPA here, so the four turns below run on the CPU
+        panel.drain(2)
         for degrees in ROTATIONS:
             panel.send(f"ROTATE {degrees}")
             panel.drain(2)
@@ -184,6 +186,9 @@ def main():
         subprocess.run(["espsim", "build", "launcher", "--name", "pxs"], check=True, env=environment)
     run_espsim("restart")
     run_espsim("wait-boot", "--timeout", "90")
+    offset = espsim.log_size()
+    espsim.send("ROTATE ppa")   # @req HW-70: no PPA here, so it runs cpu and the four turns below are the CPU's
+    check(espsim.wait_for(r'@@ROTATE \{.*"by":"cpu".*\}', offset, 5) is not None, "rotby=ppa without a PPA runs cpu")
     for degrees in ROTATIONS:
         espsim.send(f"ROTATE {degrees}")
         time.sleep(2)

@@ -167,24 +167,30 @@ static void quarter_turns_stay_rotations(void)
 static void paths_and_the_line(void)
 {
     const char *reason = NULL;
-    CHECK(!strcmp(board_io_rotation_path("dsi", "auto", &reason), "cpu") && strstr(reason, "dsi"), "dsi: cpu");
-    CHECK(!strcmp(board_io_rotation_path("rgb", "", &reason), "cpu") && strstr(reason, "rgb"), "rgb: cpu");
-    CHECK(!strcmp(board_io_rotation_path("spi", "auto", &reason), "controller"), "spi: controller");
-    CHECK(!strcmp(board_io_rotation_path("dsi", "controller", &reason), "controller") &&
-              !strcmp(reason, "rotby=controller"), "a board may trust its dsi controller");
-    CHECK(!strcmp(board_io_rotation_path("spi", "cpu", &reason), "cpu"), "a board may turn on the cpu");
-    CHECK(!strcmp(board_io_rotation_path("epd", "cpu", &reason), "controller"), "an e-paper has no cpu path");
+    CHECK(!strcmp(board_io_rotation_path("dsi", "auto", false, &reason), "cpu") && strstr(reason, "dsi"), "dsi without a PPA: cpu");
+    CHECK(!strcmp(board_io_rotation_path("dsi", "auto", true, &reason), "ppa") && strstr(reason, "PPA"), "dsi with a PPA: ppa");
+    CHECK(!strcmp(board_io_rotation_path("rgb", "", false, &reason), "cpu") && strstr(reason, "rgb"), "rgb: cpu");
+    CHECK(!strcmp(board_io_rotation_path("spi", "auto", false, &reason), "controller"), "spi: controller");
+    CHECK(!strcmp(board_io_rotation_path("dsi", "controller", true, &reason), "controller") &&
+              !strcmp(reason, "rotby=controller"), "a board may trust its dsi controller beside a PPA");
+    CHECK(!strcmp(board_io_rotation_path("spi", "cpu", false, &reason), "cpu"), "a board may turn on the cpu");
+    CHECK(!strcmp(board_io_rotation_path("dsi", "cpu", true, &reason), "cpu"), "cpu stays the CPU beside a PPA");
+    CHECK(!strcmp(board_io_rotation_path("dsi", "ppa", true, &reason), "ppa") && !strcmp(reason, "rotby=ppa"), "ppa where it copies");
+    CHECK(!strcmp(board_io_rotation_path("dsi", "ppa", false, &reason), "cpu") && strstr(reason, "PPA"), "ppa without a PPA copy: cpu");
+    CHECK(!strcmp(board_io_rotation_path("rgb", "ppa", false, &reason), "cpu"), "ppa on another bus: cpu");
+    CHECK(!strcmp(board_io_rotation_path("epd", "cpu", false, &reason), "controller") &&
+              !strcmp(board_io_rotation_path("epd", "ppa", true, &reason), "controller"), "an e-paper has no cpu or ppa path");
     CHECK(board_io_rotation_valid(270) && !board_io_rotation_valid(45) && !board_io_rotation_valid(360) &&
               !board_io_rotation_valid(-90), "only the four rotations");
 
     board_io_orientation_t orientation = {.degrees = 180, .mount = 180, .touch = {false, false, false}};
-    orientation.path = board_io_rotation_path("dsi", "auto", &orientation.reason);
+    orientation.path = board_io_rotation_path("dsi", "auto", false, &orientation.reason);
     char line[160];
     board_io_orientation_line(line, sizeof line, &orientation);
     CHECK(!strcmp(line, "orientation: 180 degrees by cpu (auto: a dsi controller may ignore MADCTL), mounted 180, "
                         "touch as reported"), "the line: %s", line);
     orientation = (board_io_orientation_t) {.degrees = 90, .mount = 0, .touch = {true, false, true}};
-    orientation.path = board_io_rotation_path("spi", "auto", &orientation.reason);
+    orientation.path = board_io_rotation_path("spi", "auto", false, &orientation.reason);
     board_io_orientation_line(line, sizeof line, &orientation);
     CHECK(!strcmp(line, "orientation: 90 degrees by controller (auto: the controller takes MADCTL), mounted 0, "
                         "touch swapped, mirrored y"), "the line: %s", line);
@@ -194,22 +200,38 @@ static void modes_are_the_paths_a_backend_takes_as_themselves(void)
 {
     static const struct {
         const char *bus;
-        bool controller, flush;
+        board_io_turners_t turners;
         const char *want;
     } CASES[] = {
-        {"spi", true, true, "auto,controller,cpu"}, {"dsi", true, true, "auto,controller,cpu"},
-        {"rgb", false, true, "auto,cpu"},           {"epd", true, false, "auto,controller"},
-        {"epd", true, true, "auto,controller"},     {"spi", true, false, "auto,controller"},
-        {"rgb", false, false, ""},                  {"spi", false, false, ""},
+        {"spi", {true, true, false}, "auto,controller,cpu"}, {"dsi", {true, true, false}, "auto,controller,cpu"},
+        {"dsi", {true, true, true}, "auto,controller,cpu,ppa"}, {"rgb", {false, true, false}, "auto,cpu"},
+        {"epd", {true, false, false}, "auto,controller"},    {"epd", {true, true, false}, "auto,controller"},
+        {"spi", {true, false, false}, "auto,controller"},    {"rgb", {false, false, false}, ""},
+        {"spi", {false, false, false}, ""},
     };
     for (size_t index = 0; index < sizeof CASES / sizeof CASES[0]; index++) {
         char modes[32];
-        board_io_rotation_modes(CASES[index].bus, CASES[index].controller, CASES[index].flush, modes, sizeof modes);
-        CHECK(!strcmp(modes, CASES[index].want), "%s controller=%d flush=%d offers '%s', not '%s'", CASES[index].bus,
-              CASES[index].controller, CASES[index].flush, modes, CASES[index].want);
+        board_io_rotation_modes(CASES[index].bus, CASES[index].turners, modes, sizeof modes);
+        CHECK(!strcmp(modes, CASES[index].want), "%s offers '%s', not '%s'", CASES[index].bus, modes, CASES[index].want);
     }
     const char *reason;
-    CHECK(!board_io_rotation_route("rgb", "auto", false, false, &reason), "no way to turn: no path");
+    CHECK(!board_io_rotation_route("rgb", "auto", (board_io_turners_t) {false, false, false}, &reason), "no way to turn: no path");
+}
+
+/* A choice that runs as another path says why: the bus has no PPA copy, the PPA did not register, or no command channel. */
+static void a_choice_that_fell_back_says_why(void)
+{
+    const board_io_turners_t none = {true, true, false};
+    const char *reason, *path = board_io_rotation_route("rgb", "ppa", none, &reason);
+    CHECK(!strcmp(path, "cpu") && !strcmp(board_io_rotation_why("rgb", "ppa", path), "bus"), "ppa on rgb: cpu, bus");
+    path = board_io_rotation_route("dsi", "ppa", none, &reason);
+    CHECK(!strcmp(path, "cpu") && !strcmp(board_io_rotation_why("dsi", "ppa", path), "ppa"), "ppa on dsi without a client: cpu, ppa");
+    path = board_io_rotation_route("dsi", "ppa", (board_io_turners_t) {true, true, true}, &reason);
+    CHECK(!strcmp(path, "ppa") && !board_io_rotation_why("dsi", "ppa", path), "ppa honoured says nothing");
+    path = board_io_rotation_route("rgb", "controller", (board_io_turners_t) {false, true, false}, &reason);
+    CHECK(!strcmp(path, "cpu") && !strcmp(board_io_rotation_why("rgb", "controller", path), "controller"), "controller with no channel");
+    CHECK(!board_io_rotation_why("dsi", "auto", "ppa") && !board_io_rotation_why("dsi", "", "cpu") && !board_io_rotation_why("dsi", NULL, "cpu"),
+          "auto and none are never a fall back");
 }
 
 int main(void)
@@ -220,6 +242,7 @@ int main(void)
     quarter_turns_stay_rotations();
     paths_and_the_line();
     modes_are_the_paths_a_backend_takes_as_themselves();
+    a_choice_that_fell_back_says_why();
     if (failures) {
         printf("%d failure(s)\n", failures);
         return 1;

@@ -53,6 +53,10 @@ typedef struct {
     bool copy_turn;                /* ... and the backend's copy does it, not the CPU */
 } pixel_fix_frame_t;
 
+/* Drops the lines `frame` asks for where its turn's path cannot make them: rows are stretched at a quarter turn only
+ * where the flush turns the pixels, and the PPA's strips only where the PPA turns them or nothing does. */
+void pixel_fix_keep_corrections(pixel_fix_frame_t *frame);
+
 /* The size LVGL draws: a quarter turn puts the glass's rows along the width. */
 void pixel_fix_drawn_size(const pixel_fix_frame_t *frame, int *width, int *height);
 
