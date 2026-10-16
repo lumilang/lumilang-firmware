@@ -27,12 +27,12 @@ module.exports = async function skipScenarios({check, scenario}) {
            'Never flash a board that is connected to mains.'].every(line => warning.includes(line)), 'and carries the three safety lines: ' + warning);
     check(P.$('fpChoice').innerHTML.includes('No board service is set up') && !P.$('fpChoice').innerHTML.includes('id="fpIdentify"'),
           'without the service there is no Start detection: no probe mode outside a session');
+    P.click('cardBack');
     pick(P, 'esp32-4848s040c');
     check(P.$('detectPanel').hidden === true && P.$('boardCard').hidden === false && P.$('installGo'),
           'choosing a board from the list closes it and opens the board card');
-    P.$('flow').dataset.view = 'side';
-    P.click('sideBack');
-    check(P.$('flow').dataset.view === 'list', 'on a phone, Back returns to the list');
+    P.click('cardBack');
+    check(P.$('cards').dataset.card === 'select', 'Back returns to the list');
   });
 
   await scenario('the probe warning is a plain sentence, with no legal wording', async function plain() {

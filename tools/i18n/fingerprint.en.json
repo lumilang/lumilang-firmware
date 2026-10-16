@@ -222,6 +222,8 @@
   "status.probing": "Testing your board",
   "detect.open": "Detect my board",
   "list.more": "More boards",
+  "cards.select": "Choose your board",
+  "cards.back": "‹ Back",
   "list.unsupported": "Show boards this software cannot drive yet",
   "list.empty": "No board matches “{query}”.",
   "status.step": "Working out the next step",

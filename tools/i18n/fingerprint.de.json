@@ -222,6 +222,8 @@
   "status.probing": "Dein Board wird getestet",
   "detect.open": "Mein Board erkennen",
   "list.more": "Weitere Boards",
+  "cards.select": "Board auswählen",
+  "cards.back": "‹ Zurück",
   "list.unsupported": "Boards anzeigen, die diese Software noch nicht ansteuern kann",
   "list.empty": "Kein Board passt zu „{query}“.",
   "status.step": "Der nächste Schritt wird ermittelt",

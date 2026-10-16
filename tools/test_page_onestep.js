@@ -110,7 +110,7 @@ module.exports = async function oneStepScenarios({check, scenario}) {
     const page = await detectPage({probe: {mode: 'boot-report', fp: BOARD}, lang: 'de-DE'});
     page.click('detectOpen');
     await page.clock.advance(60);
-    const panel = [page.$('detectHead').textContent, page.$('probeWarn').innerHTML, page.$('ssSummary').textContent, page.$('detectWrites').textContent].join(' ');
+    const panel = [page.$('cardHead').textContent, page.$('probeWarn').innerHTML, page.$('ssSummary').textContent, page.$('detectWrites').textContent].join(' ');
     check(panel.includes('Board erkennen') && panel.includes('Versorge das Board nur über USB') && panel.includes('Sag uns, was du') && panel.includes('schreibt die Erkennung die Probe'), 'German: ' + panel.slice(0, 200));
     check(!/Detect your board|can drive pins|Power the board|Disconnect any|Never flash|Tell us what|does not answer/.test(panel), 'no English fragment in it');
   });

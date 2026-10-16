@@ -388,12 +388,12 @@ scenario('opened with #identify, the page opens the detect panel, one click from
   const P = await loadSettled({probe: {mode: 'silent'}, env: {DF_SETUP_API: API}, service: fpSession.service(), hash: '#identify'});
   await P.ready;
   await P.clock.advance(60);
-  check(P.$('side').dataset.open === 'yes' && P.$('detectPanel').hidden === false && P.$('fpChoice').innerHTML.includes('id="fpIdentify"') && P.port.open_ !== true,
+  check(P.$('cards').dataset.card === 'detect' && P.$('detectPanel').hidden === false && P.$('fpChoice').innerHTML.includes('id="fpIdentify"') && P.port.open_ !== true,
         'the panel is open, and no port is asked for before the person presses Start detection: ' + P.$('fpChoice').innerHTML.slice(0, 160));
   const Q = await loadSettled({probe: {mode: 'silent'}, env: {DF_SETUP_API: API}, service: fpSession.service({unhealthy: true}), hash: '#identify'});
   await Q.ready;
   await Q.clock.advance(60);
-  check(Q.$('side').dataset.open === 'yes' && Q.$('fpChoice').innerHTML.includes('cannot be reached'), 'with the service down it says so instead');
+  check(Q.$('cards').dataset.card === 'detect' && Q.$('fpChoice').innerHTML.includes('cannot be reached'), 'with the service down it says so instead');
 });
 
 scenario('what the person told the session first is the session the fingerprint joins as evidence, and the loop asks it for candidates (WEB-32)', async function join1() {
@@ -921,7 +921,7 @@ scenario('Another way: an import is sent as format, importer, scrubbed board and
     check(P.$('fpImpOut').innerHTML.includes('Imported GC9A01 240×240'), 'the importer’s board is read: ' + P.$('fpImpOut').innerHTML.slice(0, 120));
     P.click('fpImpUse');
     await P.clock.advance(10);
-    check(P.$('boardCard').hidden === false && P.$('installRow').hidden === false && /Imported configuration/.test(P.$('boardPick').innerHTML),
+    check(P.$('boardCard').hidden === false && P.$('installRow').hidden === false && /Imported configuration/.test(P.$('cardHead').innerHTML),
           'and opens a card of its own, with Install');
   }, {page: {modules: {BoardImport: spy}}});
   check(seen && seen.chip === 'ESP32-S3' && seen.uartConsole === true, 'the device’s own chip and console go to the importer: ' + JSON.stringify(seen));
@@ -1217,7 +1217,7 @@ scenario('not_recognised with no candidate says so, offers the list, describe an
         'no board named and no install');
   check(inBox(page, 'fpPicker') && inBox(page, 'fpDescribe') && inBox(page, 'fpReportNote') && !inBox(page, 'fpRun') && !inBox(page, 'fpImpGo'), 'exactly the three actions: ' + box);
   page.click('fpPicker');
-  check(page.$('flow').dataset.view === 'list', 'choosing opens the list');
+  check(page.$('cards').dataset.card === 'select', 'choosing opens the list');
   page.click('fpDescribe');
   await page.clock.advance(50);
   check(page.$('ssDetails').open === true && page.$('ssEvidence').innerHTML.includes('ssGuess'), 'describing opens the form for what the person knows');

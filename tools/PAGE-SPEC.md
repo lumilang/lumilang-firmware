@@ -1,6 +1,6 @@
 # Flashing and detect page: specification
 
-Scope: `tools/mksite.py` (page `index.html`, copy `install/detect.html`, owner page `install.html`), `tools/fpflow.js`, `fpqueue.js`, `nvsimage.js`, `tools/i18n/*`. Tests: `tools/pageharness.js`, `tools/test_page*.js`, `tools/simulated_owner.js`. The `--debug` console is not specified here; its inspector is WEB-56 (`tools/inspector.js`; `node tools/inspector_layout.js` checks 400 and 1280 px in a lab browser). Marks: **O** observed in code or test, **D** decision, **I** inferred. `PENDING` = in flight, not on main.
+Scope: `tools/mksite.py` (page `index.html`, copy `install/detect.html`, owner page `install.html`), `tools/fpflow.js`, `fpqueue.js`, `nvsimage.js`, `tools/i18n/*`. Tests: `tools/pageharness.js`, `tools/test_page*.js`, `tools/simulated_owner.js`. The `--debug` console is not specified here; its inspector is WEB-56 (`tools/inspector.js`; `node tools/inspector_layout.js` checks 400 and 1280 px in a lab browser). `node tools/test_page_cards.js --browser` checks the card geometry the same way. Marks: **O** observed in code or test, **D** decision, **I** inferred. `PENDING` = in flight, not on main.
 
 | Topic | Where |
 |---|---|
@@ -18,7 +18,7 @@ Scope: `tools/mksite.py` (page `index.html`, copy `install/detect.html`, owner p
 | Owner page `install.html` | §12 |
 | Conformance | §13 |
 | UNSPECIFIED / PENDING | §14 |
-| Cards (PENDING, WEB-58..60) | §16 |
+| Cards (WEB-58..60; shell built, steps PENDING) | §16 |
 
 ## 1. Flows
 
@@ -130,7 +130,7 @@ D-134 consent per candidate; D-140 one consent per board, step-named buttons; D-
 
 ## 11. Accessibility, layout, language
 
-Status sentence and banner are live regions; tooltip opens on hover, focus, tap, closes on Escape; a consent card focuses its primary button. Under 760 px the side panel replaces the list (Back link). `prefers-reduced-motion` stops bar and sweep animation. 400 px layout: UNTESTED. No language switch.
+Status sentence, banner and card name are live regions; tooltip opens on hover, focus, tap, closes on Escape; a consent card focuses its primary button. One card fills the screen at every width (§16). `prefers-reduced-motion` stops bar, sweep and card fade. No language switch.
 
 ## 12. Owner page `install.html`
 
@@ -155,14 +155,16 @@ Uses esp-web-tools 10.4.0; reads `#t=` link (v1, exp, mqtt); steps install, iden
 | update guard | test_page_update.js |
 | identify, consent, proof | test_page_fp.js |
 | owner ground truth | simulated_owner.js |
-| 400 px, i18n key parity, aria | UNTESTED |
+| card stack, focus, live region | test_page_cards.js |
+| card geometry at 400 and 1280 px, reduced motion | `node tools/test_page_cards.js --browser` (lab) |
+| i18n key parity, aria | UNTESTED |
 
 ## 14. UNSPECIFIED and PENDING
 
 1. MISMATCH: some banners are still hard-coded English; only `fingerprint.*.json` keys translate (the handover, relink and "said" lines now do).
 2. MISMATCH: "detected" memory text exists but only picked boards are stored (mksite.py:3117); the erase box exists only with `--debug` (mksite.py:2758).
 3. UNSPECIFIED: board card has two equal buttons, and not-found and probe-silent cards have no primary action.
-4. UNSPECIFIED: expiry of remembered boards, manual language choice, 400 px acceptance.
+4. UNSPECIFIED: expiry of remembered boards, manual language choice.
 5. PENDING: req-session-page register PR (no page change).
 6. UNSPECIFIED: a board chosen from the list (WEB-24's probe-first install) runs `bars` and `corner` only and no touch test; only the identify loop runs the touch step (WEB-61), so a picked board reports no success (a missing verdict is unknown, never kept).
 7. UNVERIFIED on glass: the native-USB handover (no second reset) and the 6 s `hello`.
@@ -174,9 +176,9 @@ Page flows are replayed against recorded real sessions (DEC-150): `python3 tools
 Confidence (DEC-150): each backtested decision names the real data it was judged on and its size (records, units, models), what that supports and what it cannot, and one label: `backtested-real` (enough real data, held out), `backtested-thin` (real but few units or models) or `simulated-only` (no real record). Thin and simulated-only stay marked until more data exists, and the entry names the cheapest next measurement that would raise it.
 
 
-## 16. Cards (PENDING, WEB-58, WEB-59, WEB-60; DEC-157, DEC-152, DEC-158)
+## 16. Cards (WEB-58, WEB-59, WEB-60; DEC-157, DEC-152, DEC-158)
 
-Recommendation, not built yet. One step, one card; all are full-screen.
+One step, one card; all are full-screen. **Built (O):** the shell. `#cards` holds two cards: board selection (`select`, Detect my board in its primary slot) and the step card, named `board`, `detect` or `notice` (a notice with no step); every later step still draws inside the step card's body, and Back walks the card stack. **PENDING:** cards 2 to 10 as their own cards, and each step's buttons in the slots.
 
 | # | Card |
 |---|---|
@@ -207,4 +209,4 @@ Recommendation, not built yet. One step, one card; all are full-screen.
 
 **Phone and focus.** At 400 px a card is one column and the action area sits at the bottom. On a card change focus moves to the new card's first control, which is the primary button when there is one; Tab order is header, body, actions, link; the change is announced by the live region.
 
-**Outside cards.** Only the debug build's log inspector (WEB-56). Proof: `tools/test_page_cards.js` (PENDING) measures the action area's box before and after each step.
+**Outside cards.** Only the debug build's log inspector (WEB-56). Proof: `tools/test_page_cards.js` lists the card at each step and the focus; `--browser` measures header, body, action area and slots before and after each step and fails on a removed button.
