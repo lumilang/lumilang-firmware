@@ -58,8 +58,9 @@ somebody is standing by with the right one.
 ## What it does
 
 - **Wi-Fi that survives a reboot.** Credentials in NVS. With none stored it
-  brings up an access point and serves a one-page form; after that it connects
-  on its own and never asks again.
+  opens on its own screen, works offline, and brings up an access point and a
+  one-page form; the on-glass picker is in Settings. After that it connects on
+  its own and never asks again.
 - **A clock**, set over SNTP once there is a network.
 - **A lock screen**, which is what the panel shows when idle.
 - **Firmware updates over the air**, pulled from a static URL on GitHub Pages

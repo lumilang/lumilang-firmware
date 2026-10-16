@@ -27,6 +27,7 @@
 #include "lumilang_assets.h"
 #include "lumilang_theme.h"
 #include "images/icons_compiled.h"
+#include "boot_screen.h"
 #include "panel.h"
 #include "screen_confirm.h"
 #include "store_url.h"
@@ -146,7 +147,8 @@ static void on_emit_value(const char *verb, const char *from, double value)
 /* A field's text goes to the plugin and nowhere else: @@VERB says the verb, never the text. @req UI-106 */
 static void on_emit_text(const char *verb, const char *from, const char *text, bool secret)
 {
-    if (!verb || !strncmp(verb, "sys.", 4)) return;   /* a system verb takes no text from a document */
+    if (ui_wifi_text(verb, text)) return;   /* no @@VERB: the text is a secret */
+    if (!verb || !strncmp(verb, "sys.", 4)) return;   /* any other system verb takes no text from a document */
     say_verb(verb);
     plug_dispatch_text(verb, from, text, secret);
 }
@@ -544,55 +546,13 @@ static void lvgl_task(void *arg)
     LUMILANG_SCREEN_SET(safe_inset, panel_gesture_inset());
     apply_boot_prefs();
 
-    /* A board with no credentials comes up on the screen that fixes that.
-     * Reading NVS rather than waiting for the radio is what lets this be
-     * decided here, before panel_wifi_start() has been called - and it is the
-     * same question that decides whether the access point goes up, so the two
-     * routes cannot disagree about whether this board is provisioned.
-     * @req PROV-1 */
-    bool provisioned = panel_wifi_have_creds();
+    /* Stored credentials or not, the panel opens on its own screen: the picker is for Settings and the lock screen's Wi-Fi key. @req PROV-1 */
+    ESP_LOGI(TAG, "first screen: %s", boot_screen_choose(true, panel_wifi_have_creds()) == BOOT_CONNECT
+                                          ? "own screen, connecting" : "own screen, offline");
     lv_obj_t *before = lv_screen_active();
-    if (provisioned) {
-        ui_lock_show();
-    } else {
-        ui_wifi_show();
-    }
+    ui_lock_show();
     panel_display_backlight(true);
-
-    /* The set owns the screen once this board is a panel, and not before.
-     *
-     * A board with credentials is one, so plug_home() takes the glass on its
-     * way to the app's view. Drawing the lock screen first is still worth the
-     * render: plug_home() answers a set with no app by returning without
-     * rendering anything, and what is then left on the glass is the time, the
-     * network and the image rather than the empty view's "no app plugin". It
-     * is safe to leave for a reason it was not before - nothing here holds a
-     * pointer into it, and if it is replaced it is re-rendered from state.
-     *
-     * A board without credentials is not a panel yet, and that is what this
-     * file used to lose in the next line. plug_home() was called
-     * unconditionally, in the same breath as ui_wifi_show() and with no pump
-     * between them, and lumilang_load() deletes the screen it replaces - so
-     * the network picker was on the glass for zero frames and what a person
-     * actually saw was the set's home screen. That is the opposite of the
-     * paragraph above and of what PROV-1 asks for. The set is started either
-     * way, because plug_start_all() ran in app_main(); it simply does not get
-     * the screen until this board has somewhere to connect, or until the
-     * person says so - "Not now" on the picker goes to the lock screen, and
-     * back or home from here reach the set through panel_gesture.c exactly as
-     * they would from anywhere else.
-     *
-     * The second half of the condition is DEV-9's, and it is the one thing
-     * this change could have broken. lumilang_load() refuses a document that
-     * does not fit the pool (@req CAP-1) and leaves the screen that was up
-     * still up - which at this point in a boot is nothing at all. Comparing
-     * the active screen is how that is noticed here without keeping a second
-     * copy of the rule: a render that succeeded loaded a new screen, a render
-     * that was refused did not. So a picker that could not be drawn hands the
-     * glass to the set rather than leaving somebody looking at a lit blank. */
-    if (provisioned || lv_screen_active() == before) {
-        boot_open();
-    }
+    boot_open();
 
     /* And the last resort, which the bench above has had all along and this
      * path never did. Nothing so far is guaranteed to have drawn: a panel

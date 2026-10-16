@@ -1,51 +1,9 @@
 /* @req PROV-1
  * @req UI-10
  *
- * Joining a network without a second device.
- *
- * The access point and its one page work, and they are still there. But they
- * are a strange thing to ask of somebody standing in front of a panel with a
- * working touchscreen: leave the network you are on, join one named after
- * half a MAC address, type an IP address, and come back. Every part of that
- * is somewhere to get stuck, and none of it is needed on a board that can
- * already show a list and take a keypress.
- *
- * Two pages rather than one screen. A 320x240 panel cannot hold a list, a
- * text field and a keyboard at once, and the smallest board is the one most
- * likely to be set up by hand - so the layout is sized for that one and has
- * room to spare on a 7-inch. Pick a network, then type its password. An open
- * network skips the second page entirely: asking for a password that does not
- * exist is a dead end, and an empty field does not look like one.
- *
- * Nothing here talks to the radio directly. A scan blocks for seconds and this
- * runs on the LVGL task, so the scan is asked for and a timer collects it.
- *
- * ------------------------------------------------------------------------
- * Which half of this is a document, and why the other half is not.
- *
- * Page one - the list - is a LumiLang document. It is the page a board comes up
- * on when it has no credentials, so it was the page that used to sit in a
- * file static for the life of the board holding a slice of LVGL's pool; it is
- * also a list, which is exactly what `each` over a state array is for. The
- * networks are state, the row is a template, and a re-scan is a state update.
- *
- * Page two - the passphrase - is not, and cannot be. LumiLang v1 has eight node
- * types (SPEC.md section 2) and none of them is a text field or a keyboard,
- * so there is no document that says "type here". The two ways to pretend
- * otherwise are both worse than saying so: a keypad built out of forty
- * `button` nodes would be forty of the sixty widgets this pool holds - the
- * budget CAP-1 exists to defend, spent on the screen that least needs it -
- * and at 320 px wide each key would be 4.8 mm, well under TOUCH.md rule 1's
- * 7 mm floor, so uicheck would fail every one of them. A `textarea` and a
- * `keyboard` node type is a change to the format and belongs with the other
- * LumiLang gaps, not here.
- *
- * So page two stays LVGL - but not resident. It is built when it is opened,
- * it replaces and deletes the screen it came from, and the next render
- * deletes it. One screen alive at a time is a property of this file either
- * way; being a document is what makes a screen themeable and gradeable, and
- * page two is honestly neither yet. @req CAP-1
- */
+ * Joining a network without a second device, from the panel's own glass. Both pages are LumiLang
+ * documents, so a keys-only board walks them by focus (UI-100). A scan blocks for seconds, so a
+ * timer collects it off the LVGL task. */
 #include <stdint.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -56,7 +14,6 @@
 
 #include "esp_err.h"
 #include "lumilang.h"
-#include "lumilang_colors.h"
 #include "panel.h"
 
 static const char *TAG = "ui.wifi";
@@ -64,6 +21,8 @@ static const char *TAG = "ui.wifi";
 #define V_SCAN "sys.wifi.scan"
 #define V_SKIP "sys.wifi.skip"
 #define V_PICK "sys.wifi.pick."          /* + the index into s_aps */
+#define VERB_JOIN "sys.wifi.join"           /* the password field's submit; the text arrives apart from the verb */
+#define VERB_BACK "sys.wifi.back"
 
 /* Eight rows. `each`'s `max` is what the budget is counted against - the
  * template once per `max`, because that is what the pool sees - so this is a
@@ -269,117 +228,58 @@ static void first_scan(lv_timer_t *t)
     }
 }
 
-/* ---------------------------------------------------------------- page two
- *
- * LVGL, not a document, for the reason in this file's header: LumiLang v1 has no
- * text field and no keyboard. What it does share with a document is its
- * lifetime - built on the way in, and the screen it replaces is deleted, the
- * same two lines lumilang_load() runs. Nothing here survives being left. */
+/* ---------------------------------------------------------------- page two */
 
-static lv_obj_t *s_pw_scr, *s_ta, *s_msg;
+static const char PASSWORD_DOC[] =
+    "{\"lumilang\":1,\"id\":\"wifi_pw\","
+    "\"classes\":{"
+      "\"sub\":{\"font\":\"label\",\"color\":\"muted\"},"
+      "\"alt\":{\"background_color\":\"surface_1\",\"border_radius\":\"1.5mm\",\"color\":\"fg\"}},"
+    "\"root\":{\"type\":\"col\",\"width\":\"fill\",\"height\":\"fill\",\"padding\":\"1mm\","
+      "\"justify\":\"center\",\"align\":\"center\",\"children\":["
+      "{\"type\":\"col\",\"width\":\"fill\",\"when\":{\"round\":{\"width\":\"70%\"}},"
+      "\"gap\":\"2mm\",\"children\":["
+      "{\"type\":\"label\",\"id\":\"wifi_who\",\"text\":{\"$\":\"ssid\"},\"width\":\"fill\",\"max_lines\":2},"
+      "{\"type\":\"input\",\"id\":\"wifi_password\",\"kind\":\"password\","
+       "\"placeholder\":\"password\",\"max_length\":63,\"on\":{\"submit\":\"" VERB_JOIN "\"}},"
+      "{\"type\":\"label\",\"id\":\"wifi_saving\",\"text\":{\"$\":\"status\"},"
+       "\"class\":\"sub\",\"width\":\"fill\",\"max_lines\":2},"
+      "{\"type\":\"button\",\"id\":\"wifi_back\",\"width\":\"fill\",\"height\":\"7mm\","
+       "\"class\":\"alt\",\"text\":\"Back\",\"on\":{\"tap\":{\"emit\":\"" VERB_BACK "\"}}}]}]}}";
 
-static void pw_gone(lv_event_t *e)
+static char s_password[64];
+
+static void show_password(const char *status)
 {
-    (void) e;
-    s_pw_scr = s_ta = s_msg = NULL;
+    char state[6 * 32 + 80];   /* every byte of the name may escape to six */
+    int used = snprintf(state, sizeof(state), "{\"status\":\"%s\",\"ssid\":\"", status);
+    lumilang_json_escape(state + used, sizeof(state) - used - 3, s_ssid);
+    strlcat(state, "\"}", sizeof(state));
+    lumilang_report_t report;
+    if (lumilang_load_local(PASSWORD_DOC, state, &report) != ESP_OK) {
+        ESP_LOGE(TAG, "the password page did not render - leaving what is on the glass");
+    }
 }
 
-/* One tick between saying so and doing it. panel_wifi_provision() restarts the
- * board and does not return, so without the delay the last thing drawn is the
- * keyboard and the panel looks like it crashed on a keypress. */
+/* One tick between saying so and doing it: panel_wifi_provision() restarts the board. */
 static void do_join(lv_timer_t *t)
 {
     lv_timer_delete(t);
-    panel_wifi_provision(s_ssid, s_ta ? lv_textarea_get_text(s_ta) : "");
+    char password[sizeof(s_password)];
+    strlcpy(password, s_password, sizeof(password));
+    memset(s_password, 0, sizeof(s_password));
+    panel_wifi_provision(s_ssid, password);
 }
 
-static void on_join(lv_event_t *e)
+bool ui_wifi_text(const char *verb, const char *password)
 {
-    (void) e;
-    if (s_msg) {
-        lv_label_set_text(s_msg, "Saving, and restarting into it...");
+    if (!verb || strcmp(verb, VERB_JOIN)) {
+        return false;
     }
+    strlcpy(s_password, password ? password : "", sizeof(s_password));
+    show_password("Saving, and restarting into it...");
     lv_timer_create(do_join, 600, NULL);
-}
-
-static void on_back(lv_event_t *e)
-{
-    (void) e;
-    ui_wifi_show();                      /* which deletes this screen */
-}
-
-static lv_obj_t *pw_button(lv_obj_t *parent, const char *text, lv_event_cb_t cb)
-{
-    lv_obj_t *b = lv_button_create(parent);
-    lv_obj_set_style_bg_color(b, lumilang_token("accent"), 0);
-    lv_obj_set_style_text_color(b, lumilang_token("bg"), 0);
-    lv_obj_t *l = lv_label_create(b);
-    lv_label_set_text(l, text);
-    lv_obj_center(l);
-    lv_obj_add_event_cb(b, cb, LV_EVENT_CLICKED, NULL);
-    return b;
-}
-
-static void show_password(const char *ssid)
-{
-    lv_obj_t *old = lv_screen_active();
-    lv_obj_t *scr = lv_obj_create(NULL);
-    /* Tokens, through lumilang_token(), rather than a hex literal. This page is
-     * not a document, so it cannot be re-themed for free - but it can at
-     * least name the same roles as the documents beside it, so a change to
-     * the palette moves it too. @req UI-3 */
-    lv_obj_set_style_bg_color(scr, lumilang_token("bg"), 0);
-    lv_obj_set_style_text_color(scr, lumilang_token("fg"), 0);
-    lv_obj_set_style_pad_all(scr, lumilang_screen().safe_inset, 0);
-    lv_obj_remove_flag(scr, LV_OBJ_FLAG_SCROLLABLE);
-    lv_obj_set_flex_flow(scr, LV_FLEX_FLOW_COLUMN);
-    lv_obj_set_style_pad_row(scr, 6, 0);
-
-    lv_obj_t *who = lv_label_create(scr);
-    lv_label_set_text_fmt(who, LV_SYMBOL_WIFI "  %s", ssid);
-    lv_obj_set_style_text_color(who, lumilang_token("fg"), 0);
-
-    s_ta = lv_textarea_create(scr);
-    lv_obj_set_width(s_ta, LV_PCT(100));
-    lv_textarea_set_one_line(s_ta, true);
-    lv_textarea_set_password_mode(s_ta, true);
-    lv_textarea_set_placeholder_text(s_ta, "password");
-    lv_obj_set_style_bg_color(s_ta, lumilang_token("surface_2"), 0);
-    lv_obj_set_style_text_color(s_ta, lumilang_token("fg"), 0);
-
-    s_msg = lv_label_create(scr);
-    lv_obj_set_style_text_color(s_msg, lumilang_token("muted"), 0);
-    lv_label_set_text(s_msg, "");
-
-    lv_obj_t *row = lv_obj_create(scr);
-    lv_obj_set_size(row, LV_PCT(100), LV_SIZE_CONTENT);
-    lv_obj_set_style_bg_opa(row, LV_OPA_TRANSP, 0);
-    lv_obj_set_style_border_width(row, 0, 0);
-    lv_obj_set_style_pad_all(row, 0, 0);
-    lv_obj_remove_flag(row, LV_OBJ_FLAG_SCROLLABLE);
-    lv_obj_remove_flag(row, LV_OBJ_FLAG_CLICKABLE);
-    lv_obj_set_flex_flow(row, LV_FLEX_FLOW_ROW);
-    lv_obj_set_style_pad_column(row, 8, 0);
-    pw_button(row, "Join", on_join);
-    pw_button(row, "Back", on_back);
-
-    /* The keyboard takes what is left of the page and stays there. Popping it
-     * up on focus and away on blur is the usual arrangement and it is the
-     * wrong one here: this page exists to be typed into, and a layout that
-     * moves while somebody is aiming at a key is worse than a smaller field. */
-    lv_obj_t *kb = lv_keyboard_create(scr);
-    lv_obj_set_width(kb, LV_PCT(100));
-    lv_obj_set_flex_grow(kb, 1);
-    lv_keyboard_set_textarea(kb, s_ta);
-    /* The tick on a keyboard means "done", and people press it. */
-    lv_obj_add_event_cb(kb, on_join, LV_EVENT_READY, NULL);
-
-    lv_obj_add_event_cb(scr, pw_gone, LV_EVENT_DELETE, NULL);
-    s_pw_scr = scr;
-    lv_screen_load(scr);
-    if (old && old != scr) {
-        lv_obj_delete(old);              /* one screen alive at a time */
-    }
+    return true;
 }
 
 /* --------------------------------------------------------------- the verbs */
@@ -396,7 +296,7 @@ static void pick(int i)
         lv_timer_create(do_join, 600, NULL);
         return;
     }
-    show_password(s_aps[i].ssid);
+    show_password("");
 }
 
 bool ui_wifi_event(const char *verb)
@@ -414,6 +314,10 @@ bool ui_wifi_event(const char *verb)
          * board whose router is down unusable, which is worse than what this
          * screen is here to fix. */
         ui_lock_show();
+        return true;
+    }
+    if (!strcmp(verb, VERB_BACK)) {
+        ui_wifi_show();
         return true;
     }
     if (!strncmp(verb, V_PICK, strlen(V_PICK))) {
