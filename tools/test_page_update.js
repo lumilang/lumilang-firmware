@@ -6,7 +6,7 @@
 'use strict';
 const fs = require('fs');
 const path = require('path');
-const {loadSettled, csvTable, MERGED_BUILDS} = require('./pageharness');
+const {loadSettled, csvTable, partsTable, MERGED_BUILDS} = require('./pageharness');
 
 const FLASH_16 = 0x1840ef;
 const NVS = {offset: 0x9000, size: 0x6000};
@@ -16,7 +16,11 @@ const kept = rows => rows.filter(row => row.type === 1 && row.subtype > 1).conca
 const overlaps = (file, range) => file.address < range.offset + range.size && range.offset < file.address + file.data.length;
 
 const source = fs.readFileSync(path.join(__dirname, 'fpflow.js'), 'utf8');
-const updateWrites = new Function(source.slice(source.indexOf('const NVS_RANGE'), source.indexOf('// One ROM-loader session')) + '; return updateWrites;')();
+const unit = text => new Function(text.slice(text.indexOf('const NVS_RANGE'), text.indexOf('// One ROM-loader session')) + '; return {updateWrites, boardPartitions, sameLayout};')();
+const {updateWrites, boardPartitions, sameLayout} = unit(source);
+const inFlash = csv => Uint8Array.from(Buffer.concat([partsTable(csv), Buffer.alloc(0xC00, 0xFF)]).subarray(0, 0xC00));   // the 0xC00 bytes a read returns
+const OLD_TABLE = 'panel/partitions.esp32-4mb.csv', CHAIN_TABLE = 'panel/partitions.chain-4mb.csv';
+const OLD_BUILD = {name: 'panel-esp32s3', csv: OLD_TABLE}, CHAIN_BUILD = {name: 'panel-esp32s3', csv: CHAIN_TABLE};
 const say = key => key;
 
 function pick(page, id) {
@@ -69,5 +73,60 @@ module.exports = async function updateScenarios({check, scenario}) {
     check(/Replaces everything on the board, including its settings/.test(page.$('installHint').textContent) &&
           /Keeps the board’s settings/.test(page.$('updateHint').textContent), 'each button says what it does to the settings');
     check(page.$('updateGo').className === page.$('installGo').className, 'and the two buttons carry the same weight');
+  });
+
+  await scenario('an update reads the board’s table and writes when it matches the build’s, for every partition table the panel has', async function sameTable() {
+    for (const csv of TABLES) {
+      const {page, written} = await update([{name: 'panel-esp32s3', csv}, 'probe-esp32s3.bin', 'panel-ota-esp32s3.bin']);
+      check(written && JSON.stringify(page.writes.reads) === JSON.stringify([[0x8000, 0xC00]]), csv + ': the table was read once, then the update written');
+    }
+  });
+
+  await scenario('a board whose table differs from the build’s, either way, or cannot be read, gets the card and nothing is written', async function differs() {
+    const cases = [['old board, chain build', {table: partsTable(OLD_TABLE), builds: CHAIN_BUILD}, 'different'], ['chain board, old build', {table: partsTable(CHAIN_TABLE), builds: OLD_BUILD}, 'different'],
+      ['unreadable table', {table: new Error('read failed'), builds: OLD_BUILD}, 'unreadable'], ['erased flash', {table: Buffer.alloc(0), builds: OLD_BUILD}, 'unreadable'],
+      ['garbage', {table: Buffer.alloc(0xC00, 0x5A), builds: OLD_BUILD}, 'unreadable']];
+    for (const [name, {table, builds}, kind] of cases) {
+      for (const [language, say] of [['en-US', {head: kind === 'different' ? 'different flash layout' : 'could not be read', erase: 'Replaces everything on the board, including its settings', go: 'Install with this software’s layout', cancel: 'Cancel'}],
+                                 ['de-DE', {head: kind === 'different' ? 'anderes Flash-Layout' : 'konnte nicht gelesen werden', erase: 'Ersetzt alles auf dem Board, auch seine Einstellungen', go: 'Mit dem Layout dieser Software installieren', cancel: 'Abbrechen'}]]) {
+        const page = await loadSettled({probe: {mode: 'silent'}, lang: language, builds: [builds, 'probe-esp32s3.bin', 'panel-ota-esp32s3.bin'], rom: {flashId: FLASH_16, table}});
+        pick(page, 'esp32-4848s040c');
+        const written = await page.install('panel'), html = page.$('banner').innerHTML;
+        check(!written && page.writes.length === 0 && !page.writes.calls.some(call => /write|erase/i.test(call)), name + ' ' + language + ': nothing written or erased');
+        check(html.includes(say.head) && html.includes(say.erase) && html.includes('id="layoutInstall">' + say.go + '<') && html.includes('id="layoutCancel">' + say.cancel + '<'),
+              name + ' ' + language + ': the card names the layout, what the install erases, and both buttons: ' + html.slice(-500));
+        if (language === 'en-US' && name === 'old board, chain build') {
+          page.$('layoutCancel').click();
+          check(page.$('banner').hidden && page.writes.length === 0, 'Cancel closes the card and writes nothing');
+        }
+      }
+    }
+  });
+
+  await scenario('Install with this software’s layout is the full install: the chip erased, the parts and the new NVS written', async function layoutInstall() {
+    const page = await loadSettled({probe: {mode: 'silent'}, builds: [CHAIN_BUILD, 'panel-ota-esp32s3.bin'], rom: {flashId: FLASH_16, table: partsTable(OLD_TABLE)}});   // no probe build: nothing tests the board first
+    pick(page, 'esp32-4848s040c');
+    await page.install('panel');
+    page.$('layoutInstall').click();
+    await page.clock.advance(5000);
+    check(page.writes.length === 1 && page.writes[0].eraseAll === true && page.writes[0].addresses.includes(0x9000), 'erased, and NVS written: ' + JSON.stringify(page.writes.map(write => write.addresses)));
+  });
+
+  await scenario('the table parser reads MD5-ended and erased-ended tables and rejects the rest', async function parser() {
+    const published = boardPartitions(inFlash(null)), old = boardPartitions(inFlash(OLD_TABLE));
+    check(published && published.length >= 3 && published.every(entry => Number.isInteger(entry.offset) && entry.size > 0), 'the published table reads');
+    check(old.length === 6 && old.find(entry => entry.type === 1 && entry.subtype === 2).offset === 0x9000, 'a table ended by erased flash reads: ' + JSON.stringify(old));
+    const full = new Uint8Array(0xC00);
+    for (let at = 0; at < full.length; at += 32) full.set(inFlash(OLD_TABLE).subarray(0, 32), at);
+    for (const [name, bytes] of [['empty', new Uint8Array(0)], ['all erased', new Uint8Array(0xC00).fill(0xFF)], ['bad magic', Uint8Array.from(inFlash(OLD_TABLE), (byte, index) => (index === 0 ? 0 : byte))], ['no end', full]])
+      check(boardPartitions(bytes) === null, name + ' is refused');
+    check(sameLayout(old, boardPartitions(inFlash(OLD_TABLE))) && !sameLayout(old, boardPartitions(inFlash(CHAIN_TABLE))) && !sameLayout(null, old), 'the same table matches, another does not, nothing does not');
+  });
+
+  await scenario('mutation: skipping the comparison lets a different table through, so the scenarios above would fail', async function mutation() {
+    const mutated = unit(source.replace('layoutKey(board) === layoutKey(build)', 'true'));
+    const read = csv => boardPartitions(inFlash(csv));
+    check(!sameLayout(read(OLD_TABLE), read(CHAIN_TABLE)), 'the real comparison refuses old against chain');
+    check(mutated.sameLayout(read(OLD_TABLE), read(CHAIN_TABLE)), 'and the mutant accepts it');
   });
 };

@@ -670,15 +670,21 @@ function csvTable(file) {
   return {bin, rows, otadata: otadata && otadata.offset, app: rows.find(row => row.type === 0).offset};
 }
 
+// The partition table standInParts publishes for a build (what a board flashed from it carries in flash).
+function partsTable(csv) {
+  return csv ? csvTable(csv).bin : fs.readFileSync(path.join(ROOT, 'tools', 'testdata', 'panel-partition-table.bin'));
+}
+
 // A build as ESP-IDF leaves one to be flashed as parts (WEB-4), with the real partition table, the chain table or any of the
 // panel's partition CSVs (`csv`); `encrypted` marks its app the way flasher_args.json does. The bootloader's header says 16 MB, or 4 on the chain table.
 function standInParts(directory, {name, encrypted = false, chain = false, csv = chain ? 'panel/partitions.chain-4mb.csv' : null}) {
   const bootloader = standInImage();
   bootloader.writeUInt8(chain ? 0x2F : 0x4F, 3);
   const grid = csv && csvTable(csv), otadata = grid ? grid.otadata : 0xf000, app = grid ? grid.app : 0x20000;
+  const table = partsTable(csv);
   const folder = path.join(directory, 'firmware', name), files = {
     '0x0': ['bootloader/bootloader.bin', bootloader],
-    '0x8000': ['partition_table/partition-table.bin', grid ? grid.bin : fs.readFileSync(path.join(ROOT, 'tools', 'testdata', 'panel-partition-table.bin'))],
+    '0x8000': ['partition_table/partition-table.bin', table],
     ...(otadata === undefined ? {} : {['0x' + otadata.toString(16)]: ['ota_data_initial.bin', Buffer.alloc(0x2000, 0xFF)]}),
     ['0x' + app.toString(16)]: ['panel.bin', standInImage()]};
   for (const [rel, bytes] of Object.values(files)) {
@@ -824,6 +830,11 @@ function fakeEsptool(clock, rom, writes, answerGate) {
     }
     async eraseFlash() { writes.calls.push('eraseFlash'); writes.stray.push('eraseFlash'); }
     async eraseRegion() { writes.calls.push('eraseRegion'); writes.stray.push('eraseRegion'); }
+    async readFlash(address, size) {
+      writes.reads.push([address, size]);
+      if (rom.table instanceof Error) throw rom.table;
+      return Uint8Array.from(Buffer.concat([rom.table, Buffer.alloc(size, 0xFF)]).subarray(0, size));
+    }
     async readFlashId() {
       if (rom.silentWhenRaised && this.raised) throw new Error('No serial data received.');
       const answer = tries => clock.setTimeout(() => { if (!answerGate() && tries < 20) answer(tries + 1); }, 50);
@@ -967,7 +978,12 @@ function loadPage(opts = {}) {
   const boards = opts.boards === null ? null : fakeBoards(opts.boards, clock);
   const {URLs, Blob, fetch, pageConsole, blobs, consoleLines, requests, boardRequests, parts} = pageIO(files, opts.service, boards, opts.missingParts, (opts.rom || {}).partBytes === undefined ? null : opts.rom.partBytes, opts.partReply);
   // The flash the ROM loader reads (WEB-39): 16 MB by its ID unless a scenario says otherwise.
-  const rom = Object.assign({chip: 'ESP32-S3', flashId: 0x1840ef}, opts.rom || {}), writes = Object.assign([], {stray: [], calls: [], bauds: []});   // stray: an erase that did not come with a write; bauds: each loader's start and baud change
+  const rom = Object.assign({chip: 'ESP32-S3', flashId: 0x1840ef}, opts.rom || {}), writes = Object.assign([], {stray: [], calls: [], bauds: [], reads: []});   // stray: an erase that did not come with a write; bauds: each loader's start and baud change
+  // `rom.table`: the partition table in the board's flash (an Error: the read fails); the table of the first panel build unless a scenario says otherwise.
+  if (rom.table === undefined) {
+    const panel = (opts.builds || DEFAULT_BUILDS).find(build => typeof build === 'object' && /^panel/.test(build.name));
+    rom.table = panel ? partsTable(panel.csv || (panel.chain ? 'panel/partitions.chain-4mb.csv' : null)) : Buffer.alloc(0);
+  }
   if (opts.rom !== null) win.esptool = fakeEsptool(clock, rom, writes, () => {
     const use = document.getElementById('flashUse');
     if (use && !use.disabled) use.click();
@@ -1347,4 +1363,4 @@ function detectPage(options = {}) {
   return loadSettled(Object.assign({service: fakeService()}, options, {env: Object.assign({BFP_LIBRARY: LIBRARY, DF_SETUP_API: API}, options.env)}));
 }
 
-module.exports = {csvTable, standInParts, standInImage, MERGED_BUILDS, loadSettled, detectPage, fakeBoards, BOARDS_FIXTURE, loadPage, ProbeSim, FakePort, makeClock, generatePage, fpSession, fpFinish, fpAccept, confirmOnGlass, probeSteps, API, BUILD, HELLO, CONSENT, SUPPORT};
+module.exports = {csvTable, partsTable, standInParts, standInImage, MERGED_BUILDS, loadSettled, detectPage, fakeBoards, BOARDS_FIXTURE, loadPage, ProbeSim, FakePort, makeClock, generatePage, fpSession, fpFinish, fpAccept, confirmOnGlass, probeSteps, API, BUILD, HELLO, CONSENT, SUPPORT};

@@ -1592,6 +1592,36 @@ function updateWrites(files, table, say) {
   return written.length ? {files: written} : {why: say('flash.update.noslot')};
 }
 
+// The board's own partition table, 0xC00 bytes at 0x8000 (entries of 32 bytes, then an MD5 entry or erased flash), as type, subtype,
+// offset and size; null for anything else, so a board whose table cannot be read is treated as one that differs.
+// @req WEB-4
+const TABLE_AT = 0x8000, TABLE_BYTES = 0xC00;
+function boardPartitions(bytes) {
+  if (!bytes || bytes.length < 32) return null;
+  const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength), entries = [];
+  for (let at = 0; at + 32 <= bytes.length; at += 32) {
+    const magic = view.getUint16(at, true);
+    if (magic === 0xEBEB || bytes.subarray(at, at + 32).every(byte => byte === 0xFF)) return entries.length ? entries : null;
+    if (magic !== 0x50AA) return null;
+    entries.push({type: bytes[at + 2], subtype: bytes[at + 3], offset: view.getUint32(at + 4, true), size: view.getUint32(at + 8, true)});
+  }
+  return null;
+}
+const layoutKey = table => table.map(entry => [entry.type, entry.subtype, entry.offset, entry.size].join()).sort().join(' ');
+const sameLayout = (board, build) => !!board && layoutKey(board) === layoutKey(build);
+// esptool-js reads flash only with its stub running: without it the read throws, which refuses the update.
+async function readBoardPartitions(loader) {
+  try { return boardPartitions(await loader.readFlash(TABLE_AT, TABLE_BYTES)); } catch (unreadable) { return null; }
+}
+
+// The files an update may write, or why not: the build's table forbids them, or the board's own table differs (`layout`).
+async function updatePlan(loader, files, table, say) {
+  const verdict = updateWrites(files, table, say);
+  if (!verdict.files) return verdict;
+  const board = await readBoardPartitions(loader);
+  return sameLayout(board, table) ? verdict : {layout: board ? 'different' : 'unreadable'};
+}
+
 // Native USB (Espressif's vendor id) has no baud; CP2102 and CP2102N share an id, so only FTDI, CH343 and CH9102 get 921600. @req WEB-39
 const ROM_BAUD = 115200, FLASH_BAUDS = [ROM_BAUD, 460800, 921600], NATIVE_USB_VENDOR = 0x303a;
 const FAST_BRIDGES = [[0x0403], [0x1a86, 0x55d3], [0x1a86, 0x55d4]];
@@ -1647,7 +1677,7 @@ async function writeImage(flasher, loader, fileArray, picked, note) {
 }
 
 // One ROM-loader session at `baud`: measure, let `choose` pick the build (and any part it adds), ask, write, reset; no build, or no
-// yes, writes nothing. The only erase or write of a board in the page (WEB-39); loader.main() and readFlashId() touch RAM and read only.
+// yes, writes nothing. The only erase or write of a board in the page (WEB-39); loader.main(), readFlashId() and readFlash() touch RAM and read only.
 async function romSession(flasher, choose, baud, slower) {
   const transport = new flasher.esptool.Transport(flasher.port);
   const loader = new flasher.esptool.ESPLoader({transport, baudrate: ROM_BAUD,
@@ -1672,9 +1702,9 @@ async function romSession(flasher, choose, baud, slower) {
     flasher.busy('preparing');
     fileArray.push(...(picked.extra || []));
     if (picked.update) {
-      const verdict = updateWrites(fileArray, picked.build.table, flasher.say);
-      if (!verdict.files) return Object.assign(picked, {build: null, why: verdict.why});
-      fileArray = verdict.files;
+      const plan = await updatePlan(loader, fileArray, picked.build.table, flasher.say);
+      if (!plan.files) return Object.assign(picked, {build: null}, plan);
+      fileArray = plan.files;
     }
     picked.settings = settingsFate(fileArray, !!flasher.erase, picked.build.nvs);
     if (!(await ownerConfirmed(flasher, picked))) return Object.assign(picked, {build: null, declined: true});

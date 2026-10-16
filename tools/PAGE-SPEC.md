@@ -95,7 +95,7 @@ Baud 115200, buffer 8192. Reset hold 250 ms; boot evidence 3 s; sync every 2 s, 
 | Install, tested board, room for both | `first-manifest` build in the same panel directory, no NVS | erase-all | erased |
 | Install, tested, no room | probe alone, then the panel (second write, same confirmation) | erase-all | erased |
 | Detect, probe not answering | largest first build <= flash, else probe alone | none | kept if combined, else replaced |
-| Update | panel parts that fit an app slot or otadata only; refused if any part overlaps NVS or a data partition, or the build has no table | none | kept |
+| Update | panel parts that fit an app slot or otadata only; refused if any part overlaps NVS or a data partition, or the build has no table, or the board's own table (read at 0x8000) differs from the build's or cannot be read (card: full install, erases settings) | none | kept |
 
 A wrong chip, no fitting image or a build with no NVS slot writes nothing. The erase checkbox is debug-only (§14).
 
