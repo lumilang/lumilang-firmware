@@ -10,9 +10,12 @@
 #include <strings.h>
 
 #include "driver/uart.h"
-#if defined(ESP_PLATFORM) && (CONFIG_IDF_TARGET_ESP32S3 || CONFIG_IDF_TARGET_ESP32P4)
+#ifdef ESP_PLATFORM
+#include "soc/soc_caps.h"
+#endif
+#if defined(ESP_PLATFORM) && SOC_USB_SERIAL_JTAG_SUPPORTED
 #include "driver/usb_serial_jtag.h"
-#define SETUP_NATIVE_USB 1   /* a board on the chip's own USB (NM-EPD-420, TRMNL) has no UART0 bridge */
+#define SETUP_NATIVE_USB 1   /* a board whose USB-C is the chip's own port has no UART0 bridge */
 #endif
 #include "esp_app_desc.h"
 #include "esp_chip_info.h"
