@@ -306,6 +306,9 @@ static void test_digits_and_keys(void)
         confirm_ask_digits(&ask, "00");
     }
     CHECK(ask.state == CONFIRM_REVERTED && ask.reason == CONFIRM_REASON_DIGITS, "three wrong pairs revert");
+    confirm_ask_begin(&ask, CONFIRM_KEYS, 0, "57", 0);   /* @req HW-106 */
+    CHECK(confirm_ask_digits(&ask, "57") && ask.state == CONFIRM_KEPT && ask.input == CONFIRM_DIGITS,
+          "a keys board takes the right code too, and is recorded as digits");
 }
 
 static void test_restore(void)
@@ -610,6 +613,30 @@ static void test_bench(void)
     CHECK(screen_confirm_queued(NULL, NULL) == 0, "and not reported: a bench is no evidence");
 }
 
+/* @req HW-106 */
+static void test_skipped(void)
+{
+    printf("the person keeps it unverified\n");
+    reset();
+    panel_config_t next = board("skip-line");
+    panel_settings_propose(&next, "page", false);
+    screen_confirm_boot();
+    confirm_ask_t ask;
+    confirm_ask_begin(&ask, CONFIRM_DIGITS, 0, "57", 0);
+    confirm_ask_skip(&ask);
+    screen_confirm_verdict(&ask);
+    char source[16] = "";
+    CHECK(ask.state == CONFIRM_KEPT && ask.input == CONFIRM_SKIPPED && !pending() && !strcmp(s_current.id, "skip-line"),
+          "kept, the trial over");
+    CHECK(panel_nvs_text_get("setuprvt", "ksrc", source, sizeof(source)) && !strcmp(source, "skipped"), "marked skipped");
+    CHECK(screen_confirm_queued(NULL, NULL) == 0, "and not reported: nobody saw the glass");
+    CHECK(screen_confirm_boot() == CONFIRM_BOOT_NOTHING, "and not asked again at the next boot");
+    confirm_ask_begin(&ask, CONFIRM_DIGITS, 0, "57", 0);
+    ask.state = CONFIRM_REVERTED;
+    confirm_ask_skip(&ask);
+    CHECK(ask.state == CONFIRM_REVERTED, "a finished test cannot be skipped");
+}
+
 /* An install the panel was not told about: a configuration in NVS with no trial (the probe's handover, an older
  * image, a hand-made NVS image), or one built into the image. */
 static void test_install(void)
@@ -859,6 +886,7 @@ int main(void)
     test_live_try();
     test_digits_fallback();
     test_bench();
+    test_skipped();
     test_install();
     test_install_reverted();
     test_carry();

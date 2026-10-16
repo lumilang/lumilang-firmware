@@ -128,7 +128,7 @@ def('a board without touch or keys: the digits typed here keep it', async () => 
   const installing = await page({input: 'digits'}, {hash: link()});
   await installing.install('install');
   await installing.clock.advance(1000);
-  check(!hidden(installing, 'confirmDigits') && /Type the two digits/.test(installing.$('identifyText').textContent), 'asks for the digits');
+  check(!hidden(installing, 'confirmDigits') && /Type it/.test(installing.$('identifyText').textContent), 'asks for the code');
   installing.$('digits').value = '42';
   installing.click('digitsGo');
   await installing.clock.advance(6000);

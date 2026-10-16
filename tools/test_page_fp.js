@@ -120,11 +120,116 @@ scenario('a board without touch or keys: the digits typed here go to the panel',
   const page = await pickedAndStored();
   page.sim.say({t: 'confirm', state: 'asking', input: 'digits', seconds: 30, target_px: 0});
   await page.clock.advance(50);
-  check(page.$('fpConfirm').innerHTML.includes('Type the two digits the panel shows'), 'asks for the digits on the glass');
+  check(page.$('fpConfirm').innerHTML.includes('Do you see the code on the screen? Type it'), 'asks for the code on the glass');
   page.$('fpConfirmDigits').value = '42';
   page.click('fpConfirmGo');
   await page.clock.advance(10);
   check(page.sim.sent.includes('screen confirm 42'), 'and sends them: ' + page.sim.sent.slice(-2));
+});
+
+// @req HW-106. A fake glass behind the console: asks with `input`, judges the code typed, answers skip and restore as panel_confirm.c does.
+function glass(page, {input, code = '47', paper = false}) {
+  const simulator = page.sim, line = simulator.line.bind(simulator);
+  let wrong = 0;
+  simulator.line = text => {
+    line(text);
+    if (text.startsWith('screen confirm ')) {
+      if (text.slice(15) === code) simulator.say({t: 'confirm', state: 'kept', input: 'digits'});   // a right code on a board with keys is digits too
+      else if (++wrong < 3) simulator.say({t: 'confirm', state: 'digits', right: false, tries_left: 3 - wrong});
+      else simulator.say({t: 'confirm', state: 'reverted', input: 'digits', reason: 'digits', back_on: ''});
+    } else if (text === 'screen skip') simulator.say({t: 'confirm', state: 'kept', input: 'skipped'});
+    else if (text === 'setup restore') simulator.say({t: 'confirm', state: 'reverted', input, reason: 'user', back_on: ''});
+  };
+  return () => simulator.say({t: 'confirm', state: 'asking', input, seconds: 30 + (paper ? 15 : 0), target_px: 0, paper});
+}
+const typeCode = async (page, digits) => {
+  page.$('fpConfirmDigits').value = digits;
+  page.click('fpConfirmGo');
+  await page.clock.advance(50);
+};
+const afterWifi = async page => { page.click('wifiSkip'); await page.clock.advance(50); };   // the optional Wi-Fi step comes before the proof
+const sayings = page => page.$('fpConfirm').textContent.replace(/\s+/g, ' ').trim();
+
+scenario('an e-paper board without touch: the code is typed here, the card asks for patience and offers the ways out (HW-106)', async function epaperDigits() {
+  const page = await pickedAndStored();
+  glass(page, {input: 'digits', paper: true})();
+  await page.clock.advance(50);
+  const words = sayings(page);
+  check(words.includes('Do you see the code on the screen? Type it:') && words.includes('45 s left') &&
+        words.includes('E-paper refreshes slowly: wait up to 15 s.'), 'the question, the longer time and the patience line: ' + words);
+  check(page.$('fpConfirm').innerHTML.includes('id="fpNothing"') && words.includes('I do not see anything') && words.includes('Skip the check'),
+        'I do not see anything, and Skip the check');
+  await typeCode(page, '47');
+  check(page.sim.sent.includes('screen confirm 47') && sayings(page) === 'Kept: the screen confirmed this setup.' && !proofSent(page),
+        'the right code keeps it: ' + sayings(page));
+  await afterWifi(page);
+  check(proofSent(page), 'and the proof follows the Wi-Fi step as before');
+});
+
+scenario('three wrong codes is not confirmed: try again, or install anyway and the next test is skipped (HW-106)', async function wrongCodes() {
+  const page = await pickedAndStored();
+  const ask = glass(page, {input: 'digits'});
+  ask();
+  await page.clock.advance(50);
+  await typeCode(page, '11');
+  check(sayings(page).includes('2 tries left'), 'a wrong code says how many tries are left: ' + sayings(page));
+  await typeCode(page, '12');
+  await typeCode(page, '13');
+  const said = page.$('fpProof').innerHTML, banner = page.$('banner').innerHTML;
+  check(said.includes('the digits were wrong three times') && !said.includes('Corners') && !proofSent(page), 'not confirmed, in words: ' + said.slice(0, 200));
+  check(banner.includes('id="againInstall"') && banner.includes('id="againAnyway"') && banner.includes('Install anyway, unverified'),
+        'Try again and Install anyway: ' + banner.slice(0, 300));
+  page.click('againAnyway');
+  await page.clock.advance(4000);   // the install runs again, up to the restart into the trial
+  const mac = page.sim.mac;
+  page.sim.say({t: 'panel', mac, chip: 'ESP32-S3', version: '0.1.0', cfg: 'fallback', id: 'x', panel: '480x480'});
+  await page.clock.advance(6000);
+  page.sim.say({t: 'setup', stored: true, mac, note: 'stored'});
+  await page.clock.advance(50);
+  page.sim.say({t: 'panel', mac, chip: 'ESP32-S3', version: '0.1.0', cfg: 'stored', id: 'x', panel: '480x480'});
+  await page.clock.advance(200);
+  ask();
+  await page.clock.advance(50);
+  await afterWifi(page);
+  check(page.sim.sent.filter(line => line === 'screen skip').length === 1 && sayings(page).startsWith('Kept without a check') && !proofSent(page),
+        'the next test is answered by a skip, and no second check is asked: ' + sayings(page));
+});
+
+scenario('a board with keys: a key or the code, either keeps it (HW-106)', async function keysOrCode() {
+  const page = await pickedAndStored();
+  glass(page, {input: 'keys'})();
+  await page.clock.advance(50);
+  check(sayings(page).includes('Press any key on the panel to keep this setup, or type the code it shows:') &&
+        page.$('fpConfirm').innerHTML.includes('id="fpConfirmDigits"'), 'both ways are offered: ' + sayings(page));
+  await typeCode(page, '47');
+  check(sayings(page) === 'Kept: the screen confirmed this setup.', 'the code keeps it: ' + sayings(page));
+  const key = await pickedAndStored();
+  key.sim.say({t: 'confirm', state: 'asking', input: 'keys', seconds: 30});
+  await key.clock.advance(50);
+  key.sim.say({t: 'confirm', state: 'kept', input: 'keys'});
+  await key.clock.advance(50);
+  await afterWifi(key);
+  check(sayings(key) === 'Kept: the screen confirmed this setup.' && proofSent(key), 'and a key press keeps it');
+});
+
+scenario('Skip the check keeps the setup unverified and asks no second check; nothing is posted as evidence (HW-106)', async function skipCheck() {
+  const page = await pickedAndStored();
+  glass(page, {input: 'touch'})();
+  await page.clock.advance(50);
+  page.click('fpSkip');
+  await page.clock.advance(50);
+  await afterWifi(page);
+  check(page.sim.sent.includes('screen skip') && sayings(page).startsWith('Kept without a check') && !proofSent(page) &&
+        page.$('fpProof').innerHTML.includes('Skipped.'), 'skipped: ' + sayings(page) + ' / ' + page.$('fpProof').innerHTML.slice(0, 120));
+  await page.clock.advance(7000);
+  check(screenPosts(page).length === 0, 'and nothing is posted: the panel reports no skipped verdict');
+});
+
+scenario('a board that never asks its screen is unverifiable, said once, and the proof follows (HW-106)', async function unverifiable() {
+  const page = await pickedAndStored();
+  await page.clock.advance(25500);
+  await afterWifi(page);
+  check(sayings(page).includes('could not be confirmed here') && proofSent(page), 'said, then the proof: ' + sayings(page));
 });
 
 scenario('a panel from before HW-73 never asks: the proof follows after 25 s', async function confirm4() {

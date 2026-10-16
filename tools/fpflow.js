@@ -24,7 +24,7 @@ function makeFingerprint(env) {
   const F = {active: false, raw: null, want: null, tried: [],
              choice: null, imp: null, session: null, identify: null, t: {}, svcSaid: false, digits: null, proof: null,
              outcome: null, lib: null, rom: {}, gate: null, hello: null, entry: null, legacy: false, noProbe: false,
-             confirm: null, posted: new Set(), attempt: null, passedLine: null, running: false};
+             confirm: null, skipNext: false, posted: new Set(), attempt: null, passedLine: null, running: false};
   const Q = makeFpQueue({idb: env.idb, rand: env.rand});
   const HEX16 = new RegExp('^[0-9a-f]{16}$');
   // A MAC is identity (the fingerprint never tracks): the probe's `board` and the panel's lines print one, so the log loses it.
@@ -631,9 +631,11 @@ function makeFingerprint(env) {
     return c.how === 'none' && probed ? {board: probed, how: 'picked', variant: null} : c;
   }
 
-  // --- the glass confirms the configuration (HW-73): four corners, a key, or the digits typed here --------------
+  // --- the glass confirms the configuration (HW-73, @req HW-106): four corners, a key, or the code typed here ----
+  // The method the panel's `input` names: corners (touch), key, digits, or skipped by the person.
+  const METHOD = {touch: 'corners', keys: 'key', digits: 'digits', skipped: 'skipped'};
   function setupDone(options) {
-    if (F.proof || F.confirm) return;
+    if (F.proof || (F.confirm && F.confirm.state !== 'reverted')) return;   // a reverted install may be tried again
     if (!(options && options.trial)) { proofStep(); return; }
     F.confirm = {state: 'waiting', reached: []};
     F.confirmTimer = env.setTimeout(() => { if (F.confirm.state === 'waiting') glassSaid(null); }, 25000);   // a panel from before HW-73 never asks: the proof follows
@@ -642,8 +644,9 @@ function makeFingerprint(env) {
   function onConfirm(message) {
     const confirm = F.confirm || (F.confirm = {state: 'waiting', reached: []});
     if (message.state === 'asking') {
-      Object.assign(confirm, {state: 'asking', input: message.input, until: now() + 1000 * (Number(message.seconds) || 30), reached: [], msg: null});
+      Object.assign(confirm, {state: 'asking', input: message.input, paper: message.paper === true, until: now() + 1000 * (Number(message.seconds) || 30), reached: [], msg: null});
       env.clearTimeout(F.confirmTimer);
+      if (F.skipNext) { F.skipNext = false; env.send('screen skip'); }   // "Install anyway": the owner chose to keep it unchecked
       countdown();
     } else if (message.state === 'reached' && !confirm.reached.includes(message.corner)) confirm.reached.push(String(message.corner));
     else if (message.state === 'missed') confirm.msg = t('confirm.missed', {n: Number(message.misses) || 1, of: Number(message.of) || 3});
@@ -661,35 +664,33 @@ function makeFingerprint(env) {
     const confirm = F.confirm, box = $('fpConfirm');
     $('fpCheck').dataset.state = 'active';
     if (confirm.state === 'waiting') { box.innerHTML = '<p>' + tx('confirm.wait') + '</p>'; return; }
-    const left = Math.max(0, Math.ceil((confirm.until - now()) / 1000));
-    box.innerHTML = '<p><strong>' + tx('confirm.' + (['touch', 'keys', 'digits'].includes(confirm.input) ? confirm.input : 'touch')) +
-      '</strong> ' + tx('confirm.left', {seconds: left}) + '</p>' +
-      (confirm.input === 'touch' ? '<p class="hint">' + tx('confirm.reached', {n: confirm.reached.length}) + '</p>' : '') +
-      (confirm.input === 'digits' ? '<p><input id="fpConfirmDigits" inputmode="numeric" maxlength="2" autocomplete="off" size="4"> ' +
-        '<button class="btn" id="fpConfirmGo">' + tx('proof.check') + '</button></p>' : '') +
-      (confirm.msg ? '<p class="hint">' + esc(confirm.msg) + '</p>' : '') +
-      '<p>' + (confirm.input === 'touch' ? '<button class="mini" id="fpTouchWrong">' + tx('confirm.touchwrong') + '</button>' : '') +
-      '<button class="mini" id="fpNothing">' + tx('confirm.nothing') + '</button></p>';
+    const typed = ['digits', 'keys'].includes(confirm.input);
+    box.innerHTML = confirmCardHtml(confirm, Math.max(0, Math.ceil((confirm.until - now()) / 1000)), tx, esc);
     // Picture right, touch wrong: the panel goes on with the digits; nothing usable: reverted now, not in 30 s.
     if (confirm.input === 'touch') $('fpTouchWrong').onclick = () => env.send('screen digits');
     $('fpNothing').onclick = () => env.send('setup restore');
-    if (confirm.input === 'digits') $('fpConfirmGo').onclick = () => env.send('screen confirm ' + String($('fpConfirmDigits').value).trim().slice(0, 2));
+    $('fpSkip').onclick = () => env.send('screen skip');
+    if (typed) $('fpConfirmGo').onclick = () => env.send('screen confirm ' + String($('fpConfirmDigits').value).trim().slice(0, 2));
   }
-  // null: no verdict came (a panel from before HW-73), and the proof goes on as it did.
+  // null: no verdict came (a panel from before HW-73, or no display), and the proof goes on as it did.
   function glassSaid(message) {
     env.clearTimeout(F.confirmTimer);
     F.confirm.state = message ? message.state : 'none';
+    F.confirm.method = message ? METHOD[message.input] || null : 'unverifiable';
+    if (!message) G.line(JSON.stringify({t: 'confirm', state: 'unverifiable', by: 'page'}));
     installed(message);
     // The report is asked for too: a reverted first install comes back not set up, and lists nothing by itself.
     if (message) env.setTimeout(() => env.send('screen'), 6000);
     if (!message || message.state === 'kept') {
-      $('fpConfirm').innerHTML = message ? '<div class="notice good"><strong>' + tx('confirm.kept') + '</strong></div>' : '';
-      if (env.wifiStep) env.wifiStep(proofStep); else proofStep();   // Wi-Fi is its own optional step; the proof follows it
+      $('fpConfirm').innerHTML = '<div class="notice ' + (message ? 'good' : 'warn') + '"><strong>' +
+        tx(message ? (F.confirm.method === 'skipped' ? 'confirm.skipped' : 'confirm.kept') : 'confirm.unverifiable') + '</strong></div>';
+      const next = F.confirm.method === 'skipped' ? skipProof : proofStep;
+      if (env.wifiStep) env.wifiStep(next); else next();   // Wi-Fi is its own optional step; the proof follows it
       return;
     }
     const unreached = (Array.isArray(message.unreached) ? message.unreached : []).map(corner => t('corner.' + corner)).join(', ');
     $('fpConfirm').innerHTML = '';
-    screenFailed(t('confirm.reverted', {why: t('confirm.why.' + (message.reason || 'timeout')), corners: unreached || '-'}));
+    screenFailed(t('confirm.reverted', {why: t('confirm.why.' + (message.reason || 'timeout'))}) + (unreached ? ' ' + t('confirm.corners', {corners: unreached}) : ''), true);
   }
 
   // --- the panel's report of a verdict (HW-72): posted unless the box is ticked, then acknowledged ----------------
@@ -722,6 +723,14 @@ function makeFingerprint(env) {
     F.t.screen0 = now();
     env.send('proof ' + (pr ? pr.url.toUpperCase() : '-') + ' ' + F.digits + (pr && pr.colours ? ' ' + pr.colours : ''));
     renderProof();
+  }
+
+  // The person skipped the check on the glass: no second one is asked, and the outcome says skipped.
+  function skipProof() {
+    F.t.flash1 = F.t.screen0 = now();
+    F.outcome = {confirmed: confirmed(), success: true};
+    F.proof = {url: null};
+    screenDone('skipped');
   }
 
   function renderProof(msg) {
@@ -781,11 +790,11 @@ function makeFingerprint(env) {
   // @req WEB-37 - Get help once the screen check ends, kept or failed: a support link to post in the Home Assistant community.
   function offerHelp() { if (env.setup && env.setup.offerHelp) env.setup.offerHelp(confirmed().board); }
 
-  async function screenFailed(text) {
+  async function screenFailed(text, offerAnyway) {
     F.t.screen1 = now();
     G.event({t: 'qr', out: 'fail', ms: ms()});
     $('fpProof').innerHTML = '<div class="notice warn"><strong>' + tx('fail.head') + '</strong> ' + esc(text) + '</div>';
-    env.troubleshoot();
+    env.troubleshoot(offerAnyway);
     // The service refuses an outcome without the board tried and how it was chosen; a first failure has no outcome yet.
     F.outcome = Object.assign({confirmed: confirmed()}, F.outcome, {success: false, failed_stage: 'screen'});
     if (identifying() && F.session) await report('outcome');
@@ -984,7 +993,7 @@ function makeFingerprint(env) {
     if (sessions().some(s => s.del)) deleteRecords(true).then(m => m && env.log('[identify records: ' + m.trim() + ']'));
   }
 
-  return {say: t, probeCard: answer => probeCardHtml(answer, env.probeCurrent || [], t, tx), testPlan, testBoard, passed: (board, line) => !!F.passedLine && F.passedLine.board === board && F.passedLine.line === line, init, begin, running, redraw: () => { if (B()) renderChoice(); }, isRunning: () => F.running, identifying, onRecord, onRaw, onLine: line => { G.line(line); loopLine(line); }, onHello, unsupported, picked, setupDone, proofUnsupported, onConfirm, onScreen};
+  return {say: t, probeCard: answer => probeCardHtml(answer, env.probeCurrent || [], t, tx), testPlan, testBoard, passed: (board, line) => !!F.passedLine && F.passedLine.board === board && F.passedLine.line === line, init, begin, running, redraw: () => { if (B()) renderChoice(); }, isRunning: () => F.running, identifying, onRecord, onRaw, onLine: line => { G.line(line); loopLine(line); }, onHello, unsupported, picked, setupDone, keepUnverified: () => { F.skipNext = true; }, proofUnsupported, onConfirm, onScreen};
 }
 
 // The one markup of the Wi-Fi card; Install mode hides Save, the Install button being its primary.
@@ -1113,6 +1122,20 @@ function makeWifiCard(environment) {
 
 // The button names the step it consents to; a lamp map whose backlight slot (last of the bus's signals, as the probe's pl_backlight_slot) is a pin is a test, else a search.
 const BACKLIGHT_SLOT = {spi: 6, rgb: 4};
+// The card while the glass asks (HW-73, HW-106): what to do, the code field when a code is typed, the ways out.
+function confirmCardHtml(confirm, seconds, tx, escapeHtml) {
+  const touch = confirm.input === 'touch', typed = ['digits', 'keys'].includes(confirm.input);
+  return '<p><strong>' + tx('confirm.' + (touch || typed ? confirm.input : 'touch')) + '</strong> ' + tx('confirm.left', {seconds}) + '</p>' +
+    (touch ? '<p class="hint">' + tx('confirm.reached', {n: confirm.reached.length}) + '</p>' : '') +
+    (typed ? '<p><input id="fpConfirmDigits" inputmode="numeric" maxlength="2" autocomplete="off" size="4"> ' +
+      '<button class="btn" id="fpConfirmGo">' + tx('proof.check') + '</button></p>' : '') +
+    (confirm.paper ? '<p class="hint">' + tx('confirm.slow') + '</p>' : '') +
+    (confirm.msg ? '<p class="hint">' + escapeHtml(confirm.msg) + '</p>' : '') +
+    '<p>' + (touch ? '<button class="mini" id="fpTouchWrong">' + tx('confirm.touchwrong') + '</button>' : '') +
+    '<button class="mini" id="fpNothing">' + tx('confirm.nothing') + '</button>' +
+    '<button class="mini" id="fpSkip">' + tx('confirm.skip') + '</button></p>';
+}
+
 function consentAction(step) {
   const lines = step.commands.map(String), word = (line, key) => ((line.split(' ').find(part => part.startsWith(key + '=')) || '').split('=')[1] || '');
   const map = lines.find(line => line.startsWith('lamp map ') && line !== 'lamp map clear') || '';

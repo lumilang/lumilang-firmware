@@ -1,9 +1,8 @@
-/* @req HW-73 @req HW-72 @req HW-75
+/* @req HW-73 @req HW-72 @req HW-75 @req HW-106
  * The glass's half of a board-settings trial: a full-screen pattern on the top layer with four corner targets (or a
  * key, or two digits; an unfitted resistive panel's four taps, HW-40), a countdown, and the verdict handed to
  * screen_confirm.c. Also the console's `screen` verb, the
  * page's way to read and acknowledge reports and set sharing. */
-#include <math.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -19,9 +18,9 @@
 #include "lvgl.h"
 
 #include "lumilang.h"
-#include "lumilang_fonts.h"
 #include "panel.h"
 #include "board_io_orient.h"
+#include "confirm_pattern.h"
 #include "panel_gesture.h"
 #include "screen_confirm.h"
 #include "store_url.h"
@@ -36,13 +35,11 @@ static volatile bool s_said;           /* this boot listed its queued reports */
 static confirm_ask_t *s_ask;          /* about 0.5 KB with its 24 events: on the heap, PSRAM first */
 static volatile bool s_to_digits;     /* "picture right, touch wrong" from the page */
 static volatile bool s_bench_keep;     /* `screen keep` on a lab image */
+static volatile bool s_skip;           /* `screen skip`: the person keeps it unverified */
 static confirm_counters_t s_counted;   /* the counts when the test began */
 static confirm_geometry_t s_geometry;
 static lv_obj_t *s_root;               /* the pattern, NULL when nothing is asked */
-static lv_obj_t *s_targets[CONFIRM_CORNERS];
-static lv_obj_t *s_countdown;
-static lv_obj_t *s_hint;          /* what to do, and how many touches missed */
-static lv_obj_t *s_miss;
+static confirm_pattern_t s_pattern;
 static int s_shown_seconds;
 static int64_t s_started_ms;
 
@@ -92,144 +89,6 @@ static confirm_input_t input_here(void)
     return input;
 }
 
-/* Only the target the person is asked for is drawn: four at once would each be found by a mirrored touch. */
-static void paint_targets(void)
-{
-    confirm_corner_t shown = confirm_ask_target(s_ask);
-    for (int corner = 0; corner < CONFIRM_CORNERS; corner++) {
-        lv_obj_set_hidden(s_targets[corner], corner != (int) shown);
-    }
-}
-
-static lv_obj_t *label(lv_obj_t *parent, const char *text, const lv_font_t *font)
-{
-    lv_obj_t *line = lv_label_create(parent);
-    lv_label_set_text(line, text);
-    lv_obj_set_style_text_font(line, font, 0);
-    lv_obj_set_style_text_color(line, lv_color_black(), 0);
-    lv_obj_set_style_text_align(line, LV_TEXT_ALIGN_CENTER, 0);
-    lv_label_set_long_mode(line, LV_LABEL_LONG_MODE_WRAP);
-    lv_obj_set_width(line, LV_PCT(100));
-    return line;
-}
-
-static void build_targets(void)
-{
-    for (int corner = 0; corner < CONFIRM_CORNERS; corner++) {
-        int x, y;
-        confirm_corner_box(&s_geometry, (confirm_corner_t) corner, &x, &y);
-        lv_obj_t *target = lv_obj_create(s_root);
-        lv_obj_remove_style_all(target);
-        lv_obj_set_pos(target, x, y);
-        lv_obj_set_size(target, s_geometry.target, s_geometry.target);
-        lv_obj_set_style_border_color(target, lv_color_black(), 0);
-        lv_obj_set_style_border_width(target, s_geometry.target >= 40 ? 4 : 2, 0);
-        lv_obj_set_style_radius(target, s_geometry.round ? LV_RADIUS_CIRCLE : 0, 0);
-        lv_obj_set_clickable(target, false);
-        lv_obj_t *dot = lv_obj_create(target);   /* where to press */
-        lv_obj_remove_style_all(dot);
-        lv_obj_set_size(dot, s_geometry.target / 3, s_geometry.target / 3);
-        lv_obj_center(dot);
-        lv_obj_set_style_bg_color(dot, lv_color_black(), 0);
-        lv_obj_set_style_bg_opa(dot, LV_OPA_COVER, 0);
-        lv_obj_set_clickable(dot, false);
-        s_targets[corner] = target;
-    }
-    s_miss = lv_obj_create(s_root);   /* where the last miss landed */
-    lv_obj_remove_style_all(s_miss);
-    lv_obj_set_size(s_miss, 10, 10);
-    lv_obj_set_style_radius(s_miss, LV_RADIUS_CIRCLE, 0);
-    lv_obj_set_style_bg_color(s_miss, panel_display_is_epd() ? lv_color_black() : lv_color_hex(0xC62828), 0);
-    lv_obj_set_style_bg_opa(s_miss, LV_OPA_COVER, 0);
-    lv_obj_set_clickable(s_miss, false);
-    lv_obj_set_hidden(s_miss, true);
-    paint_targets();
-}
-
-/* The band the text may use: between the top and bottom targets (the whole glass without them), as wide as the glass
- * is at the band's edge. */
-static void text_band(int *top, int *height, int *width)
-{
-    int x, below_top, above_bottom;
-    confirm_corner_box(&s_geometry, CONFIRM_TOP_LEFT, &x, &below_top);
-    confirm_corner_box(&s_geometry, CONFIRM_BOTTOM_LEFT, &x, &above_bottom);
-    below_top += s_geometry.target;
-    if (s_ask->input != CONFIRM_TOUCH) {
-        below_top = s_geometry.round ? below_top - s_geometry.target : 0;
-        above_bottom = s_geometry.round ? above_bottom + s_geometry.target : s_geometry.height;
-    }
-    *top = below_top;
-    *height = above_bottom - below_top;
-    *width = s_geometry.width;
-    if (s_geometry.round) {
-        int radius = s_geometry.width / 2, reach = s_geometry.height / 2 - below_top;
-        *width = 2 * (int) sqrtf((float) (radius * radius - reach * reach));
-    }
-    *width -= 8;
-}
-
-typedef struct {
-    const lv_font_t *title, *ask, *count, *footer;   /* NULL: the line is left out */
-} confirm_fonts_t;
-
-static int text_height(const char *text, const lv_font_t *font, int width)
-{
-    lv_point_t size;
-    lv_text_get_size(&size, text, font, 0, 0, width, LV_TEXT_FLAG_NONE);
-    return size.y;
-}
-
-static const char *const TITLE = "Keep this screen setup?", *const FOOTER = "If not, the last working setup comes back.";
-
-/* The fullest set of lines that fits the band, richest first. */
-static confirm_fonts_t pick_fonts(const char *ask, int band, int width)
-{
-    static const confirm_fonts_t CHOICES[] = {
-        {&lumilang_title_22, &lumilang_body_17, &lumilang_numeral_44, &lumilang_body_17},
-        {NULL, &lumilang_body_17, &lumilang_numeral_44, &lumilang_caption_12},
-        {NULL, &lumilang_caption_12, &lumilang_numeral_44, NULL},
-        {NULL, &lumilang_caption_12, &lumilang_title_22, NULL},
-    };
-    size_t last = sizeof(CHOICES) / sizeof(CHOICES[0]) - 1;
-    for (size_t choice = 0; choice < last; choice++) {
-        const confirm_fonts_t *candidate = &CHOICES[choice];
-        int need = (candidate->title ? text_height(TITLE, candidate->title, width) : 0) +
-                   text_height(ask, candidate->ask, width) + candidate->count->line_height +
-                   (candidate->footer ? text_height(FOOTER, candidate->footer, width) : 0);
-        if (need <= band) {
-            return *candidate;
-        }
-    }
-    return CHOICES[last];
-}
-
-static void build_text(void)
-{
-    int top, band, width;
-    text_band(&top, &band, &width);
-    char ask[64];
-    snprintf(ask, sizeof(ask), s_ask->fitting ? "Press each square firmly as it appears." :
-             s_ask->input == CONFIRM_TOUCH ? "Touch each square as it appears." :
-             s_ask->input == CONFIRM_KEYS ? "Press any key." : "Type %s on the setup page.", s_ask->digits);
-    confirm_fonts_t fonts = pick_fonts(ask, band, width);
-    lv_obj_t *column = lv_obj_create(s_root);
-    lv_obj_remove_style_all(column);
-    lv_obj_set_size(column, width, band);
-    lv_obj_set_pos(column, (s_geometry.width - width) / 2, top);
-    lv_obj_set_flex_flow(column, LV_FLEX_FLOW_COLUMN);
-    lv_obj_set_flex_align(column, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
-    lv_obj_set_clickable(column, false);
-    lv_obj_set_scrollable(column, false);
-    if (fonts.title) {
-        label(column, TITLE, fonts.title);
-    }
-    s_hint = label(column, ask, fonts.ask);
-    s_countdown = label(column, "", fonts.count);
-    if (fonts.footer) {
-        label(column, FOOTER, fonts.footer);
-    }
-}
-
 static void show_seconds(void)
 {
     int left = confirm_seconds_left(s_ask, now_ms());
@@ -237,7 +96,7 @@ static void show_seconds(void)
         return;   /* e-paper: one number, not a refresh a second */
     }
     s_shown_seconds = left;
-    lv_label_set_text_fmt(s_countdown, panel_display_is_epd() ? "%d s" : "%d", left);
+    confirm_pattern_seconds(&s_pattern, s_ask, left, panel_display_is_epd());
 }
 
 /* The panel's running counts: frames flushed, touch samples answered, touch reads failed. */
@@ -287,14 +146,14 @@ static void on_input(lv_event_t *event)
             confirm_ask_raw(s_ask, raw_x, raw_y, strength);
         }
         if (corner >= 0) {
-            paint_targets();
-            lv_obj_set_hidden(s_miss, true);
+            confirm_pattern_paint(&s_pattern, s_ask);
+            lv_obj_set_hidden(s_pattern.miss, true);
             printf("{\"t\":\"confirm\",\"state\":\"reached\",\"corner\":\"%s\",\"next\":\"%s\"}\n",
                    confirm_corner_name((confirm_corner_t) corner), confirm_corner_name(confirm_ask_target(s_ask)));
         } else if (s_ask->input == CONFIRM_TOUCH) {
-            lv_obj_set_pos(s_miss, point.x - 5, point.y - 5);
-            lv_obj_set_hidden(s_miss, false);
-            lv_label_set_text_fmt(s_hint, "Missed: touch the square shown (%d of %d).", s_ask->misses, CONFIRM_MISSES);
+            lv_obj_set_pos(s_pattern.miss, point.x - 5, point.y - 5);
+            lv_obj_set_hidden(s_pattern.miss, false);
+            lv_label_set_text_fmt(s_pattern.hint, "Missed: touch the square shown (%d of %d).", s_ask->misses, CONFIRM_MISSES);
             printf("{\"t\":\"confirm\",\"state\":\"missed\",\"misses\":%d,\"of\":%d}\n", s_ask->misses, CONFIRM_MISSES);
         }
         fflush(stdout);
@@ -333,6 +192,8 @@ static void begin(void)
     char digits[3];
     snprintf(digits, sizeof(digits), "%02u", (unsigned) (10 + esp_random() % 90));
     confirm_ask_begin(s_ask, input_here(), now_ms(), digits, esp_random());
+    int seconds = CONFIRM_SECONDS + (panel_display_is_epd() ? CONFIRM_PAPER_SECONDS : 0);   /* the slow refresh first */
+    s_ask->deadline_ms = s_ask->started_ms + seconds * 1000;
     panel_config_t config;
     if (panel_config_load(&config) == ESP_OK && confirm_needs_fit(&config)) {
         confirm_ask_fitting(s_ask);   /* @req HW-40 */
@@ -346,21 +207,19 @@ static void begin(void)
     lv_obj_set_scrollable(s_root, false);
     lv_obj_set_clickable(s_root, true);   /* nothing under it is pressed meanwhile */
     lv_obj_set_user_data(s_root, (void *) "confirm");  /* the name a tree dump and a scenario tap use */
-    if (s_ask->input == CONFIRM_TOUCH) {
-        build_targets();
-    }
-    build_text();
+    confirm_pattern_build(&s_pattern, s_root, &s_geometry, s_ask, panel_display_is_epd());
     s_shown_seconds = -1;
     show_seconds();
     panel_gesture_enable(false);
     listen(true);
     panel_display_full_next();
     printf("{\"t\":\"confirm\",\"state\":\"asking\",\"input\":\"%s\",\"seconds\":%d,\"target_px\":%d,\"target\":\"%s\","
-           "\"fitting\":%s}\n", confirm_input_name(s_ask->input), CONFIRM_SECONDS, s_geometry.target,
-           confirm_corner_name(confirm_ask_target(s_ask)), s_ask->fitting ? "true" : "false");
+           "\"fitting\":%s,\"paper\":%s}\n", confirm_input_name(s_ask->input), seconds, s_geometry.target,
+           confirm_corner_name(confirm_ask_target(s_ask)), s_ask->fitting ? "true" : "false",
+           panel_display_is_epd() ? "true" : "false");
     fflush(stdout);
     ESP_LOGW(TAG, "board settings on trial: asking the glass (%s) for %d s", confirm_input_name(s_ask->input),
-             CONFIRM_SECONDS);
+             seconds);
 }
 
 static void finish(void)
@@ -369,7 +228,7 @@ static void finish(void)
     counters(&now);
     s_ask->counters = (confirm_counters_t) {now.frames - s_counted.frames, now.touch_samples - s_counted.touch_samples,
                                             now.touch_errors - s_counted.touch_errors};
-    s_ask->elapsed_ms = (int) (now_ms() - (s_ask->deadline_ms - CONFIRM_SECONDS * 1000));
+    s_ask->elapsed_ms = (int) (now_ms() - s_ask->started_ms);
     listen(false);
     panel_gesture_enable(true);
     lv_obj_delete(s_root);
@@ -427,6 +286,9 @@ void panel_confirm_command(char *args)
         s_bench_keep = lab;
         printf(lab ? "{\"t\":\"screen\",\"keep\":true,\"note\":\"kept for the bench; not reported\"}\n"
                    : "{\"t\":\"screen\",\"keep\":false,\"err\":\"a published image: only the glass keeps a setting\"}\n");
+    } else if (!strcmp(args, "skip")) {
+        s_skip = true;   /* @req HW-106: the page's "Skip the check" and "Install anyway" */
+        printf("{\"t\":\"screen\",\"skip\":true}\n");
     } else if (!strcmp(args, "digits")) {
         s_to_digits = true;   /* the timer switches the test on its own task */
         printf("{\"t\":\"screen\",\"digits\":true}\n");
@@ -442,7 +304,7 @@ void panel_confirm_command(char *args)
         portEXIT_CRITICAL(&s_lock);
         printf("{\"t\":\"screen\",\"typed\":true}\n");
     } else {
-        printf("{\"t\":\"err\",\"msg\":\"screen [ack <id> | refused <id> | share 0|1 | confirm <digits> | digits | keep]\"}\n");
+        printf("{\"t\":\"err\",\"msg\":\"screen [ack <id> | refused <id> | share 0|1 | confirm <digits> | digits | skip | keep]\"}\n");
     }
     fflush(stdout);
 }
@@ -472,10 +334,10 @@ static void to_digits(void)
     }
     confirm_ask_switch_digits(s_ask);
     for (int corner = 0; corner < CONFIRM_CORNERS; corner++) {
-        lv_obj_set_hidden(s_targets[corner], true);
+        lv_obj_set_hidden(s_pattern.targets[corner], true);
     }
-    lv_obj_set_hidden(s_miss, true);
-    lv_label_set_text_fmt(s_hint, "Type %s on the setup page.", s_ask->digits);
+    lv_obj_set_hidden(s_pattern.miss, true);
+    lv_label_set_text_fmt(s_pattern.hint, "Type %s on the setup page.", s_ask->digits);
     screen_confirm_asking(CONFIRM_DIGITS);
     printf("{\"t\":\"confirm\",\"state\":\"asking\",\"input\":\"digits\",\"seconds\":%d}\n",
            confirm_seconds_left(s_ask, now_ms()));
@@ -494,6 +356,10 @@ static void service(lv_timer_t *timer)
         confirm_ask_bench(s_ask);
     }
     s_bench_keep = false;
+    if (s_root && s_skip) {
+        confirm_ask_skip(s_ask);
+    }
+    s_skip = false;
     if (s_root && s_to_digits) {
         s_to_digits = false;
         to_digits();

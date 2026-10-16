@@ -1336,7 +1336,7 @@ static void cmd_help(char *args)
          "manifest - see the store.\"}");
     emit("{\"t\":\"help\",\"cmd\":\"proof <url|-> <digits> [rgb]  the setup's screen proof: "
          "a QR code, the digits and a this-way-up arrow, until a touch or 10 minutes\"}");
-    emit("{\"t\":\"help\",\"cmd\":\"screen [ack|refused <id> | share 0|1 | confirm <digits>]  the reports a kept or "
+    emit("{\"t\":\"help\",\"cmd\":\"screen [ack|refused <id> | share 0|1 | confirm <digits> | skip]  the reports a kept or "
          "reverted configuration left, sharing them, the digits a board without input shows\"}");
     emit("{\"t\":\"help\",\"cmd\":\"restart            reboot\"}");
     char keys[NFIELDS * 12] = "";

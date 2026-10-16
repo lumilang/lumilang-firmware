@@ -1,7 +1,7 @@
 /* @req HW-73 @req HW-72 @req HW-75
  * Propose, ask, keep or revert, and the report each verdict leaves. NVS "setuprvt" holds the trial (pend, boots,
  * src, in, why), the digests of the configurations last kept and last refused (kept, refused; ksrc grandfathered
- * when an update kept it) and the probe's install marker (fresh), "screenq" the
+ * when an update kept it, skipped when the person did) and the probe's install marker (fresh), "screenq" the
  * reports (r0..r2, next, dropped), "prefs" share and the panel's random id (pid). */
 #include "screen_confirm.h"
 
@@ -30,7 +30,7 @@ const char *confirm_corner_name(confirm_corner_t corner)
 const char *confirm_input_name(confirm_input_t input)
 {
     return input == CONFIRM_TOUCH ? "touch" : input == CONFIRM_KEYS ? "keys" : input == CONFIRM_DIGITS ? "digits"
-         : input == CONFIRM_BENCH ? "bench" : "none";
+         : input == CONFIRM_BENCH ? "bench" : input == CONFIRM_SKIPPED ? "skipped" : "none";
 }
 
 const char *confirm_reason_name(confirm_reason_t reason)
@@ -129,6 +129,12 @@ static void store_fit(panel_config_t *config, const confirm_ask_t *ask)
 }
 
 static void plain_text(char *out, size_t size, const char *text);
+
+/* A bench's or a skipped verdict says nothing about the glass. */
+static bool witnessed(const confirm_ask_t *ask)
+{
+    return ask->input != CONFIRM_BENCH && ask->input != CONFIRM_SKIPPED;
+}
 
 /* An update over the air from an image that kept no digest: the configuration it ran is kept, never tested unattended. */
 static void grandfather(const panel_config_t *config)
@@ -259,35 +265,6 @@ void confirm_ask_begin(confirm_ask_t *ask, confirm_input_t input, int64_t now_ms
         ask->order[last] = ask->order[pick];
         ask->order[pick] = kept;
     }
-}
-
-confirm_corner_t confirm_ask_target(const confirm_ask_t *ask)
-{
-    return ask->input == CONFIRM_TOUCH && ask->state == CONFIRM_ASKING && ask->step < CONFIRM_CORNERS
-         ? (confirm_corner_t) ask->order[ask->step] : CONFIRM_CORNERS;
-}
-
-int confirm_target_pixels(int dpi, int width, int height)
-{
-    int pixels = (CONFIRM_TARGET_MILLIMETRES * dpi * 10 + 253) / 254;   /* rounded up: a minimum, as TOUCH.md says */
-    int most = (width < height ? width : height) / 4;
-    return pixels < most ? pixels : most;
-}
-
-void confirm_corner_box(const confirm_geometry_t *geometry, confirm_corner_t corner, int *x, int *y)
-{
-    int target = geometry->target;
-    int left = 0, top = 0, right = geometry->width - target, bottom = geometry->height - target;
-    if (geometry->round) {
-        int radius = (geometry->width < geometry->height ? geometry->width : geometry->height) / 2;
-        int along = radius * 72 / 100 * 7071 / 10000;   /* 72 % of the radius, on the 45 degree diagonal */
-        left = geometry->width / 2 - along - target / 2;
-        top = geometry->height / 2 - along - target / 2;
-        right = geometry->width / 2 + along - target / 2;
-        bottom = geometry->height / 2 + along - target / 2;
-    }
-    *x = corner == CONFIRM_TOP_LEFT || corner == CONFIRM_BOTTOM_LEFT ? left : right;
-    *y = corner == CONFIRM_TOP_LEFT || corner == CONFIRM_TOP_RIGHT ? top : bottom;
 }
 
 static uint16_t since(const confirm_ask_t *ask, int64_t now_ms)
@@ -421,6 +398,14 @@ void confirm_ask_bench(confirm_ask_t *ask)
     }
 }
 
+void confirm_ask_skip(confirm_ask_t *ask)
+{
+    if (ask->state == CONFIRM_ASKING) {
+        ask->input = CONFIRM_SKIPPED;
+        ask->state = CONFIRM_KEPT;
+    }
+}
+
 void confirm_ask_key(confirm_ask_t *ask)
 {
     if (ask->state == CONFIRM_ASKING && ask->input == CONFIRM_KEYS) {
@@ -430,10 +415,11 @@ void confirm_ask_key(confirm_ask_t *ask)
 
 bool confirm_ask_digits(confirm_ask_t *ask, const char *typed)
 {
-    if (ask->state != CONFIRM_ASKING || ask->input != CONFIRM_DIGITS) {
+    if (ask->state != CONFIRM_ASKING || (ask->input != CONFIRM_DIGITS && ask->input != CONFIRM_KEYS)) {
         return false;
     }
     if (!strcmp(typed, ask->digits)) {
+        ask->input = CONFIRM_DIGITS;
         ask->state = CONFIRM_KEPT;
         return true;
     }
@@ -734,7 +720,7 @@ esp_err_t panel_settings_try(const panel_config_t *tried, const char *source, vo
 static void try_verdict(const confirm_ask_t *ask)
 {
     char *line = malloc(512);
-    if (line && panel_nvs_text_get(TRIAL, "try", line, 512) && screen_confirm_sharing() && ask->input != CONFIRM_BENCH) {
+    if (line && panel_nvs_text_get(TRIAL, "try", line, 512) && screen_confirm_sharing() && witnessed(ask)) {
         report_line(line, ask);
     }
     free(line);
@@ -780,13 +766,16 @@ void screen_confirm_verdict(const confirm_ask_t *ask)
     if (stored) {
         store_fit(&config, ask);
     }
-    if (stored && screen_confirm_sharing() && ask->input != CONFIRM_BENCH) {   /* a bench is no evidence */
+    if (stored && screen_confirm_sharing() && witnessed(ask)) {
         report_verdict(&config, ask);
     }
     if (ask->state == CONFIRM_KEPT) {
         trial_end();
         if (config.id[0]) {
             digest_note("kept", &config);
+            if (ask->input == CONFIRM_SKIPPED) {
+                panel_nvs_text_set(TRIAL, "ksrc", "skipped");   /* kept untested, as grandfathered is */
+            }
         }
         plain_text(back_on, sizeof(back_on), stored ? config.id : "");
         say_verdict(ask, back_on);

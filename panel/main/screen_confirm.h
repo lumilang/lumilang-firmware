@@ -9,6 +9,7 @@
 #include "panel.h"
 
 #define CONFIRM_SECONDS 30
+#define CONFIRM_PAPER_SECONDS 15   /* added on e-paper, whose full refresh comes first */
 #define CONFIRM_DIGIT_TRIES 3
 #define CONFIRM_MISSES 3         /* touches outside the target shown before a test fails */
 #define CONFIRM_QUEUE_MAX 3        /* three of CONFIRM_REPORT_MAX fit beside the configuration in a 24 KB NVS */
@@ -16,8 +17,9 @@
 #define CONFIRM_TOUCHES_MAX 24     /* presses kept as evidence; more are counted */
 #define CONFIRM_TARGET_MILLIMETRES 10     /* lumilang/TOUCH.md's primary target */
 
-/* CONFIRM_BENCH: answered by a lab image's `screen keep`, never by a person; such a verdict is not reported. */
-typedef enum { CONFIRM_TOUCH, CONFIRM_KEYS, CONFIRM_DIGITS, CONFIRM_NONE, CONFIRM_BENCH } confirm_input_t;
+/* CONFIRM_BENCH: answered by a lab image's `screen keep`; CONFIRM_SKIPPED: the person kept it unverified (`screen skip`).
+ * Neither is evidence about the glass, so neither verdict is reported. */
+typedef enum { CONFIRM_TOUCH, CONFIRM_KEYS, CONFIRM_DIGITS, CONFIRM_NONE, CONFIRM_BENCH, CONFIRM_SKIPPED } confirm_input_t;
 typedef enum { CONFIRM_TOP_LEFT, CONFIRM_TOP_RIGHT, CONFIRM_BOTTOM_RIGHT, CONFIRM_BOTTOM_LEFT, CONFIRM_CORNERS } confirm_corner_t;
 typedef enum { CONFIRM_ASKING, CONFIRM_KEPT, CONFIRM_REVERTED } confirm_state_t;
 typedef enum {
@@ -40,7 +42,7 @@ void panel_nvs_erase(const char *space, const char *key);
 /* panel_setup.c: a configuration as the setup line that would store it, without mac= or Wi-Fi; its length, or -1. */
 int panel_setup_line(const panel_config_t *config, char *out, size_t size);
 /* panel_confirm.c: the glass is asked at once (a live proposal, or this boot's trial); the panel restarts; its LVGL
- * timer, started once the display is up; the console's `screen [ack <id> | refused <id> | share 0|1 | confirm <digits>]`. */
+ * timer, started once the display is up; the console's `screen [ack <id> | refused <id> | share 0|1 | confirm <digits> | digits | skip]`. */
 void panel_confirm_wake(void);
 void panel_confirm_restart(void);
 void panel_confirm_start(void);
@@ -114,8 +116,13 @@ typedef struct {
 /* `shuffle` picks the order the corners are shown in: one at a time, so a mirrored or swapped touch lands outside the
  * one shown and is a miss, where four targets at once would each be found by some corner. */
 void confirm_ask_begin(confirm_ask_t *ask, confirm_input_t input, int64_t now_ms, const char *digits, uint32_t shuffle);
-/* The corner shown now, or CONFIRM_CORNERS when none is. */
-confirm_corner_t confirm_ask_target(const confirm_ask_t *ask);
+/* The corner shown now, or CONFIRM_CORNERS when none is. In the header with the two below so that the picture
+ * (confirm_pattern.c, drawn by a host test with no NVS) and the judge of a touch share one definition. */
+static inline confirm_corner_t confirm_ask_target(const confirm_ask_t *ask)
+{
+    return ask->input == CONFIRM_TOUCH && ask->state == CONFIRM_ASKING && ask->step < CONFIRM_CORNERS
+         ? (confirm_corner_t) ask->order[ask->step] : CONFIRM_CORNERS;
+}
 /* A press at (x, y), kept as evidence: the corner it reached, or -1 for a miss (CONFIRM_MISSES of them fail the test). */
 int confirm_ask_touch(confirm_ask_t *ask, int x, int y, const confirm_geometry_t *geometry, int64_t now_ms);
 /* The controller's own point and strength for the press just kept, where the port knows them. */
@@ -137,14 +144,37 @@ void confirm_ask_switch_digits(confirm_ask_t *ask);
 /* A lab bench answered for the glass: kept, input bench. */
 void confirm_ask_bench(confirm_ask_t *ask);
 void confirm_ask_key(confirm_ask_t *ask);
+/* @req HW-106. The person keeps the configuration without a verdict from the glass. */
+void confirm_ask_skip(confirm_ask_t *ask);
+/* A right code is also accepted on a board with keys, and then the input is digits. */
 bool confirm_ask_digits(confirm_ask_t *ask, const char *typed);
 void confirm_ask_tick(confirm_ask_t *ask, int64_t now_ms);
 int confirm_seconds_left(const confirm_ask_t *ask, int64_t now_ms);
 
 /* A corner target's square: 10 mm, at most a quarter of the short side; on round glass on the diagonals at 72 % of the
  * radius, inside the rim, so both axes still differ. */
-int confirm_target_pixels(int dpi, int width, int height);
-void confirm_corner_box(const confirm_geometry_t *geometry, confirm_corner_t corner, int *x, int *y);
+static inline int confirm_target_pixels(int dpi, int width, int height)
+{
+    int pixels = (CONFIRM_TARGET_MILLIMETRES * dpi * 10 + 253) / 254;   /* rounded up: a minimum, as TOUCH.md says */
+    int most = (width < height ? width : height) / 4;
+    return pixels < most ? pixels : most;
+}
+
+static inline void confirm_corner_box(const confirm_geometry_t *geometry, confirm_corner_t corner, int *x, int *y)
+{
+    int target = geometry->target;
+    int left = 0, top = 0, right = geometry->width - target, bottom = geometry->height - target;
+    if (geometry->round) {
+        int radius = (geometry->width < geometry->height ? geometry->width : geometry->height) / 2;
+        int along = radius * 72 / 100 * 7071 / 10000;   /* 72 % of the radius, on the 45 degree diagonal */
+        left = geometry->width / 2 - along - target / 2;
+        top = geometry->height / 2 - along - target / 2;
+        right = geometry->width / 2 + along - target / 2;
+        bottom = geometry->height / 2 + along - target / 2;
+    }
+    *x = corner == CONFIRM_TOP_LEFT || corner == CONFIRM_BOTTOM_LEFT ? left : right;
+    *y = corner == CONFIRM_TOP_LEFT || corner == CONFIRM_TOP_RIGHT ? top : bottom;
+}
 const char *confirm_corner_name(confirm_corner_t corner);
 const char *confirm_input_name(confirm_input_t input);
 const char *confirm_reason_name(confirm_reason_t reason);

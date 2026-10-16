@@ -4,7 +4,7 @@
     python3 panel/test/test_epd_frame.py [--frame-only] [--faces T,D] [--out DIR]
 
 1. Builds test_epd_frame.c against harness.py's host LVGL with panel/main/epd_frame.h
-   and runs it: the pack, the wire, what LVGL hands the pack.
+   and runs it: the pack, the wire, what LVGL hands the pack, and the code screen of a board without touch.
 2. Boots the shipped set as the NM-EPD-420 with a stored dark theme (HOST_EPD=1
    LUMILANG_THEME=hearth-dark, scenarios/epd-pure.yml: home, the plugin list, settings,
    each light, no label cut short, and idle for 60 s with no flush) and renders lumilang/examples through the render
@@ -18,7 +18,7 @@
    inks as LVGL's RGB565 widens them, no dither, no blend; and lumilang's `light` token lands on the yellow ink.
 Exit 0 passed, 1 failed, 2 could not build.
 
-@req HW-23 @req UI-96 @req UI-97 @req HW-46 @req UI-102
+@req HW-23 @req UI-96 @req UI-97 @req HW-46 @req UI-102 @req HW-106
 """
 import json
 import os
@@ -46,10 +46,13 @@ def frame_test():
     try:
         lib = harness.build_lvgl(quiet=True)
         exe = harness.BUILD / "test_epd_frame"
-        flags = [harness.OPT, "-std=gnu17", "-g", f"-I{ROOT / 'panel' / 'main'}"] + harness.lv_flags()
-        objs, _ = harness.compile_all([(ROOT / "panel" / "test" / "test_epd_frame.c", "test_epd_frame")], flags,
+        flags = ([harness.OPT, "-std=gnu17", "-g", f"-I{ROOT / 'panel' / 'main'}", f"-I{harness.HOST / 'shim'}"]
+                 + [f"-I{path}" for path in harness.ENGINE_INCS] + harness.lv_flags() + harness.MONO_FLAGS)
+        sources = [ROOT / "panel" / "test" / "test_epd_frame.c", ROOT / "panel" / "main" / "confirm_pattern.c"]
+        sources += [path for path in harness.engine_sources() if path.parent.name == "theme"]   # the faces the confirmation screen draws with (HW-106)
+        objects, _ = harness.compile_all([(path, "epd_frame__" + path.stem) for path in sources], flags,
                                       harness.BUILD / "obj-epd-frame", "test_epd_frame")
-        harness.link(objs, exe, extra=[str(lib), f"-Wl,-rpath,{lib.parent}"])
+        harness.link(objects, exe, extra=[str(lib), f"-Wl,-rpath,{lib.parent}"])
     except harness.Refused as e:
         print(f"test_epd_frame: could not build: {e}", file=sys.stderr)
         return 2
