@@ -79,7 +79,6 @@ function makeFingerprint(env) {
   }
   const call = (method, path, body, key, soft) => (!env.api ? (svcNote('none'), null)
     : F.busyUntil > now() ? null : fetchJson(env.api + path, method, body, key, soft));
-
   // Every identify body is cut from one buildSetupPayload() output: what it does not allow never leaves.
   function payload() {
     return B().buildSetupPayload({
@@ -87,7 +86,6 @@ function makeFingerprint(env) {
       asked: [], answers: {}, outcome: F.outcome, import: F.imp, timing: timingOf(F.t),
       versions: {page: env.page, probe: F.raw && F.raw.fw, panel: env.panelVersion, library: F.lib && F.lib.version}}).payload;
   }
-
   // Bring the identify session up to date; on the pick path, or once deleted, nothing is sent.
   async function report(what) {
     if (!B() || !F.raw || !identifying()) return null;
@@ -100,6 +98,7 @@ function makeFingerprint(env) {
     else if (what !== 'detect') {
       out = await call('POST', at + '/outcome', compact(Object.assign({}, p.outcome, proofFields(p.outcome),
         {import: p.import, timing: p.timing, versions: p.versions})), F.session.key);
+      if (out && out.test && env.testResult) env.testResult(out.test);  // @dbg
     }
     await probeUpload();
     return out;
@@ -169,6 +168,7 @@ function makeFingerprint(env) {
   async function startSession(p) {
     if (env.api && !(await gateOpen())) return false;
     const e = {client_id: Q.uuid(), session_key: Q.sessionKey(), body: identifyBody(p), created: new Date().toISOString()};
+    if (F.testFor) e.body.test_for = F.testFor;  // @dbg
     F.entry = e;
     await Q.put(e);
     return deliver(e);
@@ -296,6 +296,7 @@ function makeFingerprint(env) {
     // A restart is a new run: the old session is abandoned (still in the browser's list, so its record can be deleted), its steps dropped.
     env.clearTimeout(loop.timer); Object.assign(loop, {pending: [], lines: [], step: null, current: null, reply: null, failures: 0, seen: [], consent: {}, installed: null, probeGone: false});
     Object.assign(F, {active: true, raw: null, tried: [], sectionMissing: false, session: null, starting: null, entry: null, outcome: null, attempt: null, passedLine: null});
+    F.testFor = env.testFor ? env.testFor() : null; if (F.testFor) F.choice = null;  // @dbg
     F.t.detect0 = now();
     $('fpBox').hidden = false;
     askHello();
