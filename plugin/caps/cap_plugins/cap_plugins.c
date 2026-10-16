@@ -24,6 +24,8 @@ static size_t (*s_list)(char *, size_t, char *, size_t, uint32_t *, size_t);
 static const char *(*s_ask)(const char *);
 static const char *(*s_drop)(const char *);
 static bool (*s_asked)(char *, size_t, char *, size_t, uint32_t *, uint32_t *);
+static bool (*s_install)(const char *, const char *, const char *, uint32_t, const char *, const char *,
+                         const char *, char *, size_t);
 
 void cap_plugins_provide(
     size_t (*list)(char *ids, size_t idn, char *versions, size_t vern,
@@ -37,6 +39,13 @@ void cap_plugins_provide(
     s_ask   = ask;
     s_drop  = drop;
     s_asked = asked;
+}
+
+void cap_plugins_provide_install(
+    bool (*install)(const char *id, const char *kind, const char *url, uint32_t bytes, const char *sha256,
+                    const char *version, const char *caps, char *why, size_t why_size))
+{
+    s_install = install;
 }
 
 bool cap_plugins_available(void)
@@ -150,4 +159,16 @@ esp_err_t cap_plugins_request(const char *id, char *why, size_t whyn)
 esp_err_t cap_plugins_remove(const char *id, char *why, size_t whyn)
 {
     return forward(s_drop, id, "this image has no plugin storage", why, whyn);
+}
+
+esp_err_t cap_plugins_install(const char *id, const char *kind, const char *url, uint32_t bytes,
+                              const char *sha256, const char *version, const char *caps,
+                              char *why, size_t why_size)
+{
+    char sentence[160] = "this image cannot install from the store";
+    bool done = s_install && s_install(id, kind, url, bytes, sha256, version, caps, sentence, sizeof sentence);
+    if (why && why_size) {
+        snprintf(why, why_size, "%s", done ? "" : sentence);
+    }
+    return done ? ESP_OK : s_install ? ESP_ERR_INVALID_STATE : ESP_ERR_NOT_SUPPORTED;
 }

@@ -1766,67 +1766,43 @@
   },
   "panel/main/panel_plug_mqtt.c::20587f9be7": {
    "file": "panel/main/panel_plug_mqtt.c",
-   "line": 45,
+   "line": 42,
    "lines": 18,
    "words": 190
   },
   "panel/main/panel_plug_mqtt.c::38b47d3fcd": {
    "file": "panel/main/panel_plug_mqtt.c",
-   "line": 374,
+   "line": 291,
    "lines": 11,
    "words": 121
   },
-  "panel/main/panel_plug_mqtt.c::391d23760d": {
-   "file": "panel/main/panel_plug_mqtt.c",
-   "line": 339,
-   "lines": 14,
-   "words": 155
-  },
-  "panel/main/panel_plug_mqtt.c::546bd6e2b1": {
-   "file": "panel/main/panel_plug_mqtt.c",
-   "line": 85,
-   "lines": 12,
-   "words": 128
-  },
   "panel/main/panel_plug_mqtt.c::9ecb18f28b": {
    "file": "panel/main/panel_plug_mqtt.c",
-   "line": 217,
+   "line": 149,
    "lines": 11,
    "words": 143
   },
-  "panel/main/panel_plug_mqtt.c::b5a7c08c5f": {
-   "file": "panel/main/panel_plug_mqtt.c",
-   "line": 776,
-   "lines": 12,
-   "words": 138
-  },
-  "panel/main/panel_plug_mqtt.c::beb89d4e54": {
-   "file": "panel/main/panel_plug_mqtt.c",
-   "line": 765,
-   "lines": 11,
-   "words": 111
-  },
   "panel/main/panel_plug_mqtt.h::0ec6d099de": {
    "file": "panel/main/panel_plug_mqtt.h",
-   "line": 173,
+   "line": 163,
    "lines": 13,
    "words": 159
   },
   "panel/main/panel_plug_mqtt.h::26749416d0": {
    "file": "panel/main/panel_plug_mqtt.h",
-   "line": 159,
+   "line": 149,
    "lines": 11,
    "words": 136
   },
   "panel/main/panel_plug_mqtt.h::2678151480": {
    "file": "panel/main/panel_plug_mqtt.h",
-   "line": 139,
+   "line": 129,
    "lines": 8,
    "words": 107
   },
   "panel/main/panel_plug_mqtt.h::e4ac24ac07": {
    "file": "panel/main/panel_plug_mqtt.h",
-   "line": 101,
+   "line": 102,
    "lines": 9,
    "words": 117
   },
@@ -2738,37 +2714,31 @@
   },
   "plugin/caps/cap_plugins/include/cap_plugins.h::4c0ea549c4": {
    "file": "plugin/caps/cap_plugins/include/cap_plugins.h",
-   "line": 113,
+   "line": 87,
    "lines": 9,
    "words": 108
   },
-  "plugin/caps/cap_plugins/include/cap_plugins.h::775b5d0305": {
-   "file": "plugin/caps/cap_plugins/include/cap_plugins.h",
-   "line": 2,
-   "lines": 38,
-   "words": 360
-  },
   "plugin/caps/cap_plugins/include/cap_plugins.h::924fa7af75": {
    "file": "plugin/caps/cap_plugins/include/cap_plugins.h",
-   "line": 145,
+   "line": 131,
    "lines": 23,
    "words": 258
   },
   "plugin/caps/cap_plugins/include/cap_plugins.h::cedb59be57": {
    "file": "plugin/caps/cap_plugins/include/cap_plugins.h",
-   "line": 49,
+   "line": 23,
    "lines": 13,
    "words": 152
   },
   "plugin/caps/cap_plugins/include/cap_plugins.h::e1df175590": {
    "file": "plugin/caps/cap_plugins/include/cap_plugins.h",
-   "line": 130,
+   "line": 104,
    "lines": 11,
    "words": 135
   },
   "plugin/caps/cap_plugins/include/cap_plugins.h::eda37b9a14": {
    "file": "plugin/caps/cap_plugins/include/cap_plugins.h",
-   "line": 80,
+   "line": 54,
    "lines": 10,
    "words": 113
   },

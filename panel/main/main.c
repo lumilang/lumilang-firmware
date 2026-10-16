@@ -35,6 +35,7 @@
 #include "navbar.h"
 #include "panel_gesture.h"
 #include "panel_plug_req.h"
+#include "panel_plug_install.h"
 #include "panel_globals.h"
 #include "ota_screen.h"
 #include "panel_time.h"
@@ -866,7 +867,7 @@ void app_main(void)
     panel_mqtt_log_start(NULL, ui_ota_progress);
     panel_chain_boot();   /* after the log sink, so the loader's outcome reaches up/log. @req OTA-11 */
 
-    panel_plug_req_publish();   /* and this board's plugin storage: @req PLG-77 */
+    panel_plug_req_publish(); panel_plug_install_start();   /* the board's plugin storage: @req PLG-77 @req PLG-107 */
     plug_start_all();
     panel_lumip_start();   /* @req HW-37 @req HW-39 */
     panel_confirm_start();   /* @req HW-73: the board-settings test, on this task's timers */

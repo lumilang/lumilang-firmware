@@ -123,6 +123,9 @@ const char *fake_plugins_last_request(void);
 const char *fake_plugins_last_remove(void);
 int         fake_plugins_request_count(void);
 int         fake_plugins_remove_count(void);
+void fake_plugins_refuse_install(const char *why);   /* @req PLG-107: the installer refuses, with this sentence */
+const char *fake_plugins_last_install(void);
+int         fake_plugins_install_count(void);
 
 /* ----------------------------------------------- time (the real capability,
  * with a scriptable panel behind it)                                        */

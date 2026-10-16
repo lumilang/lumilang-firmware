@@ -82,6 +82,7 @@
 #include <stddef.h>
 #include <stdint.h>
 
+#include "panel_plugfs.h"
 #include "pluginfs.h"
 
 /* How the receiver answers. One line of text, already formatted, to be
@@ -121,20 +122,9 @@ bool panel_plug_mqtt_data(const char *topic, int topic_len,
  * writing dirty) until the next reboot's reclaim scan otherwise. */
 void panel_plug_mqtt_reset(const char *why);
 
-/* One PluginFS entry, copied out rather than pointed to - see
- * panel_plug_mqtt_list()'s own comment on why a copy, not a pointer, is
- * what crosses the task boundary this call exists for. @req PLG-49 */
-typedef struct {
-    char     id[PLUGINFS_PLUGIN_ID_LEN];
-    char     version[PLUGINFS_VERSION_LEN];
-    uint32_t length;
-} panel_plug_mqtt_entry_t;
-
-/* PLUGINFS_MAX_ENTRIES restated: a caller sizing an array for
- * panel_plug_mqtt_list() has no other reason to include pluginfs.h at all,
- * and every existing entry point of this file already takes that
- * dependency on its behalf. @req PLG-49 */
-#define PANEL_PLUG_MQTT_LIST_MAX PLUGINFS_MAX_ENTRIES
+/* One PluginFS entry, copied out (panel_plugfs.h). @req PLG-49 */
+typedef panel_plugfs_entry_t panel_plug_mqtt_entry_t;
+#define PANEL_PLUG_MQTT_LIST_MAX PANEL_PLUGFS_LIST_MAX
 
 /* Copies every occupied PluginFS entry into `out` (room for `max`) and
  * returns how many entries this board actually has - which may exceed

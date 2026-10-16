@@ -43,6 +43,9 @@ static char s_refuse_drop[128];
 static char s_last_ask[CAP_PLUGINS_ID_LEN];
 static char s_last_drop[CAP_PLUGINS_ID_LEN];
 static int  s_asks, s_drops;
+static char s_refuse_install[128];
+static char s_last_install[CAP_PLUGINS_ID_LEN];
+static int  s_installs;
 
 static size_t p_list(char *ids, size_t idn, char *versions, size_t vern,
                      uint32_t *lengths, size_t max)
@@ -89,6 +92,20 @@ static const char *p_drop(const char *id)
     return "no such plugin on this board";
 }
 
+static bool provided_install(const char *id, const char *kind, const char *url, uint32_t bytes,
+                      const char *sha256, const char *version, const char *caps, char *why, size_t why_size)
+{
+    (void) kind; (void) url; (void) sha256; (void) caps;
+    s_installs++;
+    snprintf(s_last_install, sizeof(s_last_install), "%s", id ? id : "");
+    if (s_refuse_install[0]) {
+        snprintf(why, why_size, "%s", s_refuse_install);
+        return false;
+    }
+    fake_plugins_hold(id, version ? version : "1", bytes);
+    return true;
+}
+
 static bool p_asked(char *id, size_t idn, char *state, size_t staten,
                     uint32_t *written, uint32_t *total)
 {
@@ -106,6 +123,7 @@ void fake_plugins_reset(void)
 {
     /* Back to an image whose application never registered. */
     cap_plugins_provide(NULL, NULL, NULL, NULL);
+    cap_plugins_provide_install(NULL);
     s_n_held = 0;
     s_asked_id[0] = '\0';
     s_state[0] = '\0';
@@ -115,11 +133,15 @@ void fake_plugins_reset(void)
     s_last_ask[0] = '\0';
     s_last_drop[0] = '\0';
     s_asks = s_drops = 0;
+    s_refuse_install[0] = '\0';
+    s_last_install[0] = '\0';
+    s_installs = 0;
 }
 
 void fake_plugins_provide_defaults(void)
 {
     cap_plugins_provide(p_list, p_ask, p_drop, p_asked);
+    cap_plugins_provide_install(provided_install);
 }
 
 void fake_plugins_hold(const char *id, const char *version, uint32_t length)
@@ -160,3 +182,11 @@ const char *fake_plugins_last_request(void) { return s_last_ask; }
 const char *fake_plugins_last_remove(void)  { return s_last_drop; }
 int         fake_plugins_request_count(void) { return s_asks; }
 int         fake_plugins_remove_count(void)  { return s_drops; }
+
+void fake_plugins_refuse_install(const char *why)
+{
+    snprintf(s_refuse_install, sizeof(s_refuse_install), "%s", why ? why : "refused");
+}
+
+const char *fake_plugins_last_install(void)  { return s_last_install; }
+int         fake_plugins_install_count(void) { return s_installs; }

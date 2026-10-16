@@ -1,0 +1,264 @@
+/* @req PLG-107 - see panel_plug_install.h. */
+#include "panel_plug_install.h"
+
+#include <stdio.h>
+#include <string.h>
+
+bool plug_install_kind_ok(const char *kind, bool sig_ok)
+{
+    (void) sig_ok;              /* a signed non-Python kind is a later change */
+    return kind != NULL && !strcmp(kind, "python");
+}
+
+bool plug_install_id_ok(const char *id)
+{
+    static const char CHARACTERS[] = "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789._-";
+    size_t length = id != NULL ? strlen(id) : 0;
+    return length > 0 && length < PLUGINFS_PLUGIN_ID_LEN && strspn(id, CHARACTERS) == length;
+}
+
+bool plug_install_cap_announced(const char *announced, const char *name)
+{
+    char quoted[24];
+    return announced != NULL && snprintf(quoted, sizeof quoted, "\"%s\"", name) < (int) sizeof quoted
+        && strstr(announced, quoted) != NULL;
+}
+
+/* The first name of `caps` the panel does not announce, into `missing`; false when there is one. */
+static bool caps_announced(const char *announced, const char *caps, char *missing, size_t room)
+{
+    while (caps != NULL && *caps != '\0') {
+        const char *end = strchr(caps, ',');
+        size_t length = end != NULL ? (size_t)(end - caps) : strlen(caps);
+        char name[24];
+        snprintf(name, sizeof name, "%.*s", (int) length, caps);
+        if (length == 0 || length >= sizeof name || !plug_install_cap_announced(announced, name)) {
+            snprintf(missing, room, "%.*s", (int) length, caps);
+            return false;
+        }
+        caps = end != NULL ? end + 1 : caps + length;
+    }
+    return true;
+}
+
+typedef struct {
+    const plug_install_ports_t *ports;
+    uint8_t  digest_state[PLUGINFS_DIGEST_STATE_LEN];
+    uint32_t bytes;
+    uint32_t received;
+    char     reason[120];
+} install_job_t;
+
+static void fail(install_job_t *job, const char *what)
+{
+    if (job->reason[0] == '\0') {
+        snprintf(job->reason, sizeof job->reason, "%s", what);
+    }
+}
+
+static bool take_piece(const void *data, size_t size, void *sink_context)
+{
+    install_job_t *job = sink_context;
+    const plug_install_ports_t *ports = job->ports;
+    if (job->reason[0] != '\0') {
+        return false;
+    }
+    if (size > job->bytes - job->received) {                                  /* GUARD: body longer than declared */
+        fail(job, "the file is longer than the store declared");
+        return false;
+    }
+    ports->lock(ports->context);
+    pluginfs_err_t rc = pluginfs_write_chunk(ports->fs, &ports->fs->session, data, (uint32_t) size);
+    ports->unlock(ports->context);
+    if (rc != PLUGINFS_OK) {
+        fail(job, "plugin storage refused a chunk");
+        return false;
+    }
+    ports->fs->digest->update(job->digest_state, data, size);
+    job->received += (uint32_t) size;
+    return true;
+}
+
+/* Opens the one write session; false with the reason when storage is busy or refuses. */
+static bool open_session(const plug_install_ports_t *ports, const plug_install_request_t *request,
+                         const char *filename, const char *version, char *reason, size_t reason_size)
+{
+    ports->lock(ports->context);
+    /* PluginFS has one write session: a second begin is BUSY, and the other writer's session is left alone. */
+    pluginfs_write_handle_t *handle = NULL;       /* the session is ports->fs->session */
+    pluginfs_err_t rc = pluginfs_write_begin(ports->fs, request->id, filename, request->bytes, version,
+                                             request->sha256, NULL, NULL, &handle);
+    if (rc == PLUGINFS_OK) {
+        ports->hold(ports->context, true);
+    }
+    ports->unlock(ports->context);
+    if (rc == PLUGINFS_ERR_BUSY) {
+        snprintf(reason, reason_size, "a plugin write is already open");
+    } else if (rc != PLUGINFS_OK) {
+        snprintf(reason, reason_size, "plugin storage would not take it (code %d)", (int) rc);
+    }
+    return rc == PLUGINFS_OK;
+}
+
+/* Ends the session: commits it when nothing failed, otherwise frees its reservation. */
+static void close_session(install_job_t *job, bool commit)
+{
+    const plug_install_ports_t *ports = job->ports;
+    ports->lock(ports->context);
+    if (commit && pluginfs_write_end(ports->fs, &ports->fs->session) != PLUGINFS_OK) {
+        fail(job, "plugin storage would not commit the file");
+    } else if (!commit) {                                                     /* GUARD: cleanup on failure */
+        pluginfs_write_abort(ports->fs, &ports->fs->session);
+    }
+    ports->hold(ports->context, false);
+    ports->unlock(ports->context);
+}
+
+/* Refusals decided before any storage or network is touched; NULL when the request may run. */
+static const char *refusal(const plug_install_ports_t *ports, const plug_install_request_t *request,
+                           char *detail, size_t detail_size)
+{
+    if (!plug_install_id_ok(request->id)) {
+        return "that is not a plugin id this board could hold";
+    }
+    if (!plug_install_kind_ok(request->kind, false)) {                        /* GUARD: kind */
+        return "that kind of app does not install from the store";
+    }
+    if (request->url == NULL || request->url[0] == '\0' || request->bytes == 0
+        || (request->version != NULL && strlen(request->version) >= PLUGINFS_VERSION_LEN)) {
+        return "the store's entry is incomplete";
+    }
+    if (!caps_announced(ports->announced, request->caps, detail, detail_size)) { /* GUARD: caps */
+        return "this panel does not announce a capability the app needs";
+    }
+    if (ports->free_internal(ports->context) < PLUG_INSTALL_FLOOR_BYTES) {    /* GUARD: floor */
+        return "too little internal memory is free to fetch it now";
+    }
+    return NULL;
+}
+
+bool plug_install_run(const plug_install_ports_t *ports, const plug_install_request_t *request,
+                      char *reason, size_t reason_size)
+{
+    char detail[24] = "";
+    const char *refused = refusal(ports, request, detail, sizeof detail);
+    if (refused != NULL) {
+        snprintf(reason, reason_size, "%s%s%s", refused, detail[0] ? ": " : "", detail);
+        return false;
+    }
+    char filename[PLUGINFS_FILENAME_LEN];
+    const char *extension = !strcmp(request->kind, "python") ? ".json" : ".wasm";    /* a document, or a module */
+    int filename_length = snprintf(filename, sizeof filename, "%s%s", request->id, extension);
+    if (filename_length >= (int) sizeof filename) {
+        snprintf(reason, reason_size, "that id is too long for a file name");
+        return false;
+    }
+    const char *version = request->version != NULL && request->version[0] != '\0' ? request->version : "1";
+    if (!open_session(ports, request, filename, version, reason, reason_size)) {      /* GUARD: a refused begin fetches nothing */
+        return false;
+    }
+
+    install_job_t job = { .ports = ports, .bytes = request->bytes };
+    ports->fs->digest->init(job.digest_state);
+    int fetched = ports->fetch(ports->context, request->url, take_piece, &job);
+    if (fetched != 0) {
+        fail(&job, "the fetch failed");
+    }
+    if (job.received != job.bytes) {                                          /* GUARD: body shorter than declared */
+        fail(&job, "the file is shorter than the store declared");
+    }
+    uint8_t actual[PLUGINFS_SHA256_LEN];
+    if (job.reason[0] == '\0') {
+        ports->fs->digest->final(job.digest_state, actual);
+        if (memcmp(actual, request->sha256, sizeof actual) != 0) {            /* GUARD: sha256 */
+            fail(&job, "the file does not match the store's sha256");
+        }
+    } else if (ports->fs->digest->abort != NULL) {
+        ports->fs->digest->abort(job.digest_state);
+    }
+    close_session(&job, job.reason[0] == '\0');
+    snprintf(reason, reason_size, "%s", job.reason);
+    return job.reason[0] == '\0';
+}
+
+/* ---------------------------------------------------------------- the board */
+
+#ifdef ESP_PLATFORM
+
+#include "esp_heap_caps.h"
+#include "esp_log.h"
+
+#include "ctrl_channel.h"       /* ctrl_caps(): what this panel announces */
+#include "panel_ota_mqtt.h"     /* panel_ota_mqtt_hex32() */
+#include "panel_plugfs.h"
+
+static const char *TAG = "plugstore";
+
+/* Defined by cap_https and cap_plugins when a set asked for them; weak for the reason panel_plug_req.c states. */
+__attribute__((weak)) esp_err_t cap_https_get_stream(const char *url, plug_install_sink_t sink, void *sink_context);
+__attribute__((weak)) void cap_plugins_provide_install(
+    bool (*install)(const char *id, const char *kind, const char *url, uint32_t bytes, const char *sha256,
+                    const char *version, const char *caps, char *why, size_t why_size));
+
+static void lock_storage(void *context) { (void) context; panel_plugfs_lock(); }
+static void unlock_storage(void *context) { (void) context; panel_plugfs_unlock(); }
+static void hold_storage(void *context, bool held) { (void) context; panel_plugfs_hold(held); }
+
+static uint32_t free_internal(void *context)
+{
+    (void) context;
+    return (uint32_t) heap_caps_get_free_size(MALLOC_CAP_INTERNAL);
+}
+
+static void log_heap(const char *when)
+{
+    ESP_LOGW(TAG, "%s: heap_int %u heap_int_min %u", when,
+             (unsigned) heap_caps_get_free_size(MALLOC_CAP_INTERNAL),
+             (unsigned) heap_caps_get_minimum_free_size(MALLOC_CAP_INTERNAL));
+}
+
+static int fetch_from_store(void *context, const char *url, plug_install_sink_t sink, void *sink_context)
+{
+    (void) context;
+    log_heap("fetch start");
+    esp_err_t rc = cap_https_get_stream(url, sink, sink_context);
+    log_heap("fetch end");
+    return rc == ESP_OK ? 0 : (int) rc;
+}
+
+static bool install(const char *id, const char *kind, const char *url, uint32_t bytes, const char *sha256,
+                    const char *version, const char *caps, char *why, size_t why_size)
+{
+    plug_install_request_t request = { .id = id, .kind = kind, .url = url, .version = version, .caps = caps,
+                                       .bytes = bytes };
+    pluginfs_t *fs = panel_plugfs_fs();
+    if (fs == NULL) {
+        snprintf(why, why_size, "no persistent plugin storage on this target");
+    } else if (cap_https_get_stream == NULL) {
+        snprintf(why, why_size, "this image cannot fetch over HTTPS");
+    } else if (sha256 == NULL || !panel_ota_mqtt_hex32(sha256, request.sha256)) {
+        snprintf(why, why_size, "the store's sha256 is not 64 hex characters");
+    } else {
+        plug_install_ports_t ports = { .fs = fs, .announced = ctrl_caps(), .lock = lock_storage,
+                                       .unlock = unlock_storage, .hold = hold_storage,
+                                       .free_internal = free_internal, .fetch = fetch_from_store };
+        bool done = plug_install_run(&ports, &request, why, why_size);
+        ESP_LOGW(TAG, "install %s: %s", done ? "done" : "refused", done ? "" : why);
+        return done;
+    }
+    return false;
+}
+
+void panel_plug_install_start(void)
+{
+    panel_plugfs_mount();
+    if (cap_plugins_provide_install != NULL && panel_plugfs_fs() != NULL) {
+        cap_plugins_provide_install(install);
+    }
+}
+
+#else   /* the host tier links main.c and has no storage to mount */
+
+void panel_plug_install_start(void) {}
+
+#endif

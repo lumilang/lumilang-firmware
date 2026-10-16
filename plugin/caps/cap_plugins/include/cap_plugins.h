@@ -1,41 +1,15 @@
 #pragma once
 /*
- * Capability `plugins` - what this board actually holds, asking for one, and
- * dropping one.
- *
- * `store` (cap_store.h) is the other half of the same subject and they are not
- * the same question. That capability is about *sets*: which composed image
- * this panel follows, changed by writing one URL for OTA-3's watch to find.
- * This one is about the individual plugin modules a board can hold beside its
- * composed image - received over the broker into PluginFS (PLG-46), loaded
- * (PLG-50), enumerated (PLG-49) and removed (PLG-48). A screen that showed one
- * and called it the other would be telling somebody a comfortable thing it
- * does not know, which is why both exist.
- *
- * Three things a plugin can do here, and exactly one of them is a round trip:
- *
- *   list    what persistent storage holds right now, whatever this image was
- *           built with. Local, immediate.
- *   drop    take one off. Local, immediate - it is `pluginfs_remove()` under
- *           the same lock the broker's own remove verb takes, not a message
- *           the board sends to itself.
- *   ask     publish "please push me this" on disp/<id>/up/plug/request, and
- *           watch. This one is not local and does not complete on its own:
- *           the answer is an ordinary dn/plug/ push, which a person or a tool
- *           watching that topic sends. There is no service in this project
- *           that watches up/ and answers, and this capability does not pretend
- *           there is - cap_plugins_status() reports `waiting` for as long as
- *           that is true and `unanswered` when the wait runs out, rather than
- *           a progress bar for a transfer nobody started.
- *
- * @req PLG-77
- *
- * The application supplies the implementation at boot, the same direction and
- * for the same linking reason cap_store.h explains: a component cannot reach
- * into `main`. A plugin never sees the difference, and an image composed with
- * this capability but no provider behind it answers empty rather than
- * crashing - cap_plugins_available() is how a screen asks which it is before
- * offering a control that could not work.
+ * Capability `plugins` - the plugin modules this board's storage holds (not
+ * the composed set: that is `store`). A plugin can:
+ *   list     what storage holds. Local.
+ *   drop     take one off, under the broker remove verb's lock. Local.
+ *   install  fetch a store app over HTTPS into storage (PLG-107). Blocks.
+ *   ask      publish "push me this" on up/plug/request and report `waiting`
+ *            or `unanswered` honestly: nothing answers it automatically.
+ * The application supplies the implementation at boot; with none, every
+ * accessor answers empty or refuses with a sentence, and
+ * cap_plugins_available() says so. @req PLG-77
  */
 /* @req PLG-46 */
 /* @req PLG-48 */
@@ -140,7 +114,19 @@ void cap_plugins_status(cap_plugins_status_t *out);
  * push once put there. */
 esp_err_t cap_plugins_remove(const char *id, char *why, size_t whyn);
 
+/* Fetch the one file at `url` over HTTPS, check `bytes` and `sha256` (64 hex), write it to storage.
+ * Blocks: call it from a plug_job(). `version` and `caps` (comma-separated capability names) may be NULL.
+ * ESP_OK, or a sentence in `why`: nothing is left on storage after a refusal. @req PLG-107 */
+esp_err_t cap_plugins_install(const char *id, const char *kind, const char *url, uint32_t bytes,
+                              const char *sha256, const char *version, const char *caps,
+                              char *why, size_t why_size);
+
 /* --- what the application calls, once, at boot -------------------------- */
+
+/* The board's installer, apart from cap_plugins_provide() so its other provider (Android) needs no change. */
+void cap_plugins_provide_install(
+    bool (*install)(const char *id, const char *kind, const char *url, uint32_t bytes, const char *sha256,
+                    const char *version, const char *caps, char *why, size_t why_size));
 
 /* Hand this capability the board's plugin storage. Four function pointers and
  * not a struct, for the reason cap_store_provide() states: the application
