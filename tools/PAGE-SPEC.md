@@ -18,6 +18,7 @@ Scope: `tools/mksite.py` (page `index.html`, copy `install/detect.html`, owner p
 | Owner page `install.html` | §12 |
 | Conformance | §13 |
 | UNSPECIFIED / PENDING | §14 |
+| Cards (PENDING, WEB-58..60) | §16 |
 
 ## 1. Flows
 
@@ -170,3 +171,35 @@ Page flows are replayed against recorded real sessions (DEC-150): `python3 tools
 
 Confidence (DEC-150): each backtested decision names the real data it was judged on and its size (records, units, models), what that supports and what it cannot, and one label: `backtested-real` (enough real data, held out), `backtested-thin` (real but few units or models) or `simulated-only` (no real record). Thin and simulated-only stay marked until more data exists, and the entry names the cheapest next measurement that would raise it.
 
+
+## 16. Cards (PENDING, WEB-58, WEB-59, WEB-60; DEC-157, DEC-152, DEC-158)
+
+Recommendation, not built yet. One step, one card; all are full-screen.
+
+| # | Card |
+|---|---|
+| 1 | Board selection (search without a count, compact firmware list, large "Detect my board") |
+| 2 | Probe consent and safety |
+| 3 | Probe running |
+| 4 | Ask (one per question) |
+| 5 | Candidate and confirm ("Use this board" at once; firmware prefetch runs behind it) |
+| 6 | Flash plan |
+| 7 | Flashing |
+| 8 | Wi-Fi, optional (WEB-57) |
+| 9 | Screen and touch check |
+| 10 | Done or failed |
+
+**Full-screen** means the card covers most of the viewport, shows one step, a quiet Back or Cancel link and nothing else scrolling in.
+
+**Transitions.** Only a choice or a press moves to the next card; nothing else navigates. A reload or new page session never resumes a card of an earlier run and never joins a probe run in progress: it ends the run and starts at the first card (DEC-152, DEC-158). A flashing in progress (port handover) is not a probe run and continues. A run starts clean, with no remembered pick or earlier-run state in its cards. This replaces the restart card of §1 "Reload with a running probe" once built. The change fades 150 ms; under `prefers-reduced-motion` it is instant.
+
+**Layout contract** (nothing shifts):
+- A card is header, body, action area. The action area has a reserved height with fixed slots: primary, secondary, link.
+- A button that does not apply is `visibility:hidden` or `disabled`, never removed.
+- A question's options sit in a fixed grid sized for its options.
+- The working indicator (WEB-44) has a reserved slot; it appears only after about 400 ms.
+- After first paint no element above the buttons changes height except by the card change.
+
+**Phone and focus.** At 400 px a card is one column and the action area sits at the bottom. On a card change focus moves to the new card's first control, which is the primary button when there is one; Tab order is header, body, actions, link; the change is announced by the live region.
+
+**Outside cards.** Only the debug build's log inspector (WEB-56). Proof: `tools/test_page_cards.js` (PENDING) measures the action area's box before and after each step.
