@@ -588,5 +588,11 @@
   "ask.draw.corner.none": "No square",
   "preview.corner.alt": "A black screen with a white square in the top-left corner.",
   "detect.tell": "Tell us about the board",
-  "notrec.support": "Ask for support for this board"
+  "notrec.support": "Ask for support for this board",
+  "listen.head": "Press the buttons",
+  "listen.body": "Press every button or turn the knob once; BOOT is fine, and RESET is handled.",
+  "listen.pin": "pin {pin}",
+  "listen.reset": "That was RESET, press the others",
+  "listen.done": "Done",
+  "listen.none": "There are none"
 }

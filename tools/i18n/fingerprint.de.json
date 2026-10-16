@@ -588,5 +588,11 @@
   "ask.draw.corner.none": "Kein Quadrat",
   "preview.corner.alt": "Ein schwarzer Bildschirm mit einem weißen Quadrat in der linken oberen Ecke.",
   "detect.tell": "Erzähl uns vom Board",
-  "notrec.support": "Support für dieses Board anfragen"
+  "notrec.support": "Support für dieses Board anfragen",
+  "listen.head": "Tasten drücken",
+  "listen.body": "Drücke jede Taste oder drehe den Knopf einmal; BOOT ist in Ordnung, und RESET wird abgefangen.",
+  "listen.pin": "Pin {pin}",
+  "listen.reset": "Das war RESET, drücke die anderen",
+  "listen.done": "Fertig",
+  "listen.none": "Es gibt keine"
 }

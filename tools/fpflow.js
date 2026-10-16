@@ -142,6 +142,7 @@ function makeFingerprint(env) {
   // msg null or another firmware's: nothing yet; a later try or the board's own record may still open the gate. A gate
   // its record opened takes the build a later hello gives.
   function onHello(msg) {
+    if (msg && msg.fwk === 'probe') Listen.resume();
     if (!msg || (msg.fwk !== 'probe' && msg.fwk !== 'panel') || (F.hello && (F.hello.build || !msg.build))) return;
     F.hello = {fwk: msg.fwk, build: HEX16.test(String(msg.build)) ? String(msg.build) : null};
     env.clearTimeout(F.gateTimer);
@@ -276,8 +277,8 @@ function makeFingerprint(env) {
   }
   // The ROM's own banner, printed at every reset whatever runs after it (§1): strap and reset reason.
   function onRaw(line) {
-    const m = new RegExp('rst:0x([0-9a-f]+).*boot:0x([0-9a-f]+)', 'i').exec(line);
-    if (m) F.rom = {rst: parseInt(m[1], 16), strap: parseInt(m[2], 16)};
+    const banner = new RegExp('rst:0x([0-9a-f]+).*boot:0x([0-9a-f]+)', 'i').exec(line);
+    if (banner) { F.rom = {rst: parseInt(banner[1], 16), strap: parseInt(banner[2], 16)}; Listen.restarted(); }
   }
   function begin() {
     if (!B() || !identifying()) return false;
@@ -285,8 +286,9 @@ function makeFingerprint(env) {
     F.lib = lr.library || {version: null, boards: {}, catalogue: {}};
     if (!lr.ok) env.log('[board library refused: ' + lr.errors.slice(0, 3).join(', ') + ']');
     // A restart is a new run: the old session is abandoned (still in the browser's list, so its record can be deleted), its steps dropped.
-    env.clearTimeout(loop.timer); Object.assign(loop, {pending: [], lines: [], step: null, current: null, reply: null, failures: 0, seen: [], consent: {}, installed: null, probeGone: false, said: [], findingWaits: 0});
+    env.clearTimeout(loop.timer); Object.assign(loop, {pending: [], lines: [], step: null, current: null, reply: null, failures: 0, seen: [], consent: {}, installed: null, probeGone: false, said: [], answered: {}, findingWaits: 0});
     Object.assign(F, {halted: false, active: true, raw: null, tried: [], sectionMissing: false, session: null, starting: null, entry: null, outcome: null, attempt: null, passedLine: null});
+    Listen.reset();
     F.testFor = env.testFor ? env.testFor() : null; if (F.testFor) F.choice = null;  // @dbg
     F.t.detect0 = now();
     askHello();
@@ -339,6 +341,7 @@ function makeFingerprint(env) {
   }
   // --- after the fingerprint: the service's steps, one at a time (WEB-34) ------------------------------------------
   // The page ranks and orders nothing: each answer names one `step`, which it carries out and answers with the probe's lines, until a candidate is kept or the person stops.
+  const Listen = makeListen({env, $, t, button, draw: stepCard, hold: running, lines: () => loop.lines});
   const loop = {pending: [], lines: [], step: null, current: null, failures: 0, seen: [], consent: {}, installed: null, probeGone: false, touch: null, answered: {}, said: []};
   // The record that ends each console verb's work; an `err` ends any of them.
   const STEP_DONE = {i2cscan: 'i2cscan', step: 'step', touchrst: 'touch_reset', expander: 'expander_step', rail: 'rail', lamp: 'lamp', 'lamp map': 'lamp_map',
@@ -365,6 +368,7 @@ function makeFingerprint(env) {
     if (!line) return;
     loop.lines.push(line);
     if (loop.lines.length > 1200) loop.lines.splice(0, loop.lines.length - 1200);
+    Listen.line(line);
     if (line.t === 'panel' && !('up' in line)) loop.probeGone = true;   // the probe's own map record carries `up`
     if (loop.step) stepLine(loop.step, line);
   }
@@ -403,6 +407,7 @@ function makeFingerprint(env) {
   function stop() {
     env.clearTimeout(loop.timer); env.clearTimeout(F.timer); loop.step = null; Object.assign(F, {active: false, halted: true});
     if (trial.job) stopTest(); running(false); env.waiting(false);
+    Listen.stop();
   }
 
   const heading = candidate => tx(weakOf(candidate) ? 'loop.possibly' : 'loop.candidate', {name: nameOf(candidate.board)});
@@ -412,7 +417,9 @@ function makeFingerprint(env) {
   const probeRecordWhole = () => !!(F.session && F.hello && F.raw && !F.sectionMissing);
   const probePassed = (candidate, step) => probeRecordWhole() && !!candidate && step.kind === 'confirm' && !!(step.line || candidate.line);
 
-  function renderCandidate(reply) {
+  // @req WEB-73 - the card comes first on an e-paper shortlist, then the reply is drawn as it always was.
+  const renderCandidate = reply => (Listen.wanted(reply, F.hello, loop) ? Listen.start(() => renderReply(reply)) : renderReply(reply));
+  function renderReply(reply) {
     const candidate = (reply.candidates || [])[0], step = stepOf(reply), probeStep = isProbeStep(step), passed = probePassed(candidate, step);
     loop.reply = reply;
     loop.current = candidate ? opened(loop, candidate) : null;   // a probe step can come before any candidate: its lines are what the service ranks by
@@ -1279,6 +1286,65 @@ function touchFailedHtml(record, tx) {
     '<button class="btn ghost" id="fpTouchRetry">' + tx('touch.retry') + '</button><button class="btn ghost" id="fpTouchNone">' + tx('touch.none') +
     '</button><button class="btn ghost" id="fpTouchSkip">' + tx('touch.skip') + '</button></div></div>';
 }
+// @req WEB-73 - the button listen: one card on an e-paper shortlist, before any pin is driven. It waits for the person as long as it takes and re-asks the probe after each closing line.
+const LISTEN_COMMAND = 'listen pins=auto ms=4000', LISTEN_HELLO_MS = 500, LISTEN_REFUSED = new RegExp('^(listen|usage: listen|a panel is up)');
+const epaperLeads = (candidates, answered) => answered.tech === 'epaper' || (candidates.length > 0 && candidates.every(candidate => EPAPER.test(lineFields(candidate.line).ctrl || '')));
+function makeListen({env, $, t, button, draw, hold, lines}) { // namecheck: ok env and t are this file's own names for the page environment and the translator
+  let now = null;
+  const wanted = (reply, hello, loop) => stepOf(reply).kind !== 'ask' && !now && !!hello && hello.fwk === 'probe' && !loop.probeGone && epaperLeads(reply.candidates || [], loop.answered);
+  function start(resume) {
+    now = {pins: [], encoder: [], reset: false, restarting: false, over: false, timer: null, resume};
+    hold(false); env.waiting(true);
+    draw('listen', '<div id="fpListen"><p>' + esc(t('listen.body')) + '</p><p id="fpListenNote" role="status"></p><p id="fpListenPins"></p></div>',
+      {head: esc(t('listen.head')), primary: button('fpListenDone', 'listen.done'), secondary: button('fpListenNone', 'listen.none', 'btn ghost')});
+    $('fpListenDone').onclick = () => finish(false);
+    $('fpListenNone').onclick = () => finish(true);
+    env.send(LISTEN_COMMAND);
+  }
+  function heard(pin) {
+    if (now.pins.includes(pin)) return;
+    now.pins.push(pin);
+    now.pins.sort((first, second) => first - second);
+    if ($('fpListenPins')) $('fpListenPins').textContent = now.pins.map(known => t('listen.pin', {pin: known})).join(', ');
+  }
+  function closed(line) {
+    const seen = pair => now.encoder.some(known => known[0] === pair[0] && known[1] === pair[1]);
+    line.pressed.filter(Number.isInteger).forEach(heard);
+    for (const pair of Array.isArray(line.encoder) ? line.encoder : []) if (Array.isArray(pair) && !seen(pair)) now.encoder.push(pair);
+    if (!now.restarting) env.send(LISTEN_COMMAND);
+  }
+  function line(parsed) {
+    if (!now || now.over) return;
+    if (parsed.t === 'press' && Number.isInteger(parsed.pin)) heard(parsed.pin);
+    else if (parsed.t === 'listen' && Array.isArray(parsed.pressed)) closed(parsed);
+    else if (parsed.t === 'board' || parsed.t === 'state') restarted();
+    else if (parsed.t === 'err' && (LISTEN_REFUSED.test(parsed.msg || '') || /^listen/.test(parsed.cmd || ''))) finish(false, true);
+  }
+  // The probe restarted under the card (RESET, or the link came back): keep the pins, say so, ask hello until it answers, then listen again.
+  function restarted() {
+    if (!now || now.over || now.restarting) return;
+    now.restarting = now.reset = true;
+    if ($('fpListenNote')) $('fpListenNote').textContent = t('listen.reset');
+    const ask = () => { env.send('hello'); now.timer = env.setTimeout(ask, LISTEN_HELLO_MS); };
+    ask();
+  }
+  function resume() {
+    if (!now || now.over || !now.restarting) return;
+    now.restarting = false;
+    env.clearTimeout(now.timer);
+    env.send(LISTEN_COMMAND);
+  }
+  // The result is a trace row among the probe lines: the identify record has no field for it.
+  function finish(none, unavailable = false) {
+    if (now.over) return;
+    now.over = true;
+    env.clearTimeout(now.timer);
+    lines().push(compact({t: 'buttons', buttons: none || unavailable ? [] : now.pins, encoder: none || unavailable || !now.encoder.length ? null : now.encoder,
+                          none: none || null, unavailable: unavailable || null, reset: now.reset || null}));
+    now.resume();
+  }
+  return {wanted, start, line, restarted, resume, reset: () => { now = null; }, stop: () => { if (now) { now.over = true; env.clearTimeout(now.timer); } }};
+}
 // @req WEB-61 - the touch keys a passed SPI touch test established replace the line's own: the panel's SPI2 bus is the display's, so its MISO is the touch part's.
 function touchLine(line, record) {
   const signals = /(?:^| )sig=(-?\d+),(-?\d+),(-?\d+)/.exec(line), miso = signals ? Number(signals[3]) : -1;
@@ -1446,7 +1512,7 @@ function renderAsk(step, {$, environment, tx, escapeHtml, call, session, lines, 
   function askChoice(question, sized) {
     const given = Array.isArray(step.options) ? step.options.filter(option => typeof option === 'string') : [], options = given.length || question !== 'diagonal' ? given : DIAGONAL_SIZES;
     const shown = options.filter(option => labelOf(question, option) !== null);
-    const answer = value => reply(question, value, labelOf(question, value) || value);
+    const answer = value => reply(question, value, labelOf(question, value) || value, question === 'tech' ? 'tech' : null);
     card('<p><strong>' + tx('step.ask.' + question) + '</strong></p><p class="hint">' + tx('step.ask.' + question + '.hint') + '</p>' +
       grid(shown.map((option, index) => '<button class="btn ghost" id="fpAskSize' + index + '">' + escapeHtml(labelOf(question, option)) + '</button>').join(''), shown.length) +
       (sized ? '<p><label>' + tx('step.ask.diagonal.type') + ' <input id="fpAskInches" type="text" inputmode="decimal" maxlength="5" size="4"></label> <button class="btn" id="fpAskUse">' + tx('step.ask.diagonal.use') + '</button></p>' : '') +

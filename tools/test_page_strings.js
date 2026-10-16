@@ -11,7 +11,7 @@ const SINK_CALLS = ['banner', 'prog', 'showResult', 'renderSend', 'copy', 'confi
 const SINK = new RegExp('(?<!function )(?<![\\w.$])(?:' + SINK_CALLS.join('|') + ')\\(|\\.(?:textContent|innerHTML|placeholder|title)\\s*=(?!=)|\\b(?:factsOf|badges)\\s*=|\\breturn\\s', 'g');
 // Words that name a state, a class or an attribute, never text a person reads.
 const CODE_WORDS = ['warn', 'good', 'bad', 'err', 'ghost', 'hidden', 'selected', 'open', 'disabled', 'live', 'gone', 'retry', 'writing', 'decay', 'delete', 'string', 'skipped', 'unknown', 'link', 'btn ghost',
-  'probing', 'ask', 'look', 'touch', 'offer', 'none', 'test'];   // the run's card names (WEB-58)
+  'probing', 'ask', 'look', 'touch', 'listen', 'offer', 'none', 'test'];   // the run's card names (WEB-58)
 // A string key, an attribute, or an element id in camelCase (a card's name and slot ids are code, never prose).
 const KEY_SHAPE = new RegExp('^[a-z0-9-]*(\\.[a-z0-9-]*)+$|^\\s*[\\w-]+=["\']?$|^[a-z]+(?:[A-Z][a-z0-9]*)+$');
 
