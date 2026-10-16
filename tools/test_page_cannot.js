@@ -1,18 +1,16 @@
 // @req WEB-24
 // @req WEB-34
 // A test the probe could not run is not a failed board: the card says nothing is wrong and lets the owner go on, and only a picture answered
-// `failed` says the settings did not pass. The consent card of a remembered pick says nothing was measured; its pins sit in a closed disclosure.
+// `failed` says the settings did not pass.
 
 'use strict';
 const fs = require('fs'), path = require('path');
 const {detectPage, fpSession, probeSteps, HELLO, BOARDS_FIXTURE} = require('./pageharness');   // namecheck: ok the harness's own export
 const {probe, service} = require('./test_page_probefirst');
-const {BOARD: SCANNED} = require('./test_page_fp');
 
 const BOARD = 'esp32-4848s040c', LISTED_LINE = BOARDS_FIXTURE.lines[BOARD].setup;
 const BUILDS = ['probe-esp32s3.bin', {name: 'panel-esp32s3'}, {name: 'panel-esp32s3-4mb', chain: true}, 'panel-ota-esp32s3.bin'];
 const PLANT = 'planted-service-text-7Q', PLANT_WHY = 'planted-why-9Z';
-const MAC = 'C0:4E:30:00:8B:00';
 
 // The probe of the happy path, except for what `behave` does instead on `lamp map` or `draw`.
 const odd = behave => (text, simulator) => {
@@ -28,9 +26,9 @@ const CAUSES = {
 };
 const TEXT = {
   en: {cannot: 'This test cannot check your display yet. Nothing is wrong with your board. You can continue; the panel software will show the picture.', go: 'Continue installing', stop: 'Stop and install nothing', list: 'Back to the list',
-       failed: 'The settings did not pass the test.', head: 'You picked this board earlier. The probe has not measured anything yet; it will now test whether these settings fit.', pins: 'Which pins?'},
+       failed: 'The settings did not pass the test.'},
   'de-DE': {cannot: 'Dieser Test kann dein Display noch nicht prüfen. An deinem Board ist nichts defekt. Du kannst fortfahren; die Panel-Software zeigt das Bild.', go: 'Weiter installieren', stop: 'Abbrechen und nichts installieren', list: 'Zurück zur Liste',
-            failed: 'Die Einstellungen haben den Test nicht bestanden.', head: 'Du hast dieses Board früher gewählt. Die Probe hat noch nichts gemessen; sie prüft jetzt, ob diese Einstellungen passen.', pins: 'Welche Pins?'},
+            failed: 'Die Einstellungen haben den Test nicht bestanden.'},
 };
 const inBox = (page, id) => page.$('fpBox').innerHTML.includes('id="' + id + '"');
 const words = page => page.$('fpBox').textContent.replace(/\s+/g, ' ').trim();
@@ -99,22 +97,5 @@ module.exports = async function cannotScenarios({check, scenario}) {
     const ready = {t: 'lamp_map', ready: true};
     check(build(source)([{t: 'err'}], ready, [{drawn: true}, {drawn: true}]) === 'map', 'the real check calls an error row cannot-test');
     check(mutated([{t: 'err'}], ready, [{drawn: true}, {drawn: true}]) !== 'map', 'and the mutant does not, so the scenarios above would fail');
-  });
-
-  await scenario('a remembered pick’s consent card says nothing was measured, in both languages, with the pins in the closed disclosure', async function remembered() {
-    const known = {mac: MAC, board_id: BOARD, chip: 'ESP32-S3', preset: true, probed_at: null, presetLine: LISTED_LINE, config: {}};
-    for (const language of ['en-US', 'de-DE']) {
-      const said = TEXT[language === 'en-US' ? 'en' : language];
-      for (const [label, record] of [['picked', known], ['detected', Object.assign({}, known, {preset: false, probed_at: '2026-09-18T10:00:00Z'})]]) {
-        const page = await fpSession({fp: SCANNED, identify: true, agree: false, wait: 3000, before: started => started.clock.advance(2000), steps: probeSteps(), page: {lang: language, seed: [record], builds: BUILDS}});
-        page.click('useKnown');
-        await page.clock.advance(3000);
-        const html = page.$('fpBox').innerHTML, text = words(page);
-        check(inBox(page, 'testTry') && text.includes(said.head) === (label === 'picked'), language + ' ' + label + ' heading: ' + text);
-        check(/<details id="fpConsentPins"><summary>[^<]*<\/summary>/.test(html) && !/<details[^>]* open/.test(html) && html.indexOf('id="testTry"') < html.indexOf('<details') && html.includes(said.pins),
-              language + ' ' + label + ': the pins sit in a closed disclosure after the buttons');
-        check(!html.replace(/<details[\s\S]*?<\/details>/, '').match(/To test this board|Um dieses Board zu testen/), language + ' ' + label + ': the pin list is not outside the disclosure');
-      }
-    }
   });
 };

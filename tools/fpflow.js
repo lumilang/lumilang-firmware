@@ -416,7 +416,7 @@ function makeFingerprint(env) {
   function stopDetecting() { loop.step = null; running(false); env.waiting(false); $('fpBox').innerHTML = '<p class="hint">' + tx('loop.stopped') + '</p>'; }
 
   function heading(candidate, reply) {
-    return '<strong>' + tx(weakOf(candidate) ? 'loop.possibly' : 'loop.candidate', {name: nameOf(candidate.board)}) + '</strong>' + earlierNote(env, candidate.board, nameOf, tx) + replyNotes(reply, nameOf, tx);
+    return '<strong>' + tx(weakOf(candidate) ? 'loop.possibly' : 'loop.candidate', {name: nameOf(candidate.board)}) + '</strong>' + replyNotes(reply, nameOf, tx);
   }
 
   // The one definition of a passed probe (DEC-130): whole record taken, hello answered, and the API's `confirm` step; anything else gets no install.
@@ -443,7 +443,7 @@ function makeFingerprint(env) {
   // WEB-34: no candidate's pins are driven until the person agrees to try that board.
   function askConsent(candidate, reply, step) {
     const board = candidate.board, record = (value, then) => () => { loop.consent[board] = value; loop.lines.push({t: 'consent', board, answer: value}); then(); };
-    showConsent($, env, tx, {candidate, step, card: env.boards.find(x => x.id === board) || {}, commands: step.commands.map(String), board: esc(board), name: nameOf(board), notes: earlierNote(env, board, nameOf, tx) + replyNotes(reply, nameOf, tx)},
+    showConsent($, env, tx, {candidate, step, card: env.boards.find(x => x.id === board) || {}, commands: step.commands.map(String), board: esc(board), name: nameOf(board), notes: replyNotes(reply, nameOf, tx)},
       {yes: record('yes', () => runStep(step)), no: record('no', () => { attempt('cancelled', 'user', [], candidate.line); nextCandidate(); }), skip: stopDetecting});
   }
 
@@ -852,7 +852,7 @@ function makeFingerprint(env) {
   const stopTest = () => { env.testing(false); env.waiting(false); trial.job = null; };
   const testCard = (id, body) => { env.waiting(true); $('fpBox').innerHTML = '<div id="' + id + '" class="notice">' + body + '</div>'; };
   const testButtons = handlers => { for (const [key, action] of Object.entries(handlers)) $(key).onclick = action; };
-  const testHead = (job, key = 'test.head') => '<strong>' + tx(key) + '</strong><p>' + esc(job.name) + '</p>';
+  const testHead = job => '<strong>' + tx('test.head') + '</strong><p>' + esc(job.name) + '</p>';
   const stopButton = () => '<button class="link" id="testStop">' + tx('test.stop') + '</button>';
   const stopped = () => { stopTest(); $('fpBox').innerHTML = '<p class="hint">' + tx('test.stopped') + '</p>'; };
 
@@ -870,7 +870,7 @@ function makeFingerprint(env) {
   // Every drive asks first (DEC-134): the card names the pins the map drives and has no timer.
   function testConsent(changed) {
     const job = trial.job, pins = drivenPins(job.plan.lines);
-    testCard('fpTest', testHead(job, job.remembered ? 'test.head.remembered' : 'test.head') + (changed ? '<p>' + tx('repair.try', {settings: esc(changed)}) + '</p>' : '') +
+    testCard('fpTest', testHead(job) + (changed ? '<p>' + tx('repair.try', {settings: esc(changed)}) + '</p>' : '') +
       '<p><button class="btn" id="testTry">' + tx('consent.try') + '</button> ' + stopButton() + '</p>' + pinsDisclosure(pins, tx));
     $('testTry').focus();
     testButtons({testTry: testDrive, testStop: stopped});
@@ -1143,11 +1143,6 @@ function consentAction(step) {
   if (step.kind === 'lamp') return known ? 'consent.act.lamp' : 'consent.act.find';
   if (step.kind === 'draw') return 'consent.act.draw';
   return lines.some(line => /^(touchrst|xpt2046) /.test(line)) ? 'consent.act.touch' : 'consent.try';
-}
-// The board this browser set the panel up as before, when it differs from the candidate: both stay on the card.
-function earlierNote(environment, board, nameOf, tx) {
-  const known = environment.remembered && environment.remembered();
-  return known && known !== board ? '<p class="hint" id="fpEarlier">' + tx('cand.earlier', {board: nameOf(known)}) + '</p>' : '';
 }
 // A weak candidate: the API says so, else only the probe's pin readings back it (the text is only parsed, never shown).
 function weakOf(candidate) {

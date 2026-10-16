@@ -36,7 +36,7 @@ Scope: `tools/mksite.py` (page `index.html`, copy `install/detect.html`, owner p
 
 **Reload with a running probe (O).** The first Start detection after a reload (a granted port reused) asks `hello` for 6 s, so a chip silent for 1.5 s after the open reset is still asked, and shows the restart card: a current build gets Continue first, an older one the flash first. Only silence is flashed. A `state` that names an open question, seen by a page that did not start the run, resets the probe (DEC-158); the page then begins a new run and never joins.
 
-**Remembered board (O, D-136).** When the probe reports a MAC with a stored record the page shows one question: "Check it with the probe" or "Detect it again". It never installs from memory; the answer is the probe test.
+**Remembered board (D-136, DEC-152).** A probe run never reads a remembered pick, the saved-board list, earlier setups or an undelivered record: none changes a card, ranking, a test or a request. The saved-board list ("Boards you have set up") and the `df.identify` list stay for the person to send, copy, export and delete.
 
 ## 2. States: visible heading, one primary action
 
@@ -62,7 +62,6 @@ Language: `navigator.language` starting `de` selects German, else English (§11)
 | waiting for RESET | "Press the RESET button" EN-only | I pressed it |
 | probe silent | "The board does not answer" EN-only | none (text says RESET) |
 | reading fingerprint | `status.reading` | none |
-| known board | `known.*` | `known.check` |
 | consent | `loop.candidate`, `loop.possibly` | step button; weak: `consent.no` |
 | probe question | the question | first option |
 | passed candidate | `loop.candidate` | `loop.install`, or `loop.apply` with `loop.apply.note` when the panel is already beside the probe |
@@ -121,7 +120,7 @@ Lines end `\n`; JSON lines have `t`. Page sends: `!sync`, `hello`, `fingerprint 
 
 ## 9. Memory and privacy
 
-`localStorage LumiLang:board:<mac>` plus `LumiLang:index` (record `{mac,chip,board_id,preset,presetLine,probed_at,config,no_auto_reset}`); `LumiLang:noreset`; `LumiLang:board-index`; `df.identify` (session id, key, delete token); sessionStorage port signature. Picked means `preset` and no `probed_at`. No expiry on the page (server keeps 90 days). MAC never leaves: dropped from posted lines, replaced in logs. Wi-Fi password never stored or logged; it goes to the board only, in the install's NVS image or as the Wi-Fi step's `setup ssid= pass=` line (WEB-57). Opt-out box stops screen reports.
+`localStorage LumiLang:board:<mac>` plus `LumiLang:index` (record `{mac,chip,board_id,preset,presetLine,probed_at,config}`, read only by the saved-board list, never by a probe run); `LumiLang:noreset` and `LumiLang:flash-baud:<vid>:<pid>` (transport quirks of the USB bridge: no card, ranking or test reads them); `LumiLang:board-index`; `df.identify` (session id, key, delete token); sessionStorage port signature. Picked means `preset` and no `probed_at`. No expiry on the page (server keeps 90 days). MAC never leaves: dropped from posted lines, replaced in logs. Wi-Fi password never stored or logged; it goes to the board only, in the install's NVS image or as the Wi-Fi step's `setup ssid= pass=` line (WEB-57). Opt-out box stops screen reports.
 
 ## 10. Rules
 

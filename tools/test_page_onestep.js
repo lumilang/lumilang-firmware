@@ -1,14 +1,11 @@
 // @req WEB-35
 // @req WEB-34
-// One next step at a time on the detect panel: exactly one primary button in every state the panel can be in, the remembered board
-// as a question with the probe test as its answer, weak proposals worded as such, and no service text on a card, in both languages.
+// One next step at a time on the detect panel: exactly one primary button in every state the panel can be in, weak proposals worded as such, and no service text on a card, in both languages.
 
 'use strict';
-const {detectPage, fpSession, probeSteps, generatePage, BOARDS_FIXTURE} = require('./pageharness');   // namecheck: ok the harness's own export
-const {BOARD, WEAK, STRONG, SCAN, SIGNED, consentPage, plain, inBox, asked} = require('./test_page_fp');
+const {detectPage, fpSession, probeSteps, generatePage} = require('./pageharness');   // namecheck: ok the harness's own export
+const {BOARD, WEAK, STRONG, SCAN, SIGNED, consentPage, plain, inBox} = require('./test_page_fp');
 
-const MAC = 'C0:4E:30:00:8B:00';
-const LISTED = 'esp32-4848s040c', LINE = BOARDS_FIXTURE.lines[LISTED].setup;
 const BUILDS = ['probe-esp32s3.bin', {name: 'panel-esp32s3'}, {name: 'panel-esp32s3-4mb', chain: true}, 'panel-ota-esp32s3.bin'];
 const LIBRARY_TEXT = 'library sample 2026-09-18a-inv';
 const SERVICE_WORDS = new RegExp("shortlist|rank \\d|pin inventory|I2C evidence|2026-09-18a-inv|same_model|library sample|Was der Dienst|wrote the probe alone|no panel image is laid out");
@@ -22,7 +19,6 @@ const primaries = page => ([page.$('banner').innerHTML, page.$('fpChoice').inner
   .match(BUTTON) || []).filter(tag => !/ghost|disabled/.test(tag)).length;
 const visibleText = page => [page.$('banner').innerHTML, page.$('fpChoice').innerHTML, page.$('fpBox').innerHTML].join(' ').replace(new RegExp('<[^>]*>', 'g'), ' ');
 const startShown = page => page.$('fpChoice').innerHTML.includes('id="fpIdentify"');
-const remembered = (extra = {}) => Object.assign({mac: MAC, board_id: 'nm-epd-420', chip: 'ESP32-S3', preset: true, probed_at: null, config: {width: 400, height: 300, controller: 'SSD1683', bus: 'spi'}}, extra);
 const bootedProbe = page => page.clock.advance(2000);   // the probe has been up for a while: its board line is the one it replays on sync
 const FLASHER = {chip: 'ESP32-S3', flashId: 0x1740ef, manualGate: true};
 const stateOf = page => page.$('progress').dataset.state;
@@ -74,53 +70,6 @@ module.exports = async function oneStepScenarios({check, scenario}) {
     }
   });
 
-  await scenario('a remembered board is one question before any detection: the pick says picked, the detection says detected, never "on as"', async function rememberedBanner() {
-    const cases = [
-      ['en-US', remembered(), /^You picked NM-EPD-420 E-Paper Board for this board\./, 'Check it with the probe', 'Detect it again'],
-      ['de-DE', remembered(), /^Du hast für dieses Board NM-EPD-420 E-Paper Board ausgewählt\./, 'Mit der Probe prüfen', 'Neu erkennen'],
-      ['en-US', remembered({preset: false, probed_at: '2026-09-18T10:00:00Z'}), /^This board was detected as NM-EPD-420 E-Paper Board on 2026-09-18\./, 'Check it with the probe', 'Detect it again'],
-      ['de-DE', remembered({preset: false, probed_at: '2026-09-18T10:00:00Z'}), /^Dieses Board wurde am 18\.09\.2026 als NM-EPD-420 E-Paper Board erkannt\./, 'Mit der Probe prüfen', 'Neu erkennen'],
-    ];
-    for (const [language, record, wording, check1, again] of cases) {
-      const page = await fpSession({fp: BOARD, identify: true, agree: false, wait: 3000, before: bootedProbe, page: {lang: language, seed: [record]}});
-      const banner = page.$('banner').textContent.replace(new RegExp('\\s+', 'g'), ' ').trim();
-      check(wording.test(banner) && !/ on as | am als /.test(banner) && banner.includes(check1) && banner.includes(again), language + ' banner: ' + banner);
-      check(primaries(page) === 1 && !startShown(page) && page.$('banner').innerHTML.includes('<button class="btn" id="useKnown"') && page.$('banner').innerHTML.includes('<button class="link" id="detectAnew"'),
-            language + ': Check it with the probe is the one primary, Start is gone');
-      check(page.sim.sent.filter(line => line === 'fingerprint silicon').length === 0 && asked(page).length === 0, language + ': nothing is detected or sent until the person answers');
-    }
-  });
-
-  await scenario('the remembered board is checked with the probe, never installed from memory; one the probe cannot test goes to its card', async function checkWithProbe() {
-    const options = record => ({fp: BOARD, identify: true, agree: false, wait: 3000, before: bootedProbe, steps: probeSteps(), page: {seed: [record], builds: BUILDS}});
-    const page = await fpSession(options(remembered({board_id: LISTED, presetLine: LINE})));
-    page.click('useKnown');
-    await page.clock.advance(3000);
-    check(page.$('banner').innerHTML === '' && inBox(page, 'fpTest') && inBox(page, 'testTry') && primaries(page) === 1 && !startShown(page), 'the probe\u2019s test card asks: ' + plain(page).join(' | '));
-    check(page.writes.length === 0 && !page.sim.sent.some(line => line.startsWith('setup ') || line === 'boot panel' || line.startsWith('draw ')), 'nothing is written, drawn or started from memory: ' + page.sim.sent.slice(-4).join(' | '));
-    const epaper = await fpSession(options(remembered()));
-    epaper.click('useKnown');
-    await epaper.clock.advance(500);
-    check(epaper.writes.length === 0 && epaper.$('boardCard').hidden !== true && !epaper.sim.sent.some(line => line.startsWith('setup ')), 'a board the probe cannot test opens its card and writes nothing');
-  });
-
-  await scenario('Detect it again starts the detection, and a candidate that differs from the remembered board says so beside its own name', async function disagreement() {
-    for (const [language, sentence] of [['en-US', 'Earlier you set this board up as NM-EPD-420 E-Paper Board.'], ['de-DE', 'Früher hast du dieses Board als NM-EPD-420 E-Paper Board eingerichtet.']]) {
-      const page = await fpSession({fp: BOARD, identify: true, agree: false, wait: 3000, before: bootedProbe, steps: probeSteps(), page: {lang: language, seed: [remembered()]},
-        svc: fpSession.service({candidates: [strong], steps: [SCAN, stepFor(strong)]})});
-      page.click('detectAnew');
-      await page.clock.advance(16000);
-      const text = plain(page).join(' | ');
-      check(page.$('banner').innerHTML === '' && inBox(page, 'fpConsent') && text.includes(sentence), language + ': ' + text);
-      check(inBox(page, 'fpEarlier') && inBox(page, 'fpTry') && primaries(page) === 1 && !startShown(page), language + ': both boards stay on the card, one primary');
-    }
-    const same = await fpSession({fp: BOARD, identify: true, agree: false, wait: 3000, before: bootedProbe, steps: probeSteps(), page: {seed: [remembered({board_id: 'dlc35010r'})]},
-      svc: fpSession.service({candidates: [strong], steps: [SCAN, stepFor(strong)]})});
-    same.click('detectAnew');
-    await same.clock.advance(16000);
-    check(inBox(same, 'fpConsent') && !inBox(same, 'fpEarlier'), 'a candidate equal to the remembered board adds no sentence');
-  });
-
   await scenario('the card is compact: its buttons come before the pins and the notes, and the German page has none of the leftover English', async function compact() {
     const page = await asking(weak, {page: {lang: 'de-DE'}});
     const html = page.$('fpBox').innerHTML;
@@ -136,7 +85,6 @@ module.exports = async function oneStepScenarios({check, scenario}) {
       cases.push(['candidate card', await asking(strong, {page: {lang: language}})]);
       cases.push(['lamp question', await fpSession({fp: BOARD, identify: true, steps: probeSteps(), page: {lang: language},
         svc: fpSession.service({candidates: [strong], steps: [SCAN, stepFor(strong)]})})]);
-      cases.push(['remembered board', await fpSession({fp: BOARD, identify: true, agree: false, wait: 3000, before: bootedProbe, page: {lang: language, seed: [remembered()]}})]);
       const gate = await detectPage({probe: {mode: 'boot-report', fp: BOARD}, lang: language, builds: BUILDS, rom: FLASHER});
       await gate.install('probe');
       cases.push(['flash question', gate]);
