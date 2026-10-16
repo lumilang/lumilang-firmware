@@ -1059,7 +1059,7 @@ __attribute__((weak)) const char *cap_i2c_error_name(int32_t code);
 __attribute__((weak)) const char *cap_uart_error_name(int32_t code);
 
 /* The LumiLang features, and `i2c`/`uart` where the image carries the capability and the board lends one.
- * At most cap_control.h's CAP_CONTROL_CAPS_MAX, 144 with `python`. @req DEV-18 @req HW-58 */
+ * At most cap_control.h's CAP_CONTROL_CAPS_MAX. @req DEV-18 @req HW-58 */
 const char *ctrl_caps(void)
 {
     static char caps[145];
@@ -1150,6 +1150,8 @@ bool ctrl_device(char *out, size_t n)
     d.buf_lines = desc.buf_lines;
     d.epd = panel_display_is_epd();
     d.epd_partials = desc.epd_partials;
+    d.pixel_by = desc.pixel_by;   /* @req HW-95 */
+    d.pixel_why = desc.pixel_why;
     d.rgb_bb = desc.rgb_bb;
 
     lv_display_t *disp = lv_display_get_default();

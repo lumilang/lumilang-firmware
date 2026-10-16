@@ -155,6 +155,7 @@ panel/dependencies.lock
 /panel/test/test_store_url
 /panel/test/test_lumilang_drag
 /panel/test/test_dma_chunk
+/panel/test/test_row_stretch
 /plugin/test/test_https_json
 /plugin/test/test_net_scan
 /plugin/test/test_sonos_parse

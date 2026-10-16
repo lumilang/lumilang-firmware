@@ -350,6 +350,7 @@ static esp_err_t read_ns(const char *ns, panel_config_t *out)
     get_i32(h, "rotm", &out->rotation_mount, 0);
     get_i32(h, "rot", &out->rotation, out->rotation_mount);
     get_str(h, "rotby", out->rotate_by, sizeof(out->rotate_by));
+    get_str(h, "pxby", out->pixel_by, sizeof(out->pixel_by));   /* @req HW-95 */
     get_i32(h, "madctl", &out->madctl, -1);
     load_touch(h, out);
     load_keys(h, out);
@@ -519,6 +520,7 @@ static esp_err_t store_ns(const char *ns, const panel_config_t *c)
     put_i32(h, "hmm", c->height_mm);
     put_i32(h, "dmm", c->diagonal_mm);
     put_i32(h, "pxa", c->pixel_aspect);   /* @req HW-95 */
+    nvs_set_str(h, "pxby", c->pixel_by);
     nvs_set_str(h, "shape", c->shape);
     nvs_set_str(h, "tctrl", c->touch_controller);
     put_epd(h, c);
@@ -979,6 +981,7 @@ void panel_config_report(const panel_config_t *c)
     ESP_LOGI(TAG, "  swap_xy %d mirror_x %d mirror_y %d bgr %d swap_bytes %d, rotation %d mounted %d by %s",
              c->swap_xy, c->mirror_x, c->mirror_y, c->bgr, c->swap_bytes, c->rotation, c->rotation_mount,
              c->rotate_by[0] ? c->rotate_by : "auto");   /* @req HW-70 */
+    ESP_LOGI(TAG, "  pixel aspect %d, corrected by %s", c->pixel_aspect, c->pixel_by[0] ? c->pixel_by : "auto");   /* @req HW-95 */
     if (c->touch_cs >= 0) {                      /* @req HW-40 */
         ESP_LOGI(TAG, "  touch %s on the panel's spi bus, cs %d miso %d", c->touch_controller,
                  c->touch_cs, c->touch_miso);

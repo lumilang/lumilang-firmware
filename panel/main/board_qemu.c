@@ -19,6 +19,7 @@
 #include "lumilang.h"
 #include "panel.h"
 #include "panel_rotation.h"
+#include "pixel_fix.h"
 
 static const char *TAG = "board.qemu";
 
@@ -29,6 +30,13 @@ static const char *TAG = "board.qemu";
  * nothing about the bench changed. */
 
 static esp_lcd_panel_handle_t s_panel;
+
+/* @req HW-95. The bench's glass is as tall-pixelled as the build says (BOARD_PIXEL_ASPECT, 1000 = square). */
+#ifndef BOARD_PIXEL_ASPECT
+#define BOARD_PIXEL_ASPECT 1000
+#endif
+static pixel_fix_mode_t s_pixel_mode;
+static const char *s_pixel_why;
 
 /* @req UI-21
  *
@@ -130,6 +138,14 @@ void panel_input_report(void)
 #define FLUSH_LINES 40
 #endif
 
+#if BOARD_FB_MODE != FB_MODE_DIRECT
+static void draw_rows(void *unused, int x_start, int y_start, int x_end, int y_end, const uint8_t *pixels)
+{
+    (void) unused;
+    esp_lcd_panel_draw_bitmap(s_panel, x_start, y_start, x_end, y_end, pixels);
+}
+#endif
+
 static void flush_cb(lv_display_t *disp, const lv_area_t *area, uint8_t *px_map)
 {
 #if BOARD_FB_MODE == FB_MODE_DIRECT
@@ -140,12 +156,14 @@ static void flush_cb(lv_display_t *disp, const lv_area_t *area, uint8_t *px_map)
         s_flushes++;                        /* @req UI-21 */
     }
 #else
-    lv_area_t landed;
-    px_map = panel_rotation_flush(area, px_map, &landed);   /* @req HW-70 */
-    area = &landed;
-    /* esp_lcd's draw_bitmap end coordinates are exclusive; LVGL's are inclusive. */
-    esp_lcd_panel_draw_bitmap(s_panel, area->x1, area->y1,
-                              area->x2 + 1, area->y2 + 1, px_map);
+    if (!panel_rotation_flush_rows(area, px_map, draw_rows, NULL)) {   /* @req HW-95 */
+        lv_area_t landed;
+        px_map = panel_rotation_flush(area, px_map, &landed);   /* @req HW-70 */
+        area = &landed;
+        /* esp_lcd's draw_bitmap end coordinates are exclusive; LVGL's are inclusive. */
+        esp_lcd_panel_draw_bitmap(s_panel, area->x1, area->y1,
+                                  area->x2 + 1, area->y2 + 1, px_map);
+    }
     s_flushes++;                            /* @req UI-21 */
 #endif
     lv_display_flush_ready(disp);
@@ -189,7 +207,11 @@ esp_err_t board_display_init(lv_display_t **out_disp)
     lv_display_set_flush_cb(disp, flush_cb);
     /* @req HW-70. The bench is an rgb panel: it turns on the CPU, in bands only (a direct framebuffer has no
      * flush to turn). Nothing is stored here: the bench has no board configuration. */
+    pixel_fix_panel_t glass = {.bus = "rgb", .pixel_aspect = BOARD_PIXEL_ASPECT,
+                               .partial_buffers = BOARD_FB_MODE == FB_MODE_PARTIAL};
+    s_pixel_mode = pixel_fix_resolve("", &glass, &s_pixel_why);
     panel_rotation_start(&(panel_rotation_port_t) {
+        .stretch_rows = s_pixel_mode == PIXEL_FIX_STRETCH ? row_stretch_logical_rows(BOARD_LCD_V_RES, BOARD_PIXEL_ASPECT) : 0,
         .display = disp, .width = BOARD_LCD_H_RES, .height = BOARD_LCD_V_RES, .bus = "rgb",
         .flush_turns = BOARD_FB_MODE == FB_MODE_PARTIAL,
         .buffer_bytes = (size_t) BOARD_LCD_H_RES * FLUSH_LINES * sizeof(uint16_t),
@@ -279,6 +301,7 @@ void panel_display_describe(panel_display_desc_t *out)
         .buf = BOARD_FB_MODE == FB_MODE_DIRECT ? "direct" : "partial", .buf_mem = "internal",
         .bufs = BOARD_FB_MODE == FB_MODE_DIRECT ? 1 : 2,
         .buf_lines = BOARD_FB_MODE == FB_MODE_DIRECT ? BOARD_LCD_V_RES : FLUSH_LINES,
+        .pixel_by = pixel_fix_name(s_pixel_mode), .pixel_why = s_pixel_why,
     };
 }
 void panel_display_full_next(void) {}   /* every frame is whole here. @req HW-39 */

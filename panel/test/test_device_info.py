@@ -14,7 +14,7 @@ import tempfile
 from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
-MAX = 995   # device_info.h's DEVICE_INFO_MAX and mqtt-link's MQTT_LINK_DEVICE_MAX
+MAX = 1040   # device_info.h's DEVICE_INFO_MAX and mqtt-link's MQTT_LINK_DEVICE_MAX
 fails = []
 
 
@@ -71,8 +71,8 @@ EXPECT = [
     ("dsi", {"display": {"bus": "dsi", "pclk": 52000000, "rotation": 180, "rotate_by": "cpu",
                        "rotate_set": "auto", "rotate_modes": "auto,controller,cpu"}, "cfg": "fallback"}, [],
      "dsi: its DPI clock, on the fallback, turned 180 on the CPU by auto, with the modes it offers (HW-70)"),
-    ("dsi", {"display": {"dpi": 169, "pxa": 1048}}, [],
-     "dsi: a pixel wider than tall says its aspect (HW-95)"),
+    ("dsi", {"display": {"dpi": 169, "pxa": 1048, "pxby": "stretch"}}, ["display.pxby_why"],
+     "dsi: a pixel wider than tall says its aspect and that rows are stretched (HW-95)"),
     ("bench", {"cfg": "bench", "display": {"buf": "direct"}}, ["board", "display.rotation", "display.rotate_set", "display.rotate_modes"],
      "bench: no board, direct into VRAM, no rotation said where none is up"),
 ]

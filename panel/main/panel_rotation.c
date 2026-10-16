@@ -73,11 +73,18 @@ static esp_err_t controller_asked(board_io_flip_t controller, bool by_cpu, int d
     return ESP_OK;
 }
 
+/* The rows LVGL draws at `degrees`: stretched ones at 0 and 180 only, where the glass's tall pixels lie along them. */
+static int stretched_at(int degrees)
+{
+    return degrees % 180 ? 0 : s_port.stretch_rows;
+}
+
 /* LVGL's resolution for `degrees`; true when it moved. */
 static bool resolution_set(int degrees)
 {
     bool quarter = degrees % 180;
-    int width = quarter ? s_port.height : s_port.width, height = quarter ? s_port.width : s_port.height;
+    int width = quarter ? s_port.height : s_port.width;
+    int height = quarter ? s_port.width : stretched_at(degrees) ? s_port.stretch_rows : s_port.height;
     if (lv_display_get_horizontal_resolution(s_port.display) == width &&
         lv_display_get_vertical_resolution(s_port.display) == height) {
         return false;
@@ -108,6 +115,9 @@ static esp_err_t turn(int degrees, const char *choice)
         ESP_LOGW(TAG, "touch did not take its turn: taps may land elsewhere");
     }
     bool resized = resolution_set(degrees);
+    if (s_port.stretch_rows && !stretched_at(degrees)) {
+        ESP_LOGI(TAG, "rows are not stretched at %d degrees", degrees);   /* @req HW-95 */
+    }
     s_by_cpu = by_cpu;
     s_now.degrees = degrees;
     s_now.path = path;
@@ -148,12 +158,46 @@ uint8_t *panel_rotation_flush(const lv_area_t *area, uint8_t *pixels, lv_area_t 
         return pixels;
     }
     int width = lv_area_get_width(area), height = lv_area_get_height(area);
+    int drawn_rows = stretched_at(s_now.degrees) ? s_port.stretch_rows : s_port.height;
     board_io_area_t turned = board_io_area_turned((board_io_area_t) {area->x1, area->y1, area->x2, area->y2},
-                                                  s_now.degrees, s_port.width, s_port.height);
+                                                  s_now.degrees, s_port.width, drawn_rows);
     bool in_place = s_now.degrees == 180 && !s_port.buffer_kept;
     board_io_pixels_turned((uint16_t *) pixels, in_place ? NULL : s_scratch, width, height, s_now.degrees);
     *landed = (lv_area_t) {.x1 = turned.x1, .y1 = turned.y1, .x2 = turned.x2, .y2 = turned.y2};
     return in_place ? pixels : (uint8_t *) s_scratch;
+}
+
+int panel_rotation_stretch_rows(void)
+{
+    return s_started ? stretched_at(s_now.degrees) : 0;
+}
+
+static row_stretch_area_t rows_of(const lv_area_t *area, int rows)
+{
+    return (row_stretch_area_t) {.logical_rows = rows, .physical_rows = s_port.height,
+                                 .first_row = area->y1, .row_count = lv_area_get_height(area),
+                                 .reversed = s_by_cpu && s_now.degrees == 180,
+                                 .row_bytes = (size_t) lv_area_get_width(area) * sizeof(uint16_t)};
+}
+
+int panel_rotation_flush_rows(const lv_area_t *area, uint8_t *pixels, row_stretch_draw_t draw, void *context)
+{
+    int rows = panel_rotation_stretch_rows();
+    if (!rows) {
+        return 0;
+    }
+    lv_area_t landed;
+    pixels = panel_rotation_flush(area, pixels, &landed);
+    row_stretch_area_t stretched = rows_of(area, rows);
+    stretched.column_start = landed.x1;
+    stretched.column_end = landed.x2 + 1;
+    return row_stretch_emit(&stretched, pixels, draw, context);
+}
+
+int panel_rotation_touch_row(int y)
+{
+    int rows = panel_rotation_stretch_rows();
+    return rows ? row_stretch_logical_row(y, rows, s_port.height) : y;
 }
 
 bool panel_orient_live_capable(void)

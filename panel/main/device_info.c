@@ -113,6 +113,17 @@ static void rotation_fields(w_t *writer, const device_info_t *info)
     }
 }
 
+/* @req HW-95. How a tall pixel is corrected as the flush runs it, and why not as the line asked. */
+static void pixel_fields(w_t *writer, const device_info_t *info)
+{
+    if (set(info->pixel_by)) {
+        str(writer, "pxby", info->pixel_by);
+        if (set(info->pixel_why)) {
+            str(writer, "pxby_why", info->pixel_why);
+        }
+    }
+}
+
 /* Only what this board states: a zero size or an absent guard is left out. */
 static void glass(w_t *w, const device_info_t *d)
 {
@@ -142,6 +153,7 @@ static void glass(w_t *w, const device_info_t *d)
     }
     num(w, "dpi", d->dpi);
     num(w, "pxa", d->pixel_aspect ? d->pixel_aspect : 1000);
+    pixel_fields(w, d);
     str(w, "shape", d->shape);
     if (d->inset > 0) {
         num(w, "inset", d->inset);

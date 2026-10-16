@@ -34,6 +34,7 @@
 #include "bfp_qr.h"
 #include "panel.h"
 #include "panel_density.h"
+#include "pixel_fix.h"
 #include "board_io_orient.h"
 #include "board_io_power.h"
 #include "board_io.h"
@@ -301,7 +302,7 @@ static void ssid_word(char *out, size_t n, const char *ssid)
 
 /* ---- the setup line: one table entry per field -------------------------- */
 
-typedef enum { F_STR, F_INT, F_BOOL, F_LIST, F_BUS, F_SHAPE, F_RGB, F_EPD, F_ROT, F_PATH, F_BYTE, F_POWER, F_HOLDS, F_FIT, F_ASPECT } field_kind_t;
+typedef enum { F_STR, F_INT, F_BOOL, F_LIST, F_BUS, F_SHAPE, F_RGB, F_EPD, F_ROT, F_PATH, F_BYTE, F_POWER, F_HOLDS, F_FIT, F_ASPECT, F_PIXEL_BY } field_kind_t;
 
 typedef struct {
     const char *key;
@@ -332,6 +333,7 @@ static const setup_field_t FIELDS[] = {
     FLD("tcal", F_FIT, touch_calibration, 5),   /* @req HW-40: an XPT2046's fit x0,x1,y0,y1,swap (xpt2046_fit.h) */
     FLD("wmm", F_INT, width_mm, 1), FLD("hmm", F_INT, height_mm, 1),   /* @req HW-11 */
     FLD("dmm", F_INT, diagonal_mm, 1), FLD("pxa", F_ASPECT, pixel_aspect, 1),   /* @req HW-95 @lumilang-cap setup_pxa */
+    FLD("pxby", F_PIXEL_BY, pixel_by, sizeof(((panel_config_t *) 0)->pixel_by)),   /* @req HW-95 @lumilang-cap setup_pxby */
     FLD("shape", F_SHAPE, shape, sizeof(((panel_config_t *) 0)->shape)),
     FLD("epd", F_EPD, epd, sizeof(((panel_config_t *) 0)->epd)),   /* @req HW-46: proven | tricolour */
     STR("epdopt", epd_opt),              /* the tri-colour mode the board file declares: bwr | bwy */
@@ -449,6 +451,8 @@ static int parsed_set(const setup_field_t *field, char *value, void *at)
         return fit_set(value, at);
     case F_ASPECT:
         return int_of(value, at) && panel_aspect_plausible(*(int *) at);
+    case F_PIXEL_BY:   /* @req HW-95 */
+        return pixel_fix_word_valid(value) && strlcpy(at, value, field->n) < field->n;
     case F_RGB:
         return rgb_of(value, at);
     case F_POWER:
@@ -494,7 +498,7 @@ static int field_set(panel_config_t *c, const setup_field_t *f, char *v)
 static size_t field_span(const setup_field_t *field)
 {
     switch (field->kind) {
-    case F_STR: case F_SHAPE: case F_EPD: case F_PATH: case F_POWER: case F_HOLDS: return field->n;
+    case F_STR: case F_SHAPE: case F_EPD: case F_PATH: case F_PIXEL_BY: case F_POWER: case F_HOLDS: return field->n;
     case F_BOOL: return sizeof(bool);
     case F_RGB: return sizeof(int) * 7 + sizeof(bool) * 4;   /* the timing; the guards are fields of their own */
     case F_LIST: case F_FIT: return sizeof(int) * field->n;
@@ -1319,6 +1323,8 @@ static void cmd_help(char *args)
          "configuration, without id= only the fields named change; restarts into it\"}");
     emit("{\"t\":\"help\",\"cmd\":\"setup rot=0|90|180|270 rotm=... rotby=auto|controller|cpu "
          "madctl=-1..255  the rotation shown and mounted, who turns it, a raw MADCTL at boot\"}");   /* @req HW-70 */
+    emit("{\"t\":\"help\",\"cmd\":\"setup pxa=750..1333 pxby=auto|off|stretch  the pixel's width over its height "
+         "times 1000, and who corrects a tall pixel: stretch writes some rows twice\"}");   /* @req HW-95 */
     emit("{\"t\":\"help\",\"cmd\":\"setup restore      the configuration the last setup "
          "replaced, back; again undoes it\"}");
     emit("{\"t\":\"help\",\"cmd\":\"forget             erase the stored "

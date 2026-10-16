@@ -50,6 +50,7 @@
 #include "panel_xpt2046.h"
 #include "panel.h"
 #include "panel_rotation.h"
+#include "pixel_fix.h"
 #include "screen_confirm.h"
 
 static const char *TAG = "disp";
@@ -592,6 +593,10 @@ const char *panel_display_epd_palette(void)
     return s_ink == EPD_INK_RED ? "bwr" : s_ink == EPD_INK_YELLOW ? "bwy" : NULL;
 }
 
+/* @req HW-95. What pxby came to, resolved once in start_rotation(). */
+static pixel_fix_mode_t s_pixel_mode;
+static const char *s_pixel_why;
+
 /* What the draw-buffer and RGB setup below settled on. @req DEV-28 */
 static panel_display_desc_t s_desc;
 
@@ -611,6 +616,8 @@ void panel_display_describe(panel_display_desc_t *out)
     out->wire = s_is_epd ? "bw" : rgb666 ? "rgb666" : "rgb565";
     out->bits = s_is_epd ? 1 : rgb666 ? 18 : 16;
     out->epd_partials = s_is_epd && s_panel ? epd_panel_partials(s_panel) : 0;
+    out->pixel_by = pixel_fix_name(s_pixel_mode);   /* @req HW-95 */
+    out->pixel_why = s_pixel_why;
 }
 
 /* @req HW-39 */
@@ -646,9 +653,21 @@ static void flush_whole(lv_display_t *d, const lv_area_t *a, const uint8_t *px)
     }
 }
 
+/* @req HW-95. One rectangle of a stretched area. */
+static void draw_rows(void *unused, int x_start, int y_start, int x_end, int y_end, const uint8_t *pixels)
+{
+    (void) unused;
+    esp_lcd_panel_draw_bitmap(s_panel, x_start, y_start, x_end, y_end, pixels);
+}
+
 static void flush(lv_display_t *d, const lv_area_t *a, uint8_t *px)
 {
     lat_flush_begin(d);   /* @req UI-90 */
+    if (panel_rotation_stretch_rows()) {   /* @req HW-95 */
+        panel_rotation_flush_rows(a, px, draw_rows, NULL);
+        flush_back(d);   /* rgb and dsi copy into the framebuffer before draw_bitmap returns */
+        return;
+    }
     lv_area_t landed;
     px = panel_rotation_flush(a, px, &landed);   /* @req HW-70 */
     a = &landed;
@@ -1029,6 +1048,7 @@ static void touch_read(lv_indev_t *indev, lv_indev_data_t *data)
     s_rd_down   = down;
     s_drag_on  &= down;
 
+    y = panel_rotation_touch_row((int) y);   /* @req HW-95: LVGL's rows are fewer than the glass's */
     lumilang_touch_sample(x, y, down, lv_tick_get());   /* @req UI-113 */
     data->point.x = x;
     data->point.y = y;
@@ -1773,7 +1793,17 @@ static void start_rotation(const panel_config_t *config, int span)
     if (!s_is_epd && config->bus != PANEL_BUS_RGB && !s_command_io) {
         s_command_io = s_io;
     }
+    pixel_fix_panel_t glass = {.bus = s_is_epd ? "epd" : bus_name(config->bus), .pixel_aspect = config->pixel_aspect,
+                               .partial_buffers = !s_is_epd};
+    s_pixel_mode = pixel_fix_resolve(config->pixel_by, &glass, &s_pixel_why);
+    int stretched = s_pixel_mode == PIXEL_FIX_STRETCH ? row_stretch_logical_rows(config->height, config->pixel_aspect) : 0;
+    if (s_pixel_why) {
+        ESP_LOGW(TAG, "pxa %d is not corrected, rows stay as drawn (%s)", config->pixel_aspect, s_pixel_why);
+    } else if (stretched) {
+        ESP_LOGI(TAG, "pxa %d: LVGL draws %d rows, the flush writes %d", config->pixel_aspect, stretched, config->height);
+    }
     panel_rotation_port_t port = {
+        .stretch_rows = stretched,
         .display = s_lv_disp, .width = config->width, .height = config->height,
         .bus = s_is_epd ? "epd" : bus_name(config->bus),
         .wiring = {config->swap_xy, config->mirror_x, config->mirror_y},

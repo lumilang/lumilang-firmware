@@ -29,6 +29,7 @@
 #include "images/icons_compiled.h"
 #include "boot_screen.h"
 #include "panel.h"
+#include "panel_rotation.h"
 #include "screen_confirm.h"
 #include "store_url.h"
 #include "navbar.h"
@@ -721,6 +722,18 @@ static bool wait_for_setup(panel_config_t *cfg)
 }
 #endif
 
+#if !PANEL_SIM
+/* @req HW-95. The density of the rows LVGL draws: a stretched panel's pixels are square on them. */
+static int drawn_dpi(panel_config_t *config)
+{
+    int glass_rows = config->height;
+    config->height = panel_rotation_stretch_rows() ? panel_rotation_stretch_rows() : glass_rows;
+    int dpi = panel_dpi(config);
+    config->height = glass_rows;
+    return dpi;
+}
+#endif
+
 void app_main(void)
 {
     /* Before anything else allocates, in a build that asked for it. Compiles
@@ -790,7 +803,7 @@ void app_main(void)
 #if PANEL_SIM
     bench_density();
 #else
-    LUMILANG_SCREEN_SET(dpi, panel_dpi(&cfg));
+    LUMILANG_SCREEN_SET(dpi, drawn_dpi(&cfg));
     panel_idle_begin(&cfg);
     panel_keys_start(&cfg);   /* @req HW-33 */
 #endif
