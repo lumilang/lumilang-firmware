@@ -549,6 +549,20 @@ static bool flush_done(esp_lcd_panel_io_handle_t io,
     return false;
 }
 
+#if SOC_MIPI_DSI_SUPPORTED
+/* @req HW-93. A DSI area is in the framebuffer: from the PPA's ISR, or inside draw_bitmap where the CPU copied. */
+static void dsi_copied(void *display)
+{
+    if (s_chunks_left > 1) {   /* a stretched area is several copies: the buffer is free after the last */
+        s_chunks_left--;
+        return;
+    }
+    s_chunks_left = 0;
+    s_flushes++;
+    flush_back(display);
+}
+#endif
+
 #if PANEL_EPD_COLOUR
 static bool s_variant_chosen;   /* the tri-colour driver runs because EPDVARIANT chose it */
 #endif
@@ -664,8 +678,11 @@ static void flush(lv_display_t *d, const lv_area_t *a, uint8_t *px)
 {
     lat_flush_begin(d);   /* @req UI-90 */
     if (panel_rotation_stretch_rows()) {   /* @req HW-95 */
+        s_chunks_left = s_flush_async ? panel_rotation_stretch_calls(a) : 0;
         panel_rotation_flush_rows(a, px, draw_rows, NULL);
-        flush_back(d);   /* rgb and dsi copy into the framebuffer before draw_bitmap returns */
+        if (!s_flush_async) {
+            flush_back(d);
+        }
         return;
     }
     lv_area_t landed;
@@ -1415,6 +1432,12 @@ static void register_flush_done_callbacks(void)
     if (s_is_epd) {
         epd_panel_on_done(s_panel, epd_refresh_done, s_lv_disp);
         s_flush_async = true;
+#if SOC_MIPI_DSI_SUPPORTED
+    } else if (s_cfg.bus == PANEL_BUS_DSI) {   /* @req HW-93 */
+        const char *copy = board_io_dsi_copy_start(s_panel, dsi_copied, s_lv_disp);
+        s_flush_async = copy != NULL;
+        ESP_LOGI(TAG, "dsi flushes reach the framebuffer by %s", copy ? copy : "the driver's own copy");
+#endif
     } else if (s_io) {
         esp_lcd_panel_io_callbacks_t cbs = {.on_color_trans_done = flush_done};
         esp_err_t cb = esp_lcd_panel_io_register_event_callbacks(s_io, &cbs,
@@ -1809,6 +1832,9 @@ static void start_rotation(const panel_config_t *config, int span)
         .wiring = {config->swap_xy, config->mirror_x, config->mirror_y},
         .degrees = config->rotation, .mount = config->rotation_mount, .rotate_by = config->rotate_by,
         .flush_turns = !s_is_epd,
+#if SOC_MIPI_DSI_SUPPORTED
+        .copy_turn = config->bus == PANEL_BUS_DSI ? board_io_dsi_copy_turn : NULL,   /* @req HW-93 */
+#endif
         .buffer_bytes = (size_t) span * (size_t) draw_buffer_lines(config, span) * DRAW_BYTES_PER_PIXEL,
         .controller_turn = controller_turn,
         .touch_turn = s_touch ? touch_turn : NULL,

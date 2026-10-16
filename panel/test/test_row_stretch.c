@@ -56,6 +56,7 @@ static void map(int glass, int logical)
 typedef struct {
     uint16_t glass[600][WIDTH];
     int calls;
+    bool turned;   /* the P4's copy: each rectangle lands turned 180 within itself */
 } frame_t;
 
 static void paint(void *context, int x_start, int y_start, int x_end, int y_end, const uint8_t *pixels)
@@ -65,7 +66,8 @@ static void paint(void *context, int x_start, int y_start, int x_end, int y_end,
     frame->calls++;
     for (int y = y_start; y < y_end; y++) {
         for (int x = x_start; x < x_end; x++) {
-            frame->glass[y][x] = source[(size_t) (y - y_start) * (x_end - x_start) + (x - x_start)];
+            int from_row = frame->turned ? y_end - 1 - y : y - y_start, from_column = frame->turned ? x_end - 1 - x : x - x_start;
+            frame->glass[y][x] = source[(size_t) from_row * (x_end - x_start) + from_column];
         }
     }
 }
@@ -76,7 +78,8 @@ static uint16_t logical_pixel(int row, int column)
 }
 
 /* The area as flush hands it over: rows first_row.. of the logical frame, columns from..to, pixels turned when reversed. */
-static void emit(frame_t *frame, int logical, int glass, int first_row, int rows, int from, int to, bool reversed)
+static void emit(frame_t *frame, int logical, int glass, int first_row, int rows, int from, int to, bool reversed,
+                 bool copied)
 {
     int width = to - from;
     uint16_t *pixels = malloc((size_t) width * rows * sizeof *pixels);
@@ -88,34 +91,38 @@ static void emit(frame_t *frame, int logical, int glass, int first_row, int rows
         }
     }
     row_stretch_area_t area = {.logical_rows = logical, .physical_rows = glass,
-                               .column_start = reversed ? WIDTH - to : from, .column_end = reversed ? WIDTH - from : to,
-                               .first_row = first_row, .row_count = rows, .reversed = reversed,
+                               .column_start = reversed || copied ? WIDTH - to : from,
+                               .column_end = reversed || copied ? WIDTH - from : to,
+                               .first_row = first_row, .row_count = rows, .reversed = reversed, .turned_by_copy = copied,
                                .row_bytes = (size_t) width * sizeof *pixels};
     frame->calls = 0;
+    frame->turned = copied;
     int calls = row_stretch_emit(&area, (const uint8_t *) pixels, paint, frame);
     CHECK(calls == frame->calls, "emit said %d calls, made %d", calls, frame->calls);
+    CHECK(calls == row_stretch_emit(&area, NULL, NULL, NULL), "counting alone gave another number than drawing");
     free(pixels);
 }
 
 /* The glass after a frame in pieces equals the reference taken pixel by pixel: glass row p shows logical row l(p). */
-static void golden(int logical, int glass, bool reversed, int piece_rows)
+static void golden(int logical, int glass, bool reversed, bool copied, int piece_rows)
 {
     static frame_t frame;
     memset(&frame, 0xff, sizeof frame);
     for (int row = 0; row < logical; row += piece_rows) {
         int rows = logical - row < piece_rows ? logical - row : piece_rows;
-        emit(&frame, logical, glass, row, rows, 0, WIDTH, reversed);
+        emit(&frame, logical, glass, row, rows, 0, WIDTH, reversed, copied);
     }
     int wrong = 0;
     for (int row = 0; row < glass; row++) {
         for (int column = 0; column < WIDTH; column++) {
-            int logical_row = row_stretch_logical_row(reversed ? glass - 1 - row : row, logical, glass);
-            int logical_column = reversed ? WIDTH - 1 - column : column;
+            int turned = reversed || copied;
+            int logical_row = row_stretch_logical_row(turned ? glass - 1 - row : row, logical, glass);
+            int logical_column = turned ? WIDTH - 1 - column : column;
             wrong += frame.glass[row][column] != logical_pixel(logical_row, logical_column);
         }
     }
     CHECK(!wrong, "%d on %d%s in pieces of %d: %d glass pixels differ from the reference", logical, glass,
-          reversed ? " reversed" : "", piece_rows, wrong);
+          reversed ? " reversed" : copied ? " turned by the copy" : "", piece_rows, wrong);
 }
 
 static void copy_into_disc_glass(void *glass, int x_start, int y_start, int x_end, int y_end, const uint8_t *pixels)
@@ -194,12 +201,15 @@ int main(void)
     for (size_t size = 0; size < sizeof SIZES / sizeof SIZES[0]; size++) {
         map(SIZES[size][1], SIZES[size][0]);
     }
-    golden(573, 600, false, 573);
-    golden(573, 600, false, 48);
-    golden(573, 600, false, 1);
-    golden(573, 600, true, 48);
-    golden(573, 600, true, 573);
-    golden(446, 480, false, 40);
+    golden(573, 600, false, false, 573);
+    golden(573, 600, false, false, 48);
+    golden(573, 600, false, false, 1);
+    golden(573, 600, true, false, 48);
+    golden(573, 600, true, false, 573);
+    golden(446, 480, false, false, 40);
+    golden(573, 600, false, true, 48);
+    golden(573, 600, false, true, 1);
+    golden(446, 480, false, true, 573 / 2);
     disc();
     modes_resolved();
     modes_refused();

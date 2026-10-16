@@ -20,42 +20,53 @@ int row_stretch_logical_row(int physical_row, int logical_rows, int physical_row
     return row < 0 ? 0 : row >= logical_rows ? logical_rows - 1 : row;
 }
 
-/* The logical row held at buffer row `index`, and how many glass rows it covers. */
-static int row_at(const row_stretch_area_t *area, int index, int *covers)
+/* The logical row held at buffer row `index`. */
+static int row_at(const row_stretch_area_t *area, int index)
 {
-    int row = area->reversed ? area->first_row + area->row_count - 1 - index : area->first_row + index;
-    *covers = row_stretch_first_row(row + 1, area->logical_rows, area->physical_rows) -
-              row_stretch_first_row(row, area->logical_rows, area->physical_rows);
-    return row;
+    return area->reversed ? area->first_row + area->row_count - 1 - index : area->first_row + index;
+}
+
+static int covers(const row_stretch_area_t *area, int row)
+{
+    return row_stretch_first_row(row + 1, area->logical_rows, area->physical_rows) -
+           row_stretch_first_row(row, area->logical_rows, area->physical_rows);
+}
+
+/* Where `rows` glass rows that start `upright_first` down the upright glass land: from the far end when the pixels or
+ * the copy are turned. */
+static int landing(const row_stretch_area_t *area, int upright_first, int rows)
+{
+    bool far_end = area->reversed || area->turned_by_copy;
+    return far_end ? area->physical_rows - upright_first - rows : upright_first;
+}
+
+static void put(const row_stretch_area_t *area, const uint8_t *pixels, row_stretch_draw_t draw, void *context, int index,
+                int first_upright, int rows)
+{
+    if (draw) {
+        int y = landing(area, first_upright, rows);
+        draw(context, area->column_start, y, area->column_end, y + rows, pixels + (size_t) index * area->row_bytes);
+    }
 }
 
 int row_stretch_emit(const row_stretch_area_t *area, const uint8_t *pixels, row_stretch_draw_t draw, void *context)
 {
-    int glass = area->reversed ? area->physical_rows - row_stretch_first_row(area->first_row + area->row_count,
-                                                                             area->logical_rows, area->physical_rows)
-                               : row_stretch_first_row(area->first_row, area->logical_rows, area->physical_rows);
-    int calls = 0, run_start = 0, run_glass = glass;
+    int calls = 0, run_start = 0;
     for (int index = 0; index <= area->row_count; index++) {
-        int covers = 1;
-        if (index < area->row_count) {
-            row_at(area, index, &covers);
-        }
-        if (covers == 1 && index < area->row_count) {
+        int copies = index < area->row_count ? covers(area, row_at(area, index)) : 0;
+        if (copies == 1) {
             continue;
         }
-        if (index > run_start) {   /* the rows that landed once, up to this one */
+        if (index > run_start) {   /* the rows that land once, up to this one */
+            int lowest = area->reversed ? row_at(area, index - 1) : row_at(area, run_start);
+            put(area, pixels, draw, context, run_start, row_stretch_first_row(lowest, area->logical_rows, area->physical_rows),
+                index - run_start);
             calls++;
-            draw(context, area->column_start, run_glass, area->column_end, run_glass + index - run_start,
-                 pixels + (size_t) run_start * area->row_bytes);
-            run_glass += index - run_start;
         }
-        if (index < area->row_count) {   /* a row that lands twice */
-            for (int copy = 0; copy < covers; copy++) {
-                calls++;
-                draw(context, area->column_start, run_glass + copy, area->column_end, run_glass + copy + 1,
-                     pixels + (size_t) index * area->row_bytes);
-            }
-            run_glass += covers;
+        for (int copy = 0; copy < copies; copy++) {   /* a row that lands twice */
+            put(area, pixels, draw, context, index,
+                row_stretch_first_row(row_at(area, index), area->logical_rows, area->physical_rows) + copy, 1);
+            calls++;
         }
         run_start = index + 1;
     }

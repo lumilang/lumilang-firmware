@@ -45,7 +45,7 @@ static void log_line(void)
 /* The copy a CPU turn lands in, made once; false, said, where there is no room for it. */
 static bool scratch_ready(int degrees, bool by_cpu)
 {
-    if (!by_cpu || s_scratch || !(degrees % 180 || (degrees && s_port.buffer_kept))) {
+    if (!by_cpu || s_port.copy_turn || s_scratch || !(degrees % 180 || (degrees && s_port.buffer_kept))) {
         return true;
     }
     s_scratch = heap_caps_malloc_prefer(s_port.buffer_bytes, 2, MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT, MALLOC_CAP_8BIT);
@@ -107,6 +107,9 @@ static esp_err_t turn(int degrees, const char *choice)
     }
     board_io_flip_t controller = by_cpu ? s_port.wiring : board_io_flip_turned(s_port.wiring, -degrees);
     esp_err_t result = controller_asked(controller, by_cpu, degrees);
+    if (result == ESP_OK && s_port.copy_turn) {
+        result = s_port.copy_turn(by_cpu ? degrees : 0);   /* @req HW-93 */
+    }
     if (result != ESP_OK) {
         return result;
     }
@@ -161,9 +164,12 @@ uint8_t *panel_rotation_flush(const lv_area_t *area, uint8_t *pixels, lv_area_t 
     int drawn_rows = stretched_at(s_now.degrees) ? s_port.stretch_rows : s_port.height;
     board_io_area_t turned = board_io_area_turned((board_io_area_t) {area->x1, area->y1, area->x2, area->y2},
                                                   s_now.degrees, s_port.width, drawn_rows);
+    *landed = (lv_area_t) {.x1 = turned.x1, .y1 = turned.y1, .x2 = turned.x2, .y2 = turned.y2};
+    if (s_port.copy_turn) {   /* @req HW-93 */
+        return pixels;
+    }
     bool in_place = s_now.degrees == 180 && !s_port.buffer_kept;
     board_io_pixels_turned((uint16_t *) pixels, in_place ? NULL : s_scratch, width, height, s_now.degrees);
-    *landed = (lv_area_t) {.x1 = turned.x1, .y1 = turned.y1, .x2 = turned.x2, .y2 = turned.y2};
     return in_place ? pixels : (uint8_t *) s_scratch;
 }
 
@@ -176,8 +182,16 @@ static row_stretch_area_t rows_of(const lv_area_t *area, int rows)
 {
     return (row_stretch_area_t) {.logical_rows = rows, .physical_rows = s_port.height,
                                  .first_row = area->y1, .row_count = lv_area_get_height(area),
-                                 .reversed = s_by_cpu && s_now.degrees == 180,
+                                 .reversed = s_by_cpu && s_now.degrees == 180 && !s_port.copy_turn,
+                                 .turned_by_copy = s_by_cpu && s_now.degrees == 180 && s_port.copy_turn,
                                  .row_bytes = (size_t) lv_area_get_width(area) * sizeof(uint16_t)};
+}
+
+int panel_rotation_stretch_calls(const lv_area_t *area)
+{
+    int rows = panel_rotation_stretch_rows();
+    row_stretch_area_t counted = rows_of(area, rows);
+    return rows ? row_stretch_emit(&counted, NULL, NULL, NULL) : 0;
 }
 
 int panel_rotation_flush_rows(const lv_area_t *area, uint8_t *pixels, row_stretch_draw_t draw, void *context)

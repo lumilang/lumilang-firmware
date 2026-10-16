@@ -6,4 +6,4 @@ idf_component_register(
          "board_io_expander.c" "board_io_init.c" "board_io_orient.c" "board_io_power.c" "board_io_revision.c"
     INCLUDE_DIRS "include"
     REQUIRES esp_lcd esp_driver_i2c espressif__esp_lcd_touch
-    PRIV_REQUIRES esp_driver_gpio esp_driver_spi esp_hw_support esp_mm log)
+    PRIV_REQUIRES esp_driver_gpio esp_driver_ppa esp_driver_spi esp_hw_support esp_mm log)

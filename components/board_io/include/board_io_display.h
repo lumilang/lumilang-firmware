@@ -153,4 +153,14 @@ typedef struct {
  * framebuffers. ESP_ERR_NOT_SUPPORTED, said, for a controller with no DSI driver here. */
 esp_err_t board_io_dsi_open(const board_io_dsi_t *config, esp_lcd_panel_handle_t *panel,
                             esp_lcd_panel_io_handle_t *command_io);
+
+/* Called once a flushed area is in the framebuffer; from an ISR, or from inside draw_bitmap where the CPU copied. */
+typedef void (*board_io_dsi_copied_t)(void *context);
+
+/* @req HW-93. draw_bitmap's copy into the framebuffer, turned by board_io_dsi_copy_turn()'s degrees: by the PPA,
+ * by the CPU where the PPA cannot be had or refuses. Returns "ppa" or "cpu". */
+const char *board_io_dsi_copy_start(esp_lcd_panel_handle_t panel, board_io_dsi_copied_t copied, void *context);
+
+/* @req HW-93. Clockwise degrees (0, 90, 180, 270) the next copies turn; draw_bitmap is then given the landed area. */
+esp_err_t board_io_dsi_copy_turn(int degrees);
 #endif

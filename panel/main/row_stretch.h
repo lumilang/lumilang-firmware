@@ -23,6 +23,7 @@ typedef struct {
     int column_start, column_end;       /* the columns of the area on the glass, end exclusive */
     int first_row, row_count;           /* the logical rows of the area */
     bool reversed;                      /* the pixels hold the last row first and land from the glass's far end (180) */
+    bool turned_by_copy;                /* the pixels are in order and the copy turns each rectangle 180, so it lands from the far end */
     size_t row_bytes;
 } row_stretch_area_t;
 
@@ -30,5 +31,5 @@ typedef struct {
 typedef void (*row_stretch_draw_t)(void *context, int x_start, int y_start, int x_end, int y_end, const uint8_t *pixels);
 
 /* Hands the area to `draw` in the fewest calls: rows that land once go together, a row that lands twice goes twice.
- * Returns the calls made. */
+ * Returns the calls; `draw` NULL only counts them. */
 int row_stretch_emit(const row_stretch_area_t *area, const uint8_t *pixels, row_stretch_draw_t draw, void *context);
