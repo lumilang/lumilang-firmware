@@ -1066,6 +1066,23 @@ def test_a_patched_header_keeps_its_digest():
           and patched[-32:] == hashlib.sha256(patched[:-32]).digest() and patched[:3] == bytes(image[:3]))
 
 
+def test_a_marketed_size_changes_no_setup_line():
+    """HW-109: diagonal_inch and diagonal_marketed label the picker; the setup line's sizes come from the millimetres."""
+    import copy
+    labelled = 0
+    for path in sorted((ROOT / "boards" / "experimental").glob("*.yml")):
+        board = mksite.read_board(path)
+        bare = copy.deepcopy(board)
+        for holder in (bare, bare.get("panel") or {}):
+            for key in [key for key in holder if key.startswith(("diagonal_inch", "diagonal_marketed"))]:
+                del holder[key]
+        labelled += board != bare
+        if mksite.board_setup(board, unverified_ok=True) != mksite.board_setup(bare, unverified_ok=True):
+            check(f"{path.stem}: the diagonal labels leave its setup line alone", False)
+    check("some boards carry the labels, and none changes its line", labelled > 20, labelled)
+
+
+
 def main():
     for fn in (test_the_picker_preselects_what_the_firmware_parses,
                test_the_first_flash_follows_the_flash_size, test_the_classic_esp32_4mb_class_has_a_first_flash,
@@ -1095,7 +1112,8 @@ def main():
                test_the_packages_are_inlined_unchanged,
                test_no_board_is_compiled_in_outside_the_p4,
                test_a_rerun_prunes_leftovers_and_unneeded_merged_images_are_not_published,
-               test_every_reference_in_the_published_pages_resolves, test_the_probe_images_name_their_released_builds):
+               test_every_reference_in_the_published_pages_resolves, test_the_probe_images_name_their_released_builds,
+               test_a_marketed_size_changes_no_setup_line):
         print(f"{fn.__name__}:")
         fn()
     print()

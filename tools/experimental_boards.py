@@ -63,7 +63,7 @@ SPI_TOUCH = ("XPT2046", "STMPE610")
 WINDOWED = ("ST7735", "GC9107")
 VENDOR_RANK = ((r"espressif/esp-bsp", 0), (r"lovyan03/LovyanGFX", 1),
                (r"moononournation/Arduino_GFX", 2), (r"Bodmer/TFT_eSPI", 3))
-FACT_KEYS = ("diagonal_inch", "diagonal_inch_source", "shape", "shape_source", "tech", "tech_source")   # @req HW-109
+FACT_KEYS = ("diagonal_inch", "diagonal_inch_source", "diagonal_marketed", "diagonal_marketed_source", "shape", "shape_source", "tech", "tech_source")   # @req HW-109
 ACRONYMS = {"esp", "tft", "lcd", "led", "usb", "otg", "cyd", "hmi", "eye", "box", "ttgo", "bsp"}
 PSRAM_MODULE = re.compile(r"WROVER|D0WDR2|D2WD|PICO[-_ ]?(?:D4|V3)", re.I)   # modules that wire GPIO 16/17 to PSRAM or flash
 LIBRARY_SETUP_PREFIX = re.compile(r"^tft_espi_setup\d+[a-z]?_")
@@ -589,7 +589,7 @@ def identity_lines(record):
     lines = HEADER + [f"id: {record['id']}"]
     lines += [f"catalogue_id: {record['catalogue_id']}"] if record["catalogue_id"] != record["id"] else []
     lines += [f"name: {record['name']}", f"vendor: {record['vendor']}"] + [
-        f"{key}: {record['facts'][key]}" for key in FACT_KEYS[:2] if key in record["facts"]]
+        f"{key}: {record['facts'][key]}" for key in FACT_KEYS[:4] if key in record["facts"]]
     lines += ["experimental: true",
               "confirmations: 0   # corner-touch confirmations reported; promotion reads this",
               f"source: {record['sources'][0] if record['sources'] else 'none'}"]
@@ -607,7 +607,7 @@ def identity_lines(record):
 def panel_lines(record):
     lines = ["", "panel:", f"  width: {record['width']}", f"  height: {record['height']}",
              f"  interface: {record['bus']}", f"  controller: {record['controller']}", "  unverified: true"]
-    lines += [f"  {key}: {record['facts'][key]}" for key in FACT_KEYS[2:] if key in record["facts"]]
+    lines += [f"  {key}: {record['facts'][key]}" for key in FACT_KEYS[4:] if key in record["facts"]]
     if record["size"]:
         width, height, cited = record["size"]
         lines += [f"  width_mm: {width}", f"  height_mm: {height}"] + ([f"  size_source: {cited}"] if cited else [])
