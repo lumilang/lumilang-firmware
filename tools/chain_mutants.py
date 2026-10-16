@@ -6,7 +6,7 @@ runs the gates, cheapest first, until one goes red. A mutant no gate catches is 
 
     chain_mutants.py run [--set fast|slow|all] [--only NAME,...] [--matrix] [--jobs N]   --matrix runs every gate on every mutant
     chain_mutants.py list                                                           each mutant, the mistake it repeats, its set
-    chain_mutants.py selftest                                                       proves a missed mutant and a stale edit each fail
+    chain_mutants.py selftest                                                       proves a missed mutant and a stale edit each fail, and every mutant applies
 
 The gates: linecheck, golden (make -C probe/test/host golden), backtest, page (tools/test_page_fp.js), replay (tools/e2e_identify.py --replay), decay and
 race (--host, one golden profile each) and console (probe/test/test_fp_console.py). Each mutant names the gate that must catch it;
@@ -67,7 +67,7 @@ MUTANTS = {
                          [(FINGERPRINT_FLOW, "client: compact(p.client)})", "client: compact(p.client), setup: 'x'})")]),
     "identify-400": ("ffa#66: every page identify refused with 400, the API not knowing client_id", ("replay",),
                      [(ROUTES, "client_id: z.uuid().optional(),", "")]),
-    "identify-always-400": ("POST /v1/identify answers 400", ("replay",), [(ROUTES, "Identify.parse(req.body)", "Identify.parse(null)")]),
+    "identify-always-400": ("POST /v1/identify answers 400", ("replay",), [(ROUTES, "Identify.parse(unlabelled)", "Identify.parse(null)")]),
     "scan-step-dropped": ("the page does not run the probe step the API orders (the dropped scan)", ("replay",),
                           [(FINGERPRINT_FLOW, "const probeHere = probeStep && !loop.probeGone", "const probeHere = false && probeStep && !loop.probeGone")]),
     "decay-dropped-allowed": ("health said decay:true and the page asks the race instead", ("decay",),
@@ -205,7 +205,12 @@ def selftest():
             assert "stale mutant" in str(stale)
         else:
             raise AssertionError("a stale edit was applied")
-    print("chain_mutants selftest: a caught mutant is red, one the gate cannot see is missed, a stale edit and a write through a link each fail")
+    for name, (_, _, edits) in MUTANTS.items():   # a pin bump that moves a mutated line fails here, not after merge in the slow set
+        for file, old, _ in edits:
+            count = (ROOT / file).read_text().count(old)
+            assert count == 1, f"stale mutant {name}: {file} holds {count} copies of {old[:60]!r}"
+    print("chain_mutants selftest: a caught mutant is red, one the gate cannot see is missed, a stale edit and a write through a link each fail,"
+          f" and all {len(MUTANTS)} mutants apply to this tree")
     return 0
 
 
