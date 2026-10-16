@@ -1174,6 +1174,14 @@ const ROUTES = [
   ['POST', p => p.endsWith('/answers'), () => ({status: 200, body: {}})],
   ['POST', path => path === '/v1/screen-reports', options => (options.refuse ? {status: 422, body: {code: 'screen-report-invalid'}}
     : {status: 201, body: {experimental: true}})],
+  // The support request (SRV-70): an address without an @ is refused; a later visit reads `options.requests[<session id>]`.
+  ['POST', path => supportPath(path, '/support-request'), (options, init) => {
+    const email = JSON.parse(init.body || '{}').email;
+    return email !== undefined && !/^[^@\s]+@[^@\s]+$/.test(email) ? {status: 400, body: {code: 'setup-request-invalid'}}
+      : {status: 201, body: {experimental: true, request: {created: '2026-10-16T10:00:00Z', answered: null, email: !!email, supported: null}}};
+  }],
+  ['GET', path => supportPath(path, '/support-request'), (options, init, path) => ({status: 200,
+    body: {experimental: true, request: (options.requests || {})[path.split('/')[3]] || null}})],
   ['GET', path => supportPath(path, '/support'), (options, init, path) => ({status: 200, body: {experimental: true, consent: SUPPORT.consent, forum: SUPPORT.forum,
     link: path.includes('?code=') ? {expires: SUPPORT.link.expires, images: 0, notes: 0} : null, post: path.includes('?code=') ? SUPPORT.post : null}})],
   ['POST', path => supportPath(path, '/support'), (options, init) => (JSON.parse(init.body).consent === SUPPORT.consent.version

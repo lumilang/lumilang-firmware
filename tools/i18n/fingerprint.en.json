@@ -587,5 +587,6 @@
   "ask.draw.corner.br": "Bottom right",
   "ask.draw.corner.none": "No square",
   "preview.corner.alt": "A black screen with a white square in the top-left corner.",
-  "detect.tell": "Tell us about the board"
+  "detect.tell": "Tell us about the board",
+  "notrec.support": "Ask for support for this board"
 }

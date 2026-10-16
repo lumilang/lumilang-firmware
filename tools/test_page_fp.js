@@ -1268,7 +1268,7 @@ scenario('a finding is said in the page’s own words with its source, and Get h
   check(page.$('cardHead').innerHTML.includes('We cannot set up this board yet.') && box.includes('Looks like: Seeed Studio XIAO ePaper driver board EE04') &&
         box.includes('href="https://wiki.seeedstudio.com/EE04_with_esphome_advanced"') && box.includes('>wiki.seeedstudio.com</a>'), 'named with its source: ' + box.slice(0, 400));
   check(box.includes('e-paper screen this setup cannot install yet; we keep what this setup found so the board can be added.') && !inBox(page, 'fpLooking'), 'why not, and what happens next');
-  check(page.$('slotPrimary').innerHTML === '' && page.$('slotSecondary').innerHTML.includes('id="fpAskHelp"'), 'the primary slot is left for the support request (WEB-70); Get help is secondary');
+  check(page.$('slotPrimary').innerHTML.includes('id="fpAskSupport"') && page.$('slotSecondary').innerHTML.includes('id="fpAskHelp"'), 'the primary slot holds the support request (WEB-70); Get help is secondary');
   page.click('fpAskHelp');
   await page.clock.advance(50);
   check(page.requests.some(request => request.method === 'GET' && request.url === API + '/v1/setups/s1/support') && page.$('ssHelp').innerHTML.includes('ssHelpConsent'),
@@ -1292,6 +1292,44 @@ scenario('with the AI still running the card waits on the session, then asks onc
   await page.clock.advance(12000);
   check(sent(page).filter(request => request.url.endsWith(CANDIDATES)).length === before + 1 && inBox(page, 'fpFinding') && page.step().includes('XIAO ePaper driver board EE04'),
         'one more candidates request once no call runs, and the finding shown: ' + page.step().slice(0, 300));
+});
+
+scenario('not_recognised offers a support request in its primary slot, Get help beside it: an optional address under one privacy line, no consent box, sent with the key (WEB-70)', async function notRecognisedSupport() {
+  const page = await detected({identify: true, steps: probeSteps(), svc: notRecognisedService(NOT_RECOGNISED)});
+  check(page.$('slotPrimary').innerHTML.includes('id="fpAskSupport"') && page.$('slotSecondary').innerHTML.includes('id="fpAskHelp"'), 'the request in the primary slot, Get help beside it: ' + page.$('slotPrimary').innerHTML);
+  page.click('fpAskSupport');
+  await page.clock.advance(50);
+  const form = page.$('ssHelp').innerHTML, asked = () => sent(page).filter(request => request.method === 'POST' && request.url.endsWith('/support-request'));
+  check(!page.$('ssHelp').hidden && form.includes('id="ssRequestEmail"') && form.includes('delete it once we have answered, or after 12 months') && !form.includes('checkbox'),
+        'the field and its privacy line, no consent box: ' + form);
+  check(!asked().length, 'nothing is sent before the press');
+  page.$('ssRequestEmail').value = 'not an address';
+  page.$('ssRequestSend').onclick();
+  await page.clock.advance(50);
+  check(/does not look right/.test(page.$('ssRequestSaid').textContent) && !page.$('ssRequestSend').disabled, 'a malformed address is refused: ' + page.$('ssRequestSaid').textContent);
+  page.$('ssRequestEmail').value = 'person@example.org';
+  page.$('ssRequestSend').onclick();
+  await page.clock.advance(50);
+  const request = asked().at(-1) || {};
+  const probed = sent(page).find(sentRequest => sentRequest.url === API + '/v1/identify');
+  check(asked().length === 2 && JSON.parse(request.body).email === 'person@example.org' && request.url === API + '/v1/setups/s1/support-request' && request.headers.authorization === 'Bearer k1',
+        'sent with the address for the probed session, by its key: ' + request.url + (probed ? '' : ' (no identify seen)'));
+  check(!sent(page).some(sentRequest => sentRequest.method === 'POST' && sentRequest.url === API + '/v1/setups'), 'no second, empty session is opened');
+  check(/We answer by e-mail/.test(page.$('ssRequestSaid').textContent) && page.$('ssMine').innerHTML.includes('data-request="open"'), 'said, and My setups shows it: ' + page.$('ssMine').innerHTML.slice(-300));
+  page.click('fpAskHelp');
+  await page.clock.advance(50);
+  check(sent(page).some(sentRequest => sentRequest.method === 'GET' && sentRequest.url === API + '/v1/setups/s1/support') && page.$('ssHelp').innerHTML.includes('id="ssHelpConsent"'),
+        'Get help opens the forum post form for the same probed session');
+});
+
+scenario('a support request without an address says its state shows here on the next visit (WEB-70)', async function notRecognisedSupportBare() {
+  const page = await detected({identify: true, steps: probeSteps(), svc: notRecognisedService(NOT_RECOGNISED)});
+  page.click('fpAskSupport');
+  await page.clock.advance(50);
+  page.$('ssRequestSend').onclick();
+  await page.clock.advance(50);
+  const request = sent(page).find(sentRequest => sentRequest.method === 'POST' && sentRequest.url.endsWith('/support-request'));
+  check(request && request.body === '{}' && /shows under My setups when you come back/.test(page.$('ssRequestSaid').textContent), page.$('ssRequestSaid').textContent);
 });
 
 scenario('not_recognised in German is German throughout', async function notRecognisedGerman() {

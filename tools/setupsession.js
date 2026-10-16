@@ -1,10 +1,12 @@
 // @req WEB-32
 // @req WEB-37
+// @req WEB-70
 // The setup session as the person sees it, shared by the install page and the bring-up page (inlined into both): what they
 // know about the board (a guess, a shop link or pasted title, photos with consent, a QR for the phone) goes into one session
 // of the board service, and "My setups" lists the sessions this browser holds, each deletable with the key or the delete-only
-// token kept in local storage (`df.identify`), and "Get help": a two-week support link to post in the Home Assistant community, with its
-// own consent and only the photos ticked. The board service is the only place anything is decided or stored.
+// token kept in local storage (`df.identify`), "Get help": a two-week support link to post in the Home Assistant community, with its
+// own consent and only the photos ticked, and a support request for a board setup cannot recognise yet, with its state on a later visit.
+// The board service is the only place anything is decided or stored.
 
 // The sessions this browser holds (`df.identify`), and which one this tab is working on (`df.current`).
 function setupStore(env) {
@@ -206,8 +208,21 @@ function makeSetupSession(env) {
     return false;
   }
 
+  // --- the support request (SRV-70): its state is kept beside the key, so My setups shows it on a later visit -------------------
+  async function requestSupport(entry, email) {
+    const answer = await call('POST', at(entry) + '/support-request', email ? {email} : {}, entry.key);
+    if (answer && answer.request) store.update(entry.id, {request: answer.request});
+    return answer;
+  }
+  async function requestStates() {
+    for (const entry of store.read().filter(held => held.request && held.key && !held.del)) {
+      const answer = await taken('GET', at(entry) + '/support-request', null, entry.key);
+      if (answer && answer.request) store.update(entry.id, {request: answer.request});
+    }
+  }
+
   const api = {open, addText, addPhotos, newLink, remove, loadConsent, t, state: S, current: store.current, mine: store.mine, read: store.read, update: store.update,
-    supportOf, helpView, makeHelp, helpImages, helpNote, closeHelp};
+    supportOf, helpView, makeHelp, helpImages, helpNote, closeHelp, requestSupport, requestStates};
   return Object.assign(api, setupForms(env, api));
 }
 
@@ -304,8 +319,43 @@ function setupForms(env, ss) {
     for (const entry of read().filter(e => e.del)) await remove(entry.id);
     renderMine();
   }
+  const asking = setupRequest(env, ss, () => renderMine());
 
-  return {renderEvidence, renderMine, retryDeletes, offerHelp: helping.offerHelp, showHelp: helping.showHelp};
+  return {renderEvidence, renderMine, retryDeletes, checkRequests: asking.checkRequests, askSupport: asking.askSupport, offerHelp: helping.offerHelp, showHelp: helping.showHelp};
+}
+
+// The support request (WEB-70): an optional address under one information line, no consent box; its state on a later visit.
+function setupRequest(environment, session, renderMine) {
+  const $ = environment.$, t = session.t, S = session.state;
+  const tx = (key, params) => environment.esc(t(key, params));
+  const saidOf = (answer, email) => {
+    const refused = answer && answer.rejected;
+    if (answer && answer.request) return t(email ? 'ss.request.sent.email' : 'ss.request.sent');
+    if (refused === 400 || refused === 409) return t(refused === 400 ? 'ss.request.bad' : 'ss.request.exists');
+    return refused ? t('ss.refused', {status: refused}) : S.said;
+  };
+  // For the probed session when the flow has one, else this tab's, else a new one.
+  function askSupport(probed) {
+    const box = $('ssHelp');
+    if (!box) return;
+    box.hidden = false;
+    box.innerHTML = requestFormHtml(tx);
+    $('ssRequestSend').onclick = async () => {
+      const email = String($('ssRequestEmail').value || '').trim();
+      $('ssRequestSend').disabled = true;
+      const entry = (probed && probed.key ? probed : session.current()) || await session.open();
+      const answer = entry && await session.requestSupport(entry, email);
+      $('ssRequestSaid').textContent = saidOf(answer, email);
+      $('ssRequestSend').disabled = !!(answer && answer.request);
+      renderMine();
+    };
+  }
+  // Asked once when the page opens.
+  async function checkRequests() {
+    await session.requestStates();
+    renderMine();
+  }
+  return {askSupport, checkRequests};
 }
 // The HTML of one My setups row, of the Get help form and of a live support link; pure, so the factories stay short.
 function mineRowHtml(entry, index, tx, escapeHtml, live) {
@@ -315,7 +365,21 @@ function mineRowHtml(entry, index, tx, escapeHtml, live) {
     ' <button class="mini" data-forget="photos:' + index + '"' + ((entry.photos || []).length ? '' : ' disabled') + '>' + tx('ss.delphotos') + '</button>' +
     ' <button class="mini" data-forget="all:' + index + '">' + tx('ss.delall') + '</button>' +
     ' <button class="mini" data-help="' + index + '"' + (entry.del || !entry.key ? ' disabled' : '') + '>' + tx(live ? 'ss.help.manage' : 'ss.help.button') + '</button>' +
-    (entry.support && !live ? ' <span class="hint">' + tx('ss.help.expired', {date: String(entry.support.expires).slice(0, 10)}) + '</span>' : '') + '</div>';
+    (entry.support && !live ? ' <span class="hint">' + tx('ss.help.expired', {date: String(entry.support.expires).slice(0, 10)}) + '</span>' : '') +
+    requestStateHtml(entry.request, tx, escapeHtml) + '</div>';
+}
+function requestStateHtml(request, tx, escapeHtml) {
+  if (!request) return '';
+  if (request.supported) return ' <span class="badge" data-request="supported">' + tx('ss.request.supported', {name: request.supported.name}) + '</span> ' +
+    '<a href="?board=' + escapeHtml(encodeURIComponent(request.supported.board)) + '">' + tx('ss.request.install') + '</a>';
+  const state = request.answered ? 'answered' : 'open';
+  return ' <span class="badge" data-request="' + state + '">' + tx('ss.request.' + state) + '</span>';
+}
+function requestFormHtml(tx) {
+  return '<h3>' + tx('ss.request.title') + '</h3><p>' + tx('ss.request.intro') + '</p>' +
+    '<label for="ssRequestEmail">' + tx('ss.request.email') + '</label><input id="ssRequestEmail" type="email" autocomplete="email" maxlength="254">' +
+    '<p class="hint" id="ssRequestPrivacy">' + tx('ss.request.privacy') + '</p>' +
+    '<p><button class="mini" id="ssRequestSend">' + tx('ss.request.send') + '</button> <span class="hint" id="ssRequestSaid" role="status"></span></p>';
 }
 function helpFormHtml(tx, escapeHtml, photos, consent, said) {
   return '<h3>' + tx('ss.help.title') + '</h3><p>' + tx('ss.help.intro') + '</p>' +

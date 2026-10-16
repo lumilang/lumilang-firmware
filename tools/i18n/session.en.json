@@ -57,5 +57,18 @@
   "ss.help.closed": "Closed: the link now leads to the board's page.",
   "ss.help.added": "Added to the support page.",
   "ss.help.needconsent": "Choose images and tick the box to publish them.",
-  "ss.help.expired": "support link expired {date}"
+  "ss.help.expired": "support link expired {date}",
+  "ss.request.title": "Ask for support for this board",
+  "ss.request.intro": "The request carries what this setup recorded: your answers, the photos you allowed, the board's fingerprint and what the AI found. A maintainer reads it.",
+  "ss.request.email": "E-mail (optional): where we answer you",
+  "ss.request.privacy": "We use the address only to answer this request by hand, and delete it once we have answered, or after 12 months at the latest.",
+  "ss.request.send": "Send the request",
+  "ss.request.sent": "Request recorded. Its state shows under My setups when you come back.",
+  "ss.request.sent.email": "Request recorded. We answer by e-mail; its state also shows under My setups.",
+  "ss.request.bad": "That e-mail address does not look right.",
+  "ss.request.exists": "This setup already has a support request.",
+  "ss.request.open": "support requested",
+  "ss.request.answered": "support request answered",
+  "ss.request.supported": "now supported: {name}",
+  "ss.request.install": "Set it up"
 }

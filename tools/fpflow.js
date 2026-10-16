@@ -1661,8 +1661,12 @@ function notRecognisedHtml(reply, tx, escapeHtml) {
 // @req WEB-34 - the not-recognised end gives back what the session holds: the finding, what happens next, one optional field, Get help.
 async function showNotRecognised(reply, card) {
   const {$, environment, translate, session} = card, at = '/v1/setups/' + encodeURIComponent(session.id), helps = !!(environment.setup && environment.setup.showHelp);
+  const asks = !!(environment.setup && environment.setup.askSupport);
   card.show(notRecognisedHtml(reply, card.tx, card.escapeHtml), {head: card.tx(findingOf(reply) ? 'notrec.found' : 'notrec.head'),
+    primary: asks ? '<button class="btn" id="fpAskSupport">' + card.tx('notrec.support') + '</button>' : '',
     secondary: helps ? '<button class="btn ghost" id="fpAskHelp">' + card.tx('notrec.help') + '</button>' : ''});
+  // @req WEB-70 - the support request fills the primary slot, for this probed session.
+  if (asks) $('fpAskSupport').onclick = () => environment.setup.askSupport(session);
   const held = await readSession(card, at);
   if (!$('fpNotRecognised')) return;
   const photos = (held.photos || []).filter(photo => photo && photo.confirmed === true && PHOTO_HASH.test(photo.sha256)).map(photo => ({sha256: photo.sha256}));

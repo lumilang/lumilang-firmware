@@ -57,5 +57,18 @@
   "ss.help.closed": "Geschlossen: Der Link führt jetzt zur Seite des Boards.",
   "ss.help.added": "Zur Support-Seite hinzugefügt.",
   "ss.help.needconsent": "Wähle Bilder und kreuze das Kästchen an, um sie zu veröffentlichen.",
-  "ss.help.expired": "Support-Link abgelaufen am {date}"
+  "ss.help.expired": "Support-Link abgelaufen am {date}",
+  "ss.request.title": "Support für dieses Board anfragen",
+  "ss.request.intro": "Die Anfrage enthält, was diese Einrichtung aufgezeichnet hat: deine Antworten, die erlaubten Fotos, den Fingerabdruck des Boards und den Befund der KI. Ein Maintainer liest sie.",
+  "ss.request.email": "E-Mail (optional): wohin wir dir antworten",
+  "ss.request.privacy": "Wir nutzen die Adresse nur, um diese Anfrage von Hand zu beantworten, und löschen sie nach der Antwort, spätestens nach 12 Monaten.",
+  "ss.request.send": "Anfrage senden",
+  "ss.request.sent": "Anfrage gespeichert. Ihr Stand steht unter Meine Setups, wenn du wiederkommst.",
+  "ss.request.sent.email": "Anfrage gespeichert. Wir antworten per E-Mail; der Stand steht auch unter Meine Setups.",
+  "ss.request.bad": "Diese E-Mail-Adresse sieht nicht richtig aus.",
+  "ss.request.exists": "Für dieses Setup gibt es schon eine Support-Anfrage.",
+  "ss.request.open": "Support angefragt",
+  "ss.request.answered": "Support-Anfrage beantwortet",
+  "ss.request.supported": "jetzt unterstützt: {name}",
+  "ss.request.install": "Einrichten"
 }

@@ -587,5 +587,6 @@
   "ask.draw.corner.br": "Unten rechts",
   "ask.draw.corner.none": "Kein Quadrat",
   "preview.corner.alt": "Ein schwarzer Bildschirm mit einem weißen Quadrat in der linken oberen Ecke.",
-  "detect.tell": "Erzähl uns vom Board"
+  "detect.tell": "Erzähl uns vom Board",
+  "notrec.support": "Support für dieses Board anfragen"
 }

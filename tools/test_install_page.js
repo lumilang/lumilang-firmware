@@ -773,6 +773,26 @@ def('an expired support link reads as expired in My setups and offers a new one 
   check(/support link expired 2025-12-15/.test(loaded.$('ssMine').innerHTML) && /data-help="0">Get help</.test(loaded.$('ssMine').innerHTML), loaded.$('ssMine').innerHTML.slice(0, 300));
 });
 
+// --- support requests (WEB-70) ----------------------------------------------------------------------------------------
+def('My setups asks each support request\'s state when the page opens: recorded, answered, or now supported with a link to set it up; deleting forgets it (WEB-70)', async () => {
+  const request = over => Object.assign({created: '2026-10-16T10:00:00Z', answered: null, email: true, supported: null}, over);
+  const held = id => ({id, key: 'k-' + id, token: 'd-' + id, at: '2026-10-16T10:00:00Z', photos: [], request: request()});
+  const seed = {'df.identify': [held('a1'), held('b2'), held('c3'), {id: 'd4', key: 'k-d4', at: '2026-10-16T10:00:00Z', photos: []}]};
+  const requests = {a1: request(), b2: request({answered: '2026-10-20T09:00:00Z', email: false}), c3: request({supported: {board: 'dlc35010r', name: 'DLC35010R', how: 'catalogue'}})};
+  const loaded = await page({}, {service: fpSession.service({requests}), seedStore: seed});
+  await settle(loaded);
+  const asks = loaded.requests.filter(sentRequest => sentRequest.url.endsWith('/support-request'));
+  check(asks.length === 3 && asks.every(sentRequest => sentRequest.method === 'GET' && sentRequest.headers.authorization === 'Bearer k-' + sentRequest.url.split('/')[5]),
+        'one keyed read per held request, none for a setup without one: ' + asks.map(sentRequest => sentRequest.url));
+  const mine = loaded.$('ssMine').innerHTML;
+  check(mine.includes('data-request="open"') && mine.includes('data-request="answered"') && mine.includes('now supported: DLC35010R') && mine.includes('href="?board=dlc35010r"'),
+        'the three states: ' + mine);
+  [...loaded.$('ssMine').querySelectorAll('[data-forget]')].find(button => button.dataset.forget === 'all:2').onclick();
+  await settle(loaded);
+  check(loaded.requests.some(sentRequest => sentRequest.method === 'DELETE' && sentRequest.url === API + '/v1/setups/c3') && !JSON.parse(loaded.store.get('df.identify')).some(entry => entry.id === 'c3'),
+        'deleting the setup forgets the request and its address with it');
+});
+
 (async () => {
   for (const [name, body] of SCENARIOS) await scenario(name, body);
   console.log(`\n${checks} checks, ${fails} failure(s)`);
