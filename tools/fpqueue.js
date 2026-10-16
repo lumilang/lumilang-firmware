@@ -55,7 +55,7 @@ function makeFpQueue(env) {
 const FP_LOG_MAX = 1000000, FP_DROPPED_VERBS = ['setup', 'wifi', 'mqtt'];
 const FP_SECRET = new RegExp('(ssid|pass|password|passwd|psk|token|secret|bearer|authorization|api[_-]?key)\\s*[=:]|eyJ[\\w-]{8,}\\.[\\w-]{8,}\\.', 'i');
 
-function makeFpLog(now) {
+function makeFpLog(now, tap) {   // namecheck: ok an existing name; this line only adds the tap
   const L = {t0: null, lines: [], bytes: 0, dropped: 0, ev: []};
   function keep(line) {
     const bare = line.trim().replace(new RegExp('^> *'), '');
@@ -71,7 +71,7 @@ function makeFpLog(now) {
     L.bytes += text.length + 1;
   }
   const seq = () => L.ev.filter(x => x.t === 'ask' || x.t === 'ans').length;
-  return {line, seq, event: o => L.ev.push(o), asked: q => L.ev.some(x => x.t === 'ask' && x.q === q),
+  return {line, seq, event: record => { L.ev.push(record); if (tap) tap(record.t, record); }, asked: question => L.ev.some(x => x.t === 'ask' && x.q === question),
           text: () => L.lines.join('\n'), events: () => L.ev.slice(), dropped: () => L.dropped};
 }
 

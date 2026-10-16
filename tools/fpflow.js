@@ -221,7 +221,7 @@ function makeFingerprint(env) {
   }
 
   // --- what the probe-level body carries: its console log and the typed events, never a line the page sent ---------
-  const G = makeFpLog(now);
+  const G = makeFpLog(now, env.tap);   // namecheck: ok an existing name; this line only adds the tap
   const ms = () => Math.max(0, now() - (F.t.detect0 === undefined ? now() : F.t.detect0));
 
   // Only a released probe build's body is sent: the service says so too (403), and then the page stops trying.

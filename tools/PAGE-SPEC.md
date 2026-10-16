@@ -1,6 +1,6 @@
 # Flashing and detect page: specification
 
-Scope: `tools/mksite.py` (page `index.html`, copy `install/detect.html`, owner page `install.html`), `tools/fpflow.js`, `fpqueue.js`, `nvsimage.js`, `tools/i18n/*`. Tests: `tools/pageharness.js`, `tools/test_page*.js`, `tools/simulated_owner.js`. The `--debug` console is not specified here. Marks: **O** observed in code or test, **D** decision, **I** inferred. `PENDING` = in flight, not on main.
+Scope: `tools/mksite.py` (page `index.html`, copy `install/detect.html`, owner page `install.html`), `tools/fpflow.js`, `fpqueue.js`, `nvsimage.js`, `tools/i18n/*`. Tests: `tools/pageharness.js`, `tools/test_page*.js`, `tools/simulated_owner.js`. The `--debug` console is not specified here; its inspector is WEB-56 (`tools/inspector.js`; `node tools/inspector_layout.js` checks 400 and 1280 px in a lab browser). Marks: **O** observed in code or test, **D** decision, **I** inferred. `PENDING` = in flight, not on main.
 
 | Topic | Where |
 |---|---|

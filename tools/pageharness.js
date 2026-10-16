@@ -140,7 +140,7 @@ function makeDom(clock) {
         this.children.push(el);
       }
     }
-    append(...kids) { for (const k of kids) { k.parent = this; this.children.push(k); } }
+    append(...kids) { for (const child of kids) { child.parent = this; this.children.push(child); if (child.id) byId.set(child.id, child); } }
     replaceChildren(...kids) { this.children = []; this._html = ''; this.append(...kids); }
     remove() {}
     focus() { this.doc.activeElement = this; }
