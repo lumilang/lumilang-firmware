@@ -500,7 +500,7 @@ scenario('the loop: each step the service names runs on the probe in its order, 
   check(probeSaid(P).join() === 'i2cscan 8 18,i2cscan 18 17,lamp map clear,lamp map id=nm-epd-420 ctrl=SSD1683 bus=spi,lamp white=1 hold=20000',
         'the service’s lines, in its order, one at a time: ' + probeSaid(P).join(' | '));
   const box = P.step();
-  check(box.includes('is it lit?') && inBox(P, 'fpAnswer0') && inBox(P, 'fpAnswer1') && inBox(P, 'fpUnsure') && summarised(P, 'nm-epd-420'), 'the question, its options and I don\u2019t know: ' + box.slice(0, 300));
+  check(box.includes('like the bar below?') && inBox(P, 'fpAnswer0') && inBox(P, 'fpAnswer1') && inBox(P, 'fpUnsure') && summarised(P, 'nm-epd-420'), 'the question, its options and I don\u2019t know: ' + box.slice(0, 300));
   P.click('fpAnswer1');
   await P.clock.advance(100);
   check(P.sim.sent.includes('@1 dark'), 'the answer goes to the probe’s open question: ' + P.sim.sent.slice(-2).join(' | '));
@@ -615,8 +615,8 @@ function cardOffers(page, expectInstall, ways, what) {
 // @req WEB-34
 scenario('the loop: the lamp question and an e-paper confirm are the page’s own words in both languages, never the service’s English', async function epaperWords() {
   const EPAPER = {kind: 'confirm', board: 'nm-epd-420', line: 'L-a', note: 'epaper_untested', why: 'the probe has no e-paper driver, so the screen is checked after the install'};
-  for (const [language, lamp, note] of [['en', ['The probe shows the screen white.', 'is it lit?'], 'This probe cannot test e-paper screens yet. Check the picture on the screen yourself after install.'],
-    ['de-DE', ['Die Probe zeigt den Bildschirm weiß an.', 'Leuchtet er?'], 'Diese Probe kann E-Paper-Displays noch nicht testen. Prüfe das Bild nach der Installation selbst.']]) {
+  for (const [language, lamp, note] of [['en', ['The probe shows the screen white.', 'like the bar below?'], 'This probe cannot test e-paper screens yet. Check the picture on the screen yourself after install.'],
+    ['de-DE', ['Die Probe zeigt den Bildschirm weiß an.', 'wie der Balken unten?'], 'Diese Probe kann E-Paper-Displays noch nicht testen. Prüfe das Bild nach der Installation selbst.']]) {
     const asking = await detected({identify: true, steps: probeSteps(), page: {lang: language}, svc: fpSession.service({candidates: [THREE[0]], steps: [Object.assign({}, LAMP)]})});
     const box = asking.step();
     check(lamp.every(words => box.includes(words)) && !box.includes('drawn white with its own pins') && !box.includes('the service'), language + ' lamp question: ' + box.slice(0, 300));
@@ -1632,9 +1632,9 @@ const BLINKING = group => ({kind: 'lamp', why: '', question: BLINK_QUESTION, com
   'lamp ' + (group ? 'pins=' + group + ' ' : '') + 'white=1 hold=20000 blink=1000']});
 const blinkPage = (group, options = {}) => consentPage(Object.assign({svc: fpSession.service({candidates: [WEAK], steps: [SCAN, BLINKING(group)]})}, options));
 const WORDS = {en: {blink: 'The screen backlight pins blink for a few seconds.', pins: 'It blinks GPIO 5, 6.', low: 'It blinks GPIO 5, 6 low.', frame: 'The probe blinks the screen between white and black.',
-                    labels: ['It blinks', 'It is dark', 'It is lit but steady', 'Show me again'], unsure: 'I don’t know'},
+                    labels: ['I see it blink', 'I see nothing', 'I see a steady glow', 'Show me again'], unsure: 'I don’t know'},
                'de-DE': {blink: 'Die Pins der Bildschirm-Hintergrundbeleuchtung blinken einige Sekunden lang.', pins: 'Sie lässt GPIO 5, 6 blinken.', low: 'Sie lässt GPIO 5, 6 blinken, auf niedrig geschaltet.',
-                         frame: 'Die Probe lässt den Bildschirm zwischen Weiß und Schwarz blinken.', labels: ['Er blinkt', 'Er bleibt dunkel', 'Er leuchtet, blinkt aber nicht', 'Zeig es mir noch einmal'], unsure: 'Weiß ich nicht'}};
+                         frame: 'Die Probe lässt den Bildschirm zwischen Weiß und Schwarz blinken.', labels: ['Ich sehe es blinken', 'Ich sehe nichts', 'Ich sehe ein dauerhaftes Leuchten', 'Zeig es mir noch einmal'], unsure: 'Weiß ich nicht'}};
 
 scenario('the consent card of a blinking lamp step says the backlight pins blink, in English and German; a steady step says nothing of it', async function blinkConsent() {
   for (const language of ['en-US', 'de-DE']) {
