@@ -1166,7 +1166,7 @@ function showConsent($, environment, tx, shown, handlers) {
   const parts = [card.controller, card.inch && tx('consent.size', {inch: card.inch}), ['round', 'rect'].includes(card.shape) && tx('consent.shape.' + card.shape)].filter(Boolean);
   environment.waiting(true);
   $('fpBox').innerHTML = '<div id="fpConsent" class="notice" data-board="' + shown.board + '"><strong>' + tx(weak ? 'loop.possibly' : 'loop.candidate', {name: shown.name}) + '</strong>' +
-    (parts.length ? '<p>' + parts.join(', ') + '</p>' : '') + (weak ? '<p class="hint warn" id="fpConsentWeak">' + tx('consent.weak') + '</p>' : '') + shown.notes +
+    (parts.length ? '<p>' + parts.join(', ') + '</p>' : '') + (weak ? '<p class="hint warn" id="fpConsentWeak">' + tx('consent.weak') + '</p>' : '') + (blinks(commands) ? '<p id="fpConsentBlink">' + tx('consent.blink') + '</p>' : '') + shown.notes +
     '<p><button class="btn' + (weak ? ' ghost' : '') + '" id="fpTry">' + tx(consentAction(step)) + '</button> <button class="btn' + (weak ? '' : ' ghost') + '" id="fpNotThis">' + tx('consent.no') +
     '</button> <button class="link" id="fpSkip">' + tx('consent.skip') + '</button></p>' +
     pinsDisclosure(pins, tx) + '</div>';
@@ -1282,12 +1282,19 @@ function wireTextAnswer(field, send, submit) {
   field.onkeydown = event => { if (event.key === 'Enter') send.onclick(); };
   field.focus();
 }
-// The lamp question in the page's language, with what the step drives; the service's words stay English.
+// @req WEB-62 The lamp question in the page's language, with what the step drives; a blinking step offers the answers the probe offers: lit, dark, steady, again.
+const LAMP_ANSWERS = ['lit', 'dark', 'steady', 'again'];
+const blinks = commands => commands.some(command => /^lamp .*\bblink=\d+/.test(command));
 function ownQuestion(step, translate, tx) {
   if (step.question.id !== 'lamp.lit') return step.question;
-  const last = step.commands[step.commands.length - 1], pins = drivenPins([last]);
-  const drives = tx(/white=1/.test(last) ? 'ask.lamp.white' : 'ask.lamp.nothing') + (pins.length ? ' ' + tx('ask.lamp.pins', {pins: pins.join(', ')}) : '');
-  return {id: 'lamp.lit', text: translate('ask.lamp.lit', {drives}), options: [{value: 'lit', label: translate('ask.lamp.lit.yes')}, {value: 'dark', label: translate('ask.lamp.lit.no')}]};
+  const last = step.commands[step.commands.length - 1], pins = drivenPins([last]), blink = blinks([last]), shown = tx(/white=1/.test(last) ? 'ask.lamp.white' : 'ask.lamp.nothing');
+  if (!blink) {
+    const drives = shown + (pins.length ? ' ' + tx('ask.lamp.pins', {pins: pins.join(', ')}) : '');
+    return {id: 'lamp.lit', text: translate('ask.lamp.lit', {drives}), options: [{value: 'lit', label: translate('ask.lamp.lit.yes')}, {value: 'dark', label: translate('ask.lamp.lit.no')}]};
+  }
+  const drives = pins.length ? shown + ' ' + tx(/pins=\d+:0/.test(last) ? 'ask.lamp.pins.blink.low' : 'ask.lamp.pins.blink', {pins: pins.join(', ')}) : tx('ask.lamp.frame');
+  const offered = step.asking.opts.map(option => option.v);
+  return {id: 'lamp.lit', text: translate('ask.lamp.blink', {drives}), options: LAMP_ANSWERS.filter(value => offered.includes(value)).map(value => ({value, label: translate('ask.lamp.blink.' + value)}))};
 }
 // @req WEB-52 - the ask steps the page knows by question_key (the service's text never shows); an option's own id says its range (lt2, 2to3, gt8).
 const ASK_IDS = {'step.ask.diagonal': 'ask.diagonal', 'step.ask.photo': 'ask.photo'};

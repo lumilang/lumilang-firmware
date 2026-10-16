@@ -1520,6 +1520,96 @@ scenario('a step the service names for no candidate drives nothing', async funct
   check(driven(page).length === 0 && !inBox(page, 'fpConsent') && !inBox(page, 'fpTry'), 'no card to agree to and no drive: ' + page.$('fpBox').innerHTML.slice(0, 200));
 });
 
+// @req WEB-62: a lamp step that blinks (HW-108) says so on the consent card and asks what a blink looks like, in the page's words.
+const BLINK_QUESTION = {id: 'lamp.lit', text: 'Watch the screen (the service).', options: ['lit', 'dark', 'steady', 'again'].map(value => ({value, label: 'service ' + value}))};
+const BLINKING = group => ({kind: 'lamp', why: '', question: BLINK_QUESTION, commands: ['lamp map clear', 'lamp map id=nm-epd-420 ctrl=SSD1683 bus=spi sig=2,1,-1,46,4,5,-1,6',
+  'lamp ' + (group ? 'pins=' + group + ' ' : '') + 'white=1 hold=20000 blink=1000']});
+const blinkPage = (group, options = {}) => consentPage(Object.assign({svc: fpSession.service({candidates: [WEAK], steps: [SCAN, BLINKING(group)]})}, options));
+const WORDS = {en: {blink: 'The screen backlight pins blink for a few seconds.', pins: 'It blinks GPIO 5, 6.', low: 'It blinks GPIO 5, 6 low.', frame: 'The probe blinks the screen between white and black.',
+                    labels: ['It blinks', 'It is dark', 'It is lit but steady', 'Show me again'], unsure: 'I don’t know'},
+               'de-DE': {blink: 'Die Pins der Bildschirm-Hintergrundbeleuchtung blinken einige Sekunden lang.', pins: 'Sie lässt GPIO 5, 6 blinken.', low: 'Sie lässt GPIO 5, 6 blinken, auf niedrig geschaltet.',
+                         frame: 'Die Probe lässt den Bildschirm zwischen Weiß und Schwarz blinken.', labels: ['Er blinkt', 'Er bleibt dunkel', 'Er leuchtet, blinkt aber nicht', 'Zeig es mir noch einmal'], unsure: 'Weiß ich nicht'}};
+
+scenario('the consent card of a blinking lamp step says the backlight pins blink, in English and German; a steady step says nothing of it', async function blinkConsent() {
+  for (const language of ['en-US', 'de-DE']) {
+    const words = WORDS[language === 'en-US' ? 'en' : language];
+    const page = await blinkPage('5:1,6:1', {page: {lang: language}});
+    check(inBox(page, 'fpConsent') && inBox(page, 'fpConsentBlink') && plain(page).includes(words.blink) && driven(page).length === 0, language + ': the card says it before any pin is driven: ' + plain(page).join(' | '));
+  }
+  const steady = await consentPage({svc: fpSession.service({candidates: [WEAK], steps: [SCAN, SIGNED('nm-epd-420', '2,1,-1,46,4,5,-1,6')]})});
+  check(inBox(steady, 'fpConsent') && !inBox(steady, 'fpConsentBlink'), 'a step without blink= does not claim a blink');
+});
+
+scenario('the lamp question of a blinking step offers blinks, dark, lit but steady and show me again, then I do not know, in both languages; the pins are said to blink', async function blinkQuestion() {
+  for (const [language, key] of [['en-US', 'en'], ['de-DE', 'de-DE']]) {
+    const words = WORDS[key], page = await blinkPage('5:1,6:1', {page: {lang: language}});
+    page.click('fpTry');
+    await page.clock.advance(100);
+    const text = plain(page).join(' | ');
+    check(text.includes(words.pins) && words.labels.every((label, index) => text.includes('[' + label + ']') && inBox(page, 'fpAnswer' + index)) && text.includes('[' + words.unsure + ']'),
+          language + ': the pins blink, four answers and the escape: ' + text);
+    check(!inBox(page, 'fpAnswer4') && !/service (lit|dark|steady|again)|Watch the screen/.test(text), 'the service’s words never show');
+  }
+  const low = await blinkPage('5:0,6:0');
+  low.click('fpTry');
+  await low.clock.advance(100);
+  check(plain(low).some(line => line.includes(WORDS.en.low)), 'the second pass says the pins are held low: ' + plain(low).join(' | '));
+  const frame = await blinkPage(null, {page: {lang: 'de-DE'}});
+  frame.click('fpTry');
+  await frame.clock.advance(100);
+  check(plain(frame).some(line => line.includes(WORDS['de-DE'].frame)) && !plain(frame).some(line => line.includes('GPIO')), 'no pins: the frame blinks: ' + plain(frame).join(' | '));
+});
+
+scenario('each answer goes to the probe as its own value, and show me again puts the question afresh without answering it', async function blinkAnswers() {
+  for (const [index, value] of ['lit', 'dark', 'steady'].entries()) {
+    const page = await blinkPage('5:1,6:1');
+    page.click('fpTry');
+    await page.clock.advance(100);
+    page.click('fpAnswer' + index);
+    await page.clock.advance(100);
+    check(page.sim.sent.includes('@1 ' + value), value + ' reaches the probe as it is: ' + page.sim.sent.slice(-2).join(' | '));
+  }
+  const again = await blinkPage('5:1,6:1');
+  again.click('fpTry');
+  await again.clock.advance(100);
+  again.click('fpAnswer3');
+  await again.clock.advance(100);
+  check(again.sim.sent.includes('@1 again') && inBox(again, 'fpAnswer3') && !rowsPosted(again).some(row => row.t === 'lamp'), 'again is sent, the question stands again and no answer is recorded: ' + plain(again).join(' | '));
+  again.click('fpAnswer0');
+  await again.clock.advance(100);
+  check(again.sim.sent.includes('@2 lit') && rowsPosted(again).some(row => row.t === 'lamp' && row.answer === 'lit'), 'the second asking is answered under its own number');
+});
+
+scenario('one agreement covers a lamp search of several blinking steps: the second group runs with no second card', async function blinkOneConsent() {
+  const page = await consentPage({svc: fpSession.service({candidates: [WEAK], steps: [SCAN, BLINKING('5:1'), BLINKING('6:1')]})});
+  page.click('fpTry');
+  await page.clock.advance(100);
+  page.click('fpAnswer1');
+  await page.clock.advance(100);
+  check(!inBox(page, 'fpConsent') && driven(page).filter(line => /^lamp (pins|white)/.test(line)).join() === 'lamp pins=5:1 white=1 hold=20000 blink=1000,lamp pins=6:1 white=1 hold=20000 blink=1000' &&
+        rowsPosted(page).filter(row => row.t === 'consent').length === 1, 'two blinking steps, one consent line: ' + driven(page).join(' | '));
+});
+
+scenario('mutation: planted slips in the lamp question and the blink test turn the checks red', async function blinkMutants() {
+  const source = fs.readFileSync(path.join(__dirname, 'fpflow.js'), 'utf8');
+  const build = text => new Function(text.slice(text.indexOf('const PIN_KEYS'), text.indexOf('// @req WEB-52')) + '\nreturn {ownQuestion, blinks};')();
+  const translate = (key, values) => key + (values ? JSON.stringify(values) : '');
+  const ask = (code, command, offered) => code.ownQuestion({question: {id: 'lamp.lit', options: []}, commands: [command], asking: {opts: offered.map(v => ({v, l: v}))}}, translate, translate);   // namecheck: ok the probe's ask option keys are v and l
+  const probes = code => {
+    const full = ask(code, 'lamp pins=5:1,6:1 white=1 hold=20000 blink=1000', ['lit', 'dark', 'steady', 'again']), older = ask(code, 'lamp pins=5:1 white=1 hold=20000 blink=1000', ['lit', 'dark']);
+    return [full.text.startsWith('ask.lamp.blink{') && full.options.map(option => option.value).join() === 'lit,dark,steady,again', older.options.map(option => option.value).join() === 'lit,dark',
+            ask(code, 'lamp pins=5:0 white=1 hold=20000 blink=1000', ['lit']).text.includes('ask.lamp.pins.blink.low'), ask(code, 'lamp white=1 hold=20000 blink=1000', ['lit']).text.includes('ask.lamp.frame'),
+            ask(code, 'lamp pins=5:1 white=1 hold=20000', ['lit', 'dark']).text.startsWith('ask.lamp.lit{') && code.blinks(['lamp map clear']) === false];
+  };
+  check(probes(build(source)).every(Boolean), 'the real code passes its five probes: ' + probes(build(source)).join());
+  for (const [name, from, to, index] of [['the answers are not cut to what the probe offers', 'LAMP_ANSWERS.filter(value => offered.includes(value))', 'LAMP_ANSWERS', 1],
+      ['a steady step is taken for a blinking one', "/^lamp .*\\bblink=\\d+/", '/^lamp /', 4], ['the second pass is not said to be low', "/pins=\\d+:0/.test(last) ? 'ask.lamp.pins.blink.low' : ", '', 2],
+      ['the frame blink is not told from the pins', "pins.length ? shown + ' ' + tx(", "true ? shown + ' ' + tx(", 3]]) {
+    check(source.includes(from), 'the mutant ' + name + ' finds its place');
+    check(!probes(build(source.replace(from, to)))[index], 'the mutant stays caught: ' + name);
+  }
+});
+
 Object.assign(module.exports, {WEAK, STRONG, SCAN, SIGNED, consentPage, plain, inBox, asked, probeSteps});
 
 if (require.main === module) {

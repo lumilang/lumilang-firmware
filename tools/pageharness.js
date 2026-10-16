@@ -1340,7 +1340,11 @@ function probeSteps(refuse = []) {
     if (verb === 'lamp' || verb === 'draw') sim.say({t: 'panel', board: 'map', up: true});
     if (verb === 'i2cscan') sim.say({t: 'i2cscan', sda: +words[1], scl: +words[2], outcome: 'ok', confirmed: {}, acked_only: []});
     else if (verb === 'lamp map') sim.say({t: 'lamp_map', ready: true});
-    else if (verb === 'lamp') sim.ask('lamp.lit', 'Is it lit?', ['lit', 'dark'], value => sim.say({t: 'lamp', asked: '', white: true, answer: value}));
+    else if (verb === 'lamp') {   // HW-108: a blinking step offers steady and again, and again asks afresh
+      const options = /blink=\d+$/.test(text) ? ['lit', 'dark', 'steady', 'again'] : ['lit', 'dark'];
+      const put = () => sim.ask('lamp.lit', 'Is it lit?', options, value => (value === 'again' ? put() : sim.say({t: 'lamp', asked: '', white: true, answer: value})));
+      put();
+    }
     else if (verb === 'draw' && words[1] === 'describe') sim.ask('draw.describe', 'Describe what you see, in your own words - short is fine.', [], value => sim.say({t: 'draw', pattern: 'describe', drawn: true, answer: value}));
     else if (verb === 'draw') sim.ask('draw.' + words[1], 'Four bars were drawn. What colours do you see?', ['rgbw', 'bgrw'],
       value => sim.say({t: 'draw', pattern: words[1], drawn: true, answer: value}));
