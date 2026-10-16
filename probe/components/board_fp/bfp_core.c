@@ -78,10 +78,10 @@ static bool c3_reserved(int gpio)
 static bool p4_reserved(int gpio)
 {
     /* @req HW-8. 14-19 and 54 are the SDIO link and reset of the C6 on every P4 board on file;
-     * 24/25 USB, 34-38 straps (37/38 UART0). */
+     * 24/25 USB, 37/38 UART0 (34-36 are straps, driven like any pin). */
     if (gpio >= 14 && gpio <= 19) return true;
     if (gpio == 24 || gpio == 25 || gpio == 54) return true;
-    if (gpio >= 34 && gpio <= 38) return true;
+    if (gpio == 37 || gpio == 38) return true;
     return gpio > 54;
 }
 

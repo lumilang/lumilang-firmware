@@ -1257,7 +1257,7 @@ bool probe_rgb_consent(void)
     if (!s_rgb_asked) {
         s_rgb_asked = true;
         s_rgb_allowed = probe_ask("rgb.go", "This map is an RGB panel: about 20 pins are driven at a pixel clock. Pins the "
-                                  "chip reserves and pins something else drives are already excluded. Drive them?",
+                                  "chip reserves and pins something else drives are already excluded; boot-strap pins may be driven. Drive them?",
                                   PROBE_UI_BUTTONS, GO, 2, 120000) == 0;
     }
     return s_rgb_allowed;

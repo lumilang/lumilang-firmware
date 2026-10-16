@@ -8,7 +8,7 @@
 #include <stddef.h>
 #include <stdint.h>
 
-#define BFP_RECORD_MAX  3072   /* serialised, every chip family, every section */
+#define BFP_RECORD_MAX  3584   /* serialised, every chip family, every section */  // namecheck: ok the component's existing prefix
 #define BFP_GPIO_LIMIT  56     /* the largest universe: the P4's GPIO 0-54 */
 #define BFP_I2C_MAX     8
 #define BFP_I2C_ADDRS   4

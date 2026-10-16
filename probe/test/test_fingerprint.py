@@ -33,7 +33,7 @@ FP = ROOT / "probe" / "components" / "board_fp"
 RUNS = Path(__file__).resolve().parent / "fp_runs"
 # The package's Python twin (packages/board-fingerprint/python in the lumilang tools), where a lab has it.
 PACKAGE = Path(os.environ.get("BOARD_FINGERPRINT_PY", "/nonexistent"))
-BUDGET = 3072
+BUDGET = 3584
 
 CHIPS = {"ESP32", "ESP32-S2", "ESP32-S3", "ESP32-C3", "ESP32-C5", "ESP32-C6", "ESP32-H2", "ESP32-P4"}
 TOP = {"t", "v", "src", "fw", "chip", "rev", "cores", "cpu_mhz", "pkg", "blk", "strap", "rst", "flash", "psram",

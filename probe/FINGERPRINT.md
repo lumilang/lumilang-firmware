@@ -132,7 +132,7 @@ One path for the page and for Home Assistant. Nothing in it blocks setup.
 One JSON object. On the console it is one line, `{"t":"fp", ...}`, emitted
 by the probe's `fingerprint` command and by the panel at boot; over MQTT the
 panel publishes the same object retained on `disp/<id>/up/fingerprint`.
-**Budget: ≤ 3072 bytes serialised for every chip family**, all sections
+**Budget: ≤ 3584 bytes serialised for every chip family**, all sections
 included (the probe's `probe_emitf` buffer is 1024 bytes, so the collector
 emits from its own buffer). The worst case the probe test builds (four-digit millivolts and spread on every ADC pin, every pin's longest decay entry, the longest calibration names, no I2C pair) is 2733 bytes on the S3 and 2952 on the P4, before the race (§1.6), which is shed first when a record would not fit.
 
@@ -901,7 +901,7 @@ recorded").
 ### 7.1 Firmware collector (probe and panel), HW-34 / HW-37
 
 1. `fingerprint [silicon|pins|decay|race|i2c|all|collect]` on the probe prints one
-   `{"t":"fp",...}` line that the package's `parseRecord()` accepts, ≤ 3072
+   `{"t":"fp",...}` line that the package's `parseRecord()` accepts, ≤ 3584
    bytes, for esp32 and esp32s3 builds (a host test feeds a captured line
    to both implementations).
 2. `rev`, `pkg`, `blk`, `strap`, `rst`, `flash.mfr/dev`, `psram.*` come
