@@ -185,11 +185,14 @@ Recommendation, not built yet. One step, one card; all are full-screen.
 | 5 | Candidate and confirm ("Use this board" at once; firmware prefetch runs behind it) |
 | 6 | Flash plan |
 | 7 | Flashing |
-| 8 | Wi-Fi, optional (WEB-57) |
+| 8a | Wi-Fi offer, optional (WEB-57) |
+| 8b | Wi-Fi details (WEB-57) |
 | 9 | Screen and touch check |
 | 10 | Done or failed |
 
 **Full-screen** means the card covers most of the viewport, shows one step, a quiet Back or Cancel link and nothing else scrolling in.
+
+**Wi-Fi (WEB-57).** Card 8a has one primary button, "Connect to Wi-Fi" (English and German), and a quiet Skip link with one line: without Wi-Fi the panel shows its own screen. Pressing it opens card 8b: network name, password, one short line under the password (it goes from this tab over the cable to the board), one button "Connect", Skip. Neither card has a status line, a second "on the device" path, an install button, an explanation block or an Advanced disclosure. The install button lives only on the flash-plan card (6). Credential handling is unchanged: cable only, never a server.
 
 **Transitions.** Only a choice or a press moves to the next card; nothing else navigates. A reload or new page session never resumes a card of an earlier run and never joins a probe run in progress: it ends the run and starts at the first card (DEC-152, DEC-158). A flashing in progress (port handover) is not a probe run and continues. A run starts clean, with no remembered pick or earlier-run state in its cards. This replaces the restart card of §1 "Reload with a running probe" once built. The change fades 150 ms; under `prefers-reduced-motion` it is instant.
 
