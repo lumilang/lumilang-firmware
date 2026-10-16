@@ -786,7 +786,7 @@ esp_err_t esp_lcd_panel_io_del(esp_lcd_panel_io_handle_t io)
 
 static const char *driver_trace_name(int driver)
 {
-    static const char *const NAMES[] = {"none", "ili9341", "ili9488", "ili9488_ips", "st7789", "st7796", "gc9a01"};
+    static const char *const NAMES[] = {"none", "ili9341", "ili9488", "st7789", "st7796", "gc9a01", "st7735"};
     return NAMES[driver];
 }
 
@@ -823,11 +823,6 @@ esp_err_t esp_lcd_new_panel_ili9488(esp_lcd_panel_io_handle_t io,
                                     const esp_lcd_panel_dev_config_t *c,
                                     size_t buffer_size, esp_lcd_panel_handle_t *out)
 { (void) io; return new_panel(DRV_9488, c, (buffer_size != 0), out); }
-esp_err_t esp_lcd_new_panel_ili9488_ips(esp_lcd_panel_io_handle_t io,
-                                        const esp_lcd_panel_dev_config_t *c,
-                                        size_t buffer_size,
-                                        esp_lcd_panel_handle_t *out)
-{ (void) io; return new_panel(DRV_9488IPS, c, (buffer_size != 0), out); }
 
 esp_err_t esp_lcd_new_rgb_panel(const esp_lcd_rgb_panel_config_t *c,
                                 esp_lcd_panel_handle_t *out)
@@ -1006,10 +1001,7 @@ esp_err_t esp_lcd_new_panel_co5300(esp_lcd_panel_io_handle_t io, const esp_lcd_p
 
 esp_err_t esp_lcd_new_panel_st7735(esp_lcd_panel_io_handle_t io, const esp_lcd_panel_dev_config_t *config,
                                    esp_lcd_panel_handle_t *out)
-{
-    (void) io; (void) config; (void) out;
-    return ESP_ERR_NOT_SUPPORTED;
-}
+{ (void) io; return new_panel(DRV_7735, config, -1, out); }
 
 esp_err_t esp_lcd_touch_new_i2c_tt21100(esp_lcd_panel_io_handle_t io, const esp_lcd_touch_config_t *config,
                                         esp_lcd_touch_handle_t *out)

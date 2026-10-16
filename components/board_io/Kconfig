@@ -1,0 +1,49 @@
+# @req HW-97. One switch per row of board_io_panel.c's driver table; an image turns off what it never drives.
+menu "board_io display drivers"
+
+    config BOARD_IO_BUS_QSPI
+        bool "QSPI controller drivers"
+        default y
+        help
+            The rows driven over a QSPI bus; off in an image that opens no QSPI bus.
+
+    config BOARD_IO_DRIVER_ILI9341
+        bool "ILI9341 and ILI9342"
+        default y
+
+    config BOARD_IO_DRIVER_ILI9488
+        bool "ILI9488"
+        default y
+
+    config BOARD_IO_DRIVER_ST7789
+        bool "ST7789"
+        default y
+
+    config BOARD_IO_DRIVER_ST7796
+        bool "ST7796"
+        default y
+
+    config BOARD_IO_DRIVER_GC9A01
+        bool "GC9A01"
+        default y
+
+    config BOARD_IO_DRIVER_ST7735
+        bool "ST7735"
+        default y
+
+    config BOARD_IO_DRIVER_AXS15231B
+        bool "AXS15231B"
+        depends on BOARD_IO_BUS_QSPI
+        default y
+
+    config BOARD_IO_DRIVER_SH8601
+        bool "SH8601"
+        depends on BOARD_IO_BUS_QSPI
+        default y
+
+    config BOARD_IO_DRIVER_CO5300
+        bool "CO5300"
+        depends on BOARD_IO_BUS_QSPI
+        default y
+
+endmenu

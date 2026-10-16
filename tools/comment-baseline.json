@@ -5070,12 +5070,6 @@
    "lines": 19,
    "words": 164
   },
-  "probe/main/display.c::e881e5fbf0": {
-   "file": "probe/main/display.c",
-   "line": 348,
-   "lines": 22,
-   "words": 225
-  },
   "probe/main/display.c::f3c544edb1": {
    "file": "probe/main/display.c",
    "line": 301,

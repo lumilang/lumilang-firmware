@@ -236,12 +236,6 @@ void probe_panel_swap_halves(bool on);
 /* Whether the bus is up with its two data halves exchanged - the rescue's
  * first rung, kept when it is the one that worked. */
 bool probe_panel_halves_swapped(void);
-/* Which init sequence to send, overriding the controller the map declares.
- * 0 auto (the declared controller), 1 ili9341, 2 ili9488, 3 ili9488 IPS,
- * 4 st7789, 5 st7796, 6 gc9a01. Only the rescue ladder sets this: trying a
- * deliberately different controller is a technique, and it is a rescue rather
- * than the normal path. */
-void probe_panel_driver_override(int which);
 bool probe_panel_reapply(void);
 void probe_panel_invert(bool on);
 void probe_panel_gap(int x, int y);

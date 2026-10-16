@@ -70,7 +70,7 @@ esp_err_t board_io_i80_io_open(esp_lcd_i80_bus_handle_t bus, const board_io_i80_
                                esp_lcd_panel_io_handle_t *io);
 #endif
 
-/* ---- a controller driver on an SPI or i80 panel IO ---- */
+/* ---- a controller driver on an SPI, i80 or QSPI panel IO (HW-97) ---- */
 
 typedef struct {
     esp_lcd_panel_io_handle_t io;
@@ -82,29 +82,20 @@ typedef struct {
 
 typedef esp_err_t (*board_io_panel_create_t)(const board_io_panel_args_t *args, esp_lcd_panel_handle_t *out);
 
-/* One driver an image carries. An image lists only the ones it links, so a driver it never
- * names costs it no flash. */
+enum { BOARD_IO_BUS_SPI = 1 << 0, BOARD_IO_BUS_I80 = 1 << 1, BOARD_IO_BUS_QSPI = 1 << 2 };
+
+/* One row of board_io_panel.c's table, present when its CONFIG_BOARD_IO_DRIVER_<FAMILY> switch is on. */
 typedef struct {
     board_io_panel_kind_t   kind;
+    unsigned                buses;   /* the BOARD_IO_BUS_* this family is driven on */
     board_io_panel_create_t create;
 } board_io_panel_driver_t;
 
-/* `kind`'s entry in `drivers`, or NULL when this image carries no driver for it. */
-const board_io_panel_driver_t *board_io_panel_driver(const board_io_panel_driver_t *drivers, int count,
-                                                     board_io_panel_kind_t kind);
+/* `kind`'s row, or NULL when this image carries no driver for it. */
+const board_io_panel_driver_t *board_io_panel_driver(board_io_panel_kind_t kind);
 
-esp_err_t board_io_create_ili9341(const board_io_panel_args_t *args, esp_lcd_panel_handle_t *out);
-esp_err_t board_io_create_ili9488(const board_io_panel_args_t *args, esp_lcd_panel_handle_t *out);
-/* The ILI9488's IPS init table: a white screen on that glass is the documented symptom of the other (LovyanGFX #863). */
-esp_err_t board_io_create_ili9488_ips(const board_io_panel_args_t *args, esp_lcd_panel_handle_t *out);
-esp_err_t board_io_create_st7789(const board_io_panel_args_t *args, esp_lcd_panel_handle_t *out);
-esp_err_t board_io_create_st7796(const board_io_panel_args_t *args, esp_lcd_panel_handle_t *out);
-esp_err_t board_io_create_gc9a01(const board_io_panel_args_t *args, esp_lcd_panel_handle_t *out);
-esp_err_t board_io_create_st7735(const board_io_panel_args_t *args, esp_lcd_panel_handle_t *out);
-/* @req HW-68. Each with its driver's own default init; no board's init override is known yet. */
-esp_err_t board_io_create_axs15231b(const board_io_panel_args_t *args, esp_lcd_panel_handle_t *out);
-esp_err_t board_io_create_sh8601(const board_io_panel_args_t *args, esp_lcd_panel_handle_t *out);
-esp_err_t board_io_create_co5300(const board_io_panel_args_t *args, esp_lcd_panel_handle_t *out);
+/* board_io_lcd_choice() over the families this image carries; a fallthrough to a family it lacks is refused. */
+board_io_lcd_choice_t board_io_lcd_choose(const char *controller, board_io_panel_kind_t *kind);
 
 /* The six sync figures RGB and DPI timings name alike, in pixel clocks and lines. */
 typedef struct {

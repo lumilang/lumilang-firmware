@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-# @req HW-64
+# @req HW-64 @req HW-97
 """board_io's controller table, run on the host over every board file and the reference corpus.
 
     python3 components/board_io/test/test_board_io.py
@@ -8,11 +8,12 @@ Compiles board_io_select.c with a small driver and asks it what each board's
 controller and touch controller name. Owned boards are held to the family
 their driver is (a rename that moves one fails here); every corpus entry is
 classified so the counts are printed, and the chip id table is checked
-against the buffer the probe reads it into. HW-65: with the drivers
-panel_display.c's PANEL_DRIVERS table carries, no SPI/i80 corpus entry is
+against the buffer the probe reads it into. HW-65: with the rows of
+board_io_panel.c's driver table the panel's switches leave on, no SPI/i80 corpus entry is
 refused, ST7789 and ST7796 get their own driver, and a name nobody uses is
 refused. HW-67/87/88/89: the M5Stack Tab5's and the Smart 86 Box's files as NVS and setup line, the
-PI4IOE5V6408 identity, the Tab5 revision table and the vendor init tables against digests. Exits 1 on a failure.
+PI4IOE5V6408 identity, the Tab5 revision table and the vendor init tables against digests. HW-97: each driver table
+row against its Kconfig switch, and an object built with a switch off referencing none of that driver. Exits 1 on a failure.
 """
 import re
 import subprocess
@@ -21,6 +22,9 @@ import tempfile
 from pathlib import Path
 
 import yaml
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[3] / "tools"))
+import lcdgolden  # noqa: E402
 
 HERE = Path(__file__).resolve().parent
 COMPONENT = HERE.parent
@@ -220,10 +224,40 @@ def classify(program, names, *mode):
 
 
 def panel_carried():
-    """The families panel_display.c's PANEL_DRIVERS table names, read from the source."""
-    text = (ROOT / "panel" / "main" / "panel_display.c").read_text()
-    table = text.split("PANEL_DRIVERS[] = {", 1)[1].split("};", 1)[0]
-    return [kind.lower() for kind in re.findall(r"\{BOARD_IO_PANEL_(\w+),", table)]
+    """The families of the driver table rows the panel's switches leave on."""
+    on = lcdgolden.switches_on("panel")
+    return [family.lower() for switch, family, _, _ in lcdgolden.table_rows() if switch in on]
+
+
+def constructors_referenced(directory, flags):
+    """The esp_lcd_new_panel_* functions board_io_panel.c, built with `flags`, calls."""
+    target = Path(directory) / "board_io_panel.o"
+    subprocess.run(["cc", "-c", "-std=gnu11", "-Wall", "-Werror", "-DESP_PLATFORM", f"-I{ROOT / 'probe/test/host/idf'}",
+                    f"-I{COMPONENT / 'include'}", *flags, "-o", str(target), str(COMPONENT / "board_io_panel.c")], check=True)
+    symbols = subprocess.run(["nm", "-u", str(target)], capture_output=True, text=True, check=True).stdout
+    return set(re.findall(r"esp_lcd_new_panel_(\w+)", symbols))
+
+
+def check_switches(directory):
+    """HW-97: a switch per row, a row per switch, a QSPI row under the bus switch, and a switch off drops the driver."""
+    switches, rows = lcdgolden.kconfig_switches(), lcdgolden.table_rows()
+    row_switches = {switch for switch, _, _, _ in rows}
+    check(set(switches) == row_switches | {"BOARD_IO_BUS_QSPI"},
+          f"Kconfig switches {sorted(set(switches) ^ (row_switches | {'BOARD_IO_BUS_QSPI'}))} have no row, or a row no switch")
+    kconfig = (COMPONENT / "Kconfig").read_text()
+    check(kconfig.count("default y") == len(switches), "every board_io switch defaults to on")
+    for switch, family, buses, _ in rows:
+        quad = "BOARD_IO_BUS_QSPI" in buses
+        check(quad == ("BOARD_IO_BUS_QSPI" in switches.get(switch, [])), f"{family}: on QSPI exactly when under BOARD_IO_BUS_QSPI")
+    every = lcdgolden.switch_flags("panel")
+    check(constructors_referenced(directory, every) == {driver for _, _, _, driver in rows},
+          "with every switch on, board_io_panel.c calls each row's constructor")
+    for switch, _, _, driver in rows:
+        without = [flag for flag in every if flag != f"-DCONFIG_{switch}=1"]
+        check(driver not in constructors_referenced(directory, without), f"{switch} off still links {driver}")
+    probe = {driver for switch, _, buses, driver in rows if switch in lcdgolden.switches_on("probe")}
+    check(probe and not any("QSPI" in buses for switch, _, buses, driver in rows if driver in probe),
+          f"the probe opens no QSPI bus and links no QSPI row: {sorted(probe)}")
 
 
 def choose(program, carried, names):
@@ -523,6 +557,7 @@ def main():
         families = check_owned(program, boards)
         corpus = check_corpus(program)
         check_choice(program, boards, families, corpus)
+        check_switches(directory)
         check_expander(program)
         check_new_board_files()
         check_new_board_refusals()

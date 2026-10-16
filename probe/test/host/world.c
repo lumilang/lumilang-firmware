@@ -450,6 +450,7 @@ static int family(const char *c)
     if (strstr(c, "7789")) return DRV_7789;
     if (strstr(c, "7796")) return DRV_7796;
     if (strstr(c, "9A01") || strstr(c, "9a01")) return DRV_9A01;
+    if (strstr(c, "7735")) return DRV_7735;
     return -1;                                   /* no driver this build has */
 }
 
@@ -466,9 +467,6 @@ static bool same_family(int drv, const char *truth_ctrl)
          * bus, the same guess display.c makes - so these truths cannot show a
          * wrong-controller fault, and the report says so. */
         f = T.bus == BUS_SPI ? DRV_7789 : DRV_9488;
-    }
-    if (drv == DRV_9488IPS) {
-        drv = DRV_9488;
     }
     return f == drv;
 }

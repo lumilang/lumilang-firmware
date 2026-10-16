@@ -1,11 +1,13 @@
 #!/usr/bin/env python3
 """@req HW-97. Golden esp_lcd call streams for the probe and the panel, and the known differences between them (HW-97).
 
-check   rebuild both sides, compare their streams and the difference table with the committed goldens
-write   rewrite the goldens after a deliberate change (read the diff before committing it)
+check              rebuild both sides, compare their streams and the difference table with the committed goldens
+write              rewrite the goldens after a deliberate change (read the diff before committing it)
+switches FIRMWARE  the -D flags of the board_io driver switches FIRMWARE (probe or panel) leaves on (probe/test/host's Makefile)
 
 The probe side is probe/test/host's backtest (its esp_lcd fake records the calls); the panel side is
-components/board_io/test/test_board_io_golden.c, which takes PANEL_DRIVERS from panel/main/panel_display.c.
+components/board_io/test/test_board_io_golden.c. Each links board_io_panel.c's driver table with its own firmware's
+switches: components/board_io/Kconfig turns every one on, FIRMWARE/sdkconfig.defaults may turn some off.
 The cases are components/board_io/test/golden/cases.tsv. The init command bytes are the fake's stand-in rows
 (lcd_trace.c), not the vendor tables. Nothing here has run on glass.
 """
@@ -22,6 +24,7 @@ BOARD_IO = ROOT / "components/board_io"
 GOLDEN = BOARD_IO / "test/golden"
 PROBE_HOST = ROOT / "probe/test/host"
 PANEL_SOURCE = ROOT / "panel/main/panel_display.c"
+TABLE_SOURCE = BOARD_IO / "board_io_panel.c"
 TRUTH = "t_display_s3_rail_hypothesis"
 
 # Why a probe stream and a panel stream for one board may differ. A difference of any other kind fails the check.
@@ -99,30 +102,53 @@ def check_anchors(source):
         sys.exit("panel_display.c no longer reads as test_board_io_golden.c restates it; update both:\n  " + "\n  ".join(missing))
 
 
-def panel_table(source):
-    body = re.search(r"PANEL_DRIVERS\[\] = \{\n(.*?)\n\};", source, re.S)
-    if not body:
-        sys.exit("panel_display.c: the PANEL_DRIVERS table is not where tools/lcdgolden.py looks")
-    return body.group(1) + "\n"
+def kconfig_switches():
+    """{switch: the switches it depends on} for each option of board_io's Kconfig."""
+    switches, current = {}, None
+    for line in (BOARD_IO / "Kconfig").read_text().splitlines():
+        words = line.split()
+        if words[:1] == ["config"]:
+            current = words[1]
+            switches[current] = []
+        elif words[:2] == ["depends", "on"] and current:
+            switches[current].append(words[2])
+    return switches
+
+
+def switches_on(firmware):
+    """The switches FIRMWARE/sdkconfig.defaults leaves on (Kconfig defaults every one to y)."""
+    defaults = (ROOT / firmware / "sdkconfig.defaults").read_text()
+    off = {match.group(1) or match.group(2) for match in
+           re.finditer(r"^# CONFIG_(BOARD_IO_\w+) is not set$|^CONFIG_(BOARD_IO_\w+)=n$", defaults, re.M)}
+    return [switch for switch, needs in kconfig_switches().items() if switch not in off and not off & set(needs)]
+
+
+def table_rows():
+    """(switch, family, buses, driver) for each row of board_io_panel.c's driver table."""
+    table = TABLE_SOURCE.read_text().split("DRIVERS[] = {", 1)[1].split("};", 1)[0]
+    rows = re.findall(r"#if CONFIG_(\w+)\n\s+\{BOARD_IO_PANEL_(\w+), ([^,]+), create_(\w+)\},\n#endif", table)
+    if not rows:
+        sys.exit("board_io_panel.c: the DRIVERS table is not where tools/lcdgolden.py looks")
+    return rows
+
+
+def switch_flags(firmware):
+    return [f"-DCONFIG_{switch}=1" for switch in switches_on(firmware)]
 
 
 def panel_stream(cases):
-    source = PANEL_SOURCE.read_text()
-    check_anchors(source)
-    table = panel_table(source)
+    check_anchors(PANEL_SOURCE.read_text())
     with tempfile.TemporaryDirectory() as scratch:
-        (Path(scratch) / "panel_drivers.inc").write_text(table)
         binary = Path(scratch) / "golden"
         sources = [BOARD_IO / "test/test_board_io_golden.c", BOARD_IO / "test/lcd_trace.c"] + [
             BOARD_IO / name for name in ("board_io_panel.c", "board_io_bus.c", "board_io_select.c", "board_io_rgb.c", "board_io_st7701.c")]
         run(["cc", "-std=gnu11", "-Wall", "-Wextra", "-Werror", "-O1", "-DESP_PLATFORM", f"-I{PROBE_HOST}/idf", f"-I{BOARD_IO}/include",
-             f"-I{BOARD_IO}/test", f"-I{scratch}", "-o", str(binary)] + [str(path) for path in sources])
+             f"-I{BOARD_IO}/test", "-o", str(binary)] + switch_flags("panel") + [str(path) for path in sources])
         stream = run([str(binary), str(GOLDEN / "cases.tsv")])
-    drivers = set(re.findall(r"board_io_create_(\w+)\}", table))
-    seen = set(re.findall(r"panel_new driver=(\w+)", stream))
-    uncovered = drivers - seen
+    carried = {driver for switch, _, _, driver in table_rows() if switch in switches_on("panel")}
+    uncovered = carried - set(re.findall(r"panel_new driver=(\w+)", stream))
     if uncovered:
-        sys.exit(f"PANEL_DRIVERS rows with no case in cases.tsv: {', '.join(sorted(uncovered))}")
+        sys.exit(f"driver table rows the panel carries with no case in cases.tsv: {', '.join(sorted(uncovered))}")
     return stream
 
 
@@ -257,8 +283,15 @@ def compare(path, fresh, write):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    parser.add_argument("action", choices=["check", "write"])
-    action = parser.parse_args().action
+    parser.add_argument("action", choices=["check", "write", "switches"])
+    parser.add_argument("firmware", nargs="?", choices=["probe", "panel"], help="for switches")
+    arguments = parser.parse_args()
+    action = arguments.action
+    if action == "switches":
+        if not arguments.firmware:
+            parser.error("switches needs FIRMWARE: probe or panel")
+        print(" ".join(switch_flags(arguments.firmware)))
+        return
     cases = read_cases()
     probe, panel = probe_stream(cases), panel_stream(cases)
     table = difference_table(parse(probe), parse(panel))

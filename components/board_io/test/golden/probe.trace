@@ -90,7 +90,24 @@ panel_del
 io_del
 spi_bus_free
 == st7735_class spi
-(no esp_lcd call: the probe refuses this map)
+spi_bus sclk=5 mosi=3 miso=-1
+io_spi cs=4 dc=2 pclk_hz=10000000 queue=4 mode=0 cmd_bits=8 param_bits=8 quad=0 done=1
+panel_new driver=st7735 reset=1 bgr=1 bits=16 quad=-1 buffer=-1
+panel_reset
+panel_init
+tx_param 0x11
+tx_param 0xB1 01 2C 2D
+tx_param 0xC0 A2 02 84
+tx_param 0x36 08
+panel_swap_xy 0
+panel_mirror 0 0
+panel_disp_on 1
+panel_gap 26 1
+panel_invert 1
+draw_bitmap first=0,0,80,20 count=8
+panel_del
+io_del
+spi_bus_free
 == unnamed_spi spi
 spi_bus sclk=12 mosi=11 miso=-1
 io_spi cs=10 dc=21 pclk_hz=10000000 queue=4 mode=0 cmd_bits=8 param_bits=8 quad=0 done=1

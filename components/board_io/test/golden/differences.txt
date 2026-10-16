@@ -32,7 +32,11 @@ st7789_class	clock	io_spi.pclk_hz probe=10000000 panel=40000000
 st7789_class	queue	io_spi.queue probe=4 panel=10
 st7789_class	probe-only	panel_swap_xy panel_mirror draw_bitmap panel_del io_del spi_bus_free
 st7789_class	order	probe: panel_reset panel_init tx_param 0x11 tx_param 0xB2 0C 0C 00 33 tx_param 0xB7 35 tx_param 0x36 00 panel_disp_on panel_gap panel_invert | panel: panel_reset panel_init tx_param 0x11 tx_param 0xB2 0C 0C 00 33 tx_param 0xB7 35 tx_param 0x36 00 panel_gap panel_invert panel_disp_on
-st7735_class	refused	probe: (no esp_lcd call: the probe refuses this map) | panel: builds panel_new driver=st7735 reset=1 bgr=1 bits=16 quad=-1 buffer=-1
+st7735_class	callback	io_spi.done probe=1 panel=0
+st7735_class	clock	io_spi.pclk_hz probe=10000000 panel=40000000
+st7735_class	queue	io_spi.queue probe=4 panel=10
+st7735_class	probe-only	panel_swap_xy draw_bitmap panel_del io_del spi_bus_free
+st7735_class	order	probe: panel_reset panel_init tx_param 0x11 tx_param 0xB1 01 2C 2D tx_param 0xC0 A2 02 84 tx_param 0x36 08 panel_mirror panel_disp_on panel_gap panel_invert | panel: panel_reset panel_init tx_param 0x11 tx_param 0xB1 01 2C 2D tx_param 0xC0 A2 02 84 tx_param 0x36 08 panel_gap panel_invert panel_mirror panel_disp_on
 unnamed_spi	callback	io_spi.done probe=1 panel=0
 unnamed_spi	clock	io_spi.pclk_hz probe=10000000 panel=40000000
 unnamed_spi	queue	io_spi.queue probe=4 panel=10

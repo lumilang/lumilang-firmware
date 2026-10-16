@@ -355,10 +355,6 @@ esp_err_t esp_lcd_new_panel_co5300(esp_lcd_panel_io_handle_t io, const esp_lcd_p
                                    esp_lcd_panel_handle_t *out);
 esp_err_t esp_lcd_new_panel_st7735(esp_lcd_panel_io_handle_t io, const esp_lcd_panel_dev_config_t *c,
                                    esp_lcd_panel_handle_t *out);
-esp_err_t esp_lcd_new_panel_ili9488_ips(esp_lcd_panel_io_handle_t io,
-                                        const esp_lcd_panel_dev_config_t *c,
-                                        size_t buffer_size,
-                                        esp_lcd_panel_handle_t *out);
 
 typedef struct {
     uint32_t pclk_hz, h_res, v_res;

@@ -1,31 +1,37 @@
-/* @req HW-64. The SPI and i80 controller drivers, each behind one constructor an image links only if it names it. */
+/* @req HW-64 @req HW-97. The SPI, i80 and QSPI controller drivers, one table row each; a row's switch off drops its code. */
+#include "sdkconfig.h"
 #include "board_io_display.h"
-#include "esp_lcd_gc9a01.h"
-#include "esp_lcd_ili9341.h"
-#include "esp_lcd_ili9488.h"
-#include "esp_lcd_panel_st7789.h"
 #include "esp_lcd_panel_vendor.h"
-#include "esp_lcd_st7735.h"
 #include "esp_log.h"
-#if __has_include("esp_lcd_st7796.h")
+#if CONFIG_BOARD_IO_DRIVER_ILI9341
+#include "esp_lcd_ili9341.h"
+#endif
+#if CONFIG_BOARD_IO_DRIVER_ILI9488
+#include "esp_lcd_ili9488.h"
+#endif
+#if CONFIG_BOARD_IO_DRIVER_ST7789
+#include "esp_lcd_panel_st7789.h"
+#endif
+#if CONFIG_BOARD_IO_DRIVER_ST7796
 #include "esp_lcd_st7796.h"
 #endif
+#if CONFIG_BOARD_IO_DRIVER_GC9A01
+#include "esp_lcd_gc9a01.h"
+#endif
+#if CONFIG_BOARD_IO_DRIVER_ST7735
+#include "esp_lcd_st7735.h"
+#endif
+#if CONFIG_BOARD_IO_DRIVER_AXS15231B
 #include "esp_lcd_axs15231b.h"
-#include "esp_lcd_co5300.h"
+#endif
+#if CONFIG_BOARD_IO_DRIVER_SH8601
 #include "esp_lcd_sh8601.h"
+#endif
+#if CONFIG_BOARD_IO_DRIVER_CO5300
+#include "esp_lcd_co5300.h"
+#endif
 
-const board_io_panel_driver_t *board_io_panel_driver(const board_io_panel_driver_t *drivers, int count,
-                                                     board_io_panel_kind_t kind)
-{
-    for (int entry = 0; entry < count; entry++) {
-        if (drivers[entry].kind == kind) {
-            return &drivers[entry];
-        }
-    }
-    return NULL;
-}
-
-static esp_lcd_panel_dev_config_t device_config(const board_io_panel_args_t *args)
+static inline esp_lcd_panel_dev_config_t device_config(const board_io_panel_args_t *args)
 {
     return (esp_lcd_panel_dev_config_t) {
         .reset_gpio_num = args->reset_gpio,
@@ -35,74 +41,140 @@ static esp_lcd_panel_dev_config_t device_config(const board_io_panel_args_t *arg
     };
 }
 
-esp_err_t board_io_create_ili9341(const board_io_panel_args_t *args, esp_lcd_panel_handle_t *out)
+#if CONFIG_BOARD_IO_DRIVER_ILI9341
+static esp_err_t create_ili9341(const board_io_panel_args_t *args, esp_lcd_panel_handle_t *out)
 {
     esp_lcd_panel_dev_config_t device = device_config(args);
     return esp_lcd_new_panel_ili9341(args->io, &device, out);
 }
+#endif
 
-esp_err_t board_io_create_ili9488(const board_io_panel_args_t *args, esp_lcd_panel_handle_t *out)
+#if CONFIG_BOARD_IO_DRIVER_ILI9488
+static esp_err_t create_ili9488(const board_io_panel_args_t *args, esp_lcd_panel_handle_t *out)
 {
     esp_lcd_panel_dev_config_t device = device_config(args);
     return esp_lcd_new_panel_ili9488(args->io, &device, args->buffer_pixels, out);
 }
+#endif
 
-esp_err_t board_io_create_ili9488_ips(const board_io_panel_args_t *args, esp_lcd_panel_handle_t *out)
-{
-    esp_lcd_panel_dev_config_t device = device_config(args);
-    return esp_lcd_new_panel_ili9488_ips(args->io, &device, args->buffer_pixels, out);
-}
-
-esp_err_t board_io_create_st7789(const board_io_panel_args_t *args, esp_lcd_panel_handle_t *out)
+#if CONFIG_BOARD_IO_DRIVER_ST7789
+static esp_err_t create_st7789(const board_io_panel_args_t *args, esp_lcd_panel_handle_t *out)
 {
     esp_lcd_panel_dev_config_t device = device_config(args);
     return esp_lcd_new_panel_st7789(args->io, &device, out);
 }
+#endif
 
-#if __has_include("esp_lcd_st7796.h")
-esp_err_t board_io_create_st7796(const board_io_panel_args_t *args, esp_lcd_panel_handle_t *out)
+#if CONFIG_BOARD_IO_DRIVER_ST7796
+static esp_err_t create_st7796(const board_io_panel_args_t *args, esp_lcd_panel_handle_t *out)
 {
     esp_lcd_panel_dev_config_t device = device_config(args);
     return esp_lcd_new_panel_st7796(args->io, &device, out);
 }
 #endif
 
+#if CONFIG_BOARD_IO_DRIVER_GC9A01
 /* @req HW-32. The component's own init (Apache-2.0); INVON comes from the board's `invert`. */
-esp_err_t board_io_create_gc9a01(const board_io_panel_args_t *args, esp_lcd_panel_handle_t *out)
+static esp_err_t create_gc9a01(const board_io_panel_args_t *args, esp_lcd_panel_handle_t *out)
 {
     esp_lcd_panel_dev_config_t device = device_config(args);
     return esp_lcd_new_panel_gc9a01(args->io, &device, out);
 }
+#endif
 
+#if CONFIG_BOARD_IO_DRIVER_ST7735
 /* @req HW-65. The driver's own default init; the panel restates `invert` and MADCTL after it. */
-esp_err_t board_io_create_st7735(const board_io_panel_args_t *args, esp_lcd_panel_handle_t *out)
+static esp_err_t create_st7735(const board_io_panel_args_t *args, esp_lcd_panel_handle_t *out)
 {
     esp_log_level_set("st7735", ESP_LOG_WARN);   /* the driver logs each init command at INFO, which the broker gets */
     esp_lcd_panel_dev_config_t device = device_config(args);
     return esp_lcd_new_panel_st7735(args->io, &device, out);
 }
+#endif
 
-/* @req HW-68. QSPI controllers: the vendor config says which interface; NULL init uses the driver's own. */
-esp_err_t board_io_create_axs15231b(const board_io_panel_args_t *args, esp_lcd_panel_handle_t *out)
+/* @req HW-68. QSPI controllers, each with its driver's own default init: the vendor config says which interface. */
+#if CONFIG_BOARD_IO_DRIVER_AXS15231B
+static esp_err_t create_axs15231b(const board_io_panel_args_t *args, esp_lcd_panel_handle_t *out)
 {
     axs15231b_vendor_config_t vendor = {.flags.use_qspi_interface = args->quad};
     esp_lcd_panel_dev_config_t device = device_config(args);
     device.vendor_config = &vendor;
     return esp_lcd_new_panel_axs15231b(args->io, &device, out);
 }
+#endif
 
-esp_err_t board_io_create_sh8601(const board_io_panel_args_t *args, esp_lcd_panel_handle_t *out)
+#if CONFIG_BOARD_IO_DRIVER_SH8601
+static esp_err_t create_sh8601(const board_io_panel_args_t *args, esp_lcd_panel_handle_t *out)
 {
     sh8601_vendor_config_t vendor = {.flags.use_qspi_interface = args->quad};
     esp_lcd_panel_dev_config_t device = device_config(args);
     device.vendor_config = &vendor;
     return esp_lcd_new_panel_sh8601(args->io, &device, out);
 }
+#endif
 
-esp_err_t board_io_create_co5300(const board_io_panel_args_t *args, esp_lcd_panel_handle_t *out)
+#if CONFIG_BOARD_IO_DRIVER_CO5300
+static esp_err_t create_co5300(const board_io_panel_args_t *args, esp_lcd_panel_handle_t *out)
 {
     co5300_vendor_config_t vendor = {.flags.use_qspi_interface = args->quad};
     esp_lcd_panel_dev_config_t device = device_config(args);
     device.vendor_config = &vendor;
     return esp_lcd_new_panel_co5300(args->io, &device, out);
+}
+#endif
+
+/* @req HW-97. A row here, its switch in Kconfig (test_board_io.py holds the two together). */
+static const board_io_panel_driver_t DRIVERS[] = {
+#if CONFIG_BOARD_IO_DRIVER_ILI9341
+    {BOARD_IO_PANEL_ILI9341, BOARD_IO_BUS_SPI | BOARD_IO_BUS_I80, create_ili9341},
+#endif
+#if CONFIG_BOARD_IO_DRIVER_ILI9488
+    {BOARD_IO_PANEL_ILI9488, BOARD_IO_BUS_SPI | BOARD_IO_BUS_I80, create_ili9488},
+#endif
+#if CONFIG_BOARD_IO_DRIVER_GC9A01
+    {BOARD_IO_PANEL_GC9A01, BOARD_IO_BUS_SPI | BOARD_IO_BUS_I80, create_gc9a01},
+#endif
+#if CONFIG_BOARD_IO_DRIVER_ST7789
+    {BOARD_IO_PANEL_ST7789, BOARD_IO_BUS_SPI | BOARD_IO_BUS_I80, create_st7789},
+#endif
+#if CONFIG_BOARD_IO_DRIVER_ST7796
+    {BOARD_IO_PANEL_ST7796, BOARD_IO_BUS_SPI | BOARD_IO_BUS_I80, create_st7796},
+#endif
+#if CONFIG_BOARD_IO_DRIVER_AXS15231B
+    {BOARD_IO_PANEL_AXS15231B, BOARD_IO_BUS_QSPI, create_axs15231b},
+#endif
+#if CONFIG_BOARD_IO_DRIVER_SH8601
+    {BOARD_IO_PANEL_SH8601, BOARD_IO_BUS_QSPI, create_sh8601},
+#endif
+#if CONFIG_BOARD_IO_DRIVER_CO5300
+    {BOARD_IO_PANEL_CO5300, BOARD_IO_BUS_QSPI, create_co5300},
+#endif
+#if CONFIG_BOARD_IO_DRIVER_ST7735
+    {BOARD_IO_PANEL_ST7735, BOARD_IO_BUS_SPI, create_st7735},
+#endif
+};
+#define DRIVER_COUNT ((int) (sizeof DRIVERS / sizeof DRIVERS[0]))
+
+const board_io_panel_driver_t *board_io_panel_driver(board_io_panel_kind_t kind)
+{
+    for (int entry = 0; entry < DRIVER_COUNT; entry++) {
+        if (DRIVERS[entry].kind == kind) {
+            return &DRIVERS[entry];
+        }
+    }
+    return NULL;
+}
+
+board_io_lcd_choice_t board_io_lcd_choose(const char *controller, board_io_panel_kind_t *kind)
+{
+    board_io_panel_kind_t carried[DRIVER_COUNT + 1];   /* + 1: an image may turn every row off */
+    for (int entry = 0; entry < DRIVER_COUNT; entry++) {
+        carried[entry] = DRIVERS[entry].kind;
+    }
+    board_io_lcd_choice_t choice = board_io_lcd_choice(controller, carried, DRIVER_COUNT, kind);
+    if (choice != BOARD_IO_LCD_REFUSED && !board_io_panel_driver(*kind)) {   /* a fallthrough with ILI9341 off */
+        *kind = BOARD_IO_PANEL_UNKNOWN;
+        return BOARD_IO_LCD_REFUSED;
+    }
+    return choice;
 }

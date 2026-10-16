@@ -1,6 +1,6 @@
-/* @req HW-97. The panel's esp_lcd call stream per board: panel_display.c's PANEL_DRIVERS table and its bring-up order
- * (open_bus, start_panel_driver, start_lcd) driven through board_io_create_* against a recording fake. The table is
- * taken from panel_display.c itself; the order is restated here and held to the source by tools/lcdgolden.py. */
+/* @req HW-97. The panel's esp_lcd call stream per board: board_io's driver table, built with the panel's switches, and
+ * panel_display.c's bring-up order (open_bus, start_panel_driver, start_lcd) against a recording fake. The order is
+ * restated here and held to the source by tools/lcdgolden.py. */
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -10,11 +10,6 @@
 #include "lcd_trace.h"
 
 #define I80_PCLK_HZ (20 * 1000 * 1000)
-
-static const board_io_panel_driver_t PANEL_DRIVERS[] = {
-#include "panel_drivers.inc"
-};
-#define PANEL_DRIVER_COUNT ((int) (sizeof PANEL_DRIVERS / sizeof PANEL_DRIVERS[0]))
 
 /* ---- the recording fake: what esp_lcd, the SPI master and the heap would answer ---- */
 
@@ -97,13 +92,6 @@ esp_err_t esp_lcd_new_panel_ili9488(esp_lcd_panel_io_handle_t io, const esp_lcd_
 {
     (void) io;
     return new_panel("ili9488", config, -1, buffer_size != 0, out);
-}
-
-esp_err_t esp_lcd_new_panel_ili9488_ips(esp_lcd_panel_io_handle_t io, const esp_lcd_panel_dev_config_t *config,
-                                        size_t buffer_size, esp_lcd_panel_handle_t *out)
-{
-    (void) io;
-    return new_panel("ili9488_ips", config, -1, buffer_size != 0, out);
 }
 
 #define QUAD_DRIVER(function, name, vendor_type) \
@@ -288,15 +276,11 @@ static void window_and_invert(const golden_case_t *golden, esp_lcd_panel_handle_
 /* False when panel_display.c would not bring this case up (an e-paper has its own driver). */
 static bool choose_driver(const golden_case_t *golden, board_io_panel_kind_t *kind)
 {
-    board_io_panel_kind_t carried[PANEL_DRIVER_COUNT];
-    for (int entry = 0; entry < PANEL_DRIVER_COUNT; entry++) {
-        carried[entry] = PANEL_DRIVERS[entry].kind;
-    }
     if (is_epd(golden)) {
         lcd_trace_line("epd: no board_io driver; the byte stream is panel/test/test_epd_frame.c");
         return false;
     }
-    board_io_lcd_choice_t choice = board_io_lcd_choice(golden->controller, carried, PANEL_DRIVER_COUNT, kind);
+    board_io_lcd_choice_t choice = board_io_lcd_choose(golden->controller, kind);
     if (choice == BOARD_IO_LCD_REFUSED || (!strcmp(golden->bus, "qspi") && choice != BOARD_IO_LCD_OWN)) {
         lcd_trace_line("refused: no driver here for controller %s", golden->controller);
         return false;
@@ -327,7 +311,7 @@ static void run_case(const golden_case_t *golden)
         .buffer_pixels = 1,   /* the panel passes its draw-buffer pixels; the host cannot size them */
     };
     esp_lcd_panel_handle_t panel = NULL;
-    board_io_panel_driver(PANEL_DRIVERS, PANEL_DRIVER_COUNT, kind)->create(&args, &panel);
+    board_io_panel_driver(kind)->create(&args, &panel);
     esp_lcd_panel_reset(panel);
     esp_lcd_panel_init(panel);
     window_and_invert(golden, panel, kind);

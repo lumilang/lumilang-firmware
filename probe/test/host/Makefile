@@ -27,7 +27,13 @@ SIM_SRC := ../race_model.c sim_rtos.c simhw.c world.c i2cbus.c simop.c truths.c 
 
 COMMON  := -std=gnu11 -O1 -g -Iidf -I$(MAIN) -I$(BFP)/include -I$(BOARD_IO)/include -I$(BOARD_IO)/test -I.. -I. \
            $(TARGET_FLAGS_$(TARGET))
-FW_FLAGS  := $(COMMON) -DESP_PLATFORM -Wall -Wextra -Wno-unused-parameter
+# The board_io driver switches the probe's sdkconfig.defaults leaves on (HW-97).
+SWITCH_SOURCES := $(BOARD_IO)/Kconfig ../../sdkconfig.defaults
+SWITCHES := $(shell python3 ../../../tools/lcdgolden.py switches probe)
+ifeq ($(SWITCHES),)
+$(error tools/lcdgolden.py switches probe printed nothing: the probe would link no display driver)
+endif
+FW_FLAGS  := $(COMMON) -DESP_PLATFORM -Wall -Wextra -Wno-unused-parameter $(SWITCHES)
 SIM_FLAGS := $(COMMON) -Wall -Wextra -Wno-unused-const-variable -Wno-unused-function \
              -Wno-missing-field-initializers
 
@@ -40,7 +46,7 @@ all: $(BUILD)/backtest
 
 $(BUILD)/fw/%.o: $(MAIN)/%.c $(wildcard $(MAIN)/*.h) idf/idf_all.h | $(BUILD)/fw
 	$(CC) $(FW_FLAGS) -c $< -o $@
-$(BUILD)/fw/%.o: $(BOARD_IO)/%.c | $(BUILD)/fw
+$(BUILD)/fw/%.o: $(BOARD_IO)/%.c $(SWITCH_SOURCES) | $(BUILD)/fw
 	$(CC) $(FW_FLAGS) -c $< -o $@
 $(BUILD)/fw/%.o: $(BFP)/%.c | $(BUILD)/fw
 	$(CC) $(FW_FLAGS) -c $< -o $@

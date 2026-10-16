@@ -1,5 +1,5 @@
 # @req HW-64. Display and touch bring-up for panel/ and probe/ alike: each adds this directory to
-# EXTRA_COMPONENT_DIRS and links only the drivers it names (board_io_display.h's driver table).
+# EXTRA_COMPONENT_DIRS and links the rows of board_io_panel.c's driver table its Kconfig leaves on (HW-97).
 idf_component_register(
     SRCS "board_io_select.c" "board_io_st7701.c" "board_io_i2c.c" "board_io_bus.c" "board_io_panel.c"
          "board_io_rgb.c" "board_io_dsi.c" "board_io_touch.c" "board_io_chsc6x.c"

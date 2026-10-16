@@ -1410,30 +1410,11 @@ static void window_and_invert(const panel_config_t *c)
     }
 }
 
-/* The SPI and i80 controllers this image drives (components/board_io/test reads this table). @req HW-64 @req HW-65 */
-static const board_io_panel_driver_t PANEL_DRIVERS[] = {
-    {BOARD_IO_PANEL_ILI9341, board_io_create_ili9341},
-    {BOARD_IO_PANEL_ILI9488, board_io_create_ili9488},
-    {BOARD_IO_PANEL_GC9A01, board_io_create_gc9a01},   /* @req HW-32 */
-    {BOARD_IO_PANEL_ST7789, board_io_create_st7789},
-    {BOARD_IO_PANEL_ST7796, board_io_create_st7796},
-    {BOARD_IO_PANEL_AXS15231B, board_io_create_axs15231b},   /* @req HW-68 */
-    {BOARD_IO_PANEL_SH8601, board_io_create_sh8601},
-    {BOARD_IO_PANEL_CO5300, board_io_create_co5300},
-    {BOARD_IO_PANEL_ST7735, board_io_create_st7735},   /* @req HW-65 */
-};
-#define PANEL_DRIVER_COUNT ((int) (sizeof PANEL_DRIVERS / sizeof PANEL_DRIVERS[0]))
-
-
 /* @req HW-65. A controller with no driver here is refused, said, before its bus opens; one the
  * corpus has always sent the ILI9341 init keeps it, and says so. */
 static esp_err_t choose_driver(const panel_config_t *c)
 {
-    board_io_panel_kind_t carried[PANEL_DRIVER_COUNT];
-    for (int entry = 0; entry < PANEL_DRIVER_COUNT; entry++) {
-        carried[entry] = PANEL_DRIVERS[entry].kind;
-    }
-    board_io_lcd_choice_t choice = board_io_lcd_choice(c->controller, carried, PANEL_DRIVER_COUNT, &s_kind);
+    board_io_lcd_choice_t choice = board_io_lcd_choose(c->controller, &s_kind);   /* @req HW-97 */
     if (choice == BOARD_IO_LCD_REFUSED) {
         ESP_LOGE(TAG, "no driver here for controller \"%s\" - refused rather than sent another "
                       "controller's init; a setup line naming a supported one replaces it", c->controller);
@@ -1477,7 +1458,7 @@ static void start_panel_driver(const panel_config_t *c,
             .bgr = c->bgr,
             .buffer_pixels = (size_t) span * draw_buffer_lines(c, span),
         };
-        ESP_ERROR_CHECK(board_io_panel_driver(PANEL_DRIVERS, PANEL_DRIVER_COUNT, s_kind)->create(&args, &s_panel));
+        ESP_ERROR_CHECK(board_io_panel_driver(s_kind)->create(&args, &s_panel));
     }
 }
 
