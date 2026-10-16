@@ -1199,6 +1199,60 @@ def check_class_target(fail, n, t):
             fail(f"HW-54: class {n} reads {fragment}, a missing file or one named for a board")
 
 
+# Board ids still named in firmware, build settings and CI rules, per file; lowers only. @req HW-130
+BOARD_ID_BASELINE = {
+    "components/board_io/board_io_init.c": {"waveshare-p4-7b": 2, "m5stack-tab5": 2},
+    "components/board_io/board_io_revision.c": {"m5stack-tab5": 1},
+    "components/board_io/board_io_st7701.c": {"esp32-4848s040c": 1, "waveshare-esp32-s3-smart-86-box": 1},
+    "panel/main/board.h": {"dis03024h": 1},
+    "panel/main/board_env.h": {"nm-epd-420": 1},
+    "panel/main/board_hold.h": {"nm-epd-420": 2, "trmnl-og-75": 1},
+    "panel/main/board_keys.h": {"esp32-2424s012": 1, "nm-epd-420": 1, "trmnl-og-75": 1},
+    "panel/main/board_ports.h": {"dis03024h": 2, "m5dial": 1},
+    "panel/main/ctrl_channel.c": {"dlc35010r": 1},
+    "panel/main/epd_ssd1683.h": {"nm-epd-420": 1},
+    "panel/main/epd_uc8179.h": {"trmnl-og-75": 1},
+    "panel/main/panel_config.c": {"waveshare-p4-7b": 2, "dlc35010r": 1},
+    "panel/main/panel_display.c": {"waveshare-p4-7b": 2, "nm-epd-420": 1, "trmnl-og-75": 1, "dlc35010r": 4},
+    "panel/main/panel_xpt2046.c": {"dis03024h": 2},
+    "panel/main/setup_pins.h": {"dlc35010r": 1},
+    "panel/sdkconfig.defaults": {"dlc35010r": 2},
+    "panel/sdkconfig.defaults.esp32p4": {"waveshare-p4-7b": 1},
+    "panel/sdkconfig.psram": {"dlc35010r": 1},
+    "plugin/targets.json": {"dis03024h": 1, "dis08070h": 1, "esp32-2424s012": 1},
+    "tools/ci_changes.py": {"nm-epd-420": 2, "trmnl-og-75": 4, "dis08070h": 1},
+}
+BOARD_ID_FILES = ("panel/main/**/*", "components/board_io/*", "panel/sdkconfig*", "panel/Kconfig*", "panel/CMakeLists.txt",
+                  "panel/partitions*", "plugin/targets.json", "tools/ci_changes.py")
+
+
+def board_id_counts():
+    """{file: {board id: mentions}} over the files that ship in an image or choose one; boards/*.yml gives the ids."""
+    ids = sorted(path.stem for path in (ROOT / "boards").glob("*.yml"))
+    pattern = re.compile(r"(?<![\w-])(" + "|".join(map(re.escape, ids)) + r")(?![\w-])")
+    counts = {}
+    for glob in BOARD_ID_FILES:
+        for path in sorted(ROOT.glob(glob)):
+            if not path.is_file() or path.suffix in (".o", ".a", ".bin"):
+                continue
+            found = pattern.findall(path.read_text(errors="replace"))
+            if found:
+                counts[str(path.relative_to(ROOT))] = {name: found.count(name) for name in sorted(set(found))}
+    return counts
+
+
+def check_no_board_ids(fail):
+    """No file that ships in an image or picks one names a board more than its baseline says. @req HW-130"""
+    counts = board_id_counts()
+    for name in sorted(set(counts) | set(BOARD_ID_BASELINE)):
+        for board, allowed in sorted({**BOARD_ID_BASELINE.get(name, {}), **counts.get(name, {})}.items()):
+            seen, allowed = counts.get(name, {}).get(board, 0), BOARD_ID_BASELINE.get(name, {}).get(board, 0)
+            if seen > allowed:
+                fail(f"HW-130: {name} names {board} {seen} times, the baseline allows {allowed}; a board's specifics are corpus data")
+            elif seen < allowed:
+                fail(f"HW-130: {name} names {board} {seen} times, below the baseline {allowed}; lower BOARD_ID_BASELINE")
+
+
 def main():
     bad = []
 
@@ -1221,6 +1275,7 @@ def main():
     check_trust(fail)
     check_lvgl_pool_placement(fail)
     check_class_targets(fail)
+    check_no_board_ids(fail)
 
     for msg in bad:
         print("\nFAIL " + msg)
