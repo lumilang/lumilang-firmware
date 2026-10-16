@@ -785,7 +785,7 @@ function pageIO(files, service, boardService, missingParts = [], partBytes = nul
 // esptool-js 0.6 as the page drives it: the ROM loader holds the port from main() to disconnect(), and
 // after('hard_reset') pulses RTS as its HardReset does. `rom`: chip, flashId, flashCap (C3/S3 only), psramCap (S3), unreachable,
 // manualGate (the page's question before a write is left to the test; else "Use this board" is pressed once it shows),
-// failAt (the write throws failError, else a timeout, after that many parts), stubOutlives (the first write fails with the RAM stub left running; a
+// changeBaudFails, silentWhenRaised (the chip stops answering once the baud is raised), writeFailsWhenRaised (the first block times out), failAt (the write throws failError, else a timeout, after that many parts), stubOutlives (the first write fails with the RAM stub left running; a
 // loader that syncs onto it must use the stub's commands, as the library does once IS_STUB is set; the board's reset clears it), partBytes (the size of every part), script (fileArray => steps
 // {wait, index, written, total, look} the library reports, `look` called after each). Each write keeps its parts' addresses and bytes.
 function fakeEsptool(clock, rom, writes, answerGate) {
@@ -795,8 +795,10 @@ function fakeEsptool(clock, rom, writes, answerGate) {
     async disconnect() { this.device.resetsAtHandover = this.device.resets; this.device.held = false; }
   }
   class ESPLoader {
-    constructor({transport}) {
+    constructor({transport, baudrate}) {
       this.transport = transport;
+      this.baudrate = baudrate;
+      writes.bauds.push('loader@' + baudrate);
       this.chip = Object.assign({CHIP_NAME: rom.chip}, rom.flashCap === undefined ? {} : {getFlashCap: async () => rom.flashCap},
                                 rom.psramCap === undefined ? {} : {getPsramCap: async () => rom.psramCap});
     }
@@ -811,16 +813,26 @@ function fakeEsptool(clock, rom, writes, answerGate) {
       await sleep(100);
       return rom.chip;
     }
+    refuseBeforeWriting() {
+      if (rom.stubOutlives && this.syncStubDetected && !this.IS_STUB) throw new Error('No serial data received.');
+      if (rom.writeFailsWhenRaised && this.raised) throw new Error('Timed out waiting for packet header');
+    }
+    async changeBaud() {
+      writes.bauds.push('changeBaud@' + this.baudrate);
+      if (rom.changeBaudFails) throw new Error('Failed to change the baud rate');
+      this.raised = this.baudrate > 115200;
+    }
     async eraseFlash() { writes.calls.push('eraseFlash'); writes.stray.push('eraseFlash'); }
     async eraseRegion() { writes.calls.push('eraseRegion'); writes.stray.push('eraseRegion'); }
     async readFlashId() {
+      if (rom.silentWhenRaised && this.raised) throw new Error('No serial data received.');
       const answer = tries => clock.setTimeout(() => { if (!answerGate() && tries < 20) answer(tries + 1); }, 50);
       if (!rom.manualGate) answer(0);
       return rom.flashId;
     }
     async writeFlash(options) {
       writes.calls.push('writeFlash');
-      if (rom.stubOutlives && this.syncStubDetected && !this.IS_STUB) throw new Error('No serial data received.');
+      this.refuseBeforeWriting();
       writes.push({addresses: options.fileArray.map(file => file.address), eraseAll: options.eraseAll,
                    files: new Map(options.fileArray.map(file => [file.address, file.data]))});
       if (rom.stubOutlives && writes.length === 1) throw new Error('Timed out waiting for packet header');
@@ -955,7 +967,7 @@ function loadPage(opts = {}) {
   const boards = opts.boards === null ? null : fakeBoards(opts.boards, clock);
   const {URLs, Blob, fetch, pageConsole, blobs, consoleLines, requests, boardRequests, parts} = pageIO(files, opts.service, boards, opts.missingParts, (opts.rom || {}).partBytes === undefined ? null : opts.rom.partBytes, opts.partReply);
   // The flash the ROM loader reads (WEB-39): 16 MB by its ID unless a scenario says otherwise.
-  const rom = Object.assign({chip: 'ESP32-S3', flashId: 0x1840ef}, opts.rom || {}), writes = Object.assign([], {stray: [], calls: []});   // stray: an erase that did not come with a write
+  const rom = Object.assign({chip: 'ESP32-S3', flashId: 0x1840ef}, opts.rom || {}), writes = Object.assign([], {stray: [], calls: [], bauds: []});   // stray: an erase that did not come with a write; bauds: each loader's start and baud change
   if (opts.rom !== null) win.esptool = fakeEsptool(clock, rom, writes, () => {
     const use = document.getElementById('flashUse');
     if (use && !use.disabled) use.click();

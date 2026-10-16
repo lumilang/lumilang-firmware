@@ -1569,19 +1569,80 @@ function updateWrites(files, table, say) {
   return written.length ? {files: written} : {why: say('flash.update.noslot')};
 }
 
-// One ROM-loader session: measure, let `choose` pick the build (and any part it adds), ask, write, reset; no build, or no
-// yes, writes nothing. The only erase or write of a board in the page (WEB-39); loader.main() and readFlashId() touch RAM and read only.
+// Native USB (Espressif's vendor id) has no baud; CP2102 and CP2102N share an id, so only FTDI, CH343 and CH9102 get 921600. @req WEB-39
+const ROM_BAUD = 115200, FLASH_BAUDS = [ROM_BAUD, 460800, 921600], NATIVE_USB_VENDOR = 0x303a;
+const FAST_BRIDGES = [[0x0403], [0x1a86, 0x55d3], [0x1a86, 0x55d4]];
+const hex4 = value => (value >>> 0).toString(16).padStart(4, '0');
+function portIds(port) {
+  try { const info = (port.getInfo && port.getInfo()) || {}; return {vendor: info.usbVendorId, product: info.usbProductId}; } catch (unreadable) { return {}; }
+}
+const baudKey = ids => (ids.vendor === undefined || ids.vendor === NATIVE_USB_VENDOR ? null : 'LumiLang:flash-baud:' + hex4(ids.vendor) + ':' + hex4(ids.product || 0));
+function remembered(flasher, key) {
+  try { return key && flasher.store ? JSON.parse(flasher.store.getItem(key) || 'null') : null; } catch (unreadable) { return null; }
+}
+function flashBaud(flasher, ids) {
+  if (ids.vendor === NATIVE_USB_VENDOR) return ROM_BAUD;
+  const kept = remembered(flasher, baudKey(ids));
+  if (FLASH_BAUDS.includes(kept)) return kept;
+  return FAST_BRIDGES.some(([vendor, product]) => vendor === ids.vendor && (product === undefined || product === ids.product)) ? 921600 : 460800;
+}
+function rememberBaud(flasher, key, baud) {
+  try { if (key && flasher.store && remembered(flasher, key) !== baud) flasher.store.setItem(key, JSON.stringify(baud)); } catch (blocked) { /* a private window keeps nothing */ }
+}
+
+// A failure after the speed was raised, other than the files or the cable, is run once more at the ROM loader's own baud.
+const cableLost = error => !!error && ['NetworkError', 'InvalidStateError'].includes(error.name);
 async function romFlash(flasher, choose) {
-  const transport = new flasher.esptool.Transport(flasher.port);
-  const loader = new flasher.esptool.ESPLoader({transport, baudrate: 115200,
-    terminal: {clean() {}, writeLine: flasher.log, write: flasher.log}});
+  const ids = portIds(flasher.port), key = baudKey(ids), baud = flashBaud(flasher, ids);
+  let result;
+  try { result = await romSession(flasher, choose, baud, false);
+  } catch (error) {
+    if (baud === ROM_BAUD || !error.afterBaudChange || error.download || cableLost(error)) throw error;
+    flasher.log('the write failed at ' + baud + ' baud, again at ' + ROM_BAUD + ': ' + ((error && error.message) || error));
+    try { result = await romSession(flasher, choose, ROM_BAUD, true);
+    } catch (slowError) { throw error.boardTouched && !slowError.boardTouched ? Object.assign(slowError, {boardTouched: true}) : slowError; }
+  }
+  if (result.build) rememberBaud(flasher, key, result.baud);
+  return result;
+}
+
+// The erase and the write, with the progress line; from here the board is touched.
+async function writeImage(flasher, loader, fileArray, picked, note) {
+  flasher.busy('writing');
+  const progress = writeProgress(fileArray.map(file => file.data.length), flasher.say, flasher.now);
+  const show = () => { const {percent, text} = progress.view(); flasher.progress(percent, text + note); };
+  const stopTicking = flasher.every(show, 1000);
+  show();
+  let confirmedBlocks = 0;
   try {
-    flasher.progress(2, flasher.say('flash.reach'));
+    await loader.writeFlash({fileArray, flashMode: 'keep', flashFreq: 'keep', flashSize: 'keep', eraseAll: !!flasher.erase && !picked.update, compress: true,
+      reportProgress: (index, written, total) => { if (written > 0) confirmedBlocks++; progress.event(index, written, total); show(); }});
+  } catch (error) { throw Object.assign(error, {boardTouched: true, noBlockConfirmed: confirmedBlocks === 0});
+  } finally { stopTicking(); }
+  if (flasher.run) delete flasher.run.parts;
+  try { await Promise.race([loader.after('hard_reset'), flasher.wait(RESET_WAIT_MS)]); } catch (error) { flasher.log('the reset after the write failed: ' + ((error && error.message) || error)); }
+}
+
+// One ROM-loader session at `baud`: measure, let `choose` pick the build (and any part it adds), ask, write, reset; no build, or no
+// yes, writes nothing. The only erase or write of a board in the page (WEB-39); loader.main() and readFlashId() touch RAM and read only.
+async function romSession(flasher, choose, baud, slower) {
+  const transport = new flasher.esptool.Transport(flasher.port);
+  const loader = new flasher.esptool.ESPLoader({transport, baudrate: ROM_BAUD,
+    terminal: {clean() {}, writeLine: flasher.log, write: flasher.log}});
+  const note = slower ? ' · ' + flasher.say('flash.slower', {baud: ROM_BAUD}) : '';
+  let raised = false;
+  try {
+    flasher.progress(2, flasher.say('flash.reach') + note);
     await loader.main();
     if (loader.syncStubDetected) loader.IS_STUB = true;   // esptool-js 0.6 keeps the ROM dialect for a stub left by a failed write
+    if (baud !== ROM_BAUD) {
+      raised = true;
+      loader.baudrate = baud;
+      await loader.changeBaud();
+    }
     const chip = loader.chip.CHIP_NAME;
     const flash = measuredFlash(chip, await loader.readFlashId(), loader.chip.getFlashCap ? await loader.chip.getFlashCap(loader) : null);
-    const psram = await measuredPsram(loader, chip), picked = Object.assign({chip, flash, psram}, choose(chip, flash, psram));
+    const psram = await measuredPsram(loader, chip), picked = Object.assign({chip, flash, psram, baud}, choose(chip, flash, psram));
     if (!picked.build) return picked;
     flasher.busy('downloading');
     let fileArray = await downloadParts(flasher, picked.build.parts);
@@ -1594,20 +1655,10 @@ async function romFlash(flasher, choose) {
     }
     picked.settings = settingsFate(fileArray, !!flasher.erase, picked.build.nvs);
     if (!(await ownerConfirmed(flasher, picked))) return Object.assign(picked, {build: null, declined: true});
-    flasher.busy('writing');   // from here the board is erased and written
-    const progress = writeProgress(fileArray.map(file => file.data.length), flasher.say, flasher.now);
-    const show = () => { const {percent, text} = progress.view(); flasher.progress(percent, text); };
-    const stopTicking = flasher.every(show, 1000);
-    show();
-    let confirmedBlocks = 0;
-    try {
-      await loader.writeFlash({fileArray, flashMode: 'keep', flashFreq: 'keep', flashSize: 'keep', eraseAll: !!flasher.erase && !picked.update, compress: true,
-        reportProgress: (index, written, total) => { confirmedBlocks++; progress.event(index, written, total); show(); }});
-    } catch (error) { throw Object.assign(error, {boardTouched: true, noBlockConfirmed: confirmedBlocks === 0});
-    } finally { stopTicking(); }
-    if (flasher.run) delete flasher.run.parts;
-    try { await Promise.race([loader.after('hard_reset'), flasher.wait(RESET_WAIT_MS)]); } catch (error) { flasher.log('the reset after the write failed: ' + ((error && error.message) || error)); }
+    await writeImage(flasher, loader, fileArray, picked, note);
     return picked;
+  } catch (error) {
+    throw raised ? Object.assign(error, {afterBaudChange: true}) : error;
   } finally {
     try { await Promise.race([transport.disconnect(), flasher.wait(RESET_WAIT_MS)]); } catch (closed) { /* already closed */ }
   }

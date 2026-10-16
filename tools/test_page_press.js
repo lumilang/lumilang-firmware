@@ -16,7 +16,7 @@ const asked = page => text(page.$('banner').innerHTML);
 const asking = page => /Use this board/.test(asked(page));
 
 async function connectedForBoard(settings, rom, builds) {
-  const page = await loadSettled({probe: {mode: 'silent'}, builds, rom: manual(rom)});
+  const page = await loadSettled({probe: {mode: 'silent'}, builds, rom: manual(rom), seedStore: {'LumiLang:flash-baud:1a86:7523': 115200}});
   page.$('boardList').querySelectorAll('[data-pick]').find(button => button.dataset.pick === BOARD).click();
   await page.install(settings ? 'new' : 'panel', {chip: rom.chip});
   return page;

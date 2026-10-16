@@ -19,12 +19,12 @@ const asked = page => text(page.$('banner').innerHTML);
 const asking = page => /Use this board/.test(asked(page));   // the fake DOM keeps a removed button, so the card's text is what says it is open
 
 async function connectedForProbe(rom, extra = {}) {
-  const page = await detectPage(Object.assign({probe: {mode: 'boot-report'}, builds: FIRST, rom: manual(rom)}, extra));
+  const page = await detectPage(Object.assign({probe: {mode: 'boot-report'}, builds: FIRST, rom: manual(rom), seedStore: {'LumiLang:flash-baud:1a86:7523': 115200}}, extra));
   await page.install('probe', {chip: rom.chip});
   return page;
 }
 async function connectedForBoard(settings, rom, builds) {
-  const page = await loadSettled({probe: {mode: 'silent'}, builds, rom: manual(rom)});
+  const page = await loadSettled({probe: {mode: 'silent'}, builds, rom: manual(rom), seedStore: {'LumiLang:flash-baud:1a86:7523': 115200}});
   page.$('boardList').querySelectorAll('[data-pick]').find(button => button.dataset.pick === 'esp32-4848s040c').click();
   await page.install(settings ? 'new' : 'panel', {chip: rom.chip});
   return page;
@@ -94,8 +94,8 @@ module.exports = async function gateScenarios({check, scenario, PARTS}) {
     const flow = fs.readFileSync(path.join(__dirname, 'fpflow.js'), 'utf8'), site = fs.readFileSync(path.join(__dirname, 'mksite.py'), 'utf8');
     const inFlow = flow.match(call) || [], inSite = site.match(call) || [];
     check(inFlow.length === 1 && inFlow[0] === '.writeFlash(' && inSite.length === 0, 'one call site in all: ' + inFlow + ' / ' + inSite);
-    const body = flow.slice(flow.indexOf('async function romFlash('));
-    check(body.indexOf('ownerConfirmed(flasher, picked)') > 0 && body.indexOf('ownerConfirmed(flasher, picked)') < body.indexOf('.writeFlash('),
+    const body = flow.slice(flow.indexOf('async function romSession(')), writers = flow.match(new RegExp('writeImage\\(', 'g')) || [];
+    check(body.indexOf('ownerConfirmed(flasher, picked)') > 0 && body.indexOf('ownerConfirmed(flasher, picked)') < body.indexOf('await writeImage(') && writers.length === 2,
           'and it comes after the question');
     check(flow.match(/romFlash\(/g).length === 3 && /new flasher\.esptool\.ESPLoader/.test(flow) && flow.match(/new flasher\.esptool\.ESPLoader/g).length === 1,
           'every flash goes through romFlash, which opens the one loader');

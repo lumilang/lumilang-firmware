@@ -187,6 +187,7 @@
   "flash.stopped": "Writing stopped at {percent} %. {detail}. {next}",
   "flash.firstblock": "The write failed before the first block was confirmed. {detail}. Hold BOOT, press RESET, release BOOT, then press {again}. The firmware files are already downloaded.",
   "flash.lost": "The cable or USB connection was lost. Check the cable, plug the board in again while you hold BOOT, then press {again}.",
+  "flash.slower": "Fast connection failed, using a slower one ({baud} baud)",
   "flash.left": " · {time} left",
   "flash.decimal": ".",
   "flash.confirm": "I found a board in flash mode: {chip}, {flash}. Do you want to use it? Installing replaces what is on it.",
