@@ -529,7 +529,7 @@ function makeFingerprint(env) {
   // The service did not answer: said, counted, and the other ways stay open; nothing is invented.
   function loopDown(why) {
     loop.failures++; running(false);
-    $('fpBox').innerHTML = '<div id="fpLoopDown" class="notice warn"><strong>' + tx('loop.down', {why: why || (F.busyUntil > now() ? 'busy' : 'no answer'),
+    $('fpBox').innerHTML = '<div id="fpLoopDown" class="notice warn"><strong>' + tx('loop.down', {why: why || t(F.busyUntil > now() ? 'page.busy' : 'page.noanswer'),
       n: loop.failures}) + '</strong><p><button class="btn" id="fpAgain">' + tx('loop.again') + '</button></p></div>' + more();
     wireMore();
     $('fpAgain').onclick = () => (F.session ? nextCandidate() : flush().then(sessionOrSaid));
@@ -1832,7 +1832,7 @@ function boardFirst(flasher, chip, flash, psram, combinedFor) {
   const own = boardBuild(flasher.board.classes || flasher.board.builds, chip, flash.mb, psram, (flasher.board.builds || [])[0]);
   if (!own) return {build: null};
   const combined = combinedFor(panelDirectory(own));
-  if (!combined && (!own.nvs || own.nvs.refused)) return {build: null, why: (own.nvs && own.nvs.refused) || NO_NVS_WHY};
+  if (!combined && (!own.nvs || own.nvs.refused)) return {build: null, why: (own.nvs && own.nvs.refused) || flasher.say('flash.nonvs')};
   return {combined};
 }
 async function firstFlash(flasher) {
@@ -1864,7 +1864,6 @@ function boardBuild(classes, chip, mb, psram, stated) {
 }
 // The owner named this board: its chip was read and its flash holds the image class the board file states (the question is skipped, WEB-39).
 const classMatches = (flash, stated) => ({matched: !!(flash.mb && stated && stated.flashMb && flash.mb >= stated.flashMb), needMb: stated && stated.flashMb});
-const NO_NVS_WHY = 'This build is published as one merged image, with no partition table to place NVS by.';
 async function boardFlash(flasher) {
   return romFlash(flasher, (chip, flash, psram) => {
     if (flasher.want && chip !== flasher.want) return {build: null, wrong: true};
@@ -1873,7 +1872,7 @@ async function boardFlash(flasher) {
     if (!build) return {build};
     const named = flasher.want ? classMatches(flash, (flasher.builds || [])[0]) : {};
     if (!flasher.nvs) return {build, update: true, ...named};
-    if (!build.nvs || build.nvs.refused) return {build: null, why: (build.nvs && build.nvs.refused) || NO_NVS_WHY};
+    if (!build.nvs || build.nvs.refused) return {build: null, why: (build.nvs && build.nvs.refused) || flasher.say('flash.nonvs')};
     return {build, extra: [{data: flasher.nvs(build), address: build.nvs.offset}], ...named};
   });
 }

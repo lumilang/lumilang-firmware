@@ -428,9 +428,9 @@ def('the page lists the service\'s boards: verified first, experimental flagged,
   const list = loaded.$('boardList').innerHTML;
   check(list.indexOf('Verified') < list.indexOf('Experimental') && /class="badge">Experimental</.test(list), 'verified first, then the experimental ones, flagged');
   const imaged = loaded.win.INSTALL.installable, no = cards.filter(card => card.status === 'unsupported' || !imaged.includes(card.id));
-  check(loaded.$('unsupportedCount').textContent === 'Show unsupported boards (' + no.length + ')', 'the unsupported are counted: ' + loaded.$('unsupportedCount').textContent);
+  check(loaded.$('unsupportedCount').textContent === 'Show unsupported boards', 'the unsupported disclosure counts nothing: ' + loaded.$('unsupportedCount').textContent);
   check(no.every(card => loaded.$('unsupportedList').innerHTML.includes(card.id)), 'each of them, the service\'s and the ones this page has no image for');
-  check(/^\d+ verified, \d+ experimental, \d+ this software cannot drive yet$/.test(loaded.$('boardCount').textContent), loaded.$('boardCount').textContent);
+  check(!['boardCount', ' verified, '].some(word => generatePage(undefined, 'install.html').includes(word)), 'no count of boards on the page');
   check(loaded.$('serviceNote').hidden === true, 'and the service is not complained about');
   loaded.$('boardFilter').value = 'esp32-s3 320';
   loaded.$('boardFilter').fire('input');
@@ -496,7 +496,6 @@ def('the service down: the page says so, counts it, offers the builtin boards on
         /1 failed request /.test(loaded.$('serviceNote').innerHTML), 'said and counted: ' + loaded.$('serviceNote').innerHTML);
   const builtin = loaded.win.INSTALL.boards.map(board => board.id);
   check(picks(loaded).sort().join() === builtin.sort().join() && builtin.length > 0, 'only the builtin boards: ' + picks(loaded));
-  check(/0 experimental, 0 this software cannot drive yet/.test(loaded.$('boardCount').textContent), loaded.$('boardCount').textContent);
   loaded.$('serviceRetry').click();
   await settle(loaded);
   check(/2 failed requests /.test(loaded.$('serviceNote').innerHTML), 'a second failure is counted, not hidden: ' + loaded.$('serviceNote').innerHTML);
