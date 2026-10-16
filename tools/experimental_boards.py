@@ -46,7 +46,8 @@ ROLES = {"spi": ("sck", "mosi", "cs", "dc", "rst", "backlight"),
 MUST_BE_PIN = {"spi": ("sck", "mosi", "dc"), "i80": ("wr", "dc"), "qspi": ("sck", "d0", "d1", "d2", "d3", "cs"),
                "rgb": ("de", "vsync", "hsync", "pclk"), "mipi_dsi": ()}
 SOURCE_KEY = {"d0": "io0", "d1": "io1", "d2": "io2", "d3": "io3"}   # the catalogue's names for QSPI data lines
-UNSTATED_OK = {"qspi": ("rst", "backlight"), "mipi_dsi": ("rst",)}   # an AMOLED has no backlight pin; a reset may sit behind an expander
+# An AMOLED has no backlight pin; a reset may sit behind an expander, or an SPI controller take its reset by command.
+UNSTATED_OK = {"spi": ("rst",), "qspi": ("rst", "backlight"), "mipi_dsi": ("rst",)}
 DRIVER_WHY = {("spi", "ILI9488"): "the panel opens an ILI9488 at 16 bits a pixel, which it does not take over SPI"}
 BUS_CHIPS = {"rgb": ("ESP32-S3", "ESP32-P4"), "mipi_dsi": ("ESP32-P4",)}   # the chips with that LCD peripheral
 RGB_ORDER = "R0-R4,G0-G5,B0-B4"
@@ -55,6 +56,14 @@ TIMING = ("pclk_hz", "hsync_pulse_width", "hsync_back_porch", "hsync_front_porch
           "vsync_front_porch")
 RGB_FLAGS = ("hsync_idle_low", "vsync_idle_low", "pclk_active_neg")
 SDIO_LINES = ("clk", "cmd", "d0", "d1", "d2", "d3", "reset")
+EXPANDER_CHIPS = ("CH422G", "TCA9554", "PCA9554", "XL9535", "PI4IOE5V6408")   # board_io's; the PCA9554 has the TCA9554's registers (HW-67)
+# The catalogue's display and touch roles on an expander, as io_expander names them; another such role has no setup-line field.
+EXPANDER_ROLES = {"backlight": "backlight", "lcd_rst": "lcd_reset", "touch_rst": "touch_reset", "lcd_init_cs": "lcd_init_cs",
+                  "lcd_init_sck": "lcd_init_sck", "lcd_init_mosi": "lcd_init_sda", "lcd_power": "lcd_power", "lcd_en": "lcd_power",
+                  "lcd_enable_power": "lcd_power", "lcd_vdd_en": "lcd_power", "disp_en": "lcd_power"}
+SCREEN_ROLE = re.compile(r"^(?:lcd|disp|bl_|backlight|touch)")
+EXPANDER_STANDS_FOR = {"backlight": "backlight", "rst": "lcd_reset"}   # a display pin role an expander line may carry instead
+REVISION_MAX_BOOTED = 2   # the ESP32-P4's: panel/sdkconfig.defaults.esp32p4 builds for rev 1, which a rev 3 chip does not boot
 HELD_SUPPLIES = ("display", "touch", "board")   # power enables a generated file holds from boot (HW-83)
 TOUCH_NAMES = ("FT5x06", "GT911", "CST816", "XPT2046", "CST328", "AXS15231B", "CHSC6x", "ST7123", "TT21100", "GT1151",
                "STMPE610")
@@ -202,15 +211,22 @@ def controller_problem(entry, drives):
         return "the source names no single display controller"
     if bus not in BUSES:
         return f"{bus or 'no'} bus: the setup line describes SPI, i80, QSPI, RGB and MIPI-DSI panels only"
-    why = driver_problem(bus, controller, drives)
+    why = driver_problem(bus, controller, drives) or chip_problem(entry, bus)
     if why:
         return why
+    if not int_pin(panel.get("width")) or not int_pin(panel.get("height")) or panel["width"] <= 0 or panel["height"] <= 0:
+        return "the source does not state the screen size"
+    return None
+
+
+def chip_problem(entry, bus):
+    """Why no panel image runs this entry's chip with this bus, or None."""
     if entry.get("mcu") not in CHIP_KEY:
         return f"chip {entry.get('mcu') or 'not stated'} has no panel image"
     if entry["mcu"] not in BUS_CHIPS.get(bus, (entry["mcu"],)):
         return f"the {entry['mcu']} has no {bus} LCD peripheral"
-    if not int_pin(panel.get("width")) or not int_pin(panel.get("height")) or panel["width"] <= 0 or panel["height"] <= 0:
-        return "the source does not state the screen size"
+    if entry["mcu"] == "ESP32-P4" and ((entry.get("module") or {}).get("chip_revision") or 0) > REVISION_MAX_BOOTED:
+        return "its ESP32-P4 is rev 3 silicon, and the P4 image is built for rev 1"
     return None
 
 
@@ -242,9 +258,13 @@ def window_of(panel):
     return offset if whole else None
 
 
-def display_pins(entry):
-    """(({role: gpio}, data lines or None), None) when the entry states every pin its bus needs, else (None, why)."""
-    bus, pins = entry["panel"]["bus"], entry.get("pins") or {}
+def display_pins(entry, expander=None):
+    """(({role: gpio}, data lines or None), None) when the entry states every pin its bus needs (a role an expander
+    carries is none as a GPIO), else (None, why)."""
+    bus, pins = entry["panel"]["bus"], dict(entry.get("pins") or {})
+    for role, carried in EXPANDER_STANDS_FOR.items():
+        if int_pin(pins.get(role)) is None and carried in (expander or {}).get("pins", {}):
+            pins[role] = -1
     shown, why = stated_pins(bus, pins)
     if why:
         return None, why
@@ -278,7 +298,7 @@ def rgb_data(entry, shown, data):
     return None, f"the source lacks 16 RGB data lines labelled {RGB_ORDER}"
 
 
-def scan_of(entry):
+def scan_of(entry, expander=None):
     """({timing, init, and init_spi or dsi}, None) when an RGB or DSI entry states what its panel scans by; ({}, None)
     for another bus; else (None, why)."""
     bus, timing = entry["panel"]["bus"], entry.get("timing") or {}
@@ -288,7 +308,7 @@ def scan_of(entry):
     missing = next((key for key in TIMING if type(timing.get(key)) is not int or timing[key] < least.get(key, 0)), None)
     if missing:
         return None, f"the source states no {missing}"
-    extra, why = (dsi_link if bus == "mipi_dsi" else rgb_scan)(entry, timing)
+    extra, why = dsi_link(entry, timing) if bus == "mipi_dsi" else rgb_scan(entry, timing, expander)
     return (None, why) if why else ({"timing": timing, "init": entry["panel"].get("init")} | extra, None)
 
 
@@ -299,8 +319,9 @@ def dsi_link(entry, timing):
         None, "the source states no DSI lanes, lane rate or PHY LDO")
 
 
-def rgb_scan(entry, timing):
-    """An RGB panel's sync levels and, for a controller that needs one, its 3-wire init bus."""
+def rgb_scan(entry, timing, expander=None):
+    """An RGB panel's sync levels and, for a controller that needs one, its 3-wire init bus: native GPIOs, or all three
+    lines on the expander."""
     unstated = next((flag for flag in RGB_FLAGS if not isinstance(timing.get(flag), bool)), None)
     if unstated:
         return None, f"the source states no {unstated}"
@@ -313,16 +334,65 @@ def rgb_scan(entry, timing):
     init = [spi.get(role) for role in ("cs", "sck", "mosi")] if isinstance(spi, dict) else []
     if len(init) == 3 and all(whole_pin(pin) is not None for pin in init):
         return {"init_spi": init}, None
+    if {"lcd_init_cs", "lcd_init_sck", "lcd_init_sda"} <= set((expander or {}).get("pins", {})):
+        return {"init_spi": None}, None
     return None, f"the {controller} scans only after its 3-wire init, and the source states no init bus on GPIOs"
 
 
-def expander_problem(entry):
-    """Why an RGB or DSI display line behind an IO expander leaves the entry out (a generated file drives none), or None."""
-    for expander in entry.get("expanders") or [] if entry["panel"]["bus"] in BUS_CHIPS else []:
-        role = next((role for role in expander.get("roles") or {} if role == "backlight" or str(role).startswith("lcd")), None)
-        if role:
-            return f"the {role} is on a {expander.get('chip') or 'unnamed'} expander, which a generated file does not drive"
+def expander_of(entry):
+    """(io_expander record, None) when an RGB or DSI entry's display or touch lines sit on one expander the panel drives,
+    (None, None) when none do, else (None, why)."""
+    held = screen_expanders(entry)
+    if not held:
+        return None, None
+    expander, roles = held[0]
+    chip, address = str(expander.get("chip") or "unnamed"), expander.get("addr")
+    why = expander_refusal(held, chip, address)
+    pair, why = (None, why) if why else expander_pair(entry, expander, chip)
+    pins, low, why = (None, None, why) if why else expander_pins(roles, chip)
+    return (None, why) if why else ({"chip": chip, "address": address if chip != "CH422G" else None, "sda": pair[0],
+                                     "scl": pair[1], "pins": pins, "low": low}, None)
+
+
+def screen_expanders(entry):
+    """[(expander, {role: its line})] of each expander holding an RGB or DSI entry's display or touch lines."""
+    if entry["panel"]["bus"] not in BUS_CHIPS:
+        return []
+    held = [(expander, {role: value for role, value in (expander.get("roles") or {}).items() if SCREEN_ROLE.match(str(role))})
+            for expander in entry.get("expanders") or []]
+    return [(expander, roles) for expander, roles in held if roles]
+
+
+def expander_refusal(held, chip, address):
+    """Why the first expander holding screen lines cannot be the file's io_expander, or None."""
+    roles = held[0][1]
+    unmapped = sorted(role for role in roles if role not in EXPANDER_ROLES)
+    if len(held) > 1 or chip not in EXPANDER_CHIPS or unmapped:
+        return f"the {(unmapped or sorted(roles))[0]} is on a {chip} expander, which a generated file does not drive"
+    if chip != "CH422G" and not (isinstance(address, str) and re.fullmatch(r"0x[0-9a-f]{2}", address)):
+        return f"the {chip} expander's address is not stated"
     return None
+
+
+def expander_pair(entry, expander, chip):
+    """((sda, scl), None) of the one I2C bus the expander names (any, when it names none and there is one), else (None, why)."""
+    named = expander.get("bus")
+    buses = [bus for bus in entry.get("i2c") or [] if not named or named in [bus.get("name"), *(bus.get("also_named") or [])]]
+    if len(buses) != 1 or whole_pin(buses[0].get("sda")) is None or whole_pin(buses[0].get("scl")) is None:
+        return None, f"the {chip} expander's I2C pins are not stated"
+    return (buses[0]["sda"], buses[0]["scl"]), None
+
+
+def expander_pins(roles, chip):
+    """({io_expander role: pin}, [roles active low], None), else (None, None, why) for a role without one pin."""
+    pins, low = {}, []
+    for role, value in sorted(roles.items()):
+        name, pin = EXPANDER_ROLES[role], value.get("pin") if isinstance(value, dict) else None
+        if whole_pin(pin) is None or name in pins:
+            return None, None, f"the {role} on the {chip} expander has no single pin"
+        pins[name] = pin
+        low += [name] if name in ("backlight", "lcd_power") and (value.get("active") or value.get("init_level")) == "low" else []
+    return pins, low, None
 
 
 def supplies_of(entry):
@@ -392,18 +462,20 @@ def entry_problem(entry, drives):
 def candidate(entry, table, drives, taken):
     """(record, None) for an entry that makes a whole experimental board, else (None, why not)."""
     why = entry_problem(entry, drives)
-    pins, why = (None, why) if why else display_pins(entry)
+    expander, expander_why = (None, None) if why else expander_of(entry)
+    pins, why = (None, why) if why else display_pins(entry, expander)
+    why = expander_why if why and expander_why else why   # a pin missing because its expander is not driven says so
     if not why and entry.get("conflict") and {"pins." + role for role in ROLES[entry["panel"]["bus"]]} & set(entry.get("conflict_on") or []):
         why = "the sources disagree on a display pin"
     if why:
         return None, why
-    scan, why = scan_of(entry)
-    why = why or expander_problem(entry)
+    scan, why = scan_of(entry, expander)
+    why = why or expander_why
     if why:
         return None, why
     shown, data = pins
     touch, touch_note = touch_of(entry, shown)
-    extra = {"scan": scan, "coprocessor": coprocessor_of(entry), "supplies": supplies_of(entry)}
+    extra = {"scan": scan, "coprocessor": coprocessor_of(entry), "supplies": supplies_of(entry), "expander": expander}
     why = pins_problem(entry, pins_in_use(shown, data, touch), extra, table)
     return (None, why) if why else (build_record(entry, shown, data, touch, touch_note, taken) | extra, None)
 
@@ -412,6 +484,8 @@ def pins_problem(entry, used, extra, table):
     """Why the display, touch, coprocessor, supply and init pins cannot all be this chip's, or None; init lines may be data lines."""
     used = used + [("coprocessor " + line, pin) for line, pin in (extra["coprocessor"] or {"pins": {}})["pins"].items()]
     used += [("power enable", gpio) for gpio, _ in extra["supplies"]]
+    expander, taken = extra["expander"], {pin for _, pin in used}
+    used += [(f"expander {line}", expander[line]) for line in ("sda", "scl") if expander and expander[line] not in taken]
     init = [("init " + role, pin) for role, pin in zip(("cs", "sck", "mosi"), extra["scan"].get("init_spi") or [])]
     chip, psram = CHIP_KEY[entry["mcu"]], takes_psram_pins(entry)
     return pin_use_problem(used, chip, table, psram) or pin_use_problem(init, chip, table, psram)
@@ -467,7 +541,8 @@ def signature(record):
     scan = record.get("scan") or {}
     return json.dumps([record["chip"], record["bus"], record["controller"].upper(), record["width"], record["height"],
                        sorted(record["pins"].items()), record["data"], sorted((record["touch"] or {}).items()),
-                       sorted((scan.get("timing") or {}).items()), sorted((scan.get("dsi") or {}).items())], sort_keys=True)
+                       sorted((scan.get("timing") or {}).items()), sorted((scan.get("dsi") or {}).items()),
+                       record.get("expander")], sort_keys=True)
 
 
 def name_key(record):
@@ -650,6 +725,19 @@ def supply_lines(record):
         if record["supplies"] else []
 
 
+def expander_lines(record):
+    """The io_expander (HW-67) on the touch pair, else on a `buses:` entry of its own (HW-48)."""
+    expander, touch = record["expander"], record["touch"] or {}
+    if not expander:
+        return []
+    on_touch = (touch.get("sda"), touch.get("scl")) == (expander["sda"], expander["scl"])
+    lines = [] if on_touch else ["", "buses:   # @req HW-48", f"  expander: {{sda: {expander['sda']}, scl: {expander['scl']}}}"]
+    lines += ["", "io_expander:   # @req HW-67", f"  chip: {expander['chip']}", f"  bus: {'touch' if on_touch else 'expander'}"]
+    lines += [f'  addr: "{expander["address"]}"'] if expander["address"] else []
+    lines += [f"  {role}: {pin}" for role, pin in expander["pins"].items()]
+    return lines + ([f"  active_low: [{', '.join(expander['low'])}]"] if expander["low"] else [])
+
+
 def coprocessor_lines(record):
     coprocessor = record["coprocessor"]
     if not coprocessor:
@@ -681,7 +769,7 @@ def render(record):
     image = image_class_of(record)
     mcu += [f"  image_class: {image}"] if image else []
     return "\n".join(lines + ["", "mcu:", f"  chip: {record['chip']}"] + mcu + ["  unverified: true"] + supply_lines(record)
-                     + coprocessor_lines(record) + [""])
+                     + expander_lines(record) + coprocessor_lines(record) + [""])
 
 
 def catalogue(root=ROOT):

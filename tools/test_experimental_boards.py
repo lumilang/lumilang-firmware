@@ -164,6 +164,37 @@ def test_a_dsi_board_is_generated_with_its_link_and_coprocessor():
     check("no PHY LDO or no DSI peripheral says why", "PHY LDO" in why.get("no_ldo", "") and "mipi_dsi" in why.get("s3", ""), why)
 
 
+def test_an_expander_the_panel_drives_is_written_and_another_says_why():
+    """HW-74, HW-67: display and touch lines on a CH422G travel as the line's exp= fields; an SPI reset may go unstated."""
+    touch = {"controller": "GT911", "bus": "i2c", "sda": 47, "scl": 48}
+    held = {"backlight": {"pin": 2, "active": "high"}, "lcd_rst": {"pin": 3}, "touch_rst": {"pin": 1}}
+    bus = [{"name": "touch_bus", "sda": 47, "scl": 48}]
+    no_backlight = {key: pin for key, pin in RGB_PINS.items() if key != "backlight"}
+    offered, why = planned([
+        rgb("ch422g", pins=no_backlight, touch=touch, i2c=bus, expanders=[{"chip": "CH422G", "bus": "touch_bus", "roles": held}]),
+        rgb("ch32", pins=no_backlight, touch=touch, i2c=bus, expanders=[{"chip": "CH32V003", "bus": "touch_bus", "roles": held}]),
+        rgb("unaddressed", pins=no_backlight, touch=touch, i2c=bus, expanders=[{"chip": "TCA9554", "bus": "touch_bus", "roles": held}]),
+        entry("spi_no_reset", "https://example.org/r", pins={"sck": 12, "mosi": 11, "miso": 13, "cs": 10, "dc": 9, "backlight": 7})])
+    check("the CH422G board and the SPI board without a reset are generated", sorted(offered) == ["ch422g", "spi_no_reset"], (list(offered), why))
+    line = line_of(offered["ch422g"])
+    check("the expander's chip, bus and roles reach the line", " exp=CH422G " in line and " expbus=47,48 " in line
+          and " expio=2,3,-1,1,-1,-1,-1 " in line and " sig=40,41,39,42,-1," in line, line)
+    check("the unstated SPI reset is none", " sig=12,11,13,10,9,-1,7 " in line_of(offered["spi_no_reset"]), line_of(offered["spi_no_reset"]))
+    check("an expander the panel has no driver for, or no address, says why", "CH32V003" in why.get("ch32", "")
+          and "address" in why.get("unaddressed", ""), why)
+
+
+def test_a_revision_three_chip_is_left_out():
+    """HW-74: the P4 image is built for rev 1 silicon, which a rev 3 chip does not boot."""
+    link = {"data_lanes": 2, "lane_bitrate_mbps": 750, "phy_ldo": {"channel": 3, "mv": 2500}}
+    timing = {key: RGB_TIMING[key] for key in generator.TIMING}
+    dsi = {"width": 800, "height": 1280, "bus": "mipi_dsi", "controller": "JD9365"}
+    common = {"mcu": "ESP32-P4", "panel": dsi, "pins": {"rst": 27, "backlight": 23}, "timing": timing, "mipi_dsi": link}
+    offered, why = planned([entry("rev1", "https://example.org/a", **common),
+                            entry("rev3", "https://example.org/b", **common, module={"chip_revision": 3})])
+    check("rev 1 is generated, rev 3 says why", list(offered) == ["rev1"] and "rev 3" in why.get("rev3", ""), (list(offered), why))
+
+
 def test_ili9488_on_spi_stays_refused_and_says_why():
     """HW-74: the panel opens an ILI9488 at 16 bits a pixel, which it does not take over SPI; on i80 it is driven."""
     parallel = {"sck": 0, "wr": 12, "rd": 11, "dc": 9, "cs": 10, "rst": 8, "backlight": 7, "data": [1, 2, 3, 4, 5, 6, 13, 14]}
@@ -309,6 +340,7 @@ def main():
     for test in (test_one_physical_board_is_one_file_from_the_best_source, test_only_a_whole_consistent_pin_map_is_generated,
                test_a_qspi_board_with_a_driver_is_generated, test_an_rgb_board_is_generated_only_with_its_timing,
                test_a_dsi_board_is_generated_with_its_link_and_coprocessor, test_ili9488_on_spi_stays_refused_and_says_why,
+               test_an_expander_the_panel_drives_is_written_and_another_says_why, test_a_revision_three_chip_is_left_out,
                test_gpio_16_17_stay_free_unless_the_module_uses_them,
                test_the_flash_a_source_states_is_written_with_that_source, test_two_long_ids_cut_to_one_word_stay_two_boards,
                test_windowed_glass_is_generated_only_with_its_offset,
