@@ -3,6 +3,7 @@
 # @req PLG-5
 # @req PLG-104
 # @req PLG-105
+# @req PLG-79
 """
 What the store publishes about an image, checked against the image.
 
@@ -395,6 +396,58 @@ def test_a_psram_set_names_the_image_its_target_builds():
                   entry.get("set_id") == plain and "apps" not in entry, str(entry.get("apps")))
 
 
+def test_apps_json_is_bounded_and_matches_the_module_bytes():
+    """PLG-79: apps.json lists the python app with the bytes and sha256 of its file, the page points to the plugin-manager
+    with no button, and verify() refuses each way the entry or the file can lie - a dropped check fails here."""
+    import hashlib
+    with tempfile.TemporaryDirectory() as scratch:
+        out = Path(scratch)
+        catalogue = mkstore.build(out)
+        hidden = out / mkstore.SLUG
+        listing = json.loads((hidden / "apps.json").read_text())
+        entry = next((app for app in listing["apps"] if app["id"] == "flappy"), {})
+        module = plugc.python_app_bytes("flappy")
+        check("apps.json lists flappy with its bytes and sha256",
+              entry.get("bytes") == len(module) and entry.get("sha256") == hashlib.sha256(module).hexdigest(), str(entry))
+        check("the per-app file is the module", (hidden / "apps.json").parent.joinpath(entry.get("url", "x")).read_bytes() == module)
+        check("as a python row that names what it requires", entry.get("kind") == "python" and entry.get("requires"), str(entry))
+        check("with targets", "esp32s3" in entry.get("targets", []), str(entry.get("targets")))
+        page = (hidden / "index.html").read_text()
+        check("the page sends the user to the panel", "Install from the panel's plugin-manager" in page)
+        card = mkstore.plugin_card(next(row for row in catalogue["plugins"] if row["id"] == "flappy"))
+        check("and its card has no install button", "<button" not in card and "<input" not in card, card)
+        mkstore.verify(out)
+
+        apps_path = hidden / "apps.json"
+        good = apps_path.read_text()
+        module_path = hidden / entry["url"]
+        good_module = module_path.read_bytes()
+
+        def refused(name, words):
+            try:
+                mkstore.verify(out)
+                check(name, False, "verify() passed")
+            except mkstore.Broken as broken:
+                check(name, words in str(broken), str(broken))
+            apps_path.write_text(good)
+            module_path.write_bytes(good_module)
+
+        apps_path.write_text(json.dumps({"apps": [dict(entry)] * (mkstore.APPS_MAX_ENTRIES + 1)}))
+        refused("more entries than a panel shows is refused", "lists")
+        apps_path.write_text(json.dumps({"apps": [dict(entry, title="x" * mkstore.APPS_MAX_BYTES)]}))
+        refused("a file over the panel's bytes is refused", "bytes and a panel")
+        module_path.write_bytes(good_module + b" ")
+        refused("a module of other length is refused", "says")
+        module_path.write_bytes(good_module[:-1] + bytes([good_module[-1] ^ 1]))
+        refused("a module of the same length and another hash is refused", "sha256")
+        apps_path.write_text(json.dumps({"apps": [{key: value for key, value in entry.items() if key != "sha256"}]}))
+        refused("an entry without a sha256 is refused", "sha256")
+        apps_path.write_text(json.dumps({"apps": [dict(entry, url="../../x")]}))
+        refused("a url leaving the store is refused", "inside the store")
+        apps_path.unlink()
+        refused("a store without apps.json is refused", "not written")
+
+
 def main():
     for fn in (test_the_channel_names_what_the_image_says,
                test_a_dev_board_gets_the_dev_image,
@@ -406,7 +459,8 @@ def main():
                test_a_shipped_set_without_lumilang_remote_is_refused,
                test_a_hardware_grant_is_compiled_and_shown,
                test_a_python_app_is_listed_as_pushed_and_experimental,
-               test_a_psram_set_names_the_image_its_target_builds):
+               test_a_psram_set_names_the_image_its_target_builds,
+               test_apps_json_is_bounded_and_matches_the_module_bytes):
         print(f"{fn.__name__}:")
         fn()
     print()
