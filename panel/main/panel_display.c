@@ -701,7 +701,8 @@ static const lv_area_t *strips_area(const lv_area_t *area, lv_area_t *strips)
     if (!s_strip_starts) {
         return area;
     }
-    bool squeezing = panel_rotation_squeeze_columns() != 0, tall = panel_rotation_squeezes_height();
+    const pixel_fix_frame_t *frame = panel_rotation_frame();
+    bool squeezing = frame->columns_drawn != 0, tall = squeezing && frame->degrees % 180;
     int first = tall ? area->y1 : area->x1, last = tall ? area->y2 : area->x2;
     board_io_dsi_copy_source(first, squeezing ? last - first + 1 : 0);
     if (!squeezing) {
@@ -715,11 +716,12 @@ static const lv_area_t *strips_area(const lv_area_t *area, lv_area_t *strips)
 }
 #endif
 
-/* @req HW-95. A stretched area to the glass, one draw call area run of lines. */
+/* @req HW-95. A stretched area to the glass, one draw call per run of lines. */
 static void flush_stretched(lv_display_t *display, const lv_area_t *area, uint8_t *px)
 {
-    stretched_pixels_t stretched = {.start = px, .stride = panel_rotation_stretch_stride(area)};
-    s_chunks_left = s_flush_async ? panel_rotation_stretch_calls(area) : 0;
+    const pixel_fix_frame_t *frame = panel_rotation_frame();
+    stretched_pixels_t stretched = {.start = px, .stride = pixel_fix_lines_are_columns(frame) ? lv_area_get_width(area) : 0};
+    s_chunks_left = s_flush_async ? panel_rotation_flush_rows(area, NULL, NULL, NULL) : 0;
     panel_rotation_flush_rows(area, px, draw_rows, &stretched);
 #if SOC_MIPI_DSI_SUPPORTED
     board_io_dsi_copy_block(0, 0);   /* the hook read it inside each draw_bitmap */
@@ -736,7 +738,7 @@ static void flush(lv_display_t *d, const lv_area_t *a, uint8_t *px)
     lv_area_t strips;
     a = strips_area(a, &strips);
 #endif
-    if (panel_rotation_stretch_rows()) {   /* @req HW-95 */
+    if (panel_rotation_frame()->rows_drawn) {   /* @req HW-95 */
         flush_stretched(d, a, px);
         return;
     }
@@ -1121,7 +1123,7 @@ static void touch_read(lv_indev_t *indev, lv_indev_data_t *data)
     s_drag_on  &= down;
 
     int point_x = (int) x, point_y = (int) y;
-    panel_rotation_touch_point(&point_x, &point_y);   /* @req HW-95: LVGL's lines are not the glass's */
+    pixel_fix_touch(panel_rotation_frame(), &point_x, &point_y);   /* @req HW-95: LVGL's lines are not the glass's */
     x = point_x;
     y = point_y;
     lumilang_touch_sample(x, y, down, lv_tick_get());   /* @req UI-113 */
@@ -1873,12 +1875,14 @@ static esp_err_t store_rotation(int degrees, const char *rotate_by)
 /* @req HW-95. Widened to whole strips, so every strip is copied whole and lands where it always does. */
 static void strip_area(lv_event_t *event)
 {
-    if (!panel_rotation_squeeze_columns()) {
+    const pixel_fix_frame_t *frame = panel_rotation_frame();
+    if (!frame->columns_drawn) {
         return;
     }
     lv_area_t *area = lv_event_get_param(event);
-    int32_t *first = panel_rotation_squeezes_height() ? &area->y1 : &area->x1;
-    int32_t *last = panel_rotation_squeezes_height() ? &area->y2 : &area->x2;
+    bool tall = frame->degrees % 180;
+    int32_t *first = tall ? &area->y1 : &area->x1;
+    int32_t *last = tall ? &area->y2 : &area->x2;
     *first = *first / PIXEL_STRIP_COLUMNS * PIXEL_STRIP_COLUMNS;
     *last = (*last / PIXEL_STRIP_COLUMNS + 1) * PIXEL_STRIP_COLUMNS - 1;
     *last = *last >= s_squeezed_lines ? s_squeezed_lines - 1 : *last;
@@ -1928,16 +1932,10 @@ static void resolve_pixel_fix(const panel_config_t *config, int *stretched, int 
     }
 #endif
     *stretched = s_pixel_mode == PIXEL_FIX_STRETCH ? row_stretch_logical_rows(config->height, config->pixel_aspect) : 0;
-    if (s_pixel_why && s_pixel_mode == PIXEL_FIX_OFF) {
-        ESP_LOGW(TAG, "pxa %d is not corrected, pixels stay as drawn (%s)", config->pixel_aspect, s_pixel_why);
-#if SOC_MIPI_DSI_SUPPORTED
-    } else if (*squeezed) {
-        ESP_LOGI(TAG, "pxa %d: LVGL draws %d lines along the columns, the PPA squeezes them onto %d in strips of %d",
-                 config->pixel_aspect, *squeezed, config->width, PIXEL_STRIP_COLUMNS);
-#endif
-    } else if (*stretched) {
-        ESP_LOGI(TAG, "pxa %d: LVGL draws %d lines along the rows, the flush writes %d", config->pixel_aspect, *stretched,
-                 config->height);
+    if (s_pixel_why || s_pixel_mode != PIXEL_FIX_OFF) {
+        ESP_LOGI(TAG, "pxa %d: pxby %s%s%s, LVGL draws %d rows by %d columns", config->pixel_aspect,
+                 pixel_fix_name(s_pixel_mode), s_pixel_why ? ", not as asked: " : "", s_pixel_why ? s_pixel_why : "",
+                 *stretched ? *stretched : config->height, *squeezed ? *squeezed : config->width);
     }
 }
 

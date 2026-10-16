@@ -413,12 +413,18 @@ static bool one_of(bool first, const char *v, const char *a, const char *b, cons
     return first ? !strcmp(v, a) || !strcmp(v, b) : !strcmp(v, c) || !strcmp(v, d);
 }
 
+/* Keeps `value` as the text of its field when it passed its check and fits. */
+static int text_kept(const setup_field_t *field, bool valid, const char *value, void *at)
+{
+    return valid && strlcpy(at, value, field->n) < field->n;
+}
+
 /* @req HW-70. rot, rotm, rotby and madctl: only the values panel_rotation.c takes. */
 static int rotation_set(const setup_field_t *field, const char *value, void *at)
 {
     if (field->kind == F_PATH) {
-        return (!strcmp(value, "auto") || !strcmp(value, "controller") || !strcmp(value, "cpu") || !strcmp(value, "ppa")) &&
-               strlcpy(at, value, field->n) < field->n;
+        return text_kept(field, !strcmp(value, "auto") || !strcmp(value, "controller") || !strcmp(value, "cpu") || !strcmp(value, "ppa"),
+                         value, at);
     }
     int *number = at;
     return int_of(value, number) &&
@@ -452,13 +458,13 @@ static int parsed_set(const setup_field_t *field, char *value, void *at)
     case F_ASPECT:
         return int_of(value, at) && panel_aspect_plausible(*(int *) at);
     case F_PIXEL_BY:   /* @req HW-95 */
-        return pixel_fix_word_valid(value) && strlcpy(at, value, field->n) < field->n;
+        return text_kept(field, pixel_fix_word_valid(value), value, at);
     case F_RGB:
         return rgb_of(value, at);
     case F_POWER:
-        return board_io_power_parse(value, pins, levels) >= 0 && strlcpy(at, value, field->n) < field->n;
+        return text_kept(field, board_io_power_parse(value, pins, levels) >= 0, value, at);
     case F_HOLDS:   /* @req HW-67 */
-        return board_io_expander_holds_parse(value, holds) >= 0 && strlcpy(at, value, field->n) < field->n;
+        return text_kept(field, board_io_expander_holds_parse(value, holds) >= 0, value, at);
     default:
         return rotation_set(field, value, at);
     }
@@ -1331,7 +1337,7 @@ static void cmd_help(char *args)
     emit("{\"t\":\"help\",\"cmd\":\"setup rot=0|90|180|270 rotm=... rotby=auto|controller|cpu|ppa "
          "madctl=-1..255  the rotation shown and mounted, who turns it, a raw MADCTL at boot\"}");   /* @req HW-70 */
     emit("{\"t\":\"help\",\"cmd\":\"setup pxa=750..1333 pxby=auto|off|stretch|ppa  the pixel's width over its height "
-         "times 1000, and who corrects a tall pixel: stretch writes some rows twice, ppa squeezes columns on a P4\"}");   /* @req HW-95 */
+         "times 1000, and who corrects a tall pixel (ppa: a P4 only)\"}");   /* @req HW-95 */
     emit("{\"t\":\"help\",\"cmd\":\"setup restore      the configuration the last setup "
          "replaced, back; again undoes it\"}");
     emit("{\"t\":\"help\",\"cmd\":\"forget             erase the stored "

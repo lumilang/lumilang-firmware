@@ -5,10 +5,8 @@
 
 #include "board_io_orient.h"
 #include "pixel_fix.h"
-#include "row_stretch.h"
-#if PIXEL_FIX_PPA_CHIP
 #include "pixel_strips.h"
-#endif
+#include "row_stretch.h"
 
 static int failures;
 
@@ -184,7 +182,6 @@ static void modes_resolved(void)
           "ppa asked of a square panel is refused: aspect");
 }
 
-#if PIXEL_FIX_PPA_CHIP
 static void ppa_resolved(void)
 {
     const char *why;
@@ -197,7 +194,6 @@ static void ppa_resolved(void)
     dsi.bus = "rgb";
     CHECK(pixel_fix_resolve("ppa", &dsi, &why) == PIXEL_FIX_OFF && why && !strcmp(why, "ppa"), "ppa on an rgb panel: ppa");
 }
-#endif
 
 static void modes_refused(void)
 {
@@ -258,12 +254,10 @@ static setup_t stretched_setup(int degrees, bool copy)
                       .rows_drawn = row_stretch_logical_rows(600, 1048)};
 }
 
-#if PIXEL_FIX_PPA_CHIP
 static setup_t squeezed_setup(int degrees)
 {
     return (setup_t) {.width = 1024, .height = 600, .degrees = degrees, .columns_drawn = pixel_strips_logical_width(1024, 1048)};
 }
-#endif
 
 /* LVGL's scene at the turn: every pixel its own value, or a disc of 100 pixels' radius lit on a dark one. */
 static uint16_t *scene_of(const setup_t *setup, bool disc, int *width, int *height)
@@ -427,7 +421,6 @@ static void disc_at_every_turn(void)
     }
 }
 
-#if PIXEL_FIX_PPA_CHIP
 /* ---- the PPA's strips at all four turns: the squeezed axis is the glass's columns, whichever of LVGL's it is ---- */
 
 /* The logical point the model puts on glass (glass_x, glass_y): the strip under its column, the line the nearest sample takes. */
@@ -502,9 +495,7 @@ static void squeezed_disc(void)
         printf("scene\tsqueezed disc at %d: %d columns by %d rows, %.3f\n", degrees, columns_on, rows_on, ratio);
     }
 }
-#endif
 
-#if !PIXEL_FIX_PPA_CHIP
 static void chip_without_ppa(void)
 {
     const char *why;
@@ -519,7 +510,6 @@ static void chip_without_ppa(void)
     dsi.pixel_aspect = 1000;
     CHECK(pixel_fix_resolve("ppa", &dsi, &why) == PIXEL_FIX_OFF && why && !strcmp(why, "aspect"), "... and a square panel aspect");
 }
-#endif
 
 /* @req HW-70. What each rotation path keeps of the lines LVGL was asked to draw, at 0, 90, 180 and 270. */
 static void corrections_follow_the_path(void)
@@ -567,13 +557,13 @@ int main(void)
     four_turns_stretched();
     disc_at_every_turn();
     corrections_follow_the_path();
-#if PIXEL_FIX_PPA_CHIP
-    ppa_resolved();
-    four_turns_squeezed();
-    squeezed_disc();
-#else
-    chip_without_ppa();
-#endif
+    if (PIXEL_FIX_PPA_CHIP) {
+        ppa_resolved();
+        four_turns_squeezed();
+        squeezed_disc();
+    } else {
+        chip_without_ppa();
+    }
     printf("%s\n", failures ? "FAILED" : "PASS test_row_stretch");
     return failures != 0;
 }

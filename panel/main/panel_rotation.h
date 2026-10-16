@@ -9,6 +9,7 @@
 #include "board_io_orient.h"
 #include "esp_err.h"
 #include "lvgl.h"
+#include "pixel_fix.h"
 #include "row_stretch.h"
 
 typedef struct {
@@ -38,25 +39,10 @@ void panel_rotation_start(const panel_rotation_port_t *port);
  * or when copy_turn turns them. */
 uint8_t *panel_rotation_flush(const lv_area_t *area, uint8_t *pixels, lv_area_t *landed);
 
-/* @req HW-95. The lines LVGL draws along the glass's rows now when the flush stretches them (its height at 0 and 180, its
- * width at 90 and 270); 0 when it does not. */
-int panel_rotation_stretch_rows(void);
-
-/* @req HW-95. The lines LVGL draws along the glass's columns now when the PPA squeezes them, else 0. */
-int panel_rotation_squeeze_columns(void);
-
-/* @req HW-95. Whether those columns are LVGL's rows, as at 90 and 270. */
-bool panel_rotation_squeezes_height(void);
-
-/* @req HW-95. The point LVGL sees for a touch, in the glass's pixels as drawn turned; unchanged when nothing is corrected. */
-void panel_rotation_touch_point(int *x, int *y);
+/* @req HW-95. The glass as LVGL's drawing meets it at this turn: the lines drawn along each axis (0 where not corrected),
+ * the touch map and the flush's area all read it. All zero before panel_rotation_start(). */
+const pixel_fix_frame_t *panel_rotation_frame(void);
 
 /* @req HW-95. A flush callback while rows are stretched: the area to the glass through `draw`, returning the calls made;
- * 0, and nothing drawn, when rows are not stretched. */
+ * 0, and nothing drawn, when rows are not stretched. A NULL `draw` only counts the calls, which the flush needs first. */
 int panel_rotation_flush_rows(const lv_area_t *area, uint8_t *pixels, row_stretch_draw_t draw, void *context);
-
-/* @req HW-95. How many draw calls panel_rotation_flush_rows() makes for `area`; the flush counts completions by it. */
-int panel_rotation_stretch_calls(const lv_area_t *area);
-
-/* @req HW-95. Pixels between the lines of `area` when its draw calls hand the copy LVGL's columns to turn; else 0. */
-int panel_rotation_stretch_stride(const lv_area_t *area);

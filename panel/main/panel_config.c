@@ -981,7 +981,6 @@ void panel_config_report(const panel_config_t *c)
     ESP_LOGI(TAG, "  swap_xy %d mirror_x %d mirror_y %d bgr %d swap_bytes %d, rotation %d mounted %d by %s",
              c->swap_xy, c->mirror_x, c->mirror_y, c->bgr, c->swap_bytes, c->rotation, c->rotation_mount,
              c->rotate_by[0] ? c->rotate_by : "auto");   /* @req HW-70 */
-    ESP_LOGI(TAG, "  pixel aspect %d, corrected by %s", c->pixel_aspect, c->pixel_by[0] ? c->pixel_by : "auto");   /* @req HW-95 */
     if (c->touch_cs >= 0) {                      /* @req HW-40 */
         ESP_LOGI(TAG, "  touch %s on the panel's spi bus, cs %d miso %d", c->touch_controller,
                  c->touch_cs, c->touch_miso);

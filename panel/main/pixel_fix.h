@@ -6,7 +6,7 @@
 
 #include "row_stretch.h"
 
-/* Whether this chip has the PPA the `ppa` mode squeezes with: only the P4 does, and only its image carries pixel_strips.c.
+/* Whether this chip has the PPA the `ppa` mode squeezes with: only the P4 does; elsewhere the linker drops pixel_strips.c.
  * A host build has it unless a test says otherwise. */
 #ifndef PIXEL_FIX_PPA_CHIP
 #if defined(ESP_PLATFORM)

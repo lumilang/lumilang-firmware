@@ -1,22 +1,24 @@
 /* @req HW-95. The row map behind the software pixel-aspect correction; row_stretch.h says what it is for. */
 #include "row_stretch.h"
 
+/* int, not int64_t: a 32-bit target divides 64 bits in libgcc, per row of every flush; panels stay under 4096 lines. */
+
 int row_stretch_logical_rows(int physical_rows, int pixel_aspect)
 {
     if (physical_rows <= 0 || pixel_aspect < ROW_STRETCH_MIN_ASPECT) {
         return physical_rows;
     }
-    return (int) (((int64_t) physical_rows * 1000 + pixel_aspect / 2) / pixel_aspect);
+    return (physical_rows * 1000 + pixel_aspect / 2) / pixel_aspect;
 }
 
 int row_stretch_first_row(int logical_row, int logical_rows, int physical_rows)
 {
-    return (int) (((int64_t) logical_row * physical_rows + logical_rows - 1) / logical_rows);
+    return (logical_row * physical_rows + logical_rows - 1) / logical_rows;
 }
 
 int row_stretch_logical_row(int physical_row, int logical_rows, int physical_rows)
 {
-    int row = (int) ((int64_t) physical_row * logical_rows / physical_rows);
+    int row = physical_row * logical_rows / physical_rows;
     return row < 0 ? 0 : row >= logical_rows ? logical_rows - 1 : row;
 }
 

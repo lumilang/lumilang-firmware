@@ -192,52 +192,21 @@ uint8_t *panel_rotation_flush(const lv_area_t *area, uint8_t *pixels, lv_area_t 
     return in_place ? pixels : (uint8_t *) s_scratch;
 }
 
-int panel_rotation_squeeze_columns(void)
+const pixel_fix_frame_t *panel_rotation_frame(void)
 {
-    return s_started ? s_frame.columns_drawn : 0;
-}
-
-bool panel_rotation_squeezes_height(void)
-{
-    return s_started && s_frame.columns_drawn && s_frame.degrees % 180;
-}
-
-void panel_rotation_touch_point(int *x, int *y)
-{
-    if (s_started) {
-        pixel_fix_touch(&s_frame, x, y);
-    }
-}
-
-int panel_rotation_stretch_rows(void)
-{
-    return s_started ? s_frame.rows_drawn : 0;
-}
-
-int panel_rotation_stretch_stride(const lv_area_t *area)
-{
-    return s_started && pixel_fix_lines_are_columns(&s_frame) ? lv_area_get_width(area) : 0;
-}
-
-static row_stretch_area_t stretched_area(const lv_area_t *area)
-{
-    return pixel_fix_stretch_area(&s_frame, area->x1, area->y1, area->x2, area->y2);
-}
-
-int panel_rotation_stretch_calls(const lv_area_t *area)
-{
-    row_stretch_area_t counted = stretched_area(area);
-    return panel_rotation_stretch_rows() ? row_stretch_emit(&counted, NULL, NULL, NULL) : 0;
+    return &s_frame;
 }
 
 int panel_rotation_flush_rows(const lv_area_t *area, uint8_t *pixels, row_stretch_draw_t draw, void *context)
 {
-    if (!panel_rotation_stretch_rows()) {
+    if (!s_frame.rows_drawn) {
         return 0;
     }
-    lv_area_t landed;
-    pixels = panel_rotation_flush(area, pixels, &landed);
-    row_stretch_area_t stretched = stretched_area(area);
+    if (draw) {
+        lv_area_t landed;
+        pixels = panel_rotation_flush(area, pixels, &landed);
+    }
+    row_stretch_area_t stretched = pixel_fix_stretch_area(&s_frame, area->x1, area->y1, area->x2, area->y2);
     return row_stretch_emit(&stretched, pixels, draw, context);
 }
 

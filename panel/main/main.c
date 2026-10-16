@@ -725,8 +725,9 @@ static bool wait_for_setup(panel_config_t *cfg)
 static int drawn_dpi(panel_config_t *config)
 {
     int glass_rows = config->height, glass_columns = config->width;
-    config->height = panel_rotation_stretch_rows() ? panel_rotation_stretch_rows() : glass_rows;
-    config->width = panel_rotation_squeeze_columns() ? panel_rotation_squeeze_columns() : glass_columns;
+    const pixel_fix_frame_t *frame = panel_rotation_frame();
+    config->height = frame->rows_drawn ? frame->rows_drawn : glass_rows;
+    config->width = frame->columns_drawn ? frame->columns_drawn : glass_columns;
     int dpi = panel_dpi(config);
     config->height = glass_rows;
     config->width = glass_columns;

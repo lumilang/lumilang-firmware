@@ -1,20 +1,18 @@
 /* @req HW-95. The strip arithmetic behind the PPA's pixel-aspect squeeze; pixel_strips.h says what it is for. */
 #include "pixel_strips.h"
 
-#include <stdint.h>
-
 int pixel_strips_logical_width(int physical, int pixel_aspect)
 {
-    return (int) (((int64_t) physical * pixel_aspect + 500) / 1000);
+    return (physical * pixel_aspect + 500) / 1000;
 }
 
 int pixel_strips_start(int strip, int logical, int physical)
 {
-    int64_t first = (int64_t) strip * PIXEL_STRIP_COLUMNS;
+    int first = strip * PIXEL_STRIP_COLUMNS;
     if (first >= logical) {
         return physical;
     }
-    return (int) ((first * physical * 2 + logical) / (2 * (int64_t) logical));   /* rounded to the nearest */
+    return (first * physical * 2 + logical) / (2 * logical);   /* rounded to the nearest */
 }
 
 int pixel_strips_sixteenths(int in, int out)
@@ -44,6 +42,6 @@ bool pixel_strips_fit(int logical, int physical)
 
 int pixel_strips_touch_column(int x, int logical, int physical)
 {
-    int column = (int) (((int64_t) (2 * x + 1) * logical) / (2 * (int64_t) physical));
+    int column = (2 * x + 1) * logical / (2 * physical);
     return column < 0 ? 0 : column >= logical ? logical - 1 : column;
 }
