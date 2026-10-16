@@ -1422,36 +1422,151 @@ function renderAsk(step, {$, environment, tx, escapeHtml, call, session, lines, 
       if (size) answer(size); else $('fpAskBad').style.visibility = 'visible';
     };
   }
+  // @req WEB-67 - Upload here (the file box) and Via phone (a QR code and its photos); Continue counts the confirmed photos, Skip sends nothing.
   async function askPhoto() {
     const consent = await call('GET', '/v1/setups/consent', null, null, true), photos = [], ready = !!(consent && consent.version && session);
     card('<p><strong>' + tx('step.ask.photo') + '</strong></p><p class="hint">' + tx('step.ask.photo.hint') + '</p>' +
+      '<p><strong>' + tx('step.ask.photo.here') + '</strong></p>' +
       '<p><input id="fpAskFile" type="file" accept="image/*" multiple aria-label="' + tx('step.ask.photo.add') + '"></p><p id="fpAskPreview"></p>' +
       (ready ? '<label class="fpok"><input type="checkbox" id="fpAskConsent" style="width:auto"> ' + escapeHtml(consent.text) + '</label>' : '') +
-      '<p><button class="btn" id="fpAskSend" disabled>' + tx('step.ask.photo.send') + '</button> ' + skip('step.ask.skip') + '</p>' +
+      (session ? '<p><button class="btn ghost" id="fpAskPhoneOpen">' + tx('step.ask.photo.phone') + '</button></p><div id="fpAskPhone"></div>' : '') +
+      '<p><button class="btn" id="fpAskSend" disabled>' + tx('step.ask.photo.continue') + '</button> ' + skip('step.ask.skip') + '</p>' +
       '<p class="hint" id="fpAskMessage"' + (ready ? ' hidden' : '') + '>' + tx(ready ? 'step.ask.photo.failed' : 'step.ask.photo.offline') + '</p>');
-    const refresh = () => {
-      $('fpAskPreview').innerHTML = photos.map(photo => (photo.thumb ? '<img alt="" width="64" height="64" src="' + escapeHtml(photo.thumb) + '"> ' : '') + escapeHtml(photo.file.name || '')).join(' ');
-      $('fpAskSend').disabled = !ready || !photos.length || !$('fpAskConsent').checked;
-    };
+    const phone = session ? phoneChannel({$, environment, tx, escapeHtml, call, session, changed: sendable}) : null;
+    const finish = () => { if (phone) phone.stop(); done(); };
+    $('fpAskSkip').onclick = finish;
+    if (phone) $('fpAskPhoneOpen').onclick = () => { $('fpAskPhoneOpen').hidden = true; phone.start(); };
+    function refresh() {
+      $('fpAskPreview').innerHTML = photos.map((photo, index) => '<span class="fpaskphoto">' +
+        (photo.thumb ? '<img alt="' + tx('step.ask.photo.alt.local', {n: index + 1}) + '" width="64" height="64" src="' + escapeHtml(photo.thumb) + '"> ' : '') + escapeHtml(photo.file.name || '') +
+        ' <button class="mini" id="fpAskDrop' + index + '" aria-label="' + tx('step.ask.photo.drop.label', {name: photo.file.name || ''}) + '">' + tx('step.ask.photo.remove') + '</button> </span>').join(' ');
+      photos.forEach((photo, index) => { $('fpAskDrop' + index).onclick = () => { photos.splice(index, 1); refresh(); }; });
+      sendable();
+    }
+    function sendable() {
+      $('fpAskSend').disabled = photos.length ? !ready || !$('fpAskConsent').checked : !(phone && phone.confirmedCount());
+    }
     $('fpAskFile').onchange = async () => {
       const chosen = Array.from($('fpAskFile').files || []).filter(file => file.type.startsWith('image/') && file.size <= ASK_PHOTO_BYTES);
       $('fpAskFile').value = '';
       for (const file of chosen.slice(0, ASK_PHOTOS - photos.length)) photos.push({file, thumb: environment.thumb ? await environment.thumb(file) : null});
       refresh();
     };
-    if (!ready) return;
-    $('fpAskConsent').onchange = refresh;
+    if (ready) $('fpAskConsent').onchange = refresh;
     $('fpAskSend').onclick = async () => {
+      if (!photos.length) { finish(); return; }
       const form = new environment.FormData();
       form.append('consent', consent.version);
       for (const photo of photos) form.append('photo', photo.file, photo.file.name || 'photo');
       $('fpAskSend').disabled = true;
       const sent = await call('POST', '/v1/setups/' + encodeURIComponent(session.id) + '/evidence', form, session.key, true);
-      if (sent && !sent.rejected) { done(); return; }
+      if (sent && !sent.rejected) { finish(); return; }
       refresh();
       $('fpAskMessage').hidden = false;
     };
   }
+}
+// @req WEB-67 - the phone path of the photo card: a fresh single-use link as a QR code, the session's photos polled every 3 s while the card is open and the tab visible, thumbnails fetched with the key.
+const PHONE_POLL_MS = 3000, PHONE_RENEW_EARLY_MS = 30000, PHOTO_HASH = new RegExp('^[0-9a-f]{64}$');
+function phoneChannel({$, environment, tx, escapeHtml, call, session, changed}) {
+  const at = '/v1/setups/' + encodeURIComponent(session.id), host = $('fpAskPhone');
+  const phone = {open: false, link: undefined, spent: false, said: '', photos: [], polled: false, thumbs: new Map(), poll: null, renew: null, shown: ''};
+  const phoneCount = () => phone.photos.filter(photo => photo.via === 'phone').length;
+  const failed = () => { phone.said = 'step.ask.photo.phone.refused'; paint(); };
+  function qrOf(url) {
+    try { return environment.qr(url, tx('step.ask.photo.phone.qr')); } catch (tooLong) { return ''; }   // the link as text stands in
+  }
+  function photoHtml(photo, index) {
+    const number = index + 1, url = phone.thumbs.get(photo.sha256), alt = tx('step.ask.photo.alt', {n: number});
+    return '<p class="fpaskphoto">' + (url ? '<img alt="' + alt + '" width="64" height="64" src="' + escapeHtml(url) + '"> ' : alt + ' ') +
+      (photo.confirmed ? '<span class="hint">' + tx('step.ask.photo.used') + '</span> '
+        : '<button class="mini" id="fpAskUse' + index + '" aria-label="' + tx('step.ask.photo.use.label', {n: number}) + '">' + tx('step.ask.photo.use') + '</button> ') +
+      '<button class="mini" id="fpAskRemove' + index + '" aria-label="' + tx('step.ask.photo.remove.label', {n: number}) + '">' + tx('step.ask.photo.remove') + '</button></p>';
+  }
+  function html() {
+    const live = phone.link && !phone.spent;
+    return (live ? '<p class="hint">' + tx('step.ask.photo.phone.scan') + '</p>' + qrOf(phone.link) + '<p class="hint"><code>' + escapeHtml(phone.link) + '</code></p>'
+        : phone.link === undefined ? '' : '<p><button class="mini" id="fpAskMore">' + tx(phone.link ? 'step.ask.photo.phone.more' : 'step.ask.photo.phone.again') + '</button></p>') +
+      (phone.photos.some(photo => !photo.confirmed) ? '<p class="hint">' + tx('step.ask.photo.unused') + '</p>' : '') + phone.photos.map(photoHtml).join('') +
+      (phone.said ? '<p class="hint" role="status">' + tx(phone.said) + '</p>' : '');
+  }
+  function paint() {
+    if (!phone.open) return;
+    const markup = html();
+    if (markup === phone.shown) return;
+    phone.shown = markup;
+    host.innerHTML = markup;
+    if ($('fpAskMore')) $('fpAskMore').onclick = mint;
+    phone.photos.forEach((photo, index) => {
+      if (!photo.confirmed) $('fpAskUse' + index).onclick = () => confirmPhoto(photo);
+      $('fpAskRemove' + index).onclick = () => removePhoto(photo);
+    });
+    changed();
+  }
+  async function mint() {
+    environment.clearTimeout(phone.renew);
+    const reply = await call('POST', at + '/upload', null, session.key, true);
+    if (!phone.open) return;
+    const upload = reply && !reply.rejected && reply.upload && typeof reply.upload.url === 'string' ? reply.upload : null;
+    Object.assign(phone, {link: upload && upload.url, spent: false, said: upload ? '' : 'step.ask.photo.phone.failed'});
+    const wait = upload ? Date.parse(upload.expires) - Date.now() - PHONE_RENEW_EARLY_MS : NaN;
+    if (wait > 0) phone.renew = environment.setTimeout(mint, wait);
+    paint();
+  }
+  async function thumbOf(sha256) {
+    if (phone.thumbs.has(sha256)) return;
+    phone.thumbs.set(sha256, null);   // one try per photo: the alt text stands in
+    try {
+      const response = await environment.fetch(environment.api + at + '/photos/' + sha256, {credentials: 'omit', mode: 'cors', headers: {authorization: 'Bearer ' + session.key}});
+      const url = response.ok ? environment.objectUrl(await response.blob()) : null;
+      if (url && phone.open) phone.thumbs.set(sha256, url); else if (url) environment.revokeUrl(url);
+    } catch (offline) { /* none */ }
+  }
+  async function refresh() {
+    const reply = await call('GET', at, null, session.key, true);
+    if (!phone.open || !reply || reply.rejected || !Array.isArray(reply.photos)) return;
+    const before = phoneCount();
+    phone.photos = reply.photos.filter(photo => photo && PHOTO_HASH.test(photo.sha256))
+      .map(photo => ({sha256: photo.sha256, confirmed: photo.confirmed === true, via: photo.via === 'phone' ? 'phone' : 'page'}));
+    if (phone.polled && phoneCount() > before) { phone.spent = true; environment.clearTimeout(phone.renew); }   // the token died with its upload
+    phone.polled = true;
+    for (const photo of phone.photos) await thumbOf(photo.sha256);
+    paint();
+  }
+  async function tick() {
+    if (!phone.open || $('fpAskPhone') !== host) { stop(); return; }
+    if (!environment.hidden()) await refresh();
+    if (phone.open) phone.poll = environment.setTimeout(tick, PHONE_POLL_MS);
+  }
+  async function confirmPhoto(photo) {
+    const reply = await call('POST', at + '/photos/' + photo.sha256 + '/confirm', null, session.key, true);
+    if (!phone.open) return;
+    if (reply && !reply.rejected) { photo.confirmed = true; phone.said = ''; paint(); } else failed();
+  }
+  async function removePhoto(photo) {
+    const reply = await call('DELETE', at + '/photos/' + photo.sha256, null, session.key, true);
+    if (!phone.open) return;
+    if (!reply || (reply.rejected && reply.rejected !== 404)) { failed(); return; }
+    phone.photos = phone.photos.filter(other => other !== photo);
+    if (phone.thumbs.get(photo.sha256)) environment.revokeUrl(phone.thumbs.get(photo.sha256));
+    phone.thumbs.delete(photo.sha256);
+    phone.said = '';
+    paint();
+  }
+  function stop() {
+    phone.open = false;
+    environment.clearTimeout(phone.poll);
+    environment.clearTimeout(phone.renew);
+    for (const url of phone.thumbs.values()) if (url) environment.revokeUrl(url);
+    phone.thumbs.clear();
+  }
+  function start() {
+    if (phone.open) return;
+    phone.open = true;
+    tick();
+    mint();
+  }
+  return {start, stop, confirmedCount: () => phone.photos.filter(photo => photo.confirmed).length};
 }
 const stepOf = reply => reply.step || {kind: 'unconfirmed', why: ''};
 function questionHtml(question, unsure, tx, escapeHtml, tagLength) {

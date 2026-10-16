@@ -759,7 +759,7 @@ function pageIO(files, service, boardService, missingParts = [], partBytes = nul
     if (!service) throw new TypeError('Failed to fetch');
     const r = await service(name, init);
     const h = r.headers || {};
-    return {ok: 400 > r.status, status: r.status, json: async () => r.body, headers: {get: k => h[k.toLowerCase()] || null}};
+    return {ok: 400 > r.status, status: r.status, json: async () => r.body, blob: async () => new Blob([r.bytes || ''], {type: h['content-type'] || ''}), headers: {get: name => h[name.toLowerCase()] || null}};
   };
   // A firmware part as the Pages CDN serves it: its published size, or what `partReply(name, attempt)` says (a status, headers, a size; a promise holds the answer back).
   const partResponse = async name => {
