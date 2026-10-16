@@ -48,7 +48,8 @@ CLASS_GROUPS = {
     "tooling": ("lint", "host", "reg", "bound", "cidog"), "submodule": ("sub",),
 }
 # Every check here that imports or reads a pointer's tree; its own suites run in its own repository.
-POINTER_GROUPS = {"lumilang-tools": ("npm", "pack", "doc", "theme", "lang", "schema", "site", "reg"),
+# lumilang-tools carries the probe golden records, so its pin runs the host group.
+POINTER_GROUPS = {"lumilang-tools": ("host", "npm", "pack", "doc", "theme", "lang", "schema", "site", "reg"),
                   "lumilang-ha": ("reg",)}
 # A tooling path that only one check reads, or one more check reads.
 TOOLING_ONLY = (("tools/*-baseline.json", ("lint",)), ("tools/copy-baseline.txt", ("lint",)))
@@ -187,7 +188,7 @@ def _cases():
     yield "the HA pointer runs the pin check and the trace of its markers", ["lumilang-ha"], "submodule", \
         {"sub", "reg"}
     yield "the lumilang-tools pointer adds every check here that reads its packages", ["lumilang-tools"], "submodule", \
-        {"sub", "npm", "pack", "doc", "theme", "lang", "schema", "site", "reg"}
+        {"sub", "host", "npm", "pack", "doc", "theme", "lang", "schema", "site", "reg"}
     yield "two classes are the union", ["research/a.md", "requirements/CI-9.md"], "prose+register", {"reg", "ids"}
     for p in ("tools/ci_changes.py", ".github/workflows/build.yml", "weird.txt", "package.json"):
         yield "%s fails closed" % p, [p, "research/a.md"], "full", set(GROUPS)
