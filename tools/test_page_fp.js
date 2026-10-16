@@ -11,6 +11,7 @@ const fs = require('fs');
 const path = require('path');
 const {loadPage, loadSettled, detectPage, fpSession, fpFinish, fpAccept, API, BUILD, HELLO, BOARDS_FIXTURE} = require('./pageharness');   // namecheck: ok the harness's own exports
 const {confirmOnGlass, probeSteps} = require('./pageharness');
+const {panelDoor, inOrder} = require('./test_page_probefirst');
 
 const G = [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 21, 38, 39, 40, 41, 42, 45, 46, 47, 48];
 const pins = cls => G.map((g, i) => g + '=' + cls[i] + ({H: '11', L: '00', F: '10'}[cls[i]] || '11')).join(' ');
@@ -1253,13 +1254,13 @@ scenario('a candidate beside not_recognised is judged by the probe as any candid
 
 // @req WEB-39: the first flash wrote the panel beside the probe, so the detected board's install is `boot panel` and its line.
 const FIRST_BUILDS = ['probe-esp32s3.bin', {name: 'panel-esp32s3'}, 'panel-ota-esp32s3.bin'];
-async function detectedAfterFlash(onBoot, {builds = FIRST_BUILDS, language, rom = {chip: 'ESP32-S3', flashId: 0x1740ef}} = {}) {
-  const steps = (text, probe) => {
+async function detectedAfterFlash(onBoot, {builds = FIRST_BUILDS, language, rom = {chip: 'ESP32-S3', flashId: 0x1740ef}, door, mutate} = {}) {
+  const steps = door || ((text, probe) => {
     if (text !== 'boot panel') return false;
     onBoot(probe);
     return true;
-  };
-  const page = await detectPage({builds, lang: language, rom,
+  });
+  const page = await detectPage({builds, lang: language, rom, mutate,
     probe: {mode: 'boot-report', fp: BOARD, hello: HELLO, helloSilent: true, steps}, service: fpSession.service({candidates: [THREE[2]]})});
   await page.install('probe');
   page.sim.helloSilent = false;   // the probe just written answers `hello`; what ran before it did not
@@ -1326,6 +1327,47 @@ scenario('a probe with no panel beside it refuses `boot panel`, and the card off
   await page.clock.advance(5000);
   check(/not on the board yet/.test(page.$('banner').innerHTML) && page.$('installRow').hidden !== true && !page.sim.sent.some(line => line.startsWith('setup ')),
         'said, with Install on this board, and nothing sent: ' + page.$('banner').innerHTML);
+});
+
+// @req WEB-39 @req WEB-57: a 4 MB board detected after its combined first flash; the card's press is Use this board and writes nothing again.
+const FOUR_MB = {builds: ['probe-esp32s3.bin', {name: 'panel-esp32s3-4mb', chain: true}, 'panel-ota-esp32s3.bin'], rom: {chip: 'ESP32-S3', flashId: 0x1640ef}};
+const PASSWORD = 'not-a-real-pass-4Q';
+async function usedBeside(options = {}) {
+  const door = {up: false, cfg: 'none', wifi: false};
+  const page = await detectedAfterFlash(null, Object.assign({}, FOUR_MB, {door: panelDoor(door)}, options));
+  page.click('fpUse');
+  await page.clock.advance(1700);
+  page.$('wifiSsid').value = 'Workshop Net';
+  page.$('wifiPass').value = PASSWORD;
+  if (!options.keepIt) page.click('installGo');
+  await page.clock.advance(15000);
+  return {page, door, writes: page.writes.length, ordered: inOrder(page.sim.sent, ['boot panel', 'setup ssid=', 'setup mac='])};
+}
+const usedBesideHolds = run => run.writes === 1 && run.ordered && run.door.cfg === 'stored' && run.door.wifi;
+
+scenario('after a combined first flash the card says Use this board and the press sends the typed Wi-Fi, then the settings, flashing nothing again (WEB-39, DEC-151)', async function useBoard() {
+  const run = await usedBeside();
+  const hint = run.page.$('installHint').textContent;
+  check(run.page.$('installGo').textContent === 'Use this board' && hint.includes('not written again') && !/Replaces everything/.test(hint), 'the button and its line: ' + run.page.$('installGo').textContent + ' | ' + hint);
+  check(usedBesideHolds(run), 'one write; boot panel, the Wi-Fi line, the settings line, in that order: ' + run.writes + ' ' + run.ordered + ' ' + JSON.stringify(run.door));
+  check(!run.page.sim.sent.some(line => line.startsWith('setup mac=') && /ssid=|pass=/.test(line)), 'the settings line carries no Wi-Fi');
+  check([...run.page.store.values(), ...run.page.session.values(), ...run.page.consoleLines].join('\n').indexOf(PASSWORD) < 0, 'the password is in no log or storage');
+});
+
+scenario('the Use this board card in German', async function useBoardGerman() {
+  const run = await usedBeside({language: 'de-DE', keepIt: true});
+  check(run.page.$('installGo').textContent === 'Dieses Board verwenden' && run.page.$('installHint').textContent.includes('nicht noch einmal geschrieben'), run.page.$('installGo').textContent + ' | ' + run.page.$('installHint').textContent);
+});
+
+scenario('a panel image other than the one the board needs is named on the card, and Install stays', async function otherImage() {
+  const run = await usedBeside({keepIt: true, mutate: [['directory: panelDirectory(result.build)', "directory: 'panel-elsewhere'"]]});
+  check(run.page.$('installGo').textContent === 'Install on this board' && /panel-elsewhere/.test(run.page.$('installHint').textContent) && /writes it again/.test(run.page.$('installHint').textContent),
+        run.page.$('installGo').textContent + ' | ' + run.page.$('installHint').textContent);
+});
+
+scenario('mutation: Install on a card whose panel is beside the probe flashes again, and the run fails', async function useBoardMutation() {
+  const mutant = await usedBeside({mutate: [['(S.besideCard === S.card ? useBeside(S.card) : installBoard(S.card, true))', 'installBoard(S.card, true)']]});
+  check(!usedBesideHolds(mutant), 'the mutant writes again: ' + mutant.writes + ' writes');
 });
 
 // A restart is a new run on the held port: hello and the fingerprint again, a session of its own, the old one abandoned and never deleted behind the owner.

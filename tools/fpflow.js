@@ -1117,7 +1117,7 @@ function makeWifiCard(environment) {
   // The Install path reads what is typed (nothing once the owner skipped) and, written, says so and empties the password.
   const values = () => (card.phase === 'idle' && field('wifiSsid').trim() ? {ssid: field('wifiSsid').trim(), password: field('wifiPass')} : null);
   function written() { card.phase = 'stored'; $('wifiPass').value = ''; drawStatus(); }
-  return {reset, step, values, written, result, announced, heard, phase: () => card.phase};
+  return {reset, step, values, submit, written, result, announced, heard, phase: () => card.phase};
 }
 
 // The button names the step it consents to; a lamp map whose backlight slot (last of the bus's signals, as the probe's pl_backlight_slot) is a pin is a test, else a search.
@@ -1756,6 +1756,14 @@ async function firstFlash(flasher) {
     return {build: picked.combined || (flasher.manifests.probe.builds || []).find(candidate => candidate.chipFamily === chip) || null, combined: !!picked.combined,
             ...(flasher.board ? classMatches(flash, (flasher.board.builds || [])[0]) : {})};
   });
+}
+
+// The panel image the first flash left beside the probe, against the one this board's manifest needs: the same directory is not written again.
+// @req WEB-39
+function besideImage(manifest, beside) {
+  const own = boardBuild(manifest.classes || manifest.builds, beside.chip, beside.mb, beside.psram, (manifest.builds || [])[0]);
+  const need = own && panelDirectory(own);
+  return {same: !!need && need === beside.directory, have: beside.directory, need: need || '-'};
 }
 
 // A header larger than the flash fails to boot (HW-54), and an image for another PSRAM leaves it unused (HW-94): the largest that

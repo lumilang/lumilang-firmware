@@ -885,6 +885,14 @@ static bool setup_store(const panel_config_t *c, const char *args, const char *m
 
 static void setup_restore(void);
 
+/* A reset on probation is a rollback to the probe: a line stored over the cable shows the image runs and is reachable, so it is kept first. @req OTA-11 */
+static void restart_confirmed(void)
+{
+    panel_ota_confirm();
+    vTaskDelay(pdMS_TO_TICKS(250));
+    esp_restart();
+}
+
 /* @req DEV-29. A line from MQTT naming Wi-Fi, refused: a network the board cannot join takes it off the broker. */
 static bool remote_wifi_refused(const char *args)
 {
@@ -1000,8 +1008,7 @@ static void cmd_setup(char *args)
     if (s_arrived) {
         xSemaphoreGive(s_arrived);
     }
-    vTaskDelay(pdMS_TO_TICKS(250));
-    esp_restart();
+    restart_confirmed();
 }
 
 /* `setup restore`: the configuration the last setup line replaced, back, and restart into it. @req DEV-29 */
@@ -1023,8 +1030,7 @@ static void setup_restore(void)
     if (s_arrived) {
         xSemaphoreGive(s_arrived);
     }
-    vTaskDelay(pdMS_TO_TICKS(250));
-    esp_restart();
+    restart_confirmed();
 }
 
 /* One per wire; the lock keeps two lines from dispatching at once. @req WEB-16 */
@@ -1099,6 +1105,7 @@ static void cmd_wifi(char *args)
          "Restarting into it - the same path the on-screen setup and the "
          "access point take, so there is one way this is stored and not "
          "three.\"}", printable(args));
+    panel_ota_confirm();   /* the provision restarts: on probation that is a rollback */
     /* Does not return. */
     panel_wifi_provision(args, pass);
 }

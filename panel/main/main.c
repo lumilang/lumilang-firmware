@@ -456,8 +456,6 @@ static uint32_t lvgl_tick_cb(void)
 }
 #endif
 
-void panel_ota_confirm(void);
-
 static volatile bool s_net_up;
 static bool s_watching;
 

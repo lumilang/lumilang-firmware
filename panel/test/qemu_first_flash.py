@@ -40,6 +40,7 @@ CHIPS = {
 }
 PROBE_UP, CONFIRMED = r'"t":"state"', "cancelling the rollback"
 PANEL_UP = {"esp32": r'"t":"needcfg"'}                 # every other chip prints @@READY
+FAKE_PASS = "fake-pass-4Q"                        # not a credential
 fails = []
 
 
@@ -110,6 +111,15 @@ def prove(chip, work):
         board = restart()                           # a reset on probation, before panel_ota_confirm()
         back = board.wait(PROBE_UP, 240)
         check(back is not None and board.seen(loaded.format(ota_1)), "a reset before the panel confirms boots the probe again")
+        if chip == "esp32":                         # waiting for a line: one over the cable keeps the image through its restart
+            board.send("boot panel")
+            board.wait(PANEL_UP[chip], 300)
+            board.send(f"setup ssid=Fake%20Net pass={FAKE_PASS}")
+            stored = board.wait(r'"t":"setup","stored":true', 60)
+            again = board.wait(PANEL_UP[chip], 300)
+            check(stored is not None and board.seen(CONFIRMED), "a stored line confirms the image before it restarts")
+            probes = [line for line in board.log if loaded.format(ota_1) in line]
+            check(again is not None and len(probes) == 1 and not board.seen(FAKE_PASS), "the panel comes back, not the probe, and the console never prints the password")
     finally:
         board.stop()
         (work / f"{chip}.log").write_text("\n".join(consoles + board.log) + "\n")
