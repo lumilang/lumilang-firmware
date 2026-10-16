@@ -643,7 +643,9 @@ def published_ids(root):
 
 
 def catalogue_document(root=ROOT):
-    return yaml.load((root / "boards" / "reference" / "esp32-display-pinmaps.yaml").read_text(), Loader=LOADER)
+    sys.path.insert(0, str(Path(__file__).resolve().parent / "harvest_boards"))
+    import store
+    return store.load_corpus(root / "boards" / "reference")
 
 
 def plan(drives=None, root=ROOT):

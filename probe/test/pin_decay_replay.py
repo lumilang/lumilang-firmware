@@ -629,7 +629,10 @@ def corpus_boards(corpus_path):
         print("\n== corpus narrowing ==\n   needs PyYAML (present on a tinylab)")
         return None
     try:
-        doc = yaml.safe_load(open(corpus_path))
+        sys.path.insert(0, os.path.join(os.path.dirname(os.path.dirname(os.path.dirname(
+            os.path.abspath(__file__)))), "tools", "harvest_boards"))
+        import store
+        doc = store.load_corpus(corpus_path)
     except (IOError, OSError):
         print("\n== corpus narrowing ==\n   %s not found" % corpus_path)
         return None
@@ -1205,8 +1208,7 @@ def print_conditions(headers):
 def default_corpus():
     root = os.path.dirname(os.path.dirname(os.path.dirname(
         os.path.abspath(__file__))))
-    return os.path.join(root, "boards", "reference",
-                        "esp32-display-pinmaps.yaml")
+    return os.path.join(root, "boards", "reference")
 
 
 def report(paths, corpus=None):
@@ -1560,7 +1562,7 @@ def labelled_paths(args):
 def main():
     ap = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     ap.add_argument("transcript", nargs="*", help="captured console output")
-    ap.add_argument("--corpus", help="boards/reference/esp32-display-pinmaps.yaml")
+    ap.add_argument("--corpus", help="boards/reference (corpus.yaml and boards/<id>.yaml)")
     ap.add_argument("--compare", nargs="+", metavar="LABEL=PATH", default=None,
                     help="two or more labelled transcripts: report what is "
                          "common across them (silicon, or the measurement) "

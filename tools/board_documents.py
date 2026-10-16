@@ -97,7 +97,9 @@ def problems(root=ROOT):
            if "documents" in board]
     sidecar = yaml.safe_load((root / "boards" / "documents.yaml").read_text()) or {}
     out += [f"documents.yaml: unknown top-level key `{key}`" for key in sidecar if key != "boards"]
-    corpus = yaml.safe_load((root / "boards" / "reference" / "esp32-display-pinmaps.yaml").read_text())["boards"]
+    sys.path.insert(0, str(Path(__file__).resolve().parent / "harvest_boards"))
+    import store
+    corpus = store.load_corpus(root / "boards" / "reference")["boards"]
     known = {entry["id"] for entry in corpus} | set(hand)
     for ident, items in (sidecar.get("boards") or {}).items():
         if ident not in known:

@@ -466,7 +466,9 @@ def check_owned(program, boards):
 
 def check_corpus(program):
     """Every corpus entry classified, the counts printed; the corpus, for the checks after."""
-    corpus = yaml.safe_load((ROOT / "boards" / "reference" / "esp32-display-pinmaps.yaml").read_text())["boards"]
+    sys.path.insert(0, str(ROOT / "tools" / "harvest_boards"))
+    import store
+    corpus = store.load_corpus(ROOT / "boards" / "reference")["boards"]
     controllers = [str((entry.get("panel") or {}).get("controller") or "") for entry in corpus]
     corpus_families = classify(program, controllers)
     counts = {}

@@ -17,6 +17,8 @@ ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT / "tools"))
 import experimental_boards as generator  # noqa: E402
 import mksite  # noqa: E402
+sys.path.insert(0, str(ROOT / "tools" / "harvest_boards"))
+import store  # noqa: E402
 
 failures = []
 
@@ -35,9 +37,12 @@ def entry(ident, source, **over):
     return base
 
 
+def put_corpus(root, entries):
+    store.write_corpus(root / "boards" / "reference", store.corpus_files({"schema": 2, "boards": entries}))
+
+
 def tree(root, entries, hand=None):
-    (root / "boards" / "reference").mkdir(parents=True)
-    (root / "boards" / "reference" / "esp32-display-pinmaps.yaml").write_text(json.dumps({"boards": entries}))
+    put_corpus(root, entries)
     for name, text in (hand or {}).items():
         (root / "boards" / name).write_text(text)
     (root / "panel" / "main").mkdir(parents=True)
@@ -65,9 +70,8 @@ def test_a_published_board_keeps_its_file_for_a_better_source():
         root = Path(scratch)
         tree(root, [entry("acme_old", "https://example.org/x")])
         generator.write(root)
-        (root / "boards" / "reference" / "esp32-display-pinmaps.yaml").write_text(json.dumps({"boards": [
-            entry("acme_old", "https://example.org/x"),
-            entry("acme_new", "https://github.com/acme-rd/board/blob/x/board.yaml")]}))
+        put_corpus(root, [entry("acme_old", "https://example.org/x"),
+                          entry("acme_new", "https://github.com/acme-rd/board/blob/x/board.yaml")])
         offered, _ = generator.plan(mksite.PANEL_DRIVES, root)
         check("the vendor's own listing ranks first", generator.source_rank(entry("acme_new", "https://github.com/acme-rd/b")) == 0)
         check("yet the published id keeps the file and names the new one", list(offered) == ["acme_old"]
@@ -310,8 +314,7 @@ def test_the_same_catalogue_writes_the_same_bytes_and_stale_files_go():
         (root / "boards" / "experimental" / "a.yml").write_text(first["a.yml"].decode().replace("sck: 12", "sck: 14"))
         check("check fails on a changed file", not generator.write(root, check=True))
         generator.write(root)
-        tree_entries = json.loads((root / "boards" / "reference" / "esp32-display-pinmaps.yaml").read_text())
-        (root / "boards" / "reference" / "esp32-display-pinmaps.yaml").write_text(json.dumps({"boards": tree_entries["boards"][:1]}))
+        put_corpus(root, store.load_corpus(root / "boards" / "reference")["boards"][:1])
         generator.write(root)
         check("a board the catalogue no longer yields is removed", not (root / "boards" / "experimental" / "b.yml").exists())
 

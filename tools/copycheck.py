@@ -133,7 +133,7 @@ SKIP = complexcheck.SKIP + ("requirements/", "research/", "boards/experimental/"
 # pinmap table is the same shape: 14 of 20 yaml detections in CI-10.md's
 # sample, 103 of 427 fingerprints. k8s manifests and `build.yml` stay in:
 # they embed shell scripts, and a pasted script is what CI-10 is for.
-SKIP_FILES = ("requirements.yml", "boards/reference/esp32-display-pinmaps.yaml", "boards/documents.yaml")   # link records: one datasheet under each board
+SKIP_FILES = ("requirements.yml", "boards/reference/corpus.yaml", "boards/reference/boards/", "boards/documents.yaml")   # link records; a trailing slash skips the directory
 
 MIN_LINES = 5
 MIN_TOKENS = 50
@@ -160,7 +160,7 @@ def _skipped(s, path_with_slash):
 
 
 def _in_scope(relpath):
-    if relpath in SKIP_FILES:
+    if relpath.startswith(SKIP_FILES):
         return False
     p = "/" + relpath
     return relpath.endswith(SCOPE_EXTS) and not any(_skipped(s, p) for s in SKIP)
@@ -533,7 +533,8 @@ def _selftest_scope_excludes_prose_and_vendor():
             # is not in the tuple is still in scope.
             and not _in_scope("requirements.yml")
             and _in_scope("benchmarks/wasm-closure-esp32c3.yml")
-            and not _in_scope("boards/reference/esp32-display-pinmaps.yaml")
+            and not _in_scope("boards/reference/boards/esp32_s3_box.yaml")
+            and not _in_scope("boards/reference/corpus.yaml")
             and not _in_scope("boards/documents.yaml")
             and not _in_scope("boards/experimental/wt32_sc01.yml")
             and _in_scope(".github/workflows/build.yml"))
