@@ -71,6 +71,27 @@ bool truth_rail_board(const char *id, truth_t *truth)
     return true;
 }
 
+static void add_role(truth_t *truth, int gpio, pin_role_t role);
+
+/* @req HW-116. An S3 on the XIAO base: an e-paper's chip select on 44 and a power enable on 43 (Seeed EE04), behind a UART bridge,
+ * native USB alone, native USB with 44 tied to the rail (a load that wins against 5 mA), or native USB and a bridge line 100 ms in. */
+bool truth_console_pins_case(const char *id, truth_t *truth)
+{
+    bool bridge = !strcmp(id, "t_epd_bridge"), loaded = !strcmp(id, "t_epd_usb_loaded"), late = !strcmp(id, "t_epd_usb_then_bridge");
+    if (!bridge && !loaded && !late && strcmp(id, "t_epd_usb")) {
+        return false;
+    }
+    blank(truth);
+    truth->id = id;
+    truth->source = "an S3 with a UART0 pair used as a chip select and a power enable (the Seeed EE04 family)";
+    truth->uart_bridge = bridge || late;
+    truth->native_usb = !bridge;
+    truth->uart_late_ms = late ? 100 : 0;
+    add_role(truth, 43, PR_RESET);
+    add_role(truth, 44, loaded ? PR_RAIL : PR_CS);
+    return true;
+}
+
 /* A truth with only a touch pair, modelled bit by bit (HW-80). */
 static void modelled_bus(truth_t *truth, const char *id, const char *source, const char *chip, int sda, int scl, int address)
 {

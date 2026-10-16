@@ -198,6 +198,12 @@ bool pl_pin_reserved(pl_chip_t chip, unsigned pkg_ver, int gpio);
  * pure over chip identity alone - PROBING.md 3.3 has the rest. */
 bool pl_native_usb_relaxed(pl_chip_t chip, bool uart0_input_seen, int gpio);
 
+/* @req HW-116. UART0's TX and RX on an S2/S3 (43/44), which pl_pin_reserved() keeps from every session. */
+bool pl_console_uart_pin(pl_chip_t chip, int gpio);   // namecheck: ok pl_ is logic.c's prefix
+
+/* @req HW-116. 43/44 are free once the console is native USB; that is no proof of no bridge on them, the 5 mA read-back catches its output. */
+bool pl_console_uart_pin_free(pl_chip_t chip, bool uart0_input_seen, bool usb_input_seen, int gpio);   // namecheck: ok pl_ is logic.c's prefix
+
 /* @req HW-80. The console is the chip's own USB: lines arrived over it and none over UART0 (S2/S3 only). */
 bool logic_console_is_native_usb(pl_chip_t chip, bool uart0_input_seen, bool usb_input_seen);
 

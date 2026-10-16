@@ -189,6 +189,9 @@ int probe_rail_held(int *level)
     return s_rail_gpio;
 }
 
+/* Set once 43/44 were offered for driving: a release after UART0 input reserves them again must still let go. */
+static bool s_console_uart_freed;
+
 bool probe_pin_is_dangerous(int gpio)
 {
     /* The rule itself is in logic.c, where it can be asked about a board that
@@ -204,7 +207,16 @@ bool probe_pin_is_dangerous(int gpio)
     if (pl_native_usb_relaxed(probe_chip_kind(), probe_console_uart0_input_seen(), gpio)) {
         return false;
     }
+    if (pl_console_uart_pin_free(probe_chip_kind(), probe_console_uart0_input_seen(), probe_console_usj_input_seen(), gpio)) {
+        s_console_uart_freed = true;
+        return false;
+    }
     return pl_pin_reserved(probe_chip_kind(), pkg, gpio);
+}
+
+bool probe_pin_release_allowed(int gpio)
+{
+    return !probe_pin_is_dangerous(gpio) || (s_console_uart_freed && pl_console_uart_pin(probe_chip_kind(), gpio));
 }
 
 /* @req HW-80. The name the address table gives an address that answered, or "unlisted". */

@@ -102,6 +102,7 @@ typedef struct {
     bool has_touch;
     bool uart_bridge;         /* UART0 input is seen, so 19/20 are usable */
     bool native_usb;          /* the console is the chip's USB: input arrives there, none on UART0 */
+    int uart_late_ms;         /* the bridge's first line arrives this many simulated ms into the run */
     bool no_driver;           /* a controller this build has no init for */
     bool size_assumed;        /* the map states no size; 240x320 assumed */
     /* @req HW-79: a supply the panel and touch hang off, switched from a GPIO;
@@ -214,6 +215,7 @@ typedef struct {
 extern gpio_state_t g_gpio;
 /* simhw.c: every pin that changed between driven and floating four times or more, as `gpio:state@ms,...` (H/L driven and read back, h/l driven not read, F floating). */
 void pin_edges_text(char *out, size_t size);
+void pins_left_driven_text(char *out, size_t size);
 extern unsigned g_hal_drives;
 extern lcd_state_t g_lcd;
 /* coverage.c: the configuration last started or changed, kept after a

@@ -366,6 +366,11 @@ the chip-wide default holds. Real UART0 evidence never expires mid-
 session and is never presumed before it is observed: every reset starts
 back at reserved, because nothing survives a reset to say otherwise.
 
+GPIO 43/44 (UART0 on an S2/S3) are the mirror case (HW-116): `pl_pin_reserved()` keeps them, and `probe_pin_is_dangerous()` frees them once console input
+has come over native USB and none over UART0 (`pl_console_uart_pin_free()`). That is no proof that no bridge is on them: a bridge's output on 44 fails the
+5 mA read-back (`contention`, struck off for the run), one behind a series resistor reads as a held pin; a later line on UART0 reserves them again, and a
+release still lets go (UART0 is not routed back to them: a bridge user resets the board). A pin the probe measured is class F, L or H in the record, a reserved one `R`; unverified on glass.
+
 **What is proven here and what is not.** `pl_native_usb_relaxed()`'s
 decision logic is host-tested (`test_logic.c`); the driver install and
 both reader tasks build clean for the targets with USB-Serial-JTAG. Neither of those

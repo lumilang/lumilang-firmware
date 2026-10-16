@@ -273,6 +273,16 @@ bool logic_console_is_native_usb(pl_chip_t chip, bool uart0_input_seen, bool usb
     return usb_input_seen && !uart0_input_seen && (chip == PL_CHIP_S2_S3 || chip == PL_CHIP_S3);
 }
 
+bool pl_console_uart_pin(pl_chip_t chip, int gpio)   // namecheck: ok pl_ is logic.c's prefix
+{
+    return (chip == PL_CHIP_S2_S3 || chip == PL_CHIP_S3) && (gpio == 43 || gpio == 44);
+}
+
+bool pl_console_uart_pin_free(pl_chip_t chip, bool uart0_input_seen, bool usb_input_seen, int gpio)   // namecheck: ok pl_ is logic.c's prefix
+{
+    return pl_console_uart_pin(chip, gpio) && logic_console_is_native_usb(chip, uart0_input_seen, usb_input_seen);
+}
+
 bool logic_scan_skips_pair(bool native_usb_console, int sda, int scl)
 {
     return native_usb_console && (sda == 19 || sda == 20 || scl == 19 || scl == 20);

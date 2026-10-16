@@ -412,6 +412,8 @@ void probe_touch_command(char *words);
 
 /* True for a pin that must never be driven on the running chip. */
 bool probe_pin_is_dangerous(int gpio);
+/* @req HW-116. Whether probe_release_one() may let go of `gpio`: any pin that is not dangerous, and 43/44 once they were freed. */
+bool probe_pin_release_allowed(int gpio);
 
 /* True when this board has reset repeatedly without a run completing, which
  * is what driving a pin that resets the board looks like from the inside.

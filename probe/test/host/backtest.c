@@ -94,7 +94,7 @@ void sim_note(const char *what, const char *fmt, ...)
 static bool truth_by_id(const char *id, truth_t *out)
 {
     return truth_rail_board(id, out) || truth_i2c_case(id, out) || truth_expander_case(id, out)
-           || truth_fingerprint_profile(id, out);
+           || truth_console_pins_case(id, out) || truth_fingerprint_profile(id, out);
 }
 
 static void setup(const truth_t *truth, void (*sink)(const char *line))
@@ -259,11 +259,12 @@ int main(int argc, char **argv)
     for (int command = 4; command < argc; command++) {
         dispatch_until_reset(argv[command]);
     }
-    char *seen = NULL, written[160], edges[2048];   /* the transcript and what the run did to the simulated hardware */
+    char *seen = NULL, written[160], edges[2048], driven[160];   /* the transcript and what the run did to the simulated hardware */
     writes_text(written, sizeof written);
     pin_edges_text(edges, sizeof edges);
-    if (asprintf(&seen, "%s\nhal_drives=%u\ni2c_writes=%s\nwrites_before_consent=%d\npin_edges=%s\n", op_transcript(), g_hal_drives,
-                 written, s_writes_before_consent, edges) < 0) {
+    pins_left_driven_text(driven, sizeof driven);
+    if (asprintf(&seen, "%s\nhal_drives=%u\ni2c_writes=%s\nwrites_before_consent=%d\npin_edges=%s\npins_left_driven=%s\n", op_transcript(), g_hal_drives,
+                 written, s_writes_before_consent, edges, driven) < 0) {
         return 2;
     }
     bool ok = needles_in(seen, argv[2], argv[3]);

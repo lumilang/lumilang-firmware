@@ -102,6 +102,18 @@ static void edge_note(int gpio)
     s_edge_last[gpio] = ++s_edge_count;
 }
 
+/* The pins still in an output mode, as `43,44`; empty when the run let go of every one. */
+void pins_left_driven_text(char *out, size_t size)
+{
+    size_t used = 0;
+    out[0] = '\0';
+    for (int gpio = 0; gpio <= 48 && used + 4 < size; gpio++) {
+        if (g_gpio.mode[gpio] != GM_INPUT) {
+            used += (size_t) snprintf(out + used, size - used, "%s%d", used ? "," : "", gpio);
+        }
+    }
+}
+
 void pin_edges_text(char *out, size_t size)
 {
     out[0] = '\0';
@@ -485,6 +497,9 @@ int uart_read_bytes(uart_port_t p, void *buf, uint32_t len, TickType_t wait)
     (void) p; (void) len; (void) wait;
     static const char RUN[] = "run\n";
     if (T.uart_bridge && s_uart_fed < (int) sizeof(RUN) - 1) {
+        if (s_uart_fed == 0 && T.uart_late_ms) {
+            vTaskDelay(pdMS_TO_TICKS(T.uart_late_ms));
+        }
         *(char *) buf = RUN[s_uart_fed++];
         return 1;
     }

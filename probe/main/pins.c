@@ -74,7 +74,7 @@ static bool hal_reserved(void *ctx, int gpio)
     return probe_pin_is_dangerous(gpio);
 }
 
-/* The shared observer's HAL, with this probe's reserved rule (19/20 relaxed) and its once-only
+/* The shared observer's HAL, with this probe's reserved rule (19/20 and 43/44 relaxed) and its once-only
  * report of an ADC unit it could not get. */
 const bfp_hal_t *probe_pin_hal(void)
 {
@@ -415,7 +415,7 @@ bool probe_pin_struck(int gpio)
 
 void probe_release_one(int gpio)
 {
-    if (gpio < 0 || probe_pin_is_dangerous(gpio)) {
+    if (gpio < 0 || !probe_pin_release_allowed(gpio)) {
         return;
     }
     /* Revokes the reservation an output config took, then a plain floating input. @req HW-8 */
