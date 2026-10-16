@@ -1,0 +1,13 @@
+{"session": {"id": "0123abcd-0000-4000-8000-000000000000", "origin": "identify", "state": "confirmed", "detection": {"best": "corpus:demo_board", "decision": "new"}}}
+{"seq": 0, "kind": "probe", "body": {"t": "fp", "chip": "ESP32", "cores": 2, "flash": {"mb": 4}}}
+{"seq": 1, "kind": "probe", "body": {"t": "i2cscan", "outcome": "ok"}}
+{"seq": 2, "kind": "ranked", "body": {"version": "probe-rank/2", "candidates": [{"id": "board_a", "rank": 1}, {"id": "board_b", "rank": 2}]}}
+{"seq": 3, "kind": "choice", "body": {"why": "drive_only", "split": {"worst": 1, "blocks": [1, 1], "expected_left": 1}, "chosen": "lamp", "validator": {"ok": true, "reason": null}}}
+{"seq": 4, "kind": "probe", "body": {"t": "ask", "id": "lamp.lit"}}
+{"seq": 5, "kind": "probe", "body": {"t": "answer", "id": "lamp.lit", "value": "dark ssid=HomeNet pass=hunter2"}}
+{"seq": 6, "kind": "ranked", "body": {"version": "probe-rank/2", "explain": {"summary": "2 offered, 1 ruled out"}, "candidates": [{"id": "board_b", "rank": 1, "explain": {"summary": "board_b: score 8, rank-explain says it agrees on chip; above board_a on score (8 against 6)", "unmeasured": [{"needs": "touch_sig"}]}}, {"id": "board_a", "rank": 2, "explain": {"summary": "board_a: score 6, last on the shortlist"}}]}}
+{"seq": 7, "kind": "candidate", "body": {"board": "board_b", "source": "catalogue", "rank": 1, "score": 8, "why": "shortlist rank 1; seen at AA:BB:CC:DD:EE:FF from 192.168.1.20", "provenance": {"via": "probe-rank/2", "explain": {"summary": "board_b: score 8, agrees on chip"}}}}
+{"seq": 8, "kind": "ledger", "body": {"excluded": [{"rule": "MR-6", "class": "hard", "ids": ["board_c", "board_d"]}]}}
+{"seq": 9, "kind": "choice", "body": {"step": "draw", "by": "chooser", "chosen": "draw", "why": "best_gain_per_cost", "rule": "the step with the most information per owner second", "validator": {"ok": true, "reason": null}, "split": null, "beat": [{"id": "lamp", "drive": "lamp", "bits": 1.0, "cost_s": 8, "per_second": 0.125}]}}
+{"seq": 10, "kind": "attempt", "body": {"verdict": "confirmed token=planted-secret-0123456789", "observations": []}}
+{"seq": 11, "kind": "probe", "body": {"t": "setup", "id": "board_b"}}
