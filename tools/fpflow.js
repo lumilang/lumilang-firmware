@@ -365,7 +365,7 @@ function makeFingerprint(env) {
     F.active = false;
     F.t.detect1 = now();
     env.status(t('status.read'));
-    report('detect').then(sessionOrSaid);
+    env.working(() => report('detect')).then(sessionOrSaid);
   }
 
   function loopLine(raw) {
@@ -389,9 +389,9 @@ function makeFingerprint(env) {
     if (!identifying() || !F.session) return;
     const sent = {probe: loop.lines.splice(0, 600), attempts: loop.pending.splice(0)};
     if (!extra) { env.waiting(false); $('fpBox').innerHTML = '<p class="fpwait">' + tx('loop.asking') + '</p>'; }
-    const reply = await call('POST', '/v1/setups/' + encodeURIComponent(F.session.id) + '/candidates',
+    const reply = await env.working(() => call('POST', '/v1/setups/' + encodeURIComponent(F.session.id) + '/candidates',
       compact({client: compact(payload().client), panel: {caps: ['step_ask']}, share: true, probe: sent.probe.length ? sent.probe : null,
-               attempts: sent.attempts.length ? sent.attempts : null, stay: true}), F.session.key, true);
+               attempts: sent.attempts.length ? sent.attempts : null, stay: true}), F.session.key, true));
     if (!reply || reply.rejected) {
       loop.lines.unshift(...sent.probe);
       loop.pending.unshift(...sent.attempts);
@@ -939,9 +939,9 @@ function makeFingerprint(env) {
     const job = trial.job;
     $('fpBox').innerHTML = '<p class="fpwait">' + tx('loop.asking') + '</p>';
     env.waiting(false);
-    const reply = (await testSession(job)) ? await call('POST', '/v1/setups/' + encodeURIComponent(F.session.id) + '/candidates', compact({
+    const reply = await env.working(async () => ((await testSession(job)) ? call('POST', '/v1/setups/' + encodeURIComponent(F.session.id) + '/candidates', compact({
       client: compact(payloadClient()), share: !env.shareOff(), attempts: [{line: job.line, verdict: 'reverted',
-        observations: kinds.map(kind => ({kind, value: kind === 'image.rotated' ? 180 : true, origin: 'user'}))}]}), F.session.key, true) : null;
+        observations: kinds.map(kind => ({kind, value: kind === 'image.rotated' ? 180 : true, origin: 'user'}))}]}), F.session.key, true) : null));
     const candidate = reply && !reply.rejected && (reply.candidates || [])[0], repaired = candidate && candidate.source === 'heuristic' ? flagRepair(job.line, candidate.line) : null;
     if (!repaired) { testFailed(reply ? 'repair.none' : 'repair.down'); return; }
     Object.assign(job, {line: repaired.line, repairs: 1, changed: repaired.changed, repaired: true});
@@ -1528,8 +1528,8 @@ function settingsFate(files, eraseAll, nvs) {
   return eraseAll || files.some(reaches) ? 'erased' : 'kept';
 }
 
-// @req WEB-39 - every part a run writes is fetched whole and size-checked before the board is asked or touched. A 5xx, a 429 or a
-// dropped connection is retried after PART_BACKOFF_MS (Retry-After wins, up to PART_WAIT_MAX_MS); another status fails at once.
+// @req WEB-39 - every part a run writes is fetched whole and size-checked before the board is erased. A 5xx, a 429 or a dropped
+// connection is retried after PART_BACKOFF_MS (Retry-After wins, up to PART_WAIT_MAX_MS); another status fails at once.
 // The parts wait on `run`, so a retry after a failed write downloads nothing. The manifests carry no hash, so none is checked.
 const PART_BACKOFF_MS = [500, 1500, 4000], PART_WAIT_MAX_MS = 30000;
 // A port that died with the chip's own USB never settles a reset or a close: the flasher gives up on both after this.
@@ -1554,18 +1554,39 @@ async function downloadPart(flasher, part) {
     await flasher.wait(seconds >= 0 ? Math.min(seconds * 1000, PART_WAIT_MAX_MS) : PART_BACKOFF_MS[attempt]);
   }
 }
-async function downloadParts(flasher, parts) {
-  const total = parts.reduce((sum, part) => sum + part.bytes, 0);
-  if (total > RUN_BYTES_MAX) throw downloadError(flasher, 'flash.download.big', {mb: Math.ceil(total / 1048576), max: RUN_BYTES_MAX / 1048576});
-  const run = flasher.run || {}, held = run.parts || (run.parts = new Map()), files = [];
-  for (const [index, part] of parts.entries()) {
-    if (!held.has(part.path)) {
-      flasher.progress(2, flasher.say('flash.download', {part: index + 1, parts: parts.length}));
-      held.set(part.path, await downloadPart(flasher, part));
-    }
-    files.push({data: held.get(part.path), address: part.offset});
+const runBytes = parts => parts.reduce((sum, part) => sum + part.bytes, 0), tooBig = parts => runBytes(parts) > RUN_BYTES_MAX;
+const planFile = part => ({address: part.offset, data: {length: part.bytes}, part});
+// A prefetch guess that misses costs bandwidth only; its failure stays in the job until take(), so the install reports it and the choice never does.
+function makePrefetch(flasher) {
+  const jobs = new Map();
+  return {
+    start(parts) {
+      if (tooBig(parts)) return;
+      for (const path of [...jobs.keys()]) if (!parts.some(part => part.path === path)) jobs.delete(path);
+      for (const part of parts) {
+        if (jobs.has(part.path)) continue;
+        const job = downloadPart(flasher, part);
+        job.catch(() => {});   // told at the install through take(), not here
+        jobs.set(part.path, job);
+      }
+    },
+    take(path) { const job = jobs.get(path); jobs.delete(path); return job; },
+  };
+}
+function likelyParts(manifest, firstManifest, chip) {
+  const stated = ((manifest && manifest.builds) || [])[0];
+  if (!stated) return [];
+  const combined = firstManifest && firstFlashBuild(firstManifest.builds, chip, stated.flashMb, panelDirectory(stated));
+  return (combined || stated).parts || [];
+}
+async function fetchedFiles(flasher, planned) {
+  const run = flasher.run || {}, held = run.parts || (run.parts = new Map());
+  for (const file of planned) {
+    if (!file.part) continue;
+    if (!held.has(file.part.path)) held.set(file.part.path, await (flasher.prefetch && flasher.prefetch.take(file.part.path) || downloadPart(flasher, file.part)));
+    file.data = held.get(file.part.path);
   }
-  return files;
+  return planned;
 }
 
 // The owner has confirmed this port and chip in this run (`flasher.run`, the page's, emptied when a run starts), or says so now.
@@ -1697,10 +1718,9 @@ async function romSession(flasher, choose, baud, slower) {
     const flash = measuredFlash(chip, await loader.readFlashId(), loader.chip.getFlashCap ? await loader.chip.getFlashCap(loader) : null);
     const psram = await measuredPsram(loader, chip), picked = Object.assign({chip, flash, psram, baud}, choose(chip, flash, psram));
     if (!picked.build) return picked;
-    flasher.busy('downloading');
-    let fileArray = await downloadParts(flasher, picked.build.parts);
     flasher.busy('preparing');
-    fileArray.push(...(picked.extra || []));
+    if (tooBig(picked.build.parts)) throw downloadError(flasher, 'flash.download.big', {mb: Math.ceil(runBytes(picked.build.parts) / 1048576), max: RUN_BYTES_MAX / 1048576});
+    let fileArray = picked.build.parts.map(planFile).concat(picked.extra || []);
     if (picked.update) {
       const plan = await updatePlan(loader, fileArray, picked.build.table, flasher.say);
       if (!plan.files) return Object.assign(picked, {build: null}, plan);
@@ -1708,6 +1728,7 @@ async function romSession(flasher, choose, baud, slower) {
     }
     picked.settings = settingsFate(fileArray, !!flasher.erase, picked.build.nvs);
     if (!(await ownerConfirmed(flasher, picked))) return Object.assign(picked, {build: null, declined: true});
+    fileArray = await fetchedFiles(flasher, fileArray);
     await writeImage(flasher, loader, fileArray, picked, note);
     return picked;
   } catch (error) {

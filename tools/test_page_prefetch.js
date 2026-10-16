@@ -16,10 +16,11 @@ async function run({reply, rom, language, settle = 30000}) {
   page = await detectPage({probe: {mode: 'boot-report'}, builds: BUILDS, lang: language, rom: Object.assign({chip: 'ESP32-S3', flashId: 0x1740ef, manualGate: true}, rom),
     partReply: (name, count) => { times.push([name, page.clock.now]); return reply ? reply(name, count, page) : null; }});
   await page.install('probe', {chip: 'ESP32-S3'});
+  await page.clock.advance(5000);
+  const asked = page.$('banner').innerHTML.includes('id="flashUse"');   // the question comes first, the downloads after the answer
+  if (asked) page.$('flashUse').click();
   await page.clock.advance(settle);
-  const asked = /Use this board/.test(page.$('banner').textContent);   // the owner's answer comes after the downloads
   const untouched = page.writes.length === 0 && page.writes.stray.length === 0;
-  if (asked) { page.$('flashUse').click(); await page.clock.advance(10000); }
   const text = page.$('banner').textContent;
   return {page, text, untouched, asked, attempts: times.filter(([name]) => name === FIRST).map(([, at]) => at)};
 }
@@ -74,15 +75,15 @@ module.exports = async function prefetchScenarios({check, scenario}) {
     check(page.parts.length === 0 && untouched && /more than this page holds in memory \(32 MB\)/.test(text), page.parts.length + ' ' + text);
   });
 
-  await scenario('the progress line counts the download, and a write that breaks offers Try again with the parts already held', async function again() {
+  await scenario('a download shows no progress of its own, and a write that breaks offers Try again with the parts already held', async function again() {
     const lines = [];
     const {page, text} = await run({rom: {failAt: 1}, reply: (name, count, page) => { lines.push(page.$('progress').querySelector('.msg').textContent); return null; }});
-    check(lines[0] === 'downloading firmware 1 of 5' && lines[1] === 'downloading firmware 2 of 5', 'download progress: ' + lines.slice(0, 2));
+    check(lines.length >= 5 && lines.every(line => !/download/i.test(line)), 'no download progress line: ' + lines);
     check(/Writing stopped/.test(text) && /The board may be incomplete/.test(text) && page.$('writeAgain'), text);
-    const fetched = page.parts.length;
+    const fetched = page.parts.length, attempts = page.writes.length;
     page.rom.failAt = undefined;
     page.$('writeAgain').click();
     await page.clock.advance(30000);
-    check(page.parts.length === fetched && page.writes.length === 2, 'no second download: ' + fetched + ' / ' + page.parts.length);
+    check(page.parts.length === fetched && page.writes.length === attempts + 1, 'no second download: ' + fetched + ' / ' + page.parts.length + ', writes ' + page.writes.length);
   });
 };

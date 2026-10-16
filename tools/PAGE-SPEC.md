@@ -30,7 +30,7 @@ Scope: `tools/mksite.py` (page `index.html`, copy `install/detect.html`, owner p
 
 **Confirm the setup (O; HW-73, WEB-24, WEB-34, SRV-29).** After the setup line is applied the panel asks and the page draws the glass card (`confirm.touch` four corners, `.keys`, or `.digits` typed here) from the panel's `confirm` lines; the panel reverts after 3 misses, 3 wrong digit pairs or 30 s, and the page waits 25 s for a first line (a panel from before HW-73 falls through to the proof). Only `kept` reaches the proof card: the outcome `success:true` returns `proof {url, check{digits, colours}}` and the person scans, types the digits or skips; typed wrong digits have no limit on the page (UNSPECIFIED). A board without touch shows a large code, corner marks and a dither strip (e-paper: one refresh, 45 s); the page takes the code typed (a board with keys also a key press) and offers `confirm.skip` (`screen skip`, kept unverified, no second check) and, after a revert, `confirm.anyway` (HW-106); a panel that never asks is `unverifiable`, said in the log. The server side is lumilang-fleet-api `contract/setups.md`, "Confirming a setup on the glass".
 
-**Flash (O, D-145).** Press Install or Update. The page fetches every part whole and size-checks it, then reaches the ROM loader and measures chip, flash and PSRAM. It asks "Use this board" only when the press does not already answer (chip and flash class match, button announced the settings fate). It then writes, shows progress and hard-resets. A retry builds a new loader and keeps the downloaded parts.
+**Flash (O, D-145).** From the moment a board is chosen or detected its likely parts download in the background, never as progress. Press Install or Update: the page reaches the ROM loader and measures chip, flash and PSRAM, asks "Use this board" only when the press does not already answer (chip and flash class match, button announced the settings fate), waits for any part still missing, size-checks every part, then writes, shows progress and hard-resets. A failed download is told then, with Try again. A retry builds a new loader and keeps the downloaded parts.
 
 **Handover and retry after reset (O).** The flasher lets go; the page polls `getPorts` for up to 20 s and opens the port. On an adapter known to ignore DTR/RTS it asks for the RESET button; otherwise it pulses RTS 250 ms and watches 3 s for any line, then tries the USB-Serial-JTAG sequence, then asks for the button. It sends `!sync` every 2 s, up to 8 times. Only a port the browser lists now is opened, never the object from before a re-enumeration. On an Espressif native-USB port the page sends no pulse of its own after the flasher's reset and listens. Open waits 8 s (an open that lands late is closed), setSignals, close and cancel 3 s; none can hold the page. A lost port is polled for 60 s, a failed takeback for 20 s; then a card offers "Try again" and "Choose another port" (the takeback card says "Another program" only when a listed port will not open), and a `connect` event runs the card's retry by itself.
 
@@ -40,11 +40,11 @@ Scope: `tools/mksite.py` (page `index.html`, copy `install/detect.html`, owner p
 
 ## 2. States: visible heading, one primary action
 
-Language: `navigator.language` starting `de` selects German, else English (§11). Strings marked `EN-only` are hard-coded English (§14). Progress block `data-state` is idle, working (status.preparing, downloading, writing, probing) or waiting (status.waiting); waiting hides the bar.
+Language: `navigator.language` starting `de` selects German, else English (§11). Strings marked `EN-only` are hard-coded English (§14). Progress block `data-state` is idle, working (status.preparing, writing, probing, or status.step while the service names the next step, drawn after 400 ms and marked `data-step`) or waiting (status.waiting); waiting hides the bar and wins over working.
 
 | State | Heading (key) | Primary action |
 |---|---|---|
-| list | search and filters | pick a board |
+| list | search and filters, no board count; six boards, the rest behind `list.more` | pick a board, or the large `detect.open` button below it |
 | no browser support | "This page needs Chrome or Edge" EN-only | Copy this page's address |
 | board card | board name | Install on this board (`flash.install.button`); Update is a second `.btn` of equal weight |
 | detect panel idle | `detect.head` | Start detection (`choice.identify`) |
@@ -55,7 +55,7 @@ Language: `navigator.language` starting `de` selects German, else English (§11)
 | restart card, older | `probe.card.is.older` | `probe.card.current` (flash) |
 | confirm board | `flash.confirm` | `flash.use` (`flash.anyway` if smaller) |
 | declined | `flash.declined` | `flash.another` |
-| preparing, downloading, writing | `status.*` | none, controls disabled |
+| preparing, writing | `status.*` | none, controls disabled |
 | write failed | `flash.stopped`, `flash.firstblock`, `flash.lost` | `flash.again` |
 | chip silent | "Hold BOOT, tap RESET" EN-only | Done, try again |
 | link retry, gone | "lost the port", "went off the cable" EN-only | none (automatic) |
@@ -76,7 +76,7 @@ Language: `navigator.language` starting `de` selects German, else English (§11)
 | screen failed | `fail.head` | Try again |
 | contribute | `contrib.head` | `contrib.send` (off until the licence box is ticked) |
 
-Phases in `S.phase` (not drawn): ready, flashProbe, handover, probing, flashPanel, handback, sending, complete. Link: idle, live, retry, gone. Busy: preparing, downloading, writing, testing, null.
+Phases in `S.phase` (not drawn): ready, flashProbe, handover, probing, flashPanel, handback, sending, complete. Link: idle, live, retry, gone. Busy: preparing, writing, testing, null.
 
 ## 3. Constants
 
@@ -147,6 +147,7 @@ Uses esp-web-tools 10.4.0; reads `#t=` link (v1, exp, mqtt); steps install, iden
 | one primary, no service text | test_page_onestep.js |
 | port reuse | test_page_port.js |
 | download retry | test_page_prefetch.js |
+| no counts, short list, Detect button, background download, next-step indicator | test_page_calm.js |
 | press as confirmation | test_page_press.js |
 | probe-first install | test_page_probefirst.js |
 | progress text | test_page_progress.js |

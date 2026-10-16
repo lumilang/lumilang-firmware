@@ -11,9 +11,9 @@ const FIRST = ['probe-esp32.bin', 'probe-esp32s3.bin', {name: 'panel-esp32s3'}, 
 const FLASHER = {chip: 'ESP32-S3', flashId: 0x1740ef};
 const WORDS = {
   en: {running: 'The probe is running. Do not unplug the board. The next question appears here when the probe asks.', probing: 'Testing your board',
-    writing: 'Writing the firmware', downloading: 'Downloading the firmware', unplug: 'Do not unplug the board.', details: /^Part \d of \d · [\d.]+ of [\d.]+ (MB|KB) · (\d+|…) KB\/s/},
+    writing: 'Writing the firmware', preparing: 'Preparing the write', unplug: 'Do not unplug the board.', details: /^Part \d of \d · [\d.]+ of [\d.]+ (MB|KB) · (\d+|…) KB\/s/},
   de: {running: 'Die Probe läuft. Zieh das Board nicht ab. Die nächste Frage erscheint hier, sobald die Probe fragt.', probing: 'Dein Board wird getestet',
-    writing: 'Die Firmware wird geschrieben', downloading: 'Die Firmware wird geladen', unplug: 'Zieh das Board nicht ab.', details: /^Teil \d von \d · [\d,]+ von [\d,]+ (MB|KB) · (\d+|…) KB\/s/},
+    writing: 'Die Firmware wird geschrieben', preparing: 'Das Schreiben wird vorbereitet', unplug: 'Zieh das Board nicht ab.', details: /^Teil \d von \d · [\d,]+ von [\d,]+ (MB|KB) · (\d+|…) KB\/s/},
 };
 const text = html => html.replace(new RegExp('<[^>]*>', 'g'), ' ').replace(new RegExp('\\s+', 'g'), ' ').trim();
 const hasButton = page => page.$('fpChoice').innerHTML.includes('id="fpIdentify"');
@@ -90,7 +90,7 @@ module.exports = async function probingScenarios({check, scenario}) {
         rom: FLASHER, partReply: (name, count) => (count === 1 ? new Promise(resolve => page.clock.setTimeout(() => { seen.download = Object.assign(status(page), {percent: page.$('progPct').textContent}); resolve(null); }, 500)) : null)});
       await page.install('probe');
       await page.clock.advance(30000);
-      check(seen.download && seen.download.sentence === words.downloading && seen.download.percent === '' && seen.download.note !== '' , language + ' download: ' + JSON.stringify(seen.download));
+      check(seen.download && seen.download.sentence === words.preparing && seen.download.percent === '' && seen.download.note !== '', language + ' a download shows no progress of its own: ' + JSON.stringify(seen.download));
     }
   });
 

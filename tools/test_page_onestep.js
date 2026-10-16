@@ -154,8 +154,8 @@ module.exports = async function oneStepScenarios({check, scenario}) {
     await idle.clock.advance(60);
     check(stateOf(idle) !== 'waiting', 'idle is not the waiting state');
     const css = generatePage().match(new RegExp('<style>[^]*?</style>', 'g')).join('');
-    check(/\.prog\[data-state=waiting\] \.prow[^{]*\{display:none\}/.test(css) && !/\.prog[^{]*\{[^}]*animation/.test(css) && /prefers-reduced-motion:reduce\)\{\.prog \.bar i\{transition:none/.test(css),
-          'the built CSS hides the bar while waiting, animates nothing and respects reduced motion');
+    check(/\.prog\[data-state=waiting\] \.prow[^{]*\{display:none\}/.test(css) && !/\.prog\[data-state=(waiting|idle)\][^{]*\{[^}]*animation/.test(css) && /data-state=working\]\[data-step\][^{]*\{animation/.test(css) && /prefers-reduced-motion:reduce\)\{\.prog \.bar i\{transition:none/.test(css),
+          'the built CSS hides the bar while waiting, animates only the working state and respects reduced motion');
   });
 
   await scenario('the detect panel speaks German throughout: heading, probe warning, session summary and what detection writes', async function germanPanel() {

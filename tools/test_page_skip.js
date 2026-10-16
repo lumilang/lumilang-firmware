@@ -11,13 +11,13 @@ const picks = P => P.$('boardList').querySelectorAll('[data-pick]');
 const text = html => html.replace(new RegExp('<[^>]*>', 'g'), ' ').replace(new RegExp('\\s+', 'g'), ' ').trim();
 
 module.exports = async function skipScenarios({check, scenario}) {
-  await scenario('"Can\u2019t find your board? Detect it" sits under the list and opens the detect panel with the warning and the safety lines', async function detect() {
+  await scenario('"Detect my board" sits under the list and opens the detect panel with the warning and the safety lines', async function detect() {
     const html = generatePage(), P = await loadSettled({probe: {mode: 'silent'}, html});   // namecheck: ok the page handle this file's scenarios use
     await P.ready;
     await P.clock.advance(60);
     check(picks(P).length > 1 && !picks(P).some(x => x.dataset.pick === '__probe'), 'the list holds boards only');
-    check(html.indexOf('id="detectOpen"') > html.indexOf('id="pickUnsupportedBox"') && html.includes('Can’t find your board? Detect it'),
-          'the link comes after the list, under that name');
+    check(html.indexOf('id="detectOpen"') > html.indexOf('id="pickUnsupportedBox"') && P.$('detectOpen').textContent === 'Detect my board',
+          'the button comes after the list, under that name');
     check(html.includes('<section class="card" id="detectPanel" hidden>'), 'the detect panel is closed until it is asked for');
     P.click('detectOpen');
     check(P.$('detectPanel').hidden === false && P.$('boardCard').hidden === true, 'one click opens it');

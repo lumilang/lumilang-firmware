@@ -1,8 +1,8 @@
 // @req WEB-35
 // From the press of Install until the run ends, one busy state disables every control that starts another serial action, with the
 // reason under the primary buttons; the entry points refuse in code; earlier cards are gone; an unplug says the write was interrupted
-// (or that nothing was written); the state passes from downloading to writing with no gap, "Do not unplug the board." shows only once
-// the write starts, and it clears when the run ends or its download fails, in English and German (tools/test_page.js runs this).
+// (or that nothing was written); the question comes before any download, the state passes from preparing to writing with no gap, "Do not unplug the board."
+// shows only once the write starts, and it clears when the run ends or its download fails, in English and German (tools/test_page.js runs this).
 
 'use strict';
 const {detectPage, loadSettled} = require('./pageharness');
@@ -13,11 +13,9 @@ const CONTROLS = ['updateGo', 'installGo', 'detectOpen', 'fpIdentify', 'fpRun', 
 const PRESSED = ['installGo', 'updateGo', 'fpIdentify', 'detectOpen', 'justConnect', 'resetBoard', 'rerunRun'];
 const WORDS = {
   en: {reason: 'Wait until the write has finished.', unplug: 'Do not unplug the board.', probing: 'Testing your board', interrupted: /the write was interrupted/,
-    download: ['Wait until the firmware has downloaded.', 'Your board is not touched yet.'],
     prepare: ['Wait until the page has prepared the write.', 'Your board is not touched yet.'], nothingWritten: /unplugged before anything was written/,
     failed: /could not be downloaded \(HTTP 503\)/},
   de: {reason: 'Warte, bis das Schreiben fertig ist.', unplug: 'Zieh das Board nicht ab.', probing: 'Dein Board wird getestet', interrupted: /deshalb wurde das Schreiben unterbrochen/,
-    download: ['Warte, bis die Firmware geladen ist.', 'Dein Board wird noch nicht verändert.'],
     prepare: ['Warte, bis die Seite das Schreiben vorbereitet hat.', 'Dein Board wird noch nicht verändert.'], nothingWritten: /abgezogen, bevor etwas geschrieben wurde/,
     failed: /konnte nicht geladen werden \(HTTP 503\)/},
 };
@@ -29,7 +27,8 @@ const mixed = page => CONTROLS.filter(id => drawn(page, id) && !(page.$(id).disa
 const freed = page => CONTROLS.filter(id => drawn(page, id) && (page.$(id).disabled !== false || page.$(id).getAttribute('aria-disabled') !== 'false'));
 const counts = page => JSON.stringify([page.chooser.calls, page.writes.length, page.writes.stray.length]);
 
-const reasons = page => ['updateWhy', 'installWhy', 'identifyWhy'].map(id => page.$(id).hidden ? '' : page.$(id).textContent);
+// The reason under each primary button; the Start detection card is drawn again with each state, which the harness cannot follow by id.
+const reasons = page => ['updateWhy', 'installWhy'].map(id => page.$(id).hidden ? '' : page.$(id).textContent);
 const note = page => page.$('unplug').hidden ? '' : page.$('unplug').textContent;
 // What the busy state shows now, then every entry point pressed: it must change nothing.
 const pressed = page => {
@@ -136,11 +135,12 @@ async function downloadScenarios({check, scenario}) {
       await page.install('probe', {chip: 'ESP32-S3'});
       await page.clock.advance(30000);
       seen.confirm = pressed(page);
+      check(page.parts.length === 0, 'the question comes before any download: ' + page.parts.length);
       page.$('flashUse').click();
       seen.handover = pressed(page);   // the click's answer has not run yet: this is the moment a gap would be
       await page.clock.advance(30000);
       check(seen.download && seen.download.mixed.length === 0, 'during the download every control is disabled: ' + JSON.stringify(seen.download));
-      check(seen.download.reasons.every(line => line === words.download[0]) && seen.download.note === words.download[1], 'with the download reason and the untouched note: ' + JSON.stringify(seen.download));
+      check(seen.download.reasons.every(line => line === words.prepare[0]) && seen.download.note === words.prepare[1], 'with the preparing reason and the untouched note: ' + JSON.stringify(seen.download));
       check(seen.download.after === seen.download.before && /,0,0\]$/.test(seen.download.before), 'pressing every entry point started and wrote nothing: ' + seen.download.before + ' ' + seen.download.after);
       check(seen.confirm.mixed.length === 0 && seen.confirm.reasons.every(line => line === '') && seen.confirm.note === '' && seen.confirm.after === seen.confirm.before,
         'at the question the controls stay disabled, with no working reason beside the owner\u2019s question: ' + JSON.stringify(seen.confirm));
@@ -164,8 +164,10 @@ async function downloadScenarios({check, scenario}) {
           seen.progress = page.progress();
         }, () => ({status: 503}))});
       await page.install('probe', {chip: 'ESP32-S3'});
+      await page.clock.advance(5000);
+      page.$('flashUse').click();
       await page.clock.advance(30000);
-      check(seen.retry && seen.retry.mixed.length === 0 && seen.retry.note === words.download[1] && seen.retry.after === seen.retry.before, 'between two attempts the state holds: ' + JSON.stringify(seen.retry));
+      check(seen.retry && seen.retry.mixed.length === 0 && seen.retry.note === words.prepare[1] && seen.retry.after === seen.retry.before, 'between two attempts the state holds: ' + JSON.stringify(seen.retry));
       check(words.nothingWritten.test(seen.progress || ''), 'an unplug before the write says nothing was written: ' + seen.progress);
       check(words.failed.test(text(page.$('banner').innerHTML)) && page.$('writeAgain'), 'the download message: ' + text(page.$('banner').innerHTML));
       check(freed(page).length === 0 && page.$('unplug').hidden && page.writes.length === 0 && page.writes.stray.length === 0, 'every control is back, nothing was written: ' + JSON.stringify(freed(page)));
