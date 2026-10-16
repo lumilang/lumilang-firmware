@@ -285,7 +285,7 @@ function makeFingerprint(env) {
     F.lib = lr.library || {version: null, boards: {}, catalogue: {}};
     if (!lr.ok) env.log('[board library refused: ' + lr.errors.slice(0, 3).join(', ') + ']');
     // A restart is a new run: the old session is abandoned (still in the browser's list, so its record can be deleted), its steps dropped.
-    env.clearTimeout(loop.timer); Object.assign(loop, {pending: [], lines: [], step: null, current: null, reply: null, failures: 0, seen: [], consent: {}, installed: null, probeGone: false, said: []});
+    env.clearTimeout(loop.timer); Object.assign(loop, {pending: [], lines: [], step: null, current: null, reply: null, failures: 0, seen: [], consent: {}, installed: null, probeGone: false, said: [], findingWaits: 0});
     Object.assign(F, {halted: false, active: true, raw: null, tried: [], sectionMissing: false, session: null, starting: null, entry: null, outcome: null, attempt: null, passedLine: null});
     F.testFor = env.testFor ? env.testFor() : null; if (F.testFor) F.choice = null;  // @dbg
     F.t.detect0 = now();
@@ -422,7 +422,7 @@ function makeFingerprint(env) {
     if (probeHere && !needsConsent(loop, candidate, step)) { runStep(step); return; }
     running(false);   // from here the card waits on the person, and the probe on the card
     if (probeHere && candidate) { askConsent(candidate, reply, step); return; }   // no candidate: nothing to name, so nothing is driven
-    if (!candidate && reply.not_recognised) { env.waiting(false); stepCard('none', notRecognisedHtml(reply, tx), notRecognisedSlots(reply, tx)); wireNotRecognised($, env); return; }
+    if (!candidate && reply.not_recognised) { env.waiting(false); showNotRecognised(reply, {$, environment: env, translate: t, tx, escapeHtml: esc, call, session: F.session, loop, askAgain: nextCandidate, identifying, show: (body, slots) => stepCard('none', body, slots)}); return; }
     if (!candidate || NOT_FOUND.includes(step.kind)) { notFound(); return; }
     env.waiting(true);   // the silent stop: the person decides now, and the page says so
     const offer = offerParts(passed, probeStep, step, tx, env.panelBeside);
@@ -1638,16 +1638,63 @@ function questionParts(question, unsure, tx, escapeHtml, tagLength) {
   preview: !!question.preview, slots: question.withUnknown ? {} : {link: '<button class="link" id="fpUnsure">' + tx('loop.dontknow') + '</button>'}};
 }
 
-// The service says no library board is near: only the actions its `can` lists, and never an install.
-// Reporting has no button: the contribution endpoint takes only a confirmed session (contract/setups.md), which an unrecognised board never reaches.
-function canOf(reply) { return Array.isArray(reply.not_recognised.can) ? reply.not_recognised.can : []; }
-function notRecognisedHtml(reply, tx) {
-  return '<div id="fpNotRecognised"><p class="hint">' + tx('notrec.why') + '</p>' + (canOf(reply).includes('report') ? '<p class="hint" id="fpReportNote">' + tx('notrec.report') + '</p>' : '') + '</div>';
+// The service says no library board is near: never an install or the list. A finding (SRV-72) is said in the page's own sentences,
+// its fields filled in; the primary slot stays empty for the support request (WEB-70).
+const FINDING_POLL_MS = 5000, FINDING_POLLS = 36, FINDING_WAITS = 2, FINDING_BLOCKED = ['epaper', 'no-driver', 'not-in-catalogue'];
+function httpsHost(url) {
+  const found = new RegExp('^https:[/]{2}([^/?#\\s]+)').exec(String(url || ''));
+  return found ? found[1] : null;
 }
-function notRecognisedSlots(reply, tx) {
-  const can = canOf(reply);
-  return {head: tx('notrec.head'), primary: can.includes('choose') ? '<button class="btn" id="fpPicker">' + tx('notrec.choose') + '</button>' : '',
-          link: can.includes('describe') ? '<button class="link" id="fpDescribe">' + tx('notrec.describe') + '</button>' : ''};
+function findingOf(reply) { return reply.finding && FINDING_BLOCKED.includes(reply.finding.blocked) ? reply.finding : null; }
+function notRecognisedHtml(reply, tx, escapeHtml) {
+  const finding = findingOf(reply), host = finding && httpsHost(finding.url);
+  const looks = !finding ? '' : finding.name ? tx('notrec.looks', {name: (finding.maker && !finding.name.includes(finding.maker.split(' ')[0]) ? finding.maker + ' ' : '') + finding.name})
+    : finding.maker ? tx('notrec.looks.maker', {maker: finding.maker}) : tx('notrec.looks.unnamed');
+  const body = finding
+    ? '<p id="fpFinding">' + looks + (host ? ' · <a id="fpFindingSource" href="' + escapeHtml(finding.url) + '" target="_blank" rel="noopener">' + escapeHtml(host) + '</a>' : '') + '</p>' +
+      '<p class="hint">' + tx('notrec.blocked.' + finding.blocked) + '</p>'
+    : '<p class="hint">' + tx('notrec.why') + '</p>' + (reply.ai === 'pending' ? '<p class="fpwait" id="fpLooking">' + tx('notrec.looking') + '</p>' : '');
+  return '<div id="fpNotRecognised">' + body + '<details id="fpTellMore"><summary>' + tx('notrec.tell') + '</summary><p class="hint" id="fpHave"></p>' +
+    '<p><input id="fpTell" maxlength="500" autocomplete="off" placeholder="' + tx('notrec.tell.ph') + '"> <button class="mini" id="fpTellSend">' + tx('notrec.tell.send') + '</button></p>' +
+    '<p class="hint" id="fpTellSaid" role="status"></p></details></div>';
+}
+// @req WEB-34 - the not-recognised end gives back what the session holds: the finding, what happens next, one optional field, Get help.
+async function showNotRecognised(reply, card) {
+  const {$, environment, translate, session} = card, at = '/v1/setups/' + encodeURIComponent(session.id), helps = !!(environment.setup && environment.setup.showHelp);
+  card.show(notRecognisedHtml(reply, card.tx, card.escapeHtml), {head: card.tx(findingOf(reply) ? 'notrec.found' : 'notrec.head'),
+    secondary: helps ? '<button class="btn ghost" id="fpAskHelp">' + card.tx('notrec.help') + '</button>' : ''});
+  const held = await readSession(card, at);
+  if (!$('fpNotRecognised')) return;
+  const photos = (held.photos || []).filter(photo => photo && photo.confirmed === true && PHOTO_HASH.test(photo.sha256)).map(photo => ({sha256: photo.sha256}));
+  $('fpHave').textContent = translate(photos.length ? 'notrec.have.photo' : 'notrec.have', {n: photos.length});
+  $('fpTellSend').onclick = async () => {
+    const text = $('fpTell').value.trim();
+    if (!text) return;
+    const answer = await card.call('POST', at + '/evidence', httpsHost(text) || text.startsWith('http:') ? {url: text} : {listing: text}, session.key, true);
+    $('fpTellSaid').textContent = translate(answer && !answer.rejected ? 'notrec.tell.added' : 'notrec.tell.failed');
+  };
+  if (helps) $('fpAskHelp').onclick = () => {
+    environment.setup.showHelp({id: session.id, key: session.key, photos});
+    if ($('ssHelp') && $('ssHelp').scrollIntoView) $('ssHelp').scrollIntoView();
+  };
+  if (reply.ai === 'pending' && !reply.finding) awaitFinding(card, at, held);
+}
+async function readSession(card, at) {
+  const read = await card.call('GET', at, null, card.session.key, true);
+  return read && !read.rejected ? read : {};
+}
+// The AI call ends after the answer that started it (DEV a3623d24): read the session, never a counted write, until none runs; then ask once more.
+async function awaitFinding(card, at, held) {
+  const {$, loop} = card;
+  loop.findingWaits = (loop.findingWaits || 0) + 1;
+  if (loop.findingWaits > FINDING_WAITS) { $('fpLooking').hidden = true; return; }
+  for (let read = held, polls = 0; polls <= FINDING_POLLS; polls++) {
+    if (!(read.ai || []).some(row => row && row.status === 'running')) { card.askAgain(); return; }
+    await new Promise(resolve => card.environment.setTimeout(resolve, FINDING_POLL_MS));
+    if (!$('fpNotRecognised') || !card.identifying()) return;
+    read = await readSession(card, at);
+  }
+  $('fpLooking').hidden = true;
 }
 // The WEB-32 form, opened from its link; a closed one is not shown at all.
 function openDescribe($) {
@@ -1655,11 +1702,6 @@ function openDescribe($) {
   details.open = true;
   if (details.ontoggle) details.ontoggle();
   if (details.scrollIntoView) details.scrollIntoView();
-}
-// Two actions have a button; reporting is only said (see notRecognisedHtml). Describe opens the WEB-32 form.
-function wireNotRecognised($, environment) {
-  if ($('fpPicker')) $('fpPicker').onclick = () => environment.showPicker();
-  if ($('fpDescribe')) $('fpDescribe').onclick = () => openDescribe($);
 }
 // The probe's open question: in the service's words when it gave its own for that id, else in the probe's; null when none is open.
 function stepQuestion(step, translate) {

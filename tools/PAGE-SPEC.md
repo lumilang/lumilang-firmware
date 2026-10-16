@@ -70,7 +70,7 @@ Language: `navigator.language` starting `de` selects German, else English (§11)
 | not passed | `loop.notpassed` | `loop.no` |
 | test consent, failed | `test.head`, `test.failed` | `consent.try`, `test.again` |
 | not found | `loop.notfound` | none primary (§14) |
-| not recognised | `notrec.head` | `notrec.choose` |
+| not recognised | `notrec.head`, with a finding `notrec.found` | none primary (kept for WEB-70's support request); secondary `notrec.help` |
 | service or gate down | `loop.down`, `gate.closed` | `loop.again`, `gate.again` |
 | glass confirm | `confirm.touch`, `.keys`, `.digits` | `confirm.skip`, `confirm.nothing`; digits: `proof.check` |
 | screen proof | `proof.qr`, `proof.digits` | `proof.scanned`, `proof.check` |

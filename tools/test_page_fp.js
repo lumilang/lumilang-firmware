@@ -1228,37 +1228,78 @@ scenario('a candidates answer with nothing to offer or test shows one not-found 
 });
 
 // The answer lumilang-fleet-api returns for a board no library board is near: no candidate, `not_recognised`, and the matcher's other sources silent.
-const notRecognisedService = field => async (url, init) => {
+// `extra` joins the candidates answer; `session` is what GET /v1/setups/{id} answers, or a function of how often it was read.
+const notRecognisedService = (field, extra = {}, session = {photos: [], ai: []}) => async (url, init) => {
+  if (init.method === 'GET' && url === API + '/v1/setups/s1') {
+    notRecognisedService.reads = (notRecognisedService.reads || 0) + 1;
+    return {status: 200, body: typeof session === 'function' ? session(notRecognisedService.reads) : session};
+  }
   const reply = await fpSession.service({candidates: THREE})(url, init);
   if (!url.endsWith(CANDIDATES)) return reply;
-  const body = {experimental: true, candidates: [], more: false, served: 0, limit: 8, ai: 'off', ai_reason: 'off', perfect: null, suggestions: [], step: {kind: 'none', why: ''}};
+  const body = Object.assign({experimental: true, candidates: [], more: false, served: 0, limit: 8, ai: 'off', ai_reason: 'off', perfect: null, suggestions: [], step: {kind: 'none', why: ''}},
+    typeof extra === 'function' ? extra() : extra);
   return Object.assign({}, reply, {body: field === undefined ? body : Object.assign(body, {not_recognised: field})});
 };
+const NOT_RECOGNISED = {can: ['choose', 'describe', 'report']};
+// DEV session a3623d24's finding as the service answers it (SRV-72), with the name a board-reader/4 call gives.
+const RECORDED_FINDING = {name: 'XIAO ePaper driver board EE04', maker: 'Seeed Studio', url: 'https://wiki.seeedstudio.com/EE04_with_esphome_advanced', confidence: 'high', blocked: 'epaper'};
 
-scenario('not_recognised with no candidate says so, offers the list, describe and report and no install (display-fleet#2303)', async function notRecognised() {
-  const page = await detected({identify: true, steps: probeSteps(), svc: notRecognisedService({can: ['choose', 'describe', 'report']})});
+scenario('not_recognised with no candidate says so, offers one optional field and Get help, never the list or an install (display-fleet#2303)', async function notRecognised() {
+  const page = await detected({identify: true, steps: probeSteps(), svc: notRecognisedService(NOT_RECOGNISED, {}, {photos: [{sha256: 'ab'.repeat(32), confirmed: true}], ai: []})});
+  await page.clock.advance(50);
   const box = page.step();
-  check(inBox(page, 'fpNotRecognised') && box.includes('This board is not recognised.') && box.includes('not close to any board we know'), 'said: ' + box.slice(0, 300));
+  check(inBox(page, 'fpNotRecognised') && page.$('cardHead').innerHTML.includes('This board is not recognised.') && box.includes('not close to any board we know'), 'said: ' + box.slice(0, 300));
   check(!box.includes('This looks like') && !inBox(page, 'fpUse') && !inBox(page, 'fpNo') && !inBox(page, 'fpNotFound') && !page.sim.sent.some(line => line.startsWith('setup ')),
         'no board named and no install');
-  check(inBox(page, 'fpPicker') && inBox(page, 'fpDescribe') && inBox(page, 'fpReportNote') && !inBox(page, 'fpRun') && !inBox(page, 'fpImpGo'), 'exactly the three actions: ' + box);
-  page.click('fpPicker');
-  check(page.$('cards').dataset.card === 'select', 'choosing opens the list');
-  page.click('fpDescribe');
+  check(!inBox(page, 'fpPicker') && !inBox(page, 'fpDescribe') && !inBox(page, 'fpReportNote') && !inBox(page, 'fpRun') && inBox(page, 'fpTell') && inBox(page, 'fpAskHelp'),
+        'no list and no second questionnaire; the field and Get help: ' + box);
+  check(page.$('fpHave').textContent === 'Your answers and 1 photo(s) are already part of this setup.', 'what the session holds is said, not asked again: ' + page.$('fpHave').textContent);
+  page.$('fpTell').value = 'https://shop.example/ee04';
+  page.click('fpTellSend');
   await page.clock.advance(50);
-  check(page.$('ssDetails').open === true && page.$('ssEvidence').innerHTML.includes('ssGuess'), 'describing opens the form for what the person knows');
+  check(bodies(page).includes('POST /v1/setups/s1/evidence {"url":"https://shop.example/ee04"}') && page.$('fpTellSaid').textContent === 'Added to this setup.',
+        'the field adds to the same session: ' + bodies(page).split('\n').filter(line => line.includes('/evidence')).join(' | '));
 });
 
-scenario('not_recognised offers only what its can lists', async function notRecognisedCan() {
-  const page = await detected({identify: true, steps: probeSteps(), svc: notRecognisedService({can: ['choose']})});
-  check(inBox(page, 'fpNotRecognised') && inBox(page, 'fpPicker') && !inBox(page, 'fpDescribe') && !inBox(page, 'fpReportNote'), page.step());
+scenario('a finding is said in the page’s own words with its source, and Get help opens for this session (SRV-72)', async function notRecognisedFinding() {
+  const page = await detected({identify: true, steps: probeSteps(), svc: notRecognisedService(NOT_RECOGNISED, {finding: RECORDED_FINDING})});
+  await page.clock.advance(50);
+  const box = page.step();
+  check(page.$('cardHead').innerHTML.includes('We cannot set up this board yet.') && box.includes('Looks like: Seeed Studio XIAO ePaper driver board EE04') &&
+        box.includes('href="https://wiki.seeedstudio.com/EE04_with_esphome_advanced"') && box.includes('>wiki.seeedstudio.com</a>'), 'named with its source: ' + box.slice(0, 400));
+  check(box.includes('e-paper screen this setup cannot install yet; we keep what this setup found so the board can be added.') && !inBox(page, 'fpLooking'), 'why not, and what happens next');
+  check(page.$('slotPrimary').innerHTML === '' && page.$('slotSecondary').innerHTML.includes('id="fpAskHelp"'), 'the primary slot is left for the support request (WEB-70); Get help is secondary');
+  page.click('fpAskHelp');
+  await page.clock.advance(50);
+  check(page.requests.some(request => request.method === 'GET' && request.url === API + '/v1/setups/s1/support') && page.$('ssHelp').innerHTML.includes('ssHelpConsent'),
+        'Get help reads this session’s support link and asks its own consent first: ' + page.$('ssHelp').innerHTML.slice(0, 200));
+});
+
+scenario('a finding with neither a name nor an https source names no board and links nothing', async function notRecognisedFindingBare() {
+  const page = await detected({identify: true, steps: probeSteps(), svc: notRecognisedService(NOT_RECOGNISED, {finding: {name: null, maker: null, url: 'javascript:alert(1)', confidence: 'medium', blocked: 'no-driver'}})});
+  const box = page.step();
+  check(box.includes('Looks like: a board we could not name') && !inBox(page, 'fpFindingSource') && !box.includes('javascript:') && box.includes('no display driver for it yet'), box.slice(0, 400));
+});
+
+scenario('with the AI still running the card waits on the session, then asks once more and shows the finding (DEV a3623d24)', async function notRecognisedPending() {
+  let asked = 0;
+  notRecognisedService.reads = 0;
+  const extra = () => (++asked === 1 ? {ai: 'pending', ai_reason: null} : {ai: 'ready', finding: RECORDED_FINDING});
+  const page = await detected({identify: true, steps: probeSteps(), svc: notRecognisedService(NOT_RECOGNISED, extra, reads => ({photos: [], ai: [{kind: 'evidence', status: reads < 3 ? 'running' : 'done'}]}))});
+  await page.clock.advance(50);
+  check(inBox(page, 'fpLooking') && !inBox(page, 'fpFinding'), 'said that it is still looking: ' + page.step().slice(0, 300));
+  const before = sent(page).filter(request => request.url.endsWith(CANDIDATES)).length;
+  await page.clock.advance(12000);
+  check(sent(page).filter(request => request.url.endsWith(CANDIDATES)).length === before + 1 && inBox(page, 'fpFinding') && page.step().includes('XIAO ePaper driver board EE04'),
+        'one more candidates request once no call runs, and the finding shown: ' + page.step().slice(0, 300));
 });
 
 scenario('not_recognised in German is German throughout', async function notRecognisedGerman() {
-  const page = await detected({identify: true, page: {lang: 'de-DE'}, steps: probeSteps(), svc: notRecognisedService({can: ['choose', 'describe', 'report']})});
-  const text = page.step().replace(/<[^>]*>/g, ' ');
-  check(text.includes('Dieses Board wird nicht erkannt.') && text.includes('Board aus der Liste wählen') && text.includes('Board beschreiben') && text.includes('melden'), text);
-  check(!/\b(board|the|not|list|describe|install|reporting)\b/i.test(text.replace(/Board/g, '')), 'no English word: ' + text);
+  const page = await detected({identify: true, page: {lang: 'de-DE'}, steps: probeSteps(), svc: notRecognisedService(NOT_RECOGNISED, {finding: RECORDED_FINDING})});
+  await page.clock.advance(50);
+  const text = page.step().replace(/<[^>]*>/g, ' ').replace(/XIAO ePaper driver board EE04|Seeed Studio|wiki\.seeedstudio\.com/g, '');
+  check(text.includes('Dieses Board können wir noch nicht einrichten.') && text.includes('Sieht aus wie:') && text.includes('Im Forum fragen') && text.includes('Noch etwas'), text);
+  check(!/\b(board|the|not|list|describe|install|reporting|looks|forum)\b/i.test(text.replace(/Board/g, '').replace(/Forum/g, '')), 'no English word: ' + text);
 });
 
 scenario('a null or missing not_recognised leaves the not-found card as it was', async function notRecognisedAbsent() {

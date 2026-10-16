@@ -80,11 +80,18 @@ async function drawRun() {
   shots.push(snapshot(page, 'test-failed'));
   return shots;
 }
+// The not-recognised answer with DEV session a3623d24's finding (SRV-72), the longest end card.
+const FINDING = {name: 'XIAO ePaper driver board EE04', maker: 'Seeed Studio', url: 'https://wiki.seeedstudio.com/EE04_with_esphome_advanced', confidence: 'high', blocked: 'epaper'};
+const withFinding = service => async (url, init) => {
+  const reply = await service(url, init);
+  return url.endsWith('/candidates') ? Object.assign({}, reply, {body: Object.assign({}, reply.body, {not_recognised: {can: []}, finding: FINDING})}) : reply;
+};
 // Every card a run can show, once: the browser replays these.
 async function cardTour() {
   const {shots} = await detectionRun();
   const none = await fpSession({fp: BOARD, identify: true, svc: fpSession.service({candidates: [], steps: [{kind: 'none', commands: [], why: ''}]})});
-  return shots.concat(snapshot(none, 'none'), await drawRun());
+  const unknown = await fpSession({fp: BOARD, identify: true, svc: withFinding(fpSession.service({candidates: [], steps: [{kind: 'none', commands: [], why: ''}]}))});
+  return shots.concat(snapshot(none, 'none'), snapshot(unknown, 'not-recognised'), await drawRun());
 }
 
 async function shellScenarios({check, scenario}) {
