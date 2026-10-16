@@ -1,10 +1,10 @@
 # name	sed edit on probe/main/lamp.c
 the black stripe asks no position	s/!strcmp(pattern->name, "stripes") \&\& !strcmp(value, "black")/0/
-the reversed stripes ask no group	s/!strcmp(pattern->name, "stripes") \&\& !strcmp(value, "reversed")/0/
 again is taken as the answer	s/"again") \&\& \*shown < LAMP_SHOW_MAX);/"again") \&\& 0);/
 again is not capped	s/"again") \&\& \*shown < LAMP_SHOW_MAX);/"again"));/
 the bit index is the position	s/"%d", position - 1)/"%d", position)/
-a byte swap reads as no swap	s/{"green", "red", "\\"colour.order\\":\\"rgb\\",\\"colour.byte_swapped\\":true"}/{"green", "red", "\\"colour.order\\":\\"rgb\\""}/
-a blue red fill names the order	s/{"red", "blue", "\\"colour.order\\":\\"unknown\\"/{"red", "blue", "\\"colour.order\\":\\"bgr\\"/
 unknown millimetres read as zero	s/pick >= 0 \&\& pick < 5 ?/pick >= 0 ?/
-the red fill draws green	s/name\[0\] == 'r' ? 0xF800 : 0x07E0/name[0] == 'r' ? 0x07E0 : 0x07E0/
+the blue fill draws red	s/BLUE. Which colour do you see?", COLOURS, 11, 0x001F/BLUE. Which colour do you see?", COLOURS, 11, 0xF800/
+the white fill draws yellow	s/COLOURS, 11, 0xFFFF/COLOURS, 11, 0xFFE0/
+a fill offers the stripes answers	s/"The whole panel is filled with pure GREEN. Which colour do you see?", COLOURS/"The whole panel is filled with pure GREEN. Which colour do you see?", STRIPES/
+a garbled stripe row reads as fine	s/{"stripes", "garbled", "\\"image.garbled\\":true"}/{"stripes", "garbled", "\\"image.garbled\\":false"}/

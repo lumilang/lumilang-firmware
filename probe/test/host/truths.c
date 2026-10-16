@@ -40,7 +40,8 @@ bool truth_rail_board(const char *id, truth_t *truth)
     bool bridge = !strcmp(id, "t_display_s3_uart_bridge");
     bool bus = usb || bridge || !strcmp(id, "t_display_s3_rail_bus");
     bool always_on = !strcmp(id, "t_display_s3_lamp_on"), active_low = !strcmp(id, "t_display_s3_lamp_low");   /* @req HW-86 */
-    if (strcmp(id, "t_display_s3_rail_hypothesis") && !bus && !always_on && !active_low) {
+    bool serial = !strcmp(id, "t_spi_colour");   /* @req HW-136: the same glass on a serial bus, for the byte-order flag */
+    if (strcmp(id, "t_display_s3_rail_hypothesis") && !bus && !always_on && !active_low && !serial) {
         return false;
     }
     blank(truth);
@@ -55,6 +56,13 @@ bool truth_rail_board(const char *id, truth_t *truth)
     memcpy(truth->sig, SIG, sizeof SIG);
     memcpy(truth->data, DATA, sizeof DATA);
     truth->data_width = 8;
+    if (serial) {
+        static const int SERIAL_SIGNALS[8] = {8, 9, -1, 6, 7, 5, 38, -1};
+        truth->bus = BUS_SPI;
+        truth->data_width = 0;
+        memcpy(truth->sig, SERIAL_SIGNALS, sizeof SERIAL_SIGNALS);
+        memset(truth->data, -1, sizeof truth->data);
+    }
     truth->bl_pin = always_on ? -1 : 38;
     truth->bl_rest_lit = always_on;   /* lit whatever any pin does */
     truth->bl_active = active_low ? 0 : 1;

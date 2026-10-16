@@ -62,7 +62,8 @@ async function detectionRun(options = {}) {
   }
   return {page, shots};
 }
-// A chosen board's test: its consent, the bars and corner pictures, and the failure card after an answer no setting mends.
+// A chosen board's test: its consent, the stripes, the four fills and the corner picture, and the failure card after an answer no setting mends.
+const PREVIEWS = {stripes: 'stripes', blue: 'fill-blue', red: 'fill-red', green: 'fill-green', white: 'fill-white', corner: 'corner'};
 async function drawRun() {
   const page = await detectPage({probe: {mode: 'boot-report', hello: HELLO, steps: probe()}, builds: DRAW_BUILDS, service: repairService()});
   pickBoard(page, LISTED);
@@ -70,8 +71,8 @@ async function drawRun() {
   for (let spent = 0; spent < 120 && !page.step().includes('id="testTry"'); spent++) await page.clock.advance(250);
   const shots = [snapshot(page, 'test-consent')];
   page.click('testTry');
-  for (const [pattern, answer] of [['bars', 'garbled'], ['corner', 'tl']]) {
-    for (let spent = 0; spent < 120 && !page.step().includes('data-preview="' + pattern + '"'); spent++) await page.clock.advance(250);
+  for (const [pattern, answer] of [['stripes', 'garbled'], ['blue', 'blue'], ['red', 'red'], ['green', 'green'], ['white', 'white'], ['corner', 'tl']]) {
+    for (let spent = 0; spent < 120 && !page.step().includes('data-preview="' + PREVIEWS[pattern] + '"'); spent++) await page.clock.advance(250);
     shots.push(snapshot(page, 'draw-' + pattern));
     page.click('fpAnswer' + OPTIONS[pattern].indexOf(answer));
     await page.clock.advance(300);
@@ -167,10 +168,10 @@ async function runScenarios({check, scenario}) {
 
   await scenario('every screen-test card draws the picture and one button per answer the probe offers, in a fixed grid (WEB-59, WEB-68)', async function drawCards() {
     const shots = await drawRun();
-    check(shots.map(shot => shot.card).join(' ') === 'test look look test', 'consent, the two pictures, the failure: ' + shots.map(shot => shot.label + '=' + shot.card).join(' '));
+    check(shots.map(shot => shot.card).join(' ') === 'test look look look look look look test', 'consent, the six pictures, the failure: ' + shots.map(shot => shot.label + '=' + shot.card).join(' '));
     for (const shot of shots.filter(shot => shot.card === 'look')) {
       const pattern = shot.label.slice('draw-'.length), answers = count(shot.html.fpBox, 'id="fpAnswer');
-      check(shot.html.fpBox.includes('data-preview="' + pattern + '"') && answers === OPTIONS[pattern].length && shot.html.fpBox.includes('class="fpaskgrid" data-options="' + answers + '"'),
+      check(shot.html.fpBox.includes('data-preview="' + PREVIEWS[pattern] + '"') && answers === OPTIONS[pattern].length && shot.html.fpBox.includes('class="fpaskgrid" data-options="' + answers + '"'),
             pattern + ': the preview and ' + OPTIONS[pattern].length + ' answers in the grid: ' + answers);
     }
     const corner = shots.find(shot => shot.label === 'draw-corner').html.fpBox;

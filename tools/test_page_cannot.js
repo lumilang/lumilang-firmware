@@ -40,7 +40,7 @@ async function tested(behave, language = 'en') {
   await page.install('new', {chip: 'ESP32-S3'});
   for (let spent = 0; spent < 120 && !inBox(page, 'testTry'); spent++) await page.clock.advance(250);
   page.click('testTry');
-  for (let spent = 0; spent < 400 && !inBox(page, 'fpTestCannot') && !inBox(page, 'fpTestFailed'); spent++) {
+  for (let spent = 0; spent < 1600 && !inBox(page, 'fpTestCannot') && !inBox(page, 'fpTestFailed'); spent++) {
     if (inBox(page, 'fpAnswer0')) { page.click('fpAnswer0'); }
     await page.clock.advance(500);
   }

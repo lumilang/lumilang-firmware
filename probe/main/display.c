@@ -980,6 +980,12 @@ static bool draw_strips(uint16_t *buf, int *sent_out)
 {
     int sent = 0;
     esp_err_t err = ESP_OK;
+    /* @req HW-136 SPI has no peripheral swap (i80's io flag does it), so swap_bytes=1 swaps here, as the panel's LVGL format does. */
+    if (s_swap_bytes && s_up->bus == BUS_SPI) {
+        for (size_t pixel_index = 0; pixel_index < (size_t) s_up->width * STRIP_ROWS; pixel_index++) {
+            buf[pixel_index] = __builtin_bswap16(buf[pixel_index]);
+        }
+    }
     for (int y = 0; y < s_up->height && err == ESP_OK; y += STRIP_ROWS) {
         int h = (y + STRIP_ROWS > s_up->height) ? s_up->height - y : STRIP_ROWS;
         err = esp_lcd_panel_draw_bitmap(s_panel, 0, y, s_up->width, y + h, buf);

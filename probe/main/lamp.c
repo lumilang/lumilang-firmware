@@ -1,5 +1,5 @@
 /* One lamp step at the server's word (HW-86; the order is HW-76's): the probe decides nothing. */
-/* @req HW-86 @req HW-92 @req HW-108 @req HW-107 @req HW-111 begin */
+/* @req HW-86 @req HW-92 @req HW-108 @req HW-107 @req HW-111 @req HW-136 begin */
 #include <stdlib.h>
 #include <string.h>
 
@@ -377,6 +377,7 @@ typedef struct {
     const char *name, *id, *question;
     const probe_option_t *options;
     int count;
+    uint16_t fill;   /* RGB565 of a full-screen fill, 0 for any other picture */
 } draw_pattern_t;
 
 static const probe_option_t BARS[] = {
@@ -384,26 +385,20 @@ static const probe_option_t BARS[] = {
     {"inverted", "Cyan, magenta, yellow, black"}, {"inverted_bgr", "Yellow, magenta, cyan, black"},
     {"garbled", "Noise, stripes or wrong shapes"}, {"dark", "Nothing"}, {"unknown", "I do not know"},
 };
-static const probe_option_t RED[] = {
-    {"red", "Red"}, {"blue", "Blue or purple"}, {"cyan", "Cyan or pale blue-green"}, {"other", "Something else"},
-    {"dark", "Nothing"}, {"unknown", "I do not know"},
+/* What the person sees of a fill, as plain colours; the server works out the flags from the four fills. */
+static const probe_option_t COLOURS[] = {
+    {"black", "Black"}, {"white", "White"}, {"grey", "Grey"}, {"red", "Red"}, {"green", "Green"}, {"blue", "Blue"},
+    {"cyan", "Cyan, light blue"}, {"magenta", "Magenta, pink or purple"}, {"yellow", "Yellow"}, {"other", "Another colour"},
+    {"unknown", "I do not know"},
 };
-static const probe_option_t GREEN[] = {
-    {"green", "Green"}, {"red", "Red or pink"}, {"other", "Something else"}, {"unknown", "I do not know"},
-};
-/* Ten answers and the escape fit the 640-byte ask line only with short labels. */
 static const probe_option_t STRIPES[] = {
-    {"ok", "Dimming smoothly"}, {"black", "One black stripe"}, {"reversed", "Group dims to the right"},
-    {"order", "Bright among dim"}, {"tinted", "All one tint"}, {"halves", "Groups out of order"},
-    {"garbled", "Noise or no stripes"}, {"dark", "Nothing"}, {"again", "Draw it again"}, {"unknown", "I do not know"},
+    {"ok", "Dimming smoothly"}, {"black", "One black stripe"}, {"garbled", "Something looks wrong"}, {"dark", "Nothing"},
+    {"again", "Draw it again"}, {"unknown", "I do not know"},
 };
 static const probe_option_t STRIPE_AT[] = {
     {"1", "1"}, {"2", "2"}, {"3", "3"}, {"4", "4"}, {"5", "5"}, {"6", "6"}, {"7", "7"}, {"8", "8"}, {"9", "9"},
     {"10", "10"}, {"11", "11"}, {"12", "12"}, {"13", "13"}, {"14", "14"}, {"15", "15"}, {"16", "16"},
     {"unknown", "I do not know"},
-};
-static const probe_option_t STRIPE_GROUP[] = {
-    {"blue", "Blue"}, {"green", "Green"}, {"red", "Red"}, {"unknown", "I do not know"},
 };
 static const probe_option_t CORNER[] = {
     {"tl", "Top left"}, {"tr", "Top right"}, {"bl", "Bottom left"}, {"br", "Bottom right"}, {"none", "No square"}, {"unknown", "I do not know"},
@@ -418,24 +413,27 @@ static const probe_option_t MILLIMETRES[] = {
 };
 
 static const draw_pattern_t PATTERNS[] = {
-    {"bars", "draw.bars", "Four bars were drawn, left to right. What colours do you see?", BARS, 7},
-    {"red", "draw.red", "The panel was filled with pure RED. What colour is it showing?", RED, 6},
-    {"green", "draw.green", "Red came out blue. The panel is now filled with pure GREEN. What colour is it showing?", GREEN, 4},
-    {"stripes", "draw.stripes", "Sixteen stripes, three colour groups each dimming to the right. What do you see?", STRIPES, 10},
-    {"corner", "draw.corner", "A white square was drawn in the top-left corner of the picture. Where is it on the glass?", CORNER, 6},
-    {"corners", "draw.corners", "Two white squares were drawn in opposite corners. Where do they sit on the glass?", CORNERS, 7},
+    {"bars", "draw.bars", "Four bars were drawn, left to right. What colours do you see?", BARS, 7, 0},
+    {"stripes", "draw.stripes", "Sixteen stripes, three colour groups each dimming to the right. What do you see?", STRIPES, 6, 0},
+    {"blue", "draw.blue", "The whole panel is filled with pure BLUE. Which colour do you see?", COLOURS, 11, 0x001F},
+    {"red", "draw.red", "The whole panel is filled with pure RED. Which colour do you see?", COLOURS, 11, 0xF800},
+    {"green", "draw.green", "The whole panel is filled with pure GREEN. Which colour do you see?", COLOURS, 11, 0x07E0},
+    {"white", "draw.white", "The whole panel is filled with WHITE. Which colour do you see?", COLOURS, 11, 0xFFFF},
+    {"corner", "draw.corner", "A white square was drawn in the top-left corner of the picture. Where is it on the glass?", CORNER, 6, 0},
+    {"corners", "draw.corners", "Two white squares were drawn in opposite corners. Where do they sit on the glass?", CORNERS, 7, 0},
 };
 
-static bool draw_picture(const char *name)
+static bool draw_picture(const draw_pattern_t *pattern)
 {
+    const char *name = pattern->name;
+    if (pattern->fill) {
+        return probe_fill(pattern->fill);
+    }
     if (!strcmp(name, "bars")) {
         return probe_bars();
     }
     if (!strcmp(name, "stripes")) {
         return probe_bit_stripes();
-    }
-    if (!strcmp(name, "red") || !strcmp(name, "green")) {
-        return probe_fill(name[0] == 'r' ? 0xF800 : 0x07E0);
     }
     bool drawn = probe_fill(0x0000) && probe_mark_corner(0, 0xFFFF);
     return !strcmp(name, "corners") ? drawn && probe_mark_corner(3, 0xFFFF) : drawn;
@@ -451,20 +449,7 @@ static const struct {
     {"bars", "inverted_bgr", "\"colour.order\":\"bgr\",\"colour.inverted\":true"},
     {"bars", "garbled", "\"image.garbled\":true"},
     {"bars", "unknown", "\"colour.order\":\"unknown\",\"colour.inverted\":\"unknown\""},
-    {"red", "red", "\"colour.order\":\"rgb\",\"colour.inverted\":false,\"colour.byte_swapped\":false"},
-    {"red", "blue", "\"colour.order\":\"unknown\",\"colour.inverted\":false"},   /* BGR or a byte swap: the green fill says which */
-    {"red", "cyan", "\"colour.inverted\":true"},
-    {"red", "other", "\"colour.order\":\"unknown\""},
-    {"red", "unknown", "\"colour.order\":\"unknown\",\"colour.inverted\":\"unknown\""},
-    {"green", "green", "\"colour.order\":\"bgr\",\"colour.byte_swapped\":false"},   /* asked after a red that read blue */
-    {"green", "red", "\"colour.order\":\"rgb\",\"colour.byte_swapped\":true"},
-    {"green", "other", "\"colour.order\":\"unknown\",\"colour.byte_swapped\":\"unknown\""},
-    {"green", "unknown", "\"colour.order\":\"unknown\",\"colour.byte_swapped\":\"unknown\""},
     {"stripes", "ok", "\"image.garbled\":false,\"data.line_stuck_low\":null"},
-    {"stripes", "reversed", "\"image.garbled\":true"},
-    {"stripes", "order", "\"image.garbled\":true"},
-    {"stripes", "tinted", "\"image.garbled\":true"},
-    {"stripes", "halves", "\"image.garbled\":true,\"colour.byte_swapped\":true"},
     {"stripes", "garbled", "\"image.garbled\":true"},
 };
 
@@ -500,9 +485,12 @@ static void draw_record(const draw_pattern_t *pattern, const char *drawn, const 
         snprintf(quoted_at, sizeof quoted_at, "\"%s\"", at);
     }
     draw_observed(observed, sizeof observed, pattern->name, answer ? answer : "", at);
+    /* The drawn word and the flags it went out under, so a colour that matches no row can be told from a swap the bus never applied. */
+    bool swapped = s_map.swap_bytes && (s_map.bus == PL_BUS_SPI || s_map.bus == PL_BUS_I80);
     probe_emitf("{\"t\":\"draw\",\"pattern\":\"%s\",\"map\":\"%s\",\"drawn\":%s,\"answer\":%s,\"at\":%s,\"mm\":%d,\"failed\":[%s],"
-                "\"hold_ms\":%d,\"shown\":%d,\"obs\":{%s}}", pattern->name, s_map.id, drawn, quoted, quoted_at, millimetres, failed_list,
-                hold_ms, shown, observed);
+                "\"hold_ms\":%d,\"shown\":%d,\"obs\":{%s},\"rgb565\":%u,\"bus\":\"%s\",\"bgr\":%d,\"invert\":%d,\"swap_bytes\":%d,\"swap_applied\":%d}",
+                pattern->name, s_map.id, drawn, quoted, quoted_at, millimetres, failed_list, hold_ms, shown, observed, pattern->fill,
+                pl_bus_name(s_map.bus), s_map.bgr, s_map.invert, s_map.swap_bytes, swapped);
 }
 
 /* The pattern `words` names and its hold, or NULL having said why. */
@@ -518,7 +506,7 @@ static const draw_pattern_t *draw_parse(char *words, int *hold_ms)
         && !probe_safe_mode() && !probe_panel_is_up() && !power_refused()) {
         return pattern;
     }
-    probe_emitf("{\"t\":\"err\",\"msg\":\"usage: draw bars|red|green|stripes|corner|corners [hold=MS, %d-%d] - after lamp map, "
+    probe_emitf("{\"t\":\"err\",\"msg\":\"usage: draw bars|stripes|blue|red|green|white|corner|corners [hold=MS, %d-%d] - after lamp map, "
                 "not while a panel is up or in safe mode\"}", LAMP_HOLD_MIN_MS, LAMP_HOLD_MAX_MS);
     return NULL;
 }
@@ -528,24 +516,20 @@ static int draw_asked(const draw_pattern_t *pattern, int hold_ms, int *shown, bo
 {
     int answer;
     do {
-        *drawn = draw_picture(pattern->name);
+        *drawn = draw_picture(pattern);
         answer = *drawn ? probe_ask(pattern->id, pattern->question, PROBE_UI_BUTTONS, pattern->options, pattern->count, hold_ms) : -1;
         (*shown)++;
     } while (answer >= 0 && !strcmp(pattern->options[answer].value, "again") && *shown < LAMP_SHOW_MAX);
     return answer >= 0 && !strcmp(pattern->options[answer].value, "again") ? -1 : answer;
 }
 
-/* The follow-up card an answer calls for: the black stripe's position, the dimming group, the corners' millimetres. */
+/* The follow-up card an answer calls for: the black stripe's position, the corners' millimetres. */
 static const char *draw_followed(const draw_pattern_t *pattern, int answer, int hold_ms, int *millimetres)
 {
     const char *value = answer >= 0 ? pattern->options[answer].value : "";
     if (!strcmp(pattern->name, "stripes") && !strcmp(value, "black")) {
         int pick = probe_ask("draw.stripes.at", "Counting from the left, which stripe is black?", PROBE_UI_BUTTONS, STRIPE_AT, sizeof STRIPE_AT / sizeof STRIPE_AT[0], hold_ms);
         return pick >= 0 ? STRIPE_AT[pick].value : NULL;
-    }
-    if (!strcmp(pattern->name, "stripes") && !strcmp(value, "reversed")) {
-        int pick = probe_ask("draw.stripes.group", "Which colour group gets dimmer towards its right?", PROBE_UI_BUTTONS, STRIPE_GROUP, sizeof STRIPE_GROUP / sizeof STRIPE_GROUP[0], hold_ms);
-        return pick >= 0 ? STRIPE_GROUP[pick].value : NULL;
     }
     if (pattern->options == CORNERS && answer >= 1 && answer <= 4) {
         int pick = probe_ask("draw.mm", "About how far off is it?", PROBE_UI_BUTTONS, MILLIMETRES, sizeof MILLIMETRES / sizeof MILLIMETRES[0], hold_ms);
@@ -554,7 +538,7 @@ static const char *draw_followed(const draw_pattern_t *pattern, int answer, int 
     return NULL;
 }
 
-/* `draw bars|red|green|stripes|corner|corners [hold=MS]`: the staged map up with its power enables, one picture, one question. */
+/* `draw bars|stripes|blue|red|green|white|corner|corners [hold=MS]`: the staged map up with its power enables, one picture, one question. */
 void probe_draw_command(char *words)
 {
     int hold_ms;

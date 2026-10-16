@@ -280,14 +280,11 @@ static const char *bars_seen(const scene_t *scene)
     return "garbled";
 }
 
-/* @req HW-111. A pure red or green fill, as the option a person would name for its hue. */
-static const char *fill_seen(const scene_t *scene, bool red_fill)
+/* @req HW-136. A full-screen fill, as the colour a person would name for its hue. */
+static const char *fill_seen(const scene_t *scene)
 {
     const char *hue = op_hue_name(world_glass_rgb(scene, scene->glass_w / 2, scene->glass_h / 2));
-    if (!strcmp(hue, "red")) return "red";
-    if (!strcmp(hue, "green") && !red_fill) return "green";
-    if (red_fill && (!strcmp(hue, "blue") || !strcmp(hue, "purple"))) return "blue";
-    return red_fill && !strcmp(hue, "cyan") ? "cyan" : "other";
+    return !strcmp(hue, "purple") ? "magenta" : hue;
 }
 
 /* @req HW-92. Where the white square or squares sit, as a person names it. */
@@ -305,10 +302,10 @@ static const char *corner_seen(const char *id, const scene_t *scene)
 static const char *draw_answer(const char *id, const scene_t *scene)
 {
     if (!strncmp(id, "draw.corner", 11)) return corner_seen(id, scene);
+    if (!strcmp(id, "draw.blue") || !strcmp(id, "draw.red") || !strcmp(id, "draw.green") || !strcmp(id, "draw.white")) return fill_seen(scene);
     if (!scene->lit) return "dark";
     if (!strcmp(id, "draw.stripes")) return scene->kind == G_PICTURE ? "ok" : "garbled";
-    if (!strcmp(id, "draw.red") || !strcmp(id, "draw.green")) return fill_seen(scene, !strcmp(id, "draw.red"));
-    if (!strcmp(id, "draw.stripes.at") || !strcmp(id, "draw.stripes.group")) return "unknown";
+    if (!strcmp(id, "draw.stripes.at")) return "unknown";
     return bars_seen(scene);
 }
 

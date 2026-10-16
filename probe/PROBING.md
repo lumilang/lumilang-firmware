@@ -87,33 +87,32 @@ WHY: the person is the only instrument for light. HW-86, HW-108, HW-76, HW-25.
 
 ### 0.7 Display draw test
 
-`draw bars|red|green|stripes|corner|corners [hold=ms]` brings the staged map up and draws one picture in 20-row strips: four RGBW
-bars, a pure red or pure green fill, sixteen bit-stripes (stripe N is data bit N), or 48 px white squares on black. One
-question follows, every list ending in "I do not know" and then the escape every question gets; `corners` adds a millimetre
-question. The next question waits two frames (at least 250 ms) after a draw. A controller with no driver (every e-paper)
+`draw bars|stripes|blue|red|green|white|corner|corners [hold=ms]` brings the staged map up and draws one picture in 20-row strips: four RGBW
+bars (kept for a service that still orders them), sixteen bit-stripes (stripe N is data bit N), a pure blue, red, green or white fill, or 48 px
+white squares on black. One question follows, every list ending in "I do not know" and then the escape every question gets; `corners` adds a
+millimetre question. The next question waits two frames (at least 250 ms) after a draw. A controller with no driver (every e-paper)
 drives nothing and reports `none`, meaning cannot test.
 
-The colour checks (HW-111) are the old guided run's, one picture each. The green fill is asked after a red one that read
-blue: green means the red and blue channels are exchanged (BGR), red or pink means the two bytes of each pixel are swapped,
-and cyan where red was drawn means the colours are inverted. The stripes offer ok, black, reversed, order, tinted, halves,
-garbled, dark, again and unknown. `black` asks its own card (`draw.stripes.at`, 1-16 from the left; the stripe is the data
-bit position - 1), `reversed` asks which colour group dims to the right (`draw.stripes.group`); two cards keep each ask line
-under the 640-byte buffer (`probe/test/ask_size.py`). `again` is a request, not an answer (HW-100): the picture is drawn
-and asked afresh, eight pictures in all, then the answer is null. The `draw` record carries `at` (the follow-up's answer),
-`shown` and `obs`, the facts the answer settles, named for the service; a name the answer leaves open is absent:
+The colour test (HW-111, HW-136) is the stripes, then the four fills in the order blue, red, green, white. A fill asks one question, which
+of black, white, grey, red, green, blue, cyan, magenta, yellow, another colour the person sees; the probe settles nothing from it (`obs` is
+empty). The server reads the four answers together: a swapped colour order, an inversion, swapped bytes or one dead channel each give a
+different row of four colours (SRV-80). The stripes offer ok, black, garbled, dark, again and unknown. `black` asks its own card
+(`draw.stripes.at`, 1-16 from the left; the stripe is the data bit position - 1); two cards keep each ask line under the 640-byte buffer
+(`probe/test/ask_size.py`). `again` is a request, not an answer (HW-100): the picture is drawn and asked afresh, eight pictures in all, then
+the answer is null. The `draw` record carries `at` (the follow-up's answer), `shown` and `obs`, the facts the answer settles, named for the
+service; a name the answer leaves open is absent:
 
 | name | values | settled by |
 |---|---|---|
-| `colour.order` | `rgb`, `bgr`, `unknown` | bars; the red fill (blue leaves it `unknown`); the green fill |
-| `colour.inverted` | `true`, `false`, `"unknown"` | bars; the red fill (cyan) |
-| `colour.byte_swapped` | `true`, `false`, `"unknown"` | the green fill; stripes whose groups come in the wrong order |
+| `colour.order` | `rgb`, `bgr`, `unknown` | bars |
+| `colour.inverted` | `true`, `false`, `"unknown"` | bars |
 | `data.line_stuck_low` | bit index 0-15, or `null` | stripes `black` and its position; `null` when ok or the position is unknown |
-| `image.garbled` | `true`, `false` | bars or stripes that are noise, out of order or tinted |
+| `image.garbled` | `true`, `false` | bars or stripes that are noise or wrong |
 
 The probe only names; ranking on them is the service's. `rgb.scan` is not ported (parked).
 
 NECESSARY: the probe does not confirm a board without a passed display test. Passed: the `draw` record has `drawn` true
-and the owner's answer names no fault (the page asks `bars` rgbw and `corner` tl); a fault a flag mends is repaired once,
+and the owner's answer names no fault (the page asks the stripes, the four fills and `corner` tl); a fault a flag mends is repaired once,
 redrawn and asked again, and anything else is failed. `drawn` "failed" is failed; `drawn` "none" is untestable, so an
 e-paper board is checked by the owner on the panel after install (no-touch verification, PENDING). `lamp white=1` follows
 the same rule for the backlight: lit passes, dark fails, white "none" is untestable. One consent per board (DEC-134, DEC-140).

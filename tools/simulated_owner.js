@@ -33,6 +33,9 @@ const PROBE_VERBS = FREE_VERBS.concat(DRIVE_VERBS);
 const ACTIONS = ['consent', 'answer', 'install', 'pick', 'probe', 'wait', 'giveUp', 'cannotAnswer', 'askInches', 'askPhoto', 'askTouch', 'askSkip'];
 const DRAW_OPTIONS = {bars: ['rgbw', 'bgrw', 'inverted', 'inverted_bgr', 'garbled', 'dark'], corner: ['tl', 'tr', 'bl', 'br', 'none', 'dark'],
   corners: ['both', 'cut', 'dark'], stripes: ['ok', 'garbled', 'dark']};
+// What a person names of a full-screen fill (HW-136) by the flags that differ: index is invert * 2 + bgr.
+const FILL_SEEN = {blue: ['blue', 'red', 'yellow', 'cyan'], red: ['red', 'blue', 'cyan', 'yellow'], green: ['green', 'green', 'magenta', 'magenta'], white: ['white', 'white', 'black', 'black']};
+for (const fill of Object.keys(FILL_SEEN)) DRAW_OPTIONS[fill] = ['black', 'white', 'grey', 'red', 'green', 'blue', 'cyan', 'magenta', 'yellow', 'other'];
 const EPAPER = new RegExp('^(SSD168|UC81)');
 
 const fieldsOf = line => Object.fromEntries(String(line || '').split(' ').filter(word => word.includes('=')).map(word => [word.slice(0, word.indexOf('=')), word.slice(word.indexOf('=') + 1)]));
@@ -62,7 +65,7 @@ function makeTruth({id, line, inches, epaper, stated = {}}) {
 // Why the truth cannot answer a question, or '' (never guessed).
 function lacks(truth, kind) {
   if (kind === 'lamp' && !truth.epaper && !truth.stated.backlight) return 'truth file lacks backlight';
-  if (kind === 'bars' && !truth.stated.rgb_order) return 'truth file lacks rgb_order';
+  if ((kind === 'bars' || FILL_SEEN[kind]) && !truth.stated.rgb_order) return 'truth file lacks rgb_order';
   return '';
 }
 // The panel would come up from this map: the bus, the controller, every signal but the backlight and the data lines are the truth's.
@@ -84,15 +87,18 @@ function lampLit(lines, truth) {
 const flag = (fields, key) => fields[key] === '1';
 const FLAGS = ['invert', 'bgr', 'swap_xy', 'mirror_x', 'mirror_y'];
 // What a person sees of `draw <pattern>` with this map on this glass: the flags that differ between map and truth show.
+const barsSeen = differs => (differs('invert') ? (differs('bgr') ? 'inverted_bgr' : 'inverted') : (differs('bgr') ? 'bgrw' : 'rgbw'));
+function cornerSeen(differs) {
+  const swapped = differs('swap_xy'), across = swapped ? differs('mirror_y') : differs('mirror_x'), down = swapped ? differs('mirror_x') : differs('mirror_y');
+  return across ? (down ? 'br' : 'tr') : (down ? 'bl' : 'tl');
+}
 function drawSeen(pattern, lines, truth) {
   const map = stagedMap(lines);
-  if (!panelUp(map, truth) || !mapLights(map, truth)) return 'dark';
+  if (!panelUp(map, truth) || !mapLights(map, truth)) return FILL_SEEN[pattern] ? 'black' : 'dark';
   const differs = key => flag(map, key) !== flag(truth.fields, key);
-  if (pattern === 'bars') return differs('invert') ? (differs('bgr') ? 'inverted_bgr' : 'inverted') : (differs('bgr') ? 'bgrw' : 'rgbw');
-  if (pattern === 'corner') {
-    const swapped = differs('swap_xy'), across = swapped ? differs('mirror_y') : differs('mirror_x'), down = swapped ? differs('mirror_x') : differs('mirror_y');
-    return across ? (down ? 'br' : 'tr') : (down ? 'bl' : 'tl');
-  }
+  if (FILL_SEEN[pattern]) return FILL_SEEN[pattern][(differs('invert') ? 2 : 0) + (differs('bgr') ? 1 : 0)];
+  if (pattern === 'bars') return barsSeen(differs);
+  if (pattern === 'corner') return cornerSeen(differs);
   return pattern === 'corners' ? 'both' : 'ok';
 }
 // The installed line works on this glass: the panel comes up, its lamp is lit and no flag differs.
@@ -208,7 +214,7 @@ function seeded(seed) {
     return (((mixed ^ (mixed >>> 14)) >>> 0) / 4294967296);
   };
 }
-const PASSING = {bars: 'rgbw', corner: 'tl', corners: 'both', stripes: 'ok'};
+const PASSING = {bars: 'rgbw', blue: 'blue', red: 'red', green: 'green', white: 'white', corner: 'tl', corners: 'both', stripes: 'ok'};
 
 // The simulated person as a policy: observation -> action, or null when nothing is left to do.
 // options: wrongFirst N (refuse the first N consents), noAnswer, answerDelay MS, lie 'lit' | 'dark' | 'flip', seed.
@@ -222,7 +228,7 @@ function staticPolicy(truthBoard, options = {}) {
   };
   const drawAnswer = (pattern, lines) => {
     const seen = drawSeen(pattern, lines, truth), others = DRAW_OPTIONS[pattern].filter(option => option !== seen);
-    return options.lie === 'lit' ? PASSING[pattern] : options.lie === 'dark' ? 'dark' : options.lie === 'flip' ? others[Math.floor(random() * others.length)] : seen;
+    return options.lie === 'lit' ? PASSING[pattern] : options.lie === 'dark' ? (FILL_SEEN[pattern] ? 'black' : 'dark') : options.lie === 'flip' ? others[Math.floor(random() * others.length)] : seen;
   };
   const truthful = view => {
     const lines = view.step ? view.step.commands : [], asked = view.question.id, pattern = asked.replace('draw.', '');
@@ -321,6 +327,7 @@ function selfTest() {
   check(!lampLit(withMap(), makeTruth(Object.assign({}, DESK, {epaper: true}))), 'an e-paper is never lit');
   check(drawSeen('bars', withMap(), truth) === 'rgbw' && drawSeen('bars', withMap().map(line => line.replace('bgr=1', 'bgr=0')), truth) === 'bgrw', 'the bars show the colour order flag that differs');
   check(drawSeen('bars', withMap().map(line => line.replace('invert=0', 'invert=1')), truth) === 'inverted' && drawSeen('corner', withMap().map(line => line.replace('mirror_x=1', 'mirror_x=0')), truth) === 'tr', 'inverted, and a mirrored corner');
+  check(['blue', 'red', 'green', 'white'].map(fill => drawSeen(fill, withMap().map(line => line.replace('bgr=1', 'bgr=0')), truth)).join() === 'red,blue,green,white', 'the fills show a colour order that differs');
   const touching = makeTruth(Object.assign({}, DESK, {line: DESK.line + ' trst=33 tsda=1 tscl=2'}));
   check(touchMatches('touchrst rst=33 pair=1/2', touching) && !touchMatches('touchrst rst=21 pair=1/2', touching) && !touchMatches('touchrst', touching), 'a touch step matches when every pin it names is the truth\'s');
   check(lacks(makeTruth(Object.assign({}, DESK, {stated: {}})), 'lamp') === 'truth file lacks backlight' && lacks(truth, 'lamp') === '', 'an unstated backlight is said, never guessed');

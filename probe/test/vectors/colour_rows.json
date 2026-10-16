@@ -1,0 +1,231 @@
+{
+ "note": "colour-test derivation (SRV-80, WEB-78): rows come from a model of a bgr, invert and byte-swap difference, or one dead channel; cases are verdicts (kinds null: failed, fewer than three agree or not mendable)",
+ "fills": [
+  "blue",
+  "red",
+  "green",
+  "white"
+ ],
+ "rows": [
+  {
+   "flags": [],
+   "named": [
+    "blue",
+    "red",
+    "green",
+    "white"
+   ]
+  },
+  {
+   "flags": [
+    "image.garbled"
+   ],
+   "named": [
+    "green",
+    "blue",
+    "red",
+    "white"
+   ]
+  },
+  {
+   "flags": [
+    "colour.inverted"
+   ],
+   "named": [
+    "yellow",
+    "cyan",
+    "magenta",
+    "black"
+   ]
+  },
+  {
+   "flags": [
+    "colour.inverted",
+    "image.garbled"
+   ],
+   "named": [
+    "magenta",
+    "yellow",
+    "cyan",
+    "black"
+   ]
+  },
+  {
+   "flags": [
+    "colour.swapped"
+   ],
+   "named": [
+    "red",
+    "blue",
+    "green",
+    "white"
+   ]
+  },
+  {
+   "flags": [
+    "image.garbled",
+    "colour.swapped"
+   ],
+   "named": [
+    "green",
+    "red",
+    "blue",
+    "white"
+   ]
+  },
+  {
+   "flags": [
+    "colour.inverted",
+    "colour.swapped"
+   ],
+   "named": [
+    "cyan",
+    "yellow",
+    "magenta",
+    "black"
+   ]
+  },
+  {
+   "flags": [
+    "colour.inverted",
+    "image.garbled",
+    "colour.swapped"
+   ],
+   "named": [
+    "magenta",
+    "cyan",
+    "yellow",
+    "black"
+   ]
+  },
+  {
+   "flags": [],
+   "dead": true,
+   "named": [
+    "black",
+    "red",
+    "green",
+    "yellow"
+   ]
+  },
+  {
+   "flags": [],
+   "dead": true,
+   "named": [
+    "blue",
+    "red",
+    "black",
+    "magenta"
+   ]
+  },
+  {
+   "flags": [],
+   "dead": true,
+   "named": [
+    "blue",
+    "black",
+    "green",
+    "cyan"
+   ]
+  }
+ ],
+ "cases": [
+  {
+   "why": "all four right",
+   "named": [
+    "blue",
+    "red",
+    "green",
+    "white"
+   ],
+   "kinds": []
+  },
+  {
+   "why": "a grey white still places the inverted bgr row",
+   "named": [
+    "cyan",
+    "yellow",
+    "magenta",
+    "grey"
+   ],
+   "kinds": [
+    "colour.inverted",
+    "colour.swapped"
+   ]
+  },
+  {
+   "why": "one unsure answer still places three",
+   "named": [
+    "red",
+    "blue",
+    "unknown",
+    "white"
+   ],
+   "kinds": [
+    "colour.swapped"
+   ]
+  },
+  {
+   "why": "two unsure answers place nothing (score 2)",
+   "named": [
+    "red",
+    "blue",
+    "unknown",
+    "unknown"
+   ],
+   "kinds": null
+  },
+  {
+   "why": "crimson read as magenta on the green fill is still a byte swap",
+   "named": [
+    "green",
+    "blue",
+    "magenta",
+    "white"
+   ],
+   "kinds": [
+    "image.garbled"
+   ]
+  },
+  {
+   "why": "all black places nothing",
+   "named": [
+    "black",
+    "black",
+    "black",
+    "black"
+   ],
+   "kinds": null
+  },
+  {
+   "why": "a dead blue channel is no flag",
+   "named": [
+    "black",
+    "red",
+    "green",
+    "yellow"
+   ],
+   "kinds": null
+  },
+  {
+   "why": "colours matching no row place nothing",
+   "named": [
+    "other",
+    "other",
+    "other",
+    "other"
+   ],
+   "kinds": null
+  },
+  {
+   "why": "a washed-out screen of greys places nothing",
+   "named": [
+    "grey",
+    "grey",
+    "grey",
+    "grey"
+   ],
+   "kinds": null
+  }
+ ]
+}

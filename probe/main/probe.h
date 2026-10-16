@@ -109,7 +109,7 @@ void probe_listen_command(char *words);
 void probe_touch_reset_command(char *words);
 /* lamp map KEY=VALUE ... | lamp [pins=G:L,...] [white=0|1] [hold=MS] [blink=MS] - lamp.c. @req HW-86 */
 void probe_lamp_command(char *words);
-/* draw bars|stripes|corner|corners [hold=MS] - lamp.c. @req HW-92 */
+/* draw bars|stripes|blue|red|green|white|corner|corners [hold=MS] - lamp.c. @req HW-92 */
 void probe_draw_command(char *words);
 /* False, having said `{"t":"driver","using":"none"}`, when this build has no driver for the map's controller. @req HW-86 */
 bool probe_driver_check(const lamp_map_t *map);

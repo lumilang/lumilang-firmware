@@ -16,9 +16,9 @@ const attributes = (page, name) => Array.from(html(page).matchAll(new RegExp(nam
 const buttons = page => Array.from(html(page).matchAll(/<button[^>]*id="fpAnswer\d+"[^>]*>([^<]*)<\/button>/g), found => found[1]);
 const WORDS = {
   'en-US': {bars: 'Four vertical bars, from left to right: red, green, blue, white.', question: 'Which colours do you see, from left to right?', labels: ['Red, green, blue, white', 'Nothing', 'I do not know'],
-            red: 'A completely red screen.', green: 'A completely green screen.', stripes: 'Sixteen vertical stripes numbered 1 to 16', at: 'which stripe is black?', steady: 'A fully lit white screen.', blink: 'takes 1 s', blinkTwo: 'takes 2 s'},
+            fill: {blue: 'A completely blue screen.', red: 'A completely red screen.', green: 'A completely green screen.', white: 'A completely white screen.'}, stripes: 'Sixteen vertical stripes numbered 1 to 16', at: 'which stripe is black?', steady: 'A fully lit white screen.', blink: 'takes 1 s', blinkTwo: 'takes 2 s'},
   'de-DE': {bars: 'Vier senkrechte Balken, von links nach rechts: Rot, Grün, Blau, Weiß.', question: 'Welche Farben siehst du, von links nach rechts?', labels: ['Rot, Grün, Blau, Weiß', 'Nichts', 'Ich weiß es nicht'],
-            red: 'Ein ganz roter Bildschirm.', green: 'Ein ganz grüner Bildschirm.', stripes: 'Sechzehn senkrechte Streifen', at: 'welcher Streifen ist schwarz?', steady: 'Ein voll leuchtender weißer Bildschirm.', blink: 'dauert 1 s', blinkTwo: 'dauert 2 s'}};
+            fill: {blue: 'Ein ganz blauer Bildschirm.', red: 'Ein ganz roter Bildschirm.', green: 'Ein ganz grüner Bildschirm.', white: 'Ein ganz weißer Bildschirm.'}, stripes: 'Sechzehn senkrechte Streifen', at: 'welcher Streifen ist schwarz?', steady: 'Ein voll leuchtender weißer Bildschirm.', blink: 'dauert 1 s', blinkTwo: 'dauert 2 s'}};
 
 // What a bars card must show, as booleans; the planted slips below each turn one false.
 const barsChecks = async (language, mutate) => {
@@ -38,21 +38,33 @@ module.exports = async function drawScenarios({check, scenario}) {
     }
   });
 
-  await scenario('the red and green fill cards show the fill and word its answers; the green card offers green, red or pink, something else, unknown', async function fills() {
+  await scenario('the four fill cards show the fill and one sentence, and offer the same eleven colour names, in both languages (WEB-78)', async function fills() {
+    const names = {'en-US': ['Black', 'White', 'Grey', 'Red', 'Green', 'Blue', 'Cyan or light blue', 'Magenta, pink or purple', 'Yellow', 'Another colour', 'I do not know'],
+                   'de-DE': ['Schwarz', 'Weiß', 'Grau', 'Rot', 'Grün', 'Blau', 'Cyan oder Hellblau', 'Magenta, Rosa oder Violett', 'Gelb', 'Eine andere Farbe', 'Ich weiß es nicht']};
     for (const [language, words] of Object.entries(WORDS)) {
-      const red = await open('red', {page: {lang: language}}), green = await open('green', {page: {lang: language}});
-      check(attributes(red, 'data-preview').join() === 'fill-red' && attributes(red, 'aria-label').includes(words.red) && buttons(red).length === 6 && attributes(red, 'data-colour').join() === 'red',
-            language + ' red: ' + html(red).slice(0, 300));
-      check(attributes(green, 'data-preview').join() === 'fill-green' && attributes(green, 'aria-label').includes(words.green) && buttons(green).length === 4 && attributes(green, 'data-colour').join() === 'green',
-            language + ' green: ' + html(green).slice(0, 300));
+      for (const colour of ['blue', 'red', 'green', 'white']) {
+        const page = await open(colour, {page: {lang: language}});
+        check(attributes(page, 'data-preview').join() === 'fill-' + colour && attributes(page, 'aria-label').includes(words.fill[colour]) && attributes(page, 'data-colour').join() === colour &&
+              buttons(page).join() === names[language].join() && !plain(page).join(' ').includes('The whole panel'),
+              language + ' ' + colour + ': ' + buttons(page).join() + ' ' + html(page).slice(0, 200));
+      }
     }
   });
 
-  await scenario('the stripes card numbers sixteen stripes; black asks the position on a card of sixteen numbered buttons and unknown, reversed asks the group, each answer reaches the probe', async function stripes() {
+  await scenario('a colour test the service ends as failed shows the reason and the way back, in both languages, and offers no install (WEB-78)', async function colourFailed() {
+    for (const [language, words] of [['en-US', ['The colour test failed', 'The colours you named do not fit']], ['de-DE', ['Der Farbtest ist fehlgeschlagen', 'Die genannten Farben passen']]]) {
+      const page = await fpSession({fp: BOARD, identify: true, steps: probeSteps(), page: {lang: language},
+        svc: fpSession.service({candidates: [STRONG], steps: [{kind: 'none', failed: 'colour', commands: [], why: 'x'}]})});
+      const text = plain(page).join(' ');
+      check(html(page).includes('id="fpColourFailed"') && words.every(word => text.includes(word)) && !html(page).includes('id="fpUse"') && !html(page).includes('id="fpTry"'), language + ': ' + text.slice(0, 300));
+    }
+  });
+
+  await scenario('the stripes card numbers sixteen stripes; black asks the position on a card of sixteen numbered buttons and unknown, each answer reaches the probe', async function stripes() {
     for (const [language, words] of Object.entries(WORDS)) {
       const page = await open('stripes', {page: {lang: language}});
-      check(attributes(page, 'data-position').join() === Array.from({length: 16}, (_, index) => index + 1).join() && attributes(page, 'aria-label')[0].includes(words.stripes) && buttons(page).length === 10,
-            language + ': sixteen numbered stripes and ten answers: ' + buttons(page).join(' | '));
+      check(attributes(page, 'data-position').join() === Array.from({length: 16}, (_, index) => index + 1).join() && attributes(page, 'aria-label')[0].includes(words.stripes) && buttons(page).length === 6,
+            language + ': sixteen numbered stripes and six answers: ' + buttons(page).join(' | '));
       page.click('fpAnswer1');   // black
       await page.clock.advance(100);
       const numbers = buttons(page);
@@ -63,10 +75,6 @@ module.exports = async function drawScenarios({check, scenario}) {
       const record = asked(page).flatMap(body => body.probe || []).find(row => row.t === 'draw');
       check(page.sim.sent.includes('@1 black') && page.sim.sent.includes('@2 7') && (!record || record.at === '7'), language + ': black, then 7: ' + page.sim.sent.slice(-3).join(' | '));
     }
-    const group = await open('stripes');
-    group.click('fpAnswer2');   // reversed
-    await group.clock.advance(100);
-    check(buttons(group).join() === 'Blue,Green,Red,I do not know', 'reversed asks which group: ' + buttons(group).join());
   });
 
   await scenario('the lamp card previews the lamp: a steady swatch, or a blink whose animation period is the commanded blink=, a still pair and a text for reduced motion', async function blink() {

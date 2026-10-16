@@ -168,7 +168,7 @@ Uses esp-web-tools 10.4.0; reads `#t=` link (v1, exp, mqtt); steps install, iden
 3. UNSPECIFIED: board card has two equal buttons, and not-found and probe-silent cards have no primary action.
 4. UNSPECIFIED: expiry of remembered boards, manual language choice.
 5. PENDING: req-session-page register PR (no page change).
-6. UNSPECIFIED: a board chosen from the list (WEB-24's probe-first install) runs `bars` and `corner` only and no touch test; only the identify loop runs the touch step (WEB-61), so a picked board reports no success (a missing verdict is unknown, never kept).
+6. UNSPECIFIED: a board chosen from the list (WEB-24's probe-first install) runs the stripes, the four fills (blue, red, green, white) and `corner` only and no touch test; the four colours the person names are placed on a flag by the same table as the service (WEB-78), and fewer than three agreements fails the test; only the identify loop runs the touch step (WEB-61), so a picked board reports no success (a missing verdict is unknown, never kept).
 7. UNVERIFIED on glass: the native-USB handover (no second reset) and the 6 s `hello`.
 
 ## 15. Backtesting

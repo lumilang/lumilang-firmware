@@ -430,7 +430,7 @@ function makeFingerprint(env) {
     running(false);   // from here the card waits on the person, and the probe on the card
     if (probeHere && candidate) { askConsent(candidate, reply, step); return; }   // no candidate: nothing to name, so nothing is driven
     if (!candidate && reply.not_recognised) { env.waiting(false); showNotRecognised(reply, {$, environment: env, translate: t, tx, escapeHtml: esc, call, session: F.session, loop, askAgain: nextCandidate, identifying, show: (body, slots) => stepCard('none', body, slots)}); return; }
-    if (!candidate || NOT_FOUND.includes(step.kind)) { notFound(); return; }
+    if (!candidate || NOT_FOUND.includes(step.kind)) { notFound(step); return; }
     env.waiting(true);   // the silent stop: the person decides now, and the page says so
     const offer = offerParts(passed, probeStep, step, tx, env.panelBeside);
     stepCard('offer', '<div id="fpLoop" data-board="' + esc(candidate.board) + '">' + offer.body + '</div>', Object.assign({head: heading(candidate)}, offer.slots));
@@ -439,10 +439,10 @@ function makeFingerprint(env) {
     $('fpNo').onclick = () => { attempt('cancelled', 'user', [], candidate.line); nextCandidate(); };
   }
 
-  // No board the service can offer or test: said as that, with the list, the probe again, and the import behind Details.
-  function notFound() {
-    env.waiting(false);
-    stepCard('none', notFoundHtml(importForm(), tx), {primary: button('fpPicker', 'notrec.choose'), secondary: button('fpRun', 'not.run', 'btn ghost')});
+  // No board the service can offer or test: said as that, with the list, the probe again, and the import behind Details; @req WEB-78 a failed colour test says why.
+  function notFound(step) {
+    env.waiting(false); const failed = step.failed === 'colour';
+    stepCard('none', failed ? '<div id="fpColourFailed" role="alert"><p>' + tx('test.colours') + '</p></div>' : notFoundHtml(importForm(), tx), failed ? {head: tx('colours.failed.head'), primary: button('fpRun', 'not.run'), secondary: button('fpPicker', 'notrec.choose', 'btn ghost')} : {primary: button('fpPicker', 'notrec.choose'), secondary: button('fpRun', 'not.run', 'btn ghost')});
     wireWays();
   }
 
@@ -884,17 +884,15 @@ function makeFingerprint(env) {
   // Each picture's answer is a pass, a fault a flag can mend, or a failure no flag mends (no picture, noise, a missing square); a test that could not run is neither.
   function testRead(seen) {
     const job = trial.job, map = seen.filter(line => line.t === 'lamp_map').pop(), drawn = PICTURES.map(picture => seen.find(line => line.t === 'draw' && line.pattern === picture));
-    const cause = untestableCause(seen, map, drawn);
-    if (cause) { testCannot(cause); return; }
+    const cause = untestableCause(seen, map, drawn); if (cause) { testCannot(cause); return; }
     if (drawn.some(line => line.drawn !== true)) { testFailed('test.nodraw'); return; }
-    const faults = drawn.map(line => (PICTURE_FAULTS[line.pattern] || {})[line.answer]);
-    if (faults.some(fault => !fault)) { testFailed('test.fail'); return; }
-    const kinds = [...new Set(faults.flat())];
+    const colours = colourOutcome(drawn), faults = drawn.filter(line => !FILLS.includes(line.pattern)).map(line => (PICTURE_FAULTS[line.pattern] || {})[line.answer]);
+    loop.lines.push(colours.line); if (!colours.kinds || faults.some(fault => !fault)) { testFailed(colours.kinds ? 'test.fail' : 'test.colours'); return; }
+    const kinds = [...new Set(faults.flat().concat(colours.kinds))];
     if (!kinds.length) { job.repaired ? testKeep() : testPassed(); return; }
     if (job.repairs) { testFailed('repair.still'); return; }
     testRepair(kinds);
   }
-
   function testPassed() { testGoOn(false); }
   // The panel follows an untestable board too (its own screen check comes after), on the owner's word; bootPanel starts only for a line recorded here.
   function testGoOn(untestable) {
@@ -1174,11 +1172,44 @@ function showConsent({$, environment, tx, draw}, shown, handlers) {
 // --- the probe-first install's pure parts ----------------------------------------------------------------------
 // The pictures the probe draws for a chosen board, and what an answer to each means: a list of the faults a flag mends, [] for a pass;
 // an answer not listed (noise, nothing, no square) is no flag's to mend.
-const PICTURES = ['bars', 'corner'], PICTURE_HOLD_MS = 60000;
+const FILLS = ['blue', 'red', 'green', 'white'], PICTURES = ['stripes'].concat(FILLS, 'corner'), PICTURE_HOLD_MS = 60000;
 const PICTURE_FAULTS = {
-  bars: {rgbw: [], bgrw: ['colour.swapped'], inverted: ['colour.inverted'], inverted_bgr: ['colour.inverted', 'colour.swapped']},
+  stripes: {ok: []},
   corner: {tl: [], tr: ['image.mirrored_x'], bl: ['image.mirrored_y'], br: ['image.rotated']},
 };
+// @req SRV-80 @req WEB-78 - what the glass shows of the four fills when the drawn line differs from it in these flags, or loses one colour channel;
+// the service holds the same rows. A byte swap shows the green fill red or crimson.
+const COLOUR_ROWS = [
+  {flags: [], seen: ['blue', 'red', 'green', 'white']},
+  {flags: ['colour.swapped'], seen: ['red', 'blue', 'green', 'white']},
+  {flags: ['colour.inverted'], seen: ['yellow', 'cyan', 'magenta', 'black']},
+  {flags: ['colour.inverted', 'colour.swapped'], seen: ['cyan', 'yellow', 'magenta', 'black']},
+  {flags: ['image.garbled'], seen: ['green', 'blue', 'red|magenta', 'white']},
+  {flags: ['image.garbled', 'colour.swapped'], seen: ['green', 'red', 'blue', 'white']},
+  {flags: ['colour.inverted', 'image.garbled'], seen: ['magenta', 'yellow', 'cyan', 'black']},
+  {flags: ['colour.inverted', 'image.garbled', 'colour.swapped'], seen: ['magenta', 'cyan', 'yellow', 'black']},
+  {flags: [], dead: true, seen: ['black', 'red', 'green', 'yellow']},
+  {flags: [], dead: true, seen: ['blue', 'black', 'green', 'cyan']},
+  {flags: [], dead: true, seen: ['blue', 'red', 'black', 'magenta']},
+];
+// Agreement of one named colour with a row's: 1 equal (grey is white or black), -1 differs, 0 when the person could not say.
+const agreement = (named, shown) => (!named || named === 'other' || named === 'unknown' ? 0
+  : shown.split('|').includes(named) || (named === 'grey' && (shown === 'white' || shown === 'black')) ? 1 : -1);
+// The best-agreeing rows and their score; three of the four colours must agree, or the test is failed and the person is not sent on.
+const COLOUR_SCORE_MIN = 3;
+function colourVerdict(named) {
+  const scored = COLOUR_ROWS.map(row => ({row, score: row.seen.reduce((sum, shown, index) => sum + agreement(named[index], shown), 0)}));
+  const score = Math.max(...scored.map(entry => entry.score)), rows = scored.filter(entry => entry.score === score).map(entry => entry.row);
+  // A flag is flipped only if every best row has it; a dead channel or no common flag is no setting's to mend.
+  const common = rows[0].flags.filter(flag => rows.every(row => row.flags.includes(flag)));
+  const mendable = score >= COLOUR_SCORE_MIN && !rows.some(row => row.dead) && (common.length > 0 || rows.length === 1);
+  return {score, kinds: mendable ? common : null};
+}
+// The four fills' records as the verdict and the `colour` line that goes back with the session: what was named and drawn, the swap each bus applied, the score.
+function colourOutcome(drawn) {
+  const fills = FILLS.map(fill => drawn.find(line => line.pattern === fill)), colours = colourVerdict(fills.map(line => line.answer));
+  return {kinds: colours.kinds, line: {t: 'colour', answers: fills.map(line => line.answer), rgb565: fills.map(line => line.rgb565), swap_applied: fills.map(line => line.swap_applied), score: colours.score, outcome: colours.kinds ? 'placed' : 'failed'}};
+}
 const MAP_KEYS = ['ctrl', 'bus', 'w', 'h', 'dw', 'sig', 'data', 'ispi', 'rgb', 'invert', 'bl_low', 'swap_xy', 'mirror_x', 'mirror_y', 'pwr', 'bgr', 'swap_bytes', 'gap'];
 const MAP_BUSES = ['spi', 'i80', 'rgb'], REPAIR_FLAGS = ['invert', 'bgr', 'swap_xy', 'mirror_x', 'mirror_y', 'swap_bytes'];
 const SPACES = new RegExp('\\s+'), MAP_ID = new RegExp('^[A-Za-z0-9_.-]{1,39}$'), EPAPER = new RegExp('^(SSD168|UC81)');
@@ -1418,17 +1449,17 @@ function ownQuestion(step, translate) {
           options: LAMP_ANSWERS.filter(value => offered.includes(value)).map(value => ({value, label: translate('ask.lamp.blink.' + value)}))};
 }
 // @req WEB-68 - the colour checks of HW-111 in the page's words: one preview of what the probe drew, a button per answer it offers, and its own I do not know.
-const DRAW_QUESTIONS = ['draw.bars', 'draw.corner', 'draw.red', 'draw.green', 'draw.stripes', 'draw.stripes.at', 'draw.stripes.group'];
-const DRAW_PREVIEWS = {'draw.bars': 'bars', 'draw.corner': 'corner', 'draw.red': 'fill-red', 'draw.green': 'fill-green', 'draw.stripes': 'stripes', 'draw.stripes.at': 'stripes', 'draw.stripes.group': 'stripes'};
+const DRAW_QUESTIONS = ['draw.bars', 'draw.corner', 'draw.blue', 'draw.red', 'draw.green', 'draw.white', 'draw.stripes', 'draw.stripes.at'];
+const DRAW_PREVIEWS = {'draw.bars': 'bars', 'draw.corner': 'corner', 'draw.blue': 'fill-blue', 'draw.red': 'fill-red', 'draw.green': 'fill-green', 'draw.white': 'fill-white', 'draw.stripes': 'stripes', 'draw.stripes.at': 'stripes'};
 function drawQuestion(id, step, translate) {
   const offered = step.asking.opts.map(option => option.v), number = new RegExp('^\\d+$');
-  const labelled = value => (number.test(value) ? value : translate('ask.' + id + '.' + value));
+  const key = value => 'ask.' + (FILLS.includes(id.slice('draw.'.length)) ? 'draw.colour' : id) + '.' + value;
   return {id, text: translate('ask.' + id), preview: {kind: DRAW_PREVIEWS[id]}, withUnknown: true,
-          options: offered.filter(value => number.test(value) || value === 'unknown' || translate('ask.' + id + '.' + value) !== 'ask.' + id + '.' + value)
-            .map(value => ({value, label: value === 'unknown' ? translate('ask.unknown') : labelled(value)}))};
+          options: offered.filter(value => number.test(value) || value === 'unknown' || translate(key(value)) !== key(value))
+            .map(value => ({value, label: value === 'unknown' ? translate('ask.unknown') : number.test(value) ? value : translate(key(value))}))};
 }
 // What the probe drew, drawn again beside the question; the colours are the ones it writes (display.c), the blink runs at the period it was told.
-const BAR_COLOURS = ['red', 'green', 'blue', 'white'], FILL_COLOURS = {'fill-red': 'red', 'fill-green': 'green'};
+const BAR_COLOURS = ['red', 'green', 'blue', 'white'], FILL_COLOURS = {'fill-blue': 'blue', 'fill-red': 'red', 'fill-green': 'green', 'fill-white': 'white'};
 const STRIPE_COUNT = 16, STRIPE_GROUPS = [{bits: 5, channel: 2}, {bits: 6, channel: 1}, {bits: 5, channel: 0}];   // RGB565 from bit 0: blue, green, red
 // The colour a stripe shows: its bit's weight, 0-255, in the one channel its group lights.
 function stripeColour(position) {

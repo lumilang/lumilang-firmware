@@ -22,8 +22,8 @@ def options(source, name):
 
 
 def questions(source):
-    found = dict(re.findall(r'\{"[a-z]+", "(draw\.[a-z]+)", "([^"]*)", (\w+), \d+\}', source) and
-                 [(row[0], (row[1], row[2])) for row in re.findall(r'\{"[a-z]+", "(draw\.[a-z]+)", "([^"]*)", (\w+), \d+\}', source)])
+    found = dict(re.findall(r'\{"[a-z]+", "(draw\.[a-z]+)", "([^"]*)", (\w+), \d+, \w+\}', source) and
+                 [(row[0], (row[1], row[2])) for row in re.findall(r'\{"[a-z]+", "(draw\.[a-z]+)", "([^"]*)", (\w+), \d+, \w+\}', source)])
     for identifier, question, array in re.findall(r'probe_ask\("(draw\.[a-z.]+)", "([^"]*)", PROBE_UI_BUTTONS, (\w+), \d+', source):
         found[identifier] = (question, array)
     return found
