@@ -559,7 +559,7 @@ static const char *HELP[] = {
     "i2cscan <sda> <scl> [touch=1] [int=G]   one pair on the internal pull-ups: lines measured, clock from their rise, every address asked three times, identities read; touch=1 asks for a finger first, int=G counts that pin's edges meanwhile",
     "expander sda=S scl=C addr=A chip=K pin=N level=L [hold=ms] [pairs=...]   switch one IO expander pin briefly, re-read, put it back; expander [clear] lists or empties the blacklist",
     "touchrst rst=G pair=sda/scl [int=G] [level=0|1]   pulse a touch reset candidate with a GT911's INT strap, then scan the pair",
-    "lamp map KEY=VALUE ... | lamp [pins=G:L,...] [white=0|1] [hold=ms]   hold a group, draw white through the staged map, ask if lit, let go",
+    "lamp map KEY=VALUE ... | lamp [pins=G:L,...] [white=0|1] [hold=ms] [blink=ms]   hold a group, draw white through the staged map, ask if lit (blink=ms: the group or, with no pins, the frame blinks), let go",
     "draw bars|stripes|corner|corners [hold=ms]   one picture through the staged map, one question about it",
     "xpt2046 [cs=G,...] [int=G,...] [sck=G mosi=G miso=G] [taps=1]   read an XPT2046 at rest, pressed and released; taps fit the glass",
     "hello   which firmware and build this is: {\"t\":\"hello\",\"fwk\":\"probe\",...}",

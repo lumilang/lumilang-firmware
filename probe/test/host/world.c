@@ -679,10 +679,21 @@ static unsigned rgb565_to_888(unsigned v)
 static struct {
     bool open;
     bool last_lit, last_led;
-    int lamp_changes, led_changes;
+    int lamp_changes, led_changes, frame_changes;
+    int last_frame;
     unsigned scan[4];
     int n_scan;
 } s_look;
+
+/* The pixel at the middle of the glass, as the host frame holds it. */
+static int frame_middle(void)
+{
+    if (!g_lcd.fb) {
+        return 0;
+    }
+    int width = g_lcd.bus == BUS_RGB ? g_lcd.fbw : T.w, height = g_lcd.bus == BUS_RGB ? g_lcd.fbh : T.h;
+    return g_lcd.fb[(size_t) (height / 2) * (size_t) g_lcd.fbw + (size_t) (width / 2)];
+}
 
 void sim_world_tick(void)
 {
@@ -694,6 +705,9 @@ void sim_world_tick(void)
         s_look.lamp_changes++;
         s_look.last_lit = lit;
     }
+    int middle = frame_middle();
+    s_look.frame_changes += middle != s_look.last_frame;
+    s_look.last_frame = middle;
     bool led = led_lit();
     if (led != s_look.last_led) {
         s_look.led_changes++;
@@ -732,12 +746,14 @@ scene_t world_look(int ms)
     s_look.open = true;
     s_look.last_lit = s.lit_at_start;
     s_look.last_led = led_lit();
+    s_look.last_frame = frame_middle();
     sim_world_tick();
     sim_advance_us((uint64_t) ms * 1000u);
     s_look.open = false;
     s.lit = lamp_lit();
     s.lamp_toggled = s_look.lamp_changes >= 2;
     s.led_toggled = s_look.led_changes >= 2;
+    s.frame_toggled = s_look.frame_changes >= 2;
     s.glass_w = T.w;
     s.glass_h = T.h;
     if (!s.lit && !s.lamp_toggled) {

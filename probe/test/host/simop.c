@@ -296,15 +296,23 @@ static const char *draw_answer(const char *id, const scene_t *scene)
     return bars_seen(scene);
 }
 
+/* @req HW-86. A blinking lamp or frame is lit; a lit screen that stays so is steady when the question promised a blink. */
+static const char *lamp_answer(const char *question, const scene_t *scene)
+{
+    if (!scene->lit && !scene->lamp_toggled) return "dark";
+    bool changed = scene->lamp_toggled || scene->frame_toggled;
+    return changed || !strstr(question, "blinks") ? "lit" : "steady";
+}
+
 /* The answers one fact settles, or NULL. */
-static const char *plain_answer(const char *id, const scene_t *scene)
+static const char *plain_answer(const char *id, const char *question, const scene_t *scene)
 {
     if (!strncmp(id, "draw.", 5)) return draw_answer(id, scene);
     if (!strcmp(id, "board.marks")) return "done";
     if (!strcmp(id, "board.touch")) return T.has_touch ? "yes" : "no";
     if (touch_question(id)) return "ready";
     if (!strcmp(id, "board.panel_class")) return T.epaper ? "epaper" : "lcd";
-    if (!strcmp(id, "lamp.lit")) return scene->lit ? "lit" : "dark";   /* @req HW-86 */
+    if (!strcmp(id, "lamp.lit")) return lamp_answer(question, scene);
     return go_question(id) ? "go" : NULL;
 }
 
@@ -314,7 +322,7 @@ static const char *honest(const char *id, const char *q, const scene_t *s,
     bool came_on = !s_prev_lit && s->lit;
     bool went_dark = s_prev_lit && !s->lit && !s->lamp_toggled;
     s_describe[0] = '\0';
-    const char *plain = plain_answer(id, s);
+    const char *plain = plain_answer(id, q, s);
     if (plain) return plain;
 
     if (!strcmp(id, "bl.baseline")) {

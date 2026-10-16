@@ -106,7 +106,7 @@ void probe_rail_command(char *words);
 void probe_step_command(char *words);
 /* touchrst rst=G pair=SDA/SCL [int=G] [level=0|1] - rail.c. @req HW-85 */
 void probe_touch_reset_command(char *words);
-/* lamp map KEY=VALUE ... | lamp [pins=G:L,...] [white=0|1] [hold=MS] - lamp.c. @req HW-86 */
+/* lamp map KEY=VALUE ... | lamp [pins=G:L,...] [white=0|1] [hold=MS] [blink=MS] - lamp.c. @req HW-86 */
 void probe_lamp_command(char *words);
 /* draw bars|stripes|corner|corners [hold=MS] - lamp.c. @req HW-92 */
 void probe_draw_command(char *words);

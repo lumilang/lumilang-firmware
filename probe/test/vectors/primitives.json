@@ -1,5 +1,5 @@
 {
-  "_doc": "Probe primitives the server drives (HW-52, HW-79, HW-80, HW-84, HW-85, HW-86, HW-87): console command in, records out. The probe refuses anything unsafe and says why in an err record; it decides nothing. Records below are from the host backtest (probe/test/host), not a board.",
+  "_doc": "Probe primitives the server drives (HW-52, HW-79, HW-80, HW-84, HW-85, HW-86, HW-87, HW-108): console command in, records out. The probe refuses anything unsafe and says why in an err record; it decides nothing. Records below are from the host backtest (probe/test/host), not a board.",
   "i2cscan": {
     "command": "i2cscan <sda> <scl> [touch=1] [int=G]",
     "outcomes": ["ok", "clamped", "stuck_low", "no_rise", "contention", "implausible"],
@@ -44,12 +44,13 @@
     "record": {"t": "touch_reset", "rst": 21, "int": 16, "int_level": 0, "selects": "0x5D", "pulsed": true, "sda": 8, "scl": 9, "kept": 1}
   },
   "lamp": {
-    "command": "lamp [pins=G:L,...] [white=0|1] [hold=MS]",
+    "command": "lamp [pins=G:L,...] [white=0|1] [hold=MS] [blink=MS]",
     "map_command": "lamp map KEY=VALUE ... | lamp map clear",
     "map_keys": ["id", "ctrl", "bus", "w", "h", "dw", "sig", "data", "ispi", "rgb", "invert", "bl_low", "swap_xy", "mirror_x", "mirror_y", "pwr"],
-    "limits": {"group_max": 8, "hold_min_ms": 1000, "hold_max_ms": 60000, "hold_default_ms": 20000, "line_max_bytes": 95},
-    "refuses": ["more than 8 pins", "a hold outside 1000-60000 ms", "white without a staged map with ctrl, bus and sig", "a pin step refuses", "a pin the staged map uses (bus, data, init bus, power enable)", "a pin named twice", "a malformed map value"],
-    "ask": {"id": "lamp.lit", "options": ["lit", "dark"], "timeout": "the hold"},
+    "limits": {"group_max": 8, "hold_min_ms": 1000, "hold_max_ms": 60000, "hold_default_ms": 20000, "blink_min_ms": 400, "blink_max_ms": 4000, "show_max": 8, "line_max_bytes": 95},
+    "refuses": ["more than 8 pins", "a hold outside 1000-60000 ms", "white without a staged map with ctrl, bus and sig", "a pin step refuses", "a pin the staged map uses (bus, data, init bus, power enable)", "a pin named twice", "a malformed map value", "a blink period outside 400-4000 ms", "blink with neither pins nor white"],
+    "blink": "blink=MS: the group is driven at its level for half the period and released floating for the other half, a 5 mA drive read back on every on edge; with white and no pins the frame alternates white and black; without blink all stays steady; the ask runs on while it blinks, and again asks it afresh up to 8 times in all, then answer is null",
+    "ask": {"id": "lamp.lit", "options": ["lit", "dark", "steady", "again"], "timeout": "the hold", "meaning": "lit: blinking, or lit; steady: lit and not changing; again: not an answer, the question is put afresh"},
     "driver_record": {
     "t": "driver",
     "controller": "SSD1683",
@@ -59,8 +60,8 @@
   },
   "driver_note": "using is a driver name or \"none\": the probe has no driver for that controller, so lamp (white \"none\") and draw (drawn \"none\") drive nothing and ask nothing; read it as cannot test, not as failed; drove appears only with none",
   "map_record": {"t": "lamp_map", "id": "lilygo_t_display_s3", "ctrl": "ST7789", "bus": "i80", "ready": true, "why": null, "pins": [5, 6, 7, 8, 9, 15, 39, 40, 41, 42, 45, 46, 47, 48], "ignored": "tsda"},
-    "record": {"t": "lamp", "asked": "38:1", "drove": [38], "failed": [], "map": "lilygo_t_display_s3", "white": true, "pwr": "15:1", "answer": "lit", "hold_ms": 1000, "ignored": "tsda"},
-    "answer": "lit, dark, or null when nobody answered within the hold; white is true, false or \"failed\" (the map did not come up)"
+    "record": {"t": "lamp", "asked": "38:1", "drove": [38], "failed": [], "map": "lilygo_t_display_s3", "white": true, "pwr": "15:1", "answer": "lit", "hold_ms": 1000, "blink_ms": 0, "shown": 1, "ignored": "tsda"},
+    "answer": "lit, dark, steady, or null when nobody answered within the hold or again was asked 8 times; blink_ms is the period blinked (0 steady); shown counts the questions put; white is true, false or \"failed\" (the map did not come up)"
   },
   "xpt2046": {
     "command": "xpt2046 [cs=G,...] [int=G,...] [sck=G mosi=G miso=G] [taps=1]",

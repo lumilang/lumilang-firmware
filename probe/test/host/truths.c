@@ -39,7 +39,8 @@ bool truth_rail_board(const char *id, truth_t *truth)
     bool usb = !strcmp(id, "t_display_s3_native_usb");
     bool bridge = !strcmp(id, "t_display_s3_uart_bridge");
     bool bus = usb || bridge || !strcmp(id, "t_display_s3_rail_bus");
-    if (strcmp(id, "t_display_s3_rail_hypothesis") && !bus) {
+    bool always_on = !strcmp(id, "t_display_s3_lamp_on"), active_low = !strcmp(id, "t_display_s3_lamp_low");   /* @req HW-86 */
+    if (strcmp(id, "t_display_s3_rail_hypothesis") && !bus && !always_on && !active_low) {
         return false;
     }
     blank(truth);
@@ -54,7 +55,9 @@ bool truth_rail_board(const char *id, truth_t *truth)
     memcpy(truth->sig, SIG, sizeof SIG);
     memcpy(truth->data, DATA, sizeof DATA);
     truth->data_width = 8;
-    truth->bl_pin = 38;
+    truth->bl_pin = always_on ? -1 : 38;
+    truth->bl_rest_lit = always_on;   /* lit whatever any pin does */
+    truth->bl_active = active_low ? 0 : 1;
     truth->rail_pin = 15;
     truth->rail_level = 1;
     truth->diag_mm = 48;

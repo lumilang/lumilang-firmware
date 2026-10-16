@@ -85,6 +85,44 @@ size_t heap_caps_get_free_size(uint32_t caps)
 }
 
 /* ---- gpio ------------------------------------------------------------------ */
+#define EDGE_MAX 512
+static struct { uint64_t us; int gpio; char state; } s_edge[EDGE_MAX];
+static int s_edge_count, s_edge_last[64];   /* the index of a pin's latest entry + 1 */
+
+static void edge_note(int gpio)
+{
+    char state = g_gpio.mode[gpio] == GM_INPUT ? 'F' : g_gpio.out[gpio] ? 'h' : 'l';
+    int last = s_edge_last[gpio] - 1;
+    if ((last >= 0 && (s_edge[last].state | 0x20) == (state | 0x20)) || s_edge_count == EDGE_MAX || (last < 0 && state == 'F')) {
+        return;
+    }
+    s_edge[s_edge_count].us = sim_now_us();
+    s_edge[s_edge_count].gpio = gpio;
+    s_edge[s_edge_count].state = state;
+    s_edge_last[gpio] = ++s_edge_count;
+}
+
+void pin_edges_text(char *out, size_t size)
+{
+    out[0] = '\0';
+    for (int gpio = 0; gpio < 64; gpio++) {
+        int entries = 0;
+        for (int at = 0; at < s_edge_count; at++) {
+            entries += s_edge[at].gpio == gpio;
+        }
+        uint64_t first = 0;
+        for (int at = 0, shown = 0; entries >= 4 && at < s_edge_count; at++) {
+            size_t used = strlen(out);
+            if (s_edge[at].gpio != gpio) {
+                continue;
+            }
+            first = shown++ ? first : s_edge[at].us;
+            snprintf(out + used, size - used, "%s%d:%c@%d", shown > 1 ? "," : used ? " " : "", gpio, s_edge[at].state,
+                     (int) ((s_edge[at].us - first) / 1000));
+        }
+    }
+}
+
 unsigned g_hal_drives;   /* every call that moves a pin, a bus or a panel; the console test asserts it stays 0 */
 #define HAL_DRIVE() (g_hal_drives++)
 esp_err_t gpio_config(const gpio_config_t *cfg)
@@ -102,6 +140,7 @@ esp_err_t gpio_config(const gpio_config_t *cfg)
                      : (cfg->mode == GPIO_MODE_OUTPUT_OD
                         || cfg->mode == GPIO_MODE_INPUT_OUTPUT_OD) ? GM_OD : GM_INPUT;
         g_gpio.mode[g] = mode;
+        edge_note(g);
         g_gpio.pull[g] = (cfg->pull_up_en ? GP_UP : GP_NONE) | (cfg->pull_down_en ? GP_DOWN : GP_NONE);
         if (mode != GM_INPUT) {
             g_gpio.reserved[g] = true;     /* IDF 6.1: any output mode reserves */
@@ -122,12 +161,17 @@ esp_err_t gpio_set_level(int gpio, uint32_t level)
     if (g_gpio.mode[gpio] != GM_INPUT) {
         world_note_drive(gpio, g_gpio.out[gpio], false);
     }
+    edge_note(gpio);
     world_gpio_written(gpio);
     return ESP_OK;
 }
 
 int gpio_get_level(int gpio)
 {
+    int last = gpio >= 0 && gpio <= 48 ? s_edge_last[gpio] - 1 : -1;
+    if (last >= 0 && s_edge[last].state != 'F') {
+        s_edge[last].state &= ~0x20;   /* read back while driven */
+    }
     return (gpio < 0 || gpio > 48) ? 0 : world_pad_level(gpio);
 }
 
@@ -139,6 +183,7 @@ esp_err_t gpio_reset_pin(int gpio)
     g_gpio.mode[gpio] = GM_INPUT;
     g_gpio.pull[gpio] = GP_UP;            /* what gpio_reset_pin leaves */
     g_gpio.reserved[gpio] = false;
+    edge_note(gpio);
     world_gpio_written(gpio);
     return ESP_OK;
 }

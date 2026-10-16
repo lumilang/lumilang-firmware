@@ -21,6 +21,28 @@
 static char s_notes[2048];
 static int s_writes_before_consent = -1;   /* i2cbus_writes(-1) when expander.go was asked, else -1 */
 
+/* SIM_AGAIN=N: the first N lamp.lit questions are answered "again" (HW-86). */
+static int s_again_left;
+
+static int again_hook(const char *id, const char *question, const void *options, size_t count, const char *honest, int index, int flags, int question_index)
+{
+    (void) question; (void) honest; (void) flags; (void) question_index;
+    const probe_option_t *list = options;
+    for (size_t at = 0; at < count && s_again_left > 0 && !strcmp(id, "lamp.lit"); at++) {
+        if (!strcmp(list[at].value, "again")) {
+            s_again_left--;
+            return (int) at;
+        }
+    }
+    return index;
+}
+
+static void again_from_environment(void)
+{
+    s_again_left = getenv("SIM_AGAIN") ? atoi(getenv("SIM_AGAIN")) : 0;
+    op_ask_hook = s_again_left ? again_hook : NULL;
+}
+
 static int ask_noting_writes(const char *id, const char *question, int ui, const void *options, size_t count, int timeout_ms)
 {
     if (!strcmp(id, "expander.go")) {
@@ -204,13 +226,15 @@ int main(int argc, char **argv)
         return mode == RUN_SERVE ? serve() : golden();
     }
     g_hal_drives = 0;
+    again_from_environment();
     for (int command = 4; command < argc; command++) {
         dispatch_until_reset(argv[command]);
     }
-    char *seen = NULL, written[160];   /* the transcript and what the run did to the simulated hardware */
+    char *seen = NULL, written[160], edges[2048];   /* the transcript and what the run did to the simulated hardware */
     writes_text(written, sizeof written);
-    if (asprintf(&seen, "%s\nhal_drives=%u\ni2c_writes=%s\nwrites_before_consent=%d\n", op_transcript(), g_hal_drives, written,
-                 s_writes_before_consent) < 0) {
+    pin_edges_text(edges, sizeof edges);
+    if (asprintf(&seen, "%s\nhal_drives=%u\ni2c_writes=%s\nwrites_before_consent=%d\npin_edges=%s\n", op_transcript(), g_hal_drives,
+                 written, s_writes_before_consent, edges) < 0) {
         return 2;
     }
     bool ok = needles_in(seen, argv[2], argv[3]);

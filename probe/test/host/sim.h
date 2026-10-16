@@ -159,6 +159,7 @@ typedef struct {
     bool lit;             /* at the end of the look */
     bool lit_at_start;
     bool lamp_toggled;    /* went on and off during the look */
+    bool frame_toggled;   /* the frame's middle pixel changed at least twice */
     bool led_toggled;     /* the board LED blinked, not the screen */
     int dx, dy;           /* picture offset on the glass, px (+ right/down) */
     bool mirror_x, mirror_y;   /* glass shows the host frame mirrored */
@@ -211,6 +212,8 @@ typedef struct {
 } lcd_state_t;
 
 extern gpio_state_t g_gpio;
+/* simhw.c: every pin that changed between driven and floating four times or more, as `gpio:state@ms,...` (H/L driven and read back, h/l driven not read, F floating). */
+void pin_edges_text(char *out, size_t size);
 extern unsigned g_hal_drives;
 extern lcd_state_t g_lcd;
 /* coverage.c: the configuration last started or changed, kept after a

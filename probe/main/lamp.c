@@ -1,5 +1,5 @@
 /* One lamp step at the server's word (HW-86; the order is HW-76's): the probe decides nothing. */
-/* @req HW-86 @req HW-92 begin */
+/* @req HW-86 @req HW-92 @req HW-108 begin */
 #include <stdlib.h>
 #include <string.h>
 
@@ -15,6 +15,12 @@
 #define LAMP_HOLD_MAX_MS   60000
 #define LAMP_HOLD_MS       20000
 #define LAMP_SOFT_START_MS 50      /* a switched rail's soft start, as for a map's power enable */
+#define LAMP_BLINK_MIN_MS  400     /* a period; the lamp is on for half of it */
+#define LAMP_BLINK_MAX_MS  4000
+#define LAMP_SHOW_MAX      8       /* "again" is a request, not an answer: eight on one step end it unanswered */
+#define BLINK_TICK_MS      20      /* how finely the blink task notices it must stop */
+#define BLINK_STOP_MS      2000
+#define BLINK_STACK_BYTES  4096    /* a frame fill draws from this task */
 
 static lamp_map_t s_map;
 static bool power_refused(void);
@@ -22,7 +28,7 @@ static bool s_map_cleared;
 
 typedef struct {
     int pins[LAMP_GROUP_MAX], levels[LAMP_GROUP_MAX], count;
-    int hold_ms;
+    int hold_ms, blink_ms;   /* blink_ms 0: steady */
     bool white;
 } lamp_step_t;
 
@@ -71,6 +77,10 @@ static bool lamp_word(void *target, const char *key, char *value)
         step->hold_ms = atoi(value);
         return step->hold_ms >= LAMP_HOLD_MIN_MS && step->hold_ms <= LAMP_HOLD_MAX_MS;
     }
+    if (!strcmp(key, "blink")) {
+        step->blink_ms = atoi(value);
+        return step->blink_ms >= LAMP_BLINK_MIN_MS && step->blink_ms <= LAMP_BLINK_MAX_MS;
+    }
     if (!strcmp(key, "white")) {
         step->white = !strcmp(value, "1");
         return step->white || !strcmp(value, "0");
@@ -104,10 +114,14 @@ static bool lamp_parse(lamp_step_t *step, char *words)
                     "send lamp map first\"}");
         return false;
     }
+    if (parsed && step->blink_ms && !step->count && !step->white) {
+        probe_emitf("{\"t\":\"err\",\"msg\":\"lamp refused: blink needs pins or white - nothing would blink\"}");
+        return false;
+    }
     if (!parsed || probe_safe_mode() || probe_panel_is_up()) {
         probe_emitf("{\"t\":\"err\",\"msg\":\"usage: lamp [pins=G:L,... (at most %d)] [white=0|1] [hold=MS, %d-%d] "
-                    "| lamp map KEY=VALUE ... | lamp map clear - not while a panel is up or in safe mode\"}",
-                    LAMP_GROUP_MAX, LAMP_HOLD_MIN_MS, LAMP_HOLD_MAX_MS);
+                    "[blink=MS, %d-%d] | lamp map KEY=VALUE ... | lamp map clear - not while a panel is up or in safe mode\"}",
+                    LAMP_GROUP_MAX, LAMP_HOLD_MIN_MS, LAMP_HOLD_MAX_MS, LAMP_BLINK_MIN_MS, LAMP_BLINK_MAX_MS);
         return false;
     }
     return !lamp_refused(step);
@@ -150,14 +164,86 @@ static const char *lamp_white(unsigned long long *failed)
     return map_up(failed) && probe_fill(0xFFFF) ? "true" : "\"failed\"";
 }
 
-static int lamp_ask(int hold_ms)
+/* The group blinks, or with no pins the frame goes white and black, on a task while the question is open. */
+static struct {
+    lamp_step_t step;   /* a copy: a task slow to stop must not read the caller's frame */
+    volatile bool run;
+    volatile unsigned long long failed;
+    TaskHandle_t task;
+} s_blink;
+
+static void blink_edge(bool on)
 {
-    static const probe_option_t LIT[] = {
-        {"lit", "Lit: white, or a faint grey glow"},
-        {"dark", "Dark"},
-    };
-    return probe_ask("lamp.lit", "Look at the screen, shaded or at an angle. Is it lit? On an IPS panel a "
-                     "faint grey glow counts as lit", PROBE_UI_BUTTONS, LIT, 2, hold_ms);
+    const lamp_step_t *step = &s_blink.step;
+    for (int index = 0; index < step->count; index++) {
+        if (!on) {
+            probe_release_one(step->pins[index]);
+        } else if (!probe_drive_checked(step->pins[index], step->levels[index])) {
+            s_blink.failed |= 1ULL << step->pins[index];
+        }
+    }
+    if (!step->count) {
+        probe_fill(on ? 0xFFFF : 0x0000);
+    }
+}
+
+static void blink_task(void *context)
+{
+    (void) context;
+    bool on = true;   /* the caller has just driven and drawn the on state */
+    while (s_blink.run) {
+        for (int waited = 0; waited < s_blink.step.blink_ms / 2 && s_blink.run; waited += BLINK_TICK_MS) {
+            vTaskDelay(pdMS_TO_TICKS(BLINK_TICK_MS));
+        }
+        if (s_blink.run) {
+            on = !on;
+            blink_edge(on);
+        }
+    }
+    s_blink.task = NULL;
+    vTaskDelete(NULL);
+}
+
+static bool blink_start(const lamp_step_t *step)
+{
+    if (s_blink.task) {
+        return false;   /* the last blink never stopped: no second task over its pins */
+    }
+    s_blink.step = *step;
+    s_blink.failed = 0;
+    s_blink.run = true;
+    if (xTaskCreate(blink_task, "probe_blink", BLINK_STACK_BYTES, NULL, 3, &s_blink.task) != pdPASS) {
+        s_blink.task = NULL;
+        s_blink.run = false;
+    }
+    return s_blink.run;
+}
+
+/* Waits until the task is gone, so the map comes down and the pins go free with nothing else moving them. */
+static void blink_stop(unsigned long long *failed)
+{
+    s_blink.run = false;
+    for (int waited = 0; waited < BLINK_STOP_MS && s_blink.task; waited += 10) {
+        vTaskDelay(pdMS_TO_TICKS(10));
+    }
+    *failed |= s_blink.failed;
+}
+
+enum { LAMP_LIT, LAMP_DARK, LAMP_STEADY, LAMP_AGAIN };
+static const probe_option_t LIT[] = {
+    {"lit", "Lit or blinking: white, or a faint grey glow"},
+    {"dark", "Dark"},
+    {"steady", "Lit and steady: not blinking"},
+    {"again", "Show me again"},
+};
+
+static int lamp_ask(const lamp_step_t *step, bool blinking)
+{
+    return probe_ask("lamp.lit", blinking
+                     ? "Watch the SCREEN, not an LED, shaded or at an angle. It blinks about once a second. "
+                       "Is it lit or blinking? A faint grey glow counts"
+                     : "Look at the screen, shaded or at an angle. Is it lit? On an IPS panel a "
+                       "faint grey glow counts as lit", PROBE_UI_BUTTONS, LIT, sizeof LIT / sizeof LIT[0], step->hold_ms);
 }
 
 static void pin_levels(char *out, size_t size, const int *pins, const int *levels, int count, int stride)
@@ -170,9 +256,12 @@ static void pin_levels(char *out, size_t size, const int *pins, const int *level
 }
 
 static void lamp_record(const lamp_step_t *step, unsigned long long drove, unsigned long long failed,
-                        const char *white, int answer)
+                        const char *white, int answer, int blink_ms, int shown)
 {
-    char asked[LAMP_GROUP_MAX * 6], power[LAMP_POWER_MAX * 6] = "", drove_list[64], failed_list[64];
+    char asked[LAMP_GROUP_MAX * 6], power[LAMP_POWER_MAX * 6] = "", drove_list[64], failed_list[64], quoted[16] = "null";
+    if (answer >= LAMP_LIT && answer <= LAMP_STEADY) {
+        snprintf(quoted, sizeof quoted, "\"%s\"", LIT[answer].value);
+    }
     pin_levels(asked, sizeof asked, step->pins, step->levels, step->count, 1);
     if (step->white) {
         pin_levels(power, sizeof power, &s_map.power[0][0], &s_map.power[0][1], s_map.power_count, 2);
@@ -180,10 +269,33 @@ static void lamp_record(const lamp_step_t *step, unsigned long long drove, unsig
     pl_join_bits(drove_list, sizeof drove_list, drove);
     pl_join_bits(failed_list, sizeof failed_list, failed);
     probe_emitf("{\"t\":\"lamp\",\"asked\":\"%s\",\"drove\":[%s],\"failed\":[%s],\"map\":\"%s\",\"white\":%s,"
-                "\"pwr\":\"%s\",\"answer\":%s,\"hold_ms\":%d,\"ignored\":\"%s\"}", asked, drove_list, failed_list,
-                step->white ? s_map.id : "", white, power,
-                answer == 0 ? "\"lit\"" : answer == 1 ? "\"dark\"" : "null", step->hold_ms,
+                "\"pwr\":\"%s\",\"answer\":%s,\"hold_ms\":%d,\"blink_ms\":%d,\"shown\":%d,\"ignored\":\"%s\"}",
+                asked, drove_list, failed_list, step->white ? s_map.id : "", white, power,
+                quoted, step->hold_ms, blink_ms, shown,
                 step->white ? s_map.ignored : "");
+}
+
+/* The group held at its levels, each read back: the pins that held, and `failed` gains those that did not. */
+static unsigned long long group_drive(const lamp_step_t *step, unsigned long long *failed)
+{
+    unsigned long long drove = 0;
+    for (int index = 0; index < step->count; index++) {
+        bool held = probe_drive_checked(step->pins[index], step->levels[index]);
+        drove |= held ? 1ULL << step->pins[index] : 0;
+        *failed |= held ? 0 : 1ULL << step->pins[index];
+    }
+    return drove;
+}
+
+/* The question put until it is answered or timed out; `again` is a request, so it is put afresh, at most LAMP_SHOW_MAX times. */
+static int lamp_ask_shown(const lamp_step_t *step, bool blinking, int *shown)
+{
+    int answer;
+    do {
+        answer = lamp_ask(step, blinking);
+        (*shown)++;
+    } while (answer == LAMP_AGAIN && *shown < LAMP_SHOW_MAX);
+    return answer;
 }
 
 void probe_lamp_command(char *words)
@@ -197,25 +309,24 @@ void probe_lamp_command(char *words)
         return;
     }
     if (step.white && !probe_driver_check(&s_map)) {
-        lamp_record(&step, 0, 0, "\"none\"", -1);   /* nothing driven: not even the group */
+        lamp_record(&step, 0, 0, "\"none\"", -1, 0, 0);   /* nothing driven: not even the group */
         return;
     }
     if (step.white && s_map.bus == PL_BUS_RGB) {
         probe_rgb_consent();   /* asked before any pin moves; a no makes the frame "failed" */
     }
-    unsigned long long drove = 0, failed = 0;
-    for (int index = 0; index < step.count; index++) {
-        bool held = probe_drive_checked(step.pins[index], step.levels[index]);
-        drove |= held ? 1ULL << step.pins[index] : 0;
-        failed |= held ? 0 : 1ULL << step.pins[index];
-    }
+    unsigned long long failed = 0, drove = group_drive(&step, &failed);
     const char *white = step.white ? lamp_white(&failed) : "false";
-    int answer = lamp_ask(step.hold_ms);
+    bool blinking = step.blink_ms && blink_start(&step);
+    int shown = 0, answer = lamp_ask_shown(&step, blinking, &shown);
+    if (blinking) {
+        blink_stop(&failed);
+    }
     if (step.white) {
         map_down();
     }
     probe_release(step.pins, step.count);
-    lamp_record(&step, drove, failed, white, answer);
+    lamp_record(&step, drove, failed, white, answer, blinking ? step.blink_ms : 0, shown);
 }
 /* ---- draw: one picture through the staged map, and the person's answer about it -------------------------- */
 

@@ -68,15 +68,22 @@ and, after `expander.go`, expander defaults; removal is an open question (sectio
 
 ### 0.6 Lamp (backlight) step
 
-`lamp pins=G:L,... [white=0|1] [hold=1000-60000]` drives a group of at most eight distinct pins with the checked drive,
-optionally brings the staged map up (`lamp map KEY=VALUE`, power enables first, 50 ms soft start) and fills white, asks
-`lamp.lit` (lit, dark, or none of these) for `hold` ms (default 20 s), then releases everything. The record names what
-was asked, driven and failed. The server picks the groups; the probe never searches.
+`lamp pins=G:L,... [white=0|1] [hold=1000-60000] [blink=400-4000]` drives a group of at most eight distinct pins with the
+checked drive, optionally brings the staged map up (`lamp map KEY=VALUE`, power enables first, 50 ms soft start) and fills
+white, asks `lamp.lit` for `hold` ms (default 20 s), then releases everything. The record names what was asked, driven and
+failed. The server picks the groups and the level (1, then 0 for an active-low lamp); the probe never searches.
+
+`blink=MS` is the period. The group is driven at its level for half of it and released floating for the other half
+(5 mA, read back on every on edge); with white and no pins the frame alternates white and black instead; the nothing-driven
+check stays steady. A change is judged better than a remembered level, and a faint IPS glow shows only as one. The
+options are lit (blinking, or lit), dark, steady (lit and not changing) and again, then the escape every question gets.
+Again is not an answer: the question is put afresh while the blink runs on, eight times in all, then the record's answer
+is null. `blink_ms` and `shown` are in the record.
 
 A `ctrl` joined with `+` keeps its first part: an RGB map stays ready (the Elecrow 7-inch, `EK9716BD3+EK73002ACGB`), any
 other bus is unready, and the `lamp_map` record's `why` (ctrl, bus, sig, else null) says which key is missing.
 
-WHY: the person is the only instrument for light. HW-86, HW-76, HW-25.
+WHY: the person is the only instrument for light. HW-86, HW-108, HW-76, HW-25.
 
 ### 0.7 Display draw test
 
@@ -1019,6 +1026,9 @@ switching the init table is the only way to find out. The change is that doing
 so is now a rescue rather than the only thing the probe knows how to do.
 
 ### The questionnaire
+
+Since 2026-10-14 the probe asks only what the server orders (§0). Of the questions below `lamp.lit` follows rules 4 and 5
+again (a blinking lamp or frame, and `again`, §0.6); the table of ids further down is the retired guided probe's.
 
 Every question here exists because no instrument on the board can answer it.
 That makes the operator's attention the scarcest thing the probe spends, and
