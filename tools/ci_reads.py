@@ -61,6 +61,9 @@ DECLARED = {
                         "boards/*.yml"),
 }
 
+# Files a suite only scans as text (test_boundaries.py counts board ids in it): their imports and path strings are not reads.
+TEXT_ONLY = ("tools/ci_changes.py",)
+
 # Reads a job makes through a variable the scan cannot follow, found in the workflow.
 ALSO_READS = {
     # `wasmsim.py ram` checks its heap figures against the lvglcmp record.
@@ -100,6 +103,11 @@ HOMES = {
 }
 
 
+def _glob_matches(path, pattern):
+    """`*` stays in one directory unless the pattern says `**`."""
+    return fnmatch.fnmatchcase(path, pattern) and ("**" in pattern or path.count("/") == pattern.count("/"))
+
+
 class Repo:
     def __init__(self, root="."):
         self.root = Path(root)
@@ -125,7 +133,7 @@ class Repo:
             cands.add(os.path.normpath(os.path.join(base, tok)))
         for c in cands:
             if "*" in c:
-                out |= {f for f in self.files if fnmatch.fnmatchcase(f, c)}
+                out |= {f for f in self.files if _glob_matches(f, c)}
             elif c in self.fset:
                 out.add(c)
             elif c in self.dirs:
@@ -335,6 +343,8 @@ def mentions(repo, name, seen):
 
 
 def _follow(repo, f, add):
+    if f in TEXT_ONLY:
+        return
     add(imports(repo, f) | js_imports(repo, f), f, "import by ")
     if f in DECLARED:
         add({x for g in DECLARED[f] for x in repo.resolve(g)}, f, "declared for ")
