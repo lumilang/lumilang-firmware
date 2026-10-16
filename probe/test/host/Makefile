@@ -34,7 +34,7 @@ SIM_FLAGS := $(COMMON) -Wall -Wextra -Wno-unused-const-variable -Wno-unused-func
 FW_OBJ  := $(patsubst %.c,$(BUILD)/fw/%.o,$(notdir $(FW_SRC)))
 SIM_OBJ := $(patsubst %.c,$(BUILD)/sim/%.o,$(SIM_SRC)) $(BUILD)/sim/lcd_trace.o
 
-.PHONY: all backtest golden golden-write clean
+.PHONY: all backtest draw-mutants golden golden-write clean
 
 all: $(BUILD)/backtest
 
@@ -54,7 +54,9 @@ $(BUILD)/fw $(BUILD)/sim:
 $(BUILD)/backtest: $(FW_OBJ) $(SIM_OBJ)
 	$(CC) -o $@ $^ -lm
 
-backtest: $(BUILD)/backtest
+backtest: $(BUILD)/backtest draw-mutants
+	sh draw_cases.sh $(BUILD)/backtest
+	python3 ../ask_size.py
 	$(BUILD)/backtest console t_display_s3_rail_hypothesis '"t":"rail","gpio":15,"level":1,"source":"asked","drove":true,"changed":[16,17,18]|"t":"i2c","sda":18,"scl":17,"addr":"0x15"' "rail 15" "rail hold 15" "i2c 18 17" "rail release"
 	$(BUILD)/backtest console t_display_s3_rail_hypothesis '"t":"rail","gpio":12,"level":1,"source":"asked","drove":true,"changed":[]' "rail 12"
 	$(BUILD)/backtest console t_display_s3_rail_bus '"t":"step","group":"test","asked":"15:1","drove":[15],"hold_ms":50,"pairs":[[18,17]],"changed":[16,17,18],"came_back":[16,17,18],"returned":true,"kept_before":[-1],"kept_during":[1]|"t":"step","group":"control","asked":"12:1","drove":[12],"hold_ms":50,"pairs":[[18,17]],"changed":[],"came_back":[],"returned":true,"kept_before":[-1],"kept_during":[-1]' 'step pins=15:1 pairs=18/17 control=12'
@@ -99,7 +101,7 @@ backtest: $(BUILD)/backtest
 	$(BUILD)/backtest console t_display_s3_rail_bus 'no panel beside the probe' 'boot panel'
 # HW-86/HW-92: a controller without a driver is a result, and nothing is driven for it (zero simulated pin, bus and panel calls).
 	$(BUILD)/backtest console t_display_s3_rail_hypothesis '"t":"driver","controller":"SSD1683","using":"none","why":"no driver for SSD1683","drove":[]}|"t":"lamp","asked":"","drove":[],"failed":[],"map":"nm-epd-420","white":"none","pwr":"","answer":null|hal_drives=0' 'lamp map id=nm-epd-420 ctrl=SSD1683 bus=spi w=400 h=300' 'lamp map sig=2,1,-1,46,4,5,-1,6' 'lamp white=1 hold=1000'
-	$(BUILD)/backtest console t_display_s3_rail_hypothesis '"t":"driver","controller":"SSD1683","using":"none"|"t":"draw","pattern":"bars","map":"nm-epd-420","drawn":"none","answer":null,"mm":-1,"failed":[],"hold_ms":1000|hal_drives=0' 'lamp map id=nm-epd-420 ctrl=SSD1683 bus=spi w=400 h=300' 'lamp map sig=2,1,-1,46,4,5,-1,6' 'draw bars hold=1000'
+	$(BUILD)/backtest console t_display_s3_rail_hypothesis '"t":"driver","controller":"SSD1683","using":"none"|"t":"draw","pattern":"bars","map":"nm-epd-420","drawn":"none","answer":null,"at":null,"mm":-1,"failed":[],"hold_ms":1000|hal_drives=0' 'lamp map id=nm-epd-420 ctrl=SSD1683 bus=spi w=400 h=300' 'lamp map sig=2,1,-1,46,4,5,-1,6' 'draw bars hold=1000'
 	$(BUILD)/backtest console t_display_s3_rail_hypothesis '"controller":"GC9107","using":"none","why":"no driver for GC9107","drove":[]}|hal_drives=0' 'lamp map id=odd ctrl=GC9107 bus=spi w=128 h=128' 'lamp map sig=2,1,-1,46,4,5,-1' 'lamp white=1 hold=1000'
 	$(BUILD)/backtest console t_display_s3_rail_hypothesis '"controller":"unknown","using":"st7789","why":"no controller declared - the commonest one on this bus"}|"white":true' 'lamp map id=blank ctrl=unknown bus=spi w=240 h=240' 'lamp map sig=2,1,-1,46,4,5,-1' 'lamp white=1 hold=1000'
 	$(BUILD)/backtest console t_display_s3_rail_hypothesis '"controller":"unknown","using":"none","why":"no driver for a map wired as e-paper","drove":[]}|hal_drives=0' 'lamp map id=blank ctrl=unknown bus=spi w=240 h=240' 'lamp map sig=2,1,-1,46,4,5,-1,6' 'lamp white=1 hold=1000'
@@ -111,6 +113,10 @@ backtest: $(BUILD)/backtest
 	! $(BUILD)/backtest console t_display_s3_rail_hypothesis 'hal_drives=0' 'lamp map id=lcd ctrl=ST7789 bus=spi w=240 h=320' 'lamp map sig=2,1,-1,46,4,5,-1' 'lamp white=1 hold=1000' >/dev/null
 	while IFS='	' read -r truth pins needles; do case "$$truth" in '#'*|'') continue;; esac; \
 	  $(BUILD)/backtest console "$$truth" "$$needles" "i2cscan $$pins" || exit 1; done < i2c_cases.tsv
+
+# HW-111: the draw cases fail on each planted slip in lamp.c (draw_mutants.tsv).
+draw-mutants: $(BUILD)/backtest
+	CC="$(CC)" FLAGS="$(FW_FLAGS)" OBJECTS="$(filter-out $(BUILD)/fw/lamp.o,$(FW_OBJ)) $(SIM_OBJ)" MAIN=$(MAIN) BUILD=$(BUILD) sh draw_mutants.sh
 
 # A probe change that moves a record fails here until lumilang-tools holds the new file and LumiLang pins it.
 golden:

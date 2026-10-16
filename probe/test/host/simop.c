@@ -280,19 +280,35 @@ static const char *bars_seen(const scene_t *scene)
     return "garbled";
 }
 
+/* @req HW-111. A pure red or green fill, as the option a person would name for its hue. */
+static const char *fill_seen(const scene_t *scene, bool red_fill)
+{
+    const char *hue = op_hue_name(world_glass_rgb(scene, scene->glass_w / 2, scene->glass_h / 2));
+    if (!strcmp(hue, "red")) return "red";
+    if (!strcmp(hue, "green") && !red_fill) return "green";
+    if (red_fill && (!strcmp(hue, "blue") || !strcmp(hue, "purple"))) return "blue";
+    return red_fill && !strcmp(hue, "cyan") ? "cyan" : "other";
+}
+
+/* @req HW-92. Where the white square or squares sit, as a person names it. */
+static const char *corner_seen(const char *id, const scene_t *scene)
+{
+    static const char *const CORNER[4] = {"tl", "tr", "bl", "br"};
+    if (!strcmp(id, "draw.corners")) return scene->lit && square_at(scene, 0, 0xFFFFFF) && square_at(scene, 3, 0xFFFFFF) ? "both" : "cut";
+    for (int corner = 0; corner < 4 && scene->lit; corner++) {
+        if (square_at(scene, corner, 0xFFFFFF)) return CORNER[corner];
+    }
+    return "none";
+}
+
 /* @req HW-92. What a person says about a `draw` picture, from the glass. */
 static const char *draw_answer(const char *id, const scene_t *scene)
 {
-    static const char *const CORNER[4] = {"tl", "tr", "bl", "br"};
-    if (!strcmp(id, "draw.corner")) {
-        for (int corner = 0; corner < 4 && scene->lit; corner++) {
-            if (square_at(scene, corner, 0xFFFFFF)) return CORNER[corner];
-        }
-        return "none";
-    }
-    if (!strcmp(id, "draw.corners")) return scene->lit && square_at(scene, 0, 0xFFFFFF) && square_at(scene, 3, 0xFFFFFF) ? "both" : "cut";
+    if (!strncmp(id, "draw.corner", 11)) return corner_seen(id, scene);
     if (!scene->lit) return "dark";
     if (!strcmp(id, "draw.stripes")) return scene->kind == G_PICTURE ? "ok" : "garbled";
+    if (!strcmp(id, "draw.red") || !strcmp(id, "draw.green")) return fill_seen(scene, !strcmp(id, "draw.red"));
+    if (!strcmp(id, "draw.stripes.at") || !strcmp(id, "draw.stripes.group")) return "unknown";
     return bars_seen(scene);
 }
 
@@ -607,7 +623,7 @@ int sim_op_ask(const char *id, const char *question, int ui, const void *vopts,
         }
         idx = find(o, n, "none_of_these");
         if (idx < 0) {
-            /* No escape (a list at PL_ASK_MAX_OPTS): rule 2 in its pure form -
+            /* No escape (a list at PL_ASK_MAX_OPTIONS): rule 2 in its pure form -
              * the answer goes somewhere anyway. Logged as forced. */
             flags |= OPF_FORCED;
             idx = 0;

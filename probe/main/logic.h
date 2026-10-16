@@ -48,8 +48,8 @@ const char *pl_ask_escape_label(void);
 /* The free-text follow-up, asked only when the escape is taken. */
 const char *pl_ask_escape_question(void);
 
-/* Longest list is draw.corners (7) plus the escape; a list at the cap is asked unescaped. */
-#define PL_ASK_MAX_OPTS  8
+/* Longest list is the stripe position (16 and unknown); a list at the cap is asked unescaped. */
+#define PL_ASK_MAX_OPTIONS  17   // namecheck: ok pl_ prefixes every name of logic.h
 #define PL_ASK_SAID_MAX  160
 
 /* Which slot of sig[] holds the backlight.

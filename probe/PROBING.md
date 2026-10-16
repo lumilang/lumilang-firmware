@@ -87,10 +87,30 @@ WHY: the person is the only instrument for light. HW-86, HW-108, HW-76, HW-25.
 
 ### 0.7 Display draw test
 
-`draw bars|stripes|corner|corners [hold=ms]` brings the staged map up and draws one picture in 20-row strips: four RGBW
-bars, sixteen bit-stripes (stripe N is data bit N), or 48 px white squares on black. One question follows, with a
-"none of these" escape; `corners` adds a millimetre question. The next question waits two frames (at least 250 ms) after a
-draw. A controller with no driver (every e-paper) drives nothing and reports `none`, meaning cannot test.
+`draw bars|red|green|stripes|corner|corners [hold=ms]` brings the staged map up and draws one picture in 20-row strips: four RGBW
+bars, a pure red or pure green fill, sixteen bit-stripes (stripe N is data bit N), or 48 px white squares on black. One
+question follows, every list ending in "I do not know" and then the escape every question gets; `corners` adds a millimetre
+question. The next question waits two frames (at least 250 ms) after a draw. A controller with no driver (every e-paper)
+drives nothing and reports `none`, meaning cannot test.
+
+The colour checks (HW-111) are the old guided run's, one picture each. The green fill is asked after a red one that read
+blue: green means the red and blue channels are exchanged (BGR), red or pink means the two bytes of each pixel are swapped,
+and cyan where red was drawn means the colours are inverted. The stripes offer ok, black, reversed, order, tinted, halves,
+garbled, dark, again and unknown. `black` asks its own card (`draw.stripes.at`, 1-16 from the left; the stripe is the data
+bit position - 1), `reversed` asks which colour group dims to the right (`draw.stripes.group`); two cards keep each ask line
+under the 640-byte buffer (`probe/test/ask_size.py`). `again` is a request, not an answer (HW-100): the picture is drawn
+and asked afresh, eight pictures in all, then the answer is null. The `draw` record carries `at` (the follow-up's answer),
+`shown` and `obs`, the facts the answer settles, named for the service; a name the answer leaves open is absent:
+
+| name | values | settled by |
+|---|---|---|
+| `colour.order` | `rgb`, `bgr`, `unknown` | bars; the red fill (blue leaves it `unknown`); the green fill |
+| `colour.inverted` | `true`, `false`, `"unknown"` | bars; the red fill (cyan) |
+| `colour.byte_swapped` | `true`, `false`, `"unknown"` | the green fill; stripes whose groups come in the wrong order |
+| `data.line_stuck_low` | bit index 0-15, or `null` | stripes `black` and its position; `null` when ok or the position is unknown |
+| `image.garbled` | `true`, `false` | bars or stripes that are noise, out of order or tinted |
+
+The probe only names; ranking on them is the service's. `rgb.scan` is not ported (parked).
 
 NECESSARY: the probe does not confirm a board without a passed display test. Passed: the `draw` record has `drawn` true
 and the owner's answer names no fault (the page asks `bars` rgbw and `corner` tl); a fault a flag mends is repaired once,
@@ -1037,7 +1057,8 @@ so is now a rescue rather than the only thing the probe knows how to do.
 ### The questionnaire
 
 Since 2026-10-14 the probe asks only what the server orders (§0). Of the questions below `lamp.lit` follows rules 4 and 5
-again (a blinking lamp or frame, and `again`, §0.6); the table of ids further down is the retired guided probe's.
+again (a blinking lamp or frame, and `again`, §0.6), and `refine.red`, `refine.green` and `refine.stripes` are back as
+`draw.red`, `draw.green` and `draw.stripes` (§0.7); the rest of the table of ids further down is the retired guided probe's.
 
 Every question here exists because no instrument on the board can answer it.
 That makes the operator's attention the scarcest thing the probe spends, and

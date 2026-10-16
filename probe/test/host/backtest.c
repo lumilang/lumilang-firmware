@@ -21,13 +21,40 @@
 static char s_notes[2048];
 static int s_writes_before_consent = -1;   /* i2cbus_writes(-1) when expander.go was asked, else -1 */
 
-/* SIM_AGAIN=N: the first N lamp.lit questions are answered "again" (HW-86). */
+/* SIM_AGAIN=N: the first N lamp.lit questions are answered "again" (HW-86).
+ * SIM_ANSWERS=id=value,id=value: each entry answers the next question of that id once, in order (HW-111). */
 static int s_again_left;
+static char s_scripted[512];
+static int s_scripted_used[24];
+
+static int scripted_option(const char *id, const probe_option_t *list, size_t count)
+{
+    char *save, *copy = strdup(s_scripted);
+    int found = -1, entry = 0;
+    for (char *item = strtok_r(copy, ",", &save); item && found < 0; item = strtok_r(NULL, ",", &save), entry++) {
+        char *value = strchr(item, '=');
+        if (!value || strncmp(item, id, (size_t) (value - item)) || id[value - item] || s_scripted_used[entry]) {
+            continue;
+        }
+        for (size_t at = 0; at < count; at++) {
+            if (!strcmp(list[at].value, value + 1)) {
+                found = (int) at;
+                s_scripted_used[entry] = 1;
+            }
+        }
+    }
+    free(copy);
+    return found;
+}
 
 static int again_hook(const char *id, const char *question, const void *options, size_t count, const char *honest, int index, int flags, int question_index)
 {
     (void) question; (void) honest; (void) flags; (void) question_index;
     const probe_option_t *list = options;
+    int scripted = scripted_option(id, list, count);
+    if (scripted >= 0) {
+        return scripted;
+    }
     for (size_t at = 0; at < count && s_again_left > 0 && !strcmp(id, "lamp.lit"); at++) {
         if (!strcmp(list[at].value, "again")) {
             s_again_left--;
@@ -40,7 +67,9 @@ static int again_hook(const char *id, const char *question, const void *options,
 static void again_from_environment(void)
 {
     s_again_left = getenv("SIM_AGAIN") ? atoi(getenv("SIM_AGAIN")) : 0;
-    op_ask_hook = s_again_left ? again_hook : NULL;
+    snprintf(s_scripted, sizeof s_scripted, "%s", getenv("SIM_ANSWERS") ? getenv("SIM_ANSWERS") : "");
+    memset(s_scripted_used, 0, sizeof s_scripted_used);
+    op_ask_hook = s_again_left || s_scripted[0] ? again_hook : NULL;
 }
 
 static int ask_noting_writes(const char *id, const char *question, int ui, const void *options, size_t count, int timeout_ms)

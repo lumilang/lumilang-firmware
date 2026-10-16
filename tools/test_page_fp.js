@@ -517,10 +517,10 @@ scenario('"I don\u2019t know" answers nothing for the person: the probe\u2019s o
         'nothing is sent as an answer, the page says what happens next and stops waiting: ' + page.sim.sent.slice(before).join(' | '));
 });
 
-scenario('the loop: a draw step’s question is shown in the probe’s own words and answered there (HW-92)', async function loop2b() {
+scenario('the loop: a draw step’s question is shown in the page’s own words and answered there (HW-92, WEB-68)', async function loop2b() {
   const DRAW = {kind: 'draw', commands: ['lamp map clear', 'lamp map id=nm-epd-420.1a2b3c4d ctrl=SSD1683 bus=spi', 'draw bars hold=60000'], why: 'its colours'};
   const P = await detected({identify: true, steps: probeSteps(), svc: fpSession.service({candidates: THREE, steps: [DRAW]})});
-  check(P.$('fpBox').innerHTML.includes('Four bars were drawn') && inBox(P, 'fpAnswer1'), 'the probe’s question and options: ' + P.$('fpBox').innerHTML.slice(0, 200));
+  check(P.$('fpBox').innerHTML.includes('Four vertical bars were drawn') && inBox(P, 'fpAnswer1'), 'the probe’s question and options: ' + P.$('fpBox').innerHTML.slice(0, 200));
   P.click('fpAnswer1');
   await P.clock.advance(100);
   const last = asked(P).slice(-1)[0] || {};
@@ -1610,7 +1610,7 @@ scenario('mutation: planted slips in the lamp question and the blink test turn t
   }
 });
 
-Object.assign(module.exports, {WEAK, STRONG, SCAN, SIGNED, consentPage, plain, inBox, asked, probeSteps});
+Object.assign(module.exports, {WEAK, STRONG, SCAN, SIGNED, BLINKING, consentPage, plain, inBox, asked, probeSteps});
 
 if (require.main === module) {
   let fails = 0;

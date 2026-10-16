@@ -477,7 +477,7 @@ function makeFingerprint(env) {
   }
   // The probe's open question: in the service's words when it gave its own for that id, else in the probe's.
   function renderStep() {
-    const step = loop.step, asked = step.asking, mine = step.question && asked && step.question.id === asked.id && Array.isArray(step.question.options);
+    const step = loop.step, asked = step.asking, mine = asked && ownsQuestion(step, asked);
     const question = mine ? ownQuestion(step, t, tx) : asked && {text: asked.q, options: asked.opts.map(option => ({value: option.v, label: option.l}))};
     const asking = !!asked && !!question, own = !!step.after;
     $('fpBox').innerHTML = '<div id="fpLoop" class="notice"' + (own ? '>' + step.head + '<p class="fpwait">' + tx('loop.step.' + step.kind) + '</p>'
@@ -489,7 +489,7 @@ function makeFingerprint(env) {
     if (!asking) return;
     question.options.forEach((option, index) => { $('fpAnswer' + index).onclick = () => env.send(answerTag(asked) + option.value); });
     if (!question.options.length) wireTextAnswer($('fpAnswerText'), $('fpAnswerSend'), line => env.send(answerTag(asked) + line));
-    $('fpUnsure').onclick = () => { step.unsure = true; renderStep(); };
+    if ($('fpUnsure')) $('fpUnsure').onclick = () => { step.unsure = true; renderStep(); };
   }
 
   // @req WEB-61 - the touch step's result: a settled one goes on to the service, anything else asks the person.
@@ -1342,16 +1342,59 @@ function wireTextAnswer(field, send, submit) {
 // @req WEB-62 The lamp question in the page's language, with what the step drives; a blinking step offers the answers the probe offers: lit, dark, steady, again.
 const LAMP_ANSWERS = ['lit', 'dark', 'steady', 'again'];
 const blinks = commands => commands.some(command => /^lamp .*\bblink=\d+/.test(command));
+// The page words this question itself: a draw card always, any other when the service's step names it with options.
+const ownsQuestion = (step, asked) => DRAW_QUESTIONS.includes(asked.id) || !!step.question && step.question.id === asked.id && Array.isArray(step.question.options);
 function ownQuestion(step, translate, tx) {
-  if (step.question.id !== 'lamp.lit') return step.question;
+  const id = (step.question || step.asking).id;
+  if (DRAW_QUESTIONS.includes(id)) return drawQuestion(id, step, translate);
+  if (id !== 'lamp.lit') return step.question;
   const last = step.commands[step.commands.length - 1], pins = drivenPins([last]), blink = blinks([last]), shown = tx(/white=1/.test(last) ? 'ask.lamp.white' : 'ask.lamp.nothing');
   if (!blink) {
     const drives = shown + (pins.length ? ' ' + tx('ask.lamp.pins', {pins: pins.join(', ')}) : '');
-    return {id: 'lamp.lit', text: translate('ask.lamp.lit', {drives}), options: [{value: 'lit', label: translate('ask.lamp.lit.yes')}, {value: 'dark', label: translate('ask.lamp.lit.no')}]};
+    return {id: 'lamp.lit', text: translate('ask.lamp.lit', {drives}), preview: {kind: 'steady'}, options: [{value: 'lit', label: translate('ask.lamp.lit.yes')}, {value: 'dark', label: translate('ask.lamp.lit.no')}]};
   }
   const drives = pins.length ? shown + ' ' + tx(/pins=\d+:0/.test(last) ? 'ask.lamp.pins.blink.low' : 'ask.lamp.pins.blink', {pins: pins.join(', ')}) : tx('ask.lamp.frame');
   const offered = step.asking.opts.map(option => option.v);
-  return {id: 'lamp.lit', text: translate('ask.lamp.blink', {drives}), options: LAMP_ANSWERS.filter(value => offered.includes(value)).map(value => ({value, label: translate('ask.lamp.blink.' + value)}))};
+  return {id: 'lamp.lit', text: translate('ask.lamp.blink', {drives}), preview: {kind: 'blink', rate: Number((/\bblink=(\d+)/.exec(last) || [])[1])},
+          options: LAMP_ANSWERS.filter(value => offered.includes(value)).map(value => ({value, label: translate('ask.lamp.blink.' + value)}))};
+}
+// @req WEB-68 - the colour checks of HW-111 in the page's words: one preview of what the probe drew, a button per answer it offers, and its own I do not know.
+const DRAW_QUESTIONS = ['draw.bars', 'draw.red', 'draw.green', 'draw.stripes', 'draw.stripes.at', 'draw.stripes.group'];
+const DRAW_PREVIEWS = {'draw.bars': 'bars', 'draw.red': 'fill-red', 'draw.green': 'fill-green', 'draw.stripes': 'stripes', 'draw.stripes.at': 'stripes', 'draw.stripes.group': 'stripes'};
+function drawQuestion(id, step, translate) {
+  const offered = step.asking.opts.map(option => option.v), number = new RegExp('^\\d+$');
+  const labelled = value => (number.test(value) ? value : translate('ask.' + id + '.' + value));
+  return {id, text: translate('ask.' + id), preview: {kind: DRAW_PREVIEWS[id]}, withUnknown: true,
+          options: offered.filter(value => number.test(value) || value === 'unknown' || translate('ask.' + id + '.' + value) !== 'ask.' + id + '.' + value)
+            .map(value => ({value, label: value === 'unknown' ? translate('ask.unknown') : labelled(value)}))};
+}
+// What the probe drew, drawn again beside the question; the colours are the ones it writes (display.c), the blink runs at the period it was told.
+const BAR_COLOURS = ['red', 'green', 'blue', 'white'], FILL_COLOURS = {'fill-red': 'red', 'fill-green': 'green'};
+const STRIPE_COUNT = 16, STRIPE_GROUPS = [{bits: 5, channel: 2}, {bits: 6, channel: 1}, {bits: 5, channel: 0}];   // RGB565 from bit 0: blue, green, red
+// The colour a stripe shows: its bit's weight, 0-255, in the one channel its group lights.
+function stripeColour(position) {
+  let bit = position - 1, group = 0;
+  while (bit >= STRIPE_GROUPS[group].bits) bit -= STRIPE_GROUPS[group++].bits;
+  const channels = [0, 0, 0];
+  channels[STRIPE_GROUPS[group].channel] = Math.round(255 * Math.pow(2, bit) / (Math.pow(2, STRIPE_GROUPS[group].bits) - 1));
+  return 'rgb(' + channels.join(',') + ')';
+}
+function previewHtml(preview, tx) {
+  const frame = (kind, description, inner, extra) => '<div class="fpprev" data-preview="' + kind + '"' + (extra || '') + ' role="img" aria-label="' + description + '">' + inner + '</div>';
+  if (preview.kind === 'steady') return frame('steady', tx('preview.steady.alt'), '<span class="fpsw" data-colour="white"></span>');
+  if (preview.kind === 'blink') {
+    const seconds = String(preview.rate / 1000).replace('.', tx('step.ask.decimal'));
+    return frame('blink', tx('preview.blink.alt', {seconds}), '<span class="fpsw fpsw-blink" data-colour="white" style="animation-duration:' + preview.rate + 'ms"></span>' +
+      '<span class="fpsw fpsw-still" data-colour="white"></span><span class="fpsw fpsw-still" data-colour="black"></span>', ' data-rate="' + preview.rate + '"') +
+      '<p class="hint fpprev-note">' + tx('preview.blink.still', {seconds}) + '</p>';
+  }
+  if (preview.kind === 'bars') return frame('bars', tx('preview.bars.alt'), BAR_COLOURS.map(colour => '<span class="fpsw" data-colour="' + colour + '"></span>').join(''));
+  if (FILL_COLOURS[preview.kind]) return frame(preview.kind, tx('preview.' + preview.kind + '.alt'), '<span class="fpsw" data-colour="' + FILL_COLOURS[preview.kind] + '"></span>');
+  if (preview.kind === 'stripes') {
+    const stripes = Array.from({length: STRIPE_COUNT}, (_, index) => '<span class="fpsw" data-position="' + (index + 1) + '" style="background:' + stripeColour(index + 1) + '">' + (index + 1) + '</span>');
+    return frame('stripes', tx('preview.stripes.alt'), stripes.join(''));
+  }
+  return '';
 }
 // @req WEB-52 - the ask steps the page knows by question_key (the service's text never shows); an option's own id says its range (lt2, 2to3, gt8) or its printed size (3.5).
 // @req WEB-63 - a size, shape, technology or resolution question is a grid of the page's own labels made from the option ids, with "I don't know" always.
@@ -1575,8 +1618,8 @@ function questionHtml(question, unsure, tx, escapeHtml, tagLength) {
       '<button class="btn' + (index ? ' ghost' : '') + '" id="fpAnswer' + index + '">' + escapeHtml(option.label) + '</button>').join(' ')
     : '<input id="fpAnswerText" type="text" maxlength="' + (QUESTION_LINE_MAX - tagLength) + '" placeholder="' + tx('loop.answer.placeholder') +
       '"> <button class="btn" id="fpAnswerSend">' + tx('loop.answer.send') + '</button>';
-  return '<p><strong>' + escapeHtml(question.text) + '</strong></p><p>' + choices +
-    ' <button class="link" id="fpUnsure">' + tx('loop.dontknow') + '</button></p>' + (unsure ? '<p class="hint">' + tx('loop.dontknow.wait') + '</p>' : '');
+  return '<p><strong>' + escapeHtml(question.text) + '</strong></p>' + (question.preview ? previewHtml(question.preview, tx) : '') + '<p>' + choices +
+    (question.withUnknown ? '' : ' <button class="link" id="fpUnsure">' + tx('loop.dontknow') + '</button>') + '</p>' + (unsure ? '<p class="hint">' + tx('loop.dontknow.wait') + '</p>' : '');
 }
 
 // No board the service can offer or test: said as that, with its reason, before the ways on.

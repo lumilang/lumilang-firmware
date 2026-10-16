@@ -1127,6 +1127,7 @@ function loadPage(opts = {}) {
 const API = 'https://api.test';
 const BUILD = '0123456789abcdef';
 // What `hello` answers: the probe's own record (probe/test/vectors/primitives.json, which its backtest holds it to), with a release build.
+const DRAW_OPTIONS = JSON.parse(fs.readFileSync(path.join(ROOT, 'probe', 'test', 'vectors', 'primitives.json'), 'utf8')).draw.questions;   // what the probe's draw asks
 const HELLO = (({t, ...fields}) => Object.assign(fields, {build: BUILD}))(JSON.parse(fs.readFileSync(path.join(ROOT, 'probe', 'test', 'vectors', 'primitives.json'), 'utf8')).hello.record);
 const LIBRARY = path.join(ROOT, 'tools', 'testdata', 'bfp-library.json');
 
@@ -1351,8 +1352,12 @@ function probeSteps(refuse = [], touch = () => TOUCH_PASSED) {
       put();
     }
     else if (verb === 'draw' && words[1] === 'describe') sim.ask('draw.describe', 'Describe what you see, in your own words - short is fine.', [], value => sim.say({t: 'draw', pattern: 'describe', drawn: true, answer: value}));
-    else if (verb === 'draw') sim.ask('draw.' + words[1], 'Four bars were drawn. What colours do you see?', ['rgbw', 'bgrw'],
-      value => sim.say({t: 'draw', pattern: words[1], drawn: true, answer: value}));
+    else if (verb === 'draw') {   // HW-111: the options are the contract's; black and reversed ask their follow-up card before the record
+      const id = 'draw.' + words[1], follow = {black: 'draw.stripes.at', reversed: 'draw.stripes.group'};
+      sim.ask(id, 'Four bars were drawn. What colours do you see?', DRAW_OPTIONS[id] || ['rgbw', 'bgrw'], value => (id === 'draw.stripes' && follow[value]
+        ? sim.ask(follow[value], 'Follow-up', DRAW_OPTIONS[follow[value]], at => sim.say({t: 'draw', pattern: words[1], drawn: true, answer: value, at}))
+        : sim.say({t: 'draw', pattern: words[1], drawn: true, answer: value})));
+    }
     else if (['step', 'touchrst', 'expander', 'rail'].includes(verb)) sim.say({t: {step: 'step', touchrst: 'touch_reset', expander: 'expander_step', rail: 'rail'}[verb], group: 'test'});
     else return false;
     return true;

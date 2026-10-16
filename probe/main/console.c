@@ -509,10 +509,10 @@ int probe_ask(const char *id, const char *question, probe_ui_t ui,
                 "the buttons below\"}", id);
 
     /* Static, not on the stack: only the console task ever asks, so one copy is safe. */
-    static probe_option_t escaped[PL_ASK_MAX_OPTS];
+    static probe_option_t escaped[PL_ASK_MAX_OPTIONS];
     const probe_option_t *ask = opts;
     size_t nask = n;
-    if (opts && n && n < PL_ASK_MAX_OPTS) {
+    if (opts && n && n < PL_ASK_MAX_OPTIONS) {
         for (size_t i = 0; i < n; i++) {
             escaped[i] = opts[i];
         }
