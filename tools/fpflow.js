@@ -1465,7 +1465,7 @@ function renderAsk(step, {$, environment, tx, escapeHtml, call, session, lines, 
       if (size) answer(size); else $('fpAskBad').style.visibility = 'visible';
     };
   }
-  // @req WEB-67 - Upload here (the file box) and Via phone (a QR code and its photos); Continue counts the confirmed photos, Skip sends nothing.
+  // @req WEB-67 - Upload here (the file box) and Via phone (a QR code and its photos); Continue counts the photos that arrived, Skip sends nothing.
   async function askPhoto() {
     const consent = await call('GET', '/v1/setups/consent', null, null, true), photos = [], ready = !!(consent && consent.version && session);
     card('<p><strong>' + tx('step.ask.photo') + '</strong></p><p class="hint">' + tx('step.ask.photo.hint') + '</p>' +
@@ -1487,7 +1487,7 @@ function renderAsk(step, {$, environment, tx, escapeHtml, call, session, lines, 
       sendable();
     }
     function sendable() {
-      $('fpAskSend').disabled = photos.length ? !ready || !$('fpAskConsent').checked : !(phone && phone.confirmedCount());
+      $('fpAskSend').disabled = photos.length ? !ready || !$('fpAskConsent').checked : !(phone && phone.photoCount());
     }
     $('fpAskFile').onchange = async () => {
       const chosen = Array.from($('fpAskFile').files || []).filter(file => file.type.startsWith('image/') && file.size <= ASK_PHOTO_BYTES);
@@ -1522,15 +1522,13 @@ function phoneChannel({$, environment, tx, escapeHtml, call, session, changed}) 
   function photoHtml(photo, index) {
     const number = index + 1, url = phone.thumbs.get(photo.sha256), alt = tx('step.ask.photo.alt', {n: number});
     return '<p class="fpaskphoto">' + (url ? '<img alt="' + alt + '" width="64" height="64" src="' + escapeHtml(url) + '"> ' : alt + ' ') +
-      (photo.confirmed ? '<span class="hint">' + tx('step.ask.photo.used') + '</span> '
-        : '<button class="mini" id="fpAskUse' + index + '" aria-label="' + tx('step.ask.photo.use.label', {n: number}) + '">' + tx('step.ask.photo.use') + '</button> ') +
       '<button class="mini" id="fpAskRemove' + index + '" aria-label="' + tx('step.ask.photo.remove.label', {n: number}) + '">' + tx('step.ask.photo.remove') + '</button></p>';
   }
   function html() {
     const live = phone.link && !phone.spent;
     return (live ? '<p class="hint">' + tx('step.ask.photo.phone.scan') + '</p>' + qrOf(phone.link) + '<p class="hint"><code>' + escapeHtml(phone.link) + '</code></p>'
         : phone.link === undefined ? '' : '<p><button class="mini" id="fpAskMore">' + tx(phone.link ? 'step.ask.photo.phone.more' : 'step.ask.photo.phone.again') + '</button></p>') +
-      (phone.photos.some(photo => !photo.confirmed) ? '<p class="hint">' + tx('step.ask.photo.unused') + '</p>' : '') + phone.photos.map(photoHtml).join('') +
+      phone.photos.map(photoHtml).join('') +
       (phone.said ? '<p class="hint" role="status">' + tx(phone.said) + '</p>' : '');
   }
   function paint() {
@@ -1540,10 +1538,7 @@ function phoneChannel({$, environment, tx, escapeHtml, call, session, changed}) 
     phone.shown = markup;
     host.innerHTML = markup;
     if ($('fpAskMore')) $('fpAskMore').onclick = mint;
-    phone.photos.forEach((photo, index) => {
-      if (!photo.confirmed) $('fpAskUse' + index).onclick = () => confirmPhoto(photo);
-      $('fpAskRemove' + index).onclick = () => removePhoto(photo);
-    });
+    phone.photos.forEach((photo, index) => { $('fpAskRemove' + index).onclick = () => removePhoto(photo); });
     changed();
   }
   async function mint() {
@@ -1570,7 +1565,7 @@ function phoneChannel({$, environment, tx, escapeHtml, call, session, changed}) 
     if (!phone.open || !reply || reply.rejected || !Array.isArray(reply.photos)) return;
     const before = phoneCount();
     phone.photos = reply.photos.filter(photo => photo && PHOTO_HASH.test(photo.sha256))
-      .map(photo => ({sha256: photo.sha256, confirmed: photo.confirmed === true, via: photo.via === 'phone' ? 'phone' : 'page'}));
+      .map(photo => ({sha256: photo.sha256, via: photo.via === 'phone' ? 'phone' : 'page'}));
     if (phone.polled && phoneCount() > before) { phone.spent = true; environment.clearTimeout(phone.renew); }   // the token died with its upload
     phone.polled = true;
     for (const photo of phone.photos) await thumbOf(photo.sha256);
@@ -1580,11 +1575,6 @@ function phoneChannel({$, environment, tx, escapeHtml, call, session, changed}) 
     if (!phone.open || $('fpAskPhone') !== host) { stop(); return; }
     if (!environment.hidden()) await refresh();
     if (phone.open) phone.poll = environment.setTimeout(tick, PHONE_POLL_MS);
-  }
-  async function confirmPhoto(photo) {
-    const reply = await call('POST', at + '/photos/' + photo.sha256 + '/confirm', null, session.key, true);
-    if (!phone.open) return;
-    if (reply && !reply.rejected) { photo.confirmed = true; phone.said = ''; paint(); } else failed();
   }
   async function removePhoto(photo) {
     const reply = await call('DELETE', at + '/photos/' + photo.sha256, null, session.key, true);
@@ -1609,7 +1599,7 @@ function phoneChannel({$, environment, tx, escapeHtml, call, session, changed}) 
     tick();
     mint();
   }
-  return {start, stop, confirmedCount: () => phone.photos.filter(photo => photo.confirmed).length};
+  return {start, stop, photoCount: () => phone.photos.length};
 }
 const stepOf = reply => reply.step || {kind: 'unconfirmed', why: ''};
 function questionHtml(question, unsure, tx, escapeHtml, tagLength) {

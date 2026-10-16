@@ -92,10 +92,10 @@ async function sizeScenarios({check, scenario}) {
 
 }
 
-// WEB-67: the photo card's phone path, against a fake service that follows the API's routes (mint a link, list photos, serve one, confirm, delete).
+// WEB-67: the photo card's phone path, against a fake service that follows the API's routes (mint a link, list photos, serve one, delete; confirm only counted).
 const SHA = digit => digit.repeat(64);
-const WORDS = {'en-US': {via: 'Via phone', use: 'Use this photo', removeLabel: 'aria-label="Remove photo 1"', used: 'Used', more: 'Add more', alt: 'alt="Photo 1 of this setup"'},
-  'de-DE': {via: 'Per Handy', use: 'Dieses Foto verwenden', removeLabel: 'aria-label="Foto 1 entfernen"', used: 'Wird verwendet', more: 'Mehr hinzufügen', alt: 'alt="Foto 1 dieses Setups"'}};
+const WORDS = {'en-US': {via: 'Via phone', removeLabel: 'aria-label="Remove photo 1"', more: 'Add more', alt: 'alt="Photo 1 of this setup"'},
+  'de-DE': {via: 'Per Handy', removeLabel: 'aria-label="Foto 1 entfernen"', more: 'Mehr hinzufügen', alt: 'alt="Foto 1 dieses Setups"'}};
 function phoneService(options = {}) {
   const base = fpSession.service({candidates: [STRONG], steps: [photoStep(), SCAN]});
   const service = {photos: [], minted: 0, page: null};
@@ -108,7 +108,7 @@ function phoneService(options = {}) {
     }],
     ['GET', '^$', () => ({status: 200, body: {photos: service.photos}})],
     ['GET', '^/photos/' + hash + '$', () => ({status: 200, body: null, bytes: 'webp', headers: {'content-type': 'image/webp'}})],
-    ['POST', '^/photos/' + hash + '/confirm$', match => { service.photos.filter(item => item.sha256 === match[1]).forEach(item => { item.confirmed = true; }); return {status: 200, body: {}}; }],
+    ['POST', '^/photos/' + hash + '/confirm$', () => ({status: 200, body: {}})],
     ['DELETE', '^/photos/' + hash + '$', match => { service.photos = service.photos.filter(item => item.sha256 !== match[1]); return {status: 204, body: null}; }],
   ];
   service.handler = async (url, init) => {
@@ -150,21 +150,18 @@ async function phoneOpening(page, note, words) {
   note(mint.length === 1 && String(mint[0].headers.authorization).startsWith('Bearer '), 'one link minted with the session key');
 }
 async function phoneArrival(service, page, note, words) {
-  service.photos.push({sha256: SHA('a'), width: 64, height: 64, confirmed: false, via: 'phone'});
+  service.photos.push({sha256: SHA('a'), width: 64, height: 64, via: 'phone'});
   await page.clock.advance(3000);
   const arrived = page.$('fpAskPhone').innerHTML, fetched = calls(page, 'GET', '/photos/' + SHA('a'));
   note(arrived.includes('<img ' + words.alt) && arrived.includes('src="blob:') && fetched.length === 1 && String(fetched[0].headers.authorization).startsWith('Bearer '), 'polling adds a thumbnail with alt text, fetched with the key: ' + arrived.slice(0, 120));
-  note(arrived.includes('>' + words.use + '<') && arrived.includes(words.removeLabel) && page.$('fpAskSend').disabled === true, 'an unconfirmed photo offers Use and Remove, and Continue stays off');
+  note(arrived.includes(words.removeLabel) && !arrived.includes('fpAskUse') && page.$('fpAskSend').disabled === false && primaries(page) === 1, 'a phone photo offers Remove and nothing to confirm, and Continue is the one primary at once');
   note(!arrived.includes('<svg') && arrived.includes('>' + words.more + '<'), 'the used link is replaced by ' + words.more);
   page.click('fpAskMore');
   await page.clock.advance(100);
   note(page.$('fpAskPhone').innerHTML.includes('<code>https://api.test/u/L2</code>') && calls(page, 'POST', '/upload').length === 2, 'a new link after each use');
-  page.click('fpAskUse0');
-  await page.clock.advance(100);
-  note(calls(page, 'POST', '/photos/' + SHA('a') + '/confirm').length === 1 && page.$('fpAskPhone').innerHTML.includes(words.used) && page.$('fpAskSend').disabled === false && primaries(page) === 1, 'Use confirms it, and then Continue is the one primary');
 }
 async function phoneClosing(service, page, note) {
-  service.photos.push({sha256: SHA('b'), width: 64, height: 64, confirmed: false, via: 'phone'});
+  service.photos.push({sha256: SHA('b'), width: 64, height: 64, via: 'phone'});
   await page.clock.advance(3000);
   page.click('fpAskRemove1');
   await page.clock.advance(3100);
@@ -172,19 +169,19 @@ async function phoneClosing(service, page, note) {
   page.click('fpAskSend');
   await page.clock.advance(16000);
   const stopped = listPolls(page);
-  note(!posts(page, '/evidence').some(request => typeof request.body !== 'string') && sentLines(page).some(line => line.t === 'asked' && line.id === 'ask.photo') && page.sim.sent.some(line => line.startsWith('i2cscan ')), 'Continue uploads nothing, asks the next question');
+  note(!posts(page, '/evidence').some(request => typeof request.body !== 'string') && calls(page, 'POST', '/confirm').length === 0 && sentLines(page).some(line => line.t === 'asked' && line.id === 'ask.photo') && page.sim.sent.some(line => line.startsWith('i2cscan ')), 'Continue uploads and confirms nothing, asks the next question');
   await page.clock.advance(12000);
   note(listPolls(page) === stopped && page.blobs.size === 0, 'polling stops and the thumbnails are released when the card closes: ' + (listPolls(page) - stopped) + ' polls after, ' + page.blobs.size + ' blobs');
 }
 
 async function phoneScenarios({check, scenario}) {
-  await scenario('Via phone shows the link as a QR code and as text, polling lists photos as thumbnails, a phone photo counts only after Use this photo, Remove deletes, and polling stops with the card (WEB-67)', async function viaPhone() {
+  await scenario('Via phone shows the link as a QR code and as text, polling lists photos as thumbnails, a phone photo counts as soon as it arrives, Remove deletes, and polling stops with the card (WEB-67)', async function viaPhone() {
     for (const language of Object.keys(WORDS)) {
       const problems = await phoneProblems(language);
       check(problems.length === 0, language + ': ' + problems.join('; '));
     }
-    const counted = await phoneProblems('en-US', [['phone.photos.filter(photo => photo.confirmed).length', 'phone.photos.length']]);
-    check(counted.length > 0, 'mutation: counting an unconfirmed photo is caught: ' + counted.join('; '));
+    const waiting = await phoneProblems('en-US', [['photoCount: () => phone.photos.length', 'photoCount: () => phone.photos.filter(photo => photo.confirmed).length']]);
+    check(waiting.length > 0, 'mutation: a phone photo that waits for a confirmation is caught: ' + waiting.join('; '));
     const kept = await phoneProblems('en-US', [['const finish = () => { if (phone) phone.stop(); done(); };', 'const finish = () => { done(); };']]);
     check(kept.length > 0, 'mutation: polling that outlives the card is caught: ' + kept.join('; '));
   });
@@ -200,19 +197,19 @@ async function phoneScenarios({check, scenario}) {
     check(listPolls(page) > before, 'a visible tab polls again');
     await page.clock.advance(30000);
     check(service.minted === 2 && page.$('fpAskPhone').innerHTML.includes('/u/L2'), 'the unused link is renewed 30 s early: ' + service.minted);
-    service.photos.push({sha256: SHA('c'), width: 64, height: 64, confirmed: false, via: 'phone'});
+    service.photos.push({sha256: SHA('c'), width: 64, height: 64, via: 'phone'});
     await page.clock.advance(3000);
     await page.clock.advance(60000);
     check(service.minted === 2, 'a used link is not renewed on its own: ' + service.minted);
   });
 
-  await scenario('a link that cannot be made says so and can be asked again; confirmed photos are Used at once, and Skip leaves everything unconfirmed (WEB-67)', async function failuresAndSkip() {
+  await scenario('a link that cannot be made says so and can be asked again; photos from the page and the phone count at once, and Skip goes on (WEB-67)', async function failuresAndSkip() {
     const down = await opened({mintFails: true});
     check(down.page.$('fpAskPhone').innerHTML.includes('No phone link could be made') && down.page.$('fpAskPhone').innerHTML.includes('id="fpAskMore"') && !down.page.$('fpAskPhone').innerHTML.includes('<svg'), 'a refused link: said, with Try again: ' + down.page.$('fpAskPhone').innerHTML.slice(0, 100));
     const known = await opened();
-    known.service.photos.push({sha256: SHA('d'), width: 64, height: 64, confirmed: true, via: 'page'}, {sha256: SHA('e'), width: 64, height: 64, confirmed: false, via: 'phone'});
+    known.service.photos.push({sha256: SHA('d'), width: 64, height: 64, via: 'page'}, {sha256: SHA('e'), width: 64, height: 64, via: 'phone'});
     await known.page.clock.advance(3000);
-    check(known.page.$('fpAskPhone').innerHTML.includes('Used') && !known.page.$('fpAskPhone').innerHTML.includes('id="fpAskUse0"') && known.page.$('fpAskSend').disabled === false, 'a confirmed photo needs no second step');
+    check(known.page.$('fpAskPhone').innerHTML.includes('id="fpAskRemove1"') && known.page.$('fpAskSend').disabled === false, 'both photos are listed with Remove, and Continue is on');
     known.page.click('fpAskSkip');
     await known.page.clock.advance(16000);
     check(calls(known.page, 'POST', '/confirm').length === 0 && sentLines(known.page).some(line => line.t === 'asked' && line.id === 'ask.photo'), 'Skip confirms nothing and goes on');
