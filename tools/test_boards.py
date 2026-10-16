@@ -22,7 +22,9 @@ import boardgen  # noqa: E402
 
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT / "tools"))
+sys.path.insert(0, str(ROOT / "tools" / "harvest_boards"))
 import boardnvs  # noqa: E402
+import display_facts  # noqa: E402
 
 fails = []
 
@@ -183,6 +185,16 @@ def check_board_physics(b):
     return {"width_mm": area and area[0], "height_mm": area and area[1], "diagonal_mm": diagonal, "shape": shape}
 
 
+def check_display_facts(who, board):
+    """@req HW-109: a board file states its diagonal, shape and technology, each from a known source."""
+    panel = board.get("panel") or {}
+    for problem in display_facts.problems(panel, board.get("diagonal_inch"), board.get("diagonal_inch_source"), who):
+        check(False, problem)
+    missing = [field for field, value in (("diagonal_inch", board.get("diagonal_inch")), ("shape", panel.get("shape")),
+                                          ("tech", panel.get("tech"))) if value is None]
+    check(not missing, f"{who}: a board file states its {', '.join(missing)}")
+
+
 def check_physics():
     silent, n = [], 0
     for path in sorted((ROOT / "boards").glob("*.yml")):
@@ -191,6 +203,7 @@ def check_physics():
             continue
         who = b["id"]
         n += 1
+        check_display_facts(who, b)
         st = check_board_physics(b)
         if st is None:
             continue

@@ -283,6 +283,28 @@ def test_every_committed_board_gives_a_line_the_page_sends():
           and len(catalogue["boards"]) == len(files) and all(board["setup"] and board["source"] for board in catalogue["boards"]))
 
 
+def test_display_facts_reach_the_file_the_catalogue_and_the_listing():
+    """HW-109: a catalogue entry's facts are written beside their sources, a twin fills what the kept one lacks, a derived shape stays out of the setup line."""
+    panel = {"width": 240, "height": 320, "bus": "spi", "controller": "ST7789"}
+    stated = {"diagonal_inch": 2.4, "diagonal_inch_source": "name", "shape": "rect", "shape_source": "computed", "tech": "tft", "tech_source": "spec"}
+    offered, _ = planned([entry("with_facts", "https://github.com/lovyan03/LovyanGFX/blob/x/all.hpp", panel={**panel, **stated}, aliases=["ACME2432"]),
+                          entry("bare", "https://example.org/b", aliases=["ACME2432"])])
+    record = offered["with_facts"]
+    text = generator.render(record)
+    board = mksite.read_board_text(text)
+    check("the diagonal and its source sit at the top of the file, the rest in the panel", board["diagonal_inch"] == 2.4
+          and board["diagonal_inch_source"] == "name" and board["panel"]["tech"] == "tft" and board["panel"]["shape_source"] == "computed", text)
+    check("a derived shape is not in the setup line", "shape=" not in line_of(record), line_of(record))
+    entry_listed = mksite.pick_entry(board)
+    check("the listing carries inch, shape, tech and how each was reached", (entry_listed["inch"], entry_listed["tech"]) == (2.4, "tft")
+          and entry_listed["factsSource"] == {"inch": "name", "shape": "computed", "tech": "spec"}, entry_listed)
+    twin, _ = planned([entry("bare", "https://github.com/lovyan03/LovyanGFX/blob/x/all.hpp", aliases=["ACME2432"]),
+                       entry("with_facts", "https://example.org/b", panel={**panel, **stated}, aliases=["ACME2432"])])
+    check("a twin's facts fill what the kept listing lacks", twin["bare"]["facts"].get("tech") == "tft", twin["bare"]["facts"])
+    _, left_out = generator.plan(mksite.PANEL_DRIVES, ROOT)
+    check("a left-out entry lists its facts, None where undeclared", all(set(generator.FACT_KEYS) <= set(item) for item in left_out))
+
+
 def main():
     for test in (test_one_physical_board_is_one_file_from_the_best_source, test_only_a_whole_consistent_pin_map_is_generated,
                test_a_qspi_board_with_a_driver_is_generated, test_an_rgb_board_is_generated_only_with_its_timing,
@@ -290,6 +312,7 @@ def main():
                test_gpio_16_17_stay_free_unless_the_module_uses_them,
                test_the_flash_a_source_states_is_written_with_that_source, test_two_long_ids_cut_to_one_word_stay_two_boards,
                test_windowed_glass_is_generated_only_with_its_offset,
+               test_display_facts_reach_the_file_the_catalogue_and_the_listing,
                test_a_hand_written_file_is_never_overwritten, test_the_same_catalogue_writes_the_same_bytes_and_stale_files_go,
                test_every_committed_board_gives_a_line_the_page_sends):
         print(test.__name__)

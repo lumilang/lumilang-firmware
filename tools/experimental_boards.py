@@ -6,7 +6,7 @@ experimental_boards — boards/experimental/<id>.yml from the reference catalogu
 
     tools/experimental_boards.py write           # (re)write the files and boards.json, drop stale generated ones
     tools/experimental_boards.py check           # exit 1 when the committed files differ from what write would make
-    tools/experimental_boards.py report [--list] # counts, and with --list every entry left out with its reason
+    tools/experimental_boards.py report [--list] # counts, with --list every entry left out with its reason, then the display facts by source
     tools/experimental_boards.py lines           # "<chip>\\t<setup line>" per board file (panel/test/test_setup_door.c)
 
 A catalogue entry (boards/reference/esp32-display-pinmaps.yaml) becomes an
@@ -63,6 +63,7 @@ SPI_TOUCH = ("XPT2046", "STMPE610")
 WINDOWED = ("ST7735", "GC9107")
 VENDOR_RANK = ((r"espressif/esp-bsp", 0), (r"lovyan03/LovyanGFX", 1),
                (r"moononournation/Arduino_GFX", 2), (r"Bodmer/TFT_eSPI", 3))
+FACT_KEYS = ("diagonal_inch", "diagonal_inch_source", "shape", "shape_source", "tech", "tech_source")   # @req HW-109
 ACRONYMS = {"esp", "tft", "lcd", "led", "usb", "otg", "cyd", "hmi", "eye", "box", "ttgo", "bsp"}
 PSRAM_MODULE = re.compile(r"WROVER|D0WDR2|D2WD|PICO[-_ ]?(?:D4|V3)", re.I)   # modules that wire GPIO 16/17 to PSRAM or flash
 LIBRARY_SETUP_PREFIX = re.compile(r"^tft_espi_setup\d+[a-z]?_")
@@ -437,6 +438,11 @@ def size_of(entry):
     return panel["width_mm"], panel["height_mm"], cited
 
 
+def facts_of(panel):
+    """The display facts the catalogue entry declares, with where each came from; a fact it lacks is absent. @req HW-109"""
+    return {key: panel[key] for key in FACT_KEYS if panel.get(key) is not None}
+
+
 def build_record(entry, shown, data, touch, touch_note, taken):
     panel, ident = entry["panel"], str(entry["id"])
     names = [str(alias) for alias in entry.get("aliases") or []]
@@ -450,7 +456,7 @@ def build_record(entry, shown, data, touch, touch_note, taken):
             "bus": panel["bus"], "controller": panel["controller"].strip(),
             "width": panel["width"], "height": panel["height"], "pins": shown, "data": data, "touch": touch,
             "backlight_active": entry["backlight_active"] if entry.get("backlight_active") in ("high", "low") else None,
-            "offset": window_of(panel), "size": size_of(entry), "invert": panel.get("invert") if isinstance(panel.get("invert"), bool) else None,
+            "offset": window_of(panel), "size": size_of(entry), "facts": facts_of(panel), "invert": panel.get("invert") if isinstance(panel.get("invert"), bool) else None,
             "rgb_order": panel.get("rgb_order") if panel.get("rgb_order") in ("rgb", "bgr") else None,
             "sources": sources_of(entry), "rank": source_rank(entry), "touch_note": touch_note,
             "conflict_on": [str(role) for role in entry.get("conflict_on") or []], "names": names}
@@ -496,12 +502,18 @@ def left_out_of(entry, why):
             "name": title_of(entry.get("board") or (names[0] if names else None), vendor, str(entry["id"])),
             "chip": entry.get("mcu") if isinstance(entry.get("mcu"), str) else None, "bus": panel.get("bus"),
             "controller": str(panel["controller"]) if panel.get("controller") else None,
-            "width": panel.get("width"), "height": panel.get("height"), "why": why, "sources": sources_of(entry)[:1]}
+            "width": panel.get("width"), "height": panel.get("height"), **fact_columns(facts_of(panel)),
+            "why": why, "sources": sources_of(entry)[:1]}
+
+
+def fact_columns(facts):
+    """Every fact key, None where the catalogue does not declare it, so a record's columns never vary."""
+    return {key: facts.get(key) for key in FACT_KEYS}
 
 
 def left_out_record(record, why):
     return {key: record[key] for key in ("name", "vendor", "chip", "bus", "controller", "width", "height")} \
-        | {"id": record["catalogue_id"], "why": why, "sources": record["sources"][:1]}
+        | fact_columns(record["facts"]) | {"id": record["catalogue_id"], "why": why, "sources": record["sources"][:1]}
 
 
 def find_twin(record, offered):
@@ -534,6 +546,7 @@ def merge_duplicates(kept, hand):
         twin = find_twin(record, offered)
         why = None if twin else refusal(record, offered, hand)
         if twin:
+            twin["facts"] = {**record["facts"], **twin["facts"]}   # a fact only the twin's listing states
             twin.setdefault("also_listed_as", []).append(record["catalogue_id"])
             twin["sources"] = twin["sources"] + [url for url in record["sources"] if url not in twin["sources"]]
         elif why:
@@ -575,7 +588,9 @@ def pin_text(value):
 def identity_lines(record):
     lines = HEADER + [f"id: {record['id']}"]
     lines += [f"catalogue_id: {record['catalogue_id']}"] if record["catalogue_id"] != record["id"] else []
-    lines += [f"name: {record['name']}", f"vendor: {record['vendor']}", "experimental: true",
+    lines += [f"name: {record['name']}", f"vendor: {record['vendor']}"] + [
+        f"{key}: {record['facts'][key]}" for key in FACT_KEYS[:2] if key in record["facts"]]
+    lines += ["experimental: true",
               "confirmations: 0   # corner-touch confirmations reported; promotion reads this",
               f"source: {record['sources'][0] if record['sources'] else 'none'}"]
     if len(record["sources"]) > 1:
@@ -592,6 +607,7 @@ def identity_lines(record):
 def panel_lines(record):
     lines = ["", "panel:", f"  width: {record['width']}", f"  height: {record['height']}",
              f"  interface: {record['bus']}", f"  controller: {record['controller']}", "  unverified: true"]
+    lines += [f"  {key}: {record['facts'][key]}" for key in FACT_KEYS[2:] if key in record["facts"]]
     if record["size"]:
         width, height, cited = record["size"]
         lines += [f"  width_mm: {width}", f"  height_mm: {height}"] + ([f"  size_source: {cited}"] if cited else [])
@@ -678,7 +694,7 @@ def catalogue(root=ROOT):
         board = mksite.read_board_text(render(record))
         boards.append({"id": ident, "catalogue_id": record["catalogue_id"], "name": record["name"], "maker": record["vendor"],
                        "chip": record["chip"], "image_class": image_class_of(record), "bus": record["bus"], "controller": record["controller"],
-                       "width": record["width"], "height": record["height"], "status": "experimental", "confirmations": 0,
+                       "width": record["width"], "height": record["height"], **fact_columns(record["facts"]), "status": "experimental", "confirmations": 0,
                        "source": record["sources"][0] if record["sources"] else None, "sources": record["sources"],
                        "also_listed_as": sorted(record.get("also_listed_as", [])), "disagrees": record.get("disagrees", []),
                        "setup": mksite.board_setup(board, unverified_ok=True)})
@@ -720,6 +736,30 @@ def write(root=ROOT, check=False):
     return not (stale or differs)
 
 
+def listed_facts(offered, left_out, root=ROOT):
+    """{id: facts} for every board the install page lists once: hand-written files, generated ones, the entries left out. @req HW-109"""
+    listed = {}
+    for path in sorted((root / "boards").glob("*.yml")):
+        board = yaml.load(path.read_text(), Loader=LOADER) or {}
+        panel = board.get("panel") or {}
+        listed[board.get("id") or path.stem] = {key: (board if key.startswith("diagonal") else panel).get(key) for key in FACT_KEYS}
+    for item in left_out:
+        listed.setdefault(item["id"], fact_columns(item))
+    for ident, record in offered.items():
+        listed[ident] = fact_columns(record["facts"])
+    return listed
+
+
+def facts_report(listed):
+    print(f"display facts over {len(listed)} listed boards:")
+    for field in ("diagonal_inch", "shape", "tech"):
+        sources = {}
+        for facts in listed.values():
+            if facts[field] is not None:
+                sources[facts[f"{field}_source"]] = sources.get(facts[f"{field}_source"], 0) + 1
+        print(f"  {field:14s}{sum(sources.values()):4d}  " + ", ".join(f"{source} {count}" for source, count in sorted(sources.items())))
+
+
 def report(root=ROOT, listing=False):
     offered, left_out = plan(root=root)
     total = len(catalogue_document(root)["boards"])
@@ -732,6 +772,7 @@ def report(root=ROOT, listing=False):
         print(f"  {len(ids):4d}  {why}")
     for item in left_out if listing else []:
         print(f"    {item['id']}: {item['why']}")
+    facts_report(listed_facts(offered, left_out, root))
 
 
 def lines(root=ROOT):
