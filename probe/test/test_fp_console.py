@@ -16,7 +16,7 @@ field set are the firmware's own. lumip_host/captures/ is what this prints, writ
 never by hand; a firmware change that moves it fails here until it is regenerated and reviewed.
 The recorded probe runs (runs/, fp_runs/) are real boards' consoles and are held to the same rules.
 
-@req HW-34 @req CLD-81 @req HW-96 @req WEB-40
+@req HW-34 @req CLD-81 @req HW-96 @req WEB-40 @req SEC-24
 """
 import json
 import os
@@ -37,6 +37,7 @@ CHIPS = ("esp32", "esp32s3", "esp32c3")
 KNOWN_TYPES = {"fp", "note", "err", "i2cscan"}
 PROBE_ONLY = ("decay", "i2c", "fpscan", "sess")
 TEST_MAC = "02:00:00:00:00:01"
+MAC_SHAPE = re.compile(r"(?i)(?<![0-9a-f])[0-9a-f]{2}([:-])(?:[0-9a-f]{2}\1){4}[0-9a-f]{2}(?![0-9a-f])")   # SEC-24
 CC = ["cc", "-Wall", "-Wextra", "-Werror", f"-I{FPH}/stubs", f"-I{ROOT}/plugin/host/shim", f"-I{FPH}",
       f"-I{COMP}/include"]
 
@@ -258,11 +259,12 @@ def check_inventory(fails):
 
 def check_recorded(fails):
     paths = sorted((HERE / "runs").glob("*.jsonl")) + sorted((HERE / "fp_runs").glob("*.log"))
-    texts = [p.read_text(errors="replace") for p in paths]
-    for p, t, s in zip(paths, texts, parse_both(texts, fails, "recorded")):
-        if s["log"] != t.splitlines() or s["dropped"]:
-            fails.append(f"{p.name}: a recorded probe line was dropped or changed")
-        fails += [f"{p.name}: the parser does not know {r['warnings']}" for r in s["records"] if r["warnings"]]
+    texts = [path.read_text(errors="replace") for path in paths]
+    fails += [f"{path.name}: holds a MAC" for path, text in zip(paths, texts) if MAC_SHAPE.search(text)]
+    for path, text, parsed in zip(paths, texts, parse_both(texts, fails, "recorded")):
+        if parsed["log"] != text.splitlines() or parsed["dropped"]:
+            fails.append(f"{path.name}: a recorded probe line was dropped or changed")
+        fails += [f"{path.name}: the parser does not know {record['warnings']}" for record in parsed["records"] if record["warnings"]]
     return len(paths)
 
 
@@ -284,6 +286,7 @@ def main():
     sessions = parse_both([outs[k] for k in keys], fails, "captures")
     for k, sess in zip(keys, sessions):
         name = f"{k[0]}-{k[1]}"
+        fails += [f"{name}: its console holds a MAC"] if MAC_SHAPE.search(outs[k]) else []
         check_capture(name, outs[k], sess, fails)
         check_secrets(name, {"output": outs[k], "upload": json.dumps(sess)}, canaries, fails)
         if k[0] == "panel":

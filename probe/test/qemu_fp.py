@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Boot the probe on QEMU's esp32s3 (quad PSRAM), esp32c3 or esp32 and keep its console, typed
 commands and all, in probe/test/fp_runs/qemu-<chip>.log, which test_fingerprint.py validates: the
-board line (for its MAC), three `fingerprint pins` rescans, a `fingerprint all`, stage 2's I2C
+board line, three `fingerprint pins` rescans, a `fingerprint all`, stage 2's I2C
 sweep, one `i2cscan` and a `fingerprint i2c pairs=` (HW-80). Built with PROBE_QEMU=1
 (probe/main/probe_qemu.c); a lab has the toolchain and QEMU, nothing is fetched.
 

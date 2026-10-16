@@ -1,6 +1,6 @@
 rst:0x1 (POWERON_RESET),boot:0x12 (SPI_FAST_FLASH_BOOT)
 {"t":"stage","n":1,"of":7,"run":0,"name":"silicon","doing":"what the chip says about itself - costs nothing, drives nothing","stack_free":9852}
-{"t":"board","chip":"ESP32","rev":0,"cores":2,"flash_mb":4.0,"psram_kb":null,"psram_mode":"disabled","flash_src":"physical","flash_mfr":"c8","flash_dev":"4016","strap":18,"rst":1,"free_heap_kb":263,"mac":"00:00:00:00:00:00"}
+{"t":"board","chip":"ESP32","rev":0,"cores":2,"flash_mb":4.0,"psram_kb":null,"psram_mode":"disabled","flash_src":"physical","flash_mfr":"c8","flash_dev":"4016","strap":18,"rst":1,"free_heap_kb":263}
 {"t":"note","msg":"psram_kb is null: this build has no CONFIG_SPIRAM and cannot see PSRAM at all"}
 {"t":"package","pkg_ver":0}
 {"t":"efuse","note":"only the ESP32-S3 records package flash and PSRAM in efuse"}
@@ -36,7 +36,7 @@ rst:0x1 (POWERON_RESET),boot:0x12 (SPI_FAST_FLASH_BOOT)
 {"t":"note","msg":"1 board file(s) state a map too sparse for the agreement test below to mean anything - a panel's inputs are high-impedance, so a few pins reading free is what a correct map looks like too. They were named above, and each is tried before the harvested corpus rather than ranked inside it.","named":1}
 {"t":"note","msg":"1 board file(s) are possible on this chip and none of them agrees with the measured pins closely enough to be promoted on agreement.","possible":1}
 {"t":"note","msg":"that is everything this board can establish without driving a pin or asking a question. The rest of the bring-up does both, so it waits to be asked for: send run. The flashing page sends it for you."}
-{"t":"board","chip":"ESP32","rev":0,"cores":2,"flash_mb":4.0,"psram_kb":null,"psram_mode":"disabled","flash_src":"physical","flash_mfr":"c8","flash_dev":"4016","strap":18,"rst":1,"free_heap_kb":263,"mac":"00:00:00:00:00:00"}
+{"t":"board","chip":"ESP32","rev":0,"cores":2,"flash_mb":4.0,"psram_kb":null,"psram_mode":"disabled","flash_src":"physical","flash_mfr":"c8","flash_dev":"4016","strap":18,"rst":1,"free_heap_kb":263}
 {"t":"state","phase":"idle","asking":null,"run":0,"stage":3,"seq":0,"safe_mode":false,"cmd":"run","note":"this line answers !sync, which is safe to send at any moment - it is never taken as an answer"}
 > board
 {"t":"board"

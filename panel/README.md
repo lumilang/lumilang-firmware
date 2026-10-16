@@ -35,18 +35,16 @@ mounted), `rotby=` (auto, controller, cpu, ppa) and `madctl=` (-1, or a byte wri
 rotation (HW-70); `ROTATE` and `MADCTL` change it live over the control channel (`CONTROL.md`). `pwr=G:L,...`
 (1 to 4 GPIO:level pairs, HW-83) names power enables the panel drives and holds from display start, before display
 and touch; any other form, or a pin the line gives another role, is refused, and a stored one that does not parse
-drives nothing and is reported as `pwr_refused` in the boot's `{"t":"panel"}` line. The line
-carries the MAC it was measured on and this board refuses one addressed
-somewhere else — a pin map belongs to the board it was measured on, and
+drives nothing and is reported as `pwr_refused` in the boot's `{"t":"panel"}` line. A line that carries
+a `mac=` for another board is refused (neither MAC is printed) — a pin map belongs to the board it was measured on, and
 writing one board's map into another drives sixteen pins according to a
 description of different hardware.
 
-The console also says who this board is, at boot, before anything is driven:
+The console also says what this board is, at boot, before anything is driven:
 
-    {"t":"panel","mac":"C0:4E:30:00:8B:00","chip":"ESP32-S3","cfg":"fallback",...}
+    {"t":"panel","chip":"ESP32-S3","cfg":"fallback",...}
 
-so the page matches rather than assuming that the device on the port is the one
-it just flashed.
+It names no MAC, and neither does a refusal: a MAC is identity, and the device id is the identifier (SEC-24).
 
 **With no stored configuration** the boot stops and says so, and waits 30
 seconds for one to arrive before starting the compiled-in board description.

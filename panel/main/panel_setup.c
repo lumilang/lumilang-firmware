@@ -1,13 +1,6 @@
-/* @req WEB-3
- * @req WEB-16
- *
- * The serial door: one command per console line, one JSON line back. It takes
- * a board's configuration (`setup`, addressed by MAC so another board refuses
- * the pin map, optionally with Wi-Fi), Wi-Fi (`wifi`) and a plugin's keep
- * (`keep`, the broker). The probe writes NVS itself; the browser also holds the
- * configuration and resends it here when NVS was erased. key=value text, not JSON:
- * a truncated line must not parse short.
- * The same `setup` arrives from the debug broker through panel_setup_remote() (@req DEV-29).
+/* @req WEB-3 @req WEB-16 @req DEV-29
+ * The serial door: one command per line, one JSON line back: `setup` (also from the debug broker, panel_setup_remote()), `wifi`, `keep`.
+ * key=value text, not JSON, so a truncated line cannot parse short; a `mac=` for another board is refused and no line prints a MAC (SEC-24).
  */
 #include <stdarg.h>
 #include <stddef.h>
@@ -152,28 +145,9 @@ static char *split(char *s)
     return s;
 }
 
-void panel_setup_mac(char *out, size_t n)
-{
-    uint8_t mac[6] = {0};
-    esp_read_mac(mac, ESP_MAC_WIFI_STA);
-    snprintf(out, n, "%02X:%02X:%02X:%02X:%02X:%02X",
-             mac[0], mac[1], mac[2], mac[3], mac[4], mac[5]);
-}
-
-/* Who this board is, said out loud at boot.
- *
- * Without it the page reconnecting after a flash has to assume that the
- * device on the port is the one it just flashed. That is usually true. When
- * it is not - two boards on one bench, a hub that re-enumerates, a cable
- * moved while a dialog was open - the page would write the configuration it
- * is holding onto whichever board answered. So the board says its MAC first
- * and the page matches against it rather than assuming.
- */
+/* @req SEC-24. What the board is, said at boot; a MAC is identity and is never printed. */
 void panel_setup_announce(const panel_config_t *cfg)
 {
-    char mac[18];
-    panel_setup_mac(mac, sizeof(mac));
-
     esp_chip_info_t chip;
     esp_chip_info(&chip);
     const char *model = chip.model == CHIP_ESP32S3 ? "ESP32-S3"
@@ -184,9 +158,9 @@ void panel_setup_announce(const panel_config_t *cfg)
     const esp_app_desc_t *app = esp_app_get_description();
 
     /* `wifi` says whether a re-install kept a network. @req WEB-16 */
-    emit("{\"t\":\"panel\",\"mac\":\"%s\",\"chip\":\"%s\",\"version\":\"%s\","
+    emit("{\"t\":\"panel\",\"chip\":\"%s\",\"version\":\"%s\","
          "\"cfg\":\"%s\",\"id\":\"%s\",\"panel\":\"%dx%d\",\"wifi\":%s%s}",
-         mac, model, app ? app->version : "unknown",
+         model, app ? app->version : "unknown",
          cfg->from_nvs ? "stored" : cfg->id[0] ? "fallback" : "none", printable(cfg->id),
          cfg->width, cfg->height, panel_wifi_have_creds() ? "true" : "false",
          cfg->power_refused ? ",\"pwr_refused\":true" : "");   /* @req HW-83 */
@@ -846,8 +820,7 @@ static bool setup_wifi(const char *args, char *ssid, char *pass, bool *have)
 }
 
 /* The success answer: what changed, the pass only as pass=***. */
-static void setup_said(const panel_config_t *c, const char *mine, const char *changed, const char *ssid,
-                       bool pass)
+static void setup_said(const panel_config_t *config, const char *changed, const char *ssid, bool pass)
 {
     char word[3 * 32 + 3] = "null";
     if (ssid) {
@@ -855,22 +828,22 @@ static void setup_said(const panel_config_t *c, const char *mine, const char *ch
         ssid_word(word + 1, sizeof(word) - 2, ssid);
         strlcat(word, "\"", sizeof(word));
     }
-    emit("{\"t\":\"setup\",\"stored\":true,\"id\":\"%s\",\"mac\":\"%s\",\"panel\":\"%dx%d\","
+    emit("{\"t\":\"setup\",\"stored\":true,\"id\":\"%s\",\"panel\":\"%dx%d\","
          "\"changed\":\"%s%s%s\",\"wifi\":%s,\"note\":\"saved. Restarting into it - the screen "
-         "comes up on the next boot and asks to be confirmed on the glass.\"}", c ? c->id : "", mine, c ? c->width : 0, c ? c->height : 0,
+         "comes up on the next boot and asks to be confirmed on the glass.\"}", config ? config->id : "", config ? config->width : 0, config ? config->height : 0,
          changed, ssid ? (*changed ? " ssid" : "ssid") : "", pass ? " pass=***" : "", word);
-    ESP_LOGI(TAG, "stored%s%s - restarting", c ? " a configuration" : "", ssid ? " and Wi-Fi" : "");
+    ESP_LOGI(TAG, "stored%s%s - restarting", config ? " a configuration" : "", ssid ? " and Wi-Fi" : "");
 }
 
-/* Stores c (NULL: the line changed no board field) and the line's Wi-Fi, and says so; false when it did not. */
-static bool setup_store(const panel_config_t *c, const char *args, const char *mine, const char *changed)
+/* Stores config (NULL: the line changed no board field) and the line's Wi-Fi, and says so; false when it did not. */
+static bool setup_store(const panel_config_t *config, const char *args, const char *changed)
 {
     char ssid[33], pass[65];
     bool wifi;
     if (setup_wifi(args, ssid, pass, &wifi)) {
         return false;
     }
-    if (!c && !wifi) {
+    if (!config && !wifi) {
         emit("{\"t\":\"setup\",\"stored\":false,\"err\":\"nothing to change\",\"note\":\"setup "
              "id=... replaces the configuration, setup <field>=<value> ... changes those fields, "
              "setup ssid=... pass=... the Wi-Fi. 'help' lists the fields.\"}");
@@ -878,14 +851,14 @@ static bool setup_store(const panel_config_t *c, const char *args, const char *m
     }
     /* Wi-Fi first: if it fails, the configuration is not written either. */
     esp_err_t err = wifi ? panel_wifi_store(ssid, pass) : ESP_OK;
-    if (err == ESP_OK && c) {
-        err = panel_settings_propose(c, s_say ? "mqtt" : "serial", false);
+    if (err == ESP_OK && config) {
+        err = panel_settings_propose(config, s_say ? "mqtt" : "serial", false);
     }
     if (err != ESP_OK) {
         emit("{\"t\":\"setup\",\"stored\":false,\"err\":\"%s\"}", esp_err_to_name(err));
         return false;
     }
-    setup_said(c, mine, changed, wifi ? ssid : NULL, arg(args, "pass") != NULL);
+    setup_said(config, changed, wifi ? ssid : NULL, arg(args, "pass") != NULL);
     return true;
 }
 
@@ -927,37 +900,39 @@ static bool setup_choices(const char *args)
 }
 
 /* Stores what the line changed as a proposal the glass confirms, the one replaced kept for `setup restore`. @req DEV-29 @req HW-73 */
-static bool setup_commit(panel_config_t *c, int n, const char *args, const char *mine, const char *changed)
+static bool setup_commit(panel_config_t *config, int field_count, const char *args, const char *changed)
 {
-    strlcpy(c->src, s_say ? "mqtt" : "serial", sizeof(c->src));   /* @req DEV-28 */
-    c->rotation = c->rotation < 0 ? c->rotation_mount : c->rotation;   /* @req HW-70: unsaid is as mounted */
+    strlcpy(config->src, s_say ? "mqtt" : "serial", sizeof(config->src));   /* @req DEV-28 */
+    config->rotation = config->rotation < 0 ? config->rotation_mount : config->rotation;   /* @req HW-70: unsaid is as mounted */
     bool chosen = setup_choices(args);
-    if (chosen && n == 0 && !arg(args, "ssid")) {
+    if (chosen && field_count == 0 && !arg(args, "ssid")) {
         emit("{\"t\":\"setup\",\"stored\":true,\"share\":%s,\"note\":\"saved; nothing about the board changed.\"}",
              screen_confirm_sharing() ? "true" : "false");
         return false;
     }
-    return setup_store(n > 0 ? c : NULL, args, mine, changed);
+    return setup_store(field_count > 0 ? config : NULL, args, changed);
 }
 
-/* False, said, when mac= names another board; a whole line without mac= is taken with a warning. */
-static bool addressed_here(const char *args, const char *mine, bool full)
+/* @req SEC-24. False, said, when mac= names another board; neither MAC is printed. */
+static bool addressed_here(const char *args)
 {
     char *mac = arg(args, "mac");
-    if (mac && strcasecmp(mac, mine) != 0) {
+    if (!mac) {
+        return true;
+    }
+    uint8_t mine[6] = {0};
+    esp_read_mac(mine, ESP_MAC_WIFI_STA);
+    char mine_text[18];
+    snprintf(mine_text, sizeof(mine_text), "%02X:%02X:%02X:%02X:%02X:%02X",
+             mine[0], mine[1], mine[2], mine[3], mine[4], mine[5]);
+    if (strcasecmp(mac, mine_text) != 0) {
         emit("{\"t\":\"setup\",\"stored\":false,\"err\":\"wrong board\","
-             "\"addressed_to\":\"%s\",\"i_am\":\"%s\",\"note\":\"refused. This "
+             "\"note\":\"refused. This "
              "configuration was measured on a different board, and a pin map "
              "belongs to the board it was measured on - writing it here would "
              "drive sixteen pins according to a map of some other "
-             "hardware.\"}", printable(mac), mine);
+             "hardware.\"}");
         return false;
-    }
-    if (!mac && full) {
-        emit("{\"t\":\"setup\",\"warn\":\"unaddressed\",\"i_am\":\"%s\","
-             "\"note\":\"no mac= field, so this cannot be checked against the "
-             "board it was measured on. Accepting it on the sender's word.\"}",
-             mine);
     }
     return true;
 }
@@ -965,8 +940,6 @@ static bool addressed_here(const char *args, const char *mine, bool full)
 /* `setup` at any time: id= replaces the configuration, a line without it changes the fields it names. */
 static void cmd_setup(char *args)
 {
-    char mine[18];
-    panel_setup_mac(mine, sizeof(mine));
     if (!strcmp(args, "restore")) {
         setup_restore();
         return;
@@ -976,7 +949,7 @@ static void cmd_setup(char *args)
     }
 
     bool full = arg(args, "id") != NULL;
-    if (!addressed_here(args, mine, full)) {
+    if (!addressed_here(args)) {
         return;
     }
 
@@ -1003,7 +976,7 @@ static void cmd_setup(char *args)
     if (n > 0 && (config_refused(&c, nsig) || pins_refused(&c, stored ? &was : NULL, s_say != NULL))) {
         return;
     }
-    if (!setup_commit(&c, n, args, mine, changed)) {
+    if (!setup_commit(&c, n, args, changed)) {
         return;
     }
 
@@ -1491,18 +1464,16 @@ bool panel_setup_wait(int seconds)
     if (s_have_config || !s_arrived) {
         return s_have_config;
     }
-    char mac[18];
-    panel_setup_mac(mac, sizeof(mac));
-    emit("{\"t\":\"needcfg\",\"mac\":\"%s\",\"wait_s\":%d,\"note\":\"this board "
+    emit("{\"t\":\"needcfg\",\"wait_s\":%d,\"note\":\"this board "
          "has no stored configuration. Send one with 'setup ...' and it will "
-         "restart into it.%s\"}", mac, seconds > 0 ? seconds : -1,
+         "restart into it.%s\"}", seconds > 0 ? seconds : -1,
          seconds > 0 ? " After the wait it starts the compiled-in board." :
                        " Until then no panel pin is driven.");
     TickType_t wait = seconds > 0 ? pdMS_TO_TICKS(seconds * 1000) : portMAX_DELAY;
     if (xSemaphoreTake(s_arrived, wait) == pdTRUE) {
         return true;    /* cmd_setup is restarting; this return is academic */
     }
-    emit("{\"t\":\"needcfg\",\"mac\":\"%s\",\"timeout\":true,\"note\":\"nothing "
-         "arrived. Starting the compiled-in board.\"}", mac);
+    emit("{\"t\":\"needcfg\",\"timeout\":true,\"note\":\"nothing "
+         "arrived. Starting the compiled-in board.\"}");
     return false;
 }

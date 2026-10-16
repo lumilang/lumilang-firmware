@@ -1,6 +1,6 @@
 rst:0x1 (POWERON),boot:0x4 (SPI_FLASH_BOOT)
 {"t":"stage","n":1,"of":2,"run":0,"name":"silicon","doing":"what the chip says about itself - costs nothing, drives nothing","stack_free":9672}
-{"t":"board","chip":"ESP32-S3","rev":0,"cores":2,"flash_mb":4.0,"psram_kb":4096,"psram_mode":"quad","flash_src":"physical","flash_mfr":"c8","flash_dev":"4016","strap":4,"rst":1,"free_heap_kb":4439,"mac":"00:00:00:00:00:00"}
+{"t":"board","chip":"ESP32-S3","rev":0,"cores":2,"flash_mb":4.0,"psram_kb":4096,"psram_mode":"quad","flash_src":"physical","flash_mfr":"c8","flash_dev":"4016","strap":4,"rst":1,"free_heap_kb":4439}
 {"t":"package","pkg_ver":0}
 {"t":"efuse","psram_cap":"none","psram_vendor":"none","flash_cap":"none","flash_vendor":0,"note":"in-package silicon only - none means not in the package, not absent from the board"}
 {"t":"stage","n":2,"of":2,"run":0,"name":"wiring","doing":"which pins are already spoken for, and which buses are idling","stack_free":7912}
@@ -26,7 +26,7 @@ rst:0x1 (POWERON),boot:0x4 (SPI_FLASH_BOOT)
 {"t":"i2c_sweep","scanned":0,"refused":19,"answering":0,"addresses":0}
 {"t":"note","msg":"no I2C address answered on a pair that was scanned. A pair the scan refused is unknown, not empty - its i2cscan record says why - and a resistive panel on SPI looks exactly like this too."}
 {"t":"note","msg":"that is everything this board says without a pin driven or a question asked; the flashing page's Detect my board orders each next step from the setup service"}
-{"t":"board","chip":"ESP32-S3","rev":0,"cores":2,"flash_mb":4.0,"psram_kb":4096,"psram_mode":"quad","flash_src":"physical","flash_mfr":"c8","flash_dev":"4016","strap":4,"rst":1,"free_heap_kb":4439,"mac":"00:00:00:00:00:00"}
+{"t":"board","chip":"ESP32-S3","rev":0,"cores":2,"flash_mb":4.0,"psram_kb":4096,"psram_mode":"quad","flash_src":"physical","flash_mfr":"c8","flash_dev":"4016","strap":4,"rst":1,"free_heap_kb":4439}
 {"t":"state","
 > board
 {"t":"board","chip":"E

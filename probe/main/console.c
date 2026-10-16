@@ -99,8 +99,7 @@ static bool is_resync(const char *line)
 /* What a reconnecting host needs to know and cannot ask for twice: who this
  * board is, how far the run has got, and what it is waiting on.
  *
- * The board line is kept verbatim rather than rebuilt, because the page keys
- * its stored configuration on the MAC in it and a second, differently-built
+ * The board line is kept verbatim rather than rebuilt: a second, differently-built
  * line would be a second source of truth for the same fact. */
 static char s_last_board[320];
 /* Longest ask is draw.corners, 579 bytes at INT_MAX seq/run/stage; the option loop keeps 32 for the tail. */
@@ -551,7 +550,7 @@ static const char *HELP[] = {
     RESYNC_TOKEN "             the open question again, and what the probe is doing",
     "help              this list",
     "identify          board, efuse and a full I2C sweep",
-    "board             chip, flash, PSRAM, MAC",
+    "board             chip, flash, PSRAM",
     "efuse             what the silicon says about its own package",
     "i2c               scan every safe candidate pin pair",
     "i2c <sda> <scl>   scan one named bus",

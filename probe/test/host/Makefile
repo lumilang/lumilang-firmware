@@ -111,6 +111,9 @@ backtest: $(BUILD)/backtest draw-mutants
 	$(BUILD)/backtest console t_display_s3_rail_hypothesis '"ctrl":"ST7789","bus":"spi","ready":false,"why":"ctrl"|usage: draw' 'lamp map id=cut ctrl=ST7789+GC9107 bus=spi w=240 h=320' 'lamp map sig=2,1,-1,46,4,5,-1' 'draw bars hold=1000'
 	$(BUILD)/backtest console t_display_s3_rail_hypothesis '"t":"driver","controller":"GC9503","using":"none","why":"no init sequence for GC9503","drove":[]}|"t":"draw","pattern":"bars","map":"rgb-gc9503","drawn":"none"|hal_drives=0' 'lamp map id=rgb-gc9503 ctrl=GC9503 bus=rgb w=480 h=480 dw=16' 'lamp map sig=41,40,39,42,2,-1,-1 data=15,7,6,5,4,9,46,3,8,16,1,14,21,47,48,45' 'draw bars hold=1000'
 	! $(BUILD)/backtest console t_display_s3_rail_hypothesis 'hal_drives=0' 'lamp map id=lcd ctrl=ST7789 bus=spi w=240 h=320' 'lamp map sig=2,1,-1,46,4,5,-1' 'lamp white=1 hold=1000' >/dev/null
+	printf 'board\nidentify\nhello\nfingerprint silicon\nfingerprint pins\nefuse\n' | $(BUILD)/backtest serve t_display_s3_rail_hypothesis > $(BUILD)/lines.txt
+	grep -q '"t":"board"' $(BUILD)/lines.txt && grep -q '"t":"hello"' $(BUILD)/lines.txt && grep -q '"t":"fp"' $(BUILD)/lines.txt
+	! grep -Eq '(^|[^0-9A-Fa-f])[0-9A-Fa-f]{2}([:-][0-9A-Fa-f]{2}){5}([^0-9A-Fa-f]|$$)' $(BUILD)/lines.txt   # @req SEC-24: no line carries a MAC
 	while IFS='	' read -r truth pins needles; do case "$$truth" in '#'*|'') continue;; esac; \
 	  $(BUILD)/backtest console "$$truth" "$$needles" "i2cscan $$pins" || exit 1; done < i2c_cases.tsv
 

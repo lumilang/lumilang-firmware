@@ -7,8 +7,7 @@
    record budget, for esp32, esp32s3, esp32c3 and esp32p4; every record it prints is validated here, and the
    external-pull formula against probe/test/vectors/external_pull.json (the package's twins hold the same file).
 2. test_fp_qr.c: the proof drawn per display class and decoded back with quirc.
-3. probe/test/fp_runs/*.log: fp lines captured from booted images (QEMU), each validated, none
-   carrying the board's MAC, and the rescans of one boot within distance 0.15 of each other
+3. probe/test/fp_runs/*.log: fp lines captured from booted images (QEMU), each validated, and the rescans of one boot within distance 0.15 of each other
    (the package's §2.1 distance; without the package, identical pins).
 4. No pad hold anywhere the probe compiles: a held pull is the one way one could reach a strap latch (HW-12).
 
@@ -335,19 +334,16 @@ def c_tests(tmp, fails):
 
 
 def captured_run(log, pkg, fails):
-    """One captured console: its fp lines, none carrying a MAC printed beside them, rescans close."""
+    """One captured console: its fp lines, rescans close."""
     text = log.read_text(errors="replace")
     fps = [line for line in text.splitlines() if line.startswith('{"t":"fp"')]
     fails += [f"{log.name}: no fp line"] if not fps else []
-    macs = {m.lower() for m in re.findall(r"([0-9A-Fa-f]{2}(?::[0-9A-Fa-f]{2}){5})", text)}
-    forms = {f for m in macs for f in (m, m.replace(":", ""), m.replace(":", "-"))}
-    fails += [f"{log.name}: a MAC printed beside it is in an fp line" for fp in fps if any(f in fp.lower() for f in forms)]
     rescans = [f for f in fps if '"pins"' in f]
     for i, again in enumerate(rescans[1:], 1):
         d = rescan_distance(pkg, rescans[0], again)
         print(f"  {log.name}: rescan {i} at distance {d}")
         fails += [f"{log.name}: rescan {i} is {d} from the first (T_UNIT 0.15)"] if d > 0.15 else []
-    print(f"  {log.name}: {len(fps)} fp line(s), {len(macs)} MAC(s) looked for")
+    print(f"  {log.name}: {len(fps)} fp line(s)")
     return [(log.name, fp) for fp in fps]
 
 

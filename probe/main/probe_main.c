@@ -18,7 +18,6 @@
 #include "esp_attr.h"
 #include "esp_chip_info.h"
 #include "esp_flash.h"
-#include "esp_mac.h"
 #include "esp_system.h"
 #include "freertos/FreeRTOS.h"
 #include "freertos/task.h"
@@ -348,9 +347,6 @@ void probe_report_board(void)
     snprintf(psram_kb, sizeof(psram_kb), "null");
 #endif
 
-    uint8_t mac[6] = {0};
-    esp_read_mac(mac, ESP_MAC_WIFI_STA);
-
     /* The flash part's JEDEC id, the strap word and the reset reason, as the fingerprint
      * reads them (board_fp); null when the id read failed. @req HW-34 */
     int mfr, dev;
@@ -360,15 +356,14 @@ void probe_report_board(void)
         snprintf(jedec, sizeof(jedec), "\"flash_mfr\":\"%02x\",\"flash_dev\":\"%04x\"", mfr, dev);
     }
 
+    /* No MAC in this line, or any other (SEC-24). */
     probe_emitf("{\"t\":\"board\",\"chip\":\"%s\",\"rev\":%d,\"cores\":%d,"
                 "\"flash_mb\":%.1f,\"psram_kb\":%s,\"psram_mode\":\"%s\","
-                "\"flash_src\":\"%s\",%s,\"strap\":%d,\"rst\":%d,\"free_heap_kb\":%u,"
-                "\"mac\":\"%02X:%02X:%02X:%02X:%02X:%02X\"}",
+                "\"flash_src\":\"%s\",%s,\"strap\":%d,\"rst\":%d,\"free_heap_kb\":%u}",
                 model, chip.revision, chip.cores,
                 flash_size / (1024.0 * 1024.0), psram_kb, psram_mode,
                 flash_src, jedec, bfp_esp_strap(), bfp_esp_reset_reason(),
-                (unsigned) (esp_get_free_heap_size() / 1024),
-                mac[0], mac[1], mac[2], mac[3], mac[4], mac[5]);
+                (unsigned) (esp_get_free_heap_size() / 1024));
 
 #if CONFIG_SPIRAM
     if (esp_psram_get_size() == 0) {
