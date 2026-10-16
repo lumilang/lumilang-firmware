@@ -205,6 +205,7 @@ tft  # thin-film transistor display, datasheet and every library's term
 arduino  # the Arduino project's name (arduino-esp32, Arduino_GFX)
 gfx  # Arduino_GFX, the library's name
 lovyangfx  # LovyanGFX, the library's name
+tesserae  # Tesserae, the e-paper project's name (dmellok/tesserae), a proper noun
 espi  # TFT_eSPI, the library's name
 gxepd2  # GxEPD2, the library's name
 sunton  # Sunton, the board maker's name
