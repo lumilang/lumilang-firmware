@@ -843,7 +843,7 @@ function makeFingerprint(env) {
   const stopTest = () => { env.testing(false); env.waiting(false); trial.job = null; };
   const testCard = (id, body) => { env.waiting(true); $('fpBox').innerHTML = '<div id="' + id + '" class="notice">' + body + '</div>'; };
   const testButtons = handlers => { for (const [key, action] of Object.entries(handlers)) $(key).onclick = action; };
-  const testHead = job => '<strong>' + tx('test.head') + '</strong><p>' + esc(job.name) + '</p>';
+  const testHead = (job, key = 'test.head') => '<strong>' + tx(key) + '</strong><p>' + esc(job.name) + '</p>';
   const stopButton = () => '<button class="link" id="testStop">' + tx('test.stop') + '</button>';
   const stopped = () => { stopTest(); $('fpBox').innerHTML = '<p class="hint">' + tx('test.stopped') + '</p>'; };
 
@@ -861,8 +861,8 @@ function makeFingerprint(env) {
   // Every drive asks first (DEC-134): the card names the pins the map drives and has no timer.
   function testConsent(changed) {
     const job = trial.job, pins = drivenPins(job.plan.lines);
-    testCard('fpTest', testHead(job) + (changed ? '<p>' + tx('repair.try', {settings: esc(changed)}) + '</p>' : '') +
-      '<p>' + tx(pins.length ? 'consent.drive' : 'consent.drive.some', {pins: pins.join(', ')}) + '</p><p><button class="btn" id="testTry">' + tx('consent.try') + '</button> ' + stopButton() + '</p>');
+    testCard('fpTest', testHead(job, job.remembered ? 'test.head.remembered' : 'test.head') + (changed ? '<p>' + tx('repair.try', {settings: esc(changed)}) + '</p>' : '') +
+      '<p><button class="btn" id="testTry">' + tx('consent.try') + '</button> ' + stopButton() + '</p>' + pinsDisclosure(pins, tx));
     $('testTry').focus();
     testButtons({testTry: testDrive, testStop: stopped});
   }
@@ -873,10 +873,12 @@ function makeFingerprint(env) {
     runStep({kind: 'draw', commands: job.plan.lines.concat(PICTURES.map(picture => 'draw ' + picture + ' hold=' + PICTURE_HOLD_MS)), head: testHead(job), after: seen => testRead(seen)});
   }
 
-  // Each picture's answer is a pass, a fault a flag can mend, or a failure no flag mends (no picture, noise, a missing square).
+  // Each picture's answer is a pass, a fault a flag can mend, or a failure no flag mends (no picture, noise, a missing square); a test that could not run is neither.
   function testRead(seen) {
     const job = trial.job, map = seen.filter(line => line.t === 'lamp_map').pop(), drawn = PICTURES.map(picture => seen.find(line => line.t === 'draw' && line.pattern === picture));
-    if (!map || map.ready !== true || drawn.some(line => !line || line.drawn !== true)) { testFailed('test.nodraw'); return; }
+    const cause = untestableCause(seen, map, drawn);
+    if (cause) { testCannot(cause); return; }
+    if (drawn.some(line => line.drawn !== true)) { testFailed('test.nodraw'); return; }
     const faults = drawn.map(line => (PICTURE_FAULTS[line.pattern] || {})[line.answer]);
     if (faults.some(fault => !fault)) { testFailed('test.fail'); return; }
     const kinds = [...new Set(faults.flat())];
@@ -885,16 +887,30 @@ function makeFingerprint(env) {
     testRepair(kinds);
   }
 
-  function testPassed() {
+  function testPassed() { testGoOn(false); }
+  // The panel follows an untestable board too (its own screen check comes after), on the owner's word; bootPanel starts only for a line recorded here.
+  function testGoOn(untestable) {
     const job = trial.job;
     F.passedLine = {board: job.board, line: job.line};
     stopTest();
-    $('fpBox').innerHTML = '<div id="fpTestPassed" class="notice good"><strong>' + tx(job.combined ? 'test.passed' : 'test.passed.second') + '</strong></div>';
-    env.passedTest(job);
+    $('fpBox').innerHTML = '<div id="fpTestPassed" class="notice' + (untestable ? '' : ' good') + '"><strong>' +
+      tx(untestable ? 'test.cannot.going' : job.combined ? 'test.passed' : 'test.passed.second') + '</strong></div>';
+    env.passedTest(untestable ? Object.assign({}, job, {untestable}) : job);
+  }
+
+  // The test did not run: no verdict on the board, so the card says so and the owner may go on (the cause class picks a text, probe text is never shown).
+  function testCannot(cause) {
+    loop.lines.push({t: 'test', outcome: 'untestable', cause});
+    env.testing(false);
+    testCard('fpTestCannot', '<strong>' + tx('test.cannot') + '</strong><p class="hint">' + tx('test.cannot.' + cause) + '</p><p><button class="btn" id="testGoOn">' +
+      tx('test.cannot.continue') + '</button> <button class="mini" id="testPicker">' + tx('not.picker') + '</button> ' + stopButton() + '</p>');
+    $('testGoOn').focus();
+    testButtons({testGoOn: () => testGoOn(true), testPicker: () => { stopTest(); env.showPicker(); }, testStop: stopped});
   }
 
   function testFailed(key) {
     const job = trial.job;
+    loop.lines.push({t: 'test', outcome: 'failed', reason: key});
     env.testing(false);
     testCard('fpTestFailed', '<strong>' + tx('test.failed') + '</strong><p>' + tx(key) + '</p><p class="hint">' + tx('test.failed.end') + '</p><p><button class="btn" id="testAgain">' +
       tx('test.again') + '</button> <button class="mini" id="testPicker">' + tx('not.picker') + '</button> ' + stopButton() + '</p>');
@@ -991,6 +1007,17 @@ function weakOf(candidate) {
   const why = String(candidate.why || ''), i2c = Number((/I2C evidence (-?[\d.]+)/.exec(why) || [])[1]);
   return typeof candidate.weak === 'boolean' ? candidate.weak : why.includes('probe\'s shortlist') && !(i2c > 0);
 }
+// The pins a consent drives, in the closed disclosure every consent card carries (DEC-140).
+const pinsDisclosure = (pins, tx) => (pins.length ? '<details id="fpConsentPins"><summary>' + tx('consent.pins') + '</summary><p>' + tx('consent.drive', {pins: pins.join(', ')}) + '</p></details>' : '<p>' + tx('consent.drive.some') + '</p>');
+// Why the probe could not test, as the cause class that picks a text, or null when the pictures are the verdict: a map that is not ready (`why` "ctrl" is a refused controller name), a
+// controller with no driver, any other error row, or a picture never answered. A picture answered `failed` is a real failure and outranks the rows after it.
+function untestableCause(seen, map, drawn) {
+  if (!map || map.ready !== true) return map && map.why === 'ctrl' ? 'ctrl' : 'map';
+  if (seen.some(line => (line.t === 'driver' && line.using === 'none') || (line.t === 'lamp' && line.white === 'none')) || drawn.some(line => line && line.drawn === 'none')) return 'driver';
+  if (drawn.some(line => line && line.drawn === 'failed')) return null;
+  if (seen.some(line => line.t === 'err')) return 'map';
+  return drawn.some(line => !line || line.drawn !== true) ? 'silent' : null;
+}
 // The consent card: the board, what is known of it, the buttons, then the pins in a closed disclosure. The one primary button is the focused one: the step for a strong candidate, Not this board for a weak one.
 function showConsent($, environment, tx, shown, handlers) {
   const {candidate, card, commands, step} = shown, pins = drivenPins(commands), weak = weakOf(candidate);
@@ -1000,7 +1027,7 @@ function showConsent($, environment, tx, shown, handlers) {
     (parts.length ? '<p>' + parts.join(', ') + '</p>' : '') + (weak ? '<p class="hint warn" id="fpConsentWeak">' + tx('consent.weak') + '</p>' : '') + shown.notes +
     '<p><button class="btn' + (weak ? ' ghost' : '') + '" id="fpTry">' + tx(consentAction(step)) + '</button> <button class="btn' + (weak ? '' : ' ghost') + '" id="fpNotThis">' + tx('consent.no') +
     '</button> <button class="link" id="fpSkip">' + tx('consent.skip') + '</button></p>' +
-    (pins.length ? '<details id="fpConsentPins"><summary>' + tx('consent.pins') + '</summary><p>' + tx('consent.drive', {pins: pins.join(', ')}) + '</p></details>' : '') + '</div>';
+    pinsDisclosure(pins, tx) + '</div>';
   $('fpTry').onclick = handlers.yes;
   $('fpNotThis').onclick = handlers.no;
   $('fpSkip').onclick = handlers.skip;
