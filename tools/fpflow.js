@@ -1353,8 +1353,11 @@ function ownQuestion(step, translate, tx) {
   const offered = step.asking.opts.map(option => option.v);
   return {id: 'lamp.lit', text: translate('ask.lamp.blink', {drives}), options: LAMP_ANSWERS.filter(value => offered.includes(value)).map(value => ({value, label: translate('ask.lamp.blink.' + value)}))};
 }
-// @req WEB-52 - the ask steps the page knows by question_key (the service's text never shows); an option's own id says its range (lt2, 2to3, gt8).
-const ASK_IDS = {'step.ask.diagonal': 'ask.diagonal', 'step.ask.photo': 'ask.photo', 'step.ask.touch': 'ask.touch'};
+// @req WEB-52 - the ask steps the page knows by question_key (the service's text never shows); an option's own id says its range (lt2, 2to3, gt8) or its printed size (3.5).
+// @req WEB-63 - a size, shape, technology or resolution question is a grid of the page's own labels made from the option ids, with "I don't know" always.
+const ASK_IDS = {'step.ask.diagonal': 'ask.diagonal', 'step.ask.shape': 'ask.shape', 'step.ask.tech': 'ask.tech', 'step.ask.resolution': 'ask.resolution', 'step.ask.photo': 'ask.photo', 'step.ask.touch': 'ask.touch'};
+const ASK_CHOICES = {shape: ['rect', 'square', 'round'], tech: ['epaper', 'colour', 'mono']};
+const PRINTED_SIZE = new RegExp('^\\d{1,2}(?:\\.\\d{1,2})?$'), RESOLUTION = new RegExp('^\\d{2,5}x\\d{2,5}$');
 const ASK_ID = new RegExp('^[a-z][a-z0-9._]{0,39}$');
 const DIAGONAL_SIZES = ['lt2', '2to3', '3to4', '4to5', '5to6', '6to8', 'gt8'];
 const ASK_PHOTOS = 4, ASK_PHOTO_BYTES = 10 * 1024 * 1024;   // one upload's limits at the service
@@ -1373,7 +1376,8 @@ function renderAsk(step, {$, environment, tx, escapeHtml, call, session, lines, 
   const skip = (label, primary) => '<button class="' + (primary ? 'btn' : 'link') + '" id="fpAskSkip">' + tx(label) + '</button>';
   const sending = () => { environment.waiting(false); $('fpBox').innerHTML = '<p class="fpwait">' + tx('loop.asking') + '</p>'; };
   if (known === 'ask.touch') askTouch();
-  else if (known === 'ask.diagonal') askDiagonal();
+  else if (known === 'ask.diagonal') askChoice('diagonal', true);
+  else if (known === 'ask.shape' || known === 'ask.tech' || known === 'ask.resolution') askChoice(known.slice(4), false);
   else if (known === 'ask.photo') askPhoto();
   else card('<p><strong>' + tx('step.ask.unknown') + '</strong></p><p>' + skip('step.ask.skip', true) + '</p>');
   // @req WEB-61 - the owner's word on touch: yes tests it, no ends it, "I don't know" leaves the setup unverified.
@@ -1389,22 +1393,33 @@ function renderAsk(step, {$, environment, tx, escapeHtml, call, session, lines, 
     $('fpAskYes').onclick = () => answer('yes');
     $('fpAskNo').onclick = () => answer('no');
   }
-  function askDiagonal() {
-    const given = Array.isArray(step.options) ? step.options.filter(option => typeof option === 'string') : [], options = given.length ? given : DIAGONAL_SIZES;
-    const shown = options.filter(option => sizeRange(option) && environment.strings.en['step.ask.diagonal.size.' + option]);
-    const answer = async size => {
+  // The label of one option, in the page's words and made from the id alone; null for an id the page has no words for.
+  function labelOf(question, option) {
+    if (question === 'diagonal') {
+      if (sizeRange(option)) return environment.strings.en['step.ask.diagonal.size.' + option] ? tx('step.ask.diagonal.size.' + option) : null;
+      return PRINTED_SIZE.test(option) ? tx('step.ask.diagonal.about', {size: String(Number(option)).replace('.', tx('step.ask.decimal'))}) : null;
+    }
+    if (question === 'resolution') return RESOLUTION.test(option) ? option.replace('x', ' \u00d7 ') : null;
+    return ASK_CHOICES[question].includes(option) ? tx('step.ask.' + question + '.' + option) : null;
+  }
+  // One card shape for every question: the question, its hint, a grid of the options, the size field if asked, a message slot, then I don't know; nothing is removed once shown.
+  function askChoice(question, sized) {
+    const given = Array.isArray(step.options) ? step.options.filter(option => typeof option === 'string') : [], options = given.length || question !== 'diagonal' ? given : DIAGONAL_SIZES;
+    const shown = options.filter(option => labelOf(question, option) !== null);
+    const answer = async value => {
       sending();
-      if (session) await call('POST', '/v1/identify/' + encodeURIComponent(session.id) + '/answers', {answers: {diagonal: size}, asked: ['diagonal']}, session.key, true);
+      if (session) await call('POST', '/v1/identify/' + encodeURIComponent(session.id) + '/answers', {answers: {[question]: value}, asked: [question]}, session.key, true);
       done();
     };
-    card('<p><strong>' + tx('step.ask.diagonal') + '</strong></p><p class="hint">' + tx('step.ask.diagonal.hint') + '</p><p>' +
-      shown.map((size, index) => '<button class="btn ghost" id="fpAskSize' + index + '">' + tx('step.ask.diagonal.size.' + size) + '</button>').join(' ') + '</p>' +
-      '<p><label>' + tx('step.ask.diagonal.type') + ' <input id="fpAskInches" type="text" inputmode="decimal" maxlength="5" size="4"></label> <button class="btn" id="fpAskUse">' +
-      tx('step.ask.diagonal.use') + '</button></p><p class="hint" id="fpAskBad" hidden>' + tx('step.ask.diagonal.bad') + '</p><p>' + skip('step.ask.diagonal.unknown') + '</p>');
-    shown.forEach((size, index) => { $('fpAskSize' + index).onclick = () => answer(size); });
+    card('<p><strong>' + tx('step.ask.' + question) + '</strong></p><p class="hint">' + tx('step.ask.' + question + '.hint') + '</p>' +
+      '<p class="fpaskgrid" data-options="' + shown.length + '">' + shown.map((option, index) => '<button class="btn ghost" id="fpAskSize' + index + '">' + escapeHtml(labelOf(question, option)) + '</button>').join(' ') + '</p>' +
+      (sized ? '<p><label>' + tx('step.ask.diagonal.type') + ' <input id="fpAskInches" type="text" inputmode="decimal" maxlength="5" size="4"></label> <button class="btn" id="fpAskUse">' + tx('step.ask.diagonal.use') + '</button></p>' : '') +
+      '<p class="hint fpaskmsg" id="fpAskBad" style="visibility:hidden">' + tx('step.ask.diagonal.bad') + '</p><p>' + skip('step.ask.dontknow') + '</p>');
+    shown.forEach((option, index) => { $('fpAskSize' + index).onclick = () => answer(option); });
+    if (!sized) return;
     $('fpAskUse').onclick = () => {
-      const size = sizeOf(Number(String($('fpAskInches').value).replace(',', '.')), options);
-      if (size) answer(size); else $('fpAskBad').hidden = false;
+      const typed = Number(String($('fpAskInches').value).replace(',', '.')), size = options.some(sizeRange) ? sizeOf(typed, options) : PRINTED_SIZE.test(String(typed)) && typed > 0 ? String(typed) : null;
+      if (size) answer(size); else $('fpAskBad').style.visibility = 'visible';
     };
   }
   async function askPhoto() {

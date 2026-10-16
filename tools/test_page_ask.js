@@ -1,5 +1,6 @@
 // @req WEB-52
 // @req WEB-44
+// @req WEB-63
 // The ask steps the service may put before a probe step: the page announces them, shows its own words for the question key in both languages,
 // answers or skips with the lines the service expects, drives nothing, and prints no service text.
 
@@ -19,9 +20,22 @@ const posts = (page, tail) => page.requests.filter(request => request.method ===
 const askPage = (steps, options = {}) => fpSession(Object.assign({fp: BOARD, identify: true, agree: false, steps: probeSteps(), svc: fpSession.service({candidates: [STRONG, STRONG, STRONG], steps})}, options));
 const stateOf = page => page.$('progress').dataset.state;
 const file = (name, type = 'image/jpeg') => new File(['x'], name, {type});
+// WEB-63: the questions the service chooses over the shortlist, with options that are ids and numbers only.
+const QUESTIONS = {
+  diagonal: {options: ['3.5', '7', 'other', 'dont_know'], en: ['About 3.5 in', 'About 7 in'], de: ['Etwa 3,5 Zoll', 'Etwa 7 Zoll'], text: ['How large is the screen diagonal?', 'Wie groß ist die Bildschirmdiagonale?']},
+  shape: {options: ['rect', 'round', 'dont_know'], en: ['Rectangular', 'Round'], de: ['Rechteckig', 'Rund'], text: ['What shape is the screen?', 'Welche Form hat der Bildschirm?']},
+  tech: {options: ['epaper', 'colour', 'dont_know'], en: ['E-paper', 'Colour LCD or OLED'], de: ['E-Paper', 'Farb-LCD oder OLED'], text: ['What kind of screen is it?', 'Was für ein Bildschirm ist es?']},
+  resolution: {options: ['480x320', '800x480', 'dont_know'], en: ['480 × 320', '800 × 480'], de: ['480 × 320', '800 × 480'], text: ['What is the screen resolution?', 'Wie hoch ist die Bildschirmauflösung?']},
+};
+const askOf = (question, extra = {}) => Object.assign({kind: 'ask', id: 'ask.' + question, question_key: 'step.ask.' + question, options: QUESTIONS[question].options, answer: question, why: LEAK}, extra);
+const labels = page => (page.$('fpBox').innerHTML.match(new RegExp('id="fpAskSize\\d+">([^<]*)<', 'g')) || []).map(tag => tag.replace(new RegExp('^.*">|<$', 'g'), ''));
+// The card's skeleton: its slots in order and the size of the option grid; this is what must not move.
+const skeleton = page => (page.$('fpBox').innerHTML.match(new RegExp('(?:id|class)="(?:fpAsk[A-Za-z]*|fpaskgrid|hint fpaskmsg)"|data-options="\\d+"', 'g')) || []).join(' ');
+const NOT_HIDDEN = page => page.$('fpAskBad') && page.$('fpAskBad').hidden !== true;
 
 module.exports = async function askScenarios(harness) {
   await sizeScenarios(harness);
+  await adaptiveScenarios(harness);
   await photoScenarios(harness);
 };
 
@@ -57,7 +71,7 @@ async function sizeScenarios({check, scenario}) {
     const typed = await askPage([diagonalStep(), SCAN]);
     typed.$('fpAskInches').value = 'abc';
     typed.click('fpAskUse');
-    check(typed.$('fpAskBad').hidden === false && posts(typed, '/answers').length === 0 && inBox(typed, 'fpAsk'), 'not a number: said, nothing posted');
+    check(typed.$('fpAskBad').style.visibility === 'visible' && posts(typed, '/answers').length === 0 && inBox(typed, 'fpAsk'), 'not a number: said, nothing posted');
     typed.$('fpAskInches').value = '2,4';
     typed.click('fpAskUse');
     await typed.clock.advance(100);
@@ -153,5 +167,87 @@ async function photoScenarios({check, scenario}) {
     check(noPhoto.score.asks[0].did === 'skip' && !posts(noPhoto.page, '/evidence').some(request => typeof request.body !== 'string'), 'a board file with no photo skips the photo ask');
     const photographed = await play([photoStep(), SCAN], Object.assign({}, truth, {stated: {photo: true}}));
     check(photographed.score.asks[0].did === 'photo' && posts(photographed.page, '/evidence').some(request => typeof request.body !== 'string'), 'a board file with a photo uploads it');
+  });
+}
+
+// WEB-63 problems a page shows on the four questions in both languages; empty when it is right.
+async function questionProblems(mutate) {
+  const problems = [];
+  for (const [at, language] of [[0, 'en-US'], [1, 'de-DE']]) {
+    for (const [question, entry] of Object.entries(QUESTIONS)) {
+      const page = await askPage([askOf(question), SCAN], {page: {lang: language, mutate}});
+      const text = plain(page), key = language === 'en-US' ? 'en' : 'de';
+      if (!inBox(page, 'fpAsk') || !page.$('fpBox').innerHTML.includes('data-ask="ask.' + question + '"')) problems.push(question + ' ' + language + ': no card');
+      if (!text.includes(entry.text[at])) problems.push(question + ' ' + language + ': question text ' + text.join(' | '));
+      if (labels(page).join('|') !== entry[key].join('|')) problems.push(question + ' ' + language + ': labels ' + labels(page).join('|'));
+      const unknown = language === 'en-US' ? 'I don’t know' : 'Weiß ich nicht';
+      if (!text.join(' ').includes('[' + unknown + ']') || !page.$('fpAskSkip')) problems.push(question + ' ' + language + ': no way out');
+    }
+  }
+  return problems;
+}
+
+async function adaptiveScenarios({check, scenario}) {
+  await scenario('every question the service may choose shows the page’s own labels made from its ids and sizes, and I don’t know, in both languages (WEB-63)', async function everyQuestion() {
+    const problems = await questionProblems();
+    check(problems.length === 0, 'size 3.5 against 7, rectangular against round, e-paper against colour, two resolutions: ' + problems.join('; '));
+    const wrongLabels = await questionProblems([['String(Number(option)).replace', 'String(Math.round(Number(option))).replace']]);
+    check(wrongLabels.length > 0, 'mutation: a size label rounded to the next inch is caught: ' + wrongLabels.length);
+    const noWay = await questionProblems([["skip('step.ask.dontknow')", "''"]]);
+    check(noWay.length > 0, 'mutation: a card without I don’t know is caught: ' + noWay.length);
+  });
+
+  await scenario('a printed size or any other option posts its id, a typed size posts the number, and nothing the page has no words for is shown', async function posts_() {
+    for (const [question, entry] of Object.entries(QUESTIONS)) {
+      const page = await askPage([askOf(question, {options: entry.options.concat(['bogus', LEAK])}), SCAN]);
+      check(labels(page).length === entry.options.length - 1 - (question === 'diagonal' ? 1 : 0), question + ': only options the page has words for: ' + labels(page));
+      page.click('fpAskSize1');
+      await page.clock.advance(16000);
+      const body = posts(page, '/answers').map(request => request.body);
+      check(body.length === 1 && body[0] === JSON.stringify({answers: {[question]: entry.options[1]}, asked: [question]}), question + ': posted as before: ' + body);
+      check(sentLines(page).some(line => line.t === 'asked' && line.id === 'ask.' + question) && page.sim.sent.some(line => line.startsWith('i2cscan ')), question + ': asked line, the loop goes on');
+    }
+    const typed = await askPage([askOf('diagonal'), SCAN]);
+    typed.$('fpAskInches').value = '6,94';
+    typed.click('fpAskUse');
+    await typed.clock.advance(100);
+    check(posts(typed, '/answers')[0].body === '{"answers":{"diagonal":"6.94"},"asked":["diagonal"]}', 'a typed size is posted as the number: ' + posts(typed, '/answers').map(request => request.body));
+  });
+
+  await scenario('I don’t know skips every question without an answer, sits last, and is never asked again (WEB-63)', async function unknownAnswer() {
+    for (const question of Object.keys(QUESTIONS)) {
+      const page = await askPage([askOf(question), SCAN]);
+      check(new RegExp('id="fpAskSkip"[^>]*>[^<]*</button></p></div>$').test(page.$('fpBox').innerHTML), question + ': I don’t know is the last control');
+      page.click('fpAskSkip');
+      await page.clock.advance(16000);
+      check(posts(page, '/answers').length === 0 && sentLines(page).filter(line => line.t === 'asked' && line.id === 'ask.' + question).length === 1 && page.sim.sent.some(line => line.startsWith('i2cscan ')), question + ': nothing posted, one asked line, the loop goes on');
+    }
+  });
+
+  await scenario('the card does not move: the same slots, a reserved message and a grid of its options’ size before and after a bad size (WEB-63)', async function noShift() {
+    const shape = async mutate => {
+      const found = [];
+      for (const question of Object.keys(QUESTIONS)) {
+        const page = await askPage([askOf(question), SCAN], {page: {mutate}}), before = skeleton(page);
+        if (question === 'diagonal') { page.$('fpAskInches').value = 'abc'; page.click('fpAskUse'); }
+        if (skeleton(page) !== before || !NOT_HIDDEN(page) || (question === 'diagonal' ? page.$('fpAskBad').style.visibility !== 'visible' : !page.$('fpBox').innerHTML.includes('id="fpAskBad" style="visibility:hidden"'))) found.push(question);
+        if (!new RegExp('data-options="' + (QUESTIONS[question].options.length - 1 - (question === 'diagonal' ? 1 : 0)) + '"').test(before)) found.push(question + ' grid');
+      }
+      return found;
+    };
+    check((await shape()).length === 0, 'nothing is added, removed or resized: ' + (await shape()));
+    check((await shape([['style="visibility:hidden"', 'hidden']])).length > 0, 'mutation: a message that is removed until needed is caught');
+  });
+
+  await scenario('the ask card shows after the free measurements and before any drive, and a late or missing answer loses no probe line (WEB-63)', async function lateAnswer() {
+    const page = await askPage([askOf('diagonal'), SCAN, SIGNED('nm-epd-420', '2,1')]);
+    check(inBox(page, 'fpAsk') && page.sim.sent.some(line => /^fingerprint /.test(line)) && page.sim.sent.filter(line => /^(lamp|draw|step|touchrst|expander|rail|xpt2046) /.test(line)).length === 0, 'the card follows the measurements and nothing is driven: ' + page.sim.sent.slice(0, 6));
+    const before = asked(page).length;
+    page.sim.say({t: 'i2cscan', sda: 4, scl: 5, outcome: 'ok', confirmed: {}, acked_only: []});
+    await page.clock.advance(20 * 60 * 1000);
+    check(inBox(page, 'fpAsk') && asked(page).length === before && stateOf(page) === 'waiting', 'unanswered for twenty minutes: the card stays, nothing is dropped or sent');
+    page.click('fpAskSize1');
+    await page.clock.advance(16000);
+    check(sentLines(page).some(line => line.t === 'i2cscan' && line.sda === 4) && sentLines(page).some(line => line.t === 'asked' && line.id === 'ask.diagonal'), 'answered late: the line that arrived meanwhile goes with the asked line: ' + JSON.stringify(sentLines(page).map(line => line.t)));
   });
 }
