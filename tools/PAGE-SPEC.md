@@ -120,7 +120,7 @@ Lines end `\n`; JSON lines have `t`. Page sends: `!sync`, `hello`, `fingerprint 
 
 ## 9. Memory and privacy
 
-`localStorage LumiLang:board:<mac>` plus `LumiLang:index` (record `{mac,chip,board_id,preset,presetLine,probed_at,config,no_auto_reset}`); `LumiLang:noreset`; `LumiLang:board-index`; `df.identify` (session id, key, delete token); sessionStorage port signature. Picked means `preset` and no `probed_at`. No expiry on the page (server keeps 90 days). MAC never leaves: dropped from posted lines, replaced in logs. Wi-Fi password never stored or logged. Opt-out box stops screen reports.
+`localStorage LumiLang:board:<mac>` plus `LumiLang:index` (record `{mac,chip,board_id,preset,presetLine,probed_at,config,no_auto_reset}`); `LumiLang:noreset`; `LumiLang:board-index`; `df.identify` (session id, key, delete token); sessionStorage port signature. Picked means `preset` and no `probed_at`. No expiry on the page (server keeps 90 days). MAC never leaves: dropped from posted lines, replaced in logs. Wi-Fi password never stored or logged; it goes to the board only, in the install's NVS image or as the Wi-Fi step's `setup ssid= pass=` line (WEB-57). Opt-out box stops screen reports.
 
 ## 10. Rules
 

@@ -900,7 +900,10 @@ function fakeCrypto() {
 
 function loadPage(opts = {}) {
   const {page = 'index.html'} = opts, {key, marker} = PAGES[page];
-  const files = new Map(), html = opts.html || generatePage(opts.builds, page, files, opts.env);
+  const files = new Map();
+  // `mutate`: [from, to] pairs applied to the generated page, for a test that shows its check can fail.
+  const html = (opts.mutate || []).reduce((text, [from, to]) => { if (!text.includes(from)) throw new Error('mutation target gone: ' + from); return text.replace(from, to); },
+                                          opts.html || generatePage(opts.builds, page, files, opts.env));
   const clock = makeClock();
   const {document, El} = makeDom(clock);
 
@@ -1266,12 +1269,17 @@ fpSession.oneGo = async o => {
 };
 
 // HW-73: the restarted panel asks its glass, and a person keeps the setup ({state: 'reverted', ...} to refuse it).
-async function confirmOnGlass(page, verdict = {state: 'kept', input: 'touch'}) {
+// WEB-57: a kept setup is followed by the Wi-Fi step; `wifi: 'wait'` leaves it standing, else the person skips it.
+async function confirmOnGlass(page, verdict = {state: 'kept', input: 'touch'}, wifi = 'skip') {
   await page.clock.advance(200);
   page.sim.say({t: 'confirm', state: 'asking', input: verdict.input || 'touch', seconds: 30, target_px: 74});
   await page.clock.advance(100);
   page.sim.say(Object.assign({t: 'confirm'}, verdict));
   await page.clock.advance(200);
+  if (wifi === 'skip' && verdict.state === 'kept' && page.$('wifiStepHost').innerHTML.includes('id="wifiSkip"')) {
+    page.click('wifiSkip');
+    await page.clock.advance(200);
+  }
 }
 
 // The loop's happy path: the service's step is the board-settings test of its candidate; install it.

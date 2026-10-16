@@ -42,6 +42,7 @@ module.exports = async function fingerprintScenarios(t) {
 };
 
 module.exports.BOARD = BOARD;
+module.exports.pickedAndStored = (...args) => pickedAndStored(...args);   // hoisted: test_page_wifi.js starts from the same stored board
 const detected = (o = {}) => fpSession(Object.assign({fp: BOARD}, o));
 // What reached the service beyond the health check, which carries nothing.
 const sent = P => P.requests.filter(r => !r.url.endsWith('/v1/health'));
@@ -57,7 +58,7 @@ const screenPosts = page => page.requests.filter(request => request.url === API 
 
 // A picked board flashed and its line stored, up to the restart into the trial; the glass has not spoken yet.
 async function pickedAndStored(options = {}) {
-  const page = loadPage({probe: {mode: 'silent'}, env: {DF_SETUP_API: API}, service: fpSession.service(options.svc || {})});
+  const page = loadPage({probe: {mode: 'silent'}, lang: options.lang, mutate: options.mutate, env: Object.assign({DF_SETUP_API: API}, options.env), service: fpSession.service(options.svc || {})});
   await page.ready;
   await page.clock.advance(60);
   page.$('boardList').querySelectorAll('[data-pick]').find(x => x.dataset.pick === 'esp32-4848s040c').click();
@@ -69,7 +70,7 @@ async function pickedAndStored(options = {}) {
   await page.clock.advance(6000);
   page.sim.say({t: 'setup', stored: true, mac, note: 'stored'});
   await page.clock.advance(50);
-  page.sim.say({t: 'panel', mac, chip: 'ESP32-S3', version: '0.1.0', cfg: 'stored', id: 'x', panel: '480x480'});
+  page.sim.say(Object.assign({t: 'panel', mac, chip: 'ESP32-S3', version: '0.1.0', cfg: 'stored', id: 'x', panel: '480x480'}, options.wifi === undefined ? {} : {wifi: options.wifi}));
   await page.clock.advance(200);
   return page;
 }
@@ -89,7 +90,10 @@ scenario('after the install the page says what the glass asks, counts down, and 
   check(words().includes('25 s left; otherwise') && words().includes('Corners reached: 1 of 4.'), 'counting down, one corner: ' + words());
   page.sim.say({t: 'confirm', state: 'kept', input: 'touch'});
   await page.clock.advance(50);
-  check(words() === 'Kept: the screen confirmed this setup.' && !page.$('fpConfirm').innerHTML.includes('fpAnother') && proofSent(page), 'kept says only that, pinned, and the proof goes as before: ' + words());
+  check(words() === 'Kept: the screen confirmed this setup.' && !page.$('fpConfirm').innerHTML.includes('fpAnother') && !proofSent(page), 'kept says only that, pinned, and the Wi-Fi step comes first: ' + words());
+  page.click('wifiSkip');
+  await page.clock.advance(50);
+  check(proofSent(page), 'the proof follows the step as before');
 });
 
 scenario('reverted on the glass: the page names the corners not reached and starts no proof', async function confirm2() {
@@ -128,7 +132,10 @@ scenario('a panel from before HW-73 never asks: the proof follows after 25 s', a
   await page.clock.advance(24000);
   check(!proofSent(page), 'not before');
   await page.clock.advance(1500);
-  check(proofSent(page), 'then as before');
+  check(!proofSent(page) && page.$('wifiStepHost').innerHTML.includes('id="wifiSkip"'), 'then the Wi-Fi step');
+  page.click('wifiSkip');
+  await page.clock.advance(50);
+  check(proofSent(page), 'and the proof as before');
 });
 
 scenario('the panel’s report is posted on the pick path too, then acknowledged; ticked, nothing is (WEB-30)', async function report1() {

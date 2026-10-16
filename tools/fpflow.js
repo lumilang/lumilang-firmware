@@ -684,7 +684,7 @@ function makeFingerprint(env) {
     if (message) env.setTimeout(() => env.send('screen'), 6000);
     if (!message || message.state === 'kept') {
       $('fpConfirm').innerHTML = message ? '<div class="notice good"><strong>' + tx('confirm.kept') + '</strong></div>' : '';
-      proofStep();
+      if (env.wifiStep) env.wifiStep(proofStep); else proofStep();   // Wi-Fi is its own optional step; the proof follows it
       return;
     }
     const unreached = (Array.isArray(message.unreached) ? message.unreached : []).map(corner => t('corner.' + corner)).join(', ');
@@ -985,6 +985,130 @@ function makeFingerprint(env) {
   }
 
   return {say: t, probeCard: answer => probeCardHtml(answer, env.probeCurrent || [], t, tx), testPlan, testBoard, passed: (board, line) => !!F.passedLine && F.passedLine.board === board && F.passedLine.line === line, init, begin, running, redraw: () => { if (B()) renderChoice(); }, isRunning: () => F.running, identifying, onRecord, onRaw, onLine: line => { G.line(line); loopLine(line); }, onHello, unsupported, picked, setupDone, proofUnsupported, onConfirm, onScreen};
+}
+
+// The one markup of the Wi-Fi card; Install mode hides Save, the Install button being its primary.
+function wifiCardHtml(say, escapeHtml, mode) {
+  return '<div class="wifi" id="wifiCard"><h3>' + escapeHtml(say('wifi.head')) + '</h3>' +
+    '<div id="wifiFields"><p><strong>' + escapeHtml(say('wifi.type')) + '</strong></p>' +
+    '<label for="wifiSsid">' + escapeHtml(say('wifi.ssid')) + '</label><input id="wifiSsid" list="wifiNets" autocomplete="off" spellcheck="false">' +
+    '<datalist id="wifiNets"></datalist>' +
+    '<label for="wifiPass">' + escapeHtml(say('wifi.pass')) + '</label><input id="wifiPass" type="password" autocomplete="off">' +
+    '<p class="hint">' + escapeHtml(say('wifi.private')) + '</p></div>' +
+    '<p><button class="btn" id="wifiSend"' + (mode === 'install' ? ' hidden' : '') + '>' + escapeHtml(say('wifi.send')) + '</button> ' +
+    '<button class="btn ghost" id="wifiSkip">' + escapeHtml(say('wifi.skip')) + '</button> ' +
+    '<button class="link" id="wifiDevice">' + escapeHtml(say('wifi.device')) + '</button> ' +
+    '<button class="link" id="wifiChange">' + escapeHtml(say('wifi.change')) + '</button></p>' +
+    '<p class="hint">' + escapeHtml(say('wifi.offline')) + '</p><p class="hint" id="wifiStatus" role="status"></p></div>';
+}
+
+const WIFI_MESSAGE = {sending: 'wifi.state.sending', stored: 'wifi.state.stored', skipped: 'wifi.state.skipped', device: 'wifi.state.device'};
+// What the card says of the owner's choice and of the board's own Wi-Fi flag.
+function wifiStatusHtml(card, say, escapeHtml) {
+  const lines = [card.phase === 'failed' ? say('wifi.state.failed', {why: card.why}) : WIFI_MESSAGE[card.phase] ? say(WIFI_MESSAGE[card.phase]) : '',
+    card.board ? say('wifi.board.' + card.board) : ''];
+  return lines.filter(Boolean).map(escapeHtml).join('<br>');
+}
+
+// @req WEB-57 - the Wi-Fi card: drawn on the Install card and as the step after the glass kept the configuration, from this one function.
+// The password lives only in its field: sent as one setup line, emptied, never held here, stored or logged (`send` masks it).
+function makeWifiCard(environment) {
+  const {$, esc: escapeHtml, say} = environment;
+  const card = {host: null, mode: 'install', phase: 'idle', board: null, why: '', changing: false, done: null, aps: [], sends: 0};
+  const field = id => ($(id) && $(id).value) || '';
+  function drawStatus() {
+    if (!$('wifiStatus')) return;
+    $('wifiStatus').innerHTML = wifiStatusHtml(card, say, escapeHtml);
+    $('wifiFields').hidden = card.board === 'had' && !card.changing;
+    $('wifiChange').hidden = !(card.board === 'had' && !card.changing);
+    $('wifiNets').innerHTML = card.aps.map(name => '<option value="' + escapeHtml(name) + '">').join('');
+  }
+  function draw(typed) {
+    card.host.dataset.mode = card.mode;
+    card.host.innerHTML = wifiCardHtml(say, escapeHtml, card.mode);
+    $('wifiSsid').value = typed.ssid;
+    $('wifiPass').value = typed.pass;
+    const retype = () => { if (card.phase !== 'idle' && card.phase !== 'sending' && card.phase !== 'stored') { card.phase = 'idle'; drawStatus(); } };
+    $('wifiSsid').oninput = $('wifiPass').oninput = retype;
+    $('wifiSend').onclick = submit;
+    $('wifiSkip').onclick = () => choose('skipped');
+    $('wifiDevice').onclick = () => choose('device');
+    $('wifiChange').onclick = () => { card.changing = true; drawStatus(); };
+    drawStatus();
+  }
+  function choose(phase) {
+    card.phase = phase;
+    $('wifiSsid').value = $('wifiPass').value = '';
+    drawStatus();
+    finish();
+  }
+  function fail(why) {
+    if (card.phase !== 'sending') return;
+    card.phase = 'failed';
+    card.why = why;
+    drawStatus();
+  }
+  function submit() {
+    const ssid = field('wifiSsid').trim(), password = field('wifiPass');
+    if (!ssid) { card.phase = 'failed'; card.why = say('wifi.state.missing'); drawStatus(); return; }
+    card.phase = 'sending';
+    drawStatus();
+    environment.send('setup ssid=' + environment.encode(ssid) + (password ? ' pass=' + environment.encode(password) : ''));
+    $('wifiPass').value = '';
+    const attempt = ++card.sends;
+    environment.setTimeout(() => { if (attempt === card.sends) fail(say('wifi.state.noanswer')); }, 20000);
+  }
+  function finish() {
+    const done = card.done;
+    card.done = null;
+    environment.asks(false);
+    if (done) done();
+  }
+  // The panel's answer to the setup line: stored (it restarts and announces itself next), or refused with its reason.
+  function result(message) {
+    if (card.phase !== 'sending') return false;
+    if (message.stored === true) { card.phase = 'stored'; card.board = 'saved'; drawStatus(); environment.setTimeout(finish, 15000); } else fail(message.err || message.note || '');
+    return true;
+  }
+  // The panel's own `wifi` flag is stored credentials; credentials the page did not send are named as already there.
+  function announced(message) {
+    if (!card.host || typeof message.wifi !== 'boolean') return;
+    card.board = message.wifi ? (card.phase === 'stored' ? 'saved' : 'had') : 'none';
+    if (card.board === 'none' && card.phase === 'stored') card.phase = 'idle';
+    if ($('wifiStatus')) drawStatus();
+    if (card.phase === 'stored') finish();
+  }
+  function heard(message) {
+    if (typeof message.ap !== 'string') return;
+    let name = message.ap;
+    try { name = decodeURIComponent(name); } catch (error) { /* a name the panel printed raw stays as it is */ }
+    if (!card.aps.includes(name)) card.aps.push(name);
+    if ($('wifiNets')) drawStatus();
+  }
+  function show(host, mode) {
+    const typed = card.host ? {ssid: field('wifiSsid'), pass: field('wifiPass')} : {ssid: '', pass: ''};
+    if (card.host && card.host !== host) card.host.innerHTML = '';
+    Object.assign(card, {host, mode, changing: false});
+    draw(typed);
+  }
+  // A new board: nothing chosen yet, nothing known about its Wi-Fi.
+  function reset(host) {
+    if (card.done) environment.asks(false);
+    Object.assign(card, {phase: 'idle', board: null, why: '', aps: [], done: null});
+    show(host, 'install');
+  }
+  // The step: skipped when the Install card already decided, else it asks and waits for the owner.
+  function step(host, done) {
+    show(host, 'step');
+    if (['stored', 'skipped', 'device'].includes(card.phase)) { done(); return; }
+    card.done = done;
+    environment.asks(true);
+    environment.send('wifi scan');
+  }
+  // The Install path reads what is typed (nothing once the owner skipped) and, written, says so and empties the password.
+  const values = () => (card.phase === 'idle' && field('wifiSsid').trim() ? {ssid: field('wifiSsid').trim(), password: field('wifiPass')} : null);
+  function written() { card.phase = 'stored'; $('wifiPass').value = ''; drawStatus(); }
+  return {reset, step, values, written, result, announced, heard, phase: () => card.phase};
 }
 
 // The button names the step it consents to; a lamp map whose backlight slot (last of the bus's signals, as the probe's pl_backlight_slot) is a pin is a test, else a search.
