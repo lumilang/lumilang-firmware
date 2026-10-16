@@ -155,6 +155,7 @@ panel/dependencies.lock
 /panel/test/test_store_url
 /panel/test/test_lumilang_drag
 /panel/test/test_dma_chunk
+/panel/test/test_power_state
 /panel/test/test_row_stretch
 /panel/test/test_row_stretch_no_ppa
 /panel/test/test_pixel_strips
