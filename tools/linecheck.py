@@ -3,7 +3,7 @@
 
 A reader without an emitter waits for a line no board sends: `touch_bus` was read at four API sites for days and never
 printed. This lists every type read as `.t === "x"` (and its Python and SQL forms) in the page (tools/fpflow.js), the
-board-fingerprint package (lumilang-tools) and lumilang-fleet-api's boards and setups, and every `"t":"x"` a firmware source
+board-fingerprint package (lumilang-tools), the tid tally (tools/tidtally.py) and lumilang-fleet-api's boards and setups, and every `"t":"x"` a firmware source
 prints (probe/, panel/main/, components/) or the page makes itself (`{t: 'sent'}` in tools/fpflow.js).
 
     linecheck.py check      fail on a type read and printed by nothing
@@ -22,7 +22,7 @@ EMITTER_DIRECTORIES = ("probe/main", "probe/components", "panel/main", "componen
 PRINTED = re.compile(r'\\"t\\":\\"(\w+)\\"')
 PAGE_MADE = re.compile(r"\{\s*t:\s*['\"](\w+)['\"]")
 READS = (re.compile(r"(?<!typeof )(?:\b\w+\.)t\s*===?\s*['\"](\w+)['\"]"),
-         re.compile(r"(?:\.get\(\"t\"\)|\[\"t\"\]|(?<![\w.])t)\s*==\s*\"(\w+)\""),
+         re.compile(r"(?:\.get\(\"t\"\)|\[\"t\"\]|(?<![\w.])t)\s*[!=]=\s*\"(\w+)\""),
          re.compile(r"->>'t'\s*=\s*'(\w+)'"))
 
 
@@ -32,7 +32,7 @@ def readers(root):
     for need in (package, api):
         if not need.is_dir():
             raise SystemExit(f"linecheck: {need.relative_to(root)} is not checked out, so its readers cannot be read")
-    files = [root / "tools" / "fpflow.js", *sorted(package.glob("*.js")), *sorted((package / "python").glob("board_*.py")),
+    files = [root / "tools" / "fpflow.js", root / "tools" / "tidtally.py", *sorted(package.glob("*.js")), *sorted((package / "python").glob("board_*.py")),
              *sorted((api / "boards").rglob("*.ts")), *sorted((api / "setups").rglob("*.ts"))]
     found = {}
     for path in files:
@@ -67,6 +67,7 @@ def selftest():
     with tempfile.TemporaryDirectory() as directory:
         root = Path(directory)
         for relative, text in {
+            "tools/tidtally.py": 'if body.get("t") != "tid":\n    pass\n',
             "tools/fpflow.js": "if (line.t === 'hello') go(); loop.lines.push({t: 'sent'});\n" + "".join(f"if (l.t === 'r{index}') x();\n" for index in range(5)),
             "lumilang-tools/packages/board-fingerprint/rank.js": 'if (l.t === "touch_bus") inv.touch_bus = l;\nif (typeof o.t === "string") ok();\n',
             "lumilang-fleet-api/src/boards/routes.ts": "select body from setups.trace where body->>'t' = 'i2cscan'\n",
@@ -76,8 +77,10 @@ def selftest():
             (root / relative).write_text(text)
         (root / "lumilang-fleet-api/src/setups").mkdir(parents=True)
         found = problems(root)
-        assert found == ["touch_bus is read at lumilang-tools/packages/board-fingerprint/rank.js:1 and printed by nothing"], found
-        (root / "probe/main/console.c").write_text((root / "probe/main/console.c").read_text() + 'probe_emitf("{\\"t\\":\\"touch_bus\\"}");\n')
+        assert found == ["tid is read at tools/tidtally.py:1 and printed by nothing",
+                         "touch_bus is read at lumilang-tools/packages/board-fingerprint/rank.js:1 and printed by nothing"], found
+        (root / "probe/main/console.c").write_text((root / "probe/main/console.c").read_text()
+                                                   + "".join(f'probe_emitf("{{\\"t\\":\\"{name}\\"}}");\n' for name in ("touch_bus", "tid")))
         assert problems(root) == [], problems(root)
         (root / "probe/main/console.c").write_text("")
         assert problems(root)[0].endswith("the scan did not run"), problems(root)

@@ -1,0 +1,13 @@
+# name	sed edit on probe/main/listen.c
+a bounce counts as a press	s/now - since\[pin\] >= LISTEN_DEBOUNCE_MS/now - since[pin] >= 0/
+a pin that never rests is listened to	s/request->pins \&= ~(1ULL << pin);//
+BOOT is dropped from the pins that moved	s/result->changed |= 1ULL << pin;/if (pin) result->changed |= 1ULL << pin;/
+BOOT is not flagged as a strap	s/pin == STRAP_PIN ? ",\\"strap\\":true" : ""/""/
+two slow edges make an encoder (first gap)	s/ \&\& at_ms - second->at_ms <= LISTEN_ENCODER_GAP_MS//
+two slow edges make an encoder (second gap)	s/ \&\& second->at_ms - first->at_ms <= LISTEN_ENCODER_GAP_MS//
+one button pressed twice is an encoder	s/second->pin != pin/1/
+an encoder is never labelled	s/listen_pair_add(result, pin, second->pin);//
+a reserved pin named is listened to	s/LISTENING(\&request, pin) \&\& probe_pin_is_dangerous(pin)/0/
+auto lists the reserved pins	s/if (!probe_pin_is_dangerous(pin) \&\& !probe_pin_struck(pin))/if (!probe_pin_struck(pin))/
+the pins are not let go	s/probe_release_one(pin);//
+the rest level is not kept	s/rest\[pin\] = level;$/rest[pin] = 1;/

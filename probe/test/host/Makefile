@@ -20,7 +20,7 @@ TARGET_FLAGS_esp32   := -DCONFIG_IDF_TARGET_ESP32=1
 
 FW_SRC  := $(MAIN)/flow.c $(MAIN)/logic.c $(MAIN)/fingerprint.c $(MAIN)/pinrace.c \
            $(MAIN)/handoff.c $(MAIN)/display.c $(MAIN)/pins.c $(MAIN)/console.c \
-           $(MAIN)/probe_main.c $(MAIN)/rail.c $(MAIN)/i2cscan.c $(MAIN)/expander.c $(MAIN)/lamp.c $(MAIN)/xpt2046.c $(MAIN)/touch.c $(BFP)/bfp_core.c $(BFP)/bfp_adc.c $(BFP)/bfp_pin.c \
+           $(MAIN)/probe_main.c $(MAIN)/rail.c $(MAIN)/i2cscan.c $(MAIN)/expander.c $(MAIN)/lamp.c $(MAIN)/xpt2046.c $(MAIN)/touch.c $(MAIN)/listen.c $(BFP)/bfp_core.c $(BFP)/bfp_adc.c $(BFP)/bfp_pin.c \
            $(addprefix $(BOARD_IO)/,board_io_select.c board_io_st7701.c board_io_bus.c board_io_panel.c board_io_touch.c \
              board_io_orient.c)
 SIM_SRC := ../race_model.c sim_rtos.c simhw.c world.c i2cbus.c simop.c truths.c backtest.c bfp_stub.c
@@ -40,7 +40,7 @@ SIM_FLAGS := $(COMMON) -Wall -Wextra -Wno-unused-const-variable -Wno-unused-func
 FW_OBJ  := $(patsubst %.c,$(BUILD)/fw/%.o,$(notdir $(FW_SRC)))
 SIM_OBJ := $(patsubst %.c,$(BUILD)/sim/%.o,$(SIM_SRC)) $(BUILD)/sim/lcd_trace.o
 
-.PHONY: all backtest draw-mutants golden golden-write clean
+.PHONY: all backtest draw-mutants listen-mutants golden golden-write clean
 
 all: $(BUILD)/backtest
 
@@ -60,8 +60,9 @@ $(BUILD)/fw $(BUILD)/sim:
 $(BUILD)/backtest: $(FW_OBJ) $(SIM_OBJ)
 	$(CC) -o $@ $^ -lm
 
-backtest: $(BUILD)/backtest draw-mutants
+backtest: $(BUILD)/backtest draw-mutants listen-mutants
 	sh draw_cases.sh $(BUILD)/backtest
+	sh listen_cases.sh $(BUILD)/backtest
 	python3 ../ask_size.py
 	$(BUILD)/backtest console t_display_s3_rail_hypothesis '"t":"rail","gpio":15,"level":1,"source":"asked","drove":true,"changed":[16,17,18]|"t":"i2c","sda":18,"scl":17,"addr":"0x15"' "rail 15" "rail hold 15" "i2c 18 17" "rail release"
 	$(BUILD)/backtest console t_display_s3_rail_hypothesis '"t":"rail","gpio":12,"level":1,"source":"asked","drove":true,"changed":[]' "rail 12"
@@ -134,7 +135,11 @@ backtest: $(BUILD)/backtest draw-mutants
 
 # HW-111: the draw cases fail on each planted slip in lamp.c (draw_mutants.tsv).
 draw-mutants: $(BUILD)/backtest
-	CC="$(CC)" FLAGS="$(FW_FLAGS)" OBJECTS="$(filter-out $(BUILD)/fw/lamp.o,$(FW_OBJ)) $(SIM_OBJ)" MAIN=$(MAIN) BUILD=$(BUILD) sh draw_mutants.sh
+	CC="$(CC)" FLAGS="$(FW_FLAGS)" OBJECTS="$(filter-out $(BUILD)/fw/lamp.o,$(FW_OBJ)) $(SIM_OBJ)" MAIN=$(MAIN) BUILD=$(BUILD) SOURCE=lamp.c TSV=draw_mutants.tsv CASES=draw_cases.sh LABEL=draw sh mutants.sh
+
+# HW-117: the listen cases fail on each planted slip in listen.c (listen_mutants.tsv).
+listen-mutants: $(BUILD)/backtest
+	CC="$(CC)" FLAGS="$(FW_FLAGS)" OBJECTS="$(filter-out $(BUILD)/fw/listen.o,$(FW_OBJ)) $(SIM_OBJ)" MAIN=$(MAIN) BUILD=$(BUILD) SOURCE=listen.c TSV=listen_mutants.tsv CASES=listen_cases.sh LABEL=listen sh mutants.sh
 
 # A probe change that moves a record fails here until lumilang-tools holds the new file and LumiLang pins it.
 golden:

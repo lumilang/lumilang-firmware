@@ -5,7 +5,7 @@
     tidtally.py replay --owned owned.md EXPORT...     the ranker over the exports and the host truths, `tid` lines kept and removed
 
 An export is a session's `.jsonl` (one `{"kind", "body"}` row per line). A `tid` line is
-`{"t":"tid","tech":S|R|W|P|G|aux|usb|display_id,"fired":bool,"found":str|null,"ms":N}` with `verdict`, `at` ("38/39:38", "cs33")
+`{"t":"tid","tech":S|R|W|P|G|B|aux|usb|display_id,"fired":bool,"found":str|null,"ms":N}` with `verdict`, `at` ("38/39:38", "cs33")
 and `raw` ([{"addr":"0x38","bytes":"01 02"}], the answers no part claims) optional. `found` at a stated address must be a part
 the signature table (i2c_parts.json) holds at that address. `replay` calls lumilang-tools' board_rank.py and the host
 simulation's `backtest golden`; it ranks nothing itself. Exit 1: a malformed or inconsistent line, an unreadable input,
@@ -23,11 +23,11 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[1]
 PACKAGE = ROOT / "lumilang-tools" / "packages" / "board-fingerprint"
 BACKTEST_DIRECTORY = ROOT / "probe" / "test" / "host"
-TECHNIQUES = ("S", "R", "W", "P", "G", "aux", "usb", "display_id")
+TECHNIQUES = ("S", "R", "W", "P", "G", "B", "aux", "usb", "display_id")
 VERDICTS = ("match", "contradiction", "no_answer")
 TRUTHS = {"lumip_t_display_s3": "esp32s3", "lumip_gt911_s3": "esp32s3", "lumip_expander_s3": "esp32s3", "lumip_esp32_classic": "esp32"}
 REMOVE_SESSIONS = 10
-SLOW_MILLISECONDS = {"P": 15000}
+SLOW_MILLISECONDS = {"P": 15000, "B": 60000}
 SLOW_DEFAULT = 500
 BUS_ADDRESS = re.compile(r"^\d+/\d+:([0-9a-f]+)$")
 

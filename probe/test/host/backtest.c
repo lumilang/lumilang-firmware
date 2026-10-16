@@ -145,6 +145,16 @@ static void writes_text(char *out, size_t size)
     }
 }
 
+/* @req HW-117. Pins still holding a pull when the commands end. */
+static int pulls_left(void)
+{
+    int count = 0;
+    for (int gpio = 0; gpio < 49; gpio++) {
+        count += g_gpio.pull[gpio] != GP_NONE;
+    }
+    return count;
+}
+
 /* One console command; a board reset under it ends it there and runs what the probe runs at boot. @req HW-84 */
 static void dispatch_until_reset(const char *command)
 {
@@ -263,8 +273,8 @@ int main(int argc, char **argv)
     writes_text(written, sizeof written);
     pin_edges_text(edges, sizeof edges);
     pins_left_driven_text(driven, sizeof driven);
-    if (asprintf(&seen, "%s\nhal_drives=%u\ni2c_writes=%s\nwrites_before_consent=%d\npin_edges=%s\npins_left_driven=%s\n", op_transcript(), g_hal_drives,
-                 written, s_writes_before_consent, edges, driven) < 0) {
+    if (asprintf(&seen, "%s\nhal_drives=%u\ni2c_writes=%s\nwrites_before_consent=%d\npulls_left=%d\npin_edges=%s\npins_left_driven=%s\n", op_transcript(), g_hal_drives,
+                 written, s_writes_before_consent, pulls_left(), edges, driven) < 0) {
         return 2;
     }
     bool ok = needles_in(seen, argv[2], argv[3]);

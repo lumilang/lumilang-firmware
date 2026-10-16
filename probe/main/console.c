@@ -562,6 +562,7 @@ static const char *HELP[] = {
     "draw bars|stripes|corner|corners [hold=ms]   one picture through the staged map, one question about it",
     "xpt2046 [cs=G,...] [int=G,...] [sck=G mosi=G miso=G] [taps=1]   read an XPT2046 at rest, pressed and released; taps fit the glass",
     "touch spi cs=G[,G] [int=G,...] | touch i2c sda=G scl=G [ctrl=NAME]   the staged map up, four marks tapped in turn: one {t:touch} record, the marks hit with coordinates",
+    "listen pins=auto|G,G,... [ms=500-60000]   passively watch free pins under the weak pull-up while the person presses every button or turns the knob once; one line per change, then which pins moved",
     "hello   which firmware and build this is: {\"t\":\"hello\",\"fwk\":\"probe\",...}",
     "rail [gpio [high|low]]   drive each candidate (or one pin) weakly and report which other pins idle differently; rail hold <gpio> [high|low] | rail release",
     "gpio <n> <0|1>    drive a pin, refusing if something else already is",
@@ -711,6 +712,7 @@ static void console_lamp(char *words) { probe_lamp_command(words); }   /* @req H
 static void console_draw(char *words) { probe_draw_command(words); }   /* @req HW-92 */
 static void console_xpt2046(char *words) { probe_xpt2046_command(words); }   /* @req HW-87 */
 static void console_touch(char *words) { probe_touch_command(words); }   /* @req HW-107 */
+static void console_listen(char *words) { probe_listen_command(words); }   /* @req HW-117 */
 
 /* @req HW-52. Which firmware and build answers, for the page's gate (WEB-28). */
 static void console_hello(char *words)
@@ -741,7 +743,7 @@ static const struct {
 } PLAIN[] = {
     {"identify", c_identify}, {"board", c_board}, {"efuse", c_efuse}, {"fingerprint", c_fingerprint}, {"rail", c_rail},
     {"i2cscan", c_i2cscan}, {"step", c_step}, {"expander", c_expander}, {"touchrst", c_touchrst},
-    {"lamp", console_lamp}, {"draw", console_draw}, {"hello", console_hello}, {"xpt2046", console_xpt2046}, {"touch", console_touch}, {"boot", console_boot},
+    {"lamp", console_lamp}, {"draw", console_draw}, {"hello", console_hello}, {"xpt2046", console_xpt2046}, {"touch", console_touch}, {"boot", console_boot}, {"listen", console_listen},
 };
 
 static bool plain_command(const char *cmd, char *arg)

@@ -104,6 +104,7 @@ int probe_rail_held(int *level);   /* level: NULL, or where its level goes */
 void probe_rail_command(char *words);
 /* step pins=G:L,... [hold=MS] [pairs=SDA/SCL,...] [control=G] - rail.c. @req HW-79 */
 void probe_step_command(char *words);
+void probe_listen_command(char *words);
 /* touchrst rst=G pair=SDA/SCL [int=G] [level=0|1] - rail.c. @req HW-85 */
 void probe_touch_reset_command(char *words);
 /* lamp map KEY=VALUE ... | lamp [pins=G:L,...] [white=0|1] [hold=MS] [blink=MS] - lamp.c. @req HW-86 */

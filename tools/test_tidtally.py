@@ -69,6 +69,11 @@ with tempfile.TemporaryDirectory() as folder:
     slow_owner = export(folder, "30000000", [tid_line("P", milliseconds=14000, found=None, at=None)])
     check("keep" in tally([slow_owner])[1], "P is held to 15 s of owner time")
 
+    listen = export(folder, "40000000", [tid_line("B", True, "14,15", None, 9000), tid_line("B", False, None, None, 10000)])
+    row = next(text for text in tally([listen])[1].splitlines() if text.startswith("B "))
+    check(tally([listen])[0] == 0 and row.split()[1:5] == ["1", "1", "1", "9000"] and "keep" in row, f"B: a listen's pins are a string, its person-time is not slow ({row.strip()})")
+    check(tally([export(folder, "50000000", [tid_line("B", True, ["14"], None, 9000)])])[0] == 1, "B with a list for found breaks the schema")
+
     owned = Path(folder) / "owned.md"
     owned.write_text("| Board file | Product | Session | Export | M | R | S | Truth label (DEV) |\n|---|---|---|---|---|---|---|---|\n"
                      "| dlc35010r | Elecrow | a552a3fe-db16-4afc-b66f-7269f478ce45 (2026) | x | m | r | s | labelled 2026-10-16 14:05: dlc35010r, owner_statement |\n"

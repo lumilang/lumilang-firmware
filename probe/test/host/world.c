@@ -78,6 +78,8 @@ static pin_role_t interrupt_role(void)
     return T.touch_reset >= 0 ? PR_FREE : PR_OUTPUT;
 }
 
+static void buttons_from_environment(void);
+
 void world_reset(const truth_t *t)
 {
     T = *t;
@@ -87,6 +89,7 @@ void world_reset(const truth_t *t)
     memset(&g_safety, 0, sizeof(g_safety));
     s_touching = false;
     s_tap_left = 0;
+    buttons_from_environment();
     s_ctrl_init = T.init_retained;
     simhw_reset();
     /* Specific roles first; a pin claimed twice keeps the first. */
@@ -239,6 +242,43 @@ static int input_level(int g)
     }
 }
 
+/* @req HW-117. SIM_PRESS=G@MS+HOLD[~BOUNCE],...: a finger takes GPIO G to ground from virtual MS for HOLD ms, chattering every ms for BOUNCE ms
+ * first. SIM_RESET_AT=MS: the board resets once, at that virtual time (RESET pressed). */
+#define PRESS_MAX 8
+static struct { int gpio; unsigned start, hold, bounce; } s_press[PRESS_MAX];
+static int s_press_count;
+static uint64_t s_reset_at_us;
+
+static void buttons_from_environment(void)
+{
+    const char *script = getenv("SIM_PRESS");
+    const char *reset = getenv("SIM_RESET_AT");
+    s_press_count = 0;
+    s_reset_at_us = reset ? (uint64_t) atoi(reset) * 1000u : 0;
+    while (script && *script && s_press_count < PRESS_MAX) {
+        unsigned bounce = 0;
+        if (sscanf(script, "%d@%u+%u~%u", &s_press[s_press_count].gpio, &s_press[s_press_count].start, &s_press[s_press_count].hold,
+                   &bounce) < 3) {
+            break;
+        }
+        s_press[s_press_count++].bounce = bounce;
+        script = strchr(script, ',');
+        script = script ? script + 1 : NULL;
+    }
+}
+
+static bool button_down(int gpio)
+{
+    unsigned now = (unsigned) (sim_now_us() / 1000u);
+    for (int press = 0; press < s_press_count; press++) {
+        unsigned into = now - s_press[press].start;
+        if (s_press[press].gpio == gpio && now >= s_press[press].start && into < s_press[press].hold) {
+            return into >= s_press[press].bounce || into % 2 == 0;
+        }
+    }
+    return false;
+}
+
 int world_pad_level(int g)
 {
     if (g < 0 || g > 48) {
@@ -247,6 +287,9 @@ int world_pad_level(int g)
     int bus = i2cbus_level(g);
     if (bus >= 0) {
         return bus;
+    }
+    if (g_gpio.mode[g] == GM_INPUT && button_down(g)) {
+        return 0;
     }
     if (g_gpio.mode[g] == GM_OUTPUT) {
         int want = g_gpio.out[g];
@@ -695,6 +738,10 @@ static int frame_middle(void)
 
 void sim_world_tick(void)
 {
+    if (s_reset_at_us && sim_now_us() >= s_reset_at_us && !sim_in_fiber()) {
+        s_reset_at_us = 0;
+        simulated_board_reset();
+    }
     if (!s_look.open) {
         return;
     }
