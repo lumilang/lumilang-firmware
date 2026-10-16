@@ -1,9 +1,9 @@
 #!/usr/bin/env python3
 """Chain-loading end to end in QEMU (esp32c3, the 4 MB chain table), from a
-first flash with the probe in the loader slot: CHAIN is refused while it is
-there, LOADER replaces it with otadata untouched, a power cut mid-LOADER leaves
-the slot without an image and the app booting, and otaflash then installs the
-loader and orders a chain update in one run. The loader then fetches the next
+first flash with the probe in the loader slot: CHAIN and an MQTT push are
+refused while it is there, LOADER replaces it with otadata untouched, a power
+cut mid-LOADER leaves the slot without an image and the app booting, and
+otaflash then installs the loader and orders a chain update in one run. The loader then fetches the next
 app from a url, through a download cut short, through a power cut mid-write,
 and (a dev image) from retained broker chunks.
 
@@ -182,6 +182,18 @@ def probe_slot(apps, flash, loader):
     check("holds board-probe, not the loader" in text, "CHAIN refused, naming the probe")
 
 
+def push_refused(apps, flash, loader):
+    print("2b. an MQTT push is refused on the chain table, and no slot changes", flush=True)
+    before = slot(flash, "app"), slot(flash, "loader")
+    off = espsim.log_size()
+    push = otaflash_start(off, "--image", str(apps["v1"][0]))
+    text = espsim.wait_for(r"this board chain-loads", off, 120) or ""
+    push.kill()
+    push.communicate()
+    check("its other slot is the loader" in text, "the board refused the begin, naming the loader")
+    check((slot(flash, "app"), slot(flash, "loader")) == before, "the app and loader slots are byte for byte what they were")
+
+
 def loader_install(apps, flash, loader):
     print("3. LOADER replaces the probe in the loader slot, otadata untouched", flush=True)
     espsim.wait_for(r'@@MQTT \{"up":true', 0, 120)       # the link is up, so LOADER finds a network
@@ -304,7 +316,7 @@ def main():
     text, ok = booted(off, apps["v1"][1])
     check(ok and "chain loader" not in text, f"booted {apps['v1'][1]} without the loader")
 
-    for step in (probe_slot, loader_install, loader_power_cut, by_url, cut_download, power_cut, by_topic, rollback):
+    for step in (probe_slot, push_refused, loader_install, loader_power_cut, by_url, cut_download, power_cut, by_topic, rollback):
         step(apps, flash, loader)
 
     srv.shutdown()

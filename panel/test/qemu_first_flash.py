@@ -1,13 +1,15 @@
 #!/usr/bin/env python3
 """The first flash in QEMU (WEB-39): the image tools/firstflash.py composes boots the probe, `boot panel` boots the
-panel, and a reset before the panel confirms itself boots the probe again. esp32c3 on the 4 MB chain table; esp32s3
-on the 8 MB A/B table, its 16 MB bootloader told 8 MB. A lab has the toolchains and QEMU; nothing is fetched.
+panel, and a reset before the panel confirms itself boots the probe again. esp32c3 and esp32 on the 4 MB chain table;
+esp32s3 on the 8 MB A/B table, its 16 MB bootloader told 8 MB. A lab has the toolchains and QEMU; nothing is fetched.
 
-    python3 panel/test/qemu_first_flash.py [esp32c3] [esp32s3] [--work DIR] [--no-build]
+    python3 panel/test/qemu_first_flash.py [esp32c3] [esp32s3] [esp32] [--work DIR] [--no-build]
 
-The probe is the PROBE_QEMU image (probe/test/qemu_fp.py --build-only), the panel a PANEL_SIM `launcher` set.
-QEMU's esp32c3 keeps code it translated across a software reset, so it runs with -no-reboot and `boot panel`'s
-restart is followed by a cold start on the same flash file; the esp32s3 restarts warm. Exit 0 when every check passed.
+The probe is the PROBE_QEMU image (probe/test/qemu_fp.py --build-only), the panel a PANEL_SIM `launcher` set. The classic
+ESP32 has no simulated display: its panel is the shipped `esp32-4mb` image, which QEMU boots to the "needcfg" line (no
+stored configuration, no pin driven). QEMU's esp32c3 keeps code it translated across a software reset, so it runs with
+-no-reboot and `boot panel`'s restart is followed by a cold start on the same flash file; the others restart warm.
+Exit 0 when every check passed.
 
 @req WEB-39
 """
@@ -32,8 +34,12 @@ CHIPS = {
     "esp32s3": (8, ROOT / "panel" / "sets" / "esp32s3" / "firstflash" / "build",
                 [sys.executable, "plugin/plugc.py", "--target", "esp32s3", "build", "launcher", "--name", "firstflash"],
                 {"PANEL_SIM": "1", "PANEL_PSRAM": "quad"}, 0x20000, 0x320000),
+    "esp32": (4, ROOT / "panel" / "sets" / "esp32-4mb" / "ship" / "build",
+              [sys.executable, "plugin/plugc.py", "--target", "esp32-4mb", "build", "launcher", "lumilang-remote", "mqtt-link", "--name", "ship"],
+              {}, 0x10000, 0x2C0000),
 }
-PROBE_UP, PANEL_UP, CONFIRMED = r'"t":"state"', r"@@READY", "cancelling the rollback"
+PROBE_UP, CONFIRMED = r'"t":"state"', "cancelling the rollback"
+PANEL_UP = {"esp32": r'"t":"needcfg"'}                 # every other chip prints @@READY
 fails = []
 
 
@@ -44,15 +50,18 @@ def check(ok, what):
 
 
 class Board(Panel):
-    """One QEMU run of either chip on the flash file; `log` keeps every console line."""
+    """One QEMU run of one chip on the flash file; `log` keeps every console line."""
 
     def __init__(self, chip, flash):
+        screen = ["-display", "sdl", "-serial", "stdio"]
         if chip == "esp32c3":
             command = [espsim.qemu_bin(), "-M", "esp32c3", "-no-reboot",
-                       "-global", "driver=timer.esp32c3.timg,property=wdt_disable,value=true"]
+                       "-global", "driver=timer.esp32c3.timg,property=wdt_disable,value=true"] + screen
+        elif chip == "esp32":
+            command = [qemu_bin(), "-M", "esp32", "-m", "4M", "-nographic"]
         else:
-            command = [qemu_bin(), "-M", "esp32s3", "-m", "8M", "-icount", "shift=3,sleep=off"]
-        self.process = subprocess.Popen(command + ["-display", "sdl", "-serial", "stdio", "-drive", f"file={flash},if=mtd,format=raw"],
+            command = [qemu_bin(), "-M", "esp32s3", "-m", "8M", "-icount", "shift=3,sleep=off"] + screen
+        self.process = subprocess.Popen(command + ["-drive", f"file={flash},if=mtd,format=raw"],
                                         stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
                                         env=dict(os.environ, SDL_VIDEODRIVER="dummy"), text=True, errors="replace", bufsize=1)
         self.lines, self.log = queue.Queue(), []
@@ -95,7 +104,7 @@ def prove(chip, work):
         if chip == "esp32c3":                       # -no-reboot: the restart ends QEMU, and the run goes on cold
             board.process.wait(timeout=60)
             board = restart()
-        ready = board.wait(PANEL_UP, 300)
+        ready = board.wait(PANEL_UP.get(chip, r"@@READY"), 300)
         check(ready is not None and board.seen(loaded.format(ota_0)), f"the panel boots, from ota_0 at {ota_0:#x}")
         check(not board.seen(CONFIRMED), "and is still on probation")
         board = restart()                           # a reset on probation, before panel_ota_confirm()
@@ -108,7 +117,7 @@ def prove(chip, work):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    parser.add_argument("chips", nargs="*", help="esp32c3, esp32s3 (default: both)")
+    parser.add_argument("chips", nargs="*", help="esp32c3, esp32s3, esp32 (default: all)")
     parser.add_argument("--work", default="/tmp/qemu_first_flash")
     parser.add_argument("--no-build", action="store_true", help="reuse the probe and panel builds already there")
     args = parser.parse_args()

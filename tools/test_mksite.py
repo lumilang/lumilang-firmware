@@ -991,23 +991,28 @@ def first_flash_of(hidden, size):
     return next((build for build in builds if build["chipFamily"] == "ESP32-S3" and build["flash"] == size), None)
 
 
+def chain_first_flash(root, panel, bootloader_offset, probe):
+    """Publish a 4 MB panel on the chain table (its bootloader at the chip's offset) and the chip's probe; (the hidden dir, its first-flash builds)."""
+    chain = parts_dir(root, name=panel, files={bootloader_offset: "bootloader/bootloader.bin",
+                      "0x8000": "partition_table/partition-table.bin", "0x3b0000": "ota_data_initial.bin",
+                      "0x10000": "panel.bin"})
+    boot = bytearray(bootloader_image())
+    boot[3] = 0x2F                                       # 4 MB header
+    (chain / "bootloader" / "bootloader.bin").write_bytes(boot)
+    (chain / "partition_table" / "partition-table.bin").write_bytes(table_image(CHAIN_TABLE))
+    (root / "firmware" / probe).write_bytes(app_image(project="probe"))
+    result = run_mksite(root)
+    check("mksite.py ran", result.returncode == 0, result.stderr.strip()[-300:])
+    hidden = root / "cvsfl"
+    return hidden, json.loads((hidden / "first-manifest.json").read_text())["builds"] if result.returncode == 0 else []
+
+
 def test_the_first_flash_follows_the_flash_size():
     """WEB-39: one build per flash size a panel serves, the probe in ota_1 and otadata selecting it; nvs is kept."""
     with tempfile.TemporaryDirectory() as scratch:
         root = Path(scratch)
         site(root)
-        chain = parts_dir(root, name="panel-esp32s3-4mb", files={"0x0": "bootloader/bootloader.bin",
-                          "0x8000": "partition_table/partition-table.bin", "0x3b0000": "ota_data_initial.bin",
-                          "0x10000": "panel.bin"})
-        boot = bytearray(bootloader_image())
-        boot[3] = 0x2F                                   # 4 MB header
-        (chain / "bootloader" / "bootloader.bin").write_bytes(boot)
-        (chain / "partition_table" / "partition-table.bin").write_bytes(table_image(CHAIN_TABLE))
-        (root / "firmware" / "probe-esp32s3.bin").write_bytes(app_image(project="probe"))
-        result = run_mksite(root)
-        check("mksite.py ran", result.returncode == 0, result.stderr.strip()[-300:])
-        hidden = root / "cvsfl"
-        builds = json.loads((hidden / "first-manifest.json").read_text())["builds"] if result.returncode == 0 else []
+        hidden, builds = chain_first_flash(root, "panel-esp32s3-4mb", "0x0", "probe-esp32s3.bin")
         check("ESP32-S3 has a first flash for 4, 8 and 16 MB; the ESP32-C3 has no panel, so none",
               sorted((build["chipFamily"], build["flash"]) for build in builds) == [("ESP32-S3", 4), ("ESP32-S3", 8), ("ESP32-S3", 16)],
               [(build["chipFamily"], build["flash"]) for build in builds])
@@ -1032,6 +1037,24 @@ def test_the_first_flash_follows_the_flash_size():
                 part["path"].endswith("ota_data_initial.bin") for part in build["parts"]))
 
 
+def test_the_classic_esp32_4mb_class_has_a_first_flash():
+    """HW-101: the class's chain-table panel and the ESP32 probe make one 4 MB build, the probe in the loader slot, nvs kept."""
+    with tempfile.TemporaryDirectory() as scratch:
+        root = Path(scratch)
+        site(root)
+        hidden, builds = chain_first_flash(root, "panel-esp32-4mb", "0x1000", "probe-esp32.bin")
+        check("the ESP32 has one first flash, for 4 MB", [(build["chipFamily"], build["flash"]) for build in builds] == [("ESP32", 4)], builds)
+        if len(builds) != 1:
+            return
+        flash = apply_parts(board_in_the_field(), hidden, builds[0])
+        probe = (hidden / "firmware" / "probe-esp32.bin").read_bytes()
+        check("the probe is in the loader slot at 0x2c0000", bytes(flash[0x2C0000:0x2C0020]) == probe[:32])
+        entry = bytes(flash[0x3B0000:0x3B0020])
+        check("otadata boots the loader slot", entry[:4] == (2).to_bytes(4, "little"))
+        check("the panel is in app at 0x10000 and nvs is kept", [part["offset"] for part in builds[0]["parts"]] == [0x1000, 0x8000, 0x10000, 0x2C0000, 0x3B0000]
+              and nvs_of(flash) == (DATA / "nvs-fixture.bin").read_bytes(), [part["offset"] for part in builds[0]["parts"]])
+
+
 def test_a_patched_header_keeps_its_digest():
     """WEB-39: a bootloader with an appended sha256 gets one that matches its new header."""
     image = bytearray(bootloader_image(pad=32))          # the header and one empty segment
@@ -1045,7 +1068,8 @@ def test_a_patched_header_keeps_its_digest():
 
 def main():
     for fn in (test_the_picker_preselects_what_the_firmware_parses,
-               test_the_first_flash_follows_the_flash_size, test_a_patched_header_keeps_its_digest,
+               test_the_first_flash_follows_the_flash_size, test_the_classic_esp32_4mb_class_has_a_first_flash,
+               test_a_patched_header_keeps_its_digest,
                test_a_class_gets_its_own_image,
                test_a_new_board_of_a_class_needs_no_rule,
                test_the_flash_a_board_has_decides_its_image,

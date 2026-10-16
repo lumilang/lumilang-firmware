@@ -7,11 +7,11 @@
 # The round C3's pool (HW-32), for the same reason: no PSRAM.
 CONFIG_LV_MEM_SIZE=32768
 
-# 4 MB, one factory slot: the ~2.1 MB set fits no A/B pair (partitions.esp32-4mb.csv's are 0x1D0000).
+# 4 MB: no A/B pair holds the ~2.1 MB set (partitions.esp32-4mb.csv's are 0x1D0000), so the app chain-loads. @req OTA-11
 CONFIG_ESPTOOLPY_FLASHSIZE_4MB=y
 CONFIG_ESPTOOLPY_FLASHSIZE="4MB"
 CONFIG_PARTITION_TABLE_CUSTOM=y
-CONFIG_PARTITION_TABLE_CUSTOM_FILENAME="partitions.esp32c3-4mb.csv"
+CONFIG_PARTITION_TABLE_CUSTOM_FILENAME="partitions.chain-4mb.csv"
 CONFIG_COMPILER_OPTIMIZATION_SIZE=y
 
 # A board with an XPT2046 (`tcs=` in its configuration): raw ADC counts reach the panel, which fits them to the glass (panel_xpt2046.c, tcal).

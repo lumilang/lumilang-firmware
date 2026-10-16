@@ -7,9 +7,9 @@
 'use strict';
 const {detectPage} = require('./pageharness');
 
-// Both panel layouts and the S3 probe, so the S3 has a first flash for 4, 8 and 16 MB; the ESP32 has a probe only.
+// Both panel layouts and the S3 probe, so the S3 has a first flash for 4, 8 and 16 MB; the ESP32 has the chain layout, 4 MB only.
 const BUILDS = ['probe-esp32.bin', 'probe-esp32s3.bin', {name: 'panel-esp32s3'}, {name: 'panel-esp32s3-4mb', chain: true},
-                'panel-ota-esp32s3.bin'];
+                {name: 'panel-esp32-4mb', chain: true}, 'panel-ota-esp32s3.bin'];
 const FLASH_ID = {4: 0x1640ef, 8: 0x1740ef, 16: 0x1840ef};
 
 async function flashed(rom, options = {}) {
@@ -38,6 +38,15 @@ module.exports = async function firstFlashScenarios({check, scenario}) {
           'probe at 0x2c0000, panel at 0x10000, otadata at 0x3b0000: ' + write.addresses.map(address => address.toString(16)));
   });
 
+  await scenario('a 4 MB classic ESP32 gets the chain table, the probe in the loader slot and otadata selecting it (WEB-39)', async function classic() {
+    const {page, write, said} = await flashed({chip: 'ESP32', flashId: FLASH_ID[4]});
+    check(write.addresses.includes(0x2c0000) && write.addresses.includes(0x10000) && write.addresses.includes(0x3b0000),
+          'probe at 0x2c0000, panel at 0x10000, otadata at 0x3b0000: ' + write.addresses.map(address => address.toString(16)));
+    check(page.parts.includes('firmware/first-esp32-4mb/probe.bin') && page.parts.includes('firmware/first-esp32-4mb/otadata.bin'), 'the probe and its otadata: ' + page.parts);
+    check(/4 MB of flash/.test(said) && /probe and the panel beside it/.test(said) && !/probe alone/.test(said), 'and it says so: ' + said);
+    check(!write.addresses.some(address => address >= 0x9000 && address < 0xf000) && !write.addresses.includes(0x3b2000), 'neither nvs nor storage is written');
+  });
+
   await scenario('a 16 MB ESP32-S3 keeps the bootloader as built', async function sixteen() {
     const {page} = await flashed({chip: 'ESP32-S3', flashId: FLASH_ID[16]});
     check(page.parts.includes('firmware/panel-esp32s3/bootloader/bootloader.bin') && !page.parts.some(part => /bootloader-\d+mb/.test(part)),
@@ -50,8 +59,8 @@ module.exports = async function firstFlashScenarios({check, scenario}) {
     check(/says 16 MB, the eFuse 4 MB/.test(said), said);
   });
 
-  await scenario('a chip with no panel layout gets the probe alone, as before, and an unknown size does too', async function alone() {
-    const {write, said} = await flashed({chip: 'ESP32', flashId: FLASH_ID[4]});
+  await scenario('a flash too small for any panel layout gets the probe alone, as before, and an unknown size does too', async function alone() {
+    const {write, said} = await flashed({chip: 'ESP32', flashId: 0x1540ef});
     check(write.addresses.join() === '0', 'the merged probe from 0: ' + write.addresses);
     check(/The probe goes on first\. After it passed, the panel is written/.test(said) && /replaced everything on the board, including its settings/.test(said), said);
     const unknown = await flashed({chip: 'ESP32-S3', flashId: 0xffffff});

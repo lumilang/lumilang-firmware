@@ -184,6 +184,7 @@ static void tables(void)
     ok(!store_table_ok("chain-4mb", NULL, "chain-4mb"), "and one naming its table but no chip");
     ok(store_table_ok("chain-4mb", "esp32c3", "chain-4mb"), "and takes one naming both");
     ok(!store_table_ok("chain-4mb", "esp32c3", NULL), "a board without a loader slot refuses a chain-load manifest");
+    ok(!store_table_ok("chain-4mb", "esp32", NULL), "a classic ESP32 still on the single factory slot does too: its move is a USB flash");
 }
 
 static void versions(void)
