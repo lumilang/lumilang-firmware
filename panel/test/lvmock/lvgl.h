@@ -208,7 +208,9 @@ typedef enum {
     /* A text field's enter (lumilang_input.inc): it sends it to itself. */
     LV_EVENT_READY,
     /* A held node's run (on.repeat, lumilang_action.inc's repeat_gate); lvmock_fire() sends it. */
-    LV_EVENT_LONG_PRESSED_REPEAT
+    LV_EVENT_LONG_PRESSED_REPEAT,
+    /* A focused node's ring band (lumilang_style.inc); nothing here draws. */
+    LV_EVENT_DRAW_POST
 } lv_event_code_t;
 
 /* The rest of this event's listeners on the object are skipped (repeat_gate). */
@@ -282,6 +284,7 @@ void lv_draw_line(lv_layer_t *layer, const lv_draw_line_dsc_t *dsc);
 #define LV_STATE_USER_1    0x1000u
 
 #define LV_OPA_TRANSP  0
+#define LV_OPA_50      127
 #define LV_OPA_60      153
 #define LV_OPA_70      178
 #define LV_OPA_COVER   255
@@ -704,6 +707,12 @@ typedef struct { lv_point_precise_t p[3]; lv_color_t color; lv_opa_t opa; } lv_d
 void lv_draw_triangle_dsc_init(lv_draw_triangle_dsc_t *d);
 void lv_draw_triangle(lv_layer_t *layer, const lv_draw_triangle_dsc_t *d);
 int32_t lv_obj_get_style_radius(lv_obj_t *o, lv_style_selector_t s);
+/* The focus ring's band reads what it draws against (lumilang_style.inc ring_band_draw); the mock keeps none of it. */
+lv_color_t lv_obj_get_style_bg_color(const lv_obj_t *object, lv_style_selector_t selector);
+lv_opa_t lv_obj_get_style_bg_opa(const lv_obj_t *object, lv_style_selector_t selector);
+int32_t lv_obj_get_style_outline_width(const lv_obj_t *object, lv_style_selector_t selector);
+lv_opa_t lv_obj_get_style_outline_opa(const lv_obj_t *object, lv_style_selector_t selector);
+uint8_t lv_color_brightness(lv_color_t colour);
 
 /* `clip`'s masked fill path (lumilang_style.inc, @req UI-48): the names and
  * signatures real LVGL 9.4.0 declares in draw/sw/lv_draw_sw_mask.h, so

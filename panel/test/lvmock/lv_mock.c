@@ -652,6 +652,11 @@ void lv_obj_set_style_radius(lv_obj_t *o, int32_t r, lv_style_selector_t s)
 { if (o && s == LV_PART_MAIN) o->radius = r; }
 int32_t lv_obj_get_style_radius(lv_obj_t *o, lv_style_selector_t s)
 { (void) s; return o ? o->radius : 0; }
+lv_color_t lv_obj_get_style_bg_color(const lv_obj_t *object, lv_style_selector_t selector) { (void) object; (void) selector; return (lv_color_t) { 0 }; }
+lv_opa_t lv_obj_get_style_bg_opa(const lv_obj_t *object, lv_style_selector_t selector) { (void) object; (void) selector; return LV_OPA_TRANSP; }
+int32_t lv_obj_get_style_outline_width(const lv_obj_t *object, lv_style_selector_t selector) { (void) object; (void) selector; return 0; }
+lv_opa_t lv_obj_get_style_outline_opa(const lv_obj_t *object, lv_style_selector_t selector) { (void) object; (void) selector; return LV_OPA_TRANSP; }
+uint8_t lv_color_brightness(lv_color_t colour) { return (uint8_t) (((colour.hex >> 16 & 255) + (colour.hex >> 8 & 255) + (colour.hex & 255)) / 3); }
 void lv_obj_set_style_shadow_width(lv_obj_t *o, int32_t w, lv_style_selector_t s) { (void) o; (void) w; (void) s; }
 void lv_obj_set_style_pad_column(lv_obj_t *o, int32_t v, lv_style_selector_t s) { (void) o; (void) v; (void) s; }
 void lv_obj_set_style_width(lv_obj_t *o, int32_t v, lv_style_selector_t s) { (void) s; if (o) o->w = v; }
