@@ -1141,13 +1141,13 @@ scenario('a candidate beside not_recognised is judged by the probe as any candid
 
 // @req WEB-39: the first flash wrote the panel beside the probe, so the detected board's install is `boot panel` and its line.
 const FIRST_BUILDS = ['probe-esp32s3.bin', {name: 'panel-esp32s3'}, 'panel-ota-esp32s3.bin'];
-async function detectedAfterFlash(onBoot) {
+async function detectedAfterFlash(onBoot, {builds = FIRST_BUILDS, language, rom = {chip: 'ESP32-S3', flashId: 0x1740ef}} = {}) {
   const steps = (text, probe) => {
     if (text !== 'boot panel') return false;
     onBoot(probe);
     return true;
   };
-  const page = await detectPage({builds: FIRST_BUILDS, rom: {chip: 'ESP32-S3', flashId: 0x1740ef},
+  const page = await detectPage({builds, lang: language, rom,
     probe: {mode: 'boot-report', fp: BOARD, hello: HELLO, helloSilent: true, steps}, service: fpSession.service({candidates: [THREE[2]]})});
   await page.install('probe');
   page.sim.helloSilent = false;   // the probe just written answers `hello`; what ran before it did not
@@ -1167,8 +1167,45 @@ scenario('a detected board whose panel the first flash already wrote starts with
   const setups = page.sim.sent.filter(line => line.startsWith('setup '));
   check(page.sim.sent.includes('boot panel') && page.writes.length === 1, 'the panel is started, not written again: ' + page.sim.sent.slice(-4).join(' | '));
   check(setups.length === 1 && setups[0].startsWith('setup mac=' + page.sim.mac + ' ' + THREE[2].line), 'and the candidate’s line goes to it: ' + setups.join(' | '));
-  check(/Already installed by detection/.test(page.$('boardPick').innerHTML) && /Detected/.test(page.$('boardList').innerHTML) &&
+  check(/The panel software is already on the board/.test(page.$('boardPick').innerHTML) && !/Already installed/.test(page.$('boardPick').innerHTML) && /Detected/.test(page.$('boardList').innerHTML) &&
         page.$('boardList').innerHTML.includes('aria-pressed="true" data-pick="esp32-4848s040c"'), 'the board lands in the list selected and badged Detected, its card open');
+});
+
+// @req WEB-39
+// @req WEB-34
+const BOOTS_PANEL = probe => {
+  probe.say({t: 'boot', to: 'panel', slot: 'ota_0', at: 0x20000});
+  probe.mode = 'panel';
+};
+const ENGLISH = new RegExp('\\b(the|apply|install|installed|check|screen|already|settings|panel software|restarting)\\b', 'i');
+
+scenario('after a combined first flash the passed candidate says Apply the settings, with the consequence before the press, and never Install (WEB-39)', async function applyWording() {
+  const page = await detectedAfterFlash(BOOTS_PANEL);
+  const card = page.$('fpBox').innerHTML;
+  check(card.includes('>Apply the settings and check the screen<') && card.includes('nothing is flashed again') && card.includes('The panel software is already on the board.') && !/install/i.test(card), 'the card: ' + card);
+  page.click('fpUse');
+  await page.clock.advance(1000);
+  check(page.progress() === 'The board restarts into the panel software.' && !/install/i.test(page.progress()), 'the progress after the press: ' + page.progress());
+});
+
+scenario('after a combined first flash the German card, press and progress hold no English (WEB-39)', async function applyGerman() {
+  const page = await detectedAfterFlash(BOOTS_PANEL, {language: 'de-DE'});
+  const shown = () => page.$('fpBox').innerHTML + ' ' + page.$('boardPick').innerHTML + ' ' + page.progress();
+  const card = page.$('fpBox').innerHTML;
+  check(card.includes('>Einstellungen anwenden und den Bildschirm prüfen<') && card.includes('es wird nichts neu geflasht') && !ENGLISH.test(card.replace(new RegExp('<[^>]*>', 'g'), ' ')), 'German card: ' + card);
+  page.click('fpUse');
+  await page.clock.advance(1000);
+  const text = shown().replace(new RegExp('<[^>]*>', 'g'), ' ');
+  check(page.progress() === 'Das Board startet in die Panel-Software neu.' && page.$('boardPick').innerHTML.includes('Die Panel-Software ist schon auf dem Board') && !ENGLISH.test(text), 'German after the press: ' + text);
+});
+
+scenario('with no panel beside the probe the passed candidate keeps Install and shows no consequence line of the apply case (WEB-39)', async function installWording() {
+  const page = await detectedAfterFlash(probe => probe.say({t: 'err', msg: 'no panel beside the probe'}), {rom: {chip: 'ESP32-S3', flashId: 0x1640ef}});
+  const card = page.$('fpBox').innerHTML;
+  check(card.includes('>Install it and check the screen<') && !card.includes('nothing is flashed again'), 'the card: ' + card);
+  page.click('fpUse');
+  await page.clock.advance(5000);
+  check(/not on the board yet/.test(page.$('banner').innerHTML) && !/Already|already on the board/.test(page.$('boardPick').innerHTML), 'refused, and the card does not claim the panel is there: ' + page.$('boardPick').innerHTML);
 });
 
 scenario('a probe with no panel beside it refuses `boot panel`, and the card offers the install (WEB-39)', async function bootRefused() {

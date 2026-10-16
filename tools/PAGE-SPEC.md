@@ -64,7 +64,7 @@ Language: `navigator.language` starting `de` selects German, else English (§11)
 | known board | `known.*` | `known.check` |
 | consent | `loop.candidate`, `loop.possibly` | step button; weak: `consent.no` |
 | probe question | the question | first option |
-| passed candidate | `loop.candidate` | `loop.install` |
+| passed candidate | `loop.candidate` | `loop.install`, or `loop.apply` with `loop.apply.note` when the panel is already beside the probe |
 | not passed | `loop.notpassed` | `loop.no` |
 | test consent, failed | `test.head`, `test.failed` | `consent.try`, `test.again` |
 | not found | `loop.notfound` | none primary (§14) |

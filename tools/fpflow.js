@@ -434,7 +434,7 @@ function makeFingerprint(env) {
     if (!candidate && reply.not_recognised) { env.waiting(false); $('fpBox').innerHTML = notRecognisedHtml(reply, nameOf, tx); wireNotRecognised($, env); return; }
     if (!candidate || NOT_FOUND.includes(step.kind)) { env.waiting(false); $('fpBox').innerHTML = notFoundHtml(reply, nameOf, tx) + more(); wireMore(); return; }
     env.waiting(true);   // the silent stop: the person decides now, and the page says so
-    $('fpBox').innerHTML = '<div id="fpLoop" class="notice" data-board="' + esc(candidate.board) + '">' + heading(candidate, reply) + offerHtml(passed, probeStep, step, tx, esc) + '</div>' + more();
+    $('fpBox').innerHTML = '<div id="fpLoop" class="notice" data-board="' + esc(candidate.board) + '">' + heading(candidate, reply) + offerHtml(passed, probeStep, step, tx, env.panelBeside) + '</div>' + more();
     wireMore();
     if (passed) $('fpUse').onclick = () => { const line = String(step.line || candidate.line); loop.installed = {line}; F.passedLine = {board: candidate.board, line}; use(candidate.board, 'accepted', line); };
     $('fpNo').onclick = () => { attempt('cancelled', 'user', [], candidate.line); nextCandidate(); };
@@ -1227,11 +1227,13 @@ function wireNotRecognised($, environment) {
     if (details.scrollIntoView) details.scrollIntoView();
   };
 }
-// The install only for a passed probe; else the reason, and the card's ways on (run the probe again, next, list, stop) stay.
-function offerHtml(passed, probeStep, step, tx, escapeHtml) {
-  const hint = passed ? (step.note === 'epaper_untested' ? tx('loop.epaper') : '') : probeStep ? tx('loop.needs.probe') : tx('loop.notpassed');
+// The button only for a passed probe; else the reason, and the card's ways on (run the probe again, next, list, stop) stay.
+// @req WEB-39 - with the panel already beside the probe the press writes only the settings, and the line before it says so.
+function offerHtml(passed, probeStep, step, tx, panelBeside) {
+  const beside = !!panelBeside && panelBeside();
+  const hint = passed ? [step.note === 'epaper_untested' ? tx('loop.epaper') : '', beside ? tx('loop.apply.note') : ''].filter(Boolean).join(' ') : probeStep ? tx('loop.needs.probe') : tx('loop.notpassed');
   return '<p class="hint"' + (passed ? '' : ' id="fpNotPassed"') + '>' + hint + '</p><p>' +
-    (passed ? '<button class="btn" id="fpUse">' + tx('loop.install') + '</button> ' : '') +
+    (passed ? '<button class="btn" id="fpUse">' + tx(beside ? 'loop.apply' : 'loop.install') + '</button> ' : '') +
     '<button class="btn' + (passed ? ' ghost' : '') + '" id="fpNo">' + tx('loop.no') + '</button></p>';
 }
 // The service unknown, unreachable, or refused by the browser; once checked, a way to check again.
