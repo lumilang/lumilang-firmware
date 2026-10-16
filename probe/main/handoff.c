@@ -53,6 +53,7 @@ void probe_boot_panel(void)
         return;
     }
     probe_emitf("{\"t\":\"boot\",\"to\":\"panel\",\"slot\":\"ota_0\",\"at\":%lu}", (unsigned long) panel->address);
+    probe_rail_release();   /* a held strap pin would be sampled by the reset */
     vTaskDelay(pdMS_TO_TICKS(100));   /* the line above must leave the UART before the reset cuts it */
     esp_restart();
 }

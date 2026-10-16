@@ -5112,12 +5112,6 @@
    "lines": 8,
    "words": 108
   },
-  "probe/main/logic.h::5cf71ffe9d": {
-   "file": "probe/main/logic.h",
-   "line": 225,
-   "lines": 15,
-   "words": 186
-  },
   "probe/main/pinchar.c::5b52826d1c": {
    "file": "probe/main/pinchar.c",
    "line": 93,
@@ -5426,6 +5420,6 @@
   }
  },
  "gate_words": 100,
- "measured": 5106,
+ "measured": 5105,
  "why": "Today's over-long comments, so that tomorrow's may not add more. See tools/commentcheck.py. These may only go down."
 }

@@ -27,7 +27,7 @@ static unsigned long long s_driven;   /* never pulled while they are the pins un
 
 static bool watched(int gpio)
 {
-    return gpio > 0 && !(s_driven >> gpio & 1ULL) && !probe_pin_is_dangerous(gpio);
+    return gpio >= 0 && !(s_driven >> gpio & 1ULL) && !probe_pin_is_dangerous(gpio);
 }
 
 static void pull_all(bool up)
@@ -75,10 +75,10 @@ static int add(int *pins, int *levels, int count, int gpio, int level)
 static int candidates(int *pins, int *levels)
 {
     int count = 0;
-    for (int gpio = 1; gpio < 49; gpio++) {
+    for (int gpio = 0; gpio < 49; gpio++) {
         int millivolts = -1;
         probe_pin_reading_t raw;
-        if (!watched(gpio) || pl_pin_boot_strap(probe_chip_kind(), gpio) || (s_base[gpio].up == 1 && s_base[gpio].down == 1)) {
+        if (!watched(gpio) || (s_base[gpio].up == 1 && s_base[gpio].down == 1)) {
             continue;
         }
         pl_bl_tier_t tier = pl_backlight_tier(probe_pin_observe_ex(gpio, &millivolts, &raw), millivolts, raw.mv_up);
@@ -92,8 +92,10 @@ static int candidates(int *pins, int *levels)
 /* One candidate: driven, read, let go, read again; the record names both. */
 static void measure(int gpio, int level, const char *source)
 {
+    char straps[48];
+    probe_straps_note(&gpio, 1, straps, sizeof straps);
     probe_emitf("{\"t\":\"driving\",\"pins\":[%d],\"level\":%d,\"how\":\"drive\",\"ma\":5,\"checked\":true,"
-                "\"why\":\"rail test\"}", gpio, level);
+                "\"why\":\"rail test\"%s}", gpio, level, straps);
     bool drove = probe_drive_checked(gpio, level);
     vTaskDelay(pdMS_TO_TICKS(RAIL_SETTLE_MS));
     s_driven = 1ULL << gpio;
@@ -135,6 +137,8 @@ static void sweep(int only, int level)
 
 static void hold(int gpio, int level)
 {
+    char straps[48];
+    probe_straps_note(&gpio, 1, straps, sizeof straps);
     if (!probe_drive_checked(gpio, level)) {
         probe_emitf("{\"t\":\"err\",\"msg\":\"GPIO %d cannot be held: reserved, struck off or contended\"}", gpio);
         return;
@@ -142,25 +146,32 @@ static void hold(int gpio, int level)
     probe_rail_hold(gpio, level);
     probe_emitf("{\"t\":\"holding\",\"pins\":[%d],\"level\":%d,\"ma\":5,\"why\":\"power rail\",\"msg\":\"GPIO %d "
                 "is held %s at the weakest drive until `rail release`; nothing measures, pulls or releases it "
-                "before then\"}", gpio, level, gpio, level ? "high" : "low");
+                "before then\"%s}", gpio, level, gpio, level ? "high" : "low", straps);
 }
 
-static void release(void)
+bool probe_rail_release(void)
 {
     int was = probe_rail_held(NULL);
     if (was < 0) {
-        probe_emitf("{\"t\":\"err\",\"msg\":\"no rail is held\"}");
-        return;
+        return false;
     }
     probe_rail_hold(-1, 1);
     probe_release_one(was);
     probe_emitf("{\"t\":\"released\",\"what\":\"power rail\",\"pins\":[%d]}", was);
+    return true;
+}
+
+static void release(void)
+{
+    if (!probe_rail_release()) {
+        probe_emitf("{\"t\":\"err\",\"msg\":\"no rail is held\"}");
+    }
 }
 
 /* A command this state allows: no panel up, not in safe mode, a GPIO that exists, and one to hold. */
 static bool allowed(const char *pin_word, int gpio, bool holding)
 {
-    bool pin_ok = pin_word ? gpio > 0 && gpio <= 48 : !holding;
+    bool pin_ok = pin_word ? gpio >= 0 && gpio <= 48 : !holding;
     if (pin_ok && !probe_safe_mode() && !probe_panel_is_up()) {
         return true;
     }
@@ -181,8 +192,11 @@ void probe_rail_command(char *words)
     bool holding = word && !strcmp(word, "hold");
     char *pin_word = holding ? strtok_r(NULL, " ", &save) : word;
     char *level_word = strtok_r(NULL, " ", &save);
-    int gpio = pin_word ? atoi(pin_word) : -1;
+    int gpio = -1;
     int level = !(level_word && !strcmp(level_word, "low"));
+    if (pin_word) {
+        probe_pin_number(pin_word, &gpio);
+    }
     if (!allowed(pin_word, gpio, holding)) {
         return;
     }
@@ -203,18 +217,6 @@ typedef struct {
     int hold_ms, control;
 } step_t;
 
-/* Straps a step never drives: sampled at reset, so a reset while held changes how the chip boots. */
-static bool step_strap(int gpio)
-{
-    static const signed char SAMPLED_AT_RESET[] = {0, 3, 45, 46};
-    for (size_t index = 0; index < sizeof SAMPLED_AT_RESET && probe_chip_kind() == PL_CHIP_S3; index++) {
-        if (SAMPLED_AT_RESET[index] == gpio) {
-            return true;
-        }
-    }
-    return gpio == 0 || pl_pin_boot_strap(probe_chip_kind(), gpio);
-}
-
 const char *probe_step_pin_refused(int gpio, const probe_pairs_t *pairs)
 {
     for (int pair = 0; pairs && pair < pairs->count; pair++) {
@@ -225,13 +227,20 @@ const char *probe_step_pin_refused(int gpio, const probe_pairs_t *pairs)
     if (gpio < 0 || gpio > 48 || probe_pin_is_dangerous(gpio)) {
         return "reserved, held or not a GPIO";
     }
-    if (step_strap(gpio)) {
-        return "a boot strap";
-    }
     int millivolts = -1;
     probe_pin_reading_t raw;
     const char *state = probe_pin_observe_ex(gpio, &millivolts, &raw);
     return (!strcmp(state, "active") || !strcmp(state, "unstable")) ? "measured driven by another chip" : NULL;
+}
+
+/* A pin number is digits only: GPIO 0 is a pin like any other, so a word that is not a number must not read as 0. */
+bool probe_pin_number(const char *word, int *pin)
+{
+    char *end;
+    long number = strtol(word, &end, 10);
+    bool whole = end != word && !*end && number >= 0 && number < 100;
+    *pin = whole ? (int) number : -1;
+    return whole;
 }
 
 bool probe_pin_levels_parse(char *value, int *pins, int *levels, int *count, int most)
@@ -242,8 +251,14 @@ bool probe_pin_levels_parse(char *value, int *pins, int *levels, int *count, int
             return false;
         }
         char *colon = strchr(item, ':');
-        pins[*count] = atoi(item);
-        levels[(*count)++] = colon ? atoi(colon + 1) != 0 : 1;
+        if (colon) {
+            *colon = '\0';
+        }
+        if (!probe_pin_number(item, &pins[*count])) {
+            return false;
+        }
+        colon = colon ? colon + 1 : NULL;
+        levels[(*count)++] = colon ? atoi(colon) != 0 : 1;
     }
     return *count > 0;
 }
@@ -256,8 +271,11 @@ bool probe_pairs_parse(probe_pairs_t *pairs, char *value)
         if (!slash || pairs->count == PROBE_PAIRS_MAX) {
             return false;
         }
-        pairs->pins[pairs->count][0] = atoi(item);
-        pairs->pins[pairs->count++][1] = atoi(slash + 1);
+        *slash = '\0';
+        if (!probe_pin_number(item, &pairs->pins[pairs->count][0]) || !probe_pin_number(slash + 1, &pairs->pins[pairs->count][1])) {
+            return false;
+        }
+        pairs->count++;
     }
     return true;
 }
@@ -283,7 +301,7 @@ static bool step_word(void *target, const char *key, char *value)
     return !strcmp(key, "pins") ? probe_pin_levels_parse(value, step->pins, step->levels, &step->count, STEP_GROUP_MAX)
          : !strcmp(key, "pairs") ? probe_pairs_parse(&step->pairs, value)
          : !strcmp(key, "hold") ? (step->hold_ms = atoi(value)) >= STEP_HOLD_MIN_MS
-         : !strcmp(key, "control") ? (step->control = atoi(value)) > 0 : false;
+         : !strcmp(key, "control") ? probe_pin_number(value, &step->control) : false;
 }
 
 /* `pins=G:L,... [hold=MS] [pairs=SDA/SCL,...] [control=G]`; false on anything else. */
@@ -363,10 +381,11 @@ static unsigned long long step_group_change(void *context, bool apply)
         probe_emitf("{\"t\":\"released\"}");
         return 0;
     }
-    char list[64];
+    char list[64], straps[48];
     pl_join_ints(list, sizeof list, group->pins, group->count);
-    probe_emitf("{\"t\":\"driving\",\"pins\":[%s],\"how\":\"drive\",\"ma\":5,\"checked\":true,\"why\":\"step %s\"}",
-                list, group->tag);
+    probe_straps_note(group->pins, group->count, straps, sizeof straps);
+    probe_emitf("{\"t\":\"driving\",\"pins\":[%s],\"how\":\"drive\",\"ma\":5,\"checked\":true,\"why\":\"step %s\"%s}",
+                list, group->tag, straps);
     group->driven = 0;
     for (int index = 0; index < group->count; index++) {
         group->driven |= probe_drive_checked(group->pins[index], group->levels[index]) ? 1ULL << group->pins[index] : 0;
@@ -408,7 +427,7 @@ void probe_step_command(char *words)
         return;
     }
     step_run(&step, step.pins, step.levels, step.count, "test");
-    if (step.control > 0) {
+    if (step.control >= 0) {
         static const int HIGH = 1;
         step_run(&step, &step.control, &HIGH, 1, "control");
     }
@@ -429,8 +448,8 @@ typedef struct {
 static bool touch_reset_word(void *target, const char *key, char *value)
 {
     touch_reset_t *job = target;
-    return !strcmp(key, "rst") ? (job->reset = atoi(value)) >= 0
-         : !strcmp(key, "int") ? (job->interrupt = atoi(value)) >= 0
+    return !strcmp(key, "rst") ? probe_pin_number(value, &job->reset)
+         : !strcmp(key, "int") ? probe_pin_number(value, &job->interrupt)
          : !strcmp(key, "level") ? (job->level = atoi(value)) == 0 || job->level == 1
          : !strcmp(key, "pair") ? probe_pairs_parse(&job->pairs, value) && job->pairs.count == 1 : false;
 }
@@ -459,6 +478,8 @@ void probe_touch_reset_command(char *words)
             return;
         }
     }
+    char straps[48];
+    probe_straps_note((int[]) {job.reset, job.interrupt}, 2, straps, sizeof straps);
     bool strapped = job.interrupt < 0 || probe_drive_checked(job.interrupt, job.level);
     bool pulsed = strapped && probe_drive_checked(job.reset, 0);
     vTaskDelay(pdMS_TO_TICKS(RESET_LOW_MS));
@@ -472,8 +493,8 @@ void probe_touch_reset_command(char *words)
     int kept = pulsed ? probe_i2c_scan_pair(job.pairs.pins[0][0], job.pairs.pins[0][1]) : -1;
     probe_release_one(job.reset);
     probe_emitf("{\"t\":\"touch_reset\",\"rst\":%d,\"int\":%d,\"int_level\":%d,\"selects\":\"%s\",\"pulsed\":%s,"
-                "\"sda\":%d,\"scl\":%d,\"kept\":%d}", job.reset, job.interrupt, job.level,
+                "\"sda\":%d,\"scl\":%d,\"kept\":%d%s}", job.reset, job.interrupt, job.level,
                 job.interrupt < 0 ? "none" : job.level ? "0x14" : "0x5D", pulsed ? "true" : "false",
-                job.pairs.pins[0][0], job.pairs.pins[0][1], kept);
+                job.pairs.pins[0][0], job.pairs.pins[0][1], kept, straps);
 }
 /* @req end */

@@ -222,22 +222,9 @@ bool pl_measured_loaded(const char *state);
 bool pl_map_drivable(const signed char *sig, const signed char *data,
                      int data_width, pl_bus_t bus);
 
-/* Pins that decide, at reset, what voltage the flash runs at.
- *
- * Driving one of these is not dangerous while the chip is running - the strap
- * is latched at reset and nothing reads it afterwards. It is dangerous if the
- * board resets while we hold it, because the chip then comes up configured for
- * a flash chip it does not have and cannot boot. On classic ESP32 that is
- * GPIO12 (MTDI): high at reset means a 1.8 V flash rail, and a 3.3 V part on
- * it does not answer. On the S3 it is GPIO45 (VDD_SPI).
- *
- * This is not a reason to refuse them everywhere. A map that names GPIO45 as
- * its DC line - the 3.5" board does - is using it exactly as its designer
- * intended, and the panel is torn down before anything can reset. It IS a
- * reason to keep them out of the blind backlight search, which drives pins it
- * knows nothing about, eight at a time, and then holds the winner on
- * indefinitely. */
-bool pl_pin_boot_strap(pl_chip_t chip, int gpio);
+/* What driving a strap pin does if the chip resets while it is held, or NULL for any other pin.
+ * Straps are driven like any pin (PROBING.md 3.3): this is the report's text, never a gate. */
+const char *pl_pin_caution(pl_chip_t chip, int gpio);   // namecheck: ok pl_ is this file's prefix
 
 /* RGB frame timing; the host restates geometry every pixel. */
 typedef struct {

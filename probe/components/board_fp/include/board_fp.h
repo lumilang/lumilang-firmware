@@ -98,7 +98,7 @@ char bfp_observe(const bfp_hal_t *hal, int gpio, bfp_reading_t *out);   // namec
  * -1 no crossing, -2 could not start, -3 declined. */
 typedef struct {
     int     gpio;
-    bool    declined;            /* a strap hazard kept it out */
+    bool    declined;            /* kept out of the sweep */
     int32_t rise_pu;             /* pulled rise, CPU cycles */
     int32_t fall_pd;             /* pulled fall, CPU cycles */
     int32_t rise_us, fall_us;    /* floating first crossings, us */

@@ -143,6 +143,23 @@ const char *probe_pin_word(char cls)
     }
 }
 
+/* Each strap among the pins about to be driven is named with its boot consequence; `list` gets `,"straps":[..]` or nothing. @req HW-79 */
+void probe_straps_note(const int *pins, int count, char *list, size_t size)
+{
+    int straps[8] = {0}, named = 0;
+    for (int index = 0; index < count && named < 8; index++) {
+        const char *caution = pins[index] >= 0 ? probe_pin_caution(pins[index]) : NULL;
+        if (caution) {
+            probe_emitf("{\"t\":\"caution\",\"pin\":%d,\"msg\":\"%s\",\"reset\":\"the probe does not reset the chip "
+                        "while this pin is driven\"}", pins[index], caution);
+            straps[named++] = pins[index];
+        }
+    }
+    char body[40];
+    pl_join_ints(body, sizeof body, straps, named);
+    snprintf(list, size, "%s%s%s", named ? ",\"straps\":[" : "", named ? body : "", named ? "]" : "");
+}
+
 void probe_pins_observe_all(void)
 {
     int free_n = 0;

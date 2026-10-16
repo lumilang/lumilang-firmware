@@ -15,10 +15,11 @@
     ],
     "cost": "about 0.2 s at 10 kHz; about 1.7 s at the 1 kHz floor (a 150 us rise): accepted 2026-10-13, reliability over speed"
   },
+  "straps": {"rule": "a strap pin is driven like any pin (DEC-161); flash, PSRAM, console and native USB stay refused", "record": {"t": "caution", "pin": 0, "msg": "BOOT strap - held low at reset enters the bootloader", "reset": "the probe does not reset the chip while this pin is driven"}, "listed": "the record that begins the drive (driving, holding, touch_reset, xpt2046 begin, lamp) gains \"straps\":[pins] only when a strap is driven"},
   "step": {
     "command": "step pins=G:L,... [hold=MS] [pairs=SDA/SCL,...] [control=G]",
     "limits": {"group_max": 8, "hold_min_ms": 50, "pairs_max": 4},
-    "refuses": ["reserved or held pin", "boot strap (0, 3, 45, 46 on the S3)", "pin measured driven by another chip", "a pin of a pair to scan"],
+    "refuses": ["reserved or held pin", "pin measured driven by another chip", "a pin of a pair to scan"],
     "record": {"t": "step", "group": "test", "asked": "15:1", "drove": [15], "hold_ms": 50, "pairs": [[18, 17]], "changed": [16, 17, 18], "came_back": [16, 17, 18], "returned": true, "kept_before": [-1], "kept_during": [1]},
     "control_record": {"t": "step", "group": "control", "asked": "12:1", "drove": [12], "hold_ms": 50, "pairs": [[18, 17]], "changed": [], "came_back": [], "returned": true, "kept_before": [-1], "kept_during": [-1]},
     "kept": "per pair in `pairs`, the addresses kept by i2cscan; -1 when the lines refused or the result was implausible; `asked` is the group as the server gave it; each scan also emits its own i2cscan record"
@@ -40,7 +41,7 @@
     "command": "touchrst rst=G pair=SDA/SCL [int=G] [level=0|1]",
     "timing": "INT driven to level, RST low 10 ms, RST high, INT held 200 ms then released, the pair scanned (i2cscan), RST released",
     "selects": {"0": "0x5D", "1": "0x14"},
-    "refuses": "what step refuses, for rst and int: reserved or held, a boot strap, driven by another chip, a pin of the pair",
+    "refuses": "what step refuses, for rst and int: reserved or held, driven by another chip, a pin of the pair",
     "record": {"t": "touch_reset", "rst": 21, "int": 16, "int_level": 0, "selects": "0x5D", "pulsed": true, "sda": 8, "scl": 9, "kept": 1}
   },
   "lamp": {

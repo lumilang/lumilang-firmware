@@ -36,8 +36,8 @@ WHY: a powered high-impedance input has no DC path, so only timing reaches it. H
 Observe reads a pin under the internal pull-up and pull-down, plus the ADC where one exists, and names it free,
 held_high, held_low, analog, reserved or busy. Drive (`probe_drive_checked`) latches the level, enables the output at
 the weakest strength (about 5 mA), and waits up to 8 ms for the pad to follow. A pad arriving after 0.5 ms is reported
-as slow; one that never arrives is released and never driven again this run. Reserved pins, straps and
-a measured driver are refused; nothing retries harder.
+as slow; one that never arrives is released and never driven again this run. Reserved pins and
+a measured driver are refused, a strap is not; nothing retries harder.
 
 WHY: winning a contest is the one outcome that damages hardware. HW-8, HW-79.
 
@@ -140,7 +140,7 @@ WHY: a pull is not a drive and cannot contend; order survives what absolute timi
 `rail [gpio]` drives each candidate (or one pin) weakly, re-reads every other pin under both pulls, releases, re-reads
 after 200 ms and reports changed and came-back pins; `rail hold` keeps an enable driven until `rail release`. `step`
 does the same for a group of at most eight (hold at least 50 ms, optional control pin and I2C pairs to scan).
-Straps and measured drivers are refused; nothing runs with a panel up or in safe mode.
+Measured drivers are refused, straps are driven like any pin and named in a `caution` record; nothing runs with a panel up or in safe mode.
 
 WHY: which pin is a supply enable is the server's call. HW-79, HW-83.
 
@@ -298,8 +298,11 @@ cheaper than one board that stops booting.
 Refusing to drive a strapping pin would refuse real designs: this project's
 7" board drives the **pixel clock from GPIO0**, the BOOT strap. So straps
 (GPIO 0/45/46 on S3; 0/2/5/12/15 on classic) are reported with their
-consequence rather than blocked. **The caution belongs in the report, not in
-the gate** — for straps.
+consequence rather than blocked, by every primitive: `step`, `rail`, `touchrst`, `xpt2046`
+and `lamp` drive them (DEC-159, DEC-161). **The caution belongs in the report, not in
+the gate** — for straps. Each driven strap is named in a `caution` record before it moves, listed as
+`straps` in the record that begins the drive and released with the rest; the probe resets the chip only
+after `rail hold` is released, so no strap is held across a reset. Flash, PSRAM, console and native USB stay refused.
 
 Native USB D-/D+ (GPIO 19/20 on S2/S3) is the one exception, and it is a real
 exception, not a relaxation of the rule above: `CONFIG_ESP_CONSOLE_SECONDARY_
@@ -486,7 +489,7 @@ they are never collapsed.
 |---|---|
 | −1 `no_cross` | still at the starting level when this line's ceiling expired. An observation: an external 4.7–10 kΩ pull parks a pin short of the threshold, which is a louder signal than any capacitance here |
 | −2 `no_start` | the pull could not bring it to the starting level — compare `idle` |
-| −3 `declined` | a strap, a reserved pin, or a live panel |
+| −3 `declined` | a reserved pin or a live panel |
 | −4 | retired 2026-09-19; transcripts taken before that date carry it for a float column that bounced |
 
 `unparked` counts the pins `probe_pin_is_dangerous()` refuses — flash, PSRAM,

@@ -122,12 +122,13 @@ typedef struct {
 } probe_pairs_t;
 bool probe_pairs_parse(probe_pairs_t *pairs, char *value);   /* SDA/SCL,...; false past PROBE_PAIRS_MAX */
 /* G[:L],... appended to pins/levels (level 1 when absent); false past `most` or when none. */
+bool probe_pin_number(const char *word, int *pin);   /* digits only; false for anything else */
 bool probe_pin_levels_parse(char *value, int *pins, int *levels, int *count, int most);
 void probe_pairs_json(const probe_pairs_t *pairs, char *out, size_t size);   /* [SDA,SCL],... for a record */
 /* Each `key=value` word handed to `take`; false at the first without `=` or that `take` refuses. */
 typedef bool (*probe_word_t)(void *target, const char *key, char *value);
 bool probe_words_parse(char *words, probe_word_t take, void *target);
-/* Why a step may not drive `gpio` (a pin of `pairs`, reserved, a boot strap, driven by another chip), or NULL. */
+/* Why a step may not drive `gpio` (a pin of `pairs`, reserved, driven by another chip), or NULL. */
 const char *probe_step_pin_refused(int gpio, const probe_pairs_t *pairs);
 /* Makes the change (apply) or undoes it; on apply, the GPIOs it now drives, which no reading pulls. */
 typedef unsigned long long (*probe_change_t)(void *context, bool apply);
@@ -409,9 +410,13 @@ bool probe_pin_is_dangerous(int gpio);
  * Everything that drives a pin must check this and decline. */
 bool probe_safe_mode(void);
 
-/* Usable, but with a consequence worth naming - straps and native USB.
+/* Usable, but with a consequence worth naming - straps.
  * Returns NULL when there is nothing to say. */
 const char *probe_pin_caution(int gpio);
+/* The strap pins among those about to be driven, each named in a caution record; `list` takes the begin record's `,"straps":[..]` member. */
+void probe_straps_note(const int *pins, int count, char *list, size_t size);
+/* Lets go of the held rail pin; false when none was held. Called before any reset, so no strap is driven across one. */
+bool probe_rail_release(void);
 
 /* Console. dispatch() handles one line and is the whole command surface —
  * a different transport calls it directly and needs nothing else. */

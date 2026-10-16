@@ -407,18 +407,28 @@ bool pl_map_drivable(const signed char *sig, const signed char *data,
     return false;
 }
 
-bool pl_pin_boot_strap(pl_chip_t chip, int gpio)
+/* The consequence of driving a strap pin, from the same text PROBING.md 3.3 reports; NULL for any other pin. @req HW-79 */
+const char *pl_pin_caution(pl_chip_t chip, int gpio)   // namecheck: ok pl_ is this file's prefix
 {
-    if (chip == PL_CHIP_ESP32) {
-        return gpio == 12;              /* MTDI - flash voltage select */
+    static const char SAMPLED[] = "boot strap - sampled at reset", BOOT[] = "BOOT strap - held low at reset enters the bootloader";
+    static const struct { pl_chip_t chip; signed char gpio; const char *text; } STRAPS[] = {
+        {PL_CHIP_ESP32, 0, BOOT}, {PL_CHIP_ESP32, 2, "boot strap - must be low or floating at reset"},
+        {PL_CHIP_ESP32, 5, SAMPLED}, {PL_CHIP_ESP32, 15, SAMPLED},
+        {PL_CHIP_ESP32, 12, "MTDI strap - selects flash voltage; wrong level can brick boot"},
+        {PL_CHIP_C3, 9, BOOT}, {PL_CHIP_C3, 2, "boot strap - sampled at reset, with GPIO 9 it picks the boot mode"},
+        {PL_CHIP_C3, 8, "boot strap - sampled at reset, with GPIO 9 it picks the boot mode"},
+        {PL_CHIP_P4, 34, SAMPLED}, {PL_CHIP_P4, 35, SAMPLED}, {PL_CHIP_P4, 36, SAMPLED},
+        {PL_CHIP_S3, 0, BOOT}, {PL_CHIP_S3, 3, "JTAG strap - picks the JTAG signal source at reset"},
+        {PL_CHIP_S3, 45, "VDD_SPI strap - sets flash voltage at reset"},
+        {PL_CHIP_S3, 46, "boot strap - sampled at reset, input-only on some packages"},
+    };
+    chip = chip == PL_CHIP_S2_S3 ? PL_CHIP_S3 : chip;
+    for (size_t row = 0; row < sizeof STRAPS / sizeof *STRAPS; row++) {
+        if (STRAPS[row].chip == chip && STRAPS[row].gpio == gpio) {
+            return STRAPS[row].text;
+        }
     }
-    if (chip == PL_CHIP_P4) {
-        return gpio >= 34 && gpio <= 38;
-    }
-    if (chip == PL_CHIP_C3) {
-        return gpio == 2 || gpio == 8 || gpio == 9;   /* strapping: boot mode, ROM log, download */
-    }
-    return gpio == 45;                  /* S3 VDD_SPI */
+    return NULL;
 }
 
 /* ---------------------------------------------------------------------------

@@ -145,7 +145,7 @@ static void map_down(void)
     }
 }
 
-/* A power enable `step` refuses (reserved, a strap, driven by another chip), said; false when none. */
+/* A power enable `step` refuses (reserved, driven by another chip), said; false when none. */
 static bool power_refused(void)
 {
     for (int index = 0; index < s_map.power_count; index++) {
@@ -256,7 +256,7 @@ static void pin_levels(char *out, size_t size, const int *pins, const int *level
 }
 
 static void lamp_record(const lamp_step_t *step, unsigned long long drove, unsigned long long failed,
-                        const char *white, int answer, int blink_ms, int shown)
+                        const char *white, int answer, int blink_ms, int shown, const char *straps)
 {
     char asked[LAMP_GROUP_MAX * 6], power[LAMP_POWER_MAX * 6] = "", drove_list[64], failed_list[64], quoted[16] = "null";
     if (answer >= LAMP_LIT && answer <= LAMP_STEADY) {
@@ -269,10 +269,26 @@ static void lamp_record(const lamp_step_t *step, unsigned long long drove, unsig
     pl_join_bits(drove_list, sizeof drove_list, drove);
     pl_join_bits(failed_list, sizeof failed_list, failed);
     probe_emitf("{\"t\":\"lamp\",\"asked\":\"%s\",\"drove\":[%s],\"failed\":[%s],\"map\":\"%s\",\"white\":%s,"
-                "\"pwr\":\"%s\",\"answer\":%s,\"hold_ms\":%d,\"blink_ms\":%d,\"shown\":%d,\"ignored\":\"%s\"}",
+                "\"pwr\":\"%s\",\"answer\":%s,\"hold_ms\":%d,\"blink_ms\":%d,\"shown\":%d,\"ignored\":\"%s\"%s}",
                 asked, drove_list, failed_list, step->white ? s_map.id : "", white, power,
                 quoted, step->hold_ms, blink_ms, shown,
-                step->white ? s_map.ignored : "");
+                step->white ? s_map.ignored : "", straps);
+}
+
+/* The strap pins among the group and, with white, the map's pins, named before anything is driven. */
+static void straps_note(const lamp_step_t *step, char *list, size_t size)
+{
+    int pins[LAMP_GROUP_MAX + 49], count = 0;
+    unsigned long long map_pins = step->white ? lamp_map_pins(&s_map) : 0;
+    for (int index = 0; index < step->count; index++) {
+        pins[count++] = step->pins[index];
+    }
+    for (int gpio = 0; gpio < 49; gpio++) {
+        if (map_pins >> gpio & 1ULL) {
+            pins[count++] = gpio;
+        }
+    }
+    probe_straps_note(pins, count, list, size);
 }
 
 /* The group held at its levels, each read back: the pins that held, and `failed` gains those that did not. */
@@ -309,13 +325,16 @@ void probe_lamp_command(char *words)
         return;
     }
     if (step.white && !probe_driver_check(&s_map)) {
-        lamp_record(&step, 0, 0, "\"none\"", -1, 0, 0);   /* nothing driven: not even the group */
+        lamp_record(&step, 0, 0, "\"none\"", -1, 0, 0, "");   /* nothing driven: not even the group */
         return;
     }
     if (step.white && s_map.bus == PL_BUS_RGB) {
         probe_rgb_consent();   /* asked before any pin moves; a no makes the frame "failed" */
     }
-    unsigned long long failed = 0, drove = group_drive(&step, &failed);
+    char straps[48];
+    unsigned long long failed = 0;
+    straps_note(&step, straps, sizeof straps);
+    unsigned long long drove = group_drive(&step, &failed);
     const char *white = step.white ? lamp_white(&failed) : "false";
     bool blinking = step.blink_ms && blink_start(&step);
     int shown = 0, answer = lamp_ask_shown(&step, blinking, &shown);
@@ -326,7 +345,7 @@ void probe_lamp_command(char *words)
         map_down();
     }
     probe_release(step.pins, step.count);
-    lamp_record(&step, drove, failed, white, answer, blinking ? step.blink_ms : 0, shown);
+    lamp_record(&step, drove, failed, white, answer, blinking ? step.blink_ms : 0, shown, straps);
 }
 /* ---- draw: one picture through the staged map, and the person's answer about it -------------------------- */
 

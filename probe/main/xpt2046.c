@@ -358,7 +358,8 @@ static void fit_corners(const job_t *job, int slot, const xpt2046_frame_t *frame
 static void emit_begin(const job_t *job)
 {
     char chip_selects[CHIP_SELECT_MOST * 4], interrupts[INTERRUPT_MOST * 4], drove[(CHIP_SELECT_MOST + 2) * 4];
-    char read_only[INTERRUPT_MOST * 4 + 4];
+    char read_only[INTERRUPT_MOST * 4 + 4], straps[48];
+
     int driven[CHIP_SELECT_MOST + 2], driven_count = 0, quiet[INTERRUPT_MOST + 1], quiet_count = 0;
     for (int index = 0; index < job->chip_select_count; index++) {
         driven[driven_count++] = job->chip_selects[index];
@@ -379,14 +380,15 @@ static void emit_begin(const job_t *job)
     pl_join_ints(interrupts, sizeof interrupts, job->interrupts, job->interrupt_count);
     pl_join_ints(drove, sizeof drove, driven, driven_count);
     pl_join_ints(read_only, sizeof read_only, quiet, quiet_count);
+    probe_straps_note(driven, driven_count, straps, sizeof straps);
     const probe_board_t *board = probe_panel_board();
     bool own = job->clock >= 0;
     probe_emitf("{\"t\":\"xpt2046\",\"phase\":\"begin\",\"bus\":\"%s\",\"sck\":%d,\"mosi\":%d,\"miso\":%d,"
-                "\"cs\":[%s],\"int\":[%s],\"read_only\":[%s],\"drove\":[%s],\"hz\":%d,\"bit_banged\":%s}",
+                "\"cs\":[%s],\"int\":[%s],\"read_only\":[%s],\"drove\":[%s],\"hz\":%d,\"bit_banged\":%s%s}",
                 own ? "own" : "display",
                 own ? job->clock : board->sig[0], own ? job->data_out : board->sig[1],
                 own ? job->data_in : board->sig[2], chip_selects, interrupts, read_only, drove,
-                own ? 0 : CLOCK_HZ, own ? "true" : "false");
+                own ? 0 : CLOCK_HZ, own ? "true" : "false", straps);
 }
 
 /* Rest, press, release, then the corners: the CS found, or -1. The bus is closed on every way out. */
@@ -428,9 +430,9 @@ static bool job_word(void *target, const char *key, char *value)
                                                        CHIP_SELECT_MOST)
          : !strcmp(key, "int") ? probe_pin_levels_parse(value, job->interrupts, levels, &job->interrupt_count,
                                                         INTERRUPT_MOST)
-         : !strcmp(key, "sck") ? (job->clock = atoi(value)) >= 0
-         : !strcmp(key, "mosi") ? (job->data_out = atoi(value)) >= 0
-         : !strcmp(key, "miso") ? (job->data_in = atoi(value)) >= 0
+         : !strcmp(key, "sck") ? probe_pin_number(value, &job->clock)
+         : !strcmp(key, "mosi") ? probe_pin_number(value, &job->data_out)
+         : !strcmp(key, "miso") ? probe_pin_number(value, &job->data_in)
          : !strcmp(key, "taps") ? (job->taps = !strcmp(value, "1")) || !strcmp(value, "0") : false;
 }
 

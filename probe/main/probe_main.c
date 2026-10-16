@@ -136,37 +136,11 @@ bool probe_last_i2c_bus(int *sda, int *scl)
     return true;
 }
 
-/* Pins that are usable but come with a consequence. Deliberately NOT part of
- * probe_pin_is_dangerous: our own 7" board drives the pixel clock from GPIO0,
- * the BOOT strap, so refusing to drive straps would refuse a real design. The
- * caution belongs in the report, not in the gate. */
+/* Strap pins: usable like any pin, with a consequence the report names. Never part of
+ * probe_pin_is_dangerous: our own 7" board drives its pixel clock from GPIO0. */
 const char *probe_pin_caution(int gpio)
 {
-    esp_chip_info_t chip;
-    esp_chip_info(&chip);
-
-    if (chip.model == CHIP_ESP32) {
-        switch (gpio) {
-            case 0:  return "BOOT strap - held low at reset enters the bootloader";
-            case 2:  return "boot strap - must be low or floating at reset";
-            case 5:
-            case 15: return "boot strap - sampled at reset";
-            case 12: return "MTDI strap - selects flash voltage; wrong level can brick boot";
-            default: break;
-        }
-    } else {
-        switch (gpio) {
-            case 0:  return "BOOT strap - held low at reset enters the bootloader";
-            case 45: return "VDD_SPI strap - sets flash voltage at reset";
-            case 46: return "boot strap - sampled at reset, input-only on some packages";
-            /* 19/20 (native USB D-/D+) used to be named here rather than
-             * blocked - dead code now that pl_pin_reserved() refuses them
-             * outright (probe/main/logic.c). Never reaches this switch:
-             * every caller here checks probe_pin_is_dangerous() first. */
-            default: break;
-        }
-    }
-    return NULL;
+    return pl_pin_caution(probe_chip_kind(), gpio);
 }
 
 /* One place that turns esp_chip_info into the decision layer's idea of a chip.
