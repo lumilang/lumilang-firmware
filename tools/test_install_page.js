@@ -633,7 +633,7 @@ def('the session form: a guess, a shop link and a pasted title open the session 
   check(/did not answer/.test(shut.$('ssSaid').textContent + shut.$('ssTextOut').textContent), 'no service: said, not silent');
 });
 
-def('without a fingerprint the words alone name boards, and the AI source says why it did not help (WEB-32)', async () => {
+def('without a fingerprint the words alone name boards, and no AI reason is shown (WEB-32, DEC-141)', async () => {
   const loaded = await openForm({service: fpSession.service({suggestions: [{id: 'esp32-4848s040c', name: 'Guition ESP32-4848S040'}, {id: 'm5dial', name: 'M5Stack Dial'}], aiReason: 'no-key'})});
   loaded.$('ssGuess').value = 'Guition 4848';
   loaded.$('ssSend').onclick();
@@ -642,12 +642,12 @@ def('without a fingerprint the words alone name boards, and the AI source says w
   check(asked.length === 1 && asked[0].url === API + '/v1/setups/t1/candidates' && asked[0].headers.authorization === 'Bearer k-t1' && !asked[0].body.includes('probe'),
         'one candidates request of the session, with its key and no probe line: ' + asked.map(request => request.url + ' ' + request.body));
   const shown = loaded.$('ssLive').innerHTML;
-  check(shown.includes('Probably: Guition ESP32-4848S040, M5Stack Dial.') && shown.includes('AI help is not set up on this service yet.'), 'suggestions and the AI reason: ' + shown);
+  check(shown.includes('Probably: Guition ESP32-4848S040, M5Stack Dial.') && !shown.includes('AI help') && !shown.includes('ssAi'), 'suggestions, and no AI reason: ' + shown);
   const none = await openForm({service: fpSession.service({aiReason: 'unknown-reason'})});
   none.$('ssGuess').value = 'zzz';
   none.$('ssSend').onclick();
   await settle(none);
-  check(none.$('ssLive').innerHTML.includes('match no board') && !none.$('ssLive').innerHTML.includes('ssAi'), 'no match is said, an unknown reason is not shown');
+  check(none.$('ssLive').innerHTML.includes('match no board'), 'no match is said');
   const down = await openForm({service: fpSession.service()});
   down.$('ssGuess').value = 'x';
   down.$('ssSend').onclick();

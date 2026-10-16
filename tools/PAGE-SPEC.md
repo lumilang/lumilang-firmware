@@ -176,9 +176,9 @@ Page flows are replayed against recorded real sessions (DEC-150): `python3 tools
 Confidence (DEC-150): each backtested decision names the real data it was judged on and its size (records, units, models), what that supports and what it cannot, and one label: `backtested-real` (enough real data, held out), `backtested-thin` (real but few units or models) or `simulated-only` (no real record). Thin and simulated-only stay marked until more data exists, and the entry names the cheapest next measurement that would raise it.
 
 
-## 16. Cards (WEB-58, WEB-59, WEB-60; DEC-157, DEC-152, DEC-158)
+## 16. Cards (WEB-58, WEB-59, WEB-60, WEB-69; DEC-157, DEC-152, DEC-158)
 
-One step, one card; all are full-screen. **Built (O):** the shell. `#cards` holds two cards: board selection (`select`, Detect my board in its primary slot) and the step card, named `board`, `detect` or `notice` (a notice with no step); every later step still draws inside the step card's body, and Back walks the card stack. **PENDING:** cards 2 to 10 as their own cards, and each step's buttons in the slots.
+One step, one card; all are full-screen. **Built (O):** `#cards` holds board selection (`select`) and the side card, named `board`, `notice`, or a run's card: `detect` (2), `probing` (3), `ask` (4, one per question), `look` (a probe question with a preview: lamp, draw), `touch`, `offer` (5, consent and confirm), `none` (no board to offer) and `test` (a chosen board's screen test). A run's card draws through one call: heading, summary strip, body, and its buttons in the slots. **PENDING:** cards 6 to 10 (flash plan, flashing, Wi-Fi, screen check, done) still draw in the board card.
 
 | # | Card |
 |---|---|
@@ -198,15 +198,17 @@ One step, one card; all are full-screen. **Built (O):** the shell. `#cards` hold
 
 **Wi-Fi (WEB-57).** Card 8a has one primary button, "Connect to Wi-Fi" (English and German), and a quiet Skip link with one line: without Wi-Fi the panel shows its own screen. Pressing it opens card 8b: network name, password, one short line under the password (it goes from this tab over the cable to the board), one button "Connect", Skip. Neither card has a status line, a second "on the device" path, an install button, an explanation block or an Advanced disclosure. The install button lives only on the flash-plan card (6). Credential handling is unchanged: cable only, never a server.
 
-**Transitions.** Only a choice or a press moves to the next card; nothing else navigates. A reload or new page session never resumes a card of an earlier run and never joins a probe run in progress: it ends the run and starts at the first card (DEC-152, DEC-158). A flashing in progress (port handover) is not a probe run and continues. A run starts clean, with no remembered pick or earlier-run state in its cards. This replaces the restart card of §1 "Reload with a running probe" once built. The change fades 150 ms; under `prefers-reduced-motion` it is instant.
+**Transitions.** Only a choice or a press moves to the next card; during a run the run's next step (a question, an offer, the probing card) replaces the card the press left. On a run's card Back reads Stop: it ends the run and returns to board selection (default; open to the owner). A reload or new page session never resumes a card of an earlier run and never joins a probe run in progress: it ends the run and starts at the first card (DEC-152, DEC-158). A flashing in progress (port handover) is not a probe run and continues. A run starts clean, with no remembered pick or earlier-run state in its cards. This replaces the restart card of §1 "Reload with a running probe" once built. The change fades 150 ms; under `prefers-reduced-motion` it is instant.
 
 **Layout contract** (nothing shifts):
-- A card is header, body, action area. The action area has a reserved height with fixed slots: primary, secondary, link.
+- A card is header (heading and summary strip), body, action area. The action area has a reserved height with fixed slots: primary, secondary, link, grid cells whose size never follows their content (one row; three stacked rows at 600 px and below).
 - A button that does not apply is `visibility:hidden` or `disabled`, never removed.
 - A question's options sit in a fixed grid sized for its options.
 - The working indicator (WEB-44) has a reserved slot; it appears only after about 400 ms.
 - After first paint no element above the buttons changes height except by the card change.
 
+**Information budget (WEB-69).** Per card: a heading of at most 8 words; a summary strip of at most 2 lines (the board in question unless the heading names it, then the owner's answers in the page's words; no pins, chip, versions, scores, counts or percentages); at most 2 sentences and 35 words of body text; the step's own controls, at most 3 in the body outside an answer grid; at most one Details disclosure, closed; the primary, secondary and link slots and Back. The safety card has 3 bullets and one lead sentence instead of the 2 sentences. An observe-and-answer card (lamp, draw bars, draw corner) draws a preview of what the probe showed with one sentence, and every answer is a button of a fixed grid that is not counted; its bar holds only I don't know and Stop. Pins, where the probe is written and what identification records sit behind Details; service notes and AI reasons are never shown (DEC-141). A finished card leaves nothing visible on the next; "My setups" and the footer show only on board selection.
+
 **Phone and focus.** At 400 px a card is one column and the action area sits at the bottom. On a card change focus moves to the new card's first control, which is the primary button when there is one; Tab order is header, body, actions, link; the change is announced by the live region.
 
-**Outside cards.** Only the debug build's log inspector (WEB-56). Proof: `tools/test_page_cards.js` lists the card at each step and the focus; `--browser` measures header, body, action area and slots before and after each step and fails on a removed button.
+**Outside cards.** Only the debug build's log inspector (WEB-56). Proof: `tools/test_page_cards.js` lists the card at each step of a harness run, the slots, the summary and the focus; `--browser` measures header, body, action area and slots before and after each step, replays every run card against the budget and the card before it, and fails on a removed button, a third sentence and safety text left visible.

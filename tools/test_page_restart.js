@@ -10,7 +10,7 @@ const GRANTED = {builds: BUILDS, granted: true, session: new Map([['LumiLang:por
 const sessions = page => page.requests.filter(request => request.method === 'POST' && request.url === API + '/v1/identify').length;
 const FRESH_MS = 8000;
 const JOINED = /part-way|joined a run|Weiterlauf|Lauf bereits|bereits mitten/;
-const screen = page => page.progress() + ' | ' + page.$('banner').textContent + ' | ' + page.$('fpBox').textContent;
+const screen = page => page.progress() + ' | ' + page.$('banner').textContent + ' | ' + page.stepText();
 
 // A reload in front of a probe that replays its open question when asked `hello`; `pending` false is the control.
 async function reloaded(pending, language, mutate) {

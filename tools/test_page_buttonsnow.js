@@ -41,7 +41,7 @@ async function waitFor(page, ready, limit) {
   return performance.now();
 }
 const CANCEL_MUTATION = [['loop.step = null; attempt(\'cancelled\'', 'attempt(\'cancelled\'']];
-const BUTTON_MUTATION = [['(beside ? \'<p class="hint">\'', '(false ? \'<p class="hint">\'']];
+const BUTTON_MUTATION = [['board ? {secondary: button(\'fpNo\'', 'false ? {secondary: button(\'fpNo\'']];
 
 // What Not this does during a running scan: the problems found, empty when it stopped cleanly.
 async function declineScan(mutate) {
@@ -61,7 +61,7 @@ async function declineScan(mutate) {
 async function shownDelay(mutate, latency) {
   const timers = [], {page, clock} = await openPage({latency, steps: [SCAN_NINE], mutate, timers});
   const shownAt = await waitFor(page, () => inBox(page, 'fpNo'), 3000);
-  const result = {delay: shownAt - clock.answeredAt, running: scanned(page), stop: inBox(page, 'fpStop'), use: inBox(page, 'fpUse')};
+  const result = {delay: shownAt - clock.answeredAt, running: scanned(page), stop: page.$('cardBack').textContent === '‹ Stop', use: inBox(page, 'fpUse')};
   const usedAt = await waitFor(page, () => inBox(page, 'fpUse'), 4000);
   timers.forEach(clearTimeout);
   return Object.assign(result, {useAfter: usedAt - clock.answeredAt, posted: sentLines(page).filter(line => line.t === 'i2cscan').length, usable: inBox(page, 'fpUse')});
@@ -86,23 +86,23 @@ module.exports = async function buttonsNowScenarios({check, scenario}) {
     check(mutated.length > 0, 'the mutated stop is found: ' + mutated.join('; '));
   });
 
-  await scenario('a step that drives pins waits for the consent, then runs beside a Not this that stops it', async function consentGated() {
+  await scenario('a step that drives pins waits for the consent, then runs, and Stop ends it', async function consentGated() {
     const timers = [], {page} = await openPage({latency: 40, steps: [SIGNED('dlc35010r', '7,8')], timers});
     const driving = () => page.sim.sent.filter(line => /^(lamp|draw|step|touchrst|expander|rail|xpt2046) /.test(line));
     check(inBox(page, 'fpTry') && driving().length === 0, 'the consent card stands and nothing is driven: ' + driving().join(' | '));
     page.click('fpTry');
     await page.clock.advance(300);
-    check(driving().length > 0 && inBox(page, 'fpNo') && inBox(page, 'fpStop'), 'after the consent the step runs and Not this is beside it: ' + driving().join(' | '));
-    page.click('fpNo');
+    check(driving().length > 0 && inBox(page, 'fpAnswer0') && page.$('cardBack').textContent === '‹ Stop', 'after the consent the step runs and its question card stands: ' + driving().join(' | '));
+    page.click('cardBack');
     await page.clock.advance(300);
     timers.forEach(clearTimeout);
-    check(attempts(page).some(attempt => attempt.verdict === 'cancelled') && !sentLines(page).some(line => line.t === 'sent' && line.kind === 'lamp'), 'Not this stopped it: cancelled, no sent line');
+    check(page.$('cards').dataset.card === 'select' && !sentLines(page).some(line => line.t === 'sent' && line.kind === 'lamp'), 'Stop ended it: board selection, no sent line');
   });
 
   await scenario('the running card says the probe is measuring, with its own button, in English and German', async function words() {
     for (const [language, hint, button] of [['en-US', 'The probe is measuring this board', 'Not this one'], ['de-DE', 'Die Probe misst dieses Board', 'Nicht diese']]) {
       const timers = [], {page} = await openPage({latency: 100, steps: [SCAN_NINE], language, timers});
-      const text = page.$('fpBox').textContent;
+      const text = page.stepText();
       timers.forEach(clearTimeout);
       check(text.includes(hint) && text.includes(button), language + ': ' + text.replace(/\s+/g, ' ').slice(0, 200));
     }

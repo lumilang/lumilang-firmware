@@ -27,7 +27,7 @@ module.exports = async function touchScenarios({check, scenario}) {
   await scenario('the touch question is the page\'s own words in both languages: yes, no and I don\'t know, nothing driven', async function question() {
     for (const [language, text] of LANGUAGES) {
       const page = await touchPage([askStep()], undefined, {agree: false, page: {lang: language}});
-      check(inBox(page, 'fpAsk') && page.$('fpBox').innerHTML.includes('data-ask="ask.touch"') && plain(page).includes(text) && !page.$('fpBox').innerHTML.includes('LEAK'), language + ': ' + plain(page).join(' | '));
+      check(inBox(page, 'fpAsk') && page.step().includes('data-ask="ask.touch"') && plain(page).includes(text) && !page.step().includes('LEAK'), language + ': ' + plain(page).join(' | '));
       check(inBox(page, 'fpAskYes') && inBox(page, 'fpAskNo') && inBox(page, 'fpAskSkip') && page.sim.sent.filter(line => /^(lamp|draw|touch) /.test(line)).length === 0, language + ': three ways, nothing driven');
     }
     for (const [button, answer] of [['fpAskYes', 'yes'], ['fpAskNo', 'no']]) {

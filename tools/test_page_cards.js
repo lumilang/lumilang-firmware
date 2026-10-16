@@ -2,22 +2,92 @@
 // @req WEB-58
 // @req WEB-59
 // @req WEB-60
-// The card shell of the flashing page: one card on screen, only a press changes it, Back walks the stack, and focus lands on the new card.
-// tools/test_page.js runs the scenarios; `node tools/test_page_cards.js --browser [--shot DIR]` measures the geometry in headless Chromium (a lab check).
+// @req WEB-69
+// The cards of the flashing page: one card on screen, only a press changes it, Back walks the stack (Stop during a run), focus lands on the new card,
+// each run step is its own card with its buttons in the slots, and nothing of a finished card stays. tools/test_page.js runs the scenarios;
+// `node tools/test_page_cards.js --browser [--shot DIR]` measures geometry, the information budget and leftovers in headless Chromium (a lab check).
 
 'use strict';
 const fs = require('fs');
 const os = require('os');
 const path = require('path');
 const {createRequire} = require('module');
-const {loadSettled, detectPage, generatePage, fakeBoards, API} = require('./pageharness');   // namecheck: ok the harness's own exports
-const {BOARD} = require('./test_page_fp');
+const {loadSettled, detectPage, openDetect, generatePage, fakeBoards, fpSession, probeSteps, API, HELLO} = require('./pageharness');   // namecheck: ok the harness's own exports
+const {BOARD, STRONG, SIGNED} = require('./test_page_fp');
+const {probe, service: repairService, OPTIONS} = require('./test_page_probefirst');
 
 const LISTED = 'esp32-4848s040c';
 const FOCUS_LINE = '    firstControl(card).focus();\n';
+const CLEAR_LINE = "    if (!filled) for (const id of SLOTS) $(id).innerHTML = '';\n";
+const count = (html, text) => html.split(text).length - 1;
 const pickBoard = (page, id) => page.$('boardList').querySelectorAll('[data-pick]').find(button => button.dataset.pick === id).click();
 
-async function cardScenarios({check, scenario}) {
+// The information budget of one card (tools/PAGE-SPEC.md §16): the browser check counts what is visible against it.
+const BUDGET = {headingWords: 8, sentences: 2, words: 35, summaryLines: 2, details: 1, bodyControls: 3, safetyBullets: 3, safetySentences: 1};
+
+// --- the run's cards, taken from the harness: what each one draws, for the scenarios here and the browser to replay --------------
+const STEP_PARTS = ['cardHead', 'cardSummary', 'fpBox', 'slotPrimary', 'slotSecondary', 'slotLink'];
+const SAFETY_PARTS = ['probeWarn', 'fpChoice', 'detectWrites', 'detectHow', 'detectMoreHead'];
+const markup = element => element.innerHTML || String(element.textContent || '').replace(/&/g, '&amp;').replace(/</g, '&lt;');
+const snapshot = (page, label, parts = STEP_PARTS) => ({label, card: page.$('cards').dataset.card, run: !!page.$('cards').dataset.run, back: page.$('cardBack').textContent,
+  html: Object.fromEntries(parts.map(id => [id, markup(page.$(id))]))});
+const ASK = (question, options) => ({kind: 'ask', id: 'ask.' + question, question_key: 'step.ask.' + question, options, why: ''});
+const RUN_STEPS = [ASK('shape', ['rect', 'round', 'dont_know']), ASK('touch', []), ASK('diagonal', ['3.5', '7', 'other', 'dont_know']), ASK('photo', []), SIGNED('dlc35010r', '7,8')];
+const ASKED = new RegExp('data-ask="([^"]+)"');
+// A button in a step's body that is neither an answer of its grid nor the size field's or the photo card's own.
+const LOOSE_BUTTON = new RegExp('<button(?![^>]*id="(?:fpAnswer\\d+|fpAskSize\\d+|fpAskYes|fpAskNo|fpAskUse|fpAskPhoneOpen)")');
+const DRAW_BUILDS = ['probe-esp32s3.bin', {name: 'panel-esp32s3'}, {name: 'panel-esp32s3-4mb', chain: true}, 'panel-ota-esp32s3.bin'];
+
+// What a person presses on each card of a run, until the install is offered.
+function pressOn(page) {
+  const box = page.step();
+  for (const id of ['fpAskSize0', 'fpAskYes', 'fpTry', 'fpAnswer0', 'fpAskSkip']) if (box.includes('id="' + id + '"')) { page.click(id); return true; }
+  return false;
+}
+// One detection run, card by card: the safety card, Start detection, then every card the run shows until the offer to install.
+async function detectionRun(options = {}) {
+  const page = await detectPage({probe: {mode: 'boot-report', fp: BOARD, hello: HELLO, steps: probeSteps()}, mutate: options.mutate,
+    service: fpSession.service({candidates: [STRONG], steps: RUN_STEPS.map(step => Object.assign({}, step))})});
+  await page.clock.advance(60);
+  await openDetect(page);
+  const shots = [snapshot(page, 'detect', STEP_PARTS.concat(SAFETY_PARTS))];
+  page.click('fpIdentify');
+  for (let spent = 0; spent < 600 && !page.step().includes('id="fpUse"'); spent++) {
+    await page.clock.advance(100);
+    const last = shots[shots.length - 1], seen = snapshot(page, '');
+    if (seen.card === last.card && seen.html.fpBox === last.html.fpBox) continue;
+    seen.label = seen.card + '-' + shots.filter(shot => shot.card === seen.card).length;
+    shots.push(seen);
+    pressOn(page);
+  }
+  return {page, shots};
+}
+// A chosen board's test: its consent, the bars and corner pictures, and the failure card after an answer no setting mends.
+async function drawRun() {
+  const page = await detectPage({probe: {mode: 'boot-report', hello: HELLO, steps: probe()}, builds: DRAW_BUILDS, service: repairService()});
+  pickBoard(page, LISTED);
+  await page.install('new', {chip: 'ESP32-S3'});
+  for (let spent = 0; spent < 120 && !page.step().includes('id="testTry"'); spent++) await page.clock.advance(250);
+  const shots = [snapshot(page, 'test-consent')];
+  page.click('testTry');
+  for (const [pattern, answer] of [['bars', 'garbled'], ['corner', 'tl']]) {
+    for (let spent = 0; spent < 120 && !page.step().includes('data-preview="' + pattern + '"'); spent++) await page.clock.advance(250);
+    shots.push(snapshot(page, 'draw-' + pattern));
+    page.click('fpAnswer' + OPTIONS[pattern].indexOf(answer));
+    await page.clock.advance(300);
+  }
+  for (let spent = 0; spent < 400 && !page.step().includes('id="fpTestFailed"'); spent++) await page.clock.advance(250);
+  shots.push(snapshot(page, 'test-failed'));
+  return shots;
+}
+// Every card a run can show, once: the browser replays these.
+async function cardTour() {
+  const {shots} = await detectionRun();
+  const none = await fpSession({fp: BOARD, identify: true, svc: fpSession.service({candidates: [], steps: [{kind: 'none', commands: [], why: ''}]})});
+  return shots.concat(snapshot(none, 'none'), await drawRun());
+}
+
+async function shellScenarios({check, scenario}) {
   await scenario('every step is one card, nothing but a press changes it, and Back walks the stack (WEB-58)', async function cardSequence() {
     const page = await loadSettled({probe: {mode: 'silent'}}), seen = [];
     const note = label => seen.push(label + '=' + page.$('cards').dataset.card);
@@ -28,22 +98,10 @@ async function cardScenarios({check, scenario}) {
     await page.clock.advance(5000); note('idle');
     page.click('cardBack'); note('back');
     page.click('detectOpen'); note('detect');
-    check(page.$('cardHead').textContent === 'Detect your board', 'the detection card has its heading: ' + page.$('cardHead').textContent);
+    check(page.$('cardHead').textContent === 'Detect your board' && page.$('cardBack').textContent === '‹ Back', 'the safety card has its heading, and Back is Back: ' + page.$('cardHead').textContent);
     page.click('cardBack'); note('back');
     check(seen.join(' ') === 'load=select pick=board idle=board back=select detect=detect back=select', 'the cards: ' + seen.join(' '));
-  });
-
-  await scenario('a probe run stays on the detection card until the person presses something (WEB-58)', async function probeRunStays() {
-    const page = await detectPage({probe: {mode: 'boot-report', fp: BOARD}});
-    page.click('detectOpen');
-    for (let tries = 0; tries < 100 && !page.$('fpChoice').innerHTML.includes('id="fpIdentify"'); tries++) {
-      await new Promise(resolve => setTimeout(resolve, 20));
-      await page.clock.advance(1);
-    }
-    page.click('fpIdentify');
-    const cards = new Set();
-    for (let spent = 0; spent < 16000; spent += 500) { await page.clock.advance(500); cards.add(page.$('cards').dataset.card); }
-    check(page.sim.sent.includes('hello') && cards.size === 1 && cards.has('detect'), 'the probe ran and the card held: ' + [...cards]);
+    check(['cardSummary', ...STEP_PARTS.slice(3)].every(id => !page.$(id).innerHTML), 'back on the list, the side card’s slots and summary are empty');
   });
 
   await scenario('a card change moves focus to the new card and names it once in the live region; the check fails without the focus (WEB-60)', async function focusMoves() {
@@ -61,15 +119,64 @@ async function cardScenarios({check, scenario}) {
     check(mutant.document.activeElement !== mutant.$('side'), 'mutation: a card change that keeps the old focus is caught');
   });
 
-  await scenario('every card is a header, a body and an action area with fixed primary, secondary and link slots (WEB-59)', async function cardShape() {
+  await scenario('every card is a header with a summary strip, a body and an action area with fixed primary, secondary and link slots (WEB-59)', async function cardShape() {
     const html = generatePage(), css = html.match(new RegExp('<style>[^]*?</style>', 'g')).join('');
     const shapes = [...html.matchAll(new RegExp('<section class="screen-card" id="(\\w+)"[^]*?<header class="card-head">[^]*?<div class="card-body">[^]*?<div class="card-actions">' +
-      '<div class="slot primary">[^]*?</div><div class="slot secondary"></div><div class="slot link">', 'g'))].map(found => found[1]);
+      '<div class="slot primary"[^>]*>[^]*?</div><div class="slot secondary"[^>]*></div><div class="slot link">', 'g'))].map(found => found[1]);
     check(shapes.join(' ') === 'picker side', 'both cards have the three rows and slots in order: ' + shapes);
-    check(css.includes('.screen-card{height:100%;display:grid;grid-template:auto minmax(0,1fr) 76px/minmax(0,1fr)') && css.includes('.slot:empty{visibility:hidden}'),
-          'the rows have fixed heights and an empty slot keeps its place');
+    check(css.includes('.screen-card{height:100%;display:grid;grid-template:auto minmax(0,1fr) 76px/minmax(0,1fr)') && css.includes('.slot:empty{visibility:hidden}') &&
+          new RegExp('\\.card-summary\\{[^}]*height:2\\.5em').test(css), 'the rows have fixed heights, the summary keeps two lines and an empty slot keeps its place');
   });
 }
+
+async function runScenarios({check, scenario}) {
+  await scenario('a detection run shows each step as its own card, its buttons in the slots, and Back is Stop (WEB-58, WEB-59)', async function runCards() {
+    const {page, shots} = await detectionRun();
+    const cards = shots.map(shot => shot.card).filter((card, index, all) => card !== all[index - 1]);
+    check(cards.join(' ') === 'detect probing ask offer look offer', 'the cards of one run: ' + cards.join(' '));
+    check(shots.filter(shot => shot.card === 'ask').map(shot => ASKED.exec(shot.html.fpBox)[1]).join() === 'ask.shape,ask.touch,ask.diagonal,ask.photo', 'one card per question');
+    const loose = shots.filter(shot => shot.card !== 'detect' && LOOSE_BUTTON.test(shot.html.fpBox));
+    check(!loose.length, 'every button of a step sits in a slot or its answer grid: ' + loose.map(shot => shot.label));
+    check(shots.slice(1).every(shot => shot.run && shot.back === '‹ Stop') && !shots[0].run && shots[0].back === '‹ Back', 'Back reads Stop on every run card and Back on the safety card');
+    check(shots.filter(shot => shot.card !== 'detect').every(shot => STEP_PARTS.slice(3).every(id => count(shot.html[id], '<button') <= 1)), 'one button per slot');
+    const summary = shots[shots.length - 1].html.cardSummary;
+    const asked = shots.find(shot => shot.card === 'look').html.cardSummary;
+    check(asked.split('<br>').length === 2 && asked.includes('Elecrow') && asked.includes('Rectangular · touch · About 3.5 in'), 'the summary strip: the board, then the answers in the page’s words: ' + asked);
+    check(!summary.includes('Elecrow') && summary.includes('Rectangular'), 'on the offer the heading names the board, so the strip does not: ' + summary);
+    page.click('cardBack');
+    check(page.$('cards').dataset.card === 'select' && !page.$('cards').dataset.run && ['cardSummary', ...STEP_PARTS.slice(3)].every(id => !page.$(id).innerHTML), 'Stop ends the run on board selection; the side card keeps no slot or summary of it');
+    const mutant = (await detectionRun({mutate: [[CLEAR_LINE, '']]})).page;
+    mutant.click('cardBack');
+    check(STEP_PARTS.slice(3).some(id => mutant.$(id).innerHTML), 'mutation: a card change that keeps the last step’s buttons is caught');
+  });
+
+  await scenario('the safety card holds the bullets and Start detection; on every later card the CSS hides them, and on the safety card the run’s body (WEB-58)', async function safetyHidden() {
+    const css = generatePage().match(new RegExp('<style>[^]*?</style>', 'g')).join('');
+    check(css.includes('#cards:not([data-card="detect"]) :is(#probeWarn,#detectMore,#fpChoice),#cards[data-card="detect"] #fpBox,#cards[data-run] #fpCheck{display:none}'), 'the rule that hides an earlier card’s parts');
+    const {shots} = await detectionRun();
+    check(count(shots[0].html.probeWarn, '<li>') === BUDGET.safetyBullets && shots[0].html.slotPrimary.includes('id="fpIdentify"') && shots[0].html.slotLink.includes('id="detectTell"'),
+          'three bullets, Start detection in the primary slot, the session form behind the link: ' + shots[0].html.slotLink);
+  });
+
+  await scenario('every screen-test card draws the picture and one button per answer the probe offers, in a fixed grid (WEB-59, WEB-68)', async function drawCards() {
+    const shots = await drawRun();
+    check(shots.map(shot => shot.card).join(' ') === 'test look look test', 'consent, the two pictures, the failure: ' + shots.map(shot => shot.label + '=' + shot.card).join(' '));
+    for (const shot of shots.filter(shot => shot.card === 'look')) {
+      const pattern = shot.label.slice('draw-'.length), answers = count(shot.html.fpBox, 'id="fpAnswer');
+      check(shot.html.fpBox.includes('data-preview="' + pattern + '"') && answers === OPTIONS[pattern].length && shot.html.fpBox.includes('class="fpaskgrid" data-options="' + answers + '"'),
+            pattern + ': the preview and ' + OPTIONS[pattern].length + ' answers in the grid: ' + answers);
+    }
+    const corner = shots.find(shot => shot.label === 'draw-corner').html.fpBox;
+    check(['Top left', 'Top right', 'Bottom left', 'Bottom right', 'No square'].every(label => corner.includes('>' + label + '<')), 'the corner answers in the page’s words');
+  });
+}
+
+async function cardScenarios(tools) {
+  await shellScenarios(tools);
+  await runScenarios(tools);
+}
+
+// --- the browser check -------------------------------------------------------------------------------------------------------------
 
 // Each visible card's rows and slots, the focused control, and the page's horizontal overflow.
 function measure() {
@@ -77,8 +184,50 @@ function measure() {
   const box = node => { const rect = node.getBoundingClientRect(); return [rect.x, rect.y, rect.width, rect.height].map(Math.round).join(','); };
   return {card: document.getElementById('cards').dataset.card, head: box(card.querySelector('.card-head')), body: box(card.querySelector('.card-body')),
     actions: box(card.querySelector('.card-actions')), slots: [...card.querySelectorAll('.card-actions .slot')].map(box).join(' '),
+    buttons: [...card.querySelectorAll('.card-actions button')].map(button => button.id),
     focus: card.contains(document.activeElement) ? document.activeElement.id || document.activeElement.tagName : 'outside',
     overflow: document.documentElement.scrollWidth - window.innerWidth, animations: document.getAnimations().length};
+}
+// What the visible card shows against the budget; runs in the page, so the budget comes in as an argument.
+function overBudget(budget) {
+  const card = [...document.querySelectorAll('.screen-card')].find(node => node.getClientRects().length), problems = [];
+  const shown = node => node.getClientRects().length > 0 && getComputedStyle(node).visibility !== 'hidden' && !node.closest('details:not([open]) > :not(summary)');
+  const body = card.querySelector('.card-body'), safety = document.getElementById('cards').dataset.card === 'detect';
+  const outside = node => !node.closest('.fpaskgrid, .fpprev, #progress, summary, button');
+  const blocks = [...body.querySelectorAll('p, li, .notice > strong')].filter(shown).filter(outside).filter(node => !node.parentElement.closest('p, li, label'));
+  const bullets = blocks.filter(node => node.tagName === 'LI'), text = blocks.filter(node => node.tagName !== 'LI').map(node => node.textContent.trim()).join(' ');
+  const sentences = (text.match(new RegExp('[^.!?]+[.!?]+(?=\\s|$)', 'g')) || []).length, words = text.split(new RegExp('\\s+')).filter(Boolean).length;
+  const heading = card.querySelector('.card-head h2').textContent.trim().split(new RegExp('\\s+')).length, summary = card.querySelector('.card-summary');
+  const details = [...body.querySelectorAll('details')].filter(shown), controls = [...body.querySelectorAll('button, input, select, textarea')].filter(shown).filter(node => !node.closest('.fpaskgrid'));
+  if (heading > budget.headingWords) problems.push('heading of ' + heading + ' words');
+  if (summary && (summary.innerHTML.split('<br>').length > budget.summaryLines || summary.scrollHeight > summary.clientHeight + 1)) problems.push('summary over two lines');
+  if (sentences > (safety ? budget.safetySentences : budget.sentences)) problems.push(sentences + ' sentences: ' + text.slice(0, 120));
+  if (words > budget.words) problems.push(words + ' words');
+  if (bullets.length > (safety ? budget.safetyBullets : 0)) problems.push(bullets.length + ' bullets');
+  if (details.length > budget.details || details.some(node => node.open)) problems.push(details.length + ' Details, open: ' + details.some(node => node.open));
+  if (controls.length > budget.bodyControls) problems.push(controls.length + ' controls in the body outside the answer grid');
+  return problems;
+}
+// The content a person sees on the visible card: the body's text and controls and the slots' buttons, Back aside.
+function noteVisible() {
+  const card = [...document.querySelectorAll('.screen-card')].find(node => node.getClientRects().length);
+  const shown = node => node.getClientRects().length > 0 && getComputedStyle(node).visibility !== 'hidden' && !node.closest('details:not([open]) > :not(summary)');
+  window.cardSeen = [...card.querySelectorAll('.card-body p, .card-body li, .card-body button, .card-body input, .card-body details, .card-actions button:not(#cardBack)')].filter(shown);
+}
+// What of the last card is still visible on this one.
+function leftovers() {
+  const shown = node => node.isConnected && node.getClientRects().length > 0 && getComputedStyle(node).visibility !== 'hidden' && !node.closest('details:not([open]) > :not(summary)');
+  return (window.cardSeen || []).filter(shown).map(node => node.id || node.tagName + ':' + node.textContent.trim().slice(0, 30));
+}
+// A run card from the harness, drawn into the real page: the safety card's parts once, every later card's head, summary, body and slots.
+function replay(shot) {
+  for (const [id, html] of Object.entries(shot.html)) document.getElementById(id).innerHTML = html;
+  const cards = document.getElementById('cards');
+  cards.dataset.card = shot.card;
+  if (shot.run) cards.dataset.run = 'on'; else delete cards.dataset.run;
+  document.getElementById('detectPanel').hidden = false;
+  document.getElementById('boardCard').hidden = true;
+  document.getElementById('cardBack').textContent = shot.back;
 }
 const STEPS = [
   ['load', () => {}],
@@ -89,6 +238,17 @@ const STEPS = [
   ['back', () => document.getElementById('cardBack').click()],
 ];
 
+// What one step broke: a row or slot that moved against the card's first look, a removed button, focus outside, sideways scroll, motion under reduce.
+function stepProblems(step, seen, before, firstCard, animated) {
+  const problems = [];
+  for (const row of ['head', 'body', 'slots']) if (seen[row] !== before[row]) problems.push(step + ': the ' + row + ' moved ' + before[row] + ' -> ' + seen[row]);
+  if (seen.actions !== firstCard.actions) problems.push(step + ': the action area moved ' + seen.actions);
+  for (const id of before.buttons) if (!seen.buttons.includes(id)) problems.push(step + ': the ' + id + ' button was removed, not hidden');
+  if (seen.focus === 'outside') problems.push(step + ': focus is outside the card');
+  if (seen.overflow > 0) problems.push(step + ': the page scrolls sideways by ' + seen.overflow);
+  if (animated) problems.push(step + ': a card change animates under reduced motion');
+  return problems;
+}
 // One pass of the steps; `plant` runs in the page after the first is measured, for a mutant the check must catch.
 async function walkSteps(page, label, shots, plant) {
   const problems = [], first = {};
@@ -98,14 +258,29 @@ async function walkSteps(page, label, shots, plant) {
     const animating = (await page.evaluate(measure)).animations;
     await new Promise(resolve => setTimeout(resolve, 250));
     const seen = await page.evaluate(measure);
-    const before = first[seen.card] = first[seen.card] || seen;
-    for (const row of ['head', 'body', 'slots']) if (seen[row] !== before[row]) problems.push(step + ': the ' + row + ' moved ' + before[row] + ' -> ' + seen[row]);
-    if (seen.actions !== first[Object.keys(first)[0]].actions) problems.push(step + ': the action area moved ' + seen.actions);
-    if (seen.focus === 'outside') problems.push(step + ': focus is outside the card');
-    if (seen.overflow > 0) problems.push(step + ': the page scrolls sideways by ' + seen.overflow);
-    if (label.includes('reduce') && animating) problems.push(step + ': a card change animates under reduced motion');
+    first[seen.card] = first[seen.card] || seen;
+    problems.push(...stepProblems(step, seen, first[seen.card], first[Object.keys(first)[0]], label.includes('reduce') && animating));
     if (shots && ['load', 'pick', 'detect'].includes(step)) await page.screenshot({path: path.join(shots, 'cards-' + label + '-' + step + '.png')});
-    console.log('      ' + step.padEnd(7) + seen.card.padEnd(7) + 'actions ' + seen.actions + '  focus ' + seen.focus);
+    console.log('      ' + step.padEnd(14) + seen.card.padEnd(8) + 'actions ' + seen.actions + '  focus ' + seen.focus);
+  }
+  return problems;
+}
+// The run's cards replayed in order: each keeps the side card's rows, stays in budget, and shows nothing of the card before it.
+async function walkTour(page, tour, label, shots, plant) {
+  const problems = [];
+  let rows = null;
+  for (const shot of tour) {
+    await page.evaluate(noteVisible);
+    await page.evaluate(replay, shot);
+    if (plant) await page.evaluate(plant);
+    const seen = await page.evaluate(measure), over = await page.evaluate(overBudget, BUDGET), left = await page.evaluate(leftovers);
+    rows = rows || seen;
+    for (const row of ['head', 'body', 'actions', 'slots']) if (seen[row] !== rows[row]) problems.push(shot.label + ': the ' + row + ' moved ' + rows[row] + ' -> ' + seen[row]);
+    for (const problem of over) problems.push(shot.label + ': over budget, ' + problem);
+    if (shot !== tour[0] && left.length) problems.push(shot.label + ': still visible from the card before: ' + left.join(', '));
+    if (seen.overflow > 0) problems.push(shot.label + ': the page scrolls sideways by ' + seen.overflow);
+    if (shots) await page.screenshot({path: path.join(shots, 'card-' + label + '-' + shot.label + '.png')});
+    console.log('      ' + shot.label.padEnd(14) + shot.card.padEnd(8) + (over.length ? 'OVER ' + over.join('; ') : 'in budget'));
   }
   return problems;
 }
@@ -129,10 +304,20 @@ async function openPage(browser, file, width, scheme, motion) {
   return page;
 }
 
+// A mutant the check must catch; `caught` is what it found.
+function reportMutant(what, caught) {
+  if (!caught.length) { console.log('  FAIL  ' + what + ' went unseen'); return 1; }
+  console.log('  ok    ' + what + ' caught: ' + caught[0]);
+  return 0;
+}
+const EXTRA_TEXT = () => document.getElementById('fpBox').insertAdjacentHTML('beforeend', '<p>One sentence too many. And another one here.</p>');
+const SHOW_SAFETY = () => document.head.insertAdjacentHTML('beforeend', '<style>#cards #probeWarn{display:block!important}</style>');
+
 async function browserCheck(shots) {
   const puppeteer = createRequire(process.env.NODE_PATH + '/x')('puppeteer-core');
   const file = path.join(fs.mkdtempSync(path.join(os.tmpdir(), 'page-cards-')), 'index.html');
   fs.writeFileSync(file, generatePage(undefined, 'index.html', null, {DF_SETUP_API: API}));
+  const tour = await cardTour();
   const browser = await puppeteer.launch({executablePath: process.env.CHROME, args: ['--no-sandbox', '--headless=new']});
   const open = (width, scheme, motion) => openPage(browser, file, width, scheme, motion);
   let failures = 0;
@@ -140,15 +325,16 @@ async function browserCheck(shots) {
     for (const [scheme, motion] of [['dark', 'no-preference'], ['light', 'reduce']]) {
       const label = width + '-' + scheme + (motion === 'reduce' ? '-reduce' : ''), page = await open(width, scheme, motion);
       console.log(label);
-      const problems = await walkSteps(page, label, shots);
+      const problems = (await walkSteps(page, label, shots)).concat(await walkTour(page, tour, label, scheme === 'dark' ? shots : null));
       failures += problems.length;
       for (const problem of problems) console.log('  FAIL  ' + problem);
       await page.close();
     }
     const mutant = await open(width, 'dark', 'no-preference');
-    console.log(width + ' mutant: the Detect button is removed after load');
-    const caught = await walkSteps(mutant, width + '-mutant', null, () => document.getElementById('detectOpen').remove());
-    if (!caught.length) { failures++; console.log('  FAIL  a removed button went unseen'); } else console.log('  ok    caught: ' + caught[0]);
+    console.log(width + ' mutants: a removed button, a card over budget, an earlier card left visible');
+    failures += reportMutant('a removed button', await walkSteps(mutant, width + '-mutant', null, () => document.getElementById('detectOpen').remove()));
+    failures += reportMutant('a third sentence', (await walkTour(mutant, tour.slice(1, 2), width + '-mutant', null, EXTRA_TEXT)).filter(problem => problem.includes('over budget')));
+    failures += reportMutant('the safety text on a later card', (await walkTour(mutant, tour.slice(0, 2), width + '-mutant', null, SHOW_SAFETY)).filter(problem => problem.includes('still visible')));
     await mutant.close();
   }
   await browser.close();
@@ -160,7 +346,8 @@ module.exports = cardScenarios;
 if (require.main === module) {
   if (process.argv.includes('--help') || process.argv.includes('-h')) {
     console.log('usage: node tools/test_page_cards.js [--browser [--shot DIR]]\n  without --browser: the card scenarios on the page harness\n' +
-      '  --browser: header, body, action area and slots keep their boxes across steps at 400 and 1280 px, both colour schemes; needs CHROME and NODE_PATH with puppeteer-core');
+      '  --browser: rows and slots keep their boxes across steps, and every run card (replayed from the harness) stays in the information budget and\n' +
+      '  shows nothing of the card before it, at 400 and 1280 px in both colour schemes; --shot writes a PNG per card; needs CHROME and NODE_PATH with puppeteer-core');
     process.exit(0);
   }
   const shots = process.argv.includes('--shot') ? process.argv[process.argv.indexOf('--shot') + 1] : null;

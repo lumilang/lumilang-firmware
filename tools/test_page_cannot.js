@@ -25,14 +25,14 @@ const CAUSES = {
   'no draw row in time': {draw: () => true, class: 'silent'},
 };
 const TEXT = {
-  en: {cannot: 'This test cannot check your display yet. Nothing is wrong with your board. You can continue; the panel software will show the picture.', go: 'Continue installing', stop: 'Stop and install nothing', list: 'Back to the list',
+  en: {cannot: 'Nothing is wrong with your board: continue, and the panel software shows the picture.', go: 'Continue installing', stop: '‹ Stop', list: 'Choose the board from the list',
        failed: 'The settings did not pass the test.'},
-  'de-DE': {cannot: 'Dieser Test kann dein Display noch nicht prüfen. An deinem Board ist nichts defekt. Du kannst fortfahren; die Panel-Software zeigt das Bild.', go: 'Weiter installieren', stop: 'Abbrechen und nichts installieren', list: 'Zurück zur Liste',
+  'de-DE': {cannot: 'An deinem Board ist nichts defekt: mach weiter, die Panel-Software zeigt das Bild.', go: 'Weiter installieren', stop: '‹ Abbrechen', list: 'Board aus der Liste wählen',
             failed: 'Die Einstellungen haben den Test nicht bestanden.'},
 };
-const inBox = (page, id) => page.$('fpBox').innerHTML.includes('id="' + id + '"');
-const words = page => page.$('fpBox').textContent.replace(/\s+/g, ' ').trim();
-const everything = page => page.$('fpBox').innerHTML + page.$('banner').innerHTML + page.$('banner').textContent;
+const inBox = (page, id) => page.step().includes('id="' + id + '"');
+const words = page => page.stepText().replace(/\s+/g, ' ').trim();
+const everything = page => page.step() + page.$('banner').innerHTML + page.$('banner').textContent;
 
 async function tested(behave, language = 'en') {
   const page = await detectPage({lang: language, probe: {mode: 'boot-report', hello: HELLO, steps: odd(behave), chip: 'ESP32-S3'}, builds: BUILDS, service: service()});
@@ -52,8 +52,8 @@ module.exports = async function cannotScenarios({check, scenario}) {
     for (const [name, cause] of Object.entries(CAUSES)) for (const language of ['en', 'de-DE']) {
       const page = await tested(cause, language), text = words(page), said = TEXT[language];
       check(inBox(page, 'fpTestCannot') && !inBox(page, 'fpTestFailed') && text.includes(said.cannot), language + ' ' + name + ': ' + text);
-      check(text.includes(said.go) && text.includes(said.list) && text.includes(said.stop) && inBox(page, 'testGoOn') && inBox(page, 'testPicker') && inBox(page, 'testStop') &&
-            page.$('fpBox').innerHTML.includes('class="btn" id="testGoOn"'), language + ' ' + name + ': Continue (primary), the list, cancel');
+      check(text.includes(said.go) && text.includes(said.list) && page.$('cardBack').textContent === said.stop && inBox(page, 'testGoOn') && inBox(page, 'testPicker') &&
+            page.$('slotPrimary').innerHTML.includes('class="btn" id="testGoOn"'), language + ' ' + name + ': Continue (primary), the list, and Back is Stop');
       check(!text.includes(said.failed) && !everything(page).includes(PLANT) && !everything(page).includes(PLANT_WHY), language + ' ' + name + ': no raw probe text, no "did not pass"');
       check(language === 'en' ? !/[äöüß]|Weiter|Zurück/.test(text) : !/ the | cannot | is wrong /.test(text), language + ' ' + name + ': one language only: ' + text);
     }

@@ -76,7 +76,6 @@ function setupSessionBody(env, first) {
   return body;
 }
 
-const ANSWER_HELP_REASONS = ['no-key', 'off', 'budget', 'cost-cap', 'failed'];
 const RENEW_EARLY_MS = 30000;
 
 function makeSetupSession(env) {
@@ -127,12 +126,11 @@ function makeSetupSession(env) {
     return answer;
   }
 
-  // Without a fingerprint (the install page) the words alone name boards (the service's text match) and say why its AI source did not help.
+  // Without a fingerprint (the install page) the words alone name boards (the service's text match); why its AI source did not help stays in the reply (DEC-141).
   async function suggest(entry) {
     const reply = await taken('POST', at(entry) + '/candidates', {client: {kind: 'page', version: env.page}, share: !env.shareOff()}, entry.key);
     if (!reply) return;
-    const reason = reply.ai === 'pending' ? 'pending' : ANSWER_HELP_REASONS.includes(reply.ai_reason) ? reply.ai_reason : null;
-    S.suggest = {names: (reply.suggestions || []).map(card => String(card.name || card.board || card.id)), reason};
+    S.suggest = {names: (reply.suggestions || []).map(card => String(card.name || card.board || card.id))};
   }
 
   // The phone link expires (`upload.expires`): a new one is asked for just before, so the code on screen works; a refusal stops it.
@@ -242,8 +240,7 @@ function setupForms(env, ss) {
   function suggestionsHtml() {
     const found = S.suggest;
     if (!found) return '';
-    return '<p id="ssSuggest" class="hint">' + tx(found.names.length ? 'ss.suggest' : 'ss.nosuggest', {names: found.names.join(', ')}) + '</p>' +
-      (found.reason ? '<p id="ssAi" class="hint">' + tx('ss.ai.' + found.reason) + '</p>' : '');
+    return '<p id="ssSuggest" class="hint">' + tx(found.names.length ? 'ss.suggest' : 'ss.nosuggest', {names: found.names.join(', ')}) + '</p>';
   }
   function drawLive() {
     const live = $('ssLive');

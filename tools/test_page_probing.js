@@ -16,7 +16,7 @@ const WORDS = {
     writing: 'Die Firmware wird geschrieben', preparing: 'Das Schreiben wird vorbereitet', unplug: 'Zieh das Board nicht ab.', details: /^Teil \d von \d · [\d,]+ von [\d,]+ (MB|KB) · (\d+|…) KB\/s/},
 };
 const text = html => html.replace(new RegExp('<[^>]*>', 'g'), ' ').replace(new RegExp('\\s+', 'g'), ' ').trim();
-const hasButton = page => page.$('fpChoice').innerHTML.includes('id="fpIdentify"');
+const hasButton = page => page.choice().includes('id="fpIdentify"');
 const sessions = page => page.requests.filter(request => request.method === 'POST' && request.url === API + '/v1/identify').length;
 const fingerprints = page => page.sim.sent.filter(line => line === 'fingerprint silicon').length;
 const status = page => ({sentence: page.$('progStatus').textContent, note: page.$('unplug').hidden ? '' : page.$('unplug').textContent});
@@ -42,19 +42,20 @@ module.exports = async function probingScenarios({check, scenario}) {
       check(seen.write && seen.write.sentence === words.writing && seen.write.note === words.unplug && /^\d+%$/.test(seen.write.percent) && words.details.test(seen.write.details),
             'mid-write: sentence, percent, details row and warning: ' + JSON.stringify(seen.write));
       check(page.writes.length === 1, 'the flash ran once: ' + page.writes.length);
-      check(!hasButton(page) && text(page.$('fpChoice').innerHTML).includes(words.running), 'no start button, the running sentence: ' + text(page.$('fpChoice').innerHTML));
+      check(!hasButton(page) && text(page.choice()).includes(words.running), 'no start button, the running sentence: ' + text(page.choice()));
       check(JSON.stringify(status(page)) === JSON.stringify({sentence: words.probing, note: words.unplug}), 'mid-probe status and warning: ' + JSON.stringify(status(page)));
       check(generatePage(FIRST).includes('id="progStatus" aria-live="polite"'), 'the status sentence is a polite live region');
       check(fingerprints(page) === 1, 'the fingerprint was asked for once with nothing pressed after Start detection: ' + fingerprints(page));
       await page.clock.advance(60000);
       check(sessions(page) === 1 && fingerprints(page) === 1, 'and no second begin later: ' + sessions(page) + ' ' + fingerprints(page));
-      check(!hasButton(page) && !page.$('fpBox').innerHTML.includes('id="fpRunning"'), 'a candidate card waits on the person: its buttons are the choice, no Start beside it (test_page_onestep.js)');
+      check(!hasButton(page) && !page.step().includes('id="fpRunning"'), 'a candidate card waits on the person: its buttons are the choice, no Start beside it (test_page_onestep.js)');
     });
   }
 
   await scenario('a probe that is idle after the flash is followed too, and an unplug brings Start detection back', async function idleAfterFlash() {
     const page = await detectPage({probe: {mode: 'boot-report', fp: BOARD}, builds: FIRST, rom: FLASHER});
     await page.clock.advance(60);
+    page.click('detectOpen');
     check(hasButton(page), 'before anything: the button');
     await page.install('probe');
     check(!hasButton(page) && sessions(page) === 0 && fingerprints(page) === 1, 'running, the fingerprint is being read: ' + hasButton(page) + sessions(page));
@@ -75,6 +76,7 @@ module.exports = async function probingScenarios({check, scenario}) {
     const idle = await detectPage({probe: {mode: 'boot-report', fp: BOARD}, builds: FIRST, env: {debug: true}});
     await idle.attach();
     await idle.clock.advance(3000);
+    idle.click('detectOpen');
     check(hasButton(idle) && JSON.stringify(status(idle)) === JSON.stringify({sentence: '', note: ''}) && sessions(idle) === 0, 'idle: the button, no status, no session: ' + JSON.stringify(status(idle)));
     const busy = await detectPage({probe: {mode: 'boot-report', runsAtBoot: true, fp: BOARD}, builds: FIRST, env: {debug: true}});
     await busy.attach();

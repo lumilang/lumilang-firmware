@@ -15,10 +15,10 @@ const stepFor = candidate => SIGNED(candidate.board, '2,1');
 
 // The buttons that look primary on the panel (a `btn` that is not `ghost`), over the card that asks and the panel's own two blocks.
 const BUTTON = new RegExp('<button class="btn( [^"]*)?"[^>]*>', 'g');
-const primaries = page => ([page.$('banner').innerHTML, page.$('fpChoice').innerHTML, page.$('fpBox').innerHTML].join('')
+const primaries = page => ([page.$('banner').innerHTML, page.$('fpChoice').innerHTML, page.step()].join('')
   .match(BUTTON) || []).filter(tag => !/ghost|disabled/.test(tag)).length;
-const visibleText = page => [page.$('banner').innerHTML, page.$('fpChoice').innerHTML, page.$('fpBox').innerHTML].join(' ').replace(new RegExp('<[^>]*>', 'g'), ' ');
-const startShown = page => page.$('fpChoice').innerHTML.includes('id="fpIdentify"');
+const visibleText = page => [page.$('banner').innerHTML, page.$('fpChoice').innerHTML, page.step()].join(' ').replace(new RegExp('<[^>]*>', 'g'), ' ');
+const startShown = page => page.choice().includes('id="fpIdentify"');
 const bootedProbe = page => page.clock.advance(2000);   // the probe has been up for a while: its board line is the one it replays on sync
 const FLASHER = {chip: 'ESP32-S3', flashId: 0x1740ef, manualGate: true};
 const stateOf = page => page.$('progress').dataset.state;
@@ -28,15 +28,16 @@ module.exports = async function oneStepScenarios({check, scenario}) {
   await scenario('one primary button at a time: idle has Start, a running probe has none, an open card has its own', async function oneButtonPerState() {
     const idle = await detectPage({probe: {mode: 'boot-report', fp: BOARD}});
     await idle.clock.advance(60);
+    idle.click('detectOpen');
     check(primaries(idle) === 1 && startShown(idle), 'idle: Start detection only');
     const running = await detectPage({probe: {mode: 'boot-report', runsAtBoot: true, fp: BOARD}, env: {debug: true}});
     await running.attach();
     await running.clock.advance(3000);
     check(primaries(running) === 0 && !startShown(running), 'a running probe: no button');
     const open = await asking(strong);
-    check(primaries(open) === 1 && !startShown(open) && open.$('fpBox').innerHTML.includes('<button class="btn" id="fpTry"') && open.document.activeElement === open.$('fpTry'),
+    check(primaries(open) === 1 && !startShown(open) && open.step().includes('<button class="btn" id="fpTry"') && open.document.activeElement === open.$('fpTry'),
           'an open card: the step button is the one, focused, and Start is gone: ' + plain(open).join(' | '));
-    check(open.$('fpBox').innerHTML.includes('<button class="btn ghost" id="fpNotThis"'), 'Not this board is the secondary one');
+    check(open.step().includes('<button class="btn ghost" id="fpNotThis"'), 'Not this board is the secondary one');
     open.click('fpNotThis');
     await open.clock.advance(100);
     check(primaries(open) <= 1, 'the card after it (here: no board, so Start is back) keeps the rule: ' + primaries(open));
@@ -48,7 +49,7 @@ module.exports = async function oneStepScenarios({check, scenario}) {
       const page = await asking(weak, {page: {lang: language}});
       const text = plain(page).join(' | ');
       check(text.includes(head) && text.includes(why) && !text.includes('This looks like') && !text.includes('Das sieht aus wie'), language + ': ' + text);
-      check(primaries(page) === 1 && page.$('fpBox').innerHTML.includes('<button class="btn" id="fpNotThis">' + no) && page.document.activeElement === page.$('fpNotThis'), language + ': Not this board is the primary');
+      check(primaries(page) === 1 && page.step().includes('<button class="btn" id="fpNotThis">' + no) && page.document.activeElement === page.$('fpNotThis'), language + ': Not this board is the primary');
       const confident = await asking(strong, {page: {lang: language}});
       check(!plain(confident).join(' ').includes(head.split(':')[0]) && !inBoxText(confident, why), language + ': a strong one keeps This looks like');
     }
@@ -60,20 +61,21 @@ module.exports = async function oneStepScenarios({check, scenario}) {
     const lampText = {kind: 'lamp', commands: ['lamp map clear', 'lamp map id=nm-epd-420 ctrl=SSD1683 bus=spi sig=2,1,-1,46,4,5,-1,6', 'lamp white=1 hold=20000'], question: {id: 'lamp.lit', text: 'Is it lit? (the service)'}, why: LIBRARY_TEXT};
     for (const language of ['en-US', 'de-DE']) {
       const candidate = await asking(strong, {page: {lang: language}});
-      check(!SERVICE_WORDS.test(candidate.$('fpBox').innerHTML + visibleText(candidate)), language + ' candidate: ' + plain(candidate).join(' | '));
+      check(!SERVICE_WORDS.test(candidate.step() + visibleText(candidate)), language + ' candidate: ' + plain(candidate).join(' | '));
       const noBoard = await fpSession({fp: BOARD, identify: true, steps: probeSteps(), page: {lang: language},
         svc: fpSession.service({candidates: [], steps: [Object.assign({}, lampText, {kind: 'none', commands: [], why: LIBRARY_TEXT})]})});
-      check(inBox(noBoard, 'fpNotFound') && !SERVICE_WORDS.test(noBoard.$('fpBox').innerHTML + visibleText(noBoard)), language + ' no board: ' + plain(noBoard).join(' | '));
+      check(inBox(noBoard, 'fpNotFound') && !SERVICE_WORDS.test(noBoard.step() + visibleText(noBoard)), language + ' no board: ' + plain(noBoard).join(' | '));
       const scanning = await fpSession({fp: BOARD, identify: true, steps: probeSteps(), agree: false, page: {lang: language},
         svc: fpSession.service({candidates: [strong], steps: [Object.assign({}, SCAN, {why: LIBRARY_TEXT})]})});
-      check(!SERVICE_WORDS.test(scanning.$('fpBox').innerHTML + visibleText(scanning)), language + ' scan step: ' + plain(scanning).join(' | '));
+      check(!SERVICE_WORDS.test(scanning.step() + visibleText(scanning)), language + ' scan step: ' + plain(scanning).join(' | '));
     }
   });
 
   await scenario('the card is compact: its buttons come before the pins and the notes, and the German page has none of the leftover English', async function compact() {
     const page = await asking(weak, {page: {lang: 'de-DE'}});
-    const html = page.$('fpBox').innerHTML;
-    check(html.indexOf('id="fpTry"') < html.indexOf('id="fpConsentPins"') && html.indexOf('id="fpNotThis"') < html.indexOf('id="fpConsentPins"'), 'the actions sit above the closed pins');
+    const html = page.step();
+    check(!page.$('fpBox').innerHTML.includes('<button') && page.$('slotPrimary').innerHTML.includes('id="fpNotThis"') && page.$('slotSecondary').innerHTML.includes('id="fpTry"') && html.includes('id="fpConsentPins"'),
+          'the actions sit in the slots, the pins in the body’s closed Details');
     const english = /Install that again|Detect it again|This board was set up here|Waiting for you|wrote the probe|Take it from|rank \d/;
     check(!english.test(html + visibleText(page) + page.progress()), 'no English fragment on the German card: ' + page.progress());
     check(page.progress() === 'Warte auf deine Antwort' && page.document.title.startsWith('●'), 'the status says what is waited for: ' + page.progress());
@@ -116,4 +118,4 @@ module.exports = async function oneStepScenarios({check, scenario}) {
   });
 };
 
-function inBoxText(page, text) { return page.$('fpBox').innerHTML.includes(text); }
+function inBoxText(page, text) { return page.step().includes(text); }

@@ -194,7 +194,7 @@ async function pumpUntil(P, test, ms) {
   return test();
 }
 
-const box = P => P.$('fpBox').innerHTML;
+const box = page => page.step();
 const inBox = (P, id) => box(P).includes('id="' + id + '"');
 // The loop waits on the person: a question, an install, or nothing left to offer.
 const waiting = page => !pending.size && ['fpAnswer0', 'fpAskSkip', 'fpTry', 'fpUse', 'fpNotPassed', 'fpAgain', 'fpNotFound', 'fpNotRecognised'].some(id => inBox(page, id));
@@ -223,7 +223,8 @@ async function serialPage(makeProbe, booted, environment, api, html) {
   let probe = null;
   const harnessPage = loadPage({html, makeSim: clock => (probe = makeProbe(clock)), env: environment, service: forward(api)});
   await harnessPage.ready;
-  if (!(await pumpUntil(harnessPage, () => harnessPage.$('fpChoice').innerHTML.includes('id="fpIdentify"'), 60000))) throw new Error('Identify never offered');
+  if (harnessPage.$('detectOpen').onclick) harnessPage.click('detectOpen');   // a page from before the cards shows Start detection at once
+  if (!(await pumpUntil(harnessPage, () => harnessPage.choice().includes('id="fpIdentify"'), 60000))) throw new Error('Identify never offered');
   if (!(await pumpUntil(harnessPage, () => booted(probe), 300000))) throw new Error('the probe never booted');
   harnessPage.click('fpIdentify');
   await pumpUntil(harnessPage, () => false, 3000);
@@ -448,13 +449,13 @@ async function evidence({guess, listing}) {
   await quiet(P);
   const session = JSON.parse(P.store.get('df.identify') || '[]')[0] || null;
   const live = P.$('ssLive').innerHTML, text = id => unescapeHtml((new RegExp('id="' + id + '"[^>]*>([^<]*)<').exec(live) || [])[1]);
-  const before = {suggest: text('ssSuggest'), ai: text('ssAi'), said: text('ssSaid'), link: /<code>([^<]*\/u\/[^<]*)<\/code>/.exec(P.$('ssLive').innerHTML)};
+  const before = {suggest: text('ssSuggest'), said: text('ssSaid'), link: /<code>([^<]*\/u\/[^<]*)<\/code>/.exec(P.$('ssLive').innerHTML)};
   running.clock.t = start + 15.5 * 60000;   // the token lasts 15 minutes from the first request; the page renews 30 s before
   await P.clock.advance(15.5 * 60000);
   await quiet(P);
   const after = /<code>([^<]*\/u\/[^<]*)<\/code>/.exec(P.$('ssLive').innerHTML);
   running.clock.t = real;
-  return {session, requests: said(P).filter(request => request.includes('/v1/setups')), suggest: before.suggest, ai: before.ai, said: before.said, asked: answered.filter(reply => reply.path.endsWith('/candidates')).slice(-1).map(reply => ({status: reply.status, suggestions: reply.body && reply.body.suggestions, ai: reply.body && reply.body.ai, reason: reply.body && reply.body.ai_reason, error: reply.body && reply.body.code})),
+  return {session, requests: said(P).filter(request => request.includes('/v1/setups')), suggest: before.suggest, said: before.said, asked: answered.filter(reply => reply.path.endsWith('/candidates')).slice(-1).map(reply => ({status: reply.status, suggestions: reply.body && reply.body.suggestions, ai: reply.body && reply.body.ai, reason: reply.body && reply.body.ai_reason, error: reply.body && reply.body.code})),
           first: before.link && before.link[1], renewed: after && after[1]};
 }
 

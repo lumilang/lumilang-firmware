@@ -137,6 +137,7 @@ module.exports = async function handoverScenarios({check, scenario}) {
   await scenario('I. detection asks hello for 6 s and flashes only when nothing answered', async () => {
     const page = await detectPage({probe: {mode: 'silent'}, builds: BUILDS, rom: {chip: 'ESP32-S3', flashId: 0x1740ef, manualGate: true}});
     await page.clock.advance(60);
+    page.$('detectOpen').click();
     page.$('fpIdentify').click();
     await page.clock.advance(5000);
     check(/looking for a running probe/.test(page.progress()) && !flashAsked(page) && page.sim.sent.filter(line => line === 'hello').length >= 6, 'still looking at 5 s: ' + state(page));

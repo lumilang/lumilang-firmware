@@ -16,7 +16,7 @@ const earlierBoards = [
 const earlierSetups = [{id: 'earlier-setup', key: 'earlier-key', token: 'earlier-token', at: '2026-09-18T10:00:00Z'}];
 const strong = Object.assign({}, STRONG, {weak: false, why: 'library sample'});
 const posts = page => page.requests.filter(request => request.method === 'POST');
-const remembersNothing = page => !page.$('banner').innerHTML.includes('useKnown') && !page.$('fpBox').innerHTML.includes('fpEarlier');
+const remembersNothing = page => !page.$('banner').innerHTML.includes('useKnown') && !page.step().includes('fpEarlier');
 
 // A record the service never took, as an earlier visit would have left it in the queue.
 async function leftBehind() {
@@ -53,7 +53,7 @@ module.exports = async function forgetScenarios({check, scenario}) {
     check(found.length === 0, found.join('; '));
     const identify = posts(page).filter(request => request.url === API + '/v1/identify');
     check(identify.filter(request => JSON.parse(request.body).client_id === stale).length === 1 && identify.length === 2, 'the old record is delivered once, on its own, beside this run’s: ' + identify.length);
-    check(page.$('fpBox').innerHTML.includes('fpTry') && !/earlier-setup/.test(page.$('fpBox').innerHTML), 'the run goes on to its own first question');
+    check(page.step().includes('fpTry') && !/earlier-setup/.test(page.step()), 'the run goes on to its own first question');
   });
 
   await scenario('mutation: reading the remembered board into a probe run is caught', async function mutation() {

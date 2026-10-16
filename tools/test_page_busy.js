@@ -22,7 +22,7 @@ const WORDS = {
 const FIRST_PART = 'firmware/first-esp32s3/bootloader-8mb.bin';   // the part a run downloads first
 const text = html => html.replace(new RegExp('<[^>]*>', 'g'), ' ').replace(new RegExp('\\s+', 'g'), ' ').trim();
 // Start detection is not on the card once the probe runs (WEB-35): a control that is not drawn is neither disabled nor free.
-const drawn = (page, id) => id !== 'fpIdentify' || page.$('fpChoice').innerHTML.includes('id="fpIdentify"');
+const drawn = (page, id) => id !== 'fpIdentify' || page.choice().includes('id="fpIdentify"');
 const mixed = page => CONTROLS.filter(id => drawn(page, id) && !(page.$(id).disabled === true && page.$(id).getAttribute('aria-disabled') === 'true'));
 const freed = page => CONTROLS.filter(id => drawn(page, id) && (page.$(id).disabled !== false || page.$(id).getAttribute('aria-disabled') !== 'false'));
 const counts = page => JSON.stringify([page.chooser.calls, page.writes.length, page.writes.stray.length]);

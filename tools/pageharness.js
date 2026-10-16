@@ -1014,13 +1014,19 @@ function loadPage(opts = {}) {
      TextEncoder, TextDecoderStream, pageConsole, own(fetch));
 
   const $ = id => document.getElementById(id);
+  const STEP_PARTS = ['cardHead', 'cardSummary', 'fpBox', 'slotPrimary', 'slotSecondary', 'slotLink'];
   return {
     clock, document, sim, port, $, win, store, idb, session, declared, ns, blobs, files, consoleLines, requests, boardRequests, boards, ready, copied: () => opts.copied || [],
     rom, writes, parts, chooser,
     // What the page has put on the screen, flattened, for assertions that are
     // about what the operator can see rather than about the DOM.
-    screen: () => ['banner', 'boardPick', 'sendBox', 'fpConfirm', 'fpBox', 'stageNow', 'question', 'log']
+    screen: () => ['banner', 'boardPick', 'sendBox', 'fpConfirm', ...STEP_PARTS, 'stageNow', 'question', 'log']
         .map(id => $(id).textContent + ' ' + $(id).innerHTML).join('\n'),
+    // The run's step card as it reads top to bottom: heading, summary, body, then the primary, secondary and link slots (WEB-59).
+    step: () => STEP_PARTS.map(id => $(id).innerHTML).join('\n'),
+    stepText: () => STEP_PARTS.map(id => $(id).textContent).join(' '),
+    // The safety card's own parts: the line under the bullets and its slots, where Start detection sits.
+    choice: () => ['fpChoice', 'slotPrimary', 'slotSecondary', 'slotLink'].map(id => $(id).innerHTML).join(''),
     progress: () => $('progress').querySelector('.msg').textContent,
     // Answer whatever question is on screen the way an operator would: find
     // the option and press it. An option button carries its value in a data
@@ -1075,7 +1081,8 @@ function loadPage(opts = {}) {
       Object.assign(rom, {chip: opts.chip || 'ESP32-S3', hardReset: opts.installerReset !== false});
       const before = writes.length;
       if (which === 'probe') {
-        await clock.advance(60);   // Start detection is drawn once the identify service answers its health check
+        await clock.advance(60);   // Start detection is drawn on the safety card once the identify service answers its health check
+        if ($('cards').dataset.card !== 'detect') $('detectOpen').click();
         $('fpIdentify').click();
         await clock.advance(6500);
       } else {
@@ -1248,11 +1255,7 @@ async function fpSession(o = {}) {
   await P.ready;
   await new Promise(resolve => setImmediate(resolve));
   await P.clock.advance(60);
-  // Identify appears once GET /v1/health answers, which against a real service takes real time.
-  for (let i = 0; o.identify && i < 100 && !P.$('fpChoice').innerHTML.includes('id="fpIdentify"'); i++) {
-    await new Promise(r => setTimeout(r, 20));
-    await P.clock.advance(1);
-  }
+  if (o.identify) await openDetect(P);
   if (o.before) await o.before(P);   // what the person does first, with the page up
   // Start detection connects, and a probe that answers `hello` is used as it is; without Identify, the debug view's connect.
   if (o.identify) P.click('fpIdentify');
@@ -1262,11 +1265,19 @@ async function fpSession(o = {}) {
   await waitAgreeing(P, o.wait || (o.identify ? 16000 : 3000), o.agree === undefined ? o.steps : o.agree);
   return P;
 }
+// The safety card, once Start detection is on it: it appears when GET /v1/health answers, which against a real service takes real time.
+async function openDetect(page) {
+  page.click('detectOpen');
+  for (let tries = 0; tries < 100 && !page.choice().includes('id="fpIdentify"'); tries++) {
+    await new Promise(resolve => setTimeout(resolve, 20));
+    await page.clock.advance(1);
+  }
+}
 // The wait, with a person who agrees to try every candidate the probe would drive (default when `steps` run; `agree: false` leaves the card standing).
 async function waitAgreeing(page, wait, agree) {
   for (let spent = 0; agree && spent < wait; spent += 100) {
     await page.clock.advance(100);
-    if (page.$('fpBox').innerHTML.includes('id="fpTry"')) page.click('fpTry');
+    if (page.step().includes('id="fpTry"')) page.click('fpTry');
   }
   if (!agree) await page.clock.advance(wait);
 }
@@ -1377,4 +1388,4 @@ function detectPage(options = {}) {
   return loadSettled(Object.assign({service: fakeService()}, options, {env: Object.assign({BFP_LIBRARY: LIBRARY, DF_SETUP_API: API}, options.env)}));
 }
 
-module.exports = {csvTable, partsTable, standInParts, standInImage, MERGED_BUILDS, loadSettled, detectPage, fakeBoards, BOARDS_FIXTURE, loadPage, ProbeSim, FakePort, makeClock, generatePage, fpSession, fpFinish, fpAccept, confirmOnGlass, probeSteps, TOUCH_PASSED, API, BUILD, HELLO, CONSENT, SUPPORT};
+module.exports = {csvTable, partsTable, standInParts, standInImage, MERGED_BUILDS, loadSettled, detectPage, openDetect, fakeBoards, BOARDS_FIXTURE, loadPage, ProbeSim, FakePort, makeClock, generatePage, fpSession, fpFinish, fpAccept, confirmOnGlass, probeSteps, TOUCH_PASSED, API, BUILD, HELLO, CONSENT, SUPPORT};

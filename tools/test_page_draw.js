@@ -11,7 +11,7 @@ const {BOARD, STRONG, SCAN, BLINKING, consentPage, plain, inBox, asked} = requir
 
 const drawStep = pattern => ({kind: 'draw', commands: ['lamp map clear', 'lamp map id=nm-epd-420.1a2b3c4d ctrl=SSD1683 bus=spi', 'draw ' + pattern + ' hold=60000'], why: 'its colours'});
 const open = (pattern, options = {}) => fpSession(Object.assign({fp: BOARD, identify: true, steps: probeSteps(), svc: fpSession.service({candidates: [STRONG, STRONG, STRONG], steps: [drawStep(pattern)]})}, options));
-const html = page => page.$('fpBox').innerHTML;
+const html = page => page.step();
 const attributes = (page, name) => Array.from(html(page).matchAll(new RegExp(name + '="([^"]*)"', 'g')), found => found[1]);
 const buttons = page => Array.from(html(page).matchAll(/<button[^>]*id="fpAnswer\d+"[^>]*>([^<]*)<\/button>/g), found => found[1]);
 const WORDS = {

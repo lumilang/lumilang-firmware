@@ -7,11 +7,13 @@ const fs = require('fs');
 const path = require('path');
 const {loadSettled} = require('./pageharness');   // namecheck: ok the harness's own export
 
-const SINK_CALLS = ['banner', 'prog', 'showResult', 'renderSend', 'copy', 'confirm', 'alert', 'setLink', 'stuckCard'];
+const SINK_CALLS = ['banner', 'prog', 'showResult', 'renderSend', 'copy', 'confirm', 'alert', 'setLink', 'stuckCard', 'stepCard', 'testCard', 'card', 'draw', 'button'];
 const SINK = new RegExp('(?<!function )(?<![\\w.$])(?:' + SINK_CALLS.join('|') + ')\\(|\\.(?:textContent|innerHTML|placeholder|title)\\s*=(?!=)|\\b(?:factsOf|badges)\\s*=|\\breturn\\s', 'g');
 // Words that name a state, a class or an attribute, never text a person reads.
-const CODE_WORDS = ['warn', 'good', 'bad', 'err', 'ghost', 'hidden', 'selected', 'open', 'disabled', 'live', 'gone', 'retry', 'writing', 'decay', 'delete', 'string', 'skipped', 'unknown'];
-const KEY_SHAPE = new RegExp('^[a-z0-9-]*(\\.[a-z0-9-]*)+$|^\\s*[\\w-]+=["\']?$');
+const CODE_WORDS = ['warn', 'good', 'bad', 'err', 'ghost', 'hidden', 'selected', 'open', 'disabled', 'live', 'gone', 'retry', 'writing', 'decay', 'delete', 'string', 'skipped', 'unknown', 'link', 'btn ghost',
+  'probing', 'ask', 'look', 'touch', 'offer', 'none', 'test'];   // the run's card names (WEB-58)
+// A string key, an attribute, or an element id in camelCase (a card's name and slot ids are code, never prose).
+const KEY_SHAPE = new RegExp('^[a-z0-9-]*(\\.[a-z0-9-]*)+$|^\\s*[\\w-]+=["\']?$|^[a-z]+(?:[A-Z][a-z0-9]*)+$');
 
 const OPENERS = '([{', CLOSERS = ')]}';
 // The literal that opens at `at`: its text and where it ends.
@@ -75,7 +77,7 @@ module.exports = async function stringScenarios({check, scenario}) {
     check(flasher.bad.length === 0, 'fpflow.js: ' + flasher.bad.join(' | '));
     check(Date.now() - started < 2000, 'the scan takes under 2 s: ' + (Date.now() - started) + ' ms');
     const mutants = [[flow, "esc(FP.say('page.reset.none'))", "'Nothing is connected to reset.'"], [flow, "FP.say('page.send.noport')", "'not connected'"],
-                     [fpflow, "tx('loop.stopped')", "'Stopped.'"], [fpflow, "tx('choice.identify')", "'Start detection'"]];
+                     [fpflow, "tx(section === 'decay' ? 'read.decay' : 'read.now')", "'The probe is measuring.'"], [fpflow, "tx('choice.identify')", "'Start detection'"]];
     check(englishLiterals("banner('', esc(say('page.x')) + ' English words');").bad.length === 1 && englishLiterals("banner('', esc(say('page.x')));").bad.length === 0,
           'a literal after a nested call is seen, a clean call is not');
     for (const [source, key, literal] of mutants) {

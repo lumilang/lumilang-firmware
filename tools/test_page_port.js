@@ -18,6 +18,7 @@ const NATIVE = {usbVendorId: 0x303a, usbProductId: 0x1001};
 
 // Start detection pressed again, as the owner presses it, and the board given time to answer.
 async function again(page) {
+  page.click('detectOpen');
   page.click('fpIdentify');
   await page.clock.advance(16000);
 }
@@ -57,6 +58,7 @@ module.exports = async function portScenarios({check, scenario}) {
     const one = loadPage({probe: {mode: 'boot-report', hello: HELLO}, env: {DF_SETUP_API: API}, service: fakeService(), session: kept, granted: true});
     await one.ready;
     await one.clock.advance(60);
+    one.click('detectOpen');
     one.click('fpIdentify');
     await one.clock.advance(3000);
     check(one.chooser.calls === 0 && hellos(one) >= 1, 'the one granted match is used without the chooser: ' + one.chooser.calls);
@@ -64,12 +66,14 @@ module.exports = async function portScenarios({check, scenario}) {
     await two.ready;
     two.ports.push(new FakePort(two.sim, {}));
     await two.clock.advance(60);
+    two.click('detectOpen');
     two.click('fpIdentify');
     await two.clock.advance(3000);
     check(two.chooser.calls === 1, 'two matching ports ask: ' + two.chooser.calls);
     const none = loadPage({probe: {mode: 'boot-report', hello: HELLO}, env: {DF_SETUP_API: API}, service: fakeService(), session: new Map(), granted: true});
     await none.ready;
     await none.clock.advance(60);
+    none.click('detectOpen');
     none.click('fpIdentify');
     await none.clock.advance(3000);
     check(none.chooser.calls === 1, 'a visit that never granted a port asks: ' + none.chooser.calls);

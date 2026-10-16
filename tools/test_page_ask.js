@@ -15,7 +15,7 @@ const diagonalStep = (extra = {}) => Object.assign({kind: 'ask', id: 'ask.diagon
 const photoStep = (extra = {}) => Object.assign({kind: 'ask', id: 'ask.photo', question_key: 'step.ask.photo', why: LEAK}, extra);
 const LANGUAGES = [['en-US', 'How large is the screen diagonal?', 'I don’t know', 'Skip'], ['de-DE', 'Wie groß ist die Bildschirmdiagonale?', 'Weiß ich nicht', 'Überspringen']];
 const BUTTON = new RegExp('<button class="btn( [^"]*)?"[^>]*>', 'g');
-const primaries = page => (page.$('fpBox').innerHTML.match(BUTTON) || []).filter(tag => !/ghost/.test(tag)).length;
+const primaries = page => (page.step().match(BUTTON) || []).filter(tag => !/ghost/.test(tag)).length;
 const sentLines = page => asked(page).flatMap(body => body.probe || []);
 const posts = (page, tail) => page.requests.filter(request => request.method === 'POST' && request.url.endsWith(tail));
 const askPage = (steps, options = {}) => fpSession(Object.assign({fp: BOARD, identify: true, agree: false, steps: probeSteps(), svc: fpSession.service({candidates: [STRONG, STRONG, STRONG], steps})}, options));
@@ -29,9 +29,9 @@ const QUESTIONS = {
   resolution: {options: ['480x320', '800x480', 'dont_know'], en: ['480 × 320', '800 × 480'], de: ['480 × 320', '800 × 480'], text: ['What is the screen resolution?', 'Wie hoch ist die Bildschirmauflösung?']},
 };
 const askOf = (question, extra = {}) => Object.assign({kind: 'ask', id: 'ask.' + question, question_key: 'step.ask.' + question, options: QUESTIONS[question].options, answer: question, why: LEAK}, extra);
-const labels = page => (page.$('fpBox').innerHTML.match(new RegExp('id="fpAskSize\\d+">([^<]*)<', 'g')) || []).map(tag => tag.replace(new RegExp('^.*">|<$', 'g'), ''));
+const labels = page => (page.step().match(new RegExp('id="fpAskSize\\d+">([^<]*)<', 'g')) || []).map(tag => tag.replace(new RegExp('^.*">|<$', 'g'), ''));
 // The card's skeleton: its slots in order and the size of the option grid; this is what must not move.
-const skeleton = page => (page.$('fpBox').innerHTML.match(new RegExp('(?:id|class)="(?:fpAsk[A-Za-z]*|fpaskgrid|hint fpaskmsg)"|data-options="\\d+"', 'g')) || []).join(' ');
+const skeleton = page => (page.step().match(new RegExp('(?:id|class)="(?:fpAsk[A-Za-z]*|fpaskgrid|hint fpaskmsg)"|data-options="\\d+"', 'g')) || []).join(' ');
 const NOT_HIDDEN = page => page.$('fpAskBad') && page.$('fpAskBad').hidden !== true;
 
 module.exports = async function askScenarios(harness) {
@@ -48,10 +48,10 @@ async function sizeScenarios({check, scenario}) {
         const page = await askPage([step, SCAN], {page: {lang: language}});
         const bodies = asked(page);
         check(bodies.length >= 1 && bodies.every(body => JSON.stringify(body.panel) === '{"caps":["step_ask","step_touch"]}'), language + ': every candidates request announces step_ask: ' + JSON.stringify(bodies.map(body => body.panel)));
-        check(inBox(page, 'fpAsk') && page.$('fpBox').innerHTML.includes('data-ask="' + card + '"') && primaries(page) === 1, language + ' ' + card + ': one ask card, one primary: ' + plain(page).join(' | '));
+        check(inBox(page, 'fpAsk') && page.step().includes('data-ask="' + card + '"') && primaries(page) === 1, language + ' ' + card + ': one ask card, one primary: ' + plain(page).join(' | '));
         check(stateOf(page) === 'waiting' && page.document.title.startsWith('●') && page.$('progPct').textContent === '', language + ' ' + card + ': waiting for the owner, no bar: ' + stateOf(page));
         check(page.sim.sent.filter(line => /^(lamp|draw|step|touchrst|expander|rail|xpt2046|i2cscan) /.test(line)).length === 0 && !inBox(page, 'fpTry'), language + ' ' + card + ': nothing is driven and no consent is asked');
-        check(!page.$('fpBox').innerHTML.includes('LEAK') && (card !== 'ask.diagonal' || plain(page).includes(question)), language + ' ' + card + ': the page’s own words only: ' + plain(page).join(' | '));
+        check(!page.step().includes('LEAK') && (card !== 'ask.diagonal' || plain(page).includes(question)), language + ' ' + card + ': the page’s own words only: ' + plain(page).join(' | '));
       }
     }
   });
@@ -59,7 +59,7 @@ async function sizeScenarios({check, scenario}) {
   await scenario('a size button posts the diagonal and the asked line, and the loop goes on', async function sizeButton() {
     for (const [language, , unknown] of LANGUAGES) {
       const page = await askPage([diagonalStep(), SCAN, SIGNED('nm-epd-420', '2,1')], {page: {lang: language}});
-      check(page.$('fpBox').innerHTML.includes('id="fpAskSize6"') && !page.$('fpBox').innerHTML.includes('id="fpAskSize7"') && plain(page).join(' ').includes('[' + unknown + ']'), language + ': seven sizes and the way out: ' + plain(page).join(' | '));
+      check(page.step().includes('id="fpAskSize6"') && !page.step().includes('id="fpAskSize7"') && plain(page).join(' ').includes('[' + unknown + ']'), language + ': seven sizes and the way out: ' + plain(page).join(' | '));
       page.click('fpAskSize2');
       await page.clock.advance(16000);
       const answer = posts(page, '/v1/identify/s1/answers');
@@ -142,7 +142,7 @@ async function phoneProblems(language, mutate) {
   return problems;
 }
 async function phoneOpening(page, note, words) {
-  note(page.$('fpBox').innerHTML.includes('>' + words.via + '<') && listPolls(page) === 0 && !page.$('fpAskPhone').innerHTML.includes('<svg') && primaries(page) === 1, 'Via phone is offered, and nothing is minted or polled before it is pressed');
+  note(page.step().includes('>' + words.via + '<') && listPolls(page) === 0 && !page.$('fpAskPhone').innerHTML.includes('<svg') && primaries(page) === 1, 'Via phone is offered, and nothing is minted or polled before it is pressed');
   page.click('fpAskPhoneOpen');
   await page.clock.advance(100);
   const first = page.$('fpAskPhone').innerHTML, mint = calls(page, 'POST', '/upload');
@@ -221,7 +221,7 @@ async function photoScenarios({check, scenario}) {
     for (const [language, , , skip] of LANGUAGES) {
       const page = await askPage([photoStep(), SCAN], {page: {lang: language}});
       const back = file('back.jpg'), chip = file('chip.png', 'image/png');
-      check(page.$('fpBox').innerHTML.includes('accept="image/*" multiple') && page.$('fpBox').innerHTML.includes('id="fpAskSend" disabled') && plain(page).join(' ').includes('[' + skip + ']'), language + ': ' + plain(page).join(' | '));
+      check(page.step().includes('accept="image/*" multiple') && page.step().includes('id="fpAskSend" disabled') && plain(page).join(' ').includes('[' + skip + ']'), language + ': ' + plain(page).join(' | '));
       page.$('fpAskFile').files = [back, file('doc.pdf', 'application/pdf')];
       await page.$('fpAskFile').onchange();
       page.$('fpAskFile').files = [chip];
@@ -261,7 +261,7 @@ async function photoScenarios({check, scenario}) {
       const sentence = language === 'en-US' ? 'The service asks a question this page does not know.' : 'Der Dienst stellt eine Frage, die diese Seite nicht kennt.';
       const page = await askPage([hostile, SCAN], {page: {lang: language}});
       check(inBox(page, 'fpAsk') && plain(page).includes(sentence) && plain(page).join(' ').includes('[' + skip + ']') && primaries(page) === 1, language + ': ' + plain(page).join(' | '));
-      check(!page.$('fpBox').innerHTML.includes('LEAK') && !page.$('fpBox').innerHTML.includes('<b>raw') && page.$('fpBox').innerHTML.includes('data-ask="unknown"'), language + ': no service text in the card');
+      check(!page.step().includes('LEAK') && !page.step().includes('<b>raw') && page.step().includes('data-ask="unknown"'), language + ': no service text in the card');
       page.click('fpAskSkip');
       await page.clock.advance(16000);
       check(sentLines(page).some(line => line.t === 'asked' && line.id === 'ask.evil') && page.sim.sent.some(line => line.startsWith('i2cscan ')), language + ': skipped with its id, the loop goes on');
@@ -270,7 +270,7 @@ async function photoScenarios({check, scenario}) {
       await odd.clock.advance(16000);
       check(!sentLines(odd).some(line => line.t === 'asked') && !JSON.stringify(asked(odd)).includes('LEAK') && odd.sim.sent.some(line => line.startsWith('i2cscan ')), language + ': an id that is not an id is never echoed back');
       const known = await askPage([diagonalStep({options: [LEAK, '3to4', 'gt99999'], question_key: 'step.ask.diagonal'})], {page: {lang: language}});
-      check(!known.$('fpBox').innerHTML.includes('LEAK') && known.$('fpBox').innerHTML.includes('id="fpAskSize0"') && !known.$('fpBox').innerHTML.includes('id="fpAskSize1"'), language + ': an option the page has no words for is not shown');
+      check(!known.step().includes('LEAK') && known.step().includes('id="fpAskSize0"') && !known.step().includes('id="fpAskSize1"'), language + ': an option the page has no words for is not shown');
     }
   });
 
@@ -279,7 +279,7 @@ async function photoScenarios({check, scenario}) {
     const play = async (steps, board, options = {}) => {
       const page = await askPage(steps);
       const world = Object.assign({now: () => page.clock.now, journal: () => [], consent: async () => {}, answer: async () => {}, install: async () => {}, pick: async () => {}, probe: async () => {}, wait: async () => {},
-        snapshot: () => ({card: inBox(page, 'fpAsk') ? 'ask' : 'other', ask: {id: askIdOf(page.$('fpBox').innerHTML)}, question: null, pickable: [], candidate: null}),
+        snapshot: () => ({card: inBox(page, 'fpAsk') ? 'ask' : 'other', ask: {id: askIdOf(page.step())}, question: null, pickable: [], candidate: null}),
       }, askActions(page, () => page.clock.advance(16000)));
       const owner = new SimulatedOwner(world).reset(board), action = staticPolicy(board, options)(owner.observe());
       check((await owner.act(action)).ok, 'the page lets the owner do ' + JSON.stringify(action));
@@ -303,7 +303,7 @@ async function questionProblems(mutate) {
     for (const [question, entry] of Object.entries(QUESTIONS)) {
       const page = await askPage([askOf(question), SCAN], {page: {lang: language, mutate}});
       const text = plain(page), key = language === 'en-US' ? 'en' : 'de';
-      if (!inBox(page, 'fpAsk') || !page.$('fpBox').innerHTML.includes('data-ask="ask.' + question + '"')) problems.push(question + ' ' + language + ': no card');
+      if (!inBox(page, 'fpAsk') || !page.step().includes('data-ask="ask.' + question + '"')) problems.push(question + ' ' + language + ': no card');
       if (!text.includes(entry.text[at])) problems.push(question + ' ' + language + ': question text ' + text.join(' | '));
       if (labels(page).join('|') !== entry[key].join('|')) problems.push(question + ' ' + language + ': labels ' + labels(page).join('|'));
       const unknown = language === 'en-US' ? 'I don’t know' : 'Weiß ich nicht';
@@ -343,7 +343,7 @@ async function adaptiveScenarios({check, scenario}) {
   await scenario('I don’t know skips every question without an answer, sits last, and is never asked again (WEB-63)', async function unknownAnswer() {
     for (const question of Object.keys(QUESTIONS)) {
       const page = await askPage([askOf(question), SCAN]);
-      check(new RegExp('id="fpAskSkip"[^>]*>[^<]*</button></p></div>$').test(page.$('fpBox').innerHTML), question + ': I don’t know is the last control');
+      check(new RegExp('id="fpAskSkip"[^>]*>[^<]*</button>$').test(page.$('slotLink').innerHTML) && !page.$('fpBox').innerHTML.includes('fpAskSkip'), question + ': I don’t know is the link slot, the bar’s last control');
       page.click('fpAskSkip');
       await page.clock.advance(16000);
       check(posts(page, '/answers').length === 0 && sentLines(page).filter(line => line.t === 'asked' && line.id === 'ask.' + question).length === 1 && page.sim.sent.some(line => line.startsWith('i2cscan ')), question + ': nothing posted, one asked line, the loop goes on');
@@ -356,7 +356,7 @@ async function adaptiveScenarios({check, scenario}) {
       for (const question of Object.keys(QUESTIONS)) {
         const page = await askPage([askOf(question), SCAN], {page: {mutate}}), before = skeleton(page);
         if (question === 'diagonal') { page.$('fpAskInches').value = 'abc'; page.click('fpAskUse'); }
-        if (skeleton(page) !== before || !NOT_HIDDEN(page) || (question === 'diagonal' ? page.$('fpAskBad').style.visibility !== 'visible' : !page.$('fpBox').innerHTML.includes('id="fpAskBad" style="visibility:hidden"'))) found.push(question);
+        if (skeleton(page) !== before || !NOT_HIDDEN(page) || (question === 'diagonal' ? page.$('fpAskBad').style.visibility !== 'visible' : !page.step().includes('id="fpAskBad" style="visibility:hidden"'))) found.push(question);
         if (!new RegExp('data-options="' + (QUESTIONS[question].options.length - 1 - (question === 'diagonal' ? 1 : 0)) + '"').test(before)) found.push(question + ' grid');
       }
       return found;
