@@ -48,7 +48,8 @@ MUST_BE_PIN = {"spi": ("sck", "mosi", "dc"), "i80": ("wr", "dc"), "qspi": ("sck"
 SOURCE_KEY = {"d0": "io0", "d1": "io1", "d2": "io2", "d3": "io3"}   # the catalogue's names for QSPI data lines
 # An AMOLED has no backlight pin; a reset may sit behind an expander, or an SPI controller take its reset by command.
 UNSTATED_OK = {"spi": ("rst",), "qspi": ("rst", "backlight"), "mipi_dsi": ("rst",)}
-DRIVER_WHY = {("spi", "ILI9488"): "the panel opens an ILI9488 at 16 bits a pixel, which it does not take over SPI"}
+DRIVER_WHY = {("spi", "ILI9488"): "the panel opens an ILI9488 at 16 bits a pixel, which it does not take over SPI",
+              ("spi", "SSD1683X2"): "the panel drives one SSD1683, not a cascaded pair"}
 BUS_CHIPS = {"rgb": ("ESP32-S3", "ESP32-P4"), "mipi_dsi": ("ESP32-P4",)}   # the chips with that LCD peripheral
 RGB_ORDER = "R0-R4,G0-G5,B0-B4"
 INIT_BUS = ("ST7701",)   # RGB controllers that scan only after a 3-wire SPI init

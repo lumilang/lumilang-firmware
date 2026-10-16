@@ -204,6 +204,15 @@ def test_ili9488_on_spi_stays_refused_and_says_why():
     check("i80 is generated", "parallel" in offered, why)
 
 
+def test_a_cascaded_ssd1683_pair_stays_refused():
+    """HW-74: the panel drives one SSD1683 window, so a glass split over two is left out with why."""
+    epaper = {"width": 400, "height": 300, "bus": "spi", "controller": "SSD1683"}
+    offered, why = planned([entry("single", "https://example.org/a", panel=epaper),
+                            entry("pair", "https://example.org/b", panel={**epaper, "width": 792, "controller": "SSD1683x2"})])
+    check("the pair is left out with the cascade reason", "pair" not in offered and "cascaded" in why.get("pair", ""), why)
+    check("one SSD1683 is generated", "single" in offered, why)
+
+
 def test_gpio_16_17_stay_free_unless_the_module_uses_them():
     """HW-74: the esp32 image enables no PSRAM, so only a module that wires GPIO 16/17 to PSRAM or flash reserves them;
     an S3 keeps 33-37 only for stated octal PSRAM (HW-94)."""
