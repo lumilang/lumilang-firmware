@@ -422,7 +422,9 @@ function makeFingerprint(env) {
   }
 
   // The one definition of a passed probe (DEC-130): whole record taken, hello answered, and the API's `confirm` step; anything else gets no install.
-  const probePassed = (candidate, step) => !!(F.session && F.hello && F.raw && !F.sectionMissing && candidate && step.kind === 'confirm' && (step.line || candidate.line));
+  // @req WEB-34 - an imported configuration has no `confirm` step, so it needs the probe's half alone.
+  const probeRecordWhole = () => !!(F.session && F.hello && F.raw && !F.sectionMissing);
+  const probePassed = (candidate, step) => probeRecordWhole() && !!candidate && step.kind === 'confirm' && !!(step.line || candidate.line);
 
   function renderCandidate(reply) {
     const candidate = (reply.candidates || [])[0], step = stepOf(reply), probeStep = isProbeStep(step), passed = probePassed(candidate, step);
@@ -572,8 +574,8 @@ function makeFingerprint(env) {
       (rec ? tx('imp.ok', {controller: rec.config.controller, width: rec.config.width, height: rec.config.height}) : tx('imp.bad')) +
       '</strong> — ' + tx('imp.counts', {format: res.format || '?', unmapped: n(res.unmapped), warnings: n(res.warnings)}) +
       (n(res.warnings) ? '<p>' + res.warnings.map(w => esc(typeof w === 'string' ? w : w.message)).join('<br>') + '</p>' : '') +
-      (rec ? '<p><button class="btn" id="fpImpUse">' + tx('imp.use') + '</button></p>' : '') + '</div>';
-    if (!rec) return;
+      importUseHtml(rec, probeRecordWhole(), tx) + '</div>';
+    if (!rec || !probeRecordWhole()) return;
     $('fpImpUse').onclick = () => {
       const prov = res.provenance || {};
       F.imp = {format: res.format, importer: res.importer || prov.importer || ((res.board || {}).import || {}).importer, board: res.board, unmapped: res.unmapped, warnings: res.warnings};
@@ -1691,6 +1693,12 @@ function boardName(id, boards, library) {
   return (entry.vendor && !entry.name.startsWith(entry.vendor) ? entry.vendor + ' ' : '') + entry.name;
 }
 
+// Under an imported configuration: its install button only once the probe passed, else why not (DEC-130).
+function importUseHtml(record, probeWhole, tx) {
+  if (!record) return '';
+  if (!probeWhole) return '<p class="hint" id="fpImpWait">' + tx('imp.needs.probe') + '</p>';
+  return '<p><button class="btn" id="fpImpUse">' + tx('imp.use') + '</button></p>';
+}
 // The import form: a format list and a box to paste into.
 function importFormHtml(importer, tx, esc) {
   const formats = importer && importer.FORMATS ? (Array.isArray(importer.FORMATS) ? importer.FORMATS : Object.keys(importer.FORMATS)) : [];

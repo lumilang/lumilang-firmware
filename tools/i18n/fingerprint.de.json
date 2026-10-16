@@ -25,6 +25,7 @@
   "imp.bad": "Daraus kann diese Seite kein Panel konfigurieren",
   "imp.counts": "{format}, {unmapped} Einträge nicht zugeordnet, {warnings} Warnungen.",
   "imp.use": "Diese Konfiguration nehmen",
+  "imp.needs.probe": "Aus einer importierten Konfiguration wird nichts installiert, bevor die Probe auf diesem Board bestanden ist: Starte zuerst die Probe.",
   "preselect.none": "Für {name} hat diese Seite keine Konfiguration zum Installieren; wähl ein anderes Board aus der Liste.",
   "proof.qr": "Scann diesen Code mit deinem Handy, um dieses Display zur Datenbank hinzuzufügen.",
   "proof.scanned": "Ich habe ihn gescannt",

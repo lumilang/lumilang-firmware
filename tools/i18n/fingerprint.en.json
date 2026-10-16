@@ -25,6 +25,7 @@
   "imp.bad": "Nothing this page can configure a panel from",
   "imp.counts": "{format}, {unmapped} entries not mapped, {warnings} warnings.",
   "imp.use": "Use this configuration",
+  "imp.needs.probe": "Nothing is installed from an imported configuration until the probe has passed on this board: run the probe first.",
   "preselect.none": "{name} has no configuration this page can install; choose another board from the list.",
   "proof.qr": "Scan this code with your phone to add this display to the database.",
   "proof.scanned": "I scanned it",

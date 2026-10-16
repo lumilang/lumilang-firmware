@@ -935,6 +935,25 @@ scenario('Another way: an import is sent as format, importer, scrubbed board and
   check(['kitchen', SSID, PASS].every(v => !bodies(P).includes(v)), 'and the pasted text never leaves');
 });
 
+// @req WEB-34 - a probe record with a section that never came: the import reads the pasted board but offers no install.
+async function importWithoutPassedProbe(mutate) {
+  const importer = {FORMATS: {esphome: {}}, importBoard: () => IMPORTED};
+  const page = await detected({identify: true, fp: Object.assign({}, BOARD, {pins: undefined}), page: {modules: {BoardImport: importer}, mutate}});
+  await page.clock.advance(120000);
+  page.$('fpImpText').value = PASTED;
+  page.click('fpImpGo');
+  await page.clock.advance(10);
+  return {read: page.$('fpImpOut').innerHTML.includes('Imported GC9A01 240×240'), use: page.$('fpImpOut').innerHTML.includes('id="fpImpUse"'),
+          why: page.$('fpImpOut').textContent.includes('until the probe has passed'), setup: page.sim.sent.some(line => line.startsWith('setup ')), card: page.$('boardCard').hidden === false};
+}
+
+scenario('Another way: an import with no passed probe reads the board and says why, with no install (DEC-130); a gate forced open fails it', async function fp7d() {
+  const gated = await importWithoutPassedProbe();
+  check(gated.read && !gated.use && gated.why && !gated.setup && !gated.card, 'read, no Use, the reason shown, nothing sent, no card: ' + JSON.stringify(gated));
+  const opened = await importWithoutPassedProbe([['const probeRecordWhole = () => !!(', 'const probeRecordWhole = () => true || !!(']]);
+  check(opened.use, 'the mutated gate offers Use, so the check above can fail: ' + JSON.stringify(opened));
+});
+
 scenario('"I can’t see anything" is a failure at the screen stage', async function fp8() {
   const P = await detected({identify: true});
   await fpAccept(P);
