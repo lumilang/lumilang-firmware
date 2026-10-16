@@ -1,14 +1,15 @@
 #!/usr/bin/env python3
-"""Tall pixels stretched by the flush, end to end in QEMU: the bench glass says its pixel is 1048/1000 as wide as tall
-(BOARD_PIXEL_ASPECT) and renders in bands (BOARD_FB_MODE=0), so LVGL draws 229 rows of 240 and the flush writes
-some of them twice. A column of 9-row bars is shot and every glass row compared with the row map; a press at each
-bar's middle lands on that bar. The touch inverse and the setup line are the host tier's (test_row_stretch.c,
-test_setup_door.c): an injected stroke is already in LVGL's rows.
+"""Tall pixels stretched by the flush, end to end in QEMU at 0, 90, 180 and 270 degrees: the bench glass says its pixel is
+1048/1000 as wide as tall (BOARD_PIXEL_ASPECT) and renders in bands (BOARD_FB_MODE=0), so LVGL draws 229 lines along the
+glass's 240 rows (its height, or its width at a quarter turn) and the flush writes some of them twice. Bars of 9 lines
+are shot and every glass row compared with the row map, read from the far end at 180 and 270; a press at each bar's
+middle lands on that bar. The touch inverse, `ppa` and the setup line are the host tier's (test_row_stretch.c,
+test_setup_door.c): an injected stroke is already in LVGL's lines.
 
     python3 panel/test/qemu_pixel_stretch.py [--no-build] [--chip c3|s3]
 
 c3 needs a full lab (it reads pixels). s3 boots the same bench under qemu-system-xtensa, which has no readable glass: it
-proves LVGL's rows and the presses only, in a tinylab too. @req HW-95
+proves LVGL's lines and the presses only, in a tinylab too. @req HW-95
 """
 import argparse
 import json
@@ -27,8 +28,9 @@ sys.path.insert(0, str(ROOT / "plugin" / "test"))
 import espsim  # noqa: E402
 from PIL import Image  # noqa: E402
 
-GLASS, ASPECT, BAR, BARS = 240, 1048, 9, 25
+GLASS, WIDTH, ASPECT, BAR, BARS = 240, 320, 1048, 9, 25
 LOGICAL = (GLASS * 1000 + ASPECT // 2) // ASPECT
+ROTATIONS = (0, 90, 180, 270)
 fails = []
 
 
@@ -46,38 +48,59 @@ def tree():
     return json.loads(run_espsim("tree", "--json"))
 
 
-def logical_row(glass_row, shift=0):
-    return min(max(glass_row * LOGICAL // GLASS + shift, 0), LOGICAL - 1)
+def drawn_size(degrees):
+    """What LVGL draws: the stretched lines lie along the glass's rows, which a quarter turn makes its width."""
+    return (LOGICAL, WIDTH) if degrees % 180 else (WIDTH, LOGICAL)
 
 
-def rows_match(picture, shift=0):
+def logical_row(glass_row, degrees, shift=0):
+    """The line of LVGL's drawing on a glass row; 180 and 270 count from the glass's last row."""
+    counted = GLASS - 1 - glass_row if degrees >= 180 else glass_row
+    return min(max(counted * LOGICAL // GLASS + shift, 0), LOGICAL - 1)
+
+
+def rows_match(picture, degrees, shift=0):
     """Glass rows under the bars whose colour is not the one the row map gives, and the colours seen there."""
-    under = [row for row in range(GLASS) if logical_row(row, shift) < BARS * BAR]
+    under = [row for row in range(GLASS) if logical_row(row, degrees, shift) < BARS * BAR]
     colours = {row: picture.getpixel((60, row)) for row in under}
     light = max(set(colours.values()), key=sum)
-    return sum((colours[row] == light) != (logical_row(row, shift) // BAR % 2 == 1) for row in under), len(set(colours.values()))
+    return sum((colours[row] == light) != (logical_row(row, degrees, shift) // BAR % 2 == 1) for row in under), len(set(colours.values()))
 
 
-def check_glass():
+def settle():
+    """Wait for the glass to stop changing: a quarter turn is turned on the CPU, which QEMU draws slowly."""
+    previous = None
+    for _ in range(20):
+        with tempfile.TemporaryDirectory() as folder:
+            run_espsim("shot", str(Path(folder) / "now.png"))
+            current = (Path(folder) / "now.png").read_bytes()
+        if current == previous:
+            return
+        previous = current
+        time.sleep(3)
+
+
+def check_glass(degrees):
     """The glass after a shot of the bars: every row, the bars' heights, and a map one row off told apart."""
     with tempfile.TemporaryDirectory() as folder:
         shot = Path(folder) / "bars.png"
         run_espsim("shot", str(shot))
         picture = Image.open(shot).convert("RGB")
-        check(picture.size == (320, GLASS), f"the glass is 320 x {GLASS} (is {picture.size})")
-        wrong, colours = rows_match(picture)
-        check(colours == 2 and wrong == 0, f"every glass row shows the bar the row map gives ({wrong} differ, {colours} colours)")
+        check(picture.size == (WIDTH, GLASS), f"the glass is {WIDTH} x {GLASS} (is {picture.size})")
+        wrong, colours = rows_match(picture, degrees)
+        check(colours == 2 and wrong == 0, f"at {degrees}: every glass row shows the bar the row map gives ({wrong} differ, {colours} colours)")
+        under = [row for row in range(GLASS) if logical_row(row, degrees) < BARS * BAR]
         runs, run = [], 1
-        for row in range(1, BARS * BAR * GLASS // LOGICAL):
+        for row in under[1:]:
             if picture.getpixel((60, row)) == picture.getpixel((60, row - 1)):
                 run += 1
             else:
                 runs.append(run)
                 run = 1
         check(len(runs) == BARS - 1 and set(runs) <= {BAR, BAR + 1, BAR + 2},
-              f"bars are {BAR} to {BAR + 2} glass rows tall (are {sorted(set(runs))}; {GLASS - LOGICAL} rows are written twice)")
-        shifted, _ = rows_match(picture, 1)
-        check(shifted > 0, f"a row map one row off is told apart ({shifted} rows differ)")
+              f"at {degrees}: bars are {BAR} to {BAR + 2} glass rows tall (are {sorted(set(runs))}; {GLASS - LOGICAL} rows are written twice)")
+        shifted, _ = rows_match(picture, degrees, 1)
+        check(shifted > 0, f"at {degrees}: a row map one row off is told apart ({shifted} rows differ)")
 
 
 def check_presses():
@@ -94,11 +117,15 @@ def check_presses():
         check(True, f"a press at the middle of each of {len(nodes)} bars lands on that bar")
 
 
-def bars_document():
-    bars = [{"type": "row", "id": f"bar{index}", "class": "odd" if index % 2 else "even", "width": "fill", "height": BAR,
+def bars_document(degrees):
+    """Bars along the stretched lines: stacked at 0 and 180, side by side at 90 and 270."""
+    quarter = degrees % 180 != 0
+    bars = [{"type": "row", "id": f"bar{index}", "class": "odd" if index % 2 else "even",
+             "width": BAR if quarter else "fill", "height": "fill" if quarter else BAR,
              "on": {"tap": f"bar{index}"}, "children": []} for index in range(BARS)]
     return {"lumilang": 1, "id": "bars", "classes": {"odd": {"background_color": "#ffffff"}, "even": {"background_color": "#3050a0"}},
-            "root": {"type": "col", "width": "fill", "height": "fill", "gap": 0, "padding": 0, "children": bars}}
+            "root": {"type": "row" if quarter else "col", "width": "fill", "height": "fill", "gap": 0, "padding": 0,
+                     "children": bars}}
 
 
 def widgets_of(lines):
@@ -120,20 +147,25 @@ def proof_on_esp32s3(no_build):
     try:
         check(panel.wait(r"@@READY", 180) is not None, "the esp32s3 image boots to @@READY")
         panel.drain(2)
-        root = widgets_of(panel.tree())[0]
-        check(root["w"] == 320 and root["h"] == LOGICAL, f"LVGL draws 320 x {LOGICAL} of 320 x {GLASS} (is {root['w']} x {root['h']})")
-        check(panel.push(bars_document()) is not None, "the bars go up")
-        panel.drain(2)
-        nodes = [node for node in widgets_of(panel.tree()) if node["name"].startswith("bar")]
-        landed = 0
-        for node in nodes:
-            panel.send(f"DOWN {node['cx']} {node['cy']}")
-            panel.drain(0.5)
-            pressed = [shown["name"] for shown in widgets_of(panel.tree()) if "pressed" in shown["state"]]
-            panel.send("UP")
-            panel.drain(0.3)
-            landed += pressed == [node["name"]]
-        check(landed == len(nodes) == BARS, f"a press at the middle of each of {len(nodes)} bars lands on that bar ({landed})")
+        for degrees in ROTATIONS:
+            panel.send(f"ROTATE {degrees}")
+            panel.drain(2)
+            root = widgets_of(panel.tree())[0]
+            width, height = drawn_size(degrees)
+            check((root["w"], root["h"]) == (width, height),
+                  f"at {degrees}: LVGL draws {width} x {height} of {WIDTH} x {GLASS} (is {root['w']} x {root['h']})")
+            check(panel.push(bars_document(degrees)) is not None, f"at {degrees}: the bars go up")
+            panel.drain(2)
+            nodes = [node for node in widgets_of(panel.tree()) if node["name"].startswith("bar")]
+            landed = 0
+            for node in nodes:
+                panel.send(f"DOWN {node['cx']} {node['cy']}")
+                panel.drain(0.5)
+                pressed = [shown["name"] for shown in widgets_of(panel.tree()) if "pressed" in shown["state"]]
+                panel.send("UP")
+                panel.drain(0.3)
+                landed += pressed == [node["name"]]
+            check(landed == len(nodes) == BARS, f"at {degrees}: a press at the middle of each of {len(nodes)} bars lands on that bar ({landed})")
     finally:
         panel.stop()
 
@@ -152,13 +184,18 @@ def main():
         subprocess.run(["espsim", "build", "launcher", "--name", "pxs"], check=True, env=environment)
     run_espsim("restart")
     run_espsim("wait-boot", "--timeout", "90")
-    root = tree()[0]
-    check(root["w"] == 320 and root["h"] == LOGICAL, f"LVGL draws 320 x {LOGICAL} of 320 x {GLASS} (is {root['w']} x {root['h']})")
-    doc = bars_document()
-    espsim.send("LUMILANG " + json.dumps(doc, separators=(",", ":")))
-    time.sleep(2)
-    check_glass()
-    check_presses()
+    for degrees in ROTATIONS:
+        espsim.send(f"ROTATE {degrees}")
+        time.sleep(2)
+        root = tree()[0]
+        width, height = drawn_size(degrees)
+        check((root["w"], root["h"]) == (width, height),
+              f"at {degrees}: LVGL draws {width} x {height} of {WIDTH} x {GLASS} (is {root['w']} x {root['h']})")
+        espsim.send("LUMILANG " + json.dumps(bars_document(degrees), separators=(",", ":")))
+        time.sleep(2)
+        settle()
+        check_glass(degrees)
+        check_presses()
     run_espsim("stop")
     print("FAILED" if fails else "PASS qemu_pixel_stretch")
     return 1 if fails else 0

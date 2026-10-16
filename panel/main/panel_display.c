@@ -51,7 +51,9 @@
 #include "panel.h"
 #include "panel_rotation.h"
 #include "pixel_fix.h"
+#if SOC_MIPI_DSI_SUPPORTED
 #include "pixel_strips.h"
+#endif
 #include "screen_confirm.h"
 
 static const char *TAG = "disp";
@@ -612,8 +614,10 @@ const char *panel_display_epd_palette(void)
 static pixel_fix_mode_t s_pixel_mode;
 static const char *s_pixel_why;
 static bool s_copy_by_ppa;       /* the DSI copy has a PPA client */
-static uint16_t *s_strip_starts; /* where each strip of PIXEL_STRIP_COLUMNS logical columns lands on the glass; PPA mode */
-static int s_logical_columns;
+#if SOC_MIPI_DSI_SUPPORTED
+static uint16_t *s_strip_starts; /* where each strip of PIXEL_STRIP_COLUMNS logical lines lands on the glass; PPA mode */
+static int s_squeezed_lines;     /* the lines LVGL draws along the glass's columns in PPA mode */
+#endif
 
 /* What the draw-buffer and RGB setup below settled on. @req DEV-28 */
 static panel_display_desc_t s_desc;
@@ -671,11 +675,58 @@ static void flush_whole(lv_display_t *d, const lv_area_t *a, const uint8_t *px)
     }
 }
 
-/* @req HW-95. One rectangle of a stretched area. */
-static void draw_rows(void *unused, int x_start, int y_start, int x_end, int y_end, const uint8_t *pixels)
+/* @req HW-95. A stretched area's pixels: where they start, and the pixels between lines when the copy turns columns. */
+typedef struct {
+    const uint8_t *start;
+    int stride;
+} stretched_pixels_t;
+
+/* @req HW-95. One rectangle of a stretched area; where its lines are columns, the copy takes them from the area's start. */
+static void draw_rows(void *context, int x_start, int y_start, int x_end, int y_end, const uint8_t *pixels)
 {
-    (void) unused;
+    const stretched_pixels_t *source = context;
+#if SOC_MIPI_DSI_SUPPORTED
+    if (source->stride) {
+        board_io_dsi_copy_block(source->stride, (int) (pixels - source->start) / (int) sizeof(uint16_t));
+        pixels = source->start;
+    }
+#endif
     esp_lcd_panel_draw_bitmap(s_panel, x_start, y_start, x_end, y_end, pixels);
+}
+
+#if SOC_MIPI_DSI_SUPPORTED
+/* @req HW-95. The copy squeezes the logical area; the area moves to its strips' glass pixels (all of it when not squeezing). */
+static const lv_area_t *strips_area(const lv_area_t *area, lv_area_t *strips)
+{
+    if (!s_strip_starts) {
+        return area;
+    }
+    bool squeezing = panel_rotation_squeeze_columns() != 0, tall = panel_rotation_squeezes_height();
+    int first = tall ? area->y1 : area->x1, last = tall ? area->y2 : area->x2;
+    board_io_dsi_copy_source(first, squeezing ? last - first + 1 : 0);
+    if (!squeezing) {
+        return area;
+    }
+    *strips = *area;
+    int32_t *strips_first = tall ? &strips->y1 : &strips->x1, *strips_last = tall ? &strips->y2 : &strips->x2;
+    *strips_first = s_strip_starts[first / PIXEL_STRIP_COLUMNS];
+    *strips_last = s_strip_starts[last / PIXEL_STRIP_COLUMNS + 1] - 1;
+    return strips;
+}
+#endif
+
+/* @req HW-95. A stretched area to the glass, one draw call area run of lines. */
+static void flush_stretched(lv_display_t *display, const lv_area_t *area, uint8_t *px)
+{
+    stretched_pixels_t stretched = {.start = px, .stride = panel_rotation_stretch_stride(area)};
+    s_chunks_left = s_flush_async ? panel_rotation_stretch_calls(area) : 0;
+    panel_rotation_flush_rows(area, px, draw_rows, &stretched);
+#if SOC_MIPI_DSI_SUPPORTED
+    board_io_dsi_copy_block(0, 0);   /* the hook read it inside each draw_bitmap */
+#endif
+    if (!s_flush_async) {
+        flush_back(display);
+    }
 }
 
 static void flush(lv_display_t *d, const lv_area_t *a, uint8_t *px)
@@ -683,23 +734,10 @@ static void flush(lv_display_t *d, const lv_area_t *a, uint8_t *px)
     lat_flush_begin(d);   /* @req UI-90 */
 #if SOC_MIPI_DSI_SUPPORTED
     lv_area_t strips;
-    if (s_strip_starts) {   /* @req HW-95: the copy squeezes the logical area; the area moves to its strips' columns */
-        bool squeezing = panel_rotation_squeeze_columns() != 0;
-        board_io_dsi_copy_source(a->x1, squeezing ? lv_area_get_width(a) : 0);
-        if (squeezing) {
-            strips = *a;
-            strips.x1 = s_strip_starts[a->x1 / PIXEL_STRIP_COLUMNS];
-            strips.x2 = s_strip_starts[a->x2 / PIXEL_STRIP_COLUMNS + 1] - 1;
-            a = &strips;
-        }
-    }
+    a = strips_area(a, &strips);
 #endif
     if (panel_rotation_stretch_rows()) {   /* @req HW-95 */
-        s_chunks_left = s_flush_async ? panel_rotation_stretch_calls(a) : 0;
-        panel_rotation_flush_rows(a, px, draw_rows, NULL);
-        if (!s_flush_async) {
-            flush_back(d);
-        }
+        flush_stretched(d, a, px);
         return;
     }
     lv_area_t landed;
@@ -1082,8 +1120,10 @@ static void touch_read(lv_indev_t *indev, lv_indev_data_t *data)
     s_rd_down   = down;
     s_drag_on  &= down;
 
-    y = panel_rotation_touch_row((int) y);   /* @req HW-95: LVGL's rows are fewer than the glass's */
-    x = panel_rotation_touch_column((int) x);   /* @req HW-95: or its columns are more */
+    int point_x = (int) x, point_y = (int) y;
+    panel_rotation_touch_point(&point_x, &point_y);   /* @req HW-95: LVGL's lines are not the glass's */
+    x = point_x;
+    y = point_y;
     lumilang_touch_sample(x, y, down, lv_tick_get());   /* @req UI-113 */
     data->point.x = x;
     data->point.y = y;
@@ -1837,9 +1877,11 @@ static void strip_area(lv_event_t *event)
         return;
     }
     lv_area_t *area = lv_event_get_param(event);
-    area->x1 = area->x1 / PIXEL_STRIP_COLUMNS * PIXEL_STRIP_COLUMNS;
-    area->x2 = (area->x2 / PIXEL_STRIP_COLUMNS + 1) * PIXEL_STRIP_COLUMNS - 1;
-    area->x2 = area->x2 >= s_logical_columns ? s_logical_columns - 1 : area->x2;
+    int32_t *first = panel_rotation_squeezes_height() ? &area->y1 : &area->x1;
+    int32_t *last = panel_rotation_squeezes_height() ? &area->y2 : &area->x2;
+    *first = *first / PIXEL_STRIP_COLUMNS * PIXEL_STRIP_COLUMNS;
+    *last = (*last / PIXEL_STRIP_COLUMNS + 1) * PIXEL_STRIP_COLUMNS - 1;
+    *last = *last >= s_squeezed_lines ? s_squeezed_lines - 1 : *last;
 }
 
 /* @req HW-95. The logical width the PPA squeezes onto the glass's, or 0 where it cannot be set up. */
@@ -1858,7 +1900,7 @@ static int start_strips(const panel_config_t *config)
         }
     }
     if (s_strip_starts && sixteenths && board_io_dsi_copy_strips(s_strip_starts, sixteenths, strips)) {
-        s_logical_columns = logical;
+        s_squeezed_lines = logical;
         lv_display_add_event_cb(s_lv_disp, strip_area, LV_EVENT_INVALIDATE_AREA, NULL);
         return logical;
     }
@@ -1886,13 +1928,16 @@ static void resolve_pixel_fix(const panel_config_t *config, int *stretched, int 
     }
 #endif
     *stretched = s_pixel_mode == PIXEL_FIX_STRETCH ? row_stretch_logical_rows(config->height, config->pixel_aspect) : 0;
-    if (s_pixel_why) {
+    if (s_pixel_why && s_pixel_mode == PIXEL_FIX_OFF) {
         ESP_LOGW(TAG, "pxa %d is not corrected, pixels stay as drawn (%s)", config->pixel_aspect, s_pixel_why);
+#if SOC_MIPI_DSI_SUPPORTED
     } else if (*squeezed) {
-        ESP_LOGI(TAG, "pxa %d: LVGL draws %d columns, the PPA squeezes them onto %d in strips of %d", config->pixel_aspect,
-                 *squeezed, config->width, PIXEL_STRIP_COLUMNS);
+        ESP_LOGI(TAG, "pxa %d: LVGL draws %d lines along the columns, the PPA squeezes them onto %d in strips of %d",
+                 config->pixel_aspect, *squeezed, config->width, PIXEL_STRIP_COLUMNS);
+#endif
     } else if (*stretched) {
-        ESP_LOGI(TAG, "pxa %d: LVGL draws %d rows, the flush writes %d", config->pixel_aspect, *stretched, config->height);
+        ESP_LOGI(TAG, "pxa %d: LVGL draws %d lines along the rows, the flush writes %d", config->pixel_aspect, *stretched,
+                 config->height);
     }
 }
 

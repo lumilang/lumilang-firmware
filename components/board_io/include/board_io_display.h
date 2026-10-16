@@ -164,12 +164,16 @@ const char *board_io_dsi_copy_start(esp_lcd_panel_handle_t panel, board_io_dsi_c
 /* @req HW-93. Clockwise degrees (0, 90, 180, 270) the next copies turn; draw_bitmap is then given the landed area. */
 esp_err_t board_io_dsi_copy_turn(int degrees);
 
-/* @req HW-95. The PPA copy also squeezes at 0 and 180: logical strips of 16 columns land at starts[strip] (unturned,
- * strips + 1 entries, the last the panel's width), scaled by sixteenths[strip]/16. False, and nothing changes,
- * without the PPA. */
+/* @req HW-95. The PPA copy also squeezes, at every turn: logical strips of 16 lines (columns at 0 and 180, rows at 90 and
+ * 270) land at starts[strip] (the glass's columns unturned, strips + 1 entries, the last the panel's width), scaled by
+ * sixteenths[strip]/16. False, and nothing changes, without the PPA. */
 bool board_io_dsi_copy_strips(const uint16_t *starts, const uint8_t *sixteenths, int strips);
 
-/* @req HW-95. The logical columns of the area the next draw_bitmap copies (its own area is the glass's); width 0:
+/* @req HW-95. The logical lines of the area the next draw_bitmap copies (its own area is the glass's); width 0:
  * the copy does not squeeze. */
 void board_io_dsi_copy_source(int logical_x, int logical_width);
+
+/* @req HW-95. The next draw_bitmap's pixels are lines `stride` pixels long and the copy starts `offset` pixels into each
+ * (a run of a stretched area's columns at 90 and 270); stride 0: the pixels are the landed area, packed. */
+void board_io_dsi_copy_block(int stride, int offset);
 #endif

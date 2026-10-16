@@ -18,8 +18,8 @@ typedef struct {
     board_io_flip_t wiring;
     int degrees, mount;                 /* stored and mounted; invalid ones read as the mount, then 0 */
     const char *rotate_by;
-    int squeeze_columns;                /* @req HW-95: the columns LVGL draws at 0 and 180 when the PPA squeezes them; 0: none */
-    int stretch_rows;                   /* @req HW-95: the rows LVGL draws at 0 and 180 when the flush stretches them; 0: none */
+    int squeeze_columns;                /* @req HW-95: the lines LVGL draws along the glass's columns when the PPA squeezes them; 0: none */
+    int stretch_rows;                   /* @req HW-95: the lines LVGL draws along the glass's rows when the flush stretches them; 0: none */
     bool flush_turns;                   /* the flush goes through panel_rotation_flush() */
     esp_err_t (*copy_turn)(int degrees);   /* @req HW-93. the backend's copy turns the pixels; flush only moves the area */
     bool buffer_kept;                   /* LVGL keeps the draw buffer between frames (FULL): 180 copies too */
@@ -37,14 +37,18 @@ void panel_rotation_start(const panel_rotation_port_t *port);
  * or when copy_turn turns them. */
 uint8_t *panel_rotation_flush(const lv_area_t *area, uint8_t *pixels, lv_area_t *landed);
 
-/* @req HW-95. The rows LVGL draws now when the flush stretches them (0 and 180 degrees); 0 when it does not. */
+/* @req HW-95. The lines LVGL draws along the glass's rows now when the flush stretches them (its height at 0 and 180, its
+ * width at 90 and 270); 0 when it does not. */
 int panel_rotation_stretch_rows(void);
 
-/* @req HW-95. The columns LVGL draws now when the PPA squeezes them onto the glass's, else 0. */
+/* @req HW-95. The lines LVGL draws along the glass's columns now when the PPA squeezes them, else 0. */
 int panel_rotation_squeeze_columns(void);
 
-/* @req HW-95. The logical column under glass column `x`. */
-int panel_rotation_touch_column(int x);
+/* @req HW-95. Whether those columns are LVGL's rows, as at 90 and 270. */
+bool panel_rotation_squeezes_height(void);
+
+/* @req HW-95. The point LVGL sees for a touch, in the glass's pixels as drawn turned; unchanged when nothing is corrected. */
+void panel_rotation_touch_point(int *x, int *y);
 
 /* @req HW-95. A flush callback while rows are stretched: the area to the glass through `draw`, returning the calls made;
  * 0, and nothing drawn, when rows are not stretched. */
@@ -53,5 +57,5 @@ int panel_rotation_flush_rows(const lv_area_t *area, uint8_t *pixels, row_stretc
 /* @req HW-95. How many draw calls panel_rotation_flush_rows() makes for `area`; the flush counts completions by it. */
 int panel_rotation_stretch_calls(const lv_area_t *area);
 
-/* @req HW-95. The logical row under a touch at glass row `y`; `y` when rows are not stretched. */
-int panel_rotation_touch_row(int y);
+/* @req HW-95. Pixels between the lines of `area` when its draw calls hand the copy LVGL's columns to turn; else 0. */
+int panel_rotation_stretch_stride(const lv_area_t *area);
