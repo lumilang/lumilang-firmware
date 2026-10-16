@@ -932,4 +932,20 @@ bool xpt2046_corner_fit(const xpt2046_frame_t *frame, const xpt2046_tap_t taps[4
     *out = (xpt2046_fit_t) {line[0].at_start, line[0].at_end, line[1].at_start, line[1].at_end, swap};
     return abs(out->x1 - out->x0) >= XPT2046_MIN_SPAN && abs(out->y1 - out->y0) >= XPT2046_MIN_SPAN;
 }
+
+static int axis_count(int raw, int at_start, int at_end, int length)
+{
+    int value = (raw - at_start) * (length - 1) / (at_end - at_start);
+    return value < 0 ? 0 : value > length - 1 ? length - 1 : value;
+}
+
+void xpt2046_apply(const xpt2046_frame_t *frame, const xpt2046_fit_t *fit, int raw_x, int raw_y, int *x, int *y)
+{
+    const int size[2] = {frame->swap_xy ? frame->height : frame->width, frame->swap_xy ? frame->width : frame->height};
+    int native_x = axis_count(fit->swap ? raw_y : raw_x, fit->x0, fit->x1, size[0]);
+    int native_y = axis_count(fit->swap ? raw_x : raw_y, fit->y0, fit->y1, size[1]);
+    int across = frame->mirror_x ? size[0] - native_x : native_x, down = frame->mirror_y ? size[1] - native_y : native_y;
+    *x = frame->swap_xy ? down : across;
+    *y = frame->swap_xy ? across : down;
+}
 /* @req end */

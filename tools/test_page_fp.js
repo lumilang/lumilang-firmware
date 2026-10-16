@@ -161,7 +161,7 @@ scenario('an e-paper board without touch: the code is typed here, the card asks 
   check(page.$('fpConfirm').innerHTML.includes('id="fpNothing"') && words.includes('I do not see anything') && words.includes('Skip the check'),
         'I do not see anything, and Skip the check');
   await typeCode(page, '47');
-  check(page.sim.sent.includes('screen confirm 47') && sayings(page) === 'Kept: the screen confirmed this setup.' && !proofSent(page),
+  check(page.sim.sent.includes('screen confirm 47') && sayings(page) === 'Kept: the screen confirmed this setup. Touch was not confirmed, so this setup is not marked as verified.' && !proofSent(page),
         'the right code keeps it: ' + sayings(page));
   await afterWifi(page);
   check(proofSent(page), 'and the proof follows the Wi-Fi step as before');
@@ -203,14 +203,14 @@ scenario('a board with keys: a key or the code, either keeps it (HW-106)', async
   check(sayings(page).includes('Press any key on the panel to keep this setup, or type the code it shows:') &&
         page.$('fpConfirm').innerHTML.includes('id="fpConfirmDigits"'), 'both ways are offered: ' + sayings(page));
   await typeCode(page, '47');
-  check(sayings(page) === 'Kept: the screen confirmed this setup.', 'the code keeps it: ' + sayings(page));
+  check(sayings(page) === 'Kept: the screen confirmed this setup. Touch was not confirmed, so this setup is not marked as verified.', 'the code keeps it: ' + sayings(page));
   const key = await pickedAndStored();
   key.sim.say({t: 'confirm', state: 'asking', input: 'keys', seconds: 30});
   await key.clock.advance(50);
   key.sim.say({t: 'confirm', state: 'kept', input: 'keys'});
   await key.clock.advance(50);
   await afterWifi(key);
-  check(sayings(key) === 'Kept: the screen confirmed this setup.' && proofSent(key), 'and a key press keeps it');
+  check(sayings(key) === 'Kept: the screen confirmed this setup. Touch was not confirmed, so this setup is not marked as verified.' && proofSent(key), 'and a key press keeps it');
 });
 
 scenario('Skip the check keeps the setup unverified and asks no second check; nothing is posted as evidence (HW-106)', async function skipCheck() {
@@ -701,7 +701,7 @@ scenario('the loop: kept on the glass is posted and ends it; "Not this one" is p
   check(shows(P, 'dlc35010r'), 'and the second is next');
   await installJudged(P, {state: 'kept', input: 'touch'});
   const last = asked(P).slice(-1)[0] || {};
-  check(JSON.stringify(last.attempts) === '[{"line":"L-b","verdict":"kept"}]', 'kept, posted: ' + JSON.stringify(last.attempts));
+  check(JSON.stringify(last.attempts) === '[{"line":"L-b","verdict":"kept","observations":[{"kind":"touch.answering","value":true,"origin":"measured"}]}]', 'kept by touch, posted with what it measured: ' + JSON.stringify(last.attempts));
   check(!shows(P, 'esp32-4848s040c') && P.$('fpConfirm').innerHTML.includes('Kept:'), 'and the loop ends there');
 });
 

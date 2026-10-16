@@ -112,8 +112,14 @@ Identification is by the board file's declared part, never by a read in 0x20-0x2
 and its id register reading `911`, FT (0x38) and CST (0x15; id bytes unseen on a board) by address, XPT2046 by `xpt2046`.
 The bus and pins are the declared touch pins or the ones the server orders.
 
+`touch spi cs=G[,G] [int=G,...]` and `touch i2c sda=G scl=G [ctrl=NAME]` (HW-107) are the necessary test: the staged map up, the four corner
+squares one at a time (20 s each), one `{"t":"touch","bus","outcome","cause","cs","hits":[{"id","hit","x","y","raw_x","raw_y"}]}` line. SPI uses the
+XPT2046 that answers at rest on the display's own bus and maps its counts through the fit of the four taps (`xpt2046_apply`, the panel's own chain); I2C reads
+only the FT5x06 family and says `no_driver` for any other controller, so a GT911 or CST816 is untestable and its coordinates stay unread. A hit is a tap
+in the mark's quadrant. Passed is all four; failed is any other; untestable has a cause (no_driver, map_unready, ctrl_refused, no_answer, other).
+
 NECESSARY where the board has touch: no confirmation without a passed touch test. Passed: the declared part answers and a
-held finger moves its signal (`int_edges` above 0, or `xpt2046` verdict present; with `taps=1` the four-corner fit also
+held finger moves its signal (`int_edges` above 0, `xpt2046` verdict present, or `touch` outcome passed; with `taps=1` the four-corner fit also
 holds). A silent part is failed. An I2C part's coordinates are not read by the probe (UNSPECIFIED); the point test is the
 panel's own after install (HW-73).
 

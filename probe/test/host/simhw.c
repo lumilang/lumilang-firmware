@@ -403,21 +403,57 @@ esp_err_t spi_bus_initialize(spi_host_device_t host, const spi_bus_config_t *c,
     return ESP_OK;
 }
 
-/* @req HW-87: no world has an SPI touch controller, so a device is refused and xpt2046.c reads nothing. */
+/* @req HW-87 @req HW-107: SIM_XPT_CS=G puts an XPT2046 on that chip select; a finger presses the last square drawn for 20
+ * samples of each 40 (SIM_XPT_FIXED=1: always the top-left one). The glass is upright, counts 369..3862 across, 3820..557 down. */
+struct spi_device_s {   // namecheck: ok the IDF's own struct tag, declared in idf_all.h
+    int chip_select;
+};
+
+static int s_mark_x, s_mark_y;
+
+static void note_square(int x0, int y0, int x1, int y1, uint16_t colour)
+{
+    if (x1 - x0 == 48 && y1 - y0 == 48 && colour) {
+        s_mark_x = x0 + 24;
+        s_mark_y = y0 + 24;
+    }
+}
+
 esp_err_t spi_bus_add_device(spi_host_device_t host, const spi_device_interface_config_t *config,
                              spi_device_handle_t *out)
 {
-    (void) host; (void) config;
+    (void) host;
+    const char *named = getenv("SIM_XPT_CS");
     *out = NULL;
-    return ESP_ERR_NOT_SUPPORTED;
+    if (!named || atoi(named) != config->spics_io_num) {
+        return ESP_ERR_NOT_SUPPORTED;
+    }
+    *out = calloc(1, sizeof **out);
+    (*out)->chip_select = config->spics_io_num;
+    return ESP_OK;
 }
 
-esp_err_t spi_bus_remove_device(spi_device_handle_t device) { (void) device; return ESP_OK; }
+esp_err_t spi_bus_remove_device(spi_device_handle_t device) { free(device); return ESP_OK; }
 
 esp_err_t spi_device_transmit(spi_device_handle_t device, spi_transaction_t *transaction)
 {
-    (void) device; (void) transaction;
-    return ESP_ERR_NOT_SUPPORTED;
+    static int samples;
+    uint8_t command = transaction->tx_data[0];
+    if (command == 0xB0) {
+        samples++;
+    }
+    bool pressed = (samples / 20) % 2 == 1 && samples > 20;
+    bool fixed = getenv("SIM_XPT_FIXED") != NULL;
+    int x = fixed ? 24 : s_mark_x, y = fixed ? 24 : s_mark_y;
+    int width = g_lcd.fbw > 1 ? g_lcd.fbw : 240, height = g_lcd.fbh > 1 ? g_lcd.fbh : 320;
+    int value = command == 0xB0 ? (pressed ? 800 : 0) : command == 0xC0 ? (pressed ? 3000 : 4095)
+              : command == 0xD0 ? 369 + (3862 - 369) * x / (width - 1) : 3820 + (557 - 3820) * y / (height - 1);
+    (void) device;
+    uint16_t word = (uint16_t) (value << 3);
+    transaction->rx_data[0] = 0;
+    transaction->rx_data[1] = word >> 8;
+    transaction->rx_data[2] = word & 0xFF;
+    return ESP_OK;
 }
 
 esp_err_t spi_bus_free(spi_host_device_t host)
@@ -893,6 +929,7 @@ esp_err_t esp_lcd_panel_draw_bitmap(esp_lcd_panel_handle_t p, int x0, int y0,
     lcd_trace_draw(x0, y0, x1, y1);
     const uint16_t *px = data;
     int w = x1 - x0;
+    note_square(x0, y0, x1, y1, px[0]);
     for (int y = y0; y < y1; y++) {
         for (int x = x0; x < x1; x++) {
             if (g_lcd.fb && x >= 0 && y >= 0 && x < g_lcd.fbw && y < g_lcd.fbh) {
@@ -1035,7 +1072,14 @@ esp_err_t esp_lcd_touch_del(esp_lcd_touch_handle_t t) { free(t); return ESP_OK; 
 esp_err_t esp_lcd_touch_read_data(esp_lcd_touch_handle_t t)
 {
     int x, y;
-    t->pressed = world_tap(&x, &y);
+    static int reads;
+    if (getenv("SIM_TOUCH_MARK")) {   /* @req HW-107: a finger on the last square drawn, 3 reads on, 3 off */
+        x = s_mark_x;
+        y = s_mark_y;
+        t->pressed = (++reads / 3) % 2 == 1;
+    } else {
+        t->pressed = world_tap(&x, &y);
+    }
     if (t->pressed) {
         /* What the driver reports: raw controller coordinates with the configured
          * transform applied in esp_lcd_touch's order - mirror against the maxima, then swap. */

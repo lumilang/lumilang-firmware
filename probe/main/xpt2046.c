@@ -3,7 +3,7 @@
  * run tries the common case itself when the operator said there is touch and no I2C part answered. Which board
  * that makes it is the server's call; this file reads the part, judges a press and a release, and fits the glass.
  */
-/* @req HW-87 begin */
+/* @req HW-87 @req HW-107 begin */
 #include <stdlib.h>
 #include <string.h>
 
@@ -25,6 +25,7 @@
 #define TAP_RUN 8               /* pressed samples in a row that make a tap, as the panel's own taps */
 #define TAP_QUIET 10
 #define TAP_TIMEOUT_MS 60000
+#define MARK_TIMEOUT_MS 20000   /* a mark the owner does not touch ends the test, as its page's Skip would */
 #define CORNER_INSET 24         /* the centre of probe_mark_corner()'s 48 px square */
 
 enum { COMMAND_Z1 = 0xB0, COMMAND_Z2 = 0xC0, COMMAND_X = 0xD0, COMMAND_Y = 0x90 };   /* power-down mode 00: PENIRQ on */
@@ -299,9 +300,9 @@ static int judge(const job_t *job, tallies_t *tallies)
 /* ---- the corners -------------------------------------------------------- */
 
 /* Eight pressed samples in a row averaged, then a release; false on the timeout. */
-static bool wait_tap(const job_t *job, int slot, xpt2046_tap_t *tap)
+static bool wait_tap(const job_t *job, int slot, xpt2046_tap_t *tap, int timeout_ms)
 {
-    TickType_t end = xTaskGetTickCount() + pdMS_TO_TICKS(TAP_TIMEOUT_MS);
+    TickType_t end = xTaskGetTickCount() + pdMS_TO_TICKS(timeout_ms);
     int sum_x = 0, sum_y = 0, run = 0, quiet = 0;
     while (run < TAP_RUN && xTaskGetTickCount() < end) {
         xpt2046_sample_t sample;
@@ -323,10 +324,10 @@ static bool wait_tap(const job_t *job, int slot, xpt2046_tap_t *tap)
     return run == TAP_RUN;
 }
 
-static void fit_corners(const job_t *job, int slot, const xpt2046_frame_t *frame)
+/* Taps on the green corner squares in turn, each within `timeout_ms`: how many were made, stopping at the first that was not. */
+static int collect_taps(const job_t *job, int slot, const xpt2046_frame_t *frame, xpt2046_tap_t taps[4], int timeout_ms)
 {
     static const char *const CORNERS[] = {"top-left", "top-right", "bottom-left", "bottom-right"};
-    xpt2046_tap_t taps[4];
     for (int corner = 0; corner < 4; corner++) {
         taps[corner].target_x = corner & 1 ? frame->width - CORNER_INSET : CORNER_INSET;
         taps[corner].target_y = corner & 2 ? frame->height - CORNER_INSET : CORNER_INSET;
@@ -334,17 +335,26 @@ static void fit_corners(const job_t *job, int slot, const xpt2046_frame_t *frame
         probe_mark_corner(corner, 0x07E0);
         probe_emitf("{\"t\":\"note\",\"msg\":\"press the GREEN square (%s) firmly until it goes, then let go - "
                     "a fingernail or stylus works best on a resistive screen\"}", CORNERS[corner]);
-        bool tapped = wait_tap(job, slot, &taps[corner]);
+        bool tapped = wait_tap(job, slot, &taps[corner], timeout_ms);
         probe_emitf("{\"t\":\"xpt2046\",\"phase\":\"tap\",\"cs\":%d,\"corner\":\"%s\",\"x\":%d,\"y\":%d,"
                     "\"raw_x\":%d,\"raw_y\":%d,\"tapped\":%s}", job->chip_selects[slot], CORNERS[corner],
                     taps[corner].target_x, taps[corner].target_y, taps[corner].raw_x, taps[corner].raw_y,
                     tapped ? "true" : "false");
         if (!tapped) {
             probe_fill(0x0000);
-            return;
+            return corner;
         }
     }
     probe_fill(0x0000);
+    return 4;
+}
+
+static void fit_corners(const job_t *job, int slot, const xpt2046_frame_t *frame)
+{
+    xpt2046_tap_t taps[4];
+    if (collect_taps(job, slot, frame, taps, TAP_TIMEOUT_MS) < 4) {
+        return;
+    }
     s_found.fitted = xpt2046_corner_fit(frame, taps, &s_found.fit);
     probe_emitf("{\"t\":\"xpt2046\",\"phase\":\"fit\",\"ok\":%s,\"x0\":%d,\"x1\":%d,\"y0\":%d,\"y1\":%d,\"swap\":%d,"
                 "\"frame\":{\"width\":%d,\"height\":%d,\"swap_xy\":%s,\"mirror_x\":%s,\"mirror_y\":%s}}",
@@ -486,6 +496,75 @@ void probe_xpt2046_command(char *words)
         frame = (xpt2046_frame_t) {board->width, board->height, board->swap_xy, board->mirror_x, board->mirror_y};
     }
     remember(&job, run(&job, board ? &frame : NULL));
+}
+
+/* The one slot whose CS answered at rest, or -1 when none or several did; `answering` counts them. */
+static int answering_slot(const job_t *job, const tallies_t *tallies, int *answering)
+{
+    int found = -1;
+    *answering = 0;
+    for (int slot = 0; slot < job->chip_select_count; slot++) {
+        if (xpt2046_answers_at_rest(&tallies->chip_selects[slot])) {
+            found = slot;
+            (*answering)++;
+        }
+    }
+    return found;
+}
+
+/* Each tap as the controller's counts and, once four taps made a fit, the frame's coordinates and whether they lie in the mark's quadrant. */
+static void taps_to_hits(const xpt2046_frame_t *frame, const xpt2046_tap_t taps[4], int made, bool fitted, const xpt2046_fit_t *fit, probe_hit_t hits[4])
+{
+    for (int mark = 0; mark < made; mark++) {
+        hits[mark] = (probe_hit_t) {.tapped = true, .hit = true, .x = -1, .y = -1, .raw_x = taps[mark].raw_x, .raw_y = taps[mark].raw_y};
+        if (fitted) {
+            xpt2046_apply(frame, fit, taps[mark].raw_x, taps[mark].raw_y, &hits[mark].x, &hits[mark].y);
+            hits[mark].hit = (hits[mark].x >= frame->width / 2) == (mark & 1) && (hits[mark].y >= frame->height / 2) == ((mark >> 1) & 1);
+        }
+    }
+}
+
+/* Why the marks cannot be tried on these words and this panel (the display's own bus only), else NULL with the job filled. */
+static const char *marks_refused(char *words, job_t *job)
+{
+    if (!probe_words_parse(words, job_word, job) || job->clock >= 0 || job->data_out >= 0 || job->data_in >= 0 || job->taps) {
+        return "other";
+    }
+    if (probe_safe_mode() || !display_bus_ready()) {
+        return "map_unready";
+    }
+    defaults(job, 0);
+    return !job->chip_select_count || job_refused(job) ? "ctrl_refused" : NULL;
+}
+
+/* @req HW-107. The marks: the XPT2046 that answers at rest, a tap on each corner square, and the fit read back as the frame's
+ * coordinates. NULL when it ran; else the cause class it could not. */
+const char *probe_xpt2046_marks(char *words, probe_hit_t hits[4], int *chip_select, bool *fitted)
+{
+    job_t job = {.clock = -1, .data_out = -1, .data_in = -1};
+    s_found = (probe_xpt2046_t) {.chip_select = -1, .data_in = -1, .interrupt = -1};
+    const char *refused = marks_refused(words, &job);
+    if (refused) {
+        return refused;
+    }
+    const probe_board_t *board = probe_panel_board();
+    const xpt2046_frame_t frame = {board->width, board->height, board->swap_xy, board->mirror_x, board->mirror_y};
+    tallies_t tallies;
+    memset(&tallies, 0, sizeof tallies);
+    emit_begin(&job);
+    bus_open(&job);
+    memset(tallies.asked, true, job.chip_select_count);
+    sample_phase(&job, PHASE_IDLE, 16, &tallies);
+    int answering, found = answering_slot(&job, &tallies, &answering);
+    xpt2046_tap_t taps[4];
+    int made = answering == 1 ? collect_taps(&job, found, &frame, taps, MARK_TIMEOUT_MS) : 0;
+    *fitted = made == 4 && xpt2046_corner_fit(&frame, taps, &s_found.fit);
+    taps_to_hits(&frame, taps, made, *fitted, &s_found.fit, hits);
+    s_found.fitted = *fitted;
+    bus_close(&job);
+    remember(&job, answering == 1 ? found : -1);
+    *chip_select = answering == 1 ? job.chip_selects[found] : -1;
+    return answering == 0 ? "no_answer" : answering > 1 ? "other" : NULL;
 }
 
 /* @req end */

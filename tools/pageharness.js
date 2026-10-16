@@ -1292,7 +1292,8 @@ fpSession.oneGo = async o => {
   const written = await P.install('new');
   P.nvs = Buffer.from(written.files.get(written.addresses[written.addresses.length - 1]));   // the NVS image is the last part
   P.sim.say({t: 'panel', mac: P.sim.mac, chip: 'ESP32-S3', version: '0.1.0', cfg: 'stored', id: 'esp32-4848s040c', wifi: !!o.ssid});
-  await confirmOnGlass(P);
+  if (o.verdict === null) await P.clock.advance(26000);   // a panel that never asks: the page's own 25 s end
+  else await confirmOnGlass(P, o.verdict);
   return P;
 };
 
@@ -1333,13 +1334,17 @@ async function fpFinish(P) {
 
 // The probe's side of the service's step verbs (WEB-34) for a ProbeSim: each prints its record; `lamp` and `draw` first
 // print the map's `panel` record (with `up`) and ask; `refuse` names the verbs it refuses with an `err`.
-function probeSteps(refuse = []) {
+// `touch`: the record each `touch` console line answers, by its try (0 first); the default passes on four hits.
+const TOUCH_PASSED = {t: 'touch', bus: 'spi', outcome: 'passed', cause: null, cs: 33, hits: ['top-left', 'top-right', 'bottom-left', 'bottom-right'].map((id, index) => ({id, hit: true, x: index % 2 ? 216 : 24, y: index < 2 ? 24 : 296, raw_x: 500, raw_y: 600}))};
+function probeSteps(refuse = [], touch = () => TOUCH_PASSED) {
+  let touches = 0;
   return (text, sim) => {
     const verb = text.startsWith('lamp map') ? 'lamp map' : text.split(' ')[0], words = text.split(' ');
     if (refuse.includes(verb)) { sim.say({t: 'err', msg: verb + ' refused'}); return true; }
-    if (verb === 'lamp' || verb === 'draw') sim.say({t: 'panel', board: 'map', up: true});
+    if (verb === 'lamp' || verb === 'draw' || verb === 'touch') sim.say({t: 'panel', board: 'map', up: true});
     if (verb === 'i2cscan') sim.say({t: 'i2cscan', sda: +words[1], scl: +words[2], outcome: 'ok', confirmed: {}, acked_only: []});
     else if (verb === 'lamp map') sim.say({t: 'lamp_map', ready: true});
+    else if (verb === 'touch') { const record = touch(touches++); if (record) sim.say(record); }   // null: the probe is still waiting for a finger
     else if (verb === 'lamp') {   // HW-108: a blinking step offers steady and again, and again asks afresh
       const options = /blink=\d+$/.test(text) ? ['lit', 'dark', 'steady', 'again'] : ['lit', 'dark'];
       const put = () => sim.ask('lamp.lit', 'Is it lit?', options, value => (value === 'again' ? put() : sim.say({t: 'lamp', asked: '', white: true, answer: value})));
@@ -1367,4 +1372,4 @@ function detectPage(options = {}) {
   return loadSettled(Object.assign({service: fakeService()}, options, {env: Object.assign({BFP_LIBRARY: LIBRARY, DF_SETUP_API: API}, options.env)}));
 }
 
-module.exports = {csvTable, partsTable, standInParts, standInImage, MERGED_BUILDS, loadSettled, detectPage, fakeBoards, BOARDS_FIXTURE, loadPage, ProbeSim, FakePort, makeClock, generatePage, fpSession, fpFinish, fpAccept, confirmOnGlass, probeSteps, API, BUILD, HELLO, CONSENT, SUPPORT};
+module.exports = {csvTable, partsTable, standInParts, standInImage, MERGED_BUILDS, loadSettled, detectPage, fakeBoards, BOARDS_FIXTURE, loadPage, ProbeSim, FakePort, makeClock, generatePage, fpSession, fpFinish, fpAccept, confirmOnGlass, probeSteps, TOUCH_PASSED, API, BUILD, HELLO, CONSENT, SUPPORT};

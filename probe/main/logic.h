@@ -386,4 +386,6 @@ typedef struct {
 /* Four corner taps to the panel's native-frame fit; false when they do not split into two columns and two rows,
  * the two pairs along an axis disagree by as much as they move, or a span is under 400 counts. */
 bool xpt2046_corner_fit(const xpt2046_frame_t *frame, const xpt2046_tap_t taps[4], xpt2046_fit_t *out);
+/* Raw counts through a fit to the frame the glass is drawn in: the panel's xpt_apply, then esp_lcd_touch's mirror and swap undone. */
+void xpt2046_apply(const xpt2046_frame_t *frame, const xpt2046_fit_t *fit, int raw_x, int raw_y, int *x, int *y);
 /* @req end */

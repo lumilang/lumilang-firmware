@@ -402,6 +402,20 @@ typedef struct {
 void probe_xpt2046_note_touch(uint64_t moved);   /* the operator said there is touch; these pins moved */
 void probe_xpt2046_command(char *words);
 
+/* @req HW-107. One mark of the touch test: tapped, and whether the tap lies in the mark's quadrant; x, y in the frame the
+ * probe draws in (-1: unknown), raw_x, raw_y the controller's own counts (-1: none). */
+typedef struct {
+    bool tapped, hit;
+    int x, y, raw_x, raw_y;
+} probe_hit_t;
+/* The four corner marks tapped on the display's SPI bus through the XPT2046 that answers at rest: NULL when it ran, else the
+ * cause class it could not (no_answer, ctrl_refused, map_unready, other). `fitted`: the four taps made a fit. */
+const char *probe_xpt2046_marks(char *words, probe_hit_t hits[4], int *chip_select, bool *fitted);
+/* The staged map up for another step, or the cause class it could not come up (no_driver, map_unready, ctrl_refused, other). */
+const char *probe_staged_up(void);
+void probe_staged_down(void);
+void probe_touch_command(char *words);
+
 /* True for a pin that must never be driven on the running chip. */
 bool probe_pin_is_dangerous(int gpio);
 

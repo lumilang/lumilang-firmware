@@ -12,7 +12,7 @@
 //                           {do: 'consent', yes}  the consent or install card's button
 //                           {do: 'answer', value} an option of the open question
 //                           {do: 'install', kept} the glass's verdict on an installed candidate
-//                           {do: 'askInches', value} / {do: 'askPhoto'} / {do: 'askSkip'}  the ask card's size field, photos, or way out
+//                           {do: 'askInches', value} / {do: 'askPhoto'} / {do: 'askTouch', value: yes|no} / {do: 'askSkip'}  the ask card's size field, photos, touch answer, or way out
 //                           {do: 'pick', board}   the picker
 //                           {do: 'probe', line}   a console verb of PROBE_VERBS; a drive needs `consent` yes for this candidate first
 //                           {do: 'wait', ms}      time passes
@@ -28,9 +28,9 @@
 
 const BACKLIGHT_SLOT = {spi: 6, rgb: 4};   // as fpflow.js consentAction: the last signal of the bus
 const FREE_VERBS = ['hello', 'fingerprint', 'i2cscan', 'lamp map'];
-const DRIVE_VERBS = ['lamp', 'draw', 'rail', 'step', 'touchrst', 'expander', 'xpt2046'];
+const DRIVE_VERBS = ['lamp', 'draw', 'rail', 'step', 'touchrst', 'expander', 'xpt2046', 'touch'];
 const PROBE_VERBS = FREE_VERBS.concat(DRIVE_VERBS);
-const ACTIONS = ['consent', 'answer', 'install', 'pick', 'probe', 'wait', 'giveUp', 'cannotAnswer', 'askInches', 'askPhoto', 'askSkip'];
+const ACTIONS = ['consent', 'answer', 'install', 'pick', 'probe', 'wait', 'giveUp', 'cannotAnswer', 'askInches', 'askPhoto', 'askTouch', 'askSkip'];
 const DRAW_OPTIONS = {bars: ['rgbw', 'bgrw', 'inverted', 'inverted_bgr', 'garbled', 'dark'], corner: ['tl', 'tr', 'bl', 'br', 'none', 'dark'],
   corners: ['both', 'cut', 'dark'], stripes: ['ok', 'garbled', 'dark']};
 const EPAPER = new RegExp('^(SSD168|UC81)');
@@ -97,6 +97,8 @@ function drawSeen(pattern, lines, truth) {
 }
 // The installed line works on this glass: the panel comes up, its lamp is lit and no flag differs.
 const lineWorks = (line, truth) => { const map = fieldsOf(line); return panelUp(map, truth) && mapLights(map, truth) && FLAGS.every(key => flag(map, key) === flag(truth.fields, key)); };
+// The board file declares touch by its controller, an I2C pair or an SPI chip select.
+const truthHasTouch = truth => !!truth.fields.tctrl || Number(truth.fields.tsda) >= 0 || Number(truth.fields.tcs) >= 0;
 // A touch step's pins are the truth's: every pin the line names is one the board file gives its touch controller.
 function touchMatches(line, truth) {
   const fields = fieldsOf(line), mine = {rst: truth.fields.trst, sda: truth.fields.tsda, scl: truth.fields.tscl, int: truth.fields.tirq, cs: truth.fields.tcs};
@@ -109,7 +111,7 @@ function touchMatches(line, truth) {
 function cardRules(action, view) {
   const open = view.question ? view.question.options : [];
   const asking = id => [view.card !== 'ask' || (id && view.ask.id !== id), 'no ' + (id || 'ask') + ' card is open'];
-  return {answer: [[!open.includes(action.value), 'no such answer is open']], askInches: [asking('ask.diagonal'), [!(action.value > 0), 'not a size']], askPhoto: [asking('ask.photo')], askSkip: [asking(null)], consent: [[!['consent', 'install', 'untested'].includes(view.card), 'no card asks for it']],
+  return {answer: [[!open.includes(action.value), 'no such answer is open']], askInches: [asking('ask.diagonal'), [!(action.value > 0), 'not a size']], askPhoto: [asking('ask.photo')], askTouch: [asking('ask.touch'), [!['yes', 'no'].includes(action.value), 'not an answer']], askSkip: [asking(null)], consent: [[!['consent', 'install', 'untested'].includes(view.card), 'no card asks for it']],
     pick: [[!view.pickable.includes(action.board), 'the picker does not offer ' + action.board]]}[action.do] || [];
 }
 
@@ -244,7 +246,8 @@ function staticPolicy(truthBoard, options = {}) {
   };
   // An ask is answered from what the board file declares: its diagonal as typed inches, a photo only where the file says one exists; else the way out.
   const askCard = view => (view.ask.id === 'ask.diagonal' && truth.inches && !options.skipAsks ? {do: 'askInches', value: truth.inches}
-    : view.ask.id === 'ask.photo' && truth.stated.photo && !options.skipAsks ? {do: 'askPhoto'} : {do: 'askSkip'});
+    : view.ask.id === 'ask.photo' && truth.stated.photo && !options.skipAsks ? {do: 'askPhoto'}
+    : view.ask.id === 'ask.touch' && !options.skipAsks ? {do: 'askTouch', value: truthHasTouch(truth) ? 'yes' : 'no'} : {do: 'askSkip'});
   const install = view => (plausible(view) ? {do: 'install', kept: view.candidate === truth.id || lineWorks(view.line, truth)} : {do: 'consent', yes: false});
   return view => ({consent, question: answer, ask: askCard, install, untested: () => ({do: 'consent', yes: false})}[view.card] || (() => null))(view);
 }
@@ -255,6 +258,7 @@ function askActions(page, settle) {
   return {
     async askInches(value) { page.$('fpAskInches').value = String(value); page.click('fpAskUse'); await settle(); },
     async askSkip() { page.click('fpAskSkip'); await settle(); },
+    async askTouch(value) { page.click(value === 'yes' ? 'fpAskYes' : 'fpAskNo'); await settle(); },
     async askPhoto() {
       page.$('fpAskFile').files = [new File(['x'], 'back.jpg', {type: 'image/jpeg'})];
       await page.$('fpAskFile').onchange();
@@ -289,10 +293,15 @@ function deskSteps(inner) {
       const pattern = text.split(' ')[1];
       simulator.say({t: 'panel', board: 'map', up: true});
       simulator.ask('draw.' + pattern, 'What do you see?', DRAW_OPTIONS[pattern], finish(simulator, hold, answer => ({t: 'draw', pattern, drawn: true, answer})));
+    } else if (verb === 'touch') {
+      simulator.say({t: 'panel', board: 'map', up: true});
+      simulator.say(touchRecord(text));
     } else return inner ? inner(text, simulator) : false;
     return true;
   };
 }
+// The desk has no finger: the touch test is a part the probe cannot test, which the page closes as untestable.
+const touchRecord = text => ({t: 'touch', bus: text.split(' ')[1], outcome: 'untestable', cause: 'no_driver', cs: -1, hits: []});
 
 // --- the self-test: `node tools/simulated_owner.js --selftest` (e2e_identify.py --owner scenarios runs it first) ------------------
 const DESK = {id: 'dis03024h', line: 'id=dis03024h ctrl=ILI9341V bus=spi w=240 h=320 dw=0 sig=14,13,-1,15,2,-1,27 bl_low=0 swap_xy=0 mirror_x=1 mirror_y=0 bgr=1 swap_bytes=0 invert=0 tsda=-1 tscl=-1 tctrl=XPT2046 tcs=33 tmiso=12',
@@ -330,6 +339,8 @@ function selfTest() {
     check(staticPolicy(Object.assign({}, DESK, {stated: {}}))(view).do === 'cannotAnswer', 'a truth that lacks the fact stops the owner');
     const diagonal = {card: 'ask', ask: {id: 'ask.diagonal'}}, photo = {card: 'ask', ask: {id: 'ask.photo'}}, undeclared = Object.assign({}, DESK, {inches: null});
     check(JSON.stringify(staticPolicy(DESK)(diagonal)) === '{"do":"askInches","value":2.4}' && staticPolicy(undeclared)(diagonal).do === 'askSkip' && staticPolicy(DESK, {skipAsks: true})(diagonal).do === 'askSkip', 'the size is the declared one, an undeclared size or a skipping owner takes the way out');
+    const touch = {card: 'ask', ask: {id: 'ask.touch'}}, touchless = Object.assign({}, DESK, {line: DESK.line.replace(' tctrl=XPT2046 tcs=33 tmiso=12', '')});
+    check(JSON.stringify(staticPolicy(DESK)(touch)) === '{"do":"askTouch","value":"yes"}' && staticPolicy(touchless)(touch).value === 'no' && staticPolicy(DESK, {skipAsks: true})(touch).do === 'askSkip', 'the touch question is answered from what the board file declares, or skipped');
     check(staticPolicy(DESK)(photo).do === 'askSkip' && staticPolicy(Object.assign({}, DESK, {stated: {photo: true}}))(photo).do === 'askPhoto', 'a photo only where the board file says one exists');
     const askWorld = Object.assign({}, world, {snapshot: () => Object.assign({question: null, pickable: []}, diagonal), askInches: async () => {}, askSkip: async () => {}}), asker = new SimulatedOwner(askWorld).reset(DESK);
     check((await asker.act({do: 'askPhoto'})).refused && (await asker.act({do: 'askInches', value: -1})).refused && (await asker.act({do: 'answer', value: 'lit'})).refused, 'an ask card refuses a photo it does not hold, a non-size and a lamp answer');

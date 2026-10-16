@@ -20,7 +20,7 @@ TARGET_FLAGS_esp32   := -DCONFIG_IDF_TARGET_ESP32=1
 
 FW_SRC  := $(MAIN)/flow.c $(MAIN)/logic.c $(MAIN)/fingerprint.c $(MAIN)/pinrace.c \
            $(MAIN)/handoff.c $(MAIN)/display.c $(MAIN)/pins.c $(MAIN)/console.c \
-           $(MAIN)/probe_main.c $(MAIN)/rail.c $(MAIN)/i2cscan.c $(MAIN)/expander.c $(MAIN)/lamp.c $(MAIN)/xpt2046.c $(BFP)/bfp_core.c $(BFP)/bfp_adc.c $(BFP)/bfp_pin.c \
+           $(MAIN)/probe_main.c $(MAIN)/rail.c $(MAIN)/i2cscan.c $(MAIN)/expander.c $(MAIN)/lamp.c $(MAIN)/xpt2046.c $(MAIN)/touch.c $(BFP)/bfp_core.c $(BFP)/bfp_adc.c $(BFP)/bfp_pin.c \
            $(addprefix $(BOARD_IO)/,board_io_select.c board_io_st7701.c board_io_bus.c board_io_panel.c board_io_touch.c \
              board_io_orient.c)
 SIM_SRC := ../race_model.c sim_rtos.c simhw.c world.c i2cbus.c simop.c truths.c backtest.c bfp_stub.c
@@ -80,6 +80,15 @@ backtest: $(BUILD)/backtest
 	$(BUILD)/backtest console t_display_s3_rail_hypothesis 'blink needs pins or white|GPIO 27 is reserved, held or not a GPIO|usage: lamp [pins=G:L,... (at most 8)] [white=0|1] [hold=MS, 1000-60000] [blink=MS, 400-4000]|hal_drives=0' 'lamp blink=1000' 'lamp pins=27:1 blink=1000' 'lamp pins=38:1 blink=399' 'lamp pins=38:1 blink=4001'
 	! $(BUILD)/backtest console t_display_s3_rail_hypothesis 'pin_edges=15:' 'draw bars' 'lamp map id=lilygo_t_display_s3 ctrl=ST7789 bus=i80 w=170 h=320 dw=8 pwr=15:1' 'lamp map sig=8,9,7,6,5,-1,-1 data=39,40,41,42,45,46,47,48 tsda=-1' 'draw bars hold=1000' >/dev/null
 	$(BUILD)/backtest console t_display_s3_rail_bus 'usage: xpt2046|GPIO 27 is reserved, held or not a GPIO|GPIO 19 is neither safe to drive nor input-only|"bus":"own","sck":10,"mosi":11,"miso":12,"cs":[13],"int":[14],"read_only":[],"drove":[13,10,11]|"cs":13,"s":[4095,4095,4095,4095]|"cs":13,"verdict":"silent"' 'xpt2046 cs=21' 'xpt2046 sck=27 mosi=13 miso=12 cs=21' 'xpt2046 sck=10 mosi=11 miso=19 cs=21' 'xpt2046 sck=10 mosi=11 miso=12 cs=13 int=14'
+# HW-107: the touch test taps four marks and reports each hit with its coordinates; no part, no map, a controller this build cannot drive and a finger on the wrong place are results, never a pass.
+	SIM_XPT_CS=21 $(BUILD)/backtest console t_display_s3_rail_hypothesis '"t":"touch","bus":"spi","outcome":"passed","cause":null,"cs":21,"hits":[{"id":"top-left","hit":true,"x":23,"y":24,"raw_x":450,"raw_y":3744},{"id":"top-right","hit":true|"id":"bottom-right","hit":true,"x":215,"y":296' 'lamp map id=lcd ctrl=ST7789 bus=spi w=240 h=320' 'lamp map sig=10,11,12,46,4,5,-1' 'touch spi cs=21'
+	SIM_XPT_CS=21 SIM_XPT_FIXED=1 $(BUILD)/backtest console t_display_s3_rail_hypothesis '"t":"touch","bus":"spi","outcome":"failed","cause":null,"cs":21' 'lamp map id=lcd ctrl=ST7789 bus=spi w=240 h=320' 'lamp map sig=10,11,12,46,4,5,-1' 'touch spi cs=21'
+	$(BUILD)/backtest console t_display_s3_rail_hypothesis '"t":"touch","bus":"spi","outcome":"untestable","cause":"no_answer","cs":-1,"hits":[]' 'lamp map id=lcd ctrl=ST7789 bus=spi w=240 h=320' 'lamp map sig=10,11,12,46,4,5,-1' 'touch spi cs=21'
+	$(BUILD)/backtest console t_display_s3_rail_hypothesis '"t":"touch","bus":"spi","outcome":"untestable","cause":"map_unready"|hal_drives=0' 'touch spi cs=21'
+	$(BUILD)/backtest console t_display_s3_rail_hypothesis '"t":"touch","bus":"i2c","outcome":"untestable","cause":"no_driver","cs":-1,"hits":[]' 'lamp map id=lcd ctrl=ST7789 bus=spi w=240 h=320' 'lamp map sig=10,11,12,46,4,5,-1' 'touch i2c sda=18 scl=17 ctrl=GT911'
+	SIM_TOUCH_MARK=1 $(BUILD)/backtest console t_display_s3_rail_hypothesis '"t":"touch","bus":"i2c","outcome":"passed","cause":null,"cs":-1,"hits":[{"id":"top-left","hit":true,"x":24,"y":24,"raw_x":-1,"raw_y":-1}' 'lamp map id=lcd ctrl=ST7789 bus=spi w=240 h=320' 'lamp map sig=10,11,12,46,4,5,-1' 'touch i2c sda=18 scl=17 ctrl=FT6336'
+	! $(BUILD)/backtest console t_display_s3_rail_hypothesis 'outcome":"passed' 'lamp map id=lcd ctrl=ST7789 bus=spi w=240 h=320' 'lamp map sig=10,11,12,46,4,5,-1' 'touch i2c sda=18 scl=17' >/dev/null
+	$(BUILD)/backtest console t_display_s3_rail_hypothesis 'usage: touch spi' 'touch' 'touch uart'
 	$(BUILD)/backtest console t_display_s3_rail_bus "$$(python3 -c 'import json; r = json.load(open("../vectors/primitives.json"))["hello"]["record"]; print(json.dumps(r, separators=(",", ":"))[1:-1])')" 'hello'
 	$(BUILD)/backtest console t_display_s3_rail_bus '"touch":"held","int":16,"int_edges":|"confirmed":{"0x15":"b5"}|int is one of them' 'rail hold 15' 'i2cscan 18 17 touch=1 int=16' 'i2cscan 18 17 touch=1 int=18'
 	$(BUILD)/backtest console t_display_s3_rail_bus '"sda":19,"scl":20,"outcome":"reserved"|"sda":18,"scl":17,"outcome":"clamped","low":"clamp"|"t":"i2c_sweep","scanned":7,"refused":12,"answering":0' 'i2c'

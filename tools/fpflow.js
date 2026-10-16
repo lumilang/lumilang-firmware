@@ -348,11 +348,12 @@ function makeFingerprint(env) {
   }
   // --- after the fingerprint: the service's steps, one at a time (WEB-34) ------------------------------------------
   // The page ranks and orders nothing: each answer names one `step`, which it carries out and answers with the probe's lines, until a candidate is kept or the person stops.
-  const loop = {pending: [], lines: [], step: null, current: null, failures: 0, seen: [], consent: {}, installed: null, probeGone: false};
+  const loop = {pending: [], lines: [], step: null, current: null, failures: 0, seen: [], consent: {}, installed: null, probeGone: false, touch: null, answered: {}};
   // The record that ends each console verb's work; an `err` ends any of them.
   const STEP_DONE = {i2cscan: 'i2cscan', step: 'step', touchrst: 'touch_reset', expander: 'expander_step', rail: 'rail', lamp: 'lamp', 'lamp map': 'lamp_map',
-                     draw: 'draw', xpt2046: 'xpt2046'};
+                     draw: 'draw', xpt2046: 'xpt2046', touch: 'touch'};
   const REASONS = ['timeout', 'misses', 'digits', 'restarted', 'user'];
+  const TOUCH_MS = 90000;   // four marks, each waits 20 s at the probe
   const nameOf = id => boardName(id, env.boards, F.lib);
 
   // Every section the probe can give, in order, then the session opens; matching is the service's alone. The decay runs
@@ -390,7 +391,7 @@ function makeFingerprint(env) {
     const sent = {probe: loop.lines.splice(0, 600), attempts: loop.pending.splice(0)};
     if (!extra) { env.waiting(false); $('fpBox').innerHTML = '<p class="fpwait">' + tx('loop.asking') + '</p>'; }
     const reply = await env.working(() => call('POST', '/v1/setups/' + encodeURIComponent(F.session.id) + '/candidates',
-      compact({client: compact(payload().client), panel: {caps: ['step_ask']}, share: true, probe: sent.probe.length ? sent.probe : null,
+      compact({client: compact(payload().client), panel: {caps: ['step_ask', 'step_touch']}, share: true, probe: sent.probe.length ? sent.probe : null,
                attempts: sent.attempts.length ? sent.attempts : null, stay: true}), F.session.key, true));
     if (!reply || reply.rejected) {
       loop.lines.unshift(...sent.probe);
@@ -426,7 +427,7 @@ function makeFingerprint(env) {
     const candidate = (reply.candidates || [])[0], step = stepOf(reply), probeStep = isProbeStep(step), passed = probePassed(candidate, step);
     loop.reply = reply;
     loop.current = candidate ? opened(loop, candidate) : null;   // a probe step can come before any candidate: its lines are what the service ranks by
-    if (step.kind === 'ask') { renderAsk(step, {$, environment: env, tx, escapeHtml: esc, call, session: F.session, lines: loop.lines, hold: running, next: nextCandidate}); return; }
+    if (step.kind === 'ask') { renderAsk(step, {$, environment: env, tx, escapeHtml: esc, call, session: F.session, lines: loop.lines, hold: running, next: nextCandidate, answered: (key, value) => { loop.answered[key] = value; }}); return; }
     const probeHere = probeStep && !loop.probeGone && F.hello && F.hello.fwk === 'probe';
     if (probeHere && !needsConsent(loop, candidate, step)) { runStep(step); return; }
     running(false);   // from here the card waits on the person, and the probe on the card
@@ -436,7 +437,7 @@ function makeFingerprint(env) {
     env.waiting(true);   // the silent stop: the person decides now, and the page says so
     $('fpBox').innerHTML = '<div id="fpLoop" class="notice" data-board="' + esc(candidate.board) + '">' + heading(candidate, reply) + offerHtml(passed, probeStep, step, tx, env.panelBeside) + '</div>' + more();
     wireMore();
-    if (passed) $('fpUse').onclick = () => { const line = String(step.line || candidate.line); loop.installed = {line}; F.passedLine = {board: candidate.board, line}; use(candidate.board, 'accepted', line); };
+    if (passed) $('fpUse').onclick = () => { const line = touchLine(String(step.line || candidate.line), touchPassedOf(candidate.board)); loop.installed = {line, board: candidate.board}; F.passedLine = {board: candidate.board, line}; use(candidate.board, 'accepted', line); };
     $('fpNo').onclick = () => { attempt('cancelled', 'user', [], candidate.line); nextCandidate(); };
   }
 
@@ -453,6 +454,7 @@ function makeFingerprint(env) {
 
   // A probe step: its console lines one at a time, each until its record, an `err`, or its hold and half a minute more.
   function runStep(step) {
+    if (step.kind === 'touch' && !step.after) step = Object.assign({}, step, {head: '<strong>' + tx('touch.head') + '</strong><p>' + tx('touch.body') + '</p>', after: seen => touchRead(step, seen)});
     running(true);
     loop.step = {kind: step.kind, commands: step.commands.map(String), at: 0, question: step.question || null, asking: null, after: step.after || null, head: step.head, seen: []};
     sendNext();
@@ -467,7 +469,7 @@ function makeFingerprint(env) {
       nextCandidate();
       return;
     }
-    const command = step.commands[step.at], hold = Number((new RegExp('hold=(\\d+)').exec(command) || [])[1]) || 0;
+    const command = step.commands[step.at], hold = command.startsWith('touch ') ? TOUCH_MS : Number((new RegExp('hold=(\\d+)').exec(command) || [])[1]) || 0;
     loop.timer = env.setTimeout(() => { if (loop.step === step) { step.at++; sendNext(); } }, hold + 30000);
     renderStep();
     env.send(command);
@@ -489,13 +491,38 @@ function makeFingerprint(env) {
     $('fpUnsure').onclick = () => { step.unsure = true; renderStep(); };
   }
 
-  // The board-settings test's verdict on an installed candidate (HW-73): kept ends the loop, reverted goes on to the next.
+  // @req WEB-61 - the touch step's result: a settled one goes on to the service, anything else asks the person.
+  function touchRead(step, seen) {
+    const board = loop.current && loop.current.board, record = seen.filter(line => line.t === 'touch').pop() || null, settled = touchSettlement(record);
+    const settle = (verdict, line) => {
+      loop.touch = {board, verdict, record: verdict === 'passed' ? record : null};
+      if (line) loop.lines.push(line);
+      loop.lines.push({t: 'sent', kind: 'touch', commands: step.commands});
+      nextCandidate();
+    };
+    if (settled) { settle(settled.verdict, settled.line); return; }
+    running(false); env.waiting(true);
+    $('fpBox').innerHTML = touchFailedHtml(record, tx);
+    $('fpTouchRetry').onclick = () => runStep(step);
+    $('fpTouchNone').onclick = async () => {
+      if (F.session) await call('POST', '/v1/identify/' + encodeURIComponent(F.session.id) + '/answers', {answers: {touch: 'no'}, asked: ['touch']}, F.session.key, true);
+      loop.answered.touch = 'no'; loop.lines.push({t: 'asked', id: 'ask.touch'}); settle('none');
+    };
+    $('fpTouchSkip').onclick = () => settle('skipped', {t: 'test', test: 'touch', outcome: 'skipped'});
+  }
+  const touchPassedOf = board => (loop.touch && loop.touch.board === board && loop.touch.verdict === 'passed' ? loop.touch.record : null);
+  const touchDone = board => !!(loop.answered.touch === 'no' || (loop.touch && loop.touch.board === board && ['passed', 'untestable', 'none'].includes(loop.touch.verdict)));
+  // SRV-61: confirmed only on a kept screen verdict and a touch verdict (a passed test, the owner's no, a part the probe cannot drive); a skip never counts.
+  const verified = () => !!F.confirm && F.confirm.state === 'kept' && F.confirm.method !== 'skipped' && (F.confirm.touched || touchDone(confirmed().board));
+  // The board-settings test's verdict on an installed candidate (HW-73): kept ends the loop, reverted goes on to the next, no verdict stays unknown.
   function installed(message) {
-    if (!loop.installed || !identifying() || !F.session) return;
-    const line = loop.installed.line, kept = !!message && message.state === 'kept';
+    if (!loop.installed || !identifying() || !F.session) return Promise.resolve();
+    const {line, board} = loop.installed, kept = !!message && message.state === 'kept' && message.input !== 'skipped';
     loop.installed = null;
-    attempt(kept ? 'kept' : 'reverted', kept ? null : REASONS.includes(message && message.reason) ? message.reason : null, [], line);
-    nextCandidate(kept);
+    if (kept) attempt('kept', null, message.input === 'touch' || touchPassedOf(board) ? [{kind: 'touch.answering', value: true, origin: 'measured'}] : [], line);
+    else if (message && message.state === 'reverted') attempt('reverted', REASONS.includes(message.reason) ? message.reason : null, [], line);
+    else attempt('unknown', message && message.state === 'kept' ? 'user' : null, [], line);
+    return nextCandidate(kept);
   }
 
   // The service did not answer: said, counted, and the other ways stay open; nothing is invented.
@@ -563,33 +590,13 @@ function makeFingerprint(env) {
   function recordOf(board) {
     const p = board && board.panel;
     if (!p || !(p.width > 0) || !(p.height > 0) || !['spi', 'i80', 'rgb'].includes(p.interface)) return null;
-    const pins = pinsOf(Object.assign({}, p, p.pins || {})), rgb = p.interface === 'rgb' ? timingOf(p.timing || {}) : null;
+    const pins = pinsOf(Object.assign({}, p, p.pins || {})), rgb = p.interface === 'rgb' ? rgbTimingOf(p.timing || {}) : null;
     if (!Object.keys(pins).length || (p.interface === 'rgb' && !rgb)) return null;
     return {mac: null, chip: F.raw ? F.raw.chip : null, probed_at: new Date().toISOString(), board_id: 'imported',
             imported: true, controller: p.controller || 'unknown', bus: p.interface, width: p.width, height: p.height,
             config: {id: 'imported', controller: p.controller || 'unknown', bus: p.interface, width: p.width,
                      height: p.height, pins, panel: flagsOf(p, pins), rgb, touch: touchOf(board.touch)}};
   }
-  const pin = v => (Number.isInteger(v) ? v : -1);
-  function pinsOf(src) {
-    const pins = {};
-    for (const k of ['sck', 'mosi', 'miso', 'cs', 'dc', 'rst', 'backlight', 'busy', 'wr', 'rd', 'de', 'vsync', 'hsync', 'pclk']) {
-      if (k in src) pins[k] = pin(src[k]);
-    }
-    if (Array.isArray(src.data)) { pins.data = src.data.map(pin); pins.data_width = src.data.length; }
-    if (src.backlight_active === 'low') pins.bl_low = true;
-    return pins;
-  }
-  const timingOf = tm => (Number.isInteger(tm.pclk_hz) ? {pclk_hz: tm.pclk_hz, hpw: tm.hsync_pulse, hbp: tm.hsync_back,
-    hfp: tm.hsync_front, vpw: tm.vsync_pulse, vbp: tm.vsync_back, vfp: tm.vsync_front, hsync_idle_low: !tm.hsync_active_low,
-    vsync_idle_low: !tm.vsync_active_low, pclk_neg: !!tm.pclk_active_neg} : null);
-  const flagsOf = (p, pins) => ({swap_xy: !!p.swap_xy, mirror_x: !!p.mirror_x, mirror_y: !!p.mirror_y,
-                                 bgr: p.rgb_order === 'bgr', invert: !!p.invert, bl_low: !!pins.bl_low});
-  function touchOf(tc) {
-    const tp = Object.assign({}, tc || {}, (tc || {}).pins || {});
-    return Number.isInteger(tp.sda) && Number.isInteger(tp.scl) ? {sda: tp.sda, scl: tp.scl, controller: (tc || {}).controller} : null;
-  }
-
   function use(id, how, line) {
     F.choice = {board: id, how, variant: null};
     confEvent();
@@ -615,15 +622,6 @@ function makeFingerprint(env) {
 
   // --- apparent success: the soft confirmation, the proof line, the screen check -------------------------------
   const digits = () => String(10 + Math.floor(Math.random() * 90));
-
-  // The service's proof, upper-cased for the QR's alphanumeric mode (§5.6), or null when it gave none usable.
-  function proofOf(r) {
-    const c = r && r.proof && r.proof.url && r.proof.check;
-    const d = c ? String(c.digits) : '';
-    if (!c || d.length !== 2 || ![...d].every(x => x >= '0' && x <= '9')) return null;
-    const col = String(c.colours || '').toLowerCase();
-    return {url: String(r.proof.url), digits: d, colours: col.length === 3 && [...col].every(x => 'rgb'.includes(x)) ? col : ''};
-  }
 
   // The board the person ends up with: their choice, or what the probe established when they ran it (§5.5 picked).
   function confirmed() {
@@ -673,21 +671,22 @@ function makeFingerprint(env) {
     if (typed) $('fpConfirmGo').onclick = () => env.send('screen confirm ' + String($('fpConfirmDigits').value).trim().slice(0, 2));
   }
   // null: no verdict came (a panel from before HW-73, or no display), and the proof goes on as it did.
-  function glassSaid(message) {
+  async function glassSaid(message) {
     env.clearTimeout(F.confirmTimer);
     F.confirm.state = message ? message.state : 'none';
     F.confirm.method = message ? METHOD[message.input] || null : 'unverifiable';
+    F.confirm.touched = !!message && message.state === 'kept' && message.input === 'touch';
     if (!message) G.line(JSON.stringify({t: 'confirm', state: 'unverifiable', by: 'page'}));
-    installed(message);
+    const attempted = installed(message);
     // The report is asked for too: a reverted first install comes back not set up, and lists nothing by itself.
     if (message) env.setTimeout(() => env.send('screen'), 6000);
-    if (!message || message.state === 'kept') {
-      $('fpConfirm').innerHTML = '<div class="notice ' + (message ? 'good' : 'warn') + '"><strong>' +
-        tx(message ? (F.confirm.method === 'skipped' ? 'confirm.skipped' : 'confirm.kept') : 'confirm.unverifiable') + '</strong></div>';
-      const next = F.confirm.method === 'skipped' ? skipProof : proofStep;
-      if (env.wifiStep) env.wifiStep(next); else next();   // Wi-Fi is its own optional step; the proof follows it
-      return;
-    }
+    if (message && message.state !== 'kept') { screenReverted(message); return; }
+    $('fpConfirm').innerHTML = confirmNoticeHtml(message, F.confirm.method, !verified(), tx);
+    await attempted;   // the attempt reaches the service before the outcome that rests on it
+    const next = F.confirm.method === 'skipped' ? skipProof : proofStep;
+    if (env.wifiStep) env.wifiStep(next); else next();   // Wi-Fi is its own optional step; the proof follows it
+  }
+  function screenReverted(message) {
     const unreached = (Array.isArray(message.unreached) ? message.unreached : []).map(corner => t('corner.' + corner)).join(', ');
     $('fpConfirm').innerHTML = '';
     screenFailed(t('confirm.reverted', {why: t('confirm.why.' + (message.reason || 'timeout'))}) + (unreached ? ' ' + t('confirm.corners', {corners: unreached}) : ''), true);
@@ -716,7 +715,7 @@ function makeFingerprint(env) {
   async function proofStep() {
     if (F.proof) return;
     F.t.flash1 = now();
-    F.outcome = {confirmed: confirmed(), success: true};
+    F.outcome = compact({confirmed: confirmed(), success: verified() || null});
     const pr = proofOf(identifying() && F.raw ? await report('outcome') : null);
     F.digits = pr ? pr.digits : digits();
     F.proof = {url: pr ? pr.url : null};
@@ -728,7 +727,7 @@ function makeFingerprint(env) {
   // The person skipped the check on the glass: no second one is asked, and the outcome says skipped.
   function skipProof() {
     F.t.flash1 = F.t.screen0 = now();
-    F.outcome = {confirmed: confirmed(), success: true};
+    F.outcome = {confirmed: confirmed()};
     F.proof = {url: null};
     screenDone('skipped');
   }
@@ -1233,6 +1232,27 @@ function probeLineOf(raw) {
     return line && typeof line === 'object' && typeof line.t === 'string' ? line : null;
   } catch (error) { return null; }
 }
+// An importer's board file read into the page's record: pins, RGB timing, flags and touch (the importer's `unknown`/`none` are -1).
+const pin = v => (Number.isInteger(v) ? v : -1);
+function pinsOf(src) {
+  const pins = {};
+  for (const k of ['sck', 'mosi', 'miso', 'cs', 'dc', 'rst', 'backlight', 'busy', 'wr', 'rd', 'de', 'vsync', 'hsync', 'pclk']) {
+    if (k in src) pins[k] = pin(src[k]);
+  }
+  if (Array.isArray(src.data)) { pins.data = src.data.map(pin); pins.data_width = src.data.length; }
+  if (src.backlight_active === 'low') pins.bl_low = true;
+  return pins;
+}
+const rgbTimingOf = timing => (Number.isInteger(timing.pclk_hz) ? {pclk_hz: timing.pclk_hz, hpw: timing.hsync_pulse, hbp: timing.hsync_back,
+  hfp: timing.hsync_front, vpw: timing.vsync_pulse, vbp: timing.vsync_back, vfp: timing.vsync_front, hsync_idle_low: !timing.hsync_active_low,
+  vsync_idle_low: !timing.vsync_active_low, pclk_neg: !!timing.pclk_active_neg} : null);
+const flagsOf = (p, pins) => ({swap_xy: !!p.swap_xy, mirror_x: !!p.mirror_x, mirror_y: !!p.mirror_y,
+                               bgr: p.rgb_order === 'bgr', invert: !!p.invert, bl_low: !!pins.bl_low});
+function touchOf(tc) {
+  const tp = Object.assign({}, tc || {}, (tc || {}).pins || {});
+  if (Number.isInteger(tp.cs) && Number.isInteger(tp.miso) && (tp.bus === 'spi' || /XPT2046/i.test(String(tp.controller)))) return {bus: 'spi', sda: -1, scl: -1, cs: tp.cs, miso: tp.miso, controller: (tc || {}).controller};
+  return Number.isInteger(tp.sda) && Number.isInteger(tp.scl) ? {sda: tp.sda, scl: tp.scl, controller: (tc || {}).controller} : null;
+}
 // Milliseconds each phase took, for the phases that started and ended.
 function timingOf(times) {
   const out = {};
@@ -1241,8 +1261,44 @@ function timingOf(times) {
 }
 // The package writes an absent optional as null; the service's strict schemas want it left out.
 const compact = object => Object.fromEntries(Object.entries(object).filter(([, value]) => value !== null && value !== undefined));
+// The service's proof, upper-cased for the QR's alphanumeric mode (§5.6), or null when it gave none usable.
+function proofOf(r) {
+  const c = r && r.proof && r.proof.url && r.proof.check;
+  const d = c ? String(c.digits) : '';
+  if (!c || d.length !== 2 || ![...d].every(x => x >= '0' && x <= '9')) return null;
+  const col = String(c.colours || '').toLowerCase();
+  return {url: String(r.proof.url), digits: d, colours: col.length === 3 && [...col].every(x => 'rgb'.includes(x)) ? col : ''};
+}
+// The card for a screen verdict that settles the setup: kept (the touch verdict missing is said) or none came.
+function confirmNoticeHtml(message, method, unverified, tx) {
+  const key = !message ? 'confirm.unverifiable' : method === 'skipped' ? 'confirm.skipped' : 'confirm.kept';
+  return '<div class="notice ' + (message ? 'good' : 'warn') + '"><strong>' + tx(key) + '</strong>' +
+    (message && method !== 'skipped' && unverified ? '<p>' + tx('confirm.touch.unverified') + '</p>' : '') + '</div>';
+}
+// @req WEB-61 - causes the probe cannot test at all, closed by the page as untestable; any other failure is the person's to retry, skip or call touchless.
+const TOUCH_CANNOT = ['no_driver', 'e_paper'];
+// What a touch step's record settles for the service (passed, or a part the probe cannot drive), or null when the person decides.
+function touchSettlement(record) {
+  if (record && record.outcome === 'passed') return {verdict: 'passed', line: null};
+  const cannot = record && record.outcome === 'untestable' && TOUCH_CANNOT.includes(record.cause);
+  return cannot ? {verdict: 'untestable', line: {t: 'test', test: 'touch', outcome: 'untestable', cause: record.cause}} : null;
+}
+// The failure card: what happened in the page's words, and the three ways on.
+function touchFailedHtml(record, tx) {
+  const hits = record && Array.isArray(record.hits) ? record.hits.filter(hit => hit && hit.hit === true).length : 0;
+  const why = !record || record.cause === 'no_answer' ? 'touch.failed.silent' : record.outcome === 'untestable' ? 'touch.failed.unready' : null;
+  return '<div id="fpTouch" class="notice warn"><strong>' + tx('touch.failed.head') + '</strong><p>' + (why ? tx(why) : tx('touch.failed.some', {hit: hits, total: 4})) +
+    '</p><p><button class="btn" id="fpTouchRetry">' + tx('touch.retry') + '</button> <button class="btn ghost" id="fpTouchNone">' + tx('touch.none') +
+    '</button> <button class="link" id="fpTouchSkip">' + tx('touch.skip') + '</button></p></div>';
+}
+// @req WEB-61 - the touch keys a passed SPI touch test established replace the line's own: the panel's SPI2 bus is the display's, so its MISO is the touch part's.
+function touchLine(line, record) {
+  const signals = /(?:^| )sig=(-?\d+),(-?\d+),(-?\d+)/.exec(line), miso = signals ? Number(signals[3]) : -1;
+  if (!record || record.bus !== 'spi' || !/(?:^| )bus=spi(?: |$)/.test(line) || !Number.isInteger(record.cs) || record.cs < 0 || miso < 0) return line;
+  return line.split(' ').filter(word => !/^(?:tsda|tscl|tctrl|tcs|tmiso)=/.test(word)).concat('tsda=-1', 'tscl=-1', 'tctrl=XPT2046', 'tcs=' + record.cs, 'tmiso=' + miso).join(' ');
+}
 // A step the probe carries out: console lines of one of its kinds.
-const PROBE_STEPS = ['scan', 'rail', 'lamp', 'draw'], NOT_FOUND = ['none', 'not_found'];
+const PROBE_STEPS = ['scan', 'rail', 'lamp', 'draw', 'touch'], NOT_FOUND = ['none', 'not_found'];
 // Only i2cscan needs no button: it pulls the candidate pair low and sends addresses, no data byte (DEC-142); every other verb holds or pulses pins the candidate's map names.
 const drivesPins = step => step.commands.some(command => String(command).split(' ')[0] !== 'i2cscan');
 const needsConsent = (loop, candidate, step) => drivesPins(step) && !(candidate && loop.consent[candidate.board] === 'yes');
@@ -1297,7 +1353,7 @@ function ownQuestion(step, translate, tx) {
   return {id: 'lamp.lit', text: translate('ask.lamp.blink', {drives}), options: LAMP_ANSWERS.filter(value => offered.includes(value)).map(value => ({value, label: translate('ask.lamp.blink.' + value)}))};
 }
 // @req WEB-52 - the ask steps the page knows by question_key (the service's text never shows); an option's own id says its range (lt2, 2to3, gt8).
-const ASK_IDS = {'step.ask.diagonal': 'ask.diagonal', 'step.ask.photo': 'ask.photo'};
+const ASK_IDS = {'step.ask.diagonal': 'ask.diagonal', 'step.ask.photo': 'ask.photo', 'step.ask.touch': 'ask.touch'};
 const ASK_ID = new RegExp('^[a-z][a-z0-9._]{0,39}$');
 const DIAGONAL_SIZES = ['lt2', '2to3', '3to4', '4to5', '5to6', '6to8', 'gt8'];
 const ASK_PHOTOS = 4, ASK_PHOTO_BYTES = 10 * 1024 * 1024;   // one upload's limits at the service
@@ -1307,7 +1363,7 @@ function sizeRange(option) {
 }
 const sizeOf = (inches, options) => (inches > 0 && inches < 100 && options.find(option => { const range = sizeRange(option); return range && inches >= range[0] && inches < range[1]; })) || null;
 // @req WEB-52 - an ask step: the page's own words for its question_key, one primary action, and an `asked` line however it ends.
-function renderAsk(step, {$, environment, tx, escapeHtml, call, session, lines, hold, next}) {
+function renderAsk(step, {$, environment, tx, escapeHtml, call, session, lines, hold, next, answered}) {
   const key = typeof step.question_key === 'string' ? step.question_key : '', known = ASK_IDS[key];
   const id = known || (typeof step.id === 'string' && ASK_ID.test(step.id) ? step.id : null);
   let over = false;
@@ -1315,9 +1371,23 @@ function renderAsk(step, {$, environment, tx, escapeHtml, call, session, lines, 
   const card = html => { hold(false); environment.waiting(true); $('fpBox').innerHTML = '<div id="fpAsk" class="notice" data-ask="' + (known || 'unknown') + '">' + html + '</div>'; $('fpAskSkip').onclick = done; };
   const skip = (label, primary) => '<button class="' + (primary ? 'btn' : 'link') + '" id="fpAskSkip">' + tx(label) + '</button>';
   const sending = () => { environment.waiting(false); $('fpBox').innerHTML = '<p class="fpwait">' + tx('loop.asking') + '</p>'; };
-  if (known === 'ask.diagonal') askDiagonal();
+  if (known === 'ask.touch') askTouch();
+  else if (known === 'ask.diagonal') askDiagonal();
   else if (known === 'ask.photo') askPhoto();
   else card('<p><strong>' + tx('step.ask.unknown') + '</strong></p><p>' + skip('step.ask.skip', true) + '</p>');
+  // @req WEB-61 - the owner's word on touch: yes tests it, no ends it, "I don't know" leaves the setup unverified.
+  function askTouch() {
+    const answer = async value => {
+      sending();
+      if (session) await call('POST', '/v1/identify/' + encodeURIComponent(session.id) + '/answers', {answers: {touch: value}, asked: ['touch']}, session.key, true);
+      answered('touch', value);
+      done();
+    };
+    card('<p><strong>' + tx('step.ask.touch') + '</strong></p><p class="hint">' + tx('step.ask.touch.hint') + '</p><p><button class="btn" id="fpAskYes">' + tx('step.ask.touch.yes') +
+      '</button> <button class="btn ghost" id="fpAskNo">' + tx('step.ask.touch.no') + '</button></p><p>' + skip('step.ask.touch.unknown') + '</p>');
+    $('fpAskYes').onclick = () => answer('yes');
+    $('fpAskNo').onclick = () => answer('no');
+  }
   function askDiagonal() {
     const given = Array.isArray(step.options) ? step.options.filter(option => typeof option === 'string') : [], options = given.length ? given : DIAGONAL_SIZES;
     const shown = options.filter(option => sizeRange(option) && environment.strings.en['step.ask.diagonal.size.' + option]);

@@ -1,5 +1,5 @@
 /* One lamp step at the server's word (HW-86; the order is HW-76's): the probe decides nothing. */
-/* @req HW-86 @req HW-92 @req HW-108 begin */
+/* @req HW-86 @req HW-92 @req HW-108 @req HW-107 begin */
 #include <stdlib.h>
 #include <string.h>
 
@@ -347,6 +347,30 @@ void probe_lamp_command(char *words)
     probe_release(step.pins, step.count);
     lamp_record(&step, drove, failed, white, answer, blinking ? step.blink_ms : 0, shown, straps);
 }
+/* The staged map up for the touch marks, or the cause class it could not come up. */
+const char *probe_staged_up(void)
+{
+    if (!lamp_map_ready(staged())) {
+        return "map_unready";
+    }
+    if (probe_safe_mode() || probe_panel_is_up() || power_refused()) {
+        return "ctrl_refused";
+    }
+    if (!probe_driver_check(&s_map)) {
+        return "no_driver";
+    }
+    if (s_map.bus == PL_BUS_RGB) {
+        probe_rgb_consent();
+    }
+    unsigned long long failed = 0;
+    return map_up(&failed) ? NULL : "other";
+}
+
+void probe_staged_down(void)
+{
+    map_down();
+}
+
 /* ---- draw: one picture through the staged map, and the person's answer about it -------------------------- */
 
 typedef struct {
