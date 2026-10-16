@@ -37,6 +37,7 @@
  * board is joined to.
  */
 #include <stdio.h>
+#include <stdlib.h>
 #include <string.h>
 #include <time.h>
 
@@ -97,22 +98,22 @@ static bool s_handed_off;
 
 /* Only the panel's own verbs, and they are all prefixed: `sys.` reaches main.c
  * only from a document loaded as the firmware's own (lumilang_load_local()). */
-#define V_CLOSE   "sys.close"
-#define V_HOME    "sys.home"
+#define VERB_CLOSE   "sys.close"
+#define VERB_HOME    "sys.home"
 /* Home, because a document may claim the back and home swipes: a row, so it
  * fits the narrowest sheet. @req UI-53 */
 #define HOME_ROW \
     "{\"type\":\"button\",\"id\":\"set_home\",\"width\":\"fill\",\"height\":\"7mm\"," \
-    "\"class\":\"row\",\"on\":{\"tap\":{\"emit\":\"" V_HOME "\"}}," \
+    "\"class\":\"row\",\"on\":{\"tap\":{\"emit\":\"" VERB_HOME "\"}}," \
     "\"children\":[{\"type\":\"label\",\"text\":\"" LV_SYMBOL_HOME "  Home\"," \
     "\"class\":\"v\"}]},"
-#define V_WIFI    "sys.wifi"
-#define V_LIGHT   "sys.light"
-#define V_RESTART "sys.restart"
-#define V_NAV     "sys.nav"
-#define V_OTA     "sys.ota_check"
-#define V_ORIENT  "sys.orient"
-#define V_FPS     "sys.fps"
+#define VERB_WIFI    "sys.wifi"
+#define VERB_LIGHT   "sys.light"
+#define VERB_RESTART "sys.restart"
+#define VERB_NAVIGATION     "sys.nav"
+#define VERB_OTA     "sys.ota_check"
+#define VERB_ROTATE  "sys.rotate"   /* the rotation field's submit; the pick arrives as text */
+#define VERB_FPS     "sys.fps"
 
 /* "on"/"off", named rather than a ternary inline in build() - that function
  * is already at complexcheck's own ceiling, and a branch belongs to the
@@ -133,7 +134,7 @@ static void append_fps_row(void)
 {
     plug_doc_writef(s_w,
         "{\"type\":\"button\",\"id\":\"set_fps\",\"width\":\"fill\",\"height\":\"7mm\","
-        "\"class\":\"row\",\"on\":{\"tap\":{\"emit\":\"" V_FPS "\"}},"
+        "\"class\":\"row\",\"on\":{\"tap\":{\"emit\":\"" VERB_FPS "\"}},"
         "\"children\":[{\"type\":\"row\",\"width\":\"fill\",\"align\":\"center\","
         "\"gap\":\"1mm\",\"children\":["
         "{\"type\":\"label\",\"text\":\"FPS chart\",\"class\":\"v\"},"
@@ -143,10 +144,25 @@ static void append_fps_row(void)
         onoff(fps_overlay_enabled()));
 }
 
+/* @req UI-115 @req UI-18. The four turns in one segmented field (one LVGL object), the turn the glass is in chosen.
+ * Present only where panel_orient_live_capable(): absent, not greyed, elsewhere. */
+static void append_rotation_field(void)
+{
+    board_io_orientation_t now;
+    if (!panel_orient_live_capable() || !panel_orient_state(&now)) {
+        return;
+    }
+    plug_doc_writef(s_w,
+        "{\"type\":\"col\",\"width\":\"fill\",\"align\":\"start\",\"gap\":\"0.3mm\",\"children\":["
+        "{\"type\":\"label\",\"text\":\"Rotation\",\"class\":\"k\"},"
+        "{\"type\":\"input\",\"id\":\"set_rot\",\"kind\":\"segmented\",\"width\":\"fill\",\"height\":\"7mm\","
+        "\"options\":[\"0\",\"90\",\"180\",\"270\"],\"value\":\"%d\","
+        "\"on\":{\"submit\":\"" VERB_ROTATE "\"}}]},",
+        now.degrees);
+}
+
 static void build(void)
 {
-    bool orient_live = panel_orient_live_capable();   /* @req UI-18 @req HW-70 */
-
     char ssid[33] = "";
     bool up = panel_wifi_is_connected();
     if (up) {
@@ -386,11 +402,11 @@ static void build(void)
         "{\"type\":\"spacer\"},"
         "{\"type\":\"button\",\"id\":\"set_close\",\"width\":\"12mm\",\"height\":\"7mm\","
         "\"class\":\"go\",\"text\":\"" LV_SYMBOL_UP "\","
-        "\"on\":{\"tap\":{\"emit\":\"" V_CLOSE "\"}}}]},");
+        "\"on\":{\"tap\":{\"emit\":\"" VERB_CLOSE "\"}}}]},");
 
     plug_doc_writef(s_w, HOME_ROW
         "{\"type\":\"button\",\"id\":\"set_wifi\",\"width\":\"fill\",\"height\":\"7mm\","
-        "\"class\":\"row\",\"on\":{\"tap\":{\"emit\":\"" V_WIFI "\"}},"
+        "\"class\":\"row\",\"on\":{\"tap\":{\"emit\":\"" VERB_WIFI "\"}},"
         "\"children\":[{\"type\":\"row\",\"width\":\"fill\",\"align\":\"center\","
         "\"gap\":\"1mm\",\"children\":["
         "{\"type\":\"label\",\"text\":\"Wi-Fi\",\"class\":\"v\"},"
@@ -444,7 +460,7 @@ static void build(void)
      * lose it (panel_pref_nav_store). */
     plug_doc_writef(s_w,
         "{\"type\":\"button\",\"id\":\"set_nav\",\"width\":\"fill\",\"height\":\"7mm\","
-        "\"class\":\"row\",\"on\":{\"tap\":{\"emit\":\"" V_NAV "\"}},"
+        "\"class\":\"row\",\"on\":{\"tap\":{\"emit\":\"" VERB_NAVIGATION "\"}},"
         "\"children\":[{\"type\":\"row\",\"width\":\"fill\",\"align\":\"center\","
         "\"gap\":\"1mm\",\"children\":["
         "{\"type\":\"label\",\"text\":\"Navigation\",\"class\":\"v\"},"
@@ -453,19 +469,7 @@ static void build(void)
         "\"class\":\"k\"}]}]},",
         navbar_mode_name(navbar_mode()));
     append_fps_row(); /* @req UI-33 */
-    /* @req UI-18 @req HW-70. Present only where panel_orient_live_capable(): absent, not greyed, elsewhere.
-     * "Rotate", not a degree: which way a MADCTL quarter turn goes is unconfirmed (panel.h). */
-    if (orient_live) {
-        plug_doc_writef(s_w,
-            "{\"type\":\"button\",\"id\":\"set_orient\",\"width\":\"fill\",\"height\":\"7mm\","
-            "\"class\":\"row\",\"on\":{\"tap\":{\"emit\":\"" V_ORIENT "\"}},"
-            "\"children\":[{\"type\":\"row\",\"width\":\"fill\",\"align\":\"center\","
-            "\"gap\":\"1mm\",\"children\":["
-            "{\"type\":\"label\",\"text\":\"Rotate\",\"class\":\"v\"},"
-            "{\"type\":\"spacer\"},"
-            "{\"type\":\"label\",\"id\":\"set_orientv\","
-            "\"text\":\"tap to turn\",\"class\":\"k\"}]}]},");
-    }
+    append_rotation_field(); /* @req UI-115 */
 
     /* Same idiom as Wi-Fi and Navigation above: a row that is a button,
      * value on the right. The tap starts an asynchronous check - the row
@@ -474,7 +478,7 @@ static void build(void)
      * a state this file keeps of its own. @req OTA-3 */
     plug_doc_writef(s_w,
         "{\"type\":\"button\",\"id\":\"set_ota\",\"width\":\"fill\",\"height\":\"7mm\","
-        "\"class\":\"row\",\"on\":{\"tap\":{\"emit\":\"" V_OTA "\"}},"
+        "\"class\":\"row\",\"on\":{\"tap\":{\"emit\":\"" VERB_OTA "\"}},"
         "\"children\":[{\"type\":\"row\",\"width\":\"fill\",\"align\":\"center\","
         "\"gap\":\"1mm\",\"children\":["
         "{\"type\":\"label\",\"text\":\"Check for updates\",\"class\":\"v\"},"
@@ -487,7 +491,7 @@ static void build(void)
     /* A control only where there is something to control. */
     plug_doc_writef(s_w,
         "{\"type\":\"button\",\"id\":\"set_light\",\"width\":\"fill\",\"height\":\"7mm\","
-        "\"class\":\"row\",\"on\":{\"tap\":{\"emit\":\"" V_LIGHT "\"}},"
+        "\"class\":\"row\",\"on\":{\"tap\":{\"emit\":\"" VERB_LIGHT "\"}},"
         "\"children\":[{\"type\":\"row\",\"width\":\"fill\",\"align\":\"center\","
         "\"gap\":\"1mm\",\"children\":["
         "{\"type\":\"label\",\"text\":\"Backlight\",\"class\":\"v\"},"
@@ -559,22 +563,7 @@ static void build(void)
         "{\"type\":\"label\",\"id\":\"set_store\",\"text\":\"%s\",\"class\":\"v\"}]},",
         verline, g_plug_set_id, origin);
 
-    /* Beside `store` because they are the same question asked in the two
-     * directions - where this panel fetches from, and how it is reached - and
-     * below every control on the sheet rather than up beside Wi-Fi, so a row
-     * that only some compositions carry can never push a button a person needs
-     * off the bottom of a 2.4" panel.
-     *
-     * A guarded append of the row's own literal, the way `set_orient` and the
-     * OTA row above are written - not a `%s` in the enclosing literal fed a
-     * pre-formatted buffer. That distinction is not style: glyphcheck.py
-     * reconstructs this document by concatenating these literals in source
-     * order and parsing the result, and a `%s` standing in for a whole object
-     * reconstructs as a bare `X` between two rows, which is not JSON. The
-     * check then refuses - it cannot grade what it cannot read - and no row on
-     * this sheet gets its glyphs checked at all. Written this way the row is
-     * part of the document the check parses, so `control` is graded against
-     * the face that draws it like every other key on the sheet. */
+    /* Last on the sheet so an optional row never pushes a control off a 2.4" panel; its own literal, never a `%s` object, or glyphcheck.py cannot parse the sheet. */
     if (link) {
         plug_doc_writef(s_w,
             "{\"type\":\"row\",\"width\":\"fill\",\"gap\":\"1mm\",\"children\":["
@@ -597,7 +586,7 @@ static void build(void)
     plug_doc_writef(s_w,
         "{\"type\":\"button\",\"id\":\"set_restart\",\"width\":\"fill\",\"height\":\"7mm\","
         "\"class\":\"warn\",\"text\":\"Restart\","
-        "\"on\":{\"tap\":{\"emit\":\"" V_RESTART "\"}}}");
+        "\"on\":{\"tap\":{\"emit\":\"" VERB_RESTART "\"}}}");
 
     plug_doc_write(s_w, "]}}");
 }
@@ -796,7 +785,7 @@ void ui_settings_hide(void)
     drop_sheet();
     /* Here rather than only in the service pass, so the app is back on the
      * glass in the same frame the sheet leaves it - and so that the one caller
-     * that hands the screen on (V_WIFI, below) un-hides before ui_wifi.c loads
+     * that hands the screen on (VERB_WIFI, below) un-hides before ui_wifi.c loads
      * a screen of its own. @req UI-22 */
     uncover_app();
 }
@@ -851,42 +840,63 @@ void ui_settings_show(void)
     fflush(stdout);
 }
 
-/* @req UI-18 @req HW-70. A quarter turn on from where the glass is (panel_orient_state(), not storage), applied
- * live and then stored; four taps return. panel_orient_apply() tells the app underneath itself. */
+static int s_pick = -1;   /* the turn the field asked for, taken on the next LVGL pass; -1 when it was no number */
+
+/* @req UI-115 @req UI-18 @req HW-70. Applied live, stored once the glass confirms it (HW-73); the turn already in asks nothing. */
 /* @glass-hazard UI-18 prior:#302,#411,#413: rotation still reproduces on real glass after four prior "completed" attempts (plug_refresh(NULL), two source-level investigations, a shipped invalidate-calls fix later reverted as confirmed not to fix it) - every one green on host/QEMU, none resolving on the board. See REG-6; retag or remove once a fix is glass-confirmed. */
-static void dispatch_verb_orient(void)
+static void apply_pick(void *unused)
 {
+    (void) unused;
     board_io_orientation_t now;
     if (!panel_orient_state(&now)) {
         ESP_LOGE(TAG, "no panel is up to say where it is turned - leaving it as it is");
+    } else if (s_pick >= 0 && s_pick != now.degrees) {
+        esp_err_t result = panel_orient_apply(s_pick, NULL);
+        if (result == ESP_OK) {
+            result = panel_orient_confirm("settings");
+        }
+        if (result != ESP_OK) {
+            ESP_LOGE(TAG, "rotation did not fully succeed (%s)", esp_err_to_name(result));
+        }
+    }
+    ui_settings_show();   /* the field says the turn the glass is in, whatever came of the pick */
+}
+
+/* Deferred: the field is still inside its own event, and the sheet is rebuilt over it. */
+bool ui_settings_text(const char *verb, const char *pick)
+{
+    if (!verb || strcmp(verb, VERB_ROTATE)) {
+        return false;
+    }
+    char *end = NULL;
+    long degrees = pick ? strtol(pick, &end, 10) : 0;
+    s_pick = end && end != pick && !*end ? (int) degrees : -1;
+    lv_async_call(apply_pick, NULL);
+    return true;
+}
+
+void ui_settings_turned(void)
+{
+    if (ui_settings_visible()) {
         ui_settings_show();
-        return;
     }
-    esp_err_t result = panel_orient_apply((now.degrees + 90) % 360, NULL);
-    if (result == ESP_OK) {
-        result = panel_orient_confirm("settings");   /* @req HW-73: stored once the glass confirms it */
-    }
-    if (result != ESP_OK) {
-        ESP_LOGE(TAG, "rotation did not fully succeed (%s)", esp_err_to_name(result));
-    }
-    ui_settings_show();
 }
 
 /* The verb dispatch itself, plus one thing no single verb owns: whether the
  * app underneath this sheet needs telling about what just happened.
  * `*refresh_app` starts false and only a verb that changed something the app
- * reads live sets it (V_NAV; a rotation tells the app in panel_rotation.c), so
- * `ui_settings_event()` calls `plug_refresh(NULL)` in one place. @req UI-18 */
+ * reads live sets it (VERB_NAVIGATION; a rotation tells the app in panel_rotation.c), so
+ * `ui_settings_event()` calls `plug_refresh(NULL)` in one place. */
 static bool dispatch_verb(const char *verb, bool *refresh_app)
 {
     if (!verb) {
         return false;
     }
-    if (!strcmp(verb, V_CLOSE)) {
+    if (!strcmp(verb, VERB_CLOSE)) {
         ui_settings_hide();
         return true;
     }
-    if (!strcmp(verb, V_WIFI)) {
+    if (!strcmp(verb, VERB_WIFI)) {
         /* The provisioning screen this application already has. It loads a
          * screen of its own, so the sheet comes off first - two things
          * claiming the glass is how ui_lock and ui_wifi ended up pointing at
@@ -896,7 +906,7 @@ static bool dispatch_verb(const char *verb, bool *refresh_app)
         ui_wifi_show();
         return true;
     }
-    if (!strcmp(verb, V_LIGHT)) {
+    if (!strcmp(verb, VERB_LIGHT)) {
 #if PANEL_SIM
         /* Nothing to switch: the emulated panel has no backlight pin. Saying
          * so beats a control that appears to work. */
@@ -908,24 +918,20 @@ static bool dispatch_verb(const char *verb, bool *refresh_app)
 #endif
         return true;
     }
-    if (!strcmp(verb, V_OTA)) {
+    if (!strcmp(verb, VERB_OTA)) {
         /* Same call ui_clock.c's own manual "check for updates" button makes
          * (panel_ota_start()) - one OTA path, asked from two screens. No
          * callback: this sheet has no progress bar, and reopening it (or the
          * `checking...` text this row already shows while
-         * panel_ota_in_progress() is true) is the redraw. Unlike V_LIGHT and
-         * V_NAV below, this does not call ui_settings_show() again
+         * panel_ota_in_progress() is true) is the redraw. Unlike VERB_LIGHT and
+         * VERB_NAVIGATION below, this does not call ui_settings_show() again
          * immediately after - a synchronous change is safe to claim finished
          * on the spot; a check that has only just been started is not. */
         ESP_LOGI(TAG, "checking for an update from the settings sheet");
         panel_ota_start(NULL);
         return true;
     }
-    if (!strcmp(verb, V_ORIENT)) {
-        dispatch_verb_orient();
-        return true;
-    }
-    if (!strcmp(verb, V_NAV)) {
+    if (!strcmp(verb, VERB_NAVIGATION)) {
         /* gesture -> buttons -> edge -> gesture. Applied at once so the person
          * sees what they chose while the sheet is still open, and stored so it
          * survives the restart button two rows down. On a round panel the
@@ -944,14 +950,14 @@ static bool dispatch_verb(const char *verb, bool *refresh_app)
         ui_settings_show();                 /* redraw, so the row says the new state */
         return true;
     }
-    if (!strcmp(verb, V_FPS)) {
+    if (!strcmp(verb, VERB_FPS)) {
         bool on = !fps_overlay_enabled();
         fps_overlay_set_enabled(on);
         panel_pref_fps_store(on);
         ui_settings_show();                 /* redraw, so the row says the new state */
         return true;
     }
-    if (!strcmp(verb, V_RESTART)) {
+    if (!strcmp(verb, VERB_RESTART)) {
         ESP_LOGW(TAG, "restarting from the settings sheet");
         esp_restart();
         return true;

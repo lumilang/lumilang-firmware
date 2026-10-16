@@ -131,31 +131,18 @@ static void pump_ms(int ms)
     }
 }
 
-/* @req UI-18. What --rotate checks: the application-level half of a live
- * rotation - lumilang's cached classification, whatever document is on the
- * glass being told to lay out again - without a board (see the @@PANEL
- * "classes" field before and after; ui_settings_event() calls
- * plug_refresh() itself once the rotation is applied).
- * The real entry point a finger reaches is ui_settings.c's "sys.orient"
- * verb (the same string V_ORIENT names privately), not a hand-rolled call
- * to panel_orient_apply(), so this is the shipped Rotate row's own
- * code path, sheet or no sheet.
- *
- * Takes the flag and exits directly on failure, rather than being wrapped
- * in `if (rotate)` with a `return 7` main() would have to check, so this
- * one new flag costs main() no extra branch of its own - the same
- * `_exit()`-on-failure idiom on_alarm() already uses above, for the same
- * reason: nothing after the call in main() needs to run either way. */
+/* @req UI-18 @req UI-115. --rotate: a live quarter turn through the rotation field's own verb, then the app re-laid out (@@PANEL "classes" before and after). */
 static void host_os_apply_rotate(bool rotate)
 {
     if (!rotate) {
         return;
     }
-    if (!ui_settings_event("sys.orient")) {
-        fprintf(stderr, "--rotate: ui_settings_event(\"sys.orient\") "
+    if (!ui_settings_text("sys.rotate", "90")) {
+        fprintf(stderr, "--rotate: ui_settings_text(\"sys.rotate\") "
                         "said it has no handler for that verb\n");
         exit(7);
     }
+    pump_ms(100);   /* the pick is taken on the next LVGL pass */
     /* Closed again, same as a person tapping out of settings: the app
      * underneath is what this flag is actually asking about (UI-22 keeps it
      * undrawn, not unchanged, while the sheet is up), and the sheet's own

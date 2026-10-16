@@ -228,6 +228,19 @@ esp_err_t board_touch_init(lv_indev_t **out_indev)
 
 /* --------------------------------------- panel.h, the hardware boot path */
 
+/* @req UI-115. As panel_display.c's store_rotation(): the turn goes into the stored configuration the boot reads. */
+static esp_err_t store_rotation(int degrees, const char *rotate_by)
+{
+    panel_config_t config;
+    esp_err_t result = panel_config_load(&config);
+    if (result != ESP_OK) {
+        return result;
+    }
+    config.rotation = degrees;
+    strlcpy(config.rotate_by, rotate_by, sizeof config.rotate_by);
+    return panel_config_store(&config);
+}
+
 esp_err_t panel_display_start(const panel_config_t *c)
 {
     if (!c) {
@@ -259,12 +272,13 @@ esp_err_t panel_display_start(const panel_config_t *c)
     panel_display_backlight(false);
     board_touch_init(NULL);
     /* @req HW-70 @req UI-18. No controller here: every turn is panel_display.c's CPU path, through real LVGL,
-     * so harness.py os --rotate shows the glass turned. Nothing is stored on this tier. */
+     * so harness.py os --rotate shows the glass turned. The turn is stored in the fake NVS (UI-115). */
     panel_rotation_start(&(panel_rotation_port_t) {
         .display = s_disp, .width = s_w, .height = s_h, .bus = s_epd ? "epd" : "rgb",
         .wiring = {c->swap_xy, c->mirror_x, c->mirror_y},
         .degrees = c->rotation, .mount = c->rotation_mount, .rotate_by = c->rotate_by,
         .flush_turns = !s_epd, .buffer_kept = true, .buffer_bytes = (size_t) s_w * (size_t) s_h * 2,
+        .store = store_rotation,
     });
     if (c->width_mm > 0 && c->height_mm > 0) {
         ESP_LOGI(TAG, "%s: %dx%d over %dx%d mm, %s, in memory", c->id,

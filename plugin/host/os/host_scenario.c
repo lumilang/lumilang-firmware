@@ -76,6 +76,7 @@
 #include "plug.h"
 #include "png_write.h"
 #include "lumilang_theme.h"
+#include "board_io_orient.h"
 #include "screen_confirm.h"
 
 void app_main(void);
@@ -211,7 +212,7 @@ static bool keyboard_key_area(const char *id, lv_area_t *area)
     return false;
 }
 
-static int deliver_tap(const char *id, int32_t hold, int32_t gap,
+static int deliver_tap(const char *id, int32_t across, int32_t hold, int32_t gap,
                        char *hit, size_t hitn, char *verb, size_t verbn,
                        int32_t *out_x, int32_t *out_y)
 {
@@ -222,7 +223,7 @@ static int deliver_tap(const char *id, int32_t hold, int32_t gap,
     } else if (!keyboard_key_area(id, &a)) {
         return 1;
     }
-    int32_t x = (int32_t) ((a.x1 + a.x2) / 2);
+    int32_t x = a.x1 + (a.x2 - a.x1) * across / 100;   /* a segmented field takes the segment under the finger */
     int32_t y = (int32_t) ((a.y1 + a.y2) / 2);
     g_board_pointer.x = x;
     g_board_pointer.y = y;
@@ -477,6 +478,25 @@ static void json_escape(const char *in, char *out, size_t cap)
     out[o] = '\0';
 }
 
+/* @req UI-115. The turn the glass is in, the turn storage holds, and the `rot=` word of the setup line made from storage. */
+static void rotation_facts(int *glass, int *stored, char *word, size_t size)
+{
+    board_io_orientation_t now;
+    panel_config_t config;
+    char line[512];
+    *glass = panel_orient_state(&now) ? now.degrees : -1;
+    *stored = -1;
+    word[0] = '\0';
+    if (panel_config_load(&config) != ESP_OK) {
+        return;
+    }
+    *stored = config.rotation;
+    const char *found = panel_setup_line(&config, line, sizeof line) > 0 ? strstr(line, " rot=") : NULL;
+    if (found) {
+        snprintf(word, size, "%.*s", (int) strcspn(found + 1, " "), found + 1);
+    }
+}
+
 /* One line per step, in the same @@-prefixed protocol every other producer in
  * this tree uses, and for the reason main.c gives about @@READY: a log level is
  * a knob an operator turns, and a marker that disappears when they turn it
@@ -498,6 +518,9 @@ static void step_record(int32_t index, const char *file, const char *name,
     json_escape(verb, e_verb, sizeof(e_verb));
     json_escape(scrolled, e_scrolled, sizeof(e_scrolled));
     json_escape(follow ? follow : "", e_follow, sizeof(e_follow));
+    int glass_turn, stored_turn;
+    char setup_rotation[16];
+    rotation_facts(&glass_turn, &stored_turn, setup_rotation, sizeof setup_rotation);
 
     printf("@@STEP {\"i\":%d,\"file\":\"%s\",\"name\":\"%s\",\"do\":\"%s\","
            "\"target\":\"%s\",\"hit\":\"%s\",\"verb\":\"%s\","
@@ -506,7 +529,8 @@ static void step_record(int32_t index, const char *file, const char *name,
            "\"follow\":\"%s\",\"restarts\":%d,\"installs\":%d,\"aborts\":%d,"
            "\"ota_state\":%d,\"ota_confirmed\":%s,\"ota_fetches\":%d,"
            "\"store_calls\":%d,\"backlight\":%s,\"display\":\"%s\","
-           "\"lv_used_pct\":%d,\"flushes\":%u,\"bg\":\"#%06x\"}\n",
+           "\"lv_used_pct\":%d,\"flushes\":%u,\"bg\":\"#%06x\","
+           "\"rotation\":%d,\"stored_rotation\":%d,\"setup_rot\":\"%s\"}\n",
            (int) index, e_file, e_name, action, e_target, e_hit, e_verb,
            e_scrolled, (int) x, (int) y,
            plug_at_home() ? "true" : "false", g_plug_set_id, (int) g_plug_count,
@@ -520,7 +544,7 @@ static void step_record(int32_t index, const char *file, const char *name,
             * its light never moves. @req UI-13 */
            wake_present_name(panel_present()),
            (int) host_os_lv_used_pct(), (unsigned) perf.flushes,
-           (unsigned) lumilang_theme_rgb("bg"));
+           (unsigned) lumilang_theme_rgb("bg"), glass_turn, stored_turn, setup_rotation);
     fflush(stdout);
 }
 
@@ -653,7 +677,7 @@ static int step_taps(cJSON *taps, int32_t index, const char *name, int32_t hold,
         if (!cJSON_IsString(one)) {
             continue;
         }
-        if (deliver_tap(one->valuestring, hold, gap, hit_name, n, verb_name, n, x, y) != 0) {
+        if (deliver_tap(one->valuestring, 50, hold, gap, hit_name, n, verb_name, n, x, y) != 0) {
             fprintf(stderr, "scenario: step %d (%s) taps '%s', which is not on this screen.\n",
                     (int) index, name, one->valuestring);
             return 3;
@@ -859,7 +883,7 @@ int main(int argc, char **argv)
             }
             pump_ms(after);
         } else if (!strcmp(action, "tap")) {
-            if (target[0] && deliver_tap(target, hold, after, hit_name, sizeof(hit_name),
+            if (target[0] && deliver_tap(target, num(st, "across", 50), hold, after, hit_name, sizeof(hit_name),
                                          verb_name, sizeof(verb_name), &x, &y)) {
                 fprintf(stderr, "scenario: step %d (%s) taps '%s', which is not "
                                 "on this screen. The tree dump of the step "

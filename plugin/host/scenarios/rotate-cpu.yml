@@ -1,13 +1,15 @@
-# The Rotate row on a board that turns on the CPU: present, and each tap turns the glass a quarter.
+# The rotation field is in the settings sheet on a 480x320 panel; each pick turns the glass, is stored once kept, and an unconfirmed pick comes back
 #
-# @req HW-70
+# @req UI-115
 # @req UI-18
+# @req HW-70
+# @req HW-73
 #
 #     python3 plugin/host/harness.py os --scenario \
 #         plugin/host/scenarios/rotate-cpu.yml --out /tmp/rotate-cpu
 
 scenario: rotate-cpu
-title: The Rotate row exists where the CPU turns the picture, and a tap turns it
+title: The rotation field is in the settings sheet on a 480x320 panel; each pick turns the glass, is stored once kept, and an unconfirmed pick comes back
 
 panel:
   size: 480x320
@@ -27,27 +29,128 @@ steps:
     y: 2
     dy: 200
     expect:
-      present: [set_orient, set_orientv]
+      present: [set_rot]
 
-  - name: reveal-rotate
+  - name: reveal-the-field-before-90
     do: scroll_to
-    target: set_orient
+    target: set_rot
 
-  - name: quarter-turn
+  - name: pick-90
     do: tap
-    target: set_orient
+    target: set_rot
+    across: 37
     after_ms: 500
     expect:
-      hit: set_orient
+      hit: set_rot
+      rotation: 90
+      stored_rotation: 0
+      text: {set_rot: "90"}
 
-  - name: reveal-rotate-again
-    # The sheet laid out again for the new shape, from its top.
-    do: scroll_to
-    target: set_orient
-
-  - name: half-turn
-    do: tap
-    target: set_orient
+  - name: keep-90
+    # The glass confirms (the bench's own answer, HW-106), so the turn is stored.
+    do: console
+    line: screen skip
     after_ms: 500
     expect:
-      hit: set_orient
+      rotation: 90
+      stored_rotation: 90
+      setup_line: 90
+      text: {set_rot: "90"}
+  - name: reveal-the-field-before-180
+    do: scroll_to
+    target: set_rot
+
+  - name: pick-180
+    do: tap
+    target: set_rot
+    across: 62
+    after_ms: 500
+    expect:
+      hit: set_rot
+      rotation: 180
+      stored_rotation: 90
+      text: {set_rot: "180"}
+
+  - name: keep-180
+    # The glass confirms (the bench's own answer, HW-106), so the turn is stored.
+    do: console
+    line: screen skip
+    after_ms: 500
+    expect:
+      rotation: 180
+      stored_rotation: 180
+      setup_line: 180
+      text: {set_rot: "180"}
+  - name: reveal-the-field-before-270
+    do: scroll_to
+    target: set_rot
+
+  - name: pick-270
+    do: tap
+    target: set_rot
+    across: 87
+    after_ms: 500
+    expect:
+      hit: set_rot
+      rotation: 270
+      stored_rotation: 180
+      text: {set_rot: "270"}
+
+  - name: keep-270
+    # The glass confirms (the bench's own answer, HW-106), so the turn is stored.
+    do: console
+    line: screen skip
+    after_ms: 500
+    expect:
+      rotation: 270
+      stored_rotation: 270
+      setup_line: 270
+      text: {set_rot: "270"}
+  - name: reveal-the-field-before-0
+    do: scroll_to
+    target: set_rot
+
+  - name: pick-0
+    do: tap
+    target: set_rot
+    across: 12
+    after_ms: 500
+    expect:
+      hit: set_rot
+      rotation: 0
+      stored_rotation: 270
+      text: {set_rot: "0"}
+
+  - name: keep-0
+    # The glass confirms (the bench's own answer, HW-106), so the turn is stored.
+    do: console
+    line: screen skip
+    after_ms: 500
+    expect:
+      rotation: 0
+      stored_rotation: 0
+      setup_line: 0
+      text: {set_rot: "0"}
+
+  - name: reveal-the-field-before-unconfirmed
+    do: scroll_to
+    target: set_rot
+
+  - name: pick-270-and-leave-it
+    do: tap
+    target: set_rot
+    across: 87
+    after_ms: 500
+    expect:
+      rotation: 270
+      stored_rotation: 0
+
+  - name: nobody-confirms
+    # HW-73's 30 s run out: the last stored turn is applied back and storage never changed.
+    do: wait
+    ms: 35000
+    expect:
+      rotation: 0
+      stored_rotation: 0
+      setup_line: 0
+      text: {set_rot: "0"}

@@ -246,9 +246,9 @@ def read_document(path):
 KNOWN_EXPECT = {"image", "open", "at_home", "present", "absent", "text",
                 "min_nodes", "follows", "ota", "hit", "ring", "verb", "uicheck",
                 "dispatched", "display", "scrolled", "resident", "flushes",
-                "theme", "bg"}
+                "theme", "bg", "rotation", "stored_rotation", "setup_line"}
 KNOWN_STEP = {"name", "do", "target", "taps", "ms", "after_ms", "hold_ms",
-              "x", "y", "dx", "dy", "line", "expect", "doc", "state"}
+              "x", "y", "dx", "dy", "across", "line", "expect", "doc", "state"}
 OTA_STATES = {"valid": 1, "pending_verify": 1, "undefined": 0}
 # boards/README.md's role sets (tools/test_boards.py holds the two equal), in the order the keys are declared. @req HW-42
 KEY_ROLE_SETS = [("scan",), ("step", "act"), ("prev", "next", "act"), ("prev", "next", "act", "back"),
@@ -463,6 +463,14 @@ def _grade_scrolled(step, want):
             f"actually move"]
 
 
+def turned(step, want):
+    """@req UI-115: the turn the glass is in, the turn storage holds, and what the setup line made from storage says."""
+    got = {"rotation": step.get("rotation"), "stored_rotation": step.get("stored_rotation"),
+           "setup_line": step.get("setup_rot")}
+    return [f"{key}: expected {want[key]!r}, got {got[key]!r}" for key in got
+            if key in want and str(got[key]).removeprefix("rot=") != str(want[key])]
+
+
 def grade(step, want, ctx):
     """One step against its `expect`. Returns a list of sentences, each of
     which is a reason this run is not green."""
@@ -504,7 +512,7 @@ def grade(step, want, ctx):
     if "verb" in want and step["verb"] != want["verb"]:
         say("the verb the widget carried", step["verb"], want["verb"])
     bad += _grade_scrolled(step, want)
-    bad += paper(step, want)
+    bad += paper(step, want) + turned(step, want)
     if "display" in want and step.get("display") != want["display"]:
         say("what the panel is doing", step.get("display"), want["display"])
     if "dispatched" in want:
@@ -673,7 +681,7 @@ def run(harness, path, outdir):
                        "taps": s.get("taps") or [],
                        "ms": s.get("ms", 1000),
                        "x": s.get("x", -1), "y": s.get("y", -1),
-                       "dx": s.get("dx", 0),
+                       "dx": s.get("dx", 0), "across": s.get("across", 50),
                        "dy": s.get("dy", 0),
                        "after_ms": s.get("after_ms", 500),
                        "hold_ms": s.get("hold_ms", 120), **_doc_fields(s)}

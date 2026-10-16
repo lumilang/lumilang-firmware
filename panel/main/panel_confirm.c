@@ -410,6 +410,7 @@ static void rotation_undo(void)
     if (panel_config_load(&committed) == ESP_OK) {
         int degrees = committed.rotation < 0 ? committed.rotation_mount : committed.rotation;
         panel_orient_apply(degrees < 0 ? 0 : degrees, committed.rotate_by[0] ? committed.rotate_by : NULL);
+        ui_settings_turned();   /* @req UI-115 */
     }
 }
 

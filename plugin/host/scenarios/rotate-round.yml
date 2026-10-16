@@ -1,0 +1,56 @@
+# The rotation field is in the settings sheet on a 240x240 round panel and a pick turns the glass and is stored once kept
+#
+# @req UI-115
+# @req UI-18
+# @req HW-70
+# @req HW-73
+#
+#     python3 plugin/host/harness.py os --scenario \
+#         plugin/host/scenarios/rotate-round.yml --out /tmp/rotate-round
+
+scenario: rotate-round
+title: The rotation field is in the settings sheet on a 240x240 round panel and a pick turns the glass and is stored once kept
+
+panel:
+  size: 240x240
+  shape: round
+  nav: gesture
+
+images:
+  - name: current
+    set: [launcher, plugin-manager]
+    version: 0.1.0
+    boots: true
+
+steps:
+  - name: pull-down
+    do: drag
+    x: 120
+    y: 2
+    dy: 200
+    expect:
+      present: [set_rot]
+
+  - name: reveal-the-field
+    do: scroll_to
+    target: set_rot
+
+  - name: pick-270-from-0
+    # The round glass clips the field's ends; the last segment is still reachable.
+    do: tap
+    target: set_rot
+    across: 87
+    after_ms: 500
+    expect:
+      hit: set_rot
+      rotation: 270
+      stored_rotation: 0
+      text: {set_rot: "270"}
+
+  - name: keep-it
+    do: console
+    line: screen skip
+    after_ms: 500
+    expect:
+      stored_rotation: 270
+      setup_line: 270

@@ -149,6 +149,7 @@ static void on_emit_value(const char *verb, const char *from, double value)
 static void on_emit_text(const char *verb, const char *from, const char *text, bool secret)
 {
     if (ui_wifi_text(verb, text)) return;   /* no @@VERB: the text is a secret */
+    if (ui_settings_text(verb, text)) return;   /* @req UI-115 */
     if (!verb || !strncmp(verb, "sys.", 4)) return;   /* any other system verb takes no text from a document */
     say_verb(verb);
     plug_dispatch_text(verb, from, text, secret);
