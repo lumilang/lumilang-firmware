@@ -475,16 +475,14 @@ function makeFingerprint(env) {
     renderStep();
     env.send(command);
   }
-  // The probe's open question: in the service's words when it gave its own for that id, else in the probe's.
   function renderStep() {
-    const step = loop.step, asked = step.asking, mine = asked && ownsQuestion(step, asked);
-    const question = mine ? ownQuestion(step, t, tx) : asked && {text: asked.q, options: asked.opts.map(option => ({value: option.v, label: option.l}))};
-    const asking = !!asked && !!question, own = !!step.after;
-    $('fpBox').innerHTML = '<div id="fpLoop" class="notice"' + (own ? '>' + step.head + '<p class="fpwait">' + tx('loop.step.' + step.kind) + '</p>'
-      : (loop.current ? ' data-board="' + esc(loop.current.board) + '">' + heading(loop.current, loop.reply) : '>' + replyNotes(loop.reply, nameOf, tx)) +
-      '<p class="fpwait">' + tx('loop.step.' + step.kind) + ' ' + tx('loop.step.at', {at: Math.min(step.at + 1, step.commands.length), n: step.commands.length}) + '</p>') +
-      (asking ? questionHtml(question, step.unsure, tx, esc, answerTag(asked).length) : '') + '</div>' + (own ? '' : more());
+    const step = loop.step, asked = step.asking, question = stepQuestion(step, t, tx), asking = !!asked && !!question, own = !!step.after;
+    const owner = own ? step.head : (loop.current ? heading(loop.current, loop.reply) : replyNotes(loop.reply, nameOf, tx));
+    $('fpBox').innerHTML = '<div id="fpLoop" class="notice"' + (!own && loop.current ? ' data-board="' + esc(loop.current.board) + '"' : '') + '>' + owner +
+      stepProgressHtml(step, own, !!loop.current, tx) + (asking ? questionHtml(question, step.unsure, tx, esc, answerTag(asked).length) : '') + '</div>' + (own ? '' : more());
     if (!own) wireMore();
+    // Not this stops the step where it is: no `sent` line, and a record still in flight goes with the next request.
+    if ($('fpNo')) $('fpNo').onclick = () => { env.clearTimeout(loop.timer); loop.step = null; attempt('cancelled', 'user', [], loop.current.line); nextCandidate(); };
     env.waiting(asking && !step.unsure);
     if (!asking) return;
     question.options.forEach((option, index) => { $('fpAnswer' + index).onclick = () => env.send(answerTag(asked) + option.value); });
@@ -1646,6 +1644,20 @@ function wireNotRecognised($, environment) {
     if (details.ontoggle) details.ontoggle();
     if (details.scrollIntoView) details.scrollIntoView();
   };
+}
+// The probe's open question: in the service's words when it gave its own for that id, else in the probe's; null when none is open.
+function stepQuestion(step, translate, tx) {
+  const asked = step.asking;
+  if (!asked) return null;
+  if (ownsQuestion(step, asked)) return ownQuestion(step, translate, tx);
+  return {text: asked.q, options: asked.opts.map(option => ({value: option.v, label: option.l}))};
+}
+// The running step's progress line; beside a candidate also what the probe is doing and the button that stops it.
+function stepProgressHtml(step, own, beside, tx) {
+  const kind = '<p class="fpwait">' + tx('loop.step.' + step.kind);
+  if (own) return kind + '</p>';
+  return kind + ' ' + tx('loop.step.at', {at: Math.min(step.at + 1, step.commands.length), n: step.commands.length}) + '</p>' +
+    (beside ? '<p class="hint">' + tx('loop.measuring') + '</p><p><button class="btn ghost" id="fpNo">' + tx('loop.no') + '</button></p>' : '');
 }
 // The button only for a passed probe; else the reason, and the card's ways on (run the probe again, next, list, stop) stay.
 // @req WEB-39 - with the panel already beside the probe the press writes only the settings, and the line before it says so.

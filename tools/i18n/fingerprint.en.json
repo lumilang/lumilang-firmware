@@ -145,6 +145,7 @@
   "card.p4": "On an ESP32-P4 board this replaces the firmware it is running (a clock, for example) and wipes everything it stored. The image is built for P4 silicon rev v1.3; a rev 3 chip will not boot it.",
   "loop.notpassed": "Not installed: the probe did not pass this candidate, so nothing is written to your board.",
   "loop.needs.probe": "The service's next step runs on the probe, which is no longer on the board. Nothing is installed until the probe has passed: run the probe again, try the next candidate, go back to the list, or stop.",
+  "loop.measuring": "The probe is measuring this board; nothing is installed until it has passed.",
   "loop.step.scan": "Reading the touch bus pairs boards like this use:",
   "loop.step.rail": "Testing what powers the panel and touch:",
   "loop.step.lamp": "Looking for the backlight:",

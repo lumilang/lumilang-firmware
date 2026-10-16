@@ -145,6 +145,7 @@
   "card.p4": "Auf einem ESP32-P4-Board ersetzt das die Firmware, die es gerade ausführt (zum Beispiel eine Uhr), und löscht alles, was es gespeichert hat. Das Image ist für P4-Silizium Rev v1.3 gebaut; ein Chip der Rev 3 startet es nicht.",
   "loop.notpassed": "Nicht installiert: Die Probe hat diesen Kandidaten nicht bestanden, deshalb wird nichts auf dein Board geschrieben.",
   "loop.needs.probe": "Der nächste Schritt des Dienstes läuft auf der Probe, die nicht mehr auf dem Board ist. Es wird nichts installiert, bevor die Probe bestanden ist: Starte die Probe noch einmal, versuche den nächsten Kandidaten, geh zurück zur Liste oder brich ab.",
+  "loop.measuring": "Die Probe misst dieses Board; es wird nichts installiert, bevor sie bestanden ist.",
   "loop.step.scan": "Lese die Touch-Bus-Paare, die Boards wie dieses nutzen:",
   "loop.step.rail": "Teste, was Panel und Touch mit Strom versorgt:",
   "loop.step.lamp": "Suche die Hintergrundbeleuchtung:",
