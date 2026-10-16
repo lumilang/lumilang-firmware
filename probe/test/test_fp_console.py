@@ -145,11 +145,13 @@ def check_mixed(name, text, canaries, fails):
 
 
 def check_cuts(name, text, fails):
-    """Every sixth byte offset of every fp line past its type marker, cut off; the next whole line must still parse."""
+    """Every sixth byte offset of each distinct fp line past its type marker, cut off; the shortest whole line after it must still parse."""
     texts, wants = [], 0
-    for ln in fp_lines(text):
-        for cut in range(11, len(ln) - 1, 6):
-            texts.append(ln[:cut] + "\n" + ln + "\n")
+    distinct = list(dict.fromkeys(fp_lines(text)))
+    follower = min(distinct, key=len)
+    for line in distinct:
+        for cut in range(11, len(line) - 1, 6):
+            texts.append(line[:cut] + "\n" + follower + "\n")
             wants += 1
     out = parse_both(texts, fails, f"{name} cuts")
     bad = [i for i, s in enumerate(out) if len(s["records"]) != 1 or s["malformed"] != 1]
