@@ -81,18 +81,23 @@ esp_err_t panel_config_restore(char *id, size_t size)
     return ESP_OK;
 }
 static bool s_new_field;   /* the setup line grew a field every stored configuration now says */
+static bool s_free_field;  /* ... one that never asks: batt, as panel_setup.c's table classes it */
+bool panel_setup_key_confirms(const char *key) { return strcmp(key, "batt"); }
 int panel_setup_line(const panel_config_t *config, char *out, size_t size)
 {
     if (s_new_field) {
         return snprintf(out, size, "id=%s w=%d h=%d batt=-1,0,-1,0 pin=%d", config->id, config->width, config->height, config->sig[0]);
     }
     const int *fit = config->touch_calibration;
-    if (fit[0] != -1) {
-        return snprintf(out, size, "id=%s ctrl=ILI9341 bus=spi w=%d h=%d tctrl=XPT2046 tcs=33 tcal=%d,%d,%d,%d,%d", config->id,
-                        config->width, config->height, fit[0], fit[1], fit[2], fit[3], fit[4]);
+    int length = fit[0] != -1
+        ? snprintf(out, size, "id=%s ctrl=ILI9341 bus=spi w=%d h=%d tctrl=XPT2046 tcs=33 tcal=%d,%d,%d,%d,%d", config->id,
+                   config->width, config->height, fit[0], fit[1], fit[2], fit[3], fit[4])
+        : snprintf(out, size, "id=%s ctrl=ST7701 bus=rgb w=%d h=%d tsda=19 tscl=45 tctrl=GT911 swap_xy=%d", config->id,
+                   config->width, config->height, config->swap_xy ? 1 : 0);
+    if (s_free_field || config->battery[0] != 0) {
+        length += snprintf(out + length, size - (size_t) length, " batt=%d,0,-1,0", config->battery[0]);
     }
-    return snprintf(out, size, "id=%s ctrl=ST7701 bus=rgb w=%d h=%d tsda=19 tscl=45 tctrl=GT911", config->id, config->width,
-                    config->height);
+    return length;
 }
 static bool s_updated;   /* the image is on probation: an update over the air */
 bool panel_ota_unconfirmed(void) { return s_updated; }
@@ -119,7 +124,7 @@ static void reset(void)
     memset(&s_built_in, 0, sizeof(s_built_in));
     s_restarts = s_wakes = s_mqtt_said = 0;
     s_updated = false;
-    s_new_field = false;
+    s_new_field = s_free_field = false;
     s_firmware = "0.9.0+launcher.abc1234";
     digest_note("kept", &s_current);   /* the glass confirmed it once */
 }
@@ -346,6 +351,81 @@ static void test_restore(void)
           "not on trial: proposes the previous one, which the glass confirms too");
     reset();
     CHECK(screen_confirm_restore(id, sizeof(id)) == ESP_ERR_NOT_FOUND && !pending(), "nothing kept: refused, no trial left");
+}
+
+static void keep_trial(void)
+{
+    confirm_ask_t ask;
+    screen_confirm_boot();
+    confirm_ask_begin(&ask, CONFIRM_KEYS, 0, "", 0);
+    confirm_ask_key(&ask);
+    screen_confirm_verdict(&ask);
+}
+
+/* @req HW-143
+ * Only a change of a field that asks puts a configuration on trial; the rest is stored and kept. */
+static void test_free_fields(void)
+{
+    printf("a field that cannot disable the panel\n");
+    reset();
+    panel_config_t with_battery = s_current;
+    with_battery.battery[0] = 34;
+    CHECK(panel_settings_propose(&with_battery, "mqtt", false) == ESP_OK && !pending() && s_current.battery[0] == 34 && s_wakes == 0,
+          "a FREE change is stored with no trial");
+    CHECK(!strcmp(s_previous.id, "confirmed-board") && s_previous.battery[0] == 0, "and the one it replaced is kept for restore");
+    CHECK(screen_confirm_boot() == CONFIRM_BOOT_NOTHING && screen_confirm_queued(NULL, NULL) == 0, "the next boot asks nothing, nothing is reported");
+    reset();
+    s_free_field = true;
+    CHECK(screen_confirm_boot() == CONFIRM_BOOT_NOTHING && !pending() && s_wakes == 0 && s_restarts == 0,
+          "a field the line gains, and does not ask for, moves no digest: nothing asked on the same firmware");
+}
+
+static void test_asking_fields(void)
+{
+    printf("a field that can\n");
+    reset();
+    panel_config_t narrower = s_current;
+    narrower.width = 320;
+    CHECK(panel_settings_propose(&narrower, "mqtt", false) == ESP_OK && pending(), "a changed CONFIRM field asks");
+    reset();
+    panel_config_t turned = s_current;
+    turned.swap_xy = true;
+    CHECK(panel_settings_propose(&turned, "settings", false) == ESP_OK && pending(), "so does a mirrored or swapped axis");
+    reset();
+    s_have_current = false;
+    s_built_in = board("built-in");
+    panel_config_t built_in = board("built-in");
+    CHECK(panel_settings_propose(&built_in, "serial", false) == ESP_OK && pending(),
+          "nothing stored: a first setup asks, even for the line built into the image");
+
+    printf("a FREE change while a CONFIRM change is on trial\n");
+    reset();
+    panel_settings_propose(&narrower, "serial", false);
+    screen_confirm_boot();
+    panel_config_t with_battery = s_current;
+    with_battery.battery[0] = 9;
+    panel_settings_propose(&with_battery, "serial", false);
+    CHECK(pending() && s_current.battery[0] == 9 && s_current.width == 320 && !strcmp(s_previous.id, "confirmed-board"),
+          "the trial goes on with the new value, and the confirmed one is still the one to go back to");
+    CHECK(screen_confirm_boot() == CONFIRM_BOOT_REVERT && s_current.width == 480, "a restart still reverts it");
+}
+
+static void test_restore_across_fields(void)
+{
+    printf("setup restore over a FREE change, and over a CONFIRM one\n");
+    char id[32];
+    reset();
+    panel_config_t with_battery = s_current;
+    with_battery.battery[0] = 34;
+    panel_settings_propose(&with_battery, "mqtt", false);
+    CHECK(screen_confirm_restore(id, sizeof(id)) == ESP_OK && !pending() && s_current.battery[0] == 0 && !strcmp(id, "confirmed-board"),
+          "restore across a FREE change goes back with no trial");
+    reset();
+    panel_config_t narrower = s_current;
+    narrower.width = 320;
+    panel_settings_propose(&narrower, "mqtt", false);
+    keep_trial();
+    CHECK(screen_confirm_restore(id, sizeof(id)) == ESP_OK && pending(), "across a CONFIRM change it asks, as before");
 }
 
 static void test_queue(void)
@@ -965,6 +1045,9 @@ int main(void)
     test_no_previous();
     test_digits_and_keys();
     test_restore();
+    test_free_fields();
+    test_asking_fields();
+    test_restore_across_fields();
     test_queue();
     test_opted_out_before();
     test_report_contents();

@@ -349,6 +349,13 @@ static const setup_field_t *field_named(const char *key)
     return NULL;
 }
 
+/* @req HW-143 */
+bool panel_setup_key_confirms(const char *key)
+{
+    const setup_field_t *field = field_named(key);
+    return !field || field->confirm;
+}
+
 /* A full line's starting point: everything absent reads as not wired. */
 static void setup_defaults(panel_config_t *c)
 {

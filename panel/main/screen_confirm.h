@@ -41,6 +41,8 @@ void panel_nvs_erase(const char *space, const char *key);
 
 /* panel_setup.c: a configuration as the setup line that would store it, without mac= or Wi-Fi; its length, or -1. */
 int panel_setup_line(const panel_config_t *config, char *out, size_t size);
+/* panel_setup.c, HW-143: whether a change to the line's field `key` asks for confirmation; an unknown key asks. */
+bool panel_setup_key_confirms(const char *key);
 /* panel_confirm.c: the glass is asked at once (a live proposal, or this boot's trial); the panel restarts; its LVGL
  * timer, started once the display is up; the console's `screen [ack <id> | refused <id> | share 0|1 | confirm <digits> | digits | skip]`. */
 void panel_confirm_wake(void);

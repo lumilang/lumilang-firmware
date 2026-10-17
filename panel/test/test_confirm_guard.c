@@ -42,6 +42,7 @@ esp_err_t panel_config_restore(char *id, size_t size)
 esp_err_t panel_config_previous(panel_config_t *config) { *config = s_previous; return s_have_previous ? ESP_OK : ESP_ERR_NOT_FOUND; }
 esp_err_t panel_config_forget_previous(void) { memset(&s_previous, 0, sizeof(s_previous)); return ESP_OK; }
 int panel_setup_line(const panel_config_t *config, char *out, size_t size) { return snprintf(out, size, "id=%s", config->id); }
+bool panel_setup_key_confirms(const char *key) { (void) key; return true; }
 void panel_confirm_wake(void) {}
 void panel_confirm_restart(void) { s_restart_asked = true; }
 void panel_setup_mqtt_connected(void) {}
