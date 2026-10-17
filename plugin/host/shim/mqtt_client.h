@@ -97,7 +97,7 @@ typedef esp_mqtt_event_t *esp_mqtt_event_handle_t;
 /* @mirrors espressif/mqtt mqtt_client.h: esp_mqtt_client_config_t. Only the
  * branches mqtt_link.c sets: broker.address.uri, broker.verification.
  * {certificate,crt_bundle_attach,common_name}, credentials.{username,client_id,authentication.password},
- * session.{last_will,keepalive}, task.stack_size, buffer.{size,out_size}. */
+ * session.{last_will,keepalive,disable_clean_session}, task.stack_size, buffer.{size,out_size}. */
 typedef struct esp_mqtt_client_config_t {
     struct {
         struct {
@@ -129,6 +129,7 @@ typedef struct esp_mqtt_client_config_t {
             int         retain;
         } last_will;
         int keepalive;
+        bool disable_clean_session;
     } session;
     struct {
         int stack_size;
@@ -155,6 +156,8 @@ esp_err_t esp_mqtt_client_register_event(esp_mqtt_client_handle_t client,
                                          void *event_handler_arg);
 esp_err_t esp_mqtt_client_start(esp_mqtt_client_handle_t client);
 esp_err_t esp_mqtt_client_stop(esp_mqtt_client_handle_t client);
+/* Messages not yet sent or acknowledged; the double has none. */
+int esp_mqtt_client_get_outbox_size(esp_mqtt_client_handle_t client);
 esp_err_t esp_mqtt_client_destroy(esp_mqtt_client_handle_t client);
 int esp_mqtt_client_subscribe(esp_mqtt_client_handle_t client,
                               const char *topic, int qos);

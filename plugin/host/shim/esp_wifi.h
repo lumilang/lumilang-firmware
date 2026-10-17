@@ -44,6 +44,9 @@ typedef enum {
 typedef struct {
     uint8_t          ssid[32];
     uint8_t          password[64];
+    bool             bssid_set;   // namecheck: ok ESP-IDF's field
+    uint8_t          bssid[6];    // namecheck: ok ESP-IDF's field
+    uint8_t          channel;
     wifi_auth_mode_t threshold_authmode;
 } wifi_sta_config_t;
 
@@ -111,6 +114,8 @@ typedef struct {
 esp_err_t esp_wifi_init(const wifi_init_config_t *config);
 esp_err_t esp_wifi_set_mode(wifi_mode_t mode);
 esp_err_t esp_wifi_set_config(wifi_interface_t interface, wifi_config_t *conf);
+esp_err_t esp_wifi_get_config(wifi_interface_t interface, wifi_config_t *config);
+esp_err_t esp_wifi_sta_get_ap_info(wifi_ap_record_t *access_point);
 esp_err_t esp_wifi_start(void);
 esp_err_t esp_wifi_connect(void);
 esp_err_t esp_wifi_scan_start(const wifi_scan_config_t *config, bool block);

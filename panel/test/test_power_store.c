@@ -55,6 +55,16 @@ int main(void)
     power_store_load(&config);
     ok(config.interval_seconds == 600, "and the stored config is the last good one");
 
+    const char retained[] = "{\"~o\":\"e\",\"~n\":1200,\"interval_s\":300}";
+    ok(power_store_accept(retained, sizeof retained - 1), "a retained message is accepted");
+    power_store_load(&config);
+    ok(config.interval_seconds == 300, "and stored");
+    ok(power_store_accept(retained, sizeof retained - 1), "the same message on the next wake is already held");
+    ok(!power_store_accept("{\"~o\":\"e\",\"~n\":5,\"interval_s\":60}", 33), "an older stamp is refused");
+    ok(!power_store_accept("{\"sleep", 7), "a cut message is refused");
+    power_store_load(&config);
+    ok(config.interval_seconds == 300, "and neither changed the config");
+
     panel_nvs_text_set("power", "cfg", "garbage");
     power_store_load(&config);
     ok(config.mode == POWER_MODE_OFF && config.interval_seconds == 900, "a stored text that does not parse gives the defaults");

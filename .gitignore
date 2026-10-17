@@ -158,6 +158,7 @@ panel/dependencies.lock
 /panel/test/test_power_state
 /panel/test/test_power_wire
 /panel/test/test_power_store
+/panel/test/test_power_link
 /panel/test/test_row_stretch
 /panel/test/test_row_stretch_no_ppa
 /panel/test/test_pixel_strips

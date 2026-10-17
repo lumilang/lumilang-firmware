@@ -36,6 +36,7 @@
 #include "nvs.h"
 
 #include "panel.h"
+#include "power_sleep.h"
 
 static const char *TAG = "wifi";
 
@@ -53,6 +54,7 @@ static httpd_handle_t  s_portal;
  * for as long as the panel is on, with a scan competing for the radio the
  * whole time. */
 static bool            s_have_creds;
+static bool            s_hinted;   /* the join in progress names a channel and access point from before the sleep */
 
 static bool creds_load(char *ssid, size_t ns, char *pass, size_t np)
 {
@@ -365,6 +367,16 @@ static void on_disconnected(const wifi_event_sta_disconnected_t *d)
     if (!s_have_creds) {
         return;                     /* nothing to reconnect to */
     }
+    if (s_hinted) {                 /* @req PWR-2: the hint missed once; the retry below scans */
+        wifi_config_t config;
+        s_hinted = false;
+        power_join_failed();
+        if (esp_wifi_get_config(WIFI_IF_STA, &config) == ESP_OK) {
+            config.sta.bssid_set = false;
+            config.sta.channel = 0;
+            esp_wifi_set_config(WIFI_IF_STA, &config);
+        }
+    }
     const char *why = join_why(d ? d->reason : 0);
     if (why != s_join_why) {
         s_join_why = why;
@@ -398,6 +410,11 @@ static void on_event(void *arg, esp_event_base_t base, int32_t id, void *data)
     } else if (base == IP_EVENT && id == IP_EVENT_STA_GOT_IP) {
         ip_event_got_ip_t *e = data;
         ESP_LOGI(TAG, "joined %s as " IPSTR, s_ssid, IP2STR(&e->ip_info.ip));
+        wifi_ap_record_t access_point;
+        if (esp_wifi_sta_get_ap_info(&access_point) == ESP_OK) {
+            power_joined(access_point.bssid, access_point.primary);   /* @req PWR-2 */
+        }
+        s_hinted = false;
         s_retries = 0;
         s_join_why = NULL;
         s_connected = true;
@@ -520,6 +537,12 @@ esp_err_t panel_wifi_start(panel_wifi_cb_t on_change)
     strlcpy((char *) cfg.sta.ssid, ssid, sizeof(cfg.sta.ssid));
     strlcpy((char *) cfg.sta.password, pass, sizeof(cfg.sta.password));
     strlcpy(s_ssid, ssid, sizeof(s_ssid));
+    uint8_t channel;
+    s_hinted = power_join_hint(cfg.sta.bssid, &channel);   /* @req PWR-2: no scan on a wake that knows its access point */
+    if (s_hinted) {
+        cfg.sta.bssid_set = true;
+        cfg.sta.channel = channel;
+    }
     ESP_ERROR_CHECK(esp_wifi_set_mode(WIFI_MODE_STA));
     ESP_ERROR_CHECK(esp_wifi_set_config(WIFI_IF_STA, &cfg));
     ESP_ERROR_CHECK(esp_wifi_start());

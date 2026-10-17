@@ -239,6 +239,53 @@ bool cap_control_proof(const char *json)
     return json && ctrl_proof(json);
 }
 
+/* The core's sleep, when it has one. Weak like the rest: an image that never sleeps answers as below. @req PWR-2 */
+__attribute__((weak)) void core_link_event(int event)
+{
+    (void) event;
+}
+
+void cap_control_link_event(cap_control_link_event_t event)
+{
+    core_link_event((int) event);
+}
+
+__attribute__((weak)) int core_sleep_kind(void)
+{
+    return CAP_CONTROL_SLEEP_NONE;
+}
+
+cap_control_sleep_t cap_control_sleep_kind(void)
+{
+    return (cap_control_sleep_t) core_sleep_kind();
+}
+
+__attribute__((weak)) bool core_power_config(const char *json, size_t length)
+{
+    (void) json;
+    (void) length;
+    return false;
+}
+
+bool cap_control_power_config(const char *json, size_t length)
+{
+    return json && core_power_config(json, length);
+}
+
+static cap_control_goodbye_function s_goodbye;
+
+void cap_control_goodbye_set(cap_control_goodbye_function function)
+{
+    s_goodbye = function;
+}
+
+bool cap_control_goodbye(const char *power_json, size_t length)
+{
+    if (!s_goodbye || !power_json) return false;
+    s_goodbye(power_json, length);
+    return true;
+}
+
 /* A task's replies, on their way to two places at once.
  *
  * The buffer is a whole line because that is the unit the protocol is written

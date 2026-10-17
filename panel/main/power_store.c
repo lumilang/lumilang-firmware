@@ -26,6 +26,15 @@ bool power_store_save(const power_config_t *config)
     return true;
 }
 
+bool power_store_accept(const char *json, size_t length)
+{
+    power_config_t config;
+    power_store_load(&config);
+    power_config_result_t result = power_config_parse(&config, json, length);
+    if (result == POWER_CONFIG_APPLIED) return power_store_save(&config);
+    return result == POWER_CONFIG_STALE;
+}
+
 /* The reply is built in place: the config's text goes straight after the prefix. */
 static void say_config(const char *result, const power_config_t *config, char *out, size_t size)
 {

@@ -97,6 +97,7 @@ static esp_err_t s_init_err;
 static int       s_mode;
 static int       s_starts, s_connects, s_scans;
 static char      s_sta_ssid[33], s_sta_pass[65], s_ap_ssid[33];
+static wifi_sta_config_t s_station_config;   /* the whole station config last set, for the get */
 static uint8_t   s_mac[6] = {0x24, 0x6F, 0x28, 0x11, 0x22, 0x33};
 
 typedef struct { char ssid[33]; int8_t rssi; bool open; } ap_t;
@@ -269,10 +270,30 @@ esp_err_t esp_wifi_set_config(wifi_interface_t interface, wifi_config_t *conf)
     if (interface == WIFI_IF_STA) {
         snprintf(s_sta_ssid, sizeof(s_sta_ssid), "%.32s", (char *) conf->sta.ssid);
         snprintf(s_sta_pass, sizeof(s_sta_pass), "%.64s", (char *) conf->sta.password);
+        s_station_config = conf->sta;
     } else {
         snprintf(s_ap_ssid, sizeof(s_ap_ssid), "%.32s", (char *) conf->ap.ssid);
     }
     return ESP_OK;
+}
+
+esp_err_t esp_wifi_get_config(wifi_interface_t interface, wifi_config_t *config)
+{
+    if (!s_inited) {
+        return ESP_ERR_WIFI_NOT_INIT;
+    }
+    if (!config || interface != WIFI_IF_STA) {
+        return ESP_ERR_INVALID_ARG;
+    }
+    config->sta = s_station_config;
+    return ESP_OK;
+}
+
+/* No access point to describe: the double joins nothing real. */
+esp_err_t esp_wifi_sta_get_ap_info(wifi_ap_record_t *access_point)
+{
+    (void) access_point;
+    return ESP_ERR_WIFI_STATE;
 }
 
 esp_err_t esp_wifi_start(void)

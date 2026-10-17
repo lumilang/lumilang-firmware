@@ -16,6 +16,7 @@
  */
 /* @req PLG-13 */
 #include <stdbool.h>
+#include <stddef.h>
 #include <stdio.h>
 
 /* Answers one line, or returns false to say it is not one of ours. */
@@ -211,3 +212,31 @@ void cap_control_json_safe(char *out, size_t n, const char *in);
  * wraps. */
 void cap_control_critical_enter(void);
 void cap_control_critical_exit(void);
+
+/* ------------------------------------------------------ a panel that sleeps
+ *
+ * A battery panel wakes, reaches the broker, takes what is retained and sleeps again (PWR-2). The transport says how
+ * far the wake has got and hands the core a way to say goodbye; the core says whether it will sleep at all, and
+ * stores the power settings the broker retains. An image whose core does not sleep answers false and ignores the rest.
+ * @req PWR-2 */
+typedef enum {
+    CAP_CONTROL_LINK_UP,           /* a session was made */
+    CAP_CONTROL_LINK_SUBSCRIBED,   /* every subscription of this session was answered */
+    CAP_CONTROL_LINK_MESSAGE,      /* a message arrived, a retained one among them */
+} cap_control_link_event_t;
+void cap_control_link_event(cap_control_link_event_t event);
+
+/* Whether the panel will go to deep sleep, and whether this boot is a wake from one. A sleeper keeps its session across
+ * sleeps instead of starting a clean one, and a resumed wake leaves what the broker retains from the last wake alone. */
+typedef enum { CAP_CONTROL_SLEEP_NONE, CAP_CONTROL_SLEEP_FIRST, CAP_CONTROL_SLEEP_RESUMED } cap_control_sleep_t;
+cap_control_sleep_t cap_control_sleep_kind(void);
+
+/* The retained `dn/config/power` text, `length` bytes: parsed, admitted by its stamps and stored. False when refused. */
+bool cap_control_power_config(const char *json, size_t length);
+
+/* Before the core sleeps it hands `power_json` to the function the transport set: publish it and the retained
+ * `sleeping` status, wait for the broker to take them (a second or two at most), disconnect cleanly. The core calls
+ * cap_control_goodbye(); false when no transport set one. */
+typedef void (*cap_control_goodbye_function)(const char *power_json, size_t length);
+void cap_control_goodbye_set(cap_control_goodbye_function function);
+bool cap_control_goodbye(const char *power_json, size_t length);

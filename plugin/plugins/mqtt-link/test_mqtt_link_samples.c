@@ -12,6 +12,7 @@
 
 #include "fakes.h"
 #include "hostplug.h"
+#include "test_mqtt_link_boot.h"
 
 bool ctrl_health(char *out, size_t n);
 bool ctrl_health(char *out, size_t n)
@@ -21,13 +22,7 @@ bool ctrl_health(char *out, size_t n)
 
 int main(void)
 {
-    fake_reset_all();
-    fake_tcp_set_up(ESP_OK);
-    fake_keep_seed("mqtt-link", "uri", "mqtt://203.0.113.7:1883");
-    fake_keep_seed("mqtt-link", "id", "12345678");
-    fake_keep_seed_secret("mqtt-link", "pass", "s3cret");
-    fake_captime_provide_defaults();
-    fake_captime_waiting();
+    provision_plaintext_broker();
 
     hp_check(hp_boot() == 0, "mqtt-link starts");
     for (int i = 0; i < 3 && !fake_mqtt_live_clients(); i++) {

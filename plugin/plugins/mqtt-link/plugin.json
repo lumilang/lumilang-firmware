@@ -1,7 +1,7 @@
 {
   "plugin": 1,
   "id": "mqtt-link",
-  "version": "0.10.1",
+  "version": "0.11.0",
   "title": "MQTT control link",
   "kind": "library",
   "component": "mqtt_link",
@@ -10,7 +10,7 @@
   "requires": [
     {
       "cap": "control",
-      "range": "^1.12"
+      "range": "^1.13"
     },
     {
       "cap": "tcp",
@@ -45,6 +45,10 @@
     {
       "header": "esp_heap_caps.h",
       "why": "A reassembled message is allocated in PSRAM where the board has it, and in internal RAM only while PLUG_HEAP_RESERVE stays free (heap_caps_get_free_size), so no message can take the RAM a TLS handshake needs."
+    },
+    {
+      "header": "unistd.h",
+      "why": "usleep() waits at most 1.5 s, in 20 ms steps, for the broker to take the sleeping report before the core sleeps (PWR-2). It reads nothing and changes nothing."
     },
     {
       "header": "esp_timer.h",

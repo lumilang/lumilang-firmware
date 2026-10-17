@@ -16,9 +16,11 @@
 /* @req DEV-18 */
 /* @req DEV-28 */
 /* @req NET-3 */
+/* @req PWR-2 */
 /* @req PLG-13 */
 #include <stdio.h>
 #include <string.h>
+#include <unistd.h>
 
 #include "esp_err.h"
 #include "esp_log.h"
@@ -345,7 +347,7 @@ static void asm_piece(const esp_mqtt_event_t *e)
         asm_drop(true);
         return;
     }
-    memcpy(s_asm.buf + off, e->data, n);
+    if (n) memcpy(s_asm.buf + off, e->data, n);   /* an empty message carries no data pointer */
     s_asm.got += n;
     if (s_asm.got == s_asm.total) {
         asm_deliver();
@@ -417,6 +419,13 @@ static bool sub_event(const esp_mqtt_event_t *e)
     return ours;
 }
 
+/* A panel that sleeps subscribes at QoS 0: the broker keeps no backlog for it while it is away, and a retained
+ * message arrives on every subscribe anyway. @req PWR-2 */
+static int sub_qos(void)
+{
+    return cap_control_sleep_kind() == CAP_CONTROL_SLEEP_NONE ? 1 : 0;
+}
+
 static void subscribe_all(void)
 {
     char topic[CAP_MQTT_SUBS_MAX][96];
@@ -427,7 +436,7 @@ static void subscribe_all(void)
     }
     cap_control_critical_exit();
     for (int i = 0; i < n; i++) {
-        esp_mqtt_client_subscribe(s_client, topic[i], 1);
+        esp_mqtt_client_subscribe(s_client, topic[i], sub_qos());
     }
 }
 
@@ -444,7 +453,7 @@ static bool subscribe(const char *leaf, size_t max, cap_mqtt_msg_fn fn, cap_mqtt
     if (room) s_sub[s_nsub++] = s;
     cap_control_critical_exit();
     if (room && s_connected) {
-        esp_mqtt_client_subscribe(s_client, s.topic, 1);
+        esp_mqtt_client_subscribe(s_client, s.topic, sub_qos());
     }
     return room;
 }
@@ -605,16 +614,19 @@ static void publish_fingerprint(void)
 
 /* The setup's screen proof from Home Assistant; the core validates it. @req HW-39 */
 #define PROOF_MAX 512
+#define POWER_CONFIG_MAX 512   /* power_config.h's POWER_CONFIG_JSON_MAX with room for the stamps a sender adds */
 static void on_proof(const char *leaf, char *msg, size_t n)
 {
     (void) leaf;
     char json[PROOF_MAX + 1];
     if (!msg || n > PROOF_MAX) {
         ESP_LOGW(TAG, "setup/proof over %d bytes, dropped", PROOF_MAX);
+        heap_caps_free(msg);   /* the subscriber owns what it is handed */
         return;
     }
     memcpy(json, msg, n);
     json[n] = '\0';
+    heap_caps_free(msg);
     if (!cap_control_proof(json)) {
         ESP_LOGW(TAG, "setup/proof refused");
     }
@@ -722,7 +734,7 @@ static esp_err_t tls_conf(void *conf)
 /* The session is up: subscriptions, then presence, announce first so
  * whoever wakes on `online` finds it retained; enqueued, never published,
  * from inside the client's own event. @req DEV-18 */
-static void on_connected(void)
+static void on_connected(bool session_kept)
 {
 #ifdef CONFIG_MBEDTLS_DYNAMIC_FREE_CA_CERT
     ca_drop();   /* esp-tls let go of it once the broker was verified */
@@ -731,12 +743,17 @@ static void on_connected(void)
     s_refused = NULL;
     s_state = CAP_MQTT_UP;
     s_had_net = true;
+    cap_control_link_event(CAP_CONTROL_LINK_UP);
     subscribe_all();
     esp_mqtt_client_subscribe(s_client, s_dn, 0);   /* last: the control channel is the one a link is judged by */
     s_probe_said[0] = '\0';                          /* a round open across a reconnect proves nothing */
-    publish_announce();
-    publish_device();
-    s_lumip_sent = false;
+    /* A wake that found its session and its retained presence from the last wake says none of it again. */
+    bool resumed = session_kept && cap_control_sleep_kind() == CAP_CONTROL_SLEEP_RESUMED;
+    if (!resumed) {
+        publish_announce();
+        publish_device();
+    }
+    s_lumip_sent = resumed;
     publish_fingerprint();
     claim_send();
     cap_mqtt_publish("status", "online", 6, 1, true);
@@ -780,7 +797,11 @@ static void on_event(void *arg, esp_event_base_t base, int32_t id, void *data)
 
     switch ((esp_mqtt_event_id_t) id) {
     case MQTT_EVENT_CONNECTED:
-        on_connected();
+        on_connected(e->session_present);
+        break;
+
+    case MQTT_EVENT_SUBSCRIBED:
+        cap_control_link_event(CAP_CONTROL_LINK_SUBSCRIBED);
         break;
 
     case MQTT_EVENT_DISCONNECTED:
@@ -796,6 +817,7 @@ static void on_event(void *arg, esp_event_base_t base, int32_t id, void *data)
         break;
 
     case MQTT_EVENT_DATA: {
+        cap_control_link_event(CAP_CONTROL_LINK_MESSAGE);
         /* The payload is one control line. Copied because it is not
          * terminated and the parser wants a C string, and bounded because a
          * broker is somebody else's memory: a message longer than the channel
@@ -1137,6 +1159,7 @@ static esp_err_t start_client(void)
              * task longer (net-scan DISCOVER of a filtered 64x8 scope, up to
              * 205 s) costs a reconnect. @req DEV-24 */
             .keepalive = 60,
+            .disable_clean_session = cap_control_sleep_kind() != CAP_CONTROL_SLEEP_NONE,   /* @req PWR-2 */
         },
         .task = {
             /* Measured the hard way once already, in sim_control.c: the
@@ -1514,6 +1537,28 @@ static esp_err_t load_config(void)
     return ESP_OK;
 }
 
+/* @req PWR-3: the retained power settings are the core's to admit and store; this link only carries them. */
+static void on_power_config(const char *leaf, char *message, size_t length)
+{
+    (void) leaf;
+    if (message) cap_control_power_config(message, length);
+    heap_caps_free(message);
+}
+
+#ifndef MQTT_LINK_GOODBYE_MS
+#define MQTT_LINK_GOODBYE_MS 1500
+#endif
+/* @req PWR-2. Before the core sleeps: the report and `sleeping`, retained, then a stop, whose DISCONNECT keeps the
+ * will unsaid. Runs on the core's task, never the MQTT task (a client cannot be stopped from its own). */
+static void goodbye(const char *json, size_t length)
+{
+    if (!s_connected) return;
+    if (!cap_mqtt_publish("power", json, length, 1, true) || !cap_mqtt_publish("status", "sleeping", 8, 1, true)) return;
+    for (int waited = 0; waited < MQTT_LINK_GOODBYE_MS && esp_mqtt_client_get_outbox_size(s_client) > 0; waited += 20) usleep(20000);
+    s_connected = false;
+    esp_mqtt_client_stop(s_client);
+}
+
 static esp_err_t init(void)
 {
     esp_err_t cfg = load_config();
@@ -1524,6 +1569,8 @@ static esp_err_t init(void)
     }
 
     cap_mqtt_subscribe("setup/proof", PROOF_MAX, on_proof);
+    cap_mqtt_subscribe("config/power", POWER_CONFIG_MAX, on_power_config);
+    cap_control_goodbye_set(goodbye);
     cap_control_watch_present(present_changed);
 
     /* Always defer to wait_for_link(), even when cap_tcp_up() would already
@@ -1585,6 +1632,8 @@ static void stop(void)
     ca_drop();
     drop_identity();
     cap_mqtt_unsubscribe(on_proof);
+    cap_mqtt_unsubscribe(on_power_config);
+    cap_control_goodbye_set(NULL);
     cap_control_watch_present(NULL);
     asm_drop(true);   /* after the destroy: the MQTT task may be mid-message */
     pc_drop();

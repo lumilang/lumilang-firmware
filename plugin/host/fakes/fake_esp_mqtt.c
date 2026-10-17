@@ -69,6 +69,9 @@ static char s_last_subscribe_topic[128];
 static char s_will_topic[128], s_will_msg[64];
 static int  s_will_qos, s_will_retain;
 static int  s_last_subscribe_qos;
+static struct { char topic[128]; int qos; } s_sub_qos[12];   /* the newest subscribe on each topic */
+static bool s_last_keeps_session;   /* config->session.disable_clean_session */
+static int  s_session_present;       /* the next CONNECTED event's flag */
 /* What the last client was asked to size its two buffers to. Recorded
  * because on a device these are two internal-RAM allocations made inside
  * esp_mqtt_client_init(), and this is the only tier that can check what
@@ -142,6 +145,9 @@ void fake_mqtt_reset(void)
     s_will_qos = s_will_retain = 0;
     s_last_subscribe_topic[0] = '\0';
     s_last_subscribe_qos = 0;
+    s_last_keeps_session = false;
+    s_session_present = 0;
+    memset(s_sub_qos, 0, sizeof s_sub_qos);
     s_last_buffer_size = s_last_out_buffer_size = 0;
     s_current = NULL;
     s_last_uri[0] = s_last_user[0] = s_last_client[0] = s_last_cn[0] = '\0';
@@ -190,6 +196,7 @@ esp_mqtt_client_handle_t esp_mqtt_client_init(const esp_mqtt_client_config_t *co
     record_authentication(&config->credentials.authentication);
     s_last_attach = config->broker.verification.crt_bundle_attach;
     s_last_ca_buf = config->broker.verification.certificate != NULL;
+    s_last_keeps_session = config->session.disable_clean_session;
     s_last_buffer_size = config->buffer.size;
     s_last_out_buffer_size = config->buffer.out_size;
     const char *wt = config->session.last_will.topic, *wm = config->session.last_will.msg;
@@ -245,6 +252,12 @@ esp_err_t esp_mqtt_client_stop(esp_mqtt_client_handle_t client)
     return ESP_OK;
 }
 
+int esp_mqtt_client_get_outbox_size(esp_mqtt_client_handle_t client)
+{
+    (void) client;
+    return 0;
+}
+
 esp_err_t esp_mqtt_client_destroy(esp_mqtt_client_handle_t client)
 {
     if (!client) {
@@ -274,6 +287,10 @@ int esp_mqtt_client_subscribe(esp_mqtt_client_handle_t client,
     snprintf(s_last_subscribe_topic, sizeof(s_last_subscribe_topic), "%s",
              topic ? topic : "");
     s_last_subscribe_qos = qos;
+    int slot = 0;
+    while (slot < 11 && s_sub_qos[slot].topic[0] && strcmp(s_sub_qos[slot].topic, topic ? topic : "")) slot++;
+    snprintf(s_sub_qos[slot].topic, sizeof s_sub_qos[slot].topic, "%s", topic ? topic : "");
+    s_sub_qos[slot].qos = qos;
     return s_subscribe_count;
 }
 
@@ -446,6 +463,7 @@ static void deliver(esp_mqtt_event_id_t id, char *topic, char *data, int data_le
         .current_data_offset = offset,
         .topic = topic,
         .topic_len = topic ? (int) strlen(topic) : 0,
+        .session_present = s_session_present,
         .error_handle = s_error,
         .retain = s_retained,
     };
@@ -457,6 +475,28 @@ void fake_mqtt_connect(void)
     s_frag_off = 0;   /* esp_mqtt_connect() resets it */
     deliver(MQTT_EVENT_CONNECTED, NULL, NULL, 0, 0, 0);
 }
+
+/* A CONNACK whose session-present flag is set: the broker kept this client's session. */
+void fake_mqtt_connect_resumed(void)
+{
+    s_session_present = 1;
+    fake_mqtt_connect();
+    s_session_present = 0;
+}
+
+void fake_mqtt_subscribed(void)
+{
+    deliver(MQTT_EVENT_SUBSCRIBED, NULL, NULL, 0, 0, 0);
+}
+
+int fake_mqtt_subscribe_qos(const char *topic)
+{
+    for (int slot = 0; slot < 12 && s_sub_qos[slot].topic[0]; slot++)
+        if (!strcmp(s_sub_qos[slot].topic, topic)) return s_sub_qos[slot].qos;
+    return -1;
+}
+bool fake_mqtt_keeps_session(void) { return s_last_keeps_session; }
+bool fake_mqtt_running(void) { return s_current && s_current->started; }
 
 void fake_mqtt_disconnect(void)
 {

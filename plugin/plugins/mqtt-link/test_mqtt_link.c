@@ -361,7 +361,7 @@ int main(void)
     /* Not connected yet: esp_mqtt_client_start() returning ESP_OK only means
      * the task is running, same as on a device. */
     fake_mqtt_connect();
-    hp_eq_int(fake_mqtt_subscribe_count(), 2, "connecting subscribes the control channel and the setup proof, once each");
+    hp_eq_int(fake_mqtt_subscribe_count(), 3, "connecting subscribes the control channel, the setup proof and the power settings, once each");
     hp_eq_str(fake_mqtt_last_subscribe_topic(), DN,
               "to this device's own down-topic, nothing wider");
     link_contains("up as " ID,

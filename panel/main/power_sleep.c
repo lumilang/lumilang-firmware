@@ -17,7 +17,10 @@
 #include "freertos/task.h"
 #include "sdkconfig.h"
 
+#include "ctrl_channel.h"
 #include "power_config.h"
+#include "power_link.h"
+#include "power_report.h"
 #include "power_state.h"
 #include "power_store.h"
 
@@ -25,7 +28,7 @@ static const char *TAG = "power";
 
 #define HELD_PINS_MAX 8
 #define WAKE_KEY_WINDOW_MS 3000   /* a press that began before boot shows up in this long, else it was let go */
-#define SETTLE_MS 15000           /* stand-in for "the retained screen arrived" until the wake path asks the broker (PWR-2) */
+#define SETTLE_MS 15000           /* an image with no transport has nothing to wait for: this long for a late one, then done */
 #define POLL_MS 1000              /* the OTA state is read from flash: once a second is plenty */
 #define QUIET_MS 2000             /* the glass is still and nothing was drawn for this long */
 #define CLOCK_KNOWN_EPOCH 1700000000
@@ -39,6 +42,21 @@ static int s_held_count;
 static bool s_key_pending;
 static bool s_unconfirmed_leased;
 static bool s_active;
+static bool s_resumed;                    /* this boot is a wake from deep sleep with a record that held */
+static power_wake_t s_wake;
+static bool s_gathering;                  /* a timer wake draws nothing until the retained screen is in */
+static volatile bool s_release;
+static bool s_settled;
+static bool s_drawn;                      /* a frame went out this wake: the next is a partial */
+static power_link_t s_link;               /* written by the transport's task, read by the LVGL task: one word at a time */
+static power_config_t s_staged;
+static volatile bool s_staged_pending;    /* the transport's task stages a retained config, the LVGL task adopts it */
+static uint32_t s_wifi_ms, s_broker_ms, s_render_ms;
+
+/* cap_control.h's cap_control_sleep_t, in its order: this component does not see that header, and an image without the
+ * capability has no such function at all. */
+enum { SLEEP_KIND_NONE, SLEEP_KIND_FIRST, SLEEP_KIND_RESUMED };
+bool cap_control_goodbye(const char *power_json, size_t length) __attribute__((weak));
 
 /* Chips that hold each pad on its own (the P4) have no global switch. */
 static void hold_all_pads(bool on)
@@ -91,6 +109,9 @@ void power_boot(const panel_config_t *config)
     power_store_load(&s_config);
     s_wake_keys = power_wake_keys(this_chip(), config->keys);
     s_active = s_config.mode == POWER_MODE_DEEP;
+    s_resumed = record_kept;
+    s_wake = wake;
+    s_gathering = s_active && wake == POWER_WAKE_TIMER;
     if (s_config.mode == POWER_MODE_LIGHT) ESP_LOGW(TAG, "light sleep is not built; the panel stays awake");
     s_key_pending = wake == POWER_WAKE_KEY;
     power_wake_begin(&s_state, s_config.mode, wake, 0, now_ms());
@@ -110,6 +131,63 @@ bool power_wake_key_consumed(void)
 void power_key_activity(void)
 {
     power_key_pressed(&s_state, now_ms());
+    if (s_gathering) {
+        s_gathering = false;
+        s_release = true;
+    }
+}
+
+bool power_join_hint(uint8_t access_point[6], uint8_t *channel)
+{
+    return s_resumed && power_wifi_hint(&s_record, access_point, channel);
+}
+
+void power_joined(const uint8_t access_point[6], uint8_t channel)
+{
+    s_wifi_ms = now_ms() - s_state.awake_since_ms;
+    if (s_active) power_wifi_remember(&s_record, access_point, channel);
+}
+
+void power_join_failed(void)
+{
+    power_wifi_forget(&s_record);
+}
+
+bool power_frame_wanted(const uint8_t *frame, size_t bytes, uint32_t *hash, bool *gathering)
+{
+    if (!s_active) return true;
+    *gathering = s_gathering;
+    if (s_gathering) return false;
+    *hash = power_frame_hash(frame, bytes);
+    return power_refresh_choose(&s_record, *hash, false) != POWER_REFRESH_NONE;
+}
+
+/* The esp_timer task: the record is read by the LVGL task, which only sleeps once the glass has been quiet for a while. */
+void power_frame_drawn(uint32_t hash)
+{
+    if (!s_active) return;
+    power_record_drawn(&s_record, s_drawn ? POWER_REFRESH_PARTIAL : POWER_REFRESH_FULL, hash);   /* the controller's first frame is full */
+    s_drawn = true;
+}
+
+int core_sleep_kind(void)
+{
+    return !s_active ? SLEEP_KIND_NONE : s_resumed ? SLEEP_KIND_RESUMED : SLEEP_KIND_FIRST;
+}
+
+void core_link_event(int event)   /* UP, SUBSCRIBED, MESSAGE: power_link_event_t's order, cap_control_link_event_t's too */
+{
+    power_link_note(&s_link, (power_link_event_t) event, now_ms());
+}
+
+bool core_power_config(const char *json, size_t length)
+{
+    if (!power_store_accept(json, length)) return false;
+    if (!s_staged_pending) {
+        power_store_load(&s_staged);
+        s_staged_pending = true;
+    }
+    return true;
 }
 
 static uint32_t minute_of_day(void)
@@ -150,6 +228,18 @@ static void latch_rails(void)
     hold_all_pads(true);
 }
 
+/* The retained report and `sleeping`, said over the transport before the radio goes; nothing when the image has none. */
+static void say_goodbye(uint32_t seconds)
+{
+    power_report_t report = {
+        .mode = s_config.mode, .wake = s_wake, .interval_seconds = seconds, .sequence = s_record.sequence,
+        .config_revision = s_config.revision, .revision_seen = s_record.revision, .failures = s_record.failures,
+        .timings = { s_wifi_ms, s_broker_ms, s_render_ms, now_ms() - s_state.awake_since_ms }, .charging = -1,
+    };
+    char json[POWER_REPORT_JSON_MAX];
+    if (cap_control_goodbye && power_report_json(&report, json, sizeof json)) cap_control_goodbye(json, strlen(json));
+}
+
 static void enter_sleep(bool work_unfinished)
 {
     uint32_t seconds = power_config_interval(&s_config, minute_of_day(), false);
@@ -158,31 +248,75 @@ static void enter_sleep(bool work_unfinished)
     power_record_wake_end(&s_record, seconds, work_unfinished);
     ESP_LOGI(TAG, "deep sleep for %u s%s, wake keys 0x%x", (unsigned) seconds, work_unfinished ? " (the wake did not finish)" : "",
              (unsigned) s_wake_keys);
+    say_goodbye(seconds);
     panel_display_power_down();
     arm_wake_sources(seconds);
     latch_rails();
     esp_deep_sleep_start();
 }
 
+/* The transport's word when the image has one; else a late one is given SETTLE_MS before the wake counts as having nothing to fetch. */
+static bool retained_in(uint32_t now)
+{
+    if (ctrl_link_state()) return power_link_settled(&s_link, now);
+    return now - s_state.awake_since_ms >= SETTLE_MS;
+}
+
+static void adopt_staged_config(void)
+{
+    if (!s_staged_pending) return;
+    s_config = s_staged;
+    s_staged_pending = false;
+    s_state.mode = s_config.mode;
+    s_active = s_config.mode == POWER_MODE_DEEP;
+}
+
+/* An image not yet confirmed holds the panel awake until it is, or rolls back on purpose. */
+static void follow_image_lease(uint32_t now)
+{
+    bool unconfirmed = panel_ota_unconfirmed();
+    if (unconfirmed && !s_unconfirmed_leased) power_lease_take(&s_state, POWER_LEASE_UNCONFIRMED_IMAGE, now);
+    if (!unconfirmed) power_lease_release(&s_state, POWER_LEASE_UNCONFIRMED_IMAGE);
+    s_unconfirmed_leased = unconfirmed;
+}
+
+/* The retained screen is in: a timer wake may draw now, once. */
+static void follow_link(bool retained, uint32_t now)
+{
+    if (retained && !s_settled) {
+        s_settled = true;
+        s_broker_ms = now - s_state.awake_since_ms;
+        s_release |= s_gathering;
+        s_gathering = false;
+    }
+    if (s_release) {
+        s_release = false;
+        panel_display_release();
+    }
+}
+
 void power_service(bool network_ready)
 {
     static uint32_t last_ms;
     uint32_t now = now_ms();
-    if (!s_active || now - last_ms < POLL_MS) return;
+    if (now - last_ms < POLL_MS) return;
     last_ms = now;
+    adopt_staged_config();
+    if (!s_active) return;
     if (!panel_display_is_epd()) {
         ESP_LOGW(TAG, "deep sleep needs a panel that holds its image without power; staying awake");
         s_active = false;
         return;
     }
-    bool unconfirmed = panel_ota_unconfirmed();
-    if (unconfirmed && !s_unconfirmed_leased) power_lease_take(&s_state, POWER_LEASE_UNCONFIRMED_IMAGE, now);
-    if (!unconfirmed) power_lease_release(&s_state, POWER_LEASE_UNCONFIRMED_IMAGE);
-    s_unconfirmed_leased = unconfirmed;
-    if (!s_state.work_done && network_ready && panel_display_quiet_ms() >= QUIET_MS && now - s_state.awake_since_ms >= SETTLE_MS)
+    follow_image_lease(now);
+    bool retained = network_ready && retained_in(now);
+    follow_link(retained, now);
+    bool quiet = panel_display_quiet_ms() >= QUIET_MS;
+    if (!s_state.work_done && retained && quiet) {
+        s_render_ms = now - s_state.awake_since_ms - s_broker_ms;
         power_work_done(&s_state);
+    }
     power_decision_t decision = power_decide(&s_state, now);
-    if (decision == POWER_STAY || panel_display_quiet_ms() < QUIET_MS) return;
-    enter_sleep(decision == POWER_SLEEP_FORCED);
+    if (decision != POWER_STAY && quiet) enter_sleep(decision == POWER_SLEEP_FORCED);
 }
 #endif

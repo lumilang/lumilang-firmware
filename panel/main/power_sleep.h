@@ -6,6 +6,7 @@
  * @req PWR-1 @req PWR-2
  */
 #include <stdbool.h>
+#include <stddef.h>
 #include <stdint.h>
 
 #include "panel.h"
@@ -21,10 +22,29 @@ bool power_wake_key_consumed(void);
 void power_key_activity(void);
 /* A pin the panel drives to power a rail: its hold from the last sleep is released, and it is latched at the next. */
 void power_hold_note(int gpio);
+/* The channel and access point the last wake joined, from the record; false on a first wake or once a join with it failed. */
+bool power_join_hint(uint8_t access_point[6], uint8_t *channel);
+/* Joined: keep them for the next wake. A join with the hint failed: the next one scans. */
+void power_joined(const uint8_t access_point[6], uint8_t channel);
+void power_join_failed(void);
+/* The packed frame LVGL is about to send: false when the glass already shows it or the wake is still gathering its screen
+ * (`gathering`: the caller leaves LVGL's flush unanswered until panel_display_release()). */
+bool power_frame_wanted(const uint8_t *frame, size_t bytes, uint32_t *hash, bool *gathering);
+/* The frame with this hash finished refreshing. */
+void power_frame_drawn(uint32_t hash);
+/* What cap_control's weak hooks ask the core (cap_control.c), answered here. */
+int core_sleep_kind(void);
+void core_link_event(int event);
+bool core_power_config(const char *json, size_t length);
 #else
 static inline void power_boot(const panel_config_t *config) { (void) config; }
 static inline void power_service(bool network_ready) { (void) network_ready; }
 static inline bool power_wake_key_consumed(void) { return false; }
 static inline void power_key_activity(void) {}
 static inline void power_hold_note(int gpio) { (void) gpio; }
+static inline bool power_join_hint(uint8_t access_point[6], uint8_t *channel) { (void) access_point; (void) channel; return false; }
+static inline void power_joined(const uint8_t access_point[6], uint8_t channel) { (void) access_point; (void) channel; }
+static inline void power_join_failed(void) {}
+static inline bool power_frame_wanted(const uint8_t *frame, size_t bytes, uint32_t *hash, bool *gathering) { (void) frame; (void) bytes; (void) hash; (void) gathering; return true; }
+static inline void power_frame_drawn(uint32_t hash) { (void) hash; }
 #endif

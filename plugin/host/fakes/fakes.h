@@ -387,6 +387,11 @@ int  fake_mqtt_stray_bytes(void);             /* bytes esp-mqtt v1.1.0 would wri
 void fake_mqtt_connect(void);                          /* MQTT_EVENT_CONNECTED */
 void fake_mqtt_refuse(int code);                      /* CONNACK refused: ERROR, DISCONNECTED */
 void fake_mqtt_disconnect(void);                       /* MQTT_EVENT_DISCONNECTED */
+void fake_mqtt_connect_resumed(void);                  /* CONNECTED with the session-present flag */
+void fake_mqtt_subscribed(void);                       /* MQTT_EVENT_SUBSCRIBED */
+int  fake_mqtt_subscribe_qos(const char *topic);       /* the QoS of the newest subscribe on it, or -1 */
+bool fake_mqtt_keeps_session(void);                    /* the last client asked for a session kept across connects */
+bool fake_mqtt_running(void);                          /* the live client is started (a stop() ends it) */
 void fake_mqtt_deliver(const char *topic, const char *payload); /* MQTT_EVENT_DATA */
 void fake_mqtt_deliver_retained(const char *topic, const char *payload); /* the same, retain flag set */
 /* One piece of a message the client's input buffer could not hold whole */
