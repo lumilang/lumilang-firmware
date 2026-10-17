@@ -281,54 +281,58 @@ static void ssid_word(char *out, size_t n, const char *ssid)
 
 typedef enum { F_STR, F_INT, F_BOOL, F_LIST, F_BUS, F_SHAPE, F_RGB, F_EPD, F_ROT, F_PATH, F_BYTE, F_POWER, F_HOLDS, F_FIT, F_ASPECT, F_PIXEL_BY } field_kind_t;
 
+typedef enum { SETUP_FREE, SETUP_CONFIRM } field_class_t;
+
 typedef struct {
     const char *key;
-    uint8_t kind, n;                     /* n: a string's size, a list's length */
+    uint8_t kind : 7, confirm : 1;       /* confirm: HW-143, a wrong value can leave the panel without function */
+    uint8_t count;                       /* a string's size, a list's length */
     uint16_t off;                        /* into panel_config_t */
 } setup_field_t;
 
-#define FLD(key, kind, m, n) {key, kind, n, (uint16_t) offsetof(panel_config_t, m)}
-#define STR(key, m) FLD(key, F_STR, m, sizeof(((panel_config_t *) 0)->m))
+#define SETUP_FIELD(class, key, kind, m, count) {key, kind, class, count, (uint16_t) offsetof(panel_config_t, m)}
+#define SETUP_TEXT(class, key, m) SETUP_FIELD(class, key, F_STR, m, sizeof(((panel_config_t *) 0)->m))
 
-/* @req WEB-16. Every key `setup` writes to NVS; a new field is one entry here. */
+/* @req WEB-16 @req HW-143
+ * Every key `setup` writes to NVS; a new field is one entry here and names its class. */
 static const setup_field_t FIELDS[] = {
-    STR("id", id), STR("ctrl", controller), FLD("bus", F_BUS, bus, 1),
-    FLD("w", F_INT, width, 1), FLD("h", F_INT, height, 1), FLD("dw", F_INT, data_width, 1),
-    FLD("sig", F_LIST, sig, 8),          /* @req WEB-24: SPI's eighth is the e-paper BUSY */
-    FLD("data", F_LIST, data, 16),
-    FLD("bl_low", F_BOOL, backlight_active_low, 1), FLD("swap_xy", F_BOOL, swap_xy, 1),
-    FLD("mirror_x", F_BOOL, mirror_x, 1), FLD("mirror_y", F_BOOL, mirror_y, 1),
-    FLD("bgr", F_BOOL, bgr, 1), FLD("swap_bytes", F_BOOL, swap_bytes, 1),
-    FLD("invert", F_BOOL, invert, 1),
+    SETUP_TEXT(SETUP_CONFIRM, "id", id), SETUP_TEXT(SETUP_CONFIRM, "ctrl", controller), SETUP_FIELD(SETUP_CONFIRM, "bus", F_BUS, bus, 1),
+    SETUP_FIELD(SETUP_CONFIRM, "w", F_INT, width, 1), SETUP_FIELD(SETUP_CONFIRM, "h", F_INT, height, 1), SETUP_FIELD(SETUP_CONFIRM, "dw", F_INT, data_width, 1),
+    SETUP_FIELD(SETUP_CONFIRM, "sig", F_LIST, sig, 8),          /* @req WEB-24: SPI's eighth is the e-paper BUSY */
+    SETUP_FIELD(SETUP_CONFIRM, "data", F_LIST, data, 16),
+    SETUP_FIELD(SETUP_CONFIRM, "bl_low", F_BOOL, backlight_active_low, 1), SETUP_FIELD(SETUP_CONFIRM, "swap_xy", F_BOOL, swap_xy, 1),
+    SETUP_FIELD(SETUP_CONFIRM, "mirror_x", F_BOOL, mirror_x, 1), SETUP_FIELD(SETUP_CONFIRM, "mirror_y", F_BOOL, mirror_y, 1),
+    SETUP_FIELD(SETUP_FREE, "bgr", F_BOOL, bgr, 1), SETUP_FIELD(SETUP_CONFIRM, "swap_bytes", F_BOOL, swap_bytes, 1),
+    SETUP_FIELD(SETUP_FREE, "invert", F_BOOL, invert, 1),
     /* @req HW-70: degrees shown and mounted, who turns (auto, controller, cpu, ppa), a raw MADCTL byte at boot (-1 none) */
-    FLD("rot", F_ROT, rotation, 1), FLD("rotm", F_ROT, rotation_mount, 1),
-    FLD("rotby", F_PATH, rotate_by, sizeof(((panel_config_t *) 0)->rotate_by)), FLD("madctl", F_BYTE, madctl, 1),
-    FLD("tsda", F_INT, touch_sda, 1), FLD("tscl", F_INT, touch_scl, 1), FLD("trst", F_INT, touch_rst, 1),   /* @req HW-32 */
-    STR("tctrl", touch_controller),
-    FLD("tirq", F_INT, touch_int, 1), FLD("tadr", F_INT, touch_addr, 1),   /* @req HW-64: GT911 INT, address */
-    FLD("tcs", F_INT, touch_cs, 1), FLD("tmiso", F_INT, touch_miso, 1),   /* @req HW-40: SPI touch */
-    FLD("tcal", F_FIT, touch_calibration, 5),   /* @req HW-40: an XPT2046's fit x0,x1,y0,y1,swap (xpt2046_fit.h) */
-    FLD("wmm", F_INT, width_mm, 1), FLD("hmm", F_INT, height_mm, 1),   /* @req HW-11 */
-    FLD("dmm", F_INT, diagonal_mm, 1), FLD("pxa", F_ASPECT, pixel_aspect, 1),   /* @req HW-95 @lumilang-cap setup_pxa */
-    FLD("pxby", F_PIXEL_BY, pixel_by, sizeof(((panel_config_t *) 0)->pixel_by)),   /* @req HW-95 @lumilang-cap setup_pxby */
-    FLD("shape", F_SHAPE, shape, sizeof(((panel_config_t *) 0)->shape)),
-    FLD("epd", F_EPD, epd, sizeof(((panel_config_t *) 0)->epd)),   /* @req HW-46: proven | tricolour */
-    STR("epdopt", epd_opt),              /* the tri-colour mode the board file declares: bwr | bwy */
-    FLD("rgb", F_RGB, rgb, 8),           /* pclk_hz,hpw,hbp,hfp,vpw,vbp,vfp,flags */
-    FLD("rgbrst", F_BOOL, rgb.restart_vsync, 1), FLD("bb", F_INT, rgb.bb_lines, 1),   /* @req HW-31: RGB DMA guards */
-    FLD("gap", F_LIST, gap_x, 2),        /* @req HW-4: gap_x, gap_y are adjacent; absent is 0 */
-    FLD("ispi", F_LIST, init_spi, 3),    /* @req HW-31: cs,sck,sda of the 3-wire init bus */
-    FLD("keys", F_LIST, keys, 6),        /* @req HW-33 @req HW-42: key GPIOs in role-set order */
-    FLD("dsi", F_LIST, dsi_lanes, 4),    /* @req HW-69: lanes, Mbps a lane, PHY LDO channel, its mV */
-    STR("exp", expander), FLD("expa", F_INT, expander_address, 1),   /* @req HW-67: chip, 7-bit address */
-    FLD("expbus", F_LIST, expander_bus, 2),   /* sda, scl */
-    FLD("expio", F_LIST, expander_pins, 7),   /* backlight, lcd reset, lcd power, touch reset, init cs, sck, sda */
-    FLD("explow", F_INT, expander_low, 1),    /* bit per role: active low; absent, both resets */
-    FLD("expup", F_INT, expander_pull_up, 1),  /* bit per role: released to the chip's pull-up, never driven high */
-    FLD("exhold", F_HOLDS, expander_holds, sizeof(((panel_config_t *) 0)->expander_holds)),   /* 0xAA:P:L,... */
-    FLD("pwr", F_POWER, power_enable, sizeof(((panel_config_t *) 0)->power_enable)),   /* @req HW-83 */
-    FLD("sdio", F_LIST, coprocessor_pins, 7),        /* @req HW-88: the coprocessor's clk,cmd,d0,d1,d2,d3,reset */
-    FLD("batt", F_LIST, battery, 4),                 /* @req HW-132: ADC pin, divider in hundredths, enable pin, chemistry */
+    SETUP_FIELD(SETUP_CONFIRM, "rot", F_ROT, rotation, 1), SETUP_FIELD(SETUP_CONFIRM, "rotm", F_ROT, rotation_mount, 1),
+    SETUP_FIELD(SETUP_CONFIRM, "rotby", F_PATH, rotate_by, sizeof(((panel_config_t *) 0)->rotate_by)), SETUP_FIELD(SETUP_CONFIRM, "madctl", F_BYTE, madctl, 1),
+    SETUP_FIELD(SETUP_CONFIRM, "tsda", F_INT, touch_sda, 1), SETUP_FIELD(SETUP_CONFIRM, "tscl", F_INT, touch_scl, 1), SETUP_FIELD(SETUP_CONFIRM, "trst", F_INT, touch_rst, 1),   /* @req HW-32 */
+    SETUP_TEXT(SETUP_CONFIRM, "tctrl", touch_controller),
+    SETUP_FIELD(SETUP_CONFIRM, "tirq", F_INT, touch_int, 1), SETUP_FIELD(SETUP_CONFIRM, "tadr", F_INT, touch_addr, 1),   /* @req HW-64: GT911 INT, address */
+    SETUP_FIELD(SETUP_CONFIRM, "tcs", F_INT, touch_cs, 1), SETUP_FIELD(SETUP_CONFIRM, "tmiso", F_INT, touch_miso, 1),   /* @req HW-40: SPI touch */
+    SETUP_FIELD(SETUP_CONFIRM, "tcal", F_FIT, touch_calibration, 5),   /* @req HW-40: an XPT2046's fit x0,x1,y0,y1,swap (xpt2046_fit.h) */
+    SETUP_FIELD(SETUP_FREE, "wmm", F_INT, width_mm, 1), SETUP_FIELD(SETUP_FREE, "hmm", F_INT, height_mm, 1),   /* @req HW-11 */
+    SETUP_FIELD(SETUP_FREE, "dmm", F_INT, diagonal_mm, 1), SETUP_FIELD(SETUP_FREE, "pxa", F_ASPECT, pixel_aspect, 1),   /* @req HW-95 @lumilang-cap setup_pxa */
+    SETUP_FIELD(SETUP_CONFIRM, "pxby", F_PIXEL_BY, pixel_by, sizeof(((panel_config_t *) 0)->pixel_by)),   /* @req HW-95 @lumilang-cap setup_pxby */
+    SETUP_FIELD(SETUP_FREE, "shape", F_SHAPE, shape, sizeof(((panel_config_t *) 0)->shape)),
+    SETUP_FIELD(SETUP_CONFIRM, "epd", F_EPD, epd, sizeof(((panel_config_t *) 0)->epd)),   /* @req HW-46: proven | tricolour */
+    SETUP_TEXT(SETUP_FREE, "epdopt", epd_opt),              /* the tri-colour mode the board file declares: bwr | bwy */
+    SETUP_FIELD(SETUP_CONFIRM, "rgb", F_RGB, rgb, 8),           /* pclk_hz,hpw,hbp,hfp,vpw,vbp,vfp,flags */
+    SETUP_FIELD(SETUP_CONFIRM, "rgbrst", F_BOOL, rgb.restart_vsync, 1), SETUP_FIELD(SETUP_CONFIRM, "bb", F_INT, rgb.bb_lines, 1),   /* @req HW-31: RGB DMA guards */
+    SETUP_FIELD(SETUP_CONFIRM, "gap", F_LIST, gap_x, 2),        /* @req HW-4: gap_x, gap_y are adjacent; absent is 0 */
+    SETUP_FIELD(SETUP_CONFIRM, "ispi", F_LIST, init_spi, 3),    /* @req HW-31: cs,sck,sda of the 3-wire init bus */
+    SETUP_FIELD(SETUP_CONFIRM, "keys", F_LIST, keys, 6),        /* @req HW-33 @req HW-42: key GPIOs in role-set order */
+    SETUP_FIELD(SETUP_CONFIRM, "dsi", F_LIST, dsi_lanes, 4),    /* @req HW-69: lanes, Mbps a lane, PHY LDO channel, its mV */
+    SETUP_TEXT(SETUP_CONFIRM, "exp", expander), SETUP_FIELD(SETUP_CONFIRM, "expa", F_INT, expander_address, 1),   /* @req HW-67: chip, 7-bit address */
+    SETUP_FIELD(SETUP_CONFIRM, "expbus", F_LIST, expander_bus, 2),   /* sda, scl */
+    SETUP_FIELD(SETUP_CONFIRM, "expio", F_LIST, expander_pins, 7),   /* backlight, lcd reset, lcd power, touch reset, init cs, sck, sda */
+    SETUP_FIELD(SETUP_CONFIRM, "explow", F_INT, expander_low, 1),    /* bit per role: active low; absent, both resets */
+    SETUP_FIELD(SETUP_CONFIRM, "expup", F_INT, expander_pull_up, 1),  /* bit per role: released to the chip's pull-up, never driven high */
+    SETUP_FIELD(SETUP_CONFIRM, "exhold", F_HOLDS, expander_holds, sizeof(((panel_config_t *) 0)->expander_holds)),   /* 0xAA:P:L,... */
+    SETUP_FIELD(SETUP_CONFIRM, "pwr", F_POWER, power_enable, sizeof(((panel_config_t *) 0)->power_enable)),   /* @req HW-83 */
+    SETUP_FIELD(SETUP_CONFIRM, "sdio", F_LIST, coprocessor_pins, 7),        /* @req HW-88: the coprocessor's clk,cmd,d0,d1,d2,d3,reset */
+    SETUP_FIELD(SETUP_FREE, "batt", F_LIST, battery, 4),                 /* @req HW-132: ADC pin, divider in hundredths, enable pin, chemistry */
 };
 _Static_assert(offsetof(panel_config_t, gap_y) == offsetof(panel_config_t, gap_x) + sizeof(int), "gap= writes gap_x, gap_y as a pair");
 _Static_assert(offsetof(panel_config_t, dsi_ldo_mv) == offsetof(panel_config_t, dsi_lanes) + 3 * sizeof(int),
@@ -353,10 +357,11 @@ static void setup_defaults(panel_config_t *c)
     c->bus = PANEL_BUS_I80;
     c->touch_sda = c->touch_scl = c->touch_rst = c->touch_int = c->touch_cs = c->touch_miso = -1;
     c->expander_low = BOARD_IO_EXPANDER_LOW_DEFAULT;   /* @req HW-67: resets active low unless explow= says */
-    for (size_t i = 0; i < NFIELDS; i++) {
-        if (FIELDS[i].kind == F_LIST || FIELDS[i].kind == F_FIT) {
-            for (int j = 0; j < FIELDS[i].n; j++) {
-                ((int *) ((char *) c + FIELDS[i].off))[j] = -1;
+    for (size_t field_index = 0; field_index < NFIELDS; field_index++) {
+        const setup_field_t *field = &FIELDS[field_index];
+        if (field->kind == F_LIST || field->kind == F_FIT) {
+            for (int item = 0; item < field->count; item++) {
+                ((int *) ((char *) c + field->off))[item] = -1;
             }
         }
     }
@@ -395,7 +400,7 @@ static bool one_of(bool first, const char *v, const char *a, const char *b, cons
 /* Keeps `value` as the text of its field when it passed its check and fits. */
 static int text_kept(const setup_field_t *field, bool valid, const char *value, void *at)
 {
-    return valid && strlcpy(at, value, field->n) < field->n;
+    return valid && strlcpy(at, value, field->count) < field->count;
 }
 
 /* @req HW-70. rot, rotm, rotby and madctl: only the values panel_rotation.c takes. */
@@ -461,7 +466,7 @@ static int field_set(panel_config_t *c, const setup_field_t *f, char *v)
         }
         /* fall through */
     case F_STR:
-        return json_plain(v) && strlcpy(at, v, f->n) < f->n;
+        return json_plain(v) && strlcpy(at, v, f->count) < f->count;
     case F_INT:
         return int_of(v, at);
 
@@ -469,7 +474,7 @@ static int field_set(panel_config_t *c, const setup_field_t *f, char *v)
         *(bool *) at = v[0] == '1';
         return (v[0] == '0' || v[0] == '1') && !v[1];
     case F_LIST: {
-        int got = list_of(v, at, f->n);
+        int got = list_of(v, at, f->count);
         return got > 0 ? got : 0;
     }
     case F_BUS:
@@ -483,10 +488,10 @@ static int field_set(panel_config_t *c, const setup_field_t *f, char *v)
 static size_t field_span(const setup_field_t *field)
 {
     switch (field->kind) {
-    case F_STR: case F_SHAPE: case F_EPD: case F_PATH: case F_PIXEL_BY: case F_POWER: case F_HOLDS: return field->n;
+    case F_STR: case F_SHAPE: case F_EPD: case F_PATH: case F_PIXEL_BY: case F_POWER: case F_HOLDS: return field->count;
     case F_BOOL: return sizeof(bool);
     case F_RGB: return sizeof(int) * 7 + sizeof(bool) * 4;   /* the timing; the guards are fields of their own */
-    case F_LIST: case F_FIT: return sizeof(int) * field->n;
+    case F_LIST: case F_FIT: return sizeof(int) * field->count;
     default: return sizeof(int);
     }
 }
@@ -502,7 +507,7 @@ static bool field_unsaid(const panel_config_t *config, const panel_config_t *bla
 static int list_word(char *out, size_t size, const setup_field_t *field, const int *number)
 {
     int used = snprintf(out, size, " %s=", field->key);
-    for (int item = 0; item < field->n && used > 0 && (size_t) used < size; item++) {
+    for (int item = 0; item < field->count && used > 0 && (size_t) used < size; item++) {
         used += snprintf(out + used, size - (size_t) used, item ? ",%d" : "%d", number[item]);
     }
     return used;
