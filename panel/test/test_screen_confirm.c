@@ -428,6 +428,78 @@ static void test_restore_across_fields(void)
     CHECK(screen_confirm_restore(id, sizeof(id)) == ESP_OK && pending(), "across a CONFIRM change it asks, as before");
 }
 
+/* A kept board, a change from `source` on trial and its first boot; the ask the glass would draw with `input`. */
+static confirm_ask_t asked_for(const char *source, confirm_input_t input)
+{
+    confirm_ask_t ask;
+    reset();
+    panel_config_t next = board("next-board");
+    panel_settings_propose(&next, source, false);
+    screen_confirm_boot();
+    confirm_ask_begin(&ask, input, 0, "42", 0);
+    return ask;
+}
+
+/* @req HW-144
+ * After the first setup a key press keeps a change, and is reported as a button. */
+static void test_button_keeps_later(void)
+{
+    static const char *const SOURCES[] = {"mqtt", "settings", "control", "serial", "restore"};
+    printf("a key press keeps a later change\n");
+    for (size_t source = 0; source < sizeof(SOURCES) / sizeof(SOURCES[0]); source++) {
+        confirm_ask_t ask = asked_for(SOURCES[source], CONFIRM_TOUCH);
+        confirm_ask_key(&ask);
+        CHECK(ask.later && ask.state == CONFIRM_KEPT && ask.input == CONFIRM_BUTTON, SOURCES[source]);
+    }
+    confirm_ask_t ask = asked_for("mqtt", CONFIRM_TOUCH);
+    confirm_ask_key(&ask);
+    screen_confirm_verdict(&ask);
+    CHECK(!pending() && !strcmp(s_current.id, "next-board") && s_restarts == 0, "kept: trial over, no restart");
+    CHECK(strstr(last_report(), "\"ok\":true") && strstr(last_report(), "\"input\":\"button\"") && strstr(last_report(), "\"source\":\"mqtt\""),
+          "reported kept, as a button, from mqtt");
+    CHECK(screen_confirm_boot() == CONFIRM_BOOT_NOTHING, "and the next boot asks nothing");
+    ask = asked_for("settings", CONFIRM_KEYS);
+    confirm_ask_key(&ask);
+    CHECK(ask.state == CONFIRM_KEPT && ask.input == CONFIRM_BUTTON, "on a panel with keys only the key is a button too");
+    ask = asked_for("mqtt", CONFIRM_DIGITS);
+    CHECK(confirm_ask_digits(&ask, "42") && ask.input == CONFIRM_DIGITS, "the code typed on the page is still the code");
+}
+
+static void test_button_refused_first_setup(void)
+{
+    printf("the first setup is not kept by a bare key\n");
+    confirm_ask_t ask = asked_for("page", CONFIRM_TOUCH);
+    confirm_ask_key(&ask);
+    CHECK(!ask.later && ask.state == CONFIRM_ASKING, "the page's install, even over a kept configuration");
+    ask = asked_for("probe", CONFIRM_TOUCH);
+    confirm_ask_key(&ask);
+    CHECK(!ask.later && ask.state == CONFIRM_ASKING, "the probe's handover too");
+    reset();
+    s_current = board("handed-over");
+    screen_confirm_boot();
+    confirm_ask_begin(&ask, CONFIRM_TOUCH, 0, "42", 0);
+    confirm_ask_key(&ask);
+    CHECK(!ask.later && ask.state == CONFIRM_ASKING, "a probe or USB install");
+    reset();
+    panel_nvs_erase("setuprvt", "kept");
+    panel_config_t first = board("first-line");
+    panel_settings_propose(&first, "serial", false);
+    screen_confirm_boot();
+    confirm_ask_begin(&ask, CONFIRM_TOUCH, 0, "42", 0);
+    confirm_ask_key(&ask);
+    CHECK(!ask.later && ask.state == CONFIRM_ASKING, "a first line on a panel that never kept one");
+    ask = asked_for("mqtt", CONFIRM_TOUCH);
+    confirm_ask_fitting(&ask);
+    confirm_ask_key(&ask);
+    CHECK(ask.state == CONFIRM_ASKING, "and a fit still needs its four taps");
+    reset();
+    s_current = board("keys-board");
+    screen_confirm_boot();
+    confirm_ask_begin(&ask, CONFIRM_KEYS, 0, "", 0);
+    confirm_ask_key(&ask);
+    CHECK(ask.state == CONFIRM_KEPT && ask.input == CONFIRM_KEYS, "a keys-only install keeps with a key, reported as keys as before");
+}
+
 static void test_queue(void)
 {
     printf("the report queue\n");
@@ -1048,6 +1120,8 @@ int main(void)
     test_free_fields();
     test_asking_fields();
     test_restore_across_fields();
+    test_button_keeps_later();
+    test_button_refused_first_setup();
     test_queue();
     test_opted_out_before();
     test_report_contents();

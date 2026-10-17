@@ -30,7 +30,7 @@ const char *confirm_corner_name(confirm_corner_t corner)
 const char *confirm_input_name(confirm_input_t input)
 {
     return input == CONFIRM_TOUCH ? "touch" : input == CONFIRM_KEYS ? "keys" : input == CONFIRM_DIGITS ? "digits"
-         : input == CONFIRM_BENCH ? "bench" : input == CONFIRM_SKIPPED ? "skipped" : "none";
+         : input == CONFIRM_BENCH ? "bench" : input == CONFIRM_SKIPPED ? "skipped" : input == CONFIRM_BUTTON ? "button" : "none";
 }
 
 const char *confirm_reason_name(confirm_reason_t reason)
@@ -61,6 +61,15 @@ static void trial_start(const char *source, bool live)
     panel_nvs_byte_set(TRIAL, "boots", live ? 1 : 0);
     panel_nvs_text_set(TRIAL, "src", source);
     panel_nvs_erase(TRIAL, "in");
+}
+
+/* @req HW-144. A trial after the first setup: the panel kept a configuration before and the change did not come with an install. */
+static bool trial_is_later(void)
+{
+    char source[16] = "", kept[9];
+    panel_nvs_text_get(TRIAL, "src", source, sizeof(source));
+    return source[0] && panel_nvs_text_get(TRIAL, "kept", kept, sizeof(kept)) && strcmp(source, "install") &&
+           strcmp(source, "page") && strcmp(source, "probe");
 }
 
 static void trial_end(void)
@@ -317,6 +326,7 @@ void confirm_ask_begin(confirm_ask_t *ask, confirm_input_t input, int64_t now_ms
 {
     memset(ask, 0, sizeof(*ask));
     ask->input = input;
+    ask->later = trial_is_later();
     ask->state = CONFIRM_ASKING;
     ask->deadline_ms = now_ms + CONFIRM_SECONDS * 1000;
     ask->started_ms = now_ms;
@@ -474,8 +484,10 @@ void confirm_ask_skip(confirm_ask_t *ask)
 
 void confirm_ask_key(confirm_ask_t *ask)
 {
-    if (ask->state == CONFIRM_ASKING && ask->input == CONFIRM_KEYS) {
+    bool button = ask->later && !ask->fitting;   /* a fit needs the four taps */
+    if (ask->state == CONFIRM_ASKING && (ask->input == CONFIRM_KEYS || button)) {
         ask->state = CONFIRM_KEPT;
+        ask->input = button ? CONFIRM_BUTTON : ask->input;
     }
 }
 

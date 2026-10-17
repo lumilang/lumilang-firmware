@@ -151,6 +151,17 @@ static confirm_fonts_t pick_fonts(const char *ask, int band, int width, bool cod
     return CHOICES[last];
 }
 
+static bool has_keys(void)
+{
+    for (lv_indev_t *indev = lv_indev_get_next(NULL); indev; indev = lv_indev_get_next(indev)) {
+        lv_indev_type_t type = lv_indev_get_type(indev);
+        if (type == LV_INDEV_TYPE_KEYPAD || type == LV_INDEV_TYPE_ENCODER) {
+            return true;
+        }
+    }
+    return false;
+}
+
 static void build_text(confirm_pattern_t *pattern, lv_obj_t *root, const confirm_geometry_t *geometry,
                        const confirm_ask_t *ask)
 {
@@ -160,8 +171,9 @@ static void build_text(confirm_pattern_t *pattern, lv_obj_t *root, const confirm
     if (coded) {
         band -= STRIP_HEIGHT + 6;
     }
+    bool button = ask->later && has_keys() && !ask->fitting;   /* @req HW-144 */
     const char *line = ask->fitting ? "Press each square firmly as it appears." :
-        ask->input == CONFIRM_TOUCH ? "Touch each square as it appears." :
+        ask->input == CONFIRM_TOUCH ? (button ? "Touch each square as it appears, or press any key." : "Touch each square as it appears.") :
         ask->input == CONFIRM_KEYS ? "Do you see this code? Type it on the setup page, or press any key." :
         "Do you see this code? Type it on the setup page.";
     confirm_fonts_t fonts = pick_fonts(line, band, width, coded);

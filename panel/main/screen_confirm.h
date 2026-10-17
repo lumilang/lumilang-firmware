@@ -18,8 +18,9 @@
 #define CONFIRM_TARGET_MILLIMETRES 10     /* lumilang/TOUCH.md's primary target */
 
 /* CONFIRM_BENCH: answered by a lab image's `screen keep`; CONFIRM_SKIPPED: the person kept it unverified (`screen skip`).
- * Neither is evidence about the glass, so neither verdict is reported. */
-typedef enum { CONFIRM_TOUCH, CONFIRM_KEYS, CONFIRM_DIGITS, CONFIRM_NONE, CONFIRM_BENCH, CONFIRM_SKIPPED } confirm_input_t;
+ * Neither is evidence about the glass, so neither verdict is reported. CONFIRM_BUTTON (HW-144): a key pressed to keep a
+ * later change; it says a person was there, not that the screen works, and is reported as its own input. */
+typedef enum { CONFIRM_TOUCH, CONFIRM_KEYS, CONFIRM_DIGITS, CONFIRM_NONE, CONFIRM_BENCH, CONFIRM_SKIPPED, CONFIRM_BUTTON } confirm_input_t;
 typedef enum { CONFIRM_TOP_LEFT, CONFIRM_TOP_RIGHT, CONFIRM_BOTTOM_RIGHT, CONFIRM_BOTTOM_LEFT, CONFIRM_CORNERS } confirm_corner_t;
 typedef enum { CONFIRM_ASKING, CONFIRM_KEPT, CONFIRM_REVERTED } confirm_state_t;
 typedef enum {
@@ -111,6 +112,7 @@ typedef struct {
     confirm_counters_t counters;  /* over the test, set at the verdict */
     confirm_touch_t touches[CONFIRM_TOUCHES_MAX];
     int touch_count, touches_dropped;
+    bool later;                   /* @req HW-144: a change after the first setup: any key press keeps it */
     bool fitting;                 /* @req HW-40: unfitted resistive touch: the press made is the shown corner's tap */
     int fit[5];                   /* what the four taps fitted, tcal's numbers, once kept */
 } confirm_ask_t;
@@ -145,6 +147,7 @@ void confirm_ask_fitted(confirm_ask_t *ask, const int *fit);
 void confirm_ask_switch_digits(confirm_ask_t *ask);
 /* A lab bench answered for the glass: kept, input bench. */
 void confirm_ask_bench(confirm_ask_t *ask);
+/* A key keeps a keys test, and a later change under any test but a fitting one (reported as a button). */
 void confirm_ask_key(confirm_ask_t *ask);
 /* @req HW-106. The person keeps the configuration without a verdict from the glass. */
 void confirm_ask_skip(confirm_ask_t *ask);
