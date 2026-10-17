@@ -209,7 +209,7 @@ async function installJudged(P, kept) {
   P.sim.mode = 'panel';
   await P.install('panel');
   const mac = P.sim.mac;
-  P.sim.say({t: 'panel', mac, chip: 'ESP32-S3', version: '0.1.0', cfg: 'fallback', id: 'x', panel: '480x480'});
+  P.sim.say({t: 'panel', mac, chip: 'ESP32-S3', version: '0.1.0', cfg: 'none', id: 'x', panel: '480x480'});
   await P.clock.advance(6000);
   P.sim.say({t: 'setup', stored: true, mac, note: 'stored'});
   await P.clock.advance(50);

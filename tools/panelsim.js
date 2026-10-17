@@ -6,7 +6,7 @@
 // keys; `setup`, `wifi` and `restart` restart it; then Wi-Fi's and mqtt-link's
 // own console lines.
 //
-//   cfg      'fallback' (fresh) or 'stored'
+//   cfg      'none' (fresh) or 'stored'
 //   wifi     a network kept from before
 //   broker   the panel id kept on the broker from before, or ''
 //   refuse   the broker refuses the credentials, in esp-mqtt's own words
@@ -33,7 +33,7 @@ class PanelSim {
     this.clock = clock;
     this.mac = opts.mac || 'C0:4E:30:00:8B:00';
     this.chip = opts.chip || 'ESP32-S3';
-    this.cfg = opts.cfg || 'fallback';
+    this.cfg = opts.cfg || 'none';   // namecheck: ok the announce line's wire key
     this.wifi = !!opts.wifi;
     // mqtt-link's keep, as keep get/set/secret/erase leave it; a secret reads back refused.
     this.keep = opts.broker ? {uri: 'mqtt://10.0.0.9', id: opts.broker} : {};
@@ -73,7 +73,7 @@ class PanelSim {
     this.later(1500, () => {
       this.raw('I (312) app_init: App version:      0.1.0+testpage');
       this.announce();
-      if (this.cfg !== 'stored') this.say({t: 'needcfg', mac: this.mac, wait_s: 30});
+      if (this.cfg !== 'stored') this.say({t: 'needcfg', mac: this.mac, why: 'no stored configuration'});
       if (this.trial && this.glass !== 'none') this.later(800, () => this.ask());
       if (this.wifi && this.joins) {
         const wrong = this.wpass !== undefined && this.kept.wpass !== undefined && this.kept.wpass !== this.wpass;
@@ -94,7 +94,7 @@ class PanelSim {
       this.later(200, () => this.say({t: 'screen', report: this.report}));
       return;
     }
-    this.cfg = 'fallback';   // namecheck: ok the announce line's wire key
+    this.cfg = 'none';   // namecheck: ok the announce line's wire key
     this.say({t: 'confirm', state: 'reverted', input: this.input, reason: 'timeout', unreached: ['bottom-left'], back_on: ''});
     this.later(300, () => this.boot());
   }

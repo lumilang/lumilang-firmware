@@ -22,7 +22,7 @@
  * called. A board that has been probed and provisioned is a store with a
  * `panelcfg` namespace and two `wifi` keys in it; a fresh board is the same
  * store, empty. That is the whole of it, and it is why the fresh-board path -
- * thirty seconds of waiting for a configuration on the console - costs no
+ * waiting for a configuration on the console, driving no pin - costs no
  * wall time at all: the clock is the harness's and nothing here sleeps.
  */
 #include <signal.h>
@@ -312,8 +312,8 @@ int main(int argc, char **argv)
      * waited after it came up.
      *
      * Since, and not from zero, because app_main() can spend harness time of
-     * its own: an unprovisioned board waits thirty seconds on the console for
-     * a configuration before it will drive a pin map it is only guessing at,
+     * its own: an unprovisioned board waits on the console for a
+     * configuration, driving nothing, for as long as the host lets it,
      * and measuring the settle from zero would leave that boot with no frames
      * at all and a picture of whatever was on the screen before the first
      * one. */

@@ -193,12 +193,12 @@
    97
   ],
   "panel/main/main.c::app_main": [
-   10,
-   151
+   8,
+   130
   ],
   "panel/main/main.c::lvgl_task": [
    19,
-   196
+   155
   ],
   "panel/main/panel_display.c::panel_display_start": [
    16,
@@ -217,8 +217,8 @@
    82
   ],
   "panel/main/ui_settings.c::build": [
-   24,
-   458
+   23,
+   430
   ],
   "panel/test/lumilangprof/bench_lumilang.c::main": [
    25,
@@ -510,7 +510,7 @@
   ],
   "tools/fpflow.js::makeFingerprint": [
    3,
-   677
+   676
   ],
   "tools/heaptrace.py::_report": [
    25,
@@ -538,11 +538,11 @@
   ],
   "tools/mkstore.py::verify": [
    22,
-   123
+   120
   ],
   "tools/otaflash.py::main": [
-   69,
-   399
+   67,
+   398
   ],
   "tools/otaflash.py::set_verdict": [
    20,
@@ -553,8 +553,8 @@
    48
   ],
   "tools/reqsplit.py::compare": [
-   26,
-   44
+   23,
+   43
   ],
   "tools/reqsplit.py::split_file": [
    27,
@@ -598,7 +598,7 @@
   ],
   "tools/test_page.js::(anonymous)": [
    6,
-   660
+   616
   ],
   "tools/test_reqtrace.py::test_split_and_prove": [
    22,
@@ -625,6 +625,6 @@
   "ccn": 15,
   "length": 100
  },
- "measured": 17194,
+ "measured": 20016,
  "why": "Today's complexity, so that tomorrow's may not be worse. See tools/complexcheck.py. These numbers may only go down."
 }

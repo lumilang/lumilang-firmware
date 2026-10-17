@@ -637,15 +637,15 @@ def test_the_install_page_keeps_pins_out():
         if not hidden:
             return
         check("no setup line travels with the page", "lines" not in data and "setup=" not in page)
-        check("and no pin", page.count("sig=") == 0 and not any("setup" in board for board in data["boards"]))
-        check("the boards it carries are the builtin ones", all(board["status"] == "builtin" for board in data["boards"]), data["boards"])
+        check("and no pin", page.count("sig=") == 0 and True)
+        check("and carries no board, since none is built into the panel image", "boards" not in data)
         check("every board with a manifest is named, experimental ones too, and each manifest is a file",
               len(data["installable"]) > 5 and "dlc35010r" in data["installable"] and "nm-epd-420" in data["installable"]
               and all((hidden / f"install-{board}.json").is_file() for board in data["installable"]), data["installable"])
         check("no per-board setup file is published", not (hidden / "setup").exists() and not (hidden.parent / "install" / "setup").exists())
         fleet = json.loads(re.search(r"window.FLEET = (\{.*?\});</script>", (hidden / "index.html").read_text()).group(1))
         check("the bring-up page carries the same, and no setup line either",
-              "lines" not in fleet and fleet["installable"] == data["installable"] and fleet["boards"] == data["boards"])
+              "lines" not in fleet and fleet["installable"] == data["installable"] and "boards" not in fleet)
 
 
 def test_no_published_page_takes_its_service_from_its_address():
@@ -673,13 +673,19 @@ def test_the_listing_never_drops_a_board():
           by["nm-epd-420"]["tier"] == "experimental" and by["dlc35010r"]["tier"] == "verified")
 
 
-def test_no_board_is_compiled_in_outside_the_p4():
-    """HW-1: an unconfigured non-P4 panel is no board, not dlc35010r."""
+def test_no_board_is_compiled_in():
+    """HW-1: no image carries a board; the P4's was the last."""
     c = (ROOT / "panel" / "main" / "panel_config.c").read_text()
-    other = c[c.index("#else\n"):c.index("static esp_err_t get_i32")]
-    check("the non-P4 fallback names no board", "c->id" not in other)
-    check("only the P4's board is offered as compiled in", mksite.builtin_ids() == {"waveshare-p4-7b"},
-          str(mksite.builtin_ids()))
+    check("panel_config.c names no board", "strlcpy(c->id, \"" not in c and "static void fallback(" not in c)
+    check("and the page offers none as built in", not hasattr(mksite, "builtin_ids"))
+
+
+def test_a_turned_board_line_carries_its_mounting():
+    """HW-70: the 7B's glass is built in upside down and no image default says so; its line does."""
+    turned = mksite.board_setup(mksite.read_board(ROOT / "boards" / "waveshare-p4-7b.yml"))
+    upright = mksite.board_setup(mksite.read_board(ROOT / "boards" / "dlc35010r.yml"))
+    check("the Waveshare 7B's line says rotm=180", turned.endswith(" rotm=180"), turned)
+    check("an upright board's line says nothing of it", "rotm" not in upright, upright)
 
 
 def test_an_epaper_line_carries_busy():
@@ -696,10 +702,10 @@ def test_an_epaper_line_carries_busy():
 
 
 def test_the_tab5_line_is_the_one_the_cut_short_test_uses():
-    """HW-147: the longest line on file, as panel/test/test_setup_door.c cuts it."""
+    """HW-147: the longest line on file, as panel/test/test_setup_door.c cuts it (tab5_line.h)."""
     board = mksite.read_board(ROOT / "boards" / "m5stack-tab5.yml")
-    door = (ROOT / "panel" / "test" / "test_setup_door.c").read_text()
-    at = door.index('LINE[] = "setup id=m5stack-tab5')
+    door = (ROOT / "panel" / "test" / "tab5_line.h").read_text()
+    at = door.index('TAB5_LINE[] = "setup id=m5stack-tab5')
     want = "".join(re.findall(r'"([^"]*)"', door[at:door.index(";", at)]))
     check("the Tab5's line is the one the door's test cuts",
           "setup " + (mksite.board_setup(board, unverified_ok=True) or "") == want, want)
@@ -842,7 +848,7 @@ def test_the_flash_a_board_has_decides_its_image():
         entry, _ = mksite.install_entry({"id": "x", "name": "X", "experimental": True, "mcu": {"chip": "ESP32-P4", "flash_mb": 8},
                                          "panel": {"interface": "spi", "controller": "ST7789", "width": 1, "height": 1, "unverified": True,
                                                    "sck": 1, "mosi": 2, "cs": 3, "dc": 4, "rst": 5, "backlight": 6}},
-                                        builds, [], Path(scratch), "1", set())
+                                        builds, [], Path(scratch), "1")
     check("a board below every image of its chip is listed with the flash as the reason",
           entry["status"] == "unsupported" and entry["why"] == "This build has no panel image for ESP32-P4 with 8 MB flash.", entry)
 
@@ -1121,7 +1127,8 @@ def main():
                test_every_listed_board_has_a_public_page,
                test_no_board_page_carries_a_pin,
                test_the_packages_are_inlined_unchanged,
-               test_no_board_is_compiled_in_outside_the_p4,
+               test_no_board_is_compiled_in,
+        test_a_turned_board_line_carries_its_mounting,
                test_a_rerun_prunes_leftovers_and_unneeded_merged_images_are_not_published,
                test_every_reference_in_the_published_pages_resolves, test_the_probe_images_name_their_released_builds,
                test_a_marketed_size_changes_no_setup_line):

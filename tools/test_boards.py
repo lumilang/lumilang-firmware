@@ -84,31 +84,6 @@ def dpi_of(w_px, h_px, diag_mm):
     return (w_px ** 2 + h_px ** 2) ** 0.5 / (diag_mm / 25.4)
 
 
-def compiled_fallbacks():
-    """What panel/main/panel_config.c comes up on when NVS is empty, one per target.
-
-    Each is a hand-written copy of one board file - deliberately, because a
-    fallback that half works is harder to diagnose than one that fails
-    cleanly - and a hand-written copy of a fact is a fact that can drift. It
-    names the board it is copying, so the copy is checkable, so it is checked.
-    """
-    src = (ROOT / "panel" / "main" / "panel_config.c").read_text()
-    out = []
-    for chunk in src.split("static void fallback(")[1:]:
-        body = chunk.split("\n}", 1)[0]
-        m = re.search(r'strlcpy\(c->id, "([^"]+)"', body)
-        if not m:
-            continue
-        fb = {"id": m.group(1)}
-        for k in ("width_mm", "height_mm", "diagonal_mm"):
-            g = re.search(r"c->%s = (\d+);" % k, body)
-            fb[k] = int(g.group(1)) if g else 0
-        g = re.search(r'strlcpy\(c->shape, "([^"]*)"', body)
-        fb["shape"] = g.group(1) if g else ""
-        out.append(fb)
-    return out
-
-
 def stated_area(who, panel):
     """The active area a panel states in mm or as a pitch, or None; a half-stated one fails. @req HW-11"""
     stated_width, stated_height, pitch = panel.get("width_mm"), panel.get("height_mm"), panel.get("pixel_pitch_mm")
@@ -212,22 +187,6 @@ def check_physics():
             continue
         if st["width_mm"] is None and st["diagonal_mm"] is None:
             silent.append(who)
-
-    for fb in compiled_fallbacks():
-        path = ROOT / "boards" / f"{fb['id']}.yml"
-        if not path.exists():
-            check(False, f"panel_config.c falls back to {fb['id']}, which is "
-                         f"not a board file")
-        else:
-            p = (yaml.safe_load(path.read_text()).get("panel") or {})
-            for k in ("width_mm", "height_mm", "diagonal_mm"):
-                want = int(round(p[k])) if p.get(k) is not None else 0
-                check(fb[k] == want,
-                      f"the compiled-in fallback says {k} {fb[k]} and "
-                      f"{fb['id']}.yml says {want}")
-            check(fb["shape"] == (p.get("shape") or ""),
-                  f"the compiled-in fallback says shape {fb['shape']!r} and "
-                  f"{fb['id']}.yml says {(p.get('shape') or '')!r}")
 
     said = ""
     if silent:

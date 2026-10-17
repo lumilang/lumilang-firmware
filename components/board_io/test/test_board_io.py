@@ -356,6 +356,14 @@ def check_expander(program):
             pass
 
 
+def check_wall_panel_line():
+    """HW-1: no board is compiled in, so the Waveshare 7B's page line carries its link, its SDIO pins and its mounting."""
+    import mksite
+    line = mksite.board_setup(mksite.read_board(ROOT / "boards" / "waveshare-p4-7b.yml"), unverified_ok=True) or ""
+    words = ("bus=dsi", "dsi=2,1000,3,2500", "sdio=18,19,14,15,16,17,54", "rotm=180")
+    check(all(f" {word} " in f" {line} " for word in words), f"the Waveshare 7B has a setup line: {line}")
+
+
 def check_new_board_files():
     """HW-67, HW-88, HW-89: the Tab5's and the Smart 86 Box's files, read alike by boardnvs (NVS) and mksite."""
     sys.path.insert(0, str(ROOT / "tools"))
@@ -371,8 +379,7 @@ def check_new_board_files():
     for word in ("bus=dsi", "dsi=2,1000,3,2500", "rgb=70000000,2,40,40,2,8,220,0", "exp=PI4IOE5V6408", "expa=67",
                  "expio=-1,4,-1,5,-1,-1,-1", "expup=2", "exhold=0x44:0:1", "sdio=12,13,11,10,9,8,15", "tctrl=ST7123"):
         check(f" {word}" in f" {line} ", f"mksite: the Tab5's line lacks {word}: {line}")
-    check(mksite.board_setup(mksite.read_board(ROOT / "boards" / "waveshare-p4-7b.yml"), unverified_ok=True) is None,
-          "the Waveshare 7B keeps its compiled-in configuration: no line")
+    check_wall_panel_line()
     box_nvs = {key: value for key, _, value in boardnvs.rows(yaml.safe_load(box_path.read_text()))}
     check([box_nvs[f"x{role}"] for role in range(7)] == [-1, 7, -1, 5, 0, 2, 1] and box_nvs["ics"] == -1 and box_nvs["bl_low"] == 1,
           f"boardnvs: the Smart 86 Box's expander roles and init bus, got {box_nvs}")

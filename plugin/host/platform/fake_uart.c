@@ -22,7 +22,7 @@
  *
  * The semaphore refusal is the interesting one and it is a statement about
  * this harness rather than about FreeRTOS. panel_setup_wait() blocks the boot
- * for thirty seconds waiting for a configuration to arrive on the console.
+ * for ever waiting for a configuration to arrive on the console.
  * When it is called from a *task*, something else can still run and give the
  * semaphore, so the wait yields in slices and re-checks. When it is called
  * from the thread driving the harness - which is where app_main() runs -
@@ -31,10 +31,9 @@
  * that nothing came. Pretending otherwise would make a boot that waits for a
  * person look like a boot that got one.
  *
- * Thirty seconds of that wait costs no wall time at all, because the clock is
+ * That wait costs no wall time at all, because the clock is
  * the harness's. That is the whole reason a boot through the "this board has
- * no stored configuration" path is a second here and half a minute on a
- * bench.
+ * no stored configuration" path ends here and waits for ever on a bench.
  *
  * What this cannot see: baud rates, framing errors, a buffer overrun, the
  * ring the driver keeps, and the fact that on a real board this UART is also

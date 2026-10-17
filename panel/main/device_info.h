@@ -17,8 +17,8 @@
 #define DEVICE_INFO_MAX 1072
 
 typedef struct {
-    const char *board;      /* stored board id; NULL or "" when on the fallback */
-    const char *cfg;        /* where it came from: serial, page, mqtt, stored, fallback, bench */
+    const char *board;      /* stored board id; NULL or "" when none is stored */
+    const char *cfg;        /* where it came from: serial, page, mqtt, stored, none, bench */   // namecheck: ok the announce line's wire key
     /* chip */
     const char *target, *idf;
     int rev, cores, mhz;

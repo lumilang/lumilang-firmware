@@ -14,31 +14,8 @@
 
 #include <ctype.h>
 
-esp_err_t esp_read_mac(uint8_t *mac, esp_mac_type_t type) { (void) type; memset(mac, 0xAB, 6); return ESP_OK; }
-static int s_restarts, s_wakes;
-static bool s_unconfirmed;
-static const char *s_firmware = "0.1.3+new";
-void esp_restart(void) { s_restarts++; }
-void panel_confirm_command(char *args) { (void) args; }
-void panel_confirm_wake(void) { s_wakes++; }
-void panel_confirm_restart(void) { s_restarts++; }
-void panel_setup_mqtt_connected(void) {}
-const char *panel_confirm_firmware(void) { return s_firmware; }
-bool panel_ota_unconfirmed(void) { return s_unconfirmed; }
-void panel_ota_confirm(void) {}
-void panel_confirm_random(uint8_t *out, size_t size) { memset(out, 7, size); }
-#include "store_stubs.h"
-bool panel_proof_request(const bfp_proof_t *proof) { (void) proof; return true; }
-void panel_wifi_provision(const char *ssid, const char *pass) { (void) ssid; (void) pass; }
-bool panel_wifi_have_creds(void) { return false; }   // namecheck: ok the name panel_setup.c links against
-esp_err_t panel_wifi_store(const char *ssid, const char *pass) { (void) ssid; (void) pass; return ESP_OK; }
-void panel_wifi_forget(void) {}
-bool panel_wifi_scan_start(void) { return false; }
-bool panel_wifi_scan_busy(void) { return false; }
-int panel_wifi_scan_result(panel_wifi_ap_t *out, int max) { (void) out; (void) max; return 0; }
+#include "real_config_stubs.h"
 
-static int fails;
-#define CHECK(condition, what) do { if (!(condition)) { printf("  FAIL  %s\n", what); fails++; } else { printf("  ok    %s\n", what); } } while (0)
 
 /* What the image before #2482 wrote for this configuration. */
 static const char OLD_LINE[] = "id=trmnl-og-75 ctrl=UC8179 bus=spi w=800 h=480 sig=7,9,-1,44,10,38,-1,4 rot=0 wmm=163 hmm=98 shape=rect "
@@ -99,16 +76,13 @@ static void update_boots(const char *fixture, const char *what, const char *kept
 /* @req HW-69. The Tab5's line (reset -1 on the DSI bus, behind the expander) is stored by setup and read back by the boot's own check. */
 static void tab5_line_loads(void)
 {
-    static const char TAB5[] = "setup id=m5stack-tab5 ctrl=ST7123 bus=dsi w=720 h=1280 dw=0 sig=-1,22,-1,-1,-1,-1,-1 bl_low=0 swap_xy=0 mirror_x=0 "
-        "mirror_y=0 bgr=0 swap_bytes=0 invert=0 tsda=31 tscl=32 tctrl=ST7123 dmm=127 shape=rect rgb=70000000,2,40,40,2,8,220,0 dsi=2,1000,3,2500 "
-        "exp=PI4IOE5V6408 expa=67 expbus=31,32 expio=-1,4,-1,5,-1,-1,-1 explow=10 expup=2 exhold=0x44:0:1 sdio=12,13,11,10,9,8,15";
     static const char NO_CLOCK[] = "setup id=blank ctrl=ST7789 bus=spi w=240 h=240 dw=0 sig=-1,35,-1,7,39,40,45 exp=TCA9554 expa=32 "
         "expbus=1,2 expio=-1,4,-1,-1,-1,-1,-1";
     panel_config_t config;
     printf("the Tab5's setup line\n");
     fake_nvs_reset();
     CHECK(panel_setup_feed(NO_CLOCK) && panel_config_load(&config) == ESP_ERR_NOT_FOUND, "an spi line with no first signal is refused, expander or not");
-    CHECK(panel_setup_feed(TAB5), "the door takes the line");
+    CHECK(panel_setup_feed(TAB5_LINE), "the door takes the line");
     CHECK(panel_config_load(&config) == ESP_OK && !strcmp(config.id, "m5stack-tab5") && config.width == 720 && config.sig[0] == -1,
           "and the boot loads it back as the Tab5, with no fallback");
     config.height = 0;

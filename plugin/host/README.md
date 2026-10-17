@@ -58,10 +58,9 @@ Measured on the lab: **7.2 s cold** including the one-off host LVGL build of
 A scenario is the state of the doubles at the moment `app_main()` is called,
 and that is the whole of it: a fresh board is an empty store, an image on
 probation is an OTA state, a network that never answers is a join nobody
-scripted. So `--fresh` boots the path that waits thirty seconds on the console
-for a pin map rather than driving one it is guessing at - thirty seconds of
-harness time, which is no wall time at all - and `--no-creds` boots the one
-that brings up an access point and serves the provisioning page.
+scripted. So `--fresh` boots the path that waits on the console for a setup line and
+drives no pin (no board is compiled in): the host's one thread cannot wait for ever, so the boot returns
+with no panel up, and `--no-creds` boots the one that brings up an access point and serves the provisioning page.
 
 **Tier 3 — the emulator.** Unchanged, and still the only tier whose answer is
 about the product.

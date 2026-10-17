@@ -67,7 +67,6 @@ static const char *TAG = "setup";
 #define SETUP_LINE_MAX  512
 
 static SemaphoreHandle_t s_arrived;
-static bool s_have_config;
 
 /* The line being run came over MQTT, and where its answers also go. @req DEV-29 */
 static void (*s_say)(const char *line);
@@ -164,7 +163,7 @@ void panel_setup_announce(const panel_config_t *cfg)
     emit("{\"t\":\"panel\",\"chip\":\"%s\",\"version\":\"%s\","
          "\"cfg\":\"%s\",\"id\":\"%s\",\"panel\":\"%dx%d\",\"wifi\":%s%s}",
          model, app ? app->version : "unknown",
-         cfg->from_nvs ? "stored" : cfg->id[0] ? "fallback" : "none", printable(cfg->id),
+         cfg->from_nvs ? "stored" : "none", printable(cfg->id),
          cfg->width, cfg->height, panel_wifi_have_creds() ? "true" : "false",
          cfg->power_refused ? ",\"pwr_refused\":true" : "");   /* @req HW-83 */
 }
@@ -655,7 +654,7 @@ static bool rgb_refused(const panel_config_t *c)
 
 /* The checks panel_config_load makes of what it reads back, made here, where
  * there is somebody to tell: a configuration failing them would be stored,
- * rejected at the next boot and replaced by the fallback. `nsig` is -1 when
+ * rejected at the next boot and left unconfigured. `nsig` is -1 when
  * the line left sig as stored. */
 /* What a line names beyond its pin map that the next boot could not use: an expander with no bus,
  * a tri-colour choice with no variant, a DSI panel with no timing or link. */
@@ -692,7 +691,7 @@ static bool config_refused(const panel_config_t *c, int nsig)
     if (!panel_config_describes_panel(c) || (nsig >= 0 && nsig < need_sig)) {
         emit("{\"t\":\"setup\",\"stored\":false,\"err\":\"does not describe a "
              "panel\",\"w\":%d,\"h\":%d,\"sig0\":%d,\"nsig\":%d,\"need\":%d,\"note\":\"the "
-             "next boot would refuse it for the fallback. Give w and h above 0 and sig= with "
+             "next boot would leave the panel unconfigured. Give w and h above 0 and sig= with "
              "at least need pins, the first wired unless the bus is dsi.\"}",
              c->width, c->height, c->sig[0], nsig, need_sig);
         return true;
@@ -1004,7 +1003,7 @@ static void setup_line(char *args)
     }
     if (n > 0 && !full && !stored) {
         emit("{\"t\":\"setup\",\"stored\":false,\"err\":\"no stored configuration to change\","
-             "\"note\":\"this board runs a compiled-in description, and changing a field of it "
+             "\"note\":\"this board has no stored configuration, and changing a field of nothing "
              "would store a guess as if it were measured. Send a whole line, setup id=... - the "
              "flashing page has one for every board on file.\"}");
         return;
@@ -1479,9 +1478,8 @@ static void setup_task(void *arg)
     }
 }
 
-void panel_setup_start(bool have_config)
+void panel_setup_start(void)
 {
-    s_have_config = have_config;
     s_arrived = xSemaphoreCreateBinary();
     s_dispatch_lock = xSemaphoreCreateMutex();
 
@@ -1502,24 +1500,21 @@ void panel_setup_start(bool have_config)
 #endif
 }
 
-/* @req HW-1. Waits for a setup line: for ever (seconds <= 0) on a board with
- * nothing compiled in, which drives no pin meanwhile, or `seconds` before a
- * build's one compiled-in board (the P4) starts. */
-bool panel_setup_wait(int seconds)
+#define UNSET_PERIOD_MS 5000
+
+/* The reason is a literal: panel_config.c's unset_why. */
+static void unset_report_task(void *why)
 {
-    if (s_have_config || !s_arrived) {
-        return s_have_config;
+    for (;;) {
+        emit("{\"t\":\"needcfg\",\"why\":\"%s\",\"note\":\"no board is known, so no pin is driven "
+             "and Wi-Fi is off. Send one with 'setup ...' and it will restart into it.\"}", (const char *) why);
+        vTaskDelay(pdMS_TO_TICKS(UNSET_PERIOD_MS));
     }
-    emit("{\"t\":\"needcfg\",\"wait_s\":%d,\"note\":\"this board "
-         "has no stored configuration. Send one with 'setup ...' and it will "
-         "restart into it.%s\"}", seconds > 0 ? seconds : -1,
-         seconds > 0 ? " After the wait it starts the compiled-in board." :
-                       " Until then no panel pin is driven.");
-    TickType_t wait = seconds > 0 ? pdMS_TO_TICKS(seconds * 1000) : portMAX_DELAY;
-    if (xSemaphoreTake(s_arrived, wait) == pdTRUE) {
-        return true;    /* cmd_setup is restarting; this return is academic */
-    }
-    emit("{\"t\":\"needcfg\",\"timeout\":true,\"note\":\"nothing "
-         "arrived. Starting the compiled-in board.\"}");
-    return false;
+}
+
+/* @req HW-1. For ever, by design: a timeout that started a board would drive pins nobody chose. */
+void panel_setup_wait(const char *why)
+{
+    xTaskCreate(unset_report_task, "needcfg", 3072, (void *) why, 3, NULL);
+    xSemaphoreTake(s_arrived, portMAX_DELAY);
 }

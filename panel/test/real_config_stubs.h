@@ -1,0 +1,30 @@
+#pragma once
+/* @req HW-1. What panel_setup.c and screen_confirm.c link against beyond the panel's own sources, for a host test that runs the real
+ * panel_config.c: test_update_keeps_config.c and test_board_unset.c. */
+esp_err_t esp_read_mac(uint8_t *mac, esp_mac_type_t type) { (void) type; memset(mac, 0xAB, 6); return ESP_OK; }
+static int s_restarts, s_wakes;
+static bool s_unconfirmed;
+static const char *s_firmware = "0.1.3+new";
+void esp_restart(void) { s_restarts++; }
+void panel_confirm_command(char *args) { (void) args; }
+void panel_confirm_wake(void) { s_wakes++; }
+void panel_confirm_restart(void) { s_restarts++; }
+void panel_setup_mqtt_connected(void) {}
+const char *panel_confirm_firmware(void) { return s_firmware; }
+bool panel_ota_unconfirmed(void) { return s_unconfirmed; }
+void panel_ota_confirm(void) {}
+void panel_confirm_random(uint8_t *out, size_t size) { memset(out, 7, size); }
+#include "store_stubs.h"
+bool panel_proof_request(const bfp_proof_t *proof) { (void) proof; return true; }
+void panel_wifi_provision(const char *ssid, const char *pass) { (void) ssid; (void) pass; }
+bool panel_wifi_have_creds(void) { return false; }   // namecheck: ok the name panel_setup.c links against
+esp_err_t panel_wifi_store(const char *ssid, const char *pass) { (void) ssid; (void) pass; return ESP_OK; }
+void panel_wifi_forget(void) {}
+bool panel_wifi_scan_start(void) { return false; }
+bool panel_wifi_scan_busy(void) { return false; }
+int panel_wifi_scan_result(panel_wifi_ap_t *out, int max) { (void) out; (void) max; return 0; }
+
+#include "tab5_line.h"
+
+static int fails;
+#define CHECK(condition, what) do { if (!(condition)) { printf("  FAIL  %s\n", what); fails++; } else { printf("  ok    %s\n", what); } } while (0)

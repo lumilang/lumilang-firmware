@@ -25,8 +25,7 @@ FP = ROOT / "probe" / "components" / "board_fp"
 
 
 def dsi_setup(b):
-    """A MIPI-DSI board has no setup line (the page cannot configure one): its config is the
-    compiled-in fallback, rst and backlight in sig[0..1] and the touch bus (panel_config.c)."""
+    """The pins a stored MIPI-DSI configuration claims: rst and backlight in sig[0..1] and the touch bus (panel_config.c)."""
     p, t = b.get("panel", {}), b.get("touch", {})
     if p.get("interface") != "mipi_dsi":
         return None

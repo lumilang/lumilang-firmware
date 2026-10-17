@@ -69,7 +69,7 @@ async function pickedAndStored(options = {}) {
   page.sim.mode = 'panel';
   await page.install('panel');
   const mac = page.sim.mac;
-  page.sim.say({t: 'panel', mac, chip: 'ESP32-S3', version: '0.1.0', cfg: 'fallback', id: 'x', panel: '480x480'});
+  page.sim.say({t: 'panel', mac, chip: 'ESP32-S3', version: '0.1.0', cfg: 'none', id: 'x', panel: '480x480'});
   await page.clock.advance(6000);
   page.sim.say({t: 'setup', stored: true, mac, note: 'stored'});
   await page.clock.advance(50);
@@ -212,7 +212,7 @@ scenario('three wrong codes is not confirmed: try again, or install anyway and t
   page.click('againAnyway');
   await page.clock.advance(4000);   // the install runs again, up to the restart into the trial
   const mac = page.sim.mac;
-  page.sim.say({t: 'panel', mac, chip: 'ESP32-S3', version: '0.1.0', cfg: 'fallback', id: 'x', panel: '480x480'});
+  page.sim.say({t: 'panel', mac, chip: 'ESP32-S3', version: '0.1.0', cfg: 'none', id: 'x', panel: '480x480'});
   await page.clock.advance(6000);
   page.sim.say({t: 'setup', stored: true, mac, note: 'stored'});
   await page.clock.advance(50);
@@ -604,7 +604,7 @@ async function installJudged(P, verdict) {
   P.sim.mode = 'panel';
   await P.install('panel');
   const mac = P.sim.mac;
-  P.sim.say({t: 'panel', mac, chip: 'ESP32-S3', version: '0.1.0', cfg: 'fallback', id: 'x', panel: '480x480'});
+  P.sim.say({t: 'panel', mac, chip: 'ESP32-S3', version: '0.1.0', cfg: 'none', id: 'x', panel: '480x480'});
   await P.clock.advance(6000);
   P.sim.say({t: 'setup', stored: true, mac, note: 'stored'});
   await P.clock.advance(50);

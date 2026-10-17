@@ -42,16 +42,15 @@ description of different hardware.
 
 The console also says what this board is, at boot, before anything is driven:
 
-    {"t":"panel","chip":"ESP32-S3","cfg":"fallback",...}
+    {"t":"panel","chip":"ESP32-S3","cfg":"none",...}
 
 It names no MAC, and neither does a refusal: a MAC is identity, and the device id is the identifier (SEC-24).
 
-**With no stored configuration** the boot stops and says so, and waits 30
-seconds for one to arrive before starting the compiled-in board description.
-The fallback still exists — a panel on a wall whose store was erased has nobody
-to answer and is better off showing something — but it is a real board's pin
-map and is a guess on any other board, so it is not reached silently while
-somebody is standing by with the right one.
+**With no stored configuration**, or one that is incomplete or invalid, no board is
+known and none is compiled in: the panel drives no board pin, starts no Wi-Fi, shows
+nothing and waits on the console for ever, saying why every 5 s as
+`{"t":"needcfg","why":"no stored configuration",...}`. A `setup` line stores a board and restarts into it.
+A compiled-in pin map is a real board's, and a guess on any other (HW-1).
 
 ## What it does
 

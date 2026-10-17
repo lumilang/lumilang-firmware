@@ -156,7 +156,7 @@ void panel_lumip_start(void)
     panel_proof_start();
 #if !PANEL_SIM
     panel_config_t c;
-    panel_config_load(&c);   /* the fallback board when nothing is stored: what the panel drives */
+    panel_config_load(&c);   /* the board the panel drives: this runs only once it started one */
     s_owned = panel_lumip_owned(&c);
 #endif
     /* Below the UI: ~55 ms a pin of busy-waiting must never hold up a frame. */

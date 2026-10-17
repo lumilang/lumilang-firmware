@@ -703,23 +703,22 @@ static void bench_nvs_up(void)
 #endif
 
 #if !PANEL_SIM
-/* @req HW-1. Nothing stored: wait for a setup line - for ever, driving
- * nothing, with no board compiled in; 30 s before the P4's one board starts,
- * for a panel on a wall whose store was erased. False when not set up. */
-static bool wait_for_setup(panel_config_t *cfg)
+/* The console comes up before the panel does, and says who this board is before anything is driven: a page holding a
+ * configuration has to know which board answered before it sends a pin map to it. @req WEB-3 */
+static void console_up(const panel_config_t *config)
 {
-    if (panel_setup_wait(cfg->id[0] ? 30 : 0)) {
-        /* A stored configuration restarts the board; this is academic. */
-        panel_config_load(cfg);
-        panel_config_report(cfg);
+    screen_confirm_boot();   /* @req HW-73: a configuration on trial counts this boot, or is reverted */
+    panel_config_report(config);
+    if (!config->unset_why) {
+        power_boot(config);   /* @req PWR-1: why the panel woke, before anything is driven */
     }
-    if (!cfg->id[0]) {
-        ESP_LOGW(TAG, "not set up - no panel is driven; the console still "
-                      "takes a setup line");
-        return false;
-    }
-    return true;
+    panel_setup_start();
+    panel_setup_announce(config);
 }
+
+static const panel_boot_steps_t BOOT_STEPS = {
+    panel_config_load, console_up, panel_setup_wait, panel_display_start, panel_wifi_coprocessor,   /* @req HW-88: before any plugin reaches for the network */
+};
 #endif
 
 #if !PANEL_SIM
@@ -763,27 +762,9 @@ void app_main(void)
     ESP_ERROR_CHECK(board_touch_init(&indev));
 #else
     panel_config_t cfg;
-    esp_err_t got = panel_config_load(&cfg);
-    screen_confirm_boot();   /* @req HW-73: a configuration on trial counts this boot, or is reverted */
-    panel_config_report(&cfg);
-    power_boot(&cfg);   /* @req PWR-1: why the panel woke, before anything is driven */
-
-    /* The console comes up before the panel does, and says who this board is
-     * before anything is driven: a page holding a configuration has to know
-     * which board answered before it sends a pin map to it. @req WEB-3 */
-    panel_setup_start(got == ESP_OK);
-    panel_setup_announce(&cfg);
-
-    if (got != ESP_OK && !wait_for_setup(&cfg)) {
+    if (!panel_boot_board(&BOOT_STEPS, &cfg)) {
         return;
     }
-
-    if (panel_display_start(&cfg) != ESP_OK) {
-        ESP_LOGE(TAG, "the panel did not come up - nothing else here is "
-                      "useful without it");
-        return;
-    }
-    panel_wifi_coprocessor(&cfg);   /* @req HW-88: before any plugin reaches for the network */
 #endif
 
     /* A no-op call in every build but one - see pluginfs_esp_selftest.h.

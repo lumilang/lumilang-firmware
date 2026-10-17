@@ -1210,7 +1210,6 @@ BOARD_ID_BASELINE = {
     "panel/main/board_keys.h": {"esp32-2424s012": 1, "nm-epd-420": 1, "trmnl-og-75": 1},
     "panel/main/board_ports.h": {"dis03024h": 2, "m5dial": 1},
     "panel/main/ctrl_channel.c": {"dlc35010r": 1},
-    "panel/main/panel_config.c": {"waveshare-p4-7b": 2, "dlc35010r": 1},
     "panel/main/panel_display.c": {"waveshare-p4-7b": 2, "nm-epd-420": 1, "trmnl-og-75": 1, "dlc35010r": 4},
     "panel/main/panel_xpt2046.c": {"dis03024h": 2},
     "panel/main/setup_pins.h": {"dlc35010r": 1},

@@ -67,7 +67,7 @@ static const device_info_t C3 = {
 };
 
 static const device_info_t DSI = {
-    .board = "waveshare-p4-7b", .cfg = "fallback", .target = "esp32p4", .idf = "v5.5.1", .rev = 1, .cores = 2,
+    .board = "waveshare-p4-7b", .cfg = "stored", .target = "esp32p4", .idf = "v5.5.1", .rev = 1, .cores = 2,
     .mhz = 360, .flash_kb = 16384, .psram_kb = 32768, .psram = "hex", .psram_emb = true, .pool_kb = 96,
     .ctrl = "EK79007", .bus = "dsi", .w = 1024, .h = 600, .render = "rgb565", .wire = "rgb565", .bits = 16,
     .diag_mm = 178, .dpi = 169, .pixel_aspect = 1048, .shape = "rect", .buf = "partial", .buf_mem = "internal", .bufs = 1,
@@ -88,7 +88,7 @@ static const device_info_t BENCH = {
  * longest object a real panel sends. */
 #define W31 "WWWWWWWWWWWWWWWWWWWWWWWWWWWWWWW"
 static const device_info_t WIDEST = {
-    .board = W31, .cfg = "fallback", .target = "esp32s3", .idf = W31, .rev = 999, .cores = 2,
+    .board = W31, .cfg = "stored", .target = "esp32s3", .idf = W31, .rev = 999, .cores = 2,
     .mhz = 9999, .flash_kb = 99999999u, .psram_kb = 99999999u, .psram = "octal", .flash_emb = true,
     .psram_emb = true, .pool_kb = 99999, .ctrl = W31, .bus = "rgb", .w = 9999, .h = 9999,
     .render = "rgb565s", .wire = "rgb666", .bits = 99, .bgr = true, .swap_bytes = true, .invert = true,

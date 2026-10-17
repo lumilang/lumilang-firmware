@@ -1189,7 +1189,7 @@ bool ctrl_device(char *out, size_t n)
     panel_config_t c;
     bool stored = panel_config_load(&c) == ESP_OK;
     d.board = stored ? c.id : NULL;
-    d.cfg = !stored ? "fallback" : c.src[0] ? c.src : "stored";
+    d.cfg = !stored ? "none" : c.src[0] ? c.src : "stored";
     d.bgr = c.bgr;
     d.swap_bytes = c.swap_bytes;
     d.invert = c.invert;

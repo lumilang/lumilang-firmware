@@ -417,7 +417,7 @@ def('a panel that hears no networks', async () => {
 
 // The 4 MB class is what a board of unknown or 8 MB flash is offered (HW-54), as CI publishes it beside the chip's image.
 const WITH_CLASS = {builds: ['probe-esp32.bin', 'probe-esp32s3.bin', 'panel-esp32s3.bin', 'panel-ota-esp32s3.bin', {name: 'panel-esp32s3-4mb'}]};
-const WITH_BUILTIN = {builds: ['probe-esp32.bin', 'probe-esp32s3.bin', 'panel-esp32s3.bin', 'panel-ota-esp32s3.bin', 'panel-esp32p4.bin']};
+const WITH_ESP32P4_BUILD = {builds: ['probe-esp32.bin', 'probe-esp32s3.bin', 'panel-esp32s3.bin', 'panel-ota-esp32s3.bin', 'panel-esp32p4.bin']};
 const picks = P => [...P.$('boardList').innerHTML.matchAll(/data-pick="([^"]+)"/g)].map(m => m[1]);
 
 def('the page lists the service\'s boards: verified first, experimental flagged, the rest greyed, counted (WEB-29, WEB-33)', async () => {
@@ -440,13 +440,13 @@ def('the page lists the service\'s boards: verified first, experimental flagged,
   check(loaded.boardRequests.length === 1, 'and asks the service nothing: ' + loaded.boardRequests.map(request => request.url));
 });
 
-def('the built page carries no setup line and no pin, and lists only the builtin boards (WEB-33)', async () => {
-  const loaded = await page({}, WITH_BUILTIN);
+def('the built page carries no setup line, no pin and no board (WEB-33)', async () => {
+  const loaded = await page({}, WITH_ESP32P4_BUILD);
   const data = JSON.stringify(loaded.win.INSTALL), html = generatePage(null, 'install.html'), index = generatePage(null, 'index.html');
   check(!('lines' in loaded.win.INSTALL) && !/"setup"|pins|sck=|mosi=|dc=\d/.test(data), 'no setup line in the page data');
   const lineTexts = Object.values(BOARDS_FIXTURE.lines).map(record => record.setup);
   check(lineTexts.length > 5 && lineTexts.every(text => !html.includes(text) && !index.includes(text)), 'and none of the service\'s lines is anywhere in the page');
-  check(loaded.win.INSTALL.boards.length > 0 && loaded.win.INSTALL.boards.every(board => board.status === 'builtin'), 'the boards it carries are the builtin ones: ' + loaded.win.INSTALL.boards.map(board => board.id));
+  check(!('boards' in loaded.win.INSTALL), 'no board is built into the panel, so the page carries none');
 });
 
 def('an experimental board is installable: its line is one request when the installer asks for it (WEB-33)', async () => {
@@ -490,19 +490,18 @@ def('a line the service does not give stops the install and says so (WEB-33)', a
   check(/could not be loaded/.test(loaded.$('banner').innerHTML) && !loaded.sim.sent.some(line => line.startsWith('setup ')), loaded.$('banner').innerHTML);
 });
 
-def('the service down: the page says so, counts it, offers the builtin boards only, and retries (WEB-33)', async () => {
-  const loaded = await page({}, Object.assign({boards: {state: {down: true}}}, WITH_BUILTIN));
+def('the service down: the page says so, counts it, lists no board, and retries (WEB-33)', async () => {
+  const loaded = await page({}, Object.assign({boards: {state: {down: true}}}, WITH_ESP32P4_BUILD));
   check(loaded.$('serviceNote').hidden === false && /did not answer/.test(loaded.$('serviceNote').innerHTML) &&
         /1 failed request /.test(loaded.$('serviceNote').innerHTML), 'said and counted: ' + loaded.$('serviceNote').innerHTML);
-  const builtin = loaded.win.INSTALL.boards.map(board => board.id);
-  check(picks(loaded).sort().join() === builtin.sort().join() && builtin.length > 0, 'only the builtin boards: ' + picks(loaded));
+  check(picks(loaded).length === 0, 'no board is offered: ' + picks(loaded));
   loaded.$('serviceRetry').click();
   await settle(loaded);
   check(/2 failed requests /.test(loaded.$('serviceNote').innerHTML), 'a second failure is counted, not hidden: ' + loaded.$('serviceNote').innerHTML);
   loaded.boards.state.down = false;
   loaded.$('serviceRetry').click();
   await settle(loaded);
-  check(loaded.$('serviceNote').hidden === true && picks(loaded).length > builtin.length, 'and the list returns when the service does');
+  check(loaded.$('serviceNote').hidden === true && picks(loaded).length > 0, 'and the list returns when the service does');
 });
 
 def('the page remembers the board that was chosen between visits, and a later visit starts on it (WEB-33)', async () => {
@@ -523,7 +522,7 @@ def('"Can\u2019t find your board? Detect it" sits under the list, opens the dete
   loaded.$('boardFilter').fire('input');
   check(/No board matches/.test(loaded.$('boardList').innerHTML) && /href="index.html#identify">Detect my board</.test(loaded.$('boardList').innerHTML),
         'an empty search leads there too: ' + loaded.$('boardList').innerHTML);
-  const down = await page({}, Object.assign({boards: {state: {down: true}}}, WITH_BUILTIN));
+  const down = await page({}, Object.assign({boards: {state: {down: true}}}, WITH_ESP32P4_BUILD));
   const off = down.$('detectBox').innerHTML;
   check(/needs the board service: /.test(off) && !/href=/.test(off), 'down: said, with the reason, and no link: ' + off);
   down.boards.state.down = false;

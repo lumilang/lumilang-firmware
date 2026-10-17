@@ -12,7 +12,7 @@ await scenario('a setup line goes out in pieces of at most 64 bytes behind a len
     const page = await loadSettled({probe: {mode: 'silent'}, builds: PARTS});
     page.$('boardList').querySelectorAll('[data-pick]').concat(page.$('pickUnsupported').querySelectorAll('[data-pick]')).find(button => button.dataset.pick === 'esp32-4848s040c').click();
     await page.install('panel', {chip: 'ESP32-S3'});
-    page.sim.say({t: 'panel', mac: '7C:DF:A1:00:48:48', chip: 'ESP32-S3', version: '0.1.0', cfg: 'fallback', id: 'x', panel: '0x0'});
+    page.sim.say({t: 'panel', mac: '7C:DF:A1:00:48:48', chip: 'ESP32-S3', version: '0.1.0', cfg: 'none', id: 'x', panel: '0x0'});
     page.sim.chunks.length = 0;
     page.sim.lose = lose;
     await page.clock.advance(6000);

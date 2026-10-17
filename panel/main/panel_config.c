@@ -32,8 +32,6 @@ static const char *TAG = "cfg";
 
 #define NS "panelcfg"
 
-/* What NVS-empty means. On the P4 it is the one P4 board on file (a P4 image
- * is installed for it alone); everywhere else it is no board at all. */
 /* No board: every pin -1, nothing stored. */
 static void blank(panel_config_t *c)
 {
@@ -45,7 +43,7 @@ static void blank(panel_config_t *c)
         c->data[i] = -1;
     }
     c->init_spi[0] = c->init_spi[1] = c->init_spi[2] = -1;
-    c->touch_sda = c->touch_scl = c->touch_int = -1;
+    c->touch_sda = c->touch_scl = c->touch_int = c->touch_rst = c->touch_cs = c->touch_miso = -1;
     memset(c->keys, -1, sizeof c->keys);
     memset(c->touch_calibration, -1, sizeof c->touch_calibration);   /* @req HW-40 */
     memset(c->expander_bus, -1, sizeof c->expander_bus);
@@ -55,48 +53,12 @@ static void blank(panel_config_t *c)
     c->madctl = -1;   /* @req HW-70 */
 }
 
-#if CONFIG_IDF_TARGET_ESP32P4
-/* @req HW-10 @req HW-29. The one P4 board, boards/waveshare-p4-7b.yml (measured on that
- * board): EK79007 on 2 DSI lanes, rst 33, backlight 32 inverted, GT911 on I2C 7/8. */
-static void fallback(panel_config_t *c)
+/* @req HW-1. No board is compiled in: a panel with nothing usable stored drives no pin. */
+static void unset(panel_config_t *config, const char *why)
 {
-    blank(c);
-    strlcpy(c->id, "waveshare-p4-7b", sizeof(c->id));
-    strlcpy(c->controller, "EK79007", sizeof(c->controller));
-    c->bus = PANEL_BUS_DSI;
-    c->width = 1024;
-    c->height = 600;
-    c->sig[0] = 33;
-    c->sig[1] = 32;
-    c->backlight_active_low = true;      /* GPIO 32 feeds the boost's FB node: low is bright */
-    c->dsi_lanes = 2;
-    c->dsi_lane_mbps = 1000;
-    c->dsi_ldo_chan = 3;
-    c->dsi_ldo_mv = 2500;
-    c->rotation = c->rotation_mount = 180;   /* @req HW-70: the glass is built in upside down; touch reads upright */
-    c->rgb = (panel_rgb_timing_t) {.pclk_hz = 52000000, .hpw = 10, .hbp = 160, .hfp = 160,
-                                   .vpw = 1, .vbp = 23, .vfp = 12};
-    c->touch_sda = 7;
-    c->touch_scl = 8;
-    c->touch_rst = c->touch_int = -1;
-    c->touch_cs = c->touch_miso = -1;
-    strlcpy(c->touch_controller, "GT911", sizeof(c->touch_controller));
-    c->width_mm = 155;
-    c->height_mm = 86;
-    c->diagonal_mm = 178;
-    c->pixel_aspect = 1048;   /* @req HW-95: 154.58 x 86.42 mm over 1024 x 600 */
-    strlcpy(c->shape, "rect", sizeof(c->shape));
-    c->from_nvs = false;
+    blank(config);
+    config->unset_why = why;
 }
-#else
-/* @req HW-1. No board is compiled in: a panel with nothing stored is "not set
- * up", drives no pin, and waits for a setup line. Pretending to be a
- * dlc35010r drove another board's pin map on the NM-EPD-420 (2026-10-07). */
-static void fallback(panel_config_t *c)
-{
-    blank(c);
-}
-#endif
 
 static esp_err_t get_i32(nvs_handle_t h, const char *k, int *out, int dflt)
 {
@@ -313,7 +275,7 @@ static void load_power(nvs_handle_t handle, panel_config_t *out)
 }
 
 /* One namespace's configuration, as stored: ESP_ERR_NOT_FOUND for none,
- * ESP_ERR_INVALID_STATE for one with no id. No fallback, no checks. */
+ * ESP_ERR_INVALID_STATE for one with no id. No checks. */
 static esp_err_t read_ns(const char *ns, panel_config_t *out)
 {
     nvs_handle_t h;
@@ -399,15 +361,18 @@ esp_err_t panel_config_load(panel_config_t *out)
     esp_err_t got = read_ns(NS, out);
     if (got == ESP_ERR_NOT_FOUND) {
         ESP_LOGW(TAG, "no stored configuration");
-        fallback(out);
+        unset(out, "no stored configuration");
         return got;
+    }
+    if (got == ESP_OK && !out->id[0]) {
+        got = ESP_ERR_INVALID_STATE;
     }
     if (got != ESP_OK) {
         /* A namespace with no id in it is not a configuration. Treating a
          * half-written one as usable is how a panel comes up driving a bus
          * that is not there. */
         ESP_LOGW(TAG, "stored configuration is incomplete");
-        fallback(out);
+        unset(out, "the stored configuration has no id");
         return got;
     }
 
@@ -417,14 +382,15 @@ esp_err_t panel_config_load(panel_config_t *out)
      * exactly like a dead board. */
     if (bus_scans(out->bus) && out->rgb.pclk_hz <= 0) {
         ESP_LOGW(TAG, "stored rgb configuration carries no pixel clock");
-        fallback(out);
+        unset(out, "the stored configuration has no pixel clock");
         return ESP_ERR_INVALID_STATE;
     }
     if (!panel_config_describes_panel(out)) {
         ESP_LOGW(TAG, "stored configuration does not describe a panel "
                       "(%dx%d, first signal %d)",
                  out->width, out->height, out->sig[0]);
-        fallback(out);
+        unset(out, out->width <= 0 || out->height <= 0 ? "the stored configuration has no panel size"
+                                                       : "the stored configuration has no first signal pin");
         return ESP_ERR_INVALID_SIZE;
     }
     return ESP_OK;
@@ -948,11 +914,7 @@ bool panel_darkens(const panel_config_t *c)
 
 static const char *config_origin(const panel_config_t *c)
 {
-    if (c->from_nvs) {
-        return "as the probe measured it";
-    }
-    return c->id[0] ? "COMPILED IN - run the probe to replace this"
-                    : "NOT SET UP - send a setup line";
+    return c->from_nvs ? "as the probe measured it" : "NOT SET UP - send a setup line";
 }
 
 /* The pin map, in the names its bus gives the slots. */
