@@ -80,8 +80,12 @@ esp_err_t panel_config_restore(char *id, size_t size)
     snprintf(id, size, "%s", s_have_current ? s_current.id : "");
     return ESP_OK;
 }
+static bool s_new_field;   /* the setup line grew a field every stored configuration now says */
 int panel_setup_line(const panel_config_t *config, char *out, size_t size)
 {
+    if (s_new_field) {
+        return snprintf(out, size, "id=%s w=%d h=%d batt=-1,0,-1,0 pin=%d", config->id, config->width, config->height, config->sig[0]);
+    }
     const int *fit = config->touch_calibration;
     if (fit[0] != -1) {
         return snprintf(out, size, "id=%s ctrl=ILI9341 bus=spi w=%d h=%d tctrl=XPT2046 tcs=33 tcal=%d,%d,%d,%d,%d", config->id,
@@ -95,7 +99,8 @@ bool panel_ota_unconfirmed(void) { return s_updated; }
 void panel_confirm_wake(void) { s_wakes++; }
 void panel_confirm_restart(void) { s_restarts++; }
 void panel_setup_mqtt_connected(void) { s_mqtt_said++; }
-const char *panel_confirm_firmware(void) { return "0.9.0+launcher.abc1234"; }
+static const char *s_firmware = "0.9.0+launcher.abc1234";
+const char *panel_confirm_firmware(void) { return s_firmware; }
 static uint8_t s_random = 1;
 void panel_confirm_random(uint8_t *out, size_t size)
 {
@@ -114,6 +119,8 @@ static void reset(void)
     memset(&s_built_in, 0, sizeof(s_built_in));
     s_restarts = s_wakes = s_mqtt_said = 0;
     s_updated = false;
+    s_new_field = false;
+    s_firmware = "0.9.0+launcher.abc1234";
     digest_note("kept", &s_current);   /* the glass confirmed it once */
 }
 
@@ -787,6 +794,74 @@ static void test_install_reverted(void)
     CHECK(screen_confirm_boot() == CONFIRM_BOOT_NOTHING && !pending(), "not set up: nothing to ask for");
 }
 
+/* @req OTA-16. A firmware that adds a setup field is not a new install for a configuration a verdict kept. */
+static void test_update_keeps_kept(void)
+{
+    printf("an update over the air of a kept configuration\n");
+    reset();
+    s_firmware = "0.1.3+3be6166c.a955178";
+    s_new_field = true;
+    s_updated = true;
+    CHECK(screen_confirm_boot() == CONFIRM_BOOT_NOTHING && !pending() && s_wakes == 0 && s_restarts == 0,
+          "straight to run, nothing asked, no restart");
+    CHECK(screen_confirm_boot() == CONFIRM_BOOT_NOTHING && !pending(), "and the next boot has nothing to carry");
+
+    reset();
+    s_firmware = "0.1.3+3be6166c.a955178";
+    s_new_field = true;
+    s_current.sig[0] = 5;   /* what the configuration says changed, behind the update's back */
+    s_firmware = "0.9.0+launcher.abc1234";
+    CHECK(screen_confirm_boot() == CONFIRM_BOOT_ASK, "a changed pin on the same firmware asks");
+
+    reset();
+    s_new_field = true;
+    s_firmware = "0.1.3+3be6166c.a955178";
+    panel_nvs_byte_set("setuprvt", "fresh", 1);
+    CHECK(screen_confirm_boot() == CONFIRM_BOOT_ASK, "a probe or USB install of another firmware still asks");
+
+    reset();
+    s_firmware = "0.1.3+3be6166c.a955178";
+    s_new_field = true;
+    s_current = board("another-board");
+    CHECK(screen_confirm_boot() == CONFIRM_BOOT_ASK, "so does another board's configuration");
+
+    reset();
+    s_new_field = true;
+    panel_nvs_byte_set("setuprvt", "pend", 1);
+    panel_nvs_text_set("setuprvt", "src", "page");
+    s_firmware = "0.1.3+3be6166c.a955178";
+    CHECK(screen_confirm_boot() == CONFIRM_BOOT_ASK && pending(), "a trial pending across the update is still asked");
+
+    reset();
+    s_firmware = "0.1.3+3be6166c.a955178";
+    s_new_field = true;
+    panel_nvs_erase("setuprvt", "kfw");   /* an image from before the firmware was recorded */
+    panel_nvs_erase("setuprvt", "kid");
+    CHECK(screen_confirm_boot() == CONFIRM_BOOT_NOTHING && !pending(), "and so does one whose older image recorded neither");
+}
+
+/* @req HW-141. A revert with nothing kept to go back to leaves a kept board's configuration in use. */
+static void test_revert_keeps_board(void)
+{
+    printf("a trial reverted with no previous configuration\n");
+    reset();
+    s_current.width = 400;   /* stored without a verdict, same board */
+    CHECK(screen_confirm_boot() == CONFIRM_BOOT_ASK, "asked for");
+    CHECK(screen_confirm_boot() == CONFIRM_BOOT_REVERT && s_have_current && s_current.width == 400 && s_restarts == 1,
+          "a restart reverts: the stored configuration stays in use");
+    CHECK(strstr(last_report(), "\"reason\":\"restarted\"") != NULL, "and the revert is reported");
+    CHECK(screen_confirm_boot() == CONFIRM_BOOT_NOTHING && !pending() && s_have_current, "it is not asked again");
+
+    reset();
+    s_current.width = 400;
+    screen_confirm_boot();
+    confirm_ask_t ask;
+    confirm_ask_begin(&ask, CONFIRM_TOUCH, 0, "", 0);
+    confirm_ask_tick(&ask, CONFIRM_SECONDS * 1000);
+    screen_confirm_verdict(&ask);
+    CHECK(s_have_current && !strcmp(s_current.id, "confirmed-board"), "so does a timeout");
+}
+
 /* What a resistive panel with calibration `truth` reads where the glass shows a target (no mirror, no swap). */
 static void resistive_taps(confirm_ask_t *ask, const int truth[5], int noise)
 {
@@ -904,6 +979,8 @@ int main(void)
     test_install();
     test_install_reverted();
     test_carry();
+    test_update_keeps_kept();
+    test_revert_keeps_board();
     test_grandfathered();
     test_fitted_by_the_test();
     printf(fails ? "%d FAILED\n" : "all passed\n", fails);

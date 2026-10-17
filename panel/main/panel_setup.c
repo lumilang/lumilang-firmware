@@ -360,6 +360,7 @@ static void setup_defaults(panel_config_t *c)
             }
         }
     }
+    c->battery[1] = c->battery[3] = 0;   /* panel_config.c's defaults: a different blank here changes every digest (OTA-16) */
     c->gap_x = c->gap_y = 0;
     c->dsi_lanes = c->dsi_lane_mbps = c->dsi_ldo_chan = c->dsi_ldo_mv = 0;   /* absent is no DSI link */
     c->rotation = c->madctl = -1;   /* @req HW-70: shown as mounted; no raw MADCTL */

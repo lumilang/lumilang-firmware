@@ -1,8 +1,8 @@
 /* @req HW-73 @req HW-72 @req HW-75
  * Propose, ask, keep or revert, and the report each verdict leaves. NVS "setuprvt" holds the trial (pend, boots,
- * src, in, why), the digests of the configurations last kept and last refused (kept, refused; ksrc grandfathered
- * when an update kept it, skipped when the person did) and the probe's install marker (fresh), "screenq" the
- * reports (r0..r2, next, dropped), "prefs" share and the panel's random id (pid). */
+ * src, in, why, stay), the digests of the configurations last kept and last refused (kept, refused; kfw the firmware
+ * and kid the board that wrote kept; ksrc grandfathered when an update kept it, skipped when the person did) and the
+ * probe's install marker (fresh), "screenq" the reports (r0..r2, next, dropped), "prefs" share and the panel's random id (pid). */
 #include "screen_confirm.h"
 
 #include <stdio.h>
@@ -69,6 +69,7 @@ static void trial_end(void)
     panel_nvs_erase(TRIAL, "boots");
     panel_nvs_erase(TRIAL, "src");
     panel_nvs_erase(TRIAL, "in");
+    panel_nvs_erase(TRIAL, "stay");
 }
 
 /* FNV-1a over the configuration's setup line, eight hex digits; false when it has none. A change to what
@@ -97,6 +98,10 @@ static void digest_note(const char *key, const panel_config_t *config)
     char digest[9];
     if (config_digest(config, digest)) {
         panel_nvs_text_set(TRIAL, key, digest);
+        if (!strcmp(key, "kept")) {
+            panel_nvs_text_set(TRIAL, "kfw", panel_confirm_firmware());
+            panel_nvs_text_set(TRIAL, "kid", config->id);
+        }
     }
 }
 
@@ -147,6 +152,27 @@ static void grandfather(const panel_config_t *config)
     fflush(stdout);
 }
 
+/* Whether the board a verdict kept is this one: 1 yes, 0 another, -1 an older image did not record which. */
+static int kept_board(const panel_config_t *config)
+{
+    char board[sizeof(config->id)];
+    return !panel_nvs_text_get(TRIAL, "kid", board, sizeof(board)) ? -1 : !strcmp(board, config->id);
+}
+
+/* @req OTA-16. A kept digest written by another firmware is written again, to match or not: the setup line may have grown a field. */
+static bool carry_kept(const panel_config_t *config)
+{
+    char kept[9], stamped[40];
+    if (!panel_nvs_text_get(TRIAL, "kept", kept, sizeof(kept)) || kept_board(config) == 0 ||
+        (panel_nvs_text_get(TRIAL, "kfw", stamped, sizeof(stamped)) && !strcmp(stamped, panel_confirm_firmware()))) {
+        return false;
+    }
+    digest_note("kept", config);
+    printf("{\"t\":\"confirm\",\"state\":\"carried\"}\n");
+    fflush(stdout);
+    return true;
+}
+
 /* The first boot after an install: a configuration that describes a panel and that no verdict kept or refused goes on
  * trial, unless an update over the air brought it from an older image; panelprev stays the one to go back to only if a
  * verdict kept it. */
@@ -155,17 +181,24 @@ static void install_trial(bool fresh)
     panel_config_t config;   /* one at a time: app_main's stack holds another */
     char kept[9];
     panel_config_load(&config);   /* none stored: the image's built-in one, or no id */
-    if (!config.id[0] || digest_is("kept", &config) || digest_is("refused", &config)) {
+    if (!config.id[0] || digest_is("refused", &config)) {
+        return;
+    }
+    if ((!fresh && carry_kept(&config)) || digest_is("kept", &config)) {
         return;
     }
     if (!fresh && !panel_nvs_text_get(TRIAL, "kept", kept, sizeof(kept)) && panel_ota_unconfirmed()) {
         grandfather(&config);
         return;
     }
+    bool stay = !fresh && kept_board(&config) == 1;
     if (panel_config_previous(&config) != ESP_OK || !digest_is("kept", &config)) {
         panel_config_forget_previous();
     }
     trial_start("install", false);
+    if (stay) {
+        panel_nvs_byte_set(TRIAL, "stay", 1);   /* a verdict kept this board: a revert with nothing to go back to never erases it */
+    }
 }
 
 esp_err_t panel_settings_propose(const panel_config_t *config, const char *source, bool live)
@@ -754,6 +787,23 @@ static void try_interrupted(void)
     free(line);
 }
 
+/* The configuration a reverted trial leaves in use, named in back_on; empty when the panel is not set up. */
+static void revert_settings(const panel_config_t *config, bool stored, char *back_on, size_t size)
+{
+    char source[16] = "";
+    panel_nvs_text_get(TRIAL, "src", source, sizeof(source));
+    if (!strcmp(source, "install") && config->id[0]) {
+        digest_note("refused", config);   /* a built-in one comes back after the revert: not asked at every boot */
+    }
+    panel_config_t previous;   /* @req HW-141 */
+    if (stored && panel_nvs_byte_get(TRIAL, "stay", 0) && panel_config_previous(&previous) != ESP_OK) {
+        snprintf(back_on, size, "%s", config->id);   /* nothing kept to go back to: this one stays in use */
+    } else if (panel_config_restore(back_on, size) == ESP_ERR_NOT_FOUND) {
+        panel_config_forget();   /* nothing confirmed to go back to: not set up drives no pin */
+        back_on[0] = '\0';
+    }
+}
+
 void screen_confirm_verdict(const confirm_ask_t *ask)
 {
     if (s_keep || s_undo) {
@@ -761,7 +811,7 @@ void screen_confirm_verdict(const confirm_ask_t *ask)
         return;
     }
     panel_config_t config;
-    char back_on[32] = "", source[16] = "";
+    char back_on[32] = "";
     bool stored = panel_config_load(&config) == ESP_OK;
     if (stored) {
         store_fit(&config, ask);
@@ -781,15 +831,7 @@ void screen_confirm_verdict(const confirm_ask_t *ask)
         say_verdict(ask, back_on);
         return;
     }
-    panel_nvs_text_get(TRIAL, "src", source, sizeof(source));
-    if (!strcmp(source, "install") && config.id[0]) {
-        digest_note("refused", &config);   /* a built-in one comes back after the revert: not asked at every boot */
-    }
-    esp_err_t restored = panel_config_restore(back_on, sizeof(back_on));
-    if (restored == ESP_ERR_NOT_FOUND) {
-        panel_config_forget();   /* nothing confirmed to go back to: not set up drives no pin */
-        back_on[0] = '\0';
-    }
+    revert_settings(&config, stored, back_on, sizeof(back_on));
     trial_end();
     plain_text(back_on, sizeof(back_on), back_on);
     say_verdict(ask, back_on);
