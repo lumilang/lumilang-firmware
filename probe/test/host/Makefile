@@ -133,6 +133,7 @@ backtest: $(BUILD)/backtest draw-mutants epd-mutants listen-mutants
 	! grep -Eq '(^|[^0-9A-Fa-f])[0-9A-Fa-f]{2}([:-][0-9A-Fa-f]{2}){5}([^0-9A-Fa-f]|$$)' $(BUILD)/lines.txt   # @req SEC-24: no line carries a MAC
 	while IFS='	' read -r truth pins needles; do case "$$truth" in '#'*|'') continue;; esac; \
 	  $(BUILD)/backtest console "$$truth" "$$needles" "i2cscan $$pins" || exit 1; done < i2c_cases.tsv
+	! $(BUILD)/backtest console i2c_any '"seen"' 'i2cscan 18 17' >/dev/null   # HW-80: a line acknowledging every address lists nothing
 
 # HW-111: the draw cases fail on each planted slip in lamp.c (draw_mutants.tsv).
 draw-mutants: $(BUILD)/backtest

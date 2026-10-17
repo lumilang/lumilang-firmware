@@ -205,11 +205,21 @@ static int touch_address(void)
     return T.touch_reset >= 0 ? s_bus.strapped : T.t_addr;
 }
 
+static bool also_answers(int address)
+{
+    for (int index = 0; index < T.i2c_also_count; index++) {
+        if (T.i2c_also[index] == address) {
+            return true;
+        }
+    }
+    return false;
+}
+
 static bool device_answers(int address)
 {
     bool ch422g = T.t_chip && !strcmp(T.t_chip, "CH422G")
                   && (address == 0x23 || address == 0x24 || address == 0x26 || address == 0x38);
-    bool here = T.i2c_any_address || address == touch_address() || ch422g;
+    bool here = T.i2c_any_address || address == touch_address() || ch422g || also_answers(address);
     return expander_at(address) || (here && world_rail_on() && !(T.i2c_flaky && s_bus.pass > 0 && address == T.t_addr));
 }
 

@@ -111,6 +111,8 @@ typedef struct {
     /* @req HW-80: the touch pair as a bit-level bus (i2cbus.c) rather than the IDF stub */
     bool i2c_model, i2c_stuck_sda, i2c_flaky, i2c_any_address, i2c_no_pullups;
     int i2c_rise_us, i2c_stretch_us, i2c_hold_clocks;   /* hold: SDA low until that many SCL rises */
+    const uint8_t *i2c_also;   /* more parts that answer on the modelled bus, i2c_also_count of them */
+    int i2c_also_count;
     /* @req HW-84: an IO expander on the touch pair (expander_chip NULL: none). Its pin expander_power_pin, an output at
      * expander_power_level, is the touch rail; expander_latch_pin made an output resets the board; expander_driven pins are held
      * by another part at expander_driven_levels. */

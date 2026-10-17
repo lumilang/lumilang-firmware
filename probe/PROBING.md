@@ -54,8 +54,9 @@ WHY: a divider reads as a bus and acknowledges everything (PROBING section 5). H
 Open-drain, no line is driven high. The half period is five rise times, 50-500 us (10 kHz down to 1 kHz). Addresses
 0x08-0x77 are each addressed three times; one missed acknowledge drops the address. More than eight answers, or four in
 a row, mark the whole bus `implausible`; a released one reading low is `contention`. Only address bytes are written.
+An `implausible` bus lists up to 16 kept addresses as `seen` (never confirmed, no identity read); more than 16 lists none.
 
-WHY: a real device answers every time; a fault answers for nobody. HW-80.
+WHY: a real device answers every time; a fault answers for nobody, and a board with many parts answers a lot: the list is weak evidence for the server. HW-80.
 
 ### 0.5 I2C identification (do not implement)
 

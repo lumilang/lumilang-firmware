@@ -134,6 +134,7 @@ bool truth_i2c_case(const char *id, truth_t *truth)
         {"i2c_ft6236", "FT6236", 18, 17, 0x38, 2, 0, 0, false, false, false, false, false},
         {"i2c_pcf8574a", "PCF8574A", 18, 17, 0x38, 2, 0, 0, false, false, false, false, false},
         {"i2c_flaky", "CST816", 18, 17, 0x15, 2, 0, 0, false, true, false, false, false},
+        {"i2c_dense", "ST7123", 18, 17, 0x55, 2, 0, 0, false, false, false, false, false},
         {"i2c_any", "CST816", 18, 17, 0x15, 2, 0, 0, false, false, true, false, false},
         {"i2c_stuck", "CST816", 18, 17, 0x15, 2, 0, 0, true, false, false, false, false},
         {"i2c_clamped", "CST816", 18, 17, 0x15, 2, 0, 0, false, false, false, false, true},
@@ -144,6 +145,8 @@ bool truth_i2c_case(const char *id, truth_t *truth)
         {"i2c_s3_straps", "CST816", 3, 46, 0x15, 2, 0, 0, false, false, false, false, false},
         {"i2c_esp32_strap", "CST816", 12, 13, 0x15, 2, 0, 0, false, false, false, false, false},
     };
+    /* The Tab5's system bus: ES8388, RX8130, a camera, ES7210, INA226, two PI4IOE5V6408, the ST7123 touch, BMI270. */
+    static const uint8_t DENSE[] = {0x10, 0x32, 0x36, 0x40, 0x41, 0x43, 0x44, 0x68};
     for (size_t index = 0; index < sizeof CASES / sizeof CASES[0]; index++) {
         if (strcmp(id, CASES[index].id)) {
             continue;
@@ -159,6 +162,8 @@ bool truth_i2c_case(const char *id, truth_t *truth)
         truth->i2c_any_address = CASES[index].any;
         truth->i2c_no_pullups = CASES[index].no_pullups;
         truth->rail_pin = CASES[index].rail_off ? 15 : -1;
+        truth->i2c_also = strcmp(id, "i2c_dense") ? NULL : DENSE;
+        truth->i2c_also_count = strcmp(id, "i2c_dense") ? 0 : sizeof DENSE;
         return true;
     }
     return false;

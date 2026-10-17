@@ -367,7 +367,7 @@ static bool ch422g(const uint8_t *kept, int count)
            && kept_has(kept, count, 0x38);
 }
 
-/* Above the bound, or a run of neighbours, is a line answering for nobody. */
+/* Above the bound, or a run of neighbours: a dense bus, or a line answering for nobody (told apart by KEPT_MAX). */
 static bool implausible(const uint8_t *kept, int count)
 {
     int run = 1;
@@ -448,6 +448,18 @@ static void found_json(bus_t *bus, const uint8_t *kept, int count, char *json, s
     if (count > 0) {
         snprintf(json + used, size - (size_t) used, "%s\"id_read\":{%s},%s%s%s", bare, outcomes,
                  reasons[0] ? "\"id_why\":{" : "", reasons, reasons[0] ? "}," : "");
+    }
+}
+
+/* `"seen":["0xNN",...],` for an implausible bus; nothing above KEPT_MAX, where a line acknowledging every address is the likelier cause. */
+static void seen_json(const uint8_t *kept, int count, char *json, size_t size)
+{
+    char list[KEPT_MAX * 7] = "";
+    for (int index = 0; index < count && count <= KEPT_MAX; index++) {
+        add_listed(list, sizeof list, kept[index], NULL);
+    }
+    if (list[0]) {
+        snprintf(json, size, "\"seen\":[%s],", list);
     }
 }
 
@@ -567,6 +579,8 @@ void probe_i2c_scan(int sda_gpio, int scl_gpio, const probe_i2c_scan_options_t *
         outcome = bus.failed ? "contention" : implausible(kept, count) ? "implausible" : "ok";
         if (!strcmp(outcome, "ok")) {
             found_json(&bus, kept, count, json, sizeof json, found);
+        } else if (!strcmp(outcome, "implausible")) {
+            seen_json(kept, count, json, sizeof json);
         }
     }
     found->outcome = outcome;
