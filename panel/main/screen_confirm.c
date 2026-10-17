@@ -440,7 +440,7 @@ void confirm_ask_tick(confirm_ask_t *ask, int64_t now_ms)
 
 int confirm_seconds_left(const confirm_ask_t *ask, int64_t now_ms)
 {
-    int64_t left = ask->deadline_ms - now_ms;
+    int64_t left = ask->deadline_ms == CONFIRM_NO_DEADLINE ? 0 : ask->deadline_ms - now_ms;
     return left <= 0 ? 0 : (int) ((left + 999) / 1000);
 }
 

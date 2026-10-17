@@ -221,6 +221,19 @@ static void test_timeout(void)
           "and the corners that were reached, and how long it asked");
 }
 
+/* @req HW-134 */
+static void test_no_deadline(void)
+{
+    printf("an ask with no deadline stays open for a day, then a key keeps it\n");
+    confirm_ask_t ask;
+    confirm_ask_begin(&ask, CONFIRM_KEYS, 1000, "42", 0);
+    ask.deadline_ms = CONFIRM_NO_DEADLINE;
+    confirm_ask_tick(&ask, 1000 + 86400000LL);
+    CHECK(ask.state == CONFIRM_ASKING && confirm_seconds_left(&ask, 5000) == 0, "still asking, no countdown to show");
+    confirm_ask_key(&ask);
+    CHECK(ask.state == CONFIRM_KEPT, "the answer is still taken");
+}
+
 static void test_restart_mid_confirm(void)
 {
     printf("a restart while asking reverts at the next boot\n");
@@ -870,6 +883,7 @@ int main(void)
     test_boot_steps();
     test_kept();
     test_timeout();
+    test_no_deadline();
     test_restart_mid_confirm();
     test_live();
     test_second_proposal();

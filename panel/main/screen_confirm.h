@@ -9,7 +9,7 @@
 #include "panel.h"
 
 #define CONFIRM_SECONDS 30
-#define CONFIRM_PAPER_SECONDS 15   /* added on e-paper, whose full refresh comes first */
+#define CONFIRM_NO_DEADLINE INT64_MAX   /* @req HW-134 an e-paper trial waits for the answer, its refresh is slow and the cable may be loose */
 #define CONFIRM_DIGIT_TRIES 3
 #define CONFIRM_MISSES 3         /* touches outside the target shown before a test fails */
 #define CONFIRM_QUEUE_MAX 3        /* three of CONFIRM_REPORT_MAX fit beside the configuration in a 24 KB NVS */
@@ -149,6 +149,7 @@ void confirm_ask_skip(confirm_ask_t *ask);
 /* A right code is also accepted on a board with keys, and then the input is digits. */
 bool confirm_ask_digits(confirm_ask_t *ask, const char *typed);
 void confirm_ask_tick(confirm_ask_t *ask, int64_t now_ms);
+/* 0 when time is up or the ask has no deadline. */
 int confirm_seconds_left(const confirm_ask_t *ask, int64_t now_ms);
 
 /* A corner target's square: 10 mm, at most a quarter of the short side; on round glass on the diagonals at 72 % of the

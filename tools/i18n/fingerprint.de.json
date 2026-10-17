@@ -113,6 +113,8 @@
   "confirm.touchwrong": "Bild stimmt, Berührung nicht",
   "confirm.nothing": "Ich sehe nichts",
   "confirm.skip": "Prüfung überspringen",
+  "confirm.patient": "Nichts ändert sich, bis Sie antworten: Das Panel behält diese Einrichtung zur Probe, egal wie lange Sie brauchen.",
+  "confirm.paper.check": "Prüfen: Der Schiebeschalter steht auf ON, der Jumper sitzt auf 24 PIN, das Flachbandkabel steckt mit den Kontakten nach unten und der Riegel ist geschlossen. Ein verkehrt eingestecktes Kabel erzeugt keinen Fehler, der Bildschirm bleibt nur unverändert.",
   "confirm.slow": "E-Paper aktualisiert langsam: bis zu 15 s warten.",
   "confirm.skipped": "Ohne Prüfung behalten: Der Bildschirm wurde nicht bestätigt.",
   "confirm.unverifiable": "Dieses Panel hat keine Prüfung auf seinem Bildschirm verlangt, daher ließ sich die Einrichtung hier nicht bestätigen.",

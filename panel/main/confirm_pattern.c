@@ -199,10 +199,10 @@ static void build_text(confirm_pattern_t *pattern, lv_obj_t *root, const confirm
 
 void confirm_pattern_seconds(const confirm_pattern_t *pattern, const confirm_ask_t *ask, int left, bool paper)
 {
-    if (ask->input == CONFIRM_TOUCH) {
-        lv_label_set_text_fmt(pattern->countdown, paper ? "%d s" : "%d", left);
-    } else if (paper) {
+    if (paper) {
         lv_label_set_text(pattern->countdown, PATIENCE);
+    } else if (ask->input == CONFIRM_TOUCH) {
+        lv_label_set_text_fmt(pattern->countdown, "%d", left);
     } else {
         lv_label_set_text_fmt(pattern->countdown, "%d s", left);
     }

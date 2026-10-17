@@ -192,8 +192,10 @@ static void begin(void)
     char digits[3];
     snprintf(digits, sizeof(digits), "%02u", (unsigned) (10 + esp_random() % 90));
     confirm_ask_begin(s_ask, input_here(), now_ms(), digits, esp_random());
-    int seconds = CONFIRM_SECONDS + (panel_display_is_epd() ? CONFIRM_PAPER_SECONDS : 0);   /* the slow refresh first */
-    s_ask->deadline_ms = s_ask->started_ms + seconds * 1000;
+    int seconds = panel_display_is_epd() ? 0 : CONFIRM_SECONDS;   /* @req HW-134 0: no deadline, the page says so */
+    if (!seconds) {
+        s_ask->deadline_ms = CONFIRM_NO_DEADLINE;
+    }
     panel_config_t config;
     if (panel_config_load(&config) == ESP_OK && confirm_needs_fit(&config)) {
         confirm_ask_fitting(s_ask);   /* @req HW-40 */
@@ -218,8 +220,8 @@ static void begin(void)
            confirm_corner_name(confirm_ask_target(s_ask)), s_ask->fitting ? "true" : "false",
            panel_display_is_epd() ? "true" : "false");
     fflush(stdout);
-    ESP_LOGW(TAG, "board settings on trial: asking the glass (%s) for %d s", confirm_input_name(s_ask->input),
-             seconds);
+    ESP_LOGW(TAG, "board settings on trial: asking the glass (%s) %s", confirm_input_name(s_ask->input),
+             seconds ? "for 30 s" : "until the owner answers");
 }
 
 static void finish(void)

@@ -113,6 +113,8 @@
   "confirm.touchwrong": "Picture right, touch wrong",
   "confirm.nothing": "I do not see anything",
   "confirm.skip": "Skip the check",
+  "confirm.patient": "Nothing changes until you answer: the panel keeps this setup on trial, however long you take.",
+  "confirm.paper.check": "Check: the slide switch is ON, the jumper sits on 24 PIN, the ribbon cable is pushed in with its contacts down and its latch closed. A cable the wrong way round gives no error, the screen just stays as it was.",
   "confirm.slow": "E-paper refreshes slowly: wait up to 15 s.",
   "confirm.skipped": "Kept without a check: the screen was not confirmed.",
   "confirm.unverifiable": "This panel did not ask for a check on its screen, so this setup could not be confirmed here.",

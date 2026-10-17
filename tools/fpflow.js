@@ -644,7 +644,7 @@ function makeFingerprint(env) {
   function onConfirm(message) {
     const confirm = F.confirm || (F.confirm = {state: 'waiting', reached: []});
     if (message.state === 'asking') {
-      Object.assign(confirm, {state: 'asking', input: message.input, paper: message.paper === true, until: now() + 1000 * (Number(message.seconds) || 30), reached: [], msg: null});
+      Object.assign(confirm, {state: 'asking', input: message.input, paper: message.paper === true, until: confirmDeadline(message.seconds, now()), reached: [], msg: null});
       env.clearTimeout(F.confirmTimer);
       if (F.skipNext) { F.skipNext = false; env.send('screen skip'); }   // "Install anyway": the owner chose to keep it unchecked
       countdown();
@@ -665,7 +665,7 @@ function makeFingerprint(env) {
     $('fpCheck').dataset.state = 'active';
     if (confirm.state === 'waiting') { box.innerHTML = '<p>' + tx('confirm.wait') + '</p>'; return; }
     const typed = ['digits', 'keys'].includes(confirm.input);
-    box.innerHTML = confirmCardHtml(confirm, Math.max(0, Math.ceil((confirm.until - now()) / 1000)), tx, esc);
+    box.innerHTML = confirmCardHtml(confirm, confirmSecondsLeft(confirm.until, now()), tx, esc);
     // Picture right, touch wrong: the panel goes on with the digits; nothing usable: reverted now, not in 30 s.
     if (confirm.input === 'touch') $('fpTouchWrong').onclick = () => env.send('screen digits');
     $('fpNothing').onclick = () => env.send('setup restore');
@@ -691,7 +691,7 @@ function makeFingerprint(env) {
   function screenReverted(message) {
     const unreached = (Array.isArray(message.unreached) ? message.unreached : []).map(corner => t('corner.' + corner)).join(', ');
     $('fpConfirm').innerHTML = '';
-    screenFailed(t('confirm.reverted', {why: t('confirm.why.' + (message.reason || 'timeout'))}) + (unreached ? ' ' + t('confirm.corners', {corners: unreached}) : ''), true);
+    screenFailed(t('confirm.reverted', {why: t('confirm.why.' + (message.reason || 'timeout'))}) + (unreached ? ' ' + t('confirm.corners', {corners: unreached}) : '') + paperCheck(F.confirm, t), true);
   }
 
   // --- the panel's report of a verdict (HW-72): posted unless the box is ticked, then acknowledged ----------------
@@ -1118,13 +1118,19 @@ function makeWifiCard(environment) {
 // The button names the step it consents to; a lamp map whose backlight slot (last of the bus's signals, as the probe's pl_backlight_slot) is a pin is a test, else a search.
 const BACKLIGHT_SLOT = {spi: 6, rgb: 4};
 // The card while the glass asks (HW-73, HW-106): what to do, the code field when a code is typed, the ways out.
+// @req HW-134. null: the panel set no deadline (an e-paper trial), else the time the countdown ends.
+const confirmDeadline = (seconds, at) => (seconds === 0 ? null : at + 1000 * (Number(seconds) || 30));
+const confirmSecondsLeft = (until, at) => (until === null ? null : Math.max(0, Math.ceil((until - at) / 1000)));
+// The cable checklist after a failed e-paper trial: a loose ribbon gives no error.
+const paperCheck = (confirm, translate) => (confirm.paper ? ' ' + translate('confirm.paper.check') : '');
+// @req HW-134
 function confirmCardHtml(confirm, seconds, tx, escapeHtml) {
   const touch = confirm.input === 'touch', typed = ['digits', 'keys'].includes(confirm.input);
-  return '<p><strong>' + tx('confirm.' + (touch || typed ? confirm.input : 'touch')) + '</strong> ' + tx('confirm.left', {seconds}) + '</p>' +
+  return '<p><strong>' + tx('confirm.' + (touch || typed ? confirm.input : 'touch')) + '</strong> ' + (seconds === null ? tx('confirm.patient') : tx('confirm.left', {seconds})) + '</p>' +
     (touch ? '<p class="hint">' + tx('confirm.reached', {n: confirm.reached.length}) + '</p>' : '') +
     (typed ? '<p><input id="fpConfirmDigits" inputmode="numeric" maxlength="2" autocomplete="off" size="4"> ' +
       '<button class="btn" id="fpConfirmGo">' + tx('proof.check') + '</button></p>' : '') +
-    (confirm.paper ? '<p class="hint">' + tx('confirm.slow') + '</p>' : '') +
+    (confirm.paper ? '<p class="hint">' + tx('confirm.slow') + ' ' + tx('confirm.paper.check') + '</p>' : '') +
     (confirm.msg ? '<p class="hint">' + escapeHtml(confirm.msg) + '</p>' : '') +
     '<p>' + (touch ? '<button class="mini" id="fpTouchWrong">' + tx('confirm.touchwrong') + '</button>' : '') +
     '<button class="mini" id="fpNothing">' + tx('confirm.nothing') + '</button>' +

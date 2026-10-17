@@ -143,7 +143,7 @@ function glass(page, {input, code = '47', paper = false}) {
     } else if (text === 'screen skip') simulator.say({t: 'confirm', state: 'kept', input: 'skipped'});
     else if (text === 'setup restore') simulator.say({t: 'confirm', state: 'reverted', input, reason: 'user', back_on: ''});
   };
-  return () => simulator.say({t: 'confirm', state: 'asking', input, seconds: 30 + (paper ? 15 : 0), target_px: 0, paper});
+  return () => simulator.say({t: 'confirm', state: 'asking', input, seconds: paper ? 0 : 30, target_px: 0, paper});
 }
 const typeCode = async (page, digits) => {
   page.$('fpConfirmDigits').value = digits;
@@ -153,13 +153,16 @@ const typeCode = async (page, digits) => {
 const afterWifi = async page => { page.click('wifiSkip'); await page.clock.advance(50); };   // the optional Wi-Fi step comes before the proof
 const sayings = page => page.$('fpConfirm').textContent.replace(/\s+/g, ' ').trim();
 
-scenario('an e-paper board without touch: the code is typed here, the card asks for patience and offers the ways out (HW-106)', async function epaperDigits() {
+scenario('an e-paper board without touch (HW-134, HW-106): the code is typed here, the card asks for patience and offers the ways out (HW-106)', async function epaperDigits() {
   const page = await pickedAndStored();
   glass(page, {input: 'digits', paper: true})();
   await page.clock.advance(50);
   const words = sayings(page);
-  check(words.includes('Do you see the code on the screen? Type it:') && words.includes('45 s left') &&
-        words.includes('E-paper refreshes slowly: wait up to 15 s.'), 'the question, the longer time and the patience line: ' + words);
+  check(words.includes('Do you see the code on the screen? Type it:') && !words.includes(' s left') && words.includes('Nothing changes until you answer') &&
+        words.includes('E-paper refreshes slowly: wait up to 15 s.') && words.includes('slide switch is ON') && words.includes('24 PIN'),
+        'the question, no countdown, the patience line and the cable checklist: ' + words);
+  await page.clock.advance(120000);
+  check(page.$('fpConfirm').innerHTML.includes('id="fpNothing"') && !page.sim.sent.includes('setup restore'), 'two minutes on, the page still waits and reverts nothing');
   check(page.$('fpConfirm').innerHTML.includes('id="fpNothing"') && words.includes('I do not see anything') && words.includes('Skip the check'),
         'I do not see anything, and Skip the check');
   await typeCode(page, '47');
