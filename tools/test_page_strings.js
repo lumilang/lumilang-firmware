@@ -85,6 +85,11 @@ module.exports = async function stringScenarios({check, scenario}) {
     }
   });
 
+  await scenario('the removed P4 card paragraph stays removed (WEB-4)', async function removedCardParagraph() {
+    const sources = ['mksite.py', 'fpflow.js', 'i18n/fingerprint.en.json', 'i18n/fingerprint.de.json'].map(name => fs.readFileSync(path.join(tools, name), 'utf8'));
+    check(sources.every(text => !text.includes('card.p4')), 'a reference to the removed key card.p4 remains');
+  });
+
   await scenario('the sentences added for the press have a German text of their own (WEB-49)', async function germanDiffers() {
     const read = language => JSON.parse(fs.readFileSync(path.join(tools, 'i18n', 'fingerprint.' + language + '.json'), 'utf8'));
     const en = read('en'), de = read('de');

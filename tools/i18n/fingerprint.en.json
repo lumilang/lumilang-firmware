@@ -143,7 +143,6 @@
   "card.unverified.text": "Its settings come from {source} and have not been seen on a screen yet; the screen check after the install tells.",
   "card.source.link": "the sources at {host}",
   "card.source.maker": "its maker’s sources",
-  "card.p4": "On an ESP32-P4 board this replaces the firmware it is running (a clock, for example) and wipes everything it stored. The image is built for P4 silicon rev v1.3; a rev 3 chip will not boot it.",
   "loop.notpassed": "Not installed: the probe did not pass this candidate, so nothing is written to your board.",
   "loop.needs.probe": "The service's next step runs on the probe, which is no longer on the board. Nothing is installed until the probe has passed: run the probe again, try the next candidate, go back to the list, or stop.",
   "loop.slow": "Still reading; this board is slow to answer.",

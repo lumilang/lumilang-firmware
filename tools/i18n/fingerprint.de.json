@@ -143,7 +143,6 @@
   "card.unverified.text": "Die Einstellungen stammen aus {source} und wurden noch nicht auf einem Bildschirm gesehen; die Bildschirmprüfung nach der Installation zeigt es.",
   "card.source.link": "den Quellen bei {host}",
   "card.source.maker": "den Quellen des Herstellers",
-  "card.p4": "Auf einem ESP32-P4-Board ersetzt das die Firmware, die es gerade ausführt (zum Beispiel eine Uhr), und löscht alles, was es gespeichert hat. Das Image ist für P4-Silizium Rev v1.3 gebaut; ein Chip der Rev 3 startet es nicht.",
   "loop.notpassed": "Nicht installiert: Die Probe hat diesen Kandidaten nicht bestanden, deshalb wird nichts auf dein Board geschrieben.",
   "loop.needs.probe": "Der nächste Schritt des Dienstes läuft auf der Probe, die nicht mehr auf dem Board ist. Es wird nichts installiert, bevor die Probe bestanden ist: Starte die Probe noch einmal, versuche den nächsten Kandidaten, geh zurück zur Liste oder brich ab.",
   "loop.slow": "Ich lese noch; dieses Board antwortet langsam.",
