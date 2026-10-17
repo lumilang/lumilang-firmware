@@ -335,8 +335,12 @@ void ui_wifi_show(void)
      * radio on a list somebody is already looking at. The Scan button is how
      * a person asks for another one. */
     static bool s_asked;
+    const char *unavailable = panel_wifi_unavailable();   /* @req HW-88 */
+    if (unavailable) {
+        snprintf(s_status, sizeof(s_status), "%s", unavailable);
+    }
     draw();
-    if (!s_asked) {
+    if (!s_asked && !unavailable) {
         s_asked = true;
         lv_timer_create(first_scan, 1500, NULL);
     }

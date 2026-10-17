@@ -25,3 +25,20 @@ bool panel_boot_board(const panel_boot_steps_t *steps, panel_config_t *config)
     steps->coprocessor(config);
     return true;
 }
+
+/* @req HW-88. No compiled-in pins: without all seven stated, nothing is driven, the reset line included. */
+bool panel_coprocessor_bring_up(const panel_config_t *config, bool (*link)(const int pins[7]), const char **why)
+{
+    for (int line = 0; line < 7; line++) {
+        if (config->coprocessor_pins[line] < 0) {
+            *why = "This board's configuration has no sdio= pins, so its Wi-Fi chip is not started.";
+            ESP_LOGW(TAG, "%s", *why);
+            return false;
+        }
+    }
+    if (!link(config->coprocessor_pins)) {
+        *why = "The Wi-Fi chip did not answer.";
+        return false;
+    }
+    return true;
+}

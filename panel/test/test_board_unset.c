@@ -218,12 +218,65 @@ static void test_unset_report_repeats(void)
     CHECK(!strstr(said, "timeout") && !strstr(said, "wait_s") && !strstr(said, "compiled"), "and no line speaks of a wait that ends or a board compiled in");
 }
 
+static int s_link_calls, s_linked[7];
+static bool s_link_answers;
+static bool note_link(const int pins[7])
+{
+    s_link_calls++;
+    memcpy(s_linked, pins, sizeof(s_linked));
+    return s_link_answers;
+}
+
+/* @req HW-88. Stores `line`, loads it back as the boot would and brings the coprocessor up on a spy link. */
+static bool brings_up(const char *line, const char **why)
+{
+    char copy[SETUP_LINE_MAX];
+    panel_config_t config;
+    fake_nvs_reset();
+    snprintf(copy, sizeof(copy), "%s", line);
+    dispatch(copy);
+    s_link_calls = 0;
+    s_link_answers = true;
+    *why = NULL;
+    return boots(&config) && panel_coprocessor_bring_up(&s_started, note_link, why);
+}
+
+static void test_coprocessor_needs_stated_pins(void)
+{
+    static const int TAB5_PINS[7] = {12, 13, 11, 10, 9, 8, 15}, SEVEN_B_PINS[7] = {18, 19, 14, 15, 16, 17, 54};
+    const char *why;
+    char bare[SETUP_LINE_MAX];
+    const char *at;
+
+    CHECK(brings_up(TAB5_LINE, &why) && s_link_calls == 1 && !memcmp(s_linked, TAB5_PINS, sizeof(TAB5_PINS)) && !why,
+          "the Tab5's line sdio=12,13,11,10,9,8,15 reaches the link as stated");
+    CHECK(brings_up(BOARDS[2].line, &why) && s_link_calls == 1 && !memcmp(s_linked, SEVEN_B_PINS, sizeof(SEVEN_B_PINS)),
+          "the 7B's line sdio=18,19,14,15,16,17,54 reaches the link as stated");
+
+    snprintf(bare, sizeof(bare), "%s", BOARDS[2].line);
+    at = strstr(bare, " sdio=");
+    CHECK(at != NULL, "the 7B's line carries sdio= to remove");
+    memmove((char *) at, strchr(at + 1, ' ') ? strchr(at + 1, ' ') : "", strlen(at) + 1);
+    CHECK(!strstr(bare, "sdio="), "the 7B's line without sdio=");
+    CHECK(!brings_up(bare, &why) && s_link_calls == 0 && why && strstr(why, "sdio="),
+          "a stored P4 board without sdio= makes no SDIO call and says why");
+
+    CHECK(brings_up(BOARDS[2].line, &why), "the 7B again");
+    s_started.coprocessor_pins[6] = -1;
+    CHECK(!panel_coprocessor_bring_up(&s_started, note_link, &why) && s_link_calls == 1, "a missing reset pin alone starts nothing");
+
+    s_link_answers = false;
+    s_started.coprocessor_pins[6] = 54;
+    CHECK(!panel_coprocessor_bring_up(&s_started, note_link, &why) && strstr(why, "did not answer"), "a link that fails is reported");
+}
+
 int main(void)
 {
     test_nothing_usable_stored();
     test_stored_boards_start();
     test_exact_values_survive();
     test_wide_dsi_line_stores_the_old_default();
+    test_coprocessor_needs_stated_pins();
     test_unset_report_repeats();
     printf(fails ? "%d FAILED\n" : "all passed\n", fails);
     return fails != 0;
