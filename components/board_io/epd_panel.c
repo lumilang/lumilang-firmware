@@ -110,6 +110,11 @@ static bool is_busy(const epd_t *e)
     return gpio_get_level(e->busy) == e->busy_level;
 }
 
+bool epd_panel_busy(esp_lcd_panel_handle_t panel)
+{
+    return is_busy(__containerof(panel, epd_t, base));
+}
+
 static void poll_busy(void *arg)
 {
     epd_t *e = arg;

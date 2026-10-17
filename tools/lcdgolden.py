@@ -165,7 +165,7 @@ def probe_commands(case):
     commands = [f"lamp map {words}", f"lamp map sig={case['sig']}"]
     if case["data"] != "-":
         commands.append(f"lamp map data={case['data']}")
-    return commands + ["lamp white=1 hold=1000"]
+    return commands + ["draw corner hold=1000" if "epaper" in flags else "lamp white=1 hold=1000"]   # an e-paper has no lamp (HW-98)
 
 
 def probe_stream(cases):

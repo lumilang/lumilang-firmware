@@ -504,6 +504,20 @@ static bool consent_question(const char *id)
     return go_question(id) || touch_question(id);
 }
 
+/* @req HW-98. What the board held when each question was put: a question must find an e-paper's pins let go. */
+static char s_asked_state[1024];
+static void note_asked(const char *id)
+{
+    char held[160];
+    pins_held_text(held, sizeof held);
+    snprintf(s_asked_state + strlen(s_asked_state), sizeof s_asked_state - strlen(s_asked_state), "%s:panel=%d:held=%s;", id, g_lcd.exists, held);
+}
+
+void asked_state_text(char *out, size_t size)
+{
+    snprintf(out, size, "%s", s_asked_state);
+}
+
 static void log_q(const char *id, const char *honest_v, const char *given,
                   int flags, const scene_t *s)
 {
@@ -516,6 +530,7 @@ static void log_q(const char *id, const char *honest_v, const char *given,
         e->kind = s ? (int) s->kind : -1;
         e->lit = s ? s->lit : false;
     }
+    note_asked(id);
     op_log.n++;
 }
 

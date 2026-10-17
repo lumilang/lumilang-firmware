@@ -113,6 +113,12 @@ void probe_lamp_command(char *words);
 void probe_draw_command(char *words);
 /* False, having said `{"t":"driver","using":"none"}`, when this build has no driver for the map's controller. @req HW-86 */
 bool probe_driver_check(const lamp_map_t *map);
+/* @req HW-98. An SSD1683 or UC8179 map: one black and white picture, one refresh, no lamp. */
+typedef enum { PROBE_EPD_DRAWN, PROBE_EPD_STUCK, PROBE_EPD_NONE } probe_epd_t;
+bool probe_epaper_map(const lamp_map_t *map);
+bool probe_epd_may_draw(const char *id, const char *pattern);   /* false having said why, before a pin moves */
+probe_epd_t probe_epd_draw(const char *pattern);                /* the panel up; STUCK when BUSY never fell, NONE for no memory */
+int probe_epd_refreshes(void);                                  /* this session's, kept across `lamp map clear` */
 /* The staged map up, oriented and inverted as its line says; false having said why. @req HW-86 */
 bool probe_panel_up_map(const lamp_map_t *map);
 

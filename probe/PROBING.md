@@ -1048,10 +1048,12 @@ part a dozen ways. Where nothing is declared the default is the commonest
 controller **for that bus** — ST7789 on SPI, ILI9488 on parallel — and it is
 announced as the guess it is.
 
-A controller the build has no driver for (every e-paper part, any name not in the table) gets **none**: the
-`driver` record says `"using":"none"`, `"why":"no driver for SSD1683"` and `"drove":[]`, `lamp` and `draw` then end
+A controller the build has no driver for (an e-paper part but SSD1683 and UC8179, and any name not in the table) gets **none**: the
+`driver` record says `"using":"none"`, `"why":"no driver for SSD1677"` and `"drove":[]`, `lamp` and `draw` then end
 with white or drawn `"none"` having driven no pin, sent no SPI and pulsed no reset. The page reads that as *cannot
 test*, never as *failed*. The rescue ladder cannot override it: ST7789's INVOFF is master activation on an SSD1683.
+
+An SSD1683 or UC8179 map with a BUSY pin draws one black and white picture (`draw corner|corners|bars|stripes`, HW-98): one full refresh, BUSY waited out for 12 s at most, the controller put to sleep and every pin let go before the question is asked. A session spends three refreshes; the fourth is refused (`refreshes` in the draw record). It has no lamp: `lamp white=1` answers none.
 
 The rescue ladder still tries a deliberately *different* controller, and that
 stays: a pin map can be right while the corpus is wrong about the part, and

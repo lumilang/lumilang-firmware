@@ -63,6 +63,8 @@ BaseType_t xQueueSend(QueueHandle_t q, const void *in, TickType_t wait);
 SemaphoreHandle_t xSemaphoreCreateCounting(UBaseType_t max, UBaseType_t init);
 BaseType_t xSemaphoreTake(SemaphoreHandle_t s, TickType_t wait);
 BaseType_t xSemaphoreGiveFromISR(SemaphoreHandle_t s, BaseType_t *woken);
+#define xSemaphoreCreateBinary() xSemaphoreCreateCounting(1, 0)
+#define xSemaphoreGive(s) xSemaphoreGiveFromISR((s), NULL)
 
 /* ---- sdkconfig / soc ------------------------------------------------------ */
 #define SOC_LCD_RGB_SUPPORTED 1
@@ -97,6 +99,7 @@ size_t esp_psram_get_size(void);
 #define MALLOC_CAP_SPIRAM (1 << 10)
 void *heap_caps_malloc(size_t n, uint32_t caps);
 size_t heap_caps_get_free_size(uint32_t caps);
+size_t heap_caps_get_largest_free_block(uint32_t caps);
 void esp_rom_delay_us(uint32_t us);
 
 /* ---- gpio ----------------------------------------------------------------- */

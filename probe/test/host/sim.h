@@ -216,6 +216,12 @@ extern gpio_state_t g_gpio;
 /* simhw.c: every pin that changed between driven and floating four times or more, as `gpio:state@ms,...` (H/L driven and read back, h/l driven not read, F floating). */
 void pin_edges_text(char *out, size_t size);
 void pins_left_driven_text(char *out, size_t size);
+void pins_held_text(char *out, size_t size);
+void pins_ever_driven_text(char *out, size_t size);
+/* @req HW-98. Per question: `id:panel=0|1:held=PINS;`, the board's state when it was asked. */
+void asked_state_text(char *out, size_t size);
+/* @req HW-98. The e-paper refreshes the run made, as `WxH:white=N,tl=,br=,edges=` each. */
+void epd_text(char *out, size_t size);
 extern unsigned g_hal_drives;
 extern lcd_state_t g_lcd;
 /* coverage.c: the configuration last started or changed, kept after a

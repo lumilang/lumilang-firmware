@@ -12,6 +12,7 @@
 
 #include "idf_all.h"
 #include "lcd_trace.h"
+#include "epd_panel.h"
 #include "panel_map.h"
 #include "sim.h"
 
@@ -77,7 +78,10 @@ esp_err_t esp_read_mac(uint8_t *mac, esp_mac_type_t type)
 
 uint32_t esp_get_free_heap_size(void) { return 300u * 1024u; }
 size_t esp_psram_get_size(void) { return T.chip == PL_CHIP_ESP32 ? 0 : 8u << 20; }
-void *heap_caps_malloc(size_t n, uint32_t caps) { (void) caps; return malloc(n); }
+/* SIM_HEAP_MAX=BYTES: the largest block the simulated heap will give (a classic ESP32's few tens of kB). */
+static size_t heap_max(void) { return getenv("SIM_HEAP_MAX") ? (size_t) atol(getenv("SIM_HEAP_MAX")) : (size_t) -1; }
+void *heap_caps_malloc(size_t bytes, uint32_t caps) { (void) caps; return bytes > heap_max() ? NULL : malloc(bytes); }
+size_t heap_caps_get_largest_free_block(uint32_t caps) { (void) caps; return heap_max() < 200u * 1024u ? heap_max() : 200u * 1024u; }
 size_t heap_caps_get_free_size(uint32_t caps)
 {
     return (caps & MALLOC_CAP_SPIRAM) ? esp_psram_get_size() - (1u << 20)
@@ -102,16 +106,40 @@ static void edge_note(int gpio)
     s_edge_last[gpio] = ++s_edge_count;
 }
 
-/* The pins still in an output mode, as `43,44`; empty when the run let go of every one. */
-void pins_left_driven_text(char *out, size_t size)
+static uint64_t s_ever_driven;
+
+/* The pins `chosen` picks, as `43,44`; empty when none. */
+static void pins_text(char *out, size_t size, bool (*chosen)(int gpio))
 {
     size_t used = 0;
     out[0] = '\0';
     for (int gpio = 0; gpio <= 48 && used + 4 < size; gpio++) {
-        if (g_gpio.mode[gpio] != GM_INPUT) {
+        if (chosen(gpio)) {
             used += (size_t) snprintf(out + used, size - used, "%s%d", used ? "," : "", gpio);
         }
     }
+}
+
+static bool in_output_mode(int gpio) { return g_gpio.mode[gpio] != GM_INPUT; }
+static bool held(int gpio) { return in_output_mode(gpio) || g_gpio.lcd[gpio]; }
+static bool ever_driven(int gpio) { return s_ever_driven >> gpio & 1ULL; }
+
+/* The pins still in an output mode; empty when the run let go of every one. */
+void pins_left_driven_text(char *out, size_t size)
+{
+    pins_text(out, size, in_output_mode);
+}
+
+/* The pins a question finds held: in an output mode or routed to a peripheral. @req HW-98 */
+void pins_held_text(char *out, size_t size)
+{
+    pins_text(out, size, held);
+}
+
+/* The pins the run ever put in an output mode or wrote: a pin a map names but must never drive stays out of it. @req HW-98 */
+void pins_ever_driven_text(char *out, size_t size)
+{
+    pins_text(out, size, ever_driven);
 }
 
 void pin_edges_text(char *out, size_t size)
@@ -152,6 +180,7 @@ esp_err_t gpio_config(const gpio_config_t *cfg)
                      : (cfg->mode == GPIO_MODE_OUTPUT_OD
                         || cfg->mode == GPIO_MODE_INPUT_OUTPUT_OD) ? GM_OD : GM_INPUT;
         g_gpio.mode[g] = mode;
+        s_ever_driven |= mode != GM_INPUT ? 1ULL << g : 0;
         edge_note(g);
         g_gpio.pull[g] = (cfg->pull_up_en ? GP_UP : GP_NONE) | (cfg->pull_down_en ? GP_DOWN : GP_NONE);
         if (mode != GM_INPUT) {
@@ -170,6 +199,7 @@ esp_err_t gpio_set_level(int gpio, uint32_t level)
         return ESP_ERR_INVALID_ARG;
     }
     g_gpio.out[gpio] = level ? 1 : 0;
+    s_ever_driven |= 1ULL << gpio;
     if (g_gpio.mode[gpio] != GM_INPUT) {
         world_note_drive(gpio, g_gpio.out[gpio], false);
     }
@@ -656,6 +686,14 @@ struct sim_lcd_io {
     bool touch;
 };
 struct sim_lcd_panel { int dummy; };
+/* @req HW-98. The e-paper fake's state (below, before draw_bitmap). */
+static struct {
+    bool live;
+    epd_done_cb_t done;
+    void *context;
+    bool stuck;
+} s_epd;
+static char s_epd_log[640];   /* one entry per refresh, kept for the whole run */
 struct sim_lcd_i80 { int dummy; };
 static struct sim_lcd_panel s_panel_obj;
 static struct sim_lcd_i80 s_i80_obj;
@@ -896,7 +934,7 @@ esp_err_t esp_lcd_panel_init(esp_lcd_panel_handle_t p)
     HAL_DRIVE();
     (void) p;
     lcd_trace_line("panel_init");
-    if (g_lcd.bus != BUS_RGB) {
+    if (g_lcd.bus != BUS_RGB && !s_epd.live) {   /* an e-paper's bytes are components/board_io/test's epd.trace */
         lcd_trace_panel_init(driver_trace_name(g_lcd.driver), g_lcd.bgr);
     }
     if (g_lcd.bus != BUS_RGB && !g_lcd.fb) {
@@ -914,6 +952,8 @@ esp_err_t esp_lcd_panel_init(esp_lcd_panel_handle_t p)
 esp_err_t esp_lcd_panel_del(esp_lcd_panel_handle_t p)
 {
     (void) p;
+    s_epd.live = false;
+    s_epd.stuck = false;
     lcd_trace_line("panel_del");
     if (g_lcd.bus == BUS_RGB) {
         route(g_lcd.de, false);
@@ -931,9 +971,78 @@ esp_err_t esp_lcd_panel_del(esp_lcd_panel_handle_t p)
     return ESP_OK;
 }
 
+/* ---- epd_panel.c, the probe's side (HW-98): board_io's own bytes are components/board_io/test's; here the frame and the pins ---- */
+
+esp_err_t epd_panel_new(esp_lcd_panel_io_handle_t io, const epd_panel_config_t *config, esp_lcd_panel_handle_t *out)
+{
+    (void) io;
+    HAL_DRIVE();
+    lcd_trace_line("panel_new driver=%s reset=%d busy=%d size=%dx%d colour=%d", config->controller == EPD_UC8179 ? "uc8179" : "ssd1683",
+                   config->rst, config->busy, config->width, config->height, config->colour);
+    gpio_config_t reset_pin = {.pin_bit_mask = 1ULL << config->rst, .mode = GPIO_MODE_OUTPUT};
+    gpio_config_t busy_pin = {.pin_bit_mask = 1ULL << config->busy, .mode = GPIO_MODE_INPUT,
+                              .pull_down_en = config->controller != EPD_UC8179, .pull_up_en = config->controller == EPD_UC8179};
+    if (config->rst >= 0) {
+        gpio_config(&reset_pin);
+    }
+    gpio_config(&busy_pin);
+    g_lcd.exists = true;
+    g_lcd.rst = config->rst;
+    memset(&s_epd, 0, sizeof s_epd);
+    s_epd.live = true;
+    *out = &s_panel_obj;
+    return ESP_OK;
+}
+
+void epd_panel_on_done(esp_lcd_panel_handle_t panel, epd_done_cb_t callback, void *context)
+{
+    (void) panel;
+    s_epd.done = callback;
+    s_epd.context = context;
+}
+
+bool epd_panel_busy(esp_lcd_panel_handle_t panel)
+{
+    (void) panel;
+    return s_epd.stuck;
+}
+
+/* The driver takes a whole 1 bpp frame, 1 = white; SIM_EPD_STUCK keeps BUSY high through the cap, SIM_EPD_SILENT never calls back. */
+static esp_err_t epd_draw_frame(int x0, int y0, int x1, int y1, const uint8_t *frame)
+{
+    HAL_DRIVE();
+    int width = x1 - x0, height = y1 - y0, row_bytes = width / 8, edges = 0;
+    unsigned long white = 0;
+    for (int y = 0; y < height; y++) {
+        for (int x = 0; x < width; x++) {
+            white += frame[y * row_bytes + x / 8] >> (7 - x % 8) & 1;
+        }
+    }
+    for (int x = 1; x < width; x++) {
+        edges += (frame[x / 8] >> (7 - x % 8) & 1) != (frame[(x - 1) / 8] >> (7 - (x - 1) % 8) & 1);
+    }
+    snprintf(s_epd_log + strlen(s_epd_log), sizeof s_epd_log - strlen(s_epd_log), "%s%dx%d:white=%lu,tl=%d,br=%d,edges=%d",
+             s_epd_log[0] ? " " : "", width, height, white, frame[0] >> 7 & 1, frame[(size_t) (height - 1) * row_bytes + row_bytes - 1] & 1, edges);
+    lcd_trace_line("epd_draw %d,%d-%d,%d", x0, y0, x1, y1);
+    s_epd.stuck = getenv("SIM_EPD_STUCK") != NULL;
+    if (s_epd.done && !getenv("SIM_EPD_SILENT")) {
+        s_epd.done(s_epd.context);
+    }
+    return ESP_OK;
+}
+
+void epd_text(char *out, size_t size)
+{
+    snprintf(out, size, "%s", s_epd_log);
+}
+
 esp_err_t esp_lcd_panel_draw_bitmap(esp_lcd_panel_handle_t p, int x0, int y0,
                                     int x1, int y1, const void *data)
 {
+    if (s_epd.live) {
+        (void) p;
+        return epd_draw_frame(x0, y0, x1, y1, data);
+    }
     HAL_DRIVE();
     (void) p;
     lcd_trace_draw(x0, y0, x1, y1);

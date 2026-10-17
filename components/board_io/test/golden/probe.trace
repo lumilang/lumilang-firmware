@@ -171,9 +171,35 @@ panel_invert 0
 draw_bitmap first=0,0,800,20 count=24
 panel_del
 == nm-epd-420 spi
-(no esp_lcd call: the probe refuses this map)
+spi_bus sclk=2 mosi=1 miso=-1
+io_spi cs=46 dc=4 pclk_hz=10000000 queue=4 mode=0 cmd_bits=8 param_bits=8 quad=0 done=1
+panel_new driver=ssd1683 reset=5 busy=6 size=400x300 colour=0
+panel_reset
+panel_init
+panel_swap_xy 0
+panel_mirror 0 0
+panel_disp_on 1
+panel_invert 0
+epd_draw 0,0-400,300
+panel_disp_on 0
+panel_del
+io_del
+spi_bus_free
 == trmnl-og-75 spi
-(no esp_lcd call: the probe refuses this map)
+spi_bus sclk=7 mosi=9 miso=-1
+io_spi cs=44 dc=10 pclk_hz=10000000 queue=4 mode=0 cmd_bits=8 param_bits=8 quad=0 done=1
+panel_new driver=uc8179 reset=38 busy=4 size=800x480 colour=0
+panel_reset
+panel_init
+panel_swap_xy 0
+panel_mirror 0 0
+panel_disp_on 1
+panel_invert 0
+epd_draw 0,0-800,480
+panel_disp_on 0
+panel_del
+io_del
+spi_bus_free
 == jc3248w535 qspi
 (no esp_lcd call: the probe refuses this map)
 == sh8601_class qspi

@@ -40,6 +40,7 @@
 #include "logic.h"
 #include "probe.h"
 #include "board_io_display.h"
+#include "epd_panel.h"
 #include "board_io_orient.h"
 #include "board_io_st7701.h"
 #include "board_io_touch.h"
@@ -50,6 +51,7 @@
 static esp_lcd_i80_bus_handle_t   s_i80;
 #endif
 static bool                       s_spi_bus_up;
+static const probe_board_t       *s_epd_board; /* set while the driver in use is an e-paper's: no backlight, its pins let go on the way down (HW-98) */
 static esp_lcd_panel_io_handle_t  s_io;
 static esp_lcd_panel_handle_t     s_panel;
 static esp_lcd_touch_handle_t     s_touch;
@@ -358,14 +360,25 @@ static const board_io_panel_driver_t *choose_driver(const char *controller, prob
         kind = bus == BUS_SPI ? BOARD_IO_PANEL_ST7789 : BOARD_IO_PANEL_ILI9488;
     }
     const board_io_panel_driver_t *driver = board_io_panel_driver(kind);
-    if (!driver || !(driver->buses & (bus == BUS_SPI ? BOARD_IO_BUS_SPI : BOARD_IO_BUS_I80))) {
+    if (!driver || !(driver->buses & (bus == BUS_SPI ? BOARD_IO_BUS_SPI | BOARD_IO_BUS_EPD : BOARD_IO_BUS_I80))) {
         snprintf(why, why_size, "no driver for %s", named ? controller : busy_pin >= 0 ? "a map wired as e-paper"
                                                                                     : "this bus's commonest controller");
+        return NULL;
+    }
+    if ((driver->buses & BOARD_IO_BUS_EPD) && busy_pin < 0) {
+        snprintf(why, why_size, "%s needs a BUSY pin and the map names none", controller);
         return NULL;
     }
     snprintf(why, why_size, "%s", named ? "the controller this map declares"
                                         : "no controller declared - the commonest one on this bus");
     return driver;
+}
+
+/* @req HW-98. The map's controller is an SSD1683 or UC8179: it draws one refreshed picture and has no lamp. */
+bool probe_epaper_map(const lamp_map_t *map)
+{
+    const board_io_panel_driver_t *driver = board_io_panel_driver(board_io_panel_kind(map->controller));
+    return driver && (driver->buses & BOARD_IO_BUS_EPD);
 }
 
 static void driver_say(const char *controller, const board_io_panel_driver_t *driver, const char *why)
@@ -395,6 +408,16 @@ bool probe_driver_check(const lamp_map_t *map)
     return driver != NULL;
 }
 
+/* @req HW-98. An e-paper's sck, mosi, cs, dc, rst and busy go back to floating inputs: none is driven while the question is open. */
+static void epd_release_pins(void)
+{
+    static const int SLOTS[] = {0, 1, 3, 4, 5, 7};
+    for (size_t slot = 0; s_epd_board && slot < sizeof SLOTS / sizeof SLOTS[0]; slot++) {
+        probe_release_one(lcd_pin(s_epd_board->sig[SLOTS[slot]]));
+    }
+    s_epd_board = NULL;
+}
+
 void probe_panel_down(void)
 {
     /* Hand the backlight back as an input rather than leaving it driven; a
@@ -421,6 +444,7 @@ void probe_panel_down(void)
     if (s_i80)   { esp_lcd_del_i80_bus(s_i80);  s_i80 = NULL; }
 #endif
     if (s_spi_bus_up) { board_io_spi_bus_close(); s_spi_bus_up = false; }
+    epd_release_pins();
     s_up = NULL;
 }
 
@@ -438,7 +462,9 @@ static void panel_now_up(const probe_board_t *b)
     if (b->bus != BUS_RGB && (s_gap_x || s_gap_y)) {
         esp_lcd_panel_set_gap(s_panel, s_gap_x, s_gap_y);
     }
-    backlight(b, true);
+    if (!s_epd_board) {
+        backlight(b, true);
+    }
     s_up = b;
     s_last = b;
 }
@@ -773,7 +799,9 @@ static bool bring_up_refused(const probe_board_t *b)
  * its end, which looks like a dead data bus and is not one. False, said, with the bus down. */
 static bool driver_up(const probe_board_t *board, const board_io_panel_driver_t *driver, int reset_gpio)
 {
-    board_io_panel_args_t args = {.io = s_io, .reset_gpio = reset_gpio, .bgr = s_bgr};
+    s_epd_board = (driver->buses & BOARD_IO_BUS_EPD) ? board : NULL;
+    board_io_panel_args_t args = {.io = s_io, .reset_gpio = reset_gpio, .bgr = s_bgr, .busy_gpio = lcd_pin(board->sig[7]),
+                                  .width = board->width, .height = board->height};
     if (driver->create(&args, &s_panel) != ESP_OK) {
         probe_emitf("{\"t\":\"err\",\"msg\":\"panel driver init failed\"}");
         probe_panel_down();
@@ -1298,4 +1326,85 @@ bool probe_bit_stripes(void)
      * reason to agree: this one draws and is then asked about, so it has to
      * arm the settle gate exactly as the other two do. */
     return draw_strips(buf, NULL);
+}
+
+/* @req HW-98. ---- e-paper: one picture, one refresh ---- */
+#define EPD_REFRESH_MAX 3
+#define EPD_SQUARE      48        /* probe_mark_corner()'s */
+#define EPD_WAIT_MS     12000     /* the driver's BUSY cap is 10 s */
+
+static int s_epd_refreshes;
+static SemaphoreHandle_t s_epd_done;
+
+int probe_epd_refreshes(void)
+{
+    return s_epd_refreshes;
+}
+
+/* False, having said why, before any pin moves: a picture an e-paper cannot show in black and white, or a fourth refresh. */
+bool probe_epd_may_draw(const char *id, const char *pattern)
+{
+    bool known = !strcmp(pattern, "corner") || !strcmp(pattern, "corners") || !strcmp(pattern, "bars") || !strcmp(pattern, "stripes");
+    const char *why = !known ? "an e-paper draws corner, corners, bars or stripes in black and white"
+                             : s_epd_refreshes >= EPD_REFRESH_MAX ? "this session's 3 e-paper refreshes are spent: each wears the glass" : NULL;
+    if (why) {
+        probe_emitf("{\"t\":\"refused\",\"id\":\"%s\",\"refreshes\":%d,\"msg\":\"%s\"}", id, s_epd_refreshes, why);
+    }
+    return !why;
+}
+
+/* 1 = white. A square sits on black at the top left, corners adds the bottom right; bars and stripes alternate from black. */
+static bool epd_white(const char *pattern, int x, int y, int width, int height)
+{
+    if (!strcmp(pattern, "bars")) {
+        return (x * 4 / width) & 1;
+    }
+    if (!strcmp(pattern, "stripes")) {
+        return (x * 16 / width) & 1;
+    }
+    bool top_left = x < EPD_SQUARE && y < EPD_SQUARE;
+    return top_left || (!strcmp(pattern, "corners") && x >= width - EPD_SQUARE && y >= height - EPD_SQUARE);
+}
+
+static void epd_done(void *context)
+{
+    (void) context;
+    xSemaphoreGive(s_epd_done);
+}
+
+/* The panel is up. One frame, one full refresh, BUSY waited out for at most EPD_WAIT_MS, then the controller to sleep. */
+probe_epd_t probe_epd_draw(const char *pattern)
+{
+    if (!panel_drawable()) {
+        return PROBE_EPD_NONE;
+    }
+    int width = s_up->width, height = s_up->height;
+    size_t bytes = (size_t) width / 8 * (size_t) height;
+    uint8_t *frame = heap_caps_malloc(bytes, MALLOC_CAP_8BIT);
+    if (!frame) {
+        probe_emitf("{\"t\":\"err\",\"msg\":\"no memory for the %u-byte e-paper frame\",\"largest_free\":%u}", (unsigned) bytes,
+                    (unsigned) heap_caps_get_largest_free_block(MALLOC_CAP_8BIT));
+        return PROBE_EPD_NONE;
+    }
+    memset(frame, 0, bytes);
+    for (int y = 0; y < height; y++) {
+        for (int x = 0; x < width; x++) {
+            frame[(size_t) y * (size_t) (width / 8) + (size_t) (x / 8)] |= (uint8_t) (epd_white(pattern, x, y, width, height) << (7 - x % 8));
+        }
+    }
+    s_epd_done = s_epd_done ? s_epd_done : xSemaphoreCreateBinary();
+    if (!s_epd_done) {
+        free(frame);
+        return PROBE_EPD_NONE;
+    }
+    while (xSemaphoreTake(s_epd_done, 0) == pdTRUE) {}   /* a give left by an earlier refresh that outlived its wait */
+    epd_panel_on_done(s_panel, epd_done, NULL);
+    s_epd_refreshes++;
+    bool settled = esp_lcd_panel_draw_bitmap(s_panel, 0, 0, width, height, frame) == ESP_OK
+                   && xSemaphoreTake(s_epd_done, pdMS_TO_TICKS(EPD_WAIT_MS)) == pdTRUE && !epd_panel_busy(s_panel);
+    free(frame);
+    if (settled) {
+        esp_lcd_panel_disp_on_off(s_panel, false);
+    }
+    return settled ? PROBE_EPD_DRAWN : PROBE_EPD_STUCK;
 }

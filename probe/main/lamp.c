@@ -324,7 +324,7 @@ void probe_lamp_command(char *words)
     if (!lamp_parse(&step, words)) {
         return;
     }
-    if (step.white && !probe_driver_check(&s_map)) {
+    if (step.white && (!probe_driver_check(&s_map) || probe_epaper_map(&s_map))) {   /* an e-paper has no lamp (HW-98) */
         lamp_record(&step, 0, 0, "\"none\"", -1, 0, 0, "");   /* nothing driven: not even the group */
         return;
     }
@@ -356,7 +356,7 @@ const char *probe_staged_up(void)
     if (probe_safe_mode() || probe_panel_is_up() || power_refused()) {
         return "ctrl_refused";
     }
-    if (!probe_driver_check(&s_map)) {
+    if (!probe_driver_check(&s_map) || probe_epaper_map(&s_map)) {
         return "no_driver";
     }
     if (s_map.bus == PL_BUS_RGB) {
@@ -487,10 +487,14 @@ static void draw_record(const draw_pattern_t *pattern, const char *drawn, const 
     draw_observed(observed, sizeof observed, pattern->name, answer ? answer : "", at);
     /* The drawn word and the flags it went out under, so a colour that matches no row can be told from a swap the bus never applied. */
     bool swapped = s_map.swap_bytes && (s_map.bus == PL_BUS_SPI || s_map.bus == PL_BUS_I80);
+    char refreshes[24] = "";   /* @req HW-98: an e-paper's record says how many of the session's refreshes are spent */
+    if (probe_epaper_map(&s_map)) {
+        snprintf(refreshes, sizeof refreshes, ",\"refreshes\":%d", probe_epd_refreshes());
+    }
     probe_emitf("{\"t\":\"draw\",\"pattern\":\"%s\",\"map\":\"%s\",\"drawn\":%s,\"answer\":%s,\"at\":%s,\"mm\":%d,\"failed\":[%s],"
-                "\"hold_ms\":%d,\"shown\":%d,\"obs\":{%s},\"rgb565\":%u,\"bus\":\"%s\",\"bgr\":%d,\"invert\":%d,\"swap_bytes\":%d,\"swap_applied\":%d}",
+                "\"hold_ms\":%d,\"shown\":%d,\"obs\":{%s},\"rgb565\":%u,\"bus\":\"%s\",\"bgr\":%d,\"invert\":%d,\"swap_bytes\":%d,\"swap_applied\":%d%s}",
                 pattern->name, s_map.id, drawn, quoted, quoted_at, millimetres, failed_list, hold_ms, shown, observed, pattern->fill,
-                pl_bus_name(s_map.bus), s_map.bgr, s_map.invert, s_map.swap_bytes, swapped);
+                pl_bus_name(s_map.bus), s_map.bgr, s_map.invert, s_map.swap_bytes, swapped, refreshes);
 }
 
 /* The pattern `words` names and its hold, or NULL having said why. */
@@ -511,13 +515,26 @@ static const draw_pattern_t *draw_parse(char *words, int *hold_ms)
     return NULL;
 }
 
-/* The picture drawn and asked until it is answered; `again` is a request, so it is drawn afresh, at most LAMP_SHOW_MAX times. */
-static int draw_asked(const draw_pattern_t *pattern, int hold_ms, int *shown, bool *drawn)
+/* @req HW-98. An e-paper's picture: up, one refresh, down, all before the question, so no pin is driven while it is open. */
+static const char *epd_picture(const draw_pattern_t *pattern, unsigned long long *failed)
 {
+    static const char *const WORDS[] = {"true", "\"failed\"", "\"none\""};   /* by probe_epd_t */
+    if (!probe_epd_may_draw(s_map.id, pattern->name)) {
+        return WORDS[PROBE_EPD_NONE];
+    }
+    const char *drawn = map_up(failed) ? WORDS[probe_epd_draw(pattern->name)] : WORDS[PROBE_EPD_STUCK];
+    map_down();
+    return drawn;
+}
+
+/* The picture drawn and asked until it is answered; `again` is a request, so it is drawn afresh, at most LAMP_SHOW_MAX times. */
+static int draw_asked(const draw_pattern_t *pattern, int hold_ms, int *shown, const char **drawn, unsigned long long *failed)
+{
+    bool epaper = probe_epaper_map(&s_map);
     int answer;
     do {
-        *drawn = draw_picture(pattern);
-        answer = *drawn ? probe_ask(pattern->id, pattern->question, PROBE_UI_BUTTONS, pattern->options, pattern->count, hold_ms) : -1;
+        *drawn = epaper ? epd_picture(pattern, failed) : draw_picture(pattern) ? "true" : "\"failed\"";
+        answer = !strcmp(*drawn, "true") ? probe_ask(pattern->id, pattern->question, PROBE_UI_BUTTONS, pattern->options, pattern->count, hold_ms) : -1;
         (*shown)++;
     } while (answer >= 0 && !strcmp(pattern->options[answer].value, "again") && *shown < LAMP_SHOW_MAX);
     return answer >= 0 && !strcmp(pattern->options[answer].value, "again") ? -1 : answer;
@@ -555,12 +572,12 @@ void probe_draw_command(char *words)
     }
     unsigned long long failed = 0;
     int shown = 0, millimetres = -1, answer = -1;
-    bool drawn = false, up = map_up(&failed);
-    if (up) {
-        answer = draw_asked(pattern, hold_ms, &shown, &drawn);
+    const char *drawn = "\"failed\"";
+    if (probe_epaper_map(&s_map) || map_up(&failed)) {
+        answer = draw_asked(pattern, hold_ms, &shown, &drawn, &failed);
     }
     const char *at = draw_followed(pattern, answer, hold_ms, &millimetres);
     map_down();
-    draw_record(pattern, drawn ? "true" : "\"failed\"", answer >= 0 ? pattern->options[answer].value : NULL, at, millimetres, failed, hold_ms, shown);
+    draw_record(pattern, drawn, answer >= 0 ? pattern->options[answer].value : NULL, at, millimetres, failed, hold_ms, shown);
 }
 /* @req end */

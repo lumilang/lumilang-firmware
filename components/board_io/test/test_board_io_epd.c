@@ -104,6 +104,7 @@ static void draw(esp_lcd_panel_handle_t panel, const void *frame, int width, int
     epd_stub_advance(wait_ms);
     flush_line();
     expect(s_done_count == before + 1, label);
+    expect(!epd_panel_busy(panel), "BUSY has fallen when the frame is handed back");
 }
 
 static void run_controller(epd_controller_t controller, int width, int height, bool colour, const char *name)
@@ -159,6 +160,7 @@ static void run_controller(epd_controller_t controller, int width, int height, b
     }
     flush_line();
     expect(s_done_count == before + 1 && epd_stub_warnings == warned + 1, "a stuck BUSY hands the frame back once, said");
+    expect(epd_panel_busy(panel), "a stuck BUSY still reads working when the frame is handed back");
     printf("stuck refresh handed back after %u ms\n", s_done_ms - started);
     s_stuck = false;
     epd_stub_busy(BUSY_PIN, 0, 0);

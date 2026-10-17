@@ -1,0 +1,13 @@
+# name	sed edit on probe/main/display.c
+the fourth refresh is allowed	s/s_epd_refreshes >= EPD_REFRESH_MAX/s_epd_refreshes > EPD_REFRESH_MAX/
+a refresh is not counted	s/    s_epd_refreshes++;//
+the frame starts white	s/    memset(frame, 0, bytes);/    memset(frame, 0xff, bytes);/
+the bars begin white	s/return (x \* 4 \/ width) \& 1;/return !((x * 4 \/ width) \& 1);/
+the stripes are eight	s/return (x \* 16 \/ width) \& 1;/return (x * 8 \/ width) \& 1;/
+the corners lack the second square	s/(!strcmp(pattern, "corners") \&\& x >= width - EPD_SQUARE/(0 \&\& x >= width - EPD_SQUARE/
+the square is not 48 pixels	s/#define EPD_SQUARE      48 /#define EPD_SQUARE      40 /
+a stuck BUSY reads as drawn	s/ \&\& !epd_panel_busy(s_panel);/;/
+the pins are held after the panel goes	s/^    epd_release_pins();$//
+an e-paper gets a backlight	s/    if (!s_epd_board) {/    if (1) {/
+the busy-less map is accepted	s/(driver->buses \& BOARD_IO_BUS_EPD) \&\& busy_pin < 0/0/
+a fill is accepted	s/bool known = !strcmp(pattern, "corner") ||/bool known = 1 || !strcmp(pattern, "corner") ||/
