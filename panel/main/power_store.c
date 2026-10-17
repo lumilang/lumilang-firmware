@@ -26,6 +26,13 @@ bool power_store_save(const power_config_t *config)
     return true;
 }
 
+bool power_store_set_local(power_key_t key, uint32_t value)
+{
+    power_config_t config;
+    power_store_load(&config);
+    return power_config_set_local(&config, key, value) && power_store_save(&config);
+}
+
 bool power_store_accept(const char *json, size_t length)
 {
     power_config_t config;

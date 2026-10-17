@@ -82,6 +82,7 @@ static void hold_step(unsigned down, uint32_t now)
         break;
     }
     if (s_k.hold.counting) panel_idle_key();   /* a held key is a person at the panel */
+    if (down) power_key_activity();            /* @req PWR-1: the 20 s window stays open while a key is down */
 }
 
 static void read_cb(lv_indev_t *in, lv_indev_data_t *d)

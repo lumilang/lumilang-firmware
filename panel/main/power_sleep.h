@@ -34,6 +34,21 @@ bool power_frame_wanted(const uint8_t *frame, size_t bytes, uint32_t *hash, bool
 void power_frame_drawn(uint32_t hash);
 /* The cell is below the floor: panel_config.c writes nothing to flash and no frame is drawn. */
 bool power_flash_blocked(void);
+/* PWR-5. The panel sleeps: panel_ota.c draws no percent frames, polls no manifest on a minute and leaves the confirming to
+ * the core, which confirms after a wake that also reached the update source. */
+bool power_sleeper(void);
+/* A tool's HOLD: stay awake for `seconds` (at most 30 minutes), 0 lets go. Taken on the next pass of the LVGL task. */
+void power_hold_for(uint32_t seconds);
+/* The stored power config changed (the settings sheet): apply it now, as a retained one would be. */
+void power_config_changed(void);
+bool power_confirm_deferred(void);
+bool power_updates_follow_wakes(void);
+/* The watch task's word on the check the core asked for: it reached the update source or it did not. */
+void power_update_finished(bool reached);
+/* False when the cell is below the rest floor (the refusal is reported once in the next power report). */
+bool power_update_install_allowed(void);
+/* Half way through a transfer the cell is read again: false when it has sagged below the floor. */
+bool power_update_midway_ok(void);
 /* What cap_control's weak hooks ask the core (cap_control.c), answered here. */
 int core_sleep_kind(void);
 void core_link_event(int event);
@@ -53,4 +68,12 @@ static inline void power_join_failed(void) {}
 static inline bool power_frame_wanted(const uint8_t *frame, size_t bytes, uint32_t *hash, bool *gathering) { (void) frame; (void) bytes; (void) hash; (void) gathering; return true; }
 static inline void power_frame_drawn(uint32_t hash) { (void) hash; }
 static inline bool power_flash_blocked(void) { return false; }
+static inline bool power_sleeper(void) { return false; }
+static inline void power_hold_for(uint32_t seconds) { (void) seconds; }
+static inline void power_config_changed(void) {}
+static inline bool power_confirm_deferred(void) { return false; }
+static inline bool power_updates_follow_wakes(void) { return false; }
+static inline void power_update_finished(bool reached) { (void) reached; }
+static inline bool power_update_install_allowed(void) { return true; }
+static inline bool power_update_midway_ok(void) { return true; }
 #endif

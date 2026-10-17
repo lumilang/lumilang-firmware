@@ -31,7 +31,7 @@ enum {
 #define POWER_HOLD_MAX_SECONDS 1800
 #define POWER_UPDATE_CHECK_DEFAULT_SECONDS 3600
 #define POWER_UPDATE_CHECK_MIN_SECONDS 300
-#define POWER_RECORD_VERSION 2
+#define POWER_RECORD_VERSION 3
 #define POWER_INTERVAL_DEEP_MIN_SECONDS 60
 #define POWER_INTERVAL_LIGHT_MIN_SECONDS 10
 #define POWER_INTERVAL_MAX_SECONDS 86400
@@ -95,6 +95,7 @@ typedef struct {
     uint8_t wakes_since_battery;
     uint8_t battery_band;
     uint8_t failures;
+    uint8_t update_failures;     /* update checks in a row that did not reach the update source: each doubles the wait, three times */
     uint8_t wifi_channel;
     uint8_t wifi_access_point[6];
     uint32_t checksum;
@@ -106,9 +107,23 @@ bool power_record_valid(const power_record_t *record);
 /* What the glass needs for `hash`. Full when the glass is unknown, the controller lost its old image, ten partials
  * have passed or a day has; none when the hash is the one on the glass. */
 power_refresh_t power_refresh_choose(const power_record_t *record, uint32_t hash, bool controller_holds_image);
-/* An update check is due when the last is as old as interval_seconds, or none was made; independent of the wake rhythm. */
+/* An update check is due when the last is as old as interval_seconds, or none was made; independent of the wake rhythm.
+ * Each failed one in a row doubles the wait (three times at most, one day at most). */
 bool power_update_check_due(const power_record_t *record, uint32_t interval_seconds);
 void power_record_update_checked(power_record_t *record);
+void power_record_update_failed(power_record_t *record);
+
+#define POWER_TRANSFER_STALL_MS 120000
+/* A transfer that has reported nothing for two minutes is let go, and its lease with it. */
+bool power_transfer_stalled(uint32_t last_progress_ms, uint32_t now_ms);
+/* An image still unconfirmed when the panel is let sleep has had its 10 minutes: it is refused and rolled back. */
+bool power_probation_over(bool unconfirmed, power_decision_t decision);
+
+typedef enum { POWER_UPDATE_NONE, POWER_UPDATE_CHECK, POWER_UPDATE_LOW_BATTERY } power_update_t;
+/* Whether this wake looks for a newer image. An unconfirmed image must reach the update source whatever the hour;
+ * below the rest floor a due check is refused. */
+power_update_t power_update_decide(const power_record_t *record, uint32_t interval_seconds, bool unconfirmed,
+                                   bool has_battery, uint8_t battery_percent);
 void power_record_drawn(power_record_t *record, power_refresh_t kind, uint32_t hash);
 /* A wake ended: time asleep counts toward the daily full refresh; a failed wake raises the backoff, a good one clears it. */
 void power_record_wake_end(power_record_t *record, uint32_t seconds, bool wake_failed);

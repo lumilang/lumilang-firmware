@@ -1,5 +1,6 @@
 /* @req PWR-1 @req PWR-2 */
 #include "power_state.h"
+#include "power_battery.h"
 
 #include <string.h>
 
@@ -163,13 +164,41 @@ power_refresh_t power_refresh_choose(const power_record_t *record, uint32_t hash
 
 bool power_update_check_due(const power_record_t *record, uint32_t interval_seconds)
 {
-    return record->seconds_since_update_check >= interval_seconds;
+    uint64_t wait = (uint64_t) interval_seconds << (record->update_failures < 3 ? record->update_failures : 3);
+    if (wait > POWER_INTERVAL_MAX_SECONDS && interval_seconds <= POWER_INTERVAL_MAX_SECONDS) wait = POWER_INTERVAL_MAX_SECONDS;
+    return record->seconds_since_update_check >= wait;
 }
 
 void power_record_update_checked(power_record_t *record)
 {
     record->seconds_since_update_check = 0;
+    record->update_failures = 0;
     power_record_seal(record);
+}
+
+void power_record_update_failed(power_record_t *record)
+{
+    record->seconds_since_update_check = 0;
+    if (record->update_failures < UINT8_MAX) record->update_failures++;
+    power_record_seal(record);
+}
+
+bool power_transfer_stalled(uint32_t last_progress_ms, uint32_t now_ms)
+{
+    return now_ms - last_progress_ms > POWER_TRANSFER_STALL_MS;
+}
+
+bool power_probation_over(bool unconfirmed, power_decision_t decision)
+{
+    return unconfirmed && decision != POWER_STAY;
+}
+
+power_update_t power_update_decide(const power_record_t *record, uint32_t interval_seconds, bool unconfirmed,
+                                   bool has_battery, uint8_t battery_percent)
+{
+    if (unconfirmed) return POWER_UPDATE_CHECK;
+    if (!power_update_check_due(record, interval_seconds)) return POWER_UPDATE_NONE;
+    return has_battery && battery_percent < POWER_BATTERY_UPDATE_MIN_PERCENT ? POWER_UPDATE_LOW_BATTERY : POWER_UPDATE_CHECK;
 }
 
 void power_record_drawn(power_record_t *record, power_refresh_t kind, uint32_t hash)

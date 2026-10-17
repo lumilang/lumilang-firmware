@@ -59,6 +59,8 @@
 #include "panel_time.h"
 #include "plug.h"
 #include "plug_doc.h"
+#include "power_sleep.h"
+#include "power_store.h"
 
 static const char *TAG = "settings";
 
@@ -114,6 +116,8 @@ static bool s_handed_off;
 #define VERB_OTA     "sys.ota_check"
 #define VERB_ROTATE  "sys.rotate"   /* the rotation field's submit; the pick arrives as text */
 #define VERB_FPS     "sys.fps"
+#define VERB_SLEEP   "sys.sleep"     /* the sleep field's submit, like the rotation's: the pick arrives as text */
+#define VERB_INTERVAL "sys.checkin"
 
 /* "on"/"off", named rather than a ternary inline in build() - that function
  * is already at complexcheck's own ceiling, and a branch belongs to the
@@ -142,6 +146,39 @@ static void append_fps_row(void)
         "{\"type\":\"label\",\"id\":\"set_fpsv\",\"text\":\"%s\","
         "\"class\":\"k\"}]}]},",
         onoff(fps_overlay_enabled()));
+}
+
+/* @req PWR-3. The check-in intervals the sheet offers; Home Assistant may set others and the field then marks none. */
+static const struct {
+    const char *label;
+    uint32_t seconds;
+} INTERVAL_CHOICE[] = { { "5 min", 300 }, { "15 min", 900 }, { "1 hour", 3600 }, { "4 hours", 14400 } };
+#define INTERVAL_CHOICES ((int) (sizeof INTERVAL_CHOICE / sizeof INTERVAL_CHOICE[0]))
+
+/* Sleep and its check-in interval, on a panel that can sleep: an e-paper one. Written stamped as the panel's own. */
+static void append_sleep_fields(void)
+{
+    if (!panel_display_is_epd()) {
+        return;
+    }
+    power_config_t config;
+    power_store_load(&config);
+    char picked[32] = "";
+    for (int index = 0; index < INTERVAL_CHOICES; index++) {
+        if (INTERVAL_CHOICE[index].seconds == config.interval_seconds) {
+            snprintf(picked, sizeof picked, "\"value\":\"%s\",", INTERVAL_CHOICE[index].label);
+        }
+    }
+    plug_doc_writef(s_w,
+        "{\"type\":\"col\",\"width\":\"fill\",\"align\":\"start\",\"gap\":\"0.3mm\",\"children\":["
+        "{\"type\":\"label\",\"text\":\"Sleep\",\"class\":\"k\"},"
+        "{\"type\":\"input\",\"id\":\"set_sleep\",\"kind\":\"segmented\",\"width\":\"fill\",\"height\":\"7mm\","
+        "\"options\":[\"off\",\"deep\"],\"value\":\"%s\",\"on\":{\"submit\":\"" VERB_SLEEP "\"}}]},"
+        "{\"type\":\"col\",\"width\":\"fill\",\"align\":\"start\",\"gap\":\"0.3mm\",\"children\":["
+        "{\"type\":\"label\",\"text\":\"Check in every\",\"class\":\"k\"},"
+        "{\"type\":\"input\",\"id\":\"set_checkin\",\"kind\":\"segmented\",\"width\":\"fill\",\"height\":\"7mm\","
+        "\"options\":[\"5 min\",\"15 min\",\"1 hour\",\"4 hours\"],%s\"on\":{\"submit\":\"" VERB_INTERVAL "\"}}]},",
+        config.mode == POWER_MODE_DEEP ? "deep" : "off", picked);
 }
 
 /* @req UI-115 @req UI-18. The four turns in one segmented field (one LVGL object), the turn the glass is in chosen.
@@ -470,6 +507,7 @@ static void build(void)
         navbar_mode_name(navbar_mode()));
     append_fps_row(); /* @req UI-33 */
     append_rotation_field(); /* @req UI-115 */
+    append_sleep_fields(); /* @req PWR-3 */
 
     /* Same idiom as Wi-Fi and Navigation above: a row that is a button,
      * value on the right. The tap starts an asynchronous check - the row
@@ -862,9 +900,41 @@ static void apply_pick(void *unused)
     ui_settings_show();   /* the field says the turn the glass is in, whatever came of the pick */
 }
 
+static void sheet_again(void *unused)
+{
+    (void) unused;
+    ui_settings_show();
+}
+
+/* @req PWR-3. A pick of the sleep or check-in field: stored stamped as the panel's own, applied now, the sheet redrawn. */
+static bool power_pick(const char *verb, const char *pick)
+{
+    bool sleep = !strcmp(verb, VERB_SLEEP);
+    if (!pick || (!sleep && strcmp(verb, VERB_INTERVAL))) {
+        return false;
+    }
+    uint32_t value = (uint32_t) -1;
+    if (sleep) {
+        value = !strcmp(pick, "deep") ? POWER_MODE_DEEP : !strcmp(pick, "off") ? POWER_MODE_OFF : value;
+    }
+    for (int index = 0; !sleep && index < INTERVAL_CHOICES; index++) {
+        if (!strcmp(pick, INTERVAL_CHOICE[index].label)) {
+            value = INTERVAL_CHOICE[index].seconds;
+        }
+    }
+    if (value != (uint32_t) -1 && power_store_set_local(sleep ? POWER_KEY_SLEEP : POWER_KEY_INTERVAL, value)) {
+        power_config_changed();
+    }
+    lv_async_call(sheet_again, NULL);
+    return true;
+}
+
 /* Deferred: the field is still inside its own event, and the sheet is rebuilt over it. */
 bool ui_settings_text(const char *verb, const char *pick)
 {
+    if (verb && power_pick(verb, pick)) {
+        return true;
+    }
     if (!verb || strcmp(verb, VERB_ROTATE)) {
         return false;
     }

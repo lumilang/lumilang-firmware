@@ -57,6 +57,7 @@
 #include "freertos/FreeRTOS.h"
 #include "freertos/task.h"
 #include "lvgl.h"
+#include "power_sleep.h"
 #include "power_store.h"
 
 #ifdef ESP_PLATFORM
@@ -907,6 +908,9 @@ bool ctrl_health(char *out, size_t n)
     size_t at = (size_t) wrote;
     /* @req HA-40 - 1 once the clock is synced: what a document's g.time.valid reads. */
     health_append(out, n, &at, ",\"time\":%d", panel_time_state() == PANEL_TIME_SYNCED);
+    if (panel_ota_rolled_back()[0]) {   /* @req OTA-4: the version the bootloader left behind */
+        health_append(out, n, &at, ",\"rolled_back\":\"%s\"", panel_ota_rolled_back());
+    }
     if (panel_ota_key()) {
         /* @req DEV-14 - otaflash pushes only an image signed by this key. */
         health_append(out, n, &at, ",\"ota_key\":\"%s\"", panel_ota_key());
@@ -1839,6 +1843,20 @@ static void power_verb(const char *arguments)
     reply("%s", out);
 }
 
+/* @req PWR-1. HOLD [seconds]: a sleeping panel stays awake that long (at most 30 minutes, 600 s without a number); 0 lets go. */
+static void hold_verb(const char *arguments)
+{
+    char *end = NULL;
+    unsigned long seconds = *arguments ? strtoul(arguments, &end, 10) : 600;
+    if (end && (end == arguments || *end)) {
+        reply("@@ERR HOLD takes nothing or the seconds to stay awake\n");
+        return;
+    }
+    if (seconds > POWER_HOLD_MAX_SECONDS) seconds = POWER_HOLD_MAX_SECONDS;
+    power_hold_for((uint32_t) seconds);
+    reply("@@HOLD {\"seconds\":%lu}\n", seconds);
+}
+
 /* Verbs matched as a whole word, each handed the rest of its line. */
 static const struct {
     const char *word;
@@ -1850,6 +1868,7 @@ static const struct {
     {"CHAIN", chain_verb},
     {"LOADER", loader_verb},
     {"POWER", power_verb},
+    {"HOLD", hold_verb},
 };
 
 static bool word_verb(const char *line)

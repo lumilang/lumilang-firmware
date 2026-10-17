@@ -5,6 +5,7 @@
 #include <stdio.h>
 #include <string.h>
 
+#include "power_battery.h"
 #include "power_state.h"
 
 static int fails, checks;
@@ -114,6 +115,12 @@ static void interaction_window(void)
     ok(!power_key_pressed(&state, 1000 + 36000), "a key after the window is not an interaction");
     state = begin(POWER_MODE_DEEP, POWER_WAKE_TIMER, 0);
     ok(!power_key_pressed(&state, 10), "a timer wake has no window");
+    power_wake_begin(&state, POWER_MODE_DEEP, POWER_WAKE_KEY, 3600, 0);
+    power_work_done(&state);
+    bool kept = true;
+    for (uint32_t at = 100; at <= 12000; at += 100) kept = kept && power_key_pressed(&state, at);   /* the 10 s settings hold, polled */
+    ok(kept && power_decide(&state, 12000 + 19999) == POWER_STAY, "a key held down renews the window at every poll, past 20 s");
+    ok(power_decide(&state, 12000 + 20000) == POWER_SLEEP, "and 20 s after it is let go the panel may sleep");
 }
 
 static void clamps(void)
@@ -207,10 +214,67 @@ static void record(void)
     power_record_wake_end(&record, 60, false);
     ok(!power_update_check_due(&record, 3600), "a short wake after a check is not due");
     ok(power_update_check_due(&record, 60), "a configured interval of a minute is due");
+    power_record_reset(&record);
+    power_record_update_checked(&record);
+    power_record_update_failed(&record);
+    power_record_wake_end(&record, 3000, false);
+    ok(!power_update_check_due(&record, 3600), "one failed check doubles the wait: 50 minutes is not an hour and a half");
+    power_record_wake_end(&record, 4200, false);
+    ok(power_update_check_due(&record, 3600), "and 2 hours is");
+    power_record_update_failed(&record);
+    power_record_update_failed(&record);
+    power_record_update_failed(&record);
+    power_record_update_failed(&record);
+    power_record_wake_end(&record, 3600 * 7, false);
+    ok(!power_update_check_due(&record, 3600), "four failures wait 8 hours, not more: 7 hours is early");
+    power_record_wake_end(&record, 3600, false);
+    ok(power_update_check_due(&record, 3600), "and 8 hours is due");
+    power_record_update_checked(&record);
+    ok(record.update_failures == 0, "a check that reached the source clears the count");
+    power_record_reset(&record);
+    power_record_update_failed(&record);
+    power_record_wake_end(&record, 80000, false);
+    ok(power_update_check_due(&record, 86400 / 2 + 1) == false, "a day is the longest wait");
+    power_record_wake_end(&record, 86400, false);
+    ok(power_update_check_due(&record, 86400), "and a day passes it");
     record.version = POWER_RECORD_VERSION + 1;
     power_record_seal(&record);
     ok(!power_record_valid(&record), "a record of another layout version is a first wake");
     ok(sizeof record <= 64, "the record stays small in RTC memory");
+}
+
+static void transfer_and_probation(void)
+{
+    power_state_t state = begin(POWER_MODE_DEEP, POWER_WAKE_TIMER, 0);
+    power_work_done(&state);
+    power_lease_take(&state, POWER_LEASE_UNCONFIRMED_IMAGE, 1000);
+    ok(power_decide(&state, 1000 + 599999) == POWER_STAY, "an unconfirmed image holds the panel awake for 10 minutes");
+    power_decision_t after = power_decide(&state, 1000 + 600000);
+    ok(after == POWER_SLEEP && power_probation_over(true, after), "and then the panel may sleep: the image is refused and rolled back");
+    ok(!power_probation_over(false, after) && !power_probation_over(true, POWER_STAY), "a confirmed image, or one still held, is not rolled back");
+    state = begin(POWER_MODE_DEEP, POWER_WAKE_TIMER, 0);
+    power_work_done(&state);
+    power_lease_take(&state, POWER_LEASE_TRANSFER, 0);
+    power_lease_take(&state, POWER_LEASE_TRANSFER, 200000);
+    ok(power_decide(&state, 200000 + 299999) == POWER_STAY, "progress renews the 5 minute transfer lease");
+    ok(power_decide(&state, 200000 + 300000) == POWER_SLEEP, "and without it the lease ends");
+    ok(!power_transfer_stalled(1000, 1000 + 120000) && power_transfer_stalled(1000, 1000 + 120001), "two minutes without progress is a stall");
+    ok(!power_transfer_stalled(UINT32_MAX - 10, 100), "the stall test survives the millisecond clock wrapping");
+}
+
+static void update_decision(void)
+{
+    power_record_t record;
+    power_record_reset(&record);
+    power_record_update_checked(&record);
+    ok(POWER_BATTERY_UPDATE_MIN_PERCENT == 30, "an update needs 30 % at rest");
+    ok(power_update_decide(&record, 3600, false, true, 80) == POWER_UPDATE_NONE, "an hour has not passed: no check");
+    ok(power_update_decide(&record, 3600, true, true, 80) == POWER_UPDATE_CHECK, "an unconfirmed image checks at once");
+    power_record_wake_end(&record, 3600, false);
+    ok(power_update_decide(&record, 3600, false, true, 80) == POWER_UPDATE_CHECK, "an hour on: check");
+    ok(power_update_decide(&record, 3600, false, true, 29) == POWER_UPDATE_LOW_BATTERY, "29 % at rest refuses the check");
+    ok(power_update_decide(&record, 3600, false, true, 30) == POWER_UPDATE_CHECK, "30 % does not");
+    ok(power_update_decide(&record, 3600, false, false, 0) == POWER_UPDATE_CHECK, "a board with no cell is never short of one");
 }
 
 int main(void)
@@ -223,6 +287,8 @@ int main(void)
     clamps();
     wake_keys();
     record();
+    update_decision();
+    transfer_and_probation();
     printf("test_power_state: %d checks, %d failed\n", checks, fails);
     return fails ? 1 : 0;
 }

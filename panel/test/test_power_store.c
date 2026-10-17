@@ -35,6 +35,11 @@ int main(void)
     ok(!strncmp(reply, "@@POWER {\"result\":\"current\",\"config\":{\"rev\":0,\"sleep\":\"off\"", 56) && reply[strlen(reply) - 1] == '\n',
        "a bare POWER shows the config");
 
+    ok(power_store_set_local(POWER_KEY_SLEEP, POWER_MODE_DEEP) && power_store_set_local(POWER_KEY_INTERVAL, 3600), "a change at the panel is stored");
+    power_store_load(&config);
+    ok(config.mode == POWER_MODE_DEEP && config.interval_seconds == 3600 && config.stamps[POWER_KEY_SLEEP].origin == 'p',
+       "and read back, stamped as the panel's own");
+    ok(!power_store_set_local(POWER_KEY_NIGHT, 1), "a key that is not one value is refused");
     verb("  {\"sleep\":\"deep\",\"interval_s\":1200}", reply);
     ok(strstr(reply, "stored, applies at the next wake") && strstr(reply, "\"sleep\":\"deep\"") && strstr(reply, "\"interval_s\":1200"), "a config is stored");
     power_store_load(&config);

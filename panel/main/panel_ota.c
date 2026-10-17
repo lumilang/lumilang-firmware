@@ -5,6 +5,8 @@
  * @req OTA-5
  * @req HW-21
  * @req OTA-11
+ * @req OTA-4
+ * @req PWR-5
  *
  * Pulling firmware from a static page: firmware.json names a version and a
  * url resolved against the manifest's own location, so the panel downloads
@@ -33,6 +35,7 @@
 
 #include "ota_screen.h"
 #include "panel.h"
+#include "power_sleep.h"
 #include "store_url.h"
 
 static const char *TAG = "ota";
@@ -130,21 +133,65 @@ void panel_ota_hold(bool hold)
     }
 }
 
+static volatile uint32_t s_progress;
+
+uint32_t panel_ota_progress_count(void) { return s_progress; }
+
 static void report(int pct, const char *state)
 {
     ESP_LOGI(TAG, "%s (%d%%)", state, pct);
-    ota_screen_progress(pct);
+    s_progress++;
+    if (!power_sleeper()) ota_screen_progress(pct);   /* @req PWR-5: a sleeper draws no percent frames */
     if (s_cb) {
         s_cb(pct, state);
     }
 }
 
-/* The version last refused, so the watch does not download it again every minute. */
+/* The version last refused, so the watch does not download it again every minute; kept in NVS, because a sleeper
+ * boots at every wake and RAM would forget it. @req OTA-4 */
 static char s_refused[sizeof(((esp_app_desc_t *) 0)->version)];
+static char s_rolled_back[sizeof(s_refused)];
+#define OTA_SPACE "ota"
+#define TRIES_MAX 3
+
+static void refusal_save(const char *version)
+{
+    nvs_handle_t handle;
+    if (power_flash_blocked() || nvs_open(OTA_SPACE, NVS_READWRITE, &handle) != ESP_OK) return;
+    if (nvs_set_str(handle, "refused", version) == ESP_OK) nvs_commit(handle);
+    nvs_close(handle);
+}
+
+static void refusal_load(void)
+{
+    nvs_handle_t handle;
+    if (nvs_open(OTA_SPACE, NVS_READONLY, &handle) != ESP_OK) return;
+    size_t length = sizeof s_refused;
+    if (nvs_get_str(handle, "refused", s_refused, &length) != ESP_OK) s_refused[0] = 0;
+    nvs_close(handle);
+}
+
+/* True once the third install of one version has failed; counted across boots, cleared when an image confirms. */
+static bool tries_spent(const char *version)
+{
+    nvs_handle_t handle;
+    char tried[sizeof s_refused] = "";
+    uint8_t count = 0;
+    if (power_flash_blocked() || nvs_open(OTA_SPACE, NVS_READWRITE, &handle) != ESP_OK) return false;
+    size_t length = sizeof tried;
+    if (nvs_get_str(handle, "tried", tried, &length) == ESP_OK) nvs_get_u8(handle, "tries", &count);
+    count = strcmp(tried, version) ? 1 : (uint8_t) (count + 1);
+    nvs_set_str(handle, "tried", version);
+    nvs_set_u8(handle, "tries", count);
+    nvs_commit(handle);
+    nvs_close(handle);
+    return count > TRIES_MAX;
+}
 
 static const char *refuse(const char *version, const char *why)
 {
     strlcpy(s_refused, version, sizeof(s_refused));
+    refusal_save(version);
     ESP_LOGW(TAG, "%s refused: %s - the running image and boot slot are untouched",
              version, why);
     report(0, why);
@@ -284,7 +331,35 @@ void panel_ota_confirm(void)
     if (panel_ota_unconfirmed()) {
         ESP_LOGI(TAG, "this image works - cancelling the rollback");
         esp_ota_mark_app_valid_cancel_rollback();
+        nvs_handle_t handle;
+        if (!power_flash_blocked() && nvs_open(OTA_SPACE, NVS_READWRITE, &handle) == ESP_OK) {
+            nvs_erase_key(handle, "tried");
+            nvs_erase_key(handle, "tries");
+            nvs_commit(handle);
+            nvs_close(handle);
+        }
     }
+}
+
+void panel_ota_rollback(void)
+{
+    ESP_LOGW(TAG, "%s did not confirm in time - refusing it and going back to the image before it", panel_ota_running_version());
+    refusal_save(panel_ota_running_version());
+    esp_ota_mark_app_invalid_rollback_and_reboot();
+}
+
+const char *panel_ota_rolled_back(void) { return s_rolled_back; }
+
+/* The bootloader's own rollback names the image it left behind: that version is refused from here on. */
+static void rolled_back_note(void)
+{
+    esp_app_desc_t described;
+    const esp_partition_t *left = esp_ota_get_last_invalid_partition();
+    if (!left || esp_ota_get_partition_description(left, &described) != ESP_OK) return;
+    if (!strcmp(described.version, panel_ota_running_version())) return;
+    strlcpy(s_rolled_back, described.version, sizeof s_rolled_back);
+    strlcpy(s_refused, described.version, sizeof s_refused);
+    refusal_save(described.version);
 }
 
 void panel_ota_manifest_url(char *out, size_t n)
@@ -469,6 +544,41 @@ static const char *stopped(const char *why)
     return why;
 }
 
+/* Why this version is not downloaded now, or NULL. @req PWR-4 @req PWR-5 */
+static const char *install_gate(const char *version)
+{
+    if (!power_update_install_allowed()) return stopped("the cell is too low to update - nothing was changed");
+    if (tries_spent(version)) return refuse(version, "failed too often");
+    return NULL;
+}
+
+/* Half way through the cell sags under the radio: one more reading, once. */
+static bool cell_fell(int done, int total, bool *looked)
+{
+    if (*looked || total <= 0 || done < total / 2) return false;
+    *looked = true;
+    return !power_update_midway_ok();
+}
+
+/* The whole image, reported every five percent; stops early, `fell`, when the cell cannot take the rest. */
+static esp_err_t perform_all(esp_https_ota_handle_t image, bool *fell)
+{
+    int total = esp_https_ota_get_image_size(image), last = -1;
+    bool looked = false;
+    esp_err_t result;
+    while ((result = esp_https_ota_perform(image)) == ESP_ERR_HTTPS_OTA_IN_PROGRESS) {
+        int done = esp_https_ota_get_image_len_read(image);
+        *fell = cell_fell(done, total, &looked);
+        if (*fell) return result;
+        int pct = total > 0 ? (done * 100) / total : 0;
+        if (pct != last && pct % 5 == 0) {
+            last = pct;
+            report(pct, "downloading");
+        }
+    }
+    return result;
+}
+
 /* SEC-5: in an image built with PANEL_OTA_KEY, esp_https_ota_finish() refuses one its key did not sign. */
 /* Downloads and installs the image the manifest names. Everything before this
  * point is deciding whether to; from here on the only outcomes are a reboot
@@ -476,6 +586,8 @@ static const char *stopped(const char *why)
 static const char *download(const char *version, const char *bin)
 {
     ESP_LOGI(TAG, "%s -> %s from %s", panel_ota_running_version(), version, bin);
+    const char *gated = install_gate(version);
+    if (gated) return gated;
     /* On a chain-load table the next update partition is the loader's slot: esp_https_ota would write over the loader. */
     if (panel_chain_table()) {
         if (panel_chain_install(version, bin)) {
@@ -503,17 +615,13 @@ static const char *download(const char *version, const char *bin)
         esp_https_ota_abort(h);
         return refuse(version, "older than the running version");
     }
-    int total = esp_https_ota_get_image_size(h), last = -1;
-    esp_err_t err;
-    while ((err = esp_https_ota_perform(h)) == ESP_ERR_HTTPS_OTA_IN_PROGRESS) {
-        int done = esp_https_ota_get_image_len_read(h);
-        int pct = total > 0 ? (done * 100) / total : 0;
-        if (pct != last && pct % 5 == 0) {
-            last = pct;
-            report(pct, "downloading");
-        }
+    bool fell = false;
+    esp_err_t result = perform_all(h, &fell);
+    if (fell) {
+        esp_https_ota_abort(h);
+        return stopped("the cell sagged below the floor - nothing was changed");
     }
-    if (err != ESP_OK || !esp_https_ota_is_complete_data_received(h)) {
+    if (result != ESP_OK || !esp_https_ota_is_complete_data_received(h)) {
         esp_https_ota_abort(h);
         return stopped("download did not finish - nothing was changed");
     }
@@ -533,8 +641,10 @@ static const char *download(const char *version, const char *bin)
 /* @req OTA-14 */
 static void install(const char *version, const char *bin, bool asked)
 {
-    if (ota_screen_store_clears(version, asked)) ota_screen_begin();   /* before the second TLS session */
-    ota_screen_failed(download(version, bin));
+    bool draws = !power_sleeper();   /* @req PWR-5: the glass keeps what it shows; the restart redraws it */
+    if (draws && ota_screen_store_clears(version, asked)) ota_screen_begin();   /* before the second TLS session */
+    const char *why = download(version, bin);
+    if (draws) ota_screen_failed(why);
 }
 
 /* The followed manifest's verdict into version/bin; false when it could not be read. The url leaves the stack before an install. */
@@ -590,13 +700,13 @@ static void ota_task(void *arg)
 }
 
 /* One unattended pass. Its own frame, so a manual check run from the wait below does not stack on these buffers. */
-static __attribute__((noinline)) void watch_pass(int *failures)
+static __attribute__((noinline)) bool watch_pass(int *failures)
 {
     /* Wi-Fi first because it takes nothing back: the claim is what has to
      * be released again, so it is taken last and only once this pass is
      * actually going to use the partition. */
     if (!panel_wifi_is_connected() || !panel_ota_claim()) {
-        return;
+        return false;
     }
     char version[48] = "", bin[320];
     if (!fetch_followed(version, sizeof(version), bin, sizeof(bin))) {
@@ -605,7 +715,7 @@ static __attribute__((noinline)) void watch_pass(int *failures)
                           "quietly");
         }
         panel_ota_release();
-        return;
+        return false;
     }
     if (*failures) {
         ESP_LOGI(TAG, "update page reachable again after %d attempts",
@@ -615,13 +725,35 @@ static __attribute__((noinline)) void watch_pass(int *failures)
     if (!strcmp(version, panel_ota_running_version())
         || !strcmp(version, s_refused) || holding(version)) {
         panel_ota_release();
-        return;
+        return true;
     }
     ESP_LOGI(TAG, "a newer firmware is published (%s, running %s) - "
                   "installing it", version, panel_ota_running_version());
     report(0, "updating");
     install(version, bin, false);      /* reboots, or leaves the board untouched */
     panel_ota_release();
+    return true;
+}
+
+static volatile bool s_wake_check;
+
+bool panel_ota_wake_check(void)
+{
+    if (!s_watch || !panel_wifi_is_connected()) return false;
+    s_wake_check = true;
+    xTaskNotifyGive(s_watch);
+    return true;
+}
+
+/* A notification is a person's check, or a sleeping panel's own at a wake. */
+static void run_asked(int *failures)
+{
+    if (!s_wake_check) {
+        manual_check();
+        return;
+    }
+    s_wake_check = false;
+    power_update_finished(watch_pass(failures));
 }
 
 /* The watch: the manifest once a minute, installed unasked when it differs;
@@ -636,10 +768,10 @@ static void watch_task(void *arg)
         TickType_t due = xTaskGetTickCount() + pdMS_TO_TICKS(60000);
         for (TickType_t now; (int32_t) (due - (now = xTaskGetTickCount())) > 0;) {
             if (ulTaskNotifyTake(pdTRUE, due - now)) {
-                manual_check();
+                run_asked(&failures);
             }
         }
-        watch_pass(&failures);
+        if (!power_updates_follow_wakes()) watch_pass(&failures);   /* a sleeper checks at a wake, by the clock in its record */
         /* Said each time it shrinks, so a board's log shows its real stack margin. */
         UBaseType_t left = uxTaskGetStackHighWaterMark(NULL);
         if (left < least) {
@@ -654,6 +786,8 @@ void panel_ota_watch_start(panel_ota_cb_t progress)
     if (!s_cb) {
         s_cb = progress;
     }
+    refusal_load();
+    rolled_back_note();
     xTaskCreate(watch_task, "ota_watch", OTA_STACK, NULL, 3, &s_watch);
     ESP_LOGI(TAG, "running %s, checking for a newer one every minute%s",
              panel_ota_running_version(),

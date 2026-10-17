@@ -17,15 +17,17 @@ bool power_report_json(const power_report_t *report, char *out, size_t size)
     }
     char failures[24] = "";
     if (report->failures) snprintf(failures, sizeof failures, ",\"fail\":%u", report->failures);
+    char refused[24] = "";
+    if (report->update_refused) snprintf(refused, sizeof refused, ",\"upd\":\"low_battery\"");
     char seen[64] = "";
     if (report->document_hash && report->state_hash)
         snprintf(seen, sizeof seen, ",\"seen\":{\"doc\":\"%016llx\",\"state\":\"%016llx\"}",
                  (unsigned long long) report->document_hash, (unsigned long long) report->state_hash);
     int length = snprintf(out, size,
-                          "{\"v\":1,\"mode\":\"%s\",\"interval_s\":%u,\"seq\":%u,\"wake\":\"%s\",\"cfg_rev\":%u,\"rev_seen\":%u%s%s,"
+                          "{\"v\":1,\"mode\":\"%s\",\"interval_s\":%u,\"seq\":%u,\"wake\":\"%s\",\"cfg_rev\":%u,\"rev_seen\":%u%s%s%s,"
                           "\"t_ms\":{\"wifi\":%u,\"broker\":%u,\"render\":%u,\"total\":%u}%s}",
                           MODE_NAMES[report->mode], (unsigned) report->interval_seconds, (unsigned) report->sequence,
-                          WAKE_NAMES[report->wake], (unsigned) report->config_revision, (unsigned) report->revision_seen, seen, failures,
+                          WAKE_NAMES[report->wake], (unsigned) report->config_revision, (unsigned) report->revision_seen, seen, refused, failures,
                           (unsigned) report->timings.wifi_ms, (unsigned) report->timings.broker_ms,
                           (unsigned) report->timings.render_ms, (unsigned) report->timings.total_ms, battery);
     if (length < 0 || (size_t) length >= size) {

@@ -29,6 +29,7 @@ typedef struct {
     uint32_t sequence;
     uint32_t config_revision;
     uint32_t revision_seen;
+    bool update_refused;   /* the cell was below the rest floor: no update check or download this wake */
     uint64_t document_hash, state_hash;   /* what the glass was built from; 0 until one is known */
     uint8_t failures;
     power_timings_t timings;

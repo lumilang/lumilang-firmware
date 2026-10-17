@@ -629,7 +629,7 @@ static void lvgl_task(void *arg)
         }
 #endif
         vTaskDelay(pdMS_TO_TICKS(wait ? wait : 5));
-        if (confirmed || ++ticks <= 600) {
+        if (confirmed || ++ticks <= 600 || power_confirm_deferred()) {
             continue;
         }
 #if PANEL_SIM

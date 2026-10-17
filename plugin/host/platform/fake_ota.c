@@ -291,6 +291,22 @@ esp_err_t esp_ota_get_state_partition(const esp_partition_t *partition,
     return ESP_OK;
 }
 
+/* No second slot, so no image was ever rolled back. */
+const esp_partition_t *esp_ota_get_last_invalid_partition(void) { return NULL; }
+
+esp_err_t esp_ota_get_partition_description(const esp_partition_t *partition, esp_app_desc_t *app_desc)
+{
+    (void) partition;
+    (void) app_desc;
+    return ESP_ERR_NOT_FOUND;
+}
+
+esp_err_t esp_ota_mark_app_invalid_rollback_and_reboot(void)
+{
+    s_state = ESP_OTA_IMG_INVALID;
+    return ESP_FAIL;
+}
+
 esp_err_t esp_ota_mark_app_valid_cancel_rollback(void)
 {
     s_confirmed = true;

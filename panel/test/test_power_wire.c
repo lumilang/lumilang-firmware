@@ -235,6 +235,10 @@ static void report(void)
     ok(!!strstr(last_payload, "\"rev_seen\":12,\"seen\":{\"doc\":\"cbf29ce484222325\",\"state\":\"af63dc4c8601ec8c\"},\"t_ms\""),
        "the hashes the glass was built from ride in the report as 16 hex digits");
     report.document_hash = 0;
+    report.update_refused = true;
+    power_report_publish(&report, fake_publish);
+    ok(!!strstr(last_payload, "\"rev_seen\":12,\"upd\":\"low_battery\",\"t_ms\""), "a refused update is said");
+    report.update_refused = false;
     report.has_battery = true;
     report.battery_millivolts = 3987;
     report.battery_percent = 71;

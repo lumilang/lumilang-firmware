@@ -52,10 +52,17 @@ static bool s_drawn;                      /* a frame went out this wake: the nex
 static power_link_t s_link;               /* written by the transport's task, read by the LVGL task: one word at a time */
 static power_config_t s_staged;
 static volatile bool s_staged_pending;    /* the transport's task stages a retained config, the LVGL task adopts it */
+static volatile uint32_t s_hold_seconds;  /* a tool's HOLD, taken by the LVGL task: the verb runs on another */
+static volatile bool s_hold_asked;
 static bool s_noted;                      /* a plugin told what the glass is built from this wake */
 static uint32_t s_noted_revision;
 static uint64_t s_noted_document, s_noted_state;
 static bool s_glass_kept;                 /* the retained revision equals the record's: the glass is current, nothing is drawn */
+static volatile int s_check_result;      /* the update check of this wake: 0 running, 1 reached the source, 2 did not */
+static bool s_check_asked, s_check_over;
+static uint32_t s_progress_seen, s_progress_ms;
+static bool s_update_refused;             /* the cell was too low for a check or a download this wake */
+static power_battery_pins_t s_pins;
 static bool s_has_battery;                /* the cell was read at rest this boot */
 static uint16_t s_millivolts;
 static uint8_t s_percent;
@@ -108,10 +115,10 @@ void power_hold_note(int gpio)
 /* At rest, before Wi-Fi: a board with no sense line reads nothing and reports no battery. */
 static void take_battery(const panel_config_t *config)
 {
-    power_battery_pins_t pins = { config->battery[0], config->battery[1], config->battery[2], config->battery[3] };
-    s_has_battery = power_battery_read(&pins, &s_millivolts);
+    s_pins = (power_battery_pins_t) { config->battery[0], config->battery[1], config->battery[2], config->battery[3] };
+    s_has_battery = power_battery_read(&s_pins, &s_millivolts);
     if (!s_has_battery) return;
-    s_percent = power_battery_percent(pins.chemistry, s_millivolts);
+    s_percent = power_battery_percent(s_pins.chemistry, s_millivolts);
     s_below_floor = power_battery_below_floor(s_millivolts);
     s_band = power_battery_band((power_band_t) s_record.battery_band, s_percent, s_config.low_percent, s_config.critical_percent);
     s_battery_due = s_active && power_battery_report_due(&s_record, s_config.battery_every, s_band);
@@ -132,7 +139,7 @@ void power_boot(const panel_config_t *config)
     }
     power_store_load(&s_config);
     s_wake_keys = power_wake_keys(this_chip(), config->keys);
-    s_active = s_config.mode == POWER_MODE_DEEP;
+    s_active = s_config.mode == POWER_MODE_DEEP && !panel_chain_table();   /* @req PWR-5: the loader has no sleep code */
     s_resumed = record_kept;
     take_battery(config);
     s_wake = wake;
@@ -181,6 +188,46 @@ void power_join_failed(void)
 bool power_flash_blocked(void)
 {
     return s_below_floor;
+}
+
+void power_hold_for(uint32_t seconds)
+{
+    s_hold_seconds = seconds;
+    s_hold_asked = true;
+}
+
+bool power_sleeper(void)
+{
+    return s_active;
+}
+
+/* A sleeper confirms a new image itself, after a wake that reached the update source. */
+bool power_confirm_deferred(void)
+{
+    return s_active;
+}
+
+bool power_updates_follow_wakes(void)
+{
+    return s_active;
+}
+
+void power_update_finished(bool reached)
+{
+    s_check_result = reached ? 1 : 2;
+}
+
+bool power_update_install_allowed(void)
+{
+    bool allowed = !s_has_battery || power_battery_allows_update(s_percent);
+    if (!allowed) s_update_refused = true;
+    return allowed;
+}
+
+bool power_update_midway_ok(void)
+{
+    uint16_t millivolts;
+    return !s_has_battery || !power_battery_read(&s_pins, &millivolts) || !power_battery_below_floor(millivolts);
 }
 
 bool power_frame_wanted(const uint8_t *frame, size_t bytes, uint32_t *hash, bool *gathering)
@@ -235,13 +282,17 @@ void core_rev_skip(void)
     s_glass_kept = true;
 }
 
+void power_config_changed(void)
+{
+    if (s_staged_pending) return;
+    power_store_load(&s_staged);
+    s_staged_pending = true;
+}
+
 bool core_power_config(const char *json, size_t length)
 {
     if (!power_store_accept(json, length)) return false;
-    if (!s_staged_pending) {
-        power_store_load(&s_staged);
-        s_staged_pending = true;
-    }
+    power_config_changed();
     return true;
 }
 
@@ -290,7 +341,7 @@ static void say_goodbye(uint32_t seconds)
         .mode = s_config.mode, .wake = s_wake, .interval_seconds = seconds, .sequence = s_record.sequence,
         .config_revision = s_config.revision, .revision_seen = s_record.revision, .document_hash = s_record.document_hash, .state_hash = s_record.state_hash, .failures = s_record.failures,
         .timings = { s_wifi_ms, s_broker_ms, s_render_ms, now_ms() - s_state.awake_since_ms }, .charging = -1,
-        .has_battery = s_has_battery && s_battery_due, .battery_millivolts = s_millivolts, .battery_percent = s_percent,
+        .update_refused = s_update_refused, .has_battery = s_has_battery && s_battery_due, .battery_millivolts = s_millivolts, .battery_percent = s_percent,
     };
     char json[POWER_REPORT_JSON_MAX];
     if (cap_control_goodbye && power_report_json(&report, json, sizeof json)) cap_control_goodbye(json, strlen(json));
@@ -357,6 +408,43 @@ static void follow_link(bool retained, uint32_t now)
     }
 }
 
+/* The wake's one update check, asked for once the retained screen is in; a start the watch task cannot take is asked again. */
+static void ask_update(uint32_t now)
+{
+    power_update_t what = power_update_decide(&s_record, s_config.update_check_seconds, panel_ota_unconfirmed(), s_has_battery, s_percent);
+    s_update_refused |= what == POWER_UPDATE_LOW_BATTERY;
+    s_check_over = what != POWER_UPDATE_CHECK;
+    s_check_asked = s_check_over || panel_ota_wake_check();
+    if (!s_check_over) s_progress_ms = now;
+}
+
+/* The check's answer into the record; a transfer silent for two minutes is let go. */
+static void settle_check(uint32_t now, bool moving)
+{
+    if (!s_check_asked || s_check_over) return;
+    if (moving) s_progress_ms = now;
+    if (s_check_result) {
+        s_check_over = true;
+        if (s_check_result == 1) power_record_update_checked(&s_record);
+        else power_record_update_failed(&s_record);
+    } else if (power_transfer_stalled(s_progress_ms, now)) {
+        s_check_over = true;
+    }
+}
+
+/* The lease follows the check and the claim on the update slot. */
+static void follow_update(uint32_t now, bool retained)
+{
+    uint32_t progress = panel_ota_progress_count();
+    bool moving = progress != s_progress_seen;
+    s_progress_seen = progress;
+    if (!s_check_asked && retained) ask_update(now);
+    settle_check(now, moving);
+    if (s_check_asked && !s_check_over) power_lease_take(&s_state, POWER_LEASE_TRANSFER, s_progress_ms);
+    else if (!panel_ota_in_progress()) power_lease_release(&s_state, POWER_LEASE_TRANSFER);
+    if (s_check_result == 1 && s_state.work_done) panel_ota_confirm();   /* one full cycle that also reached the source */
+}
+
 void power_service(bool network_ready)
 {
     static uint32_t last_ms;
@@ -365,6 +453,11 @@ void power_service(bool network_ready)
     last_ms = now;
     adopt_staged_config();
     if (!s_active) return;
+    if (s_hold_asked) {
+        s_hold_asked = false;
+        if (s_hold_seconds) power_hold_request(&s_state, s_hold_seconds, now);
+        else power_lease_release(&s_state, POWER_LEASE_HOLD_REQUEST);
+    }
     if (!panel_display_is_epd()) {
         ESP_LOGW(TAG, "deep sleep needs a panel that holds its image without power; staying awake");
         s_active = false;
@@ -374,12 +467,16 @@ void power_service(bool network_ready)
     follow_image_lease(now);
     bool retained = network_ready && retained_in(now);
     follow_link(retained, now);
+    follow_update(now, retained);
     bool quiet = panel_display_quiet_ms() >= QUIET_MS;
     if (!s_state.work_done && retained && quiet) {
         s_render_ms = now - s_state.awake_since_ms - s_broker_ms;
         power_work_done(&s_state);
     }
     power_decision_t decision = power_decide(&s_state, now);
-    if (decision != POWER_STAY && quiet) enter_sleep(decision == POWER_SLEEP_FORCED);
+    if (decision != POWER_STAY && quiet) {
+        if (power_probation_over(panel_ota_unconfirmed(), decision)) panel_ota_rollback();   /* @req PWR-5: the image had its ten minutes */
+        enter_sleep(decision == POWER_SLEEP_FORCED);
+    }
 }
 #endif
