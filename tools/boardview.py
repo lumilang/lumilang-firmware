@@ -46,8 +46,10 @@ BATTERY_VALUES = ("divider", "capacity_mah")
 # fact, block, key: where each layer states a scalar fact (a block of None is the top of the document)
 CURATED_SCALARS = (("chip", "mcu", "chip"), ("flash_mb", "mcu", "flash_mb"), ("display_bus", "panel", "interface"),
                    ("display_controller", "panel", "controller"), ("display_width", "panel", "width"), ("display_height", "panel", "height"))
-REFERENCE_SCALARS = (("chip", None, "mcu"), ("flash_mb", "module", "flash_mb"), ("display_bus", "panel", "bus"),
-                     ("display_width", "panel", "width"), ("display_height", "panel", "height"))
+REFERENCE_SCALARS = (("chip", None, "mcu"), ("flash_mb", "module", "flash_mb"), ("psram_mb", "module", "psram_mb"),
+                     ("display_bus", "panel", "bus"), ("display_width", "panel", "width"), ("display_height", "panel", "height"))
+# What a `none:` key, in a board file's `touch: none` or a reference entry's `none: {touch: ...}`, says is absent.
+NONE_FACTS = {"touch": ("touch_part", "touch_addr", "touch_pins"), "psram_mb": ("psram_mb",)}
 
 
 def normal(identifier):
@@ -102,6 +104,8 @@ def block_of(document, key):
 def usable(name, raw):
     if name == "chip":
         return isinstance(raw, str) and bool(CHIP.fullmatch(raw))
+    if name == "psram_mb":
+        return is_number(raw) and raw > 0
     return is_number(raw) if name == "flash_mb" else raw not in (None, "unknown")
 
 
@@ -236,7 +240,7 @@ def psram_claim(mcu):
 def touch_claims(document):
     touch = block_of(document, "touch")
     if document.get("touch") == "none":
-        return {name: claim(FACTS[name], ["touch"], none=True) for name in ("touch_part", "touch_addr", "touch_pins")}
+        return {name: claim(FACTS[name], ["touch"], none=True) for name in NONE_FACTS["touch"]}
     claims = {}
     if isinstance(touch.get("controller"), str):
         claims["touch_part"] = claim(touch["controller"].strip(), ["touch.controller"], [touch])
@@ -360,6 +364,12 @@ def reference_structured_claims(document, touch):
     return {name: claim(value, paths) for name, (value, paths) in found.items() if value}
 
 
+def reference_none_claims(document):
+    """A reference entry's `none: {touch: words, ...}`: a vendor statement that the board has no such part, cited at `none.<key>`."""
+    stated = document.get("none") if isinstance(document.get("none"), dict) else {}
+    return {name: claim(FACTS[name], [f"none.{key}"], none=True) for key in stated if key in NONE_FACTS for name in NONE_FACTS[key]}
+
+
 def reference_claims(document):
     blocks = {key: block_of(document, key) for key in ("panel", "touch", "module")}
     claims = {name: claim(holder[key], [f"{block}.{key}" if block else key])
@@ -368,15 +378,16 @@ def reference_claims(document):
     controllers = controllers if isinstance(controllers, list) else [controllers]
     if all(isinstance(each, str) for each in controllers):
         claims["display_controller"] = claim("+".join(controllers), ["panel.controller"])
-    return {**claims, **reference_touch_claims(blocks["touch"]), **reference_structured_claims(document, blocks["touch"])}
+    return {**claims, **reference_touch_claims(blocks["touch"]), **reference_structured_claims(document, blocks["touch"]),
+            **reference_none_claims(document)}
 
 
 def reference_facts(row):
-    """Every fact a reference entry states; the reference never says "none" for a part, so absent stays unknown."""
+    """Every fact a reference entry states, a value or (under `none:`) an explicit none; absent stays unknown."""
     facts = {}
     for name, each in reference_claims(row.document).items():
         sources, manual = row.cite(each["paths"])
-        facts[name] = stated(each["value"], sources, True, "reference", manual=manual)
+        facts[name] = stated(each["value"], sources, True, "reference", none=each["none"], manual=manual)
     return facts
 
 
@@ -412,13 +423,22 @@ def differences(name, mine, theirs):
     return part_differences(mine, theirs) if name == "i2c_buses" else None
 
 
+def contradiction(name, mine, theirs):
+    """What two layers that both state a fact say differently, as (curated part, reference part), or None; a none against a value differs."""
+    if "unknown" in (mine["state"], theirs["state"]):
+        return None
+    if mine["state"] == theirs["state"]:
+        return differences(name, mine["value"], theirs["value"]) if mine["state"] == "value" else None
+    return tuple("none" if each["state"] == "none" else each["value"] for each in (mine, theirs))
+
+
 def merge_facts(curated, primary):
     """The record's facts: the curated value where it states one, else the reference's; and what the two state differently."""
     facts, disagreements = {}, []
     for name in FACTS:
         mine, theirs = curated.get(name, UNKNOWN), primary.get(name, UNKNOWN)
         facts[name] = mine if mine["state"] != "unknown" else theirs
-        found = differences(name, mine["value"], theirs["value"]) if mine["state"] == "value" and theirs["state"] == "value" else None
+        found = contradiction(name, mine, theirs)
         if found:
             disagreements.append({"field": name, "curated": {"value": found[0], "source": mine["source"]},
                                   "reference": {"value": found[1], "source": theirs["source"]}, "override": None})

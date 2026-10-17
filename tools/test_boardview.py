@@ -152,6 +152,57 @@ def check_three_states():
     check([each["state"] for each in parts] == ["none"] * 3 and [each["value"] for each in parts] == ["none", [], {}], "`touch: none` is none in every touch fact")
 
 
+SIZED = """id: sized_four
+mcu: ESP32-S3
+module: {psram: true, psram_mb: 8}
+provenance:
+  vendor:https://example.org/wiki: {licence: 'facts only; read 2026-10-01', module.psram_mb: page}
+"""
+
+ABSENT = """id: bare_five
+mcu: ESP32-C5
+module: {psram_mb: 0}
+none:
+  touch: Touch is not present
+  psram_mb: No onboard PSRAM
+provenance:
+  vendor:https://example.org/ref.md: {licence: 'facts only; read 2026-10-01', none.touch: 17, none.psram_mb: 13}
+"""
+
+
+def check_reference_size_and_explicit_none():
+    bundle = build(board_files=(), rows=(SIZED, ABSENT))
+    sized, bare = record(bundle, "sized_four"), record(bundle, "bare_five")
+    check(sized["facts"]["psram_mb"]["state"] == "value" and sized["facts"]["psram_mb"]["value"] == 8, "a reference `module.psram_mb` is a value")
+    check(sized["facts"]["psram_mb"]["source"] == ["vendor:https://example.org/wiki: page"], f"and cites its provenance: {sized['facts']['psram_mb']['source']}")
+    check(bare["facts"]["psram_mb"]["state"] == "none" and bare["facts"]["psram_mb"]["value"] == 0, "`none: {psram_mb: ...}` is a none, and a size of 0 is no size")
+    parts = [bare["facts"][name] for name in ("touch_part", "touch_addr", "touch_pins")]
+    check([each["state"] for each in parts] == ["none"] * 3 and [each["value"] for each in parts] == ["none", [], {}], "`none: {touch: ...}` is none in every touch fact")
+    check(bare["facts"]["touch_part"]["source"] == ["vendor:https://example.org/ref.md:17"] and bare["facts"]["psram_mb"]["source"] == ["vendor:https://example.org/ref.md:13"], "a reference none cites its own line")
+    check(bare["facts"]["touch_part"]["layer"] == "reference" and bare["facts"]["battery"] == boardview.UNKNOWN, "a none names only what it says: the rest stays unknown")
+    check(boardview.view(bare)["touch_pins"] == {} and boardview.view(bare)["battery"] is None, "the derived view keeps the stated none and the unknown apart")
+    check(not boardview.bundle_problems(bundle), f"a reference none bundle is clean: {boardview.bundle_problems(bundle)}")
+
+
+def check_none_against_value_is_a_disagreement():
+    def disagreements(file_text, row_text):
+        return {each["field"]: each for each in record(build(board_files=(file_text,), rows=(row_text,)), "widget-one")["disagreements"] if "curated" in each}
+    none_row = "id: widget_one\nnone: {touch: no touch, psram_mb: no PSRAM}\n"
+    found = disagreements(FILE, none_row)
+    check(set(found) == {"touch_part", "touch_addr", "touch_pins"}, f"a curated touch against a reference none differs on each touch fact: {sorted(found)}")
+    check(found["touch_part"]["curated"]["value"] == "CST816" and found["touch_part"]["reference"]["value"] == "none", "both sides are kept, the none as the word")
+    check(record(build(board_files=(FILE,), rows=(none_row,)), "widget-one")["facts"]["touch_part"]["value"] == "CST816", "the curated value stands")
+    sized = "id: widget_one\nmodule: {psram_mb: 8}\n"
+    found = disagreements(FILE, sized)
+    check(set(found) == {"psram_mb"} and found["psram_mb"]["curated"]["value"] == "none" and found["psram_mb"]["reference"]["value"] == 8, f"a curated none against a reference size differs: {found}")
+    check(record(build(board_files=(FILE,), rows=(sized,)), "widget-one")["facts"]["psram_mb"]["state"] == "none", "the curated none stands")
+    stated_size = FILE.replace("psram_mb: none", "psram_mb: 16")
+    found = disagreements(stated_size, none_row)
+    check(found["psram_mb"]["curated"]["value"] == 16 and found["psram_mb"]["reference"]["value"] == "none", "a curated size against a reference none differs")
+    check(disagreements(FILE, "id: widget_one\nnone: {psram_mb: no PSRAM}\n") == {}, "a none on both sides agrees")
+    check("psram_mb" not in disagreements(FILE, "id: widget_one\n"), "a layer that is silent is no disagreement")
+
+
 def check_unknown_never_none():
     bundle = build()
     for each in bundle["boards"]:
@@ -259,7 +310,8 @@ def check_committed_sources():
 
 
 def main():
-    for test in (check_merge_and_aliases, check_revisions, check_three_states, check_unknown_never_none, check_sources,
+    for test in (check_merge_and_aliases, check_revisions, check_three_states, check_reference_size_and_explicit_none,
+                 check_none_against_value_is_a_disagreement, check_unknown_never_none, check_sources,
                  check_disagreements_and_overrides, check_verified, check_regeneration_keeps_hand_values, check_stale_bundle,
                  check_documents, check_committed_sources):
         test()
