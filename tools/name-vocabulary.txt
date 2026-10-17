@@ -10,6 +10,7 @@ url  # web address, universal
 uri  # web address, universal
 api  # interface, universal
 mqtt  # IANA/OASIS protocol name
+qos  # MQTT quality-of-service level, the protocol's own term
 http  # IETF protocol name
 https  # IETF protocol name
 tcp  # IETF protocol name

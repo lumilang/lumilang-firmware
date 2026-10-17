@@ -91,6 +91,7 @@ typedef struct {
     uint8_t version;
     uint8_t glass_known;
     uint8_t wakes_since_battery;
+    uint8_t battery_band;
     uint8_t failures;
     uint8_t wifi_channel;
     uint8_t wifi_access_point[6];
