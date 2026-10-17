@@ -47,6 +47,23 @@ module.exports = async function gateScenarios({check, scenario, PARTS}) {
           'regions: ' + JSON.stringify(regions(write).map(([address, length]) => [address.toString(16), length])));
   });
 
+  await scenario('a board whose table is not the build\'s is warned about, and a copy of its flash can be read first (WEB-79)', async function backup() {
+    const ours = await connectedForProbe({chip: 'ESP32-S3', flashId: FLASH_ID[8]});
+    check(!/cannot be brought back/.test(asked(ours)), 'a board with the build\'s own table gets no warning: ' + asked(ours));
+    const page = await connectedForProbe({chip: 'ESP32-S3', flashId: FLASH_ID[8], table: Buffer.alloc(0)});
+    check(/Installing erases it/.test(asked(page)) && /up to about \d+ min/.test(asked(page)) && /8 MB/.test(asked(page)) && page.$('flashBackup'), 'warning and offer: ' + asked(page));
+    page.$('flashBackup').click();
+    await page.clock.advance(5000);
+    check(page.writes.reads.filter(([, size]) => size === 1048576).length === 8 && page.writes.length === 0 && page.writes.stray.length === 0,
+          'eight 1 MiB reads, nothing written: ' + JSON.stringify(page.writes.reads.slice(-2)));
+    check(/The copy is read/.test(text(page.$('flashBackupState').innerHTML)) && !page.$('flashUse').disabled, 'done, and Use this board is back: ' + page.$('flashBackupState').innerHTML);
+    page.$('flashUse').click();
+    await page.clock.advance(5000);
+    check(page.writes.length === 1, 'the install still runs after the copy');
+    const unreadable = await connectedForProbe({chip: 'ESP32-S3', flashId: FLASH_ID[8], table: new Error('read needs the stub')});
+    check(/Installing erases it/.test(asked(unreadable)), 'a table that cannot be read warns as well: ' + asked(unreadable));
+  });
+
   await scenario('cancel leaves the board untouched and offers another port', async function cancel() {
     const page = await connectedForProbe({chip: 'ESP32-S3', flashId: FLASH_ID[8]});
     page.$('flashNot').click();

@@ -2048,6 +2048,34 @@ async function readBoardPartitions(loader) {
   try { return boardPartitions(await loader.readFlash(TABLE_AT, TABLE_BYTES)); } catch (unreadable) { return null; }
 }
 
+// @req WEB-79 A full install over a table that is not the build's replaces whatever the board runs now. The flash is read in 1 MiB
+// calls (esptool-js 0.6 gets quadratic per call); the time is an upper bound from the link, 80 % of the baud as bytes a second.
+const BACKUP_CHUNK = 1048576;
+const backupMinutes = (megabytes, baud) => Math.ceil((megabytes * 1048576) / ((baud / 10) * 0.8) / 60);
+async function readBackup(loader, megabytes, progress) {
+  const parts = [], total = megabytes * 1048576;
+  for (let at = 0; at < total; at += BACKUP_CHUNK) {
+    parts.push(await loader.readFlash(at, Math.min(BACKUP_CHUNK, total - at)));
+    progress(Math.min(at + BACKUP_CHUNK, total) / 1048576, megabytes);
+  }
+  return parts;
+}
+// The layouts of the page's own images (any of them means the board runs this software, e.g. a panel being given the probe).
+function ownTables(flasher, build) {
+  const lists = [build, ...((flasher.manifests && [flasher.manifests.first, flasher.manifests.probe]) || [])].map(item => (item && item.builds) || [item]);
+  return lists.concat([flasher.classes || flasher.builds || [], (flasher.board && (flasher.board.classes || flasher.board.builds)) || []]).flat().map(item => item && item.table).filter(Boolean);
+}
+async function foreignFirmware(loader, flasher, build) {
+  const board = await readBoardPartitions(loader);
+  return !board || !ownTables(flasher, build).some(table => sameLayout(board, table));
+}
+
+// What the question says of the board's present firmware, and the copy it can offer when the flash size is known.
+async function backupOffer(loader, flasher, build, flash, baud) {
+  const foreign = await foreignFirmware(loader, flasher, build);
+  return foreign && flash.mb ? {foreign, backupMinutes: backupMinutes(flash.mb, baud), backup: progress => readBackup(loader, flash.mb, progress)} : {foreign};
+}
+
 // The files an update may write, or why not: the build's table forbids them, or the board's own table differs (`layout`).
 async function updatePlan(loader, files, table, say) {
   const verdict = updateWrites(files, table, say);
@@ -2111,7 +2139,7 @@ async function writeImage(flasher, loader, fileArray, picked, note) {
 }
 
 // One ROM-loader session at `baud`: measure, let `choose` pick the build (and any part it adds), ask, write, reset; no build, or no
-// yes, writes nothing. The only erase or write of a board in the page (WEB-39); loader.main(), readFlashId() and readFlash() touch RAM and read only.
+// yes, writes nothing. The only erase or write of a board in the page (WEB-39); loader.main(), readFlashId() and readFlash() touch RAM and read only (WEB-79: a copy).
 async function romSession(flasher, choose, baud, slower) {
   const transport = new flasher.esptool.Transport(flasher.port);
   const loader = new flasher.esptool.ESPLoader({transport, baudrate: ROM_BAUD,
@@ -2139,6 +2167,7 @@ async function romSession(flasher, choose, baud, slower) {
       if (!plan.files) return Object.assign(picked, {build: null}, plan);
       fileArray = plan.files;
     }
+    if (!picked.update) Object.assign(picked, await backupOffer(loader, flasher, picked.build, flash, baud));
     picked.settings = settingsFate(fileArray, !!flasher.erase, picked.build.nvs);
     if (!(await ownerConfirmed(flasher, picked))) return Object.assign(picked, {build: null, declined: true});
     fileArray = await fetchedFiles(flasher, fileArray);
