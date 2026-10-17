@@ -1377,7 +1377,8 @@ static void choose_namespace(void)
  * stale panel there; another panel on that username says them again on its next connect. @req DEV-35 */
 static void legacy_clear(void)
 {
-    static const char *const leaves[] = {"announce", "status", "health", "device", "fingerprint", "input", "env"};
+    static const char *const leaves[] = {"announce", "status", "health", "device", "fingerprint",
+                                         "input", "env", "lumilang/report", "lumilang/theme"};
     char moved[MQTT_LINK_NS_MAX], topic[MQTT_LINK_ID_MAX + 24];
     if (cap_keep_get(CAP_KEEP_ID, MQTT_LINK_KEEP_MOVED, moved, sizeof moved) == ESP_OK && strcmp(moved, s_key_id) == 0) {
         return;
@@ -1391,9 +1392,9 @@ static void legacy_clear(void)
     }
 }
 
-/* What the last probe round says: a grant is kept for the next boot (both clients pick their namespace at start);
- * a namespace not granted for two rounds is left at once, so the panel stays reachable under its username.
- * @req DEV-35 */
+/* What the last probe round says: a grant is kept for the next boot (the log sink picks its namespace at start) and
+ * this session dials again under it; a namespace not granted for two rounds is left at once, so the panel stays
+ * reachable under its username. @req DEV-35 DEV-39 */
 static void probe_verdict(bool granted)
 {
     s_probe_misses = granted ? 0 : s_probe_misses + 1;
@@ -1405,7 +1406,7 @@ static void probe_verdict(bool granted)
                strcmp(kept, s_key_id) == 0;
     if (granted && !was) {
         if (cap_keep_set(CAP_KEEP_ID, MQTT_LINK_KEEP_GRANTED, s_key_id) == ESP_OK) {
-            ESP_LOGI(TAG, "the broker grants disp/%s/: this panel answers there from the next boot", s_key_id);
+            ESP_LOGI(TAG, "the broker grants disp/%s/", s_key_id);
         } else {
             ESP_LOGW(TAG, "the broker grants disp/%s/, but keep would not record it", s_key_id);
         }
@@ -1416,6 +1417,9 @@ static void probe_verdict(bool granted)
     bool under_key_id = strcmp(s_ns, s_key_id) == 0;
     if (granted && under_key_id) {
         legacy_clear();
+    } else if (granted) {
+        strcpy(s_ns, s_key_id);
+        relink("disp/<ident>/ is granted");
     } else if (!granted && under_key_id) {
         strcpy(s_ns, s_id);
         relink("disp/<ident>/ is not granted");

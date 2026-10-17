@@ -1,8 +1,8 @@
 /* @req DEV-35
  *
  * Two panels sharing a broker username never share a session: the client id is the ident id once the key exists,
- * and the username only before it. The topics move to disp/<ident>/ only where the broker hands the probe back, from
- * the next boot, and leave it at once when it stops.
+ * and the username only before it. The topics move to disp/<ident>/ only where the broker hands the probe back, in
+ * that session, and leave it at once when it stops.
  *
  *     python3 plugin/host/harness.py test mqtt-link
  */
@@ -95,11 +95,20 @@ int main(void)
     probe_round(ident, false);
     hp_check(cap_keep_get("mqtt-link", "ns", kept, sizeof kept) != ESP_OK, "no echo: no grant kept");
 
-    /* One that does: kept for the next boot, not used in this one. */
+    /* One that does: kept, and this session dials again under it with no restart. */
+    inits = fake_mqtt_init_calls();
     probe_round(ident, true);
     hp_check(cap_keep_get("mqtt-link", "ns", kept, sizeof kept) == ESP_OK && strcmp(kept, ident) == 0,
              "an echo keeps the grant for the ident id");
-    hp_eq_str(cap_mqtt_id(), "admin", "and this boot keeps its topics");
+    run(2, 1000);
+    hp_check(fake_mqtt_init_calls() > inits, "and the client is built again");
+    hp_eq_str(cap_mqtt_id(), ident, "under the ident id as its namespace");
+    fake_mqtt_connect();
+    hp_eq_str(fake_mqtt_last_subscribe_topic(), topic_of(topic, sizeof topic, ident, "dn/ctrl"),
+              "and answers under disp/<ident>/");
+    ann = fake_mqtt_published(topic_of(topic, sizeof topic, ident, "up/announce"), NULL, NULL);
+    snprintf(topic, sizeof topic, "\"id\":\"%s\"", ident);
+    hp_check(ann && strstr(ann, topic), "the announce says the ident id as its id");
 
     reboot();
     hp_eq_str(fake_mqtt_last_client_id(), ident, "the next boot dials as the ident id");
@@ -116,6 +125,8 @@ int main(void)
     int retain = 0;
     const char *old = fake_mqtt_published("disp/admin/up/status", NULL, &retain);
     hp_check(old && old[0] == '\0' && retain == 1, "the username's retained status is emptied");
+    old = fake_mqtt_published("disp/admin/up/lumilang/theme", NULL, &retain);
+    hp_check(old && old[0] == '\0' && retain == 1, "and its retained lumilang theme");
     hp_check(cap_keep_get("mqtt-link", "moved", kept, sizeof kept) == ESP_OK && strcmp(kept, ident) == 0,
              "and that is recorded, so it is done once");
 
