@@ -130,6 +130,27 @@ scenario('a board without touch or keys: the digits typed here go to the panel',
   check(page.sim.sent.includes('screen confirm 42'), 'and sends them: ' + page.sim.sent.slice(-2));
 });
 
+// @req WEB-30. The person taps the field and types a digit at a time while the countdown redraws each second.
+async function typeCodeSlowly(page) {
+  page.sim.say({t: 'confirm', state: 'asking', input: 'digits', seconds: 30, target_px: 0});
+  await page.clock.advance(50);
+  page.$('fpConfirmDigits').focus();
+  page.type('4');
+  await page.clock.advance(1000);
+  page.type('2');
+  return page.$('fpConfirmDigits');
+}
+scenario('the code field keeps what is typed and its focus while the countdown ticks, and the check fails without that (WEB-30)', async function codeSurvivesTicks() {
+  const page = await pickedAndStored(), field = await typeCodeSlowly(page);
+  check(field.value === '42' && page.document.activeElement === field, 'value and focus after a tick between the digits: ' + field.value);
+  page.type('7'); await page.clock.advance(3000);
+  check(page.$('fpConfirmDigits') === field && page.$('fpConfirmHead').textContent.includes(' s left'), 'the same field, and the countdown still runs: ' + page.$('fpConfirmHead').textContent);
+  page.click('fpConfirmGo');
+  check(page.sim.sent.includes('screen confirm 42'), 'and Check sends the two digits: ' + page.sim.sent.slice(-1));
+  const mutant = await typeCodeSlowly(await pickedAndStored({mutate: [['if (box.dataset.shape !== shape) {', 'if (true) {']]}));
+  check(mutant.value !== '42', 'mutation: a card redrawn on every tick is caught');
+});
+
 // @req HW-106. A fake glass behind the console: asks with `input`, judges the code typed, answers skip and restore as panel_confirm.c does.
 function glass(page, {input, code = '47', paper = false}) {
   const simulator = page.sim, line = simulator.line.bind(simulator);

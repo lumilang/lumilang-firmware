@@ -663,14 +663,8 @@ function makeFingerprint(env) {
   function renderConfirm() {
     const confirm = F.confirm, box = $('fpConfirm');
     $('fpCheck').dataset.state = 'active';
-    if (confirm.state === 'waiting') { box.innerHTML = '<p>' + tx('confirm.wait') + '</p>'; return; }
-    const typed = ['digits', 'keys'].includes(confirm.input);
-    box.innerHTML = confirmCardHtml(confirm, confirmSecondsLeft(confirm.until, now()), tx, esc);
-    // Picture right, touch wrong: the panel goes on with the digits; nothing usable: reverted now, not in 30 s.
-    if (confirm.input === 'touch') $('fpTouchWrong').onclick = () => env.send('screen digits');
-    $('fpNothing').onclick = () => env.send('setup restore');
-    $('fpSkip').onclick = () => env.send('screen skip');
-    if (typed) $('fpConfirmGo').onclick = () => env.send('screen confirm ' + String($('fpConfirmDigits').value).trim().slice(0, 2));
+    if (confirm.state === 'waiting') { box.innerHTML = '<p>' + tx('confirm.wait') + '</p>'; delete box.dataset.shape; return; }
+    drawConfirm(confirm, {box, $, tx, escapeHtml: esc, send: env.send, seconds: confirmSecondsLeft(confirm.until, now())});
   }
   // null: no verdict came (a panel from before HW-73, or no display), and the proof goes on as it did.
   async function glassSaid(message) {
@@ -1123,11 +1117,33 @@ const confirmDeadline = (seconds, at) => (seconds === 0 ? null : at + 1000 * (Nu
 const confirmSecondsLeft = (until, at) => (until === null ? null : Math.max(0, Math.ceil((until - at) / 1000)));
 // The cable checklist after a failed e-paper trial: a loose ribbon gives no error.
 const paperCheck = (confirm, translate) => (confirm.paper ? ' ' + translate('confirm.paper.check') : '');
+const typedInput = confirm => ['digits', 'keys'].includes(confirm.input);
 // @req HW-134
-function confirmCardHtml(confirm, seconds, tx, escapeHtml) {
-  const touch = confirm.input === 'touch', typed = ['digits', 'keys'].includes(confirm.input);
-  return '<p><strong>' + tx('confirm.' + (touch || typed ? confirm.input : 'touch')) + '</strong> ' + (seconds === null ? tx('confirm.patient') : tx('confirm.left', {seconds})) + '</p>' +
-    (touch ? '<p class="hint">' + tx('confirm.reached', {n: confirm.reached.length}) + '</p>' : '') +
+// Drawn again only when its shape changes: a redraw on every tick replaced the code field and dropped what was typed and the focus.
+function drawConfirm(confirm, {box, $, tx, escapeHtml, send, seconds}) {
+  const shape = confirmCardHtml(confirm, tx, escapeHtml);
+  if (box.dataset.shape !== shape) {
+    box.dataset.shape = shape;
+    box.innerHTML = '<p id="fpConfirmHead"></p>' + shape;
+    // Picture right, touch wrong: the panel goes on with the digits; nothing usable: reverted now, not in 30 s.
+    if (confirm.input === 'touch') $('fpTouchWrong').onclick = () => send('screen digits');
+    $('fpNothing').onclick = () => send('setup restore');
+    $('fpSkip').onclick = () => send('screen skip');
+    if (typedInput(confirm)) {
+      $('fpConfirmGo').onclick = () => send('screen confirm ' + String($('fpConfirmDigits').value).trim().slice(0, 2));
+      $('fpConfirmDigits').focus();
+    }
+  }
+  $('fpConfirmHead').innerHTML = confirmHeadHtml(confirm, seconds, tx);
+}
+function confirmHeadHtml(confirm, seconds, tx) {
+  const touch = confirm.input === 'touch', typed = typedInput(confirm);
+  return '<strong>' + tx('confirm.' + (touch || typed ? confirm.input : 'touch')) + '</strong> ' + (seconds === null ? tx('confirm.patient') : tx('confirm.left', {seconds}));
+}
+// Everything below that line; it holds the code field, so it is drawn again only when it differs.
+function confirmCardHtml(confirm, tx, escapeHtml) {
+  const touch = confirm.input === 'touch', typed = typedInput(confirm);
+  return (touch ? '<p class="hint">' + tx('confirm.reached', {n: confirm.reached.length}) + '</p>' : '') +
     (typed ? '<p><input id="fpConfirmDigits" inputmode="numeric" maxlength="2" autocomplete="off" size="4"> ' +
       '<button class="btn" id="fpConfirmGo">' + tx('proof.check') + '</button></p>' : '') +
     (confirm.paper ? '<p class="hint">' + tx('confirm.slow') + ' ' + tx('confirm.paper.check') + '</p>' : '') +

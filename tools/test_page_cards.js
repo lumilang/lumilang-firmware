@@ -321,6 +321,31 @@ function reportMutant(what, caught) {
 const EXTRA_TEXT = () => document.getElementById('fpBox').insertAdjacentHTML('beforeend', '<p>One sentence too many. And another one here.</p>');
 const SHOW_SAFETY = () => document.head.insertAdjacentHTML('beforeend', '<style>#cards #probeWarn{display:block!important}</style>');
 
+// The code field in a real browser: typed a digit at a time across the countdown's redraws, and typed fast. `redraw` plants the old per-tick redraw.
+async function typingCheck(browser, redraw) {
+  const source = generatePage(undefined, 'index.html', null, {DF_SETUP_API: API}).replace('FP.init();', 'window.fingerprintFlow = FP; FP.init();');
+  const file = path.join(fs.mkdtempSync(path.join(os.tmpdir(), 'page-typing-')), 'index.html');
+  fs.writeFileSync(file, redraw ? source.replace('if (box.dataset.shape !== shape) {', 'if (true) {') : source);
+  const page = await openPage(browser, file, 400, 'dark', 'no-preference');
+  await page.evaluate(() => {
+    document.querySelector('#boardList [data-pick]').click();
+    window.fingerprintFlow.setupDone({trial: true});
+    window.fingerprintFlow.onConfirm({t: 'confirm', state: 'asking', input: 'digits', seconds: 30});
+  });
+  const field = () => page.evaluate(() => ({value: document.getElementById('fpConfirmDigits').value, focused: document.activeElement.id === 'fpConfirmDigits'}));
+  await page.click('#fpConfirmDigits');   // the person taps the field
+  await page.keyboard.type('4');
+  await new Promise(resolve => setTimeout(resolve, 2200));
+  await page.keyboard.type('2');
+  const slow = await field();
+  await page.evaluate(() => { document.getElementById('fpConfirmDigits').value = ''; });
+  await page.click('#fpConfirmDigits');
+  await page.keyboard.type('73');
+  const fast = await field();
+  await page.close();
+  return [slow.value === '42' && slow.focused ? '' : 'typed slowly: ' + JSON.stringify(slow), fast.value === '73' && fast.focused ? '' : 'typed fast: ' + JSON.stringify(fast)].filter(Boolean);
+}
+
 async function browserCheck(shots) {
   const puppeteer = createRequire(process.env.NODE_PATH + '/x')('puppeteer-core');
   const file = path.join(fs.mkdtempSync(path.join(os.tmpdir(), 'page-cards-')), 'index.html');
@@ -345,6 +370,11 @@ async function browserCheck(shots) {
     failures += reportMutant('the safety text on a later card', (await walkTour(mutant, tour.slice(0, 2), width + '-mutant', null, SHOW_SAFETY)).filter(problem => problem.includes('still visible')));
     await mutant.close();
   }
+  const typing = await typingCheck(browser, false);
+  console.log('code field' + (typing.length ? '' : ' ok'));
+  for (const problem of typing) console.log('  FAIL  ' + problem);
+  failures += typing.length;
+  failures += reportMutant('a code field redrawn on every tick', await typingCheck(browser, true));
   await browser.close();
   return failures;
 }

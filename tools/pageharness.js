@@ -123,6 +123,10 @@ function makeDom(clock) {
     set innerHTML(v) {
       this._html = String(v);
       this._text = '';
+      // An element the page filled in place shows in its parent's markup, as it does in a browser.
+      if (this.parent && this.id) this.parent._html = this.parent._html.replace(new RegExp('(<(\\w+)[^>]*\\bid="' + this.id + '"[^>]*>)[^]*?(</\\2>)'), (whole, open, tag, close) => open + this._html + close);
+      // A browser drops focus when the focused element leaves the page.
+      if (this.children.includes(this.doc.activeElement)) this.doc.activeElement = null;
       this.children = [];
       // Whatever the page just wrote, the ids in it are now reachable - which
       // is how it wires up the buttons it renders into a notice.
@@ -1066,6 +1070,8 @@ function loadPage(opts = {}) {
       return el ? {classes: [...el.classList._s], title: el.title || ''} : null;
     },
     click(id) { const el = $(id); if (!el) return false; el.click(); return true; },
+    // Keystrokes go to the focused element, as in a browser, and are lost when nothing has focus.
+    type(text) { for (const key of text) if (document.activeElement) document.activeElement.value += key; },
     // The debug view's "just connect" (a page built with `debug: true`); the published page connects through Start detection.
     async attach() { $('justConnect').click(); await clock.advance(1); },
 
