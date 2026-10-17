@@ -422,9 +422,7 @@ static const plug_entry_t *boot_open(void)
     if (nvs_get_str(s_nvs, "last", v, &n) != ESP_OK) {
         v[0] = 0;
     }
-    esp_reset_reason_t r = esp_reset_reason();
-    bool fault = r == ESP_RST_PANIC || r == ESP_RST_INT_WDT || r == ESP_RST_TASK_WDT || r == ESP_RST_WDT;
-    return plug_resume(v[0] ? v : NULL, fault, r == ESP_RST_SW);
+    return plug_resume(v[0] ? v : NULL, esp_reset_reason());
 }
 
 /* How plug.c reaches the renderer: a whole view, or a state against it. */

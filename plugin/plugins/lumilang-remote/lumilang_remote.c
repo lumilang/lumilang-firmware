@@ -181,23 +181,25 @@ static int64_t s_deferred_since_us;
 
 static void follow_revision(void);
 
-/* What this wake took, for the core to keep: both hashes and the counter. */
+static bool s_note_due;   /* received, not yet drawn: the record must not vouch for it */
+
+/* What this wake drew, for the core to keep: both hashes and the counter. Only after the frame is built. @req PWR-2 */
 static void note_revision(void)
 {
     if (s_hash_seen && s_state_seen) cap_control_rev_note(s_rev_counter, s_hash_seen, s_state_seen);
 }
 
-/* A document, or NULL for a cleared retain: the placeholder. A live one that
- * differs from the last seen may ask for the front; a retained replay or the
- * same bytes again never does. @req PLG-94 */
+/* A document, or NULL for a cleared retain: the placeholder. One that differs
+ * from the last seen may ask for the front when it is live, or is the first
+ * this boot took (a restart's replay); a reconnect's replay or the same bytes
+ * again never does. @req PLG-94 */
 static void took_doc(plug_doc_t *doc, size_t total)
 {
     (void) total;
-    bool fresh = doc && !cap_mqtt_retained() && s_hash_run != s_hash_seen;
+    bool fresh = doc && s_hash_run != s_hash_seen && (!cap_mqtt_retained() || !s_hash_seen);
     char name[sizeof s_box_name] = "";
     if (fresh) plug_doc_name(doc, name, sizeof name);
     s_hash_seen = doc ? s_hash_run : 0;
-    if (doc) note_revision();
     cap_control_critical_enter();
     plug_doc_t *old = s_box_doc;
     s_box_doc = doc;
@@ -206,6 +208,7 @@ static void took_doc(plug_doc_t *doc, size_t total)
     memcpy(s_box_name, name, sizeof name);
     s_box_fresh = true;
     cap_control_critical_exit();
+    s_note_due = s_note_due || doc != NULL;
     plug_doc_free(old);
 }
 
@@ -250,11 +253,10 @@ static void took_theme(plug_doc_t *doc, size_t total)
 
 static void took_state(plug_doc_t *doc, size_t total)
 {
-    if (doc) {
-        s_state_seen = s_state_run;
-        note_revision();
-    }
+    bool had = doc != NULL;
+    if (had) s_state_seen = s_state_run;
     took_state_or_patch(doc, false, total);
+    s_note_due = s_note_due || had;
 }
 static void took_patch(plug_doc_t *doc, size_t total) { took_state_or_patch(doc, true, total); }
 
@@ -463,6 +465,7 @@ static void report(void)
     esp_err_t err = plug_render_result(&counts);
     s_unreported = false;
     if (err != ESP_OK) {
+        s_note_due = false;
         refuse("doc", "render", s_next_bytes);   /* the renderer put the last one back */
         s_server = s_id[0] != '\0';
         return;
@@ -821,6 +824,15 @@ static void watch(void)
     report_json(json);
 }
 
+/* The core is told the hashes once this screen has built what they stand for. */
+static void note_when_drawn(void)
+{
+    const plug_entry_t *active = plug_active();
+    if (!s_note_due || !s_server || s_unreported || !active || active->api != &lumilang_remote_api) return;
+    s_note_due = false;
+    note_revision();
+}
+
 static void tick(void)
 {
     bool link = cap_mqtt_connected();
@@ -843,6 +855,7 @@ static void tick(void)
     if (s_unreported) {
         report();
     }
+    note_when_drawn();
     follow_revision();
     cam_tick();
 }
@@ -954,7 +967,6 @@ static void on_rev(const char *leaf, char *message, size_t bytes)
     if (cJSON_IsNumber(counter) && counter->valuedouble >= 0 && counter->valuedouble < 4294967295.0) s_rev_counter = (uint32_t) counter->valuedouble;
     cJSON_Delete(json);
     free(message);
-    note_revision();
     s_rev_verdict = same ? REV_SAME : REV_DIFFERENT;
 }
 

@@ -485,11 +485,13 @@ const plug_entry_t *plug_home(void)
 void plug_set_front(void (*fn)(const char *id)) { s_front = fn; }
 
 /* @req PLG-101 */
-const plug_entry_t *plug_resume(const char *saved, bool fault, bool sw)
+const plug_entry_t *plug_resume(const char *saved, esp_reset_reason_t reason)
 {
+    bool fault = reason == ESP_RST_PANIC || reason == ESP_RST_INT_WDT || reason == ESP_RST_TASK_WDT || reason == ESP_RST_WDT;
+    bool own_reset = reason == ESP_RST_SW || reason == ESP_RST_DEEPSLEEP;   /* a wake outlasts less than the 20 s hold */
     bool dirty = saved && *saved == '!';
-    const plug_entry_t *p = saved && !fault && (!dirty || sw) ? plug_open(saved + dirty) : NULL;
-    return p ? p : plug_home();
+    const plug_entry_t *opened = saved && !fault && (!dirty || own_reset) ? plug_open(saved + dirty) : NULL;
+    return opened ? opened : plug_home();
 }
 
 bool plug_at_home(void)

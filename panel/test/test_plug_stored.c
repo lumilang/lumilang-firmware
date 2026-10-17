@@ -84,21 +84,59 @@ static const plug_entry_t *entry(const char *id) { return plug_find(id); }
 static const char *last = "";
 static void front(const char *id) { last = id; }
 
+/* What main.c keeps in NVS: "!id" until 20 s in front, which no wake here reaches. */
+static char saved[32];
+static void front_saved(const char *id)
+{
+    if (id) snprintf(saved, sizeof saved, "!%s", id);
+    else saved[0] = '\0';
+}
+
+/* A reset: the RAM starts at home, NVS keeps what it had. */
+static const plug_entry_t *boot(esp_reset_reason_t reason)
+{
+    char nvs[sizeof saved];
+    snprintf(nvs, sizeof nvs, "%s", saved);
+    plug_home();
+    snprintf(saved, sizeof saved, "%s", nvs);
+    return plug_resume(saved[0] ? saved : NULL, reason);
+}
+
 static void resume_checks(void)
 {
     /* PLG-101: what a boot opens, and what the front hook is told */
     plug_start(entry("plain"));
     plug_set_front(front);
-    CHECK(plug_resume("plain", false, false) == entry("plain") && !strcmp(last, "plain"), "saved app reopens");
+    CHECK(plug_resume("plain", ESP_RST_POWERON) == entry("plain") && !strcmp(last, "plain"), "saved app reopens");
     plug_home();
     CHECK(last == NULL, "home clears the saved app");
-    CHECK(plug_resume("plain", true, false) == entry("home"), "a panic or watchdog opens home");
-    CHECK(plug_resume("!plain", false, false) == entry("home"), "never stable after a plain reset: home");
-    CHECK(plug_resume("!plain", false, true) == entry("plain"), "never stable after esp_restart(): reopens");
-    CHECK(plug_resume("gone", false, false) == entry("home"), "an id the image lacks: home");
-    CHECK(plug_resume(NULL, false, false) == entry("home"), "nothing saved: home");
+    CHECK(plug_resume("plain", ESP_RST_PANIC) == entry("home"), "a panic opens home");
+    CHECK(plug_resume("plain", ESP_RST_TASK_WDT) == entry("home"), "a watchdog opens home");
+    CHECK(plug_resume("!plain", ESP_RST_POWERON) == entry("home"), "never stable after a power-on: home");
+    CHECK(plug_resume("!plain", ESP_RST_BROWNOUT) == entry("home"), "never stable after a brownout: home");
+    CHECK(plug_resume("!plain", ESP_RST_SW) == entry("plain"), "never stable after esp_restart(): reopens");
+    CHECK(plug_resume("!plain", ESP_RST_DEEPSLEEP) == entry("plain"), "never stable after a deep-sleep wake: reopens");
+    CHECK(plug_resume("gone", ESP_RST_POWERON) == entry("home"), "an id the image lacks: home");
+    CHECK(plug_resume(NULL, ESP_RST_POWERON) == entry("home"), "nothing saved: home");
     plug_open("mod");
     CHECK(last == NULL, "a stored app on loan is not saved");
+    plug_set_front(NULL);
+}
+
+/* The weather screen's life: shown, then wakes of a few seconds and an update restart, none of which may lose it. */
+static void wake_cycle_checks(void)
+{
+    plug_set_front(front_saved);
+    plug_home();
+    plug_open("plain");
+    CHECK(!strcmp(saved, "!plain"), "in front, not yet held 20 s");
+    for (int wake = 1; wake <= 3; wake++) {
+        CHECK(boot(ESP_RST_DEEPSLEEP) == entry("plain"), "sleep wake %d keeps the app in front", wake);
+        CHECK(!strcmp(saved, "!plain"), "and its id is still saved after wake %d", wake);
+    }
+    CHECK(boot(ESP_RST_SW) == entry("plain"), "an update restart after the wakes reopens it");
+    CHECK(boot(ESP_RST_DEEPSLEEP) == entry("plain"), "and the wake after that");
+    CHECK(boot(ESP_RST_POWERON) == entry("home") && !saved[0], "a power-on that never proved the app: home, id gone");
     plug_set_front(NULL);
 }
 
@@ -162,6 +200,7 @@ int main(void)
     CHECK(gives == g && pinned_id[0] == '\0' && plug_at_home(), "nothing taken");
 
     resume_checks();
+    wake_cycle_checks();
 
     printf("%d passed, %d failed\n", s_pass, s_fail);
     return s_fail ? 1 : 0;

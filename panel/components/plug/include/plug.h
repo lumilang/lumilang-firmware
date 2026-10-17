@@ -27,6 +27,7 @@
 #include <stdint.h>
 
 #include "esp_err.h"
+#include "esp_system.h"
 
 #define PLUG_API_ENTRY_POINTS 8
 
@@ -289,10 +290,11 @@ bool plug_at_home(void);
 const plug_entry_t *plug_home(void);
 
 /* Boot: open the app `saved` names, or home. @req PLG-101
- * `fault`: the last reset was a panic or watchdog. `sw`: it was esp_restart().
- * A leading '!' on `saved` marks an app that never proved itself, which only a
- * deliberate restart excuses. An id this image lacks falls through to home. */
-const plug_entry_t *plug_resume(const char *saved, bool fault, bool sw);
+ * `reason` is why the chip reset: a panic or watchdog opens home. A leading
+ * '!' on `saved` marks an app that never proved itself, which only our own
+ * reset (esp_restart(), a deep-sleep wake) excuses. An id this image lacks
+ * falls through to home. */
+const plug_entry_t *plug_resume(const char *saved, esp_reset_reason_t reason);
 
 /* Called with the id of the app in front, or NULL when home or a loan is. */
 void plug_set_front(void (*fn)(const char *id));

@@ -1,6 +1,6 @@
 /* @req PLG-94
  *
- * A new document from the server brings the Remote screen to the front only
+ * A new document from the server (or the first retained one of a boot) brings the Remote screen to the front only
  * when the panel is home or its person has been away; it never displaces an
  * app in use, and says so. Needs a home app and a second app:
  *
@@ -58,8 +58,9 @@ int main(void)
     fake_mqtt_connect();
     to("launcher", UINT32_MAX);
 
-    sent(true, "doc", DOC("one"), "launcher", "a retained replay does not take the front");
-    sent(false, "doc", DOC("one"), "launcher", "nor does the same bytes published again");
+    sent(true, "doc", DOC("one"), "lumilang-remote", "the first retained document of a boot takes the front");
+    to("launcher", UINT32_MAX);
+    sent(false, "doc", DOC("one"), "launcher", "the same bytes published again do not");
     sent(false, "doc", DOC("two"), "lumilang-remote", "a new document published live takes it");
     hp_eq_str(hp_doc(), DOC("two"), "and it is the one built");
     hp_advance_ms(1000);
