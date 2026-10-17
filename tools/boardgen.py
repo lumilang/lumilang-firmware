@@ -479,6 +479,26 @@ def ports_header(docs):
 
 
 KEY_SLOTS = 6   # panel_config_t.keys, NVS k0..k5
+CHEMISTRIES = ["lipo"]   # panel/main/power_battery.h's power_chemistry_t, in its order
+
+
+def battery_fields(board):
+    """@req HW-132. [adc, divider in hundredths, enable, chemistry code] from `battery:`, as the setup line's batt= and NVS
+    bat0..bat3 carry them; None for a board with no sense line (`adc: none`, or no battery). A sense line without its
+    divider, a pin off the chip or a chemistry this build has no curve for is refused."""
+    cell = board.get("battery") or {}
+    adc = cell.get("adc")
+    if type(adc) is not int:
+        return None
+    divider, enable, chemistry = cell.get("divider"), cell.get("enable"), cell.get("chemistry", "lipo")
+    if type(divider) not in (int, float) or divider <= 0 or divider > 100:
+        raise SystemExit(f"{board['id']}: battery.adc without a battery.divider above 0 and at most 100. Fix: state the divider")
+    for pin_name, value in (("adc", adc), ("enable", enable)):
+        if value is not None and not (type(value) is int and 0 <= value <= 48):
+            raise SystemExit(f"{board['id']}: battery.{pin_name} {value!r} is not a GPIO 0-48. Fix: use the pin number")
+    if chemistry not in CHEMISTRIES:
+        raise SystemExit(f"{board['id']}: battery.chemistry {chemistry!r} has no curve; known: {', '.join(CHEMISTRIES)}. Fix: use one of them")
+    return [adc, round(divider * 100), -1 if enable is None else enable, CHEMISTRIES.index(chemistry)]
 
 
 def keys_header(docs):

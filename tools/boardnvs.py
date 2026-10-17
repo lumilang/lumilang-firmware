@@ -77,7 +77,7 @@ def rows(b):
     out += gt911_rows(t, tpins, b)
     keys = boardgen.key_gpios(b)   # @req HW-42: role-set order, as panel_config.c reads k0..k5
     out += [(f"k{i}", "i32", max(-1, keys[i]) if i < len(keys) else -1) for i in range(6)]
-    out += expander_rows(b) + power_rows(b)
+    out += expander_rows(b) + battery_rows(b) + power_rows(b)
     return out + {"rgb": rgb_rows, "mipi_dsi": dsi_rows}.get(bus, lambda _: [])(p)
 
 
@@ -107,6 +107,11 @@ def expander_rows(b):
             + [(f"x{role}", "i32", pin) for role, pin in enumerate(pins)] + [("exlow", "i32", low)]
             + [("exup", "i32", boardgen.expander_pull_up(b["io_expander"])),
                ("exhold", "string", boardgen.expander_hold_text(b))] + coprocessor)
+
+
+def battery_rows(board):
+    """@req HW-132. `batt=` as the four ints panel_config.c reads (bat0..bat3); -1 throughout for a board with no sense line."""
+    return [(f"bat{item}", "i32", value) for item, value in enumerate(boardgen.battery_fields(board) or [-1] * 4)]
 
 
 def power_rows(board):

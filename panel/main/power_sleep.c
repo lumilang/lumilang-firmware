@@ -18,6 +18,7 @@
 #include "sdkconfig.h"
 
 #include "ctrl_channel.h"
+#include "power_battery.h"
 #include "power_config.h"
 #include "power_link.h"
 #include "power_report.h"
@@ -51,6 +52,12 @@ static bool s_drawn;                      /* a frame went out this wake: the nex
 static power_link_t s_link;               /* written by the transport's task, read by the LVGL task: one word at a time */
 static power_config_t s_staged;
 static volatile bool s_staged_pending;    /* the transport's task stages a retained config, the LVGL task adopts it */
+static bool s_has_battery;                /* the cell was read at rest this boot */
+static uint16_t s_millivolts;
+static uint8_t s_percent;
+static power_band_t s_band;
+static bool s_battery_due;                /* this check-in carries the battery in the report */
+static bool s_below_floor;                /* nothing is written to flash or drawn until the cell is charged */
 static uint32_t s_wifi_ms, s_broker_ms, s_render_ms;
 
 /* cap_control.h's cap_control_sleep_t, in its order: this component does not see that header, and an image without the
@@ -94,6 +101,19 @@ void power_hold_note(int gpio)
     else ESP_LOGW(TAG, "GPIO %d is not latched for sleep: %d pins already are", gpio, HELD_PINS_MAX);
 }
 
+/* At rest, before Wi-Fi: a board with no sense line reads nothing and reports no battery. */
+static void take_battery(const panel_config_t *config)
+{
+    power_battery_pins_t pins = { config->battery[0], config->battery[1], config->battery[2], config->battery[3] };
+    s_has_battery = power_battery_read(&pins, &s_millivolts);
+    if (!s_has_battery) return;
+    s_percent = power_battery_percent(pins.chemistry, s_millivolts);
+    s_below_floor = power_battery_below_floor(s_millivolts);
+    s_band = power_battery_band((power_band_t) s_record.battery_band, s_percent, s_config.low_percent, s_config.critical_percent);
+    s_battery_due = s_active && power_battery_report_due(&s_record, s_config.battery_every, s_band);
+    ESP_LOGI(TAG, "battery %u mV, %u %%%s", (unsigned) s_millivolts, (unsigned) s_percent, s_below_floor ? ", below the floor" : "");
+}
+
 void power_boot(const panel_config_t *config)
 {
     bool after_deep_sleep = esp_reset_reason() == ESP_RST_DEEPSLEEP;
@@ -110,6 +130,7 @@ void power_boot(const panel_config_t *config)
     s_wake_keys = power_wake_keys(this_chip(), config->keys);
     s_active = s_config.mode == POWER_MODE_DEEP;
     s_resumed = record_kept;
+    take_battery(config);
     s_wake = wake;
     s_gathering = s_active && wake == POWER_WAKE_TIMER;
     if (s_config.mode == POWER_MODE_LIGHT) ESP_LOGW(TAG, "light sleep is not built; the panel stays awake");
@@ -153,8 +174,17 @@ void power_join_failed(void)
     power_wifi_forget(&s_record);
 }
 
+bool power_flash_blocked(void)
+{
+    return s_below_floor;
+}
+
 bool power_frame_wanted(const uint8_t *frame, size_t bytes, uint32_t *hash, bool *gathering)
 {
+    if (s_below_floor) {
+        *gathering = false;
+        return false;
+    }
     if (!s_active) return true;
     *gathering = s_gathering;
     if (s_gathering) return false;
@@ -235,6 +265,7 @@ static void say_goodbye(uint32_t seconds)
         .mode = s_config.mode, .wake = s_wake, .interval_seconds = seconds, .sequence = s_record.sequence,
         .config_revision = s_config.revision, .revision_seen = s_record.revision, .failures = s_record.failures,
         .timings = { s_wifi_ms, s_broker_ms, s_render_ms, now_ms() - s_state.awake_since_ms }, .charging = -1,
+        .has_battery = s_has_battery && s_battery_due, .battery_millivolts = s_millivolts, .battery_percent = s_percent,
     };
     char json[POWER_REPORT_JSON_MAX];
     if (cap_control_goodbye && power_report_json(&report, json, sizeof json)) cap_control_goodbye(json, strlen(json));
@@ -242,9 +273,10 @@ static void say_goodbye(uint32_t seconds)
 
 static void enter_sleep(bool work_unfinished)
 {
-    uint32_t seconds = power_config_interval(&s_config, minute_of_day(), false);
+    uint32_t seconds = power_config_interval(&s_config, minute_of_day(), s_band != POWER_BAND_OK);
     seconds = power_backoff_seconds(seconds, s_record.failures);
     seconds = power_clamp_interval(POWER_MODE_DEEP, power_spread_seconds(seconds, esp_random() % 1001));
+    if (s_below_floor) seconds = POWER_BATTERY_FLOOR_SLEEP_SECONDS;
     power_record_wake_end(&s_record, seconds, work_unfinished);
     ESP_LOGI(TAG, "deep sleep for %u s%s, wake keys 0x%x", (unsigned) seconds, work_unfinished ? " (the wake did not finish)" : "",
              (unsigned) s_wake_keys);
@@ -308,6 +340,7 @@ void power_service(bool network_ready)
         s_active = false;
         return;
     }
+    if (s_below_floor) enter_sleep(false);   /* a key or the day's timer wakes it again */
     follow_image_lease(now);
     bool retained = network_ready && retained_in(now);
     follow_link(retained, now);

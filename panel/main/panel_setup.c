@@ -328,6 +328,7 @@ static const setup_field_t FIELDS[] = {
     FLD("exhold", F_HOLDS, expander_holds, sizeof(((panel_config_t *) 0)->expander_holds)),   /* 0xAA:P:L,... */
     FLD("pwr", F_POWER, power_enable, sizeof(((panel_config_t *) 0)->power_enable)),   /* @req HW-83 */
     FLD("sdio", F_LIST, coprocessor_pins, 7),        /* @req HW-88: the coprocessor's clk,cmd,d0,d1,d2,d3,reset */
+    FLD("batt", F_LIST, battery, 4),                 /* @req HW-132: ADC pin, divider in hundredths, enable pin, chemistry */
 };
 _Static_assert(offsetof(panel_config_t, gap_y) == offsetof(panel_config_t, gap_x) + sizeof(int), "gap= writes gap_x, gap_y as a pair");
 _Static_assert(offsetof(panel_config_t, dsi_ldo_mv) == offsetof(panel_config_t, dsi_lanes) + 3 * sizeof(int),

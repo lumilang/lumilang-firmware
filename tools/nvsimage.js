@@ -143,6 +143,7 @@ function nvsPanelcfg(line) {
     ...list('expio', 7, -1).map((pin, role) => i32('x' + role, pin)), i32('exlow', int('explow', 10)),
     i32('exup', int('expup', 0)), [ns, 'exhold', 'string', nvsHolds(f.exhold)],
     ...list('sdio', 7, -1).map((pin, line) => i32('sdio' + line, pin)),   // @req HW-88
+    ...list('batt', 4, -1).map((value, item) => i32('bat' + item, value)),   // @req HW-132
     [ns, 'pwr', 'string', nvsPower(f.pwr)],   // @req HW-83
     [ns, 'src', 'string', 'page']];   // DEV-28: who wrote it
 }

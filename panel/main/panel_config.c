@@ -21,6 +21,7 @@
 #include "board_keys.h"
 #include "epd_variant.h"
 #include "screen_confirm.h"
+#include "power_sleep.h"
 
 /* Mid-range for the rectangular boards here (167, 165, 133). Stated as a
  * constant so the number that gets used when nothing is known is one
@@ -50,6 +51,7 @@ static void blank(panel_config_t *c)
     memset(c->expander_bus, -1, sizeof c->expander_bus);
     memset(c->expander_pins, -1, sizeof c->expander_pins);
     memset(c->coprocessor_pins, -1, sizeof c->coprocessor_pins);   /* @req HW-88 */
+    c->battery[0] = c->battery[2] = -1;   /* @req HW-132: no ADC pin, no enable pin; divider 0 and chemistry 0 (lipo) */
     c->madctl = -1;   /* @req HW-70 */
 }
 
@@ -287,6 +289,12 @@ static void load_expander(nvs_handle_t h, panel_config_t *out)
         char key[8];
         snprintf(key, sizeof(key), "sdio%d", line);
         get_i32(h, key, &out->coprocessor_pins[line], -1);
+    }
+    static const int battery_default[4] = { -1, 0, -1, 0 };   /* @req HW-132 */
+    for (int item = 0; item < 4; item++) {
+        char key[8];
+        snprintf(key, sizeof(key), "bat%d", item);
+        get_i32(h, key, &out->battery[item], battery_default[item]);
     }
 }
 
@@ -556,6 +564,7 @@ static esp_err_t store_ns(const char *ns, const panel_config_t *c)
     put_i32(h, "exup", c->expander_pull_up);
     nvs_set_str(h, "exhold", c->expander_holds);
     put_list(h, "sdio", c->coprocessor_pins, 7);     /* @req HW-88 */
+    put_list(h, "bat", c->battery, 4);               /* @req HW-132 */
     nvs_set_str(h, "pwr", c->power_enable);          /* @req HW-83 */
     nvs_set_str(h, "src", c->src);                   /* @req DEV-28: last, so tools/nvsimage.js's order holds */
 
@@ -663,7 +672,7 @@ static void nvs_put(const char *space, const char *key, esp_err_t (*put)(nvs_han
                     const void *value)
 {
     nvs_handle_t handle;
-    if (nvs_open(space, NVS_READWRITE, &handle) != ESP_OK) {
+    if (power_flash_blocked() || nvs_open(space, NVS_READWRITE, &handle) != ESP_OK) {
         return;
     }
     if (put(handle, key, value) == ESP_OK) {

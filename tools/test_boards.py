@@ -265,12 +265,32 @@ def check_key_nvs():
           f"boardnvs: trmnl-og-75 should carry K2, K3, K4 (GPIO 2, 3, 5) as k0..k2, got {tn}")
 
 
+def check_battery_nvs():
+    """The battery cell a board file states becomes bat0..bat3 and boardgen refuses what the firmware cannot sample. @req HW-132"""
+    sys.path.insert(0, str(ROOT / "tools"))
+    import boardgen
+    with_sense = yaml.safe_load((ROOT / "boards" / "trmnl-og-75.yml").read_text())
+    nvs = {key: value for key, _, value in boardnvs.rows(with_sense)}
+    check([nvs[f"bat{index}"] for index in range(4)] == [1, 200, 6, 0], f"boardnvs: trmnl-og-75 should carry ADC 1, divider 2.0, enable 6, lipo, got {nvs}")
+    without_sense = yaml.safe_load((ROOT / "boards" / "esp32-2424s012.yml").read_text())
+    nvs = {key: value for key, _, value in boardnvs.rows(without_sense)}
+    check([nvs[f"bat{index}"] for index in range(4)] == [-1] * 4, "boardnvs: a board with no sense line should carry no battery")
+    for what, cell in (("no divider", {"adc": 1}), ("a pin off the chip", {"adc": 99, "divider": 2.0}),
+                       ("an unknown chemistry", {"adc": 1, "divider": 2.0, "chemistry": "nimh"})):
+        try:
+            boardgen.battery_fields({"id": "x", "battery": cell})
+            check(False, f"boardgen: {what} should be refused")
+        except SystemExit:
+            pass
+
+
 def check_board_declarations():
     check_holds_and_nvs()
     check_keys()
     check_keys_line()
 
     check_key_nvs()
+    check_battery_nvs()
 
 SENSOR_DRIVERS = {"aht20"}
 SENSOR_MEASURES = {"temperature_c", "humidity_pct"}

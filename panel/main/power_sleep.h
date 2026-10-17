@@ -32,6 +32,8 @@ void power_join_failed(void);
 bool power_frame_wanted(const uint8_t *frame, size_t bytes, uint32_t *hash, bool *gathering);
 /* The frame with this hash finished refreshing. */
 void power_frame_drawn(uint32_t hash);
+/* The cell is below the floor: panel_config.c writes nothing to flash and no frame is drawn. */
+bool power_flash_blocked(void);
 /* What cap_control's weak hooks ask the core (cap_control.c), answered here. */
 int core_sleep_kind(void);
 void core_link_event(int event);
@@ -47,4 +49,5 @@ static inline void power_joined(const uint8_t access_point[6], uint8_t channel) 
 static inline void power_join_failed(void) {}
 static inline bool power_frame_wanted(const uint8_t *frame, size_t bytes, uint32_t *hash, bool *gathering) { (void) frame; (void) bytes; (void) hash; (void) gathering; return true; }
 static inline void power_frame_drawn(uint32_t hash) { (void) hash; }
+static inline bool power_flash_blocked(void) { return false; }
 #endif
