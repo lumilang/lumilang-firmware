@@ -1,5 +1,5 @@
 #pragma once
-/* @req UI-100
+/* @req UI-100 @req UI-116
  *
  * Which scheme a board's declared keys make, and what each key means in it: a pure function, no
  * LVGL, so panel/test/test_keyscheme.c asks every class of lumilang/SPEC.md 12 "Keys" in a millisecond.
@@ -45,3 +45,21 @@ void ks_init(ks_t *s, int n, bool touch);
 /* One sample of key `k`: its gkey event and `held`, gkey_t.held after that sample (the debounced level).
  * The first key down owns the gesture until it lifts; every other key's events are KR_NONE meanwhile. */
 ks_role_t ks_feed(ks_t *s, int k, gkey_event_t e, bool held);
+
+/* UI-116: one key, or the first two together, held this long opens settings. */
+#define KEY_HOLD_OPEN_MS 10000   /* hypothesis: long enough to be no accident, short enough to wait for */
+#define KEY_HOLD_HINT_MS 3000
+
+typedef enum { KEY_HOLD_NONE, KEY_HOLD_HINT, KEY_HOLD_OPEN, KEY_HOLD_CANCEL } key_hold_event_t;
+
+typedef struct {
+    unsigned need;      /* bit mask, in role-set order, of the keys that must all be down */
+    uint32_t start_ms;
+    bool counting, hinted, opened;
+} key_hold_t;
+
+void key_hold_init(key_hold_t *machine, int key_count);
+/* `down` is gkey_t.held per key; the count runs from the tick the keys were first seen down, so a late read still counts. */
+key_hold_event_t key_hold_feed(key_hold_t *machine, unsigned down, uint32_t now_ms);
+/* Both keys of a chord are down: their own holds mean nothing meanwhile. */
+bool key_hold_chording(const key_hold_t *machine, int key_index);

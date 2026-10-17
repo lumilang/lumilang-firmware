@@ -1,4 +1,4 @@
-/* @req HW-33 @req UI-100
+/* @req HW-33 @req UI-100 @req UI-116
  *
  * The port's keypad: a board's keys, sampled on every keypad read. Which scheme they make and what a
  * short or a hold of each means is keyscheme.c's; what a sample is, gesture.c's (gkey_feed); focus, lumilang's.
@@ -31,6 +31,7 @@ static struct {
     gkey_t key[KS_MAX_KEYS];
     bool eaten[KS_MAX_KEYS];   /* this press woke the panel, so it does nothing */
     ks_t scheme;
+    key_hold_t hold;            /* the ten-second hold that opens settings */
     uint32_t sent;             /* the key reported pressed on the last read, released on this one */
 } s_k;
 
@@ -49,6 +50,7 @@ static uint32_t act(int k, gkey_event_t e)
     if (e == GKEY_DOWN) s_k.eaten[k] = !panel_idle_key();
     if (e == GKEY_DOWN || e == GKEY_SHORT || e == GKEY_LONG) lumilang_focus_hold(e == GKEY_DOWN);
     ks_role_t r = ks_feed(&s_k.scheme, k, e, s_k.key[k].held);
+    if (e == GKEY_LONG && key_hold_chording(&s_k.hold, k)) r = KR_NONE;   /* a chord is not two holds */
     if (r == KR_NONE || s_k.eaten[k]) return 0;
     if (r == KR_BACK && lumilang_focus_back()) return 0;
     if (r == KR_BACK || r == KR_HOME) {
@@ -58,18 +60,45 @@ static uint32_t act(int k, gkey_event_t e)
     return lumilang_focus_key(r);
 }
 
+/* After the keys are acted on, so a press that wakes the panel is still eaten; the hold itself is not. */
+static void hold_step(unsigned down, uint32_t now)
+{
+    switch (key_hold_feed(&s_k.hold, down, now)) {
+    case KEY_HOLD_HINT:
+        navbar_hold_hint(true);
+        break;
+    case KEY_HOLD_OPEN:
+        navbar_hold_hint(false);
+        if (!ui_settings_visible()) panel_gesture_verb(NAVBAR_V_SETTINGS);
+        break;
+    case KEY_HOLD_CANCEL:
+        navbar_hold_hint(false);
+        break;
+    default:
+        break;
+    }
+    if (s_k.hold.counting) panel_idle_key();   /* a held key is a person at the panel */
+}
+
 static void read_cb(lv_indev_t *in, lv_indev_data_t *d)
 {
     (void) in;
     uint32_t now = lv_tick_get(), send = 0;
+    gkey_event_t event[KS_MAX_KEYS];
+    unsigned down = 0;
+    for (int key_index = 0; key_index < s_k.n; key_index++) {
+        event[key_index] = gkey_feed(&s_k.key[key_index], board_key_held(s_k.gpio[key_index]), now);
+        if (s_k.key[key_index].held) down |= 1u << key_index;
+    }
     for (int k = 0; k < s_k.n; k++) {
-        uint32_t key = act(k, gkey_feed(&s_k.key[k], board_key_held(s_k.gpio[k]), now));
+        uint32_t key = act(k, event[k]);
         if (key && (send || s_k.sent)) {
             ESP_LOGW(TAG, "key %d dropped: another is still being delivered", k);
         } else if (key) {
             send = key;
         }
     }
+    hold_step(down, now);
     d->key = s_k.sent ? s_k.sent : send;
     d->state = !s_k.sent && send ? LV_INDEV_STATE_PRESSED : LV_INDEV_STATE_RELEASED;
     s_k.sent = s_k.sent ? 0 : send;
@@ -85,6 +114,7 @@ esp_err_t panel_keys_start(const panel_config_t *c)
     s_k.n = 0;
     while (s_k.n < KS_MAX_KEYS && c->keys[s_k.n] >= 0) s_k.n++;
     ks_init(&s_k.scheme, s_k.n, c->touch_sda >= 0);
+    key_hold_init(&s_k.hold, s_k.n);
     if (s_k.scheme.scheme == KS_NONE) {
         if (s_k.n) ESP_LOGW(TAG, "%d keys make no scheme; no keys", s_k.n);
         return ESP_OK;

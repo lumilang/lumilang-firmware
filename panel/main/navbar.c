@@ -25,6 +25,7 @@ static const char *TAG = "navbar";
 static nav_mode_t s_mode = NAV_GESTURE;
 static lv_obj_t *s_bar;             /* the full bar: buttons mode, or edge expanded */
 static lv_obj_t *s_pill;            /* the edge pill */
+static lv_obj_t *s_hint;            /* the settings-hold hint */
 static lv_timer_t *s_retract;
 
 const char *navbar_mode_name(nav_mode_t m)
@@ -108,6 +109,14 @@ static const char *PILL_DOC =
     "\"on\":{\"tap\":{\"emit\":\"" NAVBAR_V_HOME "\"},"
     "\"hold\":{\"emit\":\"" NAVBAR_V_EXPAND "\"}}}}";
 
+static const char *HINT_DOC =
+    "{\"lumilang\":1,\"id\":\"sys_hold_hint\","
+    "\"classes\":{\"hint\":{\"background_color\":\"surface_1\",\"color\":\"fg\",\"font\":\"title\","
+    "\"border_radius\":\"1mm\"}},"
+    "\"root\":{\"type\":\"column\",\"width\":\"fill\",\"height\":\"fill\",\"class\":\"hint\","
+    "\"justify\":\"center\",\"align\":\"center\",\"padding\":\"2mm\","
+    "\"children\":[{\"type\":\"label\",\"text\":\"Keep holding for settings\"}]}}";
+
 /* The top layer belongs to the display, and the host harness opens a display
  * per geometry; a bar pointer that outlived its display was the first thing
  * that crashed the tier-2 render with --nav. On a device the display is never
@@ -117,6 +126,7 @@ static void on_holder_deleted(lv_event_t *e)
     lv_obj_t *o = lv_event_get_target_obj(e);
     if (o == s_bar)  s_bar = NULL;
     if (o == s_pill) s_pill = NULL;
+    if (o == s_hint) s_hint = NULL;
 }
 
 static lv_obj_t *holder(const char *name)
@@ -269,4 +279,22 @@ bool navbar_event(const char *verb)
         retract(NULL);
     }
     return false;
+}
+
+void navbar_hold_hint(bool on)
+{
+    if (!on) {
+        if (s_hint) lv_obj_add_flag(s_hint, LV_OBJ_FLAG_HIDDEN);
+        return;
+    }
+    if (!s_hint) s_hint = holder("sys_hold_hint");
+    lv_obj_set_size(s_hint, lv_display_get_horizontal_resolution(NULL) * 7 / 10, mm_px(14));
+    lv_obj_align(s_hint, LV_ALIGN_CENTER, 0, 0);
+    if (render_chrome(s_hint, HINT_DOC) != ESP_OK) {
+        ESP_LOGE(TAG, "the settings hint did not render");
+        lv_obj_add_flag(s_hint, LV_OBJ_FLAG_HIDDEN);
+        return;
+    }
+    lv_obj_remove_flag(s_hint, LV_OBJ_FLAG_HIDDEN);
+    lv_obj_move_foreground(s_hint);
 }

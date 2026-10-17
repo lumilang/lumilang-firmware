@@ -1,5 +1,6 @@
 /* @req UI-100
  * @req HW-33
+ * @req UI-116
  *
  * Which scheme a board's declared keys make, and what a short or a hold of each key means in it
  * (lumilang/SPEC.md 12 "Keys"), asked on a host. The expectations are the spec's table written out by hand, not
@@ -160,10 +161,153 @@ static void test_gestures(void)
     ok(last_role[3] == KR_BACK && q.owner == -1, "and the back key works straight after");
 }
 
+/* ---- the settings hold (UI-116): real gkey debounce, key_hold_feed on the debounced levels ---- */
+
+typedef struct {
+    key_hold_t hold;
+    sim_key_t key[3];
+    int key_count;
+    uint32_t hint_at, open_at, cancel_at;   /* 0 until the event came */
+    int roles_act;                           /* how many times key 0's hold meant act */
+    ks_t scheme;
+} hold_rig_t;
+
+static void rig_build(hold_rig_t *hold_rig, int key_count, bool already_down)
+{
+    *hold_rig = (hold_rig_t) {.key_count = key_count};
+    key_hold_init(&hold_rig->hold, key_count);
+    ks_init(&hold_rig->scheme, key_count, false);
+    for (int key_index = 0; key_index < key_count; key_index++) {
+        gkey_init(&hold_rig->key[key_index].g, 0);
+        hold_rig->key[key_index].down = already_down;
+    }
+}
+
+/* One read at `tick`, as panel_keys.c does it: all keys sampled, then the hold fed. */
+static void read_at(hold_rig_t *hold_rig, uint32_t tick)
+{
+    unsigned mask = 0;
+    for (int key_index = 0; key_index < hold_rig->key_count; key_index++) {
+        gkey_event_t event = gkey_feed(&hold_rig->key[key_index].g, hold_rig->key[key_index].down, tick);
+        if (ks_feed(&hold_rig->scheme, key_index, event, hold_rig->key[key_index].g.held) == KR_ACT) hold_rig->roles_act++;
+        if (hold_rig->key[key_index].g.held) mask |= 1u << key_index;
+    }
+    key_hold_event_t hold_event = key_hold_feed(&hold_rig->hold, mask, tick);
+    if (hold_event == KEY_HOLD_HINT) hold_rig->hint_at = tick;
+    if (hold_event == KEY_HOLD_OPEN) hold_rig->open_at = tick;
+    if (hold_event == KEY_HOLD_CANCEL) hold_rig->cancel_at = tick;
+}
+
+static void span(hold_rig_t *hold_rig, uint32_t from, uint32_t to)
+{
+    for (uint32_t tick = from; tick < to; tick += 5) read_at(hold_rig, tick);
+}
+
+static void test_hold(void)
+{
+    hold_rig_t hold_rig;
+
+    rig_build(&hold_rig, 1, false);
+    span(&hold_rig, 0, 100);
+    hold_rig.key[0].down = true;
+    span(&hold_rig, 100, 12000);
+    ok(hold_rig.hint_at >= 100 + GKEY_DEBOUNCE_MS + KEY_HOLD_HINT_MS && hold_rig.hint_at < 100 + GKEY_DEBOUNCE_MS + KEY_HOLD_HINT_MS + 30,
+       "one key: the hint comes at 3 s after the debounced press");
+    ok(hold_rig.open_at >= 100 + GKEY_DEBOUNCE_MS + KEY_HOLD_OPEN_MS && hold_rig.open_at < 100 + GKEY_DEBOUNCE_MS + KEY_HOLD_OPEN_MS + 30,
+       "one key: the opening comes at 10 s");
+    ok(hold_rig.cancel_at == 0, "an opening is not a cancel");
+    uint32_t opened = hold_rig.open_at;
+    span(&hold_rig, 12000, 30000);
+    ok(hold_rig.open_at == opened, "held on, it opens once");
+    hold_rig.key[0].down = false;
+    span(&hold_rig, 30000, 30100);
+    ok(hold_rig.cancel_at == 0, "lifting after the opening cancels nothing");
+
+    rig_build(&hold_rig, 1, false);
+    span(&hold_rig, 0, 100);
+    hold_rig.key[0].down = true;
+    span(&hold_rig, 100, 9900);
+    hold_rig.key[0].down = false;
+    span(&hold_rig, 9900, 10500);
+    ok(hold_rig.open_at == 0 && hold_rig.hint_at && hold_rig.cancel_at, "released at 9.8 s: no opening, the hint is taken back");
+    hold_rig.key[0].down = true;
+    span(&hold_rig, 10500, 19000);
+    ok(hold_rig.open_at == 0, "and the count starts again from the new press");
+
+    rig_build(&hold_rig, 1, false);
+    hold_rig.key[0].down = true;   /* down at reset: a strap, or the press that woke the board */
+    span(&hold_rig, 0, 20000);
+    ok(hold_rig.hint_at == 0 && hold_rig.open_at == 0, "a key down since boot is not a hold");
+    hold_rig.key[0].down = false;
+    span(&hold_rig, 20000, 20100);
+    hold_rig.key[0].down = true;
+    span(&hold_rig, 20100, 31000);
+    ok(hold_rig.open_at != 0, "it counts once released and pressed again");
+
+    rig_build(&hold_rig, 1, false);
+    span(&hold_rig, 0, 100);
+    hold_rig.key[0].down = true;
+    span(&hold_rig, 100, 2500);
+    read_at(&hold_rig, 5500);   /* a refresh kept the keypad unread for 3 s */
+    ok(hold_rig.hint_at == 5500 && hold_rig.open_at == 0, "a read after a refresh shows the hint then");
+    span(&hold_rig, 5505, 11000);
+    ok(hold_rig.open_at >= 100 + GKEY_DEBOUNCE_MS + KEY_HOLD_OPEN_MS && hold_rig.open_at < 100 + GKEY_DEBOUNCE_MS + KEY_HOLD_OPEN_MS + 30,
+       "and the opening still counts from the press, not from the refresh");
+    rig_build(&hold_rig, 1, false);
+    span(&hold_rig, 0, 100);
+    hold_rig.key[0].down = true;
+    span(&hold_rig, 100, 2500);
+    read_at(&hold_rig, 11000);
+    ok(hold_rig.open_at == 11000, "a read past 10 s opens at once");
+
+    /* An app still gets the key's own hold on the way: scan acts at 600 ms. */
+    rig_build(&hold_rig, 1, false);
+    span(&hold_rig, 0, 100);
+    hold_rig.key[0].down = true;
+    span(&hold_rig, 100, 11000);
+    ok(hold_rig.roles_act == 1 && hold_rig.open_at, "one key: its own hold acts once and the opening still comes");
+
+    /* The chord: the first two keys. */
+    rig_build(&hold_rig, 3, false);
+    span(&hold_rig, 0, 100);
+    hold_rig.key[0].down = true;
+    span(&hold_rig, 100, 400);
+    ok(!key_hold_chording(&hold_rig.hold, 0), "one key of a chord down is no chord");
+    hold_rig.key[1].down = true;
+    span(&hold_rig, 400, 1000);
+    ok(key_hold_chording(&hold_rig.hold, 0) && key_hold_chording(&hold_rig.hold, 1) && !key_hold_chording(&hold_rig.hold, 2),
+       "both down: their holds are muted, the third key's is not");
+    span(&hold_rig, 1000, 12000);
+    ok(hold_rig.open_at >= 400 + GKEY_DEBOUNCE_MS + KEY_HOLD_OPEN_MS && hold_rig.open_at < 400 + GKEY_DEBOUNCE_MS + KEY_HOLD_OPEN_MS + 30,
+       "the chord counts from the second key down");
+
+    rig_build(&hold_rig, 3, false);
+    span(&hold_rig, 0, 100);
+    hold_rig.key[0].down = true;
+    span(&hold_rig, 100, 25000);
+    ok(hold_rig.open_at == 0 && hold_rig.hint_at == 0, "one key of a chord held a long time opens nothing");
+    hold_rig.key[2].down = false;
+    hold_rig.key[1].down = true;
+    span(&hold_rig, 25000, 28000);
+    hold_rig.key[1].down = false;
+    span(&hold_rig, 28000, 28100);
+    ok(hold_rig.open_at == 0, "a key lifted at 3 s ends the count");
+    hold_rig.key[1].down = true;
+    span(&hold_rig, 28100, 36000);
+    ok(hold_rig.open_at == 0, "put back, the count starts again");
+    span(&hold_rig, 36000, 39000);
+    ok(hold_rig.open_at != 0, "and ends 10 s after the put-back");
+
+    key_hold_t one;
+    key_hold_init(&one, 1);
+    ok(!key_hold_chording(&one, 0), "a single key is no chord");
+}
+
 int main(void)
 {
     test_tables();
     test_gestures();
+    test_hold();
     printf("test_keyscheme: %d checks, %d failed\n", checks, fails);
     return fails ? 1 : 0;
 }

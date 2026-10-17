@@ -1,4 +1,4 @@
-/* @req UI-100 */
+/* @req UI-100 @req UI-116 */
 #include "keyscheme.h"
 
 ks_scheme_t ks_pick(int n, bool touch)
@@ -50,4 +50,38 @@ ks_role_t ks_feed(ks_t *s, int k, gkey_event_t e, bool held)
         s->owner = -1;
     }
     return r;
+}
+
+void key_hold_init(key_hold_t *machine, int key_count)
+{
+    *machine = (key_hold_t) {.need = key_count >= 2 ? 3u : 1u};
+}
+
+key_hold_event_t key_hold_feed(key_hold_t *machine, unsigned down, uint32_t now_ms)
+{
+    if ((down & machine->need) != machine->need) {
+        key_hold_event_t event = machine->hinted && !machine->opened ? KEY_HOLD_CANCEL : KEY_HOLD_NONE;
+        machine->counting = machine->hinted = machine->opened = false;
+        return event;
+    }
+    if (!machine->counting) {
+        machine->counting = true;
+        machine->start_ms = now_ms;
+        return KEY_HOLD_NONE;
+    }
+    if (machine->opened) return KEY_HOLD_NONE;
+    if (now_ms - machine->start_ms >= KEY_HOLD_OPEN_MS) {
+        machine->opened = true;
+        return KEY_HOLD_OPEN;
+    }
+    if (!machine->hinted && now_ms - machine->start_ms >= KEY_HOLD_HINT_MS) {
+        machine->hinted = true;
+        return KEY_HOLD_HINT;
+    }
+    return KEY_HOLD_NONE;
+}
+
+bool key_hold_chording(const key_hold_t *machine, int key_index)
+{
+    return machine->need == 3u && machine->counting && (key_index == 0 || key_index == 1);
 }

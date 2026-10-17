@@ -64,6 +64,9 @@ int         navbar_inset_px(void);
 /* Keep the bar above whatever else was just put on the top layer. */
 void        navbar_raise(void);
 
+/* "Keep holding for settings", centred on the top layer while shown (UI-116). */
+void        navbar_hold_hint(bool on);
+
 /* The bar's own verbs, from main.c's emit routing. `sys.nav.expand` opens the
  * transient bar in edge mode; any other `sys.` verb retracts it. Returns true
  * only for verbs this file consumed outright. */
