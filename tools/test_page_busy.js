@@ -74,7 +74,7 @@ module.exports = async function busyScenarios({check, scenario, PARTS}) {
       check(seen.banner === '' && seen.said[0] && seen.said[1], 'no earlier card or earlier result is left: ' + seen.banner);
       check(seen.after === seen.before && seen.banner2 === '', 'pressing every entry point started nothing, asked for no port and drew no card: ' + seen.before + ' ' + seen.after);
       check(page.writes.length === 1, 'one write only: ' + page.writes.length);
-      check(freed(page).length === 0 && page.$('progStatus').textContent === words.probing && page.$('installWhy').hidden, 'the write ending clears the state, and the probe it starts is followed: ' + JSON.stringify(freed(page)));
+      check(freed(page).length === 0 && page.$('progStatus').textContent === '' && page.$('cardHead').textContent === words.probing && page.$('installWhy').hidden, 'the write ending clears the state, and the probe it starts is followed: ' + JSON.stringify(freed(page)));
     });
   }
 

@@ -4,7 +4,7 @@
 // @req WEB-28
 // @req WEB-30
 // @req WEB-34
-// @req WEB-35
+// @req WEB-81
 // @req WEB-37
 // @req WEB-39
 // @req WEB-40
@@ -300,7 +300,7 @@ function makeFingerprint(env) {
     F.tried.push(section);
     env.clearTimeout(F.timer);
     F.timer = env.setTimeout(() => stalled(section), WAIT[section]);
-    env.status(t('status.probing'));
+    env.status(t('status.reading'));
     stepCard('probing', '<p class="fpwait">' + tx(section === 'decay' ? 'read.decay' : 'read.now') + '</p>');
     env.send('fingerprint ' + section);
   }
@@ -464,6 +464,7 @@ function makeFingerprint(env) {
     loop.step = {kind: step.kind, commands: step.commands.map(String), at: 0, question: step.question || null, asking: null, after: step.after || null, seen: []};
     sendNext();
   }
+  const COMMAND_WAIT_MS = 30000, PROBE_BAR_FROM = 10, PROBE_BAR_TO = 90;   // @req WEB-81
   function sendNext() {
     const step = loop.step;
     env.clearTimeout(loop.timer);
@@ -475,7 +476,11 @@ function makeFingerprint(env) {
       return;
     }
     const command = step.commands[step.at], hold = command.startsWith('touch ') ? TOUCH_MS : Number((new RegExp('hold=(\\d+)').exec(command) || [])[1]) || 0;
-    loop.timer = env.setTimeout(() => { if (loop.step === step) { step.at++; sendNext(); } }, hold + 30000);
+    loop.timer = env.setTimeout(() => {
+      if (loop.step !== step) return;
+      env.warn('[no answer to "' + command + '" after ' + (hold + COMMAND_WAIT_MS) / 1000 + ' s]'); step.slow = true; step.at++; sendNext();
+    }, hold + COMMAND_WAIT_MS);
+    env.bar(PROBE_BAR_FROM + (PROBE_BAR_TO - PROBE_BAR_FROM) * step.at / step.commands.length);
     renderStep();
     env.send(command);
   }
@@ -1740,7 +1745,7 @@ function stepView(step, parts, board, tx, button) {
   const beside = board ? ' data-board="' + board + '"' : '';
   if (parts) return [parts.preview ? 'look' : 'ask', '<div id="fpLoop"' + beside + '>' + parts.body + '</div>', parts.slots];
   if (step.kind === 'touch' && step.after) return ['touch', '<div id="fpLoop"><p>' + tx('touch.body') + '</p></div>', {head: tx('touch.head')}];
-  return ['probing', '<div id="fpLoop"' + beside + '><p class="fpwait">' + tx('loop.step.' + step.kind) + '</p>' + (board ? '<p class="hint">' + tx('loop.measuring') + '</p>' : '') + '</div>',
+  return ['probing', '<div id="fpLoop"' + beside + '><p class="fpwait">' + tx('loop.step.' + step.kind) + '</p>' + (step.slow ? '<p class="hint" id="fpSlow">' + tx('loop.slow') + '</p>' : '') + (board ? '<p class="hint">' + tx('loop.measuring') + '</p>' : '') + '</div>',
     board ? {secondary: button('fpNo', 'loop.no', 'btn ghost')} : {}];
 }
 function stepOf(reply) { return reply.step || {kind: 'unconfirmed', why: ''}; }
@@ -1916,7 +1921,7 @@ async function measuredPsram(loader, chip) {
 }
 
 // The library reports only bytes sent: none sent reads as erasing, all sent as verifying; the speed window is what makes a stall show.
-// @req WEB-35
+// @req WEB-81
 const SPEED_WINDOW_MS = 5000, STEADY_MS = 3000, STALL_MS = 1500, MIN_SPEED = 1024;
 function writeProgress(sizes, say, now) {
   const total = sizes.reduce((sum, size) => sum + size, 0), startedAt = now(), megabyte = 1048576;

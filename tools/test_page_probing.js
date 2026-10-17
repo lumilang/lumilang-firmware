@@ -1,18 +1,19 @@
 // @req WEB-35
+// @req WEB-81
 // The detect card follows the probe: once the probe runs, after a flash this page started or because its state says so, the card
 // shows the running sentence in place of Start detection and the session begins once without a press; an idle board keeps the
 // button. The progress block leads with a status sentence, the overall percent, a details row and the warning, in English and German.
 
 'use strict';
-const {detectPage, generatePage, FakePort, API} = require('./pageharness');
-const {BOARD} = require('./test_page_fp');
+const {detectPage, generatePage, fpSession, probeSteps, FakePort, API} = require('./pageharness');   // namecheck: ok the harness's own export
+const {BOARD, STRONG} = require('./test_page_fp');
 
 const FIRST = ['probe-esp32.bin', 'probe-esp32s3.bin', {name: 'panel-esp32s3'}, {name: 'panel-esp32s3-4mb', chain: true}, 'panel-ota-esp32s3.bin'];
 const FLASHER = {chip: 'ESP32-S3', flashId: 0x1740ef};
 const WORDS = {
-  en: {running: 'The probe is running. Do not unplug the board. The next question appears here when the probe asks.', probing: 'Testing your board',
+  en: {running: 'The probe is running. Do not unplug the board. The next question appears here when the probe asks.', probing: 'Testing your board', slow: 'Still reading; this board is slow to answer.',
     writing: 'Writing the firmware', preparing: 'Preparing the write', unplug: 'Do not unplug the board.', details: /^Part \d of \d · [\d.]+ of [\d.]+ (MB|KB) · (\d+|…) KB\/s/},
-  de: {running: 'Die Probe läuft. Zieh das Board nicht ab. Die nächste Frage erscheint hier, sobald die Probe fragt.', probing: 'Dein Board wird getestet',
+  de: {running: 'Die Probe läuft. Zieh das Board nicht ab. Die nächste Frage erscheint hier, sobald die Probe fragt.', probing: 'Dein Board wird getestet', slow: 'Ich lese noch; dieses Board antwortet langsam.',
     writing: 'Die Firmware wird geschrieben', preparing: 'Das Schreiben wird vorbereitet', unplug: 'Zieh das Board nicht ab.', details: /^Teil \d von \d · [\d,]+ von [\d,]+ (MB|KB) · (\d+|…) KB\/s/},
 };
 const text = html => html.replace(new RegExp('<[^>]*>', 'g'), ' ').replace(new RegExp('\\s+', 'g'), ' ').trim();
@@ -20,6 +21,25 @@ const hasButton = page => page.choice().includes('id="fpIdentify"');
 const sessions = page => page.requests.filter(request => request.method === 'POST' && request.url === API + '/v1/identify').length;
 const fingerprints = page => page.sim.sent.filter(line => line === 'fingerprint silicon').length;
 const status = page => ({sentence: page.$('progStatus').textContent, note: page.$('unplug').hidden ? '' : page.$('unplug').textContent});
+
+// A scan of three pairs whose second command the probe never answers: what the card and the bar say at each command.
+async function slowScan(language) {
+  const others = probeSteps(), seen = [], timeoutMs = 31000;
+  let page = null;
+  const look = () => ({bar: parseFloat(page.$('progress').querySelector('.bar i').style.width), head: page.$('cardHead').textContent, status: page.$('progStatus').textContent,
+                       card: text(page.step()), console: page.consoleLines.slice()});
+  const steps = (line, probe) => {
+    const words = line.split(' ');
+    if (words[0] !== 'i2cscan') return others(line, probe);
+    seen.push(look());
+    if (words[1] !== '3') probe.say({t: 'i2cscan', sda: +words[1], scl: +words[2], outcome: 'ok', confirmed: {}, acked_only: []});
+    return true;
+  };
+  const scan = {kind: 'scan', commands: ['i2cscan 1 2', 'i2cscan 3 4', 'i2cscan 5 6'], why: 'the pairs boards on this chip use'};
+  page = await fpSession({fp: BOARD, identify: true, agree: false, steps, before: opened => { page = opened; }, svc: fpSession.service({candidates: [STRONG], steps: [scan]}), page: {lang: language}});
+  await page.clock.advance(timeoutMs);
+  return {seen, last: look()};
+}
 
 // A write that stays under way for two virtual seconds; `look` runs in the middle of it.
 const slowWrite = look => () => [{wait: 1000, index: 0, written: 10, total: 100, look}, {wait: 1000}];
@@ -33,6 +53,17 @@ function sizeOf(css, selector) {
 
 module.exports = async function probingScenarios({check, scenario}) {
   for (const language of ['en', 'de']) {
+    await scenario('a scan moves the bar per answered command, says in a plain sentence and in the console when one gets no answer, and names the test once (WEB-35, ' + language + ')', async function scan() {
+      const {seen, last} = await slowScan(language), slow = WORDS[language].slow;
+      check(seen.length === 3, 'three scan commands reached the probe: ' + seen.length);
+      check(seen[0].bar < seen[1].bar && seen[1].bar < seen[2].bar && seen[1].bar > 10 && last.bar < 100, 'the bar follows the answers: ' + seen.map(entry => entry.bar).join(' < ') + ', ' + last.bar);
+      check(seen.every(entry => entry.head === WORDS[language].probing && entry.status === ''), 'the title is the card heading only, the status line holds none: ' + JSON.stringify(seen.map(entry => [entry.head, entry.status])));
+      check(!seen[1].card.includes(slow) && seen[2].card.includes(slow), 'only after the unanswered command the card says the board is slow: ' + seen[2].card);
+      check(!/\d+ (of|von) \d+/.test(seen[2].card), 'and shows no step counter: ' + seen[2].card);
+      check(last.console.some(line => /i2cscan 3 4/.test(line)) && !seen[1].console.some(line => /i2cscan 3 4/.test(line)), 'the unanswered command is in the console: ' + last.console.join(' | '));
+    });
+  }
+  for (const language of ['en', 'de']) {
     await scenario('after a flash the probe runs on its own: the card says so, has no start button, and the session starts once (WEB-35, ' + language + ')', async function afterFlash() {
       const words = WORDS[language], seen = {};
       let page = null;
@@ -43,7 +74,7 @@ module.exports = async function probingScenarios({check, scenario}) {
             'mid-write: sentence, percent, details row and warning: ' + JSON.stringify(seen.write));
       check(page.writes.length === 1, 'the flash ran once: ' + page.writes.length);
       check(!hasButton(page) && text(page.choice()).includes(words.running), 'no start button, the running sentence: ' + text(page.choice()));
-      check(JSON.stringify(status(page)) === JSON.stringify({sentence: words.probing, note: words.unplug}), 'mid-probe status and warning: ' + JSON.stringify(status(page)));
+      check(JSON.stringify(status(page)) === JSON.stringify({sentence: '', note: words.unplug}), 'mid-probe: the card heading names the test, the status line does not, the warning stays: ' + JSON.stringify(status(page)));
       check(generatePage(FIRST).includes('id="progStatus" aria-live="polite"'), 'the status sentence is a polite live region');
       check(fingerprints(page) === 1, 'the fingerprint was asked for once with nothing pressed after Start detection: ' + fingerprints(page));
       await page.clock.advance(60000);
