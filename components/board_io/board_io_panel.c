@@ -1,8 +1,11 @@
-/* @req HW-64 @req HW-97. The SPI, i80 and QSPI controller drivers, one table row each; a row's switch off drops its code. */
+/* @req HW-64 @req HW-97. The SPI, i80, QSPI and e-paper controller drivers, one table row each; a row's switch off drops its code. */
 #include "sdkconfig.h"
 #include "board_io_display.h"
 #include "esp_lcd_panel_vendor.h"
 #include "esp_log.h"
+#if CONFIG_BOARD_IO_DRIVER_SSD1683 || CONFIG_BOARD_IO_DRIVER_UC8179
+#include "epd_panel.h"
+#endif
 #if CONFIG_BOARD_IO_DRIVER_ILI9341
 #include "esp_lcd_ili9341.h"
 #endif
@@ -123,6 +126,30 @@ static esp_err_t create_co5300(const board_io_panel_args_t *args, esp_lcd_panel_
 }
 #endif
 
+#if CONFIG_BOARD_IO_DRIVER_SSD1683 || CONFIG_BOARD_IO_DRIVER_UC8179
+/* @req HW-23. An e-paper's own driver (epd_panel.c) over the SPI io; it settles on BUSY, not on the transfer. */
+static esp_err_t create_epd(epd_controller_t controller, const board_io_panel_args_t *args, esp_lcd_panel_handle_t *out)
+{
+    epd_panel_config_t config = {.controller = controller, .rst = args->reset_gpio, .busy = args->busy_gpio,
+                                 .width = args->width, .height = args->height, .colour = args->colour};
+    return epd_panel_new(args->io, &config, out);
+}
+#endif
+
+#if CONFIG_BOARD_IO_DRIVER_SSD1683
+static esp_err_t create_ssd1683(const board_io_panel_args_t *args, esp_lcd_panel_handle_t *out)
+{
+    return create_epd(EPD_SSD1683, args, out);
+}
+#endif
+
+#if CONFIG_BOARD_IO_DRIVER_UC8179
+static esp_err_t create_uc8179(const board_io_panel_args_t *args, esp_lcd_panel_handle_t *out)
+{
+    return create_epd(EPD_UC8179, args, out);
+}
+#endif
+
 /* @req HW-97. A row here, its switch in Kconfig (test_board_io.py holds the two together). */
 static const board_io_panel_driver_t DRIVERS[] = {
 #if CONFIG_BOARD_IO_DRIVER_ILI9341
@@ -139,6 +166,12 @@ static const board_io_panel_driver_t DRIVERS[] = {
 #endif
 #if CONFIG_BOARD_IO_DRIVER_ST7796
     {BOARD_IO_PANEL_ST7796, BOARD_IO_BUS_SPI | BOARD_IO_BUS_I80, create_st7796},
+#endif
+#if CONFIG_BOARD_IO_DRIVER_SSD1683
+    {BOARD_IO_PANEL_SSD1683, BOARD_IO_BUS_EPD, create_ssd1683},
+#endif
+#if CONFIG_BOARD_IO_DRIVER_UC8179
+    {BOARD_IO_PANEL_UC8179, BOARD_IO_BUS_EPD, create_uc8179},
 #endif
 #if CONFIG_BOARD_IO_DRIVER_AXS15231B
     {BOARD_IO_PANEL_AXS15231B, BOARD_IO_BUS_QSPI, create_axs15231b},

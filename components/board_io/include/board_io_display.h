@@ -70,7 +70,7 @@ esp_err_t board_io_i80_io_open(esp_lcd_i80_bus_handle_t bus, const board_io_i80_
                                esp_lcd_panel_io_handle_t *io);
 #endif
 
-/* ---- a controller driver on an SPI, i80 or QSPI panel IO (HW-97) ---- */
+/* ---- a controller driver on an SPI, i80, QSPI or e-paper panel IO (HW-97) ---- */
 
 typedef struct {
     esp_lcd_panel_io_handle_t io;
@@ -78,11 +78,14 @@ typedef struct {
     bool   bgr;
     size_t buffer_pixels;         /* ILI9488's RGB666 staging buffer; 0 lets the driver choose */
     bool   quad;                  /* the IO is QSPI (HW-68) */
+    int    busy_gpio;             /* e-paper: BUSY, required; reset_gpio is its RST */
+    int    width, height;         /* e-paper: the glass, width a multiple of 8 */
+    bool   colour;                /* e-paper: SSD1683 tri-colour (HW-46) */
 } board_io_panel_args_t;
 
 typedef esp_err_t (*board_io_panel_create_t)(const board_io_panel_args_t *args, esp_lcd_panel_handle_t *out);
 
-enum { BOARD_IO_BUS_SPI = 1 << 0, BOARD_IO_BUS_I80 = 1 << 1, BOARD_IO_BUS_QSPI = 1 << 2 };
+enum { BOARD_IO_BUS_SPI = 1 << 0, BOARD_IO_BUS_I80 = 1 << 1, BOARD_IO_BUS_QSPI = 1 << 2, BOARD_IO_BUS_EPD = 1 << 3 };
 
 /* One row of board_io_panel.c's table, present when its CONFIG_BOARD_IO_DRIVER_<FAMILY> switch is on. */
 typedef struct {

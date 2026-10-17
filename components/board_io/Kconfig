@@ -31,6 +31,14 @@ menu "board_io display drivers"
         bool "ST7735"
         default y
 
+    config BOARD_IO_DRIVER_SSD1683
+        bool "SSD1683 e-paper"
+        default y
+
+    config BOARD_IO_DRIVER_UC8179
+        bool "UC8179 e-paper"
+        default y
+
     config BOARD_IO_DRIVER_AXS15231B
         bool "AXS15231B"
         depends on BOARD_IO_BUS_QSPI

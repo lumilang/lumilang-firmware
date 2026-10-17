@@ -1,6 +1,6 @@
 /* What the nm-epd-420 and trmnl-og-75 flushes put on the wire, rendered by real LVGL into a buffer sized and packed
  * through panel/main/epd_frame.h exactly as panel_display.c's flush_epd() does, then sent through
- * panel/main/epd_ssd1683.h's or epd_uc8179.h's command stream as epd_panel.c sends it. @req HW-23 @req UI-96 @req HW-46 @req UI-102 */
+ * components/board_io/include/epd_ssd1683.h's or epd_uc8179.h's command stream as epd_panel.c sends it. @req HW-23 @req UI-96 @req HW-46 @req UI-102 */
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -112,7 +112,7 @@ static void check_stream(const uint8_t *frame)
            "a partial refresh sends what the glass shows to 0x26, then the new frame, mode 2");
 }
 
-/* --- trmnl-og-75: UC8179, 800x480 (boards/trmnl-og-75.yml), through panel/main/epd_uc8179.h --- */
+/* --- trmnl-og-75: UC8179, 800x480 (boards/trmnl-og-75.yml), through components/board_io/include/epd_uc8179.h --- */
 #define UW 800
 #define UH 480
 #define USTRIDE (UW / 8)
@@ -449,7 +449,7 @@ static void hash_capture(void *ctx, int cmd, const uint8_t *d, size_t n)
     stream_hash = h;
 }
 
-/* GOLDEN: this hash of the stream below, computed with panel/main/epd_ssd1683.h as it is on gh/main 529e11a. */
+/* GOLDEN: this hash of the stream below, computed with components/board_io/include/epd_ssd1683.h as it is on gh/main 529e11a. */
 #define GOLDEN_MONO_STREAM 0x52634810fb2e1470ULL
 
 static void mono_frame(uint8_t *f, int k)

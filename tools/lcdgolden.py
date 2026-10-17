@@ -253,7 +253,7 @@ def call_differences(probe_lines, panel_lines):
 
 
 def differences(probe_lines, panel_lines):
-    probe_refused, panel_refused = probe_lines[0].startswith("("), panel_lines[0].startswith(("refused", "epd"))
+    probe_refused, panel_refused = probe_lines[0].startswith("("), panel_lines[0].startswith("refused")
     if probe_refused or panel_refused:
         return [("refused", f"probe: {refusal_text(probe_lines, probe_refused)} | panel: {refusal_text(panel_lines, panel_refused)}")]
     return figure_differences(probe_lines, panel_lines) + call_differences(probe_lines, panel_lines)

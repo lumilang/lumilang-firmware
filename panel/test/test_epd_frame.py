@@ -46,7 +46,8 @@ def frame_test():
     try:
         lib = harness.build_lvgl(quiet=True)
         exe = harness.BUILD / "test_epd_frame"
-        flags = ([harness.OPT, "-std=gnu17", "-g", f"-I{ROOT / 'panel' / 'main'}", f"-I{harness.HOST / 'shim'}"]
+        flags = ([harness.OPT, "-std=gnu17", "-g", f"-I{ROOT / 'panel' / 'main'}", f"-I{ROOT / 'components' / 'board_io' / 'include'}",
+                  f"-I{harness.HOST / 'shim'}"]
                  + [f"-I{path}" for path in harness.ENGINE_INCS] + harness.lv_flags() + harness.MONO_FLAGS)
         sources = [ROOT / "panel" / "test" / "test_epd_frame.c", ROOT / "panel" / "main" / "confirm_pattern.c"]
         sources += [path for path in harness.engine_sources() if path.parent.name == "theme"]   # the faces the confirmation screen draws with (HW-106)

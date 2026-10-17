@@ -8,6 +8,9 @@ CONFIG_ESP_MAIN_TASK_STACK_SIZE=6144
 CONFIG_COMPILER_OPTIMIZATION_SIZE=y
 # The probe opens no QSPI bus, so it links none of board_io's QSPI drivers (HW-97).
 # CONFIG_BOARD_IO_BUS_QSPI is not set
+# The probe draws no e-paper picture yet (HW-98), so it links neither e-paper driver.
+# CONFIG_BOARD_IO_DRIVER_SSD1683 is not set
+# CONFIG_BOARD_IO_DRIVER_UC8179 is not set
 # `boot panel` marks the panel's slot new, so the bootloader rolls an unconfirmed panel back to the probe (WEB-39).
 CONFIG_BOOTLOADER_APP_ROLLBACK_ENABLE=y
 

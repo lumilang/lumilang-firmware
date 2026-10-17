@@ -172,6 +172,8 @@ draw_bitmap first=0,0,800,20 count=24
 panel_del
 == nm-epd-420 spi
 (no esp_lcd call: the probe refuses this map)
+== trmnl-og-75 spi
+(no esp_lcd call: the probe refuses this map)
 == jc3248w535 qspi
 (no esp_lcd call: the probe refuses this map)
 == sh8601_class qspi

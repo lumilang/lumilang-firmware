@@ -1,0 +1,559 @@
+== ssd1683 400x300
+t=0 gpio 5=0
+t=10 gpio 5=1
+t=20 tx 0x12 bytes=0 fnv=811c9dc5
+t=30 tx 0x01 bytes=3 fnv=83a62923
+t=30 tx 0x3c bytes=1 fnv=040c5b8c
+t=30 tx 0x18 bytes=1 fnv=850b939f
+-- first frame: full
+t=30 tx 0x11 bytes=1 fnv=060c5eb2
+t=30 tx 0x44 bytes=2 fnv=2076af6a
+t=30 tx 0x45 bytes=4 fnv=02d3eae9
+t=30 tx 0x4e bytes=1 fnv=050c5d1f
+t=30 tx 0x4f bytes=2 fnv=117697cd
+t=30 tx 0x24 bytes=15000 fnv=dbd16c7d
+t=30 tx 0x4e bytes=1 fnv=050c5d1f
+t=30 tx 0x4f bytes=2 fnv=117697cd
+t=30 tx 0x26 bytes=15000 fnv=dbd16c7d
+t=30 tx 0x21 bytes=2 fnv=90d7fd8d
+t=30 tx 0x22 bytes=1 fnv=720b75b6
+t=30 tx 0x20 bytes=0 fnv=811c9dc5
+t=2030 done
+-- moved square: partial
+t=3030 tx 0x11 bytes=1 fnv=060c5eb2
+t=3030 tx 0x44 bytes=2 fnv=2076af6a
+t=3030 tx 0x45 bytes=4 fnv=02d3eae9
+t=3030 tx 0x4e bytes=1 fnv=050c5d1f
+t=3030 tx 0x4f bytes=2 fnv=117697cd
+t=3030 tx 0x26 bytes=15000 fnv=dbd16c7d
+t=3030 tx 0x4e bytes=1 fnv=050c5d1f
+t=3030 tx 0x4f bytes=2 fnv=117697cd
+t=3030 tx 0x24 bytes=15000 fnv=b6cb4cfd
+t=3030 tx 0x21 bytes=2 fnv=117697cd
+t=3030 tx 0x22 bytes=1 fnv=790b80bb
+t=3030 tx 0x20 bytes=0 fnv=811c9dc5
+t=5030 done
+-- the same frame again
+t=6030 tx 0x11 bytes=1 fnv=060c5eb2
+t=6030 tx 0x44 bytes=2 fnv=2076af6a
+t=6030 tx 0x45 bytes=4 fnv=02d3eae9
+t=6030 tx 0x4e bytes=1 fnv=050c5d1f
+t=6030 tx 0x4f bytes=2 fnv=117697cd
+t=6030 tx 0x26 bytes=15000 fnv=b6cb4cfd
+t=6030 tx 0x4e bytes=1 fnv=050c5d1f
+t=6030 tx 0x4f bytes=2 fnv=117697cd
+t=6030 tx 0x24 bytes=15000 fnv=b6cb4cfd
+t=6030 tx 0x21 bytes=2 fnv=117697cd
+t=6030 tx 0x22 bytes=1 fnv=790b80bb
+t=6030 tx 0x20 bytes=0 fnv=811c9dc5
+t=8030 done
+-- full_next: full
+t=9030 tx 0x11 bytes=1 fnv=060c5eb2
+t=9030 tx 0x44 bytes=2 fnv=2076af6a
+t=9030 tx 0x45 bytes=4 fnv=02d3eae9
+t=9030 tx 0x4e bytes=1 fnv=050c5d1f
+t=9030 tx 0x4f bytes=2 fnv=117697cd
+t=9030 tx 0x24 bytes=15000 fnv=dbd16c7d
+t=9030 tx 0x4e bytes=1 fnv=050c5d1f
+t=9030 tx 0x4f bytes=2 fnv=117697cd
+t=9030 tx 0x26 bytes=15000 fnv=dbd16c7d
+t=9030 tx 0x21 bytes=2 fnv=90d7fd8d
+t=9030 tx 0x22 bytes=1 fnv=720b75b6
+t=9030 tx 0x20 bytes=0 fnv=811c9dc5
+t=11030 done
+partials per full 10
+-- cadence
+t=12030 tx 0x11 bytes=1 fnv=060c5eb2
+t=12030 tx 0x44 bytes=2 fnv=2076af6a
+t=12030 tx 0x45 bytes=4 fnv=02d3eae9
+t=12030 tx 0x4e bytes=1 fnv=050c5d1f
+t=12030 tx 0x4f bytes=2 fnv=117697cd
+t=12030 tx 0x26 bytes=15000 fnv=dbd16c7d
+t=12030 tx 0x4e bytes=1 fnv=050c5d1f
+t=12030 tx 0x4f bytes=2 fnv=117697cd
+t=12030 tx 0x24 bytes=15000 fnv=b6cb4cfd
+t=12030 tx 0x21 bytes=2 fnv=117697cd
+t=12030 tx 0x22 bytes=1 fnv=790b80bb
+t=12030 tx 0x20 bytes=0 fnv=811c9dc5
+t=14030 done
+-- cadence
+t=15030 tx 0x11 bytes=1 fnv=060c5eb2
+t=15030 tx 0x44 bytes=2 fnv=2076af6a
+t=15030 tx 0x45 bytes=4 fnv=02d3eae9
+t=15030 tx 0x4e bytes=1 fnv=050c5d1f
+t=15030 tx 0x4f bytes=2 fnv=117697cd
+t=15030 tx 0x26 bytes=15000 fnv=b6cb4cfd
+t=15030 tx 0x4e bytes=1 fnv=050c5d1f
+t=15030 tx 0x4f bytes=2 fnv=117697cd
+t=15030 tx 0x24 bytes=15000 fnv=dbd16c7d
+t=15030 tx 0x21 bytes=2 fnv=117697cd
+t=15030 tx 0x22 bytes=1 fnv=790b80bb
+t=15030 tx 0x20 bytes=0 fnv=811c9dc5
+t=17030 done
+-- cadence
+t=18030 tx 0x11 bytes=1 fnv=060c5eb2
+t=18030 tx 0x44 bytes=2 fnv=2076af6a
+t=18030 tx 0x45 bytes=4 fnv=02d3eae9
+t=18030 tx 0x4e bytes=1 fnv=050c5d1f
+t=18030 tx 0x4f bytes=2 fnv=117697cd
+t=18030 tx 0x26 bytes=15000 fnv=dbd16c7d
+t=18030 tx 0x4e bytes=1 fnv=050c5d1f
+t=18030 tx 0x4f bytes=2 fnv=117697cd
+t=18030 tx 0x24 bytes=15000 fnv=b6cb4cfd
+t=18030 tx 0x21 bytes=2 fnv=117697cd
+t=18030 tx 0x22 bytes=1 fnv=790b80bb
+t=18030 tx 0x20 bytes=0 fnv=811c9dc5
+t=20030 done
+-- cadence
+t=21030 tx 0x11 bytes=1 fnv=060c5eb2
+t=21030 tx 0x44 bytes=2 fnv=2076af6a
+t=21030 tx 0x45 bytes=4 fnv=02d3eae9
+t=21030 tx 0x4e bytes=1 fnv=050c5d1f
+t=21030 tx 0x4f bytes=2 fnv=117697cd
+t=21030 tx 0x26 bytes=15000 fnv=b6cb4cfd
+t=21030 tx 0x4e bytes=1 fnv=050c5d1f
+t=21030 tx 0x4f bytes=2 fnv=117697cd
+t=21030 tx 0x24 bytes=15000 fnv=dbd16c7d
+t=21030 tx 0x21 bytes=2 fnv=117697cd
+t=21030 tx 0x22 bytes=1 fnv=790b80bb
+t=21030 tx 0x20 bytes=0 fnv=811c9dc5
+t=23030 done
+-- cadence
+t=24030 tx 0x11 bytes=1 fnv=060c5eb2
+t=24030 tx 0x44 bytes=2 fnv=2076af6a
+t=24030 tx 0x45 bytes=4 fnv=02d3eae9
+t=24030 tx 0x4e bytes=1 fnv=050c5d1f
+t=24030 tx 0x4f bytes=2 fnv=117697cd
+t=24030 tx 0x26 bytes=15000 fnv=dbd16c7d
+t=24030 tx 0x4e bytes=1 fnv=050c5d1f
+t=24030 tx 0x4f bytes=2 fnv=117697cd
+t=24030 tx 0x24 bytes=15000 fnv=b6cb4cfd
+t=24030 tx 0x21 bytes=2 fnv=117697cd
+t=24030 tx 0x22 bytes=1 fnv=790b80bb
+t=24030 tx 0x20 bytes=0 fnv=811c9dc5
+t=26030 done
+-- cadence
+t=27030 tx 0x11 bytes=1 fnv=060c5eb2
+t=27030 tx 0x44 bytes=2 fnv=2076af6a
+t=27030 tx 0x45 bytes=4 fnv=02d3eae9
+t=27030 tx 0x4e bytes=1 fnv=050c5d1f
+t=27030 tx 0x4f bytes=2 fnv=117697cd
+t=27030 tx 0x26 bytes=15000 fnv=b6cb4cfd
+t=27030 tx 0x4e bytes=1 fnv=050c5d1f
+t=27030 tx 0x4f bytes=2 fnv=117697cd
+t=27030 tx 0x24 bytes=15000 fnv=dbd16c7d
+t=27030 tx 0x21 bytes=2 fnv=117697cd
+t=27030 tx 0x22 bytes=1 fnv=790b80bb
+t=27030 tx 0x20 bytes=0 fnv=811c9dc5
+t=29030 done
+-- cadence
+t=30030 tx 0x11 bytes=1 fnv=060c5eb2
+t=30030 tx 0x44 bytes=2 fnv=2076af6a
+t=30030 tx 0x45 bytes=4 fnv=02d3eae9
+t=30030 tx 0x4e bytes=1 fnv=050c5d1f
+t=30030 tx 0x4f bytes=2 fnv=117697cd
+t=30030 tx 0x26 bytes=15000 fnv=dbd16c7d
+t=30030 tx 0x4e bytes=1 fnv=050c5d1f
+t=30030 tx 0x4f bytes=2 fnv=117697cd
+t=30030 tx 0x24 bytes=15000 fnv=b6cb4cfd
+t=30030 tx 0x21 bytes=2 fnv=117697cd
+t=30030 tx 0x22 bytes=1 fnv=790b80bb
+t=30030 tx 0x20 bytes=0 fnv=811c9dc5
+t=32030 done
+-- cadence
+t=33030 tx 0x11 bytes=1 fnv=060c5eb2
+t=33030 tx 0x44 bytes=2 fnv=2076af6a
+t=33030 tx 0x45 bytes=4 fnv=02d3eae9
+t=33030 tx 0x4e bytes=1 fnv=050c5d1f
+t=33030 tx 0x4f bytes=2 fnv=117697cd
+t=33030 tx 0x26 bytes=15000 fnv=b6cb4cfd
+t=33030 tx 0x4e bytes=1 fnv=050c5d1f
+t=33030 tx 0x4f bytes=2 fnv=117697cd
+t=33030 tx 0x24 bytes=15000 fnv=dbd16c7d
+t=33030 tx 0x21 bytes=2 fnv=117697cd
+t=33030 tx 0x22 bytes=1 fnv=790b80bb
+t=33030 tx 0x20 bytes=0 fnv=811c9dc5
+t=35030 done
+-- cadence
+t=36030 tx 0x11 bytes=1 fnv=060c5eb2
+t=36030 tx 0x44 bytes=2 fnv=2076af6a
+t=36030 tx 0x45 bytes=4 fnv=02d3eae9
+t=36030 tx 0x4e bytes=1 fnv=050c5d1f
+t=36030 tx 0x4f bytes=2 fnv=117697cd
+t=36030 tx 0x26 bytes=15000 fnv=dbd16c7d
+t=36030 tx 0x4e bytes=1 fnv=050c5d1f
+t=36030 tx 0x4f bytes=2 fnv=117697cd
+t=36030 tx 0x24 bytes=15000 fnv=b6cb4cfd
+t=36030 tx 0x21 bytes=2 fnv=117697cd
+t=36030 tx 0x22 bytes=1 fnv=790b80bb
+t=36030 tx 0x20 bytes=0 fnv=811c9dc5
+t=38030 done
+-- cadence
+t=39030 tx 0x11 bytes=1 fnv=060c5eb2
+t=39030 tx 0x44 bytes=2 fnv=2076af6a
+t=39030 tx 0x45 bytes=4 fnv=02d3eae9
+t=39030 tx 0x4e bytes=1 fnv=050c5d1f
+t=39030 tx 0x4f bytes=2 fnv=117697cd
+t=39030 tx 0x26 bytes=15000 fnv=b6cb4cfd
+t=39030 tx 0x4e bytes=1 fnv=050c5d1f
+t=39030 tx 0x4f bytes=2 fnv=117697cd
+t=39030 tx 0x24 bytes=15000 fnv=dbd16c7d
+t=39030 tx 0x21 bytes=2 fnv=117697cd
+t=39030 tx 0x22 bytes=1 fnv=790b80bb
+t=39030 tx 0x20 bytes=0 fnv=811c9dc5
+t=41030 done
+-- cadence
+t=42030 tx 0x11 bytes=1 fnv=060c5eb2
+t=42030 tx 0x44 bytes=2 fnv=2076af6a
+t=42030 tx 0x45 bytes=4 fnv=02d3eae9
+t=42030 tx 0x4e bytes=1 fnv=050c5d1f
+t=42030 tx 0x4f bytes=2 fnv=117697cd
+t=42030 tx 0x24 bytes=15000 fnv=b6cb4cfd
+t=42030 tx 0x4e bytes=1 fnv=050c5d1f
+t=42030 tx 0x4f bytes=2 fnv=117697cd
+t=42030 tx 0x26 bytes=15000 fnv=b6cb4cfd
+t=42030 tx 0x21 bytes=2 fnv=90d7fd8d
+t=42030 tx 0x22 bytes=1 fnv=720b75b6
+t=42030 tx 0x20 bytes=0 fnv=811c9dc5
+t=44030 done
+-- cadence
+t=45030 tx 0x11 bytes=1 fnv=060c5eb2
+t=45030 tx 0x44 bytes=2 fnv=2076af6a
+t=45030 tx 0x45 bytes=4 fnv=02d3eae9
+t=45030 tx 0x4e bytes=1 fnv=050c5d1f
+t=45030 tx 0x4f bytes=2 fnv=117697cd
+t=45030 tx 0x26 bytes=15000 fnv=b6cb4cfd
+t=45030 tx 0x4e bytes=1 fnv=050c5d1f
+t=45030 tx 0x4f bytes=2 fnv=117697cd
+t=45030 tx 0x24 bytes=15000 fnv=dbd16c7d
+t=45030 tx 0x21 bytes=2 fnv=117697cd
+t=45030 tx 0x22 bytes=1 fnv=790b80bb
+t=45030 tx 0x20 bytes=0 fnv=811c9dc5
+t=47030 done
+-- display off
+t=48030 tx 0x22 bytes=1 fnv=860b9532
+t=48030 tx 0x20 bytes=0 fnv=811c9dc5
+t=50030 tx 0x10 bytes=1 fnv=040c5b8c
+-- wake after sleep
+t=50530 gpio 5=0
+t=50540 gpio 5=1
+t=50550 tx 0x12 bytes=0 fnv=811c9dc5
+t=50560 tx 0x01 bytes=3 fnv=83a62923
+t=50560 tx 0x3c bytes=1 fnv=040c5b8c
+t=50560 tx 0x18 bytes=1 fnv=850b939f
+t=50560 tx 0x11 bytes=1 fnv=060c5eb2
+t=50560 tx 0x44 bytes=2 fnv=2076af6a
+t=50560 tx 0x45 bytes=4 fnv=02d3eae9
+t=50560 tx 0x4e bytes=1 fnv=050c5d1f
+t=50560 tx 0x4f bytes=2 fnv=117697cd
+t=50560 tx 0x24 bytes=15000 fnv=b6cb4cfd
+t=50560 tx 0x4e bytes=1 fnv=050c5d1f
+t=50560 tx 0x4f bytes=2 fnv=117697cd
+t=50560 tx 0x26 bytes=15000 fnv=b6cb4cfd
+t=50560 tx 0x21 bytes=2 fnv=90d7fd8d
+t=50560 tx 0x22 bytes=1 fnv=720b75b6
+t=50560 tx 0x20 bytes=0 fnv=811c9dc5
+t=52560 done
+-- BUSY stuck
+t=63560 tx 0x11 bytes=1 fnv=060c5eb2
+t=63560 tx 0x44 bytes=2 fnv=2076af6a
+t=63560 tx 0x45 bytes=4 fnv=02d3eae9
+t=63560 tx 0x4e bytes=1 fnv=050c5d1f
+t=63560 tx 0x4f bytes=2 fnv=117697cd
+t=63560 tx 0x26 bytes=15000 fnv=b6cb4cfd
+t=63560 tx 0x4e bytes=1 fnv=050c5d1f
+t=63560 tx 0x4f bytes=2 fnv=117697cd
+t=63560 tx 0x24 bytes=15000 fnv=dbd16c7d
+t=63560 tx 0x21 bytes=2 fnv=117697cd
+t=63560 tx 0x22 bytes=1 fnv=790b80bb
+t=63560 tx 0x20 bytes=0 fnv=811c9dc5
+t=73560 done
+stuck refresh handed back after 20000 ms
+== uc8179 800x480
+t=73560 gpio 5=0
+t=73570 gpio 5=1
+t=73580 tx 0x01 bytes=4 fnv=4d2f0341
+t=73580 tx 0x00 bytes=1 fnv=1a0c7e2e
+t=73580 tx 0x61 bytes=4 fnv=04ee778f
+t=73580 tx 0x15 bytes=1 fnv=050c5d1f
+t=73580 tx 0x50 bytes=2 fnv=aac368f1
+t=73580 tx 0x60 bytes=1 fnv=270c92a5
+-- first frame: full
+t=73580 tx 0xe0 bytes=1 fnv=050c5d1f
+t=73580 tx 0x04 bytes=0 fnv=811c9dc5
+t=73621 tx 0x10 bytes=48000 fnv=a860faa5
+t=73621 tx 0x13 bytes=48000 fnv=a860faa5
+t=73621 tx 0x12 bytes=0 fnv=811c9dc5
+t=77121 tx 0x02 bytes=0 fnv=811c9dc5
+t=77121 done
+-- moved square: partial
+t=78621 tx 0xe0 bytes=1 fnv=070c6045
+t=78621 tx 0xe5 bytes=1 fnv=eb0c3431
+t=78621 tx 0x04 bytes=0 fnv=811c9dc5
+t=78662 tx 0x91 bytes=0 fnv=811c9dc5
+t=78662 tx 0x90 bytes=9 fnv=4a460c94
+t=78662 tx 0x10 bytes=1200 fnv=b520424d
+t=78662 tx 0x13 bytes=1200 fnv=4ff2238d
+t=78662 tx 0x12 bytes=0 fnv=811c9dc5
+t=82162 tx 0x92 bytes=0 fnv=811c9dc5
+t=82162 tx 0x02 bytes=0 fnv=811c9dc5
+t=82162 done
+-- the same frame again
+t=83682 done
+-- full_next: full
+t=88662 tx 0xe0 bytes=1 fnv=050c5d1f
+t=88662 tx 0x04 bytes=0 fnv=811c9dc5
+t=88703 tx 0x10 bytes=48000 fnv=a860faa5
+t=88703 tx 0x13 bytes=48000 fnv=a860faa5
+t=88703 tx 0x12 bytes=0 fnv=811c9dc5
+t=92203 tx 0x02 bytes=0 fnv=811c9dc5
+t=92203 done
+partials per full 10
+-- cadence
+t=93703 tx 0xe0 bytes=1 fnv=070c6045
+t=93703 tx 0xe5 bytes=1 fnv=eb0c3431
+t=93703 tx 0x04 bytes=0 fnv=811c9dc5
+t=93744 tx 0x91 bytes=0 fnv=811c9dc5
+t=93744 tx 0x90 bytes=9 fnv=4a460c94
+t=93744 tx 0x10 bytes=1200 fnv=b520424d
+t=93744 tx 0x13 bytes=1200 fnv=4ff2238d
+t=93744 tx 0x12 bytes=0 fnv=811c9dc5
+t=97244 tx 0x92 bytes=0 fnv=811c9dc5
+t=97244 tx 0x02 bytes=0 fnv=811c9dc5
+t=97244 done
+-- cadence
+t=98744 tx 0xe0 bytes=1 fnv=070c6045
+t=98744 tx 0xe5 bytes=1 fnv=eb0c3431
+t=98744 tx 0x04 bytes=0 fnv=811c9dc5
+t=98785 tx 0x91 bytes=0 fnv=811c9dc5
+t=98785 tx 0x90 bytes=9 fnv=4a460c94
+t=98785 tx 0x10 bytes=1200 fnv=4ff2238d
+t=98785 tx 0x13 bytes=1200 fnv=b520424d
+t=98785 tx 0x12 bytes=0 fnv=811c9dc5
+t=102285 tx 0x92 bytes=0 fnv=811c9dc5
+t=102285 tx 0x02 bytes=0 fnv=811c9dc5
+t=102285 done
+-- cadence
+t=103785 tx 0xe0 bytes=1 fnv=070c6045
+t=103785 tx 0xe5 bytes=1 fnv=eb0c3431
+t=103785 tx 0x04 bytes=0 fnv=811c9dc5
+t=103826 tx 0x91 bytes=0 fnv=811c9dc5
+t=103826 tx 0x90 bytes=9 fnv=4a460c94
+t=103826 tx 0x10 bytes=1200 fnv=b520424d
+t=103826 tx 0x13 bytes=1200 fnv=4ff2238d
+t=103826 tx 0x12 bytes=0 fnv=811c9dc5
+t=107326 tx 0x92 bytes=0 fnv=811c9dc5
+t=107326 tx 0x02 bytes=0 fnv=811c9dc5
+t=107326 done
+-- cadence
+t=108826 tx 0xe0 bytes=1 fnv=070c6045
+t=108826 tx 0xe5 bytes=1 fnv=eb0c3431
+t=108826 tx 0x04 bytes=0 fnv=811c9dc5
+t=108867 tx 0x91 bytes=0 fnv=811c9dc5
+t=108867 tx 0x90 bytes=9 fnv=4a460c94
+t=108867 tx 0x10 bytes=1200 fnv=4ff2238d
+t=108867 tx 0x13 bytes=1200 fnv=b520424d
+t=108867 tx 0x12 bytes=0 fnv=811c9dc5
+t=112367 tx 0x92 bytes=0 fnv=811c9dc5
+t=112367 tx 0x02 bytes=0 fnv=811c9dc5
+t=112367 done
+-- cadence
+t=113867 tx 0xe0 bytes=1 fnv=070c6045
+t=113867 tx 0xe5 bytes=1 fnv=eb0c3431
+t=113867 tx 0x04 bytes=0 fnv=811c9dc5
+t=113908 tx 0x91 bytes=0 fnv=811c9dc5
+t=113908 tx 0x90 bytes=9 fnv=4a460c94
+t=113908 tx 0x10 bytes=1200 fnv=b520424d
+t=113908 tx 0x13 bytes=1200 fnv=4ff2238d
+t=113908 tx 0x12 bytes=0 fnv=811c9dc5
+t=117408 tx 0x92 bytes=0 fnv=811c9dc5
+t=117408 tx 0x02 bytes=0 fnv=811c9dc5
+t=117408 done
+-- cadence
+t=118908 tx 0xe0 bytes=1 fnv=070c6045
+t=118908 tx 0xe5 bytes=1 fnv=eb0c3431
+t=118908 tx 0x04 bytes=0 fnv=811c9dc5
+t=118949 tx 0x91 bytes=0 fnv=811c9dc5
+t=118949 tx 0x90 bytes=9 fnv=4a460c94
+t=118949 tx 0x10 bytes=1200 fnv=4ff2238d
+t=118949 tx 0x13 bytes=1200 fnv=b520424d
+t=118949 tx 0x12 bytes=0 fnv=811c9dc5
+t=122449 tx 0x92 bytes=0 fnv=811c9dc5
+t=122449 tx 0x02 bytes=0 fnv=811c9dc5
+t=122449 done
+-- cadence
+t=123949 tx 0xe0 bytes=1 fnv=070c6045
+t=123949 tx 0xe5 bytes=1 fnv=eb0c3431
+t=123949 tx 0x04 bytes=0 fnv=811c9dc5
+t=123990 tx 0x91 bytes=0 fnv=811c9dc5
+t=123990 tx 0x90 bytes=9 fnv=4a460c94
+t=123990 tx 0x10 bytes=1200 fnv=b520424d
+t=123990 tx 0x13 bytes=1200 fnv=4ff2238d
+t=123990 tx 0x12 bytes=0 fnv=811c9dc5
+t=127490 tx 0x92 bytes=0 fnv=811c9dc5
+t=127490 tx 0x02 bytes=0 fnv=811c9dc5
+t=127490 done
+-- cadence
+t=128990 tx 0xe0 bytes=1 fnv=070c6045
+t=128990 tx 0xe5 bytes=1 fnv=eb0c3431
+t=128990 tx 0x04 bytes=0 fnv=811c9dc5
+t=129031 tx 0x91 bytes=0 fnv=811c9dc5
+t=129031 tx 0x90 bytes=9 fnv=4a460c94
+t=129031 tx 0x10 bytes=1200 fnv=4ff2238d
+t=129031 tx 0x13 bytes=1200 fnv=b520424d
+t=129031 tx 0x12 bytes=0 fnv=811c9dc5
+t=132531 tx 0x92 bytes=0 fnv=811c9dc5
+t=132531 tx 0x02 bytes=0 fnv=811c9dc5
+t=132531 done
+-- cadence
+t=134031 tx 0xe0 bytes=1 fnv=070c6045
+t=134031 tx 0xe5 bytes=1 fnv=eb0c3431
+t=134031 tx 0x04 bytes=0 fnv=811c9dc5
+t=134072 tx 0x91 bytes=0 fnv=811c9dc5
+t=134072 tx 0x90 bytes=9 fnv=4a460c94
+t=134072 tx 0x10 bytes=1200 fnv=b520424d
+t=134072 tx 0x13 bytes=1200 fnv=4ff2238d
+t=134072 tx 0x12 bytes=0 fnv=811c9dc5
+t=137572 tx 0x92 bytes=0 fnv=811c9dc5
+t=137572 tx 0x02 bytes=0 fnv=811c9dc5
+t=137572 done
+-- cadence
+t=139072 tx 0xe0 bytes=1 fnv=070c6045
+t=139072 tx 0xe5 bytes=1 fnv=eb0c3431
+t=139072 tx 0x04 bytes=0 fnv=811c9dc5
+t=139113 tx 0x91 bytes=0 fnv=811c9dc5
+t=139113 tx 0x90 bytes=9 fnv=4a460c94
+t=139113 tx 0x10 bytes=1200 fnv=4ff2238d
+t=139113 tx 0x13 bytes=1200 fnv=b520424d
+t=139113 tx 0x12 bytes=0 fnv=811c9dc5
+t=142613 tx 0x92 bytes=0 fnv=811c9dc5
+t=142613 tx 0x02 bytes=0 fnv=811c9dc5
+t=142613 done
+-- cadence
+t=144113 tx 0xe0 bytes=1 fnv=050c5d1f
+t=144113 tx 0x04 bytes=0 fnv=811c9dc5
+t=144154 tx 0x10 bytes=48000 fnv=7f6025a5
+t=144154 tx 0x13 bytes=48000 fnv=7f6025a5
+t=144154 tx 0x12 bytes=0 fnv=811c9dc5
+t=147654 tx 0x02 bytes=0 fnv=811c9dc5
+t=147654 done
+-- cadence
+t=149154 tx 0xe0 bytes=1 fnv=070c6045
+t=149154 tx 0xe5 bytes=1 fnv=eb0c3431
+t=149154 tx 0x04 bytes=0 fnv=811c9dc5
+t=149195 tx 0x91 bytes=0 fnv=811c9dc5
+t=149195 tx 0x90 bytes=9 fnv=4a460c94
+t=149195 tx 0x10 bytes=1200 fnv=4ff2238d
+t=149195 tx 0x13 bytes=1200 fnv=b520424d
+t=149195 tx 0x12 bytes=0 fnv=811c9dc5
+t=152695 tx 0x92 bytes=0 fnv=811c9dc5
+t=152695 tx 0x02 bytes=0 fnv=811c9dc5
+t=152695 done
+-- display off
+t=154195 tx 0x02 bytes=0 fnv=811c9dc5
+t=154346 tx 0x07 bytes=1 fnv=a00bbe20
+-- wake after sleep
+t=154846 gpio 5=0
+t=154856 gpio 5=1
+t=154866 tx 0x01 bytes=4 fnv=4d2f0341
+t=154866 tx 0x00 bytes=1 fnv=1a0c7e2e
+t=154866 tx 0x61 bytes=4 fnv=04ee778f
+t=154866 tx 0x15 bytes=1 fnv=050c5d1f
+t=154866 tx 0x50 bytes=2 fnv=aac368f1
+t=154866 tx 0x60 bytes=1 fnv=270c92a5
+t=154866 tx 0xe0 bytes=1 fnv=050c5d1f
+t=154866 tx 0x04 bytes=0 fnv=811c9dc5
+t=154907 tx 0x10 bytes=48000 fnv=7f6025a5
+t=154907 tx 0x13 bytes=48000 fnv=7f6025a5
+t=154907 tx 0x12 bytes=0 fnv=811c9dc5
+t=158407 tx 0x02 bytes=0 fnv=811c9dc5
+t=158407 done
+-- BUSY stuck
+t=169907 tx 0xe0 bytes=1 fnv=070c6045
+t=169907 tx 0xe5 bytes=1 fnv=eb0c3431
+t=169907 tx 0x04 bytes=0 fnv=811c9dc5
+t=179908 tx 0x91 bytes=0 fnv=811c9dc5
+t=179908 tx 0x90 bytes=9 fnv=4a460c94
+t=179908 tx 0x10 bytes=1200 fnv=4ff2238d
+t=179908 tx 0x13 bytes=1200 fnv=b520424d
+t=179908 tx 0x12 bytes=0 fnv=811c9dc5
+t=189908 tx 0x92 bytes=0 fnv=811c9dc5
+t=189908 tx 0x02 bytes=0 fnv=811c9dc5
+t=189908 done
+stuck refresh handed back after 30001 ms
+== ssd1683 400x300 colour
+t=189908 gpio 5=0
+t=189918 gpio 5=1
+t=199928 tx 0x12 bytes=0 fnv=811c9dc5
+t=199938 tx 0x01 bytes=3 fnv=83a62923
+t=199938 tx 0x3c bytes=1 fnv=040c5b8c
+t=199938 tx 0x18 bytes=1 fnv=850b939f
+-- colour frame
+t=199938 tx 0x11 bytes=1 fnv=060c5eb2
+t=199938 tx 0x44 bytes=2 fnv=2076af6a
+t=199938 tx 0x45 bytes=4 fnv=02d3eae9
+t=199938 tx 0x4e bytes=1 fnv=050c5d1f
+t=199938 tx 0x4f bytes=2 fnv=117697cd
+t=199938 tx 0x24 bytes=15000 fnv=dbd16c7d
+t=199938 tx 0x4e bytes=1 fnv=050c5d1f
+t=199938 tx 0x4f bytes=2 fnv=117697cd
+t=199938 tx 0x26 bytes=15000 fnv=16c05c65
+t=199938 tx 0x21 bytes=2 fnv=117697cd
+t=199938 tx 0x22 bytes=1 fnv=720b75b6
+t=199938 tx 0x20 bytes=0 fnv=811c9dc5
+t=201938 done
+colour outcome 1
+-- black and white frame after colour
+t=239938 tx 0x11 bytes=1 fnv=060c5eb2
+t=239938 tx 0x44 bytes=2 fnv=2076af6a
+t=239938 tx 0x45 bytes=4 fnv=02d3eae9
+t=239938 tx 0x4e bytes=1 fnv=050c5d1f
+t=239938 tx 0x4f bytes=2 fnv=117697cd
+t=239938 tx 0x24 bytes=15000 fnv=dbd16c7d
+t=239938 tx 0x4e bytes=1 fnv=050c5d1f
+t=239938 tx 0x4f bytes=2 fnv=117697cd
+t=239938 tx 0x26 bytes=15000 fnv=dbd16c7d
+t=239938 tx 0x21 bytes=2 fnv=90d7fd8d
+t=239938 tx 0x22 bytes=1 fnv=720b75b6
+t=239938 tx 0x20 bytes=0 fnv=811c9dc5
+t=241938 done
+colour outcome 0
+-- display off
+t=279938 tx 0x22 bytes=1 fnv=860b9532
+t=279938 tx 0x20 bytes=0 fnv=811c9dc5
+t=281938 tx 0x10 bytes=1 fnv=040c5b8c
+-- wake after sleep
+t=282438 gpio 5=0
+t=282448 gpio 5=1
+t=282458 tx 0x12 bytes=0 fnv=811c9dc5
+t=282468 tx 0x01 bytes=3 fnv=83a62923
+t=282468 tx 0x3c bytes=1 fnv=040c5b8c
+t=282468 tx 0x18 bytes=1 fnv=850b939f
+t=282468 tx 0x11 bytes=1 fnv=060c5eb2
+t=282468 tx 0x44 bytes=2 fnv=2076af6a
+t=282468 tx 0x45 bytes=4 fnv=02d3eae9
+t=282468 tx 0x4e bytes=1 fnv=050c5d1f
+t=282468 tx 0x4f bytes=2 fnv=117697cd
+t=282468 tx 0x24 bytes=15000 fnv=dbd16c7d
+t=282468 tx 0x4e bytes=1 fnv=050c5d1f
+t=282468 tx 0x4f bytes=2 fnv=117697cd
+t=282468 tx 0x26 bytes=15000 fnv=dbd16c7d
+t=282468 tx 0x21 bytes=2 fnv=90d7fd8d
+t=282468 tx 0x22 bytes=1 fnv=720b75b6
+t=282468 tx 0x20 bytes=0 fnv=811c9dc5
+t=284468 done
+-- BUSY stuck
+t=332468 tx 0x11 bytes=1 fnv=060c5eb2
+t=332468 tx 0x44 bytes=2 fnv=2076af6a
+t=332468 tx 0x45 bytes=4 fnv=02d3eae9
+t=332468 tx 0x4e bytes=1 fnv=050c5d1f
+t=332468 tx 0x4f bytes=2 fnv=117697cd
+t=332468 tx 0x26 bytes=15000 fnv=dbd16c7d
+t=332468 tx 0x4e bytes=1 fnv=050c5d1f
+t=332468 tx 0x4f bytes=2 fnv=117697cd
+t=332468 tx 0x24 bytes=15000 fnv=dbd16c7d
+t=332468 tx 0x21 bytes=2 fnv=117697cd
+t=332468 tx 0x22 bytes=1 fnv=790b80bb
+t=332468 tx 0x20 bytes=0 fnv=811c9dc5
+t=342468 done
+stuck refresh handed back after 20000 ms

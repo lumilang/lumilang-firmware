@@ -1456,7 +1456,7 @@ static esp_err_t choose_driver(const panel_config_t *c)
     return ESP_OK;
 }
 
-/* @req HW-23. A board's driver: an e-paper's own, else this image's table. Sets s_is_epd. */
+/* @req HW-23. A board's driver from this image's table, an e-paper's included. Sets s_is_epd. */
 static void start_panel_driver(const panel_config_t *c,
                                esp_lcd_panel_io_handle_t io, int span)
 {
@@ -1471,20 +1471,19 @@ static void start_panel_driver(const panel_config_t *c,
             ESP_LOGW(TAG, "tri-colour driver: unconfirmed on glass (%s); setup epd=proven returns to black and white", mode);
         }
 #endif
-        epd_panel_config_t epd = {.controller = strstr(c->controller, "UC8179") ? EPD_UC8179 : EPD_SSD1683,
-                                  .rst = c->sig[5], .busy = c->sig[panel_busy_slot(c->bus)],
-                                  .width = c->width, .height = c->height, .colour = s_ink != EPD_INK_BW};
-        ESP_ERROR_CHECK(epd_panel_new(io, &epd, &s_panel));
-    } else {
-        board_io_panel_args_t args = {
-            .io = io,
-            .reset_gpio = c->sig[c->bus == PANEL_BUS_SPI ? 5 : c->bus == PANEL_BUS_QSPI ? 6 : 4],
-            .quad = c->bus == PANEL_BUS_QSPI,
-            .bgr = c->bgr,
-            .buffer_pixels = (size_t) span * draw_buffer_lines(c, span),
-        };
-        ESP_ERROR_CHECK(board_io_panel_driver(s_kind)->create(&args, &s_panel));
     }
+    board_io_panel_args_t args = {
+        .io = io,
+        .reset_gpio = c->sig[c->bus == PANEL_BUS_SPI ? 5 : c->bus == PANEL_BUS_QSPI ? 6 : 4],
+        .quad = c->bus == PANEL_BUS_QSPI,
+        .bgr = c->bgr,
+        .buffer_pixels = (size_t) span * draw_buffer_lines(c, span),
+        .busy_gpio = s_is_epd ? c->sig[panel_busy_slot(c->bus)] : -1,
+        .width = c->width,
+        .height = c->height,
+        .colour = s_ink != EPD_INK_BW,
+    };
+    ESP_ERROR_CHECK(board_io_panel_driver(s_kind)->create(&args, &s_panel));
 }
 
 /* @req HW-13 @req HW-23. Ask the bus to say when a transfer finishes. rgb
@@ -1978,12 +1977,10 @@ static void start_rotation(const panel_config_t *config, int span)
     }
 }
 
-/* An SPI, QSPI or i80 panel: its driver chosen (HW-65), its bus, its controller's init. */
+/* An SPI, QSPI, i80 or e-paper panel: its driver chosen (HW-65), its bus, its controller's init. */
 static esp_err_t start_lcd(const panel_config_t *c, int span)
 {
-    if (!controller_is_epd(c)) {
-        ESP_RETURN_ON_ERROR(choose_driver(c), TAG, "the controller");
-    }
+    ESP_RETURN_ON_ERROR(choose_driver(c), TAG, "the controller");
     esp_lcd_panel_io_handle_t io = NULL;
     ESP_ERROR_CHECK(open_bus(c, &io));
     /* Kept for the transfer-done callback, which cannot be registered

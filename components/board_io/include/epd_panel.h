@@ -1,4 +1,4 @@
-/* @req HW-23 @req HW-46. A black/white or tri-colour SPI e-paper (SSD1683 or UC8179) as an esp_lcd panel; epd_panel.c says how. */
+/* @req HW-23 @req HW-46 @req HW-97. A black/white or tri-colour SPI e-paper (SSD1683 or UC8179) as an esp_lcd panel; epd_panel.c says how. */
 #pragma once
 
 #include <stdbool.h>
@@ -6,7 +6,7 @@
 #include "esp_err.h"
 #include "esp_lcd_types.h"
 
-/* 0 (env PANEL_EPD_COLOUR=0 at build) leaves the tri-colour path out of an image no colour board will run. HW-46 */
+/* 0 (env PANEL_EPD_COLOUR=0 at build; the panel's CMake defines it for board_io too) leaves the tri-colour path out. HW-46 */
 #ifndef PANEL_EPD_COLOUR
 #define PANEL_EPD_COLOUR 1
 #endif

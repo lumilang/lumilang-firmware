@@ -13,7 +13,7 @@ board_io_panel.c's driver table the panel's switches leave on, no SPI/i80 corpus
 refused, ST7789 and ST7796 get their own driver, and a name nobody uses is
 refused. HW-67/87/88/89: the M5Stack Tab5's and the Smart 86 Box's files as NVS and setup line, the
 PI4IOE5V6408 identity, the Tab5 revision table and the vendor init tables against digests. HW-97: each driver table
-row against its Kconfig switch, and an object built with a switch off referencing none of that driver. Exits 1 on a failure.
+row against its Kconfig switch, an object built with a switch off referencing none of that driver, and epd_panel.c's trace on fakes against golden/epd.trace. Exits 1 on a failure.
 """
 import re
 import subprocess
@@ -234,12 +234,27 @@ def panel_carried():
 
 
 def constructors_referenced(directory, flags):
-    """The esp_lcd_new_panel_* functions board_io_panel.c, built with `flags`, calls."""
+    """The esp_lcd_new_panel_* functions board_io_panel.c, built with `flags`, calls; epd_panel_new stands for both e-paper rows."""
     target = Path(directory) / "board_io_panel.o"
     subprocess.run(["cc", "-c", "-std=gnu11", "-Wall", "-Werror", "-DESP_PLATFORM", f"-I{ROOT / 'probe/test/host/idf'}",
                     f"-I{COMPONENT / 'include'}", *flags, "-o", str(target), str(COMPONENT / "board_io_panel.c")], check=True)
     symbols = subprocess.run(["nm", "-u", str(target)], capture_output=True, text=True, check=True).stdout
-    return set(re.findall(r"esp_lcd_new_panel_(\w+)", symbols))
+    return set(re.findall(r"esp_lcd_new_panel_(\w+)", symbols)) | set(re.findall(r"\b(epd_panel_new)\b", symbols))
+
+
+def check_switches_drop_code(directory, rows):
+    """HW-97: with every switch on each constructor is called; a switch off drops its driver, the e-paper pair together."""
+    every = lcdgolden.switch_flags("panel")
+    lcd_drivers = {driver for _, _, buses, driver in rows if "BOARD_IO_BUS_EPD" not in buses}
+    check(constructors_referenced(directory, every) == lcd_drivers | {"epd_panel_new"},
+          "with every switch on, board_io_panel.c calls each row's constructor")
+    for switch, _, buses, driver in rows:
+        without = [flag for flag in every if flag != f"-DCONFIG_{switch}=1"]
+        if "BOARD_IO_BUS_EPD" not in buses:
+            check(driver not in constructors_referenced(directory, without), f"{switch} off still links {driver}")
+    epd_switches = [switch for switch, _, buses, _ in rows if "BOARD_IO_BUS_EPD" in buses]
+    nothing = [flag for flag in every if flag[len("-DCONFIG_"):-2] not in epd_switches]
+    check("epd_panel_new" not in constructors_referenced(directory, nothing), "both e-paper switches off still link epd_panel_new")
 
 
 def check_switches(directory):
@@ -253,15 +268,53 @@ def check_switches(directory):
     for switch, family, buses, _ in rows:
         quad = "BOARD_IO_BUS_QSPI" in buses
         check(quad == ("BOARD_IO_BUS_QSPI" in switches.get(switch, [])), f"{family}: on QSPI exactly when under BOARD_IO_BUS_QSPI")
-    every = lcdgolden.switch_flags("panel")
-    check(constructors_referenced(directory, every) == {driver for _, _, _, driver in rows},
-          "with every switch on, board_io_panel.c calls each row's constructor")
-    for switch, _, _, driver in rows:
-        without = [flag for flag in every if flag != f"-DCONFIG_{switch}=1"]
-        check(driver not in constructors_referenced(directory, without), f"{switch} off still links {driver}")
+    check_switches_drop_code(directory, rows)
     probe = {driver for switch, _, buses, driver in rows if switch in lcdgolden.switches_on("probe")}
     check(probe and not any("QSPI" in buses for switch, _, buses, driver in rows if driver in probe),
           f"the probe opens no QSPI bus and links no QSPI row: {sorted(probe)}")
+
+
+EPD_TEST = COMPONENT / "test" / "test_board_io_epd.c"
+EPD_STUB = COMPONENT / "test" / "epd_stub"
+
+
+def epd_compile(flags, *extra):
+    """epd_panel.c against the fakes in epd_stub/ (a virtual clock, a BUSY pin, a timer, the io); extra: more cc arguments."""
+    return ["cc", "-std=gnu11", "-Wall", "-Wextra", "-Werror", f"-I{EPD_STUB}", f"-I{COMPONENT / 'include'}", *flags, *extra]
+
+
+def epd_trace(directory):
+    """HW-97: epd_panel.c's command, GPIO and settle-time trace equals the one taken before it moved into board_io."""
+    program = Path(directory) / "epd_trace"
+    on = [f"-DCONFIG_{switch}=1" for switch in ("BOARD_IO_DRIVER_SSD1683", "BOARD_IO_DRIVER_UC8179")]
+    subprocess.run(epd_compile(on, "-O1", "-o", str(program), str(EPD_TEST), str(EPD_STUB / "epd_stub.c"),
+                               str(COMPONENT / "epd_panel.c")), check=True)
+    run = subprocess.run([str(program)], capture_output=True, text=True)
+    check(run.returncode == 0, f"test_board_io_epd: {run.stderr.strip()}")
+    golden = (COMPONENT / "test" / "golden" / "epd.trace").read_text()
+    if run.stdout != golden:
+        first = next((number for number, (new, old) in enumerate(zip(run.stdout.splitlines(), golden.splitlines()), 1)
+                      if new != old), min(len(run.stdout.splitlines()), len(golden.splitlines())) + 1)
+        check(False, f"the e-paper trace differs from golden/epd.trace at line {first}")
+    return len(golden.splitlines())
+
+
+def epd_text_bytes(directory, flags):
+    """The code size of epd_panel.c built for size with `flags`."""
+    target = Path(directory) / "epd_panel.o"
+    subprocess.run(epd_compile(flags, "-Os", "-c", "-o", str(target), str(COMPONENT / "epd_panel.c")), check=True)
+    return int(subprocess.run(["size", str(target)], capture_output=True, text=True, check=True).stdout.splitlines()[1].split()[0])
+
+
+def check_epd(directory):
+    """HW-97: the e-paper trace, and each controller's switch taking its code out of the object."""
+    lines = epd_trace(directory)
+    ssd1683_switch, uc8179_switch = "-DCONFIG_BOARD_IO_DRIVER_SSD1683=1", "-DCONFIG_BOARD_IO_DRIVER_UC8179=1"
+    both_bytes, ssd1683_bytes, uc8179_bytes = (epd_text_bytes(directory, flags) for flags in
+                                              ([ssd1683_switch, uc8179_switch], [ssd1683_switch], [uc8179_switch]))
+    check(ssd1683_bytes < both_bytes and uc8179_bytes < both_bytes,
+          f"a controller's switch off leaves epd_panel.c as large: both {both_bytes}, SSD1683 only {ssd1683_bytes}, UC8179 only {uc8179_bytes}")
+    print(f"epd trace: {lines} lines identical; epd_panel.c text {both_bytes} bytes, SSD1683 only {ssd1683_bytes}, UC8179 only {uc8179_bytes}")
 
 
 def choose(program, carried, names):
@@ -494,7 +547,7 @@ def check_none_refused(choices, lcd, lcd_names):
 def check_choice(program, boards, families, corpus):
     """HW-65: no SPI/i80 corpus entry refused, owned boards on their own driver, a name nobody uses refused."""
     carried = panel_carried()
-    check({"ili9341", "st7789", "st7796", "axs15231b", "sh8601", "co5300", "st7735"} <= set(carried),
+    check({"ili9341", "st7789", "st7796", "axs15231b", "sh8601", "co5300", "st7735", "ssd1683", "uc8179"} <= set(carried),
           f"the panel carries {carried}")
     lcd = [entry for entry in corpus if (entry.get("panel") or {}).get("bus") in ("spi", "i80") and not is_epaper(entry)]
     lcd_names = [str(entry["panel"].get("controller") or "") for entry in lcd]
@@ -506,8 +559,7 @@ def check_choice(program, boards, families, corpus):
     print(f"spi/i80 corpus entries: {len(lcd)}, {fallthrough} still on the ILI9341 fallthrough")
     for board in boards:
         panel = board.get("panel") or {}
-        if panel.get("interface") in ("spi", "i80") and families[str(panel.get("controller"))][0] not in (
-                "ssd1683", "uc8179"):
+        if panel.get("interface") in ("spi", "i80"):
             got = choose(program, carried, [str(panel["controller"])])[str(panel["controller"])]
             check(got == ("own", OWNED_PANEL[board["id"]]), f"{board['id']} chose {got}")
 
@@ -568,6 +620,7 @@ def main():
         corpus = check_corpus(program)
         check_choice(program, boards, families, corpus)
         check_switches(directory)
+        check_epd(directory)
         check_expander(program)
         check_new_board_files()
         check_new_board_refusals()

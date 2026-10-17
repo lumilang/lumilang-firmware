@@ -10,7 +10,8 @@ unnamed_spi	unknown	spi	240	240	12,11,-1,10,21,14,-1,-1	-	-	class: a map naming 
 dlc35010r	ILI9488	i80	480	320	18,48,45,-1,-1,46,-1,-1	47,21,14,13,12,11,10,9,3,8,16,15,7,6,5,4	bgr	boards/dlc35010r.yml
 dlc35010r_swapped	ILI9488	i80	480	320	18,48,45,-1,-1,46,-1,-1	47,21,14,13,12,11,10,9,3,8,16,15,7,6,5,4	bgr,swap_bytes	the same board with the probe's byte-swap option set, which the panel has no field for
 dis08070h	EK9716BD3	rgb	800	480	41,40,39,0,2,-1,-1,-1	15,7,6,5,4,9,46,3,8,16,1,14,21,47,48,45	pclk=15000000,hsync=48:40:40,vsync=31:13:1,hsync_low,vsync_low,pclk_neg,bounce=4,restart	boards/dis08070h.yml (config struct only)
-nm-epd-420	SSD1683	spi	400	300	2,1,-1,46,4,5,-1,6	-	-	boards/nm-epd-420.yml; the panel's byte stream is panel/test/test_epd_frame.c, the probe has no driver
+nm-epd-420	SSD1683	spi	400	300	2,1,-1,46,4,5,-1,6	-	-	boards/nm-epd-420.yml; the panel's byte stream is golden/epd.trace, the probe has no driver
+trmnl-og-75	UC8179	spi	800	480	7,9,-1,44,10,38,-1,4	-	-	boards/trmnl-og-75.yml; the panel's byte stream is golden/epd.trace, the probe has no driver
 jc3248w535	AXS15231B	qspi	320	480	47,21,48,40,39,45,-1,-1	-	-	class: reference jc3248w535 (config only; the probe opens no QSPI bus)
 sh8601_class	SH8601	qspi	368	448	11,4,5,6,7,12,-1,-1	-	-	class: reference waveshare_esp32_s3_touch_amoled_1_8 (config only)
 co5300_class	CO5300	qspi	280	456	12,11,13,14,15,10,17,-1	-	-	class: reference lilygo_t_display_s3_amoled_1_64 (config only)

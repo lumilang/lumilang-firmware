@@ -7,6 +7,7 @@
 
 #include "board_io.h"
 #include "board_io_display.h"
+#include "epd_panel.h"
 #include "lcd_trace.h"
 
 #define I80_PCLK_HZ (20 * 1000 * 1000)
@@ -105,6 +106,18 @@ esp_err_t esp_lcd_new_panel_ili9488(esp_lcd_panel_io_handle_t io, const esp_lcd_
 QUAD_DRIVER(esp_lcd_new_panel_axs15231b, "axs15231b", axs15231b_vendor_config_t)
 QUAD_DRIVER(esp_lcd_new_panel_sh8601, "sh8601", sh8601_vendor_config_t)
 QUAD_DRIVER(esp_lcd_new_panel_co5300, "co5300", co5300_vendor_config_t)
+
+/* epd_panel.c needs timers and GPIOs; its bytes are epd.trace's (test_board_io_epd.c), so here only the construction is recorded. */
+esp_err_t epd_panel_new(esp_lcd_panel_io_handle_t io, const epd_panel_config_t *config, esp_lcd_panel_handle_t *out)
+{
+    (void) io;
+    lcd_trace_line("panel_new driver=%s reset=%d busy=%d size=%dx%d colour=%d",
+                   config->controller == EPD_UC8179 ? "uc8179" : "ssd1683", config->rst, config->busy, config->width,
+                   config->height, config->colour);
+    s_panel_object.driver = NULL;   /* no stand-in init rows: the command stream is not this trace's */
+    *out = &s_panel_object;
+    return ESP_OK;
+}
 
 esp_err_t esp_lcd_new_rgb_panel(const esp_lcd_rgb_panel_config_t *config, esp_lcd_panel_handle_t *out)
 {
@@ -252,7 +265,8 @@ static esp_lcd_panel_io_handle_t open_bus(const golden_case_t *golden, board_io_
     } else {
         board_io_spi_bus_t bus = {.sclk = pins[0], .mosi = pins[1], .miso = pins[2]};
         board_io_spi_bus_open(&bus);
-        board_io_spi_io_t io_config = {.cs = pins[3], .dc = pins[4], .pclk_hz = 40 * 1000 * 1000, .queue_depth = 10};
+        board_io_spi_io_t io_config = {.cs = pins[3], .dc = pins[4], .pclk_hz = (is_epd(golden) ? 10 : 40) * 1000 * 1000,
+                                       .queue_depth = 10};
         board_io_spi_io_open(&io_config, &io);
     }
     return io;
@@ -273,13 +287,9 @@ static void window_and_invert(const golden_case_t *golden, esp_lcd_panel_handle_
     }
 }
 
-/* False when panel_display.c would not bring this case up (an e-paper has its own driver). */
+/* False when panel_display.c would not bring this case up. */
 static bool choose_driver(const golden_case_t *golden, board_io_panel_kind_t *kind)
 {
-    if (is_epd(golden)) {
-        lcd_trace_line("epd: no board_io driver; the byte stream is panel/test/test_epd_frame.c");
-        return false;
-    }
     board_io_lcd_choice_t choice = board_io_lcd_choose(golden->controller, kind);
     if (choice == BOARD_IO_LCD_REFUSED || (!strcmp(golden->bus, "qspi") && choice != BOARD_IO_LCD_OWN)) {
         lcd_trace_line("refused: no driver here for controller %s", golden->controller);
@@ -309,6 +319,9 @@ static void run_case(const golden_case_t *golden)
         .quad = qspi,
         .bgr = has_flag(golden, "bgr"),
         .buffer_pixels = 1,   /* the panel passes its draw-buffer pixels; the host cannot size them */
+        .busy_gpio = is_epd(golden) ? golden->pins[7] : -1,
+        .width = golden->width,
+        .height = golden->height,
     };
     esp_lcd_panel_handle_t panel = NULL;
     board_io_panel_driver(kind)->create(&args, &panel);

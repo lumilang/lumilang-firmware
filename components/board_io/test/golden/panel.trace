@@ -111,7 +111,19 @@ rgb_vsync_callback 1
 panel_reset
 panel_init
 == nm-epd-420 spi
-epd: no board_io driver; the byte stream is panel/test/test_epd_frame.c
+spi_bus sclk=2 mosi=1 miso=-1
+io_spi cs=46 dc=4 pclk_hz=10000000 queue=10 mode=0 cmd_bits=8 param_bits=8 quad=0 done=0
+panel_new driver=ssd1683 reset=5 busy=6 size=400x300 colour=0
+panel_reset
+panel_init
+panel_disp_on 1
+== trmnl-og-75 spi
+spi_bus sclk=7 mosi=9 miso=-1
+io_spi cs=44 dc=10 pclk_hz=10000000 queue=10 mode=0 cmd_bits=8 param_bits=8 quad=0 done=0
+panel_new driver=uc8179 reset=38 busy=4 size=800x480 colour=0
+panel_reset
+panel_init
+panel_disp_on 1
 == jc3248w535 qspi
 spi_bus sclk=47 quad=21,48,40,39
 io_spi cs=45 dc=-1 pclk_hz=40000000 queue=10 mode=3 cmd_bits=32 param_bits=8 quad=1 done=0
