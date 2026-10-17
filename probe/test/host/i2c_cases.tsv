@@ -6,19 +6,19 @@ i2c_internal	18 17	"sda_rise_us":40,"scl_rise_us":40|"half_us":200,"hz":2500|"co
 i2c_slow	18 17	"half_us":500,"hz":1000|"confirmed":{"0x15":"b5"}
 i2c_stretch	18 17	"confirmed":{},"acked_only":["0x38"]|"id_read":{"0x38":"skipped"},"id_why":{"0x38":"no_pointer_proven"}
 i2c_aht20	18 17	"confirmed":{},"acked_only":["0x38"],"bare":{"0x38":"1c"},"id_read":{"0x38":"skipped"},"id_why":{"0x38":"no_pointer_proven"}|i2c_writes=none
-i2c_eeprom	18 17	"acked_only":["0x50"],"id_read":{"0x50":"skipped"},"id_why":{"0x50":"no_id_register"}
+i2c_eeprom	18 17 full=1	"phase":"full","probes":114|"acked_only":["0x50"],"id_read":{"0x50":"skipped"},"id_why":{"0x50":"no_id_register"}
 i2c_midbyte	18 17	"recovered":true|"confirmed":{"0x15":"b5"}
 i2c_flaky	18 17	"outcome":"ok"|"confirmed":{},"acked_only":[]
 i2c_empty	18 17	"outcome":"ok"|"confirmed":{},"acked_only":[]
-i2c_dense	18 17	"outcome":"implausible"|"seen":["0x10","0x32","0x36","0x40","0x41","0x43","0x44","0x55","0x68"],"ms"|i2c_writes=none
+i2c_dense	18 17 full=1	"outcome":"implausible"|"seen":["0x10","0x32","0x36","0x40","0x41","0x43","0x44","0x55","0x68"],"phase":"full","probes":130,"ms"|i2c_writes=none
 i2c_any	18 17	"outcome":"implausible","sda_mv"
 i2c_stuck	18 17	"outcome":"stuck_low","low":"stuck","sda_mv":0
 i2c_clamped	18 17	"outcome":"clamped","low":"clamp","sda_mv":1450,"scl_mv":1450
 i2c_pca9554	8 9	"confirmed":{},"acked_only":["0x20"],"id_read":{"0x20":"skipped"},"id_why":{"0x20":"no_pointer_proven"}|i2c_writes=none
-i2c_aw9523	6 5	"confirmed":{"0x58":"AW9523"}
+i2c_aw9523	6 5 addrs=58,5a	"phase":"short_full","short":"58,5a"|"confirmed":{"0x58":"AW9523"}
 i2c_ch422g	8 9	"confirmed":{"0x23":"CH422G","0x24":"CH422G","0x26":"CH422G","0x38":"CH422G"}|"id_read":{"0x23":"skipped","0x24":"skipped","0x26":"skipped","0x38":"skipped"},"id_why":{"0x23":"address_group"|i2c_writes=none
 exp_tca9555	8 9	"confirmed":{},"acked_only":["0x21"],"id_read":{"0x21":"skipped"},"id_why":{"0x21":"no_pointer_proven"}|i2c_writes=none
-exp_pi4ioe	8 9	"confirmed":{"0x43":"PI4IOE5V6408"},"acked_only":[]
+exp_pi4ioe	8 9 addrs=44,43	"phase":"short_full","short":"44,43"|"confirmed":{"0x43":"PI4IOE5V6408"},"acked_only":[]
 rst_gt911	8 9	"outcome":"ok"|"confirmed":{},"acked_only":[]
 i2c_s3_straps	3 46	"outcome":"ok"|"confirmed":{"0x15":"b5"}
 i2c_esp32_strap	12 13	"outcome":"ok"|"confirmed":{"0x15":"b5"}
@@ -27,3 +27,10 @@ i2c_ft6236	18 17	"confirmed":{},"acked_only":["0x38"]|"id_read":{"0x38":"skipped
 i2c_pcf8574a	18 17	"confirmed":{},"acked_only":["0x38"]|"id_read":{"0x38":"skipped"},"id_why":{"0x38":"no_pointer_proven"}|i2c_writes=none
 exp_ch422g_gt911	8 9	"confirmed":{"0x23":"CH422G","0x24":"CH422G","0x26":"CH422G","0x38":"CH422G","0x5D":"9110"},"acked_only":[]|"id_read":{"0x23":"skipped","0x24":"skipped","0x26":"skipped","0x38":"skipped","0x5D":"ok"}|i2c_writes=0x5D:2
 exp_ft_pca9554	8 9	"confirmed":{},"acked_only":["0x20","0x38"]|"id_read":{"0x20":"skipped","0x38":"skipped"},"id_why":{"0x20":"no_pointer_proven","0x38":"no_pointer_proven"}|i2c_writes=none
+# HW-148: a short ranked list first (16 address bytes), the sweep only on an answer or when asked; one that is silent says so and sweeps nothing.
+i2c_gt911	8 9	"phase":"short_full","short":"|"confirmed":{"0x5D":"9110"}
+i2c_gt911	8 9 addrs=5d	"phase":"short_full","short":"5d","probes":115|"confirmed":{"0x5D":"9110"}
+i2c_eeprom	18 17	"phase":"short","short":"|"probes":16|"confirmed":{},"acked_only":[]|i2c_writes=none
+i2c_eeprom	18 17 addrs=50,51	"phase":"short_full","short":"50,51","probes":115|"acked_only":["0x50"]
+i2c_dense	18 17	"phase":"short"|"probes":16|"confirmed":{},"acked_only":[]
+i2c_empty	18 17 full=1	"phase":"full","probes":112|"confirmed":{},"acked_only":[]

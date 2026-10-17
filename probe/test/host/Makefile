@@ -134,6 +134,13 @@ backtest: $(BUILD)/backtest draw-mutants epd-mutants listen-mutants
 	while IFS='	' read -r truth pins needles; do case "$$truth" in '#'*|'') continue;; esac; \
 	  $(BUILD)/backtest console "$$truth" "$$needles" "i2cscan $$pins" || exit 1; done < i2c_cases.tsv
 	! $(BUILD)/backtest console i2c_any '"seen"' 'i2cscan 18 17' >/dev/null   # HW-80: a line acknowledging every address lists nothing
+# HW-148: a malformed list or one that asks for both is refused before a pin moves; the plain command never sweeps a silent pair.
+	$(BUILD)/backtest console i2c_gt911 'usage: i2cscan|hal_drives=0' 'i2cscan 8 9 addrs=zz' 'i2cscan 8 9 addrs=07' 'i2cscan 8 9 addrs=78' 'i2cscan 8 9 addrs=5d full=1' 'i2cscan 8 9 addrs=08,09,0a,0b,0c,0d,0e,0f,10,11,12,13,14,15,16,17,18'
+	! $(BUILD)/backtest console i2c_eeprom '"phase":"full"' 'i2cscan 18 17' >/dev/null
+# HW-148: the boot sweep asks the list of every candidate pair and sweeps the silent ones only when none answered.
+	$(BUILD)/backtest console i2c_gt911 '"sda":8,"scl":9,"outcome":"ok"|"phase":"short_full"|"t":"i2c_sweep","scanned":10,"refused":9,"answering":1,"addresses":1,"second":0' 'i2c'
+	$(BUILD)/backtest console i2c_eeprom '"sda":18,"scl":17,"outcome":"ok"|"phase":"short"|"probes":114|"t":"i2c_sweep","scanned":10,"refused":9,"answering":1,"addresses":1,"second":10' 'i2c'
+	$(BUILD)/backtest console i2c_dense '"sda":18,"scl":17,"outcome":"implausible"|"seen":["0x10"|"phase":"full","probes":130|"second":10' 'i2c'
 
 # HW-111: the draw cases fail on each planted slip in lamp.c (draw_mutants.tsv).
 draw-mutants: $(BUILD)/backtest

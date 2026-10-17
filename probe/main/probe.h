@@ -90,9 +90,9 @@ void probe_report_efuse(void);
 
 /* Scans. Both return the number of devices that answered, or -1 if the pins
  * are unusable on this chip. */
-int probe_scan_i2c(void);                  /* every safe candidate pair */
+int probe_scan_i2c(void);                  /* every safe candidate pair: the short list on each, then a full sweep if none answered */
 int probe_i2c_candidates(int (*out)[2], int most);   /* the safe pairs probe_scan_i2c reads, into out; how many */
-int probe_scan_i2c_pair(int sda, int scl); /* one named bus, as stage 2 scans it */
+int probe_scan_i2c_pair(int sda, int scl); /* one named bus: the short list, then the full sweep if it was silent */
 /* @req HW-80. "native_usb_console" when the console owns a pin of the pair, else NULL. */
 const char *probe_i2c_skip_reason(int sda, int scl);
 /* @req HW-80. The `reserved` i2cscan record, with `skipped` when the console is why. */
@@ -152,6 +152,7 @@ typedef struct {
     int sda, scl, half_us;
     bool failed;               /* a released line never came back */
     int reads;                 /* register reads begun, so a scan can tell an identity never tried from one that failed */
+    int probes;                /* address bytes sent */
 } probe_i2c_bus_t;
 const char *probe_i2c_open(probe_i2c_bus_t *bus, int sda_gpio, int scl_gpio);   /* why it refused, or NULL */
 bool probe_i2c_read(probe_i2c_bus_t *bus, uint8_t address, int register_byte, uint8_t *out, int count);   /* -1: none */
@@ -166,22 +167,31 @@ void probe_expander_boot(void);   /* a switch the last boot never finished black
  * addresses kept, or -1 when the lines refused or the result was not plausible. @req HW-80 */
 int probe_i2c_scan_pair(int sda_gpio, int scl_gpio);
 
+/* @req HW-148. PLAIN sweeps every address and adds nothing to the record; SHORT asks a ranked list first and sweeps only on an
+ * answer; FULL sweeps without the list (the second pass, when no pair answered the list). */
+typedef enum { PROBE_I2C_PLAIN, PROBE_I2C_SHORT, PROBE_I2C_FULL } probe_i2c_mode_t;
+#define PROBE_I2C_SHORT_MAX 16
+
 /* @req HW-80. touch asks for a finger first: a CST816 sleeps untouched. */
 typedef struct {
     bool touch;
     int  interrupt_gpio;       /* -1 none */
+    probe_i2c_mode_t mode;
+    uint8_t short_list[PROBE_I2C_SHORT_MAX];   /* SHORT: the server's addresses, most likely first */
+    int  short_count;          /* 0: the compiled global list */
 } probe_i2c_scan_options_t;
 
 #define PROBE_I2C_FOUND_MAX 8   /* the scan calls more than 8 addresses implausible */
 typedef struct {
     const char *outcome;       /* the record's: ok, stuck_low, clamped, no_rise, contention, implausible */
+    bool    short_only;        /* SHORT asked its list and nothing answered: no sweep was made */
     int     count;             /* addresses kept, with outcome ok */
     uint8_t address[PROBE_I2C_FOUND_MAX];
     char    identity[PROBE_I2C_FOUND_MAX][8];   /* the ID register's reading for the record, "" none */
 } probe_i2c_found_t;
 /* The scan behind every caller, its record printed; the caller has refused pins it may not touch. */
 void probe_i2c_scan(int sda_gpio, int scl_gpio, const probe_i2c_scan_options_t *options, probe_i2c_found_t *found);
-/* `i2cscan <sda> <scl> [touch=1] [int=G]`, refusals as an err. */
+/* `i2cscan <sda> <scl> [touch=1] [int=G] [addrs=HEX,...] [full=1]`, refusals as an err. */
 void probe_i2c_scan_command(char *words);
 
 struct probe_candidate_s;

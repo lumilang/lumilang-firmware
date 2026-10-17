@@ -555,7 +555,7 @@ static const char *HELP[] = {
     "i2c               scan every safe candidate pin pair",
     "i2c <sda> <scl>   scan one named bus",
     "step pins=G:L,... [hold=ms] [pairs=sda/scl,...] [control=G]   drive a group, re-read every pin, scan the pairs, let go, compare with the control pin",
-    "i2cscan <sda> <scl> [touch=1] [int=G]   one pair on the internal pull-ups: lines measured, clock from their rise, every address asked three times, identities read; touch=1 asks for a finger first, int=G counts that pin's edges meanwhile",
+    "i2cscan <sda> <scl> [touch=1] [int=G] [addrs=HEX,..|full=1]   one pair on the internal pull-ups: lines measured, clock from their rise, a short ranked address list asked first (addrs=, up to 16, else the built-in one), then on an answer every address asked three times and identities read; full=1 skips the list; touch=1 asks for a finger first, int=G counts that pin's edges meanwhile",
     "expander sda=S scl=C addr=A chip=K pin=N level=L [hold=ms] [pairs=...]   switch one IO expander pin briefly, re-read, put it back; expander [clear] lists or empties the blacklist",
     "touchrst rst=G pair=sda/scl [int=G] [level=0|1]   pulse a touch reset candidate with a GT911's INT strap, then scan the pair",
     "lamp map KEY=VALUE ... | lamp [pins=G:L,...] [white=0|1] [hold=ms] [blink=ms]   hold a group, draw white through the staged map, ask if lit (blink=ms: the group or, with no pins, the frame blinks), let go",

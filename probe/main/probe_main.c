@@ -255,15 +255,18 @@ void probe_i2c_emit_reserved(int sda, int scl)
                 skipped ? ",\"skipped\":\"" : "", skipped ? skipped : "", skipped ? "\"" : "");
 }
 
-/* @req HW-80. Returns the addresses kept, or -1 when refused. */
-int probe_scan_i2c_pair(int sda, int scl)
+/* @req HW-80. Returns the addresses kept, or -1 when refused; `silent` when only the short list was asked and nobody answered. */
+static int scan_pair(int sda, int scl, probe_i2c_mode_t mode, bool *silent)
 {
+    *silent = false;
     if (probe_pin_is_dangerous(sda) || probe_pin_is_dangerous(scl)) {
         probe_i2c_emit_reserved(sda, scl);
         return -1;
     }
     probe_i2c_found_t found;
-    probe_i2c_scan(sda, scl, NULL, &found);
+    probe_i2c_scan_options_t options = {.interrupt_gpio = -1, .mode = mode};
+    probe_i2c_scan(sda, scl, &options, &found);
+    *silent = found.short_only;
     if (strcmp(found.outcome, "ok")) {
         return -1;
     }
@@ -284,6 +287,14 @@ int probe_scan_i2c_pair(int sda, int scl)
     return found.count;
 }
 
+/* @req HW-148 */
+int probe_scan_i2c_pair(int sda, int scl)
+{
+    bool silent;
+    int kept = scan_pair(sda, scl, PROBE_I2C_SHORT, &silent);
+    return silent ? scan_pair(sda, scl, PROBE_I2C_FULL, &silent) : kept;
+}
+
 int probe_i2c_candidates(int (*out)[2], int most)
 {
     int count = 0;
@@ -300,16 +311,29 @@ int probe_scan_i2c(void)
         probe_emitf("{\"t\":\"note\",\"msg\":\"no I2C sweep while a panel is driven or in safe mode\"}");
         return 0;
     }
-    int found = 0, scanned = 0, refused = 0, answering = 0;
-    for (size_t p = 0; p < sizeof(I2C_CANDIDATES) / sizeof(I2C_CANDIDATES[0]); p++) {
-        int kept = probe_scan_i2c_pair(I2C_CANDIDATES[p].sda, I2C_CANDIDATES[p].scl);
+    int found = 0, scanned = 0, refused = 0, answering = 0, second = 0;
+    enum { PAIRS = sizeof I2C_CANDIDATES / sizeof I2C_CANDIDATES[0] };
+    bool silent[PAIRS] = {false};
+    for (size_t pair = 0; pair < PAIRS; pair++) {
+        int kept = scan_pair(I2C_CANDIDATES[pair].sda, I2C_CANDIDATES[pair].scl, PROBE_I2C_SHORT, &silent[pair]);
         scanned += kept >= 0;
         refused += kept < 0;
         answering += kept > 0;
         found += kept > 0 ? kept : 0;
     }
-    probe_emitf("{\"t\":\"i2c_sweep\",\"scanned\":%d,\"refused\":%d,\"answering\":%d,\"addresses\":%d}",
-                scanned, refused, answering, found);
+    /* @req HW-148: a bus whose only parts sit off the list is found by the sweep of the pairs that rose and stayed silent. */
+    bool sweep_silent = answering == 0;
+    for (size_t pair = 0; pair < PAIRS && sweep_silent; pair++) {
+        bool again;
+        int kept = silent[pair] ? scan_pair(I2C_CANDIDATES[pair].sda, I2C_CANDIDATES[pair].scl, PROBE_I2C_FULL, &again) : 0;
+        second += silent[pair];
+        scanned -= kept < 0;
+        refused += kept < 0;
+        answering += kept > 0;
+        found += kept > 0 ? kept : 0;
+    }
+    probe_emitf("{\"t\":\"i2c_sweep\",\"scanned\":%d,\"refused\":%d,\"answering\":%d,\"addresses\":%d,\"second\":%d}",
+                scanned, refused, answering, found, second);
     return found;
 }
 

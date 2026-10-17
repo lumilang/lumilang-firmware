@@ -1310,6 +1310,17 @@ remain are the ones with no instrument on the other side.
   once beats a fast one that has to be repeated. Stage 2 scans every candidate
   pair this way and ends with an `i2c_sweep` count; `touch=1` first asks for a
   finger on the glass, which wakes a controller that sleeps untouched.
+  Every pair is first asked a short ranked list (HW-148): up to 16 addresses, each one START, the address byte and
+  STOP, about 20 ms at 10 kHz against 190 ms for all 112. The list is `addrs=HEX,...` from the server (the addresses
+  other boards declare on that exact chip and pair first, then the most common ones overall) or, with none, the 16
+  most common in the corpus, compiled in by `tools/i2c_priors.py` from `boards/board-data.json`. Only a pair that
+  ACKed one is swept as above; a silent pair's record says `"phase":"short"`, the list and `probes`. When no candidate
+  pair answered the list, stage 2 sweeps the pairs that rose and stayed silent in full (`"phase":"full"`,
+  `i2c_sweep` `second`), so a bus whose parts are all off the list - a lone 0x51, the Tab5's dense system bus - is
+  still found; the server does the same with `i2cscan S C full=1`. Leave-one-board-out over the corpus, the list
+  holds a part of 98 of 106 buses, 100 with the pair prior (`tools/i2c_priors.py report`). What the extra clocking
+  does to a pin something else drives is not measured on any board; the Tab5's SDIO lines 8-13 are not in
+  `p4_reserved`, and whether a pull-up pair scan may touch them is open.
 - **A held supply goes with the result.** The hand-off writes the held rail
   and the shown map's power enable as `pwr=` (HW-83), so the panel holds them
   from boot instead of coming up on dead glass.

@@ -18,6 +18,7 @@
 #include "board_fp.h"
 #include "panel_map.h"
 #include "board_io.h"
+#include "i2c_ranked.h"
 #include "logic.h"
 #include "probe.h"
 
@@ -137,6 +138,7 @@ static uint8_t read_byte(bus_t *bus, bool more)
 
 static bool answers(bus_t *bus, uint8_t address)
 {
+    bus->probes++;
     start(bus);
     bool acknowledged = write_byte(bus, (uint8_t) (address << 1));
     stop(bus);
@@ -350,6 +352,36 @@ static int scan(bus_t *bus, uint8_t *kept)
     return count;
 }
 
+/* @req HW-148. START and the address byte alone for each listed address; true at the first ACK. */
+static bool short_answers(bus_t *bus, const uint8_t *list, int count)
+{
+    for (int index = 0; index < count && !bus->failed; index++) {
+        if (answers(bus, list[index])) {
+            return true;
+        }
+    }
+    return false;
+}
+
+typedef struct {
+    const uint8_t *list;   /* the short list asked, NULL when none was */
+    int  listed;
+    bool silent;           /* nothing on it answered */
+} first_pass_t;
+
+/* @req HW-148. The short list the options ask for: the server's, else the compiled one. */
+static first_pass_t first_pass(bus_t *bus, const probe_i2c_scan_options_t *options)
+{
+    first_pass_t pass = {0};
+    if (options && options->mode == PROBE_I2C_SHORT) {
+        bool given = options->short_count > 0;
+        pass.list = given ? options->short_list : I2C_RANKED;
+        pass.listed = given ? options->short_count : I2C_RANKED_COUNT;
+        pass.silent = !short_answers(bus, pass.list, pass.listed);
+    }
+    return pass;
+}
+
 static bool kept_has(const uint8_t *kept, int count, uint8_t address)
 {
     for (int index = 0; index < count; index++) {
@@ -377,15 +409,29 @@ static bool implausible(const uint8_t *kept, int count)
     return count > PLAUSIBLE_MAX || run >= RUN_MAX;
 }
 
+/* @req HW-148. The record's phase (short: nobody answered the list, short_full, full), the list asked and the address bytes sent. */
+static void pass_json(const char *pass, const uint8_t *list, int count, int probes, char *json, size_t size)
+{
+    int used = snprintf(json, size, "\"phase\":\"%s\",", pass);
+    if (list) {
+        used += snprintf(json + used, size - (size_t) used, "\"short\":\"");
+        for (int index = 0; index < count; index++) {
+            used += snprintf(json + used, size - (size_t) used, "%s%02x", index ? "," : "", list[index]);
+        }
+        used += snprintf(json + used, size - (size_t) used, "\",");
+    }
+    snprintf(json + used, size - (size_t) used, "\"probes\":%d,", probes);
+}
+
 static void report(const bus_t *bus, const line_t *sda, const line_t *scl, const char *outcome, bool recovered,
-                   const char *found, const char *asked, int ms)
+                   const char *found, const char *pass, const char *asked, int ms)
 {
     const char *low = low_kind(sda, scl, outcome);
     probe_emitf("{\"t\":\"i2cscan\",\"sda\":%d,\"scl\":%d,\"outcome\":\"%s\",%s%s%s\"sda_mv\":%d,\"scl_mv\":%d,"
-                "\"sda_rise_us\":%d,\"scl_rise_us\":%d,\"recovered\":%s,\"half_us\":%d,\"hz\":%d,%s%s\"ms\":%d}",
+                "\"sda_rise_us\":%d,\"scl_rise_us\":%d,\"recovered\":%s,\"half_us\":%d,\"hz\":%d,%s%s%s\"ms\":%d}",
                 bus->sda, bus->scl, outcome, low ? "\"low\":\"" : "", low ? low : "", low ? "\"," : "", sda->millivolts,
                 scl->millivolts, sda->rise_us, scl->rise_us, recovered ? "true" : "false", bus->half_us,
-                bus->half_us ? 500000 / bus->half_us : 0, found, asked, ms);
+                bus->half_us ? 500000 / bus->half_us : 0, found, pass, asked, ms);
 }
 
 static bool ch422g_address(uint8_t address)
@@ -564,7 +610,7 @@ void probe_i2c_close(probe_i2c_bus_t *bus)
 
 void probe_i2c_scan(int sda_gpio, int scl_gpio, const probe_i2c_scan_options_t *options, probe_i2c_found_t *found)
 {
-    char asked[96], json[700] = "";
+    char asked[96], json[700] = "", pass[130] = "";
     ask_touch(options, asked, sizeof asked);
     TickType_t began = xTaskGetTickCount();
     bus_t bus = {.sda = sda_gpio, .scl = scl_gpio, .half_us = HALF_FLOOR_US};
@@ -575,7 +621,13 @@ void probe_i2c_scan(int sda_gpio, int scl_gpio, const probe_i2c_scan_options_t *
     const char *outcome = lines_refuse(&bus, &sda, &scl, &recovered);
     if (!outcome) {
         bus.half_us = half_period(&sda, &scl);
-        int count = scan(&bus, kept);
+        first_pass_t first = first_pass(&bus, options);
+        int count = first.silent ? 0 : scan(&bus, kept);
+        found->short_only = first.silent && !bus.failed;
+        if (options && options->mode != PROBE_I2C_PLAIN) {
+            pass_json(found->short_only ? "short" : first.list ? "short_full" : "full", first.list, first.listed, bus.probes,
+                      pass, sizeof pass);
+        }
         outcome = bus.failed ? "contention" : implausible(kept, count) ? "implausible" : "ok";
         if (!strcmp(outcome, "ok")) {
             found_json(&bus, kept, count, json, sizeof json, found);
@@ -585,7 +637,7 @@ void probe_i2c_scan(int sda_gpio, int scl_gpio, const probe_i2c_scan_options_t *
     }
     found->outcome = outcome;
     probe_i2c_close(&bus);
-    report(&bus, &sda, &scl, outcome, recovered, json, asked, (int) ((xTaskGetTickCount() - began) * portTICK_PERIOD_MS));
+    report(&bus, &sda, &scl, outcome, recovered, json, pass, asked, (int) ((xTaskGetTickCount() - began) * portTICK_PERIOD_MS));
 }
 
 /* Why a scan may not touch these pins, or NULL. */
@@ -631,21 +683,70 @@ static bool option_int(const char *word, const char *key, int *out)
     return true;
 }
 
+/* @req HW-148. `addrs=5d,14,...`: up to 16 distinct hex addresses in 0x08-0x77, kept in the order given. */
+static bool option_addresses(const char *word, probe_i2c_scan_options_t *options)
+{
+    if (strncmp(word, "addrs=", 6)) {
+        return false;
+    }
+    for (const char *at = word + 6; *at;) {
+        char *end = NULL;
+        long value = strtol(at, &end, 16);
+        if (end == at || value < 0x08 || value > 0x77 || (*end && *end != ',')) {
+            return false;
+        }
+        bool repeated = false;
+        for (int index = 0; index < options->short_count; index++) {
+            repeated = repeated || options->short_list[index] == value;
+        }
+        if (!repeated && options->short_count >= PROBE_I2C_SHORT_MAX) {
+            return false;
+        }
+        if (!repeated) {
+            options->short_list[options->short_count++] = (uint8_t) value;
+        }
+        at = *end ? end + 1 : end;
+    }
+    return options->short_count > 0;
+}
+
+typedef struct {
+    int sda, scl, touch, full, count;
+} scan_words_t;
+
+/* The command's words into `out` and `options`; false for a word it does not know. */
+static bool read_words(char *words, scan_words_t *out, probe_i2c_scan_options_t *options)
+{
+    int words_read = 0;
+    bool usable = true;
+    *out = (scan_words_t) {.sda = -1, .scl = -1};
+    for (char *word = strtok(words, " "); word; word = strtok(NULL, " "), words_read++) {
+        int *position = words_read == 0 ? &out->sda : words_read == 1 ? &out->scl : NULL;
+        usable = usable && (position ? option_int(word, "", position)
+                                     : option_int(word, "touch=", &out->touch) || option_int(word, "int=", &options->interrupt_gpio)
+                                           || option_int(word, "full=", &out->full) || option_addresses(word, options));
+    }
+    out->count = words_read;
+    return usable;
+}
+
+static bool words_in_range(const scan_words_t *read, const probe_i2c_scan_options_t *options)
+{
+    return read->count >= 2 && read->touch >= 0 && read->touch <= 1 && read->full >= 0 && read->full <= 1
+           && !(read->full && options->short_count);
+}
+
 void probe_i2c_scan_command(char *words)
 {
-    int sda = -1, scl = -1, touch = 0, words_read = 0;
     probe_i2c_scan_options_t options = {.interrupt_gpio = -1};
-    bool usable = true;
-    for (char *word = strtok(words, " "); word; word = strtok(NULL, " "), words_read++) {
-        int *position = words_read == 0 ? &sda : words_read == 1 ? &scl : NULL;
-        usable = usable && (position ? option_int(word, "", position)
-                                     : option_int(word, "touch=", &touch) || option_int(word, "int=", &options.interrupt_gpio));
-    }
-    if (!usable || words_read < 2 || touch < 0 || touch > 1) {
-        probe_emitf("{\"t\":\"err\",\"msg\":\"usage: i2cscan <sda> <scl> [touch=1] [int=G]\"}");
+    scan_words_t read;
+    if (!read_words(words, &read, &options) || !words_in_range(&read, &options)) {
+        probe_emitf("{\"t\":\"err\",\"msg\":\"usage: i2cscan <sda> <scl> [touch=1] [int=G] [addrs=HEX,...|full=1]\"}");
         return;
     }
-    options.touch = touch == 1;
+    options.touch = read.touch == 1;
+    options.mode = read.full ? PROBE_I2C_FULL : PROBE_I2C_SHORT;
+    int sda = read.sda, scl = read.scl;
     const char *refused = scan_refused(sda, scl, options.interrupt_gpio);
     if (refused) {
         probe_emitf("{\"t\":\"err\",\"msg\":\"i2cscan refused: %s\",\"sda\":%d,\"scl\":%d}", refused, sda, scl);
