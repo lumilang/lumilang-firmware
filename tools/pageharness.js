@@ -794,7 +794,7 @@ function pageIO(files, service, boardService, missingParts = [], partBytes = nul
 
 // esptool-js 0.6 as the page drives it: the ROM loader holds the port from main() to disconnect(), and
 // after('hard_reset') pulses RTS as its HardReset does. `rom`: chip, flashId, flashCap (C3/S3 only), psramCap (S3), unreachable,
-// manualGate (the page's question before a write is left to the test; else "Use this board" is pressed once it shows),
+// unidentified (the loader synced and has no chip), manualGate (the page's question before a write is left to the test; else "Use this board" is pressed once it shows),
 // changeBaudFails, silentWhenRaised (the chip stops answering once the baud is raised), writeFailsWhenRaised (the first block times out), failAt (the write throws failError, else a timeout, after that many parts), stubOutlives (the first write fails with the RAM stub left running; a
 // loader that syncs onto it must use the stub's commands, as the library does once IS_STUB is set; the board's reset clears it), partBytes (the size of every part), script (fileArray => steps
 // {wait, index, written, total, look} the library reports, `look` called after each). Each write keeps its parts' addresses and bytes.
@@ -816,6 +816,7 @@ function fakeEsptool(clock, rom, writes, answerGate) {
       if (rom.busy) throw Object.assign(new Error("Failed to execute 'open' on 'SerialPort': Failed to open serial port."), {name: 'NetworkError'});
       if (this.transport.device.gone) throw Object.assign(new Error('The device has been lost.'), {name: 'NetworkError'});
       if (rom.unreachable) throw new Error('Failed to connect with the device');
+      if (rom.unidentified) throw new TypeError("Cannot read properties of null (reading 'getChipDescription')");   // esptool-js 0.6 on a chip it has no magic for
       writes.calls.push('main');
       this.transport.device.held = true;
       this.syncStubDetected = !!this.transport.device.stubRunning;

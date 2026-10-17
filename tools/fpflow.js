@@ -2159,6 +2159,12 @@ async function writeImage(flasher, loader, fileArray, picked, note) {
   try { await Promise.race([loader.after('hard_reset'), flasher.wait(RESET_WAIT_MS)]); } catch (error) { flasher.log('the reset after the write failed: ' + ((error && error.message) || error)); }
 }
 
+// A chip that synced but is no known one: 0.6 reads a null chip, 0.7 throws the unexpected chip id or magic.
+const UNIDENTIFIED = new RegExp('getChipDescription|unexpected chip (id|magic)', 'i');
+async function mainNamingUnknownChip(loader) {
+  try { await loader.main(); } catch (error) { throw UNIDENTIFIED.test((error && error.message) || '') ? Object.assign(error, {unidentified: true}) : error; }
+}
+
 // One ROM-loader session at `baud`: measure, let `choose` pick the build (and any part it adds), ask, write, reset; no build, or no
 // yes, writes nothing. The only erase or write of a board in the page (WEB-39); loader.main(), readFlashId() and readFlash() touch RAM and read only (WEB-79: a copy).
 async function romSession(flasher, choose, baud, slower) {
@@ -2169,7 +2175,7 @@ async function romSession(flasher, choose, baud, slower) {
   let raised = false;
   try {
     flasher.progress(2, flasher.say('flash.reach') + note);
-    await loader.main();
+    await mainNamingUnknownChip(loader);
     if (loader.syncStubDetected) loader.IS_STUB = true;   // esptool-js 0.6 keeps the ROM dialect for a stub left by a failed write
     if (baud !== ROM_BAUD) {
       raised = true;

@@ -460,6 +460,8 @@
   "page.boot.unplug": "Unplug the board, then hold BOOT while you plug it back in.",
   "page.chip.silent.head": "The chip did not answer.",
   "page.chip.silent.text": "It never reached its download mode. Unplug it, hold BOOT while you plug it back in, then try again.",
+  "page.chip.unknown.head": "The chip answered, but the page could not tell which chip it is.",
+  "page.chip.unknown.text": "Nothing was written. Unplug the board, hold its power key (BOOT on other boards) until it shows Wait Download, plug it back in while holding, then press {again}.",
   "page.chip.some": "a chip",
   "page.chip.none": "no chip",
   "page.nobuild.panel": "This board has {chip}, and the panel software is built for {families} only, so nothing was written. Check which board you have.",

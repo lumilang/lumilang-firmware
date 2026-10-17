@@ -89,9 +89,9 @@ Baud 115200, buffer 8192. Reset hold 250 ms; boot evidence 3 s; sync every 2 s, 
 
 `requestPort`, `getPorts`, `open({baudRate:115200,bufferSize:8192})`, `setSignals`, `close`; events `disconnect` (accelerator only) and `connect` (only while link is gone). Read failure is the loss signal. The port signature is `vendor:product`; two Espressif products (0x303a) are the same device, since native USB changes product id on reset. The signature is kept in sessionStorage `LumiLang:port-sig`. The ordinary pulse is DTR=0/RTS=0, RTS=1, hold, RTS=0. The fallback sequence is eight signal steps ending EN released, IO0 high. An adapter whose resets did nothing is remembered under `LumiLang:noreset` and cleared when a reset is seen to work. All signal refusals are logged once. During a write the page does not hold the port; `disconnect` then reports "interrupted" (writing) or "unplugged" (before).
 
-## 5. esptool-js 0.6.0 and write plans
+## 5. esptool-js 0.7.0 and write plans
 
-`ESPLoader` over `Transport`, 115200, default stub, `loader.main()`; a stub left running sets `IS_STUB = true` (0.6.0 does not). Flash measured as min(JEDEC id, eFuse code) (C3, S3); PSRAM from the S3 eFuse. `writeFlash` uses flashMode, freq, size `keep`, `compress`, then `hard_reset`. A transport disconnect always runs.
+`ESPLoader` over `Transport`, 115200, default stub, `loader.main()`; a stub left running sets `IS_STUB = true` (the library does not). Flash measured as min(JEDEC id, eFuse code) (C3, S3); PSRAM from the S3 eFuse. `writeFlash` uses flashMode, freq, size `keep`, `compress`, then `hard_reset`. A transport disconnect always runs.
 
 | Plan | Parts | Erase | Settings |
 |---|---|---|---|

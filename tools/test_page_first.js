@@ -14,7 +14,7 @@ const FLASH_ID = {4: 0x1640ef, 8: 0x1740ef, 16: 0x1840ef};
 
 async function flashed(rom, options = {}) {
   const page = await detectPage({probe: {mode: 'boot-report'}, builds: options.builds || BUILDS, rom, missingParts: options.missing,
-                                  env: options.erase ? {debug: true} : {}});
+                                  env: options.erase ? {debug: true} : {}, lang: options.language});
   if (options.erase) page.$('probeErase').checked = true;
   const write = await page.install('probe', {chip: rom.chip});
   return {page, write: write || {addresses: []}, said: page.$('flashSaid').textContent + ' ' + page.$('banner').textContent};
@@ -94,5 +94,13 @@ module.exports = async function firstFlashScenarios({check, scenario}) {
   await scenario('a board that never reaches its ROM loader is told how to get there', async function unreachable() {
     const {page, said} = await flashed({chip: 'ESP32-S3', flashId: FLASH_ID[8], unreachable: true});
     check(/Hold BOOT on the board, tap RESET/.test(said) && page.writes.length === 0 && !page.port.held, said);
+  });
+
+  await scenario('a chip that answers but is not identified gets the cold-download steps, not the generic stop (WEB-39)', async function unidentified() {
+    const {page, said} = await flashed({chip: 'ESP32-P4', flashId: FLASH_ID[8], unidentified: true});
+    check(/could not tell which chip/.test(said) && /Wait Download/.test(said) && /Try again/.test(said) && page.writes.length === 0 && page.$('writeAgain') && !page.port.held, said);
+    check(!/Keep the cable in|Hold BOOT on the board, tap RESET/.test(said), 'neither the keep-the-cable stop nor the BOOT-and-RESET card: ' + said);
+    const german = await flashed({chip: 'ESP32-P4', flashId: FLASH_ID[8], unidentified: true}, {language: 'de-DE'});
+    check(/nicht erkennen/.test(german.said) && /Wait Download/.test(german.said) && /Noch einmal versuchen/.test(german.said), german.said);
   });
 };
