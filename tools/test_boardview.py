@@ -1,0 +1,276 @@
+#!/usr/bin/env python3
+# @req HW-145
+"""Tests for tools/boardview.py on small synthetic board trees, and on the committed sources."""
+import copy
+import hashlib
+import json
+import sys
+import tempfile
+from pathlib import Path
+
+import yaml
+
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+import boardview  # noqa: E402
+
+fails = []
+
+
+def check(ok, what):
+    if not ok:
+        fails.append(what)
+
+
+FILE = """# widget board
+#   [D] example.org/widget, retrieved 2026-10-01
+id: widget-one
+name: Widget One
+vendor: Acme
+aliases: [widget_one_v2, widget_old]
+mcu:
+  chip: ESP32-S3
+  flash_mb: 16        # [D]
+  psram_mb: none
+  unverified: false
+panel:
+  interface: spi
+  controller: ST7789
+  width: 240
+  height: 320
+  pins: {sck: 12, mosi: 11, cs: 10, dc: 9, rst: none, backlight: 8}
+touch:
+  controller: CST816
+  addr: "0x15"
+  bus: i2c
+  pins: {sda: 4, scl: 5, int: 6, rst: none}
+peripherals:
+  - {name: imu, part: QMI8658, bus: touch, addr: "0x6B"}
+revisions:
+  - {id: a, controller: ST7789, reference: widget_one}
+  - {id: b, controller: GC9307, reference: widget_one_v2}
+  - {id: c, controller: GC9A01}
+"""
+
+ROW = """id: widget_one
+vendor: Acme
+mcu: ESP32-S3
+module: {flash_mb: 8}
+panel: {bus: spi, controller: ST7789, width: 240, height: 320}
+pins: {sck: 12, mosi: 11, cs: 10, dc: 9, rst: -1, backlight: 7}
+touch: {bus: i2c, controller: CST816, sda: 4, scl: 5, int: 6, rst: -1, addr: '0x15'}
+provenance:
+  lib:src/widget.h: {mcu: 3, panel.bus: 5, pins.backlight: 12, module.flash_mb: 4}
+  manual: {touch.controller: entry}
+"""
+
+ROW_TWO = """id: widget_one_v2
+vendor: Acme
+mcu: ESP32-S3
+panel: {bus: spi, controller: GC9307, width: 240, height: 320}
+touch: {controller: FT6336, addr: '0x38'}
+"""
+
+ROW_OLD = """id: widget_old
+mcu: ESP32-S3
+"""
+
+ROW_ALONE = """id: gadget_two
+board: Gadget Two
+aliases: [GADGET-TWO, cheap display, shared name]
+mcu: ESP32
+module: {psram: true}
+panel: {bus: rgb, controller: ST7701}
+"""
+
+ROW_SIBLING = """id: gadget_three
+aliases: [shared name]
+mcu: ESP32
+"""
+
+
+def tree(directory, board_files=(FILE,), rows=(ROW, ROW_TWO, ROW_OLD, ROW_ALONE, ROW_SIBLING), harvest=(), documents=None):
+    root = Path(directory)
+    (root / "reference" / "boards").mkdir(parents=True)
+    for text in board_files:
+        (root / f"{yaml.safe_load(text)['id']}.yml").write_text(text)
+    for text in rows:
+        (root / "reference" / "boards" / f"{yaml.safe_load(text)['id']}.yaml").write_text(text)
+    (root / "reference" / "disagreements.json").write_text(json.dumps({"format": "board-disagreements", "v": 1, "disagreements": list(harvest)}))
+    (root / "reference" / "corpus.yaml").write_text("schema: 2\nsources:\n- {key: lib, repository: https://example.org/lib, commit: abc, licence: MIT}\n")
+    if documents:
+        (root / "documents.yaml").write_text(yaml.safe_dump({"boards": documents}))
+    return root
+
+
+def build(**options):
+    with tempfile.TemporaryDirectory() as directory:
+        return boardview.build_bundle(tree(directory, **options))
+
+
+def record(bundle, identifier):
+    return next(each for each in bundle["boards"] if each["id"] == identifier)
+
+
+def check_merge_and_aliases():
+    bundle = build()
+    ids = [each["id"] for each in bundle["boards"]]
+    check(ids == ["gadget_three", "gadget_two", "widget-one"], f"one record per board, the board file's id first: {ids}")
+    one = record(bundle, "widget-one")
+    check(one["aliases"] == ["widget_old", "widget_one", "widget_one_v2"], f"the reference spelling and the file's aliases resolve to the record: {one['aliases']}")
+    check(one["layers"] == {"curated": "boards/widget-one.yml", "reference": ["widget_old", "widget_one", "widget_one_v2"]}, "the record names both layers, and a row only the file's `aliases` links is merged")
+    two = record(bundle, "gadget_two")
+    check(two["aliases"] == ["GADGET-TWO"] and "cheap display" in two["labels"], "an id-shaped name is an alias, a phrase a label")
+    check("shared name" in two["labels"] and "shared name" not in two["aliases"], "a name two boards list resolves to neither")
+    check(boardview.find(bundle, "WIDGET.ONE")["id"] == "widget-one", "a lookup is blind to case and separators")
+    check(not boardview.bundle_problems(bundle), f"a clean tree has no problems: {boardview.bundle_problems(bundle)}")
+
+
+def check_revisions():
+    one = record(build(), "widget-one")
+    check([each["id"] for each in one["revisions"]] == ["a", "b", "c"], "the file's revisions are the record's")
+    linked = one["revisions"][1]
+    check(linked["reference"] == "widget_one_v2" and linked["facts"]["touch_part"]["value"] == "FT6336", "a revision carries what its reference row states differently")
+    check(list(one["revisions"][0]["facts"]) == ["display_controller"], "the default revision adds nothing its row says: those are the record's own")
+    check(one["revisions"][2]["facts"]["display_controller"]["value"] == "GC9A01", "a revision without a row carries its own controller")
+    check(one["facts"]["display_controller"]["value"] == "ST7789", "the record's facts are the default revision's")
+
+
+def check_three_states():
+    bundle = build()
+    one, two = record(bundle, "widget-one"), record(bundle, "gadget_two")
+    check(one["facts"]["psram_mb"]["state"] == "none" and one["facts"]["psram_mb"]["value"] == 0, "`psram_mb: none` is a none, 0")
+    check(one["facts"]["battery"] == boardview.UNKNOWN, "a file that says nothing about a battery is unknown")
+    silent = record(build(board_files=(FILE.replace("  psram_mb: none\n", ""),)), "widget-one")
+    check(silent["facts"]["psram_mb"] == boardview.UNKNOWN and boardview.view(silent)["psram_mb"] is None, "a file with no PSRAM line is unknown, not none")
+    check(two["facts"]["psram_mb"] == boardview.UNKNOWN, "`psram: true` without a size does not become a size or a none")
+    check(two["facts"]["touch_part"]["state"] == "unknown", "a reference entry with no touch is unknown, not none")
+    check(boardview.view(two)["touch_part"] is None and boardview.view(two)["touch_pins"] is None, "the derived view keeps unknown as null")
+    check(boardview.view(one)["psram_mb"] == 0, "the derived view keeps a stated none as 0")
+    check(one["facts"]["display_pins"]["value"]["rst"] == "none", "a pin a source says is not connected is the word none")
+    nothing = build(board_files=(FILE.replace("touch:\n  controller: CST816\n  addr: \"0x15\"\n  bus: i2c\n  pins: {sda: 4, scl: 5, int: 6, rst: none}\n", "touch: none\n"),))
+    parts = [record(nothing, "widget-one")["facts"][name] for name in ("touch_part", "touch_addr", "touch_pins")]
+    check([each["state"] for each in parts] == ["none"] * 3 and [each["value"] for each in parts] == ["none", [], {}], "`touch: none` is none in every touch fact")
+
+
+def check_unknown_never_none():
+    bundle = build()
+    for each in bundle["boards"]:
+        for name, value in boardview.view(each).items():
+            check((value is None) == (each["facts"][name]["state"] == "unknown"), f"{each['id']}.{name}: the view is null exactly while unknown")
+    broken = copy.deepcopy(bundle)
+    unknown = next(fact for fact in record(broken, "gadget_two")["facts"].values() if fact["state"] == "unknown")
+    unknown["value"] = 0
+    check(any("unknown has a value" in problem for problem in boardview.bundle_problems(broken)), "an unknown turned into 0 is refused")
+    stated_none = copy.deepcopy(bundle)
+    record(stated_none, "widget-one")["facts"]["psram_mb"]["value"] = None
+    check(any("none must read" in problem for problem in boardview.bundle_problems(stated_none)), "a none that lost its form is refused")
+    unsourced = copy.deepcopy(bundle)
+    record(unsourced, "widget-one")["facts"]["chip"]["source"] = []
+    check(any("no source" in problem for problem in boardview.bundle_problems(unsourced)), "a value without a source is refused")
+
+
+def check_sources():
+    one = record(build(), "widget-one")
+    check(one["facts"]["flash_mb"]["source"] == ["boards/widget-one.yml:9 [D]"], f"a curated fact cites file and line and the legend tags: {one['facts']['flash_mb']['source']}")
+    check(one["facts"]["flash_mb"]["unverified"] is False and one["facts"]["chip"]["unverified"] is False, "`unverified: false` is carried")
+    check(one["facts"]["touch_part"]["unverified"] is True, "a block that does not say verified is unverified")
+    two = record(build(), "gadget_two")
+    check(two["facts"]["chip"]["layer"] == "reference" and two["facts"]["chip"]["source"] == ["boards/reference/boards/gadget_two.yaml"], "a reference fact with no provenance cites its file")
+    reference = record(build(rows=(ROW,), board_files=(), documents=None), "widget_one")
+    check(reference["facts"]["display_bus"]["source"] == ["lib:src/widget.h:5"] and reference["facts"]["flash_mb"]["source"] == ["lib:src/widget.h:4"], "a reference fact cites its provenance block and line")
+    check(reference["facts"]["touch_part"]["manual"] is True, "a value the reference cites as manual says so")
+
+
+def check_disagreements_and_overrides():
+    one = record(build(), "widget-one")
+    fields = {each["field"]: each for each in one["disagreements"] if "curated" in each}
+    check(set(fields) == {"flash_mb", "display_pins"}, f"a difference between the layers is recorded: {sorted(fields)}")
+    check(fields["flash_mb"]["curated"]["value"] == 16 and fields["flash_mb"]["reference"]["value"] == 8 and fields["flash_mb"]["override"] is None, "both values and sources are kept, with no reason yet")
+    check(one["facts"]["flash_mb"]["value"] == 16, "the curated value stands")
+    check(boardview.summarise(build()["boards"], {})["disagreements_without_override"] >= 1, "an unexplained difference is counted")
+    reasoned = FILE.replace("revisions:", "overrides:\n  - {field: flash_mb, value: 16, reason: the module label reads N16, source: photo}\nrevisions:")
+    explained = record(build(board_files=(reasoned,)), "widget-one")
+    flash = next(each for each in explained["disagreements"] if each["field"] == "flash_mb")
+    check(flash["override"]["reason"] == "the module label reads N16" and explained["facts"]["flash_mb"]["override"]["source"] == "photo", "an override attaches its reason to the difference")
+    check(not boardview.bundle_problems(build(board_files=(reasoned,))), "a complete override is accepted")
+    bare = FILE.replace("revisions:", "overrides:\n  - {field: flash_mb, value: 16, source: photo}\nrevisions:")
+    check(any("lacks reason" in problem for problem in boardview.bundle_problems(build(board_files=(bare,)))), "an override without a reason is refused")
+    stale = FILE.replace("revisions:", "overrides:\n  - {field: flash_mb, value: 32, reason: r, source: s}\nrevisions:")
+    check(any("override of flash_mb" in problem for problem in boardview.bundle_problems(build(board_files=(stale,)))), "an override that no longer matches the record is refused")
+    named = FILE.replace("revisions:", "disagreements:\n  - {field: p5, this: a, other: b, source: label}\nrevisions:")
+    check(any(each.get("other") == "b" and each["layer"] == "curated" for each in record(build(board_files=(named,)), "widget-one")["disagreements"]), "a disagreement a board file records is in the record")
+    harvest = {"board": "widget_one", "field": "touch.controller", "manual": {"value": "X", "source": "entry"}, "harvested": {"value": "Y"}, "first_seen": "2026-10-01"}
+    check(any(each.get("layer") == "reference" for each in record(build(harvest=[harvest]), "widget-one")["disagreements"]), "the reference's own disagreement lands on the board")
+
+
+def check_verified():
+    declared = FILE.replace("name: Widget One", "name: Widget One\nverified: true")
+    problems = boardview.bundle_problems(build(board_files=(declared,)))
+    check(any("declared verified but battery is unknown" in problem for problem in problems), f"a verified board with an unknown scan fact is refused: {problems[:2]}")
+    check(not any("declared verified" in problem for problem in boardview.bundle_problems(build())), "an undeclared board may have unknown facts")
+
+
+def check_regeneration_keeps_hand_values():
+    with tempfile.TemporaryDirectory() as directory:
+        root = tree(directory)
+        before = {path: hashlib.sha256(path.read_bytes()).hexdigest() for path in root.rglob("*") if path.is_file()}
+        first = boardview.bundle_text(boardview.build_bundle(root))
+        second = boardview.bundle_text(boardview.build_bundle(root))
+        check(first == second, "building twice writes the same bytes")
+        check(before == {path: hashlib.sha256(path.read_bytes()).hexdigest() for path in root.rglob("*") if path.is_file()}, "a build never writes its sources")
+        row = root / "reference" / "boards" / "widget_one.yaml"
+        row.write_text(row.read_text().replace("flash_mb: 8", "flash_mb: 4").replace("controller: CST816", "controller: CST999"))
+        again = record(boardview.build_bundle(root), "widget-one")
+        check(again["facts"]["flash_mb"]["value"] == 16 and again["facts"]["touch_part"]["value"] == "CST816", "a changed harvested value never replaces a curated one")
+        check(next(each for each in again["disagreements"] if each["field"] == "flash_mb")["reference"]["value"] == 4, "the new harvested value is recorded beside it")
+
+
+def check_stale_bundle():
+    with tempfile.TemporaryDirectory() as directory:
+        root = tree(directory)
+        bundle = Path(directory) / "board-data.json"
+        check("missing" in (boardview.stale(bundle, root) or ""), "a missing bundle is stale")
+        bundle.write_text(boardview.bundle_text(boardview.build_bundle(root)))
+        check(boardview.stale(bundle, root) is None, "a bundle built from its sources is current")
+        (root / "widget-one.yml").write_text(FILE.replace("flash_mb: 16", "flash_mb: 32"))
+        check("differs" in (boardview.stale(bundle, root) or ""), "a changed board file makes the bundle stale")
+        (root / "widget-one.yml").write_text(FILE)
+        bundle.write_text(bundle.read_text().replace('"Widget One"', '"Widget 1"'))
+        check("differs" in (boardview.stale(bundle, root) or ""), "a hand-edited bundle is stale")
+
+
+def check_documents():
+    link = {"kind": "wiki", "url": "https://example.org/w", "match": "exact"}
+    bundle = build(documents={"widget-one": [link], "widget_one": [link], "ghost": [link]})
+    check(record(bundle, "widget-one")["documents"] == [link], "links listed under two spellings of one board are listed once")
+    check(any("ghost" in problem for problem in boardview.bundle_problems(bundle)), "a document list for no board is refused")
+
+
+def check_committed_sources():
+    bundle = boardview.build_bundle()
+    summary = bundle["summary"]
+    boards = list(boardview.ROOT.glob("boards/*.yml"))
+    check(summary["board_files"] == len(boards) and summary["reference_entries"] == len(list((boardview.ROOT / "boards/reference/boards").glob("*.yaml"))), "every input file is read")
+    spellings = [{boardview.normal(name) for name in [each["id"], *each["aliases"]]} for each in bundle["boards"]]
+    check(sum(len(each) for each in spellings) == len(set().union(*spellings)), "no name resolves to two boards")
+    covered = set().union(*spellings)
+    check(all(boardview.normal(row) in covered for each in bundle["boards"] for row in each["layers"]["reference"]), "every reference entry lands in a record")
+    check(not boardview.bundle_problems(bundle), f"the committed sources build a clean bundle: {boardview.bundle_problems(bundle)[:3]}")
+
+
+def main():
+    for test in (check_merge_and_aliases, check_revisions, check_three_states, check_unknown_never_none, check_sources,
+                 check_disagreements_and_overrides, check_verified, check_regeneration_keeps_hand_values, check_stale_bundle,
+                 check_documents, check_committed_sources):
+        test()
+    if fails:
+        print(f"{len(fails)} problem(s):")
+        for each in fails:
+            print("  -", each)
+        return 1
+    print("boardview ok")
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

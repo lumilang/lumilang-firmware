@@ -10,6 +10,7 @@ candidate does not carry. A backlight read from the slot the other bus uses.
 A candidate whose pins were never filled in.
 """
 import copy
+import json
 import re
 import subprocess
 import sys
@@ -24,6 +25,7 @@ ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT / "tools"))
 sys.path.insert(0, str(ROOT / "tools" / "harvest_boards"))
 import board_documents  # noqa: E402
+import boardview  # noqa: E402
 import boardnvs  # noqa: E402
 import display_facts  # noqa: E402
 
@@ -637,6 +639,43 @@ def check_documents():
         check(board_documents.item_problems("bad", dict(good, **{key: value})), f"documents: a link with {key} {value!r} passes")
 
 
+# @req HW-145
+def check_board_bundle():
+    path = ROOT / "boards" / "board-data.json"
+    if not path.exists():
+        check(False, "bundle: boards/board-data.json is missing - run python3 tools/boardview.py")
+        return
+    bundle = json.loads(path.read_text())
+    for problem in boardview.bundle_problems(bundle):
+        check(False, f"bundle: {problem}")
+    by_id = {each["id"]: each for each in bundle["boards"]}
+    for board in board_file_ids():
+        check(board in by_id, f"bundle: board file {board} has no record")
+    # Unknown stays null in the flat view and a stated none keeps its form, for every record and fact.
+    for each in bundle["boards"]:
+        for name, value in boardview.view(each).items():
+            check((value is None) == (each["facts"][name]["state"] == "unknown"), f"bundle: {each['id']}.{name} turns unknown into a value or a value into null")
+    # One physical board is one record: its reference rows are aliases and its revisions are listed, never separate boards.
+    tab5 = by_id.get("m5stack-tab5", {})
+    check(sorted(tab5.get("aliases", [])) == ["m5stack_tab5", "m5stack_tab5_v2"], "bundle: the Tab5 is not one record with its two reference ids as aliases")
+    check(len(tab5.get("revisions", [])) == 3 and not {"m5stack_tab5", "m5stack_tab5_v2"} & set(by_id), "bundle: the Tab5 does not have 3 revisions in one record")
+    for each in bundle["boards"]:
+        rows = set(each["layers"]["reference"])
+        for revision in each["revisions"]:
+            check(not revision["reference"] or revision["reference"] in rows, f"bundle: {each['id']} revision {revision['id']} links a reference row the record does not merge")
+    # A check that cannot fail proves nothing: break a copy of the bundle three ways.
+    broken = copy.deepcopy(bundle)
+    unknown = next(fact for each in broken["boards"] for fact in each["facts"].values() if fact["state"] == "unknown")
+    unknown["value"] = 0
+    broken["boards"][0]["overrides"] = [{"field": "chip", "value": "x", "source": "s"}]
+    broken["boards"][1]["aliases"] = [*broken["boards"][1]["aliases"], broken["boards"][2]["id"]]
+    check(len(boardview.bundle_problems(broken)) >= 3, "bundle: the checks do not refuse an unknown turned into 0, an override without a reason and a name on two boards")
+
+
+def board_file_ids():
+    return [yaml.safe_load(each.read_text())["id"] for each in sorted((ROOT / "boards").glob("*.yml")) if (yaml.safe_load(each.read_text()) or {}).get("id")]
+
+
 def main():
     # Regenerating must change nothing: a stale header is firmware disagreeing with its board files.
     r = subprocess.run([sys.executable, str(ROOT / "tools" / "boardgen.py"), "--check"],
@@ -646,6 +685,7 @@ def main():
     check_board_buses()
     check_physics()
     check_documents()
+    check_board_bundle()
     if fails:
         print(f"{len(fails)} problem(s):")
         for f in fails:
