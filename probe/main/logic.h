@@ -154,6 +154,7 @@ pl_bl_tier_t pl_backlight_tier(const char *state, int mv, int mv_up);
 /* True for a bus this build can actually initialise and send a pixel on, on
  * this chip. RGB needs the LCD_CAM peripheral, which only the S3 has here. */
 bool pl_bus_drivable(pl_bus_t bus, pl_chip_t chip);
+/* The ranker's `drivable: false` (lumilang-tools rank.js busDrivable) is this function's negation; test_p4 holds the matrix. @req SRV-89 */
 
 /* Why a bus is out of reach, for a refusal that says something true. NULL when
  * the bus is drivable. */

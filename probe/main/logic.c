@@ -299,8 +299,7 @@ bool pl_measured_loaded(const char *state)
 /* @req HW-7 */
 bool pl_bus_drivable(pl_bus_t bus, pl_chip_t chip)
 {
-    /* @req HW-29. Every P4 board on file is MIPI-DSI, which this probe does not drive;
-     * an S3-shaped map tried on a P4 is a guess on the wrong silicon. */
+    /* @req HW-29 @req SRV-89. False on every P4 bus: the ranker offers that board as drivable:false and it is never drawn. */
     if (chip == PL_CHIP_P4) {
         return false;
     }
