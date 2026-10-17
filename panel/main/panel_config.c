@@ -420,7 +420,7 @@ esp_err_t panel_config_load(panel_config_t *out)
         fallback(out);
         return ESP_ERR_INVALID_STATE;
     }
-    if (out->width <= 0 || out->height <= 0 || out->sig[0] < 0) {
+    if (!panel_config_describes_panel(out)) {
         ESP_LOGW(TAG, "stored configuration does not describe a panel "
                       "(%dx%d, first signal %d)",
                  out->width, out->height, out->sig[0]);

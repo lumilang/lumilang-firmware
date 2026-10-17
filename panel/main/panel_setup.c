@@ -689,11 +689,11 @@ static bool config_refused(const panel_config_t *c, int nsig)
              "configuration is named by its board file; start the line setup id=<board>.\"}");
         return true;
     }
-    if (c->width <= 0 || c->height <= 0 || (nsig >= 0 && nsig < need_sig) || (c->sig[0] < 0 && !dsi)) {
+    if (!panel_config_describes_panel(c) || (nsig >= 0 && nsig < need_sig)) {
         emit("{\"t\":\"setup\",\"stored\":false,\"err\":\"does not describe a "
              "panel\",\"w\":%d,\"h\":%d,\"sig0\":%d,\"nsig\":%d,\"need\":%d,\"note\":\"the "
              "next boot would refuse it for the fallback. Give w and h above 0 and sig= with "
-             "at least need pins, the first wired.\"}",
+             "at least need pins, the first wired unless the bus is dsi.\"}",
              c->width, c->height, c->sig[0], nsig, need_sig);
         return true;
     }
