@@ -229,6 +229,12 @@ static void report(void)
     ok(power_report_publish(&report, fake_publish) && !strcmp(last_leaf, "power") && last_qos == 1 && last_retain, "up/power is retained QoS 1");
     ok(!strcmp(last_payload, "{\"v\":1,\"mode\":\"deep\",\"interval_s\":900,\"seq\":42,\"wake\":\"timer\",\"cfg_rev\":7,\"rev_seen\":12,"
                              "\"t_ms\":{\"wifi\":1100,\"broker\":600,\"render\":3500,\"total\":6100}}"), "the report has no battery before one is sampled");
+    report.document_hash = 0xcbf29ce484222325ULL;
+    report.state_hash = 0xaf63dc4c8601ec8cULL;
+    power_report_publish(&report, fake_publish);
+    ok(!!strstr(last_payload, "\"rev_seen\":12,\"seen\":{\"doc\":\"cbf29ce484222325\",\"state\":\"af63dc4c8601ec8c\"},\"t_ms\""),
+       "the hashes the glass was built from ride in the report as 16 hex digits");
+    report.document_hash = 0;
     report.has_battery = true;
     report.battery_millivolts = 3987;
     report.battery_percent = 71;

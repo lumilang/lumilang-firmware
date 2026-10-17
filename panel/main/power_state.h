@@ -31,7 +31,7 @@ enum {
 #define POWER_HOLD_MAX_SECONDS 1800
 #define POWER_UPDATE_CHECK_DEFAULT_SECONDS 3600
 #define POWER_UPDATE_CHECK_MIN_SECONDS 300
-#define POWER_RECORD_VERSION 1
+#define POWER_RECORD_VERSION 2
 #define POWER_INTERVAL_DEEP_MIN_SECONDS 60
 #define POWER_INTERVAL_LIGHT_MIN_SECONDS 10
 #define POWER_INTERVAL_MAX_SECONDS 86400
@@ -82,6 +82,8 @@ uint32_t power_wake_keys(power_chip_t chip, const int keys[POWER_KEY_SLOTS]);
 typedef struct {
     uint32_t magic;
     uint32_t glass_hash;
+    uint64_t document_hash;   /* FNV-1a 64 of the retained document and state the glass was built from; 0: not known */
+    uint64_t state_hash;
     uint32_t revision;
     uint32_t config_revision;
     uint32_t sequence;

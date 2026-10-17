@@ -159,9 +159,33 @@ static plug_doc_t *box_swap(plug_doc_t **slot, plug_doc_t *v, bool *flag, bool s
     return old;
 }
 
-/* FNV-1a over the pieces of the document being read, and of the last one
- * seen: no text is held, only this. MQTT task. */
-static uint32_t s_hash_run, s_hash_seen;
+/* FNV-1a 64 over the pieces of the document and of the state being read, and of the last of each seen: no text is
+ * held, only this. It is the hash Home Assistant puts in `dn/lumilang/rev`. MQTT task. @req PWR-2 */
+#define FNV64_BASIS 14695981039346656037ULL
+static uint64_t s_hash_run, s_hash_seen, s_state_run, s_state_seen;
+
+static uint64_t fnv64(uint64_t hash, const char *piece, size_t length)
+{
+    for (size_t index = 0; piece && index < length; index++) hash = (hash ^ (uint8_t) piece[index]) * 1099511628211ULL;
+    return hash;
+}
+
+/* The retained `dn/lumilang/rev`: its counter, and whether a sleeper's record already holds its hashes. MQTT task. */
+static uint32_t s_rev_counter;
+static uint64_t s_known_document, s_known_state;
+typedef enum { REV_WAITING, REV_SAME, REV_DIFFERENT } rev_verdict_t;
+static volatile rev_verdict_t s_rev_verdict;
+static bool s_deferred;           /* UI task: the document and state are not subscribed yet; a woken sleeper asks `rev` first */
+static int64_t s_deferred_since_us;
+#define REV_WAIT_US 3000000       /* no `rev` this long after the link is up (an older server): fetch anyway */
+
+static void follow_revision(void);
+
+/* What this wake took, for the core to keep: both hashes and the counter. */
+static void note_revision(void)
+{
+    if (s_hash_seen && s_state_seen) cap_control_rev_note(s_rev_counter, s_hash_seen, s_state_seen);
+}
 
 /* A document, or NULL for a cleared retain: the placeholder. A live one that
  * differs from the last seen may ask for the front; a retained replay or the
@@ -173,6 +197,7 @@ static void took_doc(plug_doc_t *doc, size_t total)
     char name[sizeof s_box_name] = "";
     if (fresh) plug_doc_name(doc, name, sizeof name);
     s_hash_seen = doc ? s_hash_run : 0;
+    if (doc) note_revision();
     cap_control_critical_enter();
     plug_doc_t *old = s_box_doc;
     s_box_doc = doc;
@@ -223,7 +248,14 @@ static void took_theme(plug_doc_t *doc, size_t total)
     plug_doc_free(box_swap(&s_box_theme, doc, &s_box_theme_set, true));
 }
 
-static void took_state(plug_doc_t *doc, size_t total) { took_state_or_patch(doc, false, total); }
+static void took_state(plug_doc_t *doc, size_t total)
+{
+    if (doc) {
+        s_state_seen = s_state_run;
+        note_revision();
+    }
+    took_state_or_patch(doc, false, total);
+}
 static void took_patch(plug_doc_t *doc, size_t total) { took_state_or_patch(doc, true, total); }
 
 /* A message read from its pieces into `*r`, handed to `took` whole (NULL:
@@ -262,8 +294,7 @@ static void on_pieces(plug_doc_reader_t **r, const char *what, void (*took)(plug
 static void on_doc(const char *leaf, const char *piece, size_t n, size_t off, size_t total)
 {
     (void) leaf;
-    if (off == 0) s_hash_run = 2166136261u;
-    for (size_t i = 0; piece && i < n; i++) s_hash_run = (s_hash_run ^ (uint8_t) piece[i]) * 16777619u;
+    s_hash_run = fnv64(off == 0 ? FNV64_BASIS : s_hash_run, piece, n);
     on_pieces(&s_reader, "doc", took_doc, piece, n, off, total);
 }
 
@@ -271,6 +302,7 @@ static void on_doc(const char *leaf, const char *piece, size_t n, size_t off, si
 static void on_state(const char *leaf, const char *piece, size_t n, size_t off, size_t total)
 {
     bool patch = !strcmp(leaf, "lumilang/patch");
+    if (!patch) s_state_run = fnv64(off == 0 ? FNV64_BASIS : s_state_run, piece, n);
     on_pieces(patch ? &s_patch_reader : &s_state_reader, patch ? "patch" : "state",
               patch ? took_patch : took_state, piece, n, off, total);
 }
@@ -774,6 +806,7 @@ static void cam_tick(void)
  * The doc stays in the box until this app is opened. @req PLG-94 */
 static void watch(void)
 {
+    follow_revision();   /* a sleeper's wake runs with this app out of the front */
     if (!s_box_front) return;
     char name[sizeof s_box_name], json[160];
     cap_control_critical_enter();
@@ -810,6 +843,7 @@ static void tick(void)
     if (s_unreported) {
         report();
     }
+    follow_revision();
     cam_tick();
 }
 
@@ -893,15 +927,77 @@ static void on_time(const char *leaf, char *msg, size_t n)
     free(msg);
 }
 
-static esp_err_t init(void)
+/* 16 lowercase hex digits, as Home Assistant writes a hash. */
+static bool hex64(const cJSON *item, uint64_t *out)
+{
+    if (!cJSON_IsString(item) || strlen(item->valuestring) != 16) return false;
+    uint64_t value = 0;
+    for (const char *character = item->valuestring; *character; character++) {
+        int digit = *character >= '0' && *character <= '9' ? *character - '0' : *character >= 'a' && *character <= 'f' ? *character - 'a' + 10 : -1;
+        if (digit < 0) return false;
+        value = value << 4 | (uint64_t) digit;
+    }
+    *out = value;
+    return true;
+}
+
+/* `{"r","doc","state"}`, retained. A sleeper that finds its record's two hashes has nothing to fetch. MQTT task. */
+static void on_rev(const char *leaf, char *message, size_t bytes)
+{
+    (void) leaf; (void) bytes;
+    s_heard = true;
+    cJSON *json = message ? cJSON_Parse(message) : NULL;
+    const cJSON *counter = cJSON_GetObjectItem(json, "r");
+    uint64_t document = 0, state = 0;
+    bool same = hex64(cJSON_GetObjectItem(json, "doc"), &document) && hex64(cJSON_GetObjectItem(json, "state"), &state) &&
+                document == s_known_document && state == s_known_state;
+    if (cJSON_IsNumber(counter) && counter->valuedouble >= 0 && counter->valuedouble < 4294967295.0) s_rev_counter = (uint32_t) counter->valuedouble;
+    cJSON_Delete(json);
+    free(message);
+    note_revision();
+    s_rev_verdict = same ? REV_SAME : REV_DIFFERENT;
+}
+
+static bool subscribe_screen(void)
 {
     bool ok = cap_mqtt_subscribe_pieces("lumilang/doc", SIZE_MAX, on_doc) &&
               cap_mqtt_subscribe_pieces("lumilang/state", SIZE_MAX, on_state) &&
               cap_mqtt_subscribe_pieces("lumilang/patch", SIZE_MAX, on_state) &&
-              cap_mqtt_subscribe_pieces("lumilang/theme", SIZE_MAX, on_theme) &&
-              cap_mqtt_subscribe("config/time", 256, on_time);
+              cap_mqtt_subscribe_pieces("lumilang/theme", SIZE_MAX, on_theme);
+    if (!ok) {
+        cap_mqtt_unsubscribe_pieces(on_doc);
+        cap_mqtt_unsubscribe_pieces(on_state);
+        cap_mqtt_unsubscribe_pieces(on_theme);
+    }
+    return ok;
+}
+
+/* UI task: the verdict of `rev`, or the wait for it running out, decides whether the screen is fetched. */
+static void follow_revision(void)
+{
+    if (!s_deferred) return;
+    if (!s_deferred_since_us && cap_mqtt_connected()) s_deferred_since_us = esp_timer_get_time();
+    rev_verdict_t verdict = s_rev_verdict;
+    bool late = s_deferred_since_us && esp_timer_get_time() - s_deferred_since_us > REV_WAIT_US;
+    if (verdict == REV_SAME) {
+        s_deferred = false;
+        cap_control_rev_skip();
+    } else if (verdict == REV_DIFFERENT || late) {
+        s_deferred = false;
+        if (!subscribe_screen()) refuse("doc", "subscribe", 0);
+    }
+}
+
+static esp_err_t init(void)
+{
+    bool sleeper = cap_control_sleep_kind() != CAP_CONTROL_SLEEP_NONE;
+    s_deferred = sleeper && cap_control_rev_known(&s_known_document, &s_known_state);
+    bool ok = cap_mqtt_subscribe("config/time", 256, on_time) &&
+              (!sleeper || cap_mqtt_subscribe("lumilang/rev", 256, on_rev)) &&
+              (s_deferred || subscribe_screen());
     plug_watch(watch);
     if (!ok) {
+        cap_mqtt_unsubscribe(on_rev);
         cap_mqtt_unsubscribe(on_time);
         cap_mqtt_unsubscribe_pieces(on_doc);
         cap_mqtt_unsubscribe_pieces(on_state);

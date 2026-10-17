@@ -52,6 +52,10 @@ static bool s_drawn;                      /* a frame went out this wake: the nex
 static power_link_t s_link;               /* written by the transport's task, read by the LVGL task: one word at a time */
 static power_config_t s_staged;
 static volatile bool s_staged_pending;    /* the transport's task stages a retained config, the LVGL task adopts it */
+static bool s_noted;                      /* a plugin told what the glass is built from this wake */
+static uint32_t s_noted_revision;
+static uint64_t s_noted_document, s_noted_state;
+static bool s_glass_kept;                 /* the retained revision equals the record's: the glass is current, nothing is drawn */
 static bool s_has_battery;                /* the cell was read at rest this boot */
 static uint16_t s_millivolts;
 static uint8_t s_percent;
@@ -187,7 +191,7 @@ bool power_frame_wanted(const uint8_t *frame, size_t bytes, uint32_t *hash, bool
     }
     if (!s_active) return true;
     *gathering = s_gathering;
-    if (s_gathering) return false;
+    if (s_gathering || s_glass_kept) return false;
     *hash = power_frame_hash(frame, bytes);
     return power_refresh_choose(&s_record, *hash, false) != POWER_REFRESH_NONE;
 }
@@ -208,6 +212,27 @@ int core_sleep_kind(void)
 void core_link_event(int event)   /* UP, SUBSCRIBED, MESSAGE: power_link_event_t's order, cap_control_link_event_t's too */
 {
     power_link_note(&s_link, (power_link_event_t) event, now_ms());
+}
+
+bool core_rev_known(uint64_t *document, uint64_t *state)   /* only a timer wake may skip: a key wake wants the screen */
+{
+    if (!s_active || !s_resumed || s_wake != POWER_WAKE_TIMER || !s_record.document_hash || !s_record.state_hash) return false;
+    *document = s_record.document_hash;
+    *state = s_record.state_hash;
+    return true;
+}
+
+void core_rev_note(uint32_t revision, uint64_t document, uint64_t state)
+{
+    s_noted_revision = revision;
+    s_noted_document = document;
+    s_noted_state = state;
+    s_noted = true;
+}
+
+void core_rev_skip(void)
+{
+    s_glass_kept = true;
 }
 
 bool core_power_config(const char *json, size_t length)
@@ -263,7 +288,7 @@ static void say_goodbye(uint32_t seconds)
 {
     power_report_t report = {
         .mode = s_config.mode, .wake = s_wake, .interval_seconds = seconds, .sequence = s_record.sequence,
-        .config_revision = s_config.revision, .revision_seen = s_record.revision, .failures = s_record.failures,
+        .config_revision = s_config.revision, .revision_seen = s_record.revision, .document_hash = s_record.document_hash, .state_hash = s_record.state_hash, .failures = s_record.failures,
         .timings = { s_wifi_ms, s_broker_ms, s_render_ms, now_ms() - s_state.awake_since_ms }, .charging = -1,
         .has_battery = s_has_battery && s_battery_due, .battery_millivolts = s_millivolts, .battery_percent = s_percent,
     };
@@ -277,6 +302,11 @@ static void enter_sleep(bool work_unfinished)
     seconds = power_backoff_seconds(seconds, s_record.failures);
     seconds = power_clamp_interval(POWER_MODE_DEEP, power_spread_seconds(seconds, esp_random() % 1001));
     if (s_below_floor) seconds = POWER_BATTERY_FLOOR_SLEEP_SECONDS;
+    if (s_noted && !s_below_floor && !work_unfinished) {   /* only a wake that drew what it was told can vouch for the glass */
+        s_record.revision = s_noted_revision;
+        s_record.document_hash = s_noted_document;
+        s_record.state_hash = s_noted_state;
+    }
     power_record_wake_end(&s_record, seconds, work_unfinished);
     ESP_LOGI(TAG, "deep sleep for %u s%s, wake keys 0x%x", (unsigned) seconds, work_unfinished ? " (the wake did not finish)" : "",
              (unsigned) s_wake_keys);

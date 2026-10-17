@@ -16,6 +16,7 @@
  */
 /* @req PLG-13 */
 #include <stdbool.h>
+#include <stdint.h>
 #include <stddef.h>
 #include <stdio.h>
 
@@ -240,3 +241,12 @@ bool cap_control_power_config(const char *json, size_t length);
 typedef void (*cap_control_goodbye_function)(const char *power_json, size_t length);
 void cap_control_goodbye_set(cap_control_goodbye_function function);
 bool cap_control_goodbye(const char *power_json, size_t length);
+
+/* What the glass is built from, as FNV-1a 64 of the retained `dn/lumilang/doc` and `dn/lumilang/state` bytes (1.14). A timer
+ * wake that finds the same two in the retained `dn/lumilang/rev` has nothing to fetch: the plugin that reads them says so
+ * and the core draws nothing this wake. Answers false (no hashes, or any other wake) where the plugin must fetch. */
+bool cap_control_rev_known(uint64_t *document, uint64_t *state);
+/* The revision `r` and the hashes of the document and state this wake took; kept when the wake ends well. */
+void cap_control_rev_note(uint32_t revision, uint64_t document, uint64_t state);
+/* The hashes matched: the glass is current. */
+void cap_control_rev_skip(void);

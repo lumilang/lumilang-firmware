@@ -272,6 +272,37 @@ bool cap_control_power_config(const char *json, size_t length)
     return json && core_power_config(json, length);
 }
 
+__attribute__((weak)) bool core_rev_known(uint64_t *document, uint64_t *state)
+{
+    (void) document;
+    (void) state;
+    return false;
+}
+
+__attribute__((weak)) void core_rev_note(uint32_t revision, uint64_t document, uint64_t state)
+{
+    (void) revision;
+    (void) document;
+    (void) state;
+}
+
+__attribute__((weak)) void core_rev_skip(void) {}
+
+bool cap_control_rev_known(uint64_t *document, uint64_t *state)
+{
+    return document && state && core_rev_known(document, state);
+}
+
+void cap_control_rev_note(uint32_t revision, uint64_t document, uint64_t state)
+{
+    core_rev_note(revision, document, state);
+}
+
+void cap_control_rev_skip(void)
+{
+    core_rev_skip();
+}
+
 static cap_control_goodbye_function s_goodbye;
 
 void cap_control_goodbye_set(cap_control_goodbye_function function)

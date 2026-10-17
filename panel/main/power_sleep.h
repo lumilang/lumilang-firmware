@@ -38,6 +38,9 @@ bool power_flash_blocked(void);
 int core_sleep_kind(void);
 void core_link_event(int event);
 bool core_power_config(const char *json, size_t length);
+bool core_rev_known(uint64_t *document, uint64_t *state);
+void core_rev_note(uint32_t revision, uint64_t document, uint64_t state);
+void core_rev_skip(void);
 #else
 static inline void power_boot(const panel_config_t *config) { (void) config; }
 static inline void power_service(bool network_ready) { (void) network_ready; }

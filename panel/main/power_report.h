@@ -10,7 +10,7 @@
 
 #include "power_state.h"
 
-#define POWER_REPORT_JSON_MAX 320
+#define POWER_REPORT_JSON_MAX 384
 #define POWER_BATTERY_HYSTERESIS 3
 
 typedef bool (*power_publish_function)(const char *leaf, const char *bytes, size_t length, int qos, bool retain);
@@ -29,6 +29,7 @@ typedef struct {
     uint32_t sequence;
     uint32_t config_revision;
     uint32_t revision_seen;
+    uint64_t document_hash, state_hash;   /* what the glass was built from; 0 until one is known */
     uint8_t failures;
     power_timings_t timings;
     bool has_battery;
