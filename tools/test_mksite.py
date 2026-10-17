@@ -695,6 +695,16 @@ def test_an_epaper_line_carries_busy():
     check("an SPI LCD's line keeps seven pins", "sig=1,2,-1,3,4,5,-1 " in mksite.board_setup(lcd))
 
 
+def test_the_tab5_line_is_the_one_the_cut_short_test_uses():
+    """HW-147: the longest line on file, as panel/test/test_setup_door.c cuts it."""
+    board = mksite.read_board(ROOT / "boards" / "m5stack-tab5.yml")
+    door = (ROOT / "panel" / "test" / "test_setup_door.c").read_text()
+    at = door.index('LINE[] = "setup id=m5stack-tab5')
+    want = "".join(re.findall(r'"([^"]*)"', door[at:door.index(";", at)]))
+    check("the Tab5's line is the one the door's test cuts",
+          "setup " + (mksite.board_setup(board, unverified_ok=True) or "") == want, want)
+
+
 def test_the_picker_preselects_what_the_firmware_parses():
     """WEB-24/HW-31: the 4848S040's line is the one panel/test/test_setup_door.c
     feeds the door, and its pick manifest names only its chip's build."""
@@ -1085,6 +1095,7 @@ def test_a_marketed_size_changes_no_setup_line():
 
 def main():
     for fn in (test_the_picker_preselects_what_the_firmware_parses,
+               test_the_tab5_line_is_the_one_the_cut_short_test_uses,
                test_the_first_flash_follows_the_flash_size, test_the_classic_esp32_4mb_class_has_a_first_flash,
                test_a_patched_header_keeps_its_digest,
                test_a_class_gets_its_own_image,

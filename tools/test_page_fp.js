@@ -111,11 +111,13 @@ scenario('picture right, touch wrong turns the test into the digits; nothing usa
   page.sim.say({t: 'confirm', state: 'asking', input: 'touch', seconds: 30, target_px: 74, target: 'top-left'});
   await page.clock.advance(50);
   page.click('fpTouchWrong');
+  await page.clock.advance(1);   // a line is written a turn after the click
   check(page.sim.sent.includes('screen digits'), 'the panel is told to ask for the digits');
   page.sim.say({t: 'confirm', state: 'asking', input: 'digits', seconds: 22});
   await page.clock.advance(50);
   check(page.$('fpConfirm').innerHTML.includes('id="fpConfirmDigits"'), 'and the page asks for them');
   page.click('fpNothing');
+  await page.clock.advance(1);
   check(page.sim.sent.includes('setup restore'), 'nothing usable: setup restore, now');
 });
 
@@ -146,6 +148,7 @@ scenario('the code field keeps what is typed and its focus while the countdown t
   page.type('7'); await page.clock.advance(3000);
   check(page.$('fpConfirmDigits') === field && page.$('fpConfirmHead').textContent.includes(' s left'), 'the same field, and the countdown still runs: ' + page.$('fpConfirmHead').textContent);
   page.click('fpConfirmGo');
+  await page.clock.advance(1);
   check(page.sim.sent.includes('screen confirm 42'), 'and Check sends the two digits: ' + page.sim.sent.slice(-1));
   const mutant = await typeCodeSlowly(await pickedAndStored({mutate: [['if (box.dataset.shape !== shape) {', 'if (true) {']]}));
   check(mutant.value !== '42', 'mutation: a card redrawn on every tick is caught');

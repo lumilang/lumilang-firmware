@@ -35,6 +35,7 @@ const fs = require('fs');
 const os = require('os');
 const path = require('path');
 const {execFileSync} = require('child_process');
+const {unsealSetup} = require('./panelsim');
 
 const ROOT = path.resolve(__dirname, '..');
 // As RegExp objects, not literals: lizard (tools/complexcheck.py) reads a regex literal as division and misparses.
@@ -261,9 +262,12 @@ class FakePort {
       cancel: () => { this.sim.detach(); },
     });
     let buf = '';
+    const decoder = new TextDecoder();
     this.writable = new WritableStream({
       write: chunk => {
-        buf += new TextDecoder().decode(chunk);
+        if (this.sim.chunks) this.sim.chunks.push(chunk.length);
+        if (this.sim.lose && --this.sim.lose === 0) return;   // the nth piece from `lose` set is dropped, as a full ring drops it
+        buf += decoder.decode(chunk, {stream: true});
         let i;
         while ((i = buf.indexOf('\n')) >= 0) {
           this.sim.line(buf.slice(0, i).replace(RE.cr, ''));
@@ -429,6 +433,9 @@ class ProbeSim {
     this.asked = 0;                                 // the `seq` of the last question, as the probe numbers them
     this.sink = null;
     this.sent = [];        // every line the page wrote
+    this.written = [];       // every line as the page wrote it, len= and all
+    this.chunks = [];        // the size of every piece the page wrote
+    this.lose = 0;           // set to n: the nth piece written from now never arrives
     this.emitted = [];     // every line the probe wrote
     this.pending = null;
     this.phase = this.runsAtBoot ? 'running' : 'idle';
@@ -502,7 +509,14 @@ class ProbeSim {
     if (this.sink) this.sink(this.pending.line);
   }
 
-  line(text) {
+  line(written) {
+    this.written.push(written);
+    const unsealed = unsealSetup(written);
+    if (unsealed.lost) { this.say(Object.assign({t: 'setup', stored: false, err: 'the line arrived cut short'}, unsealed.lost)); return; }
+    this.heard(unsealed.line);
+  }
+
+  heard(text) {
     this.sent.push(text);
     if (this.mode === 'silent') return;      /* nothing is listening */
     // The panel's door after a flash: HW-39's proof line is acknowledged, anything else it does not know is

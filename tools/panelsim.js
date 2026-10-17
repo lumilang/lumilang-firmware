@@ -20,6 +20,14 @@
 
 'use strict';
 
+// The panel's `len=` check (HW-147): a counted setup line is the line it counts, or a loss the panel names.
+function unsealSetup(text) {
+  const counted = /^setup len=(\d+) ([^]*)$/.exec(text);
+  if (!counted) return {line: text};
+  const got = Buffer.byteLength(counted[2]), sent = Number(counted[1]);
+  return got === sent ? {line: 'setup ' + counted[2]} : {lost: {got, sent}};
+}
+
 class PanelSim {
   constructor(clock, opts = {}) {
     this.clock = clock;
@@ -114,7 +122,10 @@ class PanelSim {
     }
     this.say(said);
   }
-  line(text) {
+  line(written) {
+    const unsealed = unsealSetup(written);
+    if (unsealed.lost) { this.say(Object.assign({t: 'setup', stored: false, err: 'the line arrived cut short'}, unsealed.lost)); return; }
+    const text = unsealed.line;
     this.sent.push(text);
     const words = text.split(' ');
     const handler = {
@@ -149,4 +160,4 @@ class PanelSim {
   }
 }
 
-module.exports = {PanelSim};
+module.exports = {PanelSim, unsealSetup};

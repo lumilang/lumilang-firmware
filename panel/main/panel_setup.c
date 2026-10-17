@@ -954,8 +954,27 @@ static bool addressed_here(const char *args)
     return true;
 }
 
+/* @req HW-147. `setup len=N rest`: N counts rest; a line with a hole in it is refused, not stored short. */
+static bool length_kept(char **args)
+{
+    if (strncmp(*args, "len=", 4)) {
+        return true;
+    }
+    char *end;
+    long sent = strtol(*args + 4, &end, 10);
+    char *rest = *end == ' ' ? end + 1 : end;
+    long got = (long) strlen(rest);
+    if (got != sent) {
+        emit("{\"t\":\"setup\",\"stored\":false,\"err\":\"the line arrived cut short\",\"got\":%ld,"
+             "\"sent\":%ld,\"note\":\"bytes were lost on the way; nothing was stored. Send it again.\"}", got, sent);
+        return false;
+    }
+    *args = rest;
+    return true;
+}
+
 /* `setup` at any time: id= replaces the configuration, a line without it changes the fields it names. */
-static void cmd_setup(char *args)
+static void setup_line(char *args)
 {
     if (!strcmp(args, "restore")) {
         setup_restore();
@@ -1005,6 +1024,13 @@ static void cmd_setup(char *args)
         xSemaphoreGive(s_arrived);
     }
     restart_confirmed();
+}
+
+static void cmd_setup(char *args)
+{
+    if (length_kept(&args)) {
+        setup_line(args);
+    }
 }
 
 /* `setup restore`: the configuration the last setup line replaced, back, and restart into it. @req DEV-29 */
@@ -1328,6 +1354,8 @@ static void cmd_help(char *args)
          "madctl=-1..255  the rotation shown and mounted, who turns it, a raw MADCTL at boot\"}");   /* @req HW-70 */
     emit("{\"t\":\"help\",\"cmd\":\"setup pxa=750..1333 pxby=auto|off|stretch|ppa  the pixel's width over its height "
          "times 1000, and who corrects a tall pixel (ppa: a P4 only)\"}");   /* @req HW-95 */
+    emit("{\"t\":\"help\",\"cmd\":\"setup len=N <fields>  N counts the bytes after it; a line that came "
+         "short is refused, not stored\"}");   /* @req HW-147 */
     emit("{\"t\":\"help\",\"cmd\":\"setup restore      the configuration the last setup "
          "replaced, back; again undoes it\"}");
     emit("{\"t\":\"help\",\"cmd\":\"forget             erase the stored "
@@ -1464,7 +1492,8 @@ void panel_setup_start(bool have_config)
         ESP_LOGW(TAG, "console uart install failed");
     }
 #ifdef SETUP_NATIVE_USB
-    usb_serial_jtag_driver_config_t usb = USB_SERIAL_JTAG_DRIVER_CONFIG_DEFAULT();
+    /* The default 256-byte ring drops the middle of a burst without a sound. @req HW-147 */
+    usb_serial_jtag_driver_config_t usb = {.tx_buffer_size = 256, .rx_buffer_size = 2 * SETUP_LINE_MAX};
     if (usb_serial_jtag_is_driver_installed() || usb_serial_jtag_driver_install(&usb) == ESP_OK) {
         xTaskCreate(setup_task, "panel_setup_usb", 6144, (void *) read_usb, 4, NULL);
     } else {
