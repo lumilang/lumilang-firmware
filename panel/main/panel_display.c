@@ -20,6 +20,7 @@
 #include "esp_lcd_touch_stmpe610.h"
 #endif
 #include "epd_panel.h"
+#include "power_sleep.h"
 #include "board_hold.h"
 #include "board_io_power.h"
 #include "board_io_display.h"
@@ -569,6 +570,9 @@ static void dsi_copied(void *display)
 #if PANEL_EPD_COLOUR
 static bool s_variant_chosen;   /* the tri-colour driver runs because EPDVARIANT chose it */
 #endif
+/* Written by the LVGL task as a frame goes out and by the esp_timer task as it settles; one flag, no ordering needed. */
+static volatile bool s_epd_out;
+static volatile int64_t s_epd_done_ms;
 /* @req HW-23. The e-paper's completion: draw_bitmap() returns once the frame is sent, seconds before BUSY
  * says the refresh settled (epd_panel.c). esp_timer task context. */
 static void epd_refresh_done(void *user_data)
@@ -580,6 +584,8 @@ static void epd_refresh_done(void *user_data)
     }
 #endif
     s_flushes++;
+    s_epd_done_ms = esp_timer_get_time() / 1000;
+    s_epd_out = false;
     flush_back((lv_display_t *) user_data);
 }
 
@@ -647,6 +653,24 @@ void panel_display_full_next(void)
 {
     if (s_is_epd && s_panel) {
         epd_panel_full_next(s_panel);
+    }
+}
+
+/* @req PWR-2 */
+uint32_t panel_display_quiet_ms(void)
+{
+    if (s_epd_out || !s_flushes) {   /* a frame is out, or none was ever drawn */
+        return 0;
+    }
+    int64_t since = esp_timer_get_time() / 1000 - s_epd_done_ms;
+    return since > UINT32_MAX ? UINT32_MAX : (uint32_t) since;
+}
+
+/* @req PWR-2. The controller's own sleep; the rail stays as the board file's `hold:` left it. */
+void panel_display_power_down(void)
+{
+    if (s_is_epd && s_panel) {
+        esp_lcd_panel_disp_on_off(s_panel, false);
     }
 }
 
@@ -793,6 +817,7 @@ static uint8_t *s_epd_packed;   /* the 1 bpp frame epd_frame_pack() fills, in PS
 static void flush_epd(lv_display_t *d, const lv_area_t *a, uint8_t *px)
 {
     lat_flush_begin(d);   /* @req UI-90 */
+    s_epd_out = true;
     int w = lv_area_get_width(a), h = lv_area_get_height(a);
     if (s_ink != EPD_INK_BW) {   /* @req UI-102 */
         uint32_t other = epd_frame_pack_colour(px, w, h, s_ink, s_epd_packed, s_epd_packed + epd_frame_packed_bytes(w, h));
@@ -1800,6 +1825,7 @@ static void open_touch(const panel_config_t *c)
 /* Level set before the pin turns output, so it never glitches. */
 static void hold_pin(int gpio, int level, const char *why)
 {
+    power_hold_note(gpio);   /* @req PWR-2: the last deep sleep's latch off first, this one's on at the next */
     gpio_set_level(gpio, level);
     gpio_config_t output = {.pin_bit_mask = 1ULL << gpio, .mode = GPIO_MODE_OUTPUT};
     gpio_config(&output);

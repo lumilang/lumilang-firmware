@@ -54,6 +54,7 @@
 #include "doc_guard.h"
 #include "panel_wdog.h"
 #include "ctrl_channel.h"
+#include "power_sleep.h"
 
 #include "app.h"
 #include "pluginfs_esp_selftest.h"
@@ -616,6 +617,7 @@ static void lvgl_task(void *arg)
         ctrl_service();
         panel_globals_service();
         ota_screen_service();
+        power_service(s_net_up || !panel_wifi_have_creds());   /* @req PWR-1: does not return when it sleeps */
 #if PANEL_SIM
         /* 10 ms: a synthesised 120 ms tap must outlive two LVGL input reads; touch boards are already <=10 (UI-3). */
         if (wait > 10) {
@@ -750,11 +752,7 @@ void app_main(void)
      * holding one: the machine's panel is a fixed virtual framebuffer, so the
      * whole configuration handshake below is not merely skipped but absent -
      * there is no hardware here it could be describing. */
-    /* NVS, which on hardware is brought up as a side effect of reading the
-     * board configuration - a path the bench does not take, because there is
-     * no probe and nothing to read. The store writes the channel it follows
-     * into NVS, so without this the first tap on a set is refused with
-     * ESP_ERR_NVS_NOT_INITIALIZED and the loop stops one step from the end. */
+    /* The store writes its channel into NVS: without this the first tap is refused with ESP_ERR_NVS_NOT_INITIALIZED. */
     bench_nvs_up();
     screen_confirm_boot();   /* @req HW-73: a configuration on trial counts this boot, or is reverted */
 
@@ -770,6 +768,7 @@ void app_main(void)
     esp_err_t got = panel_config_load(&cfg);
     screen_confirm_boot();   /* @req HW-73: a configuration on trial counts this boot, or is reverted */
     panel_config_report(&cfg);
+    power_boot(&cfg);   /* @req PWR-1: why the panel woke, before anything is driven */
 
     /* The console comes up before the panel does, and says who this board is
      * before anything is driven: a page holding a configuration has to know

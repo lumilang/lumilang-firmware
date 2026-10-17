@@ -67,5 +67,11 @@ void power_config_defaults(power_config_t *config);
 power_config_result_t power_config_parse(power_config_t *config, const char *json, size_t length);
 /* A change made at the panel: stamped `p` with the next counter. False for a key that is not a single value. */
 bool power_config_set_local(power_config_t *config, power_key_t key, uint32_t value);
-/* The wake length the config asks for at `minute_of_day`: night schedule, then the low-battery factor. */
+/* The wake length the config asks for at `minute_of_day` (1440 or more: the time is unknown, so no night schedule), then
+ * the low-battery factor. */
 uint32_t power_config_interval(const power_config_t *config, uint32_t minute_of_day, bool battery_low);
+
+#define POWER_CONFIG_JSON_MAX 420
+/* The config as `dn/config/power` would carry it, so power_config_parse() reads it back. only_stamped keeps what was
+ * ever set, with its stamps, for storage; otherwise every key, for a person. False when it does not fit. */
+bool power_config_json(const power_config_t *config, bool only_stamped, char *out, size_t size);

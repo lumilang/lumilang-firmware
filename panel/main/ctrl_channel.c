@@ -57,6 +57,7 @@
 #include "freertos/FreeRTOS.h"
 #include "freertos/task.h"
 #include "lvgl.h"
+#include "power_store.h"
 
 #ifdef ESP_PLATFORM
 #include "esp_chip_info.h"
@@ -1830,6 +1831,14 @@ static void loader_verb(const char *arguments)
     reply("%s", out);
 }
 
+/* @req PWR-3. POWER [json]: the stored sleep config, or a dn/config/power message applied to it for the next wake. */
+static void power_verb(const char *arguments)
+{
+    char out[POWER_VERB_REPLY_MAX];
+    power_store_verb(arguments, out, sizeof out);
+    reply("%s", out);
+}
+
 /* Verbs matched as a whole word, each handed the rest of its line. */
 static const struct {
     const char *word;
@@ -1840,6 +1849,7 @@ static const struct {
     {"MADCTL", madctl_verb},
     {"CHAIN", chain_verb},
     {"LOADER", loader_verb},
+    {"POWER", power_verb},
 };
 
 static bool word_verb(const char *line)

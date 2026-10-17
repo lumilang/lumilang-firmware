@@ -149,6 +149,57 @@ static void stamps_local(void)
     ok(parse(&config, "{\"rev\":4}") == POWER_CONFIG_STALE && config.revision == 4, "a bare revision is acknowledged");
 }
 
+static bool same_stamps(const power_config_t *one, const power_config_t *other)
+{
+    for (int key = 0; key < POWER_KEY_COUNT; key++)
+        if (one->stamps[key].origin != other->stamps[key].origin || one->stamps[key].counter != other->stamps[key].counter) return false;
+    return true;
+}
+
+static bool is_the_stored_config(const power_config_t *back)
+{
+    return back->mode == POWER_MODE_DEEP && back->interval_seconds == 1800 && back->battery_every == 8 && back->revision == 9 &&
+           back->night_enabled && back->night_from_minute == 1320 && back->night_to_minute == 390 &&
+           back->night_interval_seconds == 3600 && back->low_percent == 25 && back->low_interval_factor == 2 &&
+           back->critical_percent == 8 && back->change_only;
+}
+
+static void storage(void)
+{
+    power_config_t config, back;
+    char json[POWER_CONFIG_JSON_MAX];
+    power_config_defaults(&config);
+    ok(power_config_json(&config, true, json, sizeof json) && !strcmp(json, "{\"rev\":0}"), "stored, a config nobody set is only its revision");
+    ok(power_config_json(&config, false, json, sizeof json) && strstr(json, "\"sleep\":\"off\"") && strstr(json, "\"interval_s\":900") &&
+       strstr(json, "\"low\":{\"pct\":20,\"interval_x\":1}") && strstr(json, "\"crit\":{\"pct\":8}") && !strstr(json, "night"),
+       "shown to a person, every key with its default and no night schedule");
+    parse(&config, "{\"rev\":9,\"~o\":\"h\",\"~n\":30,\"sleep\":\"deep\",\"interval_s\":1800,\"night\":{\"from\":\"22:00\",\"to\":\"06:30\",\"interval_s\":3600},"
+                    "\"low\":{\"pct\":25,\"interval_x\":2}}");
+    power_config_set_local(&config, POWER_KEY_EVERY, 8);
+    ok(power_config_json(&config, true, json, sizeof json), "a set config is stored");
+    ok(!strstr(json, "change_only") && !strstr(json, "crit") && strstr(json, "\"battery_every\":8"), "and holds only what was set");
+    power_config_defaults(&back);
+    ok(parse(&back, json) == POWER_CONFIG_APPLIED, "it reads back");
+    ok(is_the_stored_config(&back), "with every value");
+    ok(same_stamps(&back, &config), "and every stamp, so a repeat of the message is a repeat");
+    ok(parse(&back, "{\"~o\":\"h\",\"~n\":30,\"interval_s\":600}") == POWER_CONFIG_STALE, "a replay of the stored stamp does nothing after a reboot");
+    ok(parse(&back, "{\"~o\":\"h\",\"~n\":29,\"interval_s\":600}") == POWER_CONFIG_DROPPED, "an older one is still dropped");
+}
+
+static void storage_limits(void)
+{
+    power_config_t config;
+    char json[POWER_CONFIG_JSON_MAX];
+    char small[12];
+    power_config_defaults(&config);
+    parse(&config, "{\"~o\":\"h\",\"~n\":30,\"sleep\":\"deep\",\"interval_s\":1800,\"night\":{\"from\":\"22:00\",\"to\":\"06:30\",\"interval_s\":3600}}");
+    ok(!power_config_json(&config, false, small, sizeof small) && small[0] == '\0', "a small buffer gets false and an empty string");
+    ok(!power_config_json(&config, false, small, 0), "a zero buffer gets false");
+    ok(power_config_json(&config, false, json, sizeof json) && strlen(json) < POWER_CONFIG_JSON_MAX - 100, "the whole config fits with room");
+    ok(power_config_interval(&config, 1400, false) == 3600 && power_config_interval(&config, 1440, false) == 1800 &&
+       power_config_interval(&config, 0xFFFFFFFFu, false) == 1800, "with the time unknown there is no night");
+}
+
 static char last_leaf[16];
 static char last_payload[POWER_REPORT_JSON_MAX];
 static int last_qos;
@@ -248,6 +299,8 @@ int main(void)
     truncated();
     stamps();
     stamps_local();
+    storage();
+    storage_limits();
     report();
     battery();
     printf("test_power_wire: %d checks, %d failed\n", checks, fails);

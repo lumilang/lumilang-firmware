@@ -1,6 +1,8 @@
 /* @req PWR-3 @req DEV-38 */
 #include "power_config.h"
 
+#include <stdarg.h>
+#include <stdio.h>
 #include <string.h>
 
 typedef struct {
@@ -471,7 +473,7 @@ bool power_config_set_local(power_config_t *config, power_key_t key, uint32_t va
 uint32_t power_config_interval(const power_config_t *config, uint32_t minute_of_day, bool battery_low)
 {
     uint32_t seconds = config->interval_seconds;
-    if (config->night_enabled) {
+    if (config->night_enabled && minute_of_day < 1440) {
         uint32_t from = config->night_from_minute;
         uint32_t to = config->night_to_minute;
         bool inside = from < to ? minute_of_day >= from && minute_of_day < to : minute_of_day >= from || minute_of_day < to;
@@ -479,4 +481,59 @@ uint32_t power_config_interval(const power_config_t *config, uint32_t minute_of_
     }
     if (battery_low) seconds *= config->low_interval_factor;
     return power_clamp_interval(config->mode, seconds);
+}
+
+static const char *const MODE_WORDS[] = { "off", "light", "deep" };
+
+/* Appends to out at *used; false once it no longer fits. */
+static bool append(char *out, size_t size, size_t *used, const char *format, ...) __attribute__((format(printf, 4, 5)));
+
+static bool append(char *out, size_t size, size_t *used, const char *format, ...)
+{
+    va_list arguments;
+    va_start(arguments, format);
+    int length = vsnprintf(out + *used, size - *used, format, arguments);
+    va_end(arguments);
+    if (length < 0 || (size_t) length >= size - *used) return false;
+    *used += (size_t) length;
+    return true;
+}
+
+static bool append_key(const power_config_t *config, power_key_t key, char *out, size_t size, size_t *used)
+{
+    switch (key) {
+    case POWER_KEY_SLEEP: return append(out, size, used, ",\"sleep\":\"%s\"", MODE_WORDS[config->mode]);
+    case POWER_KEY_INTERVAL: return append(out, size, used, ",\"interval_s\":%u", (unsigned) config->interval_seconds);
+    case POWER_KEY_EVERY: return append(out, size, used, ",\"battery_every\":%u", (unsigned) config->battery_every);
+    case POWER_KEY_CHANGE_ONLY: return append(out, size, used, ",\"change_only\":%s", config->change_only ? "true" : "false");
+    case POWER_KEY_UPDATE_CHECK: return append(out, size, used, ",\"update_check_s\":%u", (unsigned) config->update_check_seconds);
+    case POWER_KEY_NIGHT:
+        if (!config->night_enabled) return true;
+        return append(out, size, used, ",\"night\":{\"from\":\"%02u:%02u\",\"to\":\"%02u:%02u\",\"interval_s\":%u}",
+                      config->night_from_minute / 60u, config->night_from_minute % 60u, config->night_to_minute / 60u,
+                      config->night_to_minute % 60u, (unsigned) config->night_interval_seconds);
+    case POWER_KEY_LOW:
+        return append(out, size, used, ",\"low\":{\"pct\":%u,\"interval_x\":%u}", config->low_percent, config->low_interval_factor);
+    case POWER_KEY_CRITICAL: return append(out, size, used, ",\"crit\":{\"pct\":%u}", config->critical_percent);
+    case POWER_KEY_COUNT: break;
+    }
+    return true;
+}
+
+bool power_config_json(const power_config_t *config, bool only_stamped, char *out, size_t size)
+{
+    size_t used = 0;
+    bool fits = size > 0 && append(out, size, &used, "{\"rev\":%u", (unsigned) config->revision);
+    for (int key = 0; fits && key < POWER_KEY_COUNT; key++)
+        if (!only_stamped || config->stamps[key].origin) fits = append_key(config, (power_key_t) key, out, size, &used);
+    bool first = true;
+    for (int key = 0; fits && key < POWER_KEY_COUNT; key++) {
+        if (!config->stamps[key].origin) continue;
+        fits = append(out, size, &used, "%s\"%s\":\"%c%u\"", first ? ",\"~s\":{" : ",", KEY_NAMES[key], config->stamps[key].origin,
+                      config->stamps[key].counter);
+        first = false;
+    }
+    fits = fits && (first || append(out, size, &used, "}")) && append(out, size, &used, "}");
+    if (!fits && size) out[0] = '\0';
+    return fits;
 }

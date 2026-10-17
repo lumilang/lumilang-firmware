@@ -18,6 +18,7 @@
 #include "navbar.h"
 #include "panel.h"
 #include "panel_gesture.h"
+#include "power_sleep.h"
 
 #if defined(ESP_PLATFORM) && !PANEL_SIM
 #include "driver/gpio.h"
@@ -47,7 +48,10 @@ static bool has_back(void)
 /* The LVGL key a sample becomes, or 0 when it is handled here or is nothing. */
 static uint32_t act(int k, gkey_event_t e)
 {
-    if (e == GKEY_DOWN) s_k.eaten[k] = !panel_idle_key();
+    if (e == GKEY_DOWN) {
+        power_key_activity();   /* @req PWR-1 */
+        s_k.eaten[k] = power_wake_key_consumed() || !panel_idle_key();   /* the press that woke the panel does nothing */
+    }
     if (e == GKEY_DOWN || e == GKEY_SHORT || e == GKEY_LONG) lumilang_focus_hold(e == GKEY_DOWN);
     ks_role_t r = ks_feed(&s_k.scheme, k, e, s_k.key[k].held);
     if (e == GKEY_LONG && key_hold_chording(&s_k.hold, k)) r = KR_NONE;   /* a chord is not two holds */
