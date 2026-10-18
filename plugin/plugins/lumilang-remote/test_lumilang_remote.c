@@ -618,6 +618,7 @@ int main(void)
     fake_mqtt_deliver(TOPIC("doc"), NEXT);
     pass();
     hp_check(strstr(last(), "\"what\":\"doc\",\"why\":\"render\"") != NULL, "a refused render is reported");
+    hp_check(strstr(last(), "\"err\":\"ESP_ERR_INVALID_RESPONSE\",\"nodes\":0,\"line\":3}") != NULL, "naming the error and the counts (was: %s)", last());
     hp_eq_str(hp_doc(), PAGE, "and the last good document stays");
 
     pieces();

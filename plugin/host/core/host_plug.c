@@ -209,7 +209,7 @@ static void record_render(const plug_entry_t *app, const char *state_json)
     bool refused = s_refuse;
     /* Tier 1 draws nothing, so a refusal is one a test asked for. */
     plug_set_render_result(refused ? ESP_ERR_INVALID_RESPONSE : ESP_OK,
-                           refused ? "" : "\"nodes\":1");
+                           refused ? "\"nodes\":0,\"line\":3" : "\"nodes\":1");
     s_refuse = false;
     if (hp_render_hook) {
         hp_render_hook(app, state_json);

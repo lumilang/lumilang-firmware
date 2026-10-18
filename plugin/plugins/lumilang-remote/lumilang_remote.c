@@ -466,7 +466,11 @@ static void report(void)
     s_unreported = false;
     if (err != ESP_OK) {
         s_note_due = false;
-        refuse("doc", "render", s_next_bytes);   /* the renderer put the last one back */
+        char refusal[256];   /* counts is at most 127 bytes */
+        snprintf(refusal, sizeof(refusal),
+                 "{\"t\":\"refused\",\"what\":\"doc\",\"why\":\"render\",\"bytes\":%u,\"err\":\"%s\"%s%s}",
+                 (unsigned) s_next_bytes, esp_err_to_name(err), counts[0] ? "," : "", counts);
+        report_json(refusal);   /* the renderer put the last one back */
         s_server = s_id[0] != '\0';
         return;
     }
