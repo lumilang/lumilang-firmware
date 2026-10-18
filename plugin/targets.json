@@ -51,6 +51,7 @@
       "chip": "esp32p4",
       "publish": "chip",
       "psram_modes": ["hex"],
+      "psram_fragments": ["sdkconfig.psram.esp32p4"],
       "flash_bytes": 16777216,
       "app_slot_bytes": 3145728,
       "psram_bytes": 33554432,

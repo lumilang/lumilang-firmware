@@ -1,0 +1,5 @@
+# @req HW-29
+# After sdkconfig.psram, whose 80 MHz is the S3's: the P4's hex PSRAM shares its bus with the DPI scan-out, the PPA and the CPU,
+# and Espressif's P4 references run 200 MHz (also the Kconfig default). 250 MHz is not offered below chip revision 3.
+CONFIG_SPIRAM_SPEED_80M=n
+CONFIG_SPIRAM_SPEED_200M=y
