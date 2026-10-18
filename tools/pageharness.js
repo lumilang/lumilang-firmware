@@ -888,25 +888,28 @@ function fakeEsptool(clock, rom, writes, answerGate) {
   return {Transport, ESPLoader};
 }
 
-// A module the page loads from a file it publishes (the importers, @lumilang/board-import), imported from the
-// tree, with `yaml` resolved as the page's import map resolves it; null when no copy of yaml is installed here.
+// A module the page loads from a file it publishes (the importers, @lumilang/board-import; the setup composer,
+// @lumilang/board-fingerprint's setup.js), imported from the tree. The importers' `yaml` resolves as the page's
+// import map resolves it, and their module is null when no copy of yaml is installed here.
 const YAML = ['node_modules', 'lumilang-tools/node_modules', 'tools/node_modules'].map(d => path.join(ROOT, d, 'yaml'))
   .concat(['/app/node_modules/yaml']).find(d => fs.existsSync(path.join(d, 'browser', 'index.js')));
 let hooked = false;
 async function publishedModule(src) {
-  if (!YAML) return null;
-  if (!hooked) {
-    hooked = true;
-    const url = require('url').pathToFileURL(path.join(YAML, 'browser', 'index.js')).href, Module = require('module');
-    // Node before 22.15 has no registerHooks; register() takes the same hook from a module of its own.
-    const resolve = (specifier, context, nextResolve) => (specifier === 'yaml' ? {url, shortCircuit: true} : nextResolve(specifier, context));
-    if (Module.registerHooks) Module.registerHooks({resolve});
-    else Module.register('data:text/javascript,' + encodeURIComponent('const url = ' + JSON.stringify(url) + '; export const resolve = ' + resolve));
+  const [name, ...rest] = src.split('/');
+  if (name === 'board-import') {
+    if (!YAML) return null;
+    if (!hooked) {
+      hooked = true;
+      const url = require('url').pathToFileURL(path.join(YAML, 'browser', 'index.js')).href, Module = require('module');
+      // Node before 22.15 has no registerHooks; register() takes the same hook from a module of its own.
+      const resolve = (specifier, context, nextResolve) => (specifier === 'yaml' ? {url, shortCircuit: true} : nextResolve(specifier, context));
+      if (Module.registerHooks) Module.registerHooks({resolve});
+      else Module.register('data:text/javascript,' + encodeURIComponent('const url = ' + JSON.stringify(url) + '; export const resolve = ' + resolve));
+    }
   }
-  const rel = src.replace(new RegExp('^board-import/'), '');
-  const pkg = [path.join(ROOT, 'node_modules', '@LumiLang', 'board-import'), path.join(ROOT, 'lumilang-tools', 'packages', 'board-import')]
+  const pkg = [path.join(ROOT, 'node_modules', '@LumiLang', name), path.join(ROOT, 'lumilang-tools', 'packages', name)]
     .find(d => fs.existsSync(path.join(d, 'package.json')));
-  return pkg ? import(require('url').pathToFileURL(path.join(pkg, rel)).href) : null;
+  return pkg ? import(require('url').pathToFileURL(path.join(pkg, rest.join('/'))).href) : null;
 }
 
 // The part of IndexedDB the identify queue uses (put, delete, getAll on one store), over `rows`, which a test can keep across a reload.

@@ -81,6 +81,11 @@ def check(name, ok, detail=""):
         failures.append(name)
 
 
+def same_fields(line, want):
+    """The composer fixes the order of a line's fields; a fixture is held to the same fields and values."""
+    return sorted(line.split()) == sorted(want.split())
+
+
 # --------------------------------------------------------------- stand-in bits
 
 def app_image(version="0.1.0+testpage", project="panel", pad=0x400):
@@ -590,9 +595,16 @@ def test_the_packages_are_inlined_unchanged():
         imp = mksite.package_root("board-import")
         same = all((out / "board-import" / r).read_bytes() == (imp / r).read_bytes() for r in ("src/index.js", "src/formats/esphome.js"))
         check("the importers are published beside the page unchanged", same)
+        mksite.publish_setup_composer.cache_clear()
+        mksite.publish_setup_composer(out)
+        setup = mksite.package_root("board-fingerprint")
+        check("the setup composer and its schema are published beside the pages unchanged (HW-149)",
+              all((out / "board-fingerprint" / name).read_bytes() == (setup / name).read_bytes() for name in ("index.js", "setup.js", "setup_fields.json")))
+        check("and both pages' head imports it", mksite.PAGE_HEAD.count('import * as BoardSetup from "./board-fingerprint/setup.js"') == 1)
     finally:
         shutil.rmtree(out)
         mksite.publish_importer.cache_clear()
+        mksite.publish_setup_composer.cache_clear()
 
 
 def test_the_owner_install_keeps_nvs_and_names_one_chip():
@@ -686,7 +698,7 @@ def test_a_turned_board_line_carries_its_mounting():
     """HW-70: the 7B's glass is built in upside down and no image default says so; its line does."""
     turned = mksite.board_setup(mksite.read_board(ROOT / "boards" / "waveshare-p4-7b.yml"))
     upright = mksite.board_setup(mksite.read_board(ROOT / "boards" / "dlc35010r.yml"))
-    check("the Waveshare 7B's line says rotm=180", turned.endswith(" rotm=180"), turned)
+    check("the Waveshare 7B's line says rotm=180", " rotm=180 " in turned + " ", turned)
     check("an upright board's line says nothing of it", "rotm" not in upright, upright)
 
 
@@ -697,21 +709,62 @@ def test_an_epaper_line_carries_busy():
     at = door.index('"setup id=trmnl-og-75')
     want = "".join(re.findall(r'"([^"]*)"', door[at:door.index(";", at)]))
     check("the TRMNL line is the one the door's test stores",
-          "setup " + (mksite.board_setup(b, unverified_ok=True) or "") == want, want)
-    lcd = {"panel": {"interface": "spi", "unverified": False, "sck": 1, "mosi": 2, "cs": 3, "dc": 4, "rst": 5},
+          same_fields("setup " + (mksite.board_setup(b, unverified_ok=True) or ""), want), want)
+    lcd = {"panel": {"interface": "spi", "unverified": False, "width": 240, "height": 320, "sck": 1, "mosi": 2, "cs": 3, "dc": 4, "rst": 5},
            "mcu": {"unverified": False}, "id": "x"}
     check("an SPI LCD's line keeps seven pins", "sig=1,2,-1,3,4,5,-1 " in mksite.board_setup(lcd))
 
 
 def test_a_diagonal_stated_in_inch_reaches_the_line():
     """HW-11: diagonal_inch alone gives dmm = round(inch x 25.4); a stated diagonal_mm wins."""
-    panel = {"interface": "spi", "unverified": False, "sck": 1, "mosi": 2, "cs": 3, "dc": 4, "rst": 5}
+    panel = {"interface": "spi", "unverified": False, "width": 240, "height": 320, "sck": 1, "mosi": 2, "cs": 3, "dc": 4, "rst": 5}
     board = {"panel": panel, "mcu": {"unverified": False}, "id": "x", "diagonal_inch": 2.8}
     check("2.8 in is 71 mm", " dmm=71" in mksite.board_setup(board), mksite.board_setup(board))
     check("a stated diagonal_mm wins", " dmm=60" in mksite.board_setup({**board, "panel": {**panel, "diagonal_mm": 60}}))
-    check("a stated active area leaves dmm out", "dmm" not in mksite.board_setup({**board, "panel": {**panel, "width_mm": 40, "height_mm": 50}}))
+    sized = mksite.board_setup({**board, "panel": {**panel, "width_mm": 40, "height_mm": 50}})
+    check("a stated active area carries wmm and hmm, and the composer derives dmm from them (HW-11)", " wmm=40 hmm=50 dmm=64 " in sized + " ", sized)
+    check("a diagonal beside an active area is not stated twice", " dmm=64 " in mksite.board_setup({**board, "panel": {**panel, "width_mm": 40, "height_mm": 50, "diagonal_mm": 90}}) + " ")
     del board["diagonal_inch"]
     check("no size, no dmm", "dmm" not in mksite.board_setup(board))
+
+
+def catalogue_lines():
+    """{id: setup line} for every board on file, hand-written and generated, as the page reads it."""
+    paths = sorted((ROOT / "boards").glob("*.yml")) + sorted((ROOT / "boards" / "experimental").glob("*.yml"))
+    boards = [board for board in map(mksite.read_board, paths) if board.get("id")]
+    return {board["id"]: mksite.board_setup(board, unverified_ok=True) for board in boards}
+
+
+def keys_of(line):
+    return [word.split("=")[0] for word in line.split()]
+
+
+def test_every_catalogue_line_comes_from_the_composer():
+    """HW-149: each board on file has a line the composer accepts, inside its body budget and in the schema's order."""
+    board_setup = mksite.line_composer()
+    lines = catalogue_lines()
+    check("a line for every board on file", len(lines) > 90 and all(lines.values()), len(lines))
+    widest = max(len(line.encode()) for line in lines.values())
+    check("every body fits the composer's budget, leaving room for mac=, len=, fp= and share=", widest <= board_setup.BODY_MAX, f"widest {widest} of {board_setup.BODY_MAX}")
+    keys = list(board_setup.SETUP_FIELDS)
+    check("in the schema's field order", all(keys_of(line) == sorted(keys_of(line), key=keys.index) for line in lines.values()))
+
+
+def test_no_catalogue_line_states_a_missing_touch_bus():
+    """HW-149 HW-11: no placeholder touch bus (which reads as a touch controller left unnamed), and a diagonal beside any size."""
+    board_setup = mksite.line_composer()
+    lines = catalogue_lines()
+    check("no line states a touch bus of -1", not [ident for ident, line in lines.items() if re.search(r"\btsda=-1\b", line)])
+    lacks = [item["field"] for line in lines.values() for item in board_setup.compose_line(board_setup.parse_line(line)["fields"])["lacks"]]
+    check("so the composer reports no false lacks tctrl", "tctrl" not in lacks, lacks.count("tctrl"))
+    sized = [set(keys_of(line)) for line in lines.values()]
+    check("a line that states any size carries the diagonal", all("dmm" in keys for keys in sized if keys & {"wmm", "hmm"}))
+
+
+def test_a_board_the_composer_refuses_has_no_line():
+    """HW-149: a board file without pixels cannot be configured, and the page does not offer a line the panel would refuse."""
+    bare = {"panel": {"interface": "spi", "unverified": False, "sck": 1, "mosi": 2, "cs": 3, "dc": 4, "rst": 5}, "mcu": {"unverified": False}, "id": "x"}
+    check("no width, no line", mksite.board_setup(bare) is None)
 
 
 def test_the_tab5_line_is_the_one_the_cut_short_test_uses():
@@ -721,7 +774,7 @@ def test_the_tab5_line_is_the_one_the_cut_short_test_uses():
     at = door.index('TAB5_LINE[] = "setup id=m5stack-tab5')
     want = "".join(re.findall(r'"([^"]*)"', door[at:door.index(";", at)]))
     check("the Tab5's line is the one the door's test cuts",
-          "setup " + (mksite.board_setup(board, unverified_ok=True) or "") == want, want)
+          same_fields("setup " + (mksite.board_setup(board, unverified_ok=True) or ""), want), want)
 
 
 def test_the_picker_preselects_what_the_firmware_parses():
@@ -731,13 +784,13 @@ def test_the_picker_preselects_what_the_firmware_parses():
     door = (ROOT / "panel" / "test" / "test_setup_door.c").read_text()
     want = "".join(re.findall(r'"([^"]*)"', door[door.index("LINE = "):door.index(";", door.index("LINE = "))]))
     check("the picker's line is the one the door's test stores",
-          "setup " + (mksite.board_setup(b, unverified_ok=True) or "") == want, want)
+          same_fields("setup " + (mksite.board_setup(b, unverified_ok=True) or ""), want), want)
     check("the owner page does not offer it while unverified", mksite.board_setup(b) is None)
     g = mksite.read_board(ROOT / "boards" / "esp32-2424s012.yml")
     at = door.index('LINE = "setup id=esp32-2424s012')
     want = "".join(re.findall(r'"([^"]*)"', door[at:door.index(";", at)]))
     check("the 2424S012's line is the one the door's test stores (HW-32)",
-          "setup " + (mksite.board_setup(g, unverified_ok=True) or "") == want, want)
+          same_fields("setup " + (mksite.board_setup(g, unverified_ok=True) or ""), want), want)
     with tempfile.TemporaryDirectory() as t:
         hidden = published(Path(t))
         if not hidden:
@@ -762,12 +815,12 @@ def test_a_class_gets_its_own_image():
     at = door.index('"setup id=dis08070h')
     want = "".join(re.findall(r'"([^"]*)"', door[at:door.index(";", at)]))
     check("the CrowPanel 7.0 line is the one the door's test stores",
-          "setup " + (mksite.board_setup(b, unverified_ok=True) or "") == want, want)
+          same_fields("setup " + (mksite.board_setup(b, unverified_ok=True) or ""), want), want)
     g = mksite.read_board(ROOT / "boards" / "dis03024h.yml")
     at = door.index('"setup id=dis03024h')
     want = "".join(re.findall(r'"([^"]*)"', door[at:door.index(";", at)]))
     check("the CrowPanel 2.4 line is the one the door's test stores, its XPT2046 on spi",
-          "setup " + (mksite.board_setup(g, unverified_ok=True) or "") == want, want)
+          same_fields("setup " + (mksite.board_setup(g, unverified_ok=True) or ""), want), want)
     with tempfile.TemporaryDirectory() as t:
         parts_dir(Path(t), name="panel-esp32s3-4mb")
         hidden = published(Path(t))
@@ -1121,6 +1174,9 @@ def main():
                test_a_new_board_of_a_class_needs_no_rule,
                test_the_flash_a_board_has_decides_its_image,
                test_an_epaper_line_carries_busy,
+               test_every_catalogue_line_comes_from_the_composer,
+               test_no_catalogue_line_states_a_missing_touch_bus,
+               test_a_board_the_composer_refuses_has_no_line,
                test_a_new_install_knows_where_nvs_is,
                test_partition_table_matches_the_layout,
                test_dev_channel_gets_its_own_manifest,

@@ -113,7 +113,7 @@ static const struct {
     const char *line;
 } BOARDS[] = {
     {"dis03024h", PANEL_BUS_SPI, "setup id=dis03024h ctrl=ILI9341V bus=spi w=240 h=320 dw=0 sig=14,13,-1,15,2,-1,27 bl_low=0 swap_xy=0 "
-        "mirror_x=1 mirror_y=0 bgr=1 swap_bytes=0 invert=0 tsda=-1 tscl=-1 tctrl=XPT2046 tcs=33 tmiso=12 dmm=61 shape=rect"},
+        "mirror_x=1 mirror_y=0 bgr=1 swap_bytes=0 invert=0 tctrl=XPT2046 tcs=33 tmiso=12 dmm=61 shape=rect"},
     {"esp32-4848s040c", PANEL_BUS_RGB, "setup id=esp32-4848s040c ctrl=ST7701 bus=rgb w=480 h=480 dw=16 sig=18,17,16,21,38,-1,-1 "
         "data=4,5,6,7,15,8,20,3,46,9,10,11,12,13,14,0 bl_low=0 swap_xy=0 mirror_x=0 mirror_y=0 bgr=0 swap_bytes=0 invert=0 tsda=19 "
         "tscl=45 tctrl=GT911 dmm=102 shape=rect rgb=12500000,8,50,10,8,20,10,0 rgbrst=1 bb=0 ispi=39,48,47"},
@@ -127,7 +127,7 @@ static const struct {
         "data=47,21,14,13,12,11,10,9,3,8,16,15,7,6,5,4 bl_low=0 swap_xy=1 mirror_x=0 mirror_y=1 bgr=1 swap_bytes=0 invert=0 tsda=38 "
         "tscl=39 tctrl=FT6236/FT5x06 dmm=89 shape=rect"},
     {"trmnl-og-75", PANEL_BUS_SPI, "setup id=trmnl-og-75 ctrl=UC8179 bus=spi w=800 h=480 dw=0 sig=7,9,-1,44,10,38,-1,4 bl_low=0 swap_xy=0 "
-        "mirror_x=0 mirror_y=0 bgr=0 swap_bytes=0 invert=0 tsda=-1 tscl=-1 wmm=163 hmm=98 shape=rect keys=2,3,5 pwr=43:1"},
+        "mirror_x=0 mirror_y=0 bgr=0 swap_bytes=0 invert=0 wmm=163 hmm=98 dmm=190 shape=rect keys=2,3,5 pwr=43:1"},
 };
 
 static void test_stored_boards_start(void)
