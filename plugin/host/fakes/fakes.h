@@ -390,6 +390,7 @@ void fake_mqtt_disconnect(void);                       /* MQTT_EVENT_DISCONNECTE
 void fake_mqtt_connect_resumed(void);                  /* CONNECTED with the session-present flag */
 void fake_mqtt_subscribed(void);                       /* MQTT_EVENT_SUBSCRIBED */
 int  fake_mqtt_subscribe_qos(const char *topic);       /* the QoS of the newest subscribe on it, or -1 */
+int  fake_mqtt_subscribe_rank(const char *topic);      /* 0 for the first topic subscribed, or -1: the order a broker replays retained messages in */
 bool fake_mqtt_keeps_session(void);                    /* the last client asked for a session kept across connects */
 bool fake_mqtt_running(void);                          /* the live client is started (a stop() ends it) */
 void fake_mqtt_deliver(const char *topic, const char *payload); /* MQTT_EVENT_DATA */

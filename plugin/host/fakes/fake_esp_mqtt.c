@@ -495,6 +495,12 @@ int fake_mqtt_subscribe_qos(const char *topic)
         if (!strcmp(s_sub_qos[slot].topic, topic)) return s_sub_qos[slot].qos;
     return -1;
 }
+int fake_mqtt_subscribe_rank(const char *topic)
+{
+    for (int slot = 0; slot < 12 && s_sub_qos[slot].topic[0]; slot++)
+        if (!strcmp(s_sub_qos[slot].topic, topic)) return slot;
+    return -1;
+}
 bool fake_mqtt_keeps_session(void) { return s_last_keeps_session; }
 bool fake_mqtt_running(void) { return s_current && s_current->started; }
 

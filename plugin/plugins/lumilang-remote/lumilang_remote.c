@@ -974,12 +974,14 @@ static void on_rev(const char *leaf, char *message, size_t bytes)
     s_rev_verdict = same ? REV_SAME : REV_DIFFERENT;
 }
 
+/* State before document: the broker replays retained messages in subscription order, and a document built before its state
+ * shows every page, which the pool cannot hold. @req PWR-6 */
 static bool subscribe_screen(void)
 {
-    bool ok = cap_mqtt_subscribe_pieces("lumilang/doc", SIZE_MAX, on_doc) &&
-              cap_mqtt_subscribe_pieces("lumilang/state", SIZE_MAX, on_state) &&
+    bool ok = cap_mqtt_subscribe_pieces("lumilang/state", SIZE_MAX, on_state) &&
               cap_mqtt_subscribe_pieces("lumilang/patch", SIZE_MAX, on_state) &&
-              cap_mqtt_subscribe_pieces("lumilang/theme", SIZE_MAX, on_theme);
+              cap_mqtt_subscribe_pieces("lumilang/theme", SIZE_MAX, on_theme) &&
+              cap_mqtt_subscribe_pieces("lumilang/doc", SIZE_MAX, on_doc);
     if (!ok) {
         cap_mqtt_unsubscribe_pieces(on_doc);
         cap_mqtt_unsubscribe_pieces(on_state);
