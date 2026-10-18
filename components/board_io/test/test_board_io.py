@@ -106,6 +106,14 @@ int main(int count, char **words)
                       : kind == BOARD_IO_EXPANDER_NONE ? "none" : "refused");
         return 0;
     }
+    if (count > 2 && !strcmp(words[1], "rgb")) {   /* rgb <controller>: board_io_rgb_init */
+        printf("%d\n", (int) board_io_rgb_init(words[2]));
+        return 0;
+    }
+    if (count > 1 && !strcmp(words[1], "touch_names")) {   /* every touch kind's name, UNKNOWN excluded */
+        for (int kind = 1; kind < BOARD_IO_TOUCH_KIND_COUNT; kind++) printf("%s\n", board_io_touch_name((board_io_touch_kind_t) kind));
+        return 0;
+    }
     if (count > 2 && !strcmp(words[1], "pi4ioe")) {   /* pi4ioe <id byte>: 1 when it names the chip */
         printf("%d\n", board_io_diodes_identity((uint8_t) strtol(words[2], NULL, 0)));
         return 0;
@@ -602,6 +610,44 @@ def check_ids(program):
 
 
 
+def table_rows(source, table, row):
+    """The rows of `table` in components/board_io/`source`, as the regex `row` reads them: what a manifest generator parses."""
+    text = (COMPONENT / source).read_text()
+    if f"{table}[] = {{" not in text:
+        sys.exit(f"{source}: the {table} table is not where test_board_io.py looks")
+    return re.findall(row, text.split(f"{table}[] = {{", 1)[1].split("\n};", 1)[0])
+
+
+def check_support_tables(program):
+    """HW-97, HW-150: touch families, expander chips and RGB controllers are tables, each row held to the compiled answer."""
+    families = table_rows("board_io_select.c", "TOUCH_FAMILIES",
+                          r'\{BOARD_IO_TOUCH_(\w+), "([^"]+)", (true|false), \{([^}]*)\}\}')
+    names = run(program, "touch_names")
+    check(sorted(name for _, name, _, _ in families) == sorted(names), f"touch families {families} against the kinds {names}")
+    for _, name, _, tokens in families:
+        for token in re.findall(r'"(\w+)"', tokens):
+            check(classify(program, [token.upper()])[token.upper()][1] == name, f"touch token {token!r} is not {name}")
+    drivers = table_rows("board_io_touch.c", "TOUCH_DRIVERS", r"\{BOARD_IO_TOUCH_(\w+), ESP_LCD_TOUCH_IO")
+    check(sorted(drivers) == sorted(kind for kind, _, spi, _ in families if spi == "false"),
+          f"TOUCH_DRIVERS {drivers} are the I2C families {families}")
+    header = (COMPONENT / "include/board_io.h").read_text().split("BOARD_IO_EXPANDER_NONE = 0,", 1)[1].split("} board_io_expander_kind_t", 1)[0]
+    kinds = re.findall(r"BOARD_IO_EXPANDER_(\w+)", header)[:-1]   # up to, not including, KIND_COUNT
+    chips = table_rows("board_io_select.c", "EXPANDER_CHIPS", r'\{"(\w+)", BOARD_IO_EXPANDER_(\w+)\}')
+    opens = table_rows("board_io_expander.c", "EXPANDER_DRIVERS", r"\{BOARD_IO_EXPANDER_(\w+), \w+, \w+\}")
+    check(sorted(opens) == sorted(kind for _, kind in chips) == sorted(kinds), f"expander rows {chips}, {opens} against kinds {kinds}")
+    for token, kind in chips:
+        got = subprocess.run([str(program), "expander", token], capture_output=True, text=True, check=True).stdout.strip()
+        check(got == kind.lower(), f"expander token {token!r} is {got}, not {kind}")
+    rgb = table_rows("board_io_select.c", "RGB_CONTROLLERS", r'\{"(\w+)", BOARD_IO_RGB_INIT_(\w+)\}')
+    check(dict(rgb) == {"ST7701": "BUS", "ST7262": "NONE", "EK9716": "NONE"}, f"RGB controllers {rgb}: only the ST7701 has an init bus")
+    for prefix, init in rgb:
+        for name in (prefix, prefix.lower() + "BD3"):
+            check(run(program, "rgb", name) == [str(int(init == "BUS"))], f"RGB controller {name!r} is not init {init}")
+    check(run(program, "rgb", "GC9503V") == ["0"], "an RGB controller with no row gets no init, as before the table")
+    ili9488 = {family: buses for _, family, buses, _ in lcdgolden.table_rows()}["ILI9488"]
+    check(ili9488 == "BOARD_IO_BUS_I80", f"the ILI9488 row is on {ili9488}; SPI waits on display-fleet#2548")
+
+
 def run(program, *words):
     return subprocess.run([str(program), *map(str, words)], capture_output=True, text=True, check=True).stdout.split()
 
@@ -656,6 +702,7 @@ def main():
         check_power()
         check_dsi(program)
         check_ids(program)
+        check_support_tables(program)
         check_ranker_ties()
         check_tries(program)
         check_range(program)

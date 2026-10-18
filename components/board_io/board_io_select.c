@@ -117,82 +117,111 @@ const char *board_io_panel_name(board_io_panel_kind_t kind)
     return kind > 0 && kind < BOARD_IO_PANEL_KIND_COUNT ? PANEL_NAMES[kind] : PANEL_NAMES[0];
 }
 
-static const char *const TOUCH_NAMES[BOARD_IO_TOUCH_KIND_COUNT] = {
-    "unknown", "FT5x06", "GT911", "CST816", "XPT2046", "CST328", "AXS15231B", "CHSC6x", "ST7123", "TT21100", "GT1151", "STMPE610",
+/* @req HW-64 @req HW-97 @req HW-150. One row per touch family, matched in this order (first row whose token the
+ * controller name contains wins); `spi` marks a part on the display's SPI bus, which no I2C chain opens. */
+typedef struct {
+    board_io_touch_kind_t kind;
+    const char           *name;
+    bool                  spi;
+    const char           *tokens[3];
+} touch_family_t;
+
+static const touch_family_t TOUCH_FAMILIES[] = {
+    {BOARD_IO_TOUCH_GT911, "GT911", false, {"gt911"}},
+    {BOARD_IO_TOUCH_CST816, "CST816", false, {"cst816"}},
+    {BOARD_IO_TOUCH_XPT2046, "XPT2046", true, {"xpt2046"}},
+    {BOARD_IO_TOUCH_CST328, "CST328", false, {"cst328"}},
+    {BOARD_IO_TOUCH_AXS15231B, "AXS15231B", false, {"axs15231"}},
+    {BOARD_IO_TOUCH_CHSC6X, "CHSC6x", false, {"chsc6"}},
+    {BOARD_IO_TOUCH_ST7123, "ST7123", false, {"st7123"}},
+    {BOARD_IO_TOUCH_TT21100, "TT21100", false, {"tt21100"}},
+    {BOARD_IO_TOUCH_GT1151, "GT1151", false, {"gt1151"}},
+    {BOARD_IO_TOUCH_STMPE610, "STMPE610", true, {"stmpe610"}},
+    {BOARD_IO_TOUCH_FT5X06, "FT5x06", false, {"ft5", "ft6", "ft3"}},
 };
+#define TOUCH_FAMILY_COUNT (sizeof TOUCH_FAMILIES / sizeof TOUCH_FAMILIES[0])
+
+static const touch_family_t *touch_family(board_io_touch_kind_t kind)
+{
+    for (size_t family = 0; family < TOUCH_FAMILY_COUNT; family++) {
+        if (TOUCH_FAMILIES[family].kind == kind) {
+            return &TOUCH_FAMILIES[family];
+        }
+    }
+    return NULL;
+}
 
 board_io_touch_kind_t board_io_touch_kind(const char *controller)
 {
     if (!controller) {
         return BOARD_IO_TOUCH_UNKNOWN;
     }
-    if (contains(controller, "gt911")) {
-        return BOARD_IO_TOUCH_GT911;
-    }
-    if (contains(controller, "cst816")) {
-        return BOARD_IO_TOUCH_CST816;
-    }
-    if (contains(controller, "xpt2046")) {
-        return BOARD_IO_TOUCH_XPT2046;
-    }
-    if (contains(controller, "cst328")) {
-        return BOARD_IO_TOUCH_CST328;
-    }
-    if (contains(controller, "axs15231")) {
-        return BOARD_IO_TOUCH_AXS15231B;
-    }
-    if (contains(controller, "chsc6")) {
-        return BOARD_IO_TOUCH_CHSC6X;
-    }
-    if (contains(controller, "st7123")) {
-        return BOARD_IO_TOUCH_ST7123;
-    }
-    if (contains(controller, "tt21100")) {
-        return BOARD_IO_TOUCH_TT21100;
-    }
-    if (contains(controller, "gt1151")) {
-        return BOARD_IO_TOUCH_GT1151;
-    }
-    if (contains(controller, "stmpe610")) {
-        return BOARD_IO_TOUCH_STMPE610;
-    }
-    if (contains(controller, "ft5") || contains(controller, "ft6") || contains(controller, "ft3")) {
-        return BOARD_IO_TOUCH_FT5X06;
+    for (size_t family = 0; family < TOUCH_FAMILY_COUNT; family++) {
+        for (size_t token = 0; token < 3 && TOUCH_FAMILIES[family].tokens[token]; token++) {
+            if (contains(controller, TOUCH_FAMILIES[family].tokens[token])) {
+                return TOUCH_FAMILIES[family].kind;
+            }
+        }
     }
     return BOARD_IO_TOUCH_UNKNOWN;
 }
 
 const char *board_io_touch_name(board_io_touch_kind_t kind)
 {
-    return kind > 0 && kind < BOARD_IO_TOUCH_KIND_COUNT ? TOUCH_NAMES[kind] : TOUCH_NAMES[0];
+    const touch_family_t *family = touch_family(kind);
+    return family ? family->name : "unknown";
 }
+
+/* @req HW-67 @req HW-97 @req HW-150. One row per expander chip, matched in this order on a substring of the chip name. */
+static const struct {
+    const char              *token;
+    board_io_expander_kind_t kind;
+} EXPANDER_CHIPS[] = {
+    {"ch422", BOARD_IO_EXPANDER_CH422G},
+    {"9554", BOARD_IO_EXPANDER_TCA9554},
+    {"9535", BOARD_IO_EXPANDER_XL9535},
+    {"6408", BOARD_IO_EXPANDER_PI4IOE5V6408},
+};
 
 board_io_expander_kind_t board_io_expander_kind(const char *chip)
 {
     if (!chip || blank(chip)) {
         return BOARD_IO_EXPANDER_NONE;
     }
-    if (contains(chip, "ch422")) {
-        return BOARD_IO_EXPANDER_CH422G;
-    }
-    if (contains(chip, "9554")) {
-        return BOARD_IO_EXPANDER_TCA9554;
-    }
-    if (contains(chip, "9535")) {
-        return BOARD_IO_EXPANDER_XL9535;
-    }
-    if (contains(chip, "6408")) {
-        return BOARD_IO_EXPANDER_PI4IOE5V6408;
+    for (size_t entry = 0; entry < sizeof EXPANDER_CHIPS / sizeof EXPANDER_CHIPS[0]; entry++) {
+        if (contains(chip, EXPANDER_CHIPS[entry].token)) {
+            return EXPANDER_CHIPS[entry].kind;
+        }
     }
     return BOARD_IO_EXPANDER_KIND_COUNT;
+}
+
+/* @req HW-31 @req HW-89 @req HW-150. The RGB controllers a board file may name, matched on a prefix of the name. A
+ * pure TCON needs no init; a name with no row is driven without one too, the generator offers only these rows. */
+static const struct {
+    const char          *prefix;
+    board_io_rgb_init_t  init;
+} RGB_CONTROLLERS[] = {
+    {"ST7701", BOARD_IO_RGB_INIT_BUS},
+    {"ST7262", BOARD_IO_RGB_INIT_NONE},
+    {"EK9716", BOARD_IO_RGB_INIT_NONE},
+};
+
+board_io_rgb_init_t board_io_rgb_init(const char *controller)
+{
+    for (size_t entry = 0; controller && entry < sizeof RGB_CONTROLLERS / sizeof RGB_CONTROLLERS[0]; entry++) {
+        if (strncasecmp(controller, RGB_CONTROLLERS[entry].prefix, strlen(RGB_CONTROLLERS[entry].prefix)) == 0) {
+            return RGB_CONTROLLERS[entry].init;
+        }
+    }
+    return BOARD_IO_RGB_INIT_NONE;
 }
 
 void board_io_touch_tries(board_io_touch_kind_t named, uint16_t address, board_io_touch_try_t out[BOARD_IO_TOUCH_TRIES])
 {
     /* An unnamed (or SPI) controller starts at the FT5x06, the commonest; a named one at itself. */
-    board_io_touch_kind_t want = named == BOARD_IO_TOUCH_UNKNOWN || named == BOARD_IO_TOUCH_XPT2046
-                                         || named == BOARD_IO_TOUCH_STMPE610
-                                     ? BOARD_IO_TOUCH_FT5X06 : named;
+    const touch_family_t *family = touch_family(named);
+    board_io_touch_kind_t want = named == BOARD_IO_TOUCH_UNKNOWN || (family && family->spi) ? BOARD_IO_TOUCH_FT5X06 : named;
     uint16_t gt911 = want == BOARD_IO_TOUCH_GT911 && address == BOARD_IO_GT911_ADDRESS_BACKUP
                          ? BOARD_IO_GT911_ADDRESS_BACKUP : BOARD_IO_GT911_ADDRESS;
     out[0] = (board_io_touch_try_t) {want, want == BOARD_IO_TOUCH_GT911 ? gt911 : address, true};

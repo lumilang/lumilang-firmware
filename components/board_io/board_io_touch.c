@@ -24,47 +24,52 @@ static void cst816_stay_awake(esp_lcd_panel_io_handle_t io)
     }
 }
 
+/* @req HW-66 @req HW-97 @req HW-150. One row per I2C touch family: its framing, an address that replaces the
+ * framing's own (0 keeps it) and its constructor. A kind with no row (UNKNOWN, an SPI part) gets the FT5x06's. */
+typedef struct {
+    board_io_touch_kind_t         kind;
+    esp_lcd_panel_io_i2c_config_t io_config;
+    uint16_t                      address;
+    board_io_touch_create_t       create;
+} touch_driver_t;
+
+static const touch_driver_t TOUCH_DRIVERS[] = {
+    {BOARD_IO_TOUCH_FT5X06, ESP_LCD_TOUCH_IO_I2C_FT5x06_CONFIG(), 0, esp_lcd_touch_new_i2c_ft5x06},
+    {BOARD_IO_TOUCH_GT911, ESP_LCD_TOUCH_IO_I2C_GT911_CONFIG(), 0, esp_lcd_touch_new_i2c_gt911},
+    {BOARD_IO_TOUCH_CST816, ESP_LCD_TOUCH_IO_I2C_CST816S_CONFIG(), 0, esp_lcd_touch_new_i2c_cst816s},
+    {BOARD_IO_TOUCH_CST328, ESP_LCD_TOUCH_IO_I2C_CST328_CONFIG(), 0, esp_lcd_touch_new_i2c_cst328},
+    {BOARD_IO_TOUCH_AXS15231B, ESP_LCD_TOUCH_IO_I2C_AXS15231B_CONFIG(), 0, esp_lcd_touch_new_i2c_axs15231b},
+    /* The FT5x06's framing (one register byte, no control phase) at the CHSC6x's address. */
+    {BOARD_IO_TOUCH_CHSC6X, ESP_LCD_TOUCH_IO_I2C_FT5x06_CONFIG(), BOARD_IO_CHSC6X_ADDRESS, board_io_touch_new_chsc6x},
+    {BOARD_IO_TOUCH_ST7123, ESP_LCD_TOUCH_IO_I2C_ST7123_CONFIG(), 0, esp_lcd_touch_new_i2c_st7123},
+    {BOARD_IO_TOUCH_TT21100, ESP_LCD_TOUCH_IO_I2C_TT21100_CONFIG(), 0, esp_lcd_touch_new_i2c_tt21100},
+    {BOARD_IO_TOUCH_GT1151, ESP_LCD_TOUCH_IO_I2C_GT1151_CONFIG(), 0, esp_lcd_touch_new_i2c_gt1151},
+};
+#define TOUCH_DRIVER_COUNT (sizeof TOUCH_DRIVERS / sizeof TOUCH_DRIVERS[0])
+
+static const touch_driver_t *driver_for(board_io_touch_kind_t kind)
+{
+    for (size_t entry = 0; entry < TOUCH_DRIVER_COUNT; entry++) {
+        if (TOUCH_DRIVERS[entry].kind == kind) {
+            return &TOUCH_DRIVERS[entry];
+        }
+    }
+    return &TOUCH_DRIVERS[0];
+}
+
 static esp_lcd_panel_io_i2c_config_t io_config_for(board_io_touch_kind_t kind)
 {
-    switch (kind) {
-        case BOARD_IO_TOUCH_GT911:
-            return (esp_lcd_panel_io_i2c_config_t) ESP_LCD_TOUCH_IO_I2C_GT911_CONFIG();
-        case BOARD_IO_TOUCH_CST816:
-            return (esp_lcd_panel_io_i2c_config_t) ESP_LCD_TOUCH_IO_I2C_CST816S_CONFIG();
-        case BOARD_IO_TOUCH_CST328:
-            return (esp_lcd_panel_io_i2c_config_t) ESP_LCD_TOUCH_IO_I2C_CST328_CONFIG();
-        case BOARD_IO_TOUCH_AXS15231B:
-            return (esp_lcd_panel_io_i2c_config_t) ESP_LCD_TOUCH_IO_I2C_AXS15231B_CONFIG();
-        case BOARD_IO_TOUCH_ST7123:
-            return (esp_lcd_panel_io_i2c_config_t) ESP_LCD_TOUCH_IO_I2C_ST7123_CONFIG();
-        case BOARD_IO_TOUCH_TT21100:
-            return (esp_lcd_panel_io_i2c_config_t) ESP_LCD_TOUCH_IO_I2C_TT21100_CONFIG();
-        case BOARD_IO_TOUCH_GT1151:
-            return (esp_lcd_panel_io_i2c_config_t) ESP_LCD_TOUCH_IO_I2C_GT1151_CONFIG();
-        case BOARD_IO_TOUCH_CHSC6X: {
-            /* The FT5x06's framing (one register byte, no control phase) at the CHSC6x's address. */
-            esp_lcd_panel_io_i2c_config_t chsc6x = ESP_LCD_TOUCH_IO_I2C_FT5x06_CONFIG();
-            chsc6x.dev_addr = BOARD_IO_CHSC6X_ADDRESS;
-            return chsc6x;
-        }
-        default:
-            return (esp_lcd_panel_io_i2c_config_t) ESP_LCD_TOUCH_IO_I2C_FT5x06_CONFIG();
+    const touch_driver_t *driver = driver_for(kind);
+    esp_lcd_panel_io_i2c_config_t io_config = driver->io_config;
+    if (driver->address) {
+        io_config.dev_addr = driver->address;
     }
+    return io_config;
 }
 
 static board_io_touch_create_t creator_for(board_io_touch_kind_t kind)
 {
-    switch (kind) {
-        case BOARD_IO_TOUCH_GT911:     return esp_lcd_touch_new_i2c_gt911;
-        case BOARD_IO_TOUCH_CST816:    return esp_lcd_touch_new_i2c_cst816s;
-        case BOARD_IO_TOUCH_CST328:    return esp_lcd_touch_new_i2c_cst328;
-        case BOARD_IO_TOUCH_AXS15231B: return esp_lcd_touch_new_i2c_axs15231b;
-        case BOARD_IO_TOUCH_CHSC6X:    return board_io_touch_new_chsc6x;
-        case BOARD_IO_TOUCH_ST7123:    return esp_lcd_touch_new_i2c_st7123;
-        case BOARD_IO_TOUCH_TT21100:   return esp_lcd_touch_new_i2c_tt21100;
-        case BOARD_IO_TOUCH_GT1151:    return esp_lcd_touch_new_i2c_gt1151;
-        default:                       return esp_lcd_touch_new_i2c_ft5x06;
-    }
+    return driver_for(kind)->create;
 }
 
 /* @req HW-64. The GT911's stored output range, against the frame the panel expects: taps scaled when

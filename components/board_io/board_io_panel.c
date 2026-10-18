@@ -155,8 +155,9 @@ static const board_io_panel_driver_t DRIVERS[] = {
 #if CONFIG_BOARD_IO_DRIVER_ILI9341
     {BOARD_IO_PANEL_ILI9341, BOARD_IO_BUS_SPI | BOARD_IO_BUS_I80, create_ili9341},
 #endif
+/* ILI9488 stays off SPI: the driver sets 16 bits a pixel, which SPI does not take (display-fleet#2548). */
 #if CONFIG_BOARD_IO_DRIVER_ILI9488
-    {BOARD_IO_PANEL_ILI9488, BOARD_IO_BUS_SPI | BOARD_IO_BUS_I80, create_ili9488},
+    {BOARD_IO_PANEL_ILI9488, BOARD_IO_BUS_I80, create_ili9488},
 #endif
 #if CONFIG_BOARD_IO_DRIVER_GC9A01
     {BOARD_IO_PANEL_GC9A01, BOARD_IO_BUS_SPI | BOARD_IO_BUS_I80, create_gc9a01},

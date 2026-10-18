@@ -36,8 +36,9 @@ static esp_err_t ch422g_write(i2c_master_dev_handle_t device, uint8_t value)
     return i2c_master_transmit(device, &value, 1, BOARD_IO_I2C_TIMEOUT_MS);
 }
 
-static esp_err_t ch422g_open(i2c_master_bus_handle_t bus, board_io_expander_handle_t expander)
+static esp_err_t ch422g_open(i2c_master_bus_handle_t bus, uint8_t address, board_io_expander_handle_t expander)
 {
+    (void) address;   /* the CH422G answers at fixed addresses */
     i2c_device_config_t system = {.dev_addr_length = I2C_ADDR_BIT_LEN_7, .device_address = CH422G_SYSTEM,
                                   .scl_speed_hz = 100000};
     i2c_device_config_t output = system;
@@ -88,6 +89,30 @@ static esp_err_t register_bit(board_io_expander_handle_t expander, uint8_t index
     return value == expander->registers[index] ? ESP_OK : register_write(expander, index, value);
 }
 
+static esp_err_t tca9554_open(i2c_master_bus_handle_t bus, uint8_t address, board_io_expander_handle_t expander)
+{
+    return esp_io_expander_new_i2c_tca9554(bus, address, &expander->chip);
+}
+
+static esp_err_t xl9535_open(i2c_master_bus_handle_t bus, uint8_t address, board_io_expander_handle_t expander)
+{
+    return esp_io_expander_new_i2c_tca95xx_16bit(bus, address, &expander->chip);
+}
+
+/* @req HW-67 @req HW-97 @req HW-150. One row per expander chip with a driver: how it opens, and the I2C address it
+ * decodes besides its own, which no other part on its bus may be sent to (0 none). */
+static const struct {
+    board_io_expander_kind_t kind;
+    esp_err_t              (*bring_up)(i2c_master_bus_handle_t bus, uint8_t address, board_io_expander_handle_t expander);
+    uint16_t                 claims;
+} EXPANDER_DRIVERS[] = {
+    {BOARD_IO_EXPANDER_CH422G, ch422g_open, CH422G_OUTPUT},
+    {BOARD_IO_EXPANDER_TCA9554, tca9554_open, 0},
+    {BOARD_IO_EXPANDER_XL9535, xl9535_open, 0},
+    {BOARD_IO_EXPANDER_PI4IOE5V6408, register_chip_open, 0},
+};
+#define EXPANDER_DRIVER_COUNT (sizeof EXPANDER_DRIVERS / sizeof EXPANDER_DRIVERS[0])
+
 esp_err_t board_io_expander_open(i2c_master_bus_handle_t bus, board_io_expander_kind_t kind, uint8_t address,
                                  board_io_expander_handle_t *out)
 {
@@ -95,21 +120,11 @@ esp_err_t board_io_expander_open(i2c_master_bus_handle_t bus, board_io_expander_
     ESP_RETURN_ON_FALSE(expander, ESP_ERR_NO_MEM, TAG, "no memory for the handle");
     expander->kind = kind;
     esp_err_t error = ESP_ERR_NOT_SUPPORTED;
-    switch (kind) {
-        case BOARD_IO_EXPANDER_CH422G:   /* answers at fixed addresses; `address` is not one of its choices */
-            error = ch422g_open(bus, expander);
+    for (size_t entry = 0; entry < EXPANDER_DRIVER_COUNT; entry++) {
+        if (EXPANDER_DRIVERS[entry].kind == kind) {
+            error = EXPANDER_DRIVERS[entry].bring_up(bus, address, expander);
             break;
-        case BOARD_IO_EXPANDER_TCA9554:
-            error = esp_io_expander_new_i2c_tca9554(bus, address, &expander->chip);
-            break;
-        case BOARD_IO_EXPANDER_XL9535:
-            error = esp_io_expander_new_i2c_tca95xx_16bit(bus, address, &expander->chip);
-            break;
-        case BOARD_IO_EXPANDER_PI4IOE5V6408:
-            error = register_chip_open(bus, address, expander);
-            break;
-        default:
-            break;
+        }
     }
     if (error != ESP_OK) {
         if (expander->system) {
@@ -127,7 +142,12 @@ esp_err_t board_io_expander_open(i2c_master_bus_handle_t bus, board_io_expander_
 
 uint16_t board_io_expander_claims(board_io_expander_kind_t kind)
 {
-    return kind == BOARD_IO_EXPANDER_CH422G ? CH422G_OUTPUT : 0;
+    for (size_t entry = 0; entry < EXPANDER_DRIVER_COUNT; entry++) {
+        if (EXPANDER_DRIVERS[entry].kind == kind) {
+            return EXPANDER_DRIVERS[entry].claims;
+        }
+    }
+    return 0;
 }
 
 esp_err_t board_io_expander_set(board_io_expander_handle_t expander, int pin, bool level)

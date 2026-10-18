@@ -73,6 +73,12 @@ const board_io_init_override_t *board_io_init_override(const char *board, board_
 /* True for a controller board_io drives over MIPI-DSI. */
 bool board_io_dsi_controller(board_io_panel_kind_t kind);
 
+/* How an RGB panel's controller is brought up before the host scans it: a 3-wire serial bus, or not at all (a pure TCON). */
+typedef enum { BOARD_IO_RGB_INIT_NONE, BOARD_IO_RGB_INIT_BUS } board_io_rgb_init_t;
+
+/* The init `controller` needs; NONE for NULL and a name with no row. @req HW-89 */
+board_io_rgb_init_t board_io_rgb_init(const char *controller);
+
 /* @req HW-90. One production revision of a board whose panel changed under the same name: how it is told apart on the
  * touch bus (an address that answers, and a byte its 16-bit register reads, -1 for any), then what drives it. */
 typedef struct {
