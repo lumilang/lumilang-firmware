@@ -1,0 +1,147 @@
+#!/usr/bin/env python3
+# @req HW-150 @req HW-151
+"""Tests for tools/hwsupport.py: the committed manifest equals the code, the manifest equals the tables it is read from, a table row
+added or removed moves boards, and an exception or a blocked node without an issue fails. Host only: nothing here ran on glass."""
+import copy
+import re
+import sys
+import tempfile
+from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+import hwsupport  # noqa: E402
+import lcdgolden  # noqa: E402
+
+fails = []
+
+
+def check(ok, what):
+    if not ok:
+        fails.append(what)
+
+
+def committed_equals_code(manifest):
+    """HW-150: the file on disk is what the code builds; the failure names the boards that moved."""
+    if hwsupport.text_of(manifest) != hwsupport.MANIFEST.read_text():
+        check(False, hwsupport.stale_message(hwsupport.committed(), manifest))
+
+
+def first_match(tokens, name):
+    """board_io_select.c's rule restated: the first row with a token the name contains, case blind."""
+    return next((family for row_tokens, family in tokens if any(token.lower() in name.lower() for token in row_tokens)), "unknown")
+
+
+def rows_equal_tables(manifest, directory):
+    """HW-150: each driver, switch, touch, expander and RGB row has a code row and the reverse, asked of the compiled code."""
+    switches = set(lcdgolden.kconfig_switches()) - {"BOARD_IO_BUS_QSPI"}
+    check({row["switch"].removeprefix("CONFIG_") for row in manifest["display"]["rows"]} == switches, "driver rows and Kconfig switches differ")
+    oracle = hwsupport.Oracle(directory, [])
+    names = oracle.ask("touch_names").splitlines()
+    check(sorted(names) == sorted(row["family"] for row in manifest["touch"]["families"]), f"touch families differ from the code's {names}")
+    for token, family in manifest["display"]["name_tokens"]:
+        check(oracle.panel_and_touch(token)[0] == family, f"name token {token} is not {family} in the compiled code")
+    for chip, kind in manifest["expanders"]:
+        check(oracle.expander(chip) == kind, f"expander token {chip} is not {kind} in the compiled code")
+    for prefix, init in manifest["display"]["rgb_controllers"]:
+        check(oracle.rgb_init(prefix) == ("1" if init == "bus" else "0"), f"RGB controller {prefix} init {init} differs from the compiled code")
+
+
+def classifier_agrees_with_tokens(manifest, results, directory):
+    """HW-150: for every controller, touch part and expander chip of the corpus the manifest's tokens give the compiled answer."""
+    oracle = hwsupport.Oracle(directory, [])
+    panel_tokens = [([token], family) for token, family in manifest["display"]["name_tokens"]]
+    touch_tokens = [(row["tokens"], row["family"]) for row in manifest["touch"]["families"]]
+    for ident, board, entry in hwsupport.load_boards():
+        source = board if board is not None else entry
+        panel, touch = source.get("panel") or {}, source.get("touch") or {}
+        name = hwsupport.controller_text(panel.get("controller"))
+        check(oracle.panel_and_touch(name)[0] == first_match(panel_tokens, name), f"{ident}: controller {name!r} reads differently in the code")
+        part = str(touch.get("controller") or "")
+        check(oracle.panel_and_touch(part)[1].lower() == first_match(touch_tokens, part).lower(), f"{ident}: touch {part!r} reads differently in the code")
+        for each in source.get("expanders") or []:
+            chip = str(each.get("chip") or "")
+            expected = next((kind for token, kind in manifest["expanders"] if token.lower() in chip.lower()), "none" if not chip.strip() else "refused")
+            check(oracle.expander(chip) == expected, f"{ident}: expander {chip!r} reads differently in the code")
+
+
+def rebuilt_without(directory, family):
+    """The manifest of a copy of board_io_panel.c with `family`'s driver row removed."""
+    source = lcdgolden.TABLE_SOURCE.read_text()
+    row = re.search(r"#if CONFIG_\w+\n\s+\{BOARD_IO_PANEL_%s, [^\n]*\n#endif\n" % family, source)
+    copy_path = Path(directory) / "board_io_panel.c"
+    copy_path.write_text(source.replace(row.group(0), ""))
+    real = lcdgolden.TABLE_SOURCE
+    lcdgolden.TABLE_SOURCE = copy_path
+    try:
+        return hwsupport.build(tempfile.mkdtemp(dir=directory))[0]
+    finally:
+        lcdgolden.TABLE_SOURCE = real
+
+
+def growth(manifest, directory):
+    """HW-150: a driver row removed from a copy of the table blocks boards; the real table, set against it, unlocks them."""
+    smaller = rebuilt_without(directory, "ST7789")
+    check(len(smaller["display"]["rows"]) == len(manifest["display"]["rows"]) - 1, "the copy lost its ST7789 row")
+    lines = hwsupport.differences(smaller, manifest)
+    unlocked = [ident for ident, each in manifest["verdicts"].items() if each["verdict"] == "supported" and smaller["verdicts"][ident]["verdict"] != "supported"]
+    check(unlocked, "a driver row added unlocked no board")
+    for ident in unlocked:
+        check(all(blocked["node"].startswith("controller:ST7789") for blocked in smaller["verdicts"][ident]["blocked"]), f"{ident} moved for another reason than the row")
+    check(not lines[-1].endswith("unlocks 0 board(s)"), "the diff counts the boards a row unlocks")
+    check(any(line.startswith("manifest section display changed") for line in lines), "the diff names the changed section")
+
+
+def exceptions_need_issues(manifest):
+    """HW-150 HW-151: an exception or a blocked node without an issue fails; the committed manifest has none."""
+    check(hwsupport.missing_issues(manifest) == [], f"issues missing: {hwsupport.missing_issues(manifest)}")
+    bare = copy.deepcopy(manifest)
+    bare["exceptions"][0].pop("issue", None)
+    check(hwsupport.missing_issues(bare), "an exception without an issue did not fail")
+    unmapped = copy.deepcopy(manifest)
+    unmapped["classes"].pop("pmic")
+    unmapped["verdicts"] = {ident: {**each, "blocked": [{**blocked, "issue": None} if blocked["node"].startswith("pmic") else blocked for blocked in each["blocked"]]}
+                            for ident, each in manifest["verdicts"].items()}
+    check(any(line.startswith("class pmic") or line.startswith("pmic") for line in hwsupport.missing_issues(unmapped)), "a blocked node without an issue did not fail")
+    for row in manifest["exceptions"]:
+        prefix, bus = row["node"].split(":")[1].upper().split("@")
+        users = [ident for ident, each in manifest["verdicts"].items()
+                 if any(blocked["node"].upper().startswith(f"CONTROLLER:{prefix}") and blocked["node"].endswith(f"@{bus.lower()}") for blocked in each["blocked"])]
+        check(users, f"exception {row['node']} blocks no board, so it is stale")
+
+
+def pilot_boards(manifest):
+    """HW-151: the twelve boards of the design, each at its verdict."""
+    verdicts = manifest["verdicts"]
+    expect = {"m5stack-tab5": "supported", "esp32-4848s040c": "supported", "waveshare-esp32-s3-smart-86-box": "supported",
+              "elecrow_crowpanel_epaper_42": "supported", "ad35_s3": "blocked", "adafruit_35_featherwing": "blocked",
+              "elecrow_crowpanel_hmi_35": "blocked", "m5stack_cores3": "blocked", "esp32_8048s043r": "supported",
+              "waveshare_esp32_p4_wifi6_touch_lcd_10_1": "supported", "adafruit_feather_esp32s2_tft": "blocked", "lilygo_t_rgb": "unknown"}
+    for ident, verdict in expect.items():
+        check(verdicts[ident]["verdict"] == verdict, f"{ident} is {verdicts[ident]['verdict']}, not {verdict}")
+    check([each["issue"] for each in verdicts["elecrow_crowpanel_hmi_35"]["blocked"]] == ["display-fleet#2548"], "hmi_35 is not blocked on display-fleet#2548")
+    check([each["issue"] for each in verdicts["adafruit_35_featherwing"]["blocked"]] == ["display-fleet#2146"], "featherwing is not blocked on display-fleet#2146")
+    check(verdicts["esp32_8048s043r"]["touch"] == "blocked", "the 8048S043R touch is not blocked (XPT2046 on an S3)")
+    check(verdicts["adafruit_feather_esp32s2_tft"]["blocked"][0]["node"] == "target:ESP32-S2", "the S2 board is not blocked on its target")
+    check(verdicts["ad35_s3"]["unknown"] == ["size:pixels"], "ad35_s3 does not list its missing size")
+
+
+def main():
+    with tempfile.TemporaryDirectory() as directory:
+        manifest, results = hwsupport.build(tempfile.mkdtemp(dir=directory))
+        committed_equals_code(manifest)
+        rows_equal_tables(manifest, tempfile.mkdtemp(dir=directory))
+        classifier_agrees_with_tokens(manifest, results, tempfile.mkdtemp(dir=directory))
+        growth(manifest, directory)
+        exceptions_need_issues(manifest)
+        pilot_boards(manifest)
+    if fails:
+        print(f"{len(fails)} problem(s):")
+        for each in fails:
+            print("  -", each)
+        return 1
+    print("hwsupport ok")
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())
