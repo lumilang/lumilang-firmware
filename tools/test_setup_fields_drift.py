@@ -2,7 +2,7 @@
 """
 @req HW-149
 
-panel/main/panel_setup.c's FIELDS table and lumilang-tools' setup_fields.json describe the same setup line: the same keys
+panel/main/panel_setup.c's FIELDS table (generated into setup_fields.inc) and lumilang-tools' setup_fields.json describe the same setup line: the same keys
 in the same order, each with the same kind, struct member, slot count or buffer size, confirm class and capability;
 the words, NVS keys and capabilities the schema names are in the sources that read them. A finding is a drift.
 
@@ -14,16 +14,19 @@ import re
 import sys
 from pathlib import Path
 
+import setupfields
+
 ROOT = Path(__file__).resolve().parent.parent
 MAIN = ROOT / "panel" / "main"
 SCHEMA = ROOT / "lumilang-tools" / "packages" / "board-fingerprint" / "setup_fields.json"
+TABLE = MAIN / "setup_fields.inc"  # tools/setupfields.py's output: the FIELDS table panel_setup.c includes
 CAP_MARKER = re.compile(r"@lumilang-cap (setup_[a-z0-9_]+)")
 CALL = re.compile(r"SETUP_(FIELD|TEXT)\(")
 BUFFER_KINDS = ("shape", "epd", "path", "pixel_by", "copy")  # words kept as text in a char array
 WORD_KINDS = ("bus", *BUFFER_KINDS)
 SIZED_KINDS = {"str": "size", "list": "count", "fit": "count", "rgb": "count"}
 # Named by the schema, carried by no @lumilang-cap marker yet; one the panel announces is a finding, so the set only shrinks.
-PENDING_CAPS = {"setup_dsicopy", "setup_batt", "setup_rotby_ppa"}
+PENDING_CAPS: set[str] = set()
 
 
 def balanced(text, start):
@@ -65,9 +68,9 @@ def panel_rows(source, header):
             confirm_class, key, kind, member, count = args
         sized = re.search(r"->(\w+)\)", count)
         rest = block[call.end() - 1 + len(arguments):block.find("\n", call.end())]
-        marker = None if CALL.search(rest) else CAP_MARKER.search(rest)
+        markers = [] if CALL.search(rest) else CAP_MARKER.findall(rest)
         rows.append({"key": key.strip('"'), "kind": kind[2:].lower(), "member": member, "count": sizes[sized[1]] if sized else int(count),
-                     "confirm": "confirm" if confirm_class == "SETUP_CONFIRM" else "free", "caps": {marker[1]} if marker else set()})
+                     "confirm": "confirm" if confirm_class == "SETUP_CONFIRM" else "free", "caps": set(markers)})
     return rows
 
 
@@ -93,14 +96,13 @@ def row_findings(row, field):
 
 def cap_findings(rows, fields):
     announced = {cap for row in rows for cap in row["caps"]}
-    named = {field["key"]: field["cap"] for field in fields if field["cap"] != "baseline"}
+    named = {field["key"]: {cap for cap in [field["cap"], *field.get("word_caps", {}).values()] if cap != "baseline"} for field in fields}
     out = []
     for row in rows:
-        cap = named.get(row["key"])
-        if cap and cap not in announced and cap not in PENDING_CAPS:
-            out.append(f"{row['key']}: the schema names {cap}, no @lumilang-cap marker carries it")
-        if row["caps"] and row["caps"] != {cap}:
-            out.append(f"{row['key']}: panel_setup.c announces {sorted(row['caps'])}, the schema {cap or 'baseline'}")
+        wanted = named.get(row["key"], set())
+        out += [f"{row['key']}: the schema names {cap}, no @lumilang-cap marker carries it" for cap in sorted(wanted - row["caps"] - PENDING_CAPS)]
+        if row["caps"] - wanted:
+            out.append(f"{row['key']}: panel_setup.c announces {sorted(row['caps'])}, the schema {sorted(wanted) or 'baseline'}")
     return out + pending_findings(announced, fields)
 
 
@@ -172,13 +174,14 @@ def check(what, ok, detail=""):
 
 
 def main():
-    source, header, config_source = (MAIN / "panel_setup.c").read_text(), (MAIN / "panel.h").read_text(), (MAIN / "panel_config.c").read_text()
-    others, schema = [(MAIN / "pixel_fix.c").read_text()], json.loads(SCHEMA.read_text())
+    source, header, config_source = TABLE.read_text(), (MAIN / "panel.h").read_text(), (MAIN / "panel_config.c").read_text()
+    others, schema = [(MAIN / "panel_setup.c").read_text(), (MAIN / "pixel_fix.c").read_text()], json.loads(SCHEMA.read_text())
     found = findings(source, header, config_source, others, schema)
     if "--report" in sys.argv:
         print("\n".join(found) or "no drift")
         return 1 if found else 0
     check("panel_setup.c's FIELDS and setup_fields.json agree", not found, "; ".join(found))
+    check("setup_fields.inc is what the generator writes from the schema", setupfields.render(schema) == source)
     rows = panel_rows(source, header)
     check("the table reads: the first key is id, the last batt, and pxa carries its capability",
           rows[0]["key"] == "id" and rows[-1]["key"] == "batt" and next(row for row in rows if row["key"] == "pxa")["caps"] == {"setup_pxa"})
@@ -186,6 +189,9 @@ def main():
         doc = json.loads(json.dumps(schema))
         edit(doc)
         check(f"{what} is named", any(expected in finding for finding in findings(source, header, config_source, others, doc)), expected)
+    stale = json.loads(json.dumps(schema))
+    field_of(stale, "bgr")["help"] += " and more"
+    check("a schema edited without `setupfields.py write` leaves the table stale", setupfields.render(stale) != source)
     for what, expected, edit in SOURCE_SLIPS:
         check(f"{what} is named", any(expected in finding for finding in findings(edit(source), header, config_source, others, schema)), expected)
     print(f"\n{len(failures)} failed" if failures else "\nall passed")

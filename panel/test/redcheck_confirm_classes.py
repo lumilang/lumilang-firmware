@@ -2,7 +2,7 @@
 """
 redcheck_confirm_classes - each rule of HW-143 has a mutant, and the host tests go red on it.
 
-Rewrites panel/main/screen_confirm.c and panel_setup.c one mutation at a time and puts them back; not in CI.
+Rewrites panel/main/screen_confirm.c, panel_setup.c and setup_fields.inc one mutation at a time and puts them back; not in CI.
 Run it from anywhere: python3 panel/test/redcheck_confirm_classes.py [--list]
 
 @req HW-143
@@ -15,6 +15,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[2]
 CONFIRM = ROOT / "panel/main/screen_confirm.c"
 SETUP = ROOT / "panel/main/panel_setup.c"
+TABLE = ROOT / "panel/main/setup_fields.inc"
 
 MUTANTS = [
     ("the digest hashes every field", CONFIRM,
@@ -52,9 +53,9 @@ MUTANTS = [
     ("a first setup is later", CONFIRM,
      'source[0] && panel_nvs_text_get(TRIAL, "kept", kept, sizeof(kept)) &&',
      'source[0] && (panel_nvs_text_get(TRIAL, "kept", kept, sizeof(kept)) || 1) &&'),
-    ("a display pin is free", SETUP,
+    ("a display pin is free", TABLE,
      'SETUP_FIELD(SETUP_CONFIRM, "sig"', 'SETUP_FIELD(SETUP_FREE, "sig"'),
-    ("a battery pin asks", SETUP,
+    ("a battery pin asks", TABLE,
      'SETUP_FIELD(SETUP_FREE, "batt"', 'SETUP_FIELD(SETUP_CONFIRM, "batt"'),
 ]
 

@@ -133,9 +133,9 @@ bool cap_control_device(char *out, size_t n);
 /* The image's LumiLang features as a JSON array (tools/lumilangcaps.py), with `i2c`/`uart` where the board lends one
  * (HW-58); NULL: none known. @req DEV-18 */
 #if PANEL_PYTHON
-#define CAP_CONTROL_CAPS_MAX 169   /* and `python`, only in an image that carries it (PLG-102) */
+#define CAP_CONTROL_CAPS_MAX 217   /* and `python`, only in an image that carries it (PLG-102) */
 #else
-#define CAP_CONTROL_CAPS_MAX 161
+#define CAP_CONTROL_CAPS_MAX 208
 #endif
 const char *cap_control_caps(void);
 

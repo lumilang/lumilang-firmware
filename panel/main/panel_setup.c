@@ -122,6 +122,13 @@ static void emit(const char *fmt, ...)
     }
 }
 
+/* @req HW-147. A line over the buffer is refused whole; a cut tail dropped fields without a word. */
+static void line_refused(void)
+{
+    emit("{\"t\":\"setup\",\"stored\":false,\"err\":\"line too long\",\"max\":%d,"
+         "\"note\":\"nothing was run or stored; a line is at most %d bytes.\"}", SETUP_LINE_MAX - 1, SETUP_LINE_MAX - 1);
+}
+
 /* A value safe to print inside a JSON string without escaping. */
 static bool json_plain(const char *s)
 {
@@ -145,27 +152,6 @@ static char *split(char *s)
         *s++ = '\0';
     }
     return s;
-}
-
-/* @req SEC-24. What the board is, said at boot; a MAC is identity and is never printed. */
-void panel_setup_announce(const panel_config_t *cfg)
-{
-    esp_chip_info_t chip;
-    esp_chip_info(&chip);
-    const char *model = chip.model == CHIP_ESP32S3 ? "ESP32-S3"
-                      : chip.model == CHIP_ESP32   ? "ESP32"
-                      : chip.model == CHIP_ESP32S2 ? "ESP32-S2"
-                      : chip.model == CHIP_ESP32C3 ? "ESP32-C3" : "unknown";
-
-    const esp_app_desc_t *app = esp_app_get_description();
-
-    /* `wifi` says whether a re-install kept a network. @req WEB-16 */
-    emit("{\"t\":\"panel\",\"chip\":\"%s\",\"version\":\"%s\","
-         "\"cfg\":\"%s\",\"id\":\"%s\",\"panel\":\"%dx%d\",\"wifi\":%s%s}",
-         model, app ? app->version : "unknown",
-         cfg->from_nvs ? "stored" : "none", printable(cfg->id),
-         cfg->width, cfg->height, panel_wifi_have_creds() ? "true" : "false",
-         cfg->power_refused ? ",\"pwr_refused\":true" : "");   /* @req HW-83 */
 }
 
 /* ---- parsing ------------------------------------------------------------ */
@@ -292,48 +278,17 @@ typedef struct {
 #define SETUP_FIELD(class, key, kind, m, count) {key, kind, class, count, (uint16_t) offsetof(panel_config_t, m)}
 #define SETUP_TEXT(class, key, m) SETUP_FIELD(class, key, F_STR, m, sizeof(((panel_config_t *) 0)->m))
 
-/* @req WEB-16 @req HW-143
- * Every key `setup` writes to NVS; a new field is one entry here and names its class. */
-static const setup_field_t FIELDS[] = {
-    SETUP_TEXT(SETUP_CONFIRM, "id", id), SETUP_TEXT(SETUP_CONFIRM, "ctrl", controller), SETUP_FIELD(SETUP_CONFIRM, "bus", F_BUS, bus, 1),
-    SETUP_FIELD(SETUP_CONFIRM, "w", F_INT, width, 1), SETUP_FIELD(SETUP_CONFIRM, "h", F_INT, height, 1), SETUP_FIELD(SETUP_CONFIRM, "dw", F_INT, data_width, 1),
-    SETUP_FIELD(SETUP_CONFIRM, "sig", F_LIST, sig, 8),          /* @req WEB-24: SPI's eighth is the e-paper BUSY */
-    SETUP_FIELD(SETUP_CONFIRM, "data", F_LIST, data, 16),
-    SETUP_FIELD(SETUP_CONFIRM, "bl_low", F_BOOL, backlight_active_low, 1), SETUP_FIELD(SETUP_CONFIRM, "swap_xy", F_BOOL, swap_xy, 1),
-    SETUP_FIELD(SETUP_CONFIRM, "mirror_x", F_BOOL, mirror_x, 1), SETUP_FIELD(SETUP_CONFIRM, "mirror_y", F_BOOL, mirror_y, 1),
-    SETUP_FIELD(SETUP_FREE, "bgr", F_BOOL, bgr, 1), SETUP_FIELD(SETUP_CONFIRM, "swap_bytes", F_BOOL, swap_bytes, 1),
-    SETUP_FIELD(SETUP_FREE, "invert", F_BOOL, invert, 1),
-    /* @req HW-70: degrees shown and mounted, who turns (auto, controller, cpu, ppa), a raw MADCTL byte at boot (-1 none) */
-    SETUP_FIELD(SETUP_CONFIRM, "rot", F_ROT, rotation, 1), SETUP_FIELD(SETUP_CONFIRM, "rotm", F_ROT, rotation_mount, 1),
-    SETUP_FIELD(SETUP_CONFIRM, "rotby", F_PATH, rotate_by, sizeof(((panel_config_t *) 0)->rotate_by)), SETUP_FIELD(SETUP_CONFIRM, "madctl", F_BYTE, madctl, 1),
-    SETUP_FIELD(SETUP_CONFIRM, "tsda", F_INT, touch_sda, 1), SETUP_FIELD(SETUP_CONFIRM, "tscl", F_INT, touch_scl, 1), SETUP_FIELD(SETUP_CONFIRM, "trst", F_INT, touch_rst, 1),   /* @req HW-32 */
-    SETUP_TEXT(SETUP_CONFIRM, "tctrl", touch_controller),
-    SETUP_FIELD(SETUP_CONFIRM, "tirq", F_INT, touch_int, 1), SETUP_FIELD(SETUP_CONFIRM, "tadr", F_INT, touch_addr, 1),   /* @req HW-64: GT911 INT, address */
-    SETUP_FIELD(SETUP_CONFIRM, "tcs", F_INT, touch_cs, 1), SETUP_FIELD(SETUP_CONFIRM, "tmiso", F_INT, touch_miso, 1),   /* @req HW-40: SPI touch */
-    SETUP_FIELD(SETUP_CONFIRM, "tcal", F_FIT, touch_calibration, 5),   /* @req HW-40: an XPT2046's fit x0,x1,y0,y1,swap (xpt2046_fit.h) */
-    SETUP_FIELD(SETUP_FREE, "wmm", F_INT, width_mm, 1), SETUP_FIELD(SETUP_FREE, "hmm", F_INT, height_mm, 1),   /* @req HW-11 */
-    SETUP_FIELD(SETUP_FREE, "dmm", F_INT, diagonal_mm, 1), SETUP_FIELD(SETUP_FREE, "pxa", F_ASPECT, pixel_aspect, 1),   /* @req HW-95 @lumilang-cap setup_pxa */
-    SETUP_FIELD(SETUP_CONFIRM, "pxby", F_PIXEL_BY, pixel_by, sizeof(((panel_config_t *) 0)->pixel_by)),   /* @req HW-95 @lumilang-cap setup_pxby */
-    SETUP_FIELD(SETUP_CONFIRM, "dsicopy", F_COPY, dsi_copy, sizeof(((panel_config_t *) 0)->dsi_copy)),   /* @req HW-93: auto | ppa | cpu */
-    SETUP_FIELD(SETUP_FREE, "shape", F_SHAPE, shape, sizeof(((panel_config_t *) 0)->shape)),
-    SETUP_FIELD(SETUP_CONFIRM, "epd", F_EPD, epd, sizeof(((panel_config_t *) 0)->epd)),   /* @req HW-46: proven | tricolour */
-    SETUP_TEXT(SETUP_FREE, "epdopt", epd_opt),              /* the tri-colour mode the board file declares: bwr | bwy */
-    SETUP_FIELD(SETUP_CONFIRM, "rgb", F_RGB, rgb, 8),           /* pclk_hz,hpw,hbp,hfp,vpw,vbp,vfp,flags */
-    SETUP_FIELD(SETUP_CONFIRM, "rgbrst", F_BOOL, rgb.restart_vsync, 1), SETUP_FIELD(SETUP_CONFIRM, "bb", F_INT, rgb.bb_lines, 1),   /* @req HW-31: RGB DMA guards */
-    SETUP_FIELD(SETUP_CONFIRM, "gap", F_LIST, gap_x, 2),        /* @req HW-4: gap_x, gap_y are adjacent; absent is 0 */
-    SETUP_FIELD(SETUP_CONFIRM, "ispi", F_LIST, init_spi, 3),    /* @req HW-31: cs,sck,sda of the 3-wire init bus */
-    SETUP_FIELD(SETUP_CONFIRM, "keys", F_LIST, keys, 6),        /* @req HW-33 @req HW-42: key GPIOs in role-set order */
-    SETUP_FIELD(SETUP_CONFIRM, "dsi", F_LIST, dsi_lanes, 4),    /* @req HW-69: lanes, Mbps a lane, PHY LDO channel, its mV */
-    SETUP_TEXT(SETUP_CONFIRM, "exp", expander), SETUP_FIELD(SETUP_CONFIRM, "expa", F_INT, expander_address, 1),   /* @req HW-67: chip, 7-bit address */
-    SETUP_FIELD(SETUP_CONFIRM, "expbus", F_LIST, expander_bus, 2),   /* sda, scl */
-    SETUP_FIELD(SETUP_CONFIRM, "expio", F_LIST, expander_pins, 7),   /* backlight, lcd reset, lcd power, touch reset, init cs, sck, sda */
-    SETUP_FIELD(SETUP_CONFIRM, "explow", F_INT, expander_low, 1),    /* bit per role: active low; absent, both resets */
-    SETUP_FIELD(SETUP_CONFIRM, "expup", F_INT, expander_pull_up, 1),  /* bit per role: released to the chip's pull-up, never driven high */
-    SETUP_FIELD(SETUP_CONFIRM, "exhold", F_HOLDS, expander_holds, sizeof(((panel_config_t *) 0)->expander_holds)),   /* 0xAA:P:L,... */
-    SETUP_FIELD(SETUP_CONFIRM, "pwr", F_POWER, power_enable, sizeof(((panel_config_t *) 0)->power_enable)),   /* @req HW-83 */
-    SETUP_FIELD(SETUP_CONFIRM, "sdio", F_LIST, coprocessor_pins, 7),        /* @req HW-88: the coprocessor's clk,cmd,d0,d1,d2,d3,reset */
-    SETUP_FIELD(SETUP_FREE, "batt", F_LIST, battery, 4),                 /* @req HW-132: ADC pin, divider in hundredths, enable pin, chemistry */
-};
+/* @req WEB-16 @req HW-143 @req HW-149
+ * Every key `setup` writes to NVS, from the schema (tools/setupfields.py); a new field names its class there. */
+typedef struct {
+    const char *name;
+    uint8_t buses;          /* bit per panel_bus_t it is expected on; 0 every bus */
+    const char *keys;       /* alternatives split by a space, the keys of one by a plus */
+    const char *text;       /* what the panel does without it */
+} setup_lack_t;
+
+#include "setup_fields.inc"
+_Static_assert(SETUP_LINE_MAX == SETUP_LINE_BYTES + 1, "the line buffer holds the schema's line limit and its NUL");
 _Static_assert(offsetof(panel_config_t, gap_y) == offsetof(panel_config_t, gap_x) + sizeof(int), "gap= writes gap_x, gap_y as a pair");
 _Static_assert(offsetof(panel_config_t, dsi_ldo_mv) == offsetof(panel_config_t, dsi_lanes) + 3 * sizeof(int),
                "dsi= writes lanes, Mbps, LDO channel and mV as four adjacent ints");
@@ -354,6 +309,97 @@ bool panel_setup_key_confirms(const char *key)
 {
     const setup_field_t *field = field_named(key);
     return !field || field->confirm;
+}
+
+static bool s_lacks_logged;   /* the announce repeats; the log does not */
+
+/* The key is wired: a number above 0, or a list with no -1 in it. */
+static bool key_present(const char *key, size_t length, const panel_config_t *config)
+{
+    char name[16];
+    if (length >= sizeof(name)) {
+        return false;
+    }
+    memcpy(name, key, length);
+    name[length] = '\0';
+    const setup_field_t *field = field_named(name);
+    if (!field) {
+        return false;
+    }
+    const int *value = (const int *) ((const char *) config + field->off);
+    for (int item = 0; item < (field->kind == F_LIST ? field->count : 1); item++) {
+        if (field->kind == F_LIST ? value[item] < 0 : value[item] <= 0) {
+            return false;
+        }
+    }
+    return true;
+}
+
+/* @req HW-11. A stored line lacks an expected field when none of its alternatives is whole on its bus. */
+static bool lack_found(const setup_lack_t *lack, const panel_config_t *config)
+{
+    if (lack->buses && !(lack->buses & (1u << config->bus))) {
+        return false;
+    }
+    for (const char *at = lack->keys;;) {
+        bool whole = true;
+        for (;;) {
+            size_t length = strcspn(at, "+ ");
+            whole = key_present(at, length, config) && whole;
+            at += length;
+            if (*at != '+') {
+                break;
+            }
+            at++;
+        }
+        if (whole) {
+            return false;
+        }
+        if (!*at) {
+            return true;
+        }
+        at++;
+    }
+}
+
+/* @req HW-11. The names of the expected fields this stored line lacks, as JSON strings; the first call logs each. */
+static void lacks_listed(const panel_config_t *config, char *out, size_t size)
+{
+    out[0] = '\0';
+    for (size_t lack_index = 0; config->from_nvs && lack_index < sizeof(LACKS) / sizeof(LACKS[0]); lack_index++) {
+        const setup_lack_t *lack = &LACKS[lack_index];
+        if (lack_found(lack, config)) {
+            snprintf(out + strlen(out), size - strlen(out), "%s\"%s\"", out[0] ? "," : "", lack->name);
+            if (!s_lacks_logged) {
+                ESP_LOGW(TAG, "no %s: %s", lack->name, lack->text);
+            }
+        }
+    }
+    s_lacks_logged = true;
+}
+
+/* @req SEC-24. What the board is, said at boot; a MAC is identity and is never printed. */
+void panel_setup_announce(const panel_config_t *config)
+{
+    esp_chip_info_t chip;
+    esp_chip_info(&chip);
+    const char *model = chip.model == CHIP_ESP32S3 ? "ESP32-S3"
+                      : chip.model == CHIP_ESP32   ? "ESP32"
+                      : chip.model == CHIP_ESP32S2 ? "ESP32-S2"
+                      : chip.model == CHIP_ESP32C3 ? "ESP32-C3" : "unknown";
+
+    const esp_app_desc_t *app = esp_app_get_description();
+    char lacking[SETUP_LACKS_JSON_BYTES];
+    lacks_listed(config, lacking, sizeof(lacking));
+
+    /* `wifi` says whether a re-install kept a network; `caps` which setup keys this image reads. @req WEB-16 @req HW-147 */
+    emit("{\"t\":\"panel\",\"chip\":\"%s\",\"version\":\"%s\","
+         "\"cfg\":\"%s\",\"id\":\"%s\",\"panel\":\"%dx%d\",\"wifi\":%s%s,\"caps\":" SETUP_CAPS "%s%s%s}",
+         model, app ? app->version : "unknown",
+         config->from_nvs ? "stored" : "none", printable(config->id),
+         config->width, config->height, panel_wifi_have_creds() ? "true" : "false",
+         config->power_refused ? ",\"pwr_refused\":true" : "",   /* @req HW-83 */
+         lacking[0] ? ",\"lacks\":[" : "", lacking, lacking[0] ? "]" : "");
 }
 
 /* A full line's starting point: everything absent reads as not wired. */
@@ -1030,6 +1076,9 @@ static void setup_line(char *args)
 
 static void cmd_setup(char *args)
 {
+    if (!s_say && strlen(args) > 64 && strncmp(args, "len=", 4)) {
+        ESP_LOGW(TAG, "a setup line of %d bytes came without len=; bytes lost on the way would not be named", (int) strlen(args));   /* @req HW-147 */
+    }
     if (length_kept(&args)) {
         setup_line(args);
     }
@@ -1066,9 +1115,12 @@ void panel_setup_remote(const char *fields, void (*say)(const char *line))
     if (s_dispatch_lock) {
         xSemaphoreTake(s_dispatch_lock, portMAX_DELAY);
     }
-    strlcpy(line, fields, sizeof(line));
     s_say = say;
-    cmd_setup(line);   /* does not return when it stores */
+    if (strlcpy(line, fields, sizeof(line)) >= sizeof(line)) {
+        line_refused();
+    } else {
+        cmd_setup(line);   /* does not return when it stores */
+    }
     s_say = NULL;
     if (s_dispatch_lock) {
         xSemaphoreGive(s_dispatch_lock);
@@ -1430,7 +1482,7 @@ bool panel_setup_feed(const char *line)
         return false;
     }
     if (strlcpy(copy, line, sizeof(copy)) >= sizeof(copy)) {
-        emit("{\"t\":\"err\",\"msg\":\"line over %d characters\"}", (int) sizeof(copy) - 1);
+        line_refused();
     } else {
         dispatch(copy);
     }
@@ -1462,13 +1514,20 @@ static void setup_task(void *arg)
     int (*read_byte)(uint8_t *) = (int (*)(uint8_t *)) arg;
     char line[SETUP_LINE_MAX];
     size_t len = 0;
+    bool too_long = false;
 
     for (;;) {
         uint8_t ch;
         if (read_byte(&ch) != 1 || ch == '\r') {
             continue;
         }
-        if (ch == '\n') {
+        if (ch == '\n' && too_long) {
+            xSemaphoreTake(s_dispatch_lock, portMAX_DELAY);
+            line_refused();
+            xSemaphoreGive(s_dispatch_lock);
+            len = 0;
+            too_long = false;
+        } else if (ch == '\n') {
             line[len] = '\0';     /* a value keeps its trailing spaces (WEB-16) */
             if (bfp_line_looks_typed(line)) {   /* @req HW-34: con.u0 / con.usj */
                 *(read_byte == read_uart ? &s_typed_u0 : &s_typed_usj) = true;
@@ -1479,6 +1538,8 @@ static void setup_task(void *arg)
             len = 0;
         } else if (len < sizeof(line) - 1) {
             line[len++] = (char) ch;
+        } else {
+            too_long = true;
         }
     }
 }
