@@ -703,6 +703,17 @@ def test_an_epaper_line_carries_busy():
     check("an SPI LCD's line keeps seven pins", "sig=1,2,-1,3,4,5,-1 " in mksite.board_setup(lcd))
 
 
+def test_a_diagonal_stated_in_inch_reaches_the_line():
+    """HW-11: diagonal_inch alone gives dmm = round(inch x 25.4); a stated diagonal_mm wins."""
+    panel = {"interface": "spi", "unverified": False, "sck": 1, "mosi": 2, "cs": 3, "dc": 4, "rst": 5}
+    board = {"panel": panel, "mcu": {"unverified": False}, "id": "x", "diagonal_inch": 2.8}
+    check("2.8 in is 71 mm", " dmm=71" in mksite.board_setup(board), mksite.board_setup(board))
+    check("a stated diagonal_mm wins", " dmm=60" in mksite.board_setup({**board, "panel": {**panel, "diagonal_mm": 60}}))
+    check("a stated active area leaves dmm out", "dmm" not in mksite.board_setup({**board, "panel": {**panel, "width_mm": 40, "height_mm": 50}}))
+    del board["diagonal_inch"]
+    check("no size, no dmm", "dmm" not in mksite.board_setup(board))
+
+
 def test_the_tab5_line_is_the_one_the_cut_short_test_uses():
     """HW-147: the longest line on file, as panel/test/test_setup_door.c cuts it (tab5_line.h)."""
     board = mksite.read_board(ROOT / "boards" / "m5stack-tab5.yml")
@@ -1085,19 +1096,19 @@ def test_a_patched_header_keeps_its_digest():
 
 
 def test_a_marketed_size_changes_no_setup_line():
-    """HW-109: diagonal_inch and diagonal_marketed label the picker; the setup line's sizes come from the millimetres."""
+    """HW-109: diagonal_marketed labels the picker; the setup line's sizes come from the millimetres or diagonal_inch."""
     import copy
     labelled = 0
     for path in sorted((ROOT / "boards" / "experimental").glob("*.yml")):
         board = mksite.read_board(path)
         bare = copy.deepcopy(board)
         for holder in (bare, bare.get("panel") or {}):
-            for key in [key for key in holder if key.startswith(("diagonal_inch", "diagonal_marketed"))]:
+            for key in [key for key in holder if key.startswith("diagonal_marketed")]:
                 del holder[key]
         labelled += board != bare
         if mksite.board_setup(board, unverified_ok=True) != mksite.board_setup(bare, unverified_ok=True):
             check(f"{path.stem}: the diagonal labels leave its setup line alone", False)
-    check("some boards carry the labels, and none changes its line", labelled > 20, labelled)
+    check("some boards carry the label, and none changes its line", labelled > 20, labelled)
 
 
 

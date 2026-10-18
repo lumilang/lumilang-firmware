@@ -166,6 +166,15 @@ def whole_millimetres(panel):
     return (mm(area[0]), mm(area[1])) if area else (0, 0)
 
 
+def diagonal_millimetres(board):
+    """The diagonal in decimal mm: panel.diagonal_mm, else diagonal_inch x 25.4 where no active area is stated (inch stays the stored unit); None without one."""
+    panel = board.get("panel") or {}
+    inch = board.get("diagonal_inch")
+    if panel.get("diagonal_mm") is None and isinstance(inch, (int, float)) and not isinstance(inch, bool) and not active_area(panel):
+        return inch * 25.4
+    return panel.get("diagonal_mm")
+
+
 def pixel_aspect(panel):
     """The setup line's `pxa`: a pixel's width over its height times 1000, from active_area(); None without one."""
     area = active_area(panel)

@@ -73,7 +73,7 @@ def rows(b):
             ("tcs", "i32", max(-1, boardgen.pin(tpins.get("cs")))), ("tmiso", "i32", max(-1, boardgen.pin(tpins.get("miso")))),
             ("tctrl", "string", t.get("controller", "")),
             ("wmm", "i32", width_millimetres), ("hmm", "i32", height_millimetres),
-            ("dmm", "i32", boardgen.mm(p.get("diagonal_mm"))), ("shape", "string", boardgen.shape_of(p.get("shape")))]
+            ("dmm", "i32", boardgen.mm(boardgen.diagonal_millimetres(b))), ("shape", "string", boardgen.shape_of(p.get("shape")))]
     out += gt911_rows(t, tpins, b)
     keys = boardgen.key_gpios(b)   # @req HW-42: role-set order, as panel_config.c reads k0..k5
     out += [(f"k{i}", "i32", max(-1, keys[i]) if i < len(keys) else -1) for i in range(6)]
