@@ -58,7 +58,7 @@ TOUCH_SPELLINGS = {"CST328": "CST328", "AXS15231": "AXS15231B", "AXS15231B": "AX
                    "TT21100 / GT911 (runtime auto-detected via I2C probe)": "GT911"}
 
 # No driver and no init to borrow: the panel refuses it and experimental_boards.py leaves the board out, so the corpus may hold it.
-UNDRIVEN = ("GC9309",)
+UNDRIVEN = ("GC9309", "JD9855")
 
 # What the panel image does with names a board might give (HW-65).
 CHOICES = {"XYZ9999": ("refused", "unknown"), "ST7789V": ("own", "st7789"), "ST7796S": ("own", "st7796"),
