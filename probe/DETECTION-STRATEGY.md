@@ -61,6 +61,8 @@ assumptions live, and it mattered here more than either number did.
 
 ### The ceiling
 
+These figures are of the 261-board corpus of 2026-09; `boards/board-data.json` holds 393 boards on 2026-10-18 and they were not recomputed.
+
 | claim | figure |
 |---|---|
 | corpus boards uniquely identifiable on every signal the probe can obtain | **231/261 (89%)** |
@@ -474,7 +476,7 @@ Each one has already produced false data on real hardware.
 | `touch.hold` as an identity signal | the finger test belongs to the touch *transform*, not to board identity; the I2C address is the fingerprint |
 | the backlight tier sweep as a *filter* on candidates | 12 questions to produce one wrong exclusion; after 8.3 the surviving candidates name their own backlight pin, so this becomes a one-pin confirmation |
 | `bl.glow` / `bl.confirm` bisection over 23 pins | a search the pin inventory has already answered for 41% of boards outright, and narrowed to a median of two candidates for the rest |
-| the raw additive branch of `score_impl()` | replaced by §3; `pl_bus_undrivable_why()` and the reserved/taken/degenerate gates all stay — they name a class of error |
+| the raw additive branch of `score_impl()` | replaced by §3; `pl_bus_probe_cannot_draw_why()` and the reserved/taken/degenerate gates all stay — they name a class of error |
 | `discover_rgb.inc`'s controller-less premise (line 9) and the failure hierarchy resting on it | factually wrong for ST7701, which is 11 corpus boards and both unidentified RGB sessions |
 
 Kept, explicitly: every safety rule in `PROBING.md` §8; the I2C rules 2–5; the

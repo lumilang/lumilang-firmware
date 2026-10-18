@@ -248,7 +248,7 @@ static bool on_trans_done(esp_lcd_panel_io_handle_t io,
 static int lcd_pin(int v) { return v == PIN_NONE ? -1 : v; }
 
 /* Is this board file complete enough to drive from, on a bus this build has?
- * Must cover every bus this build can drive (62.5% of the corpus is SPI) -
+ * Must cover every bus this build can drive (SPI is the largest share of the corpus) -
  * a schematic-verified board file is the best evidence available and must
  * not be treated as less usable than a harvested candidate. PIN_NONE (-2)
  * is a fact - "sourced, not wired" - and passes to esp_lcd as -1. PIN_UNKNOWN
@@ -256,7 +256,7 @@ static int lcd_pin(int v) { return v == PIN_NONE ? -1 : v; }
  * disqualifies a file here. */
 bool probe_pins_known(const probe_board_t *b)
 {
-    if (!pl_bus_drivable((pl_bus_t) b->bus, probe_chip_kind())) {
+    if (!pl_bus_probe_draws((pl_bus_t) b->bus, probe_chip_kind())) {
         return false;
     }
     /* Slots 0-6 (the bus's own required roles) must all be sourced.
@@ -725,7 +725,7 @@ static bool rgb_panel_up(const probe_board_t *b)
 #else
 static bool rgb_panel_up(const probe_board_t *b)
 {
-    /* Unreachable: pl_bus_drivable already refused, above, with a sentence
+    /* Unreachable: pl_bus_probe_draws already refused, above, with a sentence
      * about this die. Present so the two builds compile the same call. */
     (void) b;
     return false;
@@ -772,14 +772,14 @@ static int never_driven_hit(const probe_board_t *b)
  * any pin another chip's output holds (HW-8). True having said why. */
 static bool bring_up_refused(const probe_board_t *b)
 {
-    if (!pl_bus_drivable((pl_bus_t) b->bus, probe_chip_kind())) {
+    if (!pl_bus_probe_draws((pl_bus_t) b->bus, probe_chip_kind())) {
         probe_emitf("{\"t\":\"refused\",\"id\":\"%s\",\"bus\":\"%s\","
                     "\"msg\":\"this is a %s panel and %s. Its pins mean "
                     "different things on that bus, so driving them would be a "
                     "guess dressed as a test\"}",
                     b->id, pl_bus_name((pl_bus_t) b->bus),
                     pl_bus_name((pl_bus_t) b->bus),
-                    pl_bus_undrivable_why((pl_bus_t) b->bus, probe_chip_kind()));
+                    pl_bus_probe_cannot_draw_why((pl_bus_t) b->bus, probe_chip_kind()));
         return true;
     }
     int hit = never_driven_hit(b);

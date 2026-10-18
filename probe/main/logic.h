@@ -143,22 +143,16 @@ pl_bl_tier_t pl_backlight_tier(const char *state, int mv, int mv_up);
 #define PL_DIVIDER_FLOOR_MV 250
 #define PL_DIVIDER_CEIL_MV  2900
 
-/* Which buses this build can put a pixel on. RGB is a real corpus bus
- * (16.2%, 42 boards) and must be scored, not excluded - excluding it once
- * mis-ranked a real RGB panel as a wrong SPI one, since the right answer
- * wasn't in the set being ranked. Drivability is a die property, not an
- * image one: `SOC_LCD_RGB_SUPPORTED` (LCD_CAM) exists only on the S3, so
- * a classic ESP32's refusal names the real reason. QSPI/MIPI-DSI/I2C stay
- * undrivable everywhere. Incident: ~/research/probe-logic-h-code-diet-2026-09-17.md#2. */
+/* RGB is scored, not excluded: excluding it once mis-ranked a real RGB panel as a wrong SPI one. RGB needs LCD_CAM, which only the S3 has. */
 
 /* True for a bus this build can actually initialise and send a pixel on, on
  * this chip. RGB needs the LCD_CAM peripheral, which only the S3 has here. */
-bool pl_bus_drivable(pl_bus_t bus, pl_chip_t chip);
-/* The ranker's `drivable: false` (lumilang-tools rank.js busDrivable) is this function's negation; test_p4 holds the matrix. @req SRV-89 */
+bool pl_bus_probe_draws(pl_bus_t bus, pl_chip_t chip);
+/* The ranker's `probe_draws: false` (lumilang-tools rank.js probeDraws) is this function's negation; test_p4 holds the matrix. Whether a firmware drives a board is the ranker's `drivable`, not this. @req SRV-89 */
 
 /* Why a bus is out of reach, for a refusal that says something true. NULL when
- * the bus is drivable. */
-const char *pl_bus_undrivable_why(pl_bus_t bus, pl_chip_t chip);
+ * the probe draws on the bus. */
+const char *pl_bus_probe_cannot_draw_why(pl_bus_t bus, pl_chip_t chip);
 
 /* The name a report uses. Never NULL. */
 const char *pl_bus_name(pl_bus_t bus);

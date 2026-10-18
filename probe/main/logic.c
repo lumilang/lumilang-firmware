@@ -297,9 +297,9 @@ bool pl_measured_loaded(const char *state)
 }
 
 /* @req HW-7 */
-bool pl_bus_drivable(pl_bus_t bus, pl_chip_t chip)
+bool pl_bus_probe_draws(pl_bus_t bus, pl_chip_t chip)
 {
-    /* @req HW-29 @req SRV-89. False on every P4 bus: the ranker offers that board as drivable:false and it is never drawn. */
+    /* @req HW-29 @req SRV-89. False on every P4 bus: the ranker offers that board as probe_draws:false and it is never drawn. */
     if (chip == PL_CHIP_P4) {
         return false;
     }
@@ -317,20 +317,19 @@ bool pl_bus_drivable(pl_bus_t bus, pl_chip_t chip)
     if (bus == PL_BUS_RGB) {
         return chip == PL_CHIP_S3;
     }
-    /* QSPI, MIPI-DSI and I2C panels are not built for any target. The
-     * generator drops those from the candidate set before they reach here. */
+    /* QSPI, MIPI-DSI and I2C panels: this image opens none of them (sdkconfig.defaults leaves BOARD_IO_BUS_QSPI off), though the panel image drives the first two. */
     return false;
 }
 
-const char *pl_bus_undrivable_why(pl_bus_t bus, pl_chip_t chip)
+const char *pl_bus_probe_cannot_draw_why(pl_bus_t bus, pl_chip_t chip)
 {
-    if (pl_bus_drivable(bus, chip)) {
+    if (pl_bus_probe_draws(bus, chip)) {
         return NULL;
     }
     if (chip == PL_CHIP_P4) {
-        return "this is an ESP32-P4: its panels on file are MIPI-DSI, which this "
-               "probe does not drive - the panel image carries the board's own "
-               "configuration";
+        return "this is an ESP32-P4: this probe draws on none of its buses (its "
+               "panels are mostly MIPI-DSI) - the panel image carries the "
+               "board's own configuration";
     }
     if (chip == PL_CHIP_C3) {
         return "this is an ESP32-C3, which has no LCD_CAM peripheral - only an "

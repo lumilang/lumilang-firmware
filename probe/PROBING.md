@@ -671,9 +671,9 @@ matched, or a shortlist that came out empty while a complete off-bus map fits.
 It is deliberately not made by comparing scores, and §11 says why.
 
 **And the gap it named got closed, on the silicon that has the hardware.** RGB
-is 16.2% of the corpus and 82% of everything between 160k and 400k pixels;
-§6.1 is how it is driven. What remains refused is QSPI, MIPI-DSI and I²C
-(12.4%), and RGB on a classic ESP32 — where the refusal is now a statement
+is 16.8% of the 393 boards of `boards/board-data.json` (2026-10-18); §6.1 is
+how it is driven. What the probe still refuses is QSPI, MIPI-DSI and I²C
+(16.7%, though the panel image drives QSPI and MIPI-DSI), and RGB on a classic ESP32 — where the refusal is now a statement
 about the die rather than about the image. `SOC_LCD_RGB_SUPPORTED` is defined
 in `soc/esp32s3/soc_caps.h` and is not defined for the classic part, which has
 no LCD_CAM peripheral at all. So the same source answers differently on two
@@ -1385,15 +1385,15 @@ Kept because each was a plausible mistake and the corrections are the content.
 
 ## 10. The corpus
 
-`boards/reference/` holds 259 deduplicated boards harvested from Arduino_GFX,
+`boards/reference/` held 259 deduplicated boards when this section was written (`boards/board-data.json` holds 393 on 2026-10-18); they were harvested from Arduino_GFX,
 TFT_eSPI, LovyanGFX, esp-bsp, esp32-smartdisplay, ESPHome, lvgl_esp32_drivers
 and arduino-esp32 variants, each with the exact source URL it was read from.
 None are built or flashed.
 
-By bus: **SPI 162 (62.5%)**, RGB 42 (16.2%), i80 23 (8.9%), QSPI 17 (6.6%),
-MIPI-DSI 12 (4.6%), I²C 3. The S3 build drives the first three — 87.6% — and
-the classic ESP32 build the first and third, 71.4%, because RGB needs a
-peripheral that die does not have. §6 says what happens on the rest.
+By bus, of the 393 boards of 2026-10-18: **SPI 235 (59.8%)**, RGB 66 (16.8%),
+i80 23 (5.9%), QSPI 24 (6.1%), MIPI-DSI 21 (5.3%), I²C 21 (5.3%), none stated 3.
+The S3 build draws on the first three — 82.4% — and the classic ESP32 build the
+first and third, 65.6%, because RGB needs a peripheral that die does not have. §6 says what happens on the rest.
 
 Of the 42 RGB entries, **39 state a complete map** — four signals and sixteen
 colour lines, all in range — which the ranking counts as **21 distinct
