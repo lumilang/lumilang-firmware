@@ -235,7 +235,7 @@ def check_battery_nvs():
     check([nvs[f"bat{index}"] for index in range(4)] == [1, 200, 6, 0], f"boardnvs: trmnl-og-75 should carry ADC 1, divider 2.0, enable 6, lipo, got {nvs}")
     without_sense = yaml.safe_load((ROOT / "boards" / "esp32-2424s012.yml").read_text())
     nvs = {key: value for key, _, value in boardnvs.rows(without_sense)}
-    check([nvs[f"bat{index}"] for index in range(4)] == [-1] * 4, "boardnvs: a board with no sense line should carry no battery")
+    check([nvs[f"bat{index}"] for index in range(4)] == [-1, 0, -1, 0], "boardnvs: a board with no sense line should carry the schema's no-battery default")
     for what, cell in (("no divider", {"adc": 1}), ("a pin off the chip", {"adc": 99, "divider": 2.0}),
                        ("an unknown chemistry", {"adc": 1, "divider": 2.0, "chemistry": "nimh"})):
         try:
@@ -427,6 +427,31 @@ def check_touch_int_nvs():
     b["touch"] = {"controller": "GT911", "pins": {"sda": 5, "scl": 6, "int": "none", "rst": "none"}}
     nvs = {k: v for k, _, v in boardnvs.rows(b)}
     check((nvs["trst"], nvs["tirq"], nvs["tadr"]) == (-1, -1, 0), f"boardnvs: no INT, no address, got {nvs}")
+
+
+# @req HW-149 @req HW-88
+def check_nvs_from_schema():
+    """The NVS rows come from the line the composer writes, by the schema's nvs column: the Tab5 and a Waveshare P4 store
+    their SDIO pins and size, a board without a coprocessor is reported as lacking sdio, and an unknown key is a named error."""
+    tab5 = yaml.safe_load((ROOT / "boards" / "m5stack-tab5.yml").read_text())
+    for board_id in ("m5stack-tab5", "waveshare-p4-7b"):
+        board = yaml.safe_load((ROOT / "boards" / f"{board_id}.yml").read_text())
+        stored = {key: value for key, _, value in boardnvs.rows(board)}
+        pins = [board["coprocessor"]["pins"][line] for line in boardgen.SDIO_LINES]
+        check([stored[f"sdio{line}"] for line in range(7)] == pins, f"boardnvs: {board_id} should store its SDIO pins {pins}")
+        area = boardgen.whole_millimetres(board["panel"])
+        check(stored["dmm"] > 0 and (area == (0, 0) or (stored["wmm"], stored["hmm"]) == area),
+              f"boardnvs: {board_id} should store its size, got {stored['wmm']}x{stored['hmm']} dmm {stored['dmm']}")
+    bare = copy.deepcopy(tab5)
+    del bare["coprocessor"]
+    check("sdio" in [lack["field"] for lack in boardnvs.compose(bare)["lacks"]], "boardnvs: a DSI board without a coprocessor should be reported as lacking sdio")
+    try:
+        boardnvs.line_rows(boardnvs.compose(tab5)["line"] + " bogus=1")
+        check(False, "boardnvs: a key the schema lacks should be refused")
+    except SystemExit as refusal:
+        check("bogus" in str(refusal), f"boardnvs: the refusal should name the key, got {refusal}")
+    stale = subprocess.run([sys.executable, str(ROOT / "tools" / "boardnvs.py"), "--check-js"], capture_output=True, text=True)
+    check(stale.returncode == 0, "tools/nvsimage.js carries a stale copy of the schema's nvs column - run tools/boardnvs.py --sync-js")
 
 
 def live_boards():
@@ -641,6 +666,7 @@ def main():
                        capture_output=True, text=True)
     check(r.returncode == 0, "a generated board header is stale - run tools/boardgen.py")
     check_board_declarations()
+    check_nvs_from_schema()
     check_board_buses()
     check_physics()
     check_documents()

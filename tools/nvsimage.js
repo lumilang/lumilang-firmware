@@ -1,6 +1,7 @@
 // @req WEB-24
 // @req WEB-16
 // @req HW-51
+// @req HW-149
 // An ESP-IDF NVS image (v2) laid out entry for entry as nvs_partition_gen.py does; tools/test_page.js holds it to that tool's bytes.
 
 let nvsTable = null;
@@ -80,20 +81,78 @@ function nvsImage(rows, size) {
   return out;
 }
 
-// A setup line read as panel_setup.c reads it: first `key=` wins, a list stops at its first non-number.
+const NVS_BUS = {spi: 1, i80: 2, rgb: 3, dsi: 4, qspi: 5};   // panel.h panel_bus_t
+const NVS_SENDER_KEYS = ['mac', 'ssid', 'pass', 'share', 'fp'];   // panel_setup.c not_a_field(): the sender's, never stored as the configuration
+
+// `len=N` led line: N counts the bytes after it, or the line arrived cut short (panel_setup.c length_kept).
+function nvsUnsealed(line) {
+  const seal = /^\s*len=(\d+)(?: |$)/.exec(line);
+  if (!seal) return line;
+  const rest = line.slice(seal[0].length);
+  const got = new TextEncoder().encode(rest).length;
+  if (got !== +seal[1]) throw new Error(`the setup line arrived cut short: len=${seal[1]}, ${got} bytes after it`);
+  return rest;
+}
+
+// A setup line's fields as panel_setup.c reads them: first `key=` wins; a key the schema lacks is a named error.
 function nvsSetupFields(line) {
-  const f = {};
-  for (const tok of line.trim().split(/\s+/)) {
-    const i = tok.indexOf('=');
-    if (i > 0 && !(tok.slice(0, i) in f)) f[tok.slice(0, i)] = tok.slice(i + 1);
+  const fields = {}, known = new Set(SETUP_NVS.map(row => row.key));
+  for (const word of nvsUnsealed(line).split(' ').filter(Boolean)) {
+    const at = word.indexOf('='), key = word.slice(0, at);
+    if (at > 0 && NVS_SENDER_KEYS.includes(key)) continue;
+    if (at <= 0 || !known.has(key)) throw new Error('setup key "' + word.slice(0, at > 0 ? at : 24) + '" is not in setup_fields.json');
+    if (!(key in fields)) fields[key] = word.slice(at + 1);
   }
-  const list = (k, n, d) => {
-    const v = [];
-    for (const x of (f[k] || '').split(',')) if (v.length < n && /^-?\d+$/.test(x)) v.push(+x); else break;
-    return v.concat(Array(n - v.length).fill(d));
-  };
-  return {f, list, int: (k, d) => (k in f ? parseInt(f[k], 10) || 0 : d),
-          on: k => /^[1ty]/.test(f[k] || ''), str: (k, n, d) => (k in f ? f[k] : d).slice(0, n - 1)};
+  return fields;
+}
+
+function nvsNumber(text, key) {
+  if (!/^-?(?:\d+|0[xX][0-9a-fA-F]+)$/.test(text)) throw new Error(`setup ${key}: "${text}" is not a number`);
+  return /x/i.test(text) ? parseInt(text, 16) : parseInt(text, 10);
+}
+
+// A row's text when the line omits it: its default_from field's, else its own default.
+function nvsDefault(row, fields) {
+  if (!row.default_from) return row.default;
+  return row.default_from in fields ? fields[row.default_from] : nvsDefault(SETUP_NVS.find(from => from.key === row.default_from), fields);
+}
+
+// A number kind's row, refused outside the row's range when the line states it.
+function nvsNumberRows(row, text, given) {
+  const value = nvsNumber(text, row.key);
+  if (given && row.range && (value < row.range[0] || value > row.range[1])) throw new Error(`setup ${row.key}: ${value} is outside ${row.range[0]}..${row.range[1]}`);
+  return [[row.nvs[0], 'i32', value]];
+}
+
+// A list's rows, short lists filled from the row's default; `rgb` is seven timings and a flags item whose low bits are the last four keys.
+function nvsListRows(row, text) {
+  const items = text.split(',').map(item => nvsNumber(item, row.key));
+  if (items.length > row.count || (row.kind === 'rgb' && items.length !== row.count)) throw new Error(`setup ${row.key}: ${items.length} items, at most ${row.count}`);
+  const fill = row.default.split(',').map(item => +item);
+  const all = row.nvs.map((_, item) => items[item] ?? fill[item]);
+  if (row.kind !== 'rgb') return row.nvs.map((key, item) => [key, 'i32', all[item]]);
+  return [...row.nvs.slice(0, 7).map((key, item) => [key, 'i32', all[item]]), ...row.nvs.slice(7).map((key, bit) => [key, 'u8', (all[7] >> bit) & 1])];
+}
+
+// Each kind's rows as [nvs key, type, value]; the types are panel_config.c's, the keys and defaults the schema's.
+const NVS_KIND_ROWS = {
+  bool: (row, text) => [[row.nvs[0], 'u8', /^[1ty]/.test(text) ? 1 : 0]],
+  bus: (row, text) => [[row.nvs[0], 'i32', NVS_BUS[text]]],
+  int: nvsNumberRows, byte: nvsNumberRows, aspect: nvsNumberRows, rot: nvsNumberRows,
+  list: nvsListRows, fit: nvsListRows, rgb: nvsListRows,
+  power: (row, text) => [[row.nvs[0], 'string', nvsPower(text)]],
+  holds: (row, text) => [[row.nvs[0], 'string', nvsHolds(text)]],
+};
+
+function nvsStringRows(row, text) {
+  if (text.length >= row.size) throw new Error(`setup ${row.key}: longer than ${row.size - 1} characters`);
+  return [[row.nvs[0], 'string', text]];
+}
+
+function nvsFieldRows(row, fields) {
+  const given = row.key in fields, text = given ? fields[row.key] : nvsDefault(row, fields);
+  if (given && row.words && !row.words.includes(text)) throw new Error(`setup ${row.key}: "${text}" is none of ${row.words.join(', ')}`);
+  return (NVS_KIND_ROWS[row.kind] || nvsStringRows)(row, text, given);
 }
 
 // @req HW-83. board_io_power_parse()'s form, or "": the panel refuses any other at boot, so none is written.
@@ -111,42 +170,15 @@ function nvsHolds(text = '') {
   return text && holds.length <= 4 && ok && new Set(keys).size === keys.length ? text : '';
 }
 
-// What the door's `setup` verb would store for this line, in panel_config_store's order; `mac=` is the door's check.
+// What the door's `setup` verb would store for this line: every NVS key of the schema, in its order; `mac=` is the door's check.
 function nvsPanelcfg(line) {
-  const {f, list, int, on, str} = nvsSetupFields(line);
-  const sig = list('sig', 8, -1), rgb = list('rgb', 8, null).includes(null) ? Array(8).fill(0) : list('rgb', 8, 0);
-  if (!f.id || int('w', 0) <= 0 || int('h', 0) <= 0 || (sig[0] < 0 && f.bus !== 'dsi')) {   // DSI: rst may be absent (HW-69)
+  const fields = nvsSetupFields(line), sig = (fields.sig || '').split(',').map(pin => +pin);
+  if (!fields.id || !(nvsNumber(fields.w || '0', 'w') > 0) || !(nvsNumber(fields.h || '0', 'h') > 0) || (!(sig[0] >= 0) && fields.bus !== 'dsi')) {   // DSI: rst may be absent (HW-69)
     throw new Error('this setup line does not describe a panel');
   }
-  const ns = 'panelcfg', i32 = (k, v) => [ns, k, 'i32', v], u8 = (k, v) => [ns, k, 'u8', v ? 1 : 0];
-  return [[ns, 'id', 'string', str('id', 32, '')], [ns, 'ctrl', 'string', str('ctrl', 24, 'unknown')],
-    i32('bus', {spi: 1, rgb: 3, dsi: 4, qspi: 5}[f.bus] || 2), i32('w', int('w', 0)), i32('h', int('h', 0)), i32('dw', int('dw', 0)),
-    ...sig.map((v, i) => i32('s' + i, v)), ...list('data', 16, -1).map((v, i) => i32('d' + i, v)),
-    ...['bl_low', 'swap_xy', 'mirror_x', 'mirror_y', 'bgr', 'swap_bytes', 'invert'].map(k => u8(k, on(k))),
-    i32('tsda', int('tsda', -1)), i32('tscl', int('tscl', -1)), i32('trst', int('trst', -1)),
-    i32('tirq', int('tirq', -1)), i32('tadr', Number(f.tadr) || 0),   // @req HW-64
-    i32('tcs', int('tcs', -1)), i32('tmiso', int('tmiso', -1)),
-    ...list('tcal', 5, -1).map((count, item) => i32('tcal' + item, count)),   // @req HW-40: an XPT2046's fit, -1 none
-    i32('wmm', int('wmm', 0)), i32('hmm', int('hmm', 0)), i32('dmm', int('dmm', 0)),
-    i32('pxa', int('pxa', 0) >= 750 && int('pxa', 0) <= 1333 ? int('pxa', 0) : 0),   // @req HW-95: the door's range
-    [ns, 'pxby', 'string', ''],   // @req HW-95: the page never chooses; the panel's auto
-    [ns, 'dsicopy', 'string', ''],   // @req HW-93: the page never chooses; the panel's auto
-    [ns, 'shape', 'string', /^(rect|round)$/.test(f.shape || '') ? f.shape : ''], [ns, 'tctrl', 'string', str('tctrl', 16, '')],
-    ...['rpclk', 'rhpw', 'rhbp', 'rhfp', 'rvpw', 'rvbp', 'rvfp'].map((k, i) => i32(k, rgb[i])),
-    ...['rhsl', 'rvsl', 'rdeh', 'rpn'].map((k, i) => u8(k, rgb[7] & (1 << i))),
-    ...list('dsi', 4, 0).map((v, i) => i32(['dln', 'dmbps', 'dldo', 'dldomv'][i], v)),   // @req HW-69
-    ...list('ispi', 3, -1).map((v, i) => i32(['ics', 'isck', 'isda'][i], v)),
-    ...list('keys', 6, -1).map((v, i) => i32('k' + i, v)),   // @req HW-33 @req HW-42
-    u8('rrst', on('rgbrst')), i32('rbb', int('bb', 0)),
-    ...list('gap', 2, 0).map((v, i) => i32(['gapx', 'gapy'][i], v)),
-    [ns, 'exp', 'string', str('exp', 16, '')], i32('expa', 'expa' in f ? parseInt(f.expa) || 0 : 0),   // @req HW-67: 0x20 or 32
-    ...list('expbus', 2, -1).map((v, i) => i32(['exsda', 'exscl'][i], v)),
-    ...list('expio', 7, -1).map((pin, role) => i32('x' + role, pin)), i32('exlow', int('explow', 10)),
-    i32('exup', int('expup', 0)), [ns, 'exhold', 'string', nvsHolds(f.exhold)],
-    ...list('sdio', 7, -1).map((pin, line) => i32('sdio' + line, pin)),   // @req HW-88
-    ...list('batt', 4, -1).map((value, item) => i32('bat' + item, value)),   // @req HW-132
-    [ns, 'pwr', 'string', nvsPower(f.pwr)],   // @req HW-83
-    [ns, 'src', 'string', 'page']];   // DEV-28: who wrote it
+  const stated = 'epdopt' in fields;   // @req HW-46: only a board that declares a variant has the e-paper keys
+  const rows = SETUP_NVS.filter(row => stated || (row.key !== 'epd' && row.key !== 'epdopt')).flatMap(row => nvsFieldRows(row, fields));
+  return [...rows, ['src', 'string', 'page']].map(([key, type, value]) => ['panelcfg', key, type, value]);   // DEV-28: who wrote it
 }
 
 // The `wifi` namespace panel_wifi.c reads; a value its buffers cannot hold reads back as no Wi-Fi at all.
@@ -174,3 +206,62 @@ function nvsShare(off) {
 
 const NVS = {image: nvsImage, panelcfg: nvsPanelcfg, wifi: nvsWifi, fp: nvsFp, trial: nvsTrial, share: nvsShare, crc32: nvsCrc32};
 if (typeof module !== 'undefined') module.exports = NVS;
+
+// @req HW-149. The setup line's keys, with the NVS keys each stores: lumilang-tools' setup_fields.json, kept here by `python3 tools/boardnvs.py --sync-js` because the page inlines this file.
+// BEGIN setup_fields
+const SETUP_NVS = JSON.parse(`[
+{"key":"id","kind":"str","size":32,"default":null,"nvs":["id"]},
+{"key":"ctrl","kind":"str","size":24,"default":"unknown","nvs":["ctrl"]},
+{"key":"bus","kind":"bus","words":["spi","rgb","qspi","dsi","i80"],"default":"i80","nvs":["bus"]},
+{"key":"w","kind":"int","default":"0","nvs":["w"]},
+{"key":"h","kind":"int","default":"0","nvs":["h"]},
+{"key":"dw","kind":"int","default":"0","nvs":["dw"]},
+{"key":"sig","kind":"list","count":8,"default":"-1,-1,-1,-1,-1,-1,-1,-1","nvs":["s0","s1","s2","s3","s4","s5","s6","s7"]},
+{"key":"data","kind":"list","count":16,"default":"-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1","nvs":["d0","d1","d2","d3","d4","d5","d6","d7","d8","d9","d10","d11","d12","d13","d14","d15"]},
+{"key":"bl_low","kind":"bool","default":"0","nvs":["bl_low"]},
+{"key":"swap_xy","kind":"bool","default":"0","nvs":["swap_xy"]},
+{"key":"mirror_x","kind":"bool","default":"0","nvs":["mirror_x"]},
+{"key":"mirror_y","kind":"bool","default":"0","nvs":["mirror_y"]},
+{"key":"bgr","kind":"bool","default":"0","nvs":["bgr"]},
+{"key":"swap_bytes","kind":"bool","default":"0","nvs":["swap_bytes"]},
+{"key":"invert","kind":"bool","default":"0","nvs":["invert"]},
+{"key":"rot","kind":"rot","words":["0","90","180","270"],"default_from":"rotm","nvs":["rot"]},
+{"key":"rotm","kind":"rot","words":["0","90","180","270"],"default":"0","nvs":["rotm"]},
+{"key":"rotby","kind":"path","words":["auto","controller","cpu","ppa"],"default":"","nvs":["rotby"]},
+{"key":"madctl","kind":"byte","range":[-1,255],"default":"-1","nvs":["madctl"]},
+{"key":"tsda","kind":"int","default":"-1","nvs":["tsda"]},
+{"key":"tscl","kind":"int","default":"-1","nvs":["tscl"]},
+{"key":"trst","kind":"int","default":"-1","nvs":["trst"]},
+{"key":"tctrl","kind":"str","size":16,"default":"","nvs":["tctrl"]},
+{"key":"tirq","kind":"int","default":"-1","nvs":["tirq"]},
+{"key":"tadr","kind":"int","default":"0","nvs":["tadr"]},
+{"key":"tcs","kind":"int","default":"-1","nvs":["tcs"]},
+{"key":"tmiso","kind":"int","default":"-1","nvs":["tmiso"]},
+{"key":"tcal","kind":"fit","count":5,"default":"-1,-1,-1,-1,-1","nvs":["tcal0","tcal1","tcal2","tcal3","tcal4"]},
+{"key":"wmm","kind":"int","default":"0","nvs":["wmm"]},
+{"key":"hmm","kind":"int","default":"0","nvs":["hmm"]},
+{"key":"dmm","kind":"int","default":"0","nvs":["dmm"]},
+{"key":"pxa","kind":"aspect","range":[750,1333],"default":"0","nvs":["pxa"]},
+{"key":"pxby","kind":"pixel_by","words":["auto","off","stretch","ppa"],"default":"","nvs":["pxby"]},
+{"key":"dsicopy","kind":"copy","words":["auto","ppa","cpu"],"default":"","nvs":["dsicopy"]},
+{"key":"shape","kind":"shape","words":["rect","round"],"default":"","nvs":["shape"]},
+{"key":"epd","kind":"epd","words":["proven","tricolour"],"default":"","nvs":["epd"]},
+{"key":"epdopt","kind":"str","size":4,"default":"","nvs":["epdopt"]},
+{"key":"rgb","kind":"rgb","count":8,"default":"0,0,0,0,0,0,0,0","nvs":["rpclk","rhpw","rhbp","rhfp","rvpw","rvbp","rvfp","rhsl","rvsl","rdeh","rpn"]},
+{"key":"rgbrst","kind":"bool","default":"0","nvs":["rrst"]},
+{"key":"bb","kind":"int","default":"0","nvs":["rbb"]},
+{"key":"gap","kind":"list","count":2,"default":"0,0","nvs":["gapx","gapy"]},
+{"key":"ispi","kind":"list","count":3,"default":"-1,-1,-1","nvs":["ics","isck","isda"]},
+{"key":"keys","kind":"list","count":6,"default":"-1,-1,-1,-1,-1,-1","nvs":["k0","k1","k2","k3","k4","k5"]},
+{"key":"dsi","kind":"list","count":4,"default":"0,0,0,0","nvs":["dln","dmbps","dldo","dldomv"]},
+{"key":"exp","kind":"str","size":16,"default":"","nvs":["exp"]},
+{"key":"expa","kind":"int","default":"0","nvs":["expa"]},
+{"key":"expbus","kind":"list","count":2,"default":"-1,-1","nvs":["exsda","exscl"]},
+{"key":"expio","kind":"list","count":7,"default":"-1,-1,-1,-1,-1,-1,-1","nvs":["x0","x1","x2","x3","x4","x5","x6"]},
+{"key":"explow","kind":"int","default":"10","nvs":["exlow"]},
+{"key":"expup","kind":"int","default":"0","nvs":["exup"]},
+{"key":"exhold","kind":"holds","default":"","nvs":["exhold"]},
+{"key":"pwr","kind":"power","default":"","nvs":["pwr"]},
+{"key":"sdio","kind":"list","count":7,"default":"-1,-1,-1,-1,-1,-1,-1","nvs":["sdio0","sdio1","sdio2","sdio3","sdio4","sdio5","sdio6"]},
+{"key":"batt","kind":"list","count":4,"default":"-1,0,-1,0","nvs":["bat0","bat1","bat2","bat3"]}]`);
+// END setup_fields

@@ -1,18 +1,25 @@
 #!/usr/bin/env python3
 """boardnvs - a board file's panel configuration as an NVS partition image.
 
-    python3 tools/boardnvs.py <board-id> [-o nvs.bin] [--csv]
+    python3 tools/boardnvs.py <board-id> [-o nvs.bin] [--csv | --line]
+    python3 tools/boardnvs.py --sync-js | --check-js
 
 Writes the `panelcfg` namespace probe/main/handoff.c writes after a probe run,
 from boards/<id>.yml, so a board flashed over USB with esptool boots the panel
-image on its own pins (write it at the `nvs` offset, 0x9000). --csv prints the
-nvs_partition_gen input instead. Exit 0 written, 2 refused.
+image on its own pins (write it at the `nvs` offset, 0x9000). The board becomes
+a setup line through lumilang-tools' composer, and the NVS keys come from that
+line by the `nvs` column of setup_fields.json, so the image carries what the
+panel parses. --csv prints the nvs_partition_gen input instead; --line prints
+the sealed `setup` line for a terminal. --sync-js rewrites the schema block of
+tools/nvsimage.js, --check-js fails when it is stale. Exit 0 written, 2 refused.
 
-@req HW-1 @req HW-23 @req HW-40 @req HW-46 @req HW-70 @req HW-83 @req HW-88
+@req HW-1 @req HW-23 @req HW-40 @req HW-46 @req HW-70 @req HW-83 @req HW-88 @req HW-149
 """
 import argparse
 import csv
 import io
+import json
+import re
 import subprocess
 import sys
 from pathlib import Path
@@ -23,147 +30,245 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 import boardgen  # noqa: E402
 
 ROOT = boardgen.ROOT
+sys.path.insert(0, str(ROOT / "lumilang-tools" / "packages" / "board-fingerprint" / "python"))
+import board_setup  # noqa: E402
+
 NVS_SIZE = "0x6000"   # panel/partitions.csv
-BUS = {"spi": 1, "i80": 2, "parallel": 2, "rgb": 3, "mipi_dsi": 4, "qspi": 5}   # panel.h panel_bus_t
+LINE_BUS = {"spi": "spi", "i80": "i80", "parallel": "i80", "rgb": "rgb", "mipi_dsi": "dsi", "qspi": "qspi"}
+PANEL_BUS = {"spi": 1, "i80": 2, "rgb": 3, "dsi": 4, "qspi": 5}   # panel.h panel_bus_t
+JS_PATH = ROOT / "tools" / "nvsimage.js"
+JS_BLOCK = re.compile(r"(// BEGIN setup_fields.*?\n)(.*?)(// END setup_fields\n)", re.S)
+JS_ROW_KEYS = ("key", "kind", "count", "size", "words", "range", "default", "default_from", "nvs")
 
 
-def refuse_untimed(b):
+def refuse_untimed(board):
     """The panel's bus, or a refusal: an rgb panel is driven by the timing it states, so one without is not written."""
-    p = b.get("panel") or {}
-    bus = p.get("interface")
-    if bus not in BUS or (bus == "rgb" and not isinstance((p.get("timing") or {}).get("pclk_hz"), int)):
-        raise SystemExit(f"{b['id']}: panel.interface {bus!r} carries no timing here - run the probe instead")
+    panel = board.get("panel") or {}
+    bus = panel.get("interface")
+    if bus not in LINE_BUS or (bus == "rgb" and not isinstance((panel.get("timing") or {}).get("pclk_hz"), int)):
+        raise SystemExit(f"{board['id']}: panel.interface {bus!r} carries no timing here - run the probe instead")
     return bus
 
 
-def window_rows(panel):
-    """@req HW-74: NVS `gapx`/`gapy` from panel.offset, as mksite's `gap=`."""
-    offset = panel.get("offset")
-    whole = isinstance(offset, list) and len(offset) == 2
-    return [("gapx", "i32", int(offset[0])), ("gapy", "i32", int(offset[1]))] if whole else []
+def pins_of(names, source):
+    """GPIOs of `names` in `source`; an unwired or unknown pin is -1, as the line states it."""
+    return [max(-1, boardgen.pin(source.get(name))) for name in names]
 
 
-def rows(b):
-    p, t = b.get("panel") or {}, b.get("touch") or {}
-    pins, tpins = p.get("pins") or {}, t.get("pins") or {}
-    bus = refuse_untimed(b)
-    sig = [int(x) for x in boardgen.emit_pins(boardgen.BUS_PINS[bus], pins).split(", ")]
-    sig += [boardgen.PIN_UNKNOWN] * (8 - len(sig))
-    data, dw = boardgen.data_bus(pins)
-    wiring, mount = boardgen.rotation_of(p)   # @req HW-70
-    out = [("id", "string", b["id"]), ("ctrl", "string", boardgen.controller_of(p)),
-           ("bus", "i32", BUS[bus]), ("w", "i32", p.get("width", 0)), ("h", "i32", p.get("height", 0)),
-           ("dw", "i32", dw)]
-    if boardgen.variant_of(p):   # HW-46: the tri-colour variant EPDVARIANT may select
-        out += [("epdopt", "string", boardgen.variant_of(p)), ("epd", "string", "proven")]
-    out += [(f"s{i}", "i32", v) for i, v in enumerate(sig)]
-    out += [(f"d{i}", "i32", v) for i, v in enumerate(data)]
-    flags = {"bl_low": pins.get("backlight_active") == "low", "swap_xy": wiring.get("swap_xy"),
-             "mirror_x": wiring.get("mirror_x"), "mirror_y": wiring.get("mirror_y"),
-             "bgr": p.get("rgb_order") == "bgr", "swap_bytes": False, "invert": p.get("invert")}
-    out += [(k, "u8", 1 if v else 0) for k, v in flags.items()]
-    out += [("rotm", "i32", mount), ("rot", "i32", mount)] + window_rows(p)
-    if p.get("rotate_by"):   # @req HW-70: controller where a board's controller is known to turn, cpu where not
-        if p["rotate_by"] not in ("auto", "controller", "cpu", "ppa"):
-            raise SystemExit(f"{b['id']}: panel.rotate_by must be auto, controller, cpu or ppa, got {p['rotate_by']!r}")
-        out += [("rotby", "string", p["rotate_by"])]
-    width_millimetres, height_millimetres = boardgen.whole_millimetres(p)
-    out += [("tsda", "i32", boardgen.pin(tpins.get("sda"))), ("tscl", "i32", boardgen.pin(tpins.get("scl"))),
-            ("trst", "i32", max(-1, boardgen.pin(tpins.get("rst")))),
-            ("tcs", "i32", max(-1, boardgen.pin(tpins.get("cs")))), ("tmiso", "i32", max(-1, boardgen.pin(tpins.get("miso")))),
-            ("tctrl", "string", t.get("controller", "")),
-            ("wmm", "i32", width_millimetres), ("hmm", "i32", height_millimetres),
-            ("dmm", "i32", boardgen.mm(boardgen.diagonal_millimetres(b))), ("shape", "string", boardgen.shape_of(p.get("shape")))]
-    out += gt911_rows(t, tpins, b)
-    keys = boardgen.key_gpios(b)   # @req HW-42: role-set order, as panel_config.c reads k0..k5
-    out += [(f"k{i}", "i32", max(-1, keys[i]) if i < len(keys) else -1) for i in range(6)]
-    out += expander_rows(b) + battery_rows(b) + power_rows(b)
-    return out + {"rgb": rgb_rows, "mipi_dsi": dsi_rows}.get(bus, lambda _: [])(p)
+def flag(on):
+    return 1 if on else None
 
 
-def dsi_rows(p):
-    """@req HW-69. A DSI panel's DPI timing and link, as panel_config.c reads them; a board without them is refused."""
-    t, link = p.get("timing") or {}, p.get("dsi") or {}
+def rgb_fields(panel):
+    """@req HW-40. The rgb timing as `rgb=` (eight items; the last holds the idle and edge bits), the DMA guards and the init bus."""
+    timing = panel.get("timing") or {}
+    names = ("pclk_hz", "hsync_pulse", "hsync_back", "hsync_front", "vsync_pulse", "vsync_back", "vsync_front")
+    flags = ((0 if timing.get("hsync_active_low") else 1) | (0 if timing.get("vsync_active_low") else 2)
+             | (8 if timing.get("pclk_active_neg") else 0))
+    init = (panel.get("pins") or {}).get("init_spi")
+    return {"rgb": [int(timing.get(name, 0)) for name in names] + [flags],
+            "rgbrst": flag(timing.get("dma_restart_vsync")), "bb": int(timing.get("bounce_lines") or 0) or None,
+            "ispi": pins_of(("cs", "sck", "mosi"), init) if isinstance(init, dict) else None}
+
+
+def dsi_fields(panel):
+    """@req HW-69. A DSI panel's DPI timing as `rgb=` and its link as `dsi=`; a panel without them is refused."""
+    timing, link = panel.get("timing") or {}, panel.get("dsi") or {}
     ldo = link.get("dphy_ldo") or {}
-    if not isinstance(t.get("pclk_hz"), int) or not isinstance(link.get("lanes"), int):
+    if not isinstance(timing.get("pclk_hz"), int) or not isinstance(link.get("lanes"), int):
         raise SystemExit("a mipi_dsi panel states its timing and dsi.lanes - none here, so nothing is written")
-    out = [(k, "i32", int(t.get(f, 0))) for k, f in (
-        ("rpclk", "pclk_hz"), ("rhpw", "hsync_pulse_width"), ("rhbp", "hsync_back_porch"),
-        ("rhfp", "hsync_front_porch"), ("rvpw", "vsync_pulse_width"), ("rvbp", "vsync_back_porch"),
-        ("rvfp", "vsync_front_porch"))]
-    return out + [("dln", "i32", link["lanes"]), ("dmbps", "i32", int(link.get("lane_mbps", 0))),
-                  ("dldo", "i32", int(ldo.get("channel", 0))), ("dldomv", "i32", int(ldo.get("mv", 0)))]
+    names = ("pclk_hz", "hsync_pulse_width", "hsync_back_porch", "hsync_front_porch",
+             "vsync_pulse_width", "vsync_back_porch", "vsync_front_porch")
+    return {"rgb": [int(timing.get(name, 0)) for name in names] + [0],
+            "dsi": [link["lanes"], int(link.get("lane_mbps", 0)), int(ldo.get("channel", 0)), int(ldo.get("mv", 0))]}
 
 
-def expander_rows(b):
-    """@req HW-67 @req HW-88. The io_expander's keys and the coprocessor's pins, as panel_config.c's load_expander()
-    reads them; none without either."""
-    coprocessor = [(f"sdio{line}", "i32", pin) for line, pin in enumerate(boardgen.sdio_pins(b))]
-    expander = boardgen.expander_of(b)
+def expander_fields(board):
+    """@req HW-67. The io_expander's keys; none without one."""
+    expander = boardgen.expander_of(board)
     if not expander:
-        return coprocessor
-    chip, addr, sda, scl, pins, low = expander
-    return ([("exp", "string", chip), ("expa", "i32", addr), ("exsda", "i32", sda), ("exscl", "i32", scl)]
-            + [(f"x{role}", "i32", pin) for role, pin in enumerate(pins)] + [("exlow", "i32", low)]
-            + [("exup", "i32", boardgen.expander_pull_up(b["io_expander"])),
-               ("exhold", "string", boardgen.expander_hold_text(b))] + coprocessor)
-
-
-def battery_rows(board):
-    """@req HW-132. `batt=` as the four ints panel_config.c reads (bat0..bat3); -1 throughout for a board with no sense line."""
-    return [(f"bat{item}", "i32", value) for item, value in enumerate(boardgen.battery_fields(board) or [-1] * 4)]
-
-
-def power_rows(board):
-    """@req HW-83. `power_enable` as the string panel_config.c's load_power() reads; none without one."""
-    power = boardgen.power_enable_text(board)
-    return [("pwr", "string", power)] if power else []
+        return {}
+    chip, address, sda, scl, pins, low = expander
+    return {"exp": chip, "expa": address, "expbus": [sda, scl], "expio": pins, "explow": low,
+            "expup": boardgen.expander_pull_up(board["io_expander"]) or None, "exhold": boardgen.expander_hold_text(board) or None}
 
 
 def gt911_rows(touch, touch_pins, board):
-    """@req HW-64. A GT911's INT and address, only beside its reset (a GPIO, or the io_expander's touch_reset,
-    HW-67): the one case they select the address (tools/mksite.py's setup line says the same)."""
+    """@req HW-64. A GT911's INT and address, only beside its reset (a GPIO, or the io_expander's touch_reset, HW-67): the
+    one case they select the address."""
     reset = boardgen.pin(touch_pins.get("rst")) >= 0 or isinstance((board.get("io_expander") or {}).get("touch_reset"), int)
     paired = "GT911" in str(touch.get("controller", "")).upper() and reset and boardgen.pin(touch_pins.get("int")) >= 0
     return [("tirq", "i32", boardgen.pin(touch_pins.get("int")) if paired else -1),
             ("tadr", "i32", int(str(touch.get("addr") or 0), 0) if paired else 0)]
 
 
-def rgb_rows(p):
-    """The rgb timing, DMA guards and init bus, as panel_config.c's load_scan_timing() reads them
-    and tools/nvsimage.js writes them from a setup line. Idle state is the opposite of active. @req HW-40"""
-    t, spi = p.get("timing") or {}, (p.get("pins") or {}).get("init_spi") or {}
-    out = [(k, "i32", int(t.get(f, 0))) for k, f in (
-        ("rpclk", "pclk_hz"), ("rhpw", "hsync_pulse"), ("rhbp", "hsync_back"), ("rhfp", "hsync_front"),
-        ("rvpw", "vsync_pulse"), ("rvbp", "vsync_back"), ("rvfp", "vsync_front"))]
-    out += [("rhsl", "u8", 0 if t.get("hsync_active_low") else 1), ("rvsl", "u8", 0 if t.get("vsync_active_low") else 1),
-            ("rdeh", "u8", 0), ("rpn", "u8", 1 if t.get("pclk_active_neg") else 0)]
-    out += [(k, "i32", boardgen.pin(spi.get(f)) if isinstance(spi, dict) else -1)
-            for k, f in (("ics", "cs"), ("isck", "sck"), ("isda", "mosi"))]
-    return out + [("rrst", "u8", 1 if t.get("dma_restart_vsync") else 0), ("rbb", "i32", int(t.get("bounce_lines") or 0))]
+def touch_fields(board):
+    """The touch bus, controller and, for a GT911, its INT and address."""
+    touch = board.get("touch") or {}
+    pins = touch.get("pins") or {}
+    wired = dict(zip(("tsda", "tscl", "trst", "tcs", "tmiso"), pins_of(("sda", "scl", "rst", "cs", "miso"), pins)))
+    interrupt = {key: value for key, _, value in gt911_rows(touch, pins, board)}
+    return {**{key: pin if pin >= 0 else None for key, pin in wired.items()}, "tctrl": touch.get("controller") or None,
+            "tirq": interrupt["tirq"] if interrupt["tirq"] >= 0 else None, "tadr": interrupt["tadr"] or None}
 
 
-def to_csv(b):
+def panel_fields(board, bus):
+    """The panel's identity, wiring, orientation and window."""
+    panel = board.get("panel") or {}
+    pins = panel.get("pins") or {}
+    wiring, mount = boardgen.rotation_of(panel)
+    data, data_width = boardgen.data_bus(pins)
+    signals = pins_of(boardgen.BUS_PINS[bus], pins)
+    while len(signals) > board_setup.SETUP_FIELDS["sig"]["min"][LINE_BUS[bus]] and signals[-1] < 0:
+        signals.pop()
+    offset = panel.get("offset")
+    return {"id": board["id"], "ctrl": boardgen.controller_of(panel), "bus": LINE_BUS[bus],
+            "w": panel.get("width", 0), "h": panel.get("height", 0), "dw": data_width or None, "sig": signals,
+            "data": data[:data_width] or None,
+            "bl_low": flag(pins.get("backlight_active") == "low"), "swap_xy": flag(wiring.get("swap_xy")),
+            "mirror_x": flag(wiring.get("mirror_x")), "mirror_y": flag(wiring.get("mirror_y")),
+            "bgr": flag(panel.get("rgb_order") == "bgr"), "invert": flag(panel.get("invert")),
+            "rotm": mount or None, "rotby": panel.get("rotate_by") or None,   # @req HW-70: rot is rotm when not stated
+            "shape": boardgen.shape_of(panel.get("shape")) or None,
+            "gap": [int(offset[0]), int(offset[1])] if isinstance(offset, list) and len(offset) == 2 else None}   # @req HW-74
+
+
+def size_fields(board):
+    """@req HW-11. The active area, else the diagonal; `dmm` is the composer's whenever the area is stated."""
+    panel = board.get("panel") or {}
+    width, height = boardgen.whole_millimetres(panel)
+    aspect = boardgen.pixel_aspect(panel)
+    return {"wmm": width or None, "hmm": height or None,
+            "dmm": None if width else boardgen.mm(boardgen.diagonal_millimetres(board)) or None,
+            "pxa": aspect if aspect not in (None, 1000) else None}
+
+
+def board_fields(board):
+    """What the board file states beyond the panel: keys, the coprocessor, the cell, power enables and an e-paper variant."""
+    variant = boardgen.variant_of(board.get("panel") or {})   # @req HW-46: the tri-colour variant EPDVARIANT may select
+    keys = [max(-1, key) for key in boardgen.key_gpios(board)]   # @req HW-42: role-set order
+    return {"keys": keys or None, "sdio": boardgen.sdio_pins(board) or None, "batt": boardgen.battery_fields(board),   # @req HW-88 @req HW-132
+            "pwr": boardgen.power_enable_text(board) or None, "epdopt": variant or None, "epd": "proven" if variant else None}
+
+
+def setup_fields(board):
+    """The board file as setup-line fields, keyed as the schema keys them. A key the board does not state is left out,
+    so the schema's default stands; the composer judges the whole."""
+    bus = refuse_untimed(board)
+    scan = {"rgb": rgb_fields, "mipi_dsi": dsi_fields}.get(bus, lambda _: {})(board.get("panel") or {})
+    return {**panel_fields(board, bus), **size_fields(board), **board_fields(board), **scan,
+            **expander_fields(board), **touch_fields(board)}
+
+
+def compose(board):
+    """The composer's verdict on the board file: {line, lacks}, or a refusal naming each field it found wrong."""
+    result = board_setup.compose_line(setup_fields(board))
+    if not result["ok"]:
+        raise SystemExit(f"{board['id']}: the setup line is refused: {', '.join(result['errors'])}")
+    return result
+
+
+def to_number(text):
+    return int(text, 16) if "x" in text else int(text, 10)
+
+
+def default_of(row, fields):
+    """A field's text when the line omits it: its `default_from` field's text, else its own default."""
+    if "default_from" in row:
+        source = board_setup.SETUP_FIELDS[row["default_from"]]
+        return fields[source["key"]] if source["key"] in fields else default_of(source, fields)
+    return row["default"]
+
+
+def field_rows(row, fields):
+    """The NVS rows (key, type, value) of one schema row, from the line's fields; a stored key is always written."""
+    text = fields[row["key"]] if row["key"] in fields else default_of(row, fields)
+    names, kind = row["nvs"], row["kind"]
+    if kind == "bool":
+        return [(names[0], "u8", int(text == "1"))]
+    if kind == "bus":
+        return [(names[0], "i32", PANEL_BUS[text])]
+    if kind in ("int", "byte", "aspect", "rot"):
+        return [(names[0], "i32", to_number(text))]
+    if kind in ("list", "fit"):
+        given, fill = text.split(","), row["default"].split(",")
+        return [(name, "i32", to_number(given[item] if item < len(given) else fill[item])) for item, name in enumerate(names)]
+    if kind == "rgb":   # the first seven items are timings, the last holds the four bits the last four keys take
+        items = [to_number(item) for item in text.split(",")]
+        return ([(name, "i32", items[item]) for item, name in enumerate(names[:7])]
+                + [(name, "u8", items[7] >> bit & 1) for bit, name in enumerate(names[7:])])
+    return [(names[0], "string", text)]
+
+
+def line_rows(line):
+    """The NVS rows a composed line stores, in the schema's order; the e-paper keys only for a board that states a variant, pwr only where one is stated."""
+    parsed = board_setup.parse_line(line)
+    if not parsed["ok"]:
+        raise SystemExit(f"the setup line is refused: {', '.join(parsed['errors'])}")
+    fields = parsed["fields"]
+    return [each for row in board_setup.SCHEMA["fields"] if row["nvs"] and (fields.get("epdopt") or row["key"] not in ("epd", "epdopt")) and (fields.get("pwr") or row["key"] != "pwr")
+            for each in field_rows(row, fields)]
+
+
+def rows(board):
+    return line_rows(compose(board)["line"])
+
+
+def sealed_line(line):
+    """What a terminal takes: the verb, then the line led by its byte count."""
+    return board_setup.SCHEMA["verb"] + board_setup.seal_line(line)
+
+
+def js_block():
+    """The schema block nvsimage.js carries: the page inlines that file, so it cannot read the JSON itself."""
+    lines = [json.dumps({key: row[key] for key in JS_ROW_KEYS if key in row}, separators=(",", ":"))
+             for row in board_setup.SCHEMA["fields"]]
+    return "const SETUP_NVS = JSON.parse(`[\n" + ",\n".join(lines) + "]`);\n"
+
+
+def sync_js(write):
+    """True when nvsimage.js carries the schema's block; with `write`, makes it so."""
+    text = JS_PATH.read_text()
+    fresh = JS_BLOCK.sub(lambda found: found.group(1) + js_block() + found.group(3), text)
+    if write and fresh != text:
+        JS_PATH.write_text(fresh)
+    return fresh == text
+
+
+def to_csv(table):
     f = io.StringIO()
     w = csv.writer(f, lineterminator="\n")
     w.writerow(["key", "type", "encoding", "value"])
     w.writerow(["panelcfg", "namespace", "", ""])
-    for k, enc, v in rows(b):
-        w.writerow([k, "data", enc, v])
+    for key, encoding, value in table:
+        w.writerow([key, "data", encoding, value])
     return f.getvalue()
 
 
 def main():
     ap = argparse.ArgumentParser(description=__doc__.strip().splitlines()[0])
-    ap.add_argument("board")
+    ap.add_argument("board", nargs="?")
     ap.add_argument("-o", "--out", default=None)
     ap.add_argument("--csv", action="store_true")
+    ap.add_argument("--line", action="store_true", help="print the sealed setup line instead")
+    ap.add_argument("--sync-js", action="store_true", help="rewrite the schema block of tools/nvsimage.js")
+    ap.add_argument("--check-js", action="store_true", help="exit 1 when that block is stale")
     a = ap.parse_args()
+    if a.sync_js or a.check_js:
+        stale = not sync_js(write=a.sync_js)
+        print("boardnvs: tools/nvsimage.js's schema block is " + ("stale - run --sync-js" if stale and a.check_js else "current"))
+        return 1 if stale and a.check_js else 0
     path = ROOT / "boards" / f"{a.board}.yml"
-    if not path.exists():
-        print(f"boardnvs: no {path.relative_to(ROOT)}", file=sys.stderr)
+    if not a.board or not path.exists():
+        print(f"boardnvs: no board file {a.board!r} under boards/", file=sys.stderr)
         return 2
-    text = to_csv(yaml.safe_load(path.read_text()))
+    result = compose(yaml.safe_load(path.read_text()))
+    for lack in result["lacks"]:
+        print(f"boardnvs: {a.board} lacks {lack['field']}: {lack['why']}", file=sys.stderr)
+    if a.line:
+        print(sealed_line(result["line"]))
+        return 0
+    text = to_csv(line_rows(result["line"]))
     if a.csv:
         print(text, end="")
         return 0

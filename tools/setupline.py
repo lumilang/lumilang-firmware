@@ -10,7 +10,9 @@ setupline — send a setup line to a development board over the broker.
     tools/setupline.py <device-id> --watch 70                  # read up/setup and up/device
 
 The line is the console's `setup` line without the word `setup`: the same
-field table, the same checks (panel/main/panel_setup.c). The board answers on
+field table, the same checks (panel/main/panel_setup.c), here read from lumilang-tools'
+setup_fields.json. A line with `id=` replaces the configuration and goes through the
+composer (order, `dmm`, required fields); any line is sent led by `len=N`. The board answers on
 disp/<id>/up/setup with the console's JSON (`pass=***` never needed: Wi-Fi is
 refused over MQTT), restarts into what it stored, and puts it on trial: if
 it does not reach the broker within 300 s, or boots three times without
@@ -39,24 +41,39 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT / "tools"))
 sys.path.insert(0, str(ROOT / ".claude" / "skills" / "board-flash"))
+sys.path.insert(0, str(ROOT / "lumilang-tools" / "packages" / "board-fingerprint" / "python"))
+import board_setup  # noqa: E402  - the schema's parser, composer and seal
 import otaflash   # noqa: E402  - Conn and env, not a second MQTT client
 import live_push  # noqa: E402  - the liveness gate a push already goes through
 
 
-def refusal(line):
-    """Why this tool will not send `line`, or None. The board refuses the
-    same things; saying so here sends nothing at all."""
+def prepare(line):
+    """(the sealed line to send, why not, what the line lacks). The board refuses the same things; saying so here
+    sends nothing at all. A line with `id=` is composed; a change to named fields is checked and sent as written."""
     words = line.split()
     if not words:
-        return "an empty line changes nothing"
+        return None, "an empty line changes nothing", []
     if words[0] == "setup":
-        return "send the fields without the word `setup`"
+        return None, "send the fields without the word `setup`", []
     if any(w.startswith(("ssid=", "pass=")) for w in words):
-        return ("Wi-Fi is refused over MQTT: a network the board cannot join takes it off "
-                "the broker, out of reach of the revert. Set it on the glass, the console or the page")
-    if len(line.encode()) > 511:
-        return "a setup line is at most 511 bytes"
-    return None
+        return None, ("Wi-Fi is refused over MQTT: a network the board cannot join takes it off "
+                      "the broker, out of reach of the revert. Set it on the glass, the console or the page"), []
+    parsed = board_setup.parse_line(line)
+    errors = [error for error in parsed["errors"] if error != "line.id:required" or "id" in parsed["fields"]]
+    composed = board_setup.compose_line(parsed["fields"]) if "id" in parsed["fields"] and not errors else None
+    if composed:
+        errors, line = composed["errors"], composed["line"]
+    if errors:
+        return None, "the schema refuses it: " + ", ".join(errors), []
+    sealed = board_setup.seal_line(line)
+    if len(sealed.encode()) > board_setup.SCHEMA["line_max"]:
+        return None, "a setup line is at most %d bytes with its len=" % board_setup.SCHEMA["line_max"], []
+    return sealed, None, composed["lacks"] if composed else []
+
+
+def refusal(line):
+    """Why this tool will not send `line`, or None."""
+    return prepare(line)[1]
 
 
 def health_refusal(health):
@@ -152,10 +169,13 @@ def send(conn, t, a):
 
 def main():
     a = args()
-    why = None if a.watch or a.restore else refusal(a.line or "")
+    sealed, why, lacks = (None, None, []) if a.watch or a.restore else prepare(a.line or "")
     if why:
         print("setupline: %s - nothing sent" % why)
         return 2
+    a.line = sealed or a.line
+    for lack in lacks:
+        print("setupline: the line lacks %s: %s" % (lack["field"], lack["why"]))
     if not a.watch:
         ns, why = otaflash.identity_gate(a.device)   # a line reaches every board on the namespace. @req DEV-35
         if why:
