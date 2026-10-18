@@ -28,7 +28,7 @@ bool power_join_hint(uint8_t access_point[6], uint8_t *channel);
 void power_joined(const uint8_t access_point[6], uint8_t channel);
 void power_join_failed(void);
 /* The packed frame LVGL is about to send: false when the glass already shows it or the wake is still gathering its screen
- * (`gathering`: the caller leaves LVGL's flush unanswered until panel_display_release()). */
+ * (`gathering`: the caller answers LVGL at once and sends nothing until panel_display_release()). */
 bool power_frame_wanted(const uint8_t *frame, size_t bytes, uint32_t *hash, bool *gathering);
 /* The frame with this hash finished refreshing. */
 void power_frame_drawn(uint32_t hash);

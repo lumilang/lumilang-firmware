@@ -573,7 +573,6 @@ static bool s_variant_chosen;   /* the tri-colour driver runs because EPDVARIANT
 /* Written by the LVGL task as a frame goes out and by the esp_timer task as it settles; one flag, no ordering needed. */
 static volatile bool s_epd_out;
 static volatile int64_t s_epd_done_ms;
-static lv_display_t *s_held_display;   /* the flush a waking panel has not answered yet (PWR-2) */
 static uint32_t s_epd_hash;   /* of the frame out, for the record kept across deep sleep (PWR-2) */
 /* @req HW-23. The e-paper's completion: draw_bitmap() returns once the frame is sent, seconds before BUSY
  * says the refresh settled (epd_panel.c). esp_timer task context. */
@@ -671,16 +670,13 @@ uint32_t panel_display_quiet_ms(void)
     return since > UINT32_MAX ? UINT32_MAX : (uint32_t) since;
 }
 
-/* @req PWR-2. A timer wake holds LVGL's first flush unanswered while the retained screen comes in: what changes meanwhile
- * is invalidated and rendered once this answers it. A wake that flushed nothing yet counts as having drawn. LVGL task. */
+/* @req PWR-2. The retained screen is in: render once more so the glass is judged on the final frame. LVGL task. */
 void panel_display_release(void)
 {
-    lv_display_t *held = s_held_display;
-    s_held_display = NULL;
     s_flushes++;
     s_epd_done_ms = esp_timer_get_time() / 1000;
-    if (held) {
-        flush_back(held);
+    if (s_lv_disp) {
+        lv_obj_invalidate(lv_display_get_screen_active(s_lv_disp));
     }
 }
 
@@ -826,18 +822,16 @@ static void flush(lv_display_t *d, const lv_area_t *a, uint8_t *px)
 static uint8_t *s_epd_packed;   /* the 1 bpp frame epd_frame_pack() fills, in PSRAM after LVGL's L8 buffer;
                                  * tri-colour: the black plane then the colour plane after LVGL's RGB565 buffer */
 
-/* @req PWR-2. A frame the glass already shows, or one a sleeping panel holds until its screen is in, goes nowhere. */
-static bool epd_frame_held(lv_display_t *display, size_t bytes)
+/* @req PWR-2. Never leave such a flush unanswered: the next render spins in LVGL's wait_for_flushing() and the watchdog fires. */
+static bool epd_frame_unwanted(lv_display_t *display, size_t bytes)
 {
     bool gathering = false;
     if (power_frame_wanted(s_epd_packed, bytes, &s_epd_hash, &gathering)) return false;
     s_epd_out = false;
-    if (gathering) {
-        s_held_display = display;
-        return true;
+    if (!gathering) {
+        s_flushes++;
+        s_epd_done_ms = esp_timer_get_time() / 1000;
     }
-    s_flushes++;
-    s_epd_done_ms = esp_timer_get_time() / 1000;
     flush_back(display);
     return true;
 }
@@ -858,7 +852,7 @@ static void flush_epd(lv_display_t *d, const lv_area_t *a, uint8_t *px)
         if (other) {
             ESP_LOGW(TAG, "epd: %u pixels not in the palette, packed as black or white", (unsigned) other);
         }
-        if (epd_frame_held(d, 2 * epd_frame_packed_bytes(w, h))) return;
+        if (epd_frame_unwanted(d, 2 * epd_frame_packed_bytes(w, h))) return;
         flush_whole(d, a, s_epd_packed);
         return;
     }
@@ -866,7 +860,7 @@ static void flush_epd(lv_display_t *d, const lv_area_t *a, uint8_t *px)
     if (grey) {   /* @req UI-96 */
         ESP_LOGW(TAG, "epd: %u pixels neither black nor white, packed at %d", (unsigned) grey, EPD_FRAME_MID);
     }
-    if (epd_frame_held(d, epd_frame_packed_bytes(w, h))) return;
+    if (epd_frame_unwanted(d, epd_frame_packed_bytes(w, h))) return;
     flush_whole(d, a, s_epd_packed);
 }
 
