@@ -150,6 +150,8 @@ static char                   s_probe_said[16];
 static volatile bool          s_probe_seen;
 static unsigned               s_probe_round;
 static int                    s_probe_misses;   /* a grant is dropped after two rounds without an echo */
+static esp_timer_handle_t     s_grant_timer;    /* writes the grant on esp_timer's internal-RAM stack */
+static volatile bool          s_grant_wanted;
 
 /* The downlink. One topic, one verb: "check now". */
 static char                   s_ota_topic[64];
@@ -271,17 +273,27 @@ static bool grant_kept(void)
     return ok && s_key_id[0] && strcmp(kept, s_key_id) == 0;
 }
 
-static void grant_keep(bool granted)
+static void grant_write(void *unused)
 {
+    (void) unused;
     nvs_handle_t handle;
     if (nvs_open(GRANT_NAMESPACE, NVS_READWRITE, &handle) != ESP_OK) {
         return;
     }
-    esp_err_t written = granted ? nvs_set_str(handle, GRANT_KEY, s_key_id) : nvs_erase_key(handle, GRANT_KEY);
+    esp_err_t written = s_grant_wanted ? nvs_set_str(handle, GRANT_KEY, s_key_id) : nvs_erase_key(handle, GRANT_KEY);
     if (written == ESP_OK) {
         nvs_commit(handle);
     }
     nvs_close(handle);
+}
+
+/* A flash write asserts on a PSRAM stack, the publisher's: esp_timer's task writes. Busy or absent: the next round asks again. @req DEV-35 */
+static void grant_keep(bool granted)
+{
+    s_grant_wanted = granted;
+    if (s_grant_timer) {
+        esp_timer_start_once(s_grant_timer, 0);
+    }
 }
 
 static void client_config(esp_mqtt_client_config_t *config)
@@ -528,7 +540,9 @@ void panel_mqtt_log_start(const char *device_id, panel_ota_cb_t progress)
 
     /* 7.7 KB of lines and the publisher's stack go to PSRAM where there is
      * some: neither is touched with the flash cache off - the hook runs only
-     * from a log call, and the publisher writes no flash. */
+     * from a log call, and the publisher writes no flash (grant_keep). */
+    const esp_timer_create_args_t grant_args = { .callback = grant_write, .name = "mqttlog_grant" };
+    esp_timer_create(&grant_args, &s_grant_timer);
     s_q = xQueueCreateWithCaps(QUEUE_LEN, sizeof(line_t), MALLOC_CAP_SPIRAM);
     if (!s_q) {
         s_q = xQueueCreate(QUEUE_LEN, sizeof(line_t));

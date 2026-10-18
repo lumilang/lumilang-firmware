@@ -541,6 +541,8 @@ def test_each_key_gets_its_own_image():
         imgs = {i["key"]: i for i in man.get("images", [])}
         check("url stays the release image, for boards that predate images",
               man["url"] == "panel-ota-esp32s3.bin", man["url"])
+        check("the manifest names the chip its image is for, so another chip's board declines it (OTA-4)",
+              man.get("target") == "esp32s3", man)
         check("the manifest names both keys' images",
               imgs.get("release", {}).get("url") == "panel-ota-esp32s3.bin"
               and imgs.get("dev", {}).get("url") == "panel-ota-esp32s3-dev.bin", man)
