@@ -1,0 +1,32 @@
+/*
+ * ctrl_caps() as ctrl_channel.c defines it, cut out by test_control_announce.py into cut_announce.inc: prints the announce
+ * for the LumiLang list in argv[1] on a board lending the ports in argv[2] ("i", "u", "iu" or "").
+ * @req DEV-18 @req HW-58
+ *
+ *     python3 panel/test/test_control_announce.py
+ */
+#include <stdbool.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+
+#define ESP_LOGW(tag, ...) (fprintf(stderr, "W %s: ", tag), fprintf(stderr, __VA_ARGS__), fputc('\n', stderr))
+static const char *TAG __attribute__((unused)) = "ctrl";
+static const char *s_lumilang, *s_ports;
+
+static const char *lumilang_capabilities(void) { return s_lumilang; }
+
+#include "cut_announce.inc"
+
+int panel_ports_count(char kind) { return strchr(s_ports, kind) != NULL; }
+const char *cap_i2c_error_name(int32_t code) { (void) code; return "i2c"; }
+const char *cap_uart_error_name(int32_t code) { (void) code; return "uart"; }
+
+int main(int argc, char **argv)
+{
+    if (argc != 3) return 2;
+    s_lumilang = argv[1];
+    s_ports = argv[2];
+    puts(ctrl_caps());
+    return 0;
+}

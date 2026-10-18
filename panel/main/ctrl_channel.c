@@ -47,6 +47,7 @@
 
 #include <stdarg.h>
 #include <stdio.h>
+#include <stdlib.h>
 #include <string.h>
 #include <strings.h>
 
@@ -1064,18 +1065,29 @@ __attribute__((weak)) const char *cap_i2c_error_name(int32_t code);
 __attribute__((weak)) const char *cap_uart_error_name(int32_t code);
 
 /* The LumiLang features, and `i2c`/`uart` where the image carries the capability and the board lends one.
- * At most cap_control.h's CAP_CONTROL_CAPS_MAX. @req DEV-18 @req HW-58 */
+ * Sized to the list in hand, so no entry is cut; without the room the ports are left out, and said. @req DEV-18 @req HW-58 */
 const char *ctrl_caps(void)
 {
-    static char caps[145];
+    static char *caps;
+    static size_t room;
     const char *lumilang = lumilang_capabilities();
     bool i2c = cap_i2c_error_name && panel_ports_count && panel_ports_count('i') > 0;
     bool uart = cap_uart_error_name && panel_ports_count && panel_ports_count('u') > 0;
     size_t length = strlen(lumilang);
     if ((!i2c && !uart) || length < 2) return lumilang;
-    int written = snprintf(caps, sizeof caps, "%.*s%s%s%s%s]", (int) length - 1, lumilang, length > 2 ? "," : "",
-                           i2c ? "\"i2c\"" : "", i2c && uart ? "," : "", uart ? "\"uart\"" : "");
-    return written > 0 && (size_t) written < sizeof caps ? caps : lumilang;
+    size_t needed = length + sizeof(",\"i2c\",\"uart\"");   /* the longest tail, its NUL included */
+    if (needed > room) {
+        char *grown = malloc(needed);   /* the old buffer is kept: another task may still read it */
+        if (!grown) {
+            ESP_LOGW(TAG, "announce: no %u B for the i2c/uart ports, left out", (unsigned) needed);
+            return lumilang;
+        }
+        caps = grown;
+        room = needed;
+    }
+    snprintf(caps, room, "%.*s%s%s%s%s]", (int) length - 1, lumilang, length > 2 ? "," : "",
+             i2c ? "\"i2c\"" : "", i2c && uart ? "," : "", uart ? "\"uart\"" : "");
+    return caps;
 }
 
 bool ctrl_board(char *out, size_t n)
