@@ -278,7 +278,7 @@ static void ssid_word(char *out, size_t n, const char *ssid)
 
 /* ---- the setup line: one table entry per field -------------------------- */
 
-typedef enum { F_STR, F_INT, F_BOOL, F_LIST, F_BUS, F_SHAPE, F_RGB, F_EPD, F_ROT, F_PATH, F_BYTE, F_POWER, F_HOLDS, F_FIT, F_ASPECT, F_PIXEL_BY } field_kind_t;
+typedef enum { F_STR, F_INT, F_BOOL, F_LIST, F_BUS, F_SHAPE, F_RGB, F_EPD, F_ROT, F_PATH, F_BYTE, F_POWER, F_HOLDS, F_FIT, F_ASPECT, F_PIXEL_BY, F_COPY } field_kind_t;
 
 typedef enum { SETUP_FREE, SETUP_CONFIRM } field_class_t;
 
@@ -314,6 +314,7 @@ static const setup_field_t FIELDS[] = {
     SETUP_FIELD(SETUP_FREE, "wmm", F_INT, width_mm, 1), SETUP_FIELD(SETUP_FREE, "hmm", F_INT, height_mm, 1),   /* @req HW-11 */
     SETUP_FIELD(SETUP_FREE, "dmm", F_INT, diagonal_mm, 1), SETUP_FIELD(SETUP_FREE, "pxa", F_ASPECT, pixel_aspect, 1),   /* @req HW-95 @lumilang-cap setup_pxa */
     SETUP_FIELD(SETUP_CONFIRM, "pxby", F_PIXEL_BY, pixel_by, sizeof(((panel_config_t *) 0)->pixel_by)),   /* @req HW-95 @lumilang-cap setup_pxby */
+    SETUP_FIELD(SETUP_CONFIRM, "dsicopy", F_COPY, dsi_copy, sizeof(((panel_config_t *) 0)->dsi_copy)),   /* @req HW-93: auto | ppa | cpu */
     SETUP_FIELD(SETUP_FREE, "shape", F_SHAPE, shape, sizeof(((panel_config_t *) 0)->shape)),
     SETUP_FIELD(SETUP_CONFIRM, "epd", F_EPD, epd, sizeof(((panel_config_t *) 0)->epd)),   /* @req HW-46: proven | tricolour */
     SETUP_TEXT(SETUP_FREE, "epdopt", epd_opt),              /* the tri-colour mode the board file declares: bwr | bwy */
@@ -449,6 +450,8 @@ static int parsed_set(const setup_field_t *field, char *value, void *at)
         return int_of(value, at) && panel_aspect_plausible(*(int *) at);
     case F_PIXEL_BY:   /* @req HW-95 */
         return text_kept(field, pixel_fix_word_valid(value), value, at);
+    case F_COPY:   /* @req HW-93 */
+        return text_kept(field, !value[0] || !strcmp(value, "auto") || !strcmp(value, "ppa") || !strcmp(value, "cpu"), value, at);
     case F_RGB:
         return rgb_of(value, at);
     case F_POWER:
@@ -494,7 +497,7 @@ static int field_set(panel_config_t *c, const setup_field_t *f, char *v)
 static size_t field_span(const setup_field_t *field)
 {
     switch (field->kind) {
-    case F_STR: case F_SHAPE: case F_EPD: case F_PATH: case F_PIXEL_BY: case F_POWER: case F_HOLDS: return field->count;
+    case F_STR: case F_SHAPE: case F_EPD: case F_PATH: case F_PIXEL_BY: case F_COPY: case F_POWER: case F_HOLDS: return field->count;
     case F_BOOL: return sizeof(bool);
     case F_RGB: return sizeof(int) * 7 + sizeof(bool) * 4;   /* the timing; the guards are fields of their own */
     case F_LIST: case F_FIT: return sizeof(int) * field->count;
@@ -1353,6 +1356,8 @@ static void cmd_help(char *args)
          "madctl=-1..255  the rotation shown and mounted, who turns it, a raw MADCTL at boot\"}");   /* @req HW-70 */
     emit("{\"t\":\"help\",\"cmd\":\"setup pxa=750..1333 pxby=auto|off|stretch|ppa  the pixel's width over its height "
          "times 1000, and who corrects a tall pixel (ppa: a P4 only)\"}");   /* @req HW-95 */
+    emit("{\"t\":\"help\",\"cmd\":\"setup dsicopy=auto|ppa|cpu  who copies a DSI flush into the framebuffer "
+         "(cpu: no PPA client; rotby=ppa and pxby=ppa then run on the CPU)\"}");   /* @req HW-93 */
     emit("{\"t\":\"help\",\"cmd\":\"setup len=N <fields>  N counts the bytes after it; a line that came "
          "short is refused, not stored\"}");   /* @req HW-147 */
     emit("{\"t\":\"help\",\"cmd\":\"setup restore      the configuration the last setup "

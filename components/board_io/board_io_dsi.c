@@ -424,7 +424,7 @@ static esp_err_t copy_hook(esp_lcd_panel_handle_t panel, const esp_lcd_draw_bitm
     return ESP_OK;
 }
 
-const char *board_io_dsi_copy_start(esp_lcd_panel_handle_t panel, board_io_dsi_copied_t copied, void *context)
+const char *board_io_dsi_copy_start(esp_lcd_panel_handle_t panel, board_io_dsi_copied_t copied, void *context, bool allow_ppa)
 {
     s_copied = copied;
     s_copied_context = context;
@@ -434,16 +434,21 @@ const char *board_io_dsi_copy_start(esp_lcd_panel_handle_t panel, board_io_dsi_c
         return driver_copies("copy callback", registered);
     }
     ppa_client_config_t client = {.oper_type = PPA_OPERATION_SRM, .max_pending_trans_num = 2};
-    esp_err_t result = ppa_register_client(&client, &s_turner);
-    if (result == ESP_OK) {
-        ppa_event_callbacks_t events = {.on_trans_done = turn_done};
-        result = ppa_client_register_event_callbacks(s_turner, &events);
-    }
-    if (result != ESP_OK) {
-        ESP_LOGW(TAG, "no PPA (%s): the CPU copies each flush", esp_err_to_name(result));
-        if (s_turner) {
-            ppa_unregister_client(s_turner);
-            s_turner = NULL;
+    esp_err_t result = ESP_OK;
+    if (!allow_ppa) {   /* dsicopy=cpu: s_turner stays NULL */
+        ESP_LOGW(TAG, "dsicopy=cpu: no PPA client, the CPU copies each flush");
+    } else {
+        result = ppa_register_client(&client, &s_turner);
+        if (result == ESP_OK) {
+            ppa_event_callbacks_t events = {.on_trans_done = turn_done};
+            result = ppa_client_register_event_callbacks(s_turner, &events);
+        }
+        if (result != ESP_OK) {
+            ESP_LOGW(TAG, "no PPA (%s): the CPU copies each flush", esp_err_to_name(result));
+            if (s_turner) {
+                ppa_unregister_client(s_turner);
+                s_turner = NULL;
+            }
         }
     }
     esp_lcd_panel_hooks_t hooks = {.draw_bitmap_hook = copy_hook};

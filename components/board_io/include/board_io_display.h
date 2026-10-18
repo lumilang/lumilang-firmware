@@ -152,8 +152,8 @@ esp_err_t board_io_dsi_open(const board_io_dsi_t *config, esp_lcd_panel_handle_t
 typedef void (*board_io_dsi_copied_t)(void *context);
 
 /* @req HW-93. draw_bitmap's copy into the framebuffer, turned by board_io_dsi_copy_turn()'s degrees: by the PPA,
- * by the CPU where the PPA cannot be had or refuses. Returns "ppa" or "cpu". */
-const char *board_io_dsi_copy_start(esp_lcd_panel_handle_t panel, board_io_dsi_copied_t copied, void *context);
+ * by the CPU where the PPA cannot be had or refuses, or where `allow_ppa` is false (no PPA client is taken). Returns "ppa" or "cpu". */
+const char *board_io_dsi_copy_start(esp_lcd_panel_handle_t panel, board_io_dsi_copied_t copied, void *context, bool allow_ppa);
 
 /* @req HW-93. Clockwise degrees (0, 90, 180, 270) the next copies turn; draw_bitmap is then given the landed area. */
 esp_err_t board_io_dsi_copy_turn(int degrees);

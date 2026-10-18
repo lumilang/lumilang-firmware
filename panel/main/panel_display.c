@@ -623,6 +623,7 @@ const char *panel_display_epd_palette(void)
 static pixel_fix_mode_t s_pixel_mode;
 static const char *s_pixel_why;
 static bool s_copy_by_ppa;       /* the DSI copy has a PPA client */
+static const char *s_dsi_copy;   /* @req HW-93. ppa, cpu or driver once a DSI copy started, else NULL */
 #if SOC_MIPI_DSI_SUPPORTED
 static uint16_t *s_strip_starts; /* where each strip of PIXEL_STRIP_COLUMNS logical lines lands on the glass; PPA mode */
 static int s_squeezed_lines;     /* the lines LVGL draws along the glass's columns in PPA mode */
@@ -649,6 +650,7 @@ void panel_display_describe(panel_display_desc_t *out)
     out->epd_partials = s_is_epd && s_panel ? epd_panel_partials(s_panel) : 0;
     out->pixel_by = pixel_fix_name(s_pixel_mode);   /* @req HW-95 */
     out->pixel_why = s_pixel_why;
+    out->dsi_copy = s_cfg.bus == PANEL_BUS_DSI ? s_dsi_copy : NULL;   /* @req HW-93 */
 }
 
 /* @req HW-39 */
@@ -1533,7 +1535,8 @@ static void register_flush_done_callbacks(void)
         s_flush_async = true;
 #if SOC_MIPI_DSI_SUPPORTED
     } else if (s_cfg.bus == PANEL_BUS_DSI) {   /* @req HW-93 */
-        const char *copy = board_io_dsi_copy_start(s_panel, dsi_copied, s_lv_disp);
+        const char *copy = board_io_dsi_copy_start(s_panel, dsi_copied, s_lv_disp, strcmp(s_cfg.dsi_copy, "cpu") != 0);   /* @req HW-93 */
+        s_dsi_copy = copy ? copy : "driver";
         s_flush_async = copy != NULL;
         s_copy_by_ppa = copy && !strcmp(copy, "ppa");
         ESP_LOGI(TAG, "dsi flushes reach the framebuffer by %s", copy ? copy : "the driver's own copy");

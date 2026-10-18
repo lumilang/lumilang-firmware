@@ -1157,6 +1157,7 @@ bool ctrl_device(char *out, size_t n)
     d.epd_partials = desc.epd_partials;
     d.pixel_by = desc.pixel_by;   /* @req HW-95 */
     d.pixel_why = desc.pixel_why;
+    d.dsi_copy = desc.dsi_copy;   /* @req HW-93 */
     d.rgb_bb = desc.rgb_bb;
 
     lv_display_t *disp = lv_display_get_default();

@@ -119,6 +119,9 @@ static void rotation_fields(w_t *writer, const device_info_t *info)
 /* @req HW-95. How a tall pixel is corrected as the flush runs it, and why not as the line asked. */
 static void pixel_fields(w_t *writer, const device_info_t *info)
 {
+    if (set(info->dsi_copy)) {
+        str(writer, "dsicopy", info->dsi_copy);
+    }
     if (set(info->pixel_by)) {
         str(writer, "pxby", info->pixel_by);
         if (set(info->pixel_why)) {

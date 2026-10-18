@@ -73,7 +73,7 @@ static const device_info_t DSI = {
     .diag_mm = 178, .dpi = 169, .pixel_aspect = 1048, .shape = "rect", .buf = "partial", .buf_mem = "internal", .bufs = 1,
     .buf_lines = 48, .pclk_hz = 52000000, .tctrl = "GT911", .touch = true, .bl_pin = true,
     .rotation = 180, .rotate_by = "ppa", .rotate_set = "auto", .rotate_modes = "auto,controller,cpu,ppa",
-    .pixel_by = "stretch",
+    .pixel_by = "stretch", .dsi_copy = "ppa",
 };
 
 static const device_info_t BENCH = {

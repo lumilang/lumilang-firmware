@@ -69,7 +69,7 @@ EXPECT = [
             "touch": {"kind": "capacitive", "points": 1}, "loader": "board-probe", "loader_version": "v6.1-probe"}, [],
      "C3: no PSRAM, a 32 KB pool, one core, CST816S, the probe in its loader slot"),
     ("dsi", {"display": {"bus": "dsi", "pclk": 52000000, "rotation": 180, "rotate_by": "ppa",
-                       "rotate_set": "auto", "rotate_modes": "auto,controller,cpu,ppa"}, "cfg": "stored"}, ["display.rotate_why"],
+                       "rotate_set": "auto", "rotate_modes": "auto,controller,cpu,ppa", "dsicopy": "ppa"}, "cfg": "stored"}, ["display.rotate_why"],
      "dsi: its DPI clock, turned 180 by the PPA under auto, with the modes it offers (HW-70)"),
     ("dsi", {"display": {"dpi": 169, "pxa": 1048, "pxby": "stretch"}}, ["display.pxby_why"],
      "dsi: a pixel wider than tall says its aspect and that rows are stretched (HW-95)"),

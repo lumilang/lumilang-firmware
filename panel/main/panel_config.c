@@ -321,6 +321,7 @@ static esp_err_t read_ns(const char *ns, panel_config_t *out)
     get_i32(h, "rot", &out->rotation, out->rotation_mount);
     get_str(h, "rotby", out->rotate_by, sizeof(out->rotate_by));
     get_str(h, "pxby", out->pixel_by, sizeof(out->pixel_by));   /* @req HW-95 */
+    get_str(h, "dsicopy", out->dsi_copy, sizeof(out->dsi_copy));   /* @req HW-93 */
     get_i32(h, "madctl", &out->madctl, -1);
     load_touch(h, out);
     load_keys(h, out);
@@ -495,6 +496,7 @@ static esp_err_t store_ns(const char *ns, const panel_config_t *c)
     put_i32(h, "dmm", c->diagonal_mm);
     put_i32(h, "pxa", c->pixel_aspect);   /* @req HW-95 */
     nvs_set_str(h, "pxby", c->pixel_by);
+    nvs_set_str(h, "dsicopy", c->dsi_copy);   /* @req HW-93 */
     nvs_set_str(h, "shape", c->shape);
     nvs_set_str(h, "tctrl", c->touch_controller);
     put_epd(h, c);

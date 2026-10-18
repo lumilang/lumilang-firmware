@@ -40,6 +40,7 @@ typedef struct {
     char rotate_modes[28];  /* the choices offered, "auto,controller,cpu,ppa" at most */
     int diag_mm, w_mm, h_mm, dpi, inset;
     int pixel_aspect;       /* @req HW-95: `pxa` as stored, 0 when none (said as 1000) */
+    const char *dsi_copy;   /* @req HW-93: ppa, cpu or driver; NULL: not a DSI panel */
     const char *pixel_by, *pixel_why;   /* @req HW-95: off|stretch|ppa as it runs; why it is not what the line asked, NULL if it is */
     const char *shape;
     bool epd;               /* refresh class: e-paper, else instant */
