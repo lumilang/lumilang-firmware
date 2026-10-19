@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """
-@req HW-74
+@req HW-74 @req HW-155
 
 tools/experimental_boards.py: the files it writes are a pure function of the catalogue, the same physical board is one
 file from the best source, a hand-written file is never touched, and every file gives a setup line the page can send.
@@ -222,6 +222,12 @@ def test_ili9488_on_spi_stays_refused_and_says_why():
     check("i80 is generated", "parallel" in offered, why)
 
 
+def test_a_driver_only_board_is_left_out_whatever_its_pin_map():
+    """HW-155: a board with no panel makes no board file, so no setup line and no candidate."""
+    offered, why = planned([entry("whole", "https://example.org/a"), entry("driver", "https://example.org/b", driver_only=True)])
+    check("the driver board is left out with its reason and the whole one is generated", list(offered) == ["whole"] and "driver_only" in why.get("driver", ""), (list(offered), why))
+
+
 def test_a_cascaded_ssd1683_pair_stays_refused():
     """HW-74: the panel drives one SSD1683 window, so a glass split over two is left out with why."""
     epaper = {"width": 400, "height": 300, "bus": "spi", "controller": "SSD1683"}
@@ -366,7 +372,7 @@ def main():
     for test in (test_one_physical_board_is_one_file_from_the_best_source,
                  test_a_published_board_keeps_its_file_for_a_better_source, test_only_a_whole_consistent_pin_map_is_generated,
                test_a_qspi_board_with_a_driver_is_generated, test_an_rgb_board_is_generated_only_with_its_timing,
-               test_a_dsi_board_is_generated_with_its_link_and_coprocessor, test_ili9488_on_spi_stays_refused_and_says_why,
+               test_a_dsi_board_is_generated_with_its_link_and_coprocessor, test_ili9488_on_spi_stays_refused_and_says_why, test_a_driver_only_board_is_left_out_whatever_its_pin_map,
                test_an_expander_the_panel_drives_is_written_and_another_says_why, test_a_revision_three_chip_is_left_out,
                test_gpio_16_17_stay_free_unless_the_module_uses_them,
                test_the_flash_a_source_states_is_written_with_that_source, test_two_long_ids_cut_to_one_word_stay_two_boards,

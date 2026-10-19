@@ -14,6 +14,7 @@ import json
 import re
 import subprocess
 import sys
+import tempfile
 from pathlib import Path
 
 import yaml
@@ -245,7 +246,21 @@ def check_battery_nvs():
             pass
 
 
+# @req HW-155
+def driver_only_files(directory):
+    return [path.name for path in sorted(Path(directory).glob("*.yml")) if "driver_only" in (yaml.safe_load(path.read_text()) or {})]
+
+
+def check_no_driver_only_file():
+    """A board file is a live board: a driver-only board is a corpus entry, because nothing flashes or offers it."""
+    check(not driver_only_files(ROOT / "boards"), f"`driver_only` belongs on a reference entry, not on {driver_only_files(ROOT / 'boards')}")
+    with tempfile.TemporaryDirectory() as scratch:
+        (Path(scratch) / "x.yml").write_text("id: x\ndriver_only: true\n")
+        check(driver_only_files(scratch) == ["x.yml"], "a board file that says driver_only is not found")
+
+
 def check_board_declarations():
+    check_no_driver_only_file()
     check_holds_and_nvs()
     check_keys()
     check_keys_line()

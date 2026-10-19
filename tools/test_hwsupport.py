@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-# @req HW-150 @req HW-151
+# @req HW-150 @req HW-151 @req HW-155
 """Tests for tools/hwsupport.py: the committed manifest equals the code, the manifest equals the tables it is read from, a table row
 added or removed moves boards, and an exception or a blocked node without an issue fails. Host only: nothing here ran on glass."""
 import copy
@@ -125,6 +125,20 @@ def pilot_boards(manifest):
     check(verdicts["ad35_s3"]["unknown"] == ["size:pixels"], "ad35_s3 does not list its missing size")
 
 
+def driver_only_boards(manifest, results, directory):
+    """HW-155: a driver-only entry is blocked on its own class; the same entry without the flag is judged on its facts."""
+    flagged = [entry for entry in hwsupport.generator.catalogue_document(hwsupport.ROOT)["boards"] if entry.get("driver_only")]
+    check(flagged, "no corpus entry is driver_only, so nothing here is tested")
+    oracle = hwsupport.Oracle(directory, [])
+    for entry in flagged:
+        ident = str(entry["id"])
+        check([each["node"] for each in manifest["verdicts"][ident]["blocked"]] == ["board:driver_only"], f"{ident} is not blocked on board:driver_only")
+        check([each["issue"] for each in manifest["verdicts"][ident]["blocked"]] == [manifest["classes"]["driver-only"]], f"{ident} has no issue")
+        check(manifest["verdicts"][ident]["verdict"] == "blocked" and results[ident]["driver"] is False, f"{ident} is not blocked")
+        plain = hwsupport.resolve_board(manifest, oracle, ident, None, {key: value for key, value in entry.items() if key != "driver_only"})
+        check("board:driver_only" not in [each["node"] for each in plain["blocked"]], f"{ident} without the flag is still driver-only")
+
+
 def main():
     with tempfile.TemporaryDirectory() as directory:
         manifest, results = hwsupport.build(tempfile.mkdtemp(dir=directory))
@@ -134,6 +148,7 @@ def main():
         growth(manifest, directory)
         exceptions_need_issues(manifest)
         pilot_boards(manifest)
+        driver_only_boards(manifest, results, tempfile.mkdtemp(dir=directory))
     if fails:
         print(f"{len(fails)} problem(s):")
         for each in fails:

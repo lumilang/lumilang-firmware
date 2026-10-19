@@ -453,7 +453,7 @@ def pins_in_use(shown, data, touch):
 
 def entry_problem(entry, drives):
     """Why an entry cannot become a board file before its pins are looked at, or None."""
-    why = controller_problem(entry, drives) or window_problem(entry)
+    why = ("a driver board with no panel (driver_only)" if entry.get("driver_only") else None) or controller_problem(entry, drives) or window_problem(entry)
     ident = str(entry["id"])
     if not why and re.sub(r"[^A-Za-z0-9._-]", "", ident) != ident:
         why = "id is not a plain word"

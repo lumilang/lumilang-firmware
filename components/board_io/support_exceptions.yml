@@ -9,6 +9,7 @@ classes:
   controller-gc9107: display-fleet#2157
   controller-qspi: display-fleet#2143
   controller-rgb: display-fleet#2144
+  driver-only: display-fleet#2611
   expander-chip: display-fleet#2141
   expander-role: display-fleet#2141
   expander-several: display-fleet#2141
