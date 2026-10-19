@@ -2,7 +2,7 @@
 /*
  * What a panel says about its power: the retained `up/power` report, the `sleeping` status and when the battery
  * is due. Pure logic, no IDF: the publisher is passed in (cap_mqtt_publish has this shape).
- * @req DEV-38 @req PWR-4
+ * @req DEV-38 @req PWR-4 @req PWR-7
  */
 #include <stdbool.h>
 #include <stddef.h>
@@ -10,7 +10,9 @@
 
 #include "power_state.h"
 
-#define POWER_REPORT_JSON_MAX 384
+#define POWER_REPORT_JSON_MAX 768
+#define POWER_DRAWS_MAX 4         /* the first draws of a wake are reported; the rest are counted */
+#define POWER_LEASE_NAMES_MAX 64
 #define POWER_BATTERY_HYSTERESIS 3
 
 typedef bool (*power_publish_function)(const char *leaf, const char *bytes, size_t length, int qos, bool retain);
@@ -20,7 +22,29 @@ typedef struct {
     uint32_t broker_ms;
     uint32_t render_ms;
     uint32_t total_ms;
+    uint32_t radio_ms;   /* from the wake's start; 0 where not seen: the station started, */
+    uint32_t association_ms;   /* associated (the 4-way handshake included, inferred from the event order), */
+    uint32_t acknowledged_ms;     /* and the DHCP server acknowledged (the address check runs from here to `wifi`) */
 } power_timings_t;
+
+/* One frame LVGL offered the controller: `kind` NONE is a frame the glass already showed, dropped unsent. */
+typedef struct {
+    uint32_t hash;
+    uint32_t at_ms;         /* from the wake's start */
+    uint32_t duration_ms;   /* send to settled; 0 for a dropped frame */
+    power_refresh_t kind;
+} power_draw_t;
+
+/* The first POWER_DRAWS_MAX draws of a wake, and how many there were. The LVGL task begins one, the esp_timer task ends it. */
+typedef struct {
+    power_draw_t entries[POWER_DRAWS_MAX];
+    uint32_t total;
+    volatile int open;   /* the entry still being sent, or -1 */
+} power_draws_t;
+
+void power_draws_begin(power_draws_t *draws, uint32_t hash, uint32_t at_ms, power_refresh_t kind);
+/* The frame in flight settled. */
+void power_draws_end(power_draws_t *draws, uint32_t now_ms);
 
 typedef struct {
     power_mode_t mode;
@@ -37,7 +61,13 @@ typedef struct {
     uint16_t battery_millivolts;
     uint8_t battery_percent;
     int8_t charging;   /* -1: no charge pin, so the field is absent */
+    uint32_t boot_ms;   /* the timer's reading when the wake began: the part of the boot after the second-stage bootloader; 0 is absent */
+    const power_draws_t *draws;   /* NULL or empty is absent */
+    const char *lease;    /* power_lease_names() text of the leases held past 60 s; NULL or empty is absent */
 } power_report_t;
+
+/* The leases in `leases` by name, joined with '+'; false (and empty) when they do not fit `size`. */
+bool power_lease_names(uint32_t leases, char *out, size_t size);
 
 /* False when it does not fit `size`; nothing is half written then. Never carries a credential. */
 bool power_report_json(const power_report_t *report, char *out, size_t size);

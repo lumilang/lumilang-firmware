@@ -1,4 +1,4 @@
-/* @req PWR-1 @req PWR-2 */
+/* @req PWR-1 @req PWR-2 @req PWR-7 */
 #include "power_sleep.h"
 
 #if defined(ESP_PLATFORM) && !PANEL_SIM
@@ -8,13 +8,20 @@
 #include "driver/rtc_io.h"
 #include "esp_attr.h"
 #include "esp_bit_defs.h"
+#include "esp_event.h"
 #include "esp_log.h"
+#include "esp_netif.h"
+#include "esp_netif_net_stack.h"
 #include "esp_random.h"
 #include "esp_sleep.h"
 #include "esp_system.h"
 #include "esp_timer.h"
+#include "esp_wifi.h"
 #include "freertos/FreeRTOS.h"
 #include "freertos/task.h"
+#include "lwip/dhcp.h"
+#include "lwip/netif.h"
+#include "lwip/prot/dhcp.h"
 #include "sdkconfig.h"
 
 #include "ctrl_channel.h"
@@ -33,6 +40,9 @@ static const char *TAG = "power";
 #define POLL_MS 1000              /* the OTA state is read from flash: once a second is plenty */
 #define QUIET_MS 2000             /* the glass is still and nothing was drawn for this long */
 #define CLOCK_KNOWN_EPOCH 1700000000
+#define LONG_WAKE_MS 60000        /* a wake awake longer than this says which leases hold it */
+#define ADDRESS_POLL_US 20000     /* lwIP posts no event between the server's acknowledgement and the bound address */
+#define ADDRESS_POLL_MAX_MS 20000
 
 static RTC_NOINIT_ATTR power_record_t s_record;   /* RTC slow memory: kept across deep sleep, random at power-on */
 static power_state_t s_state;
@@ -69,7 +79,17 @@ static uint8_t s_percent;
 static power_band_t s_band;
 static bool s_battery_due;                /* this check-in carries the battery in the report */
 static bool s_below_floor;                /* nothing is written to flash or drawn until the cell is charged */
-static uint32_t s_wifi_ms, s_broker_ms, s_render_ms;
+static volatile uint32_t s_wifi_ms;
+static uint32_t s_broker_ms, s_render_ms;
+/* Stamps in ms from the wake's start, 0 until seen: @req PWR-7 */
+static volatile uint32_t s_radio_ms, s_association_ms, s_acknowledged_ms;
+static uint32_t s_mqtt_ms, s_subscribed_ms, s_release_ms;
+static uint32_t s_boot_ms;                /* the timer's reading at the wake's start */
+static uint32_t s_long_leases;            /* every lease seen held after LONG_WAKE_MS */
+static bool s_long_said;
+static power_draws_t s_draws = { .open = -1 };
+static esp_timer_handle_t s_address_poll;
+static struct netif *volatile s_station_netif;
 
 /* cap_control.h's cap_control_sleep_t, in its order: this component does not see that header, and an image without the
  * capability has no such function at all. */
@@ -90,6 +110,50 @@ static void hold_all_pads(bool on)
 static uint32_t now_ms(void)
 {
     return (uint32_t) (esp_timer_get_time() / 1000);
+}
+
+static uint32_t wake_ms(void)
+{
+    return now_ms() - s_state.awake_since_ms;
+}
+
+/* The controller's first frame after a wake is full; the one choice power_record_drawn also makes. */
+static power_refresh_t draw_kind(void)
+{
+    return s_drawn ? POWER_REFRESH_PARTIAL : POWER_REFRESH_FULL;
+}
+
+/* The DHCP client has no event between the server's acknowledgement and the bound address; its state is read, unlocked, to time the address check. */
+static void address_poll(void *argument)
+{
+    (void) argument;
+    struct netif *station = s_station_netif;
+    struct dhcp *client = station ? netif_dhcp_data(station) : NULL;
+    if (client && client->state == DHCP_STATE_CHECKING && !s_acknowledged_ms) s_acknowledged_ms = wake_ms();
+    if (s_acknowledged_ms || s_wifi_ms || wake_ms() > ADDRESS_POLL_MAX_MS + s_association_ms) esp_timer_stop(s_address_poll);
+}
+
+static void wifi_stamp(void *argument, esp_event_base_t base, int32_t id, void *data)
+{
+    (void) argument; (void) base; (void) data;
+    if (id == WIFI_EVENT_STA_START && !s_radio_ms) {
+        s_radio_ms = wake_ms();
+    } else if (id == WIFI_EVENT_STA_CONNECTED && !s_association_ms) {
+        s_association_ms = wake_ms();
+        esp_netif_t *station = esp_netif_get_handle_from_ifkey("WIFI_STA_DEF");
+        s_station_netif = station ? esp_netif_get_netif_impl(station) : NULL;
+        if (s_address_poll) esp_timer_start_periodic(s_address_poll, ADDRESS_POLL_US);
+    }
+}
+
+/* Before Wi-Fi starts: the default event loop is created by whoever comes first and the others tolerate it. */
+static void watch_wifi(void)
+{
+    const esp_timer_create_args_t poll = { .callback = address_poll, .name = "address_poll" };
+    esp_err_t loop = esp_event_loop_create_default();
+    if ((loop != ESP_OK && loop != ESP_ERR_INVALID_STATE) || esp_timer_create(&poll, &s_address_poll) != ESP_OK) return;
+    esp_event_handler_register(WIFI_EVENT, WIFI_EVENT_STA_START, wifi_stamp, NULL);
+    esp_event_handler_register(WIFI_EVENT, WIFI_EVENT_STA_CONNECTED, wifi_stamp, NULL);
 }
 
 static power_chip_t this_chip(void)
@@ -147,6 +211,8 @@ void power_boot(const panel_config_t *config)
     if (s_config.mode == POWER_MODE_LIGHT) ESP_LOGW(TAG, "light sleep is not built; the panel stays awake");
     s_key_pending = wake == POWER_WAKE_KEY;
     power_wake_begin(&s_state, s_config.mode, wake, 0, now_ms());
+    s_boot_ms = s_state.awake_since_ms;
+    if (s_active) watch_wifi();
     ESP_LOGI(TAG, "wake %s, sleep %s, wake keys 0x%x, record seq %u",
              wake == POWER_WAKE_KEY ? "key" : wake == POWER_WAKE_TIMER ? "timer" : "first",
              s_config.mode == POWER_MODE_OFF ? "off" : s_config.mode == POWER_MODE_LIGHT ? "light" : "deep",
@@ -176,7 +242,7 @@ bool power_join_hint(uint8_t access_point[6], uint8_t *channel)
 
 void power_joined(const uint8_t access_point[6], uint8_t channel)
 {
-    s_wifi_ms = now_ms() - s_state.awake_since_ms;
+    s_wifi_ms = wake_ms();
     if (s_active) power_wifi_remember(&s_record, access_point, channel);
 }
 
@@ -240,14 +306,17 @@ bool power_frame_wanted(const uint8_t *frame, size_t bytes, uint32_t *hash, bool
     *gathering = s_gathering;
     if (s_gathering || s_glass_kept) return false;
     *hash = power_frame_hash(frame, bytes);
-    return power_refresh_choose(&s_record, *hash, false) != POWER_REFRESH_NONE;
+    bool wanted = power_refresh_choose(&s_record, *hash, false) != POWER_REFRESH_NONE;
+    power_draws_begin(&s_draws, *hash, wake_ms(), wanted ? draw_kind() : POWER_REFRESH_NONE);
+    return wanted;
 }
 
 /* The esp_timer task: the record is read by the LVGL task, which only sleeps once the glass has been quiet for a while. */
 void power_frame_drawn(uint32_t hash)
 {
     if (!s_active) return;
-    power_record_drawn(&s_record, s_drawn ? POWER_REFRESH_PARTIAL : POWER_REFRESH_FULL, hash);   /* the controller's first frame is full */
+    power_draws_end(&s_draws, wake_ms());
+    power_record_drawn(&s_record, draw_kind(), hash);
     s_drawn = true;
 }
 
@@ -259,6 +328,8 @@ int core_sleep_kind(void)
 void core_link_event(int event)   /* UP, SUBSCRIBED, MESSAGE: power_link_event_t's order, cap_control_link_event_t's too */
 {
     power_link_note(&s_link, (power_link_event_t) event, now_ms());
+    if (event == POWER_LINK_UP && !s_mqtt_ms) s_mqtt_ms = wake_ms();
+    if (event == POWER_LINK_SUBSCRIBED) s_subscribed_ms = wake_ms();
 }
 
 bool core_rev_known(uint64_t *document, uint64_t *state)   /* only a timer wake may skip: a key wake wants the screen */
@@ -337,12 +408,15 @@ static void latch_rails(void)
 /* The retained report and `sleeping`, said over the transport before the radio goes; nothing when the image has none. */
 static void say_goodbye(uint32_t seconds)
 {
+    char lease[POWER_LEASE_NAMES_MAX];
     power_report_t report = {
         .mode = s_config.mode, .wake = s_wake, .interval_seconds = seconds, .sequence = s_record.sequence,
         .config_revision = s_config.revision, .revision_seen = s_record.revision, .document_hash = s_record.document_hash, .state_hash = s_record.state_hash, .failures = s_record.failures,
-        .timings = { s_wifi_ms, s_broker_ms, s_render_ms, now_ms() - s_state.awake_since_ms }, .charging = -1,
+        .timings = { s_wifi_ms, s_broker_ms, s_render_ms, wake_ms(), s_radio_ms, s_association_ms, s_acknowledged_ms }, .charging = -1,
+        .boot_ms = s_boot_ms, .draws = &s_draws,
         .update_refused = s_update_refused, .has_battery = s_has_battery && s_battery_due, .battery_millivolts = s_millivolts, .battery_percent = s_percent,
     };
+    if (s_long_leases && power_lease_names(s_long_leases, lease, sizeof lease)) report.lease = lease;
     char json[POWER_REPORT_JSON_MAX];
     if (cap_control_goodbye && power_report_json(&report, json, sizeof json)) cap_control_goodbye(json, strlen(json));
 }
@@ -361,6 +435,10 @@ static void enter_sleep(bool work_unfinished)
     power_record_wake_end(&s_record, seconds, work_unfinished);
     ESP_LOGI(TAG, "deep sleep for %u s%s, wake keys 0x%x", (unsigned) seconds, work_unfinished ? " (the wake did not finish)" : "",
              (unsigned) s_wake_keys);
+    ESP_LOGI(TAG, "stamps ms: boot %u radio %u assoc %u ack %u ip %u mqtt %u subscribed %u settled %u release %u sleep %u, draws %u",
+             (unsigned) s_boot_ms, (unsigned) s_radio_ms, (unsigned) s_association_ms, (unsigned) s_acknowledged_ms, (unsigned) s_wifi_ms,
+             (unsigned) s_mqtt_ms, (unsigned) s_subscribed_ms, (unsigned) s_broker_ms, (unsigned) s_release_ms, (unsigned) wake_ms(),
+             (unsigned) s_draws.total);
     say_goodbye(seconds);
     panel_display_power_down();
     arm_wake_sources(seconds);
@@ -404,6 +482,7 @@ static void follow_link(bool retained, uint32_t now)
     }
     if (s_release) {
         s_release = false;
+        s_release_ms = wake_ms();
         panel_display_release();
     }
 }
@@ -445,6 +524,19 @@ static void follow_update(uint32_t now, bool retained)
     if (s_check_result == 1 && s_state.work_done) panel_ota_confirm();   /* one full cycle that also reached the source */
 }
 
+/* A wake past LONG_WAKE_MS says once which leases hold it and what else is unfinished; the report names every one seen. */
+static void note_long_wake(uint32_t now, bool retained, bool quiet)
+{
+    if (now - s_state.awake_since_ms < LONG_WAKE_MS) return;
+    s_long_leases |= s_state.leases;
+    if (s_long_said) return;
+    s_long_said = true;
+    char names[POWER_LEASE_NAMES_MAX];
+    if (!power_lease_names(s_state.leases, names, sizeof names)) names[0] = '\0';
+    ESP_LOGW(TAG, "awake over %d s: leases \"%s\", work %s, retained %s, quiet %s, gathering %s", LONG_WAKE_MS / 1000, names,
+             s_state.work_done ? "done" : "open", retained ? "in" : "not in", quiet ? "yes" : "no", s_gathering ? "yes" : "no");
+}
+
 void power_service(bool network_ready)
 {
     static uint32_t last_ms;
@@ -473,6 +565,7 @@ void power_service(bool network_ready)
         s_render_ms = now - s_state.awake_since_ms - s_broker_ms;
         power_work_done(&s_state);
     }
+    note_long_wake(now, retained, quiet);
     power_decision_t decision = power_decide(&s_state, now);
     if (decision != POWER_STAY && quiet) {
         if (power_probation_over(panel_ota_unconfirmed(), decision)) panel_ota_rollback();   /* @req PWR-5: the image had its ten minutes */

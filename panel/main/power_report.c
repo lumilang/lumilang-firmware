@@ -1,36 +1,115 @@
-/* @req DEV-38 @req PWR-4 */
+/* @req DEV-38 @req PWR-4 @req PWR-7 */
 #include "power_report.h"
 
+#include <stdarg.h>
 #include <stdio.h>
 #include <string.h>
 
 static const char *const MODE_NAMES[] = { "off", "light", "deep" };
 static const char *const WAKE_NAMES[] = { "first", "timer", "key" };
+static const char *const KIND_NAMES[] = { "skipped", "partial", "full" };
+static const char *const LEASE_NAMES[POWER_LEASE_COUNT] = {   /* power_state.h's bit order */
+    "unconfirmed", "transfer", "setup", "characterisation", "console", "hold", "interaction", "startup" };
+
+bool power_lease_names(uint32_t leases, char *out, size_t size)
+{
+    size_t used = 0;
+    if (!size) return false;
+    out[0] = '\0';
+    for (int slot = 0; slot < POWER_LEASE_COUNT; slot++) {
+        if (!(leases & (1u << slot))) continue;
+        int wrote = snprintf(out + used, size - used, "%s%s", used ? "+" : "", LEASE_NAMES[slot]);
+        if (wrote < 0 || (size_t) wrote >= size - used) {
+            out[0] = '\0';
+            return false;
+        }
+        used += (size_t) wrote;
+    }
+    return true;
+}
+
+/* The report is written where it ends up; `used` runs past `size` when it does not fit, and the caller checks once. */
+typedef struct {
+    char *out;
+    size_t size;
+    size_t used;
+} sink_t;
+
+static void put(sink_t *sink, const char *format, ...) __attribute__((format(printf, 2, 3)));
+static void put(sink_t *sink, const char *format, ...)
+{
+    va_list arguments;
+    va_start(arguments, format);
+    int wrote = vsnprintf(sink->used < sink->size ? sink->out + sink->used : NULL, sink->used < sink->size ? sink->size - sink->used : 0,
+                          format, arguments);
+    va_end(arguments);
+    sink->used += wrote > 0 ? (size_t) wrote : 0;
+}
+
+static void put_optional_timings(sink_t *sink, const power_timings_t *timings)
+{
+    if (timings->radio_ms) put(sink, ",\"radio\":%u", (unsigned) timings->radio_ms);
+    if (timings->association_ms) put(sink, ",\"assoc\":%u", (unsigned) timings->association_ms);
+    if (timings->acknowledged_ms) put(sink, ",\"ack\":%u", (unsigned) timings->acknowledged_ms);
+}
+
+void power_draws_begin(power_draws_t *draws, uint32_t hash, uint32_t at_ms, power_refresh_t kind)
+{
+    uint32_t index = draws->total++;
+    draws->open = -1;
+    if (index >= POWER_DRAWS_MAX) return;
+    draws->entries[index] = (power_draw_t) { hash, at_ms, 0, kind };
+    if (kind != POWER_REFRESH_NONE) draws->open = (int) index;
+}
+
+void power_draws_end(power_draws_t *draws, uint32_t now_ms)
+{
+    int index = draws->open;
+    if (index < 0) return;
+    draws->entries[index].duration_ms = now_ms - draws->entries[index].at_ms;
+    draws->open = -1;
+}
+
+static void put_draws(sink_t *sink, const power_draws_t *draws)
+{
+    if (!draws || !draws->total) return;
+    uint32_t shown = draws->total < POWER_DRAWS_MAX ? draws->total : POWER_DRAWS_MAX;
+    uint32_t more = draws->total - shown;
+    put(sink, ",\"draws\":[");
+    for (uint32_t index = 0; index < shown; index++) {
+        const power_draw_t *draw = &draws->entries[index];
+        put(sink, "%s{\"h\":\"%08x\",\"k\":\"%s\",\"at\":%u,\"ms\":%u}", index ? "," : "", (unsigned) draw->hash,
+            KIND_NAMES[draw->kind], (unsigned) draw->at_ms, (unsigned) draw->duration_ms);
+    }
+    put(sink, "]");
+    if (more) put(sink, ",\"draws_more\":%u", (unsigned) more);
+}
 
 bool power_report_json(const power_report_t *report, char *out, size_t size)
 {
-    char battery[64] = "";
-    if (report->has_battery) {
-        int used = snprintf(battery, sizeof battery, ",\"batt\":{\"mv\":%u,\"pct\":%u", report->battery_millivolts, report->battery_percent);
-        if (report->charging >= 0) used += snprintf(battery + used, sizeof battery - (size_t) used, ",\"chg\":%s", report->charging ? "true" : "false");
-        snprintf(battery + used, sizeof battery - (size_t) used, "}");
-    }
-    char failures[24] = "";
-    if (report->failures) snprintf(failures, sizeof failures, ",\"fail\":%u", report->failures);
-    char refused[24] = "";
-    if (report->update_refused) snprintf(refused, sizeof refused, ",\"upd\":\"low_battery\"");
-    char seen[64] = "";
+    sink_t sink = { out, size, 0 };
+    put(&sink, "{\"v\":1,\"mode\":\"%s\",\"interval_s\":%u,\"seq\":%u,\"wake\":\"%s\",\"cfg_rev\":%u,\"rev_seen\":%u",
+        MODE_NAMES[report->mode], (unsigned) report->interval_seconds, (unsigned) report->sequence, WAKE_NAMES[report->wake],
+        (unsigned) report->config_revision, (unsigned) report->revision_seen);
     if (report->document_hash && report->state_hash)
-        snprintf(seen, sizeof seen, ",\"seen\":{\"doc\":\"%016llx\",\"state\":\"%016llx\"}",
-                 (unsigned long long) report->document_hash, (unsigned long long) report->state_hash);
-    int length = snprintf(out, size,
-                          "{\"v\":1,\"mode\":\"%s\",\"interval_s\":%u,\"seq\":%u,\"wake\":\"%s\",\"cfg_rev\":%u,\"rev_seen\":%u%s%s%s,"
-                          "\"t_ms\":{\"wifi\":%u,\"broker\":%u,\"render\":%u,\"total\":%u}%s}",
-                          MODE_NAMES[report->mode], (unsigned) report->interval_seconds, (unsigned) report->sequence,
-                          WAKE_NAMES[report->wake], (unsigned) report->config_revision, (unsigned) report->revision_seen, seen, refused, failures,
-                          (unsigned) report->timings.wifi_ms, (unsigned) report->timings.broker_ms,
-                          (unsigned) report->timings.render_ms, (unsigned) report->timings.total_ms, battery);
-    if (length < 0 || (size_t) length >= size) {
+        put(&sink, ",\"seen\":{\"doc\":\"%016llx\",\"state\":\"%016llx\"}", (unsigned long long) report->document_hash,
+            (unsigned long long) report->state_hash);
+    if (report->update_refused) put(&sink, ",\"upd\":\"low_battery\"");
+    if (report->failures) put(&sink, ",\"fail\":%u", report->failures);
+    if (report->boot_ms) put(&sink, ",\"boot_ms\":%u", (unsigned) report->boot_ms);
+    if (report->lease && report->lease[0]) put(&sink, ",\"lease\":\"%s\"", report->lease);
+    put_draws(&sink, report->draws);
+    put(&sink, ",\"t_ms\":{\"wifi\":%u,\"broker\":%u,\"render\":%u,\"total\":%u", (unsigned) report->timings.wifi_ms,
+        (unsigned) report->timings.broker_ms, (unsigned) report->timings.render_ms, (unsigned) report->timings.total_ms);
+    put_optional_timings(&sink, &report->timings);
+    put(&sink, "}");
+    if (report->has_battery) {
+        put(&sink, ",\"batt\":{\"mv\":%u,\"pct\":%u", report->battery_millivolts, report->battery_percent);
+        if (report->charging >= 0) put(&sink, ",\"chg\":%s", report->charging ? "true" : "false");
+        put(&sink, "}");
+    }
+    put(&sink, "}");
+    if (sink.used >= size) {
         if (size) out[0] = '\0';
         return false;
     }

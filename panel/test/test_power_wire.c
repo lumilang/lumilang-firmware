@@ -1,4 +1,4 @@
-/* @req PWR-3 @req DEV-38 @req PWR-4
+/* @req PWR-3 @req DEV-38 @req PWR-4 @req PWR-7
  *
  *     cc -Wall -Wextra -Werror -o test_power_wire test_power_wire.c ../main/power_state.c ../main/power_config.c \
  *        ../main/power_report.c -I../main
@@ -267,11 +267,67 @@ static void report(void)
     report.battery_millivolts = 65535;
     report.battery_percent = 255;
     report.sequence = 0xFFFFFFFFu;
-    report.timings = (power_timings_t) { 0xFFFFFFFFu, 0xFFFFFFFFu, 0xFFFFFFFFu, 0xFFFFFFFFu };
+    report.timings = (power_timings_t) { 0xFFFFFFFFu, 0xFFFFFFFFu, 0xFFFFFFFFu, 0xFFFFFFFFu, 0xFFFFFFFFu, 0xFFFFFFFFu, 0xFFFFFFFFu };
     report.charging = 0;
     report.failures = 255;
+    report.document_hash = report.state_hash = 0xFFFFFFFFFFFFFFFFULL;
+    report.update_refused = true;
+    report.boot_ms = 0xFFFFFFFFu;
+    power_draws_t draws = { .open = -1 };
+    for (int index = 0; index < 300; index++) {
+        power_draws_begin(&draws, 0xFFFFFFFFu, 0xFFFFFFFFu, POWER_REFRESH_PARTIAL);
+        power_draws_end(&draws, 0xFFFFFFFEu);
+    }
+    report.draws = &draws;
+    char names[POWER_LEASE_NAMES_MAX];
+    ok(power_lease_names(POWER_LEASE_TRANSFER | POWER_LEASE_CHARACTERISATION | POWER_LEASE_CONSOLE | POWER_LEASE_STARTUP, names, sizeof names), "the four longest names held together fit their buffer");
+    report.lease = names;
     char widest[POWER_REPORT_JSON_MAX];
     ok(power_report_json(&report, widest, sizeof widest), "the widest report fits its maximum");
+    printf("  widest report: %zu of %d bytes\n", strlen(widest), POWER_REPORT_JSON_MAX);
+}
+
+static void wake_stamps(void)
+{
+    power_report_t report = sample();
+    power_draws_t draws = { .open = -1 };
+    power_draws_begin(&draws, 0xdeadbeefu, 3100, POWER_REFRESH_FULL);
+    power_draws_end(&draws, 6600);
+    power_draws_end(&draws, 9999);   /* a second settle closes nothing */
+    power_draws_begin(&draws, 0xabcdu, 7000, POWER_REFRESH_NONE);
+    power_draws_end(&draws, 7100);
+    power_draws_begin(&draws, 1, 7200, POWER_REFRESH_PARTIAL);
+    power_draws_begin(&draws, 2, 7300, POWER_REFRESH_PARTIAL);
+    power_draws_begin(&draws, 3, 7400, POWER_REFRESH_PARTIAL);
+    power_draws_begin(&draws, 4, 7500, POWER_REFRESH_PARTIAL);
+    power_draws_begin(&draws, 5, 7600, POWER_REFRESH_PARTIAL);
+    ok(draws.total == 7 && draws.open == -1, "seven draws are counted though four are kept");
+    report.boot_ms = 640;
+    report.lease = "startup";
+    report.draws = &draws;
+    report.timings.radio_ms = 410;
+    report.timings.association_ms = 1130;
+    report.timings.acknowledged_ms = 1290;
+    power_report_publish(&report, fake_publish);
+    ok(!strcmp(last_payload, "{\"v\":1,\"mode\":\"deep\",\"interval_s\":900,\"seq\":42,\"wake\":\"timer\",\"cfg_rev\":7,\"rev_seen\":12,"
+                             "\"boot_ms\":640,\"lease\":\"startup\","
+                             "\"draws\":[{\"h\":\"deadbeef\",\"k\":\"full\",\"at\":3100,\"ms\":3500},{\"h\":\"0000abcd\",\"k\":\"skipped\",\"at\":7000,\"ms\":0},"
+                             "{\"h\":\"00000001\",\"k\":\"partial\",\"at\":7200,\"ms\":0},{\"h\":\"00000002\",\"k\":\"partial\",\"at\":7300,\"ms\":0}],"
+                             "\"draws_more\":3,\"t_ms\":{\"wifi\":1100,\"broker\":600,\"render\":3500,\"total\":6100,\"radio\":410,\"assoc\":1130,\"ack\":1290}}"),
+       "boot_ms, the lease, the draws and the Wi-Fi split ride in the report in the order the wire documents");
+    report = sample();
+    power_report_publish(&report, fake_publish);
+    ok(!strstr(last_payload, "boot_ms") && !strstr(last_payload, "lease") && !strstr(last_payload, "draws") && !strstr(last_payload, "assoc"),
+       "a wake with none of them says none of them");
+    char names[POWER_LEASE_NAMES_MAX];
+    ok(power_lease_names(POWER_LEASE_STARTUP | POWER_LEASE_TRANSFER, names, sizeof names) && !strcmp(names, "transfer+startup"),
+       "leases are named in bit order, joined with a plus");
+    ok(power_lease_names(POWER_LEASE_INTERACTION | POWER_LEASE_HOLD_REQUEST, names, sizeof names) && !strcmp(names, "hold+interaction"),
+       "the bit order decides, not the order the bits were set in");
+    ok(power_lease_names(0, names, sizeof names) && !names[0], "no lease is an empty name");
+    char small[12];
+    ok(!power_lease_names(POWER_LEASE_STARTUP | POWER_LEASE_CHARACTERISATION, small, sizeof small) && !small[0], "names that do not fit give false and an empty string");
+    ok(!power_lease_names(POWER_LEASE_STARTUP, small, 0), "a zero buffer gets false");
 }
 
 static void battery(void)
@@ -312,6 +368,7 @@ int main(void)
     storage();
     storage_limits();
     report();
+    wake_stamps();
     battery();
     printf("test_power_wire: %d checks, %d failed\n", checks, fails);
     return fails ? 1 : 0;
