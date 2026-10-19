@@ -96,7 +96,18 @@ scenario('after the install the page says what the glass asks, counts down, and 
   check(words() === 'Kept: the screen confirmed this setup.' && !page.$('fpConfirm').innerHTML.includes('fpAnother') && !proofSent(page), 'kept says only that, pinned, and the Wi-Fi step comes first: ' + words());
   page.click('wifiSkip');
   await page.clock.advance(50);
-  check(proofSent(page), 'the proof follows the step as before');
+  check(!proofSent(page) && page.$('fpCheck').dataset.state === 'done' && page.$('fpHelp').open !== true,
+        'four corners touched and no QR to scan: the panel is sent no proof to answer');
+});
+
+scenario('a proof the panel shows is answered on the page in the open, with one field and one button (WEB-82)', async function proofOpen() {
+  const local = await pickedAndStored({wifi: false});
+  await confirmOnGlass(local, {state: 'kept', input: 'keys'});
+  const field = page => page.$('fpHelp').open === true && page.$('fpProof').innerHTML.includes('id="fpDigits"') && page.$('fpProof').innerHTML.includes('id="fpDigitsGo"');
+  check(proofSent(local) && field(local), 'digits only: the fold is open on the field and Check');
+  check(!/<button class="(btn|mini)" id="fp(ProofSkip|Mirror|Blank)"/.test(local.$('fpProof').innerHTML), 'the other answers are links');
+  const qr = await fpSession.oneGo({identify: true, fp: BOARD});
+  check(proofSent(qr) && field(qr) && qr.$('fpProof').innerHTML.includes('id="fpScanned"'), 'with a QR code: the same, and I scanned it');
 });
 
 scenario('reverted on the glass: the page names the corners not reached and starts no proof', async function confirm2() {
@@ -405,7 +416,7 @@ scenario('Pick my board: the whole setup completes and nothing reaches the servi
   await P.ready;
   await P.clock.advance(60);
   P.$('boardList').querySelectorAll('[data-pick]').find(x => x.dataset.pick === 'esp32-4848s040c').click();
-  const proof = await fpFinish(P);
+  const proof = await fpFinish(P, {state: 'kept', input: 'keys'});
   check(proof[0] === 'proof' && proof[1] === '-' && /^\d\d$/.test(proof[2]), 'no URL, the page picks the digits: ' + proof.join(' '));
   check(!P.$('fpProof').innerHTML.includes('Scan this code'), 'and asks for no scan');
   P.$('fpDigits').value = proof[2];
@@ -904,7 +915,7 @@ scenario('"Delete this setup’s record" deletes it by its key, says so, and not
   check(P.$('banner').innerHTML.includes("Deleted this setup's record"), 'confirmed on screen: ' + P.$('banner').innerHTML);
   check(JSON.parse(P.store.get('df.identify')).length === 0 && P.$('fpDelete').hidden === true, 'nothing left to delete');
   await fpAccept(P);
-  const proof = await fpFinish(P);
+  const proof = await fpFinish(P, {state: 'kept', input: 'keys'});
   check(proof[1] === '-' && sent(P).length === n0 + 1, 'no QR, and nothing more is sent: ' + bodies(P));
   const Q = await detected({identify: true, svc: fpSession.service({deleteFails: true})});
   Q.click('fpDelete');
@@ -1017,7 +1028,7 @@ scenario('a service that is down is said once and never stops the flow', async f
   check(P.$('fpSvc').textContent.includes('could not be reached') && P.$('fpSvc').textContent.includes('nothing is recorded'),
         'healthy at load, refused on identify: said once: ' + P.$('fpSvc').textContent);
   await fpAccept(P);
-  const proof = await fpFinish(P);
+  const proof = await fpFinish(P, {state: 'kept', input: 'keys'});
   check(proof[1] === '-' && /^\d\d$/.test(proof[2]), 'without the service the page picks the digits: ' + proof.join(' '));
   P.$('fpDigits').value = proof[2];
   P.click('fpDigitsGo');
@@ -1029,7 +1040,7 @@ scenario('a service that is down is said once and never stops the flow', async f
 scenario('a panel that cannot draw the check is asked about plainly', async function fp11() {
   const P = await detected({page: {probe: {mode: 'boot-report', fp: BOARD, oldPanel: true}}});
   await fpAccept(P);
-  await fpFinish(P);
+  await fpFinish(P, {state: 'kept', input: 'keys'});
   check(P.$('fpProof').innerHTML.includes('cannot draw the screen check') && !P.$('fpProof').innerHTML.includes('fpDigits'),
         'no digits are asked for that the panel never showed');
   P.click('fpLooks');

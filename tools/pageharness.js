@@ -1169,7 +1169,7 @@ function loadPage(opts = {}) {
 //       and identified. `svc`: a function (url, init) -> {status, body}; null: unreachable; fpSession.forward(base)
 //       sends every request to a real API (set env.DF_SETUP_API to that base).
 //   fpSession.oneGo(o)   the same, accepted and installed in one go (Wi-Fi o.ssid/o.pass), back on the proof stage.
-//   fpFinish(P)          flash the panel, let it store its line, restart and its glass keep it: returns the proof line's words.
+//   fpFinish(P, v)       flash the panel, let it store its line, restart and its glass give verdict v (touch kept by default): returns the proof line's words, empty when none was sent.
 //   confirmOnGlass(P, v) the glass asks, then gives verdict v (kept by default).
 const API = 'https://api.test';
 const BUILD = '0123456789abcdef';
@@ -1377,19 +1377,19 @@ async function fpAccept(P) {
   await P.clock.advance(10);
 }
 
-async function fpFinish(P) {
+async function fpFinish(page, verdict) {   // namecheck: ok called from four test files; renaming it is its own pass
   // Without a candidate on screen the person chooses the board from the list, and installs from its card.
-  if (!P.$('boardPick').innerHTML) P.$('boardList').querySelectorAll('[data-pick]').find(x => x.dataset.pick === 'esp32-4848s040c').click();
-  P.sim.mode = 'panel';
-  await P.install('panel');
-  const mac = P.sim.mac;   // the same chip the probe ran on
-  P.sim.say({t: 'panel', mac, chip: 'ESP32-S3', version: '0.1.0', cfg: 'none', id: 'x', panel: '480x480'});
-  await P.clock.advance(6000);
-  P.sim.say({t: 'setup', stored: true, mac, note: 'stored'});
-  await P.clock.advance(50);
-  P.sim.say({t: 'panel', mac, chip: 'ESP32-S3', version: '0.1.0', cfg: 'stored', id: 'x', panel: '480x480'});
-  await confirmOnGlass(P);
-  return (P.sim.sent.find(l => l.indexOf('proof ') === 0) || '').split(' ');
+  if (!page.$('boardPick').innerHTML) page.$('boardList').querySelectorAll('[data-pick]').find(x => x.dataset.pick === 'esp32-4848s040c').click();
+  page.sim.mode = 'panel';
+  await page.install('panel');
+  const mac = page.sim.mac;   // the same chip the probe ran on
+  page.sim.say({t: 'panel', mac, chip: 'ESP32-S3', version: '0.1.0', cfg: 'none', id: 'x', panel: '480x480'});
+  await page.clock.advance(6000);
+  page.sim.say({t: 'setup', stored: true, mac, note: 'stored'});
+  await page.clock.advance(50);
+  page.sim.say({t: 'panel', mac, chip: 'ESP32-S3', version: '0.1.0', cfg: 'stored', id: 'x', panel: '480x480'});
+  await confirmOnGlass(page, verdict);
+  return (page.sim.sent.find(line => line.startsWith('proof ')) || '').split(' ');
 }
 
 // The probe's side of the service's step verbs (WEB-34) for a ProbeSim: each prints its record; `lamp` and `draw` first

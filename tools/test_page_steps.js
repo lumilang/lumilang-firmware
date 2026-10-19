@@ -189,7 +189,9 @@ const STATES = [
   {name: 'the glass asks the person to confirm', spec: {step: 'check', also: ['progress']}, make: async () => { const page = await pickedAndStored({wifi: false}); page.sim.say({t: 'confirm', state: 'asking', input: 'touch', seconds: 30, target_px: 74}); await page.clock.advance(300); return page; }},
   {name: 'the glass asks for a typed code', spec: {step: 'check', also: ['progress']}, make: async () => { const page = await pickedAndStored({wifi: false}); page.sim.say({t: 'confirm', state: 'asking', input: 'digits', seconds: 30, code: '47'}); await page.clock.advance(300); return page; }},
   {name: 'the Wi-Fi step', spec: {step: 'wifi', also: ['progress'], waits: true}, make: async () => { const page = await pickedAndStored({wifi: false}); await confirmOnGlass(page, undefined, 'wait'); return page; }},
-  {name: 'the screen proof (optional, behind its fold) and the end', spec: {step: 'check', still: true}, make: async () => { const page = await pickedAndStored({wifi: false}); await confirmOnGlass(page); return page; }},
+  {name: 'four corners touched: no screen proof is asked, the end', spec: {step: 'check', still: true}, make: async () => { const page = await pickedAndStored({wifi: false}); await confirmOnGlass(page); return page; }},
+  {name: 'the panel shows two digits and an arrow: the field is open', spec: {step: 'check'}, make: async () => { const page = await pickedAndStored({wifi: false}); await confirmOnGlass(page, {state: 'kept', input: 'keys'}); return page; }},
+  {name: 'the panel shows a QR code: scan it or type the digits', spec: {step: 'check'}, make: async () => fpSession.oneGo({identify: true, fp: PROBED})},
   {name: 'detection: the probe was flashed and the board never answers', spec: {step: 'banner'}, make: async () => {
     const page = await detectPage({probe: {mode: 'silent'}, builds: BUILDS, rom: {chip: 'ESP32-S3', flashId: 0x1740ef}, lang: 'de-DE'}); await page.install('probe', {chip: 'ESP32-S3'}); await page.clock.advance(40000); return page;
   }},

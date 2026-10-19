@@ -15,6 +15,8 @@ const stepHtml = page => page.$('wifiStepHost').innerHTML;
 const visible = page => [page.$('wifiStepHost').textContent, page.$('wifiHost').textContent, page.$('wifiStatus').textContent, page.$('sendBox').textContent].join(' ');
 const withoutHidden = html => html.replace(new RegExp(' hidden', 'g'), '');
 const proofSent = page => page.sim.sent.some(line => line.startsWith('proof '));
+// A key keeps the setup here: after four corners touched the page asks no proof, and these checks follow the proof.
+const BY_KEY = {state: 'kept', input: 'keys'};
 // Everything a server, a store or a log could have kept of the password.
 const everything = page => [...page.requests.map(request => request.url + ' ' + (typeof request.body === 'string' ? request.body : '')),
   ...page.store.values(), ...page.session.values(), ...page.consoleLines, page.$('log').textContent, page.screen()].join('\n');
@@ -32,7 +34,7 @@ async function stepScenarios({check, scenario}) {
     const page = await kept();
     check(setups(page).length === 1 && !/ ssid=| pass=/.test(setups(page)[0]), 'the first line is the configuration alone: ' + setups(page).join('|').slice(0, 80));
     check(stepHtml(page) === '' && !proofSent(page), 'no Wi-Fi card before the glass has spoken');
-    await confirmOnGlass(page, undefined, 'wait');
+    await confirmOnGlass(page, BY_KEY, 'wait');
     check(stepHtml(page).includes('id="wifiSend"') && /Connect the panel to Wi-Fi/.test(visible(page)) && !proofSent(page), 'then the card, and the proof waits: ' + visible(page).slice(0, 120));
     check(page.$('progress').dataset.state === 'waiting' && page.$('progPct').textContent === '', 'the indicator is the one static waiting state, no progress');
     check(page.sim.sent.includes('wifi scan'), 'and the panel is asked what it hears');
@@ -54,13 +56,13 @@ async function stepScenarios({check, scenario}) {
 
   await scenario('skipping sends nothing, says the panel works offline, and the proof goes on; a refused line can be retried', async function skip() {
     const page = await kept();
-    await confirmOnGlass(page, undefined, 'wait');
+    await confirmOnGlass(page, BY_KEY, 'wait');
     page.click('wifiSkip');
     await page.clock.advance(50);
     check(wifiLines(page).length === 0 && /works offline and shows its own screen/.test(visible(page)) && proofSent(page), 'skipped: ' + visible(page).slice(0, 160));
     check(page.$('progress').dataset.state !== 'waiting', 'the owner no longer waits');
     const failing = await kept();
-    await confirmOnGlass(failing, undefined, 'wait');
+    await confirmOnGlass(failing, BY_KEY, 'wait');
     await typeAndSend(failing);
     failing.sim.say({t: 'setup', stored: false, err: 'bad ssid'});
     await failing.clock.advance(50);
@@ -68,7 +70,7 @@ async function stepScenarios({check, scenario}) {
     await typeAndSend(failing);
     check(wifiLines(failing).length === 2, 'and it can be sent again');
     const device = await kept();
-    await confirmOnGlass(device, undefined, 'wait');
+    await confirmOnGlass(device, BY_KEY, 'wait');
     device.click('wifiDevice');
     await device.clock.advance(50);
     check(wifiLines(device).length === 0 && /Choose the network on the panel/.test(visible(device)) && proofSent(device), 'on the device: nothing sent, the glass does it');
@@ -76,7 +78,7 @@ async function stepScenarios({check, scenario}) {
 
   await scenario('a board that already holds Wi-Fi says so, offers Change, and the page never claims it added it', async function had() {
     const page = await kept({wifi: true});
-    await confirmOnGlass(page, undefined, 'wait');
+    await confirmOnGlass(page, BY_KEY, 'wait');
     check(/This board already had Wi-Fi settings/.test(visible(page)) && page.$('wifiFields').hidden === true && page.$('wifiChange').hidden === false, 'named, fields folded: ' + visible(page).slice(0, 200));
     page.click('wifiChange');
     check(page.$('wifiFields').hidden === false, 'Change opens the fields');
@@ -92,7 +94,7 @@ async function sharedScenarios({check, scenario}) {
     const page = await kept();
     const installed = page.$('wifiHost').innerHTML;
     check(installed.includes('id="wifiSsid"') && installed.includes('id="wifiSkip"') && installed.includes('id="wifiDevice"'), 'the Install card draws the card');
-    await confirmOnGlass(page, undefined, 'wait');
+    await confirmOnGlass(page, BY_KEY, 'wait');
     check(withoutHidden(stepHtml(page)) === withoutHidden(installed) && page.$('wifiHost').innerHTML === '', 'the step draws the identical markup, and only one copy exists');
     const typed = await fpSession.oneGo({identify: true, fp: BOARD, ssid: SSID, pass: PASS});
     check(typed.sim.sent.some(line => line.startsWith('proof ')) && wifiLines(typed).length === 0 && /Wi-Fi: saved on the board/.test(visible(typed)),
@@ -101,20 +103,20 @@ async function sharedScenarios({check, scenario}) {
     check(bare.sim.sent.some(line => line.startsWith('proof ')) && /Wi-Fi: not set/.test(visible(bare)), 'left empty at Install, the board says not set: ' + visible(bare).slice(0, 120));
     const skipped = await kept();
     skipped.click('wifiSkip');
-    await confirmOnGlass(skipped, undefined, 'wait');
+    await confirmOnGlass(skipped, BY_KEY, 'wait');
     check(/Skipped/.test(visible(skipped)) && proofSent(skipped), 'skipped on the Install card, the step does not ask again');
   });
 
   await scenario('the planted password reaches the board once and no server, store, log or screen, on both paths; the check can fail', async function planted() {
     const step = await kept();
-    await confirmOnGlass(step, undefined, 'wait');
+    await confirmOnGlass(step, BY_KEY, 'wait');
     await typeAndSend(step);
     const carriers = step.sim.sent.filter(line => line.includes(PASS) || line.includes('%C3%9C'));
     check(!leaked(step) && carriers.length === 1 && carriers[0].startsWith('setup ssid='), 'the step: only the one serial line');
     const image = await fpSession.oneGo({identify: true, fp: BOARD, ssid: SSID, pass: PASS, env: {debug: true}});
     check(!leaked(image) && image.sim.sent.every(line => !line.includes(PASS)), 'the Install path: in the NVS image, nowhere else');
     const mutant = await kept({mutate: [["encode: encodeWord, send: line => write(line, false),", "encode: encodeWord, send: line => { fetch(D.fp.api + '/v1/oops', {method: 'POST', body: line}); write(line, false); },"]]});
-    await confirmOnGlass(mutant, undefined, 'wait');
+    await confirmOnGlass(mutant, BY_KEY, 'wait');
     await typeAndSend(mutant);
     check(leaked(mutant), 'with the password put into an API call, the same check fails');
   });
@@ -160,7 +162,7 @@ async function storedScenarios({check, scenario}) {
     const page = await kept({lang: 'de'});
     check(/Panel mit dem WLAN verbinden/.test(page.$('wifiHost').textContent) && /Jetzt überspringen/.test(page.$('wifiHost').textContent), 'the Install card: ' + page.$('wifiHost').textContent.slice(0, 100));
     check(!ENGLISH.test(page.$('wifiHost').textContent), 'no English on the Install card: ' + page.$('wifiHost').textContent);
-    await confirmOnGlass(page, undefined, 'wait');
+    await confirmOnGlass(page, BY_KEY, 'wait');
     page.$('wifiSsid').value = SSID;
     page.click('wifiSend');
     await page.clock.advance(50);

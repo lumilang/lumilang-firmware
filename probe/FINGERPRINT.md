@@ -800,7 +800,8 @@ and the check answers.
 **On the pick-from-the-list path** nothing is recorded, so there is no
 token and **no QR is shown**. The panel shows the same check digits (chosen
 by the page) and arrow, and the page asks the same orientation question
-locally. Nothing is sent.
+locally. Nothing is sent. After four corners were touched on the glass the
+page sends no proof at all: the touch test already proved this screen.
 
 ### 5.7 Contribute (optional, after confirmation)
 

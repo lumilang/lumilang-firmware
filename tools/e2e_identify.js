@@ -402,7 +402,7 @@ async function pick({board, library}) {
   await P.clock.advance(60);
   pickFromList(P, board);
   await P.clock.advance(10);
-  const proof = await fpFinish(P);
+  const proof = await fpFinish(P, {state: 'kept', input: 'keys'});
   await settle(P);
   P.$('fpDigits').value = proof[2];
   P.click('fpDigitsGo');

@@ -718,11 +718,20 @@ function makeFingerprint(env) {
     F.t.flash1 = now();
     F.outcome = compact({confirmed: confirmed(), success: verified() || null});
     const pr = proofOf(identifying() && F.raw ? await report('outcome') : null);
+    if (!pr && F.confirm && F.confirm.touched) { proofNotAsked(); return; }   // @req WEB-25 four corners touched already proved this screen
     F.digits = pr ? pr.digits : digits();
     F.proof = {url: pr ? pr.url : null};
     F.t.screen0 = now();
     env.send('proof ' + (pr ? pr.url.toUpperCase() : '-') + ' ' + F.digits + (pr && pr.colours ? ' ' + pr.colours : ''));
     renderProof();
+  }
+
+  function proofNotAsked() {
+    F.t.flash1 = F.t.screen0 = F.t.screen1 = now();
+    F.proof = {url: null};
+    $('fpCheck').dataset.state = 'done'; if (env.enter) env.enter('check');
+    renderContribute();
+    offerHelp();
   }
 
   // The person skipped the check on the glass: no second one is asked, and the outcome says skipped.
@@ -735,6 +744,7 @@ function makeFingerprint(env) {
 
   function renderProof(msg) {
     $('fpCheck').dataset.state = 'active'; if (env.enter) env.enter('check');
+    $('fpHelp').open = true;   // @req WEB-82 the panel is showing the code: its answer is not behind a fold
     if (F.proof.old) {
       $('fpProof').innerHTML = '<p><strong>' + tx('proof.old') + '</strong></p><p><button class="btn" id="fpLooks">' +
         tx('proof.looks') + '</button></p>' + failButtons();
@@ -748,7 +758,7 @@ function makeFingerprint(env) {
       : '<p><strong>' + tx('proof.digits') + '</strong></p>') +
       '<p><input id="fpDigits" inputmode="numeric" maxlength="2" autocomplete="off" size="4"> ' +
       '<button class="btn" id="fpDigitsGo">' + tx('proof.check') + '</button> ' +
-      '<button class="mini" id="fpProofSkip">' + tx('proof.skip') + '</button></p>' + failButtons() +
+      '<button class="link" id="fpProofSkip">' + tx('proof.skip') + '</button></p>' + failButtons() +
       '<p id="fpProofMsg" class="hint"' + (msg ? '' : ' hidden') + '>' + esc(msg || '') + '</p>';
     if (F.proof.url) $('fpScanned').onclick = () => screenDone('qr');
     $('fpProofSkip').onclick = () => screenDone('skipped');
@@ -759,8 +769,8 @@ function makeFingerprint(env) {
     };
     wireFail();
   }
-  const failButtons = () => '<p><button class="mini" id="fpMirror">' + tx('proof.mirror') + '</button>' +
-    '<button class="mini" id="fpBlank">' + tx('proof.blank') + '</button></p>';
+  const failButtons = () => '<p><button class="link" id="fpMirror">' + tx('proof.mirror') + '</button> ' +
+    '<button class="link" id="fpBlank">' + tx('proof.blank') + '</button></p>';
   function wireFail() {
     $('fpMirror').onclick = () => screenFailed(t('fail.mirror'));
     $('fpBlank').onclick = () => screenFailed(t('fail.blank'));
