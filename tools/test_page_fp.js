@@ -110,6 +110,33 @@ scenario('a proof the panel shows is answered on the page in the open, with one 
   check(proofSent(qr) && field(qr) && qr.$('fpProof').innerHTML.includes('id="fpScanned"'), 'with a QR code: the same, and I scanned it');
 });
 
+scenario('without a passed touch test the person is told to enter the number shown on the panel; after one, no number is asked (WEB-25)', async function proofNumber() {
+  const said = page => page.$('fpProof').textContent.replace(/\s+/g, ' ');
+  const EN = 'Enter the number shown on the panel here to confirm that the screen works.';
+  const noTouch = await pickedAndStored({wifi: false});
+  await confirmOnGlass(noTouch, {state: 'kept', input: 'keys'});
+  check(said(noTouch).startsWith(EN) && (noTouch.$('fpProof').innerHTML.match(/class="btn"/g) || []).length === 1, 'no touch: the instruction, the field and one button: ' + said(noTouch));
+  const fallback = await pickedAndStored({wifi: false});
+  fallback.sim.say({t: 'confirm', state: 'asking', input: 'touch', seconds: 30, target_px: 74});
+  await fallback.clock.advance(50);
+  fallback.click('fpTouchWrong');
+  await fallback.clock.advance(1);
+  fallback.sim.say({t: 'confirm', state: 'kept', input: 'digits'});
+  await fallback.clock.advance(300);
+  fallback.click('wifiSkip');
+  await fallback.clock.advance(300);
+  check(proofSent(fallback) && said(fallback).startsWith(EN), 'touch present but the touch test given up: the same text: ' + said(fallback));
+  const touched = await pickedAndStored({wifi: false});
+  await confirmOnGlass(touched);
+  check(!proofSent(touched) && !said(touched).includes('number') && !touched.$('fpProof').innerHTML.includes('fpDigits'), 'touch passed: no number, no field');
+  const german = await pickedAndStored({wifi: false, lang: 'de-DE'});
+  await confirmOnGlass(german, {state: 'kept', input: 'keys'});
+  check(said(german).startsWith('Gib die Zahl, die am Panel steht, hier ein, um zu prüfen, dass der Bildschirm funktioniert.'), 'German: ' + said(german));
+  const mutant = await pickedAndStored({wifi: false, mutate: [["'<p><strong>' + tx('proof.digits') + '</strong></p>'", "''"]]});
+  await confirmOnGlass(mutant, {state: 'kept', input: 'keys'});
+  check(!said(mutant).startsWith(EN), 'mutation: a card without the instruction is caught');
+});
+
 scenario('reverted on the glass: the page names the corners not reached and starts no proof', async function confirm2() {
   const page = await pickedAndStored();
   await confirmOnGlass(page, {state: 'reverted', input: 'touch', reason: 'timeout', unreached: ['bottom-left', 'bottom-right'], back_on: ''});
