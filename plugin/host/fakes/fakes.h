@@ -160,6 +160,8 @@ const uint8_t *fake_ident_pub(void);
 void fake_ident_set_pub(const uint8_t pub[65]);   /* the stored key is this public point (a known-answer test) */
 bool fake_ident_holds(const void *needle, size_t n);   /* any stored byte run equals this */
 size_t fake_ident_issue(uint8_t *out, size_t cap);     /* a certificate for the current key */
+#define FAKE_IDENT_ID "5cd252fb0ce8932436faf8ccd1040981"
+void fake_ident_provision(void);                  /* a key already made, as on every boot after the first: FAKE_IDENT_ID */
 
 /* -------------------------------------------------------------------- tcp */
 
@@ -361,6 +363,9 @@ struct mbedtls_ssl_config;
 esp_err_t fake_mqtt_tls_conf(struct mbedtls_ssl_config *conf);   /* run the last client's esp-tls hook on conf */
 bool   fake_mqtt_last_ca_buf(void);               /* it also passed a CA buffer, which that hook overrides */
 
+void fake_mqtt_watch(const char *id);         /* from now on a client id, will, subscribe or publish not under disp/<id>/ is a stray */
+int  fake_mqtt_strays(void);
+const char *fake_mqtt_first_stray(void);      /* the first stray's value ("" if none) */
 int  fake_mqtt_publish_count(void);
 const char *fake_mqtt_last_publish_topic(void);
 const char *fake_mqtt_last_publish_payload(void);

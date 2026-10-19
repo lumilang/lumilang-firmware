@@ -26,6 +26,7 @@ int main(void)
 {
     fake_reset_all();
     fake_tcp_set_up(ESP_OK);
+    fake_ident_provision();
     fake_keep_seed("mqtt-link", "uri", "mqtts://203.0.113.7:31204");
     fake_keep_seed("mqtt-link", "id", "android-1");
     fake_keep_seed("mqtt-link", "cn", "mosquitto.example.internal");
@@ -39,7 +40,7 @@ int main(void)
     hp_tick();                            /* a health publish */
     char *said = hp_uncapture();
     host_log_level = ESP_LOG_WARN;
-    hp_check(said && strstr(said, "broker from keep, id android-1"),
+    hp_check(said && strstr(said, "broker from keep, account android-1"),
              "the capture saw mqtt-link's own log lines");
     hp_check(said && !strstr(said, "s3cret"),
              "and nothing mqtt-link printed carries the secret (BIZ-4)");
@@ -51,13 +52,13 @@ int main(void)
               "authenticates as the provisioned id");
     hp_eq_str(fake_mqtt_last_common_name(), "mosquitto.example.internal",
               "and verifies the certificate against the provisioned name");
-    hp_eq_str(cap_mqtt_id(), "android-1", "cap_mqtt's id is the provisioned one");
+    hp_eq_str(cap_mqtt_id(), FAKE_IDENT_ID, "cap_mqtt's id is the panel's, not the provisioned account's");
 
-    hp_eq_str(fake_mqtt_last_subscribe_topic(), "disp/android-1/dn/ctrl",
-              "the control channel lives under the provisioned id");
+    hp_eq_str(fake_mqtt_last_subscribe_topic(), "disp/" FAKE_IDENT_ID "/dn/ctrl",
+              "the control channel lives under the panel's id");
     int retain = -1;
-    const char *ann = fake_mqtt_published("disp/android-1/up/announce", NULL, &retain);
-    hp_check(ann && !strstr(ann, "claim") && retain == 1,
+    const char *announce = fake_mqtt_published("disp/" FAKE_IDENT_ID "/up/announce", NULL, &retain);
+    hp_check(announce && !strstr(announce, "claim") && retain == 1,
              "with no claim kept, only the retained announce goes up (WEB-16)");
 
     return hp_done("mqtt-link takes its broker from keep (plugin)");

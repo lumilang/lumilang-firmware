@@ -30,6 +30,7 @@ static void state_is(cap_mqtt_state_t want, const char *why, const char *what)
 int main(void)
 {
     fake_reset_all();
+    fake_ident_provision();
     fake_tcp_set_up(ESP_ERR_INVALID_STATE);
     hp_boot();
     state_is(CAP_MQTT_JOINING, NULL, "no address yet: joining");

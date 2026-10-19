@@ -36,6 +36,7 @@ static void wait_tick(void)
 int main(void)
 {
     fake_reset_all();
+    fake_ident_provision();
     fake_tcp_set_up(ESP_OK);
     /* Exactly MQTT_LINK_START_RETRY_MAX failures - the shape of the
      * incident this test is named for: "link is up but the client would

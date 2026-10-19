@@ -17,12 +17,13 @@
 #include "hostplug.h"
 
 #define CLAIM "q8Jd0-4a_Xw2mLp7VbN3sQ"
-#define ANNOUNCE "disp/df-3fa9c1d2/up/announce"
+#define ANNOUNCE "disp/" FAKE_IDENT_ID "/up/announce"
 
 int main(void)
 {
     fake_reset_all();
     fake_tcp_set_up(ESP_OK);
+    fake_ident_provision();
     fake_keep_seed("mqtt-link", "uri", "mqtt://192.168.1.10:1883");
     fake_keep_seed("mqtt-link", "id", "df-3fa9c1d2");
     fake_keep_seed_secret("mqtt-link", "pass", "minted");
@@ -48,9 +49,9 @@ int main(void)
              live ? live : "(none)");
     hp_check(kept && !strstr(kept, "claim"), "the retained announce carries no claim (was: %s)", kept ? kept : "(none)");
     hp_check(live && kept && !strncmp(live, kept, strlen(kept) - 1), "and is otherwise the same announce");
-    hp_eq_str(fake_mqtt_last_subscribe_topic(), "disp/df-3fa9c1d2/dn/claim", "Home Assistant's answer is listened for");
+    hp_eq_str(fake_mqtt_last_subscribe_topic(), "disp/" FAKE_IDENT_ID "/dn/claim", "Home Assistant's answer is listened for");
 
-    fake_mqtt_deliver("disp/df-3fa9c1d2/dn/claim", "{\"adopted\":true}");
+    fake_mqtt_deliver("disp/" FAKE_IDENT_ID "/dn/claim", "{\"adopted\":true}");
     hp_check(fake_keep_peek("mqtt-link", "claim", NULL) == NULL, "answered, the claim is erased from keep");
     hp_check(fake_mqtt_unsubscribe_count() > 0, "and dn/claim is let go");
     int before = fake_mqtt_publish_count();

@@ -17,7 +17,7 @@
 #include "fakes.h"
 #include "hostplug.h"
 
-#define TOPIC(leaf) "disp/host-test/dn/lumilang/" leaf
+#define TOPIC(leaf) "disp/" FAKE_IDENT_ID "/dn/lumilang/" leaf
 #define PAGE "{\"lumilang\":1,\"id\":\"page\",\"root\":{\"type\":\"label\",\"id\":\"l\",\"text\":{\"$\":\"n\"}}}"
 #define NEXT "{\"lumilang\":1,\"id\":\"next\",\"root\":{\"type\":\"label\",\"id\":\"l\",\"text\":\"x\"}}"
 
@@ -449,7 +449,7 @@ static void theme(void)
     fake_mqtt_deliver(TOPIC("theme"), "{\"seed\":\"#03a9f4\",\"mode\":\"dark\"}");
     pass();
     hp_check(s_themes == 1 && strstr(s_theme_seen, "#03a9f4"), "a theme reaches the core whole (was: %s)", s_theme_seen);
-    const char *said = fake_mqtt_published("disp/host-test/up/lumilang/theme", NULL, &retain);
+    const char *said = fake_mqtt_published("disp/" FAKE_IDENT_ID "/up/lumilang/theme", NULL, &retain);
     hp_check(said && !strcmp(said, "{\"theme\":\"t\",\"seen\":1}") && retain, "and what it did goes up retained");
     fake_mqtt_deliver(TOPIC("theme"), "");
     pass();
@@ -461,7 +461,7 @@ static void theme(void)
     plug_set_theme(NULL);
     fake_mqtt_deliver(TOPIC("theme"), "{}");
     pass();
-    said = fake_mqtt_published("disp/host-test/up/lumilang/theme", NULL, NULL);
+    said = fake_mqtt_published("disp/" FAKE_IDENT_ID "/up/lumilang/theme", NULL, NULL);
     hp_check(said && strstr(said, "no theme here"), "an image with no theme says so");
 }
 
@@ -469,10 +469,10 @@ static void theme(void)
 static void time_zone(void)
 {
     fake_captime_provide_zone();
-    fake_mqtt_deliver("disp/host-test/dn/config/time", "{\"tz\":\"Europe/Berlin\",\"posix\":\"CET-1CEST,M3.5.0,M10.5.0/3\"}");
+    fake_mqtt_deliver("disp/" FAKE_IDENT_ID "/dn/config/time", "{\"tz\":\"Europe/Berlin\",\"posix\":\"CET-1CEST,M3.5.0,M10.5.0/3\"}");
     pass();
     hp_eq_str(fake_captime_zone(), "CET-1CEST,M3.5.0,M10.5.0/3", "the zone's POSIX rule reaches the clock");
-    fake_mqtt_deliver("disp/host-test/dn/config/time", "{\"tz\":\"Europe/Berlin\"}");
+    fake_mqtt_deliver("disp/" FAKE_IDENT_ID "/dn/config/time", "{\"tz\":\"Europe/Berlin\"}");
     pass();
     hp_check(strstr(last(), "\"what\":\"time\",\"why\":\"zone\"") != NULL, "a zone message with no rule is refused (was: %s)", last());
     hp_eq_str(fake_captime_zone(), "CET-1CEST,M3.5.0,M10.5.0/3", "and the zone stays");
@@ -504,7 +504,7 @@ static void demo(void)
     remote->api->event_value("drag", "sp", 22);
     hp_eq_int(fake_mqtt_publish_count(), sent, "nothing the demo is tapped with is published");
     fake_captime_provide_zone();
-    fake_mqtt_deliver("disp/host-test/dn/config/time", "{\"tz\":\"UTC\",\"posix\":\"UTC0\"}");
+    fake_mqtt_deliver("disp/" FAKE_IDENT_ID "/dn/config/time", "{\"tz\":\"UTC\",\"posix\":\"UTC0\"}");
     pass();
     hp_eq_str(hp_state_str("sys_title"), "Nothing to show yet", "once Home Assistant has spoken to it");
     hp_eq_str(hp_state_str("page"), "-1", "and the status page is asked for again");
@@ -527,7 +527,7 @@ static void setup_screens(void)
     fake_mqtt_connect();
     setup_is("mdi:check-network-outline", "Nothing to show yet", "give this panel a screen", "up with no document yet");
     hp_check(strstr(hp_doc(), "remote.demo") != NULL, "and back on the broker, the demo");
-    hp_eq_str(hp_state_str("sys_id"), "host-test", "and names this panel under it");
+    hp_eq_str(hp_state_str("sys_id"), FAKE_IDENT_ID, "and names this panel under it");
 }
 
 static bool refuse_older(const char *json)
@@ -570,13 +570,14 @@ static void field_texts(void)
 int main(void)
 {
     fake_reset_all();
+    fake_ident_provision();   /* a panel past its first boot: mqtt-link names it by its ident id */
     fake_tcp_set_up(ESP_OK);
     hp_boot();
     pass();                                   /* mqtt-link starts its client */
     fake_mqtt_connect();
     hp_check(fake_mqtt_subscribe_count() >= 4, "doc, state and patch are subscribed with ctrl");
     /* What a server discovers this panel by. @req DEV-18 */
-    const char *announce = fake_mqtt_published("disp/host-test/up/announce", NULL, NULL);
+    const char *announce = fake_mqtt_published("disp/" FAKE_IDENT_ID "/up/announce", NULL, NULL);
     hp_check(announce && strstr(announce, "\"remote\":true"),
              "mqtt-link's announce says a remote screen is composed in (was: %s)",
              announce ? announce : "(none)");
@@ -586,7 +587,7 @@ int main(void)
 
     hp_open("lumilang-remote");
     pass();
-    hp_eq_str(hp_state_str("sys_id"), "host-test", "naming this panel");
+    hp_eq_str(hp_state_str("sys_id"), FAKE_IDENT_ID, "naming this panel");
     hp_eq_str(hp_state_str("sys_link"), "up", "and its link");
     demo();
     setup_screens();
@@ -599,7 +600,7 @@ int main(void)
     pass();
     hp_eq_str(hp_doc(), PAGE, "a document in two pieces renders whole");
     hp_eq_str(hp_state_str("n"), "one", "with the retained state");
-    hp_eq_str(fake_mqtt_last_publish_topic(), "disp/host-test/up/lumilang/report", "and a report");
+    hp_eq_str(fake_mqtt_last_publish_topic(), "disp/" FAKE_IDENT_ID "/up/lumilang/report", "and a report");
     hp_check(strstr(last(), "\"t\":\"built\",\"id\":\"page\"") != NULL, "saying it was built");
 
     state_without_cap();
@@ -609,7 +610,7 @@ int main(void)
     hp_check(hp_state_str("k") == NULL, "and null removes one");
 
     hp_emit("tap.l");
-    hp_eq_str(fake_mqtt_last_publish_topic(), "disp/host-test/up/lumilang/emit", "an emit goes up");
+    hp_eq_str(fake_mqtt_last_publish_topic(), "disp/" FAKE_IDENT_ID "/up/lumilang/emit", "an emit goes up");
     hp_eq_str(last(), "{\"doc\":\"page\",\"v\":\"tap.l\"}", "naming the document and the verb");
 
     field_texts();

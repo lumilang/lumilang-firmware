@@ -1,10 +1,11 @@
-/* @req OTA-11
+/* @req DEV-40
+ * @req OTA-11
  * @req OTA-13
  * @req DEV-16
  *
  * The broker as the panel's mqtt-link left it provisioned (NVS `kp.mqtt-link`:
- * uri, id, secret pass, cn). Reports on disp/<id>/up/ota, takes `CHAIN ...`
- * on disp/<id>/dn/ctrl. A board with no provisioned broker still installs; it
+ * uri, account, secret pass, cn, and the panel's id). Reports on disp/<id>/up/ota, takes `CHAIN ...`
+ * on disp/<id>/dn/ctrl, <id> being the id mqtt-link kept, never the account. A board with no provisioned broker still installs; it
  * just cannot say so.
  */
 #include <stdarg.h>
@@ -33,7 +34,7 @@ static EventGroupHandle_t s_events;
 #define UP     BIT0
 #define ORDER  BIT1
 #define CHUNK  BIT2
-static char s_uri[MQTT_LINK_URI_MAX], s_id[MQTT_LINK_ID_MAX], s_pass[MQTT_LINK_PASS_MAX], s_cn[MQTT_LINK_CN_MAX];
+static char s_uri[MQTT_LINK_URI_MAX], s_user[MQTT_LINK_ID_MAX], s_panel_id[MQTT_LINK_NAMESPACE_MAX], s_pass[MQTT_LINK_PASS_MAX], s_cn[MQTT_LINK_CN_MAX];
 static char s_up[64], s_dn[64], s_reply[64];
 static char s_line[CHAIN_TEXT_MAX + 16];
 static int s_line_length;
@@ -93,8 +94,8 @@ static void on_line(char *line)
         reply("@@ERR CHAIN %s", why);
         return;
     }
-    if (strcmp(order.board, s_id)) {
-        reply("@@ERR CHAIN names the board it is for, and this one is %s: board=%s", s_id, s_id);
+    if (strcmp(order.board, s_panel_id)) {
+        reply("@@ERR CHAIN names the board it is for, and this one is %s: board=%s", s_panel_id, s_panel_id);
         return;
     }
     if (order.src == CHAIN_SRC_URL && !store_fw_url_ok(order.url, why, sizeof(why))) {
@@ -259,7 +260,8 @@ void link_start(void)
         ESP_LOGW(TAG, "no broker provisioned (NVS %s): installing without reporting", KEEP_NS);
         return;
     }
-    bool ok = keep_get(handle, MQTT_LINK_KEEP_URI, s_uri, sizeof(s_uri)) && keep_get(handle, MQTT_LINK_KEEP_ID, s_id, sizeof(s_id));
+    bool ok = keep_get(handle, MQTT_LINK_KEEP_URI, s_uri, sizeof(s_uri)) && keep_get(handle, MQTT_LINK_KEEP_ID, s_user, sizeof(s_user));
+    bool named = keep_get(handle, MQTT_LINK_KEEP_NAMESPACE, s_panel_id, sizeof(s_panel_id));
     keep_get(handle, "!" MQTT_LINK_KEEP_PASS, s_pass, sizeof(s_pass));   /* cap_keep marks a secret with '!' */
     keep_get(handle, MQTT_LINK_KEEP_CN, s_cn, sizeof(s_cn));
     nvs_close(handle);
@@ -267,12 +269,16 @@ void link_start(void)
         ESP_LOGW(TAG, "provisioned broker has no uri and id: installing without reporting");
         return;
     }
-    snprintf(s_up, sizeof(s_up), "disp/%s/up/ota", s_id);
-    snprintf(s_reply, sizeof(s_reply), "disp/%s/up/ctrl", s_id);
-    snprintf(s_dn, sizeof(s_dn), "disp/%s/dn/ctrl", s_id);
+    if (!named) {   /* the account is not a name: mqtt-link keeps the panel's id here once it has one */
+        ESP_LOGW(TAG, "the panel's id was never kept: installing without reporting");
+        return;
+    }
+    snprintf(s_up, sizeof(s_up), "disp/%s/up/ota", s_panel_id);
+    snprintf(s_reply, sizeof(s_reply), "disp/%s/up/ctrl", s_panel_id);
+    snprintf(s_dn, sizeof(s_dn), "disp/%s/dn/ctrl", s_panel_id);
     esp_mqtt_client_config_t config = {
         .broker.address.uri = s_uri,
-        .credentials = { .username = s_id, .client_id = s_id, .authentication.password = s_pass },
+        .credentials = { .username = s_user, .client_id = s_panel_id, .authentication.password = s_pass },
         .buffer.size = 4096,
         .session.keepalive = 30,
         .network.reconnect_timeout_ms = 5000,
@@ -317,7 +323,7 @@ bool link_fetch_topic(const chain_order_t *order, chain_sink_t *sink, char *why,
     for (uint32_t chunk_index = 0; chunk_index < chunks; chunk_index++) {
         xSemaphoreTake(s_chunk_lock, portMAX_DELAY);
         memset(&chunk, 0, sizeof(chunk));
-        chain_chunk_topic(s_id, chunk_index, chunk.topic, sizeof(chunk.topic));
+        chain_chunk_topic(s_panel_id, chunk_index, chunk.topic, sizeof(chunk.topic));
         chunk.offset = chunk_index * order->chunk;
         chunk.expected = (chunk_index + 1 < chunks) ? order->chunk : order->size - chunk.offset;
         xEventGroupClearBits(s_events, CHUNK);

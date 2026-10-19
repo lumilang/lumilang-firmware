@@ -210,11 +210,6 @@ static void hex(char *o, const uint8_t *b, size_t n)
 static void test_id(void)
 {
     /* The P-256 base point G as a public key: its id was taken with openssl, and lumilang-fleet-api's test uses it too. */
-    static const uint8_t G[65] = {
-        0x04, 0x6b, 0x17, 0xd1, 0xf2, 0xe1, 0x2c, 0x42, 0x47, 0xf8, 0xbc, 0xe6, 0xe5, 0x63, 0xa4, 0x40, 0xf2, 0x77, 0x03,
-        0x7d, 0x81, 0x2d, 0xeb, 0x33, 0xa0, 0xf4, 0xa1, 0x39, 0x45, 0xd8, 0x98, 0xc2, 0x96, 0x4f, 0xe3, 0x42, 0xe2, 0xfe,
-        0x1a, 0x7f, 0x9b, 0x8e, 0xe7, 0xeb, 0x4a, 0x7c, 0x0f, 0x9e, 0x16, 0x2b, 0xce, 0x33, 0x57, 0x6b, 0x31, 0x5e, 0xce,
-        0xcb, 0xb6, 0x40, 0x68, 0x37, 0xbf, 0x51, 0xf5};
     uint8_t h[32], self[CAP_IDENT_SELF_MAX];
     char got[65], id[CAP_IDENT_ID_LEN + 1], again[CAP_IDENT_ID_LEN + 1];
     size_t n = sizeof self;
@@ -222,7 +217,7 @@ static void test_id(void)
     ident_be_sha256((const uint8_t *) "abc", 3, h);
     hex(got, h, 32);
     ok(!strcmp(got, "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad"), "the double's SHA-256 is FIPS 180-4's");
-    fake_ident_set_pub(G);
+    fake_ident_provision();
     ok(cap_ident_id(id) == ESP_OK && !strcmp(id, "5cd252fb0ce8932436faf8ccd1040981"), "a known key gives its known id");
     fake_ident_reset();
 
@@ -369,11 +364,26 @@ static void test_reset(void)
     ok(cap_ident_state() == CAP_IDENT_KEY_MADE, "starting again at key-made, not claimed");
 }
 
+/* DEV-40: the one call that names a panel on the broker. */
+static void test_mqtt_id(void)
+{
+    char id[CAP_IDENT_ID_LEN + 1] = "admin";
+
+    fake_ident_reset();
+    ok(cap_ident_mqtt_id("admin", id) == ESP_ERR_NOT_FOUND && !id[0], "without a key there is no broker name, never the account's");
+    fake_ident_provision();
+    ok(cap_ident_mqtt_id("admin", id) == ESP_OK && !strcmp(id, FAKE_IDENT_ID), "with a key it is the id, whatever account the panel logs in as");
+    ok(cap_ident_mqtt_id(NULL, id) == ESP_OK && !strcmp(id, FAKE_IDENT_ID), "with or without an account");
+    ok(cap_ident_mqtt_id(FAKE_IDENT_ID, id) == ESP_ERR_NOT_ALLOWED && !id[0], "an account named like the id is refused and leaves no name behind");
+    fake_ident_reset();
+}
+
 int main(void)
 {
     fake_reset_all();
     test_without_time();
     test_id();
+    test_mqtt_id();
     test_taken();
     test_self();
     test_request();

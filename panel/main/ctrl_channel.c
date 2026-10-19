@@ -852,6 +852,7 @@ static void health_append(char *out, size_t n, size_t *at, const char *fmt, ...)
 /* The identity's state and id, never a secret; absent in an image without the capability. @req SEC-10 */
 __attribute__((weak)) const char *cap_ident_state_name(void);
 __attribute__((weak)) esp_err_t cap_ident_id(char out[33]);   // namecheck: ok the capability's own function
+__attribute__((weak)) esp_err_t cap_ident_mqtt_id(const char *username, char out[33]);   // namecheck: ok the capability's own function
 
 bool ctrl_health(char *out, size_t n)
 {
@@ -1588,26 +1589,33 @@ static void heaptrace_verb(const char *arg)
 #define RESTART_SETTLE_MS 1500
 #define RESTART_OVERRIDE  "I-CAN-POWER-CYCLE-THIS-BOARD"
 
-/* Who this board is, to somebody about to reboot it - resolved once at
- * ctrl_init(), since it reads NVS and the command task's stack is modest.
- * The broker username first: it is the word an operator typed to reach this
- * board (the log sink and a transport build topics from it). The stored
- * configuration id is only the fallback, because boards of one model share
- * it; on an image with no broker this is the console's own name. */
+/* Who this board is, to somebody about to reboot it: its ident id, the word topics are built from (DEV-40), asked each
+ * time since the key may be made after boot. An image without the capability has no topics, so its console's own name
+ * (the stored configuration id) stands in; with the capability and no key yet there is no name. */
 #ifndef PANEL_MQTT_USER
 #define PANEL_MQTT_USER ""
 #endif
-static char s_board_name[32];
+static char s_board_name[40];
 
-static void resolve_board_name(void)
+static bool resolve_board_name(void)
 {
-    if (PANEL_MQTT_USER[0]) {
-        snprintf(s_board_name, sizeof(s_board_name), "%s", PANEL_MQTT_USER);
-        return;
+    if (cap_ident_mqtt_id) {
+        if (cap_ident_mqtt_id(PANEL_MQTT_USER, s_board_name) == ESP_OK) {
+            return true;
+        }
+        s_board_name[0] = '\0';
+        return false;
     }
     panel_config_t c;
     panel_config_load(&c);
     snprintf(s_board_name, sizeof(s_board_name), "%s", c.id);
+    return true;
+}
+
+/* An image without the capability resolved its name at ctrl_init(), where the stack is not the command task's. */
+static bool board_named(void)
+{
+    return cap_ident_mqtt_id ? resolve_board_name() : s_board_name[0] != '\0';
 }
 
 /* Everything RESTART says, said whether or not the line was quiet.
@@ -1627,6 +1635,10 @@ static void restart_say(const char *fmt, ...)
 
 static void restart_verb(const char *args)
 {
+    if (!board_named()) {
+        restart_say("@@ERR RESTART needs the panel's identity, which is not made yet. Nothing was restarted.\n");
+        return;
+    }
     while (*args == ' ') {
         args++;
     }
@@ -1827,6 +1839,7 @@ static void answer_alive(void)
 static void chain_verb(const char *arguments)
 {
     char out[240];
+    board_named();
     if (!panel_chain_verb(arguments, s_board_name, out, sizeof(out))) {
         reply("%s", out);
         return;
@@ -1844,6 +1857,7 @@ static void chain_verb(const char *arguments)
 static void loader_verb(const char *arguments)
 {
     char out[240];
+    board_named();
     panel_loader_verb(arguments, s_board_name, out, sizeof(out));
     reply("%s", out);
 }

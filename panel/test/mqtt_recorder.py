@@ -1,0 +1,171 @@
+"""A recording MQTT 3.1.1 broker for tests: it accepts every client and keeps what each one dials, subscribes and publishes.
+
+    rec = Recorder(); rec.start(); ...dial rec.port...; rec.clients, rec.topics(); rec.stop()
+    python3 panel/test/mqtt_recorder.py selftest      # one client of tools/otaflash.py's, host only
+
+No authentication, no retained store, no forwarding: it is the far end of a panel that must be watched, never a broker.
+@req DEV-40
+"""
+import socket
+import struct
+import sys
+import threading
+import time
+from pathlib import Path
+
+
+def read_exact(connection, count):
+    data = b""
+    while len(data) < count:
+        chunk = connection.recv(count - len(data))
+        if not chunk:
+            raise ConnectionError("closed")
+        data += chunk
+    return data
+
+
+def read_packet(connection):
+    """(type, flags, body) of the next packet; ConnectionError when the client is gone."""
+    first = read_exact(connection, 1)[0]
+    length, shift = 0, 0
+    while True:
+        byte = read_exact(connection, 1)[0]
+        length |= (byte & 127) << shift
+        shift += 7
+        if not byte & 128:
+            break
+    return first >> 4, first & 15, read_exact(connection, length) if length else b""
+
+
+def take_string(body, at):
+    (size,) = struct.unpack_from("!H", body, at)
+    return body[at + 2:at + 2 + size].decode("utf8", "replace"), at + 2 + size
+
+
+def packet(kind, body):
+    out, length = bytearray([kind]), len(body)
+    while True:
+        out.append(length & 127 | (128 if length > 127 else 0))
+        length >>= 7
+        if not length:
+            return bytes(out) + body
+
+
+class Recorder:
+    def __init__(self, port=0):
+        self.server = socket.socket()
+        self.server.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
+        self.server.bind(("127.0.0.1", port))
+        self.server.listen(8)
+        self.port = self.server.getsockname()[1]
+        self.clients = []   # {client, user, will, at}, in the order they dialled
+        self.events = []    # (kind, client, topic): kind is subscribe or publish
+        self.lock = threading.Lock()
+        self.running = True
+
+    def start(self):
+        threading.Thread(target=self.accept, daemon=True).start()
+
+    def stop(self):
+        self.running = False
+        self.server.close()
+
+    def accept(self):
+        while self.running:
+            try:
+                connection, _ = self.server.accept()
+            except OSError:
+                return
+            threading.Thread(target=self.serve, args=(connection,), daemon=True).start()
+
+    def serve(self, connection):
+        client = None
+        try:
+            while True:
+                kind, flags, body = read_packet(connection)
+                if kind == 1:
+                    client = self.connected(body)
+                    connection.sendall(packet(0x20, b"\x00\x00"))
+                elif kind == 3:
+                    topic, at = take_string(body, 0)
+                    if flags >> 1 & 3:
+                        connection.sendall(packet(0x40, body[at:at + 2]))
+                    with self.lock:
+                        self.events.append(("publish", client, topic))
+                elif kind == 8:
+                    at, granted = 2, b""
+                    while at < len(body):
+                        topic, at = take_string(body, at)
+                        at += 1
+                        granted += b"\x00"
+                        with self.lock:
+                            self.events.append(("subscribe", client, topic))
+                    connection.sendall(packet(0x90, body[:2] + granted))
+                elif kind == 10:
+                    connection.sendall(packet(0xB0, body[:2]))
+                elif kind == 12:
+                    connection.sendall(packet(0xD0, b""))
+                elif kind == 14:
+                    return
+        except (ConnectionError, OSError, struct.error):
+            return
+        finally:
+            connection.close()
+
+    def connected(self, body):
+        _, at = take_string(body, 0)
+        flags = body[at + 1]
+        at += 4   # level, flags, keepalive
+        client, at = take_string(body, at)
+        will = None
+        if flags & 4:
+            will, at = take_string(body, at)
+            (size,) = struct.unpack_from("!H", body, at)
+            at += 2 + size
+        user = take_string(body, at)[0] if flags & 128 else ""
+        with self.lock:
+            self.clients.append({"client": client, "user": user, "will": will, "at": time.monotonic()})
+        return client
+
+    def topics(self):
+        with self.lock:
+            return sorted({topic for _, _, topic in self.events} | {client["will"] for client in self.clients if client["will"]})
+
+
+def strays(recorder, panel_id):
+    """Everything a panel with this id dialled or said outside its own name: [(what, value)]."""
+    found = []
+    for entry in list(recorder.clients):
+        if entry["client"] not in (panel_id, panel_id + "-log"):
+            found.append(("client id", entry["client"]))
+        if entry["will"] and not entry["will"].startswith(f"disp/{panel_id}/"):
+            found.append(("will", entry["will"]))
+    for kind, _, topic in list(recorder.events):
+        if not topic.startswith(f"disp/{panel_id}/"):
+            found.append((kind, topic))
+    return found
+
+
+def selftest():
+    sys.path.insert(0, str(Path(__file__).resolve().parent.parent.parent / "tools"))
+    import otaflash
+    recorder = Recorder()
+    recorder.start()
+    connection = otaflash.Conn("127.0.0.1", recorder.port, "admin", "x", "abc")
+    connection.subscribe("disp/abc/dn/ctrl")
+    connection.publish("disp/abc/up/log", b"hello", qos=1)
+    connection.publish("disp/admin/up/log", b"stray", qos=0)
+    time.sleep(0.5)
+    connection.close()
+    recorder.stop()
+    ok = (recorder.clients and recorder.clients[0]["client"] == "abc" and recorder.clients[0]["user"] == "admin"
+          and recorder.topics() == ["disp/abc/dn/ctrl", "disp/abc/up/log", "disp/admin/up/log"]
+          and strays(recorder, "abc") == [("publish", "disp/admin/up/log")]
+          and strays(recorder, "abd") != [])
+    print("mqtt_recorder selftest:", "ok: a client, its subscription and both publishes are seen, and the stray is named"
+          if ok else f"FAILED {recorder.clients} {recorder.events}")
+    return 0 if ok else 1
+
+
+if __name__ == "__main__":
+    sys.exit(selftest() if sys.argv[1:] == ["selftest"] else sys.exit(__doc__))

@@ -9,9 +9,9 @@
 #include "fakes.h"
 #include "hostplug.h"
 
-#define DOC_LEAF "disp/host-test/dn/lumilang/doc"
-#define STATE_LEAF "disp/host-test/dn/lumilang/state"
-#define REV_LEAF "disp/host-test/dn/lumilang/rev"
+#define DOC_LEAF "disp/" FAKE_IDENT_ID "/dn/lumilang/doc"
+#define STATE_LEAF "disp/" FAKE_IDENT_ID "/dn/lumilang/state"
+#define REV_LEAF "disp/" FAKE_IDENT_ID "/dn/lumilang/rev"
 #define PAGE "{\"lumilang\":1,\"id\":\"page\",\"root\":{\"type\":\"label\",\"id\":\"l\",\"text\":{\"$\":\"n\"}}}"
 #define STATE "{\"n\":\"one\"}"
 /* FNV-1a 64 of PAGE and STATE, computed apart from the plugin. */
@@ -57,6 +57,7 @@ static void wake(int ms)
 static void start(void)
 {
     fake_reset_all();
+    fake_ident_provision();   /* a panel past its first boot: mqtt-link names it by its ident id */
     fake_tcp_set_up(ESP_OK);
     hp_boot();
     wake(1000);

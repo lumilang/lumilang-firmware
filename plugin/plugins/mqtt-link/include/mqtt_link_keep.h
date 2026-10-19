@@ -8,11 +8,11 @@
 #define MQTT_LINK_KEEP_PASS  "pass"   /* a keep secret */
 #define MQTT_LINK_KEEP_CN    "cn"     /* the name the broker cert must carry */
 #define MQTT_LINK_KEEP_CLAIM "claim"  /* a keep secret: proves an install link, until dn/claim */
-#define MQTT_LINK_KEEP_GRANTED "ns"   /* the ident id the broker granted disp/<id>/ to (DEV-35) */
-#define MQTT_LINK_KEEP_MOVED "moved"  /* the ident id whose username topics were emptied (DEV-35) */
+#define MQTT_LINK_KEEP_NAMESPACE "ns"   /* the ident id the panel answers under; the loader has no key code and reads it (DEV-40) */
 
 #define MQTT_LINK_URI_MAX  96
 #define MQTT_LINK_ID_MAX   32
 #define MQTT_LINK_PASS_MAX 96
 #define MQTT_LINK_CN_MAX   64
 #define MQTT_LINK_CLAIM_MAX 48
+#define MQTT_LINK_NAMESPACE_MAX 33   /* an ident id (32 digits) and its terminator */

@@ -70,7 +70,6 @@
 #include "esp_log.h"
 #include "esp_timer.h"
 #include "mqtt_client.h"
-#include "nvs.h"
 #include "sdkconfig.h"
 
 static const char *TAG = "mqttlog";
@@ -133,23 +132,12 @@ static char                   s_topic[64];
 static char                   s_alive[64];   /* @req DEV-27: a QoS 1 beat whose PUBACK is an event on an idle link */
 static volatile bool          s_connected;
 
-/* Who this client is on the broker, as the control link decides it for its own. @req DEV-35
- * The ident id names the session once the key exists ("<ident>-log", so two panels sharing a username never take
- * over each other's), and the topics once the broker hands a probe on disp/<ident>/up/probe back; a grant is kept in
- * NVS and used from the next boot. */
-#define KEY_ID_LENGTH 32
-__attribute__((weak)) esp_err_t cap_ident_id(char out[KEY_ID_LENGTH + 1]);   // namecheck: ok the capability's own function
-#define GRANT_NAMESPACE "mqttlog"
-#define GRANT_KEY "ns"
-static const char            *s_username;
-static char                   s_client_id[KEY_ID_LENGTH + 8];
-static bool                   s_client_named_by_key;
-static char                   s_key_id[KEY_ID_LENGTH + 1];
-static char                   s_probe[KEY_ID_LENGTH + 16];
-static char                   s_probe_said[16];
-static volatile bool          s_probe_seen;
-static unsigned               s_probe_round;
-static int                    s_probe_misses;   /* a grant is dropped after two rounds without an echo */
+/* Who this client is: the ident id from cap_ident_mqtt_id(), the call every broker client makes, and nothing else; the session is
+ * "<id>-log" so the two clients of one panel never take each other over. Opened once the id exists. @req DEV-40 */
+#define ID_LENGTH 32
+__attribute__((weak)) esp_err_t cap_ident_mqtt_id(const char *username, char out[ID_LENGTH + 1]);   // namecheck: ok the capability's own function
+static char                   s_client_id[ID_LENGTH + 8];
+static volatile bool          s_session_opened;
 
 /* The downlink. One topic, one verb: "check now". */
 static char                   s_ota_topic[64];
@@ -258,33 +246,6 @@ static int hook(const char *fmt, va_list ap)
     return n;
 }
 
-static bool grant_kept(void)
-{
-    char kept[KEY_ID_LENGTH + 1] = "";
-    size_t size = sizeof kept;
-    nvs_handle_t handle;
-    if (nvs_open(GRANT_NAMESPACE, NVS_READONLY, &handle) != ESP_OK) {
-        return false;
-    }
-    bool ok = nvs_get_str(handle, GRANT_KEY, kept, &size) == ESP_OK;
-    nvs_close(handle);
-    return ok && s_key_id[0] && strcmp(kept, s_key_id) == 0;
-}
-
-/* Publisher task: its stack must be internal RAM, a flash access on a PSRAM stack asserts. @req DEV-35 */
-static void grant_keep(bool granted)
-{
-    nvs_handle_t handle;
-    if (nvs_open(GRANT_NAMESPACE, NVS_READWRITE, &handle) != ESP_OK) {
-        return;
-    }
-    esp_err_t written = granted ? nvs_set_str(handle, GRANT_KEY, s_key_id) : nvs_erase_key(handle, GRANT_KEY);
-    if (written == ESP_OK) {
-        nvs_commit(handle);
-    }
-    nvs_close(handle);
-}
-
 static void client_config(esp_mqtt_client_config_t *config)
 {
     *config = (esp_mqtt_client_config_t) {
@@ -302,66 +263,23 @@ static void client_config(esp_mqtt_client_config_t *config)
 #endif
 }
 
-/* The session's name: "<ident>-log" once the key exists. The first key of a panel's life renames a running client;
- * esp-mqtt reads the config again on start. Publisher task. @req DEV-35 */
-static void name_session(void)
-{
-    if (s_client_named_by_key || !cap_ident_id || cap_ident_id(s_key_id) != ESP_OK) {
-        if (!s_client_named_by_key && !s_client_id[0]) {
-            snprintf(s_client_id, sizeof(s_client_id), "%s-log", s_username);
-        }
-        return;
-    }
-    snprintf(s_client_id, sizeof(s_client_id), "%s-log", s_key_id);
-    snprintf(s_probe, sizeof(s_probe), "disp/%s/up/probe", s_key_id);
-    s_client_named_by_key = true;
-    if (s_cli) {
-        esp_mqtt_client_config_t renamed;
-        client_config(&renamed);   /* whole: esp_mqtt_set_config() also resets what it is not given */
-        ESP_LOGI(TAG, "the key exists: dialling again as %s", s_client_id);
-        esp_mqtt_client_stop(s_cli);
-        esp_mqtt_set_config(s_cli, &renamed);
-        esp_mqtt_client_start(s_cli);
-    }
-}
-
-/* One probe round per beat: the last round's verdict kept for the next boot, then a fresh nonce. @req DEV-35 */
-static void probe_step(void)
-{
-    if (!s_client_named_by_key) {
-        return;
-    }
-    s_probe_misses = s_probe_said[0] && !s_probe_seen ? s_probe_misses + 1 : 0;
-    if (s_probe_said[0] && (s_probe_seen || s_probe_misses >= 2)) {
-        bool was = grant_kept();
-        if (s_probe_seen != was) {
-            grant_keep(s_probe_seen);
-            ESP_LOGI(TAG, "the broker %s disp/%s/: from the next boot this log answers under %s", s_probe_seen ? "grants" : "no longer grants",
-                     s_key_id, s_probe_seen ? "it" : "the username");
-        }
-    }
-    s_probe_seen = false;
-    snprintf(s_probe_said, sizeof(s_probe_said), "log-%u", ++s_probe_round);
-    esp_mqtt_client_subscribe(s_cli, s_probe, 0);   /* again each round: one refused before a grant stays refused */
-    esp_mqtt_client_enqueue(s_cli, s_probe, s_probe_said, 0, 0, 0, true);
-}
+static void open_later(void);
 
 static void pub_task(void *arg)
 {
     (void) arg;
     line_t l;
-    int64_t beat_us = 0, named_us = 0;
+    int64_t beat_us = 0, asked_us = 0;
     for (;;) {
-        bool got = xQueueReceive(s_q, &l, pdMS_TO_TICKS(s_client_named_by_key ? 60000 : 5000)) == pdTRUE;
+        bool got = xQueueReceive(s_q, &l, pdMS_TO_TICKS(s_session_opened ? 60000 : 5000)) == pdTRUE;
         int64_t now = esp_timer_get_time();
-        if (!s_client_named_by_key && now - named_us >= 5000000LL) {
-            named_us = now;   /* connected or not: two sessions under one name keep each other down */
-            name_session();
+        if (!s_session_opened && now - asked_us >= 5000000LL) {
+            asked_us = now;
+            open_later();
         }
         if (s_connected && now - beat_us >= 60000000LL) {
             beat_us = now;
             esp_mqtt_client_enqueue(s_cli, s_alive, "1", 1, 1, 0, true);
-            probe_step();
         }
         if (!got || !s_connected) {
             continue;           /* nothing to do with it; the UART still had it */
@@ -383,14 +301,6 @@ static void pub_task(void *arg)
 /* One message: the dn/ota trigger, else a push receiver's, fragments and all. */
 static void on_data(esp_mqtt_event_handle_t ev)
 {
-    size_t probe_length = strlen(s_probe);
-    if (probe_length && ev->topic && (size_t) ev->topic_len == probe_length && !memcmp(ev->topic, s_probe, probe_length)) {
-        size_t said = strlen(s_probe_said);   /* @req DEV-35: our own nonce back is the grant; the link's is not ours */
-        if (said && (size_t) ev->data_len == said && !memcmp(ev->data, s_probe_said, said)) {
-            s_probe_seen = true;
-        }
-        return;
-    }
     /* ev->topic is not NUL-terminated - it points into esp-mqtt's own
      * receive buffer, sized to this one message - so the comparison is
      * length-bounded rather than a strcmp. Payload is not inspected:
@@ -426,7 +336,6 @@ static void on_mqtt(void *arg, esp_event_base_t base, int32_t id, void *data)
     case MQTT_EVENT_CONNECTED:
         panel_wdog_mqtt_event();
         s_connected = true;
-        s_probe_said[0] = '\0';   /* a round open across a reconnect proves nothing */
         /* QoS 0: a dropped trigger costs nothing the watch task's own
          * timer does not already cover within the next minute, and this
          * exists so a person does not have to wait that minute - not so a
@@ -490,22 +399,12 @@ static void name_topics(const char *id)
     }
 }
 
-void panel_mqtt_log_start(const char *device_id, panel_ota_cb_t progress)
+/* Binds the receivers and starts the client under the panel's id. Needs a stack with room (PluginFS mounts here): the
+ * caller's of panel_mqtt_log_start(), or open_task's. */
+static void open_session(const char *id)
 {
-    if (s_cli) {
-        return;
-    }
-    if (PANEL_MQTT_URI[0] == '\0') {
-        ESP_LOGI(TAG, "no broker compiled in; logs stay on the console");
-        return;
-    }
-    /* The ACL grants disp/%u/ and, once bound, disp/<ident>/; any other namespace is refused, so the topics are
-     * the username's unless a probe proved the ident id's (DEV-35). */
-    s_username = (device_id && device_id[0]) ? device_id : PANEL_MQTT_USER;
-    name_session();
-    const char *id = grant_kept() ? s_key_id : s_username;   /* @req DEV-35 */
+    snprintf(s_client_id, sizeof(s_client_id), "%s-log", id);
     name_topics(id);
-    s_ui_cb = progress;
 
     /* @req DEV-14 — PROD-BLOCKER. Inert, and silent, unless the image was
      * built with PANEL_MQTT_OTA; when it was, the receiver logs one line
@@ -527,17 +426,8 @@ void panel_mqtt_log_start(const char *device_id, panel_ota_cb_t progress)
      * (panel_plug_req_publish). */
     panel_plug_req_bind(plug_ask, NULL);
 
-    /* The 7.7 KB of lines go to PSRAM where there is some; the publisher's stack stays internal. */
-    s_q = xQueueCreateWithCaps(QUEUE_LEN, sizeof(line_t), MALLOC_CAP_SPIRAM);
-    if (!s_q) {
-        s_q = xQueueCreate(QUEUE_LEN, sizeof(line_t));
-    }
-    if (!s_q) {
-        ESP_LOGW(TAG, "no room for the queue; logs stay on the console");
-        return;
-    }
     /* Two clients, one credential: a broker drops a session when another CONNECTs under its client id
-     * [MQTT-3.1.4-2], so the control link's is the bare id and this one takes "-log" (name_session()).
+     * [MQTT-3.1.4-2], so the control link's is the bare id and this one takes "-log".
      * @req DEV-13 */
     esp_mqtt_client_config_t config;
     client_config(&config);
@@ -548,15 +438,89 @@ void panel_mqtt_log_start(const char *device_id, panel_ota_cb_t progress)
     }
     esp_mqtt_client_register_event(s_cli, ESP_EVENT_ANY_ID, on_mqtt, NULL);
     esp_mqtt_client_start(s_cli);
+    s_session_opened = true;
+    ESP_LOGI(TAG, "publishing this panel's log to %s", s_topic);
+}
 
-    /* 4 KB of internal RAM (it reads and writes NVS), started before the hook is installed so there is a consumer
-     * for the first line the hook produces. @req DEV-35 */
+static bool s_gave_up;   /* the id cannot be had on this image or is the account's: no later attempt differs */
+
+/* The panel's id, else why not (said once per reason). ESP_OK: `id` is it. @req DEV-40 */
+static esp_err_t resolve_id(char id[ID_LENGTH + 1])
+{
+    static esp_err_t said = ESP_OK;
+    esp_err_t named = cap_ident_mqtt_id ? cap_ident_mqtt_id(PANEL_MQTT_USER, id) : ESP_ERR_NOT_SUPPORTED;
+    if (named != ESP_OK && named != said) {
+        said = named;
+        s_gave_up = named == ESP_ERR_NOT_ALLOWED || named == ESP_ERR_NOT_SUPPORTED;
+        if (named == ESP_ERR_NOT_ALLOWED) {
+            ESP_LOGE(TAG, "MQTT-ID-GUARD: the panel's id is its broker account's name; nothing is published");
+        } else if (named == ESP_ERR_NOT_SUPPORTED) {
+            ESP_LOGW(TAG, "this image has no identity capability; logs stay on the console");
+        } else {
+            ESP_LOGI(TAG, "waiting for the panel's identity (%s); logs stay on the console", esp_err_to_name(named));
+        }
+    }
+    return named;
+}
+
+static volatile bool s_opening;
+
+/* The first boot of a panel's life only: its key is made after the link and the clock, long after the sink started. */
+static void open_task(void *context)
+{
+    (void) context;
+    char id[ID_LENGTH + 1];
+    if (!s_session_opened && resolve_id(id) == ESP_OK) {
+        open_session(id);
+    }
+    s_opening = false;
+    vTaskDelete(NULL);
+}
+
+static void open_later(void)
+{
+    char id[ID_LENGTH + 1];
+    if (s_opening || s_gave_up || resolve_id(id) != ESP_OK) {
+        return;
+    }
+    s_opening = true;
+    if (xTaskCreate(open_task, "mqttopen", 8192, NULL, 4, NULL) != pdPASS) {
+        s_opening = false;   /* asked again in five seconds */
+    }
+}
+
+void panel_mqtt_log_start(panel_ota_cb_t progress)
+{
+    if (s_q) {
+        return;
+    }
+    if (PANEL_MQTT_URI[0] == '\0') {
+        ESP_LOGI(TAG, "no broker compiled in; logs stay on the console");
+        return;
+    }
+    s_ui_cb = progress;
+
+    /* The 7.7 KB of lines go to PSRAM where there is some; the publisher's stack stays internal. */
+    s_q = xQueueCreateWithCaps(QUEUE_LEN, sizeof(line_t), MALLOC_CAP_SPIRAM);
+    if (!s_q) {
+        s_q = xQueueCreate(QUEUE_LEN, sizeof(line_t));
+    }
+    if (!s_q) {
+        ESP_LOGW(TAG, "no room for the queue; logs stay on the console");
+        return;
+    }
+    char id[ID_LENGTH + 1];
+    if (resolve_id(id) == ESP_OK) {
+        open_session(id);   /* every boot after the first */
+    }
+
+    /* 4 KB of internal RAM (a flash access on a PSRAM stack asserts), started before the hook is installed so there is a
+     * consumer for the first line the hook produces. @req DEV-35 */
     if (xTaskCreate(pub_task, "mqttlog", 4096, NULL, 3, &s_pub) != pdPASS) {
         ESP_LOGW(TAG, "no room for the task; logs stay on the console");
         return;
     }
     s_prev = esp_log_set_vprintf(hook);
-    ESP_LOGI(TAG, "publishing this panel's log to %s", s_topic);
 }
 
 #else  /* !ESP_PLATFORM */
@@ -564,9 +528,8 @@ void panel_mqtt_log_start(const char *device_id, panel_ota_cb_t progress)
 /* The host tier has no broker and no need of one: it is a process on a
  * workstation with a console already attached. The stub exists so the single
  * call in main.c links on every tier. */
-void panel_mqtt_log_start(const char *device_id, panel_ota_cb_t progress)
+void panel_mqtt_log_start(panel_ota_cb_t progress)
 {
-    (void) device_id;
     (void) progress;
 }
 

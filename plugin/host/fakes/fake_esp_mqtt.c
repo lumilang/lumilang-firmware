@@ -70,6 +70,33 @@ static char s_will_topic[128], s_will_msg[64];
 static int  s_will_qos, s_will_retain;
 static int  s_last_subscribe_qos;
 static struct { char topic[128]; int qos; } s_sub_qos[12];   /* the newest subscribe on each topic */
+/* A watch on whose name the client dials and speaks under: anything else is a stray, and the first is kept. */
+static char s_watch[64];
+static int  s_strays;
+static char s_first_stray[128];
+static void stray(const char *what)
+{
+    if (s_watch[0] && !s_strays++) {
+        snprintf(s_first_stray, sizeof s_first_stray, "%s", what ? what : "(null)");
+    }
+}
+static void watch_topic(const char *topic)
+{
+    char prefix[80];
+    snprintf(prefix, sizeof prefix, "disp/%s/", s_watch);
+    if (s_watch[0] && (!topic || strncmp(topic, prefix, strlen(prefix)))) {
+        stray(topic);
+    }
+}
+static void watch_config(const esp_mqtt_client_config_t *config)
+{
+    if (s_watch[0] && (!config->credentials.client_id || strcmp(config->credentials.client_id, s_watch))) {
+        stray(config->credentials.client_id);
+    }
+    if (config->session.last_will.topic && config->session.last_will.topic[0]) {
+        watch_topic(config->session.last_will.topic);
+    }
+}
 static bool s_last_keeps_session;   /* config->session.disable_clean_session */
 static int  s_session_present;       /* the next CONNECTED event's flag */
 /* What the last client was asked to size its two buffers to. Recorded
@@ -140,6 +167,8 @@ void fake_mqtt_reset(void)
     s_last_ca_buf = false;
     s_destroy_calls = s_live_clients = 0;
     s_publish_count = s_subscribe_count = s_unsubscribe_count = 0;
+    s_watch[0] = '\0';
+    s_strays = 0;
     memset(s_pub, 0, sizeof(s_pub));
     s_will_topic[0] = s_will_msg[0] = '\0';
     s_will_qos = s_will_retain = 0;
@@ -204,6 +233,7 @@ esp_mqtt_client_handle_t esp_mqtt_client_init(const esp_mqtt_client_config_t *co
     snprintf(s_will_topic, sizeof(s_will_topic), "%s", wt ? wt : "");
     snprintf(s_will_msg, sizeof(s_will_msg), "%.*s",
              wm ? (wn > 0 ? wn : (int) strlen(wm)) : 0, wm ? wm : "");
+    watch_config(config);
     s_will_qos = config->session.last_will.qos;
     s_will_retain = config->session.last_will.retain;
     s_live_clients++;
@@ -283,6 +313,7 @@ int esp_mqtt_client_subscribe(esp_mqtt_client_handle_t client,
         return -1;
     }
     s_frag_off = -3;   /* mqtt_reset_pending_message(), then the SUBSCRIBE's own fini_message() */
+    watch_topic(topic);
     s_subscribe_count++;
     snprintf(s_last_subscribe_topic, sizeof(s_last_subscribe_topic), "%s",
              topic ? topic : "");
@@ -300,6 +331,7 @@ static int record(esp_mqtt_client_handle_t client, const char *topic,
     if (!client || !client->started) {
         return -1;
     }
+    watch_topic(topic);
     pub_t *p = &s_pub[s_publish_count++ % 8];
     snprintf(p->topic, sizeof(p->topic), "%s", topic ? topic : "");
     int n = (len > 0) ? len : (data ? (int) strlen(data) : 0);
@@ -390,6 +422,9 @@ size_t fake_mqtt_last_cert(const uint8_t **p) { *p = s_last_cert; return s_last_
 size_t fake_mqtt_last_key(const uint8_t **p) { *p = s_last_key; return s_last_key_len; }
 
 int  fake_mqtt_publish_count(void)          { return s_publish_count; }
+void fake_mqtt_watch(const char *id)        { snprintf(s_watch, sizeof s_watch, "%s", id ? id : ""); s_strays = 0; }
+int  fake_mqtt_strays(void)                 { return s_strays; }
+const char *fake_mqtt_first_stray(void)     { return s_strays ? s_first_stray : ""; }
 const char *fake_mqtt_last_publish_topic(void)   { return newest()->topic; }
 const char *fake_mqtt_last_publish_payload(void) { return newest()->payload; }
 int  fake_mqtt_last_publish_qos(void)       { return newest()->qos; }

@@ -17,7 +17,7 @@
 /* @req DEV-28 */
 /* @req NET-3 */
 /* @req PWR-2 */
-/* @req PLG-13 */
+/* @req PLG-13 @req DEV-40 */
 #include <stdio.h>
 #include <string.h>
 #include <unistd.h>
@@ -145,28 +145,13 @@ extern const char broker_ca_pem_start[] asm("_binary_broker_ca_pem_start");
 /* Where to dial and as whom: provisioned into `keep`, else the build's.
  * @req DEV-16 */
 static char s_uri[MQTT_LINK_URI_MAX];
-static char s_id[MQTT_LINK_ID_MAX];
+static char s_account[MQTT_LINK_ID_MAX];
 static char s_pass[MQTT_LINK_PASS_MAX];
-/* Who this panel is on the broker. @req DEV-35
- * s_key_id: the ident id, "" before the key. s_client_id: the ident id once the key exists, else s_id, so two
- * panels sharing a username never take over each other's session. s_ns: the topic namespace, the ident id once
- * the broker granted it (MQTT_LINK_KEEP_NS holds the id it granted), else s_id. */
+/* Who this panel is on the broker: its ident id from cap_ident_mqtt_id() and nothing else, the topic namespace and the
+ * session name both; empty until the key exists. The username is an account. @req DEV-40 */
 #define MQTT_LINK_NS_MAX (CAP_IDENT_ID_LEN + 1)
-_Static_assert(MQTT_LINK_NS_MAX >= MQTT_LINK_ID_MAX, "a namespace holds a username");
-static char s_key_id[MQTT_LINK_NS_MAX];
-static char s_client_id[MQTT_LINK_NS_MAX];
+_Static_assert(MQTT_LINK_NS_MAX == MQTT_LINK_NAMESPACE_MAX, "the loader reads the id into the same size");
 static char s_ns[MQTT_LINK_NS_MAX];
-static char s_probe[MQTT_LINK_NS_MAX + 16];   /* disp/<ident>/up/probe */
-static char s_probe_said[16];                 /* this round's nonce; "" when no round is open */
-static volatile bool s_probe_seen;
-static unsigned s_probe_round;
-static int64_t s_probe_sent_us, s_probe_next_us;
-static int s_probe_misses;
-/* A round waits this long for its echo; one starts at most every health interval; a namespace is left after
- * this many rounds in a row without one, so a lost QoS 0 echo moves nothing. */
-#define MQTT_LINK_PROBE_WAIT_US (10 * 1000000LL)
-#define MQTT_LINK_PROBE_EVERY_US ((MQTT_LINK_HEALTH_S > 0 ? MQTT_LINK_HEALTH_S : 60) * 1000000LL)
-#define MQTT_LINK_PROBE_MISSES 2
 static char s_cn[MQTT_LINK_CN_MAX];
 /* An install link's claim (WEB-16): sent in a non-retained announce on every
  * connect until Home Assistant answers on dn/claim, then erased. Never logged. */
@@ -250,22 +235,6 @@ static void claim_send(void)
         cap_mqtt_publish("announce", with, (size_t) k, 1, false);
     }
     memset(with, 0, sizeof(with));
-}
-
-/* A probe on disp/<ident>/up/probe is ours alone; the round's own nonce coming back is the grant. MQTT task.
- * @req DEV-35 */
-static bool probe_echo(const esp_mqtt_event_t *event)
-{
-    size_t topic_length = strlen(s_probe);
-    if (!s_key_id[0] || !event->topic || (size_t) event->topic_len != topic_length ||
-        memcmp(event->topic, s_probe, topic_length)) {
-        return false;
-    }
-    size_t said = strlen(s_probe_said);
-    if (said && (size_t) event->data_len == said && memcmp(event->data, s_probe_said, said) == 0) {
-        s_probe_seen = true;
-    }
-    return true;
 }
 
 /* Home Assistant has adopted this panel: the claim is spent. */
@@ -746,7 +715,6 @@ static void on_connected(bool session_kept)
     cap_control_link_event(CAP_CONTROL_LINK_UP);
     subscribe_all();
     esp_mqtt_client_subscribe(s_client, s_dn, 0);   /* last: the control channel is the one a link is judged by */
-    s_probe_said[0] = '\0';                          /* a round open across a reconnect proves nothing */
     /* A wake that found its session and its retained presence from the last wake says none of it again. */
     bool resumed = session_kept && cap_control_sleep_kind() == CAP_CONTROL_SLEEP_RESUMED;
     if (!resumed) {
@@ -762,7 +730,7 @@ static void on_connected(bool session_kept)
      * The strip is for the MQTT_EVENT_DATA note, a line somebody sent. */
     cap_control_link_set("mqtt up as %s", s_ns);
     printf("@@MQTT {\"up\":true,\"id\":\"%s\",\"client\":\"%s\",\"dn\":\"%s\",\"up_topic\":"
-           "\"%s\"}\n", s_ns, s_client_id, s_dn, s_up);
+           "\"%s\"}\n", s_ns, s_ns, s_dn, s_up);
     fflush(stdout);
 }
 
@@ -832,7 +800,7 @@ static void on_event(void *arg, esp_event_base_t base, int32_t id, void *data)
          * failure the bound below was written to avoid, arriving by a
          * route the bound cannot see. The later pieces are dropped without
          * a second complaint about one message. @req DEV-13 */
-        if (probe_echo(e) || claim_ack(e) || sub_event(e) || e->current_data_offset != 0) {
+        if (claim_ack(e) || sub_event(e) || e->current_data_offset != 0) {
             break;   /* a subscription's (PLG-93), or a later piece */
         }
         if (e->data_len != e->total_data_len ||
@@ -979,9 +947,9 @@ static void snapshot_announce(void)
     }
     const char *caps = cap_control_caps();
     int n = snprintf(s_announce, sizeof(s_announce),
-                     "{\"v\":1,\"id\":\"%s\",\"account\":\"%s\"%s%s%s,\"model\":\"%s\"%s%s%s,\"fw\":\"%s\","
+                     "{\"v\":1,\"id\":\"%s\",\"account\":\"%s\",\"ident\":\"%s\",\"model\":\"%s\"%s%s%s,\"fw\":\"%s\","
                      "\"lumilang\":1,\"remote\":%s,\"brightness\":false%s%s%s%s}",
-                     s_ns, s_id, s_key_id[0] ? ",\"ident\":\"" : "", s_key_id, s_key_id[0] ? "\"" : "",
+                     s_ns, s_account, s_ns,
                      model, board[0] ? ",\"board\":\"" : "", board,
                      board[0] ? "\"" : "", fw,
                      plug_find("lumilang-remote") ? "true" : "false",
@@ -1026,34 +994,29 @@ static void ident_job(void *arg)
     plug_publish(&e, sizeof e);
 }
 
-static void relink(const char *why);
-
-/* The identity job's answer: made (or not, said once), or no clock or link yet, asked again later. */
+/* The identity job's answer: made, or not yet, asked again later; a failure that is not "no clock or link yet" is said
+ * once. A panel without its id dials nothing (wait_for_link()). */
 static void ident_took(esp_err_t made)
 {
+    static bool said_failure;
     char id[CAP_IDENT_ID_LEN + 1];
-    if (made == ESP_ERR_INVALID_STATE) {
-        s_ident_waits++;
-        s_ident_next_us = esp_timer_get_time() + MQTT_LINK_IDENT_RETRY_US;
+    if (made == ESP_OK) {
+        s_ident_done = true;
+        if (cap_ident_id(id) == ESP_OK && cap_ident_state() == CAP_IDENT_ID_TAKEN) {
+            ESP_LOGE(TAG, "identity %s refused at enrolment: enrolled with another key; 'ident reset' makes a new one", id);
+        } else if (cap_ident_id(id) == ESP_OK) {
+            ESP_LOGI(TAG, "identity %s (%s), after %u waits for the clock or link", id, cap_ident_state_name(),
+                     s_ident_waits);
+        }
         return;
     }
-    s_ident_done = true;
-    if (made != ESP_OK) {
-        ESP_LOGW(TAG, "identity not made (%s)", esp_err_to_name(made));
-    } else if (cap_ident_id(id) == ESP_OK && cap_ident_state() == CAP_IDENT_ID_TAKEN) {
-        ESP_LOGE(TAG, "identity %s refused at enrolment: enrolled with another key; 'ident reset' makes a new one", id);
-    } else if (cap_ident_id(id) == ESP_OK) {
-        ESP_LOGI(TAG, "identity %s (%s), after %u waits for the clock or link", id, cap_ident_state_name(),
-                 s_ident_waits);
+    if (made == ESP_ERR_INVALID_STATE) {
+        s_ident_waits++;
+    } else if (!said_failure) {
+        said_failure = true;
+        ESP_LOGW(TAG, "identity not made (%s); asking again", esp_err_to_name(made));
     }
-    /* The first key of a panel's life: its session moves to the ident id now, its topics only once granted. */
-    if (!s_key_id[0] && cap_ident_id(id) == ESP_OK) {
-        strcpy(s_key_id, id);
-        strcpy(s_client_id, id);
-        if (s_client) {
-            relink("the key exists");
-        }
-    }
+    s_ident_next_us = esp_timer_get_time() + MQTT_LINK_IDENT_RETRY_US;
 }
 
 static void ident_step(void)
@@ -1067,8 +1030,7 @@ static void ident_step(void)
         return;
     }
     if (!plug_submit(ident_job, NULL)) {
-        s_ident_done = true;   /* no room for the worker: the next boot asks again */
-        ESP_LOGW(TAG, "identity not made (no worker)");
+        s_ident_next_us = esp_timer_get_time() + MQTT_LINK_IDENT_RETRY_US;   /* no room for the worker: asked again */
     }
 }
 
@@ -1127,9 +1089,6 @@ static esp_err_t start_client(void)
     snprintf(s_status, sizeof(s_status), "disp/%s/up/status", s_ns);
     snprintf(s_input, sizeof(s_input), "disp/%s/up/input", s_ns);
     snprintf(s_env, sizeof(s_env), "disp/%s/up/env", s_ns);
-    snprintf(s_probe, sizeof(s_probe), "disp/%s/up/probe", s_key_id);
-    s_probe_said[0] = '\0';
-    s_probe_next_us = 0;
     name_subscriptions();
     snapshot_announce();
     device_alloc();
@@ -1141,8 +1100,8 @@ static esp_err_t start_client(void)
              * and a plaintext build embeds only a stub CA (DEV-13). tls_credentials() sets it for mqtts://. */
         },
         .credentials = {
-            .username = s_id,
-            .client_id = s_client_id,
+            .username = s_account,
+            .client_id = s_ns,
             .authentication.password = s_pass,
         },
         .session = {
@@ -1257,6 +1216,18 @@ static esp_err_t start_client(void)
 static bool s_waiting;
 static int s_start_retries;
 
+/* The loader dials before any plugin runs and has no key code: it reads the id from here. */
+static void keep_namespace(void)
+{
+    char kept[MQTT_LINK_NS_MAX];
+    if (cap_keep_get(CAP_KEEP_ID, MQTT_LINK_KEEP_NAMESPACE, kept, sizeof kept) == ESP_OK && strcmp(kept, s_ns) == 0) {
+        return;
+    }
+    if (cap_keep_set(CAP_KEEP_ID, MQTT_LINK_KEEP_NAMESPACE, s_ns) != ESP_OK) {
+        ESP_LOGW(TAG, "keep would not record the panel's id; the loader cannot report");
+    }
+}
+
 static bool wait_for_link(void)
 {
     esp_err_t link = cap_tcp_up();
@@ -1276,6 +1247,12 @@ static bool wait_for_link(void)
         plug_every(0);
         return false;
     }
+    esp_err_t named = cap_ident_mqtt_id(s_account, s_ns);
+    if (named != ESP_OK) {
+        cap_control_link_set("mqtt waiting for the identity");   /* 32 digits cannot equal a name of 31: no guard here */
+        return true;
+    }
+    keep_namespace();
     esp_err_t err = start_client();
     if (err == ESP_OK) {
         s_waiting = false;
@@ -1338,120 +1315,6 @@ static void announce_if_turned(void)
     }
 }
 
-/* Leave the session and dial again: the client id and the will are fixed at CONNECT. The DISCONNECT cancels the
- * will, so a panel back within a second says no `offline`. UI task, as stop() is. @req DEV-35 */
-static void relink(const char *why)
-{
-    ESP_LOGI(TAG, "dialling again as %s under disp/%s/ (%s)", s_client_id, s_ns, why);
-    esp_mqtt_client_handle_t client = s_client;
-    s_client = NULL;
-    s_connected = false;
-    s_bound = false;
-    if (client) {
-        esp_mqtt_client_destroy(client);
-    }
-    ca_drop();
-    drop_identity();
-    asm_drop(true);
-    pc_drop();
-    s_start_retries = 0;
-    s_waiting = true;
-    s_state = CAP_MQTT_JOINING;
-    plug_every(MQTT_LINK_WAIT_MS);
-}
-
-/* The client id and the namespace for the next session. @req DEV-35 */
-static void choose_namespace(void)
-{
-    char granted[MQTT_LINK_NS_MAX];
-    if (cap_ident_id(s_key_id) != ESP_OK) {
-        s_key_id[0] = '\0';
-    }
-    bool use = s_key_id[0] && cap_keep_get(CAP_KEEP_ID, MQTT_LINK_KEEP_GRANTED, granted, sizeof granted) == ESP_OK &&
-               strcmp(granted, s_key_id) == 0;
-    strcpy(s_client_id, s_key_id[0] ? s_key_id : s_id);
-    strcpy(s_ns, use ? s_key_id : s_id);
-}
-
-/* The username's retained topics, emptied once per ident id after the panel answers under it, so nothing reads a
- * stale panel there; another panel on that username says them again on its next connect. @req DEV-35 */
-static void legacy_clear(void)
-{
-    static const char *const leaves[] = {"announce", "status", "health", "device", "fingerprint",
-                                         "input", "env", "lumilang/report", "lumilang/theme"};
-    char moved[MQTT_LINK_NS_MAX], topic[MQTT_LINK_ID_MAX + 24];
-    if (cap_keep_get(CAP_KEEP_ID, MQTT_LINK_KEEP_MOVED, moved, sizeof moved) == ESP_OK && strcmp(moved, s_key_id) == 0) {
-        return;
-    }
-    for (size_t leaf_index = 0; leaf_index < sizeof leaves / sizeof *leaves; leaf_index++) {
-        snprintf(topic, sizeof topic, "disp/%s/up/%s", s_id, leaves[leaf_index]);
-        enqueue(topic, "", 0, 1, true);
-    }
-    if (cap_keep_set(CAP_KEEP_ID, MQTT_LINK_KEEP_MOVED, s_key_id) == ESP_OK) {
-        ESP_LOGI(TAG, "disp/%s/ emptied: this panel answers under disp/%s/", s_id, s_key_id);
-    }
-}
-
-/* What the last probe round says: a grant is kept for the next boot (the log sink picks its namespace at start) and
- * this session dials again under it; a namespace not granted for two rounds is left at once, so the panel stays
- * reachable under its username. @req DEV-35 DEV-39 */
-static void probe_verdict(bool granted)
-{
-    s_probe_misses = granted ? 0 : s_probe_misses + 1;
-    if (!granted && s_probe_misses < MQTT_LINK_PROBE_MISSES) {
-        return;
-    }
-    char kept[MQTT_LINK_NS_MAX];
-    bool was = cap_keep_get(CAP_KEEP_ID, MQTT_LINK_KEEP_GRANTED, kept, sizeof kept) == ESP_OK &&
-               strcmp(kept, s_key_id) == 0;
-    if (granted && !was) {
-        if (cap_keep_set(CAP_KEEP_ID, MQTT_LINK_KEEP_GRANTED, s_key_id) == ESP_OK) {
-            ESP_LOGI(TAG, "the broker grants disp/%s/", s_key_id);
-        } else {
-            ESP_LOGW(TAG, "the broker grants disp/%s/, but keep would not record it", s_key_id);
-        }
-    } else if (!granted && was) {
-        cap_keep_erase(CAP_KEEP_ID, MQTT_LINK_KEEP_GRANTED);
-        ESP_LOGW(TAG, "the broker no longer grants disp/%s/", s_key_id);
-    }
-    bool under_key_id = strcmp(s_ns, s_key_id) == 0;
-    if (granted && under_key_id) {
-        legacy_clear();
-    } else if (granted) {
-        strcpy(s_ns, s_key_id);
-        relink("disp/<ident>/ is granted");
-    } else if (!granted && under_key_id) {
-        strcpy(s_ns, s_id);
-        relink("disp/<ident>/ is not granted");
-    }
-}
-
-/* A probe round: a fresh nonce on disp/<ident>/up/probe, which only a broker granting this panel that namespace,
- * read included, hands back; judged once it is back or its wait is over. UI task. @req DEV-35 */
-static void probe_step(void)
-{
-    if (!s_connected || !s_key_id[0]) {
-        return;
-    }
-    int64_t now = esp_timer_get_time();
-    if (s_probe_said[0]) {
-        if (s_probe_seen || now - s_probe_sent_us >= MQTT_LINK_PROBE_WAIT_US) {
-            s_probe_said[0] = '\0';
-            probe_verdict(s_probe_seen);
-        }
-        return;
-    }
-    if (now < s_probe_next_us) {
-        return;
-    }
-    s_probe_seen = false;
-    s_probe_sent_us = now;
-    s_probe_next_us = now + MQTT_LINK_PROBE_EVERY_US;
-    snprintf(s_probe_said, sizeof s_probe_said, "link-%u", ++s_probe_round);
-    esp_mqtt_client_subscribe(s_client, s_probe, 0);   /* again each round: one refused before a grant stays refused */
-    enqueue(s_probe, s_probe_said, 0, 0, false);
-}
-
 static void tick(void)
 {
     ident_step();
@@ -1467,7 +1330,6 @@ static void tick(void)
     publish_fingerprint();
     announce_if_turned();
     device_if_changed();
-    probe_step();
 }
 
 /* The provisioned broker; ESP_ERR_NOT_FOUND when there is none. */
@@ -1478,7 +1340,7 @@ static esp_err_t load_kept(void)
         return u;
     }
     if (u != ESP_OK ||
-        cap_keep_get(CAP_KEEP_ID, MQTT_LINK_KEEP_ID, s_id, sizeof(s_id)) != ESP_OK) {
+        cap_keep_get(CAP_KEEP_ID, MQTT_LINK_KEEP_ID, s_account, sizeof(s_account)) != ESP_OK) {
         ESP_LOGE(TAG, "provisioned broker has no usable uri and id");
         return ESP_ERR_INVALID_STATE;
     }
@@ -1516,7 +1378,7 @@ static esp_err_t load_config(void)
     }
     if (!kept) {                          /* sizes checked at compile time */
         strcpy(s_uri, MQTT_LINK_URI);
-        strcpy(s_id, MQTT_LINK_ID);
+        strcpy(s_account, MQTT_LINK_ID);
         strcpy(s_pass, MQTT_LINK_PASS);
         strcpy(s_cn, MQTT_LINK_CN);
     }
@@ -1531,13 +1393,11 @@ static esp_err_t load_config(void)
         ESP_LOGE(TAG, "mqtts broker, but this image carries no MQTT_LINK_CA");
         return ESP_ERR_INVALID_STATE;
     }
-    if (!MQTT_LINK_CONNECT_FITS(s_id, s_pass)) {
+    if (!MQTT_LINK_CONNECT_FITS(s_account, s_pass)) {
         ESP_LOGE(TAG, "id and secret do not fit MQTT_LINK_OUT_BUFFER");
         return ESP_ERR_INVALID_SIZE;
     }
-    choose_namespace();
-    ESP_LOGI(TAG, "broker from %s, id %s, client %s, topics disp/%s/", kept ? "keep" : "build", s_id, s_client_id,
-             s_ns);
+    ESP_LOGI(TAG, "broker from %s, account %s", kept ? "keep" : "build", s_account);
     return ESP_OK;
 }
 

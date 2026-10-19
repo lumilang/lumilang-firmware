@@ -1,4 +1,4 @@
-/* @req SEC-10 */
+/* @req SEC-10 @req DEV-40 */
 #include "cap_ident.h"
 #include "cap_tcp.h"
 #include "cap_time.h"
@@ -94,6 +94,17 @@ esp_err_t cap_ident_id(char out[CAP_IDENT_ID_LEN + 1])
     out[0] = '\0';
     esp_err_t e = ident_be_pub(pub);
     return e == ESP_OK ? id_of(pub, out) : e;
+}
+
+/* The one name every broker client and topic builder uses; the credential's username is an account, never an id. */
+esp_err_t cap_ident_mqtt_id(const char *username, char out[CAP_IDENT_ID_LEN + 1])
+{
+    esp_err_t found = cap_ident_id(out);
+    if (found == ESP_OK && username && strcmp(username, out) == 0) {
+        out[0] = '\0';
+        return ESP_ERR_NOT_ALLOWED;
+    }
+    return found;
 }
 
 static bool holds(const uint8_t *hay, size_t n, const uint8_t *needle, size_t m)

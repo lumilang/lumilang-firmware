@@ -842,7 +842,7 @@ void app_main(void)
     /* The debug log sink and dn/ota trigger, if built with a broker; outside every `#if`, like
      * panel_time_sync(): esp-mqtt backs off on its own, and gating it on Wi-Fi left every
      * non-Wi-Fi board without it. `ui_ota_progress` is what an MQTT trigger drives on screen. */
-    panel_mqtt_log_start(NULL, ui_ota_progress);
+    panel_mqtt_log_start(ui_ota_progress);
     panel_chain_boot();   /* after the log sink, so the loader's outcome reaches up/log. @req OTA-11 */
 
     panel_plug_req_publish(); panel_plug_install_start();   /* the board's plugin storage: @req PLG-77 @req PLG-107 */

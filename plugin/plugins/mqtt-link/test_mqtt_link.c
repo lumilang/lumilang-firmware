@@ -1,4 +1,5 @@
 /* @req PLAB-20
+ * @req DEV-40
  * @req DEV-13
  * @req DEV-12
  * @req DEV-18
@@ -23,7 +24,7 @@
 #include "hostplug.h"
 #include "plug.h"
 
-#define ID   "host-test"
+#define ID   FAKE_IDENT_ID
 #define DN   "disp/" ID "/dn/ctrl"
 #define UP   "disp/" ID "/up/ctrl"
 #define HLTH "disp/" ID "/up/health"
@@ -171,7 +172,7 @@ static void presence_published(void)
     int qos, retain;
     hp_eq_int(fake_mqtt_publish_count(), 3, "connecting publishes the announce, the device and the status");
     hp_eq_str(or_none(fake_mqtt_published(ANNC, &qos, &retain)),
-              "{\"v\":1,\"id\":\"" ID "\",\"account\":\"" ID "\",\"model\":\"host\",\"board\":\"dis03024h\","
+              "{\"v\":1,\"id\":\"" ID "\",\"account\":\"host-test\",\"ident\":\"" ID "\",\"model\":\"host\",\"board\":\"dis03024h\","
               "\"fw\":\"1.2.3+abcd.ef01\",\"lumilang\":1,\"remote\":false,\"brightness\":false,"
               "\"display\":{\"w\":4096,\"h\":4096,\"dpi\":600,\"shape\":\"round\","
               "\"touch\":false,\"color\":\"rgb565\",\"classes\":\"round,regular,wide,landscape\"},"
@@ -289,9 +290,25 @@ static void presence_follows_session(void)
     hp_eq_int(fake_control_note_count(), 2, "still nothing painted for any of it");
 }
 
-int main(void)
+/* A panel past its first boot, watched: no client id, will, subscription or publish of the whole boot may be outside
+ * disp/<id>/ (DEV-40). */
+static void fresh_panel(void)
 {
     fake_reset_all();
+    fake_ident_provision();
+    fake_mqtt_watch(ID);
+}
+
+static int finish(const char *title)
+{
+    hp_check(fake_mqtt_strays() == 0, "nothing this boot dialled, subscribed or published is outside disp/<id>/ (first stray: %s)",
+             fake_mqtt_first_stray());
+    return hp_done(title);
+}
+
+int main(void)
+{
+    fresh_panel();
     fake_tcp_set_up(ESP_ERR_INVALID_STATE);   /* no address yet - a real
                                                   boot's first seconds,
                                                   cap_tcp.h's own documented
@@ -437,7 +454,7 @@ int main(void)
 
     presence_follows_session();
 
-    return hp_done("mqtt-link (plugin)");
+    return finish("mqtt-link (plugin)");
 }
 
 /* What capability `mqtt` handed the second consumer. @req PLG-93 */

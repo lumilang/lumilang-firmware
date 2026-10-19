@@ -14,14 +14,14 @@
 #include "hostplug.h"
 
 #define DOC(id) "{\"lumilang\":1,\"id\":\"" id "\",\"root\":{\"type\":\"label\",\"id\":\"l\",\"text\":\"x\"}}"
-#define REPORT "disp/host-test/up/lumilang/report"
+#define REPORT "disp/" FAKE_IDENT_ID "/up/lumilang/report"
 
 /* `payload` to dn/lumilang/`leaf`, live or as the broker's retained replay, a
  * pass later: `front` is the app in front, or the check `what` fails. */
 static void sent(bool replay, const char *leaf, const char *payload, const char *front, const char *what)
 {
-    char topic[48];
-    snprintf(topic, sizeof topic, "disp/host-test/dn/lumilang/%s", leaf);
+    char topic[64];
+    snprintf(topic, sizeof topic, "disp/" FAKE_IDENT_ID "/dn/lumilang/%s", leaf);
     if (replay) fake_mqtt_deliver_retained(topic, payload);
     else fake_mqtt_deliver(topic, payload);
     hp_advance_ms(1000);
@@ -47,6 +47,7 @@ static void to(const char *app, uint32_t quiet_ms)
 int main(void)
 {
     fake_reset_all();
+    fake_ident_provision();   /* a panel past its first boot: mqtt-link names it by its ident id */
     fake_tcp_set_up(ESP_OK);
     hp_boot();
     if (!plug_find("launcher") || !plug_find("calculator")) {

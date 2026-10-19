@@ -33,6 +33,11 @@ esp_err_t cap_ident_make(void);
 /* The panel's id, derived from its key (CAP_IDENT_ID_LEN). ESP_ERR_NOT_FOUND before the key: there is no other id. */
 esp_err_t cap_ident_id(char out[CAP_IDENT_ID_LEN + 1]);
 
+/* The id every broker client, session name and topic is built from (MQTT-ID guard). ESP_ERR_NOT_FOUND until the key
+ * exists: callers wait and ask again, they do not stand in a name. ESP_ERR_NOT_ALLOWED, out empty: the id equals the
+ * credential's `username`, and nothing may publish under it. */
+esp_err_t cap_ident_mqtt_id(const char *username, char out[CAP_IDENT_ID_LEN + 1]);
+
 /* The self-signed bootstrap certificate (DER), CN = issuer = the id; ESP_ERR_NOT_FOUND before make. NULL out: length
  * only. */
 esp_err_t cap_ident_self(uint8_t *out, size_t cap, size_t *len);
