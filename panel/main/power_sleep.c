@@ -43,6 +43,7 @@ static const char *TAG = "power";
 #define LONG_WAKE_MS 60000        /* a wake awake longer than this says which leases hold it */
 #define ADDRESS_POLL_US 20000     /* lwIP posts no event between the server's acknowledgement and the bound address */
 #define ADDRESS_POLL_MAX_MS 20000
+#define SETUP_HOLD_SECONDS 600    /* no stored credentials: a person at the setup portal, which signals no activity */
 
 static RTC_NOINIT_ATTR power_record_t s_record;   /* RTC slow memory: kept across deep sleep, random at power-on */
 static power_state_t s_state;
@@ -55,7 +56,7 @@ static bool s_unconfirmed_leased;
 static bool s_active;
 static bool s_resumed;                    /* this boot is a wake from deep sleep with a record that held */
 static power_wake_t s_wake;
-static bool s_gathering;                  /* a timer wake draws nothing until the retained screen is in */
+static power_gate_t s_gate;               /* a sleeping wake draws nothing until the retained screen is in or the gate's deadline */
 static volatile bool s_release;
 static bool s_settled;
 static bool s_drawn;                      /* a frame went out this wake: the next is a partial */
@@ -207,10 +208,12 @@ void power_boot(const panel_config_t *config)
     s_resumed = record_kept;
     take_battery(config);
     s_wake = wake;
-    s_gathering = s_active && wake == POWER_WAKE_TIMER;
+    bool has_credentials = panel_wifi_have_creds();
+    power_gate_begin(&s_gate, s_active, wake, has_credentials, now_ms());
     if (s_config.mode == POWER_MODE_LIGHT) ESP_LOGW(TAG, "light sleep is not built; the panel stays awake");
     s_key_pending = wake == POWER_WAKE_KEY;
     power_wake_begin(&s_state, s_config.mode, wake, 0, now_ms());
+    if (wake == POWER_WAKE_FIRST && !has_credentials) power_hold_request(&s_state, SETUP_HOLD_SECONDS, now_ms());
     s_boot_ms = s_state.awake_since_ms;
     if (s_active) watch_wifi();
     ESP_LOGI(TAG, "wake %s, sleep %s, wake keys 0x%x, record seq %u",
@@ -229,10 +232,11 @@ bool power_wake_key_consumed(void)
 void power_key_activity(void)
 {
     power_key_pressed(&s_state, now_ms());
-    if (s_gathering) {
-        s_gathering = false;
-        s_release = true;
-    }
+}
+
+void power_key_answer(bool wake_key)
+{
+    if (power_gate_press(&s_gate, wake_key)) s_release = true;
 }
 
 bool power_join_hint(uint8_t access_point[6], uint8_t *channel)
@@ -303,8 +307,8 @@ bool power_frame_wanted(const uint8_t *frame, size_t bytes, uint32_t *hash, bool
         return false;
     }
     if (!s_active) return true;
-    *gathering = s_gathering;
-    if (s_gathering || s_glass_kept) return false;
+    *gathering = s_gate.closed;
+    if (s_gate.closed || s_glass_kept) return false;
     *hash = power_frame_hash(frame, bytes);
     bool wanted = power_refresh_choose(&s_record, *hash, false) != POWER_REFRESH_NONE;
     power_draws_begin(&s_draws, *hash, wake_ms(), wanted ? draw_kind() : POWER_REFRESH_NONE);
@@ -471,15 +475,14 @@ static void follow_image_lease(uint32_t now)
     s_unconfirmed_leased = unconfirmed;
 }
 
-/* The retained screen is in: a timer wake may draw now, once. */
+/* The retained screen is in, or a person's wake ran out of patience: the gate opens and the wake draws, once. */
 static void follow_link(bool retained, uint32_t now)
 {
     if (retained && !s_settled) {
         s_settled = true;
         s_broker_ms = now - s_state.awake_since_ms;
-        s_release |= s_gathering;
-        s_gathering = false;
     }
+    if (power_gate_step(&s_gate, retained, now)) s_release = true;
     if (s_release) {
         s_release = false;
         s_release_ms = wake_ms();
@@ -534,7 +537,7 @@ static void note_long_wake(uint32_t now, bool retained, bool quiet)
     char names[POWER_LEASE_NAMES_MAX];
     if (!power_lease_names(s_state.leases, names, sizeof names)) names[0] = '\0';
     ESP_LOGW(TAG, "awake over %d s: leases \"%s\", work %s, retained %s, quiet %s, gathering %s", LONG_WAKE_MS / 1000, names,
-             s_state.work_done ? "done" : "open", retained ? "in" : "not in", quiet ? "yes" : "no", s_gathering ? "yes" : "no");
+             s_state.work_done ? "done" : "open", retained ? "in" : "not in", quiet ? "yes" : "no", s_gate.closed ? "yes" : "no");
 }
 
 void power_service(bool network_ready)

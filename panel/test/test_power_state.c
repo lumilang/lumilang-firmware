@@ -1,4 +1,4 @@
-/* @req PWR-1 @req PWR-2
+/* @req PWR-1 @req PWR-2 @req PWR-7
  *
  *     cc -Wall -Wextra -Werror -o test_power_state test_power_state.c ../main/power_state.c -I../main
  */
@@ -46,7 +46,7 @@ static void states_and_leases(void)
     ok(power_decide(&state, 3000) == POWER_STAY, "one lease released, another still holds");
     ok(power_lease_bound_seconds(POWER_LEASE_TRANSFER) == 300 && power_lease_bound_seconds(POWER_LEASE_UNCONFIRMED_IMAGE) == 600 &&
        power_lease_bound_seconds(POWER_LEASE_SETUP_SCREEN) == 60 && power_lease_bound_seconds(POWER_LEASE_INTERACTION) == 20 &&
-       power_lease_bound_seconds(3) == 0, "the bounds are the registered ones, and a pair of bits has none");
+       power_lease_bound_seconds(POWER_LEASE_STARTUP) == 45 && power_lease_bound_seconds(3) == 0, "the bounds are the registered ones, and a pair of bits has none");
 
     state = begin(POWER_MODE_OFF, POWER_WAKE_TIMER, 0);
     power_work_done(&state);
@@ -91,8 +91,7 @@ static void startup_and_hold(void)
     power_state_t state;
     ok(!power_wake_begin(&state, POWER_MODE_DEEP, POWER_WAKE_FIRST, 0, 0), "a first wake consumes no key");
     power_work_done(&state);
-    ok(power_decide(&state, 599999) == POWER_STAY, "a first boot stays awake for ten minutes");
-    ok(power_decide(&state, 600000) == POWER_SLEEP, "and then sleeps");
+    ok(power_decide(&state, 0) == POWER_SLEEP, "a first boot whose work is done sleeps: nothing else holds it");
     state = begin(POWER_MODE_DEEP, POWER_WAKE_TIMER, 0);
     power_work_done(&state);
     power_hold_request(&state, 100000, 0);

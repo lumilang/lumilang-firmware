@@ -1,4 +1,4 @@
-/* @req PWR-1 @req PWR-2 */
+/* @req PWR-1 @req PWR-2 @req PWR-7 */
 #include "power_state.h"
 #include "power_battery.h"
 
@@ -25,6 +25,7 @@ bool power_wake_begin(power_state_t *state, power_mode_t mode, power_wake_t wake
 void power_work_done(power_state_t *state)
 {
     state->work_done = true;
+    state->leases &= ~POWER_LEASE_STARTUP;
 }
 
 static int lease_slot(uint32_t lease)
@@ -36,7 +37,7 @@ static int lease_slot(uint32_t lease)
 
 uint32_t power_lease_bound_seconds(uint32_t lease)
 {
-    static const uint32_t bounds[POWER_LEASE_COUNT] = { 600, 300, 60, 600, 1800, POWER_HOLD_MAX_SECONDS, 20, 600 };
+    static const uint32_t bounds[POWER_LEASE_COUNT] = { 600, 300, 60, 600, 1800, POWER_HOLD_MAX_SECONDS, 20, 45 };
     int slot = lease_slot(lease);
     return slot < 0 ? 0 : bounds[slot];
 }
@@ -76,6 +77,32 @@ power_decision_t power_decide(power_state_t *state, uint32_t now_ms)
     if (state->mode == POWER_MODE_OFF || state->leases) return POWER_STAY;
     if (state->work_done) return POWER_SLEEP;
     return before(now_ms, state->awake_since_ms + state->awake_max_ms) ? POWER_STAY : POWER_SLEEP_FORCED;
+}
+
+void power_gate_begin(power_gate_t *gate, bool sleeper, power_wake_t wake, bool has_credentials, uint32_t now_ms)
+{
+    bool person_or_first = wake != POWER_WAKE_TIMER;
+    gate->closed = sleeper && (!person_or_first || has_credentials);
+    gate->bounded = person_or_first;
+    gate->deadline_ms = now_ms + POWER_GATE_DEADLINE_SECONDS * 1000u;
+}
+
+static bool gate_open(power_gate_t *gate)
+{
+    bool was_closed = gate->closed;
+    gate->closed = false;
+    return was_closed;
+}
+
+bool power_gate_step(power_gate_t *gate, bool retained, uint32_t now_ms)
+{
+    if (!retained && !(gate->bounded && !before(now_ms, gate->deadline_ms))) return false;
+    return gate_open(gate);
+}
+
+bool power_gate_press(power_gate_t *gate, bool wake_key)
+{
+    return !wake_key && gate_open(gate);
 }
 
 uint32_t power_clamp_interval(power_mode_t mode, uint32_t seconds)

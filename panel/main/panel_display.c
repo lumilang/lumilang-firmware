@@ -663,7 +663,7 @@ void panel_display_full_next(void)
 /* @req PWR-2 */
 uint32_t panel_display_quiet_ms(void)
 {
-    if (s_epd_out || !s_flushes) {   /* a frame is out, or none was ever drawn */
+    if (s_epd_out) {   /* a frame is out; a wake that never drew one is as quiet as the boot is old (PWR-7) */
         return 0;
     }
     int64_t since = esp_timer_get_time() / 1000 - s_epd_done_ms;

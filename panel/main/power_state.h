@@ -2,7 +2,7 @@
 /*
  * When a battery panel may sleep, what it keeps across deep sleep and which keys can wake it.
  * Pure logic, no IDF: panel/test/test_power_state.c asks it with cc. Entering sleep is not here.
- * @req PWR-1 @req PWR-2
+ * @req PWR-1 @req PWR-2 @req PWR-7
  */
 #include <stdbool.h>
 #include <stddef.h>
@@ -23,7 +23,7 @@ enum {
     POWER_LEASE_CONSOLE = 1u << 4,             /* 30 min */
     POWER_LEASE_HOLD_REQUEST = 1u << 5,        /* a tool asked: stay awake, at most 30 min */
     POWER_LEASE_INTERACTION = 1u << 6,         /* a key wake: keys work until 20 s idle */
-    POWER_LEASE_STARTUP = 1u << 7,             /* first boot, power-on or boot after an update: 10 min */
+    POWER_LEASE_STARTUP = 1u << 7,             /* first boot, power-on or boot after an update: 45 s, released when the work is done */
 };
 #define POWER_LEASE_COUNT 8
 
@@ -52,7 +52,8 @@ typedef struct {
 /* awake_max_seconds 0 takes the default. A first wake holds the startup lease; a key wake holds the interaction lease and
  * returns true: the key that woke the panel is consumed (UI-13), not delivered. */
 bool power_wake_begin(power_state_t *state, power_mode_t mode, power_wake_t wake, uint32_t awake_max_seconds, uint32_t now_ms);
-/* The wake's own work (connect, subscribe, render, publish) is finished; until then awake_max bounds it. */
+/* The wake's own work (connect, subscribe, render, publish) is finished; until then awake_max bounds it. It also ends the
+ * startup lease: that lease has no other reason to outlast the work. */
 void power_work_done(power_state_t *state);
 uint32_t power_lease_bound_seconds(uint32_t lease);
 /* Takes or renews one lease until its bound from now. */
@@ -65,6 +66,21 @@ bool power_key_pressed(power_state_t *state, uint32_t now_ms);
 /* Ends expired leases, then decides. Mode off never sleeps. While the wake's work is unfinished awake_max forces sleep;
  * once done, any lease still held keeps the panel awake until its own bound. */
 power_decision_t power_decide(power_state_t *state, uint32_t now_ms);
+
+/* The first-paint gate: a sleeper sends no frame until the retained screen is in, so a woken panel never shows a
+ * placeholder the document then replaces. A timer wake waits for the screen alone (the awake budget ends it); a key or a
+ * first wake that has stored credentials also opens by a deadline, so a person is not left with a dead glass. */
+#define POWER_GATE_DEADLINE_SECONDS 20
+typedef struct {
+    bool closed;
+    bool bounded;
+    uint32_t deadline_ms;
+} power_gate_t;
+void power_gate_begin(power_gate_t *gate, bool sleeper, power_wake_t wake, bool has_credentials, uint32_t now_ms);
+/* Opens the gate when the retained screen is in or its deadline passed; true only at the moment it opens. */
+bool power_gate_step(power_gate_t *gate, bool retained, uint32_t now_ms);
+/* A key went down: it opens the gate at once unless it is the press that woke the panel. True only at the moment it opens. */
+bool power_gate_press(power_gate_t *gate, bool wake_key);
 
 uint32_t power_clamp_interval(power_mode_t mode, uint32_t seconds);
 uint32_t power_clamp_every(uint32_t wakes);

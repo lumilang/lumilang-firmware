@@ -49,8 +49,10 @@ static bool has_back(void)
 static uint32_t act(int k, gkey_event_t e)
 {
     if (e == GKEY_DOWN) {
+        bool is_wake_key = power_wake_key_consumed();   /* first: the press that woke the panel must not open the first-paint gate (UI-13) */
         power_key_activity();   /* @req PWR-1 */
-        s_k.eaten[k] = power_wake_key_consumed() || !panel_idle_key();   /* the press that woke the panel does nothing */
+        power_key_answer(is_wake_key);   /* @req PWR-7 */
+        s_k.eaten[k] = is_wake_key || !panel_idle_key();   /* the press that woke the panel does nothing */
     }
     if (e == GKEY_DOWN || e == GKEY_SHORT || e == GKEY_LONG) lumilang_focus_hold(e == GKEY_DOWN);
     ks_role_t r = ks_feed(&s_k.scheme, k, e, s_k.key[k].held);

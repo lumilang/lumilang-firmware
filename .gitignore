@@ -156,6 +156,7 @@ panel/dependencies.lock
 /panel/test/test_lumilang_drag
 /panel/test/test_dma_chunk
 /panel/test/test_power_state
+/panel/test/test_power_gate
 /panel/test/test_power_wire
 /panel/test/test_power_store
 /panel/test/test_power_link
