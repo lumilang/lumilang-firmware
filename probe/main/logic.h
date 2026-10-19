@@ -16,7 +16,7 @@
 
 /* Bus kinds, mirrored from the generated header so this file stays free of
  * it. Kept as an enum rather than an int so a mismatch is a compile error. */
-typedef enum { PL_BUS_UNKNOWN = 0, PL_BUS_SPI = 1, PL_BUS_I80 = 2, PL_BUS_RGB = 3 } pl_bus_t;
+typedef enum { PL_BUS_UNKNOWN = 0, PL_BUS_SPI = 1, PL_BUS_I80 = 2, PL_BUS_RGB = 3, PL_BUS_DSI = 4 } pl_bus_t;
 
 /* Which silicon is asking. Declared here rather than beside pl_pin_reserved,
  * where it started, because it is no longer only about which pins the chip

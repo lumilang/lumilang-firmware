@@ -94,7 +94,7 @@ def reserved_from_c():
         c.write_text(src)
         cc = subprocess.run(["cc", "-Wall", "-Wextra", "-Werror", "-o", str(exe), str(c),
                              str(ROOT / "probe/main/logic.c"), str(FP / "bfp_core.c"), "-I", str(ROOT / "probe/main"),
-                             "-I", str(FP / "include")], capture_output=True, text=True)
+                             "-I", str(FP / "include"), "-I", str(ROOT / "components/board_io/include")], capture_output=True, text=True)
         if cc.returncode:
             raise SystemExit(f"test_board_import: logic.c did not compile\n{cc.stderr[-2000:]}")
         return json.loads(subprocess.run([str(exe)], capture_output=True, text=True, check=True).stdout)

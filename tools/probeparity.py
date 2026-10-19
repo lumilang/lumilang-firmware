@@ -74,7 +74,7 @@ def probe_gate():
     program = f'#include <stdio.h>\n#include "logic.h"\nint main(void) {{ {cases} return 0; }}\n'
     with tempfile.TemporaryDirectory() as directory:
         Path(directory, "gate.c").write_text(program)
-        subprocess.run(["cc", f"-I{ROOT / 'probe/main'}", f"-I{ROOT / 'probe/components/board_fp/include'}", "-o", f"{directory}/gate", f"{directory}/gate.c",
+        subprocess.run(["cc", f"-I{ROOT / 'probe/main'}", f"-I{ROOT / 'probe/components/board_fp/include'}", f"-I{ROOT / 'components/board_io/include'}", "-o", f"{directory}/gate", f"{directory}/gate.c",
                         str(ROOT / "probe/main/logic.c"), str(ROOT / "probe/components/board_fp/bfp_core.c"), "-lm"], check=True)
         answer = subprocess.run([f"{directory}/gate"], capture_output=True, text=True, check=True).stdout.split("\n")
     gate = {(chip, bus): False for chip in CHIPS for bus in BUSES}

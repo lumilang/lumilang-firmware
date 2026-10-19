@@ -5,6 +5,7 @@
 #include <string.h>
 /* @req HW-4 */
 #include "logic.h"
+#include "board_io_backlight_slot.h"
 #include "board_fp.h"
 
 _Static_assert(PL_DIVIDER_CEIL_MV == BFP_DIVIDER_CEIL_MV, "one divider ceiling");
@@ -52,15 +53,12 @@ const char *pl_ask_escape_question(void)
 
 int pl_backlight_slot(pl_bus_t bus)
 {
-    /* Three buses, three layouts, and the backlight is last in each:
-     *   i80  wr rd dc cs rst bl              -> 5
-     *   spi  sck mosi miso cs dc rst bl      -> 6
-     *   rgb  de vsync hsync pclk bl          -> 4
-     * A constant here was wrong twice, in opposite directions. */
+    /* The panel's table, generated from the schema: a constant here was wrong three times. */
     switch (bus) {
-        case PL_BUS_SPI: return 6;
-        case PL_BUS_RGB: return 4;
-        default:         return 5;
+        case PL_BUS_SPI: return BOARD_IO_BACKLIGHT_SLOT_SPI;
+        case PL_BUS_RGB: return BOARD_IO_BACKLIGHT_SLOT_RGB;
+        case PL_BUS_DSI: return BOARD_IO_BACKLIGHT_SLOT_DSI;
+        default:         return BOARD_IO_BACKLIGHT_SLOT_I80;
     }
 }
 
@@ -355,6 +353,7 @@ const char *pl_bus_name(pl_bus_t bus)
         case PL_BUS_SPI: return "spi";
         case PL_BUS_I80: return "i80";
         case PL_BUS_RGB: return "rgb";
+        case PL_BUS_DSI: return "dsi";
         default:         return "unknown";
     }
 }

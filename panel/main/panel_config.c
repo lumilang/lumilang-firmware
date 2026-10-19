@@ -12,6 +12,7 @@
 #include "nvs.h"
 #include "nvs_flash.h"
 
+#include "board_io_backlight_slot.h"
 #include "board_io_power.h"
 
 #include <math.h>
@@ -88,11 +89,11 @@ static bool get_bool(nvs_handle_t h, const char *k)
 int panel_backlight_slot(panel_bus_t bus)
 {
     switch (bus) {
-    case PANEL_BUS_SPI: return 6;    /* sck mosi miso cs dc rst BL busy */
-    case PANEL_BUS_RGB: return 4;    /* de vsync hsync pclk BL */
-    case PANEL_BUS_DSI: return 1;    /* rst BL */
-    case PANEL_BUS_QSPI: return 7;   /* sck d0 d1 d2 d3 cs rst BL, @req HW-68 */
-    default:            return 5;    /* wr rd dc cs rst BL */
+    case PANEL_BUS_SPI: return BOARD_IO_BACKLIGHT_SLOT_SPI;
+    case PANEL_BUS_RGB: return BOARD_IO_BACKLIGHT_SLOT_RGB;
+    case PANEL_BUS_DSI: return BOARD_IO_BACKLIGHT_SLOT_DSI;
+    case PANEL_BUS_QSPI: return BOARD_IO_BACKLIGHT_SLOT_QSPI;
+    default:            return BOARD_IO_BACKLIGHT_SLOT_I80;
     }
 }
 

@@ -1127,7 +1127,7 @@ function makeWifiCard(environment) {
 }
 
 // The button names the step it consents to; a lamp map whose backlight slot (last of the bus's signals, as the probe's pl_backlight_slot) is a pin is a test, else a search.
-const BACKLIGHT_SLOT = {spi: 6, rgb: 4};
+const BACKLIGHT_SLOT = {spi: 6, rgb: 4, qspi: 7, dsi: 1, i80: 5};
 // The card while the glass asks (HW-73, HW-106): what to do, the code field when a code is typed, the ways out.
 // @req HW-134. null: the panel set no deadline (an e-paper trial), else the time the countdown ends.
 const confirmDeadline = (seconds, at) => (seconds === 0 ? null : at + 1000 * (Number(seconds) || 30));
