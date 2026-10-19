@@ -765,7 +765,7 @@ MQTT_PLUG_SET = "mqttplug"
 
 def mqtt_env_missing():
     """None when this lab can run the case; otherwise why not."""
-    need = ("MQTT_HOST", "MQTT_USERNAME", "MQTT_PASSWORD", "PANEL_MQTT_USER")
+    need = ("MQTT_HOST", "MQTT_USERNAME", "MQTT_PASSWORD")
     missing = [n for n in need if not os.environ.get(n)]
     if missing:
         return f"not a full lab with a broker (unset: {', '.join(missing)})"
@@ -848,10 +848,29 @@ def probe_on_board(name, ids):
         if err:
             return None, time.time(), err
         blob = wasm_path.read_bytes()
-    err = compose(name, ids, env={"PLUG_LINK": "openeth", "PANEL_MQTT_OTA": "1",
-                                  "PANEL_MQTT_PLUG": "1"})
+    # mqtt-link is here only to make the panel's key; its own broker is a dead plain port, since a TLS session next to
+    # the log sink's starves the emulator's receive buffers.
+    failure = compose(name, ids + ["mqtt-link"], env={"PLUG_LINK": "openeth", "PANEL_MQTT_OTA": "1", "PANEL_MQTT_PLUG": "1",
+                                                  "MQTT_LINK_URI": "mqtt://10.0.2.2:1", "MQTT_LINK_CA": "",
+                                                  "MQTT_LINK_CN": ""})
     built = time.time()
-    return blob, built, err or boot() or link_up(name)
+    return blob, built, failure or boot() or link_up(name) or identity_wait(name)
+
+
+def identity_wait(case, timeout=120):
+    """None once the panel has made its ident id (DEV-40), otherwise why not."""
+    end = time.time() + timeout
+    while time.time() < end:
+        if panel_device():
+            return None
+        time.sleep(2)
+    return f"{case}: the panel never made an ident id within {timeout}s"
+
+
+def panel_device():
+    """The panel's ident id from the boot log, or an empty string."""
+    found = re.search(r"(?:identity |log to disp/)([0-9a-f]{32})[ /]", espsim("logs -n 100000").stdout)   # a busy NIC floods the tail
+    return found.group(1) if found else ""
 
 
 def server_conn(tag):
@@ -1050,7 +1069,7 @@ def check_plugreq():
     if err:
         return [err], (time.time() - t0, built - t0)
 
-    device = os.environ["PANEL_MQTT_USER"]
+    device = panel_device()
     payload, err = plugreq_tap_ask(device)
     if err:
         return [f"{PLUG_REQ_SET}: {err}"], (time.time() - t0, built - t0)
@@ -1154,7 +1173,7 @@ def check_mqttplug():
     if err:
         return [err], (time.time() - t0, built - t0)
 
-    device = os.environ["PANEL_MQTT_USER"]
+    device = panel_device()
     err = mqtt_push(device, blob, "wasm-host")
     if err:
         return [f"{MQTT_PLUG_SET}: {err}"], time.time() - t0
@@ -1227,7 +1246,7 @@ def check_storedapp():
     if err:
         return [err], (time.time() - t0, built - t0)
 
-    device = os.environ["PANEL_MQTT_USER"]
+    device = panel_device()
     err = mqtt_push(device, blob, STORED_ID,
                     done=lambda r: "not part of this image's linked set" in r)
     if err:
@@ -1308,7 +1327,7 @@ def check_mqttplugfs():
     if err:
         return [err], (time.time() - t0, built - t0)
 
-    device = os.environ["PANEL_MQTT_USER"]
+    device = panel_device()
     err = mqtt_push(device, blob, PLUGFS_ID,
                     done=lambda r: "not part of this image's linked set" in r)
     if err:

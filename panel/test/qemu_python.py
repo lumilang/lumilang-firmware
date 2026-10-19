@@ -33,6 +33,8 @@ sys.path.insert(0, str(ROOT / "plugin"))
 from test_blend_pie import qemu_bin, sh  # noqa: E402  - the QEMU esp32s3 harness
 from test_qemu import mqtt_env_missing, mqtt_push  # noqa: E402  - the plugin push, as the stored-app case drives it
 import plugc  # noqa: E402
+sys.path.insert(0, str(ROOT / "panel" / "tools"))
+import espsim  # noqa: E402
 
 SET = "pysim"
 BUILD = ROOT / "panel" / "sets" / "esp32s3" / SET / "build"
@@ -159,7 +161,7 @@ def node_centre(widgets, node_id):
 def push_flappy(done):
     """Flappy's bytes over dn/plug as a python app; the reply `done` accepts, or why not."""
     extra = {"kind": "python", "caps": ["python"]}
-    return mqtt_push(os.environ["PANEL_MQTT_USER"], plugc.python_app_bytes("flappy"), "flappy",
+    return mqtt_push(espsim.panel_ident(), plugc.python_app_bytes("flappy"), "flappy",
                      timeout=120, done=done, extra=extra)
 
 

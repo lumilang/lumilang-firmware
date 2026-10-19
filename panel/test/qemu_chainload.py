@@ -132,7 +132,7 @@ def handovers(off, n, timeout=600):
 
 def otaflash_start(since, *args):
     espsim.wait_for(r'@@MQTT \{"up":true', since, 120)    # ordered over the broker: the link of this boot first
-    return subprocess.Popen([sys.executable, "tools/otaflash.py", os.environ["MQTT_LINK_ID"], *args,
+    return subprocess.Popen([sys.executable, "tools/otaflash.py", espsim.panel_ident(), *args,
                              "--health-wait", "90", "--confirm-timeout", "420"], cwd=ROOT,
                             stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)
 
@@ -169,7 +169,7 @@ def report(off):
 def loader_order(loader):
     blob = loader.read_bytes()
     return (f"src=url url={ORIGIN}loader/chainload.bin size={len(blob)} sha256={otaflash.hashlib.sha256(blob).hexdigest()} "
-            f"version={otaflash.describe(blob)['version']} board={os.environ['MQTT_LINK_ID']}")
+            f"version={otaflash.describe(blob)['version']} board={espsim.panel_ident()}")
 
 
 def probe_slot(apps, flash, loader):
@@ -177,7 +177,7 @@ def probe_slot(apps, flash, loader):
     off = espsim.log_size()
     check(report(off)[0] == "board-probe", "the board reports board-probe in its loader slot")
     version = apps["v2"][1]
-    espsim.send(f"CHAIN src=url url={ORIGIN}app-v2.bin version={version} board={os.environ['MQTT_LINK_ID']}")
+    espsim.send(f"CHAIN src=url url={ORIGIN}app-v2.bin version={version} board={espsim.panel_ident()}")
     text = espsim.wait_for(r"@@ERR CHAIN", off, 20) or ""
     check("holds board-probe, not the loader" in text, "CHAIN refused, naming the probe")
 
@@ -250,7 +250,7 @@ def power_cut(apps, flash, loader):
     sha = otaflash.hashlib.sha256(v4.read_bytes()).hexdigest()
     off = espsim.log_size()
     espsim.send(f"CHAIN src=url url={ORIGIN}app-v4.bin size={v4.stat().st_size} sha256={sha} version={ver4} "
-                f"board={os.environ['MQTT_LINK_ID']}")
+                f"board={espsim.panel_ident()}")
     _, ok = handovers(off, 1, 60)
     mid = espsim.wait_for(r"loader: 30%", 0, 240)
     check(ok and mid is not None, "the app handed over and the loader was part-way through the write")
@@ -272,7 +272,7 @@ def rollback(apps, flash, loader):
     print("9. an app that never confirms itself is rolled back to the loader, which says so", flush=True)
     ver5 = apps["v5"][1]
     off = espsim.log_size()
-    espsim.send(f"CHAIN src=url url={ORIGIN}app-v5.bin version={ver5} board={os.environ['MQTT_LINK_ID']}")
+    espsim.send(f"CHAIN src=url url={ORIGIN}app-v5.bin version={ver5} board={espsim.panel_ident()}")
     _, ok = handovers(off, 2, 300)
     espsim.wait_for(r"@@READY", 0, 240)
     restart_qemu()                                  # killed on probation, before panel_ota_confirm()

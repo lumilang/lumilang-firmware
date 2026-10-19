@@ -195,39 +195,38 @@ def restores(b):
     print("  final:", door("id"))
 
 
-def fresh(a, dev):
+def fresh(arguments):
     """A board off the shelf: built, NVS blank, unapproved, a baseline from the console."""
-    if not a.no_build:
+    if not arguments.no_build:
         subprocess.run(["espsim", "build", *SET], check=True, env={**os.environ, "PLUG_LINK": "openeth"})
     flash = espsim.FLASH_IMG.read_bytes()
     espsim.FLASH_IMG.write_bytes(flash[:NVS_OFF] + b"\xff" * NVS_LEN + flash[NVS_OFF + NVS_LEN:])
-    global BOARD
-    b = BOARD = Board(dev)
-    b.send("ota/revoke")
     sim("restart")
     sim("wait-boot", "--timeout", "120")
     bridge(True)
+    global BOARD
+    board = BOARD = Board(espsim.panel_ident())
+    board.send("ota/revoke")
     off = espsim.log_size()
     check('"stored":true' in door("setup " + BASE, r'"t":"setup","stored".*\}'), "a baseline configuration from the console")
     check(booted(off), "and the panel restarts into it")
-    return b
+    return board
 
 
 def main():
     ap = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
     ap.add_argument("--no-build", action="store_true")
     ap.add_argument("--skip-timer", action="store_true", help="skip the 300 s revert (the boot-count one still runs)")
-    a = ap.parse_args()
-    dev = os.environ.get("PANEL_MQTT_USER") or sys.exit("qemu_setup_mqtt: needs a full lab's PANEL_MQTT_*")
-    b = fresh(a, dev)
-    reports(b)
-    gates(b, dev)
-    confirmed(b)
-    boots_revert(b)
-    if not a.skip_timer:
-        timer_revert(b)
-    restores(b)
-    b.send("ota/revoke")
+    arguments = ap.parse_args()
+    board = fresh(arguments)
+    reports(board)
+    gates(board, board.dev)
+    confirmed(board)
+    boots_revert(board)
+    if not arguments.skip_timer:
+        timer_revert(board)
+    restores(board)
+    board.send("ota/revoke")
     sim("stop")
     print(f"qemu_setup_mqtt: {'FAILED ' + str(len(fails)) if fails else 'ok'}")
     return 1 if fails else 0
