@@ -385,7 +385,7 @@ scenario('the card of an unverified board names where its pins come from (WEB-29
   await page.ready;
   await page.clock.advance(60);
   page.$('boardList').querySelectorAll('[data-pick]').find(x => x.dataset.pick === 'esp32-4848s040c').click();
-  const card = page.$('boardPick').innerHTML;
+  const card = page.$('boardNote').innerHTML;
   check(card.includes('Its settings come from the sources at <a href="https://github.com/rzeldent/') && card.includes('>github.com</a> and have not been seen'),
         'a link to the source: ' + card.slice(0, 400));
 });

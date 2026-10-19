@@ -93,9 +93,19 @@ function makeClock() {
 // vivified on demand and remembered: the page reads `.bar i` and `.msg` off
 // every progress box and `.r` off every pin, and what the tests check is what
 // it then writes into them, not that a selector engine agrees.
+// The markup's own data-* attributes, `hidden` and `disabled`, as a browser reads them when it parses the tag; `readTag` takes the tag an id sits in.
+function readAttrs(el, attrs) {
+  for (const data of attrs.matchAll(new RegExp('\\sdata-([\\w-]+)="([^"]*)"', 'g'))) el.dataset[data[1].replace(new RegExp('-(\\w)', 'g'), (whole, letter) => letter.toUpperCase())] = data[2];
+  if (new RegExp('\\shidden(?=\\s|$|=)').test(attrs)) el.hidden = true;
+  if (new RegExp('\\sdisabled(?=\\s|$|=)').test(attrs)) el.disabled = true;
+}
+function readTag(el, html, at) {
+  const tag = new RegExp('<(\\w+)((?:\\s+[\\w:-]+(?:="[^"]*")?)*)\\s*>').exec(html.slice(Math.max(0, html.lastIndexOf('<', at)), at + 400));
+  if (tag) { el.tagName = tag[1].toUpperCase(); readAttrs(el, tag[2]); }
+}
+
 function makeDom(clock) {
   const byId = new Map();
-
   class El {
     constructor(tag, doc) {
       this.tagName = (tag || 'div').toUpperCase();
@@ -134,6 +144,7 @@ function makeDom(clock) {
       for (const m of this._html.matchAll(RE.id)) {
         const el = new El('div', this.doc);
         el.id = m[1];
+        readTag(el, this._html, m.index);
         el.parent = this;
         byId.set(m[1], el);
         this.children.push(el);
@@ -957,6 +968,11 @@ function loadPage(opts = {}) {
   // harness could notice, rather than something it papers over.
   const declared = new Set([...html.matchAll(new RegExp('id="([\\w:-]+)"', 'g'))].map(m => m[1]));
   for (const id of declared) document.getElementById(id);
+  // The tags the markup declares, read before the script runs.
+  for (const tag of html.matchAll(new RegExp('<(\\w+)((?:\\s+[\\w:-]+(?:="[^"]*")?)*)\\s*>', 'g'))) {
+    const id = (new RegExp('\\sid="([\\w:-]+)"').exec(tag[2]) || [])[1];
+    if (id && declared.has(id)) readAttrs(document.getElementById(id), tag[2]);
+  }
 
   const scripts = [...html.matchAll(new RegExp('<script>([\\s\\S]*?)</script>', 'g'))].map(m => m[1]);
   const dataLine = scripts.find(s => s.includes('window.' + key));
@@ -1038,7 +1054,7 @@ function loadPage(opts = {}) {
   const $ = id => document.getElementById(id);
   const STEP_PARTS = ['cardHead', 'cardSummary', 'fpBox', 'slotPrimary', 'slotSecondary', 'slotLink'];
   return {
-    clock, document, sim, port, $, win, store, idb, session, declared, ns, blobs, files, consoleLines, requests, boardRequests, boards, ready, copied: () => opts.copied || [],
+    clock, document, html, sim, port, $, win, store, idb, session, declared, ns, blobs, files, consoleLines, requests, boardRequests, boards, ready, copied: () => opts.copied || [],
     rom, writes, parts, chooser,
     // What the page has put on the screen, flattened, for assertions that are
     // about what the operator can see rather than about the DOM.

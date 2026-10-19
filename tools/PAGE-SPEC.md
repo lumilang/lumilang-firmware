@@ -19,6 +19,7 @@ Scope: `tools/mksite.py` (page `index.html`, copy `install/detect.html`, owner p
 | Conformance | §13 |
 | UNSPECIFIED / PENDING | §14 |
 | Cards (WEB-58..60; shell built, steps PENDING) | §16 |
+| One step, one decision (WEB-82) | §17 |
 
 ## 1. Flows
 
@@ -158,6 +159,7 @@ Uses esp-web-tools 10.4.0; reads `#t=` link (v1, exp, mqtt); steps install, iden
 | identify, consent, proof | test_page_fp.js |
 | owner ground truth | simulated_owner.js |
 | card stack, focus, live region | test_page_cards.js |
+| every state: one step, one callout, two buttons, nothing impossible | test_page_steps.js |
 | card geometry at 400 and 1280 px, reduced motion | `node tools/test_page_cards.js --browser` (lab) |
 | i18n key parity, aria | UNTESTED |
 
@@ -214,3 +216,19 @@ One step, one card; all are full-screen. **Built (O):** `#cards` holds board sel
 **Phone and focus.** At 400 px a card is one column and the action area sits at the bottom. On a card change focus moves to the new card's first control, which is the primary button when there is one; Tab order is header, body, actions, link; the change is announced by the live region.
 
 **Outside cards.** Only the debug build's log inspector (WEB-56). Proof: `tools/test_page_cards.js` lists the card at each step of a harness run, the slots, the summary and the focus; `--browser` measures header, body, action area and slots before and after each step, replays every run card against the budget and the card before it, and fails on a removed button, a third sentence and safety text left visible.
+
+## 17. One step, one decision (WEB-82)
+
+The rule, for every screen of the install page (decided 2026-10-19):
+
+1. **One step.** The screen shows the current step only. A finished step is at most one summary line or hidden, never repeated in full; a later step is not visible; what the last step showed is hidden now.
+2. **One callout.** At most one error, warning or notice shows at a time, error over warning over notice. The others merge into it or sit behind a fold. A callout that applies replaces the stale content it contradicts.
+3. **Two buttons.** At most two buttons per step: one primary, one secondary. More actions go behind Advanced or become a link. A choice's inputs (multi-select, radio, picker items, an answer grid) are not buttons. A destructive action is never the primary and never shares a row with it. Exception (DEC-145): the board card keeps Install and Update as two rows of equal weight, Install saying beside it that it replaces everything on the board.
+4. **No impossible action.** An action the state cannot perform is not offered (hidden, or disabled with its reason; never removed, WEB-59). A waiting state names what it awaits and has one way out.
+
+**How the page applies it (O).** `S.view` is the one value: plan, work, send, wifi or check. Each block of the side card carries `data-view` (the steps it may show in); `drawView()` in `tools/mksite.py` is the only code that hides them (`data-vh`). Writers move the step with `enter()`: `openCard` plan, `setBusy`, the handovers and `listenForPanel` work, `showResult` send, the Wi-Fi step wifi, the glass confirm and proof check. `banner()` is the one callout: a warning with its own button is the whole card (progress hidden, focus on its button, scrolled to its top); a warning without one falls back to its step's home (work to plan), where the next action is; a notice shows beside the step; in each case the step's own notes (`boardNote`, `sendNote`, `probeWarn`, `data-kind="notice"`) fold into it. Send is disabled with its reason while there is no port; the do-not-unplug note goes once the port is gone. With no Web Serial the board card shows the browser card in place of Install and Update. The card of a declined board is a warning; the layout card's erasing install is its ghost button; the Wi-Fi card sits below Install, never between the two buttons; a refused flash size says so and does not blame the chip.
+
+**Proof.** `node tools/test_page_steps.js` (also run by `test_page.js`) drives the matrix below on the harness and audits the visible blocks, notices and buttons; a failing state names R1 (a block of another step is visible), R2 (more than one callout), R3 (more than two buttons) or R4 (an offered action the state marks impossible, "waiting for your answer" with nothing asking, no enabled button or link). `tools/page-steps-baseline.json` lists the states allowed to break a rule, each with its reason; it only shrinks. The harness reads the markup's `data-*` and `hidden`; it has no CSS, so what a person sees is checked in a lab browser (`test_page_cards.js --browser`).
+
+**State matrix (harness).** List: no board, board service down, search with no match. Board card: verified, unverified, not installable, no Web Serial. Port: chooser dismissed, blocked, held by another program. Write: preparing, "Use this board" asked, declined, chip silent, chip not identified, a part does not download, wrong chip, no image fits the flash, stops part-way, setup service down, update the table forbids. After the write: waiting for the panel, panel silent (Send on the owner's say-so), port gone and board silent, port gone while Send shows, another board announces, settings found on the board, settings written. Send: pressed, refused, another board, stored, no answer. Glass: confirm by touch, by code, Wi-Fi step, Wi-Fi refused, proof and end. Detection: before Start, a question, a candidate, no board matched, service down, probe flashed and silent.
+

@@ -667,7 +667,7 @@ function makeFingerprint(env) {
   }
   function renderConfirm() {
     const confirm = F.confirm, box = $('fpConfirm');
-    $('fpCheck').dataset.state = 'active';
+    $('fpCheck').dataset.state = 'active'; if (env.enter) env.enter('check');
     if (confirm.state === 'waiting') { box.innerHTML = '<p>' + tx('confirm.wait') + '</p>'; delete box.dataset.shape; return; }
     drawConfirm(confirm, {box, $, tx, escapeHtml: esc, send: env.send, seconds: confirmSecondsLeft(confirm.until, now())});
   }
@@ -734,7 +734,7 @@ function makeFingerprint(env) {
   }
 
   function renderProof(msg) {
-    $('fpCheck').dataset.state = 'active';
+    $('fpCheck').dataset.state = 'active'; if (env.enter) env.enter('check');
     if (F.proof.old) {
       $('fpProof').innerHTML = '<p><strong>' + tx('proof.old') + '</strong></p><p><button class="btn" id="fpLooks">' +
         tx('proof.looks') + '</button></p>' + failButtons();
@@ -999,7 +999,7 @@ function wifiCardHtml(say, escapeHtml, mode) {
     '<label for="wifiPass">' + escapeHtml(say('wifi.pass')) + '</label><input id="wifiPass" type="password" autocomplete="off">' +
     '<p class="hint">' + escapeHtml(say('wifi.private')) + '</p></div>' +
     '<p><button class="btn" id="wifiSend"' + (mode === 'install' ? ' hidden' : '') + '>' + escapeHtml(say('wifi.send')) + '</button> ' +
-    '<button class="btn ghost" id="wifiSkip">' + escapeHtml(say('wifi.skip')) + '</button> ' +
+    '<button class="link" id="wifiSkip">' + escapeHtml(say('wifi.skip')) + '</button> ' +
     '<button class="link" id="wifiDevice">' + escapeHtml(say('wifi.device')) + '</button> ' +
     '<button class="link" id="wifiChange">' + escapeHtml(say('wifi.change')) + '</button></p>' +
     '<p class="hint">' + escapeHtml(say('wifi.offline')) + '</p><p class="hint" id="wifiStatus" role="status"></p></div>';
@@ -1153,9 +1153,9 @@ function confirmCardHtml(confirm, tx, escapeHtml) {
       '<button class="btn" id="fpConfirmGo">' + tx('proof.check') + '</button></p>' : '') +
     (confirm.paper ? '<p class="hint">' + tx('confirm.slow') + ' ' + tx('confirm.paper.check') + '</p>' : '') +
     (confirm.msg ? '<p class="hint">' + escapeHtml(confirm.msg) + '</p>' : '') +
-    '<p>' + (touch ? '<button class="mini" id="fpTouchWrong">' + tx('confirm.touchwrong') + '</button>' : '') +
-    '<button class="mini" id="fpNothing">' + tx('confirm.nothing') + '</button>' +
-    '<button class="mini" id="fpSkip">' + tx('confirm.skip') + '</button></p>';
+    '<p>' + (touch ? '<button class="link" id="fpTouchWrong">' + tx('confirm.touchwrong') + '</button> ' : '') +   // @req WEB-82: two buttons at most, the rest are links
+    '<button class="mini" id="fpNothing">' + tx('confirm.nothing') + '</button> ' +
+    '<button class="' + (typed ? 'link' : 'mini') + '" id="fpSkip">' + tx('confirm.skip') + '</button></p>';
 }
 
 function consentAction(step) {
@@ -2250,7 +2250,7 @@ async function boardFlash(flasher) {
     if (flasher.want && chip !== flasher.want) return {build: null, wrong: true};
     const build = flash.mb ? boardBuild(flasher.classes || flasher.builds, chip, flash.mb, psram, (flasher.builds || [])[0])
       : (flasher.builds || []).find(candidate => candidate.chipFamily === chip) || null;
-    if (!build) return {build};
+    if (!build) return {build, ...((flasher.classes || flasher.builds || []).some(candidate => candidate.chipFamily === chip) && flash.mb ? {why: flasher.say('flash.toosmall', {mb: flash.mb})} : {})};   // a chip the panel is built for, no image that fits its flash
     const named = flasher.want ? classMatches(flash, (flasher.builds || [])[0]) : {};
     if (!flasher.nvs) return {build, update: true, ...named};
     if (!build.nvs || build.nvs.refused) return {build: null, why: (build.nvs && build.nvs.refused) || flasher.say('flash.nonvs')};

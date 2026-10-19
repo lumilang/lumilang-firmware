@@ -534,6 +534,7 @@
   "page.badge.unverified": "unverified",
   "page.chip.filter": "Chip",
   "flash.nonvs": "This build is published as one merged image, with no partition table to place NVS by.",
+  "flash.toosmall": "No panel image of this chip fits {mb} MB of flash. Check which board you have.",
   "wifi.head": "Connect the panel to Wi-Fi",
   "wifi.type": "Type it here",
   "wifi.ssid": "Wi-Fi name",

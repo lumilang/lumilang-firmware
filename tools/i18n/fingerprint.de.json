@@ -534,6 +534,7 @@
   "page.badge.unverified": "ungeprüft",
   "page.chip.filter": "Chip",
   "flash.nonvs": "Dieser Build ist als ein zusammengefügtes Image veröffentlicht, ohne Partitionstabelle, nach der sich NVS platzieren ließe.",
+  "flash.toosmall": "Auf {mb} MB Flash passt kein Panel-Image dieses Chips. Prüfe, welches Board du hast.",
   "wifi.head": "Panel mit dem WLAN verbinden",
   "wifi.type": "Hier eingeben",
   "wifi.ssid": "WLAN-Name",
