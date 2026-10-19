@@ -24,6 +24,7 @@ const {pathToFileURL} = require('url');
 const {loadPage, loadSettled, fpSession, fpFinish, confirmOnGlass, probeSteps, ProbeSim} = require('./pageharness');
 const {PanelSim} = require('./panelsim');
 const {SimulatedOwner, staticPolicy, deskSteps, askActions, askIdOf} = require('./simulated_owner');
+const {answerValue} = require('./pageanswer');
 
 const PKG_DIR = process.argv[2];
 const pkg = () => import(pathToFileURL(path.join(PKG_DIR, 'index.js')).href);
@@ -241,6 +242,7 @@ async function turnOnce(P, run) {
   if (inBox(P, 'fpAnswer0')) {
     run.log.push({answered: box(P).includes('IPS') ? (run.lit ? 'lit' : 'dark') : 'first'});
     P.click(run.lit || !box(P).includes('IPS') ? 'fpAnswer0' : 'fpAnswer1');   // the lamp question: dark unless `lit`; a picture: as drawn
+    while (/coloured vertical stripes|third bar|bar on the right/.test(box(P))) P.click('fpAnswer0');   // the bars are three cards, the first answer on each is as drawn
     await pumpUntil(P, () => !inBox(P, 'fpAnswer0'), 30000);
     return true;
   }
@@ -290,7 +292,7 @@ function ownerWorld(page, journal) {
     },
     async answer(value) {
       const ask = pendingAsk();
-      page.click('fpAnswer' + ask.opts.indexOf(value));
+      answerValue(page, ask.id, value);
       await pumpUntil(page, () => !pendingAsk(), 30000);
       await settle(page);
     },

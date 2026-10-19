@@ -494,7 +494,7 @@ function makeFingerprint(env) {
     if ($('fpNo')) $('fpNo').onclick = () => { env.clearTimeout(loop.timer); env.left(0); loop.step = null; attempt('cancelled', 'user', [], loop.current.line); nextCandidate(); };
     env.waiting(asking && !step.unsure);
     if (!asking) return;
-    question.options.forEach((option, index) => { $('fpAnswer' + index).onclick = () => env.send(answerTag(asked) + option.value); });
+    question.options.forEach((option, index) => { $('fpAnswer' + index).onclick = () => (question.id === 'draw.bars' ? barsStep(step, option.value, answer => env.send(answerTag(asked) + answer), renderStep) : env.send(answerTag(asked) + option.value)); });
     if (!question.options.length) wireTextAnswer($('fpAnswerText'), $('fpAnswerSend'), line => env.send(answerTag(asked) + line));
     if ($('fpUnsure')) $('fpUnsure').onclick = () => { step.unsure = true; renderStep(); };
   }
@@ -1211,7 +1211,9 @@ function showConsent({$, environment, tx, draw}, shown, handlers) {
 // --- the probe-first install's pure parts ----------------------------------------------------------------------
 // The pictures the probe draws for a chosen board, and what an answer to each means: a list of the faults a flag mends, [] for a pass;
 // an answer not listed (noise, nothing, no square) is no flag's to mend.
-const FILLS = ['blue', 'red', 'green', 'white'], PICTURES = ['stripes'].concat(FILLS, 'corner'), PICTURE_HOLD_MS = 60000;
+const FILLS = ['blue', 'red', 'green', 'white'], PICTURE_HOLD_MS = 60000;
+// @req WEB-88 - red and green come after the colours people tell apart best.
+const PICTURES = ['stripes', 'blue', 'white', 'red', 'green', 'corner'];
 const PICTURE_FAULTS = {
   stripes: {ok: []},
   corner: {tl: [], tr: ['image.mirrored_x'], bl: ['image.mirrored_y'], br: ['image.rotated']},
@@ -1490,12 +1492,37 @@ function ownQuestion(step, translate) {
 // @req WEB-68 - the colour checks of HW-111 in the page's words: one preview of what the probe drew, a button per answer it offers, and its own I do not know.
 const DRAW_QUESTIONS = ['draw.bars', 'draw.corner', 'draw.blue', 'draw.red', 'draw.green', 'draw.white', 'draw.stripes', 'draw.stripes.at'];
 const DRAW_PREVIEWS = {'draw.bars': 'bars', 'draw.corner': 'corner', 'draw.blue': 'fill-blue', 'draw.red': 'fill-red', 'draw.green': 'fill-green', 'draw.white': 'fill-white', 'draw.stripes': 'stripes', 'draw.stripes.at': 'stripes'};
+// @req WEB-88 - colour answers in the order people tell apart best, red and green late; the others keep the probe's order.
+const COLOUR_TILES = ['blue', 'yellow', 'white', 'black', 'cyan', 'magenta', 'grey', 'red', 'green'];
+const tileRank = value => (COLOUR_TILES.includes(value) ? COLOUR_TILES.indexOf(value) : COLOUR_TILES.length + (value === 'unknown' ? 1 : 0));
 function drawQuestion(id, step, translate) {
-  const offered = step.asking.opts.map(option => option.v), number = new RegExp('^\\d+$');
-  const key = value => 'ask.' + (FILLS.includes(id.slice('draw.'.length)) ? 'draw.colour' : id) + '.' + value;
-  return {id, text: translate('ask.' + id), preview: {kind: DRAW_PREVIEWS[id]}, withUnknown: true,
-          options: offered.filter(value => number.test(value) || value === 'unknown' || translate(key(value)) !== key(value))
-            .map(value => ({value, label: value === 'unknown' ? translate('ask.unknown') : number.test(value) ? value : translate(key(value))}))};
+  if (id === 'draw.bars') return barsQuestion(step, translate);
+  const offered = step.asking.opts.map(option => option.v), number = new RegExp('^\\d+$'), fill = FILLS.includes(id.slice('draw.'.length));
+  const key = value => 'ask.' + (fill ? 'draw.colour' : id) + '.' + value;
+  const options = offered.filter(value => number.test(value) || value === 'unknown' || translate(key(value)) !== key(value))
+    .map(value => ({value, label: value === 'unknown' ? translate('ask.unknown') : number.test(value) ? value : translate(key(value)), colour: fill && COLOUR_TILES.includes(value) ? value : undefined}));
+  return {id, text: translate('ask.' + id), preview: {kind: DRAW_PREVIEWS[id]}, withUnknown: true, options: fill ? options.sort((first, second) => tileRank(first.value) - tileRank(second.value)) : options};
+}
+// @req WEB-88 - the bars as questions: coloured stripes at all, then the colour of the third bar (blue) and of the right bar (white); the two colours say the probe's answer.
+const BARS_CHOICES = {seen: ['yes', 'dark', 'garbled'], third: ['blue', 'yellow', 'cyan', 'red', 'other'], right: ['white', 'black', 'other']};
+const BARS_ASKED = {third: 2, right: 3}, BARS_ANSWERS = {'blue:white': 'rgbw', 'red:white': 'bgrw', 'yellow:black': 'inverted', 'cyan:black': 'inverted_bgr'};
+// What a choice does: {answer} ends the question with the probe's value, {stage} goes on; a pair that fits no row, and something else, read as garbled.
+function barsNext(stage, third, value) {
+  if (value === 'unknown') return {answer: 'unknown'};
+  if (stage === 'seen') return value === 'yes' ? {stage: 'third'} : {answer: value};
+  if (stage === 'third') return value === 'other' ? {answer: 'garbled'} : {stage: 'right', third: value};
+  return {answer: BARS_ANSWERS[third + ':' + value] || 'garbled'};
+}
+// The bars question is three cards: a choice that goes on shows the next, one that ends it reaches the probe.
+function barsStep(step, value, send, redraw) {
+  const next = barsNext(step.stage || 'seen', step.third, value);
+  if (next.stage) { Object.assign(step, {stage: next.stage, third: next.third}); redraw(); } else send(next.answer);
+}
+function barsQuestion(step, translate) {
+  const stage = step.stage || 'seen', colour = value => ({value, label: translate('ask.draw.colour.' + value), colour: COLOUR_TILES.includes(value) ? value : undefined});
+  const options = BARS_CHOICES[stage].map(value => (stage === 'seen' ? {value, label: translate('ask.draw.bars.seen.' + value)} : colour(value)));
+  return {id: 'draw.bars', text: translate('ask.draw.bars.' + stage), preview: {kind: 'bars', asked: BARS_ASKED[stage]}, withUnknown: true,
+          options: options.concat({value: 'unknown', label: translate('ask.unknown')})};
 }
 // What the probe drew, drawn again beside the question; the colours are the ones it writes (display.c), the blink runs at the period it was told.
 const BAR_COLOURS = ['red', 'green', 'blue', 'white'], FILL_COLOURS = {'fill-blue': 'blue', 'fill-red': 'red', 'fill-green': 'green', 'fill-white': 'white'};
@@ -1517,7 +1544,11 @@ function previewHtml(preview, tx) {
       '<span class="fpsw fpsw-still" data-colour="white"></span><span class="fpsw fpsw-still" data-colour="black"></span>', ' data-rate="' + preview.rate + '"') +
       '<p class="hint fpprev-note">' + tx('preview.blink.still', {seconds}) + '</p>';
   }
-  if (preview.kind === 'bars') return frame('bars', tx('preview.bars.alt'), BAR_COLOURS.map(colour => '<span class="fpsw" data-colour="' + colour + '"></span>').join(''));
+  if (preview.kind === 'bars') {
+    const marked = preview.asked !== undefined;
+    return frame('bars', tx(marked ? 'preview.bars.' + (preview.asked === 2 ? 'third' : 'right') + '.alt' : 'preview.bars.alt'),
+      BAR_COLOURS.map((colour, index) => '<span class="fpsw" data-colour="' + colour + '"' + (index === preview.asked ? ' data-asked="1"' : '') + '></span>').join(''), marked ? ' data-asking="1"' : '');
+  }
   if (preview.kind === 'corner') return frame('corner', tx('preview.corner.alt'), '<span class="fpsw" data-colour="black"><i class="fpcorner"></i></span>');
   if (FILL_COLOURS[preview.kind]) return frame(preview.kind, tx('preview.' + preview.kind + '.alt'), '<span class="fpsw" data-colour="' + FILL_COLOURS[preview.kind] + '"></span>');
   if (preview.kind === 'stripes') {
@@ -1768,7 +1799,7 @@ function stepOf(reply) { return reply.step || {kind: 'unconfirmed', why: ''}; }
 function questionParts(question, unsure, tx, escapeHtml, tagLength) {
   const choices = question.options.length
     ? '<div class="fpaskgrid" data-options="' + question.options.length + '">' + question.options.map((option, index) =>
-      '<button class="btn ghost" id="fpAnswer' + index + '">' + escapeHtml(option.label) + '</button>').join('') + '</div>'
+      '<button class="btn ghost" id="fpAnswer' + index + '" data-value="' + escapeHtml(option.value) + '"' + (option.colour ? ' data-colour="' + option.colour + '"' : '') + '>' + escapeHtml(option.label) + '</button>').join('') + '</div>'
     : '<p><input id="fpAnswerText" type="text" maxlength="' + (QUESTION_LINE_MAX - tagLength) + '" placeholder="' + tx('loop.answer.placeholder') +
       '"> <button class="btn" id="fpAnswerSend">' + tx('loop.answer.send') + '</button></p>';
   return {body: '<p><strong>' + escapeHtml(question.text) + '</strong></p>' + (question.preview ? previewHtml(question.preview, tx) : '') + choices +

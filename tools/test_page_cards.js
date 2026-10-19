@@ -15,6 +15,7 @@ const {createRequire} = require('module');
 const {loadSettled, detectPage, openDetect, generatePage, fakeBoards, fpSession, probeSteps, API, HELLO} = require('./pageharness');   // namecheck: ok the harness's own exports
 const {BOARD, STRONG, SIGNED} = require('./test_page_fp');
 const {probe, service: repairService, OPTIONS} = require('./test_page_probefirst');
+const {clickValue} = require('./pageanswer');
 
 const LISTED = 'esp32-4848s040c';
 const FOCUS_LINE = '    firstControl(card).focus();\n';
@@ -71,10 +72,10 @@ async function drawRun() {
   for (let spent = 0; spent < 120 && !page.step().includes('id="testTry"'); spent++) await page.clock.advance(250);
   const shots = [snapshot(page, 'test-consent')];
   page.click('testTry');
-  for (const [pattern, answer] of [['stripes', 'garbled'], ['blue', 'blue'], ['red', 'red'], ['green', 'green'], ['white', 'white'], ['corner', 'tl']]) {
+  for (const [pattern, answer] of [['stripes', 'garbled'], ['blue', 'blue'], ['white', 'white'], ['red', 'red'], ['green', 'green'], ['corner', 'tl']]) {
     for (let spent = 0; spent < 120 && !page.step().includes('data-preview="' + PREVIEWS[pattern] + '"'); spent++) await page.clock.advance(250);
     shots.push(snapshot(page, 'draw-' + pattern));
-    page.click('fpAnswer' + OPTIONS[pattern].indexOf(answer));
+    clickValue(page, answer);
     await page.clock.advance(300);
   }
   for (let spent = 0; spent < 400 && !page.step().includes('id="fpTestFailed"'); spent++) await page.clock.advance(250);
@@ -87,12 +88,21 @@ const withFinding = service => async (url, init) => {
   const reply = await service(url, init);
   return url.endsWith('/candidates') ? Object.assign({}, reply, {body: Object.assign({}, reply.body, {not_recognised: {can: []}, finding: FINDING})}) : reply;
 };
+// The bars question as the service path asks it: stripes seen, the third bar, the right bar (WEB-88).
+async function barsRun() {
+  const draw = {kind: 'draw', commands: ['lamp map clear', 'lamp map id=nm-epd-420.1a2b3c4d ctrl=SSD1683 bus=spi', 'draw bars hold=60000'], why: ''};
+  const page = await fpSession({fp: BOARD, identify: true, steps: probeSteps(), svc: fpSession.service({candidates: [STRONG, STRONG, STRONG], steps: [draw]})});
+  const shots = [snapshot(page, 'bars-seen')];
+  clickValue(page, 'yes'); shots.push(snapshot(page, 'bars-third'));
+  clickValue(page, 'yellow'); shots.push(snapshot(page, 'bars-right'));
+  return shots;
+}
 // Every card a run can show, once: the browser replays these.
 async function cardTour() {
   const {shots} = await detectionRun();
   const none = await fpSession({fp: BOARD, identify: true, svc: fpSession.service({candidates: [], steps: [{kind: 'none', commands: [], why: ''}]})});
   const unknown = await fpSession({fp: BOARD, identify: true, svc: withFinding(fpSession.service({candidates: [], steps: [{kind: 'none', commands: [], why: ''}]}))});
-  return shots.concat(snapshot(none, 'none'), snapshot(unknown, 'not-recognised'), await drawRun());
+  return shots.concat(snapshot(none, 'none'), snapshot(unknown, 'not-recognised'), await drawRun(), await barsRun());
 }
 
 async function shellScenarios({check, scenario}) {

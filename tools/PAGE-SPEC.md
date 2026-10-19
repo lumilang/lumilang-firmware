@@ -171,7 +171,7 @@ Uses esp-web-tools 10.4.0; reads `#t=` link (v1, exp, mqtt); steps install, iden
 3. UNSPECIFIED: board card has two equal buttons, and not-found and probe-silent cards have no primary action.
 4. UNSPECIFIED: expiry of remembered boards, manual language choice.
 5. PENDING: req-session-page register PR (no page change).
-6. UNSPECIFIED: a board chosen from the list (WEB-24's probe-first install) runs the stripes, the four fills (blue, red, green, white) and `corner` only and no touch test; the four colours the person names are placed on a flag by the same table as the service (WEB-78), and fewer than three agreements fails the test; only the identify loop runs the touch step (WEB-61), so a picked board reports no success (a missing verdict is unknown, never kept).
+6. UNSPECIFIED: a board chosen from the list (WEB-24's probe-first install) runs the stripes, the four fills (blue, white, red, green) and `corner` only and no touch test; the four colours the person names are placed on a flag by the same table as the service (WEB-78), and fewer than three agreements fails the test; only the identify loop runs the touch step (WEB-61), so a picked board reports no success (a missing verdict is unknown, never kept).
 7. UNVERIFIED on glass: the native-USB handover (no second reset) and the 6 s `hello`.
 
 ## 15. Backtesting
@@ -213,6 +213,8 @@ One step, one card; all are full-screen. **Built (O):** `#cards` holds board sel
 - After first paint no element above the buttons changes height except by the card change.
 
 **Information budget (WEB-69).** Per card: a heading of at most 8 words; a summary strip of at most 2 lines (the board in question unless the heading names it, then the owner's answers in the page's words; no pins, chip, versions, scores, counts or percentages); at most 2 sentences and 35 words of body text; the step's own controls, at most 3 in the body outside an answer grid; at most one Details disclosure, closed; the primary, secondary and link slots and Back. The safety card has 3 bullets and one lead sentence instead of the 2 sentences. An observe-and-answer card (lamp, draw bars, draw corner) draws a preview of what the probe showed with one sentence, and every answer is a button of a fixed grid that is not counted; its bar holds only I don't know and Stop. Pins, where the probe is written and what identification records sit behind Details; service notes and AI reasons are never shown (DEC-141). A finished card leaves nothing visible on the next; "My setups" and the footer show only on board selection.
+
+**Colour questions (O; WEB-88).** A colour answer is a button in that colour with its name as text (`data-colour`, `data-value`), ordered blue, yellow, white, black, cyan, magenta, grey, red, green; the swatches are the `--swatch` rules in `mksite.py`, and `node tools/test_page_colours.js` keeps them apart under protanopia, deuteranopia and tritanopia (`tools/colourblind.js A B` prints the difference of two colours). The service's `draw bars` question is three cards, answered as one probe value: stripes seen, the third bar (blue), the right bar (white); a pair that fits no row is `garbled`.
 
 **Phone and focus.** At 400 px a card is one column and the action area sits at the bottom. On a card change focus moves to the new card's first control, which is the primary button when there is one; Tab order is header, body, actions, link; the change is announced by the live region.
 

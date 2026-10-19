@@ -12,6 +12,7 @@ const path = require('path');
 const {loadPage, loadSettled, detectPage, fpSession, fpFinish, fpAccept, API, BUILD, HELLO, BOARDS_FIXTURE} = require('./pageharness');   // namecheck: ok the harness's own exports
 const {confirmOnGlass, probeSteps} = require('./pageharness');
 const {panelDoor, inOrder} = require('./test_page_probefirst');
+const {answerValue} = require('./pageanswer');
 
 const G = [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 21, 38, 39, 40, 41, 42, 45, 46, 47, 48];
 const pins = cls => G.map((g, i) => g + '=' + cls[i] + ({H: '11', L: '00', F: '10'}[cls[i]] || '11')).join(' ');
@@ -590,8 +591,8 @@ scenario('"I don\u2019t know" answers nothing for the person: the probe\u2019s o
 scenario('the loop: a draw step’s question is shown in the page’s own words and answered there (HW-92, WEB-68)', async function loop2b() {
   const DRAW = {kind: 'draw', commands: ['lamp map clear', 'lamp map id=nm-epd-420.1a2b3c4d ctrl=SSD1683 bus=spi', 'draw bars hold=60000'], why: 'its colours'};
   const P = await detected({identify: true, steps: probeSteps(), svc: fpSession.service({candidates: THREE, steps: [DRAW]})});
-  check(P.step().includes('Four vertical bars were drawn') && inBox(P, 'fpAnswer1'), 'the probe’s question and options: ' + P.step().slice(0, 200));
-  P.click('fpAnswer1');
+  check(P.step().includes('Do you see coloured vertical stripes') && inBox(P, 'fpAnswer1'), 'the first of the bars questions: ' + P.step().slice(0, 200));
+  answerValue(P, 'draw.bars', 'bgrw');
   await P.clock.advance(100);
   const last = asked(P).slice(-1)[0] || {};
   check(P.sim.sent.includes('@1 bgrw') && last.probe.some(line => line.t === 'draw' && line.answer === 'bgrw') && last.probe.some(line => line.t === 'sent' && line.kind === 'draw'),
