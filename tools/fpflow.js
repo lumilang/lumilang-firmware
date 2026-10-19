@@ -288,7 +288,7 @@ function makeFingerprint(env) {
     F.lib = lr.library || {version: null, boards: {}, catalogue: {}};
     if (!lr.ok) env.log('[board library refused: ' + lr.errors.slice(0, 3).join(', ') + ']');
     // A restart is a new run: the old session is abandoned (still in the browser's list, so its record can be deleted), its steps dropped.
-    env.clearTimeout(loop.timer); Object.assign(loop, {pending: [], lines: [], step: null, current: null, reply: null, failures: 0, seen: [], consent: {}, installed: null, probeGone: false, said: [], answered: {}, findingWaits: 0});
+    env.clearTimeout(loop.timer); Object.assign(loop, {pending: [], lines: [], step: null, current: null, reply: null, failures: 0, seen: [], consent: {}, installed: null, probeGone: false, said: [], answered: {}, findingWaits: 0, cause: PHOTO_CAUSES[0]});
     Object.assign(F, {halted: false, active: true, raw: null, tried: [], sectionMissing: false, session: null, starting: null, entry: null, outcome: null, attempt: null, passedLine: null});
     Listen.reset();
     F.testFor = env.testFor ? env.testFor() : null; if (F.testFor) F.choice = null;  // @dbg
@@ -344,7 +344,7 @@ function makeFingerprint(env) {
   // --- after the fingerprint: the service's steps, one at a time (WEB-34) ------------------------------------------
   // The page ranks and orders nothing: each answer names one `step`, which it carries out and answers with the probe's lines, until a candidate is kept or the person stops.
   const Listen = makeListen({env, $, t, button, draw: stepCard, hold: running, lines: () => loop.lines});
-  const loop = {pending: [], lines: [], step: null, current: null, failures: 0, seen: [], consent: {}, installed: null, probeGone: false, touch: null, answered: {}, said: []};
+  const loop = {pending: [], lines: [], step: null, current: null, failures: 0, seen: [], consent: {}, installed: null, probeGone: false, touch: null, answered: {}, said: [], cause: PHOTO_CAUSES[0]};
   // The record that ends each console verb's work; an `err` ends any of them.
   const STEP_DONE = {i2cscan: 'i2cscan', step: 'step', touchrst: 'touch_reset', expander: 'expander_step', rail: 'rail', lamp: 'lamp', 'lamp map': 'lamp_map',
                      draw: 'draw', xpt2046: 'xpt2046', touch: 'touch'};
@@ -385,7 +385,7 @@ function makeFingerprint(env) {
 
   async function nextCandidate(extra) {
     if (!identifying() || !F.session) return;
-    const sent = {probe: loop.lines.splice(0, 600), attempts: loop.pending.splice(0)};
+    const sent = takeSent(loop);
     if (!extra) { env.waiting(false); stepCard('probing', '<p class="fpwait">' + tx('loop.asking') + '</p>'); }
     const reply = await env.working(() => call('POST', '/v1/setups/' + encodeURIComponent(F.session.id) + '/candidates',
       compact({client: compact(payload().client), panel: {caps: ['step_ask', 'step_touch']}, share: true, probe: sent.probe.length ? sent.probe : null,
@@ -426,7 +426,7 @@ function makeFingerprint(env) {
     loop.reply = reply;
     loop.current = candidate ? opened(loop, candidate) : null;   // a probe step can come before any candidate: its lines are what the service ranks by
     const answered = (key, value, label) => { if (key) loop.answered[key] = value; if (label) loop.said.push(label); };
-    if (step.kind === 'ask') return void renderAsk(step, {$, environment: env, tx, escapeHtml: esc, call, session: F.session, lines: loop.lines, hold: running, next: nextCandidate, draw: stepCard, answered});
+    if (step.kind === 'ask') return void renderAsk(step, {$, environment: env, tx, escapeHtml: esc, call, session: F.session, lines: loop.lines, hold: running, next: nextCandidate, draw: stepCard, cause: loop.cause, answered});
     const probeHere = probeStep && !loop.probeGone && F.hello && F.hello.fwk === 'probe';
     if (probeHere && !needsConsent(loop, candidate, step)) { runStep(step); return; }
     running(false);   // from here the card waits on the person, and the probe on the card
@@ -1570,8 +1570,20 @@ function sizeRange(option) {
   return !parts ? null : parts[1] ? [0, +parts[1]] : parts[4] ? [+parts[4], Infinity] : [+parts[2], +parts[3]];
 }
 const sizeOf = (inches, options) => (inches > 0 && inches < 100 && options.find(option => { const range = sizeRange(option); return range && inches >= range[0] && inches < range[1]; })) || null;
+// @req WEB-89 - why a photo is asked now: the last lamp or picture answer sent before it, kept because the request that brings the ask has already carried it away.
+const PHOTO_CAUSES = ['board', 'lamp', 'picture'], PICTURE_UNPLACED = ['garbled', 'unknown', 'dark'];
+function photoCause(records) {
+  const last = records.filter(line => line.t === 'lamp' || line.t === 'draw').pop();
+  if (!last) return undefined;
+  return last.t === 'lamp' && last.answer === 'dark' ? PHOTO_CAUSES[1] : last.t === 'draw' && PICTURE_UNPLACED.includes(last.answer) ? PHOTO_CAUSES[2] : PHOTO_CAUSES[0];
+}
+function takeSent(loop) {
+  const sent = {probe: loop.lines.splice(0, 600), attempts: loop.pending.splice(0)};
+  loop.cause = photoCause(sent.probe) || loop.cause;
+  return sent;
+}
 // @req WEB-52 - an ask step: the page's own words for its question_key, one primary action, and an `asked` line however it ends.
-function renderAsk(step, {$, environment, tx, escapeHtml, call, session, lines, hold, next, answered, draw}) {
+function renderAsk(step, {$, environment, tx, escapeHtml, call, session, lines, hold, next, answered, draw, cause}) {
   const key = typeof step.question_key === 'string' ? step.question_key : '', known = ASK_IDS[key];
   const id = known || (typeof step.id === 'string' && ASK_ID.test(step.id) ? step.id : null);
   let over = false;
@@ -1628,7 +1640,7 @@ function renderAsk(step, {$, environment, tx, escapeHtml, call, session, lines, 
   // @req WEB-67 - Upload here (the file box) and Via phone (a QR code and its photos); Continue counts the photos that arrived, Skip sends nothing.
   async function askPhoto() {
     const consent = await call('GET', '/v1/setups/consent', null, null, true), photos = [], ready = !!(consent && consent.version && session);
-    card('<p><strong>' + tx('step.ask.photo') + '</strong></p><p class="hint">' + tx('step.ask.photo.hint') + '</p>' +
+    card('<p><strong>' + tx('step.ask.photo.' + cause) + '</strong></p><p class="hint">' + tx('step.ask.photo.hint') + '</p>' +
       '<p><strong>' + tx('step.ask.photo.here') + '</strong></p>' +
       '<p><input id="fpAskFile" type="file" accept="image/*" multiple aria-label="' + tx('step.ask.photo.add') + '"></p><p id="fpAskPreview"></p>' +
       (ready ? '<label class="fpok"><input type="checkbox" id="fpAskConsent" style="width:auto"> ' + escapeHtml(consent.text) + '</label>' : '') +

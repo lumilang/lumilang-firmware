@@ -636,6 +636,31 @@ scenario('the loop: the probe’s own panel record before a lamp ask leaves the 
         'lit, then the draw step on the probe: ' + P.sim.sent.slice(-4).join(' | '));
 });
 
+// @req WEB-89
+scenario('the photo card says why it is asked, from what came before: nothing named yet, a lamp that showed nothing, a picture no setting fits; in both languages, optional, with Skip', async function photoReason() {
+  const PHOTO = {kind: 'ask', id: 'ask.photo', question_key: 'step.ask.photo', why: 'x'};
+  const STRIPES = {kind: 'draw', commands: ['lamp map clear', 'lamp map id=nm-epd-420.1a2b3c4d ctrl=SSD1683 bus=spi', 'draw stripes hold=60000'], why: 'its colours'};
+  const WORDS = {'en-US': {board: 'cannot yet name your board', lamp: 'backlight test showed nothing', picture: 'colours you named fit no setting', kept: 'Optional; kept to recognise boards', skip: 'Skip'},
+                 'de-DE': {board: 'noch nicht benennen', lamp: 'Hintergrundbeleuchtung zeigte nichts', picture: 'passen zu keiner Einstellung', kept: 'Freiwillig; wird gespeichert', skip: 'Überspringen'}};
+  const reasonOn = async (language, steps, answer, mutate) => {
+    const page = await detected({identify: true, steps: probeSteps(), page: {lang: language, mutate}, svc: fpSession.service({candidates: THREE, steps})});
+    if (answer) { page.click(answer); await page.clock.advance(100); }
+    return page;
+  };
+  for (const [language, words] of Object.entries(WORDS)) {
+    const cases = [['board', [PHOTO, LAMP], null], ['lamp', [LAMP, PHOTO], 'fpAnswer1'], ['picture', [STRIPES, PHOTO], 'fpAnswer2']];
+    for (const [cause, steps, answer] of cases) {
+      const page = await reasonOn(language, steps, answer);
+      const text = plain(page).join(' ');
+      check(inBox(page, 'fpAsk') && page.step().includes('data-ask="ask.photo"') && text.includes(words[cause]) && text.includes(words.kept) && text.includes('[' + words.skip + ']') && !text.includes('x'),
+            language + ' ' + cause + ': the reason, the keep sentence and Skip: ' + text.slice(0, 300));
+      check(Object.keys(words).filter(other => !['kept', 'skip', cause].includes(other)).every(other => !text.includes(words[other])), language + ' ' + cause + ': only its own reason');
+    }
+  }
+  const mutant = await reasonOn('en-US', [LAMP, PHOTO], 'fpAnswer1', [["tx('step.ask.photo.' + cause)", "tx('step.ask.photo.board')"]]);
+  check(!plain(mutant).join(' ').includes(WORDS['en-US'].lamp), 'mutation: a card that always says the board is not named is caught');
+});
+
 // Install the offered candidate and let the glass judge it, as fpFinish does.
 async function installJudged(P, verdict) {
   P.click('fpUse');
