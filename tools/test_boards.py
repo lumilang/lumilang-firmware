@@ -636,6 +636,14 @@ def check_documents():
     for key, value in (("url", "https://github.com/acme/board/blob/main/sch.pdf"), ("licence", "CC-BY"), ("kind", "photo"),
                        ("retrieved", "16.10.2026"), ("verified", False)):
         check(board_documents.item_problems("bad", dict(good, **{key: value})), f"documents: a link with {key} {value!r} passes")
+    # @req HW-156
+    stored = {"path": "boards/acme/acme-one/schematics/one.pdf", "kind": "schematic", "sha256": "0" * 64,
+              "source_url": "https://example.com/one.pdf", "retrieved": "2026-10-19"}
+    check(not board_documents.stored_list_problems("good", [stored]), "specs: a well-formed link is refused")
+    for key, value in (("path", "loose/one.pdf"), ("path", "boards/acme/acme-one/schematics/../x.pdf"), ("path", "boards/acme/acme-one/other/x.pdf"),
+                       ("kind", "photo"), ("sha256", "abc"), ("retrieved", "19.10.2026"), ("source_url", "http://example.com/x"), ("note", "x")):
+        check(board_documents.stored_list_problems("bad", [dict(stored, **{key: value})]), f"specs: a link with {key} {value!r} passes")
+    check(board_documents.stored_list_problems("twice", [stored, stored]), "specs: a path listed twice passes")
 
 
 # @req HW-145
