@@ -1,0 +1,49 @@
+#!/bin/sh
+# HW-152: the staged map's expander lines against the binary $1 (the Makefile runs it on a mutated binary too, which must fail).
+# expander_ops= is what board_io_expander_lines.c asked of the simulated chips, in order (simhw.c).
+B=${1:-build/backtest}
+T=t_display_s3_rail_hypothesis
+BASE='lamp map id=x ctrl=ST7789 bus=i80 w=170 h=320 dw=8 exp=PI4IOE5V6408 expa=67 expbus=1,2'
+PINS='lamp map sig=8,9,7,6,5,-1,-1 data=39,40,41,42,45,46,47,48'
+one() {   # NEEDLES COMMAND...
+    needles=$1; shift
+    out=$($B console $T "$needles" "$@") || { echo "$out"; exit 1; }
+}
+none() {   # NEEDLE COMMAND...: the transcript must not hold NEEDLE
+    needle=$1; shift
+    if $B console $T "$needle" "$@" >/dev/null; then echo "expander: unexpected $needle"; exit 1; fi
+}
+# The Tab5's order: chip, backlight dark, the second chip's hold, power, reset low then released, panel up and lit, then all undone.
+one 'expander_ops=bus:1/2 open:4@0x43 0x43.P3=0 open:4@0x44 0x44.P0=1 0x43.P2=1 0x43.P4=0 0x43.P4=1 0x43.P3=1 0x43.P3=0 0x43.P2=0 close:0x44 close:0x43 bus:closed
+|"t":"panel","board":"x"|"up":true' \
+    "$BASE" 'lamp map expio=3,4,2,-1,-1,-1,-1 explow=2 exhold=0x44:0:1' "$PINS" 'lamp white=1 hold=1000'
+# A reset the board says is active high; a role released to the pull-up where expup says so.
+one 'expander_ops=bus:1/2 open:4@0x43 0x43.P3=0 0x43.P4=1 0x43.P4=0 0x43.P3=1 0x43.P3=0 close:0x43 bus:closed' \
+    "$BASE" 'lamp map expio=3,4,-1,-1,-1,-1,-1 explow=0' "$PINS" 'lamp white=1 hold=1000'
+one 'expander_ops=bus:1/2 open:4@0x43 0x43.P3=0 0x43.P4=0 0x43.P4=up 0x43.P3=1' \
+    "$BASE" 'lamp map expio=3,4,-1,-1,-1,-1,-1 explow=2 expup=2' "$PINS" 'lamp white=1 hold=1000'
+# No expander named: the lines module is not started and the GPIO backlight is driven as before.
+one 'expander_ops=none|"asked":"","drove":[],' 'lamp map id=x ctrl=ST7789 bus=i80 w=170 h=320 dw=8' "$PINS" 'lamp white=1 hold=1000'
+# Without explow the resets are active low, as the panel assumes.
+one 'expander_ops=bus:1/2 open:4@0x43 0x43.P4=0 0x43.P4=1' "$BASE" 'lamp map expio=-1,4,-1,-1,-1,-1,-1' "$PINS" 'lamp white=1 hold=1000'
+# The draw step brings the same map up and takes it down.
+one 'expander_ops=bus:1/2 open:4@0x43 0x43.P3=0 0x43.P3=1 0x43.P3=0 close:0x43 bus:closed' \
+    "$BASE" 'lamp map expio=3,-1,-1,-1,-1,-1,-1' "$PINS" 'draw blue hold=1000'
+# A chip that does not answer: said, the panel not driven, the frame failed, the pair given back.
+if ! SIM_EXPANDER_ABSENT=1 $B console $T 'did not start - the panel behind it is not driven|"white":"failed"|expander_ops=bus:1/2 open:0x43:absent bus:closed' "$BASE" 'lamp map expio=3,4,2,-1,-1,-1,-1' "$PINS" 'lamp white=1 hold=1000' >/dev/null; then echo "expander: an absent chip is not reported"; exit 1; fi
+if SIM_EXPANDER_ABSENT=1 $B console $T '"up":true' "$BASE" 'lamp map expio=3,4,2,-1,-1,-1,-1' "$PINS" 'lamp white=1 hold=1000' >/dev/null; then echo "expander: a panel came up behind an absent chip"; exit 1; fi
+# Refusals: the expander's pair on flash pins is not driven; a bad list or hold text is not staged.
+one 'refused: the map'"'"'s expander bus GPIO 31 is reserved|expander_ops=none' 'lamp map id=x ctrl=ST7789 bus=i80 w=170 h=320 dw=8 exp=PI4IOE5V6408 expa=67 expbus=31,32' 'lamp map expio=3,4,2,-1,-1,-1,-1' "$PINS" 'lamp white=1 hold=1000'
+one 'lamp map refused expio: a list out of range|lamp map refused exhold: exhold is 0xAA:P:L pairs|lamp map refused expa: a size or data width out of range' \
+    "$BASE" 'lamp map expio=16' 'lamp map exhold=zz' 'lamp map expa=200'
+one '"pins":[1,2,5,6,7,8,9,39,40,41,42,45,46,47,48]' "$BASE" "$PINS"
+one 'GPIO 1 is a pin the map uses' "$BASE" "$PINS" 'lamp pins=1:1 white=1'
+# A touch part on the expander's own pair shares its bus, and a CH422G's 0x38 is not sent FT5x06 reads.
+SIM_TOUCH_MARK=1 $B console $T 'bus:18/17 open:4@0x43 0x43.P3=0 0x43.P3=1 bus:18/17:again 0x43.P3=0 close:0x43 bus:closed|"outcome":"passed"' \
+    'lamp map id=lcd ctrl=ST7789 bus=spi w=240 h=320 exp=PI4IOE5V6408 expa=67 expbus=18,17' 'lamp map sig=10,11,12,46,4,5,-1 expio=3,-1,-1,-1,-1,-1,-1' 'touch i2c sda=18 scl=17 ctrl=FT6336' >/dev/null || { echo "expander: a touch on the expander's pair"; exit 1; }
+one 'touch not tried: 0x38 belongs to the CH422G on this bus|"outcome":"untestable"' \
+    'lamp map id=lcd ctrl=ST7789 bus=spi w=240 h=320 exp=CH422G expa=36 expbus=18,17' 'lamp map sig=10,11,12,46,4,5,-1 expio=3,-1,-1,-1,-1,-1,-1' 'touch i2c sda=18 scl=17 ctrl=FT6336'
+# A bring-up that stops after the chip started gives it back, since the touch step never calls down.
+if ! SIM_BUS_FAIL=1 $B console $T 'spi bus refused these pins|"outcome":"untestable","cause":"other"|expander_ops=bus:18/17 open:4@0x43 0x43.P3=0 0x43.P3=0 close:0x43 bus:closed' \
+    'lamp map id=lcd ctrl=ST7789 bus=spi w=240 h=320 exp=PI4IOE5V6408 expa=67 expbus=18,17' 'lamp map sig=10,11,12,46,4,5,-1 expio=3,-1,-1,-1,-1,-1,-1' 'touch i2c sda=18 scl=17 ctrl=FT6336' >/dev/null; then echo "expander: a failed bring-up leaves the chip up"; exit 1; fi
+echo "expander cases: ok"

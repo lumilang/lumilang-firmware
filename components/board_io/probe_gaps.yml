@@ -12,10 +12,6 @@ gaps:
     bus: qspi
     issue: display-fleet#2597
     why: the probe's image leaves CONFIG_BOARD_IO_BUS_QSPI off, so the AXS15231B, SH8601 and CO5300 AMOLED boards cannot be drawn
-  - id: G-03
-    keys: [path:any:expander-lines]
-    issue: display-fleet#2598
-    why: the probe's lamp and draw steps switch no IO expander line, so a panel whose reset, backlight or power sits behind one stays dark while the ranker says the bus is drawn
   - id: G-04
     keys: [path:any:init-over-expander]
     issue: display-fleet#2599

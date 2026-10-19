@@ -224,6 +224,8 @@ void pins_ever_driven_text(char *out, size_t size);
 void asked_state_text(char *out, size_t size);
 /* @req HW-98. The e-paper refreshes the run made, as `WxH:white=N,tl=,br=,edges=` each. */
 void epd_text(char *out, size_t size);
+/* @req HW-152. What board_io_expander_lines.c asked of the IO expander, in order (simhw.c). */
+const char *expander_operations_text(void);
 extern unsigned g_hal_drives;
 extern lcd_state_t g_lcd;
 /* coverage.c: the configuration last started or changed, kept after a

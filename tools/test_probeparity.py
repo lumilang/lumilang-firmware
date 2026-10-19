@@ -42,6 +42,8 @@ def main():
     lost = dict(sources, probe=sources["probe"].replace("board_io_spi_bus_open", ""))
     check(probeparity.matrix_rows(manifest, lost, gate, belief) != rows, "a bus the probe loses leaves the matrix unchanged")
     check(probeparity.judge(rows, [gap for gap in gaps if gap["id"] != "G-01"]), "the DSI gap removed from the file is not caught")
+    unlit = dict(sources, probe=sources["probe"].replace("board_io_expander_lines_start", ""))
+    check(probeparity.judge(probeparity.matrix_rows(manifest, unlit, gate, belief), gaps), "expander lines the probe loses are not caught")
 
     if fails:
         print("\n".join("FAIL " + what for what in fails))

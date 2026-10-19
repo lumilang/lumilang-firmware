@@ -127,17 +127,28 @@ esp_err_t board_io_expander_open(i2c_master_bus_handle_t bus, board_io_expander_
         }
     }
     if (error != ESP_OK) {
-        if (expander->system) {
-            i2c_master_bus_rm_device(expander->system);
-        }
-        if (expander->output) {
-            i2c_master_bus_rm_device(expander->output);
-        }
-        free(expander);
+        board_io_expander_close(expander);
         return error;
     }
     *out = expander;
     return ESP_OK;
+}
+
+void board_io_expander_close(board_io_expander_handle_t expander)
+{
+    if (!expander) {
+        return;
+    }
+    if (expander->system) {
+        i2c_master_bus_rm_device(expander->system);
+    }
+    if (expander->output) {
+        i2c_master_bus_rm_device(expander->output);
+    }
+    if (expander->chip) {
+        esp_io_expander_del(expander->chip);
+    }
+    free(expander);
 }
 
 uint16_t board_io_expander_claims(board_io_expander_kind_t kind)

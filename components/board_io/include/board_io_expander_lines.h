@@ -1,0 +1,31 @@
+/* @req HW-67 @req HW-152. A panel's reset, power and backlight lines behind an IO expander, driven alike by the panel and the probe. */
+#pragma once
+
+#include <stdbool.h>
+
+#include "board_io.h"
+#include "board_io_expander.h"
+#include "board_io_power.h"
+#include "esp_err.h"
+
+typedef struct {
+    char chip[16];                                /* "" none */
+    int  address;
+    int  bus[2];                                  /* sda, scl */
+    int  pins[BOARD_IO_EXPANDER_ROLE_COUNT];      /* an expander pin per role, -1 none */
+    int  low, pull_up;                            /* a bit per role: active low, released to the chip's pull-up */
+    char holds[BOARD_IO_HOLD_TEXT];               /* exhold= */
+    int  touch_interrupt, touch_address;          /* a GT911 behind the touch reset latches its address from this GPIO; -1 none */
+} board_io_expander_wiring_t;
+
+/* The chip opened, the backlight dark, the holds driven, the panel powered and reset. Nothing to do for a wiring without a chip.
+ * An expander with no driver here is refused, said. Starts afresh when one is already up. */
+esp_err_t board_io_expander_lines_start(const board_io_expander_wiring_t *wiring);
+/* `role` driven to its active level when `on`, else the other; false when the board routes it through no expander. */
+bool board_io_expander_lines_role(board_io_expander_role_t role, bool on);
+/* The line's own chip, for a controller whose init bus sits on it (HW-89); NULL when none is up. */
+board_io_expander_handle_t board_io_expander_lines_chip(void);
+/* The wiring the chip came up on, for a touch part that may share its bus; NULL when none is up. */
+const board_io_expander_wiring_t *board_io_expander_lines_wiring(void);
+/* Backlight and power off, the chips and their bus closed. The panel never calls it; the probe does between steps. */
+void board_io_expander_lines_stop(void);

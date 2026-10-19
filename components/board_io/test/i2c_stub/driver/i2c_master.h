@@ -12,3 +12,4 @@ typedef struct {
 
 esp_err_t i2c_new_master_bus(const i2c_master_bus_config_t *cfg, i2c_master_bus_handle_t *bus);
 esp_err_t i2c_master_bus_reset(i2c_master_bus_handle_t bus);
+esp_err_t i2c_del_master_bus(i2c_master_bus_handle_t bus);

@@ -126,6 +126,7 @@ typedef struct {
 } gpio_config_t;
 esp_err_t gpio_config(const gpio_config_t *cfg);
 esp_err_t gpio_set_level(int gpio, uint32_t level);
+esp_err_t gpio_set_direction(int gpio, gpio_mode_t mode);
 int gpio_get_level(int gpio);
 esp_err_t gpio_reset_pin(int gpio);
 esp_err_t gpio_pullup_en(int gpio);

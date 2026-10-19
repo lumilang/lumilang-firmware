@@ -317,6 +317,9 @@ typedef struct {
     int power[LAMP_POWER_MAX][2], power_count;   /* gpio, level */
     bool invert, backlight_active_low, swap_xy, mirror_x, mirror_y, bgr, swap_bytes, rgb_set;
     int gap[2];   /* the controller window's x, y offset */
+    /* @req HW-152. exp, expa, expbus, expio, explow, expup, exhold as the setup line writes them; explow -1: unstated. */
+    char expander[16], expander_holds[40];
+    int expander_address, expander_bus[2], expander_pins[7], expander_low, expander_pull_up;
     pl_rgb_timing_t rgb;
     char ignored[96];   /* keys kept out, comma-separated */
 } lamp_map_t;
@@ -327,7 +330,7 @@ const char *lamp_map_word(lamp_map_t *map, const char *key, const char *value);
 /* What keeps the map from coming up: "ctrl", "bus" or "sig" (not staged), else NULL. Only an RGB map may carry a cut name. */
 const char *lamp_map_missing(const lamp_map_t *map);
 bool lamp_map_ready(const lamp_map_t *map);
-/* Every GPIO the map drives or holds: bus, data, init bus, power enables. */
+/* Every GPIO the map drives or holds: bus, data, init bus, power enables, the expander's I2C pair. */
 unsigned long long lamp_map_pins(const lamp_map_t *map);
 
 /* ---- an XPT2046 resistive touch controller (HW-87) ----------------------- */

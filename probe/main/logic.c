@@ -622,6 +622,11 @@ void lamp_map_clear(lamp_map_t *map)
     for (int index = 0; index < 3; index++) {
         map->init_spi[index] = -1;
     }
+    for (int index = 0; index < 7; index++) {
+        map->expander_pins[index] = -1;
+    }
+    map->expander_bus[0] = map->expander_bus[1] = -1;
+    map->expander_low = -1;
 }
 
 /* Comma-separated integers in [low, high] into out[0..most); how many, or -1. */
@@ -722,7 +727,7 @@ static const char *lamp_ignore(lamp_map_t *map, const char *key)
     return NULL;
 }
 
-typedef enum { LAMP_NAME, LAMP_NUMBER, LAMP_PINS, LAMP_FLAG } lamp_kind_t;
+typedef enum { LAMP_NAME, LAMP_NUMBER, LAMP_PINS, LAMP_FLAG, LAMP_HOLDS } lamp_kind_t;
 
 /* The keys stored as they come: where, how many, and the range. */
 static const struct {
@@ -746,6 +751,13 @@ static const struct {
     {"bgr", LAMP_FLAG, offsetof(lamp_map_t, bgr), 1, 0, 1},
     {"swap_bytes", LAMP_FLAG, offsetof(lamp_map_t, swap_bytes), 1, 0, 1},
     {"gap", LAMP_PINS, offsetof(lamp_map_t, gap), 2, 0, 400},
+    {"exp", LAMP_NAME, offsetof(lamp_map_t, expander), sizeof ((lamp_map_t *) 0)->expander, 0, 0},
+    {"expa", LAMP_NUMBER, offsetof(lamp_map_t, expander_address), 1, 0, 127},
+    {"expbus", LAMP_PINS, offsetof(lamp_map_t, expander_bus), 2, -1, 48},
+    {"expio", LAMP_PINS, offsetof(lamp_map_t, expander_pins), 7, -1, 15},
+    {"explow", LAMP_NUMBER, offsetof(lamp_map_t, expander_low), 1, 0, 127},
+    {"expup", LAMP_NUMBER, offsetof(lamp_map_t, expander_pull_up), 1, 0, 127},
+    {"exhold", LAMP_HOLDS, offsetof(lamp_map_t, expander_holds), sizeof ((lamp_map_t *) 0)->expander_holds, 0, 0},
 };
 
 static const char *lamp_stored(lamp_map_t *map, int row, const char *value)
@@ -760,6 +772,12 @@ static const char *lamp_stored(lamp_map_t *map, int row, const char *value)
             ((int *) field)[index] = -1;
         }
         return lamp_ints(value, (int *) field, count, LAMP_KEYS[row].low, LAMP_KEYS[row].high) < 0 ? "a list out of range" : NULL;
+    case LAMP_HOLDS:   /* 0xAA:P:L,...: board_io says whether it parses, when the lines start */
+        if (strlen(value) >= (size_t) count || strspn(value, "0123456789abcdefABCDEFxX:,") != strlen(value)) {
+            return "exhold is 0xAA:P:L pairs";
+        }
+        memcpy(field, value, strlen(value) + 1);
+        return NULL;
     case LAMP_FLAG:
         if (strcmp(value, "0") && strcmp(value, "1")) {
             return "a flag is 0 or 1";
@@ -819,6 +837,9 @@ unsigned long long lamp_map_pins(const lamp_map_t *map)
     }
     for (int index = 0; index < map->power_count; index++) {
         pins |= 1ULL << map->power[index][0];
+    }
+    for (int index = 0; index < 2; index++) {
+        pins |= map->expander_bus[index] >= 0 ? 1ULL << map->expander_bus[index] : 0;
     }
     return pins;
 }

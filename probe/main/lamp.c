@@ -23,7 +23,7 @@
 #define BLINK_STACK_BYTES  4096    /* a frame fill draws from this task */
 
 static lamp_map_t s_map;
-static bool power_refused(void);
+static bool lines_refused(void);
 static bool s_map_cleared;
 
 typedef struct {
@@ -102,7 +102,7 @@ static bool lamp_refused(const lamp_step_t *step)
         }
         seen |= 1ULL << gpio;
     }
-    return step->white && power_refused();
+    return step->white && lines_refused();
 }
 
 static bool lamp_parse(lamp_step_t *step, char *words)
@@ -145,18 +145,25 @@ static void map_down(void)
     }
 }
 
-/* A power enable `step` refuses (reserved, driven by another chip), said; false when none. */
-static bool power_refused(void)
+/* A line of the map that `step` refuses (reserved, driven by another chip), said; -1 is no line. */
+static bool line_refused(int gpio, const char *what)
+{
+    const char *why = gpio >= 0 ? probe_step_pin_refused(gpio, NULL) : NULL;
+    if (why) {
+        probe_emitf("{\"t\":\"err\",\"msg\":\"refused: the map's %s GPIO %d is %s\",\"pin\":%d}", what, gpio, why, gpio);
+    }
+    return why != NULL;
+}
+
+/* A power enable or an expander I2C pin the map holds that `step` refuses, said; false when none. */
+static bool lines_refused(void)
 {
     for (int index = 0; index < s_map.power_count; index++) {
-        int gpio = s_map.power[index][0];
-        const char *why = probe_step_pin_refused(gpio, NULL);
-        if (why) {
-            probe_emitf("{\"t\":\"err\",\"msg\":\"refused: the map's power enable GPIO %d is %s\",\"pin\":%d}", gpio, why, gpio);
+        if (line_refused(s_map.power[index][0], "power enable")) {
             return true;
         }
     }
-    return false;
+    return line_refused(s_map.expander_bus[0], "expander bus") || line_refused(s_map.expander_bus[1], "expander bus");
 }
 
 static const char *lamp_white(unsigned long long *failed)
@@ -353,7 +360,7 @@ const char *probe_staged_up(void)
     if (!lamp_map_ready(staged())) {
         return "map_unready";
     }
-    if (probe_safe_mode() || probe_panel_is_up() || power_refused()) {
+    if (probe_safe_mode() || probe_panel_is_up() || lines_refused()) {
         return "ctrl_refused";
     }
     if (!probe_driver_check(&s_map) || probe_epaper_map(&s_map)) {
@@ -507,7 +514,7 @@ static const draw_pattern_t *draw_parse(char *words, int *hold_ms)
         pattern = !strcmp(name, PATTERNS[index].name) ? &PATTERNS[index] : pattern;
     }
     if (pattern && *hold_ms >= LAMP_HOLD_MIN_MS && *hold_ms <= LAMP_HOLD_MAX_MS && lamp_map_ready(staged())
-        && !probe_safe_mode() && !probe_panel_is_up() && !power_refused()) {
+        && !probe_safe_mode() && !probe_panel_is_up() && !lines_refused()) {
         return pattern;
     }
     probe_emitf("{\"t\":\"err\",\"msg\":\"usage: draw bars|stripes|blue|red|green|white|corner|corners [hold=MS, %d-%d] - after lamp map, "

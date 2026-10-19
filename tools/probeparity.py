@@ -37,7 +37,7 @@ BUS_OPENS = {"spi": r"board_io_spi_bus_open", "i80": r"board_io_i80_bus_open", "
              "rgb": r"board_io_rgb_open|esp_lcd_new_rgb_panel", "dsi": r"board_io_dsi_open"}
 # A path a panel's lines take that is not a bus: the call that takes it, in the sources of each firmware.
 PATHS = {
-    "expander-lines": (r"board_io_expander_open", "reset, backlight and power of the panel switched through an IO expander (HW-67)"),
+    "expander-lines": (r"board_io_expander_lines_start", "reset, backlight and power of the panel switched through an IO expander (HW-67)"),
     "init-over-expander": (r"init_port", "an ST7701's 3-wire init clocked out on expander pins (HW-89)"),
     "revision-probe": (r"board_io_revision_pick", "the panel revision told apart on the touch bus before the controller is chosen (HW-90)"),
     "fallthrough-init": (r"BOARD_IO_LCD_FALLTHROUGH", "a controller with no driver driven with the ILI9341 init (HW-65)"),
@@ -160,7 +160,8 @@ def matrix_rows(manifest, sources, gate, belief):
     for path, (_, what) in PATHS.items():
         home = "rgb" if path == "init-over-expander" else "dsi" if path == "revision-probe" else "spi"
         for chip in CHIPS:
-            if chip in PERIPHERAL.get(home, CHIPS):
+            # No row for the P4's expander lines: SPI is not drawn there (G-05) and its DSI boards are G-01's rows.
+            if chip in PERIPHERAL.get(home, CHIPS) and (path, chip) != ("expander-lines", "ESP32-P4"):
                 rows.append(row("path", "any", path, chip, path in panel_paths, path in probe_paths, belief[(chip, home)], what))
     for entry in rows:
         entry["finding"] = finding_of(entry)
@@ -259,7 +260,7 @@ def board_rows(manifest, results, gate, belief):
             tags = needs_of(ident, *loaded[ident], revision_boards)
             probe, why = probe_verdict(chip, bus, name, families.get(family if name else GUESS.get(bus)), gate)
             blocked_by = [] if probe or bus not in BUSES or chip not in CHIPS or "driver row" in why else [f"bus:{bus}:open"]
-            if probe and {"expander-lines", "init-over-expander"} & set(tags):
+            if probe and "init-over-expander" in tags:
                 probe, why = False, "the probe switches no expander line of a panel: " + ", ".join(tags)
                 blocked_by = [f"path:any:{tag}" for tag in tags if tag != "revision-probe"]
             out.append({"board": ident, "chip": chip, "bus": bus, "controller": name, "family": family, "panel_verdict": result["verdict"],

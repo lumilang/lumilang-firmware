@@ -14,6 +14,8 @@ typedef struct board_io_expander_s *board_io_expander_handle_t;
  * a PI4IOE5V6408 address whose id register says otherwise. */
 esp_err_t board_io_expander_open(i2c_master_bus_handle_t bus, board_io_expander_kind_t kind, uint8_t address,
                                  board_io_expander_handle_t *out);
+/* The handle's I2C devices and memory given back; the chip keeps the levels it was told. NULL is fine. */
+void board_io_expander_close(board_io_expander_handle_t expander);
 /* An I2C address the expander decodes besides its own, which no other part on its bus may be sent to; 0 none.
  * The CH422G takes 0x38 as its IO-output register, the FT5x06's address. */
 uint16_t board_io_expander_claims(board_io_expander_kind_t kind);

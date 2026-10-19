@@ -12,6 +12,7 @@
 
 #include "idf_all.h"
 #include "lcd_trace.h"
+#include "board_io_expander.h"
 #include "epd_panel.h"
 #include "panel_map.h"
 #include "sim.h"
@@ -190,6 +191,13 @@ esp_err_t gpio_config(const gpio_config_t *cfg)
         world_gpio_written(g);
     }
     return ESP_OK;
+}
+
+esp_err_t gpio_set_direction(int gpio, gpio_mode_t mode)
+{
+    gpio_config_t config = {.pin_bit_mask = 1ULL << gpio, .mode = mode, .pull_up_en = g_gpio.pull[gpio] & GP_UP ? GPIO_PULLUP_ENABLE : GPIO_PULLUP_DISABLE,
+                            .pull_down_en = g_gpio.pull[gpio] & GP_DOWN ? GPIO_PULLDOWN_ENABLE : GPIO_PULLDOWN_DISABLE};
+    return gpio >= 0 && gpio <= 48 ? gpio_config(&config) : ESP_ERR_INVALID_ARG;
 }
 
 esp_err_t gpio_set_level(int gpio, uint32_t level)
@@ -406,6 +414,92 @@ esp_err_t i2c_master_bus_rm_device(i2c_master_dev_handle_t d)
     return ESP_OK;
 }
 
+/* @req HW-152. board_io_expander.c and board_io_i2c.c are not built here: they are a log of what board_io_expander_lines.c asked of them,
+ * one word per call (`open:CH422G@0x24/21,22`, `P4=1`, `close`), read back as expander_ops=. SIM_EXPANDER_ABSENT=1: no chip answers. */
+static char s_expander_log[2048];
+static void expander_note(const char *format, ...) __attribute__((format(printf, 1, 2)));
+static void expander_note(const char *format, ...)
+{
+    size_t used = strlen(s_expander_log);
+    va_list args;
+    va_start(args, format);
+    if (used + 1 < sizeof s_expander_log) {
+        used += (size_t) snprintf(s_expander_log + used, sizeof s_expander_log - used, "%s", used ? " " : "");
+        vsnprintf(s_expander_log + used, sizeof s_expander_log - used, format, args);
+    }
+    va_end(args);
+}
+
+const char *expander_operations_text(void)
+{
+    return s_expander_log[0] ? s_expander_log : "none";
+}
+
+struct board_io_expander_s { board_io_expander_kind_t kind; int address; };   // namecheck: ok the tag board_io_expander.h declares
+
+static i2c_master_bus_handle_t s_expander_bus;   /* one pair at a time, as the real cache hands the same handle back */
+static int s_expander_sda, s_expander_scl;
+
+i2c_master_bus_handle_t board_io_i2c_bus(int sda, int scl)
+{
+    if (s_expander_bus && s_expander_sda == sda && s_expander_scl == scl) {
+        expander_note("bus:%d/%d:again", sda, scl);
+        return s_expander_bus;
+    }
+    expander_note("bus:%d/%d", sda, scl);
+    i2c_master_bus_config_t config = {.sda_io_num = sda, .scl_io_num = scl};
+    s_expander_sda = sda;
+    s_expander_scl = scl;
+    return i2c_new_master_bus(&config, &s_expander_bus) == ESP_OK ? s_expander_bus : NULL;
+}
+
+esp_err_t board_io_i2c_bus_close(i2c_master_bus_handle_t bus)
+{
+    expander_note("bus:closed");
+    s_expander_bus = NULL;
+    return i2c_del_master_bus(bus);
+}
+
+esp_err_t board_io_expander_open(i2c_master_bus_handle_t bus, board_io_expander_kind_t kind, uint8_t address,
+                                 board_io_expander_handle_t *out)
+{
+    (void) bus;
+    if (getenv("SIM_EXPANDER_ABSENT")) {
+        expander_note("open:0x%02x:absent", address);
+        return ESP_ERR_NOT_FOUND;
+    }
+    *out = calloc(1, sizeof **out);
+    (*out)->kind = kind;
+    (*out)->address = address;
+    expander_note("open:%d@0x%02x", (int) kind, address);
+    return ESP_OK;
+}
+
+void board_io_expander_close(board_io_expander_handle_t expander)
+{
+    if (expander) {
+        expander_note("close:0x%02x", expander->address);
+        free(expander);
+    }
+}
+
+uint16_t board_io_expander_claims(board_io_expander_kind_t kind)
+{
+    return kind == BOARD_IO_EXPANDER_CH422G ? 0x38 : 0;
+}
+
+esp_err_t board_io_expander_set(board_io_expander_handle_t expander, int pin, bool level)
+{
+    expander_note("0x%02x.P%d=%d", expander->address, pin, level);
+    return ESP_OK;
+}
+
+esp_err_t board_io_expander_release(board_io_expander_handle_t expander, int pin)
+{
+    expander_note("0x%02x.P%d=up", expander->address, pin);
+    return ESP_OK;
+}
+
 esp_err_t i2c_master_receive(i2c_master_dev_handle_t d, uint8_t *buf, size_t n,
                              int timeout_ms)
 {
@@ -436,6 +530,9 @@ esp_err_t spi_bus_initialize(spi_host_device_t host, const spi_bus_config_t *c,
 {
     HAL_DRIVE();
     (void) host; (void) dma;
+    if (getenv("SIM_BUS_FAIL")) {   /* @req HW-152: a bring-up that stops short of a panel */
+        return ESP_FAIL;
+    }
     lcd_trace_spi_bus(c);
     g_lcd.sck = c->sclk_io_num;
     g_lcd.mosi = c->mosi_io_num;

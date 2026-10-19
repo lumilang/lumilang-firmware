@@ -25,6 +25,11 @@ esp_err_t i2c_new_master_bus(const i2c_master_bus_config_t *cfg, i2c_master_bus_
     *bus = &s_bus[cfg->i2c_port];
     return ESP_OK;
 }
+esp_err_t i2c_del_master_bus(i2c_master_bus_handle_t bus)   // namecheck: ok ESP-IDF's name
+{
+    s_open[((struct i2c_bus *) bus)->port] = 0;
+    return ESP_OK;
+}
 esp_err_t i2c_master_bus_reset(i2c_master_bus_handle_t bus) { (void) bus; s_resets++; return ESP_OK; }
 
 static int fails, checks;
@@ -51,6 +56,16 @@ int main(void)
     ok(board_io_i2c_note(first, ESP_OK) == ESP_OK && board_io_i2c_note(first, ESP_FAIL) == ESP_FAIL && s_resets == 0,
        "success and a NACK leave the bus alone");
     ok(board_io_i2c_note(first, ESP_ERR_TIMEOUT) == ESP_ERR_TIMEOUT && s_resets == 1, "a timeout resets the bus and is passed on");
+    /* @req HW-152: a closed bus frees its port for the next pair, and the pairs above it keep theirs. */
+    i2c_master_bus_handle_t other = board_io_i2c_bus(38, 39);
+    ok(board_io_i2c_bus_close(first) == ESP_OK && !s_open[0], "a closed bus gives its port back");
+    ok(board_io_i2c_bus_close(first) == ESP_ERR_NOT_FOUND, "a bus closed twice is not found");
+    if (TEST_HP > 1) {
+        ok(board_io_i2c_bus(38, 39) == other, "a pair above the hole still answers with its own bus");
+        ok(board_io_i2c_bus(5, 6) != NULL && s_open[0], "the freed port is the next pair's");
+    } else {
+        ok(board_io_i2c_bus(5, 6) != NULL && s_open[0], "the freed port is the next pair's");
+    }
     printf("%d checks, %d failed\n", checks, fails);
     return fails != 0;
 }

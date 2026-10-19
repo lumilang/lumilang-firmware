@@ -40,9 +40,11 @@
 #include "logic.h"
 #include "probe.h"
 #include "board_io_display.h"
+#include "board_io_expander_lines.h"
 #include "epd_panel.h"
 #include "board_io_orient.h"
 #include "board_io_st7701.h"
+#include "board_io_i2c.h"
 #include "board_io_touch.h"
 
 #define STRIP_ROWS 20
@@ -62,6 +64,11 @@ static const probe_board_t       *s_last;    /* survives panel_down, for reapply
 /* Colour faults that can only be fixed by rebuilding the bus or the panel.
  * Invert and gap are runtime ops and are not here. */
 static bool s_bgr, s_swap_bytes;
+
+/* @req HW-152. The staged map's expander lines (reset, power, backlight), set by the map and started with the panel. */
+static board_io_expander_wiring_t s_expander_wiring;
+_Static_assert(sizeof ((lamp_map_t *) 0)->expander_holds <= BOARD_IO_HOLD_TEXT && sizeof ((lamp_map_t *) 0)->expander_pins == sizeof s_expander_wiring.pins,
+               "lamp_map_t's expander fields are board_io's");
 
 /* Bus timing and shape. Each is a documented cause of "commands land, pixels
  * do not", and each needs the bus rebuilt to change. */
@@ -312,6 +319,9 @@ static int backlight_pin(const probe_board_t *b, int *active)
 
 static void backlight(const probe_board_t *b, bool on)
 {
+    if (board_io_expander_lines_role(BOARD_IO_EXPANDER_BACKLIGHT, on)) {   /* as the panel: an expander backlight wins over sig */
+        return;
+    }
     int active = 1;
     int pin = backlight_pin(b, &active);
     /* A board file's sig[] is transcribed, human-authored data, not data
@@ -436,6 +446,7 @@ void probe_panel_down(void)
             probe_release_one(bl);
         }
     }
+    board_io_expander_lines_stop();
     s_sync_draw = false;
     release_init_pins();
     if (s_panel) { esp_lcd_panel_del(s_panel); s_panel = NULL; }
@@ -913,6 +924,13 @@ bool probe_panel_up(const probe_board_t *b)
         return false;
     }
 
+    if (board_io_expander_lines_start(&s_expander_wiring) != ESP_OK) {   /* the panel's order: expander first, then the bus */
+        probe_emitf("{\"t\":\"err\",\"msg\":\"io expander %s at 0x%02x on sda %d scl %d did not start - the panel behind it is not driven\"}",
+                    s_expander_wiring.chip, s_expander_wiring.address, s_expander_wiring.bus[0], s_expander_wiring.bus[1]);
+        board_io_expander_lines_stop();
+        return false;
+    }
+
     /* Whatever happens next, these are the pins this run is about to drive -
      * which is the field "the backlight just came on" looks in. Recorded here
      * rather than in the caller because this is where the driving happens, and
@@ -1133,13 +1151,16 @@ const probe_board_t *probe_panel_board(void) { return s_up; }
 /* ---- touch, opened with an explicit transform -------------------------- */
 
 static i2c_master_bus_handle_t s_tbus;
+static bool s_touch_bus_shared;   /* the expander's bus: its owner closes it */
 static esp_lcd_panel_io_handle_t s_tio;
 
 void probe_touch_close(void)
 {
     if (s_touch) { esp_lcd_touch_del(s_touch); s_touch = NULL; }
     if (s_tio)   { esp_lcd_panel_io_del(s_tio); s_tio = NULL; }
-    if (s_tbus)  { i2c_del_master_bus(s_tbus);  s_tbus = NULL; }
+    if (s_tbus && !s_touch_bus_shared) { i2c_del_master_bus(s_tbus); }
+    s_tbus = NULL;
+    s_touch_bus_shared = false;
 }
 
 bool probe_touch_open(int sda, int scl, bool swap_xy, bool mirror_x, bool mirror_y)
@@ -1148,6 +1169,9 @@ bool probe_touch_open(int sda, int scl, bool swap_xy, bool mirror_x, bool mirror
     if (!s_up || sda < 0 || scl < 0) {
         return false;
     }
+    /* @req HW-152. The expander's own pair is its bus: a second driver on those pins would cut it off, and a CH422G takes 0x38 as its output byte. */
+    const board_io_expander_wiring_t *lines = board_io_expander_lines_wiring();
+    s_touch_bus_shared = lines && lines->bus[0] == sda && lines->bus[1] == scl;
     i2c_master_bus_config_t bcfg = {
         .i2c_port = -1,
         .sda_io_num = sda,
@@ -1156,7 +1180,13 @@ bool probe_touch_open(int sda, int scl, bool swap_xy, bool mirror_x, bool mirror
         .glitch_ignore_cnt = 7,
         .flags.enable_internal_pullup = true,
     };
-    if (i2c_new_master_bus(&bcfg, &s_tbus) != ESP_OK) {
+    if (s_touch_bus_shared) {
+        s_tbus = board_io_i2c_bus(sda, scl);
+    } else if (i2c_new_master_bus(&bcfg, &s_tbus) != ESP_OK) {
+        s_tbus = NULL;
+    }
+    if (!s_tbus) {
+        s_touch_bus_shared = false;
         return false;
     }
     /* @req HW-70. Taps in the frame the probe draws in: touch reads upright at the mounting rotation, so it
@@ -1170,7 +1200,13 @@ bool probe_touch_open(int sda, int scl, bool swap_xy, bool mirror_x, bool mirror
         .reset_gpio = lcd_pin(s_up->touch[3]),
         .interrupt_gpio = lcd_pin(s_up->touch[2]),
     };
-    if (board_io_touch_attach(s_tbus, (esp_lcd_panel_io_i2c_config_t) ESP_LCD_TOUCH_IO_I2C_FT5x06_CONFIG(),
+    esp_lcd_panel_io_i2c_config_t io_config = ESP_LCD_TOUCH_IO_I2C_FT5x06_CONFIG();
+    if (s_touch_bus_shared && board_io_expander_claims(board_io_expander_kind(lines->chip)) == io_config.dev_addr) {
+        probe_emitf("{\"t\":\"err\",\"msg\":\"touch not tried: 0x%02x belongs to the %s on this bus\"}", (unsigned) io_config.dev_addr, lines->chip);
+        probe_touch_close();
+        return false;
+    }
+    if (board_io_touch_attach(s_tbus, io_config,
                               esp_lcd_touch_new_i2c_ft5x06, &touch, &s_touch, &s_tio) != ESP_OK) {
         probe_touch_close();
         return false;
@@ -1272,7 +1308,14 @@ bool probe_panel_up_map(const lamp_map_t *map)
     probe_panel_rgb_timing(map->rgb_set ? &timing : NULL);
     probe_panel_colour_opts(map->bgr, map->swap_bytes);
     probe_panel_gap(map->gap[0], map->gap[1]);
+    s_expander_wiring = (board_io_expander_wiring_t) {.address = map->expander_address, .bus = {map->expander_bus[0], map->expander_bus[1]},
+        .low = map->expander_low < 0 ? BOARD_IO_EXPANDER_LOW_DEFAULT : map->expander_low, .pull_up = map->expander_pull_up,
+        .touch_interrupt = -1};
+    strlcpy(s_expander_wiring.chip, map->expander, sizeof s_expander_wiring.chip);
+    memcpy(s_expander_wiring.pins, map->expander_pins, sizeof s_expander_wiring.pins);
+    strlcpy(s_expander_wiring.holds, map->expander_holds, sizeof s_expander_wiring.holds);
     if (!probe_panel_up(&s_scratch)) {
+        board_io_expander_lines_stop();   /* a bring-up that stopped short leaves the chip powered, and the touch step never calls down */
         return false;
     }
     probe_panel_invert(map->invert);

@@ -13,21 +13,35 @@ static struct { i2c_master_bus_handle_t bus; uint8_t sda, scl; } s_port[PORTS]; 
 
 i2c_master_bus_handle_t board_io_i2c_bus(int sda, int scl)
 {
-    int port = 0;
-    for (; port < PORTS && s_port[port].bus; port++) {
-        if (s_port[port].sda == sda + 1 && s_port[port].scl == scl + 1) {
+    int free_port = PORTS;
+    for (int port = 0; port < PORTS; port++) {
+        if (!s_port[port].bus) {
+            free_port = port < free_port ? port : free_port;
+        } else if (s_port[port].sda == sda + 1 && s_port[port].scl == scl + 1) {
             return s_port[port].bus;
         }
     }
-    const i2c_master_bus_config_t config = {.i2c_port = port, .sda_io_num = sda, .scl_io_num = scl,
+    const i2c_master_bus_config_t config = {.i2c_port = free_port, .sda_io_num = sda, .scl_io_num = scl,
                                             .clk_source = I2C_CLK_SRC_DEFAULT, .flags.enable_internal_pullup = true};
     i2c_master_bus_handle_t bus = NULL;
-    if (port == PORTS || i2c_new_master_bus(&config, &bus) != ESP_OK) {
+    if (free_port == PORTS || i2c_new_master_bus(&config, &bus) != ESP_OK) {
         return NULL;
     }
-    s_port[port].sda = (uint8_t) (sda + 1);
-    s_port[port].scl = (uint8_t) (scl + 1);
-    return s_port[port].bus = bus;
+    s_port[free_port].sda = (uint8_t) (sda + 1);
+    s_port[free_port].scl = (uint8_t) (scl + 1);
+    return s_port[free_port].bus = bus;
+}
+
+esp_err_t board_io_i2c_bus_close(i2c_master_bus_handle_t bus)
+{
+    for (int port = 0; port < PORTS; port++) {
+        if (bus && s_port[port].bus == bus) {
+            esp_err_t error = i2c_del_master_bus(bus);
+            s_port[port].bus = error == ESP_OK ? NULL : bus;
+            return error;
+        }
+    }
+    return ESP_ERR_NOT_FOUND;
 }
 
 esp_err_t board_io_i2c_note(i2c_master_bus_handle_t bus, esp_err_t error)
