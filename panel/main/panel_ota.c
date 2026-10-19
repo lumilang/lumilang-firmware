@@ -6,6 +6,7 @@
  * @req HW-21
  * @req OTA-11
  * @req OTA-4
+ * @req OTA-17
  * @req PWR-5
  *
  * Pulling firmware from a static page: firmware.json names a version and a
@@ -33,6 +34,7 @@
 #include "esp_secure_boot.h"
 #endif
 
+#include "ota_manifest.h"
 #include "ota_screen.h"
 #include "panel.h"
 #include "power_sleep.h"
@@ -408,8 +410,10 @@ static void resolve(const char *base, const char *url, char *out, size_t n)
 static bool manifest_accept(const char *url, const cJSON *j, char *version, size_t vn,
                             char *bin, size_t bn)
 {
-    cJSON *v = cJSON_GetObjectItem(j, "version");
-    cJSON *u = cJSON_GetObjectItem(j, "url");
+    const char *target = NULL;
+    const cJSON *offer = ota_manifest_offer(j, PANEL_TARGET, &target);
+    cJSON *version_item = cJSON_GetObjectItem(offer, "version");
+    cJSON *url_item = cJSON_GetObjectItem(offer, "url");
     /* Which application this image is. The store publishes a
      * channel per composed set, all of them one directory apart in
      * one catalogue, so "followed the wrong channel" is a mistake
@@ -420,8 +424,6 @@ static bool manifest_accept(const char *url, const cJSON *j, char *version, size
      * every manifest published before this field existed. */
     cJSON *app = cJSON_GetObjectItem(j, "app");
     const esp_app_desc_t *me = esp_app_get_description();
-    /* esp_https_ota checks format, not chip: a wrong-chip image would be written, then refused silently at boot. */
-    cJSON *tgt = cJSON_GetObjectItem(j, "target");
     if (cJSON_IsString(app)
         && !store_app_ok(app->valuestring,
                          me ? me->project_name : NULL)) {
@@ -431,21 +433,18 @@ static bool manifest_accept(const char *url, const cJSON *j, char *version, size
                       "application.",
                  url, app->valuestring,
                  me ? me->project_name : "?");
-    } else if (cJSON_IsString(tgt)
-               && !store_target_ok(tgt->valuestring,
-                                   PANEL_TARGET)) {
-        ESP_LOGW(TAG, "%s publishes an image for '%s' and this "
-                      "device is '%s', so it is not installed: "
-                      "the bootloader would refuse it unseen.",
-                 url, tgt->valuestring, PANEL_TARGET ? PANEL_TARGET : "?");
-    } else if (!store_table_ok(cJSON_GetStringValue(cJSON_GetObjectItem(j, "table")), cJSON_GetStringValue(tgt),
+    } else if (!offer) {
+        /* esp_https_ota checks format, not chip: a wrong-chip image would be written, then refused silently at boot. */
+        ESP_LOGW(TAG, "%s: no image published for '%s' (it offers '%s')", url, PANEL_TARGET ? PANEL_TARGET : "?",
+                 target ? target : "?");
+    } else if (!store_table_ok(cJSON_GetStringValue(cJSON_GetObjectItem(offer, "table")), target,
                                panel_chain_table() ? "chain-4mb" : NULL)) {
         /* @req OTA-11 - otherwise a chain board would order, fail and retry the chip's image every minute. */
         ESP_LOGW(TAG, "%s names no image for this board's flash layout - not installing", url);
-    } else if (cJSON_IsString(v) && cJSON_IsString(u)) {
-        const char *pick = manifest_pick(j, u->valuestring);
+    } else if (cJSON_IsString(version_item) && cJSON_IsString(url_item)) {
+        const char *pick = manifest_pick(offer, url_item->valuestring);
         if (pick) {
-            strlcpy(version, v->valuestring, vn);
+            strlcpy(version, version_item->valuestring, vn);
             resolve(url, pick, bin, bn);
             return true;
         }

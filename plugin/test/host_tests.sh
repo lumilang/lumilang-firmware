@@ -254,6 +254,11 @@ $CC -o "$OUT/test_samsung_proto" test_samsung_proto.c ../plugins/samsung-proto/s
     "$CJSON/cJSON.c" -I../plugins/samsung-proto/include -I"$CJSON"
 run test_samsung_proto
 
+# @req OTA-17: which image of the dev manifest a chip takes.
+$CC -o "$OUT/test_ota_manifest" ../../panel/test/test_ota_manifest.c ../../panel/main/ota_manifest.c \
+    ../../panel/main/store_url.c "$CJSON/cJSON.c" -I../../panel/main -I"$CJSON"
+run test_ota_manifest
+
 # @req DEV-21: cJSON at the nesting limit the panel image compiles it with.
 CJSON_LIMIT=$(sed -n 's/^CONFIG_CJSON_NESTING_LIMIT=\([0-9][0-9]*\)$/\1/p' ../../panel/sdkconfig.defaults)
 [ -n "$CJSON_LIMIT" ] || { echo "CONFIG_CJSON_NESTING_LIMIT not found in panel/sdkconfig.defaults"; exit 1; }

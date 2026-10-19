@@ -444,15 +444,28 @@ def test_a_missing_part_is_refused():
               if r.returncode != 0 else "it was published")
 
 
-def test_two_chips_ota_images_are_refused():
-    """firmware.json names one image: a P4 app beside the S3's would reach the wrong boards. @req HW-29"""
-    with tempfile.TemporaryDirectory() as t:
-        root = site(Path(t))
-        (root / "firmware" / "panel-ota-esp32p4.bin").write_bytes(app_image())
-        r = run_mksite(root)
-        check("two chips' OTA images are refused, and named",
-              r.returncode != 0 and "panel-ota-esp32p4.bin" in (r.stdout + r.stderr),
-              "it was published" if r.returncode == 0 else "")
+def test_two_chips_ota_images_share_one_manifest():
+    """The S3 stays the top level, which panels already flashed read; the P4 is chips.esp32p4. @req OTA-17"""
+    with tempfile.TemporaryDirectory() as temporary:
+        root = site(Path(temporary))
+        (root / "firmware" / "panel-ota-esp32p4.bin").write_bytes(app_image("0.1.0+p4set.build"))
+        result = run_mksite(root)
+        check("two chips' OTA images are published", result.returncode == 0, result.stderr.strip()[-200:])
+        body = (root / "cvsfl" / "firmware" / "firmware.json").read_text()
+        manifest = json.loads(body)
+        check("the top level is still the S3's, in the fields an old panel reads",
+              [manifest[field] for field in ("version", "url", "target")] == ["0.1.0+testpage", "panel-ota-esp32s3.bin", "esp32s3"])
+        check("the P4 has its own version and url",
+              manifest.get("chips") == {"esp32p4": {"version": "0.1.0+p4set.build", "url": "panel-ota-esp32p4.bin"}},
+              str(manifest.get("chips")))
+        check("it stays inside the panel's read", len(body) < 1024, str(len(body)))
+    with tempfile.TemporaryDirectory() as temporary:
+        root = site(Path(temporary))
+        (root / "firmware" / "panel-ota-esp32s3.bin").rename(root / "firmware" / "panel-ota-esp32p4.bin")
+        result = run_mksite(root)
+        only = json.loads((root / "cvsfl" / "firmware" / "firmware.json").read_text())
+        check("without an S3 image the P4 leads and no S3 panel is offered it",
+              result.returncode == 0 and only["target"] == "esp32p4" and "chips" not in only, result.stderr.strip()[-200:])
 
 
 def test_the_probe_images_name_their_released_builds():
@@ -1188,7 +1201,7 @@ def main():
                test_a_flash_that_would_erase_nvs_is_refused,
                test_a_flash_that_skips_otadata_is_refused,
                test_a_missing_part_is_refused,
-               test_two_chips_ota_images_are_refused,
+               test_two_chips_ota_images_share_one_manifest,
                test_the_owner_install_keeps_nvs_and_names_one_chip,
                test_the_install_page_keeps_pins_out,
                test_no_published_page_takes_its_service_from_its_address,

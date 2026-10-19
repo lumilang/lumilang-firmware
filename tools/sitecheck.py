@@ -238,7 +238,10 @@ def check_ota(site, problems):
         problems.append(f"{OTA} is missing")
         return
     manifest = json.loads(body)
-    for url in {manifest.get("url"), *(image.get("url") for image in manifest.get("images", []))} - {None}:
+    entries = [manifest, *manifest.get("chips", {}).values()]
+    urls = {entry.get("url") for entry in entries}
+    urls |= {image.get("url") for entry in entries for image in entry.get("images", [])}
+    for url in urls - {None}:
         image = site.read(joined(OTA, url))
         if image is None or len(image) < MINIMUM_APP_BYTES or image[0] != IMAGE_MAGIC:
             problems.append(f"{OTA}: {url} is missing or not an app image")
