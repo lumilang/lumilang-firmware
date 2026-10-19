@@ -319,6 +319,18 @@ bool pl_bus_probe_draws(pl_bus_t bus, pl_chip_t chip)
     return false;
 }
 
+/* @req HW-153. The buses this image draws on, as the JSON list the hello record carries. */
+void pl_bus_draws_list(pl_chip_t chip, char *out, size_t size)   // namecheck: ok pl_ is logic.c's prefix
+{
+    size_t used = 0;
+    out[0] = '\0';
+    for (pl_bus_t bus = PL_BUS_SPI; bus <= PL_BUS_DSI && used < size; bus++) {
+        if (pl_bus_probe_draws(bus, chip)) {
+            used += (size_t) snprintf(out + used, size - used, "%s\"%s\"", used ? "," : "", pl_bus_name(bus));
+        }
+    }
+}
+
 const char *pl_bus_probe_cannot_draw_why(pl_bus_t bus, pl_chip_t chip)
 {
     if (pl_bus_probe_draws(bus, chip)) {

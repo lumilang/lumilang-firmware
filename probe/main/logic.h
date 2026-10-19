@@ -152,6 +152,7 @@ bool pl_bus_probe_draws(pl_bus_t bus, pl_chip_t chip);
 
 /* Why a bus is out of reach, for a refusal that says something true. NULL when
  * the probe draws on the bus. */
+void pl_bus_draws_list(pl_chip_t chip, char *out, size_t size);   // namecheck: ok pl_ is logic.c's prefix; the buses it draws on as "spi","i80" (HW-153)
 const char *pl_bus_probe_cannot_draw_why(pl_bus_t bus, pl_chip_t chip);
 
 /* The name a report uses. Never NULL. */

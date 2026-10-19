@@ -9,7 +9,7 @@
     python3 tools/probeparity.py issues              fail when a gap's issue is not open (needs gh)
 
 Three columns per row: the panel carries it (its sources and the manifest), the probe carries it (its sources, Kconfig and the compiled
-pl_bus_probe_draws) and the setup service believes the probe draws on the bus (rank.js probeDraws, the pinned lumilang-tools). A row where they
+pl_bus_probe_draws) and the setup service believes the probe draws on the bus (rank.js probeDraws given the hello the probe sends, HW-153; the pinned lumilang-tools). A row where they
 differ is a gap, unless it is a policy the two firmwares keep apart on purpose. Reading code only: nothing here ran on glass. Needs cc, node, PyYAML.
 """
 import argparse
@@ -89,13 +89,16 @@ def run_ranker(script, argument=""):
     if not RANKER.exists():
         sys.exit(f"probeparity: {RANKER} is missing: the lumilang-tools submodule is not checked out")
     with tempfile.TemporaryDirectory() as directory:
-        Path(directory, "ask.mjs").write_text(f'import {{ probeDraws }} from "{RANKER}";\n{script}')
+        Path(directory, "ask.mjs").write_text(f'import {{ probeDraws, drawsReported }} from "{RANKER}";\n{script}')
         return subprocess.run(["node", f"{directory}/ask.mjs", argument], capture_output=True, text=True, check=True).stdout
 
 
-def service_belief():
-    """{(chip, bus): bool} from the ranker's probeDraws."""
-    out = run_ranker('for (const chip of %s) for (const bus of %s) console.log(chip, bus, probeDraws(bus, chip));' % (json.dumps(CHIPS), json.dumps(BUSES)))
+def service_belief(gate):
+    """{(chip, bus): bool} from the ranker's probeDraws, given the hello each chip's probe would send (HW-153): the service believes what the probe reports."""
+    reports = {chip: [bus for bus in BUS_ENUM if gate[(chip, bus)]] for chip in CHIPS}
+    out = run_ranker('const reports = JSON.parse(process.argv[2]);\n'
+                     'for (const chip of %s) for (const bus of %s) console.log(chip, bus, probeDraws(bus, chip, drawsReported([{ t: "hello", draws: reports[chip] }], chip)));' % (json.dumps(CHIPS), json.dumps(BUSES)),
+                     json.dumps(reports))
     return {(chip, bus): value == "true" for chip, bus, value in (line.split() for line in out.splitlines())}
 
 
@@ -160,7 +163,7 @@ def matrix_rows(manifest, sources, gate, belief):
     for path, (_, what) in PATHS.items():
         home = "rgb" if path == "init-over-expander" else "dsi" if path == "revision-probe" else "spi"
         for chip in CHIPS:
-            # No P4 row for the expander paths: SPI and RGB are not drawn there (G-05) and its DSI boards are G-01's rows.
+            # No P4 row for the expander paths: SPI and RGB are not drawn there (G-05) and its DSI boards are the dsi rows.
             if chip in PERIPHERAL.get(home, CHIPS) and not (chip == "ESP32-P4" and path in ("expander-lines", "init-over-expander")):
                 rows.append(row("path", "any", path, chip, path in panel_paths, path in probe_paths, belief[(chip, home)], what))
     for entry in rows:
@@ -294,7 +297,8 @@ def write_csv(path, rows, fields):
 
 def gather(root=ROOT):
     sources = read_sources(root)
-    gate, belief = probe_gate(), service_belief()
+    gate = probe_gate()
+    belief = service_belief(gate)
     with tempfile.TemporaryDirectory() as directory:
         manifest, results = hwsupport.build(directory)
     return sources, gate, belief, manifest, results

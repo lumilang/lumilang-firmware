@@ -2,11 +2,6 @@
 # the two firmwares differ on purpose). tools/probeparity.py check fails on a finding no entry names and on an entry no finding needs any more.
 # keys: kind:bus:item, a trailing * for a prefix; rows are in `probeparity.py matrix`.
 gaps:
-  - id: G-01
-    keys: [bus:dsi:open, controller:dsi:*, path:any:revision-probe]
-    bus: dsi
-    issue: display-fleet#2596
-    why: the probe draws on MIPI-DSI since HW-154, but the service's probeDraws still says no on a P4, so those boards are offered and never drawn (SRV-89, SRV-102) until the probe reports its buses (HW-153)
   - id: G-02
     keys: [bus:qspi:open, driver:qspi:*]
     bus: qspi

@@ -21,7 +21,8 @@ def check(ok, what):
 
 def main():
     sources = probeparity.read_sources()
-    gate, belief = probeparity.probe_gate(), probeparity.service_belief()
+    gate = probeparity.probe_gate()
+    belief = probeparity.service_belief(gate)
     with tempfile.TemporaryDirectory() as directory:
         manifest, _ = hwsupport.build(directory)
     gaps = probeparity.load_gaps()
@@ -41,7 +42,8 @@ def main():
 
     lost = dict(sources, probe=sources["probe"].replace("board_io_spi_bus_open", ""))
     check(probeparity.matrix_rows(manifest, lost, gate, belief) != rows, "a bus the probe loses leaves the matrix unchanged")
-    check(probeparity.judge(rows, [gap for gap in gaps if gap["id"] != "G-01"]), "the DSI gap removed from the file is not caught")
+    undrawn = dict(sources, probe=sources["probe"].replace("board_io_dsi_open", ""))
+    check(probeparity.judge(probeparity.matrix_rows(manifest, undrawn, gate, belief), gaps), "a DSI open the probe loses is not caught")
     unlit = dict(sources, probe=sources["probe"].replace("board_io_expander_lines_start", ""))
     check(probeparity.judge(probeparity.matrix_rows(manifest, unlit, gate, belief), gaps), "expander lines the probe loses are not caught")
     uninit = dict(sources, probe=sources["probe"].replace("init_port", ""))
