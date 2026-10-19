@@ -394,6 +394,7 @@
   "page.port.lost": "Der Port ließ sich nicht zurücknehmen",
   "page.link.lost": "Port verloren — suche ihn wieder",
   "page.board.gone": "Das Board ist nicht zurückgekommen",
+  "wait.left": "Wartet noch höchstens {seconds} s.",
   "page.looking": "Suche eine laufende Probe",
   "page.asking.where": "verbunden — frage das Board, wo es steht",
   "page.board.back": "Das Board ist zurück; frage es, wo es steht",

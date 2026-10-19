@@ -394,6 +394,7 @@
   "page.port.lost": "could not take the port back",
   "page.link.lost": "lost the port — looking for it again",
   "page.board.gone": "the board has not come back",
+  "wait.left": "Waiting up to {seconds} s more.",
   "page.looking": "looking for a running probe",
   "page.asking.where": "connected — asking the board where it is",
   "page.board.back": "the board is back; asking it where it is",

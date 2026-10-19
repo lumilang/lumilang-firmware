@@ -227,6 +227,13 @@ module.exports = Object.assign(async function stepScenarios({check, scenario}) {
       check(result.broken.length > 0, 'mutant not caught: ' + what);
     }
   });
+  await scenario('the panel announce wait of nine seconds shows what is left of it and ends when Send is offered (WEB-82)', async function announceWait() {
+    const waiting = await STATES.find(candidate => candidate.name.startsWith('written, waiting for the panel to announce itself')).make();
+    const left = page => (page.$('progLeft').hidden ? '' : page.$('progLeft').textContent);
+    check(/^Wartet noch höchstens [1-9] s\.$/.test(left(waiting)), 'waiting for the board to say who it is: ' + left(waiting));
+    await waiting.clock.advance(10000);
+    check(left(waiting) === '' && !waiting.$('sendCfg').disabled, 'nine seconds on, Send is offered on the owner say-so and no countdown is left: ' + left(waiting));
+  });
   await scenario('the failure card takes the focus, the Install row keeps its place, the erasing install is never the primary, a too-small flash is said as that (WEB-82)', async function details() {
     const shot = STATES.find(candidate => candidate.name.includes('the owner screenshot')), page = await shot.make();
     check(page.document.activeElement === page.$('stuckAgain'), 'the button of the failure card has the focus the hidden Install held');

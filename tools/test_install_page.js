@@ -5,6 +5,7 @@
 // @req WEB-35
 // @req WEB-32
 // @req WEB-37
+// @req WEB-82
 //
 // The owner install page (install.html) against a panel that is not there:
 // an install link from Home Assistant, the typed flow without one, and every
@@ -122,6 +123,31 @@ def('a test the glass did not conclude is reported after the revert, unless the 
     const posted = service.posts.filter(request => request.url === API + '/v1/screen-reports').length;
     check(posted === (tick ? 0 : 1), (tick ? 'ticked: nothing posted' : 'default: the failure is posted') + ' (' + posted + ')');
   }
+});
+
+// @req WEB-82
+def('a wait on the identify step shows its name and time left on the card in view, and Stop waiting ends it as its time would', async () => {
+  const html = generatePage(undefined, 'install.html'), card = html.indexOf('id="s_ha"');
+  check(html.indexOf('id="waitBox"') > html.indexOf('</section>', card), 'the wait line sits outside the Home Assistant card, which is hidden on the earlier steps');
+  const installing = await page({input: 'digits'}, {hash: link()});
+  await installing.install('install');
+  await installing.clock.advance(1000);
+  check(!hidden(installing, 's_identify') && hidden(installing, 's_ha') && !hidden(installing, 'waitBox'), 'on the identify step the wait line is shown');
+  check(installing.$('now').textContent === 'Otherwise it goes back to its last working setup, up to 35 s' && /^· 35 s left$/.test(installing.$('nowLeft').textContent),
+        'it names the wait and counts down: ' + installing.$('now').textContent + ' ' + installing.$('nowLeft').textContent);
+  await installing.clock.advance(10000);
+  check(/^· 25 s left$/.test(installing.$('nowLeft').textContent), 'ten seconds later: ' + installing.$('nowLeft').textContent);
+  check(!hidden(installing, 'waitStop') && !installing.$('banner').innerHTML.includes('did not answer'), 'with one way out, and nothing failed yet');
+  installing.click('waitStop');
+  await installing.clock.advance(50);
+  check(/screen did not answer/.test(installing.$('banner').innerHTML) && hidden(installing, 'waitStop') && installing.$('nowLeft').textContent === '', 'Stop waiting gives what the end of the time gives, at once: ' + installing.$('banner').innerHTML);
+  const quiet = await page({input: 'digits'}, {hash: link()});
+  await quiet.install('install');
+  await quiet.clock.advance(1000);
+  quiet.$('digits').value = '42';
+  quiet.click('digitsGo');
+  await quiet.clock.advance(6000);
+  check(hidden(quiet, 'waitStop') && quiet.$('nowLeft').textContent === '', 'a wait that ended with the answer leaves no countdown behind');
 });
 
 def('a board without touch or keys: the digits typed here keep it', async () => {

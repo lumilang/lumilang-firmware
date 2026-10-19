@@ -1,19 +1,20 @@
 // @req WEB-35
 // @req WEB-81
+// @req WEB-82
 // The detect card follows the probe: once the probe runs, after a flash this page started or because its state says so, the card
 // shows the running sentence in place of Start detection and the session begins once without a press; an idle board keeps the
 // button. The progress block leads with a status sentence, the overall percent, a details row and the warning, in English and German.
 
 'use strict';
-const {detectPage, generatePage, fpSession, probeSteps, FakePort, API} = require('./pageharness');   // namecheck: ok the harness's own export
+const {detectPage, openDetect, generatePage, fpSession, probeSteps, FakePort, API} = require('./pageharness');   // namecheck: ok the harness's own export
 const {BOARD, STRONG} = require('./test_page_fp');
 
 const FIRST = ['probe-esp32.bin', 'probe-esp32s3.bin', {name: 'panel-esp32s3'}, {name: 'panel-esp32s3-4mb', chain: true}, 'panel-ota-esp32s3.bin'];
 const FLASHER = {chip: 'ESP32-S3', flashId: 0x1740ef};
 const WORDS = {
-  en: {running: 'The probe is running. Do not unplug the board. The next question appears here when the probe asks.', probing: 'Testing your board', slow: 'Still reading; this board is slow to answer.',
+  en: {left: seconds => 'Waiting up to ' + seconds + ' s more.', running: 'The probe is running. Do not unplug the board. The next question appears here when the probe asks.', probing: 'Testing your board', slow: 'Still reading; this board is slow to answer.',
     writing: 'Writing the firmware', preparing: 'Preparing the write', unplug: 'Do not unplug the board.', details: /^Part \d of \d · [\d.]+ of [\d.]+ (MB|KB) · (\d+|…) KB\/s/},
-  de: {running: 'Die Probe läuft. Zieh das Board nicht ab. Die nächste Frage erscheint hier, sobald die Probe fragt.', probing: 'Dein Board wird getestet', slow: 'Ich lese noch; dieses Board antwortet langsam.',
+  de: {left: seconds => 'Wartet noch höchstens ' + seconds + ' s.', running: 'Die Probe läuft. Zieh das Board nicht ab. Die nächste Frage erscheint hier, sobald die Probe fragt.', probing: 'Dein Board wird getestet', slow: 'Ich lese noch; dieses Board antwortet langsam.',
     writing: 'Die Firmware wird geschrieben', preparing: 'Das Schreiben wird vorbereitet', unplug: 'Zieh das Board nicht ab.', details: /^Teil \d von \d · [\d,]+ von [\d,]+ (MB|KB) · (\d+|…) KB\/s/},
 };
 const text = html => html.replace(new RegExp('<[^>]*>', 'g'), ' ').replace(new RegExp('\\s+', 'g'), ' ').trim();
@@ -61,6 +62,49 @@ module.exports = async function probingScenarios({check, scenario}) {
       check(!seen[1].card.includes(slow) && seen[2].card.includes(slow), 'only after the unanswered command the card says the board is slow: ' + seen[2].card);
       check(!/\d+ (of|von) \d+/.test(seen[2].card), 'and shows no step counter: ' + seen[2].card);
       check(last.console.some(line => /i2cscan 3 4/.test(line)) && !seen[1].console.some(line => /i2cscan 3 4/.test(line)), 'the unanswered command is in the console: ' + last.console.join(' | '));
+    });
+  }
+  for (const language of ['en', 'de']) {
+    await scenario('a wait the page ends by itself shows what is left of it and ends with it: the probe hello and an unanswered command (WEB-82, ' + language + ')', async function timeLeft() {
+      const words = WORDS[language], left = page => (page.$('progLeft').hidden ? '' : page.$('progLeft').textContent);
+      const silent = await detectPage({probe: {mode: 'silent'}, lang: language, builds: FIRST, rom: FLASHER});
+      await openDetect(silent);
+      silent.click('fpIdentify');
+      await silent.clock.advance(100);
+      check(left(silent) === words.left(6) && silent.$('progress').querySelector('.msg').textContent !== '', 'looking for the probe: the six seconds, beside what is awaited: ' + left(silent));
+      await silent.clock.advance(3000);
+      check(left(silent) === words.left(3), 'three seconds later: ' + left(silent));
+      await silent.clock.advance(3500);
+      check(left(silent) === '', 'and gone with the wait: ' + left(silent));
+      const seen = [];
+      let page = null;
+      const steps = (line, probe) => {
+        const parts = line.split(' ');
+        if (parts[0] !== 'i2cscan') return probeSteps()(line, probe);
+        seen.push([line, left(page)]);
+        if (parts[1] !== '3') probe.say({t: 'i2cscan', sda: +parts[1], scl: +parts[2], outcome: 'ok', confirmed: {}, acked_only: []});
+        return true;
+      };
+      page = await fpSession({fp: BOARD, identify: true, agree: false, steps, before: opened => { page = opened; }, svc: fpSession.service({candidates: [STRONG], steps: [{kind: 'scan', commands: ['i2cscan 1 2', 'i2cscan 3 4', 'i2cscan 5 6'], why: 'x'}]}), page: {lang: language}});
+      check(seen[1] && seen[1][1] === words.left(30), 'a probe command that gets no answer: its bound, thirty seconds: ' + JSON.stringify(seen));
+      const before = Number(/\d+/.exec(left(page))[0]);
+      await page.clock.advance(10000);
+      check(left(page) === words.left(before - 10), 'ten seconds on it has counted down from ' + before + ': ' + left(page));
+      await page.clock.advance(21000);
+      check(seen.length === 3 && left(page) === '', 'the command timed out, the last one was answered, and no countdown is left: ' + left(page));
+      let requests = 0;
+      const base = fpSession.service({candidates: [STRONG], steps: [{kind: 'scan', commands: ['i2cscan 1 2'], why: 'x'}]});
+      const slow = (url, init) => (/candidates/.test(url) && requests++ > 0 ? new Promise(() => {}) : base(url, init));
+      const waitingOnService = await fpSession({fp: BOARD, identify: true, agree: true, svc: slow, page: {lang: language}});
+      check(requests > 1 && left(waitingOnService) === '', 'a finished step leaves no countdown while the service is still being asked: ' + left(waitingOnService));
+      let asked = null;
+      const question = (line, probe) => {
+        if (line.split(' ')[0] !== 'i2cscan') return probeSteps()(line, probe);
+        probe.say({t: 'ask', seq: 1, id: 'lit', q: 'Is the screen lit?', opts: [{v: 'yes', l: 'Yes'}]});
+        return true;
+      };
+      asked = await fpSession({fp: BOARD, identify: true, agree: false, steps: question, svc: fpSession.service({candidates: [STRONG], steps: [{kind: 'scan', commands: ['i2cscan 1 2'], why: 'x'}]}), page: {lang: language}});
+      check(left(asked) === '' && text(asked.step()).includes('Is the screen lit?'), 'a question waits on the person, not on a bound: no countdown beside it: ' + left(asked));
     });
   }
   for (const language of ['en', 'de']) {

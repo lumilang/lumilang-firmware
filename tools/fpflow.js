@@ -302,7 +302,7 @@ function makeFingerprint(env) {
     F.tried.push(section);
     env.clearTimeout(F.timer);
     F.timer = env.setTimeout(() => stalled(section), WAIT[section]);
-    env.status(t('status.reading'));
+    env.status(t('status.reading')); env.left(WAIT[section] / 1000);
     stepCard('probing', '<p class="fpwait">' + tx(section === 'decay' ? 'read.decay' : 'read.now') + '</p>');
     env.send('fingerprint ' + section);
   }
@@ -316,7 +316,7 @@ function makeFingerprint(env) {
     collected();
   }
   function unsupported() {
-    env.clearTimeout(F.timer);
+    env.clearTimeout(F.timer); env.left(0);
     F.active = false; running(false);
     stepCard('probing', '<p class="hint" id="fpOld">' + tx('read.old') + '</p>');
   }
@@ -407,7 +407,7 @@ function makeFingerprint(env) {
   }
   // Back on a run's card is Stop: nothing more is driven, drawn or sent for this run.
   function stop() {
-    env.clearTimeout(loop.timer); env.clearTimeout(F.timer); loop.step = null; Object.assign(F, {active: false, halted: true});
+    env.clearTimeout(loop.timer); env.clearTimeout(F.timer); env.left(0); loop.step = null; Object.assign(F, {active: false, halted: true});
     if (trial.job) stopTest(); running(false); env.waiting(false);
     Listen.stop();
   }
@@ -469,7 +469,7 @@ function makeFingerprint(env) {
   const COMMAND_WAIT_MS = 30000, PROBE_BAR_FROM = 10, PROBE_BAR_TO = 90;   // @req WEB-81
   function sendNext() {
     const step = loop.step;
-    env.clearTimeout(loop.timer);
+    env.clearTimeout(loop.timer); env.left(0);
     if (step.at >= step.commands.length) {
       loop.step = null;
       if (step.after) { step.after(step.seen); return; }
@@ -482,7 +482,7 @@ function makeFingerprint(env) {
       if (loop.step !== step) return;
       env.warn('[no answer to "' + command + '" after ' + (hold + COMMAND_WAIT_MS) / 1000 + ' s]'); step.slow = true; step.at++; sendNext();
     }, hold + COMMAND_WAIT_MS);
-    env.bar(PROBE_BAR_FROM + (PROBE_BAR_TO - PROBE_BAR_FROM) * step.at / step.commands.length);
+    env.bar(PROBE_BAR_FROM + (PROBE_BAR_TO - PROBE_BAR_FROM) * step.at / step.commands.length); env.left((hold + COMMAND_WAIT_MS) / 1000);
     renderStep();
     env.send(command);
   }
@@ -491,7 +491,7 @@ function makeFingerprint(env) {
     const step = loop.step, asked = step.asking, question = stepQuestion(step, t), asking = !!asked && !!question, beside = !step.after && !!loop.current;
     stepCard(...stepView(step, asking && questionParts(question, step.unsure, tx, esc, answerTag(asked).length), beside && esc(loop.current.board), tx, button));
     // Not this stops the step where it is: no `sent` line, and a record still in flight goes with the next request.
-    if ($('fpNo')) $('fpNo').onclick = () => { env.clearTimeout(loop.timer); loop.step = null; attempt('cancelled', 'user', [], loop.current.line); nextCandidate(); };
+    if ($('fpNo')) $('fpNo').onclick = () => { env.clearTimeout(loop.timer); env.left(0); loop.step = null; attempt('cancelled', 'user', [], loop.current.line); nextCandidate(); };
     env.waiting(asking && !step.unsure);
     if (!asking) return;
     question.options.forEach((option, index) => { $('fpAnswer' + index).onclick = () => env.send(answerTag(asked) + option.value); });
