@@ -1,0 +1,30 @@
+# @req HW-152 Hand-kept: what the panel drives and the probe does not, one entry per gap, each with the issue that owns it (or the reason
+# the two firmwares differ on purpose). tools/probeparity.py check fails on a finding no entry names and on an entry no finding needs any more.
+# keys: kind:bus:item, a trailing * for a prefix; rows are in `probeparity.py matrix`.
+gaps:
+  - id: G-01
+    keys: [bus:dsi:open, controller:dsi:*, path:any:revision-probe]
+    bus: dsi
+    issue: display-fleet#2596
+    why: the probe opens no MIPI-DSI bus, so the Tab5 and every other P4 DSI board is offered but never drawn (SRV-89)
+  - id: G-02
+    keys: [bus:qspi:open, driver:qspi:*]
+    bus: qspi
+    issue: display-fleet#2597
+    why: the probe's image leaves CONFIG_BOARD_IO_BUS_QSPI off, so the AXS15231B, SH8601 and CO5300 AMOLED boards cannot be drawn
+  - id: G-03
+    keys: [path:any:expander-lines]
+    issue: display-fleet#2598
+    why: the probe's lamp and draw steps switch no IO expander line, so a panel whose reset, backlight or power sits behind one stays dark while the ranker says the bus is drawn
+  - id: G-04
+    keys: [path:any:init-over-expander]
+    issue: display-fleet#2599
+    why: the probe clocks an ST7701 init out on GPIOs only (ispi=), so a board whose init bus is on expander pins is driven without its init
+  - id: G-05
+    keys: [bus:spi:open, bus:i80:open, bus:rgb:open, driver:spi:*, driver:i80:*, controller:rgb:*]
+    issue: display-fleet#2600
+    why: the probe's code opens SPI, i80 and RGB on a P4 but pl_bus_probe_draws is false for every P4 bus
+  - id: G-06
+    keys: [path:any:fallthrough-init]
+    policy: true
+    why: a controller with no driver is driven with the ILI9341 init by the panel and refused by the probe, which would otherwise write another controller's init to the wrong chip (HW-97)
