@@ -827,7 +827,7 @@ scenario('Identify: the session sends the record, the answers and the client, an
   const first = sent(P)[0] || {};
   check(first.method === 'POST' && first.url === API + '/v1/identify', 'POST /v1/identify: ' + bodies(P));
   const body = JSON.parse(first.body || '{}');
-  check(JSON.stringify(Object.keys(body).sort()) === '["answers","asked","client","client_id","record","session_key"]', 'its fields: ' + Object.keys(body));
+  check(JSON.stringify(Object.keys(body).sort()) === '["answers","asked","client","client_id","record","record_origin","session_key"]', 'its fields: ' + Object.keys(body));
   check(!!(body.record || {}).pins && body.client.kind === 'page', 'the record and the client');
   check(sent(P).every(r => r.credentials === 'omit'), 'no cookies or credentials on any request');
   check(JSON.parse(P.store.get('df.identify'))[0].key === 'k1', 'the key is kept for deletion');
@@ -1161,6 +1161,17 @@ scenario('a board that says hello is queued before anything is sent, with its fw
   check(!JSON.stringify(body).includes('02:') && !/[0-9a-f]{2}:[0-9a-f]{2}:[0-9a-f]{2}/i.test(JSON.stringify(body)), 'no colon-form MAC anywhere');
 });
 
+// @req SRV-97
+scenario('a board whose hello build is the probe c0652ef 9-digit hash declares itself a board, and one with no hash declares nothing', async function declaresBoard() {
+  const bodyFor = async hello => JSON.parse(sent(await detected({identify: true, hello, fp: Object.assign({}, BOARD, {record: RECORD})})).find(IDENTIFY).body);
+  const real = await bodyFor({fwk: 'probe', build: '7dfc1c405'});
+  check(real.record_origin === 'board' && real.record.build === undefined, 'the 9-digit build declares board and stays out of the record: ' + JSON.stringify(real).slice(-120));
+  const documented = await bodyFor({fwk: 'probe', build: BUILD});
+  check(documented.record_origin === 'board' && documented.record.build === BUILD, 'a 16-digit build declares board too');
+  const none = await bodyFor({fwk: 'probe', build: 'not-a-hash'});
+  check(!('record_origin' in none), 'a build that is no hash declares nothing');
+});
+
 scenario('an unreachable service leaves the record queued, retried with the same id, and delivered on the next load too', async function queue1() {
   let up = false;
   const base = fpSession.service();
@@ -1210,7 +1221,7 @@ scenario('a service from before client_id gets the request again without it, and
   };
   const P = await detected({identify: true, svc: old, page: {builds: WITH_LIST}});
   const posts = sent(P).filter(IDENTIFY).map(r => Object.keys(JSON.parse(r.body)).sort().join());
-  check(posts.length === 2 && posts[0].includes('client_id') && posts[1] === 'answers,asked,client,record', 'once with, once without: ' + posts.join(' | '));
+  check(posts.length === 2 && posts[0].includes('client_id') && posts[1] === 'answers,asked,client,record,record_origin', 'once with, once without: ' + posts.join(' | '));
   check(P.idb.rows.size === 0 && P.$('fpDelete').hidden === false, 'the session still lands and can be deleted');
   await fpAccept(P);
   await fpFinish(P);

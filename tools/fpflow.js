@@ -16,6 +16,8 @@
 // ranks and orders. Either way the glass's verdict on the configuration is reported unless the opt-out box is ticked (WEB-30).
 
 const HEX16 = new RegExp('^[0-9a-f]{16}$');
+// Real boards print a 9-digit hello build, not the documented 16; a record's `build` stays HEX16 (the service's parser).
+const PROBE_HASH = new RegExp('^[0-9a-f]{9,16}$');
 function makeFingerprint(env) {
   const {$, esc} = env;
   const B = () => env.win.BoardFingerprint || null;
@@ -117,7 +119,7 @@ function makeFingerprint(env) {
     if (!F.session.joined || F.session.sent) return true;
     if (env.api && !(await gateOpen())) return false;
     F.session.sent = true; $('fpDelete').hidden = false;
-    await call('POST', '/v1/setups/' + encodeURIComponent(F.session.id) + '/evidence', {fingerprint: identifyBody(p).record}, F.session.key, true);
+    await call('POST', '/v1/setups/' + encodeURIComponent(F.session.id) + '/evidence', evidenceOf(declaredBody(identifyBody(p), F.hello)), F.session.key, true);
     return true;
   }
 
@@ -144,7 +146,7 @@ function makeFingerprint(env) {
   function onHello(msg) {
     if (msg && msg.fwk === 'probe') Listen.resume();
     if (!msg || (msg.fwk !== 'probe' && msg.fwk !== 'panel') || (F.hello && (F.hello.build || !msg.build))) return;
-    F.hello = {fwk: msg.fwk, build: HEX16.test(String(msg.build)) ? String(msg.build) : null};
+    F.hello = {fwk: msg.fwk, build: HEX16.test(String(msg.build)) ? String(msg.build) : null, hashed: PROBE_HASH.test(String(msg.build))};
     env.clearTimeout(F.gateTimer);
     if (F.gateDone) F.gateDone(F.hello);
   }
@@ -158,11 +160,11 @@ function makeFingerprint(env) {
 
   async function startSession(p) {
     if (env.api && !(await gateOpen())) return false;
-    const e = {client_id: Q.uuid(), session_key: Q.sessionKey(), body: identifyBody(p), created: new Date().toISOString()};
-    if (F.testFor) e.body.test_for = F.testFor;  // @dbg
-    F.entry = e;
-    await Q.put(e);
-    return deliver(e);
+    const entry = {client_id: Q.uuid(), session_key: Q.sessionKey(), body: declaredBody(identifyBody(p), F.hello), created: new Date().toISOString()};
+    if (F.testFor) entry.body.test_for = F.testFor;  // @dbg
+    F.entry = entry;
+    await Q.put(entry);
+    return deliver(entry);
   }
 
   // Deliver a queued record: the service answers 201, or 200 for a repeat of its client_id. A service from before
@@ -1739,6 +1741,9 @@ function proofFields(given, outcome) {
   if (proof === 'skipped') return {proof: 'skipped'};
   return proof === 'digits' && typeof digits === 'string' && digits.length === 2 && [...digits].every(digit => digit >= '0' && digit <= '9') ? {proof: 'digits', digits} : {};
 }
+// @req SRV-97 A firmware that said hello with a build hash declares a board; the service lets a host or QEMU marker outrank it.
+const declaredBody = (body, hello) => Object.assign(body, hello && hello.hashed ? {record_origin: 'board'} : {});
+const evidenceOf = body => ({fingerprint: body.record, record_origin: body.record_origin});
 // The device's fwk and build, only in their typed shapes, read when the gate opens: a hello after the report still counts.
 function deviceExtras(raw, hello) {
   const record = raw || {}, said = hello || {}, out = {}, fwk = said.fwk || record.fwk, build = String(said.build || record.build || '');
