@@ -671,6 +671,16 @@ scenario('the loop: a lamp test nobody answered ends untested; no install is off
   check(!page.sim.sent.some(line => line.startsWith('setup ')), 'nothing was sent to a panel');
 });
 
+// @req WEB-83
+scenario('the loop: a candidate the probe cannot draw on says it was not tested, in both languages, and offers no install', async function notDrawn() {
+  const UNDRAWN = Object.assign({}, THREE[2], {probe_draws: false});
+  for (const [language, words] of [['en', 'did not test this candidate'], ['de-DE', 'nicht getestet']]) {
+    const page = await detected({identify: true, page: {lang: language}, svc: fpSession.service({candidates: [UNDRAWN], steps: [UNTESTED]})});
+    const box = page.step();
+    check(inBox(page, 'fpNotPassed') && box.includes(words) && !box.includes('did not pass') && !box.includes('nicht bestanden') && !inBox(page, 'fpUse'), language + ': ' + box.slice(0, 300));
+  }
+});
+
 scenario('the loop: no install without a passed probe in any other state, whatever the service says', async function notPassedStates() {
   const states = [
     ['an untested step', {candidates: [THREE[2]], steps: [UNTESTED]}, {}],

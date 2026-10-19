@@ -432,7 +432,7 @@ function makeFingerprint(env) {
     if (!candidate && reply.not_recognised) { env.waiting(false); showNotRecognised(reply, {$, environment: env, translate: t, tx, escapeHtml: esc, call, session: F.session, loop, askAgain: nextCandidate, identifying, show: (body, slots) => stepCard('none', body, slots)}); return; }
     if (!candidate || NOT_FOUND.includes(step.kind)) { notFound(step); return; }
     env.waiting(true);   // the silent stop: the person decides now, and the page says so
-    const offer = offerParts(passed, probeStep, step, tx, env.panelBeside);
+    const offer = offerParts(passed, probeStep, step, tx, env.panelBeside, candidate);
     stepCard('offer', '<div id="fpLoop" data-board="' + esc(candidate.board) + '">' + offer.body + '</div>', Object.assign({head: heading(candidate)}, offer.slots));
     wireWays();
     if (passed) $('fpUse').onclick = () => { const line = touchLine(String(step.line || candidate.line), touchPassedOf(candidate.board)); loop.installed = {line, board: candidate.board}; F.passedLine = {board: candidate.board, line}; use(candidate.board, 'accepted', line); };
@@ -1838,11 +1838,12 @@ function stepQuestion(step, translate) {
   if (ownsQuestion(step, asked)) return ownQuestion(step, translate);
   return {text: asked.q, options: asked.opts.map(option => ({value: option.v, label: option.l}))};
 }
+// @req WEB-83 - a candidate the probe cannot draw on says it was not tested, not that it failed.
 // The install button only for a passed probe; else the reason, with the probe again when the step needs it, and Not this one.
 // @req WEB-39 - with the panel already beside the probe the press writes only the settings, and the line before it says so.
-function offerParts(passed, probeStep, step, tx, panelBeside) {
+function offerParts(passed, probeStep, step, tx, panelBeside, candidate) {
   const beside = !!panelBeside && panelBeside(), no = '<button class="btn' + (passed || probeStep ? ' ghost' : '') + '" id="fpNo">' + tx('loop.no') + '</button>';
-  const hint = passed ? [step.note === 'epaper_untested' ? tx('loop.epaper') : '', beside ? tx('loop.apply.note') : ''].filter(Boolean).join(' ') : probeStep ? tx('loop.needs.probe') : tx('loop.notpassed');
+  const hint = passed ? [step.note === 'epaper_untested' ? tx('loop.epaper') : '', beside ? tx('loop.apply.note') : ''].filter(Boolean).join(' ') : probeStep ? tx('loop.needs.probe') : tx(candidate && candidate.probe_draws === false ? 'loop.notdrawn' : 'loop.notpassed');
   return {body: hint ? '<p class="hint"' + (passed ? '' : ' id="fpNotPassed"') + '>' + hint + '</p>' : '',
     slots: passed ? {primary: '<button class="btn" id="fpUse">' + tx(beside ? 'loop.apply' : 'loop.install') + '</button>', secondary: no}
       : probeStep ? {primary: '<button class="btn" id="fpRun">' + tx('not.run') + '</button>', secondary: no} : {primary: no}};

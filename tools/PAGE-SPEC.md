@@ -71,6 +71,7 @@ Language: `navigator.language` starting `de` selects German, else English (§11)
 | probe question | the question | first option |
 | passed candidate | `loop.candidate` | `loop.install`, or `loop.apply` with `loop.apply.note` when the panel is already beside the probe |
 | not passed | `loop.notpassed` | `loop.no` |
+| not drawn (`probe_draws` false) | `loop.notdrawn` | `loop.no` |
 | test consent, failed | `test.head`, `test.failed` | `consent.try`, `test.again` |
 | not found | `loop.notfound` | none primary (§14) |
 | not recognised | `notrec.head`, with a finding `notrec.found` | none primary (kept for WEB-70's support request); secondary `notrec.help` |

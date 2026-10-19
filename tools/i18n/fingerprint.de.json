@@ -144,6 +144,7 @@
   "card.source.link": "den Quellen bei {host}",
   "card.source.maker": "den Quellen des Herstellers",
   "loop.notpassed": "Nicht installiert: Die Probe hat diesen Kandidaten nicht bestanden, deshalb wird nichts auf dein Board geschrieben.",
+  "loop.notdrawn": "Die Probe kann auf dem Display-Anschluss dieses Boards nicht zeichnen, deshalb hat sie diesen Kandidaten nicht getestet und es wird nichts auf dein Board geschrieben.",
   "loop.needs.probe": "Der nächste Schritt des Dienstes läuft auf der Probe, die nicht mehr auf dem Board ist. Es wird nichts installiert, bevor die Probe bestanden ist: Starte die Probe noch einmal, versuche den nächsten Kandidaten, geh zurück zur Liste oder brich ab.",
   "loop.slow": "Ich lese noch; dieses Board antwortet langsam.",
   "loop.measuring": "Die Probe misst dieses Board; es wird nichts installiert, bevor sie bestanden ist.",

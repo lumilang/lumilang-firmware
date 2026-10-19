@@ -144,6 +144,7 @@
   "card.source.link": "the sources at {host}",
   "card.source.maker": "its maker’s sources",
   "loop.notpassed": "Not installed: the probe did not pass this candidate, so nothing is written to your board.",
+  "loop.notdrawn": "The probe cannot draw on this board’s display connection, so it did not test this candidate and nothing is written to your board.",
   "loop.needs.probe": "The service's next step runs on the probe, which is no longer on the board. Nothing is installed until the probe has passed: run the probe again, try the next candidate, go back to the list, or stop.",
   "loop.slow": "Still reading; this board is slow to answer.",
   "loop.measuring": "The probe is measuring this board; nothing is installed until it has passed.",
