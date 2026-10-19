@@ -18,6 +18,8 @@ import sys
 import tempfile
 from pathlib import Path
 
+import optional_submodules
+
 MAX_BEHIND = 10
 REMOTE = "https://github.com/{}.git"
 PULL_REQUEST = re.compile(r"\(#(\d+)\)\s*$|^Merge pull request #(\d+)")
@@ -39,8 +41,9 @@ def submodules(root, paths):
         name, _, field = key[len("submodule."):].rpartition(".")
         fields.setdefault(name, {})[field] = value
     found = []
+    optional = optional_submodules.optional_modules(root)
     for entry in fields.values():
-        if paths and entry["path"] not in paths:
+        if paths and entry["path"] not in paths or not paths and entry["path"] in optional:
             continue
         listing = subprocess.run(["git", "ls-tree", "HEAD", entry["path"]], cwd=root, capture_output=True, text=True)
         tree = listing.stdout.split() if listing.returncode == 0 else []
@@ -124,11 +127,14 @@ def selftest_submodules(tree, pin):
     """.gitmodules and the tree's gitlinks are read; a path it lacks is refused."""
     git_in(tree, "init", "-q")
     Path(tree, ".gitmodules").write_text('[submodule "a"]\n\tpath = a\n\turl = https://github.com/o/a.git\n'
-                                          '[submodule "b"]\n\tpath = b\n\turl = git@github.com:o/b.git\n')
-    for path, sha in (("a", pin), ("b", "2" * 40)):
+                                          '[submodule "b"]\n\tpath = b\n\turl = git@github.com:o/b.git\n'
+                                          '[submodule "c"]\n\tpath = c\n\turl = https://github.com/o/c.git\n\tupdate = none\n')
+    for path, sha in (("a", pin), ("b", "2" * 40), ("c", "3" * 40)):
         git_in(tree, "update-index", "--add", "--cacheinfo", f"160000,{sha},{path}")
     git_in(tree, "commit", "-q", "-m", "pins")
-    failures = [] if submodules(tree, []) == [("a", pin, "o/a"), ("b", "2" * 40, "o/b")] else ["pins read from the tree and .gitmodules"]
+    failures = [] if submodules(tree, []) == [("a", pin, "o/a"), ("b", "2" * 40, "o/b")] else ["pins read from the tree and .gitmodules, an opt-in one left out"]
+    if submodules(tree, ["c"]) != [("c", "3" * 40, "o/c")]:
+        failures.append("an opt-in submodule named on the command line was not checked")
     try:
         submodules(tree, ["nope"])
         failures.append("a path .gitmodules lacks was not refused")

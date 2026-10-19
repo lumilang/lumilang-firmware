@@ -143,4 +143,4 @@ Resolved by the IDF component manager at build time within each constraint; no `
 | wasi-sdk | `34.0` | Apache-2.0 WITH LLVM-exception | https://github.com/WebAssembly/wasi-sdk | compiles wasm plugins (calculator-wasm ships in the esp32s3 set) with -nostdlib, so no wasi-libc ships; provisioned by .github/actions/wasi-sdk |
 | wamr (host) | `~2.4.0` | Apache-2.0 WITH LLVM-exception | https://github.com/bytecodealliance/wasm-micro-runtime | the host-tier interpreter the plugin harness runs wasm plugins in, at cap_wasm's pin |
 
-Submodules (`lumilang-tools`, `lumilang-ha`, `lumilang-business`, `lumilang-mcp`, `lumilang-fleet-api`) are other products; the firmware build reads none of them.
+Submodules (`lumilang-tools`, `lumilang-ha`, `lumilang-business`, `lumilang-mcp`, `lumilang-fleet-api`, `specs`) are other products; the firmware build reads none of them.

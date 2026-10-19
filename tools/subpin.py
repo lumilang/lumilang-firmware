@@ -16,6 +16,8 @@ import sys
 import tempfile
 from pathlib import Path
 
+import optional_submodules
+
 NULL = "0" * 40
 
 
@@ -59,7 +61,10 @@ def problem(path, sha):
 def check():
     head = git("rev-parse", "HEAD").stdout.strip()
     pins = moved_pins(base_sha(head), head)
-    bad = [p for p in (problem(path, sha) for path, sha in pins.items()) if p]
+    # An `update = none` module is not checked out here and the runner's token need not read it: prgate.py's submodules verdict asks its origin. @req PLAB-40
+    optional = optional_submodules.optional_modules()
+    pins = {path: sha for path, sha in pins.items() if path not in optional}
+    bad = [message for message in (problem(path, sha) for path, sha in pins.items()) if message]
     print("\n".join("FAIL " + b for b in bad) or "subpin: %d pointer(s) moved, each on its default branch" % len(pins))
     return 1 if bad else 0
 
@@ -114,6 +119,13 @@ def selftest():
         got = problem("sub", pins["B"])
         print(("ok   " if "not checked out" in got else "FAIL ") + "a submodule left at another commit: " + got)
         bad += [] if "not checked out" in got else ["unchecked"]
+        run("config", "-f", ".gitmodules", "submodule.sub.update", "none", cwd=sup)
+        event = Path(t) / "event.json"
+        event.write_text(json.dumps({"pull_request": {"base": {"sha": base}}}))
+        os.environ["GITHUB_EVENT_PATH"] = str(event)
+        ok = check() == 0
+        print(("ok   " if ok else "FAIL ") + "an optional module's off-branch pin is left to prgate, not failed here")
+        bad += [] if ok else ["optional"]
     return 1 if bad else 0
 
 

@@ -1,0 +1,5 @@
+[submodule "specs"]
+	path = specs
+	url = https://github.com/OWNER/display-fleet-display-specs.git
+	update = none
+	shallow = true
