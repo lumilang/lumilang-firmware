@@ -245,9 +245,6 @@ void probe_panel_rgb_timing(const pl_rgb_timing_t *t);
  * so a board handed the generated default where a corrected timing was needed
  * comes up showing exactly the fault the correction removed. */
 bool probe_panel_rgb_used(pl_rgb_timing_t *out);
-/* The init bus the panel that is up was brought up with, and whether an init
- * was sent on it (@req HW-31). */
-bool probe_panel_init_spi(int out[3]);
 /* Try the known causes of a lit-but-blank panel, one at a time. */
 void probe_panel_swap_halves(bool on);
 /* Whether the bus is up with its two data halves exchanged - the rescue's

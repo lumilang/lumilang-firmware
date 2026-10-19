@@ -160,8 +160,8 @@ def matrix_rows(manifest, sources, gate, belief):
     for path, (_, what) in PATHS.items():
         home = "rgb" if path == "init-over-expander" else "dsi" if path == "revision-probe" else "spi"
         for chip in CHIPS:
-            # No row for the P4's expander lines: SPI is not drawn there (G-05) and its DSI boards are G-01's rows.
-            if chip in PERIPHERAL.get(home, CHIPS) and (path, chip) != ("expander-lines", "ESP32-P4"):
+            # No P4 row for the expander paths: SPI and RGB are not drawn there (G-05) and its DSI boards are G-01's rows.
+            if chip in PERIPHERAL.get(home, CHIPS) and not (chip == "ESP32-P4" and path in ("expander-lines", "init-over-expander")):
                 rows.append(row("path", "any", path, chip, path in panel_paths, path in probe_paths, belief[(chip, home)], what))
     for entry in rows:
         entry["finding"] = finding_of(entry)

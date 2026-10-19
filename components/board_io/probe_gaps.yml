@@ -12,10 +12,6 @@ gaps:
     bus: qspi
     issue: display-fleet#2597
     why: the probe's image leaves CONFIG_BOARD_IO_BUS_QSPI off, so the AXS15231B, SH8601 and CO5300 AMOLED boards cannot be drawn
-  - id: G-04
-    keys: [path:any:init-over-expander]
-    issue: display-fleet#2599
-    why: the probe clocks an ST7701 init out on GPIOs only (ispi=), so a board whose init bus is on expander pins is driven without its init
   - id: G-05
     keys: [bus:spi:open, bus:i80:open, bus:rgb:open, driver:spi:*, driver:i80:*, controller:rgb:*]
     issue: display-fleet#2600

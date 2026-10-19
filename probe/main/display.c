@@ -171,14 +171,6 @@ static void release_init_pins(void)
 
 static bool s_init_sent;
 
-bool probe_panel_init_spi(int out[3])
-{
-    for (int i = 0; i < 3; i++) {
-        out[i] = s_init_sent ? s_init_spi[i] : -1;
-    }
-    return s_init_sent;
-}
-
 void probe_panel_rgb_timing(const pl_rgb_timing_t *t)
 {
     if (t) {
@@ -518,8 +510,20 @@ static void rgb_report_up(const probe_board_t *b, const pl_rgb_timing_t *tp,
 static bool rgb_send_init(const probe_board_t *b)
 {
     s_init_sent = false;
-    if (!pl_panel_init_sendable(b->controller)
-        || !pl_panel_init_pins_usable(s_init_spi)) {
+    if (!pl_panel_init_sendable(b->controller)) {
+        return true;
+    }
+    const st7701_port_t *port = board_io_expander_lines_init_port();   /* @req HW-152: as the panel, expander pins first */
+    if (port) {
+        int steps = 0;
+        const st7701_op_t *sequence = board_io_st7701_sequence(b->id, &steps);
+        board_io_st7701_send(port, sequence, steps);
+        s_init_sent = true;
+        probe_emitf("{\"t\":\"init\",\"id\":\"%s\",\"controller\":\"%s\",\"via\":\"expander\",\"ops\":%d}",
+                    b->id, b->controller, steps);
+        return true;
+    }
+    if (!pl_panel_init_pins_usable(s_init_spi)) {
         return true;
     }
     int ip[3] = {s_init_spi[0], s_init_spi[1], s_init_spi[2]};
@@ -536,7 +540,7 @@ static bool rgb_send_init(const probe_board_t *b)
     int steps = 0;
     board_io_st7701_sequence(b->id, &steps);
     probe_emitf("{\"t\":\"init\",\"id\":\"%s\",\"controller\":\"%s\","
-                "\"cs\":%d,\"sck\":%d,\"sda\":%d,\"ops\":%d}",
+                "\"via\":\"gpio\",\"cs\":%d,\"sck\":%d,\"sda\":%d,\"ops\":%d}",
                 b->id, b->controller, ip[0], ip[1], ip[2], steps);
     return true;
 }

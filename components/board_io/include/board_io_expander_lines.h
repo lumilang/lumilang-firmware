@@ -6,6 +6,7 @@
 #include "board_io.h"
 #include "board_io_expander.h"
 #include "board_io_power.h"
+#include "board_io_st7701.h"
 #include "esp_err.h"
 
 typedef struct {
@@ -25,6 +26,8 @@ esp_err_t board_io_expander_lines_start(const board_io_expander_wiring_t *wiring
 bool board_io_expander_lines_role(board_io_expander_role_t role, bool on);
 /* The line's own chip, for a controller whose init bus sits on it (HW-89); NULL when none is up. */
 board_io_expander_handle_t board_io_expander_lines_chip(void);
+/* @req HW-89. The ST7701 3-wire bus on the init_cs, init_sck and init_sda pins of the chip that is up; NULL when the wiring lacks one. */
+const st7701_port_t *board_io_expander_lines_init_port(void);
 /* The wiring the chip came up on, for a touch part that may share its bus; NULL when none is up. */
 const board_io_expander_wiring_t *board_io_expander_lines_wiring(void);
 /* Backlight and power off, the chips and their bus closed. The panel never calls it; the probe does between steps. */

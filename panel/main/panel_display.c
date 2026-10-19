@@ -1294,24 +1294,8 @@ static board_io_sync_t panel_sync(const panel_config_t *c)
  * is sent nothing; an ST7701 scans nothing until its 3-wire init arrives, so
  * that goes first (@req HW-31). The whole-panel frame buffer needs PSRAM. */
 #if SOC_LCD_RGB_SUPPORTED
-/* @req HW-89. The ST7701's 3-wire bus on expander pins: cs, sck, sda are the last three expander roles. */
-static void init_pin(void *context, int which, int level)
-{
-    (void) context;
-    board_io_expander_set(board_io_expander_lines_chip(), s_cfg.expander_pins[BOARD_IO_EXPANDER_INIT_CS + which], level);
-}
-
-static void init_wait(void *context, int ms)
-{
-    (void) context;
-    vTaskDelay(pdMS_TO_TICKS(ms));
-}
-
 static esp_err_t start_rgb(const panel_config_t *c)
 {
-    static const st7701_port_t EXPANDER_PORT = {.pin = init_pin, .wait_ms = init_wait};
-    const int *wired = &c->expander_pins[BOARD_IO_EXPANDER_INIT_CS];
-    bool on_expander = board_io_expander_lines_chip() && wired[0] >= 0 && wired[1] >= 0 && wired[2] >= 0;
     board_io_rgb_t rgb = {
         .controller = c->controller,
         .width = c->width, .height = c->height,
@@ -1323,7 +1307,7 @@ static esp_err_t start_rgb(const panel_config_t *c)
         .data = c->data,
         .init_spi = c->init_spi,
         .board = c->id,
-        .init_port = on_expander ? &EXPANDER_PORT : NULL,
+        .init_port = board_io_expander_lines_init_port(),
         .bounce_lines = board_io_rgb_bounce_lines(c->rgb.bb_lines, c->width, c->height,
                                                   heap_caps_get_free_size(MALLOC_CAP_INTERNAL | MALLOC_CAP_DMA)),
         .restart_vsync = c->rgb.restart_vsync,

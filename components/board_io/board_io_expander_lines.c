@@ -46,6 +46,25 @@ bool board_io_expander_lines_role(board_io_expander_role_t role, bool on)
     return true;
 }
 
+static void init_pin(void *context, int which, int level)
+{
+    (void) context;
+    board_io_expander_set(s_chip, s_wiring.pins[BOARD_IO_EXPANDER_INIT_CS + which], level);
+}
+
+static void init_wait(void *context, int ms)
+{
+    (void) context;
+    vTaskDelay(pdMS_TO_TICKS(ms));
+}
+
+const st7701_port_t *board_io_expander_lines_init_port(void)
+{
+    static const st7701_port_t PORT = {.pin = init_pin, .wait_ms = init_wait};
+    const int *wired = &s_wiring.pins[BOARD_IO_EXPANDER_INIT_CS];
+    return s_chip && wired[0] >= 0 && wired[1] >= 0 && wired[2] >= 0 ? &PORT : NULL;
+}
+
 /* A hold that cannot be driven is said and skipped. */
 static void holds_drive(board_io_expander_kind_t kind, i2c_master_bus_handle_t bus)
 {
