@@ -150,8 +150,6 @@ static char                   s_probe_said[16];
 static volatile bool          s_probe_seen;
 static unsigned               s_probe_round;
 static int                    s_probe_misses;   /* a grant is dropped after two rounds without an echo */
-static esp_timer_handle_t     s_grant_timer;    /* writes the grant on esp_timer's internal-RAM stack */
-static volatile bool          s_grant_wanted;
 
 /* The downlink. One topic, one verb: "check now". */
 static char                   s_ota_topic[64];
@@ -273,27 +271,18 @@ static bool grant_kept(void)
     return ok && s_key_id[0] && strcmp(kept, s_key_id) == 0;
 }
 
-static void grant_write(void *unused)
+/* Publisher task: its stack must be internal RAM, a flash access on a PSRAM stack asserts. @req DEV-35 */
+static void grant_keep(bool granted)
 {
-    (void) unused;
     nvs_handle_t handle;
     if (nvs_open(GRANT_NAMESPACE, NVS_READWRITE, &handle) != ESP_OK) {
         return;
     }
-    esp_err_t written = s_grant_wanted ? nvs_set_str(handle, GRANT_KEY, s_key_id) : nvs_erase_key(handle, GRANT_KEY);
+    esp_err_t written = granted ? nvs_set_str(handle, GRANT_KEY, s_key_id) : nvs_erase_key(handle, GRANT_KEY);
     if (written == ESP_OK) {
         nvs_commit(handle);
     }
     nvs_close(handle);
-}
-
-/* A flash write asserts on a PSRAM stack, the publisher's: esp_timer's task writes. Busy or absent: the next round asks again. @req DEV-35 */
-static void grant_keep(bool granted)
-{
-    s_grant_wanted = granted;
-    if (s_grant_timer) {
-        esp_timer_start_once(s_grant_timer, 0);
-    }
 }
 
 static void client_config(esp_mqtt_client_config_t *config)
@@ -538,11 +527,7 @@ void panel_mqtt_log_start(const char *device_id, panel_ota_cb_t progress)
      * (panel_plug_req_publish). */
     panel_plug_req_bind(plug_ask, NULL);
 
-    /* 7.7 KB of lines and the publisher's stack go to PSRAM where there is
-     * some: neither is touched with the flash cache off - the hook runs only
-     * from a log call, and the publisher writes no flash (grant_keep). */
-    const esp_timer_create_args_t grant_args = { .callback = grant_write, .name = "mqttlog_grant" };
-    esp_timer_create(&grant_args, &s_grant_timer);
+    /* The 7.7 KB of lines go to PSRAM where there is some; the publisher's stack stays internal. */
     s_q = xQueueCreateWithCaps(QUEUE_LEN, sizeof(line_t), MALLOC_CAP_SPIRAM);
     if (!s_q) {
         s_q = xQueueCreate(QUEUE_LEN, sizeof(line_t));
@@ -564,13 +549,9 @@ void panel_mqtt_log_start(const char *device_id, panel_ota_cb_t progress)
     esp_mqtt_client_register_event(s_cli, ESP_EVENT_ANY_ID, on_mqtt, NULL);
     esp_mqtt_client_start(s_cli);
 
-    /* 4 KB, and started before the hook is installed so there is a consumer
-     * for the first line the hook produces. */
-    BaseType_t up = pdFAIL;
-#if CONFIG_SPIRAM_ALLOW_STACK_EXTERNAL_MEMORY
-    up = xTaskCreateWithCaps(pub_task, "mqttlog", 4096, NULL, 3, &s_pub, MALLOC_CAP_SPIRAM);
-#endif
-    if (up != pdPASS && xTaskCreate(pub_task, "mqttlog", 4096, NULL, 3, &s_pub) != pdPASS) {
+    /* 4 KB of internal RAM (it reads and writes NVS), started before the hook is installed so there is a consumer
+     * for the first line the hook produces. @req DEV-35 */
+    if (xTaskCreate(pub_task, "mqttlog", 4096, NULL, 3, &s_pub) != pdPASS) {
         ESP_LOGW(TAG, "no room for the task; logs stay on the console");
         return;
     }
