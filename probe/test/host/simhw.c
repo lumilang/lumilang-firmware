@@ -12,6 +12,7 @@
 
 #include "idf_all.h"
 #include "lcd_trace.h"
+#include "board_io_display.h"
 #include "board_io_expander.h"
 #include "epd_panel.h"
 #include "panel_map.h"
@@ -85,6 +86,9 @@ void *heap_caps_malloc(size_t bytes, uint32_t caps) { (void) caps; return bytes 
 size_t heap_caps_get_largest_free_block(uint32_t caps) { (void) caps; return heap_max() < 200u * 1024u ? heap_max() : 200u * 1024u; }
 size_t heap_caps_get_free_size(uint32_t caps)
 {
+    if ((caps & MALLOC_CAP_SPIRAM) && getenv("SIM_PSRAM_FREE")) {   /* @req HW-154: a P4 with less PSRAM than two frames */
+        return (size_t) atol(getenv("SIM_PSRAM_FREE"));
+    }
     return (caps & MALLOC_CAP_SPIRAM) ? esp_psram_get_size() - (1u << 20)
                                       : 200u * 1024u;
 }
@@ -414,8 +418,8 @@ esp_err_t i2c_master_bus_rm_device(i2c_master_dev_handle_t d)
     return ESP_OK;
 }
 
-/* @req HW-152. board_io_expander.c and board_io_i2c.c are not built here: they are a log of what board_io_expander_lines.c asked of them,
- * one word per call (`open:CH422G@0x24/21,22`, `P4=1`, `close`), read back as expander_ops=. SIM_EXPANDER_ABSENT=1: no chip answers. */
+/* @req HW-152. board_io_expander.c, board_io_i2c.c and board_io_dsi.c are not built here: they are a log of what the firmware asked of them,
+ * one word per call (`open:CH422G@0x24/21,22`, `P4=1`, `dsi:open:...`, `close`), read back as expander_ops=. SIM_EXPANDER_ABSENT=1: no chip answers. */
 static char s_expander_log[2048];
 static void expander_note(const char *format, ...) __attribute__((format(printf, 1, 2)));
 static void expander_note(const char *format, ...)
@@ -482,6 +486,27 @@ void board_io_expander_close(board_io_expander_handle_t expander)
         free(expander);
     }
 }
+
+/* @req HW-154. SIM_REVISION=ADDRESS[:BYTE]: that address answers, and its register 0 reads BYTE; none set, no revision answers. */
+static bool revision_answers(void *context, uint8_t address)
+{
+    (void) context;
+    return getenv("SIM_REVISION") && strtol(getenv("SIM_REVISION"), NULL, 0) == address;
+}
+
+static bool revision_read(void *context, uint8_t address, uint16_t register_index, uint8_t *value)
+{
+    const char *colon = getenv("SIM_REVISION") ? strchr(getenv("SIM_REVISION"), ':') : NULL;
+    (void) context; (void) address;
+    *value = colon ? (uint8_t) atoi(colon + 1) : 0;
+    return colon && register_index == 0;
+}
+
+board_io_revision_bus_t board_io_i2c_revision_asker(i2c_master_bus_handle_t bus)
+{
+    return (board_io_revision_bus_t) {.answers = revision_answers, .read = revision_read, .context = bus};
+}
+
 
 uint16_t board_io_expander_claims(board_io_expander_kind_t kind)
 {
@@ -1017,6 +1042,39 @@ esp_err_t esp_lcd_new_rgb_panel(const esp_lcd_rgb_panel_config_t *c,
     *out = &s_panel_obj;
     return ESP_OK;
 }
+
+#if SOC_MIPI_DSI_SUPPORTED
+/* SIM_DSI_FAIL=1: the panel does not come up. The frame is the panel's size, as the DPI panel's PSRAM frame is. */
+esp_err_t board_io_dsi_open(const board_io_dsi_t *config, esp_lcd_panel_handle_t *panel, esp_lcd_panel_io_handle_t *command_io)
+{
+    HAL_DRIVE();
+    expander_note("dsi:open:%s@%dx%d/%dx%d/ldo%d:%d/pclk%d/sync%d,%d,%d,%d,%d,%d/rst%d%s", config->controller, config->width, config->height, config->lanes, config->lane_mbps,
+                  config->ldo_channel, config->ldo_millivolts, config->pclk_hz, config->sync.hsync_pulse, config->sync.hsync_back, config->sync.hsync_front, config->sync.vsync_pulse,
+                  config->sync.vsync_back, config->sync.vsync_front, config->reset_gpio, config->bgr ? "/bgr" : "");
+    if (getenv("SIM_DSI_FAIL")) {
+        return ESP_FAIL;
+    }
+    g_lcd.bus = BUS_DSI;
+    g_lcd.exists = true;
+    g_lcd.fbw = config->width;
+    g_lcd.fbh = config->height;
+    g_lcd.fb = calloc((size_t) g_lcd.fbw * (size_t) g_lcd.fbh, sizeof(uint16_t));
+    g_lcd.started = true;
+    world_lcd_started();
+    struct sim_lcd_io *io = calloc(1, sizeof *io);
+    io->touch = true;
+    *command_io = io;
+    *panel = &s_panel_obj;
+    return ESP_OK;
+}
+
+void board_io_dsi_close(esp_lcd_panel_handle_t panel, esp_lcd_panel_io_handle_t command_io)
+{
+    expander_note("dsi:close");
+    esp_lcd_panel_del(panel);
+    free(command_io);
+}
+#endif
 
 esp_err_t esp_lcd_panel_reset(esp_lcd_panel_handle_t panel)
 {

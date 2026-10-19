@@ -1919,26 +1919,6 @@ static esp_err_t start_lcd(const panel_config_t *c, int span)
     return ESP_OK;
 }
 
-/* @req HW-90. What the revision probe asks of the touch bus: an address that answers, a 16-bit register's byte. */
-static bool revision_answers(void *context, uint8_t address)
-{
-    return i2c_master_probe(context, address, BOARD_IO_I2C_TIMEOUT_MS) == ESP_OK;
-}
-
-static bool revision_read(void *context, uint8_t address, uint16_t register_index, uint8_t *value)
-{
-    i2c_device_config_t device = {.dev_addr_length = I2C_ADDR_BIT_LEN_7, .device_address = address,
-                                  .scl_speed_hz = 100000};
-    i2c_master_dev_handle_t handle = NULL;
-    if (i2c_master_bus_add_device(context, &device, &handle) != ESP_OK) {
-        return false;
-    }
-    uint8_t bytes[2] = {(uint8_t) (register_index >> 8), (uint8_t) register_index};
-    esp_err_t result = i2c_master_transmit_receive(handle, bytes, 2, value, 1, BOARD_IO_I2C_TIMEOUT_MS);
-    i2c_master_bus_rm_device(handle);
-    return result == ESP_OK;
-}
-
 /* @req HW-90. A board whose panel changed under its name: the revision its touch bus confirms, once the expander has
  * let its touch out of reset, replaces the line's controller, link, timing and touch; with none, the line's, said.
  * The configuration to drive from here on: s_cfg. */
@@ -1950,7 +1930,7 @@ static const panel_config_t *pick_revision(void)
         return &s_cfg;
     }
     vTaskDelay(pdMS_TO_TICKS(table->settle_ms));
-    board_io_revision_bus_t asker = {.answers = revision_answers, .read = revision_read, .context = bus};
+    board_io_revision_bus_t asker = board_io_i2c_revision_asker(bus);
     const board_io_revision_t *found = board_io_revision_pick(table, &asker);
     if (!found) {
         ESP_LOGE(TAG, "%s: none of its %d panel revisions answered on sda %d scl %d - driving the line's %s",

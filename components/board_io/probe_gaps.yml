@@ -6,7 +6,7 @@ gaps:
     keys: [bus:dsi:open, controller:dsi:*, path:any:revision-probe]
     bus: dsi
     issue: display-fleet#2596
-    why: the probe opens no MIPI-DSI bus, so the Tab5 and every other P4 DSI board is offered but never drawn (SRV-89)
+    why: the probe draws on MIPI-DSI since HW-154, but the service's probeDraws still says no on a P4, so those boards are offered and never drawn (SRV-89, SRV-102) until the probe reports its buses (HW-153)
   - id: G-02
     keys: [bus:qspi:open, driver:qspi:*]
     bus: qspi

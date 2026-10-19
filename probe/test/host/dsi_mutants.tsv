@@ -1,0 +1,16 @@
+# name	sed edit on probe/main/display.c
+the DSI bus is not dispatched	s/return dsi_panel_up(b);/return false;/
+the revision is not asked	s/dsi_pick_revision(board, \&dsi);/;/
+the revision's controller is not applied	s/dsi->controller = found->controller;/;/
+the revision's lane rate is not applied	s/dsi->lane_mbps = found->lane_mbps;/;/
+the revision's timing is not applied	s/dsi->pclk_hz = found->pclk_hz;/;/
+the PSRAM is not checked	s/if (psram < frames) {/if (0) {/
+a failed open is ignored	s/esp_err_t error = board_io_dsi_open(\&dsi, \&s_panel, \&s_io);/esp_err_t error = (board_io_dsi_open(\&dsi, \&s_panel, \&s_io), ESP_OK);/
+the lane count is not carried	s/.lanes = board->dsi\[0\]/.lanes = 0/
+the lane rate is not carried	s/.lane_mbps = board->dsi\[1\]/.lane_mbps = 0/
+the LDO is not carried	s/.ldo_channel = board->dsi\[2\], .ldo_millivolts = board->dsi\[3\]/.ldo_channel = 0, .ldo_millivolts = 0/
+the pixel clock is not carried	s/.pclk_hz = timing.pclk_hz,/.pclk_hz = 0,/
+the sync figures are not carried	s/.sync = {timing.hsync_pulse_width, timing.hsync_back_porch/.sync = {0, timing.hsync_back_porch/
+the reset GPIO is not carried	s/.reset_gpio = lcd_pin(board->sig\[0\]), .bgr = s_bgr,/.reset_gpio = -1, .bgr = s_bgr,/
+the DSI is not closed with the panel	s/board_io_dsi_close(s_panel, s_io);/;/
+the DSI map's own driver check is skipped	s/bool known = board_io_dsi_controller(board_io_panel_kind(map->controller));/bool known = true;/

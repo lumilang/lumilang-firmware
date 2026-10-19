@@ -147,6 +147,8 @@ typedef struct {
  * framebuffers. ESP_ERR_NOT_SUPPORTED, said, for a controller with no DSI driver here. */
 esp_err_t board_io_dsi_open(const board_io_dsi_t *config, esp_lcd_panel_handle_t *panel,
                             esp_lcd_panel_io_handle_t *command_io);
+/* @req HW-154. What the last open took, given back in reverse: the panel, the DBI channel, the bus, the LDO. The panel never calls it; the probe does between steps. */
+void board_io_dsi_close(esp_lcd_panel_handle_t panel, esp_lcd_panel_io_handle_t command_io);
 
 /* Called once a flushed area is in the framebuffer; from an ISR, or from inside draw_bitmap where the CPU copied. */
 typedef void (*board_io_dsi_copied_t)(void *context);

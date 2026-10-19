@@ -26,8 +26,10 @@
 #include "esp_private/esp_gpio_reserve.h"
 #include "esp_lcd_panel_io.h"
 #include "soc/soc_caps.h"
-#if SOC_LCD_RGB_SUPPORTED
+#if SOC_LCD_RGB_SUPPORTED || SOC_MIPI_DSI_SUPPORTED
 #include "esp_heap_caps.h"
+#endif
+#if SOC_LCD_RGB_SUPPORTED
 #include "esp_lcd_panel_rgb.h"
 #endif
 #include "esp_lcd_panel_ops.h"
@@ -53,6 +55,9 @@
 static esp_lcd_i80_bus_handle_t   s_i80;
 #endif
 static bool                       s_spi_bus_up;
+#if SOC_MIPI_DSI_SUPPORTED
+static bool                       s_dsi;     /* s_panel and s_io are board_io_dsi_open's, so its bus and LDO go back with them (HW-154) */
+#endif
 static const probe_board_t       *s_epd_board; /* set while the driver in use is an e-paper's: no backlight, its pins let go on the way down (HW-98) */
 static esp_lcd_panel_io_handle_t  s_io;
 static esp_lcd_panel_handle_t     s_panel;
@@ -225,7 +230,7 @@ void probe_panel_gap(int x, int y)
 {
     s_gap_x = x;
     s_gap_y = y;
-    if (s_panel && s_up && s_up->bus != BUS_RGB) {
+    if (s_panel && s_up && s_up->bus != BUS_RGB && s_up->bus != BUS_DSI) {
         esp_lcd_panel_set_gap(s_panel, x, y);
     }
 }
@@ -394,6 +399,13 @@ static void driver_say(const char *controller, const board_io_panel_driver_t *dr
 bool probe_driver_check(const lamp_map_t *map)
 {
     char why[64];
+    if (map->bus == PL_BUS_DSI) {   /* @req HW-154 */
+        bool known = board_io_dsi_controller(board_io_panel_kind(map->controller));
+        snprintf(why, sizeof why, known ? "the controller this map declares" : "no DSI driver for %s", map->controller);
+        probe_emitf("{\"t\":\"driver\",\"controller\":\"%s\",\"using\":\"%s\",\"why\":\"%s\"%s}", map->controller, known ? "dsi" : "none", why,
+                    known ? "" : ",\"drove\":[]");
+        return known;
+    }
     if (map->bus == PL_BUS_RGB) {
         bool missing = panel_init_unavailable(map->controller);
         if (missing) {
@@ -438,9 +450,11 @@ void probe_panel_down(void)
             probe_release_one(bl);
         }
     }
-    board_io_expander_lines_stop();
     s_sync_draw = false;
     release_init_pins();
+#if SOC_MIPI_DSI_SUPPORTED
+    if (s_dsi)   { board_io_dsi_close(s_panel, s_io); s_panel = NULL; s_io = NULL; s_dsi = false; }
+#endif
     if (s_panel) { esp_lcd_panel_del(s_panel); s_panel = NULL; }
     if (s_io)    { esp_lcd_panel_io_del(s_io);  s_io = NULL; }
 #if SOC_LCD_I80_SUPPORTED
@@ -448,6 +462,7 @@ void probe_panel_down(void)
 #endif
     if (s_spi_bus_up) { board_io_spi_bus_close(); s_spi_bus_up = false; }
     epd_release_pins();
+    board_io_expander_lines_stop();   /* last: the panel is told to stop scanning before its power goes */
     s_up = NULL;
 }
 
@@ -462,7 +477,7 @@ void probe_panel_down(void)
 /* The three things every bus does once its panel is actually up. */
 static void panel_now_up(const probe_board_t *b)
 {
-    if (b->bus != BUS_RGB && (s_gap_x || s_gap_y)) {
+    if (b->bus != BUS_RGB && b->bus != BUS_DSI && (s_gap_x || s_gap_y)) {
         esp_lcd_panel_set_gap(s_panel, s_gap_x, s_gap_y);
     }
     if (!s_epd_board) {
@@ -747,6 +762,80 @@ static bool rgb_panel_up(const probe_board_t *b)
 }
 #endif
 
+/* @req HW-154. ---- MIPI-DSI (ESP32-P4): board_io's call, as the panel makes it ------------------------------
+ *
+ * The reset is the expander's (the lines are up before this), the revision is told apart on the touch bus the
+ * expander shares, and DPI scans two PSRAM frames from the moment the panel is up, so the draw is synchronous as on rgb.
+ */
+#if SOC_MIPI_DSI_SUPPORTED
+/* The revision the bus confirms replaces the map's controller, lane rate and timing, as the panel's pick_revision does (HW-90). */
+static void dsi_pick_revision(const probe_board_t *board, board_io_dsi_t *dsi)
+{
+    const board_io_revisions_t *table = board_io_revisions(board->id);
+    const board_io_expander_wiring_t *lines = board_io_expander_lines_wiring();
+    i2c_master_bus_handle_t bus = table && lines ? board_io_i2c_bus(lines->bus[0], lines->bus[1]) : NULL;
+    if (!bus) {
+        return;
+    }
+    vTaskDelay(pdMS_TO_TICKS(table->settle_ms));
+    board_io_revision_bus_t asker = board_io_i2c_revision_asker(bus);
+    const board_io_revision_t *found = board_io_revision_pick(table, &asker);
+    if (!found) {
+        probe_emitf("{\"t\":\"revision\",\"id\":\"%s\",\"picked\":null,\"msg\":\"none of its %d panel revisions answered on sda %d scl %d - "
+                    "the map's own %s is driven\"}", board->id, table->count, lines->bus[0], lines->bus[1], board->controller);
+        return;
+    }
+    dsi->controller = found->controller;
+    dsi->lane_mbps = found->lane_mbps;
+    dsi->pclk_hz = found->pclk_hz;
+    dsi->sync = (board_io_sync_t) {found->hsync_pulse, found->hsync_back, found->hsync_front, found->vsync_pulse, found->vsync_back, found->vsync_front};
+    probe_emitf("{\"t\":\"revision\",\"id\":\"%s\",\"picked\":\"%s\",\"controller\":\"%s\",\"lane_mbps\":%d,\"pclk_hz\":%d}", board->id, found->name,
+                found->controller, found->lane_mbps, found->pclk_hz);
+}
+
+static bool dsi_panel_up(const probe_board_t *board)
+{
+    pl_rgb_timing_t timing = s_rgb_timing;
+    board_io_dsi_t dsi = {
+        .controller = board->controller, .board = board->id, .width = board->width, .height = board->height,
+        .lanes = board->dsi[0], .lane_mbps = board->dsi[1], .ldo_channel = board->dsi[2], .ldo_millivolts = board->dsi[3],
+        .pclk_hz = timing.pclk_hz,
+        .sync = {timing.hsync_pulse_width, timing.hsync_back_porch, timing.hsync_front_porch, timing.vsync_pulse_width, timing.vsync_back_porch, timing.vsync_front_porch},
+        .reset_gpio = lcd_pin(board->sig[0]), .bgr = s_bgr,
+    };
+    dsi_pick_revision(board, &dsi);
+    size_t frames = 2 * (size_t) dsi.width * dsi.height * 2;   /* DPI scans two RGB565 frames out of PSRAM */
+    size_t psram = heap_caps_get_free_size(MALLOC_CAP_SPIRAM);
+    if (psram < frames) {
+        probe_emitf("{\"t\":\"refused\",\"id\":\"%s\",\"bus\":\"dsi\",\"fb_bytes\":%u,\"psram_free\":%u,\"msg\":\"a DSI panel scans two frames from PSRAM - "
+                    "%dx%d at 16bpp is %u bytes - and this board has %u bytes of usable PSRAM, which is a fact about the board and not the pin map\"}",
+                    board->id, (unsigned) frames, (unsigned) psram, dsi.width, dsi.height, (unsigned) frames, (unsigned) psram);
+        return false;
+    }
+    esp_err_t error = board_io_dsi_open(&dsi, &s_panel, &s_io);
+    if (error != ESP_OK) {
+        probe_emitf("{\"t\":\"err\",\"msg\":\"the %s panel did not come up over MIPI-DSI\",\"esp_err\":%d,\"id\":\"%s\"}", dsi.controller, (int) error, board->id);
+        s_panel = NULL;
+        s_io = NULL;
+        return false;
+    }
+    s_dsi = true;
+    s_sync_draw = true;
+    panel_now_up(board);
+    probe_emitf("{\"t\":\"roles\",\"bus\":\"dsi\",\"reset\":%d,\"backlight\":%d}", board->sig[0], board->sig[1]);
+    probe_emitf("{\"t\":\"dsi\",\"controller\":\"%s\",\"lanes\":%d,\"lane_mbps\":%d,\"ldo_channel\":%d,\"ldo_mv\":%d,\"pclk_hz\":%d,\"fb_bytes\":%u}",
+                dsi.controller, dsi.lanes, dsi.lane_mbps, dsi.ldo_channel, dsi.ldo_millivolts, dsi.pclk_hz, (unsigned) frames);
+    probe_emitf("{\"t\":\"panel\",\"board\":\"%s\",\"controller\":\"%s\",\"bus\":\"dsi\",\"size\":\"%dx%d\",\"up\":true}", board->id, dsi.controller, board->width, board->height);
+    return true;
+}
+#else
+static bool dsi_panel_up(const probe_board_t *board)
+{
+    (void) board;   /* pl_bus_probe_draws refused a DSI map on this die before it got here */
+    return false;
+}
+#endif
+
 /* The first pin this bring-up would give full drive that s_never_drive holds,
  * or -1. Only driven roles count: SPI MISO and an EPD's own BUSY slot are
  * inputs here and are never configured as outputs. */
@@ -758,6 +847,8 @@ static int never_driven_hit(const probe_board_t *b)
         for (int i = 0; i < 5; i++) {
             p[n++] = b->sig[SPI_OUT[i]];
         }
+    } else if (b->bus == BUS_DSI) {
+        p[n++] = b->sig[0];   /* the reset; the backlight is backlight()'s */
     } else {
         int ns = (b->bus == BUS_RGB) ? 4 : 5;   /* rgb de..pclk; i80 wr..rst */
         for (int i = 0; i < ns; i++) {
@@ -943,6 +1034,9 @@ bool probe_panel_up(const probe_board_t *b)
     if (b->bus == BUS_RGB) {
         return rgb_panel_up(b);
     }
+    if (b->bus == BUS_DSI) {
+        return dsi_panel_up(b);
+    }
 
     char why[64];
     const board_io_panel_driver_t *driver = choose_driver(b->controller, b->bus, b->sig[7], why, sizeof why);
@@ -1018,7 +1112,7 @@ static bool panel_drawable(void)
  */
 static void draw_done(void)
 {
-    bool rgb = s_up && s_up->bus == BUS_RGB && s_rgb_timing_set;
+    bool rgb = s_up && (s_up->bus == BUS_RGB || s_up->bus == BUS_DSI) && s_rgb_timing_set;
     probe_ask_settle_after(pl_settle_ms(rgb ? &s_rgb_timing : NULL));
 }
 
@@ -1304,6 +1398,7 @@ bool probe_panel_up_map(const lamp_map_t *map)
     s_scratch.mirror_y = map->mirror_y;
     for (int index = 0; index < 3; index++) { s_init_spi[index] = (signed char) map->init_spi[index]; }
     for (int index = 0; index < 4; index++) { s_scratch.touch[index] = PIN_UNKNOWN; }
+    for (int index = 0; index < 4; index++) { s_scratch.dsi[index] = map->dsi_link[index]; }
     s_scratch.touch_controller = "unknown";
     s_scratch.touch_addr = "0x00";
     pl_rgb_timing_t timing = map->rgb;

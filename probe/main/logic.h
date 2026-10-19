@@ -320,6 +320,7 @@ typedef struct {
     /* @req HW-152. exp, expa, expbus, expio, explow, expup, exhold as the setup line writes them; explow -1: unstated. */
     char expander[16], expander_holds[40];
     int expander_address, expander_bus[2], expander_pins[7], expander_low, expander_pull_up;
+    int dsi_link[4];   /* @req HW-154. dsi=lanes,Mbps a lane,LDO channel,LDO mV; the timing is rgb= */
     pl_rgb_timing_t rgb;
     char ignored[96];   /* keys kept out, comma-separated */
 } lamp_map_t;

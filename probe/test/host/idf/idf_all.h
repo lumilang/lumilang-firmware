@@ -71,6 +71,9 @@ BaseType_t xSemaphoreGiveFromISR(SemaphoreHandle_t s, BaseType_t *woken);
 #define SOC_LCD_I80_SUPPORTED 1
 #define SOC_USB_SERIAL_JTAG_SUPPORTED 1
 #define SOC_GPIO_PIN_COUNT 49
+#if CONFIG_IDF_TARGET_ESP32P4
+#define SOC_MIPI_DSI_SUPPORTED 1
+#endif
 #define SOC_LCD_I80_SUPPORTED 1
 
 /* ---- chip, efuse, flash, mac, heap ---------------------------------------- */

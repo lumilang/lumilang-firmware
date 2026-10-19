@@ -297,9 +297,9 @@ bool pl_measured_loaded(const char *state)
 /* @req HW-7 */
 bool pl_bus_probe_draws(pl_bus_t bus, pl_chip_t chip)
 {
-    /* @req HW-29 @req SRV-89. False on every P4 bus: the ranker offers that board as probe_draws:false and it is never drawn. */
+    /* @req HW-29 @req SRV-89 @req HW-154. On a P4 only MIPI-DSI is drawn; SPI, i80 and RGB are G-05's (probe_gaps.yml). */
     if (chip == PL_CHIP_P4) {
-        return false;
+        return bus == PL_BUS_DSI;
     }
     if (bus == PL_BUS_SPI) {
         return true;
@@ -315,7 +315,7 @@ bool pl_bus_probe_draws(pl_bus_t bus, pl_chip_t chip)
     if (bus == PL_BUS_RGB) {
         return chip == PL_CHIP_S3;
     }
-    /* QSPI, MIPI-DSI and I2C panels: this image opens none of them (sdkconfig.defaults leaves BOARD_IO_BUS_QSPI off), though the panel image drives the first two. */
+    /* QSPI and I2C panels: this image opens none of them (sdkconfig.defaults leaves BOARD_IO_BUS_QSPI off), though the panel image drives the first. */
     return false;
 }
 
@@ -325,9 +325,8 @@ const char *pl_bus_probe_cannot_draw_why(pl_bus_t bus, pl_chip_t chip)
         return NULL;
     }
     if (chip == PL_CHIP_P4) {
-        return "this is an ESP32-P4: this probe draws on none of its buses (its "
-               "panels are mostly MIPI-DSI) - the panel image carries the "
-               "board's own configuration";
+        return "this is an ESP32-P4: this probe draws on its MIPI-DSI bus only - "
+               "the panel image carries the board's own configuration";
     }
     if (chip == PL_CHIP_C3) {
         return "this is an ESP32-C3, which has no LCD_CAM peripheral - only an "
@@ -626,6 +625,9 @@ void lamp_map_clear(lamp_map_t *map)
     }
     map->expander_bus[0] = map->expander_bus[1] = -1;
     map->expander_low = -1;
+    for (int index = 0; index < 4; index++) {
+        map->dsi_link[index] = -1;
+    }
 }
 
 /* Comma-separated integers in [low, high] into out[0..most); how many, or -1. */
@@ -756,6 +758,7 @@ static const struct {
     {"expio", LAMP_PINS, offsetof(lamp_map_t, expander_pins), 7, -1, 15},
     {"explow", LAMP_NUMBER, offsetof(lamp_map_t, expander_low), 1, 0, 127},
     {"expup", LAMP_NUMBER, offsetof(lamp_map_t, expander_pull_up), 1, 0, 127},
+    {"dsi", LAMP_PINS, offsetof(lamp_map_t, dsi_link), 4, 0, 4000},
     {"exhold", LAMP_HOLDS, offsetof(lamp_map_t, expander_holds), sizeof ((lamp_map_t *) 0)->expander_holds, 0, 0},
 };
 
@@ -804,8 +807,8 @@ const char *lamp_map_word(lamp_map_t *map, const char *key, const char *value)
     }
     if (!strcmp(key, "bus")) {
         map->bus = !strcmp(value, "spi") ? PL_BUS_SPI : !strcmp(value, "i80") ? PL_BUS_I80
-                 : !strcmp(value, "rgb") ? PL_BUS_RGB : PL_BUS_UNKNOWN;
-        return map->bus == PL_BUS_UNKNOWN ? "bus is spi, i80 or rgb" : NULL;
+                 : !strcmp(value, "rgb") ? PL_BUS_RGB : !strcmp(value, "dsi") ? PL_BUS_DSI : PL_BUS_UNKNOWN;
+        return map->bus == PL_BUS_UNKNOWN ? "bus is spi, i80, rgb or dsi" : NULL;
     }
     return !strcmp(key, "pwr") ? lamp_power(map, value) : !strcmp(key, "rgb") ? lamp_rgb(map, value)
          : lamp_ignore(map, key);
@@ -815,6 +818,9 @@ const char *lamp_map_missing(const lamp_map_t *map)
 {
     if (!map->controller[0] || (map->controller_cut && map->bus != PL_BUS_RGB)) {
         return "ctrl";
+    }
+    if (map->bus == PL_BUS_DSI) {   /* its reset may sit behind an expander, so sig[0] may be none; the link and the timing may not be */
+        return map->dsi_link[0] < 1 || map->dsi_link[1] < 1 ? "dsi" : map->rgb_set ? NULL : "rgb";
     }
     return map->bus == PL_BUS_UNKNOWN ? "bus" : map->signals[0] < 0 ? "sig" : NULL;
 }

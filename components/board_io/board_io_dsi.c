@@ -105,6 +105,10 @@ static esp_err_t create(board_io_panel_kind_t kind, const board_io_dsi_t *config
     }
 }
 
+/* What the open in force took, for board_io_dsi_close(). */
+static esp_ldo_channel_handle_t s_ldo;
+static esp_lcd_dsi_bus_handle_t s_bus;
+
 esp_err_t board_io_dsi_open(const board_io_dsi_t *config, esp_lcd_panel_handle_t *panel,
                             esp_lcd_panel_io_handle_t *command_io)
 {
@@ -171,6 +175,8 @@ esp_err_t board_io_dsi_open(const board_io_dsi_t *config, esp_lcd_panel_handle_t
     ESP_LOGI(TAG, "dsi panel scanning: %dx%d, %d lanes at %d Mbps, dpi %d Hz", config->width,
              config->height, config->lanes, config->lane_mbps, config->pclk_hz);
     *command_io = io;
+    s_ldo = ldo;
+    s_bus = bus;
     return ESP_OK;
 
 fail:
@@ -188,6 +194,18 @@ fail:
         esp_ldo_release_channel(ldo);
     }
     return ret;
+}
+
+void board_io_dsi_close(esp_lcd_panel_handle_t panel, esp_lcd_panel_io_handle_t command_io)
+{
+    esp_lcd_panel_del(panel);
+    esp_lcd_panel_io_del(command_io);
+    esp_lcd_del_dsi_bus(s_bus);
+    if (s_ldo) {
+        esp_ldo_release_channel(s_ldo);
+    }
+    s_ldo = NULL;
+    s_bus = NULL;
 }
 
 /* @req HW-93. Who hears that a flushed area is in the framebuffer, and how far the copies turn. */

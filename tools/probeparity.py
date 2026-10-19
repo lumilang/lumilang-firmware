@@ -46,7 +46,7 @@ EXPANDER_ROLES = experimental_boards.EXPANDER_ROLES
 GUESS = {"spi": "st7789", "i80": "ili9488"}   # probe/main/display.c choose_driver
 CHIPS = ("ESP32", "ESP32-S3", "ESP32-C3", "ESP32-P4")
 CHIP_ENUM = {"ESP32": "PL_CHIP_ESP32", "ESP32-S3": "PL_CHIP_S3", "ESP32-C3": "PL_CHIP_C3", "ESP32-P4": "PL_CHIP_P4"}
-BUS_ENUM = {"spi": "PL_BUS_SPI", "i80": "PL_BUS_I80", "rgb": "PL_BUS_RGB"}
+BUS_ENUM = {"spi": "PL_BUS_SPI", "i80": "PL_BUS_I80", "rgb": "PL_BUS_RGB", "dsi": "PL_BUS_DSI"}
 # A bus on a chip needs its peripheral; spi and qspi (SPI2) every built chip has (soc_caps.h, hwsupport.LCD_BUS_CHIPS).
 PERIPHERAL = hwsupport.LCD_BUS_CHIPS
 NO_FINDING = ""
@@ -202,9 +202,10 @@ def judge(rows, gaps):
     return problems
 
 
-def check_belief(gate, belief):
+def check_belief(gate, belief, gaps=()):
+    """Where the probe's bus gate and the ranker's probeDraws differ, unless a gap names the bus: the service moves with the probe release (HW-153)."""
     return [f"the probe's pl_bus_probe_draws says {gate[(chip, bus)]} for {bus} on {chip}, the ranker's probeDraws {belief[(chip, bus)]}"
-            for chip in CHIPS for bus in BUS_ENUM if gate[(chip, bus)] != belief[(chip, bus)]]
+            for chip in CHIPS for bus in BUS_ENUM if gate[(chip, bus)] != belief[(chip, bus)] and not any(covers(gap, f"bus:{bus}:open") for gap in gaps)]
 
 
 # ---------------------------------------------------------------------------------------------- the boards
@@ -301,7 +302,8 @@ def gather(root=ROOT):
 
 def command_check():
     sources, gate, belief, manifest, _ = gather()
-    problems = check_belief(gate, belief) + judge(matrix_rows(manifest, sources, gate, belief), load_gaps())
+    gaps = load_gaps()
+    problems = check_belief(gate, belief, gaps) + judge(matrix_rows(manifest, sources, gate, belief), gaps)
     for problem in problems:
         print("probeparity:", problem)
     if problems:

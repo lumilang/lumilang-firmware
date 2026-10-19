@@ -26,7 +26,7 @@ def main():
         manifest, _ = hwsupport.build(directory)
     gaps = probeparity.load_gaps()
     rows = probeparity.matrix_rows(manifest, sources, gate, belief)
-    check(not probeparity.check_belief(gate, belief) and not probeparity.judge(rows, gaps), "the committed tree is not balanced")
+    check(not probeparity.check_belief(gate, belief, gaps) and not probeparity.judge(rows, gaps), "the committed tree is not balanced")
 
     open_rows = [entry for entry in rows if entry["finding"] and entry["finding"] != "policy"]
     check(open_rows, "no open gap: the mutants below prove nothing")

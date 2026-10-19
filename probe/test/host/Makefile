@@ -5,24 +5,26 @@
 #   make -C probe/test/host golden        each profile's console against lumilang-tools' golden records (HW-34)
 #   make -C probe/test/host golden-write  rewrite them there, for review and a lumilang-tools pull request
 #   TARGET=esp32 builds the classic's own binary into build/esp32 (bfp_adc.c's calibration is compile-time)
+#   TARGET=esp32p4 builds the P4's into build/esp32p4, for the MIPI-DSI cases (make dsi-cases, HW-154)
 
 CC      ?= cc
 MAIN    := ../../main
 BOARD_IO := ../../../components/board_io
 BFP     := ../../components/board_fp
 TARGET  ?= esp32s3
-BUILD   := build$(if $(filter esp32,$(TARGET)),/esp32)
+BUILD   := build$(if $(filter esp32,$(TARGET)),/esp32)$(if $(filter esp32p4,$(TARGET)),/esp32p4)
 GOLDEN  := ../../../lumilang-tools/packages/board-fingerprint/fixtures/golden
 GOLDEN_esp32s3 := lumip_t_display_s3 lumip_gt911_s3 lumip_expander_s3
 GOLDEN_esp32   := lumip_esp32_classic
 TARGET_FLAGS_esp32s3 := -DCONFIG_IDF_TARGET_ESP32S3=1 -DCONFIG_SPIRAM=1 -DCONFIG_SPIRAM_MODE_OCT=1
 TARGET_FLAGS_esp32   := -DCONFIG_IDF_TARGET_ESP32=1
+TARGET_FLAGS_esp32p4 := -DCONFIG_IDF_TARGET_ESP32P4=1 -DCONFIG_SPIRAM=1
 
 FW_SRC  := $(MAIN)/flow.c $(MAIN)/logic.c $(MAIN)/fingerprint.c $(MAIN)/pinrace.c \
            $(MAIN)/handoff.c $(MAIN)/display.c $(MAIN)/pins.c $(MAIN)/console.c \
            $(MAIN)/probe_main.c $(MAIN)/rail.c $(MAIN)/i2cscan.c $(MAIN)/expander.c $(MAIN)/lamp.c $(MAIN)/xpt2046.c $(MAIN)/touch.c $(MAIN)/listen.c $(BFP)/bfp_core.c $(BFP)/bfp_adc.c $(BFP)/bfp_pin.c \
            $(addprefix $(BOARD_IO)/,board_io_select.c board_io_st7701.c board_io_bus.c board_io_panel.c board_io_touch.c \
-             board_io_orient.c board_io_power.c board_io_expander_lines.c)
+             board_io_orient.c board_io_power.c board_io_expander_lines.c board_io_init.c board_io_revision.c)
 SIM_SRC := ../race_model.c sim_rtos.c simhw.c world.c i2cbus.c simop.c truths.c backtest.c bfp_stub.c
 
 COMMON  := -std=gnu11 -O1 -g -Iidf -I$(MAIN) -I$(BFP)/include -I$(BOARD_IO)/include -I$(BOARD_IO)/test -I.. -I. \
@@ -40,7 +42,7 @@ SIM_FLAGS := $(COMMON) -Wall -Wextra -Wno-unused-const-variable -Wno-unused-func
 FW_OBJ  := $(patsubst %.c,$(BUILD)/fw/%.o,$(notdir $(FW_SRC)))
 SIM_OBJ := $(patsubst %.c,$(BUILD)/sim/%.o,$(SIM_SRC)) $(BUILD)/sim/lcd_trace.o
 
-.PHONY: all backtest draw-mutants epd-mutants expander-mutants listen-mutants golden golden-write clean
+.PHONY: all backtest draw-mutants epd-mutants expander-mutants dsi-cases dsi-mutants listen-mutants golden golden-write clean
 
 all: $(BUILD)/backtest
 
@@ -60,9 +62,11 @@ $(BUILD)/fw $(BUILD)/sim:
 $(BUILD)/backtest: $(FW_OBJ) $(SIM_OBJ)
 	$(CC) -o $@ $^ -lm
 
-backtest: $(BUILD)/backtest draw-mutants epd-mutants expander-mutants listen-mutants
+backtest: $(BUILD)/backtest draw-mutants epd-mutants expander-mutants listen-mutants dsi-cases
 	sh draw_cases.sh $(BUILD)/backtest
 	sh expander_cases.sh $(BUILD)/backtest
+# HW-154: only a P4 draws a MIPI-DSI map; any other chip refuses it before a pin or an expander line moves.
+	$(BUILD)/backtest console t_display_s3_rail_hypothesis '"t":"refused","id":"m5stack-tab5","bus":"dsi"|hal_drives=0|expander_ops=none' 'lamp map id=m5stack-tab5 ctrl=ST7123 bus=dsi w=720 h=1280 sig=-1,22 dsi=2,1000,3,2500' 'lamp map rgb=70000000,2,40,40,2,8,220,0' 'lamp white=1 hold=1000'
 	sh epd_cases.sh $(BUILD)/backtest
 	sh listen_cases.sh $(BUILD)/backtest
 	python3 ../ask_size.py
@@ -154,6 +158,15 @@ epd-mutants: $(BUILD)/backtest
 # HW-117: the listen cases fail on each planted slip in listen.c (listen_mutants.tsv).
 listen-mutants: $(BUILD)/backtest
 	CC="$(CC)" FLAGS="$(FW_FLAGS)" OBJECTS="$(filter-out $(BUILD)/fw/listen.o,$(FW_OBJ)) $(SIM_OBJ)" MAIN=$(MAIN) BUILD=$(BUILD) SOURCE=listen.c TSV=listen_mutants.tsv CASES=listen_cases.sh LABEL=listen sh mutants.sh
+
+# HW-154: the MIPI-DSI cases run on the P4's own binary, and fail on each planted slip in display.c (dsi_mutants.tsv).
+dsi-cases:
+	$(MAKE) TARGET=esp32p4 build/esp32p4/backtest
+	sh dsi_cases.sh build/esp32p4/backtest
+	$(MAKE) TARGET=esp32p4 dsi-mutants
+
+dsi-mutants: $(BUILD)/backtest
+	CC="$(CC)" FLAGS="$(FW_FLAGS)" OBJECTS="$(filter-out $(BUILD)/fw/display.o,$(FW_OBJ)) $(SIM_OBJ)" MAIN=$(MAIN) BUILD=$(BUILD) SOURCE=display.c TSV=dsi_mutants.tsv CASES=dsi_cases.sh LABEL=dsi sh mutants.sh
 
 # HW-152: the expander cases fail on each planted slip in display.c (expander_mutants.tsv).
 expander-mutants: $(BUILD)/backtest

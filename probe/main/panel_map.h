@@ -33,6 +33,7 @@ typedef struct probe_board_s {
     const char *touch_controller;
     const char *touch_addr;
     int touch[4];   /* sda scl int rst */
+    int dsi[4];     /* @req HW-154. MIPI-DSI: lanes, Mbps a lane, LDO channel, LDO mV; sig is rst bl */
     int in_use[40]; /* every GPIO this board file accounts for */
     int in_use_n;
 } probe_board_t;
