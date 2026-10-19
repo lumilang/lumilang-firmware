@@ -827,11 +827,12 @@ function fakeEsptool(clock, rom, writes, answerGate) {
   const sleep = ms => new Promise(resolve => clock.setTimeout(resolve, ms));
   class Transport {
     constructor(device) { this.device = device; }
-    async disconnect() { this.device.resetsAtHandover = this.device.resets; this.device.held = false; }
+    async disconnect() { (this.device.disconnects = this.device.disconnects || []).push(this.device.held); this.device.resetsAtHandover = this.device.resets; this.device.held = false; }
   }
   class ESPLoader {
-    constructor({transport, baudrate}) {
+    constructor({transport, baudrate, terminal}) {
       this.transport = transport;
+      this.terminal = terminal;
       this.baudrate = baudrate;
       writes.bauds.push('loader@' + baudrate);
       this.chip = Object.assign({CHIP_NAME: rom.chip}, rom.flashCap === undefined ? {} : {getFlashCap: async () => rom.flashCap},
@@ -844,6 +845,8 @@ function fakeEsptool(clock, rom, writes, answerGate) {
       if (rom.unidentified) throw new TypeError("Cannot read properties of null (reading 'getChipDescription')");   // esptool-js 0.6 on a chip it has no magic for
       writes.calls.push('main');
       this.transport.device.held = true;
+      for (const line of rom.say || []) this.terminal.writeLine(line);
+      if (rom.hang === 'connect') return new Promise(() => {});   // a loader that never answers
       this.syncStubDetected = !!this.transport.device.stubRunning;
       if (rom.stubOutlives) this.transport.device.stubRunning = true;
       await sleep(100);
@@ -854,6 +857,7 @@ function fakeEsptool(clock, rom, writes, answerGate) {
       if (rom.writeFailsWhenRaised && this.raised) throw new Error('Timed out waiting for packet header');
     }
     async changeBaud() {
+      if (rom.hang === 'baud') return new Promise(() => {});
       writes.bauds.push('changeBaud@' + this.baudrate);
       if (rom.changeBaudFails) throw new Error('Failed to change the baud rate');
       this.raised = this.baudrate > 115200;
@@ -866,6 +870,7 @@ function fakeEsptool(clock, rom, writes, answerGate) {
       return Uint8Array.from(Buffer.concat([rom.table, Buffer.alloc(size, 0xFF)]).subarray(0, size));
     }
     async readFlashId() {
+      if (rom.hang === 'flash') return new Promise(() => {});
       if (rom.silentWhenRaised && this.raised) throw new Error('No serial data received.');
       const answer = tries => clock.setTimeout(() => { if (!answerGate() && tries < 20) answer(tries + 1); }, 50);
       if (!rom.manualGate) answer(0);

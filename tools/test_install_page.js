@@ -399,6 +399,23 @@ def('a board that is not the one the design was made for', async () => {
   check(!hidden(P, 's_wifi'), 'Continue carries on to Wi-Fi');
 });
 
+def('the buttons that take the port refuse a second press: one chooser, one open, disabled and busy from the first press (WEB-35)', async () => {
+  const twice = async (id, mutate) => {
+    const opened = await page({}, {mutate});
+    opened.$(id).click();
+    const locked = opened.$(id).disabled === true && opened.$(id).getAttribute('aria-busy') === 'true';
+    opened.$(id).onclick();
+    await opened.clock.advance(4000);
+    return [opened.chooser.calls !== 1 && 'chooser ' + opened.chooser.calls, !locked && 'not locked in the first tick'].filter(Boolean);
+  };
+  for (const id of ['skip', 'go']) {
+    const problems = await twice(id);
+    check(problems.length === 0, id + ' pressed twice in one tick: ' + problems.join('; '));
+  }
+  const mutated = await twice('skip', [['if (acting) return null;', 'if (false) return null;']]);
+  check(mutated.length > 0, 'without the guard the second press is found: ' + mutated.join('; '));
+});
+
 def('the wrong chip is refused before anything is written', async () => {
   const P = await page();
   const dlg = P.document.createElement('ewt-install-dialog');

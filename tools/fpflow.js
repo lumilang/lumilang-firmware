@@ -268,8 +268,8 @@ function makeFingerprint(env) {
   function running(on) { if (F.running !== !!on) { F.running = !!on; env.runChanged(); if (B()) renderChoice(); } }
   function identify() {
     F.identify = {at: new Date().toISOString()};
+    env.startIdentify();   // marks the page busy before its first await and redraws this card
     $('fpChoiceMsg').textContent = t('choice.started');
-    env.startIdentify();
   }
 
   // --- collecting the record, section by section ---------------------------------------------------------------
@@ -1984,6 +1984,17 @@ function settingsFate(files, eraseAll, nvs) {
 const PART_BACKOFF_MS = [500, 1500, 4000], PART_WAIT_MAX_MS = 30000;
 // A port that died with the chip's own USB never settles a reset or a close: the flasher gives up on both after this.
 const RESET_WAIT_MS = 3000;
+// The ROM loader's sync takes seconds on a board that answers; a step that outlasts these is a board that will not (WEB-82).
+const CONNECT_MS = 30000, STEP_MS = 15000;
+// A step the board must answer: named, bounded, and the owner's Stop ends it; the caller's finally lets the port go.
+function bounded(flasher, step, work, milliseconds) {
+  work.catch(() => { /* ended after the race was lost: nobody is left to tell */ });
+  const ends = new Promise((resolve, reject) => {
+    flasher.wait(milliseconds).then(() => reject(Object.assign(new Error('no answer to ' + step + ' within ' + milliseconds / 1000 + ' s'), {timedOut: step, seconds: milliseconds / 1000})));
+    flasher.offerStop(step, milliseconds, () => reject(Object.assign(new Error('stopped at ' + step), {stopped: step})));
+  });
+  return Promise.race([work, ends]).finally(() => flasher.offerStop(null));
+}
 const RUN_BYTES_MAX = 32 * 1048576;   // the largest flash a board file names; a build's parts fit its flash
 const downloadError = (flasher, key, params) => Object.assign(new Error(flasher.say(key, params)), {download: true});
 async function downloadPart(flasher, part) {
@@ -2128,6 +2139,10 @@ const hex4 = value => (value >>> 0).toString(16).padStart(4, '0');
 function portIds(port) {
   try { const info = (port.getInfo && port.getInfo()) || {}; return {vendor: info.usbVendorId, product: info.usbProductId}; } catch (unreadable) { return {}; }
 }
+function portSummary(port) {
+  const ids = portIds(port);
+  return ids.vendor === undefined ? 'without ids' : hex4(ids.vendor) + ':' + hex4(ids.product || 0);
+}
 const baudKey = ids => (ids.vendor === undefined || ids.vendor === NATIVE_USB_VENDOR ? null : 'LumiLang:flash-baud:' + hex4(ids.vendor) + ':' + hex4(ids.product || 0));
 function remembered(flasher, key) {
   try { return key && flasher.store ? JSON.parse(flasher.store.getItem(key) || 'null') : null; } catch (unreadable) { return null; }
@@ -2190,16 +2205,19 @@ async function romSession(flasher, choose, baud, slower) {
   const note = slower ? ' · ' + flasher.say('flash.slower', {baud: ROM_BAUD}) : '';
   let raised = false;
   try {
+    flasher.log('step connect · port ' + portSummary(flasher.port) + ' · ' + ROM_BAUD + ' baud');
     flasher.progress(2, flasher.say('flash.reach') + note);
-    await mainNamingUnknownChip(loader);
+    await bounded(flasher, 'connect', mainNamingUnknownChip(loader), CONNECT_MS);
     if (loader.syncStubDetected) loader.IS_STUB = true;   // esptool-js 0.6 keeps the ROM dialect for a stub left by a failed write
     if (baud !== ROM_BAUD) {
       raised = true;
       loader.baudrate = baud;
-      await loader.changeBaud();
+      flasher.log('step baud · ' + baud + ' baud');
+      await bounded(flasher, 'baud', loader.changeBaud(), STEP_MS);
     }
     const chip = loader.chip.CHIP_NAME;
-    const flash = measuredFlash(chip, await loader.readFlashId(), loader.chip.getFlashCap ? await loader.chip.getFlashCap(loader) : null);
+    flasher.log('step flash · chip ' + chip);
+    const flash = measuredFlash(chip, await bounded(flasher, 'flash', loader.readFlashId(), STEP_MS), loader.chip.getFlashCap ? await loader.chip.getFlashCap(loader) : null);
     const psram = await measuredPsram(loader, chip), picked = Object.assign({chip, flash, psram, baud}, choose(chip, flash, psram));
     if (!picked.build) return picked;
     flasher.busy('preparing');
