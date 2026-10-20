@@ -513,7 +513,7 @@ static int answering_slot(const job_t *job, const tallies_t *tallies, int *answe
 }
 
 /* Each tap as the controller's counts and, once four taps made a fit, the frame's coordinates and whether they lie in the mark's quadrant. */
-static void taps_to_hits(const xpt2046_frame_t *frame, const xpt2046_tap_t taps[4], int made, bool fitted, const xpt2046_fit_t *fit, probe_hit_t hits[4])
+static void taps_to_hits(const xpt2046_frame_t *frame, const xpt2046_tap_t taps[4], int made, bool fitted, const xpt_cal_t *fit, probe_hit_t hits[4])
 {
     for (int mark = 0; mark < made; mark++) {
         hits[mark] = (probe_hit_t) {.tapped = true, .hit = true, .x = -1, .y = -1, .raw_x = taps[mark].raw_x, .raw_y = taps[mark].raw_y};

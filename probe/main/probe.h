@@ -405,7 +405,7 @@ int probe_touch_moved(uint64_t *moved, int seconds);
 typedef struct {
     bool found, fitted;
     int chip_select, data_in, interrupt;   /* -1: none */
-    xpt2046_fit_t fit;
+    xpt_cal_t fit;
 } probe_xpt2046_t;
 
 void probe_xpt2046_note_touch(uint64_t moved);   /* the operator said there is touch; these pins moved */

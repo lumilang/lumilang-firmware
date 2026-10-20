@@ -1,4 +1,5 @@
-/* @req HW-40. A resistive touch panel's raw ADC counts, fitted to the glass.
+/* @req HW-40 @req HW-152. A resistive touch panel's raw ADC counts, fitted to the glass; the panel and the probe both
+ * include it.
  *
  * Pure arithmetic, so the host can test it (panel/test/test_xpt2046_fit.c).
  * The fit maps raw counts into the panel's native frame - the frame a
@@ -20,23 +21,23 @@ typedef struct {
 #define XPT_MIN_SPAN 400
 #define XPT2046_TAPS_MAX 4
 
-static inline bool xpt_cal_ok(const xpt_cal_t *k)
+static inline bool xpt_cal_ok(const xpt_cal_t *calibration)   // namecheck: ok moved from panel/main unchanged; the panel directory's rename pass takes it
 {
-    return abs(k->x1 - k->x0) >= XPT_MIN_SPAN && abs(k->y1 - k->y0) >= XPT_MIN_SPAN
-           && (k->swap == 0 || k->swap == 1);
+    return abs(calibration->x1 - calibration->x0) >= XPT_MIN_SPAN && abs(calibration->y1 - calibration->y0) >= XPT_MIN_SPAN
+           && (calibration->swap == 0 || calibration->swap == 1);
 }
 
-static inline uint16_t xpt_axis(int raw, int r0, int r1, int n)
+static inline uint16_t xpt_axis(int raw, int raw_start, int raw_end, int length)   // namecheck: ok moved from panel/main unchanged; the panel directory's rename pass takes it
 {
-    int v = (raw - r0) * (n - 1) / (r1 - r0);
-    return (uint16_t) (v < 0 ? 0 : v > n - 1 ? n - 1 : v);
+    int value = (raw - raw_start) * (length - 1) / (raw_end - raw_start);
+    return (uint16_t) (value < 0 ? 0 : value > length - 1 ? length - 1 : value);
 }
 
-/* Raw (rx, ry) to native (x, y) on a w x h native frame. */
-static inline void xpt_apply(const xpt_cal_t *k, int w, int h, uint16_t rx, uint16_t ry, uint16_t *x, uint16_t *y)
+/* Raw counts to native (x, y) on a width x height native frame. */
+static inline void xpt_apply(const xpt_cal_t *calibration, int width, int height, uint16_t raw_x, uint16_t raw_y, uint16_t *x, uint16_t *y)   // namecheck: ok moved from panel/main unchanged; the panel directory's rename pass takes it
 {
-    *x = xpt_axis(k->swap ? ry : rx, k->x0, k->x1, w);
-    *y = xpt_axis(k->swap ? rx : ry, k->y0, k->y1, h);
+    *x = xpt_axis(calibration->swap ? raw_y : raw_x, calibration->x0, calibration->x1, width);
+    *y = xpt_axis(calibration->swap ? raw_x : raw_y, calibration->y0, calibration->y1, height);
 }
 
 /* Least squares raw = slope * native + offset over `count` taps; returns |corr(native, raw)| (0..1) and the counts at

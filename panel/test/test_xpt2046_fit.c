@@ -1,7 +1,7 @@
 /* @req HW-40. xpt2046_fit.h: four corner taps fit a resistive panel's raw counts to its glass, whichever way it is
  * mirrored, swapped or turned.
  *
- *     cc -Wall -Wextra -Werror -o test_xpt2046_fit test_xpt2046_fit.c -I../main -lm && ./test_xpt2046_fit
+ *     cc -Wall -Wextra -Werror -o test_xpt2046_fit test_xpt2046_fit.c -I../../components/board_io/include -lm && ./test_xpt2046_fit
  */
 #include <stdio.h>
 

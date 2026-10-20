@@ -2,7 +2,8 @@
 """@req HW-152. What the panel can drive and the probe cannot, read from both firmwares' sources, and the gaps nobody owns.
 
     python3 tools/probeparity.py check               fail on a gap with no entry in components/board_io/probe_gaps.yml, on an entry the
-                                                     probe has since closed, and on a bus the probe and the ranker disagree about
+                                                     probe has since closed, on a bus the probe and the ranker disagree about, and on a
+                                                     second copy in probe/main of what board_io owns (COPIES)
     python3 tools/probeparity.py matrix [DIRECTORY]  write matrix.csv (one row per bus, driver and path on each built chip) and boards.csv
                                                      (one row per corpus board) there, default the current directory
     python3 tools/probeparity.py gaps                the gaps with the boards the panel supports that each one holds back
@@ -42,6 +43,12 @@ PATHS = {
     "revision-probe": (r"board_io_revision_pick", "the panel revision told apart on the touch bus before the controller is chosen (HW-90)"),
     "fallthrough-init": (r"BOARD_IO_LCD_FALLTHROUGH", "a controller with no driver driven with the ILI9341 init (HW-65)"),
 }
+# What board_io owns that probe/main must not declare a second time, as the text a copy shows (driver-module slice 4, display-fleet#2680).
+COPIES = {
+    "the XPT2046 fit record (xpt_cal_t)": r"\bint\s+x0\s*,\s*x1\s*,\s*y0\s*,\s*y1\b",
+    "the XPT2046 minimum span (XPT_MIN_SPAN)": r"#\s*define\s+\w*MIN_SPAN\s+400\b",
+    "the XPT2046 raw-to-native step (xpt_axis)": r"\*\s*\(\s*\w+\s*-\s*1\s*\)\s*/\s*\(\s*\w+\s*-\s*\w+\s*\)",
+}
 EXPANDER_ROLES = experimental_boards.EXPANDER_ROLES
 GUESS = {"spi": "st7789", "i80": "ili9488"}   # probe/main/display.c choose_driver
 CHIPS = ("ESP32", "ESP32-S3", "ESP32-C3", "ESP32-P4")
@@ -57,6 +64,16 @@ def read_sources(root=ROOT):
     """{firmware: text} of the display sources whose calls say what each firmware drives."""
     probe = "\n".join(path.read_text() for path in sorted((root / "probe/main").glob("*.c")))
     return {"panel": (root / "panel/main/panel_display.c").read_text(), "probe": probe}
+
+
+def probe_text(root=ROOT):
+    """Every line of probe/main's C sources and headers, which copies() reads."""
+    return "\n".join(path.read_text() for path in sorted((root / "probe/main").glob("*.[ch]")))
+
+
+def copies(text):
+    """A problem line for each thing board_io owns that `text` declares again."""
+    return [f"probe/main declares {what} again: it is board_io's" for what, pattern in COPIES.items() if re.search(pattern, text)]
 
 
 def carried_buses(source):
@@ -307,7 +324,7 @@ def gather(root=ROOT):
 def command_check():
     sources, gate, belief, manifest, _ = gather()
     gaps = load_gaps()
-    problems = check_belief(gate, belief, gaps) + judge(matrix_rows(manifest, sources, gate, belief), gaps)
+    problems = check_belief(gate, belief, gaps) + judge(matrix_rows(manifest, sources, gate, belief), gaps) + copies(probe_text())
     for problem in problems:
         print("probeparity:", problem)
     if problems:

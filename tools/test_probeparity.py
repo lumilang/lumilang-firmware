@@ -49,6 +49,17 @@ def main():
     uninit = dict(sources, probe=sources["probe"].replace("init_port", ""))
     check(probeparity.judge(probeparity.matrix_rows(manifest, uninit, gate, belief), gaps), "init over expander the probe loses are not caught")
 
+    text = probeparity.probe_text()
+    check(not probeparity.copies(text), "the committed probe sources declare a copy of what board_io owns")
+    planted = {  # the three copies slice 4 removed from logic.c, put back
+        "the XPT2046 fit record (xpt_cal_t)": "typedef struct {\n    int x0, x1, y0, y1, swap;\n} xpt2046_fit_t;",
+        "the XPT2046 minimum span (XPT_MIN_SPAN)": "#define XPT2046_MIN_SPAN 400",
+        "the XPT2046 raw-to-native step (xpt_axis)": "int value = (raw - at_start) * (length - 1) / (at_end - at_start);",
+    }
+    check(set(planted) == set(probeparity.COPIES), "a copy kind has no planted case")
+    for what, copy_text in planted.items():
+        check(what in " ".join(probeparity.copies(text + "\n" + copy_text)), f"a re-introduced copy of {what} is not caught")
+
     if fails:
         print("\n".join("FAIL " + what for what in fails))
         sys.exit(1)

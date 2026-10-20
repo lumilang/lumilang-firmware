@@ -14,6 +14,8 @@
 #include <stdbool.h>
 #include <stddef.h>
 
+#include "xpt2046_fit.h"   /* board_io: the panel's fit, one copy (HW-152) */
+
 /* Bus kinds, mirrored from the generated header so this file stays free of
  * it. Kept as an enum rather than an int so a mismatch is a compile error. */
 typedef enum { PL_BUS_UNKNOWN = 0, PL_BUS_SPI = 1, PL_BUS_I80 = 2, PL_BUS_RGB = 3, PL_BUS_DSI = 4 } pl_bus_t;
@@ -349,7 +351,6 @@ typedef struct {
 
 #define XPT2046_PRESSURE_MIN 400   /* the panel driver's CONFIG_XPT2046_Z_THRESHOLD */
 #define XPT2046_EDGE 50            /* the panel driver drops X or Y this close to either rail */
-#define XPT2046_MIN_SPAN 400       /* panel/main/xpt2046_fit.h XPT_MIN_SPAN */
 
 /* Z1 + 4095 - Z2 under the threshold. A line stuck at either rail reads Z1 == Z2, which is never at rest. */
 bool xpt2046_at_rest(const xpt2046_sample_t *sample);
@@ -380,11 +381,6 @@ typedef struct {
     bool swap_xy, mirror_x, mirror_y;
 } xpt2046_frame_t;
 
-/* The panel's fit (panel/main/xpt2046_fit.h xpt_cal_t, NVS tcx0 tcx1 tcy0 tcy1 tcsw): raw at native x 0 and w-1, y 0 and h-1. */
-typedef struct {
-    int x0, x1, y0, y1, swap;
-} xpt2046_fit_t;
-
 /* One tap: the configured point it was asked at, the raw counts it read. */
 typedef struct {
     int target_x, target_y, raw_x, raw_y;
@@ -392,9 +388,9 @@ typedef struct {
 
 /* Four corner taps to the panel's native-frame fit; false when they do not split into two columns and two rows,
  * the two pairs along an axis disagree by as much as they move, or a span is under 400 counts. */
-bool xpt2046_corner_fit(const xpt2046_frame_t *frame, const xpt2046_tap_t taps[4], xpt2046_fit_t *out);
-/* Raw counts through a fit to the frame the glass is drawn in: the panel's xpt_apply, then esp_lcd_touch's mirror and swap undone. */
-void xpt2046_apply(const xpt2046_frame_t *frame, const xpt2046_fit_t *fit, int raw_x, int raw_y, int *x, int *y);
+bool xpt2046_corner_fit(const xpt2046_frame_t *frame, const xpt2046_tap_t taps[4], xpt_cal_t *out);
+/* Raw counts through a fit (NVS tcx0 tcx1 tcy0 tcy1 tcsw) to the frame the glass is drawn in: xpt_apply, then esp_lcd_touch's mirror and swap undone. */
+void xpt2046_apply(const xpt2046_frame_t *frame, const xpt_cal_t *fit, int raw_x, int raw_y, int *x, int *y);
 /* @req end */
 
 /* @req HW-163 begin */

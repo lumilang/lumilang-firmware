@@ -98,7 +98,7 @@ static int integers_counted(const char *value)
     }
 }
 
-/* x0,x1,y0,y1,swap with each axis spanning 400 counts (panel/main/xpt2046_fit.h xpt_cal_ok). */
+/* x0,x1,y0,y1,swap with each axis spanning 400 counts (xpt2046_fit.h xpt_cal_ok). */
 static bool fit_ok(const char *value)
 {
     if (integers_counted(value) != 5) {
