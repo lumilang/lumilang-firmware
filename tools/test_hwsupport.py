@@ -1,9 +1,10 @@
 #!/usr/bin/env python3
-# @req HW-150 @req HW-151 @req HW-155 @req CI-42
+# @req HW-150 @req HW-151 @req HW-155 @req HW-160 @req CI-42
 """Tests for tools/hwsupport.py: the manifest is generated and not committed, the manifest equals the tables it is read from, a table row
 added or removed moves boards, and an exception or a blocked node without an issue fails. Host only: nothing here ran on glass."""
 import copy
 import re
+import shutil
 import subprocess
 import sys
 import tempfile
@@ -12,6 +13,7 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import hwsupport  # noqa: E402
 import driver_table  # noqa: E402
+import classifier  # noqa: E402
 
 fails = []
 
@@ -97,7 +99,7 @@ def growth(manifest, directory):
     check(unlocked, "a driver row added unlocked no board")
     for ident in unlocked:
         check(all(blocked["node"].startswith("controller:ST7789") for blocked in smaller["verdicts"][ident]["blocked"]), f"{ident} moved for another reason than the row")
-    check(not lines[-1].endswith("unlocks 0 board(s)"), "the diff counts the boards a row unlocks")
+    check(re.search(r"unlocks [1-9]\d* board", lines[-1]), "the diff counts the boards a row unlocks")
     check(any(line.startswith("manifest section display changed") for line in lines), "the diff names the changed section")
 
 
@@ -123,16 +125,61 @@ def pilot_boards(manifest):
     """HW-151: the twelve boards of the design, each at its verdict."""
     verdicts = manifest["verdicts"]
     expect = {"m5stack-tab5": "supported", "esp32-4848s040c": "supported", "waveshare-esp32-s3-smart-86-box": "supported",
-              "elecrow_crowpanel_epaper_42": "supported", "ad35_s3": "blocked", "adafruit_35_featherwing": "blocked",
+              "elecrow_crowpanel_epaper_42": "supported", "ad35_s3": "blocked", "adafruit_35_featherwing": "unknown",
               "elecrow_crowpanel_hmi_35": "blocked", "m5stack_cores3": "blocked", "esp32_8048s043r": "supported",
               "waveshare_esp32_p4_wifi6_touch_lcd_10_1": "supported", "adafruit_feather_esp32s2_tft": "blocked", "lilygo_t_rgb": "unknown"}
     for ident, verdict in expect.items():
         check(verdicts[ident]["verdict"] == verdict, f"{ident} is {verdicts[ident]['verdict']}, not {verdict}")
     check([each["issue"] for each in verdicts["elecrow_crowpanel_hmi_35"]["blocked"]] == ["display-fleet#2548"], "hmi_35 is not blocked on display-fleet#2548")
-    check([each["issue"] for each in verdicts["adafruit_35_featherwing"]["blocked"]] == ["display-fleet#2146"], "featherwing is not blocked on display-fleet#2146")
+    check(verdicts["adafruit_35_featherwing"]["borrowed"] == ["controller:HX8357@spi"], "featherwing does not borrow the ILI9341 init for its HX8357")
     check(verdicts["esp32_8048s043r"]["touch"] == "blocked", "the 8048S043R touch is not blocked (XPT2046 on an S3)")
     check(verdicts["adafruit_feather_esp32s2_tft"]["blocked"][0]["node"] == "target:ESP32-S2", "the S2 board is not blocked on its target")
     check(verdicts["ad35_s3"]["unknown"] == ["size:pixels"], "ad35_s3 does not list its missing size")
+
+
+def borrowed_levels(verdicts, held):
+    """Each borrowing board sits on a bus the ILI9341 driver covers and at the verdict its other facts give."""
+    for ident, each in held.items():
+        check(all(node.startswith("controller:") and node.split("@")[1] in ("spi", "i80") for node in each["borrowed"]), f"{ident} borrows {each['borrowed']}")
+        check(each["verdict"] == ("unknown" if each["unknown"] else "blocked" if each["blocked"] else "borrowed"), f"{ident} is {each['verdict']} with borrowed {each['borrowed']}")
+    check(verdicts["esp_wrover_kit"]["verdict"] == "borrowed", "esp_wrover_kit (ST7789 / ILI9341, no missing fact) is not at the borrowed level")
+    for ident, node in {"m5stack_atoms3": "GC9107@spi", "jc4827w543c": "NV3041A@qspi", "tft_espi_setup17_epaper": "EPD@spi", "elecrow_crowpanel_146_rotary": "JD9855@spi"}.items():
+        check(verdicts[ident]["borrowed"] == [] and any(blocked["node"] == "controller:" + node for blocked in verdicts[ident]["blocked"]), f"{ident} is not blocked on {node}")
+    check(all(each["borrowed"] == [] for each in verdicts.values() if each["verdict"] == "supported"), "a supported board borrows an init")
+
+
+def borrowed_boards(manifest, directory):
+    """A controller the panel sends the ILI9341 init is borrowed, not blocked; a missing fact, an own-issue class or a bus without ILI9341 keeps it from borrowing."""
+    verdicts = manifest["verdicts"]
+    held = {ident: each for ident, each in verdicts.items() if each["borrowed"]}
+    check(held, "no board borrows the ILI9341 init, so nothing here is tested")
+    borrowed_levels(verdicts, held)
+    smaller = rebuilt_without(directory, "ILI9341")
+    check(all(smaller["verdicts"][ident]["borrowed"] == [] and smaller["verdicts"][ident]["verdict"] != "borrowed" for ident in held), "boards still borrow the ILI9341 init without its driver row")
+    check(smaller["verdicts"]["esp_wrover_kit"]["verdict"] == "blocked", "esp_wrover_kit is not blocked once the panel carries no ILI9341 driver")
+    narrow = copy.deepcopy(manifest)
+    for row in narrow["display"]["rows"]:
+        if row["family"] == "ili9341":
+            row["buses"] = ["i80"]
+    check(hwsupport.carries_ili9341(narrow, "i80") and not hwsupport.carries_ili9341(narrow, "spi"), "the ILI9341 driver is carried on a bus its row does not list")
+    lines = hwsupport.differences(smaller, manifest)
+    check(re.search(r"lends [1-9]\d* a borrowed init", lines[-1]), "the diff counts the boards a borrowed init lends")
+
+
+def borrowed_name_removed(manifest, directory):
+    """Mutation: HX8357 taken out of a copy of board_io_select.c's fallthrough list is refused, so the featherwing is blocked and no longer borrows."""
+    copied = Path(directory) / "board_io"
+    shutil.copytree(classifier.COMPONENT, copied, ignore=shutil.ignore_patterns("test", "__pycache__"))
+    source = (copied / "board_io_select.c").read_text()
+    check('"HX8357", ' in source, "the fallthrough list no longer names HX8357, so the mutation proves nothing")
+    (copied / "board_io_select.c").write_text(source.replace('"HX8357", ', "", 1))
+    real = classifier.COMPONENT
+    classifier.COMPONENT = copied
+    try:
+        changed = hwsupport.build(tempfile.mkdtemp(dir=directory))[0]["verdicts"]["adafruit_35_featherwing"]
+    finally:
+        classifier.COMPONENT = real
+    check(changed["borrowed"] == [] and changed["verdict"] == "blocked", f"the featherwing borrows without HX8357 in the list: {changed}")
 
 
 def driver_only_boards(manifest, results, directory):
@@ -158,6 +205,8 @@ def main():
         growth(manifest, directory)
         exceptions_need_issues(manifest)
         pilot_boards(manifest)
+        borrowed_boards(manifest, directory)
+        borrowed_name_removed(manifest, directory)
         driver_only_boards(manifest, results, tempfile.mkdtemp(dir=directory))
     if fails:
         print(f"{len(fails)} problem(s):")
