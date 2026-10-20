@@ -246,6 +246,8 @@ def display_pins(entry, expander=None):
     for role, carried in EXPANDER_STANDS_FOR.items():
         if int_pin(pins.get(role)) is None and carried in (expander or {}).get("pins", {}):
             pins[role] = -1
+    if int_pin(pins.get("backlight")) is None and entry["panel"].get("tech") == "epaper":
+        pins["backlight"] = -1   # an e-paper panel has none, as the support manifest says
     shown, why = stated_pins(bus, pins)
     if why:
         return None, why

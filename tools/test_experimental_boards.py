@@ -277,6 +277,15 @@ def test_windowed_glass_is_generated_only_with_its_offset():
     check("an SPI touch keeps its own name", {"tctrl=STMPE610", "tcs=14"} <= set(line), line)
 
 
+def test_an_epaper_panel_needs_no_backlight_pin():
+    """HW-74: the support manifest takes an e-paper panel without a backlight; an LCD without one stays out."""
+    epaper = {"width": 800, "height": 480, "bus": "spi", "controller": "UC8179", "tech": "epaper"}
+    bare = {"sck": 12, "mosi": 11, "miso": 13, "cs": 10, "dc": 9, "rst": 8}
+    offered, why = planned([entry("paper", "https://example.org/p", panel=epaper, pins=bare), entry("lcd", "https://example.org/l", pins=bare)])
+    check("an e-paper entry with no backlight is generated and its line says none", list(offered) == ["paper"] and " sig=12,11,13,10,9,8,-1 " in line_of(offered["paper"]), (list(offered), why))
+    check("an LCD with no backlight pin is still left out", "backlight" in why.get("lcd", ""), why)
+
+
 def test_a_touch_part_the_image_cannot_open_stays_off_the_line():
     """HW-151: board_io links an SPI touch part on the classic ESP32 only, so on an S3 the display is generated and the line carries no touch."""
     offered, _ = planned([entry("spi_touch", "https://example.org/t", touch={"controller": "XPT2046", "bus": "spi", "cs": 14})])
@@ -375,7 +384,7 @@ def main():
                test_an_expander_the_panel_drives_is_written_and_another_says_why, test_a_revision_three_chip_is_left_out,
                test_gpio_16_17_stay_free_unless_the_module_uses_them,
                test_the_flash_a_source_states_is_written_with_that_source, test_two_long_ids_cut_to_one_word_stay_two_boards,
-               test_windowed_glass_is_generated_only_with_its_offset, test_a_touch_part_the_image_cannot_open_stays_off_the_line,
+               test_windowed_glass_is_generated_only_with_its_offset, test_a_touch_part_the_image_cannot_open_stays_off_the_line, test_an_epaper_panel_needs_no_backlight_pin,
                test_display_facts_reach_the_file_the_catalogue_and_the_listing,
                test_an_id_with_a_hand_written_file_is_left_out, test_the_catalogue_gives_the_same_bytes_and_a_dropped_entry_goes,
                test_a_published_board_keeps_its_id_for_a_better_source, test_every_generated_board_gives_a_line_the_page_sends):
