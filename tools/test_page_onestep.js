@@ -19,7 +19,6 @@ const primaries = page => ([page.$('banner').innerHTML, page.$('fpChoice').inner
   .match(BUTTON) || []).filter(tag => !/ghost|disabled/.test(tag)).length;
 const visibleText = page => [page.$('banner').innerHTML, page.$('fpChoice').innerHTML, page.step()].join(' ').replace(new RegExp('<[^>]*>', 'g'), ' ');
 const startShown = page => page.choice().includes('id="fpIdentify"');
-const bootedProbe = page => page.clock.advance(2000);   // the probe has been up for a while: its board line is the one it replays on sync
 const FLASHER = {chip: 'ESP32-S3', flashId: 0x1740ef, manualGate: true};
 const stateOf = page => page.$('progress').dataset.state;
 const asking = (candidate, options = {}) => consentPage(Object.assign({svc: fpSession.service({candidates: [candidate], steps: [SCAN, stepFor(candidate)]})}, options));

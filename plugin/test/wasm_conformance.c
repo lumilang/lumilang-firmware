@@ -50,7 +50,6 @@ const size_t uart_grant_count = 1;
  * the same five. */
 static const char *ENTRY[] = { "plug_init", "plug_view", "plug_event",
                                "plug_stop", "plug_tick" };
-#define N_ENTRY ((int) (sizeof(ENTRY) / sizeof(ENTRY[0])))
 
 /* The module's own numbers, taken from the shim that ships it:
  * calculator_wasm.c opens with an 8 KiB stack and no heap, and a module needs
