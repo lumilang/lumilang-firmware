@@ -690,7 +690,7 @@ def test_no_published_page_takes_its_service_from_its_address():
 def test_the_listing_never_drops_a_board():
     """WEB-29: install_boards, which the board service's catalogue is built from, lists a board the image cannot drive with its reason."""
     boards = [b for b in map(mksite.read_board, sorted((ROOT / "boards").glob("*.yml"))) if b.get("id")]
-    experimental, left_out = experimental_boards.install_inputs(mksite.read_board, mksite.PANEL_DRIVES)
+    experimental, left_out = experimental_boards.install_inputs(mksite.read_board_text, mksite.PANEL_DRIVES)
     with tempfile.TemporaryDirectory() as hidden:
         entries, _ = mksite.install_boards(boards, experimental, left_out, [], [], Path(hidden), "1")
     by = {board["id"]: board for board in entries}
@@ -743,8 +743,8 @@ def test_a_diagonal_stated_in_inch_reaches_the_line():
 
 def catalogue_lines():
     """{id: setup line} for every board on file, hand-written and generated, as the page reads it."""
-    paths = sorted((ROOT / "boards").glob("*.yml")) + sorted((ROOT / "boards" / "experimental").glob("*.yml"))
-    boards = [board for board in map(mksite.read_board, paths) if board.get("id")]
+    boards = [board for board in map(mksite.read_board, sorted((ROOT / "boards").glob("*.yml"))) if board.get("id")]
+    boards += experimental_boards.install_inputs(mksite.read_board_text, mksite.PANEL_DRIVES)[0]
     return {board["id"]: mksite.board_setup(board, unverified_ok=True) for board in boards}
 
 
@@ -1036,8 +1036,8 @@ def board_pages_site(out):
     """(listed entries, page text by id, the index, the expired page, the count written, every setup line) for WEB-38's tests."""
     import boardpages
     boards = [board for board in map(mksite.read_board, sorted((ROOT / "boards").glob("*.yml"))) if board.get("id")]
-    experimental, left_out = experimental_boards.install_inputs(mksite.read_board, mksite.PANEL_DRIVES)
-    catalogue = json.loads((ROOT / "boards" / "experimental" / "boards.json").read_text())
+    experimental, left_out = experimental_boards.install_inputs(mksite.read_board_text, mksite.PANEL_DRIVES)
+    catalogue = experimental_boards.catalogue()
     lines = [item["setup"] for item in catalogue["boards"] if item.get("setup")] + [line for line in map(mksite.board_setup, boards) if line]
     entries, _ = mksite.install_boards(boards, experimental, left_out, [], [], out / "hidden", "1")
     for entry in entries[:3]:
@@ -1165,15 +1165,14 @@ def test_a_marketed_size_changes_no_setup_line():
     """HW-109: diagonal_marketed labels the picker; the setup line's sizes come from the millimetres or diagonal_inch."""
     import copy
     labelled = 0
-    for path in sorted((ROOT / "boards" / "experimental").glob("*.yml")):
-        board = mksite.read_board(path)
+    for board in experimental_boards.install_inputs(mksite.read_board_text, mksite.PANEL_DRIVES)[0]:
         bare = copy.deepcopy(board)
         for holder in (bare, bare.get("panel") or {}):
             for key in [key for key in holder if key.startswith("diagonal_marketed")]:
                 del holder[key]
         labelled += board != bare
         if mksite.board_setup(board, unverified_ok=True) != mksite.board_setup(bare, unverified_ok=True):
-            check(f"{path.stem}: the diagonal labels leave its setup line alone", False)
+            check(f"{board['id']}: the diagonal labels leave its setup line alone", False)
     check("some boards carry the label, and none changes its line", labelled > 20, labelled)
 
 

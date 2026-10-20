@@ -66,7 +66,7 @@ def corpus_licences(root=ROOT):
 
 def catalogue_extras(root=ROOT):
     """board id -> its sources and the boards its sources disagree with, from the generated catalogue."""
-    catalogue = json.loads((root / "boards" / "experimental" / "boards.json").read_text())
+    catalogue = experimental_boards.catalogue(root)
     return {item["id"]: item for item in catalogue["boards"] + catalogue["left_out"]}
 
 

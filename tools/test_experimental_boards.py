@@ -2,13 +2,13 @@
 """
 @req HW-74 @req HW-155
 
-tools/experimental_boards.py: the files it writes are a pure function of the catalogue, the same physical board is one
-file from the best source, a hand-written file is never touched, and every file gives a setup line the page can send.
+tools/experimental_boards.py: the board files it generates are a pure function of the catalogue, the same physical board is one
+file from the best source, a hand-written file is never replaced, and every file gives a setup line the page can send.
 
     python3 tools/test_experimental_boards.py
 """
-import json
 import shutil
+import subprocess
 import sys
 import tempfile
 from pathlib import Path
@@ -63,19 +63,6 @@ def test_one_physical_board_is_one_file_from_the_best_source():
         check("the others are named", sorted(board["also_listed_as"]) == ["acme_other", "acme_tft"], board.get("also_listed_as"))
         check("and a differing pin is recorded", any(other["id"] == "acme_other" and "backlight" in other["roles"] for other in board["disagrees"]),
               board.get("disagrees"))
-
-
-def test_a_published_board_keeps_its_file_for_a_better_source():
-    with tempfile.TemporaryDirectory() as scratch:
-        root = Path(scratch)
-        tree(root, [entry("acme_old", "https://example.org/x")])
-        generator.write(root)
-        put_corpus(root, [entry("acme_old", "https://example.org/x"),
-                          entry("acme_new", "https://github.com/acme-rd/board/blob/x/board.yaml")])
-        offered, _ = generator.plan(mksite.PANEL_DRIVES, root)
-        check("the vendor's own listing ranks first", generator.source_rank(entry("acme_new", "https://github.com/acme-rd/b")) == 0)
-        check("yet the published id keeps the file and names the new one", list(offered) == ["acme_old"]
-              and offered["acme_old"]["also_listed_as"] == ["acme_new"], {key: value.get("also_listed_as") for key, value in offered.items()})
 
 
 def test_only_a_whole_consistent_pin_map_is_generated():
@@ -287,61 +274,62 @@ def test_windowed_glass_is_generated_only_with_its_offset():
     check("an SPI touch keeps its own name", {"tctrl=STMPE610", "tcs=14"} <= set(line), line)
 
 
-def test_a_hand_written_file_is_never_overwritten():
+def test_an_id_with_a_hand_written_file_is_left_out():
     with tempfile.TemporaryDirectory() as scratch:
         root = Path(scratch)
         tree(root, [entry("mine", "https://example.org/m"), entry("theirs", "https://example.org/t")],
              {"mine.yml": "id: mine\nname: Mine\n"})
-        (root / "boards" / "experimental").mkdir()
-        (root / "boards" / "experimental" / "theirs.yml").write_text("# written by a person\nid: theirs\n")
         offered, left_out = generator.plan(mksite.PANEL_DRIVES, root)
         check("an id with a board file is left out", "mine" not in offered and any(item["id"] == "mine" for item in left_out))
-        try:
-            generator.write(root)
-            refused = False
-        except SystemExit as refusal:
-            refused = "theirs.yml" in str(refusal)
-        check("a file without the generated mark is refused, not replaced", refused)
-        check("and kept as it was", (root / "boards" / "mine.yml").read_text() == "id: mine\nname: Mine\n"
-              and (root / "boards" / "experimental" / "theirs.yml").read_text().startswith("# written by a person"))
+        check("and the hand-written file is as it was", (root / "boards" / "mine.yml").read_text() == "id: mine\nname: Mine\n")
 
 
-def test_the_same_catalogue_writes_the_same_bytes_and_stale_files_go():
+def test_the_catalogue_gives_the_same_bytes_and_a_dropped_entry_goes():
     with tempfile.TemporaryDirectory() as scratch:
         root = Path(scratch)
         tree(root, [entry("a", "https://example.org/a"), entry("b", "https://example.org/b",
                     pins={"sck": 1, "mosi": 2, "miso": 3, "cs": 4, "dc": 5, "rst": 6, "backlight": 7})])
-        generator.write(root)
-        first = {path.name: path.read_bytes() for path in (root / "boards" / "experimental").iterdir()}
-        generator.write(root)
-        second = {path.name: path.read_bytes() for path in (root / "boards" / "experimental").iterdir()}
-        check("deterministic", first == second and "a.yml" in first and "boards.json" in first, sorted(first))
-        check("check agrees", generator.write(root, check=True))
-        (root / "boards" / "experimental" / "a.yml").write_text(first["a.yml"].decode().replace("sck: 12", "sck: 14"))
-        check("check fails on a changed file", not generator.write(root, check=True))
-        generator.write(root)
+        first = generator.board_files(generator.plan(mksite.PANEL_DRIVES, root)[0])
+        second = generator.board_files(generator.plan(mksite.PANEL_DRIVES, root)[0])
+        check("deterministic", first == second and [name for name, _ in first] == ["a.yml", "b.yml"], [name for name, _ in first])
+        check("the artifact is the same set", [board["id"] for board in generator.catalogue(root)["boards"]] == ["a", "b"])
         put_corpus(root, store.load_corpus(root / "boards" / "reference")["boards"][:1])
-        generator.write(root)
-        check("a board the catalogue no longer yields is removed", not (root / "boards" / "experimental" / "b.yml").exists())
+        check("a board the catalogue no longer yields is gone", [name for name, _ in generator.board_files(generator.plan(mksite.PANEL_DRIVES, root)[0])] == ["a.yml"])
 
 
-def test_every_committed_board_gives_a_line_the_page_sends():
-    check("boards/experimental matches the catalogue", generator.write(check=True))
-    files = sorted((ROOT / "boards" / "experimental").glob("*.yml"))
+def test_a_published_board_keeps_its_id_for_a_better_source():
+    with tempfile.TemporaryDirectory() as scratch:
+        root = Path(scratch)
+        tree(root, [entry("acme_old", "https://example.org/x"), entry("acme_new", "https://github.com/acme-rd/board/blob/x/board.yaml")])
+        (root / generator.PUBLISHED_IDS).write_text("acme_old\n")
+        offered, _ = generator.plan(mksite.PANEL_DRIVES, root)
+        check("the vendor's own listing ranks first", generator.source_rank(entry("acme_new", "https://github.com/acme-rd/b")) == 0)
+        check("yet the published id keeps the board and names the new one", list(offered) == ["acme_old"]
+              and offered["acme_old"]["also_listed_as"] == ["acme_new"], {key: value.get("also_listed_as") for key, value in offered.items()})
+        (root / generator.PUBLISHED_IDS).unlink()
+        check("without it the better listing takes the id", list(generator.plan(mksite.PANEL_DRIVES, root)[0]) == ["acme_new"])
+
+
+def test_every_generated_board_gives_a_line_the_page_sends():
+    offered, _ = generator.plan(mksite.PANEL_DRIVES, ROOT)
+    files = generator.board_files(offered)
     check("there are experimental boards", len(files) > 20, len(files))
+    tracked = subprocess.run(["git", "ls-files", "--", "boards/experimental"], cwd=ROOT, capture_output=True, text=True, check=True).stdout.split()
+    check("no generated board file is in git (CI-42)", tracked == [], tracked)
     hand = {path.stem for path in (ROOT / "boards").glob("*.yml")}
     ids = []
-    for path in files:
-        board = mksite.read_board(path)
+    for name, text in files:
+        board = mksite.read_board_text(text)
         line = mksite.board_setup(board, unverified_ok=True)
         ids.append(board["id"])
         ok = line and line.startswith("id=" + board["id"] + " ") and len(line.encode()) <= 511 and len(board["id"]) <= 31
-        check(f"{path.stem}: a line of at most 511 bytes under a 31-character id", ok, line)
-        check(f"{path.stem}: experimental, unverified, sourced",
+        check(f"{name}: a line of at most 511 bytes under a 31-character id", ok, line)
+        check(f"{name}: experimental, unverified, sourced",
               board.get("experimental") is True and board["panel"]["unverified"] is True and board["mcu"]["unverified"] is True
               and str(board.get("source", "")).startswith(("http", "the add-on")), board.get("source"))
     check("ids are unique and none is a hand-written board's", len(set(ids)) == len(ids) and not set(ids) & hand)
-    catalogue = json.loads((ROOT / "boards" / "experimental" / "boards.json").read_text())
+    check("every published id is still a board", generator.published_ids(ROOT) <= set(ids), sorted(generator.published_ids(ROOT) - set(ids)))
+    catalogue = generator.catalogue()
     check("the artifact is versioned and holds a line per board", catalogue["format"] == "board-catalogue" and catalogue["v"] == 1
           and len(catalogue["boards"]) == len(files) and all(board["setup"] and board["source"] for board in catalogue["boards"]))
 
@@ -370,7 +358,7 @@ def test_display_facts_reach_the_file_the_catalogue_and_the_listing():
 
 def main():
     for test in (test_one_physical_board_is_one_file_from_the_best_source,
-                 test_a_published_board_keeps_its_file_for_a_better_source, test_only_a_whole_consistent_pin_map_is_generated,
+                 test_only_a_whole_consistent_pin_map_is_generated,
                test_a_qspi_board_with_a_driver_is_generated, test_an_rgb_board_is_generated_only_with_its_timing,
                test_a_dsi_board_is_generated_with_its_link_and_coprocessor, test_ili9488_on_spi_stays_refused_and_says_why, test_a_driver_only_board_is_left_out_whatever_its_pin_map,
                test_an_expander_the_panel_drives_is_written_and_another_says_why, test_a_revision_three_chip_is_left_out,
@@ -378,8 +366,8 @@ def main():
                test_the_flash_a_source_states_is_written_with_that_source, test_two_long_ids_cut_to_one_word_stay_two_boards,
                test_windowed_glass_is_generated_only_with_its_offset,
                test_display_facts_reach_the_file_the_catalogue_and_the_listing,
-               test_a_hand_written_file_is_never_overwritten, test_the_same_catalogue_writes_the_same_bytes_and_stale_files_go,
-               test_every_committed_board_gives_a_line_the_page_sends):
+               test_an_id_with_a_hand_written_file_is_left_out, test_the_catalogue_gives_the_same_bytes_and_a_dropped_entry_goes,
+               test_a_published_board_keeps_its_id_for_a_better_source, test_every_generated_board_gives_a_line_the_page_sends):
         print(test.__name__)
         test()
     print(f"\n{'FAILED: ' + str(len(failures)) if failures else 'ok'}")
