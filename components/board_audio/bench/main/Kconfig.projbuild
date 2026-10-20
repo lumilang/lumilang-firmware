@@ -1,0 +1,8 @@
+menu "board_audio bench"
+    config BENCH_LISTEN_SECONDS
+        int "Seconds of microphone levels before the mute check"
+        default 20
+    config BENCH_VOLUME
+        int "Playback volume, percent"
+        default 40
+endmenu

@@ -8,7 +8,7 @@ A pin sits beside its consumer: {"url": ..., "commit": <40-hex sha>,
 "patches": [<paths relative to the pin>]}. CMake builds read the same pin
 through tools/fetchdep.cmake; this serves the tiers with no CMake, because
 FetchContent_Declare refuses to run under `cmake -P`. An archive pin,
-{"url": <.tgz>, "version": ..., "sha256": <64 hex>}, is a release with no
+{"url": <.tgz or .zip>, "version": ..., "sha256": <64 hex>}, is a release with no
 commit to name; it is refused unless its bytes hash to the pin, and only this
 tool reads it. The cache ($FETCHDEP_CACHE, default ~/.cache/fetchdep) is keyed
 on the commit and the patches' bytes, or on the sha256. Exit 0 printed a
@@ -26,6 +26,7 @@ import sys
 import tarfile
 import tempfile
 import urllib.request
+import zipfile
 from pathlib import Path
 
 PIN_CALL = re.compile(
@@ -77,8 +78,12 @@ def _unpack(url, sha256, into):
         raise FetchError(f"{url} hashes to {got}, the pin says {sha256}")
     arc = into / ".archive"
     arc.write_bytes(data)
-    with tarfile.open(arc) as t:
-        t.extractall(into, filter="data")
+    if url.endswith(".zip"):
+        with zipfile.ZipFile(arc) as z:
+            z.extractall(into)
+    else:
+        with tarfile.open(arc) as t:
+            t.extractall(into, filter="data")
     arc.unlink()
 
 

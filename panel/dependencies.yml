@@ -166,6 +166,12 @@ components:
     source: https://github.com/espressif/esp-protocols
     why: the point-to-point link wifi_remote_over_eppp runs on
     via: [espressif/wifi_remote_over_eppp]
+  espressif/esp_codec_dev:
+    license: Apache-2.0
+    source: https://github.com/espressif/esp-adf/tree/master/components/esp_codec_dev
+    why: the ES8388 and ES7210 register drivers and the I2S data interface of the optional audio layer (AUD-1)
+    ships: false
+    note: "exactly 1.5.11: its LICENSE is Apache-2.0 (the registry says Custom); 2.0.0-beta1 to beta5 carry an Espressif Modified MIT permitting use EXCLUSIVELY with Espressif products (read 2026-10-20), so 2.x needs a licence decision"
   espressif/esp_hosted:
     license: Apache-2.0
     source: https://github.com/espressif/esp-hosted-mcu

@@ -1,0 +1,285 @@
+/* @req AUD-1 @req AUD-3. See board_audio.h. Parameters follow esp-bsp m5stack_tab5 f259a6a bsp_audio.c: DAC standard stereo, ADC TDM, both slaves. */
+#include <stdlib.h>
+
+#include "board_audio.h"
+#include "board_audio_platform.h"
+#include "esp_codec_dev.h"
+#include "esp_codec_dev_defaults.h"
+#include "esp_log.h"
+
+static const char *TAG = "board_audio";
+
+#define CHUNK_MS 20
+#define MICROPHONE_GAIN_DECIBELS 30.0f
+#define PLAY_FRAMES 512   /* stereo frames per write: 2 KiB on the heap, not the caller's stack */
+
+struct board_audio_state {
+    board_audio_wiring_t         wiring;
+    board_audio_platform_t       platform;
+    board_audio_indicator_t      indicator;
+    void                        *indicator_context;
+    const audio_codec_ctrl_if_t *codec_control, *adc_control;
+    const audio_codec_if_t      *codec_part, *adc_part;
+    esp_codec_dev_handle_t       speaker, microphones;
+    int16_t                     *frames;      /* one capture chunk, every slot */
+    int16_t                     *mono_fast;   /* the chunk's microphones mixed, at the codec's 48 kHz; NULL at 16 kHz */
+    size_t                       frames_samples;
+    board_audio_downsampler_t    downsampler;
+    volatile bool                capturing, muted;
+};
+
+static esp_err_t amplifier_set(board_audio_t *audio, bool on)
+{
+    const board_audio_wiring_t *wiring = &audio->wiring;
+    return wiring->amplifier_pin < 0 ? ESP_OK : audio->platform.amplifier_set(audio->platform.context, on);
+}
+
+static esp_codec_dev_handle_t device_new(board_audio_t *audio, esp_codec_dev_type_t type)
+{
+    const audio_codec_if_t *part = type == ESP_CODEC_DEV_TYPE_OUT ? audio->codec_part : audio->adc_part;
+    esp_codec_dev_cfg_t config = {.dev_type = type, .codec_if = part, .data_if = audio->platform.data};
+    return part ? esp_codec_dev_new(&config) : NULL;
+}
+
+static esp_err_t speaker_open(board_audio_t *audio)
+{
+    const board_audio_wiring_t *wiring = &audio->wiring;
+    audio->codec_control = audio->platform.control_open(audio->platform.context, wiring->codec_address);
+    es8388_codec_cfg_t part = {.ctrl_if = audio->codec_control, .codec_mode = ESP_CODEC_DEV_WORK_MODE_DAC, .master_mode = false, .pa_pin = -1,
+                               .hw_gain = {.pa_voltage = 5.0f, .codec_dac_voltage = 3.3f}};
+    audio->codec_part = audio->codec_control ? es8388_codec_new(&part) : NULL;
+    audio->speaker = device_new(audio, ESP_CODEC_DEV_TYPE_OUT);
+    return audio->speaker ? ESP_OK : ESP_ERR_NOT_FOUND;
+}
+
+static esp_err_t microphones_open(board_audio_t *audio)
+{
+    const board_audio_wiring_t *wiring = &audio->wiring;
+    audio->adc_control = audio->platform.control_open(audio->platform.context, wiring->microphone_address);
+    es7210_codec_cfg_t part = {.ctrl_if = audio->adc_control, .mic_selected = ES7210_SEL_MIC1 | ES7210_SEL_MIC2 | ES7210_SEL_MIC3 | ES7210_SEL_MIC4};
+    audio->adc_part = audio->adc_control ? es7210_codec_new(&part) : NULL;
+    audio->microphones = device_new(audio, ESP_CODEC_DEV_TYPE_IN);
+    return audio->microphones ? ESP_OK : ESP_ERR_NOT_FOUND;
+}
+
+/* The capture buffers: one chunk of every slot, and at 48 kHz the mixed chunk the downsampler reads. */
+static esp_err_t buffers_allocate(board_audio_t *audio)
+{
+    const board_audio_wiring_t *wiring = &audio->wiring;
+    bool downsampled = wiring->rate_hz == 3 * BOARD_AUDIO_CAPTURE_HZ;
+    if (wiring->rate_hz != BOARD_AUDIO_CAPTURE_HZ && !downsampled) {
+        return ESP_ERR_NOT_SUPPORTED;   /* capture_read promises 16 kHz and only these two rates reach it */
+    }
+    size_t chunk_frames = (size_t) wiring->rate_hz * CHUNK_MS / 1000;
+    audio->frames_samples = chunk_frames * (size_t) wiring->microphone_slots;
+    audio->frames = malloc(audio->frames_samples * sizeof(int16_t));
+    audio->mono_fast = downsampled ? malloc(chunk_frames * sizeof(int16_t)) : NULL;
+    return audio->frames && (!downsampled || audio->mono_fast) ? ESP_OK : ESP_ERR_NO_MEM;
+}
+
+esp_err_t board_audio_open_on(const board_audio_config_t *config, const board_audio_platform_t *platform, board_audio_t **out)
+{
+    if (!config || !config->wiring || !platform || !out) {
+        return ESP_ERR_INVALID_ARG;
+    }
+    board_audio_t *audio = calloc(1, sizeof *audio);
+    if (!audio) {
+        audio_codec_delete_data_if(platform->data);
+        platform->close(platform->context);
+        return ESP_ERR_NO_MEM;
+    }
+    audio->wiring = *config->wiring;
+    audio->platform = *platform;
+    audio->indicator = config->indicator;
+    audio->indicator_context = config->indicator_context;
+    esp_err_t error = amplifier_set(audio, false);   /* the vendor's own init leaves the amplifier on from boot; here it is off until something plays */
+    error = error != ESP_OK || !audio->wiring.codec[0] ? error : speaker_open(audio);
+    error = error != ESP_OK || !audio->wiring.microphone[0] ? error : microphones_open(audio);
+    error = error != ESP_OK || !audio->wiring.microphone[0] ? error : buffers_allocate(audio);
+    if (error != ESP_OK) {
+        ESP_LOGE(TAG, "audio did not open: %s", esp_err_to_name(error));
+        board_audio_close(audio);
+        return error;
+    }
+    *out = audio;
+    return ESP_OK;
+}
+
+void board_audio_close(board_audio_t *audio)
+{
+    if (!audio) {
+        return;
+    }
+    board_audio_capture_stop(audio);
+    amplifier_set(audio, false);
+    esp_codec_dev_delete(audio->speaker);
+    esp_codec_dev_delete(audio->microphones);
+    audio_codec_delete_codec_if(audio->codec_part);
+    audio_codec_delete_codec_if(audio->adc_part);
+    audio_codec_delete_ctrl_if(audio->codec_control);
+    audio_codec_delete_ctrl_if(audio->adc_control);
+    audio_codec_delete_data_if(audio->platform.data);
+    audio->platform.close(audio->platform.context);
+    free(audio->mono_fast);
+    free(audio->frames);
+    free(audio);
+}
+
+static void indicate(board_audio_t *audio, bool capturing)
+{
+    if (audio->indicator) {
+        audio->indicator(audio->indicator_context, capturing);
+    }
+}
+
+esp_err_t board_audio_capture_start(board_audio_t *audio)
+{
+    if (!audio->microphones) {
+        return ESP_ERR_NOT_SUPPORTED;
+    }
+    audio->platform.lock(audio->platform.context);
+    esp_err_t error = ESP_OK;
+    if (audio->muted) {
+        error = ESP_ERR_INVALID_STATE;
+    } else if (!audio->capturing) {
+        /* The mask matters: with it 0 no TDM slot is configured. */
+        esp_codec_dev_sample_info_t format = {.bits_per_sample = 16, .channel = (uint8_t) audio->wiring.microphone_slots,
+                                              .channel_mask = (uint16_t) ((1u << audio->wiring.microphone_slots) - 1u),
+                                              .sample_rate = (uint32_t) audio->wiring.rate_hz};
+        board_audio_downsampler_reset(&audio->downsampler);
+        indicate(audio, true);   /* before the ADC runs, so the screen never lags the microphones */
+        error = esp_codec_dev_open(audio->microphones, &format) == ESP_CODEC_DEV_OK ? ESP_OK : ESP_FAIL;
+        if (error == ESP_OK) {
+            esp_codec_dev_set_in_gain(audio->microphones, MICROPHONE_GAIN_DECIBELS);
+            audio->capturing = true;
+        } else {
+            indicate(audio, false);
+        }
+    }
+    audio->platform.unlock(audio->platform.context);
+    return error;
+}
+
+void board_audio_capture_stop(board_audio_t *audio)
+{
+    if (!audio->microphones) {
+        return;
+    }
+    audio->platform.lock(audio->platform.context);
+    if (audio->capturing) {
+        audio->capturing = false;
+        esp_codec_dev_close(audio->microphones);
+        indicate(audio, false);
+    }
+    audio->platform.unlock(audio->platform.context);
+}
+
+bool board_audio_capture_active(const board_audio_t *audio)
+{
+    return audio->capturing;
+}
+
+esp_err_t board_audio_capture_read(board_audio_t *audio, int16_t *mono, size_t count)
+{
+    const board_audio_wiring_t *wiring = &audio->wiring;
+    size_t ratio = audio->mono_fast ? 3 : 1;
+    size_t chunk = audio->frames_samples / (size_t) wiring->microphone_slots / ratio;   /* output samples per read */
+    for (size_t done = 0; done < count;) {
+        size_t now = count - done < chunk ? count - done : chunk, frames = now * ratio;
+        if (!audio->capturing) {
+            return ESP_ERR_INVALID_STATE;
+        }
+        if (esp_codec_dev_read(audio->microphones, audio->frames, (int) (frames * (size_t) wiring->microphone_slots * sizeof(int16_t))) != ESP_CODEC_DEV_OK) {
+            return ESP_FAIL;
+        }
+        int16_t *mixed = audio->mono_fast ? audio->mono_fast : mono + done;
+        board_audio_tdm_mix(audio->frames, frames, wiring->microphone_slots, wiring->slot_left, wiring->slot_right, mixed);
+        if (audio->mono_fast) {
+            board_audio_downsample_three(&audio->downsampler, mixed, frames, mono + done);
+        }
+        done += now;
+    }
+    return ESP_OK;
+}
+
+void board_audio_microphone_mute(board_audio_t *audio, bool muted)
+{
+    audio->muted = muted;
+    if (muted) {
+        board_audio_capture_stop(audio);
+    }
+}
+
+bool board_audio_microphone_muted(const board_audio_t *audio)
+{
+    return audio->muted;
+}
+
+/* The speaker's samples written in PLAY_FRAMES pieces; the first failure ends it. */
+static esp_err_t play_write(board_audio_t *audio, const int16_t *mono, size_t count, int16_t *stereo)
+{
+    for (size_t done = 0; done < count; done += PLAY_FRAMES) {
+        size_t now = count - done < PLAY_FRAMES ? count - done : PLAY_FRAMES;
+        board_audio_to_stereo(mono + done, now, stereo);   /* both channels: the Tab5's amplifier hears the left only, other boards both */
+        if (esp_codec_dev_write(audio->speaker, stereo, (int) (now * 2 * sizeof(int16_t))) != ESP_CODEC_DEV_OK) {
+            return ESP_FAIL;
+        }
+    }
+    return ESP_OK;
+}
+
+esp_err_t board_audio_play(board_audio_t *audio, const int16_t *mono, size_t count, int volume)
+{
+    if (!audio->speaker) {
+        return ESP_ERR_NOT_SUPPORTED;
+    }
+    int16_t *stereo = malloc(PLAY_FRAMES * 2 * sizeof(int16_t));
+    if (!stereo) {
+        return ESP_ERR_NO_MEM;
+    }
+    /* One I2S port, one pair of clock pins: the DAC's 2-slot clock and the ADC's 4-slot clock cannot both run, so capture pauses for a play. */
+    bool resume = audio->capturing && !audio->muted;
+    board_audio_capture_stop(audio);
+    audio->platform.lock(audio->platform.context);
+    esp_codec_dev_sample_info_t format = {.bits_per_sample = 16, .channel = 2, .sample_rate = (uint32_t) audio->wiring.rate_hz};
+    esp_err_t error = esp_codec_dev_open(audio->speaker, &format) == ESP_CODEC_DEV_OK ? ESP_OK : ESP_FAIL;
+    if (error == ESP_OK) {
+        esp_codec_dev_set_out_vol(audio->speaker, volume);
+        error = amplifier_set(audio, true);
+        error = error != ESP_OK ? error : play_write(audio, mono, count, stereo);
+    }
+    esp_codec_dev_close(audio->speaker);   /* the DAC mutes before the amplifier is cut */
+    amplifier_set(audio, false);
+    audio->platform.unlock(audio->platform.context);
+    free(stereo);
+    if (resume) {
+        board_audio_capture_start(audio);
+    }
+    return error;
+}
+
+esp_err_t board_audio_play_tone(board_audio_t *audio, unsigned hz, unsigned milliseconds, int volume)
+{
+    size_t total = (size_t) audio->wiring.rate_hz * milliseconds / 1000;
+    int16_t *tone = malloc(total * sizeof(int16_t));
+    if (!tone) {
+        return ESP_ERR_NO_MEM;
+    }
+    board_audio_tone_fill(tone, 0, total, total, (unsigned) audio->wiring.rate_hz, hz, 16000);
+    esp_err_t error = board_audio_play(audio, tone, total, volume);
+    free(tone);
+    return error;
+}
+
+esp_err_t board_audio_play_chime(board_audio_t *audio, int volume)
+{
+    size_t total = board_audio_chime_length((unsigned) audio->wiring.rate_hz);
+    int16_t *chime = malloc(total * sizeof(int16_t));
+    if (!chime) {
+        return ESP_ERR_NO_MEM;
+    }
+    board_audio_chime_fill(chime, 0, total, (unsigned) audio->wiring.rate_hz);
+    esp_err_t error = board_audio_play(audio, chime, total, volume);
+    free(chime);
+    return error;
+}

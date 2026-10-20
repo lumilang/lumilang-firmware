@@ -1,0 +1,8 @@
+/* @req AUD-1. board_audio on ESP-IDF: I2C through board_io's bus lease, I2S channels from the wiring's pins, the amplifier on an expander pin or a GPIO. */
+#pragma once
+
+#include "board_audio.h"
+#include "board_io_expander.h"
+
+/* `amplifier_expander` is the panel's open chip (board_io_expander_lines_chip()) so two handles never address 0x43; NULL opens one. */
+esp_err_t board_audio_open(const board_audio_config_t *config, board_io_expander_handle_t amplifier_expander, board_audio_t **out);

@@ -1,0 +1,4 @@
+# The codec drivers of components/board_audio (licence: panel/dependencies.yml). Exactly the release the host test runs (deps/esp-codec-dev.json).
+dependencies:
+  idf: ">=5.4"
+  espressif/esp_codec_dev: "==1.5.11"
