@@ -190,14 +190,6 @@ def module_files(plugin_dir):
                   if p.suffix in (".c", ".h") and p.is_file())
 
 
-def all_scope_files():
-    files = []
-    for d in wasm_plugin_dirs():
-        files += module_files(d)
-    files += wasm_bridge_headers()
-    return files
-
-
 # --------------------------------------------------------------------------
 # generated doc headers - the one thing CMake would do that a plain file
 # list does not reproduce (calc_doc.h, clock_doc.h today). Read out of each

@@ -205,15 +205,6 @@ def _unhealthy(marker_results):
     return [r for r in marker_results if bad(r)]
 
 
-def _needs_a_look(marker_results):
-    """Not confirmed unhealthy, but not confirmed healthy either - the
-    checker's own blind spots (no marker found, an external reference it
-    could not resolve), reported honestly rather than folded into either
-    verdict."""
-    return [r for r in marker_results
-            if r.get("shape") in ("no_marker_write_found", "delegates_to_external_unresolved")]
-
-
 def cmd_check(args):
     ccache = check_ccache_config()
     markers = check_seed_marker_gating()
