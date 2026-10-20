@@ -945,6 +945,29 @@ def test_the_flash_a_board_has_decides_its_image():
           entry["status"] == "unsupported" and entry["why"] == "This build has no panel image for ESP32-P4 with 8 MB flash.", entry)
 
 
+def test_a_borrowed_init_is_offered_and_the_entry_says_so():
+    """@req HW-162. A board the manifest calls borrowed is offered like a supported one and its entry says so; an unknown one is not offered."""
+    part = [{"path": "firmware/x/panel.bin", "offset": 0}]
+    builds = [{"chipFamily": "ESP32-S3", "parts": part}]
+    board = {"id": "x", "name": "X", "experimental": True, "mcu": {"chip": "ESP32-S3", "flash_mb": 16},
+             "panel": {"interface": "spi", "controller": "ST7789", "width": 1, "height": 1, "unverified": True,
+                       "sck": 1, "mosi": 2, "cs": 3, "dc": 4, "rst": 5, "backlight": 6}}
+
+    class Fixed:
+        def __init__(self, verdict, borrowed):
+            self.result = {"verdict": verdict, "borrowed": borrowed, "touch": "none stated", "blocked": []}
+
+        def result_of(self, _board):
+            return self.result
+    with tempfile.TemporaryDirectory() as scratch:
+        borrowed = mksite.install_entry(board, builds, [], Path(scratch), "1", Fixed("borrowed", ["controller:X@spi"]))[0]
+        supported = mksite.install_entry(board, builds, [], Path(scratch), "1", Fixed("supported", []))[0]
+        unknown = mksite.install_entry(board, builds, [], Path(scratch), "1", Fixed("unknown", ["controller:X@spi"]))[0]
+    check("a borrowed board is offered and its entry says so", borrowed["status"] == "soon" and borrowed.get("borrowed") is True, borrowed)
+    check("a supported board's entry says nothing of it", supported["status"] == "soon" and "borrowed" not in supported, supported)
+    check("a board with a missing fact is not offered, borrowed or not", unknown["status"] == "unsupported" and "borrowed" not in unknown, unknown)
+
+
 def test_a_new_install_knows_where_nvs_is():
     """WEB-24: each parts build names its own nvs partition, and a build that
     encrypts flash or NVS names why a plaintext NVS image is not offered."""
@@ -1197,7 +1220,7 @@ def main():
                test_a_patched_header_keeps_its_digest,
                test_a_class_gets_its_own_image,
                test_a_new_board_of_a_class_needs_no_rule,
-               test_the_flash_a_board_has_decides_its_image,
+               test_the_flash_a_board_has_decides_its_image, test_a_borrowed_init_is_offered_and_the_entry_says_so,
                test_an_epaper_line_carries_busy,
                test_every_catalogue_line_comes_from_the_composer,
                test_no_catalogue_line_states_a_missing_touch_bus,

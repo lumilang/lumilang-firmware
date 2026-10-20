@@ -317,6 +317,17 @@ def test_the_catalogue_gives_the_same_bytes_and_a_dropped_entry_goes():
         check("a board the catalogue no longer yields is gone", [name for name, _ in generator.board_files(generator.plan(SUPPORT, root)[0])] == ["a.yml"])
 
 
+def test_a_borrowed_controller_is_offered_and_flagged_in_the_catalogue():
+    """@req HW-162. A board whose one named controller borrows the ILI9341 init is generated, and only its catalogue item says so."""
+    with tempfile.TemporaryDirectory() as scratch:
+        root = Path(scratch)
+        lent = entry("lent", "https://example.org/lent", panel={"width": 480, "height": 320, "bus": "spi", "controller": "HX8357"},
+                     pins={"sck": 1, "mosi": 2, "miso": 3, "cs": 4, "dc": 5, "rst": 6, "backlight": 7})
+        tree(root, [entry("own", "https://example.org/own"), lent])
+        flags = {board["id"]: board["borrowed"] for board in generator.catalogue(SUPPORT, root)["boards"]}
+        check("the borrowed board is generated and flagged, the other is generated and not", flags == {"lent": True, "own": False}, flags)
+
+
 def test_a_published_board_keeps_its_id_for_a_better_source():
     with tempfile.TemporaryDirectory() as scratch:
         root = Path(scratch)
@@ -387,7 +398,7 @@ def main():
                test_windowed_glass_is_generated_only_with_its_offset, test_a_touch_part_the_image_cannot_open_stays_off_the_line, test_an_epaper_panel_needs_no_backlight_pin,
                test_display_facts_reach_the_file_the_catalogue_and_the_listing,
                test_an_id_with_a_hand_written_file_is_left_out, test_the_catalogue_gives_the_same_bytes_and_a_dropped_entry_goes,
-               test_a_published_board_keeps_its_id_for_a_better_source, test_every_generated_board_gives_a_line_the_page_sends):
+               test_a_borrowed_controller_is_offered_and_flagged_in_the_catalogue, test_a_published_board_keeps_its_id_for_a_better_source, test_every_generated_board_gives_a_line_the_page_sends):
         print(test.__name__)
         test()
     print(f"\n{'FAILED: ' + str(len(failures)) if failures else 'ok'}")

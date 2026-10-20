@@ -139,6 +139,8 @@
   "apply.refused": "The panel software is not on the board yet. Press Install on this board.",
   "card.unsupported": "This software cannot drive this board yet.",
   "card.detect": "Detect it",
+  "card.borrowed": "Borrowed setup.",
+  "card.borrowed.text": "This display uses a borrowed setup sequence that has not been seen on a real screen yet; it may need a correction.",
   "card.unverified": "Unverified.",
   "card.unverified.text": "Its settings come from {source} and have not been seen on a screen yet; the screen check after the install tells.",
   "card.source.link": "the sources at {host}",

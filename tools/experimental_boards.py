@@ -806,14 +806,17 @@ def render(record):
 def catalogue(support=None, root=ROOT):
     """The importable artifact: every board the catalogue yields, offered or left out, with its setup line, source and status."""
     sys.path.insert(0, str(ROOT / "tools"))
+    import hwsupport
     import mksite
+    support = support or hwsupport.support()
     offered, left_out = plan(support, root)
     boards = []
     for ident, record in sorted(offered.items()):
         board = mksite.read_board_text(render(record))
+        borrowed = support.result_of(board)["verdict"] == "borrowed"
         boards.append({"id": ident, "catalogue_id": record["catalogue_id"], "name": record["name"], "maker": record["vendor"],
                        "chip": record["chip"], "image_class": image_class_of(record), "bus": record["bus"], "controller": record["controller"],
-                       "width": record["width"], "height": record["height"], **fact_columns(record["facts"]), "status": "experimental", "confirmations": 0,
+                       "width": record["width"], "height": record["height"], **fact_columns(record["facts"]), "status": "experimental", "confirmations": 0, "borrowed": borrowed,
                        "source": record["sources"][0] if record["sources"] else None, "sources": record["sources"],
                        "also_listed_as": sorted(record.get("also_listed_as", [])), "disagrees": record.get("disagrees", []),
                        "setup": mksite.board_setup(board, unverified_ok=True)})

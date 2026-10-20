@@ -139,6 +139,8 @@
   "apply.refused": "Die Panel-Software ist noch nicht auf dem Board. Drück „Auf diesem Board installieren“.",
   "card.unsupported": "Diese Software kann dieses Board noch nicht ansteuern.",
   "card.detect": "Erkennen",
+  "card.borrowed": "Geliehene Einrichtung.",
+  "card.borrowed.text": "Dieses Display nutzt eine geliehene Einrichtungssequenz, die noch nicht auf einem echten Bildschirm gesehen wurde; sie braucht womöglich eine Korrektur.",
   "card.unverified": "Ungeprüft.",
   "card.unverified.text": "Die Einstellungen stammen aus {source} und wurden noch nicht auf einem Bildschirm gesehen; die Bildschirmprüfung nach der Installation zeigt es.",
   "card.source.link": "den Quellen bei {host}",

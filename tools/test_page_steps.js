@@ -1,4 +1,5 @@
 // @req WEB-82
+// @req HW-162
 // One step, one decision: every state the install page can be in is driven on the harness and audited against four rules (tools/PAGE-SPEC.md §17):
 // R1 one step and no content of another, R2 at most one callout, R3 at most two buttons (a choice's inputs and links apart), R4 no action the state cannot perform and no
 // waiting without the question. `node tools/test_page_steps.js --print` lists what each state shows; a state the page may break on purpose is in page-steps-baseline.json.
@@ -15,6 +16,8 @@ const TAB5_LINE = 'id=m5stack-tab5 ctrl=ST7123 bus=dsi w=720 h=1280 sig=-1,22 rg
 const TAB5 = {id: 'm5stack-tab5', name: 'M5Stack Tab5', maker: 'M5Stack', chip: 'ESP32-P4', controller: 'ST7123', bus: 'dsi', w: 720, h: 1280, inch: 5.0, touch: true, tier: 'experimental', shape: 'rect', status: 'ready',
   reason: null, confirmations: 0, attribution: {source: 'https://docs.m5stack.com/en/core/Tab5', sources: ['https://docs.m5stack.com/en/core/Tab5']}};
 const BOARDS = {cards: BOARDS_FIXTURE.boards.concat([TAB5]), lines: Object.assign({}, BOARDS_FIXTURE.lines, {'m5stack-tab5': {setup: TAB5_LINE, source: 'x'}})};
+// The same card as the service would send it for a board whose controller borrows the ILI9341 init (HW-162).
+const BORROWED = Object.assign({}, BOARDS, {cards: BOARDS_FIXTURE.boards.concat([Object.assign({}, TAB5, {borrowed: true})])});
 const NATIVE = {usbVendorId: 0x303a, usbProductId: 0x1001};
 
 // --- what is on screen: the page's own markup as a tree, each element's state read from the harness ---------------------------------------
@@ -143,6 +146,7 @@ const STATES = [
   {name: 'list: no board chosen', spec: {step: 'select', still: true}, make: async () => english()},
   {name: 'board card: verified board', spec: {step: 'plan'}, make: async () => { const page = await english(); pick(page, 'waveshare-p4-7b'); return page; }},
   {name: 'board card: unverified board (Tab5)', spec: {step: 'plan'}, make: async () => { const page = await tab5(); pick(page, 'm5stack-tab5'); return page; }},
+  {name: 'board card: a borrowed init (HW-162)', spec: {step: 'plan'}, make: async () => { const page = await english({boards: BORROWED}); pick(page, 'm5stack-tab5'); return page; }},
   {name: 'board card: a board the page cannot install', spec: {step: 'plan', impossible: GOAL}, make: async () => { const page = await english(); pick(page, 'adafruit_35_featherwing'); return page; }},
   {name: 'no Web Serial in this browser', spec: {step: 'banner', impossible: GOAL}, make: async () => { const page = await english({noSerial: true}); pick(page, 'waveshare-p4-7b'); return page; }},
   {name: 'port chooser dismissed', spec: {step: 'banner', impossible: GOAL}, make: async () => { const page = await tab5({port: {info: NATIVE}}); page.chooser.refuse = 'NotFoundError'; pick(page, 'm5stack-tab5'); return pressed(page, 'installGo', 500); }},
@@ -226,6 +230,16 @@ module.exports = Object.assign(async function stepScenarios({check, scenario}) {
       const page = await state.make({mutate}), result = audit(page, skeleton(page.html), state.spec);
       check(result.broken.length > 0, 'mutant not caught: ' + what);
     }
+  });
+  await scenario('a borrowed init is one callout that says so, in both languages, and the unverified text stands aside (HW-162)', async function borrowedCard() {
+    for (const [language, say] of [['en-US', 'borrowed setup sequence that has not been seen on a real screen'], ['de-DE', 'geliehene Einrichtungssequenz']]) {
+      const page = await english({boards: BORROWED, lang: language}); pick(page, 'm5stack-tab5');
+      const note = page.$('boardNote').innerHTML;
+      check(note.split('class="notice').length === 2 && note.includes(say), 'the borrowed card is one callout naming the borrowed setup: ' + note);
+      check(!/Unverified|Ungeprüft/.test(note), 'the unverified callout stands aside: ' + note);
+    }
+    const plain = await english(); pick(plain, 'm5stack-tab5');
+    check(/Unverified/.test(plain.$('boardNote').innerHTML) && !/borrowed/.test(plain.$('boardNote').innerHTML), 'a board that borrows nothing keeps the unverified callout');
   });
   await scenario('the panel announce wait of nine seconds shows what is left of it and ends when Send is offered (WEB-82)', async function announceWait() {
     const waiting = await STATES.find(candidate => candidate.name.startsWith('written, waiting for the panel to announce itself')).make();

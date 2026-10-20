@@ -1265,7 +1265,7 @@ function fakeService(opts = {}) {
 // `opts.lines` replace the fixture; the returned handler's `state` (down, status, delay) can change between calls.
 const BOARDS_FIXTURE = JSON.parse(fs.readFileSync(path.join(ROOT, 'tools', 'testdata', 'boards-api.json'), 'utf8'));
 // A card as the index carries it: no confirmations, and of its attribution only the source.
-const INDEX_KEYS = ['id', 'name', 'maker', 'chip', 'controller', 'bus', 'w', 'h', 'inch', 'shape', 'touch', 'tier', 'status', 'reason'];
+const INDEX_KEYS = ['id', 'name', 'maker', 'chip', 'controller', 'bus', 'w', 'h', 'inch', 'shape', 'touch', 'tier', 'status', 'reason', 'borrowed'];   // borrowed: HW-162, a contract field the board service gains
 const indexCard = card => Object.assign(Object.fromEntries(INDEX_KEYS.map(key => [key, card[key]])), {attribution: {source: (card.attribution || {}).source || null}});
 const cardText = card => [card.name, card.id, card.maker, card.chip, card.controller, card.bus, card.w + 'x' + card.h, card.inch].join(' ').toLowerCase();
 function boardsPage(hits, url) {
