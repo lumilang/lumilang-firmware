@@ -348,6 +348,8 @@ def held_level_roles(manifest, support):
 
     def resolved(change):
         board = copy.deepcopy(catalogue["waveshare_esp32_s3_touch_lcd_35"])
+        board["pins"].pop("cs", None)  # the shipped file says no cs; this copy holds one on the expander, as the fixture needs
+        board["expanders"][0]["roles"]["lcd_cs"] = {"pin": 2}
         change(board)
         return support.result_of_entry(board)
     check(resolved(lambda board: None)["verdict"] == "supported", "the unchanged copy is not supported")
