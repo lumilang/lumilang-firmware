@@ -3,6 +3,7 @@
 #include <string.h>
 
 #include "board_io.h"
+#include "board_io_id.h"
 
 /* boards/waveshare-p4-7b.yml's init_override, measured on that board: the driver's gamma (tuned for the EV
  * board) lifts this panel's shadows; 0x88 is its flat curve, then sleep-out with 120 ms. */
@@ -157,7 +158,7 @@ static const board_io_init_override_t OVERRIDES[] = {
 const board_io_init_override_t *board_io_init_override(const char *board, board_io_panel_kind_t controller)
 {
     for (size_t entry = 0; board && entry < sizeof OVERRIDES / sizeof OVERRIDES[0]; entry++) {
-        if (OVERRIDES[entry].controller == controller && !strcmp(OVERRIDES[entry].board, board)) {
+        if (OVERRIDES[entry].controller == controller && board_io_id_equal(OVERRIDES[entry].board, board)) {
             return &OVERRIDES[entry];
         }
     }

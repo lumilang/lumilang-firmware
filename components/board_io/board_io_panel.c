@@ -1,5 +1,6 @@
 /* @req HW-64 @req HW-97. The SPI, i80, QSPI and e-paper controller drivers, one table row each; a row's switch off drops its code. */
 #include "sdkconfig.h"
+#include "board_io_caps.h"
 #include "board_io_display.h"
 #include "esp_lcd_panel_vendor.h"
 #include "esp_log.h"
@@ -211,4 +212,36 @@ board_io_lcd_choice_t board_io_lcd_choose(const char *controller, board_io_panel
         return BOARD_IO_LCD_REFUSED;
     }
     return choice;
+}
+
+/* @req HW-157. A table row's bus flags as the bits of a setup line's `bus`; an e-paper is driven over SPI. */
+static unsigned line_buses(unsigned flags)
+{
+    return ((flags & (BOARD_IO_BUS_SPI | BOARD_IO_BUS_EPD)) ? 1u << BOARD_IO_LINE_BUS_SPI : 0)
+           | ((flags & BOARD_IO_BUS_I80) ? 1u << BOARD_IO_LINE_BUS_I80 : 0)
+           | ((flags & BOARD_IO_BUS_QSPI) ? 1u << BOARD_IO_LINE_BUS_QSPI : 0);
+}
+
+_Static_assert(DRIVER_COUNT <= BOARD_IO_CAPS_DRIVERS_MAX, "board_io_caps_t holds fewer rows than the driver table");
+
+void board_io_caps_here(board_io_caps_t *caps)
+{
+    caps->buses = 1u << BOARD_IO_LINE_BUS_SPI;
+#if SOC_LCD_I80_SUPPORTED
+    caps->buses |= 1u << BOARD_IO_LINE_BUS_I80;
+#endif
+#if SOC_LCD_RGB_SUPPORTED
+    caps->buses |= 1u << BOARD_IO_LINE_BUS_RGB;
+#endif
+#if SOC_MIPI_DSI_SUPPORTED
+    caps->buses |= 1u << BOARD_IO_LINE_BUS_DSI;
+#endif
+#if CONFIG_BOARD_IO_BUS_QSPI
+    caps->buses |= 1u << BOARD_IO_LINE_BUS_QSPI;
+#endif
+    caps->driver_count = DRIVER_COUNT;
+    for (int entry = 0; entry < DRIVER_COUNT; entry++) {
+        caps->drivers[entry].kind = DRIVERS[entry].kind;
+        caps->drivers[entry].buses = line_buses(DRIVERS[entry].buses);
+    }
 }

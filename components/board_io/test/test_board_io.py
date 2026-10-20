@@ -26,6 +26,7 @@ import yaml
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[3] / "tools"))
 import lcdgolden  # noqa: E402
+import test_board_io_line  # noqa: E402
 
 HERE = Path(__file__).resolve().parent
 COMPONENT = HERE.parent
@@ -72,6 +73,7 @@ DRIVER = r"""
 #include <stdlib.h>
 #include <string.h>
 #include "board_io.h"
+#include "board_io_caps.h"
 #include "board_io_st7701.h"
 /* A touch bus: each word pair is an address that answers and the byte its register reads (-1 none). */
 static char **s_simulated;
@@ -104,6 +106,16 @@ int main(int count, char **words)
         printf("%s\n", kind == BOARD_IO_EXPANDER_CH422G ? "ch422g" : kind == BOARD_IO_EXPANDER_TCA9554 ? "tca9554"
                       : kind == BOARD_IO_EXPANDER_XL9535 ? "xl9535" : kind == BOARD_IO_EXPANDER_PI4IOE5V6408 ? "pi4ioe5v6408"
                       : kind == BOARD_IO_EXPANDER_NONE ? "none" : "refused");
+        return 0;
+    }
+    if (count > 1 && !strncmp(words[1], "tables", 6)) {   /* tables: the name tables as board_io_tables_json writes them; tables_length: its return, whole and into 20 bytes */
+        char report[4096];
+        int whole = board_io_tables_json(report, sizeof report);
+        if (!strcmp(words[1], "tables")) {
+            printf("%s\n", report);
+        } else {
+            printf("%d %d\n", whole, board_io_tables_json(report, 20));
+        }
         return 0;
     }
     if (count > 2 && !strcmp(words[1], "rgb")) {   /* rgb <controller>: board_io_rgb_init */
@@ -618,6 +630,28 @@ def table_rows(source, table, row):
     return re.findall(row, text.split(f"{table}[] = {{", 1)[1].split("\n};", 1)[0])
 
 
+def check_tables_json(program):
+    """HW-150, HW-157: the dump of the compiled tables says what a regex over the source says, so a manifest need not parse it."""
+    text = run_lines(program, "tables")[0]
+    tables = json.loads(text)
+    check(run_lines(program, "tables_length") == [f"{len(text)} -1"], f"tables_json reports {run_lines(program, 'tables_length')}, not {len(text)} and -1 for 20 bytes")
+    check(tables["name_tokens"] == [[token, family.lower()] for token, family in
+                                    table_rows("board_io_select.c", "PANEL_NUMBERS", r'\{"(\w+)", BOARD_IO_PANEL_(\w+)\}')], "tables_json: name tokens differ from the source table")
+    source = (COMPONENT / "board_io_select.c").read_text().split("ILI9341_FALLTHROUGH[] = {", 1)[1].split("};", 1)[0]
+    check(tables["borrowed_init_names"] == re.findall(r'"(\w+)"', source), "tables_json: borrowed-init names differ from the source table")
+    check(tables["rgb_controllers"] == [[prefix, init.lower()] for prefix, init in
+                                        table_rows("board_io_select.c", "RGB_CONTROLLERS", r'\{"(\w+)", BOARD_IO_RGB_INIT_(\w+)\}')], "tables_json: RGB controllers differ from the source table")
+    check(tables["expanders"] == [[token, kind.lower()] for token, kind in
+                                  table_rows("board_io_select.c", "EXPANDER_CHIPS", r'\{"(\w+)", BOARD_IO_EXPANDER_(\w+)\}')], "tables_json: expander chips differ from the source table")
+    families = table_rows("board_io_select.c", "TOUCH_FAMILIES", r'\{BOARD_IO_TOUCH_\w+, "([^"]+)", (true|false), \{([^}]*)\}\}')
+    check(tables["touch"] == [{"family": name, "spi": spi == "true", "tokens": re.findall(r'"(\w+)"', tokens)} for name, spi, tokens in families],
+          "tables_json: touch families differ from the source table")
+
+
+def run_lines(program, *words):
+    return subprocess.run([str(program), *words], capture_output=True, text=True, check=True).stdout.splitlines()
+
+
 def check_support_tables(program):
     """HW-97, HW-150: touch families, expander chips and RGB controllers are tables, each row held to the compiled answer."""
     families = table_rows("board_io_select.c", "TOUCH_FAMILIES",
@@ -703,9 +737,13 @@ def main():
         check_dsi(program)
         check_ids(program)
         check_support_tables(program)
+        check_tables_json(program)
         check_ranker_ties()
         check_tries(program)
         check_range(program)
+        line_failures = test_board_io_line.Failures()
+        test_board_io_line.run(line_failures)
+        failures.extend(line_failures)
 
     for failure in failures:
         print("FAIL:", failure)

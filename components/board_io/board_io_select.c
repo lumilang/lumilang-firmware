@@ -5,6 +5,8 @@
 #include <strings.h>
 
 #include "board_io.h"
+#include "board_io_caps.h"
+#include "board_io_json.h"
 
 /* Case-insensitive substring search; strcasestr is a GNU extension the host's libc may lack. */
 static bool contains(const char *text, const char *part)
@@ -302,4 +304,51 @@ void board_io_chip_id_format(const board_io_chip_id_t *id, const uint8_t *answer
         out[length] = (char) answer[length];
     }
     out[length] = '\0';
+}
+
+/* @req HW-150 @req HW-157. The tables above as a manifest reads them, so no tool parses this file's source. */
+static void put_name_tokens(board_io_json_t *json)
+{
+    board_io_json_put(json, "\"name_tokens\":[");
+    for (size_t entry = 0; entry < sizeof PANEL_NUMBERS / sizeof PANEL_NUMBERS[0]; entry++) {
+        board_io_json_put(json, "%s[\"%s\",\"%s\"]", entry ? "," : "", PANEL_NUMBERS[entry].number, board_io_panel_name(PANEL_NUMBERS[entry].kind));
+    }
+    board_io_json_put(json, "],\"borrowed_init_names\":[");
+    for (size_t entry = 0; entry < sizeof ILI9341_FALLTHROUGH / sizeof ILI9341_FALLTHROUGH[0]; entry++) {
+        board_io_json_put(json, "%s\"%s\"", entry ? "," : "", ILI9341_FALLTHROUGH[entry]);
+    }
+    board_io_json_put(json, "],\"rgb_controllers\":[");
+    for (size_t entry = 0; entry < sizeof RGB_CONTROLLERS / sizeof RGB_CONTROLLERS[0]; entry++) {
+        board_io_json_put(json, "%s[\"%s\",\"%s\"]", entry ? "," : "", RGB_CONTROLLERS[entry].prefix,
+                          RGB_CONTROLLERS[entry].init == BOARD_IO_RGB_INIT_BUS ? "bus" : "none");
+    }
+    board_io_json_put(json, "],");
+}
+
+static void put_touch_and_expanders(board_io_json_t *json)
+{
+    static const char *const EXPANDER_NAMES[BOARD_IO_EXPANDER_KIND_COUNT] = {"none", "ch422g", "tca9554", "xl9535", "pi4ioe5v6408"};
+    board_io_json_put(json, "\"touch\":[");
+    for (size_t family = 0; family < TOUCH_FAMILY_COUNT; family++) {
+        board_io_json_put(json, "%s{\"family\":\"%s\",\"spi\":%s,\"tokens\":[", family ? "," : "", TOUCH_FAMILIES[family].name,
+                          TOUCH_FAMILIES[family].spi ? "true" : "false");
+        for (size_t token = 0; token < 3 && TOUCH_FAMILIES[family].tokens[token]; token++) {
+            board_io_json_put(json, "%s\"%s\"", token ? "," : "", TOUCH_FAMILIES[family].tokens[token]);
+        }
+        board_io_json_put(json, "]}");
+    }
+    board_io_json_put(json, "],\"expanders\":[");
+    for (size_t entry = 0; entry < sizeof EXPANDER_CHIPS / sizeof EXPANDER_CHIPS[0]; entry++) {
+        board_io_json_put(json, "%s[\"%s\",\"%s\"]", entry ? "," : "", EXPANDER_CHIPS[entry].token, EXPANDER_NAMES[EXPANDER_CHIPS[entry].kind]);
+    }
+    board_io_json_put(json, "]}");
+}
+
+int board_io_tables_json(char *out, size_t size)
+{
+    board_io_json_t json = {out, size, 0};
+    board_io_json_put(&json, "{");
+    put_name_tokens(&json);
+    put_touch_and_expanders(&json);
+    return board_io_json_done(&json);
 }

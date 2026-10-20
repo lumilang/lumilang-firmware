@@ -7,6 +7,7 @@
 #include <string.h>
 #include <strings.h>
 
+#include "board_io_id.h"
 #include "board_io_st7701.h"
 
 /* Runs the Guition and the Waveshare sequences below share byte for byte. */
@@ -103,7 +104,7 @@ static const struct {
 const st7701_op_t *board_io_st7701_sequence(const char *board, int *count)
 {
     for (size_t entry = 0; board && entry < sizeof SEQUENCES / sizeof SEQUENCES[0]; entry++) {
-        if (!strcmp(SEQUENCES[entry].board, board)) {
+        if (board_io_id_equal(SEQUENCES[entry].board, board)) {
             *count = SEQUENCES[entry].count;
             return SEQUENCES[entry].steps;
         }

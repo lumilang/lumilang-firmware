@@ -4,6 +4,7 @@
 #include <string.h>
 
 #include "board_io.h"
+#include "board_io_id.h"
 
 /* M5Stack Tab5, from Espressif's esp-bsp m5stack_tab5 at f259a6a: bsp_display.c bsp_get_board_version() probes 0x55
  * and reads its firmware byte (3 ST7123, 1 ST7121), else a GT911 at its backup address 0x14 (lines 140-193); timing
@@ -22,7 +23,7 @@ static const board_io_revisions_t REVISIONS[] = {
 const board_io_revisions_t *board_io_revisions(const char *board)
 {
     for (size_t entry = 0; board && entry < sizeof REVISIONS / sizeof REVISIONS[0]; entry++) {
-        if (!strcmp(REVISIONS[entry].board, board)) {
+        if (board_io_id_equal(REVISIONS[entry].board, board)) {
             return &REVISIONS[entry];
         }
     }
