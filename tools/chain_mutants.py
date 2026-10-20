@@ -222,6 +222,9 @@ def main():
     parser.add_argument("--matrix", action="store_true")
     parser.add_argument("--jobs", type=int, default=3)
     arguments = parser.parse_args()
+    sys.path.insert(0, str(ROOT / "tools"))
+    import fingerprint_data
+    fingerprint_data.ensure()   # the mutated copies carry the package's generated files
     if arguments.command == "selftest":
         return selftest()
     if arguments.command == "list":

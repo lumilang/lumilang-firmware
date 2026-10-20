@@ -177,6 +177,8 @@ def load_ranker(package):
     """The package's own board_rank.py as (record, lines) -> candidates."""
     sys.path.insert(0, str(Path(package) / "python"))
     import board_rank
+    import fingerprint_data
+    fingerprint_data.ensure()
     corpus = json.loads((Path(package) / "corpus.json").read_text())
 
     def rank(record, lines):

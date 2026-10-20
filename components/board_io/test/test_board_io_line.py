@@ -20,7 +20,10 @@ HERE = Path(__file__).resolve().parent
 COMPONENT = HERE.parent
 ROOT = COMPONENT.parent.parent
 sys.path.insert(0, str(ROOT / "tools"))
+import fingerprint_data  # noqa: E402
 import lcdgolden  # noqa: E402
+
+fingerprint_data.ensure()   # the vectors are generated (CI-42)
 
 VECTORS = ROOT / "lumilang-tools/packages/board-fingerprint/vectors"
 SOURCES = ["test_board_io_line.c", "test_board_io_never_called.c"] + [
