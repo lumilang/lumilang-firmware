@@ -42,6 +42,8 @@ PATHS = {
     "init-over-expander": (r"init_port", "an ST7701's 3-wire init clocked out on expander pins (HW-89)"),
     "revision-probe": (r"board_io_revision_pick", "the panel revision told apart on the touch bus before the controller is chosen (HW-90)"),
     "fallthrough-init": (r"BOARD_IO_LCD_FALLTHROUGH", "a controller with no driver driven with the ILI9341 init (HW-65)"),
+    "touch-chain": (r"board_io_touch_open_any", "a touch controller found by board_io's chain of families, not one family named (G-07)"),
+    "xpt2046-fit": (r"xpt2046_fit_shown", "an XPT2046's taps fitted by the panel's least squares, not the probe's corner pairs (G-07)"),
 }
 # What board_io owns that probe/main must not declare a second time: {what: (files, text a copy shows)}; the files are probe/main names or "*".
 COPIES = {
@@ -67,7 +69,8 @@ FINDINGS = ("gap", "service-yes-probe-no", "stale-table", "probe-only", "policy"
 def read_sources(root=ROOT):
     """{firmware: text} of the display sources whose calls say what each firmware drives."""
     probe = "\n".join(path.read_text() for path in sorted((root / "probe/main").glob("*.c")))
-    return {"panel": (root / "panel/main/panel_display.c").read_text(), "probe": probe}
+    panel = "\n".join((root / "panel/main" / name).read_text() for name in ("panel_display.c", "panel_xpt2046.c"))
+    return {"panel": panel, "probe": probe}
 
 
 def probe_text(root=ROOT):

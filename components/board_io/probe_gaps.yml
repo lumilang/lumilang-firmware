@@ -2,6 +2,18 @@
 # the two firmwares differ on purpose). tools/probeparity.py check fails on a finding no entry names and on an entry no finding needs any more.
 # keys: kind:bus:item, a trailing * for a prefix; rows are in `probeparity.py matrix`.
 gaps:
+  - id: G-07
+    keys: [path:any:touch-chain]
+    issue: display-fleet#2680
+    why: >-
+      the probe opens an FT5x06 through board_io_touch_attach. Opening it through board_io_touch_try links all eight touch drivers
+      (+18,128 B on esp32s3, measured). Close it with a size-neutral way to open touch through the module.
+  - id: G-08
+    keys: [path:any:xpt2046-fit]
+    issue: display-fleet#2680
+    why: >-
+      the probe fits an XPT2046 with its own corner pairs, the panel by least squares; they differ on 155 of 200000 random trials at +-400
+      counts, 672 at +-800, none up to +-100 (host). Close it with a replay backtest on stored touch sessions that proves no change.
   - id: G-02
     keys: [bus:qspi:open, driver:qspi:*]
     bus: qspi

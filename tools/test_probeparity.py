@@ -64,6 +64,9 @@ def main():
     for what, (name, copy_text) in planted.items():
         check(what in " ".join(probeparity.copies({**texts, name: texts[name] + "\n" + copy_text})), f"a re-introduced copy of {what} is not caught")
 
+    unfitted = dict(sources, panel=sources["panel"].replace("xpt2046_fit_shown", ""))
+    check(probeparity.judge(probeparity.matrix_rows(manifest, unfitted, gate, belief), gaps), "a fit the panel loses leaves its gap listed")
+
     if fails:
         print("\n".join("FAIL " + what for what in fails))
         sys.exit(1)
