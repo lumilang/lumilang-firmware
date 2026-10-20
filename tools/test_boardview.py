@@ -4,6 +4,7 @@
 import copy
 import hashlib
 import json
+import subprocess
 import sys
 import tempfile
 from pathlib import Path
@@ -276,18 +277,20 @@ def check_regeneration_keeps_hand_values():
         check(next(each for each in again["disagreements"] if each["field"] == "flash_mb")["reference"]["value"] == 4, "the new harvested value is recorded beside it")
 
 
-def check_stale_bundle():
+def check_bundle_is_generated_not_committed():
+    """CI-42: the bundle is built from the sources by every reader, in the same bytes twice, and no file of git holds it."""
     with tempfile.TemporaryDirectory() as directory:
         root = tree(directory)
-        bundle = Path(directory) / "board-data.json"
-        check("missing" in (boardview.stale(bundle, root) or ""), "a missing bundle is stale")
-        bundle.write_text(boardview.bundle_text(boardview.build_bundle(root)))
-        check(boardview.stale(bundle, root) is None, "a bundle built from its sources is current")
+        first = boardview.bundle_text(boardview.build_bundle(root))
+        check(first == boardview.bundle_text(boardview.build_bundle(root)), "the same sources give the same bytes")
         (root / "widget-one.yml").write_text(FILE.replace("flash_mb: 16", "flash_mb: 32"))
-        check("differs" in (boardview.stale(bundle, root) or ""), "a changed board file makes the bundle stale")
-        (root / "widget-one.yml").write_text(FILE)
-        bundle.write_text(bundle.read_text().replace('"Widget One"', '"Widget 1"'))
-        check("differs" in (boardview.stale(bundle, root) or ""), "a hand-edited bundle is stale")
+        check(first != boardview.bundle_text(boardview.build_bundle(root)), "a changed board file changes the bundle")
+    tracked = subprocess.run(["git", "ls-files", "--", "boards/board-data.json", "boards/reference/INDEX.md"], cwd=boardview.ROOT,
+                             capture_output=True, text=True, check=True).stdout.split()
+    check(tracked == [], f"generated files are in git: {tracked}")
+    written = Path(tempfile.mkdtemp()) / "out.json"
+    done = subprocess.run([sys.executable, str(Path(boardview.__file__)), str(written)], capture_output=True, text=True)
+    check(done.returncode == 0 and written.read_text() == boardview.bundle_text(boardview.bundle()), f"boardview.py PATH writes the bundle: {done.stderr[-200:]}")
 
 
 def check_documents():
@@ -315,7 +318,7 @@ def check_committed_sources():
 def main():
     for test in (check_merge_and_aliases, check_revisions, check_three_states, check_reference_size_and_explicit_none,
                  check_none_against_value_is_a_disagreement, check_unknown_never_none, check_sources,
-                 check_disagreements_and_overrides, check_verified, check_regeneration_keeps_hand_values, check_stale_bundle,
+                 check_disagreements_and_overrides, check_verified, check_regeneration_keeps_hand_values, check_bundle_is_generated_not_committed,
                  check_documents, check_committed_sources):
         test()
     if fails:

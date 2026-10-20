@@ -188,3 +188,5 @@ artifacts/
 
 # Generated when read (CI-42): tools/hwsupport.py generate.
 boards/hardware-support.json
+boards/board-data.json
+boards/reference/INDEX.md

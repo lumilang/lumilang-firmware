@@ -10,7 +10,6 @@ candidate does not carry. A backlight read from the slot the other bus uses.
 A candidate whose pins were never filled in.
 """
 import copy
-import json
 import re
 import subprocess
 import sys
@@ -648,11 +647,7 @@ def check_documents():
 
 # @req HW-145
 def check_board_bundle():
-    path = ROOT / "boards" / "board-data.json"
-    if not path.exists():
-        check(False, "bundle: boards/board-data.json is missing - run python3 tools/boardview.py")
-        return
-    bundle = json.loads(path.read_text())
+    bundle = boardview.bundle()
     for problem in boardview.bundle_problems(bundle):
         check(False, f"bundle: {problem}")
     by_id = {each["id"]: each for each in bundle["boards"]}

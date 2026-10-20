@@ -1,16 +1,16 @@
 #!/usr/bin/env python3
 """
-boardview: the board files and the reference corpus merged into one bundle, boards/board-data.json.
+boardview: the board files and the reference corpus merged into one bundle, built when a tool asks for it and not committed (CI-42).
 
 @req HW-145
 
-    python3 tools/boardview.py              write the bundle
-    python3 tools/boardview.py --check      exit 1 when the committed bundle differs from its sources (CI)
+    python3 tools/boardview.py [PATH]       write the bundle (default: the git-ignored boards/board-data.json, for tools of other repositories)
     python3 tools/boardview.py --show ID    one board's record, by id or alias
 
 Layout and rules: boards/README.md, "The board data bundle".
 """
 import argparse
+import functools
 import json
 import re
 import sys
@@ -710,40 +710,28 @@ def find(bundle, identifier):
     return name_owners(bundle["boards"]).get(normal(identifier))
 
 
-def stale(bundle_path=None, boards_directory=None):
-    """None when the committed bundle is what the sources build, else a sentence saying where it differs."""
-    path = Path(bundle_path or ROOT / "boards" / "board-data.json")
-    built = bundle_text(build_bundle(boards_directory))
-    if not path.exists():
-        return f"{path.name} is missing"
-    committed = path.read_text()
-    if committed == built:
-        return None
-    old, new = committed.splitlines(), built.splitlines()
-    first = next((index for index, (before, after) in enumerate(zip(old, new)) if before != after), min(len(old), len(new)))
-    return f"{path.name} differs from its sources near line {first + 1} ({(new[first] if first < len(new) else '')[:60]})"
+@functools.lru_cache(maxsize=1)
+def bundle():
+    """The bundle of this tree, built once per run; callers read it and never edit it."""
+    return build_bundle()
 
 
 def main():
-    parser = argparse.ArgumentParser(description="Merge the board files and the reference corpus into boards/board-data.json.")
-    parser.add_argument("--check", action="store_true", help="exit 1 when the committed bundle differs from its sources")
+    parser = argparse.ArgumentParser(description="Merge the board files and the reference corpus into one bundle and write it.")
+    parser.add_argument("path", nargs="?", default=str(ROOT / "boards" / "board-data.json"), help="where to write it (git-ignored by default)")
     parser.add_argument("--show", metavar="ID", help="print one board's record, by id or alias")
     arguments = parser.parse_args()
-    bundle = build_bundle()
-    problems = bundle_problems(bundle)
+    merged = bundle()
+    problems = bundle_problems(merged)
     if problems:
         print("\n".join(problems), file=sys.stderr)
         return 1
     if arguments.show:
-        record = find(bundle, arguments.show)
+        record = find(merged, arguments.show)
         print(json.dumps(record, indent=1, sort_keys=True) if record else f"no board {arguments.show}")
         return 0 if record else 1
-    if arguments.check:
-        reason = stale()
-        print(f"boardview: {reason} - run python3 tools/boardview.py" if reason else "boardview: boards/board-data.json is current")
-        return 1 if reason else 0
-    (ROOT / "boards" / "board-data.json").write_text(bundle_text(bundle))
-    print("boardview:", json.dumps(bundle["summary"], sort_keys=True))
+    Path(arguments.path).write_text(bundle_text(merged))
+    print("boardview:", json.dumps(merged["summary"], sort_keys=True))
     return 0
 
 
