@@ -445,7 +445,7 @@ struct board_io_expander_s { board_io_expander_kind_t kind; int address; };   //
 
 static struct { i2c_master_bus_handle_t bus; int sda, scl, leases; } s_leased[4];   /* as the real registry: one bus a pair, counted */
 
-i2c_master_bus_handle_t board_io_i2c_lease(int sda, int scl)
+i2c_master_bus_handle_t board_io_i2c_lease(int sda, int scl, uint8_t ignored_pulse_clocks)
 {
     int free_slot = -1;
     for (int slot = 0; slot < 4; slot++) {
@@ -456,8 +456,12 @@ i2c_master_bus_handle_t board_io_i2c_lease(int sda, int scl)
         }
         free_slot = !s_leased[slot].bus && free_slot < 0 ? slot : free_slot;
     }
-    expander_note("bus:%d/%d", sda, scl);
-    i2c_master_bus_config_t config = {.sda_io_num = sda, .scl_io_num = scl};
+    if (ignored_pulse_clocks) {
+        expander_note("bus:%d/%d:glitch%d", sda, scl, ignored_pulse_clocks);
+    } else {
+        expander_note("bus:%d/%d", sda, scl);
+    }
+    i2c_master_bus_config_t config = {.sda_io_num = sda, .scl_io_num = scl, .glitch_ignore_cnt = ignored_pulse_clocks};
     if (free_slot < 0 || i2c_new_master_bus(&config, &s_leased[free_slot].bus) != ESP_OK) {
         return NULL;
     }

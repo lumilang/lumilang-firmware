@@ -6,6 +6,7 @@ typedef struct i2c_bus *i2c_master_bus_handle_t;
 typedef enum { I2C_CLK_SRC_DEFAULT } i2c_clock_source_t;
 typedef struct {
     int i2c_port, sda_io_num, scl_io_num;
+    unsigned char glitch_ignore_cnt;
     i2c_clock_source_t clk_source;
     struct { unsigned enable_internal_pullup : 1; } flags;
 } i2c_master_bus_config_t;

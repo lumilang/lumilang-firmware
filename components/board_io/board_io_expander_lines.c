@@ -122,7 +122,7 @@ esp_err_t board_io_expander_lines_start(const board_io_expander_wiring_t *wiring
         return ESP_OK;
     }
     board_io_expander_kind_t kind = board_io_expander_kind(s_wiring.chip);
-    i2c_master_bus_handle_t bus = s_bus = board_io_i2c_lease(s_wiring.bus[0], s_wiring.bus[1]);
+    i2c_master_bus_handle_t bus = s_bus = board_io_i2c_lease(s_wiring.bus[0], s_wiring.bus[1], BOARD_IO_I2C_UNFILTERED);
     esp_err_t error = kind == BOARD_IO_EXPANDER_KIND_COUNT ? ESP_ERR_NOT_SUPPORTED
                       : bus ? board_io_expander_open(bus, kind, (uint8_t) s_wiring.address, &s_chip)
                             : ESP_ERR_INVALID_STATE;

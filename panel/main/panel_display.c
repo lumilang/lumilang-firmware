@@ -1714,7 +1714,7 @@ static void open_touch(const panel_config_t *c)
     if (c->touch_cs >= 0 || c->touch_sda < 0) {   /* an SPI touch is opened before LVGL (open_spi_touch) */
         return;
     }
-    i2c_master_bus_handle_t bus = s_touch_bus = board_io_i2c_lease(c->touch_sda, c->touch_scl);
+    i2c_master_bus_handle_t bus = s_touch_bus = board_io_i2c_lease(c->touch_sda, c->touch_scl, BOARD_IO_I2C_UNFILTERED);
     if (!bus) {
         return;
     }
@@ -1925,7 +1925,7 @@ static esp_err_t start_lcd(const panel_config_t *c, int span)
 static const panel_config_t *pick_revision(void)
 {
     const board_io_revisions_t *table = board_io_revisions(s_cfg.id);
-    i2c_master_bus_handle_t bus = table ? board_io_i2c_lease(s_cfg.touch_sda, s_cfg.touch_scl) : NULL;
+    i2c_master_bus_handle_t bus = table ? board_io_i2c_lease(s_cfg.touch_sda, s_cfg.touch_scl, BOARD_IO_I2C_UNFILTERED) : NULL;
     if (!bus) {
         return &s_cfg;
     }

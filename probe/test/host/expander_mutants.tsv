@@ -10,3 +10,4 @@ a touch part opens its own bus on the expander's pair	s/s_touch_bus_shared = lin
 a touch part is sent the CH422G's address	s/== io_config.dev_addr) {/== 0) {/
 a failed bring-up leaves the chip started	s/board_io_expander_lines_stop();   \/\* a bring-up that stopped short/; \/\* a bring-up that stopped short/
 the init is clocked out on GPIOs although it is wired to the expander	s/const st7701_port_t \*port = board_io_expander_lines_init_port();/const st7701_port_t *port = 0;/
+the touch test's own bus opens without its glitch filter	s/board_io_i2c_lease(sda, scl, PROBE_TOUCH_PULSE_FILTER)/board_io_i2c_lease(sda, scl, 0)/

@@ -9,8 +9,12 @@
 /* 0 waits forever: a wedged bus would stall its task for good. */
 #define BOARD_IO_I2C_TIMEOUT_MS 50
 
-/* The bus on this SDA/SCL pair, opened by the first lease; NULL when the chip has no free port. */
-i2c_master_bus_handle_t board_io_i2c_lease(int sda, int scl);
+/* No glitch filter, what every part but the probe's touch test has always had. */
+#define BOARD_IO_I2C_UNFILTERED 0
+
+/* The bus on this SDA/SCL pair, opened by the first lease; NULL when the chip has no free port. The opener's glitch
+ * filter (SCL/SDA pulses of that many clocks or fewer are ignored) is the bus's; a later lease cannot change it. */
+i2c_master_bus_handle_t board_io_i2c_lease(int sda, int scl, uint8_t ignored_pulse_clocks);
 
 /* One lease given back. The last one closes the bus and frees its port, unless a device is still attached: then the
  * bus stays open, unleased, and the error says so (ESP_ERR_NOT_FOUND: not one of ours; INVALID_STATE: no lease held). @req HW-152 */

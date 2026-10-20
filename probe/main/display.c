@@ -731,7 +731,7 @@ static void dsi_pick_revision(const probe_board_t *board, board_io_dsi_t *dsi)
 {
     const board_io_revisions_t *table = board_io_revisions(board->id);
     const board_io_expander_wiring_t *lines = board_io_expander_lines_wiring();
-    i2c_master_bus_handle_t bus = table && lines ? board_io_i2c_lease(lines->bus[0], lines->bus[1]) : NULL;
+    i2c_master_bus_handle_t bus = table && lines ? board_io_i2c_lease(lines->bus[0], lines->bus[1], BOARD_IO_I2C_UNFILTERED) : NULL;
     if (!bus) {
         return;
     }
@@ -1238,6 +1238,9 @@ const probe_board_t *probe_panel_board(void) { return s_up; }
 
 /* ---- touch, opened with an explicit transform -------------------------- */
 
+/* @req HW-159. The touch test's own bus ignores pulses of up to 7 clocks; a pair already open keeps its opener's filter. */
+#define PROBE_TOUCH_PULSE_FILTER 7
+
 static i2c_master_bus_handle_t s_tbus;
 static bool s_touch_bus_shared;   /* the expander's pair: a CH422G on it owns 0x38 */
 static esp_lcd_panel_io_handle_t s_tio;
@@ -1260,7 +1263,7 @@ bool probe_touch_open(int sda, int scl, bool swap_xy, bool mirror_x, bool mirror
     /* @req HW-152 @req HW-159. The expander's own pair is its bus, shared by lease; a CH422G on it takes 0x38 as its output byte. */
     const board_io_expander_wiring_t *lines = board_io_expander_lines_wiring();
     s_touch_bus_shared = lines && lines->bus[0] == sda && lines->bus[1] == scl;
-    s_tbus = board_io_i2c_lease(sda, scl);   /* the expander's own pair gives the same bus; its lease is the expander's, this one the touch's */
+    s_tbus = board_io_i2c_lease(sda, scl, PROBE_TOUCH_PULSE_FILTER);   /* the expander's own pair gives the same bus; its lease is the expander's, this one the touch's */
     if (!s_tbus) {
         s_touch_bus_shared = false;
         return false;

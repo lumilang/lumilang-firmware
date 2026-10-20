@@ -54,6 +54,8 @@ one 'GPIO 1 is a pin the map uses' "$BASE" "$PINS" 'lamp pins=1:1 white=1'
 # A touch part on the expander's own pair shares its bus, and a CH422G's 0x38 is not sent FT5x06 reads.
 SIM_TOUCH_MARK=1 $B console $T 'bus:18/17 open:4@0x43 0x43.P3=0 0x43.P3=1 bus:18/17:again 0x43.P3=0 close:0x43 bus:closed|"outcome":"passed"' \
     'lamp map id=lcd ctrl=ST7789 bus=spi w=240 h=320 exp=PI4IOE5V6408 expa=67 expbus=18,17' 'lamp map sig=10,11,12,46,4,5,-1 expio=3,-1,-1,-1,-1,-1,-1' 'touch i2c sda=18 scl=17 ctrl=FT6336' >/dev/null || { echo "expander: a touch on the expander's pair"; exit 1; }
+# HW-159: the touch test's own bus (no expander on its pair) opens with the glitch filter of 7 it has always had.
+one 'bus:5/6:glitch7' 'lamp map id=lcd ctrl=ST7789 bus=spi w=240 h=320' 'lamp map sig=10,11,12,46,4,5,-1' 'touch i2c sda=5 scl=6 ctrl=FT6336'
 one 'touch not tried: 0x38 belongs to the CH422G on this bus|"outcome":"untestable"' \
     'lamp map id=lcd ctrl=ST7789 bus=spi w=240 h=320 exp=CH422G expa=36 expbus=18,17' 'lamp map sig=10,11,12,46,4,5,-1 expio=3,-1,-1,-1,-1,-1,-1' 'touch i2c sda=18 scl=17 ctrl=FT6336'
 # A bring-up that stops after the chip started gives it back, since the touch step never calls down.

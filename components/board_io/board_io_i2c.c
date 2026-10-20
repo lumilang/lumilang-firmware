@@ -14,7 +14,7 @@
 static struct { i2c_master_bus_handle_t bus; uint8_t sda, scl, leases; } s_port[PORTS];   /* pins + 1; ports fill in order */
 static pthread_mutex_t s_lock = PTHREAD_MUTEX_INITIALIZER;   /* the table, and a port claimed in it: tasks on two cores may lease at once */
 
-i2c_master_bus_handle_t board_io_i2c_lease(int sda, int scl)
+i2c_master_bus_handle_t board_io_i2c_lease(int sda, int scl, uint8_t ignored_pulse_clocks)
 {
     i2c_master_bus_handle_t bus = NULL;
     pthread_mutex_lock(&s_lock);
@@ -28,7 +28,8 @@ i2c_master_bus_handle_t board_io_i2c_lease(int sda, int scl)
         }
     }
     const i2c_master_bus_config_t config = {.i2c_port = free_port, .sda_io_num = sda, .scl_io_num = scl,
-                                            .clk_source = I2C_CLK_SRC_DEFAULT, .flags.enable_internal_pullup = true};
+                                            .clk_source = I2C_CLK_SRC_DEFAULT, .glitch_ignore_cnt = ignored_pulse_clocks,
+                                            .flags.enable_internal_pullup = true};
     if (!bus && free_port < PORTS && i2c_new_master_bus(&config, &bus) == ESP_OK) {
         s_port[free_port].sda = (uint8_t) (sda + 1);
         s_port[free_port].scl = (uint8_t) (scl + 1);

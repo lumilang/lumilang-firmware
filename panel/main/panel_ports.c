@@ -43,7 +43,7 @@ void *panel_ports_i2c_bus(uint8_t index)
 {
     const board_port_t *port = row('i', index);
     if (!port || index >= 8 || (s_failed & 1u << index)) return NULL;
-    void *bus = board_io_i2c_lease(port->sda_or_tx, port->scl_or_rx);
+    void *bus = board_io_i2c_lease(port->sda_or_tx, port->scl_or_rx, BOARD_IO_I2C_UNFILTERED);
     if (!bus) {
         s_failed |= (uint8_t) (1u << index);
         ESP_LOGW(TAG, "plugin I2C bus %u: no I2C port left on this chip", index);
