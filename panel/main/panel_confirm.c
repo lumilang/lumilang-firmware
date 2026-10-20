@@ -19,6 +19,7 @@
 
 #include "lumilang.h"
 #include "panel.h"
+#include "panel_outputs_esp.h"
 #include "board_io_orient.h"
 #include "confirm_pattern.h"
 #include "panel_gesture.h"
@@ -69,7 +70,7 @@ void panel_confirm_wake(void)
 void panel_confirm_restart(void)
 {
     vTaskDelay(pdMS_TO_TICKS(200));   /* the verdict line reaches the console first */
-    esp_restart();
+    panel_restart_planned();
 }
 
 /* ---- the pattern ---------------------------------------------------------------------------------------------- */

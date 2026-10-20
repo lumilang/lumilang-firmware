@@ -209,8 +209,8 @@ def main():
     check("panel_setup.c's FIELDS and setup_fields.json agree", not found, "; ".join(found))
     check("setup_fields.inc is what the generator writes from the schema", setupfields.render(schema) == source)
     rows = panel_rows(source, header)
-    check("the table reads: the first key is id, the last batt, and pxa carries its capability",
-          rows[0]["key"] == "id" and rows[-1]["key"] == "batt" and next(row for row in rows if row["key"] == "pxa")["caps"] == {"setup_pxa"})
+    check("the table reads: the first key is id, the last out, and pxa carries its capability",
+          rows[0]["key"] == "id" and rows[-1]["key"] == "out" and next(row for row in rows if row["key"] == "pxa")["caps"] == {"setup_pxa"})
     for what, expected, edit in SCHEMA_SLIPS:
         doc = json.loads(json.dumps(schema))
         edit(doc)

@@ -28,7 +28,7 @@ fingerprint_data.ensure()   # the vectors are generated (CI-42)
 VECTORS = ROOT / "lumilang-tools/packages/board-fingerprint/vectors"
 SOURCES = ["test_board_io_line.c", "test_board_io_never_called.c"] + [
     f"../{name}" for name in ("board_io_panel.c", "board_io_sequences.c", "board_io_select.c", "board_io_init.c", "board_io_revision.c", "board_io_st7701.c",
-                              "board_io_power.c", "board_io_line.c", "board_io_caps.c", "board_io_verdict.c")]
+                              "board_io_power.c", "board_io_out.c", "board_io_line.c", "board_io_caps.c", "board_io_verdict.c")]
 
 
 class Failures(list):

@@ -13,6 +13,7 @@
 #include "nvs_flash.h"
 
 #include "board_io_backlight_slot.h"
+#include "board_io_out.h"
 #include "board_io_power.h"
 
 #include <math.h>
@@ -275,6 +276,19 @@ static void load_power(nvs_handle_t handle, panel_config_t *out)
     }
 }
 
+_Static_assert(sizeof(((panel_config_t *) 0)->outputs) == BOARD_IO_OUT_TEXT, "out's text, as board_io sizes it");
+
+/* @req HW-172. Absent is none; a value that does not parse is dropped whole and said. */
+static void load_outputs(nvs_handle_t handle, panel_config_t *out)
+{
+    board_io_out_t entries[BOARD_IO_OUT_MAX];
+    get_str(handle, "out", out->outputs, sizeof(out->outputs));
+    if (board_io_out_parse(out->outputs, entries) < 0) {
+        ESP_LOGW(TAG, "stored out is not kind:pins:level[:boot],... - no output is driven");
+        out->outputs[0] = '\0';
+    }
+}
+
 /* One namespace's configuration, as stored: ESP_ERR_NOT_FOUND for none,
  * ESP_ERR_INVALID_STATE for one with no id. No checks. */
 static esp_err_t read_ns(const char *ns, panel_config_t *out)
@@ -341,6 +355,7 @@ static esp_err_t read_ns(const char *ns, panel_config_t *out)
     get_str(h, "src", out->src, sizeof(out->src));   /* @req DEV-28 */
     load_expander(h, out);
     load_power(h, out);
+    load_outputs(h, out);
     load_scan_timing(h, out);
     out->from_nvs = true;
     nvs_close(h);
@@ -428,6 +443,13 @@ static void put_rotation(nvs_handle_t handle, const panel_config_t *config)
 static void put_bool(nvs_handle_t h, const char *k, bool v)
 {
     nvs_set_u8(h, k, v ? 1 : 0);
+}
+
+/* The two texts of pins the panel drives from boot. */
+static void store_driven_pins(nvs_handle_t handle, const panel_config_t *config)
+{
+    nvs_set_str(handle, "pwr", config->power_enable);   /* @req HW-83 */
+    nvs_set_str(handle, "out", config->outputs);        /* @req HW-172 */
 }
 
 /* The mirror of probe/main/handoff.c, and it has to stay one: the namespace
@@ -534,7 +556,7 @@ static esp_err_t store_ns(const char *ns, const panel_config_t *c)
     nvs_set_str(h, "exhold", c->expander_holds);
     put_list(h, "sdio", c->coprocessor_pins, 7);     /* @req HW-88 */
     put_list(h, "bat", c->battery, 4);               /* @req HW-132 */
-    nvs_set_str(h, "pwr", c->power_enable);          /* @req HW-83 */
+    store_driven_pins(h, c);
     nvs_set_str(h, "src", c->src);                   /* @req DEV-28: last, so tools/nvsimage.js's order holds */
 
     err = nvs_commit(h);

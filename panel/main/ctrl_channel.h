@@ -85,6 +85,12 @@ bool ctrl_input(char *out, size_t n);
  * (no sensor declared, not sampled yet, or two misses). Any task. @req DEV-32 */
 bool ctrl_env(char *out, size_t n);
 
+/* The relays and RGB LED of the setup line's `out=` (panel_outputs_esp.h): the up/out document, the watcher called after a
+ * pin moved, a command. Any task. @req DEV-42 */
+bool control_outputs_document(char *out, size_t size);
+void outputs_watcher_set(void (*watcher)(void));
+bool control_output_command(const char *name, const char *json, bool retained);
+
 /* LVGL task only; false may leave a cut string in out. @req DEV-18 */
 bool ctrl_display(char *out, size_t n);
 bool ctrl_board(char *out, size_t n);

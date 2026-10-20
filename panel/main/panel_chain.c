@@ -20,6 +20,7 @@
 
 #include "chainload.h"
 #include "panel.h"
+#include "panel_outputs_esp.h"
 #include "store_url.h"
 
 static const char *TAG = "chain";
@@ -59,7 +60,7 @@ static bool panel_chain_order(const chain_order_t *o, char *why, size_t n)
 void panel_chain_restart(void)
 {
     vTaskDelay(pdMS_TO_TICKS(1500));   /* lets the reply leave over the broker first */
-    esp_restart();
+    panel_restart_planned();
 }
 
 bool panel_chain_table(void)

@@ -29,9 +29,11 @@
 #include "board_fp.h"
 #include "bfp_qr.h"
 #include "panel.h"
+#include "panel_outputs_esp.h"
 #include "panel_density.h"
 #include "pixel_fix.h"
 #include "board_io_orient.h"
+#include "board_io_out.h"
 #include "board_io_power.h"
 #include "board_io.h"
 #include "board_io_st7701.h"
@@ -264,7 +266,7 @@ static void ssid_word(char *out, size_t n, const char *ssid)
 
 /* ---- the setup line: one table entry per field -------------------------- */
 
-typedef enum { F_STR, F_INT, F_BOOL, F_LIST, F_BUS, F_SHAPE, F_RGB, F_EPD, F_ROT, F_PATH, F_BYTE, F_POWER, F_HOLDS, F_FIT, F_ASPECT, F_PIXEL_BY, F_COPY } field_kind_t;
+typedef enum { F_STR, F_INT, F_BOOL, F_LIST, F_BUS, F_SHAPE, F_RGB, F_EPD, F_ROT, F_PATH, F_BYTE, F_POWER, F_OUTPUTS, F_HOLDS, F_FIT, F_ASPECT, F_PIXEL_BY, F_COPY } field_kind_t;
 
 typedef enum { SETUP_FREE, SETUP_CONFIRM } field_class_t;
 
@@ -489,6 +491,7 @@ static int parsed_set(const setup_field_t *field, char *value, void *at)
 {
     int pins[BOARD_IO_POWER_MAX], levels[BOARD_IO_POWER_MAX];
     board_io_expander_hold_t holds[BOARD_IO_HOLD_MAX];
+    board_io_out_t entries[BOARD_IO_OUT_MAX];
     switch (field->kind) {
     case F_FIT:
         return fit_set(value, at);
@@ -502,6 +505,8 @@ static int parsed_set(const setup_field_t *field, char *value, void *at)
         return rgb_of(value, at);
     case F_POWER:
         return text_kept(field, board_io_power_parse(value, pins, levels) >= 0, value, at);
+    case F_OUTPUTS:   /* @req HW-172 */
+        return text_kept(field, board_io_out_parse(value, entries) >= 0, value, at);
     case F_HOLDS:   /* @req HW-67 */
         return text_kept(field, board_io_expander_holds_parse(value, holds) >= 0, value, at);
     default:
@@ -543,7 +548,7 @@ static int field_set(panel_config_t *c, const setup_field_t *f, char *v)
 static size_t field_span(const setup_field_t *field)
 {
     switch (field->kind) {
-    case F_STR: case F_SHAPE: case F_EPD: case F_PATH: case F_PIXEL_BY: case F_COPY: case F_POWER: case F_HOLDS: return field->count;
+    case F_STR: case F_SHAPE: case F_EPD: case F_PATH: case F_PIXEL_BY: case F_COPY: case F_POWER: case F_OUTPUTS: case F_HOLDS: return field->count;
     case F_BOOL: return sizeof(bool);
     case F_RGB: return sizeof(int) * 7 + sizeof(bool) * 4;   /* the timing; the guards are fields of their own */
     case F_LIST: case F_FIT: return sizeof(int) * field->count;
@@ -771,12 +776,38 @@ static int pins_of(const panel_config_t *c, int *out)
     out[n++] = c->expander_bus[0];   /* @req HW-67 */
     out[n++] = c->expander_bus[1];
     for (int line = 0; line < 7; line++) out[n++] = c->coprocessor_pins[line];   /* @req HW-88 */
+    board_io_out_t entries[BOARD_IO_OUT_MAX];   /* @req HW-172: before the power enables, which stay last */
+    int outputs = board_io_out_parse(c->outputs, entries);
+    for (int entry = 0; entry < outputs; entry++) {
+        for (int slot = 0; slot < entries[entry].pin_count; slot++) out[n++] = entries[entry].pins[slot];
+    }
     int power_levels[BOARD_IO_POWER_MAX];   /* @req HW-83 */
     int powered = board_io_power_parse(c->power_enable, out + n, power_levels);
     return n + (powered > 0 ? powered : 0);
 }
 
-#define PINS_MAX (40 + BOARD_IO_POWER_MAX)
+#define PINS_MAX (40 + BOARD_IO_OUT_MAX + 2 + BOARD_IO_POWER_MAX)   /* the outputs' pins: three of the LED, one a relay */
+
+/* @req HW-172. An output pin the line also gives another role: driving it at boot would fight that role. */
+static bool outputs_refused(const panel_config_t *config)
+{
+    board_io_out_t entries[BOARD_IO_OUT_MAX];
+    int outputs = board_io_out_parse(config->outputs, entries), own = 0;
+    for (int entry = 0; entry < outputs; entry++) own += entries[entry].pin_count;
+    int pin[PINS_MAX], power_pins[BOARD_IO_POWER_MAX], power_levels[BOARD_IO_POWER_MAX];
+    int powered = board_io_power_parse(config->power_enable, power_pins, power_levels);
+    int others = pins_of(config, pin) - own - (powered > 0 ? powered : 0);
+    for (int claimed = 0; claimed < own; claimed++) {
+        for (int other = 0; other < others; other++) {
+            if (pin[others + claimed] == pin[other] && pin[other] >= 0) {
+                emit("{\"t\":\"setup\",\"stored\":false,\"err\":\"an output pin the line also uses\",\"gpio\":%d,"
+                     "\"note\":\"out= names pins driven from boot; one of them has another role in this line.\"}", pin[other]);
+                return true;
+            }
+        }
+    }
+    return false;
+}
 
 /* @req HW-83. A power enable the line also gives another role: driving it at boot would fight that role. */
 static bool power_refused(const panel_config_t *config)
@@ -805,7 +836,7 @@ static bool pins_refused(const panel_config_t *c, const panel_config_t *was, boo
 {
     int pin[PINS_MAX], old[PINS_MAX];
     int n = pins_of(c, pin), m = was ? pins_of(was, old) : 0;
-    if (power_refused(c)) {
+    if (power_refused(c) || outputs_refused(c)) {
         return true;
     }
     for (int i = 0; i < n; i++) {
@@ -934,7 +965,7 @@ static void restart_confirmed(void)
 {
     panel_ota_confirm();
     vTaskDelay(pdMS_TO_TICKS(250));
-    esp_restart();
+    panel_restart_planned();
 }
 
 /* @req DEV-29. A line from MQTT naming Wi-Fi, refused: a network the board cannot join takes it off the broker. */
@@ -1362,7 +1393,7 @@ static void cmd_restart(char *args)
     (void) args;
     emit("{\"t\":\"note\",\"msg\":\"restarting\"}");
     vTaskDelay(pdMS_TO_TICKS(100));
-    esp_restart();
+    panel_restart_planned();
 }
 
 static void cmd_screen(char *args)   // namecheck: ok the door's cmd_<verb> table, as every verb here

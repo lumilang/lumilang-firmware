@@ -2,6 +2,7 @@
 /* @req PLAB-20
  * What mqtt-link's tests share: a plaintext broker provisioned into keep, a link that is up, a clock that waits and a key already made. */
 #include "fakes.h"
+#include "hostplug.h"
 
 static inline void provision_plaintext_broker(void)
 {
@@ -13,4 +14,17 @@ static inline void provision_plaintext_broker(void)
     fake_captime_provide_defaults();
     fake_captime_waiting();
     fake_ident_provision();   /* a panel past its first boot: its id needs no clock */
+}
+
+/* Provisioned, started, three ticks on and connected: the state a subscription or a retained publish is judged in. */
+static inline void connect_link(void)
+{
+    provision_plaintext_broker();
+    hp_check(hp_boot() == 0, "mqtt-link starts");
+    for (int pass = 0; pass < 3; pass++) {
+        hp_advance_ms(1000);
+        hp_tick();
+        hp_settle(100);
+    }
+    fake_mqtt_connect();
 }

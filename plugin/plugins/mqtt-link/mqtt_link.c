@@ -264,6 +264,21 @@ static void asm_drop(bool owned)
     memset(&s_asm, 0, sizeof(s_asm));
 }
 
+/* A subscription ending in `/+` takes one more level of topic, which its callback gets in the leaf (`out/relay1`). */
+static bool plus_match(const sub_t *sub, const esp_mqtt_event_t *event, sub_t *out)
+{
+    size_t filter = strlen(sub->topic), prefix = filter - 1, name = event->topic_len > (int) prefix ? (size_t) event->topic_len - prefix : 0;
+    if (filter < 3 || strcmp(sub->topic + filter - 2, "/+") || name == 0 || memcmp(event->topic, sub->topic, prefix) ||
+        memchr(event->topic + prefix, '/', name) || strlen(sub->leaf) - 1 + name >= CAP_MQTT_LEAF_MAX) {
+        return false;
+    }
+    *out = *sub;
+    size_t keep = strlen(sub->leaf) - 1;
+    memcpy(out->leaf + keep, event->topic + prefix, name);
+    out->leaf[keep + name] = '\0';
+    return true;
+}
+
 static bool sub_for(const esp_mqtt_event_t *e, sub_t *out)
 {
     bool found = false;
@@ -274,6 +289,8 @@ static bool sub_for(const esp_mqtt_event_t *e, sub_t *out)
             !memcmp(e->topic, s_sub[i].topic, n)) {
             *out = s_sub[i];
             found = true;
+        } else if (e->topic) {
+            found = plus_match(&s_sub[i], e, out);
         }
     }
     cap_control_critical_exit();
@@ -663,6 +680,32 @@ static void device_alloc(void)
     device_if_changed();
 }
 
+/* up/out, retained at QoS 1 whenever an output moved and on connect; any task, the document on the heap for a moment. @req DEV-42 */
+static void publish_outputs(void)
+{
+    char *document = s_connected ? heap_caps_malloc(CAP_CONTROL_OUTPUTS_MAX, MALLOC_CAP_8BIT) : NULL;
+    if (document && cap_control_outputs(document, CAP_CONTROL_OUTPUTS_MAX)) {
+        cap_mqtt_publish("out", document, strlen(document), 1, true);
+    }
+    heap_caps_free(document);
+}
+
+#define OUT_COMMAND_MAX 96
+static char s_out_command[OUT_COMMAND_MAX];
+
+/* dn/out/<name>: the pieces of one command, handed to the core with the broker's retained flag; MQTT task only. @req DEV-42 */
+static void on_output_piece(const char *leaf, const char *piece, size_t length, size_t offset, size_t total)
+{
+    if (!piece || total >= sizeof s_out_command) {
+        return;
+    }
+    memcpy(s_out_command + offset, piece, length);
+    if (offset + length == total) {
+        s_out_command[total] = '\0';
+        cap_control_output_command(leaf + sizeof "out/" - 1, s_out_command, cap_mqtt_retained());
+    }
+}
+
 /* Records of at most this many bytes, both ways (RFC 6066), so a large message never takes a 16 KB RX buffer.
  * Not below the broker's largest handshake message (1,694 B today): 1024 and 512 broke the handshake in QEMU. */
 #ifndef MQTT_LINK_MFL
@@ -720,6 +763,7 @@ static void on_connected(bool session_kept)
     if (!resumed) {
         publish_announce();
         publish_device();
+        publish_outputs();
     }
     s_lumip_sent = resumed;
     publish_fingerprint();
@@ -1434,6 +1478,12 @@ static esp_err_t init(void)
 
     cap_mqtt_subscribe("setup/proof", PROOF_MAX, on_proof);
     cap_mqtt_subscribe("config/power", POWER_CONFIG_MAX, on_power_config);
+    char *declared = heap_caps_malloc(CAP_CONTROL_OUTPUTS_MAX, MALLOC_CAP_8BIT);   /* a panel with no output subscribes to nothing */
+    if (declared && cap_control_outputs(declared, CAP_CONTROL_OUTPUTS_MAX)) {
+        cap_mqtt_subscribe_pieces("out/+", OUT_COMMAND_MAX - 1, on_output_piece);
+        cap_control_watch_outputs(publish_outputs);
+    }
+    heap_caps_free(declared);
     cap_control_goodbye_set(goodbye);
     cap_control_watch_present(present_changed);
 
@@ -1497,6 +1547,8 @@ static void stop(void)
     drop_identity();
     cap_mqtt_unsubscribe(on_proof);
     cap_mqtt_unsubscribe(on_power_config);
+    cap_mqtt_unsubscribe_pieces(on_output_piece);
+    cap_control_watch_outputs(NULL);
     cap_control_goodbye_set(NULL);
     cap_control_watch_present(NULL);
     asm_drop(true);   /* after the destroy: the MQTT task may be mid-message */

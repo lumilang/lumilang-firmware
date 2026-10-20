@@ -142,6 +142,7 @@ const NVS_KIND_ROWS = {
   list: nvsListRows, fit: nvsListRows, rgb: nvsListRows,
   power: (row, text) => [[row.nvs[0], 'string', nvsPower(text)]],
   holds: (row, text) => [[row.nvs[0], 'string', nvsHolds(text)]],
+  outputs: (row, text) => [[row.nvs[0], 'string', nvsOutputs(text)]],
 };
 
 function nvsStringRows(row, text) {
@@ -160,6 +161,14 @@ function nvsPower(text = '') {
   const pairs = text.split(',').map(pair => /^([0-9]|[1-3][0-9]|4[0-8]):([01])$/.exec(pair));
   const gpios = pairs.map(pair => pair && pair[1]);
   return text && pairs.length <= 4 && pairs.every(Boolean) && new Set(gpios).size === gpios.length ? text : '';
+}
+
+// @req HW-172. board_io_out_parse()'s form, or "": the panel drops any other at boot, so none is written.
+function nvsOutputs(text = '') {
+  const pin = '(?:[0-9]|[1-3][0-9]|4[0-8])', item = new RegExp(`^(?:relay:${pin}|rgb:${pin}:${pin}:${pin}):[01](?::[A-Za-z0-9_]{1,8})?$`);
+  const items = text.split(','), pins = items.flatMap(each => each.split(':').slice(1, each.startsWith('rgb') ? 4 : 2));
+  return text && items.length <= 4 && items.every(each => item.test(each)) && items.filter(each => each.startsWith('rgb')).length <= 1
+    && new Set(pins).size === pins.length ? text : '';
 }
 
 // @req HW-67. board_io_expander_holds_parse()'s form, or "": the panel drops any other at boot, so none is written.

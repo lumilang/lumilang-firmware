@@ -111,6 +111,20 @@ def power_enable_text(board):
     return ",".join(f"{gpio}:{level}" for gpio, level in pairs)
 
 
+def outputs_text(board):
+    """@req HW-172: a board file's discrete RGB LED as `out=`'s text, "" for none. An LED counts when its three GPIOs and
+    its active level are stated; a level nobody stated is never guessed, an unconnected pin (-1) is no LED. The boot word is
+    never emitted: the panel's default is off, and `on` or `restore` is the owner's choice for that output."""
+    out = []
+    for led in board.get("leds") or []:
+        pins = [led.get(colour) for colour in "rgb"] if isinstance(led, dict) and led.get("kind") == "rgb" else []
+        if pins and all(type(pin) is int and pin >= 0 for pin in pins) and led.get("active") in LEVELS:
+            if not all(pin <= 48 for pin in pins) or len(set(pins)) != 3 or out:
+                raise SystemExit(f"{board.get('id')}: leds is one rgb entry of three distinct GPIOs 0-48; got {led!r}")
+            out.append("rgb:" + ":".join(map(str, pins)) + f":{LEVELS[led['active']]}")
+    return ",".join(out)
+
+
 def init_spi(pins):
     """An RGB board's 3-wire config bus as a C initialiser body, cs/sck/mosi.
 
@@ -235,6 +249,7 @@ def hold_header(docs):
     file states: expander holds and pull-up releases, a coprocessor's pins. @req HW-23 @req HW-83 @req HW-88"""
     for board in docs:
         power_enable_text(board)
+        outputs_text(board)
         expander_hold_text(board)
         expander_pull_up(board.get("io_expander") or {})
         sdio_pins(board)

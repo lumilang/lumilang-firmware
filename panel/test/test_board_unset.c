@@ -17,19 +17,21 @@
 #include "real_config_stubs.h"
 
 
-static int s_console_calls, s_wait_calls, s_display_calls, s_coprocessor_calls;
+static int s_console_calls, s_wait_calls, s_display_calls, s_coprocessor_calls, s_outputs_calls;
 static char s_why[96];
 static panel_config_t s_started;
 
 static void note_console(const panel_config_t *config) { (void) config; s_console_calls++; }
 static void note_wait(const char *why) { s_wait_calls++; snprintf(s_why, sizeof(s_why), "%s", why); }
-static esp_err_t note_display(const panel_config_t *config) { s_display_calls++; s_started = *config; return ESP_OK; }
+static int s_outputs_at_display;
+static esp_err_t note_display(const panel_config_t *config) { s_display_calls++; s_outputs_at_display = s_outputs_calls; s_started = *config; return ESP_OK; }
 static bool note_coprocessor(const panel_config_t *config) { (void) config; s_coprocessor_calls++; return true; }
-static const panel_boot_steps_t NOTED = {panel_config_load, note_console, note_wait, note_display, note_coprocessor};
+static void note_outputs(const panel_config_t *config) { (void) config; s_outputs_calls++; }
+static const panel_boot_steps_t NOTED = {panel_config_load, note_console, note_wait, note_display, note_coprocessor, note_outputs};
 
 static bool boots(panel_config_t *config)
 {
-    s_console_calls = s_wait_calls = s_display_calls = s_coprocessor_calls = 0;
+    s_console_calls = s_wait_calls = s_display_calls = s_coprocessor_calls = s_outputs_calls = 0;
     s_why[0] = '\0';
     return panel_boot_board(&NOTED, config);
 }
@@ -72,7 +74,7 @@ static void stays_unset(const char *what, const char *why)
     panel_config_t config;
     memset(&config, 0x5a, sizeof(config));
     bool started = boots(&config);
-    CHECK(!started && s_display_calls == 0 && s_coprocessor_calls == 0 && s_console_calls == 1 && s_wait_calls == 1 &&
+    CHECK(!started && s_display_calls == 0 && s_coprocessor_calls == 0 && s_outputs_calls == 0 && s_console_calls == 1 && s_wait_calls == 1 &&
           !strcmp(s_why, why) && !config.id[0] && !config.from_nvs && drives_nothing(&config), what);
     if (strcmp(s_why, why)) {
         printf("        said \"%s\"\n", s_why);
@@ -140,7 +142,7 @@ static void test_stored_boards_start(void)
         dispatch(line);
         bool started = boots(&config);
         snprintf(what, sizeof(what), "%s: the stored line starts that board and no wait", BOARDS[board].id);
-        CHECK(started && s_wait_calls == 0 && s_display_calls == 1 && s_coprocessor_calls == 1 && s_console_calls == 1 &&
+        CHECK(started && s_wait_calls == 0 && s_display_calls == 1 && s_coprocessor_calls == 1 && s_outputs_calls == 1 && s_outputs_at_display == 1 && s_console_calls == 1 &&
               !strcmp(s_started.id, BOARDS[board].id) && s_started.bus == BOARDS[board].bus && s_started.from_nvs &&
               !s_started.unset_why, what);
     }

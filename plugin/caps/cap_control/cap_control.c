@@ -171,6 +171,42 @@ bool cap_control_env(char *out, size_t n)
     return out && n && ctrl_env(out, n);
 }
 
+/* The board's relays and RGB LED; weak like ctrl_env(). @req DEV-42 */
+__attribute__((weak)) bool control_outputs_document(char *out, size_t size)
+{
+    (void) out;
+    (void) size;
+    return false;
+}
+
+__attribute__((weak)) void outputs_watcher_set(void (*watcher)(void))
+{
+    (void) watcher;
+}
+
+__attribute__((weak)) bool control_output_command(const char *name, const char *json, bool retained)
+{
+    (void) name;
+    (void) json;
+    (void) retained;
+    return false;
+}
+
+bool cap_control_outputs(char *out, size_t size)
+{
+    return out && size && control_outputs_document(out, size);
+}
+
+void cap_control_watch_outputs(void (*watcher)(void))
+{
+    outputs_watcher_set(watcher);
+}
+
+bool cap_control_output_command(const char *name, const char *json, bool retained)
+{
+    return name && json && control_output_command(name, json, retained);
+}
+
 __attribute__((weak)) bool ctrl_display(char *out, size_t n)
 {
     (void) out;

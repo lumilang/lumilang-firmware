@@ -29,6 +29,7 @@
 #include "images/icons_compiled.h"
 #include "boot_screen.h"
 #include "panel.h"
+#include "panel_outputs_esp.h"
 #include "panel_rotation.h"
 #include "screen_confirm.h"
 #include "store_url.h"
@@ -718,6 +719,7 @@ static void console_up(const panel_config_t *config)
 
 static const panel_boot_steps_t BOOT_STEPS = {
     panel_config_load, console_up, panel_setup_wait, panel_display_start, panel_wifi_coprocessor,   /* @req HW-88: before any plugin reaches for the network */
+    panel_outputs_boot,
 };
 #endif
 

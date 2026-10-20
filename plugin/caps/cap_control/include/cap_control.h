@@ -133,9 +133,9 @@ bool cap_control_device(char *out, size_t n);
 /* The image's LumiLang features as a JSON array (tools/lumilangcaps.py), with `i2c`/`uart` where the board lends one
  * (HW-58); NULL: none known. @req DEV-18 */
 #if PANEL_PYTHON
-#define CAP_CONTROL_CAPS_MAX 217   /* and `python`, only in an image that carries it (PLG-102) */
+#define CAP_CONTROL_CAPS_MAX 220   /* and `python`, only in an image that carries it (PLG-102) */
 #else
-#define CAP_CONTROL_CAPS_MAX 208
+#define CAP_CONTROL_CAPS_MAX 211
 #endif
 const char *cap_control_caps(void);
 
@@ -241,6 +241,15 @@ bool cap_control_power_config(const char *json, size_t length);
 typedef void (*cap_control_goodbye_function)(const char *power_json, size_t length);
 void cap_control_goodbye_set(cap_control_goodbye_function function);
 bool cap_control_goodbye(const char *power_json, size_t length);
+
+/* The relays and the RGB LED the setup line's `out=` declares (1.15). `outputs`: the retained `up/out` document, false
+ * when none is declared or it did not fit (CAP_CONTROL_OUTPUTS_MAX always fits). `watch_outputs`: `watcher` runs on whichever
+ * task moved an output, after its pin changed; one watcher, NULL stops it. `output_command`: `json` for the output
+ * `name`, `retained` as the broker flagged it; false when nothing was accepted. Never a control verb. @req DEV-42 */
+#define CAP_CONTROL_OUTPUTS_MAX 640
+bool cap_control_outputs(char *out, size_t size);
+void cap_control_watch_outputs(void (*watcher)(void));
+bool cap_control_output_command(const char *name, const char *json, bool retained);
 
 /* What the glass is built from, as FNV-1a 64 of the retained `dn/lumilang/doc` and `dn/lumilang/state` bytes (1.14). A timer
  * wake that finds the same two in the retained `dn/lumilang/rev` has nothing to fetch: the plugin that reads them says so

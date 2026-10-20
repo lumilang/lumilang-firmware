@@ -37,6 +37,7 @@
 #include "ota_manifest.h"
 #include "ota_screen.h"
 #include "panel.h"
+#include "panel_outputs_esp.h"
 #include "power_sleep.h"
 #include "store_url.h"
 
@@ -633,7 +634,7 @@ static const char *download(const char *version, const char *bin)
     }
     report(100, "installed - restarting");
     vTaskDelay(pdMS_TO_TICKS(1500));
-    esp_restart();
+    panel_restart_planned();
     return NULL;
 }
 

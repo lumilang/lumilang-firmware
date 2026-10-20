@@ -11,6 +11,7 @@
 #include "board_fp.h"
 #include "panel_env.h"
 #include "board_hold.h"
+#include "board_io_out.h"
 #include "board_io_power.h"
 #include "panel.h"
 
@@ -50,6 +51,10 @@ uint64_t panel_lumip_owned(const panel_config_t *c)
         if (!strcmp(h->board, c->id)) {
             own(&m, h->gpio);
         }
+    }
+    board_io_out_t entries[BOARD_IO_OUT_MAX];   /* @req HW-172: an output is driven, never probed */
+    for (int entry = 0, outputs = board_io_out_parse(c->outputs, entries); entry < outputs; entry++) {
+        for (int slot = 0; slot < entries[entry].pin_count; slot++) own(&m, entries[entry].pins[slot]);
     }
     int power_pins[BOARD_IO_POWER_MAX], power_levels[BOARD_IO_POWER_MAX];   /* @req HW-83 */
     for (int power_index = board_io_power_parse(c->power_enable, power_pins, power_levels) - 1; power_index >= 0;

@@ -18,6 +18,9 @@ bool panel_boot_board(const panel_boot_steps_t *steps, panel_config_t *config)
         steps->wait_for_setup(config->unset_why ? config->unset_why : "no board is known");
         return false;
     }
+    if (steps->outputs) {
+        steps->outputs(config);
+    }
     if (steps->display(config) != ESP_OK) {
         ESP_LOGE(TAG, "the panel did not come up - nothing else here is useful without it");
         return false;

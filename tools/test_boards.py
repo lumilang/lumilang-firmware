@@ -246,6 +246,29 @@ def check_battery_nvs():
             pass
 
 
+def check_outputs_text():
+    """A discrete RGB LED with its three GPIOs and its active level becomes `out=`; a level nobody stated is never guessed. @req HW-172"""
+    sys.path.insert(0, str(ROOT / "tools"))
+    import boardgen
+    import mksite
+    led = {"kind": "rgb", "r": 4, "g": 16, "b": 17}
+    check(boardgen.outputs_text({"leds": [{**led, "active": "low"}]}) == "rgb:4:16:17:0", "boardgen: an active-low LED should be rgb:4:16:17:0")
+    check(boardgen.outputs_text({"leds": [{**led, "active": "high"}]}) == "rgb:4:16:17:1", "boardgen: an active-high LED should end in level 1")
+    for what, board in (("no level", {"leds": [led]}), ("an unconnected pin", {"leds": [{**led, "g": -1, "active": "low"}]}),
+                        ("a single LED", {"leds": [{"kind": "single", "pin": 4, "active": "low"}]}), ("no LED", {})):
+        check(boardgen.outputs_text(board) == "", f"boardgen: {what} should give no out=")
+    for what, leds in (("a pin twice", [{**led, "g": 4, "active": "low"}]), ("past GPIO 48", [{**led, "b": 49, "active": "low"}]),
+                       ("two LEDs", [{**led, "active": "low"}, {**led, "r": 5, "g": 6, "b": 7, "active": "low"}])):
+        try:
+            boardgen.outputs_text({"id": "x", "leds": leds})
+            check(False, f"boardgen: {what} should be refused")
+        except SystemExit:
+            pass
+    board = mksite.read_board_text("id: x\nleds:   # @req HW-172\n  - {kind: rgb, r: 4, g: 16, b: 17, active: low}\n")
+    check(mksite.output_setup(board) == ["out=rgb:4:16:17:0"], f"mksite: the small reader should carry leds into out=, got {mksite.output_setup(board)}")
+    check(boardnvs.board_fields({"id": "x", **board})["out"] == "rgb:4:16:17:0", "boardnvs: the LED should reach the NVS fields")
+
+
 # @req HW-155
 def driver_only_files(directory):
     return [path.name for path in sorted(Path(directory).glob("*.yml")) if "driver_only" in (yaml.safe_load(path.read_text()) or {})]
@@ -261,6 +284,7 @@ def check_no_driver_only_file():
 
 def check_board_declarations():
     check_no_driver_only_file()
+    check_outputs_text()
     check_holds_and_nvs()
     check_keys()
     check_keys_line()

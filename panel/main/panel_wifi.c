@@ -36,6 +36,7 @@
 #include "nvs.h"
 
 #include "panel.h"
+#include "panel_outputs_esp.h"
 #include "power_sleep.h"
 
 static const char *TAG = "wifi";
@@ -238,7 +239,7 @@ void panel_wifi_provision(const char *ssid, const char *pass)
     panel_wifi_store(ssid, pass ? pass : "");
     ESP_LOGI(TAG, "credentials stored for %s - restarting", ssid);
     vTaskDelay(pdMS_TO_TICKS(300));
-    esp_restart();
+    panel_restart_planned();
 }
 
 void panel_wifi_ssid(char *out, size_t n) { strlcpy(out, s_ssid, n); }
@@ -309,7 +310,7 @@ static esp_err_t post_save(httpd_req_t *r)
      * live HTTP connection on it while switching to station has more failure
      * modes than it is worth. */
     vTaskDelay(pdMS_TO_TICKS(800));
-    esp_restart();
+    panel_restart_planned();
     return ESP_OK;
 }
 

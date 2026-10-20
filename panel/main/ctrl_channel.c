@@ -35,6 +35,7 @@
 #include "lumilang_dump.h"
 #include "net_console.h"
 #include "panel.h"
+#include "panel_outputs_esp.h"
 #include "panel_gesture.h"
 #include "screen_confirm.h"
 #include "board_io_orient.h"
@@ -1071,6 +1072,22 @@ bool ctrl_env(char *out, size_t n)
     return panel_env_json(out, n);
 }
 
+/* @req DEV-42 */
+bool control_outputs_document(char *out, size_t size)
+{
+    return panel_outputs_json(out, size);
+}
+
+void outputs_watcher_set(void (*watcher)(void))
+{
+    panel_outputs_watch(watcher);
+}
+
+bool control_output_command(const char *name, const char *json, bool retained)
+{
+    return panel_outputs_apply(name, json, retained);
+}
+
 /* What the glass shows: an e-paper panel is 1-bit whatever LVGL draws in. @req DEV-18 @req DEV-28 */
 static const char *color_name(lv_color_format_t cf)
 {
@@ -1768,7 +1785,7 @@ static void restart_verb(const char *args)
              probation ? " - this image is unconfirmed and will roll back"
                        : "");
     vTaskDelay(pdMS_TO_TICKS(RESTART_SETTLE_MS));
-    esp_restart();
+    panel_restart_planned();
 }
 
 /* @req HW-46. EPDVARIANT [proven|tricolour]: the door's `setup epd=` key and checks, reachable over the broker like FOLLOW

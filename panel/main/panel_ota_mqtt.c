@@ -183,6 +183,7 @@ bool panel_ota_mqtt_assemble_text(char *buf, size_t buf_cap, int *textn, bool *o
 
 #include "ota_screen.h"
 #include "panel.h"
+#include "panel_outputs_esp.h"
 #include "panel_wdog.h"
 #include "store_url.h"
 
@@ -896,7 +897,7 @@ static void do_end(const char *verb)
     say("installed %u bytes on %s - restarting into it, on probation",
         (unsigned) s.declared, s.part->label);
     vTaskDelay(pdMS_TO_TICKS(1500));    /* let the publish and the log drain */
-    esp_restart();
+    panel_restart_planned();
 }
 
 /* --------------------------------------------------------------- the router */

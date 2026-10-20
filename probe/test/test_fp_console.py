@@ -54,7 +54,7 @@ def build(tmp):
                     ROOT / "components/board_io/board_io_select.c", *common], check=True)
     subprocess.run([*CC, f"-I{ROOT}/panel/main", f"-I{ROOT}/components/board_io/include", "-DESP_PLATFORM", "-o",
                     exes["panel"], FPH / "panel_host.c", ROOT / "panel/main/panel_fp.c",
-                    ROOT / "components/board_io/board_io_power.c", *common], check=True)
+                    ROOT / "components/board_io/board_io_power.c", ROOT / "components/board_io/board_io_out.c", *common], check=True)
     return exes
 
 

@@ -440,6 +440,24 @@ def supplies_of(entry):
     return out[:4]
 
 
+def led_of(entry, taken, chip, table, psram_pins_taken):
+    """[r, g, b, level] of the entry's discrete RGB LED when its three GPIOs and active level are stated, no other role has a
+    pin of it and the chip can drive them; else None, and the board is still offered. @req HW-172"""
+    for led in entry.get("leds") or []:
+        pins = [whole_pin(led.get(colour)) for colour in "rgb"]
+        if led.get("kind") == "rgb" and None not in pins and max(pins) <= 48 and len(set(pins)) == 3 and led.get("active") in ("low", "high") \
+                and not set(pins) & taken and not pin_use_problem([("led", pin) for pin in pins], chip, table, psram_pins_taken):
+            return {"pins": pins, "active": led["active"]}
+    return None
+
+
+def led_beside(entry, used, extra, table):
+    """led_of() for the pins the display, touch, supplies, init lines and coprocessor already hold. @req HW-172"""
+    taken = {pin for _, pin in used} | {gpio for gpio, _ in extra["supplies"]} | set(extra["scan"].get("init_spi") or [])
+    taken |= {pin for pin in ((extra["coprocessor"] or {}).get("pins") or {}).values()}
+    return led_of(entry, taken, chip_key(entry["mcu"]), table, takes_psram_pins(entry))
+
+
 def coprocessor_of(entry):
     """{line: gpio} and the chip of a P4 entry whose coprocessor's seven SDIO lines are all stated, else None."""
     stated = entry.get("coprocessor") or {}
@@ -511,7 +529,10 @@ def candidate(entry, table, support, taken):
     touch, touch_note = openable_touch(entry, shown, support)
     extra = {"scan": scan, "coprocessor": coprocessor_of(entry), "supplies": supplies_of(entry), "expander": expander}
     why = pins_problem(entry, pins_in_use(shown, data, touch), extra, table)
-    return (None, why) if why else (build_record(entry, shown, data, touch, touch_note, taken) | extra, None)
+    if why:
+        return None, why
+    extra["led"] = led_beside(entry, pins_in_use(shown, data, touch), extra, table)
+    return build_record(entry, shown, data, touch, touch_note, taken) | extra, None
 
 
 def openable_touch(entry, shown, support):
@@ -807,6 +828,11 @@ def supply_lines(record):
         if record["supplies"] else []
 
 
+def led_lines(record):
+    led = record["led"]
+    return ["", "leds:   # @req HW-172", "  - {kind: rgb, r: %d, g: %d, b: %d, active: %s}" % (*led["pins"], led["active"])] if led else []
+
+
 def expander_lines(record):
     """The io_expander (HW-67) on the touch pair, else on a `buses:` entry of its own (HW-48)."""
     expander, touch = record["expander"], record["touch"] or {}
@@ -852,7 +878,7 @@ def render(record):
     mcu += [f"  psram_mode: {record['psram_mode']}"] if record["psram_mode"] else []
     image = image_class_of(record)
     mcu += [f"  image_class: {image}"] if image else []
-    return "\n".join(lines + ["", "mcu:", f"  chip: {record['chip']}"] + mcu + ["  unverified: true"] + supply_lines(record)
+    return "\n".join(lines + ["", "mcu:", f"  chip: {record['chip']}"] + mcu + ["  unverified: true"] + supply_lines(record) + led_lines(record)
                      + expander_lines(record) + coprocessor_lines(record) + [""])
 
 

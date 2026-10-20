@@ -54,6 +54,7 @@
 #include "fps_overlay.h"
 #include "navbar.h"
 #include "panel.h"
+#include "panel_outputs_esp.h"
 #include "screen_confirm.h"
 #include "board_io_orient.h"
 #include "panel_time.h"
@@ -1029,7 +1030,7 @@ static bool dispatch_verb(const char *verb, bool *refresh_app)
     }
     if (!strcmp(verb, VERB_RESTART)) {
         ESP_LOGW(TAG, "restarting from the settings sheet");
-        esp_restart();
+        panel_restart_planned();
         return true;
     }
     return false;
