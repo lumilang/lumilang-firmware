@@ -2,6 +2,7 @@
 #include "http_relay_frames.h"
 
 #include <stdio.h>
+#include <stdlib.h>
 #include <string.h>
 
 /* ---------------------------------------------------------------- base64 */
@@ -229,26 +230,45 @@ void relay_stream_begin(relay_stream_t *stream, const char *request_id, relay_em
     stream->context = context;
 }
 
+static bool send_held(relay_stream_t *stream)
+{
+    if (stream->held == 0) return true;
+    if (stream->cancel || (stream->pace && !stream->pace(stream->sequence, stream->context))) return false;
+    uint32_t number = stream->sequence++;   /* before the line goes out: a HACK for it may be read while it is still being written */
+    int head = snprintf(stream->line, sizeof(stream->line), "@@HRES {\"rid\":\"%s\",\"seq\":%u,\"n\":%u,\"b64\":\"", stream->request_id, (unsigned) number, (unsigned) stream->held);
+    size_t at = (size_t) head + relay_base64_encode(stream->hold, stream->held, stream->line + head);
+    stream->line[at++] = '"';
+    stream->line[at++] = '}';
+    stream->line[at] = '\0';
+    stream->emit(stream->line, at, stream->context);
+    stream->bytes += stream->held;
+    stream->held = 0;
+    return true;
+}
+
 bool relay_stream_data(relay_stream_t *stream, const unsigned char *data, size_t length)
 {
-    for (size_t offset = 0; offset < length;) {
+    while (length > 0) {
         if (stream->cancel) return false;
-        size_t take = length - offset < RELAY_FRAME_BYTES ? length - offset : RELAY_FRAME_BYTES;
-        int head = snprintf(stream->line, sizeof(stream->line), "@@HRES {\"rid\":\"%s\",\"seq\":%u,\"n\":%u,\"b64\":\"", stream->request_id, (unsigned) stream->sequence, (unsigned) take);
-        size_t at = (size_t) head + relay_base64_encode(data + offset, take, stream->line + head);
-        stream->line[at++] = '"';
-        stream->line[at++] = '}';
-        stream->line[at] = '\0';
-        stream->emit(stream->line, at, stream->context);
-        stream->sequence++;
-        stream->bytes += take;
-        offset += take;
+        size_t room = RELAY_FRAME_BYTES - stream->held;
+        size_t take = length < room ? length : room;
+        memcpy(stream->hold + stream->held, data, take);
+        stream->held += take;
+        data += take;
+        length -= take;
+        if (stream->held == RELAY_FRAME_BYTES && !send_held(stream)) return false;
     }
     return !stream->cancel;
 }
 
+bool relay_stream_flush(relay_stream_t *stream)
+{
+    return send_held(stream);
+}
+
 void relay_stream_end(relay_stream_t *stream, int status, const char *content_type, const char *outcome)
 {
+    stream->held = 0;   /* what was not flushed was not sent: the end frame counts only frames */
     char type[100], text[100];
     json_text(type, sizeof(type), content_type);
     json_text(text, sizeof(text), outcome);
@@ -260,4 +280,19 @@ void relay_stream_end(relay_stream_t *stream, int status, const char *content_ty
     }
     snprintf(stream->line + at, sizeof(stream->line) - (size_t) at, "}");
     stream->emit(stream->line, (size_t) at + 1, stream->context);
+}
+
+bool relay_parse_acknowledgement(const char *args, char *request_id, uint32_t *sequence)
+{
+    size_t name = strspn(args, "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789_-");
+    if (name == 0 || name > RELAY_REQUEST_ID_MAX || args[name] != ' ') return false;
+    const char *digits = args + name + 1;
+    size_t count = strspn(digits, "0123456789");
+    if (count == 0 || count > 10 || digits[count] != '\0') return false;
+    unsigned long long value = strtoull(digits, NULL, 10);
+    if (value > 0xffffffffull) return false;
+    memcpy(request_id, args, name);
+    request_id[name] = '\0';
+    *sequence = (uint32_t) value;
+    return true;
 }

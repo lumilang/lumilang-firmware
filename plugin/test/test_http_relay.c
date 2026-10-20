@@ -67,7 +67,7 @@ static void case_frames(cJSON *root)
         sink_t out = {0};
         relay_stream_begin(&stream, text_of(item, "rid"), collect, &out);
         stream.sequence = (uint32_t) cJSON_GetObjectItem(item, "seq")->valuedouble;
-        ok(relay_stream_data(&stream, data, count), "a frame is sent", text_of(item, "name"));
+        ok(relay_stream_data(&stream, data, count) && relay_stream_flush(&stream), "a frame is sent", text_of(item, "name"));
         ok(out.count == 1 && !strcmp(out.lines[0], text_of(item, "line")), "the frame line is the vector's", text_of(item, "name"));
         ok(out.count == 1 && strlen(out.lines[0]) < 6144, "a frame fits the 6144-byte reply line", text_of(item, "name"));
     }
@@ -100,7 +100,7 @@ static void case_streams(cJSON *root)
         bool refused_after_cancel = true;
         cJSON *chunk;
         cJSON_ArrayForEach(chunk, cJSON_GetObjectItem(item, "chunks_hex")) {
-            static unsigned char data[4096];
+            static unsigned char data[8192];
             size_t count = unhex(chunk->valuestring, data, sizeof(data));
             if (cJSON_IsNumber(cancel) && index == (int) cancel->valuedouble) {
                 stream.cancel = true;
@@ -111,6 +111,7 @@ static void case_streams(cJSON *root)
             index++;
         }
         ok(refused_after_cancel, "a piece after the cancel is refused", text_of(item, "name"));
+        if (!cJSON_IsNumber(cancel)) ok(relay_stream_flush(&stream), "the last frame is sent", text_of(item, "name"));
         cJSON *outcome = cJSON_GetObjectItem(item, "outcome");
         relay_stream_end(&stream, number_of(item, "status"), text_of(item, "type"), cJSON_IsString(outcome) ? outcome->valuestring : NULL);
         cJSON *lines = cJSON_GetObjectItem(item, "lines");
@@ -152,6 +153,48 @@ static void case_requests(cJSON *root)
     }
 }
 
+static int paced_calls, pace_limit;
+
+static bool pace_to_limit(uint32_t sequence, void *context)
+{
+    (void) context;
+    paced_calls++;
+    return (int) sequence < pace_limit;
+}
+
+static void case_acknowledgements(cJSON *root)
+{
+    cJSON *item;
+    cJSON_ArrayForEach(item, cJSON_GetObjectItem(root, "acknowledgements")) {
+        char request_id[RELAY_REQUEST_ID_MAX + 1] = "";
+        uint32_t sequence = 0;
+        bool accepted = relay_parse_acknowledgement(text_of(item, "args"), request_id, &sequence);
+        bool want = cJSON_IsTrue(cJSON_GetObjectItem(item, "ok"));
+        ok(accepted == want, text_of(item, "name"), "");
+        if (accepted && want) {
+            cJSON *number = cJSON_GetObjectItem(item, "seq");
+            ok(!strcmp(request_id, text_of(item, "rid")) && (double) sequence == number->valuedouble, "an ack is read as the vector says", text_of(item, "name"));
+        }
+    }
+    ok(number_of(root, "window") == RELAY_WINDOW_FRAMES, "the vectors name this build's window", "");
+
+    /* A stream asks its pace before each frame, and stops at the first refusal without sending that frame. */
+    static unsigned char body[RELAY_FRAME_BYTES * 5];
+    memset(body, 7, sizeof(body));
+    static relay_stream_t stream;
+    sink_t out = {0};
+    relay_stream_begin(&stream, "r1", collect, &out);
+    stream.pace = pace_to_limit;
+    pace_limit = 3;
+    paced_calls = 0;
+    bool more = relay_stream_data(&stream, body, sizeof(body));
+    ok(!more && out.count == 3 && stream.sequence == 3 && paced_calls == 4, "a refused pace stops the stream before the frame it refused", "");
+    relay_stream_begin(&stream, "r1", collect, &out);
+    out.count = 0;
+    more = relay_stream_data(&stream, body, sizeof(body));
+    ok(more && out.count == 5, "a stream with no pace never waits", "");
+}
+
 static void case_limits(void)
 {
     /* The frame is sized from the reply line the core truncates at, and the test holds that number to the source. */
@@ -165,8 +208,8 @@ static void case_limits(void)
     relay_stream_begin(&stream, "abcdefghijklmnop", collect, &out);
     stream.sequence = 4294967295u;
     relay_stream_data(&stream, full, sizeof(full));
-    ok(out.count == 1 && strlen(out.lines[0]) < RELAY_FRAME_LINE && strlen(out.lines[0]) < 1500, "the largest frame line is under 1500 bytes", "");
-    ok(RELAY_FRAME_BYTES == 1024 && RELAY_LINE_MAX + 25 <= 512, "a request line plus its correlator fits MQTT_LINK_LINE_MAX (512)", "");
+    ok(out.count == 1 && strlen(out.lines[0]) < RELAY_FRAME_LINE && strlen(out.lines[0]) < 6144 - 2048, "the largest frame line leaves room in the 6144-byte reply line", "");
+    ok(RELAY_LINE_MAX + 25 <= 512, "a request line plus its correlator fits MQTT_LINK_LINE_MAX (512)", "");
 
     for (size_t count = 0; count <= 300; count++) {
         unsigned char in[300], back[300];
@@ -199,6 +242,7 @@ int main(void)
     case_ends(root);
     case_streams(root);
     case_requests(root);
+    case_acknowledgements(root);
     case_limits();
     cJSON_Delete(root);
     free(text);

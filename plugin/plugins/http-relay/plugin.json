@@ -17,7 +17,12 @@
       "range": "^1.5"
     }
   ],
-  "uses": [],
+  "uses": [
+    {
+      "header": "unistd.h",
+      "why": "usleep() waits in 10 ms steps, for at most 10 s, for the reader to acknowledge a frame before the next one is sent (NET-5). It reads nothing and changes nothing."
+    }
+  ],
   "provides": [],
   "provenance": {
     "origin": "generated",

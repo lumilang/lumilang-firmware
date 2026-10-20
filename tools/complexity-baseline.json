@@ -377,8 +377,8 @@
    66
   ],
   "plugin/plugins/http-relay/test/test_http_relay_qemu.py::main": [
-   22,
-   71
+   21,
+   67
   ],
   "plugin/plugins/mqtt-link/test_mqtt_link.c::main": [
    2,
@@ -669,6 +669,6 @@
   "ccn": 15,
   "length": 100
  },
- "measured": 21356,
+ "measured": 21416,
  "why": "Today's complexity, so that tomorrow's may not be worse. See tools/complexcheck.py. These numbers may only go down."
 }

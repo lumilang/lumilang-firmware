@@ -15,7 +15,8 @@ import sys
 from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
-FRAME = 1024
+FRAME = 2048
+WINDOW = 4
 LINE_MAX = 480
 
 
@@ -41,16 +42,21 @@ def pattern(count, salt=0):
 
 
 def stream(name, request_id, chunks, status, content_type, outcome=None, cancel_after=None):
-    """The lines a panel says for `chunks` handed to the sink one by one."""
-    lines, sequence, total = [], 0, 0
+    """The lines a panel says for `chunks` handed to the sink one by one: pieces are collected into frames of FRAME bytes, and what a cancel leaves unsent is dropped."""
+    lines, sequence, total, held = [], 0, 0, b""
     for index, chunk in enumerate(chunks):
         if cancel_after is not None and index >= cancel_after:
             break
-        for offset in range(0, len(chunk), FRAME):
-            piece = chunk[offset:offset + FRAME]
-            lines.append(data_line(request_id, sequence, piece))
+        held += chunk
+        while len(held) >= FRAME:
+            lines.append(data_line(request_id, sequence, held[:FRAME]))
             sequence += 1
-            total += len(piece)
+            total += FRAME
+            held = held[FRAME:]
+    if cancel_after is None and held:
+        lines.append(data_line(request_id, sequence, held))
+        sequence += 1
+        total += len(held)
     lines.append(end_line(request_id, sequence, status, content_type, total, "cancelled" if cancel_after is not None else outcome))
     return {"name": name, "rid": request_id, "chunks_hex": [chunk.hex() for chunk in chunks], "status": status, "type": content_type,
             "cancel_after": cancel_after, "outcome": "cancelled" if cancel_after is not None else outcome, "lines": lines,
@@ -63,6 +69,10 @@ def request_ok(name, args, request_id, method, url, headers, body):
 
 def request_refused(name, args, why):
     return {"name": name, "args": args, "ok": False, "why": why}
+
+
+def acknowledgement_line(request_id, sequence):
+    return "HACK %s %d" % (request_id, sequence)
 
 
 def headers_base64(text):
@@ -87,10 +97,10 @@ def cases():
     ]
     streams = [
         stream("an empty body", "r2", [], 200, "text/plain"),
-        stream("pieces smaller than a frame", "r2", [pattern(512, 1)] * 3, 200, "application/json"),
-        stream("a piece larger than a frame splits", "r2", [pattern(2500, 2)], 200, "application/octet-stream"),
-        stream("an exact multiple", "r2", [pattern(2048, 3)], 404, "text/plain"),
-        stream("cancelled after two pieces", "r2", [pattern(512, 4)] * 5, 200, "application/octet-stream", cancel_after=2),
+        stream("pieces smaller than a frame are collected", "r2", [pattern(512, 1)] * 5, 200, "application/json"),
+        stream("a piece larger than a frame splits", "r2", [pattern(5000, 2)], 200, "application/octet-stream"),
+        stream("an exact multiple", "r2", [pattern(4096, 3)], 404, "text/plain"),
+        stream("cancelled after three pieces", "r2", [pattern(1500, 4)] * 5, 200, "application/octet-stream", cancel_after=3),
         stream("cancelled before the first piece", "r2", [pattern(512, 5)] * 2, 200, "text/plain", cancel_after=0),
         stream("a lost link", "r2", [pattern(1500, 6)], 200, "text/plain", outcome="ESP_FAIL: the answer stopped part way, 1500 bytes in"),
     ]
@@ -133,7 +143,21 @@ def cases():
         request_refused("a header value over 127", "r1 GET http://h/ %s -" % headers_base64(json.dumps({"A": "x" * 128})), "a header value is over 127 characters"),
         request_refused("a line over 480", LONG_LINE, "the line is %d bytes, over the 480 this build takes" % len(LONG_LINE)),
     ]
-    return {"line_max": LINE_MAX, "frame_bytes": FRAME, "frames": frames, "ends": ends, "streams": streams, "requests": requests}
+    acknowledgements = [
+        {"name": "the first frame", "args": "r1 0", "ok": True, "rid": "r1", "seq": 0, "line": acknowledgement_line("r1", 0)},
+        {"name": "a long id and the largest number", "args": "a1b2c3d4e5f6a7b8 4294967295", "ok": True, "rid": "a1b2c3d4e5f6a7b8", "seq": 4294967295, "line": acknowledgement_line("a1b2c3d4e5f6a7b8", 4294967295)},
+        {"name": "an id with a dash and an underscore", "args": "r-1_x 12", "ok": True, "rid": "r-1_x", "seq": 12, "line": acknowledgement_line("r-1_x", 12)},
+        {"name": "no number", "args": "r1", "ok": False},
+        {"name": "no id", "args": " 3", "ok": False},
+        {"name": "an id over 16", "args": "abcdefghijklmnopq 3", "ok": False},
+        {"name": "a negative number", "args": "r1 -1", "ok": False},
+        {"name": "a number past 32 bits", "args": "r1 4294967296", "ok": False},
+        {"name": "eleven digits", "args": "r1 00000000001", "ok": False},
+        {"name": "text after the number", "args": "r1 3 x", "ok": False},
+        {"name": "a hex number", "args": "r1 0x10", "ok": False},
+        {"name": "an id with a slash", "args": "r/1 3", "ok": False},
+    ]
+    return {"line_max": LINE_MAX, "frame_bytes": FRAME, "window": WINDOW, "frames": frames, "ends": ends, "streams": streams, "requests": requests, "acknowledgements": acknowledgements}
 
 
 def document():

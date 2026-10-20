@@ -3,7 +3,8 @@
 
 Run in a full lab after `PLUG_LINK=openeth espsim build launcher mqtt-link http-relay` (or any set carrying http-relay and a link).
 The guest reaches this process at 10.0.2.2. It proves, over the console as the broker would carry it:
-  - a 256 KB body arrives through numbered frames, in order, byte-exact (sha256), larger than any buffer on the panel;
+  - a 256 KB body arrives through numbered frames of 2048 bytes, in order, byte-exact (sha256), larger than any buffer on the panel;
+  - without HACK the stream stops after 4 frames and ends with an error after 10 s; HACK is what keeps the outbox of the MQTT client short;
   - the request's method, headers and binary body reach the server as sent;
   - HEAD, a 404 and a redirect come back as they are;
   - HCANCEL stops an endless body, the server sees the connection close, and the next request works;
@@ -137,9 +138,26 @@ STUTTER = re.compile(r"(\S)\1{9,}")
 tears = 0
 
 
-def stream(request_id, offset, seconds=90):
+def collect(request_id, offset, seconds, acknowledge=True):
+    """The serial text up to the end frame of `rid`, sending HACK for each new frame as the MCP server does."""
+    end = re.compile(r'@@HEND \{"rid":"%s"' % re.escape(request_id))
+    data = re.compile(r'@@HRES \{"rid":"%s","seq":(\d+),' % re.escape(request_id))
+    deadline, acknowledged = time.time() + seconds, -1
+    while time.time() < deadline:
+        text = espsim.log_since(offset)
+        if end.search(text):
+            return text
+        last = max((int(found.group(1)) for found in data.finditer(text)), default=-1)
+        if acknowledge and last > acknowledged:
+            say(f"HACK {request_id} {last}")
+            acknowledged = last
+        time.sleep(0.05)
+    sys.exit(f"FAIL: no end frame of {request_id} within {seconds} s; log tail:\n{espsim.log_since(offset)[-1500:]}")
+
+
+def stream(request_id, offset, seconds=90, acknowledge=True):
     """Reassemble the frames of `rid` since `offset`; fails on a gap, a repeat, a short frame or a total that disagrees, and raises Torn for a line the console garbled."""
-    text = wait_for(r'@@HEND \{"rid":"%s"' % request_id, offset, seconds)
+    text = collect(request_id, offset, seconds, acknowledge)
     expected, data, end = 0, bytearray(), None
     for line in text.splitlines():
         match = re.match(r"@@(HRES|HEND) (\{.*\})$", line.strip())
@@ -161,7 +179,7 @@ def stream(request_id, offset, seconds=90):
                 raw = base64.b64decode(frame["b64"], validate=True)
             except ValueError:
                 raise Torn(line.strip()[:80]) from None
-            if len(raw) != frame["n"] or not 0 < len(raw) <= 1024:
+            if len(raw) != frame["n"] or not 0 < len(raw) <= 2048:
                 raise Torn(line.strip()[:80])
             data += raw
         else:
@@ -173,14 +191,14 @@ def stream(request_id, offset, seconds=90):
     return bytes(data), end
 
 
-def fetch(request_id, method, url, headers=None, body=None, seconds=90):
+def fetch(request_id, method, url, headers=None, body=None, seconds=90, acknowledge=True):
     """Sends one HREQ and reassembles its answer, asking again (up to 20 times) when the console tore a frame line."""
     global tears
     for _ in range(20):
         offset = espsim.log_size()
         request_line(request_id, method, url, headers, body)
         try:
-            return stream(request_id, offset, seconds)
+            return stream(request_id, offset, seconds, acknowledge)
         except Torn:
             tears += 1
     sys.exit(f"FAIL: {request_id} was torn on the console 20 times running")
@@ -197,6 +215,8 @@ def cancel_scenario(base):
         off = espsim.log_size()
         request_line("r4", "GET", base + "/endless")
         wait_for(r'@@HRES \{"rid":"r4","seq":3,', off, 60)
+        time.sleep(3)
+        assert '"rid":"r4","seq":4,' not in espsim.log_since(off), "the stream went past its window of 4 frames with no HACK"
         off_busy = espsim.log_size()
         request_line("r5", "GET", base + "/small")
         wait_for(r"@@ERR HREQ busy with r4", off_busy, 30)
@@ -211,6 +231,26 @@ def cancel_scenario(base):
     assert end.get("cancelled") is True and end["bytes"] == len(data) >= 2048, end
     assert seen.endless_closed.wait(30), "the server never saw the connection close"
     return data, end
+
+
+def unacknowledged_scenario(base):
+    """With no HACK the stream stops after its window and ends with an error; the request after it works."""
+    data, end = fetch("r10", "GET", base + "/big", seconds=60, acknowledge=False)
+    assert end.get("err") and "HACK" in end["err"] and end["bytes"] == len(data) == 4 * 2048, (end, len(data))
+    ok(f"with no HACK the stream stops after {end['bytes'] // 2048} frames and ends with: {end['err']}")
+    data, end = fetch("r11", "GET", base + "/small")
+    assert data == b"hello", (data, end)
+    ok("the request after a stream that was never acknowledged works")
+
+
+def refusal_scenario():
+    """A request the plugin cannot take is refused with the reason named."""
+    for line, why in (("HREQ r9 PATCH http://h/ - -", "the method is not GET"), ("HREQ r9 GET ftp://h/ - -", "the url does not start with http"),
+                      ("HREQ r9 GET http://h/ " + encode_base64(b'{"Host":"x"}') + " -", "set by the client")):
+        off = espsim.log_size()
+        say(line)
+        wait_for(r"@@ERR HREQ .*" + re.escape(why), off, 20)
+    ok("malformed requests are refused by name")
 
 
 def main():
@@ -277,12 +317,8 @@ def main():
     assert data == b"hello", (data, end)
     ok("the request after a lost connection works")
 
-    for line, why in (("HREQ r9 PATCH http://h/ - -", "the method is not GET"), ("HREQ r9 GET ftp://h/ - -", "the url does not start with http"),
-                      ("HREQ r9 GET http://h/ " + encode_base64(b'{"Host":"x"}') + " -", "set by the client")):
-        off = espsim.log_size()
-        say(line)
-        wait_for(r"@@ERR HREQ .*" + re.escape(why), off, 20)
-    ok("malformed requests are refused by name")
+    unacknowledged_scenario(base)
+    refusal_scenario()
     print("PASS: http-relay in the emulator")
 
 

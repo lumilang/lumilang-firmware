@@ -291,10 +291,12 @@ mutate_http_relay() {   # mutate_http_relay <what> <sed script>
     fi
     echo "   test_http_relay fails when: $1"
 }
-mutate_http_relay "a cancelled stream still sends" 's/if (stream->cancel) return false;//; s/return !stream->cancel;/return true;/'
-mutate_http_relay "frames are not numbered" 's/        stream->sequence++;//'
+mutate_http_relay "a cancelled stream still sends" 's/if (stream->cancel) return false;//; s/if (stream->cancel || (/if ((/; s/return !stream->cancel;/return true;/'
+mutate_http_relay "frames are not numbered" 's/uint32_t number = stream->sequence++;/uint32_t number = stream->sequence;/'
 mutate_http_relay "the end frame misses the total" 's/(unsigned long long) stream->bytes/0ULL/'
-mutate_http_relay "a frame carries more than 1024 bytes" 's/size_t take = length - offset < RELAY_FRAME_BYTES ? length - offset : RELAY_FRAME_BYTES;/size_t take = length - offset;/'
+mutate_http_relay "pieces are not collected into frames" 's/stream->held == RELAY_FRAME_BYTES/stream->held >= 1/'
+mutate_http_relay "the pace is never asked" 's/ || (stream->pace \&\& !stream->pace(stream->sequence, stream->context))//'
+mutate_http_relay "an ack with a number past 32 bits is read" 's/if (value > 0xffffffffull) return false;//'
 mutate_http_relay "Host is accepted as a header" 's/if (same_name(strings\[0\], CLIENT_OWNED\[owned\]))/if (same_name(strings[0], "never"))/'
 mutate_http_relay "a body on GET is accepted" 's/if (bodiless) {/if (0) {/'
 
