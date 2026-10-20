@@ -170,9 +170,9 @@ static char s_status[MQTT_LINK_NS_MAX + 15];
 static char s_input[MQTT_LINK_NS_MAX + 14];
 /* "disp/" + id + "/up/env" (DEV-32). */
 static char s_env[MQTT_LINK_NS_MAX + 12];
-/* One line at a time, both publishes, on the UI task: static, not stack. 640: the
- * health line is ~450 on its own and DEV-21's fault adds up to ~150 (@req DEV-21 @req DEV-27). */
-static char s_line[640];
+/* One line at a time, both publishes, on the UI task: static, not stack. 704: the
+ * health line is ~480 on its own and DEV-21's fault adds up to ~150 (@req DEV-21 @req DEV-27). */
+static char s_line[704];
 /* Fixed text, then the longest id, target, version, board, display, caps, account and ident id it admits. @req DEV-18 */
 static char s_announce[78 + 32 + 11 + 31 + 11 + 31 + 11 + 120 + 8 + 44 + 43 + CAP_CONTROL_CAPS_MAX + 1];
 /* up/device: the object as last published, then a scratch the UI task builds

@@ -525,11 +525,11 @@ static void run_health(void)
     /* The same JSON a periodic publisher sends, from the same function, so
      * a number off a broker and a number off the console cannot disagree.
      * @req DEV-14 */
-    char h[640];    /* as the transport's health line, so a fault fits beside the rest (@req DEV-27) */
-    if (ctrl_health(h, sizeof(h))) {
-        deferred_reply("@@HEALTH %s\n", h);
+    char health_line[704];    /* as the transport's health line, so a fault fits beside the rest (@req DEV-27) */
+    if (ctrl_health(health_line, sizeof(health_line))) {
+        deferred_reply("@@HEALTH %s\n", health_line);
     } else {
-        deferred_reply("@@ERR health does not fit %d characters\n", (int) sizeof(h));
+        deferred_reply("@@ERR health does not fit %d characters\n", (int) sizeof(health_line));
     }
 }
 
@@ -855,6 +855,15 @@ __attribute__((weak)) const char *cap_ident_state_name(void);
 __attribute__((weak)) esp_err_t cap_ident_id(char out[33]);   // namecheck: ok the capability's own function
 __attribute__((weak)) esp_err_t cap_ident_mqtt_id(const char *username, char out[33]);   // namecheck: ok the capability's own function
 
+/* @req DEV-18 @req DEV-27. The presence state and its seconds (`off` is why a pushed document shows nothing); the longest display pass. */
+static void health_append_presence(char *out, size_t size, size_t *at)
+{
+    uint32_t boot_ms, recent_ms;
+    display_pass_longest_ms(&boot_ms, &recent_ms);
+    health_append(out, size, at, ",\"present\":\"%s\",\"present_s\":%u,\"disp_pass_ms\":[%u,%u]", wake_present_name(panel_present()),
+                  (unsigned) panel_present_since_seconds(), (unsigned) boot_ms, (unsigned) recent_ms);
+}
+
 bool ctrl_health(char *out, size_t n)
 {
     lv_mem_monitor_t m;
@@ -949,9 +958,7 @@ bool ctrl_health(char *out, size_t n)
     /* @req DEV-28. The internal arena's own low-water mark (heap_min folds PSRAM in) and the LVGL pool's peak. */
     health_append(out, n, &at, ",\"heap_int_min\":%u,\"lv_max\":%u",
                   (unsigned) heap_caps_get_minimum_free_size(MALLOC_CAP_INTERNAL), (unsigned) m.max_used);
-    /* @req DEV-18. The display's presence state and its seconds: `off` is why a pushed document shows nothing. */
-    health_append(out, n, &at, ",\"present\":\"%s\",\"present_s\":%u",
-                  wake_present_name(panel_present()), (unsigned) panel_present_since_seconds());
+    health_append_presence(out, n, &at);
 
     return snprintf(out + at, n - at, "}") == 1;
 }
@@ -981,7 +988,7 @@ static __attribute__((noinline)) void input_log(char *line, size_t n)
 static __attribute__((noinline)) void log_health(void)
 {
     /* The whole health line must fit: a field past the end is dropped, and this line is the one up/log carries. @req DEV-14 @req UI-21 @req DEV-18 */
-    char line[480];
+    char line[544];   /* the line, with a fault and disp_pass_ms, measured at 479 on the c3 */
     if (ctrl_health(line, sizeof(line))) {
         ESP_LOGI(TAG, "%s", line);
     }

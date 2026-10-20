@@ -1,7 +1,9 @@
 #pragma once
+#include <stdint.h>
+
 /* @req DEV-27 @req DEV-41 - the display loop must keep passing (DEV-27); an agent that took control must keep controlling (DEV-41). */
 
-/* Once, from the display task, before its loop: 15 s task watchdog with panic, this task subscribed. */
+/* Once, from the display task, before its loop: 30 s task watchdog with panic, this task subscribed. */
 void panel_wdog_start(void);
 
 /* From the display task's loop, every pass: feeds the task watchdog and restarts the panel when control has lapsed. */
@@ -9,6 +11,9 @@ void panel_wdog_tick(void);
 
 /* From the control channel, for every line it takes, on any task: a control verb takes or keeps an agent's control. */
 void panel_agent_control_note(const char *line);
+
+/* The longest gap between two passes of the display loop: since boot, and over the last full minute and this one. */
+void display_pass_longest_ms(uint32_t *since_boot, uint32_t *recent);
 
 /* The panic handler's cause text when the display task is the one that stalled, else NULL. */
 const char *panel_wdog_cause(void);

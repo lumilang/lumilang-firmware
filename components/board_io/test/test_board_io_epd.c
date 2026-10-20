@@ -183,6 +183,6 @@ int main(void)
 #if PANEL_EPD_COLOUR
     run_controller(EPD_SSD1683, 400, 300, true, "ssd1683");
 #endif
-    expect(epd_stub_unfed_peak_ms < 15000, "no wait on the display task outlasts the display watchdog without a feed");
+    expect(epd_stub_unfed_peak_ms < 30000, "no wait on the display task outlasts the display watchdog without a feed");
     return s_failures ? 1 : 0;
 }

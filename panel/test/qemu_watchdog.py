@@ -32,7 +32,7 @@ ESPSIM = [sys.executable, str(ROOT / "panel" / "tools" / "espsim.py")]   # a tin
 
 RESET = r"ESP-ROM:"   # the ROM banner: the chip restarted
 LAPSE_MS = 20000
-STALL_SECONDS = 15          # the display watchdog's timeout
+STALL_SECONDS = 30          # the display watchdog's timeout
 fails = []
 
 
@@ -62,6 +62,15 @@ def pass_age_ms():
     said = espsim.wait_for(r'"pass_age_ms":\d+', off, 10.0) or ""
     found = re.search(r'"pass_age_ms":(\d+)', said)
     return int(found[1]) if found else None
+
+
+def health_pass():
+    """The [since boot, recent] longest display pass in ms that HEALTH says, or None."""
+    off = espsim.log_size()
+    espsim.send("HEALTH")
+    said = espsim.wait_for(r'"disp_pass_ms":\[\d+,\d+\]', off, 10.0) or ""
+    found = re.search(r'"disp_pass_ms":\[(\d+),(\d+)\]', said)
+    return (int(found[1]), int(found[2])) if found else None
 
 
 def restart_after(off, timeout):
@@ -145,6 +154,9 @@ def stall_case(how):
     time.sleep(STALL_SECONDS + 3)   # a loop that never passed would be overdue by now
     age = pass_age_ms()
     check(age is not None and age < 2000, f"a healthy display loop passes continuously (last pass {age} ms ago)")
+    seen = health_pass()
+    check(seen is not None and 0 < seen[0] < 2000 and seen[1] <= seen[0],
+          f"HEALTH carries the longest display pass, since boot and recent, small on a healthy loop ({seen})")
     boot_log = espsim.log_size()
     espsim.send(f"WDOG {how}")
     time.sleep(STALL_SECONDS / 2)

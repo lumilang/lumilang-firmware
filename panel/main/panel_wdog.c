@@ -8,6 +8,7 @@
 #include <stdio.h>
 
 #include "control_lapse.h"
+#include "pass_gauge.h"
 #include "crash_report.h"
 #include "esp_log.h"
 #include "esp_task_wdt.h"
@@ -15,13 +16,14 @@
 #include "sdkconfig.h"
 
 /* One timeout serves every subscriber, so this is also how long a starved idle task waits. */
-#define UI_STALL_MS 15000
+#define UI_STALL_MS 30000   /* until the passes the field shows (up/health disp_pass_ms) allow a tighter one */
 #define CONTROL_LAPSE_MS (5 * 60 * 1000)
 
 static const char *TAG = "wdog";
 static bool s_started;
 static volatile uint32_t s_pass_ms;
 static control_lapse_t s_control;
+static pass_gauge_t s_gauge;
 static volatile uint32_t s_lapse_ms = CONTROL_LAPSE_MS;   /* only a test build changes it */
 
 static uint32_t now_ms(void)
@@ -121,10 +123,17 @@ void panel_wdog_tick(void)
         return;
     }
     s_pass_ms = now_ms();
+    pass_gauge_note(&s_gauge, s_pass_ms);
     esp_task_wdt_reset();
     if (control_lapse_due(&s_control, s_pass_ms, s_lapse_ms)) {
         crash_report_restart("agent control lapsed");
     }
+}
+
+void display_pass_longest_ms(uint32_t *since_boot, uint32_t *recent)
+{
+    *since_boot = s_gauge.boot_max_ms;
+    *recent = pass_gauge_recent_ms(&s_gauge);
 }
 
 void panel_agent_control_note(const char *line)
@@ -145,6 +154,7 @@ const char *panel_wdog_cause(void)
 void panel_wdog_start(void) {}
 void panel_wdog_tick(void) {}
 void panel_agent_control_note(const char *line) { (void) line; }
+void display_pass_longest_ms(uint32_t *since_boot, uint32_t *recent) { *since_boot = *recent = 0; }
 const char *panel_wdog_cause(void) { return 0; }
 
 #endif
