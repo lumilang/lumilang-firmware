@@ -193,7 +193,7 @@ def check_expander_map(directory):
 def check_expander(program):
     """HW-67: chip names, and one io_expander block read the same by boardnvs (NVS) and mksite (setup line)."""
     for chip, want in {"CH422G": "ch422g", "TCA9554": "tca9554", "PCA9554A": "tca9554", "XL9535": "xl9535",
-                       "PI4IOE5V6408": "pi4ioe5v6408", "": "none", "PCA9557": "tca9554", "AW9523": "aw9523", "XL9555": "refused"}.items():
+                       "PI4IOE5V6408": "pi4ioe5v6408", "": "none", "PCA9557": "tca9554", "AW9523": "aw9523", "XL9555": "xl9535"}.items():
         got = subprocess.run([str(program), "expander", chip or " "], capture_output=True, text=True,
                              check=True).stdout.strip()
         check(got == want, f"expander {chip!r} is {got}, expected {want}")

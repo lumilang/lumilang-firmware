@@ -183,6 +183,7 @@ static const struct {
     {"9554", BOARD_IO_EXPANDER_TCA9554},
     {"9557", BOARD_IO_EXPANDER_TCA9554},   /* NXP PCA9557 rev 7 tables 4-8: registers 0-3 as the PCA9554; IO0 is open-drain, a high there floats */
     {"9535", BOARD_IO_EXPANDER_XL9535},
+    {"9555", BOARD_IO_EXPANDER_XL9535},   /* Xinluda XL9535/XL9555 rev 2.2 tables 3-14: one data sheet, the TCA9535 registers, every pin an input at power-up */
     {"6408", BOARD_IO_EXPANDER_PI4IOE5V6408},
     {"9523", BOARD_IO_EXPANDER_AW9523},
 };
