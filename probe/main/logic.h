@@ -392,13 +392,3 @@ bool xpt2046_corner_fit(const xpt2046_frame_t *frame, const xpt2046_tap_t taps[4
 /* Raw counts through a fit (NVS tcx0 tcx1 tcy0 tcy1 tcsw) to the frame the glass is drawn in: xpt_apply, then esp_lcd_touch's mirror and swap undone. */
 void xpt2046_apply(const xpt2046_frame_t *frame, const xpt_cal_t *fit, int raw_x, int raw_y, int *x, int *y);
 /* @req end */
-
-/* @req HW-163 begin */
-/* The letter F `draw letter` shows: three rectangles of a 10 by 10 unit box, so no turn or mirror of it looks like another. */
-#define PL_LETTER_RECTS 3   // namecheck: ok pl_ is logic.c prefix
-typedef struct { int x, y, width, height; } pl_rect_t;
-/* The rectangles centred on a width by height screen; the unit is a twelfth of the short side. */
-void pl_letter_rects(int width, int height, pl_rect_t out[PL_LETTER_RECTS]);   // namecheck: ok pl_ is logic.c prefix
-/* Whether the F covers pixel (x, y): what a one-bit screen draws. */
-bool pl_letter_covers(int width, int height, int x, int y);   // namecheck: ok pl_ is logic.c prefix
-/* @req end */

@@ -42,6 +42,7 @@
 #include "logic.h"
 #include "probe.h"
 #include "board_io_display.h"
+#include "board_io_letter.h"
 #include "board_io_expander_lines.h"
 #include "epd_panel.h"
 #include "board_io_orient.h"
@@ -1164,14 +1165,14 @@ bool probe_letter(void)
     if (!panel_drawable() || !probe_fill(0x0000)) {
         return false;
     }
-    pl_rect_t rects[PL_LETTER_RECTS];
-    pl_letter_rects(s_up->width, s_up->height, rects);
+    board_io_letter_rect_t rects[BOARD_IO_LETTER_RECTS];
+    board_io_letter_rects(s_up->width, s_up->height, rects);
     uint16_t *strip = heap_caps_malloc((size_t) rects[1].width * STRIP_ROWS * sizeof(uint16_t), MALLOC_CAP_DMA);   // namecheck: ok the widest rectangle is the top arm
     if (!strip) {
         return false;
     }
     bool drawn = true;
-    for (int index = 0; index < PL_LETTER_RECTS && drawn; index++) {
+    for (int index = 0; index < BOARD_IO_LETTER_RECTS && drawn; index++) {
         for (int top = 0; top < rects[index].height && drawn; top += STRIP_ROWS) {
             int rows = rects[index].height - top < STRIP_ROWS ? rects[index].height - top : STRIP_ROWS;
             for (int pixel = 0; pixel < rects[index].width * rows; pixel++) {
@@ -1485,7 +1486,7 @@ static bool epd_white(const char *pattern, int x, int y, int width, int height)
         return (x * 16 / width) & 1;
     }
     if (!strcmp(pattern, "letter")) {
-        return pl_letter_covers(width, height, x, y);
+        return board_io_letter_covers(width, height, x, y);
     }
     bool top_left = x < EPD_SQUARE && y < EPD_SQUARE;
     return top_left || (!strcmp(pattern, "corners") && x >= width - EPD_SQUARE && y >= height - EPD_SQUARE);
