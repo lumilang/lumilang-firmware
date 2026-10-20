@@ -133,7 +133,8 @@ def pilot_boards(manifest):
     for ident, verdict in expect.items():
         check(verdicts[ident]["verdict"] == verdict, f"{ident} is {verdicts[ident]['verdict']}, not {verdict}")
     check([each["issue"] for each in verdicts["elecrow_crowpanel_hmi_35"]["blocked"]] == ["display-fleet#2548"], "hmi_35 is not blocked on display-fleet#2548")
-    check(verdicts["adafruit_35_featherwing"]["borrowed"] == ["controller:HX8357@spi"], "featherwing does not borrow the ILI9341 init for its HX8357")
+    check(verdicts["adafruit_35_featherwing"]["borrowed"] == [] and verdicts["adafruit_35_featherwing"]["blocked"] == [], "the featherwing, an HX8357D, is not on the HX8357D init of its own")
+    check(verdicts["tft_espi_setup13_ili9481_parallel"]["borrowed"] == ["controller:ILI9481@i80"], "the ILI9481 board does not borrow the ILI9341 init")
     check(verdicts["esp32_8048s043r"]["touch"] == "blocked", "the 8048S043R touch is not blocked (XPT2046 on an S3)")
     check(verdicts["adafruit_feather_esp32s2_tft"]["blocked"][0]["node"] == "target:ESP32-S2", "the S2 board is not blocked on its target")
     check(verdicts["ad35_s3"]["unknown"] == ["size:pixels", "expander:wiring"], "ad35_s3 does not list its missing size and its four-pin expander backlight")
@@ -169,19 +170,19 @@ def borrowed_boards(manifest, directory):
 
 
 def borrowed_name_removed(manifest, directory):
-    """Mutation: HX8357 taken out of a copy of board_io_select.c's fallthrough list is refused, so the featherwing is blocked and no longer borrows."""
+    """Mutation: ILI9481 taken out of a copy of board_io_select.c's fallthrough list is refused, so the ILI9481 board is blocked and no longer borrows."""
     copied = Path(directory) / "board_io"
     shutil.copytree(classifier.COMPONENT, copied, ignore=shutil.ignore_patterns("test", "__pycache__"))
     source = (copied / "board_io_select.c").read_text()
-    check('"HX8357", ' in source, "the fallthrough list no longer names HX8357, so the mutation proves nothing")
-    (copied / "board_io_select.c").write_text(source.replace('"HX8357", ', "", 1))
+    check('"ILI9481", ' in source, "the fallthrough list no longer names ILI9481, so the mutation proves nothing")
+    (copied / "board_io_select.c").write_text(source.replace('"ILI9481", ', "", 1))
     real = classifier.COMPONENT
     classifier.COMPONENT = copied
     try:
-        changed = hwsupport.build(tempfile.mkdtemp(dir=directory))[0]["verdicts"]["adafruit_35_featherwing"]
+        changed = hwsupport.build(tempfile.mkdtemp(dir=directory))[0]["verdicts"]["tft_espi_setup13_ili9481_parallel"]
     finally:
         classifier.COMPONENT = real
-    check(changed["borrowed"] == [] and changed["verdict"] == "blocked", f"the featherwing borrows without HX8357 in the list: {changed}")
+    check(changed["borrowed"] == [] and changed["verdict"] == "blocked", f"the ILI9481 board borrows without ILI9481 in the list: {changed}")
 
 
 def own_init_required(manifest, directory):
