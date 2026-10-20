@@ -46,7 +46,12 @@ static void line_cases(void)
     const char *tab5 = "acodec=es8388@0x10 amic=es7210@0x40/4 amicmap=0,2,1,3 abus=31,32 ai2s=30,27,29,26,28 aamp=0x43:1:1 arate=16000";
     const board_audio_wiring_t *row = board_audio_for_board("m5stack-tab5");
     CHECK(board_audio_line_parse(tab5, &wiring, reason, sizeof reason) == 0, "the Tab5's line is accepted");
-    CHECK(row && !memcmp(&wiring, row, sizeof wiring), "the line and the row say the same");
+    CHECK(row && !memcmp(&wiring, row, sizeof wiring) && !wiring.allowed_at_start, "the line and the row say the same, microphones off");
+    char allowed_line[256];
+    snprintf(allowed_line, sizeof allowed_line, "%s aon=1", tab5);
+    CHECK(board_audio_line_parse(allowed_line, &wiring, reason, sizeof reason) == 0 && wiring.allowed_at_start, "aon=1 turns microphones on at start");
+    snprintf(allowed_line, sizeof allowed_line, "%s aon=0", tab5);
+    CHECK(board_audio_line_parse(allowed_line, &wiring, reason, sizeof reason) == 0 && !wiring.allowed_at_start, "aon=0 keeps them off");
     CHECK(board_audio_line_parse("acodec=ES8388@0x10 abus=31,32 ai2s=30,27,29,26,28 aampg=53:0", &wiring, reason, sizeof reason) == 0 && !strcmp(wiring.codec, "es8388")
           && wiring.amplifier_expander_address == 0 && wiring.amplifier_pin == 53 && wiring.amplifier_level == 0 && wiring.rate_hz == 16000, "a GPIO amplifier, codec only, case folded");
     static const char *const REFUSED[] = {
@@ -64,6 +69,7 @@ static void line_cases(void)
         "amic=es7210@0x40/2 amicmap=0,2,-1,-1 abus=31,32 ai2s=30,27,29,26,28",                                     /* a slot beyond the frame */
         "amic=es7210@0x40/4 amicmap=-1,1,-1,-1 abus=31,32 ai2s=30,27,29,26,28",                                    /* no left microphone */
         "acodec=es8388@0x10 abus=31,32 ai2s=30,27,29,26,28 =1",
+        "acodec=es8388@0x10 abus=31,32 ai2s=30,27,29,26,28 aon=2", "acodec=es8388@0x10 abus=31,32 ai2s=30,27,29,26,28 aon=",
         "acodec=es8388@0x10 abus=31,32 ai2s=30,27,29,26,28 aleft=1",                                              /* a key that was removed */
     };
     for (size_t row_index = 0; row_index < sizeof REFUSED / sizeof REFUSED[0]; row_index++) {
@@ -176,6 +182,28 @@ static void downsampler_cases(void)
     CHECK(fabs(chunked - pass) < 0.01, "the same however the input is cut");
 }
 
+static void privacy_cases(void)
+{
+    const board_audio_privacy_saved_t on = {.allowed = true, .muted = false}, muted = {.allowed = true, .muted = true}, off = {0};
+    board_audio_privacy_saved_t chosen = board_audio_privacy_initial(BOARD_AUDIO_PRIVACY_STORED, muted, false);
+    CHECK(chosen.allowed && chosen.muted, "a stored choice wins over the setup line");
+    chosen = board_audio_privacy_initial(BOARD_AUDIO_PRIVACY_NOTHING_STORED, muted, true);
+    CHECK(chosen.allowed && !chosen.muted, "with nothing stored the setup line decides, unmuted");
+    chosen = board_audio_privacy_initial(BOARD_AUDIO_PRIVACY_NOTHING_STORED, on, false);
+    CHECK(!chosen.allowed, "with nothing stored and no setup key the microphones are off");
+    chosen = board_audio_privacy_initial(BOARD_AUDIO_PRIVACY_UNREADABLE, on, true);
+    CHECK(!chosen.allowed && chosen.muted, "what cannot be read fails closed");
+    CHECK(board_audio_privacy_state_of(off, true) == BOARD_AUDIO_PRIVACY_OFF && board_audio_privacy_state_of(muted, true) == BOARD_AUDIO_PRIVACY_MUTED
+          && board_audio_privacy_state_of(on, true) == BOARD_AUDIO_PRIVACY_LISTENING && board_audio_privacy_state_of(on, false) == BOARD_AUDIO_PRIVACY_IDLE,
+          "the state the sign shows");
+    CHECK(!strcmp(board_audio_privacy_state_name(BOARD_AUDIO_PRIVACY_LISTENING), "listening") && !strcmp(board_audio_privacy_state_name(BOARD_AUDIO_PRIVACY_OFF), "off")
+          && !strcmp(board_audio_privacy_state_name(BOARD_AUDIO_PRIVACY_MUTED), "muted") && !strcmp(board_audio_privacy_state_name(BOARD_AUDIO_PRIVACY_IDLE), "idle")
+          && !strcmp(board_audio_privacy_state_name((board_audio_privacy_state_t) 9), "off"), "the retained payload");
+    CHECK(!board_audio_privacy_event_allowed(BOARD_AUDIO_PRIVACY_OFF) && !board_audio_privacy_event_allowed(BOARD_AUDIO_PRIVACY_MUTED)
+          && board_audio_privacy_event_allowed(BOARD_AUDIO_PRIVACY_IDLE) && board_audio_privacy_event_allowed(BOARD_AUDIO_PRIVACY_LISTENING),
+          "no event while off or muted");
+}
+
 /* `row-equals-line LINE`: exit 0 when the line parses to the Tab5's row (how the board file is held to it); `trace`: the golden scenario's log. */
 int main(int argc, char **argv)
 {
@@ -200,6 +228,7 @@ int main(int argc, char **argv)
     chime_cases();
     mix_cases();
     downsampler_cases();
+    privacy_cases();
     core_cases();
     printf(failures ? "%d failure(s)\n" : "ok\n", failures);
     return failures != 0;

@@ -21,10 +21,11 @@ typedef struct {
     int  amplifier_expander_address;           /* the expander the amplifier enable sits on, 0 when it is a GPIO or none */
     int  amplifier_pin, amplifier_level;             /* its pin (expander pin or GPIO), -1 none, and the level that enables */
     int  rate_hz;
+    int  allowed_at_start;               /* the setup line turned microphones on; 0 until the user does (a stored choice wins) */
 } board_audio_wiring_t;
 
 /* The board's row, or NULL: letter case and "_" against "-" do not count, a longer id is another board. */
 const board_audio_wiring_t *board_audio_for_board(const char *board_id);
 
-/* Keys: acodec=PART@0xAA amic=PART@0xAA/SLOTS amicmap=L,R,REF,HEADSET abus=SDA,SCL ai2s=MCLK,BCLK,LRCLK,DOUT,DIN aamp=0xAA:PIN:LEVEL|aampg=GPIO:LEVEL arate=HZ; 0 or -1 with `reason`, refused whole. */
+/* Keys: acodec=PART@0xAA amic=PART@0xAA/SLOTS amicmap=L,R,REF,HEADSET abus=SDA,SCL ai2s=MCLK,BCLK,LRCLK,DOUT,DIN aamp=0xAA:PIN:LEVEL|aampg=GPIO:LEVEL arate=HZ aon=0|1; 0 or -1 with `reason`, refused whole. */
 int board_audio_line_parse(const char *body, board_audio_wiring_t *wiring, char *reason, size_t reason_size);

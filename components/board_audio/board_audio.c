@@ -3,6 +3,7 @@
 
 #include "board_audio.h"
 #include "board_audio_platform.h"
+#include "board_audio_privacy.h"
 #include "esp_codec_dev.h"
 #include "esp_codec_dev_defaults.h"
 #include "esp_log.h"
@@ -18,6 +19,8 @@ struct board_audio_state {
     board_audio_platform_t       platform;
     board_audio_indicator_t      indicator;
     void                        *indicator_context;
+    board_audio_privacy_store_t  store;
+    board_audio_privacy_saved_t  choices;
     const audio_codec_ctrl_if_t *codec_control, *adc_control;
     const audio_codec_if_t      *codec_part, *adc_part;
     esp_codec_dev_handle_t       speaker, microphones;
@@ -25,7 +28,7 @@ struct board_audio_state {
     int16_t                     *mono_fast;   /* the chunk's microphones mixed, at the codec's 48 kHz; NULL at 16 kHz */
     size_t                       frames_samples;
     board_audio_downsampler_t    downsampler;
-    volatile bool                capturing, muted;
+    volatile bool                capturing;
 };
 
 static esp_err_t amplifier_set(board_audio_t *audio, bool on)
@@ -52,6 +55,14 @@ static esp_err_t speaker_open(board_audio_t *audio)
     return audio->speaker ? ESP_OK : ESP_ERR_NOT_FOUND;
 }
 
+static esp_codec_dev_sample_info_t capture_format(const board_audio_t *audio)
+{
+    int slots = audio->wiring.microphone_slots;
+    /* The mask matters: with it 0 no TDM slot is configured. */
+    return (esp_codec_dev_sample_info_t) {.bits_per_sample = 16, .channel = (uint8_t) slots, .channel_mask = (uint16_t) ((1u << slots) - 1u),
+                                          .sample_rate = (uint32_t) audio->wiring.rate_hz};
+}
+
 static esp_err_t microphones_open(board_audio_t *audio)
 {
     const board_audio_wiring_t *wiring = &audio->wiring;
@@ -59,6 +70,13 @@ static esp_err_t microphones_open(board_audio_t *audio)
     es7210_codec_cfg_t part = {.ctrl_if = audio->adc_control, .mic_selected = ES7210_SEL_MIC1 | ES7210_SEL_MIC2 | ES7210_SEL_MIC3 | ES7210_SEL_MIC4};
     audio->adc_part = audio->adc_control ? es7210_codec_new(&part) : NULL;
     audio->microphones = device_new(audio, ESP_CODEC_DEV_TYPE_IN);
+    esp_codec_dev_sample_info_t format = capture_format(audio);
+    /* The driver leaves the ADC configured after creation: one open and close runs its stop sequence, so "off after open" is "off after stop". */
+    if (audio->microphones && esp_codec_dev_open(audio->microphones, &format) == ESP_CODEC_DEV_OK) {
+        esp_codec_dev_close(audio->microphones);
+    } else if (audio->microphones) {
+        ESP_LOGW(TAG, "the ADC did not take its stop sequence at open");
+    }
     return audio->microphones ? ESP_OK : ESP_ERR_NOT_FOUND;
 }
 
@@ -92,6 +110,13 @@ esp_err_t board_audio_open_on(const board_audio_config_t *config, const board_au
     audio->platform = *platform;
     audio->indicator = config->indicator;
     audio->indicator_context = config->indicator_context;
+    board_audio_privacy_saved_t stored = {0};
+    board_audio_privacy_load_t loaded = BOARD_AUDIO_PRIVACY_NOTHING_STORED;
+    if (config->store) {
+        audio->store = *config->store;
+        loaded = audio->store.load(audio->store.context, &stored);
+    }
+    audio->choices = board_audio_privacy_initial(loaded, stored, audio->wiring.allowed_at_start);
     esp_err_t error = amplifier_set(audio, false);   /* the vendor's own init leaves the amplifier on from boot; here it is off until something plays */
     error = error != ESP_OK || !audio->wiring.codec[0] ? error : speaker_open(audio);
     error = error != ESP_OK || !audio->wiring.microphone[0] ? error : microphones_open(audio);
@@ -139,13 +164,10 @@ esp_err_t board_audio_capture_start(board_audio_t *audio)
     }
     audio->platform.lock(audio->platform.context);
     esp_err_t error = ESP_OK;
-    if (audio->muted) {
-        error = ESP_ERR_INVALID_STATE;
+    if (!audio->choices.allowed || audio->choices.muted) {
+        error = ESP_ERR_NOT_ALLOWED;
     } else if (!audio->capturing) {
-        /* The mask matters: with it 0 no TDM slot is configured. */
-        esp_codec_dev_sample_info_t format = {.bits_per_sample = 16, .channel = (uint8_t) audio->wiring.microphone_slots,
-                                              .channel_mask = (uint16_t) ((1u << audio->wiring.microphone_slots) - 1u),
-                                              .sample_rate = (uint32_t) audio->wiring.rate_hz};
+        esp_codec_dev_sample_info_t format = capture_format(audio);
         board_audio_downsampler_reset(&audio->downsampler);
         indicate(audio, true);   /* before the ADC runs, so the screen never lags the microphones */
         error = esp_codec_dev_open(audio->microphones, &format) == ESP_CODEC_DEV_OK ? ESP_OK : ESP_FAIL;
@@ -202,17 +224,42 @@ esp_err_t board_audio_capture_read(board_audio_t *audio, int16_t *mono, size_t c
     return ESP_OK;
 }
 
-void board_audio_microphone_mute(board_audio_t *audio, bool muted)
+/* Takes a choice, saves it when it changed, and stops capture the new choice forbids. */
+static void choices_set(board_audio_t *audio, board_audio_privacy_saved_t choices)
 {
-    audio->muted = muted;
-    if (muted) {
+    bool changed = choices.allowed != audio->choices.allowed || choices.muted != audio->choices.muted;
+    audio->choices = choices;
+    if (!choices.allowed || choices.muted) {
         board_audio_capture_stop(audio);
     }
+    if (changed && audio->store.save) {
+        audio->store.save(audio->store.context, &choices);
+    }
+}
+
+void board_audio_microphone_mute(board_audio_t *audio, bool muted)
+{
+    choices_set(audio, (board_audio_privacy_saved_t) {.allowed = audio->choices.allowed, .muted = muted});
 }
 
 bool board_audio_microphone_muted(const board_audio_t *audio)
 {
-    return audio->muted;
+    return audio->choices.muted;
+}
+
+void board_audio_microphone_allow(board_audio_t *audio, bool allowed)
+{
+    choices_set(audio, (board_audio_privacy_saved_t) {.allowed = allowed, .muted = audio->choices.muted});
+}
+
+bool board_audio_microphone_allowed(const board_audio_t *audio)
+{
+    return audio->choices.allowed;
+}
+
+board_audio_privacy_state_t board_audio_privacy_state(const board_audio_t *audio)
+{
+    return board_audio_privacy_state_of(audio->choices, audio->capturing);
 }
 
 /* The speaker's samples written in PLAY_FRAMES pieces; the first failure ends it. */
@@ -238,7 +285,7 @@ esp_err_t board_audio_play(board_audio_t *audio, const int16_t *mono, size_t cou
         return ESP_ERR_NO_MEM;
     }
     /* One I2S port, one pair of clock pins: the DAC's 2-slot clock and the ADC's 4-slot clock cannot both run, so capture pauses for a play. */
-    bool resume = audio->capturing && !audio->muted;
+    bool resume = audio->capturing;
     board_audio_capture_stop(audio);
     audio->platform.lock(audio->platform.context);
     esp_codec_dev_sample_info_t format = {.bits_per_sample = 16, .channel = 2, .sample_rate = (uint32_t) audio->wiring.rate_hz};

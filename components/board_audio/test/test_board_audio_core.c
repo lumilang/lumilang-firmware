@@ -37,6 +37,16 @@ static size_t line_find(const char *text, size_t from)
     return SIZE_MAX;
 }
 
+/* The value of the last line that starts with `prefix`, or -1. */
+static int last_register_value(const char *prefix)
+{
+    int value = -1;
+    for (const char *at = trace; (at = strstr(at, prefix)); at++) {
+        value = (int) strtol(at + strlen(prefix), NULL, 16);
+    }
+    return value;
+}
+
 static int line_count(const char *text)
 {
     int count = 0;
@@ -191,19 +201,33 @@ static void reset(void)
     amplifier_is_on = false;
 }
 
-static board_audio_t *open_with(const board_audio_wiring_t *wiring, esp_err_t *result)
+static board_audio_t *open_with_store(const board_audio_wiring_t *wiring, const board_audio_privacy_store_t *store, esp_err_t *result)
 {
-    board_audio_config_t config = {.wiring = wiring, .indicator = indicator};
+    board_audio_config_t config = {.wiring = wiring, .indicator = indicator, .store = store};
     board_audio_platform_t platform = platform_new();
     board_audio_t *audio = NULL;
     *result = board_audio_open_on(&config, &platform, &audio);
     return audio;
 }
 
+static board_audio_t *open_with(const board_audio_wiring_t *wiring, esp_err_t *result)
+{
+    return open_with_store(wiring, NULL, result);
+}
+
+/* The Tab5 as a user who turned microphones on has it; the row alone leaves them off. */
+static board_audio_wiring_t allowed_row(void)
+{
+    board_audio_wiring_t wiring = *board_audio_for_board("m5stack-tab5");
+    wiring.allowed_at_start = 1;
+    return wiring;
+}
+
 static board_audio_t *open_tab5(void)
 {
     esp_err_t result;
-    board_audio_t *audio = open_with(board_audio_for_board("m5stack-tab5"), &result);
+    board_audio_wiring_t wiring = allowed_row();
+    board_audio_t *audio = open_with(&wiring, &result);
     CHECK(result == ESP_OK && audio, "the Tab5 opens on the fakes");
     return audio;
 }
@@ -211,7 +235,10 @@ static board_audio_t *open_tab5(void)
 void core_trace(void)
 {
     reset();
-    board_audio_t *audio = open_tab5();
+    esp_err_t result;
+    board_audio_t *audio = open_with(board_audio_for_board("m5stack-tab5"), &result);
+    note("start before allowed refused: %d", board_audio_capture_start(audio) == ESP_ERR_NOT_ALLOWED);
+    board_audio_microphone_allow(audio, true);
     note("-- tone");
     board_audio_play_tone(audio, 440, 40, 40);
     note("-- capture");
@@ -222,7 +249,7 @@ void core_trace(void)
     board_audio_play_chime(audio, 40);
     note("-- mute");
     board_audio_microphone_mute(audio, true);
-    note("start refused: %d", board_audio_capture_start(audio) == ESP_ERR_INVALID_STATE);
+    note("start refused: %d", board_audio_capture_start(audio) == ESP_ERR_NOT_ALLOWED);
     board_audio_microphone_mute(audio, false);
     note("-- close");
     board_audio_close(audio);
@@ -234,7 +261,8 @@ static void order_cases(void)
     reset();
     board_audio_t *audio = open_tab5();
     CHECK(!strncmp(trace, "amplifier off\n", 14), "the amplifier is driven off before any part is touched");
-    CHECK(line_find("indicator on", 0) == SIZE_MAX && line_find("i2s receive on", 0) == SIZE_MAX, "nothing captures after open");
+    CHECK(line_find("indicator on", 0) == SIZE_MAX && line_find("i2s receive first read", 0) == SIZE_MAX, "nothing is read and no sign is lit after open");
+    CHECK(last_register_value("i2c 0x40 write 0x06 = ") == 0x07, "the ADC ends open in the driver's own stop state");
     board_audio_play_tone(audio, 440, 40, 40);
     size_t on = line_find("amplifier on", 0), first = line_find("i2s transmit first write, amplifier on", 0);
     size_t off = line_find("amplifier off", on == SIZE_MAX ? 0 : on);
@@ -251,13 +279,15 @@ static void capture_cases(void)
     board_audio_t *audio = open_tab5();
     int16_t block[320];
     CHECK(board_audio_capture_read(audio, block, 320) == ESP_ERR_INVALID_STATE, "no samples before capture starts");
+    size_t opened = trace_length;
     CHECK(board_audio_capture_start(audio) == ESP_OK && board_audio_capture_active(audio), "capture starts");
-    size_t indicated = line_find("indicator on", 0), running = line_find("i2s receive on", 0);
+    size_t indicated = line_find("indicator on", opened), running = line_find("i2s receive on", opened);
     CHECK(indicated != SIZE_MAX && running != SIZE_MAX && indicated < running, "the indicator is on before the ADC runs");
     CHECK(board_audio_capture_read(audio, block, 320) == ESP_OK, "320 samples");
     CHECK(block[0] == 2000 && block[7] == 2007 && block[8] == 2000 && block[319] == 2007, "the mean of slots 0 and 2, 16 kHz as it comes");
     board_audio_capture_stop(audio);
-    CHECK(line_find("indicator off", indicated) > line_find("i2s receive off", 0), "the indicator goes off after the ADC stopped");
+    CHECK(line_find("indicator off", indicated) > line_find("i2s receive off", indicated), "the indicator goes off after the ADC stopped");
+    CHECK(last_register_value("i2c 0x40 write 0x06 = ") == 0x07, "stopping leaves the ADC in the driver's stop state");
     board_audio_close(audio);
 }
 
@@ -270,7 +300,7 @@ static void mute_cases(void)
     CHECK(!board_audio_capture_active(audio) && board_audio_microphone_muted(audio), "mute stops capture");
     CHECK(line_find("indicator off", 0) != SIZE_MAX, "mute puts the indicator off");
     int starts = line_count("i2s receive on");
-    CHECK(board_audio_capture_start(audio) == ESP_ERR_INVALID_STATE && !board_audio_capture_active(audio), "a muted board refuses to start");
+    CHECK(board_audio_capture_start(audio) == ESP_ERR_NOT_ALLOWED && !board_audio_capture_active(audio), "a muted board refuses to start");
     board_audio_play_tone(audio, 440, 20, 40);
     CHECK(line_count("i2s receive on") == starts && line_count("indicator on") == 1, "a play while muted does not bring the microphones back");
     board_audio_microphone_mute(audio, false);
@@ -284,9 +314,10 @@ static void play_pause_cases(void)
     reset();
     board_audio_t *audio = open_tab5();
     board_audio_capture_start(audio);
+    size_t running = trace_length;
     board_audio_play_tone(audio, 440, 20, 40);
     CHECK(board_audio_capture_active(audio), "capture resumes after a play");
-    size_t paused = line_find("i2s receive off", 0), played = line_find("i2s transmit on", 0), resumed = line_find("i2s receive on", paused == SIZE_MAX ? 0 : paused);
+    size_t paused = line_find("i2s receive off", running), played = line_find("i2s transmit on", running), resumed = line_find("i2s receive on", paused == SIZE_MAX ? 0 : paused);
     CHECK(paused != SIZE_MAX && played != SIZE_MAX && resumed != SIZE_MAX && paused < played && played < resumed, "the ADC is off for the play and on again after it");
     CHECK(line_count("indicator on") == 2 && line_count("indicator off") == 1, "the indicator follows the ADC through the pause");
     board_audio_capture_stop(audio);
@@ -297,7 +328,7 @@ static void play_pause_cases(void)
 
 static void downsample_cases(void)
 {
-    board_audio_wiring_t wiring = *board_audio_for_board("m5stack-tab5");
+    board_audio_wiring_t wiring = allowed_row();
     wiring.rate_hz = 48000;
     reset();
     esp_err_t result;
@@ -332,6 +363,61 @@ static void absent_cases(void)
     audio_codec_delete_data_if(platform.data);
 }
 
+/* A store held in memory: what `save` was given and what `load` will say. */
+static struct {
+    board_audio_privacy_load_t loaded;
+    board_audio_privacy_saved_t saved;
+    int saves;
+} store_memory;
+
+static board_audio_privacy_load_t store_load(void *context, board_audio_privacy_saved_t *saved)
+{
+    (void) context;
+    *saved = store_memory.saved;
+    return store_memory.loaded;
+}
+
+static void store_save(void *context, const board_audio_privacy_saved_t *saved)
+{
+    (void) context;
+    store_memory.saved = *saved;
+    store_memory.loaded = BOARD_AUDIO_PRIVACY_STORED;
+    store_memory.saves++;
+}
+
+static void privacy_cases(void)
+{
+    const board_audio_privacy_store_t store = {.load = store_load, .save = store_save};
+    esp_err_t result;
+    reset();
+    store_memory.loaded = BOARD_AUDIO_PRIVACY_NOTHING_STORED;
+    store_memory.saves = 0;
+    board_audio_t *audio = open_with_store(board_audio_for_board("m5stack-tab5"), &store, &result);
+    CHECK(board_audio_privacy_state(audio) == BOARD_AUDIO_PRIVACY_OFF && !board_audio_microphone_allowed(audio), "microphones are off until the user allows them");
+    CHECK(board_audio_capture_start(audio) == ESP_ERR_NOT_ALLOWED && line_count("indicator on") == 0, "a board not allowed refuses to start and lights nothing");
+    board_audio_microphone_allow(audio, true);
+    CHECK(board_audio_privacy_state(audio) == BOARD_AUDIO_PRIVACY_IDLE && store_memory.saves == 1 && store_memory.saved.allowed, "allowing is saved once");
+    board_audio_microphone_allow(audio, true);
+    CHECK(store_memory.saves == 1, "an unchanged choice is not saved again");
+    board_audio_capture_start(audio);
+    CHECK(board_audio_privacy_state(audio) == BOARD_AUDIO_PRIVACY_LISTENING, "the sign says listening while the ADC runs");
+    board_audio_microphone_mute(audio, true);
+    CHECK(board_audio_privacy_state(audio) == BOARD_AUDIO_PRIVACY_MUTED && !board_audio_capture_active(audio) && store_memory.saved.muted, "muting stops capture and is saved");
+    board_audio_close(audio);
+    audio = open_with_store(board_audio_for_board("m5stack-tab5"), &store, &result);
+    CHECK(board_audio_microphone_muted(audio) && board_audio_microphone_allowed(audio) && board_audio_capture_start(audio) == ESP_ERR_NOT_ALLOWED,
+          "after a reboot the mute holds");
+    board_audio_microphone_mute(audio, false);
+    board_audio_microphone_allow(audio, false);
+    CHECK(board_audio_privacy_state(audio) == BOARD_AUDIO_PRIVACY_OFF && !board_audio_capture_active(audio), "switching microphones off ends capture");
+    board_audio_close(audio);
+    store_memory.loaded = BOARD_AUDIO_PRIVACY_UNREADABLE;
+    store_memory.saved = (board_audio_privacy_saved_t) {.allowed = true, .muted = false};
+    audio = open_with_store(board_audio_for_board("m5stack-tab5"), &store, &result);
+    CHECK(!board_audio_microphone_allowed(audio) && board_audio_microphone_muted(audio), "what cannot be read leaves them off and muted");
+    board_audio_close(audio);
+}
+
 void core_cases(void)
 {
     order_cases();
@@ -340,4 +426,5 @@ void core_cases(void)
     play_pause_cases();
     downsample_cases();
     absent_cases();
+    privacy_cases();
 }

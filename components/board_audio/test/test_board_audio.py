@@ -28,7 +28,7 @@ sys.path.insert(0, str(ROOT / "tools"))
 import fetchdep  # noqa: E402
 
 GOLDEN = HERE / "golden" / "tab5.trace"
-SOURCES = ["test/test_board_audio.c", "test/test_board_audio_core.c", "board_audio_config.c", "board_audio_samples.c", "board_audio.c"]
+SOURCES = ["test/test_board_audio.c", "test/test_board_audio_core.c", "board_audio_config.c", "board_audio_samples.c", "board_audio_privacy.c", "board_audio.c"]
 CODEC_SOURCES = ["esp_codec_dev.c", "esp_codec_dev_vol.c", "esp_codec_dev_if.c", "audio_codec_sw_vol.c", "device/es8388/es8388.c", "device/es7210/es7210.c"]
 SANITIZER_FLAGS = ["-fsanitize=address,undefined", "-fno-sanitize-recover=undefined"]
 NETWORK = re.compile(r"lwip|esp_http|esp-mqtt|mqtt_client|esp_wifi|esp_netif|esp_websocket|esp_tls|sys/socket|nvs_flash|esp_vfs|fopen|esp_partition")
@@ -45,9 +45,15 @@ MUTANTS = [
     ("board_audio.c", "        indicate(audio, true);", "        (void) indicate;"),
     ("board_audio.c", "error = amplifier_set(audio, true);", "error = ESP_OK;"),
     ("board_audio.c", "    board_audio_capture_stop(audio);\n    audio->platform.lock", "    audio->platform.lock"),
-    ("board_audio.c", "if (audio->muted) {\n        error", "if (0) {\n        error"),
-    ("board_audio.c", ".channel_mask = (uint16_t) ((1u << audio->wiring.microphone_slots) - 1u)", ".channel_mask = 0"),
-    ("board_audio.c", "bool resume = audio->capturing && !audio->muted;", "bool resume = true;"),
+    ("board_audio.c", "if (!audio->choices.allowed || audio->choices.muted) {\n        error", "if (audio->choices.muted) {\n        error"),
+    ("board_audio.c", "if (!choices.allowed || choices.muted) {\n        board_audio_capture_stop(audio);", "if (0) {\n        board_audio_capture_stop(audio);"),
+    ("board_audio.c", "if (changed && audio->store.save) {", "if (audio->store.save) {"),
+    ("board_audio.c", "        esp_codec_dev_close(audio->microphones);\n    } else if (audio->microphones) {", "    } else if (audio->microphones) {"),
+    ("board_audio_privacy.c", "    default:\n        return (board_audio_privacy_saved_t) {.allowed = false, .muted = true};", "    default:\n        return stored;"),
+    ("board_audio_privacy.c", "return state == BOARD_AUDIO_PRIVACY_IDLE ||", "return state == BOARD_AUDIO_PRIVACY_MUTED || state == BOARD_AUDIO_PRIVACY_IDLE ||"),
+    ("board_audio_config.c", "wiring->allowed_at_start = value[0] == '1';", "wiring->allowed_at_start = 1;"),
+    ("board_audio.c", ".channel_mask = (uint16_t) ((1u << slots) - 1u)", ".channel_mask = 0"),
+    ("board_audio.c", "bool resume = audio->capturing;", "bool resume = true;"),
     ("board_audio.c", "    audio->platform.close(audio->platform.context);\n    free(audio->mono_fast);", "    free(audio->mono_fast);"),
     ("board_audio.c", "#define MICROPHONE_GAIN_DECIBELS 30.0f", "#define MICROPHONE_GAIN_DECIBELS 24.0f"),
 ]

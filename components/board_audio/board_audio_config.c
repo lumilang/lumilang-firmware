@@ -139,6 +139,12 @@ static const char *key_amplifier_gpio(board_audio_wiring_t *wiring, const char *
     return ok ? NULL : "GPIO:LEVEL";
 }
 
+static const char *key_allowed(board_audio_wiring_t *wiring, const char *value)
+{
+    wiring->allowed_at_start = value[0] == '1';
+    return (value[0] == '0' || value[0] == '1') && !value[1] ? NULL : "0 or 1";
+}
+
 static const char *key_rate(board_audio_wiring_t *wiring, const char *value)
 {
     const char *after;
@@ -152,9 +158,9 @@ static const struct {
     key_handler_t  handler;
 } KEYS[] = {
     {"acodec", key_codec}, {"amic", key_microphone}, {"amicmap", key_slot_map}, {"abus", key_bus}, {"ai2s", key_i2s},
-    {"aamp", key_amplifier_expander}, {"aampg", key_amplifier_gpio}, {"arate", key_rate},
+    {"aamp", key_amplifier_expander}, {"aampg", key_amplifier_gpio}, {"arate", key_rate}, {"aon", key_allowed},
 };
-enum { KEY_CODEC, KEY_MICROPHONE, KEY_SLOT_MAP, KEY_BUS, KEY_I2S, KEY_AMPLIFIER_EXPANDER, KEY_AMPLIFIER_GPIO, KEY_RATE, KEY_COUNT };
+enum { KEY_CODEC, KEY_MICROPHONE, KEY_SLOT_MAP, KEY_BUS, KEY_I2S, KEY_AMPLIFIER_EXPANDER, KEY_AMPLIFIER_GPIO, KEY_RATE, KEY_ALLOWED, KEY_COUNT };
 _Static_assert(sizeof KEYS / sizeof KEYS[0] == KEY_COUNT, "a key without its place");
 
 static int reject(char *reason, size_t size, const char *key, const char *why)

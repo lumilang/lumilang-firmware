@@ -48,6 +48,7 @@ void app_main(void)
         ESP_LOGE(TAG, "board_audio did not open");
         return;
     }
+    board_audio_microphone_allow(audio, true);   /* a product asks the user; the bench is the user */
     ESP_LOGI(TAG, "tone 440 Hz, 800 ms");
     board_audio_play_tone(audio, 440, 800, CONFIG_BENCH_VOLUME);
     ESP_LOGI(TAG, "chime");
