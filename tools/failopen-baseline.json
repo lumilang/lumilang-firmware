@@ -20,16 +20,6 @@
       "file": "k8s/esp32-lab/bin/labctl",
       "snippet": "\"dirty=$(git status --porcelain 2>/dev/null | wc -l)\" \\"
     },
-    "k8s/esp32-lab/bin/labctl::sh-pipe-status::d0628671e9": {
-      "detector": "sh-pipe-status",
-      "file": "k8s/esp32-lab/bin/labctl",
-      "snippet": "before=$(kubectl -n \"$NS\" exec \"$pod\" -- du -sm /workspace 2>/dev/null | cut -f1 || echo \"?\")"
-    },
-    "k8s/esp32-lab/bin/labctl::sh-pipe-status::f46d53ccfc": {
-      "detector": "sh-pipe-status",
-      "file": "k8s/esp32-lab/bin/labctl",
-      "snippet": "after=$(kubectl -n \"$NS\" exec \"$pod\" -- du -sm /workspace 2>/dev/null | cut -f1 || echo \"?\")"
-    },
     "k8s/esp32-lab/seed-template.yml::sh-pipe-status::e2e46a6795": {
       "detector": "sh-pipe-status",
       "file": "k8s/esp32-lab/seed-template.yml",
