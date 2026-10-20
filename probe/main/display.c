@@ -356,14 +356,19 @@ static bool controller_named(const char *controller)
 
 /* @req HW-97. The row of board_io's table for the family board_io_panel_kind() reads off the part number, on this bus;
  * NULL is none. A named controller without one gets none: any other init table is a guess that can write to the wrong
- * chip (an SSD1683 e-paper takes ST7789's INVOFF as master activation). A map naming nothing gets none either, the
- * same answer board_io_line_check gives (BOARD_IO_REJECT_NO_DRIVER): a guess is never sent. */
-static const board_io_panel_driver_t *choose_driver(const char *controller, probe_bus_t bus, int busy_pin, char *why,
-                                                    size_t why_size)
+ * chip (an SSD1683 e-paper takes ST7789's INVOFF as master activation), unless the map says borrow (HW-164) and board_io
+ * calls the name a fallthrough. A map naming nothing gets none either, the same answer board_io_line_check gives
+ * (BOARD_IO_REJECT_NO_DRIVER): a guess is never sent. */
+static const board_io_panel_driver_t *choose_driver(const char *controller, probe_bus_t bus, int busy_pin, bool borrow,
+                                                    char *why, size_t why_size)
 {
-    bool named = controller_named(controller);
+    bool named = controller_named(controller), lent = false;
     board_io_panel_kind_t kind = board_io_panel_kind(controller);
     const board_io_panel_driver_t *driver = board_io_panel_driver(kind);
+    if (!driver && named && borrow && board_io_lcd_choose(controller, &kind) == BOARD_IO_LCD_FALLTHROUGH) {   /* @req HW-164: the panel's own choice, only on the map's say */
+        driver = board_io_panel_driver(kind);
+        lent = driver != NULL;
+    }
     if (!driver || !(driver->buses & (bus == BUS_SPI ? BOARD_IO_BUS_SPI | BOARD_IO_BUS_EPD : BOARD_IO_BUS_I80))) {
         snprintf(why, why_size, "no driver for %s", named ? controller : busy_pin >= 0 ? "a map wired as e-paper"
                                                                                     : "a map naming no controller");
@@ -373,7 +378,7 @@ static const board_io_panel_driver_t *choose_driver(const char *controller, prob
         snprintf(why, why_size, "%s needs a BUSY pin and the map names none", controller);
         return NULL;
     }
-    snprintf(why, why_size, "the controller this map declares");
+    snprintf(why, why_size, lent ? "init borrowed: ILI9341 for %s" : "the controller this map declares", controller);
     return driver;
 }
 
@@ -410,8 +415,8 @@ bool probe_driver_check(const lamp_map_t *map)
         }
         return !missing;
     }
-    const board_io_panel_driver_t *driver = choose_driver(map->controller, (probe_bus_t) map->bus, map->signals[7], why,
-                                                          sizeof why);
+    const board_io_panel_driver_t *driver = choose_driver(map->controller, (probe_bus_t) map->bus, map->signals[7], map->borrow,
+                                                          why, sizeof why);
     if (!driver) {
         driver_say(map->controller, driver, why);
     }
@@ -992,7 +997,7 @@ bool probe_panel_up(const probe_board_t *b)
     }
 
     char why[64];
-    const board_io_panel_driver_t *driver = choose_driver(b->controller, b->bus, b->sig[7], why, sizeof why);
+    const board_io_panel_driver_t *driver = choose_driver(b->controller, b->bus, b->sig[7], b->borrow, why, sizeof why);
     driver_say(b->controller, driver, why);
     if (!driver) {
         return false;
@@ -1378,6 +1383,7 @@ bool probe_panel_up_map(const lamp_map_t *map)
     s_scratch.data_width = map->data_width;
     s_scratch.backlight_active_low = map->backlight_active_low;
     s_scratch.swap_xy = map->swap_xy;
+    s_scratch.borrow = map->borrow;
     s_scratch.mirror_x = map->mirror_x;
     s_scratch.mirror_y = map->mirror_y;
     for (int index = 0; index < 3; index++) { s_init_spi[index] = (signed char) map->init_spi[index]; }

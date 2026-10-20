@@ -1313,7 +1313,7 @@ function colourOutcome(drawn) {
   const fills = FILLS.map(fill => drawn.find(line => line.pattern === fill)), colours = colourVerdict(fills.map(line => line.answer));
   return {kinds: colours.kinds, line: {t: 'colour', answers: fills.map(line => line.answer), rgb565: fills.map(line => line.rgb565), swap_applied: fills.map(line => line.swap_applied), score: colours.score, outcome: colours.kinds ? 'placed' : 'failed'}};
 }
-const MAP_KEYS = ['ctrl', 'bus', 'w', 'h', 'dw', 'sig', 'data', 'ispi', 'rgb', 'invert', 'bl_low', 'swap_xy', 'mirror_x', 'mirror_y', 'pwr', 'bgr', 'swap_bytes', 'gap', 'exp', 'expa', 'expbus', 'expio', 'explow', 'expup', 'exhold', 'dsi'];
+const MAP_KEYS = ['ctrl', 'bus', 'w', 'h', 'dw', 'sig', 'data', 'ispi', 'rgb', 'invert', 'bl_low', 'swap_xy', 'mirror_x', 'mirror_y', 'pwr', 'bgr', 'swap_bytes', 'gap', 'exp', 'expa', 'expbus', 'expio', 'explow', 'expup', 'exhold', 'dsi', 'borrow'];   // borrow: HW-164, set only by the page for a card that has shown the borrowed callout
 const MAP_BUSES = ['spi', 'i80', 'rgb'], REPAIR_FLAGS = ['invert', 'bgr', 'swap_xy', 'mirror_x', 'mirror_y', 'swap_bytes'];
 const SPACES = new RegExp('\\s+'), MAP_ID = new RegExp('^[A-Za-z0-9_.-]{1,39}$'), EPAPER = new RegExp('^(SSD168|UC81)');
 const lineFields = line => Object.fromEntries(String(line || '').split(SPACES).filter(word => word.includes('=') && !word.startsWith('mac=')).map(word => [word.slice(0, word.indexOf('=')), word.slice(word.indexOf('=') + 1)]));
@@ -1345,7 +1345,7 @@ function testPlan(chip, line, probeChips) {
 // the service's normal form dropped is lost. {line, changed} or null.
 function flagRepair(original, offered) {
   const mine = lineFields(original), theirs = lineFields(offered);
-  if (MAP_KEYS.some(key => !REPAIR_FLAGS.includes(key) && key !== 'bl_low' && (mine[key] || '') !== (theirs[key] || ''))) return null;
+  if (MAP_KEYS.some(key => !REPAIR_FLAGS.includes(key) && key !== 'bl_low' && key !== 'borrow' && (mine[key] || '') !== (theirs[key] || ''))) return null;
   const flips = REPAIR_FLAGS.filter(key => (theirs[key] || '0') !== (mine[key] || '0'));
   if (!flips.length) return null;
   const words = String(original).split(SPACES).filter(Boolean).map(word => (flips.includes(word.split('=')[0]) ? word.split('=')[0] + '=' + theirs[word.split('=')[0]] : word));

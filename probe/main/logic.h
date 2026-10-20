@@ -317,6 +317,7 @@ typedef struct {
     int signals[8], data[16], init_spi[3];   /* signals: the setup line's sig */
     int power[LAMP_POWER_MAX][2], power_count;   /* gpio, level */
     bool invert, backlight_active_low, swap_xy, mirror_x, mirror_y, bgr, swap_bytes, rgb_set;
+    bool borrow;   /* @req HW-164. borrow=1: a fallthrough controller may be sent the ILI9341 init, said in the driver line */
     int gap[2];   /* the controller window's x, y offset */
     /* @req HW-152. exp, expa, expbus, expio, explow, expup, exhold as the setup line writes them; explow -1: unstated. */
     char expander[16], expander_holds[40];

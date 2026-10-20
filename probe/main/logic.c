@@ -763,6 +763,7 @@ static const struct {
     {"mirror_y", LAMP_FLAG, offsetof(lamp_map_t, mirror_y), 1, 0, 1},
     {"bgr", LAMP_FLAG, offsetof(lamp_map_t, bgr), 1, 0, 1},
     {"swap_bytes", LAMP_FLAG, offsetof(lamp_map_t, swap_bytes), 1, 0, 1},
+    {"borrow", LAMP_FLAG, offsetof(lamp_map_t, borrow), 1, 0, 1},
     {"gap", LAMP_PINS, offsetof(lamp_map_t, gap), 2, 0, 400},
     {"exp", LAMP_NAME, offsetof(lamp_map_t, expander), sizeof ((lamp_map_t *) 0)->expander, 0, 0},
     {"expa", LAMP_NUMBER, offsetof(lamp_map_t, expander_address), 1, 0, 127},

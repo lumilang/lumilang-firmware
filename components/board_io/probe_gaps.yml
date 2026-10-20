@@ -11,7 +11,3 @@ gaps:
     keys: [bus:spi:open, bus:i80:open, bus:rgb:open, driver:spi:*, driver:i80:*, controller:rgb:*]
     issue: display-fleet#2600
     why: the probe's code opens SPI, i80 and RGB on a P4 but pl_bus_probe_draws is false for every P4 bus
-  - id: G-06
-    keys: [path:any:fallthrough-init]
-    policy: true
-    why: a controller with no driver is driven with the ILI9341 init by the panel and refused by the probe, which would otherwise write another controller's init to the wrong chip (HW-97)
