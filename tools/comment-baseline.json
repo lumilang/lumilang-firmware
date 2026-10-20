@@ -5022,12 +5022,6 @@
    "lines": 10,
    "words": 108
   },
-  "probe/main/display.c::54baccdf52": {
-   "file": "probe/main/display.c",
-   "line": 656,
-   "lines": 10,
-   "words": 102
-  },
   "probe/main/display.c::a565134e3c": {
    "file": "probe/main/display.c",
    "line": 134,

@@ -999,6 +999,12 @@ esp_err_t esp_lcd_new_panel_ili9488(esp_lcd_panel_io_handle_t io,
                                     size_t buffer_size, esp_lcd_panel_handle_t *out)
 { (void) io; return new_panel(DRV_9488, c, (buffer_size != 0), out); }
 
+/* board_io_rgb.c links for the shared panel code; the probe never asks for the vsync restart. */
+esp_err_t esp_lcd_rgb_panel_restart(esp_lcd_panel_handle_t panel) { (void) panel; return ESP_OK; }
+esp_err_t esp_lcd_rgb_panel_register_event_callbacks(esp_lcd_panel_handle_t panel, const esp_lcd_rgb_panel_event_callbacks_t *callbacks,
+                                                     void *context)
+{ (void) panel; (void) callbacks; (void) context; return ESP_OK; }
+
 esp_err_t esp_lcd_new_rgb_panel(const esp_lcd_rgb_panel_config_t *c,
                                 esp_lcd_panel_handle_t *out)
 {

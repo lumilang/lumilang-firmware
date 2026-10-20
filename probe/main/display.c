@@ -356,28 +356,24 @@ static bool controller_named(const char *controller)
 
 /* @req HW-97. The row of board_io's table for the family board_io_panel_kind() reads off the part number, on this bus;
  * NULL is none. A named controller without one gets none: any other init table is a guess that can write to the wrong
- * chip (an SSD1683 e-paper takes ST7789's INVOFF as master activation). Only a map naming nothing and wired as an LCD
- * (no busy pin) falls back to the commonest controller of its bus, announced as the guess it is. */
+ * chip (an SSD1683 e-paper takes ST7789's INVOFF as master activation). A map naming nothing gets none either, the
+ * same answer board_io_line_check gives (BOARD_IO_REJECT_NO_DRIVER): a guess is never sent. */
 static const board_io_panel_driver_t *choose_driver(const char *controller, probe_bus_t bus, int busy_pin, char *why,
                                                     size_t why_size)
 {
     bool named = controller_named(controller);
     board_io_panel_kind_t kind = board_io_panel_kind(controller);
-    if (kind == BOARD_IO_PANEL_UNKNOWN && !named && busy_pin < 0) {
-        kind = bus == BUS_SPI ? BOARD_IO_PANEL_ST7789 : BOARD_IO_PANEL_ILI9488;
-    }
     const board_io_panel_driver_t *driver = board_io_panel_driver(kind);
     if (!driver || !(driver->buses & (bus == BUS_SPI ? BOARD_IO_BUS_SPI | BOARD_IO_BUS_EPD : BOARD_IO_BUS_I80))) {
         snprintf(why, why_size, "no driver for %s", named ? controller : busy_pin >= 0 ? "a map wired as e-paper"
-                                                                                    : "this bus's commonest controller");
+                                                                                    : "a map naming no controller");
         return NULL;
     }
     if ((driver->buses & BOARD_IO_BUS_EPD) && busy_pin < 0) {
         snprintf(why, why_size, "%s needs a BUSY pin and the map names none", controller);
         return NULL;
     }
-    snprintf(why, why_size, "%s", named ? "the controller this map declares"
-                                        : "no controller declared - the commonest one on this bus");
+    snprintf(why, why_size, "the controller this map declares");
     return driver;
 }
 
@@ -567,8 +563,7 @@ static bool rgb_send_init(const probe_board_t *b)
  * detail of bring-up: a trial that could not be driven must never be
  * presented as a trial. Returns false having said which pins and why.
  */
-static bool rgb_pins_available(const probe_board_t *b,
-                               const esp_lcd_rgb_panel_config_t *cfgp)
+static bool rgb_pins_available(const probe_board_t *board, const board_io_rgb_t *config)
 {
     /* esp_lcd_new_rgb_panel() returns ESP_OK whether or not it got the pins
      * it asked for - an unavailable pin is an ESP_LOGW and nothing the return
@@ -578,12 +573,12 @@ static bool rgb_pins_available(const probe_board_t *b,
      * no public wrapper; its esp_private/ header is in a public include
      * directory, so this needs no build change. @req HW-4 */
     int need[20], n_need = 0;
-    need[n_need++] = cfgp->de_gpio_num;
-    need[n_need++] = cfgp->vsync_gpio_num;
-    need[n_need++] = cfgp->hsync_gpio_num;
-    need[n_need++] = cfgp->pclk_gpio_num;
+    need[n_need++] = config->de;
+    need[n_need++] = config->vsync;
+    need[n_need++] = config->hsync;
+    need[n_need++] = config->pclk;
     for (int i = 0; i < 16; i++) {
-        need[n_need++] = cfgp->data_gpio_nums[i];
+        need[n_need++] = config->data[i];
     }
     uint64_t reserved = 0;
     for (int i = 0; i < n_need; i++) {
@@ -605,10 +600,10 @@ static bool rgb_pins_available(const probe_board_t *b,
                     "reach the panel. Refused rather than run: an experiment "
                     "that cannot happen must not be put to an operator as one, "
                     "and what they saw during it says nothing about this pin "
-                    "map\"}", b->id, list, n_blocked);
+                    "map\"}", board->id, list, n_blocked);
         return false;
     }
-    return rgb_send_init(b);           /* and the controller's init, if any */
+    return rgb_send_init(board);           /* and the controller's init, if any */
 }
 
 static bool rgb_panel_up(const probe_board_t *b)
@@ -636,95 +631,53 @@ static bool rgb_panel_up(const probe_board_t *b)
         return false;
     }
 
-    /* The frame buffer, and where it has to live.
-     *
-     * 800x480 at 16 bpp is 750 kB. There is no version of that in the S3's
-     * 512 kB of internal SRAM, so this path exists only where PSRAM does, and
-     * checking here rather than reading ESP_ERR_NO_MEM out of the driver is
-     * the difference between a sentence and an error code. */
-    size_t fb = (size_t) t.h_res * t.v_res * 2;
-    size_t psram = heap_caps_get_free_size(MALLOC_CAP_SPIRAM);
-    if (psram < fb) {
+    /* @req HW-152. The panel is board_io's (board_io_rgb_panel_new, the code the panel runs); the probe takes one frame buffer,
+     * not two: it draws a pattern in strips, and with two each strip would land in whichever is the back one, so the
+     * operator would be asked to describe a picture that never existed whole. */
+    int data[16];
+    for (int i = 0; i < 16; i++) {
+        data[i] = lcd_pin(b->data[i]);
+    }
+    board_io_rgb_t rgb = {
+        .controller = b->controller,
+        .width = t.h_res, .height = t.v_res,
+        .pclk_hz = t.pclk_hz,
+        .sync = {t.hsync_pulse_width, t.hsync_back_porch, t.hsync_front_porch,
+                 t.vsync_pulse_width, t.vsync_back_porch, t.vsync_front_porch},
+        .hsync_idle_low = t.hsync_idle_low, .vsync_idle_low = t.vsync_idle_low,
+        .de_idle_high = t.de_idle_high, .pclk_neg = t.pclk_active_neg,
+        .de = lcd_pin(b->sig[0]), .vsync = lcd_pin(b->sig[1]), .hsync = lcd_pin(b->sig[2]), .pclk = lcd_pin(b->sig[3]),
+        .data = data,
+        .board = b->id,
+        .single_buffer = true,
+    };
+
+    /* The frame buffer needs PSRAM, and a sentence beats ESP_ERR_NO_MEM out of the driver. */
+    size_t frame_bytes, psram;
+    if (!board_io_rgb_memory(&rgb, &frame_bytes, &psram)) {
         probe_emitf("{\"t\":\"refused\",\"id\":\"%s\",\"bus\":\"rgb\","
                     "\"fb_bytes\":%u,\"psram_free\":%u,\"msg\":\"an rgb frame "
                     "buffer is the whole panel at once - %ux%u at 16bpp is %u "
                     "bytes - and this board has %u bytes of usable PSRAM. There "
                     "is nowhere to put it, which is a fact about the board and "
                     "not about the pin map\"}",
-                    b->id, (unsigned) fb, (unsigned) psram,
-                    (unsigned) t.h_res, (unsigned) t.v_res, (unsigned) fb,
+                    b->id, (unsigned) frame_bytes, (unsigned) psram,
+                    (unsigned) t.h_res, (unsigned) t.v_res, (unsigned) frame_bytes,
                     (unsigned) psram);
         return false;
     }
 
-    esp_lcd_rgb_panel_config_t cfg = {
-        .clk_src = LCD_CLK_SRC_DEFAULT,
-        .timings = {
-            .pclk_hz = (uint32_t) t.pclk_hz,
-            .h_res = (uint32_t) t.h_res,
-            .v_res = (uint32_t) t.v_res,
-            .hsync_pulse_width = (uint32_t) t.hsync_pulse_width,
-            .hsync_back_porch = (uint32_t) t.hsync_back_porch,
-            .hsync_front_porch = (uint32_t) t.hsync_front_porch,
-            .vsync_pulse_width = (uint32_t) t.vsync_pulse_width,
-            .vsync_back_porch = (uint32_t) t.vsync_back_porch,
-            .vsync_front_porch = (uint32_t) t.vsync_front_porch,
-            .flags = {
-                .hsync_idle_low = t.hsync_idle_low,
-                .vsync_idle_low = t.vsync_idle_low,
-                .de_idle_high = t.de_idle_high,
-                .pclk_active_neg = t.pclk_active_neg,
-            },
-        },
-        .data_width = 16,
-        /* ESP-IDF 6.0 replaced bits_per_pixel with a color format the
-         * driver can also read the byte order from; RGB565 is still what
-         * this bus carries and .out_color_format is the frame buffer's
-         * own depth, which .in_color_format defaults to when they match. */
-        .in_color_format = ESP_COLOR_FOURCC_RGB16,
-        .out_color_format = ESP_COLOR_FOURCC_RGB16,
-        /* One buffer, not two.
-         *
-         * Two would be 1.5 MB, which an 8 MB part has - the reason for one is
-         * not the memory. The probe draws static test patterns in horizontal
-         * strips, and with two buffers each draw_bitmap lands in whichever is
-         * the back one and is then swapped in; a pattern written as 24 strips
-         * would arrive as 24 half-frames alternating between two buffers, so
-         * the operator would be asked to describe a picture that never
-         * existed whole. Tearing is what double buffering is for, and nothing
-         * here moves. */
-        .num_fbs = 1,
-        .hsync_gpio_num = lcd_pin(b->sig[2]),
-        .vsync_gpio_num = lcd_pin(b->sig[1]),
-        .de_gpio_num = lcd_pin(b->sig[0]),
-        .pclk_gpio_num = lcd_pin(b->sig[3]),
-        .disp_gpio_num = -1,
-        .flags = { .fb_in_psram = 1 },
-    };
-    for (int i = 0; i < 16; i++) {
-        cfg.data_gpio_nums[i] = lcd_pin(b->data[i]);
-    }
-
-    if (!rgb_pins_available(b, &cfg)) {
+    if (!rgb_pins_available(b, &rgb)) {
         return false;                       /* refused, and said which pins */
     }
 
-    esp_err_t err = esp_lcd_new_rgb_panel(&cfg, &s_panel);
-    if (err != ESP_OK) {
+    esp_err_t opened = board_io_rgb_panel_new(&rgb, &s_panel);
+    if (opened != ESP_OK) {
         probe_emitf("{\"t\":\"err\",\"msg\":\"the rgb peripheral refused these "
-                    "pins or this timing\",\"esp_err\":%d,\"id\":\"%s\"}",
-                    (int) err, b->id);
+                    "pins or this timing, or would not start refreshing\",\"esp_err\":%d,\"id\":\"%s\"}",
+                    (int) opened, b->id);
         s_panel = NULL;
-        return false;
-    }
-    /* reset and init on an rgb panel start the refresh; there is no command
-     * sequence behind either, so a failure here is the peripheral and not the
-     * glass. */
-    esp_lcd_panel_reset(s_panel);
-    if (esp_lcd_panel_init(s_panel) != ESP_OK) {
-        probe_emitf("{\"t\":\"err\",\"msg\":\"the rgb panel would not start "
-                    "refreshing\",\"id\":\"%s\"}", b->id);
-        probe_panel_down();
+        probe_panel_down();                 /* the init pins, if the controller's init took any */
         return false;
     }
     /* Recorded here rather than where t was chosen: this is the first point at
@@ -749,7 +702,7 @@ static bool rgb_panel_up(const probe_board_t *b)
     s_sync_draw = true;
     panel_now_up(b);
 
-    rgb_report_up(b, &t, fb);
+    rgb_report_up(b, &t, frame_bytes);
     return true;
 }
 #else

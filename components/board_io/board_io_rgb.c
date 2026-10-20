@@ -22,29 +22,15 @@ static IRAM_ATTR bool rgb_restart_on_vsync(esp_lcd_panel_handle_t panel,
     return false;
 }
 
-esp_err_t board_io_rgb_open(const board_io_rgb_t *config, esp_lcd_panel_handle_t *panel)
+bool board_io_rgb_memory(const board_io_rgb_t *config, size_t *needed, size_t *available)
 {
-    size_t frame = (size_t) config->width * config->height * 2;
-    size_t psram = heap_caps_get_free_size(MALLOC_CAP_SPIRAM);
-    if (psram < frame) {
-        ESP_LOGE(TAG, "a %dx%d frame buffer at 16 bpp needs %u B, and this "
-                      "board has only %u B of usable PSRAM", config->width, config->height,
-                 (unsigned) frame, (unsigned) psram);
-        return ESP_ERR_NO_MEM;
-    }
-    board_io_rgb_init_t init_kind = board_io_rgb_init(config->controller);
-    if (init_kind == BOARD_IO_RGB_INIT_BUS && config->init_port) {   /* @req HW-89 */
-        int count = 0;
-        const st7701_op_t *steps = board_io_st7701_sequence(config->board, &count);
-        board_io_st7701_send(config->init_port, steps, count);
-        ESP_LOGI(TAG, "st7701 init sent: %d ops through the io expander", count);
-    } else if (init_kind == BOARD_IO_RGB_INIT_BUS) {
-        esp_err_t init = board_io_st7701_init(config->init_spi, config->board);
-        if (init != ESP_OK) {
-            return init;
-        }
-    }
+    *needed = (size_t) config->width * config->height * 2;
+    *available = heap_caps_get_free_size(MALLOC_CAP_SPIRAM);
+    return *available >= *needed;
+}
 
+esp_err_t board_io_rgb_panel_new(const board_io_rgb_t *config, esp_lcd_panel_handle_t *panel)
+{
     esp_lcd_rgb_panel_config_t rgb = {
         .clk_src = LCD_CLK_SRC_DEFAULT,
         .timings = {
@@ -63,9 +49,9 @@ esp_err_t board_io_rgb_open(const board_io_rgb_t *config, esp_lcd_panel_handle_t
         /* ESP-IDF 6.0 replaced bits_per_pixel with a color format; RGB565 is still what this bus carries. */
         .in_color_format = ESP_COLOR_FOURCC_RGB16,
         .out_color_format = ESP_COLOR_FOURCC_RGB16,
-        /* Two buffers: an application animates, and tearing is what the second is for.
-         * 800x480 costs 1.5 MB of the 8 MB part. */
-        .num_fbs = 2,
+        /* Two buffers: an application animates, and tearing is what the second is for. 800x480 costs 1.5 MB of the
+         * 8 MB part. A caller that draws a picture in strips takes one, or the strips would alternate between two. */
+        .num_fbs = config->single_buffer ? 1 : 2,
         .hsync_gpio_num = config->hsync,
         .vsync_gpio_num = config->vsync,
         .de_gpio_num = config->de,
@@ -91,11 +77,43 @@ esp_err_t board_io_rgb_open(const board_io_rgb_t *config, esp_lcd_panel_handle_t
     }
     ESP_LOGI(TAG, "rgb dma: bounce %u px, restart every vsync %s",
              (unsigned) rgb.bounce_buffer_size_px, config->restart_vsync ? "on" : "off");
-    ESP_ERROR_CHECK(esp_lcd_panel_reset(*panel));
-    ESP_ERROR_CHECK(esp_lcd_panel_init(*panel));
+    error = esp_lcd_panel_reset(*panel);
+    if (error == ESP_OK) {
+        error = esp_lcd_panel_init(*panel);
+    }
+    if (error != ESP_OK) {
+        ESP_LOGE(TAG, "the rgb panel would not start refreshing (%s)", esp_err_to_name(error));
+        esp_lcd_panel_del(*panel);
+        *panel = NULL;
+        return error;
+    }
     ESP_LOGI(TAG, "rgb panel scanning: %dx%d at %d Hz, de %d vsync %d hsync %d "
                   "pclk %d", config->width, config->height, config->pclk_hz,
              config->de, config->vsync, config->hsync, config->pclk);
     return ESP_OK;
+}
+
+esp_err_t board_io_rgb_open(const board_io_rgb_t *config, esp_lcd_panel_handle_t *panel)
+{
+    size_t frame, psram;
+    if (!board_io_rgb_memory(config, &frame, &psram)) {
+        ESP_LOGE(TAG, "a %dx%d frame buffer at 16 bpp needs %u B, and this "
+                      "board has only %u B of usable PSRAM", config->width, config->height,
+                 (unsigned) frame, (unsigned) psram);
+        return ESP_ERR_NO_MEM;
+    }
+    board_io_rgb_init_t init_kind = board_io_rgb_init(config->controller);
+    if (init_kind == BOARD_IO_RGB_INIT_BUS && config->init_port) {   /* @req HW-89 */
+        int count = 0;
+        const st7701_op_t *steps = board_io_st7701_sequence(config->board, &count);
+        board_io_st7701_send(config->init_port, steps, count);
+        ESP_LOGI(TAG, "st7701 init sent: %d ops through the io expander", count);
+    } else if (init_kind == BOARD_IO_RGB_INIT_BUS) {
+        esp_err_t init = board_io_st7701_init(config->init_spi, config->board);
+        if (init != ESP_OK) {
+            return init;
+        }
+    }
+    return board_io_rgb_panel_new(config, panel);
 }
 #endif

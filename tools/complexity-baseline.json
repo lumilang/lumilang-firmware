@@ -445,8 +445,8 @@
    114
   ],
   "probe/main/display.c::rgb_panel_up": [
-   18,
-   141
+   17,
+   99
   ],
   "probe/main/logic.c::pl_map_drivable": [
    18,
@@ -625,6 +625,6 @@
   "ccn": 15,
   "length": 100
  },
- "measured": 20016,
+ "measured": 20569,
  "why": "Today's complexity, so that tomorrow's may not be worse. See tools/complexcheck.py. These numbers may only go down."
 }

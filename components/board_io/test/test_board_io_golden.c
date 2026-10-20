@@ -144,6 +144,13 @@ esp_err_t esp_lcd_panel_reset(esp_lcd_panel_handle_t panel)
     return ESP_OK;
 }
 
+esp_err_t esp_lcd_panel_del(esp_lcd_panel_handle_t panel)
+{
+    (void) panel;
+    lcd_trace_line("panel_del");
+    return ESP_OK;
+}
+
 esp_err_t esp_lcd_panel_init(esp_lcd_panel_handle_t panel)
 {
     lcd_trace_line("panel_init");

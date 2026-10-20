@@ -109,23 +109,7 @@ panel_del
 io_del
 spi_bus_free
 == unnamed_spi spi
-spi_bus sclk=12 mosi=11 miso=-1
-io_spi cs=10 dc=21 pclk_hz=10000000 queue=4 mode=0 cmd_bits=8 param_bits=8 quad=0 done=1
-panel_new driver=st7789 reset=14 bgr=0 bits=16 quad=-1 buffer=-1
-panel_reset
-panel_init
-tx_param 0x11
-tx_param 0xB2 0C 0C 00 33
-tx_param 0xB7 35
-tx_param 0x36 00
-panel_swap_xy 0
-panel_mirror 0 0
-panel_disp_on 1
-panel_invert 0
-draw_bitmap first=0,0,240,20 count=12
-panel_del
-io_del
-spi_bus_free
+(no esp_lcd call: the probe refuses this map)
 == dlc35010r i80
 i80_bus wr=18 dc=45 width=16 data=47,21,14,13,12,11,10,9,3,8,16,15,7,6,5,4
 io_i80 cs=-1 pclk_hz=10000000 queue=4 cmd_bits=8 param_bits=8 dc_cmd_level=0 dc_data_level=1 swap_bytes=0 pclk_neg=0 done=1

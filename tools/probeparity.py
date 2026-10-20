@@ -241,7 +241,7 @@ def probe_verdict(chip, bus, name, entry, gate):
     """(draws, why not) for a board's bus and controller on the probe; entry is the driver row for its family."""
     if chip not in CHIPS:
         return False, f"no probe image is built for {chip}"
-    if bus in ("spi", "i80"):   # a map naming no controller is drawn with the bus's commonest one
+    if bus in ("spi", "i80"):   # a map naming no controller has no entry, so no row: the probe sends no guessed init
         probe = bool(entry and "probe" in entry["firmwares"] and bus in entry["buses"] and gate[(chip, bus)])
         return probe, "" if probe else ("the probe's gate is false on this chip" if not gate[(chip, bus)] else "the probe has no driver row for this controller on this bus")
     if bus == "rgb":

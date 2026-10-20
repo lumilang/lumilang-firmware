@@ -122,7 +122,15 @@ typedef struct {
     const struct st7701_port *init_port;   /* the init bus on expander pins; NULL: init_spi's GPIOs */
     int  bounce_lines;            /* already bounded by board_io_rgb_bounce_lines() */
     bool restart_vsync;           /* restart the GDMA every VSYNC (HW-31) */
+    bool single_buffer;           /* one frame buffer, for a caller that draws in strips (the probe); else two */
 } board_io_rgb_t;
+
+/* Whether PSRAM holds the frame: `*needed` and `*available` in bytes. */
+bool board_io_rgb_memory(const board_io_rgb_t *config, size_t *needed, size_t *available);
+
+/* The panel alone: created, reset and started, the controller's init already sent by the caller. Any failure
+ * leaves nothing created and returns its error. board_io_rgb_open() is the memory check, the init and this. */
+esp_err_t board_io_rgb_panel_new(const board_io_rgb_t *config, esp_lcd_panel_handle_t *panel);
 
 /* Two PSRAM framebuffers, reset and init done. ESP_ERR_NO_MEM, said, when PSRAM cannot hold them. */
 esp_err_t board_io_rgb_open(const board_io_rgb_t *config, esp_lcd_panel_handle_t *panel);

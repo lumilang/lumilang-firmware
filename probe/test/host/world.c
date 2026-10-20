@@ -499,16 +499,15 @@ static int family(const char *c)
 
 bool world_ctrl_has_driver(const char *c)
 {
-    return !c || !c[0] || !strcmp(c, "unknown") || family(c) >= 0;
+    return c && c[0] && strcmp(c, "unknown") && family(c) >= 0;
 }
 
 static bool same_family(int drv, const char *truth_ctrl)
 {
     int f = family(truth_ctrl);
     if (!truth_ctrl || !truth_ctrl[0] || !strcmp(truth_ctrl, "unknown")) {
-        /* The corpus never named it: taken to be the commonest part for the
-         * bus, the same guess display.c makes - so these truths cannot show a
-         * wrong-controller fault, and the report says so. */
+        /* The corpus never named it: the probe draws nothing for it (no guess is made), so this branch only
+         * keeps the truth's answer defined. */
         f = T.bus == BUS_SPI ? DRV_7789 : DRV_9488;
     }
     return f == drv;

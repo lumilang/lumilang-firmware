@@ -38,7 +38,7 @@ KNOWN_KINDS = {
     "order": "after create the probe orients before disp_on and sets the gap after it; the panel sets gap, invert, disp_on",
     "probe-only": "the probe orients (swap, mirror), draws its test picture and tears the panel down; the panel does neither here",
     "panel-only": "calls only the panel makes: an ST7735's restated invert and mirror (its init resets MADCTL), the RGB vsync restart",
-    "driver": "a map naming no controller: the probe guesses ST7789 on spi, the panel falls through to the ILI9341 init",
+    "driver": "the panel falls through to the ILI9341 init for a name with no driver of its own; the probe builds none (BOARD_IO_REJECT_NO_DRIVER)",
     "refused": "one side builds a driver the other refuses or does not have",
 }
 FIELD_KIND = {
