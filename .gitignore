@@ -192,4 +192,5 @@ boards/board-data.json
 boards/reference/INDEX.md
 boards/reference/board-corpus.json
 boards/reference/i2c-address-priors.json
+lumilang/fuzz/lumilang.dict
 lumilang/hit_golden.txt
