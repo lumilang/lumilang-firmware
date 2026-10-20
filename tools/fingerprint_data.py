@@ -17,7 +17,7 @@ sys.path.insert(0, str(ROOT / "tools"))
 import derived_cache  # noqa: E402
 
 PACKAGE = ROOT / "lumilang-tools" / "packages" / "board-fingerprint"
-GENERATED = ("corpus.json", "library.json", "vectors/rank.json")
+GENERATED = ("corpus.json", "library.json", "firmware-drives.json", "vectors/rank.json")
 SOURCES = [*sorted((ROOT / "boards").glob("*.yml")), ROOT / "boards" / "reference" / "boards", ROOT / "tools" / "boardview.py", PACKAGE / "corpus-maps.json", PACKAGE / "library", PACKAGE / "python", PACKAGE / "vectors" / "inputs"]
 
 

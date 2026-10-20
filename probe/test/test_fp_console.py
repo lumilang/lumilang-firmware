@@ -32,6 +32,10 @@ FPH = HERE / "lumip_host"
 CAPTURES = FPH / "captures"
 COMP = ROOT / "probe" / "components" / "board_fp"
 PKG = Path(os.environ["BOARD_FINGERPRINT_DIR"]).resolve()   # the package's directory, from the caller
+sys.path.insert(0, str(ROOT / "tools"))
+import fingerprint_data  # noqa: E402
+
+fingerprint_data.ensure()   # the package's corpus, library, drives table and vectors are generated (CI-42)
 CHIPS = ("esp32", "esp32s3", "esp32c3")
 # The line types the probe's fingerprint code prints; a new one is a decision, so it fails here.
 KNOWN_TYPES = {"fp", "note", "err", "i2cscan"}
