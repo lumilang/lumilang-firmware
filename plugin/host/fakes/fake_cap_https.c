@@ -67,6 +67,7 @@ typedef struct {
     char      why[80];              /* what cap_https_why() answers after it */
     int       status;               /* 0: 200 */
     char      etag[72];             /* "": none; a matching If-None-Match is a 304 */
+    char      content_type[96];     /* the answer's Content-Type, "": none */
 } rule_t;
 
 static rule_t s_rule[MAX_RULES];
@@ -81,6 +82,7 @@ static char  *s_body;
 static size_t s_body_len;
 static char   s_why[80];
 static char   s_address[20];
+static char   s_headers[512];   /* the last cap_https_request_stream()'s headers, "Name: value\n" each */
 
 /* @req PLG-58. 0 means "the whole body in one call", the default - a test
  * that does not care about chunking should not have to ask for a
@@ -106,7 +108,7 @@ void fake_https_reset(void)
 {
     drop_rules();
     s_ncalls = 0;
-    s_method[0] = s_ctype[0] = s_header[0] = s_why[0] = s_address[0] = '\0';
+    s_method[0] = s_ctype[0] = s_header[0] = s_why[0] = s_address[0] = s_headers[0] = '\0';
     free(s_body);
     s_body = NULL;
     s_body_len = 0;
@@ -489,3 +491,117 @@ const char *fake_https_last_content_type(void) { return s_ctype[0] ? s_ctype : N
 const char *fake_https_last_header(void) { return s_header[0] ? s_header : NULL; }
 const char *fake_https_last_body(void) { return s_body; }
 size_t      fake_https_last_body_len(void) { return s_body_len; }
+
+/* ----------------------------------------------- any method, any header
+ * @req NET-5. cap_https_request_stream()'s double: the same refusals as cap_https.c's request_ok(), the request recorded
+ * (method, url, headers, binary body), and the rule's body streamed with its status and content type whatever the status
+ * is. A HEAD streams nothing. */
+
+void fake_https_content_type(const char *type)
+{
+    if (s_nrules) {
+        snprintf(s_rule[s_nrules - 1].content_type, sizeof(s_rule[0].content_type), "%s", type ? type : "");
+    }
+}
+
+const char *fake_https_last_request_headers(void)
+{
+    return s_headers;
+}
+
+static esp_err_t request_refused(const char *why)
+{
+    snprintf(s_why, sizeof(s_why), "%s", why);
+    return ESP_ERR_INVALID_ARG;
+}
+
+esp_err_t cap_https_request_stream(const cap_https_request_t *request, cap_https_reply_t *reply,
+                                   cap_https_sink_t sink, void *context)
+{
+    static const char *const METHODS[] = { "GET", "POST", "PUT", "DELETE", "HEAD" };
+    static const char *const OWNED[] = { "Host", "Content-Length", "Transfer-Encoding", "Connection" };
+    if (reply) {
+        reply->status = 0;
+        reply->length = -1;
+        reply->content_type[0] = '\0';
+    }
+    s_why[0] = '\0';
+    if (!request || !request->url || !request->method) {
+        return request_refused("no method or url");
+    }
+    bool known = false;
+    for (size_t row = 0; row < sizeof(METHODS) / sizeof(METHODS[0]); row++) {
+        known = known || !strcmp(request->method, METHODS[row]);
+    }
+    if (!known) {
+        return request_refused("method is not GET, POST, PUT, DELETE or HEAD");
+    }
+    if (request->body_length && (!request->body || !strcmp(request->method, "GET") || !strcmp(request->method, "HEAD"))) {
+        return request_refused("this method carries no body");
+    }
+    if (request->header_count > CAP_HTTPS_REQUEST_HEADERS_MAX || (request->header_count && !request->headers)) {
+        return request_refused("too many headers");
+    }
+    for (size_t row = 0; row < request->header_count; row++) {
+        const cap_https_header_t *header = &request->headers[row];
+        if (!header->name || !*header->name || strpbrk(header->name, " :\r\n\t") || !header->value || strpbrk(header->value, "\r\n")) {
+            return request_refused("a header is not a name and a one-line value");
+        }
+        for (size_t owned = 0; owned < sizeof(OWNED) / sizeof(OWNED[0]); owned++) {
+            if (!strcasecmp(header->name, OWNED[owned])) {
+                return request_refused("a header is set by the client");
+            }
+        }
+    }
+    esp_err_t up = cap_tcp_up();
+    if (up != ESP_OK) {
+        snprintf(s_why, sizeof(s_why), "%s", up == ESP_ERR_INVALID_STATE ? "no interface holds an address" : "the IP stack would not start");
+        return up;
+    }
+    snprintf(s_method, sizeof(s_method), "%s", request->method);
+    if (s_ncalls < MAX_CALLS) {
+        snprintf(s_url[s_ncalls], sizeof(s_url[0]), "%s", request->url);
+    }
+    s_ncalls++;
+    s_headers[0] = '\0';
+    for (size_t row = 0; row < request->header_count; row++) {
+        size_t used = strlen(s_headers);
+        snprintf(s_headers + used, sizeof(s_headers) - used, "%s: %s\n", request->headers[row].name, request->headers[row].value);
+    }
+    free(s_body);
+    s_body_len = request->body_length;
+    s_body = malloc(s_body_len + 1);
+    if (s_body) {
+        memcpy(s_body, request->body ? request->body : "", s_body_len);
+        s_body[s_body_len] = '\0';
+    }
+    rule_t *rule = find(request->url);
+    if (!rule) {
+        snprintf(s_why, sizeof(s_why), "no tcp to host, errno 113");
+        return CAP_HTTPS_ERR_NO_CONNECTION;
+    }
+    if (rule->err != ESP_OK) {
+        snprintf(s_why, sizeof(s_why), "%s", rule->why);
+        return rule->err;
+    }
+    if (reply) {
+        reply->status = rule->status ? rule->status : 200;
+        reply->length = (int64_t) rule->len;
+        snprintf(reply->content_type, sizeof(reply->content_type), "%s", rule->content_type);
+    }
+    if (!strcmp(request->method, "HEAD")) {
+        return ESP_OK;
+    }
+    size_t have = rule->cut ? rule->deliver : rule->len;
+    size_t chunk = s_stream_chunk ? s_stream_chunk : have;
+    if (chunk == 0) {
+        chunk = 1;
+    }
+    for (size_t off = 0; off < have; off += chunk) {
+        size_t take = have - off < chunk ? have - off : chunk;
+        if (!sink(rule->body + off, take, context)) {
+            return ESP_OK;
+        }
+    }
+    return rule->cut ? cut_short(have, rule->len) : ESP_OK;
+}

@@ -30,6 +30,7 @@
 # @req PLG-59
 # @req PLG-91
 set -euo pipefail
+# @req NET-5
 cd "$(dirname "${BASH_SOURCE[0]}")"
 MODE=${1:-all}
 case "$MODE" in all|cc) ;; *) echo "usage: host_tests.sh [all|cc]" >&2; exit 2 ;; esac
@@ -213,6 +214,15 @@ $CC -o "$OUT/test_cap_https_stream_wire" test_cap_https_stream_wire.c \
     -I../host/shim -I../host/fakes \
     -lcurl
 run test_cap_https_stream_wire
+
+# @req NET-5: cap_https_request_stream() through real_cap_https.c against a loopback responder - every method with headers and a
+# binary body, any status streamed, a redirect returned, a 256 KB body in pieces, a sink that stops, HEAD, and the refusals.
+$CC -std=gnu17 -D_GNU_SOURCE -o "$OUT/test_cap_https_request_wire" test_cap_https_request_wire.c \
+    ../host/real/real_cap_https.c ../host/fakes/fake_cap_tcp.c \
+    -I../caps/cap_https/include -I../caps/cap_tcp/include \
+    -I../host/shim -I../host/fakes \
+    -lcurl
+run test_cap_https_request_wire
 fi
 
 # PLG-62/PLG-64: cap_https_wasm.h's four entries - get, post, body, why -
@@ -264,6 +274,29 @@ CJSON_LIMIT=$(sed -n 's/^CONFIG_CJSON_NESTING_LIMIT=\([0-9][0-9]*\)$/\1/p' ../..
 [ -n "$CJSON_LIMIT" ] || { echo "CONFIG_CJSON_NESTING_LIMIT not found in panel/sdkconfig.defaults"; exit 1; }
 $CC -o "$OUT/test_cjson_depth" -DCJSON_NESTING_LIMIT="$CJSON_LIMIT" test_cjson_depth.c "$CJSON/cJSON.c" -I"$CJSON"
 run test_cjson_depth
+
+# @req NET-5: http-relay's wire (the frame encoder and the HREQ parser) against the shared vectors, then the same test
+# against copies of the source with one deliberate break each, which must fail it.
+python3 ../plugins/http-relay/test/make_vectors.py --check
+$CC -o "$OUT/test_http_relay" test_http_relay.c ../plugins/http-relay/http_relay_frames.c "$CJSON/cJSON.c" \
+    -I../plugins/http-relay/include -I"$CJSON"
+run test_http_relay
+mutate_http_relay() {   # mutate_http_relay <what> <sed script>
+    sed "$2" ../plugins/http-relay/http_relay_frames.c > "$OUT/frames_mutant.c"
+    if cmp -s "$OUT/frames_mutant.c" ../plugins/http-relay/http_relay_frames.c; then echo "mutation '$1' changed nothing"; exit 1; fi
+    cp ../plugins/http-relay/include/http_relay_frames.h "$OUT/"
+    if $CC -o "$OUT/test_http_relay_mutant" test_http_relay.c "$OUT/frames_mutant.c" "$CJSON/cJSON.c" -I"$OUT" -I"$CJSON" 2>/dev/null \
+        && "$OUT/test_http_relay_mutant" >/dev/null 2>&1; then
+        echo "mutation '$1' still passes test_http_relay"; exit 1
+    fi
+    echo "   test_http_relay fails when: $1"
+}
+mutate_http_relay "a cancelled stream still sends" 's/if (stream->cancel) return false;//; s/return !stream->cancel;/return true;/'
+mutate_http_relay "frames are not numbered" 's/        stream->sequence++;//'
+mutate_http_relay "the end frame misses the total" 's/(unsigned long long) stream->bytes/0ULL/'
+mutate_http_relay "a frame carries more than 1024 bytes" 's/size_t take = length - offset < RELAY_FRAME_BYTES ? length - offset : RELAY_FRAME_BYTES;/size_t take = length - offset;/'
+mutate_http_relay "Host is accepted as a header" 's/if (same_name(strings\[0\], CLIENT_OWNED\[owned\]))/if (same_name(strings[0], "never"))/'
+mutate_http_relay "a body on GET is accepted" 's/if (bodiless) {/if (0) {/'
 
 # @req PLG-62/PLG-20: samsung-tv-wasm's settled() - what a finished channel
 # job does to the credential - reached by compiling this file as the same

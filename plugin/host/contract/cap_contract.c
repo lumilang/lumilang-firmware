@@ -1,4 +1,5 @@
-/* @req PLG-21 */
+/* @req PLG-21
+ * @req NET-5 */
 #include "cap_contract.h"
 
 #include <stdio.h>
@@ -117,6 +118,19 @@ static void contract_tcp(void)
 
 static char s_buf[256];
 
+#ifdef CAP_CONTRACT_HOST
+static bool contract_collect(const void *data, size_t length, void *context)
+{
+    struct { unsigned char *bytes; size_t *total; int *pieces; } *state = context;
+    if (*state->total + length <= 6000) {
+        memcpy(state->bytes + *state->total, data, length);
+    }
+    *state->total += length;
+    (*state->pieces)++;
+    return true;
+}
+#endif
+
 static void contract_https(void)
 {
     /* A URL nothing serves is an error, and never ESP_OK with a stale buffer.
@@ -127,8 +141,23 @@ static void contract_https(void)
                                   sizeof(s_buf), &got);
     check("https", "a request that cannot be made is not ESP_OK", err != ESP_OK);
 
+    /* NET-5's any-method entry refuses a malformed request before a packet is sent, so these run on the device too. */
+    const unsigned char one_byte[] = "x";
+    const cap_https_header_t owned[] = { { "Host", "elsewhere" } };
+    cap_https_request_t unknown_method = { "PATCH", "http://h/x", NULL, 0, NULL, 0 };
+    cap_https_request_t body_on_get = { "GET", "http://h/x", NULL, 0, one_byte, 1 };
+    cap_https_request_t client_header = { "GET", "http://h/x", owned, 1, NULL, 0 };
+    cap_https_reply_t reply = { .status = 99, .length = 5, .content_type = "stale" };
+    check("https", "a method outside GET, POST, PUT, DELETE and HEAD is refused",
+          cap_https_request_stream(&unknown_method, &reply, NULL, NULL) == ESP_ERR_INVALID_ARG);
+    check("https", "and the reply is cleared, not left from an earlier call",
+          reply.status == 0 && reply.length == -1 && reply.content_type[0] == '\0');
+    check("https", "a body on GET is refused", cap_https_request_stream(&body_on_get, &reply, NULL, NULL) == ESP_ERR_INVALID_ARG);
+    check("https", "a header the client owns is refused", cap_https_request_stream(&client_header, &reply, NULL, NULL) == ESP_ERR_INVALID_ARG);
+
 #ifndef CAP_CONTRACT_HOST
     s_skipped += 7;   /* the seven https cases below */
+    s_skipped += 6;   /* and the six request-stream cases after them */
 #else
     /* The refusal this capability exists for, pinned at the exact boundary.
      * `cap` includes the terminator, so a body of cap-1 is the largest that
@@ -173,6 +202,42 @@ static void contract_https(void)
     check("https", "cap_https_why is empty after a call that worked",
           cap_https_get("http://h/fits", small, sizeof(small), NULL) == ESP_OK
           && cap_https_why()[0] == '\0');
+
+    /* cap_https_request_stream(): any status streams its body with the status and content type; HEAD streams nothing;
+     * the method, headers and binary body are what the double records. */
+    fake_https_reply("/missing", "nope");
+    fake_https_status(404);
+    fake_https_content_type("text/plain");
+    fake_https_reply_of_size("/big", 5000);
+    fake_https_stream_chunk_size(512);
+    static unsigned char sunk[6000];
+    size_t sunk_total = 0;
+    int pieces = 0;
+    struct sink_state { unsigned char *bytes; size_t *total; int *pieces; } state = { sunk, &sunk_total, &pieces };
+    bool (*sink)(const void *, size_t, void *) = contract_collect;
+    const cap_https_header_t sent[] = { { "X-Test", "v" } };
+    const unsigned char binary[] = { 0, 1, 0, 2 };
+    cap_https_request_t put = { "PUT", "http://h/missing", sent, 1, binary, sizeof(binary) };
+    check("https", "a 404 is ESP_OK with its status, content type and body",
+          cap_https_request_stream(&put, &reply, sink, &state) == ESP_OK && reply.status == 404
+          && !strcmp(reply.content_type, "text/plain") && sunk_total == 4 && !memcmp(sunk, "nope", 4));
+    check("https", "the method, headers and binary body are what was sent",
+          !strcmp(fake_https_last_method(), "PUT") && strstr(fake_https_last_request_headers(), "X-Test: v\n")
+          && fake_https_last_body_len() == sizeof(binary) && !memcmp(fake_https_last_body(), binary, sizeof(binary)));
+    sunk_total = 0; pieces = 0;
+    cap_https_request_t big = { "GET", "http://h/big", NULL, 0, NULL, 0 };
+    check("https", "a body larger than the piece size arrives in pieces, all of it",
+          cap_https_request_stream(&big, &reply, sink, &state) == ESP_OK && sunk_total == 5000 && pieces > 1);
+    sunk_total = 0; pieces = 0;
+    cap_https_request_t head = { "HEAD", "http://h/big", NULL, 0, NULL, 0 };
+    check("https", "HEAD reports the length and streams nothing",
+          cap_https_request_stream(&head, &reply, sink, &state) == ESP_OK && reply.length == 5000 && pieces == 0);
+    fake_tcp_set_up(ESP_ERR_INVALID_STATE);
+    check("https", "with no address the tcp code passes through, as for the other entries",
+          cap_https_request_stream(&big, &reply, sink, &state) == ESP_ERR_INVALID_STATE);
+    fake_tcp_set_up(ESP_OK);
+    check("https", "a request after a refused one works",
+          cap_https_request_stream(&big, &reply, sink, &state) == ESP_OK);
 #endif
 }
 

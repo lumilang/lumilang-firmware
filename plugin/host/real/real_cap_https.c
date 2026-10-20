@@ -449,3 +449,159 @@ esp_err_t cap_https_post_stream(const char *url, const char *content_type,
 {
     return run_stream("POST", url, content_type, extra_header, body, NULL, sink, ctx);
 }
+
+/* ------------------------------------------------- any method, any header
+ * @req NET-5. The libcurl twin of cap_https.c's cap_https_request_stream(): the same validation and the same refusal
+ * to follow a redirect (FOLLOWLOCATION is already 0 in build_easy()), the answer of any status streamed to the sink. */
+
+typedef struct {
+    cap_https_sink_t   sink;
+    void              *context;
+    bool               stopped;
+    CURL              *cli;
+    cap_https_reply_t *reply;
+} request_sink_t;
+
+static size_t on_header_reply(char *line, size_t item_size, size_t item_count, void *user)
+{
+    cap_https_reply_t *reply = user;
+    size_t total = item_size * item_count, key = sizeof("Content-Type:") - 1;
+    if (total > key && !strncasecmp(line, "Content-Type:", key)) {
+        const char *value = line + key;
+        size_t length = total - key;
+        while (length && (*value == ' ' || *value == '\t')) { value++; length--; }
+        while (length && (value[length - 1] == '\r' || value[length - 1] == '\n' || value[length - 1] == ' ')) length--;
+        if (length < sizeof(reply->content_type)) {
+            memcpy(reply->content_type, value, length);
+            reply->content_type[length] = '\0';
+        }
+    }
+    return total;
+}
+
+static size_t on_write_request(char *data, size_t item_size, size_t item_count, void *user)
+{
+    request_sink_t *state = user;
+    size_t total = item_size * item_count;
+    if (state->reply && !state->reply->status) {
+        long status = 0;
+        curl_off_t length = -1;
+        curl_easy_getinfo(state->cli, CURLINFO_RESPONSE_CODE, &status);
+        curl_easy_getinfo(state->cli, CURLINFO_CONTENT_LENGTH_DOWNLOAD_T, &length);
+        state->reply->status = (int) status;
+        state->reply->length = (int64_t) length;
+    }
+    if (!state->sink(data, total, state->context)) {
+        state->stopped = true;
+        return 0;
+    }
+    return total;
+}
+
+static esp_err_t request_ok(const cap_https_request_t *request)
+{
+    static const char *const METHODS[] = { "GET", "POST", "PUT", "DELETE", "HEAD" };
+    static const char *const OWNED[] = { "Host", "Content-Length", "Transfer-Encoding", "Connection" };
+    s_why[0] = '\0';
+    if (!request || !request->url || !request->method) {
+        snprintf(s_why, sizeof(s_why), "no method or url");
+        return ESP_ERR_INVALID_ARG;
+    }
+    bool known = false;
+    for (size_t row = 0; row < sizeof(METHODS) / sizeof(METHODS[0]); row++) {
+        known = known || !strcmp(request->method, METHODS[row]);
+    }
+    if (!known) {
+        snprintf(s_why, sizeof(s_why), "method is not GET, POST, PUT, DELETE or HEAD");
+        return ESP_ERR_INVALID_ARG;
+    }
+    if (request->body_length && (!request->body || !strcmp(request->method, "GET") || !strcmp(request->method, "HEAD"))) {
+        snprintf(s_why, sizeof(s_why), "%s carries no body", request->method);
+        return ESP_ERR_INVALID_ARG;
+    }
+    if (request->header_count > CAP_HTTPS_REQUEST_HEADERS_MAX || (request->header_count && !request->headers)) {
+        snprintf(s_why, sizeof(s_why), "more than %d headers", CAP_HTTPS_REQUEST_HEADERS_MAX);
+        return ESP_ERR_INVALID_ARG;
+    }
+    for (size_t row = 0; row < request->header_count; row++) {
+        const cap_https_header_t *header = &request->headers[row];
+        if (!header->name || !*header->name || strpbrk(header->name, " :\r\n\t") || !header->value || strpbrk(header->value, "\r\n")) {
+            snprintf(s_why, sizeof(s_why), "header %u is not a name and a one-line value", (unsigned) row + 1);
+            return ESP_ERR_INVALID_ARG;
+        }
+        for (size_t owned = 0; owned < sizeof(OWNED) / sizeof(OWNED[0]); owned++) {
+            if (!strcasecmp(header->name, OWNED[owned])) {
+                snprintf(s_why, sizeof(s_why), "%s is set by the client", OWNED[owned]);
+                return ESP_ERR_INVALID_ARG;
+            }
+        }
+    }
+    return ESP_OK;
+}
+
+esp_err_t cap_https_request_stream(const cap_https_request_t *request, cap_https_reply_t *reply,
+                                   cap_https_sink_t sink, void *context)
+{
+    if (reply) {
+        reply->status = 0;
+        reply->length = -1;
+        reply->content_type[0] = '\0';
+    }
+    esp_err_t result = request_ok(request);
+    if (result != ESP_OK) {
+        return result;
+    }
+    esp_err_t up = cap_tcp_up();
+    if (up != ESP_OK) {
+        snprintf(s_why, sizeof(s_why), "%s", up == ESP_ERR_INVALID_STATE ? "no interface holds an address" : "the IP stack would not start");
+        return up;
+    }
+    CURL *cli = curl_easy_init();
+    if (!cli) {
+        snprintf(s_why, sizeof(s_why), "no memory for a client");
+        return ESP_ERR_NO_MEM;
+    }
+    struct curl_slist *headers = NULL;
+    for (size_t row = 0; row < request->header_count; row++) {
+        char line[512];
+        snprintf(line, sizeof(line), "%s: %s", request->headers[row].name, request->headers[row].value);
+        struct curl_slist *next = curl_slist_append(headers, line);
+        if (next) {
+            headers = next;
+        }
+    }
+    request_sink_t stream = { .sink = sink, .context = context, .cli = cli, .reply = reply };
+    curl_easy_setopt(cli, CURLOPT_WRITEFUNCTION, on_write_request);
+    curl_easy_setopt(cli, CURLOPT_WRITEDATA, &stream);
+    if (reply) {
+        curl_easy_setopt(cli, CURLOPT_HEADERFUNCTION, on_header_reply);
+        curl_easy_setopt(cli, CURLOPT_HEADERDATA, reply);
+    }
+    /* build_easy() frees `headers` and `cli` itself when it fails, as it does for every other caller. */
+    result = build_easy(cli, "GET", request->url, headers, NULL);
+    if (result != ESP_OK) {
+        return result;
+    }
+    if (!strcmp(request->method, "HEAD")) {
+        curl_easy_setopt(cli, CURLOPT_NOBODY, 1L);
+    } else if (strcmp(request->method, "GET")) {
+        curl_easy_setopt(cli, CURLOPT_CUSTOMREQUEST, request->method);
+        if (request->body_length) {
+            curl_easy_setopt(cli, CURLOPT_POSTFIELDS, request->body);
+            curl_easy_setopt(cli, CURLOPT_POSTFIELDSIZE_LARGE, (curl_off_t) request->body_length);
+        }
+    }
+    CURLcode curl_code = curl_easy_perform(cli);
+    result = classify(curl_code, stream.stopped, ESP_OK, cli);
+    if (result == ESP_OK && reply && !reply->status) {   /* a HEAD, or an answer with no body, never reached the writer */
+        long status = 0;
+        curl_off_t length = -1;
+        curl_easy_getinfo(cli, CURLINFO_RESPONSE_CODE, &status);
+        curl_easy_getinfo(cli, CURLINFO_CONTENT_LENGTH_DOWNLOAD_T, &length);
+        reply->status = (int) status;
+        reply->length = (int64_t) length;
+    }
+    curl_slist_free_all(headers);
+    curl_easy_cleanup(cli);
+    return result;
+}

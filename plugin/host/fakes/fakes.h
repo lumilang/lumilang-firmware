@@ -234,10 +234,15 @@ void fake_https_stream_chunk_size(size_t n);
 void fake_https_etag(const char *etag);
 void fake_https_status(int status);
 
+/* NET-5. The rule just programmed answers with this Content-Type, and fake_https_last_request_headers() holds the headers
+ * the last cap_https_request_stream() sent, "Name: value\n" each. */
+void fake_https_content_type(const char *type);
+const char *fake_https_last_request_headers(void);
+
 int         fake_https_call_count(void);
 const char *fake_https_url_at(int i);      /* in the order they were asked */
 const char *fake_https_last_url(void);
-const char *fake_https_last_method(void);  /* "GET" or "POST" */
+const char *fake_https_last_method(void);  /* "GET", "POST", or what a request_stream() named */
 const char *fake_https_last_content_type(void);
 const char *fake_https_last_header(void);  /* the one extra header, verbatim */
 /* The address the last conditional GET connected to: the caller's pinned one, else what its name resolves to now. */

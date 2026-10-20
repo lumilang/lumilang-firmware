@@ -1,13 +1,14 @@
 #pragma once
 /*
- * Capability `https` — one request, one response, into a buffer the caller
- * already owns.
+ * Capability `https` — one request, one response: into a buffer the caller
+ * already owns, or a piece at a time into a sink it supplies.
  *
- * Two functions. No streaming, no chunk callbacks, no header enumeration, no
- * handle a plugin can hold across calls. Plugins here fetch a device
- * description and post a SOAP envelope; anything larger than a caller's buffer
- * is refused rather than quietly truncated, because a truncated XML document
- * parses to nonsense and nobody notices for a week.
+ * No handle a plugin can hold across calls, no header enumeration. Plugins
+ * here fetch a device description and post a SOAP envelope; anything larger
+ * than a caller's buffer is refused rather than quietly truncated, because a
+ * truncated XML document parses to nonsense and nobody notices for a week.
+ * The streaming entries below are for a caller that never holds the whole
+ * answer.
  */
 #include <stdbool.h>
 #include <stddef.h>
@@ -157,3 +158,37 @@ typedef struct {
  * when `url` has no plain host[:port] to pin. */
 esp_err_t cap_https_get_stream_meta(const char *url, cap_https_meta_t *meta,
                                     cap_https_sink_t sink, void *ctx);
+
+/* ---------------------------------------------- any method, headers, a body
+ * @req NET-5. A redirect is returned as ESP_OK, never followed; the sink stops the transfer by returning false. */
+#define CAP_HTTPS_REQUEST_HEADERS_MAX 8
+
+typedef struct {
+    const char *name;
+    const char *value;
+} cap_https_header_t;
+
+typedef struct {
+    const char               *method;        /* GET, POST, PUT, DELETE or HEAD, upper case */
+    const char               *url;
+    const cap_https_header_t *headers;       /* NULL when none */
+    size_t                    header_count;  /* at most CAP_HTTPS_REQUEST_HEADERS_MAX */
+    const void               *body;          /* NULL when none; any bytes; POST, PUT and DELETE only */
+    size_t                    body_length;
+} cap_https_request_t;
+
+typedef struct {
+    int      status;           /* the HTTP status, set before the first piece; 0 until the headers arrive */
+    int64_t  length;           /* Content-Length, -1 when the answer has none or is chunked */
+    char     content_type[96]; /* Content-Type as sent, "" when none or too long */
+} cap_https_reply_t;
+
+/* Returns ESP_ERR_INVALID_ARG, with cap_https_why() saying which, for a method
+ * outside the five, a body on GET or HEAD, more headers than the limit, a
+ * header name that is not a token or a value with a line break in it, or one
+ * of Host, Content-Length, Transfer-Encoding and Connection, which the client
+ * owns. Otherwise the codes of cap_https_get(), except that there is no
+ * ESP_ERR_INVALID_SIZE: any status, 4xx and 5xx included, is ESP_OK with
+ * `reply->status` set and the body streamed. HEAD streams nothing. */
+esp_err_t cap_https_request_stream(const cap_https_request_t *request, cap_https_reply_t *reply,
+                                   cap_https_sink_t sink, void *sink_context);

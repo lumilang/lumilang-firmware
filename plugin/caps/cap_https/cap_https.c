@@ -35,7 +35,8 @@
  * panel answers it without a debugger attached.
  */
 /* @req PLG-3
- * @req PLG-58 */
+ * @req PLG-58
+ * @req NET-5 */
 #include "cap_https.h"
 
 #include <stdio.h>
@@ -136,6 +137,8 @@ typedef struct {
     unsigned             heap_free;    /* at the moment before the connect */
     unsigned             heap_block;   /* ...and the largest run of it */
     cap_https_meta_t    *meta;         /* a conditional GET's, or NULL */
+    cap_https_reply_t   *reply;        /* cap_https_request_stream()'s, or NULL */
+    bool                 head;         /* HEAD: the answer has no body to read */
 } diag_t;
 
 /* Elapsed milliseconds since `t0`, from the monotonic clock and not the wall
@@ -164,6 +167,10 @@ static esp_err_t on_http_event(esp_http_client_event_t *evt)
     if (evt->event_id == HTTP_EVENT_ON_HEADER && d && d->meta && !strcasecmp(evt->header_key, "ETag")
         && strlen(evt->header_value) < sizeof(d->meta->etag)) {
         strcpy(d->meta->etag, evt->header_value);
+    }
+    if (evt->event_id == HTTP_EVENT_ON_HEADER && d && d->reply && !strcasecmp(evt->header_key, "Content-Type")
+        && strlen(evt->header_value) < sizeof(d->reply->content_type)) {
+        strcpy(d->reply->content_type, evt->header_value);
     }
     return ESP_OK;
 }
@@ -498,6 +505,11 @@ static esp_err_t run(esp_http_client_handle_t cli, const char *url,
 /* A conditional GET's status and length into its meta; false when the body is not the sink's. */
 static bool meta_wants_body(esp_http_client_handle_t cli, diag_t *d, int status, int64_t len)
 {
+    if (d->reply) {
+        d->reply->status = status;
+        d->reply->length = esp_http_client_is_chunked_response(cli) ? -1 : len;
+        return true;   /* a request's body is the sink's whatever its status */
+    }
     if (!d->meta) {
         return true;
     }
@@ -507,10 +519,10 @@ static bool meta_wants_body(esp_http_client_handle_t cli, diag_t *d, int status,
 }
 
 static esp_err_t run_stream(esp_http_client_handle_t cli, const char *url,
-                            const char *body, cap_https_sink_t sink, void *ctx,
+                            const void *body, size_t body_length, cap_https_sink_t sink, void *sink_context,
                             diag_t *d)
 {
-    int blen = body ? (int) strlen(body) : 0;
+    int body_bytes = body ? (int) body_length : 0;
 
     char host[64];
     int  port = 0;
@@ -524,13 +536,13 @@ static esp_err_t run_stream(esp_http_client_handle_t cli, const char *url,
     ESP_LOGI(TAG, "net open=begin heap=%u blk=%u", d->heap_free, d->heap_block);
 
     int64_t t0 = esp_timer_get_time();
-    esp_err_t err = esp_http_client_open(cli, blen);
-    if (err != ESP_OK) {
-        return classify(cli, url, err, since(t0), d);
+    esp_err_t opened = esp_http_client_open(cli, body_bytes);
+    if (opened != ESP_OK) {
+        return classify(cli, url, opened, since(t0), d);
     }
     ESP_LOGI(TAG, "net open=ok ms=%u", since(t0));
 
-    if (blen > 0 && esp_http_client_write(cli, body, blen) != blen) {
+    if (body_bytes > 0 && esp_http_client_write(cli, body, body_bytes) != body_bytes) {
         esp_http_client_close(cli);
         snprintf(s_why, sizeof(s_why), "the request body was not sent");
         ESP_LOGW(TAG, "net done=body-unsent ms=%u", since(t0));
@@ -540,7 +552,7 @@ static esp_err_t run_stream(esp_http_client_handle_t cli, const char *url,
     int status = esp_http_client_get_status_code(cli);
     ESP_LOGI(TAG, "net http=%d len=%lld ms=%u", status, (long long) len,
              since(t0));
-    if (!meta_wants_body(cli, d, status, len)) {
+    if (!meta_wants_body(cli, d, status, len) || d->head) {
         esp_http_client_close(cli);
         ESP_LOGI(TAG, "net done=status-%d ms=%u", status, since(t0));
         return ESP_OK;
@@ -572,7 +584,7 @@ static esp_err_t run_stream(esp_http_client_handle_t cli, const char *url,
             break;
         }
         total += (size_t) got;
-        if (!sink(chunk, (size_t) got, ctx)) {
+        if (!sink(chunk, (size_t) got, sink_context)) {
             stopped_by_sink = true;
             break;
         }
@@ -782,7 +794,7 @@ esp_err_t cap_https_get_stream_meta(const char *url, cap_https_meta_t *meta,
     if (meta && meta->if_none_match) {
         esp_http_client_set_header(cli, "If-None-Match", meta->if_none_match);
     }
-    err = run_stream(cli, cfg.url, NULL, sink, ctx, &d);
+    err = run_stream(cli, cfg.url, NULL, 0, sink, ctx, &d);
     esp_http_client_cleanup(cli);
     free(pinned);
     return err;
@@ -812,7 +824,112 @@ esp_err_t cap_https_post_stream(const char *url, const char *content_type,
     }
     esp_http_client_set_header(cli, "Content-Type", content_type);
     apply_extra_header(cli, extra_header);
-    err = run_stream(cli, url, body, sink, ctx, &d);
+    err = run_stream(cli, url, body, body ? strlen(body) : 0, sink, ctx, &d);
     esp_http_client_cleanup(cli);
     return err;
+}
+
+/* ------------------------------------------------- any method, any header */
+
+static bool token_ok(const char *name)
+{
+    if (!name || !*name) {
+        return false;
+    }
+    for (const char *character = name; *character; character++) {
+        if (!((*character >= '0' && *character <= '9') || (*character >= 'A' && *character <= 'Z') || (*character >= 'a' && *character <= 'z') || strchr("!#$%&'*+-.^_`|~", *character))) {
+            return false;
+        }
+    }
+    return true;
+}
+
+static const char *const CLIENT_OWNED[] = { "Host", "Content-Length", "Transfer-Encoding", "Connection" };
+
+/* ESP_OK, or ESP_ERR_INVALID_ARG with s_why naming what is wrong with the request. */
+static esp_err_t request_ok(const cap_https_request_t *request, esp_http_client_method_t *method)
+{
+    static const struct { const char *name; esp_http_client_method_t method; bool body; } METHODS[] = {
+        { "GET", HTTP_METHOD_GET, false }, { "POST", HTTP_METHOD_POST, true }, { "PUT", HTTP_METHOD_PUT, true },
+        { "DELETE", HTTP_METHOD_DELETE, true }, { "HEAD", HTTP_METHOD_HEAD, false },
+    };
+    s_why[0] = '\0';
+    if (!request || !request->url || !request->method) {
+        snprintf(s_why, sizeof(s_why), "no method or url");
+        return ESP_ERR_INVALID_ARG;
+    }
+    bool body_allowed = false, known = false;
+    for (size_t row = 0; row < sizeof(METHODS) / sizeof(METHODS[0]); row++) {
+        if (!strcmp(request->method, METHODS[row].name)) {
+            *method = METHODS[row].method;
+            body_allowed = METHODS[row].body;
+            known = true;
+        }
+    }
+    if (!known) {
+        snprintf(s_why, sizeof(s_why), "method is not GET, POST, PUT, DELETE or HEAD");
+        return ESP_ERR_INVALID_ARG;
+    }
+    if (request->body_length && (!request->body || !body_allowed)) {
+        snprintf(s_why, sizeof(s_why), "%s carries no body", request->method);
+        return ESP_ERR_INVALID_ARG;
+    }
+    if (request->header_count > CAP_HTTPS_REQUEST_HEADERS_MAX || (request->header_count && !request->headers)) {
+        snprintf(s_why, sizeof(s_why), "more than %d headers", CAP_HTTPS_REQUEST_HEADERS_MAX);
+        return ESP_ERR_INVALID_ARG;
+    }
+    for (size_t row = 0; row < request->header_count; row++) {
+        const cap_https_header_t *header = &request->headers[row];
+        if (!token_ok(header->name) || !header->value || strpbrk(header->value, "\r\n")) {
+            snprintf(s_why, sizeof(s_why), "header %u is not a name and a one-line value", (unsigned) row + 1);
+            return ESP_ERR_INVALID_ARG;
+        }
+        for (size_t owned = 0; owned < sizeof(CLIENT_OWNED) / sizeof(CLIENT_OWNED[0]); owned++) {
+            if (!strcasecmp(header->name, CLIENT_OWNED[owned])) {
+                snprintf(s_why, sizeof(s_why), "%s is set by the client", CLIENT_OWNED[owned]);
+                return ESP_ERR_INVALID_ARG;
+            }
+        }
+    }
+    return ESP_OK;
+}
+
+esp_err_t cap_https_request_stream(const cap_https_request_t *request, cap_https_reply_t *reply,
+                                   cap_https_sink_t sink, void *sink_context)
+{
+    if (reply) {
+        reply->status = 0;
+        reply->length = -1;
+        reply->content_type[0] = '\0';
+    }
+    esp_http_client_method_t method = HTTP_METHOD_GET;
+    esp_err_t result = request_ok(request, &method);
+    if (result != ESP_OK) {
+        return result;
+    }
+    result = gate();
+    if (result != ESP_OK) {
+        return result;
+    }
+    diag_t diagnostics = { .reply = reply, .head = method == HTTP_METHOD_HEAD };
+    esp_http_client_config_t config = {
+        .url = request->url,
+        .method = method,
+        .disable_auto_redirect = true,
+        .crt_bundle_attach = esp_crt_bundle_attach,
+        .timeout_ms = timeout_for(request->url),
+        .event_handler = on_http_event,
+        .user_data = &diagnostics,
+    };
+    esp_http_client_handle_t cli = esp_http_client_init(&config);
+    if (!cli) {
+        snprintf(s_why, sizeof(s_why), "no memory for a client");
+        return ESP_ERR_NO_MEM;
+    }
+    for (size_t row = 0; row < request->header_count; row++) {
+        esp_http_client_set_header(cli, request->headers[row].name, request->headers[row].value);
+    }
+    result = run_stream(cli, request->url, request->body, request->body_length, sink, sink_context, &diagnostics);
+    esp_http_client_cleanup(cli);
+    return result;
 }

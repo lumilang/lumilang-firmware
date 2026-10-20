@@ -1,12 +1,12 @@
 {
   "capability": 1,
   "name": "https",
-  "version": "1.4.0",
+  "version": "1.5.0",
   "component": "cap_https",
   "header": "cap_https.h",
   "wasm_header": "cap_https_wasm.h",
-  "summary": "Request/response over HTTP or HTTPS, into a caller-owned buffer or a streaming sink, with the failure named; a conditional GET reports status, ETag and length, and can connect to an address its caller already checked.",
+  "summary": "Request/response over HTTP or HTTPS, into a caller-owned buffer or a streaming sink, with the failure named; a conditional GET reports status, ETag and length, and can connect to an address its caller already checked; any method with headers and a binary body streams its answer with the status and content type (NET-5).",
   "requires": [{ "cap": "tls", "range": "^1.1" }, { "cap": "tcp", "range": "^1.0" }],
-  "exposes": ["cap_https_get", "cap_https_post", "cap_https_get_stream", "cap_https_post_stream", "cap_https_get_stream_meta", "cap_https_why"],
+  "exposes": ["cap_https_get", "cap_https_post", "cap_https_get_stream", "cap_https_post_stream", "cap_https_get_stream_meta", "cap_https_request_stream", "cap_https_why"],
   "note": "cap_https_wasm.h is the same capability's module-facing half - the host functions a WASM-hosted plugin imports it by, in the shapes cap_wasm.h's import table can carry, and the second in this tree to declare a verb blocking (after `websocket`). It hands back the raw response body only - no JSON parsing, since a module built --target=wasm32 -nostdlib has no libc for one to link against; a caller does the same substring scanning native callers already do (tv_soap_value, probe_apps()'s \"version\" check). It is named here rather than left to each consumer's `uses` list so that `requires: [https]` grants it and the resolver still sees the ask."
 }

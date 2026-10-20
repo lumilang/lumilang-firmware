@@ -1,0 +1,35 @@
+{
+  "plugin": 1,
+  "id": "http-relay",
+  "version": "1.0.0",
+  "title": "HTTP request relay",
+  "kind": "library",
+  "component": "http_relay",
+  "symbol": "http_relay_api",
+  "summary": "Answers HREQ on the control channel: makes the HTTP request an agent asks for and streams the answer back in numbered frames. Development pushes only.",
+  "requires": [
+    {
+      "cap": "control",
+      "range": "^1.0"
+    },
+    {
+      "cap": "https",
+      "range": "^1.5"
+    }
+  ],
+  "uses": [],
+  "provides": [],
+  "provenance": {
+    "origin": "generated",
+    "request": "The owner asked on 2026-10-20 for the MCP server to ask a panel for an HTTP(S) request from where the panel stands (display-fleet#71), with the answer streamed back in numbered frames and no size limit on the panel (NET-5).",
+    "source": "plugin/plugins/http-relay",
+    "tested_against": [
+      "plugin/test/test_http_relay.c",
+      "plugin/test/test_cap_https_request_wire.c",
+      "plugin/plugins/http-relay/test/test_http_relay_qemu.py"
+    ],
+    "note": "Beside net-agent rather than inside it: net-agent is listed in the store, and this relay is a development tool that no shipped set carries (NET-5)."
+  },
+  "runtime_bounds": "none. Under PLG-1 this is linked into the image, so it has the whole address space and every capability the set carries (BIZ-10). One transfer runs as a job on the runtime's worker and holds it until it ends; a transfer past 64 MiB is stopped by the plugin itself.",
+  "icon": ""
+}
