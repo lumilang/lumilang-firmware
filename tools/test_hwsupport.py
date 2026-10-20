@@ -338,8 +338,8 @@ def held_level_roles(manifest, support):
     """HW-161: a touch_en and an SPI lcd_cs are held levels, not blocks; the cs waiver belongs to an expander that holds the lcd_cs, and fails without its table row."""
     verdicts = manifest["verdicts"]
     check(verdicts["waveshare_esp32_s3_touch_lcd_35"]["verdict"] == "supported", f"waveshare 3.5: {verdicts['waveshare_esp32_s3_touch_lcd_35']}")
-    for ident in ("m5stack_core_s3", "esp32_s3_korvo_2"):
-        check(verdicts[ident]["unknown"] == ["expander:address"] and verdicts[ident]["blocked"] == [], f"{ident} waits on its address only: {verdicts[ident]}")
+    check(verdicts["esp32_s3_korvo_2"]["unknown"] == ["expander:address"] and verdicts["esp32_s3_korvo_2"]["blocked"] == [], f"korvo-2 waits on its address only: {verdicts['esp32_s3_korvo_2']}")
+    check([each["node"] for each in verdicts["m5stack_core_s3"]["blocked"]] == ["pmic:AXP2101"], f"CoreS3's touch_en is no block, its PMIC backlight is: {verdicts['m5stack_core_s3']}")
     check(verdicts["elecrow_crowpanel_hmi_70_v3"]["touch"] == "driven", "a touch_int behind the expander still blocks the touch")
     check(verdicts["tft_espi_dustin_stt7789_esp32"]["unknown"] == ["wiring:cs"], "a missing cs with no expander is no longer unknown")
     catalogue = {str(each["id"]): each for each in hwsupport.generator.catalogue_document(hwsupport.ROOT)["boards"]}
