@@ -1470,23 +1470,28 @@ function wireTextAnswer(field, send, submit) {
   field.onkeydown = event => { if (event.key === 'Enter') send.onclick(); };
   field.focus();
 }
-// @req WEB-62 The lamp question in the page's language, with what the step drives; a blinking step offers the answers the probe offers: lit, dark, steady, again.
-const LAMP_ANSWERS = ['lit', 'dark', 'steady', 'again'];
+// @req WEB-62 @req WEB-90 The lamp question in the page's language: it names what it tests (the picture, the backlight, or a screen with nothing driven) and offers a flash, no change, or dark.
+const LAMP_ANSWERS = ['lit', 'steady', 'dark', 'again'];
 const blinks = commands => commands.some(command => /^lamp .*\bblink=\d+/.test(command));
 // The page words this question itself: a draw card always, any other when the service's step names it with options.
 const ownsQuestion = (step, asked) => DRAW_QUESTIONS.includes(asked.id) || !!step.question && step.question.id === asked.id && Array.isArray(step.question.options);
 function ownQuestion(step, translate) {
   const id = (step.question || step.asking).id;
   if (DRAW_QUESTIONS.includes(id)) return drawQuestion(id, step, translate);
-  if (id !== 'lamp.lit') return step.question;
-  const last = step.commands[step.commands.length - 1], pins = drivenPins([last]), blink = blinks([last]), shown = translate(/white=1/.test(last) ? 'ask.lamp.white' : 'ask.lamp.nothing');
-  if (!blink) {
-    const details = shown + (pins.length ? ' ' + translate('ask.lamp.pins', {pins: pins.join(', ')}) : '');
-    return {id: 'lamp.lit', text: translate('ask.lamp.lit'), details, preview: {kind: 'steady'}, options: [{value: 'lit', label: translate('ask.lamp.lit.yes')}, {value: 'dark', label: translate('ask.lamp.lit.no')}]};
+  return id === 'lamp.lit' ? lampQuestion(step, translate) : step.question;
+}
+const commandNumber = (command, key) => Number((new RegExp('\\b' + key + '=(\\d+)').exec(command) || [])[1]);
+function lampQuestion(step, translate) {
+  const last = step.commands[step.commands.length - 1], pins = drivenPins([last]), white = /white=1/.test(last), shown = translate(white ? 'ask.lamp.white' : 'ask.lamp.nothing');
+  const seconds = Math.round(commandNumber(last, 'hold') / 1000);
+  if (!blinks([last])) {
+    const nothing = !pins.length && !white, details = shown + (pins.length ? ' ' + translate('ask.lamp.pins', {pins: pins.join(', ')}) : '');
+    return {id: 'lamp.lit', text: nothing ? translate('ask.lamp.bare', {seconds}) : translate('ask.lamp.lit'), details, preview: {kind: nothing ? 'glow' : 'steady'},
+            options: [{value: 'lit', label: translate('ask.lamp.lit.yes')}, {value: 'dark', label: translate('ask.lamp.lit.no')}]};
   }
   const details = pins.length ? shown + ' ' + translate(/pins=\d+:0/.test(last) ? 'ask.lamp.pins.blink.low' : 'ask.lamp.pins.blink', {pins: pins.join(', ')}) : translate('ask.lamp.frame');
   const offered = step.asking.opts.map(option => option.v);
-  return {id: 'lamp.lit', text: translate('ask.lamp.blink'), details, preview: {kind: 'blink', rate: Number((/\bblink=(\d+)/.exec(last) || [])[1])},
+  return {id: 'lamp.lit', text: translate(pins.length ? 'ask.lamp.backlight' : 'ask.lamp.pixels', {seconds}), details, preview: {kind: 'blink', rate: commandNumber(last, 'blink')},
           options: LAMP_ANSWERS.filter(value => offered.includes(value)).map(value => ({value, label: translate('ask.lamp.blink.' + value)}))};
 }
 // @req WEB-68 - the colour checks of HW-111 in the page's words: one preview of what the probe drew, a button per answer it offers, and its own I do not know.
@@ -1538,6 +1543,7 @@ function stripeColour(position) {
 function previewHtml(preview, tx) {
   const frame = (kind, description, inner, extra) => '<div class="fpprev" data-preview="' + kind + '"' + (extra || '') + ' role="img" aria-label="' + description + '">' + inner + '</div>';
   if (preview.kind === 'steady') return frame('steady', tx('preview.steady.alt'), '<span class="fpsw" data-colour="white"></span>');
+  if (preview.kind === 'glow') return frame('glow', tx('preview.glow.alt'), '<span class="fpsw" data-glow="1">' + tx('preview.glow.lit') + '</span><span class="fpsw" data-colour="black">' + tx('preview.glow.dark') + '</span>');
   if (preview.kind === 'blink') {
     const seconds = String(preview.rate / 1000).replace('.', tx('step.ask.decimal'));
     return frame('blink', tx('preview.blink.alt', {seconds}), '<span class="fpsw fpsw-blink" data-colour="white" style="animation-duration:' + preview.rate + 'ms"></span>' +

@@ -1744,9 +1744,11 @@ const BLINKING = group => ({kind: 'lamp', why: '', question: BLINK_QUESTION, com
   'lamp ' + (group ? 'pins=' + group + ' ' : '') + 'white=1 hold=20000 blink=1000']});
 const blinkPage = (group, options = {}) => consentPage(Object.assign({svc: fpSession.service({candidates: [WEAK], steps: [SCAN, BLINKING(group)]})}, options));
 const WORDS = {en: {blink: 'The screen backlight pins blink for a few seconds.', pins: 'It blinks GPIO 5, 6.', low: 'It blinks GPIO 5, 6 low.', frame: 'The probe blinks the screen between white and black.',
-                    labels: ['I see it blink', 'I see nothing', 'I see a steady glow', 'Show me again'], unsure: 'I don’t know'},
+                    labels: ['It flashes', 'It does not change: it stays lit, even if only dark grey', 'It is completely dark', 'Show me again'], unsure: 'I don’t know',
+                    pixels: 'This tests the picture:', backlight: 'This tests the backlight:', seconds: 'for up to 20 seconds'},
                'de-DE': {blink: 'Die Pins der Bildschirm-Hintergrundbeleuchtung blinken einige Sekunden lang.', pins: 'Sie lässt GPIO 5, 6 blinken.', low: 'Sie lässt GPIO 5, 6 blinken, auf niedrig geschaltet.',
-                         frame: 'Die Probe lässt den Bildschirm zwischen Weiß und Schwarz blinken.', labels: ['Ich sehe es blinken', 'Ich sehe nichts', 'Ich sehe ein dauerhaftes Leuchten', 'Zeig es mir noch einmal'], unsure: 'Weiß ich nicht'}};
+                         frame: 'Die Probe lässt den Bildschirm zwischen Weiß und Schwarz blinken.', labels: ['Er blinkt', 'Er ändert sich nicht: er bleibt beleuchtet, auch nur dunkelgrau', 'Er ist ganz dunkel', 'Zeig es mir noch einmal'], unsure: 'Weiß ich nicht',
+                         pixels: 'Das testet das Bild:', backlight: 'Das testet die Hintergrundbeleuchtung:', seconds: 'bis zu 20 Sekunden'}};
 
 scenario('the consent card of a blinking lamp step says the backlight pins blink, in English and German; a steady step says nothing of it', async function blinkConsent() {
   for (const language of ['en-US', 'de-DE']) {
@@ -1758,7 +1760,7 @@ scenario('the consent card of a blinking lamp step says the backlight pins blink
   check(inBox(steady, 'fpConsent') && !inBox(steady, 'fpConsentBlink'), 'a step without blink= does not claim a blink');
 });
 
-scenario('the lamp question of a blinking step offers blinks, dark, lit but steady and show me again, then I do not know, in both languages; the pins are said to blink', async function blinkQuestion() {
+scenario('the lamp question of a blinking step offers a flash, no change and dark, then show me again and I do not know, in both languages, and names what it tests and how long it waits', async function blinkQuestion() {
   for (const [language, key] of [['en-US', 'en'], ['de-DE', 'de-DE']]) {
     const words = WORDS[key], page = await blinkPage('5:1,6:1', {page: {lang: language}});
     page.click('fpTry');
@@ -1766,7 +1768,8 @@ scenario('the lamp question of a blinking step offers blinks, dark, lit but stea
     const text = plain(page).join(' | ');
     check(text.includes(words.pins) && words.labels.every((label, index) => text.includes('[' + label + ']') && inBox(page, 'fpAnswer' + index)) && text.includes('[' + words.unsure + ']'),
           language + ': the pins blink, four answers and the escape: ' + text);
-    check(!inBox(page, 'fpAnswer4') && !/service (lit|dark|steady|again)|Watch the screen/.test(text), 'the service’s words never show');
+    check(text.includes(words.backlight) && !text.includes(words.pixels) && text.includes(words.seconds), language + ': pins blink, so the backlight is named, not the picture, and the wait is said');
+    check(!inBox(page, 'fpAnswer4') && !/service (lit|dark|steady|again)|\(the service\)/.test(text), 'the service’s words never show');
   }
   const low = await blinkPage('5:0,6:0');
   low.click('fpTry');
@@ -1776,10 +1779,11 @@ scenario('the lamp question of a blinking step offers blinks, dark, lit but stea
   frame.click('fpTry');
   await frame.clock.advance(100);
   check(plain(frame).some(line => line.includes(WORDS['de-DE'].frame)) && !plain(frame).some(line => line.includes('GPIO')), 'no pins: the frame blinks: ' + plain(frame).join(' | '));
+  check(plain(frame).some(line => line.includes(WORDS['de-DE'].pixels)) && !plain(frame).some(line => line.includes(WORDS['de-DE'].backlight)), 'no pins: the picture is named, not the backlight');
 });
 
 scenario('each answer goes to the probe as its own value, and show me again puts the question afresh without answering it', async function blinkAnswers() {
-  for (const [index, value] of ['lit', 'dark', 'steady'].entries()) {
+  for (const [index, value] of ['lit', 'steady', 'dark'].entries()) {
     const page = await blinkPage('5:1,6:1');
     page.click('fpTry');
     await page.clock.advance(100);
@@ -1802,7 +1806,7 @@ scenario('one agreement covers a lamp search of several blinking steps: the seco
   const page = await consentPage({svc: fpSession.service({candidates: [WEAK], steps: [SCAN, BLINKING('5:1'), BLINKING('6:1')]})});
   page.click('fpTry');
   await page.clock.advance(100);
-  page.click('fpAnswer1');
+  page.click('fpAnswer2');
   await page.clock.advance(100);
   check(!inBox(page, 'fpConsent') && driven(page).filter(line => /^lamp (pins|white)/.test(line)).join() === 'lamp pins=5:1 white=1 hold=20000 blink=1000,lamp pins=6:1 white=1 hold=20000 blink=1000' &&
         rowsPosted(page).filter(row => row.t === 'consent').length === 1, 'two blinking steps, one consent line: ' + driven(page).join(' | '));
@@ -1814,15 +1818,21 @@ scenario('mutation: planted slips in the lamp question and the blink test turn t
   const translate = (key, values) => key + (values ? JSON.stringify(values) : '');
   const ask = (code, command, offered) => code.ownQuestion({question: {id: 'lamp.lit', options: []}, commands: [command], asking: {opts: offered.map(v => ({v, l: v}))}}, translate);   // namecheck: ok the probe's ask option keys are v and l
   const probes = code => {
-    const full = ask(code, 'lamp pins=5:1,6:1 white=1 hold=20000 blink=1000', ['lit', 'dark', 'steady', 'again']), older = ask(code, 'lamp pins=5:1 white=1 hold=20000 blink=1000', ['lit', 'dark']);
-    return [full.text === 'ask.lamp.blink' && full.options.map(option => option.value).join() === 'lit,dark,steady,again', older.options.map(option => option.value).join() === 'lit,dark',
-            ask(code, 'lamp pins=5:0 white=1 hold=20000 blink=1000', ['lit']).details.includes('ask.lamp.pins.blink.low'), ask(code, 'lamp white=1 hold=20000 blink=1000', ['lit']).details.includes('ask.lamp.frame'),
-            ask(code, 'lamp pins=5:1 white=1 hold=20000', ['lit', 'dark']).text === 'ask.lamp.lit' && code.blinks(['lamp map clear']) === false];
+    const all = ['lit', 'dark', 'steady', 'again'], full = ask(code, 'lamp pins=5:1,6:1 white=1 hold=20000 blink=1000', all), frame = ask(code, 'lamp white=1 hold=20000 blink=1000', all);
+    const older = ask(code, 'lamp pins=5:1 white=1 hold=20000 blink=1000', ['lit', 'dark']), bare = ask(code, 'lamp hold=20000', ['lit', 'dark']), legacy = ask(code, 'lamp pins=5:1 white=1 hold=20000', ['lit', 'dark']);
+    return [frame.text === 'ask.lamp.pixels{"seconds":20}', full.text === 'ask.lamp.backlight{"seconds":20}', full.options.map(option => option.value).join() === 'lit,steady,dark,again', older.options.map(option => option.value).join() === 'lit,dark',
+            ask(code, 'lamp pins=5:0 white=1 hold=20000 blink=1000', ['lit']).details.includes('ask.lamp.pins.blink.low'), frame.details.includes('ask.lamp.frame'),
+            legacy.text === 'ask.lamp.lit' && code.blinks(['lamp map clear']) === false,
+            bare.text === 'ask.lamp.bare{"seconds":20}' && bare.preview.kind === 'glow' && bare.options.map(option => option.value).join() === 'lit,dark'];
   };
-  check(probes(build(source)).every(Boolean), 'the real code passes its five probes: ' + probes(build(source)).join());
-  for (const [name, from, to, index] of [['the answers are not cut to what the probe offers', 'LAMP_ANSWERS.filter(value => offered.includes(value))', 'LAMP_ANSWERS', 1],
-      ['a steady step is taken for a blinking one', "/^lamp .*\\bblink=\\d+/", '/^lamp /', 4], ['the second pass is not said to be low', "/pins=\\d+:0/.test(last) ? 'ask.lamp.pins.blink.low' : ", '', 2],
-      ['the frame blink is not told from the pins', "pins.length ? shown + ' ' + translate(", "true ? shown + ' ' + translate(", 3]]) {
+  check(probes(build(source)).every(Boolean), 'the real code passes its eight probes: ' + probes(build(source)).join());
+  for (const [name, from, to, index] of [['the answers are not cut to what the probe offers', 'LAMP_ANSWERS.filter(value => offered.includes(value))', 'LAMP_ANSWERS', 3],
+      ['a steady step is taken for a blinking one', "/^lamp .*\\bblink=\\d+/", '/^lamp /', 6], ['the second pass is not said to be low', "/pins=\\d+:0/.test(last) ? 'ask.lamp.pins.blink.low' : ", '', 4],
+      ['the frame blink is not told from the pins', "pins.length ? shown + ' ' + translate(", "true ? shown + ' ' + translate(", 5],
+      ['the backlight test is worded as the picture test', "translate(pins.length ? 'ask.lamp.backlight' : 'ask.lamp.pixels', {seconds})", "translate('ask.lamp.pixels', {seconds})", 1],
+      ['the picture test is worded as the backlight test', "translate(pins.length ? 'ask.lamp.backlight' : 'ask.lamp.pixels', {seconds})", "translate('ask.lamp.backlight', {seconds})", 0],
+      ['the answers are not in the order flash, no change, dark', "const LAMP_ANSWERS = ['lit', 'steady', 'dark', 'again']", "const LAMP_ANSWERS = ['lit', 'dark', 'steady', 'again']", 2],
+      ['a step that drives nothing is asked as a lit white one', "nothing ? translate('ask.lamp.bare', {seconds}) : translate('ask.lamp.lit')", "translate('ask.lamp.lit')", 7]]) {
     check(source.includes(from), 'the mutant ' + name + ' finds its place');
     check(!probes(build(source.replace(from, to)))[index], 'the mutant stays caught: ' + name);
   }

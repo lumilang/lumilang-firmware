@@ -13,7 +13,7 @@ const os = require('os');
 const path = require('path');
 const {createRequire} = require('module');
 const {loadSettled, detectPage, openDetect, generatePage, fakeBoards, fpSession, probeSteps, API, HELLO} = require('./pageharness');   // namecheck: ok the harness's own exports
-const {BOARD, STRONG, SIGNED} = require('./test_page_fp');
+const {BOARD, STRONG, WEAK, SCAN, SIGNED, consentPage} = require('./test_page_fp');
 const {probe, service: repairService, OPTIONS} = require('./test_page_probefirst');
 const {clickValue} = require('./pageanswer');
 
@@ -97,12 +97,24 @@ async function barsRun() {
   clickValue(page, 'yellow'); shots.push(snapshot(page, 'bars-right'));
   return shots;
 }
+// The lamp question on its three kinds of step: the frame flashing, the backlight pins blinking, and nothing driven (WEB-90).
+async function lampRun() {
+  const shots = [];
+  for (const [label, command] of [['lamp-pixels', 'lamp white=1 hold=20000 blink=1000'], ['lamp-backlight', 'lamp pins=5:1 white=1 hold=20000 blink=1000'], ['lamp-bare', 'lamp hold=20000']]) {
+    const step = {kind: 'lamp', why: '', question: {id: 'lamp.lit', text: 'Is it lit? (the service)', options: ['lit', 'dark'].map(value => ({value, label: value}))}, commands: [command]};
+    const page = await consentPage({svc: fpSession.service({candidates: [WEAK], steps: [SCAN, step]})});
+    page.click('fpTry');
+    await page.clock.advance(100);
+    shots.push(snapshot(page, label));
+  }
+  return shots;
+}
 // Every card a run can show, once: the browser replays these.
 async function cardTour() {
   const {shots} = await detectionRun();
   const none = await fpSession({fp: BOARD, identify: true, svc: fpSession.service({candidates: [], steps: [{kind: 'none', commands: [], why: ''}]})});
   const unknown = await fpSession({fp: BOARD, identify: true, svc: withFinding(fpSession.service({candidates: [], steps: [{kind: 'none', commands: [], why: ''}]}))});
-  return shots.concat(snapshot(none, 'none'), snapshot(unknown, 'not-recognised'), await drawRun(), await barsRun());
+  return shots.concat(snapshot(none, 'none'), snapshot(unknown, 'not-recognised'), await drawRun(), await barsRun(), await lampRun());
 }
 
 async function shellScenarios({check, scenario}) {
