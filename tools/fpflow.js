@@ -662,8 +662,7 @@ function makeFingerprint(env) {
     renderConfirm();
   }
   function countdown() {
-    const confirm = F.confirm;
-    if (!confirm || confirm.state !== 'asking') return;
+    if (!F.confirm || F.confirm.state !== 'asking') return;
     renderConfirm();
     env.setTimeout(countdown, 1000);
   }
@@ -671,8 +670,9 @@ function makeFingerprint(env) {
     const confirm = F.confirm, box = $('fpConfirm');
     $('fpCheck').dataset.state = 'active'; if (env.enter) env.enter('check');
     if (confirm.state === 'waiting') { box.innerHTML = '<p>' + tx('confirm.wait') + '</p>'; delete box.dataset.shape; return; }
-    drawConfirm(confirm, {box, $, tx, escapeHtml: esc, send: env.send, seconds: confirmSecondsLeft(confirm.until, now())});
+    drawConfirm(confirm, {box, $, tx, escapeHtml: esc, send: env.send, seconds: confirmSecondsLeft(confirm.until, now()), orient});
   }
+  const orient = makeOrient({flow: F, environment: env, $, tx, translate: t, loop, redraw: () => renderConfirm(), failed: text => screenFailed(text)});   // @req WEB-91
   // null: no verdict came (a panel from before HW-73, or no display), and the proof goes on as it did.
   async function glassSaid(message) {
     env.clearTimeout(F.confirmTimer);
@@ -683,7 +683,7 @@ function makeFingerprint(env) {
     const attempted = installed(message);
     // The report is asked for too: a reverted first install comes back not set up, and lists nothing by itself.
     if (message) env.setTimeout(() => env.send('screen'), 6000);
-    if (message && message.state !== 'kept') { screenReverted(message); return; }
+    if (message && message.state !== 'kept') { screenReverted(message); orient.late(() => screenReverted(message)); return; }
     $('fpConfirm').innerHTML = confirmNoticeHtml(message, F.confirm.method, !verified(), tx);
     await attempted;   // the attempt reaches the service before the outcome that rests on it
     const next = F.confirm.method === 'skipped' ? skipProof : proofStep;
@@ -694,7 +694,6 @@ function makeFingerprint(env) {
     $('fpConfirm').innerHTML = '';
     screenFailed(t('confirm.reverted', {why: t('confirm.why.' + (message.reason || 'timeout'))}) + (unreached ? ' ' + t('confirm.corners', {corners: unreached}) : '') + paperCheck(F.confirm, t), true);
   }
-
   // --- the panel's report of a verdict (HW-72): posted unless the box is ticked, then acknowledged ----------------
   // A report to post: well formed, not posted yet, and sharing on.
   const postable = report => !!report && !env.shareOff() && /^[0-9a-f]{32}$/.test(String(report.id)) && !F.posted.has(report.id);
@@ -714,7 +713,6 @@ function makeFingerprint(env) {
     if (!out || out.rejected === 404) { F.posted.delete(id); return; }   // unreachable, busy or not there yet: the panel keeps it
     env.send((out.rejected ? 'screen refused ' : 'screen ack ') + id);
   }
-
   async function proofStep() {
     if (F.proof) return;
     F.t.flash1 = now();
@@ -774,7 +772,7 @@ function makeFingerprint(env) {
   const failButtons = () => '<p><button class="link" id="fpMirror">' + tx('proof.mirror') + '</button> ' +
     '<button class="link" id="fpBlank">' + tx('proof.blank') + '</button></p>';
   function wireFail() {
-    $('fpMirror').onclick = () => screenFailed(t('fail.mirror'));
+    $('fpMirror').onclick = () => (env.orientLine ? orient.card($('fpProof'), () => renderProof()) : screenFailed(t('fail.mirror')));
     $('fpBlank').onclick = () => screenFailed(t('fail.blank'));
   }
 
@@ -999,7 +997,7 @@ function makeFingerprint(env) {
     if (sessions().some(s => s.del)) deleteRecords(true).then(m => m && env.log('[identify records: ' + m.trim() + ']'));
   }
 
-  return {say: t, stop, probeCard: answer => probeCardHtml(answer, env.probeCurrent || [], t, tx), testPlan, testBoard, passed: (board, line) => !!F.passedLine && F.passedLine.board === board && F.passedLine.line === line, init, begin, running, redraw: () => { if (B()) renderChoice(); }, isRunning: () => F.running, identifying, onRecord, onRaw, onLine: line => { G.line(line); loopLine(line); }, onHello, unsupported, picked, setupDone, keepUnverified: () => { F.skipNext = true; }, proofUnsupported, onConfirm, onScreen};
+  return {say: t, stop, probeCard: answer => probeCardHtml(answer, env.probeCurrent || [], t, tx), testPlan, testBoard, passed: (board, line) => !!F.passedLine && F.passedLine.board === board && lineOriented(F.passedLine.line, [0, 0, 0]) === lineOriented(line, [0, 0, 0]), init, begin, running, redraw: () => { if (B()) renderChoice(); }, isRunning: () => F.running, identifying, onRecord, onRaw, onLine: line => { G.line(line); loopLine(line); }, onHello, unsupported, picked, setupDone, keepUnverified: () => { F.skipNext = true; }, proofUnsupported, onConfirm, onScreen};
 }
 
 // The one markup of the Wi-Fi card; Install mode hides Save, the Install button being its primary.
@@ -1137,11 +1135,13 @@ const paperCheck = (confirm, translate) => (confirm.paper ? ' ' + translate('con
 const typedInput = confirm => ['digits', 'keys'].includes(confirm.input);
 // @req HW-134
 // Drawn again only when its shape changes: a redraw on every tick replaced the code field and dropped what was typed and the focus.
-function drawConfirm(confirm, {box, $, tx, escapeHtml, send, seconds}) {
-  const shape = confirmCardHtml(confirm, tx, escapeHtml);
+function drawConfirm(confirm, {box, $, tx, escapeHtml, send, seconds, orient}) {
+  const shape = confirm.orient ? orientCardHtml(tx) : confirmCardHtml(confirm, tx, escapeHtml);
   if (box.dataset.shape !== shape) {
     box.dataset.shape = shape;
     box.innerHTML = '<p id="fpConfirmHead"></p>' + shape;
+    if (confirm.orient) { orient.wire(); $('fpConfirmHead').innerHTML = confirmHeadHtml(confirm, seconds, tx); return; }
+    $('fpOrient').onclick = () => orient.open();
     // Picture right, touch wrong: the panel goes on with the digits; nothing usable: reverted now, not in 30 s.
     if (confirm.input === 'touch') $('fpTouchWrong').onclick = () => send('screen digits');
     $('fpNothing').onclick = () => send('setup restore');
@@ -1167,7 +1167,69 @@ function confirmCardHtml(confirm, tx, escapeHtml) {
     (confirm.msg ? '<p class="hint">' + escapeHtml(confirm.msg) + '</p>' : '') +
     '<p>' + (touch ? '<button class="link" id="fpTouchWrong">' + tx('confirm.touchwrong') + '</button> ' : '') +   // @req WEB-82: two buttons at most, the rest are links
     '<button class="mini" id="fpNothing">' + tx('confirm.nothing') + '</button> ' +
-    '<button class="' + (typed ? 'link' : 'mini') + '" id="fpSkip">' + tx('confirm.skip') + '</button></p>';
+    '<button class="' + (typed ? 'link' : 'mini') + '" id="fpSkip">' + tx('confirm.skip') + '</button> ' +
+    '<button class="link" id="fpOrient">' + tx('orient.link') + '</button></p>';
+}
+
+// @req WEB-91. A picture's turn as [swap, mirror x, mirror y]: the RGB driver swaps the axes first and mirrors the result, so a point lands at mirror(swap(point)).
+const ORIENT_SHAPES = {mirror_x: [0, 1, 0], upside_down: [0, 1, 1], mirror_y: [0, 0, 1], turn_cw: [1, 1, 0], turn_ccw: [1, 0, 1], transpose: [1, 0, 0], transpose_anti: [1, 1, 1]};
+const ORIENT_TRIES = 3;
+// `second` first, then `first`.
+const orientAfter = (first, second) => [first[0] ^ second[0], first[1] ^ (first[0] ? second[2] : second[1]), first[2] ^ (first[0] ? second[1] : second[2])];
+const orientUndone = turn => (turn[0] ? [1, turn[2], turn[1]] : turn);
+// The wiring that makes a picture upright, from the wiring it was drawn with and the shape the person saw (the glass's own turn is what is left over).
+const orientCorrected = (wiring, seen) => orientAfter(wiring, orientUndone(seen));
+const orientWord = (line, key) => { const found = new RegExp('(?:^| )' + key + '=(\\d+)').exec(line); return found ? Number(found[1]) : 0; };
+const orientationOf = line => [orientWord(line, 'swap_xy'), orientWord(line, 'mirror_x'), orientWord(line, 'mirror_y')];
+function lineOriented(line, wiring) {
+  const words = line.split(' ').filter(word => !/^(?:swap_xy|mirror_x|mirror_y)=/.test(word));
+  return words.concat('swap_xy=' + wiring[0], 'mirror_x=' + wiring[1], 'mirror_y=' + wiring[2]).join(' ');
+}
+// How the sample letter F looks in a shape, as the CSS matrix that draws it: x' = a x + c y, y' = b x + d y.
+const orientMatrix = turn => (turn[0] ? [0, turn[2] ? -1 : 1, turn[1] ? -1 : 1, 0] : [turn[1] ? -1 : 1, 0, 0, turn[2] ? -1 : 1]);
+function orientCardHtml(tx) {
+  const tiles = Object.keys(ORIENT_SHAPES).map((name, index) =>
+    '<button class="btn ghost" id="fpOrient' + index + '" data-v="' + name + '" aria-label="' + tx('orient.shape.' + name) + '">' +
+    '<span class="fporient" style="display:inline-block;transform:matrix(' + orientMatrix(ORIENT_SHAPES[name]).join(',') + ',0,0)">F</span> ' + tx('orient.shape.' + name) + '</button>').join(' ');
+  return '<p><strong>' + tx('orient.head') + '</strong></p><div class="fpaskgrid" data-options="7">' + tiles + '</div><p class="hint">' + tx('orient.hint') +
+    '</p><p><button class="link" id="fpOrientBack">' + tx('orient.back') + '</button></p>';
+}
+
+// @req WEB-91. The person names the shape the text has on the glass; the page sends the line that undoes it and the panel asks again.
+function makeOrient({flow, environment, $, tx, translate, loop, redraw, failed}) {
+  let tries = 0;
+  const orient = {
+    open() { flow.confirm.orient = true; redraw(); },
+    // The tiles, wired; `back` draws what they replaced.
+    wire(back) {
+      Object.keys(ORIENT_SHAPES).forEach((name, index) => { $('fpOrient' + index).onclick = () => orient.send(name); });
+      $('fpOrientBack').onclick = back || (() => { flow.confirm.orient = false; $('fpConfirm').dataset.shape = ''; redraw(); });
+    },
+    send(name) {
+      if (tries >= ORIENT_TRIES) { failed(translate('fail.mirror')); return; }
+      let refused = false;
+      const sent = environment.orientLine(line => {
+        const wiring = orientCorrected(orientationOf(line), ORIENT_SHAPES[name]), next = lineOriented(line, wiring);
+        if (wiring[0] && orientWord(line, 'w') !== orientWord(line, 'h')) { refused = true; return null; }   // the RGB driver clips a swapped picture to a square
+        environment.detail('orientation ' + (++tries) + ' of ' + ORIENT_TRIES + ': the text looked ' + name + '; sent swap_xy=' + wiring[0] + ' mirror_x=' + wiring[1] + ' mirror_y=' + wiring[2]);
+        if (loop.installed || flow.passedLine) loop.installed = {line: next, board: flow.passedLine ? flow.passedLine.board : loop.installed.board};   // a kept verdict, from the proof too, is the corrected line's
+        environment.clearTimeout(flow.confirmTimer);
+        flow.confirm = flow.proof = null;
+        $('fpProof').innerHTML = '';
+        return next;
+      });
+      if (!sent) failed(translate(refused ? 'orient.nonsquare' : 'fail.mirror'));
+    },
+    // The same card where no check is running: the proof's answer, and a check that went back.
+    card(host, back) { host.innerHTML = orientCardHtml(tx); orient.wire(back); },
+    // After a revert: the countdown can run out while the shapes are read.
+    late(back) {
+      if (!environment.orientLine) return;
+      $('fpProof').innerHTML += '<p><button class="link" id="fpOrientLate">' + tx('orient.link') + '</button></p>';
+      $('fpOrientLate').onclick = () => orient.card($('fpProof'), back);
+    },
+  };
+  return orient;
 }
 
 function consentAction(step) {

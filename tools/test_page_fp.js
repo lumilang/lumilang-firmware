@@ -143,6 +143,8 @@ scenario('reverted on the glass: the page names the corners not reached and star
   await confirmOnGlass(page, {state: 'reverted', input: 'touch', reason: 'timeout', unreached: ['bottom-left', 'bottom-right'], back_on: ''});
   const said = page.$('fpProof').innerHTML;
   check(said.includes('last working setup') && said.includes('bottom left, bottom right') && !proofSent(page), 'said: ' + said.slice(0, 200));
+  page.click('fpOrientLate');   // @req WEB-91: the countdown can run out while the shapes are read
+  check(page.$('fpProof').innerHTML.split('data-v="').length === 8, 'after the revert the shapes are still offered');
 });
 
 scenario('picture right, touch wrong turns the test into the digits; nothing usable reverts at once', async function confirm5() {
@@ -158,6 +160,66 @@ scenario('picture right, touch wrong turns the test into the digits; nothing usa
   page.click('fpNothing');
   await page.clock.advance(1);
   check(page.sim.sent.includes('setup restore'), 'nothing usable: setup restore, now');
+});
+
+// @req WEB-91. The pure part of the orientation answer, cut out of the page's source: every glass turn against every wiring.
+function orientationFunctions() {
+  const source = fs.readFileSync(path.join(__dirname, 'fpflow.js'), 'utf8');
+  const part = source.slice(source.indexOf('// @req WEB-91. A picture'), source.indexOf('function orientCardHtml'));
+  return new Function(part + '; return {ORIENT_SHAPES, orientCorrected, orientationOf, orientWord, lineOriented, orientMatrix};')();
+}
+// ESP-IDF's rgb_lcd_rotation_sw.h on a square: where a point lands for a wiring [swap, mirror x, mirror y] (the swap first).
+const drawn = (wiring, [x, y], size) => { const [column, row] = wiring[0] ? [y, x] : [x, y]; return [wiring[1] ? size - 1 - column : column, wiring[2] ? size - 1 - row : row]; };
+const GLASS_TURNS = [[0, 0, 0], [0, 1, 0], [0, 0, 1], [0, 1, 1], [1, 0, 0], [1, 1, 0], [1, 0, 1], [1, 1, 1]];
+
+scenario('every glass turn and every wiring: the corrected wiring draws the picture upright (WEB-91)', async function orientAlgebra() {
+  const {ORIENT_SHAPES: shapes, orientCorrected} = orientationFunctions();
+  const probe = [[0, 0], [1, 0], [0, 2]], size = 3, same = (left, right) => left[0] === right[0] && left[1] === right[1];
+  for (const glass of GLASS_TURNS) for (const wiring of GLASS_TURNS) {
+    // The glass's own turn is what stays: what the person sees is the glass turn after the wiring's.
+    const seen = point => drawn(glass, drawn(wiring, point, size), size);
+    const name = Object.keys(shapes).find(key => probe.every(point => same(drawn(shapes[key], point, size), seen(point))));
+    const upright = glass.join() === '0,0,0' && wiring.join() === '0,0,0';
+    if (!name) { check(wiring.join() === wiring.join() && probe.every(point => same(seen(point), point)), 'a picture already upright needs no answer'); continue; }
+    const fixed = orientCorrected(wiring, shapes[name]);
+    check(probe.every(point => same(drawn(glass, drawn(fixed, point, size), size), point)), 'glass ' + glass + ' wiring ' + wiring + ' seen ' + name + ' gives ' + fixed + ', which is not upright');
+    check(!upright, 'upright is not a shape');
+  }
+});
+
+scenario('a width and a height are read whole, so a panel that is not square is told from one that is (WEB-91)', async function orientSquare() {
+  const {orientWord, lineOriented} = orientationFunctions();
+  check(orientWord('id=x w=480 h=320 swap_xy=0', 'w') === 480 && orientWord('id=x w=480 h=320', 'h') === 320, 'w and h are read whole');
+  check(lineOriented('id=x w=1 swap_xy=1 mirror_x=1', [0, 0, 0]) === lineOriented('id=x w=1', [0, 0, 0]), 'the gate compares a line without its orientation words');
+});
+
+scenario('the screen check names the text mirrored: the corrected line is sent, asked again, at most three times, each in Details (WEB-91)', async function orientFlow() {
+  const page = await pickedAndStored();
+  const settings = () => page.sim.sent.filter(line => line.indexOf('setup ') === 0 && line.indexOf('setup restore') < 0);
+  const words = line => ['swap_xy', 'mirror_x', 'mirror_y'].map(key => (new RegExp(' ' + key + '=(\\d)').exec(line) || [0, '-'])[1]).join('');
+  const asked = async () => { page.sim.say({t: 'confirm', state: 'asking', input: 'touch', seconds: 30, target_px: 74}); await page.clock.advance(50); };
+  await asked();
+  check(page.$('fpConfirm').innerHTML.includes('id="fpOrient"') && !/class="(btn|mini)" id="fpOrient"/.test(page.$('fpConfirm').innerHTML), 'the answer is a link on the check');
+  const first = words(settings().at(-1));
+  page.click('fpOrient');
+  check(page.$('fpConfirm').innerHTML.split('data-v="').length === 8 && page.$('fpConfirm').innerHTML.includes('mirrored left to right'), 'seven shapes are offered');
+  page.click('fpOrientBack');
+  check(page.$('fpConfirm').innerHTML.includes('id="fpNothing"'), 'Back returns to the check');
+  const rounds = [['fpOrient0', 'mirror_x'], ['fpOrient1', 'upside_down'], ['fpOrient2', 'mirror_y']];
+  const before = settings().length;
+  for (const [id] of rounds) {
+    page.click('fpOrient'); page.click(id); await page.clock.advance(50);
+    page.sim.say({t: 'setup', stored: true, mac: page.sim.mac, note: 'stored'}); await page.clock.advance(50);
+    page.sim.say({t: 'panel', mac: page.sim.mac, chip: 'ESP32-S3', version: '0.1.0', cfg: 'stored', id: 'x', panel: '480x480'}); await page.clock.advance(300);
+    await asked();
+  }
+  const sentNow = settings().slice(before).map(words);
+  check(sentNow.length === 3 && sentNow[0] !== first, 'three corrected lines went out: ' + first + ' then ' + sentNow);
+  check(sentNow[0].slice(1) === (first.slice(1).split('').map((bit, at) => (at === 0 ? 1 - Number(bit) : Number(bit))).join('')), 'a mirrored left to right text flips mirror_x alone: ' + first + ' -> ' + sentNow[0]);
+  const log = page.$('flashLog').textContent;
+  check((log.match(/orientation \d of 3: the text looked/g) || []).length === 3 && log.includes('mirror_x=') , 'Details names each attempt: ' + log.slice(-300));
+  page.click('fpOrient'); page.click('fpOrient0'); await page.clock.advance(50);
+  check(settings().length === before + 3 && page.$('fpProof').innerHTML.includes('upside down or mirrored'), 'a fourth is not sent and the page says it cannot correct it');
 });
 
 scenario('a board without touch or keys: the digits typed here go to the panel', async function confirm3() {
