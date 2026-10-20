@@ -1,0 +1,105 @@
+{
+  "about": "Cases of the wake-source rules, read by panel/test/test_wake_source.c (through wake_vectors_tables.py) and by the board check. Targets are illustrative chips, not real ones. A vector adds its sources in order to a fresh registry; expect holds each add's status name.",
+  "targets": {
+    "s3_like": {
+      "class_modes": {"timer": ["light", "deep", "hibernate"], "gpio": ["display_off", "light", "deep", "hibernate"],
+                      "touch": ["display_off", "light"], "control": ["display_off"], "serial": ["light"],
+                      "network": ["light"], "voice": ["display_off", "active"]},
+      "deep_pads": [[0, 21]], "light_pads": [[0, 21], [33, 48]], "level_per_pin": false
+    },
+    "c3_like": {
+      "class_modes": {"timer": ["light", "deep"], "gpio": ["display_off", "light", "deep"],
+                      "touch": ["display_off", "light"], "control": ["display_off"], "serial": ["light"],
+                      "network": ["light"]},
+      "deep_pads": [[0, 5]], "light_pads": [[0, 21]], "level_per_pin": true
+    },
+    "timer_only": {
+      "class_modes": {"timer": ["deep"], "control": ["display_off"]},
+      "deep_pads": [], "light_pads": [], "level_per_pin": false
+    }
+  },
+  "vectors": [
+    {"name": "a E_PAPER_KEYS's three keys wake display off and deep sleep", "target": "s3_like", "sources": [
+      {"id": "prev", "class": "gpio", "pin": 2, "level": "low", "pull": "up", "modes": ["display_off", "deep"], "action": "consume_press"},
+      {"id": "next", "class": "gpio", "pin": 3, "level": "low", "pull": "up", "modes": ["display_off", "deep"], "action": "consume_press"},
+      {"id": "act", "class": "gpio", "pin": 5, "level": "low", "pull": "up", "modes": ["display_off", "deep"], "action": "consume_press"}],
+     "expect": ["ok", "ok", "ok"]},
+    {"name": "a key on a pad deep sleep cannot wake from is refused for deep sleep", "target": "s3_like", "sources": [
+      {"id": "user", "class": "gpio", "pin": 45, "level": "low", "pull": "up", "modes": ["display_off", "deep"], "action": "consume_press"}],
+     "expect": ["pad_not_deep"]},
+    {"name": "the same pad wakes display off and light sleep", "target": "s3_like", "sources": [
+      {"id": "user", "class": "gpio", "pin": 45, "level": "low", "pull": "up", "modes": ["display_off", "light"], "action": "consume_press"}],
+     "expect": ["ok"]},
+    {"name": "a pad outside the light-sleep set is refused for light sleep", "target": "s3_like", "sources": [
+      {"id": "flash", "class": "gpio", "pin": 28, "level": "low", "pull": "up", "modes": ["light"], "action": "consume_press"}],
+     "expect": ["pad_not_light"]},
+    {"name": "a pad is not looked up for display off", "target": "s3_like", "sources": [
+      {"id": "flash", "class": "gpio", "pin": 28, "level": "low", "pull": "up", "modes": ["display_off"], "action": "consume_press"}],
+     "expect": ["ok"]},
+    {"name": "a class the chip cannot wake from the mode is refused", "target": "s3_like", "sources": [
+      {"id": "radio", "class": "network", "pin": -1, "level": "edge", "pull": "none", "modes": ["deep"], "action": "service_link"}],
+     "expect": ["mode_not_wakeable"]},
+    {"name": "a chip with only a timer wakes no key from deep sleep", "target": "timer_only", "sources": [
+      {"id": "act", "class": "gpio", "pin": 5, "level": "low", "pull": "up", "modes": ["deep"], "action": "consume_press"}],
+     "expect": ["mode_not_wakeable"]},
+    {"name": "one ext1 level for all pads: a second level in deep sleep is refused", "target": "s3_like", "sources": [
+      {"id": "low", "class": "gpio", "pin": 2, "level": "low", "pull": "up", "modes": ["deep"], "action": "consume_press"},
+      {"id": "high", "class": "gpio", "pin": 3, "level": "high", "pull": "down", "modes": ["deep"], "action": "consume_press"}],
+     "expect": ["ok", "level_conflict"]},
+    {"name": "a level per pad: two levels in deep sleep are accepted", "target": "c3_like", "sources": [
+      {"id": "low", "class": "gpio", "pin": 2, "level": "low", "pull": "up", "modes": ["deep"], "action": "consume_press"},
+      {"id": "high", "class": "gpio", "pin": 3, "level": "high", "pull": "down", "modes": ["deep"], "action": "consume_press"}],
+     "expect": ["ok", "ok"]},
+    {"name": "two levels are no conflict when one source is awake-only", "target": "s3_like", "sources": [
+      {"id": "low", "class": "gpio", "pin": 2, "level": "low", "pull": "up", "modes": ["deep"], "action": "consume_press"},
+      {"id": "high", "class": "gpio", "pin": 3, "level": "high", "pull": "down", "modes": ["display_off", "light"], "action": "consume_press"}],
+     "expect": ["ok", "ok"]},
+    {"name": "a pin belongs to one source", "target": "s3_like", "sources": [
+      {"id": "act", "class": "gpio", "pin": 5, "level": "low", "pull": "up", "modes": ["light"], "action": "consume_press"},
+      {"id": "touch", "class": "touch", "pin": 5, "level": "low", "pull": "none", "modes": ["light"], "action": "consume_press"}],
+     "expect": ["ok", "pin_claimed"]},
+    {"name": "a name belongs to one source, and a source has a name", "target": "s3_like", "sources": [
+      {"id": "act", "class": "gpio", "pin": 5, "level": "low", "pull": "up", "modes": ["light"], "action": "consume_press"},
+      {"id": "act", "class": "gpio", "pin": 6, "level": "low", "pull": "up", "modes": ["light"], "action": "consume_press"},
+      {"id": "", "class": "gpio", "pin": 7, "level": "low", "pull": "up", "modes": ["light"], "action": "consume_press"}],
+     "expect": ["ok", "name", "name"]},
+    {"name": "the timer and the control channel are in every registry and cannot be declared", "target": "s3_like", "sources": [
+      {"id": "clock", "class": "timer", "pin": -1, "level": "edge", "pull": "none", "modes": ["deep"], "action": "check_in"},
+      {"id": "verb", "class": "control", "pin": -1, "level": "edge", "pull": "none", "modes": ["display_off"], "action": "display_on"}],
+     "expect": ["implicit_class", "implicit_class"]},
+    {"name": "a board narrows a class's action and never goes beyond it", "target": "s3_like", "sources": [
+      {"id": "boot", "class": "gpio", "pin": 0, "level": "low", "pull": "up", "modes": ["display_off"], "action": "display_on"},
+      {"id": "act", "class": "gpio", "pin": 5, "level": "low", "pull": "up", "modes": ["display_off"], "action": "service_link"},
+      {"id": "radio", "class": "network", "pin": -1, "level": "edge", "pull": "none", "modes": ["light"], "action": "consume_press"},
+      {"id": "touch", "class": "touch", "pin": 4, "level": "low", "pull": "none", "modes": ["light"], "action": "power_off"}],
+     "expect": ["ok", "action_not_allowed", "action_not_allowed", "action_not_allowed"]},
+    {"name": "a pad class needs a pin; a poll-read touch does not; the others have none", "target": "s3_like", "sources": [
+      {"id": "act", "class": "gpio", "pin": -1, "level": "low", "pull": "up", "modes": ["display_off"], "action": "consume_press"},
+      {"id": "touch", "class": "touch", "pin": -1, "level": "low", "pull": "none", "modes": ["display_off"], "action": "consume_press"},
+      {"id": "wake", "class": "touch", "pin": -1, "level": "low", "pull": "none", "modes": ["light"], "action": "consume_press"},
+      {"id": "uart", "class": "serial", "pin": 3, "level": "edge", "pull": "none", "modes": ["light"], "action": "hold_awake"},
+      {"id": "far", "class": "gpio", "pin": 64, "level": "low", "pull": "up", "modes": ["display_off"], "action": "consume_press"}],
+     "expect": ["pin", "ok", "pin", "pin", "pin"]},
+    {"name": "a field out of its range is refused", "target": "s3_like", "sources": [
+      {"id": "none", "class": "gpio", "pin": 5, "level": "low", "pull": "up", "modes": [], "action": "consume_press"},
+      {"id": "level", "class": "gpio", "pin": 5, "level": 9, "pull": "up", "modes": ["light"], "action": "consume_press"},
+      {"id": "pull", "class": "gpio", "pin": 5, "level": "low", "pull": 9, "modes": ["light"], "action": "consume_press"},
+      {"id": "class", "class": 99, "pin": 5, "level": "low", "pull": "up", "modes": ["light"], "action": "consume_press"}],
+     "expect": ["field", "field", "field", "field"]},
+    {"name": "a voice source is awake-only", "target": "s3_like", "sources": [
+      {"id": "word", "class": "voice", "pin": -1, "level": "edge", "pull": "none", "modes": ["display_off"], "action": "display_on"},
+      {"id": "late", "class": "voice", "pin": -1, "level": "edge", "pull": "none", "modes": ["display_off", "light"], "action": "display_on"}],
+     "expect": ["ok", "voice_mode"]},
+    {"name": "a ninth source does not fit", "target": "c3_like", "sources": [
+      {"id": "k0", "class": "gpio", "pin": 0, "level": "low", "pull": "up", "modes": ["light"], "action": "consume_press"},
+      {"id": "k1", "class": "gpio", "pin": 1, "level": "low", "pull": "up", "modes": ["light"], "action": "consume_press"},
+      {"id": "k2", "class": "gpio", "pin": 2, "level": "low", "pull": "up", "modes": ["light"], "action": "consume_press"},
+      {"id": "k3", "class": "gpio", "pin": 3, "level": "low", "pull": "up", "modes": ["light"], "action": "consume_press"},
+      {"id": "k4", "class": "gpio", "pin": 4, "level": "low", "pull": "up", "modes": ["light"], "action": "consume_press"},
+      {"id": "k5", "class": "gpio", "pin": 5, "level": "low", "pull": "up", "modes": ["light"], "action": "consume_press"},
+      {"id": "k6", "class": "gpio", "pin": 6, "level": "low", "pull": "up", "modes": ["light"], "action": "consume_press"},
+      {"id": "k7", "class": "gpio", "pin": 7, "level": "low", "pull": "up", "modes": ["light"], "action": "consume_press"},
+      {"id": "k8", "class": "gpio", "pin": 8, "level": "low", "pull": "up", "modes": ["light"], "action": "consume_press"}],
+     "expect": ["ok", "ok", "ok", "ok", "ok", "ok", "ok", "ok", "registry_full"]}
+  ]
+}
