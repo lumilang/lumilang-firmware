@@ -107,6 +107,39 @@ typedef struct {
 /* Every step is attempted, the first error returned: the probe goes on past a driver that lacks one, the panel aborts on it. */
 esp_err_t board_io_screen_start(esp_lcd_panel_handle_t panel, const board_io_screen_start_t *start);
 
+/* @req HW-152. The panel's way to bring up an SPI, i80, QSPI or e-paper display: the driver for the controller (refused rather than
+ * another controller's init), the bus and its IO at the panel's clock and queue depth, the driver, then board_io_screen_start.
+ * The probe opens its own bus at the clock its ladder is on and does not call this. */
+typedef enum { BOARD_IO_SCREEN_SPI = 1, BOARD_IO_SCREEN_I80, BOARD_IO_SCREEN_QSPI } board_io_screen_bus_t;
+
+typedef struct {
+    const char           *controller;
+    board_io_screen_bus_t bus;
+    int                   width, height;
+    int                   signals[8];     /* the setup line's sig, in the order of its bus (board_io_golden/cases.tsv) */
+    const int            *data;           /* i80: data_width pins */
+    int                   data_width;
+    int                   miso_fallback;  /* SPI: the pin an XPT2046's DOUT shares when the display has no MISO, else -1 */
+    int                   busy_gpio;      /* e-paper */
+    size_t                max_transfer;   /* the bus's largest single transfer, from the caller's draw buffer; an e-paper's is fixed here */
+    size_t                buffer_pixels;  /* ILI9488's RGB666 staging buffer */
+    bool                  bgr, colour;
+    int                   gap_x, gap_y;
+    bool                  invert;
+} board_io_screen_config_t;
+
+typedef struct {
+    esp_lcd_panel_handle_t    panel;
+    esp_lcd_panel_io_handle_t io;
+    board_io_panel_kind_t     kind;
+    bool                      epd;
+} board_io_screen_t;
+
+/* An e-paper controller (SSD1683, UC8179) on SPI. */
+bool board_io_screen_is_epd(const char *controller, board_io_screen_bus_t bus);
+/* NOT_SUPPORTED, said, for a controller with no driver here, a QSPI one without its own, or a bus this chip lacks. */
+esp_err_t board_io_screen_open(const board_io_screen_config_t *config, board_io_screen_t *screen);
+
 /* `kind`'s row, or NULL when this image carries no driver for it. */
 const board_io_panel_driver_t *board_io_panel_driver(board_io_panel_kind_t kind);
 

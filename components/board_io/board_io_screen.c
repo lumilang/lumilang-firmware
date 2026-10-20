@@ -1,0 +1,124 @@
+/* @req HW-152 @req HW-97 @req HW-68 @req HW-65 @req HW-23. The panel's bring-up of an SPI, i80, QSPI or e-paper display, logged under the display's tag. */
+#include <string.h>
+
+#include "board_io_display.h"
+#include "driver/gpio.h"
+#include "esp_log.h"
+
+static const char *TAG = "disp";
+
+/* ILI9488 8080 write cycle is >= 40 ns (25 MHz ceiling); the board yml's 80 MHz is the peripheral source clock, not this. */
+#define I80_PCLK_HZ (20 * 1000 * 1000)
+#define QUEUE_DEPTH 10
+#define EPD_TRANSFER_BYTES 4096   /* @req HW-23. epd_panel.c sends in 1 KB pieces. */
+
+bool board_io_screen_is_epd(const char *controller, board_io_screen_bus_t bus)
+{
+    return bus == BOARD_IO_SCREEN_SPI && (strstr(controller, "SSD1683") || strstr(controller, "UC8179"));
+}
+
+/* @req HW-65. A controller with no driver here is refused, said, before its bus opens; one the corpus has always sent the ILI9341
+ * init keeps it, and says so. */
+static esp_err_t choose_driver(const board_io_screen_config_t *config, board_io_panel_kind_t *kind)
+{
+    board_io_lcd_choice_t choice = board_io_lcd_choose(config->controller, kind);   /* @req HW-97 */
+    if (choice == BOARD_IO_LCD_REFUSED) {
+        ESP_LOGE(TAG, "no driver here for controller \"%s\" - refused rather than sent another "
+                      "controller's init; a setup line naming a supported one replaces it", config->controller);
+        return ESP_ERR_NOT_SUPPORTED;
+    }
+    if (config->bus == BOARD_IO_SCREEN_QSPI && choice != BOARD_IO_LCD_OWN) {   /* @req HW-68: no SPI init speaks QSPI */
+        ESP_LOGE(TAG, "no QSPI driver here for controller \"%s\" - refused", config->controller);
+        return ESP_ERR_NOT_SUPPORTED;
+    }
+    if (choice == BOARD_IO_LCD_FALLTHROUGH) {
+        ESP_LOGW(TAG, "controller \"%s\" has no driver of its own here: driven with the ILI9341 init, as before", config->controller);
+    }
+    return ESP_OK;
+}
+
+static esp_err_t open_bus(const board_io_screen_config_t *config, board_io_panel_kind_t kind, bool epd, esp_lcd_panel_io_handle_t *io)
+{
+    const int *signals = config->signals;
+    if (config->bus == BOARD_IO_SCREEN_I80) {
+#if !SOC_LCD_I80_SUPPORTED
+        ESP_LOGE(TAG, "this configuration is an i80 panel and this chip has no i80 lcd peripheral to drive one with");
+        return ESP_ERR_NOT_SUPPORTED;
+#else
+        board_io_i80_bus_t bus = {.wr = signals[0], .dc = signals[2], .data = config->data, .data_width = config->data_width,
+                                  .max_transfer = config->max_transfer};
+        esp_lcd_i80_bus_handle_t handle = NULL;
+        esp_err_t error = board_io_i80_bus_open(&bus, &handle);
+        if (error != ESP_OK) {
+            return error;
+        }
+        /* The RD line is not part of esp_lcd's model of an i80 bus, and a panel whose RD floats will not answer. */
+        if (signals[1] >= 0) {
+            gpio_config_t read_line = {.pin_bit_mask = 1ULL << signals[1], .mode = GPIO_MODE_OUTPUT};
+            gpio_config(&read_line);
+            gpio_set_level(signals[1], 1);
+        }
+        board_io_i80_io_t io_config = {.cs = signals[3], .pclk_hz = I80_PCLK_HZ, .queue_depth = QUEUE_DEPTH};
+        return board_io_i80_io_open(handle, &io_config, io);
+#endif
+    }
+    if (config->bus == BOARD_IO_SCREEN_QSPI) {   /* @req HW-68 */
+        board_io_qspi_bus_t bus = {.sclk = signals[0], .data = {signals[1], signals[2], signals[3], signals[4]},
+                                   .max_transfer = config->max_transfer};
+        esp_err_t error = board_io_qspi_bus_open(&bus);
+        if (error != ESP_OK) {
+            return error;
+        }
+        board_io_qspi_io_t io_config = {.cs = signals[5], .pclk_hz = 40 * 1000 * 1000, .spi_mode = board_io_qspi_mode(kind),
+                                        .queue_depth = QUEUE_DEPTH};
+        return board_io_qspi_io_open(&io_config, io);
+    }
+    board_io_spi_bus_t bus = {
+        .sclk = signals[0],
+        .mosi = signals[1],
+        .miso = signals[2] >= 0 ? signals[2] : config->miso_fallback,   /* @req HW-40: an XPT2046's DOUT */
+        .max_transfer = epd ? EPD_TRANSFER_BYTES : config->max_transfer,
+    };
+    esp_err_t error = board_io_spi_bus_open(&bus);
+    if (error != ESP_OK) {
+        return error;
+    }
+    board_io_spi_io_t io_config = {
+        .cs = signals[3],
+        .dc = signals[4],
+        .pclk_hz = (epd ? 10 : 40) * 1000 * 1000,   /* SSD1683 writes to 20 MHz, UC8179 to 10 */
+        .queue_depth = QUEUE_DEPTH,
+    };
+    return board_io_spi_io_open(&io_config, io);
+}
+
+esp_err_t board_io_screen_open(const board_io_screen_config_t *config, board_io_screen_t *screen)
+{
+    *screen = (board_io_screen_t) {.epd = board_io_screen_is_epd(config->controller, config->bus)};
+    esp_err_t error = choose_driver(config, &screen->kind);
+    error = error ? error : open_bus(config, screen->kind, screen->epd, &screen->io);
+    if (error) {
+        return error;
+    }
+    const board_io_screen_bus_t bus = config->bus;
+    board_io_panel_args_t args = {
+        .io = screen->io,
+        .reset_gpio = config->signals[bus == BOARD_IO_SCREEN_SPI ? 5 : bus == BOARD_IO_SCREEN_QSPI ? 6 : 4],
+        .quad = bus == BOARD_IO_SCREEN_QSPI,
+        .bgr = config->bgr,
+        .buffer_pixels = config->buffer_pixels,
+        .busy_gpio = screen->epd ? config->busy_gpio : -1,
+        .width = config->width,
+        .height = config->height,
+        .colour = config->colour,
+    };
+    error = board_io_panel_driver(screen->kind)->create(&args, &screen->panel);
+    if (error) {
+        return error;
+    }
+    const bool restate = !screen->epd && screen->kind == BOARD_IO_PANEL_ST7735;   /* @req HW-65: its init resets MADCTL, BGR too */
+    const board_io_screen_start_t start = {.gap_x = config->gap_x, .gap_y = config->gap_y,
+                                           .set_invert = config->invert || restate, .invert = config->invert,
+                                           .set_mirror = restate};   /* the rotation's starting state: mirror off */
+    return board_io_screen_start(screen->panel, &start);
+}

@@ -1,6 +1,5 @@
-/* @req HW-97. The panel's esp_lcd call stream per board: board_io's driver table, built with the panel's switches, and
- * panel_display.c's bring-up order (open_bus, start_panel_driver, start_lcd) against a recording fake. The order is
- * restated here and held to the source by tools/lcdgolden.py. */
+/* @req HW-97 @req HW-152. The panel's esp_lcd call stream per board: board_io's driver table, built with the panel's switches, and
+ * the panel's own bring-up (board_io_screen_open) against a recording fake. */
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -12,7 +11,6 @@
 #include "epd_panel.h"
 #include "lcd_trace.h"
 
-#define I80_PCLK_HZ (20 * 1000 * 1000)
 
 /* ---- the recording fake: what esp_lcd, the SPI master and the heap would answer ---- */
 
@@ -27,15 +25,18 @@ static struct sim_lcd_panel s_panel_object;
 const char *esp_err_to_name(esp_err_t error) { return error == ESP_OK ? "ESP_OK" : "ESP_FAIL"; }
 size_t heap_caps_get_free_size(uint32_t caps) { return (caps & MALLOC_CAP_SPIRAM) ? 7u << 20 : 100u << 10; }
 
-/* board_io_st7701.c links for its own test; a case that reaches the init bus is a case written wrong. */
+/* The i80 read line is driven high without a trace line; a case that reaches the st7701 init bus is a case written wrong. */
 void vTaskDelay(TickType_t ticks) { (void) ticks; abort(); }   // namecheck: ok FreeRTOS's name
-esp_err_t gpio_set_level(int gpio, uint32_t level) { (void) gpio; (void) level; abort(); }
-esp_err_t gpio_config(const gpio_config_t *config) { (void) config; abort(); }
+esp_err_t gpio_set_level(int gpio, uint32_t level) { (void) gpio; (void) level; return ESP_OK; }
+esp_err_t gpio_config(const gpio_config_t *config) { (void) config; return ESP_OK; }
 void esp_rom_delay_us(uint32_t microseconds) { (void) microseconds; abort(); }
+
+static int s_spi_max_transfer;
 
 esp_err_t spi_bus_initialize(spi_host_device_t host, const spi_bus_config_t *config, spi_dma_chan_t dma)
 {
     (void) host; (void) dma;
+    s_spi_max_transfer = config->max_transfer_sz;
     lcd_trace_spi_bus(config);
     return ESP_OK;
 }
@@ -256,11 +257,6 @@ static const char *flag_value(const golden_case_t *golden, const char *flag)
     return at ? at + strlen(flag) : NULL;
 }
 
-static bool is_epd(const golden_case_t *golden)
-{
-    return !strcmp(golden->bus, "spi") && (strstr(golden->controller, "SSD1683") || strstr(golden->controller, "UC8179"));
-}
-
 static void run_rgb(const golden_case_t *golden)
 {
     board_io_rgb_t rgb = {
@@ -281,75 +277,34 @@ static void run_rgb(const golden_case_t *golden)
     board_io_rgb_open(&rgb, &panel);
 }
 
-/* panel_display.c open_bus() */
-static esp_lcd_panel_io_handle_t open_bus(const golden_case_t *golden, board_io_panel_kind_t kind)
-{
-    esp_lcd_panel_io_handle_t io = NULL;
-    const int *pins = golden->pins;
-    if (!strcmp(golden->bus, "i80")) {
-        board_io_i80_bus_t bus = {.wr = pins[0], .dc = pins[2], .data = golden->data, .data_width = golden->data_width};
-        esp_lcd_i80_bus_handle_t handle = NULL;
-        board_io_i80_bus_open(&bus, &handle);
-        board_io_i80_io_t io_config = {.cs = pins[3], .pclk_hz = I80_PCLK_HZ, .queue_depth = 10};
-        board_io_i80_io_open(handle, &io_config, &io);
-    } else if (!strcmp(golden->bus, "qspi")) {
-        board_io_qspi_bus_t bus = {.sclk = pins[0], .data = {pins[1], pins[2], pins[3], pins[4]}};
-        board_io_qspi_bus_open(&bus);
-        board_io_qspi_io_t io_config = {.cs = pins[5], .pclk_hz = 40 * 1000 * 1000, .spi_mode = board_io_qspi_mode(kind),
-                                        .queue_depth = 10};
-        board_io_qspi_io_open(&io_config, &io);
-    } else {
-        board_io_spi_bus_t bus = {.sclk = pins[0], .mosi = pins[1], .miso = pins[2]};
-        board_io_spi_bus_open(&bus);
-        board_io_spi_io_t io_config = {.cs = pins[3], .dc = pins[4], .pclk_hz = (is_epd(golden) ? 10 : 40) * 1000 * 1000,
-                                       .queue_depth = 10};
-        board_io_spi_io_open(&io_config, &io);
-    }
-    return io;
-}
-
-/* False when panel_display.c would not bring this case up. */
-static bool choose_driver(const golden_case_t *golden, board_io_panel_kind_t *kind)
-{
-    board_io_lcd_choice_t choice = board_io_lcd_choose(golden->controller, kind);
-    if (choice == BOARD_IO_LCD_REFUSED || (!strcmp(golden->bus, "qspi") && choice != BOARD_IO_LCD_OWN)) {
-        lcd_trace_line("refused: no driver here for controller %s", golden->controller);
-        return false;
-    }
-    if (choice == BOARD_IO_LCD_FALLTHROUGH) {
-        lcd_trace_line("fallthrough: driven with the ILI9341 init");
-    }
-    return true;
-}
-
+/* The panel's own bring-up (board_io_screen_open), with the figures panel_display.c's draw buffer would give left at 1. */
 static void run_case(const golden_case_t *golden)
 {
-    board_io_panel_kind_t kind;
     if (!strcmp(golden->bus, "rgb")) {
         run_rgb(golden);
         return;
     }
-    if (!choose_driver(golden, &kind)) {
-        return;
-    }
-    esp_lcd_panel_io_handle_t io = open_bus(golden, kind);
-    bool qspi = !strcmp(golden->bus, "qspi");
-    board_io_panel_args_t args = {
-        .io = io,
-        .reset_gpio = golden->pins[!strcmp(golden->bus, "spi") ? 5 : qspi ? 6 : 4],
-        .quad = qspi,
-        .bgr = has_flag(golden, "bgr"),
+    const bool qspi = !strcmp(golden->bus, "qspi");
+    board_io_screen_config_t config = {
+        .controller = golden->controller,
+        .bus = qspi ? BOARD_IO_SCREEN_QSPI : !strcmp(golden->bus, "i80") ? BOARD_IO_SCREEN_I80 : BOARD_IO_SCREEN_SPI,
+        .width = golden->width, .height = golden->height,
+        .data = golden->data, .data_width = golden->data_width,
+        .miso_fallback = -1,
+        .busy_gpio = golden->pins[7],
         .buffer_pixels = 1,   /* the panel passes its draw-buffer pixels; the host cannot size them */
-        .busy_gpio = is_epd(golden) ? golden->pins[7] : -1,
-        .width = golden->width,
-        .height = golden->height,
+        .bgr = has_flag(golden, "bgr"), .colour = false,
+        .gap_x = golden->gap_x, .gap_y = golden->gap_y, .invert = has_flag(golden, "invert"),
     };
-    esp_lcd_panel_handle_t panel = NULL;
-    board_io_panel_driver(kind)->create(&args, &panel);
-    bool restate = kind == BOARD_IO_PANEL_ST7735;   /* panel_display.c screen_start() */
-    board_io_screen_start_t start = {.gap_x = golden->gap_x, .gap_y = golden->gap_y, .set_invert = has_flag(golden, "invert") || restate,
-                                     .invert = has_flag(golden, "invert"), .set_mirror = restate};
-    board_io_screen_start(panel, &start);
+    memcpy(config.signals, golden->pins, sizeof config.signals);
+    board_io_panel_kind_t kind;
+    if (board_io_lcd_choose(golden->controller, &kind) == BOARD_IO_LCD_FALLTHROUGH && !qspi) {
+        lcd_trace_line("fallthrough: driven with the ILI9341 init");
+    }
+    board_io_screen_t screen;
+    if (board_io_screen_open(&config, &screen) == ESP_ERR_NOT_SUPPORTED) {
+        lcd_trace_line("refused: no driver here for controller %s", golden->controller);
+    }
 }
 
 /* Every step set to a value no board uses, so a slip in any argument or in the order shows (the boards leave mirror and swap alone). */
@@ -364,8 +319,31 @@ static void screen_start_case(void)
     printf("== screen_start\n%s", lcd_trace_text());
 }
 
+/* The figures the cases leave at zero or unset: transfer size, the MISO fallback, a refused controller, and the ST7735's restated state. */
+static void open_limits_case(void)
+{
+    static const struct { const char *name, *controller; } rows[] = {
+        {"spi", "ST7789"}, {"epd", "SSD1683"}, {"st7735", "ST7735"}, {"unknown", "NOSUCH1"},
+    };
+    printf("== open_limits\n");
+    for (size_t index = 0; index < sizeof rows / sizeof rows[0]; index++) {
+        board_io_screen_config_t config = {.controller = rows[index].controller, .bus = BOARD_IO_SCREEN_SPI, .width = 80, .height = 160,
+                                           .signals = {5, 3, -1, 4, 2, 1, -1, -1}, .miso_fallback = 9, .busy_gpio = 6,
+                                           .buffer_pixels = 1, .max_transfer = 7};
+        board_io_screen_t screen;
+        lcd_trace_reset();
+        s_spi_max_transfer = -1;
+        esp_err_t result = board_io_screen_open(&config, &screen);
+        printf("-- %s result=%d max_transfer=%d\n%s", rows[index].name, (int) result, s_spi_max_transfer, lcd_trace_text());
+    }
+}
+
 int main(int argc, char **argv)
 {
+    if (argc == 2 && !strcmp(argv[1], "open_limits")) {
+        open_limits_case();
+        return 0;
+    }
     if (argc == 2 && !strcmp(argv[1], "screen_start")) {
         screen_start_case();
         return 0;

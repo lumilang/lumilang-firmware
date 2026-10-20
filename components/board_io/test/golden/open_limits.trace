@@ -1,0 +1,33 @@
+== open_limits
+-- spi result=0 max_transfer=7
+spi_bus sclk=5 mosi=3 miso=9
+io_spi cs=4 dc=2 pclk_hz=40000000 queue=10 mode=0 cmd_bits=8 param_bits=8 quad=0 done=0
+panel_new driver=st7789 reset=1 bgr=0 bits=16 quad=-1 buffer=-1
+panel_reset
+panel_init
+tx_param 0x11
+tx_param 0xB2 0C 0C 00 33
+tx_param 0xB7 35
+tx_param 0x36 00
+panel_disp_on 1
+-- epd result=0 max_transfer=4096
+spi_bus sclk=5 mosi=3 miso=9
+io_spi cs=4 dc=2 pclk_hz=10000000 queue=10 mode=0 cmd_bits=8 param_bits=8 quad=0 done=0
+panel_new driver=ssd1683 reset=1 busy=6 size=80x160 colour=0
+panel_reset
+panel_init
+panel_disp_on 1
+-- st7735 result=0 max_transfer=7
+spi_bus sclk=5 mosi=3 miso=9
+io_spi cs=4 dc=2 pclk_hz=40000000 queue=10 mode=0 cmd_bits=8 param_bits=8 quad=0 done=0
+panel_new driver=st7735 reset=1 bgr=0 bits=16 quad=-1 buffer=-1
+panel_reset
+panel_init
+tx_param 0x11
+tx_param 0xB1 01 2C 2D
+tx_param 0xC0 A2 02 84
+tx_param 0x36 00
+panel_invert 0
+panel_mirror 0 0
+panel_disp_on 1
+-- unknown result=262 max_transfer=-1

@@ -69,7 +69,8 @@ FINDINGS = ("gap", "service-yes-probe-no", "stale-table", "probe-only", "policy"
 def read_sources(root=ROOT):
     """{firmware: text} of the display sources whose calls say what each firmware drives."""
     probe = "\n".join(path.read_text() for path in sorted((root / "probe/main").glob("*.c")))
-    panel = "\n".join((root / "panel/main" / name).read_text() for name in ("panel_display.c", "panel_xpt2046.c"))
+    panel = "\n".join([(root / "panel/main" / name).read_text() for name in ("panel_display.c", "panel_xpt2046.c")]
+                      + [(root / "components/board_io/board_io_screen.c").read_text()])
     return {"panel": panel, "probe": probe}
 
 

@@ -70,7 +70,7 @@ static panel_config_t         s_cfg;
 static esp_lcd_panel_io_handle_t s_io;
 /* @req HW-70. Where a raw MADCTL goes: s_io on spi/i80/qspi, the DBI channel on dsi; none on rgb or e-paper. */
 static esp_lcd_panel_io_handle_t s_command_io;
-/* The family start_panel_driver() constructs (HW-65), chosen before the bus is opened. */
+/* The family board_io_screen_open() constructs (HW-65), chosen before the bus is opened. */
 static board_io_panel_kind_t s_kind;
 
 static uint32_t now_ms(void)
@@ -501,13 +501,13 @@ static void epd_refresh_done(void *user_data)
 }
 
 static bool s_flush_async;
-/* @req HW-23. Set once by start_panel_driver(); every other site reads this, never re-derives it. */
+/* @req HW-23. Set once by choose_epd_ink(); every other site reads this, never re-derives it. */
 static bool s_is_epd;
 
 /* @req HW-23. The e-paper controllers epd_panel.c drives (boards/nm-epd-420.yml, boards/trmnl-og-75.yml). */
 static bool controller_is_epd(const panel_config_t *c)
 {
-    return c->bus == PANEL_BUS_SPI && (strstr(c->controller, "SSD1683") || strstr(c->controller, "UC8179"));
+    return c->bus == PANEL_BUS_SPI && board_io_screen_is_epd(c->controller, BOARD_IO_SCREEN_SPI);
 }
 
 bool panel_display_is_epd(void)
@@ -1196,92 +1196,6 @@ static int draw_buffer_lines(const panel_config_t *c, int span)
  * told when it runs out. @req HW-15 */
 #define POOL_SPARE_DESCRIPTORS 3
 
-/* ILI9488 8080 write cycle is >= 40 ns (25 MHz ceiling); the board yml's 80 MHz is the peripheral source clock, not this. */
-#define I80_PCLK_HZ (20 * 1000 * 1000)
-
-static esp_err_t open_bus(const panel_config_t *c, esp_lcd_panel_io_handle_t *io)
-{
-    /* @req UI-18. The wider of the two dimensions, not c->width: a live
-     * 90/270 rotation makes the other one the logical width, and everything
-     * sized below is sized once, here, at boot, and never revisited. Sizing
-     * from width alone would be correct until the first quarter turn and
-     * short by the aspect ratio afterwards. A board that never turns pays
-     * nothing it would not already have paid if its height exceeded its
-     * width. */
-    int span = c->width > c->height ? c->width : c->height;
-    if (c->bus == PANEL_BUS_I80) {
-#if !SOC_LCD_I80_SUPPORTED
-        /* The same shape as the rgb refusal below, and for the same reason:
-         * a part without the peripheral has nothing here to enable. The C3
-         * has no i80 LCD unit at all, so esp_lcd_i80_bus_config_t does not
-         * exist in its headers and this file did not compile for it - which
-         * is why the only C3 build that has ever existed is the emulator's,
-         * where panel_display.c is left out entirely. */
-        ESP_LOGE(TAG, "this configuration is an i80 panel and this chip has "
-                      "no i80 lcd peripheral to drive one with");
-        return ESP_ERR_NOT_SUPPORTED;
-#else
-        board_io_i80_bus_t bus = {
-            .wr = c->sig[0],
-            .dc = c->sig[2],
-            .data = c->data,
-            .data_width = c->data_width,
-            .max_transfer = (size_t) span * draw_buffer_lines(c, span) * WIRE_BYTES_PER_PIXEL
-                            + POOL_SPARE_DESCRIPTORS * GDMA_DESCRIPTOR_MAX_BYTES,
-        };
-        esp_lcd_i80_bus_handle_t h = NULL;
-        ESP_ERROR_CHECK(board_io_i80_bus_open(&bus, &h));
-
-        /* The RD line is not part of esp_lcd's model of an i80 bus, and a
-         * panel whose RD floats will not answer. Holding it high is what the
-         * probe found necessary and is cheaper than reading nothing. */
-        if (c->sig[1] >= 0) {
-            gpio_config_t rd = {.pin_bit_mask = 1ULL << c->sig[1],
-                                .mode = GPIO_MODE_OUTPUT};
-            gpio_config(&rd);
-            gpio_set_level(c->sig[1], 1);
-        }
-        board_io_i80_io_t iocfg = {.cs = c->sig[3], .pclk_hz = I80_PCLK_HZ, .queue_depth = 10};
-        return board_io_i80_io_open(h, &iocfg, io);
-#endif
-    }
-
-    if (c->bus == PANEL_BUS_QSPI) {   /* @req HW-68 */
-        board_io_qspi_bus_t quad = {
-            .sclk = c->sig[0],
-            .data = {c->sig[1], c->sig[2], c->sig[3], c->sig[4]},
-            .max_transfer = (size_t) span * draw_buffer_lines(c, span) * DRAW_BYTES_PER_PIXEL
-                            + POOL_SPARE_DESCRIPTORS * GDMA_DESCRIPTOR_MAX_BYTES,
-        };
-        ESP_ERROR_CHECK(board_io_qspi_bus_open(&quad));
-        board_io_qspi_io_t quad_io = {.cs = c->sig[5], .pclk_hz = 40 * 1000 * 1000,
-                                      .spi_mode = board_io_qspi_mode(s_kind), .queue_depth = 10};
-        return board_io_qspi_io_open(&quad_io, io);
-    }
-
-    board_io_spi_bus_t bus = {
-        .sclk = c->sig[0],
-        .mosi = c->sig[1],
-        .miso = c->sig[2] >= 0 ? c->sig[2] : c->touch_miso,   /* @req HW-40: an XPT2046's DOUT */
-        /* @req HW-15. Same pool-sizing rule as the i80 bus above, and the
-         * same reasoning - argued from the driver's shared DMA mechanism
-         * rather than reproduced on an SPI+PSRAM board, since none has hit
-         * this yet. Not sizing it the same way here would leave the next one
-         * to find this the same way the i80 board just did. */
-        /* @req HW-23. epd_panel.c sends in 1 KB pieces. */
-        .max_transfer = controller_is_epd(c) ? 4096 : (size_t) span * draw_buffer_lines(c, span)
-                          * WIRE_BYTES_PER_PIXEL + POOL_SPARE_DESCRIPTORS * GDMA_DESCRIPTOR_MAX_BYTES,
-    };
-    ESP_ERROR_CHECK(board_io_spi_bus_open(&bus));
-    board_io_spi_io_t iocfg = {
-        .cs = c->sig[3],
-        .dc = c->sig[4],
-        .pclk_hz = (controller_is_epd(c) ? 10 : 40) * 1000 * 1000,   /* SSD1683 writes to 20 MHz, UC8179 to 10 */
-        .queue_depth = 10,
-    };
-    return board_io_spi_io_open(&iocfg, io);
-}
-
 #if SOC_LCD_RGB_SUPPORTED || SOC_MIPI_DSI_SUPPORTED
 /* The sync figures rgb and DSI timings share. */
 static board_io_sync_t panel_sync(const panel_config_t *c)
@@ -1342,65 +1256,42 @@ static esp_err_t start_dsi(const panel_config_t *c)
 }
 #endif
 
-/* The controller's window offset (@req HW-4) and colour inversion. @req HW-65: an ST7735's default init resets
- * MADCTL with a software reset, its BGR bit too, so both are restated from the line. */
-static board_io_screen_start_t screen_start(const panel_config_t *config)
+/* @req HW-23. Sets s_is_epd and, for a tri-colour driver, the ink. */
+static void choose_epd_ink(const panel_config_t *config)
 {
-    bool restate = !s_is_epd && s_kind == BOARD_IO_PANEL_ST7735;
-    return (board_io_screen_start_t) {.gap_x = config->gap_x, .gap_y = config->gap_y,
-                                      .set_invert = config->invert || restate, .invert = config->invert,
-                                      .set_mirror = restate};   /* the rotation's starting state: mirror off */
-}
-
-/* @req HW-65. A controller with no driver here is refused, said, before its bus opens; one the
- * corpus has always sent the ILI9341 init keeps it, and says so. */
-static esp_err_t choose_driver(const panel_config_t *c)
-{
-    board_io_lcd_choice_t choice = board_io_lcd_choose(c->controller, &s_kind);   /* @req HW-97 */
-    if (choice == BOARD_IO_LCD_REFUSED) {
-        ESP_LOGE(TAG, "no driver here for controller \"%s\" - refused rather than sent another "
-                      "controller's init; a setup line naming a supported one replaces it", c->controller);
-        return ESP_ERR_NOT_SUPPORTED;
-    }
-    if (c->bus == PANEL_BUS_QSPI && choice != BOARD_IO_LCD_OWN) {   /* @req HW-68: no SPI init speaks QSPI */
-        ESP_LOGE(TAG, "no QSPI driver here for controller \"%s\" - refused", c->controller);
-        return ESP_ERR_NOT_SUPPORTED;
-    }
-    if (choice == BOARD_IO_LCD_FALLTHROUGH) {
-        ESP_LOGW(TAG, "controller \"%s\" has no driver of its own here: driven with the ILI9341 init, "
-                      "as before", c->controller);
-    }
-    return ESP_OK;
-}
-
-/* @req HW-23. A board's driver from this image's table, an e-paper's included. Sets s_is_epd. */
-static void start_panel_driver(const panel_config_t *c,
-                               esp_lcd_panel_io_handle_t io, int span)
-{
-    s_is_epd = controller_is_epd(c);
+    s_is_epd = controller_is_epd(config);
     if (s_is_epd) {
 #if PANEL_EPD_COLOUR
-        const char *mode = strstr(c->controller, ":bw");   /* a confirmed default */
-        s_variant_chosen = !mode && !strcmp(c->epd, "tricolour") && c->epd_opt[0];
-        mode = mode ? mode + 1 : s_variant_chosen ? c->epd_opt : "";
+        const char *mode = strstr(config->controller, ":bw");   /* a confirmed default */
+        s_variant_chosen = !mode && !strcmp(config->epd, "tricolour") && config->epd_opt[0];
+        mode = mode ? mode + 1 : s_variant_chosen ? config->epd_opt : "";
         s_ink = !strcmp(mode, "bwr") ? EPD_INK_RED : !strcmp(mode, "bwy") ? EPD_INK_YELLOW : EPD_INK_BW;
         if (s_ink != EPD_INK_BW) {
             ESP_LOGW(TAG, "tri-colour driver: unconfirmed on glass (%s); setup epd=proven returns to black and white", mode);
         }
 #endif
     }
-    board_io_panel_args_t args = {
-        .io = io,
-        .reset_gpio = c->sig[c->bus == PANEL_BUS_SPI ? 5 : c->bus == PANEL_BUS_QSPI ? 6 : 4],
-        .quad = c->bus == PANEL_BUS_QSPI,
-        .bgr = c->bgr,
-        .buffer_pixels = (size_t) span * draw_buffer_lines(c, span),
-        .busy_gpio = s_is_epd ? c->sig[panel_busy_slot(c->bus)] : -1,
-        .width = c->width,
-        .height = c->height,
-        .colour = s_ink != EPD_INK_BW,
+}
+
+/* The sizes only the draw buffer knows; the rest of the bring-up is board_io_screen_open. @req HW-15 @req UI-18: `span` is the wider
+ * dimension, since a live 90/270 rotation makes either one the logical width and the buffers are sized once. */
+static board_io_screen_config_t screen_config(const panel_config_t *config, int span)
+{
+    const size_t buffer_pixels = (size_t) span * draw_buffer_lines(config, span);
+    return (board_io_screen_config_t) {
+        .controller = config->controller,
+        .bus = config->bus == PANEL_BUS_I80 ? BOARD_IO_SCREEN_I80 : config->bus == PANEL_BUS_QSPI ? BOARD_IO_SCREEN_QSPI : BOARD_IO_SCREEN_SPI,
+        .width = config->width, .height = config->height,
+        .signals = {config->sig[0], config->sig[1], config->sig[2], config->sig[3], config->sig[4], config->sig[5], config->sig[6], config->sig[7]},
+        .data = config->data, .data_width = config->data_width,
+        .miso_fallback = config->touch_miso,
+        .busy_gpio = s_is_epd ? config->sig[panel_busy_slot(config->bus)] : -1,
+        .max_transfer = buffer_pixels * (config->bus == PANEL_BUS_QSPI ? DRAW_BYTES_PER_PIXEL : WIRE_BYTES_PER_PIXEL)
+                        + POOL_SPARE_DESCRIPTORS * GDMA_DESCRIPTOR_MAX_BYTES,
+        .buffer_pixels = buffer_pixels,
+        .bgr = config->bgr, .colour = s_ink != EPD_INK_BW,
+        .gap_x = config->gap_x, .gap_y = config->gap_y, .invert = config->invert,
     };
-    ESP_ERROR_CHECK(board_io_panel_driver(s_kind)->create(&args, &s_panel));
 }
 
 /* @req HW-13 @req HW-23. Ask the bus to say when a transfer finishes. rgb
@@ -1408,7 +1299,7 @@ static void start_panel_driver(const panel_config_t *c,
  * flush(). EPD has `s_io` (still SPI) but its completion is not
  * `on_color_trans_done`, so it registers on the panel handle instead - see
  * epd_refresh_done(). Split out of panel_display_start() as its own
- * decision, same reasoning as start_panel_driver(). */
+ * decision, same reasoning as board_io_screen_open(). */
 static void register_flush_done_callbacks(void)
 {
     if (s_is_epd) {
@@ -1447,7 +1338,7 @@ static void note_buffers(int count, int lines, const void *b1)
 /* @req HW-14 @req HW-23. Split out of panel_display_start(): sizing,
  * allocating and formatting the draw buffers is one self-contained
  * decision (LCD DMA/PSRAM chunking vs EPD's single internal-RAM
- * buffer), same reasoning as start_panel_driver(). Neither b1 nor b2
+ * buffer), same reasoning as board_io_screen_open(). Neither b1 nor b2
  * is used past this point, so both stay local here rather than
  * threaded back out through panel_display_start(). */
 /* @req HW-14 @req HW-15. The LCD half of start_draw_buffers()'s if/s_is_epd
@@ -1898,16 +1789,18 @@ static void start_rotation(const panel_config_t *config, int span)
 /* An SPI, QSPI, i80 or e-paper panel: its driver chosen (HW-65), its bus, its controller's init. */
 static esp_err_t start_lcd(const panel_config_t *c, int span)
 {
-    ESP_RETURN_ON_ERROR(choose_driver(c), TAG, "the controller");
-    esp_lcd_panel_io_handle_t io = NULL;
-    ESP_ERROR_CHECK(open_bus(c, &io));
-    /* Kept for the transfer-done callback, which cannot be registered
-     * until LVGL has a display to be told about. @req HW-13 */
-    s_io = io;
-
-    start_panel_driver(c, io, span);
-    board_io_screen_start_t start = screen_start(c);
-    ESP_ERROR_CHECK(board_io_screen_start(s_panel, &start));
+    choose_epd_ink(c);
+    const board_io_screen_config_t config = screen_config(c, span);
+    board_io_screen_t screen;
+    esp_err_t error = board_io_screen_open(&config, &screen);
+    if (error == ESP_ERR_NOT_SUPPORTED) {   /* a controller with no driver here: said, and the setup line replaces it */
+        return error;
+    }
+    ESP_ERROR_CHECK(error);
+    s_kind = screen.kind;
+    /* Kept for the transfer-done callback, which cannot be registered until LVGL has a display to be told about. @req HW-13 */
+    s_io = screen.io;
+    s_panel = screen.panel;
     return ESP_OK;
 }
 
@@ -1967,7 +1860,7 @@ esp_err_t panel_display_start(const panel_config_t *c)
 {
     s_cfg = *c;
     apply_board_holds(c);
-    /* @req UI-18. See open_bus()'s own copy of this comment: the wider
+    /* @req UI-18. The wider
      * dimension, because a live 90/270 rotation can make either one the
      * logical width and every buffer below is sized once, here, for the
      * life of the board. */

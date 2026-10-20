@@ -26,7 +26,6 @@ ROOT = Path(__file__).resolve().parent.parent
 BOARD_IO = ROOT / "components/board_io"
 GOLDEN = BOARD_IO / "test/golden"
 PROBE_HOST = ROOT / "probe/test/host"
-PANEL_SOURCE = ROOT / "panel/main/panel_display.c"
 TRUTH = "t_display_s3_rail_hypothesis"
 
 # Why a probe stream and a panel stream for one board may differ. A difference of any other kind fails the check.
@@ -49,26 +48,7 @@ FIELD_KIND = {
 }
 RGB_VERBS = ("rgb_panel", "rgb_pins")
 CONSTRUCTION_VERBS = ("spi_bus", "io_spi", "i80_bus", "io_i80", "panel_new") + RGB_VERBS
-# Lines of panel_display.c the test restates; if one is edited the restatement is reviewed with it.
-ANCHORS = [
-    "#define I80_PCLK_HZ (20 * 1000 * 1000)",
-    "board_io_i80_io_t iocfg = {.cs = c->sig[3], .pclk_hz = I80_PCLK_HZ, .queue_depth = 10};",
-    "board_io_qspi_io_t quad_io = {.cs = c->sig[5], .pclk_hz = 40 * 1000 * 1000,",
-    ".spi_mode = board_io_qspi_mode(s_kind), .queue_depth = 10};",
-    ".pclk_hz = (controller_is_epd(c) ? 10 : 40) * 1000 * 1000,",
-    ".queue_depth = 10,",
-    ".reset_gpio = c->sig[c->bus == PANEL_BUS_SPI ? 5 : c->bus == PANEL_BUS_QSPI ? 6 : 4],",
-    ".quad = c->bus == PANEL_BUS_QSPI,",
-    ".bgr = c->bgr,",
-    "bool restate = !s_is_epd && s_kind == BOARD_IO_PANEL_ST7735;",
-]
-ORDERED = [  # each chain in file order: start_lcd
-    ["ESP_ERROR_CHECK(open_bus(c, &io));", "start_panel_driver(c, io, span);", "board_io_screen_start_t start = screen_start(c);",
-     "ESP_ERROR_CHECK(board_io_screen_start(s_panel, &start));"],
-]
-
-
-SCREEN_START = []   # the one-off trace of board_io_screen_start with every step set, kept beside the boards' streams
+EXTRA_TRACES = {}   # one-off traces kept beside the boards' streams: every start step set, and the open figures no case sets
 
 
 def run(command, **options):
@@ -87,36 +67,20 @@ def read_cases():
     return cases
 
 
-def check_anchors(source):
-    missing = [anchor for anchor in ANCHORS if anchor not in source]
-    for chain in ORDERED:
-        position = -1
-        for anchor in chain:
-            found = source.find(anchor)
-            if found < 0:
-                missing.append(anchor)
-            elif found < position:
-                missing.append(f"{anchor}   (out of order)")
-            else:
-                position = found
-    if missing:
-        sys.exit("panel_display.c no longer reads as test_board_io_golden.c restates it; update both:\n  " + "\n  ".join(missing))
-
-
 def switch_flags(firmware):
     return [f"-DCONFIG_{switch}=1" for switch in switches_on(firmware)]
 
 
 def panel_stream(cases):
-    check_anchors(PANEL_SOURCE.read_text())
     with tempfile.TemporaryDirectory() as scratch:
         binary = Path(scratch) / "golden"
         sources = [BOARD_IO / "test/test_board_io_golden.c", BOARD_IO / "test/lcd_trace.c"] + [
-            BOARD_IO / name for name in ("board_io_panel.c", "board_io_sequences.c", "board_io_bus.c", "board_io_select.c", "board_io_rgb.c", "board_io_st7701.c")]
+            BOARD_IO / name for name in ("board_io_panel.c", "board_io_sequences.c", "board_io_bus.c", "board_io_select.c", "board_io_rgb.c", "board_io_st7701.c", "board_io_screen.c")]
         run(["cc", "-std=gnu11", "-Wall", "-Wextra", "-Werror", "-O1", "-DESP_PLATFORM", f"-I{PROBE_HOST}/idf", f"-I{BOARD_IO}/include",
              f"-I{BOARD_IO}/test", "-o", str(binary)] + switch_flags("panel") + [str(path) for path in sources])
         stream = run([str(binary), str(GOLDEN / "cases.tsv")])
-        SCREEN_START.append(run([str(binary), "screen_start"]))
+        for name in ("screen_start", "open_limits"):
+            EXTRA_TRACES[name + ".trace"] = run([str(binary), name])
     carried = {driver for switch, _, _, driver in table_rows() if switch in switches_on("panel")}
     uncovered = carried - set(re.findall(r"panel_new driver=(\w+)", stream))
     if uncovered:
@@ -269,7 +233,7 @@ def main():
     table = difference_table(parse(probe), parse(panel))
     GOLDEN.mkdir(exist_ok=True)
     results = [compare(GOLDEN / name, fresh, action == "write")
-               for name, fresh in (("probe.trace", probe), ("panel.trace", panel), ("differences.txt", table), ("screen_start.trace", SCREEN_START[0]))]
+               for name, fresh in (("probe.trace", probe), ("panel.trace", panel), ("differences.txt", table)) + tuple(EXTRA_TRACES.items())]
     if not all(results):
         sys.exit("the streams moved: make this change deliberately with `tools/lcdgolden.py write`, and read the diff")
     print(f"lcdgolden {action}: {len(cases)} boards, {len(table.splitlines()) - len(KNOWN_KINDS) - 1} known differences")
