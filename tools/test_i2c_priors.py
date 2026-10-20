@@ -4,6 +4,7 @@
 @req HW-148
 """
 import json
+import subprocess
 import sys
 import tempfile
 import unittest
@@ -56,8 +57,15 @@ class Ranking(unittest.TestCase):
 
 
 class Files(unittest.TestCase):
-    def test_the_committed_files_are_what_write_makes(self):
+    def test_the_committed_header_is_what_write_makes(self):
         self.assertEqual(i2c_priors.main(["check"]), 0)
+
+    def test_the_priors_are_written_where_asked_and_are_not_in_git(self):
+        with tempfile.TemporaryDirectory() as directory:
+            self.assertEqual(i2c_priors.main(["write", "--out", directory]), 0)
+            self.assertEqual((Path(directory) / i2c_priors.PRIORS.name).read_text(), i2c_priors.priors_text(i2c_priors.load_buses()))
+        tracked = subprocess.run(["git", "ls-files", "--", str(i2c_priors.PRIORS)], cwd=i2c_priors.ROOT, capture_output=True, text=True, check=True).stdout
+        self.assertEqual(tracked, "")
 
     def test_check_fails_when_the_data_moves(self):
         with tempfile.TemporaryDirectory() as directory:
@@ -66,7 +74,7 @@ class Files(unittest.TestCase):
             self.assertEqual(i2c_priors.main(["check", "--board-data", str(path)]), 1)
 
     def test_the_list_is_sixteen_distinct_valid_addresses(self):
-        document = json.loads(i2c_priors.PRIORS.read_text())
+        document = json.loads(i2c_priors.priors_text(i2c_priors.load_buses()))
         listed = [int(text, 16) for text in document["global"]]
         self.assertEqual(len(listed), 16)
         self.assertEqual(len(set(listed)), 16)

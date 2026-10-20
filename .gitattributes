@@ -12,5 +12,3 @@ benchmarks/memory-history.csv merge=union
 benchmarks/pattern-history.csv merge=union
 benchmarks/render-cost-history.csv merge=union
 benchmarks/retro-history.csv merge=union
-boards/reference/board-corpus.json linguist-generated=true -diff
-boards/reference/INDEX.md linguist-generated=true

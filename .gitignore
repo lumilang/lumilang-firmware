@@ -190,3 +190,5 @@ artifacts/
 boards/hardware-support.json
 boards/board-data.json
 boards/reference/INDEX.md
+boards/reference/board-corpus.json
+boards/reference/i2c-address-priors.json
