@@ -139,7 +139,7 @@ def pilot_boards(manifest):
     check(verdicts["tft_espi_setup13_ili9481_parallel"]["borrowed"] == ["controller:ILI9481@i80"], "the ILI9481 board does not borrow the ILI9341 init")
     check(verdicts["esp32_8048s043r"]["touch"] == "blocked", "the 8048S043R touch is not blocked (XPT2046 on an S3)")
     check(verdicts["adafruit_feather_esp32s2_tft"]["blocked"][0]["node"] == "target:ESP32-S2", "the S2 board is not blocked on its target")
-    check(verdicts["ad35_s3"]["unknown"] == ["size:pixels", "expander:wiring"], "ad35_s3 does not list its missing size and its four-pin expander backlight")
+    check(verdicts["ad35_s3"]["unknown"] == ["expander:wiring"], "ad35_s3 does not list only its four-pin expander backlight (its size is sourced)")
 
 
 def borrowed_levels(verdicts, held):
