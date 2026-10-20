@@ -24,7 +24,7 @@ FW_SRC  := $(MAIN)/flow.c $(MAIN)/logic.c $(MAIN)/fingerprint.c $(MAIN)/pinrace.
            $(MAIN)/handoff.c $(MAIN)/display.c $(MAIN)/pins.c $(MAIN)/console.c \
            $(MAIN)/probe_main.c $(MAIN)/rail.c $(MAIN)/i2cscan.c $(MAIN)/expander.c $(MAIN)/lamp.c $(MAIN)/xpt2046.c $(MAIN)/touch.c $(MAIN)/listen.c $(BFP)/bfp_core.c $(BFP)/bfp_adc.c $(BFP)/bfp_pin.c \
            $(addprefix $(BOARD_IO)/,board_io_select.c board_io_st7701.c board_io_bus.c board_io_panel.c board_io_sequences.c board_io_rgb.c board_io_touch.c \
-             board_io_orient.c board_io_power.c board_io_expander_lines.c board_io_init.c board_io_revision.c)
+             board_io_orient.c board_io_power.c board_io_expander_map.c board_io_expander_lines.c board_io_init.c board_io_revision.c)
 SIM_SRC := ../race_model.c sim_rtos.c simhw.c world.c i2cbus.c simop.c truths.c backtest.c bfp_stub.c
 
 COMMON  := -std=gnu11 -O1 -g -Iidf -I$(MAIN) -I$(BFP)/include -I$(BOARD_IO)/include -I$(BOARD_IO)/test -I.. -I. \
@@ -42,7 +42,7 @@ SIM_FLAGS := $(COMMON) -Wall -Wextra -Wno-unused-const-variable -Wno-unused-func
 FW_OBJ  := $(patsubst %.c,$(BUILD)/fw/%.o,$(notdir $(FW_SRC)))
 SIM_OBJ := $(patsubst %.c,$(BUILD)/sim/%.o,$(SIM_SRC)) $(BUILD)/sim/lcd_trace.o
 
-.PHONY: all backtest draw-mutants epd-mutants expander-mutants dsi-cases dsi-mutants listen-mutants golden golden-write clean
+.PHONY: all backtest draw-mutants epd-mutants expander-mutants layout-mutants dsi-cases dsi-mutants listen-mutants golden golden-write clean
 
 all: $(BUILD)/backtest
 
@@ -62,7 +62,7 @@ $(BUILD)/fw $(BUILD)/sim:
 $(BUILD)/backtest: $(FW_OBJ) $(SIM_OBJ)
 	$(CC) -o $@ $^ -lm
 
-backtest: $(BUILD)/backtest draw-mutants epd-mutants expander-mutants listen-mutants dsi-cases
+backtest: $(BUILD)/backtest draw-mutants epd-mutants expander-mutants layout-mutants listen-mutants dsi-cases
 	sh draw_cases.sh $(BUILD)/backtest
 	sh expander_cases.sh $(BUILD)/backtest
 # HW-154: only a P4 draws a MIPI-DSI map; any other chip refuses it before a pin or an expander line moves.
@@ -87,11 +87,7 @@ backtest: $(BUILD)/backtest draw-mutants epd-mutants expander-mutants listen-mut
 	$(BUILD)/backtest console t_display_s3_rail_bus '"t":"caution","pin":3|"t":"caution","pin":45|"t":"caution","pin":46|"holding","pins":[0],"level":1|"straps":[0]|"t":"released","what":"power rail","pins":[0]' 'step pins=3:1,45:0,46:1' 'rail hold 0' 'rail release'
 	$(BUILD)/backtest console t_display_s3_rail_bus '"t":"xpt2046","phase":"begin"|"cs":[0]|"drove":[0,10,11]|"straps":[0]' 'xpt2046 sck=10 mosi=11 miso=12 cs=0'
 	$(BUILD)/backtest console rst_gt911 '"rst":21,"int":0,"int_level":0,"selects":"0x5D","pulsed":true|"straps":[0]' 'touchrst rst=21 int=0 level=0 pair=8/9'
-	$(BUILD)/backtest console exp_tca9554 '"t":"expander_step","addr":"0x20","chip":"PCA9554","pin":2,"level":1,"hold_ms":200|"pairs":[[8,9]]|"kept_before":[1],"kept_during":[2],"restored":true' 'expander sda=8 scl=9 addr=0x20 chip=PCA9554 pin=2 level=1 pairs=8/9'
-	$(BUILD)/backtest console exp_tca9554 'reading low against its pull-up|does not read as the one named|no register map this probe trusts|"blacklisted":"0x20:5","kept":true|blacklisted: the board reset|"blacklist":""' 'expander sda=8 scl=9 addr=0x20 chip=PCA9554 pin=6 level=1' 'expander sda=8 scl=9 addr=0x20 chip=TCA9555 pin=2 level=1' 'expander sda=8 scl=9 addr=0x20 chip=CH32V003 pin=2 level=1' 'expander sda=8 scl=9 addr=0x20 chip=PCA9554 pin=5 level=1' 'expander sda=8 scl=9 addr=0x20 chip=PCA9554 pin=5 level=1' 'expander clear'
-	$(BUILD)/backtest console exp_tca9554 'writes_before_consent=0|"chip":"PCA9554","pin":2' 'expander sda=8 scl=9 addr=0x20 chip=PCA9554 pin=2 level=1'
-	$(BUILD)/backtest console exp_ch422g '"chip":"CH422G","pin":3,"level":1|"kept_before":[4],"kept_during":[5],"restored":true' 'expander sda=8 scl=9 addr=0x24 chip=CH422G pin=3 level=1 pairs=8/9'
-	$(BUILD)/backtest console exp_pi4ioe '"chip":"PI4IOE5V6408","pin":5,"level":1|"kept_before":[1],"kept_during":[2],"restored":true|reading high against its pull-down' 'expander sda=8 scl=9 addr=0x43 chip=PI4IOE5V6408 pin=5 level=1 pairs=8/9' 'expander sda=8 scl=9 addr=0x43 chip=PI4IOE5V6408 pin=6 level=1'
+	sh layout_cases.sh $(BUILD)/backtest
 	$(BUILD)/backtest console rst_gt911 '"confirmed":{"0x5D":"9110"}|"int_level":0,"selects":"0x5D","pulsed":true,"sda":8,"scl":9,"kept":1|"confirmed":{"0x14":"9110"}|"rst":14,"int":-1,"int_level":0,"selects":"none","pulsed":true,"sda":8,"scl":9,"kept":0' 'touchrst rst=21 int=16 level=0 pair=8/9' 'touchrst rst=21 int=16 level=1 pair=8/9' 'touchrst rst=14 pair=8/9'
 	$(BUILD)/backtest console t_display_s3_rail_hypothesis '"t":"lamp","asked":"38:1","drove":[38],"failed":[],"map":"lilygo_t_display_s3","white":true,"pwr":"15:1","answer":"lit"|"asked":"2:1","drove":[2],"failed":[],"map":"lilygo_t_display_s3","white":true,"pwr":"15:1","answer":"dark"|"ignored":"tsda"' 'lamp map id=lilygo_t_display_s3 ctrl=ST7789 bus=i80 w=170 h=320 dw=8 pwr=15:1' 'lamp map sig=8,9,7,6,5,-1,-1 data=39,40,41,42,45,46,47,48 tsda=-1' 'lamp pins=38:1 white=1 hold=1000' 'lamp pins=2:1 white=1 hold=1000'
 	$(BUILD)/backtest console t_display_s3_rail_hypothesis '"asked":"38:1","drove":[38],"failed":[],"map":"lilygo_t_display_s3","white":true,"pwr":"","answer":"dark"|white needs a map|lamp map refused bus|GPIO 27 is reserved, held or not a GPIO|GPIO 8 is a pin the map uses|GPIO 38 is named twice|usage: lamp|GPIO 15 is a pin the map uses' 'lamp white=1' 'lamp map bus=qspi' 'lamp map id=lilygo_t_display_s3 ctrl=ST7789 bus=i80 w=170 h=320 dw=8' 'lamp map sig=8,9,7,6,5,-1,-1 data=39,40,41,42,45,46,47,48 tsda=-1' 'lamp pins=38:1 white=1 hold=1000' 'lamp pins=27:1' 'lamp pins=8:1 white=1' 'lamp pins=38:1,38:0' 'lamp pins=1,2,4,10,11,12,13,14,16' 'lamp map pwr=15:1' 'lamp pins=15:1 white=1'
@@ -178,6 +174,10 @@ dsi-cases:
 
 dsi-mutants: $(BUILD)/backtest
 	CC="$(CC)" FLAGS="$(FW_FLAGS)" OBJECTS="$(filter-out $(BUILD)/fw/display.o,$(FW_OBJ)) $(SIM_OBJ)" MAIN=$(MAIN) BUILD=$(BUILD) SOURCE=display.c TSV=dsi_mutants.tsv CASES=dsi_cases.sh LABEL=dsi sh mutants.sh
+
+# HW-152: the layout cases fail on each planted slip in a chip's register layout (layout_mutants.tsv).
+layout-mutants: $(BUILD)/backtest
+	CC="$(CC)" FLAGS="$(FW_FLAGS)" OBJECTS="$(filter-out $(BUILD)/fw/board_io_expander_map.o,$(FW_OBJ)) $(SIM_OBJ)" MAIN=$(BOARD_IO) BUILD=$(BUILD) SOURCE=board_io_expander_map.c TSV=layout_mutants.tsv CASES=layout_cases.sh LABEL=layout sh mutants.sh
 
 # HW-152: the expander cases fail on each planted slip in display.c (expander_mutants.tsv).
 expander-mutants: $(BUILD)/backtest

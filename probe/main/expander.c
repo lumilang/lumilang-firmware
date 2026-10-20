@@ -13,6 +13,7 @@
 #include "freertos/task.h"
 #include "nvs.h"
 
+#include "board_io_expander_map.h"
 #include "panel_map.h"
 #include "probe.h"
 
@@ -25,28 +26,10 @@
 #define KEY_BLOCKED "expbl"   /* this session's blacklist, "0xAA:N,..." */
 #define BLOCKED_TEXT 64       /* eight entries of "0x20:15," */
 
-/* A register map: input, output and direction (1 = input, or 1 = output where `output_one`), a high-impedance
- * register (-1 none), and where inputs idle: `pull` +1 high, 0 unknown, -1 per the pull enable and select
- * registers (`pull_enable`, a 1 in `pull_select` an up). */
-typedef struct {
-    const char *name;
-    int pins, input, output, direction;
-    bool output_one;
-    int high_z, pull, pull_enable, pull_select;
-} chip_map_t;
-
-static const chip_map_t CHIPS[] = {
-    {"PCA9554", 8, 0x00, 0x01, 0x03, false, -1, 1, -1, -1},
-    {"TCA9555", 16, 0x00, 0x02, 0x06, false, -1, 1, -1, -1},
-    {"AW9523", 16, 0x00, 0x02, 0x04, false, -1, 0, -1, -1},
-    {"CH422G", 8, -1, -1, -1, false, -1, 1, -1, -1},   /* commands, not registers: 0x24 mode, 0x38 outputs, 0x26 inputs */
-    {"PI4IOE5V6408", 8, 0x0F, 0x05, 0x03, true, 0x07, -1, 0x0B, 0x0D},   /* Diodes DS40583 rev 3-5, table 2 */
-};
-
 typedef struct {
     probe_i2c_bus_t bus;
     probe_pairs_t pairs;
-    const chip_map_t *chip;
+    const board_io_expander_layout_t *chip;
     const char *chip_name;   /* as the server named it */
     int sda, scl, address, pin, level, hold_ms;
     unsigned inputs, output, direction, high_z;   /* as read before the switch */
@@ -117,16 +100,6 @@ void probe_expander_boot(void)
 
 /* ---- reading and writing the chip ------------------------------------------------------------------ */
 
-static const chip_map_t *chip_named(const char *name)
-{
-    for (size_t index = 0; name && index < sizeof CHIPS / sizeof CHIPS[0]; index++) {
-        if (!strcmp(CHIPS[index].name, name)) {
-            return &CHIPS[index];
-        }
-    }
-    return NULL;
-}
-
 /* A register pair (or one register on an 8-pin chip) as one number, low port first. */
 static bool read_port(switch_t *job, int first, unsigned *out)
 {
@@ -144,11 +117,11 @@ static bool write_port(switch_t *job, int first, unsigned value)
 
 static bool read_inputs(switch_t *job, unsigned *out)
 {
-    if (job->chip->input >= 0) {
-        return read_port(job, job->chip->input, out);
+    if (job->chip->input_register >= 0) {
+        return read_port(job, job->chip->input_register, out);
     }
     uint8_t levels = 0;
-    bool ok = probe_i2c_read(&job->bus, 0x26, -1, &levels, 1);
+    bool ok = probe_i2c_read(&job->bus, BOARD_IO_CH422G_INPUT_ADDRESS, -1, &levels, 1);
     *out = levels;
     return ok;
 }
@@ -156,14 +129,13 @@ static bool read_inputs(switch_t *job, unsigned *out)
 /* The chip at the address reads as `job->chip` now: its id, its defaults, or the CH422G's four addresses. */
 static bool confirmed(switch_t *job)
 {
-    if (job->chip->input >= 0) {
+    if (job->chip->input_register >= 0) {
         const char *name = probe_i2c_expander(&job->bus, (uint8_t) job->address);
         return name && !strcmp(name, job->chip->name);
     }
-    static const uint8_t CH422G[] = {0x23, 0x24, 0x26, 0x38};
     bool every = true;
-    for (size_t index = 0; index < sizeof CH422G && every; index++) {
-        every = probe_i2c_answers(&job->bus, CH422G[index]);
+    for (int index = 0; index < BOARD_IO_CH422G_ADDRESS_COUNT && every; index++) {
+        every = probe_i2c_answers(&job->bus, board_io_ch422g_address(index));
     }
     return every;
 }
@@ -172,10 +144,10 @@ static bool confirmed(switch_t *job)
 static int idle_level(switch_t *job, unsigned bit, bool *read)
 {
     unsigned enabled = 0, select = 0;
-    if (job->chip->pull >= 0) {
-        return job->chip->pull;
+    if (job->chip->input_idle_level >= 0) {
+        return job->chip->input_idle_level;
     }
-    *read = *read && read_port(job, job->chip->pull_enable, &enabled) && read_port(job, job->chip->pull_select, &select);
+    *read = *read && read_port(job, job->chip->pull_enable_register, &enabled) && read_port(job, job->chip->pull_select_register, &select);
     return !(enabled & bit) ? 0 : (select & bit) ? 1 : -1;
 }
 
@@ -183,18 +155,18 @@ static int idle_level(switch_t *job, unsigned bit, bool *read)
 static bool read_state(switch_t *job)
 {
     job->high_z = 0;
-    if (job->chip->input < 0) {
+    if (job->chip->input_register < 0) {
         job->direction = 0xFF;   /* a CH422G starts with every IO pin an input */
         return true;
     }
-    return read_port(job, job->chip->output, &job->output) && read_port(job, job->chip->direction, &job->direction)
-           && (job->chip->high_z < 0 || read_port(job, job->chip->high_z, &job->high_z));
+    return read_port(job, job->chip->output_register, &job->output) && read_port(job, job->chip->direction_register, &job->direction)
+           && (job->chip->high_z_register < 0 || read_port(job, job->chip->high_z_register, &job->high_z));
 }
 
 /* Why an input resting on a pull at `idle` may not be switched; NULL when it may. */
 static const char *input_refused(const switch_t *job, unsigned bit, int idle)
 {
-    unsigned others = job->chip->input < 0 ? 0xFFu : bit;   /* a CH422G drives all eight */
+    unsigned others = job->chip->input_register < 0 ? 0xFFu : bit;   /* a CH422G drives all eight */
     if (!idle) {
         return "an input with no pull on this chip, so whether something drives it cannot be read";
     }
@@ -218,7 +190,7 @@ static const char *pin_refused(switch_t *job)
     if ((job->inputs ^ again) & bit) {
         return "its input toggles: something else drives it";
     }
-    bool output = (job->chip->output_one ? (job->direction & bit) != 0 : !(job->direction & bit)) && !(job->high_z & bit);
+    bool output = (job->chip->one_is_output ? (job->direction & bit) != 0 : !(job->direction & bit)) && !(job->high_z & bit);
     if (output) {
         return (job->inputs ^ job->output) & bit ? "an output reading against its own level: something else drives it" : NULL;
     }
@@ -230,24 +202,26 @@ static bool ch422g_change(switch_t *job, bool apply)
 {
     unsigned bit = 1u << job->pin;
     uint8_t levels = (uint8_t) (apply ? (job->inputs & ~bit) | (job->level ? bit : 0) : 0xFF);
-    uint8_t mode = apply ? 0x01 : 0x00;   /* IO_OE: every IO pin an output, or none */
-    return apply ? probe_i2c_write(&job->bus, 0x38, &levels, 1) && probe_i2c_write(&job->bus, 0x24, &mode, 1)
-                 : probe_i2c_write(&job->bus, 0x24, &mode, 1) && probe_i2c_write(&job->bus, 0x38, &levels, 1);
+    uint8_t mode = apply ? BOARD_IO_CH422G_IO_OUTPUTS : 0x00;   /* every IO pin an output, or none */
+    return apply ? probe_i2c_write(&job->bus, BOARD_IO_CH422G_OUTPUT_ADDRESS, &levels, 1) && probe_i2c_write(&job->bus, BOARD_IO_CH422G_SYSTEM_ADDRESS, &mode, 1)
+                 : probe_i2c_write(&job->bus, BOARD_IO_CH422G_SYSTEM_ADDRESS, &mode, 1) && probe_i2c_write(&job->bus, BOARD_IO_CH422G_OUTPUT_ADDRESS, &levels, 1);
 }
 
 /* A register chip's switch: the level, then the output's drive, then the direction, and put back the other way
  * round. */
 static bool register_change(switch_t *job, bool apply)
 {
-    const chip_map_t *chip = job->chip;
+    const board_io_expander_layout_t *chip = job->chip;
     unsigned bit = 1u << job->pin, level = (job->output & ~bit) | (job->level ? bit : 0);
-    unsigned direction = chip->output_one ? job->direction | bit : job->direction & ~bit;
+    unsigned direction = chip->one_is_output ? job->direction | bit : job->direction & ~bit;
     if (apply) {
-        return write_port(job, chip->output, level) && (chip->high_z < 0 || write_port(job, chip->high_z, job->high_z & ~bit))
-               && write_port(job, chip->direction, direction);
+        return write_port(job, chip->output_register, level)
+               && (chip->high_z_register < 0 || write_port(job, chip->high_z_register, job->high_z & ~bit))
+               && write_port(job, chip->direction_register, direction);
     }
-    return write_port(job, chip->direction, job->direction) && (chip->high_z < 0 || write_port(job, chip->high_z, job->high_z))
-           && write_port(job, chip->output, job->output);
+    return write_port(job, chip->direction_register, job->direction)
+           && (chip->high_z_register < 0 || write_port(job, chip->high_z_register, job->high_z))
+           && write_port(job, chip->output_register, job->output);
 }
 
 /* probe_change_t: the pin to the server's level, or put back. */
@@ -255,7 +229,7 @@ static unsigned long long switch_change(void *context, bool apply)
 {
     switch_t *job = context;
     bool ok = !probe_i2c_open(&job->bus, job->sda, job->scl)
-              && (job->chip->input < 0 ? ch422g_change(job, apply) : register_change(job, apply));
+              && (job->chip->input_register < 0 ? ch422g_change(job, apply) : register_change(job, apply));
     job->restored = apply || ok;
     probe_emitf("{\"t\":\"%s\",\"expander\":\"0x%02X\",\"pin\":%d,\"ok\":%s}", apply ? "driving" : "released",
                 job->address, job->pin, ok ? "true" : "false");
@@ -368,7 +342,7 @@ void probe_expander_command(char *words)
     }
     switch_t job = {.sda = -1, .scl = -1, .address = -1, .pin = -1, .level = -1, .hold_ms = HOLD_DEFAULT_MS};
     bool ok = probe_words_parse(words, switch_word, &job);
-    job.chip = chip_named(job.chip_name);
+    job.chip = board_io_expander_layout_named(job.chip_name);
     const char *why = !ok || probe_safe_mode() || probe_panel_is_up() ? "usage: expander [clear] | expander sda=S scl=C "
                       "addr=A chip=K pin=N level=0|1 [hold=MS] [pairs=SDA/SCL,...] - not while a panel is up or in safe mode"
                     : job_refused(&job);

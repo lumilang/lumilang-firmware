@@ -49,16 +49,20 @@ def main():
     uninit = dict(sources, probe=sources["probe"].replace("init_port", ""))
     check(probeparity.judge(probeparity.matrix_rows(manifest, uninit, gate, belief), gaps), "init over expander the probe loses are not caught")
 
-    text = probeparity.probe_text()
-    check(not probeparity.copies(text), "the committed probe sources declare a copy of what board_io owns")
-    planted = {  # the three copies slice 4 removed from logic.c, put back
-        "the XPT2046 fit record (xpt_cal_t)": "typedef struct {\n    int x0, x1, y0, y1, swap;\n} xpt2046_fit_t;",
-        "the XPT2046 minimum span (XPT_MIN_SPAN)": "#define XPT2046_MIN_SPAN 400",
-        "the XPT2046 raw-to-native step (xpt_axis)": "int value = (raw - at_start) * (length - 1) / (at_end - at_start);",
+    texts = probeparity.probe_text()
+    check(not probeparity.copies(texts), "the committed probe sources declare a copy of what board_io owns")
+    planted = {  # a copy slice 4 removed, put back into the file it lived in
+        "the XPT2046 fit record (xpt_cal_t)": ("logic.c", "typedef struct {\n    int x0, x1, y0, y1, swap;\n} xpt2046_fit_t;"),
+        "the XPT2046 minimum span (XPT_MIN_SPAN)": ("logic.h", "#define XPT2046_MIN_SPAN 400"),
+        "the XPT2046 raw-to-native step (xpt_axis)": ("logic.c", "int value = (raw - at_start) * (length - 1) / (at_end - at_start);"),
+        "a register layout row (board_io_expander_layout_t)": ("expander.c", '    {"PCA9554", 8, 0x00, 0x01, 0x03, false, -1, 1, -1, -1},'),
+        "the CH422G's addresses (board_io_ch422g_address)": ("expander.c", "static const uint8_t CH422G[] = {0x23, 0x24, 0x26, 0x38};"),
+        "the AW9523's id register (board_io_expander_map_of)": ("i2cscan.c", "static const uint8_t ID_REGISTER = 0x10;"),
+        "a chip name board_io_expander_layout_t holds": ("i2cscan.c", 'return aw9523(bus, address) ? "AW9523" : NULL;'),
     }
     check(set(planted) == set(probeparity.COPIES), "a copy kind has no planted case")
-    for what, copy_text in planted.items():
-        check(what in " ".join(probeparity.copies(text + "\n" + copy_text)), f"a re-introduced copy of {what} is not caught")
+    for what, (name, copy_text) in planted.items():
+        check(what in " ".join(probeparity.copies({**texts, name: texts[name] + "\n" + copy_text})), f"a re-introduced copy of {what} is not caught")
 
     if fails:
         print("\n".join("FAIL " + what for what in fails))

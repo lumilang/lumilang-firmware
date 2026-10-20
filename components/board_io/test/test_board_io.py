@@ -257,6 +257,12 @@ def check_expander(program):
         got = subprocess.run([str(program), "expander", chip or " "], capture_output=True, text=True,
                              check=True).stdout.strip()
         check(got == want, f"expander {chip!r} is {got}, expected {want}")
+    layouts = table_rows("board_io_expander_map.c", "LAYOUTS", r'\{"(\w+)", BOARD_IO_EXPANDER_(\w+)')
+    for chip, kind in layouts:
+        got = subprocess.run([str(program), "expander", chip], capture_output=True, text=True, check=True).stdout.strip()
+        check(got == kind.lower(), f"the probe's layout {chip} is kind {kind}, the chip table reads it as {got}")
+    drivers = table_rows("board_io_expander.c", "EXPANDER_DRIVERS", r"\{BOARD_IO_EXPANDER_(\w+),")
+    check(sorted(kind for _, kind in layouts) == sorted(drivers), f"register layouts {layouts} against the drivers {drivers}")
     sys.path.insert(0, str(ROOT / "tools"))
     import boardgen
     import mksite

@@ -18,6 +18,7 @@
 #include "board_fp.h"
 #include "panel_map.h"
 #include "board_io.h"
+#include "board_io_expander_map.h"
 #include "i2c_ranked.h"
 #include "logic.h"
 #include "probe.h"
@@ -189,13 +190,19 @@ static bool register_identity(bus_t *bus, uint8_t address, char *text)
     return sensible;
 }
 
-/* AW9523's id register 0x10 reads 0x23. */
+/* The AW9523's id register holds its identity value (board_io's map). */
 static bool aw9523(bus_t *bus, uint8_t address)
 {
-    static const uint8_t ID_REGISTER = 0x10;
+    const board_io_expander_map_t *map = board_io_expander_map_of(BOARD_IO_EXPANDER_AW9523);
+    const uint8_t id_register = (uint8_t) map->identity_register;
     uint8_t answer = 0;
-    return address >= 0x58 && address <= 0x5B && read_registers(bus, address, &ID_REGISTER, 1, &answer, 1)
-           && answer == 0x23;
+    return address >= 0x58 && address <= 0x5B && read_registers(bus, address, &id_register, 1, &answer, 1)
+           && answer == map->identity_value;
+}
+
+static const char *chip_name(board_io_expander_kind_t kind)
+{
+    return board_io_expander_layout_of(kind)->name;
 }
 
 /* Registers `first`.. read `width` at a time (a PCA9554 never moves its pointer, a TCA9555 only within a pair). */
@@ -214,7 +221,7 @@ static bool pca9554_defaults(bus_t *bus, uint8_t address)
 {
     uint8_t answer[3] = {0};
     bool range = (address >= 0x20 && address <= 0x27) || (address >= 0x38 && address <= 0x3F);
-    return range && read_each(bus, address, 0x01, 1, answer, 3)
+    return range && read_each(bus, address, board_io_expander_layout_of(BOARD_IO_EXPANDER_TCA9554)->output_register, 1, answer, 3)
            && answer[0] == 0xFF && answer[1] == 0x00 && answer[2] == 0xFF;
 }
 
@@ -223,7 +230,7 @@ static bool tca9555_defaults(bus_t *bus, uint8_t address)
 {
     static const uint8_t DEFAULTS[6] = {0xFF, 0xFF, 0x00, 0x00, 0xFF, 0xFF};
     uint8_t answer[6] = {0};
-    return address >= 0x20 && address <= 0x27 && read_each(bus, address, 0x02, 2, answer, 6)
+    return address >= 0x20 && address <= 0x27 && read_each(bus, address, board_io_expander_layout_of(BOARD_IO_EXPANDER_XL9535)->output_register, 2, answer, 6)
            && !memcmp(answer, DEFAULTS, sizeof DEFAULTS);
 }
 
@@ -240,8 +247,9 @@ static bool diodes_expander(bus_t *bus, uint8_t address)
  * expander.go: the defaults reads write pointer bytes. */
 static const char *expander_name(bus_t *bus, uint8_t address)
 {
-    return aw9523(bus, address) ? "AW9523" : diodes_expander(bus, address) ? "PI4IOE5V6408"
-           : tca9555_defaults(bus, address) ? "TCA9555" : pca9554_defaults(bus, address) ? "PCA9554" : NULL;
+    return aw9523(bus, address) ? chip_name(BOARD_IO_EXPANDER_AW9523) : diodes_expander(bus, address) ? chip_name(BOARD_IO_EXPANDER_PI4IOE5V6408)
+           : tca9555_defaults(bus, address) ? chip_name(BOARD_IO_EXPANDER_XL9535)
+           : pca9554_defaults(bus, address) ? chip_name(BOARD_IO_EXPANDER_TCA9554) : NULL;
 }
 
 /* A PCF8574 drives its port from any written byte and a CH422G takes it as its mode: no pointer byte to these until a board is selected. */
@@ -261,7 +269,7 @@ static const char *identity(bus_t *bus, uint8_t address, char *text, char regist
         snprintf(register_text, 8, "%.7s", text);
         return text;
     }
-    return aw9523(bus, address) ? "AW9523" : diodes_expander(bus, address) ? "PI4IOE5V6408" : NULL;
+    return aw9523(bus, address) ? chip_name(BOARD_IO_EXPANDER_AW9523) : diodes_expander(bus, address) ? chip_name(BOARD_IO_EXPANDER_PI4IOE5V6408) : NULL;
 }
 
 /* The line under the internal pull-up, and its rise from a released low. */
@@ -392,11 +400,14 @@ static bool kept_has(const uint8_t *kept, int count, uint8_t address)
     return false;
 }
 
-/* The CH422G answers at these four addresses at once; other parts may share the bus. */
+/* The CH422G answers at all its addresses at once; other parts may share the bus. */
 static bool ch422g(const uint8_t *kept, int count)
 {
-    return kept_has(kept, count, 0x23) && kept_has(kept, count, 0x24) && kept_has(kept, count, 0x26)
-           && kept_has(kept, count, 0x38);
+    bool every = true;
+    for (int index = 0; index < BOARD_IO_CH422G_ADDRESS_COUNT; index++) {
+        every = every && kept_has(kept, count, board_io_ch422g_address(index));
+    }
+    return every;
 }
 
 /* Above the bound, or a run of neighbours: a dense bus, or a line answering for nobody (told apart by KEPT_MAX). */
@@ -436,7 +447,12 @@ static void report(const bus_t *bus, const line_t *sda, const line_t *scl, const
 
 static bool ch422g_address(uint8_t address)
 {
-    return address == 0x23 || address == 0x24 || address == 0x26 || address == 0x38;
+    for (int index = 0; index < BOARD_IO_CH422G_ADDRESS_COUNT; index++) {
+        if (address == board_io_ch422g_address(index)) {
+            return true;
+        }
+    }
+    return false;
 }
 
 static const char *skip_reason(bool grouped, uint8_t address)

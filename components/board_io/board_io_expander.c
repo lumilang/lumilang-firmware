@@ -13,21 +13,13 @@
 
 static const char *TAG = "expander";
 
-/* The CH422G takes a command per I2C address: 0x24 its system byte, 0x38 the IO0-IO7 output byte. */
-#define CH422G_SYSTEM      0x24
-#define CH422G_OUTPUT      0x38
-#define CH422G_IO_OUTPUTS  0x01   /* system bit: IO0-IO7 drive, rather than read */
-
-/* PI4IOE5V6408 registers (Diodes DS40583 rev 3-5, table 2): a 1 in DIRECTION is an output, a 1 in HIGH_Z
- * floats it, PULL_SELECT 1 is a pull-up; at power-on every pin is an input on its pull-down. */
-enum { PI4IOE_DIRECTION = 0x03, PI4IOE_OUTPUT = 0x05, PI4IOE_HIGH_Z = 0x07, PI4IOE_PULL_ENABLE = 0x0B,
-       PI4IOE_PULL_SELECT = 0x0D };
+/* The PI4IOE5V6408 powers on with every pin an input on its pull-down; its registers are board_io_expander_map.h's. */
 
 struct board_io_expander_s {
     board_io_expander_kind_t kind;
     i2c_master_dev_handle_t  system, output;   /* CH422G; `output` is the PI4IOE5V6408 itself */
     uint8_t                  levels;           /* CH422G: what IO0-IO7 were last told */
-    uint8_t                  registers[PI4IOE_PULL_SELECT + 1];   /* PI4IOE5V6408: each register as last told */
+    uint8_t                  registers[BOARD_IO_PI4IOE_PULL_SELECT_REGISTER + 1];   /* PI4IOE5V6408: each register as last told */
     uint16_t                 outputs;          /* TCA9554, XL9535: pins already turned to outputs */
     esp_io_expander_handle_t chip;             /* TCA9554, XL9535 */
     board_io_mapped_expander_t *mapped;        /* AW9523B: `output` is the chip itself */
@@ -41,15 +33,15 @@ static esp_err_t ch422g_write(i2c_master_dev_handle_t device, uint8_t value)
 static esp_err_t ch422g_open(i2c_master_bus_handle_t bus, uint8_t address, board_io_expander_handle_t expander)
 {
     (void) address;   /* the CH422G answers at fixed addresses */
-    i2c_device_config_t system = {.dev_addr_length = I2C_ADDR_BIT_LEN_7, .device_address = CH422G_SYSTEM,
+    i2c_device_config_t system = {.dev_addr_length = I2C_ADDR_BIT_LEN_7, .device_address = BOARD_IO_CH422G_SYSTEM_ADDRESS,
                                   .scl_speed_hz = 100000};
     i2c_device_config_t output = system;
-    output.device_address = CH422G_OUTPUT;
+    output.device_address = BOARD_IO_CH422G_OUTPUT_ADDRESS;
     ESP_RETURN_ON_ERROR(i2c_master_bus_add_device(bus, &system, &expander->system), TAG, "CH422G system");
     ESP_RETURN_ON_ERROR(i2c_master_bus_add_device(bus, &output, &expander->output), TAG, "CH422G output");
     /* Every IO high until a role is set: the level duruofu/ch422 and Waveshare's examples start from. */
     expander->levels = 0xFF;
-    return ch422g_write(expander->system, CH422G_IO_OUTPUTS);
+    return ch422g_write(expander->system, BOARD_IO_CH422G_IO_OUTPUTS);
 }
 
 static esp_err_t register_write(board_io_expander_handle_t expander, uint8_t index, uint8_t value)
@@ -78,7 +70,8 @@ static esp_err_t register_chip_open(i2c_master_bus_handle_t bus, uint8_t address
     uint8_t id = expander->registers[BOARD_IO_DIODES_ID_REGISTER];
     ESP_RETURN_ON_FALSE(board_io_diodes_identity(id), ESP_ERR_NOT_FOUND, TAG,
                         "0x%02x reads id 0x%02x, not a PI4IOE5V6408 (0xA0 in its top six bits)", address, id);
-    static const uint8_t KEPT[] = {PI4IOE_DIRECTION, PI4IOE_OUTPUT, PI4IOE_HIGH_Z, PI4IOE_PULL_ENABLE, PI4IOE_PULL_SELECT};
+    static const uint8_t KEPT[] = {BOARD_IO_PI4IOE_DIRECTION_REGISTER, BOARD_IO_PI4IOE_OUTPUT_REGISTER, BOARD_IO_PI4IOE_HIGH_Z_REGISTER,
+                                BOARD_IO_PI4IOE_PULL_ENABLE_REGISTER, BOARD_IO_PI4IOE_PULL_SELECT_REGISTER};
     for (size_t index = 0; index < sizeof KEPT; index++) {
         ESP_RETURN_ON_ERROR(register_read(expander, KEPT[index]), TAG, "PI4IOE5V6408 0x%02x register", address);
     }
@@ -134,7 +127,7 @@ static const struct {
     esp_err_t              (*bring_up)(i2c_master_bus_handle_t bus, uint8_t address, board_io_expander_handle_t expander);
     uint16_t                 claims;
 } EXPANDER_DRIVERS[] = {
-    {BOARD_IO_EXPANDER_CH422G, ch422g_open, CH422G_OUTPUT},
+    {BOARD_IO_EXPANDER_CH422G, ch422g_open, BOARD_IO_CH422G_OUTPUT_ADDRESS},
     {BOARD_IO_EXPANDER_TCA9554, tca9554_open, 0},
     {BOARD_IO_EXPANDER_XL9535, xl9535_open, 0},
     {BOARD_IO_EXPANDER_PI4IOE5V6408, register_chip_open, 0},
@@ -207,9 +200,9 @@ esp_err_t board_io_expander_set(board_io_expander_handle_t expander, int pin, bo
     }
     if (expander->kind == BOARD_IO_EXPANDER_PI4IOE5V6408) {
         ESP_RETURN_ON_FALSE(pin >= 0 && pin < 8, ESP_ERR_INVALID_ARG, TAG, "PI4IOE5V6408 P%d", pin);
-        ESP_RETURN_ON_ERROR(register_bit(expander, PI4IOE_OUTPUT, pin, level), TAG, "P%d level", pin);
-        ESP_RETURN_ON_ERROR(register_bit(expander, PI4IOE_HIGH_Z, pin, false), TAG, "P%d drive", pin);
-        return register_bit(expander, PI4IOE_DIRECTION, pin, true);
+        ESP_RETURN_ON_ERROR(register_bit(expander, BOARD_IO_PI4IOE_OUTPUT_REGISTER, pin, level), TAG, "P%d level", pin);
+        ESP_RETURN_ON_ERROR(register_bit(expander, BOARD_IO_PI4IOE_HIGH_Z_REGISTER, pin, false), TAG, "P%d drive", pin);
+        return register_bit(expander, BOARD_IO_PI4IOE_DIRECTION_REGISTER, pin, true);
     }
     ESP_RETURN_ON_FALSE(pin >= 0 && pin < 16, ESP_ERR_INVALID_ARG, TAG, "pin %d", pin);
     uint32_t mask = 1UL << pin;
@@ -225,7 +218,7 @@ esp_err_t board_io_expander_release(board_io_expander_handle_t expander, int pin
     ESP_RETURN_ON_FALSE(expander->kind == BOARD_IO_EXPANDER_PI4IOE5V6408, ESP_ERR_NOT_SUPPORTED, TAG,
                         "only a PI4IOE5V6408 releases a pin to its pull-up here");
     ESP_RETURN_ON_FALSE(pin >= 0 && pin < 8, ESP_ERR_INVALID_ARG, TAG, "PI4IOE5V6408 P%d", pin);
-    ESP_RETURN_ON_ERROR(register_bit(expander, PI4IOE_PULL_SELECT, pin, true), TAG, "P%d pull-up", pin);
-    ESP_RETURN_ON_ERROR(register_bit(expander, PI4IOE_PULL_ENABLE, pin, true), TAG, "P%d pull", pin);
-    return register_bit(expander, PI4IOE_DIRECTION, pin, false);
+    ESP_RETURN_ON_ERROR(register_bit(expander, BOARD_IO_PI4IOE_PULL_SELECT_REGISTER, pin, true), TAG, "P%d pull-up", pin);
+    ESP_RETURN_ON_ERROR(register_bit(expander, BOARD_IO_PI4IOE_PULL_ENABLE_REGISTER, pin, true), TAG, "P%d pull", pin);
+    return register_bit(expander, BOARD_IO_PI4IOE_DIRECTION_REGISTER, pin, false);
 }

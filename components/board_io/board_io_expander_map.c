@@ -1,12 +1,54 @@
 /* @req HW-161 */
 #include "board_io_expander_map.h"
 
+#include <string.h>
+
 /* Awinic AW9523B V1.1.1 tables 1, 4-10: power-on drives all 16 pins from the AD strap levels, so read and never reset (0x7F); a 1 on port 0 floats until GPOMD (0x11 bit 4) is set. */
 static const board_io_expander_map_t MAPS[] = {
-    {.kind = BOARD_IO_EXPANDER_AW9523, .pins = 16, .output_register = 0x02, .direction_register = 0x04,
+    {.kind = BOARD_IO_EXPANDER_AW9523, .pins = 16, .output_register = BOARD_IO_AW9523_OUTPUT_REGISTER,
+     .direction_register = BOARD_IO_AW9523_DIRECTION_REGISTER,
      .one_is_output = false, .identity_register = 0x10, .identity_value = 0x23, .push_pull_register = 0x11,
      .push_pull_mask = 0x10},
 };
+
+uint8_t board_io_ch422g_address(int index)
+{
+    static const uint8_t ADDRESSES[BOARD_IO_CH422G_ADDRESS_COUNT] = {0x23, BOARD_IO_CH422G_SYSTEM_ADDRESS,
+                                                                    BOARD_IO_CH422G_INPUT_ADDRESS, BOARD_IO_CH422G_OUTPUT_ADDRESS};
+    return ADDRESSES[index];
+}
+
+/* The PCA9554 and TCA9555 numbers are NXP's register maps; the probe's expander step switches a pin by these after reading them back. */
+static const board_io_expander_layout_t LAYOUTS[] = {
+    {"PCA9554", BOARD_IO_EXPANDER_TCA9554, 8, 0x00, 0x01, 0x03, false, -1, 1, -1, -1},
+    {"TCA9555", BOARD_IO_EXPANDER_XL9535, 16, 0x00, 0x02, 0x06, false, -1, 1, -1, -1},
+    {"AW9523", BOARD_IO_EXPANDER_AW9523, 16, BOARD_IO_AW9523_INPUT_REGISTER, BOARD_IO_AW9523_OUTPUT_REGISTER,
+     BOARD_IO_AW9523_DIRECTION_REGISTER, false, -1, 0, -1, -1},
+    {"CH422G", BOARD_IO_EXPANDER_CH422G, 8, -1, 0, 0, false, -1, 1, -1, -1},
+    {"PI4IOE5V6408", BOARD_IO_EXPANDER_PI4IOE5V6408, 8, BOARD_IO_PI4IOE_INPUT_REGISTER, BOARD_IO_PI4IOE_OUTPUT_REGISTER,
+     BOARD_IO_PI4IOE_DIRECTION_REGISTER, true, BOARD_IO_PI4IOE_HIGH_Z_REGISTER, -1, BOARD_IO_PI4IOE_PULL_ENABLE_REGISTER,
+     BOARD_IO_PI4IOE_PULL_SELECT_REGISTER},
+};
+
+const board_io_expander_layout_t *board_io_expander_layout_named(const char *name)
+{
+    for (size_t entry = 0; name && entry < sizeof LAYOUTS / sizeof LAYOUTS[0]; entry++) {
+        if (!strcmp(LAYOUTS[entry].name, name)) {
+            return &LAYOUTS[entry];
+        }
+    }
+    return NULL;
+}
+
+const board_io_expander_layout_t *board_io_expander_layout_of(board_io_expander_kind_t kind)
+{
+    for (size_t entry = 0; entry < sizeof LAYOUTS / sizeof LAYOUTS[0]; entry++) {
+        if (LAYOUTS[entry].kind == kind) {
+            return &LAYOUTS[entry];
+        }
+    }
+    return NULL;
+}
 
 const board_io_expander_map_t *board_io_expander_map_of(board_io_expander_kind_t kind)
 {

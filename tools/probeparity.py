@@ -43,11 +43,15 @@ PATHS = {
     "revision-probe": (r"board_io_revision_pick", "the panel revision told apart on the touch bus before the controller is chosen (HW-90)"),
     "fallthrough-init": (r"BOARD_IO_LCD_FALLTHROUGH", "a controller with no driver driven with the ILI9341 init (HW-65)"),
 }
-# What board_io owns that probe/main must not declare a second time, as the text a copy shows (driver-module slice 4, display-fleet#2680).
+# What board_io owns that probe/main must not declare a second time: {what: (files, text a copy shows)}; the files are probe/main names or "*".
 COPIES = {
-    "the XPT2046 fit record (xpt_cal_t)": r"\bint\s+x0\s*,\s*x1\s*,\s*y0\s*,\s*y1\b",
-    "the XPT2046 minimum span (XPT_MIN_SPAN)": r"#\s*define\s+\w*MIN_SPAN\s+400\b",
-    "the XPT2046 raw-to-native step (xpt_axis)": r"\*\s*\(\s*\w+\s*-\s*1\s*\)\s*/\s*\(\s*\w+\s*-\s*\w+\s*\)",
+    "the XPT2046 fit record (xpt_cal_t)": ("*", r"\bint\s+x0\s*,\s*x1\s*,\s*y0\s*,\s*y1\b"),
+    "the XPT2046 minimum span (XPT_MIN_SPAN)": ("*", r"#\s*define\s+\w*MIN_SPAN\s+400\b"),
+    "the XPT2046 raw-to-native step (xpt_axis)": ("*", r"\*\s*\(\s*\w+\s*-\s*1\s*\)\s*/\s*\(\s*\w+\s*-\s*\w+\s*\)"),
+    "a register layout row (board_io_expander_layout_t)": (("expander.c", "i2cscan.c"), r'\{\s*"(?:PCA9554|TCA9555|AW9523|CH422G|PI4IOE5V6408)"\s*,\s*\d'),
+    "the CH422G's addresses (board_io_ch422g_address)": (("expander.c", "i2cscan.c"), r"\b0x(?:23|24|26)\b"),
+    "the AW9523's id register (board_io_expander_map_of)": (("i2cscan.c",), r"\b0x10\b"),
+    "a chip name board_io_expander_layout_t holds": (("expander.c", "i2cscan.c"), r'"(?:PCA9554|TCA9555|AW9523|PI4IOE5V6408)"'),
 }
 EXPANDER_ROLES = experimental_boards.EXPANDER_ROLES
 GUESS = {"spi": "st7789", "i80": "ili9488"}   # probe/main/display.c choose_driver
@@ -67,13 +71,17 @@ def read_sources(root=ROOT):
 
 
 def probe_text(root=ROOT):
-    """Every line of probe/main's C sources and headers, which copies() reads."""
-    return "\n".join(path.read_text() for path in sorted((root / "probe/main").glob("*.[ch]")))
+    """{name: text} of probe/main's C sources and headers, which copies() reads."""
+    return {path.name: path.read_text() for path in sorted((root / "probe/main").glob("*.[ch]"))}
 
 
-def copies(text):
-    """A problem line for each thing board_io owns that `text` declares again."""
-    return [f"probe/main declares {what} again: it is board_io's" for what, pattern in COPIES.items() if re.search(pattern, text)]
+def copies(texts):
+    """A problem line for each thing board_io owns that a probe/main file declares again."""
+    found = []
+    for what, (files, pattern) in COPIES.items():
+        if any(re.search(pattern, text) for name, text in texts.items() if files == "*" or name in files):
+            found.append(f"probe/main declares {what} again: it is board_io's")
+    return found
 
 
 def carried_buses(source):

@@ -179,6 +179,7 @@ bool truth_expander_case(const char *id, truth_t *truth)
     } CASES[] = {
         {"exp_tca9554", "PCA9554", "CST816", 0x20, 0x15, 2, 5, -1, 1u << 6, 0},
         {"exp_tca9555", "TCA9555", "CST816", 0x21, 0x15, 9, -1, -1, 0, 0},
+        {"exp_aw9523", "AW9523", "CST816", 0x58, 0x15, 9, -1, -1, 0, 0},
         {"exp_ch422g", "CH422G", "CST816", -1, 0x15, 3, -1, -1, 0, 0},
         {"exp_ch422g_gt911", "CH422G", "GT911", -1, 0x5D, -1, -1, -1, 0, 0},   /* three corpus boards share a bus so */
         {"exp_ft_pca9554", "PCA9554", "FT6236", 0x20, 0x38, -1, -1, -1, 0, 0},

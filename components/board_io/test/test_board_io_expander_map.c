@@ -59,6 +59,15 @@ int main(void)
     if (!map) {
         return 1;
     }
+    /* The probe's layout and the engine's map are one chip: their registers must not part. */
+    const board_io_expander_layout_t *layout = board_io_expander_layout_of(BOARD_IO_EXPANDER_AW9523);
+    if (!layout || layout->output_register != map->output_register || layout->direction_register != map->direction_register
+        || layout->pins != map->pins || layout->one_is_output != map->one_is_output || layout != board_io_expander_layout_named("AW9523")) {
+        return 3;
+    }
+    if (board_io_expander_layout_named("PCA9557") || board_io_expander_layout_named(NULL)) {
+        return 4;
+    }
     fake_chip_t fake;
     board_io_mapped_expander_t chip;
 

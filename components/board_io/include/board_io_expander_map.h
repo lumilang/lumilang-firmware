@@ -20,6 +20,35 @@ typedef struct {
     uint8_t                  push_pull_mask;
 } board_io_expander_map_t;
 
+/* @req HW-152. Register numbers board_io's drivers and the probe's expander step both read; a chip's number lives here once. */
+enum { BOARD_IO_AW9523_INPUT_REGISTER = 0x00, BOARD_IO_AW9523_OUTPUT_REGISTER = 0x02, BOARD_IO_AW9523_DIRECTION_REGISTER = 0x04 };
+/* PI4IOE5V6408 (Diodes DS40583 rev 3-5, table 2): a 1 in DIRECTION is an output, a 1 in HIGH_Z floats it, PULL_SELECT 1 is a pull-up. */
+enum { BOARD_IO_PI4IOE_DIRECTION_REGISTER = 0x03, BOARD_IO_PI4IOE_OUTPUT_REGISTER = 0x05, BOARD_IO_PI4IOE_HIGH_Z_REGISTER = 0x07,
+       BOARD_IO_PI4IOE_INPUT_REGISTER = 0x0F, BOARD_IO_PI4IOE_PULL_ENABLE_REGISTER = 0x0B, BOARD_IO_PI4IOE_PULL_SELECT_REGISTER = 0x0D };
+/* The CH422G takes a command per I2C address: SYSTEM its mode byte (IO_OUTPUTS: IO0-IO7 drive rather than read), OUTPUT the IO0-IO7 levels, INPUT reads them. */
+enum { BOARD_IO_CH422G_SYSTEM_ADDRESS = 0x24, BOARD_IO_CH422G_OUTPUT_ADDRESS = 0x38, BOARD_IO_CH422G_INPUT_ADDRESS = 0x26,
+       BOARD_IO_CH422G_IO_OUTPUTS = 0x01, BOARD_IO_CH422G_ADDRESS_COUNT = 4 };
+/* The `index`th address a CH422G answers at, of BOARD_IO_CH422G_ADDRESS_COUNT; a part answering at all of them is one. */
+uint8_t board_io_ch422g_address(int index);
+
+/* @req HW-152. A register chip as the probe's expander step reads it before it switches a pin. */
+typedef struct {
+    const char              *name;               /* as the setup service and the probe name the chip */
+    board_io_expander_kind_t kind;
+    uint8_t                  pins;
+    int16_t                  input_register;      /* -1: commands, no registers (CH422G) */
+    uint8_t                  output_register, direction_register;
+    bool                     one_is_output;       /* else a 1 in the direction register is an input */
+    int16_t                  high_z_register;     /* -1: none */
+    int8_t                   input_idle_level;    /* +1 high, 0 unknown, -1 as the two pull registers say */
+    int16_t                  pull_enable_register, pull_select_register;   /* -1: none; a 1 in select is a pull-up */
+} board_io_expander_layout_t;
+
+/* NULL for a name no layout holds; exact, so PCA9557 is no PCA9554. */
+const board_io_expander_layout_t *board_io_expander_layout_named(const char *name);
+/* NULL for a kind with no layout. */
+const board_io_expander_layout_t *board_io_expander_layout_of(board_io_expander_kind_t kind);
+
 /* bytes[0] is the register, the rest its values. Nonzero is the bus's own error, passed up unchanged. */
 typedef struct {
     void *context;

@@ -1,0 +1,10 @@
+# name	sed edit on components/board_io/board_io_expander_map.c
+a PCA9554 switches its pin through the polarity register	s/{"PCA9554", BOARD_IO_EXPANDER_TCA9554, 8, 0x00, 0x01, 0x03/{"PCA9554", BOARD_IO_EXPANDER_TCA9554, 8, 0x00, 0x02, 0x03/
+a PCA9554 reads its inputs from the output register	s/{"PCA9554", BOARD_IO_EXPANDER_TCA9554, 8, 0x00, 0x01/{"PCA9554", BOARD_IO_EXPANDER_TCA9554, 8, 0x01, 0x01/
+a TCA9555 sets its direction in the polarity pair	s/16, 0x00, 0x02, 0x06, false/16, 0x00, 0x02, 0x04, false/
+a PCA9554 input idles low	/"PCA9554"/s/false, -1, 1,/false, -1, 0,/
+an AW9523 input idles high	s/BOARD_IO_AW9523_DIRECTION_REGISTER, false, -1, 0,/BOARD_IO_AW9523_DIRECTION_REGISTER, false, -1, 1,/
+a PI4IOE5V6408 ignores its high-impedance register	s/true, BOARD_IO_PI4IOE_HIGH_Z_REGISTER,/true, -1,/
+a PI4IOE5V6408 reads a 1 in its direction register as an input	s/true, BOARD_IO_PI4IOE_HIGH_Z_REGISTER,/false, BOARD_IO_PI4IOE_HIGH_Z_REGISTER,/
+a PI4IOE5V6408 reads its pull select as its pull enable	s/BOARD_IO_PI4IOE_PULL_ENABLE_REGISTER,$/BOARD_IO_PI4IOE_PULL_SELECT_REGISTER,/
+a CH422G is confirmed at a wrong address	s/= {0x23, BOARD_IO_CH422G_SYSTEM_ADDRESS,/= {0x22, BOARD_IO_CH422G_SYSTEM_ADDRESS,/
