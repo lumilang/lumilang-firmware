@@ -16,3 +16,6 @@ CONFIG_ESP_HOSTED_SDIO_HOST_INTERFACE=y
 CONFIG_ESP_HOSTED_SDIO_SLOT_1=y
 CONFIG_ESP_HOSTED_SDIO_4_BIT_BUS=y
 CONFIG_ESP_HOSTED_SDIO_CLOCK_FREQ_KHZ=40000
+# @req HW-93. WORKAROUND(display-fleet#2737): the DSI scan-out re-arm interrupt runs with the cache off, so an OTA's flash writes cannot
+# stall it (esp_lcd Kconfig; copy_done in board_io_dsi.c is IRAM_ATTR for it). Costs IRAM; drop it if the cyan during updates proves another cause.
+CONFIG_LCD_DSI_ISR_CACHE_SAFE=y

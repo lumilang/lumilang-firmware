@@ -161,6 +161,12 @@ void board_io_dsi_close(esp_lcd_panel_handle_t panel, esp_lcd_panel_io_handle_t 
 /* Called once a flushed area is in the framebuffer; from an ISR, or from inside draw_bitmap where the CPU copied. */
 typedef void (*board_io_dsi_copied_t)(void *context);
 
+/* @req HW-93. Frames the scan-out finished since the last read, those later than 30 ms after the one before, and the longest gap. */
+typedef struct {
+    uint32_t frames, late, gap_max_us;
+} board_io_frame_stats_t;
+void board_io_dsi_frame_stats(board_io_frame_stats_t *out);
+
 /* @req HW-93. draw_bitmap's copy into the framebuffer, turned by board_io_dsi_copy_turn()'s degrees: by the PPA,
  * by the CPU where the PPA cannot be had or refuses, or where `allow_ppa` is false (no PPA client is taken). Returns "ppa" or "cpu". */
 const char *board_io_dsi_copy_start(esp_lcd_panel_handle_t panel, board_io_dsi_copied_t copied, void *context, bool allow_ppa);

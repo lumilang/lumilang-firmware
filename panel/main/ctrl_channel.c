@@ -38,6 +38,9 @@
 #include "panel_gesture.h"
 #include "screen_confirm.h"
 #include "board_io_orient.h"
+#if CONFIG_IDF_TARGET_ESP32P4
+#include "board_io_display.h"
+#endif
 #include "panel_env.h"
 #include "panel_ota_mqtt.h"
 #include "panel_plug_mqtt.h"
@@ -856,6 +859,23 @@ __attribute__((weak)) esp_err_t cap_ident_id(char out[33]);   // namecheck: ok t
 __attribute__((weak)) esp_err_t cap_ident_mqtt_id(const char *username, char out[33]);   // namecheck: ok the capability's own function
 
 /* @req DEV-18 @req DEV-27. The presence state and its seconds (`off` is why a pushed document shows nothing); the longest display pass. */
+/* @req HW-93. The DSI scan-out's frames, late frames (over 30 ms) and longest gap since the last health; P4 only. */
+static void health_dsi(char *out, size_t size, size_t *at)
+{
+#if CONFIG_IDF_TARGET_ESP32P4
+    board_io_frame_stats_t stats;
+    board_io_dsi_frame_stats(&stats);
+    if (stats.frames) {
+        health_append(out, size, at, ",\"dsi_frames\":%u,\"dsi_late\":%u,\"dsi_gap_max_us\":%u", (unsigned) stats.frames,
+                      (unsigned) stats.late, (unsigned) stats.gap_max_us);
+    }
+#else
+    (void) out;
+    (void) size;
+    (void) at;
+#endif
+}
+
 static void health_append_presence(char *out, size_t size, size_t *at)
 {
     uint32_t boot_ms, recent_ms;
@@ -939,6 +959,7 @@ bool ctrl_health(char *out, size_t n)
     char ov[96];
     plug_override_summary(ov, sizeof(ov));
     health_append(out, n, &at, ",\"plug_override\":\"%s\"", ov);
+    health_dsi(out, n, &at);
     at += crash_report_health(out + at, n - at);   /* @req DEV-21 */
 
     if (cap_ident_state_name) {

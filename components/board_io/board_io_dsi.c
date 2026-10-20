@@ -20,7 +20,9 @@
 #include "esp_lcd_st7701.h"
 #include "esp_lcd_st7703.h"
 #include "esp_ldo_regulator.h"
+#include "esp_attr.h"
 #include "esp_log.h"
+#include "esp_timer.h"
 
 static const char *TAG = "disp";
 
@@ -224,7 +226,40 @@ static int s_source_x, s_source_width;   /* the logical lines of the next copy; 
 static int s_block_stride, s_block_offset;   /* the next copy's pixels, when LVGL's columns are its lines; stride 0: none */
 static bool s_strips_refused;            /* the PPA refused a run once: the CPU squeezes from then on */
 
-static bool copy_done(esp_lcd_panel_handle_t panel, esp_lcd_dpi_panel_event_data_t *event, void *context)
+/* @req HW-93. The scan-out's frame-to-frame gap, kept by the DMA re-arm interrupt, which runs with the cache off (CONFIG_LCD_DSI_ISR_CACHE_SAFE,
+ * display-fleet#2737): a flash write that stalls the re-arm shows as a long gap. */
+enum { LATE_FRAME_US = 30000 };   /* one frame is 17.3 ms at 70 MHz */
+static volatile int64_t s_frame_last_us;
+static volatile uint32_t s_frames, s_frames_late, s_frame_gap_max_us;
+
+static bool IRAM_ATTR frame_done(esp_lcd_panel_handle_t panel, esp_lcd_dpi_panel_event_data_t *event, void *context)
+{
+    (void) panel;
+    (void) event;
+    (void) context;
+    int64_t now = esp_timer_get_time();
+    if (s_frame_last_us) {
+        uint32_t gap = (uint32_t) (now - s_frame_last_us);
+        s_frames_late += gap > LATE_FRAME_US;
+        if (gap > s_frame_gap_max_us) {
+            s_frame_gap_max_us = gap;
+        }
+    }
+    s_frame_last_us = now;
+    s_frames++;
+    return false;
+}
+
+void board_io_dsi_frame_stats(board_io_frame_stats_t *out)
+{
+    out->frames = s_frames;
+    out->late = s_frames_late;
+    out->gap_max_us = s_frame_gap_max_us;
+    s_frames = s_frames_late = s_frame_gap_max_us = 0;
+}
+
+/* The IRAM_ATTR is the driver's demand with CONFIG_LCD_DSI_ISR_CACHE_SAFE: an on_color_trans_done outside IRAM is refused. */
+static bool IRAM_ATTR copy_done(esp_lcd_panel_handle_t panel, esp_lcd_dpi_panel_event_data_t *event, void *context)
 {
     (void) panel;
     (void) event;
@@ -446,7 +481,7 @@ const char *board_io_dsi_copy_start(esp_lcd_panel_handle_t panel, board_io_dsi_c
 {
     s_copied = copied;
     s_copied_context = context;
-    esp_lcd_dpi_panel_event_callbacks_t callbacks = {.on_color_trans_done = copy_done};
+    esp_lcd_dpi_panel_event_callbacks_t callbacks = {.on_color_trans_done = copy_done, .on_frame_buf_complete = frame_done};
     esp_err_t registered = esp_lcd_dpi_panel_register_event_callbacks(panel, &callbacks, NULL);
     if (registered != ESP_OK) {
         return driver_copies("copy callback", registered);
