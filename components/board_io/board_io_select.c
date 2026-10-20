@@ -174,13 +174,14 @@ const char *board_io_touch_name(board_io_touch_kind_t kind)
     return family ? family->name : "unknown";
 }
 
-/* @req HW-67 @req HW-97 @req HW-150. One row per expander chip, matched in this order on a substring of the chip name. */
+/* @req HW-67 @req HW-97 @req HW-150 @req HW-161. One row per expander chip, matched in this order on a substring of the chip name. */
 static const struct {
     const char              *token;
     board_io_expander_kind_t kind;
 } EXPANDER_CHIPS[] = {
     {"ch422", BOARD_IO_EXPANDER_CH422G},
     {"9554", BOARD_IO_EXPANDER_TCA9554},
+    {"9557", BOARD_IO_EXPANDER_TCA9554},   /* NXP PCA9557 rev 7 tables 4-8: registers 0-3 as the PCA9554; IO0 is open-drain, a high there floats */
     {"9535", BOARD_IO_EXPANDER_XL9535},
     {"6408", BOARD_IO_EXPANDER_PI4IOE5V6408},
 };

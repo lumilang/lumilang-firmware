@@ -140,7 +140,7 @@ const char *board_io_touch_name(board_io_touch_kind_t kind);
 typedef enum {
     BOARD_IO_EXPANDER_NONE = 0,
     BOARD_IO_EXPANDER_CH422G,    /* Waveshare ESP32-S3-Touch-LCD 4.3/5/7 */
-    BOARD_IO_EXPANDER_TCA9554,   /* also PCA9554(A) */
+    BOARD_IO_EXPANDER_TCA9554,   /* also PCA9554(A), PCA9557 */
     BOARD_IO_EXPANDER_XL9535,    /* TCA9535/PCA9535 register map, 16 pins */
     BOARD_IO_EXPANDER_PI4IOE5V6408,   /* M5Stack Tab5: 0x43 and 0x44 */
     BOARD_IO_EXPANDER_KIND_COUNT

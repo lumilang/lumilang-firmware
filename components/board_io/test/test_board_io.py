@@ -173,7 +173,7 @@ def check_epd(directory):
 def check_expander(program):
     """HW-67: chip names, and one io_expander block read the same by boardnvs (NVS) and mksite (setup line)."""
     for chip, want in {"CH422G": "ch422g", "TCA9554": "tca9554", "PCA9554A": "tca9554", "XL9535": "xl9535",
-                       "PI4IOE5V6408": "pi4ioe5v6408", "": "none", "PCA9557": "refused", "AW9523": "refused"}.items():
+                       "PI4IOE5V6408": "pi4ioe5v6408", "": "none", "PCA9557": "tca9554", "AW9523": "refused"}.items():
         got = subprocess.run([str(program), "expander", chip or " "], capture_output=True, text=True,
                              check=True).stdout.strip()
         check(got == want, f"expander {chip!r} is {got}, expected {want}")
@@ -511,7 +511,7 @@ def check_support_tables(program):
     kinds = re.findall(r"BOARD_IO_EXPANDER_(\w+)", header)[:-1]   # up to, not including, KIND_COUNT
     chips = table_rows("board_io_select.c", "EXPANDER_CHIPS", r'\{"(\w+)", BOARD_IO_EXPANDER_(\w+)\}')
     opens = table_rows("board_io_expander.c", "EXPANDER_DRIVERS", r"\{BOARD_IO_EXPANDER_(\w+), \w+, \w+\}")
-    check(sorted(opens) == sorted(kind for _, kind in chips) == sorted(kinds), f"expander rows {chips}, {opens} against kinds {kinds}")
+    check(sorted(opens) == sorted(set(kind for _, kind in chips)) == sorted(kinds), f"expander rows {chips}, {opens} against kinds {kinds}")
     for token, kind in chips:
         got = subprocess.run([str(program), "expander", token], capture_output=True, text=True, check=True).stdout.strip()
         check(got == kind.lower(), f"expander token {token!r} is {got}, not {kind}")
