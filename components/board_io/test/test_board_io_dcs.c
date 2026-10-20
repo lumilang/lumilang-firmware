@@ -1,0 +1,115 @@
+/* @req HW-165. dcs_panel.c on a fake io, clock and GPIO: the bytes a table goes out as, the pauses between them, and what mirror, swap, invert,
+ * the window and bgr add. "sequence" lines are the table board_io_sequence() holds (golden/<name>.sequence is the same bytes read out of the pinned
+ * source); "wire" lines are what reached the io. Nothing here ran on a display. */
+#include <stdio.h>
+#include <string.h>
+
+#include "board_io_sequences.h"
+#include "dcs_panel.h"
+#include "epd_stub.h"
+#include "esp_lcd_panel_interface.h"
+
+#define RESET_PIN 4
+
+static unsigned s_last_ms;
+static char s_wire[256][160];
+static int s_wire_count;
+
+static void say_wait(void)
+{
+    if (epd_stub_now_ms != s_last_ms) {
+        printf("wait %u\n", epd_stub_now_ms - s_last_ms);
+        s_last_ms = epd_stub_now_ms;
+    }
+}
+
+static void on_tx(int command, const uint8_t *data, size_t length)
+{
+    say_wait();
+    char line[160];
+    int used = snprintf(line, sizeof line, "tx %02X", command);
+    for (size_t index = 0; data && index < length; index++) {
+        used += snprintf(line + used, sizeof line - (size_t) used, " %02X", data[index]);
+    }
+    printf("%s\n", line);
+    if (s_wire_count < 256) {
+        strcpy(s_wire[s_wire_count++], line);
+    }
+}
+
+static void on_color(int command, const void *color, size_t length)
+{
+    (void) color;
+    say_wait();
+    printf("color %02X bytes=%zu\n", command, length);
+}
+
+static void on_gpio(int pin, int level)
+{
+    say_wait();
+    printf("gpio %d=%d\n", pin, level);
+}
+
+static void print_sequence(const board_io_sequence_t *sequence, char lines[][160])
+{
+    printf("sequence %s\n", sequence->source);
+    for (int step = 0; step < sequence->count; step++) {
+        const board_io_lcd_command_t *each = &sequence->commands[step];
+        int used = snprintf(lines[step], 160, "tx %02X", each->command);
+        for (size_t index = 0; index < each->length; index++) {
+            used += snprintf(lines[step] + used, (size_t) (160 - used), " %02X", ((const uint8_t *) each->data)[index]);
+        }
+        printf("%s%s", lines[step], each->delay_ms ? "" : "\n");
+        if (each->delay_ms) {
+            printf(" then %u\n", each->delay_ms);
+        }
+    }
+}
+
+int main(void)
+{
+    epd_stub_on_tx = on_tx;
+    epd_stub_on_color = on_color;
+    epd_stub_on_gpio = on_gpio;
+    const board_io_sequence_t *sequence = board_io_sequence(BOARD_IO_PANEL_HX8357D);
+    char table[64][160];
+    print_sequence(sequence, table);
+
+    puts("-- hardware reset, init, no colour swap");
+    esp_lcd_panel_handle_t panel;
+    dcs_panel_config_t config = {.reset_gpio = RESET_PIN, .bgr = false, .init = sequence->commands, .init_count = sequence->count};
+    if (dcs_panel_new((esp_lcd_panel_io_handle_t) 1, &config, &panel) != ESP_OK) {
+        return 1;
+    }
+    panel->reset(panel);
+    s_wire_count = 0;
+    panel->init(panel);
+    int matches = s_wire_count == sequence->count;
+    for (int step = 0; matches && step < sequence->count; step++) {
+        matches = !strcmp(s_wire[step], table[step]);
+    }
+    printf("init_matches_table %d\n", matches);
+
+    puts("-- mirror x, then swap, invert, a window, display on");
+    panel->mirror(panel, true, false);
+    panel->swap_xy(panel, true);
+    panel->invert_color(panel, true);
+    panel->set_gap(panel, 0, 0);
+    uint16_t pixels[80] = {0};
+    panel->draw_bitmap(panel, 10, 20, 18, 30, pixels);
+    panel->disp_on_off(panel, true);
+    panel->del(panel);
+
+    puts("-- bgr and no reset pin");
+    config.reset_gpio = -1;
+    config.bgr = true;
+    dcs_panel_new((esp_lcd_panel_io_handle_t) 1, &config, &panel);
+    panel->reset(panel);
+    panel->init(panel);
+    panel->del(panel);
+
+    puts("-- refused");
+    config.init = NULL;
+    printf("no table %d\n", dcs_panel_new((esp_lcd_panel_io_handle_t) 1, &config, &panel) == ESP_ERR_INVALID_ARG);
+    return 0;
+}

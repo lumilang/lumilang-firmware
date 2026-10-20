@@ -137,6 +137,7 @@ static const struct {
     {"st7789", 0xB2, 4, {0x0C, 0x0C, 0x00, 0x33}}, {"st7789", 0xB7, 1, {0x35}},
     {"st7796", 0xF0, 1, {0xC3}}, {"st7796", 0xB4, 1, {0x01}},
     {"st7735", 0xB1, 3, {0x01, 0x2C, 0x2D}}, {"st7735", 0xC0, 3, {0xA2, 0x02, 0x84}},
+    {"hx8357d", 0xB9, 3, {0xFF, 0x83, 0x57}}, {"hx8357d", 0xCC, 1, {0x05}},
     {"axs15231b", 0xBB, 1, {0x5A}}, {"sh8601", 0xFE, 1, {0x20}}, {"co5300", 0xFE, 1, {0x00}},
 };
 
@@ -155,4 +156,10 @@ void lcd_trace_panel_init(const char *driver, bool bgr)
         lcd_trace_line("tx_param 0x%02X%s", INIT_ROWS[row].command, bytes);
     }
     lcd_trace_line("tx_param 0x36 %02X", bgr ? 0x08 : 0x00);
+}
+
+esp_lcd_panel_dev_config_t lcd_trace_dcs_device(const dcs_panel_config_t *config)
+{
+    return (esp_lcd_panel_dev_config_t){.reset_gpio_num = config->reset_gpio, .bits_per_pixel = 16,
+                                        .rgb_ele_order = config->bgr ? LCD_RGB_ELEMENT_ORDER_BGR : LCD_RGB_ELEMENT_ORDER_RGB};
 }

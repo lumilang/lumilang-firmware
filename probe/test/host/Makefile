@@ -23,7 +23,7 @@ TARGET_FLAGS_esp32p4 := -DCONFIG_IDF_TARGET_ESP32P4=1 -DCONFIG_SPIRAM=1
 FW_SRC  := $(MAIN)/flow.c $(MAIN)/logic.c $(MAIN)/fingerprint.c $(MAIN)/pinrace.c \
            $(MAIN)/handoff.c $(MAIN)/display.c $(MAIN)/pins.c $(MAIN)/console.c \
            $(MAIN)/probe_main.c $(MAIN)/rail.c $(MAIN)/i2cscan.c $(MAIN)/expander.c $(MAIN)/lamp.c $(MAIN)/xpt2046.c $(MAIN)/touch.c $(MAIN)/listen.c $(BFP)/bfp_core.c $(BFP)/bfp_adc.c $(BFP)/bfp_pin.c \
-           $(addprefix $(BOARD_IO)/,board_io_select.c board_io_st7701.c board_io_bus.c board_io_panel.c board_io_rgb.c board_io_touch.c \
+           $(addprefix $(BOARD_IO)/,board_io_select.c board_io_st7701.c board_io_bus.c board_io_panel.c board_io_sequences.c board_io_rgb.c board_io_touch.c \
              board_io_orient.c board_io_power.c board_io_expander_lines.c board_io_init.c board_io_revision.c)
 SIM_SRC := ../race_model.c sim_rtos.c simhw.c world.c i2cbus.c simop.c truths.c backtest.c bfp_stub.c
 

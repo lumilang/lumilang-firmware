@@ -29,6 +29,7 @@ typedef enum {
     BOARD_IO_PANEL_ST7123,     /* @req HW-69, MIPI-DSI with integrated touch (M5Stack Tab5, HW-90) */
     BOARD_IO_PANEL_ST7121,     /* @req HW-69, MIPI-DSI (M5Stack Tab5, HW-90) */
     BOARD_IO_PANEL_ST7735,     /* @req HW-65, SPI: ST7735S too; 80x160 and 128x128 glass sit at an offset (`gap=`) */
+    BOARD_IO_PANEL_HX8357D,    /* @req HW-165, SPI: its own sequence from Adafruit's library, unseen on glass; a bare HX8357 stays borrowed (B and C differ) */
     BOARD_IO_PANEL_KIND_COUNT
 } board_io_panel_kind_t;
 

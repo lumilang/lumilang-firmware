@@ -68,3 +68,7 @@ trmnl-og-75	order	probe: panel_reset panel_init panel_disp_on panel_disp_on | pa
 jc3248w535	refused	probe: (no esp_lcd call: the probe refuses this map) | panel: builds panel_new driver=axs15231b reset=-1 bgr=0 bits=16 quad=1 buffer=-1
 sh8601_class	refused	probe: (no esp_lcd call: the probe refuses this map) | panel: builds panel_new driver=sh8601 reset=-1 bgr=0 bits=16 quad=1 buffer=-1
 co5300_class	refused	probe: (no esp_lcd call: the probe refuses this map) | panel: builds panel_new driver=co5300 reset=17 bgr=0 bits=16 quad=1 buffer=-1
+hx8357d_featherwing	callback	io_spi.done probe=1 panel=0
+hx8357d_featherwing	clock	io_spi.pclk_hz probe=10000000 panel=40000000
+hx8357d_featherwing	queue	io_spi.queue probe=4 panel=10
+hx8357d_featherwing	probe-only	panel_swap_xy panel_mirror panel_invert draw_bitmap panel_del io_del spi_bus_free

@@ -190,3 +190,21 @@ spi_bus_free
 (no esp_lcd call: the probe refuses this map)
 == co5300_class qspi
 (no esp_lcd call: the probe refuses this map)
+== hx8357d_featherwing spi
+spi_bus sclk=5 mosi=18 miso=-1
+io_spi cs=15 dc=33 pclk_hz=10000000 queue=4 mode=0 cmd_bits=8 param_bits=8 quad=0 done=1
+panel_new driver=hx8357d reset=4 bgr=0 bits=16 quad=-1 buffer=-1
+panel_reset
+panel_init
+tx_param 0x11
+tx_param 0xB9 FF 83 57
+tx_param 0xCC 05
+tx_param 0x36 00
+panel_swap_xy 0
+panel_mirror 0 0
+panel_disp_on 1
+panel_invert 0
+draw_bitmap first=0,0,480,20 count=16
+panel_del
+io_del
+spi_bus_free

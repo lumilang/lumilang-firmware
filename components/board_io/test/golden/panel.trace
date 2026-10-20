@@ -154,3 +154,14 @@ tx_param 0x11
 tx_param 0xFE 00
 tx_param 0x36 00
 panel_disp_on 1
+== hx8357d_featherwing spi
+spi_bus sclk=5 mosi=18 miso=-1
+io_spi cs=15 dc=33 pclk_hz=40000000 queue=10 mode=0 cmd_bits=8 param_bits=8 quad=0 done=0
+panel_new driver=hx8357d reset=4 bgr=0 bits=16 quad=-1 buffer=-1
+panel_reset
+panel_init
+tx_param 0x11
+tx_param 0xB9 FF 83 57
+tx_param 0xCC 05
+tx_param 0x36 00
+panel_disp_on 1

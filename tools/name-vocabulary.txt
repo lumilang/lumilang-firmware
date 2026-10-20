@@ -255,3 +255,4 @@ fs  # Node.js `fs` module and file system
 ppa  # the ESP32-P4 Pixel-Processing Accelerator, ESP-IDF driver name
 qr  # Quick Response code, ISO/IEC 18004
 svg  # W3C image format
+dcs  # MIPI Display Command Set, the command vocabulary of the controllers this panel drives

@@ -1,0 +1,75 @@
+sequence adafruit/Adafruit_HX8357_Library@01709163bc Adafruit_HX8357.cpp:254-354 initd
+tx 01 then 100
+tx B9 FF 83 57 then 500
+tx B3 80 00 06 06
+tx B6 25
+tx B0 68
+tx CC 05
+tx B1 00 15 1C 1C 83 AA
+tx C0 50 50 01 3C 1E 08
+tx B4 02 40 00 2A 2A 0D 78
+tx E0 02 0A 11 1D 23 35 41 4B 4B 42 3A 27 1B 08 09 03 02 0A 11 1D 23 35 41 4B 4B 42 3A 27 1B 08 09 03 00 01
+tx 3A 55
+tx 36 C0
+tx 35 00
+tx 44 00 02
+tx 11 then 150
+tx 29 then 50
+-- hardware reset, init, no colour swap
+gpio 4=0
+wait 20
+gpio 4=1
+wait 120
+tx 01
+wait 100
+tx B9 FF 83 57
+wait 500
+tx B3 80 00 06 06
+tx B6 25
+tx B0 68
+tx CC 05
+tx B1 00 15 1C 1C 83 AA
+tx C0 50 50 01 3C 1E 08
+tx B4 02 40 00 2A 2A 0D 78
+tx E0 02 0A 11 1D 23 35 41 4B 4B 42 3A 27 1B 08 09 03 02 0A 11 1D 23 35 41 4B 4B 42 3A 27 1B 08 09 03 00 01
+tx 3A 55
+tx 36 C0
+tx 35 00
+tx 44 00 02
+tx 11
+wait 150
+tx 29
+init_matches_table 1
+-- mirror x, then swap, invert, a window, display on
+wait 50
+tx 36 80
+tx 36 A0
+tx 21
+tx 2A 00 0A 00 11
+tx 2B 00 14 00 1D
+color 2C bytes=160
+tx 29
+-- bgr and no reset pin
+tx 01
+wait 100
+tx B9 FF 83 57
+wait 500
+tx B3 80 00 06 06
+tx B6 25
+tx B0 68
+tx CC 05
+tx B1 00 15 1C 1C 83 AA
+tx C0 50 50 01 3C 1E 08
+tx B4 02 40 00 2A 2A 0D 78
+tx E0 02 0A 11 1D 23 35 41 4B 4B 42 3A 27 1B 08 09 03 02 0A 11 1D 23 35 41 4B 4B 42 3A 27 1B 08 09 03 00 01
+tx 3A 55
+tx 36 C0
+tx 35 00
+tx 44 00 02
+tx 11
+wait 150
+tx 29
+wait 50
+tx 36 C8
+-- refused
+no table 1

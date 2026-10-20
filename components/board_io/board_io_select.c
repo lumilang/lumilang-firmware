@@ -35,12 +35,13 @@ static const struct {
     {"9165", BOARD_IO_PANEL_JD9165},     {"9881", BOARD_IO_PANEL_ILI9881C},
     {"7703", BOARD_IO_PANEL_ST7703},     {"7123", BOARD_IO_PANEL_ST7123},
     {"7121", BOARD_IO_PANEL_ST7121},     {"7735", BOARD_IO_PANEL_ST7735},
+    {"8357D", BOARD_IO_PANEL_HX8357D},
 };
 
 static const char *const PANEL_NAMES[BOARD_IO_PANEL_KIND_COUNT] = {
     "unknown", "ili9341", "ili9488", "st7789", "st7796", "gc9a01", "st7701", "ek79007", "ssd1683", "uc8179",
     "axs15231b", "sh8601", "co5300", "jd9365", "jd9165", "ili9881c", "st7703", "st7123", "st7121",
-    "st7735",
+    "st7735", "hx8357d",
 };
 
 board_io_panel_kind_t board_io_panel_kind(const char *controller)

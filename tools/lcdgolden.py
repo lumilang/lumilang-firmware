@@ -113,7 +113,7 @@ def panel_stream(cases):
     with tempfile.TemporaryDirectory() as scratch:
         binary = Path(scratch) / "golden"
         sources = [BOARD_IO / "test/test_board_io_golden.c", BOARD_IO / "test/lcd_trace.c"] + [
-            BOARD_IO / name for name in ("board_io_panel.c", "board_io_bus.c", "board_io_select.c", "board_io_rgb.c", "board_io_st7701.c")]
+            BOARD_IO / name for name in ("board_io_panel.c", "board_io_sequences.c", "board_io_bus.c", "board_io_select.c", "board_io_rgb.c", "board_io_st7701.c")]
         run(["cc", "-std=gnu11", "-Wall", "-Wextra", "-Werror", "-O1", "-DESP_PLATFORM", f"-I{PROBE_HOST}/idf", f"-I{BOARD_IO}/include",
              f"-I{BOARD_IO}/test", "-o", str(binary)] + switch_flags("panel") + [str(path) for path in sources])
         stream = run([str(binary), str(GOLDEN / "cases.tsv")])

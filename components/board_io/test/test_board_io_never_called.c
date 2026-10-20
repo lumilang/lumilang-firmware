@@ -6,6 +6,6 @@
 NEVER_CALLED(esp_lcd_new_panel_ili9341) NEVER_CALLED(esp_lcd_new_panel_ili9488) NEVER_CALLED(esp_lcd_new_panel_st7789)
 NEVER_CALLED(esp_lcd_new_panel_st7796) NEVER_CALLED(esp_lcd_new_panel_gc9a01) NEVER_CALLED(esp_lcd_new_panel_st7735)
 NEVER_CALLED(esp_lcd_new_panel_axs15231b) NEVER_CALLED(esp_lcd_new_panel_sh8601) NEVER_CALLED(esp_lcd_new_panel_co5300)
-NEVER_CALLED(epd_panel_new) NEVER_CALLED(vTaskDelay) NEVER_CALLED(gpio_set_level) NEVER_CALLED(gpio_config)
+NEVER_CALLED(epd_panel_new) NEVER_CALLED(dcs_panel_new) NEVER_CALLED(vTaskDelay) NEVER_CALLED(gpio_set_level) NEVER_CALLED(gpio_config)
 NEVER_CALLED(esp_rom_delay_us)
 

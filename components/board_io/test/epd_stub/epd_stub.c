@@ -15,6 +15,7 @@ static unsigned s_unfed_ms;
 int epd_stub_dma_capable;
 void (*epd_stub_on_tx)(int command, const uint8_t *data, size_t length);
 void (*epd_stub_on_gpio)(int pin, int level);
+void (*epd_stub_on_color)(int command, const void *color, size_t length);
 
 static int s_busy_pin = -1, s_busy_level;
 static unsigned s_busy_until_ms;
@@ -52,6 +53,15 @@ esp_err_t esp_lcd_panel_io_tx_param(esp_lcd_panel_io_handle_t io, int command, c
     (void) io;
     if (epd_stub_on_tx) {
         epd_stub_on_tx(command, parameters, size);
+    }
+    return ESP_OK;
+}
+
+esp_err_t esp_lcd_panel_io_tx_color(esp_lcd_panel_io_handle_t io, int command, const void *color, size_t size)
+{
+    (void) io;
+    if (epd_stub_on_color) {
+        epd_stub_on_color(command, color, size);
     }
     return ESP_OK;
 }

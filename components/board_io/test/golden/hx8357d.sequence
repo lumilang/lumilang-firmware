@@ -1,0 +1,19 @@
+# hx8357d: the Adafruit_HX8357_Library `initd` list read by a script (reports/boards/borrowed-init/extract.py), not typed
+# source: https://github.com/adafruit/Adafruit_HX8357_Library/blob/01709163bcb5cbde5e81362d988842cc2f1ac915/Adafruit_HX8357.cpp#L254-L354
+# a command-less 0xFF step in the source is a wait that the line before it carries
+tx 01 then 100
+tx B9 FF 83 57 then 500
+tx B3 80 00 06 06
+tx B6 25
+tx B0 68
+tx CC 05
+tx B1 00 15 1C 1C 83 AA
+tx C0 50 50 01 3C 1E 08
+tx B4 02 40 00 2A 2A 0D 78
+tx E0 02 0A 11 1D 23 35 41 4B 4B 42 3A 27 1B 08 09 03 02 0A 11 1D 23 35 41 4B 4B 42 3A 27 1B 08 09 03 00 01
+tx 3A 55
+tx 36 C0
+tx 35 00
+tx 44 00 02
+tx 11 then 150
+tx 29 then 50

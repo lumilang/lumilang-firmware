@@ -14,6 +14,7 @@
 #include "lcd_trace.h"
 #include "board_io_display.h"
 #include "board_io_expander.h"
+#include "dcs_panel.h"
 #include "epd_panel.h"
 #include "panel_map.h"
 #include "sim.h"
@@ -961,7 +962,7 @@ esp_err_t esp_lcd_panel_io_del(esp_lcd_panel_io_handle_t io)
 
 static const char *driver_trace_name(int driver)
 {
-    static const char *const NAMES[] = {"none", "ili9341", "ili9488", "st7789", "st7796", "gc9a01", "st7735"};
+    static const char *const NAMES[] = {"none", "ili9341", "ili9488", "st7789", "st7796", "gc9a01", "st7735", "hx8357d"};
     return NAMES[driver];
 }
 
@@ -1287,6 +1288,13 @@ esp_err_t esp_lcd_new_panel_co5300(esp_lcd_panel_io_handle_t io, const esp_lcd_p
 esp_err_t esp_lcd_new_panel_st7735(esp_lcd_panel_io_handle_t io, const esp_lcd_panel_dev_config_t *config,
                                    esp_lcd_panel_handle_t *out)
 { (void) io; return new_panel(DRV_7735, config, -1, out); }
+
+esp_err_t dcs_panel_new(esp_lcd_panel_io_handle_t io, const dcs_panel_config_t *config, esp_lcd_panel_handle_t *out)
+{
+    (void) io;
+    esp_lcd_panel_dev_config_t device = lcd_trace_dcs_device(config);
+    return new_panel(DRV_8357D, &device, -1, out);
+}
 
 esp_err_t esp_lcd_touch_new_i2c_tt21100(esp_lcd_panel_io_handle_t io, const esp_lcd_touch_config_t *config,
                                         esp_lcd_touch_handle_t *out)

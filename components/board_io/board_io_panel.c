@@ -25,6 +25,10 @@
 #if CONFIG_BOARD_IO_DRIVER_ST7735
 #include "esp_lcd_st7735.h"
 #endif
+#if CONFIG_BOARD_IO_DRIVER_HX8357D
+#include "board_io_sequences.h"
+#include "dcs_panel.h"
+#endif
 #if CONFIG_BOARD_IO_DRIVER_AXS15231B
 #include "esp_lcd_axs15231b.h"
 #endif
@@ -93,6 +97,16 @@ static esp_err_t create_st7735(const board_io_panel_args_t *args, esp_lcd_panel_
     esp_log_level_set("st7735", ESP_LOG_WARN);   /* the driver logs each init command at INFO, which the broker gets */
     esp_lcd_panel_dev_config_t device = device_config(args);
     return esp_lcd_new_panel_st7735(args->io, &device, out);
+}
+#endif
+
+#if CONFIG_BOARD_IO_DRIVER_HX8357D
+/* @req HW-165. Adafruit's HX8357D sequence (board_io_sequences.c) through dcs_panel.c; unseen on glass. */
+static esp_err_t create_hx8357d(const board_io_panel_args_t *args, esp_lcd_panel_handle_t *out)
+{
+    const board_io_sequence_t *sequence = board_io_sequence(BOARD_IO_PANEL_HX8357D);
+    dcs_panel_config_t config = {.reset_gpio = args->reset_gpio, .bgr = args->bgr, .init = sequence->commands, .init_count = sequence->count};
+    return dcs_panel_new(args->io, &config, out);
 }
 #endif
 
@@ -186,6 +200,9 @@ static const board_io_panel_driver_t DRIVERS[] = {
 #endif
 #if CONFIG_BOARD_IO_DRIVER_ST7735
     {BOARD_IO_PANEL_ST7735, BOARD_IO_BUS_SPI, create_st7735},
+#endif
+#if CONFIG_BOARD_IO_DRIVER_HX8357D
+    {BOARD_IO_PANEL_HX8357D, BOARD_IO_BUS_SPI, create_hx8357d},
 #endif
 };
 #define DRIVER_COUNT ((int) (sizeof DRIVERS / sizeof DRIVERS[0]))

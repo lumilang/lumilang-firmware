@@ -68,7 +68,8 @@ CHOICES = {"XYZ9999": ("refused", "unknown"), "ST7789V": ("own", "st7789"), "ST7
            "ILI9342C": ("own", "ili9341"), "": ("fallthrough", "ili9341"),
            "['ST7789', 'ILI9341']": ("fallthrough", "ili9341"), "ST7735S": ("own", "st7735"),
            "GC9107": ("fallthrough", "ili9341"), "GC9309": ("refused", "unknown"),
-           "['ST7735S', 'ILI9341']": ("fallthrough", "ili9341")}
+           "['ST7735S', 'ILI9341']": ("fallthrough", "ili9341"), "HX8357D": ("own", "hx8357d"), "HX8357": ("fallthrough", "ili9341"),
+           "HX8357B": ("fallthrough", "ili9341")}
 
 
 
@@ -86,25 +87,34 @@ def panel_carried():
     return [family.lower() for switch, family, _, _ in lcdgolden.table_rows() if switch in on]
 
 
+# Rows built by dcs_panel_new from a table of board_io_sequences.c, not by an esp_lcd_new_panel_* component (HW-165).
+TABLE_DRIVEN = {"hx8357d"}
+
+
+def constructor_of(driver):
+    return "dcs_panel_new" if driver in TABLE_DRIVEN else driver
+
+
 def constructors_referenced(directory, flags):
-    """The esp_lcd_new_panel_* functions board_io_panel.c, built with `flags`, calls; epd_panel_new stands for both e-paper rows."""
+    """The esp_lcd_new_panel_* functions and dcs_panel_new board_io_panel.c, built with `flags`, calls; epd_panel_new stands for both e-paper rows."""
     target = Path(directory) / "board_io_panel.o"
     subprocess.run(["cc", "-c", "-std=gnu11", "-Wall", "-Werror", "-DESP_PLATFORM", f"-I{ROOT / 'probe/test/host/idf'}",
                     f"-I{COMPONENT / 'include'}", *flags, "-o", str(target), str(COMPONENT / "board_io_panel.c")], check=True)
     symbols = subprocess.run(["nm", "-u", str(target)], capture_output=True, text=True, check=True).stdout
-    return set(re.findall(r"esp_lcd_new_panel_(\w+)", symbols)) | set(re.findall(r"\b(epd_panel_new)\b", symbols))
+    return set(re.findall(r"esp_lcd_new_panel_(\w+)", symbols)) | set(re.findall(r"\b(epd_panel_new|dcs_panel_new)\b", symbols))
 
 
 def check_switches_drop_code(directory, rows):
     """HW-97: with every switch on each constructor is called; a switch off drops its driver, the e-paper pair together."""
     every = lcdgolden.switch_flags("panel")
-    lcd_drivers = {driver for _, _, buses, driver in rows if "BOARD_IO_BUS_EPD" not in buses}
+    lcd_drivers = {constructor_of(driver) for _, _, buses, driver in rows if "BOARD_IO_BUS_EPD" not in buses}
     check(constructors_referenced(directory, every) == lcd_drivers | {"epd_panel_new"},
           "with every switch on, board_io_panel.c calls each row's constructor")
     for switch, _, buses, driver in rows:
         without = [flag for flag in every if flag != f"-DCONFIG_{switch}=1"]
         if "BOARD_IO_BUS_EPD" not in buses:
-            check(driver not in constructors_referenced(directory, without), f"{switch} off still links {driver}")
+            others = {constructor_of(other) for _, _, _, other in rows if other != driver}
+            check(constructor_of(driver) in others or constructor_of(driver) not in constructors_referenced(directory, without), f"{switch} off still links {driver}")
     epd_switches = [switch for switch, _, buses, _ in rows if "BOARD_IO_BUS_EPD" in buses]
     nothing = [flag for flag in every if flag[len("-DCONFIG_"):-2] not in epd_switches]
     check("epd_panel_new" not in constructors_referenced(directory, nothing), "both e-paper switches off still link epd_panel_new")
@@ -169,6 +179,46 @@ def check_epd(directory):
           f"a controller's switch off leaves epd_panel.c as large: both {both_bytes}, SSD1683 only {ssd1683_bytes}, UC8179 only {uc8179_bytes}")
     print(f"epd trace: {lines} lines identical; epd_panel.c text {both_bytes} bytes, SSD1683 only {ssd1683_bytes}, UC8179 only {uc8179_bytes}")
 
+
+DCS_TEST = COMPONENT / "test" / "test_board_io_dcs.c"
+GOLDEN = COMPONENT / "test" / "golden"
+
+
+def dcs_run(directory, name, panel_source=None, sequences_source=None):
+    """test_board_io_dcs.c built with dcs_panel.c and board_io_sequences.c (or a mutated copy of either) on the fakes of epd_stub/; its output."""
+    program = Path(directory) / name
+    subprocess.run(epd_compile([], "-O1", "-o", str(program), str(DCS_TEST), str(EPD_STUB / "epd_stub.c"),
+                               str(panel_source or COMPONENT / "dcs_panel.c"), str(sequences_source or COMPONENT / "board_io_sequences.c")), check=True)
+    run = subprocess.run([str(program)], capture_output=True, text=True)
+    check(run.returncode == 0, f"{name}: exit {run.returncode}")
+    return run.stdout
+
+
+def mutated(directory, name, old, new):
+    """A copy of a board_io source with `old` replaced once by `new`; a mutation that matches nothing fails the test instead of proving it."""
+    source = (COMPONENT / name).read_text()
+    check(source.count(old) == 1, f"{name}: the mutation target {old!r} is not there exactly once")
+    copy = Path(directory) / ("mutant_" + name)
+    copy.write_text(source.replace(old, new, 1))
+    return copy
+
+
+def check_dcs(directory):
+    """HW-165: dcs_panel.c sends a table byte for byte with its pauses; each table equals the bytes read out of its pinned source; a changed byte, a lost pause and a skipped step each fail."""
+    fresh = dcs_run(directory, "dcs_trace")
+    golden = (GOLDEN / "dcs.trace").read_text()
+    check(fresh == golden, "dcs_panel.c's trace differs from golden/dcs.trace")
+    check("init_matches_table 1" in fresh, "what dcs_panel.c sent is not the table")
+    for name in ("hx8357d",):
+        sequence = [line for line in (GOLDEN / f"{name}.sequence").read_text().splitlines() if line.startswith("tx ")]
+        table = [line for line in fresh.split("-- ")[0].splitlines()[1:]]
+        check(table == sequence, f"{name}: board_io_sequences.c differs from golden/{name}.sequence, the bytes of its pinned source")
+    flipped = mutated(directory, "board_io_sequences.c", "{0xB6, (const uint8_t[]){0x25}", "{0xB6, (const uint8_t[]){0x26}")
+    check(dcs_run(directory, "dcs_flipped", sequences_source=flipped) != golden, "a changed table byte is not caught")
+    no_pause = mutated(directory, "dcs_panel.c", "        pause_ms(each->delay_ms);\n", "")
+    check(dcs_run(directory, "dcs_no_pause", panel_source=no_pause) != golden, "a lost pause is not caught")
+    skipped = mutated(directory, "dcs_panel.c", "for (int step = 0; step < dcs->init_count; step++)", "for (int step = 1; step < dcs->init_count; step++)")
+    check("init_matches_table 0" in dcs_run(directory, "dcs_skipped", panel_source=skipped), "a skipped first step is not caught")
 
 MAP_TEST = COMPONENT / "test" / "test_board_io_expander_map.c"
 
@@ -557,6 +607,7 @@ def main():
         check_choice(program, boards, families, corpus)
         check_switches(directory)
         check_epd(directory)
+        check_dcs(directory)
         check_expander(program)
         check_expander_map(directory)
         check_new_board_files()

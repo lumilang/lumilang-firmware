@@ -7,6 +7,7 @@
 
 #include "board_io.h"
 #include "board_io_display.h"
+#include "dcs_panel.h"
 #include "epd_panel.h"
 #include "lcd_trace.h"
 
@@ -87,6 +88,13 @@ PLAIN_DRIVER(esp_lcd_new_panel_st7789, "st7789")
 PLAIN_DRIVER(esp_lcd_new_panel_st7796, "st7796")
 PLAIN_DRIVER(esp_lcd_new_panel_gc9a01, "gc9a01")
 PLAIN_DRIVER(esp_lcd_new_panel_st7735, "st7735")
+
+esp_err_t dcs_panel_new(esp_lcd_panel_io_handle_t io, const dcs_panel_config_t *config, esp_lcd_panel_handle_t *out)
+{
+    (void) io;
+    esp_lcd_panel_dev_config_t device = lcd_trace_dcs_device(config);
+    return new_panel("hx8357d", &device, -1, -1, out);   /* the one dcs_panel.c row; test_board_io_dcs.c holds its bytes */
+}
 
 esp_err_t esp_lcd_new_panel_ili9488(esp_lcd_panel_io_handle_t io, const esp_lcd_panel_dev_config_t *config,
                                     size_t buffer_size, esp_lcd_panel_handle_t *out)

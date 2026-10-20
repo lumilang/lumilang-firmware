@@ -16,5 +16,7 @@ void epd_stub_advance(unsigned ms);
 void epd_stub_busy(int pin, int busy_level, unsigned until_ms);
 /* Called with every command the io carries (command -1 continues a data phase); the test arms BUSY from it. */
 extern void (*epd_stub_on_tx)(int command, const uint8_t *data, size_t length);
+/* Called with every pixel transfer (esp_lcd_panel_io_tx_color). */
+extern void (*epd_stub_on_color)(int command, const void *color, size_t length);
 /* Called with every gpio write. */
 extern void (*epd_stub_on_gpio)(int pin, int level);
