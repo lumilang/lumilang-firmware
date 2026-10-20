@@ -1,9 +1,10 @@
 #!/usr/bin/env python3
-# @req HW-150 @req HW-151 @req HW-155
-"""Tests for tools/hwsupport.py: the committed manifest equals the code, the manifest equals the tables it is read from, a table row
+# @req HW-150 @req HW-151 @req HW-155 @req CI-42
+"""Tests for tools/hwsupport.py: the manifest is generated and not committed, the manifest equals the tables it is read from, a table row
 added or removed moves boards, and an exception or a blocked node without an issue fails. Host only: nothing here ran on glass."""
 import copy
 import re
+import subprocess
 import sys
 import tempfile
 from pathlib import Path
@@ -20,10 +21,19 @@ def check(ok, what):
         fails.append(what)
 
 
-def committed_equals_code(manifest):
-    """HW-150: the file on disk is what the code builds; the failure names the boards that moved."""
-    if hwsupport.text_of(manifest) != hwsupport.MANIFEST.read_text():
-        check(False, hwsupport.stale_message(hwsupport.committed(), manifest))
+def generated_not_committed(manifest, directory):
+    """CI-42: no file of git holds the manifest, git ignores its path, `generate` writes what `build` returns, and no other tool names the file."""
+    def git(*words):
+        return subprocess.run(["git", *words], cwd=hwsupport.ROOT, capture_output=True, text=True)
+    name = str(hwsupport.MANIFEST.relative_to(hwsupport.ROOT))
+    check(git("ls-files", "--", name).stdout.strip() == "", f"{name} is committed")
+    check(git("check-ignore", "-q", "--", name).returncode == 0, f"{name} is not git-ignored")
+    target = Path(directory) / "manifest.json"
+    done = subprocess.run([sys.executable, str(Path(hwsupport.__file__)), "generate", str(target)], capture_output=True, text=True)
+    check(done.returncode == 0 and target.read_text() == hwsupport.text_of(manifest), f"hwsupport.py generate differs from build(): {done.stderr[-200:]}")
+    readers = [path for path in git("grep", "-l", "--fixed-strings", name, "--", "tools", ".github", "boards", "plugin", "panel", "lumilang").stdout.split()
+               if path not in ("tools/hwsupport.py", "tools/test_hwsupport.py")]
+    check(readers == [], f"{readers} read {name}; they call hwsupport.build() instead")
 
 
 def first_match(tokens, name):
@@ -92,7 +102,7 @@ def growth(manifest, directory):
 
 
 def exceptions_need_issues(manifest):
-    """HW-150 HW-151: an exception or a blocked node without an issue fails; the committed manifest has none."""
+    """HW-150 HW-151: an exception or a blocked node without an issue fails; the generated manifest has none."""
     check(hwsupport.missing_issues(manifest) == [], f"issues missing: {hwsupport.missing_issues(manifest)}")
     bare = copy.deepcopy(manifest)
     bare["exceptions"][0].pop("issue", None)
@@ -142,7 +152,7 @@ def driver_only_boards(manifest, results, directory):
 def main():
     with tempfile.TemporaryDirectory() as directory:
         manifest, results = hwsupport.build(tempfile.mkdtemp(dir=directory))
-        committed_equals_code(manifest)
+        generated_not_committed(manifest, tempfile.mkdtemp(dir=directory))
         rows_equal_tables(manifest, tempfile.mkdtemp(dir=directory))
         classifier_agrees_with_tokens(manifest, results, tempfile.mkdtemp(dir=directory))
         growth(manifest, directory)

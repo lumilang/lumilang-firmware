@@ -185,3 +185,6 @@ plugin/host/build/
 artifacts/
 .ruff_cache/
 .tmp/
+
+# Generated when read (CI-42): tools/hwsupport.py generate.
+boards/hardware-support.json
