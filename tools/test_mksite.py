@@ -694,8 +694,11 @@ def test_the_page_offers_what_the_manifest_calls_supported():
     with tempfile.TemporaryDirectory() as hidden:
         entries, _ = mksite.install_boards([], experimental, left_out, [], [], Path(hidden), "1", support)
     by = {entry["id"]: entry for entry in entries}
-    check("a board behind an expander role the line cannot say is not offered, and says what it waits on",
-          by["m5stack_core_s3"]["status"] == "unsupported" and "expander:role:touch_en (display-fleet#2141)" in by["m5stack_core_s3"]["why"], by["m5stack_core_s3"])
+    check("a board behind an expander chip the firmware cannot drive is not offered, and says what it waits on",
+          by["elecrow_crowpanel_advance_43_v11"]["status"] == "unsupported" and "STC8H1K28 expander" in by["elecrow_crowpanel_advance_43_v11"]["why"],
+          by["elecrow_crowpanel_advance_43_v11"])
+    check("a touch_en is no block: CoreS3 waits on its expander address, not on a role",
+          support.results["m5stack_core_s3"]["unknown"] == ["expander:address"] and support.results["m5stack_core_s3"]["blocked"] == [], support.results["m5stack_core_s3"])
     blocked = [board["id"] for board in experimental if board.get("touch") and support.result_of(board)["touch"] == "blocked"]
     check("no generated board file carries a touch part the image cannot open", blocked == [], blocked)
 

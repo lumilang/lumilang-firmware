@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-# @req HW-150 @req HW-151 @req HW-155 @req HW-160 @req CI-42
+# @req HW-150 @req HW-151 @req HW-155 @req HW-160 @req HW-161 @req CI-42
 """Tests for tools/hwsupport.py: the manifest is generated and not committed, the manifest equals the tables it is read from, a table row
 added or removed moves boards, and an exception or a blocked node without an issue fails. Host only: nothing here ran on glass."""
 import copy
@@ -314,6 +314,33 @@ def hand_files_get_the_pin_checks(support):
             check(result["verdict"] != "unknown", f"{ident}: a shipped board file has a pin finding")
 
 
+def held_level_roles(manifest, support):
+    """HW-161: a touch_en and an SPI lcd_cs are held levels, not blocks; the cs waiver belongs to an expander that holds the lcd_cs, and fails without its table row."""
+    verdicts = manifest["verdicts"]
+    check(verdicts["waveshare_esp32_s3_touch_lcd_35"]["verdict"] == "supported", f"waveshare 3.5: {verdicts['waveshare_esp32_s3_touch_lcd_35']}")
+    for ident in ("m5stack_core_s3", "esp32_s3_korvo_2"):
+        check(verdicts[ident]["unknown"] == ["expander:address"] and verdicts[ident]["blocked"] == [], f"{ident} waits on its address only: {verdicts[ident]}")
+    check(verdicts["elecrow_crowpanel_hmi_70_v3"]["touch"] == "driven", "a touch_int behind the expander still blocks the touch")
+    check(verdicts["tft_espi_dustin_stt7789_esp32"]["unknown"] == ["wiring:cs"], "a missing cs with no expander is no longer unknown")
+    catalogue = {str(each["id"]): each for each in hwsupport.generator.catalogue_document(hwsupport.ROOT)["boards"]}
+
+    def resolved(change):
+        board = copy.deepcopy(catalogue["waveshare_esp32_s3_touch_lcd_35"])
+        change(board)
+        return support.result_of_entry(board)
+    check(resolved(lambda board: None)["verdict"] == "supported", "the unchanged copy is not supported")
+    no_cs = resolved(lambda board: board["expanders"][0]["roles"].pop("lcd_cs"))
+    check(no_cs["unknown"] == ["wiring:cs"], f"the cs waiver holds without an lcd_cs on the expander: {no_cs}")
+    other_bus = resolved(lambda board: board["panel"].update(bus="qspi"))
+    check(any(each["node"] == "expander:role:lcd_cs" for each in other_bus["blocked"]), f"an lcd_cs off an SPI panel is held: {other_bus}")
+    waived = dict(hwsupport.generator.EXPANDER_STANDS_FOR)
+    hwsupport.generator.EXPANDER_STANDS_FOR.pop("cs")
+    try:
+        check(resolved(lambda board: None)["verdict"] == "unknown", "without the cs row the waiver still applies, so the check cannot fail")
+    finally:
+        hwsupport.generator.EXPANDER_STANDS_FOR.update(waived)
+
+
 def main():
     with tempfile.TemporaryDirectory() as directory:
         manifest, results = hwsupport.build(tempfile.mkdtemp(dir=directory))
@@ -323,6 +350,7 @@ def main():
         growth(manifest, directory)
         exceptions_need_issues(manifest)
         pilot_boards(manifest)
+        held_level_roles(manifest, hwsupport.support())
         borrowed_boards(manifest, directory)
         borrowed_name_removed(manifest, directory)
         own_init_required(manifest, directory)

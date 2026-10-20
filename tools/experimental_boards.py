@@ -65,9 +65,11 @@ SDIO_LINES = ("clk", "cmd", "d0", "d1", "d2", "d3", "reset")
 # The catalogue's display and touch roles on an expander, as io_expander names them; another such role has no setup-line field.
 EXPANDER_ROLES = {"backlight": "backlight", "lcd_rst": "lcd_reset", "touch_rst": "touch_reset", "lcd_init_cs": "lcd_init_cs",
                   "lcd_init_sck": "lcd_init_sck", "lcd_init_mosi": "lcd_init_sda", "lcd_power": "lcd_power", "lcd_en": "lcd_power",
-                  "lcd_enable_power": "lcd_power", "lcd_vdd_en": "lcd_power", "disp_en": "lcd_power"}
+                  "lcd_enable_power": "lcd_power", "lcd_vdd_en": "lcd_power", "disp_en": "lcd_power", "bl_en": "backlight"}
+HELD_ROLES = {"touch_en": 1, "touch_enable": 1}   # @req HW-161: a supply held from start, so an exhold= entry and no eighth expio= role
+IGNORED_ROLES = ("touch_int",)   # no field: the touch part is polled, a GT911 tried on both addresses
 SCREEN_ROLE = re.compile(r"^(?:lcd|disp|bl_|backlight|touch)")
-EXPANDER_STANDS_FOR = {"backlight": "backlight", "rst": "lcd_reset"}   # a display pin role an expander line may carry instead
+EXPANDER_STANDS_FOR = {"backlight": "backlight", "rst": "lcd_reset", "cs": "lcd_cs"}   # a display pin role an expander line may carry instead
 REVISION_MAX_BOOTED = 2   # the ESP32-P4's: panel/sdkconfig.defaults.esp32p4 builds for rev 1, which a rev 3 chip does not boot
 HELD_SUPPLIES = ("display", "touch", "board")   # power enables a generated file holds from boot (HW-83)
 # Glass that is a window into a larger controller RAM, at an offset that differs by board (HW-74).
@@ -243,8 +245,9 @@ def display_pins(entry, expander=None):
     """(({role: gpio}, data lines or None), None) when the entry states every pin its bus needs (a role an expander
     carries is none as a GPIO), else (None, why)."""
     bus, pins = entry["panel"]["bus"], dict(entry.get("pins") or {})
+    carrying = set((expander or {}).get("pins", {})) | {hold["role"] for hold in (expander or {}).get("holds", [])}
     for role, carried in EXPANDER_STANDS_FOR.items():
-        if int_pin(pins.get(role)) is None and carried in (expander or {}).get("pins", {}):
+        if int_pin(pins.get(role)) is None and carried in carrying:
             pins[role] = -1
     if int_pin(pins.get("backlight")) is None and entry["panel"].get("tech") == "epaper":
         pins["backlight"] = -1   # an e-paper panel has none, as the support manifest says
@@ -323,33 +326,51 @@ def rgb_scan(entry, timing, expander=None):
 
 
 def expander_of(entry, classifier):
-    """(io_expander record, None) when an RGB or DSI entry's display or touch lines sit on one expander the panel drives,
+    """(io_expander record, None) when an entry's display or touch lines sit on one expander the panel drives,
     (None, None) when none do, else (None, why)."""
     held = screen_expanders(entry)
     if not held:
         return None, None
     expander, roles = held[0]
     chip, address = str(expander.get("chip") or "unnamed"), expander.get("addr")
-    why = expander_refusal(held, chip, address, classifier)
+    why = expander_refusal(held, chip, address, classifier, entry["panel"]["bus"])
     pair, why = (None, why) if why else expander_pair(entry, expander, chip)
-    pins, low, why = (None, None, why) if why else expander_pins(roles, chip)
-    return (None, why) if why else ({"chip": chip, "address": address if chip != "CH422G" else None, "sda": pair[0],
-                                     "scl": pair[1], "pins": pins, "low": low}, None)
+    pins, low, holds, why = (None, None, None, why) if why else expander_pins(roles, chip, entry["panel"]["bus"], None if chip == "CH422G" else address)
+    if why:   # a published SPI, i80 or QSPI file keeps its id without the expander; the support table lists it unsupported
+        return None, why if entry["panel"]["bus"] in SCANNED_BUSES else None
+    return {"chip": chip, "address": address if chip != "CH422G" else None, "sda": pair[0], "scl": pair[1], "pins": pins, "low": low, "holds": holds}, None
 
 
 def screen_expanders(entry):
-    """[(expander, {role: its line})] of each expander holding an RGB or DSI entry's display or touch lines."""
-    if entry["panel"]["bus"] not in SCANNED_BUSES:
-        return []
+    """[(expander, {role: its line})] of each expander holding an entry's display or touch lines."""
     held = [(expander, {role: value for role, value in (expander.get("roles") or {}).items() if SCREEN_ROLE.match(str(role))})
             for expander in entry.get("expanders") or []]
     return [(expander, roles) for expander, roles in held if roles]
 
 
-def expander_refusal(held, chip, address, classifier):
+def role_plan(bus, roles):
+    """({catalogue role: io_expander role}, {catalogue role: level held}, [roles with no field]) of an expander's screen roles.
+    An `lcd_cs` is the init bus's chip select beside its clock and data, else an SPI panel's chip select, held low."""
+    init_bus = {"lcd_init_sck", "lcd_init_mosi"} <= set(roles)
+    mapped, holds, unmapped = {}, {}, []
+    for role in sorted(roles):
+        if role in EXPANDER_ROLES:
+            mapped[role] = EXPANDER_ROLES[role]
+        elif role == "lcd_cs" and init_bus:
+            mapped[role] = "lcd_init_cs"
+        elif role == "lcd_cs" and bus == "spi":
+            holds[role] = 0
+        elif role in HELD_ROLES:
+            holds[role] = HELD_ROLES[role]
+        elif role not in IGNORED_ROLES:
+            unmapped.append(role)
+    return mapped, holds, unmapped
+
+
+def expander_refusal(held, chip, address, classifier, bus):
     """Why the first expander holding screen lines cannot be the file's io_expander, or None."""
     roles = held[0][1]
-    unmapped = sorted(role for role in roles if role not in EXPANDER_ROLES)
+    unmapped = role_plan(bus, roles)[2]
     if len(held) > 1 or not classifier.expander_driven(chip) or unmapped:
         return f"the {(unmapped or sorted(roles))[0]} is on a {chip} expander, which a generated file does not drive"
     if chip != "CH422G" and not (isinstance(address, str) and re.fullmatch(r"0x[0-9a-f]{2}", address)):
@@ -366,16 +387,46 @@ def expander_pair(entry, expander, chip):
     return (buses[0]["sda"], buses[0]["scl"]), None
 
 
-def expander_pins(roles, chip):
-    """({io_expander role: pin}, [roles active low], None), else (None, None, why) for a role without one pin."""
+def stated_level(value, default):
+    """1 or 0 as the entry's `active`/`init_level` says high or low, else the default."""
+    return {"high": 1, "low": 0}.get((value.get("active") or value.get("init_level")) if isinstance(value, dict) else None, default)
+
+
+def pin_of_role(value):
+    """The one pin a catalogue role names, or None."""
+    return value.get("pin") if isinstance(value, dict) else None
+
+
+def expander_pins(roles, chip, bus, address):
+    """({io_expander role: pin}, [roles active low], [{role, pin, level} to hold], None), else (None, None, None, why) for a role
+    without one pin or holds that cannot be written at `address`."""
+    mapped, held, _ = role_plan(bus, roles)
+    if held and (address is None or not 0x08 <= int(address, 16) <= 0x77):
+        return None, None, None, f"the {sorted(held)[0]} on the {chip} expander needs a 7-bit address for its hold"
     pins, low = {}, []
-    for role, value in sorted(roles.items()):
-        name, pin = EXPANDER_ROLES[role], value.get("pin") if isinstance(value, dict) else None
+    for role in sorted(mapped):
+        name, pin = mapped[role], pin_of_role(roles[role])
         if whole_pin(pin) is None or name in pins:
-            return None, None, f"the {role} on the {chip} expander has no single pin"
+            return None, None, None, f"the {role} on the {chip} expander has no single pin"
         pins[name] = pin
-        low += [name] if name in ("backlight", "lcd_power") and (value.get("active") or value.get("init_level")) == "low" else []
-    return pins, low, None
+        low += [name] if name in ("backlight", "lcd_power") and stated_level(roles[role], 1) == 0 else []
+    holds, why = hold_entries(roles, held, pins, low, chip)
+    return (None, None, None, why) if why else (pins, low, holds, None)
+
+
+def hold_entries(roles, held, pins, low, chip):
+    """([{role, pin, level}], None), else (None, why): a hold on a pin that `backlight` or `lcd_power` drives at that level is that role."""
+    holds = {}
+    for role in sorted(held):
+        pin, level = pin_of_role(roles[role]), stated_level(roles[role], held[role])
+        if whole_pin(pin) is None or pin > 15:
+            return None, f"the {role} on the {chip} expander has no single pin"
+        driver = next((name for name, driven in pins.items() if driven == pin), None)
+        if driver and not (driver in ("backlight", "lcd_power") and (driver in low) == (level == 0)):
+            return None, f"the {role} on the {chip} expander shares a pin with the {driver} at another level"
+        if not driver and holds.setdefault(pin, {"role": role, "pin": pin, "level": level})["level"] != level:
+            return None, f"the {role} on the {chip} expander is held at two levels"
+    return list(holds.values()), None
 
 
 def supplies_of(entry):
@@ -766,7 +817,9 @@ def expander_lines(record):
     lines += ["", "io_expander:   # @req HW-67", f"  chip: {expander['chip']}", f"  bus: {'touch' if on_touch else 'expander'}"]
     lines += [f'  addr: "{expander["address"]}"'] if expander["address"] else []
     lines += [f"  {role}: {pin}" for role, pin in expander["pins"].items()]
-    return lines + ([f"  active_low: [{', '.join(expander['low'])}]"] if expander["low"] else [])
+    lines += [f"  active_low: [{', '.join(expander['low'])}]"] if expander["low"] else []
+    return lines + (["", "expander_hold:   # @req HW-67"] + [f'  - {{addr: "{expander["address"]}", pin: {hold["pin"]}, level: {"high" if hold["level"] else "low"}}}'
+                                                      for hold in expander["holds"]] if expander["holds"] else [])
 
 
 def coprocessor_lines(record):

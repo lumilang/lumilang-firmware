@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """
-@req HW-74 @req HW-155
+@req HW-74 @req HW-155 @req HW-161
 
 tools/experimental_boards.py: the board files it generates are a pure function of the catalogue, the same physical board is one
 file from the best source, a hand-written file is never replaced, and every file gives a setup line the page can send.
@@ -189,6 +189,39 @@ def test_an_expander_the_panel_drives_is_written_and_another_says_why():
     check("the unstated SPI reset is none", " sig=12,11,13,10,9,-1,7 " in line_of(offered["spi_no_reset"]), line_of(offered["spi_no_reset"]))
     check("an expander the panel has no driver for, or no address, says why", "CH32V003" in why.get("ch32", "")
           and "address" in why.get("unaddressed", ""), why)
+
+
+def test_a_held_level_role_is_a_hold_and_moves_nothing_else():
+    """HW-161, HW-67: touch_en and an SPI lcd_cs are exhold= entries, bl_en is the backlight, lcd_cs beside the init bus is its chip select, touch_int is ignored."""
+    bus = [{"name": "touch_bus", "sda": 8, "scl": 7}]
+    def on(chip, roles, *, cs=True, backlight=True):
+        pins = {"sck": 12, "mosi": 11, "miso": 13, "dc": 9} | ({"cs": 10} if cs else {}) | ({"backlight": 7} if backlight else {})
+        return {"i2c": bus, "pins": pins, "expanders": [{"chip": chip, "bus": "touch_bus", "addr": "0x20",
+                                                      "roles": {role: {"pin": pin, **extra} for role, (pin, extra) in roles.items()}}]}
+    offered, why = planned([
+        entry("cs_held", "https://example.org/a", **on("PCA9554", {"lcd_cs": (2, {}), "lcd_rst": (1, {}), "touch_int": (5, {}), "touch_en": (4, {})}, cs=False)),
+        entry("bare_cs", "https://example.org/b", pins={"sck": 12, "mosi": 11, "miso": 13, "dc": 9, "backlight": 7}),
+        entry("bl_en", "https://example.org/c", **on("TCA9554", {"bl_en": (1, {})}, backlight=False)),
+        entry("same_pin", "https://example.org/d", **on("TCA9554", {"lcd_en": (3, {}), "touch_en": (3, {})})),
+        entry("two_levels", "https://example.org/e", **on("TCA9554", {"lcd_en": (3, {}), "touch_en": (3, {"active": "low"})})),
+        entry("low_enable", "https://example.org/f", **on("TCA9554", {"touch_enable": (6, {"active": "low"})})),
+        entry("no_address", "https://example.org/g", **on("CH422G", {"touch_en": (6, {})})),
+        rgb("cs_without_init", i2c=bus, expanders=[{"chip": "TCA9554", "bus": "touch_bus", "addr": "0x20", "roles": {"lcd_cs": {"pin": 1}}}]),
+        rgb("init_cs", panel={**RGB_PANEL, "controller": "ST7701"}, i2c=bus,
+            expanders=[{"chip": "TCA9554", "bus": "touch_bus", "addr": "0x20", "roles": {"lcd_cs": {"pin": 1}, "lcd_init_sck": {"pin": 2}, "lcd_init_mosi": {"pin": 3}}}])])
+    def lines(name):
+        return line_of(offered[name]) if name in offered else f"(refused: {why.get(name)})"
+    line = lines("cs_held")
+    check("an SPI lcd_cs and a touch_en are held, the panel's cs is none, touch_int adds no field",
+          "exhold=0x20:2:0,0x20:4:1" in line and " sig=12,11,13,-1,9,-1,7 " in line and "tirq" not in line, (line, why))
+    check("without an expander the same pins are refused for the cs", "bare_cs" not in offered and "cs" in why.get("bare_cs", ""), why)
+    check("bl_en is the backlight", " expio=1,-1," in lines("bl_en") and "exhold" not in lines("bl_en"), lines("bl_en"))
+    check("a hold on a pin the power role already drives at that level is dropped", "exhold" not in lines("same_pin"), why)
+    check("at another level the SPI file is left without the expander", " exp=" not in lines("two_levels"), lines("two_levels"))
+    check("a stated low enable is held low", "exhold=0x20:6:0" in lines("low_enable"), why)
+    check("a chip with no address cannot hold", " exp=" not in lines("no_address"), lines("no_address"))
+    check("an RGB lcd_cs without the init bus has no field", "lcd_cs" in why.get("cs_without_init", ""), why)
+    check("lcd_cs beside the init clock and data is the init chip select", " expio=-1,-1,-1,-1,1,2,3 " in lines("init_cs"), lines("init_cs"))
 
 
 def test_a_revision_three_chip_is_left_out():
@@ -392,7 +425,8 @@ def main():
                  test_only_a_whole_consistent_pin_map_is_generated,
                test_a_qspi_board_with_a_driver_is_generated, test_an_rgb_board_is_generated_only_with_its_timing,
                test_a_dsi_board_is_generated_with_its_link_and_coprocessor, test_ili9488_on_spi_stays_refused_and_says_why, test_a_driver_only_board_is_left_out_whatever_its_pin_map,
-               test_an_expander_the_panel_drives_is_written_and_another_says_why, test_a_revision_three_chip_is_left_out,
+               test_an_expander_the_panel_drives_is_written_and_another_says_why, test_a_held_level_role_is_a_hold_and_moves_nothing_else,
+                 test_a_revision_three_chip_is_left_out,
                test_gpio_16_17_stay_free_unless_the_module_uses_them,
                test_the_flash_a_source_states_is_written_with_that_source, test_two_long_ids_cut_to_one_word_stay_two_boards,
                test_windowed_glass_is_generated_only_with_its_offset, test_a_touch_part_the_image_cannot_open_stays_off_the_line, test_an_epaper_panel_needs_no_backlight_pin,
