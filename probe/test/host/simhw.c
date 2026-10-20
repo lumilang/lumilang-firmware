@@ -443,27 +443,40 @@ const char *expander_operations_text(void)
 
 struct board_io_expander_s { board_io_expander_kind_t kind; int address; };   // namecheck: ok the tag board_io_expander.h declares
 
-static i2c_master_bus_handle_t s_expander_bus;   /* one pair at a time, as the real cache hands the same handle back */
-static int s_expander_sda, s_expander_scl;
+static struct { i2c_master_bus_handle_t bus; int sda, scl, leases; } s_leased[4];   /* as the real registry: one bus a pair, counted */
 
-i2c_master_bus_handle_t board_io_i2c_bus(int sda, int scl)
+i2c_master_bus_handle_t board_io_i2c_lease(int sda, int scl)
 {
-    if (s_expander_bus && s_expander_sda == sda && s_expander_scl == scl) {
-        expander_note("bus:%d/%d:again", sda, scl);
-        return s_expander_bus;
+    int free_slot = -1;
+    for (int slot = 0; slot < 4; slot++) {
+        if (s_leased[slot].bus && s_leased[slot].sda == sda && s_leased[slot].scl == scl) {
+            expander_note("bus:%d/%d:again", sda, scl);
+            s_leased[slot].leases++;
+            return s_leased[slot].bus;
+        }
+        free_slot = !s_leased[slot].bus && free_slot < 0 ? slot : free_slot;
     }
     expander_note("bus:%d/%d", sda, scl);
     i2c_master_bus_config_t config = {.sda_io_num = sda, .scl_io_num = scl};
-    s_expander_sda = sda;
-    s_expander_scl = scl;
-    return i2c_new_master_bus(&config, &s_expander_bus) == ESP_OK ? s_expander_bus : NULL;
+    if (free_slot < 0 || i2c_new_master_bus(&config, &s_leased[free_slot].bus) != ESP_OK) {
+        return NULL;
+    }
+    s_leased[free_slot].sda = sda;
+    s_leased[free_slot].scl = scl;
+    s_leased[free_slot].leases = 1;
+    return s_leased[free_slot].bus;
 }
 
-esp_err_t board_io_i2c_bus_close(i2c_master_bus_handle_t bus)
+esp_err_t board_io_i2c_release(i2c_master_bus_handle_t bus)
 {
-    expander_note("bus:closed");
-    s_expander_bus = NULL;
-    return i2c_del_master_bus(bus);
+    for (int slot = 0; slot < 4; slot++) {
+        if (bus && s_leased[slot].bus == bus && --s_leased[slot].leases == 0) {
+            expander_note("bus:closed");
+            s_leased[slot].bus = NULL;
+            return i2c_del_master_bus(bus);
+        }
+    }
+    return ESP_OK;
 }
 
 esp_err_t board_io_expander_open(i2c_master_bus_handle_t bus, board_io_expander_kind_t kind, uint8_t address,

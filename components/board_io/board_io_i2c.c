@@ -1,6 +1,8 @@
-/* A board's I2C buses, one per SDA/SCL pair, on the ports the chip has. @req HW-48 */
+/* A board's I2C buses, one per SDA/SCL pair, on the ports the chip has, each leased and counted. @req HW-48 @req HW-159 */
 #if __has_include("driver/i2c_master.h")   /* empty on the host tier */
 #include "board_io_i2c.h"
+
+#include <pthread.h>
 
 #include "soc/soc_caps.h"
 
@@ -9,39 +11,50 @@
 #else
 #define PORTS SOC_I2C_NUM
 #endif
-static struct { i2c_master_bus_handle_t bus; uint8_t sda, scl; } s_port[PORTS];   /* pins + 1; ports fill in order */
+static struct { i2c_master_bus_handle_t bus; uint8_t sda, scl, leases; } s_port[PORTS];   /* pins + 1; ports fill in order */
+static pthread_mutex_t s_lock = PTHREAD_MUTEX_INITIALIZER;   /* the table, and a port claimed in it: tasks on two cores may lease at once */
 
-i2c_master_bus_handle_t board_io_i2c_bus(int sda, int scl)
+i2c_master_bus_handle_t board_io_i2c_lease(int sda, int scl)
 {
+    i2c_master_bus_handle_t bus = NULL;
+    pthread_mutex_lock(&s_lock);
     int free_port = PORTS;
-    for (int port = 0; port < PORTS; port++) {
+    for (int port = 0; port < PORTS && !bus; port++) {
         if (!s_port[port].bus) {
             free_port = port < free_port ? port : free_port;
         } else if (s_port[port].sda == sda + 1 && s_port[port].scl == scl + 1) {
-            return s_port[port].bus;
+            s_port[port].leases++;
+            bus = s_port[port].bus;
         }
     }
     const i2c_master_bus_config_t config = {.i2c_port = free_port, .sda_io_num = sda, .scl_io_num = scl,
                                             .clk_source = I2C_CLK_SRC_DEFAULT, .flags.enable_internal_pullup = true};
-    i2c_master_bus_handle_t bus = NULL;
-    if (free_port == PORTS || i2c_new_master_bus(&config, &bus) != ESP_OK) {
-        return NULL;
+    if (!bus && free_port < PORTS && i2c_new_master_bus(&config, &bus) == ESP_OK) {
+        s_port[free_port].sda = (uint8_t) (sda + 1);
+        s_port[free_port].scl = (uint8_t) (scl + 1);
+        s_port[free_port].leases = 1;
+        s_port[free_port].bus = bus;
     }
-    s_port[free_port].sda = (uint8_t) (sda + 1);
-    s_port[free_port].scl = (uint8_t) (scl + 1);
-    return s_port[free_port].bus = bus;
+    pthread_mutex_unlock(&s_lock);
+    return bus;
 }
 
-esp_err_t board_io_i2c_bus_close(i2c_master_bus_handle_t bus)
+esp_err_t board_io_i2c_release(i2c_master_bus_handle_t bus)
 {
-    for (int port = 0; port < PORTS; port++) {
-        if (bus && s_port[port].bus == bus) {
-            esp_err_t error = i2c_del_master_bus(bus);
+    esp_err_t error = ESP_ERR_NOT_FOUND;
+    pthread_mutex_lock(&s_lock);
+    for (int port = 0; bus && port < PORTS; port++) {
+        if (s_port[port].bus != bus) {
+            continue;
+        }
+        error = s_port[port].leases ? ESP_OK : ESP_ERR_INVALID_STATE;
+        if (error == ESP_OK && --s_port[port].leases == 0) {
+            error = i2c_del_master_bus(bus);   /* refused while a device is attached: the bus stays, unleased, for the next ask */
             s_port[port].bus = error == ESP_OK ? NULL : bus;
-            return error;
         }
     }
-    return ESP_ERR_NOT_FOUND;
+    pthread_mutex_unlock(&s_lock);
+    return error;
 }
 
 esp_err_t board_io_i2c_note(i2c_master_bus_handle_t bus, esp_err_t error)

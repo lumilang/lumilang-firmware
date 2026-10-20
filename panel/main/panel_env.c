@@ -146,7 +146,7 @@ void panel_env_start(const char *board)
     s_on = e->power_level;
     gpio_set_level(s_pin, !s_on);   /* level before direction: the rail never glitches */
     gpio_config_t o = {.pin_bit_mask = 1ULL << s_pin, .mode = GPIO_MODE_OUTPUT};
-    s_bus = board_io_i2c_bus(e->sda, e->scl);
+    s_bus = board_io_i2c_lease(e->sda, e->scl);
     if (gpio_config(&o) != ESP_OK || !s_bus || i2c_master_bus_add_device(s_bus, &dc, &s_dev) != ESP_OK ||
         esp_timer_create(&ta, &s_timer) != ESP_OK) {
         ESP_LOGW(TAG, "%s: sensor not started", e->board);

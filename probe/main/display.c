@@ -731,13 +731,14 @@ static void dsi_pick_revision(const probe_board_t *board, board_io_dsi_t *dsi)
 {
     const board_io_revisions_t *table = board_io_revisions(board->id);
     const board_io_expander_wiring_t *lines = board_io_expander_lines_wiring();
-    i2c_master_bus_handle_t bus = table && lines ? board_io_i2c_bus(lines->bus[0], lines->bus[1]) : NULL;
+    i2c_master_bus_handle_t bus = table && lines ? board_io_i2c_lease(lines->bus[0], lines->bus[1]) : NULL;
     if (!bus) {
         return;
     }
     vTaskDelay(pdMS_TO_TICKS(table->settle_ms));
     board_io_revision_bus_t asker = board_io_i2c_revision_asker(bus);
     const board_io_revision_t *found = board_io_revision_pick(table, &asker);
+    board_io_i2c_release(bus);   /* the expander still holds its lease; the pair frees when it lets go */
     if (!found) {
         probe_emitf("{\"t\":\"revision\",\"id\":\"%s\",\"picked\":null,\"msg\":\"none of its %d panel revisions answered on sda %d scl %d - "
                     "the map's own %s is driven\"}", board->id, table->count, lines->bus[0], lines->bus[1], board->controller);
@@ -1238,14 +1239,14 @@ const probe_board_t *probe_panel_board(void) { return s_up; }
 /* ---- touch, opened with an explicit transform -------------------------- */
 
 static i2c_master_bus_handle_t s_tbus;
-static bool s_touch_bus_shared;   /* the expander's bus: its owner closes it */
+static bool s_touch_bus_shared;   /* the expander's pair: a CH422G on it owns 0x38 */
 static esp_lcd_panel_io_handle_t s_tio;
 
 void probe_touch_close(void)
 {
     if (s_touch) { esp_lcd_touch_del(s_touch); s_touch = NULL; }
     if (s_tio)   { esp_lcd_panel_io_del(s_tio); s_tio = NULL; }
-    if (s_tbus && !s_touch_bus_shared) { i2c_del_master_bus(s_tbus); }
+    if (s_tbus)  { board_io_i2c_release(s_tbus); }
     s_tbus = NULL;
     s_touch_bus_shared = false;
 }
@@ -1256,22 +1257,10 @@ bool probe_touch_open(int sda, int scl, bool swap_xy, bool mirror_x, bool mirror
     if (!s_up || sda < 0 || scl < 0) {
         return false;
     }
-    /* @req HW-152. The expander's own pair is its bus: a second driver on those pins would cut it off, and a CH422G takes 0x38 as its output byte. */
+    /* @req HW-152 @req HW-159. The expander's own pair is its bus, shared by lease; a CH422G on it takes 0x38 as its output byte. */
     const board_io_expander_wiring_t *lines = board_io_expander_lines_wiring();
     s_touch_bus_shared = lines && lines->bus[0] == sda && lines->bus[1] == scl;
-    i2c_master_bus_config_t bcfg = {
-        .i2c_port = -1,
-        .sda_io_num = sda,
-        .scl_io_num = scl,
-        .clk_source = I2C_CLK_SRC_DEFAULT,
-        .glitch_ignore_cnt = 7,
-        .flags.enable_internal_pullup = true,
-    };
-    if (s_touch_bus_shared) {
-        s_tbus = board_io_i2c_bus(sda, scl);
-    } else if (i2c_new_master_bus(&bcfg, &s_tbus) != ESP_OK) {
-        s_tbus = NULL;
-    }
+    s_tbus = board_io_i2c_lease(sda, scl);   /* the expander's own pair gives the same bus; its lease is the expander's, this one the touch's */
     if (!s_tbus) {
         s_touch_bus_shared = false;
         return false;

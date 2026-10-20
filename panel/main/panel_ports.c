@@ -8,14 +8,10 @@
 
 #include "board_ports.h"
 #include "esp_log.h"
-#include "freertos/FreeRTOS.h"
-#include "freertos/semphr.h"
 #include "board_io_i2c.h"
 
 static const char *TAG = "ports";
 static char s_board[32];
-static StaticSemaphore_t s_open_storage;
-static SemaphoreHandle_t s_open;   /* board_io_i2c_bus() claims a port unlocked: plugins on two tasks may ask at once */
 static uint8_t s_failed;           /* a bit per I2C index whose bus could not be opened; said once, never retried */
 
 static const board_port_t *row(char kind, uint8_t index)
@@ -29,7 +25,6 @@ static const board_port_t *row(char kind, uint8_t index)
 void panel_ports_start(const char *board)
 {
     snprintf(s_board, sizeof s_board, "%s", board ? board : "");
-    s_open = xSemaphoreCreateMutexStatic(&s_open_storage);
     for (uint8_t index = 0; index < 2; index++) {
         const board_port_t *i2c = row('i', index), *uart = row('u', index);
         if (i2c) ESP_LOGI(TAG, "plugin I2C bus %u: sda %d scl %d", index, i2c->sda_or_tx, i2c->scl_or_rx);
@@ -47,14 +42,12 @@ int panel_ports_count(char kind)
 void *panel_ports_i2c_bus(uint8_t index)
 {
     const board_port_t *port = row('i', index);
-    if (!port || !s_open || index >= 8 || (s_failed & 1u << index)) return NULL;
-    xSemaphoreTake(s_open, portMAX_DELAY);
-    void *bus = board_io_i2c_bus(port->sda_or_tx, port->scl_or_rx);
+    if (!port || index >= 8 || (s_failed & 1u << index)) return NULL;
+    void *bus = board_io_i2c_lease(port->sda_or_tx, port->scl_or_rx);
     if (!bus) {
         s_failed |= (uint8_t) (1u << index);
         ESP_LOGW(TAG, "plugin I2C bus %u: no I2C port left on this chip", index);
     }
-    xSemaphoreGive(s_open);
     return bus;
 }
 

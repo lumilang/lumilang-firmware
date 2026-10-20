@@ -8,4 +8,4 @@ idf_component_register(
          "board_io_verdict.c" "board_io_caps.c" "dcs_panel.c" "board_io_sequences.c"
     INCLUDE_DIRS "include"
     REQUIRES esp_lcd esp_driver_i2c espressif__esp_lcd_touch
-    PRIV_REQUIRES esp_driver_gpio esp_driver_ppa esp_driver_spi esp_hw_support esp_mm esp_timer log)
+    PRIV_REQUIRES pthread esp_driver_gpio esp_driver_ppa esp_driver_spi esp_hw_support esp_mm esp_timer log)
