@@ -196,6 +196,22 @@ def driver_only_boards(manifest, results, directory):
         check("board:driver_only" not in [each["node"] for each in plain["blocked"]], f"{ident} without the flag is still driver-only")
 
 
+def built_chips_from_both_chip_lists():
+    """HW-160: the built chips are the panel images' chips (plugin/targets.json named by the CI parts), equal to the probe matrix; a panel image outside targets.json, or a chip only one list has, stops the generator."""
+    targets = hwsupport.json.loads((hwsupport.ROOT / "plugin/targets.json").read_text())["targets"]
+    parts = "".join(path.read_text() for path in sorted((hwsupport.ROOT / ".github/workflows-src/030-panel").glob("*.part")))
+    chips = hwsupport.panel_image_chips(parts, targets)
+    check(set(chips) == {"ESP32", "ESP32-C3", "ESP32-P4", "ESP32-S3"}, f"panel image chips {chips}")
+    without_dsi_chip = parts.replace("--target esp32p4 build", "--target esp32s3 build")
+    check("ESP32-P4" not in hwsupport.panel_image_chips(without_dsi_chip, targets), "a panel matrix without the P4 build still names the P4")
+    try:
+        hwsupport.panel_image_chips("python3 plugin/plugc.py --target esp32h9 build x", targets)
+        check(False, "an image targets.json does not name was accepted")
+    except SystemExit:
+        pass
+    check(hwsupport.targets_section()["built_chips"] == ["ESP32", "ESP32-C3", "ESP32-P4", "ESP32-S3"], "built chips differ from the CI matrices")
+
+
 def drives_follow_manifest(support):
     """SRV-95: `drives` (what lumilang-tools' ranker reads) says yes where the panel image has a driver of its own on a built chip and the chip's bus, and agrees with the boards' verdicts for each (bus, chip, controller)."""
     manifest, oracle = support.manifest, support.oracle
@@ -225,6 +241,7 @@ def main():
         borrowed_boards(manifest, directory)
         borrowed_name_removed(manifest, directory)
         driver_only_boards(manifest, results, tempfile.mkdtemp(dir=directory))
+        built_chips_from_both_chip_lists()
         drives_follow_manifest(hwsupport.support())
     if fails:
         print(f"{len(fails)} problem(s):")
