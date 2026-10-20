@@ -1,8 +1,8 @@
 #!/usr/bin/env python3
 """depinventory - the firmware's dependencies, generated from its manifests.
 
-    depinventory write      panel/DEPENDENCIES.md and panel/sbom.cdx.json from the tree
-    depinventory check      fail when either is stale, or the tree and panel/dependencies.yml disagree
+    depinventory write      panel/DEPENDENCIES.md and panel/sbom.cdx.json (git-ignored, CI-42) from the tree
+    depinventory check      fail when the tree and panel/dependencies.yml disagree
     depinventory selftest   each disagreement made on a scratch tree, each caught
 
 Reads every idf_component.yml, deps/*.json pin and patches/ file under the firmware trees, and
@@ -348,11 +348,7 @@ def outputs(root):
 
 
 def check(root):
-    out, findings = outputs(root)
-    for path, text in out.items():
-        if not (root / path).is_file() or (root / path).read_text() != text:
-            findings.append(f"{path} is stale: python3 tools/depinventory.py write")
-    return findings
+    return outputs(root)[1]
 
 
 CASES = {   # name: (break the scratch tree, a finding that must name it)
@@ -364,7 +360,6 @@ CASES = {   # name: (break the scratch tree, a finding that must name it)
     "an uncovered binary": (lambda r: _edit(r, "panel/main/logo.png", "", "png"), "logo.png: compiled-in data"),
     "an uncovered byte array": (lambda r: _edit(r, "panel/main/pic.c", "", ("0x00, " * 16 + "\n") * 64),
                                 "pic.c: compiled-in data"),
-    "a stale DEPENDENCIES.md": (lambda r: _edit(r, DOC, "", "drift\n"), "DEPENDENCIES.md is stale"),
     "a toolchain pin no longer stated": (lambda r: _edit(r, "k8s/esp32-lab/idf-image.yml", "idf_describe:", "idf_d:"),
                                          "no longer states pin"),
 }
@@ -395,7 +390,7 @@ def selftest_inputs():
     """Every file check() reads: the firmware trees, the inventory and the files toolchain pins name."""
     meta = load_meta(ROOT)
     reads = [x[k][0] for s in ("idf", "toolchain") for x in (meta.get(s) or {}).values() for k in ("pin", "commit") if k in x]
-    return sorted({p for p in tracked(ROOT) + [META, DOC, SBOM, ".gitmodules"] + reads if (ROOT / p).is_file()})
+    return sorted({path for path in tracked(ROOT) + [META, ".gitmodules"] + reads if (ROOT / path).is_file()})
 
 
 def selftest():
