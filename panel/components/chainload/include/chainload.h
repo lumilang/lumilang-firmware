@@ -20,7 +20,6 @@
 #define CHAIN_LOADER_LABEL "loader"
 #define CHAIN_APP_LABEL    "app"
 #define CHAIN_LOADER_PROJECT "chainload"   /* the loader's esp_app_desc project_name */
-#define CHAIN_PROBE_PROJECT  "board-probe" /* what a combined first flash leaves in the loader slot */
 #define CHAIN_HEAD_BYTES     288           /* image header, first segment header, esp_app_desc_t */
 
 #define CHAIN_URL_MAX   240               /* store_url_ok()'s own limit */
