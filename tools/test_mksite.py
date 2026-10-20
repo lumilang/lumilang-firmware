@@ -1109,6 +1109,21 @@ def test_no_board_page_carries_a_pin():
     check("a corpus source names its repository, commit and licence", "licence: MIT" in source and "0564a140c76d" in source)
 
 
+# @req WEB-92
+def test_the_page_embeds_only_board_names():
+    """WEB-92: the library the page embeds has names and makers, no fingerprint sample and no attribute; a sample or an attribute put back fails."""
+    whole = mksite.board_library()
+    page = mksite.page_library(whole)
+    size = lambda value: len(json.dumps(value, separators=(",", ":")))  # noqa: E731
+    check("no sample and no attribute", page["boards"] == {} and all(set(entry) <= {"id", "vendor", "name", "sku"} for entry in page["catalogue"]))
+    by_id = {entry["id"]: entry for entry in page["catalogue"]}
+    check("every name, maker and sku the library gives a board is still there", all(by_id[entry["id"]].get(key) == entry[key]
+          for entry in whole["catalogue"] for key in ("vendor", "name", "sku") if entry.get(key)) and page["version"] == whole["version"])
+    check("under 40 % of the library's bytes", size(page) < 0.4 * size(whole), (size(page), size(whole)))
+    leaky = {**whole, "catalogue": [{**entry, "attrs": {"touch": True}} for entry in whole["catalogue"]]}
+    check("an attribute in the source does not reach the page", "attrs" not in json.dumps(mksite.page_library(leaky)))
+
+
 def table_image(rows):
     """A partition table image from (label, type, subtype, offset, size) rows, as gen_esp32part.py lays them out."""
     return b"".join(b"\xaa\x50" + bytes([kind, subtype]) + struct.pack("<II", offset, size)
@@ -1217,7 +1232,7 @@ def test_a_marketed_size_changes_no_setup_line():
 
 
 def main():
-    for fn in (test_the_picker_preselects_what_the_firmware_parses,
+    for test in (test_the_page_embeds_only_board_names, test_the_picker_preselects_what_the_firmware_parses,
                test_the_tab5_line_is_the_one_the_cut_short_test_uses,
                test_the_first_flash_follows_the_flash_size, test_the_classic_esp32_4mb_class_has_a_first_flash,
                test_a_patched_header_keeps_its_digest,
@@ -1252,8 +1267,8 @@ def main():
                test_a_rerun_prunes_leftovers_and_unneeded_merged_images_are_not_published,
                test_every_reference_in_the_published_pages_resolves, test_the_probe_images_name_their_released_builds,
                test_a_marketed_size_changes_no_setup_line):
-        print(f"{fn.__name__}:")
-        fn()
+        print(f"{test.__name__}:")
+        test()
     print()
     if failures:
         print(f"FAILED: {len(failures)}")

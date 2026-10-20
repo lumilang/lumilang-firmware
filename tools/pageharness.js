@@ -36,6 +36,17 @@ const os = require('os');
 const path = require('path');
 const {execFileSync} = require('child_process');
 const {unsealSetup} = require('./panelsim');
+const {recording, entry} = require('./replytrack');
+
+// REPLY_LOG=file: the page reads a recording copy of each service reply and one JSON line per reply is appended at exit (tools/replytrack.js).
+const replyLog = process.env.REPLY_LOG, replyRows = [];
+if (replyLog) process.on('exit', () => fs.appendFileSync(replyLog, replyRows.map(row => JSON.stringify(row()) + '\n').join('')));
+function watched(method, url, reply) {
+  if (!replyLog) return reply.body;
+  const reads = new Set(), where = new URL(url);
+  replyRows.push(() => entry(method, where.pathname + where.search, reply.status, reply.body, reads));
+  return reply.body && typeof reply.body === 'object' ? recording(reply.body, reads) : reply.body;
+}
 
 const ROOT = path.resolve(__dirname, '..');
 // As RegExp objects, not literals: lizard (tools/complexcheck.py) reads a regex literal as division and misparses.
@@ -788,7 +799,8 @@ function pageIO(files, service, boardService, missingParts = [], partBytes = nul
     if (!service) throw new TypeError('Failed to fetch');
     const r = await service(name, init);
     const h = r.headers || {};
-    return {ok: 400 > r.status, status: r.status, json: async () => r.body, blob: async () => new Blob([r.bytes || ''], {type: h['content-type'] || ''}), headers: {get: name => h[name.toLowerCase()] || null}};
+    const body = watched(init.method || 'GET', name, r);
+    return {ok: 400 > r.status, status: r.status, json: async () => body, blob: async () => new Blob([r.bytes || ''], {type: h['content-type'] || ''}), headers: {get: name => h[name.toLowerCase()] || null}};
   };
   // A firmware part as the Pages CDN serves it: its published size, or what `partReply(name, attempt)` says (a status, headers, a size; a promise holds the answer back).
   const partResponse = async name => {
@@ -804,7 +816,8 @@ function pageIO(files, service, boardService, missingParts = [], partBytes = nul
       boardRequests.push(request);
       const reply = await boardService(name.slice(name.indexOf('/', 8)), request);
       const headers = reply.headers || {};
-      return {ok: 400 > reply.status, status: reply.status, json: async () => reply.body, headers: {get: key => headers[key.toLowerCase()] || null}};
+      const body = watched(request.method, name, reply);
+      return {ok: 400 > reply.status, status: reply.status, json: async () => body, headers: {get: key => headers[key.toLowerCase()] || null}};
     }
     if (name.startsWith('https:') || name.startsWith('http:')) return serviceFetch(name, init);
     if (name.startsWith('firmware/') && !missingParts.includes(name)) return partResponse(name);   // a part the page writes itself (WEB-39)

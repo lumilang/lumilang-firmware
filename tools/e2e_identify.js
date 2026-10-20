@@ -67,7 +67,7 @@ async function start({api}) {
   const {createMaintainerApp} = await load('src/setups/maintain.ts');
   const {FsObjects} = await load('src/setups/objects.ts');
   const clock = {t: Date.UTC(2026, 9, 8, 9)};
-  const harness = await asHarness(PROFILES[0], {clock, setups: {countryOf: () => country}});   // `country` command: outside the US the decay runs, inside it the race (WEB-40)
+  const harness = await asHarness(PROFILES[0], {clock, setups: {countryOf: () => country, fullReply: !!process.env.E2E_FULL_REPLY}});   // E2E_FULL_REPLY=1: the replies before SRV-113 cut them; `country` command: outside the US the decay runs, inside it the race (WEB-40)
   const token = randomBytes(24).toString('hex');
   const maintainer = createMaintainerApp({db: harness.db, objects: new FsObjects(harness.objectsDir), token, now: () => clock.t,
                                  self: new URL('https://maintain.example.test')});
