@@ -10,6 +10,7 @@ candidate does not carry. A backlight read from the slot the other bus uses.
 A candidate whose pins were never filled in.
 """
 import copy
+import json
 import re
 import subprocess
 import sys
@@ -675,6 +676,113 @@ def check_board_bundle():
     check(len(boardview.bundle_problems(broken)) >= 3, "bundle: the checks do not refuse an unknown turned into 0, an override without a reason and a name on two boards")
 
 
+# @req HW-173 @req PWR-9. The wake-source rules: the cases panel/test/wake_vectors.json holds (the C core runs the same ones), the C
+# enums and action table the Python rules restate, and a planted failure for each numbered rule of boards/README.md.
+WAKE_VECTORS = ROOT / "panel" / "test" / "wake_vectors.json"
+
+
+def wake_header_enum(text, type_name, prefix):
+    body = re.search(r"typedef enum \{(.*?)\} " + type_name + ";", text, re.S).group(1)
+    return tuple(name.lower() for name in re.findall(prefix + r"([A-Z0-9_]+)", body) if name != "COUNT")
+
+
+def check_wake_matches_core():
+    header = (ROOT / "panel" / "main" / "wake_source.h").read_text()
+    source = (ROOT / "panel" / "main" / "wake_source.c").read_text()
+    for type_name, prefix, names in (("sleep_mode_t", "SLEEP_MODE_", boardgen.WAKE_MODES), ("wake_class_t", "WAKE_CLASS_", boardgen.WAKE_CLASSES),
+                                     ("wake_action_t", "WAKE_ACTION_", boardgen.WAKE_ACTIONS), ("wake_level_t", "WAKE_LEVEL_", boardgen.WAKE_LEVELS),
+                                     ("wake_pull_t", "WAKE_PULL_", boardgen.WAKE_PULLS), ("wake_status_t", "WAKE_STATUS_", boardgen.WAKE_STATUSES)):
+        check(wake_header_enum(header, type_name, prefix) == names, f"wake_source.h {type_name} differs from boardgen's {names}")
+    table = dict(re.findall(r"\[WAKE_CLASS_(\w+)\] = ([^\n]*?),\n", source.split("ALLOWED_ACTIONS", 1)[1].split("};", 1)[0]))
+    allowed = {name.lower(): set(action.lower() for action in re.findall(r"ACTION_BIT\((\w+)\)", actions)) for name, actions in table.items()}
+    check(allowed == boardgen.WAKE_ALLOWED_ACTIONS, "wake_source.c's ALLOWED_ACTIONS differs from boardgen.WAKE_ALLOWED_ACTIONS")
+    check(f"#define WAKE_SOURCE_MAX {boardgen.WAKE_SOURCE_MAX}\n" in header and f"#define WAKE_PIN_MAX {boardgen.WAKE_PIN_MAX} " in header,
+          "wake_source.h's source and pin limits differ from boardgen's")
+
+
+def check_wake_vectors():
+    data = json.loads(WAKE_VECTORS.read_text())
+    for vector in data["vectors"]:
+        registry = []
+        got = [boardgen.wake_add(registry, data["targets"][vector["target"]], source) for source in vector["sources"]]
+        check(got == vector["expect"], f"wake vector '{vector['name']}': {got}, wanted {vector['expect']}")
+    return data["targets"]
+
+
+def wake_board(**wake):
+    """A synthetic board with every part the wake rules look at; a test changes one thing and expects one rule to name it."""
+    return {"id": "planted", "battery": {"adc": 1},
+            "buses": {"button_1": 2, "button_2": 3, "button_3": 5, "button_far": 45, "button_flash": 28, "int_line": 30, "rtc_int": 8, "i2c": {"sda": 39, "scl": 38}},
+            "panel": {"pins": {"sck": 7, "mosi": 9, "busy": 4}}, "touch": {"pins": {"sda": 31, "scl": 32, "int": 30, "rst": "none"}},
+            "hold": {"panel_power": {"gpio": 43, "level": "high"}}, "power_enable": [{"gpio": 44, "level": "high"}],
+            "peripherals": [{"name": "rtc", "part": "PCF8563", "int": "rtc_int"}, {"name": "microphone", "part": "PDM"}],
+            "wake": {"sleep_modes": {"display_off": {}, "light": {}, "deep": {}}, "sources": [], **wake}}
+
+
+def key(name, pin, modes, **more):
+    return {"id": name, "class": "gpio", "pin": pin, "level": "low", "pull": "up", "modes": modes, "action": "consume_press", **more}
+
+
+def wake_problems(target, board):
+    return boardgen.wake_sources_of(board, target)[1]
+
+
+def check_planted_wake_rules(target):
+    """Each rule of boards/README.md's wake section refuses a file that breaks it, naming the rule; the unbroken file is clean."""
+    check(wake_problems(target, wake_board(sources=[key("act", "button_3", ["display_off", "deep"])])) == [], "a clean wake block is refused")
+    planted = [
+        ("rule 1", wake_board(sleep_modes={"display_off": {}, "light": {}}, sources=[key("act", "button_3", ["deep"])])),
+        ("rule 1", wake_board(sources=[{"id": "link", "class": "network", "modes": ["deep"], "action": "service_link"}])),
+        ("rule 2", wake_board(sources=[key("far", "button_far", ["deep"])])),
+        ("rule 3", wake_board(sources=[key("flash", "button_flash", ["light"])])),
+        ("rule 4", wake_board(sources=[key("low", "button_1", ["deep"]), key("high", "button_2", ["deep"], level="high", pull="down")])),
+        ("rule 5", wake_board(sources=[{"id": "move", "class": "motion", "part": "imu", "modes": ["display_off"], "action": "display_on"}])),
+        ("rule 3", wake_board(sources=[{"id": "touch", "class": "touch", "part": "touch", "modes": ["light"], "action": "consume_press", "level": "low"}], sleep_modes={"display_off": {}, "light": {}})),
+        ("rule 6", dict(wake_board(sleep_modes={"display_off": {}, "hibernate": {}}), battery=None)),
+        ("rule 6", dict(wake_board(sleep_modes={"display_off": {}, "power_off_alarm": {}}), peripherals=[])),
+        ("rule 7", dict(wake_board(sources=[{"id": "word", "class": "voice", "modes": ["display_off"], "action": "display_on", "default": "off"}]), peripherals=[])),
+        ("rule 7", wake_board(sources=[{"id": "word", "class": "voice", "modes": ["display_off"], "action": "display_on"}])),
+        ("rule 7", wake_board(sources=[{"id": "word", "class": "voice", "modes": ["light"], "action": "display_on", "default": "off"}])),
+        ("rule 8", wake_board(sources=[key("a", "button_1", ["deep"]), key("b", "button_1", ["deep"])])),
+        ("rule 8", dict(wake_board(sources=[key("a", "button_1", ["deep"])]), buses={"button_1": 7})),
+        ("rule 8", dict(wake_board(sources=[key("a", "button_1", ["deep"])]), buses={"button_1": 43})),
+        ("rule 8", dict(wake_board(sources=[key("a", "button_1", ["deep"])]), buses={"button_1": 39, "i2c": {"sda": 39}})),
+    ]
+    for rule, board in planted:
+        found = wake_problems(target, board)
+        check(any(rule + ":" in each for each in found), f"a planted {rule} failure is not named: {found}")
+    check(any("pads that work are 0-21" in each for each in wake_problems(target, planted[2][1])), "rule 2 does not name the pads that work")
+    check(wake_problems(target, wake_board(sources=[{"id": "alarm", "class": "rtc_alarm", "part": "rtc", "modes": ["light", "deep"], "action": "check_in", "level": "low"}])) == [],
+          "a part with its interrupt pin on a valid pad is refused")
+
+
+def check_wake_golden_board(board):
+    """A curated wake block: distinct source ids, GPIO sources only on keys, and the deep sources the keys power_wake_keys armed."""
+    wake, buses = board["wake"], board.get("buses") or {}
+    ids = [each.get("id") for each in wake.get("sources") or []]
+    check(len(ids) == len(set(ids)) and all(ids), f"{board['id']}: wake source ids {ids} are not distinct names")
+    keys = {boardgen.pin(buses.get(each["pin"])) for each in board.get("keys") or []}
+    sources = [each for each in wake.get("sources") or [] if each.get("class") == "gpio"]
+    check({boardgen.pin(buses.get(each.get("pin"))) for each in sources} <= keys, f"{board['id']}: a wake source is on a pin that is not a key")
+    highest = {"ESP32-S3": 21, "ESP32-C3": 5}.get(board["mcu"]["chip"], -1)   # power_wake_keys' rule, kept here as the oracle
+    before = {gpio for gpio in keys if 0 <= gpio <= highest}
+    deep = {boardgen.pin(buses.get(each.get("pin"))) for each in sources if "deep" in each.get("modes", [])}
+    check(deep == before, f"{board['id']}: deep-wake pads {sorted(deep)} differ from power_wake_keys' {sorted(before)}")
+
+
+def check_wake_golden_files():
+    for board in live_boards():
+        if board.get("wake"):
+            check_wake_golden_board(board)
+
+
+def check_wake():
+    check_wake_matches_core()
+    targets = check_wake_vectors()
+    check_planted_wake_rules(targets["s3_like"])
+    check_wake_golden_files()
+
+
 def board_file_ids():
     return [yaml.safe_load(each.read_text())["id"] for each in sorted((ROOT / "boards").glob("*.yml")) if (yaml.safe_load(each.read_text()) or {}).get("id")]
 
@@ -690,6 +798,7 @@ def main():
     check_physics()
     check_documents()
     check_board_bundle()
+    check_wake()
     if fails:
         print(f"{len(fails)} problem(s):")
         for f in fails:

@@ -1,0 +1,8 @@
+# What ESP-IDF's pinned soc_caps.h and rtc_io_channel.h (components/board_io/idf_soc_caps.json) do not say about waking, per chip, with its source.
+# tools/hwsupport.py wake_target() reads this beside them; a row here never overrides a pad set the pinned files give.
+ESP32-C3:
+  # The C3 has no RTC pads (SOC_RTCIO_PIN_COUNT is 0 and it has no rtc_io_channel.h), yet deep sleep wakes on GPIO 0-5 through the
+  # digital wake of the RTC domain. power_state.c's power_wake_keys has used this set; the ESP-IDF sleep-modes guide
+  # (ESP32-C3, "GPIO wakeup", esp_deep_sleep_enable_gpio_wakeup) gives it. Unverified on a board here.
+  deep_pads: [[0, 5]]
+  level_per_pin: false    # esp_deep_sleep_enable_gpio_wakeup takes one level for the whole mask

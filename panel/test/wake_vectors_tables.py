@@ -9,50 +9,18 @@ Names map to the enums of panel/main/wake_source.h; a number passes through, so 
 
 import json
 import sys
+from pathlib import Path
 
-MODES = ["active", "display_off", "light", "deep", "hibernate", "power_off_alarm"]
-CLASSES = [
-    "timer",
-    "gpio",
-    "touch",
-    "control",
-    "serial",
-    "network",
-    "expander",
-    "pmic",
-    "rtc_alarm",
-    "motion",
-    "presence",
-    "voice",
-    "ulp",
-    "touch_pad",
-]
-ACTIONS = [
-    "check_in",
-    "consume_press",
-    "display_on",
-    "service_link",
-    "hold_awake",
-    "power_off",
-    "ignore",
-]
-LEVELS = ["low", "high", "edge"]
-PULLS = ["none", "up", "down", "external"]
-STATUSES = [
-    "ok",
-    "registry_full",
-    "name",
-    "implicit_class",
-    "field",
-    "action_not_allowed",
-    "pin",
-    "voice_mode",
-    "mode_not_wakeable",
-    "pad_not_deep",
-    "pad_not_light",
-    "level_conflict",
-    "pin_claimed",
-]
+sys.path.insert(0, str(Path(__file__).resolve().parent.parent.parent / "tools"))
+from boardgen import (
+    WAKE_ACTIONS as ACTIONS,
+    WAKE_CLASSES as CLASSES,
+    WAKE_LEVELS as LEVELS,
+    WAKE_MODES as MODES,  # noqa: E402
+    WAKE_PULLS as PULLS,
+    WAKE_STATUSES as STATUSES,
+)
+
 SOURCES_MAX = 9
 
 

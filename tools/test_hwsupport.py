@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-# @req HW-150 @req HW-151 @req HW-155 @req HW-160 @req HW-161 @req CI-42
+# @req HW-150 @req HW-151 @req HW-155 @req HW-160 @req HW-161 @req HW-173 @req CI-42
 """Tests for tools/hwsupport.py: the manifest is generated and not committed, the manifest equals the tables it is read from, a table row
 added or removed moves boards, and an exception or a blocked node without an issue fails. Host only: nothing here ran on glass."""
 import copy
@@ -15,6 +15,7 @@ import yaml
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
+import boardgen  # noqa: E402
 import hwsupport  # noqa: E402
 import driver_table  # noqa: E402
 import classifier  # noqa: E402
@@ -362,6 +363,92 @@ def held_level_roles(manifest, support):
         hwsupport.generator.EXPANDER_STANDS_FOR.update(waived)
 
 
+def wake_targets_from_pinned_files():
+    """HW-173: the per-chip wake table is read from ESP-IDF's pinned soc_caps.h and rtc_io_channel.h, and the S3 and C3 pads are those power_wake_keys has used."""
+    chips = {chip: hwsupport.wake_target(chip) for chip in ("ESP32-S3", "ESP32-C3", "ESP32-C6", "ESP32-P4", "ESP32")}
+    deep = {chip: target["deep_pads"] for chip, target in chips.items()}
+    classes = {chip: target["class_modes"] for chip, target in chips.items()}
+    check(deep["ESP32-S3"] == [[0, 21]] and deep["ESP32-C3"] == [[0, 5]], f"S3 and C3 deep pads {deep['ESP32-S3']} {deep['ESP32-C3']} differ from power_wake_keys' 0-21 and 0-5")
+    check(deep["ESP32-C6"] == [[0, 7]] and deep["ESP32-P4"] == [[0, 15]] and sum(last - first + 1 for first, last in deep["ESP32"]) == 18, "C6, P4 or classic deep pads")
+    check([chips[chip]["level_per_pin"] for chip in ("ESP32-S3", "ESP32-C3", "ESP32-C6", "ESP32-P4")] == [False, False, True, True], "ext1 level per pin by chip")
+    wake_classes_by_chip(classes)
+    light = boardgen.wake_pads(chips["ESP32-S3"]["light_pads"])
+    check(light >= {0, 21, 45} and not {22, 23, 24, 25} & light, f"S3 light pads {chips['ESP32-S3']['light_pads']}")
+
+
+def wake_classes_by_chip(classes):
+    check(classes["ESP32-S3"]["network"] == ["light"] and classes["ESP32-P4"]["network"] == [] and classes["ESP32-C3"]["touch_pad"] == [] and classes["ESP32-S3"]["touch_pad"] == ["light", "deep"],
+          "network and touch-pad wake by chip")
+    check(classes["ESP32-P4"]["serial"] == ["light"] and classes["ESP32"]["serial"] == [] and classes["ESP32-C6"]["ulp"] == ["light", "deep"], "serial and ULP wake by chip")
+    check(all(classes_of["timer"] == ["light", "deep", "hibernate"] for classes_of in classes.values()), "the timer wakes light, deep and hibernate on every chip")
+
+
+def wake_pin_refuses_wrong_hash(directory):
+    """HW-173: an rtc_io_channel.h that does not hash to its pin is refused (REG-7)."""
+    pin = json.loads(hwsupport.SOC_CAPS.read_text())
+    pin["rtc_io_channel"]["ESP32-S3"] = "0" * 64
+    old = os.environ.get("FETCHDEP_CACHE")
+    os.environ["FETCHDEP_CACHE"] = directory
+    try:
+        hwsupport.wake_target("ESP32-S3", pin)
+        check(False, "an rtc_io_channel.h that does not hash to its pin was accepted")
+    except SystemExit:
+        pass
+    finally:
+        if old is None:
+            os.environ.pop("FETCHDEP_CACHE")
+        else:
+            os.environ["FETCHDEP_CACHE"] = old
+
+
+def wake_hand_row_fills_only_gaps(directory):
+    """HW-173: a hand row of wake_targets.yml never overrides a pad set the pinned files give."""
+    hand = Path(directory) / "wake_targets.yml"
+    hand.write_text("ESP32-S3:\n  deep_pads: [[0, 3]]\n  level_per_pin: true\n")
+    kept = hwsupport.WAKE_TARGETS
+    hwsupport.WAKE_TARGETS = hand
+    try:
+        row = hwsupport.wake_target("ESP32-S3")
+    finally:
+        hwsupport.WAKE_TARGETS = kept
+    check(row["deep_pads"] == [[0, 21]] and row["level_per_pin"] is False, f"a hand row overrode what the pinned files say: {row['deep_pads']}")
+
+
+def wake_numbers_read_like_the_compiler():
+    text = "#define A 0x10ULL\n#define B (A | BIT3)\n#define C ((1U<<SOC_GPIO_PIN_COUNT) - 1)\n#define SOC_GPIO_PIN_COUNT 4\n#define D system()\n"
+    check(hwsupport.define_number(text, "B") == 0x18 and hwsupport.define_number(text, "C") == 15, "define_number reads literals, BITn and other defines")
+    check(hwsupport.define_number(text, "D") is None and hwsupport.define_number(text, "E") is None, "define_number refuses what is not a number")
+
+
+def wake_files_and_header(support, directory):
+    """HW-173: every curated wake block passes the rules against its real chip; a board without one is listed as taking the old rule; the generated header compiles against the core and says what the table says."""
+    listed = []
+    for path in sorted((hwsupport.ROOT / "boards").glob("*.yml")):
+        board = yaml.safe_load(path.read_text()) or {}
+        target = hwsupport.wake_target_for(board) if board.get("id") else None
+        if not target:
+            continue
+        lines = hwsupport.wake_report_lines(board, target)
+        if board.get("wake"):
+            check(not any("PROBLEM" in line for line in lines), f"{board['id']}: {lines}")
+        else:
+            listed += lines
+    check(any(line.startswith("dis03024h: no wake: block") for line in listed), f"a board without wake: is not listed: {listed[:2]}")
+    nm = yaml.safe_load((hwsupport.ROOT / "boards/nm-epd-420.yml").read_text())
+    said = "\n".join(hwsupport.wake_report_lines(nm, hwsupport.wake_target_for(nm)))
+    check("step (gpio, GPIO 45)" in said and "deep rule 2: GPIO 45 is no deep-sleep wake pad of this chip; the pads that work are 0-21" in said, f"NM-EPD-420's USER key is not named as no deep-wake key: {said}")
+    header = Path(directory) / "target_wake.h"
+    header.write_text(hwsupport.wake_header_text("ESP32-S3"))
+    program = Path(directory) / "target.c"
+    program.write_text('#include <stdio.h>\n#include "target_wake.h"\nint main(void) { printf("%llx %llx %d %x %x", (unsigned long long) TARGET_WAKE.deep_gpio_mask, '
+                       '(unsigned long long) TARGET_WAKE.light_gpio_mask >> 40, TARGET_WAKE.level_per_pin, TARGET_WAKE.class_mode_mask[WAKE_CLASS_TIMER], TARGET_WAKE.class_mode_mask[WAKE_CLASS_NETWORK]); return 0; }\n')
+    built = subprocess.run(["cc", "-Wall", "-Wextra", "-Werror", "-o", str(Path(directory) / "target"), str(program), "-I", directory, "-I", str(hwsupport.ROOT / "panel/main")], capture_output=True, text=True)
+    check(built.returncode == 0, f"the generated target_wake.h does not compile against wake_source.h: {built.stderr[-300:]}")
+    if built.returncode == 0:
+        said = subprocess.run([str(Path(directory) / "target")], capture_output=True, text=True, check=True).stdout
+        check(said == "3fffff 1ff 0 1c 4", f"the generated S3 table reads {said}, not the S3's 0-21 deep pads, pads 40-48 valid, shared level, timer in light/deep/hibernate, network in light")
+
+
 def main():
     with tempfile.TemporaryDirectory() as directory:
         manifest, results = hwsupport.build(tempfile.mkdtemp(dir=directory))
@@ -383,6 +470,11 @@ def main():
         built_chips_from_both_chip_lists()
         panel_images_missing_say_so()
         drives_follow_manifest(hwsupport.support())
+        wake_targets_from_pinned_files()
+        wake_pin_refuses_wrong_hash(tempfile.mkdtemp(dir=directory))
+        wake_hand_row_fills_only_gaps(tempfile.mkdtemp(dir=directory))
+        wake_numbers_read_like_the_compiler()
+        wake_files_and_header(hwsupport.support(), tempfile.mkdtemp(dir=directory))
     if fails:
         print(f"{len(fails)} problem(s):")
         for each in fails:

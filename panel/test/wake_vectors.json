@@ -2,18 +2,22 @@
   "about": "Cases of the wake-source rules, read by panel/test/test_wake_source.c (through wake_vectors_tables.py) and by the board check. Targets are illustrative chips, not real ones. A vector adds its sources in order to a fresh registry; expect holds each add's status name.",
   "targets": {
     "s3_like": {
+      "sleep_modes": ["display_off", "light", "deep", "hibernate", "power_off_alarm"],
       "class_modes": {"timer": ["light", "deep", "hibernate"], "gpio": ["display_off", "light", "deep", "hibernate"],
                       "touch": ["display_off", "light"], "control": ["display_off"], "serial": ["light"],
-                      "network": ["light"], "voice": ["display_off", "active"]},
+                      "network": ["light"], "voice": ["display_off", "active"], "motion": ["display_off", "light"],
+                      "rtc_alarm": ["light", "deep", "hibernate", "power_off_alarm"]},
       "deep_pads": [[0, 21]], "light_pads": [[0, 21], [33, 48]], "level_per_pin": false
     },
     "c3_like": {
+      "sleep_modes": ["display_off", "light", "deep", "power_off_alarm"],
       "class_modes": {"timer": ["light", "deep"], "gpio": ["display_off", "light", "deep"],
                       "touch": ["display_off", "light"], "control": ["display_off"], "serial": ["light"],
                       "network": ["light"]},
       "deep_pads": [[0, 5]], "light_pads": [[0, 21]], "level_per_pin": true
     },
     "timer_only": {
+      "sleep_modes": ["display_off", "deep", "power_off_alarm"],
       "class_modes": {"timer": ["deep"], "control": ["display_off"]},
       "deep_pads": [], "light_pads": [], "level_per_pin": false
     }

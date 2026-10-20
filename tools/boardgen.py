@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-# @req HW-1
+# @req HW-1 @req HW-173
 """
 Generate the panel's board headers (board_hold.h, board_env.h, board_ports.h, board_keys.h) from boards/*.yml, and
 hold the pin helpers tools/boardnvs.py and tools/mksite.py read a board file with. The probe carries no board table.
@@ -527,6 +527,255 @@ def keys_header(docs):
         lines.append("    {%s, {%s}}," % (c_str(board["id"]), ", ".join(str(gpio) for gpio in padded)))
     lines += ["    {0, {%s}}," % ", ".join(["-1"] * KEY_SLOTS), "};", ""]
     return "\n".join(lines)
+
+
+# ---------------------------------------------------------------------------------------------- wake sources (PWR-9, HW-173)
+# The rules of panel/main/wake_source.c's wake_registry_add, restated; panel/test/wake_vectors.json holds the cases both run,
+# and test_boards.py reads the C enums and action table so the two cannot drift.
+
+WAKE_MODES = ("active", "display_off", "light", "deep", "hibernate", "power_off_alarm")
+WAKE_CLASSES = ("timer", "gpio", "touch", "control", "serial", "network", "expander", "pmic", "rtc_alarm", "motion",
+                "presence", "voice", "ulp", "touch_pad")
+WAKE_ACTIONS = ("check_in", "consume_press", "display_on", "service_link", "hold_awake", "power_off", "ignore")
+WAKE_LEVELS = ("low", "high", "edge")
+WAKE_PULLS = ("none", "up", "down", "external")
+WAKE_STATUSES = ("ok", "registry_full", "name", "implicit_class", "field", "action_not_allowed", "pin", "voice_mode",
+                 "mode_not_wakeable", "pad_not_deep", "pad_not_light", "level_conflict", "pin_claimed")
+WAKE_SOURCE_MAX = 8
+WAKE_PIN_MAX = 63
+WAKE_AWAKE_MODES = {"active", "display_off"}
+WAKE_DEEP_MODES = {"deep", "hibernate", "power_off_alarm"}
+WAKE_SLEEP_MODES = WAKE_DEEP_MODES | {"light"}
+WAKE_PIN_CLASSES = {"gpio", "touch", "expander", "pmic", "rtc_alarm", "motion", "presence", "touch_pad"}
+WAKE_ALLOWED_ACTIONS = {
+    "timer": {"check_in", "ignore"},
+    "gpio": {"consume_press", "display_on", "hold_awake", "ignore"},
+    "touch": {"consume_press", "display_on", "ignore"},
+    "control": {"display_on", "ignore"},
+    "serial": {"hold_awake", "service_link", "ignore"},
+    "network": {"service_link", "check_in", "ignore"},
+    "expander": {"consume_press", "display_on", "check_in", "ignore"},
+    "pmic": {"consume_press", "display_on", "power_off", "check_in", "ignore"},
+    "rtc_alarm": {"check_in", "display_on", "ignore"},
+    "motion": {"display_on", "ignore"},
+    "presence": {"display_on", "ignore"},
+    "voice": {"display_on", "ignore"},
+    "ulp": {"check_in", "display_on", "ignore"},
+    "touch_pad": {"consume_press", "display_on", "ignore"},
+}
+
+
+def wake_pads(ranges):
+    """The pins of a target's `[[first, last], ...]` as a set."""
+    return {pad for first, last in ranges for pad in range(first, last + 1)}
+
+
+def wake_ranges(pads):
+    """A set of pins as `[[first, last], ...]`, the form the target tables and vectors use."""
+    found = []
+    for pad in sorted(pads):
+        if found and found[-1][1] == pad - 1:
+            found[-1][1] = pad
+        else:
+            found.append([pad, pad])
+    return found
+
+
+def wake_range_text(ranges):
+    return ", ".join(str(first) if first == last else f"{first}-{last}" for first, last in ranges) or "none"
+
+
+def _wake_number(names, value):
+    """A name's index, a number as it is (a vector may plant an out-of-range one), else -1."""
+    if isinstance(value, int) and not isinstance(value, bool):
+        return value
+    return names.index(value) if value in names else -1
+
+
+def _wake_fields(source):
+    """check_fields: the status of a source's own fields, or None."""
+    if not source.get("id"):
+        return "name"
+    wake_class = _wake_number(WAKE_CLASSES, source.get("class"))
+    if not 0 <= wake_class < len(WAKE_CLASSES):
+        return "field"
+    name = WAKE_CLASSES[wake_class]
+    if name in ("timer", "control"):
+        return "implicit_class"
+    modes = source.get("modes") or []
+    action = _wake_number(WAKE_ACTIONS, source.get("action"))
+    if (not modes or any(mode not in WAKE_MODES for mode in modes) or not 0 <= _wake_number(WAKE_LEVELS, source.get("level", "edge")) < 3
+            or not 0 <= _wake_number(WAKE_PULLS, source.get("pull", "none")) < 4 or not 0 <= action < len(WAKE_ACTIONS)):
+        return "field"
+    return None if WAKE_ACTIONS[action] in WAKE_ALLOWED_ACTIONS[name] else "action_not_allowed"
+
+
+def _wake_pin(source):
+    pin, modes = source.get("pin", -1), set(source["modes"])
+    if not isinstance(pin, int) or pin < -1 or pin > WAKE_PIN_MAX:
+        return "pin"
+    name = WAKE_CLASSES[_wake_number(WAKE_CLASSES, source["class"])]
+    if name in WAKE_PIN_CLASSES:
+        polled = name not in ("gpio", "touch_pad") and modes <= WAKE_AWAKE_MODES
+        return "pin" if pin < 0 and not polled else None
+    return "pin" if pin >= 0 else None
+
+
+def _wake_chip(target, source):
+    name, modes, pin = WAKE_CLASSES[_wake_number(WAKE_CLASSES, source["class"])], set(source["modes"]), source.get("pin", -1)
+    if name == "voice" and modes - WAKE_AWAKE_MODES:
+        return "voice_mode"
+    if modes - set(target["class_modes"].get(name, [])):
+        return "mode_not_wakeable"
+    if pin < 0:
+        return None
+    if modes & WAKE_DEEP_MODES and pin not in wake_pads(target["deep_pads"]):
+        return "pad_not_deep"
+    if "light" in modes and pin not in wake_pads(target["light_pads"]):
+        return "pad_not_light"
+    return None
+
+
+def _wake_others(registry, target, source):
+    modes, pin = set(source["modes"]), source.get("pin", -1)
+    for other in registry:
+        if other["id"] == source["id"]:
+            return "name"
+        if pin >= 0 and other.get("pin", -1) == pin:
+            return "pin_claimed"
+        if (modes & WAKE_DEEP_MODES and pin >= 0 and other.get("pin", -1) >= 0 and set(other["modes"]) & WAKE_DEEP_MODES
+                and _wake_number(WAKE_LEVELS, other.get("level", "edge")) != _wake_number(WAKE_LEVELS, source.get("level", "edge"))
+                and not target["level_per_pin"]):
+            return "level_conflict"
+    return None
+
+
+def wake_add(registry, target, source):
+    """wake_registry_add over a list of accepted sources: the status name, and the source joins the list on "ok"."""
+    if len(registry) >= WAKE_SOURCE_MAX:
+        return "registry_full"
+    status = _wake_fields(source) or _wake_pin(source) or _wake_chip(target, source) or _wake_others(registry, target, source) or "ok"
+    if status == "ok":
+        registry.append(source)
+    return status
+
+
+def wake_parts(board):
+    """{part name: its interrupt pin as the file states it (a buses name or a GPIO), or None}: the touch controller, the
+    io_expander block and each peripheral by its name. A part's own `int` is where its wake source gets its pin (HW-173)."""
+    found = {}
+    if board.get("touch"):
+        found["touch"] = (board["touch"].get("pins") or {}).get("int")
+    if board.get("io_expander"):
+        found["io_expander"] = board["io_expander"].get("int")
+    for entry in board.get("peripherals") or []:
+        if isinstance(entry, dict) and entry.get("name"):
+            found[entry["name"]] = entry.get("int")
+    return found
+
+
+def _named_gpios(prefix, mapping, skip=()):
+    return {f"{prefix}.{role}": value for role, value in (mapping or {}).items() if role not in skip}
+
+
+def _wake_claims(board):
+    """{GPIO: what holds it} for the pins a wake source must not share: the display, the touch bus, the buses, the holds and power enables."""
+    named = _named_gpios("panel.pins", (board.get("panel") or {}).get("pins"))
+    named.update(_named_gpios("touch.pins", (board.get("touch") or {}).get("pins"), skip=("int",)))
+    named.update({f"hold.{name}": (entry or {}).get("gpio") for name, entry in (board.get("hold") or {}).items()})
+    named.update({f"power_enable[{index}]": entry.get("gpio") for index, entry in enumerate(board.get("power_enable") or [])})
+    for bus, value in (board.get("buses") or {}).items():
+        named.update(_named_gpios(f"buses.{bus}", value if isinstance(value, dict) else {}))
+    return {gpio: why for why, gpio in named.items() if type(gpio) is int and gpio >= 0}
+
+
+def _wake_source_pin(board, source, parts):
+    """(pin, problem): the GPIO a source's `pin` buses name, or its part's interrupt, as a number; -1 when it has none."""
+    buses = board.get("buses") or {}
+    if "pin" in source:
+        value = buses.get(source["pin"])
+        if type(value) is not int:
+            return -1, f"{source['id']}: pin {source['pin']!r} is not a native GPIO in buses"
+        return value, None
+    if "part" in source:
+        value = parts[source["part"]]
+        value = buses.get(value, value) if isinstance(value, str) else value
+        return (value if type(value) is int else -1), None
+    return -1, None
+
+
+def _wake_mode_problems(board, target, parts):
+    """Rules 1 and 6 for the block's `sleep_modes`."""
+    who, modes = board.get("id"), set((board["wake"].get("sleep_modes") or {"display_off": {}}))
+    problems = []
+    unknown = sorted(modes - set(WAKE_MODES))
+    if unknown:
+        problems.append(f"{who}: wake.sleep_modes names {unknown}; the modes are {', '.join(WAKE_MODES)}")
+    beyond = sorted(modes - set(target["sleep_modes"]) - set(unknown))
+    if beyond:
+        problems.append(f"{who}: rule 1: the chip cannot enter {beyond}; it can enter {target['sleep_modes']}")
+    if modes & {"hibernate", "power_off_alarm"} and not board.get("battery"):
+        problems.append(f"{who}: rule 6: hibernate and power_off_alarm need a battery: block")
+    if "power_off_alarm" in modes and not parts.keys() & {"rtc", "pmic"}:
+        problems.append(f"{who}: rule 6: power_off_alarm needs an rtc or pmic part in the file")
+    return problems
+
+
+def _wake_voice_problems(label, entry, parts):
+    """Rule 7 beyond the modes: a microphone part and an explicit off."""
+    found = [] if "microphone" in parts else [f"{label}: rule 7: voice needs a microphone part in the file"]
+    return found + ([] if entry.get("default") == "off" else [f"{label}: rule 7: voice states default: off"])
+
+
+def _wake_entry(board, entry, parts, claims):
+    """(source or None, problems) of one `sources:` row: its pin resolved, the rules that need the file (1, 5, 7, 8) applied; None when it cannot be judged further."""
+    who, modes = board.get("id"), set((board["wake"].get("sleep_modes") or {"display_off": {}}))
+    source = {"id": entry.get("id"), "class": entry.get("class"), "modes": entry.get("modes") or [], "action": entry.get("action"),
+              "level": entry.get("level", "edge"), "pull": entry.get("pull", "none")}
+    label = f"{who}: wake source {source['id']!r}"
+    if entry.get("part") and entry["part"] not in parts:
+        return None, [f"{label}: rule 5: part {entry['part']!r} is not in the file (it has {sorted(parts)})"]
+    source["pin"], why = _wake_source_pin(board, entry, parts)
+    if why:
+        return None, [f"{who}: {why}"]
+    if set(source["modes"]) - modes:
+        return None, [f"{label}: rule 1: modes {sorted(set(source['modes']) - modes)} are not in wake.sleep_modes"]
+    problems = []
+    if set(source["modes"]) & WAKE_SLEEP_MODES and ("level" not in entry or "pull" not in entry) and entry.get("class") in ("gpio", "touch"):
+        problems.append(f"{label}: a source that wakes a sleeping panel states its level and pull")
+    if entry.get("class") == "voice":
+        problems += _wake_voice_problems(label, entry, parts)
+    if source["pin"] in claims and entry.get("part") != "touch":
+        return None, problems + [f"{label}: rule 8: GPIO {source['pin']} is {claims[source['pin']]}"]
+    return source, problems
+
+
+def wake_sources_of(board, target):
+    """(sources, problems) of a board file's `wake:` block checked against its chip's target (the rules of HW-173 numbered as
+    in boards/README.md). A source is the dict wake_add takes, with the pin resolved; a refused one is left out."""
+    parts, registry = wake_parts(board), []
+    problems = _wake_mode_problems(board, target, parts)
+    claims = _wake_claims(board)
+    for entry in board["wake"].get("sources") or []:
+        source, found = _wake_entry(board, entry, parts, claims)
+        problems += found
+        status = wake_add(registry, target, source) if source else "ok"
+        if status != "ok":
+            problems.append(f"{board.get('id')}: wake source {source['id']!r}: {wake_message(status, target, source)}")
+    return registry, problems
+
+
+def wake_message(status, target, source):
+    pads = {"pad_not_deep": ("deep_pads", "rule 2: GPIO {pin} is no deep-sleep wake pad of this chip; the pads that work are {pads}"),
+            "pad_not_light": ("light_pads", "rule 3: GPIO {pin} is no valid pad for light sleep; the pads that work are {pads}")}
+    if status in pads:
+        key, text = pads[status]
+        return text.format(pin=source["pin"], pads=wake_range_text(target[key]))
+    rules = {"mode_not_wakeable": "rule 1: this chip cannot wake a {class} source from {modes}",
+             "level_conflict": "rule 4: this chip has one wake level for all deep-sleep pads; another source has a different one",
+             "pin_claimed": "rule 8: GPIO {pin} is another source's", "voice_mode": "rule 7: voice arms in display_off or active only",
+             "action_not_allowed": "action {action} is beyond what a {class} source may do"}
+    return rules.get(status, f"refused: {status}").format(pin=source.get("pin"), modes=sorted(source["modes"]), action=source.get("action"), **{"class": source.get("class")})
 
 
 def write_all(outputs):
