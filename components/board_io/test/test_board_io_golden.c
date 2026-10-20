@@ -95,7 +95,8 @@ esp_err_t dcs_panel_new(esp_lcd_panel_io_handle_t io, const dcs_panel_config_t *
     (void) io;
     esp_lcd_panel_dev_config_t device = lcd_trace_dcs_device(config);
     /* the dcs_panel.c rows; test_board_io_dcs.c holds their bytes */
-    return new_panel(config->init == board_io_sequence(BOARD_IO_PANEL_SSD1963)->commands ? "ssd1963" : "hx8357d", &device, -1, -1, out);
+    return new_panel(config->init == board_io_sequence(BOARD_IO_PANEL_SSD1963)->commands ? "ssd1963"
+                     : config->init == board_io_sequence(BOARD_IO_PANEL_SSD1351)->commands ? "ssd1351" : "hx8357d", &device, -1, -1, out);
 }
 
 esp_err_t esp_lcd_new_panel_ili9488(esp_lcd_panel_io_handle_t io, const esp_lcd_panel_dev_config_t *config,

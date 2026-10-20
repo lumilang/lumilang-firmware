@@ -1,5 +1,5 @@
-/* @req HW-165. An esp_lcd panel for a controller on the MIPI DCS command set (window 2A/2B/2C, invert 20/21, display 28/29, MADCTL 36), 16 bits a pixel,
- * whose init is a table. The table goes out byte for byte; orientation and colour order start from the MADCTL it ends on, so the first picture is
+/* @req HW-165 @req HW-168. An esp_lcd panel for a controller on the MIPI DCS command set (window 2A/2B/2C, invert 20/21, display 28/29, MADCTL 36) or the
+ * SSD1351's (15/75/5C, A6/A7, AE/AF, remap A0), 16 bits a pixel, whose init is a table. The table goes out byte for byte; orientation and colour order start from the MADCTL it ends on, so the first picture is
  * the vendor's own rotation 0, and mirror, swap and bgr only move bits from there. */
 #include "dcs_panel.h"
 
@@ -12,19 +12,29 @@
 #include "freertos/FreeRTOS.h"
 #include "freertos/task.h"
 
-enum {
-    DCS_CASET = 0x2A, DCS_PASET = 0x2B, DCS_RAMWR = 0x2C, DCS_INVOFF = 0x20, DCS_INVON = 0x21,
-    DCS_DISPOFF = 0x28, DCS_DISPON = 0x29, DCS_MADCTL = 0x36,
-    MADCTL_BGR = 0x08, MADCTL_MV = 0x20, MADCTL_MX = 0x40, MADCTL_MY = 0x80,
-    RESET_LOW_MS = 20, RESET_SETTLE_MS = 120,
+enum { RESET_LOW_MS = 20, RESET_SETTLE_MS = 120 };
+
+/* One controller family's commands: the window takes 16-bit bounds, or 8-bit ones where `byte_window`. */
+typedef struct {
+    uint8_t column, row, write, invert_off, invert_on, display_off, display_on, orient;
+    uint8_t bit_bgr, bit_mirror_x, bit_mirror_y, bit_swap;
+    bool    byte_window;
+} dialect_t;
+
+static const dialect_t DIALECTS[] = {
+    [DCS_DIALECT_MIPI] = {.column = 0x2A, .row = 0x2B, .write = 0x2C, .invert_off = 0x20, .invert_on = 0x21, .display_off = 0x28, .display_on = 0x29,
+                          .orient = 0x36, .bit_bgr = 0x08, .bit_mirror_x = 0x40, .bit_mirror_y = 0x80, .bit_swap = 0x20},
+    [DCS_DIALECT_SSD1351] = {.column = 0x15, .row = 0x75, .write = 0x5C, .invert_off = 0xA6, .invert_on = 0xA7, .display_off = 0xAE, .display_on = 0xAF,
+                             .orient = 0xA0, .bit_bgr = 0x04, .bit_mirror_x = 0x02, .bit_mirror_y = 0x10, .bit_swap = 0x01, .byte_window = true},
 };
 
 typedef struct {
     esp_lcd_panel_t               base;
     esp_lcd_panel_io_handle_t     io;
+    const dialect_t              *dialect;
     int                           reset_gpio;
     bool                          bgr, mirror_x, mirror_y, swap_xy;
-    uint8_t                       madctl_base;   /* what the table's last MADCTL wrote, else 0 */
+    uint8_t                       madctl_base;   /* what the table's last orientation command wrote, else 0 */
     int                           gap_x, gap_y;
     const board_io_lcd_command_t *init;
     int                           init_count;
@@ -41,17 +51,17 @@ static void pause_ms(unsigned milliseconds)
 static uint8_t madctl_value(const dcs_t *panel)
 {
     uint8_t value = panel->madctl_base;
-    value ^= panel->bgr ? MADCTL_BGR : 0;
-    value ^= panel->mirror_x ? MADCTL_MX : 0;
-    value ^= panel->mirror_y ? MADCTL_MY : 0;
-    value ^= panel->swap_xy ? MADCTL_MV : 0;
+    value ^= panel->bgr ? panel->dialect->bit_bgr : 0;
+    value ^= panel->mirror_x ? panel->dialect->bit_mirror_x : 0;
+    value ^= panel->mirror_y ? panel->dialect->bit_mirror_y : 0;
+    value ^= panel->swap_xy ? panel->dialect->bit_swap : 0;
     return value;
 }
 
 static esp_err_t send_madctl(const dcs_t *panel)
 {
     uint8_t value = madctl_value(panel);
-    return esp_lcd_panel_io_tx_param(panel->io, DCS_MADCTL, &value, 1);
+    return esp_lcd_panel_io_tx_param(panel->io, panel->dialect->orient, &value, 1);
 }
 
 static esp_err_t dcs_reset(esp_lcd_panel_t *panel)
@@ -75,7 +85,7 @@ static esp_err_t dcs_init(esp_lcd_panel_t *panel)
         if (sent != ESP_OK) {
             return sent;
         }
-        if (each->command == DCS_MADCTL && each->length == 1) {
+        if (each->command == dcs->dialect->orient && each->length == 1) {
             dcs->madctl_base = ((const uint8_t *) each->data)[0];
         }
         pause_ms(each->delay_ms);
@@ -96,15 +106,20 @@ static esp_err_t dcs_draw_bitmap(esp_lcd_panel_t *panel, int x_start, int y_star
     int first_row = y_start + dcs->gap_y, last_row = y_end - 1 + dcs->gap_y;
     uint8_t columns[4] = {first_column >> 8, first_column & 0xFF, last_column >> 8, last_column & 0xFF};
     uint8_t rows[4] = {first_row >> 8, first_row & 0xFF, last_row >> 8, last_row & 0xFF};
-    esp_err_t sent = esp_lcd_panel_io_tx_param(dcs->io, DCS_CASET, columns, sizeof columns);
-    sent = sent ? sent : esp_lcd_panel_io_tx_param(dcs->io, DCS_PASET, rows, sizeof rows);
-    return sent ? sent : esp_lcd_panel_io_tx_color(dcs->io, DCS_RAMWR, color_data, (size_t) (x_end - x_start) * (size_t) (y_end - y_start) * 2);
+    size_t window = dcs->dialect->byte_window ? 2 : 4;
+    if (dcs->dialect->byte_window) {   /* two bounds of one byte each */
+        columns[0] = (uint8_t) first_column, columns[1] = (uint8_t) last_column;
+        rows[0] = (uint8_t) first_row, rows[1] = (uint8_t) last_row;
+    }
+    esp_err_t sent = esp_lcd_panel_io_tx_param(dcs->io, dcs->dialect->column, columns, window);
+    sent = sent ? sent : esp_lcd_panel_io_tx_param(dcs->io, dcs->dialect->row, rows, window);
+    return sent ? sent : esp_lcd_panel_io_tx_color(dcs->io, dcs->dialect->write, color_data, (size_t) (x_end - x_start) * (size_t) (y_end - y_start) * 2);
 }
 
 static esp_err_t dcs_invert(esp_lcd_panel_t *panel, bool inverted)
 {
     dcs_t *dcs = __containerof(panel, dcs_t, base);
-    return esp_lcd_panel_io_tx_param(dcs->io, inverted ? DCS_INVON : DCS_INVOFF, NULL, 0);
+    return esp_lcd_panel_io_tx_param(dcs->io, inverted ? dcs->dialect->invert_on : dcs->dialect->invert_off, NULL, 0);
 }
 
 static esp_err_t dcs_mirror(esp_lcd_panel_t *panel, bool x_axis, bool y_axis)
@@ -133,12 +148,12 @@ static esp_err_t dcs_set_gap(esp_lcd_panel_t *panel, int x_gap, int y_gap)
 static esp_err_t dcs_display(esp_lcd_panel_t *panel, bool on)
 {
     dcs_t *dcs = __containerof(panel, dcs_t, base);
-    return esp_lcd_panel_io_tx_param(dcs->io, on ? DCS_DISPON : DCS_DISPOFF, NULL, 0);
+    return esp_lcd_panel_io_tx_param(dcs->io, on ? dcs->dialect->display_on : dcs->dialect->display_off, NULL, 0);
 }
 
 esp_err_t dcs_panel_new(esp_lcd_panel_io_handle_t io, const dcs_panel_config_t *config, esp_lcd_panel_handle_t *out)
 {
-    if (!io || !config || !config->init || config->init_count <= 0 || !out) {
+    if (!io || !config || !config->init || config->init_count <= 0 || !out || (unsigned) config->dialect >= sizeof DIALECTS / sizeof DIALECTS[0]) {
         return ESP_ERR_INVALID_ARG;
     }
     dcs_t *dcs = calloc(1, sizeof *dcs);
@@ -153,6 +168,7 @@ esp_err_t dcs_panel_new(esp_lcd_panel_io_handle_t io, const dcs_panel_config_t *
         }
     }
     dcs->io = io;
+    dcs->dialect = &DIALECTS[config->dialect];
     dcs->reset_gpio = config->reset_gpio;
     dcs->bgr = config->bgr;
     dcs->init = config->init;

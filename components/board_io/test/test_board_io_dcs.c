@@ -69,7 +69,7 @@ static void print_sequence(const board_io_sequence_t *sequence, char lines[][160
 static const board_io_sequence_t *open_table(board_io_panel_kind_t kind, dcs_panel_config_t *config, esp_lcd_panel_handle_t *panel)
 {
     const board_io_sequence_t *sequence = board_io_sequence(kind);
-    *config = (dcs_panel_config_t) {.reset_gpio = RESET_PIN, .bgr = false, .init = sequence->commands, .init_count = sequence->count};
+    *config = (dcs_panel_config_t) {.dialect = kind == BOARD_IO_PANEL_SSD1351 ? DCS_DIALECT_SSD1351 : DCS_DIALECT_MIPI, .reset_gpio = RESET_PIN, .bgr = false, .init = sequence->commands, .init_count = sequence->count};
     return dcs_panel_new((esp_lcd_panel_io_handle_t) 1, config, panel) == ESP_OK ? sequence : NULL;
 }
 
@@ -101,7 +101,7 @@ int main(void)
     epd_stub_on_tx = on_tx;
     epd_stub_on_color = on_color;
     epd_stub_on_gpio = on_gpio;
-    if (check_table(BOARD_IO_PANEL_SSD1963, "ssd1963") || check_table(BOARD_IO_PANEL_HX8357D, "hx8357d")) {
+    if (check_table(BOARD_IO_PANEL_SSD1963, "ssd1963") || check_table(BOARD_IO_PANEL_SSD1351, "ssd1351") || check_table(BOARD_IO_PANEL_HX8357D, "hx8357d")) {
         return 1;
     }
     esp_lcd_panel_handle_t panel;
@@ -128,6 +128,19 @@ int main(void)
     dcs_panel_new((esp_lcd_panel_io_handle_t) 1, &config, &panel);
     panel->reset(panel);
     panel->init(panel);
+    panel->del(panel);
+
+    puts("-- ssd1351 dialect: mirror x, swap, invert, a window, display on");
+    if (!open_table(BOARD_IO_PANEL_SSD1351, &config, &panel)) {
+        return 1;
+    }
+    panel->reset(panel);
+    panel->init(panel);
+    panel->mirror(panel, true, false);
+    panel->swap_xy(panel, true);
+    panel->invert_color(panel, true);
+    panel->draw_bitmap(panel, 10, 20, 18, 30, pixels);
+    panel->disp_on_off(panel, true);
     panel->del(panel);
 
     puts("-- refused");

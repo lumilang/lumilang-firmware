@@ -976,7 +976,7 @@ esp_err_t esp_lcd_panel_io_del(esp_lcd_panel_io_handle_t io)
 
 static const char *driver_trace_name(int driver)
 {
-    static const char *const NAMES[] = {"none", "ili9341", "ili9488", "st7789", "st7796", "gc9a01", "st7735", "hx8357d", "ssd1963"};
+    static const char *const NAMES[] = {"none", "ili9341", "ili9488", "st7789", "st7796", "gc9a01", "st7735", "hx8357d", "ssd1963", "ssd1351"};
     return NAMES[driver];
 }
 
@@ -1307,7 +1307,9 @@ esp_err_t dcs_panel_new(esp_lcd_panel_io_handle_t io, const dcs_panel_config_t *
 {
     (void) io;
     esp_lcd_panel_dev_config_t device = lcd_trace_dcs_device(config);
-    return new_panel(config->init == board_io_sequence(BOARD_IO_PANEL_SSD1963)->commands ? DRV_1963 : DRV_8357D, &device, -1, out);
+    int driver = config->init == board_io_sequence(BOARD_IO_PANEL_SSD1963)->commands ? DRV_1963
+                 : config->init == board_io_sequence(BOARD_IO_PANEL_SSD1351)->commands ? DRV_1351 : DRV_8357D;
+    return new_panel(driver, &device, -1, out);
 }
 
 esp_err_t esp_lcd_touch_new_i2c_tt21100(esp_lcd_panel_io_handle_t io, const esp_lcd_touch_config_t *config,

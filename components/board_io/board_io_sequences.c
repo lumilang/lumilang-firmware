@@ -49,11 +49,35 @@ static const board_io_lcd_command_t SSD1963[] = {
     {0xD0, (const uint8_t[]){0x0D}, 1, 0},
 };
 
+/* @req HW-168. Bodmer/TFT_eSPI@16e3759504 TFT_Drivers/SSD1351_Init.h lines 2-34 (default SPI list) and, as the last step, the remap of rotation 0 from
+ * SSD1351_Rotation.h lines 6-32 (0x64 | 0x10). Not sent, as findings: the A1 start line the rotation file writes (128, the datasheet allows 0-127). */
+static const board_io_lcd_command_t SSD1351[] = {
+    {0xFD, (const uint8_t[]){0x12}, 1, 0},
+    {0xFD, (const uint8_t[]){0xB1}, 1, 0},
+    {0xAE, (const uint8_t[]){0x00}, 0, 0},
+    {0xB3, (const uint8_t[]){0xF1}, 1, 0},
+    {0xCA, (const uint8_t[]){0x7F}, 1, 0},
+    {0xA2, (const uint8_t[]){0x00}, 1, 0},
+    {0xB5, (const uint8_t[]){0x00}, 1, 0},
+    {0xAB, (const uint8_t[]){0x01}, 1, 0},
+    {0xB1, (const uint8_t[]){0x32}, 1, 0},
+    {0xBE, (const uint8_t[]){0x05}, 1, 0},
+    {0xA6, (const uint8_t[]){0x00}, 0, 0},
+    {0xC1, (const uint8_t[]){0xC8, 0x80, 0xC8}, 3, 0},
+    {0xC7, (const uint8_t[]){0x0F}, 1, 0},
+    {0xB4, (const uint8_t[]){0xA0, 0xB5, 0x55}, 3, 0},
+    {0xB6, (const uint8_t[]){0x01}, 1, 0},
+    {0xAF, (const uint8_t[]){0x00}, 0, 0},
+    {0xA0, (const uint8_t[]){0x74}, 1, 0},
+};
+
 static const board_io_sequence_t SEQUENCES[] = {
     {BOARD_IO_PANEL_HX8357D, HX8357D, (int) (sizeof HX8357D / sizeof HX8357D[0]),
      "adafruit/Adafruit_HX8357_Library@01709163bc Adafruit_HX8357.cpp:254-354 initd"},
     {BOARD_IO_PANEL_SSD1963, SSD1963, (int) (sizeof SSD1963 / sizeof SSD1963[0]),
      "Bodmer/TFT_eSPI@16e3759504 TFT_Drivers/SSD1963_Init.h:308-395 SSD1963_800BD_DRIVER, PLL wait 100 ms per datasheet"},
+    {BOARD_IO_PANEL_SSD1351, SSD1351, (int) (sizeof SSD1351 / sizeof SSD1351[0]),
+     "Bodmer/TFT_eSPI@16e3759504 TFT_Drivers/SSD1351_Init.h:2-34 and SSD1351_Rotation.h:6-32 rotation 0"},
 };
 
 const board_io_sequence_t *board_io_sequence(board_io_panel_kind_t kind)

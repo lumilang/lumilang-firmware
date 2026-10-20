@@ -41,6 +41,47 @@ tx 29
 tx BE 06 80 01 F0 00 00
 tx D0 0D
 init_matches_table 1
+== ssd1351
+sequence Bodmer/TFT_eSPI@16e3759504 TFT_Drivers/SSD1351_Init.h:2-34 and SSD1351_Rotation.h:6-32 rotation 0
+tx FD 12
+tx FD B1
+tx AE
+tx B3 F1
+tx CA 7F
+tx A2 00
+tx B5 00
+tx AB 01
+tx B1 32
+tx BE 05
+tx A6
+tx C1 C8 80 C8
+tx C7 0F
+tx B4 A0 B5 55
+tx B6 01
+tx AF
+tx A0 74
+gpio 4=0
+wait 20
+gpio 4=1
+wait 120
+tx FD 12
+tx FD B1
+tx AE
+tx B3 F1
+tx CA 7F
+tx A2 00
+tx B5 00
+tx AB 01
+tx B1 32
+tx BE 05
+tx A6
+tx C1 C8 80 C8
+tx C7 0F
+tx B4 A0 B5 55
+tx B6 01
+tx AF
+tx A0 74
+init_matches_table 1
 == hx8357d
 sequence adafruit/Adafruit_HX8357_Library@01709163bc Adafruit_HX8357.cpp:254-354 initd
 tx 01 then 100
@@ -138,5 +179,34 @@ wait 150
 tx 29
 wait 50
 tx 36 C8
+-- ssd1351 dialect: mirror x, swap, invert, a window, display on
+gpio 4=0
+wait 20
+gpio 4=1
+wait 120
+tx FD 12
+tx FD B1
+tx AE
+tx B3 F1
+tx CA 7F
+tx A2 00
+tx B5 00
+tx AB 01
+tx B1 32
+tx BE 05
+tx A6
+tx C1 C8 80 C8
+tx C7 0F
+tx B4 A0 B5 55
+tx B6 01
+tx AF
+tx A0 74
+tx A0 76
+tx A0 77
+tx A7
+tx 15 0A 11
+tx 75 14 1D
+color 5C bytes=160
+tx AF
 -- refused
 no table 1

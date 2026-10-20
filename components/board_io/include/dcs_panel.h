@@ -1,4 +1,4 @@
-/* @req HW-165. A controller that takes the MIPI DCS commands as an esp_lcd panel, brought up by a table of commands taken from its vendor. */
+/* @req HW-165 @req HW-168. A controller that takes the MIPI DCS commands, or the SSD1351's, as an esp_lcd panel, brought up by a table of commands taken from its vendor. */
 #pragma once
 
 #include <stdbool.h>
@@ -7,7 +7,10 @@
 #include "esp_err.h"
 #include "esp_lcd_types.h"
 
+typedef enum { DCS_DIALECT_MIPI = 0, DCS_DIALECT_SSD1351 } dcs_dialect_id_t;
+
 typedef struct {
+    dcs_dialect_id_t              dialect;
     int                           reset_gpio;   /* -1: none, the table's own software reset (if it has one) is all there is */
     bool                          bgr;          /* flips the colour-order bit the table's MADCTL leaves */
     const board_io_lcd_command_t *init;         /* sent as listed, in order, each followed by its pause */

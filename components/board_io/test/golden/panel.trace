@@ -176,3 +176,14 @@ tx_param 0xE2 23 02 54
 tx_param 0xB0 20 00 03 1F
 tx_param 0x36 08
 panel_disp_on 1
+== ssd1351_oled128 spi
+spi_bus sclk=18 mosi=23 miso=-1
+io_spi cs=15 dc=2 pclk_hz=40000000 queue=10 mode=0 cmd_bits=8 param_bits=8 quad=0 done=0
+panel_new driver=ssd1351 reset=4 bgr=0 bits=16 quad=-1 buffer=-1
+panel_reset
+panel_init
+tx_param 0x11
+tx_param 0xFD 12
+tx_param 0xB3 F1
+tx_param 0x36 00
+panel_disp_on 1

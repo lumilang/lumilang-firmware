@@ -226,3 +226,21 @@ draw_bitmap first=0,0,800,20 count=24
 panel_del
 io_del
 i80_bus_del
+== ssd1351_oled128 spi
+spi_bus sclk=18 mosi=23 miso=-1
+io_spi cs=15 dc=2 pclk_hz=10000000 queue=4 mode=0 cmd_bits=8 param_bits=8 quad=0 done=1
+panel_new driver=ssd1351 reset=4 bgr=0 bits=16 quad=-1 buffer=-1
+panel_reset
+panel_init
+tx_param 0x11
+tx_param 0xFD 12
+tx_param 0xB3 F1
+tx_param 0x36 00
+panel_swap_xy 0
+panel_mirror 0 0
+panel_disp_on 1
+panel_invert 0
+draw_bitmap first=0,0,128,20 count=7
+panel_del
+io_del
+spi_bus_free

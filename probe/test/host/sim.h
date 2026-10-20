@@ -187,7 +187,7 @@ typedef struct {
     bool lcd[64];           /* routed to the LCD or SPI peripheral */
 } gpio_state_t;
 
-enum { DRV_NONE = 0, DRV_9341, DRV_9488, DRV_7789, DRV_7796, DRV_9A01, DRV_7735, DRV_8357D, DRV_1963 };
+enum { DRV_NONE = 0, DRV_9341, DRV_9488, DRV_7789, DRV_7796, DRV_9A01, DRV_7735, DRV_8357D, DRV_1963, DRV_1351 };
 
 typedef struct {
     bool exists;            /* a panel object was created */

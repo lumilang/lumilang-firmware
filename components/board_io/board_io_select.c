@@ -36,12 +36,13 @@ static const struct {
     {"7703", BOARD_IO_PANEL_ST7703},     {"7123", BOARD_IO_PANEL_ST7123},
     {"7121", BOARD_IO_PANEL_ST7121},     {"7735", BOARD_IO_PANEL_ST7735},
     {"8357D", BOARD_IO_PANEL_HX8357D}, {"1963", BOARD_IO_PANEL_SSD1963},
+    {"1351", BOARD_IO_PANEL_SSD1351},
 };
 
 static const char *const PANEL_NAMES[BOARD_IO_PANEL_KIND_COUNT] = {
     "unknown", "ili9341", "ili9488", "st7789", "st7796", "gc9a01", "st7701", "ek79007", "ssd1683", "uc8179",
     "axs15231b", "sh8601", "co5300", "jd9365", "jd9165", "ili9881c", "st7703", "st7123", "st7121",
-    "st7735", "hx8357d", "ssd1963",
+    "st7735", "hx8357d", "ssd1963", "ssd1351",
 };
 
 board_io_panel_kind_t board_io_panel_kind(const char *controller)
@@ -59,7 +60,7 @@ board_io_panel_kind_t board_io_panel_kind(const char *controller)
 
 /* @req HW-166. Controllers SPI/i80 corpus boards name that no driver here matches, which the panel image has
  * always sent the ILI9341 init (boards/reference, 2026-10-12): kept, said, never extended silently.
- * SH1107 (an I2C OLED), SSD1351 and SSD1963 are not here: their command sets are not ILI9341's, so a name needs its own init or is refused. */
+ * SH1107 (an I2C OLED), SSD1351 and SSD1963 are not here: their command sets are not ILI9341's, so a name needs its own init or is refused (SSD1351 and SSD1963 have one now). */
 static const char *const ILI9341_FALLTHROUGH[] = {
     "GC9107", "ILI9481", "ILI9486", "HX8357", "NV3041A", "RM67162", "JD9613",
     "RM68140", "RM68120", "EPD", "unknown",
