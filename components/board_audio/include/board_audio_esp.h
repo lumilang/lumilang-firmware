@@ -6,3 +6,5 @@
 
 /* `amplifier_expander` is the panel's open chip (board_io_expander_lines_chip()) so two handles never address 0x43; NULL opens one. */
 esp_err_t board_audio_open(const board_audio_config_t *config, board_io_expander_handle_t amplifier_expander, board_audio_t **out);
+/* board_audio_open on the row of `board_id` (config->wiring is set here); ESP_ERR_NOT_FOUND when the board has none. */
+esp_err_t board_audio_open_for_board(const char *board_id, board_audio_config_t *config, board_io_expander_handle_t amplifier_expander, board_audio_t **out);

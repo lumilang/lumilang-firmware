@@ -150,3 +150,9 @@ esp_err_t board_audio_open(const board_audio_config_t *config, board_io_expander
                                        .lock = port_lock, .unlock = port_unlock, .close = port_close};
     return board_audio_open_on(config, &platform, out);
 }
+
+esp_err_t board_audio_open_for_board(const char *board_id, board_audio_config_t *config, board_io_expander_handle_t amplifier_expander, board_audio_t **out)
+{
+    config->wiring = board_audio_for_board(board_id);
+    return config->wiring ? board_audio_open(config, amplifier_expander, out) : ESP_ERR_NOT_FOUND;
+}

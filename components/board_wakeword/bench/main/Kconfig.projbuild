@@ -1,0 +1,8 @@
+menu "board_wakeword bench"
+    config BENCH_LISTEN_SECONDS
+        int "Seconds of listening before the mute check"
+        default 60
+    config BENCH_VOLUME
+        int "Playback volume, percent"
+        default 40
+endmenu

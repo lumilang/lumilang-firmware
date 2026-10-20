@@ -172,6 +172,22 @@ components:
     why: the ES8388 and ES7210 register drivers and the I2S data interface of the optional audio layer (AUD-1)
     ships: false
     note: "exactly 1.5.11: its LICENSE is Apache-2.0 (the registry says Custom); 2.0.0-beta1 to beta5 carry an Espressif Modified MIT permitting use EXCLUSIVELY with Espressif products (read 2026-10-20), so 2.x needs a licence decision"
+  espressif/esp-tflite-micro:
+    license: Apache-2.0
+    source: https://github.com/espressif/esp-tflite-micro
+    why: TensorFlow Lite Micro, which runs the wake word model of the optional wake word component (AUD-2); licence.txt read 2026-10-20
+    ships: false
+  espressif/esp-nn:
+    license: Apache-2.0
+    source: https://github.com/espressif/esp-nn
+    why: the optimised int8 kernels, PIE on the ESP32-P4, that esp-tflite-micro takes; licence.txt read 2026-10-20
+    via: [espressif/esp-tflite-micro]
+    ships: false
+  esphome/esp-micro-speech-features:
+    license: Apache-2.0
+    source: https://github.com/kahrendt/ESPMicroSpeechFeatures
+    why: the spectrogram front end microWakeWord models are trained against (AUD-2); the registry and licence.txt say Apache-2.0
+    ships: false
   espressif/esp_hosted:
     license: Apache-2.0
     source: https://github.com/espressif/esp-hosted-mcu

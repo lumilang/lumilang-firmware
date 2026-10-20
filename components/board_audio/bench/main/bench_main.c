@@ -2,8 +2,8 @@
 #include <math.h>
 #include <stdlib.h>
 
+#include "bench_open.h"
 #include "board_audio.h"
-#include "board_audio_esp.h"
 #include "esp_log.h"
 #include "freertos/FreeRTOS.h"
 #include "freertos/task.h"
@@ -12,12 +12,6 @@
 static const char *TAG = "audio_bench";
 
 #define WINDOW_SAMPLES 320   /* 20 ms at 16 kHz */
-
-static void indicator(void *context, bool capturing)
-{
-    (void) context;
-    ESP_LOGW(TAG, "MICROPHONES %s", capturing ? "ON" : "OFF");   /* the screen's indicator in a product; here the log */
-}
 
 static void level_lines(board_audio_t *audio)
 {
@@ -41,11 +35,8 @@ static void level_lines(board_audio_t *audio)
 
 void app_main(void)
 {
-    const board_audio_wiring_t *wiring = board_audio_for_board("m5stack-tab5");
-    board_audio_config_t config = {.wiring = wiring, .indicator = indicator};
-    board_audio_t *audio = NULL;
-    if (!wiring || board_audio_open(&config, NULL, &audio) != ESP_OK) {
-        ESP_LOGE(TAG, "board_audio did not open");
+    board_audio_t *audio = bench_open_audio();
+    if (!audio) {
         return;
     }
     board_audio_microphone_allow(audio, true);   /* a product asks the user; the bench is the user */

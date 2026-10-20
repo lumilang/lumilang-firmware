@@ -140,9 +140,9 @@ def check_board_file(work, library):
     return found + ([f"boards/m5stack-tab5.yml: {compared.stdout.strip()}"] if compared.returncode else [])
 
 
-def check_privacy():
+def check_privacy(component=COMPONENT):
     """AUD-3: no network, no storage in the component, and the gate sees one when planted."""
-    paths = [*COMPONENT.glob("*.c"), *COMPONENT.glob("*.cc"), *(COMPONENT / "include").glob("*.h"), COMPONENT / "CMakeLists.txt"]
+    paths = [*component.glob("*.c"), *component.glob("*.cc"), *(component / "include").glob("*.h"), component / "CMakeLists.txt"]
     found = [f"{path.name}: {line.strip()}" for path in paths for line in path.read_text().splitlines() if NETWORK.search(line)]
     problems = ["the audio component reaches the network or storage: " + "; ".join(found)] if found else []
     if not NETWORK.search('#include "esp_http_client.h"') or not NETWORK.search("REQUIRES lwip"):
@@ -150,11 +150,11 @@ def check_privacy():
     return problems
 
 
-def check_default_images():
+def check_default_images(component="board_audio"):
     """AUD-1: no panel, probe or loader build names the component."""
     named = [str(path.relative_to(ROOT)) for tree in ("panel", "probe", "loader") for path in (ROOT / tree).rglob("CMakeLists.txt")
-             if "board_audio" in path.read_text() and "sets" not in path.parts]
-    return [f"a default image names board_audio: {', '.join(named)}"] if named else []
+             if component in path.read_text() and "sets" not in path.parts]
+    return [f"a default image names {component}: {', '.join(named)}"] if named else []
 
 
 def mutant_caught(index, work, library):
