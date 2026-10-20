@@ -146,7 +146,7 @@ function makeFingerprint(env) {
   function onHello(msg) {
     if (msg && msg.fwk === 'probe') Listen.resume();
     if (!msg || (msg.fwk !== 'probe' && msg.fwk !== 'panel') || (F.hello && (F.hello.build || !msg.build))) return;
-    F.hello = {fwk: msg.fwk, build: HEX16.test(String(msg.build)) ? String(msg.build) : null, hashed: PROBE_HASH.test(String(msg.build))};
+    F.hello = {fwk: msg.fwk, build: HEX16.test(String(msg.build)) ? String(msg.build) : null, hashed: PROBE_HASH.test(String(msg.build)), letter: msg.letter === true};
     env.clearTimeout(F.gateTimer);
     if (F.gateDone) F.gateDone(F.hello);
   }
@@ -370,7 +370,7 @@ function makeFingerprint(env) {
     if (!line) return;
     loop.lines.push(line);
     if (loop.lines.length > 1200) loop.lines.splice(0, loop.lines.length - 1200);
-    Listen.line(line);
+    Listen.line(line); orient.noted(line);
     if (line.t === 'panel' && !('up' in line)) loop.probeGone = true;   // the probe's own map record carries `up`
     if (loop.step) stepLine(loop.step, line);
   }
@@ -887,12 +887,12 @@ function makeFingerprint(env) {
   function testDrive() {
     const job = trial.job;
     env.waiting(false);
-    runStep({kind: 'draw', commands: job.plan.lines.concat(PICTURES.map(picture => 'draw ' + picture + ' hold=' + PICTURE_HOLD_MS)), after: seen => testRead(seen)});
+    runStep({kind: 'draw', commands: job.plan.lines.concat(picturesFor(F.hello).map(picture => 'draw ' + picture + ' hold=' + PICTURE_HOLD_MS)), after: seen => testRead(seen)});
   }
 
   // Each picture's answer is a pass, a fault a flag can mend, or a failure no flag mends (no picture, noise, a missing square); a test that could not run is neither.
   function testRead(seen) {
-    const job = trial.job, map = seen.filter(line => line.t === 'lamp_map').pop(), drawn = PICTURES.map(picture => seen.find(line => line.t === 'draw' && line.pattern === picture));
+    const job = trial.job, map = seen.filter(line => line.t === 'lamp_map').pop(), drawn = picturesFor(F.hello).map(picture => seen.find(line => line.t === 'draw' && line.pattern === picture));
     const cause = untestableCause(seen, map, drawn); if (cause) { testCannot(cause); return; }
     if (drawn.some(line => line.drawn !== true)) { testFailed('test.nodraw'); return; }
     const colours = colourOutcome(drawn), faults = drawn.filter(line => !FILLS.includes(line.pattern)).map(line => (PICTURE_FAULTS[line.pattern] || {})[line.answer]);
@@ -946,7 +946,7 @@ function makeFingerprint(env) {
     env.waiting(false);
     const reply = await env.working(async () => ((await testSession(job)) ? call('POST', '/v1/setups/' + encodeURIComponent(F.session.id) + '/candidates', compact({
       client: compact(payloadClient()), share: !env.shareOff(), attempts: [{line: job.line, verdict: 'reverted',
-        observations: kinds.map(kind => ({kind, value: kind === 'image.rotated' ? 180 : true, origin: 'user'}))}]}), F.session.key, true) : null));
+        observations: kinds.map(kind => (kind.startsWith('image.shape:') ? {kind: 'image.shape', value: kind.slice('image.shape:'.length), origin: 'user'} : {kind, value: kind === 'image.rotated' ? 180 : true, origin: 'user'}))}]}), F.session.key, true) : null));
     const candidate = reply && !reply.rejected && (reply.candidates || [])[0], repaired = candidate && candidate.source === 'heuristic' ? flagRepair(job.line, candidate.line) : null;
     if (!repaired) { testFailed(reply ? 'repair.none' : 'repair.down'); return; }
     Object.assign(job, {line: repaired.line, repairs: 1, changed: repaired.changed, repaired: true});
@@ -1187,10 +1187,10 @@ function lineOriented(line, wiring) {
 }
 // How the sample letter F looks in a shape, as the CSS matrix that draws it: x' = a x + c y, y' = b x + d y.
 const orientMatrix = turn => (turn[0] ? [0, turn[2] ? -1 : 1, turn[1] ? -1 : 1, 0] : [turn[1] ? -1 : 1, 0, 0, turn[2] ? -1 : 1]);
+const orientGlyph = turn => '<span class="fporient" style="display:inline-block;transform:matrix(' + orientMatrix(turn).join(',') + ',0,0)">F</span> ';
 function orientCardHtml(tx) {
   const tiles = Object.keys(ORIENT_SHAPES).map((name, index) =>
-    '<button class="btn ghost" id="fpOrient' + index + '" data-v="' + name + '" aria-label="' + tx('orient.shape.' + name) + '">' +
-    '<span class="fporient" style="display:inline-block;transform:matrix(' + orientMatrix(ORIENT_SHAPES[name]).join(',') + ',0,0)">F</span> ' + tx('orient.shape.' + name) + '</button>').join(' ');
+    '<button class="btn ghost" id="fpOrient' + index + '" data-v="' + name + '" aria-label="' + tx('orient.shape.' + name) + '">' + orientGlyph(ORIENT_SHAPES[name]) + tx('orient.shape.' + name) + '</button>').join(' ');
   return '<p><strong>' + tx('orient.head') + '</strong></p><div class="fpaskgrid" data-options="7">' + tiles + '</div><p class="hint">' + tx('orient.hint') +
     '</p><p><button class="link" id="fpOrientBack">' + tx('orient.back') + '</button></p>';
 }
@@ -1222,6 +1222,8 @@ function makeOrient({flow, environment, $, tx, translate, loop, redraw, failed})
     },
     // The same card where no check is running: the proof's answer, and a check that went back.
     card(host, back) { host.innerHTML = orientCardHtml(tx); orient.wire(back); },
+    // The detection's own letter question: its answer is a line in Details, like each correction here.
+    noted(line) { if (line.t === 'draw' && line.pattern === 'letter' && line.answer) environment.detail('orientation: the letter looked ' + line.answer + ' on ' + (line.map || 'the map')); },
     // After a revert: the countdown can run out while the shapes are read.
     late(back) {
       if (!environment.orientLine) return;
@@ -1276,9 +1278,13 @@ function showConsent({$, environment, tx, draw}, shown, handlers) {
 const FILLS = ['blue', 'red', 'green', 'white'], PICTURE_HOLD_MS = 60000;
 // @req WEB-88 - red and green come after the colours people tell apart best.
 const PICTURES = ['stripes', 'blue', 'white', 'red', 'green', 'corner'];
+// @req WEB-91. A probe that draws the letter (hello `letter`) is asked it in place of the corner square, which cannot see a transpose.
+const picturesFor = hello => PICTURES.map(picture => (picture === 'corner' && hello && hello.letter === true ? 'letter' : picture));
 const PICTURE_FAULTS = {
   stripes: {ok: []},
   corner: {tl: [], tr: ['image.mirrored_x'], bl: ['image.mirrored_y'], br: ['image.rotated']},
+  letter: {ok: [], mirror_x: ['image.shape:mirror_x'], upside_down: ['image.shape:upside_down'], mirror_y: ['image.shape:mirror_y'], turn_cw: ['image.shape:turn_cw'],
+    turn_ccw: ['image.shape:turn_ccw'], transpose: ['image.shape:transpose'], transpose_anti: ['image.shape:transpose_anti']},
 };
 // @req SRV-80 @req WEB-78 - what the glass shows of the four fills when the drawn line differs from it in these flags, or loses one colour channel;
 // the service holds the same rows. A byte swap shows the green fill red or crimson.
@@ -1557,17 +1563,18 @@ function lampQuestion(step, translate) {
           options: LAMP_ANSWERS.filter(value => offered.includes(value)).map(value => ({value, label: translate('ask.lamp.blink.' + value)}))};
 }
 // @req WEB-68 - the colour checks of HW-111 in the page's words: one preview of what the probe drew, a button per answer it offers, and its own I do not know.
-const DRAW_QUESTIONS = ['draw.bars', 'draw.corner', 'draw.blue', 'draw.red', 'draw.green', 'draw.white', 'draw.stripes', 'draw.stripes.at'];
-const DRAW_PREVIEWS = {'draw.bars': 'bars', 'draw.corner': 'corner', 'draw.blue': 'fill-blue', 'draw.red': 'fill-red', 'draw.green': 'fill-green', 'draw.white': 'fill-white', 'draw.stripes': 'stripes', 'draw.stripes.at': 'stripes'};
+const DRAW_QUESTIONS = ['draw.bars', 'draw.corner', 'draw.letter', 'draw.blue', 'draw.red', 'draw.green', 'draw.white', 'draw.stripes', 'draw.stripes.at'];
+const DRAW_PREVIEWS = {'draw.bars': 'bars', 'draw.corner': 'corner', 'draw.letter': 'letter', 'draw.blue': 'fill-blue', 'draw.red': 'fill-red', 'draw.green': 'fill-green', 'draw.white': 'fill-white', 'draw.stripes': 'stripes', 'draw.stripes.at': 'stripes'};
 // @req WEB-88 - colour answers in the order people tell apart best, red and green late; the others keep the probe's order.
 const COLOUR_TILES = ['blue', 'yellow', 'white', 'black', 'cyan', 'magenta', 'grey', 'red', 'green'];
 const tileRank = value => (COLOUR_TILES.includes(value) ? COLOUR_TILES.indexOf(value) : COLOUR_TILES.length + (value === 'unknown' ? 1 : 0));
 function drawQuestion(id, step, translate) {
   if (id === 'draw.bars') return barsQuestion(step, translate);
   const offered = step.asking.opts.map(option => option.v), number = new RegExp('^\\d+$'), fill = FILLS.includes(id.slice('draw.'.length));
-  const key = value => 'ask.' + (fill ? 'draw.colour' : id) + '.' + value;
+  const key = value => (id === 'draw.letter' && ORIENT_SHAPES[value] ? 'orient.shape.' : 'ask.' + (fill ? 'draw.colour' : id) + '.') + value;   // @req WEB-91 the letter's answers are the pick's shapes
   const options = offered.filter(value => number.test(value) || value === 'unknown' || translate(key(value)) !== key(value))
-    .map(value => ({value, label: value === 'unknown' ? translate('ask.unknown') : number.test(value) ? value : translate(key(value)), colour: fill && COLOUR_TILES.includes(value) ? value : undefined}));
+    .map(value => ({value, label: value === 'unknown' ? translate('ask.unknown') : number.test(value) ? value : translate(key(value)), colour: fill && COLOUR_TILES.includes(value) ? value : undefined,
+      shape: id === 'draw.letter' ? (value === 'ok' ? [0, 0, 0] : ORIENT_SHAPES[value]) : undefined}));
   return {id, text: translate('ask.' + id), preview: {kind: DRAW_PREVIEWS[id]}, withUnknown: true, options: fill ? options.sort((first, second) => tileRank(first.value) - tileRank(second.value)) : options};
 }
 // @req WEB-88 - the bars as questions: coloured stripes at all, then the colour of the third bar (blue) and of the right bar (white); the two colours say the probe's answer.
@@ -1617,6 +1624,7 @@ function previewHtml(preview, tx) {
     return frame('bars', tx(marked ? 'preview.bars.' + (preview.asked === 2 ? 'third' : 'right') + '.alt' : 'preview.bars.alt'),
       BAR_COLOURS.map((colour, index) => '<span class="fpsw" data-colour="' + colour + '"' + (index === preview.asked ? ' data-asked="1"' : '') + '></span>').join(''), marked ? ' data-asking="1"' : '');
   }
+  if (preview.kind === 'letter') return frame('letter', tx('preview.letter.alt'), '<span class="fpsw" data-colour="black"><b class="fpletter">F</b></span>');
   if (preview.kind === 'corner') return frame('corner', tx('preview.corner.alt'), '<span class="fpsw" data-colour="black"><i class="fpcorner"></i></span>');
   if (FILL_COLOURS[preview.kind]) return frame(preview.kind, tx('preview.' + preview.kind + '.alt'), '<span class="fpsw" data-colour="' + FILL_COLOURS[preview.kind] + '"></span>');
   if (preview.kind === 'stripes') {
@@ -1879,7 +1887,7 @@ function stepOf(reply) { return reply.step || {kind: 'unconfirmed', why: ''}; }
 function questionParts(question, unsure, tx, escapeHtml, tagLength) {
   const choices = question.options.length
     ? '<div class="fpaskgrid" data-options="' + question.options.length + '">' + question.options.map((option, index) =>
-      '<button class="btn ghost" id="fpAnswer' + index + '" data-value="' + escapeHtml(option.value) + '"' + (option.colour ? ' data-colour="' + option.colour + '"' : '') + '>' + escapeHtml(option.label) + '</button>').join('') + '</div>'
+      '<button class="btn ghost" id="fpAnswer' + index + '" data-value="' + escapeHtml(option.value) + '"' + (option.colour ? ' data-colour="' + option.colour + '"' : '') + '>' + (option.shape ? orientGlyph(option.shape) : '') + escapeHtml(option.label) + '</button>').join('') + '</div>'
     : '<p><input id="fpAnswerText" type="text" maxlength="' + (QUESTION_LINE_MAX - tagLength) + '" placeholder="' + tx('loop.answer.placeholder') +
       '"> <button class="btn" id="fpAnswerSend">' + tx('loop.answer.send') + '</button></p>';
   return {body: '<p><strong>' + escapeHtml(question.text) + '</strong></p>' + (question.preview ? previewHtml(question.preview, tx) : '') + choices +

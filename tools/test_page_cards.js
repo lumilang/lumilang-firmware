@@ -64,7 +64,7 @@ async function detectionRun(options = {}) {
   return {page, shots};
 }
 // A chosen board's test: its consent, the stripes, the four fills and the corner picture, and the failure card after an answer no setting mends.
-const PREVIEWS = {stripes: 'stripes', blue: 'fill-blue', red: 'fill-red', green: 'fill-green', white: 'fill-white', corner: 'corner'};
+const PREVIEWS = {stripes: 'stripes', blue: 'fill-blue', red: 'fill-red', green: 'fill-green', white: 'fill-white', letter: 'letter'};
 async function drawRun() {
   const page = await detectPage({probe: {mode: 'boot-report', hello: HELLO, steps: probe()}, builds: DRAW_BUILDS, service: repairService()});
   pickBoard(page, LISTED);
@@ -72,7 +72,7 @@ async function drawRun() {
   for (let spent = 0; spent < 120 && !page.step().includes('id="testTry"'); spent++) await page.clock.advance(250);
   const shots = [snapshot(page, 'test-consent')];
   page.click('testTry');
-  for (const [pattern, answer] of [['stripes', 'garbled'], ['blue', 'blue'], ['white', 'white'], ['red', 'red'], ['green', 'green'], ['corner', 'tl']]) {
+  for (const [pattern, answer] of [['stripes', 'garbled'], ['blue', 'blue'], ['white', 'white'], ['red', 'red'], ['green', 'green'], ['letter', 'ok']]) {
     for (let spent = 0; spent < 120 && !page.step().includes('data-preview="' + PREVIEWS[pattern] + '"'); spent++) await page.clock.advance(250);
     shots.push(snapshot(page, 'draw-' + pattern));
     clickValue(page, answer);
@@ -196,8 +196,8 @@ async function runScenarios({check, scenario}) {
       check(shot.html.fpBox.includes('data-preview="' + PREVIEWS[pattern] + '"') && answers === OPTIONS[pattern].length && shot.html.fpBox.includes('class="fpaskgrid" data-options="' + answers + '"'),
             pattern + ': the preview and ' + OPTIONS[pattern].length + ' answers in the grid: ' + answers);
     }
-    const corner = shots.find(shot => shot.label === 'draw-corner').html.fpBox;
-    check(['Top left', 'Top right', 'Bottom left', 'Bottom right', 'No square'].every(label => corner.includes('>' + label + '<')), 'the corner answers in the page’s words');
+    const letter = shots.find(shot => shot.label === 'draw-letter').html.fpBox;   // @req WEB-91
+    check(['Like the F, upright', 'mirrored left to right', 'upside down', 'mirrored top to bottom', 'No letter'].every(label => letter.includes(label)) && letter.split('class="fporient"').length === 9, 'the letter answers are the sample shapes, each with its drawn F: ' + letter.slice(300, 700));
   });
 }
 
