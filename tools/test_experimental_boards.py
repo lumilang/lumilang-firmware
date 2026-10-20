@@ -390,7 +390,7 @@ def test_every_generated_board_gives_a_line_the_page_sends():
         check(f"{name}: a line of at most 511 bytes under a 31-character id", ok, line)
         check(f"{name}: experimental, unverified, sourced",
               board.get("experimental") is True and board["panel"]["unverified"] is True and board["mcu"]["unverified"] is True
-              and str(board.get("source", "")).startswith(("http", "the add-on")), board.get("source"))
+              and str(board.get("source", "")).startswith("http"), board.get("source"))
     check("ids are unique and none is a hand-written board's", len(set(ids)) == len(ids) and not set(ids) & hand)
     check("every published id is still a board", generator.published_ids(ROOT) <= set(ids), sorted(generator.published_ids(ROOT) - set(ids)))
     catalogue = generator.catalogue(SUPPORT)
