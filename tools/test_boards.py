@@ -464,8 +464,9 @@ def check_nvs_from_schema():
         check(False, "boardnvs: a key the schema lacks should be refused")
     except SystemExit as refusal:
         check("bogus" in str(refusal), f"boardnvs: the refusal should name the key, got {refusal}")
-    stale = subprocess.run([sys.executable, str(ROOT / "tools" / "boardnvs.py"), "--check-js"], capture_output=True, text=True)
-    check(stale.returncode == 0, "tools/nvsimage.js carries a stale copy of the schema's nvs column - run tools/boardnvs.py --sync-js")
+    import mksite
+    page = mksite.nvsimage_source()
+    check("require(" not in page and '"key":"sdio"' in page, "the page's nvsimage.js should carry the schema rows, not require them")
 
 
 def live_boards():

@@ -2,7 +2,6 @@
 """boardnvs - a board file's panel configuration as an NVS partition image.
 
     python3 tools/boardnvs.py <board-id> [-o nvs.bin] [--csv | --line]
-    python3 tools/boardnvs.py --sync-js | --check-js
 
 Writes the `panelcfg` namespace probe/main/handoff.c writes after a probe run,
 from boards/<id>.yml, so a board flashed over USB with esptool boots the panel
@@ -10,16 +9,13 @@ image on its own pins (write it at the `nvs` offset, 0x9000). The board becomes
 a setup line through lumilang-tools' composer, and the NVS keys come from that
 line by the `nvs` column of setup_fields.json, so the image carries what the
 panel parses. --csv prints the nvs_partition_gen input instead; --line prints
-the sealed `setup` line for a terminal. --sync-js rewrites the schema block of
-tools/nvsimage.js, --check-js fails when it is stale. Exit 0 written, 2 refused.
+the sealed `setup` line for a terminal. Exit 0 written, 2 refused.
 
 @req HW-1 @req HW-23 @req HW-40 @req HW-46 @req HW-70 @req HW-83 @req HW-88 @req HW-149
 """
 import argparse
 import csv
 import io
-import json
-import re
 import subprocess
 import sys
 from pathlib import Path
@@ -36,9 +32,6 @@ import board_setup  # noqa: E402
 NVS_SIZE = "0x6000"   # panel/partitions.csv
 LINE_BUS = {"spi": "spi", "i80": "i80", "parallel": "i80", "rgb": "rgb", "mipi_dsi": "dsi", "qspi": "qspi"}
 PANEL_BUS = {"spi": 1, "i80": 2, "rgb": 3, "dsi": 4, "qspi": 5}   # panel.h panel_bus_t
-JS_PATH = ROOT / "tools" / "nvsimage.js"
-JS_BLOCK = re.compile(r"(// BEGIN setup_fields.*?\n)(.*?)(// END setup_fields\n)", re.S)
-JS_ROW_KEYS = ("key", "kind", "count", "size", "words", "range", "default", "default_from", "nvs")
 
 
 def refuse_untimed(board):
@@ -219,22 +212,6 @@ def sealed_line(line):
     return board_setup.SCHEMA["verb"] + board_setup.seal_line(line)
 
 
-def js_block():
-    """The schema block nvsimage.js carries: the page inlines that file, so it cannot read the JSON itself."""
-    lines = [json.dumps({key: row[key] for key in JS_ROW_KEYS if key in row}, separators=(",", ":"))
-             for row in board_setup.SCHEMA["fields"]]
-    return "const SETUP_NVS = JSON.parse(`[\n" + ",\n".join(lines) + "]`);\n"
-
-
-def sync_js(write):
-    """True when nvsimage.js carries the schema's block; with `write`, makes it so."""
-    text = JS_PATH.read_text()
-    fresh = JS_BLOCK.sub(lambda found: found.group(1) + js_block() + found.group(3), text)
-    if write and fresh != text:
-        JS_PATH.write_text(fresh)
-    return fresh == text
-
-
 def to_csv(table):
     f = io.StringIO()
     w = csv.writer(f, lineterminator="\n")
@@ -251,13 +228,7 @@ def main():
     ap.add_argument("-o", "--out", default=None)
     ap.add_argument("--csv", action="store_true")
     ap.add_argument("--line", action="store_true", help="print the sealed setup line instead")
-    ap.add_argument("--sync-js", action="store_true", help="rewrite the schema block of tools/nvsimage.js")
-    ap.add_argument("--check-js", action="store_true", help="exit 1 when that block is stale")
     a = ap.parse_args()
-    if a.sync_js or a.check_js:
-        stale = not sync_js(write=a.sync_js)
-        print("boardnvs: tools/nvsimage.js's schema block is " + ("stale - run --sync-js" if stale and a.check_js else "current"))
-        return 1 if stale and a.check_js else 0
     path = ROOT / "boards" / f"{a.board}.yml"
     if not a.board or not path.exists():
         print(f"boardnvs: no board file {a.board!r} under boards/", file=sys.stderr)
