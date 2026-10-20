@@ -148,8 +148,9 @@ def borrowed_levels(verdicts, held):
         check(all(node.startswith("controller:") and node.split("@")[1] in ("spi", "i80") for node in each["borrowed"]), f"{ident} borrows {each['borrowed']}")
         check(each["verdict"] == ("unknown" if each["unknown"] else "blocked" if each["blocked"] else "borrowed"), f"{ident} is {each['verdict']} with borrowed {each['borrowed']}")
     check(verdicts["esp_wrover_kit"]["verdict"] == "borrowed", "esp_wrover_kit (ST7789 / ILI9341, no missing fact) is not at the borrowed level")
-    for ident, node in {"m5stack_atoms3": "GC9107@spi", "jc4827w543c": "NV3041A@qspi", "tft_espi_setup17_epaper": "EPD@spi", "elecrow_crowpanel_146_rotary": "JD9855@spi"}.items():
+    for ident, node in {"jc4827w543c": "NV3041A@qspi", "tft_espi_setup17_epaper": "EPD@spi", "elecrow_crowpanel_146_rotary": "JD9855@spi"}.items():
         check(verdicts[ident]["borrowed"] == [] and any(blocked["node"] == "controller:" + node for blocked in verdicts[ident]["blocked"]), f"{ident} is not blocked on {node}")
+    check("controller:GC9107@spi" not in [each["node"] for each in verdicts["m5stack_atoms3"]["blocked"]], "m5stack_atoms3 is still blocked on the GC9107 controller")
     check(all(each["borrowed"] == [] for each in verdicts.values() if each["verdict"] == "supported"), "a supported board borrows an init")
 
 
@@ -285,9 +286,9 @@ def drives_follow_manifest(support):
     """SRV-95: `drives` (what lumilang-tools' ranker reads) says yes where the panel image has a driver of its own on a built chip and the chip's bus, and agrees with the boards' verdicts for each (bus, chip, controller)."""
     manifest, oracle = support.manifest, support.oracle
     yes = [("dsi", "ESP32-P4", "ST7123"), ("dsi", "ESP32-P4", "EK79007"), ("qspi", "ESP32-S3", "CO5300"), ("spi", "ESP32", "ST7789V"), ("i80", "ESP32-S3", "ILI9488"),
-           ("rgb", "ESP32-S3", "ST7701S"), ("rgb", "ESP32-P4", "ST7262"), ("spi", "ESP32-C3", "GC9A01A"), ("spi", "ESP32", "ILI9341+ILI9342"), ("spi", "ESP32-S3", "ED2208 / UC8179C")]
+           ("rgb", "ESP32-S3", "ST7701S"), ("rgb", "ESP32-P4", "ST7262"), ("spi", "ESP32-C3", "GC9A01A"), ("spi", "ESP32", "GC9107"), ("spi", "ESP32", "ILI9341+ILI9342"), ("spi", "ESP32-S3", "ED2208 / UC8179C")]
     no = [("dsi", "ESP32-S3", "ST7123"), ("dsi", "ESP32-P4", "LT8912B"), ("qspi", "ESP32-S3", "RM690B0"), ("spi", "ESP32", "ILI9488"), ("rgb", "ESP32", "ST7701"), ("rgb", "ESP32-C3", "ST7701"),
-          ("i80", "ESP32-C3", "ILI9341"), ("spi", "ESP32-S2", "ST7789"), ("spi", "ESP32-C6", "ST7789"), ("spi", "ESP32", ""), ("spi", "ESP32", "ST7735S+ILI9341"), ("spi", "ESP32", "GC9107"), ("i2c", "ESP32", "SSD1306")]
+          ("i80", "ESP32-C3", "ILI9341"), ("spi", "ESP32-S2", "ST7789"), ("spi", "ESP32-C6", "ST7789"), ("spi", "ESP32", ""), ("spi", "ESP32", "ST7735S+ILI9341"), ("i2c", "ESP32", "SSD1306")]
     for bus, chip, name in yes:
         check(hwsupport.drives(manifest, oracle, bus, chip, name), f"drives says no to {name} on {bus} of {chip}")
     for bus, chip, name in no:

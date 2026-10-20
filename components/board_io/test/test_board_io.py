@@ -51,7 +51,7 @@ SPELLINGS = {
     "ST7789V": "st7789", "st7789v3": "st7789", "ILI9341V": "ili9341", "ILI9342C": "ili9341",
     "GC9A01A": "gc9a01", "gc9a01": "gc9a01", "ST7796S": "st7796", "ST7701S": "st7701",
     "ST7789 / ILI9341 runtime auto-detected": "st7789", "SSD1683:bwy": "ssd1683",
-    "": "unknown", "ST7735": "st7735", "ST7735S": "st7735", "GC9107": "unknown", "JD9365": "jd9365", "ST7123": "st7123",
+    "": "unknown", "ST7735": "st7735", "ST7735S": "st7735", "GC9107": "gc9107", "JD9365": "jd9365", "ST7123": "st7123",
     "AXS15231B": "axs15231b", "SH8601Z": "sh8601", "CO5300": "co5300",
 }
 # Touch spellings the corpus uses (HW-66); GSL3680 stays unknown, its only driver being GPL-only.
@@ -67,7 +67,7 @@ UNDRIVEN = ("GC9309", "JD9855", "ST7305", "SH1107")   # ST7305: a reflective LCD
 CHOICES = {"XYZ9999": ("refused", "unknown"), "ST7789V": ("own", "st7789"), "ST7796S": ("own", "st7796"),
            "ILI9342C": ("own", "ili9341"), "": ("fallthrough", "ili9341"),
            "['ST7789', 'ILI9341']": ("fallthrough", "ili9341"), "ST7735S": ("own", "st7735"),
-           "GC9107": ("fallthrough", "ili9341"), "GC9309": ("refused", "unknown"),
+           "GC9107": ("own", "gc9107"), "GC9309": ("refused", "unknown"),
            "['ST7735S', 'ILI9341']": ("fallthrough", "ili9341"), "HX8357D": ("own", "hx8357d"), "HX8357": ("fallthrough", "ili9341"),
            "HX8357B": ("fallthrough", "ili9341"), "SH1107": ("refused", "unknown"), "SSD1351": ("own", "ssd1351"),
            "SSD1963": ("own", "ssd1963")}
@@ -89,7 +89,7 @@ def panel_carried():
 
 
 # Rows built by dcs_panel_new from a table of board_io_sequences.c, not by an esp_lcd_new_panel_* component (HW-165).
-TABLE_DRIVEN = {"hx8357d", "ssd1963", "ssd1351"}
+TABLE_DRIVEN = {"hx8357d", "ssd1963", "ssd1351", "gc9107"}
 
 
 def constructor_of(driver):
@@ -209,8 +209,8 @@ def check_dcs(directory):
     fresh = dcs_run(directory, "dcs_trace")
     golden = (GOLDEN / "dcs.trace").read_text()
     check(fresh == golden, "dcs_panel.c's trace differs from golden/dcs.trace")
-    check(fresh.count("init_matches_table 1") == 3 and "init_matches_table 0" not in fresh, "what dcs_panel.c sent is not the table")
-    for name in ("hx8357d", "ssd1963", "ssd1351"):
+    check(fresh.count("init_matches_table 1") == 4 and "init_matches_table 0" not in fresh, "what dcs_panel.c sent is not the table")
+    for name in ("hx8357d", "ssd1963", "ssd1351", "gc9107"):
         sequence = [line for line in (GOLDEN / f"{name}.sequence").read_text().splitlines() if line.startswith("tx ")]
         section = re.search(rf"^== {name}\n(.*?)^(?:== |-- |init_matches)", fresh + "-- \n", re.M | re.S).group(1)
         table = section.splitlines()[1:1 + len(sequence)]
@@ -221,6 +221,8 @@ def check_dcs(directory):
     check(dcs_run(directory, "dcs_source_wait", sequences_source=source_wait) != golden, "the datasheet's PLL wait turned back into the source's 10 ms is not caught")
     wrong_write = mutated(directory, "dcs_panel.c", ".write = 0x5C", ".write = 0x2C")
     check(dcs_run(directory, "dcs_wrong_write", panel_source=wrong_write) != golden, "the SSD1351 write command turned into the DCS one is not caught")
+    no_enable = mutated(directory, "board_io_sequences.c", "    {0xFE, (const uint8_t[]){0x00}, 0, 0},\n", "")
+    check(dcs_run(directory, "dcs_no_enable", sequences_source=no_enable) != golden, "the GC9107 table without the inter register enable is not caught")
     library_bytes = mutated(directory, "board_io_sequences.c", "{0xB0, (const uint8_t[]){0x68, 0x01}, 2, 0}", "{0xB0, (const uint8_t[]){0x68}, 1, 0}")
     check(dcs_run(directory, "dcs_library_bytes", sequences_source=library_bytes) != golden, "the library's B0 without OSC_EN is not caught")
     no_pause = mutated(directory, "dcs_panel.c", "        pause_ms(each->delay_ms);\n", "")

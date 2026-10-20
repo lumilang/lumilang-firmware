@@ -80,3 +80,7 @@ ssd1351_oled128	callback	io_spi.done probe=1 panel=0
 ssd1351_oled128	clock	io_spi.pclk_hz probe=10000000 panel=40000000
 ssd1351_oled128	queue	io_spi.queue probe=4 panel=10
 ssd1351_oled128	probe-only	panel_swap_xy panel_mirror panel_invert draw_bitmap panel_del io_del spi_bus_free
+gc9107_atoms3	callback	io_spi.done probe=1 panel=0
+gc9107_atoms3	clock	io_spi.pclk_hz probe=10000000 panel=40000000
+gc9107_atoms3	queue	io_spi.queue probe=4 panel=10
+gc9107_atoms3	probe-only	panel_swap_xy panel_mirror panel_invert draw_bitmap panel_del io_del spi_bus_free

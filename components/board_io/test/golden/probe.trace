@@ -244,3 +244,21 @@ draw_bitmap first=0,0,128,20 count=7
 panel_del
 io_del
 spi_bus_free
+== gc9107_atoms3 spi
+spi_bus sclk=17 mosi=21 miso=13
+io_spi cs=15 dc=33 pclk_hz=10000000 queue=4 mode=0 cmd_bits=8 param_bits=8 quad=0 done=1
+panel_new driver=gc9107 reset=34 bgr=0 bits=16 quad=-1 buffer=-1
+panel_reset
+panel_init
+tx_param 0x11
+tx_param 0xB0 C0
+tx_param 0xB2 2F
+tx_param 0x36 00
+panel_swap_xy 0
+panel_mirror 0 0
+panel_disp_on 1
+panel_invert 0
+draw_bitmap first=0,0,128,20 count=7
+panel_del
+io_del
+spi_bus_free

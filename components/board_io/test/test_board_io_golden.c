@@ -90,13 +90,24 @@ PLAIN_DRIVER(esp_lcd_new_panel_st7796, "st7796")
 PLAIN_DRIVER(esp_lcd_new_panel_gc9a01, "gc9a01")
 PLAIN_DRIVER(esp_lcd_new_panel_st7735, "st7735")
 
+static const char *dcs_driver_name(const dcs_panel_config_t *config)
+{
+    static const struct { board_io_panel_kind_t kind; const char *name; } ROWS[] = {
+        {BOARD_IO_PANEL_SSD1963, "ssd1963"}, {BOARD_IO_PANEL_SSD1351, "ssd1351"}, {BOARD_IO_PANEL_GC9107, "gc9107"}, {BOARD_IO_PANEL_HX8357D, "hx8357d"}};
+    for (size_t row = 0; row < sizeof ROWS / sizeof ROWS[0]; row++) {
+        if (config->init == board_io_sequence(ROWS[row].kind)->commands) {
+            return ROWS[row].name;
+        }
+    }
+    return "unknown";
+}
+
 esp_err_t dcs_panel_new(esp_lcd_panel_io_handle_t io, const dcs_panel_config_t *config, esp_lcd_panel_handle_t *out)
 {
     (void) io;
     esp_lcd_panel_dev_config_t device = lcd_trace_dcs_device(config);
     /* the dcs_panel.c rows; test_board_io_dcs.c holds their bytes */
-    return new_panel(config->init == board_io_sequence(BOARD_IO_PANEL_SSD1963)->commands ? "ssd1963"
-                     : config->init == board_io_sequence(BOARD_IO_PANEL_SSD1351)->commands ? "ssd1351" : "hx8357d", &device, -1, -1, out);
+    return new_panel(dcs_driver_name(config), &device, -1, -1, out);
 }
 
 esp_err_t esp_lcd_new_panel_ili9488(esp_lcd_panel_io_handle_t io, const esp_lcd_panel_dev_config_t *config,

@@ -980,7 +980,7 @@ esp_err_t esp_lcd_panel_io_del(esp_lcd_panel_io_handle_t io)
 
 static const char *driver_trace_name(int driver)
 {
-    static const char *const NAMES[] = {"none", "ili9341", "ili9488", "st7789", "st7796", "gc9a01", "st7735", "hx8357d", "ssd1963", "ssd1351"};
+    static const char *const NAMES[] = {"none", "ili9341", "ili9488", "st7789", "st7796", "gc9a01", "st7735", "hx8357d", "ssd1963", "ssd1351", "gc9107"};
     return NAMES[driver];
 }
 
@@ -1307,12 +1307,23 @@ esp_err_t esp_lcd_new_panel_st7735(esp_lcd_panel_io_handle_t io, const esp_lcd_p
                                    esp_lcd_panel_handle_t *out)
 { (void) io; return new_panel(DRV_7735, config, -1, out); }
 
+static int dcs_driver(const dcs_panel_config_t *config)
+{
+    static const struct { board_io_panel_kind_t kind; int driver; } ROWS[] = {
+        {BOARD_IO_PANEL_SSD1963, DRV_1963}, {BOARD_IO_PANEL_SSD1351, DRV_1351}, {BOARD_IO_PANEL_GC9107, DRV_9107}, {BOARD_IO_PANEL_HX8357D, DRV_8357D}};
+    for (size_t row = 0; row < sizeof ROWS / sizeof ROWS[0]; row++) {
+        if (config->init == board_io_sequence(ROWS[row].kind)->commands) {
+            return ROWS[row].driver;
+        }
+    }
+    return DRV_NONE;
+}
+
 esp_err_t dcs_panel_new(esp_lcd_panel_io_handle_t io, const dcs_panel_config_t *config, esp_lcd_panel_handle_t *out)
 {
     (void) io;
     esp_lcd_panel_dev_config_t device = lcd_trace_dcs_device(config);
-    int driver = config->init == board_io_sequence(BOARD_IO_PANEL_SSD1963)->commands ? DRV_1963
-                 : config->init == board_io_sequence(BOARD_IO_PANEL_SSD1351)->commands ? DRV_1351 : DRV_8357D;
+    int driver = dcs_driver(config);
     return new_panel(driver, &device, -1, out);
 }
 

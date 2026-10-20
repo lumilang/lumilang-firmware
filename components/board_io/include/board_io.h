@@ -32,6 +32,7 @@ typedef enum {
     BOARD_IO_PANEL_HX8357D,    /* @req HW-165, SPI: its own sequence from Adafruit's library, unseen on glass; a bare HX8357 stays borrowed (B and C differ) */
     BOARD_IO_PANEL_SSD1963,    /* @req HW-167, i80: its own sequence from TFT_eSPI with the datasheet's PLL wait, unseen on glass */
     BOARD_IO_PANEL_SSD1351,    /* @req HW-168, SPI: its own command set and sequence from TFT_eSPI, unseen on glass */
+    BOARD_IO_PANEL_GC9107,     /* @req HW-170, SPI: the esp-iot-solution list with the datasheet's inter register enable, unseen on glass */
     BOARD_IO_PANEL_KIND_COUNT
 } board_io_panel_kind_t;
 

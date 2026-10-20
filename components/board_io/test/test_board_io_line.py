@@ -123,7 +123,8 @@ def check_line_check(failures, directory):
     cases = [
         (f"{base} ctrl=ST7789 bus=spi", ok, ok, ok, ok),
         (f"{base} ctrl=ST7789V3 bus=i80", ok, ok, ok, ok),
-        (f"{base} ctrl=GC9107 bus=spi", ok, no_driver, ok, no_driver),
+        (f"{base} ctrl=GC9107 bus=spi", ok, ok, ok, ok),
+        (f"{base} ctrl=ILI9481 bus=spi", ok, no_driver, ok, no_driver),
         (f"{base} bus=spi", ok, no_driver, ok, no_driver),
         (f"{base} ctrl=XYZ9999 bus=spi", no_driver, no_driver, no_driver, no_driver),
         (f"{base} ctrl=ILI9488 bus=spi", no_driver, no_driver, no_driver, no_driver),

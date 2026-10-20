@@ -82,6 +82,63 @@ tx B6 01
 tx AF
 tx A0 74
 init_matches_table 1
+== gc9107
+sequence espressif/esp-iot-solution@4962410c80 esp_lcd_gc9107.c:94,179-206,211-213 with FE EF per datasheet V1.2
+tx 11 then 120
+tx FE
+tx EF
+tx 3A 55
+tx B0 C0
+tx B2 2F
+tx B3 03
+tx B6 19
+tx B7 01
+tx AC CB
+tx AB 0E
+tx B4 04
+tx A8 19
+tx B8 08
+tx E8 24
+tx E9 48
+tx EA 22
+tx C6 30
+tx C7 18
+tx F0 1F 28 04 3E 2A 2E 20 00 0C 06 00 1C 1F 0F
+tx F1 00 2D 2F 3C 6F 1C 0B 00 00 00 07 0D 11 0F
+tx 21
+tx 11 then 120
+tx 29 then 20
+gpio 4=0
+wait 20
+gpio 4=1
+wait 120
+tx 11
+wait 120
+tx FE
+tx EF
+tx 3A 55
+tx B0 C0
+tx B2 2F
+tx B3 03
+tx B6 19
+tx B7 01
+tx AC CB
+tx AB 0E
+tx B4 04
+tx A8 19
+tx B8 08
+tx E8 24
+tx E9 48
+tx EA 22
+tx C6 30
+tx C7 18
+tx F0 1F 28 04 3E 2A 2E 20 00 0C 06 00 1C 1F 0F
+tx F1 00 2D 2F 3C 6F 1C 0B 00 00 00 07 0D 11 0F
+tx 21
+tx 11
+wait 120
+tx 29
+init_matches_table 1
 == hx8357d
 sequence adafruit/Adafruit_HX8357_Library@01709163bc Adafruit_HX8357.cpp:254-354 initd
 tx 01 then 100
@@ -100,6 +157,7 @@ tx 35 00
 tx 44 00 02
 tx 11 then 150
 tx 29 then 50
+wait 20
 gpio 4=0
 wait 20
 gpio 4=1

@@ -101,7 +101,7 @@ int main(void)
     epd_stub_on_tx = on_tx;
     epd_stub_on_color = on_color;
     epd_stub_on_gpio = on_gpio;
-    if (check_table(BOARD_IO_PANEL_SSD1963, "ssd1963") || check_table(BOARD_IO_PANEL_SSD1351, "ssd1351") || check_table(BOARD_IO_PANEL_HX8357D, "hx8357d")) {
+    if (check_table(BOARD_IO_PANEL_SSD1963, "ssd1963") || check_table(BOARD_IO_PANEL_SSD1351, "ssd1351") || check_table(BOARD_IO_PANEL_GC9107, "gc9107") || check_table(BOARD_IO_PANEL_HX8357D, "hx8357d")) {
         return 1;
     }
     esp_lcd_panel_handle_t panel;

@@ -18,3 +18,4 @@ co5300_class	CO5300	qspi	280	456	12,11,13,14,15,10,17,-1	-	-	class: reference li
 hx8357d_featherwing	HX8357D	spi	480	320	5,18,-1,15,33,4,2,-1	-	-	boards/reference adafruit_35_featherwing, with the variant its source names (lvgl_esp32_drivers hx8357.c displayType = HX8357D); the entry says HX8357, which stays borrowed
 ssd1963_buydisplay7	SSD1963	i80	800	480	4,2,15,33,32,-1	12,13,26,25,17,16,27,14	bgr	boards/reference tft_espi_setup50_ssd1963_parallel; the size is the one its TFT_eSPI variant SSD1963_800BD drives (the corpus states none)
 ssd1351_oled128	SSD1351	spi	128	128	18,23,-1,15,2,4,-1,-1	-	-	boards/reference tft_espi_setup202_ssd1351_128_esp32
+gc9107_atoms3	GC9107	spi	128	128	17,21,13,15,33,34,16,-1	-	-	boards/reference m5stack_atoms3 (its window offset is not in the case)
