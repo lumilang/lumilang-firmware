@@ -208,3 +208,21 @@ draw_bitmap first=0,0,480,20 count=16
 panel_del
 io_del
 spi_bus_free
+== ssd1963_buydisplay7 i80
+i80_bus wr=4 dc=15 width=8 data=12,13,26,25,17,16,27,14
+io_i80 cs=33 pclk_hz=10000000 queue=4 cmd_bits=8 param_bits=8 dc_cmd_level=0 dc_data_level=1 swap_bytes=0 pclk_neg=0 done=1
+panel_new driver=ssd1963 reset=32 bgr=1 bits=16 quad=-1 buffer=-1
+panel_reset
+panel_init
+tx_param 0x11
+tx_param 0xE2 23 02 54
+tx_param 0xB0 20 00 03 1F
+tx_param 0x36 08
+panel_swap_xy 0
+panel_mirror 0 0
+panel_disp_on 1
+panel_invert 0
+draw_bitmap first=0,0,800,20 count=24
+panel_del
+io_del
+i80_bus_del

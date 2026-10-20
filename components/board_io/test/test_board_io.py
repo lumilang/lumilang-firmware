@@ -61,7 +61,7 @@ TOUCH_SPELLINGS = {"CST328": "CST328", "AXS15231": "AXS15231B", "AXS15231B": "AX
                    "TT21100 / GT911 (runtime auto-detected via I2C probe)": "GT911"}
 
 # No driver and no init to borrow: the panel refuses it and experimental_boards.py leaves the board out, so the corpus may hold it.
-UNDRIVEN = ("GC9309", "JD9855", "ST7305", "SH1107", "SSD1351", "SSD1963")   # ST7305: a reflective LCD; SH1107: an I2C OLED (display-fleet#2148); SSD1351, SSD1963: own command sets, no sequence yet (display-fleet#2146)
+UNDRIVEN = ("GC9309", "JD9855", "ST7305", "SH1107", "SSD1351")   # ST7305: a reflective LCD; SH1107: an I2C OLED (display-fleet#2148); SSD1351: its own command set, no sequence yet (display-fleet#2146)
 
 # What the panel image does with names a board might give (HW-65).
 CHOICES = {"XYZ9999": ("refused", "unknown"), "ST7789V": ("own", "st7789"), "ST7796S": ("own", "st7796"),
@@ -70,7 +70,7 @@ CHOICES = {"XYZ9999": ("refused", "unknown"), "ST7789V": ("own", "st7789"), "ST7
            "GC9107": ("fallthrough", "ili9341"), "GC9309": ("refused", "unknown"),
            "['ST7735S', 'ILI9341']": ("fallthrough", "ili9341"), "HX8357D": ("own", "hx8357d"), "HX8357": ("fallthrough", "ili9341"),
            "HX8357B": ("fallthrough", "ili9341"), "SH1107": ("refused", "unknown"), "SSD1351": ("refused", "unknown"),
-           "SSD1963": ("refused", "unknown")}
+           "SSD1963": ("own", "ssd1963")}
 
 
 
@@ -89,7 +89,7 @@ def panel_carried():
 
 
 # Rows built by dcs_panel_new from a table of board_io_sequences.c, not by an esp_lcd_new_panel_* component (HW-165).
-TABLE_DRIVEN = {"hx8357d"}
+TABLE_DRIVEN = {"hx8357d", "ssd1963"}
 
 
 def constructor_of(driver):
@@ -209,13 +209,16 @@ def check_dcs(directory):
     fresh = dcs_run(directory, "dcs_trace")
     golden = (GOLDEN / "dcs.trace").read_text()
     check(fresh == golden, "dcs_panel.c's trace differs from golden/dcs.trace")
-    check("init_matches_table 1" in fresh, "what dcs_panel.c sent is not the table")
-    for name in ("hx8357d",):
+    check(fresh.count("init_matches_table 1") == 2 and "init_matches_table 0" not in fresh, "what dcs_panel.c sent is not the table")
+    for name in ("hx8357d", "ssd1963"):
         sequence = [line for line in (GOLDEN / f"{name}.sequence").read_text().splitlines() if line.startswith("tx ")]
-        table = [line for line in fresh.split("-- ")[0].splitlines()[1:]]
+        section = re.search(rf"^== {name}\n(.*?)^(?:== |-- |init_matches)", fresh + "-- \n", re.M | re.S).group(1)
+        table = section.splitlines()[1:1 + len(sequence)]
         check(table == sequence, f"{name}: board_io_sequences.c differs from golden/{name}.sequence, the bytes of its pinned source")
     flipped = mutated(directory, "board_io_sequences.c", "{0xB6, (const uint8_t[]){0x25}", "{0xB6, (const uint8_t[]){0x26}")
     check(dcs_run(directory, "dcs_flipped", sequences_source=flipped) != golden, "a changed table byte is not caught")
+    source_wait = mutated(directory, "board_io_sequences.c", "{0xE0, (const uint8_t[]){0x01}, 1, 100}", "{0xE0, (const uint8_t[]){0x01}, 1, 10}")
+    check(dcs_run(directory, "dcs_source_wait", sequences_source=source_wait) != golden, "the datasheet's PLL wait turned back into the source's 10 ms is not caught")
     no_pause = mutated(directory, "dcs_panel.c", "        pause_ms(each->delay_ms);\n", "")
     check(dcs_run(directory, "dcs_no_pause", panel_source=no_pause) != golden, "a lost pause is not caught")
     skipped = mutated(directory, "dcs_panel.c", "for (int step = 0; step < dcs->init_count; step++)", "for (int step = 1; step < dcs->init_count; step++)")

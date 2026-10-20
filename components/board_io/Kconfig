@@ -35,6 +35,10 @@ menu "board_io display drivers"
         bool "HX8357D"
         default y
 
+    config BOARD_IO_DRIVER_SSD1963
+        bool "SSD1963"
+        default y
+
     config BOARD_IO_DRIVER_SSD1683
         bool "SSD1683 e-paper"
         default y

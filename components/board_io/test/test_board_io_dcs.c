@@ -66,21 +66,24 @@ static void print_sequence(const board_io_sequence_t *sequence, char lines[][160
     }
 }
 
-int main(void)
+static const board_io_sequence_t *open_table(board_io_panel_kind_t kind, dcs_panel_config_t *config, esp_lcd_panel_handle_t *panel)
 {
-    epd_stub_on_tx = on_tx;
-    epd_stub_on_color = on_color;
-    epd_stub_on_gpio = on_gpio;
-    const board_io_sequence_t *sequence = board_io_sequence(BOARD_IO_PANEL_HX8357D);
-    char table[64][160];
-    print_sequence(sequence, table);
+    const board_io_sequence_t *sequence = board_io_sequence(kind);
+    *config = (dcs_panel_config_t) {.reset_gpio = RESET_PIN, .bgr = false, .init = sequence->commands, .init_count = sequence->count};
+    return dcs_panel_new((esp_lcd_panel_io_handle_t) 1, config, panel) == ESP_OK ? sequence : NULL;
+}
 
-    puts("-- hardware reset, init, no colour swap");
+static int check_table(board_io_panel_kind_t kind, const char *name)
+{
+    char table[64][160];
     esp_lcd_panel_handle_t panel;
-    dcs_panel_config_t config = {.reset_gpio = RESET_PIN, .bgr = false, .init = sequence->commands, .init_count = sequence->count};
-    if (dcs_panel_new((esp_lcd_panel_io_handle_t) 1, &config, &panel) != ESP_OK) {
+    dcs_panel_config_t config;
+    const board_io_sequence_t *sequence = open_table(kind, &config, &panel);
+    if (!sequence) {
         return 1;
     }
+    printf("== %s\n", name);
+    print_sequence(sequence, table);
     panel->reset(panel);
     s_wire_count = 0;
     panel->init(panel);
@@ -89,6 +92,25 @@ int main(void)
         matches = !strcmp(s_wire[step], table[step]);
     }
     printf("init_matches_table %d\n", matches);
+    panel->del(panel);
+    return 0;
+}
+
+int main(void)
+{
+    epd_stub_on_tx = on_tx;
+    epd_stub_on_color = on_color;
+    epd_stub_on_gpio = on_gpio;
+    if (check_table(BOARD_IO_PANEL_SSD1963, "ssd1963") || check_table(BOARD_IO_PANEL_HX8357D, "hx8357d")) {
+        return 1;
+    }
+    esp_lcd_panel_handle_t panel;
+    dcs_panel_config_t config;
+    if (!open_table(BOARD_IO_PANEL_HX8357D, &config, &panel)) {
+        return 1;
+    }
+    panel->reset(panel);
+    panel->init(panel);
 
     puts("-- mirror x, then swap, invert, a window, display on");
     panel->mirror(panel, true, false);

@@ -16,3 +16,4 @@ jc3248w535	AXS15231B	qspi	320	480	47,21,48,40,39,45,-1,-1	-	-	class: reference j
 sh8601_class	SH8601	qspi	368	448	11,4,5,6,7,12,-1,-1	-	-	class: reference waveshare_esp32_s3_touch_amoled_1_8 (config only)
 co5300_class	CO5300	qspi	280	456	12,11,13,14,15,10,17,-1	-	-	class: reference lilygo_t_display_s3_amoled_1_64 (config only)
 hx8357d_featherwing	HX8357D	spi	480	320	5,18,-1,15,33,4,2,-1	-	-	boards/reference adafruit_35_featherwing, with the variant its source names (lvgl_esp32_drivers hx8357.c displayType = HX8357D); the entry says HX8357, which stays borrowed
+ssd1963_buydisplay7	SSD1963	i80	800	480	4,2,15,33,32,-1	12,13,26,25,17,16,27,14	bgr	boards/reference tft_espi_setup50_ssd1963_parallel; the size is the one its TFT_eSPI variant SSD1963_800BD drives (the corpus states none)

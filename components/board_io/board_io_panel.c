@@ -25,7 +25,7 @@
 #if CONFIG_BOARD_IO_DRIVER_ST7735
 #include "esp_lcd_st7735.h"
 #endif
-#if CONFIG_BOARD_IO_DRIVER_HX8357D
+#if CONFIG_BOARD_IO_DRIVER_HX8357D || CONFIG_BOARD_IO_DRIVER_SSD1963
 #include "board_io_sequences.h"
 #include "dcs_panel.h"
 #endif
@@ -100,13 +100,27 @@ static esp_err_t create_st7735(const board_io_panel_args_t *args, esp_lcd_panel_
 }
 #endif
 
-#if CONFIG_BOARD_IO_DRIVER_HX8357D
-/* @req HW-165. Adafruit's HX8357D sequence (board_io_sequences.c) through dcs_panel.c; unseen on glass. */
-static esp_err_t create_hx8357d(const board_io_panel_args_t *args, esp_lcd_panel_handle_t *out)
+#if CONFIG_BOARD_IO_DRIVER_HX8357D || CONFIG_BOARD_IO_DRIVER_SSD1963
+/* @req HW-165 @req HW-167. A controller of board_io_sequences.c through dcs_panel.c; unseen on glass. */
+static esp_err_t create_from_sequence(board_io_panel_kind_t kind, const board_io_panel_args_t *args, esp_lcd_panel_handle_t *out)
 {
-    const board_io_sequence_t *sequence = board_io_sequence(BOARD_IO_PANEL_HX8357D);
+    const board_io_sequence_t *sequence = board_io_sequence(kind);
     dcs_panel_config_t config = {.reset_gpio = args->reset_gpio, .bgr = args->bgr, .init = sequence->commands, .init_count = sequence->count};
     return dcs_panel_new(args->io, &config, out);
+}
+#endif
+
+#if CONFIG_BOARD_IO_DRIVER_HX8357D
+static esp_err_t create_hx8357d(const board_io_panel_args_t *args, esp_lcd_panel_handle_t *out)
+{
+    return create_from_sequence(BOARD_IO_PANEL_HX8357D, args, out);
+}
+#endif
+
+#if CONFIG_BOARD_IO_DRIVER_SSD1963
+static esp_err_t create_ssd1963(const board_io_panel_args_t *args, esp_lcd_panel_handle_t *out)
+{
+    return create_from_sequence(BOARD_IO_PANEL_SSD1963, args, out);
 }
 #endif
 
@@ -203,6 +217,9 @@ static const board_io_panel_driver_t DRIVERS[] = {
 #endif
 #if CONFIG_BOARD_IO_DRIVER_HX8357D
     {BOARD_IO_PANEL_HX8357D, BOARD_IO_BUS_SPI, create_hx8357d},
+#endif
+#if CONFIG_BOARD_IO_DRIVER_SSD1963
+    {BOARD_IO_PANEL_SSD1963, BOARD_IO_BUS_I80, create_ssd1963},
 #endif
 };
 #define DRIVER_COUNT ((int) (sizeof DRIVERS / sizeof DRIVERS[0]))

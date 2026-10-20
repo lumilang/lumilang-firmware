@@ -7,6 +7,7 @@
 
 #include "board_io.h"
 #include "board_io_display.h"
+#include "board_io_sequences.h"
 #include "dcs_panel.h"
 #include "epd_panel.h"
 #include "lcd_trace.h"
@@ -93,7 +94,8 @@ esp_err_t dcs_panel_new(esp_lcd_panel_io_handle_t io, const dcs_panel_config_t *
 {
     (void) io;
     esp_lcd_panel_dev_config_t device = lcd_trace_dcs_device(config);
-    return new_panel("hx8357d", &device, -1, -1, out);   /* the one dcs_panel.c row; test_board_io_dcs.c holds its bytes */
+    /* the dcs_panel.c rows; test_board_io_dcs.c holds their bytes */
+    return new_panel(config->init == board_io_sequence(BOARD_IO_PANEL_SSD1963)->commands ? "ssd1963" : "hx8357d", &device, -1, -1, out);
 }
 
 esp_err_t esp_lcd_new_panel_ili9488(esp_lcd_panel_io_handle_t io, const esp_lcd_panel_dev_config_t *config,

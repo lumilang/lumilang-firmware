@@ -28,9 +28,32 @@ static const board_io_lcd_command_t HX8357D[] = {
     {0x29, (const uint8_t[]){0x00}, 0, 50},
 };
 
+/* @req HW-167. Bodmer/TFT_eSPI@16e3759504 TFT_Drivers/SSD1963_Init.h lines 308-395, SSD1963_800BD_DRIVER (the buydisplay 7 inch board of setup 50), 8-bit parallel.
+ * Deviation, recorded as a finding: the PLL wait after E0 01 is 100 ms as SSD1963 Rev 1.1 section 7.2 says, the source waits 10 ms. */
+static const board_io_lcd_command_t SSD1963[] = {
+    {0xE2, (const uint8_t[]){0x23, 0x02, 0x54}, 3, 0},
+    {0xE0, (const uint8_t[]){0x01}, 1, 100},
+    {0xE0, (const uint8_t[]){0x03}, 1, 10},
+    {0x01, (const uint8_t[]){0x00}, 0, 100},
+    {0xE6, (const uint8_t[]){0x03, 0x33, 0x33}, 3, 0},
+    {0xB0, (const uint8_t[]){0x20, 0x00, 0x03, 0x1F, 0x01, 0xDF, 0x00}, 7, 0},
+    {0xB4, (const uint8_t[]){0x04, 0x1F, 0x00, 0xD2, 0x00, 0x00, 0x00, 0x00}, 8, 0},
+    {0xB6, (const uint8_t[]){0x02, 0x0C, 0x00, 0x22, 0x00, 0x00, 0x00}, 7, 0},
+    {0xB8, (const uint8_t[]){0x0F, 0x01}, 2, 0},
+    {0xBA, (const uint8_t[]){0x01}, 1, 0},
+    {0x36, (const uint8_t[]){0x29}, 1, 0},
+    {0xF0, (const uint8_t[]){0x00}, 1, 0},
+    {0xBC, (const uint8_t[]){0x40, 0x80, 0x40, 0x01}, 4, 10},
+    {0x29, (const uint8_t[]){0x00}, 0, 0},
+    {0xBE, (const uint8_t[]){0x06, 0x80, 0x01, 0xF0, 0x00, 0x00}, 6, 0},
+    {0xD0, (const uint8_t[]){0x0D}, 1, 0},
+};
+
 static const board_io_sequence_t SEQUENCES[] = {
     {BOARD_IO_PANEL_HX8357D, HX8357D, (int) (sizeof HX8357D / sizeof HX8357D[0]),
      "adafruit/Adafruit_HX8357_Library@01709163bc Adafruit_HX8357.cpp:254-354 initd"},
+    {BOARD_IO_PANEL_SSD1963, SSD1963, (int) (sizeof SSD1963 / sizeof SSD1963[0]),
+     "Bodmer/TFT_eSPI@16e3759504 TFT_Drivers/SSD1963_Init.h:308-395 SSD1963_800BD_DRIVER, PLL wait 100 ms per datasheet"},
 };
 
 const board_io_sequence_t *board_io_sequence(board_io_panel_kind_t kind)

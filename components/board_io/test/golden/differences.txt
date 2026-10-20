@@ -72,3 +72,7 @@ hx8357d_featherwing	callback	io_spi.done probe=1 panel=0
 hx8357d_featherwing	clock	io_spi.pclk_hz probe=10000000 panel=40000000
 hx8357d_featherwing	queue	io_spi.queue probe=4 panel=10
 hx8357d_featherwing	probe-only	panel_swap_xy panel_mirror panel_invert draw_bitmap panel_del io_del spi_bus_free
+ssd1963_buydisplay7	callback	io_i80.done probe=1 panel=0
+ssd1963_buydisplay7	clock	io_i80.pclk_hz probe=10000000 panel=20000000
+ssd1963_buydisplay7	queue	io_i80.queue probe=4 panel=10
+ssd1963_buydisplay7	probe-only	panel_swap_xy panel_mirror panel_invert draw_bitmap panel_del io_del i80_bus_del
