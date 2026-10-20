@@ -458,6 +458,28 @@ def led_beside(entry, used, extra, table):
     return led_of(entry, taken, chip_key(entry["mcu"]), table, takes_psram_pins(entry))
 
 
+def relay_of(part, taken, chip, table, psram_pins_taken):
+    """The part as a relay {gpio, active} when it is named relayN, states a GPIO 0-48 and a level, and nothing else holds the pin."""
+    pin = whole_pin(part.get("pin"))
+    if re.fullmatch(r"relay\d+", str(part.get("name"))) and pin is not None and pin <= 48 and part.get("active") in ("low", "high") \
+            and pin not in taken and not pin_use_problem([("relay", pin)], chip, table, psram_pins_taken):
+        return {"gpio": pin, "active": part["active"]}
+    return None
+
+
+def relays_beside(entry, used, extra, table):
+    """The relays (`other` entries) relay_of() takes, at most four, beside the pins the other roles hold. @req HW-172"""
+    taken = {pin for _, pin in used} | {gpio for gpio, _ in extra["supplies"]} | set(extra["scan"].get("init_spi") or [])
+    taken |= {pin for pin in ((extra["coprocessor"] or {}).get("pins") or {}).values()} | set((extra["led"] or {}).get("pins") or [])
+    found = []
+    for part in entry.get("other") or []:
+        relay = relay_of(part, taken, chip_key(entry["mcu"]), table, takes_psram_pins(entry))
+        if relay:
+            found.append(relay)
+            taken.add(relay["gpio"])
+    return found[:4]
+
+
 def coprocessor_of(entry):
     """{line: gpio} and the chip of a P4 entry whose coprocessor's seven SDIO lines are all stated, else None."""
     stated = entry.get("coprocessor") or {}
@@ -532,6 +554,7 @@ def candidate(entry, table, support, taken):
     if why:
         return None, why
     extra["led"] = led_beside(entry, pins_in_use(shown, data, touch), extra, table)
+    extra["relays"] = relays_beside(entry, pins_in_use(shown, data, touch), extra, table)
     return build_record(entry, shown, data, touch, touch_note, taken) | extra, None
 
 
@@ -833,6 +856,11 @@ def led_lines(record):
     return ["", "leds:   # @req HW-172", "  - {kind: rgb, r: %d, g: %d, b: %d, active: %s}" % (*led["pins"], led["active"])] if led else []
 
 
+def relay_lines(record):
+    return ["", "relays:   # @req HW-172"] + ["  - {gpio: %d, active: %s}" % (relay["gpio"], relay["active"]) for relay in record["relays"]] \
+        if record["relays"] else []
+
+
 def expander_lines(record):
     """The io_expander (HW-67) on the touch pair, else on a `buses:` entry of its own (HW-48)."""
     expander, touch = record["expander"], record["touch"] or {}
@@ -878,7 +906,7 @@ def render(record):
     mcu += [f"  psram_mode: {record['psram_mode']}"] if record["psram_mode"] else []
     image = image_class_of(record)
     mcu += [f"  image_class: {image}"] if image else []
-    return "\n".join(lines + ["", "mcu:", f"  chip: {record['chip']}"] + mcu + ["  unverified: true"] + supply_lines(record) + led_lines(record)
+    return "\n".join(lines + ["", "mcu:", f"  chip: {record['chip']}"] + mcu + ["  unverified: true"] + supply_lines(record) + led_lines(record) + relay_lines(record)
                      + expander_lines(record) + coprocessor_lines(record) + [""])
 
 

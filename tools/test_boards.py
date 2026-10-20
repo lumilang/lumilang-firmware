@@ -264,6 +264,20 @@ def check_outputs_text():
             check(False, f"boardgen: {what} should be refused")
         except SystemExit:
             pass
+    relay = {"gpio": 40, "active": "high"}
+    check(boardgen.outputs_text({"relays": [relay, {"gpio": 2, "active": "low"}], "leds": [{**led, "active": "low"}]})
+          == "relay:40:1,relay:2:0,rgb:4:16:17:0", "boardgen: relays come first, then the LED")
+    for what, board in (("a relay with no level", {"relays": [{"gpio": 40}]}), ("a variant-only relay", {"relays": [{**relay, "variants": ["Y1"]}]})):
+        check(boardgen.outputs_text(board) == "", f"boardgen: {what} should give no out=")
+    for what, board in (("a relay on an LED pin", {"relays": [{"gpio": 4, "active": "low"}], "leds": [{**led, "active": "low"}]}),
+                        ("five relays", {"relays": [{"gpio": pin, "active": "low"} for pin in range(5)]})):
+        try:
+            boardgen.outputs_text({"id": "x", **board})
+            check(False, f"boardgen: {what} should be refused")
+        except SystemExit:
+            pass
+    board = mksite.read_board_text("id: x\nrelays:\n  - {gpio: 40, variants: [Y1, Y3]}\n  - {gpio: 2, active: high}\n")
+    check(mksite.output_setup(board) == ["out=relay:2:1"], f"mksite: the small reader should keep a variant list whole, got {mksite.output_setup(board)}")
     board = mksite.read_board_text("id: x\nleds:   # @req HW-172\n  - {kind: rgb, r: 4, g: 16, b: 17, active: low}\n")
     check(mksite.output_setup(board) == ["out=rgb:4:16:17:0"], f"mksite: the small reader should carry leds into out=, got {mksite.output_setup(board)}")
     check(boardnvs.board_fields({"id": "x", **board})["out"] == "rgb:4:16:17:0", "boardnvs: the LED should reach the NVS fields")

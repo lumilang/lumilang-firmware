@@ -111,18 +111,30 @@ def power_enable_text(board):
     return ",".join(f"{gpio}:{level}" for gpio, level in pairs)
 
 
+def relay_entries(board):
+    """[(text, [GPIO])] of the relays that state a level and belong to every SKU variant. @req HW-172"""
+    return [(f"relay:{relay['gpio']}:{LEVELS[relay['active']]}", [relay["gpio"]]) for relay in board.get("relays") or []
+            if isinstance(relay, dict) and "variants" not in relay and relay.get("active") in LEVELS
+            and type(relay.get("gpio")) is int and relay["gpio"] >= 0]
+
+
+def led_entries(board):
+    """[(text, [r, g, b])] of the discrete RGB LED when its three GPIOs and level are stated. @req HW-172"""
+    leds = [led for led in board.get("leds") or [] if isinstance(led, dict) and led.get("kind") == "rgb" and led.get("active") in LEVELS]
+    pins = [[led.get(colour) for colour in "rgb"] for led in leds]
+    return [("rgb:" + ":".join(map(str, rgb)) + f":{LEVELS[led['active']]}", rgb) for led, rgb in zip(leds, pins)
+            if all(type(pin) is int and pin >= 0 for pin in rgb)]
+
+
 def outputs_text(board):
-    """@req HW-172: a board file's discrete RGB LED as `out=`'s text, "" for none. An LED counts when its three GPIOs and
-    its active level are stated; a level nobody stated is never guessed, an unconnected pin (-1) is no LED. The boot word is
-    never emitted: the panel's default is off, and `on` or `restore` is the owner's choice for that output."""
-    out = []
-    for led in board.get("leds") or []:
-        pins = [led.get(colour) for colour in "rgb"] if isinstance(led, dict) and led.get("kind") == "rgb" else []
-        if pins and all(type(pin) is int and pin >= 0 for pin in pins) and led.get("active") in LEVELS:
-            if not all(pin <= 48 for pin in pins) or len(set(pins)) != 3 or out:
-                raise SystemExit(f"{board.get('id')}: leds is one rgb entry of three distinct GPIOs 0-48; got {led!r}")
-            out.append("rgb:" + ":".join(map(str, pins)) + f":{LEVELS[led['active']]}")
-    return ",".join(out)
+    """@req HW-172: a board file's relays and discrete RGB LED as `out=`'s text, "" for none. A level nobody stated is never
+    guessed, an unconnected pin (-1) is no LED, and a relay that only some SKU variants carry waits for the setup page to
+    choose the variant. The boot word is never emitted: the panel's default is off, and `on` or `restore` is the owner's choice."""
+    entries = relay_entries(board) + led_entries(board)
+    pins = [pin for _, gpios in entries for pin in gpios]
+    if sum(text.startswith("rgb") for text, _ in entries) > 1 or len(entries) > 4 or len(set(pins)) != len(pins) or max(pins, default=0) > 48:
+        raise SystemExit(f"{board.get('id')}: outputs are at most four, one rgb LED, GPIOs 0-48 each once; got {entries!r}")
+    return ",".join(text for text, _ in entries)
 
 
 def init_spi(pins):

@@ -117,6 +117,15 @@ def test_a_qspi_board_with_a_driver_is_generated():
     check("a missing data line and a data list that is not io0-io3 are refused", "io2" in why.get("no_io2", "") and "differ" in why.get("odd_data", ""), why)
 
 
+def test_a_relay_with_a_pin_and_a_level_reaches_the_line():
+    """HW-172: `other` relayN entries with a GPIO and an active level become `out=relay:G:L`; one sharing the display's pin, one with no level and one off the chip's range stay out."""
+    parts = [{"name": "relay1", "pin": 33, "active": "high"}, {"name": "relay2", "pin": 7, "active": "low"},
+             {"name": "relay3", "pin": 34}, {"name": "relay4", "pin": 60, "active": "high"}, {"name": "fan", "pin": 35, "active": "high"}]
+    offered, why = planned([entry("relays", "https://example.org/r", other=parts)])
+    line = line_of(offered["relays"])
+    check("only the relay with a pin and a level is carried", line.endswith(" out=relay:33:1"), (line, why))
+
+
 RGB_TIMING = {"pclk_hz": 16000000, "hsync_pulse_width": 4, "hsync_back_porch": 8, "hsync_front_porch": 8, "vsync_pulse_width": 4,
               "vsync_back_porch": 8, "vsync_front_porch": 8, "hsync_idle_low": True, "vsync_idle_low": False, "pclk_active_neg": True}
 RGB_PINS = {"de": 40, "vsync": 41, "hsync": 39, "pclk": 42, "backlight": 2, "data": [1, *range(3, 18)]}   # R0-R4 1, 3-6; G0-G5 7-12; B0-B4 13-17
@@ -431,6 +440,7 @@ def main():
                test_the_flash_a_source_states_is_written_with_that_source, test_two_long_ids_cut_to_one_word_stay_two_boards,
                test_windowed_glass_is_generated_only_with_its_offset, test_a_touch_part_the_image_cannot_open_stays_off_the_line, test_an_epaper_panel_needs_no_backlight_pin,
                test_display_facts_reach_the_file_the_catalogue_and_the_listing,
+               test_a_relay_with_a_pin_and_a_level_reaches_the_line,
                test_an_id_with_a_hand_written_file_is_left_out, test_the_catalogue_gives_the_same_bytes_and_a_dropped_entry_goes,
                test_a_borrowed_controller_is_offered_and_flagged_in_the_catalogue, test_a_published_board_keeps_its_id_for_a_better_source, test_every_generated_board_gives_a_line_the_page_sends):
         print(test.__name__)
