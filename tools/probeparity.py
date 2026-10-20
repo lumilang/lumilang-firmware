@@ -47,8 +47,8 @@ GUESS = {"spi": "st7789", "i80": "ili9488"}   # probe/main/display.c choose_driv
 CHIPS = ("ESP32", "ESP32-S3", "ESP32-C3", "ESP32-P4")
 CHIP_ENUM = {"ESP32": "PL_CHIP_ESP32", "ESP32-S3": "PL_CHIP_S3", "ESP32-C3": "PL_CHIP_C3", "ESP32-P4": "PL_CHIP_P4"}
 BUS_ENUM = {"spi": "PL_BUS_SPI", "i80": "PL_BUS_I80", "rgb": "PL_BUS_RGB", "dsi": "PL_BUS_DSI"}
-# A bus on a chip needs its peripheral; spi and qspi (SPI2) every built chip has (soc_caps.h, hwsupport.LCD_BUS_CHIPS).
-PERIPHERAL = hwsupport.LCD_BUS_CHIPS
+# A bus on a chip needs its peripheral; spi and qspi (SPI2) every built chip has (soc_caps.h, hwsupport.lcd_bus_chips()).
+PERIPHERAL = hwsupport.lcd_bus_chips()
 NO_FINDING = ""
 FINDINGS = ("gap", "service-yes-probe-no", "stale-table", "probe-only", "policy")
 

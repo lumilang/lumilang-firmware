@@ -3,6 +3,8 @@
 """Tests for tools/hwsupport.py: the manifest is generated and not committed, the manifest equals the tables it is read from, a table row
 added or removed moves boards, and an exception or a blocked node without an issue fails. Host only: nothing here ran on glass."""
 import copy
+import json
+import os
 import re
 import shutil
 import subprocess
@@ -196,6 +198,27 @@ def driver_only_boards(manifest, results, directory):
         check("board:driver_only" not in [each["node"] for each in plain["blocked"]], f"{ident} without the flag is still driver-only")
 
 
+def lcd_rows_from_pinned_capability_files(directory):
+    """HW-150: the LCD bus chips come from ESP-IDF's soc_caps.h at the pinned commit; a file that does not hash to its pin is refused."""
+    rows = hwsupport.lcd_bus_chips()
+    check(rows["dsi"] == ["ESP32-P4"] and "ESP32-S3" in rows["rgb"] and "ESP32" in rows["i80"] and "ESP32-C3" not in rows["i80"], f"lcd bus chips {rows}")
+    pin = json.loads(hwsupport.SOC_CAPS.read_text())
+    pin["files"]["ESP32-C3"] = "0" * 64
+    old = os.environ.get("FETCHDEP_CACHE")
+    os.environ["FETCHDEP_CACHE"] = directory
+    try:
+        hwsupport.lcd_bus_chips({**pin, "files": {"ESP32-C3": "0" * 64}})
+        check(False, "a soc_caps.h that does not hash to its pin was accepted")
+    except SystemExit:
+        pass
+    finally:
+        if old is None:
+            os.environ.pop("FETCHDEP_CACHE")
+        else:
+            os.environ["FETCHDEP_CACHE"] = old
+    check(not hasattr(hwsupport, "LCD_BUS_CHIPS"), "the hand-kept LCD bus rows are back")
+
+
 def built_chips_from_both_chip_lists():
     """HW-160: the built chips are the panel images' chips (plugin/targets.json named by the CI parts), equal to the probe matrix; a panel image outside targets.json, or a chip only one list has, stops the generator."""
     targets = hwsupport.json.loads((hwsupport.ROOT / "plugin/targets.json").read_text())["targets"]
@@ -259,6 +282,7 @@ def main():
         borrowed_boards(manifest, directory)
         borrowed_name_removed(manifest, directory)
         driver_only_boards(manifest, results, tempfile.mkdtemp(dir=directory))
+        lcd_rows_from_pinned_capability_files(tempfile.mkdtemp(dir=directory))
         hand_files_get_the_pin_checks(hwsupport.support())
         built_chips_from_both_chip_lists()
         drives_follow_manifest(hwsupport.support())
