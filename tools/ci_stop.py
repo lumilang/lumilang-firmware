@@ -7,12 +7,14 @@
 The OS job no longer waits for those two jobs. `watch` polls this run attempt's jobs ($JOBS_URL,
 $GH_TOKEN) and, when either ends failed, cancelled or timed out, writes the reason to
 $RUNNER_TEMP/ci9-stop and from then on kills every `run:` step the runner starts, so each fails at
-once. A step whose script names `ci-trees` or `ci9-stop` (taking back and parking the build trees,
-the report) is left to run. A job that ends first is untouched: its result is its own.
+once, first printing `cancelled because <job> failed first (CI-9 stop)` into that step's log. A step
+whose script names `ci-trees` or `ci9-stop` (taking back and parking the build trees, the report) is
+left to run. A job that ends first is untouched: its result is its own.
 """
 import json
 import os
 import signal
+import subprocess
 import sys
 import time
 import urllib.request
@@ -27,6 +29,23 @@ def verdict(jobs):
     bad = [f"{j['name']}: {j['conclusion']}" for j in jobs
            if j.get("name") in (LOGIC, VALIDATE) and j.get("conclusion") in FAILED]
     return ", ".join(sorted(bad)) or None
+
+
+def announcement(why):
+    """The log line a killed step would otherwise lack: only 'exit code 137' shows there."""
+    names = " and ".join(sorted(part.split(":")[0] for part in why.split(", ")))
+    return f"::error::cancelled because {names} failed first (CI-9 stop)\n"
+
+
+def announce(table, victim_pids, text):
+    """Write text to the stdout of each stopped step's own script, once; a closed or full pipe is not an error."""
+    for pid in victim_pids:
+        if table[pid][1] in ("bash", "sh") and table.get(table[pid][0], (0, "", []))[1].startswith("Runner.Worker"):
+            try:
+                with open(os.open(f"/proc/{pid}/fd/1", os.O_WRONLY | os.O_NONBLOCK), "w") as out:
+                    out.write(text)
+            except OSError:
+                pass
 
 
 def procs(root="/proc"):
@@ -93,10 +112,15 @@ def watch():
     with open(f"{temp}/ci9-stop", "w") as f:
         f.write(f"CI-9: {why}, so this job stopped its remaining work; this commit is red either way. "
                 "Fix that job and re-run failed jobs, which re-runs this one too.\n")
+    told = set()
     while True:
-        for p in victims(procs(), temp):
+        table = procs()
+        found = victims(table, temp)
+        announce(table, [pid for pid in found if pid not in told], announcement(why))
+        told.update(found)
+        for pid in found:
             try:
-                os.kill(p, signal.SIGKILL)
+                os.kill(pid, signal.SIGKILL)
             except OSError:
                 pass
         time.sleep(1)
@@ -126,6 +150,14 @@ def selftest():
     v = victims(table, t, read=body.__getitem__)
     check("a running step and all it started are stopped", v == [11, 12, 13])
     check("the park step, an action, the runner and the watcher are not", not {1, 9, 10, 14, 15, 16} & set(v))
+    check("the line names the job that failed first", announcement(f"{LOGIC}: failure") ==
+          f"::error::cancelled because {LOGIC} failed first (CI-9 stop)\n")
+    step = subprocess.Popen(["bash", "-c", "sleep 30"], stdout=subprocess.PIPE)
+    wall = {1: (0, "Runner.Worker", []), step.pid: (1, "bash", [])}
+    announce(wall, [step.pid], announcement(f"{LOGIC}: failure"))
+    got = os.read(step.stdout.fileno(), 200).decode()
+    step.kill()
+    check("the stopped step's own stdout receives the line", "failed first (CI-9 stop)" in got)
     return 0 if ok else 1
 
 

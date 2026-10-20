@@ -14,6 +14,8 @@ cibudget - hold CI to its time budget, its scope and its declared value.
   - a run step globs a growing set (lumilang/examples/* ...) without the shared example set (representative.json),
     unless its `if:` holds it to the scheduled run;
   - a disabled step or "temporarily" carries no `until YYYY-MM-DD`, or the date has passed;
+  and warns (an annotation, exit 0) for every `until`, `review by` or `legacy_until` date within 7 days, in the
+  workflows, the register, the baseline and requirements/;
   - a baselined item is gone or fixed: the baseline must shrink with it (`record`).
 `measure` asks GitHub for the last 30 finished pull-request runs of build.yml (7 days), takes each job's
 newest N runs where its CI-9 gate let it do real work (job-seconds: the newest N runs where every
@@ -60,6 +62,8 @@ SETUP_USES = ("actions/checkout", "actions/setup-", "actions/cache", "actions/up
               "actions/download-artifact", "./.github/actions/")
 STOPGAP = re.compile(r"(?i)\btemporar(?:y|ily)\b|\bstopgap\b|^\s*if:\s*(?:\$\{\{\s*)?false\b")
 UNTIL = re.compile(r"\buntil (\d{4}-\d{2}-\d{2})\b")
+DATED = re.compile(r"\b(?:until |review by )(\d{4}-\d{2}-\d{2})\b|\blegacy_until\": \"(\d{4}-\d{2}-\d{2})")
+WARN_DAYS = 7
 EVIDENCE = re.compile(r"^(?:.*#\d+.*|none yet, review by (\d{4}-\d{2}-\d{2}))$")
 
 
@@ -189,6 +193,19 @@ def stopgap_findings(files, base, now):
     return bad + [f"baselined stopgap is gone: `record`: {k}" for k in sorted(legacy - set(found))]
 
 
+def expiring(texts, now):
+    """One line per dated hold that ends within WARN_DAYS, from today on (an earlier date is a finding elsewhere)."""
+    out = set()
+    for path, text in texts.items():
+        for line in text.splitlines():
+            for found in DATED.finditer(line):
+                date = found.group(1) or found.group(2)
+                left = (day(date) - now).days
+                if 0 <= left <= WARN_DAYS:
+                    out.add(f"{path} ends in {left} day(s), {date}: {line.strip()[:70]}")
+    return sorted(out)
+
+
 def static_findings(wf, files, reg, base, req_text, now):
     """Every way the tree breaks the budget, scope, value or expiry rules; [] means clean."""
     keys = {k for k, _ in run_steps(wf)}
@@ -215,15 +232,25 @@ def load(root):
     return workflow, files, reg, base, req
 
 
+def dated_texts(root, files):
+    """Everything a hold's date can sit in: the workflows, the register, the baseline and the requirements."""
+    paths = [REGISTER, BASELINE, *(str(entry.relative_to(root)) for entry in sorted((root / "requirements").glob("*.md")))]
+    return {**files, **{path: (root / path).read_text() for path in paths}}
+
+
 def cmd_check(root):
     wf, files, reg, base, req = load(root)
     bad = static_findings(wf, files, reg, base, req, today())
+    warn = expiring(dated_texts(root, files), today())
     n = len(run_steps(wf))
     print(f"cibudget: {len(wf['jobs'])} jobs, {n} steps, {len(reg['checks'])} declared, "
           f"{len(base['undeclared'])} undeclared (baseline), {len(base['scope'])} unbounded, "
           f"{len(base['stopgaps'])} undated stopgaps, {len(bad)} findings")
     for line in bad:
         print("  FAIL", line)
+    for line in warn:
+        print(f"::warning title=A dated hold ends within {WARN_DAYS} days::{line}" if os.environ.get("GITHUB_ACTIONS") else f"  WARN {line}")
+    summary([f"WARN {line}" for line in warn])
     return 1 if bad else 0
 
 
@@ -469,6 +496,15 @@ def selftest_stopgaps():
     assert STOPGAP.search("    # A stopgap until 2026-10-22 (CI-23): x")
 
 
+def selftest_expiry():
+    """A hold ending in 3 days warns, one in 10 or already past does not (past is a finding of its own)."""
+    texts = lambda *dates: {"f.yml": "\n".join(f"# a stopgap until {date} (CI-23)" for date in dates)}
+    assert len(expiring(texts("2026-10-07"), NOW)) == 1 and "3 day(s)" in expiring(texts("2026-10-07"), NOW)[0]
+    assert not expiring(texts("2026-10-14"), NOW) and not expiring(texts("2026-10-01"), NOW)
+    assert expiring(texts("2026-10-04"), NOW) and expiring(texts("2026-10-11"), NOW) and not expiring(texts("2026-10-12"), NOW)
+    assert expiring({"b.json": '{"legacy_until": "2026-10-06"}'}, NOW) and expiring({"c.yml": "evidence: none yet, review by 2026-10-05"}, NOW)
+
+
 def fake_job(name, secs_, heavy=False, gate=None):
     """gate: None (no CI-9 gate step), "run", "idle" (run=false), "failure" (logic or validate failed) or "skipped"
     (no gate step, and every step skipped by its own `if:`)."""
@@ -545,6 +581,7 @@ def selftest_unread():
 def selftest():
     selftest_static()
     selftest_stopgaps()
+    selftest_expiry()
     selftest_measure()
     selftest_real_work()
     selftest_unread()
