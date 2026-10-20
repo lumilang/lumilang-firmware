@@ -45,7 +45,7 @@ import csource  # noqa: E402  - see tools/csource.py
 # where every deferred flag actually gets serviced - walking from there
 # would just rediscover the sanctioned calls as violations.
 NON_LVGL_ENTRY_POINTS = {
-    ("panel/main/panel_display.c", "touch_task"): "touch input FreeRTOS task",
+    ("panel/main/panel_input.c", "touch_task"): "touch input FreeRTOS task",
     ("panel/main/panel_setup.c", "setup_task"): "first-boot setup FreeRTOS task",
     ("panel/main/panel_ota.c", "watch_task"): "OTA manifest watcher FreeRTOS task",
     ("panel/main/panel_ota.c", "ota_task"): "OTA apply FreeRTOS task",

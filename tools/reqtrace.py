@@ -84,13 +84,13 @@ SCAN_EXT = {".c", ".h", ".inc", ".py", ".sh", ".yml", ".js", ".mjs", ".ts", ".ts
             ".csv", ".md", ".jsx", ".cjs", ".cmake"}
 # Names whose suffix is a variant, not a type: sdkconfig.defaults.esp32s3, Dockerfile.lab.
 SCAN_STEMS = {"sdkconfig", "CMakeLists", "Dockerfile"}
-# Sources no lab compiles. panel/main/CMakeLists.txt swaps panel_display.c out
+# Sources no lab compiles. panel/main/CMakeLists.txt swaps panel_display.c and panel_input.c out
 # under PANEL_SIM, so the only tier that runs it is a board. A `done` traced
 # here with no `glass:` line has been read and built and not observed; `check`
 # lists those rather than failing, because nothing in CI can yet produce the
 # evidence that would clear them. An entry may name a file or a directory;
 # matching is by path segment (see hardware_only()).
-HARDWARE_ONLY = ("panel/main/panel_display.c",)
+HARDWARE_ONLY = ("panel/main/panel_display.c", "panel/main/panel_input.c")
 
 
 def hardware_only(p):

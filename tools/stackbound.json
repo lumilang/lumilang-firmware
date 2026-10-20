@@ -5,7 +5,7 @@
   "tasks": {
     "touch": {
       "stack": 4096,
-      "root": "panel_display.c:touch_task"
+      "root": "panel_input.c:touch_task"
     },
     "report": {
       "stack": 12288,

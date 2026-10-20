@@ -37,7 +37,7 @@ function readCallbacks(source) {
 }
 
 function feeds() {
-  for (const file of ["panel/main/panel_display.c", "panel/main/board_qemu.c", "plugin/host/render/host_render.c", "plugin/host/board/host_board.c",
+  for (const file of ["panel/main/panel_input.c", "panel/main/board_qemu.c", "plugin/host/render/host_render.c", "plugin/host/board/host_board.c",
     "lumilang/render_harness/render_harness.c"]) {
     const pointer = readCallbacks(readFileSync(join(ROOT, file), "utf8")).filter((read) => /LV_INDEV_STATE_PRESSED/.test(read.body));
     const unfed = pointer.filter((read) => (read.body.match(/->state\s*=/g) || []).length
