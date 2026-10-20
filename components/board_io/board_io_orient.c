@@ -150,6 +150,27 @@ void board_io_rotation_modes(const char *bus, board_io_turners_t turners, char *
     }
 }
 
+/* WORKAROUND(esp-idf#19096): this predicate mirrors IDF's fixed test (469aa16c3) -- remove when ESP-IDF >= v6.1.1; tracking: display-fleet#2662 */
+bool board_io_ppa_may_lose_end(int landed_width, int landed_height)
+{
+    enum { PIXEL_DIVISOR = 64, MACRO_ROWS = 16, FIFO_BITS = 12 * 128, PIXEL_BITS = 16 };
+    int across_left = landed_width % PIXEL_DIVISOR ? landed_width % PIXEL_DIVISOR : PIXEL_DIVISOR;
+    int down_left = landed_height % MACRO_ROWS ? landed_height % MACRO_ROWS : MACRO_ROWS;
+    bool several_units = landed_width > PIXEL_DIVISOR || landed_height > MACRO_ROWS;
+    return several_units && across_left * down_left * PIXEL_BITS < FIFO_BITS;
+}
+
+void board_io_turn_row(uint16_t *glass, const uint16_t *source, int stride, int landed_width, int landed_height, int glass_y,
+                       int degrees)
+{
+    for (int x = 0; x < landed_width; x++) {
+        glass[x] = degrees == 90    ? source[(size_t) (landed_width - 1 - x) * stride + glass_y]
+                   : degrees == 180 ? source[(size_t) (landed_height - 1 - glass_y) * stride + landed_width - 1 - x]
+                   : degrees == 270 ? source[(size_t) x * stride + landed_height - 1 - glass_y]
+                                    : source[(size_t) glass_y * stride + x];
+    }
+}
+
 static const char *touch_words(board_io_flip_t flip)
 {
     static const char *const WORDS[8] = {

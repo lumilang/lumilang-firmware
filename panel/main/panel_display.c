@@ -295,6 +295,17 @@ static void flush_back(lv_display_t *d)
     lv_display_flush_ready(d);
 }
 
+/* Diagnostic, no behaviour: the last rectangle handed to the bus and what draw_bitmap answered, for flush_watch(). */
+static volatile int s_last_box[4];
+static volatile esp_err_t s_last_draw_result;
+static esp_err_t bus_draw(int x0, int y0, int x1, int y1, const void *px)
+{
+    s_last_box[0] = x0, s_last_box[1] = y0, s_last_box[2] = x1, s_last_box[3] = y1;
+    esp_err_t result = esp_lcd_panel_draw_bitmap(s_panel, x0, y0, x1, y1, px);
+    s_last_draw_result = result;
+    return result;
+}
+
 /* Closes the move in flight once its last transfer is done. Every flush
  * settles first, so the done stamp read here is still that transfer's. */
 static void lat_settle(void)
@@ -616,7 +627,7 @@ static bool cut_fits(int w, int h, int *lines)
 
 static void flush_whole(lv_display_t *d, const lv_area_t *a, const uint8_t *px)
 {
-    esp_lcd_panel_draw_bitmap(s_panel, a->x1, a->y1, a->x2 + 1, a->y2 + 1, px);
+    bus_draw(a->x1, a->y1, a->x2 + 1, a->y2 + 1, px);
     if (!s_flush_async) {
         flush_back(d);
     }
@@ -638,7 +649,7 @@ static void draw_rows(void *context, int x_start, int y_start, int x_end, int y_
         pixels = source->start;
     }
 #endif
-    esp_lcd_panel_draw_bitmap(s_panel, x_start, y_start, x_end, y_end, pixels);
+    bus_draw(x_start, y_start, x_end, y_end, pixels);
 }
 
 #if SOC_MIPI_DSI_SUPPORTED
@@ -706,8 +717,7 @@ static void flush(lv_display_t *d, const lv_area_t *a, uint8_t *px)
                     memcpy(b, src, (size_t) rows * line);
                     src = b;
                 }
-                esp_lcd_panel_draw_bitmap(s_panel, a->x1, a->y1 + y, a->x2 + 1,
-                                          a->y1 + y + rows, src);
+                bus_draw(a->x1, a->y1 + y, a->x2 + 1, a->y1 + y + rows, src);
             }
             return;
         }
@@ -720,8 +730,7 @@ static void flush(lv_display_t *d, const lv_area_t *a, uint8_t *px)
             ESP_LOGW(TAG, "a %dx%d flush cannot be cut into aligned transfers, "
                           "so it is sent whole and handed back at once", w, h);
         }
-        esp_lcd_panel_draw_bitmap(s_panel, a->x1, a->y1, a->x2 + 1, a->y2 + 1,
-                                  px);
+        bus_draw(a->x1, a->y1, a->x2 + 1, a->y2 + 1, px);
         flush_back(d);
         return;
     }
@@ -1294,6 +1303,32 @@ static board_io_screen_config_t screen_config(const panel_config_t *config, int 
     };
 }
 
+/* @req HW-93. Diagnostic, no behaviour: a flush LVGL waits on after 3 s is the spin in wait_for_flushing(); say where it stands. WORKAROUND(esp-idf#19096): the ppa_* fields -- remove when ESP-IDF >= v6.1.1; tracking: display-fleet#2662 */
+static void flush_watch(void *unused)
+{
+    (void) unused;
+    static uint32_t seen;
+    static int stuck;
+    uint32_t sent = s_flush_sent, done = __atomic_load_n(&s_flush_done, __ATOMIC_ACQUIRE);
+    if (sent == done || sent != seen) {
+        seen = sent;
+        stuck = 0;
+        return;
+    }
+    if (++stuck >= 3 && stuck % 10 == 3) {
+        ESP_LOGE(TAG, "flush stalled %d s: sent %u done %u copy %s box %d,%d-%d,%d draw_bitmap %s chunks_left %d "
+                      "ppa_parts_left %d ppa_may_lose_end %d ppa_dead %d", stuck, (unsigned) sent, (unsigned) done, s_dsi_copy ? s_dsi_copy : "-",
+                 s_last_box[0], s_last_box[1], s_last_box[2], s_last_box[3], esp_err_to_name(s_last_draw_result),
+                 s_chunks_left,
+#if SOC_MIPI_DSI_SUPPORTED
+                 board_io_dsi_parts_left(), board_io_ppa_may_lose_end(s_last_box[2] - s_last_box[0], s_last_box[3] - s_last_box[1]),
+                 board_io_dsi_ppa_dead());
+#else
+                 0, 0, 0);
+#endif
+    }
+}
+
 /* @req HW-13 @req HW-23. Ask the bus to say when a transfer finishes. rgb
  * has no `s_io`; an IO that refuses keeps the immediate answer - see
  * flush(). EPD has `s_io` (still SPI) but its completion is not
@@ -1323,6 +1358,11 @@ static void register_flush_done_callbacks(void)
                           "so the draw buffer is handed back before the DMA "
                           "has read it - expect tearing", esp_err_to_name(cb));
         }
+    }
+    esp_timer_handle_t watch;
+    const esp_timer_create_args_t args = {.callback = flush_watch, .name = "flush_watch"};
+    if (esp_timer_create(&args, &watch) == ESP_OK) {
+        esp_timer_start_periodic(watch, 1000000);
     }
 }
 

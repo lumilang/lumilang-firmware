@@ -169,7 +169,7 @@ def gather(root):
     findings, meta, files = [], load_meta(root), tracked(root)
     comps = join_components(manifest_components(root, files), meta, findings)
     pins = read_pins(root, files, findings)
-    claimed = claim_patches(files, comps, pins, findings)
+    claimed = claim_patches(files, {**comps, **(meta.get("idf") or {})}, pins, findings)   # an idf entry may carry patches too
     read_pin_values(root, meta, findings)
     assets = meta.get("assets") or {}
     check_assets(root, files, assets, pins, findings)

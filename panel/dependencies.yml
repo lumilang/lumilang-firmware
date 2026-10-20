@@ -187,6 +187,7 @@ idf:
     license: Apache-2.0
     source: https://github.com/espressif/esp-idf
     why: the SDK every image is built on; its COPYRIGHT.rst lists each bundled part
+    patches: [components/board_io/patches/*.patch]
   freertos:
     license: MIT
     source: https://github.com/espressif/esp-idf/tree/master/components/freertos

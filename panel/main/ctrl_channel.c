@@ -853,6 +853,28 @@ static void health_append(char *out, size_t n, size_t *at, const char *fmt, ...)
     }
 }
 
+/* @req HW-93. WORKAROUND(esp-idf#19096): the P4's PPA job times of this interval, the areas the guard sent to the CPU, timeouts, ppa_dead and the IDF version -- remove when ESP-IDF >= v6.1.1; tracking: display-fleet#2662 */
+static void health_ppa(char *out, size_t size, size_t *at)
+{
+#if CONFIG_IDF_TARGET_ESP32P4
+    board_io_ppa_stats_t stats;
+    board_io_dsi_ppa_stats(&stats);
+    if (stats.jobs) {
+        health_append(out, size, at, ",\"ppa_jobs\":%u,\"ppa_max_us\":%u,\"ppa_p99_us\":%u", (unsigned) stats.jobs,
+                      (unsigned) stats.max_us, (unsigned) stats.p99_us);
+    }
+    if (stats.jobs || stats.guarded || stats.timeouts) {
+        health_append(out, size, at, ",\"ppa_guarded\":%u,\"ppa_timeouts\":%u,\"ppa_idf\":\"%s\"", (unsigned) stats.guarded,
+                      (unsigned) stats.timeouts, esp_get_idf_version());
+    }
+    if (board_io_dsi_ppa_dead()) {
+        health_append(out, size, at, ",\"ppa_dead\":true");
+    }
+#else
+    (void) out, (void) size, (void) at;
+#endif
+}
+
 /* The identity's state and id, never a secret; absent in an image without the capability. @req SEC-10 */
 __attribute__((weak)) const char *cap_ident_state_name(void);
 __attribute__((weak)) esp_err_t cap_ident_id(char out[33]);   // namecheck: ok the capability's own function
@@ -959,9 +981,9 @@ bool ctrl_health(char *out, size_t n)
     char ov[96];
     plug_override_summary(ov, sizeof(ov));
     health_append(out, n, &at, ",\"plug_override\":\"%s\"", ov);
+    health_ppa(out, n, &at);
     health_dsi(out, n, &at);
     at += crash_report_health(out + at, n - at);   /* @req DEV-21 */
-
     if (cap_ident_state_name) {
         health_append(out, n, &at, ",\"ident\":\"%s\"", cap_ident_state_name());
     }
@@ -1922,6 +1944,23 @@ static void hold_verb(const char *arguments)
     reply("@@HOLD {\"seconds\":%lu%s}\n", granted, granted < seconds ? ",\"capped\":true" : "");
 }
 
+#if CONFIG_IDF_TARGET_ESP32P4
+/* @req HW-93. WORKAROUND(esp-idf#19096): PPADEV [guard=0|1] [timeout=0|1] [pace=0|1]: dev switches of the PPA copy for the next boot, approved boards only -- remove when ESP-IDF >= v6.1.1; tracking: display-fleet#2662 */
+static void ppadev_verb(const char *arguments)
+{
+    char out[256];
+    while (*arguments == ' ') {
+        arguments++;
+    }
+    if (strcmp(panel_ota_mqtt_approval(), "approved")) {
+        reply("@@ERR PPADEV needs a board approved for development pushes\n");
+        return;
+    }
+    board_io_dsi_ppa_options(arguments, out, sizeof out);
+    reply("@@PPADEV %s\n", out);
+}
+#endif
+
 /* Verbs matched as a whole word, each handed the rest of its line. */
 static const struct {
     const char *word;
@@ -1934,6 +1973,9 @@ static const struct {
     {"LOADER", loader_verb},
     {"POWER", power_verb},
     {"HOLD", hold_verb},
+#if CONFIG_IDF_TARGET_ESP32P4
+    {"PPADEV", ppadev_verb},
+#endif
 };
 
 static bool word_verb(const char *line)

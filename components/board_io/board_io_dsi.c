@@ -6,6 +6,7 @@
 #if SOC_MIPI_DSI_SUPPORTED
 #include <string.h>
 
+#include "board_io_orient.h"
 #include "board_io_sync.h"
 #include "driver/ppa.h"
 #include "esp_cache.h"
@@ -22,7 +23,9 @@
 #include "esp_ldo_regulator.h"
 #include "esp_attr.h"
 #include "esp_log.h"
+#include "esp_rom_sys.h"
 #include "esp_timer.h"
+#include "nvs.h"
 
 static const char *TAG = "disp";
 
@@ -268,36 +271,237 @@ static bool IRAM_ATTR copy_done(esp_lcd_panel_handle_t panel, esp_lcd_dpi_panel_
     return false;
 }
 
+/* @req HW-93. WORKAROUND(esp-idf#19096): dev-only switches of the PPA copy in NVS namespace ppa_dev, read at boot, so one image is bisected without reflashing -- remove when ESP-IDF >= v6.1.1; tracking: display-fleet#2662 */
+typedef struct {
+    bool guard, timeout, pace;
+} ppa_options_t;
+static const ppa_options_t DEFAULT_OPTIONS = {.guard = true, .timeout = true, .pace = false};
+static ppa_options_t s_options = DEFAULT_OPTIONS;
+#define PACE_US 1500
+static volatile int64_t s_last_end_us;
+
+static bool flag_word(const char *word, const char *name, bool *flag)
+{
+    size_t length = strlen(name);
+    if (strncmp(word, name, length) || word[length] != '=' || (word[length + 1] != '0' && word[length + 1] != '1') || word[length + 2]) {
+        return false;
+    }
+    *flag = word[length + 1] == '1';
+    return true;
+}
+
+static bool options_parse(const char *words, ppa_options_t *options)
+{
+    char copy[64];
+    ppa_options_t next = *options;
+    strlcpy(copy, words, sizeof copy);
+    for (char *rest = NULL, *word = strtok_r(copy, " ", &rest); word; word = strtok_r(NULL, " ", &rest)) {
+        if (!flag_word(word, "guard", &next.guard) && !flag_word(word, "timeout", &next.timeout) && !flag_word(word, "pace", &next.pace)) {
+            return false;
+        }
+    }
+    *options = next;
+    return true;
+}
+
+static void options_text(const ppa_options_t *options, char *out, size_t size)
+{
+    snprintf(out, size, "guard=%d timeout=%d pace=%d", options->guard, options->timeout, options->pace);
+}
+
+static ppa_options_t options_stored(void)
+{
+    ppa_options_t stored = DEFAULT_OPTIONS;
+    nvs_handle_t handle;
+    char text[64];
+    size_t size = sizeof text;
+    if (nvs_open("ppa_dev", NVS_READONLY, &handle) == ESP_OK) {
+        if (nvs_get_str(handle, "opt", text, &size) == ESP_OK) {
+            options_parse(text, &stored);
+        }
+        nvs_close(handle);
+    }
+    return stored;
+}
+
+/* @req HW-93. WORKAROUND(esp-idf#19096): what the boot before did with the PPA, kept in RTC memory because a hang leaves no log -- remove when ESP-IDF >= v6.1.1; tracking: display-fleet#2662 */
+typedef struct {
+    uint32_t magic, stage, submitted, ended;
+    int32_t box[4];
+} ppa_crumb_t;
+enum { CRUMB_MAGIC = 0x50504131, STAGE_READY = 1, STAGE_IN_FLIGHT, STAGE_ENDED, STAGE_TIMED_OUT };
+static RTC_NOINIT_ATTR ppa_crumb_t s_crumb;
+static char s_previous[96] = "none";
+
+static bool crumb_start(void)
+{
+    bool unfinished = s_crumb.magic == CRUMB_MAGIC && (s_crumb.stage == STAGE_READY || s_crumb.stage == STAGE_IN_FLIGHT);
+    if (s_crumb.magic == CRUMB_MAGIC) {
+        snprintf(s_previous, sizeof s_previous, "stage %u (1 ready, 2 job in flight, 3 ended, 4 timed out) submitted %u ended %u box %d,%d-%d,%d",
+                 (unsigned) s_crumb.stage, (unsigned) s_crumb.submitted, (unsigned) s_crumb.ended, (int) s_crumb.box[0],
+                 (int) s_crumb.box[1], (int) s_crumb.box[2], (int) s_crumb.box[3]);
+    }
+    s_crumb = (ppa_crumb_t) {.magic = CRUMB_MAGIC, .stage = STAGE_READY};
+    return unfinished;
+}
+
+bool board_io_dsi_ppa_options(const char *words, char *out, size_t size)
+{
+    ppa_options_t next = options_stored();
+    bool ok = options_parse(words, &next);
+    nvs_handle_t handle;
+    char stored[64], running[64];
+    if (ok && words[0]) {
+        ok = nvs_open("ppa_dev", NVS_READWRITE, &handle) == ESP_OK;
+        if (ok) {
+            options_text(&next, stored, sizeof stored);
+            ok = nvs_set_str(handle, "opt", stored) == ESP_OK && nvs_commit(handle) == ESP_OK;
+            nvs_close(handle);
+        }
+    }
+    options_text(&next, stored, sizeof stored);
+    options_text(&s_options, running, sizeof running);
+    snprintf(out, size, ok ? "{\"running\":\"%s\",\"next_boot\":\"%s\",\"boot_before\":\"%s\"}"
+                           : "{\"error\":\"guard=0|1 timeout=0|1 pace=0|1\",\"running\":\"%s\",\"next_boot\":\"%s\",\"boot_before\":\"%s\"}",
+             running, stored, s_previous);
+    return ok;
+}
+
+/* @req HW-93. WORKAROUND(esp-idf#19096): the watched PPA job's timeout; its end (ISR) and the timeout (esp_timer task) claim s_job, the loser does nothing -- remove when ESP-IDF >= v6.1.1; tracking: display-fleet#2662 */
+enum { JOB_IDLE, JOB_RUNNING, JOB_TIMED_OUT };
+#define JOB_TIMEOUT_US 400000
+#define JOB_SECOND_LOOK_US 100000
+static volatile int s_job;
+static esp_timer_handle_t s_job_timer;
+static int64_t s_job_start_us;
+static esp_lcd_draw_bitmap_hook_data_t s_job_hook;   /* the area the timeout copies, valid while s_job is JOB_RUNNING */
+static esp_lcd_panel_handle_t s_job_panel;
+static int s_job_degrees;
+static int64_t s_job_deadline_us;
+static bool s_job_second_look;
+
+/* @req HW-93. Submit-to-end time of the PPA jobs since the last read: a histogram of power-of-two microseconds. */
+enum { LATENCY_BUCKETS = 16 };
+static volatile uint32_t s_latency_bucket[LATENCY_BUCKETS], s_latency_max_us, s_ppa_timeouts, s_ppa_guarded;
+static void latency_note(uint32_t us)
+{
+    int bucket = 0;
+    while (bucket < LATENCY_BUCKETS - 1 && (1u << bucket) < us) {
+        bucket++;
+    }
+    s_latency_bucket[bucket]++;
+    if (us > s_latency_max_us) {
+        s_latency_max_us = us;
+    }
+}
+
+static bool job_claim(int from, int to)
+{
+    return __atomic_compare_exchange_n(&s_job, &from, to, false, __ATOMIC_ACQ_REL, __ATOMIC_ACQUIRE);
+}
+
 static bool turn_done(ppa_client_handle_t client, ppa_event_data_t *event, void *panel)
 {
     (void) client;
     (void) event;
+    int state = __atomic_load_n(&s_job, __ATOMIC_ACQUIRE);
+    if (state == JOB_TIMED_OUT || (state == JOB_RUNNING && !job_claim(JOB_RUNNING, JOB_IDLE))) {
+        return false;
+    }
+    if (state == JOB_RUNNING) {
+        s_last_end_us = esp_timer_get_time();
+        s_crumb.stage = STAGE_ENDED;
+        s_crumb.ended++;
+        latency_note((uint32_t) (s_last_end_us - s_job_start_us));
+    }
     if (__atomic_sub_fetch(&s_parts_left, 1, __ATOMIC_ACQ_REL) > 0) {
         return false;
     }
     return s_copy_end(panel);
 }
 
-/* The landed area's pixels from LVGL's compact buffer: a source pixel (column, row) lands turned clockwise. */
+/* WORKAROUND(esp-idf#19096): everything PPA below that guards a lost 2D-DMA end event -- remove when ESP-IDF >= v6.1.1; tracking: display-fleet#2662.
+ * The bug: an ESP32-P4 SRM job turned 90/270 can lose its end event when the last block is under the DMA FIFO; IDF v6.1 tests that on unturned
+ * sizes (esp-idf#19096, #19023), upstream 469aa16c3502c6860dbc70511dcb2f922bc6c57d is in master, v6.0 and v5.4, not v6.1.
+ * Ours: the configure-time patch (components/board_io/patches), board_io_ppa_may_lose_end() sending those areas to the CPU,
+ * the job timeout with the ppa_dead latch, the ppa_* health fields and the stall line. Removal: git grep 'WORKAROUND(esp-idf#19096)'. */
+
+/* The landed area's pixels from LVGL's buffer, glass row by glass row; only the lines written go back to PSRAM. @req HW-93 */
 static void copy_by_cpu(const esp_lcd_draw_bitmap_hook_data_t *hook, int degrees)
 {
     const uint16_t *source = (const uint16_t *) hook->src_data + s_block_offset;
     uint16_t *frame = hook->dst_data;
     int landed_width = hook->dst_x_end - hook->dst_x_start, landed_height = hook->dst_y_end - hook->dst_y_start;
-    bool quarter = degrees % 180;
-    int width = quarter ? landed_height : landed_width, height = quarter ? landed_width : landed_height;
-    int stride = s_block_stride ? s_block_stride : width;
-    for (int row = 0; row < height; row++) {
-        for (int column = 0; column < width; column++) {
-            int x = degrees == 90 ? height - 1 - row : degrees == 180 ? width - 1 - column : degrees == 270 ? row : column;
-            int y = degrees == 90 ? column : degrees == 180 ? height - 1 - row : degrees == 270 ? width - 1 - column : row;
-            frame[(size_t) (hook->dst_y_start + y) * hook->dst_x_size + hook->dst_x_start + x] =
-                source[(size_t) row * stride + column];
+    int stride = s_block_stride ? s_block_stride : (degrees % 180 ? landed_height : landed_width);
+    bool whole_rows = landed_width * 4 >= hook->dst_x_size * 3;
+    for (int y = 0; y < landed_height; y++) {
+        uint16_t *glass = frame + (size_t) (hook->dst_y_start + y) * hook->dst_x_size + hook->dst_x_start;
+        board_io_turn_row(glass, source, stride, landed_width, landed_height, y, degrees);
+        if (!whole_rows) {
+            esp_cache_msync(glass, (size_t) landed_width * sizeof *glass, ESP_CACHE_MSYNC_FLAG_DIR_C2M | ESP_CACHE_MSYNC_FLAG_UNALIGNED);
         }
     }
-    esp_cache_msync(frame + (size_t) hook->dst_y_start * hook->dst_x_size,
-                    (size_t) landed_height * hook->dst_x_size * sizeof *frame,
-                    ESP_CACHE_MSYNC_FLAG_DIR_C2M | ESP_CACHE_MSYNC_FLAG_UNALIGNED);
+    if (whole_rows) {
+        esp_cache_msync(frame + (size_t) hook->dst_y_start * hook->dst_x_size,
+                        (size_t) landed_height * hook->dst_x_size * sizeof *frame,
+                        ESP_CACHE_MSYNC_FLAG_DIR_C2M | ESP_CACHE_MSYNC_FLAG_UNALIGNED);
+    }
+}
+
+/* @req HW-93. WORKAROUND(esp-idf#19096): the ppa_dead latch: the PPA did not end an area in time, so the CPU copies it and every later one -- remove when ESP-IDF >= v6.1.1; tracking: display-fleet#2662 */
+static volatile bool s_ppa_dead;
+static void job_timeout(void *unused)
+{
+    (void) unused;
+    int64_t now = esp_timer_get_time();
+    if (now < s_job_deadline_us - 50000 || __atomic_load_n(&s_job, __ATOMIC_ACQUIRE) != JOB_RUNNING) {
+        return;   /* an expiry left over from an earlier job, or the job just ended */
+    }
+    if (!s_job_second_look) {   /* tasks stood still while flash was written: the end may be queued behind this task, so look once more */
+        s_job_second_look = true;
+        s_job_deadline_us = now + JOB_SECOND_LOOK_US;
+        esp_timer_start_once(s_job_timer, JOB_SECOND_LOOK_US);
+        return;
+    }
+    if (!job_claim(JOB_RUNNING, JOB_TIMED_OUT)) {
+        return;
+    }
+    s_ppa_dead = true;
+    s_crumb.stage = STAGE_TIMED_OUT;
+    s_ppa_timeouts++;
+    int width = s_job_hook.dst_x_end - s_job_hook.dst_x_start, height = s_job_hook.dst_y_end - s_job_hook.dst_y_start;
+    ESP_LOGE(TAG, "ppa job timed out after %d ms, box %d,%d-%d,%d, ppa_may_lose_end %d, latency max %u us: the CPU copies it and every later one",
+             (int) ((now - s_job_start_us) / 1000), s_job_hook.dst_x_start, s_job_hook.dst_y_start, s_job_hook.dst_x_end,
+             s_job_hook.dst_y_end, board_io_ppa_may_lose_end(width, height), (unsigned) s_latency_max_us);
+    __atomic_store_n(&s_parts_left, 0, __ATOMIC_RELEASE);
+    copy_by_cpu(&s_job_hook, s_job_degrees);
+    s_copy_end(s_job_panel);
+}
+
+void board_io_dsi_ppa_stats(board_io_ppa_stats_t *out)
+{
+    uint32_t jobs = 0, seen = 0;
+    for (int bucket = 0; bucket < LATENCY_BUCKETS; bucket++) {
+        jobs += s_latency_bucket[bucket];
+    }
+    out->p99_us = 0;
+    for (int bucket = 0; bucket < LATENCY_BUCKETS && jobs; bucket++) {
+        seen += s_latency_bucket[bucket];
+        s_latency_bucket[bucket] = 0;
+        if (!out->p99_us && seen * 100 >= jobs * 99) {
+            out->p99_us = 1u << bucket;
+        }
+    }
+    out->jobs = jobs;
+    out->max_us = s_latency_max_us;
+    out->timeouts = s_ppa_timeouts;
+    out->guarded = s_ppa_guarded;
+    s_latency_max_us = 0;
+}
+
+bool board_io_dsi_ppa_dead(void)
+{
+    return s_ppa_dead;
 }
 
 /* @req HW-95. Glass column of the strips from `start` to `end`: 90 and 180 land from the frame's far end. */
@@ -393,6 +597,22 @@ static ppa_srm_oper_config_t strip_run(esp_lcd_panel_handle_t panel, const esp_l
     };
 }
 
+/* @req HW-93. WORKAROUND(esp-idf#19096): strip runs get no job timeout, so a guarded quarter turn stays off the PPA -- remove when ESP-IDF >= v6.1.1; tracking: display-fleet#2662 */
+static bool strips_take_ppa(int degrees)
+{
+    bool usable = s_turner && !s_strips_refused && !s_ppa_dead, guarded = s_options.guard && degrees % 180;
+    s_ppa_guarded += guarded && usable;
+    return usable && !guarded;
+}
+
+/* The PPA takes an area unless it is gone or the guard sends the area to the CPU; ppa_guarded counts only the latter. */
+static bool area_takes_ppa(bool guarded)
+{
+    bool usable = s_turner && !s_ppa_dead;
+    s_ppa_guarded += guarded && usable;
+    return usable && !guarded;
+}
+
 /* @req HW-95. The logical area in strips: each run of whole strips at one scale is scaled onto its columns and turned
  * by the PPA in one transaction (scaled along the source's rows at 90 and 270), the copy done when the last reports. A run the PPA refuses, and every later
  * one, goes to the CPU strip by strip. */
@@ -411,7 +631,7 @@ static void strips_copy(esp_lcd_panel_handle_t panel, const esp_lcd_draw_bitmap_
             strip = end + 1;   /* off the strip grid: nothing to copy */
             continue;
         }
-        if (s_turner && !s_strips_refused) {
+        if (strips_take_ppa(degrees)) {
             ppa_srm_oper_config_t squeeze = strip_run(panel, hook, strip, end, in_width, degrees);
             __atomic_add_fetch(&s_parts_left, 1, __ATOMIC_ACQ_REL);
             esp_err_t result = ppa_do_scale_rotate_mirror(s_turner, &squeeze);
@@ -437,6 +657,31 @@ static void strips_copy(esp_lcd_panel_handle_t panel, const esp_lcd_draw_bitmap_
     }
 }
 
+/* @req HW-93. The job about to be submitted is watched: its area for the timeout, its start for the latency, the RTC breadcrumb. */
+static void job_arm(esp_lcd_panel_handle_t panel, const esp_lcd_draw_bitmap_hook_data_t *hook, int degrees)
+{
+    if (s_options.pace) {   /* leave the scan-out its bursts between two jobs */
+        int64_t wait = PACE_US - (esp_timer_get_time() - s_last_end_us);
+        if (wait > 0 && wait <= PACE_US) {
+            esp_rom_delay_us((uint32_t) wait);
+        }
+    }
+    esp_timer_stop(s_job_timer);   /* an expiry already queued is told apart by its age */
+    s_job_hook = *hook;
+    s_job_panel = panel;
+    s_job_degrees = degrees;
+    s_job_start_us = esp_timer_get_time();
+    s_job_deadline_us = s_job_start_us + JOB_TIMEOUT_US;
+    s_job_second_look = false;
+    s_crumb.stage = STAGE_IN_FLIGHT;
+    s_crumb.submitted++;
+    s_crumb.box[0] = hook->dst_x_start, s_crumb.box[1] = hook->dst_y_start, s_crumb.box[2] = hook->dst_x_end, s_crumb.box[3] = hook->dst_y_end;
+    __atomic_store_n(&s_job, JOB_RUNNING, __ATOMIC_RELEASE);
+    if (s_options.timeout) {
+        esp_timer_start_once(s_job_timer, JOB_TIMEOUT_US);
+    }
+}
+
 /* draw_bitmap derives the source's shape from the landed area, which a quarter turn transposes: undone here. */
 static esp_err_t copy_hook(esp_lcd_panel_handle_t panel, const esp_lcd_draw_bitmap_hook_data_t *hook, void *context)
 {
@@ -448,9 +693,11 @@ static esp_err_t copy_hook(esp_lcd_panel_handle_t panel, const esp_lcd_draw_bitm
         return ESP_OK;
     }
     __atomic_store_n(&s_parts_left, 1, __ATOMIC_RELEASE);
-    if (s_turner) {
-        bool quarter = degrees % 180;
-        uint32_t landed_width = hook->dst_x_end - hook->dst_x_start, landed_height = hook->dst_y_end - hook->dst_y_start;
+    bool quarter = degrees % 180;
+    uint32_t landed_width = hook->dst_x_end - hook->dst_x_start, landed_height = hook->dst_y_end - hook->dst_y_start;
+    /* @req HW-93. WORKAROUND(esp-idf#19096): a quarter turn the PPA may not end goes to the CPU, as does everything once it is lost -- remove when ESP-IDF >= v6.1.1; tracking: display-fleet#2662 */
+    bool guarded = s_options.guard && quarter && board_io_ppa_may_lose_end((int) landed_width, (int) landed_height);
+    if (area_takes_ppa(guarded)) {
         uint32_t width = quarter ? landed_height : landed_width, height = quarter ? landed_width : landed_height;
         ppa_srm_oper_config_t copy = {
             .in = {.buffer = hook->src_data, .pic_w = s_block_stride ? (uint32_t) s_block_stride : width, .pic_h = height,
@@ -463,18 +710,29 @@ static esp_err_t copy_hook(esp_lcd_panel_handle_t panel, const esp_lcd_draw_bitm
             .mode = PPA_TRANS_MODE_NON_BLOCKING,
             .user_data = panel,
         };
+        job_arm(panel, hook, degrees);
         esp_err_t result = ppa_do_scale_rotate_mirror(s_turner, &copy);
         if (result == ESP_OK) {
             return ESP_OK;
         }
+        esp_timer_stop(s_job_timer);
+        __atomic_store_n(&s_job, JOB_IDLE, __ATOMIC_RELEASE);
+        s_crumb.submitted--;
+        s_crumb.stage = s_crumb.ended ? STAGE_ENDED : STAGE_READY;
         if (ppa_refused("an area", result)) {
             ppa_unregister_client(s_turner);
             s_turner = NULL;
         }
     }
+    __atomic_store_n(&s_parts_left, 0, __ATOMIC_RELEASE);   /* no PPA job runs: the stall line must not read the armed 1 */
     copy_by_cpu(hook, degrees);
     hook->on_hook_end(panel);
     return ESP_OK;
+}
+
+int board_io_dsi_parts_left(void)
+{
+    return s_parts_left;
 }
 
 const char *board_io_dsi_copy_start(esp_lcd_panel_handle_t panel, board_io_dsi_copied_t copied, void *context, bool allow_ppa)
@@ -486,12 +744,22 @@ const char *board_io_dsi_copy_start(esp_lcd_panel_handle_t panel, board_io_dsi_c
     if (registered != ESP_OK) {
         return driver_copies("copy callback", registered);
     }
+    /* @req HW-93. WORKAROUND(esp-idf#19096): a boot after one that never ended a PPA job runs the defaults, so a switch that hangs the boot cannot loop it -- remove when ESP-IDF >= v6.1.1; tracking: display-fleet#2662 */
+    s_options = crumb_start() ? DEFAULT_OPTIONS : options_stored();
     ppa_client_config_t client = {.oper_type = PPA_OPERATION_SRM, .max_pending_trans_num = 2};
     esp_err_t result = ESP_OK;
     if (!allow_ppa) {   /* dsicopy=cpu: s_turner stays NULL */
         ESP_LOGW(TAG, "dsicopy=cpu: no PPA client, the CPU copies each flush");
     } else {
-        result = ppa_register_client(&client, &s_turner);
+        char text[64];
+        options_text(&s_options, text, sizeof text);
+        ESP_LOGW(TAG, "PPA workaround for esp-idf#19096 active: client %s, job timeout %d ms, the boot before ended in %s", text, JOB_TIMEOUT_US / 1000,
+                 s_previous);
+        const esp_timer_create_args_t watch = {.callback = job_timeout, .name = "ppa_job"};
+        result = s_job_timer ? ESP_OK : esp_timer_create(&watch, &s_job_timer);
+        if (result == ESP_OK) {
+            result = ppa_register_client(&client, &s_turner);
+        }
         if (result == ESP_OK) {
             ppa_event_callbacks_t events = {.on_trans_done = turn_done};
             result = ppa_client_register_event_callbacks(s_turner, &events);

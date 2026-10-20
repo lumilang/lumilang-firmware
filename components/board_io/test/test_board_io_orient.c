@@ -234,8 +234,45 @@ static void a_choice_that_fell_back_says_why(void)
           "auto and none are never a fall back");
 }
 
+/* @req HW-93. The rectangles the Tab5 stalled on (draw_bitmap's x,y-x,y with exclusive ends) are the ones IDF v6.1 leaves unguarded. */
+static void ppa_lost_end_predicate(void)
+{
+    CHECK(board_io_ppa_may_lose_end(548 - 541, 1246 - 4), "the first observed stall, 541,4-548,1246, is flagged");
+    CHECK(board_io_ppa_may_lose_end(281 - 213, 412 - 357), "the second observed stall, 213,357-281,412, is flagged");
+    CHECK(!board_io_ppa_may_lose_end(720, 38), "a full-width band of the Tab5 is not");
+    CHECK(!board_io_ppa_may_lose_end(64, 16) && !board_io_ppa_may_lose_end(1, 1), "one unit is never cut, so never flagged");
+    CHECK(!board_io_ppa_may_lose_end(128, 32) && !board_io_ppa_may_lose_end(64, 48), "whole units leave a full block");
+    CHECK(board_io_ppa_may_lose_end(65, 40), "a one-pixel leftover column of 65 across is flagged");
+}
+
+/* @req HW-93. Rows in glass order are the pixels board_io_pixels_turned() puts there, from a source with padding. */
+static void rows_turn_as_the_whole_area_does(void)
+{
+    enum { W = 5, H = 3, PAD = 2 };
+    for (int turn = 0; turn < 4; turn++) {
+        int degrees = DEGREES[turn], width = degrees % 180 ? H : W, height = degrees % 180 ? W : H;
+        uint16_t picture[H * W], padded[H * (W + PAD)], want[H * W], glass[W];
+        for (int index = 0; index < H * W; index++) {
+            picture[index] = (uint16_t) (index * 7 + 1);
+        }
+        for (int row = 0; row < H; row++) {
+            for (int column = 0; column < W + PAD; column++) {
+                padded[row * (W + PAD) + column] = column < W ? picture[row * W + column] : 0xDEAD;
+            }
+        }
+        memcpy(want, picture, sizeof want);   /* 0 degrees leaves the target as it is */
+        board_io_pixels_turned(picture, want, W, H, degrees);
+        for (int y = 0; y < height; y++) {
+            board_io_turn_row(glass, padded, W + PAD, width, height, y, degrees);
+            CHECK(!memcmp(glass, want + y * width, sizeof(uint16_t) * (size_t) width), "row %d at %d degrees", y, degrees);
+        }
+    }
+}
+
 int main(void)
 {
+    ppa_lost_end_predicate();
+    rows_turn_as_the_whole_area_does();
     areas_cover_the_panel_once();
     pixels_follow_their_area();
     a_tap_lands_on_what_is_drawn();

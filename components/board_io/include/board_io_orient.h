@@ -53,5 +53,15 @@ const char *board_io_rotation_why(const char *bus, const char *choice, const cha
 /* The choices that route to themselves, comma-joined with "auto" first, into `out`; empty where nothing turns. */
 void board_io_rotation_modes(const char *bus, board_io_turners_t turners, char *out, size_t size);
 
+/* @req HW-93. WORKAROUND(esp-idf#19096): the guard: true where the P4's PPA, -- remove when ESP-IDF >= v6.1.1; tracking: display-fleet#2662  turning a landed width x height RGB565 area a quarter turn, leaves a last block smaller than
+ * the 2D-DMA FIFO (16x16 macro blocks, 64 pixels, 1536 bits) and can lose its end event: IDF v6.1 reads the unturned block
+ * sizes, so the workaround it carries stays off for these. */
+bool board_io_ppa_may_lose_end(int landed_width, int landed_height);
+
+/* @req HW-93. Row `glass_y` of the landed area turned clockwise by `degrees`, into `glass` (landed_width pixels): LVGL's
+ * pixels start at `source`, `stride` pixels apart. Whole rows in glass order, so the writes are sequential. */
+void board_io_turn_row(uint16_t *glass, const uint16_t *source, int stride, int landed_width, int landed_height, int glass_y,
+                       int degrees);
+
 /* The one orientation line the panel logs at boot and at every change; snprintf's return. */
 int board_io_orientation_line(char *out, size_t size, const board_io_orientation_t *orientation);

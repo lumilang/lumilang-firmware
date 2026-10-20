@@ -207,6 +207,23 @@ void board_io_dsi_close(esp_lcd_panel_handle_t panel, esp_lcd_panel_io_handle_t 
 /* Called once a flushed area is in the framebuffer; from an ISR, or from inside draw_bitmap where the CPU copied. */
 typedef void (*board_io_dsi_copied_t)(void *context);
 
+/* Diagnostic: PPA transactions of the copy in flight that have not reported (flush_watch). */
+int board_io_dsi_parts_left(void);
+
+/* @req HW-93. PPA job times since the last read (then cleared): count, slowest and 99th percentile (a power-of-two bound) in
+ * microseconds; timeouts and areas the guard sent to the CPU since boot. */
+typedef struct {
+    uint32_t jobs, max_us, p99_us, timeouts, guarded;
+} board_io_ppa_stats_t;
+void board_io_dsi_ppa_stats(board_io_ppa_stats_t *out);
+
+/* @req HW-93. WORKAROUND(esp-idf#19096): dev-only PPA switches -- remove when ESP-IDF >= v6.1.1; tracking: display-fleet#2662.
+ * `words` is empty (read) or guard=0|1 timeout=0|1 pace=0|1, stored for the next boot; `out` is JSON. False: refused. */
+bool board_io_dsi_ppa_options(const char *words, char *out, size_t size);
+
+/* @req HW-93. True once a PPA job outlived its timeout: the CPU copies every flush until the next boot. */
+bool board_io_dsi_ppa_dead(void);
+
 /* @req HW-93. Frames the scan-out finished since the last read, those later than 30 ms after the one before, and the longest gap. */
 typedef struct {
     uint32_t frames, late, gap_max_us;

@@ -8,4 +8,36 @@ idf_component_register(
          "board_io_screen.c" "board_io_verdict.c" "board_io_caps.c" "dcs_panel.c" "board_io_sequences.c"
     INCLUDE_DIRS "include"
     REQUIRES esp_lcd esp_driver_i2c espressif__esp_lcd_touch
-    PRIV_REQUIRES pthread esp_driver_gpio esp_driver_ppa esp_driver_spi esp_hw_support esp_mm esp_timer log)
+    PRIV_REQUIRES pthread esp_driver_gpio esp_driver_ppa esp_driver_spi esp_hw_support esp_mm esp_timer log nvs_flash)
+
+# @req HW-93. WORKAROUND(esp-idf#19096): this configure-time patch of IDF's ppa_srm.c and its tripwire -- remove when ESP-IDF >= v6.1.1; tracking: display-fleet#2662
+# IDF v6.1's workaround for the ESP32-P4 2D-DMA losing the end event of a small last block (DIG-734) reads the
+# unturned block sizes, so a quarter-turn job can lose its end (esp-idf#19096); 469aa16c3 fixes it upstream, past v6.1.
+# Applied to the IDF tree at configure time, idempotently as cap_wasm does: a context that matches neither the old nor the new
+# source fails the configure, as a silent no-op would build an image without the fix. A tree that cannot be written warns:
+# board_io_ppa_may_lose_end() still keeps the jobs the fix is for off the PPA.
+if(NOT CMAKE_BUILD_EARLY_EXPANSION AND IDF_TARGET STREQUAL "esp32p4")
+    set(patch_file "${CMAKE_CURRENT_LIST_DIR}/patches/0001-esp-idf-ppa-srm-quarter-turn-fifo-workaround.patch")
+    execute_process(COMMAND git apply --check -p1 "${patch_file}" WORKING_DIRECTORY "$ENV{IDF_PATH}"
+                    RESULT_VARIABLE needs_apply OUTPUT_QUIET ERROR_QUIET)
+    if(needs_apply EQUAL 0)
+        execute_process(COMMAND git apply -p1 "${patch_file}" WORKING_DIRECTORY "$ENV{IDF_PATH}" RESULT_VARIABLE apply_rc)
+        if(apply_rc EQUAL 0)
+            file(WRITE "$ENV{IDF_PATH}/components/esp_driver_ppa/src/.display-fleet-patched" "display-fleet#2662\n")
+            message(STATUS "board_io: applied the PPA quarter-turn workaround to IDF's ppa_srm.c")
+        else()
+            message(WARNING "board_io: IDF's ppa_srm.c cannot be patched here; only the PPA job guard protects quarter turns")
+        endif()
+    else()
+        execute_process(COMMAND git apply --check -R -p1 "${patch_file}" WORKING_DIRECTORY "$ENV{IDF_PATH}"
+                        RESULT_VARIABLE already_applied OUTPUT_QUIET ERROR_QUIET)
+        if(already_applied EQUAL 0 AND EXISTS "$ENV{IDF_PATH}/components/esp_driver_ppa/src/.display-fleet-patched")
+            message(STATUS "board_io: the PPA quarter-turn workaround was applied to IDF's ppa_srm.c by an earlier build here")
+        elseif(already_applied EQUAL 0)
+            message(WARNING "esp-idf already contains 469aa16c3: remove the PPA workaround (display-fleet#2662): git grep 'WORKAROUND(esp-idf#19096)'")
+        else()
+            message(FATAL_ERROR "board_io: ${patch_file} matches neither the old nor the patched ppa_srm.c of $ENV{IDF_PATH}: "
+                                "IDF moved under it; drop the patch if 469aa16c3 is in, else re-derive it")
+        endif()
+    endif()
+endif()
