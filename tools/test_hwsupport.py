@@ -252,6 +252,15 @@ def drives_follow_manifest(support):
         check(hwsupport.drives(manifest, oracle, bus, chip, name) == verdict, f"drives differs from the verdicts of {name} on {bus} of {chip}")
 
 
+def line_shares_name_their_population():
+    """HW-150: the share of boards with a setup line is printed once per named population, so a figure says which one it is."""
+    served = {"a": "id=a", "b": None, "c": "id=c", "d": None}
+    said = hwsupport.line_shares(served, {"a", "b", "d"}, ["a", "b", "z"])
+    check(said[0].startswith("catalogue = every board the install page lists: 2 of 4"), said[0])
+    check(said[1].startswith("ranker corpus = ") and ": 1 of 2 " in said[1], said[1])
+    check("with a diagonal" in said[2] and ": 1 of 3 " in said[2] and "2 have none" in said[2], said[2])
+
+
 def hand_files_get_the_pin_checks(support):
     """HW-150: a hand-written board file goes through the pin checks of a generated entry; a planted collision or a missing role is a finding, the shipped files have none."""
     board = hwsupport.yaml.safe_load((hwsupport.ROOT / "boards" / "m5dial.yml").read_text())
@@ -282,6 +291,7 @@ def main():
         borrowed_boards(manifest, directory)
         borrowed_name_removed(manifest, directory)
         driver_only_boards(manifest, results, tempfile.mkdtemp(dir=directory))
+        line_shares_name_their_population()
         lcd_rows_from_pinned_capability_files(tempfile.mkdtemp(dir=directory))
         hand_files_get_the_pin_checks(hwsupport.support())
         built_chips_from_both_chip_lists()
