@@ -140,21 +140,6 @@ static void clamps(void)
        power_spread_seconds(1000, 1000) == 1100 && power_spread_seconds(1000, 9999) == 1100, "jitter is +-10 %");
 }
 
-static void wake_keys(void)
-{
-    const int three_keys[POWER_KEY_SLOTS] = { 2, 3, 5, -1, -1, -1 };
-    const int two_keys[POWER_KEY_SLOTS] = { 45, 0, -1, -1, -1, -1 };
-    const int none[POWER_KEY_SLOTS] = { -1, -1, -1, -1, -1, -1 };
-    const int edge[POWER_KEY_SLOTS] = { 21, 22, 6, 5, -1, 0 };
-    ok(power_wake_keys(POWER_CHIP_ESP32S3, three_keys) == ((1u << 2) | (1u << 3) | (1u << 5)), "s3: keys 2, 3, 5 all wake");
-    ok(power_wake_keys(POWER_CHIP_ESP32S3, two_keys) == 1u, "s3: GPIO 45 is not an RTC pin, GPIO 0 is");
-    ok(power_wake_keys(POWER_CHIP_ESP32S3, none) == 0, "no key, only the timer");
-    ok(power_wake_keys(POWER_CHIP_ESP32S3, edge) == ((1u << 21) | (1u << 5) | (1u << 6) | 1u), "s3: 21 wakes, 22 does not");
-    ok(power_wake_keys(POWER_CHIP_ESP32C3, edge) == ((1u << 5) | 1u), "c3: 0-5 only");
-    ok(power_wake_keys(POWER_CHIP_ESP32C3, three_keys) == ((1u << 2) | (1u << 3) | (1u << 5)), "c3: 2, 3, 5 wake");
-    ok(power_wake_keys(POWER_CHIP_OTHER, three_keys) == 0, "an unproven chip wakes by timer only");
-}
-
 static void record(void)
 {
     power_record_t record;
@@ -284,7 +269,6 @@ int main(void)
     startup_and_hold();
     interaction_window();
     clamps();
-    wake_keys();
     record();
     update_decision();
     transfer_and_probation();

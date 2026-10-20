@@ -67,6 +67,7 @@ typedef struct {                        /* one per class; a NULL member means no
     bool (*arm)(const wake_source_config_t *source, sleep_mode_t mode, uint32_t seconds);   /* seconds: the timer only */
     void (*disarm)(const wake_source_config_t *source, sleep_mode_t mode);
     bool (*owns_cause)(const wake_source_config_t *source, const wake_hardware_cause_t *cause);
+    void (*commit)(sleep_mode_t mode);   /* once after the sources of this class that armed: enable them together */
 } wake_class_operations_t;
 
 typedef struct {                        /* what the chip can do; generated for the build target (S2) */

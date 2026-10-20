@@ -121,10 +121,10 @@ MUTANTS = [
         "if (policy->disabled_mask & BIT_OF(index)) return WAKE_REFUSED_DISABLED;",
         "",
     ),
-    ("a refused arm is reported", "reason = WAKE_REFUSED_HARDWARE;", "reason = WAKE_REFUSED_NONE;"),
+    ("a refused arm is reported", "report->refused_reason[index] = WAKE_REFUSED_HARDWARE;", "report->refused_reason[index] = WAKE_REFUSED_NONE;"),
     (
         "the timer is the fallback at the cap",
-        "if (!seconds && !report->armed_mask) seconds = WAKE_TIMER_CAP_SECONDS;",
+        "if (!seconds && !others) seconds = WAKE_TIMER_CAP_SECONDS;",
         "",
     ),
     (
@@ -201,6 +201,21 @@ MUTANTS = [
     (
         "an awake panel has nothing to wake",
         "if (sleeping_mode == SLEEP_MODE_ACTIVE) return WAKE_ACTION_IGNORE;",
+        "",
+    ),
+    (
+        "the timer arms before the pads",
+        "arm_timer(registry, mode, policy, eligible != 0, &report);   /* first: a wake source armed later may be the last call before sleep */\n    arm_sources(registry, mode, eligible, &report);",
+        "arm_sources(registry, mode, eligible, &report);\n    arm_timer(registry, mode, policy, eligible != 0, &report);",
+    ),
+    (
+        "a class commits its pads once",
+        "registry->operations_by_class[wake_class].commit(mode);",
+        "(void) mode;",
+    ),
+    (
+        "a timer is the last resort",
+        "if (!report.armed_mask && !report.timer_armed) arm_timer(registry, mode, policy, false, &report);",
         "",
     ),
 ]

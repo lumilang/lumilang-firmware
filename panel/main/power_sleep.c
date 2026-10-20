@@ -5,7 +5,6 @@
 #include <time.h>
 
 #include "driver/gpio.h"
-#include "driver/rtc_io.h"
 #include "esp_attr.h"
 #include "esp_bit_defs.h"
 #include "esp_event.h"
@@ -26,6 +25,7 @@
 
 #include "ctrl_channel.h"
 #include "power_battery.h"
+#include "panel_wake.h"
 #include "power_config.h"
 #include "power_link.h"
 #include "power_report.h"
@@ -157,17 +157,6 @@ static void watch_wifi(void)
     esp_event_handler_register(WIFI_EVENT, WIFI_EVENT_STA_CONNECTED, wifi_stamp, NULL);
 }
 
-static power_chip_t this_chip(void)
-{
-#if CONFIG_IDF_TARGET_ESP32S3
-    return POWER_CHIP_ESP32S3;
-#elif CONFIG_IDF_TARGET_ESP32C3
-    return POWER_CHIP_ESP32C3;
-#else
-    return POWER_CHIP_OTHER;
-#endif
-}
-
 void power_hold_note(int gpio)
 {
     gpio_hold_dis((gpio_num_t) gpio);
@@ -197,13 +186,16 @@ void power_boot(const panel_config_t *config)
     bool record_kept = after_deep_sleep && power_record_valid(&s_record);
     if (!record_kept) power_record_reset(&s_record);
 
+    panel_wake_start(config->keys);
     power_wake_t wake = POWER_WAKE_FIRST;   /* power-on, a restart, an update, a crash or a bad record: stay for the window */
     if (record_kept) {
-        uint32_t causes = esp_sleep_get_wakeup_causes();
-        wake = causes & (BIT(ESP_SLEEP_WAKEUP_EXT1) | BIT(ESP_SLEEP_WAKEUP_GPIO)) ? POWER_WAKE_KEY : POWER_WAKE_TIMER;
+        const char *source;
+        int pin;
+        wake = panel_wake_cause(&source, &pin);
+        if (source) ESP_LOGI(TAG, "woken by %s, GPIO %d", source, pin);
     }
     power_store_load(&s_config);
-    s_wake_keys = power_wake_keys(this_chip(), config->keys);
+    s_wake_keys = panel_wake_key_mask();
     s_active = s_config.mode == POWER_MODE_DEEP && !panel_chain_table();   /* @req PWR-5: the loader has no sleep code */
     s_resumed = record_kept;
     take_battery(config);
@@ -385,30 +377,6 @@ static uint32_t minute_of_day(void)
     return (uint32_t) (local.tm_hour * 60 + local.tm_min);
 }
 
-/* Wake on the timer, and on the keys the chip can wake on. A key's pull-up is also held through the sleep. */
-static void arm_wake_sources(uint32_t seconds)
-{
-    esp_sleep_enable_timer_wakeup((uint64_t) seconds * 1000000ULL);
-    if (!s_wake_keys) return;
-    for (int gpio = 0; gpio < 32; gpio++) {
-        if (!(s_wake_keys & (1u << gpio))) continue;
-#if CONFIG_IDF_TARGET_ESP32S3
-        rtc_gpio_init((gpio_num_t) gpio);
-        rtc_gpio_set_direction((gpio_num_t) gpio, RTC_GPIO_MODE_INPUT_ONLY);
-        rtc_gpio_pulldown_dis((gpio_num_t) gpio);
-        rtc_gpio_pullup_en((gpio_num_t) gpio);
-#elif CONFIG_IDF_TARGET_ESP32C3
-        gpio_pullup_en((gpio_num_t) gpio);
-        gpio_hold_en((gpio_num_t) gpio);
-#endif
-    }
-#if CONFIG_IDF_TARGET_ESP32S3
-    esp_sleep_enable_ext1_wakeup_io(s_wake_keys, ESP_EXT1_WAKEUP_ANY_LOW);
-#elif CONFIG_IDF_TARGET_ESP32C3
-    esp_sleep_enable_gpio_wakeup_on_hp_periph_powerdown(s_wake_keys, ESP_GPIO_WAKEUP_GPIO_LOW);
-#endif
-}
-
 static void latch_rails(void)
 {
     for (int slot = 0; slot < s_held_count; slot++) gpio_hold_en((gpio_num_t) s_held[slot]);
@@ -451,7 +419,10 @@ static void enter_sleep(bool work_unfinished)
              (unsigned) s_draws.total);
     say_goodbye(seconds);
     panel_display_power_down();
-    arm_wake_sources(seconds);
+    if (!panel_wake_arm_deep(seconds, s_below_floor)) {
+        ESP_LOGE(TAG, "no wake source could be armed: the panel stays awake");
+        return;
+    }
     latch_rails();
     esp_deep_sleep_start();
 }

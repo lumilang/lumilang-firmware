@@ -1,0 +1,126 @@
+/* @req PWR-9 */
+#include "panel_wake.h"
+
+#if defined(ESP_PLATFORM) && !PANEL_SIM
+#include "esp_log.h"
+
+#include "board_wake.h"
+#include "target_wake.h"
+#include "wake_source.h"
+
+static const char *TAG = "wake";
+
+#define SAME(a, b) ((int) (a) == (int) (b))
+_Static_assert(SAME(BOARD_WAKE_CAUSE_TIMER, WAKE_CAUSE_TIMER) && SAME(BOARD_WAKE_CAUSE_PAD, WAKE_CAUSE_GPIO), "board_wake.h and wake_source.h number the causes alike");
+_Static_assert(SAME(BOARD_WAKE_LEVEL_LOW, WAKE_LEVEL_LOW) && SAME(BOARD_WAKE_LEVEL_HIGH, WAKE_LEVEL_HIGH) && SAME(BOARD_WAKE_LEVEL_EDGE, WAKE_LEVEL_EDGE) &&
+               SAME(BOARD_WAKE_PULL_NONE, WAKE_PULL_NONE) && SAME(BOARD_WAKE_PULL_UP, WAKE_PULL_UP) && SAME(BOARD_WAKE_PULL_DOWN, WAKE_PULL_DOWN) &&
+               SAME(BOARD_WAKE_PULL_EXTERNAL, WAKE_PULL_EXTERNAL), "board_wake.h and wake_source.h number levels and pulls alike");
+
+static bool timer_arm(const wake_source_config_t *source, sleep_mode_t mode, uint32_t seconds)
+{
+    (void) source; (void) mode;
+    return board_wake_timer_arm(seconds);
+}
+
+static void timer_disarm(const wake_source_config_t *source, sleep_mode_t mode)
+{
+    (void) source; (void) mode;
+    board_wake_timer_disarm();
+}
+
+static bool timer_owns(const wake_source_config_t *source, const wake_hardware_cause_t *cause)
+{
+    (void) source;
+    return (cause->causes & WAKE_CAUSE_TIMER) != 0;
+}
+
+static bool pad_arm(const wake_source_config_t *source, sleep_mode_t mode, uint32_t seconds)
+{
+    (void) mode; (void) seconds;
+    return board_wake_pad_arm(source->pin, source->level, source->pull);
+}
+
+static void pad_disarm(const wake_source_config_t *source, sleep_mode_t mode)
+{
+    (void) mode;
+    board_wake_pad_disarm(source->pin);
+}
+
+static bool pad_owns(const wake_source_config_t *source, const wake_hardware_cause_t *cause)
+{
+    return (cause->causes & WAKE_CAUSE_GPIO) && (cause->pin_mask >> source->pin & 1u);
+}
+
+static void pad_commit(sleep_mode_t mode)
+{
+    (void) mode;
+    board_wake_pads_commit();
+}
+
+static bool unbuilt_arm(const wake_source_config_t *source, sleep_mode_t mode, uint32_t seconds)
+{
+    (void) source; (void) mode; (void) seconds;
+    return false;
+}
+
+/* A class this image has no hardware for refuses to arm, so a source of it is reported and never silently "armed". */
+#define UNBUILT { unbuilt_arm, NULL, NULL, NULL }
+static const wake_class_operations_t OPERATIONS[WAKE_CLASS_COUNT] = {
+    [WAKE_CLASS_TIMER] = { timer_arm, timer_disarm, timer_owns, NULL },
+    [WAKE_CLASS_GPIO] = { pad_arm, pad_disarm, pad_owns, pad_commit },
+    [WAKE_CLASS_TOUCH] = UNBUILT, [WAKE_CLASS_CONTROL] = { NULL, NULL, NULL, NULL }, [WAKE_CLASS_SERIAL] = UNBUILT,
+    [WAKE_CLASS_NETWORK] = UNBUILT, [WAKE_CLASS_EXPANDER] = UNBUILT, [WAKE_CLASS_PMIC] = UNBUILT, [WAKE_CLASS_RTC_ALARM] = UNBUILT,
+    [WAKE_CLASS_MOTION] = UNBUILT, [WAKE_CLASS_PRESENCE] = UNBUILT, [WAKE_CLASS_VOICE] = UNBUILT, [WAKE_CLASS_ULP] = UNBUILT,
+    [WAKE_CLASS_TOUCH_PAD] = UNBUILT,
+};
+
+static wake_registry_t s_registry;
+
+void panel_wake_start(const int keys[POWER_KEY_SLOTS])
+{
+    static const char *const names[POWER_KEY_SLOTS] = { "k0", "k1", "k2", "k3", "k4", "k5" };
+    wake_disarm_all(&s_registry);
+    wake_registry_start(&s_registry, &TARGET_WAKE, OPERATIONS);
+    if (!board_wake_pads_supported()) return;   /* the keys of a chip with no pad wake are not sources: the timer only */
+    for (int pin = 0; pin <= WAKE_PIN_MAX; pin++) {   /* pad order, as the pads have always been prepared */
+        for (int slot = 0; slot < POWER_KEY_SLOTS; slot++) {
+            if (keys[slot] != pin) continue;
+            wake_source_config_t key = { names[slot], WAKE_CLASS_GPIO, 1u << SLEEP_MODE_DEEP, (int16_t) pin, WAKE_LEVEL_LOW, WAKE_PULL_UP,
+                                         WAKE_ACTION_CONSUME_PRESS };
+            wake_status_t status = wake_registry_add(&s_registry, &key);
+            if (status != WAKE_STATUS_OK) ESP_LOGW(TAG, "key GPIO %d does not wake deep sleep: %s", pin, wake_status_name(status));
+        }
+    }
+#ifdef BOARD_WAKE_PAD_SELFTEST
+    board_wake_selftest(TARGET_WAKE.deep_gpio_mask);
+#endif
+}
+
+uint32_t panel_wake_key_mask(void)
+{
+    uint32_t mask = 0;
+    for (int index = 0; index < s_registry.count; index++) mask |= 1u << s_registry.sources[index].pin;   /* a registered pad is a deep-sleep pad: below 32 on the chips that arm one */
+    return mask;
+}
+
+bool panel_wake_arm_deep(uint32_t seconds, bool below_floor)
+{
+    wake_policy_t policy = { .battery_floor = below_floor, .network_allowed = true, .timer_seconds = seconds };
+    wake_arm_report_t report = wake_arm_for_mode(&s_registry, SLEEP_MODE_DEEP, &policy);
+    for (int index = 0; index < s_registry.count; index++)
+        if (report.refused_mask & (1u << index))
+            ESP_LOGW(TAG, "%s is not armed: %s", s_registry.sources[index].name, wake_refusal_name((wake_refusal_t) report.refused_reason[index]));
+    return report.may_sleep;
+}
+
+power_wake_t panel_wake_cause(const char **source, int *pin)
+{
+    wake_hardware_cause_t cause = { 0 };
+    cause.causes = board_wake_causes(&cause.pin_mask);
+    wake_event_t event;
+    bool found = wake_cause_resolve(&s_registry, &cause, SLEEP_MODE_DEEP, &event);
+    *source = found && event.source_index != WAKE_SOURCE_TIMER ? wake_source_name(&s_registry, event.source_index) : NULL;
+    *pin = found ? event.pin : -1;
+    return cause.causes & WAKE_CAUSE_GPIO ? POWER_WAKE_KEY : POWER_WAKE_TIMER;
+}
+#endif

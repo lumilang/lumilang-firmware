@@ -76,15 +76,20 @@ static void arm_and_disarm_per_mode(void)
     wake_arm_report_t report = wake_arm_for_mode(&registry, SLEEP_MODE_DEEP, &FREE);
     ok(report.armed_mask == 7 && !report.refused_mask && report.timer_armed && report.timer_seconds == 900 && report.may_sleep,
        "deep: the three keys and the timer arm");
-    ok(fake_wake_call_count() == 4 && fake_wake_call(0)->pin == 2 && fake_wake_call(2)->pin == 5 &&
-       fake_wake_call(3)->wake_class == WAKE_CLASS_TIMER && fake_wake_call(3)->seconds == 900 && fake_wake_call(3)->mode == SLEEP_MODE_DEEP,
-       "the keys arm in board order, then the timer");
+    ok(fake_wake_call_count() == 4 && fake_wake_call(1)->pin == 2 && fake_wake_call(3)->pin == 5 && fake_wake_commit_count() == 1 &&
+       fake_wake_call(0)->wake_class == WAKE_CLASS_TIMER && fake_wake_call(0)->seconds == 900 && fake_wake_call(0)->mode == SLEEP_MODE_DEEP,
+       "the timer arms first, then the keys in board order, then the pads commit once");
+}
+
+static void disarm_undoes_arm(void)
+{
+    wake_registry_t registry = make(S3_LIKE, THREE_KEYS, 3);
+    wake_arm_for_mode(&registry, SLEEP_MODE_DEEP, &FREE);
     wake_disarm_all(&registry);
     ok(fake_wake_call_count() == 8 && !fake_wake_call(4)->armed && fake_wake_call(4)->pin == 2 && !fake_wake_call(7)->armed &&
        fake_wake_call(7)->wake_class == WAKE_CLASS_TIMER && fake_wake_call(7)->mode == SLEEP_MODE_DEEP, "disarm undoes each, in the mode it was armed for");
     wake_disarm_all(&registry);
     ok(fake_wake_call_count() == 8, "disarming twice does nothing");
-
 }
 
 static void arming_moves_between_modes(void)
@@ -98,7 +103,12 @@ static void arming_moves_between_modes(void)
     report = wake_arm_for_mode(&registry, SLEEP_MODE_LIGHT, &FREE);
     ok(!report.armed_mask && !report.refused_mask && report.timer_armed && report.timer_seconds == 900,
        "a mode a source does not list neither arms nor refuses it");
-    report = wake_arm_for_mode(&registry, SLEEP_MODE_COUNT, &FREE);
+}
+
+static void odd_modes_arm_nothing(void)
+{
+    wake_registry_t registry = make(S3_LIKE, THREE_KEYS, 3);
+    wake_arm_report_t report = wake_arm_for_mode(&registry, SLEEP_MODE_COUNT, &FREE);
     ok(!report.may_sleep && !report.armed_mask && !report.timer_armed, "an unknown mode arms nothing and is not entered");
     wake_disarm_all(&registry);
     report = wake_arm_for_mode(&registry, SLEEP_MODE_ACTIVE, &FREE);
@@ -156,6 +166,14 @@ static void the_timer_is_the_fallback(void)
     report = wake_arm_for_mode(&registry, SLEEP_MODE_LIGHT, &(wake_policy_t) { .battery_floor = true, .disabled_mask = 0xF });
     ok(!report.armed_mask && report.timer_armed && report.timer_seconds == WAKE_TIMER_CAP_SECONDS && report.may_sleep,
        "every source refused: the timer at the cap is what is left");
+
+    static const wake_source_config_t pad = KEY("act", 5, MODE(DEEP));
+    registry = make(S3_LIKE, &pad, 1);
+    fake_wake_fail_arm(WAKE_CLASS_GPIO, true);
+    report = wake_arm_for_mode(&registry, SLEEP_MODE_DEEP, &(wake_policy_t) { 0 });
+    ok(!report.armed_mask && report.refused_reason[0] == WAKE_REFUSED_HARDWARE && report.timer_armed && report.timer_seconds == WAKE_TIMER_CAP_SECONDS && !fake_wake_commit_count(),
+       "the only source fails and no interval was wanted: the timer at the cap, and no pad is committed");
+    fake_wake_fail_arm(WAKE_CLASS_GPIO, false);
 
     registry = make(TIMER_ONLY, NULL, 0);
     report = wake_arm_for_mode(&registry, SLEEP_MODE_LIGHT, &FREE);
@@ -303,7 +321,9 @@ int main(void)
        VECTOR_TARGETS[C3_LIKE].level_per_pin && VECTOR_TARGETS[TIMER_ONLY].deep_gpio_mask == 0, "the targets are in the order this test names them");
     vectors();
     arm_and_disarm_per_mode();
+    disarm_undoes_arm();
     arming_moves_between_modes();
+    odd_modes_arm_nothing();
     refusals_are_reported();
     the_timer_is_the_fallback();
     battery_floor_policy();

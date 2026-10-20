@@ -16,6 +16,7 @@ typedef struct {
 extern const wake_class_operations_t fake_wake_operations[WAKE_CLASS_COUNT];
 
 void fake_wake_reset(void);
+size_t fake_wake_commit_count(void);
 size_t fake_wake_call_count(void);
 const fake_wake_call_t *fake_wake_call(size_t index);
 /* The next arms of this class fail, as a pad the hardware refuses would. */

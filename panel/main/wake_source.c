@@ -144,15 +144,35 @@ static wake_refusal_t policy_refusal(const wake_source_config_t *source, int ind
 }
 
 /* The timer is in every sleep mode: the wanted interval, the cap below the floor, and the cap when it is the only way up. */
-static void arm_timer(wake_registry_t *registry, sleep_mode_t mode, const wake_policy_t *policy, wake_arm_report_t *report)
+static void arm_timer(wake_registry_t *registry, sleep_mode_t mode, const wake_policy_t *policy, bool others, wake_arm_report_t *report)
 {
     if (!(registry->target->class_mode_mask[WAKE_CLASS_TIMER] & BIT_OF(mode))) return;
     uint32_t seconds = policy->battery_floor ? WAKE_TIMER_CAP_SECONDS : policy->timer_seconds;
-    if (!seconds && !report->armed_mask) seconds = WAKE_TIMER_CAP_SECONDS;
+    if (!seconds && !others) seconds = WAKE_TIMER_CAP_SECONDS;
     if (seconds > WAKE_TIMER_CAP_SECONDS) seconds = WAKE_TIMER_CAP_SECONDS;
     if (!seconds || !arm_one(registry, &TIMER_SOURCE, mode, seconds)) return;
     registry->timer_armed = report->timer_armed = true;
     report->timer_seconds = seconds;
+}
+
+/* One arm per source, then one commit per class that armed any: the pads of a class are enabled together. */
+static void arm_sources(wake_registry_t *registry, sleep_mode_t mode, uint16_t eligible, wake_arm_report_t *report)
+{
+    uint32_t classes = 0;
+    for (int index = 0; index < registry->count; index++) {
+        const wake_source_config_t *source = &registry->sources[index];
+        if (!(eligible & BIT_OF(index))) continue;
+        if (arm_one(registry, source, mode, 0)) {
+            report->armed_mask |= BIT_OF(index);
+            classes |= BIT_OF(source->wake_class);
+        } else {
+            report->refused_mask |= BIT_OF(index);
+            report->refused_reason[index] = WAKE_REFUSED_HARDWARE;
+        }
+    }
+    for (int wake_class = 0; wake_class < WAKE_CLASS_COUNT; wake_class++)
+        if ((classes & BIT_OF(wake_class)) && registry->operations_by_class[wake_class].commit)
+            registry->operations_by_class[wake_class].commit(mode);
 }
 
 wake_arm_report_t wake_arm_for_mode(wake_registry_t *registry, sleep_mode_t mode, const wake_policy_t *policy)
@@ -162,20 +182,22 @@ wake_arm_report_t wake_arm_for_mode(wake_registry_t *registry, sleep_mode_t mode
     wake_disarm_all(registry);
     if ((unsigned) mode >= SLEEP_MODE_COUNT) return report;
     registry->armed_mode = mode;
+    uint16_t eligible = 0;
     for (int index = 0; index < registry->count; index++) {
         const wake_source_config_t *source = &registry->sources[index];
         if (!(source->mode_mask & BIT_OF(mode))) continue;
         wake_refusal_t reason = policy_refusal(source, index, policy);
-        if (reason == WAKE_REFUSED_NONE && !arm_one(registry, source, mode, 0)) reason = WAKE_REFUSED_HARDWARE;
         if (reason == WAKE_REFUSED_NONE) {
-            report.armed_mask |= BIT_OF(index);
+            eligible |= BIT_OF(index);
         } else {
             report.refused_mask |= BIT_OF(index);
             report.refused_reason[index] = (uint8_t) reason;
         }
     }
+    arm_timer(registry, mode, policy, eligible != 0, &report);   /* first: a wake source armed later may be the last call before sleep */
+    arm_sources(registry, mode, eligible, &report);
+    if (!report.armed_mask && !report.timer_armed) arm_timer(registry, mode, policy, false, &report);
     registry->armed_mask = report.armed_mask;
-    arm_timer(registry, mode, policy, &report);
     report.may_sleep = !(BIT_OF(mode) & SLEEP_MODES) || report.armed_mask || report.timer_armed;
     return report;
 }

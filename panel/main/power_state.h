@@ -9,7 +9,6 @@
 #include <stdint.h>
 
 typedef enum { POWER_MODE_OFF, POWER_MODE_LIGHT, POWER_MODE_DEEP } power_mode_t;
-typedef enum { POWER_CHIP_OTHER, POWER_CHIP_ESP32S3, POWER_CHIP_ESP32C3 } power_chip_t;
 typedef enum { POWER_WAKE_FIRST, POWER_WAKE_TIMER, POWER_WAKE_KEY } power_wake_t;
 typedef enum { POWER_STAY, POWER_SLEEP, POWER_SLEEP_FORCED } power_decision_t;
 typedef enum { POWER_REFRESH_NONE, POWER_REFRESH_PARTIAL, POWER_REFRESH_FULL } power_refresh_t;
@@ -89,10 +88,6 @@ uint32_t power_clamp_update_check(uint32_t seconds);
 uint32_t power_backoff_seconds(uint32_t interval_seconds, uint32_t failures);
 /* +-10 % of the interval; spread is 0..1000 (a random draw), 500 keeps the interval. */
 uint32_t power_spread_seconds(uint32_t seconds, uint32_t spread);
-
-/* GPIO bits (bit n = GPIO n) among keys[] that can wake the chip from deep sleep: esp32s3 RTC GPIO 0-21, esp32c3
- * GPIO 0-5, no copy chip. Keys are active low. keys[] holds -1 for an empty slot. 0: only the timer wakes it. */
-uint32_t power_wake_keys(power_chip_t chip, const int keys[POWER_KEY_SLOTS]);
 
 /* Kept in RTC memory across deep sleep; the checksum covers every byte before it; another version is invalid. */
 typedef struct {

@@ -439,16 +439,26 @@ def wake_files_and_header(support, directory):
     nm = yaml.safe_load((hwsupport.ROOT / "boards/nm-epd-420.yml").read_text())
     said = "\n".join(hwsupport.wake_report_lines(nm, hwsupport.wake_target_for(nm)))
     check("step (gpio, GPIO 45)" in said and "deep rule 2: GPIO 45 is no deep-sleep wake pad of this chip; the pads that work are 0-21" in said, f"NM-EPD-420's USER key is not named as no deep-wake key: {said}")
-    header = Path(directory) / "target_wake.h"
-    header.write_text(hwsupport.wake_header_text("ESP32-S3"))
+    check((hwsupport.ROOT / "panel/main/target_wake.h").read_text() == hwsupport.wake_header_text(), "panel/main/target_wake.h differs from the pinned files: run hwsupport.py wake-header")
+    wake_header_compiles_and_reads(directory)
+
+
+def wake_header_compiles_and_reads(directory):
+    """The committed header compiles for each built chip against wake_source.h, and the S3's row reads as its table."""
     program = Path(directory) / "target.c"
     program.write_text('#include <stdio.h>\n#include "target_wake.h"\nint main(void) { printf("%llx %llx %d %x %x", (unsigned long long) TARGET_WAKE.deep_gpio_mask, '
                        '(unsigned long long) TARGET_WAKE.light_gpio_mask >> 40, TARGET_WAKE.level_per_pin, TARGET_WAKE.class_mode_mask[WAKE_CLASS_TIMER], TARGET_WAKE.class_mode_mask[WAKE_CLASS_NETWORK]); return 0; }\n')
-    built = subprocess.run(["cc", "-Wall", "-Wextra", "-Werror", "-o", str(Path(directory) / "target"), str(program), "-I", directory, "-I", str(hwsupport.ROOT / "panel/main")], capture_output=True, text=True)
-    check(built.returncode == 0, f"the generated target_wake.h does not compile against wake_source.h: {built.stderr[-300:]}")
-    if built.returncode == 0:
-        said = subprocess.run([str(Path(directory) / "target")], capture_output=True, text=True, check=True).stdout
-        check(said == "3fffff 1ff 0 1c 4", f"the generated S3 table reads {said}, not the S3's 0-21 deep pads, pads 40-48 valid, shared level, timer in light/deep/hibernate, network in light")
+    said = {}
+    for chip in ("ESP32", "ESP32S3", "ESP32C3", "ESP32P4"):
+        built = subprocess.run(["cc", "-Wall", "-Wextra", "-Werror", f"-DCONFIG_IDF_TARGET_{chip}=1", "-o", str(Path(directory) / "target"), str(program),
+                                "-I", str(hwsupport.ROOT / "panel/main")], capture_output=True, text=True)
+        check(built.returncode == 0, f"target_wake.h does not compile for {chip}: {built.stderr[-300:]}")
+        if built.returncode == 0:
+            said[chip] = subprocess.run([str(Path(directory) / "target")], capture_output=True, text=True, check=True).stdout
+    check(said.get("ESP32S3") == "3fffff 1ff 0 1c 4", f"the S3 table reads {said.get('ESP32S3')}, not 0-21 deep pads, pads 40-48 valid, shared level, timer in light/deep/hibernate, network in light")
+    check(said.get("ESP32C3", "").startswith("3f "), f"the C3 table reads {said.get('ESP32C3')}, not deep pads 0-5")
+    refused = subprocess.run(["cc", "-fsyntax-only", "-I", str(hwsupport.ROOT / "panel/main"), str(program)], capture_output=True, text=True)
+    check(refused.returncode != 0 and "no wake table" in refused.stderr, "a target with no table does not stop the build")
 
 
 def main():

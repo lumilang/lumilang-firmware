@@ -135,15 +135,6 @@ uint32_t power_spread_seconds(uint32_t seconds, uint32_t spread)
     return (uint32_t) ((uint64_t) seconds * (900u + spread / 5u) / 1000u);
 }
 
-uint32_t power_wake_keys(power_chip_t chip, const int keys[POWER_KEY_SLOTS])
-{
-    int highest = chip == POWER_CHIP_ESP32S3 ? 21 : chip == POWER_CHIP_ESP32C3 ? 5 : -1;
-    uint32_t mask = 0;
-    for (int slot = 0; slot < POWER_KEY_SLOTS; slot++)
-        if (keys[slot] >= 0 && keys[slot] <= highest) mask |= 1u << keys[slot];
-    return mask;
-}
-
 static uint32_t saturating_sum(uint32_t base, uint32_t extra)
 {
     return base + extra < base ? UINT32_MAX : base + extra;

@@ -1,0 +1,19 @@
+#pragma once
+/*
+ * The deep-sleep wake of the panel through the wake-source registry: the keys of the setup line become its sources, the
+ * hardware is board_wake.c, and the wake's cause is resolved to one of them. Only a hardware build has it.
+ * @req PWR-9
+ */
+#include <stdbool.h>
+#include <stdint.h>
+
+#include "power_state.h"
+
+/* Registers a key as a source for deep sleep when the chip can wake from its pad; a refused key is logged with the rule. */
+void panel_wake_start(const int keys[POWER_KEY_SLOTS]);
+/* The pads registered, bit per GPIO. */
+uint32_t panel_wake_key_mask(void);
+/* Arms the timer and the registered pads for deep sleep; false when nothing could be armed. */
+bool panel_wake_arm_deep(uint32_t seconds, bool below_floor);
+/* After a deep sleep: a pad is a key wake, anything else the timer; *source names the registered pad (NULL for the timer). */
+power_wake_t panel_wake_cause(const char **source, int *pin);

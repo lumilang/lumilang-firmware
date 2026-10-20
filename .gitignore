@@ -162,6 +162,8 @@ panel/dependencies.lock
 /panel/test/test_power_link
 /panel/test/test_wake_source
 /panel/test/wake_vectors.inc
+/panel/test/test_wake_golden_*
+/panel/test/test_wake_selftest
 /panel/test/test_power_battery
 /panel/test/test_row_stretch
 /panel/test/test_row_stretch_no_ppa
