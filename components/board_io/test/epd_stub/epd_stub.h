@@ -7,6 +7,8 @@
 extern unsigned epd_stub_now_ms;
 extern unsigned epd_stub_warnings;
 extern int epd_stub_dma_capable;
+/* The longest the task waited in vTaskDelay with no esp_task_wdt_reset() between; the test feeds when it returns to its loop. */
+extern unsigned epd_stub_unfed_peak_ms;
 
 /* Moves the clock, firing the 20 ms timer on the way. */
 void epd_stub_advance(unsigned ms);

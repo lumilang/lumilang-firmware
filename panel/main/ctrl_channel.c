@@ -23,6 +23,7 @@
 /* @req LAB-1 */
 #include "ctrl_channel.h"
 #include "crash_report.h"
+#include "panel_wdog.h"
 #include "device_info.h"
 #include "panel_time.h"
 
@@ -1936,6 +1937,8 @@ static void handle_line(char *line)
         line++;
     }
 
+    panel_agent_control_note(line);   /* @req DEV-41 */
+
     if (s_tag[0]) {
         printf("@@BEGIN %s\n", s_tag);
     }
@@ -2010,9 +2013,6 @@ static void handle_line(char *line)
          * would reboot a panel. cap_control_dispatch() draws the same line
          * for a plugin's verb and this copies it. @req OTA-6 */
         restart_verb(line + 7);
-    /* HEALTH and MEM used to sit here, synchronous. Both are now in
-     * DEFERRED_VERBS[] above - the actual lv_mem_monitor() call happens in
-     * ctrl_service(), on the LVGL task. @req CI-11 */
 #if defined(CONFIG_HEAP_TASK_TRACKING) && CONFIG_HEAP_TASK_TRACKING
     /* Before HEAPTRACE, which is not a prefix of it but reads like one to a
      * person. The coarse lens beside the fine one: the trace says which line

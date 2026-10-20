@@ -11,3 +11,7 @@ size_t crash_report_health(char *out, size_t n);
 
 /* Sends "fault: {...}" through `send` if a fault is unreported, and marks it reported when `send` accepts it. */
 void crash_report_publish(bool (*send)(const char *line));
+
+/* Restarts the panel on purpose and keeps `cause` in the record, reported as a fault's is with kind "restart"
+ * (DEV-41); the reset reason stays a software restart, so it is no crash. Does not return. */
+void crash_report_restart(const char *cause) __attribute__((noreturn));

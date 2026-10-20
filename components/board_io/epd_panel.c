@@ -14,6 +14,7 @@
 #include "esp_lcd_panel_io.h"
 #include "esp_log.h"
 #include "esp_memory_utils.h"
+#include "esp_task_wdt.h"
 #include "esp_timer.h"
 #include "freertos/FreeRTOS.h"
 #include "freertos/task.h"
@@ -141,6 +142,7 @@ static void wait_idle(epd_t *e)
 {
     for (int ms = 0; is_busy(e) && ms < e->cap_ms; ms += 5) {
         vTaskDelay(pdMS_TO_TICKS(5));
+        esp_task_wdt_reset();   /* a wait of up to the cap, on the display task, is not a stall (DEV-27) */
     }
 }
 

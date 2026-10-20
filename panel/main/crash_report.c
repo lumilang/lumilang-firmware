@@ -48,7 +48,9 @@ static RTC_NOINIT_ATTR crash_rec_t s_rec;
 static int64_t s_boot_us;
 static bool s_show;
 static bool s_unrecorded;   /* a fault reset that left no record: said once, as "fault":null */
-static const char *const KIND[] = { "debug", "iwdt", "twdt", "abort", "fault" };
+static const char *const KIND[] = { "debug", "iwdt", "twdt", "abort", "fault", "restart" };
+#define KIND_RESTART 5   /* a decided restart (DEV-41), after IDF's PANIC_EXCEPTION_FAULT */
+_Static_assert(KIND_RESTART > PANIC_EXCEPTION_FAULT, "IDF's exception kinds grew into ours");
 static const char *TAG = "crash";
 /* The whole record as a line: 16 frames, an 80-byte cause and the version reach ~570 B. Static, not on the log
  * publisher's 4 KB stack; init (boot) and publish (after the broker answers) never overlap. */
@@ -131,6 +133,16 @@ static void capture_bt(const void *frame)
 }
 #endif
 
+/* What every record says about the run it ends: uptime, heap, version, image. */
+static void stamp_run(void)
+{
+    s_rec.up_ms = (uint32_t) ((esp_timer_get_time() - s_boot_us) / 1000);
+    s_rec.heap = (uint32_t) esp_get_free_heap_size();
+    put_text(s_rec.version, sizeof(s_rec.version), esp_app_get_description()->version, NULL);
+    esp_app_get_elf_sha256(s_rec.elf, sizeof(s_rec.elf));
+    seal();
+}
+
 static void capture(const panic_info_t *info)
 {
     uint32_t count = rec_valid() && !s_rec.reported ? s_rec.count : 0;
@@ -164,11 +176,21 @@ static void capture(const panic_info_t *info)
      * the stack had run out; this does. In an interrupt it is the ISR stack's sp, against the interrupted task. */
     StackType_t *stack_start = t ? xTaskGetStackStart(t) : NULL;
     s_rec.stack_left = stack_start ? (int32_t) (s_rec.stack_pointer - (uint32_t) stack_start) : INT32_MIN;
-    s_rec.up_ms = (uint32_t) ((esp_timer_get_time() - s_boot_us) / 1000);
-    s_rec.heap = (uint32_t) esp_get_free_heap_size();
-    put_text(s_rec.version, sizeof(s_rec.version), esp_app_get_description()->version, NULL);
-    esp_app_get_elf_sha256(s_rec.elf, sizeof(s_rec.elf));
-    seal();
+    stamp_run();
+}
+
+void crash_report_restart(const char *cause)
+{
+    uint32_t count = rec_valid() && !s_rec.reported ? s_rec.count : 0;
+    memset(&s_rec, 0, sizeof(s_rec));
+    s_rec.count = count + 1;
+    s_rec.kind = KIND_RESTART;
+    s_rec.stack_left = INT32_MIN;
+    put_text(s_rec.cause, sizeof(s_rec.cause), cause, NULL);
+    put_text(s_rec.task, sizeof(s_rec.task), pcTaskGetName(NULL), NULL);
+    s_rec.magic = MAGIC;
+    stamp_run();
+    esp_restart();
 }
 
 void __real_esp_panic_handler(panic_info_t *info);

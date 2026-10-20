@@ -1,14 +1,14 @@
 #pragma once
-/* @req DEV-27 - the liveness watchdog: the task watchdog's hardware timer resets a panel that stops feeding it. */
+/* @req DEV-27 @req DEV-41 - the display loop must keep passing (DEV-27); an agent that took control must keep controlling (DEV-41). */
 
-/* Once, from app_main: 5 min timeout, panic (and so reset) on expiry. */
+/* Once, from the display task, before its loop: 15 s task watchdog with panic, this task subscribed. */
 void panel_wdog_start(void);
 
-/* From the main loop, every pass: feeds every 30 s until an MQTT event has been seen. */
+/* From the display task's loop, every pass: feeds the task watchdog and restarts the panel when control has lapsed. */
 void panel_wdog_tick(void);
 
-/* From an MQTT client's event handler: switches to MQTT-fed mode and feeds. */
-void panel_wdog_mqtt_event(void);
+/* From the control channel, for every line it takes, on any task: a control verb takes or keeps an agent's control. */
+void panel_agent_control_note(const char *line);
 
-/* The panic handler's cause text when this watchdog is the one that fired, else NULL. */
+/* The panic handler's cause text when the display task is the one that stalled, else NULL. */
 const char *panel_wdog_cause(void);

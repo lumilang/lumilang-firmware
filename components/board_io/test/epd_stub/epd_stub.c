@@ -6,10 +6,12 @@
 #include "driver/gpio.h"
 #include "esp_heap_caps.h"
 #include "esp_lcd_panel_io.h"
+#include "esp_task_wdt.h"
 #include "esp_timer.h"
 #include "freertos/task.h"
 
-unsigned epd_stub_now_ms, epd_stub_warnings;
+unsigned epd_stub_now_ms, epd_stub_warnings, epd_stub_unfed_peak_ms;
+static unsigned s_unfed_ms;
 int epd_stub_dma_capable;
 void (*epd_stub_on_tx)(int command, const uint8_t *data, size_t length);
 void (*epd_stub_on_gpio)(int pin, int level);
@@ -90,7 +92,17 @@ void heap_caps_free(void *memory)
 
 void vTaskDelay(TickType_t ticks)
 {
+    s_unfed_ms += ticks;
+    if (s_unfed_ms > epd_stub_unfed_peak_ms) {
+        epd_stub_unfed_peak_ms = s_unfed_ms;
+    }
     epd_stub_advance(ticks);
+}
+
+esp_err_t esp_task_wdt_reset(void)
+{
+    s_unfed_ms = 0;
+    return ESP_OK;
 }
 
 esp_err_t esp_timer_create(const esp_timer_create_args_t *args, esp_timer_handle_t *out)

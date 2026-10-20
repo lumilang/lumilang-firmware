@@ -183,6 +183,7 @@ bool panel_ota_mqtt_assemble_text(char *buf, size_t buf_cap, int *textn, bool *o
 
 #include "ota_screen.h"
 #include "panel.h"
+#include "panel_wdog.h"
 #include "store_url.h"
 
 static const char *TAG = "otaflash";
@@ -775,6 +776,7 @@ static void do_data(const char *d, int n, int off, int total)
         return;
     }
     s.touched_us = esp_timer_get_time();
+    panel_agent_control_note("OTA");   /* @req DEV-41: a push can outlast the control period */
 
     if (total < 4) {
         /* Nothing to place it by. Refused rather than dropped: a chunk this

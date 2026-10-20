@@ -40,7 +40,6 @@
 #include "panel_plug_mqtt.h"
 #include "panel_plug_req.h"
 #include "panel_setup_mqtt.h"
-#include "panel_wdog.h"
 
 /* ESP_PLATFORM, not PANEL_SIM.
  *
@@ -129,7 +128,7 @@ static TaskHandle_t           s_pub;
 static vprintf_like_t         s_prev;
 static volatile uint32_t      s_dropped;
 static char                   s_topic[64];
-static char                   s_alive[64];   /* @req DEV-27: a QoS 1 beat whose PUBACK is an event on an idle link */
+static char                   s_alive[64];   /* a QoS 1 beat once a minute; no watchdog reads it */
 static volatile bool          s_connected;
 
 /* Who this client is: the ident id from cap_ident_mqtt_id(), the call every broker client makes, and nothing else; the session is
@@ -328,13 +327,7 @@ static void on_mqtt(void *arg, esp_event_base_t base, int32_t id, void *data)
     (void) arg; (void) base;
     esp_mqtt_event_handle_t ev = (esp_mqtt_event_handle_t) data;
     switch ((esp_mqtt_event_id_t) id) {
-    /* Only events the broker caused feed the watchdog; a failing reconnect's ERROR and DISCONNECTED do not. @req DEV-27 */
-    case MQTT_EVENT_PUBLISHED:
-    case MQTT_EVENT_SUBSCRIBED:
-        panel_wdog_mqtt_event();
-        break;
     case MQTT_EVENT_CONNECTED:
-        panel_wdog_mqtt_event();
         s_connected = true;
         /* QoS 0: a dropped trigger costs nothing the watch task's own
          * timer does not already cover within the next minute, and this
@@ -377,7 +370,6 @@ static void on_mqtt(void *arg, esp_event_base_t base, int32_t id, void *data)
         panel_plug_mqtt_reset("the broker session dropped");
         break;
     case MQTT_EVENT_DATA:
-        panel_wdog_mqtt_event();
         if (ev) {
             on_data(ev);
         }

@@ -1,0 +1,187 @@
+#!/usr/bin/env python3
+"""The two watches on the booted panel (QEMU esp32c3, a PANEL_CRASH_TEST image with mqtt-link, which carries the WDOG verb):
+queries alone never start the agent-control period and the panel is not restarted in plain operation past 5 minutes;
+control then silence restarts it at the period with the cause recorded, further control extends it, a query does not,
+FOLLOW RELEASE ends it; a display loop that is blocked or spinning is reset in seconds with the cause "ui stalled".
+
+Full or tiny lab, one QEMU at a time, about 10 minutes:
+
+    PANEL_CRASH_TEST=1 python3 panel/test/qemu_watchdog.py [--no-build] [--quick]
+
+`--quick` skips the 5-minute plain-operation wait, `--only plain|lapse|stall` runs one group. QEMU delivers no timer-group
+watchdog interrupt (esp32c3 and esp32s3), so the stall cases end through the expiry's own IDF path (`WDOG fire`) and the
+hardware reset is only proved on glass.
+
+@req DEV-27
+@req DEV-41
+"""
+import argparse
+import os
+import re
+import subprocess
+import sys
+import time
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parent.parent.parent
+sys.path.insert(0, str(ROOT / "panel" / "tools"))
+import espsim  # noqa: E402  - the emulator's own console helpers
+
+os.environ.setdefault("SIM_DISPLAY", "none")   # headless: nothing here reads a pixel
+ESPSIM = [sys.executable, str(ROOT / "panel" / "tools" / "espsim.py")]   # a tinylab's espsim is a shell function
+
+RESET = r"ESP-ROM:"   # the ROM banner: the chip restarted
+LAPSE_MS = 20000
+STALL_SECONDS = 15          # the display watchdog's timeout
+fails = []
+
+
+def check(ok, what):
+    print(f"  {'ok  ' if ok else 'FAIL'}  {what}", flush=True)
+    if not ok:
+        fails.append(what)
+
+
+def boot():
+    subprocess.run([*ESPSIM, "stop"], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+    subprocess.run([*ESPSIM, "start"], check=True, stdout=subprocess.DEVNULL)
+    subprocess.run([*ESPSIM, "wait-boot", "--timeout", "180"], check=True, stdout=subprocess.DEVNULL)
+
+
+def state():
+    off = espsim.log_size()
+    espsim.send("WDOG state")
+    said = espsim.wait_for(r'@@WDOG \{"taken":(true|false)[^\n]*\}', off, 10.0) or ""
+    found = re.search(r'"taken":(true|false)', said)
+    return found is not None and found[1] == "true"
+
+
+def pass_age_ms():
+    off = espsim.log_size()
+    espsim.send("WDOG state")
+    said = espsim.wait_for(r'"pass_age_ms":\d+', off, 10.0) or ""
+    found = re.search(r'"pass_age_ms":(\d+)', said)
+    return int(found[1]) if found else None
+
+
+def restart_after(off, timeout):
+    """Seconds until the chip restarts, or None."""
+    began = time.monotonic()
+    said = espsim.wait_for(RESET, off, timeout)
+    return (time.monotonic() - began) if said else None
+
+
+def settle(off):
+    """Past the boot that followed the restart seen since `off`, to where verbs are answered."""
+    if not espsim.wait_for(r"@@READY", off, 120.0):
+        raise SystemExit("the panel did not come back after its restart")
+    time.sleep(3)
+
+
+def lapse_case():
+    espsim.send(f"WDOG lapse {LAPSE_MS}")
+    check(not state(), "after boot nobody has control")
+    for verb in ("ALIVE", "HEALTH", "INFO", "MEM", "PLUGLIST", "FOLLOW"):
+        espsim.send(verb)
+        time.sleep(0.5)
+    check(not state(), "queries (ALIVE, HEALTH, INFO, MEM, PLUGLIST, FOLLOW) take no control")
+
+    off = espsim.log_size()
+    espsim.send("TAP 5 5")
+    began = time.monotonic()
+    check(state(), "a TAP takes control")
+    time.sleep(LAPSE_MS / 2000)
+    for verb in ("ALIVE", "HEALTH"):
+        espsim.send(verb)
+    after = restart_after(off, LAPSE_MS / 1000 + 25)
+    took = None if after is None else time.monotonic() - began
+    check(took is not None and LAPSE_MS / 1000 - 2 <= took <= LAPSE_MS / 1000 + 12,
+          f"silence after control restarts the panel at the period, queries not extending it ({took and round(took, 1)} s, want ~{LAPSE_MS // 1000})")
+    settle(off)
+    log = espsim.log_since(off)
+    check('"kind":"restart"' in log and "agent control lapsed" in log,
+          "...and the fault record names it: kind restart, cause agent control lapsed")
+    check(not re.search(r"Guru|abort\(\)|panic", log), "...and it is a decided restart, not a panic")
+    check(not state(), "...and the restarted panel starts with no control taken")
+
+
+def extend_case():
+    espsim.send(f"WDOG lapse {LAPSE_MS}")
+    off = espsim.log_size()
+    began = time.monotonic()
+    for _ in range(5):   # five taps 8 s apart: 40 s, twice the period
+        espsim.send("TREE")
+        time.sleep(8)
+    survived = restart_after(off, 0.1) is None
+    check(survived, f"a control verb every 8 s keeps the panel up past the period ({round(time.monotonic() - began)} s)")
+    check(state(), "...and control is still taken")
+    off = espsim.log_size()
+    check(restart_after(off, LAPSE_MS / 1000 + 25) is not None, "then silence restarts it")
+    settle(off)
+
+
+def release_case():
+    espsim.send(f"WDOG lapse {LAPSE_MS}")
+    off = espsim.log_size()
+    espsim.send("FOLLOW HOLD")
+    check(state(), "FOLLOW HOLD takes control")
+    espsim.send("FOLLOW RELEASE")
+    check(not state(), "FOLLOW RELEASE gives it up")
+    check(restart_after(off, LAPSE_MS / 1000 + 15) is None, "...and no restart follows")
+
+
+def plain_case(seconds):
+    off = espsim.log_size()
+    began = time.monotonic()
+    while time.monotonic() - began < seconds:
+        espsim.send("HEALTH")
+        time.sleep(20)
+    check(restart_after(off, 0.1) is None and not state(),
+          f"{seconds} s of queries only: no restart, no control (default period, past 300 s)")
+
+
+def stall_case(how):
+    """QEMU delivers no timer-group watchdog interrupt, so `WDOG fire` runs the expiry's own IDF path once the loop is overdue."""
+    time.sleep(STALL_SECONDS + 3)   # a loop that never passed would be overdue by now
+    age = pass_age_ms()
+    check(age is not None and age < 2000, f"a healthy display loop passes continuously (last pass {age} ms ago)")
+    boot_log = espsim.log_size()
+    espsim.send(f"WDOG {how}")
+    time.sleep(STALL_SECONDS / 2)
+    espsim.send("WDOG fire")
+    check(espsim.wait_for(r"@@WDOG not due", boot_log, 3.0) is not None and restart_after(boot_log, 1.0) is None,
+          f"a display loop that is {how} is not yet overdue half the timeout in")
+    time.sleep(STALL_SECONDS / 2 + 1)
+    espsim.send("WDOG fire")
+    took = restart_after(boot_log, 20)
+    check(took is not None, f"a display loop that has been {how} past {STALL_SECONDS} s ends in a reset through the watchdog's own path")
+    settle(boot_log)
+    log = espsim.log_since(boot_log)
+    check('"cause":"ui stalled"' in log and '"kind":"twdt"' in log, "...and the fault record says kind twdt, cause ui stalled")
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
+    parser.add_argument("--no-build", action="store_true", help="boot the last build")
+    parser.add_argument("--quick", action="store_true", help="skip the 5-minute plain-operation wait")
+    parser.add_argument("--only", choices=("plain", "lapse", "stall"), help="one group of cases")
+    args = parser.parse_args()
+    if not args.no_build:
+        subprocess.run([*ESPSIM, "build", "launcher", "mqtt-link"], check=True)
+    boot()
+    if args.only == "plain" or (not args.only and not args.quick):
+        plain_case(330)
+    if args.only in (None, "lapse"):
+        lapse_case()
+        extend_case()
+        release_case()
+    if args.only in (None, "stall"):
+        stall_case("hang")
+        stall_case("spin")
+    subprocess.run([*ESPSIM, "stop"], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+    print(f"qemu_watchdog: {len(fails)} failed")
+    return 1 if fails else 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

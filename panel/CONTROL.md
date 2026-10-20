@@ -41,6 +41,9 @@ owns it, not its wire format.
 | `HEAPTASKS` | per-task heap usage (`CONFIG_HEAP_TASK_TRACKING` builds only) |
 | `HEAPTRACE` | `tools/heaptrace.py`'s allocation trace (`MEA-2`; `CONFIG_HEAP_TRACING_STANDALONE` builds only) |
 | `CRASH fault\|abort\|overflow\|twdt` | reset the panel on purpose, to prove the fault report (`DEV-21`; `PANEL_CRASH_TEST` builds only, registered through `cap_control`) |
+| `WDOG hang\|spin\|state\|lapse <ms>\|fire` | stop the display loop (blocked, busy), read the watchdogs, shorten the control period, run the stall's expiry path (`DEV-27`, `DEV-41`; `PANEL_CRASH_TEST` builds only) |
+
+Control (`DEV-41`): the first of `TAP`, `DOWN`, `MOVE`, `UP`, `SWIPE`, `NEXTAPP`, `RECYCLER`, `TREE`, `SCROLL`, `SCROLLTO`, `PLUGSTART`, `PLUGSTOP`, `FOLLOW HOLD` or a `dn/ota` message starts a five-minute period that each further one restarts; the panel restarts when it lapses (cause `agent control lapsed`), and `FOLLOW RELEASE` ends it. Queries and plugin verbs never count (`panel/main/control_lapse.c`).
 
 ## Bench only (`panel/main/sim_control.c`, `PANEL_SIM` builds)
 

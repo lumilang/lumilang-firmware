@@ -8,6 +8,7 @@
 #include "epd_panel.h"
 #include "epd_stub.h"
 #include "esp_lcd_panel_interface.h"
+#include "esp_task_wdt.h"
 
 #define BUSY_PIN 6
 #define RESET_PIN 5
@@ -101,6 +102,7 @@ static void draw(esp_lcd_panel_handle_t panel, const void *frame, int width, int
     printf("-- %s\n", label);
     int before = s_done_count;
     panel->draw_bitmap(panel, 0, 0, width, height, frame);
+    esp_task_wdt_reset();   /* the display loop's next pass */
     epd_stub_advance(wait_ms);
     flush_line();
     expect(s_done_count == before + 1, label);
@@ -154,6 +156,7 @@ static void run_controller(epd_controller_t controller, int width, int height, b
     int before = s_done_count;
     unsigned warned = epd_stub_warnings, started = epd_stub_now_ms;
     panel->draw_bitmap(panel, 0, 0, width, height, colour ? plain : first);
+    esp_task_wdt_reset();
     expect(s_done_count == before, "a stuck BUSY does not finish early");
     while (s_done_count == before && epd_stub_now_ms - started < 100000) {
         epd_stub_advance(100);
@@ -180,5 +183,6 @@ int main(void)
 #if PANEL_EPD_COLOUR
     run_controller(EPD_SSD1683, 400, 300, true, "ssd1683");
 #endif
+    expect(epd_stub_unfed_peak_ms < 15000, "no wait on the display task outlasts the display watchdog without a feed");
     return s_failures ? 1 : 0;
 }
