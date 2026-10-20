@@ -47,3 +47,36 @@ set 16 1
   -> -2
 set -1 1
   -> -2
+# PCF8574: power on, touch reset P0 low, supply P3 high, panel reset P4 low then let go, touch reset let go
+bare present -> acknowledged
+open -> 0 port ff
+bare set 0 0
+bare write fe (1 byte)
+bare set 3 1
+bare write fe (1 byte)
+bare set 4 0
+bare write ee (1 byte)
+bare set 4 1
+bare write fe (1 byte)
+bare set 0 1
+bare write ff (1 byte)
+# a pin let go and the supply switched off again
+bare set 3 0
+bare write f7 (1 byte)
+port f7
+# a chip that does not answer its address: nothing written
+bare present -> silent
+open -> 263
+# a write the bus refuses leaves the port as it was
+bare present -> acknowledged
+bare set 1 0
+bare write fd (1 byte)
+bare set 2 0
+bare write f9 (1 byte)
+  -> 263
+port fd
+# a pin the chip does not have
+bare set 8 1
+  -> -2
+bare set -1 1
+  -> -2

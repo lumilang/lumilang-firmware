@@ -248,12 +248,25 @@ def check_expander_map(directory):
     maps = table_rows("board_io_expander_map.c", "MAPS", r"\.kind = BOARD_IO_EXPANDER_(\w+)")
     opens = table_rows("board_io_expander.c", "EXPANDER_DRIVERS", r"\{BOARD_IO_EXPANDER_(\w+), mapped_open, \w+\}")
     check(sorted(maps) == sorted(opens), f"register maps {maps} against the drivers that open them {opens}")
+    # HW-161: a slip in the register-less form (PCF8574) changes the golden trace or the exit code.
+    for what, old, new in (("the port does not start high", ".port = 0xFF", ".port = 0x00"),
+                           ("a high level clears the pin", "(uint8_t) (chip->port | 1u << pin) : (uint8_t) (chip->port & ~(1u << pin))",
+                            "(uint8_t) (chip->port & ~(1u << pin)) : (uint8_t) (chip->port | 1u << pin)"),
+                           ("a refused write is remembered", "chip->port = result ? chip->port : port;", "chip->port = port;"),
+                           ("an absent chip is taken for present", "return wire.present(wire.context);", "(void) wire; return 0;"),
+                           ("pin 8 is taken for a pin", "if (pin < 0 || pin >= 8) {", "if (pin < 0 || pin >= 16) {")):
+        mutant = Path(directory) / "mutant_expander_map"
+        built = subprocess.run(["cc", "-std=gnu11", f"-I{COMPONENT / 'include'}", "-o", str(mutant), str(MAP_TEST),
+                                str(mutated(directory, "board_io_expander_map.c", old, new))], capture_output=True, text=True)
+        ran = subprocess.run([str(mutant)], capture_output=True, text=True) if built.returncode == 0 else None
+        check(ran is not None and (ran.returncode != 0 or ran.stdout != golden), f"register-less mutant not caught: {what}")
 
 
 def check_expander(program):
     """HW-67: chip names, and one io_expander block read the same by boardnvs (NVS) and mksite (setup line)."""
     for chip, want in {"CH422G": "ch422g", "TCA9554": "tca9554", "PCA9554A": "tca9554", "XL9535": "xl9535",
-                       "PI4IOE5V6408": "pi4ioe5v6408", "": "none", "PCA9557": "tca9554", "AW9523": "aw9523", "XL9555": "xl9535"}.items():
+                       "PI4IOE5V6408": "pi4ioe5v6408", "": "none", "PCA9557": "tca9554", "AW9523": "aw9523", "XL9555": "xl9535",
+                       "PCF8574": "pcf8574", "PCF8574A": "pcf8574"}.items():
         got = subprocess.run([str(program), "expander", chip or " "], capture_output=True, text=True,
                              check=True).stdout.strip()
         check(got == want, f"expander {chip!r} is {got}, expected {want}")
@@ -262,7 +275,8 @@ def check_expander(program):
         got = subprocess.run([str(program), "expander", chip], capture_output=True, text=True, check=True).stdout.strip()
         check(got == kind.lower(), f"the probe's layout {chip} is kind {kind}, the chip table reads it as {got}")
     drivers = table_rows("board_io_expander.c", "EXPANDER_DRIVERS", r"\{BOARD_IO_EXPANDER_(\w+),")
-    check(sorted(kind for _, kind in layouts) == sorted(drivers), f"register layouts {layouts} against the drivers {drivers}")
+    bare = table_rows("board_io_expander.c", "EXPANDER_DRIVERS", r"\{BOARD_IO_EXPANDER_(\w+), pcf8574_open,")
+    check(sorted([kind for _, kind in layouts] + bare) == sorted(drivers), f"register layouts {layouts} and the register-less {bare} against the drivers {drivers}")
     sys.path.insert(0, str(ROOT / "tools"))
     import boardgen
     import mksite

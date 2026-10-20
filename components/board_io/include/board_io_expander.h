@@ -22,5 +22,5 @@ uint16_t board_io_expander_claims(board_io_expander_kind_t kind);
 /* `pin` driven as an output at `level`. CH422G pins 0-7 are its IO0-IO7; AW9523 pins 0-7 are P0_0-P0_7 and 8-15 P1_0-P1_7. */
 esp_err_t board_io_expander_set(board_io_expander_handle_t expander, int pin, bool level);
 /* `pin` an input on the chip's pull-up, never driven high: a line in a lower-voltage domain (the Tab5's LCD
- * reset). ESP_ERR_NOT_SUPPORTED on a chip with no pull-up control here (all but the PI4IOE5V6408). */
+ * reset). A PCF8574 writes the pin high. ESP_ERR_NOT_SUPPORTED on any other chip. */
 esp_err_t board_io_expander_release(board_io_expander_handle_t expander, int pin);

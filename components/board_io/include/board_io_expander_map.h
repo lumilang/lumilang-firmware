@@ -49,11 +49,13 @@ const board_io_expander_layout_t *board_io_expander_layout_named(const char *nam
 /* NULL for a kind with no layout. */
 const board_io_expander_layout_t *board_io_expander_layout_of(board_io_expander_kind_t kind);
 
-/* bytes[0] is the register, the rest its values. Nonzero is the bus's own error, passed up unchanged. */
+/* bytes[0] is the register, the rest its values. Nonzero is the bus's own error, passed up unchanged. `present` asks whether
+ * the chip acknowledges its address, sending it no data (a register-less chip only). */
 typedef struct {
     void *context;
     int (*write)(void *context, const uint8_t *bytes, size_t count);
     int (*read)(void *context, uint8_t register_index, uint8_t *value);
+    int (*present)(void *context);
 } board_io_expander_wire_t;
 
 enum { BOARD_IO_MAPPED_NOT_FOUND = -1, BOARD_IO_MAPPED_RANGE = -2 };
@@ -73,3 +75,16 @@ int board_io_mapped_open(board_io_mapped_expander_t *chip, const board_io_expand
                          board_io_expander_wire_t wire);
 /* Output latch first, then direction, so the pin never takes a stale level; a write already in the registers is skipped. */
 int board_io_mapped_set(board_io_mapped_expander_t *chip, int pin, bool level);
+
+/* @req HW-161. A register-less chip (PCF8574, PCF8574A; TI SCPS068K 7.1 and 7.3.1, SCPS069H alike): the one byte written is the whole
+ * port, a 1 lets a pin go to its weak pull-up (the input idiom) and a 0 drives it low, and nothing is read back, so the port
+ * starts at the power-on value 0xFF (all high) whatever an earlier boot left. */
+typedef struct {
+    board_io_expander_wire_t wire;
+    uint8_t                  port;   /* as last written */
+} board_io_bare_expander_t;
+
+/* Sends no data: the chip must only acknowledge its address (wire.present), else that error is returned. */
+int board_io_bare_open(board_io_bare_expander_t *chip, board_io_expander_wire_t wire);
+/* `pin` 0-7 at `level` in the port byte, then the whole byte written; RANGE for any other pin. A failed write leaves the shadow as it was. */
+int board_io_bare_set(board_io_bare_expander_t *chip, int pin, bool level);

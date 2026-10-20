@@ -114,3 +114,20 @@ int board_io_mapped_set(board_io_mapped_expander_t *chip, int pin, bool level)
     }
     return result;
 }
+
+int board_io_bare_open(board_io_bare_expander_t *chip, board_io_expander_wire_t wire)
+{
+    *chip = (board_io_bare_expander_t) {.wire = wire, .port = 0xFF};
+    return wire.present(wire.context);
+}
+
+int board_io_bare_set(board_io_bare_expander_t *chip, int pin, bool level)
+{
+    if (pin < 0 || pin >= 8) {
+        return BOARD_IO_MAPPED_RANGE;
+    }
+    const uint8_t port = level ? (uint8_t) (chip->port | 1u << pin) : (uint8_t) (chip->port & ~(1u << pin));
+    int result = chip->wire.write(chip->wire.context, &port, 1);
+    chip->port = result ? chip->port : port;
+    return result;
+}

@@ -51,6 +51,65 @@ static void set(board_io_mapped_expander_t *chip, int pin, bool level)
     }
 }
 
+typedef struct {
+    bool absent;
+    int  fail_write_on, writes;
+} bare_fake_t;
+
+static int bare_write(void *context, const uint8_t *bytes, size_t count)
+{
+    bare_fake_t *fake = context;
+    printf("bare write %02x (%zu byte)\n", bytes[0], count);
+    return ++fake->writes == fake->fail_write_on ? 0x107 : 0;
+}
+
+static int bare_present(void *context)
+{
+    bare_fake_t *fake = context;
+    printf("bare present -> %s\n", fake->absent ? "silent" : "acknowledged");
+    return fake->absent ? 0x107 : 0;
+}
+
+static void bare_set(board_io_bare_expander_t *chip, int pin, bool level)
+{
+    printf("bare set %d %d\n", pin, level);
+    int result = board_io_bare_set(chip, pin, level);
+    if (result) {
+        printf("  -> %d\n", result);
+    }
+}
+
+/* The CrowPanel 2.1 rotary's PCF8574 at 0x21 (TI SCPS068K 7.1, 7.3.1): no registers, one byte is the port, power-on all high. */
+static void bare_cases(void)
+{
+    bare_fake_t fake = {0};
+    board_io_bare_expander_t chip;
+    board_io_expander_wire_t wire = {.context = &fake, .write = bare_write, .present = bare_present};
+    printf("# PCF8574: power on, touch reset P0 low, supply P3 high, panel reset P4 low then let go, touch reset let go\n");
+    int opened = board_io_bare_open(&chip, wire);
+    printf("open -> %d port %02x\n", opened, chip.port);
+    bare_set(&chip, 0, false);
+    bare_set(&chip, 3, true);
+    bare_set(&chip, 4, false);
+    bare_set(&chip, 4, true);
+    bare_set(&chip, 0, true);
+    printf("# a pin let go and the supply switched off again\n");
+    bare_set(&chip, 3, false);
+    printf("port %02x\n", chip.port);
+    printf("# a chip that does not answer its address: nothing written\n");
+    fake = (bare_fake_t) {.absent = true};
+    printf("open -> %d\n", board_io_bare_open(&chip, wire));
+    printf("# a write the bus refuses leaves the port as it was\n");
+    fake = (bare_fake_t) {.fail_write_on = 2};
+    board_io_bare_open(&chip, wire);
+    bare_set(&chip, 1, false);
+    bare_set(&chip, 2, false);
+    printf("port %02x\n", chip.port);
+    printf("# a pin the chip does not have\n");
+    bare_set(&chip, 8, true);
+    bare_set(&chip, -1, true);
+}
+
 int main(void)
 {
     const board_io_expander_map_t *map = board_io_expander_map_of(BOARD_IO_EXPANDER_AW9523);
@@ -73,7 +132,7 @@ int main(void)
 
     printf("# AD35-S3: backlight off on P1_0 (active low), reset P1_6 pulsed, then a port 0 pin\n");
     aw9523_power_on(&fake);
-    board_io_expander_wire_t wire = {&fake, fake_write, fake_read};
+    board_io_expander_wire_t wire = {.context = &fake, .write = fake_write, .read = fake_read};
     printf("open -> %d\n", board_io_mapped_open(&chip, map, wire));
     set(&chip, 8, true);
     set(&chip, 14, false);
@@ -104,5 +163,6 @@ int main(void)
     printf("# a pin the chip does not have\n");
     set(&chip, 16, true);
     set(&chip, -1, true);
+    bare_cases();
     return 0;
 }

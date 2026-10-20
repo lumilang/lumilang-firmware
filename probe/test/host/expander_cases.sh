@@ -22,8 +22,8 @@ one 'expander_ops=bus:1/2 open:4@0x43 0x43.P3=0 0x43.P4=1 0x43.P4=0 0x43.P3=1 0x
     "$BASE" 'lamp map expio=3,4,-1,-1,-1,-1,-1 explow=0' "$PINS" 'lamp white=1 hold=1000'
 one 'expander_ops=bus:1/2 open:4@0x43 0x43.P3=0 0x43.P4=0 0x43.P4=up 0x43.P3=1' \
     "$BASE" 'lamp map expio=3,4,-1,-1,-1,-1,-1 explow=2 expup=2' "$PINS" 'lamp white=1 hold=1000'
-# HW-161: each chip board_io gained is opened by the probe's lamp through the same lines module (kinds: TCA9554 2, XL9535 3, AW9523 5).
-for chip in 'PCA9557 24 open:2@0x18 0x18' 'XL9555 32 open:3@0x20 0x20' 'AW9523 88 open:5@0x58 0x58'; do
+# HW-161: each chip board_io gained is opened by the probe's lamp through the same lines module (kinds: TCA9554 2, XL9535 3, AW9523 5, PCF8574 6).
+for chip in 'PCA9557 24 open:2@0x18 0x18' 'XL9555 32 open:3@0x20 0x20' 'AW9523 88 open:5@0x58 0x58' 'PCF8574 33 open:6@0x21 0x21'; do
     set -- $chip
     one "expander_ops=bus:1/2 $3 $4.P3=0 $4.P4=0 $4.P4=1 $4.P3=1" \
         "lamp map id=x ctrl=ST7789 bus=i80 w=170 h=320 dw=8 exp=$1 expa=$2 expbus=1,2" 'lamp map expio=3,4,-1,-1,-1,-1,-1 explow=2' "$PINS" 'lamp white=1 hold=1000'

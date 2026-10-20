@@ -189,6 +189,7 @@ static const struct {
     {"9555", BOARD_IO_EXPANDER_XL9535},   /* Xinluda XL9535/XL9555 rev 2.2 tables 3-14: one data sheet, the TCA9535 registers, every pin an input at power-up */
     {"6408", BOARD_IO_EXPANDER_PI4IOE5V6408},
     {"9523", BOARD_IO_EXPANDER_AW9523},
+    {"8574", BOARD_IO_EXPANDER_PCF8574},   /* TI SCPS068K (PCF8574, 0x20-0x27) and SCPS069H (PCF8574A, 0x38-0x3F) section 7: no registers */
 };
 
 board_io_expander_kind_t board_io_expander_kind(const char *chip)
@@ -333,7 +334,7 @@ static void put_name_tokens(board_io_json_t *json)
 
 static void put_touch_and_expanders(board_io_json_t *json)
 {
-    static const char *const EXPANDER_NAMES[BOARD_IO_EXPANDER_KIND_COUNT] = {"none", "ch422g", "tca9554", "xl9535", "pi4ioe5v6408", "aw9523"};
+    static const char *const EXPANDER_NAMES[BOARD_IO_EXPANDER_KIND_COUNT] = {"none", "ch422g", "tca9554", "xl9535", "pi4ioe5v6408", "aw9523", "pcf8574"};
     board_io_json_put(json, "\"touch\":[");
     for (size_t family = 0; family < TOUCH_FAMILY_COUNT; family++) {
         board_io_json_put(json, "%s{\"family\":\"%s\",\"spi\":%s,\"tokens\":[", family ? "," : "", TOUCH_FAMILIES[family].name,
