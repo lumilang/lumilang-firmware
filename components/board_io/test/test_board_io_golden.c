@@ -196,6 +196,13 @@ esp_err_t esp_lcd_panel_invert_color(esp_lcd_panel_handle_t panel, bool on)
     return ESP_OK;
 }
 
+esp_err_t esp_lcd_panel_swap_xy(esp_lcd_panel_handle_t panel, bool swap_axes)
+{
+    (void) panel;
+    lcd_trace_line("panel_swap_xy %d", swap_axes);
+    return ESP_OK;
+}
+
 esp_err_t esp_lcd_panel_mirror(esp_lcd_panel_handle_t panel, bool mirror_x, bool mirror_y)
 {
     (void) panel;
@@ -301,21 +308,6 @@ static esp_lcd_panel_io_handle_t open_bus(const golden_case_t *golden, board_io_
     return io;
 }
 
-/* panel_display.c window_and_invert() */
-static void window_and_invert(const golden_case_t *golden, esp_lcd_panel_handle_t panel, board_io_panel_kind_t kind)
-{
-    if (golden->gap_x || golden->gap_y) {
-        esp_lcd_panel_set_gap(panel, golden->gap_x, golden->gap_y);
-    }
-    bool restate = kind == BOARD_IO_PANEL_ST7735;
-    if (has_flag(golden, "invert") || restate) {
-        esp_lcd_panel_invert_color(panel, has_flag(golden, "invert"));
-    }
-    if (restate) {
-        esp_lcd_panel_mirror(panel, false, false);
-    }
-}
-
 /* False when panel_display.c would not bring this case up. */
 static bool choose_driver(const golden_case_t *golden, board_io_panel_kind_t *kind)
 {
@@ -354,14 +346,30 @@ static void run_case(const golden_case_t *golden)
     };
     esp_lcd_panel_handle_t panel = NULL;
     board_io_panel_driver(kind)->create(&args, &panel);
-    esp_lcd_panel_reset(panel);
-    esp_lcd_panel_init(panel);
-    window_and_invert(golden, panel, kind);
-    esp_lcd_panel_disp_on_off(panel, true);
+    bool restate = kind == BOARD_IO_PANEL_ST7735;   /* panel_display.c screen_start() */
+    board_io_screen_start_t start = {.gap_x = golden->gap_x, .gap_y = golden->gap_y, .set_invert = has_flag(golden, "invert") || restate,
+                                     .invert = has_flag(golden, "invert"), .set_mirror = restate};
+    board_io_screen_start(panel, &start);
+}
+
+/* Every step set to a value no board uses, so a slip in any argument or in the order shows (the boards leave mirror and swap alone). */
+static void screen_start_case(void)
+{
+    struct sim_lcd_panel bare = {0};   /* no driver: panel_init has no stand-in rows to trace */
+    esp_lcd_panel_handle_t panel = &bare;
+    board_io_screen_start_t start = {.set_swap_axes = true, .swap_axes = true, .gap_x = 3, .gap_y = 4, .set_invert = true, .invert = true,
+                                     .set_mirror = true, .mirror_x = true, .mirror_y = false};
+    lcd_trace_reset();
+    board_io_screen_start(panel, &start);
+    printf("== screen_start\n%s", lcd_trace_text());
 }
 
 int main(int argc, char **argv)
 {
+    if (argc == 2 && !strcmp(argv[1], "screen_start")) {
+        screen_start_case();
+        return 0;
+    }
     if (argc != 2) {
         fprintf(stderr, "usage: test_board_io_golden cases.tsv\n");
         return 2;

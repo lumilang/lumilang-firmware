@@ -1,0 +1,8 @@
+== screen_start
+panel_reset
+panel_init
+panel_swap_xy 1
+panel_gap 3 4
+panel_invert 1
+panel_mirror 1 0
+panel_disp_on 1

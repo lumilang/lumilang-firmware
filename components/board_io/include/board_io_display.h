@@ -94,6 +94,19 @@ typedef struct {
     board_io_panel_create_t create;
 } board_io_panel_driver_t;
 
+/* @req HW-152. What a panel is told once its driver exists, in the one order both firmwares use: reset, init, swap, window offset,
+ * inversion, mirror, display on. A step left unset is not sent; the panel swaps before any pixel, since a portrait-native window
+ * addressed as landscape puts every column past its end. */
+typedef struct {
+    bool set_swap_axes, swap_axes;
+    int  gap_x, gap_y;                 /* both 0: none */
+    bool set_invert, invert;
+    bool set_mirror, mirror_x, mirror_y;
+} board_io_screen_start_t;
+
+/* Every step is attempted, the first error returned: the probe goes on past a driver that lacks one, the panel aborts on it. */
+esp_err_t board_io_screen_start(esp_lcd_panel_handle_t panel, const board_io_screen_start_t *start);
+
 /* `kind`'s row, or NULL when this image carries no driver for it. */
 const board_io_panel_driver_t *board_io_panel_driver(board_io_panel_kind_t kind);
 

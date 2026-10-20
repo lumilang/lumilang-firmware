@@ -1344,18 +1344,12 @@ static esp_err_t start_dsi(const panel_config_t *c)
 
 /* The controller's window offset (@req HW-4) and colour inversion. @req HW-65: an ST7735's default init resets
  * MADCTL with a software reset, its BGR bit too, so both are restated from the line. */
-static void window_and_invert(const panel_config_t *c)
+static board_io_screen_start_t screen_start(const panel_config_t *config)
 {
-    if (c->gap_x || c->gap_y) {
-        ESP_ERROR_CHECK(esp_lcd_panel_set_gap(s_panel, c->gap_x, c->gap_y));
-    }
     bool restate = !s_is_epd && s_kind == BOARD_IO_PANEL_ST7735;
-    if (c->invert || restate) {
-        ESP_ERROR_CHECK(esp_lcd_panel_invert_color(s_panel, c->invert));
-    }
-    if (restate) {
-        ESP_ERROR_CHECK(esp_lcd_panel_mirror(s_panel, false, false));   /* the rotation's starting state */
-    }
+    return (board_io_screen_start_t) {.gap_x = config->gap_x, .gap_y = config->gap_y,
+                                      .set_invert = config->invert || restate, .invert = config->invert,
+                                      .set_mirror = restate};   /* the rotation's starting state: mirror off */
 }
 
 /* @req HW-65. A controller with no driver here is refused, said, before its bus opens; one the
@@ -1912,10 +1906,8 @@ static esp_err_t start_lcd(const panel_config_t *c, int span)
     s_io = io;
 
     start_panel_driver(c, io, span);
-    ESP_ERROR_CHECK(esp_lcd_panel_reset(s_panel));
-    ESP_ERROR_CHECK(esp_lcd_panel_init(s_panel));
-    window_and_invert(c);
-    ESP_ERROR_CHECK(esp_lcd_panel_disp_on_off(s_panel, true));
+    board_io_screen_start_t start = screen_start(c);
+    ESP_ERROR_CHECK(board_io_screen_start(s_panel, &start));
     return ESP_OK;
 }
 

@@ -1,4 +1,4 @@
-/* @req HW-157. What board_io_panel.c and board_io_st7701.c name and test_board_io_line.c never calls, so they link. No
+/* @req HW-157. What board_io_panel.c (screen start included) and board_io_st7701.c name and test_board_io_line.c never calls, so they link. No
  * includes on purpose: the IDF stubs' prototypes would not match. */
 #include <stdlib.h>
 
@@ -8,4 +8,6 @@ NEVER_CALLED(esp_lcd_new_panel_st7796) NEVER_CALLED(esp_lcd_new_panel_gc9a01) NE
 NEVER_CALLED(esp_lcd_new_panel_axs15231b) NEVER_CALLED(esp_lcd_new_panel_sh8601) NEVER_CALLED(esp_lcd_new_panel_co5300)
 NEVER_CALLED(epd_panel_new) NEVER_CALLED(dcs_panel_new) NEVER_CALLED(vTaskDelay) NEVER_CALLED(gpio_set_level) NEVER_CALLED(gpio_config)
 NEVER_CALLED(esp_rom_delay_us)
+NEVER_CALLED(esp_lcd_panel_reset) NEVER_CALLED(esp_lcd_panel_init) NEVER_CALLED(esp_lcd_panel_set_gap) NEVER_CALLED(esp_lcd_panel_disp_on_off)
+NEVER_CALLED(esp_lcd_panel_swap_xy) NEVER_CALLED(esp_lcd_panel_invert_color) NEVER_CALLED(esp_lcd_panel_mirror)
 

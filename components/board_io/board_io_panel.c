@@ -254,6 +254,31 @@ const board_io_panel_driver_t *board_io_panel_driver(board_io_panel_kind_t kind)
     return NULL;
 }
 
+esp_err_t board_io_screen_start(esp_lcd_panel_handle_t panel, const board_io_screen_start_t *start)
+{
+    esp_err_t first = esp_lcd_panel_reset(panel);
+    esp_err_t result = esp_lcd_panel_init(panel);
+    first = first ? first : result;
+    if (start->set_swap_axes) {
+        result = esp_lcd_panel_swap_xy(panel, start->swap_axes);
+        first = first ? first : result;
+    }
+    if (start->gap_x || start->gap_y) {
+        result = esp_lcd_panel_set_gap(panel, start->gap_x, start->gap_y);
+        first = first ? first : result;
+    }
+    if (start->set_invert) {
+        result = esp_lcd_panel_invert_color(panel, start->invert);
+        first = first ? first : result;
+    }
+    if (start->set_mirror) {
+        result = esp_lcd_panel_mirror(panel, start->mirror_x, start->mirror_y);
+        first = first ? first : result;
+    }
+    result = esp_lcd_panel_disp_on_off(panel, true);
+    return first ? first : result;
+}
+
 board_io_lcd_choice_t board_io_lcd_choose(const char *controller, board_io_panel_kind_t *kind)
 {
     board_io_panel_kind_t carried[DRIVER_COUNT + 1];   /* + 1: an image may turn every row off */

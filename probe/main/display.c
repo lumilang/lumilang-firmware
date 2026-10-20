@@ -872,11 +872,9 @@ static bool driver_up(const probe_board_t *board, const board_io_panel_driver_t 
         probe_panel_down();
         return false;
     }
-    esp_lcd_panel_reset(s_panel);
-    esp_lcd_panel_init(s_panel);
-    esp_lcd_panel_swap_xy(s_panel, board->swap_xy);
-    esp_lcd_panel_mirror(s_panel, board->mirror_x, board->mirror_y);
-    esp_lcd_panel_disp_on_off(s_panel, true);
+    const board_io_screen_start_t start = {.set_swap_axes = true, .swap_axes = board->swap_xy,
+                                           .set_mirror = true, .mirror_x = board->mirror_x, .mirror_y = board->mirror_y};
+    board_io_screen_start(s_panel, &start);   /* a driver that lacks a step is lit all the same */
     panel_now_up(board);
     return true;
 }
