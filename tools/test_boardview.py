@@ -13,6 +13,7 @@ import yaml
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import boardview  # noqa: E402
+import derived_cache  # noqa: E402
 
 fails = []
 
@@ -293,6 +294,23 @@ def check_bundle_is_generated_not_committed():
     check(done.returncode == 0 and written.read_text() == boardview.bundle_text(boardview.bundle()), f"boardview.py PATH writes the bundle: {done.stderr[-200:]}")
 
 
+def check_derived_cache():
+    """CI-42: a derived value is reused while its inputs keep their size and time, and made again when one changes."""
+    with tempfile.TemporaryDirectory() as scratch:
+        previous, tempfile.tempdir = tempfile.tempdir, scratch
+        try:
+            source, made = Path(scratch) / "source.txt", []
+            source.write_text("one")
+            keep = lambda: made.append(1) or source.read_text()   # noqa: E731
+            first = derived_cache.cached("probe", [source], keep)
+            check(derived_cache.cached("probe", [source], keep) == first == "one" and len(made) == 1, "an unchanged input is reused")
+            source.write_text("three")
+            check(derived_cache.cached("probe", [source], keep) == "three" and len(made) == 2, "a changed input is made again")
+            check(len(list(derived_cache.directory().glob("probe-*.pickle"))) == 1, "the old value is removed")
+        finally:
+            tempfile.tempdir = previous
+
+
 def check_documents():
     link = {"kind": "wiki", "url": "https://example.org/w", "match": "exact"}
     bundle = build(documents={"widget-one": [link], "widget_one": [link], "ghost": [link]})
@@ -318,7 +336,7 @@ def check_committed_sources():
 def main():
     for test in (check_merge_and_aliases, check_revisions, check_three_states, check_reference_size_and_explicit_none,
                  check_none_against_value_is_a_disagreement, check_unknown_never_none, check_sources,
-                 check_disagreements_and_overrides, check_verified, check_regeneration_keeps_hand_values, check_bundle_is_generated_not_committed,
+                 check_disagreements_and_overrides, check_verified, check_regeneration_keeps_hand_values, check_bundle_is_generated_not_committed, check_derived_cache,
                  check_documents, check_committed_sources):
         test()
     if fails:

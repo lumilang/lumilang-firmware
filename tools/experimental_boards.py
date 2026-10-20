@@ -29,6 +29,9 @@ from pathlib import Path
 
 import yaml
 
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+import derived_cache  # noqa: E402
+
 # libyaml where the wheel has it: the pure-Python parser takes about 3 s over the catalogue, every call.
 LOADER = getattr(yaml, "CSafeLoader", yaml.SafeLoader)
 
@@ -640,7 +643,9 @@ def catalogue_document(root=ROOT):
     if key not in DOCUMENTS:
         sys.path.insert(0, str(Path(__file__).resolve().parent / "harvest_boards"))
         import store
-        DOCUMENTS[key] = store.load_corpus(root / "boards" / "reference")
+        reference = root / "boards" / "reference"
+        parse = lambda: store.load_corpus(reference)   # noqa: E731
+        DOCUMENTS[key] = derived_cache.cached("corpus", [reference, Path(store.__file__)], parse) if root == ROOT else parse()   # a scratch tree is parsed, never kept
     return DOCUMENTS[key]
 
 

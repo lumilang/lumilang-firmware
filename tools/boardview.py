@@ -18,6 +18,9 @@ from pathlib import Path
 
 import yaml
 
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+import derived_cache  # noqa: E402
+
 ROOT = Path(__file__).resolve().parent.parent
 FORMAT, VERSION = "board-data", 1
 LOADER = getattr(yaml, "CSafeLoader", yaml.SafeLoader)
@@ -712,8 +715,8 @@ def find(bundle, identifier):
 
 @functools.lru_cache(maxsize=1)
 def bundle():
-    """The bundle of this tree, built once per run; callers read it and never edit it."""
-    return build_bundle()
+    """The bundle of this tree, built once per run and kept between runs while the sources are unchanged; callers read it and never edit it."""
+    return derived_cache.cached("bundle", [ROOT / "boards", Path(__file__)], build_bundle)
 
 
 def main():
