@@ -1180,7 +1180,11 @@ const orientUndone = turn => (turn[0] ? [1, turn[2], turn[1]] : turn);
 // The wiring that makes a picture upright, from the wiring it was drawn with and the shape the person saw (the glass's own turn is what is left over).
 const orientCorrected = (wiring, seen) => orientAfter(wiring, orientUndone(seen));
 const orientWord = (line, key) => { const found = new RegExp('(?:^| )' + key + '=(\\d+)').exec(line); return found ? Number(found[1]) : 0; };
-const orientationOf = line => [orientWord(line, 'swap_xy'), orientWord(line, 'mirror_x'), orientWord(line, 'mirror_y')];
+// A shown rotation (rot, else rotm) turns the picture before the wiring draws it: what the person sees went out under the wiring after that turn, so the shape is undone there and the result turned back.
+const ORIENT_QUARTERS = [[0, 0, 0], [1, 1, 0], [0, 1, 1], [1, 0, 1]];
+const orientTurns = line => (/(?:^| )rot=\d/.test(line) ? orientWord(line, 'rot') : orientWord(line, 'rotm')) / 90 % 4;
+const orientationOf = line => orientAfter([orientWord(line, 'swap_xy'), orientWord(line, 'mirror_x'), orientWord(line, 'mirror_y')], ORIENT_QUARTERS[orientTurns(line)]);
+const orientWiringOf = (line, drawn) => orientAfter(drawn, ORIENT_QUARTERS[(4 - orientTurns(line)) % 4]);
 function lineOriented(line, wiring) {
   const words = line.split(' ').filter(word => !/^(?:swap_xy|mirror_x|mirror_y)=/.test(word));
   return words.concat('swap_xy=' + wiring[0], 'mirror_x=' + wiring[1], 'mirror_y=' + wiring[2]).join(' ');
@@ -1209,7 +1213,7 @@ function makeOrient({flow, environment, $, tx, translate, loop, redraw, failed})
       if (tries >= ORIENT_TRIES) { failed(translate('fail.mirror')); return; }
       let refused = false;
       const sent = environment.orientLine(line => {
-        const wiring = orientCorrected(orientationOf(line), ORIENT_SHAPES[name]), next = lineOriented(line, wiring);
+        const wiring = orientWiringOf(line, orientCorrected(orientationOf(line), ORIENT_SHAPES[name])), next = lineOriented(line, wiring);
         if (wiring[0] && orientWord(line, 'w') !== orientWord(line, 'h')) { refused = true; return null; }   // the RGB driver clips a swapped picture to a square
         environment.detail('orientation ' + (++tries) + ' of ' + ORIENT_TRIES + ': the text looked ' + name + '; sent swap_xy=' + wiring[0] + ' mirror_x=' + wiring[1] + ' mirror_y=' + wiring[2]);
         if (loop.installed || flow.passedLine) loop.installed = {line: next, board: flow.passedLine ? flow.passedLine.board : loop.installed.board};   // a kept verdict, from the proof too, is the corrected line's

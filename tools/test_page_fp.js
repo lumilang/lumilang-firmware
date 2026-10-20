@@ -166,7 +166,7 @@ scenario('picture right, touch wrong turns the test into the digits; nothing usa
 function orientationFunctions() {
   const source = fs.readFileSync(path.join(__dirname, 'fpflow.js'), 'utf8');
   const part = source.slice(source.indexOf('// @req WEB-91. A picture'), source.indexOf('function orientCardHtml'));
-  return new Function(part + '; return {ORIENT_SHAPES, orientCorrected, orientationOf, orientWord, lineOriented, orientMatrix};')();
+  return new Function(part + '; return {ORIENT_SHAPES, orientCorrected, orientationOf, orientWiringOf, orientWord, lineOriented, orientMatrix};')();
 }
 // ESP-IDF's rgb_lcd_rotation_sw.h on a square: where a point lands for a wiring [swap, mirror x, mirror y] (the swap first).
 const drawn = (wiring, [x, y], size) => { const [column, row] = wiring[0] ? [y, x] : [x, y]; return [wiring[1] ? size - 1 - column : column, wiring[2] ? size - 1 - row : row]; };
@@ -185,6 +185,23 @@ scenario('every glass turn and every wiring: the corrected wiring draws the pict
     check(probe.every(point => same(drawn(glass, drawn(fixed, point, size), size), point)), 'glass ' + glass + ' wiring ' + wiring + ' seen ' + name + ' gives ' + fixed + ', which is not upright');
     check(!upright, 'upright is not a shape');
   }
+});
+
+scenario('a line with a shown rotation: the shape is undone on the picture as it was turned, and the wiring turned back (WEB-91)', async function orientRotated() {
+  const {ORIENT_SHAPES: shapes, orientCorrected, orientationOf, orientWiringOf} = orientationFunctions();
+  const probe = [[0, 0], [1, 0], [0, 2]], size = 3, same = (left, right) => left[0] === right[0] && left[1] === right[1];
+  const turned = (degrees, point) => { let at = point; for (let n = degrees / 90; n > 0; n--) at = [size - 1 - at[1], at[0]]; return at; };   // the panel's copy turn, independent of the page
+  let checked = 0;
+  for (const word of ['rotm', 'rot']) for (const degrees of [0, 90, 180, 270]) for (const glass of GLASS_TURNS) for (const wiring of GLASS_TURNS) {
+    const line = 'id=x ' + (word === 'rot' ? 'rotm=180 ' : '') + 'swap_xy=' + wiring[0] + ' mirror_x=' + wiring[1] + ' mirror_y=' + wiring[2] + ' ' + word + '=' + degrees;
+    const seen = point => drawn(glass, drawn(wiring, turned(degrees, point), size), size);
+    const name = Object.keys(shapes).find(key => probe.every(point => same(drawn(shapes[key], point, size), seen(point))));
+    if (!name) continue;
+    const fixed = orientWiringOf(line, orientCorrected(orientationOf(line), shapes[name]));
+    checked++;
+    check(probe.every(point => same(drawn(glass, drawn(fixed, turned(degrees, point), size), size), point)), line + ' glass ' + glass + ' seen ' + name + ' gives ' + fixed + ', which is not upright');
+  }
+  check(checked > 100, 'the grid was walked: ' + checked);
 });
 
 scenario('a width and a height are read whole, so a panel that is not square is told from one that is (WEB-91)', async function orientSquare() {
