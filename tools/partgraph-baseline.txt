@@ -19,8 +19,6 @@ lumilang_prop.inc -> lumilang_motion.inc: ease_track
 lumilang_prop.inc -> lumilang_motion.inc: lumip_drop
 lumilang_prop.inc -> lumilang_shapes.inc: shapes_bind_lookup
 lumilang_screen.inc -> lumilang.c: forget_document
-lumilang_trigger.inc -> lumilang_image.inc: image_icon_static
-lumilang_trigger.inc -> lumilang_image.inc: image_is_link
 lumilang_trigger.inc -> lumilang_image.inc: image_shows_static
 forward: anim_exec_cb
 forward: apply_drag
@@ -76,8 +74,6 @@ forward: global_before_build
 forward: global_is
 forward: global_of
 forward: image_build
-forward: image_icon_static
-forward: image_is_link
 forward: image_shows_static
 forward: inval_hook_set
 forward: layers_clear
