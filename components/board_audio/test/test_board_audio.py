@@ -31,6 +31,7 @@ GOLDEN = HERE / "golden" / "tab5.trace"
 SOURCES = ["test/test_board_audio.c", "test/test_board_audio_core.c", "board_audio_config.c", "board_audio_samples.c", "board_audio_privacy.c", "board_audio.c"]
 CODEC_SOURCES = ["esp_codec_dev.c", "esp_codec_dev_vol.c", "esp_codec_dev_if.c", "audio_codec_sw_vol.c", "device/es8388/es8388.c", "device/es7210/es7210.c"]
 SANITIZER_FLAGS = ["-fsanitize=address,undefined", "-fno-sanitize-recover=undefined"]
+INTERRUPTS = re.compile(r"CRITICAL|portDISABLE_INTERRUPTS|portMUX|spinlock|esp_intr_|IRAM_ATTR|DRAM_ATTR")
 NETWORK = re.compile(r"lwip|esp_http|esp-mqtt|mqtt_client|esp_wifi|esp_netif|esp_websocket|esp_tls|sys/socket|nvs_flash|esp_vfs|fopen|esp_partition")
 MUTANTS = [
     ("board_audio_config.c", 'if (board_io_id_equal(BOARDS[row].board, board_id))', 'if (!strcmp(BOARDS[row].board, board_id))'),
@@ -140,13 +141,27 @@ def check_board_file(work, library):
     return found + ([f"boards/m5stack-tab5.yml: {compared.stdout.strip()}"] if compared.returncode else [])
 
 
+def component_lines(component):
+    """(file name, stripped line) over the component's own sources, headers and build file."""
+    paths = [*component.glob("*.c"), *component.glob("*.cc"), *(component / "include").glob("*.h"), component / "CMakeLists.txt"]
+    return [(path.name, line.strip()) for path in paths for line in path.read_text().splitlines()]
+
+
 def check_privacy(component=COMPONENT):
     """AUD-3: no network, no storage in the component, and the gate sees one when planted."""
-    paths = [*component.glob("*.c"), *component.glob("*.cc"), *(component / "include").glob("*.h"), component / "CMakeLists.txt"]
-    found = [f"{path.name}: {line.strip()}" for path in paths for line in path.read_text().splitlines() if NETWORK.search(line)]
+    found = [f"{name}: {line}" for name, line in component_lines(component) if NETWORK.search(line)]
     problems = ["the audio component reaches the network or storage: " + "; ".join(found)] if found else []
     if not NETWORK.search('#include "esp_http_client.h"') or not NETWORK.search("REQUIRES lwip"):
         problems.append("the privacy gate does not see a network include")
+    return problems
+
+
+def check_interrupts(component=COMPONENT):
+    """AUD-5: the component masks no interrupt and owns none, and the gate sees one when planted."""
+    found = [f"{name}: {line}" for name, line in component_lines(component) if INTERRUPTS.search(line)]
+    problems = ["the audio component masks or registers an interrupt: " + "; ".join(found)] if found else []
+    if not INTERRUPTS.search("portENTER_CRITICAL(&lock);") or not INTERRUPTS.search("void IRAM_ATTR isr(void *context)"):
+        problems.append("the interrupt gate does not see a critical section or an IRAM handler")
     return problems
 
 
@@ -191,7 +206,7 @@ def main():
         if sys.argv[1:] == ["record"]:
             record(work, library)
             return 0
-        failures = findings(work, library) + check_board_file(work, library) + check_privacy() + check_default_images() + check_mutants(work, library)
+        failures = findings(work, library) + check_board_file(work, library) + check_privacy() + check_interrupts() + check_default_images() + check_mutants(work, library)
     print("\n".join(failures) if failures else f"ok ({len(MUTANTS)} mutants caught)")
     return 1 if failures else 0
 

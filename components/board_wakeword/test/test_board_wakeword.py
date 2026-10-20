@@ -133,7 +133,7 @@ def main():
             GOLDEN.write_text(table)
             print(f"wrote {GOLDEN.relative_to(ROOT)}")
             return 0
-        failures = listener_findings(COMPONENT, work) + audio_test.check_privacy(COMPONENT) + audio_test.check_default_images("board_wakeword")
+        failures = listener_findings(COMPONENT, work) + audio_test.check_privacy(COMPONENT) + audio_test.check_interrupts(COMPONENT) + audio_test.check_default_images("board_wakeword")
         with ThreadPoolExecutor(max_workers=4) as pool:
             failures += [text for text in pool.map(lambda index: listener_mutant(index, work), range(len(LISTENER_MUTANTS))) if text]
             if arguments == ["--engine"]:
