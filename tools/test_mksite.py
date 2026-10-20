@@ -687,12 +687,25 @@ def test_no_published_page_takes_its_service_from_its_address():
         check("none reads an api query", not [page.name for page in pages if override.search(page.read_text())])
 
 
+def test_the_page_offers_what_the_manifest_calls_supported():
+    """HW-151: a board whose expander the firmware cannot drive is listed with what it waits on; no generated file carries a touch part the image cannot open."""
+    support = mksite.firmware_support()
+    experimental, left_out = experimental_boards.install_inputs(mksite.read_board_text, support)
+    with tempfile.TemporaryDirectory() as hidden:
+        entries, _ = mksite.install_boards([], experimental, left_out, [], [], Path(hidden), "1", support)
+    by = {entry["id"]: entry for entry in entries}
+    check("a board behind an expander the firmware cannot drive is not offered, and says what it waits on",
+          by["m5stack_core_s3"]["status"] == "unsupported" and "expander:AW9523 (display-fleet#2141)" in by["m5stack_core_s3"]["why"], by["m5stack_core_s3"])
+    blocked = [board["id"] for board in experimental if board.get("touch") and support.result_of(board)["touch"] == "blocked"]
+    check("no generated board file carries a touch part the image cannot open", blocked == [], blocked)
+
+
 def test_the_listing_never_drops_a_board():
     """WEB-29: install_boards, which the board service's catalogue is built from, lists a board the image cannot drive with its reason."""
     boards = [b for b in map(mksite.read_board, sorted((ROOT / "boards").glob("*.yml"))) if b.get("id")]
-    experimental, left_out = experimental_boards.install_inputs(mksite.read_board_text, mksite.PANEL_DRIVES)
+    experimental, left_out = experimental_boards.install_inputs(mksite.read_board_text, mksite.firmware_support())
     with tempfile.TemporaryDirectory() as hidden:
-        entries, _ = mksite.install_boards(boards, experimental, left_out, [], [], Path(hidden), "1")
+        entries, _ = mksite.install_boards(boards, experimental, left_out, [], [], Path(hidden), "1", mksite.firmware_support())
     by = {board["id"]: board for board in entries}
     check("each left-out board is listed with a reason", all(by[item["id"]]["status"] == "unsupported" and by[item["id"]]["why"]
                                                            for item in left_out if not (ROOT / "boards" / (item["id"] + ".yml")).exists()))
@@ -744,7 +757,7 @@ def test_a_diagonal_stated_in_inch_reaches_the_line():
 def catalogue_lines():
     """{id: setup line} for every board on file, hand-written and generated, as the page reads it."""
     boards = [board for board in map(mksite.read_board, sorted((ROOT / "boards").glob("*.yml"))) if board.get("id")]
-    boards += experimental_boards.install_inputs(mksite.read_board_text, mksite.PANEL_DRIVES)[0]
+    boards += experimental_boards.install_inputs(mksite.read_board_text, mksite.firmware_support())[0]
     return {board["id"]: mksite.board_setup(board, unverified_ok=True) for board in boards}
 
 
@@ -927,7 +940,7 @@ def test_the_flash_a_board_has_decides_its_image():
         entry, _ = mksite.install_entry({"id": "x", "name": "X", "experimental": True, "mcu": {"chip": "ESP32-P4", "flash_mb": 8},
                                          "panel": {"interface": "spi", "controller": "ST7789", "width": 1, "height": 1, "unverified": True,
                                                    "sck": 1, "mosi": 2, "cs": 3, "dc": 4, "rst": 5, "backlight": 6}},
-                                        builds, [], Path(scratch), "1")
+                                        builds, [], Path(scratch), "1", mksite.firmware_support())
     check("a board below every image of its chip is listed with the flash as the reason",
           entry["status"] == "unsupported" and entry["why"] == "This build has no panel image for ESP32-P4 with 8 MB flash.", entry)
 
@@ -1036,10 +1049,10 @@ def board_pages_site(out):
     """(listed entries, page text by id, the index, the expired page, the count written, every setup line) for WEB-38's tests."""
     import boardpages
     boards = [board for board in map(mksite.read_board, sorted((ROOT / "boards").glob("*.yml"))) if board.get("id")]
-    experimental, left_out = experimental_boards.install_inputs(mksite.read_board_text, mksite.PANEL_DRIVES)
-    catalogue = experimental_boards.catalogue()
+    experimental, left_out = experimental_boards.install_inputs(mksite.read_board_text, mksite.firmware_support())
+    catalogue = experimental_boards.catalogue(mksite.firmware_support())
     lines = [item["setup"] for item in catalogue["boards"] if item.get("setup")] + [line for line in map(mksite.board_setup, boards) if line]
-    entries, _ = mksite.install_boards(boards, experimental, left_out, [], [], out / "hidden", "1")
+    entries, _ = mksite.install_boards(boards, experimental, left_out, [], [], out / "hidden", "1", mksite.firmware_support())
     for entry in entries[:3]:
         entry["status"] = "ready"   # without a firmware fixture nothing is installable; three are, to see the install link
     count = boardpages.write(out, entries, boards + experimental, "https://api.example")
@@ -1165,7 +1178,7 @@ def test_a_marketed_size_changes_no_setup_line():
     """HW-109: diagonal_marketed labels the picker; the setup line's sizes come from the millimetres or diagonal_inch."""
     import copy
     labelled = 0
-    for board in experimental_boards.install_inputs(mksite.read_board_text, mksite.PANEL_DRIVES)[0]:
+    for board in experimental_boards.install_inputs(mksite.read_board_text, mksite.firmware_support())[0]:
         bare = copy.deepcopy(board)
         for holder in (bare, bare.get("panel") or {}):
             for key in [key for key in holder if key.startswith("diagonal_marketed")]:
@@ -1204,7 +1217,7 @@ def main():
                test_the_owner_install_keeps_nvs_and_names_one_chip,
                test_the_install_page_keeps_pins_out,
                test_no_published_page_takes_its_service_from_its_address,
-               test_the_listing_never_drops_a_board,
+               test_the_listing_never_drops_a_board, test_the_page_offers_what_the_manifest_calls_supported,
                test_every_listed_board_has_a_public_page,
                test_no_board_page_carries_a_pin,
                test_the_packages_are_inlined_unchanged,

@@ -11,7 +11,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import hwsupport  # noqa: E402
-import lcdgolden  # noqa: E402
+import driver_table  # noqa: E402
 
 fails = []
 
@@ -43,7 +43,7 @@ def first_match(tokens, name):
 
 def rows_equal_tables(manifest, directory):
     """HW-150: each driver, switch, touch, expander and RGB row has a code row and the reverse, asked of the compiled code."""
-    switches = set(lcdgolden.kconfig_switches()) - {"BOARD_IO_BUS_QSPI"}
+    switches = set(driver_table.kconfig_switches()) - {"BOARD_IO_BUS_QSPI"}
     check({row["switch"].removeprefix("CONFIG_") for row in manifest["display"]["rows"]} == switches, "driver rows and Kconfig switches differ")
     oracle = hwsupport.Oracle(directory, [])
     names = oracle.ask("touch_names").splitlines()
@@ -76,16 +76,16 @@ def classifier_agrees_with_tokens(manifest, results, directory):
 
 def rebuilt_without(directory, family):
     """The manifest of a copy of board_io_panel.c with `family`'s driver row removed."""
-    source = lcdgolden.TABLE_SOURCE.read_text()
+    source = driver_table.TABLE_SOURCE.read_text()
     row = re.search(r"#if CONFIG_\w+\n\s+\{BOARD_IO_PANEL_%s, [^\n]*\n#endif\n" % family, source)
     copy_path = Path(directory) / "board_io_panel.c"
     copy_path.write_text(source.replace(row.group(0), ""))
-    real = lcdgolden.TABLE_SOURCE
-    lcdgolden.TABLE_SOURCE = copy_path
+    real = driver_table.TABLE_SOURCE
+    driver_table.TABLE_SOURCE = copy_path
     try:
         return hwsupport.build(tempfile.mkdtemp(dir=directory))[0]
     finally:
-        lcdgolden.TABLE_SOURCE = real
+        driver_table.TABLE_SOURCE = real
 
 
 def growth(manifest, directory):

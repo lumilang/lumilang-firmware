@@ -16,11 +16,13 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT / "tools"))
 import experimental_boards as generator  # noqa: E402
+import hwsupport  # noqa: E402
 import mksite  # noqa: E402
 sys.path.insert(0, str(ROOT / "tools" / "harvest_boards"))
 import store  # noqa: E402
 
 failures = []
+SUPPORT = hwsupport.support()
 
 
 def check(what, ok, detail=""):
@@ -56,7 +58,7 @@ def test_one_physical_board_is_one_file_from_the_best_source():
                     entry("acme_lovyan", "https://github.com/lovyan03/LovyanGFX/blob/x/all.hpp", aliases=["ACME2432"]),
                     entry("acme_other", "https://example.org/x", aliases=["ACME2432"],
                           pins={"sck": 12, "mosi": 11, "miso": 13, "cs": 10, "dc": 9, "rst": 8, "backlight": 6})])
-        offered, _ = generator.plan(mksite.PANEL_DRIVES, root)
+        offered, _ = generator.plan(SUPPORT, root)
         check("three listings are one board", len(offered) == 1, list(offered))
         board = next(iter(offered.values()))
         check("from LovyanGFX before TFT_eSPI and the rest", board["id"] == "acme_lovyan", board["id"])
@@ -76,7 +78,7 @@ def test_only_a_whole_consistent_pin_map_is_generated():
                     entry("twice", "https://example.org/d", pins={"sck": 12, "mosi": 12, "miso": 13, "cs": 10, "dc": 9, "rst": 8, "backlight": 7}),
                     entry("flash_pin", "https://example.org/e", pins={"sck": 12, "mosi": 11, "miso": 13, "cs": 10, "dc": 9, "rst": 8, "backlight": 30}),
                     entry("no_cs", "https://example.org/f", pins={"sck": 12, "mosi": 11, "dc": 9, "rst": 8, "backlight": 7})])
-        offered, left_out = generator.plan(mksite.PANEL_DRIVES, root)
+        offered, left_out = generator.plan(SUPPORT, root)
         check("the whole one is generated", list(offered) == ["good"], list(offered))
         why = {item["id"]: item["why"] for item in left_out}
         check("each of the others says why", sorted(why) == ["flash_pin", "no_cs", "no_driver", "no_size", "rgb", "twice"]
@@ -87,7 +89,7 @@ def planned(entries):
     with tempfile.TemporaryDirectory() as scratch:
         root = Path(scratch)
         tree(root, entries)
-        offered, left_out = generator.plan(mksite.PANEL_DRIVES, root)
+        offered, left_out = generator.plan(SUPPORT, root)
         return offered, {item["id"]: item["why"] for item in left_out}
 
 
@@ -111,7 +113,7 @@ def test_a_qspi_board_with_a_driver_is_generated():
     check("the unstated reset and backlight are none, the line keeps its eighth field",
           "bus=qspi" in line_of(offered["amoled"]) and "sig=47,21,48,40,39,45,-1,-1 " in line_of(offered["amoled"]), line_of(offered["amoled"]))
     check("a stated reset and backlight travel", "sig=47,21,48,40,39,45,4,1 " in line_of(offered["lcd"]), line_of(offered["lcd"]))
-    check("a controller with no QSPI driver says so", "no RM690B0 driver on qspi" in why.get("no_driver", ""), why)
+    check("a controller with no QSPI driver says so", "no driver of its own" in why.get("no_driver", ""), why)
     check("a missing data line and a data list that is not io0-io3 are refused", "io2" in why.get("no_io2", "") and "differ" in why.get("odd_data", ""), why)
 
 
@@ -166,7 +168,7 @@ def test_a_dsi_board_is_generated_with_its_link_and_coprocessor():
           and " dsi=2,750,3,2500" in line, line)
     check("and the supply and the coprocessor's pins", " pwr=29:0" in line and line.endswith(" sdio=18,19,14,15,16,17,54"), line)
     check("the init source is named", "init_source: jd9365_type1_init_operations" in generator.render(offered["p4"]))
-    check("no PHY LDO or no DSI peripheral says why", "PHY LDO" in why.get("no_ldo", "") and "mipi_dsi" in why.get("s3", ""), why)
+    check("no PHY LDO or no DSI peripheral says why", "PHY LDO" in why.get("no_ldo", "") and "dsi LCD peripheral" in why.get("s3", ""), why)
 
 
 def test_an_expander_the_panel_drives_is_written_and_another_says_why():
@@ -265,8 +267,9 @@ def test_two_long_ids_cut_to_one_word_stay_two_boards():
 def test_windowed_glass_is_generated_only_with_its_offset():
     """HW-74: an ST7735 needs the offset of its glass in controller RAM; it reaches the line with inversion and colour order."""
     small = {"width": 80, "height": 160, "bus": "spi", "controller": "ST7735"}
+    classic = {"mcu": "ESP32", "pins": {"sck": 18, "mosi": 23, "miso": 19, "cs": 5, "dc": 2, "rst": 4, "backlight": 15}}
     offered, why = planned([entry("placed", "https://example.org/p", panel=dict(small, offset=[26, 1], invert=True, rgb_order="bgr"),
-                                  touch={"controller": "STMPE610", "bus": "spi", "cs": 14}),
+                                  touch={"controller": "STMPE610", "bus": "spi", "cs": 14}, **classic),
                             entry("unplaced", "https://example.org/u", panel=small)])
     check("an ST7735 with no stated offset is left out", list(offered) == ["placed"] and "RAM" in why.get("unplaced", ""), why)
     line = line_of(offered["placed"]).split()
@@ -274,12 +277,20 @@ def test_windowed_glass_is_generated_only_with_its_offset():
     check("an SPI touch keeps its own name", {"tctrl=STMPE610", "tcs=14"} <= set(line), line)
 
 
+def test_a_touch_part_the_image_cannot_open_stays_off_the_line():
+    """HW-151: board_io links an SPI touch part on the classic ESP32 only, so on an S3 the display is generated and the line carries no touch."""
+    offered, _ = planned([entry("spi_touch", "https://example.org/t", touch={"controller": "XPT2046", "bus": "spi", "cs": 14})])
+    line = line_of(offered["spi_touch"]).split()
+    check("the display is generated and no touch field is", "ctrl=ST7789" in line and not [word for word in line if word.startswith(("tctrl=", "tcs="))], line)
+    check("the file says why", "the panel image cannot open it" in generator.render(offered["spi_touch"]), generator.render(offered["spi_touch"]))
+
+
 def test_an_id_with_a_hand_written_file_is_left_out():
     with tempfile.TemporaryDirectory() as scratch:
         root = Path(scratch)
         tree(root, [entry("mine", "https://example.org/m"), entry("theirs", "https://example.org/t")],
              {"mine.yml": "id: mine\nname: Mine\n"})
-        offered, left_out = generator.plan(mksite.PANEL_DRIVES, root)
+        offered, left_out = generator.plan(SUPPORT, root)
         check("an id with a board file is left out", "mine" not in offered and any(item["id"] == "mine" for item in left_out))
         check("and the hand-written file is as it was", (root / "boards" / "mine.yml").read_text() == "id: mine\nname: Mine\n")
 
@@ -289,12 +300,12 @@ def test_the_catalogue_gives_the_same_bytes_and_a_dropped_entry_goes():
         root = Path(scratch)
         tree(root, [entry("a", "https://example.org/a"), entry("b", "https://example.org/b",
                     pins={"sck": 1, "mosi": 2, "miso": 3, "cs": 4, "dc": 5, "rst": 6, "backlight": 7})])
-        first = generator.board_files(generator.plan(mksite.PANEL_DRIVES, root)[0])
-        second = generator.board_files(generator.plan(mksite.PANEL_DRIVES, root)[0])
+        first = generator.board_files(generator.plan(SUPPORT, root)[0])
+        second = generator.board_files(generator.plan(SUPPORT, root)[0])
         check("deterministic", first == second and [name for name, _ in first] == ["a.yml", "b.yml"], [name for name, _ in first])
-        check("the artifact is the same set", [board["id"] for board in generator.catalogue(root)["boards"]] == ["a", "b"])
+        check("the artifact is the same set", [board["id"] for board in generator.catalogue(SUPPORT, root)["boards"]] == ["a", "b"])
         put_corpus(root, store.load_corpus(root / "boards" / "reference")["boards"][:1])
-        check("a board the catalogue no longer yields is gone", [name for name, _ in generator.board_files(generator.plan(mksite.PANEL_DRIVES, root)[0])] == ["a.yml"])
+        check("a board the catalogue no longer yields is gone", [name for name, _ in generator.board_files(generator.plan(SUPPORT, root)[0])] == ["a.yml"])
 
 
 def test_a_published_board_keeps_its_id_for_a_better_source():
@@ -302,16 +313,16 @@ def test_a_published_board_keeps_its_id_for_a_better_source():
         root = Path(scratch)
         tree(root, [entry("acme_old", "https://example.org/x"), entry("acme_new", "https://github.com/acme-rd/board/blob/x/board.yaml")])
         (root / generator.PUBLISHED_IDS).write_text("acme_old\n")
-        offered, _ = generator.plan(mksite.PANEL_DRIVES, root)
+        offered, _ = generator.plan(SUPPORT, root)
         check("the vendor's own listing ranks first", generator.source_rank(entry("acme_new", "https://github.com/acme-rd/b")) == 0)
         check("yet the published id keeps the board and names the new one", list(offered) == ["acme_old"]
               and offered["acme_old"]["also_listed_as"] == ["acme_new"], {key: value.get("also_listed_as") for key, value in offered.items()})
         (root / generator.PUBLISHED_IDS).unlink()
-        check("without it the better listing takes the id", list(generator.plan(mksite.PANEL_DRIVES, root)[0]) == ["acme_new"])
+        check("without it the better listing takes the id", list(generator.plan(SUPPORT, root)[0]) == ["acme_new"])
 
 
 def test_every_generated_board_gives_a_line_the_page_sends():
-    offered, _ = generator.plan(mksite.PANEL_DRIVES, ROOT)
+    offered, _ = generator.plan(SUPPORT, ROOT)
     files = generator.board_files(offered)
     check("there are experimental boards", len(files) > 20, len(files))
     tracked = subprocess.run(["git", "ls-files", "--", "boards/experimental"], cwd=ROOT, capture_output=True, text=True, check=True).stdout.split()
@@ -329,7 +340,7 @@ def test_every_generated_board_gives_a_line_the_page_sends():
               and str(board.get("source", "")).startswith(("http", "the add-on")), board.get("source"))
     check("ids are unique and none is a hand-written board's", len(set(ids)) == len(ids) and not set(ids) & hand)
     check("every published id is still a board", generator.published_ids(ROOT) <= set(ids), sorted(generator.published_ids(ROOT) - set(ids)))
-    catalogue = generator.catalogue()
+    catalogue = generator.catalogue(SUPPORT)
     check("the artifact is versioned and holds a line per board", catalogue["format"] == "board-catalogue" and catalogue["v"] == 1
           and len(catalogue["boards"]) == len(files) and all(board["setup"] and board["source"] for board in catalogue["boards"]))
 
@@ -352,7 +363,7 @@ def test_display_facts_reach_the_file_the_catalogue_and_the_listing():
     twin, _ = planned([entry("bare", "https://github.com/lovyan03/LovyanGFX/blob/x/all.hpp", aliases=["ACME2432"]),
                        entry("with_facts", "https://example.org/b", panel={**panel, **stated}, aliases=["ACME2432"])])
     check("a twin's facts fill what the kept listing lacks", twin["bare"]["facts"].get("tech") == "tft", twin["bare"]["facts"])
-    _, left_out = generator.plan(mksite.PANEL_DRIVES, ROOT)
+    _, left_out = generator.plan(SUPPORT, ROOT)
     check("a left-out entry lists its facts, None where undeclared", all(set(generator.FACT_KEYS) <= set(item) for item in left_out))
 
 
@@ -364,7 +375,7 @@ def main():
                test_an_expander_the_panel_drives_is_written_and_another_says_why, test_a_revision_three_chip_is_left_out,
                test_gpio_16_17_stay_free_unless_the_module_uses_them,
                test_the_flash_a_source_states_is_written_with_that_source, test_two_long_ids_cut_to_one_word_stay_two_boards,
-               test_windowed_glass_is_generated_only_with_its_offset,
+               test_windowed_glass_is_generated_only_with_its_offset, test_a_touch_part_the_image_cannot_open_stays_off_the_line,
                test_display_facts_reach_the_file_the_catalogue_and_the_listing,
                test_an_id_with_a_hand_written_file_is_left_out, test_the_catalogue_gives_the_same_bytes_and_a_dropped_entry_goes,
                test_a_published_board_keeps_its_id_for_a_better_source, test_every_generated_board_gives_a_line_the_page_sends):

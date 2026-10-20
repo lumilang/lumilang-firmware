@@ -19,12 +19,14 @@ import sys
 import tempfile
 from pathlib import Path
 
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+from driver_table import TABLE_SOURCE, kconfig_switches, switches_on, table_rows  # noqa: E402,F401
+
 ROOT = Path(__file__).resolve().parent.parent
 BOARD_IO = ROOT / "components/board_io"
 GOLDEN = BOARD_IO / "test/golden"
 PROBE_HOST = ROOT / "probe/test/host"
 PANEL_SOURCE = ROOT / "panel/main/panel_display.c"
-TABLE_SOURCE = BOARD_IO / "board_io_panel.c"
 TRUTH = "t_display_s3_rail_hypothesis"
 
 # Why a probe stream and a panel stream for one board may differ. A difference of any other kind fails the check.
@@ -100,36 +102,6 @@ def check_anchors(source):
                 position = found
     if missing:
         sys.exit("panel_display.c no longer reads as test_board_io_golden.c restates it; update both:\n  " + "\n  ".join(missing))
-
-
-def kconfig_switches():
-    """{switch: the switches it depends on} for each option of board_io's Kconfig."""
-    switches, current = {}, None
-    for line in (BOARD_IO / "Kconfig").read_text().splitlines():
-        words = line.split()
-        if words[:1] == ["config"]:
-            current = words[1]
-            switches[current] = []
-        elif words[:2] == ["depends", "on"] and current:
-            switches[current].append(words[2])
-    return switches
-
-
-def switches_on(firmware):
-    """The switches FIRMWARE/sdkconfig.defaults leaves on (Kconfig defaults every one to y)."""
-    defaults = (ROOT / firmware / "sdkconfig.defaults").read_text()
-    off = {match.group(1) or match.group(2) for match in
-           re.finditer(r"^# CONFIG_(BOARD_IO_\w+) is not set$|^CONFIG_(BOARD_IO_\w+)=n$", defaults, re.M)}
-    return [switch for switch, needs in kconfig_switches().items() if switch not in off and not off & set(needs)]
-
-
-def table_rows():
-    """(switch, family, buses, driver) for each row of board_io_panel.c's driver table."""
-    table = TABLE_SOURCE.read_text().split("DRIVERS[] = {", 1)[1].split("};", 1)[0]
-    rows = re.findall(r"#if CONFIG_(\w+)\n\s+\{BOARD_IO_PANEL_(\w+), ([^,]+), create_(\w+)\},\n#endif", table)
-    if not rows:
-        sys.exit("board_io_panel.c: the DRIVERS table is not where tools/lcdgolden.py looks")
-    return rows
 
 
 def switch_flags(firmware):

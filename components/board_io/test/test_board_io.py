@@ -27,6 +27,8 @@ import yaml
 sys.path.insert(0, str(Path(__file__).resolve().parents[3] / "tools"))
 import lcdgolden  # noqa: E402
 import test_board_io_line  # noqa: E402
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+from classifier import build, choose, classify  # noqa: E402,F401
 
 HERE = Path(__file__).resolve().parent
 COMPONENT = HERE.parent
@@ -68,160 +70,7 @@ CHOICES = {"XYZ9999": ("refused", "unknown"), "ST7789V": ("own", "st7789"), "ST7
            "GC9107": ("fallthrough", "ili9341"), "GC9309": ("refused", "unknown"),
            "['ST7735S', 'ILI9341']": ("fallthrough", "ili9341")}
 
-DRIVER = r"""
-#include <stdio.h>
-#include <stdlib.h>
-#include <string.h>
-#include "board_io.h"
-#include "board_io_caps.h"
-#include "board_io_st7701.h"
-/* A touch bus: each word pair is an address that answers and the byte its register reads (-1 none). */
-static char **s_simulated;
-static int s_simulated_count;
-static bool sim_answers(void *context, uint8_t address)
-{
-    (void) context;
-    for (int index = 0; index + 1 < s_simulated_count; index += 2) {
-        if (strtol(s_simulated[index], NULL, 0) == address) return true;
-    }
-    return false;
-}
-static bool sim_read(void *context, uint8_t address, uint16_t register_index, uint8_t *value)
-{
-    (void) context;
-    (void) register_index;
-    for (int index = 0; index + 1 < s_simulated_count; index += 2) {
-        if (strtol(s_simulated[index], NULL, 0) == address && atoi(s_simulated[index + 1]) >= 0) {
-            *value = (uint8_t) atoi(s_simulated[index + 1]);
-            return true;
-        }
-    }
-    return false;
-}
-int main(int count, char **words)
-{
-    char line[256];
-    if (count > 2 && !strcmp(words[1], "expander")) {
-        board_io_expander_kind_t kind = board_io_expander_kind(words[2]);
-        printf("%s\n", kind == BOARD_IO_EXPANDER_CH422G ? "ch422g" : kind == BOARD_IO_EXPANDER_TCA9554 ? "tca9554"
-                      : kind == BOARD_IO_EXPANDER_XL9535 ? "xl9535" : kind == BOARD_IO_EXPANDER_PI4IOE5V6408 ? "pi4ioe5v6408"
-                      : kind == BOARD_IO_EXPANDER_NONE ? "none" : "refused");
-        return 0;
-    }
-    if (count > 1 && !strncmp(words[1], "tables", 6)) {   /* tables: the name tables as board_io_tables_json writes them; tables_length: its return, whole and into 20 bytes */
-        char report[4096];
-        int whole = board_io_tables_json(report, sizeof report);
-        if (!strcmp(words[1], "tables")) {
-            printf("%s\n", report);
-        } else {
-            printf("%d %d\n", whole, board_io_tables_json(report, 20));
-        }
-        return 0;
-    }
-    if (count > 2 && !strcmp(words[1], "rgb")) {   /* rgb <controller>: board_io_rgb_init */
-        printf("%d\n", (int) board_io_rgb_init(words[2]));
-        return 0;
-    }
-    if (count > 1 && !strcmp(words[1], "touch_names")) {   /* every touch kind's name, UNKNOWN excluded */
-        for (int kind = 1; kind < BOARD_IO_TOUCH_KIND_COUNT; kind++) printf("%s\n", board_io_touch_name((board_io_touch_kind_t) kind));
-        return 0;
-    }
-    if (count > 2 && !strcmp(words[1], "pi4ioe")) {   /* pi4ioe <id byte>: 1 when it names the chip */
-        printf("%d\n", board_io_diodes_identity((uint8_t) strtol(words[2], NULL, 0)));
-        return 0;
-    }
-    if (count > 2 && !strcmp(words[1], "st7701")) {   /* st7701 <board>: the sequence it is sent */
-        int steps = 0;
-        const st7701_op_t *sequence = board_io_st7701_sequence(words[2], &steps);
-        for (int step = 0; step < steps; step++) {
-            printf("%02x %u %u", sequence[step].cmd, sequence[step].n, sequence[step].ms);
-            for (int byte = 0; byte < sequence[step].n; byte++) printf(" %02x", sequence[step].d[byte]);
-            printf("\n");
-        }
-        return 0;
-    }
-    if (count > 2 && !strcmp(words[1], "revision")) {   /* revision <board> [answering address register-byte]... */
-        const board_io_revisions_t *table = board_io_revisions(words[2]);
-        board_io_revision_bus_t bus = {.answers = sim_answers, .read = sim_read, .context = NULL};
-        s_simulated = words + 3;
-        s_simulated_count = count - 3;
-        const board_io_revision_t *found = board_io_revision_pick(table, &bus);
-        printf("%s\n", !table ? "no table" : found ? found->controller : "none");
-        if (found) {
-            printf("%s %d %d %d %d %d %d %d %d %d %d\n", found->touch, found->touch_address, found->hold_low_gpio,
-                   found->lane_mbps, found->pclk_hz, found->hsync_pulse, found->hsync_back, found->hsync_front,
-                   found->vsync_pulse, found->vsync_back, found->vsync_front);
-        }
-        return 0;
-    }
-    if (count > 3 && !strcmp(words[1], "override")) {
-        const board_io_init_override_t *found = board_io_init_override(words[2], board_io_panel_kind(words[3]));
-        for (int step = 0; found && step < found->count; step++) {
-            const board_io_lcd_command_t *command = &found->commands[step];
-            printf("%02x %u %u", command->command, (unsigned) command->length, command->delay_ms);
-            for (size_t byte = 0; byte < command->length; byte++) {
-                printf(" %02x", ((const unsigned char *) command->data)[byte]);
-            }
-            printf("\n");
-        }
-        return 0;
-    }
-    if (count > 1 && !strcmp(words[1], "dsi")) {
-        for (int kind = 0; kind < BOARD_IO_PANEL_KIND_COUNT; kind++) {
-            printf("%s %d\n", board_io_panel_name((board_io_panel_kind_t) kind),
-                   board_io_dsi_controller((board_io_panel_kind_t) kind));
-        }
-        return 0;
-    }
-    if (count > 1 && !strcmp(words[1], "ids")) {
-        for (int address = 0; address < 128; address++) {
-            const board_io_chip_id_t *id = board_io_chip_id_for((uint8_t) address);
-            if (id) printf("%d %d %d\n", address, id->length, id->register_length);
-        }
-        printf("known %d\n", BOARD_IO_KNOWN_I2C_COUNT);
-        return 0;
-    }
-    if (count > 1 && !strcmp(words[1], "tries")) {   /* tries <kind> <address>: kind address reset, per attempt */
-        board_io_touch_try_t tries[BOARD_IO_TOUCH_TRIES];
-        board_io_touch_tries((board_io_touch_kind_t) atoi(words[2]), (uint16_t) strtol(words[3], NULL, 0), tries);
-        for (int i = 0; i < BOARD_IO_TOUCH_TRIES; i++) printf("%d %d %d\n", tries[i].kind, tries[i].address, tries[i].reset);
-        return 0;
-    }
-    if (count > 1 && !strcmp(words[1], "range")) {   /* range b0 b1 b2 b3 x_max y_max: verdict gx gy */
-        uint8_t reg[4];
-        for (int i = 0; i < 4; i++) reg[i] = (uint8_t) strtol(words[2 + i], NULL, 0);
-        int gx, gy, verdict = board_io_gt911_range(reg, atoi(words[6]), atoi(words[7]), &gx, &gy);
-        printf("%d %d %d\n", verdict, gx, gy);
-        return 0;
-    }
-    if (count > 1 && !strcmp(words[1], "scale")) {   /* scale v from to */
-        printf("%d\n", board_io_touch_scale((uint16_t) atoi(words[2]), atoi(words[3]), atoi(words[4])));
-        return 0;
-    }
-    board_io_panel_kind_t carried[16];
-    int carried_count = 0;
-    for (int word = 2; count > 1 && !strcmp(words[1], "choose") && word < count && carried_count < 16; word++) {
-        for (int kind = 0; kind < BOARD_IO_PANEL_KIND_COUNT; kind++) {
-            if (!strcmp(words[word], board_io_panel_name((board_io_panel_kind_t) kind))) {
-                carried[carried_count++] = (board_io_panel_kind_t) kind;
-            }
-        }
-    }
-    while (fgets(line, sizeof line, stdin)) {
-        line[strcspn(line, "\n")] = 0;
-        if (count > 1 && !strcmp(words[1], "choose")) {
-            board_io_panel_kind_t kind;
-            static const char *const CHOICES[] = {"own", "fallthrough", "refused"};
-            board_io_lcd_choice_t choice = board_io_lcd_choice(line, carried, carried_count, &kind);
-            printf("%s\t%s\n", CHOICES[choice], board_io_panel_name(kind));
-            continue;
-        }
-        printf("%s\t%s\n", board_io_panel_name(board_io_panel_kind(line)),
-               board_io_touch_name(board_io_touch_kind(line)));
-    }
-    return 0;
-}
-"""
+
 
 failures = []
 
@@ -229,23 +78,6 @@ failures = []
 def check(ok, what):
     if not ok:
         failures.append(what)
-
-
-def build(directory):
-    source = Path(directory) / "driver.c"
-    source.write_text(DRIVER)
-    program = Path(directory) / "board_io_driver"
-    subprocess.run(["cc", "-Wall", "-Wextra", "-Werror", f"-I{COMPONENT / 'include'}", "-o", str(program),
-                    str(source), str(COMPONENT / "board_io_select.c"), str(COMPONENT / "board_io_init.c"),
-                    str(COMPONENT / "board_io_revision.c"), str(COMPONENT / "board_io_st7701.c")], check=True)
-    return program
-
-
-def classify(program, names, *mode):
-    """{name: (panel family, touch family)}, or with `mode` ("choose", carried...) {name: (choice, family)}."""
-    answer = subprocess.run([str(program), *mode], input="".join(f"{name}\n" for name in names),
-                            capture_output=True, text=True, check=True).stdout.splitlines()
-    return {name: tuple(line.split("\t")) for name, line in zip(names, answer)}
 
 
 def panel_carried():
@@ -336,10 +168,6 @@ def check_epd(directory):
     check(ssd1683_bytes < both_bytes and uc8179_bytes < both_bytes,
           f"a controller's switch off leaves epd_panel.c as large: both {both_bytes}, SSD1683 only {ssd1683_bytes}, UC8179 only {uc8179_bytes}")
     print(f"epd trace: {lines} lines identical; epd_panel.c text {both_bytes} bytes, SSD1683 only {ssd1683_bytes}, UC8179 only {uc8179_bytes}")
-
-
-def choose(program, carried, names):
-    return classify(program, names, "choose", *carried)
 
 
 def check_expander(program):
@@ -592,23 +420,38 @@ def check_choice(program, boards, families, corpus):
             check(got == ("own", OWNED_PANEL[board["id"]]), f"{board['id']} chose {got}")
 
 
-def check_ranker_ties():
-    """The ranker's firmwareDrives against what the build drives: its controller table is mksite's, its built chips are the CI matrix. @req SRV-95"""
-    sys.path.insert(0, str(ROOT / "tools"))
-    import mksite  # noqa: E402
+def ranker_answers(asked):
+    """({bus: prefixes}, built chips, the ranker's firmwareDrives answer for each (bus, chip, controller)) from lumilang-tools' rank.js."""
     ranker = ROOT / "lumilang-tools/packages/board-fingerprint/rank.js"
     script = ("import(process.argv[1]).then(({PANEL_DRIVES, firmwareDrives}) => {"
               "const chips = ['ESP32','ESP32-S2','ESP32-S3','ESP32-C3','ESP32-C5','ESP32-C6','ESP32-P4'];"
               "const built = chips.filter((chip) => Object.entries(PANEL_DRIVES).some(([bus, prefixes]) => firmwareDrives(bus, chip, prefixes[0])));"
-              "console.log(JSON.stringify({drives: PANEL_DRIVES, built}));})")
-    seen = json.loads(subprocess.run(["node", "-e", script, ranker.as_uri()], capture_output=True, text=True, check=True).stdout)
-    ours = {("mipi_dsi" if bus == "dsi" else bus): list(prefixes) for bus, prefixes in seen["drives"].items()}
-    check(ours == {bus: list(prefixes) for bus, prefixes in mksite.PANEL_DRIVES.items()},
-          "rank.js PANEL_DRIVES differs from tools/mksite.py PANEL_DRIVES")
+              "const asked = JSON.parse(process.argv[2]);"
+              "console.log(JSON.stringify({drives: PANEL_DRIVES, built, answers: asked.map(([bus, chip, name]) => firmwareDrives(bus, chip, name))}));})")
+    return json.loads(subprocess.run(["node", "-e", script, ranker.as_uri(), json.dumps(asked)], capture_output=True, text=True, check=True).stdout)
+
+
+def ranker_differences(results):
+    """(one line per (bus, chip, controller) of the corpus on which rank.js's firmwareDrives and the manifest disagree, the ranker's built chips)."""
+    boards = sorted({(each["bus"], each["chip"], each["controller"]) for each in results if each["bus"] and each["chip"] and each["controller"]}, key=str)
+    seen = ranker_answers([list(board) for board in boards])
+    driven = {board: any(each["driver"] for each in results if (each["bus"], each["chip"], each["controller"]) == board) for board in boards}
+    return [f"{name} on {bus} of {chip}: ranker {answer}, manifest {driven[(bus, chip, name)]}"
+            for (bus, chip, name), answer in zip(boards, seen["answers"]) if answer != driven[(bus, chip, name)]], seen["built"]
+
+
+def check_ranker_ties():
+    """The ranker's firmwareDrives against what the build drives: its answer for every (bus, chip, controller) of the corpus, its built chips the CI matrix. @req SRV-95"""
+    sys.path.insert(0, str(ROOT / "tools"))
+    import hwsupport  # noqa: E402
+    differ, built = ranker_differences(hwsupport.support().results.values())
+    known = {"ED2208 / UC8179C on spi of ESP32-S3": "display-fleet#2628"}   # a name listing two controllers: the ranker refuses it, the manifest takes the first
+    unexplained = [line for line in differ if not any(line.startswith(name) for name in known)]
+    check(not unexplained, "rank.js firmwareDrives differs from the manifest: " + "; ".join(unexplained[:6]))
+    check(all(any(line.startswith(name) for line in differ) for name in known), "a difference named in `known` is gone: drop it")
     matrix = re.search(r"target: \[([^\]]+)\]", (ROOT / ".github/workflows-src/020-probe/00-job.part").read_text()).group(1)
     names = {"esp32": "ESP32", "esp32s2": "ESP32-S2", "esp32s3": "ESP32-S3", "esp32c3": "ESP32-C3", "esp32p4": "ESP32-P4"}
-    check(sorted(seen["built"]) == sorted(names[target.strip()] for target in matrix.split(",")),
-          f"rank.js built chips {seen['built']} differ from the CI build matrix [{matrix}]")
+    check(sorted(built) == sorted(names[target.strip()] for target in matrix.split(",")), f"rank.js built chips {built} differ from the CI build matrix [{matrix}]")
 
 
 def check_ids(program):

@@ -36,7 +36,12 @@ ROOT = Path(__file__).resolve().parent.parent
 ID_MAX = 31   # panel_config_t.id is char[32]
 PUBLISHED_IDS = "boards/reference/published-ids.txt"   # one id per line, only ever added to: an id the page offered keeps its board
 
-CHIP_KEY = {"ESP32": "ESP32", "ESP32-S2": "S2", "ESP32-S3": "S3", "ESP32-C3": "C3", "ESP32-P4": "P4"}
+SCANNED_BUSES = ("rgb", "mipi_dsi")   # buses whose panel scans by timing, so the setup line needs it
+
+
+def chip_key(chip):
+    """The key panel/main/setup_pins.h tables a chip under: ESP32-S3 is S3, ESP32 is ESP32."""
+    return chip if chip == "ESP32" else str(chip).removeprefix("ESP32-")
 BUSES = ("spi", "i80", "qspi", "rgb", "mipi_dsi")
 ROLES = {"spi": ("sck", "mosi", "cs", "dc", "rst", "backlight"),
          "i80": ("wr", "rd", "dc", "cs", "rst", "backlight"),
@@ -48,16 +53,12 @@ MUST_BE_PIN = {"spi": ("sck", "mosi", "dc"), "i80": ("wr", "dc"), "qspi": ("sck"
 SOURCE_KEY = {"d0": "io0", "d1": "io1", "d2": "io2", "d3": "io3"}   # the catalogue's names for QSPI data lines
 # An AMOLED has no backlight pin; a reset may sit behind an expander, or an SPI controller take its reset by command.
 UNSTATED_OK = {"spi": ("rst",), "qspi": ("rst", "backlight"), "mipi_dsi": ("rst",)}
-DRIVER_WHY = {("spi", "ILI9488"): "the panel opens an ILI9488 at 16 bits a pixel, which it does not take over SPI",
-              ("spi", "SSD1683X2"): "the panel drives one SSD1683, not a cascaded pair"}
-BUS_CHIPS = {"rgb": ("ESP32-S3", "ESP32-P4"), "mipi_dsi": ("ESP32-P4",)}   # the chips with that LCD peripheral
 RGB_ORDER = "R0-R4,G0-G5,B0-B4"
 INIT_BUS = ("ST7701",)   # RGB controllers that scan only after a 3-wire SPI init
 TIMING = ("pclk_hz", "hsync_pulse_width", "hsync_back_porch", "hsync_front_porch", "vsync_pulse_width", "vsync_back_porch",
           "vsync_front_porch")
 RGB_FLAGS = ("hsync_idle_low", "vsync_idle_low", "pclk_active_neg")
 SDIO_LINES = ("clk", "cmd", "d0", "d1", "d2", "d3", "reset")
-EXPANDER_CHIPS = ("CH422G", "TCA9554", "PCA9554", "XL9535", "PI4IOE5V6408")   # board_io's; the PCA9554 has the TCA9554's registers (HW-67)
 # The catalogue's display and touch roles on an expander, as io_expander names them; another such role has no setup-line field.
 EXPANDER_ROLES = {"backlight": "backlight", "lcd_rst": "lcd_reset", "touch_rst": "touch_reset", "lcd_init_cs": "lcd_init_cs",
                   "lcd_init_sck": "lcd_init_sck", "lcd_init_mosi": "lcd_init_sda", "lcd_power": "lcd_power", "lcd_en": "lcd_power",
@@ -66,9 +67,6 @@ SCREEN_ROLE = re.compile(r"^(?:lcd|disp|bl_|backlight|touch)")
 EXPANDER_STANDS_FOR = {"backlight": "backlight", "rst": "lcd_reset"}   # a display pin role an expander line may carry instead
 REVISION_MAX_BOOTED = 2   # the ESP32-P4's: panel/sdkconfig.defaults.esp32p4 builds for rev 1, which a rev 3 chip does not boot
 HELD_SUPPLIES = ("display", "touch", "board")   # power enables a generated file holds from boot (HW-83)
-TOUCH_NAMES = ("FT5x06", "GT911", "CST816", "XPT2046", "CST328", "AXS15231B", "CHSC6x", "ST7123", "TT21100", "GT1151",
-               "STMPE610")
-SPI_TOUCH = ("XPT2046", "STMPE610")
 # Glass that is a window into a larger controller RAM, at an offset that differs by board (HW-74).
 WINDOWED = ("ST7735", "GC9107")
 VENDOR_RANK = ((r"espressif/esp-bsp", 0), (r"lovyan03/LovyanGFX", 1),
@@ -158,14 +156,14 @@ def whole_pin(value):
     return pin if pin is not None and pin >= 0 else None
 
 
-def spi_touch(touch, panel_pins, known):
+def spi_touch(touch, panel_pins, family, on_spi):
     """(dict, None) for an SPI touch controller sharing the panel's bus, else (None, why)."""
     if touch.get("separate_spi_bus") or any(int_pin(touch.get(role)) not in (None, panel_pins.get(role)) for role in ("sck", "mosi")):
         return None, "touch is on its own SPI bus"
     if whole_pin(touch.get("cs")) is None:
         return None, "touch chip select is not stated"
     miso = int_pin(touch.get("miso"))
-    out = {"controller": known if known in SPI_TOUCH else "XPT2046", "bus": "spi", "cs": touch["cs"], "miso": panel_pins.get("miso", -1) if miso is None else miso}
+    out = {"controller": family if on_spi else "XPT2046", "bus": "spi", "cs": touch["cs"], "miso": panel_pins.get("miso", -1) if miso is None else miso}
     if int_pin(touch.get("irq")) is not None:
         out["irq"] = touch["irq"]
     return out, None
@@ -180,54 +178,33 @@ def i2c_touch(touch, known):
     return out, None
 
 
-def touch_of(entry, panel_pins):
-    """(touch dict for the board file, why not) from the catalogue's touch block."""
+def touch_of(entry, panel_pins, classifier):
+    """(touch dict for the board file, why not) from the catalogue's touch block; `classifier` names the touch families board_io drives."""
     touch = entry.get("touch")
     if not isinstance(touch, dict) or not touch.get("controller"):
         return None, None
     name = str(touch["controller"])
-    known = next((candidate for candidate in TOUCH_NAMES if candidate.lower() in name.lower()), None)
+    known, on_spi = classifier.touch_family(name)
     if not known or re.search(r"\bor\b|/|auto|selectable", name, re.I):
         return None, f"touch controller {name!r} is not one the panel image names"
-    if known in SPI_TOUCH or touch.get("bus") == "spi":
-        return spi_touch(touch, panel_pins, known)
+    if on_spi or touch.get("bus") == "spi":
+        return spi_touch(touch, panel_pins, known, on_spi)
     return i2c_touch(touch, known)
 
 
-def driver_problem(bus, controller, drives):
-    """Why the panel image does not drive `controller` on `bus`, or None."""
-    for (driver_bus, driver), why in DRIVER_WHY.items():
-        if bus == driver_bus and controller.upper().startswith(driver):
-            return why
-    if not any(controller.upper().startswith(prefix) for prefix in drives.get(bus, ())):
-        return f"the panel image has no {controller} driver on {bus}"
-    return None
-
-
-def controller_problem(entry, drives):
-    """Why the panel image cannot drive this entry's controller on its bus, or None."""
+def controller_problem(entry, support):
+    """Why the panel image cannot drive this entry's controller on its bus and chip, or None: the support result's driver nodes."""
     panel = entry.get("panel") or {}
     bus, controller = panel.get("bus"), panel.get("controller")
     if not isinstance(controller, str) or not controller.strip():
         return "the source names no single display controller"
     if bus not in BUSES:
         return f"{bus or 'no'} bus: the setup line describes SPI, i80, QSPI, RGB and MIPI-DSI panels only"
-    why = driver_problem(bus, controller, drives) or chip_problem(entry, bus)
+    why = support.result_of_entry(entry)["driver_why"]
     if why:
         return why
     if not int_pin(panel.get("width")) or not int_pin(panel.get("height")) or panel["width"] <= 0 or panel["height"] <= 0:
         return "the source does not state the screen size"
-    return None
-
-
-def chip_problem(entry, bus):
-    """Why no panel image runs this entry's chip with this bus, or None."""
-    if entry.get("mcu") not in CHIP_KEY:
-        return f"chip {entry.get('mcu') or 'not stated'} has no panel image"
-    if entry["mcu"] not in BUS_CHIPS.get(bus, (entry["mcu"],)):
-        return f"the {entry['mcu']} has no {bus} LCD peripheral"
-    if entry["mcu"] == "ESP32-P4" and ((entry.get("module") or {}).get("chip_revision") or 0) > REVISION_MAX_BOOTED:
-        return "its ESP32-P4 is rev 3 silicon, and the P4 image is built for rev 1"
     return None
 
 
@@ -303,7 +280,7 @@ def scan_of(entry, expander=None):
     """({timing, init, and init_spi or dsi}, None) when an RGB or DSI entry states what its panel scans by; ({}, None)
     for another bus; else (None, why)."""
     bus, timing = entry["panel"]["bus"], entry.get("timing") or {}
-    if bus not in BUS_CHIPS:
+    if bus not in SCANNED_BUSES:
         return {}, None
     least = {"pclk_hz": 1}   # a porch or pulse may be 0; a pixel clock may not
     missing = next((key for key in TIMING if type(timing.get(key)) is not int or timing[key] < least.get(key, 0)), None)
@@ -340,7 +317,7 @@ def rgb_scan(entry, timing, expander=None):
     return None, f"the {controller} scans only after its 3-wire init, and the source states no init bus on GPIOs"
 
 
-def expander_of(entry):
+def expander_of(entry, classifier):
     """(io_expander record, None) when an RGB or DSI entry's display or touch lines sit on one expander the panel drives,
     (None, None) when none do, else (None, why)."""
     held = screen_expanders(entry)
@@ -348,7 +325,7 @@ def expander_of(entry):
         return None, None
     expander, roles = held[0]
     chip, address = str(expander.get("chip") or "unnamed"), expander.get("addr")
-    why = expander_refusal(held, chip, address)
+    why = expander_refusal(held, chip, address, classifier)
     pair, why = (None, why) if why else expander_pair(entry, expander, chip)
     pins, low, why = (None, None, why) if why else expander_pins(roles, chip)
     return (None, why) if why else ({"chip": chip, "address": address if chip != "CH422G" else None, "sda": pair[0],
@@ -357,18 +334,18 @@ def expander_of(entry):
 
 def screen_expanders(entry):
     """[(expander, {role: its line})] of each expander holding an RGB or DSI entry's display or touch lines."""
-    if entry["panel"]["bus"] not in BUS_CHIPS:
+    if entry["panel"]["bus"] not in SCANNED_BUSES:
         return []
     held = [(expander, {role: value for role, value in (expander.get("roles") or {}).items() if SCREEN_ROLE.match(str(role))})
             for expander in entry.get("expanders") or []]
     return [(expander, roles) for expander, roles in held if roles]
 
 
-def expander_refusal(held, chip, address):
+def expander_refusal(held, chip, address, classifier):
     """Why the first expander holding screen lines cannot be the file's io_expander, or None."""
     roles = held[0][1]
     unmapped = sorted(role for role in roles if role not in EXPANDER_ROLES)
-    if len(held) > 1 or chip not in EXPANDER_CHIPS or unmapped:
+    if len(held) > 1 or not classifier.expander_driven(chip) or unmapped:
         return f"the {(unmapped or sorted(roles))[0]} is on a {chip} expander, which a generated file does not drive"
     if chip != "CH422G" and not (isinstance(address, str) and re.fullmatch(r"0x[0-9a-f]{2}", address)):
         return f"the {chip} expander's address is not stated"
@@ -451,19 +428,19 @@ def pins_in_use(shown, data, touch):
     return used
 
 
-def entry_problem(entry, drives):
+def entry_problem(entry, support):
     """Why an entry cannot become a board file before its pins are looked at, or None."""
-    why = ("a driver board with no panel (driver_only)" if entry.get("driver_only") else None) or controller_problem(entry, drives) or window_problem(entry)
+    why = ("a driver board with no panel (driver_only)" if entry.get("driver_only") else None) or controller_problem(entry, support) or window_problem(entry)
     ident = str(entry["id"])
     if not why and re.sub(r"[^A-Za-z0-9._-]", "", ident) != ident:
         why = "id is not a plain word"
     return why
 
 
-def candidate(entry, table, drives, taken):
+def candidate(entry, table, support, taken):
     """(record, None) for an entry that makes a whole experimental board, else (None, why not)."""
-    why = entry_problem(entry, drives)
-    expander, expander_why = (None, None) if why else expander_of(entry)
+    why = entry_problem(entry, support)
+    expander, expander_why = (None, None) if why else expander_of(entry, support.oracle)
     pins, why = (None, why) if why else display_pins(entry, expander)
     why = expander_why if why and expander_why else why   # a pin missing because its expander is not driven says so
     if not why and entry.get("conflict") and {"pins." + role for role in ROLES[entry["panel"]["bus"]]} & set(entry.get("conflict_on") or []):
@@ -475,10 +452,17 @@ def candidate(entry, table, drives, taken):
     if why:
         return None, why
     shown, data = pins
-    touch, touch_note = touch_of(entry, shown)
+    touch, touch_note = openable_touch(entry, shown, support)
     extra = {"scan": scan, "coprocessor": coprocessor_of(entry), "supplies": supplies_of(entry), "expander": expander}
     why = pins_problem(entry, pins_in_use(shown, data, touch), extra, table)
     return (None, why) if why else (build_record(entry, shown, data, touch, touch_note, taken) | extra, None)
+
+
+def openable_touch(entry, shown, support):
+    """(touch dict, why not) as touch_of gives it, less a part the image cannot open on this chip and bus."""
+    touch, note = touch_of(entry, shown, support.oracle)
+    blocked = support.result_of_entry(entry)["touch_blocked"] if touch else []
+    return (None, f"the panel image cannot open it ({blocked[0]['node']})") if blocked else (touch, note)
 
 
 def pins_problem(entry, used, extra, table):
@@ -488,7 +472,7 @@ def pins_problem(entry, used, extra, table):
     expander, taken = extra["expander"], {pin for _, pin in used}
     used += [(f"expander {line}", expander[line]) for line in ("sda", "scl") if expander and expander[line] not in taken]
     init = [("init " + role, pin) for role, pin in zip(("cs", "sck", "mosi"), extra["scan"].get("init_spi") or [])]
-    chip, psram = CHIP_KEY[entry["mcu"]], takes_psram_pins(entry)
+    chip, psram = chip_key(entry["mcu"]), takes_psram_pins(entry)
     return pin_use_problem(used, chip, table, psram) or pin_use_problem(init, chip, table, psram)
 
 
@@ -643,10 +627,21 @@ def published_ids(root):
     return set(path.read_text().split()) if path.exists() else set()
 
 
+DOCUMENTS = {}   # the reference catalogue takes about a second to parse; a run reads it for the support results, the plan and the board pages
+
+
+def stamped(paths):
+    return tuple((str(path), path.stat().st_mtime_ns) for path in sorted(paths) if path.is_file())
+
+
 def catalogue_document(root=ROOT):
-    sys.path.insert(0, str(Path(__file__).resolve().parent / "harvest_boards"))
-    import store
-    return store.load_corpus(root / "boards" / "reference")
+    """The reference catalogue at `root`, parsed once while its files are unchanged; callers read it and never edit it."""
+    key = (str(root), stamped((root / "boards" / "reference").rglob("*")))
+    if key not in DOCUMENTS:
+        sys.path.insert(0, str(Path(__file__).resolve().parent / "harvest_boards"))
+        import store
+        DOCUMENTS[key] = store.load_corpus(root / "boards" / "reference")
+    return DOCUMENTS[key]
 
 
 PLANS = {}   # a run asks for the plan of one unchanged tree several times (page, board pages, catalogue); each costs about a second
@@ -654,30 +649,29 @@ PLANS = {}   # a run asks for the plan of one unchanged tree several times (page
 
 def inputs_signature(root):
     """Every file the plan reads, with its modification time: a changed input is a new plan."""
-    paths = [*(root / "boards").glob("*.yml"), *(root / "boards" / "reference").rglob("*"), root / "panel" / "main" / "setup_pins.h", root / PUBLISHED_IDS]
-    return tuple((str(path), path.stat().st_mtime_ns) for path in sorted(paths) if path.is_file())
+    return stamped([*(root / "boards").glob("*.yml"), *(root / "boards" / "reference").rglob("*"), root / "panel" / "main" / "setup_pins.h", root / PUBLISHED_IDS])
 
 
-def plan(drives=None, root=ROOT):
-    """(offered {id: record}, left_out [listing]) for the catalogue at `root`, deterministic. `drives`: mksite.PANEL_DRIVES."""
-    if drives is None:
+def plan(support=None, root=ROOT):
+    """(offered {id: record}, left_out [listing]) for the catalogue at `root`, deterministic. `support`: hwsupport.support(), what the firmware drives."""
+    if support is None:
         sys.path.insert(0, str(ROOT / "tools"))
-        import mksite
-        drives = mksite.PANEL_DRIVES
-    key = (str(root), json.dumps(drives, sort_keys=True), inputs_signature(root))
+        import hwsupport
+        support = hwsupport.support()
+    key = (str(root), id(support), inputs_signature(root))
     if key not in PLANS:
-        PLANS[key] = planned_from(drives, root)
+        PLANS[key] = planned_from(support, root)
     return PLANS[key]
 
 
-def planned_from(drives, root):
+def planned_from(support, root):
     table = reserved_pins(root)
     entries = catalogue_document(root)["boards"]
     hand = hand_written(root)
     taken = {str(entry["id"]) for entry in entries} | set(hand)
     kept, left_out = [], []
     for entry in sorted(entries, key=lambda entry: str(entry["id"])):
-        record, why = (None, "a hand-written board file has this id") if str(entry["id"]) in hand else candidate(entry, table, drives, taken)
+        record, why = (None, "a hand-written board file has this id") if str(entry["id"]) in hand else candidate(entry, table, support, taken)
         if record is None:
             left_out.append(left_out_of(entry, why))
         else:
@@ -802,11 +796,11 @@ def render(record):
                      + expander_lines(record) + coprocessor_lines(record) + [""])
 
 
-def catalogue(root=ROOT):
+def catalogue(support=None, root=ROOT):
     """The importable artifact: every board the catalogue yields, offered or left out, with its setup line, source and status."""
     sys.path.insert(0, str(ROOT / "tools"))
     import mksite
-    offered, left_out = plan(mksite.PANEL_DRIVES, root)
+    offered, left_out = plan(support, root)
     boards = []
     for ident, record in sorted(offered.items()):
         board = mksite.read_board_text(render(record))
@@ -825,9 +819,9 @@ def board_files(offered):
     return sorted((f"{ident}.yml", render(record)) for ident, record in offered.items())
 
 
-def install_inputs(read_board_text, drives, root=ROOT):
+def install_inputs(read_board_text, support, root=ROOT):
     """(the experimental boards as `read_board_text` reads them, the catalogue entries left out) for the install page."""
-    offered, left_out = plan(drives, root)
+    offered, left_out = plan(support, root)
     return [board for board in (read_board_text(text) for _, text in board_files(offered)) if board.get("id")], left_out
 
 
@@ -875,13 +869,13 @@ def lines(root=ROOT):
     with octal PSRAM, HW-94); a board the page cannot make a line of is an error."""
     sys.path.insert(0, str(ROOT / "tools"))
     import mksite
-    for name, text in board_files(plan(mksite.PANEL_DRIVES, root)[0]):
+    for name, text in board_files(plan(None, root)[0]):
         board = mksite.read_board_text(text)
         line = mksite.board_setup(board, unverified_ok=True)
         if not line:
             raise SystemExit(f"{name}: no setup line")
         held = board["mcu"]["chip"] == "ESP32-S3" and board["mcu"].get("psram_mode") == "oct"
-        print(f"{CHIP_KEY[board['mcu']['chip']]}{'+psram' if held else ''}\t{line}")
+        print(f"{chip_key(board['mcu']['chip'])}{'+psram' if held else ''}\t{line}")
 
 
 def show(ident, root=ROOT):
