@@ -18,6 +18,7 @@ none() {   # ENVIRONMENT ANSWERS NEEDLE COMMAND...: the transcript must not hold
 }
 # One picture each, one refresh each: the squares, bars and stripes where the frame puts them (white pixels, top left, bottom right, edges along the first row).
 one '' draw.corner=tl "\"pattern\":\"corner\",\"map\":\"nm-epd-420\",\"drawn\":true,\"answer\":\"tl\"|\"refreshes\":1}|epd_frames=400x300:white=2304,tl=1,br=0,edges=1${NL}" "$SSD" "$SSD_PINS" 'draw corner hold=1000'
+one '' draw.letter=ok "\"pattern\":\"letter\",\"map\":\"nm-epd-420\",\"drawn\":true,\"answer\":\"ok\"|epd_frames=400x300:white=25000,tl=0,br=0,edges=0${NL}" "$SSD" "$SSD_PINS" 'draw letter hold=1000'
 one '' draw.corners=both "\"pattern\":\"corners\",\"map\":\"nm-epd-420\",\"drawn\":true,\"answer\":\"both\"|epd_frames=400x300:white=4608,tl=1,br=1,edges=1${NL}" "$SSD" "$SSD_PINS" 'draw corners hold=1000'
 one '' draw.bars=garbled "\"pattern\":\"bars\",\"map\":\"nm-epd-420\",\"drawn\":true|epd_frames=400x300:white=60000,tl=0,br=1,edges=3${NL}" "$SSD" "$SSD_PINS" 'draw bars hold=1000'
 one '' draw.stripes=ok "\"pattern\":\"stripes\",\"map\":\"nm-epd-420\",\"drawn\":true,\"answer\":\"ok\"|epd_frames=400x300:white=60000,tl=0,br=1,edges=15${NL}" "$SSD" "$SSD_PINS" 'draw stripes hold=1000'
@@ -35,7 +36,7 @@ A=draw.corner=tl,draw.corner=tl,draw.corner=tl,draw.corner=tl
 one '' $A '"refreshes":3}|"t":"refused","id":"nm-epd-420","refreshes":3,"msg":"this session'"'"'s 3 e-paper refreshes are spent|"pattern":"corner","map":"nm-epd-420","drawn":"none","answer":null|epd_frames=400x300:white=2304,tl=1,br=0,edges=1 400x300:white=2304,tl=1,br=0,edges=1 400x300:white=2304,tl=1,br=0,edges=1'"${NL}" \
     "$SSD" "$SSD_PINS" 'draw corner hold=1000' 'draw corner hold=1000' 'lamp map clear' "$SSD" "$SSD_PINS" 'draw corner hold=1000' 'draw corner hold=1000'
 # Fills have no e-paper form; they are refused before a pin moves.
-one '' '' '"t":"refused","id":"nm-epd-420","refreshes":0,"msg":"an e-paper draws corner, corners, bars or stripes|"pattern":"blue","map":"nm-epd-420","drawn":"none","answer":null|hal_drives=0'"${NL}"'|epd_frames='"${NL}" "$SSD" "$SSD_PINS" 'draw blue hold=1000'
+one '' '' '"t":"refused","id":"nm-epd-420","refreshes":0,"msg":"an e-paper draws corner, corners, bars, stripes or letter|"pattern":"blue","map":"nm-epd-420","drawn":"none","answer":null|hal_drives=0'"${NL}"'|epd_frames='"${NL}" "$SSD" "$SSD_PINS" 'draw blue hold=1000'
 # No lamp on an e-paper, and no panel without a BUSY pin: nothing driven.
 one '' '' '"t":"lamp","asked":"","drove":[],"failed":[],"map":"nm-epd-420","white":"none","pwr":"","answer":null|hal_drives=0' "$SSD" "$SSD_PINS" 'lamp white=1 hold=1000'
 one '' '' '"controller":"SSD1683","using":"none","why":"SSD1683 needs a BUSY pin and the map names none","drove":[]}|"pattern":"corner","map":"nm-epd-420","drawn":"none"|hal_drives=0' "$SSD" 'lamp map sig=2,1,-1,46,4,5,-1' 'draw corner hold=1000'

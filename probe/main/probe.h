@@ -210,6 +210,7 @@ bool probe_panel_up(const struct probe_board_s *b);
 bool probe_pins_known(const struct probe_board_s *b);
 bool probe_fill(uint16_t colour);
 bool probe_bars(void);
+bool probe_letter(void);
 /* 16 stripes, one per data bit - a dead wire shows as a black stripe whose
  * position is its bit number. */
 bool probe_bit_stripes(void);

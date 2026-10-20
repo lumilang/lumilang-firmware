@@ -1153,6 +1153,37 @@ bool probe_bars(void)
     return draw_strips(buf, NULL);
 }
 
+/* @req HW-163 begin */
+/* A white F on black, from rectangles, each drawn in strips of at most STRIP_ROWS rows through the bitmap path the corner square takes. */
+bool probe_letter(void)
+{
+    if (!panel_drawable() || !probe_fill(0x0000)) {
+        return false;
+    }
+    pl_rect_t rects[PL_LETTER_RECTS];
+    pl_letter_rects(s_up->width, s_up->height, rects);
+    uint16_t *strip = heap_caps_malloc((size_t) rects[1].width * STRIP_ROWS * sizeof(uint16_t), MALLOC_CAP_DMA);   // namecheck: ok the widest rectangle is the top arm
+    if (!strip) {
+        return false;
+    }
+    bool drawn = true;
+    for (int index = 0; index < PL_LETTER_RECTS && drawn; index++) {
+        for (int top = 0; top < rects[index].height && drawn; top += STRIP_ROWS) {
+            int rows = rects[index].height - top < STRIP_ROWS ? rects[index].height - top : STRIP_ROWS;
+            for (int pixel = 0; pixel < rects[index].width * rows; pixel++) {
+                strip[pixel] = 0xFFFF;
+            }
+            drawn = esp_lcd_panel_draw_bitmap(s_panel, rects[index].x, rects[index].y + top, rects[index].x + rects[index].width,
+                                              rects[index].y + top + rows, strip) == ESP_OK;
+            if (drawn && !s_sync_draw) {
+                xSemaphoreTake(s_flushed, pdMS_TO_TICKS(1000));
+            }
+        }
+    }
+    free(strip);
+    return drawn;
+}
+
 /* @req end */
 
 /* ---- primitives the guided flow drives -------------------------------- */
@@ -1439,8 +1470,8 @@ int probe_epd_refreshes(void)
 /* False, having said why, before any pin moves: a picture an e-paper cannot show in black and white, or a fourth refresh. */
 bool probe_epd_may_draw(const char *id, const char *pattern)
 {
-    bool known = !strcmp(pattern, "corner") || !strcmp(pattern, "corners") || !strcmp(pattern, "bars") || !strcmp(pattern, "stripes");
-    const char *why = !known ? "an e-paper draws corner, corners, bars or stripes in black and white"
+    bool known = !strcmp(pattern, "corner") || !strcmp(pattern, "corners") || !strcmp(pattern, "bars") || !strcmp(pattern, "stripes") || !strcmp(pattern, "letter");
+    const char *why = !known ? "an e-paper draws corner, corners, bars, stripes or letter in black and white"
                              : s_epd_refreshes >= EPD_REFRESH_MAX ? "this session's 3 e-paper refreshes are spent: each wears the glass" : NULL;
     if (why) {
         probe_emitf("{\"t\":\"refused\",\"id\":\"%s\",\"refreshes\":%d,\"msg\":\"%s\"}", id, s_epd_refreshes, why);
@@ -1456,6 +1487,9 @@ static bool epd_white(const char *pattern, int x, int y, int width, int height)
     }
     if (!strcmp(pattern, "stripes")) {
         return (x * 16 / width) & 1;
+    }
+    if (!strcmp(pattern, "letter")) {
+        return pl_letter_covers(width, height, x, y);
     }
     bool top_left = x < EPD_SQUARE && y < EPD_SQUARE;
     return top_left || (!strcmp(pattern, "corners") && x >= width - EPD_SQUARE && y >= height - EPD_SQUARE);

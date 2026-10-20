@@ -39,5 +39,11 @@ one draw.stripes=again,draw.stripes=again,draw.stripes=again,draw.stripes=again,
     '"answer":null,"at":null,"mm":-1,"failed":[],"hold_ms":1000,"shown":8,"obs":{}' 'draw stripes hold=1000'
 one draw.corners=right,draw.mm=unknown '"answer":"right","at":null,"mm":-1' 'draw corners hold=1000'
 one '' '"opts":"tl,tr,bl,br,none,unknown,none_of_these"' 'draw corner hold=1000'
-one '' 'usage: draw bars|stripes|blue|red|green|white|corner|corners' 'draw wave'
+# HW-161: the F, its ten answers, and what each settles (the shape is a fact only when a turn was named).
+one '' '"opts":"ok,mirror_x,upside_down,mirror_y,turn_cw,turn_ccw,transpose,transpose_anti,none,unknown,none_of_these"' 'draw letter hold=1000'
+one draw.letter=ok '"pattern":"letter","map":"lilygo_t_display_s3","drawn":true,"answer":"ok"|"obs":{"image.shape":"ok"}' 'draw letter hold=1000'
+one draw.letter=turn_ccw '"answer":"turn_ccw"|"obs":{"image.shape":"turn_ccw"}' 'draw letter hold=1000'
+one draw.letter=none '"answer":"none","at":null,"mm":-1,"failed":[],"hold_ms":1000,"shown":1,"obs":{}' 'draw letter hold=1000'
+one draw.letter=unknown '"answer":"unknown","at":null,"mm":-1,"failed":[],"hold_ms":1000,"shown":1,"obs":{}' 'draw letter hold=1000'
+one '' 'usage: draw bars|stripes|blue|red|green|white|corner|corners|letter' 'draw wave'
 echo "draw cases: ok"

@@ -415,6 +415,12 @@ static const probe_option_t CORNERS[] = {
     {"left", "Too far left: cut off at the left edge"}, {"down", "Too far down: a gap at the top edge"},
     {"up", "Too far up: cut off at the top edge"}, {"cut", "A square is missing entirely"}, {"skip", "Cannot tell"},
 };
+/* The seven turns of the F the picture can show, by the page's names (tools/fpflow.js ORIENT_SHAPES); "ok" is the F as drawn. */
+static const probe_option_t LETTER[] = {
+    {"ok", "Like the F"}, {"mirror_x", "Mirrored left-right"}, {"upside_down", "Upside down"}, {"mirror_y", "Mirrored top-bottom"},
+    {"turn_cw", "Quarter turn right"}, {"turn_ccw", "Quarter turn left"}, {"transpose", "Transposed"},
+    {"transpose_anti", "Transposed, other way"}, {"none", "No letter"}, {"unknown", "I do not know"},
+};
 static const probe_option_t MILLIMETRES[] = {
     {"1", "About 1 mm"}, {"2", "About 2 mm"}, {"3", "About 3 mm"}, {"5", "About 5 mm"}, {"8", "8 mm or more"}, {"unknown", "I do not know"},
 };
@@ -428,6 +434,7 @@ static const draw_pattern_t PATTERNS[] = {
     {"white", "draw.white", "The whole panel is filled with WHITE. Which colour do you see?", COLOURS, 11, 0xFFFF},
     {"corner", "draw.corner", "A white square was drawn in the top-left corner of the picture. Where is it on the glass?", CORNER, 6, 0},
     {"corners", "draw.corners", "Two white squares were drawn in opposite corners. Where do they sit on the glass?", CORNERS, 7, 0},
+    {"letter", "draw.letter", "A white F was drawn. Which looks like it on the glass?", LETTER, 10, 0},
 };
 
 static bool draw_picture(const draw_pattern_t *pattern)
@@ -441,6 +448,9 @@ static bool draw_picture(const draw_pattern_t *pattern)
     }
     if (!strcmp(name, "stripes")) {
         return probe_bit_stripes();
+    }
+    if (!strcmp(name, "letter")) {
+        return probe_letter();
     }
     bool drawn = probe_fill(0x0000) && probe_mark_corner(0, 0xFFFF);
     return !strcmp(name, "corners") ? drawn && probe_mark_corner(3, 0xFFFF) : drawn;
@@ -471,6 +481,10 @@ static void draw_observed(char *out, size_t size, const char *pattern, const cha
             snprintf(bit, sizeof bit, "%d", position - 1);
         }
         snprintf(out, size, "\"image.garbled\":true,\"data.line_stuck_low\":%s", bit);
+        return;
+    }
+    if (!strcmp(pattern, "letter") && strcmp(answer, "none") && strcmp(answer, "unknown") && answer[0]) {
+        snprintf(out, size, "\"image.shape\":\"%s\"", answer);   /* "ok" is the F upright */
         return;
     }
     for (size_t row = 0; row < sizeof OBSERVED / sizeof OBSERVED[0]; row++) {
@@ -517,7 +531,7 @@ static const draw_pattern_t *draw_parse(char *words, int *hold_ms)
         && !probe_safe_mode() && !probe_panel_is_up() && !lines_refused()) {
         return pattern;
     }
-    probe_emitf("{\"t\":\"err\",\"msg\":\"usage: draw bars|stripes|blue|red|green|white|corner|corners [hold=MS, %d-%d] - after lamp map, "
+    probe_emitf("{\"t\":\"err\",\"msg\":\"usage: draw bars|stripes|blue|red|green|white|corner|corners|letter [hold=MS, %d-%d] - after lamp map, "
                 "not while a panel is up or in safe mode\"}", LAMP_HOLD_MIN_MS, LAMP_HOLD_MAX_MS);
     return NULL;
 }
@@ -562,7 +576,7 @@ static const char *draw_followed(const draw_pattern_t *pattern, int answer, int 
     return NULL;
 }
 
-/* `draw bars|stripes|blue|red|green|white|corner|corners [hold=MS]`: the staged map up with its power enables, one picture, one question. */
+/* `draw bars|stripes|blue|red|green|white|corner|corners|letter [hold=MS]`: the staged map up with its power enables, one picture, one question. */
 void probe_draw_command(char *words)
 {
     int hold_ms;

@@ -88,10 +88,10 @@ WHY: the person is the only instrument for light. HW-86, HW-108, HW-76, HW-25.
 
 ### 0.7 Display draw test
 
-`draw bars|stripes|blue|red|green|white|corner|corners [hold=ms]` brings the staged map up and draws one picture in 20-row strips: four RGBW
+`draw bars|stripes|blue|red|green|white|corner|corners|letter [hold=ms]` brings the staged map up and draws one picture in 20-row strips: four RGBW
 bars (kept for a service that still orders them), sixteen bit-stripes (stripe N is data bit N), a pure blue, red, green or white fill, or 48 px
 white squares on black. One question follows, every list ending in "I do not know" and then the escape every question gets; `corners` adds a
-millimetre question. The next question waits two frames (at least 250 ms) after a draw. A controller with no driver (every e-paper)
+millimetre question; `letter` (HW-163) draws one white F, 10 units tall, centred on black, and asks which of seven turns and mirrors of it the glass shows (`image.shape`; hello carries `"letter":true`). The next question waits two frames (at least 250 ms) after a draw. A controller with no driver (every e-paper)
 drives nothing and reports `none`, meaning cannot test.
 
 The colour test (HW-111, HW-136) is the stripes, then the four fills in the order blue, red, green, white. A fill asks one question, which
@@ -1054,7 +1054,7 @@ A controller the build has no driver for (an e-paper part but SSD1683 and UC8179
 with white or drawn `"none"` having driven no pin, sent no SPI and pulsed no reset. The page reads that as *cannot
 test*, never as *failed*. The rescue ladder cannot override it: ST7789's INVOFF is master activation on an SSD1683.
 
-An SSD1683 or UC8179 map with a BUSY pin draws one black and white picture (`draw corner|corners|bars|stripes`, HW-98): one full refresh, BUSY waited out for 12 s at most, the controller put to sleep and every pin let go before the question is asked. A session spends three refreshes; the fourth is refused (`refreshes` in the draw record). It has no lamp: `lamp white=1` answers none.
+An SSD1683 or UC8179 map with a BUSY pin draws one black and white picture (`draw corner|corners|bars|stripes|letter`, HW-98): one full refresh, BUSY waited out for 12 s at most, the controller put to sleep and every pin let go before the question is asked. A session spends three refreshes; the fourth is refused (`refreshes` in the draw record). It has no lamp: `lamp white=1` answers none.
 
 The rescue ladder still tries a deliberately *different* controller, and that
 stays: a pin map can be right while the corpus is wrong about the part, and

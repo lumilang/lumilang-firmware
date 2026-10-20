@@ -721,7 +721,7 @@ static void console_hello(char *words)
     char build[17], version[64], draws[32];
     esp_app_get_elf_sha256(build, sizeof build);
     pl_bus_draws_list(probe_chip_kind(), draws, sizeof draws);
-    probe_emitf("{\"t\":\"hello\",\"fwk\":\"probe\",\"fw\":\"%s\",\"build\":\"%s\",\"draws\":[%s]}",
+    probe_emitf("{\"t\":\"hello\",\"fwk\":\"probe\",\"fw\":\"%s\",\"build\":\"%s\",\"draws\":[%s],\"letter\":true}",
                 jesc(version, sizeof version, esp_app_get_description()->version), build, draws);
 }
 
