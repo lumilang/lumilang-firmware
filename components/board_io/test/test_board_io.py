@@ -440,40 +440,6 @@ def check_choice(program, boards, families, corpus):
             check(got == ("own", OWNED_PANEL[board["id"]]), f"{board['id']} chose {got}")
 
 
-def ranker_answers(asked):
-    """({bus: prefixes}, built chips, the ranker's firmwareDrives answer for each (bus, chip, controller)) from lumilang-tools' rank.js."""
-    ranker = ROOT / "lumilang-tools/packages/board-fingerprint/rank.js"
-    script = ("import(process.argv[1]).then(({PANEL_DRIVES, firmwareDrives}) => {"
-              "const chips = ['ESP32','ESP32-S2','ESP32-S3','ESP32-C3','ESP32-C5','ESP32-C6','ESP32-P4'];"
-              "const built = chips.filter((chip) => Object.entries(PANEL_DRIVES).some(([bus, prefixes]) => firmwareDrives(bus, chip, prefixes[0])));"
-              "const asked = JSON.parse(process.argv[2]);"
-              "console.log(JSON.stringify({drives: PANEL_DRIVES, built, answers: asked.map(([bus, chip, name]) => firmwareDrives(bus, chip, name))}));})")
-    return json.loads(subprocess.run(["node", "-e", script, ranker.as_uri(), json.dumps(asked)], capture_output=True, text=True, check=True).stdout)
-
-
-def ranker_differences(results):
-    """(one line per (bus, chip, controller) of the corpus on which rank.js's firmwareDrives and the manifest disagree, the ranker's built chips)."""
-    boards = sorted({(each["bus"], each["chip"], each["controller"]) for each in results if each["bus"] and each["chip"] and each["controller"]}, key=str)
-    seen = ranker_answers([list(board) for board in boards])
-    driven = {board: any(each["driver"] for each in results if (each["bus"], each["chip"], each["controller"]) == board) for board in boards}
-    return [f"{name} on {bus} of {chip}: ranker {answer}, manifest {driven[(bus, chip, name)]}"
-            for (bus, chip, name), answer in zip(boards, seen["answers"]) if answer != driven[(bus, chip, name)]], seen["built"]
-
-
-def check_ranker_ties():
-    """The ranker's firmwareDrives against what the build drives: its answer for every (bus, chip, controller) of the corpus, its built chips the CI matrix. @req SRV-95"""
-    sys.path.insert(0, str(ROOT / "tools"))
-    import hwsupport  # noqa: E402
-    differ, built = ranker_differences(hwsupport.support().results.values())
-    known = {"ED2208 / UC8179C on spi of ESP32-S3": "display-fleet#2628"}   # a name listing two controllers: the ranker refuses it, the manifest takes the first
-    unexplained = [line for line in differ if not any(line.startswith(name) for name in known)]
-    check(not unexplained, "rank.js firmwareDrives differs from the manifest: " + "; ".join(unexplained[:6]))
-    check(all(any(line.startswith(name) for line in differ) for name in known), "a difference named in `known` is gone: drop it")
-    matrix = re.search(r"target: \[([^\]]+)\]", (ROOT / ".github/workflows-src/020-probe/00-job.part").read_text()).group(1)
-    names = {"esp32": "ESP32", "esp32s2": "ESP32-S2", "esp32s3": "ESP32-S3", "esp32c3": "ESP32-C3", "esp32p4": "ESP32-P4"}
-    check(sorted(built) == sorted(names[target.strip()] for target in matrix.split(",")), f"rank.js built chips {built} differ from the CI build matrix [{matrix}]")
-
-
 def check_ids(program):
     """The chip id table against the buffer the probe reads it into."""
     ids = subprocess.run([str(program), "ids"], capture_output=True, text=True, check=True).stdout.splitlines()
@@ -602,7 +568,6 @@ def main():
         check_ids(program)
         check_support_tables(program)
         check_tables_json(program)
-        check_ranker_ties()
         check_tries(program)
         check_range(program)
         line_failures = test_board_io_line.Failures()

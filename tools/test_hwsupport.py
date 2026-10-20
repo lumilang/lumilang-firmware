@@ -196,6 +196,23 @@ def driver_only_boards(manifest, results, directory):
         check("board:driver_only" not in [each["node"] for each in plain["blocked"]], f"{ident} without the flag is still driver-only")
 
 
+def drives_follow_manifest(support):
+    """SRV-95: `drives` (what lumilang-tools' ranker reads) says yes where the panel image has a driver of its own on a built chip and the chip's bus, and agrees with the boards' verdicts for each (bus, chip, controller)."""
+    manifest, oracle = support.manifest, support.oracle
+    yes = [("dsi", "ESP32-P4", "ST7123"), ("dsi", "ESP32-P4", "EK79007"), ("qspi", "ESP32-S3", "CO5300"), ("spi", "ESP32", "ST7789V"), ("i80", "ESP32-S3", "ILI9488"),
+           ("rgb", "ESP32-S3", "ST7701S"), ("rgb", "ESP32-P4", "ST7262"), ("spi", "ESP32-C3", "GC9A01A"), ("spi", "ESP32", "ILI9341+ILI9342"), ("spi", "ESP32-S3", "ED2208 / UC8179C")]
+    no = [("dsi", "ESP32-S3", "ST7123"), ("dsi", "ESP32-P4", "LT8912B"), ("qspi", "ESP32-S3", "RM690B0"), ("spi", "ESP32", "ILI9488"), ("rgb", "ESP32", "ST7701"), ("rgb", "ESP32-C3", "ST7701"),
+          ("i80", "ESP32-C3", "ILI9341"), ("spi", "ESP32-S2", "ST7789"), ("spi", "ESP32-C6", "ST7789"), ("spi", "ESP32", ""), ("spi", "ESP32", "ST7735S+ILI9341"), ("spi", "ESP32", "GC9107"), ("i2c", "ESP32", "SSD1306")]
+    for bus, chip, name in yes:
+        check(hwsupport.drives(manifest, oracle, bus, chip, name), f"drives says no to {name} on {bus} of {chip}")
+    for bus, chip, name in no:
+        check(not hwsupport.drives(manifest, oracle, bus, chip, name), f"drives says yes to {name} on {bus} of {chip}")
+    triples = {(each["bus"], each["chip"], each["controller"]) for each in support.results.values() if each["bus"] and each["chip"] and each["controller"]}
+    for bus, chip, name in sorted(triples):
+        verdict = any(each["driver"] for each in support.results.values() if (each["bus"], each["chip"], each["controller"]) == (bus, chip, name))
+        check(hwsupport.drives(manifest, oracle, bus, chip, name) == verdict, f"drives differs from the verdicts of {name} on {bus} of {chip}")
+
+
 def main():
     with tempfile.TemporaryDirectory() as directory:
         manifest, results = hwsupport.build(tempfile.mkdtemp(dir=directory))
@@ -208,6 +225,7 @@ def main():
         borrowed_boards(manifest, directory)
         borrowed_name_removed(manifest, directory)
         driver_only_boards(manifest, results, tempfile.mkdtemp(dir=directory))
+        drives_follow_manifest(hwsupport.support())
     if fails:
         print(f"{len(fails)} problem(s):")
         for each in fails:
