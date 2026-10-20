@@ -184,6 +184,31 @@ def borrowed_name_removed(manifest, directory):
     check(changed["borrowed"] == [] and changed["verdict"] == "blocked", f"the featherwing borrows without HX8357 in the list: {changed}")
 
 
+def own_init_required(manifest, directory):
+    """@req HW-166. SH1107, SSD1351 and SSD1963 have their own command sets: refused with 'own init sequence required', never lent the ILI9341 init (SH1107 is the I2C OLED gap); putting the names back in a copy of the fallthrough list makes them borrow."""
+    wanted = {"m5stick_lvglkconfig": ("SH1107", "bus-i2c"), "tft_espi_setup202_ssd1351_128_esp32": ("SSD1351", "controller-borrowed"),
+              "tft_espi_setup50_ssd1963_parallel": ("SSD1963", "controller-borrowed")}
+    oracle = hwsupport.Oracle(directory, [])
+    for ident, (name, issue_class) in wanted.items():
+        verdict = manifest["verdicts"][ident]
+        check(verdict["verdict"] == "blocked" and verdict["blocked"] == [{"node": f"controller:{name}@{'i80' if name == 'SSD1963' else 'spi'}", "issue": manifest["classes"][issue_class]}], f"{ident}: {verdict}")
+        check(verdict["borrowed"] == [], f"{ident} borrows an init for {name}")
+        held = hwsupport.panel_node(manifest, oracle, "i80" if name == "SSD1963" else "spi", name, "tft")
+        check(held["state"] == "blocked" and held["why"] == "own init sequence required", f"{name}: {held}")
+    copied = Path(directory) / "board_io_back"
+    shutil.copytree(classifier.COMPONENT, copied, ignore=shutil.ignore_patterns("test", "__pycache__"))
+    source = (copied / "board_io_select.c").read_text()
+    check('"RM68140", "RM68120",' in source, "the fallthrough list changed, so the mutation proves nothing")
+    (copied / "board_io_select.c").write_text(source.replace('"RM68140", "RM68120",', '"SH1107", "SSD1351", "SSD1963", "RM68140", "RM68120",', 1))
+    real = classifier.COMPONENT
+    classifier.COMPONENT = copied
+    try:
+        changed = hwsupport.build(tempfile.mkdtemp(dir=directory))[0]["verdicts"]
+    finally:
+        classifier.COMPONENT = real
+    check(all(changed[ident]["borrowed"] for ident in wanted), "the three names do not borrow once back in the fallthrough list")
+
+
 def driver_only_boards(manifest, results, directory):
     """HW-155: a driver-only entry is blocked on its own class; the same entry without the flag is judged on its facts."""
     flagged = [entry for entry in hwsupport.generator.catalogue_document(hwsupport.ROOT)["boards"] if entry.get("driver_only")]
@@ -299,6 +324,7 @@ def main():
         pilot_boards(manifest)
         borrowed_boards(manifest, directory)
         borrowed_name_removed(manifest, directory)
+        own_init_required(manifest, directory)
         driver_only_boards(manifest, results, tempfile.mkdtemp(dir=directory))
         line_shares_name_their_population()
         lcd_rows_from_pinned_capability_files(tempfile.mkdtemp(dir=directory))

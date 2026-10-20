@@ -113,7 +113,7 @@ def test_a_qspi_board_with_a_driver_is_generated():
     check("the unstated reset and backlight are none, the line keeps its eighth field",
           "bus=qspi" in line_of(offered["amoled"]) and "sig=47,21,48,40,39,45,-1,-1 " in line_of(offered["amoled"]), line_of(offered["amoled"]))
     check("a stated reset and backlight travel", "sig=47,21,48,40,39,45,4,1 " in line_of(offered["lcd"]), line_of(offered["lcd"]))
-    check("a controller with no QSPI driver says so", "no driver of its own" in why.get("no_driver", ""), why)
+    check("a controller with no QSPI driver says so", "own init sequence required" in why.get("no_driver", ""), why)
     check("a missing data line and a data list that is not io0-io3 are refused", "io2" in why.get("no_io2", "") and "differ" in why.get("odd_data", ""), why)
 
 

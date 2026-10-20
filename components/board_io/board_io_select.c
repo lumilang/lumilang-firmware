@@ -57,11 +57,12 @@ board_io_panel_kind_t board_io_panel_kind(const char *controller)
     return BOARD_IO_PANEL_UNKNOWN;
 }
 
-/* Controllers SPI/i80 corpus boards name that no driver here matches, which the panel image has
- * always sent the ILI9341 init (boards/reference, 2026-10-12): kept, said, never extended silently. */
+/* @req HW-166. Controllers SPI/i80 corpus boards name that no driver here matches, which the panel image has
+ * always sent the ILI9341 init (boards/reference, 2026-10-12): kept, said, never extended silently.
+ * SH1107 (an I2C OLED), SSD1351 and SSD1963 are not here: their command sets are not ILI9341's, so a name needs its own init or is refused. */
 static const char *const ILI9341_FALLTHROUGH[] = {
     "GC9107", "ILI9481", "ILI9486", "HX8357", "NV3041A", "RM67162", "JD9613",
-    "SH1107", "RM68140", "SSD1351", "SSD1963", "RM68120", "EPD", "unknown",
+    "RM68140", "RM68120", "EPD", "unknown",
 };
 
 static bool names_several(const char *controller)
