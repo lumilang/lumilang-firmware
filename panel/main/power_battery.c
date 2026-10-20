@@ -77,3 +77,14 @@ bool power_battery_allows_update(uint8_t percent)
 {
     return percent >= POWER_BATTERY_UPDATE_MIN_PERCENT;
 }
+
+uint32_t power_battery_hold_seconds(bool has_battery, uint8_t percent, uint32_t requested, bool forced)
+{
+    if (!has_battery || requested == 0) {
+        return requested;
+    }
+    if (!power_battery_allows_update(percent)) {
+        return 0;
+    }
+    return !forced && requested > POWER_BATTERY_HOLD_MAX_SECONDS ? POWER_BATTERY_HOLD_MAX_SECONDS : requested;
+}

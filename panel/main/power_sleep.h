@@ -41,6 +41,8 @@ bool power_flash_blocked(void);
 bool power_sleeper(void);
 /* A tool's HOLD: stay awake for `seconds` (at most 30 minutes), 0 lets go. Taken on the next pass of the LVGL task. */
 void power_hold_for(uint32_t seconds);
+/* What a HOLD of `requested` is granted on this panel's cell (0: refused); `percent` says the cell when it is refused. @req PWR-4 */
+uint32_t power_hold_granted(uint32_t requested, bool forced, unsigned *percent);
 /* The stored power config changed (the settings sheet): apply it now, as a retained one would be. */
 void power_config_changed(void);
 bool power_confirm_deferred(void);
@@ -73,6 +75,7 @@ static inline void power_frame_drawn(uint32_t hash) { (void) hash; }
 static inline bool power_flash_blocked(void) { return false; }
 static inline bool power_sleeper(void) { return false; }
 static inline void power_hold_for(uint32_t seconds) { (void) seconds; }
+static inline uint32_t power_hold_granted(uint32_t requested, bool forced, unsigned *percent) { (void) forced; *percent = 100; return requested; }
 static inline void power_config_changed(void) {}
 static inline bool power_confirm_deferred(void) { return false; }
 static inline bool power_updates_follow_wakes(void) { return false; }

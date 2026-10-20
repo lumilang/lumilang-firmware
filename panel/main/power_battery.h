@@ -14,6 +14,7 @@
 #define POWER_BATTERY_FLOOR_MILLIVOLTS 3400
 #define POWER_BATTERY_FLOOR_SLEEP_SECONDS 86400 /* below the floor the timer wakes once a day, to look again */
 #define POWER_BATTERY_UPDATE_MIN_PERCENT 30     /* an update check and a download need this much at rest */
+#define POWER_BATTERY_HOLD_MAX_SECONDS 600      /* a tool's HOLD on a battery panel, unless forced */
 
 typedef enum { POWER_CHEMISTRY_LIPO, POWER_CHEMISTRY_COUNT } power_chemistry_t;
 
@@ -41,6 +42,8 @@ bool power_battery_sample(const power_battery_pins_t *pins, const power_battery_
 uint8_t power_battery_percent(int chemistry, uint16_t millivolts);
 bool power_battery_below_floor(uint16_t millivolts);
 bool power_battery_allows_update(uint8_t percent);
+/* The seconds a HOLD of `requested` is granted: all of it with no battery, none below the update minimum, else capped. */
+uint32_t power_battery_hold_seconds(bool has_battery, uint8_t percent, uint32_t requested, bool forced);
 
 /* The same on the chip's ADC (power_battery_esp.c): the calibrated reads of the pin, nothing when the chip has no calibration. */
 bool power_battery_read(const power_battery_pins_t *pins, uint16_t *millivolts);

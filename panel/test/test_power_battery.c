@@ -127,6 +127,12 @@ static void percent_and_floor(void)
     ok(power_battery_percent(5, 4000) == 0, "an unknown chemistry reads 0");
     ok(power_battery_below_floor(3399) && !power_battery_below_floor(3400), "the floor is 3.40 V, below it and not at it");
     ok(!power_battery_allows_update(29) && power_battery_allows_update(30), "an update needs 30 %");
+    ok(power_battery_hold_seconds(false, 0, 1800, false) == 1800, "a panel with no battery is held as asked");
+    ok(power_battery_hold_seconds(true, 29, 300, true) == 0, "a cell under 30 % is not held, forced or not");
+    ok(power_battery_hold_seconds(true, 29, 0, false) == 0, "...but a HOLD 0 lets go");
+    ok(power_battery_hold_seconds(true, 80, 1500, false) == 600, "a held wake on a battery is capped at 10 minutes");
+    ok(power_battery_hold_seconds(true, 80, 1500, true) == 1500, "...unless forced");
+    ok(power_battery_hold_seconds(true, 30, 300, false) == 300, "30 % holds a short lease");
 }
 
 int main(void)

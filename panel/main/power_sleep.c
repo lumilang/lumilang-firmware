@@ -266,6 +266,12 @@ void power_hold_for(uint32_t seconds)
     s_hold_asked = true;
 }
 
+uint32_t power_hold_granted(uint32_t requested, bool forced, unsigned *percent)
+{
+    *percent = s_percent;
+    return power_battery_hold_seconds(s_has_battery, s_percent, requested, forced);
+}
+
 bool power_sleeper(void)
 {
     return s_active;

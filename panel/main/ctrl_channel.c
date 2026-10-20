@@ -1878,18 +1878,27 @@ static void power_verb(const char *arguments)
     reply("%s", out);
 }
 
-/* @req PWR-1. HOLD [seconds]: a sleeping panel stays awake that long (at most 30 minutes, 600 s without a number); 0 lets go. */
+/* @req PWR-1 @req PWR-4. HOLD [seconds] [FORCE]: a sleeping panel stays awake that long (at most 30 minutes, 600 s without a
+ * number); 0 lets go. On a battery it is refused below 30 % and capped at 10 minutes unless FORCE. */
 static void hold_verb(const char *arguments)
 {
     char *end = NULL;
     unsigned long seconds = *arguments ? strtoul(arguments, &end, 10) : 600;
-    if (end && (end == arguments || *end)) {
-        reply("@@ERR HOLD takes nothing or the seconds to stay awake\n");
+    while (end && *end == ' ') end++;
+    bool forced = end && !strcasecmp(end, "FORCE");
+    if (end && (end == arguments || (*end && !forced))) {
+        reply("@@ERR HOLD takes nothing, the seconds to stay awake, and FORCE\n");
         return;
     }
     if (seconds > POWER_HOLD_MAX_SECONDS) seconds = POWER_HOLD_MAX_SECONDS;
-    power_hold_for((uint32_t) seconds);
-    reply("@@HOLD {\"seconds\":%lu}\n", seconds);
+    unsigned percent;
+    unsigned long granted = power_hold_granted((uint32_t) seconds, forced, &percent);
+    if (seconds && !granted) {
+        reply("@@ERR HOLD refused: the battery is at %u %%, below the 30 %% a held wake needs\n", percent);
+        return;
+    }
+    power_hold_for((uint32_t) granted);
+    reply("@@HOLD {\"seconds\":%lu%s}\n", granted, granted < seconds ? ",\"capped\":true" : "");
 }
 
 /* Verbs matched as a whole word, each handed the rest of its line. */
