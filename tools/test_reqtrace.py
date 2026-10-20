@@ -454,6 +454,16 @@ def test_scan_reaches_config_and_markdown():
        "every id of a chained marker traces, not only the last")
 
 
+def test_scan_reaches_build_files():
+    """#1320: CMakeLists.txt, .cmake, .jsx, .cjs and Dockerfile.* carried markers nothing opened."""
+    root, marker = tree(), "@" + "req"
+    for name in ("CMakeLists.txt", "lv.cmake", "Page.jsx", "shot.cjs", "Dockerfile.lab", "Dockerfile"):
+        (root / name).write_text(f"# {marker} T-1\n")
+        ok(reqtrace.scannable(root / name), f"{name} is opened by the scan")
+    (root / "notes.txt").write_text(f"# {marker} T-1\n")
+    ok(not reqtrace.scannable(root / "notes.txt"), "a plain .txt stays outside the scan")
+
+
 def test_register_shape():
     messy = ROOT_HEAD + """requirements:
 
@@ -533,6 +543,7 @@ def main():
     test_dangling_references_handles_a_list_superseded_by()
     test_unscanned_code_paths()
     test_scan_reaches_config_and_markdown()
+    test_scan_reaches_build_files()
     test_register_shape()
     print(f"ok — {checks} checks")
 

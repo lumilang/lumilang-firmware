@@ -81,9 +81,9 @@ SCAN_DIRS = ["panel/main", "panel", "plugin", "components",
 # record, lumilang_*.inc, sdkconfig fragment): a marker outside the scan reads as traced and counts nothing.
 # In .md only an HTML comment is a marker (MD_MARKER); prose there names ids freely (#436).
 SCAN_EXT = {".c", ".h", ".inc", ".py", ".sh", ".yml", ".js", ".mjs", ".ts", ".tsx",
-            ".csv", ".md"}
-# Names whose suffix is a variant, not a type: sdkconfig.defaults.esp32s3.
-SCAN_STEMS = {"sdkconfig"}
+            ".csv", ".md", ".jsx", ".cjs", ".cmake"}
+# Names whose suffix is a variant, not a type: sdkconfig.defaults.esp32s3, Dockerfile.lab.
+SCAN_STEMS = {"sdkconfig", "CMakeLists", "Dockerfile"}
 # Sources no lab compiles. panel/main/CMakeLists.txt swaps panel_display.c out
 # under PANEL_SIM, so the only tier that runs it is a board. A `done` traced
 # here with no `glass:` line has been read and built and not observed; `check`
