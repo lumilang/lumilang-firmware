@@ -84,13 +84,18 @@ def argv_for(event, doc, st, touch, size=None, extra=()):
     return a + ["--again-state", json.dumps(touch), "--phases", str(FRAMES)]
 
 
+def was_refused(text):
+    """Whether the render's output says it refused the document; the `"refused":N` counters of @@PHASES do not."""
+    return re.search(r"\brefus(?!ed\":)", text) is not None
+
+
 def callgrind(exe, event, argv, tmp):
     out = Path(tmp) / "cg.out"
     out.unlink(missing_ok=True)
     r = subprocess.run(["valgrind", "--tool=callgrind", *(f"--toggle-collect={symbol}*" for symbol in EVENTS[event].split(",")),
                         f"--callgrind-out-file={out}", str(exe), *argv],
                        capture_output=True, text=True, env={**os.environ, "LUMILANG_THEME": "hearth-dark"})
-    if re.search(r"\brefus", r.stdout + r.stderr):
+    if was_refused(r.stdout + r.stderr):
         return None
     if r.returncode or not out.exists():
         sys.exit(f"patsweep: the render failed ({r.returncode}): {(r.stdout + r.stderr)[-600:]}")

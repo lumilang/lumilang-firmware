@@ -24,6 +24,10 @@ def cg(n):
 
 
 class Sweep(unittest.TestCase):
+    def test_a_refused_counter_of_zero_is_not_a_refusal(self):
+        self.assertFalse(ps.was_refused('@@PHASES {"ok":true,"scaled":{"misses":0,"refused":0,"unsteady":0}}'))
+        self.assertTrue(ps.was_refused("W (lumilang) document refused (9000 bytes, 4000 free)"))
+
     def runs(self):
         return [(n, *ps.fold(*ps.parse(cg(n)), "build")) for n in (16, 32, 64, 128, 256)]
 
