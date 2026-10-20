@@ -6,13 +6,14 @@
 #include "board_io_sequences.h"
 
 /* adafruit/Adafruit_HX8357_Library@01709163bc, Adafruit_HX8357.cpp lines 254-354, `initd` (HX8357D), run by Adafruit_HX8357::begin; the 0xFF step
- * of 500 ms there sends no command. TFT_eSPI@16e3759504 TFT_Drivers/HX8357D_Init.h lines 12-112 agrees on every register but MADCTL (a rotation). */
+ * of 500 ms there sends no command. TFT_eSPI@16e3759504 TFT_Drivers/HX8357D_Init.h lines 12-112 agrees on every register but MADCTL (a rotation).
+ * Deviation, a finding: B0 (SETOSC) also sends its second parameter, OSC_EN = 1, as HX8357-D00/D01 (April 2012) section 6.2.73 defines it; the library leaves it at 0. */
 static const board_io_lcd_command_t HX8357D[] = {
     {0x01, (const uint8_t[]){0x00}, 0, 100},
     {0xB9, (const uint8_t[]){0xFF, 0x83, 0x57}, 3, 500},
     {0xB3, (const uint8_t[]){0x80, 0x00, 0x06, 0x06}, 4, 0},
     {0xB6, (const uint8_t[]){0x25}, 1, 0},
-    {0xB0, (const uint8_t[]){0x68}, 1, 0},
+    {0xB0, (const uint8_t[]){0x68, 0x01}, 2, 0},   /* the library sends one parameter; the datasheet's second is OSC_EN, see the deviation above */
     {0xCC, (const uint8_t[]){0x05}, 1, 0},
     {0xB1, (const uint8_t[]){0x00, 0x15, 0x1C, 0x1C, 0x83, 0xAA}, 6, 0},
     {0xC0, (const uint8_t[]){0x50, 0x50, 0x01, 0x3C, 0x1E, 0x08}, 6, 0},

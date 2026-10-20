@@ -88,7 +88,7 @@ tx 01 then 100
 tx B9 FF 83 57 then 500
 tx B3 80 00 06 06
 tx B6 25
-tx B0 68
+tx B0 68 01
 tx CC 05
 tx B1 00 15 1C 1C 83 AA
 tx C0 50 50 01 3C 1E 08
@@ -110,7 +110,7 @@ tx B9 FF 83 57
 wait 500
 tx B3 80 00 06 06
 tx B6 25
-tx B0 68
+tx B0 68 01
 tx CC 05
 tx B1 00 15 1C 1C 83 AA
 tx C0 50 50 01 3C 1E 08
@@ -135,7 +135,7 @@ tx B9 FF 83 57
 wait 500
 tx B3 80 00 06 06
 tx B6 25
-tx B0 68
+tx B0 68 01
 tx CC 05
 tx B1 00 15 1C 1C 83 AA
 tx C0 50 50 01 3C 1E 08
@@ -164,7 +164,7 @@ tx B9 FF 83 57
 wait 500
 tx B3 80 00 06 06
 tx B6 25
-tx B0 68
+tx B0 68 01
 tx CC 05
 tx B1 00 15 1C 1C 83 AA
 tx C0 50 50 01 3C 1E 08

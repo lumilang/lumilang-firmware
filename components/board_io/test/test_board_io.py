@@ -221,6 +221,8 @@ def check_dcs(directory):
     check(dcs_run(directory, "dcs_source_wait", sequences_source=source_wait) != golden, "the datasheet's PLL wait turned back into the source's 10 ms is not caught")
     wrong_write = mutated(directory, "dcs_panel.c", ".write = 0x5C", ".write = 0x2C")
     check(dcs_run(directory, "dcs_wrong_write", panel_source=wrong_write) != golden, "the SSD1351 write command turned into the DCS one is not caught")
+    library_bytes = mutated(directory, "board_io_sequences.c", "{0xB0, (const uint8_t[]){0x68, 0x01}, 2, 0}", "{0xB0, (const uint8_t[]){0x68}, 1, 0}")
+    check(dcs_run(directory, "dcs_library_bytes", sequences_source=library_bytes) != golden, "the library's B0 without OSC_EN is not caught")
     no_pause = mutated(directory, "dcs_panel.c", "        pause_ms(each->delay_ms);\n", "")
     check(dcs_run(directory, "dcs_no_pause", panel_source=no_pause) != golden, "a lost pause is not caught")
     skipped = mutated(directory, "dcs_panel.c", "for (int step = 0; step < dcs->init_count; step++)", "for (int step = 1; step < dcs->init_count; step++)")
