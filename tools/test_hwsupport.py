@@ -261,6 +261,15 @@ def line_shares_name_their_population():
     check("with a diagonal" in said[2] and ": 1 of 3 " in said[2] and "2 have none" in said[2], said[2])
 
 
+def panel_images_missing_say_so():
+    """HW-150: parts naming no panel image stop the manifest with the cause, not with an empty built-chips list."""
+    try:
+        hwsupport.panel_image_chips("", {})
+        check(False, "no panel image in the CI parts was accepted")
+    except SystemExit as stop:
+        check("030-panel" in str(stop), f"the refusal should name the directory, got {stop}")
+
+
 def hand_files_get_the_pin_checks(support):
     """HW-150: a hand-written board file goes through the pin checks of a generated entry; a planted collision or a missing role is a finding, the shipped files have none."""
     board = hwsupport.yaml.safe_load((hwsupport.ROOT / "boards" / "m5dial.yml").read_text())
@@ -295,6 +304,7 @@ def main():
         lcd_rows_from_pinned_capability_files(tempfile.mkdtemp(dir=directory))
         hand_files_get_the_pin_checks(hwsupport.support())
         built_chips_from_both_chip_lists()
+        panel_images_missing_say_so()
         drives_follow_manifest(hwsupport.support())
     if fails:
         print(f"{len(fails)} problem(s):")
