@@ -184,6 +184,7 @@ static const struct {
     {"9557", BOARD_IO_EXPANDER_TCA9554},   /* NXP PCA9557 rev 7 tables 4-8: registers 0-3 as the PCA9554; IO0 is open-drain, a high there floats */
     {"9535", BOARD_IO_EXPANDER_XL9535},
     {"6408", BOARD_IO_EXPANDER_PI4IOE5V6408},
+    {"9523", BOARD_IO_EXPANDER_AW9523},
 };
 
 board_io_expander_kind_t board_io_expander_kind(const char *chip)
@@ -328,7 +329,7 @@ static void put_name_tokens(board_io_json_t *json)
 
 static void put_touch_and_expanders(board_io_json_t *json)
 {
-    static const char *const EXPANDER_NAMES[BOARD_IO_EXPANDER_KIND_COUNT] = {"none", "ch422g", "tca9554", "xl9535", "pi4ioe5v6408"};
+    static const char *const EXPANDER_NAMES[BOARD_IO_EXPANDER_KIND_COUNT] = {"none", "ch422g", "tca9554", "xl9535", "pi4ioe5v6408", "aw9523"};
     board_io_json_put(json, "\"touch\":[");
     for (size_t family = 0; family < TOUCH_FAMILY_COUNT; family++) {
         board_io_json_put(json, "%s{\"family\":\"%s\",\"spi\":%s,\"tokens\":[", family ? "," : "", TOUCH_FAMILIES[family].name,

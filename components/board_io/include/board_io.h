@@ -143,6 +143,7 @@ typedef enum {
     BOARD_IO_EXPANDER_TCA9554,   /* also PCA9554(A), PCA9557 */
     BOARD_IO_EXPANDER_XL9535,    /* TCA9535/PCA9535 register map, 16 pins */
     BOARD_IO_EXPANDER_PI4IOE5V6408,   /* M5Stack Tab5: 0x43 and 0x44 */
+    BOARD_IO_EXPANDER_AW9523,    /* AW9523B: M5Stack CoreS3 0x58, AD35-S3 0x59 */
     BOARD_IO_EXPANDER_KIND_COUNT
 } board_io_expander_kind_t;
 

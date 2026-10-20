@@ -688,14 +688,14 @@ def test_no_published_page_takes_its_service_from_its_address():
 
 
 def test_the_page_offers_what_the_manifest_calls_supported():
-    """HW-151: a board whose expander the firmware cannot drive is listed with what it waits on; no generated file carries a touch part the image cannot open."""
+    """HW-151: a board whose expander or expander role the firmware cannot drive is listed with what it waits on; no generated file carries a touch part the image cannot open."""
     support = mksite.firmware_support()
     experimental, left_out = experimental_boards.install_inputs(mksite.read_board_text, support)
     with tempfile.TemporaryDirectory() as hidden:
         entries, _ = mksite.install_boards([], experimental, left_out, [], [], Path(hidden), "1", support)
     by = {entry["id"]: entry for entry in entries}
-    check("a board behind an expander the firmware cannot drive is not offered, and says what it waits on",
-          by["m5stack_core_s3"]["status"] == "unsupported" and "expander:AW9523 (display-fleet#2141)" in by["m5stack_core_s3"]["why"], by["m5stack_core_s3"])
+    check("a board behind an expander role the line cannot say is not offered, and says what it waits on",
+          by["m5stack_core_s3"]["status"] == "unsupported" and "expander:role:touch_en (display-fleet#2141)" in by["m5stack_core_s3"]["why"], by["m5stack_core_s3"])
     blocked = [board["id"] for board in experimental if board.get("touch") and support.result_of(board)["touch"] == "blocked"]
     check("no generated board file carries a touch part the image cannot open", blocked == [], blocked)
 

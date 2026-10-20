@@ -125,7 +125,7 @@ def pilot_boards(manifest):
     """HW-151: the twelve boards of the design, each at its verdict."""
     verdicts = manifest["verdicts"]
     expect = {"m5stack-tab5": "supported", "esp32-4848s040c": "supported", "waveshare-esp32-s3-smart-86-box": "supported",
-              "elecrow_crowpanel_epaper_42": "supported", "ad35_s3": "blocked", "adafruit_35_featherwing": "unknown",
+              "elecrow_crowpanel_epaper_42": "supported", "ad35_s3": "unknown", "adafruit_35_featherwing": "unknown",
               "elecrow_crowpanel_hmi_35": "blocked", "m5stack_cores3": "blocked", "esp32_8048s043r": "supported",
               "waveshare_esp32_p4_wifi6_touch_lcd_10_1": "supported", "adafruit_feather_esp32s2_tft": "blocked", "lilygo_t_rgb": "unknown"}
     for ident, verdict in expect.items():
@@ -134,7 +134,7 @@ def pilot_boards(manifest):
     check(verdicts["adafruit_35_featherwing"]["borrowed"] == ["controller:HX8357@spi"], "featherwing does not borrow the ILI9341 init for its HX8357")
     check(verdicts["esp32_8048s043r"]["touch"] == "blocked", "the 8048S043R touch is not blocked (XPT2046 on an S3)")
     check(verdicts["adafruit_feather_esp32s2_tft"]["blocked"][0]["node"] == "target:ESP32-S2", "the S2 board is not blocked on its target")
-    check(verdicts["ad35_s3"]["unknown"] == ["size:pixels"], "ad35_s3 does not list its missing size")
+    check(verdicts["ad35_s3"]["unknown"] == ["size:pixels", "expander:wiring"], "ad35_s3 does not list its missing size and its four-pin expander backlight")
 
 
 def borrowed_levels(verdicts, held):

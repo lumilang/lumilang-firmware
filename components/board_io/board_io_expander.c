@@ -1,10 +1,11 @@
 /* @req HW-67. CH422G (own: its only registry driver, duruofu/ch422, does not build on ESP-IDF 6, which split
  * the I2C driver out of `driver`), TCA9554 and XL9535 (espressif/esp_io_expander_tca9554 and _tca95xx_16bit,
  * Apache-2.0; the XL9535 has the TCA9535 register map) and PI4IOE5V6408 (own, for its identity read and its
- * pull-up release) behind one set-a-pin call. */
+ * pull-up release) and the register-bank chips of board_io_expander_map.c (AW9523B) behind one set-a-pin call. */
 #include <stdlib.h>
 
 #include "board_io_expander.h"
+#include "board_io_expander_map.h"
 #include "board_io_i2c.h"
 #include "esp_check.h"
 #include "esp_io_expander_tca9554.h"
@@ -29,6 +30,7 @@ struct board_io_expander_s {
     uint8_t                  registers[PI4IOE_PULL_SELECT + 1];   /* PI4IOE5V6408: each register as last told */
     uint16_t                 outputs;          /* TCA9554, XL9535: pins already turned to outputs */
     esp_io_expander_handle_t chip;             /* TCA9554, XL9535 */
+    board_io_mapped_expander_t *mapped;        /* AW9523B: `output` is the chip itself */
 };
 
 static esp_err_t ch422g_write(i2c_master_dev_handle_t device, uint8_t value)
@@ -89,6 +91,32 @@ static esp_err_t register_bit(board_io_expander_handle_t expander, uint8_t index
     return value == expander->registers[index] ? ESP_OK : register_write(expander, index, value);
 }
 
+static int mapped_write(void *context, const uint8_t *bytes, size_t count)
+{
+    board_io_expander_handle_t expander = context;
+    return i2c_master_transmit(expander->output, bytes, count, BOARD_IO_I2C_TIMEOUT_MS);
+}
+
+static int mapped_read(void *context, uint8_t register_index, uint8_t *value)
+{
+    board_io_expander_handle_t expander = context;
+    return i2c_master_transmit_receive(expander->output, &register_index, 1, value, 1, BOARD_IO_I2C_TIMEOUT_MS);
+}
+
+static esp_err_t mapped_open(i2c_master_bus_handle_t bus, uint8_t address, board_io_expander_handle_t expander)
+{
+    const board_io_expander_map_t *map = board_io_expander_map_of(expander->kind);   /* test_board_io.py holds every opener to a map */
+    i2c_device_config_t device = {.dev_addr_length = I2C_ADDR_BIT_LEN_7, .device_address = address, .scl_speed_hz = 400000};
+    ESP_RETURN_ON_ERROR(i2c_master_bus_add_device(bus, &device, &expander->output), TAG, "register chip 0x%02x", address);
+    expander->mapped = calloc(1, sizeof *expander->mapped);
+    ESP_RETURN_ON_FALSE(expander->mapped, ESP_ERR_NO_MEM, TAG, "no memory for the register chip");
+    int result = board_io_mapped_open(expander->mapped, map, (board_io_expander_wire_t) {expander, mapped_write, mapped_read});
+    ESP_RETURN_ON_FALSE(result != BOARD_IO_MAPPED_NOT_FOUND, ESP_ERR_NOT_FOUND, TAG,
+                        "0x%02x reads id 0x%02x, not the 0x%02x this chip answers", address, expander->mapped->identity_read,
+                        map->identity_value);
+    return (esp_err_t) result;
+}
+
 static esp_err_t tca9554_open(i2c_master_bus_handle_t bus, uint8_t address, board_io_expander_handle_t expander)
 {
     return esp_io_expander_new_i2c_tca9554(bus, address, &expander->chip);
@@ -110,6 +138,7 @@ static const struct {
     {BOARD_IO_EXPANDER_TCA9554, tca9554_open, 0},
     {BOARD_IO_EXPANDER_XL9535, xl9535_open, 0},
     {BOARD_IO_EXPANDER_PI4IOE5V6408, register_chip_open, 0},
+    {BOARD_IO_EXPANDER_AW9523, mapped_open, 0},
 };
 #define EXPANDER_DRIVER_COUNT (sizeof EXPANDER_DRIVERS / sizeof EXPANDER_DRIVERS[0])
 
@@ -148,6 +177,7 @@ void board_io_expander_close(board_io_expander_handle_t expander)
     if (expander->chip) {
         esp_io_expander_del(expander->chip);
     }
+    free(expander->mapped);
     free(expander);
 }
 
@@ -163,6 +193,11 @@ uint16_t board_io_expander_claims(board_io_expander_kind_t kind)
 
 esp_err_t board_io_expander_set(board_io_expander_handle_t expander, int pin, bool level)
 {
+    if (expander->mapped) {
+        int result = board_io_mapped_set(expander->mapped, pin, level);
+        ESP_RETURN_ON_FALSE(result != BOARD_IO_MAPPED_RANGE, ESP_ERR_INVALID_ARG, TAG, "pin %d", pin);
+        return (esp_err_t) result;
+    }
     if (expander->kind == BOARD_IO_EXPANDER_CH422G) {
         ESP_RETURN_ON_FALSE(pin >= 0 && pin < 8, ESP_ERR_INVALID_ARG, TAG, "CH422G IO%d", pin);
         uint8_t levels = level ? expander->levels | (1u << pin) : expander->levels & ~(1u << pin);

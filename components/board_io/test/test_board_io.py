@@ -170,10 +170,30 @@ def check_epd(directory):
     print(f"epd trace: {lines} lines identical; epd_panel.c text {both_bytes} bytes, SSD1683 only {ssd1683_bytes}, UC8179 only {uc8179_bytes}")
 
 
+MAP_TEST = COMPONENT / "test" / "test_board_io_expander_map.c"
+
+
+def check_expander_map(directory):
+    """HW-161: the register-bank engine's I2C bytes for a role set equal golden/expander.trace, and each map row has a chip token and a driver row."""
+    program = Path(directory) / "expander_map"
+    subprocess.run(["cc", "-std=gnu11", "-Wall", "-Wextra", "-Werror", f"-I{COMPONENT / 'include'}", "-o", str(program), str(MAP_TEST),
+                    str(COMPONENT / "board_io_expander_map.c")], check=True)
+    run = subprocess.run([str(program)], capture_output=True, text=True)
+    check(run.returncode == 0, f"test_board_io_expander_map: exit {run.returncode}")
+    golden = (COMPONENT / "test" / "golden" / "expander.trace").read_text()
+    if run.stdout != golden:
+        first = next((number for number, (new, old) in enumerate(zip(run.stdout.splitlines(), golden.splitlines()), 1)
+                      if new != old), min(len(run.stdout.splitlines()), len(golden.splitlines())) + 1)
+        check(False, f"the expander trace differs from golden/expander.trace at line {first}")
+    maps = table_rows("board_io_expander_map.c", "MAPS", r"\.kind = BOARD_IO_EXPANDER_(\w+)")
+    opens = table_rows("board_io_expander.c", "EXPANDER_DRIVERS", r"\{BOARD_IO_EXPANDER_(\w+), mapped_open, \w+\}")
+    check(sorted(maps) == sorted(opens), f"register maps {maps} against the drivers that open them {opens}")
+
+
 def check_expander(program):
     """HW-67: chip names, and one io_expander block read the same by boardnvs (NVS) and mksite (setup line)."""
     for chip, want in {"CH422G": "ch422g", "TCA9554": "tca9554", "PCA9554A": "tca9554", "XL9535": "xl9535",
-                       "PI4IOE5V6408": "pi4ioe5v6408", "": "none", "PCA9557": "tca9554", "AW9523": "refused"}.items():
+                       "PI4IOE5V6408": "pi4ioe5v6408", "": "none", "PCA9557": "tca9554", "AW9523": "aw9523", "XL9555": "refused"}.items():
         got = subprocess.run([str(program), "expander", chip or " "], capture_output=True, text=True,
                              check=True).stdout.strip()
         check(got == want, f"expander {chip!r} is {got}, expected {want}")
@@ -572,6 +592,7 @@ def main():
         check_switches(directory)
         check_epd(directory)
         check_expander(program)
+        check_expander_map(directory)
         check_new_board_files()
         check_new_board_refusals()
         check_tab5_revisions(program)

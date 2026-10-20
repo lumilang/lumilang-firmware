@@ -44,6 +44,7 @@ int main(int count, char **words)
         board_io_expander_kind_t kind = board_io_expander_kind(words[2]);
         printf("%s\n", kind == BOARD_IO_EXPANDER_CH422G ? "ch422g" : kind == BOARD_IO_EXPANDER_TCA9554 ? "tca9554"
                       : kind == BOARD_IO_EXPANDER_XL9535 ? "xl9535" : kind == BOARD_IO_EXPANDER_PI4IOE5V6408 ? "pi4ioe5v6408"
+                      : kind == BOARD_IO_EXPANDER_AW9523 ? "aw9523"
                       : kind == BOARD_IO_EXPANDER_NONE ? "none" : "refused");
         return 0;
     }

@@ -1,0 +1,49 @@
+map aw9523
+map tca9554 none
+# AD35-S3: backlight off on P1_0 (active low), reset P1_6 pulsed, then a port 0 pin
+read 10 -> 23
+read 02 -> 0f
+read 04 -> 00
+read 03 -> 0f
+read 05 -> 00
+open -> 0
+set 8 1
+set 14 0
+set 14 1
+write 03 4f
+set 5 1
+read 11 -> 00
+write 11 10
+write 02 2f
+set 6 0
+# a pin another firmware left as an input is made an output after its level is written
+read 10 -> 23
+read 02 -> 0f
+read 04 -> ff
+read 03 -> 0f
+read 05 -> 00
+set 3 0
+read 11 -> 00
+write 11 10
+write 02 07
+write 04 f7
+# another chip at the address: refused, nothing written
+read 10 -> 00
+open -> -1 (read 00)
+# a write the bus refuses leaves the cache as the chip is
+read 10 -> 23
+read 02 -> 0f
+read 04 -> 00
+read 03 -> 0f
+read 05 -> 00
+set 8 0
+write 03 0e
+set 9 0
+write 03 0c
+  -> 263
+cache output1 0e
+# a pin the chip does not have
+set 16 1
+  -> -2
+set -1 1
+  -> -2
