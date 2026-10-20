@@ -10,6 +10,8 @@ import shutil
 import subprocess
 import sys
 import tempfile
+
+import yaml
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
@@ -210,6 +212,24 @@ def own_init_required(manifest, directory):
     check(all(changed[ident]["borrowed"] for ident in wanted), "the name does not borrow once back in the fallthrough list")
 
 
+def ili9486_serial_pixels(manifest, directory):
+    """@req HW-150. The ILI9486 on SPI is blocked on the 18-bit pixel issue, not lent the 16-bit ILI9341 init; without its exception the board borrows again."""
+    ident, node = "tft_espi_setup11_rpi_touch_ili9486", "controller:ILI9486@spi"
+    verdict = manifest["verdicts"][ident]
+    check({"node": node, "issue": "display-fleet#2772"} in verdict["blocked"] and verdict["borrowed"] == [], f"{ident}: {verdict}")
+    document = yaml.safe_load(hwsupport.EXCEPTIONS.read_text())
+    document["exceptions"] = [each for each in document["exceptions"] if each["node"] != node]
+    copy = Path(directory) / "exceptions_without.yml"
+    copy.write_text(yaml.safe_dump(document))
+    real = hwsupport.EXCEPTIONS
+    hwsupport.EXCEPTIONS = copy
+    try:
+        changed = hwsupport.build(tempfile.mkdtemp(dir=directory))[0]["verdicts"][ident]
+    finally:
+        hwsupport.EXCEPTIONS = real
+    check(changed["borrowed"] == [node], f"the board does not borrow once its exception is gone: {changed}")
+
+
 def driver_only_boards(manifest, results, directory):
     """HW-155: a driver-only entry is blocked on its own class; the same entry without the flag is judged on its facts."""
     flagged = [entry for entry in hwsupport.generator.catalogue_document(hwsupport.ROOT)["boards"] if entry.get("driver_only")]
@@ -354,6 +374,7 @@ def main():
         borrowed_boards(manifest, directory)
         borrowed_name_removed(manifest, directory)
         own_init_required(manifest, directory)
+        ili9486_serial_pixels(manifest, directory)
         driver_only_boards(manifest, results, tempfile.mkdtemp(dir=directory))
         line_shares_name_their_population()
         lcd_rows_from_pinned_capability_files(tempfile.mkdtemp(dir=directory))

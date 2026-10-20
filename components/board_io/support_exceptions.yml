@@ -1,4 +1,4 @@
-# @req HW-150 Hand-kept: pairs the registry holds but the code cannot run, and the tracking issue of each blocked-node class.
+# @req HW-150 @req HW-169 Hand-kept: pairs the registry holds but the code cannot run, and the tracking issue of each blocked-node class.
 # An exception without an open issue fails tools/test_hwsupport.py; `hwsupport.py issues` asks GitHub.
 classes:
   bus-chip: display-fleet#2145
@@ -24,6 +24,10 @@ exceptions:
     status: blocked
     why: the panel opens an ILI9488 at 16 bits a pixel, which the controller does not take over SPI
     issue: display-fleet#2548
+  - node: controller:ILI9486@spi
+    status: blocked
+    why: the controller takes 18-bit pixels over SPI (its serial interface lists 8 or 262k colours) and the panel sends 16 bits a pixel
+    issue: display-fleet#2772
   - node: controller:SSD1683X2@spi
     status: blocked
     why: the panel drives one SSD1683, not a cascaded pair
