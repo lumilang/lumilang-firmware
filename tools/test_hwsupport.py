@@ -229,6 +229,24 @@ def drives_follow_manifest(support):
         check(hwsupport.drives(manifest, oracle, bus, chip, name) == verdict, f"drives differs from the verdicts of {name} on {bus} of {chip}")
 
 
+def hand_files_get_the_pin_checks(support):
+    """HW-150: a hand-written board file goes through the pin checks of a generated entry; a planted collision or a missing role is a finding, the shipped files have none."""
+    board = hwsupport.yaml.safe_load((hwsupport.ROOT / "boards" / "m5dial.yml").read_text())
+    check(hwsupport.file_pin_nodes(support.oracle, board) == [], "m5dial has a pin finding")
+    board["panel"]["pins"]["backlight"] = board["panel"]["pins"]["sck"]
+    found = hwsupport.file_pin_nodes(support.oracle, board)
+    check(len(found) == 1 and "both" in found[0]["why"], f"a pin given to two functions was not found: {found}")
+    board["panel"]["pins"]["backlight"] = 200
+    found = hwsupport.file_pin_nodes(support.oracle, board)
+    check(len(found) == 1 and "GPIO 200" in found[0]["why"], f"a pin the chip lacks was not found: {found}")
+    del board["panel"]["pins"]["dc"]
+    found = hwsupport.file_pin_nodes(support.oracle, board)
+    check(len(found) == 1 and "dc" in found[0]["why"], f"a missing role was not found: {found}")
+    for ident, result in support.results.items():
+        if (hwsupport.ROOT / "boards" / f"{ident}.yml").is_file():
+            check(result["verdict"] != "unknown", f"{ident}: a shipped board file has a pin finding")
+
+
 def main():
     with tempfile.TemporaryDirectory() as directory:
         manifest, results = hwsupport.build(tempfile.mkdtemp(dir=directory))
@@ -241,6 +259,7 @@ def main():
         borrowed_boards(manifest, directory)
         borrowed_name_removed(manifest, directory)
         driver_only_boards(manifest, results, tempfile.mkdtemp(dir=directory))
+        hand_files_get_the_pin_checks(hwsupport.support())
         built_chips_from_both_chip_lists()
         drives_follow_manifest(hwsupport.support())
     if fails:
