@@ -206,7 +206,7 @@ static void test_unset_report_repeats(void)
     FILE *capture = tmpfile(), *out = stdout;
     stdout = capture;
     fake_nvs_reset(), panel_nvs_start();
-    panel_setup_start();
+    panel_setup_start(NULL);
     panel_setup_wait("no stored configuration");
     host_task_pump();
     for (int minute = 0; minute < 10; minute++) {

@@ -76,22 +76,30 @@ def collect(boards):
 
 
 def judge(board, line, fails):
-    bid, chip, setup, holds = board
-    m = re.match(r"(\S+) touched=([0-9a-f]+) owned=([0-9a-f]+) pins=(.*)$", line)
-    if not m or m.group(1) != bid:
-        fails.append(f"{bid}: unreadable answer {line!r}")
+    board_id, chip, setup, holds = board
+    answer = re.match(r"(\S+) touched=([0-9a-f]+) owned=([0-9a-f]+) u0=([01]) pins=(.*)$", line)
+    if not answer or answer.group(1) != board_id:
+        fails.append(f"{board_id}: unreadable answer {line!r}")
         return
-    touched = int(m.group(2), 16)
-    cls = {int(g): c[0] for g, c in (e.split("=") for e in m.group(4).split())}
+    touched = int(answer.group(2), 16)
+    classes = {int(pin): kind[0] for pin, kind in (pair.split("=") for pair in answer.group(5).split())}
     want = claimed(setup, holds)
-    fails += [f"{bid} ({chip}): GPIO {p} is claimed and reported {cls.get(p)!r}, not O"
-              for p in sorted(want) if cls.get(p) not in ("O", "R")]
-    fails += [f"{bid} ({chip}): GPIO {p} is claimed and the collector touched it"
-              for p in sorted(want) if touched >> p & 1]
-    measured = {p for p, c in cls.items() if c in "FHLAXUN"}
-    if {p for p in range(64) if touched >> p & 1} != measured:
-        fails.append(f"{bid}: the pins touched are not exactly the pins measured")
-    print(f"  {bid:<16} {chip:<9} {len(want):>2} claimed pins owned, {len(measured):>2} measured")
+    fails += [f"{board_id} ({chip}): GPIO {pin} is claimed and reported {classes.get(pin)!r}, not O"
+              for pin in sorted(want) if classes.get(pin) not in ("O", "R")]
+    fails += [f"{board_id} ({chip}): GPIO {pin} is claimed and the collector touched it"
+              for pin in sorted(want) if touched >> pin & 1]
+    uart0_used = answer.group(4) == "1"
+    judge_uart0(board_id, chip, uart0_used, want, fails)
+    measured = {pin for pin, kind in classes.items() if kind in "FHLAXUN"}
+    if {pin for pin in range(64) if touched >> pin & 1} != measured:
+        fails.append(f"{board_id}: the pins touched are not exactly the pins measured")
+    print(f"  {board_id:<16} {chip:<9} {len(want):>2} claimed pins owned, {len(measured):>2} measured, UART0 pins {'used' if uart0_used else 'free'}")
+
+
+def judge_uart0(board_id, chip, used, want, fails):
+    """@req HW-131: on an S3 the console's pins are used exactly when the board's pins or holds include 43 or 44."""
+    if chip == "ESP32-S3" and used != bool({43, 44} & want):
+        fails.append(f"{board_id}: the UART0 pins 43/44 are {'used' if used else 'free'}, the board's pins say otherwise")
 
 
 def main():

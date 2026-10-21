@@ -2,7 +2,7 @@
  * The panel's fingerprint collector against one board configuration per stdin line,
  * `<chip> <setup line>`: every pin the configuration or its board's holds claim is reported
  * owned (or reserved) and the collector's HAL is never called on it. Prints
- * `<id> touched=<hex> owned=<hex> pins=<pins string>`; panel/test/test_panel_fp.py judges.
+ * `<id> touched=<hex> owned=<hex> u0=<0|1> pins=<pins string>`, u0 being whether the S3's UART0 pins (43, 44) are used (HW-131); panel/test/test_panel_fp.py judges.
  */
 #include <stdio.h>
 #include <stdlib.h>
@@ -108,8 +108,8 @@ int main(void)
         if (bfp_format_pins(r, pins, sizeof(pins)) < 0) {
             strcpy(pins, "OVERFLOW");
         }
-        printf("%s touched=%llx owned=%llx pins=%s\n", c.id, (unsigned long long) s_touched,
-               (unsigned long long) owned, pins);
+        printf("%s touched=%llx owned=%llx u0=%d pins=%s\n", c.id, (unsigned long long) s_touched,
+               (unsigned long long) owned, panel_uart0_pins_used(owned, 43, 44), pins);
         free(r);
     }
     return 0;

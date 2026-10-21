@@ -730,7 +730,7 @@ static void console_up(const panel_config_t *config)
     if (!config->unset_why) {
         power_boot(config);   /* @req PWR-1: why the panel woke, before anything is driven */
     }
-    panel_setup_start();
+    panel_setup_start(config);
     panel_setup_announce(config);
 }
 

@@ -15,6 +15,9 @@
 #endif
 #if defined(ESP_PLATFORM) && SOC_USB_SERIAL_JTAG_SUPPORTED
 #include "driver/usb_serial_jtag.h"
+#include "esp_private/esp_gpio_reserve.h"
+#include "esp_rom_gpio.h"
+#include "soc/uart_pins.h"
 #define SETUP_NATIVE_USB 1   /* a board whose USB-C is the chip's own port has no UART0 bridge */
 #endif
 #include "esp_app_desc.h"
@@ -1610,15 +1613,29 @@ static void setup_task(void *arg)
     }
 }
 
-void panel_setup_start(void)
+void panel_setup_start(const panel_config_t *config)
 {
     s_arrived = xSemaphoreCreateBinary();
     s_dispatch_lock = xSemaphoreCreateMutex();
 
+    bool uart_console = true;
+#ifdef SETUP_NATIVE_USB
+    /* @req HW-131: the display's pins are not the console's; the pad goes to GPIO before any log line reaches it. */
+    if (config && !config->unset_why && panel_uart0_pins_used(panel_lumip_owned(config), U0TXD_GPIO_NUM, U0RXD_GPIO_NUM)) {
+        uart_console = false;
+        esp_rom_gpio_pad_select_gpio(U0TXD_GPIO_NUM);
+        esp_rom_gpio_pad_select_gpio(U0RXD_GPIO_NUM);
+        esp_gpio_revoke((1ULL << U0TXD_GPIO_NUM) | (1ULL << U0RXD_GPIO_NUM));   /* the console's claim: the display's own is no conflict */
+        ESP_LOGI(TAG, "the display uses GPIO %d/%d: no UART0 console, setup and log on the native USB", U0TXD_GPIO_NUM,
+                 U0RXD_GPIO_NUM);
+    }
+#else
+    (void) config;
+#endif
     /* 6144: tools/stackbound.json's `restore` holds `setup restore` to it with 25% spare (DEV-21). */
-    if (uart_driver_install(SETUP_UART, 1024, 0, 0, NULL, 0) == ESP_OK) {
+    if (uart_console && uart_driver_install(SETUP_UART, 1024, 0, 0, NULL, 0) == ESP_OK) {
         xTaskCreate(setup_task, "panel_setup", 6144, (void *) read_uart, 4, NULL);
-    } else {
+    } else if (uart_console) {
         ESP_LOGW(TAG, "console uart install failed");
     }
 #ifdef SETUP_NATIVE_USB
