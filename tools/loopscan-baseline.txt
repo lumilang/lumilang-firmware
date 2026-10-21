@@ -258,8 +258,6 @@ walk_keys
 collect_scroll
 restore_scroll
 on_screen_deleted
-set_text
-set_write
 on_set
 set_reported
 set_report

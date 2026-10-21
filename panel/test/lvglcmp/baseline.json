@@ -490,7 +490,7 @@
   "screen-swap/raw/ram_doc_peak": 0,
   "screen-swap/raw/ram_live": 0,
   "screen-swap/raw/ram_peak": 0,
-  "section/lumilang/bss": 8736,
+  "section/lumilang/bss": 8896,
   "section/lumilang/data": 53,
   "section/lumilang/text": 330318,
   "section/raw/bss": 876,
