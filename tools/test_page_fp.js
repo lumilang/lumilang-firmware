@@ -575,6 +575,23 @@ scenario('a candidates answer that is certain, suggests words only, or says why 
   check(box.includes('This looks like: ') && !box.includes('same board as a known one') && !box.includes('Probably: ') && !box.includes('AI help'), 'the offer only: ' + box.slice(0, 500));
 });
 
+// @req WEB-75
+scenario('an AI source that failed is said beside the card in both languages, never on it and never blocking; the other reasons stay unsaid', async function helpFailed() {
+  const base = fpSession.service({candidates: THREE});
+  const reasoned = reason => async (url, init) => {
+    const reply = await base(url, init);
+    return url.endsWith(CANDIDATES) ? Object.assign({}, reply, {body: Object.assign({}, reply.body, {ai: 'none', ai_reason: reason})}) : reply;
+  };
+  for (const [language, said] of [['en-US', 'AI help failed on the board service, so the search goes on without it.'], ['de-DE', 'Die KI-Hilfe ist im Board-Dienst fehlgeschlagen, deshalb läuft die Suche ohne sie weiter.']]) {
+    const shown = await detected({identify: true, svc: reasoned('failed'), page: {lang: language}});
+    check(shown.$('fpSvc').hidden === false && shown.$('fpSvc').textContent.includes(said) && !shown.step().includes('AI') && !shown.step().includes('KI-Hilfe') && shown.step().includes('id="fpUse"'), language + ': ' + shown.$('fpSvc').textContent);
+  }
+  const quiet = await detected({identify: true, svc: reasoned('no-key')});
+  check(!quiet.$('fpSvc').textContent, 'a missing key is expected, not an error: ' + quiet.$('fpSvc').textContent);
+  const mutated = await detected({identify: true, svc: reasoned('failed'), page: {mutate: [["if (reply.ai_reason === 'failed') svcNote(null, 'svc.ai.failed');", '']]}});
+  check(!mutated.$('fpSvc').textContent, 'mutation: without the line nothing is said, so the check above can fail');
+});
+
 scenario('a probe connected without choosing Identify reads nothing and sends nothing', async function fp1b() {
   const P = await detected();
   check(!P.sim.sent.some(l => l.indexOf('fingerprint') === 0), 'no fingerprint asked: ' + P.sim.sent.join(' | '));

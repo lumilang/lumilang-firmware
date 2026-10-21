@@ -188,7 +188,8 @@ const STATES = [
   {name: 'the board refused the settings', spec: {step: 'send'}, make: async () => { const page = await installTab5(); page.$('sendCfg').click(); await page.clock.advance(200); page.sim.say({t: 'setup', stored: false, err: 'bad pin map', note: 'pin 99 is not a pin'}); await page.clock.advance(300); return page; }},
   {name: 'the board answers that it is another board', spec: {step: 'send'}, make: async () => { const page = await installTab5(); page.$('sendCfg').click(); await page.clock.advance(200); page.sim.say({t: 'setup', stored: false, err: 'wrong board', i_am: 'dlc35010r'}); await page.clock.advance(300); return page; }},
   {name: 'the settings are stored, the panel restarts', spec: {step: 'send', working: true}, make: async () => { const page = await installTab5(); page.$('sendCfg').click(); await page.clock.advance(200); page.sim.say({t: 'setup', stored: true, mac: page.sim.mac, note: 'stored'}); await page.clock.advance(400); return page; }},
-  {name: 'Send was pressed and the board never answers', spec: {step: 'send', working: true}, make: async () => { const page = await installTab5(); page.$('sendCfg').click(); await page.clock.advance(90000); return page; }},
+  {name: 'Send was pressed and the board never answers: Send again or Stop (WEB-75)', spec: {step: 'send'}, make: async () => { const page = await installTab5(); page.$('sendCfg').click(); await page.clock.advance(90000); return page; }},
+  {name: 'the person stopped the wait on the board (WEB-75)', spec: {step: 'send', still: true}, make: async () => { const page = await installTab5(); page.$('sendCfg').click(); await page.clock.advance(20000); page.$('sendStop').click(); await page.clock.advance(300); return page; }},
   // the glass, Wi-Fi and the proof (the board file's own board, written and announced)
   {name: 'the glass asks the person to confirm', spec: {step: 'check', also: ['progress']}, make: async () => { const page = await pickedAndStored({wifi: false}); page.sim.say({t: 'confirm', state: 'asking', input: 'touch', seconds: 30, target_px: 74}); await page.clock.advance(300); return page; }},
   {name: 'the glass asks the person to confirm: the orientation question (WEB-91)', spec: {step: 'check', also: ['progress']}, make: async () => { const page = await pickedAndStored({wifi: false}); page.sim.say({t: 'confirm', state: 'asking', input: 'touch', seconds: 30, target_px: 74}); await page.clock.advance(300); page.click('fpOrient'); await page.clock.advance(50); return page; }},
@@ -212,6 +213,9 @@ const STATES = [
   {name: 'list: nothing matches the search', spec: {step: 'select'}, make: async () => { const page = await english(); page.$('pickFilter').value = 'zzzzqq'; page.$('pickFilter').fire('input'); await page.clock.advance(400); return page; }},
   // detection
   {name: 'detect panel before Start', spec: {step: 'run'}, make: async () => { const page = await detectPage({probe: {mode: 'boot-report', fp: PROBED}}); await page.clock.advance(60); await openDetect(page); return page; }},
+  {name: 'detection: touch could not be checked, the error card blocks the confirmation (WEB-75)', spec: {step: 'run'}, make: async () => fpSession({fp: PROBED, identify: true, agree: true,
+    steps: probeSteps([], () => ({t: 'touch', bus: 'spi', outcome: 'untestable', cause: 'map_unready', cs: -1, hits: []})),
+    svc: fpSession.service({candidates: [STRONG, STRONG, STRONG], steps: [{kind: 'touch', commands: ['touch spi cs=33'], board: 'dlc35010r', line: 'L-b', why: ''}]})})},
   {name: 'detection: the probe asks a question', spec: {step: 'run'}, make: async () => fpSession({fp: PROBED, identify: true, agree: false, steps: probeSteps(), wait: 16000})},
 ];
 

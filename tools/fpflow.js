@@ -396,6 +396,7 @@ function makeFingerprint(env) {
       if (!extra) loopDown(reply ? 'HTTP ' + reply.rejected : null);
       return;
     }
+    if (reply.ai_reason === 'failed') svcNote(null, 'svc.ai.failed');   // @req WEB-75 - beside the card, never on it (DEC-141); the search goes on
     if (!extra) renderCandidate(reply);
   }
 
@@ -499,28 +500,27 @@ function makeFingerprint(env) {
     if ($('fpUnsure')) $('fpUnsure').onclick = () => { step.unsure = true; renderStep(); };
   }
 
-  // @req WEB-61 - the touch step's result: a settled one goes on to the service, anything else asks the person.
+  // @req WEB-61 @req WEB-75 - the touch step's result: only a passed record goes on to the service; anything else is an error card the person answers.
   function touchRead(step, seen) {
-    const board = loop.current && loop.current.board, record = seen.filter(line => line.t === 'touch').pop() || null, settled = touchSettlement(record);
-    const settle = (verdict, line) => {
+    const board = loop.current && loop.current.board, record = seen.filter(line => line.t === 'touch').pop() || null;
+    const settle = verdict => {
       loop.touch = {board, verdict, record: verdict === 'passed' ? record : null};
-      if (line) loop.lines.push(line);
       loop.lines.push({t: 'sent', kind: 'touch', commands: step.commands});
       nextCandidate();
     };
-    if (settled) { settle(settled.verdict, settled.line); return; }
+    if (record && record.outcome === 'passed') { settle('passed'); return; }
     running(false); env.waiting(true);
-    stepCard('touch', touchFailedHtml(record, tx), {head: tx('touch.failed.head')});
-    $('fpTouchRetry').onclick = () => runStep(step);
+    stepCard('touch', touchFailedHtml(record, tx), touchSlots(record, tx, button, !!(env.setup && env.setup.askSupport)));
+    for (const [id, action] of [['fpTouchRetry', () => runStep(step)], ['fpTouchSupport', () => env.setup.askSupport(F.session)]]) if ($(id)) $(id).onclick = action;
+    $('fpTouchOther').onclick = () => { attempt('cancelled', 'user', [], loop.current.line); nextCandidate(); };
     $('fpTouchNone').onclick = async () => {
       if (F.session) await call('POST', '/v1/identify/' + encodeURIComponent(F.session.id) + '/answers', {answers: {touch: 'no'}, asked: ['touch']}, F.session.key, true);
       loop.answered.touch = 'no'; loop.lines.push({t: 'asked', id: 'ask.touch'}); settle('none');
     };
-    $('fpTouchSkip').onclick = () => settle('skipped', {t: 'test', test: 'touch', outcome: 'skipped'});
   }
   const touchPassedOf = board => (loop.touch && loop.touch.board === board && loop.touch.verdict === 'passed' ? loop.touch.record : null);
-  const touchDone = board => !!(loop.answered.touch === 'no' || (loop.touch && loop.touch.board === board && ['passed', 'untestable', 'none'].includes(loop.touch.verdict)));
-  // SRV-61: confirmed only on a kept screen verdict and a touch verdict (a passed test, the owner's no, a part the probe cannot drive); a skip never counts.
+  const touchDone = board => !!(loop.answered.touch === 'no' || (loop.touch && loop.touch.board === board && ['passed', 'none'].includes(loop.touch.verdict)));
+  // SRV-61: confirmed only on a kept screen verdict and a touch verdict (a passed test or the owner's no); an untestable or skipped one never counts.
   const verified = () => !!F.confirm && F.confirm.state === 'kept' && F.confirm.method !== 'skipped' && (F.confirm.touched || touchDone(confirmed().board));
   // The board-settings test's verdict on an installed candidate (HW-73): kept ends the loop, reverted goes on to the next, no verdict stays unknown.
   function installed(message) {
@@ -1414,21 +1414,21 @@ function confirmNoticeHtml(message, method, unverified, tx) {
   return '<div class="notice ' + (message ? 'good' : 'warn') + '"><strong>' + tx(key) + '</strong>' +
     (message && method !== 'skipped' && unverified ? '<p>' + tx('confirm.touch.unverified') + '</p>' : '') + '</div>';
 }
-// @req WEB-61 - causes the probe cannot test at all, closed by the page as untestable; any other failure is the person's to retry, skip or call touchless.
+// @req WEB-75 - causes where a retry cannot differ: the probe has no way to test this part.
 const TOUCH_CANNOT = ['no_driver', 'e_paper'];
-// What a touch step's record settles for the service (passed, or a part the probe cannot drive), or null when the person decides.
-function touchSettlement(record) {
-  if (record && record.outcome === 'passed') return {verdict: 'passed', line: null};
-  const cannot = record && record.outcome === 'untestable' && TOUCH_CANNOT.includes(record.cause);
-  return cannot ? {verdict: 'untestable', line: {t: 'test', test: 'touch', outcome: 'untestable', cause: record.cause}} : null;
-}
-// The failure card: what happened in the page's words, and the three ways on.
+// A step no finger failed but that could not be checked (no record at all counts): the card says so and that it blocks the confirmation.
+const touchBlocked = record => !record || record.outcome === 'untestable';
+const touchCannot = record => !!record && record.outcome === 'untestable' && TOUCH_CANNOT.includes(record.cause);
+// The error card's heading and links (WEB-82: its two buttons are the card's own): another board always, a support request where the page can make one and the part has no driver.
+const touchSlots = (record, tx, button, askable) => ({head: tx(touchBlocked(record) ? 'touch.blocked.head' : 'touch.failed.head'),
+  link: button('fpTouchOther', 'consent.no', 'link') + (touchCannot(record) && askable ? ' ' + button('fpTouchSupport', 'notrec.support', 'link') : '')});
+// The error card: what happened in the page's words, and the ways on (never a way past).
 function touchFailedHtml(record, tx) {
-  const hits = record && Array.isArray(record.hits) ? record.hits.filter(hit => hit && hit.hit === true).length : 0;
-  const why = !record || record.cause === 'no_answer' ? 'touch.failed.silent' : record.outcome === 'untestable' ? 'touch.failed.unready' : null;
-  return '<div id="fpTouch"><p>' + (why ? tx(why) : tx('touch.failed.some', {hit: hits, total: 4})) + '</p><div class="fpaskgrid" data-options="3">' +
-    '<button class="btn ghost" id="fpTouchRetry">' + tx('touch.retry') + '</button><button class="btn ghost" id="fpTouchNone">' + tx('touch.none') +
-    '</button><button class="btn ghost" id="fpTouchSkip">' + tx('touch.skip') + '</button></div></div>';
+  const hits = record && Array.isArray(record.hits) ? record.hits.filter(hit => hit && hit.hit === true).length : 0, blocked = touchBlocked(record);
+  const why = !record || record.cause === 'no_answer' ? 'touch.failed.silent' : touchCannot(record) ? 'touch.blocked.' + record.cause : record.outcome === 'untestable' ? 'touch.failed.unready' : null;
+  const retry = touchCannot(record) ? '' : '<button class="btn ghost" id="fpTouchRetry">' + tx('touch.retry') + '</button>';
+  return '<div id="fpTouch"><p>' + (why ? tx(why) : tx('touch.failed.some', {hit: hits, total: 4})) + (blocked ? ' ' + tx('touch.blocked.counts') : '') +
+    '</p><div class="fpaskgrid" data-options="' + (retry ? 2 : 1) + '">' + retry + '<button class="btn ghost" id="fpTouchNone">' + tx('touch.none') + '</button></div></div>';
 }
 // @req WEB-73 - the button listen: one card on an e-paper shortlist, before any pin is driven. It waits for the person as long as it takes and re-asks the probe after each closing line.
 const LISTEN_COMMAND = 'listen pins=auto ms=4000', LISTEN_HELLO_MS = 500, LISTEN_REFUSED = new RegExp('^(listen|usage: listen|a panel is up)');

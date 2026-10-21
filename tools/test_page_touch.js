@@ -1,9 +1,10 @@
 // @req WEB-61
 // @req SRV-62
+// @req WEB-75
 // @req HW-107
 // The touch question, the touch step and the verdicts a confirmed setup rests on: the page asks in its own words, drives the probe's `touch` line
-// after the person agreed, says what failed and offers retry, "no touch" or skip, carries the touch keys a passed test established, and never
-// reports success for a screen without a kept verdict or a touch verdict.
+// after the person agreed, says what failed or could not be checked and offers retry, "no touch" or another board but never a way past, carries the
+// touch keys a passed test established, and never reports success for a screen without a kept verdict or a touch verdict.
 
 'use strict';
 const fs = require('fs');
@@ -14,16 +15,66 @@ const {BOARD, STRONG, plain, inBox, asked} = require('./test_page_fp');
 const askStep = () => ({kind: 'ask', id: 'ask.touch', question_key: 'step.ask.touch', options: ['yes', 'no'], answer: 'touch', why: 'LEAK-service-text'});
 const MAP = 'lamp map id=dlc35010r ctrl=ST7789 bus=spi sig=14,13,12,15,2,-1,21';
 const touchStep = (extra = {}) => Object.assign({kind: 'touch', commands: ['lamp map clear', MAP, 'touch spi cs=33'], board: 'dlc35010r', line: 'L-b', why: 'the line declares a touch part'}, extra);
-const LANGUAGES = [['en-US', 'Does this board\'s screen respond to touch?', 'Touch the marks', 'Touch was not confirmed', 'Try again'],
-                   ['de-DE', 'Reagiert der Bildschirm dieses Boards auf Berührung?', 'Berühre die Markierungen', 'Touch wurde nicht bestätigt', 'Noch einmal versuchen']];
+const LANGUAGES = [['en-US', 'Does this board\'s screen respond to touch?', 'Touch the marks', 'Touch was not confirmed', 'Try again', 'Touch could not be checked on this board.', 'This blocks the confirmation'],
+                   ['de-DE', 'Reagiert der Bildschirm dieses Boards auf Berührung?', 'Berühre die Markierungen', 'Touch wurde nicht bestätigt', 'Noch einmal versuchen', 'Touch ließ sich auf diesem Board nicht prüfen.', 'Das blockiert die Bestätigung']];
 const failed = hits => ({t: 'touch', bus: 'spi', outcome: 'failed', cause: null, cs: 33, hits: TOUCH_PASSED.hits.slice(0, hits)});
 const untestable = cause => ({t: 'touch', bus: 'spi', outcome: 'untestable', cause, cs: -1, hits: []});
+const wentOn = page => rows(page).some(row => row.t === 'sent' && row.kind === 'touch');
 const posts = (page, tail) => page.requests.filter(request => request.method === 'POST' && request.url.endsWith(tail));
 const rows = page => asked(page).flatMap(body => body.probe || []);
 const touchPage = (steps, touch, options = {}) => fpSession(Object.assign({fp: BOARD, identify: true, agree: true, steps: probeSteps([], touch),
   svc: fpSession.service({candidates: [STRONG, STRONG, STRONG], steps})}, options));
 
-module.exports = async function touchScenarios({check, scenario}) {
+// @req WEB-75
+async function errorScenarios({check, scenario}) {
+  await scenario('a part the probe cannot test is an error card that says it blocks the confirmation, never a verdict: no test line, no sent line, no way past', async function blocked() {
+    for (const [language, , , , retry, head, counts] of LANGUAGES) {
+      for (const cause of ['no_driver', 'e_paper']) {
+        const page = await touchPage([touchStep()], () => untestable(cause), {page: {lang: language}});
+        const text = plain(page).join(' | ');
+        check(inBox(page, 'fpTouch') && text.includes(head) && text.includes(counts) && !text.includes('[' + retry + ']') && inBox(page, 'fpTouchNone') && inBox(page, 'fpTouchOther') && !inBox(page, 'fpTouchSkip') && !inBox(page, 'fpTouchRetry'),
+              language + ' ' + cause + ': ' + text);
+        check(!rows(page).some(row => (row.t === 'test' && row.test === 'touch') || (row.t === 'sent' && row.kind === 'touch')), language + ' ' + cause + ': no verdict line and no sent line');
+      }
+    }
+    const page = await touchPage([touchStep()], () => untestable('no_driver'));
+    await page.clock.advance(300000);
+    check(inBox(page, 'fpTouch') && !wentOn(page), 'the card waits for the person, with no timer that ends it');
+    const unready = await touchPage([touchStep()], () => untestable('map_unready'));
+    check(inBox(unready, 'fpTouchRetry') && plain(unready).join(' ').includes('This blocks the confirmation'), 'a cause a retry can mend keeps Try again and still blocks: ' + plain(unready).join(' | '));
+  });
+
+  // The rule: a touch step ends only on a passed record or the person's word of no touch; failed, untestable of every cause and silent end on a card.
+  const TOUCH_ENDS = [['passed', () => TOUCH_PASSED, true], ['failed, no mark hit', () => failed(0), false], ['failed, 3 of 4', () => failed(3), false],
+    ...['no_driver', 'e_paper', 'map_unready', 'ctrl_refused', 'no_answer', 'other'].map(cause => ['untestable ' + cause, () => untestable(cause), false]),
+    ['silent, no touch line', () => null, false]];
+  const touchRule = async (mutate = []) => {
+    const problems = [];
+    for (const [name, record, goes] of TOUCH_ENDS) {
+      const page = await touchPage([touchStep()], record, {page: {mutate}});
+      for (let second = 0; second < 300 && !inBox(page, 'fpTouch') && !wentOn(page); second++) await page.clock.advance(1000);   // a silent probe ends on the step's own bound
+      if (wentOn(page) !== goes) problems.push(name + (goes ? ' did not go on' : ' went on'));
+      if (!goes) {
+        if (!inBox(page, 'fpTouch')) problems.push(name + ' has no card');
+        page.click('fpTouchNone');
+        await page.clock.advance(16000);
+        if (!wentOn(page)) problems.push(name + ': the person\'s word of no touch did not end the step');
+      }
+    }
+    return problems;
+  };
+  await scenario('no touch outcome but a pass goes on: a table over every outcome and cause (WEB-75)', async function rule() {
+    const problems = await touchRule();
+    check(problems.length === 0, 'every row: ' + problems.join('; '));
+    const PASSED_ONLY = "if (record && record.outcome === 'passed') {";
+    for (const [forward, caught] of [['if (record) {', 'failed, no mark hit'], ["if (record && record.outcome !== 'failed') {", 'untestable no_driver'], ["if (!record || record.outcome === 'passed') {", 'silent, no touch line']]) {
+      const problems = await touchRule([[PASSED_ONLY, forward]]);
+      check(problems.includes(caught + ' went on'), 'mutation ' + forward + ': the ' + caught + ' row catches a step that goes on past it: ' + problems.join('; '));
+    }
+  });
+}
+
+async function touchScenarios({check, scenario}) {
   await scenario('the touch question is the page\'s own words in both languages: yes, no and I don\'t know, nothing driven', async function question() {
     for (const [language, text] of LANGUAGES) {
       const page = await touchPage([askStep()], undefined, {agree: false, page: {lang: language}});
@@ -58,10 +109,10 @@ module.exports = async function touchScenarios({check, scenario}) {
     check(rows(page).filter(row => row.t === 'sent' && row.kind === 'touch').length === 1 && !inBox(page, 'fpTouch'), 'one touch step, no failure card: ' + plain(page).join(' | '));
   });
 
-  await scenario('a failed test says so, in both languages, and offers retry, "this board has no touch" and skip; retry asks the probe again', async function failure() {
+  await scenario('a failed test says so, in both languages, and offers retry, "this board has no touch" and another board, never a skip; retry asks the probe again', async function failure() {
     for (const [language, , , head, retry] of LANGUAGES) {
       const page = await touchPage([touchStep()], count => (count ? TOUCH_PASSED : failed(2)), {page: {lang: language}});
-      check(inBox(page, 'fpTouch') && plain(page).includes(head) && plain(page).some(line => line.includes('2')) && plain(page).join(' ').includes('[' + retry + ']') && inBox(page, 'fpTouchNone') && inBox(page, 'fpTouchSkip'), language + ': ' + plain(page).join(' | '));
+      check(inBox(page, 'fpTouch') && plain(page).includes(head) && plain(page).some(line => line.includes('2')) && plain(page).join(' ').includes('[' + retry + ']') && inBox(page, 'fpTouchNone') && inBox(page, 'fpTouchOther') && !inBox(page, 'fpTouchSkip'), language + ': ' + plain(page).join(' | '));
       check(!rows(page).some(row => row.t === 'sent' && row.kind === 'touch'), language + ': not reported as sent while the person decides');
       page.click('fpTouchRetry');
       await page.clock.advance(16000);
@@ -71,17 +122,16 @@ module.exports = async function touchScenarios({check, scenario}) {
     check(plain(silent).some(line => line.includes('did not answer')) && inBox(silent, 'fpTouch'), 'a part that never answered is a card, not a verdict: ' + plain(silent).join(' | '));
   });
 
-  await scenario('"this board has no touch" posts the answer; skip posts a skipped test and never an answer; a controller the probe cannot drive closes as untestable', async function ways() {
+  await scenario('"this board has no touch" posts the answer; "not this board" cancels the candidate and goes on to the next, not past the step', async function ways() {
     const none = await touchPage([touchStep()], () => failed(0));
     none.click('fpTouchNone');
     await none.clock.advance(16000);
     check(posts(none, '/v1/identify/s1/answers').map(request => request.body).includes('{"answers":{"touch":"no"},"asked":["touch"]}') && rows(none).some(row => row.t === 'sent' && row.kind === 'touch'), 'no touch: the answer and the sent line');
-    const skip = await touchPage([touchStep()], () => failed(0));
-    skip.click('fpTouchSkip');
-    await skip.clock.advance(16000);
-    check(rows(skip).some(row => row.t === 'test' && row.test === 'touch' && row.outcome === 'skipped') && posts(skip, '/v1/identify/s1/answers').length === 0, 'skip: a skipped test line, no answer');
-    const cannot = await touchPage([touchStep()], () => untestable('no_driver'));
-    check(!inBox(cannot, 'fpTouch') && rows(cannot).some(row => row.t === 'test' && row.test === 'touch' && row.outcome === 'untestable' && row.cause === 'no_driver'), 'no driver: closed as untestable with its cause, no card');
+    const other = await touchPage([touchStep()], () => failed(0));
+    other.click('fpTouchOther');
+    await other.clock.advance(16000);
+    check(asked(other).some(body => (body.attempts || []).some(attempt => attempt.verdict === 'cancelled' && attempt.reason === 'user')) && !rows(other).some(row => row.t === 'sent' && row.kind === 'touch') && posts(other, '/v1/identify/s1/answers').length === 0,
+          'not this board: a cancelled attempt, no sent touch line, no answer');
   });
 
   await scenario('the glass verdicts: success only for a kept screen and a touch verdict; a skip or a missing verdict is unknown, never reverted', async function verdicts() {
@@ -120,4 +170,6 @@ module.exports = async function touchScenarios({check, scenario}) {
     const rgb = BOARDS_FIXTURE.lines['esp32-4848s040c'].setup;
     check(touchLine(rgb, tested) === rgb && touchLine(spi, null) === spi && touchLine(spi, {t: 'touch', bus: 'i2c', outcome: 'passed'}) === spi && touchLine(spi, Object.assign({}, tested, {cs: -1})) === spi, 'an RGB line, no test, an I2C test and no chip select leave the line alone');
   });
-};
+}
+
+module.exports = async tools => { await touchScenarios(tools); await errorScenarios(tools); };
