@@ -337,7 +337,7 @@ def check_backlight_pwm():
         check(nvs.get("blhz") == rate, f"boardnvs: {path.name} should store blhz {rate}, got {nvs.get('blhz')}")
         line = mksite.board_setup(mksite.read_board_text(text), unverified_ok=True) or ""
         check(f" blhz={rate}" in line, f"mksite: {path.name}'s page line should carry blhz={rate}")
-    check(stating == ["waveshare-esp32-s3-smart-86-box"], f"the boards that state a backlight PWM changed to {stating}; each needs its own glass test first")
+    check(stating == ["waveshare-esp32-s3-smart-86-box", "waveshare-p4-7b"], f"the boards that state a backlight PWM changed to {stating}; each needs its own glass test first")
 
 
 # @req HW-155
