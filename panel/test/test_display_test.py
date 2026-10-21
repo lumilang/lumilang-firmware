@@ -7,7 +7,8 @@
    it: the verbs, the strip, keys, the awake hold, the 10 minute cap, a refused mode, who may open it.
 2. Checks display_test.o names no NVS, config or settings symbol: entering, running and leaving it writes nothing.
 3. Renders each mode's document with harness.py's tier-2 renderer (real LVGL and lumilang) at 480x480 and 240x240 round
-   and reads the pixels against the register's rules: frame, grid, ticks, F, circle, bars at a given uptime, colours.
+   and reads the pixels against the register's rules: frame, grid, ticks, F, circle, bars at a given uptime, colours,
+   burst's two tones, ghost's box and 1 px patches, light's steps, and the strip's controls on a rectangular and a round glass.
 4. Pool: each mode with its strip, the pool its render holds above the renderer's boot, under the 8 KB (32 KB pool class)
    cap. Host tier, the 96 KB pool.
 5. --mutants plants each slip of MUTANTS into a copy of display_test.c; the test must go red for every one.
@@ -35,6 +36,10 @@ WHITE, GREY = 0xFFFF, 0x9492   # RGB565 of #ffffff and #909090
 SPEEDS = (60, 180, 540)
 BAR_WIDTH = 12
 COLOUR_BARS = (0xFFFFFF, 0xFFFF00, 0x00FFFF, 0x00FF00, 0xFF00FF, 0xFF0000, 0x0000FF, 0x000000)
+BURST_MS = 33
+FLASH_LUMINANCE = 0.10   # WCAG 2.3.1's general flash: a change of 10 % of the maximum relative luminance
+PATCH_SIDE_480 = 51      # 8 mm at 160 dpi, rounded up
+ROUND_DPI, ROUND_TARGET, ROUND_GAP = 265, 73, 21   # a 1.28" round glass: TOUCH.md's 7 mm and 2 mm
 FORBIDDEN_SYMBOL = re.compile(r"nvs|panel_config|panel_settings|panel_pref|screen_confirm")
 MUTANTS = (
     ("red and blue bars exchanged", '"ff0000", "0000ff", "000000"}', '"0000ff", "ff0000", "000000"}'),
@@ -51,6 +56,18 @@ MUTANTS = (
     ("next goes backwards", "display_test_request(mode_after(s_mode, 1));\n        break;\n    case KR_PREV",
      "display_test_request(mode_after(s_mode, -1));\n        break;\n    case KR_PREV"),
     ("the strip's next ignored", '!strcmp(action, "next")', '!strcmp(action, "nxt")'),
+    ("burst tones far apart", '{"181818", "303030"}', '{"181818", "ffffff"}'),
+    ("burst never changes tone", 'wrap(g.uptime, %d) < %d', 'wrap(g.uptime, %d) < 2 * %d'),
+    ("the checker two pixels wide", "(x + y) % 2 == 0", "(x / 2 + y / 2) % 2 == 0"),
+    ("the checker never inverted", "patch(out, PATTERN_CHECKER, s_phase == 3,", "patch(out, PATTERN_CHECKER, false,"),
+    ("base64 padding one character early", "bool padding = first + (size_t) character > bytes;", "bool padding = first + (size_t) character >= bytes;"),
+    ("ghost's box a ninth", "box(out, \"white\", out->width / 4, out->height / 4, out->width / 2, out->height / 2);",
+     "box(out, \"white\", out->width / 3, out->height / 3, out->width / 3, out->height / 3);"),
+    ("a grey step off", "int level = step * 255 / (STEP_COUNT - 1);", "int level = step * 16;"),
+    ("light's half grey too dark", '"808080"}', '"707070"}'),
+    ("phases never step", "PHASE_COUNTS[s_mode] > 1 && now_ms", "PHASE_COUNTS[s_mode] > 9 && now_ms"),
+    ("a round glass keeps three controls", "if (out->round) {   /* one glyph each", "if (0) {   /* one glyph each"),
+    ("round controls under 7 mm", "#define ROUND_TARGET_MILLIMETRES 7", "#define ROUND_TARGET_MILLIMETRES 6"),
 )
 
 
@@ -122,15 +139,16 @@ class Renders:
         self.executable, self.scratch, self.out = executable, Path(scratch), out
         self.draw = harness.renderer(CARRIER, "--size", "480x480", "--dpi", "160")
 
-    def picture(self, mode, side, shape="rect", strip=False, tick=1000):
-        document = run(self.executable, "--document", mode, side, side, shape, *(["strip"] if strip else []))
+    def picture(self, mode, side, shape="rect", strip=False, tick=1000, phase=0, dpi=160):
+        document = run(self.executable, "--document", mode, side, side, shape, *(["strip"] if strip else []), f"phase={phase}",
+                       f"dpi={dpi}")
         if document.returncode:
             return None
-        name = f"{mode}-{side}{'-round' if shape == 'round' else ''}{'-strip' if strip else ''}-{tick}"
+        name = f"{mode}{phase}-{side}{'-round' if shape == 'round' else ''}{'-strip' if strip else ''}-{dpi}-{tick}"
         source = self.scratch / f"{name}.json"
         source.write_text(document.stdout)
         result = self.draw("--doc", str(source), "--size", f"{side}x{side}", "--shape", shape, "--tick", str(tick),
-                           "--png", str(self.scratch / name))
+                           "--dpi", str(dpi), "--png", str(self.scratch / name))
         png = self.scratch / f"{name}-{side}x{side}.png"
         if result.returncode or not png.exists():
             print(result.stdout[-600:] + result.stderr[-600:])
@@ -236,6 +254,113 @@ def check_colour(renders, check):
                      f"colour: ramp {ramp} rises from dark to full across the glass ({channel[0]} to {channel[-1]})")
 
 
+def luminance(colour):
+    """WCAG relative luminance of an RGB565 pixel."""
+    def linear(channel):
+        return channel / 12.92 if channel <= 0.03928 else ((channel + 0.055) / 1.055) ** 2.4
+    red, green, blue = (colour >> 11) / 31, (colour >> 5 & 0x3F) / 63, (colour & 0x1F) / 31
+    return 0.2126 * linear(red) + 0.7152 * linear(green) + 0.0722 * linear(blue)
+
+
+def check_burst(renders, check):
+    tones = []
+    for tick in (1000, 1000 + BURST_MS):
+        picture = renders.picture("burst", 480, tick=tick)
+        if not picture:
+            return check.expect(False, f"burst renders at {tick} ms")
+        bars = [speed * tick / 1000 % (480 + BAR_WIDTH) - BAR_WIDTH for speed in SPEEDS]
+        x = next(x for x in range(100, 480, 50) if all(x < left - 2 or x > left + BAR_WIDTH + 2 for left in bars))
+        tones.append(picture(x, 300))
+        misses = motion_misses(picture, tick)
+        check.expect(misses == 0, f"burst at {tick} ms: motion's bars where their speeds put them ({misses} pixels missed)")
+    step = abs(luminance(tones[0]) - luminance(tones[1]))
+    check.expect(tones[0] != tones[1] and tones[0] != 0 and step < FLASH_LUMINANCE,
+                 f"burst: the field changes tone {BURST_MS} ms later, by {step:.3f} of luminance, under a flash ({FLASH_LUMINANCE})")
+
+
+def pattern_misses(picture, lit, rows):
+    """Pixels in `rows` that are not white where `lit(x, y)` and black elsewhere."""
+    return sum((picture(x, y) == WHITE) != lit(x, y) or picture(x, y) not in (0, WHITE) for y in rows for x in range(picture.width))
+
+
+def check_ghost(renders, check):
+    picture = renders.picture("ghost", 480, strip=True)
+    if not picture:
+        return check.expect(False, "ghost renders")
+    misses = pattern_misses(picture, lambda x, y: 120 <= x < 360 and 120 <= y < 360, range(400))
+    check.expect(misses == 0, f"ghost first: a white box of a quarter of the area in the middle, black around it ({misses} missed)")
+    picture = renders.picture("ghost", 480, phase=1)
+    misses = pattern_misses(picture, lambda x, y: False, range(480)) if picture else -1
+    check.expect(misses == 0, f"ghost at 4 s: the whole glass black ({misses} missed)")
+    side, top = PATCH_SIDE_480, (480 - PATCH_SIDE_480) // 2
+    checker, pairs = 240 - side - side // 4, 240 + side // 4
+
+    def lit(x, y, inverse):
+        if top <= y < top + side and checker <= x < checker + side:
+            return ((x - checker + y - top) % 2 == 0) != inverse
+        if top <= y < top + side and pairs <= x < pairs + side:
+            return ((y - top) // 2 % 2 == 0) != inverse
+        return False
+    for phase, inverse in ((2, False), (3, True)):
+        picture = renders.picture("ghost", 480, phase=phase)
+        if not picture:
+            return check.expect(False, f"ghost phase {phase} renders")
+        misses = pattern_misses(picture, lambda x, y, inverse=inverse: lit(x, y, inverse), range(480))
+        check.expect(misses == 0, f"ghost at {phase * 4} s: a {side} px 1 px checker beside row pairs"
+                     f"{', inverted' if inverse else ''}, every pixel ({misses} missed)")
+    picture.plant(checker, top)
+    check.expect(pattern_misses(picture, lambda x, y: lit(x, y, True), range(480)) == misses + 1,
+                 "ghost: the patch check can fail: one wrong pixel is one miss")
+
+
+def check_light(renders, check):
+    picture = renders.picture("light", 480, strip=True)
+    if not picture:
+        return check.expect(False, "light renders")
+    misses = sum(picture(step * 30 + 15, 200) != rgb565(step * 17 * 0x010101) for step in range(16))
+    check.expect(misses == 0, f"light first: sixteen grey steps from black to white ({misses} wrong)")
+    for phase, colour in ((1, 0x000000), (2, 0xFFFFFF), (3, 0x808080)):
+        picture = renders.picture("light", 480, phase=phase)
+        misses = sum(picture(x, y) != rgb565(colour) for y in range(0, 480, 7) for x in range(480)) if picture else -1
+        check.expect(misses == 0, f"light at {phase * 4} s: the whole glass #{colour:06x} ({misses} missed)")
+
+
+def runs_of(row):
+    """(start, length) of each run of True in `row`."""
+    runs, start = [], None
+    for x, on in enumerate(row + [False]):
+        if on and start is None:
+            start = x
+        elif not on and start is not None:
+            runs.append((start, x - start))
+            start = None
+    return runs
+
+
+def controls(picture, top):
+    """The strip's controls found along row `top + 2`: their colour and each one's (left, width, height)."""
+    key = picture(120 - ROUND_GAP // 2 - ROUND_TARGET // 2, top + 2)
+    runs = runs_of([picture(x, top + 2) == key for x in range(picture.width)])
+    return key, [(left, width, next((y for y in range(top, picture.height) if picture(left + 2, y) != key), picture.height) - top)
+                 for left, width in runs]
+
+
+def check_round_strip(renders, check):
+    """The two controls on a 1.28" round glass: their size, their gap, and every pixel of them on the glass."""
+    picture = renders.picture("align", 240, "round", strip=True, dpi=ROUND_DPI)
+    if not picture:
+        return check.expect(False, "the round strip renders")
+    top = 205 - (ROUND_TARGET + 8) + 4    # the inscribed square's bottom, less the strip, plus its padding
+    key, found = controls(picture, top)
+    corners = [(x, y) for left, width, _ in found for x in (left, left + width - 1) for y in (top, top + ROUND_TARGET - 1)]
+    inside = all((x - 119.5) ** 2 + (y - 119.5) ** 2 <= 120 ** 2 for x, y in corners)
+    gap = found[1][0] - found[0][0] - found[0][1] if len(found) == 2 else 0
+    sized = all(min(width, height) >= ROUND_TARGET for _, width, height in found)
+    check.expect(len(found) == 2 and sized and gap >= ROUND_GAP and inside and key not in (0, WHITE, GREY),
+                 f"round strip: two controls of at least 7 mm ({ROUND_TARGET} px), {ROUND_GAP} px apart, on the glass "
+                 f"(left, width, height: {found}; gap {gap})")
+
+
 def check_strip(renders, check):
     picture = renders.picture("align", 480, strip=True)
     if not picture:
@@ -249,16 +374,18 @@ def check_strip(renders, check):
 
 
 def check_pool(renders, check):
-    for mode, side, shape in (("align", 480, "rect"), ("motion", 480, "rect"), ("colour", 480, "rect"),
-                              ("align", 240, "round"), ("motion", 240, "round"), ("colour", 240, "round")):
-        picture = renders.picture(mode, side, shape, strip=True)
+    for (mode, phase), (side, shape) in ((mode, size) for mode in (("align", 0), ("motion", 0), ("colour", 0), ("burst", 0),
+                                                                     ("ghost", 0), ("ghost", 2), ("light", 0), ("light", 3))
+                                         for size in ((480, "rect"), (240, "round"))):
+        picture = renders.picture(mode, side, shape, strip=True, phase=phase, dpi=ROUND_DPI if shape == "round" else 160)
         pool = picture.pool if picture else {}
         if "boot" not in pool or "drawn" not in pool:
             check.expect(False, f"pool {mode} {side} {shape}: the renderer printed no pool lines")
             continue
         peak = pool["drawn"]["max_used"] - pool["boot"]["used"]
         held = pool["drawn"]["used"] - pool["boot"]["used"]
-        check.expect(peak <= POOL_CAP_BYTES, f"pool {mode} {side}x{side} {shape}: peak {peak} B, held {held} B above the boot (cap {POOL_CAP_BYTES})")
+        check.expect(peak <= POOL_CAP_BYTES, f"pool {mode} phase {phase} {side}x{side} {shape}: peak {peak} B, held {held} B above"
+                     f" the boot (cap {POOL_CAP_BYTES})")
 
 
 def behaviour(executable, check):
@@ -272,7 +399,11 @@ def pictures(renders, check):
     check_align(renders, check)
     check_motion(renders, check)
     check_colour(renders, check)
+    check_burst(renders, check)
+    check_ghost(renders, check)
+    check_light(renders, check)
     check_strip(renders, check)
+    check_round_strip(renders, check)
 
 
 def mutant_check(scratch, renders):

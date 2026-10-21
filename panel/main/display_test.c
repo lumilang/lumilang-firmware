@@ -20,20 +20,34 @@
 #define RAMP_COUNT 4
 #define RADIUS_MOST 512         /* the schema's border_radius ceiling */
 #define TARGET_MILLIMETRES 10   /* lumilang/TOUCH.md's primary target, as the confirmation screen's */
-#define DOCUMENT_BYTES 6144     /* transient; the longest mode at 1920x1080, strip and Settings shown, writes 3,727 */
+#define ROUND_TARGET_MILLIMETRES 7   /* TOUCH.md's floor: two of them across a round glass's inscribed square */
+#define GAP_MILLIMETRES 2       /* TOUCH.md 3, between two targets */
+#define STRIP_PADDING 4         /* pixels */
+#define DOCUMENT_BYTES 4096     /* transient, plus ghost's patches; the longest mode at 1920x1080 with strip and Settings writes 3,260 */
+#define PHASE_MS 4000           /* ghost and light hold each picture this long */
+#define BURST_MS 33             /* the render period every board shares (fps_overlay.c); no board states its glass's */
+#define STEP_COUNT 16           /* light's grey steps */
+#define PATCH_MILLIMETRES 8     /* ghost's 1 px patterns */
+#define IMAGE_HEADER_BYTES 12   /* lumilang/SPEC.md: an inline image is an LVGL binary image, this header then its pixels */
 
 static const char *TAG = "dtest";
-static const char *const MODE_NAMES[DISPLAY_TEST_MODES] = {"Align", "Motion", "Colour"};
+static const char *const MODE_NAMES[DISPLAY_TEST_MODES] = {"Align", "Motion", "Colour", "Burst", "Ghost", "Light"};
+static const int PHASE_COUNTS[DISPLAY_TEST_MODES] = {1, 1, 1, 1, 4, 4};
 static const int BAR_SPEEDS[] = {60, 180, 540};   /* pixels a second */
 static const char *const COLOUR_BARS[COLOUR_BAR_COUNT] = {"ffffff", "ffff00", "00ffff", "00ff00", "ff00ff", "ff0000", "0000ff", "000000"};
 static const char *const RAMPS[RAMP_COUNT] = {"ff0000", "00ff00", "0000ff", "ffffff"};
+static const char *const BURST_TONES[2] = {"181818", "303030"};   /* relative luminance 0.009 and 0.030: never a flash */
+static const char *const LIGHT_FLATS[3] = {"000000", "ffffff", "808080"};
+
+typedef enum { PATTERN_CHECKER, PATTERN_ROW_PAIRS } pattern_t;
 
 static display_test_mode_t s_mode;
 static volatile int s_request = NO_REQUEST;   /* written by any task, taken by service() */
 static volatile bool s_poked;                 /* a tap or a key: show the strip */
 static volatile bool s_settings_asked;        /* the strip's Settings: the hook runs outside the tap */
-static bool s_up, s_fresh, s_strip_shown;
-static uint32_t s_started_at, s_strip_until;
+static bool s_up, s_fresh, s_strip_shown, s_phase_fresh;
+static int s_phase;
+static uint32_t s_started_at, s_strip_until, s_phase_at;
 static int s_strip_inset;
 static void (*s_settings_hook)(void);
 
@@ -75,8 +89,40 @@ void display_test_request(display_test_mode_t mode)
 typedef struct {
     char *text;
     size_t size, used;
-    int width, height;
+    int width, height, dpi;
+    bool round;
 } writer_t;
+
+/* TOUCH.md 1: a length on the glass in whole pixels, rounded up with a twentieth of a pixel of tolerance. */
+static int pixels_of(int millimetres, int dpi)
+{
+    double exact = millimetres * dpi / 25.4;
+    int whole = (int) exact;
+    return whole + (exact - whole > 0.05);
+}
+
+static int shorter_side(const writer_t *out)
+{
+    return out->width < out->height ? out->width : out->height;
+}
+
+static int patch_side(const writer_t *out)
+{
+    int side = pixels_of(PATCH_MILLIMETRES, out->dpi);
+    return side < shorter_side(out) / 5 ? side : shorter_side(out) / 5;
+}
+
+static bool patches_shown(void)
+{
+    return s_mode == DISPLAY_TEST_GHOST && s_phase >= 2;
+}
+
+/* The base64 characters of one patch's image. */
+static size_t patch_text_bytes(const writer_t *out)
+{
+    size_t side = (size_t) patch_side(out);
+    return (IMAGE_HEADER_BYTES + side * side + 2) / 3 * 4;
+}
 
 static void put(writer_t *out, const char *format, ...)
 {
@@ -159,6 +205,88 @@ static void motion_picture(writer_t *out, bool round)
     }
 }
 
+/* Motion over a field that changes tone every BURST_MS: the whole glass is redrawn each refresh, as a large update. */
+static void burst_picture(writer_t *out, bool round)
+{
+    put(out, "{\"type\":\"box\",\"class\":{\"expr\":\"wrap(g.uptime, %d) < %d\",\"then\":\"burst0\",\"else\":\"burst1\"},"
+        "\"width\":\"100%%\",\"height\":\"100%%\",\"at\":[50,50]},", 2 * BURST_MS, BURST_MS);
+    motion_picture(out, round);
+}
+
+/* Byte `index` of a patch's A8 image: the header, then one alpha a pixel (255 shows the ink, 0 the black field). */
+static uint8_t patch_byte(int side, pattern_t pattern, bool inverse, size_t index)
+{
+    if (index < IMAGE_HEADER_BYTES) {
+        const uint8_t header[IMAGE_HEADER_BYTES] = {0x19, 14, 0, 0, (uint8_t) side, (uint8_t) (side >> 8),
+                                                    (uint8_t) side, (uint8_t) (side >> 8), (uint8_t) side, (uint8_t) (side >> 8)};
+        return header[index];   /* magic, format A8, no flags, width, height, stride */
+    }
+    size_t pixel = index - IMAGE_HEADER_BYTES;
+    int x = (int) (pixel % (size_t) side), y = (int) (pixel / (size_t) side);
+    bool lit = pattern == PATTERN_CHECKER ? (x + y) % 2 == 0 : y / 2 % 2 == 0;
+    return lit != inverse ? 255 : 0;
+}
+
+/* One patch as an inline image, its pixels written as base64 straight into the document. */
+static void patch(writer_t *out, pattern_t pattern, bool inverse, int left)
+{
+    static const char ALPHABET[] = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
+    int side = patch_side(out), top = (out->height - side) / 2;
+    size_t bytes = IMAGE_HEADER_BYTES + (size_t) side * (size_t) side;
+    put(out, "{\"type\":\"image\",\"class\":\"ink\",\"alt\":\"%s\",\"fit\":\"none\",\"width\":%d,\"height\":%d,\"at\":[%.2f,%.2f],"
+        "\"src\":{\"data\":\"", pattern == PATTERN_CHECKER ? "1 px checker" : "row pairs", side, side,
+        (left + side / 2) * 100.0 / out->width, (top + side / 2) * 100.0 / out->height);
+    if (out->used + patch_text_bytes(out) >= out->size) {
+        out->used = out->size;   /* show() sized the buffer for it: reaching here is a slip, and it refuses the document */
+        return;
+    }
+    for (size_t first = 0; first < bytes; first += 3) {
+        uint32_t group = 0;
+        for (size_t offset = 0; offset < 3; offset++) {
+            group = group << 8 | (first + offset < bytes ? patch_byte(side, pattern, inverse, first + offset) : 0);
+        }
+        for (int character = 0; character < 4; character++) {
+            bool padding = first + (size_t) character > bytes;   /* 3 bytes make 4 characters; a missing byte is an '=' */
+            out->text[out->used++] = padding ? '=' : ALPHABET[group >> (18 - 6 * character) & 63];
+        }
+    }
+    put(out, "\"}},");
+}
+
+/* A white box of a quarter of the area, black, then the 1 px patterns and their inverse: retention shows as a remnant. */
+static void ghost_picture(writer_t *out)
+{
+    if (s_phase == 0) {
+        box(out, "white", out->width / 4, out->height / 4, out->width / 2, out->height / 2);
+    }
+}
+
+/* The patches sit outside the `shapes` group, which draws no image; this writes their leading comma, not the caller,
+ * so the document's own literals stay valid JSON for glyphcheck. */
+static void ghost_patches(writer_t *out)
+{
+    int side = patch_side(out);
+    put(out, ",");
+    patch(out, PATTERN_CHECKER, s_phase == 3, out->width / 2 - side - side / 4);
+    patch(out, PATTERN_ROW_PAIRS, s_phase == 3, out->width / 2 + side / 4);
+    close_with(out, "");
+}
+
+/* Sixteen grey steps from black to white, then the whole glass black, white and half grey. */
+static void light_picture(writer_t *out)
+{
+    if (s_phase > 0) {
+        box(out, "flat", 0, 0, out->width, out->height);
+        return;
+    }
+    for (int step = 0; step < STEP_COUNT; step++) {
+        char class_name[8];
+        snprintf(class_name, sizeof(class_name), "step%d", step);
+        int left = step * out->width / STEP_COUNT, right = (step + 1) * out->width / STEP_COUNT;
+        box(out, class_name, left, 0, right - left, out->height);
+    }
+}
+
 /* Eight bars over four ramps from black: the bars in the order a wrong colour order or inversion shows at a glance. */
 static void colour_picture(writer_t *out)
 {
@@ -176,6 +304,7 @@ static void colour_picture(writer_t *out)
     }
 }
 
+/* The classes every mode draws with, then only those of s_mode and its phase: a document carries no other mode's. */
 static void classes(writer_t *out, int target, int radius)
 {
     put(out, "\"classes\":{\"white\":{\"background_color\":\"#ffffff\"},\"grid\":{\"background_color\":\"#909090\"},"
@@ -184,12 +313,26 @@ static void classes(writer_t *out, int target, int radius)
         "\"strip\":{\"background_color\":\"#000000\",\"background_opacity\":80,\"color\":\"#ffffff\",\"padding\":4},"
         "\"key\":{\"background_color\":\"accent\",\"color\":\"on_accent\",\"min_width\":%d,\"min_height\":%d,\"padding\":%d,"
         "\"text_align\":\"center\"},", radius, target, target, target / 3);   /* a label has no vertical centring: the padding stands in */
-    for (int bar = 0; bar < COLOUR_BAR_COUNT; bar++) {
-        put(out, "\"bar%d\":{\"background_color\":\"#%s\"},", bar, COLOUR_BARS[bar]);
-    }
-    for (int ramp = 0; ramp < RAMP_COUNT; ramp++) {
-        put(out, "\"ramp%d\":{\"background_color\":\"#000000\",\"gradient_to\":\"#%s\",\"gradient_direction\":\"to_right\"},",
-            ramp, RAMPS[ramp]);
+    if (s_mode == DISPLAY_TEST_COLOUR) {
+        for (int bar = 0; bar < COLOUR_BAR_COUNT; bar++) {
+            put(out, "\"bar%d\":{\"background_color\":\"#%s\"},", bar, COLOUR_BARS[bar]);
+        }
+        for (int ramp = 0; ramp < RAMP_COUNT; ramp++) {
+            put(out, "\"ramp%d\":{\"background_color\":\"#000000\",\"gradient_to\":\"#%s\",\"gradient_direction\":\"to_right\"},",
+                ramp, RAMPS[ramp]);
+        }
+    } else if (s_mode == DISPLAY_TEST_BURST) {
+        put(out, "\"burst0\":{\"background_color\":\"#%s\"},\"burst1\":{\"background_color\":\"#%s\"},", BURST_TONES[0],
+            BURST_TONES[1]);
+    } else if (s_mode == DISPLAY_TEST_GHOST) {
+        put(out, "\"ink\":{\"tint\":\"#ffffff\"},");
+    } else if (s_mode == DISPLAY_TEST_LIGHT && s_phase > 0) {
+        put(out, "\"flat\":{\"background_color\":\"#%s\"},", LIGHT_FLATS[s_phase - 1]);
+    } else if (s_mode == DISPLAY_TEST_LIGHT) {
+        for (int step = 0; step < STEP_COUNT; step++) {
+            int level = step * 255 / (STEP_COUNT - 1);
+            put(out, "\"step%d\":{\"background_color\":\"#%02x%02x%02x\"},", step, level, level, level);
+        }
     }
     close_with(out, "},");
 }
@@ -200,17 +343,50 @@ static void strip_button(writer_t *out, const char *text, const char *verb)
         DISPLAY_TEST_VERB ".%s\"}}},", verb, text, verb);
 }
 
-/* Along the bottom, above the inset (and on a round glass narrower and raised off the curve): previous, the mode, next. */
-static void strip(writer_t *out, bool round, int target)
+/* A control's side: 10 mm, or on a round glass the 7 mm floor; either no more than its space allows. */
+static int target_side(const writer_t *out)
 {
-    int width = out->width, height = out->height, strip_height = target + 8;
-    int bottom = height - s_strip_inset - (round ? height / 10 : 0);
-    put(out, ",{\"type\":\"row\",\"id\":\"display_test_strip\",\"class\":\"strip\",\"width\":%d,\"height\":%d,\"at\":[50,%.2f],"
-        "\"align\":\"center\",\"justify\":\"space_between\",\"gap\":\"2mm\",\"children\":[", round ? width * 6 / 10 : width, strip_height,
-        (bottom - strip_height + strip_height / 2) * 100.0 / height);
+    if (!out->round) {
+        int target = pixels_of(TARGET_MILLIMETRES, out->dpi);
+        return target < shorter_side(out) / 4 ? target : shorter_side(out) / 4;
+    }
+    int target = pixels_of(ROUND_TARGET_MILLIMETRES, out->dpi);
+    int room = (shorter_side(out) * 3 / 4 - pixels_of(GAP_MILLIMETRES, out->dpi) - 2 * STRIP_PADDING) / 2;
+    return target < room ? target : room;
+}
+
+static void mode_label(writer_t *out, const char *placing)
+{
+    put(out, "{\"type\":\"label\",\"id\":\"display_test_mode\",%s\"text_align\":\"center\",\"text\":\"%s %d/%d\"},", placing,
+        MODE_NAMES[s_mode], (int) s_mode + 1, (int) DISPLAY_TEST_MODES);
+}
+
+/* Along the bottom, above the inset: previous, the mode, next, close. A round glass has room for two controls inside its
+ * inscribed square, so it drops previous (next wraps), puts the mode above them and Settings ("..."), once hooked, in
+ * place of Close (back still leaves). */
+static void strip(writer_t *out, int target)
+{
+    int width = out->width, height = out->height, strip_height = target + 2 * STRIP_PADDING;
+    int gap = pixels_of(GAP_MILLIMETRES, out->dpi);
+    int bottom = height - s_strip_inset - (out->round ? (shorter_side(out) - shorter_side(out) * 707 / 1000) / 2 : 0);
+    double centre = (bottom - strip_height + strip_height / 2) * 100.0 / height;
+    put(out, ",");
+    if (out->round) {
+        char placing[64];
+        snprintf(placing, sizeof(placing), "\"class\":\"strip\",\"at\":[50,%.2f],", (bottom - strip_height - target / 3) * 100.0 / height);
+        mode_label(out, placing);
+    }
+    put(out, "{\"type\":\"row\",\"id\":\"display_test_strip\",\"class\":\"strip\",\"width\":%d,\"height\":%d,\"at\":[50,%.2f],"
+        "\"align\":\"center\",\"justify\":\"%s\",\"gap\":%d,\"children\":[", out->round ? 2 * target + gap + 2 * STRIP_PADDING : width,
+        strip_height, centre, out->round ? "center" : "space_between", gap);
+    if (out->round) {   /* one glyph each: a word and the label's padding would outgrow 7 mm */
+        strip_button(out, ">", "next");
+        strip_button(out, s_settings_hook ? "..." : "X", s_settings_hook ? "settings" : "close");
+        close_with(out, "]}");
+        return;
+    }
     strip_button(out, "<", "previous");
-    put(out, "{\"type\":\"label\",\"grow\":1,\"text_align\":\"center\",\"text\":\"%s %d/%d\"},", MODE_NAMES[s_mode],
-        (int) s_mode + 1, (int) DISPLAY_TEST_MODES);
+    mode_label(out, "\"grow\":1,");
     strip_button(out, ">", "next");
     if (s_settings_hook) {
         strip_button(out, "Settings", "settings");
@@ -222,26 +398,26 @@ static void strip(writer_t *out, bool round, int target)
 /* The whole screen for s_mode: a field whose tap shows the strip, the picture as one `shapes` group, the strip if shown. */
 static bool write_document(writer_t *out)
 {
-    lumilang_screen_t screen = lumilang_screen();
-    bool round = !strcmp(screen.shape, "round");
-    int side = out->width < out->height ? out->width : out->height;
-    int target = (TARGET_MILLIMETRES * screen.dpi * 10 + 253) / 254;
-    target = target < side / 4 ? target : side / 4;
+    int target = target_side(out), side = shorter_side(out);
     put(out, "{\"lumilang\":1,\"id\":\"display_test\",");
     classes(out, target, side / 2 < RADIUS_MOST ? side / 2 : RADIUS_MOST);
     put(out, "\"root\":{\"type\":\"box\",\"id\":\"display_test_field\",\"width\":\"100%%\",\"height\":\"100%%\","
         "\"style\":{\"background_color\":\"#000000\"},\"on\":{\"tap\":{\"emit\":\"" DISPLAY_TEST_VERB ".tap\"}},\"children\":["
         "{\"type\":\"shapes\",\"width\":\"100%%\",\"height\":\"100%%\",\"at\":[50,50],\"children\":[");
-    if (s_mode == DISPLAY_TEST_ALIGN) {
-        align_picture(out, round);
-    } else if (s_mode == DISPLAY_TEST_MOTION) {
-        motion_picture(out, round);
-    } else {
-        colour_picture(out);
+    switch (s_mode) {
+    case DISPLAY_TEST_ALIGN: align_picture(out, out->round); break;
+    case DISPLAY_TEST_MOTION: motion_picture(out, out->round); break;
+    case DISPLAY_TEST_COLOUR: colour_picture(out); break;
+    case DISPLAY_TEST_BURST: burst_picture(out, out->round); break;
+    case DISPLAY_TEST_GHOST: ghost_picture(out); break;
+    default: light_picture(out); break;
     }
     close_with(out, "]}");   /* the literals alone must stay valid JSON: glyphcheck reads them */
+    if (patches_shown()) {
+        ghost_patches(out);
+    }
     if (s_strip_shown) {
-        strip(out, round, target);
+        strip(out, target);
     }
     close_with(out, "]}}");
     return out->used < out->size;
@@ -250,8 +426,12 @@ static bool write_document(writer_t *out)
 /* s_mode as it should look now; false, with one log line, when it could not be written or lumilang refused it. */
 static bool show(void)
 {
-    writer_t out = {.text = malloc(DOCUMENT_BYTES), .size = DOCUMENT_BYTES};
-    if (!out.text || !lumilang_display_size(&out.width, &out.height) || !write_document(&out)) {
+    lumilang_screen_t screen = lumilang_screen();
+    writer_t out = {.dpi = screen.dpi, .round = !strcmp(screen.shape, "round")};
+    bool sized = lumilang_display_size(&out.width, &out.height);
+    out.size = DOCUMENT_BYTES + (sized && patches_shown() ? 2 * patch_text_bytes(&out) : 0);
+    out.text = sized ? malloc(out.size) : NULL;
+    if (!out.text || !write_document(&out)) {
         ESP_LOGW(TAG, "%s skipped: its document could not be written", MODE_NAMES[s_mode]);
         free(out.text);
         return false;
@@ -287,6 +467,8 @@ bool display_test_start(display_test_mode_t mode)
     }
     bool was_up = s_up;
     s_mode = mode;
+    s_phase = 0;
+    s_phase_fresh = true;
     s_strip_shown = true;   /* the strip names the mode for the first seconds */
     if (!show()) {
         s_up = s_strip_shown = false;   /* a refused load leaves no overlay up */
@@ -324,12 +506,35 @@ bool display_test_event(const char *verb)
 }
 
 /* A refused redraw leaves no overlay up, so it ends the test. */
-static void strip_shown(bool shown)
+static void redraw(bool strip)
 {
-    s_strip_shown = shown;
+    s_strip_shown = strip;
     if (!show()) {
         display_test_stop();
     }
+}
+
+/* True when a phased mode moved on to its next picture just now. */
+static bool phase_moved(uint32_t now_ms)
+{
+    bool moved = !s_phase_fresh && PHASE_COUNTS[s_mode] > 1 && now_ms - s_phase_at >= PHASE_MS;
+    if (s_phase_fresh || moved) {
+        s_phase_fresh = false;
+        s_phase_at = now_ms;
+        s_phase = moved ? (s_phase + 1) % PHASE_COUNTS[s_mode] : s_phase;
+    }
+    return moved;
+}
+
+/* A tap or key shows the strip for DISPLAY_TEST_STRIP_MS from now; after that it goes. */
+static bool strip_wanted(uint32_t now_ms)
+{
+    if (s_poked) {
+        s_poked = false;
+        s_strip_until = now_ms + DISPLAY_TEST_STRIP_MS;
+        return true;
+    }
+    return s_strip_shown && !((int32_t) (now_ms - s_strip_until) >= 0);
 }
 
 void display_test_service(wake_t *wake, uint32_t now_ms)
@@ -357,14 +562,9 @@ void display_test_service(wake_t *wake, uint32_t now_ms)
         s_started_at = now_ms;
     }
     wake->seen_ms = now_ms;   /* dim and off never fire under the test */
-    if (s_poked) {
-        s_poked = false;
-        s_strip_until = now_ms + DISPLAY_TEST_STRIP_MS;
-        if (!s_strip_shown) {
-            strip_shown(true);
-        }
-    } else if (s_strip_shown && (int32_t) (now_ms - s_strip_until) >= 0) {
-        strip_shown(false);
+    bool moved = phase_moved(now_ms), strip = strip_wanted(now_ms);
+    if (moved || strip != s_strip_shown) {
+        redraw(strip);
     }
     if (s_up && now_ms - s_started_at >= DISPLAY_TEST_CAP_MS) {
         display_test_stop();

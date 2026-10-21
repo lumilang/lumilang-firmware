@@ -1,6 +1,6 @@
 /* The display test's behaviour with lumilang and the panel faked: which document it loads and when, what each verb, key and
- * clock step does, who may open it. A line "FAIL" and exit 1 on any miss. `--document MODE WIDTH HEIGHT SHAPE [strip]`
- * prints a mode's document for the renderer; `--letter WIDTH HEIGHT` the F's rectangles, one "x y width height" a line.
+ * clock step does, who may open it. A line "FAIL" and exit 1 on any miss. `--document MODE WIDTH HEIGHT SHAPE [strip]
+ * [phase=N] [dpi=N]` prints a mode's document for the renderer; `--letter WIDTH HEIGHT` the F's rectangles, one "x y width height" a line.
  * @req UI-118 */
 #include <stdio.h>
 #include <stdlib.h>
@@ -14,16 +14,18 @@
 
 esp_log_level_t host_log_level = ESP_LOG_ERROR;   /* the shim's logger reads it; host_shim.c is not linked */
 
+#define PHASE_TEST_MS 4000   /* display_test.c's PHASE_MS */
+
 /* ---- lumilang and the panel, faked ------------------------------------------------------------------------------- */
 
-static char loaded[8192];
+static char loaded[32768];
 static int loads, closes, settings_hidden, hook_calls, keypads_present;
 static bool overlay_up, refuse_next, pointer_present, screen_round;
-static int screen_width = 480, screen_height = 480;
+static int screen_width = 480, screen_height = 480, screen_dpi = 160;
 
 lumilang_screen_t lumilang_screen(void)
 {
-    return (lumilang_screen_t) {.dpi = 160, .shape = screen_round ? "round" : "rect"};
+    return (lumilang_screen_t) {.dpi = screen_dpi, .shape = screen_round ? "round" : "rect"};
 }
 
 bool lumilang_display_size(int *width, int *height)
@@ -139,7 +141,7 @@ static void test_open_from_settings(void)
     advance(10);
     expect(display_test_active() && overlay_up && loads == before + 1 && settings_hidden == 1,
            "open: the next pass puts the test on lumilang's overlay and hides the settings sheet");
-    expect(shows("Align 1/3") && strip_up() && shows("\"emit\":\"" DISPLAY_TEST_VERB ".tap\""),
+    expect(shows("Align 1/6") && strip_up() && shows("\"emit\":\"" DISPLAY_TEST_VERB ".tap\""),
            "open: align first, the strip naming it, and a tap on the field reaches the test");
     expect(shows(DISPLAY_TEST_VERB ".previous\"") && shows(DISPLAY_TEST_VERB ".next\"") && shows(DISPLAY_TEST_VERB ".close\"")
            && !shows(DISPLAY_TEST_VERB ".settings\""), "open: previous, next and close, and no Settings without a hook");
@@ -155,7 +157,7 @@ static void test_strip(void)
     advance(DISPLAY_TEST_STRIP_MS - 100);
     expect(strip_up() && loads == drawn, "strip: still there just before 4 s, nothing redrawn meanwhile");
     advance(200);
-    expect(!strip_up() && loads == drawn + 1 && !shows("Align 1/3"), "strip: gone after 4 s, the picture alone");
+    expect(!strip_up() && loads == drawn + 1 && !shows("Align 1/6"), "strip: gone after 4 s, the picture alone");
     display_test_event(DISPLAY_TEST_VERB ".tap");
     advance(10);
     expect(strip_up() && loads == drawn + 2, "strip: a tap brings it back");
@@ -164,16 +166,19 @@ static void test_strip(void)
     expect(loads == drawn + 2, "strip: a tap while it is up only keeps it up");
     display_test_event(DISPLAY_TEST_VERB ".next");
     advance(10);
-    expect(shows("Motion 2/3") && shows("g.uptime"), "strip: next shows motion, its bars on the uptime clock");
+    expect(shows("Motion 2/6") && shows("g.uptime"), "strip: next shows motion, its bars on the uptime clock");
     display_test_event(DISPLAY_TEST_VERB ".next");
     advance(10);
-    expect(shows("Colour 3/3") && shows("gradient_to"), "strip: next again shows colour");
-    display_test_event(DISPLAY_TEST_VERB ".next");
-    advance(10);
-    expect(shows("Align 1/3"), "strip: next wraps from colour to align");
+    expect(shows("Colour 3/6") && shows("gradient_to") && !shows("burst0"), "strip: next again shows colour, with no other mode's classes");
+    const char *const after_colour[] = {"Burst 4/6", "Ghost 5/6", "Light 6/6", "Align 1/6"};
+    for (int step = 0; step < 4; step++) {
+        display_test_event(DISPLAY_TEST_VERB ".next");
+        advance(10);
+        expect(shows(after_colour[step]), after_colour[step]);
+    }
     display_test_event(DISPLAY_TEST_VERB ".previous");
     advance(10);
-    expect(shows("Colour 3/3"), "strip: previous goes from align back to colour");
+    expect(shows("Light 6/6"), "strip: previous goes from align back to light");
     display_test_event(DISPLAY_TEST_VERB ".close");
     expect(display_test_active(), "strip: close acts in the next pass, not inside its own tap");
     advance(10);
@@ -286,6 +291,92 @@ static void test_refused(void)
     expect(!display_test_active(), "refused: a refused redraw (the strip leaving) ends the test rather than claim an overlay");
 }
 
+static void test_burst(void)
+{
+    display_test_start(DISPLAY_TEST_BURST);
+    expect(shows("\"expr\":\"wrap(g.uptime, 66) < 33\"") && shows("\"burst0\":{\"background_color\":\"#181818\"}")
+           && shows("\"burst1\":{\"background_color\":\"#303030\"}") && shows("wrap(g.uptime * 540 / 1000"),
+           "burst: the field changes tone every 33 ms between two dark greys, under motion's bars");
+    int drawn = loads;
+    advance(DISPLAY_TEST_STRIP_MS + 100);
+    expect(loads == drawn + 1, "burst: lumilang times the tones; the panel reloads only to hide the strip");
+    finish_test();
+}
+
+static void test_phases(void)
+{
+    display_test_start(DISPLAY_TEST_GHOST);
+    advance(10);
+    int drawn = loads;
+    expect(shows("\"class\":\"white\",\"width\":240,\"height\":240,\"at\":[50.00,50.00]") && !shows("\"image\""),
+           "ghost: first a white box of a quarter of the area, in the middle");
+    advance(PHASE_TEST_MS - 20);
+    expect(loads == drawn, "ghost: nothing reloads within the 4 s");
+    advance(20);
+    expect(loads == drawn + 1 && !strip_up() && !shows("\"class\":\"white\"") && !shows("\"image\""),
+           "ghost: at 4 s one reload, black, and the strip gone in the same pass");
+    advance(PHASE_TEST_MS);
+    expect(shows("\"alt\":\"1 px checker\"") && shows("\"alt\":\"row pairs\"") && shows("\"tint\":\"#ffffff\""),
+           "ghost: at 8 s a 1 px checker beside row pairs");
+    char patterns[2][4096];
+    const char *data = strstr(loaded, "\"data\":\"");
+    snprintf(patterns[0], sizeof(patterns[0]), "%s", data ? data : "");
+    advance(PHASE_TEST_MS);
+    data = strstr(loaded, "\"data\":\"");
+    snprintf(patterns[1], sizeof(patterns[1]), "%s", data ? data : "");
+    expect(shows("\"alt\":\"1 px checker\"") && strcmp(patterns[0], patterns[1]),
+           "ghost: at 12 s the same patches with other pixels: their inverse");
+    advance(PHASE_TEST_MS);
+    expect(shows("\"class\":\"white\",\"width\":240") && !shows("\"image\""), "ghost: at 16 s the box again");
+    display_test_event(DISPLAY_TEST_VERB ".next");
+    advance(10);
+    expect(shows("Light 6/6") && shows("\"step15\":{\"background_color\":\"#ffffff\"}") && shows("\"step1\":{\"background_color\":\"#111111\"}"),
+           "light: sixteen grey steps first, 17 levels apart");
+    const char *const flats[] = {"#000000", "#ffffff", "#808080"};
+    for (int phase = 0; phase < 3; phase++) {
+        advance(PHASE_TEST_MS);
+        char wanted[48];
+        snprintf(wanted, sizeof(wanted), "\"flat\":{\"background_color\":\"%s\"}", flats[phase]);
+        expect(shows(wanted) && !shows("\"step1\""), wanted);
+    }
+    advance(PHASE_TEST_MS);
+    expect(shows("\"step15\""), "light: then the steps again");
+    display_test_event(DISPLAY_TEST_VERB ".previous");
+    advance(10);
+    display_test_event(DISPLAY_TEST_VERB ".next");
+    advance(10);
+    expect(shows("\"step15\""), "light: entering it again starts at its first phase");
+    advance(PHASE_TEST_MS);
+    expect(shows("\"flat\""), "light: its phases step on from that entry");
+    finish_test();
+}
+
+/* A round 1.28" glass at 265 dpi: TOUCH.md's 7 mm is 73 px, its 2 mm gap 21 px. */
+static void test_round_strip(void)
+{
+    screen_width = screen_height = 240;
+    screen_round = true;
+    screen_dpi = 265;
+    display_test_start(DISPLAY_TEST_ALIGN);
+    expect(strip_up() && shows("\"min_width\":73,\"min_height\":73") && shows("\"gap\":21") && shows("\"width\":175,\"height\":81"),
+           "round: two 7 mm controls 2 mm apart");
+    expect(shows(DISPLAY_TEST_VERB ".next\"") && shows(DISPLAY_TEST_VERB ".close\"") && !shows(DISPLAY_TEST_VERB ".previous\""),
+           "round: next and close, no previous");
+    expect(strstr(loaded, "\"id\":\"display_test_mode\"") < strstr(loaded, "\"id\":\"display_test_strip\"") && shows("Align 1/6"),
+           "round: the mode's name, above the controls");
+    /* the inscribed square's bottom is 240 - (240 - 169) / 2 = 205; the strip's centre 205 - 81 + 40 = 164 px */
+    expect(strip_centre() > 68.32 && strip_centre() < 68.34, "round: the strip stands on the inscribed square's bottom");
+    finish_test();
+    display_test_set_settings_hook(hook);
+    display_test_start(DISPLAY_TEST_ALIGN);
+    expect(shows(DISPLAY_TEST_VERB ".settings\"") && !shows(DISPLAY_TEST_VERB ".close\""), "round: Settings in place of close once hooked");
+    finish_test();
+    display_test_set_settings_hook(NULL);
+    screen_width = screen_height = 480;
+    screen_round = false;
+    screen_dpi = 160;
+}
+
 static void test_large_screen(void)
 {
     size_t longest = 0;
@@ -297,28 +388,44 @@ static void test_large_screen(void)
         written = written && display_test_start((display_test_mode_t) mode) && strip_up() && shows("]}}");
         longest = strlen(loaded) > longest ? strlen(loaded) : longest;
     }
-    printf("      the longest document at 1920x1080: %zu bytes\n", longest);
+    display_test_start(DISPLAY_TEST_GHOST);
+    advance(2 * PHASE_TEST_MS + 100);
+    display_test_event(DISPLAY_TEST_VERB ".tap");
+    advance(10);
+    written = written && display_test_active() && strip_up() && shows("1 px checker") && shows("]}}");
+    printf("      the longest document at 1920x1080: %zu bytes, ghost's patches %zu\n", longest, strlen(loaded));
     expect(written, "size: every mode with its strip and a Settings button is written whole at 1920x1080");
     finish_test();
     display_test_set_settings_hook(NULL);
     screen_width = screen_height = 480;
 }
 
+/* The strip stays only when asked; a phase is reached by the clock, and a phased mode's first picture only with its strip. */
 static int print_document(char **argv, int argc)
 {
-    static const char *const NAMES[] = {"align", "motion", "colour"};
-    int mode = 0;
+    static const char *const NAMES[] = {"align", "motion", "colour", "burst", "ghost", "light"};
+    int mode = 0, phase = 0;
+    bool strip = false;
     while (mode < DISPLAY_TEST_MODES && strcmp(argv[2], NAMES[mode])) {
         mode++;
     }
     screen_width = atoi(argv[3]);
     screen_height = atoi(argv[4]);
     screen_round = !strcmp(argv[5], "round");
-    if (mode == DISPLAY_TEST_MODES || !display_test_start((display_test_mode_t) mode)) {
-        return 2;
+    for (int option = 6; option < argc; option++) {
+        strip |= !strcmp(argv[option], "strip");
+        sscanf(argv[option], "phase=%d", &phase);
+        sscanf(argv[option], "dpi=%d", &screen_dpi);
     }
-    if (argc < 7 || strcmp(argv[6], "strip")) {
-        advance(DISPLAY_TEST_STRIP_MS + 100);
+    bool phased = mode == DISPLAY_TEST_GHOST || mode == DISPLAY_TEST_LIGHT;
+    if (mode == DISPLAY_TEST_MODES || (phased && !phase && !strip) || !display_test_start((display_test_mode_t) mode)) {
+        return 2;   /* a phased mode's first picture leaves with its strip */
+    }
+    advance(10);
+    advance(phase ? phase * PHASE_TEST_MS : strip ? 0 : DISPLAY_TEST_STRIP_MS);
+    if (strip) {
+        display_test_event(DISPLAY_TEST_VERB ".tap");
+        advance(10);
     }
     printf("%s\n", loaded);
     return 0;
@@ -345,6 +452,9 @@ int main(int argc, char **argv)
     test_request();
     test_settings_seam();
     test_refused();
+    test_burst();
+    test_phases();
+    test_round_strip();
     test_large_screen();
     printf("%s test_display_test: UI-118 behaviour, %d failure(s)\n", failures ? "FAIL" : "ok  ", failures);
     return failures != 0;
