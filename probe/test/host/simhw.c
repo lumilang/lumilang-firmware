@@ -1275,11 +1275,37 @@ esp_err_t esp_lcd_touch_new_i2c_gt911(esp_lcd_panel_io_handle_t io, const esp_lc
     return ESP_ERR_NOT_SUPPORTED;
 }
 
+/* @req HW-123. SIM_CST816=<hex id>|none scripts a CST816 with the registry driver's traffic (reset, 0xA7, five bytes at 0x02), logged. */
+static char s_touch_log[700];
+
+static void touch_log(const char *format, ...)
+{
+    size_t used = strlen(s_touch_log);
+    va_list args;
+    va_start(args, format);
+    if (used + 40 < sizeof s_touch_log) {
+        vsnprintf(s_touch_log + used, sizeof s_touch_log - used, format, args);
+    }
+    va_end(args);
+}
+
+const char *touch_script_log(void) { return s_touch_log; }
+
+static int cst816_id(void)
+{
+    const char *named = getenv("SIM_CST816");
+    return named && strcmp(named, "none") ? (int) strtol(named, NULL, 16) : -1;
+}
+
 esp_err_t esp_lcd_touch_new_i2c_cst816s(esp_lcd_panel_io_handle_t io, const esp_lcd_touch_config_t *c,
                                         esp_lcd_touch_handle_t *out)
 {
-    (void) io; (void) c; (void) out;
-    return ESP_ERR_NOT_SUPPORTED;
+    touch_log("reset=%d;", c->rst_gpio_num);
+    uint8_t id = 0;
+    if (!getenv("SIM_CST816") || esp_lcd_panel_io_rx_param(io, 0xA7, &id, 1) != ESP_OK) {
+        return ESP_FAIL;
+    }
+    return esp_lcd_touch_new_i2c_ft5x06(io, c, out);
 }
 
 esp_err_t esp_lcd_new_panel_axs15231b(esp_lcd_panel_io_handle_t io, const esp_lcd_panel_dev_config_t *c,
@@ -1373,13 +1399,22 @@ esp_err_t board_io_touch_new_chsc6x(esp_lcd_panel_io_handle_t io, const esp_lcd_
 esp_err_t esp_lcd_panel_io_tx_param(esp_lcd_panel_io_handle_t io, int command, const void *parameters, size_t size)
 {
     HAL_DRIVE();
-    (void) io; (void) command; (void) parameters; (void) size;
+    (void) io;
+    if (getenv("SIM_CST816") && size == 1) {
+        touch_log("tx %02x=%02x;", command, *(const uint8_t *) parameters);
+    }
     return ESP_OK;
 }
 
 esp_err_t esp_lcd_panel_io_rx_param(esp_lcd_panel_io_handle_t io, int command, void *parameters, size_t size)
 {
-    (void) io; (void) command; (void) parameters; (void) size;
+    (void) io;
+    int id = cst816_id();
+    if (getenv("SIM_CST816") && command == 0xA7 && size == 1) {
+        touch_log(id < 0 ? "rx a7 nack;" : "rx a7=%02x;", id);
+        *(uint8_t *) parameters = (uint8_t) id;
+        return id < 0 ? ESP_FAIL : ESP_OK;
+    }
     return ESP_FAIL;   /* the sim opens no GT911, whose range is the only thing read back */
 }
 
@@ -1395,6 +1430,12 @@ esp_err_t esp_lcd_touch_read_data(esp_lcd_touch_handle_t t)
         t->pressed = (++reads / 3) % 2 == 1;
     } else {
         t->pressed = world_tap(&x, &y);
+    }
+    if (t->pressed && getenv("SIM_CST816")) {   /* the 5-byte frame at 0x02: count, then 12-bit x and y (high nibble first) */
+        uint8_t frame[6] = {1, (uint8_t) (x >> 8 & 0x0F), (uint8_t) x, (uint8_t) (y >> 8 & 0x0F), (uint8_t) y, 0};
+        touch_log("rx 02 %02x%02x%02x%02x%02x;", frame[0], frame[1], frame[2], frame[3], frame[4]);
+        x = (frame[1] & 0x0F) << 8 | frame[2];
+        y = (frame[3] & 0x0F) << 8 | frame[4];
     }
     if (t->pressed) {
         /* What the driver reports: raw controller coordinates with the configured

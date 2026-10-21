@@ -295,7 +295,16 @@ bool probe_wait_busy_deassert(int busy_gpio, bool active_high);
 int  probe_panel_width(void);
 int  probe_panel_height(void);
 const struct probe_board_s *probe_panel_board(void);
-bool probe_touch_open(int sda, int scl, bool swap_xy, bool mirror_x, bool mirror_y);
+/* @req HW-123. reset -1 and address 0: none, the part's default. */
+typedef struct {
+    int         sda, scl, reset, address;
+    const char *controller;
+    bool        swap_xy, mirror_x, mirror_y;
+} probe_touch_part_t;
+/* SILENT: lines idle high and nothing ACKed; UNUSABLE: no map, no bus, a held line or a controller not driven. */
+typedef enum { PROBE_TOUCH_OPENED, PROBE_TOUCH_SILENT, PROBE_TOUCH_UNUSABLE } probe_touch_open_t;
+probe_touch_open_t probe_touch_open(const probe_touch_part_t *part);
+int  probe_touch_chip_id(void);   /* the open CST816's id byte, else -1 */
 bool probe_touch_wait(int *out_x, int *out_y, int timeout_ms);
 void probe_touch_close(void);
 void probe_panel_down(void);

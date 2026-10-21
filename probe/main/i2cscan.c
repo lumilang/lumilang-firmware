@@ -168,10 +168,10 @@ static bool read_registers(bus_t *bus, uint8_t address, const uint8_t *register_
     return ok && !bus->failed;
 }
 
-/* Id bytes from datasheets, not yet read on a board: CST816S/T/D, AXP2101/AXP192, ES8311; any other answer stays unidentified. */
+/* Id bytes: the CST816 family's from board_io (0xB6 read on one board, 0xB4/0xB5 datasheet only), AXP2101/AXP192 and ES8311 from datasheets; any other answer stays unidentified. */
 static bool expected_id(uint8_t address, uint8_t byte)
 {
-    return address == 0x15 ? byte >= 0xB4 && byte <= 0xB6 : address == 0x34 ? byte == 0x4A || byte == 0x03
+    return address == 0x15 ? board_io_cst816_variant(byte) != 0 : address == 0x34 ? byte == 0x4A || byte == 0x03
            : address == 0x18 && byte == 0x83;
 }
 

@@ -26,6 +26,12 @@ typedef struct {
 esp_err_t board_io_touch_new_chsc6x(esp_lcd_panel_io_handle_t io, const esp_lcd_touch_config_t *config,
                                     esp_lcd_touch_handle_t *out);
 
+/* @req HW-123. The id byte of an opened CST816-family part (board_io_cst816_variant, board_io_cst816_identified). */
+esp_err_t board_io_cst816_read_id(esp_lcd_panel_io_handle_t io, uint8_t *id);
+
+/* The 7-bit address a family's driver dials when the board names none. */
+uint16_t board_io_touch_address(board_io_touch_kind_t kind);
+
 /* A touch driver's constructor, as every esp_lcd_touch component spells it. */
 typedef esp_err_t (*board_io_touch_create_t)(esp_lcd_panel_io_handle_t io, const esp_lcd_touch_config_t *config,
                                              esp_lcd_touch_handle_t *touch);

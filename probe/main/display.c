@@ -34,7 +34,6 @@
 #include "esp_lcd_panel_rgb.h"
 #endif
 #include "esp_lcd_panel_ops.h"
-#include "esp_lcd_touch_ft5x06.h"
 #include "esp_rom_sys.h"
 #include "esp_timer.h"
 #include "freertos/FreeRTOS.h"
@@ -1256,43 +1255,68 @@ void probe_touch_close(void)
     s_touch_bus_shared = false;
 }
 
-bool probe_touch_open(int sda, int scl, bool swap_xy, bool mirror_x, bool mirror_y)
+static int s_touch_chip_id = -1;
+
+int probe_touch_chip_id(void) { return s_touch_chip_id; }
+
+/* @req HW-152 @req HW-159. The touch bus leased, false when it cannot be, or when the expander that shares the
+ * pair takes the address the touch part answers on (a CH422G takes 0x38 as its output byte). */
+static bool touch_bus_leased(const probe_touch_part_t *part, board_io_touch_kind_t kind)
 {
-    probe_touch_close();
-    if (!s_up || sda < 0 || scl < 0) {
-        return false;
-    }
-    /* @req HW-152 @req HW-159. The expander's own pair is its bus, shared by lease; a CH422G on it takes 0x38 as its output byte. */
     const board_io_expander_wiring_t *lines = board_io_expander_lines_wiring();
-    s_touch_bus_shared = lines && lines->bus[0] == sda && lines->bus[1] == scl;
-    s_tbus = board_io_i2c_lease(sda, scl, PROBE_TOUCH_PULSE_FILTER);   /* the expander's own pair gives the same bus; its lease is the expander's, this one the touch's */
+    s_touch_bus_shared = lines && lines->bus[0] == part->sda && lines->bus[1] == part->scl;
+    s_tbus = board_io_i2c_lease(part->sda, part->scl, PROBE_TOUCH_PULSE_FILTER);   /* the expander's own pair gives the same bus; its lease is the expander's, this one the touch's */
     if (!s_tbus) {
         s_touch_bus_shared = false;
         return false;
     }
-    /* @req HW-70. Taps in the frame the probe draws in: touch reads upright at the mounting rotation, so it
-     * turns by that, against maxima of its own upright frame. */
-    board_io_flip_t flip = board_io_flip_turned((board_io_flip_t) {swap_xy, mirror_x, mirror_y}, s_up->rotation);
-    bool across = swap_xy != (s_up->rotation % 180 != 0);
-    board_io_touch_t touch = {
-        .x_max = across ? s_up->height : s_up->width,
-        .y_max = across ? s_up->width  : s_up->height,
-        .swap_xy = flip.swap_xy, .mirror_x = flip.mirror_x, .mirror_y = flip.mirror_y,
-        .reset_gpio = lcd_pin(s_up->touch[3]),
-        .interrupt_gpio = lcd_pin(s_up->touch[2]),
-    };
-    esp_lcd_panel_io_i2c_config_t io_config = ESP_LCD_TOUCH_IO_I2C_FT5x06_CONFIG();
-    if (s_touch_bus_shared && board_io_expander_claims(board_io_expander_kind(lines->chip)) == io_config.dev_addr) {
-        probe_emitf("{\"t\":\"err\",\"msg\":\"touch not tried: 0x%02x belongs to the %s on this bus\"}", (unsigned) io_config.dev_addr, lines->chip);
-        probe_touch_close();
-        return false;
-    }
-    if (board_io_touch_attach(s_tbus, io_config,
-                              esp_lcd_touch_new_i2c_ft5x06, &touch, &s_touch, &s_tio) != ESP_OK) {
+    uint16_t address = part->address ? (uint16_t) part->address : board_io_touch_address(kind);
+    if (s_touch_bus_shared && board_io_expander_claims(board_io_expander_kind(lines->chip)) == address) {
+        probe_emitf("{\"t\":\"err\",\"msg\":\"touch not tried: 0x%02x belongs to the %s on this bus\"}", (unsigned) address, lines->chip);
         probe_touch_close();
         return false;
     }
     return true;
+}
+
+/* @req HW-70. Taps in the frame the probe draws in: touch reads upright at the mounting rotation, so it
+ * turns by that, against maxima of its own upright frame. */
+static board_io_touch_t touch_config_for(const probe_touch_part_t *part)
+{
+    board_io_flip_t flip = board_io_flip_turned((board_io_flip_t) {part->swap_xy, part->mirror_x, part->mirror_y}, s_up->rotation);
+    bool across = part->swap_xy != (s_up->rotation % 180 != 0);
+    return (board_io_touch_t) {
+        .x_max = across ? s_up->height : s_up->width,
+        .y_max = across ? s_up->width  : s_up->height,
+        .swap_xy = flip.swap_xy, .mirror_x = flip.mirror_x, .mirror_y = flip.mirror_y,
+        .reset_gpio = part->reset,
+        .interrupt_gpio = -1,   /* polled: a CST816's INT is a strap on some boards and costs nothing to leave alone */
+        .address = (uint16_t) part->address,
+    };
+}
+
+probe_touch_open_t probe_touch_open(const probe_touch_part_t *part)
+{
+    probe_touch_close();
+    s_touch_chip_id = -1;
+    board_io_touch_kind_t kind = part->controller[0] ? board_io_touch_kind(part->controller) : BOARD_IO_TOUCH_FT5X06;
+    if (!s_up || part->sda < 0 || part->scl < 0 || (kind != BOARD_IO_TOUCH_FT5X06 && kind != BOARD_IO_TOUCH_CST816)) {
+        return PROBE_TOUCH_UNUSABLE;
+    }
+    if (!touch_bus_leased(part, kind)) {
+        return PROBE_TOUCH_UNUSABLE;
+    }
+    board_io_touch_t touch = touch_config_for(part);
+    if (board_io_touch_try(s_tbus, kind, &touch, &s_touch, &s_tio) != ESP_OK) {
+        bool idle = gpio_get_level(part->sda) && gpio_get_level(part->scl);
+        probe_touch_close();
+        return idle ? PROBE_TOUCH_SILENT : PROBE_TOUCH_UNUSABLE;
+    }
+    uint8_t chip_id = 0;
+    if (kind == BOARD_IO_TOUCH_CST816 && board_io_cst816_read_id(s_tio, &chip_id) == ESP_OK) {
+        s_touch_chip_id = chip_id;
+    }
+    return PROBE_TOUCH_OPENED;
 }
 
 /* One touch, debounced by waiting for release. Returns false on timeout. */

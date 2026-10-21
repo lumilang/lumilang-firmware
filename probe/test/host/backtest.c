@@ -276,8 +276,8 @@ static int console_run(int argc, char **argv)
     epd_text(epd, sizeof epd);
     asked_state_text(asked, sizeof asked);
     pins_ever_driven_text(ever, sizeof ever);
-    if (asprintf(&seen, "%s\nhal_drives=%u\ni2c_writes=%s\nwrites_before_consent=%d\npulls_left=%d\npin_edges=%s\npins_left_driven=%s\nepd_frames=%s\nasked_state=%s\npins_ever_driven=%s\nexpander_ops=%s\n", op_transcript(), g_hal_drives,
-                 written, s_writes_before_consent, pulls_left(), edges, driven, epd, asked, ever, expander_operations_text()) < 0) {
+    if (asprintf(&seen, "%s\nhal_drives=%u\ni2c_writes=%s\nwrites_before_consent=%d\npulls_left=%d\npin_edges=%s\npins_left_driven=%s\nepd_frames=%s\nasked_state=%s\npins_ever_driven=%s\nexpander_ops=%s\ntouch_i2c=%s\n", op_transcript(), g_hal_drives,
+                 written, s_writes_before_consent, pulls_left(), edges, driven, epd, asked, ever, expander_operations_text(), touch_script_log()) < 0) {
         return 2;
     }
     bool ok = needles_in(seen, argv[2], argv[3]);

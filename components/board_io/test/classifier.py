@@ -140,6 +140,11 @@ int main(int count, char **words)
         printf("%d %d %d\n", verdict, gx, gy);
         return 0;
     }
+    if (count > 3 && !strcmp(words[1], "cst816")) {   /* cst816 <claimed> <id>: the variant letter (0 none), then identified */
+        uint8_t id = (uint8_t) strtol(words[3], NULL, 0);
+        printf("%d %d\n", board_io_cst816_variant(id), board_io_cst816_identified(words[2], id));
+        return 0;
+    }
     if (count > 1 && !strcmp(words[1], "scale")) {   /* scale v from to */
         printf("%d\n", board_io_touch_scale((uint16_t) atoi(words[2]), atoi(words[3]), atoi(words[4])));
         return 0;

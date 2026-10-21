@@ -630,6 +630,17 @@ def check_tries(program):
             check(first[1] == (0x14 if address == 0x14 else 0x5D), f"{what}: the board's GT911 address first")
 
 
+def check_cst816_identity(program):
+    """The id byte against the claimed variant: identified only when they agree. @req HW-123"""
+    cases = (("CST816D", 0xB6, "D", 1), ("CST816", 0xB6, "D", 1), ("cst816s", 0xB4, "S", 1), ("CST816T", 0xB5, "T", 1),
+             ("CST816S", 0xB6, "D", 0), ("CST816D", 0xB4, "S", 0), ("CST816", 0x20, "", 0), ("CST816", 0x00, "", 0),
+             ("CST816D", 0xB7, "", 0), ("FT6336", 0xB6, "D", 0), ("GT911", 0xB5, "T", 0), ("", 0xB6, "D", 0))
+    for claimed, byte, variant, identified in cases:
+        got = run(program, "cst816", claimed or "none", byte)
+        want = [str(ord(variant) if variant else 0), str(identified)]
+        check(got == want, f"CST816 id 0x{byte:02X} claimed {claimed!r}: {got}, expected {want}")
+
+
 def check_range(program):
     """A GT911's stored output range: kept, scaled from, or refused as no range. @req HW-64"""
     same, scale, unusable = 0, 1, 2
@@ -656,6 +667,7 @@ def main():
         check_new_board_files()
         check_new_board_refusals()
         check_tab5_revisions(program)
+        check_cst816_identity(program)
         check_vendor_tables(program)
         check_sleep_display_off(program)
         check_power()

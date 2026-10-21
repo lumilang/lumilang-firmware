@@ -243,6 +243,26 @@ void board_io_touch_tries(board_io_touch_kind_t named, uint16_t address, board_i
                                      false};
 }
 
+char board_io_cst816_variant(uint8_t id)
+{
+    return id == 0xB4 ? 'S' : id == 0xB5 ? 'T' : id == 0xB6 ? 'D' : 0;
+}
+
+bool board_io_cst816_identified(const char *claimed, uint8_t id)
+{
+    char variant = board_io_cst816_variant(id);
+    if (!variant || !claimed || !contains(claimed, "cst816")) {
+        return false;
+    }
+    for (const char *letter = "STD"; *letter; letter++) {
+        const char name[8] = {'c', 's', 't', '8', '1', '6', *letter, 0};
+        if (contains(claimed, name)) {
+            return *letter == variant;
+        }
+    }
+    return true;
+}
+
 board_io_range_t board_io_gt911_range(const uint8_t stored[4], int x_max, int y_max, int *range_x, int *range_y)
 {
     *range_x = stored[0] | stored[1] << 8;
@@ -282,7 +302,7 @@ static const board_io_chip_id_t CHIP_IDS[] = {
     {0x5D, {0x81, 0x40}, 2, 4, true},    /* GT911 product id "911" */
     {0x14, {0x81, 0x40}, 2, 4, true},
     {0x38, {0xA8}, 1, 1, false},         /* FT6x36 vendor id */
-    {0x15, {0xA7}, 1, 1, false},         /* CST816 chip id */
+    {0x15, {BOARD_IO_CST816_ID_REGISTER}, 1, 1, false},   /* CST816 chip id */
     {0x34, {0x03}, 1, 1, false},         /* AXP2101 0x4A, AXP192 0x03: IC type */
     {0x18, {0xFD}, 1, 1, false},         /* ES8311 chip id 1, 0x83 */
 };

@@ -194,6 +194,11 @@ typedef struct {
  * pulse with INT floating could move it between two attempts. Fills BOARD_IO_TOUCH_TRIES entries. */
 void board_io_touch_tries(board_io_touch_kind_t named, uint16_t address, board_io_touch_try_t out[BOARD_IO_TOUCH_TRIES]);
 
+/* @req HW-123. CST816 id byte to variant 'S'/'T'/'D' (0xB4..0xB6; only 0xB6 read on a board), 0 if none; identified needs the variant `claimed` names to match. */
+#define BOARD_IO_CST816_ID_REGISTER 0xA7
+char board_io_cst816_variant(uint8_t id);
+bool board_io_cst816_identified(const char *claimed, uint8_t id);
+
 /* @req HW-64. A GT911 reports in the output range stored in its own configuration (Goodix GT911
  * programming guide, registers 0x8048-0x804B: X max low/high, Y max low/high), not in the glass's
  * pixels. Given those four bytes and the frame the panel expects: SAME, SCALE (a usable range that

@@ -57,6 +57,11 @@ static const touch_driver_t *driver_for(board_io_touch_kind_t kind)
     return &TOUCH_DRIVERS[0];
 }
 
+esp_err_t board_io_cst816_read_id(esp_lcd_panel_io_handle_t io, uint8_t *id)
+{
+    return esp_lcd_panel_io_rx_param(io, BOARD_IO_CST816_ID_REGISTER, id, 1);
+}
+
 static esp_lcd_panel_io_i2c_config_t io_config_for(board_io_touch_kind_t kind)
 {
     const touch_driver_t *driver = driver_for(kind);
@@ -70,6 +75,11 @@ static esp_lcd_panel_io_i2c_config_t io_config_for(board_io_touch_kind_t kind)
 static board_io_touch_create_t creator_for(board_io_touch_kind_t kind)
 {
     return driver_for(kind)->create;
+}
+
+uint16_t board_io_touch_address(board_io_touch_kind_t kind)
+{
+    return io_config_for(kind).dev_addr;
 }
 
 /* @req HW-64. The GT911's stored output range, against the frame the panel expects: taps scaled when

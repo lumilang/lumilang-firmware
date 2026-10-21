@@ -562,7 +562,7 @@ static const char *HELP[] = {
     "draw bars|stripes|blue|red|green|white|corner|corners [hold=ms]   one picture through the staged map, one question about it",
     "display_id   read the staged map's controller id on its pins, before any picture: one {t:tid} line",
     "xpt2046 [cs=G,...] [int=G,...] [sck=G mosi=G miso=G] [taps=1]   read an XPT2046 at rest, pressed and released; taps fit the glass",
-    "touch spi cs=G[,G] [int=G,...] | touch i2c sda=G scl=G [ctrl=NAME]   the staged map up, four marks tapped in turn: one {t:touch} record, the marks hit with coordinates",
+    "touch spi cs=G[,G] [int=G,...] | touch i2c sda=G scl=G [ctrl=NAME] [rst=G] [addr=0xNN]   the staged map up, four marks tapped in turn: one {t:touch} record (marks hit, ctrl, chip_id, identified); outcome absent when nothing ACKs",
     "listen pins=auto|G,G,... [ms=500-60000]   passively watch free pins under the weak pull-up while the person presses every button or turns the knob once; one line per change, then which pins moved",
     "hello   which firmware and build this is: {\"t\":\"hello\",\"fwk\":\"probe\",...}",
     "rail [gpio [high|low]]   drive each candidate (or one pin) weakly and report which other pins idle differently; rail hold <gpio> [high|low] | rail release",

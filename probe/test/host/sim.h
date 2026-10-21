@@ -229,6 +229,7 @@ void epd_text(char *out, size_t size);
 /* @req HW-152. What board_io_expander_lines.c asked of the IO expander, in order (simhw.c). */
 const char *expander_operations_text(void);
 extern unsigned g_hal_drives;
+const char *touch_script_log(void);   /* the scripted CST816's register traffic (SIM_CST816) */
 extern lcd_state_t g_lcd;
 /* coverage.c: the configuration last started or changed, kept after a
  * teardown - the probe's working hypothesis between trials. */
