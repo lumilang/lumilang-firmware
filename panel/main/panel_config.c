@@ -10,6 +10,7 @@
 #include <string.h>
 
 #include "esp_log.h"
+#include "esp_partition.h"
 #include "nvs.h"
 #include "nvs_flash.h"
 
@@ -777,40 +778,161 @@ static const char *blob_problem(esp_err_t got)
 
 /* @req DEV-21 begin */
 /* An erase loses every setting: it is remembered under ERASED_NS until a broker connection reported it. */
-#define ERASED_NS  "nvserased"
-#define ERASED_KEY "why"
+#define ERASED_NS   "nvserased"
+#define ERASED_KEY  "why"
+#define CARRIED_KEY "kept"
 
-static esp_err_t s_nvs_error;   /* ESP_OK, or why NVS did not start this boot */
+static esp_err_t s_nvs_error;    /* ESP_OK, or why NVS did not start this boot */
+static esp_err_t s_erased_why;   /* ESP_OK, or the answer an unreported erase was for */
+static bool      s_erase_kept;   /* that erase wrote Wi-Fi and identity back */
+
+/* What an erase must not take: the way back onto the network and the broker id. */
+static const char *const CARRIED_SPACES[] = {"wifi", "ident"};
+
+typedef struct carried {
+    struct carried *next;
+    char            space[NVS_NS_NAME_MAX_SIZE], key[NVS_KEY_NAME_MAX_SIZE];
+    nvs_type_t      type;
+    size_t          length;
+    uint8_t         bytes[];
+} carried_t;
 
 static bool nvs_recoverable(esp_err_t answer)
 {
     return answer == ESP_ERR_NVS_NO_FREE_PAGES || answer == ESP_ERR_NVS_NEW_VERSION_FOUND;
 }
 
-static void remember_erase(esp_err_t why)
+static void carried_free(carried_t *list)
+{
+    while (list) {
+        carried_t *next = list->next;
+        memset(list->bytes, 0, list->length);   /* ident's private key is among them */
+        free(list);
+        list = next;
+    }
+}
+
+/* One string or blob onto the list; false for anything else, or a read that failed. */
+static bool carry_entry(nvs_handle_t handle, const char *space, const nvs_entry_info_t *info, carried_t **list)
+{
+    bool text = info->type == NVS_TYPE_STR;
+    size_t length = 0;
+    if (!text && info->type != NVS_TYPE_BLOB) {
+        return false;
+    }
+    esp_err_t got = text ? nvs_get_str(handle, info->key, NULL, &length) : nvs_get_blob(handle, info->key, NULL, &length);
+    carried_t *item = got == ESP_OK ? calloc(1, sizeof(*item) + length) : NULL;
+    if (!item) {
+        return false;
+    }
+    item->length = length;
+    got = text ? nvs_get_str(handle, info->key, (char *) item->bytes, &length) : nvs_get_blob(handle, info->key, item->bytes, &length);
+    if (got != ESP_OK || length != item->length) {
+        carried_free(item);
+        return false;
+    }
+    snprintf(item->space, sizeof(item->space), "%s", space);
+    snprintf(item->key, sizeof(item->key), "%s", info->key);
+    item->type = info->type;
+    item->next = *list;
+    *list = item;
+    return true;
+}
+
+/* Read-only, so it mounts where a read-write start found no free page; *whole is false where anything stayed unread. */
+static carried_t *carry_out(bool *whole)
+{
+    carried_t *list = NULL;
+    const esp_partition_t *found = esp_partition_find_first(ESP_PARTITION_TYPE_DATA, ESP_PARTITION_SUBTYPE_DATA_NVS, NVS_DEFAULT_PART_NAME);
+    esp_partition_t read_only = found ? *found : (esp_partition_t) {0};
+    read_only.readonly = true;
+    *whole = found && nvs_flash_init_partition_ptr(&read_only) == ESP_OK;
+    if (!*whole) {
+        return NULL;
+    }
+    for (size_t space_index = 0; space_index < sizeof(CARRIED_SPACES) / sizeof(*CARRIED_SPACES); space_index++) {
+        nvs_handle_t handle;
+        esp_err_t opened = nvs_open_from_partition(NVS_DEFAULT_PART_NAME, CARRIED_SPACES[space_index], NVS_READONLY, &handle);
+        *whole = *whole && (opened == ESP_OK || opened == ESP_ERR_NVS_NOT_FOUND);
+        nvs_iterator_t cursor = NULL;
+        for (esp_err_t next = opened == ESP_OK ? nvs_entry_find_in_handle(handle, NVS_TYPE_ANY, &cursor) : opened; next == ESP_OK;
+             next = nvs_entry_next(&cursor)) {
+            nvs_entry_info_t info;
+            *whole = nvs_entry_info(cursor, &info) == ESP_OK && carry_entry(handle, CARRIED_SPACES[space_index], &info, &list) && *whole;
+        }
+        nvs_release_iterator(cursor);
+        if (opened == ESP_OK) {
+            nvs_close(handle);
+        }
+    }
+    nvs_flash_deinit_partition(NVS_DEFAULT_PART_NAME);
+    return list;
+}
+
+static bool carry_in(const carried_t *list)
+{
+    bool whole = true;
+    for (const carried_t *item = list; item; item = item->next) {
+        nvs_handle_t handle;
+        esp_err_t put = nvs_open(item->space, NVS_READWRITE, &handle);
+        if (put == ESP_OK) {
+            put = item->type == NVS_TYPE_STR ? nvs_set_str(handle, item->key, (const char *) item->bytes)
+                                             : nvs_set_blob(handle, item->key, item->bytes, item->length);
+            put = put == ESP_OK ? nvs_commit(handle) : put;
+            nvs_close(handle);
+        }
+        whole = whole && put == ESP_OK;
+    }
+    return whole;
+}
+
+/* Survives restarts until said: a board an erase reset may need a setup line before it connects again. */
+static void remember_erase(esp_err_t why, bool kept)
 {
     nvs_handle_t handle;
     if (nvs_open(ERASED_NS, NVS_READWRITE, &handle) == ESP_OK) {
         nvs_set_i32(handle, ERASED_KEY, why);
+        nvs_set_u8(handle, CARRIED_KEY, kept);
         nvs_commit(handle);
         nvs_close(handle);
     }
+}
+
+static void recall_erase(void)
+{
+    nvs_handle_t handle;
+    int32_t why = ESP_OK;
+    uint8_t kept = 0;
+    if (nvs_open(ERASED_NS, NVS_READONLY, &handle) == ESP_OK) {
+        nvs_get_i32(handle, ERASED_KEY, &why);
+        nvs_get_u8(handle, CARRIED_KEY, &kept);
+        nvs_close(handle);
+    }
+    s_erased_why = nvs_recoverable(why) ? why : ESP_OK;
+    s_erase_kept = kept;
 }
 
 esp_err_t panel_nvs_start(void)
 {
     esp_err_t answer = nvs_flash_init();
     if (nvs_recoverable(answer)) {
-        ESP_LOGW(TAG, "NVS answered %s: erasing it, so every setting stored on it is lost", esp_err_to_name(answer));
+        ESP_LOGW(TAG, "NVS answered %s: erasing it, which loses the settings stored on it", esp_err_to_name(answer));
+        bool whole = false;
+        carried_t *carried = carry_out(&whole);
         esp_err_t erased = nvs_flash_erase();
         esp_err_t again = erased == ESP_OK ? nvs_flash_init() : erased;
         if (again == ESP_OK) {
-            remember_erase(answer);
+            whole = carry_in(carried) && whole;
+            remember_erase(answer, whole);
+            ESP_LOGW(TAG, "Wi-Fi and identity %s", whole ? "were written back" : "could not all be read or written back");
         }
+        carried_free(carried);
         answer = again;
     }
     if (answer != ESP_OK) {
         ESP_LOGE(TAG, "NVS cannot start (%s): nothing is stored or kept this boot", esp_err_to_name(answer));
+    } else {
+        recall_erase();
     }
     s_nvs_error = answer;
     return answer;
@@ -821,20 +943,27 @@ esp_err_t panel_nvs_error(void)
     return s_nvs_error;
 }
 
+esp_err_t panel_nvs_erased(bool *kept)
+{
+    *kept = s_erase_kept;
+    return s_erased_why;
+}
+
 void panel_nvs_publish(bool (*send)(const char *line))
 {
+    /* Literals, not a formatted buffer: this runs on the MQTT task, beside the publish's own depth. */
+    static const char *const LINES[2][2] = {
+        {"nvs: erased at boot (ESP_ERR_NVS_NO_FREE_PAGES); Wi-Fi and identity could not be read, so every setting was lost",
+         "nvs: erased at boot (ESP_ERR_NVS_NO_FREE_PAGES); Wi-Fi and identity were written back, every other setting was lost"},
+        {"nvs: erased at boot (ESP_ERR_NVS_NEW_VERSION_FOUND); Wi-Fi and identity could not be read, so every setting was lost",
+         "nvs: erased at boot (ESP_ERR_NVS_NEW_VERSION_FOUND); Wi-Fi and identity were written back, every other setting was lost"},
+    };
     nvs_handle_t handle;
-    int32_t why = ESP_OK;
-    if (nvs_open(ERASED_NS, NVS_READONLY, &handle) != ESP_OK) {
+    if (s_erased_why == ESP_OK || !send(LINES[s_erased_why == ESP_ERR_NVS_NEW_VERSION_FOUND][s_erase_kept])) {
         return;
     }
-    nvs_get_i32(handle, ERASED_KEY, &why);
-    nvs_close(handle);
-    /* Literals, not a formatted buffer: this runs on the MQTT task, beside the publish's own depth. */
-    const char *line = why == ESP_ERR_NVS_NO_FREE_PAGES     ? "nvs: erased at boot (ESP_ERR_NVS_NO_FREE_PAGES), so the settings stored on it were lost"
-                     : why == ESP_ERR_NVS_NEW_VERSION_FOUND ? "nvs: erased at boot (ESP_ERR_NVS_NEW_VERSION_FOUND), so the settings stored on it were lost"
-                                                            : NULL;
-    if (line && send(line) && nvs_open(ERASED_NS, NVS_READWRITE, &handle) == ESP_OK) {
+    s_erased_why = ESP_OK;
+    if (nvs_open(ERASED_NS, NVS_READWRITE, &handle) == ESP_OK) {
         nvs_erase_all(handle);
         nvs_commit(handle);
         nvs_close(handle);

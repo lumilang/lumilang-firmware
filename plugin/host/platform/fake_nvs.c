@@ -55,6 +55,7 @@
 
 #include "nvs.h"
 #include "nvs_flash.h"
+#include "esp_partition.h"   // @mirrors components/esp_partition/include/esp_partition.h
 #include "platform.h"
 
 #define MAX_ENTRIES 96
@@ -88,6 +89,7 @@ static handle_t  s_handle[MAX_HANDLES];
 static bool      s_inited;
 static esp_err_t s_init_err;
 static bool      s_init_stuck;   /* an erase does not clear s_init_err */
+static bool      s_read_only;    /* mounted by nvs_flash_init_partition_ptr() from a read-only partition */
 static int       s_commits;
 static int       s_erases;
 static int       s_refuse_writes;
@@ -187,6 +189,7 @@ esp_err_t nvs_flash_init(void)
         return s_init_err;
     }
     s_inited = true;
+    s_read_only = false;
     return ESP_OK;
 }
 
@@ -198,6 +201,40 @@ esp_err_t nvs_flash_erase(void)
     return ESP_OK;
 }
 
+static const esp_partition_t s_partition = {
+    .type = ESP_PARTITION_TYPE_DATA, .subtype = ESP_PARTITION_SUBTYPE_DATA_NVS, .size = 0x6000, .label = "nvs"};
+
+const esp_partition_t *esp_partition_find_first(esp_partition_type_t type, esp_partition_subtype_t subtype, const char *label)
+{
+    (void) type, (void) subtype, (void) label;
+    return &s_partition;
+}
+
+esp_err_t nvs_flash_init_partition_ptr(const esp_partition_t *partition)   // namecheck: ok ESP-IDF's signature
+{
+    bool read_only_mounts = partition && partition->readonly && s_init_err == ESP_ERR_NVS_NO_FREE_PAGES;
+    if (!partition || (s_init_err != ESP_OK && !read_only_mounts)) {
+        return partition ? s_init_err : ESP_ERR_INVALID_ARG;
+    }
+    s_inited = true;
+    s_read_only = partition->readonly;
+    return ESP_OK;
+}
+
+esp_err_t nvs_flash_deinit_partition(const char *partition_label)   // namecheck: ok ESP-IDF's signature
+{
+    (void) partition_label;
+    s_inited = s_read_only = false;
+    memset(s_handle, 0, sizeof(s_handle));
+    return ESP_OK;
+}
+
+esp_err_t nvs_open_from_partition(const char *part_name, const char *namespace_name, nvs_open_mode_t open_mode, nvs_handle_t *out_handle)
+{
+    (void) part_name;
+    return nvs_open(namespace_name, open_mode, out_handle);
+}
+
 esp_err_t nvs_open(const char *namespace_name, nvs_open_mode_t open_mode,
                    nvs_handle_t *out_handle)
 {
@@ -206,6 +243,9 @@ esp_err_t nvs_open(const char *namespace_name, nvs_open_mode_t open_mode,
     }
     if (!s_inited) {
         return ESP_ERR_NVS_NOT_INITIALIZED;
+    }
+    if (s_read_only && open_mode != NVS_READONLY) {
+        return ESP_ERR_NOT_ALLOWED;
     }
     if (strlen(namespace_name) >= NS_MAX) {
         return ESP_ERR_NVS_INVALID_NAME;
@@ -561,7 +601,7 @@ void fake_nvs_reset(void)
     s_refuse_writes = 0;
     s_init_err = ESP_OK;
     s_init_stuck = false;
-    s_inited = false;
+    s_inited = s_read_only = false;
     memset(s_handle, 0, sizeof(s_handle));
 }
 

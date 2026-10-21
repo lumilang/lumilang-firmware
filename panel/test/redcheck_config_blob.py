@@ -39,8 +39,12 @@ MUTANTS = [
     ("NVS that cannot start aborts", "    s_nvs_error = answer;\n", "    if (answer != ESP_OK) {\n        abort();\n    }\n    s_nvs_error = answer;\n"),
     ("any answer erases NVS", "return answer == ESP_ERR_NVS_NO_FREE_PAGES || answer == ESP_ERR_NVS_NEW_VERSION_FOUND;", "return answer != ESP_OK;"),
     ("no second start after the erase", "esp_err_t again = erased == ESP_OK ? nvs_flash_init() : erased;", "esp_err_t again = erased;"),
-    ("the erase is not remembered", "            remember_erase(answer);\n", "            (void) remember_erase;\n"),
-    ("a refused erase report is dropped", "if (line && send(line) && nvs_open(", "if (line && (send(line) || 1) && nvs_open("),
+    ("the erase is not remembered", "            remember_erase(answer, whole);\n", "            (void) remember_erase;\n"),
+    ("a refused erase report is dropped", "!send(LINES[s_erased_why == ESP_ERR_NVS_NEW_VERSION_FOUND][s_erase_kept])", "!(send(LINES[0][0]) || 1)"),
+    ("Wi-Fi and identity are not written back", "            whole = carry_in(carried) && whole;\n", "            whole = whole && carry_in(NULL);\n"),
+    ("nothing is read before the erase", "    *whole = found && nvs_flash_init_partition_ptr(&read_only) == ESP_OK;\n", "    *whole = found && read_only.readonly && false;\n"),
+    ("the read is mounted read-write", "    read_only.readonly = true;\n", ""),
+    ("an unreadable NVS is reported as kept", "            remember_erase(answer, whole);\n", "            remember_erase(answer, true);\n"),
     ("a load reads past NVS that is down", 'if (s_nvs_error != ESP_OK) {   /* @req DEV-21 */\n        unset(', "if (0) {\n        unset("),
 ]
 

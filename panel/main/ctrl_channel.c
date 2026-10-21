@@ -862,6 +862,10 @@ static bool health_append(char *out, size_t size, size_t *at, const char *format
 /* @req DEV-46. NVS entries and the fullest namespaces, whole or not at all: last, so a short buffer loses only this. */
 static void health_nvs(char *out, size_t size, size_t *at)
 {
+    bool kept;
+    if (panel_nvs_erased(&kept) != ESP_OK) {   /* @req DEV-21 */
+        health_append(out, size, at, ",\"nvs_erased\":\"%s\",\"nvs_kept\":%s", esp_err_to_name(panel_nvs_erased(&kept)), kept ? "true" : "false");
+    }
     const nvs_usage_t *usage = nvs_usage_read();
     if (!usage) {
         if (panel_nvs_error() != ESP_OK) {   /* @req DEV-21 */

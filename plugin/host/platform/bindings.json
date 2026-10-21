@@ -7,10 +7,12 @@
       "double": "fake_nvs.c",
       "summary": "A namespace, a key that is absent, a value that does not fit, and a store that survives a simulated restart but not a run.",
       "shims": [
+        "esp_partition.h",
         "nvs.h",
         "nvs_flash.h"
       ],
       "mirrors": [
+        "components/esp_partition/include/esp_partition.h",
         "components/nvs_flash/include/nvs.h",
         "components/nvs_flash/include/nvs_flash.h"
       ],
@@ -18,6 +20,7 @@
         "panel/main/panel_config.c"
       ],
       "exposes": [
+        "esp_partition_find_first",
         "nvs_close",
         "nvs_commit",
         "nvs_entry_find_in_handle",
@@ -25,13 +28,16 @@
         "nvs_entry_next",
         "nvs_erase_all",
         "nvs_erase_key",
+        "nvs_flash_deinit_partition",
         "nvs_flash_erase",
         "nvs_flash_init",
+        "nvs_flash_init_partition_ptr",
         "nvs_get_blob",
         "nvs_get_i32",
         "nvs_get_str",
         "nvs_get_u8",
         "nvs_open",
+        "nvs_open_from_partition",
         "nvs_release_iterator",
         "nvs_set_blob",
         "nvs_set_i32",

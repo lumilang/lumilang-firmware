@@ -342,10 +342,15 @@ static bool say(const char *line)
     return s_broker_takes;
 }
 
-/* NVS started on `answer` over a board set up twice; what panel_nvs_start() made of it, and how often it erased. */
+static const uint8_t IDENT_KEY[121] = {0x30, 0x77, 0x02, 0x01, 0x01};
+
+/* A board set up twice, on a network and with a broker id, whose NVS then answers `answer`; how often the start erased. */
 static esp_err_t start_on(esp_err_t answer, bool erase_clears, int *erases)
 {
+    nvs_handle_t handle;
     remember_before();
+    nvs_open("wifi", NVS_READWRITE, &handle), nvs_set_str(handle, "ssid", "Bench Net"), nvs_set_str(handle, "pass", "bench-pass"), nvs_close(handle);
+    nvs_open("ident", NVS_READWRITE, &handle), nvs_set_blob(handle, "key", IDENT_KEY, sizeof(IDENT_KEY)), nvs_close(handle);
     fake_nvs_restart();
     fake_nvs_flash_fail(answer, erase_clears);
     int before = fake_nvs_erased();
@@ -354,26 +359,51 @@ static esp_err_t start_on(esp_err_t answer, bool erase_clears, int *erases)
     return started;
 }
 
-/* @req DEV-21. The two recoverable answers: one erase, the settings gone, and said once a broker takes it. */
-static void recoverable_answer_erases_once_and_reports_it(esp_err_t answer, const char *name)
+/* Whether Wi-Fi and the identity's key read back as start_on() stored them. */
+static bool network_kept(void)
+{
+    nvs_handle_t handle;
+    char ssid[32] = "";
+    uint8_t key[sizeof(IDENT_KEY)] = {0};
+    size_t ssid_length = sizeof(ssid), key_length = sizeof(key);
+    bool wifi = nvs_open("wifi", NVS_READONLY, &handle) == ESP_OK && nvs_get_str(handle, "ssid", ssid, &ssid_length) == ESP_OK;
+    if (wifi) {
+        nvs_close(handle);
+    }
+    bool ident = nvs_open("ident", NVS_READONLY, &handle) == ESP_OK && nvs_get_blob(handle, "key", key, &key_length) == ESP_OK;
+    if (ident) {
+        nvs_close(handle);
+    }
+    return wifi && !strcmp(ssid, "Bench Net") && ident && key_length == sizeof(key) && !memcmp(key, IDENT_KEY, sizeof(key));
+}
+
+/* @req DEV-21. The two recoverable answers: one erase, Wi-Fi and identity back where readable, said until a broker takes it. */
+static void recoverable_answer_erases_once_and_reports_it(esp_err_t answer, const char *name, bool readable)
 {
     panel_config_t loaded;
+    bool kept = !readable;
     int erases = 0;
     printf("NVS answering %s\n", name);
     check(start_on(answer, true, &erases) == ESP_OK && erases == 1 && panel_nvs_error() == ESP_OK, "erased once, and it starts");
-    check(panel_config_load(&loaded) == ESP_ERR_NOT_FOUND && loaded.sig[0] == -1, "the settings are gone: not set up");
+    check(panel_config_load(&loaded) == ESP_ERR_NOT_FOUND && loaded.sig[0] == -1, "the configuration is gone: not set up");
+    check(network_kept() == readable, readable ? "Wi-Fi and the identity are written back" : "Wi-Fi and the identity could not be read");
+    check(panel_nvs_erased(&kept) == answer && kept == readable, "health names the erase and whether they were kept");
     fake_nvs_restart();
     erases = fake_nvs_erased();
-    check(panel_nvs_start() == ESP_OK && fake_nvs_erased() == erases, "a restart erases nothing more");
+    check(panel_nvs_start() == ESP_OK && fake_nvs_erased() == erases && panel_nvs_erased(&kept) == answer,
+          "a restart erases nothing more, and still says it");
     s_said[0] = 0, s_broker_takes = false;
     panel_nvs_publish(say);
-    check(strstr(s_said, name) && strstr(s_said, "lost"), "the next connection names the erase");
+    check(strstr(s_said, name) && strstr(s_said, readable ? "written back" : "could not be read"), "the next connection names the erase");
     s_said[0] = 0, s_broker_takes = true;
     panel_nvs_publish(say);
     check(strstr(s_said, name) != NULL, "refused, it is said again");
     s_said[0] = 0;
     panel_nvs_publish(say);
-    check(!s_said[0], "taken, never again");
+    fake_nvs_restart();
+    panel_nvs_start();
+    panel_nvs_publish(say);
+    check(!s_said[0] && panel_nvs_erased(&kept) == ESP_OK, "taken, never again, after a restart too");
 }
 
 /* @req DEV-21. Any other answer, or one an erase does not cure: NVS stays down and nothing aborts. */
@@ -403,8 +433,8 @@ int main(void)
     restore_swaps();
     unreadable_blob_falls_back();
     variant_rewrites_one_record();
-    recoverable_answer_erases_once_and_reports_it(ESP_ERR_NVS_NO_FREE_PAGES, "ESP_ERR_NVS_NO_FREE_PAGES");
-    recoverable_answer_erases_once_and_reports_it(ESP_ERR_NVS_NEW_VERSION_FOUND, "ESP_ERR_NVS_NEW_VERSION_FOUND");
+    recoverable_answer_erases_once_and_reports_it(ESP_ERR_NVS_NO_FREE_PAGES, "ESP_ERR_NVS_NO_FREE_PAGES", true);
+    recoverable_answer_erases_once_and_reports_it(ESP_ERR_NVS_NEW_VERSION_FOUND, "ESP_ERR_NVS_NEW_VERSION_FOUND", false);
     unusable_answer_leaves_the_panel_running(ESP_ERR_NVS_NO_FREE_PAGES, false, 1, "an erase does not cure it");
     unusable_answer_leaves_the_panel_running(ESP_ERR_NOT_FOUND, true, 0, "no NVS partition");
     unusable_answer_leaves_the_panel_running(ESP_FAIL, true, 0, "a flash error");
