@@ -995,6 +995,24 @@ static void the_page_drag(void)
     ok(pan_stroke(owned, 3, true, NULL) == GEST_PHASE_IDLE, "a control or a sideways scroller under the finger keeps its drag");
 }
 
+/* @req PWR-9: what any wake source does while the panel is up is wake_source.c's table; presence and motion add no rule here. */
+static void a_wake_source_follows_the_action_table(void)
+{
+    wake_t machine;
+    wake_init(&machine, 60000, 180000, 0);
+    ok(wake_source_event(&machine, WAKE_CLASS_MOTION, WAKE_ACTION_DISPLAY_ON, 50000) == WAKE_ACTION_IGNORE &&
+       wake_tick(&machine, 61000) == PANEL_PRESENT_ACTIVE, "motion at a lit panel is a person there: the dim timer restarts");
+    wake_tick(&machine, 400000);
+    ok(wake_source_event(&machine, WAKE_CLASS_MOTION, WAKE_ACTION_DISPLAY_ON, 400000) == WAKE_ACTION_DISPLAY_ON &&
+       wake_state(&machine) == PANEL_PRESENT_ACTIVE, "motion lights a dark panel, and nothing is consumed");
+    wake_tick(&machine, 800000);
+    ok(wake_source_event(&machine, WAKE_CLASS_GPIO, WAKE_ACTION_IGNORE, 800000) == WAKE_ACTION_IGNORE &&
+       wake_state(&machine) == PANEL_PRESENT_OFF, "a source its board declares to do nothing leaves a dark panel dark");
+    ok(wake_source_event(&machine, WAKE_CLASS_TOUCH, WAKE_ACTION_CONSUME_PRESS, 800000) == WAKE_ACTION_CONSUME_PRESS &&
+       wake_state(&machine) == PANEL_PRESENT_ACTIVE, "a touch on a dark panel lights it and is consumed");
+    ok(wake_source_event(&machine, WAKE_CLASS_CONTROL, WAKE_ACTION_DISPLAY_ON, 800001) == WAKE_ACTION_IGNORE, "and the control channel then wakes nothing");
+}
+
 int main(void)
 {
     thresholds();
@@ -1022,6 +1040,7 @@ int main(void)
     the_states_are_spelled_one_way();
     a_key_is_debounced_armed_and_timed();
     a_key_wakes_the_panel_and_does_nothing_else();
+    a_wake_source_follows_the_action_table();
     presence_is_reported_with_its_age_and_woken_only_when_off();
     the_page_drag();
     printf("system gestures: %d checks, %d failures\n", checks, fails);

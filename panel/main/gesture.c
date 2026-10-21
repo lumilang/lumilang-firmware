@@ -21,6 +21,7 @@
  */
 #include "gesture.h"
 #include "lumilang_imath.h"
+#include "wake_source.h"
 
 #include <stddef.h>
 
@@ -446,6 +447,18 @@ static void wake_enter(wake_t *machine, panel_present_t state, uint32_t ms)
     }
 }
 
+/* @req PWR-9. IGNORE keeps a dark panel dark; on a lit one it is a person at the panel, unless it came over the control channel. */
+wake_action_t wake_source_event(wake_t *machine, wake_class_t source_class, wake_action_t declared, uint32_t ms)
+{
+    bool off = machine->state == PANEL_PRESENT_OFF;
+    wake_event_t event = { .source_index = WAKE_SOURCE_NONE, .wake_class = source_class, .pin = -1, .action = declared };
+    wake_action_t action = wake_action_for(&event, off ? SLEEP_MODE_DISPLAY_OFF : SLEEP_MODE_ACTIVE);
+    if (action == WAKE_ACTION_IGNORE && (off || source_class == WAKE_CLASS_CONTROL)) return action;
+    wake_enter(machine, PANEL_PRESENT_ACTIVE, ms);
+    machine->seen_ms = ms;
+    return action;
+}
+
 panel_present_t wake_tick(wake_t *w, uint32_t ms)
 {
     /* A finger on the glass is a person at the panel. Nothing times out under
@@ -482,12 +495,8 @@ bool wake_input(wake_t *w, bool pressed, uint32_t ms)
          * it is depends on what the panel was showing at the instant it
          * arrived: a person aiming at something they could see is aiming at
          * something, and a person touching a panel that is off is not. */
-        w->down    = true;
-        w->seen_ms = ms;
-        if (w->state == PANEL_PRESENT_OFF) {
-            w->eating = true;
-        }
-        wake_enter(w, PANEL_PRESENT_ACTIVE, ms);
+        w->down   = true;
+        w->eating = wake_source_event(w, WAKE_CLASS_TOUCH, WAKE_ACTION_CONSUME_PRESS, ms) == WAKE_ACTION_CONSUME_PRESS;
         return !w->eating;
     }
     if (pressed) {
@@ -529,10 +538,7 @@ const char *wake_present_name(panel_present_t p)
 
 bool wake_key(wake_t *w, uint32_t ms)
 {
-    bool asleep = w->state == PANEL_PRESENT_OFF;
-    wake_enter(w, PANEL_PRESENT_ACTIVE, ms);
-    w->seen_ms = ms;
-    return !asleep;
+    return wake_source_event(w, WAKE_CLASS_GPIO, WAKE_ACTION_CONSUME_PRESS, ms) != WAKE_ACTION_CONSUME_PRESS;
 }
 
 uint32_t wake_since_seconds(const wake_t *machine, uint32_t ms)
@@ -542,11 +548,7 @@ uint32_t wake_since_seconds(const wake_t *machine, uint32_t ms)
 
 bool wake_remote(wake_t *machine, uint32_t ms)
 {
-    if (machine->state != PANEL_PRESENT_OFF) {
-        return false;
-    }
-    wake_key(machine, ms);
-    return true;
+    return wake_source_event(machine, WAKE_CLASS_CONTROL, WAKE_ACTION_DISPLAY_ON, ms) == WAKE_ACTION_DISPLAY_ON;
 }
 
 void gkey_init(gkey_t *k, uint32_t ms)

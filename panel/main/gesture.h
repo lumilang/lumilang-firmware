@@ -41,6 +41,8 @@
 #include <stdbool.h>
 #include <stdint.h>
 
+#include "wake_source.h"
+
 typedef enum {
     GEST_EDGE_NONE = 0,
     GEST_EDGE_LEFT,
@@ -415,6 +417,10 @@ typedef struct {
      * case nothing it does counts, including letting go. */
     bool     eating;
 } wake_t;
+
+/* A wake source fired (touch, key, the control channel, and later presence or motion) with the action its board declares:
+ * the action it takes now, IGNORE when the display was on. The one rule for what a wake does while awake. @req PWR-9 */
+wake_action_t wake_source_event(wake_t *machine, wake_class_t source_class, wake_action_t declared, uint32_t ms);
 
 /* `ms` is the same monotonic millisecond clock gest_feed() takes, and is the
  * moment the panel starts counting from: a board nobody touches after a boot
