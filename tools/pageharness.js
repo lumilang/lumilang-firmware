@@ -741,8 +741,15 @@ function standInParts(directory, {name, encrypted = false, chain = false, csv = 
 const DEFAULT_BUILDS = ['probe-esp32.bin', 'probe-esp32s3.bin', {name: 'panel-esp32s3'}, 'panel-ota-esp32s3.bin'];
 const MERGED_BUILDS = ['probe-esp32.bin', 'probe-esp32s3.bin', 'panel-esp32s3.bin', 'panel-ota-esp32s3.bin'];
 
-// mksite.py is 1.1 s a run and the suites ask for a few dozen distinct pages 136 times, so each is generated once.
+// mksite.py is 2.7 s a run (0.7 s once TREE_SHARE below holds the tree half) and the suites ask for a few dozen distinct pages 136 times, so each is generated once.
 const generated = new Map();
+// The board support and the catalogue plan (about 1.6 s of a 2.7 s mksite.py run) depend on the tree alone, which a
+// suite never changes: the first run keeps them in TREE_SHARE and the rest read them (derived_cache.shared, CI-42).
+if (!process.env.TREE_SHARE) {
+  const share = fs.mkdtempSync(path.join(os.tmpdir(), 'pageharness-share-'));
+  process.env.TREE_SHARE = share;
+  process.on('exit', () => fs.rmSync(share, {recursive: true, force: true}));
+}
 
 // `files`, when given, receives every manifest the page could fetch.
 function generatePage(builds, page = 'index.html', files = null, environment = {}) {

@@ -43,6 +43,7 @@ this is allowed to be the fast version that runs on every push.
 import html.parser
 import hashlib
 import json
+import os
 import re
 import shutil
 import struct
@@ -1232,6 +1233,8 @@ def test_a_marketed_size_changes_no_setup_line():
 
 
 def main():
+    share = tempfile.TemporaryDirectory()   # the tree-only half of each mksite.py run, made once (derived_cache.shared, CI-42)
+    os.environ.setdefault("TREE_SHARE", share.name)
     for test in (test_the_page_embeds_only_board_names, test_the_picker_preselects_what_the_firmware_parses,
                test_the_tab5_line_is_the_one_the_cut_short_test_uses,
                test_the_first_flash_follows_the_flash_size, test_the_classic_esp32_4mb_class_has_a_first_flash,

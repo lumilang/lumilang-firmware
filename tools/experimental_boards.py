@@ -762,7 +762,9 @@ def plan(support=None, root=ROOT):
         support = hwsupport.support()
     key = (str(root), id(support), inputs_signature(root))
     if key not in PLANS:
-        PLANS[key] = planned_from(support, root)
+        tree = sys.modules.get("hwsupport") and sys.modules["hwsupport"].SUPPORTS.get("tree")
+        named = hashlib.sha256(repr(key[::2]).encode()).hexdigest()[:16]   # id(support) is per process; only the tree's own Support is shared
+        PLANS[key] = derived_cache.shared(f"plan-{named}", lambda: planned_from(support, root)) if support is tree else planned_from(support, root)
     return PLANS[key]
 
 
