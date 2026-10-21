@@ -155,16 +155,39 @@ $CC -o "$OUT/test_cap_ssdp_wasm" test_cap_ssdp_wasm.c \
     -I../caps/cap_tcp/include -I../host/shim -I../host/fakes -lpthread
 run test_cap_ssdp_wasm
 
-# PLG-58: json-stream's jsonsl-based path-query engine, fed bytes one chunk
-# at a time through a deliberately poisoned buffer so a stale-pointer bug
-# would show garbage rather than silently pass - see json_stream.c's own
-# header for why one scratch span is enough regardless of how many paths
-# are tracked at once, and for the two real jsonsl bugs this test caught.
-JSONSL=$(python3 ../../tools/fetchdep.py ../plugins/json-stream/deps/jsonsl.json)
+# PLG-58: json-stream's path-query engine (now on MaJerle/lwjson's stream
+# parser, display-fleet#922), fed bytes one chunk at a time through a
+# deliberately poisoned buffer so a stale-pointer bug would show garbage
+# rather than silently pass - see json_stream.c's own header. lwjson's
+# single-file stream parser is compiled into json_stream.c itself, so only
+# its include path is needed here, not a separate source.
+LWJSON=$(python3 ../../tools/fetchdep.py ../../lumilang/engine/deps/lwjson.json)
+LWJSON_INC="$LWJSON/lwjson/src/include"
 $CC -o "$OUT/test_json_stream" test_json_stream.c \
-    ../plugins/json-stream/json_stream.c "$JSONSL/jsonsl.c" \
-    -I../plugins/json-stream/include -I"$JSONSL"
+    ../plugins/json-stream/json_stream.c \
+    -I../plugins/json-stream/include -I"$LWJSON_INC"
 run test_json_stream
+
+# display-fleet#922 regression: the exact bytes that walked jsonsl.c:441 one
+# past the "true" literal (a `true` value with an embedded NUL after it).
+# Must parse with no OOB (ASan/UBSan) and refuse the NUL as malformed.
+$CC -o "$OUT/test_json_stream_oob_922" test_json_stream_oob_922.c \
+    ../plugins/json-stream/json_stream.c \
+    -I../plugins/json-stream/include -I"$LWJSON_INC"
+run test_json_stream_oob_922
+
+# display-fleet#922: the nst/JSONTestSuite conformance corpus through
+# json-stream under ASan/UBSan - no input crashes, object/array-rooted valid
+# documents are accepted (bare root scalars are refused, as json_stream.c's
+# header states). `all` only: it reads a fetched corpus.
+if [ "$MODE" = all ]; then
+CORPUS=$(python3 ../../tools/fetchdep.py ../../panel/test/deps/jsontestsuite.json)
+$CC -o "$OUT/test_json_stream_suite" test_json_stream_suite.c \
+    ../plugins/json-stream/json_stream.c \
+    -I../plugins/json-stream/include -I"$LWJSON_INC"
+"$OUT/test_json_stream_suite" "$CORPUS/test_parsing"
+echo "== test_json_stream_suite"
+fi
 
 # PLG-54: the `https` capability's real (libcurl) implementation,
 # real_cap_https.c unchanged, against a real HTTP/1.1 responder on
@@ -188,11 +211,11 @@ fi
 # piece had a test; the seam had none.
 $CC -o "$OUT/test_https_json" test_https_json.c \
     ../plugins/https-json/https_json.c \
-    ../plugins/json-stream/json_stream.c "$JSONSL/jsonsl.c" \
+    ../plugins/json-stream/json_stream.c \
     ../host/fakes/fake_cap_https.c ../host/fakes/fake_cap_tcp.c \
     ../host/fakes/fake_reset.c \
     -I../plugins/https-json/include -I../plugins/json-stream/include \
-    -I"$JSONSL" \
+    -I"$LWJSON_INC" \
     -I../caps/cap_https/include -I../caps/cap_tcp/include \
     -I../host/shim -I../host/fakes
 run test_https_json
@@ -249,12 +272,11 @@ run test_cap_https_wasm
 $CC -o "$OUT/test_https_json_wasm" test_https_json_wasm.c \
     ../plugins/https-json/https_json.c \
     ../plugins/json-stream/json_stream.c \
-    "$JSONSL/jsonsl.c" \
     ../caps/cap_wasm/cap_wasm_async.c \
     ../host/fakes/fake_cap_wasm.c ../host/fakes/fake_cap_https.c \
     ../host/fakes/fake_cap_tcp.c ../host/fakes/fake_reset.c \
     -I../plugins/https-json/include -I../plugins/json-stream/include \
-    -I"$JSONSL" \
+    -I"$LWJSON_INC" \
     -I../caps/cap_https/include -I../caps/cap_wasm/include \
     -I../caps/cap_tcp/include -I../host/shim -I../host/fakes -lpthread
 run test_https_json_wasm

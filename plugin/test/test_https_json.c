@@ -175,24 +175,17 @@ static void test_post_round_trip(void)
     CHECK(strcmp(fake_https_last_body(), "{\"q\":1}") == 0);
 }
 
-/* A document that IS a bare scalar has no closing delimiter, so "everything
- * that opened has closed" cannot be asked of it directly. `true` is whole;
- * `tru` is the same #488 shape and must not pass as it. */
+/* A body with no object/array root is refused. Since display-fleet#922 moved
+ * json-stream onto lwjson, a bare root scalar - whole (`true`) or cut (`tru`,
+ * the #488 shape) alike - is refused; no consumer queries one. */
 static void test_truncated_root_scalar(void)
 {
-    /* No bare root string: jsonsl refuses one outright
-     * (STRING_OUTSIDE_CONTAINER), which is its own limit and predates this. */
-    const char *whole[] = { "true", "123", "-1.5e3" };
-    const char *cut[] = { "tru", "fals", "1e", "-" };
+    const char *refused[] = { "true", "123", "-1.5e3", "tru", "fals", "1e", "-" };
     const char *p[] = { "/a" };
     https_json_value_t out[1];
 
-    for (size_t i = 0; i < sizeof(whole) / sizeof(whole[0]); i++) {
-        serve(whole[i]);
-        CHECK(https_json_get(URL, p, out, 1) == ESP_OK);
-    }
-    for (size_t i = 0; i < sizeof(cut) / sizeof(cut[0]); i++) {
-        serve(cut[i]);
+    for (size_t i = 0; i < sizeof(refused) / sizeof(refused[0]); i++) {
+        serve(refused[i]);
         CHECK(https_json_get(URL, p, out, 1) == ESP_FAIL);
     }
 }

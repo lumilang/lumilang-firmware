@@ -1,67 +1,18 @@
 #pragma once
 /*
  * `json_stream` — pick named fields out of a JSON document as bytes arrive,
- * in memory that does not grow with the document.
- *
- * This is not a capability (PLG-3/plugin.schema.json's `kind`): it opens no
- * socket and touches no hardware, so it has no manifest to gate. It is a
- * plain shared library, the same shape upnp-av (plugin/plugins/upnp-av) is
- * for SSDP/SOAP - a `kind: "library"` plugin whose whole reason to exist is
- * the header it `provides`, built once and linked once into any image that
- * REQUIRES it (PLG-3), never vendored per consumer the way panel/main/jsmn
- * was (that header is private to the `main` IDF component and cannot be
- * reused outside it - the mistake this placement exists to not repeat).
- *
- * It knows nothing about HTTP, MQTT, OTA or any other source of bytes.
- * Whoever has them - cap_https's own streaming read (cap_https.h,
- * cap_https_get_stream()), an MQTT payload assembled across packets, an OTA
- * manifest read off flash a block at a time - hands them to json_stream_feed()
- * in whatever pieces they arrive in, in order, once each. Nothing here
- * assumes a piece boundary falls anywhere sensible: a field's value, or its
- * key, may straddle two, three, or a hundred calls, and the result is
- * identical to feeding the whole document in one call. See
- * `test_json_stream.c`'s `test_boundary_split_*` cases, which feed one byte
- * at a time through a buffer poisoned between calls and check the answer is
- * still byte-exact.
- *
- * WHAT IT IS BUILT ON. mnunberg/jsonsl (MIT, pinned in deps/jsonsl.json,
- * unmaintained since 2017 but complete for this), chosen and measured in
- * `~/research/json-streaming-eval.md`: it does not buffer the document
- * itself (this file's own `span_t`-style reassembly is what makes a value
- * survive past the chunk it arrived in), and it carries an undocumented
- * built-in JSONPointer-style matcher (`jsonsl_jpr_*`, gated
- * `#ifndef JSONSL_NO_JPR`, on by default) that fuses the streaming and the
- * field-selection halves of this problem into one library. Its own matching
- * routine had two real bugs, both found while building this file's own
- * multi-path test and carried as `patches/0001-*` and `0002-*` over the
- * pinned upstream commit (not reported upstream: no commits since
- * 2017-11-03): a `memset` sized with `sizeof(int)` against a `size_t*`
- * array, silent on a 32-bit target but real on a 64-bit host the moment two
- * or more paths are tracked at once; and a slot-compaction step that
- * forwarded the wrong path's index once a match had been compacted twice,
- * which surfaces only with a query that nests an array wildcard two levels
- * below another matched query - exactly this file's own array-path test.
- * Neither was visible testing one path at a time, which is what makes them
- * worth naming here rather than leaving them for the next reader to
- * rediscover the hard way.
- *
- * PATH SYNTAX. Paths are jsonsl's own JPR syntax, used directly rather than
- * translated through a second dialect this file would then have to keep in
- * sync: a leading `/`, then `/`-separated segments, with `^` standing for
- * "any array index at this position". A few shapes real third-party APIs
- * actually send (PLG-57: single-object replies, paginated lists, and
- * everything between):
- *
- *     /device/modelName        a scalar leaf inside a nested object
- *                              (Samsung TV's :8001/api/v2/ reply)
- *     /items/^/id              one value per element of a top-level array
- *                              named "items" (a typical pagination shape)
- *     /^/id                    the same, when the array itself is the
- *                              document root (no wrapping object at all)
- *
- * A `^` path calls `on_value` once per matching element, in document order,
- * as each one closes - not once at the end with all of them, which would
- * need memory proportional to how many the far end sent.
+ * in memory that does not grow with the document. A `kind: "library"` plugin
+ * (PLG-3), built on MaJerle/lwjson's stream parser (display-fleet#922). It
+ * knows nothing about HTTP, MQTT or OTA: whoever has the bytes feeds them in
+ * any-sized pieces, in order, once each, and a value or key may straddle any
+ * number of calls (test_json_stream.c's boundary-split cases prove it).
+ */
+/*
+ * PATH SYNTAX: a leading `/`, then `/`-separated segments, `^` matching any
+ * array index at that position. `/device/modelName` is a nested scalar
+ * (Samsung TV's :8001/api/v2/ reply); `/items/^/id` is one value per array
+ * element; `/^/id` the same when the array is the document root. A `^` path
+ * calls `on_value` once per element as it closes, never buffering the array.
  */
 #include <stdbool.h>
 #include <stddef.h>

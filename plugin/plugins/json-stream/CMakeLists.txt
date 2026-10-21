@@ -1,16 +1,16 @@
-# mnunberg/jsonsl at deps/jsonsl.json's pin, with patches/ applied (REG-7).
+# MaJerle/lwjson, this plugin's streaming JSON parser - the same pin lumilang's
+# luminode.c reads LumiLang documents with (lumilang/engine/deps/lwjson.json, REG-7),
+# fetched here rather than a second copy vendored. json_stream.c compiles
+# lwjson's one-file stream parser into its own translation unit with its own
+# limits and its public symbols renamed (see json_stream.c's header), so
+# lumilang's copy and this one coexist in one image.
 get_filename_component(HERE "${CMAKE_CURRENT_LIST_DIR}" REALPATH)
 include(${HERE}/../../../tools/fetchdep.cmake)
-fetchdep(${HERE}/deps/jsonsl.json)
+fetchdep(${HERE}/../../../lumilang/engine/deps/lwjson.json)
 
 idf_component_register(
-    SRCS "json_stream.c" "json_stream_plug.c" "${jsonsl_SOURCE_DIR}/jsonsl.c"
-    INCLUDE_DIRS "include" "${jsonsl_SOURCE_DIR}"
+    SRCS "json_stream.c" "json_stream_plug.c"
+    INCLUDE_DIRS "include"
+    PRIV_INCLUDE_DIRS "${lwjson_SOURCE_DIR}/lwjson/src/include"
     REQUIRES plug
-)
-
-# Upstream's code, held to upstream's warnings rather than this tree's.
-set_source_files_properties(
-    "${jsonsl_SOURCE_DIR}/jsonsl.c"
-    PROPERTIES COMPILE_OPTIONS "-Wno-unused-parameter;-Wno-sign-compare"
 )

@@ -28,19 +28,21 @@
     "source": "plugin/plugins/json-stream",
     "derived_from": [
       "~/research/json-streaming-eval.md",
-      "mnunberg/jsonsl (MIT) at deps/jsonsl.json's pin, commit 684b60f9af68b8c397422e74d0c2dd206de16a2c, with patches/ applied"
+      "MaJerle/lwjson (MIT) at lumilang/engine/deps/lwjson.json's pin, commit 3fab8e2e8852e27786f6d9f6db8dfdb2f25b4ed4 (v1.9.0) - the same pin lumilang/engine/luminode.c uses, shared not vendored twice"
     ],
     "tested_against": [
-      "plugin/test/test_https_json.c - the composed https-json/cap_https/json-stream path against the capability's double: every chunk boundary, a body cut mid-document at every offset, a truncated root scalar, and a transport failure keeping its own reason (issue #488)",
-      "plugin/test/test_json_stream.c - a value and a key each deliberately split across every possible chunk boundary from 1 byte up to the whole document, fed through a buffer poisoned between calls; a wildcard array path resolving one value per element; a scratch buffer smaller than the real value, checked for the truncated flag; malformed JSON refused"
+      "plugin/test/test_https_json.c - the composed https-json/cap_https/json-stream path against the capability's double: every chunk boundary, a body cut mid-document at every offset, a non-object/array root refused, and a transport failure keeping its own reason (issue #488)",
+      "plugin/test/test_json_stream.c - a value and a key each deliberately split across every possible chunk boundary from 1 byte up to the whole document, fed through a buffer poisoned between calls; a wildcard array path resolving one value per element; a scratch buffer smaller than the real value, checked for the truncated flag; malformed JSON refused",
+      "plugin/test/test_json_stream_oob_922.c - the exact bytes that walked jsonsl.c:441 past the \"true\" literal, parsed with no out-of-bounds read and the embedded NUL refused",
+      "plugin/test/test_json_stream_suite.c - the nst/JSONTestSuite parsing corpus under ASan/UBSan: no input crashes, object/array-rooted valid documents accepted"
     ],
-    "note": "Vendoring jsonsl surfaced two real bugs in jsonsl_jpr_match_state() itself (a memset sized with sizeof(int) against a size_t* array, and a slot-compaction step that forwarded the wrong path's index once compacted twice) - both carried as patches/0001 and patches/0002 over the pinned upstream commit, not reported upstream since the project has taken no commits since 2017-11-03. Neither is visible tracking one path at a time, which is why they were not caught by json-streaming-eval.md's own single-path correctness tests."
+    "note": "display-fleet#922 moved this plugin off mnunberg/jsonsl (unmaintained since 2017; its special-token path read one byte past the \"true\"/\"false\"/\"null\" literal at jsonsl.c:441 on any value followed by an embedded NUL, reachable from the LAN via samsung-tv's plain-HTTP :8001 discovery) onto MaJerle/lwjson's stream parser, already in every image for lumilang/engine/luminode.c. lwjson has no JSON-pointer matcher, so json_stream.c builds the current path from lwjson's per-level stack and matches the query. One semantic could not be preserved: lwjson refuses a bare root scalar (object/array root required); no consumer queries one, and json_stream_end() still reports such a body as not-a-whole-document."
   },
   "runtime_bounds": "Bounded by the query, not the document (PLG-57): JSON_STREAM_MAX_PATHS paths, JSON_STREAM_MAX_LEVELS of nesting, JSON_STREAM_KEY_MAX per object key, and a caller-owned, caller-sized scratch buffer for one in-flight value - json_stream.h states the numbers. A document nested deeper than the level ceiling, or a query longer than the path ceiling, is refused (json_stream_open() returns NULL, or json_stream_feed() latches its error), never silently truncated or half-tracked.",
   "uses": [
     {
-      "header": "jsonsl.h",
-      "why": "mnunberg/jsonsl, fetched at deps/jsonsl.json's pin with patches/ applied - this module's own streaming JSON lexer (see json_stream.c's header comment and provenance.note below). A parser is neither a network nor a hardware surface, the same argument samsung-tv's plugin.json makes for cJSON.h; unlike cJSON it is not an IDF component, so it is this plugin's own private implementation detail, not a capability boundary anything else reaches through."
+      "header": "../lwjson/lwjson_stream.c",
+      "why": "MaJerle/lwjson's stream parser, fetched at lumilang/engine/deps/lwjson.json's pin (the same pin lumilang/engine/luminode.c uses, shared not vendored twice) and compiled into json_stream.c's own translation unit with this plugin's own limits and its public symbols renamed (see json_stream.c's header comment). A parser is neither a network nor a hardware surface, the same argument samsung-tv's plugin.json makes for cJSON.h; it is this plugin's own private implementation detail, not a capability boundary anything else reaches through."
     }
   ]
 }
