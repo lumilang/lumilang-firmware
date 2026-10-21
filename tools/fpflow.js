@@ -259,7 +259,7 @@ function makeFingerprint(env) {
     $('fpChoice').innerHTML = (svc ? choiceLine(env, tx, F.running) : serviceDownHtml(env.api, F, tx)) + '<p id="fpChoiceMsg" class="after" style="display:block"></p>';
     if (!svc && $('fpHealthAgain')) $('fpHealthAgain').onclick = () => { F.healthChecked = false; F.healthRefused = false; renderChoice(); health().then(flush); };
     if (env.card() !== 'detect') return;   // the slots belong to whichever card is shown
-    $('slotPrimary').innerHTML = svc ? identifyButton(env, tx, F.running) : '';
+    drawStartSlot($, env, tx, F.running, svc);
     $('slotLink').innerHTML = button('detectTell', 'detect.tell', 'link');
     if ($('fpIdentify')) $('fpIdentify').onclick = () => busyNow(env) || identify();   // no button while the probe runs or a card asks
     $('detectTell').onclick = () => openDescribe($);
@@ -1519,6 +1519,15 @@ function identifyButton(environment, tx, running) {
   const busy = busyNow(environment);
   if ((environment.holding && environment.holding()) || (running && !busy)) return '';
   return '<button class="btn" id="fpIdentify"' + (busy ? ' disabled aria-disabled="true"' : '') + '>' + tx('choice.identify') + '</button>';
+}
+// @req WEB-76 - Start detection, focused when it appears late; once a run started, its question stands alone without the note, the check strip and the disclosure.
+function drawStartSlot(byId, environment, tx, running, serviceUp) {
+  const startShown = () => byId('slotPrimary').innerHTML.includes('id="fpIdentify"'), hadStart = startShown();
+  byId('slotPrimary').innerHTML = serviceUp ? identifyButton(environment, tx, running) : '';
+  const started = (environment.holding && environment.holding()) || running || busyNow(environment);
+  for (const id of ['detectNote', 'probeWarn', 'detectMore']) if (byId(id)) byId(id).hidden = !!started;
+  const typing = document.activeElement && ['INPUT', 'TEXTAREA', 'SELECT'].includes(document.activeElement.tagName);
+  if (startShown() && !hadStart && !running && !typing) byId('fpIdentify').focus();   // a late answer never takes focus from a field being typed in
 }
 // The line under the safety text: the probe running, or why Start detection waits.
 function choiceLine(environment, tx, running) {

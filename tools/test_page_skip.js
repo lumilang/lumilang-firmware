@@ -22,9 +22,9 @@ module.exports = async function skipScenarios({check, scenario}) {
     P.click('detectOpen');
     check(P.$('detectPanel').hidden === false && P.$('boardCard').hidden === true, 'one click opens it');
     const warning = text(P.$('probeWarn').innerHTML);
-    check(warning.includes('The probe can drive pins on your board with a low current'), 'it warns in plain words: ' + warning);
+    check(warning.includes('Before you start'), 'it heads the check strip in plain words: ' + warning);
     check(['Power the board from USB only.', 'Disconnect any external equipment from it.',
-           'Never flash a board that is connected to mains.'].every(line => warning.includes(line)), 'and carries the three safety lines: ' + warning);
+           'Never connect a board that is on mains power.'].every(line => warning.includes(line)), 'and carries the three safety lines: ' + warning);
     check(P.$('fpChoice').innerHTML.includes('No board service is set up') && !P.$('fpChoice').innerHTML.includes('id="fpIdentify"'),
           'without the service there is no Start detection: no probe mode outside a session');
     P.click('cardBack');

@@ -3,6 +3,7 @@
 // @req WEB-59
 // @req WEB-60
 // @req WEB-69
+// @req WEB-76
 // The cards of the flashing page: one card on screen, only a press changes it, Back walks the stack (Stop during a run), focus lands on the new card,
 // each run step is its own card with its buttons in the slots, and nothing of a finished card stays. tools/test_page.js runs the scenarios;
 // `node tools/test_page_cards.js --browser [--shot DIR]` measures geometry, the information budget and leftovers in headless Chromium (a lab check).
@@ -24,11 +25,11 @@ const count = (html, text) => html.split(text).length - 1;
 const pickBoard = (page, id) => page.$('boardList').querySelectorAll('[data-pick]').find(button => button.dataset.pick === id).click();
 
 // The information budget of one card (tools/PAGE-SPEC.md §16): the browser check counts what is visible against it.
-const BUDGET = {headingWords: 8, sentences: 2, words: 35, summaryLines: 2, details: 1, bodyControls: 3, safetyBullets: 3, safetySentences: 1};
+const BUDGET = {headingWords: 8, sentences: 2, words: 35, summaryLines: 2, details: 1, bodyControls: 3, safetyBullets: 3, safetySentences: 5, safetyWords: 70};   // WEB-76: the owner's note exceeds WEB-69's one lead sentence and 35 words, kept on purpose
 
 // --- the run's cards, taken from the harness: what each one draws, for the scenarios here and the browser to replay --------------
 const STEP_PARTS = ['cardHead', 'cardSummary', 'fpBox', 'slotPrimary', 'slotSecondary', 'slotLink'];
-const SAFETY_PARTS = ['probeWarn', 'fpChoice', 'detectWrites', 'detectHow', 'detectMoreHead'];
+const SAFETY_PARTS = ['detectNote', 'probeWarn', 'fpChoice', 'detectWrites', 'detectHow', 'detectMoreHead'];
 const markup = element => element.innerHTML || String(element.textContent || '').replace(/&/g, '&amp;').replace(/</g, '&lt;');
 const snapshot = (page, label, parts = STEP_PARTS) => ({label, card: page.$('cards').dataset.card, run: !!page.$('cards').dataset.run, back: page.$('cardBack').textContent,
   html: Object.fromEntries(parts.map(id => [id, markup(page.$(id))]))});
@@ -182,10 +183,42 @@ async function runScenarios({check, scenario}) {
 
   await scenario('the safety card holds the bullets and Start detection; on every later card the CSS hides them, and on the safety card the run’s body (WEB-58)', async function safetyHidden() {
     const css = generatePage().match(new RegExp('<style>[^]*?</style>', 'g')).join('');
-    check(css.includes('#cards:not([data-card="detect"]) :is(#probeWarn,#detectMore,#fpChoice),#cards[data-card="detect"] #fpBox,#cards[data-run] #fpCheck{display:none}'), 'the rule that hides an earlier card’s parts');
+    check(css.includes('#cards:not([data-card="detect"]) :is(#detectNote,#probeWarn,#detectMore,#fpChoice),#cards[data-card="detect"] #fpBox,#cards[data-run] #fpCheck{display:none}'), 'the rule that hides an earlier card’s parts');
     const {shots} = await detectionRun();
-    check(count(shots[0].html.probeWarn, '<li>') === BUDGET.safetyBullets && shots[0].html.slotPrimary.includes('id="fpIdentify"') && shots[0].html.slotLink.includes('id="detectTell"'),
+    check(count(shots[0].html.probeWarn, '<li') === BUDGET.safetyBullets && shots[0].html.slotPrimary.includes('id="fpIdentify"') && shots[0].html.slotLink.includes('id="detectTell"'),
           'three bullets, Start detection in the primary slot, the session form behind the link: ' + shots[0].html.slotLink);
+  });
+
+  await scenario('the detect card centres Start detection, keeps the note and the check strip before the press only, and demotes its other actions to links (WEB-76)', async function detectCard() {
+    const css = generatePage().match(new RegExp('<style>[^]*?</style>', 'g')).join('');
+    check(css.includes('#cards[data-card="detect"] .slot.primary{grid-row:2;justify-content:center') && css.includes('#cards[data-card="detect"] .slot.primary .btn{width:min(100%,24rem);min-height:64px;font-size:1.25rem}') &&
+          css.includes('.slot.secondary{display:none}'), 'the CSS puts the button in the middle row, large, and gives the secondary slot no row');
+    for (const language of ['en', 'de']) {
+      const problems = await detectCardProblems(language);
+      check(problems.length === 0, language + ': ' + problems.join('; '));
+    }
+    for (const [name, from, to] of DETECT_MUTANTS) {
+      const problems = await detectCardProblems('en', [[from, to]]);
+      check(problems.length > 0, 'mutation caught, ' + name);
+    }
+  });
+
+  await scenario('Start detection takes focus when the service answers late, unless a field is being typed in (WEB-76)', async function lateStartFocus() {
+    const focusAfterAnswer = async (typing, mutate) => {
+      let answer;
+      const healthHeld = new Promise(resolve => { answer = resolve; }), served = fpSession.service({});
+      const service = async (url, init) => { if (url.endsWith('/v1/health')) await healthHeld; return served(url, init); };
+      const page = await detectPage({mutate, service, probe: {mode: 'boot-report', fp: BOARD, hello: HELLO}});
+      page.click('detectOpen');
+      if (typing) Object.assign(page.$('pickFilter'), {tagName: 'INPUT'}).focus();   // the harness builds declared elements as divs
+      answer();
+      await openDetect(page);
+      return page.document.activeElement && page.document.activeElement.id;
+    };
+    check(await focusAfterAnswer(false) === 'fpIdentify', 'a late Start detection takes focus');
+    check(await focusAfterAnswer(true) === 'pickFilter', 'a late Start detection leaves a typed field alone');
+    check(await focusAfterAnswer(true, [['&& !typing) byId', ') byId']]) === 'fpIdentify', 'mutation caught: focus taken from the typed field');
+    check(await focusAfterAnswer(false, [["byId('fpIdentify').focus();", ';']]) !== 'fpIdentify', 'mutation caught: no focus on a late Start detection');
   });
 
   await scenario('every screen-test card draws the picture and one button per answer the probe offers, in a fixed grid (WEB-59, WEB-68)', async function drawCards() {
@@ -199,6 +232,35 @@ async function runScenarios({check, scenario}) {
     const letter = shots.find(shot => shot.label === 'draw-letter').html.fpBox;   // @req WEB-91
     check(['Like the F, upright', 'mirrored left to right', 'upside down', 'mirrored top to bottom', 'No letter'].every(label => letter.includes(label)) && letter.split('class="fporient"').length === 9, 'the letter answers are the sample shapes, each with its drawn F: ' + letter.slice(300, 700));
   });
+}
+
+// The detect card before and after the press, in one language: what it must show, hide and demote (WEB-76). Empty when all holds.
+const DETECT_MUTANTS = [
+  ['Start detection not in the primary slot', "byId('slotPrimary').innerHTML = serviceUp ? identifyButton(environment, tx, running) : '';", "byId('slotSecondary').innerHTML = serviceUp ? identifyButton(environment, tx, running) : '';"],
+  ['the note missing', "$('detectNote').textContent = FP.say('probe.note');", "$('detectNote').textContent = '';"],
+  ['the safety strip removed', "['probe.warn.usb', 'probe.warn.external', 'probe.warn.mains'].map(", '[].map('],
+  ['still shown after the press', 'byId(id).hidden = !!started;', 'byId(id).hidden = false;'],
+  ['Tell us about the board a button', "button('detectTell', 'detect.tell', 'link')", "button('detectTell', 'detect.tell', 'btn')"],
+];
+async function detectCardProblems(language, mutate) {
+  const html = generatePage(), words = require('./i18n/fingerprint.' + language + '.json'), problems = [], expect = (ok, what) => { if (!ok) problems.push(what); };
+  const page = await detectPage({lang: language, mutate, probe: {mode: 'boot-report', fp: BOARD, hello: HELLO, steps: probeSteps()}, service: fpSession.service({candidates: [STRONG], steps: RUN_STEPS.map(step => Object.assign({}, step))})});
+  await page.clock.advance(60);
+  await openDetect(page);
+  const primary = page.$('slotPrimary').innerHTML, shown = id => page.$(id).hidden !== true;
+  expect(count(primary, '<button') === 1 && primary.includes('class="btn" id="fpIdentify"') && primary.includes('>' + words['choice.identify'] + '<'), 'one primary Start detection: ' + primary);
+  expect(page.$('detectNote').textContent === words['probe.note'] && shown('detectNote'), 'the note is shown');
+  const strip = page.$('probeWarn').innerHTML;
+  expect(count(strip, '<li') === BUDGET.safetyBullets && ['usb', 'external', 'mains'].every(key => strip.includes(words['probe.warn.' + key])) && !strip.includes('warn"') && shown('probeWarn'), 'three safety lines, not styled as an error: ' + strip);
+  expect(shown('detectMore') && page.$('detectMoreHead').textContent === words['choice.link'] && count(html, '<details id="detectMore">') === 1, 'the one disclosure');
+  expect(!page.$('slotSecondary').innerHTML && page.$('slotLink').innerHTML.includes('class="link" id="detectTell"') && html.includes('class="link" id="cardBack"'), 'the other actions are links');
+  page.click('fpIdentify');
+  await page.clock.advance(300);
+  expect(!['detectNote', 'probeWarn', 'detectMore'].some(shown), 'after the press the note, the strip and the disclosure are gone');
+  page.click('cardBack');
+  await openDetect(page);
+  expect(['detectNote', 'probeWarn', 'detectMore'].every(shown), 'back at the card they return');
+  return problems;
 }
 
 async function cardScenarios(tools) {
@@ -216,7 +278,23 @@ function measure() {
     actions: box(card.querySelector('.card-actions')), slots: [...card.querySelectorAll('.card-actions .slot')].map(box).join(' '),
     buttons: [...card.querySelectorAll('.card-actions button')].map(button => button.id),
     focus: card.contains(document.activeElement) ? document.activeElement.id || document.activeElement.tagName : 'outside',
-    overflow: document.documentElement.scrollWidth - window.innerWidth, animations: document.getAnimations().length};
+    overflow: document.documentElement.scrollWidth - window.innerWidth, animations: document.getAnimations().length, start: startBox()};
+  function startBox() {
+    const button = document.getElementById('fpIdentify'), strip = document.getElementById('probeWarn');
+    if (document.getElementById('cards').dataset.card !== 'detect' || !button) return null;
+    const inner = button.getBoundingClientRect(), outer = card.getBoundingClientRect();
+    return {centre: Math.round(inner.x + inner.width / 2 - (outer.x + outer.width / 2)), width: Math.round(inner.width / outer.width * 100), height: Math.round(inner.height),
+            focused: document.activeElement === button, stripBottom: Math.round(strip.getBoundingClientRect().bottom), viewport: window.innerHeight, phone: window.innerWidth <= 600};
+  }
+}
+// The safety card's Start detection (WEB-76): in the middle, large, focused, with the check strip above the fold.
+function startProblems(step, start) {
+  const problems = [];
+  if (Math.abs(start.centre) > 2) problems.push(step + ': Start detection is ' + start.centre + ' px off the middle of the card');
+  if (start.height < 56 || start.width < (start.phone ? 90 : 30)) problems.push(step + ': Start detection is small, ' + start.width + '% wide, ' + start.height + ' px high');
+  if (!start.focused) problems.push(step + ': Start detection has no focus');
+  if (start.stripBottom > start.viewport) problems.push(step + ': the check strip ends at ' + start.stripBottom + ' px, below the fold of ' + start.viewport);
+  return problems;
 }
 // What the visible card shows against the budget; runs in the page, so the budget comes in as an argument.
 function overBudget(budget) {
@@ -232,7 +310,7 @@ function overBudget(budget) {
   if (heading > budget.headingWords) problems.push('heading of ' + heading + ' words');
   if (summary && (summary.innerHTML.split('<br>').length > budget.summaryLines || summary.scrollHeight > summary.clientHeight + 1)) problems.push('summary over two lines');
   if (sentences > (safety ? budget.safetySentences : budget.sentences)) problems.push(sentences + ' sentences: ' + text.slice(0, 120));
-  if (words > budget.words) problems.push(words + ' words');
+  if (words > (safety ? budget.safetyWords : budget.words)) problems.push(words + ' words');
   if (bullets.length > (safety ? budget.safetyBullets : 0)) problems.push(bullets.length + ' bullets');
   if (details.length > budget.details || details.some(node => node.open)) problems.push(details.length + ' Details, open: ' + details.some(node => node.open));
   if (controls.length > budget.bodyControls) problems.push(controls.length + ' controls in the body outside the answer grid');
@@ -272,7 +350,8 @@ const STEPS = [
 function stepProblems(step, seen, before, firstCard, animated) {
   const problems = [];
   for (const row of ['head', 'body', 'slots']) if (seen[row] !== before[row]) problems.push(step + ': the ' + row + ' moved ' + before[row] + ' -> ' + seen[row]);
-  if (seen.actions !== firstCard.actions) problems.push(step + ': the action area moved ' + seen.actions);
+  if (seen.card !== 'detect' && seen.actions !== firstCard.actions) problems.push(step + ': the action area moved ' + seen.actions);
+  if (seen.start) problems.push(...startProblems(step, seen.start));
   for (const id of before.buttons) if (!seen.buttons.includes(id)) problems.push(step + ': the ' + id + ' button was removed, not hidden');
   if (seen.focus === 'outside') problems.push(step + ': focus is outside the card');
   if (seen.overflow > 0) problems.push(step + ': the page scrolls sideways by ' + seen.overflow);
@@ -304,9 +383,10 @@ async function walkTour(page, tour, label, shots, plant) {
     await page.evaluate(replay, shot);
     if (plant) await page.evaluate(plant);
     const seen = await page.evaluate(measure), over = await page.evaluate(overBudget, BUDGET), left = await page.evaluate(leftovers);
-    rows = rows || seen;
-    for (const row of ['head', 'body', 'actions', 'slots']) if (seen[row] !== rows[row]) problems.push(shot.label + ': the ' + row + ' moved ' + rows[row] + ' -> ' + seen[row]);
+    if (shot.card !== 'detect') rows = rows || seen;   // the safety card lays itself out around its button (WEB-76)
+    if (shot.card !== 'detect') for (const row of ['head', 'body', 'actions', 'slots']) if (seen[row] !== rows[row]) problems.push(shot.label + ': the ' + row + ' moved ' + rows[row] + ' -> ' + seen[row]);
     for (const problem of over) problems.push(shot.label + ': over budget, ' + problem);
+    if (seen.start) problems.push(...startProblems(shot.label, Object.assign(seen.start, {focused: true})));   // a replay has no focus to judge; the steps walk does
     if (shot !== tour[0] && left.length) problems.push(shot.label + ': still visible from the card before: ' + left.join(', '));
     if (seen.overflow > 0) problems.push(shot.label + ': the page scrolls sideways by ' + seen.overflow);
     if (shots) await page.screenshot({path: path.join(shots, 'card-' + label + '-' + shot.label + '.png')});
@@ -319,6 +399,7 @@ async function walkTour(page, tour, label, shots, plant) {
 async function answerRequest(request, boards) {
   if (request.url().startsWith('file:')) return request.continue();
   if (!request.url().startsWith(API)) return request.abort();
+  if (request.url() === API + '/v1/health') return request.respond({status: 200, contentType: 'application/json', headers: {'access-control-allow-origin': '*'}, body: '{"ok":true}'});   // Start detection is offered once the service answers
   const reply = await boards(request.url().slice(API.length), {method: request.method()});
   return request.respond({status: reply.status, contentType: 'application/json', headers: Object.assign({'access-control-allow-origin': '*'}, reply.headers), body: JSON.stringify(reply.body)});
 }
@@ -341,6 +422,7 @@ function reportMutant(what, caught) {
   return 0;
 }
 const EXTRA_TEXT = () => document.getElementById('fpBox').insertAdjacentHTML('beforeend', '<p>One sentence too many. And another one here.</p>');
+const SMALL_START = () => document.head.insertAdjacentHTML('beforeend', '<style>#cards .slot.primary{justify-content:flex-start!important}#cards .slot.primary .btn{min-height:0!important;width:80px!important}</style>');
 const SHOW_SAFETY = () => document.head.insertAdjacentHTML('beforeend', '<style>#cards #probeWarn{display:block!important}</style>');
 
 // The code field in a real browser: typed a digit at a time across the countdown's redraws, and typed fast. `redraw` plants the old per-tick redraw.
@@ -391,6 +473,9 @@ async function browserCheck(shots) {
     failures += reportMutant('a third sentence', (await walkTour(mutant, tour.slice(1, 2), width + '-mutant', null, EXTRA_TEXT)).filter(problem => problem.includes('over budget')));
     failures += reportMutant('the safety text on a later card', (await walkTour(mutant, tour.slice(0, 2), width + '-mutant', null, SHOW_SAFETY)).filter(problem => problem.includes('still visible')));
     await mutant.close();
+    const small = await open(width, 'dark', 'no-preference');
+    failures += reportMutant('a small Start detection', (await walkSteps(small, width + '-mutant', null, SMALL_START)).filter(problem => problem.includes('small')));
+    await small.close();
   }
   const typing = await typingCheck(browser, false);
   console.log('code field' + (typing.length ? '' : ' ok'));
