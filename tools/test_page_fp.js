@@ -1672,6 +1672,39 @@ scenario('the Use this board card in German', async function useBoardGerman() {
   check(run.page.$('installGo').textContent === 'Dieses Board verwenden' && run.page.$('installHint').textContent.includes('nicht noch einmal geschrieben'), run.page.$('installGo').textContent + ' | ' + run.page.$('installHint').textContent);
 });
 
+// @req WEB-57 @req WEB-82: the panel starts but never announces itself, so the page offers to send; Use this board, the Wi-Fi fields and Send must not stand together.
+const SILENT_PANEL = (text, simulator) => text === 'boot panel' && (simulator.say({t: 'boot', to: 'panel', slot: 'ota_0', at: 0x20000}), true);
+// The primary buttons on screen, read from the markup the person sees (the harness answers any id, so `$` alone proves nothing).
+function primaryActions(page) {
+  const {skeleton, seen} = require('./test_page_steps');   // here, not at the top: test_page_steps requires this file
+  const markup = [page.html, ...['sendBox', 'sendNote', 'wifiHost', 'banner'].map(id => page.$(id).innerHTML || '')].join('\n');
+  const primary = id => new RegExp('<button(?=[^>]*\\sid="' + id + '")(?=[^>]*\\sclass="btn")[^>]*>').test(markup);
+  const view = seen(page, skeleton(page.html));
+  return {primaries: view.buttons.map(button => button.id).filter(primary), links: view.links.map(button => button.id)};
+}
+const silentBeside = options => usedBeside(Object.assign({door: SILENT_PANEL}, options));
+
+for (const [language, words] of [['en', {send: 'Send the settings of', advanced: 'Advanced', help: 'Help add this board to the database'}], ['de-DE', {send: 'Die Einstellungen von', advanced: 'Erweitert', help: 'Hilf mit, dieses Board in die Datenbank aufzunehmen'}]]) {
+  scenario('a board that runs the panel software and does not announce itself shows one primary action, a sentence naming the board, ' + language + ' (WEB-57)', async function oneAction() {
+    const run = await silentBeside({language});
+    const {page} = run, {primaries, links} = primaryActions(page);
+    const label = (new RegExp('id="sendCfg">([^<]*)<').exec(page.$('sendBox').innerHTML) || [])[1] || '';
+    check(label.startsWith(words.send), 'the send button names the board: ' + label);
+    check(primaries.join() === 'sendCfg', 'exactly one primary, Send: ' + primaries.join());
+    check(!links.includes('wifiSkip'), 'the Wi-Fi fields are not on screen beside Send: ' + links.join());
+    check(page.$('advanced').querySelector('summary').textContent === words.advanced && page.$('fpHelp').querySelector('summary').textContent === words.help, 'the disclosures speak ' + language);
+    page.click('sendCfg');
+    await page.clock.advance(1000);
+    check(page.sim.sent.some(line => line.startsWith('setup ssid=')), 'the one press sends the typed Wi-Fi first');
+  });
+}
+
+scenario('mutation: the board card left in the send step makes Use this board a second primary', async function oneActionMutation() {
+  const run = await silentBeside({mutate: [['id="boardCard" data-view="plan"', 'id="boardCard" data-view="plan send"']]});
+  const {primaries} = primaryActions(run.page);
+  check(primaries.length > 1 && primaries.includes('installGo'), 'the mutant shows two: ' + primaries.join());
+});
+
 scenario('a panel image other than the one the board needs is named on the card, and Install stays', async function otherImage() {
   const run = await usedBeside({keepIt: true, mutate: [['directory: panelDirectory(result.build)', "directory: 'panel-elsewhere'"]]});
   check(run.page.$('installGo').textContent === 'Install on this board' && /panel-elsewhere/.test(run.page.$('installHint').textContent) && /writes it again/.test(run.page.$('installHint').textContent),

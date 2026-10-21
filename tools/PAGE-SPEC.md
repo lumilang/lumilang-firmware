@@ -87,7 +87,7 @@ Phases in `S.phase` (not drawn): ready, flashProbe, handover, probing, flashPane
 
 ## 3. Constants
 
-Baud 115200, buffer 8192. Reset hold 250 ms; boot evidence 3 s; sync every 2 s, 8 tries; `hello` every 500 ms for 6 s; relink 60 s; port takeback 20 s; panel announce wait 9 s with `id` every 3 s, then an error with Listen again, Send them and Stop (WEB-75); settings sent and unanswered 15 s, then an error with Send again and Stop; matched Send countdown 3 s. Section waits: silicon 12, pins 15, decay 30, race 15, i2c 15 s. Probe step: hold plus 30 s. Glass fallback 25 s. Part download retry 0.5, 1.5, 4 s (Retry-After wins, capped 30 s); run limit 32 MiB. Queue retry min(300 s, 15 s doubling). Console line 95 characters. Log 1,000,000 characters, 1200 probe lines held, 600 per post. Service 429 waits Retry-After, default 60 s.
+Baud 115200, buffer 8192. Reset hold 250 ms; boot evidence 3 s; sync every 2 s, 8 tries; `hello` every 500 ms for 6 s; relink 60 s; port takeback 20 s; panel announce wait 9 s with `id` every 3 s, then an error with Listen again, Send and Stop (WEB-75); settings sent and unanswered 15 s, then an error with Send again and Stop; matched Send countdown 3 s. Section waits: silicon 12, pins 15, decay 30, race 15, i2c 15 s. Probe step: hold plus 30 s. Glass fallback 25 s. Part download retry 0.5, 1.5, 4 s (Retry-After wins, capped 30 s); run limit 32 MiB. Queue retry min(300 s, 15 s doubling). Console line 95 characters. Log 1,000,000 characters, 1200 probe lines held, 600 per post. Service 429 waits Retry-After, default 60 s.
 
 ## 4. Web Serial
 
