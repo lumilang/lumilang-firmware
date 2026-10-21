@@ -4,7 +4,8 @@
 # stored configuration, not from this file. Applied after sdkconfig.defaults and IDF's own sdkconfig.defaults.esp32
 # by plugin/targets.json's `fragments`.
 
-# The round C3's pool (HW-32), for the same reason: no PSRAM.
+# 32 KB, for the round C3's reason (HW-32): no PSRAM. The C3 pays for its 48 KB with Wi-Fi code moved out of IRAM;
+# a classic ESP32's IRAM is not byte-addressable data RAM, so that trade frees nothing the pool could use here.
 CONFIG_LV_MEM_SIZE=32768
 
 # 4 MB: no A/B pair holds the ~2.1 MB set (partitions.esp32-4mb.csv's are 0x1D0000), so the app chain-loads. @req OTA-11

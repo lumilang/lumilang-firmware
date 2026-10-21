@@ -71,7 +71,7 @@
       "slots": 1,
       "partition_table": "panel/partitions.chain-4mb.csv (OTA-11): one 0x2B0000 app slot that chain-loads through a 0xF0000 loader slot (no A/B pair holds a ~2 MB image in 4 MB), plus a 312 KiB PluginFS storage partition",
       "base_app_bytes": 0,
-      "note": "HW-32/HW-54: the 4 MB ESP32-C3 class (the Sunton/Guition ESP32-2424S012 is one): no PSRAM and a 32 KB LVGL pool. PANEL_SIM=1 builds the same RAM settings for QEMU at a 240x240 round stand-in geometry (`sim`). base_app_bytes is 0 until measured.",
+      "note": "HW-32/HW-54: the 4 MB ESP32-C3 class (the Sunton/Guition ESP32-2424S012 is one): no PSRAM and a 48 KB LVGL pool (HW-32). PANEL_SIM=1 builds the same RAM settings for QEMU at a 240x240 round stand-in geometry (`sim`). base_app_bytes is 0 until measured.",
       "agent_io_bytes": 4096,
       "fragments": [
         "sdkconfig.esp32c3-4mb"
@@ -136,7 +136,7 @@
       "slots": 1,
       "partition_table": "panel/partitions.chain-4mb.csv (OTA-11), as the c3 and s3 classes: one 0x2B0000 app slot that chain-loads through a 0xF0000 loader slot (the esp32 target's 0x1D0000 OTA slots do not hold the ~2.1 MB composed set), plus a 312 KiB PluginFS storage partition",
       "base_app_bytes": 0,
-      "note": "HW-32/HW-40/HW-54: the 4 MB classic-ESP32 class (the Elecrow CrowPanel 2.4, an ESP32-WROOM-32-N4, is one): no PSRAM, on the round C3's terms - a 32 KB LVGL pool and its own draw-buffer budget. base_app_bytes is 0 until measured.",
+      "note": "HW-32/HW-40/HW-54: the 4 MB classic-ESP32 class (the Elecrow CrowPanel 2.4, an ESP32-WROOM-32-N4, is one): no PSRAM, on the round C3's terms - a 32 KB LVGL pool (the C3's is 48 KB, HW-32) and its own draw-buffer budget. base_app_bytes is 0 until measured.",
       "agent_io_bytes": 4096,
       "fragments": [
         "sdkconfig.esp32-4mb"
