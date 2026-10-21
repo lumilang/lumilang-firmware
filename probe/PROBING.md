@@ -120,6 +120,27 @@ the same rule for the backlight: lit passes, dark fails, white "none" is untesta
 
 WHY: a wrong answer must name a fault, and an unlit or untested panel must not read as failed. HW-92, HW-86, HW-26, HW-25, HW-4, WEB-24.
 
+`display_id` reads the staged map's controller id before any picture, with its power enables held and under the board's
+draw consent (DEC-172). SPI is clocked by hand: the command with DC low, one dummy clock, four bytes with DC high, sampled
+on the rising edge; on MISO when the map states one, else on SDA (released before the last command bit falls) only for a
+controller whose datasheet makes SDA bidirectional. i80 reads D0-D7 with RD after a dummy read. A row that documents SWRESET
+gets 0x01 and 5 ms first. RDDID 0x04 and RDID4 0xD3 are both read; the id may sit behind one dummy byte. One line:
+`{"t":"tid","tech":"display_id","map","controller","fired","path":"miso|sda|rd|none","found","result":"confirm|reject|no_read","read":{"04","d3"},"why","ms"}`.
+`reject` needs an id naming another family; all 0x00 or 0xFF, or bytes no row names, is `no_read`, never a rejection.
+RGB, QSPI, e-paper (0x04 is a UC8179's power-on), ILI9488 (its SDO does not release) and ILI9342 (no sourced row) are not read.
+
+| family | read | id | SDA read | source |
+|---|---|---|---|---|
+| ST7789 | 0x04 | 85 85 52 | yes | ST7789V V1.3 9.1.3 p.165, SDA p.32 ([pdf](https://www.newhavendisplay.com/appnotes/datasheets/LCDs/ST7789V.pdf)) |
+| ILI9341 | 0xD3 | 00 93 41 | yes | ILI9341 V1.11 8.3.23 p.187, SDA p.11 ([pdf](https://cdn-shop.adafruit.com/datasheets/ILI9341.pdf)) |
+| ST7796 | 0xD3 | 00 77 96 | yes | ST7796S V1.0 9.3.17 p.233, SDA p.43 ([pdf](https://files.waveshare.com/wiki/common/ST7796S_Datasheet.pdf)) |
+| GC9A01 | 0x04 | 00 9A 01 | yes | GC9A01A V1.0 6.2.1 p.97, SDA p.11 ([pdf](https://files.waveshare.com/wiki/common/GC9A01A.pdf)) |
+| GC9107 | 0x04 | 00 91 07 | yes | GC9107 V1.2 6.2.1 p.65, SDA p.10 ([pdf](https://github.com/Xinyuan-LilyGO/T-QT/blob/230f0c0ea7677fdde29ca7a49a419dbf597e6b3e/doc/GC9107%20DataSheet%20V1.2.pdf)) |
+
+The rows live in `display.c` with their citations; `backtest idrows` fails on one without a datasheet, version and page.
+WHY: pin twins measure alike; an id read on a candidate's pins confirms or rejects it before the owner judges a picture.
+HW-112, DEC-171.
+
 ### 0.8 Touch tests
 
 `i2cscan ... touch=1` asks for a finger (60 s) and counts INT edges for 500 ms. `findint [1-60 s]` watches pulled-up

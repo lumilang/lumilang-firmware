@@ -131,6 +131,8 @@ pin_role_t world_role(int gpio);
 bool world_rail_on(void);
 int  i2cbus_level(int gpio);          /* -1: not on the modelled bus */
 void i2cbus_written(int gpio);
+int  lcdread_level(int gpio);          /* -1: no display controller drives it now (lcdread.c, HW-112) */
+void lcdread_written(int gpio);
 void i2cbus_reset(void);
 bool world_has_adc(int gpio);
 /* The quick decay sweep's values for one pad from its role's RC network, at the truth's CPU clock. */

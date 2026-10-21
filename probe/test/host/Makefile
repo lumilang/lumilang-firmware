@@ -25,7 +25,7 @@ FW_SRC  := $(MAIN)/flow.c $(MAIN)/logic.c $(MAIN)/fingerprint.c $(MAIN)/pinrace.
            $(MAIN)/probe_main.c $(MAIN)/rail.c $(MAIN)/i2cscan.c $(MAIN)/expander.c $(MAIN)/lamp.c $(MAIN)/xpt2046.c $(MAIN)/touch.c $(MAIN)/listen.c $(BFP)/bfp_core.c $(BFP)/bfp_adc.c $(BFP)/bfp_pin.c \
            $(addprefix $(BOARD_IO)/,board_io_select.c board_io_st7701.c board_io_bus.c board_io_panel.c board_io_sequences.c board_io_rgb.c board_io_touch.c \
              board_io_orient.c board_io_power.c board_io_expander_map.c board_io_expander_lines.c board_io_init.c board_io_revision.c board_io_letter.c)
-SIM_SRC := ../race_model.c sim_rtos.c simhw.c world.c i2cbus.c simop.c truths.c backtest.c bfp_stub.c
+SIM_SRC := ../race_model.c sim_rtos.c simhw.c world.c i2cbus.c simop.c truths.c backtest.c bfp_stub.c lcdread.c
 
 COMMON  := -std=gnu11 -O1 -g -Iidf -I$(MAIN) -I$(BFP)/include -I$(BOARD_IO)/include -I$(BOARD_IO)/test -I.. -I. \
            $(TARGET_FLAGS_$(TARGET))
@@ -42,7 +42,7 @@ SIM_FLAGS := $(COMMON) -Wall -Wextra -Wno-unused-const-variable -Wno-unused-func
 FW_OBJ  := $(patsubst %.c,$(BUILD)/fw/%.o,$(notdir $(FW_SRC)))
 SIM_OBJ := $(patsubst %.c,$(BUILD)/sim/%.o,$(SIM_SRC)) $(BUILD)/sim/lcd_trace.o
 
-.PHONY: all backtest draw-mutants epd-mutants expander-mutants layout-mutants dsi-cases dsi-mutants listen-mutants golden golden-write clean
+.PHONY: all backtest draw-mutants epd-mutants expander-mutants layout-mutants dsi-cases dsi-mutants listen-mutants display-id-mutants golden golden-write clean
 
 all: $(BUILD)/backtest
 
@@ -62,12 +62,13 @@ $(BUILD)/fw $(BUILD)/sim:
 $(BUILD)/backtest: $(FW_OBJ) $(SIM_OBJ)
 	$(CC) -o $@ $^ -lm
 
-backtest: $(BUILD)/backtest draw-mutants epd-mutants expander-mutants layout-mutants listen-mutants dsi-cases
+backtest: $(BUILD)/backtest draw-mutants epd-mutants expander-mutants layout-mutants listen-mutants display-id-mutants dsi-cases
 	sh draw_cases.sh $(BUILD)/backtest
 	sh expander_cases.sh $(BUILD)/backtest
 # HW-154: only a P4 draws a MIPI-DSI map; any other chip refuses it before a pin or an expander line moves.
 	$(BUILD)/backtest console t_display_s3_rail_hypothesis '"t":"refused","id":"m5stack-tab5","bus":"dsi"|hal_drives=0|expander_ops=none' 'lamp map id=m5stack-tab5 ctrl=ST7123 bus=dsi w=720 h=1280 sig=-1,22 dsi=2,1000,3,2500' 'lamp map rgb=70000000,2,40,40,2,8,220,0' 'lamp white=1 hold=1000'
 	sh epd_cases.sh $(BUILD)/backtest
+	sh display_id_cases.sh $(BUILD)/backtest
 	sh listen_cases.sh $(BUILD)/backtest
 	python3 ../ask_size.py
 	$(BUILD)/backtest console t_display_s3_rail_hypothesis '"t":"rail","gpio":15,"level":1,"source":"asked","drove":true,"changed":[16,17,18]|"t":"i2c","sda":18,"scl":17,"addr":"0x15"' "rail 15" "rail hold 15" "i2c 18 17" "rail release"
@@ -109,7 +110,7 @@ backtest: $(BUILD)/backtest draw-mutants epd-mutants expander-mutants layout-mut
 	SIM_TOUCH_MARK=1 $(BUILD)/backtest console t_display_s3_rail_hypothesis '"t":"touch","bus":"i2c","outcome":"passed","cause":null,"cs":-1,"hits":[{"id":"top-left","hit":true,"x":24,"y":24,"raw_x":-1,"raw_y":-1}' 'lamp map id=lcd ctrl=ST7789 bus=spi w=240 h=320' 'lamp map sig=10,11,12,46,4,5,-1' 'touch i2c sda=18 scl=17 ctrl=FT6336'
 	! $(BUILD)/backtest console t_display_s3_rail_hypothesis 'outcome":"passed' 'lamp map id=lcd ctrl=ST7789 bus=spi w=240 h=320' 'lamp map sig=10,11,12,46,4,5,-1' 'touch i2c sda=18 scl=17' >/dev/null
 	$(BUILD)/backtest console t_display_s3_rail_hypothesis 'usage: touch spi' 'touch' 'touch uart'
-	$(BUILD)/backtest console t_display_s3_rail_bus "$$(python3 -c 'import json; r = json.load(open("../vectors/primitives.json"))["hello"]["record"]; print(json.dumps(r, separators=(",", ":"))[1:-1])')" 'hello'
+	needle=$$(python3 -c 'import json; r = json.load(open("../vectors/primitives.json"))["hello"]["record"]; print(json.dumps(r, separators=(",", ":"))[1:-1])') && $(BUILD)/backtest console t_display_s3_rail_bus "$$needle" 'hello'
 	$(BUILD)/backtest console t_display_s3_rail_bus '"touch":"held","int":16,"int_edges":|"confirmed":{"0x15":"b5"}|int is one of them' 'rail hold 15' 'i2cscan 18 17 touch=1 int=16' 'i2cscan 18 17 touch=1 int=18'
 	$(BUILD)/backtest console t_display_s3_rail_bus '"sda":19,"scl":20,"outcome":"reserved"|"sda":18,"scl":17,"outcome":"clamped","low":"clamp"|"t":"i2c_sweep","scanned":7,"refused":12,"answering":0' 'i2c'
 	$(BUILD)/backtest console t_display_s3_native_usb '"sda":19,"scl":20,"outcome":"reserved","skipped":"native_usb_console"|"sda":19,"scl":45,"outcome":"reserved","skipped":"native_usb_console"|"sda":18,"scl":17,"outcome":"clamped"|"t":"i2c_sweep","scanned":7,"refused":12,"answering":0|i2cscan refused: native_usb_console' 'i2c' 'i2cscan 20 21'
@@ -161,6 +162,10 @@ draw-mutants: $(BUILD)/backtest
 # HW-98: the e-paper cases fail on each planted slip in display.c (epd_mutants.tsv).
 epd-mutants: $(BUILD)/backtest
 	CC="$(CC)" FLAGS="$(FW_FLAGS)" OBJECTS="$(filter-out $(BUILD)/fw/display.o,$(FW_OBJ)) $(SIM_OBJ)" MAIN=$(MAIN) BUILD=$(BUILD) SOURCE=display.c TSV=epd_mutants.tsv CASES=epd_cases.sh LABEL=epd sh mutants.sh
+
+# HW-112: the display_id cases fail on each planted slip in display.c (display_id_mutants.tsv).
+display-id-mutants: $(BUILD)/backtest
+	CC="$(CC)" FLAGS="$(FW_FLAGS)" OBJECTS="$(filter-out $(BUILD)/fw/display.o,$(FW_OBJ)) $(SIM_OBJ)" MAIN=$(MAIN) BUILD=$(BUILD) SOURCE=display.c TSV=display_id_mutants.tsv CASES=display_id_cases.sh LABEL=display_id sh mutants.sh
 
 # HW-117: the listen cases fail on each planted slip in listen.c (listen_mutants.tsv).
 listen-mutants: $(BUILD)/backtest

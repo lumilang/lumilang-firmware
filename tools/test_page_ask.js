@@ -47,7 +47,7 @@ async function sizeScenarios({check, scenario}) {
       for (const [step, card] of [[diagonalStep(), 'ask.diagonal'], [photoStep(), 'ask.photo']]) {
         const page = await askPage([step, SCAN], {page: {lang: language}});
         const bodies = asked(page);
-        check(bodies.length >= 1 && bodies.every(body => JSON.stringify(body.panel) === '{"caps":["step_ask","step_touch"]}'), language + ': every candidates request announces step_ask: ' + JSON.stringify(bodies.map(body => body.panel)));
+        check(bodies.length >= 1 && bodies.every(body => JSON.stringify(body.panel) === '{"caps":["step_ask","step_touch","step_display_id"]}'), language + ': every candidates request announces step_ask: ' + JSON.stringify(bodies.map(body => body.panel)));
         check(inBox(page, 'fpAsk') && page.step().includes('data-ask="' + card + '"') && primaries(page) === 1, language + ' ' + card + ': one ask card, one primary: ' + plain(page).join(' | '));
         check(stateOf(page) === 'waiting' && page.document.title.startsWith('●') && page.$('progPct').textContent === '', language + ' ' + card + ': waiting for the owner, no bar: ' + stateOf(page));
         check(page.sim.sent.filter(line => /^(lamp|draw|step|touchrst|expander|rail|xpt2046|i2cscan) /.test(line)).length === 0 && !inBox(page, 'fpTry'), language + ' ' + card + ': nothing is driven and no consent is asked');

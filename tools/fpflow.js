@@ -347,7 +347,7 @@ function makeFingerprint(env) {
   const loop = {pending: [], lines: [], step: null, current: null, failures: 0, seen: [], consent: {}, installed: null, probeGone: false, touch: null, answered: {}, said: [], cause: PHOTO_CAUSES[0]};
   // The record that ends each console verb's work; an `err` ends any of them.
   const STEP_DONE = {i2cscan: 'i2cscan', step: 'step', touchrst: 'touch_reset', expander: 'expander_step', rail: 'rail', lamp: 'lamp', 'lamp map': 'lamp_map',
-                     draw: 'draw', xpt2046: 'xpt2046', touch: 'touch'};
+                     draw: 'draw', display_id: 'tid', xpt2046: 'xpt2046', touch: 'touch'};
   const REASONS = ['timeout', 'misses', 'digits', 'restarted', 'user'];
   const TOUCH_MS = 90000;   // four marks, each waits 20 s at the probe
   const nameOf = id => boardName(id, env.boards, F.lib);
@@ -388,7 +388,7 @@ function makeFingerprint(env) {
     const sent = takeSent(loop);
     if (!extra) { env.waiting(false); stepCard('probing', '<p class="fpwait">' + tx('loop.asking') + '</p>'); }
     const reply = await env.working(() => call('POST', '/v1/setups/' + encodeURIComponent(F.session.id) + '/candidates',
-      compact({client: compact(payload().client), panel: {caps: ['step_ask', 'step_touch']}, share: true, probe: sent.probe.length ? sent.probe : null,
+      compact({client: compact(payload().client), panel: {caps: ['step_ask', 'step_touch', 'step_display_id']}, share: true, probe: sent.probe.length ? sent.probe : null,
                attempts: sent.attempts.length ? sent.attempts : null, stay: true}), F.session.key, true));
     if (!reply || reply.rejected) {
       loop.lines.unshift(...sent.probe);

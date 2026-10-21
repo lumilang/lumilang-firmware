@@ -110,6 +110,8 @@ void esp_rom_delay_us(uint32_t us)
     s_now_us += us;
 }
 
+int64_t esp_timer_get_time(void) { return (int64_t) s_now_us; }
+
 BaseType_t xTaskCreate(TaskFunction_t fn, const char *name, uint32_t stack,
                        void *arg, UBaseType_t prio, TaskHandle_t *out)
 {

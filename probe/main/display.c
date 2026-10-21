@@ -18,6 +18,7 @@
 /* @req HW-4 begin */
 #include <stdlib.h>
 #include <string.h>
+#include <strings.h>
 
 #include "driver/gpio.h"
 #include "driver/i2c_master.h"
@@ -34,6 +35,8 @@
 #endif
 #include "esp_lcd_panel_ops.h"
 #include "esp_lcd_touch_ft5x06.h"
+#include "esp_rom_sys.h"
+#include "esp_timer.h"
 #include "freertos/FreeRTOS.h"
 #include "freertos/semphr.h"
 #include "freertos/task.h"
@@ -1356,12 +1359,9 @@ static bool rgb_consent_given(const char *id)
 static probe_board_t s_scratch;
 
 
-/* @req HW-86. A map the server sent; its power enables are the caller's (lamp.c). */
-bool probe_panel_up_map(const lamp_map_t *map)
+/* The staged map as the board a bring-up or an id read drives. */
+static void scratch_from_map(const lamp_map_t *map)
 {
-    if (map->bus == PL_BUS_RGB && !rgb_consent_given(map->id)) {
-        return false;
-    }
     memset(&s_scratch, 0, sizeof(s_scratch));
     s_scratch.id = map->id[0] ? map->id : "sent";
     s_scratch.name = "a map the server sent";
@@ -1382,6 +1382,15 @@ bool probe_panel_up_map(const lamp_map_t *map)
     for (int index = 0; index < 4; index++) { s_scratch.dsi[index] = map->dsi_link[index]; }
     s_scratch.touch_controller = "unknown";
     s_scratch.touch_addr = "0x00";
+}
+
+/* @req HW-86. A map the server sent; its power enables are the caller's (lamp.c). */
+bool probe_panel_up_map(const lamp_map_t *map)
+{
+    if (map->bus == PL_BUS_RGB && !rgb_consent_given(map->id)) {
+        return false;
+    }
+    scratch_from_map(map);
     pl_rgb_timing_t timing = map->rgb;
     timing.h_res = s_scratch.width;
     timing.v_res = s_scratch.height;
@@ -1450,6 +1459,294 @@ bool probe_bit_stripes(void)
      * arm the settle gate exactly as the other two do. */
     return draw_strips(buf, NULL);
 }
+
+/* ---- display_id: the controller's id, read on the staged map before any picture ------------------------------ */
+/* @req HW-112 begin */
+
+#define ID_BYTES      4      /* read after the dummy clock: the id at offset 0, or at 1 behind a dummy byte */
+#define ID_RESET_US   5000   /* each SWRESET row's datasheet: 5 ms before the next command */
+
+typedef struct {
+    const char *family;      /* a prefix of the map's controller */
+    uint8_t command;         /* RDDID 0x04 or RDID4 0xD3 */
+    uint8_t id[3];
+    bool sda_read;           /* the serial SDA is bidirectional, so a map without MISO reads on it */
+    bool software_reset;     /* SWRESET 0x01 is documented */
+    const char *source;      /* where each fact of the row is printed */
+} display_id_row_t;
+
+static const display_id_row_t ID_ROWS[] = {
+    {"ST7789", 0x04, {0x85, 0x85, 0x52}, true, true,
+     "Sitronix ST7789V datasheet V1.3 2014/03: 9.1.3 RDDID p.165; 6 pin description (SDA in/out with IM3 low) p.32; "
+     "8.4.5 4-line serial read p.60; 9.1.2 SWRESET 5 ms p.163"},
+    {"ILI9341", 0xD3, {0x00, 0x93, 0x41}, true, true,
+     "ILITEK ILI9341 datasheet V1.11: 8.3.23 RDID4 p.187; SDA serial in/out with IM[3] low p.11; "
+     "4-line serial read with a dummy clock p.38; 8.2.2 SWRESET 5 ms p.90"},
+    {"ST7796", 0xD3, {0x00, 0x77, 0x96}, true, true,
+     "Sitronix ST7796S datasheet V1.0 2014/11: 9.3.17 RDID4 p.233; SDA I/O p.43; SDA shifted out on the falling SCL edge p.91; "
+     "9.2.2 SWRESET 5 ms p.141"},
+    {"GC9A01", 0x04, {0x00, 0x9A, 0x01}, true, false,
+     "GalaxyCore GC9A01A datasheet V1.0 preliminary (LCD-DST-3014): 6.2.1 RDDID p.97; SDA in/out with IM[3] low p.11; "
+     "SDA tri-stated by the host after the command p.31"},
+    {"GC9107", 0x04, {0x00, 0x91, 0x07}, true, false,
+     "GalaxyCore GC9107 datasheet V1.2 2021-01-22: 6.2.1 RDDID p.65 (OTP disabled); D0/SDA serial in/out p.10; "
+     "SDA tri-stated by the host after the command p.26"},
+};
+#define ID_ROW_COUNT ((int) (sizeof ID_ROWS / sizeof ID_ROWS[0]))
+static const uint8_t ID_COMMANDS[] = {0x04, 0xD3};
+
+int probe_display_id_sources(const char **sources, int max)
+{
+    for (int row = 0; row < ID_ROW_COUNT && row < max; row++) {
+        sources[row] = ID_ROWS[row].source;
+    }
+    return ID_ROW_COUNT;
+}
+
+/* The row whose family names `controller`, or NULL. */
+static const display_id_row_t *row_of(const char *controller)
+{
+    for (int row = 0; controller && row < ID_ROW_COUNT; row++) {
+        if (!strncasecmp(controller, ID_ROWS[row].family, strlen(ID_ROWS[row].family))) {
+            return &ID_ROWS[row];
+        }
+    }
+    return NULL;
+}
+
+/* The row `bytes`, read after `command`, name, or NULL. */
+static const display_id_row_t *row_named(uint8_t command, const uint8_t bytes[ID_BYTES])
+{
+    for (int row = 0; row < ID_ROW_COUNT; row++) {
+        for (int offset = 0; ID_ROWS[row].command == command && offset < 2; offset++) {
+            if (!memcmp(bytes + offset, ID_ROWS[row].id, 3)) {
+                return &ID_ROWS[row];
+            }
+        }
+    }
+    return NULL;
+}
+
+typedef enum { ID_PATH_NONE, ID_PATH_MISO, ID_PATH_SDA, ID_PATH_RD } id_path_t;
+static const char *const ID_PATH_NAMES[] = {"none", "miso", "sda", "rd"};
+
+/* signals: sck mosi miso cs dc rst on SPI, wr rd dc cs rst on i80. A serial read needs DC: 9-bit 3-wire is not read. */
+static id_path_t read_path(const lamp_map_t *map, const display_id_row_t *row)
+{
+    const int *signals = map->signals;
+    if (map->bus == PL_BUS_SPI && signals[0] >= 0 && signals[1] >= 0 && signals[4] >= 0) {
+        return signals[2] >= 0 ? ID_PATH_MISO : row && row->sda_read ? ID_PATH_SDA : ID_PATH_NONE;
+    }
+    bool data = map->data_width >= 8;
+    for (int line = 0; data && line < 8; line++) {
+        data = map->data[line] >= 0;
+    }
+    return map->bus == PL_BUS_I80 && data && signals[0] >= 0 && signals[1] >= 0 && signals[2] >= 0 ? ID_PATH_RD : ID_PATH_NONE;
+}
+
+static void id_output(int gpio, int level)
+{
+    if (gpio < 0) {
+        return;
+    }
+    gpio_set_level(gpio, level);   /* latch before enabling */
+    gpio_config_t output = {.pin_bit_mask = 1ULL << gpio, .mode = GPIO_MODE_OUTPUT};
+    gpio_config(&output);
+    gpio_set_level(gpio, level);
+}
+
+/* Pulled up, so a line nothing drives reads 0xFF: no answer, never an id. */
+static void id_input(int gpio)
+{
+    bool pull = !pin_read_only(probe_chip_kind(), gpio);
+    gpio_config_t input = {.pin_bit_mask = 1ULL << gpio, .mode = GPIO_MODE_INPUT,
+                           .pull_up_en = pull ? GPIO_PULLUP_ENABLE : GPIO_PULLUP_DISABLE};
+    gpio_config(&input);
+}
+
+static void id_level(int gpio, int level)
+{
+    if (gpio >= 0) {
+        gpio_set_level(gpio, level);
+    }
+}
+
+static int id_pins(const lamp_map_t *map, int pins[13])
+{
+    int count = 0;
+    for (int slot = 0; slot < (map->bus == PL_BUS_SPI ? 6 : 5); slot++) {
+        pins[count++] = map->signals[slot];
+    }
+    for (int line = 0; map->bus == PL_BUS_I80 && line < 8; line++) {
+        pins[count++] = map->data[line];
+    }
+    return count;
+}
+
+/* On SDA the host lets go before the last bit's falling edge, where the panel starts driving (GC9A01A p.31). */
+static void serial_command(const lamp_map_t *map, id_path_t path, uint8_t command)
+{
+    const int *signals = map->signals;
+    id_level(signals[3], 0);
+    gpio_set_level(signals[4], 0);
+    for (int bit = 7; bit >= 0; bit--) {
+        gpio_set_level(signals[1], command >> bit & 1);
+        esp_rom_delay_us(1);
+        gpio_set_level(signals[0], 1);
+        esp_rom_delay_us(1);
+        if (bit == 0 && path == ID_PATH_SDA && command != 0x01) {
+            id_input(signals[1]);
+        }
+        gpio_set_level(signals[0], 0);
+    }
+    gpio_set_level(signals[4], 1);
+}
+
+static void parallel_command(const lamp_map_t *map, uint8_t command)
+{
+    const int *signals = map->signals;
+    for (int line = 0; line < 8; line++) {
+        id_output(map->data[line], command >> line & 1);
+    }
+    id_level(signals[3], 0);
+    gpio_set_level(signals[2], 0);
+    gpio_set_level(signals[0], 0);
+    esp_rom_delay_us(1);
+    gpio_set_level(signals[0], 1);   /* latched on WR's rising edge */
+    gpio_set_level(signals[2], 1);
+}
+
+/* One read: the command, the dummy (a clock in serial, a whole RD cycle in parallel), then ID_BYTES bytes. */
+static void id_read(const lamp_map_t *map, id_path_t path, uint8_t command, uint8_t bytes[ID_BYTES])
+{
+    const int *signals = map->signals;
+    memset(bytes, 0, ID_BYTES);
+    if (path == ID_PATH_RD) {
+        parallel_command(map, command);
+        for (int line = 0; line < 8; line++) {
+            id_input(map->data[line]);
+        }
+        for (int cycle = -1; cycle < ID_BYTES; cycle++) {
+            gpio_set_level(signals[1], 0);
+            esp_rom_delay_us(1);
+            for (int line = 0; cycle >= 0 && line < 8; line++) {
+                bytes[cycle] |= (uint8_t) (gpio_get_level(map->data[line]) << line);
+            }
+            gpio_set_level(signals[1], 1);
+            esp_rom_delay_us(1);
+        }
+    } else {
+        serial_command(map, path, command);
+        int line = path == ID_PATH_SDA ? signals[1] : signals[2];
+        for (int bit = -1; bit < ID_BYTES * 8; bit++) {
+            esp_rom_delay_us(1);
+            gpio_set_level(signals[0], 1);
+            if (bit >= 0) {
+                bytes[bit / 8] |= (uint8_t) (gpio_get_level(line) << (7 - bit % 8));
+            }
+            esp_rom_delay_us(1);
+            gpio_set_level(signals[0], 0);
+        }
+        if (path == ID_PATH_SDA) {
+            id_output(signals[1], 0);
+        }
+    }
+    id_level(signals[3], 1);
+}
+
+/* The bus idle, the panel out of hardware reset, and a software reset where the row documents one. */
+static void id_bus_open(const lamp_map_t *map, id_path_t path, const display_id_row_t *own)
+{
+    const int *signals = map->signals;
+    if (path == ID_PATH_RD) {
+        id_output(signals[0], 1);
+        id_output(signals[1], 1);
+        id_output(signals[2], 0);
+        id_output(signals[3], 1);
+        id_output(signals[4], 1);
+    } else {
+        id_output(signals[0], 0);
+        id_output(signals[1], 0);
+        id_output(signals[3], 1);
+        id_output(signals[4], 0);
+        id_output(signals[5], 1);
+        if (path == ID_PATH_MISO) {
+            id_input(signals[2]);
+        }
+    }
+    esp_rom_delay_us(ID_RESET_US);
+    if (own && own->software_reset) {
+        if (path == ID_PATH_RD) {
+            parallel_command(map, 0x01);
+        } else {
+            serial_command(map, path, 0x01);
+        }
+        id_level(signals[3], 1);
+        esp_rom_delay_us(ID_RESET_US);
+    }
+}
+
+static void hex_bytes(char *out, const uint8_t bytes[ID_BYTES])
+{
+    for (int index = 0; index < ID_BYTES; index++) {
+        snprintf(out + index * 2, 3, "%02x", bytes[index]);
+    }
+}
+
+/* Both id commands read; the row they name, the map's own first, and the bytes as `"04":"..","d3":".."` in `read`. */
+static const display_id_row_t *id_read_all(const lamp_map_t *map, id_path_t path, const display_id_row_t *own, char *read, size_t size)
+{
+    const display_id_row_t *found = NULL;
+    int pins[13], count = id_pins(map, pins);
+    id_bus_open(map, path, own);
+    for (size_t index = 0; index < sizeof ID_COMMANDS; index++) {
+        uint8_t bytes[ID_BYTES];
+        char hex[ID_BYTES * 2 + 1];
+        id_read(map, path, ID_COMMANDS[index], bytes);
+        const display_id_row_t *named = row_named(ID_COMMANDS[index], bytes);
+        found = named && (!found || named == own) ? named : found;
+        hex_bytes(hex, bytes);
+        snprintf(read + strlen(read), size - strlen(read), "%s\"%02x\":\"%s\"", index ? "," : "", ID_COMMANDS[index], hex);
+    }
+    for (int index = 0; index < count; index++) {
+        if (pins[index] >= 0) {
+            probe_release_one(pins[index]);
+        }
+    }
+    return found;
+}
+
+/* @req HW-112. A read naming nothing is no_read, never a rejection: a stated MISO may be another chip's line.
+ * Never on e-paper: 0x04 is a UC8179's power-on. */
+void probe_display_id(const lamp_map_t *map)
+{
+    int64_t started = esp_timer_get_time();
+    bool declared = controller_named(map->controller);
+    const display_id_row_t *own = declared ? row_of(map->controller) : NULL, *found = NULL;
+    id_path_t path = read_path(map, own);
+    char read[32] = "";   /* "04":"8 hex","d3":"8 hex" */
+    const char *why = probe_epaper_map(map) ? "epaper" : path == ID_PATH_NONE ? "no_read_path" : NULL;
+    scratch_from_map(map);
+    if (!why && bring_up_refused(&s_scratch)) {
+        why = "refused";
+    }
+    if (!why) {
+        found = id_read_all(map, path, own, read, sizeof read);
+    }
+    const char *result = !found ? "no_read" : !declared || found == own ? "confirm" : "reject";
+    char found_text[12] = "null", why_text[16] = "null";
+    if (found) {
+        snprintf(found_text, sizeof found_text, "\"%s\"", found->family);
+    }
+    if (why) {
+        snprintf(why_text, sizeof why_text, "\"%s\"", why);
+    }
+    probe_emitf("{\"t\":\"tid\",\"tech\":\"display_id\",\"map\":\"%s\",\"controller\":\"%s\",\"fired\":%s,\"path\":\"%s\","
+                "\"found\":%s,\"result\":\"%s\",\"read\":{%s},\"why\":%s,\"ms\":%d}",
+                map->id, map->controller, why ? "false" : "true", ID_PATH_NAMES[path], found_text, result, read, why_text,
+                (int) ((esp_timer_get_time() - started) / 1000));
+}
+/* @req end */
 
 /* @req HW-98. ---- e-paper: one picture, one refresh ---- */
 #define EPD_REFRESH_MAX 3

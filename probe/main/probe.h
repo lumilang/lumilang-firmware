@@ -111,6 +111,11 @@ void probe_touch_reset_command(char *words);
 void probe_lamp_command(char *words);
 /* draw bars|stripes|blue|red|green|white|corner|corners [hold=MS] - lamp.c. @req HW-92 */
 void probe_draw_command(char *words);
+/* display_id: the staged map's controller id read and judged, one `tid` line - lamp.c, display.c. @req HW-112 */
+void probe_display_id_command(char *words);
+void probe_display_id(const lamp_map_t *map);
+/* Each expected-id row's datasheet citation, at most `max`; the row count. */
+int probe_display_id_sources(const char **sources, int max);
 /* False, having said `{"t":"driver","using":"none"}`, when this build has no driver for the map's controller. @req HW-86 */
 bool probe_driver_check(const lamp_map_t *map);
 /* @req HW-98. An SSD1683 or UC8179 map: one black and white picture, one refresh, no lamp. */

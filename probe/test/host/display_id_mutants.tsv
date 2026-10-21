@@ -1,0 +1,10 @@
+# name	sed edit on probe/main/display.c (HW-112)
+a contradicting id confirms	s/: "reject";/: "confirm";/
+an unreadable answer rejects	s/!found ? "no_read"/!found ? "reject"/
+SDA is read for a controller without a row	s/row \&\& row->sda_read ? ID_PATH_SDA/true ? ID_PATH_SDA/
+the serial dummy clock is dropped	s/for (int bit = -1; bit < ID_BYTES/for (int bit = 0; bit < ID_BYTES/
+the RD dummy read is dropped	s/for (int cycle = -1; cycle < ID_BYTES/for (int cycle = 0; cycle < ID_BYTES/
+the host keeps driving SDA through the read	s/if (bit == 0 \&\& path == ID_PATH_SDA/if (bit < 0 \&\& path == ID_PATH_SDA/
+the pins stay driven after the read	s/            probe_release_one(pins\[index\]);/            (void) pins[index];/
+an e-paper map is read	s/probe_epaper_map(map) ? "epaper" : //
+a row loses its citation	s/"GalaxyCore GC9107 datasheet V1.2 2021-01-22: /"GalaxyCore GC9107: /

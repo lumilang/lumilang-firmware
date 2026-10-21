@@ -560,6 +560,7 @@ static const char *HELP[] = {
     "touchrst rst=G pair=sda/scl [int=G] [level=0|1]   pulse a touch reset candidate with a GT911's INT strap, then scan the pair",
     "lamp map KEY=VALUE ... | lamp [pins=G:L,...] [white=0|1] [hold=ms] [blink=ms]   hold a group, draw white through the staged map, ask if lit (blink=ms: the group or, with no pins, the frame blinks), let go",
     "draw bars|stripes|blue|red|green|white|corner|corners [hold=ms]   one picture through the staged map, one question about it",
+    "display_id   read the staged map's controller id on its pins, before any picture: one {t:tid} line",
     "xpt2046 [cs=G,...] [int=G,...] [sck=G mosi=G miso=G] [taps=1]   read an XPT2046 at rest, pressed and released; taps fit the glass",
     "touch spi cs=G[,G] [int=G,...] | touch i2c sda=G scl=G [ctrl=NAME]   the staged map up, four marks tapped in turn: one {t:touch} record, the marks hit with coordinates",
     "listen pins=auto|G,G,... [ms=500-60000]   passively watch free pins under the weak pull-up while the person presses every button or turns the knob once; one line per change, then which pins moved",
@@ -710,6 +711,7 @@ static void c_expander(char *words) { probe_expander_command(words); }   /* @req
 static void c_touchrst(char *words) { probe_touch_reset_command(words); }   /* @req HW-85 */   // namecheck: ok PLAIN's handler shape
 static void console_lamp(char *words) { probe_lamp_command(words); }   /* @req HW-86 */
 static void console_draw(char *words) { probe_draw_command(words); }   /* @req HW-92 */
+static void console_display_id(char *words) { probe_display_id_command(words); }   /* @req HW-112 */
 static void console_xpt2046(char *words) { probe_xpt2046_command(words); }   /* @req HW-87 */
 static void console_touch(char *words) { probe_touch_command(words); }   /* @req HW-107 */
 static void console_listen(char *words) { probe_listen_command(words); }   /* @req HW-117 */
@@ -744,7 +746,7 @@ static const struct {
 } PLAIN[] = {
     {"identify", c_identify}, {"board", c_board}, {"efuse", c_efuse}, {"fingerprint", c_fingerprint}, {"rail", c_rail},
     {"i2cscan", c_i2cscan}, {"step", c_step}, {"expander", c_expander}, {"touchrst", c_touchrst},
-    {"lamp", console_lamp}, {"draw", console_draw}, {"hello", console_hello}, {"xpt2046", console_xpt2046}, {"touch", console_touch}, {"boot", console_boot}, {"listen", console_listen},
+    {"lamp", console_lamp}, {"draw", console_draw}, {"display_id", console_display_id}, {"hello", console_hello}, {"xpt2046", console_xpt2046}, {"touch", console_touch}, {"boot", console_boot}, {"listen", console_listen},
 };
 
 static bool plain_command(const char *cmd, char *arg)

@@ -1,5 +1,5 @@
 /* One lamp step at the server's word (HW-86; the order is HW-76's): the probe decides nothing. */
-/* @req HW-86 @req HW-92 @req HW-108 @req HW-107 @req HW-111 @req HW-136 begin */
+/* @req HW-86 @req HW-92 @req HW-108 @req HW-107 @req HW-111 @req HW-136 @req HW-112 begin */
 #include <stdlib.h>
 #include <string.h>
 
@@ -127,22 +127,32 @@ static bool lamp_parse(lamp_step_t *step, char *words)
     return !lamp_refused(step);
 }
 
-/* The map's power enables held, then the map up; `failed` gains an enable whose readback did not arrive. */
-static bool map_up(unsigned long long *failed)
+/* The map's power enables held through their soft start; `failed` gains an enable whose readback did not arrive. */
+static void power_hold(unsigned long long *failed)
 {
     for (int index = 0; index < s_map.power_count; index++) {
         *failed |= probe_drive_checked(s_map.power[index][0], s_map.power[index][1]) ? 0 : 1ULL << s_map.power[index][0];
     }
     vTaskDelay(pdMS_TO_TICKS(LAMP_SOFT_START_MS));
+}
+
+static void power_release(void)
+{
+    for (int index = 0; index < s_map.power_count; index++) {
+        probe_release_one(s_map.power[index][0]);
+    }
+}
+
+static bool map_up(unsigned long long *failed)
+{
+    power_hold(failed);
     return probe_panel_up_map(&s_map);
 }
 
 static void map_down(void)
 {
     probe_panel_down();
-    for (int index = 0; index < s_map.power_count; index++) {
-        probe_release_one(s_map.power[index][0]);
-    }
+    power_release();
 }
 
 /* A line of the map that `step` refuses (reserved, driven by another chip), said; -1 is no line. */
@@ -600,5 +610,18 @@ void probe_draw_command(char *words)
     const char *at = draw_followed(pattern, answer, hold_ms, &millimetres);
     map_down();
     draw_record(pattern, drawn, answer >= 0 ? pattern->options[answer].value : NULL, at, millimetres, failed, hold_ms, shown);
+}
+
+/* `display_id`: the staged map's power enables held while its controller id is read (HW-112). */
+void probe_display_id_command(char *words)
+{
+    if ((words && words[0]) || !lamp_map_ready(staged()) || probe_safe_mode() || probe_panel_is_up() || lines_refused()) {
+        probe_emitf("{\"t\":\"err\",\"msg\":\"usage: display_id - after lamp map, not while a panel is up or in safe mode\"}");
+        return;
+    }
+    unsigned long long failed = 0;
+    power_hold(&failed);
+    probe_display_id(&s_map);
+    power_release();
 }
 /* @req end */

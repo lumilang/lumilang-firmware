@@ -214,6 +214,22 @@ static int trace(int argc, char **argv)
     return 0;
 }
 
+/* @req HW-112. Every expected display id row cites the datasheet it is printed in: document, version and page. */
+static int id_rows(void)
+{
+    const char *sources[16];
+    int count = probe_display_id_sources(sources, 16), cited = 0;
+    for (int row = 0; row < count && row < 16; row++) {
+        bool ok = sources[row] && strstr(sources[row], "datasheet") && strstr(sources[row], " V") && strstr(sources[row], " p.");
+        cited += ok;
+        if (!ok) {
+            printf("display id row %d cites no datasheet, version and page: %s\n", row, sources[row] ? sources[row] : "(none)");
+        }
+    }
+    printf("display id rows: %d of %d cited\n", cited, count);
+    return count > 0 && cited == count ? 0 : 1;
+}
+
 typedef enum { RUN_USAGE, RUN_CONSOLE, RUN_GOLDEN, RUN_SERVE, RUN_TRACE } run_mode_t;
 
 static run_mode_t run_mode(int argc, char **argv)
@@ -245,25 +261,9 @@ static bool built_for(const truth_t *truth)
     return false;
 }
 
-int main(int argc, char **argv)
+/* Each command against the truth, then the transcript and what the run did to the hardware, searched for the needles. */
+static int console_run(int argc, char **argv)
 {
-    setvbuf(stdout, NULL, _IOLBF, 0);
-    truth_t truth;
-    run_mode_t mode = run_mode(argc, argv);
-    if (mode == RUN_USAGE || !truth_by_id(argv[2], &truth)) {
-        fprintf(stderr, "usage: backtest console TRUTH NEEDLES CMD... | lcdtrace TRUTH CMD... | golden TRUTH | serve TRUTH\n");
-        return 2;
-    }
-    if (mode != RUN_CONSOLE && mode != RUN_TRACE && !built_for(&truth)) {
-        return 2;
-    }
-    setup(&truth, mode == RUN_SERVE ? serve_sink : sim_op_sink);
-    if (mode == RUN_TRACE) {
-        return trace(argc, argv);
-    }
-    if (mode != RUN_CONSOLE) {
-        return mode == RUN_SERVE ? serve() : golden();
-    }
     g_hal_drives = 0;
     again_from_environment();
     for (int command = 4; command < argc; command++) {
@@ -287,4 +287,29 @@ int main(int argc, char **argv)
     free(seen);
     printf("console %s: %s\n", argv[2], ok ? "ok" : "FAILED");
     return ok ? 0 : 1;
+}
+
+int main(int argc, char **argv)
+{
+    setvbuf(stdout, NULL, _IOLBF, 0);
+    truth_t truth;
+    if (argc == 2 && !strcmp(argv[1], "idrows")) {
+        return id_rows();
+    }
+    run_mode_t mode = run_mode(argc, argv);
+    if (mode == RUN_USAGE || !truth_by_id(argv[2], &truth)) {
+        fprintf(stderr, "usage: backtest console TRUTH NEEDLES CMD... | lcdtrace TRUTH CMD... | golden TRUTH | serve TRUTH | idrows\n");
+        return 2;
+    }
+    if (mode != RUN_CONSOLE && mode != RUN_TRACE && !built_for(&truth)) {
+        return 2;
+    }
+    setup(&truth, mode == RUN_SERVE ? serve_sink : sim_op_sink);
+    if (mode == RUN_TRACE) {
+        return trace(argc, argv);
+    }
+    if (mode != RUN_CONSOLE) {
+        return mode == RUN_SERVE ? serve() : golden();
+    }
+    return console_run(argc, argv);
 }

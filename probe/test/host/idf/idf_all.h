@@ -104,6 +104,7 @@ void *heap_caps_malloc(size_t n, uint32_t caps);
 size_t heap_caps_get_free_size(uint32_t caps);
 size_t heap_caps_get_largest_free_block(uint32_t caps);
 void esp_rom_delay_us(uint32_t us);
+int64_t esp_timer_get_time(void);
 
 /* ---- gpio ----------------------------------------------------------------- */
 typedef int gpio_num_t;

@@ -288,6 +288,10 @@ int world_pad_level(int g)
     if (bus >= 0) {
         return bus;
     }
+    int display = lcdread_level(g);
+    if (display >= 0) {
+        return display;
+    }
     if (g_gpio.mode[g] == GM_INPUT && button_down(g)) {
         return 0;
     }
@@ -477,6 +481,7 @@ void world_note_drive(int g, int level, bool peripheral)
 void world_gpio_written(int g)
 {
     i2cbus_written(g);
+    lcdread_written(g);
     for (int k = 0; k < 3; k++) {
         if (g == T.init_spi[k]) {
             decode_3wire(g);
