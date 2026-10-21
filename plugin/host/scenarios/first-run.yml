@@ -134,16 +134,13 @@ steps:
       verb: follow.1
       open: plugin-manager
       follows: sets/desk/firmware.json
-      text:
-        # Deliberately not "installing": nothing is being installed yet, and a
-        # note that said so would describe a progress bar that does not exist.
-        pm_note: following desk
-      ota: {installs: 0, restarts: 0}
+      # Following checks the channel at once (OTA-3), so the install starts here and clears the glass (OTA-14).
+      ota: {installs: 1}
       uicheck: 5
 
   - name: install
     do: wait
-    ms: 70000                 # OTA-3's minute on the harness clock: 0.1 s of real time
+    ms: 70000                 # the restart the install ends in, on the harness clock
     expect:
       ota: {installs: 1, restarts: 1, state: pending_verify}
       follows: sets/desk/firmware.json

@@ -17,7 +17,7 @@ CONFIG_ESP_TLS_INSECURE=n
 # A TLS session holds its record buffers for as long as the connection is
 # open, sized for a maximum-length record whether or not a byte is moving:
 # they are the largest thing this firmware asks a heap for, and between the
-# once-a-minute manifest polls they are holding internal DRAM to do nothing.
+# hourly manifest polls they are holding internal DRAM to do nothing.
 # CONFIG_MBEDTLS_DYNAMIC_BUFFER makes mbedTLS allocate them per record and
 # release them again - a small cache buffer at rest, a right-sized RX buffer
 # while a record is being read - so what mbedtls_ssl_setup() takes falls by

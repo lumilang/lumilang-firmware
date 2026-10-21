@@ -671,7 +671,7 @@ def run(harness, path, outdir):
     while todo:
         im = images[current]
         # What the store publishes on the *other* channel, in the shape
-        # panel_ota.c already fetches once a minute. The version is the set id
+        # panel_ota.c already fetches every hour. The version is the set id
         # PLG-5 puts in the app version string, which is what makes "is this
         # newer" a question the panel can answer about a set rather than about
         # a build.

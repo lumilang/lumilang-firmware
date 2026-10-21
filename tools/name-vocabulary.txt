@@ -17,6 +17,7 @@ tcp  # IETF protocol name
 udp  # IETF protocol name
 tls  # IETF protocol name
 dns  # IETF protocol name
+etag  # HTTP entity tag, RFC 9110 header name
 mdns  # IETF protocol name
 ip  # Internet Protocol
 json  # data format name

@@ -128,6 +128,14 @@ esp_http_client_handle_t esp_http_client_init(const esp_http_client_config_t *co
     return &s_client;
 }
 
+/* Accepted and not modelled: this double answers 200 and sends no ETag, so a host panel never asks conditionally. */
+esp_err_t esp_http_client_set_header(esp_http_client_handle_t client, const char *key, const char *value)
+{
+    (void) key;
+    (void) value;
+    return client ? ESP_OK : ESP_ERR_INVALID_ARG;
+}
+
 esp_err_t esp_http_client_open(esp_http_client_handle_t client, int write_len)
 {
     (void) write_len;

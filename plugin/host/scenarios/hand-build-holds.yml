@@ -1,35 +1,12 @@
-# A hand-built image follows the store, fetches the manifest, and installs
-# nothing over itself.
-#
-# the version carries the build, and a hand build holds:
+# A hand-built image follows the store, fetches the manifest, and installs nothing over itself.
 # @req OTA-5
-# down the update path the panel already had:
 # @req OTA-3
-# a scenario is a file, not a script:
 # @req LAB-6
-# every millisecond below is on the harness's own clock:
 # @req LAB-7
 #
-#     python3 plugin/host/harness.py os --scenario plugin/host/scenarios/hand-build-holds.yml \
-#                                       --out /tmp/hand-build-holds
+#     python3 plugin/host/harness.py os --scenario plugin/host/scenarios/hand-build-holds.yml --out /tmp/hand-build-holds
 #
-# plugin/host/scenarios/README.md is the vocabulary. This file is the argument.
-#
-# Why this is a scenario
-# ----------------------
-# first-run.yml is the loop working: follow a set, wait the minute, restart
-# into it. This is the same loop on an image whose build is `dev`, and the
-# interesting assertion is about something that does not happen. Before OTA-5
-# every hand-built diagnostic image was replaced by the store's within a
-# minute of reaching Wi-Fi, silently, and the report that came back from the
-# board was about an image nobody had chosen. So: the same tap, the same
-# minute, and `installs: 0` - twice, because "it did not install yet" and "it
-# holds" look identical after one tick.
-#
-# What this cannot show, said here rather than left to be assumed: FOLLOW
-# RELEASE. The host tier feeds no control channel, so the verb that lifts the
-# hold is exercised on the emulator (`espsim send FOLLOW`), and the hold's own
-# log line goes to stderr here - run this with HOST_LOG=warn to read it.
+# FOLLOW RELEASE needs a control channel this tier lacks; the emulator covers it (`espsim send FOLLOW`).
 
 scenario: hand-build-holds
 title: A hand-built image is not replaced by the store
@@ -99,8 +76,8 @@ steps:
       follows: sets/desk/firmware.json
       ota: {installs: 0, restarts: 0}
 
-  # OTA-3's minute. The watch fetches the manifest, sees a different version,
-  # and - because this image is a hand build - does not install it.
+  # Following checks the channel at once (OTA-3). The watch fetches the manifest,
+  # sees a different version, and - because this image is a hand build - does not install it.
   - name: held
     do: wait
     ms: 70000
@@ -109,10 +86,10 @@ steps:
       follows: sets/desk/firmware.json
       ota: {fetches: 1, installs: 0, restarts: 0, state: valid}
 
-  # And again, because one tick cannot tell "not yet" from "holds".
+  # And again within the hour, because one check cannot tell "not yet" from "holds".
   - name: still-held
     do: wait
-    ms: 60000
+    ms: 3600000
     expect:
       image: bench
       open: plugin-manager

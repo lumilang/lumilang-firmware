@@ -1439,7 +1439,7 @@ static const struct {
     { "NEXTAPP",  7, &s_next_app,       "@@OK NEXTAPP\n"  },
     /* The swipe strip (UI-23), which nothing else in this image opens. A verb
      * rather than a home screen, a gesture or a setting because `disp/admin`
-     * follows `main` and self-updates within the minute: a new screen that
+     * follows `main` and self-updates within the hour: a new screen that
      * boots by default is a fleet-wide change the moment it merges, and this
      * one is new. Ask for it and you get it; do nothing and the panel is
      * exactly the panel it was. @req UI-23 */

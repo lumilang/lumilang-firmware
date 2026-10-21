@@ -25,6 +25,7 @@
 #include "esp_https_ota.h"
 #include "esp_log.h"
 #include "esp_ota_ops.h"
+#include "esp_random.h"
 #include "esp_timer.h"
 #include "freertos/FreeRTOS.h"
 #include "freertos/task.h"
@@ -36,6 +37,7 @@
 
 #include "ota_manifest.h"
 #include "ota_probation.h"
+#include "ota_rhythm.h"
 #include "ota_screen.h"
 #include "panel.h"
 #include "panel_outputs_esp.h"
@@ -58,6 +60,7 @@ static const char *TAG = "ota";
 static volatile bool s_running;
 static panel_ota_cb_t s_cb;
 static TaskHandle_t s_watch;        /* runs a manual check too, once it exists */
+static volatile bool s_person_check, s_wake_check, s_check_now, s_forget_etag;   /* set before s_watch is notified */
 
 /* Measured use 5,476 B at most in QEMU; kept at 8 KB because mbedTLS depth varies by chain, PSRAM and IDF. */
 #define OTA_STACK 8192
@@ -128,6 +131,7 @@ void panel_ota_hold(bool hold)
 {
     s_hold = hold ? 1 : 0;
     s_hold_said = false;
+    if (!hold) s_forget_etag = true;   /* a 304 would repeat the held verdict */
     if (hold) {
         ESP_LOGW(TAG, "holding: %s will not be replaced by the channel until "
                       "FOLLOW RELEASE or a reboot", panel_ota_running_version());
@@ -151,7 +155,7 @@ static void report(int pct, const char *state)
     }
 }
 
-/* The version last refused, so the watch does not download it again every minute; kept in NVS, because a sleeper
+/* The version last refused, so the watch does not download it again at every check; kept in NVS, because a sleeper
  * boots at every wake and RAM would forget it. @req OTA-4 */
 static char s_refused[sizeof(((esp_app_desc_t *) 0)->version)];
 static char s_rolled_back[sizeof(s_refused)];
@@ -457,7 +461,7 @@ static bool manifest_accept(const char *url, const cJSON *j, char *version, size
                  target ? target : "?");
     } else if (!store_table_ok(cJSON_GetStringValue(cJSON_GetObjectItem(offer, "table")), target,
                                panel_chain_table() ? "chain-4mb" : NULL)) {
-        /* @req OTA-11 - otherwise a chain board would order, fail and retry the chip's image every minute. */
+        /* @req OTA-11 - otherwise a chain board would order, fail and retry the chip's image at every check. */
         ESP_LOGW(TAG, "%s names no image for this board's flash layout - not installing", url);
     } else if (cJSON_IsString(version_item) && cJSON_IsString(url_item)) {
         const char *pick = manifest_pick(offer, url_item->valuestring);
@@ -471,6 +475,18 @@ static bool manifest_accept(const char *url, const cJSON *j, char *version, size
                       "- not installing", url, key ? key : "(unsigned image)");
     }
     return false;
+}
+
+typedef enum { MANIFEST_FAILED, MANIFEST_UNCHANGED, MANIFEST_NOTHING, MANIFEST_FOUND } manifest_t;
+
+/* The reply's ETag into user_data, left empty when it would not fit. */
+static esp_err_t etag_seen(esp_http_client_event_t *event)
+{
+    if (event->event_id == HTTP_EVENT_ON_HEADER && event->user_data && !strcasecmp(event->header_key, "ETag")
+        && strlen(event->header_value) < OTA_RHYTHM_ETAG_MAX) {
+        strcpy(event->user_data, event->header_value);
+    }
+    return ESP_OK;
 }
 
 /* Up to cap-1 bytes of the response, NUL-terminated; the byte count. */
@@ -490,34 +506,41 @@ static int read_body(esp_http_client_handle_t c, char *buf, int cap)
  * records for a firmware download and ignoring a max_fragment_length
  * request outright, so the buffer cannot shrink while this call
  * reaches that origin. */
-static bool fetch_manifest(const char *url, char *version, size_t vn,
-                           char *bin, size_t bn)
+static manifest_t fetch_manifest(const char *url, const char *condition, char *etag, char *version,
+                                 size_t version_size, char *bin, size_t bin_size)
 {
     esp_http_client_config_t cfg = {
         .url = url,
         .crt_bundle_attach = esp_crt_bundle_attach,
         .timeout_ms = 10000,
+        .event_handler = etag_seen,
+        .user_data = etag,
     };
     esp_http_client_handle_t c = esp_http_client_init(&cfg);
     if (!c) {
-        return false;
+        return MANIFEST_FAILED;
     }
-    bool ok = false;
+    if (condition) esp_http_client_set_header(c, "If-None-Match", condition);
+    manifest_t verdict = MANIFEST_FAILED;
     enum { MANIFEST_MAX = 1024 };   /* the shipped set's channel was 610 B, past the old 512 */
     if (esp_http_client_open(c, 0) == ESP_OK) {
         esp_http_client_fetch_headers(c);
         int status = esp_http_client_get_status_code(c);
+        ota_reply_t reply = ota_rhythm_reply(status, condition != NULL);
         /* Taken once the status says there is a manifest to read, so it is
          * not held through the handshake, and a 404's page is never read. */
-        char *body = status == 200 ? malloc(MANIFEST_MAX) : NULL;
+        char *body = reply == OTA_REPLY_READ ? malloc(MANIFEST_MAX) : NULL;
         int got = body ? read_body(c, body, MANIFEST_MAX) : 0;
         if (got > 0) {
             cJSON *j = cJSON_Parse(body);
             if (j) {
                 s_origin_answered = true;   /* @req OTA-4: what probation waits for */
-                ok = manifest_accept(url, j, version, vn, bin, bn);
+                verdict = manifest_accept(url, j, version, version_size, bin, bin_size) ? MANIFEST_FOUND
+                                                                                        : MANIFEST_NOTHING;
                 cJSON_Delete(j);
             }
+        } else if (reply == OTA_REPLY_UNCHANGED) {
+            verdict = MANIFEST_UNCHANGED;
         } else {
             ESP_LOGW(TAG, "manifest returned %d", status);
         }
@@ -525,7 +548,7 @@ static bool fetch_manifest(const char *url, char *version, size_t vn,
     }
     esp_http_client_close(c);
     esp_http_client_cleanup(c);
-    return ok;
+    return verdict;
 }
 
 /* The host tier's stand-ins for panel_chain.c. Never weak on a target: a weak definition here would
@@ -666,49 +689,32 @@ static void install(const char *version, const char *bin, bool asked)
     if (draws) ota_screen_failed(why);
 }
 
-/* The followed manifest's verdict into version/bin; false when it could not be read. The url leaves the stack before an install. */
-static __attribute__((noinline)) bool fetch_followed(char *version, size_t vn, char *bin, size_t bn)
+/* The followed manifest's verdict, asked with If-None-Match `condition` unless NULL; the url leaves the stack before an install. */
+static __attribute__((noinline)) manifest_t fetch_followed(const char *condition, char *etag, char *version,
+                                                           size_t version_size, char *bin, size_t bin_size)
 {
-    char murl[256];
-    manifest_url(murl, sizeof(murl));
-    bool got = fetch_manifest(murl, version, vn, bin, bn);
+    char followed[256];
+    manifest_url(followed, sizeof(followed));
+    manifest_t got = fetch_manifest(followed, condition, etag, version, version_size, bin, bin_size);
     note_checked();
     return got;
 }
 
-/* One check. Returns true when an update was found and started. */
-static __attribute__((noinline)) bool check(bool announce_no_change)
+/* A person's check, whose claim panel_ota_start() took: unconditional, said on the glass at each step. */
+static __attribute__((noinline)) void manual_check(void)
 {
     char version[48] = "", bin[320];
-    if (announce_no_change) {
-        report(0, "checking");
+    report(0, "checking");
+    manifest_t got = fetch_followed(NULL, NULL, version, sizeof(version), bin, sizeof(bin));
+    if (got != MANIFEST_FOUND) {
+        report(0, got == MANIFEST_NOTHING ? "nothing published for this panel" : "could not reach the update page");
+    } else if (!strcmp(version, panel_ota_running_version())) {
+        report(100, "already up to date");
+    } else if (holding(version)) {
+        report(100, "held - not installing");
+    } else {
+        install(version, bin, true);
     }
-    if (!fetch_followed(version, sizeof(version), bin, sizeof(bin))) {
-        if (announce_no_change) {
-            report(0, "could not reach the update page");
-        }
-        return false;
-    }
-    if (!strcmp(version, panel_ota_running_version())) {
-        if (announce_no_change) {
-            report(100, "already up to date");
-        }
-        return false;
-    }
-    if (holding(version)) {
-        if (announce_no_change) {
-            report(100, "held - not installing");
-        }
-        return false;
-    }
-    install(version, bin, announce_no_change);
-    return true;
-}
-
-/* A check asked for by a person, whose claim panel_ota_start() took. */
-static void manual_check(void)
-{
-    check(true);
     panel_ota_release();
 }
 
@@ -719,42 +725,43 @@ static void ota_task(void *arg)
 }
 
 /* One unattended pass. Its own frame, so a manual check run from the wait below does not stack on these buffers. */
-static __attribute__((noinline)) bool watch_pass(int *failures)
+static __attribute__((noinline)) ota_check_t watch_pass(ota_rhythm_t *rhythm)
 {
     /* Wi-Fi first because it takes nothing back: the claim is what has to
      * be released again, so it is taken last and only once this pass is
      * actually going to use the partition. */
     if (!panel_wifi_is_connected() || !panel_ota_claim()) {
-        return false;
+        return OTA_CHECK_SKIPPED;
     }
-    char version[48] = "", bin[320];
-    if (!fetch_followed(version, sizeof(version), bin, sizeof(bin))) {
-        if ((*failures)++ == 0) {
-            ESP_LOGW(TAG, "update page unreachable - will keep trying "
-                          "quietly");
+    if (s_forget_etag) {
+        s_forget_etag = false;
+        ota_rhythm_remember(rhythm, NULL);
+    }
+    char version[48] = "", bin[320], etag[OTA_RHYTHM_ETAG_MAX] = "";
+    manifest_t got = fetch_followed(ota_rhythm_condition(rhythm), etag, version, sizeof(version), bin, sizeof(bin));
+    if (got == MANIFEST_FAILED) {
+        if (rhythm->failures == 0) {
+            ESP_LOGW(TAG, "update page unreachable - will keep trying quietly, less often each time");
         }
         panel_ota_release();
-        return false;
+        return OTA_CHECK_FAILED;
     }
-    if (*failures) {
-        ESP_LOGI(TAG, "update page reachable again after %d attempts",
-                 *failures);
-        *failures = 0;
+    if (rhythm->failures) {
+        ESP_LOGI(TAG, "update page reachable again after %u attempts", (unsigned) rhythm->failures);
     }
-    if (!strcmp(version, panel_ota_running_version())
-        || !strcmp(version, s_refused) || holding(version)) {
-        panel_ota_release();
-        return true;
+    bool install_now = got == MANIFEST_FOUND && strcmp(version, panel_ota_running_version())
+                       && strcmp(version, s_refused) && !holding(version);
+    if (!install_now && got != MANIFEST_UNCHANGED) {
+        ota_rhythm_remember(rhythm, etag);   /* only a nothing-to-install verdict may be repeated by a 304 */
+    } else if (install_now) {
+        ESP_LOGI(TAG, "a newer firmware is published (%s, running %s) - "
+                      "installing it", version, panel_ota_running_version());
+        report(0, "updating");
+        install(version, bin, false);      /* reboots, or leaves the board untouched */
     }
-    ESP_LOGI(TAG, "a newer firmware is published (%s, running %s) - "
-                  "installing it", version, panel_ota_running_version());
-    report(0, "updating");
-    install(version, bin, false);      /* reboots, or leaves the board untouched */
     panel_ota_release();
-    return true;
+    return OTA_CHECK_REACHED;
 }
-
-static volatile bool s_wake_check;
 
 bool panel_ota_wake_check(void)
 {
@@ -764,33 +771,53 @@ bool panel_ota_wake_check(void)
     return true;
 }
 
-/* A notification is a person's check, or a sleeping panel's own at a wake. */
-static void run_asked(int *failures)
+void panel_ota_channel_changed(void)
 {
-    if (!s_wake_check) {
-        manual_check();
-        return;
-    }
-    s_wake_check = false;
-    power_update_finished(watch_pass(failures));
+    s_forget_etag = true;
+    if (!s_watch) return;
+    s_check_now = true;
+    xTaskNotifyGive(s_watch);
 }
 
-/* The watch: the manifest once a minute, installed unasked when it differs;
- * probation undoes a bad image, and an unreachable page is logged on entry and exit only. */
+/* A notification is a person's check, a sleeping panel's own at a wake, or both: one take clears both. */
+static void run_asked(ota_rhythm_t *rhythm)
+{
+    if (s_person_check) {
+        s_person_check = false;
+        manual_check();
+    }
+    if (s_wake_check) {
+        s_wake_check = false;
+        ota_check_t outcome = watch_pass(rhythm);
+        ota_rhythm_next(rhythm, outcome, false);
+        power_update_finished(outcome == OTA_CHECK_REACHED);
+    }
+}
+
+/* The watch: a check a minute after the network first came up, then hourly at this boot's own phase, installed
+ * unasked when it differs; probation undoes a bad image, and an unreachable page is logged on entry and exit only. */
 static void watch_task(void *arg)
 {
-    int failures = 0;
+    ota_rhythm_t rhythm;
+    ota_rhythm_begin(&rhythm, esp_random());
+    uint32_t wait_seconds = OTA_RHYTHM_BOOT_SECONDS;
     UBaseType_t least = (UBaseType_t) -1;
 
     for (;;) {
-        /* A manual check (claimed by panel_ota_start()) runs mid-wait; the minute keeps counting. */
-        TickType_t due = xTaskGetTickCount() + pdMS_TO_TICKS(60000);
-        for (TickType_t now; (int32_t) (due - (now = xTaskGetTickCount())) > 0;) {
+        /* A person's check runs mid-wait and leaves the schedule alone; a followed channel ends the wait. */
+        TickType_t due = xTaskGetTickCount() + pdMS_TO_TICKS(1000) * wait_seconds;
+        for (TickType_t now; !s_check_now && (int32_t) (due - (now = xTaskGetTickCount())) > 0;) {
             if (ulTaskNotifyTake(pdTRUE, due - now)) {
-                run_asked(&failures);
+                run_asked(&rhythm);
             }
         }
-        if (!power_updates_follow_wakes()) watch_pass(&failures);   /* a sleeper checks at a wake, by the clock in its record */
+        s_check_now = false;
+        wait_seconds = OTA_RHYTHM_BOOT_SECONDS;
+        if (!power_updates_follow_wakes()) {   /* a sleeper checks at a wake, by the clock in its record */
+            ota_check_t outcome = watch_pass(&rhythm);
+            wait_seconds = ota_rhythm_next(&rhythm, outcome, panel_ota_unconfirmed());
+            if (outcome != OTA_CHECK_SKIPPED) ESP_LOGI(TAG, "next manifest check in %u s", (unsigned) wait_seconds);
+        }
         /* Said each time it shrinks, so a board's log shows its real stack margin. */
         UBaseType_t left = uxTaskGetStackHighWaterMark(NULL);
         if (left < least) {
@@ -808,7 +835,7 @@ void panel_ota_watch_start(panel_ota_cb_t progress)
     refusal_load();
     rolled_back_note();
     xTaskCreate(watch_task, "ota_watch", OTA_STACK, NULL, 3, &s_watch);
-    ESP_LOGI(TAG, "running %s, checking for a newer one every minute%s",
+    ESP_LOGI(TAG, "running %s, checking for a newer one in a minute, then hourly%s",
              panel_ota_running_version(),
              held() ? " - holding: a hand build is not replaced by the store"
                     : "");
@@ -830,6 +857,7 @@ void panel_ota_start(panel_ota_cb_t progress)
     }
     s_cb = progress;
     if (s_watch) {
+        s_person_check = true;
         xTaskNotifyGive(s_watch);
         return;
     }

@@ -1,18 +1,5 @@
 #pragma once
-/*
- * Which manifest this panel follows, and whether it is allowed to.
- *
- * Under PLG-1 a plugin set is composed into an image, so "installing a plugin"
- * is not a download onto the device: it is a change of which manifest the
- * panel tracks. Everything after that is the update path panel_ota.c already
- * has - OTA-3's once-a-minute check, OTA-2's probation, OTA-4's rollback -
- * because it is that path and not a second one.
- *
- * Which makes the URL the whole of the new attack surface, and the reason
- * these three predicates are in a file with no IDF in it: they are the part
- * that can be got wrong, and panel/test/test_store_url.c compiles them with cc
- * and asks them the awkward questions.
- */
+/* Which manifest this panel follows; the url is the store's whole attack surface, so it is checked here with no IDF (test_store_url.c). */
 /* @req PLG-1 */
 /* @req PLG-5 */
 /* @req OTA-3 */

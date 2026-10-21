@@ -3,25 +3,7 @@
  * @req OTA-3
  * @req BIZ-11
  *
- * Following a set from the store.
- *
- * This is the entire device-side of "install a plugin", and it is four lines
- * of NVS. That is not an accident and it is the argument for the whole design:
- * a plugin set is composed into an image (PLG-1), the image is announced by a
- * manifest, the panel already fetches a manifest once a minute and installs
- * anything newer (OTA-3), and the set identifier already travels in the
- * version string (PLG-5). So the only thing missing was choosing *which*
- * manifest - and that is a string in the store panel_ota.c already reads.
- *
- * Nothing here downloads, verifies, writes flash or reboots. If it did, this
- * would be a second update path, and OTA-2's signing and probation and OTA-4's
- * recoverability would have to be built again beside it, worse. A store that
- * needs a new way to reach a device has misunderstood the device.
- *
- * BIZ-11 falls out of the same shape: a take-down is a set composed without
- * the plugin, published to the channel this panel is already following. The
- * panel does not need to be told a plugin was withdrawn; it takes the next
- * image the way it takes any other.
+ * Following a set from the store is one NVS string panel_ota.c reads; nothing here downloads, or there would be two install paths.
  */
 #include <stdio.h>
 #include <string.h>
@@ -87,12 +69,10 @@ esp_err_t panel_store_follow(const char *url, char *why, size_t whyn)
         snprintf(why, whyn, "could not save it: %s", esp_err_to_name(err));
         return err;
     }
-    /* Deliberately not restarting and deliberately not fetching. The watch
-     * task checks within the minute and installs what it finds, which is the
-     * behaviour a panel on a wall already has; a special path that installed
-     * immediately would be a second one to get right. */
+    /* Not fetching here: the watch's own pass checks now, so there is one install path. */
     ESP_LOGI(TAG, "now following %s - the next check installs whatever it "
                   "names", url);
+    panel_ota_channel_changed();
     return ESP_OK;
 }
 
@@ -111,5 +91,8 @@ esp_err_t panel_store_unfollow(void)
         err = nvs_commit(h);
     }
     nvs_close(h);
+    if (err == ESP_OK) {
+        panel_ota_channel_changed();
+    }
     return err;
 }

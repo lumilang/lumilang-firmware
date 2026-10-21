@@ -1794,12 +1794,6 @@
    "lines": 11,
    "words": 105
   },
-  "panel/main/panel_store.c::bff876ebcc": {
-   "file": "panel/main/panel_store.c",
-   "line": 1,
-   "lines": 25,
-   "words": 229
-  },
   "panel/main/panel_time.c::ffbf89ff69": {
    "file": "panel/main/panel_time.c",
    "line": 1,
@@ -1877,12 +1871,6 @@
    "line": 51,
    "lines": 15,
    "words": 171
-  },
-  "panel/main/store_url.h::155f4e5411": {
-   "file": "panel/main/store_url.h",
-   "line": 2,
-   "lines": 14,
-   "words": 132
   },
   "panel/main/store_url.h::7ec1379f75": {
    "file": "panel/main/store_url.h",
@@ -3503,12 +3491,6 @@
    "line": 1,
    "lines": 34,
    "words": 272
-  },
-  "plugin/host/scenarios/hand-build-holds.yml::107b71ee0f": {
-   "file": "plugin/host/scenarios/hand-build-holds.yml",
-   "line": 1,
-   "lines": 32,
-   "words": 263
   },
   "plugin/host/scenarios/pool-worst-case.yml::ecb862c722": {
    "file": "plugin/host/scenarios/pool-worst-case.yml",

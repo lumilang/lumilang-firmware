@@ -291,6 +291,10 @@ $CC -o "$OUT/test_ota_manifest" ../../panel/test/test_ota_manifest.c ../../panel
     ../../panel/main/store_url.c "$CJSON/cJSON.c" -I../../panel/main -I"$CJSON"
 run test_ota_manifest
 
+# @req OTA-3: the unattended check's rhythm, against a fake clock and a fake page.
+$CC -o "$OUT/test_ota_rhythm" ../../panel/test/test_ota_rhythm.c ../../panel/main/ota_rhythm.c -I../../panel/main
+run test_ota_rhythm
+
 # @req DEV-21: cJSON at the nesting limit the panel image compiles it with.
 CJSON_LIMIT=$(sed -n 's/^CONFIG_CJSON_NESTING_LIMIT=\([0-9][0-9]*\)$/\1/p' ../../panel/sdkconfig.defaults)
 [ -n "$CJSON_LIMIT" ] || { echo "CONFIG_CJSON_NESTING_LIMIT not found in panel/sdkconfig.defaults"; exit 1; }

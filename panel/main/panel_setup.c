@@ -1389,8 +1389,8 @@ static void cmd_follow(char *args)
     }
     panel_store_channel(url, sizeof(url));
     emit("{\"t\":\"store\",\"stored\":true,\"following\":\"%s\","
-         "\"version\":\"%s\",\"note\":\"saved. Nothing is downloaded "
-         "now: the once-a-minute check installs whatever this manifest names, "
+         "\"version\":\"%s\",\"note\":\"saved. The update check runs "
+         "now and installs whatever this manifest names, "
          "signed and on probation like any other image.\"}",
          url, app ? app->version : "?");
     ESP_LOGI(TAG, "following %s", url);

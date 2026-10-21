@@ -3,7 +3,7 @@
 cmake_minimum_required(VERSION 3.16)
 
 # The plugin set identifier travels in the app version string, so the
-# once-a-minute manifest check in panel_ota.c compares plugin sets with the
+# hourly manifest check in panel_ota.c compares plugin sets with the
 # version comparison it already has (OTA-3) instead of growing a second update
 # path. plugc.py sets this; a hand-run `idf.py build` gets the default and says
 # so, which is what an uncomposed panel application is.

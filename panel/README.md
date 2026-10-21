@@ -71,7 +71,7 @@ the parts that are missing are missing on purpose:
 
 | built now | deferred to OTA-2 |
 | --- | --- |
-| a manifest with a version, fetched once a minute | image signatures verified against a key on the device |
+| a manifest with a version, fetched hourly, 304 when unchanged | image signatures verified against a key on the device |
 | TLS against the certificate bundle | refusing an image older than the running one |
 | two app slots and automatic rollback | a health check that tests the device is doing its job, not just that it booted |
 | a version the device knows and displays | a documented path for a vendor to use their own key and manifest |
