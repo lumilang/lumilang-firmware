@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 # @req HW-146 @req CI-42
-"""lumilang-tools' board-fingerprint corpus.json, library.json and vectors/*.json, generated from this tree's boards when something reads them.
+"""lumilang-tools' board-fingerprint corpus.json, library.json, model/corpus-pins.json and vectors/*.json, generated from this tree's boards when something reads them.
 
     tools/fingerprint_data.py generate   write them now (lumilang-tools/scripts/generate-board-data.sh on this tree)
     tools/fingerprint_data.py ensure     write them when missing or older than the boards and generators they come from; what a reader calls first
@@ -17,7 +17,7 @@ sys.path.insert(0, str(ROOT / "tools"))
 import derived_cache  # noqa: E402
 
 PACKAGE = ROOT / "lumilang-tools" / "packages" / "board-fingerprint"
-GENERATED = ("corpus.json", "library.json", "firmware-drives.json", "vectors/rank.json")
+GENERATED = ("corpus.json", "library.json", "firmware-drives.json", "model/corpus-pins.json", "vectors/rank.json")
 SOURCES = [*sorted((ROOT / "boards").glob("*.yml")), ROOT / "boards" / "reference" / "boards", ROOT / "tools" / "boardview.py", PACKAGE / "corpus-maps.json", PACKAGE / "library", PACKAGE / "python", PACKAGE / "vectors" / "inputs"]
 
 
