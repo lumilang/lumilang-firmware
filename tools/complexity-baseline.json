@@ -197,8 +197,8 @@
    130
   ],
   "panel/main/main.c::lvgl_task": [
-   19,
-   155
+   18,
+   132
   ],
   "panel/main/panel_display.c::panel_display_start": [
    16,
@@ -218,7 +218,7 @@
   ],
   "panel/main/ui_settings.c::build": [
    21,
-   406
+   405
   ],
   "panel/test/lumilangprof/bench_lumilang.c::main": [
    25,
@@ -329,12 +329,12 @@
    60
   ],
   "plugin/host/scenario.py::grade": [
-   61,
+   60,
    105
   ],
   "plugin/host/scenario.py::run": [
-   43,
-   189
+   40,
+   188
   ],
   "plugin/plugc.py::build": [
    13,
@@ -669,6 +669,6 @@
   "ccn": 15,
   "length": 100
  },
- "measured": 21501,
+ "measured": 22270,
  "why": "Today's complexity, so that tomorrow's may not be worse. See tools/complexcheck.py. These numbers may only go down."
 }

@@ -249,7 +249,7 @@ KNOWN_EXPECT = {"image", "open", "at_home", "present", "absent", "text",
                 "theme", "bg", "rotation", "stored_rotation", "setup_line", "light_level"}
 KNOWN_STEP = {"name", "do", "target", "taps", "ms", "after_ms", "hold_ms",
               "x", "y", "dx", "dy", "across", "line", "expect", "doc", "state"}
-OTA_STATES = {"valid": 1, "pending_verify": 1, "undefined": 0}
+OTA_STATES = {1: "pending_verify", 3: "invalid"}   # esp_ota_img_states_t; any other value reads as valid
 # boards/README.md's role sets (tools/test_boards.py holds the two equal), in the order the keys are declared. @req HW-42
 KEY_ROLE_SETS = [("scan",), ("step", "act"), ("prev", "next", "act"), ("prev", "next", "act", "back"),
                  ("up", "down", "left", "right", "act"), ("up", "down", "left", "right", "act", "back"),
@@ -562,7 +562,7 @@ def grade(step, want, ctx):
         say("the channel this panel follows", step["follow"], want["follows"])
     for key, value in (want.get("ota") or {}).items():
         if key == "state":
-            got = "pending_verify" if step["ota_state"] == 1 else "valid"
+            got = OTA_STATES.get(step["ota_state"], "valid")
             if got != value:
                 say("the slot state", got, value)
         elif step.get(f"ota_{key}", step.get(key)) != value:
@@ -603,6 +603,16 @@ def _panel_doc(panel):
             "nav": panel.get("nav", "gesture"), "keys": list(keys.values()), "key_roles": list(keys),
             "touch": panel.get("touch", True), "dpi": panel.get("dpi", 0),
             "dimmable": panel.get("dimmable", False)}
+
+
+def published(images, by_channel, current, follow):
+    """The image the store's manifest names while `current` runs: another channel's until the panel follows its own,
+    then its own, or none when it says `origin: dark` (OTA-4)."""
+    image = images[current]
+    if follow and by_channel.get(image.get("store_id")) == current:
+        return None if image.get("origin") == "dark" else image
+    other = [name for name in by_channel.values() if name != current]
+    return images[other[0]] if other else None
 
 
 def run(harness, path, outdir):
@@ -665,8 +675,7 @@ def run(harness, path, outdir):
         # PLG-5 puts in the app version string, which is what makes "is this
         # newer" a question the panel can answer about a set rather than about
         # a build.
-        other = [n for n in by_channel.values() if n != current]
-        publish = images[other[0]] if other else None
+        publish = published(images, by_channel, current, follow)
         run_doc = {
             **_panel_doc(panel),
             "tick_ms": timing.get("tick", 33),

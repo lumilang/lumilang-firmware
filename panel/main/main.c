@@ -41,6 +41,7 @@
 #include "panel_plug_req.h"
 #include "panel_plug_install.h"
 #include "panel_globals.h"
+#include "ota_probation.h"
 #include "ota_screen.h"
 #include "panel_time.h"
 #include "plug.h"
@@ -525,6 +526,26 @@ static void on_wifi(bool connected)
     }
 }
 
+/* One look at an image on probation; true once nothing is left to decide. @req OTA-4 */
+static bool probation_step(uint32_t loop_ms)
+{
+    static bool said;
+    ota_probation_t verdict = ota_probation_verdict(loop_ms, panel_wifi_have_creds(), panel_ota_origin_answered());
+    if (verdict == OTA_PROBATION_CONFIRM) {
+        panel_ota_confirm();
+    } else if (verdict == OTA_PROBATION_ROLL_BACK) {
+        if (panel_ota_unconfirmed()) panel_ota_rollback();   /* setup may have confirmed it meanwhile */
+    } else {
+        if (loop_ms >= OTA_PROBATION_MINIMUM_MS && !said) {
+            said = true;
+            ESP_LOGW(TAG, "this image has not reached its update origin yet: it rolls back in %u s unless it does",
+                     (unsigned) ((OTA_PROBATION_DEADLINE_MS - loop_ms) / 1000));
+        }
+        return false;
+    }
+    return true;
+}
+
 /* LVGL wants one thread and only one. Everything that touches a widget runs
  * here; everything else leaves a value behind for a timer to pick up. */
 static void lvgl_task(void *arg)
@@ -603,32 +624,20 @@ static void lvgl_task(void *arg)
     panel_gesture_enable(true);
 #endif
 
-    /* What has to be true before an image is kept.
-     *
-     * "The panel drew something" was the old answer and it is the wrong one,
-     * because it is not the property whose loss cannot be undone. The
-     * bootloader's rollback catches an image that crashes. It does not catch
-     * an image that boots, draws a screen, marks itself valid and cannot
-     * reach the network - and that image is the real brick: it works, it is
-     * permanent, and no future update can ever reach it to replace it. A
-     * device is recoverable exactly as long as it can still be updated, so
-     * that is the thing probation has to test.
-     *
-     * The exception is a board with no credentials at all. It has nothing to
-     * connect to, so demanding a connection would refuse every image on a
-     * fresh board - and rolling back would only reach an equally unprovisioned
-     * one. A panel in that state is reachable by the person standing at it,
-     * which is the recoverable case, so it confirms.
-     *
-     * An image that meets neither is simply never confirmed. It keeps running
-     * - it may be perfectly usable - and the next reboot returns to the last
-     * image that could reach the network. Nothing here forces that reboot:
-     * the conservative action is to do nothing and let the fault be undone by
-     * the first thing that restarts the board. @req OTA-4 */
+    /* Kept only once its update origin answers, since an address is not reachability; else rolled back at the
+     * deadline, because on mains nothing else would ever reset a brick that boots. @req OTA-4 */
     panel_wdog_start();   /* @req DEV-27 */
-    bool confirmed = false;
-    int ticks = 0;
+    bool settled = !panel_ota_unconfirmed();
+    int64_t loop_start_us = esp_timer_get_time();
+#if PANEL_SIM
+    bool bench_follows = panel_ota_follows_named();   /* the bench has no Wi-Fi event: it watches a channel it was given */
+#endif
     for (;;) {
+#if PANEL_SIM
+        if (bench_follows && !s_watching && panel_wifi_is_connected()) {
+            on_wifi(true);
+        }
+#endif
         panel_wdog_tick();
         uint32_t wait = lv_timer_handler();
         /* The active plugin's chance to notice work that finished on another
@@ -659,21 +668,10 @@ static void lvgl_task(void *arg)
         }
 #endif
         vTaskDelay(pdMS_TO_TICKS(wait ? wait : 5));
-        if (confirmed || ++ticks <= 600 || power_confirm_deferred()) {
+        if (settled || power_confirm_deferred()) {
             continue;
         }
-#if PANEL_SIM
-        panel_ota_confirm();   /* no Wi-Fi to wait for; a chain-load table's image is on probation. @req OTA-11 */
-        confirmed = true;
-#else
-        if (s_net_up || !panel_wifi_have_creds()) {
-            panel_ota_confirm();
-            confirmed = true;
-        } else if (ticks == 601 || ticks % 3000 == 0) {
-            ESP_LOGW(TAG, "this image has not reached the network, so it is "
-                          "unconfirmed: a reboot returns to the previous image");
-        }
-#endif
+        settled = probation_step((uint32_t) ((esp_timer_get_time() - loop_start_us) / 1000));
     }
 }
 

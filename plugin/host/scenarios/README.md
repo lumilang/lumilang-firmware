@@ -61,6 +61,8 @@ images:                       # every image this panel can be running
                               #   `dev` is a hand build, and holds; absent,
                               #   the version is base+set and follows
     boots: true               # exactly one image starts
+    origin: dark              # optional: once installed, its own channel answers
+                              #   nothing (default: it names this image), OTA-4
 
 steps:
   - name: launcher
@@ -196,7 +198,7 @@ because an assertion that silently passes is worse than one nobody wrote.
 | `dispatched: [VERB...]` | the panel dispatched exactly those verbs during this step, in order — and `[]` is the assertion that it dispatched none |
 | `display: active \| dim \| off` | what the panel is doing: the display timeout's own state (UI-13), which is not the same question as what its backlight is doing |
 | `follows: SUFFIX` | the channel in NVS ends with it |
-| `ota: {installs, restarts, fetches, aborts, state, confirmed}` | the OTA doubles counted that |
+| `ota: {installs, restarts, fetches, aborts, state, confirmed}` | the OTA doubles counted that; `state` is `valid`, `pending_verify` or `invalid` (rolled back) |
 | `uicheck: N` | `lumilang/uicheck.py` finds at most N errors on this screen |
 | `light_level: N` | the level the backlight was last told to show, 1-100 (0 before any; UI-120) |
 | `flushes: N` | the panel flushed at most N frames during this step (`0` on a `wait`: nothing redrew) |

@@ -1,0 +1,173 @@
+/* @req OTA-4 @req OTA-2 @req PWR-5
+ *
+ *     cc -Wall -Wextra -Werror -o test_ota_probation test_ota_probation.c ../main/ota_probation.c -I../main
+ *
+ * The rule on a fake clock, then a two-slot board driven through installs, probation, rollbacks and a power cut at
+ * every step, in the order panel_ota.c and main.c take them: the try is counted in NVS before the download.
+ */
+#include <stdio.h>
+#include <string.h>
+
+#include "ota_probation.h"
+
+static int fails, checks;
+
+static void ok(int cond, const char *what)
+{
+    checks++;
+    if (!cond) {
+        fails++;
+        printf("  FAIL  %s\n", what);
+    }
+}
+
+#define SECOND 1000u
+#define MINUTE (60u * SECOND)
+
+static void verdicts(void)
+{
+    ok(ota_probation_verdict(MINUTE - 1, true, true) == OTA_PROBATION_WAIT, "an answer in the first minute waits for it");
+    ok(ota_probation_verdict(MINUTE, true, true) == OTA_PROBATION_CONFIRM, "the origin answered and a minute ran: kept");
+    ok(ota_probation_verdict(MINUTE, false, false) == OTA_PROBATION_CONFIRM, "no credentials: nothing to answer with, kept");
+    ok(ota_probation_verdict(MINUTE, true, false) == OTA_PROBATION_WAIT, "an address alone is not an answer");
+    ok(ota_probation_verdict(10 * MINUTE - 1, true, false) == OTA_PROBATION_WAIT, "no answer yet, before the deadline: wait");
+    ok(ota_probation_verdict(10 * MINUTE, true, false) == OTA_PROBATION_ROLL_BACK, "no answer at ten minutes: rolled back");
+    ok(ota_probation_verdict(10 * MINUTE - 1, true, true) == OTA_PROBATION_CONFIRM, "an answer at the last second still keeps it");
+    ok(ota_probation_verdict(UINT32_MAX, true, true) == OTA_PROBATION_CONFIRM, "an answer always outranks the deadline");
+}
+
+static void tries(void)
+{
+    ok(ota_tries_after("", 0, "1.2") == 1, "a version never tried starts at one");
+    ok(ota_tries_after("1.1", 3, "1.2") == 1, "another version starts again at one");
+    ok(ota_tries_after("1.2", 2, "1.2") == 3, "the same version counts on");
+    ok(ota_tries_after("1.2", UINT8_MAX, "1.2") == UINT8_MAX, "the count stops at its ceiling");
+    ok(!ota_tries_spent(OTA_TRIES_MAX), "the third try is still made");
+    ok(ota_tries_spent(OTA_TRIES_MAX + 1), "a fourth is refused");
+}
+
+/* ------------------------------------------------------------ a two-slot board */
+
+typedef struct {
+    char running[16], other[16];   /* the slots: the bootloader boots `other` when `running` is rolled back */
+    int pending;                   /* the running slot is on probation */
+    char tried[16], refused[16];   /* NVS */
+    unsigned char count;
+    int downloads;
+} board_t;
+
+typedef enum { CUT_NONE, CUT_DOWNLOAD, CUT_PROBATION } cut_t;
+
+static void boot_fresh(board_t *board, const char *version)
+{
+    memset(board, 0, sizeof *board);
+    snprintf(board->running, sizeof board->running, "%s", version);
+}
+
+/* One watch pass seeing `published`; returns 1 when the image was written and booted. */
+static int watch_pass(board_t *board, const char *published, int cut_download)
+{
+    if (!strcmp(published, board->running) || !strcmp(published, board->refused)) return 0;
+    board->count = ota_tries_after(board->tried, board->count, published);
+    snprintf(board->tried, sizeof board->tried, "%s", published);
+    if (ota_tries_spent(board->count)) {
+        snprintf(board->refused, sizeof board->refused, "%s", published);
+        return 0;
+    }
+    board->downloads++;
+    if (cut_download) return 0;   /* the power went mid-write: the running slot was never touched */
+    snprintf(board->other, sizeof board->other, "%s", board->running);
+    snprintf(board->running, sizeof board->running, "%s", published);
+    board->pending = 1;
+    return 1;
+}
+
+static void bootloader_returns(board_t *board)
+{
+    snprintf(board->running, sizeof board->running, "%s", board->other);
+    board->pending = 0;
+}
+
+/* The UI loop on probation, second by second; the origin first answers at `answers_ms` (never: UINT32_MAX). A power
+ * cut at `cut_ms` resets the board on probation, which the bootloader treats as a rollback. */
+static void probation(board_t *board, uint32_t answers_ms, uint32_t cut_ms)
+{
+    for (uint32_t now = 0; board->pending && now <= 30 * MINUTE; now += SECOND) {   /* bounded: a mutant may never decide */
+        if (now >= cut_ms) {
+            bootloader_returns(board);
+            return;
+        }
+        ota_probation_t verdict = ota_probation_verdict(now, true, now >= answers_ms);
+        if (verdict == OTA_PROBATION_CONFIRM) {
+            board->pending = 0;
+            board->tried[0] = 0;
+            board->count = 0;
+        } else if (verdict == OTA_PROBATION_ROLL_BACK) {
+            bootloader_returns(board);
+        }
+    }
+}
+
+/* A release whose origin answers 65 s in, with one power cut at `cut_ms` of its first probation. */
+static void good_release_survives_a_cut_at(uint32_t cut_ms, cut_t where)
+{
+    board_t board;
+    boot_fresh(&board, "1.0");
+    if (where == CUT_DOWNLOAD) {
+        ok(!watch_pass(&board, "2.0", 1), "a cut download boots nothing new");
+        ok(!strcmp(board.running, "1.0") && !board.pending, "and the running image is the old one, confirmed");
+    }
+    for (int pass = 0; pass < 5 && strcmp(board.running, "2.0"); pass++) {
+        if (watch_pass(&board, "2.0", 0)) {
+            probation(&board, 65 * SECOND, where == CUT_PROBATION && pass == 0 ? cut_ms : UINT32_MAX);
+        }
+    }
+    char what[120];
+    snprintf(what, sizeof what, "a good release survives a power cut at %s %u s", where == CUT_DOWNLOAD ? "the download," :
+             "probation", (unsigned) (cut_ms / SECOND));
+    ok(!strcmp(board.running, "2.0") && !board.pending && !board.refused[0] && !board.count, what);
+}
+
+static void power_cut_at_each_step(void)
+{
+    good_release_survives_a_cut_at(0, CUT_DOWNLOAD);
+    for (uint32_t cut = 0; cut <= 70 * SECOND; cut += SECOND) good_release_survives_a_cut_at(cut, CUT_PROBATION);
+}
+
+static void dark_release_is_refused_after_three_tries(void)
+{
+    board_t board;
+    boot_fresh(&board, "1.0");
+    int booted = 0;
+    for (int pass = 0; pass < 10; pass++) {
+        if (watch_pass(&board, "2.0", 0)) {
+            booted++;
+            ok(!board.refused[0], "a rollback alone refuses nothing");
+            probation(&board, UINT32_MAX, UINT32_MAX);
+            ok(!strcmp(board.running, "1.0") && !board.pending, "never answered: back on the old image at the deadline");
+        }
+    }
+    ok(booted == OTA_TRIES_MAX && board.downloads == OTA_TRIES_MAX, "it was tried three times, no more");
+    ok(!strcmp(board.refused, "2.0"), "then refused, and the refusal is in NVS");
+    ok(!watch_pass(&board, "2.0", 0) && board.downloads == OTA_TRIES_MAX, "a refused version is not fetched again");
+    ok(watch_pass(&board, "2.1", 0) && board.count == 1, "the next release starts with three tries of its own");
+}
+
+static void three_cut_downloads_refuse(void)
+{
+    board_t board;
+    boot_fresh(&board, "1.0");
+    for (int pass = 0; pass < OTA_TRIES_MAX; pass++) watch_pass(&board, "2.0", 1);
+    ok(!watch_pass(&board, "2.0", 0) && !strcmp(board.refused, "2.0"), "three failed installs are three tries too");
+}
+
+int main(void)
+{
+    verdicts();
+    tries();
+    power_cut_at_each_step();
+    dark_release_is_refused_after_three_tries();
+    three_cut_downloads_refuse();
+    printf("test_ota_probation: %d checks, %d failed\n", checks, fails);
+    return fails != 0;
+}

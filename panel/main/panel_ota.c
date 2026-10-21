@@ -35,6 +35,7 @@
 #endif
 
 #include "ota_manifest.h"
+#include "ota_probation.h"
 #include "ota_screen.h"
 #include "panel.h"
 #include "panel_outputs_esp.h"
@@ -155,7 +156,6 @@ static void report(int pct, const char *state)
 static char s_refused[sizeof(((esp_app_desc_t *) 0)->version)];
 static char s_rolled_back[sizeof(s_refused)];
 #define OTA_SPACE "ota"
-#define TRIES_MAX 3
 
 static void refusal_save(const char *version)
 {
@@ -174,7 +174,8 @@ static void refusal_load(void)
     nvs_close(handle);
 }
 
-/* True once the third install of one version has failed; counted across boots, cleared when an image confirms. */
+/* Counts this install as a try, before the download: a power cut anywhere after it, rollback included, has cost one.
+ * True once the version has had OTA_TRIES_MAX tries; cleared when an image confirms. */
 static bool tries_spent(const char *version)
 {
     nvs_handle_t handle;
@@ -183,12 +184,12 @@ static bool tries_spent(const char *version)
     if (power_flash_blocked() || nvs_open(OTA_SPACE, NVS_READWRITE, &handle) != ESP_OK) return false;
     size_t length = sizeof tried;
     if (nvs_get_str(handle, "tried", tried, &length) == ESP_OK) nvs_get_u8(handle, "tries", &count);
-    count = strcmp(tried, version) ? 1 : (uint8_t) (count + 1);
+    count = ota_tries_after(tried, count, version);
     nvs_set_str(handle, "tried", version);
     nvs_set_u8(handle, "tries", count);
     nvs_commit(handle);
     nvs_close(handle);
-    return count > TRIES_MAX;
+    return ota_tries_spent(count);
 }
 
 static const char *refuse(const char *version, const char *why)
@@ -345,16 +346,20 @@ void panel_ota_confirm(void)
     }
 }
 
+/* No refusal here: the install already counted a try, and a power cut on probation must not cost the release. */
 void panel_ota_rollback(void)
 {
-    ESP_LOGW(TAG, "%s did not confirm in time - refusing it and going back to the image before it", panel_ota_running_version());
-    refusal_save(panel_ota_running_version());
+    ESP_LOGW(TAG, "%s did not confirm in time - going back to the image before it", panel_ota_running_version());
     esp_ota_mark_app_invalid_rollback_and_reboot();
 }
 
 const char *panel_ota_rolled_back(void) { return s_rolled_back; }
 
-/* The bootloader's own rollback names the image it left behind: that version is refused from here on. */
+static volatile bool s_origin_answered;
+
+bool panel_ota_origin_answered(void) { return s_origin_answered; }
+
+/* The image the bootloader left behind, for up/health; its tries decide whether it is fetched again. */
 static void rolled_back_note(void)
 {
     esp_app_desc_t described;
@@ -362,8 +367,7 @@ static void rolled_back_note(void)
     if (!left || esp_ota_get_partition_description(left, &described) != ESP_OK) return;
     if (!strcmp(described.version, panel_ota_running_version())) return;
     strlcpy(s_rolled_back, described.version, sizeof s_rolled_back);
-    strlcpy(s_refused, described.version, sizeof s_refused);
-    refusal_save(described.version);
+    ESP_LOGW(TAG, "%s was rolled back; it is tried again until it has failed %d tries", s_rolled_back, OTA_TRIES_MAX);
 }
 
 void panel_ota_manifest_url(char *out, size_t n)
@@ -390,6 +394,18 @@ static void manifest_url(char *out, size_t n)
     }
     strlcpy(out, DEFAULT_MANIFEST, n);
 }
+
+#if PANEL_SIM
+bool panel_ota_follows_named(void)
+{
+    nvs_handle_t handle;
+    size_t length = 0;
+    if (nvs_open(OTA_SPACE, NVS_READONLY, &handle) != ESP_OK) return false;
+    bool named = nvs_get_str(handle, "url", NULL, &length) == ESP_OK && length > 1;
+    nvs_close(handle);
+    return named;
+}
+#endif
 
 /* Resolves a possibly relative `url` against the manifest it came from. */
 static void resolve(const char *base, const char *url, char *out, size_t n)
@@ -450,8 +466,9 @@ static bool manifest_accept(const char *url, const cJSON *j, char *version, size
             resolve(url, pick, bin, bn);
             return true;
         }
+        const char *key = panel_ota_key();
         ESP_LOGW(TAG, "%s names no image signed by this panel's key %s "
-                      "- not installing", url, panel_ota_key());
+                      "- not installing", url, key ? key : "(unsigned image)");
     }
     return false;
 }
@@ -497,6 +514,7 @@ static bool fetch_manifest(const char *url, char *version, size_t vn,
         if (got > 0) {
             cJSON *j = cJSON_Parse(body);
             if (j) {
+                s_origin_answered = true;   /* @req OTA-4: what probation waits for */
                 ok = manifest_accept(url, j, version, vn, bin, bn);
                 cJSON_Delete(j);
             }

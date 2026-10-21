@@ -14,3 +14,7 @@ CONFIG_ETH_OPENETH_DMA_TX_BUFFER_NUM=1
 # and QEMU's SLIRP carries no multicast, so every *.cluster.local lookup would
 # hang rather than fail.
 CONFIG_LWIP_DNS_SUPPORT_MDNS_QUERIES=n
+
+# The emulator's update origin is plain http on SLIRP's loopback (panel/test/qemu_ota_https.py); a board link never
+# carries this fragment, so a board's esp_https_ota still refuses http. @req OTA-1
+CONFIG_ESP_HTTPS_OTA_ALLOW_HTTP=y

@@ -1,0 +1,72 @@
+# An installed image whose update origin never answers is rolled back on purpose at ten minutes,
+# on a panel with no battery: an address alone does not confirm it. @req OTA-4 @req OTA-2
+#
+#     python3 plugin/host/harness.py os --scenario plugin/host/scenarios/update-unreachable-rolls-back.yml --out /tmp/dark
+#
+# update-reached-confirms.yml is the same install with the origin answering.
+
+scenario: update-unreachable-rolls-back
+title: An update that cannot reach its origin is rolled back after ten minutes
+
+panel:
+  size: 480x320        # where the documents in this tree fit - see first-run.yml
+  shape: rect
+  nav: buttons
+
+time:
+  tick: 33
+  settle: 3000
+
+wifi:
+  join: true           # an address: the old rule confirmed on this alone
+
+store:
+  catalogue:
+    - {id: remote, title: Remote, state: published}
+    - {id: desk, title: Desk, state: published}
+
+images:                # first-run.yml's two sets, so the harness reuses their builds
+  - name: remote
+    store_id: remote
+    set: [launcher, plugin-manager, samsung-tv]
+    version: 0.1.0
+    boots: true
+  - name: desk
+    store_id: desk
+    set: [launcher, plugin-manager, calculator, samsung-tv]
+    version: 0.2.0
+    origin: dark       # once installed, its channel answers nothing
+
+steps:
+  - name: plugins
+    do: tap
+    target: open_plugin-manager
+    after_ms: 4000
+    expect:
+      open: plugin-manager
+
+  - name: follow
+    do: tap
+    target: set_desk
+    expect:
+      follows: sets/desk/firmware.json
+
+  - name: install
+    do: wait
+    ms: 70000
+    expect:
+      ota: {installs: 1, restarts: 1, state: pending_verify}
+
+  - name: on-probation
+    do: wait
+    ms: 480000         # eight minutes in: no answer yet, so still neither kept nor undone
+    expect:
+      image: desk
+      ota: {state: pending_verify, confirmed: false}
+
+  - name: rolled-back
+    do: wait
+    ms: 120000         # past ten minutes of the loop
+    expect:
+      image: desk
+      ota: {state: invalid, confirmed: false}
