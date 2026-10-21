@@ -46,6 +46,13 @@ static int  s_asks, s_drops;
 static char s_refuse_install[128];
 static char s_last_install[CAP_PLUGINS_ID_LEN];
 static int  s_installs;
+static char s_announced[64];
+static uint32_t s_served_bytes;
+static char s_served_sha256[65];
+static char s_last_url[256];
+static char s_last_sha256[65];
+static char s_last_caps[48];
+static uint32_t s_last_bytes;
 
 static size_t p_list(char *ids, size_t idn, char *versions, size_t vern,
                      uint32_t *lengths, size_t max)
@@ -92,14 +99,56 @@ static const char *p_drop(const char *id)
     return "no such plugin on this board";
 }
 
+/* Every name of `caps` is one of the comma-separated s_announced. */
+static bool all_announced(const char *caps)
+{
+    while (caps && *caps) {
+        const char *end = strchr(caps, ',');
+        size_t length = end ? (size_t) (end - caps) : strlen(caps);
+        char name[32];
+        snprintf(name, sizeof name, ",%.*s,", (int) length, caps);
+        char list[sizeof s_announced + 2];
+        snprintf(list, sizeof list, ",%s,", s_announced);
+        if (strstr(list, name) == NULL) {
+            return false;
+        }
+        caps = end ? end + 1 : caps + length;
+    }
+    return true;
+}
+
+/* Mirrors panel_plug_install.c: the one installable kind's capability (PLUG_INSTALL_KIND_CAP) and every name of `caps`. */
+static bool can_install(const char *caps)
+{
+    return all_announced("python") && all_announced(caps);
+}
+
+/* Mirrors panel/main/panel_plug_install.c: refuses a capability the panel does not announce, then compares what the
+ * store declared with the file the fake https double serves (bytes, then sha256), and stores nothing on a mismatch. */
 static bool provided_install(const char *id, const char *kind, const char *url, uint32_t bytes,
                       const char *sha256, const char *version, const char *caps, char *why, size_t why_size)
 {
-    (void) kind; (void) url; (void) sha256; (void) caps;
+    (void) kind;
     s_installs++;
     snprintf(s_last_install, sizeof(s_last_install), "%s", id ? id : "");
+    snprintf(s_last_url, sizeof(s_last_url), "%s", url ? url : "");
+    snprintf(s_last_sha256, sizeof(s_last_sha256), "%s", sha256 ? sha256 : "");
+    snprintf(s_last_caps, sizeof(s_last_caps), "%s", caps ? caps : "");
+    s_last_bytes = bytes;
     if (s_refuse_install[0]) {
         snprintf(why, why_size, "%s", s_refuse_install);
+        return false;
+    }
+    if (!all_announced(caps)) {
+        snprintf(why, why_size, "this panel does not announce a capability the app needs: %s", caps);
+        return false;
+    }
+    if (s_served_bytes != bytes) {
+        snprintf(why, why_size, "the file is %s than the store declared", s_served_bytes > bytes ? "longer" : "shorter");
+        return false;
+    }
+    if (strcmp(s_served_sha256, sha256 ? sha256 : "") != 0) {
+        snprintf(why, why_size, "the file does not match the store's sha256");
         return false;
     }
     fake_plugins_hold(id, version ? version : "1", bytes);
@@ -123,7 +172,12 @@ void fake_plugins_reset(void)
 {
     /* Back to an image whose application never registered. */
     cap_plugins_provide(NULL, NULL, NULL, NULL);
-    cap_plugins_provide_install(NULL);
+    cap_plugins_provide_install(NULL, NULL);
+    s_announced[0] = '\0';
+    s_served_bytes = 0;
+    s_served_sha256[0] = '\0';
+    s_last_url[0] = s_last_sha256[0] = s_last_caps[0] = '\0';
+    s_last_bytes = 0;
     s_n_held = 0;
     s_asked_id[0] = '\0';
     s_state[0] = '\0';
@@ -141,7 +195,7 @@ void fake_plugins_reset(void)
 void fake_plugins_provide_defaults(void)
 {
     cap_plugins_provide(p_list, p_ask, p_drop, p_asked);
-    cap_plugins_provide_install(provided_install);
+    cap_plugins_provide_install(provided_install, can_install);
 }
 
 void fake_plugins_hold(const char *id, const char *version, uint32_t length)
@@ -190,3 +244,21 @@ void fake_plugins_refuse_install(const char *why)
 
 const char *fake_plugins_last_install(void)  { return s_last_install; }
 int         fake_plugins_install_count(void) { return s_installs; }
+
+/* The panel announces these capability names (comma-separated), as ctrl_caps() would. */
+void fake_plugins_announce(const char *names)
+{
+    snprintf(s_announced, sizeof(s_announced), "%s", names ? names : "");
+}
+
+/* What the store's app file really is: the installer compares it with what apps.json declared. */
+void fake_plugins_serve(uint32_t bytes, const char *sha256)
+{
+    s_served_bytes = bytes;
+    snprintf(s_served_sha256, sizeof(s_served_sha256), "%s", sha256 ? sha256 : "");
+}
+
+const char *fake_plugins_last_install_url(void)    { return s_last_url; }
+const char *fake_plugins_last_install_sha256(void) { return s_last_sha256; }
+const char *fake_plugins_last_install_caps(void)   { return s_last_caps; }
+uint32_t    fake_plugins_last_install_bytes(void)  { return s_last_bytes; }

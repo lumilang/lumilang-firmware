@@ -10,6 +10,7 @@
 #include "plug.h"
 #include "plug_request.h"
 #include "panel_ota_mqtt.h"
+#include "panel_plug_install.h"
 #include "panel_plug_mqtt.h"
 #include "store_url.h"   /* PANEL_TARGET - this chip, or NULL off the toolchain */
 
@@ -168,6 +169,11 @@ static const char *drop(const char *id)
 static bool asked(char *id, size_t idn, char *state, size_t staten,
                   uint32_t *written, uint32_t *total)
 {
+    /* A store install in flight is arriving too, and needs no request. @req PLG-107 */
+    if (panel_plug_install_progress(id, idn, written, total)) {
+        snprintf(state, staten, "arriving");
+        return true;
+    }
     /* Before anything is read. A board where nobody has tapped "ask" is the
      * steady state and the state this screen sits in for its whole life, and
      * everything below takes the receiver's lock - the same lock the MQTT task
@@ -220,18 +226,10 @@ void panel_plug_req_bind(panel_plug_req_say_t say, void *ctx)
 
 void panel_plug_req_publish(void)
 {
-    /* Registered only on a board whose image actually carries the receiver.
-     * Everything above would answer safely without that check - the list is
-     * empty, the ask and the drop refuse by name - but "safely" is not the
-     * same as "usefully": a capability that reports itself available and then
-     * refuses every call is a screen full of controls that cannot work, and
-     * cap_plugins_available() exists precisely so a screen can leave the whole
-     * subject out instead - and `s.bound` for the same reason: an image with
-     * no broker URI never binds a sink, so nothing could be asked for there.
-     * The structural gate stays where the flash write is
-     * (PANEL_MQTT_PLUG, panel_plug_mqtt.c); asking for a push writes nothing
-     * and opens nothing, so it needs no second one of its own. */
-    if (cap_plugins_provide && panel_plug_mqtt_available() && s.bound) {
-        cap_plugins_provide(list, ask, drop, asked);
+    /* list and drop wherever the storage is (a home-screen tile and a remove need no receiver); ask only beside the
+     * receiver and a bound sink, so cap_plugins_available() keeps meaning that. @req PLG-107 */
+    if (cap_plugins_provide) {
+        bool can_ask = panel_plug_mqtt_available() && s.bound;
+        cap_plugins_provide(list, can_ask ? ask : NULL, drop, asked);
     }
 }

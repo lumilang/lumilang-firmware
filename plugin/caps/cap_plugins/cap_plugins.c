@@ -26,6 +26,7 @@ static const char *(*s_drop)(const char *);
 static bool (*s_asked)(char *, size_t, char *, size_t, uint32_t *, uint32_t *);
 static bool (*s_install)(const char *, const char *, const char *, uint32_t, const char *, const char *,
                          const char *, char *, size_t);
+static bool (*s_can_install)(const char *);
 
 void cap_plugins_provide(
     size_t (*list)(char *ids, size_t idn, char *versions, size_t vern,
@@ -43,14 +44,21 @@ void cap_plugins_provide(
 
 void cap_plugins_provide_install(
     bool (*install)(const char *id, const char *kind, const char *url, uint32_t bytes, const char *sha256,
-                    const char *version, const char *caps, char *why, size_t why_size))
+                    const char *version, const char *caps, char *why, size_t why_size),
+    bool (*can_install)(const char *caps))
 {
     s_install = install;
+    s_can_install = can_install;
+}
+
+bool cap_plugins_can_install(const char *caps)
+{
+    return s_install && s_can_install && s_can_install(caps);
 }
 
 bool cap_plugins_available(void)
 {
-    return s_list != NULL;
+    return s_ask != NULL;
 }
 
 size_t cap_plugins_installed(cap_plugins_entry_t *out, size_t max)

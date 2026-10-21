@@ -10,16 +10,21 @@ drives the console. Proves (PLG-102): `python` comes up from PSRAM; every() move
 an over-budget handler is stopped and the panel answers. Proves (PLG-103), in a full lab with a broker: Flappy
 (plugin/plugins/flappy) pushed over dn/plug gets a home-screen tile, opens on python-host, and a tap moves its score
 label; its handler cost is read from the stop line. Then the same image boots without PSRAM, announces no `python`,
-and refuses the push naming it. Under -icount shift=3 a microsecond is 125 instructions; a board's time is not
+and refuses the push naming it. Proves (PLG-107, no broker needed): a store served at PANEL_STORE_ORIGIN_OVERRIDE on the lab's
+loopback (10.0.2.2) lists Flappy in the plugin manager; a tap on Install against a file whose bytes differ from apps.json's
+sha256 installs nothing; the same tap against the real file installs it, the home screen gets the tile, Flappy opens and its score
+moves; the internal RAM free at the fetch is read from the log. The no-PSRAM boot lists no store app and never asks for apps.json.
+Under -icount shift=3 a microsecond is 125 instructions; a board's time is not
 measured here.
 
-@req PLG-102 @req PLG-103
+@req PLG-102 @req PLG-103 @req PLG-107
 """
 import argparse
 import json
 import os
 import queue
 import re
+import shutil
 import subprocess
 import sys
 import threading
@@ -36,6 +41,10 @@ import plugc  # noqa: E402
 sys.path.insert(0, str(ROOT / "panel" / "tools"))
 import espsim  # noqa: E402
 
+STORE_PORT = 8097
+STORE_DIRECTORY = Path("/tmp/qemu_python_store")
+STORE_LOG = Path("/tmp/qemu_python_store.log")
+ORIGIN = f"http://10.0.2.2:{STORE_PORT}/q3wnp/"   # the bench origin: the guest reaches this lab at 10.0.2.2
 SET = "pysim"
 BUILD = ROOT / "panel" / "sets" / "esp32s3" / SET / "build"
 fails = []
@@ -64,7 +73,8 @@ class Panel:
             [qemu_bin(), "-M", "esp32s3", *(["-m", "8M"] if psram else []), "-icount", "shift=3,sleep=off",
              "-display", "sdl", "-serial", "stdio", "-nic", "user,model=open_eth",
              "-drive", f"file={flash},if=mtd,format=raw"],
-            stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, env=env, text=True, bufsize=1)
+            stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, env=env, text=True, bufsize=1,
+            errors="replace")   # the ROM prints bytes that are not UTF-8
         self.lines = queue.Queue()
         self.log = []
         threading.Thread(target=self.read, daemon=True).start()
@@ -110,9 +120,9 @@ class Panel:
 
 def build():
     env = dict(os.environ, PANEL_SIM="1", PANEL_PSRAM="quad", PLUG_LINK="openeth", PANEL_MQTT_OTA="1",
-               PANEL_MQTT_PLUG="1")
+               PANEL_MQTT_PLUG="1", PANEL_STORE_ORIGIN=ORIGIN)
     subprocess.run([sys.executable, str(ROOT / "plugin/plugc.py"), "--target", "esp32s3", "build", "launcher",
-                    "lumilang-remote", "mqtt-link", "--name", SET], env=env, check=True)
+                    "plugin-manager", "lumilang-remote", "mqtt-link", "--name", SET], env=env, check=True)
 
 
 def merged():
@@ -165,23 +175,26 @@ def push_flappy(done):
                      timeout=120, done=done, extra=extra)
 
 
-def install_proof(panel, seconds):
-    """Flappy pushed, its tile on the home screen, opened, tapped: the score label moves. @req PLG-103"""
-    err = push_flappy(lambda reply: "not part of this image's linked set" in reply)
-    check(err is None, f"Flappy is pushed into the panel's plugin storage ({err or 'stored'})")
-    panel.send("NEXTAPP")   # leave and come home: the launcher reads storage when it is drawn
+def go_home(panel):
+    """Leave the app on screen and come to the home screen, whose tiles are read from storage when it is drawn."""
+    panel.send("NEXTAPP")
     panel.drain(2)
     panel.send("SWIPE 160 239 160 140 200")
     panel.drain(3)
-    widgets = panel.tree()
+    return panel.tree()
+
+
+def flappy_proof(panel, seconds):
+    """Flappy's tile on the home screen, opened, tapped: the score label moves. @req PLG-103"""
+    widgets = go_home(panel)
     tile = node_centre(widgets, "open_flappy")
     check(tile is not None, "the home screen has a Flappy tile")
     if tile is None:
         return
     panel.send(f"TAP {tile[0]} {tile[1]}")
-    opened = panel.wait(r'@@OPEN \{"id":"flappy"', 30)
+    opened = panel.wait(r'@@OPEN \{"id":"flappy","stored":true,"host":"python-host"', 30)
     print(f"  open: {opened}")
-    check(opened is not None and '"host":"python-host"' in opened, "the tile opens Flappy on python-host")
+    check(opened is not None, "the tile opens Flappy on python-host")
     panel.drain(2)
     seen = [label_text(panel.tree(), "score")]
     began = time.monotonic()
@@ -199,14 +212,110 @@ def install_proof(panel, seconds):
     check(cost is not None, "Flappy's handler cost is reported when it stops")
 
 
-def refusal_proof(flash):
-    """The same image without PSRAM announces no `python`, and refuses Flappy naming it. @req PLG-103"""
+def install_proof(panel, seconds):
+    """Flappy pushed over the broker, then opened as flappy_proof does. @req PLG-103"""
+    err = push_flappy(lambda reply: "not part of this image's linked set" in reply)
+    check(err is None, f"Flappy is pushed into the panel's plugin storage ({err or 'stored'})")
+    flappy_proof(panel, seconds)
+
+
+def serve_store():
+    """tools/mkstore.py's real store, served on the lab's loopback; returns the server and the app file's path."""
+    shutil.rmtree(STORE_DIRECTORY, ignore_errors=True)
+    made = subprocess.run([sys.executable, str(ROOT / "tools" / "mkstore.py"), str(STORE_DIRECTORY)],
+                          capture_output=True, text=True)
+    if made.returncode:
+        sys.exit(f"qemu_python: mkstore failed\n{made.stdout[-1500:]}{made.stderr[-1500:]}")
+    server = subprocess.Popen([sys.executable, str(ROOT / "tools" / "storeserve.py"), str(STORE_DIRECTORY), str(STORE_PORT)],
+                              stderr=STORE_LOG.open("w"))
+    time.sleep(2)
+    return server, STORE_DIRECTORY / "q3wnp" / "apps" / "flappy.json"
+
+
+def store_requests():
+    return STORE_LOG.read_text().splitlines() if STORE_LOG.exists() else []
+
+
+def open_plugin_manager(panel, listed=True):
+    """The plugin manager from the home screen, once its fetches have landed: a store-apps row (`listed`) or the store's reply."""
+    asked = sum("device.json" in line for line in store_requests())
+    widgets = go_home(panel)
+    tile = node_centre(widgets, "open_plugin-manager")
+    check(tile is not None, "the home screen has a plugin manager tile")
+    if tile is None:
+        return []
+    panel.send(f"TAP {tile[0]} {tile[1]}")
+    check(panel.wait(r'@@OPEN \{"id":"plugin-manager"', 30) is not None, "the tile opens the plugin manager")
+    for _ in range(30):
+        panel.drain(2)
+        if listed:
+            widgets = panel.tree()
+            if any('"name":"pm_get_' in line for line in widgets):
+                return widgets
+        elif sum("device.json" in line for line in store_requests()) > asked:
+            panel.drain(6)
+            return panel.tree()
+    return panel.tree()
+
+
+def tap_node(panel, widgets, node_id):
+    centre = node_centre(widgets, node_id)
+    check(centre is not None, f"the screen has {node_id}")
+    if centre is not None:
+        panel.send(f"TAP {centre[0]} {centre[1]}")
+    return centre is not None
+
+
+def heap_figures(panel):
+    """The installer's own log of internal RAM free at the start and end of the fetch, as (when, free, lowest)."""
+    found = [re.search(r"plugstore: (fetch start|fetch end): heap_int (\d+) heap_int_min (\d+)", line) for line in panel.log]
+    return [(match[1], int(match[2]), int(match[3])) for match in found if match]
+
+
+def store_proof(panel, app_file, seconds):
+    """Flappy from the store: a wrong file installs nothing, the real one installs, gets a tile, opens and scores. @req PLG-107"""
+    widgets = open_plugin_manager(panel)
+    check(any('"name":"pm_get_flappy"' in line for line in widgets), "the plugin manager lists Flappy from apps.json")
+    real = app_file.read_bytes()
+    app_file.write_bytes(real[:-2] + bytes([real[-2] ^ 1]) + real[-1:])       # same length, one byte different
+    if tap_node(panel, widgets, "pm_get_flappy"):
+        refused = panel.wait(r"plugstore: install refused: .*sha256", 120)
+        print(f"  tampered: {refused}")
+        check(refused is not None, "a file that differs from apps.json's sha256 is refused, naming the hash")
+    panel.drain(3)
+    widgets = panel.tree()
+    check(any('"name":"pm_get_flappy"' in line for line in widgets) and not any('"name":"pm_del_flappy"' in line for line in widgets),
+          "and nothing is installed")
+    app_file.write_bytes(real)
+    if tap_node(panel, widgets, "pm_get_flappy"):
+        done = panel.wait(r"plugstore: install done", 180)
+        print(f"  installed: {done}")
+        check(done is not None, "the real file installs")
+    panel.drain(3)
+    check(any('"name":"pm_del_flappy"' in line for line in panel.tree()), "the plugin manager now offers Remove")
+    figures = heap_figures(panel)
+    print(f"  internal RAM free at the fetch (when, free, lowest): {figures}")
+    check(len(figures) >= 2, "heap_int is logged at the start and end of the install")
+    requests = store_requests()
+    check(sum("apps.json" in line for line in requests) >= 2 and sum("apps/flappy.json" in line for line in requests) >= 2,
+          "the store saw apps.json and the app file requested by the panel")
+    flappy_proof(panel, seconds)
+
+
+def refusal_proof(flash, broker):
+    """The same image without PSRAM announces no `python`: it refuses Flappy naming it and lists no store app. @req PLG-103 @req PLG-107"""
     panel = Panel(flash, psram=False)
+    asked_before = sum("apps.json" in line for line in store_requests())
     try:
         check(panel.wait(r"@@READY", 300) is not None, "the image boots without PSRAM")
         check(any("`python` is not announced" in line for line in panel.log), "and says `python` is not announced")
-        err = push_flappy(lambda reply: "needs the capability 'python'" in reply)
-        check(err is None, f"a panel without `python` refuses Flappy naming the capability ({err or 'refused'})")
+        if not broker:
+            err = push_flappy(lambda reply: "needs the capability 'python'" in reply)
+            check(err is None, f"a panel without `python` refuses Flappy naming the capability ({err or 'refused'})")
+        widgets = open_plugin_manager(panel, listed=False)
+        check(any('"name":"pm_reload"' in line for line in widgets), "and its plugin manager is drawn")
+        check(not any('"name":"pm_get_' in line for line in widgets), "and lists no store app")
+        check(sum("apps.json" in line for line in store_requests()) == asked_before, "and never asks the store for apps.json")
     finally:
         panel.stop()
         Path("/tmp/qemu_python_nopsram.log").write_text("\n".join(panel.log) + "\n")
@@ -221,11 +330,13 @@ def main():
         build()
     flash = merged()
     broker = mqtt_env_missing()
+    server, app_file = serve_store()
     panel = Panel(flash)
     try:
         check(panel.wait(r"@@READY", 300) is not None, "the esp32s3 image boots to @@READY under QEMU")
         check(any("python: up" in line for line in panel.log), "python came up from PSRAM at boot")
         counter_proof(panel)
+        store_proof(panel, app_file, arguments.seconds)
         if broker:
             print(f"  skip  the plugin path: {broker}")
         else:
@@ -235,8 +346,10 @@ def main():
     finally:
         panel.stop()
         Path("/tmp/qemu_python.log").write_text("\n".join(panel.log) + "\n")
-    if not broker:
-        refusal_proof(flash)
+    try:
+        refusal_proof(flash, broker)
+    finally:
+        server.kill()
     print(f"qemu_python: {len(fails)} failed (console in /tmp/qemu_python.log)")
     return 1 if fails else 0
 

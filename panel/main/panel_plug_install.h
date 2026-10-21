@@ -45,6 +45,9 @@ typedef struct {
     int      (*fetch)(void *context, const char *url, plug_install_sink_t sink, void *sink_context);
 } plug_install_ports_t;
 
+/* The capability the one allowed kind needs on a panel; an image that does not announce it lists no store app. */
+#define PLUG_INSTALL_KIND_CAP "python"
+
 /* Whether an app of `kind` may install from the store; the one place that says which. `sig_ok` is
  * whether a verified signature covers the row: signature checking is a later change, callers pass false. */
 bool plug_install_kind_ok(const char *kind, bool sig_ok);
@@ -59,6 +62,9 @@ bool plug_install_cap_announced(const char *announced, const char *name);
  * sentence in `reason`, and no entry for the id is left behind. */
 bool plug_install_run(const plug_install_ports_t *ports, const plug_install_request_t *request,
                       char *reason, size_t reason_size);
+
+/* The install in flight (id and bytes written of those declared), for the plugins capability's progress; false when none. */
+bool panel_plug_install_progress(char *id, size_t id_size, uint32_t *written, uint32_t *total);
 
 /* Board only: mount plugin storage and hand the install call to the `plugins` capability, when the image has both. */
 void panel_plug_install_start(void);

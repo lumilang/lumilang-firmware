@@ -28,19 +28,6 @@
 typedef bool (*panel_plug_req_say_t)(void *ctx, const char *line);
 void panel_plug_req_bind(panel_plug_req_say_t say, void *ctx);
 
-/* Hand this board's plugin storage to the `plugins` capability, if this image
- * was composed with one and actually carries a receiver.
- *
- * Called from main.c beside cap_store_provide(), and not from wherever the
- * broker session happens to start: main.c is where this application states
- * which capabilities it fills and in what order relative to plug_start_all(),
- * and an invariant that reads "the capability is live before any plugin's
- * init()" should be visible in the file that owns the ordering rather than be
- * a consequence of two unrelated lines' positions. Skipped through the same
- * weak symbol cap_store uses on an image that composed no such capability.
- *
- * The ordering it needs, stated here so the call site can be one line: after
- * panel_mqtt_log_start(), which binds the publish sink above, and before
- * plug_start_all(), so a plugin asking what is installed in its own init() is
- * asking a capability that already has a board behind it. */
+/* Hand this board's plugin storage to the `plugins` capability if the image has one: list and drop always, ask only
+ * beside a receiver. Called from main.c after panel_mqtt_log_start() binds the sink and before plug_start_all(). */
 void panel_plug_req_publish(void);

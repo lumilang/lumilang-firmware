@@ -126,6 +126,12 @@ int         fake_plugins_remove_count(void);
 void fake_plugins_refuse_install(const char *why);   /* @req PLG-107: the installer refuses, with this sentence */
 const char *fake_plugins_last_install(void);
 int         fake_plugins_install_count(void);
+void        fake_plugins_announce(const char *names);              /* the capability names this panel announces */
+void        fake_plugins_serve(uint32_t bytes, const char *sha256); /* the app file the store really holds */
+const char *fake_plugins_last_install_url(void);
+const char *fake_plugins_last_install_sha256(void);
+const char *fake_plugins_last_install_caps(void);
+uint32_t    fake_plugins_last_install_bytes(void);
 
 /* ----------------------------------------------- time (the real capability,
  * with a scriptable panel behind it)                                        */

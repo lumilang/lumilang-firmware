@@ -310,6 +310,7 @@ void plug_set_render(plug_render_fn fn)
 
 /* A stored app on loan to a host app in the set. @req PLG-49 */
 static const plug_store_t *s_store;
+#define PLUG_STORED_ID_BYTES 16   /* PluginFS's id bound (PLUGINFS_PLUGIN_ID_LEN), its NUL included */
 static const plug_entry_t *s_lent;
 
 void plug_set_store(const plug_store_t *store)
@@ -407,27 +408,29 @@ static const plug_entry_t *open_stored(const char *id)
         return refuse_open(id, "a stored app is already open");
     }
     char why[96] = "";
-    size_t len = 0;
-    const uint8_t *bytes = s_store->take(id, &len, why, sizeof(why));
+    size_t length = 0;
+    const uint8_t *bytes = s_store->take(id, &length, why, sizeof(why));
     if (!bytes) {
         return refuse_open(id, why);
     }
-    for (size_t i = 0; i < g_plug_count; i++) {
-        const plug_entry_t *p = &g_plug_set[i];
-        if (!openable(p) || !p->api->reload || p->api->reload(bytes, len) != ESP_OK) {
+    char opened[PLUG_STORED_ID_BYTES];   /* enter() stops the caller, which may own `id` */
+    snprintf(opened, sizeof opened, "%s", id);
+    for (size_t entry_index = 0; entry_index < g_plug_count; entry_index++) {
+        const plug_entry_t *host = &g_plug_set[entry_index];
+        if (!openable(host) || !host->api->reload || host->api->reload(bytes, length) != ESP_OK) {
             continue;
         }
-        if (s_active && s_active != p) {
+        if (s_active && s_active != host) {
             nav_push(s_active);
         }
-        enter(p);
-        s_lent = p;
+        enter(host);
+        s_lent = host;
         if (s_front) {
             s_front(NULL);
         }
-        printf("@@OPEN {\"id\":\"%s\",\"stored\":true,\"host\":\"%s\"}\n", id, p->id);
+        printf("@@OPEN {\"id\":\"%s\",\"stored\":true,\"host\":\"%s\"}\n", opened, host->id);
         fflush(stdout);
-        return p;
+        return host;
     }
     s_store->give(NULL);
     return refuse_open(id, "no app in this image runs its bytes");

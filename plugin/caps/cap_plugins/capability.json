@@ -13,6 +13,7 @@
     "cap_plugins_status",
     "cap_plugins_remove",
     "cap_plugins_install",
+    "cap_plugins_can_install",
     "cap_plugins_provide",
     "cap_plugins_provide_install"
   ],

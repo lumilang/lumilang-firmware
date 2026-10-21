@@ -6,6 +6,7 @@
  */
 #include <stdio.h>
 #include <string.h>
+#include <unistd.h>
 
 #include "plug.h"
 
@@ -36,17 +37,23 @@ static esp_err_t host_reload(const uint8_t *b, size_t n)
 static const char *doc(void) { return "{}"; }
 static void host_stop(void) { host_stops++; }
 
+/* The launcher's tap verb: the caller's own buffer, which its stop() lets go of. */
+static char tapped_verb[16];
+static void launcher_stop(void) { memset(tapped_verb, '#', sizeof tapped_verb - 1); }
+
 static const plug_api_t APP = { .view = doc };
 static const plug_api_t HOST = { .view = doc, .stop = host_stop, .reload = host_reload };
+static const plug_api_t LAUNCHER = { .view = doc, .stop = launcher_stop };
 
 const plug_entry_t g_plug_set[] = {
     { .id = "home",  .title = "Home",  .kind = PLUG_APP, .home = true, .api = &APP },
     { .id = "host",  .title = "Host",  .kind = PLUG_APP, .api = &HOST },
     { .id = "plain", .title = "Plain", .kind = PLUG_APP, .api = &APP },
+    { .id = "launcher", .title = "Launcher", .kind = PLUG_APP, .api = &LAUNCHER },
 };
 const size_t g_plug_count = sizeof(g_plug_set) / sizeof(g_plug_set[0]);
 const char g_plug_set_id[] = "test";
-const char g_plug_set_canon[] = "home,host,plain";
+const char g_plug_set_canon[] = "home,host,plain,launcher";
 
 /* ---- a store with two entries, which pins what it hands out */
 static char pinned_id[32];
@@ -140,6 +147,30 @@ static void wake_cycle_checks(void)
     plug_set_front(NULL);
 }
 
+/* The @@OPEN line names the stored app even when the caller's stop() let go of the id it passed. */
+static void open_line_checks(void)
+{
+    plug_home();
+    plug_open("launcher");
+    snprintf(tapped_verb, sizeof tapped_verb, "mod");
+    char console[512] = "";
+    fflush(stdout);
+    int console_out = dup(STDOUT_FILENO);
+    FILE *captured = tmpfile();
+    dup2(fileno(captured), STDOUT_FILENO);
+    const plug_entry_t *opened = plug_open(tapped_verb);
+    fflush(stdout);
+    dup2(console_out, STDOUT_FILENO);
+    close(console_out);
+    rewind(captured);
+    console[fread(console, 1, sizeof console - 1, captured)] = '\0';
+    fclose(captured);
+    CHECK(opened == entry("host"), "a stored app opens from the launcher");
+    CHECK(strstr(console, "@@OPEN {\"id\":\"mod\",\"stored\":true,\"host\":\"host\"}") != NULL,
+          "@@OPEN names the stored app, not the launcher's freed verb: %s", console);
+    plug_home();
+}
+
 int main(void)
 {
     plug_home();
@@ -201,6 +232,7 @@ int main(void)
 
     resume_checks();
     wake_cycle_checks();
+    open_line_checks();
 
     printf("%d passed, %d failed\n", s_pass, s_fail);
     return s_fail ? 1 : 0;

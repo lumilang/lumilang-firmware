@@ -198,7 +198,42 @@ static const char *TAG = "plugstore";
 __attribute__((weak)) esp_err_t cap_https_get_stream(const char *url, plug_install_sink_t sink, void *sink_context);
 __attribute__((weak)) void cap_plugins_provide_install(
     bool (*install)(const char *id, const char *kind, const char *url, uint32_t bytes, const char *sha256,
-                    const char *version, const char *caps, char *why, size_t why_size));
+                    const char *version, const char *caps, char *why, size_t why_size),
+    bool (*can_install)(const char *caps));
+
+/* The install in flight: the plugin worker writes it, the UI task reads it; `active` publishes `id` (release/acquire). */
+static struct {
+    char              id[PLUGINFS_PLUGIN_ID_LEN];
+    volatile uint32_t written;
+    uint32_t          total;
+    bool              active;
+} s_progress;
+
+bool panel_plug_install_progress(char *id, size_t id_size, uint32_t *written, uint32_t *total)
+{
+    if (!__atomic_load_n(&s_progress.active, __ATOMIC_ACQUIRE)) {
+        return false;
+    }
+    snprintf(id, id_size, "%s", s_progress.id);
+    *written = s_progress.written;
+    *total = s_progress.total;
+    return true;
+}
+
+typedef struct {
+    plug_install_sink_t sink;
+    void               *context;
+} counting_t;
+
+static bool counting_sink(const void *data, size_t size, void *context)
+{
+    counting_t *counting = context;
+    bool keep = counting->sink(data, size, counting->context);
+    if (keep) {
+        s_progress.written += (uint32_t) size;
+    }
+    return keep;
+}
 
 static void lock_storage(void *context) { (void) context; panel_plugfs_lock(); }
 static void unlock_storage(void *context) { (void) context; panel_plugfs_unlock(); }
@@ -221,9 +256,10 @@ static int fetch_from_store(void *context, const char *url, plug_install_sink_t 
 {
     (void) context;
     log_heap("fetch start");
-    esp_err_t rc = cap_https_get_stream(url, sink, sink_context);
+    counting_t counting = { .sink = sink, .context = sink_context };
+    esp_err_t result = cap_https_get_stream(url, counting_sink, &counting);
     log_heap("fetch end");
-    return rc == ESP_OK ? 0 : (int) rc;
+    return result == ESP_OK ? 0 : (int) result;
 }
 
 static bool install(const char *id, const char *kind, const char *url, uint32_t bytes, const char *sha256,
@@ -242,23 +278,41 @@ static bool install(const char *id, const char *kind, const char *url, uint32_t 
         plug_install_ports_t ports = { .fs = fs, .announced = ctrl_caps(), .lock = lock_storage,
                                        .unlock = unlock_storage, .hold = hold_storage,
                                        .free_internal = free_internal, .fetch = fetch_from_store };
+        snprintf(s_progress.id, sizeof s_progress.id, "%s", id);
+        s_progress.total = bytes;
+        s_progress.written = 0;
+        __atomic_store_n(&s_progress.active, true, __ATOMIC_RELEASE);
         bool done = plug_install_run(&ports, &request, why, why_size);
+        __atomic_store_n(&s_progress.active, false, __ATOMIC_RELEASE);
         ESP_LOGW(TAG, "install %s: %s", done ? "done" : "refused", done ? "" : why);
         return done;
     }
     return false;
 }
 
+/* Whether an app needing `caps` could install on this panel: the one allowed kind's capability and every name of `caps` announced. */
+static bool can_install(const char *caps)
+{
+    char missing[24];
+    return caps_announced(ctrl_caps(), PLUG_INSTALL_KIND_CAP, missing, sizeof missing)
+        && caps_announced(ctrl_caps(), caps, missing, sizeof missing);
+}
+
 void panel_plug_install_start(void)
 {
     panel_plugfs_mount();
     if (cap_plugins_provide_install != NULL && panel_plugfs_fs() != NULL) {
-        cap_plugins_provide_install(install);
+        cap_plugins_provide_install(install, can_install);
     }
 }
 
 #else   /* the host tier links main.c and has no storage to mount */
 
 void panel_plug_install_start(void) {}
+bool panel_plug_install_progress(char *id, size_t id_size, uint32_t *written, uint32_t *total)
+{
+    (void) id; (void) id_size; (void) written; (void) total;
+    return false;
+}
 
 #endif

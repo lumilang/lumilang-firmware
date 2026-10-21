@@ -1,15 +1,9 @@
 #pragma once
 /*
- * Capability `plugins` - the plugin modules this board's storage holds (not
- * the composed set: that is `store`). A plugin can:
- *   list     what storage holds. Local.
- *   drop     take one off, under the broker remove verb's lock. Local.
- *   install  fetch a store app over HTTPS into storage (PLG-107). Blocks.
- *   ask      publish "push me this" on up/plug/request and report `waiting`
- *            or `unanswered` honestly: nothing answers it automatically.
- * The application supplies the implementation at boot; with none, every
- * accessor answers empty or refuses with a sentence, and
- * cap_plugins_available() says so. @req PLG-77
+ * Capability `plugins` - the plugin modules this board's storage holds (not the composed set: that is `store`).
+ * list and drop exist wherever storage does; install fetches a store app over HTTPS (PLG-107) and blocks;
+ * ask publishes "push me this" and only exists beside a broker receiver (cap_plugins_available()). With no
+ * provider every accessor answers empty or refuses with a sentence. @req PLG-77
  */
 /* @req PLG-46 */
 /* @req PLG-48 */
@@ -39,10 +33,10 @@
 
 /* --- what a plugin calls ------------------------------------------------ */
 
-/* Whether this image has a provider behind this capability at all. False on a
- * build whose panel carries no plugin-push receiver (PANEL_MQTT_PLUG unset),
- * which is every build but a bench one - so a screen can leave the whole
- * subject out rather than draw controls that would all refuse. */
+/* Whether `ask` has a provider behind it. False on a build whose panel carries
+ * no plugin-push receiver (PANEL_MQTT_PLUG unset), which is every build but a
+ * bench one - so a screen can leave the asking out rather than draw controls
+ * that would all refuse. list, drop and install are not behind this. */
 bool cap_plugins_available(void);
 
 typedef struct {
@@ -123,34 +117,22 @@ esp_err_t cap_plugins_install(const char *id, const char *kind, const char *url,
 
 /* --- what the application calls, once, at boot -------------------------- */
 
-/* The board's installer, apart from cap_plugins_provide() so its other provider (Android) needs no change. */
+/* Whether install could succeed here for an app needing `caps` (comma-separated capability names, NULL for none):
+ * an installer is registered and this panel announces every name. False on an image that runs no installable app. */
+bool cap_plugins_can_install(const char *caps);
+
+/* The board's installer, apart from cap_plugins_provide() so its other provider (Android) needs no change.
+ * `can_install` answers cap_plugins_can_install(). */
 void cap_plugins_provide_install(
     bool (*install)(const char *id, const char *kind, const char *url, uint32_t bytes, const char *sha256,
-                    const char *version, const char *caps, char *why, size_t why_size));
+                    const char *version, const char *caps, char *why, size_t why_size),
+    bool (*can_install)(const char *caps));
 
-/* Hand this capability the board's plugin storage. Four function pointers and
- * not a struct, for the reason cap_store_provide() states: the application
- * declares this prototype `weak` and skips the call in an image composed
- * without the capability, which it cannot do if it must name a type that is
- * not there. That is also why nothing below passes a cap_plugins_entry_t or a
- * cap_plugins_req_t across - the seam is char buffers and scalars only, and
- * the state crosses as one lower-case word ("waiting", "arriving",
- * "installed", "unanswered") that this component maps back to its own enum. A
- * word cannot quietly come to mean a different enumerator the way a bare int
- * shared by two components that cannot include each other's headers can.
- *
- *   list    every entry of persistent storage, in one crossing, into three
- *           caller-owned parallel arrays - `ids` and `versions` written at the
- *           strides the caller also passes, so neither side has to agree with
- *           the other about a layout. One call and not one per entry: the
- *           provider holds a lock a flash write also holds, and asking it
- *           eight times is eight chances to block the caller behind one.
- *   ask     publish the request; NULL from it means it went out, otherwise the
- *           sentence saying why not.
- *   drop    remove the id; same NULL/sentence contract.
- *   asked   the outstanding request, if any: its id, its state as a word, and
- *           the receiver's byte counters. False when nothing is outstanding.
- */
+/* Hand this capability the board's plugin storage: pointers and scalars only (the application declares this weak).
+ *   list   every entry in one crossing, into three caller-owned parallel arrays with their strides.
+ *   ask    publish the request; NULL on success, else the sentence why not. The pointer is NULL without a receiver.
+ *   drop   remove the id; same contract.
+ *   asked  the outstanding request or install: id, state word, byte counters; false when none. */
 void cap_plugins_provide(
     size_t (*list)(char *ids, size_t idn, char *versions, size_t vern,
                    uint32_t *lengths, size_t max),

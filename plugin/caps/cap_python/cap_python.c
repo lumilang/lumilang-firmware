@@ -305,12 +305,11 @@ void nlr_jump_fail(void *value)
  * room is taken by the first script and a page's documents without one cost nothing. */
 bool cap_python_up(const cap_python_host_t *host)
 {
-    s_host = host;
 #ifdef ESP_PLATFORM
-    return s_room || make_room();
-#else
-    return host != NULL;
+    if (!s_room && !make_room()) return false;   /* s_host stays NULL, so `python` is not announced @req PLG-102 */
 #endif
+    s_host = host;
+    return host != NULL;
 }
 
 bool cap_python_ready(void) { return s_host != NULL; }

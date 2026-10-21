@@ -1,76 +1,15 @@
 /*
- * The store, on the panel.
- *
- * This is the plugin that closes the loop, and it is worth being precise about
- * which loop, because "install" here does not mean what it means on a phone
- * and a manager that pretended otherwise would be lying about the machine it
- * runs on.
- *
- *   the catalogue   fetched from the store's origin, which ships inside this
- *                   image (cap_store_origin). The image carries the store's
- *                   *location*, never its contents - otherwise announcing a
- *                   new set would require shipping an image to say so, which
- *                   is circular, since the image is the thing being announced.
- *
- *   the choice      a set is a combination somebody composed. Under PLG-1 a
- *                   plugin is linked, not loaded, so what is on offer is not
- *                   an arbitrary basket of plugins - it is the images that
- *                   exist.
- *
- *   the act         following a set writes one URL (cap_store_follow). That is
- *                   the whole of it. The panel's once-a-minute manifest check
- *                   (OTA-3) then finds a newer image on the new channel and
- *                   installs it down the path it already had, with OTA-2's
- *                   probation and OTA-4's rollback, because it *is* that path.
- *                   Nothing in this file downloads, verifies or reboots.
- *
- * So the panel does not restart when you tap a set, and that is correct rather
- * than unfinished: the update happens when the watch task next looks, the same
- * way every other update on this device happens.
- *
- * @req PLG-78 - and since PLG-46..50 and PLG-77, that is no longer the whole
- * subject. A board can hold plugin modules its composed image was never built
- * with: received over the broker into PluginFS, loaded, enumerated, removed -
- * and now asked for. So this screen has a second half, and the reason it is a
- * second half rather than more rows in the first is that "installed" means two
- * genuinely different things on the same board:
- *
- *   in this image              the linker placed it. Nothing at runtime put it
- *                              there and nothing at runtime takes it away; a
- *                              different composed set is what changes it.
- *   on this board's storage    somebody pushed its bytes. They survive a
- *                              reboot, they can be dropped, and they may or
- *                              may not be what the plugin of that id is
- *                              actually running.
- *
- * A row that collapsed those would be telling a person a comfortable thing
- * this device does not know. So each row says which, and offers the one action
- * that is real for it: `remove` for bytes on storage, `ask` for anything else.
- *
- * The ask is the one thing on this screen that does not complete. It publishes
- * a request on this board's own up/plug/request and something has to answer -
- * a person or a tool, since no service in this project watches that topic
- * (requirements/PLG-77.md carries why, and why an HTTPS-direct install was
- * not built instead). Nothing here retries and nothing here invents a
- * progress figure: while bytes stream the row shows the receiver's own
- * written/total, and while nothing is happening it says so in words.
- *
- * Threading. The fetch is submitted rather than run, because an HTTPS round
- * trip on the UI thread is a panel that stops drawing for a second and a half.
- * The runtime owns the worker (PLG-31); the job publishes a catalogue and
- * tick() - which runs on the UI task - takes it and redraws. That split is the
- * reason tick() exists, and it is the same split as before with the task, the
- * volatile phase and the dirty flag taken out of this file.
- *
- * There are two copies of the catalogue on purpose and they are not a lock:
- * the fetch's is the job's and s_ui is the UI task's, each with exactly one
- * writer, and the only thing that crosses between them is one plug_publish()
- * the runtime copies. Nothing here is volatile, because nothing here is shared.
+ * The store, on the panel: sets to follow (following writes one URL; the image arrives down the OTA path),
+ * what this board holds beside its image (PLG-78), and the store's Python apps (PLG-79, PLG-107).
+ * "Installed" is two facts: linked into this image, or bytes on this board's storage that survive a reboot.
+ * Fetches run on the runtime's worker; tick() on the UI task takes the published result. The job's
+ * catalogue and s_ui each have one writer, so nothing here is shared or volatile.
  */
 /* @req PLG-1 */
 /* @req PLG-2 */
 /* @req OTA-3 */
 /* @req PLG-78 */
+/* @req PLG-107 */
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -92,6 +31,9 @@ static const char *TAG = "plugins";
  * JSON document parses to nonsense and nobody notices for a week. */
 #define CAT_MAX   2048
 #define SETS_MAX  8
+
+/* PLG-79's bounds on apps.json: what the store promises and what this panel reads. */
+#define APPS_MAX  4
 
 /* How many plugin rows this screen will draw. PluginFS itself holds at most
  * eight entries (PLUGINFS_MAX_ENTRIES, CAP_PLUGINS_MAX), so eight covers
@@ -118,6 +60,13 @@ typedef struct {
     char title[32];
 } set_row_t;
 
+/* One store app the screen lists. */
+typedef struct {
+    char     id[CAP_PLUGINS_ID_LEN];
+    char     version[CAP_PLUGINS_VERSION_LEN];
+    uint32_t bytes;
+} app_row_t;
+
 /* What one fetch produced: everything the screen shows and nothing else. This
  * is what crosses the boundary, and the runtime copies it. */
 typedef struct {
@@ -125,7 +74,27 @@ typedef struct {
     char      note[96];       /* the sentence under the title */
     int       nsets;
     set_row_t sets[SETS_MAX];
+    char      apps_note[64];  /* why the store's apps are not listed, or "" */
+    int       app_count;
+    app_row_t apps[APPS_MAX];
 } cat_t;
+
+/* An apps.json entry as the installer takes it; only the install job holds one. */
+typedef struct {
+    char     id[CAP_PLUGINS_ID_LEN];
+    char     kind[12];
+    char     version[CAP_PLUGINS_VERSION_LEN];
+    char     url[192];
+    char     sha256[65];
+    char     caps[48];
+    uint32_t bytes;
+} app_t;
+
+/* What an install job hands back: one sentence. */
+typedef struct {
+    char note[96];
+} install_result_t;
+_Static_assert(sizeof(install_result_t) != sizeof(cat_t), "tick() tells the two results apart by size");
 
 static cat_t s_ui;            /* the UI task's, written only on the UI task */
 
@@ -167,6 +136,10 @@ static bool       s_asked_held;   /* the request's id is also on storage */
 /* Which row's remove is one tap from happening, or -1. See needs_confirming()
  * on why only some rows get this. */
 static int        s_confirm = -1;
+/* The store app being installed, "" when none; the install job reads it, so it outlives the tap. */
+static char       s_installing[CAP_PLUGINS_ID_LEN];
+/* The progress step the screen last drew, so tick() redraws on a change and not on every byte. */
+static unsigned   s_install_step;
 /* What cap_plugins_status() said when the rows were last built, so tick() can
  * tell a push that has moved from a screen that is already right. The phrase
  * and not the byte count: `written` moves with every MQTT fragment and the
@@ -284,6 +257,230 @@ static const char *trouble(esp_err_t err)
     }
 }
 
+/* ------------------------------------------------------------ the store's apps
+ *
+ * apps.json is PLG-79's list: per app a url inside the store origin, a byte count and a sha256. The store
+ * promises at most APPS_MAX entries in CAT_MAX bytes; a list over either is refused whole. @req PLG-107 */
+
+#ifdef ESP_PLATFORM
+#define CHIP CONFIG_IDF_TARGET
+#elif defined(PM_HOST_CHIP)
+#define CHIP_TEXT_(chip) #chip
+#define CHIP_TEXT(chip) CHIP_TEXT_(chip)
+#define CHIP CHIP_TEXT(PM_HOST_CHIP)      /* a host test names a chip; without one every target passes */
+#endif
+
+/* Whether a store target name is this chip or a class of it ("esp32s3-4mb-quad" is an esp32s3). */
+static bool built_for_chip(const cJSON *targets)
+{
+#ifdef CHIP
+    size_t length = strlen(CHIP);
+    const cJSON *name = NULL;
+    cJSON_ArrayForEach(name, targets) {
+        if (cJSON_IsString(name) && !strncmp(name->valuestring, CHIP, length)
+            && (name->valuestring[length] == '\0' || name->valuestring[length] == '-')) {
+            return true;
+        }
+    }
+    return false;
+#else
+    (void) targets;
+    return true;
+#endif
+}
+
+/* A store string that is safe in a verb, a widget id and a JSON document: [A-Za-z0-9._+-], below `room`. */
+static bool plain_text(const char *text, size_t room)
+{
+    static const char ALLOWED[] = "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789._+-";
+    size_t length = strlen(text);
+    return length > 0 && length < room && strspn(text, ALLOWED) == length;
+}
+
+/* Capability names of `requires` ("python ^0.1.0" needs python), comma-separated into `caps`; false when they do not fit. */
+static bool required_caps(const cJSON *requires, char *caps, size_t room)
+{
+    size_t used = 0;
+    caps[0] = '\0';
+    const cJSON *need = NULL;
+    cJSON_ArrayForEach(need, requires) {
+        size_t length = cJSON_IsString(need) ? strcspn(need->valuestring, " ") : 0;
+        if (length == 0 || length >= 24 || used + length + 2 > room) {
+            return false;
+        }
+        used += (size_t) snprintf(caps + used, room - used, "%s%.*s", used ? "," : "", (int) length, need->valuestring);
+    }
+    return true;
+}
+
+static const char *text_of(const cJSON *item, const char *key)
+{
+    const cJSON *value = cJSON_GetObjectItem(item, key);
+    return cJSON_IsString(value) ? value->valuestring : "";
+}
+
+/* The fields of one apps.json entry into `app`, or the sentence for an incomplete one. */
+static const char *entry_fields(const cJSON *item, app_t *app)
+{
+    memset(app, 0, sizeof *app);
+    const cJSON *bytes = cJSON_GetObjectItem(item, "bytes");
+    const char *id = text_of(item, "id"), *kind = text_of(item, "kind"), *version = text_of(item, "version");
+    const char *relative = text_of(item, "url"), *sha256 = text_of(item, "sha256");
+    if (!plain_text(id, sizeof app->id) || !plain_text(kind, sizeof app->kind)
+        || (version[0] && !plain_text(version, sizeof app->version))
+        || !cJSON_IsNumber(bytes) || bytes->valuedouble < 1 || bytes->valuedouble > 4294967295.0
+        || strlen(sha256) != 64 || !relative[0]) {
+        return "the store's entry for this app is incomplete";
+    }
+    snprintf(app->id, sizeof app->id, "%s", id);
+    snprintf(app->kind, sizeof app->kind, "%s", kind);
+    snprintf(app->version, sizeof app->version, "%s", version);
+    snprintf(app->sha256, sizeof app->sha256, "%s", sha256);
+    app->bytes = (uint32_t) bytes->valuedouble;
+    if (relative[0] == '/' || strstr(relative, "://") || strstr(relative, "..")                 /* GUARD: inside the origin */
+        || snprintf(app->url, sizeof app->url, "%s%s", cap_store_origin(), relative) >= (int) sizeof app->url) {
+        return "the store's address for this app leaves the store";
+    }
+    return NULL;
+}
+
+/* One apps.json entry, checked the way a tap will check it: NULL and `app` filled, or the sentence for the refusal. */
+static const char *app_entry(const cJSON *item, app_t *app)
+{
+    const char *refused = entry_fields(item, app);
+    if (refused != NULL) {
+        return refused;
+    }
+    if (!built_for_chip(cJSON_GetObjectItem(item, "targets"))) {                                /* GUARD: target */
+        return "this app is not built for this chip";
+    }
+    if (!required_caps(cJSON_GetObjectItem(item, "requires"), app->caps, sizeof app->caps)) {
+        return "the store's capability list for this app is unusable";
+    }
+    if (!cap_plugins_can_install(app->caps)) {                                                  /* GUARD: capabilities */
+        return "this panel does not announce a capability the app needs";
+    }
+    return NULL;
+}
+
+/* The "apps" array of an apps.json document, or the sentence for a list this panel does not take whole. */
+static const char *apps_array(const cJSON *root, const cJSON **apps)
+{
+    *apps = cJSON_GetObjectItem(root, "apps");
+    if (!cJSON_IsArray(*apps)) {
+        return "the store's app list did not parse";
+    }
+    if (cJSON_GetArraySize(*apps) > APPS_MAX) {                                                 /* GUARD: entry bound */
+        return "the store lists more apps than this panel shows";
+    }
+    return NULL;
+}
+
+/* The apps this image can install, from apps.json text in `doc`, into `job`; `apps_note` says why none. */
+static void list_apps(const char *doc, cat_t *job)
+{
+    cJSON *root = cJSON_Parse(doc);
+    const cJSON *apps = NULL;
+    const char *refused = apps_array(root, &apps);
+    if (refused != NULL) {
+        snprintf(job->apps_note, sizeof job->apps_note, "%s", refused);
+    } else {
+        app_t app;
+        const cJSON *item = NULL;
+        cJSON_ArrayForEach(item, apps) {
+            if (app_entry(item, &app) == NULL) {
+                app_row_t *row = &job->apps[job->app_count++];
+                snprintf(row->id, sizeof row->id, "%s", app.id);
+                snprintf(row->version, sizeof row->version, "%s", app.version);
+                row->bytes = app.bytes;
+            }
+        }
+    }
+    cJSON_Delete(root);
+}
+
+/* apps.json into `doc` (CAT_MAX), or the sentence for why not; the over-bound answer is the capability's own refusal. */
+static const char *get_apps_document(char *doc)
+{
+    char url[256];
+    snprintf(url, sizeof url, "%sapps.json", cap_store_origin());
+    size_t got = 0;
+    esp_err_t status = cap_https_get(url, doc, CAT_MAX, &got);
+    if (status == ESP_ERR_INVALID_SIZE) {                                                           /* GUARD: byte bound */
+        return "the store's app list is over the 2048 bytes this panel reads";
+    }
+    if (status != ESP_OK) {
+        return trouble(status);
+    }
+    doc[got < CAT_MAX ? got : CAT_MAX - 1] = '\0';
+    return NULL;
+}
+
+/* After the sets: this image's installable apps beside them, in the job's buffer (already parsed out of). */
+static void fetch_apps(fetch_t *fetch)
+{
+    if (!cap_plugins_can_install(NULL)) {
+        return;                       /* an image that runs no installable app asks nothing more */
+    }
+    const char *refused = get_apps_document(fetch->cat);
+    if (refused != NULL) {
+        snprintf(fetch->job.apps_note, sizeof fetch->job.apps_note, "%s", refused);
+        ESP_LOGW(TAG, "apps.json: %s", refused);
+    } else {
+        list_apps(fetch->cat, &fetch->job);
+    }
+}
+
+/* One app by id out of a fresh apps.json: the entry checked as a tap must, or the sentence for why not. */
+static const char *fetch_app(const char *id, char *doc, app_t *app)
+{
+    const char *refused = get_apps_document(doc);
+    if (refused != NULL) {
+        return refused;
+    }
+    cJSON *root = cJSON_Parse(doc);
+    const cJSON *apps = NULL, *item = NULL;
+    refused = apps_array(root, &apps);
+    if (refused == NULL) {
+        refused = "the store no longer lists this app";
+        cJSON_ArrayForEach(item, apps) {
+            if (!strcmp(text_of(item, "id"), id)) {
+                refused = app_entry(item, app);
+                break;
+            }
+        }
+    }
+    cJSON_Delete(root);
+    return refused;
+}
+
+/* Blocks (an HTTPS fetch of apps.json, then the installer's): the runtime's worker runs it, never the UI task. */
+static void install_job(void *context)
+{
+    install_result_t result;
+    snprintf(result.note, sizeof result.note, "refused: no memory to ask the store");
+    char *doc = malloc(CAT_MAX);
+    app_t *app = malloc(sizeof *app);
+    if (doc != NULL && app != NULL) {
+        const char *refused = fetch_app(context, doc, app);
+        free(doc);                                  /* the TLS context of the install needs the room */
+        doc = NULL;
+        char why[112] = {0};
+        if (refused == NULL && cap_plugins_install(app->id, app->kind, app->url, app->bytes, app->sha256,
+                                                   app->version, app->caps, why, sizeof why) != ESP_OK) {
+            refused = why[0] ? why : "the installer would not say why";
+        }
+        if (refused != NULL) {
+            snprintf(result.note, sizeof result.note, "refused: %.80s", refused);
+        } else {
+            snprintf(result.note, sizeof result.note, "installed %.14s - its tile is on the home screen", app->id);
+        }
+    }
+    free(doc);
+    free(app);
+    plug_publish(&result, sizeof result);
+}
+
 /* @glass-hazard OTA-3: a failed refetch here used to never clear the job's nsets/sets, so tick() copied stale, still-tappable rows onto a new failure note - found 2026-09-02, confirmed on the real board's up/log on 2026-09-10 and fixed the same day (PLG-20, #457); kept because host/QEMU tests missed it and only glass caught it. See REG-6. */
 static void fetch_job(void *arg)
 {
@@ -335,6 +532,9 @@ static void fetch_job(void *arg)
     } else {
         f->cat[got < CAT_MAX ? got : CAT_MAX - 1] = '\0';
         parse(f);
+        if (f->job.phase == READY) {
+            fetch_apps(f);
+        }
     }
     /* One publish, at the end. If the app left the screen while the store was
      * answering, the runtime drops this and the panel never flickers a
@@ -590,6 +790,65 @@ static void build_plugs(void)
     }
 }
 
+/* What a store app's row says under its name. */
+static void app_detail(const app_row_t *app, bool on_board, const cap_plugins_status_t *status, char *detail, size_t room)
+{
+    if (!strcmp(s_installing, app->id)) {
+        bool arriving = status->state == CAP_PLUGINS_ARRIVING && status->total > 0 && !strcmp(status->id, app->id);
+        snprintf(detail, room, "installing %u%%", arriving ? (unsigned) ((uint64_t) status->written * 100u / status->total) : 0u);
+    } else if (on_board) {
+        snprintf(detail, room, "installed");
+    } else {
+        snprintf(detail, room, "%s %u kB", app->version, (unsigned) ((app->bytes + 512u) / 1024u));
+    }
+}
+
+/* The row's one control, with its leading comma; empty while an install runs. */
+static void app_button(const char *id, bool on_board, char *button, size_t room)
+{
+    button[0] = '\0';
+    if (!s_installing[0]) {
+        snprintf(button, room,
+                 ",{\"type\":\"button\",\"id\":\"pm_%s_%s\",\"width\":72,\"height\":46,\"class\":\"%s\","
+                 "\"text\":\"%s\",\"on\":{\"tap\":{\"emit\":\"%s.%s\"}}}",
+                 on_board ? "del" : "get", id, on_board ? "danger" : "act",
+                 on_board ? "remove" : "install", on_board ? "del" : "get", id);
+    }
+}
+
+/* The store's apps (PLG-107): a row each, Install or Remove by whether the board holds it. */
+static void build_apps(void)
+{
+    if (!s_ui.app_count && !s_ui.apps_note[0]) {
+        return;
+    }
+    plug_doc_writef(s_w, "{\"type\":\"label\",\"width\":\"fill\",\"text\":\"store apps\",\"class\":\"head\"},");
+    if (s_ui.apps_note[0]) {
+        plug_doc_writef(s_w, "{\"type\":\"label\",\"width\":\"fill\",\"max_lines\":2,\"text_overflow\":\"wrap\","
+                             "\"text\":\"%s\",\"class\":\"sub\"},", s_ui.apps_note);
+    }
+    cap_plugins_entry_t held[CAP_PLUGINS_MAX];
+    size_t held_count = cap_plugins_installed(held, CAP_PLUGINS_MAX);
+    cap_plugins_status_t status;
+    cap_plugins_status(&status);
+    for (int index = 0; index < s_ui.app_count; index++) {
+        const app_row_t *app = &s_ui.apps[index];
+        bool on_board = false;
+        for (size_t slot = 0; slot < held_count && slot < CAP_PLUGINS_MAX; slot++) {
+            on_board = on_board || !strcmp(held[slot].id, app->id);
+        }
+        char detail[40], button[160];
+        app_detail(app, on_board, &status, detail, sizeof detail);
+        app_button(app->id, on_board, button, sizeof button);
+        plug_doc_writef(s_w,
+                        "{\"type\":\"row\",\"width\":\"fill\",\"height\":58,\"align\":\"center\",\"gap\":6,\"class\":\"row\","
+                        "\"children\":[{\"type\":\"col\",\"width\":\"fill\",\"children\":["
+                        "{\"type\":\"label\",\"width\":\"fill\",\"text\":\"%s\",\"class\":\"name\"},"
+                        "{\"type\":\"label\",\"width\":\"fill\",\"text\":\"%s\",\"class\":\"sub\"}]}%s]},",
+                        app->id, detail, button);
+    }
+}
+
 static void build(void)
 {
     plug_doc_writef(s_w,
@@ -666,6 +925,8 @@ static void build(void)
                       s_ui.sets[i].id, s_ui.sets[i].title, i);
     }
 
+    build_apps();
+
     plug_doc_write(s_w, "]}}");   /* the writer drops the last row's comma */
 }
 
@@ -735,6 +996,22 @@ static void follow_the_push(void)
     rebuild();
 }
 
+/* Redraw an install's progress in steps of 5 %: each redraw rebuilds the document. */
+static void follow_the_install(void)
+{
+    if (!s_installing[0]) {
+        return;
+    }
+    cap_plugins_status_t status;
+    cap_plugins_status(&status);
+    unsigned step = status.state == CAP_PLUGINS_ARRIVING && status.total > 0
+                  ? (unsigned) ((uint64_t) status.written * 20u / status.total) + 1u : 0u;
+    if (step != s_install_step) {
+        s_install_step = step;
+        rebuild();
+    }
+}
+
 /* Opened: ask the store, so the panel shows what is on offer without anyone
  * having to know there is a reload button. */
 /* @glass-hazard OTA-3: still an unconditional copy of fetch_job()'s snapshot, but no longer a stale one on a FAILED refetch now that fetch_job()'s nsets=0 fix (PLG-20, #457) runs first - same incident as fetch_job()'s marker, the other half of the same bug. See REG-6. */
@@ -754,6 +1031,20 @@ static void tick(void)
     follow_the_push();
     size_t n = 0;
     const cat_t *got = plug_take(&n);
+    if (got && n == sizeof(install_result_t)) {
+        snprintf(s_ui.note, sizeof(s_ui.note), "%s", ((const install_result_t *) got)->note);
+        s_installing[0] = '\0';
+        rebuild();
+        return;
+    }
+    if (!got && s_installing[0] && !plug_working()) {
+        /* The screen was left while the job ran, so its answer was dropped: say that, and let the rows show the board. */
+        s_installing[0] = '\0';
+        snprintf(s_ui.note, sizeof(s_ui.note), "the install ended while this screen was closed");
+        rebuild();
+        return;
+    }
+    follow_the_install();
     if (got && n == sizeof(*got)) {
         s_ui = *got;
         /* Rebuilt on every fresh catalogue, not only a READY one - the other
@@ -841,6 +1132,63 @@ static void plug_act(bool removing, const char *id)
     rebuild();
 }
 
+/* Whether `id` is a row of the store's list this screen drew; a tap on a row that has moved is ignored. */
+static bool is_listed_app(const char *id)
+{
+    for (int index = 0; index < s_ui.app_count; index++) {
+        if (!strcmp(s_ui.apps[index].id, id)) {
+            return true;
+        }
+    }
+    return false;
+}
+
+static void install_app(const char *id)
+{
+    if (!is_listed_app(id)) {
+        return;
+    }
+    if (s_installing[0] || plug_working()) {
+        snprintf(s_ui.note, sizeof(s_ui.note), "wait for the store - one thing at a time");
+    } else {
+        snprintf(s_installing, sizeof(s_installing), "%s", id);
+        s_install_step = 0;
+        if (plug_submit(install_job, s_installing)) {
+            snprintf(s_ui.note, sizeof(s_ui.note), "installing %.14s...", id);
+        } else {
+            s_installing[0] = '\0';
+            snprintf(s_ui.note, sizeof(s_ui.note), "could not start the install");
+        }
+    }
+    rebuild();
+}
+
+static void remove_app(const char *id)
+{
+    char why[112] = {0};
+    if (!is_listed_app(id) || s_installing[0]) {
+        return;
+    }
+    esp_err_t outcome = cap_plugins_remove(id, why, sizeof(why));
+    if (outcome != ESP_OK) {
+        snprintf(s_ui.note, sizeof(s_ui.note), "refused: %.80s", why[0] ? why : esp_err_to_name(outcome));
+    } else {
+        snprintf(s_ui.note, sizeof(s_ui.note), "removed %.14s", id);
+    }
+    rebuild();
+}
+
+/* `get.<id>` and `del.<id>` on the store's apps; false for any other verb. */
+static bool app_verb(const char *verb)
+{
+    if (!strncmp(verb, "get.", 4)) {
+        install_app(verb + 4);
+    } else if (!strncmp(verb, "del.", 4)) {
+        remove_app(verb + 4);
+    }
+    return !strncmp(verb, "get.", 4) || !strncmp(verb, "del.", 4);
+}
+
 static void event(const char *verb)
 {
     if (!verb) {
@@ -864,7 +1212,10 @@ static void event(const char *verb)
         plug_act(true, verb + 3);
         return;
     }
-    if (!strcmp(verb, "reload")) {
+    if (app_verb(verb)) {
+        return;
+    }
+    if (!strcmp(verb, "reload") && !s_installing[0]) {
         /* A reload re-reads the board as well as the store. They are two
          * different questions and the button says neither of them on purpose:
          * "what is going on" is one thing a person wants, and splitting it
