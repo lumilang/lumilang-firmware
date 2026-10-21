@@ -10,6 +10,7 @@
 #include "lvgl.h"
 
 #include "board.h"
+#include "display_test.h"
 #include "esp_err.h"
 #include "lumilang.h"
 #include "lumilang_input.h"
@@ -54,10 +55,11 @@ static uint32_t act(int k, gkey_event_t e)
         power_key_answer(is_wake_key);   /* @req PWR-7 */
         s_k.eaten[k] = is_wake_key || !panel_idle_key();   /* the press that woke the panel does nothing */
     }
-    if (e == GKEY_DOWN || e == GKEY_SHORT || e == GKEY_LONG) lumilang_focus_hold(e == GKEY_DOWN);
+    if (e != GKEY_NONE) lumilang_focus_hold(e == GKEY_DOWN);
     ks_role_t r = ks_feed(&s_k.scheme, k, e, s_k.key[k].held);
     if (e == GKEY_LONG && key_hold_chording(&s_k.hold, k)) r = KR_NONE;   /* a chord is not two holds */
     if (r == KR_NONE || s_k.eaten[k]) return 0;
+    if (display_test_key(r, has_back())) return 0;   /* @req UI-118 */
     if (r == KR_BACK && lumilang_focus_back()) return 0;
     if (r == KR_BACK || r == KR_HOME) {
         panel_gesture_verb(r == KR_BACK ? NAVBAR_V_BACK : NAVBAR_V_HOME);
@@ -149,6 +151,18 @@ esp_err_t panel_keys_start(const panel_config_t *c)
     lv_indev_set_read_cb(in, read_cb);
     ESP_LOGI(TAG, "%d keys, scheme %d, first on GPIO %d", s_k.n, (int) s_k.scheme.scheme, s_k.gpio[0]);
     return ESP_OK;
+}
+
+/* @req UI-118 */
+void panel_input_devices(bool *pointer, int *keypads)
+{
+    *pointer = false;
+    *keypads = 0;
+    for (lv_indev_t *device = lv_indev_get_next(NULL); device; device = lv_indev_get_next(device)) {
+        lv_indev_type_t type = lv_indev_get_type(device);
+        *pointer = *pointer || type == LV_INDEV_TYPE_POINTER;
+        *keypads += type == LV_INDEV_TYPE_KEYPAD || type == LV_INDEV_TYPE_ENCODER;
+    }
 }
 
 #if defined(ESP_PLATFORM) && !PANEL_SIM

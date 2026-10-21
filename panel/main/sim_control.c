@@ -8,6 +8,7 @@
  */
 #include "sim_control.h"
 #include "ctrl_channel.h"
+#include "display_test.h"
 #include "doc_guard.h"
 
 #include "esp_err.h"
@@ -158,6 +159,18 @@ static bool ota_step(const char *step)
 /* Likewise: the verbs offered before the plugin registry gets a look. */
 bool sim_control_verb(const char *line)
 {
+    if (strncmp(line, "DTEST ", 6) == 0) {   /* @req UI-118: the bench starts a mode; a board image has no such verb */
+        static const char *const NAMES[] = {"align", "motion", "colour", "off"};
+        for (int mode = 0; mode <= DISPLAY_TEST_MODES; mode++) {
+            if (strcmp(line + 6, NAMES[mode]) == 0) {
+                display_test_request((display_test_mode_t) mode);
+                printf("@@OK DTEST\n");
+                return true;
+            }
+        }
+        printf("@@ERR DTEST align|motion|colour|off\n");
+        return true;
+    }
     if (strncmp(line, "OTASIM ", 7) == 0) {
         if (!ota_step(line + 7)) printf("@@ERR OTASIM begin|pct N|fail: begin while no update runs, the others after it\n");
         return true;

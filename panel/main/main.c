@@ -28,6 +28,7 @@
 #include "lumilang_theme.h"
 #include "images/icons_compiled.h"
 #include "boot_screen.h"
+#include "display_test.h"
 #include "panel.h"
 #include "panel_outputs_esp.h"
 #include "panel_rotation.h"
@@ -187,9 +188,9 @@ static void on_emit(const char *verb, const char *from)
 
     if (verb && !strncmp(verb, "sys.", 4)) {
         /* The bar first, so a choice made on the transient bar retracts it
-         * before it is acted on; then the sheet's own verbs; then the three
-         * navigation verbs, which go where the gestures go. */
-        if (navbar_event(verb) || ui_settings_event(verb) ||
+         * before it is acted on; then the display test's and the sheet's own
+         * verbs; then the three navigation verbs, which go where the gestures go. */
+        if (navbar_event(verb) || display_test_event(verb) || ui_settings_event(verb) ||
             ui_lock_event(verb) || ui_clock_event(verb) ||
             ui_wifi_event(verb) || panel_gesture_verb(verb)) {
             return;

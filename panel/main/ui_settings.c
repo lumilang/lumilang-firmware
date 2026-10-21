@@ -48,6 +48,7 @@
 #include "lvgl.h"
 
 #include "ctrl_channel.h"
+#include "display_test.h"
 #include "esp_err.h"
 #include "lumilang.h"
 #include "lumilang_doc.h"
@@ -199,6 +200,22 @@ static void append_rotation_field(void)
         now.degrees);
 }
 
+/* @req UI-118. Present only where the test can be left (a touch screen or a key) and is not e-paper: absent, not greyed, elsewhere. */
+static void append_display_test_row(void)
+{
+    if (!display_test_available(panel_display_is_epd())) {
+        return;
+    }
+    plug_doc_writef(s_w,
+        "{\"type\":\"button\",\"id\":\"set_dtest\",\"width\":\"fill\",\"height\":\"7mm\","
+        "\"class\":\"row\",\"on\":{\"tap\":{\"emit\":\"" DISPLAY_TEST_VERB "\"}},"
+        "\"children\":[{\"type\":\"row\",\"width\":\"fill\",\"align\":\"center\","
+        "\"gap\":\"1mm\",\"children\":["
+        "{\"type\":\"label\",\"text\":\"Display test\",\"class\":\"v\"},"
+        "{\"type\":\"spacer\"},"
+        "{\"type\":\"label\",\"text\":\"" LV_SYMBOL_RIGHT "\",\"class\":\"k\"}]}]},");
+}
+
 static void build(void)
 {
     char ssid[33] = "";
@@ -209,9 +226,7 @@ static void build(void)
     /* Say what is true, including when what is true is "this board cannot".
      * A settings screen showing a brightness slider that moves nothing is
      * worse than one that says the board has no dimming. */
-    const char *net = up ? ssid
-                         : (panel_wifi_have_creds() ? "not connected"
-                                                    : "no network set up");
+    const char *network_name = up ? ssid : (panel_wifi_have_creds() ? "not connected" : "no network set up");
 
     /* The origin, shortened to what identifies it. The scheme is the same on
      * every panel and the path is longer than the glass; what a person needs
@@ -450,7 +465,7 @@ static void build(void)
         "{\"type\":\"label\",\"text\":\"Wi-Fi\",\"class\":\"v\"},"
         "{\"type\":\"spacer\"},"
         "{\"type\":\"label\",\"id\":\"set_net\",\"text\":\"%s\",\"class\":\"k\"}]}]},",
-        net);
+        network_name);
 
     /* Directly under the Wi-Fi row, and there are two lines here rather than
      * three because of what that row already says.
@@ -508,6 +523,7 @@ static void build(void)
         navbar_mode_name(navbar_mode()));
     append_fps_row(); /* @req UI-33 */
     append_rotation_field(); /* @req UI-115 */
+    append_display_test_row(); /* @req UI-118 */
     append_sleep_fields(); /* @req PWR-3 */
 
     /* Same idiom as Wi-Fi and Navigation above: a row that is a button,

@@ -53,6 +53,7 @@ Control (`DEV-41`): the first of `TAP`, `DOWN`, `MOVE`, `UP`, `SWIPE`, `NEXTAPP`
 |---|---|
 | `LUMILANG <json>` | load a LumiLang document straight onto the screen, bypassing every plugin |
 | `FSTATE <json>` | set the state bound into whatever document is showing |
+| `DTEST align\|motion\|colour\|off` | start a mode of the display test (UI-118), or stop it; no board image has this verb |
 
 ## Plugins (composed in, absent otherwise)
 

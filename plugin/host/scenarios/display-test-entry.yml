@@ -1,0 +1,69 @@
+# The display test: a row in the settings sheet opens it, back leaves it, and neither writes anything.
+#
+# a scenario is a file, not a script:
+# @req LAB-6
+# every millisecond below is on the harness's own clock:
+# @req LAB-7
+# and the screen itself:
+# @req UI-118
+#
+#     python3 plugin/host/harness.py os --scenario \
+#         plugin/host/scenarios/display-test-entry.yml --out /tmp/display-test-entry
+
+scenario: display-test-entry
+title: The settings sheet's Display test row opens the test and the back swipe leaves it
+
+panel:
+  size: 320x240
+  shape: rect
+  nav: gesture
+
+time:
+  tick: 33
+  settle: 3000
+
+images:
+  - name: current
+    set: [launcher, plugin-manager, samsung-tv]
+    version: 0.2.0
+    boots: true
+
+steps:
+  - name: home
+    do: shot
+    expect:
+      open: launcher
+      at_home: true
+
+  - name: pull-down
+    do: drag
+    x: 150
+    y: 3
+    dy: 140
+    expect:
+      present: [set_dtest]
+
+  - name: reveal-the-row
+    do: scroll_to
+    target: set_dtest
+
+  - name: open-the-test
+    do: tap
+    target: set_dtest
+    expect:
+      present: [display_test]
+      absent: [set_dtest]
+
+  - name: the-test-is-up
+    do: shot
+    expect:
+      present: [display_test]
+      uicheck: 0
+
+  - name: back-swipe
+    do: drag
+    x: 2
+    y: 120
+    dx: 150
+    expect:
+      absent: [display_test]
