@@ -268,15 +268,26 @@ static void report_verdict(const panel_config_t *config, const confirm_ask_t *as
 static void say_verdict(const confirm_ask_t *ask, const char *back_on);
 static void try_interrupted(void);
 
+/* The trial a restore ends, reported once; out of line so the swap's NVS writes run below none of it. @req DEV-21 */
+static __attribute__((noinline)) void report_restored_trial(void)
+{
+    panel_config_t *config = malloc(sizeof(*config));
+    if (!config) {
+        panel_nvs_count_set(QUEUE, "dropped", panel_nvs_count_get(QUEUE, "dropped") + 1);
+    } else if (panel_config_load(config) == ESP_OK) {
+        confirm_ask_t ask = {.input = (confirm_input_t) panel_nvs_byte_get(TRIAL, "in", CONFIRM_NONE),
+                             .state = CONFIRM_REVERTED, .reason = CONFIRM_REASON_USER};
+        report_verdict(config, &ask);
+    }
+    free(config);
+}
+
 esp_err_t screen_confirm_restore(char *id, size_t size)
 {
     bool pending = trial_pending();
     bool asks = !pending && restore_asks();   /* @req HW-143: back over fields that cannot disable the panel needs no trial */
-    panel_config_t config;
-    if (pending && screen_confirm_sharing() && panel_config_load(&config) == ESP_OK) {
-        confirm_ask_t ask = {.input = (confirm_input_t) panel_nvs_byte_get(TRIAL, "in", CONFIRM_NONE),
-                             .state = CONFIRM_REVERTED, .reason = CONFIRM_REASON_USER};
-        report_verdict(&config, &ask);   /* "nothing usable on screen": reverted at once, reported once */
+    if (pending && screen_confirm_sharing()) {
+        report_restored_trial();
     }
     if (asks) {
         trial_start("restore", false);

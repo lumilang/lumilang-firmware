@@ -27,6 +27,16 @@
       ],
       "root": "cap_control_input",
       "why": "the line up/input adds: formatting into mqtt-link's static buffer. esp_mqtt_client_publish beside it is the same call publish_health already makes from the same frame on the same task; this PR does not change its depth and does not bound it"
+    },
+    "restore": {
+      "stack": 6144,
+      "chain": [
+        "panel_setup.c:setup_task",
+        "panel_setup.c:dispatch",
+        "panel_setup.c:cmd_setup"
+      ],
+      "root": "screen_confirm_restore",
+      "why": "`setup restore` on the console task (6 KB, as sim_ctrl on QEMU) down to the swap's NVS writes; the answer emit() formats after it returns is shallower, and its MQTT echo (s_say) is the broker's path, not bounded here"
     }
   },
   "indirect": {
@@ -288,13 +298,125 @@
         "?mqtt_link.c:tick"
       ],
       "why": "a plugin's api->tick; only mqtt-link's matters here, and only as the step of the publish chain"
+    },
+    "panel_setup.c:dispatch": {
+      "to": [
+        "panel_setup.c:cmd_setup",
+        "panel_setup.c:cmd_id",
+        "panel_setup.c:cmd_forget",
+        "panel_setup.c:cmd_wifi",
+        "panel_setup.c:cmd_keep",
+        "panel_setup.c:cmd_ident",
+        "panel_setup.c:cmd_follow",
+        "panel_setup.c:cmd_restart",
+        "panel_setup.c:cmd_help",
+        "panel_setup.c:cmd_proof",
+        "panel_setup.c:cmd_screen",
+        "panel_setup.c:cmd_hello"
+      ],
+      "why": "run, from panel_setup.c's COMMANDS table: every verb the console takes"
+    },
+    "panel_config.c:blank": {
+      "to": [
+        "memset"
+      ],
+      "why": "a call GCC emitted itself (no source line in the .ci); the ELF's callx sites in it load only these"
+    },
+    "screen_confirm.c:report_line": {
+      "to": [
+        "memset"
+      ],
+      "why": "a call GCC emitted itself (no source line in the .ci); the ELF's callx sites in it load only these"
+    },
+    "screen_confirm.c:report_restored_trial": {
+      "to": [
+        "memset"
+      ],
+      "why": "a call GCC emitted itself (no source line in the .ci); the ELF's callx sites in it load only these"
+    },
+    "screen_confirm_restore": {
+      "to": [
+        "strcmp"
+      ],
+      "why": "a call GCC emitted itself (no source line in the .ci); the ELF's callx sites in it load only these"
+    },
+    "confirm_report_json": {
+      "to": [
+        "snprintf",
+        "strlen"
+      ],
+      "why": "a call GCC emitted itself (no source line in the .ci); the ELF's callx sites in it load only these"
+    },
+    "wake_line_parse": {
+      "to": [
+        "memcpy"
+      ],
+      "why": "a call GCC emitted itself (no source line in the .ci); the ELF's callx sites in it load only these"
     }
   },
-  "bound": {},
+  "bound": {
+    "nvs_open": {
+      "bytes": 1792,
+      "why": "NVS's pages and partitions call through C++ virtuals, so NVS is measured, not walked: on QEMU esp32s3 a task of 8192 B that opened, set and got strings, bytes and counts, erased keys and namespaces, committed and closed, 92 KB through the 24 KB partition (pages filled, copied and erased), kept 6408 B unused, its own frame and interrupts included. nvs_flash_init finds NVS up; nvs_flash_erase runs only when it is not and erases as a full page does"
+    },
+    "nvs_close": {
+      "bytes": 1792,
+      "why": "NVS, as nvs_open"
+    },
+    "nvs_commit": {
+      "bytes": 1792,
+      "why": "NVS, as nvs_open"
+    },
+    "nvs_erase_all": {
+      "bytes": 1792,
+      "why": "NVS, as nvs_open"
+    },
+    "nvs_erase_key": {
+      "bytes": 1792,
+      "why": "NVS, as nvs_open"
+    },
+    "nvs_get_i32": {
+      "bytes": 1792,
+      "why": "NVS, as nvs_open"
+    },
+    "nvs_get_u8": {
+      "bytes": 1792,
+      "why": "NVS, as nvs_open"
+    },
+    "nvs_get_str": {
+      "bytes": 1792,
+      "why": "NVS, as nvs_open"
+    },
+    "nvs_set_i32": {
+      "bytes": 1792,
+      "why": "NVS, as nvs_open"
+    },
+    "nvs_set_str": {
+      "bytes": 1792,
+      "why": "NVS, as nvs_open"
+    },
+    "nvs_set_u8": {
+      "bytes": 1792,
+      "why": "NVS, as nvs_open"
+    },
+    "nvs_flash_init": {
+      "bytes": 1792,
+      "why": "NVS, as nvs_open"
+    },
+    "nvs_flash_erase": {
+      "bytes": 1792,
+      "why": "NVS, as nvs_open"
+    },
+    "block_absorb_post_hook": {
+      "bytes": 0,
+      "why": "tlsf's weak hook (tlsf_control_functions.h), defined only by multi_heap_poisoning.c; CONFIG_HEAP_POISONING_DISABLED leaves it NULL and tlsf calls it only when it is not"
+    }
+  },
   "rom_ld": "components/esp_rom/esp32s3/ld",
   "terminal": {
     "__assert_func": "a failed assert aborts and resets the chip; its message is built in its own frame, and esp_system_abort never returns to the task",
-    "abort": "resets the chip; nothing after it returns to the task"
+    "abort": "resets the chip; nothing after it returns to the task",
+    "_esp_error_check_failed": "a failed ESP_ERROR_CHECK aborts and resets the chip; nothing after it returns to the task"
   },
   "dynamic": {
     "i2c_master.c:s_i2c_start_end_command": {
@@ -314,6 +436,12 @@
         "esp_log"
       ],
       "why": "its only log is the null check on out_alignment (esp_mm/esp_cache_msync.c), and its one caller here, esp_heap_adjust_alignment_to_hw, passes the address of a local"
+    },
+    "multi_heap.c:assert_valid_block": {
+      "calls": [
+        "esp_rom_printf"
+      ],
+      "why": "MULTI_HEAP_ASSERT's print (multi_heap_platform.h multi_heap_assert) runs only on a corrupt heap and is followed by abort(): the reset happens either way"
     }
   },
   "reentry": {

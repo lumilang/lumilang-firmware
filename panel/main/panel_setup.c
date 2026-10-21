@@ -1065,6 +1065,35 @@ static bool length_kept(char **args)
     return true;
 }
 
+/* Whether the line's fields over `was` (or the defaults) were stored. Out of line: its frame stays off restore's path. */
+static __attribute__((noinline)) bool setup_change(char *args, panel_config_t *config, panel_config_t *was)
+{
+    bool full = arg(args, "id") != NULL;
+    bool stored = panel_config_load(was) == ESP_OK;
+    if (full) {
+        setup_defaults(config);
+    } else {
+        *config = *was;
+    }
+    char changed[192] = "";
+    int signal_count = -1;
+    int field_count = fields_apply(args, config, changed, sizeof(changed), &signal_count);
+    if (field_count < 0) {
+        return false;
+    }
+    if (field_count > 0 && !full && !stored) {
+        emit("{\"t\":\"setup\",\"stored\":false,\"err\":\"no stored configuration to change\","
+             "\"note\":\"this board has no stored configuration, and changing a field of nothing "
+             "would store a guess as if it were measured. Send a whole line, setup id=... - the "
+             "flashing page has one for every board on file.\"}");
+        return false;
+    }
+    if (field_count > 0 && (config_refused(config, signal_count) || pins_refused(config, stored ? was : NULL, s_say != NULL))) {
+        return false;
+    }
+    return setup_commit(config, field_count, args, changed);
+}
+
 /* `setup` at any time: id= replaces the configuration, a line without it changes the fields it names. */
 static void setup_line(char *args)
 {
@@ -1072,39 +1101,17 @@ static void setup_line(char *args)
         setup_restore();
         return;
     }
-    if (remote_wifi_refused(args)) {
+    if (remote_wifi_refused(args) || !addressed_here(args)) {
         return;
     }
-
-    bool full = arg(args, "id") != NULL;
-    if (!addressed_here(args)) {
+    panel_config_t *pair = malloc(2 * sizeof(*pair));   /* @req DEV-21: two configurations off the 6 KB task's stack */
+    if (!pair) {
+        emit("{\"t\":\"setup\",\"stored\":false,\"err\":\"%s\"}", esp_err_to_name(ESP_ERR_NO_MEM));
         return;
     }
-
-    panel_config_t c, was;
-    bool stored = panel_config_load(&was) == ESP_OK;
-    if (full) {
-        setup_defaults(&c);
-    } else {
-        c = was;
-    }
-    char changed[192] = "";
-    int nsig = -1;
-    int n = fields_apply(args, &c, changed, sizeof(changed), &nsig);
-    if (n < 0) {
-        return;
-    }
-    if (n > 0 && !full && !stored) {
-        emit("{\"t\":\"setup\",\"stored\":false,\"err\":\"no stored configuration to change\","
-             "\"note\":\"this board has no stored configuration, and changing a field of nothing "
-             "would store a guess as if it were measured. Send a whole line, setup id=... - the "
-             "flashing page has one for every board on file.\"}");
-        return;
-    }
-    if (n > 0 && (config_refused(&c, nsig) || pins_refused(&c, stored ? &was : NULL, s_say != NULL))) {
-        return;
-    }
-    if (!setup_commit(&c, n, args, changed)) {
+    bool committed = setup_change(args, &pair[0], &pair[1]);
+    free(pair);
+    if (!committed) {
         return;
     }
 
@@ -1593,7 +1600,7 @@ void panel_setup_start(void)
     s_arrived = xSemaphoreCreateBinary();
     s_dispatch_lock = xSemaphoreCreateMutex();
 
-    /* Sized for two 512-byte copies of a line plus an NVS write. */
+    /* 6144: tools/stackbound.json's `restore` holds `setup restore` to it with 25% spare (DEV-21). */
     if (uart_driver_install(SETUP_UART, 1024, 0, 0, NULL, 0) == ESP_OK) {
         xTaskCreate(setup_task, "panel_setup", 6144, (void *) read_uart, 4, NULL);
     } else {

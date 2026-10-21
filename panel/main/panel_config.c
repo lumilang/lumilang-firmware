@@ -6,6 +6,7 @@
  * the page flashes this without touching NVS, and the panel boots knowing
  * itself.
  */
+#include <stdlib.h>
 #include <string.h>
 
 #include "esp_log.h"
@@ -672,18 +673,23 @@ esp_err_t panel_config_restore(char *id, size_t n)
         return ESP_ERR_NOT_FOUND;        /* no setup line ever replaced one */
     }
     nvs_close(h);
-    panel_config_t prev, cur;
-    esp_err_t had = read_ns(PREV_NS, &prev), has = read_ns(NS, &cur);
+    panel_config_t *pair = malloc(2 * sizeof(*pair));   /* on the stack the pair overflowed sim_ctrl's 6 KB */
+    if (!pair) {
+        return ESP_ERR_NO_MEM;
+    }
+    panel_config_t *previous = &pair[0], *current = &pair[1];
+    esp_err_t had = read_ns(PREV_NS, previous), has = read_ns(NS, current);
     /* Swapped, so a second restore undoes the first. */
-    esp_err_t err = has == ESP_OK ? store_ns(PREV_NS, &cur) : erase_ns(PREV_NS);
-    if (err == ESP_OK) {
-        err = had == ESP_OK ? store_ns(NS, &prev) : erase_ns(NS);
+    esp_err_t result = has == ESP_OK ? store_ns(PREV_NS, current) : erase_ns(PREV_NS);
+    if (result == ESP_OK) {
+        result = had == ESP_OK ? store_ns(NS, previous) : erase_ns(NS);
     }
-    strlcpy(id, had == ESP_OK ? prev.id : "", n);
-    if (err == ESP_OK) {
-        ESP_LOGW(TAG, "restored the previous configuration: %s", had == ESP_OK ? prev.id : "nothing (not set up)");
+    strlcpy(id, had == ESP_OK ? previous->id : "", n);
+    if (result == ESP_OK) {
+        ESP_LOGW(TAG, "restored the previous configuration: %s", had == ESP_OK ? previous->id : "nothing (not set up)");
     }
-    return err;
+    free(pair);
+    return result;
 }
 
 /* @req HW-73 @req HW-72. One key at a time in a namespace of its own (the trial, the report queue, prefs), typed as
