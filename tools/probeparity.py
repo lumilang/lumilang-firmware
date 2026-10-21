@@ -27,6 +27,7 @@ import yaml
 
 ROOT = Path(__file__).resolve().parent.parent
 import experimental_boards  # noqa: E402
+import firmware_headers  # noqa: E402
 import hwsupport  # noqa: E402
 import test_board_io  # noqa: E402  (hwsupport puts its directory on the path)
 
@@ -101,6 +102,7 @@ def probe_gate():
     cases = "".join(f'printf("%s %s %d\\n", "{chip}", "{bus}", pl_bus_probe_draws({BUS_ENUM[bus]}, {CHIP_ENUM[chip]}));'
                     for chip in CHIPS for bus in BUS_ENUM)
     program = f'#include <stdio.h>\n#include "logic.h"\nint main(void) {{ {cases} return 0; }}\n'
+    firmware_headers.write(["probe"])
     with tempfile.TemporaryDirectory() as directory:
         Path(directory, "gate.c").write_text(program)
         subprocess.run(["cc", f"-I{ROOT / 'probe/main'}", f"-I{ROOT / 'probe/components/board_fp/include'}", f"-I{ROOT / 'components/board_io/include'}", "-o", f"{directory}/gate", f"{directory}/gate.c",

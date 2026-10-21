@@ -21,6 +21,8 @@ from pathlib import Path
 import re
 import sys
 
+import firmware_headers
+
 ROOT = Path(__file__).resolve().parent.parent
 MAIN = ROOT / "panel" / "main"
 ENGINE = ROOT / "lumilang" / "engine"
@@ -79,6 +81,7 @@ def room(header: str, macro: str | None) -> int:
 
 def build() -> tuple[dict[Path, str], list[str]]:
     """Each output's text, and every reason they cannot be trusted."""
+    firmware_headers.write(["panel"])   # setup_fields.inc carries the setup_* markers and is not committed
     reached = set(compiled())
     caps: set[str] = set()
     built_with: dict[str, list[str]] = {}

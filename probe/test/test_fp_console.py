@@ -34,6 +34,7 @@ COMP = ROOT / "probe" / "components" / "board_fp"
 PKG = Path(os.environ["BOARD_FINGERPRINT_DIR"]).resolve()   # the package's directory, from the caller
 sys.path.insert(0, str(ROOT / "tools"))
 import fingerprint_data  # noqa: E402
+import firmware_headers  # noqa: E402
 
 fingerprint_data.ensure()   # the package's corpus, library, drives table and vectors are generated (CI-42)
 CHIPS = ("esp32", "esp32s3", "esp32c3")
@@ -49,6 +50,7 @@ CC = ["cc", "-Wall", "-Wextra", "-Werror", f"-I{FPH}/stubs", f"-I{ROOT}/plugin/h
 def build(tmp):
     common = [FPH / "host_common.c", COMP / "bfp_core.c"]
     exes = {"probe": Path(tmp) / "probe_host", "panel": Path(tmp) / "panel_host"}
+    firmware_headers.write(["panel"])
     subprocess.run([*CC, f"-I{ROOT}/probe/main", f"-I{ROOT}/components/board_io/include", "-o", exes["probe"],
                     FPH / "probe_host.c", ROOT / "probe/main/fingerprint.c", ROOT / "probe/main/pinrace.c", HERE / "race_model.c",
                     ROOT / "components/board_io/board_io_select.c", *common], check=True)

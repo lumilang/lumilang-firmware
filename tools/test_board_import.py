@@ -27,6 +27,7 @@ ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT / "tools"))
 import boardgen  # noqa: E402
 import boardnvs  # noqa: E402
+import firmware_headers  # noqa: E402
 import mksite  # noqa: E402
 import test_boards  # noqa: E402
 
@@ -89,6 +90,7 @@ def reserved_from_c():
            'printf("{");for(unsigned i=0;i<sizeof r/sizeof r[0];i++){printf("%%s\\"%%s\\":[",i?",":"",r[i].n);'
            'int f=1;for(int g=0;g<64;g++)if(pl_pin_reserved(r[i].c,r[i].k,g)){printf("%%s%%d",f?"":",",g);f=0;}'
            'printf("]");}printf("}\\n");return 0;}\n') % rows
+    firmware_headers.write(["probe"])
     with tempfile.TemporaryDirectory() as d:
         c, exe = Path(d) / "dump.c", Path(d) / "dump"
         c.write_text(src)

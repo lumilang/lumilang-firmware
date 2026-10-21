@@ -2,7 +2,7 @@
 """
 @req HW-149
 
-panel/main/panel_setup.c's FIELDS table (generated into setup_fields.inc) and lumilang-tools' setup_fields.json describe the same setup line: the same keys
+panel/main/panel_setup.c's FIELDS table (setup_fields.inc, as tools/setupfields.py renders it) and lumilang-tools' setup_fields.json describe the same setup line: the same keys
 in the same order, each with the same kind, struct member, slot count or buffer size, confirm class and capability;
 the words, NVS keys and capabilities the schema names are in the sources that read them. A finding is a drift.
 
@@ -19,8 +19,6 @@ import setupfields
 ROOT = Path(__file__).resolve().parent.parent
 MAIN = ROOT / "panel" / "main"
 SCHEMA = ROOT / "lumilang-tools" / "packages" / "board-fingerprint" / "setup_fields.json"
-SLOTS = ROOT / "components" / "board_io" / "include" / "board_io_backlight_slot.h"  # the same generator's second output
-TABLE = MAIN / "setup_fields.inc"  # tools/setupfields.py's output: the FIELDS table panel_setup.c includes
 CAP_MARKER = re.compile(r"@lumilang-cap (setup_[a-z0-9_]+)")
 CALL = re.compile(r"SETUP_(FIELD|TEXT)\(")
 BUFFER_KINDS = ("shape", "epd", "path", "pixel_by", "copy")  # words kept as text in a char array
@@ -139,9 +137,9 @@ def findings(source, header, config_source, other_sources, schema):
     return out + cap_findings(rows, fields) + source_findings(fields, literals, config_source)
 
 
-def slot_findings(schema, header, page, readers):
-    """The backlight slot of each bus: the generated header is the schema's, the page's table is, and no reader keeps a number of its own (HW-154)."""
-    out = [] if header == setupfields.render_slots(schema) else ["board_io_backlight_slot.h is not what the generator writes from the schema"]
+def slot_findings(schema, page, readers):
+    """The backlight slot of each bus: the page's table is the schema's, and no reader keeps a number of its own (HW-154)."""
+    out = []
     table = re.search(r"const BACKLIGHT_SLOT = \{([^}]*)\}", page)
     page = {bus: int(slot) for bus, slot in re.findall(r"(\w+)\s*:\s*(\d+)", table.group(1))} if table else {}
     out += [f"fpflow.js BACKLIGHT_SLOT {bus} reads {page.get(bus)}, the schema says {slot}" for bus, slot in schema["backlight_slot"].items() if page.get(bus) != slot]
@@ -191,24 +189,24 @@ def check(what, ok, detail=""):
 def slot_checks(schema, config_source):
     """The backlight slot findings on the tree as it is, and each shown able to fail."""
     page = (ROOT / "tools" / "fpflow.js").read_text()
-    slots = (SLOTS.read_text(), page, {"panel_config.c": config_source, "logic.c": (ROOT / "probe" / "main" / "logic.c").read_text()})
-    check("the backlight slot of each bus is the schema's in the header, the page and both firmwares", not slot_findings(schema, *slots), "; ".join(slot_findings(schema, *slots)))
+    slots = (page, {"panel_config.c": config_source, "logic.c": (ROOT / "probe" / "main" / "logic.c").read_text()})
+    check("the backlight slot of each bus is the schema's in the page and both firmwares", not slot_findings(schema, *slots), "; ".join(slot_findings(schema, *slots)))
     moved = json.loads(json.dumps(schema))
     moved["backlight_slot"]["dsi"] = 5
     check("a slot changed in the schema alone is named", any("dsi" in finding for finding in slot_findings(moved, *slots)))
-    check("a page table that lost a bus is named", any("qspi" in finding for finding in slot_findings(schema, slots[0], page.replace("qspi: 7, ", ""), slots[2])))
-    check("a firmware keeping its own number is named", any("logic.c" in finding for finding in slot_findings(schema, slots[0], page, {"logic.c": "int pl_backlight_slot(int bus)\n{\n    return 5;\n}\n"})))
+    check("a page table that lost a bus is named", any("qspi" in finding for finding in slot_findings(schema, page.replace("qspi: 7, ", ""), slots[1])))
+    check("a firmware keeping its own number is named", any("logic.c" in finding for finding in slot_findings(schema, page, {"logic.c": "int pl_backlight_slot(int bus)\n{\n    return 5;\n}\n"})))
 
 
 def main():
-    source, header, config_source = TABLE.read_text(), (MAIN / "panel.h").read_text(), (MAIN / "panel_config.c").read_text()
-    others, schema = [(MAIN / "panel_setup.c").read_text(), (MAIN / "pixel_fix.c").read_text()], json.loads(SCHEMA.read_text())
+    schema = json.loads(SCHEMA.read_text())
+    source, header, config_source = setupfields.render(schema), (MAIN / "panel.h").read_text(), (MAIN / "panel_config.c").read_text()
+    others = [(MAIN / "panel_setup.c").read_text(), (MAIN / "pixel_fix.c").read_text()]
     found = findings(source, header, config_source, others, schema)
     if "--report" in sys.argv:
         print("\n".join(found) or "no drift")
         return 1 if found else 0
     check("panel_setup.c's FIELDS and setup_fields.json agree", not found, "; ".join(found))
-    check("setup_fields.inc is what the generator writes from the schema", setupfields.render(schema) == source)
     rows = panel_rows(source, header)
     check("the table reads: the first key is id, the last part, and pxa carries its capability",
           rows[0]["key"] == "id" and rows[-1]["key"] == "part" and next(row for row in rows if row["key"] == "pxa")["caps"] == {"setup_pxa"})
@@ -217,9 +215,6 @@ def main():
         edit(doc)
         check(f"{what} is named", any(expected in finding for finding in findings(source, header, config_source, others, doc)), expected)
     slot_checks(schema, config_source)
-    stale = json.loads(json.dumps(schema))
-    field_of(stale, "bgr")["help"] += " and more"
-    check("a schema edited without `setupfields.py write` leaves the table stale", setupfields.render(stale) != source)
     for what, expected, edit in SOURCE_SLIPS:
         check(f"{what} is named", any(expected in finding for finding in findings(edit(source), header, config_source, others, schema)), expected)
     print(f"\n{len(failures)} failed" if failures else "\nall passed")

@@ -4,12 +4,13 @@ i2c_priors — the short address list the probe asks first on an I2C pair, ranke
 
 @req HW-148
 
-    tools/i2c_priors.py write [--out DIR]   # (re)write probe/main/i2c_ranked.h and the git-ignored i2c-address-priors.json (into DIR when given)
-    tools/i2c_priors.py check     # exit 1 when the committed header differs from what write would make
+    tools/i2c_priors.py write [--out DIR]   # write the git-ignored i2c-address-priors.json (into DIR when given)
+    tools/i2c_priors.py header [--list]     # write probe/main/i2c_ranked.h when its bytes change (the probe's build); --list: its path
     tools/i2c_priors.py report    # leave-one-board-out: how often the short list holds a bus's address, and the probes it costs
 
 The global list is the addresses most boards declare on a bus; the pair prior is, for one chip and one (sda, scl),
-the addresses other boards declare on exactly that pair. The probe compiles the global list in; the setup service
+the addresses other boards declare on exactly that pair. The probe compiles the global list in (probe/main/i2c_ranked.h,
+which its image build writes with `header`, never committed); the setup service
 reads the JSON and sends the pair prior first, padded from the global list. Both are pure functions of the board data.
 """
 import argparse
@@ -92,10 +93,6 @@ def priors_text(buses):
     return json.dumps(document, indent=1, sort_keys=True) + "\n"
 
 
-def outputs(buses):
-    return {HEADER: header_text(buses), PRIORS: priors_text(buses)}
-
-
 def leave_one_out(buses, mode, size=SIZE, only_unknown=False):
     """For each bus, the list built without its board's rows: (hits, buses tested, mean probes, misses)."""
     tested = [bus for bus in buses if not (only_unknown and bus["own"])]
@@ -129,26 +126,25 @@ def report(buses):
 
 def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    parser.add_argument("command", choices=("write", "check", "report"))
+    parser.add_argument("command", choices=("write", "header", "report"))
+    parser.add_argument("--list", action="store_true", help="header: print its absolute path, write nothing")
     parser.add_argument("--out", help="write: a directory for i2c-address-priors.json")
     parser.add_argument("--board-data", help="a board data bundle file to rank (default: the bundle built from this tree)")
     arguments = parser.parse_args(argv)
     buses = load_buses(arguments.board_data)
+    if arguments.command == "header":
+        from firmware_headers import write_changed
+        if arguments.list:
+            print(HEADER)
+        else:
+            write_changed(HEADER, header_text(buses))
+        return 0
     if arguments.command == "report":
         report(buses)
         return 0
-    wanted = outputs(buses)
-    if arguments.out:
-        wanted[Path(arguments.out) / PRIORS.name] = wanted.pop(PRIORS)
-    stale = [path for path, text in wanted.items() if not path.exists() or path.read_text() != text]
-    if arguments.command == "check":
-        stale = [path for path in stale if path == HEADER]
-        for path in stale:
-            print("%s differs from what tools/i2c_priors.py write makes" % path.relative_to(ROOT), file=sys.stderr)
-        return 1 if stale else 0
-    for path in stale:
-        path.write_text(wanted[path])
-    print("wrote %d file(s), %d unchanged" % (len(stale), len(wanted) - len(stale)))
+    path = Path(arguments.out) / PRIORS.name if arguments.out else PRIORS
+    path.write_text(priors_text(buses))
+    print("wrote %s" % path)
     return 0
 
 

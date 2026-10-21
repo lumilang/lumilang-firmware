@@ -1,13 +1,13 @@
 #!/usr/bin/env python3
 """setupfields — the panel's setup-line field table, generated from lumilang-tools' setup_fields.json (HW-149).
 
-    python3 tools/setupfields.py write    regenerate panel/main/setup_fields.inc and components/board_io/include/board_io_backlight_slot.h
-    python3 tools/setupfields.py check    fail if it is stale (CI)
+    python3 tools/setupfields.py write    write panel/main/setup_fields.inc and components/board_io/include/board_io_backlight_slot.h
     python3 tools/setupfields.py line-fields [FILE]    the field table board_io_line.c includes, to FILE or stdout; never committed (DEC-180)
 
 The schema is the one source: a key added to it alone reaches the panel's table, its capability marker
 (tools/lumilangcaps.py reads `@lumilang-cap` from the .inc) and the announce's `lacks`. The kind validators
-stay code in panel_setup.c; a kind the table does not know fails the build there.
+stay code in panel_setup.c; a kind the table does not know fails the build there. Neither file is committed: the
+image builds write both through tools/firmware_headers.py (CI-42).
 """
 
 from __future__ import annotations
@@ -132,32 +132,33 @@ def render_line_fields(doc: dict) -> str:
     return "\n".join(lines + [f"    {line_row(field)}," for field in doc["fields"]] + ["};", ""])
 
 
+def schema() -> dict:
+    if not SCHEMA.exists():
+        sys.exit(f"setupfields: {SCHEMA.relative_to(ROOT)} is missing: git submodule update --init lumilang-tools")
+    return json.loads(SCHEMA.read_text())
+
+
+def outputs(doc: dict | None = None) -> dict[Path, str]:
+    """The panel's field table and the backlight slot header, from the schema."""
+    doc = doc or schema()
+    return {OUT: render(doc), SLOTS_OUT: render_slots(doc)}
+
+
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
-    parser.add_argument("command", choices=("write", "check", "line-fields"))
+    parser.add_argument("command", choices=("write", "line-fields"))
     parser.add_argument("output", nargs="?", help="line-fields: the file to write; absent, standard output")
     arguments = parser.parse_args()
-    command = arguments.command
-    if not SCHEMA.exists():
-        print(f"setupfields: {SCHEMA.relative_to(ROOT)} is missing: git submodule update --init lumilang-tools", file=sys.stderr)
-        return 1
-    doc = json.loads(SCHEMA.read_text())
-    if command == "line-fields":
+    if arguments.command == "line-fields":
+        text = render_line_fields(schema())
         if arguments.output:
-            Path(arguments.output).write_text(render_line_fields(doc))
+            Path(arguments.output).write_text(text)
         else:
-            sys.stdout.write(render_line_fields(doc))
+            sys.stdout.write(text)
         return 0
-    outputs = {OUT: render(doc), SLOTS_OUT: render_slots(doc)}
-    if command == "write":
-        for path, text in outputs.items():
-            path.write_text(text)
-        return 0
-    stale = [path for path, text in outputs.items() if not path.exists() or path.read_text() != text]
-    if stale:
-        print(f"setupfields: {', '.join(str(path.relative_to(ROOT)) for path in stale)} stale: python3 tools/setupfields.py write", file=sys.stderr)
-        return 1
-    print("setupfields: ok")
+    from firmware_headers import write_changed
+    for path, text in outputs().items():
+        write_changed(path, text)
     return 0
 
 

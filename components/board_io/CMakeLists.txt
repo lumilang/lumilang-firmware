@@ -1,6 +1,6 @@
 # @req HW-64. Display and touch bring-up for panel/ and probe/ alike: each adds this directory to
 # EXTRA_COMPONENT_DIRS and links the rows of board_io_panel.c's driver table its Kconfig leaves on (HW-97).
-# board_io_line.c is host-only for now: its field table is generated from lumilang-tools' schema, which the firmware CI jobs do not check out (display-fleet#2640).
+# board_io_line.c is host-only for now; an image takes it by adding its field table (setupfields.py line-fields) to tools/firmware_headers.py.
 idf_component_register(
     SRCS "board_io_select.c" "board_io_st7701.c" "board_io_i2c.c" "board_io_revision_i2c.c" "board_io_bus.c" "board_io_panel.c"
          "board_io_rgb.c" "board_io_dsi.c" "board_io_touch.c" "board_io_chsc6x.c"

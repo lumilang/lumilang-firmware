@@ -12,7 +12,6 @@ A candidate whose pins were never filled in.
 import copy
 import json
 import re
-import subprocess
 import sys
 import tempfile
 from pathlib import Path
@@ -886,10 +885,6 @@ def board_file_ids():
 
 
 def main():
-    # Regenerating must change nothing: a stale header is firmware disagreeing with its board files.
-    r = subprocess.run([sys.executable, str(ROOT / "tools" / "boardgen.py"), "--check"],
-                       capture_output=True, text=True)
-    check(r.returncode == 0, "a generated board header is stale - run tools/boardgen.py")
     check_board_declarations()
     check_nvs_from_schema()
     check_board_buses()

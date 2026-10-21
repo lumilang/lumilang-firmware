@@ -57,9 +57,6 @@ class Ranking(unittest.TestCase):
 
 
 class Files(unittest.TestCase):
-    def test_the_committed_header_is_what_write_makes(self):
-        self.assertEqual(i2c_priors.main(["check"]), 0)
-
     def test_the_priors_are_written_where_asked_and_are_not_in_git(self):
         with tempfile.TemporaryDirectory() as directory:
             self.assertEqual(i2c_priors.main(["write", "--out", directory]), 0)
@@ -67,19 +64,13 @@ class Files(unittest.TestCase):
         tracked = subprocess.run(["git", "ls-files", "--", str(i2c_priors.PRIORS)], cwd=i2c_priors.ROOT, capture_output=True, text=True, check=True).stdout
         self.assertEqual(tracked, "")
 
-    def test_check_fails_when_the_data_moves(self):
-        with tempfile.TemporaryDirectory() as directory:
-            path = Path(directory) / "board-data.json"
-            corpus(path, [board("a", "S3", 1, 2, 0x51)])
-            self.assertEqual(i2c_priors.main(["check", "--board-data", str(path)]), 1)
-
     def test_the_list_is_sixteen_distinct_valid_addresses(self):
         document = json.loads(i2c_priors.priors_text(i2c_priors.load_buses()))
         listed = [int(text, 16) for text in document["global"]]
         self.assertEqual(len(listed), 16)
         self.assertEqual(len(set(listed)), 16)
         self.assertTrue(all(0x08 <= address <= 0x77 for address in listed))
-        self.assertIn("I2C_RANKED_COUNT 16", i2c_priors.HEADER.read_text())
+        self.assertIn("I2C_RANKED_COUNT 16", i2c_priors.header_text(i2c_priors.load_buses()))
 
     def test_the_list_holds_most_real_buses_and_the_pair_prior_helps(self):
         buses = i2c_priors.load_buses()

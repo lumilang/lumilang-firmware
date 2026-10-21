@@ -1,8 +1,9 @@
 #!/usr/bin/env python3
 # @req HW-1 @req HW-173
 """
-Generate the panel's board headers (board_hold.h, board_env.h, board_ports.h, board_keys.h) from boards/*.yml, and
-hold the pin helpers tools/boardnvs.py and tools/mksite.py read a board file with. The probe carries no board table.
+Generate the panel's board headers (board_hold.h, board_env.h, board_ports.h, board_keys.h) from boards/*.yml, never
+committed: the panel's image build writes them through tools/firmware_headers.py (CI-42). Also holds the pin
+helpers tools/boardnvs.py and tools/mksite.py read a board file with. The probe carries no board table.
 
 A field nobody has sourced is written `unknown` in the YAML and becomes PIN_UNKNOWN (-1).
 """
@@ -875,40 +876,21 @@ def wake_message(status, target, source):
     return rules.get(status, f"refused: {status}").format(pin=source.get("pin"), modes=sorted(source["modes"]), action=source.get("action"), **{"class": source.get("class")})
 
 
-def write_all(outputs):
-    for out, want in outputs:
-        out.write_text(want)
-
-
-def fresh(outputs):
-    """--check: every generated file already holds what this run would write."""
-    stale = [out.name for out, want in outputs if (out.read_text() if out.exists() else "") != want]
-    for name in stale:
-        print(f"{name} is stale — run tools/boardgen.py", file=sys.stderr)
-    if not stale:
-        print(", ".join(out.name for out, _ in outputs) + " up to date")
-    return 1 if stale else 0
+def outputs():
+    """Each header's path and text, from every board file that is not inert."""
+    docs = [doc for doc in (yaml.safe_load(path.read_text()) for path in sorted((ROOT / "boards").glob("*.yml"))) if not is_inert(doc)]
+    return {HOLD_OUT: hold_header(docs), ENV_OUT: env_header(docs), PORTS_OUT: ports_header(docs), KEYS_OUT: keys_header(docs)}
 
 
 def main():
-    docs = []
-    for p in sorted((ROOT / "boards").glob("*.yml")):
-        b = yaml.safe_load(p.read_text())
-        if is_inert(b):
-            print(f"  {p.name}: inert (commented out) - not generated")
-            continue
-        docs.append(b)
-    outputs = ((HOLD_OUT, hold_header(docs)), (ENV_OUT, env_header(docs)), (PORTS_OUT, ports_header(docs)),
-               (KEYS_OUT, keys_header(docs)))
-    if "--check" in sys.argv:
-        return fresh(outputs)
-    write_all(outputs)
-    print(f"wrote {', '.join(str(o.relative_to(ROOT)) for o, _ in outputs)} from {len(docs)} board files")
+    from firmware_headers import write_changed
+    changed = [path for path, text in outputs().items() if write_changed(path, text)]
+    print(f"boardgen: {len(changed)} of 4 headers written")
     return 0
 
 
 if __name__ == "__main__":
     if {"-h", "--help"} & set(sys.argv[1:]):
-        print(__doc__.strip() + "\n\nusage: boardgen.py [--check]   --check: exit 1 when a generated header is stale")
+        print(__doc__.strip() + "\n\nusage: boardgen.py   write the four headers (the panel's image build runs tools/firmware_headers.py)")
         sys.exit(0)
     sys.exit(main())

@@ -6,6 +6,9 @@ if(DEFINED ENV{PROBE_QEMU})
     list(APPEND srcs "probe_qemu.c")
 endif()
 idf_component_register(SRCS ${srcs} INCLUDE_DIRS ".")
+include("${CMAKE_CURRENT_LIST_DIR}/../../tools/firmware_headers.cmake")
+firmware_headers(firmware_headers.py write probe)   # board_io_backlight_slot.h, from lumilang-tools' setup_fields.json
+firmware_headers(i2c_priors.py header)   # i2c_ranked.h, from the board data
 if(DEFINED ENV{PROBE_QEMU})
     message(WARNING "probe: PROBE_QEMU is set - ADC calibration and reads are stubbed. QEMU only.")
     target_compile_definitions(${COMPONENT_LIB} PRIVATE PROBE_QEMU=1)

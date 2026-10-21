@@ -190,7 +190,7 @@ artifacts/
 .ruff_cache/
 .tmp/
 
-# Generated when read (CI-42): tools/hwsupport.py generate.
+# Generated when read (CI-42).
 boards/hardware-support.json
 boards/board-data.json
 boards/reference/INDEX.md
@@ -200,3 +200,11 @@ panel/DEPENDENCIES.md
 panel/sbom.cdx.json
 lumilang/fuzz/lumilang.dict
 lumilang/hit_golden.txt
+# tools/firmware_headers.py write: the image builds, the host harness and CI's logic job (CI-42).
+panel/main/board_hold.h
+panel/main/board_env.h
+panel/main/board_ports.h
+panel/main/board_keys.h
+panel/main/setup_fields.inc
+components/board_io/include/board_io_backlight_slot.h
+probe/main/i2c_ranked.h

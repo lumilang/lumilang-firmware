@@ -35,6 +35,11 @@ SWITCHES := $(shell python3 ../../../tools/lcdgolden.py switches probe)
 ifeq ($(SWITCHES),)
 $(error tools/lcdgolden.py switches probe printed nothing: the probe would link no display driver)
 endif
+# @req CI-42. i2c_ranked.h and board_io_backlight_slot.h are not committed: written here, before a rule reads them.
+HEADERS := $(shell python3 ../../../tools/firmware_headers.py write probe 2>&1 && python3 ../../../tools/i2c_priors.py header 2>&1 && echo written)
+ifneq ($(lastword $(HEADERS)),written)
+$(error the probe's derived headers were not written: $(HEADERS))
+endif
 FW_FLAGS  := $(COMMON) -DESP_PLATFORM -Wall -Wextra -Wno-unused-parameter $(SWITCHES)
 SIM_FLAGS := $(COMMON) -Wall -Wextra -Wno-unused-const-variable -Wno-unused-function \
              -Wno-missing-field-initializers

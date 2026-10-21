@@ -1,0 +1,18 @@
+# @req CI-42. firmware_headers(<script> <arguments>): a tools/ generator that writes derived headers in place, run before
+# the calling component compiles, on every build; `--list` names its files, so ninja re-reads a rewritten one.
+function(firmware_headers script)
+    if(CMAKE_BUILD_EARLY_EXPANSION)
+        return()
+    endif()
+    idf_build_get_property(python PYTHON)
+    set(command ${python} "${CMAKE_CURRENT_FUNCTION_LIST_DIR}/${script}" ${ARGN})
+    execute_process(COMMAND ${command} --list OUTPUT_VARIABLE files ERROR_VARIABLE error RESULT_VARIABLE result)
+    if(result)
+        message(FATAL_ERROR "firmware_headers: ${script} ${ARGN} --list failed: ${error}")
+    endif()
+    string(STRIP "${files}" files)
+    string(REPLACE "\n" ";" files "${files}")
+    get_filename_component(stem "${script}" NAME_WE)
+    add_custom_target(${COMPONENT_NAME}_${stem} COMMAND ${command} BYPRODUCTS ${files} VERBATIM)
+    add_dependencies(${COMPONENT_LIB} ${COMPONENT_NAME}_${stem})
+endfunction()

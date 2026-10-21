@@ -19,6 +19,7 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / "tools"))
+import firmware_headers  # noqa: E402
 import mksite  # noqa: E402
 
 FP = ROOT / "probe" / "components" / "board_fp"
@@ -63,6 +64,7 @@ def board_lines(fails):
 
 
 def collect(boards):
+    firmware_headers.write(["panel"])
     with tempfile.TemporaryDirectory() as tmp:
         exe = Path(tmp) / "test_panel_fp"
         cc = ["cc", "-Wall", "-Wextra", "-Werror", "-o", str(exe), str(ROOT / "panel/test/test_panel_fp.c"),

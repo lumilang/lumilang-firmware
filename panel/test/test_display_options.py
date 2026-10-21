@@ -23,6 +23,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[2]
 sys.path[:0] = [str(ROOT / "plugin" / "host"), str(ROOT / "lumilang")]
 import harness  # noqa: E402
+import firmware_headers  # noqa: E402  (harness puts tools/ on the path)
 
 TEST = ROOT / "panel" / "test"
 MAIN = ROOT / "panel" / "main"
@@ -140,6 +141,7 @@ def main():
     if unknown:
         print(__doc__)
         return 2
+    firmware_headers.write(["panel"])
     with tempfile.TemporaryDirectory() as scratch:
         binary = build(SOURCE, scratch)
         if not binary:
