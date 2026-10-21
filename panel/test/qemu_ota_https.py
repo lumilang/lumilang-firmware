@@ -1,15 +1,18 @@
 #!/usr/bin/env python3
 """The two-slot update path in QEMU esp32s3 (the 16 MB A/B table), from an origin served on the lab's loopback.
 
-    python3 panel/test/qemu_ota_https.py [--work DIR] [--no-build]
+    python3 panel/test/qemu_ota_https.py [--work DIR] [--no-build] [--only probation|refusals]
 
 One PANEL_SIM build (launcher, mqtt-link, the OpenCores NIC), unsigned, stamped as v1 to v4; NVS holds Wi-Fi
 credentials and `ota/url`, so the bench watches the origin and probation needs it to answer. Proves (OTA-4, DEC-187):
 an image whose origin answers is kept; one whose origin stays dark is rolled back at the bench's 150 s deadline,
 tried again, and refused after three tries without a fourth download; a power cut on probation costs a try, and the
-release is still kept. Full lab only (a NIC). Exit 0 when every check passed.
+release is still kept. Then (OTA-2) a second build checking signatures, signed with a throwaway key made here and
+without PSRAM (plugc signs no quad bench): an image signed by a second throwaway key, an unsigned one and one of an
+older base version are each refused, and otadata and the running slot stay byte for byte, so the next boot is the
+same image; an image key A signed then installs, the control that the refusals were not of everything. Full lab only (a NIC). Exit 0 when every check passed.
 
-@req OTA-4 @req OTA-1
+@req OTA-4 @req OTA-1 @req OTA-2
 """
 import argparse
 import http.server
@@ -31,10 +34,11 @@ import plugc  # noqa: E402
 
 PORT = 8071
 ORIGIN = f"http://10.0.2.2:{PORT}/"          # SLIRP's view of this pod
-SET_NAME = "otahttps"
+SET_NAME, SIGNED_SET = "otahttps", "otasigned"
 BUILD = ROOT / "panel" / "sets" / "esp32s3" / SET_NAME / "build"
+SIGNED_BUILD = ROOT / "panel" / "sets" / "esp32s3" / SIGNED_SET / "build"
 NVS_OFFSET, NVS_SIZE = 0x9000, 0x6000
-OTA_0 = (0x20000, 0x300000)                       # panel/partitions.csv
+OTADATA, OTA_0 = (0xF000, 0x2000), (0x20000, 0x300000)   # panel/partitions.csv
 KEPT, ROLLED, REFUSED = "cancelling the rollback", "did not confirm in time", "refused: failed too often"
 fails = []
 
@@ -89,6 +93,33 @@ def build(work):
     shutil.copy2(BUILD / "panel.bin", work / "panel.bin")
 
 
+def signed_build(work, fresh):
+    """The bench checking signatures, signed by plugc with throwaway key A (built when `fresh`); {name: PEM} for A and B."""
+    keys = {}
+    for name in ("a", "b"):
+        keys[name] = work / f"throwaway-{name}.pem"
+        if not keys[name].exists():
+            subprocess.run(["openssl", "genrsa", "-out", str(keys[name]), "3072"], check=True, capture_output=True)
+    environment = {name: value for name, value in os.environ.items() if name != "PANEL_OTA_DEV_KEY"}
+    environment.update(PANEL_SIM="1", PANEL_PSRAM="0", PLUG_LINK="openeth", PANEL_STORE_ORIGIN=ORIGIN,
+                       PANEL_OTA_KEY=keys["a"].read_text())
+    if fresh:
+        subprocess.run([sys.executable, "plugin/plugc.py", "--target", "esp32s3", "build", "launcher", "mqtt-link",
+                        "--name", SIGNED_SET], cwd=ROOT, env=environment, check=True)
+    shutil.copy2(SIGNED_BUILD / "panel.bin", work / "signed.bin")
+    return keys
+
+
+def sign(path, key):
+    """`path` signed in place with the PEM at `key`, as plugc signs (secure boot v2, RSA-3072)."""
+    unsigned = path.with_suffix(".unsigned")
+    path.rename(unsigned)
+    made = sh(f'espsecure.py sign_data --version 2 --keyfile "{key}" --output "{path}" "{unsigned}"', capture_output=True, text=True)
+    unsigned.unlink()
+    if made.returncode:
+        sys.exit(f"qemu_ota_https: could not sign {path}\n{made.stdout[-1500:]}{made.stderr[-1500:]}")
+
+
 def images(work):
     """v1..v4: the one build, each with its own version stamped in. {name: (path, version)}"""
     stem = (work / "panel.bin").read_bytes()[plugc.VERSION_FIELD].split(b"\0")[0].decode().rsplit(".", 1)[0]
@@ -101,10 +132,10 @@ def images(work):
     return out
 
 
-def flash_image(work, first):
+def flash_image(work, first, build_directory=BUILD):
     """16 MB: the build's bootloader, table and blank otadata, `first` in ota_0, NVS with credentials and ota/url."""
-    flash = work / "flash.bin"
-    made = sh(f"cd {BUILD} && esptool.py --chip esp32s3 merge_bin --fill-flash-size 16MB -o {flash} @flash_args",
+    flash = work / f"flash-{build_directory.parent.name}.bin"
+    made = sh(f"cd {build_directory} && esptool.py --chip esp32s3 merge_bin --fill-flash-size 16MB -o {flash} @flash_args",
               capture_output=True, text=True)
     if made.returncode:
         sys.exit(f"qemu_ota_https: merge failed\n{made.stdout[-2000:]}{made.stderr[-2000:]}")
@@ -173,29 +204,94 @@ def power_cut(board, images, flash):
     return board
 
 
-def main():
-    parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    parser.add_argument("--work", default="/tmp/qemu_ota_https")
-    parser.add_argument("--no-build", action="store_true", help="reuse the build already in the set directory")
-    args = parser.parse_args()
-    work = Path(args.work)
-    work.mkdir(parents=True, exist_ok=True)
-    if not args.no_build:
+def region(flash, where):
+    offset, size = where
+    return flash.read_bytes()[offset:offset + size]
+
+
+def refused(work, keys):
+    print("4. signed by another key, unsigned, older: each refused, otadata and the running slot untouched", flush=True)
+    stem = (work / "signed.bin").read_bytes()[plugc.VERSION_FIELD].split(b"\0")[0].decode().rsplit(".", 1)[0]
+    rest = stem.split("+", 1)[1]
+    running = work / "app-s1.bin"
+    shutil.copy2(work / "signed.bin", running)
+    plugc.stamp_version(running, f"{stem}.s1")
+    sign(running, keys["a"])
+    offers = []
+    for name, version, key, why in (("another key", f"{stem}.s2", keys["b"], "not signed by this panel's key"),
+                                    ("no signature", f"{stem}.s3", None, "not signed by this panel's key"),
+                                    ("an older version", f"0.0.1+{rest}.s4", keys["a"], "older than the running version")):
+        path = work / f"app-{version.rsplit('.', 1)[1]}.bin"
+        shutil.copy2(work / "signed.bin", path)
+        plugc.stamp_version(path, version)
+        if key:
+            sign(path, key)
+        offers.append((name, (path, version), why))
+    flash = flash_image(work, running, SIGNED_BUILD)
+    board = Board(flash, psram=False)
+    try:
+        check(board.running(300) == f"{stem}.s1", "the signed bench boots s1 and starts the watch")
+        for name, offer, why in offers:
+            board.stop()                                 # the flash file is written through on exit
+            before = region(flash, OTADATA), region(flash, OTA_0)
+            board = Board(flash, psram=False)
+            check(board.running(300) == f"{stem}.s1", f"{name}: s1 is running before the offer")
+            Origin.offer = offer
+            line = board.wait(rf"{re.escape(offer[1])} refused: ", 600)
+            check(line is not None and why in line, f"{name}: refused ({line.split('refused: ')[1] if line else 'no refusal seen'})")
+            board.stop()
+            check((region(flash, OTADATA), region(flash, OTA_0)) == before, f"{name}: otadata and ota_0 are byte for byte what they were")
+            board = Board(flash, psram=False)
+            check(board.running(300) == f"{stem}.s1", f"{name}: the next boot is s1 again")
+        print("5. and the same bench takes an image its own key signed, so the refusals above were not of everything", flush=True)
+        good = work / "app-s5.bin"
+        shutil.copy2(work / "signed.bin", good)
+        plugc.stamp_version(good, f"{stem}.s5")
+        sign(good, keys["a"])
+        before = region(flash, OTADATA)
+        Origin.offer = (good, f"{stem}.s5")
+        check(installed(board, f"{stem}.s5") and board.wait(KEPT, 300) is not None, "s5, signed by key A, installs and is kept")
+        board.stop()
+        check(region(flash, OTADATA) != before, "and otadata changed, so the comparison above sees a write")
+    finally:
+        board.stop()
+        (work / "console-signed.log").write_text("\n".join(board.log) + "\n")
+
+
+def probation(work, fresh):
+    if fresh:
         build(work)
     elif not (work / "panel.bin").exists():
         shutil.copy2(BUILD / "panel.bin", work / "panel.bin")
     stamped = images(work)
     flash = flash_image(work, stamped["v1"][0])
-    server = http.server.ThreadingHTTPServer(("0.0.0.0", PORT), lambda *arguments: Origin(*arguments, directory=str(work)))
-    threading.Thread(target=server.serve_forever, daemon=True).start()
     board = Board(flash)
     try:
         for step in (kept, dark, power_cut):
             board = step(board, stamped, flash)
     finally:
         board.stop()
-        server.shutdown()
         (work / "console.log").write_text("\n".join(board.log) + "\n")
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    parser.add_argument("--work", default="/tmp/qemu_ota_https")
+    parser.add_argument("--no-build", action="store_true", help="reuse the builds already in the set directories")
+    parser.add_argument("--only", choices=("probation", "refusals"), help="run one half")
+    args = parser.parse_args()
+    work = Path(args.work)
+    work.mkdir(parents=True, exist_ok=True)
+    server = http.server.ThreadingHTTPServer(("0.0.0.0", PORT), lambda *arguments: Origin(*arguments, directory=str(work)))
+    threading.Thread(target=server.serve_forever, daemon=True).start()
+    try:
+        if args.only != "refusals":
+            probation(work, not args.no_build)
+        if args.only != "probation":
+            Origin.offer, Origin.dark = None, False
+            refused(work, signed_build(work, not args.no_build))
+    finally:
+        server.shutdown()
     print(f"qemu ota https: {'FAILED ' + str(len(fails)) if fails else 'ok'}", flush=True)
     return 1 if fails else 0
 
