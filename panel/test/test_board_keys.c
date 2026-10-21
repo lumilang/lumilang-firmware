@@ -3,16 +3,10 @@
 
 #include "../main/panel_config.c"
 #include "platform.h"
+#include "config_host.h"
 
 esp_log_level_t host_log_level = ESP_LOG_INFO;   /* the shim's log gate: the report's lines are shown */
-
-void host_error_check_failed(esp_err_t result, const char *expression, const char *file, int line)
-{
-    fprintf(stderr, "%s:%d: %s = %d\n", file, line, expression, result);
-    abort();
-}
-
-void screen_confirm_carry(const panel_config_t *before) { (void) before; }   /* screen_confirm.c's: no trial here */
+bool panel_ota_unconfirmed(void) { return false; }   /* a USB flash: no probation */
 
 static int s_failures;
 

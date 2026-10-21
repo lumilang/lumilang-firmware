@@ -334,6 +334,7 @@ void panel_ota_confirm(void)
     if (panel_ota_unconfirmed()) {
         ESP_LOGI(TAG, "this image works - cancelling the rollback");
         esp_ota_mark_app_valid_cancel_rollback();
+        panel_config_settle();   /* @req DEV-46: the configuration keys a rollback needed go now */
         nvs_handle_t handle;
         if (!power_flash_blocked() && nvs_open(OTA_SPACE, NVS_READWRITE, &handle) == ESP_OK) {
             nvs_erase_key(handle, "tried");

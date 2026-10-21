@@ -1,0 +1,347 @@
+/* @req DEV-46 @req DEV-29 @req HW-73
+ * The configuration blob against the real panel_config.c on the fake NVS: keys move in unchanged and go once
+ * confirmed, a power cut after any write leaves a whole configuration, a bad blob boots panelprev or no board, and
+ * `setup restore` still swaps. Built by the CI step in 040-dma-chunking.part; redcheck_config_blob.py breaks it.
+ */
+#include <stdlib.h>
+
+#ifndef PANEL_CONFIG_SOURCE
+#define PANEL_CONFIG_SOURCE "../main/panel_config.c"
+#endif
+#include PANEL_CONFIG_SOURCE
+#include "fake_nvs_big.c"
+#include "platform.h"
+#include "config_host.h"
+
+esp_log_level_t host_log_level = ESP_LOG_ERROR;   /* the shim's log gate: only what fails is shown */
+
+static bool s_unconfirmed;
+bool panel_ota_unconfirmed(void) { return s_unconfirmed; }
+
+static int s_failures;
+
+static void check(bool ok, const char *what)
+{
+    printf("%s  %s\n", ok ? "ok  " : "FAIL", what);
+    s_failures += !ok;
+}
+
+/* The image before #2482's own NVS rows for the TRMNL (fixtures/trmnl_before_2482.tsv): key, type, value. */
+static int read_rows(char rows[][3][96], int capacity)
+{
+    int count = 0;
+    char row[512];
+    FILE *file = fopen("fixtures/trmnl_before_2482.tsv", "r");
+    while (file && count < capacity && fgets(row, sizeof(row), file)) {
+        row[strcspn(row, "\n")] = 0;
+        char *key = strchr(row, '\t'), *type = key ? strchr(key + 1, '\t') : NULL;
+        char *value = type ? strchr(type + 1, '\t') : NULL;
+        if (value && key - row == (long) strlen(NS) && !strncmp(row, NS, strlen(NS))) {
+            *key++ = *type++ = *value++ = 0;
+            snprintf(rows[count][0], sizeof(rows[0][0]), "%s", key);
+            snprintf(rows[count][1], sizeof(rows[0][1]), "%s", type);
+            snprintf(rows[count][2], sizeof(rows[0][2]), "%s", value);
+            count++;
+        }
+    }
+    if (file) {
+        fclose(file);
+    }
+    return count;
+}
+
+/* Those rows in `space`, in file order or reversed; panelprev's copy is another board: its id and first signal changed. */
+static void load_rows(const char *space, bool reversed)
+{
+    static char rows[160][3][96];
+    int count = read_rows(rows, 160);
+    bool previous = !strcmp(space, PREV_NS);
+    for (int index = 0; index < count; index++) {
+        char (*at)[96] = rows[reversed ? count - 1 - index : index];
+        if (!strcmp(at[1], "str")) {
+            fake_nvs_put_str(space, at[0], previous && !strcmp(at[0], "id") ? "trmnl-before" : at[2]);
+        } else if (!strcmp(at[1], "i32")) {
+            fake_nvs_put_i32(space, at[0], previous && !strcmp(at[0], "s0") ? 8 : atoi(at[2]));
+        } else {
+            fake_nvs_put_u8(space, at[0], (uint8_t) atoi(at[2]));
+        }
+    }
+}
+
+/* A board the previous image set up twice: both namespaces key by key, an e-paper strike counted. */
+static void old_image_wrote(bool reversed)
+{
+    fake_nvs_reset();
+    load_rows(NS, reversed);
+    load_rows(PREV_NS, reversed);
+    fake_nvs_put_u8(NS, STRIKE_KEY, 2);
+    s_unconfirmed = false;
+    nvs_flash_init();
+}
+
+static bool same(const panel_config_t *one, const panel_config_t *other)
+{
+    return !memcmp(one, other, sizeof(*one));
+}
+
+static bool reads_as(const char *space, const panel_config_t *want)
+{
+    panel_config_t got;
+    nvs_flash_init();
+    return read_ns(space, &got) == ESP_OK && same(&got, want);
+}
+
+/* What main's image reads: the keys one by one, the blob unseen. */
+static esp_err_t older_image_reads(const char *space, panel_config_t *out)
+{
+    config_source_t source = {0};
+    memset(out, 0, sizeof(*out));
+    nvs_flash_init();
+    if (nvs_open(space, NVS_READONLY, &source.handle) != ESP_OK) {
+        return ESP_ERR_NOT_FOUND;
+    }
+    esp_err_t got = read_fields(&source, out);
+    nvs_close(source.handle);
+    return got;
+}
+
+static panel_config_t s_current, s_previous;
+
+static void remember_before(void)
+{
+    old_image_wrote(false);
+    nvs_flash_init();
+    read_ns(NS, &s_current);
+    read_ns(PREV_NS, &s_previous);
+}
+
+static void update_moves_every_key(void)
+{
+    panel_config_t older;
+    printf("an update moves each namespace into its blob\n");
+    remember_before();
+    int keys_before = fake_nvs_count(NS);
+    s_unconfirmed = true;
+    panel_config_settle();
+    size_t size = 0;
+    check(fake_nvs_blob(NS, BLOB_KEY, &size) && fake_nvs_blob(PREV_NS, BLOB_KEY, &size), "both namespaces have their blob");
+    check(reads_as(NS, &s_current) && reads_as(PREV_NS, &s_previous), "and read back every value they had");
+    check(older_image_reads(NS, &older) == ESP_OK && same(&older, &s_current),
+          "on probation the keys stay: a rollback boots the configuration it had");
+    s_unconfirmed = false;
+    panel_config_settle();
+    check(fake_nvs_count(NS) == 2 && fake_nvs_count(PREV_NS) == 1 && fake_nvs_has(NS, STRIKE_KEY),
+          "confirmed, only the blobs and the strike count are left");
+    printf("        panelcfg %d keys -> %d, blob %zu bytes\n", keys_before, fake_nvs_count(NS), size);
+    check(reads_as(NS, &s_current) && reads_as(PREV_NS, &s_previous), "and every value is still there");
+    check(older_image_reads(NS, &older) == ESP_ERR_INVALID_STATE, "an older image booted now finds no id: not set up");
+
+    old_image_wrote(false);
+    fake_nvs_corrupt_next_blob();
+    panel_config_settle();
+    check(fake_nvs_count(NS) == 113 && older_image_reads(NS, &older) == ESP_OK && same(&older, &s_current),
+          "a blob that does not read back as written leaves every key");
+    panel_config_settle();
+    check(fake_nvs_count(NS) == 2 && reads_as(NS, &s_current), "and the next boot moves them");
+
+    fake_nvs_reset();
+    fake_nvs_put_str(NS, "id", "nm-epd-420");
+    fake_nvs_put_i32(NS, "w", 400);
+    nvs_flash_init();
+    panel_config_settle();
+    nvs_flash_init();
+    config_source_t source;
+    bool absent = source_open(NS, &source) == ESP_OK && source.records && !keys_stored(&source);
+    source_close(&source);
+    check(absent, "a key the old image never wrote (k0) stays absent: the board file still decides");
+}
+
+/* After a cut and a restart: both namespaces whole, and a corrupted blob never uncovers half the keys. */
+static bool whole_after_cut(void)
+{
+    fake_nvs_restart();
+    bool whole = reads_as(NS, &s_current) && reads_as(PREV_NS, &s_previous);
+    size_t size = 0;
+    uint8_t *blob = fake_nvs_blob(NS, BLOB_KEY, &size);
+    if (blob && size > BLOB_HEADER) {
+        panel_config_t got;
+        blob[size - 1] ^= 0xFF;
+        esp_err_t read = read_ns(NS, &got);
+        whole = whole && (read != ESP_OK || same(&got, &s_current));
+        blob[size - 1] ^= 0xFF;
+    }
+    return whole;
+}
+
+static void cut_while_moving(bool reversed, const char *what)
+{
+    int cuts = 0, failures = 0;
+    printf("%s\n", what);
+    remember_before();
+    for (int writes = 0;; writes++) {
+        old_image_wrote(reversed);
+        fake_nvs_cut_after(writes);
+        panel_config_settle();
+        bool cut = fake_nvs_was_cut();
+        failures += !whole_after_cut();
+        panel_config_settle();
+        failures += !(fake_nvs_count(NS) == 2 && reads_as(NS, &s_current) && reads_as(PREV_NS, &s_previous));
+        if (!cut) {
+            break;
+        }
+        cuts++;
+    }
+    printf("        %d cut points\n", cuts);
+    check(cuts > 4 && failures == 0, "a cut after any write, then a corrupt blob, never reads a mix; the next boot finishes");
+}
+
+static void set_up_twice(panel_config_t *line)
+{
+    old_image_wrote(false);
+    panel_config_settle();
+    *line = s_current;
+    snprintf(line->id, sizeof(line->id), "%s", "trmnl-line");
+    line->sig[0] = 21;
+}
+
+static int which(const panel_config_t *read, const panel_config_t *const *candidates, int count)
+{
+    for (int index = 0; index < count; index++) {
+        if (same(read, candidates[index])) {
+            return index;
+        }
+    }
+    return -1;
+}
+
+/* 1 untouched, 2 kept from 1, 3 line in, 4 line in twice, 5 restored; 0 is no whole pair. */
+static int state_of(const panel_config_t *line)
+{
+    panel_config_t current, previous;
+    fake_nvs_restart();
+    nvs_flash_init();
+    if (read_ns(NS, &current) != ESP_OK || read_ns(PREV_NS, &previous) != ESP_OK) {
+        return 0;
+    }
+    const panel_config_t *now[] = {&s_current, line}, *before[] = {&s_previous, &s_current, line};
+    static const int states[2][3] = {{1, 2, 5}, {0, 3, 4}};
+    int now_at = which(&current, now, 2), before_at = which(&previous, before, 3);
+    return now_at < 0 || before_at < 0 ? 0 : states[now_at][before_at];
+}
+
+static void cut_while_keeping_and_restoring(void)
+{
+    panel_config_t line;
+    char id[32];
+    int cuts = 0, failures = 0;
+    printf("a setup line kept, then restored, with a cut after each write\n");
+    remember_before();
+    for (int writes = 0;; writes++, cuts++) {
+        set_up_twice(&line);
+        fake_nvs_cut_after(writes);
+        panel_config_keep_previous();
+        panel_config_store(&line);
+        bool cut = fake_nvs_was_cut();
+        int state = state_of(&line);
+        failures += state != 1 && state != 2 && state != 3;
+        if (!cut) {
+            break;
+        }
+    }
+    for (int writes = 0;; writes++, cuts++) {
+        set_up_twice(&line);
+        panel_config_keep_previous();
+        panel_config_store(&line);
+        fake_nvs_cut_after(writes);
+        panel_config_restore(id, sizeof(id));
+        bool cut = fake_nvs_was_cut();
+        int state = state_of(&line);
+        failures += state != 3 && state != 4 && state != 5;
+        if (!cut) {
+            break;
+        }
+    }
+    printf("        %d cut points\n", cuts);
+    check(failures == 0, "each cut leaves the configuration before or after the step, never none or a mix");
+}
+
+static void restore_swaps(void)
+{
+    panel_config_t line, loaded;
+    char id[32];
+    printf("setup restore after the update\n");
+    remember_before();
+    set_up_twice(&line);
+    panel_config_keep_previous();
+    panel_config_store(&line);
+    check(panel_config_restore(id, sizeof(id)) == ESP_OK && !strcmp(id, s_current.id) && reads_as(NS, &s_current) &&
+          reads_as(PREV_NS, &line), "restore brings the previous configuration back");
+    check(panel_config_restore(id, sizeof(id)) == ESP_OK && reads_as(NS, &line), "and a second restore undoes it");
+    check(panel_config_load(&loaded) == ESP_OK && !strcmp(loaded.id, "trmnl-line"), "the boot loads it");
+}
+
+static void unreadable_blob_falls_back(void)
+{
+    panel_config_t loaded;
+    size_t size = 0;
+    printf("a blob that cannot be read\n");
+    remember_before();
+    panel_config_settle();
+    fake_nvs_blob(NS, BLOB_KEY, &size)[size - 2] ^= 0x01;
+    check(panel_config_load(&loaded) == ESP_OK && same(&loaded, &s_previous), "a bad CRC boots panelprev");
+    fake_nvs_blob(NS, BLOB_KEY, &size)[size - 2] ^= 0x01;
+    fake_nvs_blob(NS, BLOB_KEY, &size)[0] = BLOB_VERSION + 1;
+    check(panel_config_load(&loaded) == ESP_OK && same(&loaded, &s_previous), "so does a version this image does not know");
+    fake_nvs_blob(PREV_NS, BLOB_KEY, &size)[size - 1] ^= 0x01;
+    check(panel_config_load(&loaded) == ESP_ERR_INVALID_VERSION && loaded.unset_why &&
+          !strcmp(loaded.unset_why, "the stored configuration is unreadable") && loaded.sig[0] == -1,
+          "with panelprev unreadable too, no board, and needcfg says why");
+    uint8_t kept[2048];
+    uint8_t *previous = fake_nvs_blob(PREV_NS, BLOB_KEY, &size);
+    size_t kept_size = size;
+    memcpy(kept, previous, size);
+    panel_config_keep_previous();
+    previous = fake_nvs_blob(PREV_NS, BLOB_KEY, &size);
+    check(previous && size == kept_size && !memcmp(previous, kept, size), "a setup line then leaves panelprev as it was");
+
+    old_image_wrote(false);
+    s_unconfirmed = true;
+    panel_config_settle();
+    fake_nvs_blob(NS, BLOB_KEY, &size)[size - 1] ^= 0x01;
+    check(reads_as(NS, &s_current), "on probation a bad blob reads the keys it came from");
+}
+
+/* @req HW-46. EPDVARIANT rewrites `epd` alone, and the strikes start again. */
+static void variant_rewrites_one_record(void)
+{
+    panel_config_t declared, loaded;
+    char option[4];
+    printf("the e-paper variant over the blob\n");
+    remember_before();
+    declared = s_current;
+    snprintf(declared.epd, sizeof(declared.epd), "%s", "proven");
+    snprintf(declared.epd_opt, sizeof(declared.epd_opt), "%s", "bwr");
+    panel_config_store(&declared);
+    fake_nvs_put_u8(NS, STRIKE_KEY, 2);
+    check(!panel_epd_tri(option, sizeof(option)) && panel_epd_set("tricolour") == ESP_OK && panel_epd_tri(option, sizeof(option)) &&
+          !strcmp(option, "bwr"), "tricolour is set and read back");
+    snprintf(declared.epd, sizeof(declared.epd), "%s", "tricolour");
+    check(reads_as(NS, &declared) && !fake_nvs_has(NS, STRIKE_KEY), "nothing else moved, and the strikes start again");
+    size_t size = 0;
+    fake_nvs_blob(NS, BLOB_KEY, &size)[size - 1] ^= 0x01;
+    check(panel_epd_set("proven") != ESP_OK && panel_config_load(&loaded) == ESP_OK && same(&loaded, &s_previous),
+          "over an unreadable blob it refuses, and panelprev still boots");
+}
+
+int main(void)
+{
+    update_moves_every_key();
+    cut_while_moving(false, "a cut after each write of the move, keys in the order the image wrote them");
+    cut_while_moving(true, "the same, keys in the reverse order (ESP-IDF names no order)");
+    cut_while_keeping_and_restoring();
+    restore_swaps();
+    unreadable_blob_falls_back();
+    variant_rewrites_one_record();
+    printf(s_failures ? "%d FAILED\n" : "all passed\n", s_failures);
+    return s_failures != 0;
+}

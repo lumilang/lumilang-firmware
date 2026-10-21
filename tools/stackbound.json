@@ -352,64 +352,114 @@
         "memcpy"
       ],
       "why": "a call GCC emitted itself (no source line in the .ci); the ELF's callx sites in it load only these"
+    },
+    "panel_config.c:settle_ns": {
+      "to": [
+        "esp_log",
+        "esp_log_timestamp"
+      ],
+      "why": "a call GCC emitted itself (no source line in the .ci); the ELF's callx sites in it load only these"
+    },
+    "panel_config.c:store_ns": {
+      "to": [
+        "snprintf",
+        "strlen"
+      ],
+      "why": "a call GCC emitted itself (no source line in the .ci); the ELF's callx sites in it load only these"
     }
   },
   "bound": {
     "nvs_open": {
-      "bytes": 1792,
-      "why": "NVS's pages and partitions call through C++ virtuals, so NVS is measured, not walked: on QEMU esp32s3 a task of 8192 B that opened, set and got strings, bytes and counts, erased keys and namespaces, committed and closed, 92 KB through the 24 KB partition (pages filled, copied and erased), kept 6408 B unused, its own frame and interrupts included. nvs_flash_init finds NVS up; nvs_flash_erase runs only when it is not and erases as a full page does"
+      "bytes": 1936,
+      "why": "NVS's pages and partitions call through C++ virtuals, so NVS is measured, not walked: on QEMU esp32s3 a task of 8192 B that opened, set and got strings, bytes, counts and 1500-byte blobs, erased keys and namespaces, committed and closed, about 700 KB through the 24 KB partition (pages filled, copied and erased), then walked every entry with an iterator and read the running image's OTA state, kept 6256 B unused, its own frame and interrupts included. nvs_flash_init finds NVS up; nvs_flash_erase runs only when it is not and erases as a full page does"
     },
     "nvs_close": {
-      "bytes": 1792,
+      "bytes": 1936,
       "why": "NVS, as nvs_open"
     },
     "nvs_commit": {
-      "bytes": 1792,
+      "bytes": 1936,
       "why": "NVS, as nvs_open"
     },
     "nvs_erase_all": {
-      "bytes": 1792,
+      "bytes": 1936,
       "why": "NVS, as nvs_open"
     },
     "nvs_erase_key": {
-      "bytes": 1792,
+      "bytes": 1936,
       "why": "NVS, as nvs_open"
     },
     "nvs_get_i32": {
-      "bytes": 1792,
+      "bytes": 1936,
       "why": "NVS, as nvs_open"
     },
     "nvs_get_u8": {
-      "bytes": 1792,
+      "bytes": 1936,
       "why": "NVS, as nvs_open"
     },
     "nvs_get_str": {
-      "bytes": 1792,
+      "bytes": 1936,
       "why": "NVS, as nvs_open"
     },
     "nvs_set_i32": {
-      "bytes": 1792,
+      "bytes": 1936,
       "why": "NVS, as nvs_open"
     },
     "nvs_set_str": {
-      "bytes": 1792,
+      "bytes": 1936,
       "why": "NVS, as nvs_open"
     },
     "nvs_set_u8": {
-      "bytes": 1792,
+      "bytes": 1936,
       "why": "NVS, as nvs_open"
     },
     "nvs_flash_init": {
-      "bytes": 1792,
+      "bytes": 1936,
       "why": "NVS, as nvs_open"
     },
     "nvs_flash_erase": {
-      "bytes": 1792,
+      "bytes": 1936,
       "why": "NVS, as nvs_open"
     },
     "block_absorb_post_hook": {
       "bytes": 0,
       "why": "tlsf's weak hook (tlsf_control_functions.h), defined only by multi_heap_poisoning.c; CONFIG_HEAP_POISONING_DISABLED leaves it NULL and tlsf calls it only when it is not"
+    },
+    "nvs_get_blob": {
+      "bytes": 1936,
+      "why": "NVS, as nvs_open"
+    },
+    "nvs_set_blob": {
+      "bytes": 1936,
+      "why": "NVS, as nvs_open"
+    },
+    "nvs_entry_find": {
+      "bytes": 1936,
+      "why": "NVS, as nvs_open"
+    },
+    "nvs_entry_next": {
+      "bytes": 1936,
+      "why": "NVS, as nvs_open"
+    },
+    "nvs_entry_info": {
+      "bytes": 1936,
+      "why": "NVS, as nvs_open"
+    },
+    "nvs_release_iterator": {
+      "bytes": 1936,
+      "why": "NVS, as nvs_open"
+    },
+    "esp_ota_get_state_partition": {
+      "bytes": 1936,
+      "why": "the OTA data read (a flash mmap through ROM cache tables), measured with nvs_open"
+    },
+    "nvs_entry_find_in_handle": {
+      "bytes": 1936,
+      "why": "NVS, as nvs_open: the same Storage walk as the measured nvs_entry_find"
+    },
+    "esp_ota_get_running_partition": {
+      "bytes": 1936,
+      "why": "the partition table's first read maps flash through ROM cache tables; measured with nvs_open"
     }
   },
   "rom_ld": "components/esp_rom/esp32s3/ld",

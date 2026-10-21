@@ -78,6 +78,16 @@ int         fake_nvs_erased(void);
  * which is a real thing a panel meets and a branch nobody exercises. */
 void fake_nvs_refuse_writes(int n);
 
+/* Cut the power after the next `writes` writes (each set, erased key, and key of an erase-all): every later write
+ * fails and lands nowhere until fake_nvs_restart() or _reset(); -1 keeps it on. Then whether it fell, a blob for a test to
+ * corrupt (NULL: none), and the keys in one namespace. */
+void     fake_nvs_cut_after(int writes);
+bool     fake_nvs_was_cut(void);
+/* The next blob set answers ESP_OK and stores one byte flipped: a write the flash did not keep. */
+void     fake_nvs_corrupt_next_blob(void);
+uint8_t *fake_nvs_blob(const char *ns, const char *key, size_t *size);
+int      fake_nvs_count(const char *ns);
+
 /* ------------------------------------------- esp_wifi / esp_netif / esp_event
 
    The event order is the part panel/main actually depends on, so it is the

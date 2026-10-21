@@ -122,7 +122,8 @@ def source_findings(fields, literals, config_source):
         names = field["nvs"]
         prefix = names[0].rstrip("0123456789")
         numbered = len(names) > 1 and all(re.fullmatch(re.escape(prefix) + r"\d+", name) for name in names)
-        out += [f"{field['key']}: NVS key {name} is not in panel_config.c" for name in ([prefix + "%d"] if numbered else names) if f'"{name}"' not in config_source]
+        stored = {prefix + "%d": f'record_list(sink, "{prefix}",'} if numbered else {name: f'"{name}"' for name in names}
+        out += [f"{field['key']}: NVS key {name} is not in panel_config.c" for name, text in stored.items() if text not in config_source]
     return out
 
 

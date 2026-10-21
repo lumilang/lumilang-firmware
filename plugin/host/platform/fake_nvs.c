@@ -50,6 +50,7 @@
  * commit and the next boot. See plugin/host/README.md.
  */
 #include <stdio.h>
+#include <stdlib.h>
 #include <string.h>
 
 #include "nvs.h"
@@ -62,7 +63,7 @@
 #define VAL_MAX     320
 #define MAX_HANDLES 8
 
-typedef enum { T_NONE = 0, T_STR, T_I32, T_U8 } type_t;
+typedef enum { T_NONE = 0, T_STR, T_I32, T_U8, T_BLOB } type_t;
 
 typedef struct {
     char    ns[NS_MAX];
@@ -71,6 +72,8 @@ typedef struct {
     char    str[VAL_MAX];
     int32_t i32;
     uint8_t u8;
+    uint8_t *blob;
+    size_t  blob_size;
 } entry_t;
 
 typedef struct {
@@ -87,8 +90,48 @@ static esp_err_t s_init_err;
 static int       s_commits;
 static int       s_erases;
 static int       s_refuse_writes;
+static int       s_writes_before_cut = -1;   /* -1: the power stays on */
+static bool      s_cut;
+static bool      s_corrupt_next_blob;
+
+struct nvs_opaque_iterator_t {   // namecheck: ok ESP-IDF's opaque iterator type
+    char       ns[NS_MAX];
+    nvs_type_t type;
+    int        at;
+};
 
 /* ------------------------------------------------------------- the store */
+
+/* False once the power is cut: the write, and every one after it, never lands. */
+static bool power_holds(void)
+{
+    if (s_writes_before_cut == 0) {
+        s_cut = true;
+    }
+    if (s_cut) {
+        return false;
+    }
+    if (s_writes_before_cut > 0) {
+        s_writes_before_cut--;
+    }
+    return true;
+}
+
+static void retype(entry_t *entry, type_t type)
+{
+    free(entry->blob);
+    entry->blob = NULL;
+    entry->blob_size = 0;
+    entry->type = type;
+}
+
+static void drop_all(void)
+{
+    for (int entry_index = 0; entry_index < s_n; entry_index++) {
+        retype(&s_ent[entry_index], T_NONE);
+    }
+    s_n = 0;
+}
 
 static entry_t *find(const char *ns, const char *key)
 {
@@ -153,7 +196,7 @@ esp_err_t nvs_flash_init(void)
 
 esp_err_t nvs_flash_erase(void)
 {
-    s_n = 0;
+    drop_all();
     s_init_err = ESP_OK;
     s_erases++;
     return ESP_OK;
@@ -215,8 +258,10 @@ esp_err_t nvs_erase_all(nvs_handle_t handle)
     }
     int w = 0;
     for (int i = 0; i < s_n; i++) {
-        if (strcmp(s_ent[i].ns, h->ns) != 0) {
+        if (strcmp(s_ent[i].ns, h->ns) != 0 || !power_holds()) {
             s_ent[w++] = s_ent[i];
+        } else {
+            retype(&s_ent[i], T_NONE);
         }
     }
     s_n = w;
@@ -237,6 +282,10 @@ esp_err_t nvs_erase_key(nvs_handle_t handle, const char *key)
     if (!e) {
         return ESP_ERR_NVS_NOT_FOUND;
     }
+    if (!power_holds()) {
+        return ESP_FAIL;
+    }
+    retype(e, T_NONE);
     *e = s_ent[--s_n];
     return ESP_OK;
 }
@@ -255,16 +304,50 @@ static esp_err_t writable(nvs_handle_t handle, handle_t **out)
         s_refuse_writes--;
         return ESP_ERR_NVS_NOT_ENOUGH_SPACE;
     }
+    if (!power_holds()) {
+        return ESP_FAIL;
+    }
     *out = h;
+    return ESP_OK;
+}
+
+/* The entry `key` of a handle's namespace, made if new, as `type`: what every set does once writable() let it. */
+static esp_err_t slot(const handle_t *opened, const char *key, type_t type, entry_t **out)
+{
+    entry_t *entry = key ? make(opened->ns, key) : NULL;
+    if (!entry) {
+        return key ? ESP_ERR_NVS_NOT_ENOUGH_SPACE : ESP_ERR_INVALID_ARG;
+    }
+    retype(entry, type);
+    *out = entry;
+    return ESP_OK;
+}
+
+/* The entry `key` of a handle's namespace when it is a `type`: what every get refuses first. */
+static esp_err_t readable(nvs_handle_t handle, const char *key, type_t type, entry_t **out)
+{
+    handle_t *opened = held(handle);
+    if (!opened) {
+        return ESP_ERR_NVS_INVALID_HANDLE;
+    }
+    entry_t *entry = key ? find(opened->ns, key) : NULL;
+    if (!entry) {
+        return key ? ESP_ERR_NVS_NOT_FOUND : ESP_ERR_INVALID_ARG;
+    }
+    if (entry->type != type) {
+        return ESP_ERR_NVS_TYPE_MISMATCH;
+    }
+    *out = entry;
     return ESP_OK;
 }
 
 esp_err_t nvs_set_str(nvs_handle_t handle, const char *key, const char *value)
 {
-    handle_t *h;
-    esp_err_t err = writable(handle, &h);
-    if (err != ESP_OK) {
-        return err;
+    handle_t *opened;
+    entry_t *entry;
+    esp_err_t result = writable(handle, &opened);
+    if (result != ESP_OK) {
+        return result;
     }
     if (!key || !value) {
         return ESP_ERR_INVALID_ARG;
@@ -272,33 +355,22 @@ esp_err_t nvs_set_str(nvs_handle_t handle, const char *key, const char *value)
     if (strlen(value) >= VAL_MAX) {
         return ESP_ERR_NVS_VALUE_TOO_LONG;
     }
-    entry_t *e = make(h->ns, key);
-    if (!e) {
-        return ESP_ERR_NVS_NOT_ENOUGH_SPACE;
+    result = slot(opened, key, T_STR, &entry);
+    if (result == ESP_OK) {
+        snprintf(entry->str, sizeof(entry->str), "%s", value);
     }
-    e->type = T_STR;
-    snprintf(e->str, sizeof(e->str), "%s", value);
-    return ESP_OK;
+    return result;
 }
 
 esp_err_t nvs_get_str(nvs_handle_t handle, const char *key, char *out_value,
                       size_t *length)
 {
-    handle_t *h = held(handle);
-    if (!h) {
-        return ESP_ERR_NVS_INVALID_HANDLE;
+    entry_t *entry;
+    esp_err_t result = length ? readable(handle, key, T_STR, &entry) : ESP_ERR_INVALID_ARG;
+    if (result != ESP_OK) {
+        return result;
     }
-    if (!key || !length) {
-        return ESP_ERR_INVALID_ARG;
-    }
-    entry_t *e = find(h->ns, key);
-    if (!e) {
-        return ESP_ERR_NVS_NOT_FOUND;
-    }
-    if (e->type != T_STR) {
-        return ESP_ERR_NVS_TYPE_MISMATCH;
-    }
-    size_t need = strlen(e->str) + 1;
+    size_t need = strlen(entry->str) + 1;
     if (!out_value) {
         *length = need;                 /* the WinAPI-style length query */
         return ESP_OK;
@@ -310,82 +382,184 @@ esp_err_t nvs_get_str(nvs_handle_t handle, const char *key, char *out_value,
         *length = need;
         return ESP_ERR_NVS_INVALID_LENGTH;
     }
-    memcpy(out_value, e->str, need);
+    memcpy(out_value, entry->str, need);
     *length = need;
     return ESP_OK;
 }
 
 esp_err_t nvs_set_i32(nvs_handle_t handle, const char *key, int32_t value)
 {
-    handle_t *h;
-    esp_err_t err = writable(handle, &h);
-    if (err != ESP_OK) {
-        return err;
+    handle_t *opened;
+    entry_t *entry;
+    esp_err_t result = writable(handle, &opened);
+    if (result == ESP_OK) {
+        result = slot(opened, key, T_I32, &entry);
     }
-    entry_t *e = make(h->ns, key);
-    if (!e) {
-        return ESP_ERR_NVS_NOT_ENOUGH_SPACE;
+    if (result == ESP_OK) {
+        entry->i32 = value;
     }
-    e->type = T_I32;
-    e->i32 = value;
-    return ESP_OK;
+    return result;
 }
 
 esp_err_t nvs_get_i32(nvs_handle_t handle, const char *key, int32_t *out_value)
 {
-    handle_t *h = held(handle);
-    if (!h) {
-        return ESP_ERR_NVS_INVALID_HANDLE;
+    entry_t *entry;
+    esp_err_t result = readable(handle, key, T_I32, &entry);
+    if (result == ESP_OK) {
+        *out_value = entry->i32;
     }
-    entry_t *e = find(h->ns, key);
-    if (!e) {
-        return ESP_ERR_NVS_NOT_FOUND;
-    }
-    if (e->type != T_I32) {
-        return ESP_ERR_NVS_TYPE_MISMATCH;
-    }
-    *out_value = e->i32;
-    return ESP_OK;
+    return result;
 }
 
 esp_err_t nvs_set_u8(nvs_handle_t handle, const char *key, uint8_t value)
 {
-    handle_t *h;
-    esp_err_t err = writable(handle, &h);
-    if (err != ESP_OK) {
-        return err;
+    handle_t *opened;
+    entry_t *entry;
+    esp_err_t result = writable(handle, &opened);
+    if (result == ESP_OK) {
+        result = slot(opened, key, T_U8, &entry);
     }
-    entry_t *e = make(h->ns, key);
-    if (!e) {
-        return ESP_ERR_NVS_NOT_ENOUGH_SPACE;
+    if (result == ESP_OK) {
+        entry->u8 = value;
     }
-    e->type = T_U8;
-    e->u8 = value;
-    return ESP_OK;
+    return result;
 }
 
 esp_err_t nvs_get_u8(nvs_handle_t handle, const char *key, uint8_t *out_value)
 {
-    handle_t *h = held(handle);
-    if (!h) {
+    entry_t *entry;
+    esp_err_t result = readable(handle, key, T_U8, &entry);
+    if (result == ESP_OK) {
+        *out_value = entry->u8;
+    }
+    return result;
+}
+
+esp_err_t nvs_set_blob(nvs_handle_t handle, const char *key, const void *value, size_t length)
+{
+    handle_t *opened;
+    entry_t *entry;
+    esp_err_t result = writable(handle, &opened);
+    if (result != ESP_OK) {
+        return result;
+    }
+    uint8_t *copy = value || !length ? malloc(length ? length : 1) : NULL;
+    if (!copy) {
+        return value || !length ? ESP_ERR_NO_MEM : ESP_ERR_INVALID_ARG;
+    }
+    memcpy(copy, value, length);
+    if (s_corrupt_next_blob && length) {
+        s_corrupt_next_blob = false;
+        copy[length / 2] ^= 0x10;   /* lands, says ESP_OK, and is not what was written */
+    }
+    result = slot(opened, key, T_BLOB, &entry);
+    if (result != ESP_OK) {
+        free(copy);
+        return result;
+    }
+    entry->blob = copy;
+    entry->blob_size = length;
+    return ESP_OK;
+}
+
+esp_err_t nvs_get_blob(nvs_handle_t handle, const char *key, void *out_value, size_t *length)
+{
+    entry_t *entry;
+    esp_err_t result = length ? readable(handle, key, T_BLOB, &entry) : ESP_ERR_INVALID_ARG;
+    if (result != ESP_OK) {
+        return result;
+    }
+    if (out_value && *length < entry->blob_size) {
+        *length = entry->blob_size;
+        return ESP_ERR_NVS_INVALID_LENGTH;
+    }
+    if (out_value) {
+        memcpy(out_value, entry->blob, entry->blob_size);
+    }
+    *length = entry->blob_size;
+    return ESP_OK;
+}
+
+static nvs_type_t type_of(const entry_t *entry)
+{
+    return entry->type == T_STR ? NVS_TYPE_STR : entry->type == T_I32 ? NVS_TYPE_I32 : entry->type == T_U8 ? NVS_TYPE_U8 : NVS_TYPE_BLOB;
+}
+
+/* The next entry of the iterator's namespace and type at or after `from`, or -1. */
+static int next_match(const struct nvs_opaque_iterator_t *cursor, int from)
+{
+    for (int entry_index = from; entry_index < s_n; entry_index++) {
+        const entry_t *entry = &s_ent[entry_index];
+        if (!strcmp(entry->ns, cursor->ns) && (cursor->type == NVS_TYPE_ANY || cursor->type == type_of(entry))) {
+            return entry_index;
+        }
+    }
+    return -1;
+}
+
+esp_err_t nvs_entry_find_in_handle(nvs_handle_t handle, nvs_type_t type, nvs_iterator_t *output_iterator)   // namecheck: ok ESP-IDF's signature
+{
+    if (!output_iterator) {
+        return ESP_ERR_INVALID_ARG;
+    }
+    *output_iterator = NULL;
+    handle_t *opened = held(handle);
+    if (!opened) {
         return ESP_ERR_NVS_INVALID_HANDLE;
     }
-    entry_t *e = find(h->ns, key);
-    if (!e) {
+    struct nvs_opaque_iterator_t probe = {.type = type};
+    snprintf(probe.ns, sizeof(probe.ns), "%s", opened->ns);
+    probe.at = next_match(&probe, 0);
+    if (probe.at < 0) {
         return ESP_ERR_NVS_NOT_FOUND;
     }
-    if (e->type != T_U8) {
-        return ESP_ERR_NVS_TYPE_MISMATCH;
+    *output_iterator = malloc(sizeof(probe));
+    if (!*output_iterator) {
+        return ESP_ERR_NO_MEM;
     }
-    *out_value = e->u8;
+    **output_iterator = probe;
     return ESP_OK;
+}
+
+esp_err_t nvs_entry_next(nvs_iterator_t *iterator)   // namecheck: ok ESP-IDF's signature
+{
+    if (!iterator || !*iterator) {
+        return ESP_ERR_INVALID_ARG;
+    }
+    (*iterator)->at = next_match(*iterator, (*iterator)->at + 1);
+    if ((*iterator)->at < 0) {
+        free(*iterator);
+        *iterator = NULL;
+        return ESP_ERR_NVS_NOT_FOUND;
+    }
+    return ESP_OK;
+}
+
+esp_err_t nvs_entry_info(const nvs_iterator_t iterator, nvs_entry_info_t *out_info)   // namecheck: ok ESP-IDF's signature
+{
+    if (!iterator || !out_info || iterator->at < 0 || iterator->at >= s_n) {
+        return ESP_ERR_INVALID_ARG;
+    }
+    const entry_t *entry = &s_ent[iterator->at];
+    snprintf(out_info->namespace_name, sizeof(out_info->namespace_name), "%s", entry->ns);
+    snprintf(out_info->key, sizeof(out_info->key), "%s", entry->key);
+    out_info->type = type_of(entry);
+    return ESP_OK;
+}
+
+void nvs_release_iterator(nvs_iterator_t iterator)   // namecheck: ok ESP-IDF's signature
+{
+    free(iterator);
 }
 
 /* --------------------------------------------------- what a scenario drives */
 
 void fake_nvs_reset(void)
 {
-    s_n = 0;
+    drop_all();
+    s_writes_before_cut = -1;
+    s_cut = false;
+    s_corrupt_next_blob = false;
     s_commits = 0;
     s_erases = 0;
     s_refuse_writes = 0;
@@ -400,6 +574,8 @@ void fake_nvs_restart(void)
      * flag do not. That difference is the whole of what NVS is for. */
     s_inited = false;
     memset(s_handle, 0, sizeof(s_handle));
+    s_writes_before_cut = -1;   /* and the power is back */
+    s_cut = false;
 }
 
 void fake_nvs_flash_fail(esp_err_t err) { s_init_err = err; }
@@ -408,7 +584,7 @@ void fake_nvs_put_str(const char *ns, const char *key, const char *value)
 {
     entry_t *e = make(ns, key);
     if (e) {
-        e->type = T_STR;
+        retype(e, T_STR);
         snprintf(e->str, sizeof(e->str), "%s", value ? value : "");
     }
 }
@@ -417,7 +593,7 @@ void fake_nvs_put_i32(const char *ns, const char *key, int32_t value)
 {
     entry_t *e = make(ns, key);
     if (e) {
-        e->type = T_I32;
+        retype(e, T_I32);
         e->i32 = value;
     }
 }
@@ -426,7 +602,7 @@ void fake_nvs_put_u8(const char *ns, const char *key, uint8_t value)
 {
     entry_t *e = make(ns, key);
     if (e) {
-        e->type = T_U8;
+        retype(e, T_U8);
         e->u8 = value;
     }
 }
@@ -447,3 +623,32 @@ int fake_nvs_commit_count(void) { return s_commits; }
 int fake_nvs_erased(void)       { return s_erases; }
 
 void fake_nvs_refuse_writes(int n) { s_refuse_writes = n; }
+
+void fake_nvs_cut_after(int writes)
+{
+    s_writes_before_cut = writes;
+    s_cut = false;
+}
+
+bool fake_nvs_was_cut(void) { return s_cut; }
+
+void fake_nvs_corrupt_next_blob(void) { s_corrupt_next_blob = true; }
+
+uint8_t *fake_nvs_blob(const char *ns, const char *key, size_t *size)
+{
+    entry_t *entry = find(ns, key);
+    if (!entry || entry->type != T_BLOB) {
+        return NULL;
+    }
+    *size = entry->blob_size;
+    return entry->blob;
+}
+
+int fake_nvs_count(const char *ns)
+{
+    int count = 0;
+    for (int entry_index = 0; entry_index < s_n; entry_index++) {
+        count += !strcmp(s_ent[entry_index].ns, ns);
+    }
+    return count;
+}

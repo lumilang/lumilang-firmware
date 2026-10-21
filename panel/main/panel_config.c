@@ -36,6 +36,7 @@
 static const char *TAG = "cfg";
 
 #define NS "panelcfg"
+#define PREV_NS "panelprev"
 
 /* No board: every pin -1, nothing stored. */
 static void blank(panel_config_t *c)
@@ -65,29 +66,419 @@ static void unset(panel_config_t *config, const char *why)
     config->unset_why = why;
 }
 
-static esp_err_t get_i32(nvs_handle_t h, const char *k, int *out, int dflt)
+/* ------------------------------------------- one blob per configuration
+ *
+ * @req DEV-46. Each namespace holds one blob, `config`: a version byte, the records' length (2 bytes) and CRC-32 (4),
+ * little-endian, then a record per key: a byte of name length << 4 | kind, the name, the value (kinds 0-4 an i32 in
+ * that many bytes, sign-extended; RECORD_BYTE a u8; RECORD_TEXT a length byte and the text). Names and types are the
+ * per-key layout's, which the probe, the page and older images write; config_source_t reads either. */
+#define BLOB_KEY     "config"
+#define BLOB_VERSION 1
+#define BLOB_HEADER  7
+#define STRIKE_KEY   "epdstrike"   /* a counter written on every e-paper strike: never in the blob */
+
+enum { RECORD_BYTE = 5, RECORD_TEXT = 6, RECORD_INTEGERS = 0x1F };
+
+typedef struct {
+    nvs_handle_t   handle;
+    uint8_t       *blob;         /* as read, header included */
+    const uint8_t *records;      /* once checked; NULL: the keys are read one by one through handle */
+    size_t         length;
+    esp_err_t      blob_state;   /* ESP_OK, ESP_ERR_NOT_FOUND for none, or why it cannot be read */
+} config_source_t;
+
+typedef struct {
+    uint8_t *bytes;
+    size_t   length, capacity;
+    bool     failed;             /* out of memory, or a name or text too long for its record */
+} config_sink_t;
+
+#define SINK_EMPTY {.length = BLOB_HEADER}
+
+static uint32_t crc32_of(const uint8_t *bytes, size_t size)
 {
-    int32_t v = 0;
-    if (nvs_get_i32(h, k, &v) == ESP_OK) {
-        *out = (int) v;
-        return ESP_OK;
+    uint32_t crc = UINT32_MAX;
+    for (size_t at = 0; at < size; at++) {
+        crc ^= bytes[at];
+        for (int bit = 0; bit < 8; bit++) {
+            crc = crc >> 1 ^ (crc & 1 ? 0xEDB88320u : 0);
+        }
     }
-    *out = dflt;
-    return ESP_ERR_NVS_NOT_FOUND;
+    return ~crc;
 }
 
-/* A string key, or "" when it is absent. */
-static void get_str(nvs_handle_t h, const char *k, char *out, size_t n)
+static uint32_t little_endian(const uint8_t *bytes, int count)
 {
-    if (nvs_get_str(h, k, out, &n) != ESP_OK) {
+    uint32_t value = 0;
+    for (int at = count - 1; at >= 0; at--) {
+        value = value << 8 | bytes[at];
+    }
+    return value;
+}
+
+/* A record's size, or 0 for one that is malformed or runs past `remaining` (at least 1). */
+static size_t record_size(const uint8_t *record, size_t remaining)
+{
+    size_t name_length = record[0] >> 4, kind = record[0] & 0x0F, head = 1 + name_length;
+    if (name_length == 0 || kind > RECORD_TEXT || head + (kind == RECORD_TEXT) > remaining) {
+        return 0;
+    }
+    size_t size = head + (kind == RECORD_TEXT ? 1u + record[head] : kind == RECORD_BYTE ? 1 : kind);
+    return size <= remaining ? size : 0;
+}
+
+/* ESP_OK for a blob of this version, whole and with its CRC; anything else is never read. */
+static esp_err_t blob_check(const uint8_t *blob, size_t size)
+{
+    if (size >= 1 && blob[0] != BLOB_VERSION) {
+        return ESP_ERR_INVALID_VERSION;
+    }
+    if (size < BLOB_HEADER || little_endian(blob + 1, 2) != size - BLOB_HEADER) {
+        return ESP_ERR_INVALID_SIZE;
+    }
+    if (crc32_of(blob + BLOB_HEADER, size - BLOB_HEADER) != little_endian(blob + 3, 4)) {
+        return ESP_ERR_INVALID_CRC;
+    }
+    for (size_t at = BLOB_HEADER, step = 1; at < size; at += step) {
+        step = record_size(blob + at, size - at);
+        if (step == 0) {
+            return ESP_ERR_INVALID_SIZE;
+        }
+    }
+    return ESP_OK;
+}
+
+/* A blob that is there and cannot be read, or a read that met one: never ESP_OK, none or no id. */
+static bool unreadable_blob(esp_err_t got)
+{
+    return got != ESP_OK && got != ESP_ERR_NOT_FOUND && got != ESP_ERR_INVALID_STATE;
+}
+
+static esp_err_t blob_load(config_source_t *source)
+{
+    size_t size = 0;
+    if (nvs_get_blob(source->handle, BLOB_KEY, NULL, &size) != ESP_OK) {
+        return ESP_ERR_NOT_FOUND;
+    }
+    source->blob = malloc(size ? size : 1);
+    if (!source->blob) {
+        return ESP_ERR_NO_MEM;
+    }
+    if (nvs_get_blob(source->handle, BLOB_KEY, source->blob, &size) != ESP_OK) {
+        return ESP_ERR_INVALID_SIZE;
+    }
+    esp_err_t state = blob_check(source->blob, size);
+    if (state == ESP_OK) {
+        source->records = source->blob + BLOB_HEADER;
+        source->length = size - BLOB_HEADER;
+    }
+    return state;
+}
+
+/* ESP_ERR_NOT_FOUND for a namespace never written; otherwise source_close() it. */
+static esp_err_t source_open(const char *ns, config_source_t *source)
+{
+    memset(source, 0, sizeof(*source));
+    if (nvs_open(ns, NVS_READONLY, &source->handle) != ESP_OK) {
+        return ESP_ERR_NOT_FOUND;
+    }
+    source->blob_state = blob_load(source);
+    return ESP_OK;
+}
+
+static void source_close(config_source_t *source)
+{
+    free(source->blob);
+    nvs_close(source->handle);
+}
+
+static bool record_named(const uint8_t *record, const char *key)
+{
+    size_t name_length = record[0] >> 4;
+    return key && strlen(key) == name_length && !memcmp(record + 1, key, name_length);
+}
+
+/* The value of record `key` when its kind is one of `kinds` (a bit each), its kind in `kind`; else NULL. */
+static const uint8_t *record_value(const config_source_t *source, const char *key, unsigned kinds, int *kind)
+{
+    for (size_t at = 0; at < source->length; at += record_size(source->records + at, source->length - at)) {
+        const uint8_t *record = source->records + at;
+        if (record_named(record, key)) {
+            *kind = record[0] & 0x0F;
+            return kinds >> *kind & 1 ? record + 1 + (record[0] >> 4) : NULL;
+        }
+    }
+    return NULL;
+}
+
+static int32_t signed_of(const uint8_t *bytes, int count)
+{
+    uint32_t value = little_endian(bytes, count);
+    if (count > 0 && count < 4 && bytes[count - 1] & 0x80) {
+        value |= UINT32_MAX << (8 * count);
+    }
+    return (int32_t) value;
+}
+
+static esp_err_t read_integer(const config_source_t *source, const char *key, int *out, int fallback)
+{
+    int32_t number = 0;
+    int kind = 0;
+    esp_err_t got = ESP_ERR_NVS_NOT_FOUND;
+    if (source->records) {
+        const uint8_t *value = record_value(source, key, RECORD_INTEGERS, &kind);
+        got = value ? ESP_OK : ESP_ERR_NVS_NOT_FOUND;
+        number = value ? signed_of(value, kind) : 0;
+    } else {
+        got = nvs_get_i32(source->handle, key, &number);
+    }
+    *out = got == ESP_OK ? (int) number : fallback;
+    return got == ESP_OK ? ESP_OK : ESP_ERR_NVS_NOT_FOUND;
+}
+
+/* `count` ints as `prefix`0, `prefix`1, ..., the layout record_list() writes. */
+static void read_list(const config_source_t *source, const char *prefix, int *items, int count, int fallback)
+{
+    for (int item = 0; item < count; item++) {
+        char key[NVS_KEY_NAME_MAX_SIZE];
+        snprintf(key, sizeof(key), "%s%d", prefix, item);
+        read_integer(source, key, &items[item], fallback);
+    }
+}
+
+/* A text, or "" (and false) when it is absent or does not fit `size`. */
+static bool read_text(const config_source_t *source, const char *key, char *out, size_t size)
+{
+    int kind;
+    bool got;
+    if (source->records) {
+        const uint8_t *value = record_value(source, key, 1u << RECORD_TEXT, &kind);
+        got = value && value[0] < size;
+        if (got) {
+            memcpy(out, value + 1, value[0]);
+            out[value[0]] = '\0';
+        }
+    } else {
+        got = nvs_get_str(source->handle, key, out, &size) == ESP_OK;
+    }
+    if (!got) {
         out[0] = '\0';
     }
+    return got;
 }
 
-static bool get_bool(nvs_handle_t h, const char *k)
+static bool read_flag(const config_source_t *source, const char *key)
 {
-    uint8_t v = 0;
-    return nvs_get_u8(h, k, &v) == ESP_OK && v;
+    int kind;
+    uint8_t flag = 0;
+    if (source->records) {
+        const uint8_t *value = record_value(source, key, 1u << RECORD_BYTE, &kind);
+        return value && value[0];
+    }
+    return nvs_get_u8(source->handle, key, &flag) == ESP_OK && flag;
+}
+
+static void record_append(config_sink_t *sink, const void *bytes, size_t size)
+{
+    if (sink->failed || sink->length + size > BLOB_HEADER + UINT16_MAX) {
+        sink->failed = true;
+        return;
+    }
+    if (sink->length + size > sink->capacity) {
+        size_t capacity = sink->length + size + 512;
+        uint8_t *grown = realloc(sink->bytes, capacity);
+        if (!grown) {
+            sink->failed = true;
+            return;
+        }
+        sink->bytes = grown;
+        sink->capacity = capacity;
+    }
+    memcpy(sink->bytes + sink->length, bytes, size);
+    sink->length += size;
+}
+
+static void record_put(config_sink_t *sink, const char *key, int kind, const void *value, size_t size)
+{
+    size_t name_length = strlen(key);
+    uint8_t tag = (uint8_t) (name_length << 4 | (size_t) kind);
+    if (name_length == 0 || name_length >= NVS_KEY_NAME_MAX_SIZE) {
+        sink->failed = true;
+        return;
+    }
+    record_append(sink, &tag, 1);
+    record_append(sink, key, name_length);
+    record_append(sink, value, size);
+}
+
+/* In as few bytes as sign-extend back to it: 0 in none, -1 in one. */
+static void record_integer(config_sink_t *sink, const char *key, int number)
+{
+    uint8_t bytes[4];
+    int count = number == 0 ? 0 : number >= INT8_MIN && number <= INT8_MAX ? 1
+              : number >= INT16_MIN && number <= INT16_MAX ? 2 : number >= -0x800000 && number <= 0x7FFFFF ? 3 : 4;
+    for (int at = 0; at < count; at++) {
+        bytes[at] = (uint8_t) ((uint32_t) number >> (8 * at));
+    }
+    record_put(sink, key, count, bytes, (size_t) count);
+}
+
+static void record_text(config_sink_t *sink, const char *key, const char *text)
+{
+    size_t length = strlen(text);
+    uint8_t length_byte = (uint8_t) length;
+    sink->failed |= length > UINT8_MAX;
+    record_put(sink, key, RECORD_TEXT, &length_byte, 1);
+    record_append(sink, text, length);
+}
+
+/* One per-key entry as its record; false for a type or a text a record cannot carry. */
+static bool copy_key(nvs_handle_t handle, const nvs_entry_info_t *info, config_sink_t *sink)
+{
+    int32_t number;
+    uint8_t byte;
+    char text[256];
+    size_t size = sizeof(text);
+    if (info->type == NVS_TYPE_I32 && nvs_get_i32(handle, info->key, &number) == ESP_OK) {
+        record_integer(sink, info->key, number);
+    } else if (info->type == NVS_TYPE_U8 && nvs_get_u8(handle, info->key, &byte) == ESP_OK) {
+        record_put(sink, info->key, RECORD_BYTE, &byte, 1);
+    } else if (info->type == NVS_TYPE_STR && nvs_get_str(handle, info->key, text, &size) == ESP_OK) {
+        record_text(sink, info->key, text);
+    } else {
+        return false;
+    }
+    return !sink->failed;
+}
+
+static bool kept_apart(const char *key)
+{
+    return !strcmp(key, BLOB_KEY) || !strcmp(key, STRIKE_KEY);
+}
+
+/* The configuration as stored, either layout, into `sink`, without `skip`: an absent key stays absent. */
+static bool copy_stored(const config_source_t *source, const char *skip, config_sink_t *sink)
+{
+    for (size_t at = 0, size = 0; source->records && at < source->length; at += size) {
+        size = record_size(source->records + at, source->length - at);
+        if (!record_named(source->records + at, skip)) {
+            record_append(sink, source->records + at, size);
+        }
+    }
+    if (source->records) {
+        return !sink->failed;
+    }
+    nvs_iterator_t cursor = NULL;
+    esp_err_t found = nvs_entry_find_in_handle(source->handle, NVS_TYPE_ANY, &cursor);
+    bool whole = true;
+    for (; found == ESP_OK && whole; found = whole ? nvs_entry_next(&cursor) : found) {
+        nvs_entry_info_t info;
+        nvs_entry_info(cursor, &info);
+        whole = kept_apart(info.key) || (skip && !strcmp(info.key, skip)) || copy_key(source->handle, &info, sink);
+    }
+    nvs_release_iterator(cursor);
+    return whole && found == ESP_ERR_NVS_NOT_FOUND;
+}
+
+/* Sealed, written and read back: ESP_OK only when every byte came back. */
+static esp_err_t blob_write(nvs_handle_t handle, config_sink_t *sink)
+{
+    if (sink->failed || !sink->bytes) {
+        return ESP_ERR_NO_MEM;
+    }
+    size_t length = sink->length - BLOB_HEADER, size = sink->length;
+    uint32_t crc = crc32_of(sink->bytes + BLOB_HEADER, length);
+    uint8_t header[BLOB_HEADER] = {BLOB_VERSION, (uint8_t) length, (uint8_t) (length >> 8), (uint8_t) crc,
+                                   (uint8_t) (crc >> 8), (uint8_t) (crc >> 16), (uint8_t) (crc >> 24)};
+    memcpy(sink->bytes, header, BLOB_HEADER);
+    esp_err_t result = nvs_set_blob(handle, BLOB_KEY, sink->bytes, sink->length);
+    if (result == ESP_OK) {
+        result = nvs_commit(handle);
+    }
+    uint8_t *back = result == ESP_OK ? malloc(sink->length) : NULL;
+    if (result == ESP_OK) {
+        result = back ? nvs_get_blob(handle, BLOB_KEY, back, &size) : ESP_ERR_NO_MEM;
+    }
+    if (result == ESP_OK && (size != sink->length || memcmp(back, sink->bytes, size))) {
+        result = ESP_ERR_INVALID_CRC;
+    }
+    free(back);
+    return result;
+}
+
+/* Every key but the blob and `keep`, "id" first; inlined, its names overflowed the 6 KB setup task under the blob write. */
+static __attribute__((noinline)) esp_err_t drop_per_key(nvs_handle_t handle, const char *keep)
+{
+    esp_err_t result = nvs_erase_key(handle, "id");
+    for (int erased = 1; (result == ESP_OK || result == ESP_ERR_NVS_NOT_FOUND) && erased > 0;) {
+        char names[8][NVS_KEY_NAME_MAX_SIZE];
+        int count = 0;
+        nvs_iterator_t cursor = NULL;
+        esp_err_t found = nvs_entry_find_in_handle(handle, NVS_TYPE_ANY, &cursor);
+        for (; found == ESP_OK && count < 8; found = nvs_entry_next(&cursor)) {
+            nvs_entry_info_t info;
+            nvs_entry_info(cursor, &info);
+            if (strcmp(info.key, BLOB_KEY) && !(keep && !strcmp(info.key, keep))) {
+                strlcpy(names[count++], info.key, sizeof(names[0]));
+            }
+        }
+        nvs_release_iterator(cursor);
+        result = found == ESP_OK || found == ESP_ERR_NVS_NOT_FOUND ? ESP_OK : found;
+        for (erased = 0; erased < count && result == ESP_OK; erased++) {
+            result = nvs_erase_key(handle, names[erased]);
+        }
+    }
+    return result == ESP_OK || result == ESP_ERR_NVS_NOT_FOUND ? nvs_commit(handle) : result;
+}
+
+/* `sink` (NULL: nothing) as the namespace's blob; its keys but `keep` go once this image is confirmed. */
+static esp_err_t write_namespace(const char *ns, config_sink_t *sink, const char *keep)
+{
+    nvs_handle_t handle;
+    esp_err_t result = nvs_open(ns, NVS_READWRITE, &handle);
+    if (result != ESP_OK) {
+        return result;
+    }
+    result = sink ? blob_write(handle, sink) : ESP_OK;
+    if (result == ESP_OK && !keep) {
+        nvs_erase_key(handle, STRIKE_KEY);   /* a new configuration counts its e-paper strikes again */
+    }
+    if (result == ESP_OK && !panel_ota_unconfirmed()) {
+        result = drop_per_key(handle, keep);
+    }
+    nvs_close(handle);
+    return result;
+}
+
+/* @req DEV-46. A namespace still stored key by key is copied into its blob; the keys go once the blob read back equal
+ * and this image is confirmed, so a rollback before that still finds them. */
+static void settle_ns(const char *ns)
+{
+    config_source_t source;
+    if (power_flash_blocked() || source_open(ns, &source) != ESP_OK) {
+        return;
+    }
+    size_t id_size = 0;
+    bool readable = source.blob_state == ESP_OK;
+    bool per_key = nvs_get_str(source.handle, "id", NULL, &id_size) == ESP_OK;
+    config_sink_t sink = SINK_EMPTY;
+    bool copied = !readable && per_key && copy_stored(&source, NULL, &sink);
+    source_close(&source);
+    esp_err_t result = readable ? write_namespace(ns, NULL, STRIKE_KEY)
+                  : copied   ? write_namespace(ns, &sink, STRIKE_KEY)
+                  : per_key  ? ESP_ERR_NOT_SUPPORTED : ESP_OK;
+    if (result != ESP_OK) {
+        ESP_LOGW(TAG, "%s: its keys did not all move into the blob, and stay", ns);
+    } else if (copied) {
+        ESP_LOGI(TAG, "%s: its keys are one blob of %u bytes now", ns, (unsigned) sink.length);
+    }
+    free(sink.bytes);
+}
+
+void panel_config_settle(void)
+{
+    settle_ns(NS);
+    settle_ns(PREV_NS);
 }
 
 int panel_backlight_slot(panel_bus_t bus)
@@ -107,30 +498,30 @@ int panel_busy_slot(panel_bus_t bus)
 }
 
 /* The rgb/DPI timing and the DSI link: zero on a bus that has none. */
-static void load_scan_timing(nvs_handle_t h, panel_config_t *out)
+static void load_scan_timing(const config_source_t *source, panel_config_t *out)
 {
-    get_i32(h, "rpclk", &out->rgb.pclk_hz, 0);
-    get_i32(h, "rhpw", &out->rgb.hpw, 0);
-    get_i32(h, "rhbp", &out->rgb.hbp, 0);
-    get_i32(h, "rhfp", &out->rgb.hfp, 0);
-    get_i32(h, "rvpw", &out->rgb.vpw, 0);
-    get_i32(h, "rvbp", &out->rgb.vbp, 0);
-    get_i32(h, "rvfp", &out->rgb.vfp, 0);
-    out->rgb.hsync_idle_low = get_bool(h, "rhsl");
-    out->rgb.vsync_idle_low = get_bool(h, "rvsl");
-    out->rgb.de_idle_high   = get_bool(h, "rdeh");
-    out->rgb.pclk_neg       = get_bool(h, "rpn");
-    get_i32(h, "dln", &out->dsi_lanes, 0);
-    get_i32(h, "dmbps", &out->dsi_lane_mbps, 0);
-    get_i32(h, "dldo", &out->dsi_ldo_chan, 0);
-    get_i32(h, "dldomv", &out->dsi_ldo_mv, 0);
-    get_i32(h, "ics", &out->init_spi[0], -1);        /* @req HW-31 */
-    get_i32(h, "isck", &out->init_spi[1], -1);
-    get_i32(h, "isda", &out->init_spi[2], -1);
-    out->rgb.restart_vsync = get_bool(h, "rrst");
-    get_i32(h, "rbb", &out->rgb.bb_lines, 0);
-    get_i32(h, "gapx", &out->gap_x, 0);              /* @req HW-4 */
-    get_i32(h, "gapy", &out->gap_y, 0);
+    read_integer(source, "rpclk", &out->rgb.pclk_hz, 0);
+    read_integer(source, "rhpw", &out->rgb.hpw, 0);
+    read_integer(source, "rhbp", &out->rgb.hbp, 0);
+    read_integer(source, "rhfp", &out->rgb.hfp, 0);
+    read_integer(source, "rvpw", &out->rgb.vpw, 0);
+    read_integer(source, "rvbp", &out->rgb.vbp, 0);
+    read_integer(source, "rvfp", &out->rgb.vfp, 0);
+    out->rgb.hsync_idle_low = read_flag(source, "rhsl");
+    out->rgb.vsync_idle_low = read_flag(source, "rvsl");
+    out->rgb.de_idle_high   = read_flag(source, "rdeh");
+    out->rgb.pclk_neg       = read_flag(source, "rpn");
+    read_integer(source, "dln", &out->dsi_lanes, 0);
+    read_integer(source, "dmbps", &out->dsi_lane_mbps, 0);
+    read_integer(source, "dldo", &out->dsi_ldo_chan, 0);
+    read_integer(source, "dldomv", &out->dsi_ldo_mv, 0);
+    read_integer(source, "ics", &out->init_spi[0], -1);        /* @req HW-31 */
+    read_integer(source, "isck", &out->init_spi[1], -1);
+    read_integer(source, "isda", &out->init_spi[2], -1);
+    out->rgb.restart_vsync = read_flag(source, "rrst");
+    read_integer(source, "rbb", &out->rgb.bb_lines, 0);
+    read_integer(source, "gapx", &out->gap_x, 0);              /* @req HW-4 */
+    read_integer(source, "gapy", &out->gap_y, 0);
 }
 
 /* A bus with no controller holding the frame: the host restates it every frame. */
@@ -140,18 +531,18 @@ static bool bus_scans(panel_bus_t b)
 }
 
 /* @req HW-46. Absent on a board that declares no variant. */
-static void get_epd(nvs_handle_t h, panel_config_t *out)
+static void get_epd(const config_source_t *source, panel_config_t *out)
 {
-    get_str(h, "epd", out->epd, sizeof(out->epd));
-    get_str(h, "epdopt", out->epd_opt, sizeof(out->epd_opt));
+    read_text(source, "epd", out->epd, sizeof(out->epd));
+    read_text(source, "epdopt", out->epd_opt, sizeof(out->epd_opt));
 }
 
 /* Only a board that declares a variant has the keys; the page's image (tools/test_page.js) writes none. */
-static void put_epd(nvs_handle_t h, const panel_config_t *c)
+static void put_epd(config_sink_t *sink, const panel_config_t *config)
 {
-    if (c->epd_opt[0]) {
-        nvs_set_str(h, "epd", c->epd);
-        nvs_set_str(h, "epdopt", c->epd_opt);
+    if (config->epd_opt[0]) {
+        record_text(sink, "epd", config->epd);
+        record_text(sink, "epdopt", config->epd_opt);
     }
 }
 
@@ -167,36 +558,32 @@ static bool board_keys_of(const char *id, int keys[6])
     return false;
 }
 
-static bool keys_stored(nvs_handle_t handle)
+static bool keys_stored(const config_source_t *source)
 {
-    int32_t first;
-    return nvs_get_i32(handle, "k0", &first) == ESP_OK;
+    int first;
+    return read_integer(source, "k0", &first, -1) == ESP_OK;
 }
 
 /* @req HW-33 @req HW-42: k0..k5, the declared keys in role order; -1 for a key the board lacks. With no k0
  * (set up before the setup line carried keys) the board file's, since an image update never writes NVS. */
-static void load_keys(nvs_handle_t h, panel_config_t *out)
+static void load_keys(const config_source_t *source, panel_config_t *out)
 {
     memset(out->keys, -1, sizeof out->keys);
-    if (!keys_stored(h)) {
+    if (!keys_stored(source)) {
         board_keys_of(out->id, out->keys);
         return;
     }
-    for (int slot = 0; slot < 6; slot++) {
-        char key[8];
-        snprintf(key, sizeof(key), "k%d", slot);
-        get_i32(h, key, &out->keys[slot], -1);
-    }
+    read_list(source, "k", out->keys, 6, -1);
 }
 
 /* @req HW-42. Where the keys came from: NVS, else load_keys()'s board file, else none at all. */
 static const char *key_source(const panel_config_t *config)
 {
-    nvs_handle_t handle;
+    config_source_t source;
     bool stored = false;
-    if (config->from_nvs && nvs_open(NS, NVS_READONLY, &handle) == ESP_OK) {
-        stored = keys_stored(handle);
-        nvs_close(handle);
+    if (config->from_nvs && source_open(NS, &source) == ESP_OK) {
+        stored = keys_stored(&source);
+        source_close(&source);
     }
     return stored ? "stored" : config->keys[0] >= 0 ? "from the board file (none stored)" : "none stored";
 }
@@ -211,67 +598,55 @@ static void report_keys(const panel_config_t *config)
     }
 }
 
-static void load_touch(nvs_handle_t h, panel_config_t *out)
+static void load_touch(const config_source_t *source, panel_config_t *out)
 {
-    get_i32(h, "tsda", &out->touch_sda, -1);
-    get_i32(h, "tscl", &out->touch_scl, -1);
-    get_i32(h, "trst", &out->touch_rst, -1);
-    get_i32(h, "tirq", &out->touch_int, -1);     /* @req HW-64 */
-    get_i32(h, "tadr", &out->touch_addr, 0);
-    get_i32(h, "tcs", &out->touch_cs, -1);       /* @req HW-40 */
-    get_i32(h, "tmiso", &out->touch_miso, -1);
-    for (int item = 0; item < 5; item++) {
-        char key[8];
-        snprintf(key, sizeof(key), "tcal%d", item);
-        get_i32(h, key, &out->touch_calibration[item], -1);
-    }
+    read_integer(source, "tsda", &out->touch_sda, -1);
+    read_integer(source, "tscl", &out->touch_scl, -1);
+    read_integer(source, "trst", &out->touch_rst, -1);
+    read_integer(source, "tirq", &out->touch_int, -1);     /* @req HW-64 */
+    read_integer(source, "tadr", &out->touch_addr, 0);
+    read_integer(source, "tcs", &out->touch_cs, -1);       /* @req HW-40 */
+    read_integer(source, "tmiso", &out->touch_miso, -1);
+    read_list(source, "tcal", out->touch_calibration, 5, -1);
 }
 
 _Static_assert(sizeof(((panel_config_t *) 0)->expander_pins) == BOARD_IO_EXPANDER_ROLE_COUNT * sizeof(int) &&
-               BOARD_IO_EXPANDER_ROLE_COUNT == 7, "an expander pin per board_io role, seven as store_ns writes them");
+               BOARD_IO_EXPANDER_ROLE_COUNT == 7, "an expander pin per board_io role, seven as put_fields writes them");
 _Static_assert(sizeof(((panel_config_t *) 0)->expander_holds) == BOARD_IO_HOLD_TEXT, "exhold's text, as board_io sizes it");
 
 /* @req HW-67. An older configuration has none of these: no expander, x4..x6 none, no pull-up release, no holds;
  * holds that do not parse are dropped whole and said. */
-static void load_expander(nvs_handle_t h, panel_config_t *out)
+static void load_expander(const config_source_t *source, panel_config_t *out)
 {
     board_io_expander_hold_t holds[BOARD_IO_HOLD_MAX];
-    get_str(h, "exp", out->expander, sizeof(out->expander));
-    get_i32(h, "expa", &out->expander_address, 0);
-    get_i32(h, "exsda", &out->expander_bus[0], -1);
-    get_i32(h, "exscl", &out->expander_bus[1], -1);
-    for (int role = 0; role < BOARD_IO_EXPANDER_ROLE_COUNT; role++) {
-        char key[8];
-        snprintf(key, sizeof(key), "x%d", role);
-        get_i32(h, key, &out->expander_pins[role], -1);
-    }
-    get_i32(h, "exlow", &out->expander_low, BOARD_IO_EXPANDER_LOW_DEFAULT);
-    get_i32(h, "exup", &out->expander_pull_up, 0);
-    get_str(h, "exhold", out->expander_holds, sizeof(out->expander_holds));
+    read_text(source, "exp", out->expander, sizeof(out->expander));
+    read_integer(source, "expa", &out->expander_address, 0);
+    read_integer(source, "exsda", &out->expander_bus[0], -1);
+    read_integer(source, "exscl", &out->expander_bus[1], -1);
+    read_list(source, "x", out->expander_pins, BOARD_IO_EXPANDER_ROLE_COUNT, -1);
+    read_integer(source, "exlow", &out->expander_low, BOARD_IO_EXPANDER_LOW_DEFAULT);
+    read_integer(source, "exup", &out->expander_pull_up, 0);
+    read_text(source, "exhold", out->expander_holds, sizeof(out->expander_holds));
     if (board_io_expander_holds_parse(out->expander_holds, holds) < 0) {
         ESP_LOGW(TAG, "stored exhold is not 0xAA:P:L,... - no expander hold is driven");
         out->expander_holds[0] = '\0';
     }
-    for (int line = 0; line < 7; line++) {   /* @req HW-88 */
-        char key[8];
-        snprintf(key, sizeof(key), "sdio%d", line);
-        get_i32(h, key, &out->coprocessor_pins[line], -1);
-    }
+    read_list(source, "sdio", out->coprocessor_pins, 7, -1);   /* @req HW-88 */
     static const int battery_default[4] = { -1, 0, -1, 0 };   /* @req HW-132 */
     for (int item = 0; item < 4; item++) {
         char key[8];
         snprintf(key, sizeof(key), "bat%d", item);
-        get_i32(h, key, &out->battery[item], battery_default[item]);
+        read_integer(source, key, &out->battery[item], battery_default[item]);
     }
 }
 
 _Static_assert(sizeof(((panel_config_t *) 0)->power_enable) == BOARD_IO_POWER_TEXT, "pwr's text, as board_io sizes it");
 
 /* @req HW-83. Absent is none; a value that does not parse is dropped whole and said. */
-static void load_power(nvs_handle_t handle, panel_config_t *out)
+static void load_power(const config_source_t *source, panel_config_t *out)
 {
     int pins[BOARD_IO_POWER_MAX], levels[BOARD_IO_POWER_MAX];
-    get_str(handle, "pwr", out->power_enable, sizeof(out->power_enable));
+    read_text(source, "pwr", out->power_enable, sizeof(out->power_enable));
     if (board_io_power_parse(out->power_enable, pins, levels) < 0) {
         ESP_LOGW(TAG, "stored pwr is not G:L,... - no power enable is driven");
         out->power_enable[0] = '\0';
@@ -282,10 +657,10 @@ static void load_power(nvs_handle_t handle, panel_config_t *out)
 _Static_assert(sizeof(((panel_config_t *) 0)->outputs) == BOARD_IO_OUT_TEXT, "out's text, as board_io sizes it");
 
 /* @req HW-172. Absent is none; a value that does not parse is dropped whole and said. */
-static void load_outputs(nvs_handle_t handle, panel_config_t *out)
+static void load_outputs(const config_source_t *source, panel_config_t *out)
 {
     board_io_out_t entries[BOARD_IO_OUT_MAX];
-    get_str(handle, "out", out->outputs, sizeof(out->outputs));
+    read_text(source, "out", out->outputs, sizeof(out->outputs));
     if (board_io_out_parse(out->outputs, entries) < 0) {
         ESP_LOGW(TAG, "stored out is not kind:pins:level[:boot],... - no output is driven");
         out->outputs[0] = '\0';
@@ -295,11 +670,11 @@ static void load_outputs(nvs_handle_t handle, panel_config_t *out)
 _Static_assert(sizeof(((panel_config_t *) 0)->wake) == WAKE_LINE_MAX + 1, "wake's text, as wake_line.h sizes it");
 
 /* @req HW-173. Absent is none; a value that does not parse is dropped whole and said. */
-static void load_wake(nvs_handle_t handle, panel_config_t *out)
+static void load_wake(const config_source_t *source, panel_config_t *out)
 {
     char names[WAKE_SOURCE_MAX][WAKE_LINE_NAME];
     wake_source_config_t sources[WAKE_SOURCE_MAX];
-    get_str(handle, "wake", out->wake, sizeof(out->wake));
+    read_text(source, "wake", out->wake, sizeof(out->wake));
     if (wake_line_parse(out->wake, names, sources) < 0) {
         ESP_LOGW(TAG, "stored wake is not id.class.pin.level.pull.modes.action,... - the keys wake deep sleep");
         out->wake[0] = '\0';
@@ -309,90 +684,95 @@ static void load_wake(nvs_handle_t handle, panel_config_t *out)
 _Static_assert(sizeof(((panel_config_t *) 0)->parts) == BOARD_IO_PART_TEXT, "part's text, as board_io sizes it");
 
 /* @req HW-172. Absent is none; a value that does not parse is dropped whole and said. */
-static void load_parts(nvs_handle_t handle, panel_config_t *out)
+static void load_parts(const config_source_t *source, panel_config_t *out)
 {
     board_io_part_t entries[BOARD_IO_PART_MAX];
-    get_str(handle, "part", out->parts, sizeof(out->parts));
+    read_text(source, "part", out->parts, sizeof(out->parts));
     if (board_io_part_parse(out->parts, entries) < 0) {
         ESP_LOGW(TAG, "stored part is not chip:bus:address:interrupt:values - no part is read");
         out->parts[0] = '\0';
     }
 }
 
-/* One namespace's configuration, as stored: ESP_ERR_NOT_FOUND for none,
- * ESP_ERR_INVALID_STATE for one with no id. No checks. */
-static esp_err_t read_ns(const char *ns, panel_config_t *out)
+/* One configuration from either layout: ESP_ERR_INVALID_STATE when it has no id. No checks. */
+static esp_err_t read_fields(const config_source_t *source, panel_config_t *out)
 {
-    nvs_handle_t h;
-    memset(out, 0, sizeof(*out));
-    if (nvs_open(ns, NVS_READONLY, &h) != ESP_OK) {
-        return ESP_ERR_NOT_FOUND;
-    }
-    size_t n = sizeof(out->id);
-    if (nvs_get_str(h, "id", out->id, &n) != ESP_OK) {
-        nvs_close(h);
+    if (!read_text(source, "id", out->id, sizeof(out->id))) {
         return ESP_ERR_INVALID_STATE;
     }
-    n = sizeof(out->controller);
-    nvs_get_str(h, "ctrl", out->controller, &n);
+    read_text(source, "ctrl", out->controller, sizeof(out->controller));
 
     int bus = 0;
-    get_i32(h, "bus", &bus, PANEL_BUS_I80);
+    read_integer(source, "bus", &bus, PANEL_BUS_I80);
     out->bus = (panel_bus_t) bus;
-    get_i32(h, "w", &out->width, 0);
-    get_i32(h, "h", &out->height, 0);
-    get_i32(h, "dw", &out->data_width, 0);
+    read_integer(source, "w", &out->width, 0);
+    read_integer(source, "h", &out->height, 0);
+    read_integer(source, "dw", &out->data_width, 0);
 
-    for (int i = 0; i < 8; i++) {
-        char k[8];
-        snprintf(k, sizeof(k), "s%d", i);
-        get_i32(h, k, &out->sig[i], -1);
-    }
-    for (int i = 0; i < 16; i++) {
-        char k[8];
-        snprintf(k, sizeof(k), "d%d", i);
-        get_i32(h, k, &out->data[i], -1);
-    }
+    read_list(source, "s", out->sig, 8, -1);
+    read_list(source, "d", out->data, 16, -1);
 
-    out->backlight_active_low = get_bool(h, "bl_low");
-    out->swap_xy    = get_bool(h, "swap_xy");
-    out->mirror_x   = get_bool(h, "mirror_x");
-    out->mirror_y   = get_bool(h, "mirror_y");
-    out->bgr        = get_bool(h, "bgr");
-    out->swap_bytes = get_bool(h, "swap_bytes");
-    out->invert     = get_bool(h, "invert");
+    out->backlight_active_low = read_flag(source, "bl_low");
+    out->swap_xy    = read_flag(source, "swap_xy");
+    out->mirror_x   = read_flag(source, "mirror_x");
+    out->mirror_y   = read_flag(source, "mirror_y");
+    out->bgr        = read_flag(source, "bgr");
+    out->swap_bytes = read_flag(source, "swap_bytes");
+    out->invert     = read_flag(source, "invert");
     /* @req HW-70. Absent: mounted unturned, shown as mounted, path auto, no raw MADCTL. */
-    get_i32(h, "rotm", &out->rotation_mount, 0);
-    get_i32(h, "rot", &out->rotation, out->rotation_mount);
-    get_str(h, "rotby", out->rotate_by, sizeof(out->rotate_by));
-    get_str(h, "pxby", out->pixel_by, sizeof(out->pixel_by));   /* @req HW-95 */
-    get_str(h, "dsicopy", out->dsi_copy, sizeof(out->dsi_copy));   /* @req HW-93 */
-    get_i32(h, "madctl", &out->madctl, -1);
-    load_touch(h, out);
-    load_keys(h, out);
+    read_integer(source, "rotm", &out->rotation_mount, 0);
+    read_integer(source, "rot", &out->rotation, out->rotation_mount);
+    read_text(source, "rotby", out->rotate_by, sizeof(out->rotate_by));
+    read_text(source, "pxby", out->pixel_by, sizeof(out->pixel_by));   /* @req HW-95 */
+    read_text(source, "dsicopy", out->dsi_copy, sizeof(out->dsi_copy));   /* @req HW-93 */
+    read_integer(source, "madctl", &out->madctl, -1);
+    load_touch(source, out);
+    load_keys(source, out);
     /* @req HW-11. A stored configuration written before these existed simply
      * has none of them, which reads back as 0 and "" - a board that says
      * nothing, which panel_dpi() and panel_shape() already handle out loud.
      * That is the whole migration: an older board in a drawer does not become
      * unreadable, it becomes a board with no stated physics. */
-    get_i32(h, "wmm", &out->width_mm, 0);
-    get_i32(h, "hmm", &out->height_mm, 0);
-    get_i32(h, "dmm", &out->diagonal_mm, 0);
-    get_i32(h, "pxa", &out->pixel_aspect, 0);   /* @req HW-95 */
-    get_i32(h, "blhz", &out->backlight_pwm_hz, 0);   /* @req HW-180 */
-    get_str(h, "shape", out->shape, sizeof(out->shape));
-    get_epd(h, out);
-    get_str(h, "tctrl", out->touch_controller, sizeof(out->touch_controller));
-    get_str(h, "src", out->src, sizeof(out->src));   /* @req DEV-28 */
-    load_expander(h, out);
-    load_power(h, out);
-    load_outputs(h, out);
-    load_wake(h, out);
-    load_parts(h, out);
-    load_scan_timing(h, out);
+    read_integer(source, "wmm", &out->width_mm, 0);
+    read_integer(source, "hmm", &out->height_mm, 0);
+    read_integer(source, "dmm", &out->diagonal_mm, 0);
+    read_integer(source, "pxa", &out->pixel_aspect, 0);   /* @req HW-95 */
+    read_integer(source, "blhz", &out->backlight_pwm_hz, 0);   /* @req HW-180 */
+    read_text(source, "shape", out->shape, sizeof(out->shape));
+    get_epd(source, out);
+    read_text(source, "tctrl", out->touch_controller, sizeof(out->touch_controller));
+    read_text(source, "src", out->src, sizeof(out->src));   /* @req DEV-28 */
+    load_expander(source, out);
+    load_power(source, out);
+    load_outputs(source, out);
+    load_wake(source, out);
+    load_parts(source, out);
+    load_scan_timing(source, out);
     out->from_nvs = true;
-    nvs_close(h);
     return ESP_OK;
+}
+
+/* One namespace's configuration, as stored: ESP_ERR_NOT_FOUND for none, ESP_ERR_INVALID_STATE for one with no id,
+ * and the blob's own error for a blob that cannot be read with no keys under it. No checks. */
+static esp_err_t read_ns(const char *ns, panel_config_t *out)
+{
+    config_source_t source;
+    memset(out, 0, sizeof(*out));
+    if (source_open(ns, &source) != ESP_OK) {
+        return ESP_ERR_NOT_FOUND;
+    }
+    esp_err_t got = read_fields(&source, out);
+    if (got != ESP_OK && unreadable_blob(source.blob_state)) {
+        got = source.blob_state;
+    }
+    source_close(&source);
+    return got;
+}
+
+static const char *blob_problem(esp_err_t got)
+{
+    return got == ESP_ERR_INVALID_VERSION ? "of a format this image does not know"
+         : got == ESP_ERR_INVALID_CRC     ? "corrupt (CRC)" : "unreadable";
 }
 
 static void nvs_up(void)
@@ -405,10 +785,33 @@ static void nvs_up(void)
     ESP_ERROR_CHECK(err);
 }
 
+/* @req DEV-46. A blob that cannot be read boots "panelprev", else no board, and says so once. */
+static esp_err_t load_previous_instead(esp_err_t got, panel_config_t *out)
+{
+    static esp_err_t said;
+    esp_err_t previous = read_ns(PREV_NS, out);
+    if (said != got) {
+        said = got;
+        ESP_LOGW(TAG, "the stored configuration is %s: %s", blob_problem(got),
+                 previous == ESP_OK ? "booting the previous one" : "no previous one either, so no board");
+    }
+    return previous == ESP_OK ? ESP_OK : got;
+}
+
 esp_err_t panel_config_load(panel_config_t *out)
 {
+    static bool settled;
     nvs_up();
+    if (!settled) {
+        settled = true;
+        panel_config_settle();
+    }
     esp_err_t got = read_ns(NS, out);
+    if (unreadable_blob(got) && load_previous_instead(got, out) != ESP_OK) {
+        unset(out, "the stored configuration is unreadable");
+        return got;
+    }
+    got = unreadable_blob(got) ? ESP_OK : got;
     if (got == ESP_ERR_NOT_FOUND) {
         ESP_LOGW(TAG, "no stored configuration");
         unset(out, "no stored configuration");
@@ -447,163 +850,133 @@ esp_err_t panel_config_load(panel_config_t *out)
 }
 
 /* @req WEB-3 begin */
-static void put_i32(nvs_handle_t h, const char *k, int v)
-{
-    nvs_set_i32(h, k, (int32_t) v);
-}
-
 /* `count` ints as `prefix`0, `prefix`1, ...: what the loaders read item by item (tools/test_page.js parses this form). */
-static void put_list(nvs_handle_t handle, const char *prefix, const int *items, int count)
+static void record_list(config_sink_t *sink, const char *prefix, const int *items, int count)
 {
     for (int item = 0; item < count; item++) {
-        char key[16];   /* NVS keys are at most 15 characters */
+        char key[NVS_KEY_NAME_MAX_SIZE];
         int length = snprintf(key, sizeof(key), "%s%d", prefix, item);
         if (length > 0 && length < (int) sizeof(key)) {
-            put_i32(handle, key, items[item]);
+            record_integer(sink, key, items[item]);
         }
     }
 }
 
 /* @req HW-70 */
-static void put_rotation(nvs_handle_t handle, const panel_config_t *config)
+static void put_rotation(config_sink_t *sink, const panel_config_t *config)
 {
-    put_i32(handle, "rotm", config->rotation_mount);
-    put_i32(handle, "rot", config->rotation);
-    nvs_set_str(handle, "rotby", config->rotate_by);
-    put_i32(handle, "madctl", config->madctl);
+    record_integer(sink, "rotm", config->rotation_mount);
+    record_integer(sink, "rot", config->rotation);
+    record_text(sink, "rotby", config->rotate_by);
+    record_integer(sink, "madctl", config->madctl);
 }
 
-static void put_bool(nvs_handle_t h, const char *k, bool v)
+static void record_flag(config_sink_t *sink, const char *key, bool flag)
 {
-    nvs_set_u8(h, k, v ? 1 : 0);
+    uint8_t byte = flag ? 1 : 0;
+    record_put(sink, key, RECORD_BYTE, &byte, 1);
 }
 
 /* The texts of pins and parts the panel drives from boot. */
-static void store_driven_pins(nvs_handle_t handle, const panel_config_t *config)
+static void store_driven_pins(config_sink_t *sink, const panel_config_t *config)
 {
-    nvs_set_str(handle, "pwr", config->power_enable);   /* @req HW-83 */
-    nvs_set_str(handle, "out", config->outputs);        /* @req HW-172 */
-    nvs_set_str(handle, "wake", config->wake);          /* @req HW-173 */
-    nvs_set_str(handle, "part", config->parts);         /* @req HW-172 */
+    record_text(sink, "pwr", config->power_enable);   /* @req HW-83 */
+    record_text(sink, "out", config->outputs);        /* @req HW-172 */
+    record_text(sink, "wake", config->wake);          /* @req HW-173 */
+    record_text(sink, "part", config->parts);         /* @req HW-172 */
 }
 
-/* The mirror of probe/main/handoff.c, and it has to stay one: the namespace
- * and every key name are the contract between the two projects, and a board
- * already in a drawer was written by whichever side was current when it was
- * probed. Changing a key here without changing it there does not fail - it
- * reads back a default and the panel comes up on a pin map missing one wire.
- *
- * This exists because the probe's own write no longer arrives. A merged image
- * fills the gap between the partition table and the app with 0xFF, and NVS is
- * in that gap, so flashing this application erases whatever the probe stored.
- * The configuration therefore comes back in from outside, and this is where
- * it lands. */
-/* The RGB bus's timing and idle levels, under the keys the probe writes. */
-static void store_rgb_timing(nvs_handle_t handle, const panel_config_t *config)
+/* The key names are the contract with probe/main/handoff.c and the page (tools/nvsimage.js), which still write them
+ * key by key into an NVS a merged flash blanked: renaming one here reads back a default, a pin map missing one wire. */
+static void put_fields(config_sink_t *sink, const panel_config_t *config)
 {
-    put_i32(handle, "rpclk", config->rgb.pclk_hz);
-    put_i32(handle, "rhpw", config->rgb.hpw);
-    put_i32(handle, "rhbp", config->rgb.hbp);
-    put_i32(handle, "rhfp", config->rgb.hfp);
-    put_i32(handle, "rvpw", config->rgb.vpw);
-    put_i32(handle, "rvbp", config->rgb.vbp);
-    put_i32(handle, "rvfp", config->rgb.vfp);
-    put_bool(handle, "rhsl", config->rgb.hsync_idle_low);
-    put_bool(handle, "rvsl", config->rgb.vsync_idle_low);
-    put_bool(handle, "rdeh", config->rgb.de_idle_high);
-    put_bool(handle, "rpn", config->rgb.pclk_neg);
+    record_text(sink, "id", config->id);
+    record_text(sink, "ctrl", config->controller);
+    record_integer(sink, "bus", (int) config->bus);
+    record_integer(sink, "w", config->width);
+    record_integer(sink, "h", config->height);
+    record_integer(sink, "dw", config->data_width);
+    record_list(sink, "s", config->sig, 8);
+    record_list(sink, "d", config->data, 16);
+    record_flag(sink, "bl_low", config->backlight_active_low);
+    record_flag(sink, "swap_xy", config->swap_xy);
+    record_flag(sink, "mirror_x", config->mirror_x);
+    record_flag(sink, "mirror_y", config->mirror_y);
+    record_flag(sink, "bgr", config->bgr);
+    record_flag(sink, "swap_bytes", config->swap_bytes);
+    record_flag(sink, "invert", config->invert);
+    put_rotation(sink, config);
+    record_integer(sink, "tsda", config->touch_sda);
+    record_integer(sink, "tscl", config->touch_scl);
+    record_integer(sink, "trst", config->touch_rst);
+    record_integer(sink, "tirq", config->touch_int);            /* @req HW-64 */
+    record_integer(sink, "tadr", config->touch_addr);
+    record_integer(sink, "tcs", config->touch_cs);              /* @req HW-40 */
+    record_integer(sink, "tmiso", config->touch_miso);
+    record_list(sink, "tcal", config->touch_calibration, 5);   /* @req HW-40 */
+    record_integer(sink, "wmm", config->width_mm);          /* @req HW-11 */
+    record_integer(sink, "hmm", config->height_mm);
+    record_integer(sink, "dmm", config->diagonal_mm);
+    record_integer(sink, "pxa", config->pixel_aspect);   /* @req HW-95 */
+    record_integer(sink, "blhz", config->backlight_pwm_hz);   /* @req HW-180 */
+    record_text(sink, "pxby", config->pixel_by);
+    record_text(sink, "dsicopy", config->dsi_copy);   /* @req HW-93 */
+    record_text(sink, "shape", config->shape);
+    record_text(sink, "tctrl", config->touch_controller);
+    put_epd(sink, config);
+    record_integer(sink, "rpclk", config->rgb.pclk_hz);
+    record_integer(sink, "rhpw", config->rgb.hpw);
+    record_integer(sink, "rhbp", config->rgb.hbp);
+    record_integer(sink, "rhfp", config->rgb.hfp);
+    record_integer(sink, "rvpw", config->rgb.vpw);
+    record_integer(sink, "rvbp", config->rgb.vbp);
+    record_integer(sink, "rvfp", config->rgb.vfp);
+    record_flag(sink, "rhsl", config->rgb.hsync_idle_low);
+    record_flag(sink, "rvsl", config->rgb.vsync_idle_low);
+    record_flag(sink, "rdeh", config->rgb.de_idle_high);
+    record_flag(sink, "rpn", config->rgb.pclk_neg);
+    record_integer(sink, "dln", config->dsi_lanes);
+    record_integer(sink, "dmbps", config->dsi_lane_mbps);
+    record_integer(sink, "dldo", config->dsi_ldo_chan);
+    record_integer(sink, "dldomv", config->dsi_ldo_mv);
+    record_integer(sink, "ics", config->init_spi[0]);
+    record_integer(sink, "isck", config->init_spi[1]);
+    record_integer(sink, "isda", config->init_spi[2]);
+    record_list(sink, "k", config->keys, 6);
+    record_flag(sink, "rrst", config->rgb.restart_vsync);
+    record_integer(sink, "rbb", config->rgb.bb_lines);
+    record_integer(sink, "gapx", config->gap_x);
+    record_integer(sink, "gapy", config->gap_y);
+    record_text(sink, "exp", config->expander);               /* @req HW-67 */
+    record_integer(sink, "expa", config->expander_address);
+    record_integer(sink, "exsda", config->expander_bus[0]);
+    record_integer(sink, "exscl", config->expander_bus[1]);
+    record_list(sink, "x", config->expander_pins, 7);
+    record_integer(sink, "exlow", config->expander_low);
+    record_integer(sink, "exup", config->expander_pull_up);
+    record_text(sink, "exhold", config->expander_holds);
+    record_list(sink, "sdio", config->coprocessor_pins, 7);     /* @req HW-88 */
+    record_list(sink, "bat", config->battery, 4);               /* @req HW-132 */
+    store_driven_pins(sink, config);
+    record_text(sink, "src", config->src);                       /* @req DEV-28 */
 }
 
+/* Written whole as one blob, which ESP-IDF replaces whole: a cut leaves the old configuration or the new one. */
 static esp_err_t store_ns(const char *ns, const panel_config_t *c)
 {
-    esp_err_t err = nvs_flash_init();
-    if (err == ESP_ERR_NVS_NO_FREE_PAGES || err == ESP_ERR_NVS_NEW_VERSION_FOUND) {
+    esp_err_t result = nvs_flash_init();
+    if (result == ESP_ERR_NVS_NO_FREE_PAGES || result == ESP_ERR_NVS_NEW_VERSION_FOUND) {
         nvs_flash_erase();
-        err = nvs_flash_init();
+        result = nvs_flash_init();
     }
-    if (err != ESP_OK) {
-        return err;
+    if (result != ESP_OK) {
+        return result;
     }
-
-    nvs_handle_t h;
-    err = nvs_open(ns, NVS_READWRITE, &h);
-    if (err != ESP_OK) {
-        return err;
-    }
-    /* Written whole, every time - the same rule the probe writes under. */
-    nvs_erase_all(h);
-
-    nvs_set_str(h, "id", c->id);
-    nvs_set_str(h, "ctrl", c->controller);
-    put_i32(h, "bus", (int) c->bus);
-    put_i32(h, "w", c->width);
-    put_i32(h, "h", c->height);
-    put_i32(h, "dw", c->data_width);
-    for (int i = 0; i < 8; i++) {
-        char k[8];
-        snprintf(k, sizeof(k), "s%d", i);
-        put_i32(h, k, c->sig[i]);
-    }
-    for (int i = 0; i < 16; i++) {
-        char k[8];
-        snprintf(k, sizeof(k), "d%d", i);
-        put_i32(h, k, c->data[i]);
-    }
-    put_bool(h, "bl_low", c->backlight_active_low);
-    put_bool(h, "swap_xy", c->swap_xy);
-    put_bool(h, "mirror_x", c->mirror_x);
-    put_bool(h, "mirror_y", c->mirror_y);
-    put_bool(h, "bgr", c->bgr);
-    put_bool(h, "swap_bytes", c->swap_bytes);
-    put_bool(h, "invert", c->invert);
-    put_rotation(h, c);
-    put_i32(h, "tsda", c->touch_sda);
-    put_i32(h, "tscl", c->touch_scl);
-    put_i32(h, "trst", c->touch_rst);
-    put_i32(h, "tirq", c->touch_int);            /* @req HW-64 */
-    put_i32(h, "tadr", c->touch_addr);
-    put_i32(h, "tcs", c->touch_cs);              /* @req HW-40 */
-    put_i32(h, "tmiso", c->touch_miso);
-    put_list(h, "tcal", c->touch_calibration, 5);   /* @req HW-40 */
-    put_i32(h, "wmm", c->width_mm);          /* @req HW-11 */
-    put_i32(h, "hmm", c->height_mm);
-    put_i32(h, "dmm", c->diagonal_mm);
-    put_i32(h, "pxa", c->pixel_aspect);   /* @req HW-95 */
-    put_i32(h, "blhz", c->backlight_pwm_hz);   /* @req HW-180 */
-    nvs_set_str(h, "pxby", c->pixel_by);
-    nvs_set_str(h, "dsicopy", c->dsi_copy);   /* @req HW-93 */
-    nvs_set_str(h, "shape", c->shape);
-    nvs_set_str(h, "tctrl", c->touch_controller);
-    put_epd(h, c);
-    store_rgb_timing(h, c);
-    put_i32(h, "dln", c->dsi_lanes);
-    put_i32(h, "dmbps", c->dsi_lane_mbps);
-    put_i32(h, "dldo", c->dsi_ldo_chan);
-    put_i32(h, "dldomv", c->dsi_ldo_mv);
-    put_i32(h, "ics", c->init_spi[0]);
-    put_i32(h, "isck", c->init_spi[1]);
-    put_i32(h, "isda", c->init_spi[2]);
-    put_list(h, "k", c->keys, 6);
-    put_bool(h, "rrst", c->rgb.restart_vsync);
-    put_i32(h, "rbb", c->rgb.bb_lines);
-    put_i32(h, "gapx", c->gap_x);
-    put_i32(h, "gapy", c->gap_y);
-    nvs_set_str(h, "exp", c->expander);               /* @req HW-67 */
-    put_i32(h, "expa", c->expander_address);
-    put_i32(h, "exsda", c->expander_bus[0]);
-    put_i32(h, "exscl", c->expander_bus[1]);
-    put_list(h, "x", c->expander_pins, 7);
-    put_i32(h, "exlow", c->expander_low);
-    put_i32(h, "exup", c->expander_pull_up);
-    nvs_set_str(h, "exhold", c->expander_holds);
-    put_list(h, "sdio", c->coprocessor_pins, 7);     /* @req HW-88 */
-    put_list(h, "bat", c->battery, 4);               /* @req HW-132 */
-    store_driven_pins(h, c);
-    nvs_set_str(h, "src", c->src);                   /* @req DEV-28: last, so tools/nvsimage.js's order holds */
-
-    err = nvs_commit(h);
-    nvs_close(h);
-    return err;
+    config_sink_t sink = SINK_EMPTY;
+    put_fields(&sink, c);
+    result = write_namespace(ns, &sink, NULL);
+    free(sink.bytes);
+    return result;
 }
 
 esp_err_t panel_config_store(const panel_config_t *c)
@@ -623,6 +996,8 @@ static esp_err_t erase_ns(const char *ns)
     if (err != ESP_OK) {
         return err;
     }
+    nvs_erase_key(h, "id");   /* first: a cut part way through leaves no configuration, not half of one */
+    nvs_erase_key(h, BLOB_KEY);
     nvs_erase_all(h);
     err = nvs_commit(h);
     nvs_close(h);
@@ -640,7 +1015,6 @@ esp_err_t panel_config_forget(void)
  * @req DEV-29 @req HW-73. "panelprev" holds the last confirmed configuration while a proposal is on trial, else the
  * one the last setup line replaced; written whole like "panelcfg", and no id in it means the board was not set up.
  * screen_confirm.c owns the trial. */
-#define PREV_NS "panelprev"
 
 esp_err_t panel_config_keep_previous(void)
 {
@@ -650,7 +1024,8 @@ esp_err_t panel_config_keep_previous(void)
     if (got == ESP_OK) {
         return store_ns(PREV_NS, &cur);
     }
-    return erase_ns(PREV_NS);   /* an empty "panelprev": nothing was stored before */
+    /* Unreadable: "panelprev" is what runs, and stays. Else an empty one: nothing was stored before. */
+    return unreadable_blob(got) ? ESP_OK : erase_ns(PREV_NS);
 }
 
 esp_err_t panel_config_previous(panel_config_t *out)
@@ -691,6 +1066,7 @@ esp_err_t panel_config_restore(char *id, size_t n)
     free(pair);
     return result;
 }
+
 
 /* @req HW-73 @req HW-72. One key at a time in a namespace of its own (the trial, the report queue, prefs), typed as
  * the page's NVS image and the probe write them. */
@@ -800,33 +1176,35 @@ esp_err_t panel_pref_nav_store(const char *mode)
     return err;
 }
 
-/* @req HW-46. The `epd` and `epdopt` keys of panelcfg, as `setup` writes them; these touch only their own key. */
+/* @req HW-46. The `epd` and `epdopt` of panelcfg, as `setup` writes them; a change rewrites only `epd`. */
 bool panel_epd_tri(char *opt, size_t n)
 {
-    nvs_handle_t h;
+    config_source_t source;
     char choice[sizeof(((panel_config_t *) 0)->epd)] = "";
     opt[0] = '\0';
-    if (nvs_open(NS, NVS_READONLY, &h) == ESP_OK) {
-        size_t cn = sizeof(choice);
-        nvs_get_str(h, "epdopt", opt, &n);
-        nvs_get_str(h, "epd", choice, &cn);
-        nvs_close(h);
+    if (source_open(NS, &source) == ESP_OK) {
+        read_text(&source, "epdopt", opt, n);
+        read_text(&source, "epd", choice, sizeof(choice));
+        source_close(&source);
     }
     return opt[0] && !strcmp(choice, "tricolour");
 }
 
+/* The stored configuration with `epd` replaced and nothing else; its strikes start again. */
 static esp_err_t epd_put(const char *choice)
 {
-    nvs_handle_t h;
-    esp_err_t err = nvs_open(NS, NVS_READWRITE, &h);
-    if (err != ESP_OK) {
-        return err;
+    config_source_t source;
+    config_sink_t sink = SINK_EMPTY;
+    if (source_open(NS, &source) != ESP_OK) {
+        return ESP_ERR_NOT_FOUND;
     }
-    nvs_set_str(h, "epd", choice);
-    nvs_set_u8(h, "epdstrike", 0);
-    err = nvs_commit(h);
-    nvs_close(h);
-    return err;
+    /* Never a blob of `epd` alone over one that falls back to panelprev. */
+    bool copied = !unreadable_blob(source.blob_state) && copy_stored(&source, "epd", &sink);
+    source_close(&source);
+    record_text(&sink, "epd", choice);
+    esp_err_t result = copied ? write_namespace(NS, &sink, NULL) : ESP_ERR_NOT_SUPPORTED;
+    free(sink.bytes);
+    return result;
 }
 
 esp_err_t panel_epd_set(const char *choice)
@@ -846,21 +1224,21 @@ void panel_epd_strike(bool completed)
     if (nvs_open(NS, NVS_READWRITE, &h) != ESP_OK) {
         return;
     }
-    nvs_get_u8(h, "epdstrike", &old);
+    nvs_get_u8(h, STRIKE_KEY, &old);
     int now = epd_variant_strike(old, completed);
-    if (now != old) {
-        nvs_set_u8(h, "epdstrike", (uint8_t) now);
-    }
-    panel_config_t before;
-    bool fell_back = now >= EPD_VARIANT_STRIKES && panel_config_load(&before) == ESP_OK;
-    if (now >= EPD_VARIANT_STRIKES) {
-        nvs_set_str(h, "epd", "proven");
-        nvs_set_u8(h, "epdstrike", 0);
-        ESP_LOGW(TAG, "tri-colour driver left BUSY set %d times: back to the proven driver from the next boot", now);
+    if (now != old && now < EPD_VARIANT_STRIKES) {
+        nvs_set_u8(h, STRIKE_KEY, (uint8_t) now);
     }
     nvs_commit(h);
     nvs_close(h);
-    if (fell_back) {
+    if (now < EPD_VARIANT_STRIKES) {
+        return;
+    }
+    panel_config_t before;
+    bool loaded = panel_config_load(&before) == ESP_OK;
+    epd_put("proven");
+    ESP_LOGW(TAG, "tri-colour driver left BUSY set %d times: back to the proven driver from the next boot", now);
+    if (loaded) {
         screen_confirm_carry(&before);   /* @req HW-73: the panel's own fallback is no install to test */
     }
 }
