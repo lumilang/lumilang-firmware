@@ -25,6 +25,7 @@
 #include "crash_report.h"
 #include "panel_wdog.h"
 #include "device_info.h"
+#include "epd_check.h"
 #include "panel_time.h"
 
 #include "app.h"
@@ -1249,6 +1250,13 @@ static void chip_facts(device_info_t *d)
 #endif
 }
 
+/* @req HW-133. The e-paper's bring-up check as JSON in `out`, or NULL off e-paper. */
+static const char *epd_check_text(char *out, size_t size)
+{
+    epd_check_t checked;
+    return panel_display_epd_check(&checked) && epd_check_json(&checked, out, size) > 0 ? out : NULL;
+}
+
 /* up/device: what this panel is made of, static after boot. UI task (reads
  * LVGL); one panel_config_load(). @req DEV-28 */
 bool ctrl_device(char *out, size_t n)
@@ -1271,6 +1279,8 @@ bool ctrl_device(char *out, size_t n)
     d.buf_lines = desc.buf_lines;
     d.epd = panel_display_is_epd();
     d.epd_partials = desc.epd_partials;
+    char epd_json[EPD_CHECK_JSON_MAX];
+    d.epd_check = epd_check_text(epd_json, sizeof(epd_json));
     d.pixel_by = desc.pixel_by;   /* @req HW-95 */
     d.pixel_why = desc.pixel_why;
     d.dsi_copy = desc.dsi_copy;   /* @req HW-93 */

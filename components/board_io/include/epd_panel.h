@@ -3,6 +3,7 @@
 
 #include <stdbool.h>
 
+#include "epd_check.h"
 #include "esp_err.h"
 #include "esp_lcd_types.h"
 
@@ -31,5 +32,10 @@ int epd_panel_colour_outcome(esp_lcd_panel_handle_t panel);
 bool epd_panel_busy(esp_lcd_panel_handle_t panel);
 /* Partial refreshes between full ones; 0 when every refresh is full (no PSRAM for the old frame). @req DEV-28 */
 int epd_panel_partials(esp_lcd_panel_handle_t panel);
+/* @req HW-133. The display's power enable as the panel drove it, before the controller is touched: `from_line` is a
+ * `pwr=` entry, else the board's id table. The last call's time is when the panel was powered. */
+void epd_panel_note_power(int gpio, int level, bool from_line);
+/* A copy of what this panel's first bring-up and refresh showed. */
+void epd_panel_check(esp_lcd_panel_handle_t panel, epd_check_t *out);
 /* The next frame refreshes fully (the screen proof never lands as a partial). @req HW-39 */
 void epd_panel_full_next(esp_lcd_panel_handle_t panel);

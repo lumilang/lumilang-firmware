@@ -1,4 +1,6 @@
 /* @req HW-97. See epd_stub.h. */
+#include <stdarg.h>
+#include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 
@@ -6,6 +8,7 @@
 #include "driver/gpio.h"
 #include "esp_heap_caps.h"
 #include "esp_lcd_panel_io.h"
+#include "esp_rom_sys.h"
 #include "esp_task_wdt.h"
 #include "esp_timer.h"
 #include "freertos/task.h"
@@ -17,7 +20,9 @@ void (*epd_stub_on_tx)(int command, const uint8_t *data, size_t length);
 void (*epd_stub_on_gpio)(int pin, int level);
 void (*epd_stub_on_color)(int command, const void *color, size_t length);
 
-static int s_busy_pin = -1, s_busy_level;
+int epd_stub_busy_floating;
+char epd_stub_info_lines[4096];
+static int s_busy_pin = -1, s_busy_level, s_busy_pulled_up;
 static unsigned s_busy_until_ms;
 static int s_levels[64];
 
@@ -28,7 +33,7 @@ struct epd_stub_timer {
     int running;
 };
 
-static struct epd_stub_timer s_timer;
+static struct epd_stub_timer s_timers[2];   /* the driver's poll and its one-shot late notice */
 
 void epd_stub_busy(int pin, int busy_level, unsigned until_ms)
 {
@@ -41,9 +46,13 @@ void epd_stub_advance(unsigned ms)
 {
     for (; ms > 0; ms--) {
         epd_stub_now_ms++;
-        if (s_timer.running && epd_stub_now_ms >= s_timer.next_ms) {
-            s_timer.next_ms += s_timer.period_ms;
-            s_timer.callback(s_timer.arg);
+        for (size_t index = 0; index < sizeof s_timers / sizeof s_timers[0]; index++) {
+            struct epd_stub_timer *timer = &s_timers[index];
+            if (timer->running && epd_stub_now_ms >= timer->next_ms) {
+                timer->next_ms += timer->period_ms;
+                timer->running = timer->period_ms > 0;
+                timer->callback(timer->arg);
+            }
         }
     }
 }
@@ -72,6 +81,32 @@ esp_err_t gpio_config(const gpio_config_t *config)
     return ESP_OK;
 }
 
+esp_err_t gpio_set_pull_mode(int pin, gpio_pull_mode_t pull)
+{
+    if (pin == s_busy_pin) {
+        s_busy_pulled_up = pull == GPIO_PULLUP_ONLY;
+    }
+    return ESP_OK;
+}
+
+void esp_rom_delay_us(uint32_t us)
+{
+    (void) us;   /* below the clock's 1 ms step */
+}
+
+void epd_stub_info(const char *format, ...)
+{
+    size_t used = strlen(epd_stub_info_lines);
+    va_list arguments;
+    va_start(arguments, format);
+    vsnprintf(epd_stub_info_lines + used, sizeof epd_stub_info_lines - used, format, arguments);
+    va_end(arguments);
+    used = strlen(epd_stub_info_lines);
+    if (used + 1 < sizeof epd_stub_info_lines) {
+        strcpy(epd_stub_info_lines + used, "\n");
+    }
+}
+
 esp_err_t gpio_set_level(int pin, uint32_t level)
 {
     s_levels[pin & 63] = (int) level;
@@ -83,6 +118,9 @@ esp_err_t gpio_set_level(int pin, uint32_t level)
 
 int gpio_get_level(int pin)
 {
+    if (pin == s_busy_pin && epd_stub_busy_floating) {
+        return s_busy_pulled_up;
+    }
     if (pin == s_busy_pin) {
         return epd_stub_now_ms < s_busy_until_ms ? s_busy_level : !s_busy_level;
     }
@@ -117,14 +155,19 @@ esp_err_t esp_task_wdt_reset(void)
 
 esp_err_t esp_timer_create(const esp_timer_create_args_t *args, esp_timer_handle_t *out)
 {
-    s_timer = (struct epd_stub_timer) {.callback = args->callback, .arg = args->arg};
-    *out = &s_timer;
-    return ESP_OK;
+    for (size_t index = 0; index < sizeof s_timers / sizeof s_timers[0]; index++) {
+        if (!s_timers[index].callback) {
+            s_timers[index] = (struct epd_stub_timer) {.callback = args->callback, .arg = args->arg};
+            *out = &s_timers[index];
+            return ESP_OK;
+        }
+    }
+    return ESP_ERR_NO_MEM;
 }
 
 esp_err_t esp_timer_delete(esp_timer_handle_t timer)
 {
-    timer->running = 0;
+    *timer = (struct epd_stub_timer) {0};
     return ESP_OK;
 }
 
@@ -134,6 +177,19 @@ esp_err_t esp_timer_start_periodic(esp_timer_handle_t timer, uint64_t period_us)
     timer->next_ms = epd_stub_now_ms + timer->period_ms;
     timer->running = 1;
     return ESP_OK;
+}
+
+esp_err_t esp_timer_start_once(esp_timer_handle_t timer, uint64_t timeout_us)
+{
+    timer->period_ms = 0;
+    timer->next_ms = epd_stub_now_ms + (unsigned) (timeout_us / 1000);
+    timer->running = 1;
+    return ESP_OK;
+}
+
+int64_t esp_timer_get_time(void)
+{
+    return (int64_t) epd_stub_now_ms * 1000;
 }
 
 esp_err_t esp_timer_stop(esp_timer_handle_t timer)

@@ -130,7 +130,20 @@ static void pixel_fields(w_t *writer, const device_info_t *info)
     }
 }
 
+/* An e-paper's partial count and its bring-up check, when it has one. @req HW-133 */
+static void epd_fields(w_t *writer, const device_info_t *info)
+{
+    if (!info->epd) {
+        return;
+    }
+    num(writer, "partials", info->epd_partials);
+    if (info->epd_check && info->epd_check[0]) {
+        put(writer, ",\"check\":%s", info->epd_check);
+    }
+}
+
 /* Only what this board states: a zero size or an absent guard is left out. */
+
 static void glass(w_t *w, const device_info_t *d)
 {
     put(w, ",\"display\":{");
@@ -165,9 +178,7 @@ static void glass(w_t *w, const device_info_t *d)
         num(w, "inset", d->inset);
     }
     str(w, "refresh", d->epd ? "epd" : "instant");
-    if (d->epd) {
-        num(w, "partials", d->epd_partials);
-    }
+    epd_fields(w, d);
     str(w, "buf", d->buf);
     num(w, "bufs", d->bufs);
     if (d->buf_lines > 0) {

@@ -308,6 +308,12 @@ const char *panel_display_epd_palette(void)
     return NULL;
 }
 
+bool panel_display_epd_check(struct epd_check *out)
+{
+    (void) out;
+    return false;
+}
+
 /* The emulator's RGB framebuffer, as up/device says it. @req DEV-28 */
 void panel_display_describe(panel_display_desc_t *out)
 {

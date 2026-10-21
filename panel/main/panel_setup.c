@@ -28,6 +28,7 @@
 
 #include "board_fp.h"
 #include "bfp_qr.h"
+#include "epd_check.h"
 #include "panel.h"
 #include "panel_outputs_esp.h"
 #include "panel_density.h"
@@ -1448,6 +1449,19 @@ static void cmd_hello(char *args)   // namecheck: ok COMMANDS' handler shape
     emit("{\"t\":\"hello\",\"fwk\":\"panel\",\"fw\":\"%s\",\"build\":\"%s\"}", app ? printable(app->version) : "?", build);
 }
 
+/* @req HW-133. `epd`: what the e-paper's bring-up showed on its pins, the object up/device carries. */
+static void cmd_epd(char *args)   // namecheck: ok the door's cmd_<verb> table, as every verb here
+{
+    (void) args;
+    epd_check_t check;
+    char json[EPD_CHECK_JSON_MAX];
+    if (panel_display_epd_check(&check) && epd_check_json(&check, json, sizeof(json)) > 0) {
+        emit("{\"t\":\"epd\",\"ok\":true,\"check\":%s}", json);
+    } else {
+        emit("{\"t\":\"epd\",\"ok\":false,\"err\":\"no e-paper display is running\"}");
+    }
+}
+
 static void cmd_help(char *args)
 {
     (void) args;
@@ -1482,6 +1496,7 @@ static void cmd_help(char *args)
          "a QR code, the digits and a this-way-up arrow, until a touch or 10 minutes\"}");
     emit("{\"t\":\"help\",\"cmd\":\"screen [ack|refused <id> | share 0|1 | confirm <digits> | skip]  the reports a kept or "
          "reverted configuration left, sharing them, the digits a board without input shows\"}");
+    emit("{\"t\":\"help\",\"cmd\":\"epd                 what the e-paper's power, reset, BUSY and first refresh showed\"}");
     emit("{\"t\":\"help\",\"cmd\":\"restart            reboot\"}");
     char keys[NFIELDS * 12] = "";
     for (size_t i = 0; i < NFIELDS; i++) {
@@ -1499,7 +1514,7 @@ static const struct {
     {"setup", cmd_setup},   {"id", cmd_id},         {"who", cmd_id},
     {"forget", cmd_forget}, {"wifi", cmd_wifi},     {"keep", cmd_keep}, {"ident", cmd_ident},
     {"follow", cmd_follow}, {"restart", cmd_restart}, {"help", cmd_help}, {"proof", cmd_proof},
-    {"screen", cmd_screen}, {"?", cmd_help}, {"hello", cmd_hello},
+    {"screen", cmd_screen}, {"?", cmd_help}, {"hello", cmd_hello}, {"epd", cmd_epd},
 };
 
 /* The command whose name is the first `n` bytes of `word`, or NULL. */

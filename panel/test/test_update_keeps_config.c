@@ -8,6 +8,8 @@
  *     cc ... (the CI step in 040-dma-chunking.part) && ./test_update_keeps_config
  */
 #include "../main/panel_setup.c"
+
+bool panel_display_epd_check(struct epd_check *out) { (void) out; return false; }   /* no display here. @req HW-133 */
 #include "../main/screen_confirm.c"
 #include "fake_nvs_big.c"
 #include "fakes.h"

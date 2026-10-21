@@ -53,7 +53,7 @@ static const device_info_t EPD = {
     .mhz = 240, .flash_kb = 16384, .psram_kb = 8192, .psram = "octal", .psram_emb = true, .pool_kb = 96,
     .ctrl = "SSD1683", .bus = "spi", .w = 400, .h = 300, .render = "l8", .wire = "bw", .bits = 1,
     .diag_mm = 107, .dpi = 119, .pixel_aspect = 1000, .shape = "rect", .epd = true, .epd_partials = 10, .buf = "full",
-    .buf_mem = "psram", .bufs = 1, .bl_pin = false,
+    .buf_mem = "psram", .bufs = 1, .bl_pin = false, .epd_check = "{\"first\":\"none\",\"verdict\":\"no_refresh\"}",
 };
 
 /* The no-PSRAM C3: no psram, a 32 KB pool, round glass. @req HW-32 */
@@ -95,6 +95,7 @@ static const device_info_t WIDEST = {
     .swap_xy = true, .mirror_x = true, .mirror_y = true, .rotation = 270, .rotate_by = "cpu", .rotate_set = "controller",
     .rotate_why = "controller", .rotate_modes = "auto,controller,cpu,ppa", .pixel_by = "stretch", .pixel_why = "buffers",
     .w_mm = 9999, .h_mm = 9999, .diag_mm = 9999, .dpi = 9999, .pixel_aspect = 9999, .inset = 9999, .shape = "round", .epd = true, .epd_partials = 999, .buf = "partial",
+    .epd_check = "{\"k\":\"" W31 W31 W31 W31 W31 W31 W31 W31 "\"}",   /* the widest epd_check_json, 249 B @req HW-133 */
     .buf_mem = "internal", .bufs = 99, .buf_lines = 9999, .pclk_hz = 999999999, .rgb_bb = 99,
     .rgb_rst = true, .tctrl = "CST816" W31, .touch = true, .bl_pin = true, .bl_dim = true,
     .loader = W31, .loader_version = W31,

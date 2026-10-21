@@ -6,3 +6,5 @@ typedef struct { uint64_t pin_bit_mask; gpio_mode_t mode; int pull_up_en; int pu
 esp_err_t gpio_config(const gpio_config_t *config);
 esp_err_t gpio_set_level(int pin, uint32_t level);
 int gpio_get_level(int pin);
+typedef enum { GPIO_PULLUP_ONLY, GPIO_PULLDOWN_ONLY, GPIO_PULLUP_PULLDOWN, GPIO_FLOATING } gpio_pull_mode_t;
+esp_err_t gpio_set_pull_mode(int pin, gpio_pull_mode_t pull);

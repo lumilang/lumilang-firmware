@@ -14,6 +14,7 @@
 #include "esp_lcd_panel_io.h"
 #include "esp_log.h"
 #include "esp_memory_utils.h"
+#include "esp_rom_sys.h"
 #include "esp_task_wdt.h"
 #include "esp_timer.h"
 #include "freertos/FreeRTOS.h"
@@ -42,6 +43,20 @@ static const char *TAG = "epd";
 #define EPD_BUSY_CAP_COLOUR_MS 35000
 #define EPD_CHUNK 1024
 #define EPD_POLL_MS 20
+#define EPD_LATE_MS 30000   /* no first refresh by then is said once */
+#define EPD_PULL_SETTLE_US 100   /* ~45 kOhm into a few pF settles in microseconds */
+
+/* When and how the display was powered, noted before the panel exists. @req HW-133 */
+static int64_t s_power_us;
+static char s_power_text[sizeof(((epd_check_t *) 0)->power)];
+
+void epd_panel_note_power(int gpio, int level, bool from_line)
+{
+    size_t used = strlen(s_power_text);
+    snprintf(s_power_text + used, sizeof(s_power_text) - used, "%s%d:%d %s", used ? "; " : "", gpio, level,
+             from_line ? "pwr" : "table");
+    s_power_us = esp_timer_get_time();
+}
 
 typedef struct {
     esp_lcd_panel_t base;
@@ -60,6 +75,11 @@ typedef struct {
     bool asleep;
     int polls;        /* left before the cap; 0 = no refresh out */
     esp_timer_handle_t poll;
+    esp_timer_handle_t late;   /* one shot: no first refresh yet */
+    epd_check_t check;         /* @req HW-133 */
+    epd_trace_t trace;         /* the refresh out now */
+    int64_t trace_us;          /* when its last command went out */
+    int refreshes;
     epd_done_cb_t done;
     void *done_ctx;
 } epd_t;
@@ -77,7 +97,16 @@ int epd_panel_colour_outcome(esp_lcd_panel_handle_t panel)
     return o;
 }
 
-static void wait_idle(epd_t *e);
+static int wait_idle(epd_t *epd);
+
+/* A bus refusal is counted for the self-check as well as logged. */
+static void checked(epd_t *epd, esp_err_t result)
+{
+    if (result != ESP_OK) {
+        epd->check.spi_errors++;
+    }
+    ESP_ERROR_CHECK_WITHOUT_ABORT(result);
+}
 
 /* tx_param is synchronous, so the bounce buffer is free again on return; -1 continues the data phase. */
 static void epd_send(void *ctx, int cmd, const uint8_t *d, size_t n)
@@ -85,15 +114,21 @@ static void epd_send(void *ctx, int cmd, const uint8_t *d, size_t n)
     epd_t *e = ctx;
     if (cmd == EPD_UC_WAIT) {
         vTaskDelay(pdMS_TO_TICKS(1));   /* BUSY_N may not have fallen yet */
-        wait_idle(e);
+        int waited = wait_idle(e);
+        if (e->check.first == EPD_FIRST_SENT && e->check.power_on_ms < 0) {
+            e->check.power_on_ms = waited;   /* the first refresh's PON: an alive controller holds BUSY_N low for it */
+        }
         return;
     }
+    if (cmd >= 0 && e->check.first <= EPD_FIRST_SENT) {
+        e->check.commands++;   /* up to the first refresh's end: the bring-up, not the life of the panel */
+    }
     if (n <= 16 || !d) {
-        ESP_ERROR_CHECK_WITHOUT_ABORT(esp_lcd_panel_io_tx_param(e->io, cmd, d, n));
+        checked(e, esp_lcd_panel_io_tx_param(e->io, cmd, d, n));
         return;
     }
     if (cmd >= 0) {
-        ESP_ERROR_CHECK_WITHOUT_ABORT(esp_lcd_panel_io_tx_param(e->io, cmd, NULL, 0));
+        checked(e, esp_lcd_panel_io_tx_param(e->io, cmd, NULL, 0));
     }
     for (size_t off = 0; off < n; off += EPD_CHUNK) {
         size_t k = n - off < EPD_CHUNK ? n - off : EPD_CHUNK;
@@ -102,7 +137,7 @@ static void epd_send(void *ctx, int cmd, const uint8_t *d, size_t n)
             memcpy(e->bounce, src, k);
             src = e->bounce;
         }
-        ESP_ERROR_CHECK_WITHOUT_ABORT(esp_lcd_panel_io_tx_param(e->io, -1, src, k));
+        checked(e, esp_lcd_panel_io_tx_param(e->io, -1, src, k));
     }
 }
 
@@ -120,12 +155,28 @@ static void poll_busy(void *arg)
 {
     epd_t *e = arg;
     bool busy = is_busy(e);
+    bool first = e->check.first == EPD_FIRST_SENT;
+    int elapsed_ms = (int) ((esp_timer_get_time() - e->trace_us) / 1000);
+    epd_trace_sample(&e->trace, elapsed_ms, gpio_get_level(e->busy), busy);
     if (busy && --e->polls > 0) {
         return;
+    }
+    e->trace.idle_ms = elapsed_ms;
+    e->refreshes++;
+    if (e->refreshes <= 3 || e->trace.active_ms < 0) {
+        ESP_LOGI(TAG, "refresh %d: BUSY was %d before the commands, active after %d ms, idle after %d ms, levels %s (0 ms then every %d ms), "
+                 "pull-%s on", e->refreshes, e->trace.before, e->trace.active_ms, e->trace.idle_ms, e->trace.levels, EPD_POLL_MS,
+                 is_uc8179(e) ? "up" : "down");
     }
     if (busy) {
         ESP_LOGW(TAG, "BUSY still set %d ms after a refresh - handing the frame back anyway", e->cap_ms);
         e->outcome = e->outcome ? -1 : 0;
+    }
+    if (first) {
+        e->check.busy_ms = epd_trace_busy_ms(&e->trace);
+        e->check.first = busy ? EPD_FIRST_CAPPED : EPD_FIRST_SETTLED;
+        ESP_LOGI(TAG, "first refresh: BUSY active %d ms in PON's wait and %d ms in the refresh: %s - %s", e->check.power_on_ms,
+                 e->check.busy_ms, epd_check_verdict(&e->check), epd_check_hint(&e->check));
     }
     e->polls = 0;
     esp_timer_stop(e->poll);
@@ -138,22 +189,48 @@ static void poll_busy(void *arg)
     }
 }
 
-static void wait_idle(epd_t *e)
+/* How long BUSY was active, in ms, up to the cap. */
+static int wait_idle(epd_t *epd)
 {
-    for (int ms = 0; is_busy(e) && ms < e->cap_ms; ms += 5) {
+    int ms = 0;
+    for (; is_busy(epd) && ms < epd->cap_ms; ms += 5) {
         vTaskDelay(pdMS_TO_TICKS(5));
         esp_task_wdt_reset();   /* a wait of up to the cap, on the display task, is not a stall (DEV-27) */
     }
+    return ms;
+}
+
+/* BUSY under each pull: a line that follows both has nothing driving it (an unpowered panel, an unwired pin). */
+static void read_pulls(epd_t *epd)
+{
+    gpio_set_pull_mode(epd->busy, GPIO_PULLUP_ONLY);
+    esp_rom_delay_us(EPD_PULL_SETTLE_US);
+    epd->check.pull_up = gpio_get_level(epd->busy);
+    gpio_set_pull_mode(epd->busy, GPIO_PULLDOWN_ONLY);
+    esp_rom_delay_us(EPD_PULL_SETTLE_US);
+    epd->check.pull_down = gpio_get_level(epd->busy);
+    gpio_set_pull_mode(epd->busy, is_uc8179(epd) ? GPIO_PULLUP_ONLY : GPIO_PULLDOWN_ONLY);
 }
 
 static esp_err_t epd_reset(esp_lcd_panel_t *p)
 {
     epd_t *e = __containerof(p, epd_t, base);
+    bool first = e->check.first == EPD_FIRST_NOT_YET;   /* a wake from sleep is not the bring-up */
+    if (first) {
+        read_pulls(e);
+        e->check.power_to_reset_ms = s_power_us ? (int) ((esp_timer_get_time() - s_power_us) / 1000) : -1;
+    }
     if (e->rst >= 0) {
         gpio_set_level(e->rst, 0);
         vTaskDelay(pdMS_TO_TICKS(10));
         gpio_set_level(e->rst, 1);
         vTaskDelay(pdMS_TO_TICKS(10));
+    }
+    if (first) {
+        e->check.after_reset = gpio_get_level(e->busy);
+        ESP_LOGI(TAG, "reset: power %s, %d ms before it; BUSY reads %d under a pull-up and %d under a pull-down%s; %d after the pulse",
+                 e->check.power[0] ? e->check.power : "not declared", e->check.power_to_reset_ms, e->check.pull_up,
+                 e->check.pull_down, epd_check_undriven(&e->check) ? " (nothing drives it)" : "", e->check.after_reset);
     }
     wait_idle(e);
     return ESP_OK;
@@ -165,6 +242,7 @@ static esp_err_t epd_init(esp_lcd_panel_t *p)
     if (is_uc8179(e)) {
         epd_uc8179_init(&e->ucs);   /* no soft reset command: the hardware reset before this one is it */
         e->asleep = false;
+        ESP_LOGI(TAG, "init: %d commands sent, %d refused by the bus", e->check.commands, e->check.spi_errors);
         return ESP_OK;
     }
     epd_ssd1683_swreset(&e->seq);
@@ -172,6 +250,7 @@ static esp_err_t epd_init(esp_lcd_panel_t *p)
     wait_idle(e);
     epd_ssd1683_init(&e->seq);
     e->asleep = false;
+    ESP_LOGI(TAG, "init: %d commands sent, %d refused by the bus", e->check.commands, e->check.spi_errors);
     return ESP_OK;
 }
 
@@ -193,6 +272,24 @@ static void send_frame(epd_t *e, const void *px, int w, int h, bool *full)
     }
 }
 
+/* @req HW-133. The first frame handed to the driver. */
+static void note_first_request(epd_t *epd, int busy_before)
+{
+    if (epd->check.first == EPD_FIRST_NOT_YET) {
+        epd->check.first = EPD_FIRST_SENT;
+        epd->check.before = busy_before;
+        ESP_LOGI(TAG, "first refresh requested at %d ms; BUSY reads %d", (int) (esp_timer_get_time() / 1000), busy_before);
+    }
+}
+
+/* @req HW-133. A refresh's BUSY from its last command: one read now, then one per poll_busy. */
+static void start_trace(epd_t *epd, int busy_before)
+{
+    epd->trace_us = esp_timer_get_time();
+    epd_trace_begin(&epd->trace, busy_before);
+    epd_trace_sample(&epd->trace, 0, gpio_get_level(epd->busy), is_busy(epd));
+}
+
 static esp_err_t epd_draw(esp_lcd_panel_t *p, int x0, int y0, int x1, int y1, const void *px)
 {
     epd_t *e = __containerof(p, epd_t, base);
@@ -209,9 +306,12 @@ static esp_err_t epd_draw(esp_lcd_panel_t *p, int x0, int y0, int x1, int y1, co
         epd_init(p);
     }
     wait_idle(e);
+    int busy_before = gpio_get_level(e->busy);
+    note_first_request(e, busy_before);
     bool full = true;
     send_frame(e, px, width, height, &full);
     ESP_LOGD(TAG, "%s refresh", is_uc8179(e) && !e->resting ? "no" : full ? "full" : "partial");
+    start_trace(e, busy_before);
     e->polls = e->cap_ms / EPD_POLL_MS;
     esp_timer_stop(e->poll);
     return esp_timer_start_periodic(e->poll, EPD_POLL_MS * 1000);
@@ -254,15 +354,41 @@ int epd_panel_partials(esp_lcd_panel_handle_t panel)
     return !e->shown ? 0 : is_uc8179(e) ? EPD_UC_PARTIALS_PER_FULL : EPD_PARTIALS_PER_FULL;
 }
 
+static void drop_timer(esp_timer_handle_t timer)
+{
+    if (timer) {
+        esp_timer_stop(timer);
+        esp_timer_delete(timer);
+    }
+}
+
+/* Everything epd_panel_new acquired, whichever of it it got. */
+static void release(epd_t *epd)
+{
+    drop_timer(epd->poll);
+    drop_timer(epd->late);
+    heap_caps_free(epd->shown);
+    heap_caps_free(epd->bounce);
+    free(epd);
+}
+
 static esp_err_t epd_del(esp_lcd_panel_t *p)
 {
-    epd_t *e = __containerof(p, epd_t, base);
-    esp_timer_stop(e->poll);
-    esp_timer_delete(e->poll);
-    heap_caps_free(e->shown);
-    heap_caps_free(e->bounce);
-    free(e);
+    release(__containerof(p, epd_t, base));
     return ESP_OK;
+}
+
+static void say_late(void *context)
+{
+    epd_t *epd = context;
+    if (epd->check.first == EPD_FIRST_NOT_YET) {
+        ESP_LOGW(TAG, "no first refresh %d s after the panel started: %s", EPD_LATE_MS / 1000, epd_check_hint(&epd->check));
+    }
+}
+
+void epd_panel_check(esp_lcd_panel_handle_t panel, epd_check_t *out)
+{
+    *out = __containerof(panel, epd_t, base)->check;
 }
 
 esp_err_t epd_panel_new(esp_lcd_panel_io_handle_t io, const epd_panel_config_t *cfg, esp_lcd_panel_handle_t *out)
@@ -286,8 +412,12 @@ esp_err_t epd_panel_new(esp_lcd_panel_io_handle_t io, const epd_panel_config_t *
     if (!e->shown) {
         ESP_LOGW(TAG, "no PSRAM for the previous frame - every refresh is a full one");
     }
+    epd_check_clear(&e->check, is_uc8179(e));
+    memcpy(e->check.power, s_power_text, sizeof(e->check.power));
     esp_timer_create_args_t ta = {.callback = poll_busy, .arg = e, .name = "epd_busy"};
+    esp_timer_create_args_t late = {.callback = say_late, .arg = e, .name = "epd_late"};
     esp_err_t err = e->bounce ? esp_timer_create(&ta, &e->poll) : ESP_ERR_NO_MEM;
+    err = err == ESP_OK ? esp_timer_create(&late, &e->late) : err;
     if (err == ESP_OK && e->rst >= 0) {
         gpio_config_t o = {.pin_bit_mask = 1ULL << e->rst, .mode = GPIO_MODE_OUTPUT};
         err = gpio_config(&o);
@@ -298,13 +428,11 @@ esp_err_t epd_panel_new(esp_lcd_panel_io_handle_t io, const epd_panel_config_t *
                            .pull_down_en = !is_uc8179(e), .pull_up_en = is_uc8179(e)};
         err = gpio_config(&b);
     }
+    if (err == ESP_OK) {
+        err = esp_timer_start_once(e->late, EPD_LATE_MS * 1000LL);
+    }
     if (err != ESP_OK) {
-        if (e->poll) {
-            esp_timer_delete(e->poll);
-        }
-        heap_caps_free(e->shown);
-        heap_caps_free(e->bounce);
-        free(e);
+        release(e);
         return err;
     }
     e->base = (esp_lcd_panel_t) {.reset = epd_reset, .init = epd_init, .del = epd_del, .draw_bitmap = epd_draw,

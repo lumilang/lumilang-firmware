@@ -382,6 +382,16 @@ void panel_display_describe(panel_display_desc_t *out)
     out->dsi_copy = s_cfg.bus == PANEL_BUS_DSI ? s_dsi_copy : NULL;   /* @req HW-93 */
 }
 
+/* @req HW-133. What the e-paper bring-up showed; false on any other display. */
+bool panel_display_epd_check(epd_check_t *out)
+{
+    if (!s_is_epd || !s_panel) {
+        return false;
+    }
+    epd_panel_check(s_panel, out);
+    return true;
+}
+
 /* @req HW-39 */
 void panel_display_full_next(void)
 {
@@ -1206,10 +1216,12 @@ static void apply_board_holds(const panel_config_t *config)
     int powered = board_io_power_parse(config->power_enable, pins, levels);
     for (int power_index = 0; power_index < powered; power_index++) {
         hold_pin(pins[power_index], levels[power_index], "power enable");
+        epd_panel_note_power(pins[power_index], levels[power_index], true);   /* @req HW-133 */
     }
     for (const board_hold_t *h = BOARD_HOLDS; h->board; h++) {
         if (!strcmp(h->board, config->id)) {
             hold_pin(h->gpio, h->level, h->why);
+            epd_panel_note_power(h->gpio, h->level, false);
         }
     }
     panel_env_start(config->id);   /* @req DEV-32: the board's own sensor, if its file declares one */

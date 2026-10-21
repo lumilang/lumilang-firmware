@@ -14,7 +14,7 @@
 /* Room for the longest object a real board can send: every string at its
  * 31-byte cut, every flag and section present (test_device_info.c).
  * A typical one is ~510; the transport's buffer matches it. */
-#define DEVICE_INFO_MAX 1072
+#define DEVICE_INFO_MAX 1344   /* + EPD_CHECK_JSON_MAX and its key: an e-paper's check, @req HW-133 */
 
 typedef struct {
     const char *board;      /* stored board id; NULL or "" when none is stored */
@@ -45,6 +45,7 @@ typedef struct {
     const char *shape;
     bool epd;               /* refresh class: e-paper, else instant */
     int epd_partials;       /* partial refreshes between full ones */
+    const char *epd_check;  /* @req HW-133: epd_check_json()'s object; NULL or "" says none */
     const char *buf;        /* LVGL render mode: partial, full, direct */
     const char *buf_mem;    /* internal, psram */
     int bufs, buf_lines;
