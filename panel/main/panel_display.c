@@ -83,6 +83,47 @@ void panel_display_backlight(bool on)
     gpio_set_level(pin, s_cfg.backlight_active_low ? !on : on);
 }
 
+/* @req HW-176. The black frame is rows of zero RGB565 pixels written through the bus; the first frame is a synchronous LVGL render. */
+static void dark_draw(void *context, bool black)
+{
+    (void) context;
+    if (!s_lv_disp) {
+        return;
+    }
+    if (!black) {
+        lv_refr_now(s_lv_disp);
+        return;
+    }
+    int width = lv_display_get_horizontal_resolution(s_lv_disp), height = lv_display_get_vertical_resolution(s_lv_disp);
+    void *row = calloc(width, sizeof(uint16_t));
+    for (int y = 0; row && y < height; y++) {
+        esp_lcd_panel_draw_bitmap(s_panel, 0, y, width, y + 1, row);
+    }
+    free(row);
+}
+
+/* One 60 Hz frame is 16.7 ms; the next rounds up to whole ticks. */
+static void dark_frame_wait(void *context)
+{
+    (void) context;
+    vTaskDelay(pdMS_TO_TICKS(20));
+}
+
+static void dark_backlight(void *context, bool lit)
+{
+    (void) context;
+    panel_display_backlight(lit);
+}
+
+/* @req HW-176. The light for presence on or off: on a board whose backlight does not cut to true off the controller is blanked too. */
+void panel_display_light(bool lit)
+{
+    static const st7701_dark_t HOOKS = {.draw = dark_draw, .frame_wait = dark_frame_wait, .backlight = dark_backlight};
+    if (!board_io_st7701_dark(s_cfg.id, board_io_expander_lines_init_port(), &HOOKS, !lit)) {
+        panel_display_backlight(lit);
+    }
+}
+
 /* @req HW-67. The board's expander, its panel powered and reset, through the sequence the probe runs too (HW-152). */
 static esp_err_t expander_start(const panel_config_t *c)
 {

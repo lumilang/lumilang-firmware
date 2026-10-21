@@ -48,6 +48,7 @@ static bool            s_darkens;
  * absent there. Weak, and checked before it is called, which is the same
  * shape main.c uses for a capability a set did not ask for. */
 __attribute__((weak)) void panel_display_backlight(bool on);
+__attribute__((weak)) void panel_display_light(bool lit);
 
 /* What the read callback leaves for the service pass. `volatile` because the
  * two run at different points in the same loop and the compiler has no way to
@@ -1006,8 +1007,8 @@ static void present_apply(panel_present_t was, panel_present_t p)
         if (refr) {
             lv_timer_pause(refr);
         }
-        if (s_darkens && panel_display_backlight) {
-            panel_display_backlight(false);
+        if (s_darkens && panel_display_light) {
+            panel_display_light(false);   /* @req HW-176 */
         }
         /* And whatever the recogniser was half-way through is dropped rather
          * than left waiting for a release that is now going to be eaten. Same
@@ -1023,8 +1024,8 @@ static void present_apply(panel_present_t was, panel_present_t p)
         if (lv_screen_active()) {
             lv_obj_invalidate(lv_screen_active());
         }
-        if (s_darkens && panel_display_backlight) {
-            panel_display_backlight(true);
+        if (s_darkens && panel_display_light) {
+            panel_display_light(true);
         }
     }
 

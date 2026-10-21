@@ -1,4 +1,4 @@
-/* @req HW-31 @req HW-89 */
+/* @req HW-31 @req HW-89 @req HW-176 */
 #pragma once
 
 #include <stdbool.h>
@@ -27,6 +27,23 @@ bool board_io_st7701_wants(const char *controller);
 
 /* @req HW-89. `board`'s own sequence and its length, or the Guition one above for any other board or NULL. */
 const st7701_op_t *board_io_st7701_sequence(const char *board, int *count);
+
+/* @req HW-176. The one op that blanks (`dark`: 0x28) or shows (0x29) the controller's frame memory on `board`, whose backlight
+ * cannot be cut to true off; NULL for any other board or none. No wait follows either. */
+const st7701_op_t *board_io_st7701_blank(const char *board, bool dark, int *count);
+
+/* What the dark sequence leaves to its caller. */
+typedef struct {
+    void (*draw)(void *context, bool black);   /* black: a black frame; else the first frame of what is to be shown */
+    void (*frame_wait)(void *context);         /* one frame time, so the glass has scanned what was drawn */
+    void (*backlight)(void *context, bool lit);
+    void *context;
+} st7701_dark_t;
+
+/* @req HW-176. `dark`: black frame, a frame time, display off over `port`, then the light out; else the first frame, a frame
+ * time, display on, then the light. False and nothing done for a board without the flag or a NULL port: the caller then
+ * switches the light alone. */
+bool board_io_st7701_dark(const char *board, const st7701_port_t *port, const st7701_dark_t *hooks, bool dark);
 
 /* `count` ops, as 9-bit words (D/C first, MSB first, sampled on SCK rising),
  * CS low around each command and its parameters. */

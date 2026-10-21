@@ -80,6 +80,12 @@ int main(int count, char **words)
         }
         return 0;
     }
+    if (count > 2 && !strcmp(words[1], "st7701-blank")) {   /* st7701-blank <board>: the command that blanks it in sleep, or none */
+        int steps = 0;
+        const st7701_op_t *blank = board_io_st7701_blank(words[2], true, &steps);
+        if (blank) printf("%02x\n", blank->cmd); else printf("none\n");
+        return 0;
+    }
     if (count > 2 && !strcmp(words[1], "revision")) {   /* revision <board> [answering address register-byte]... */
         const board_io_revisions_t *table = board_io_revisions(words[2]);
         board_io_revision_bus_t bus = {.answers = sim_answers, .read = sim_read, .context = NULL};

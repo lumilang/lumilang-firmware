@@ -320,6 +320,11 @@ void panel_display_backlight(bool on)
     s_backlight = on;
 }
 
+void panel_display_light(bool lit)   /* @req HW-176: no controller to blank here */
+{
+    panel_display_backlight(lit);
+}
+
 /* ----------------------------------------------------- what the driver reads */
 
 const uint8_t *host_board_rgb(void)     { return s_rgb; }

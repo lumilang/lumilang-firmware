@@ -395,6 +395,19 @@ def check_vendor_tables(program):
           f"the Smart 86 Box's ST7701 table is Waveshare's lcd_init_cmds: {len(box_steps)} steps, sha256 {got}")
 
 
+def check_sleep_display_off(program):
+    """HW-176: the boards whose file states panel.sleep_display_off are the boards board_io_st7701 blanks in sleep."""
+    stated, coded = set(), set()
+    for path in sorted((ROOT / "boards").glob("*.yml")):
+        board = yaml.safe_load(path.read_text())
+        if (board.get("panel") or {}).get("sleep_display_off"):
+            stated.add(board["id"])
+        if subprocess.run([str(program), "st7701-blank", board["id"]], capture_output=True, text=True,
+                          check=True).stdout.strip() == "28":
+            coded.add(board["id"])
+    check(stated == coded == {"waveshare-esp32-s3-smart-86-box"}, f"sleep_display_off: files {stated}, table {coded}")
+
+
 def check_power():
     """HW-83: a board file's power_enable read the same by boardgen, boardnvs (NVS) and mksite (setup line)."""
     sys.path.insert(0, str(ROOT / "tools"))
@@ -644,6 +657,7 @@ def main():
         check_new_board_refusals()
         check_tab5_revisions(program)
         check_vendor_tables(program)
+        check_sleep_display_off(program)
         check_power()
         check_dsi(program)
         check_ids(program)

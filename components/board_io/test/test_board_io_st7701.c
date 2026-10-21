@@ -105,6 +105,65 @@ static void check_sequences(void)
           "every other board gets the Guition sequence");
 }
 
+/* @req HW-176. The dark sequence: what reaches the bus and the light, in order. */
+static char s_events[16][24];
+static int s_event_count;
+static void event(const char *what) { if (s_event_count < 16) snprintf(s_events[s_event_count++], 24, "%s", what); }
+static int s_sink_bits, s_sink_word, s_sink_level[3];
+static void sink_pin(void *context, int which, int level)
+{
+    (void) context;
+    if (which == 1 && level && !s_sink_level[1] && !s_sink_level[0]) {
+        s_sink_word = (s_sink_word << 1) | s_sink_level[2];
+        if (++s_sink_bits == 9) {
+            char text[24];
+            snprintf(text, sizeof text, "%s %02x", (s_sink_word & 0x100) ? "param" : "cmd", s_sink_word & 0xFF);
+            event(text);
+            s_sink_bits = s_sink_word = 0;
+        }
+    }
+    s_sink_level[which] = level;
+}
+static void sink_wait(void *context, int ms) { (void) context; (void) ms; event("delay"); }
+static void hook_draw(void *context, bool black) { (void) context; event(black ? "black frame" : "first frame"); }
+static void hook_frame(void *context) { (void) context; event("frame time"); }
+static void hook_light(void *context, bool lit) { (void) context; event(lit ? "light on" : "light off"); }
+
+static bool events_are(const char *const *want, int count)
+{
+    if (s_event_count != count) {
+        return false;
+    }
+    for (int index = 0; index < count; index++) {
+        if (strcmp(s_events[index], want[index])) {
+            return false;
+        }
+    }
+    return true;
+}
+
+static void check_dark(void)
+{
+    static const char *const SLEEP[] = {"black frame", "frame time", "cmd 28", "light off"};
+    static const char *const WAKE[] = {"first frame", "frame time", "cmd 29", "light on"};
+    const char *board = "waveshare-esp32-s3-smart-86-box";
+    st7701_port_t port = {.pin = sink_pin, .wait_ms = sink_wait};
+    st7701_dark_t hooks = {.draw = hook_draw, .frame_wait = hook_frame, .backlight = hook_light};
+    s_sink_level[0] = 1;
+
+    s_event_count = 0;
+    CHECK(board_io_st7701_dark(board, &port, &hooks, true) && events_are(SLEEP, 4), "sleep: black frame, frame time, 0x28, light off");
+    s_event_count = 0;
+    CHECK(board_io_st7701_dark(board, &port, &hooks, false) && events_are(WAKE, 4), "wake: first frame, frame time, 0x29, light on");
+    s_event_count = 0;
+    CHECK(!board_io_st7701_dark("esp32-4848s040c", &port, &hooks, true) && s_event_count == 0, "another board sends nothing");
+    CHECK(!board_io_st7701_dark(board, NULL, &hooks, true) && s_event_count == 0, "no init bus, nothing sent and the caller lights alone");
+    int count = 0;
+    const st7701_op_t *off = board_io_st7701_blank(board, true, &count), *on = board_io_st7701_blank(board, false, &count);
+    CHECK(off && on && off->cmd == 0x28 && on->cmd == 0x29 && !board_io_st7701_blank(NULL, true, &count),
+          "0x28 off, 0x29 on, no board none");
+}
+
 int main(void)
 {
     int want[1024];
@@ -112,7 +171,7 @@ int main(void)
     CHECK(nwant > 0, "the transcription did not parse");
 
     s_lv[0] = 1;
-    st7701_port_t port = {.pin = fpin, .wait_ms = fwait, .ctx = NULL};
+    st7701_port_t port = {.pin = fpin, .wait_ms = fwait};
     board_io_st7701_send(&port, BOARD_IO_ST7701_INIT, BOARD_IO_ST7701_INIT_COUNT);
 
     CHECK(s_nw >= 1 && s_words[0] == 0x101, "the init starts with SWRESET (no reset line)");
@@ -132,6 +191,7 @@ int main(void)
           "ST7701 and ST7701S want the init, a TCON does not");
 
     check_sequences();
+    check_dark();
 
     /* @req HW-31. The bounce-buffer bound the RGB bus is opened with. */
     CHECK(board_io_rgb_bounce_lines(4, 480, 480, 100000) == 4, "four lines fit beside the reserve");

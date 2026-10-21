@@ -96,10 +96,25 @@ static const struct {
     const char        *board;
     const st7701_op_t *steps;
     int                count;
+    bool               blank_in_sleep;   /* @req HW-176: the board file's panel.sleep_display_off, held to it by test_board_io.py */
 } SEQUENCES[] = {
     {"waveshare-esp32-s3-smart-86-box", SMART_86_BOX,
-     (int) (sizeof SMART_86_BOX / sizeof SMART_86_BOX[0])},
+     (int) (sizeof SMART_86_BOX / sizeof SMART_86_BOX[0]), true},
 };
+
+/* @req HW-176. LCD_CMD_DISPOFF and LCD_CMD_DISPON, as esp_lcd_st7701 2.0.3 sends them (esp_lcd_st7701_rgb.c, panel_st7701_disp_on_off). */
+static const st7701_op_t DISPLAY_OFF = {0x28, 0, {0}, 0};
+static const st7701_op_t DISPLAY_ON = {0x29, 0, {0}, 0};
+const st7701_op_t *board_io_st7701_blank(const char *board, bool dark, int *count)
+{
+    for (size_t entry = 0; board && entry < sizeof SEQUENCES / sizeof SEQUENCES[0]; entry++) {
+        if (SEQUENCES[entry].blank_in_sleep && board_io_id_equal(SEQUENCES[entry].board, board)) {
+            *count = 1;
+            return dark ? &DISPLAY_OFF : &DISPLAY_ON;
+        }
+    }
+    return NULL;
+}
 
 const st7701_op_t *board_io_st7701_sequence(const char *board, int *count)
 {
@@ -111,6 +126,20 @@ const st7701_op_t *board_io_st7701_sequence(const char *board, int *count)
     }
     *count = BOARD_IO_ST7701_INIT_COUNT;
     return BOARD_IO_ST7701_INIT;
+}
+
+bool board_io_st7701_dark(const char *board, const st7701_port_t *port, const st7701_dark_t *hooks, bool dark)
+{
+    int count = 0;
+    const st7701_op_t *step = board_io_st7701_blank(board, dark, &count);
+    if (!step || !port) {
+        return false;
+    }
+    hooks->draw(hooks->context, dark);
+    hooks->frame_wait(hooks->context);
+    board_io_st7701_send(port, step, count);
+    hooks->backlight(hooks->context, !dark);
+    return true;
 }
 
 bool board_io_st7701_wants(const char *controller)
