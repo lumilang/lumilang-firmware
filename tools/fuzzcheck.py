@@ -13,7 +13,7 @@
                                                    one subdirectory per target
                                                    (see k8s/ci-runners/fuzz-runner.yml)
 
-One command over three independent libFuzzer harnesses, the way
+One command over four independent libFuzzer harnesses, the way
 `lumilangcheck.js`/`glyphcheck.py`/`complexcheck.py` are the one entry point for
 their own checks rather than a file someone has to know to look for:
 
@@ -23,13 +23,16 @@ their own checks rather than a file someone has to know to look for:
                     samsung_proto.c - bytes off a real network device
     ws_wire         plugin/test/fuzz_ws_wire.py         plugin/caps/cap_ws/ws_wire.c -
                     the websocket wire format test_ws_wire.c exercises
+    json_stream     plugin/test/fuzz_json_stream.py     plugin/plugins/json-stream/ -
+                    the streaming JSON query reader; named only, never in the
+                    default set (fuzz.yml's `targets` input runs it)
     lumilang_doc, lumilang_state, lumilang_image, lumilang_scene3d, lumilang_expr
                     lumilang/fuzz/fuzz_lumilang.py            the renderer itself, lumilang.c on
                     the real host LVGL at 480x480 - named only, never in the
                     default set (each is a separate, slower build)
 
 Each is independently runnable and documented (its own `--help`); this wraps
-`build_and_run()` from all three rather than reimplementing them, so there is
+`build_and_run()` from each rather than reimplementing them, so there is
 exactly one place that knows how to compile and seed each target.
 
 AUTONOMOUSLY REPEATABLE, BY CONSTRUCTION. Every target is libFuzzer:
@@ -72,6 +75,7 @@ sys.path.insert(0, str(ROOT / "plugin" / "test"))
 
 sys.path.insert(0, str(ROOT / "lumilang" / "fuzz"))
 import fuzz_lumilang          # noqa: E402
+import fuzz_json_stream    # noqa: E402
 import fuzz_luminode          # noqa: E402
 import fuzz_samsung_proto  # noqa: E402
 import fuzz_ws_wire        # noqa: E402
@@ -79,6 +83,8 @@ import fuzz_ws_wire        # noqa: E402
 TARGETS = ("luminode", "samsung_proto", "ws_wire")
 # The renderer's own targets (lumilang/fuzz/fuzz_lumilang.py): named only, so the nightly job's budget is a choice.
 LUMILANG_TARGETS = tuple(f"lumilang_{t}" for t in fuzz_lumilang.TARGETS)
+# Named only: both fuzz runners are busy from about 02:37 to 06:06 UTC already.
+NAMED_TARGETS = ("json_stream",) + LUMILANG_TARGETS
 DEFAULT_RUNS = 3_000_000
 
 
@@ -102,6 +108,9 @@ def where():
     print("-- lumilang_* --")
     print(f"targets {', '.join(LUMILANG_TARGETS)} (lumilang/fuzz/fuzz_lumilang.py --where for the rest)")
 
+    print("-- json_stream --")
+    print(f"src     {', '.join(str(source) for source in fuzz_json_stream.SOURCES)}")
+
     print("-- ws_wire --")
     print(f"clang   {fuzz_ws_wire.clang()}")
     for s in fuzz_ws_wire.SOURCES:
@@ -115,19 +124,21 @@ def run_one(name, budget, corpus_root=None):
     with tempfile.TemporaryDirectory(prefix=f"fuzzcheck-{name}-") as tmp:
         tmp = Path(tmp)
         if name == "luminode":
-            rc = fuzz_luminode.build_and_run(tmp, budget, corpus_dir)
+            exit_code = fuzz_luminode.build_and_run(tmp, budget, corpus_dir)
         elif name == "ws_wire":
-            rc = fuzz_ws_wire.build_and_run(tmp, budget, corpus_dir)
+            exit_code = fuzz_ws_wire.build_and_run(tmp, budget, corpus_dir)
+        elif name == "json_stream":
+            exit_code = fuzz_json_stream.build_and_run(tmp, budget, corpus_dir)
         elif name in LUMILANG_TARGETS:
-            rc = fuzz_lumilang.build_and_run(tmp, budget, corpus_dir, name[len("lumilang_"):])
+            exit_code = fuzz_lumilang.build_and_run(tmp, budget, corpus_dir, name[len("lumilang_"):])
         elif name == "samsung_proto":
-            rc = fuzz_samsung_proto.build_and_run(
+            exit_code = fuzz_samsung_proto.build_and_run(
                 tmp, fuzz_samsung_proto.cjson(), budget, corpus_dir)
         else:
             raise ValueError(name)
     dt = time.time() - t0
-    print(f"== {name}: {'ok' if rc == 0 else 'FAILED'} ({dt:.1f}s wall) ==")
-    return rc
+    print(f"== {name}: {'ok' if exit_code == 0 else 'FAILED'} ({dt:.1f}s wall) ==")
+    return exit_code
 
 
 def parse_args(args):
@@ -155,8 +166,8 @@ def parse_args(args):
         elif a.startswith("-"):
             sys.exit(f"unknown flag {a!r}")
         else:
-            if a not in TARGETS + LUMILANG_TARGETS:
-                sys.exit(f"unknown target {a!r}; choose from {', '.join(TARGETS + LUMILANG_TARGETS)}")
+            if a not in TARGETS + NAMED_TARGETS:
+                sys.exit(f"unknown target {a!r}; choose from {', '.join(TARGETS + NAMED_TARGETS)}")
             named.append(a)
         i += 1
     return named, runs, secs, corpus_root, show_where, show_help
@@ -177,10 +188,10 @@ def main():
     else:
         budget = [f"-runs={runs if runs is not None else DEFAULT_RUNS}"]
 
-    rc = 0
+    exit_code = 0
     for name in targets:
-        rc |= run_one(name, budget, corpus_root) or 0
-    return 1 if rc else 0
+        exit_code |= run_one(name, budget, corpus_root) or 0
+    return 1 if exit_code else 0
 
 
 if __name__ == "__main__":
