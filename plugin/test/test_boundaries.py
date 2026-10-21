@@ -1218,7 +1218,6 @@ BOARD_ID_BASELINE = {
     "panel/sdkconfig.defaults.esp32p4": {"waveshare-p4-7b": 1},
     "panel/sdkconfig.psram": {"dlc35010r": 1},
     "plugin/targets.json": {"dis03024h": 1, "dis08070h": 1, "esp32-2424s012": 1},
-    "tools/ci_changes.py": {"nm-epd-420": 1, "trmnl-og-75": 2, "dis08070h": 3, "waveshare-p4-7b": 1},
 }
 BOARD_ID_FILES = ("panel/main/**/*", "components/board_io/*", "panel/sdkconfig*", "panel/Kconfig*", "panel/CMakeLists.txt",
                   "panel/partitions*", "plugin/targets.json", "tools/ci_changes.py")
