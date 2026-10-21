@@ -284,8 +284,8 @@ def check_outputs_text():
 
 
 def check_parts_text():
-    """A peripheral that names its driver becomes `part=` with its shunt, charging sign and cells; a missing value is refused, an
-    unknown charging sign is 0, and the small reader of the page's line agrees. @req HW-172 @req PWR-8"""
+    """A peripheral that names its driver becomes `part=` with its shunt, charging sign and cells, a clock with none; a missing value
+    is refused, an unknown charging sign is 0, and the small reader of the page's line agrees. @req HW-172 @req PWR-8 @req DEV-43"""
     sys.path.insert(0, str(ROOT / "tools"))
     import boardgen
     import mksite
@@ -295,15 +295,21 @@ def check_parts_text():
     check(boardgen.parts_text({"peripherals": [{key: value for key, value in monitor.items() if key != "charging"}]}).endswith(":5000:0:2"),
           "boardgen: an unstated charging sign should be 0, never guessed")
     check(boardgen.parts_text({"peripherals": [{**monitor, "driver": None}, {"name": "imu", "part": "BMI270"}]}) == "", "boardgen: a peripheral with no driver gives no part=")
+    clock = {"name": "rtc", "part": "RX8130CE", "bus": "touch", "addr": "0x32", "driver": "rx8130"}
+    check(boardgen.parts_text({"peripherals": [monitor, clock]}) == "ina226:touch:0x41:-:5000:1:2,rx8130:touch:0x32:-", "boardgen: a clock takes no values")
+    check(boardgen.parts_text({"peripherals": [{**clock, "driver": "pcf85063", "addr": "0x51", "int": 8}]}) == "pcf85063:touch:0x51:8", "boardgen: a PCF85063 with its interrupt")
+    check(boardgen.parts_text({"peripherals": [{**clock, "driver": "pcf8563", "addr": "0X5A"}]}) == "pcf8563:touch:0x5a:-", "boardgen: a PCF8563, its address written lower-case")
     for what, entry in (("no shunt", {key: value for key, value in monitor.items() if key != "shunt_micro_ohms"}), ("no cells", {**monitor, "cells": None}),
-                        ("an unknown driver", {**monitor, "driver": "ina219"})):
+                        ("an unknown driver", {**monitor, "driver": "ina219"}), ("an unknown clock", {**clock, "driver": "bm8563"})):
         try:
             boardgen.parts_text({"id": "x", "peripherals": [entry]})
             check(False, f"boardgen: {what} should be refused")
         except SystemExit:
             pass
     board = mksite.read_board(ROOT / "boards/m5stack-tab5.yml")
-    check(mksite.part_setup(board) == ["part=ina226:touch:0x41:-:5000:1:2"], f"mksite: the Tab5's line should carry its INA226, got {mksite.part_setup(board)}")
+    check(mksite.part_setup(board) == ["part=rx8130:touch:0x32:-,ina226:touch:0x41:-:5000:1:2"], f"mksite: the Tab5's line should carry its clock and INA226, got {mksite.part_setup(board)}")
+    board = mksite.read_board(ROOT / "boards/waveshare-esp32-s3-smart-86-box.yml")
+    check(mksite.part_setup(board) == ["part=pcf85063:touch:0x51:-"], f"mksite: the Smart 86 Box's line should carry its PCF85063, got {mksite.part_setup(board)}")
     check(boardnvs.board_fields({"id": "x", "peripherals": [monitor]})["part"] == "ina226:touch:0x41:-:5000:1:2", "boardnvs: the part should reach the NVS fields")
 
 

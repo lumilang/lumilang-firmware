@@ -1,4 +1,4 @@
-/* @req HW-172 @req PWR-8. Strict on purpose, as board_io_out.c: a part read with a wrong shunt reports a wrong current,
+/* @req HW-172 @req PWR-8 @req DEV-43. Strict on purpose, as board_io_out.c: a part read with a wrong shunt reports a wrong current,
  * so the value is refused whole, never half read. */
 #include "board_io_part.h"
 #include "board_io_tokens.h"
@@ -7,7 +7,7 @@
 #include <stddef.h>
 #include <string.h>
 
-#define ITEM_TEXT BOARD_IO_PART_TEXT
+#define ITEM_TEXT 34   /* "ina226:touch:0x41:48:9999999:-1:8", the longest item, and a terminator */
 #define TOKENS_MAX (4 + BOARD_IO_PART_VALUES)
 #define DIGITS_MAX 7
 
@@ -56,6 +56,31 @@ static int address_of(const char *token)
     return address >= 0x08 && address <= 0x77 ? address : -1;
 }
 
+typedef enum { PURPOSE_POWER_MONITOR, PURPOSE_CLOCK } purpose_t;
+
+/* Each chip's name on the line, how many values follow its interrupt, and what it is for: a line has one of each purpose. */
+static const struct {
+    const char *name;
+    int         values;
+    purpose_t   purpose;
+} CHIPS[] = {
+    [BOARD_IO_PART_INA226] = {"ina226", 3, PURPOSE_POWER_MONITOR},
+    [BOARD_IO_PART_RX8130] = {"rx8130", 0, PURPOSE_CLOCK},
+    [BOARD_IO_PART_PCF85063] = {"pcf85063", 0, PURPOSE_CLOCK},
+    [BOARD_IO_PART_PCF8563] = {"pcf8563", 0, PURPOSE_CLOCK},
+};
+
+/* The chip `name` names, or -1. */
+static int chip_of(const char *name)
+{
+    for (int chip = 0; chip < (int) (sizeof CHIPS / sizeof CHIPS[0]); chip++) {
+        if (!strcmp(name, CHIPS[chip].name)) {
+            return chip;
+        }
+    }
+    return -1;
+}
+
 /* One item, already cut from the value, into `entry`; false when it is not whole. */
 static bool item_parse(char *item, board_io_part_t *entry)
 {
@@ -63,10 +88,11 @@ static bool item_parse(char *item, board_io_part_t *entry)
     int tokens = board_io_tokens_split(item, token, TOKENS_MAX);
     int32_t interrupt = -1;
     memset(entry, 0, sizeof *entry);
-    if (tokens != TOKENS_MAX || strcmp(token[0], "ina226") || strcmp(token[1], "touch")) {
+    int chip = tokens > 0 ? chip_of(token[0]) : -1;
+    if (chip < 0 || tokens != 4 + CHIPS[chip].values || strcmp(token[1], "touch")) {
         return false;
     }
-    entry->chip = BOARD_IO_PART_INA226;
+    entry->chip = (board_io_part_chip_t) chip;
     entry->bus = BOARD_IO_PART_BUS_TOUCH;
     int address = address_of(token[2]);
     if (address < 0 || (strcmp(token[3], "-") && !number_of(token[3], 0, 48, &interrupt))) {
@@ -74,17 +100,21 @@ static bool item_parse(char *item, board_io_part_t *entry)
     }
     entry->address = (uint8_t) address;
     entry->interrupt = interrupt;
+    if (entry->chip != BOARD_IO_PART_INA226) {
+        return true;
+    }
     int32_t *values = entry->values;
     return number_of(token[4], 1, 9999999, &values[BOARD_IO_INA226_SHUNT_RESISTANCE])
         && number_of(token[5], -1, 1, &values[BOARD_IO_INA226_ORIENTATION])
         && number_of(token[6], 1, 8, &values[BOARD_IO_INA226_CELLS]);
 }
 
-/* True when no entry before `count` names the same chip. */
-static bool chip_new(const board_io_part_t *entries, int count)
+/* True when no entry before `count` serves the same purpose or sits at the same bus address. */
+static bool entry_new(const board_io_part_t *entries, int count)
 {
     for (int earlier = 0; earlier < count; earlier++) {
-        if (entries[earlier].chip == entries[count].chip) {
+        if (CHIPS[entries[earlier].chip].purpose == CHIPS[entries[count].chip].purpose
+            || (entries[earlier].bus == entries[count].bus && entries[earlier].address == entries[count].address)) {
             return false;
         }
     }
@@ -100,7 +130,7 @@ int board_io_part_parse(const char *text, board_io_part_t entries[BOARD_IO_PART_
     for (const char *at = text; *at; count++, at += *at == ',') {
         char item[ITEM_TEXT];
         if (count == BOARD_IO_PART_MAX || !(at = board_io_item_cut(at, item, sizeof item)) || !item_parse(item, &entries[count])
-            || !chip_new(entries, count)) {
+            || !entry_new(entries, count)) {
             return -1;
         }
     }

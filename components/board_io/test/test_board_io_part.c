@@ -1,4 +1,4 @@
-/* @req HW-172 @req PWR-8. Every form board_io_part_parse() takes and refuses.
+/* @req HW-172 @req PWR-8 @req DEV-43. Every form board_io_part_parse() takes and refuses.
  * cc -Wall -Wextra -Werror -o test_board_io_part test_board_io_part.c ../board_io_part.c -I../include */
 #include "board_io_part.h"
 
@@ -40,6 +40,26 @@ static void test_accepted(void)
     check(board_io_part_find(entries, count, BOARD_IO_PART_INA226) == &entries[0], "and is found by its chip");
 }
 
+static void test_clocks(void)
+{
+    board_io_part_t entries[BOARD_IO_PART_MAX];
+    int count = board_io_part_parse("ina226:touch:0x41:-:5000:1:2,rx8130:touch:0x32:-", entries);
+    check(count == 2 && entries[1].chip == BOARD_IO_PART_RX8130 && entries[1].address == 0x32 && entries[1].interrupt == -1
+              && board_io_part_find(entries, count, BOARD_IO_PART_RX8130) == &entries[1],
+          "the Tab5's INA226 and RX8130 read whole, the clock with no values");
+    count = board_io_part_parse("pcf85063:touch:0x51:8", entries);
+    check(count == 1 && entries[0].chip == BOARD_IO_PART_PCF85063 && entries[0].address == 0x51 && entries[0].interrupt == 8,
+          "the Smart 86 Box's PCF85063 reads whole, here with an interrupt");
+    count = board_io_part_parse("pcf8563:touch:0x51:-", entries);
+    check(count == 1 && entries[0].chip == BOARD_IO_PART_PCF8563, "a PCF8563 reads whole");
+    static const char *const BESIDE[] = {"rx8130:touch:0x32:-", "pcf85063:touch:0x51:-", "pcf8563:touch:0x51:-"};
+    for (size_t index = 0; index < sizeof BESIDE / sizeof BESIDE[0]; index++) {
+        char text[BOARD_IO_PART_TEXT];
+        snprintf(text, sizeof text, "ina226:touch:0x41:-:5000:1:2,%s", BESIDE[index]);
+        check(board_io_part_parse(text, entries) == 2, BESIDE[index]);   /* each clock beside the power monitor */
+    }
+}
+
 static void test_ranges(void)
 {
     board_io_part_t entries[BOARD_IO_PART_MAX];
@@ -49,6 +69,8 @@ static void test_ranges(void)
     count = board_io_part_parse("ina226:touch:0X0F:48:9999999:-1:8", entries);
     check(count == 1 && entries[0].address == 0x0f && entries[0].interrupt == 48 && entries[0].values[0] == 9999999 && entries[0].values[1] == -1
               && entries[0].values[2] == 8, "the largest values, a capital X and upper-case hex read whole");
+    count = board_io_part_parse("ina226:touch:0x41:48:9999999:-1:8,pcf85063:touch:0x51:48", entries);
+    check(count == 2 && entries[1].chip == BOARD_IO_PART_PCF85063 && entries[1].interrupt == 48, "the longest value reads whole");
     count = board_io_part_parse("ina226:touch:0x08:0:1:0:1", entries);
     check(count == 1 && entries[0].address == 0x08 && entries[0].interrupt == 0 && entries[0].values[1] == 0, "the smallest values read whole");
     check(board_io_part_find(entries, 0, BOARD_IO_PART_INA226) == NULL, "no entry finds no chip");
@@ -86,6 +108,20 @@ static void test_refused(void)
         "ina226:touch:0x41:-:5000:1:2,",
         ",ina226:touch:0x41:-:5000:1:2",
         "ina226:touch:0x41:-:5000:1:2 ",
+        "rx8130:touch:0x32",                   /* a clock without its interrupt field */
+        "rx8130:touch:0x32:-:1",               /* a clock takes no values */
+        "rx8130:touch:0x32:-:",
+        "rx8130:spi:0x32:-",
+        "rx8130:touch:0x78:-",
+        "rx8130:touch:0x32:49",
+        "rx8130x:touch:0x32:-",
+        "rx813:touch:0x32:-",
+        "RX8130:touch:0x32:-",
+        "rx8130:touch:0x32:-,rx8130:touch:0x33:-",                       /* a clock twice */
+        "rx8130:touch:0x32:-,pcf85063:touch:0x51:-",                     /* two clocks */
+        "ina226:touch:0x41:-:5000:1:2,pcf8563:touch:0x51:-,rx8130:touch:0x32:-",
+        "rx8130:touch:0x41:-,ina226:touch:0x41:-:5000:1:2",              /* two parts at one bus address */
+        "ina226:touch:0x51:-:5000:1:2,pcf8563:touch:0X51:-",
     };
     for (size_t index = 0; index < sizeof REFUSED / sizeof REFUSED[0]; index++) {
         expect_refused(REFUSED[index]);
@@ -95,6 +131,7 @@ static void test_refused(void)
 int main(void)
 {
     test_accepted();
+    test_clocks();
     test_ranges();
     test_refused();
     printf("%d checks, %d failed\n", checks, failures);
