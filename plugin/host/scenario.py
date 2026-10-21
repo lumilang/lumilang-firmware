@@ -246,7 +246,7 @@ def read_document(path):
 KNOWN_EXPECT = {"image", "open", "at_home", "present", "absent", "text",
                 "min_nodes", "follows", "ota", "hit", "ring", "verb", "uicheck",
                 "dispatched", "display", "scrolled", "resident", "flushes",
-                "theme", "bg", "rotation", "stored_rotation", "setup_line"}
+                "theme", "bg", "rotation", "stored_rotation", "setup_line", "light_level"}
 KNOWN_STEP = {"name", "do", "target", "taps", "ms", "after_ms", "hold_ms",
               "x", "y", "dx", "dy", "across", "line", "expect", "doc", "state"}
 OTA_STATES = {"valid": 1, "pending_verify": 1, "undefined": 0}
@@ -471,6 +471,12 @@ def turned(step, want):
             if key in want and str(got[key]).removeprefix("rot=") != str(want[key])]
 
 
+def lit(step, want):
+    """@req UI-120: the level the backlight was last told to show."""
+    return [f"the backlight level: expected {want['light_level']!r}, got {step.get('light_level')!r}"] \
+        if "light_level" in want and step.get("light_level") != want["light_level"] else []
+
+
 def grade(step, want, ctx):
     """One step against its `expect`. Returns a list of sentences, each of
     which is a reason this run is not green."""
@@ -512,7 +518,7 @@ def grade(step, want, ctx):
     if "verb" in want and step["verb"] != want["verb"]:
         say("the verb the widget carried", step["verb"], want["verb"])
     bad += _grade_scrolled(step, want)
-    bad += paper(step, want) + turned(step, want)
+    bad += paper(step, want) + turned(step, want) + lit(step, want)
     if "display" in want and step.get("display") != want["display"]:
         say("what the panel is doing", step.get("display"), want["display"])
     if "dispatched" in want:
@@ -595,7 +601,8 @@ def _panel_doc(panel):
     keys = panel.get("keys") or {}
     return {"size": panel.get("size", "320x240"), "shape": panel.get("shape", "rect"),
             "nav": panel.get("nav", "gesture"), "keys": list(keys.values()), "key_roles": list(keys),
-            "touch": panel.get("touch", True), "dpi": panel.get("dpi", 0)}
+            "touch": panel.get("touch", True), "dpi": panel.get("dpi", 0),
+            "dimmable": panel.get("dimmable", False)}
 
 
 def run(harness, path, outdir):

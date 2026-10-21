@@ -27,6 +27,9 @@ int host_board_height(void);
  * a person looking at a board. */
 int  host_board_backlight_changes(void);
 bool host_board_backlight(void);
+/* @req UI-120. Whether the board dims (a scenario says so before boot), and the level it was last told to show; 0 before any. */
+void host_board_set_dims(bool dims);
+int  host_board_light_level(void);
 
 /* @req UI-96. Under HOST_EPD=1, the pixels in the last frame that were
  * neither black nor white (epd_frame_pack()'s count); 0 otherwise. */

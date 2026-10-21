@@ -104,8 +104,8 @@ FILE *cap_control_sink(void);
  * @req DEV-12 */
 bool cap_control_health(char *out, size_t n);
 
-/* Calls `watcher` on the UI task whenever the display goes active, dim or off, so a transport can publish health at
- * once; one watcher, NULL stops it (do so in stop()). Nothing on an image with no panel. @req DEV-18 */
+/* Calls `watcher` on the UI task whenever the display goes active, dim or off, or the backlight level moves, so a transport
+ * can publish at once; one watcher, NULL stops it (do so in stop()). Nothing on an image with no panel. @req DEV-18 @req DEV-47 */
 void cap_control_watch_present(void (*watcher)(void));
 
 /* How far the glass trails a drag, and how evenly the finger is sampled: one
@@ -118,6 +118,11 @@ bool cap_control_input(char *out, size_t n);
 /* {"temp_c","rh"} from the sensor the board file declares; false while there is no reading, and on an
  * image with no panel. 48 bytes fit. @req DEV-32 */
 bool cap_control_env(char *out, size_t n);
+
+/* The backlight level a person chose, 1-100, or -1 where the board cannot dim (1.16). `backlight_set` asks for one from any
+ * task and the UI task applies it; false for a level outside 1-100 and on a board that cannot dim. @req DEV-47 */
+int  cap_control_backlight(void);
+bool cap_control_backlight_set(int level);
 
 /* {"w","h","dpi","shape","touch","color"}; UI task only, reads LVGL. @req DEV-18 */
 bool cap_control_display(char *out, size_t n);
@@ -133,9 +138,9 @@ bool cap_control_device(char *out, size_t n);
 /* The image's LumiLang features as a JSON array (tools/lumilangcaps.py), with `i2c`/`uart` where the board lends one
  * (HW-58); NULL: none known. @req DEV-18 */
 #if PANEL_PYTHON
-#define CAP_CONTROL_CAPS_MAX 233   /* and `python`, only in an image that carries it (PLG-102) */
+#define CAP_CONTROL_CAPS_MAX 246   /* and `python`, only in an image that carries it (PLG-102) */
 #else
-#define CAP_CONTROL_CAPS_MAX 224
+#define CAP_CONTROL_CAPS_MAX 237
 #endif
 const char *cap_control_caps(void);
 

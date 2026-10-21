@@ -217,8 +217,8 @@
    82
   ],
   "panel/main/ui_settings.c::build": [
-   23,
-   430
+   21,
+   406
   ],
   "panel/test/lumilangprof/bench_lumilang.c::main": [
    25,
@@ -310,7 +310,7 @@
   ],
   "plugin/host/os/host_scenario.c::main": [
    40,
-   263
+   262
   ],
   "plugin/host/os/host_scenario.c::reveal": [
    22,
@@ -669,6 +669,6 @@
   "ccn": 15,
   "length": 100
  },
- "measured": 21416,
+ "measured": 21501,
  "why": "Today's complexity, so that tomorrow's may not be worse. See tools/complexcheck.py. These numbers may only go down."
 }

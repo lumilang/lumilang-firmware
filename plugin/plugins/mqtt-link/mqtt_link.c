@@ -19,6 +19,7 @@
 /* @req PWR-2 */
 /* @req PLG-13 @req DEV-40 */
 #include <stdio.h>
+#include <stdlib.h>
 #include <string.h>
 #include <unistd.h>
 
@@ -694,6 +695,47 @@ static void publish_outputs(void)
 #define OUT_COMMAND_MAX 96
 static char s_out_command[OUT_COMMAND_MAX];
 
+/* The level last sent on up/brightness, -1 for none this connection. */
+static int s_brightness_sent = -1;
+
+/* up/brightness, retained at QoS 1: the level the panel shows, when it changed; nothing from a panel that cannot dim. @req DEV-47 */
+static void publish_brightness(void)
+{
+    int level = cap_control_backlight();
+    if (level < 0 || level == s_brightness_sent || !s_connected) {
+        return;
+    }
+    char text[4];
+    int length = snprintf(text, sizeof text, "%d", level > 100 ? 100 : level);
+    if (cap_mqtt_publish("brightness", text, (size_t) length, 1, true)) {
+        s_brightness_sent = level;
+    }
+}
+
+/* dn/brightness: a whole number from 1 to 100, never retained; the UI task applies it and publish_brightness() answers. MQTT task only. @req DEV-47 */
+#define BRIGHTNESS_COMMAND_MAX 8
+static char s_brightness_command[BRIGHTNESS_COMMAND_MAX];
+
+static void on_brightness_piece(const char *leaf, const char *piece, size_t length, size_t offset, size_t total)
+{
+    (void) leaf;
+    if (!piece || total >= sizeof s_brightness_command) {
+        return;
+    }
+    memcpy(s_brightness_command + offset, piece, length);
+    if (offset + length != total) {
+        return;
+    }
+    s_brightness_command[total] = '\0';
+    char *end = NULL;
+    long level = strtol(s_brightness_command, &end, 10);
+    if (cap_mqtt_retained()) {
+        ESP_LOGW(TAG, "a retained brightness was ignored; it is sent unretained");
+    } else if (end == s_brightness_command || *end || !cap_control_backlight_set((int) level)) {
+        ESP_LOGW(TAG, "brightness refused");
+    }
+}
+
 /* dn/out/<name>: the pieces of one command, handed to the core with the broker's retained flag; MQTT task only. @req DEV-42 */
 static void on_output_piece(const char *leaf, const char *piece, size_t length, size_t offset, size_t total)
 {
@@ -765,6 +807,8 @@ static void on_connected(bool session_kept)
         publish_announce();
         publish_device();
         publish_outputs();
+        s_brightness_sent = -1;
+        publish_brightness();
     }
     s_lumip_sent = resumed;
     publish_fingerprint();
@@ -952,6 +996,7 @@ static void present_changed(void)
 {
     if (s_connected) {
         publish_health();
+        publish_brightness();   /* @req DEV-47: the level moved on the sheet, a touch or Home Assistant */
     }
 }
 
@@ -1009,11 +1054,12 @@ static void snapshot_announce(void)
     const char *caps = cap_control_caps();
     int n = snprintf(s_announce, sizeof(s_announce),
                      "{\"v\":1,\"id\":\"%s\",\"account\":\"%s\",\"ident\":\"%s\",\"model\":\"%s\"%s%s%s,\"fw\":\"%s\","
-                     "\"lumilang\":1,\"remote\":%s,\"brightness\":false%s%s%s%s}",
+                     "\"lumilang\":1,\"remote\":%s,\"brightness\":%s%s%s%s%s}",
                      s_ns, s_account, s_ns,
                      model, board[0] ? ",\"board\":\"" : "", board,
                      board[0] ? "\"" : "", fw,
                      plug_find("lumilang-remote") ? "true" : "false",
+                     cap_control_backlight() >= 0 ? "true" : "false",   /* @req DEV-47 */
                      display[0] ? ",\"display\":" : "", display,
                      caps ? ",\"caps\":" : "", caps ? caps : "");
     if (n < 0 || (size_t) n >= sizeof(s_announce)) {
@@ -1389,6 +1435,7 @@ static void tick(void)
         publish_env();
     }
     publish_fingerprint();
+    publish_brightness();
     announce_if_turned();
     device_if_changed();
 }
@@ -1495,6 +1542,7 @@ static esp_err_t init(void)
 
     cap_mqtt_subscribe("setup/proof", PROOF_MAX, on_proof);
     cap_mqtt_subscribe("config/power", POWER_CONFIG_MAX, on_power_config);
+    cap_mqtt_subscribe_pieces("brightness", BRIGHTNESS_COMMAND_MAX - 1, on_brightness_piece);   /* @req DEV-47 */
     char *declared = heap_caps_malloc(CAP_CONTROL_OUTPUTS_MAX, MALLOC_CAP_8BIT);   /* a panel with no output subscribes to nothing */
     if (declared && cap_control_outputs(declared, CAP_CONTROL_OUTPUTS_MAX)) {
         cap_mqtt_subscribe_pieces("out/+", OUT_COMMAND_MAX - 1, on_output_piece);
@@ -1564,6 +1612,7 @@ static void stop(void)
     drop_identity();
     cap_mqtt_unsubscribe(on_proof);
     cap_mqtt_unsubscribe(on_power_config);
+    cap_mqtt_unsubscribe_pieces(on_brightness_piece);
     cap_mqtt_unsubscribe_pieces(on_output_piece);
     cap_control_watch_outputs(NULL);
     cap_control_goodbye_set(NULL);

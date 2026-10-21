@@ -23,6 +23,7 @@
 #include "power_sleep.h"
 #include "board_hold.h"
 #include "board_io_power.h"
+#include "board_io_backlight.h"
 #include "board_io_display.h"
 #include "board_io_expander_lines.h"
 #include "board_io_i2c.h"
@@ -71,16 +72,42 @@ static esp_lcd_panel_io_handle_t s_command_io;
 /* The family board_io_screen_open() constructs (HW-65), chosen before the bus is opened. */
 static board_io_panel_kind_t s_kind;
 
-void panel_display_backlight(bool on)
+/* @req HW-180. Whether LEDC holds the backlight pin, the level shown while on (1-100) and whether the light is on. */
+static bool s_backlight_dims;
+static int  s_backlight_level = BOARD_IO_BACKLIGHT_LEVEL_MAX;
+static bool s_backlight_on;
+
+static void backlight_drive(void)
 {
-    if (board_io_expander_lines_role(BOARD_IO_EXPANDER_BACKLIGHT, on)) {
+    if (board_io_expander_lines_role(BOARD_IO_EXPANDER_BACKLIGHT, s_backlight_on)) {
         return;
     }
     int pin = s_cfg.sig[panel_backlight_slot(s_cfg.bus)];
     if (pin < 0) {
         return;
     }
-    gpio_set_level(pin, s_cfg.backlight_active_low ? !on : on);
+    if (s_backlight_dims) {
+        board_io_backlight_show(s_backlight_on ? s_backlight_level : 0);
+        return;
+    }
+    gpio_set_level(pin, s_cfg.backlight_active_low ? !s_backlight_on : s_backlight_on);
+}
+
+void panel_display_backlight(bool on)
+{
+    s_backlight_on = on;
+    backlight_drive();
+}
+
+void panel_display_backlight_level(int level)
+{
+    s_backlight_level = level;
+    backlight_drive();
+}
+
+bool panel_display_dims(void)
+{
+    return s_backlight_dims;
 }
 
 /* @req HW-176. The black frame is rows of zero RGB565 pixels written through the bus; the first frame is a synchronous LVGL render. */
@@ -1384,6 +1411,11 @@ static esp_err_t rails_up(const panel_config_t *c)
         gpio_config_t g = {.pin_bit_mask = 1ULL << bl, .mode = GPIO_MODE_OUTPUT};
         gpio_config(&g);
         panel_display_backlight(false);
+        bool expander_backlight = c->expander[0] && c->expander_pins[BOARD_IO_EXPANDER_BACKLIGHT] >= 0;
+        s_backlight_dims = c->backlight_pwm_hz > 0 && !expander_backlight && board_io_backlight_start(bl, c->backlight_pwm_hz, c->backlight_active_low);
+        if (c->backlight_pwm_hz > 0 && !s_backlight_dims) {
+            ESP_LOGW(TAG, "backlight PWM of %d Hz refused: the backlight only switches", c->backlight_pwm_hz);
+        }
     }
     return ESP_OK;
 }

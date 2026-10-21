@@ -55,6 +55,7 @@
 #include "fps_overlay.h"
 #include "navbar.h"
 #include "panel.h"
+#include "panel_backlight.h"
 #include "panel_outputs_esp.h"
 #include "screen_confirm.h"
 #include "board_io_orient.h"
@@ -113,6 +114,7 @@ static bool s_handed_off;
     "\"class\":\"v\"}]},"
 #define VERB_WIFI    "sys.wifi"
 #define VERB_LIGHT   "sys.light"
+#define VERB_BRIGHTNESS "sys.brightness"   /* the backlight slider; its level arrives as a number */
 #define VERB_RESTART "sys.restart"
 #define VERB_NAVIGATION     "sys.nav"
 #define VERB_OTA     "sys.ota_check"
@@ -129,6 +131,50 @@ static bool s_handed_off;
 static const char *onoff(bool v)
 {
     return v ? "on" : "off";
+}
+
+/* What the light is, said as a fact of this board: a board that does not dim says so, and the bench has no light at all.
+ * @req UI-120 */
+static const char *light_text(void)
+{
+    if (panel_backlight_dims()) {
+        return "dims";
+    }
+#if PANEL_SIM
+    return "none on this board";
+#else
+    return s_light ? "on, no dimming" : "off, no dimming";
+#endif
+}
+
+/* @req UI-120. The backlight: a slider where the board dims, else the on/off row; the bench has no light, so none. */
+static void append_backlight_row(void)
+{
+    if (panel_backlight_dims()) {
+        plug_doc_writef(s_w,
+            "{\"type\":\"col\",\"width\":\"fill\",\"align\":\"start\",\"gap\":\"0.3mm\",\"children\":["
+            "{\"type\":\"label\",\"text\":\"Backlight\",\"class\":\"k\"},"
+            "{\"type\":\"row\",\"width\":\"fill\",\"align\":\"center\",\"children\":["
+            /* The side strips (4 mm) are the system's: a drag that starts in one is a back or home swipe. */
+            "{\"type\":\"box\",\"width\":\"4.5mm\",\"height\":\"1mm\"},"
+            "{\"type\":\"slider\",\"id\":\"set_bright\",\"grow\":1,\"height\":\"7mm\",\"value\":%d,"
+            "\"on\":{\"change\":{\"emit\":\"" VERB_BRIGHTNESS "\"}}},"
+            "{\"type\":\"box\",\"width\":\"4.5mm\",\"height\":\"1mm\"}]}]},",
+            panel_backlight_level());
+        return;
+    }
+#if !PANEL_SIM
+    plug_doc_writef(s_w,
+        "{\"type\":\"button\",\"id\":\"set_light\",\"width\":\"fill\",\"height\":\"7mm\","
+        "\"class\":\"row\",\"on\":{\"tap\":{\"emit\":\"" VERB_LIGHT "\"}},"
+        "\"children\":[{\"type\":\"row\",\"width\":\"fill\",\"align\":\"center\","
+        "\"gap\":\"1mm\",\"children\":["
+        "{\"type\":\"label\",\"text\":\"Backlight\",\"class\":\"v\"},"
+        "{\"type\":\"spacer\"},"
+        "{\"type\":\"label\",\"id\":\"set_lightv\",\"text\":\"%s\","
+        "\"class\":\"k\"}]}]},",
+        light_text());
+#endif
 }
 
 /* Same row idiom as Navigation above. A debug tool, not a product setting -
@@ -383,11 +429,7 @@ static void build(void)
     snprintf(sntp, sizeof(sntp), shape, uptime);
 
 
-#if PANEL_SIM
-    const char *light = "none on this board";
-#else
-    const char *light = onoff(s_light);
-#endif
+    const char *light = light_text();
 
     /* Laid out against the smallest panel this project ships (TOUCH.md rule
      * 15: the base case is the smallest panel). Every row is 7 mm, which is
@@ -542,32 +584,12 @@ static void build(void)
         "\"class\":\"k\"}]}]},",
         checked);
 
-#if !PANEL_SIM
-    /* A control only where there is something to control. */
-    plug_doc_writef(s_w,
-        "{\"type\":\"button\",\"id\":\"set_light\",\"width\":\"fill\",\"height\":\"7mm\","
-        "\"class\":\"row\",\"on\":{\"tap\":{\"emit\":\"" VERB_LIGHT "\"}},"
-        "\"children\":[{\"type\":\"row\",\"width\":\"fill\",\"align\":\"center\","
-        "\"gap\":\"1mm\",\"children\":["
-        "{\"type\":\"label\",\"text\":\"Backlight\",\"class\":\"v\"},"
-        "{\"type\":\"spacer\"},"
-        "{\"type\":\"label\",\"id\":\"set_lightv\",\"text\":\"%s\","
-        "\"class\":\"k\"}]}]},",
-        light);
-#endif
+    append_backlight_row();
 
     /* What this image is, and what the board can do. PLG-5 put the set
      * identifier in the version string so a panel can say what it is running
      * without being asked; this is where a person standing in front of one
-     * reads it.
-     *
-     * The backlight appears here rather than as a row of its own on a board
-     * that cannot dim - which the emulated panel cannot, having no backlight
-     * pin at all. That is not a saving of space, it is the honest shape: a
-     * button that does nothing when pressed is worse than a line of text
-     * saying there is nothing to press. It also keeps this sheet inside the
-     * four comfortable controls a 2.4" panel has room for, which is TOUCH.md
-     * rule 1's corollary rather than a coincidence. */
+     * reads it. */
     /* Where the way in has got to, when this image has a way in at all.
      *
      * A whole row rather than a value, because the row itself is the honest
@@ -959,6 +981,17 @@ bool ui_settings_text(const char *verb, const char *pick)
     long degrees = pick ? strtol(pick, &end, 10) : 0;
     s_pick = end && end != pick && !*end ? (int) degrees : -1;
     lv_async_call(apply_pick, NULL);
+    return true;
+}
+
+/* @req UI-120. The slider's level, kept at once and never by a redraw: the sheet is rebuilt over a finger still dragging it otherwise. */
+bool ui_settings_value(const char *verb, double value)
+{
+    if (!verb || strcmp(verb, VERB_BRIGHTNESS)) {
+        return false;
+    }
+    int level = (int) (value + 0.5);
+    panel_backlight_set(level < 1 ? 1 : level);
     return true;
 }
 

@@ -30,6 +30,7 @@
 #include "boot_screen.h"
 #include "display_test.h"
 #include "panel.h"
+#include "panel_backlight.h"
 #include "panel_outputs_esp.h"
 #include "panel_rotation.h"
 #include "screen_confirm.h"
@@ -142,7 +143,8 @@ static void on_emit_value(const char *verb, const char *from, double value)
 {
     if (!verb) return;
     if (!strncmp(verb, "sys.", 4)) {
-        on_emit(verb, from);
+        if (ui_settings_value(verb, value)) say_verb(verb);   /* @req UI-120 */
+        else on_emit(verb, from);
         return;
     }
     say_verb(verb);
@@ -229,6 +231,7 @@ static void apply_boot_prefs(void)
 {
     apply_nav();
     apply_fps_overlay();
+    panel_backlight_boot();   /* @req UI-120: the stored level is on before the first frame is */
 }
 
 /* Shown when a set contains no app plugin at all.

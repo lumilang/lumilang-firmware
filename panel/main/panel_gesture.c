@@ -20,6 +20,7 @@
 #include "lumilang_input.h"
 #include "gesture.h"
 #include "panel.h"
+#include "panel_backlight.h"
 #include "plug.h"
 
 static const char *TAG = "gesture";
@@ -945,6 +946,13 @@ void presence_watcher_set(void (*watcher)(void))
     s_presence_watcher = watcher;
 }
 
+void panel_gesture_notify(void)
+{
+    if (s_presence_watcher) {
+        s_presence_watcher();   /* @req DEV-47 */
+    }
+}
+
 panel_present_t panel_present(void)
 {
     return wake_state(&s_w);
@@ -978,30 +986,18 @@ bool panel_updating(void)
     return wake_state(&s_w) != PANEL_PRESENT_OFF;
 }
 
-/* What a state costs this panel, which is a property of the panel and not a
- * constant. @req UI-13
- *
- * On a backlit LCD "off" is the light going out. On a reflective panel the
- * image is still there without power, so off is *stop updating* and nothing
- * else - and a timeout implemented as "turn the backlight off" would do
- * nothing at all on one while looking perfectly correct in code. So both are
- * done, each guarded by what the board actually has: the refresh timer is
- * paused on every panel, and the light is switched only on a panel that has
- * one to switch. panel_darkens() is where that answer comes from, and where
- * #41's `emission` axis lands when it exists.
- *
- * Dim is a state and not yet a level, and that is stated rather than hidden:
- * setting a level needs a board that can say whether it dims at all, which is
- * #50's brightness half and is not built. What dim does today is be reported,
- * be reached on the clock, and be cleared by a touch that still counts as a
- * touch - the panel is legible, so a person aiming at something is aiming at
- * it. The moment a board can answer, the level is set here and nothing else
- * moves. */
+/* What a state costs this panel, a property of the panel and not a constant. @req UI-13
+ * Off is the light going out on a backlit LCD and only stopped updates on a reflective one, where "turn the backlight off"
+ * would do nothing: so the refresh timer pauses everywhere and the light switches only where panel_darkens() says there is
+ * one. Dim is a share of the person's level on a board that dims (panel_backlight_dim()) and only a state elsewhere. */
 static void present_apply(panel_present_t was, panel_present_t p)
 {
     lv_display_t *d = lv_display_get_default();
     lv_timer_t *refr = d ? lv_display_get_refr_timer(d) : NULL;
 
+    if (p != PANEL_PRESENT_OFF) {
+        panel_backlight_dim(p == PANEL_PRESENT_DIM);   /* @req UI-120: off keeps the dim share, so the light never jumps to full on its way out */
+    }
     if (p == PANEL_PRESENT_OFF) {
         lumilang_focus_cancel_edit();   /* @req UI-100: an edit nobody finished does not outlive the screen on */
         if (refr) {
@@ -1061,6 +1057,7 @@ void panel_gesture_service(void)
      * call there would grow lvgl_task, which is at its complexity baseline.
      * @req UI-22 */
     ui_settings_service();
+    panel_backlight_service();   /* @req UI-120 */
 
     if (!s_started) {
         return;

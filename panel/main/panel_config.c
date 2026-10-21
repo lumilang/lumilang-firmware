@@ -364,6 +364,7 @@ static esp_err_t read_ns(const char *ns, panel_config_t *out)
     get_i32(h, "hmm", &out->height_mm, 0);
     get_i32(h, "dmm", &out->diagonal_mm, 0);
     get_i32(h, "pxa", &out->pixel_aspect, 0);   /* @req HW-95 */
+    get_i32(h, "blhz", &out->backlight_pwm_hz, 0);   /* @req HW-180 */
     get_str(h, "shape", out->shape, sizeof(out->shape));
     get_epd(h, out);
     get_str(h, "tctrl", out->touch_controller, sizeof(out->touch_controller));
@@ -480,6 +481,22 @@ static void store_driven_pins(nvs_handle_t handle, const panel_config_t *config)
  * in that gap, so flashing this application erases whatever the probe stored.
  * The configuration therefore comes back in from outside, and this is where
  * it lands. */
+/* The RGB bus's timing and idle levels, under the keys the probe writes. */
+static void store_rgb_timing(nvs_handle_t handle, const panel_config_t *config)
+{
+    put_i32(handle, "rpclk", config->rgb.pclk_hz);
+    put_i32(handle, "rhpw", config->rgb.hpw);
+    put_i32(handle, "rhbp", config->rgb.hbp);
+    put_i32(handle, "rhfp", config->rgb.hfp);
+    put_i32(handle, "rvpw", config->rgb.vpw);
+    put_i32(handle, "rvbp", config->rgb.vbp);
+    put_i32(handle, "rvfp", config->rgb.vfp);
+    put_bool(handle, "rhsl", config->rgb.hsync_idle_low);
+    put_bool(handle, "rvsl", config->rgb.vsync_idle_low);
+    put_bool(handle, "rdeh", config->rgb.de_idle_high);
+    put_bool(handle, "rpn", config->rgb.pclk_neg);
+}
+
 static esp_err_t store_ns(const char *ns, const panel_config_t *c)
 {
     esp_err_t err = nvs_flash_init();
@@ -535,22 +552,13 @@ static esp_err_t store_ns(const char *ns, const panel_config_t *c)
     put_i32(h, "hmm", c->height_mm);
     put_i32(h, "dmm", c->diagonal_mm);
     put_i32(h, "pxa", c->pixel_aspect);   /* @req HW-95 */
+    put_i32(h, "blhz", c->backlight_pwm_hz);   /* @req HW-180 */
     nvs_set_str(h, "pxby", c->pixel_by);
     nvs_set_str(h, "dsicopy", c->dsi_copy);   /* @req HW-93 */
     nvs_set_str(h, "shape", c->shape);
     nvs_set_str(h, "tctrl", c->touch_controller);
     put_epd(h, c);
-    put_i32(h, "rpclk", c->rgb.pclk_hz);
-    put_i32(h, "rhpw", c->rgb.hpw);
-    put_i32(h, "rhbp", c->rgb.hbp);
-    put_i32(h, "rhfp", c->rgb.hfp);
-    put_i32(h, "rvpw", c->rgb.vpw);
-    put_i32(h, "rvbp", c->rgb.vbp);
-    put_i32(h, "rvfp", c->rgb.vfp);
-    put_bool(h, "rhsl", c->rgb.hsync_idle_low);
-    put_bool(h, "rvsl", c->rgb.vsync_idle_low);
-    put_bool(h, "rdeh", c->rgb.de_idle_high);
-    put_bool(h, "rpn", c->rgb.pclk_neg);
+    store_rgb_timing(h, c);
     put_i32(h, "dln", c->dsi_lanes);
     put_i32(h, "dmbps", c->dsi_lane_mbps);
     put_i32(h, "dldo", c->dsi_ldo_chan);
@@ -938,6 +946,33 @@ esp_err_t panel_pref_fps_store(bool on)
     }
     nvs_close(h);
     return err;
+}
+
+/* @req UI-120. The backlight level: 0 when nothing is stored, else the i32 written; the caller judges its range. */
+int panel_preference_backlight_load(void)
+{
+    int32_t level = 0;
+    nvs_handle_t handle;
+    if (nvs_open(PREFS_NS, NVS_READONLY, &handle) == ESP_OK) {
+        nvs_get_i32(handle, "light", &level);
+        nvs_close(handle);
+    }
+    return (int) level;
+}
+
+esp_err_t panel_preference_backlight_store(int level)
+{
+    nvs_handle_t handle;
+    esp_err_t result = nvs_open(PREFS_NS, NVS_READWRITE, &handle);
+    if (result != ESP_OK) {
+        return result;
+    }
+    result = nvs_set_i32(handle, "light", level);
+    if (result == ESP_OK) {
+        result = nvs_commit(handle);
+    }
+    nvs_close(handle);
+    return result;
 }
 
 /* @req UI-13

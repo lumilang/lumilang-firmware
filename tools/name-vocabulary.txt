@@ -135,6 +135,7 @@ nm  # nanometres or nautical miles, a unit
 hz  # hertz
 khz  # kilohertz
 mhz  # megahertz
+ledc  # ESP-IDF's LED PWM controller peripheral, the name of its driver and header
 px  # pixels
 dpi  # dots per inch
 fps  # frames per second

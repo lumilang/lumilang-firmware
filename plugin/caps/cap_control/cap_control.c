@@ -171,6 +171,28 @@ bool cap_control_env(char *out, size_t n)
     return out && n && ctrl_env(out, n);
 }
 
+/* The backlight level; weak like ctrl_env(), and -1 is a board that cannot dim. @req DEV-47 */
+__attribute__((weak)) int ctrl_backlight(void)   // namecheck: ok the ctrl_ seam names every core answer a capability asks for (ctrl_env, ctrl_input)
+{
+    return -1;
+}
+
+__attribute__((weak)) bool ctrl_backlight_set(int level)   // namecheck: ok the ctrl_ seam names every core answer a capability asks for (ctrl_env, ctrl_input)
+{
+    (void) level;
+    return false;
+}
+
+int cap_control_backlight(void)
+{
+    return ctrl_backlight();
+}
+
+bool cap_control_backlight_set(int level)
+{
+    return ctrl_backlight_set(level);
+}
+
 /* The board's relays and RGB LED; weak like ctrl_env(). @req DEV-42 */
 __attribute__((weak)) bool control_outputs_document(char *out, size_t size)
 {

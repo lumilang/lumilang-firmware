@@ -36,6 +36,7 @@
 #include "net_console.h"
 #include "nvs_usage.h"
 #include "panel.h"
+#include "panel_backlight.h"
 #include "panel_outputs_esp.h"
 #include "panel_gesture.h"
 #include "screen_confirm.h"
@@ -1095,6 +1096,17 @@ bool ctrl_env(char *out, size_t n)
     return panel_env_json(out, n);
 }
 
+/* @req DEV-47 */
+int ctrl_backlight(void)   // namecheck: ok the ctrl_ seam names every core answer a capability asks for (ctrl_env, ctrl_input)
+{
+    return panel_backlight_level();
+}
+
+bool ctrl_backlight_set(int level)   // namecheck: ok the ctrl_ seam names every core answer a capability asks for (ctrl_env, ctrl_input)
+{
+    return panel_backlight_ask(level);
+}
+
 /* @req DEV-42 */
 bool control_outputs_document(char *out, size_t size)
 {
@@ -1290,6 +1302,7 @@ bool ctrl_device(char *out, size_t n)
 #if PANEL_SIM
     d.cfg = "bench";
     d.tctrl = "virtual";
+    d.bl_pin = panel_backlight_dims();   /* the bench has a pin only when built to dim */
 #else
     panel_config_t c;
     bool stored = panel_config_load(&c) == ESP_OK;
@@ -1310,6 +1323,7 @@ bool ctrl_device(char *out, size_t n)
     d.tctrl = c.touch_sda >= 0 ? c.touch_controller : NULL;
     d.bl_pin = panel_darkens(&c);
 #endif
+    d.bl_dim = panel_backlight_dims();   /* @req HW-180 */
     char loader[32], loader_version[32];
     if (panel_chain_loader(loader, loader_version)) {   /* @req OTA-15 */
         d.loader = loader;

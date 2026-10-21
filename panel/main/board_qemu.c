@@ -31,6 +31,21 @@ static const char *TAG = "board.qemu";
 
 static esp_lcd_panel_handle_t s_panel;
 
+/* @req UI-120. The bench has no backlight; a build with BOARD_BACKLIGHT_DIMS=1 pretends to one that dims, so the sheet's slider can be looked at. */
+#ifndef BOARD_BACKLIGHT_DIMS
+#define BOARD_BACKLIGHT_DIMS 0
+#endif
+bool panel_display_dims(void)
+{
+    return BOARD_BACKLIGHT_DIMS;
+}
+
+void panel_display_backlight_level(int level)
+{
+    printf("@@BACKLIGHT {\"level\":%d}\n", level);
+    fflush(stdout);
+}
+
 /* @req HW-95. The bench's glass is as tall-pixelled as the build says (BOARD_PIXEL_ASPECT, 1000 = square). */
 #ifndef BOARD_PIXEL_ASPECT
 #define BOARD_PIXEL_ASPECT 1000

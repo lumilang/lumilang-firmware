@@ -6,6 +6,8 @@
 
 #include "esp_system.h"
 
+#include "panel_backlight.h"
+
 #if defined(ESP_PLATFORM) && !PANEL_SIM
 #include "driver/gpio.h"
 #include "driver/ledc.h"
@@ -202,6 +204,7 @@ void panel_outputs_watch(void (*watcher)(void))
 
 void panel_restart_planned(void)
 {
+    panel_backlight_flush();   /* @req UI-120 */
     if (s_outputs && s_outputs->count) {
         xSemaphoreTakeRecursive(s_lock, portMAX_DELAY);
         panel_outputs_flush(s_outputs, now_ms());
@@ -217,6 +220,6 @@ void panel_outputs_boot(const panel_config_t *config) { (void) config; }
 bool panel_outputs_json(char *out, size_t size) { (void) out; (void) size; return false; }
 bool panel_outputs_apply(const char *name, const char *json, bool retained) { (void) name; (void) json; (void) retained; return false; }
 void panel_outputs_watch(void (*watcher)(void)) { (void) watcher; }
-void panel_restart_planned(void) { esp_restart(); }
+void panel_restart_planned(void) { panel_backlight_flush(); esp_restart(); }
 
 #endif

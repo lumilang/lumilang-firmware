@@ -35,6 +35,7 @@ panel:
   keys: {step: 45, act: 0}    # optional: role: GPIO, in the order of boards/README.md's role sets (HW-42)
   touch: false                # optional, default true: no touch bus (one key is then `scan`, not `system`)
   dpi: 119                    # optional: the glass's density; the panel is told its size in mm (150 if absent)
+  dimmable: true              # optional, default false: the board's backlight dims, so the settings sheet has a slider (UI-120)
 
 time:
   tick: 33                    # ms of harness clock per frame
@@ -197,6 +198,7 @@ because an assertion that silently passes is worse than one nobody wrote.
 | `follows: SUFFIX` | the channel in NVS ends with it |
 | `ota: {installs, restarts, fetches, aborts, state, confirmed}` | the OTA doubles counted that |
 | `uicheck: N` | `lumilang/uicheck.py` finds at most N errors on this screen |
+| `light_level: N` | the level the backlight was last told to show, 1-100 (0 before any; UI-120) |
 | `flushes: N` | the panel flushed at most N frames during this step (`0` on a `wait`: nothing redrew) |
 | `theme: ID` | the panel's theme id (`@@PANEL`), e.g. `hearth-light-mono` |
 | `bg: "#RRGGBB"` | token `bg` is that colour |

@@ -27,7 +27,7 @@ ENGINE = ROOT / "lumilang" / "engine"
 OUT = ENGINE / "lumilang_caps.h"  # not generated/: lumilanggen.py owns that directory
 JS = ROOT / "tools" / "websim" / "panel.js"  # one line of it: the bundle ships a fixed file list
 JS_RE = re.compile(r"^const LUMILANG_CAPS = .*$", re.M)
-WEBSIM_LACKS = {"state_stamp", "setup_pxa", "setup_pxby", "setup_dsicopy", "setup_batt", "setup_rotby_ppa"}  # lumilang-remote's stamps (no glue yet, PRO-7); the setup line (HW-95, HW-149)
+WEBSIM_LACKS = {"state_stamp", "setup_pxa", "setup_pxby", "setup_dsicopy", "setup_batt", "setup_rotby_ppa", "setup_blhz"}  # lumilang-remote's stamps (no glue yet, PRO-7); the setup line (HW-95, HW-149)
 WEBSIM_BUILDS_WITH = {"PANEL_PYTHON"}  # the bundle's render.wasm carries the python capability (mkwebsim.py, PLG-103)
 CAP_H = ROOT / "plugin" / "caps" / "cap_control" / "include" / "cap_control.h"
 SET_RE = re.compile(r'set\((?:PANEL_SRCS|LUMILANG_ENGINE_SRCS)\s+((?:\s*"[^"]+")+)\s*\)')

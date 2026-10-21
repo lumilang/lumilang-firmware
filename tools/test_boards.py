@@ -283,6 +283,34 @@ def check_outputs_text():
     check(boardnvs.board_fields({"id": "x", **board})["out"] == "rgb:4:16:17:0", "boardnvs: the LED should reach the NVS fields")
 
 
+def check_backlight_pwm():
+    """A board file's backlight PWM is a rate board_io takes, has its source on the same line, sits on a GPIO backlight of its own,
+    and reaches the NVS image and the page's line as blhz; a board that states none carries none. @req HW-180"""
+    sys.path.insert(0, str(ROOT / "tools"))
+    import mksite
+    header = (ROOT / "components" / "board_io" / "include" / "board_io_backlight.h").read_text()
+    low, high = (int(re.search(rf"#define BOARD_IO_BACKLIGHT_RATE_{end} (\d+)", header)[1]) for end in ("MIN", "MAX"))
+    stating = []
+    for path in sorted((ROOT / "boards").glob("*.yml")):
+        text = path.read_text()
+        board = yaml.safe_load(text) or {}
+        panel = board.get("panel") or {}
+        nvs = {key: value for key, _, value in boardnvs.rows(board)} if panel.get("interface") else {}
+        if "backlight_pwm_hz" not in panel:
+            check(nvs.get("blhz", 0) == 0, f"boardnvs: {path.name} states no backlight PWM and should store none, got {nvs.get('blhz')}")
+            continue
+        stating.append(board["id"])
+        rate = panel["backlight_pwm_hz"]
+        check(type(rate) is int and low <= rate <= high, f"{path.name}: backlight_pwm_hz {rate!r} is not a whole number of hertz from {low} to {high}")
+        check(re.search(r"^\s*backlight_pwm_hz:[^#\n]*#\s*\S", text, re.M), f"{path.name}: backlight_pwm_hz needs its source in a comment on its line")
+        check(type((panel.get("pins") or {}).get("backlight")) is int, f"{path.name}: backlight_pwm_hz needs a GPIO backlight of its own")
+        check(not (board.get("io_expander") or {}).get("backlight"), f"{path.name}: an expander's backlight only switches")
+        check(nvs.get("blhz") == rate, f"boardnvs: {path.name} should store blhz {rate}, got {nvs.get('blhz')}")
+        line = mksite.board_setup(mksite.read_board_text(text), unverified_ok=True) or ""
+        check(f" blhz={rate}" in line, f"mksite: {path.name}'s page line should carry blhz={rate}")
+    check(stating == ["waveshare-esp32-s3-smart-86-box"], f"the boards that state a backlight PWM changed to {stating}; each needs its own glass test first")
+
+
 # @req HW-155
 def driver_only_files(directory):
     return [path.name for path in sorted(Path(directory).glob("*.yml")) if "driver_only" in (yaml.safe_load(path.read_text()) or {})]
@@ -299,6 +327,7 @@ def check_no_driver_only_file():
 def check_board_declarations():
     check_no_driver_only_file()
     check_outputs_text()
+    check_backlight_pwm()
     check_holds_and_nvs()
     check_keys()
     check_keys_line()

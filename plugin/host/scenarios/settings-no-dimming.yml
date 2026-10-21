@@ -1,0 +1,61 @@
+# A board whose backlight only switches keeps the on/off row and says so; it has no slider.
+# @req UI-120
+# a scenario is a file, not a script:
+# @req LAB-6
+#
+#     python3 plugin/host/harness.py os --scenario plugin/host/scenarios/settings-no-dimming.yml --out /tmp/settings-no-dimming
+#
+# The other half of settings-backlight.yml.
+
+scenario: settings-no-dimming
+title: A board that only switches has no backlight slider and says so
+
+panel:
+  size: 320x240
+  shape: rect
+  nav: gesture
+
+time:
+  tick: 33
+  settle: 3000
+
+wifi:
+  creds: true
+  join: false
+
+images:
+  - name: sheet
+    set: [launcher, plugin-manager, calculator]
+    version: 0.1.0
+    boots: true
+
+steps:
+  - name: open-the-sheet
+    do: drag
+    x: 160
+    y: 2
+    dy: 150
+    expect:
+      present: [set_wifi, set_nav]
+      absent: [set_bright]
+      resident: [set_light]
+
+  - name: reveal-the-row
+    do: scroll_to
+    target: set_light
+    expect:
+      present: [set_light]
+      absent: [set_bright]
+      text:
+        set_lightv: "on, no dimming"
+      dispatched: []
+      light_level: 0
+
+  - name: switch-it-off
+    do: tap
+    target: set_light
+    expect:
+      hit: set_light
+      dispatched: [sys.light]
+      text:
+        set_lightv: "off, no dimming"

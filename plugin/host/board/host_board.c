@@ -57,6 +57,8 @@ static int          s_w, s_h;
 static lv_display_t *s_disp;
 static lv_indev_t   *s_indev;
 static bool          s_backlight;
+static bool          s_dims;
+static int           s_light_level;
 static int           s_bl_changes;
 static char          s_shape[8] = "rect";
 /* @req UI-96. HOST_EPD=1 (harness.py os --epd): a 1-bit e-paper board, drawn
@@ -325,6 +327,17 @@ void panel_display_light(bool lit)   /* @req HW-176: no controller to blank here
     panel_display_backlight(lit);
 }
 
+/* @req UI-120. A scenario's panel may dim (`panel: {dimmable: true}`); the level it was last told to show is read back. */
+bool panel_display_dims(void)
+{
+    return s_dims;
+}
+
+void panel_display_backlight_level(int level)
+{
+    s_light_level = level;
+}
+
 /* ----------------------------------------------------- what the driver reads */
 
 const uint8_t *host_board_rgb(void)     { return s_rgb; }
@@ -333,6 +346,12 @@ int host_board_height(void)             { return s_h; }
 int host_board_backlight_changes(void)  { return s_bl_changes; }
 uint32_t host_board_epd_grey(void)      { return s_epd_grey; }
 bool host_board_backlight(void)         { return s_backlight; }
+int host_board_light_level(void)        { return s_light_level; }
+
+void host_board_set_dims(bool dims)
+{
+    s_dims = dims;
+}
 
 void host_board_set_shape(const char *shape)
 {
@@ -362,6 +381,8 @@ void host_board_reset(void)
     s_keys_held = 0;
     s_backlight = false;
     s_bl_changes = 0;
+    s_dims = false;
+    s_light_level = 0;
     memset(&g_board_pointer, 0, sizeof(g_board_pointer));
 }
 

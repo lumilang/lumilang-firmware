@@ -118,7 +118,8 @@ def panel_fields(board, bus):
     return {"id": board["id"], "ctrl": boardgen.controller_of(panel), "bus": LINE_BUS[bus],
             "w": panel.get("width", 0), "h": panel.get("height", 0), "dw": data_width or None, "sig": signals,
             "data": data[:data_width] or None,
-            "bl_low": flag(pins.get("backlight_active") == "low"), "swap_xy": flag(wiring.get("swap_xy")),
+            "bl_low": flag(pins.get("backlight_active") == "low"), "blhz": panel.get("backlight_pwm_hz") or None,   # @req HW-180
+            "swap_xy": flag(wiring.get("swap_xy")),
             "mirror_x": flag(wiring.get("mirror_x")), "mirror_y": flag(wiring.get("mirror_y")),
             "bgr": flag(panel.get("rgb_order") == "bgr"), "invert": flag(panel.get("invert")),
             "rotm": mount or None, "rotby": panel.get("rotate_by") or None,   # @req HW-70: rot is rotm when not stated

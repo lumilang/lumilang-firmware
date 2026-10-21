@@ -528,7 +528,7 @@ static void step_record(int32_t index, const char *file, const char *name,
            "\"at_home\":%s,\"set\":\"%s\",\"apps\":%d,\"ms\":%lld,"
            "\"follow\":\"%s\",\"restarts\":%d,\"installs\":%d,\"aborts\":%d,"
            "\"ota_state\":%d,\"ota_confirmed\":%s,\"ota_fetches\":%d,"
-           "\"store_calls\":%d,\"backlight\":%s,\"display\":\"%s\","
+           "\"store_calls\":%d,\"backlight\":%s,\"light_level\":%d,\"display\":\"%s\","
            "\"lv_used_pct\":%d,\"flushes\":%u,\"bg\":\"#%06x\","
            "\"rotation\":%d,\"stored_rotation\":%d,\"setup_rot\":\"%s\"}\n",
            (int) index, e_file, e_name, action, e_target, e_hit, e_verb,
@@ -538,7 +538,7 @@ static void step_record(int32_t index, const char *file, const char *name,
            fake_restart_count(), fake_ota_install_count(), fake_ota_abort_count(),
            fake_ota_state(), fake_ota_confirmed() ? "true" : "false",
            fake_ota_fetch_count(), fake_https_call_count(),
-           host_board_backlight() ? "true" : "false",
+           host_board_backlight() ? "true" : "false", host_board_light_level(),
            /* What the panel is doing, which is not what its backlight is
             * doing: a reflective panel's "off" is the updates stopping and
             * its light never moves. @req UI-13 */
@@ -585,6 +585,14 @@ static bool flag(cJSON *o, const char *k, bool dflt)
 {
     cJSON *v = cJSON_GetObjectItem(o, k);
     return cJSON_IsBool(v) ? cJSON_IsTrue(v) : dflt;
+}
+
+/* The board the run starts as: every fact refusing, then its shape and whether its backlight dims. @req UI-120 */
+static void board_from(cJSON *run)
+{
+    host_board_reset();
+    host_board_set_shape(str(run, "shape", "rect"));
+    host_board_set_dims(flag(run, "dimmable", false));
 }
 
 /* What the run says survived a restart: NVS rows, the OTA slot state, and the board's keys and touch bus
@@ -770,8 +778,7 @@ int main(int argc, char **argv)
      * order, for host_os.c's reason: a fact the scenario did not state is a
      * refusal rather than whatever the previous run left behind. */
     fake_platform_reset_all();
-    host_board_reset();
-    host_board_set_shape(str(run, "shape", "rect"));
+    board_from(run);
     host_clock_set_us(0);
     lumilang_set_max_nodes(num(run, "max_nodes", 0));
     fake_app_desc(str(run, "version", "0.1.0+hosted"), str(run, "project", "panel"));

@@ -85,6 +85,10 @@ bool ctrl_input(char *out, size_t n);
  * (no sensor declared, not sampled yet, or two misses). Any task. @req DEV-32 */
 bool ctrl_env(char *out, size_t n);
 
+/* The backlight level 1-100 (-1: this board cannot dim), and a request for one; either from any task. @req DEV-47 */
+int  ctrl_backlight(void);   // namecheck: ok the ctrl_ seam names every core answer a capability asks for (ctrl_env, ctrl_input)
+bool ctrl_backlight_set(int level);   // namecheck: ok the ctrl_ seam names every core answer a capability asks for (ctrl_env, ctrl_input)
+
 /* The relays and RGB LED of the setup line's `out=` (panel_outputs_esp.h): the up/out document, the watcher called after a
  * pin moved, a command. Any task. @req DEV-42 */
 bool control_outputs_document(char *out, size_t size);
