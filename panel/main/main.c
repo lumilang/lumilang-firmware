@@ -28,6 +28,7 @@
 #include "lumilang_theme.h"
 #include "images/icons_compiled.h"
 #include "boot_screen.h"
+#include "display_options.h"
 #include "display_test.h"
 #include "panel.h"
 #include "panel_backlight.h"
@@ -156,6 +157,7 @@ static void on_emit_text(const char *verb, const char *from, const char *text, b
 {
     if (ui_wifi_text(verb, text)) return;   /* no @@VERB: the text is a secret */
     if (ui_settings_text(verb, text)) return;   /* @req UI-115 */
+    if (display_options_text(verb, text)) return;   /* @req UI-119 */
     if (!verb || !strncmp(verb, "sys.", 4)) return;   /* any other system verb takes no text from a document */
     say_verb(verb);
     plug_dispatch_text(verb, from, text, secret);
@@ -192,7 +194,7 @@ static void on_emit(const char *verb, const char *from)
         /* The bar first, so a choice made on the transient bar retracts it
          * before it is acted on; then the display test's and the sheet's own
          * verbs; then the three navigation verbs, which go where the gestures go. */
-        if (navbar_event(verb) || display_test_event(verb) || ui_settings_event(verb) ||
+        if (navbar_event(verb) || display_test_event(verb) || display_options_event(verb) || ui_settings_event(verb) ||
             ui_lock_event(verb) || ui_clock_event(verb) ||
             ui_wifi_event(verb) || panel_gesture_verb(verb)) {
             return;
@@ -712,7 +714,7 @@ static void bench_nvs_up(void)
  * configuration has to know which board answered before it sends a pin map to it. @req WEB-3 */
 static void console_up(const panel_config_t *config)
 {
-    screen_confirm_boot();   /* @req HW-73: a configuration on trial counts this boot, or is reverted */
+    display_options_boot(screen_confirm_boot());   /* @req HW-73 @req UI-119: a trial counts this boot or reverts; dtest/resume read */
     panel_config_report(config);
     if (!config->unset_why) {
         power_boot(config);   /* @req PWR-1: why the panel woke, before anything is driven */
@@ -757,7 +759,7 @@ void app_main(void)
      * there is no hardware here it could be describing. */
     /* The store writes its channel into NVS: without this the first tap is refused with ESP_ERR_NVS_NOT_INITIALIZED. */
     bench_nvs_up();
-    screen_confirm_boot();   /* @req HW-73: a configuration on trial counts this boot, or is reverted */
+    display_options_boot(screen_confirm_boot());   /* @req HW-73 @req UI-119: a trial counts this boot or reverts; dtest/resume read */
 
     lv_init();
     lv_tick_set_cb(lvgl_tick_cb);

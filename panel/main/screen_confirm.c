@@ -849,6 +849,13 @@ static void revert_settings(const panel_config_t *config, bool stored, char *bac
     }
 }
 
+static void (*s_kept_hook)(void);
+
+void screen_confirm_on_kept(void (*hook)(void))
+{
+    s_kept_hook = hook;
+}
+
 void screen_confirm_verdict(const confirm_ask_t *ask)
 {
     if (s_keep || s_undo) {
@@ -874,6 +881,9 @@ void screen_confirm_verdict(const confirm_ask_t *ask)
         }
         plain_text(back_on, sizeof(back_on), stored ? config.id : "");
         say_verdict(ask, back_on);
+        if (s_kept_hook) {
+            s_kept_hook();
+        }
         return;
     }
     revert_settings(&config, stored, back_on, sizeof(back_on));

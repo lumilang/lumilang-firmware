@@ -188,6 +188,8 @@ const char *confirm_reason_name(confirm_reason_t reason);
 /* The glass answered: kept ends the trial; reverted puts the last confirmed configuration back and restarts.
  * Either way a report is queued unless sharing is off. */
 void screen_confirm_verdict(const confirm_ask_t *ask);
+/* @req UI-119. `hook` runs once a stored proposal is kept, in the verdict's task: the Display screen's test opens again. */
+void screen_confirm_on_kept(void (*hook)(void));
 /* The input the glass was asked with, kept for a report written after a restart. */
 void screen_confirm_asking(confirm_input_t input);
 

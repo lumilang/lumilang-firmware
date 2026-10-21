@@ -14,6 +14,7 @@
 #include "esp_log.h"
 #include "esp_timer.h"
 
+#include "display_options.h"
 #include "display_test.h"
 #include "lumilang.h"
 #include "lumilang_colors.h"
@@ -839,6 +840,10 @@ static bool core_screen_back(void)
         display_test_stop();
         return true;
     }
+    if (display_options_active()) {   /* @req UI-119 */
+        display_options_close();
+        return true;
+    }
     if (ui_settings_visible()) {
         ui_settings_hide();
         return true;
@@ -884,6 +889,7 @@ static void do_back(void)
 static void do_home(void)
 {
     display_test_stop();   /* @req UI-118 */
+    display_options_close();   /* @req UI-119 */
     bool covered = ui_settings_visible() || ui_settings_handed_off();
     if (covered) {
         ui_settings_hide();
@@ -1064,6 +1070,7 @@ void panel_gesture_service(void)
     }
 
     display_test_service(&s_w, now_ms());   /* @req UI-118: before the timeout, which it holds off */
+    display_options_service();   /* @req UI-119: after the test's, a pass behind an overlay it closed */
 
     /* The timeout, before anything is drawn or acted on. @req UI-13 */
     panel_present_t now = wake_tick(&s_w, now_ms());

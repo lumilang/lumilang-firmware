@@ -48,6 +48,7 @@
 #include "lvgl.h"
 
 #include "ctrl_channel.h"
+#include "display_options.h"
 #include "display_test.h"
 #include "esp_err.h"
 #include "lumilang.h"
@@ -114,11 +115,9 @@ static bool s_handed_off;
     "\"class\":\"v\"}]},"
 #define VERB_WIFI    "sys.wifi"
 #define VERB_LIGHT   "sys.light"
-#define VERB_BRIGHTNESS "sys.brightness"   /* the backlight slider; its level arrives as a number */
 #define VERB_RESTART "sys.restart"
 #define VERB_NAVIGATION     "sys.nav"
 #define VERB_OTA     "sys.ota_check"
-#define VERB_ROTATE  "sys.rotate"   /* the rotation field's submit; the pick arrives as text */
 #define VERB_FPS     "sys.fps"
 #define VERB_SLEEP   "sys.sleep"     /* the sleep field's submit, like the rotation's: the pick arrives as text */
 #define VERB_INTERVAL "sys.checkin"
@@ -158,7 +157,7 @@ static void append_backlight_row(void)
             /* The side strips (4 mm) are the system's: a drag that starts in one is a back or home swipe. */
             "{\"type\":\"box\",\"width\":\"4.5mm\",\"height\":\"1mm\"},"
             "{\"type\":\"slider\",\"id\":\"set_bright\",\"grow\":1,\"height\":\"7mm\",\"value\":%d,"
-            "\"on\":{\"change\":{\"emit\":\"" VERB_BRIGHTNESS "\"}}},"
+            "\"on\":{\"change\":{\"emit\":\"" SETTINGS_VERB_BRIGHTNESS "\"}}},"
             "{\"type\":\"box\",\"width\":\"4.5mm\",\"height\":\"1mm\"}]}]},",
             panel_backlight_level());
         return;
@@ -242,24 +241,33 @@ static void append_rotation_field(void)
         "{\"type\":\"label\",\"text\":\"Rotation\",\"class\":\"k\"},"
         "{\"type\":\"input\",\"id\":\"set_rot\",\"kind\":\"segmented\",\"width\":\"fill\",\"height\":\"7mm\","
         "\"options\":[\"0\",\"90\",\"180\",\"270\"],\"value\":\"%d\","
-        "\"on\":{\"submit\":\"" VERB_ROTATE "\"}}]},",
+        "\"on\":{\"submit\":\"" SETTINGS_VERB_ROTATE "\"}}]},",
         now.degrees);
 }
 
-/* @req UI-118. Present only where the test can be left (a touch screen or a key) and is not e-paper: absent, not greyed, elsewhere. */
-static void append_display_test_row(void)
+/* A row that opens one of the panel's own screens. */
+static void append_screen_row(const char *id, const char *verb, const char *text)
 {
-    if (!display_test_available(panel_display_is_epd())) {
-        return;
-    }
     plug_doc_writef(s_w,
-        "{\"type\":\"button\",\"id\":\"set_dtest\",\"width\":\"fill\",\"height\":\"7mm\","
-        "\"class\":\"row\",\"on\":{\"tap\":{\"emit\":\"" DISPLAY_TEST_VERB "\"}},"
+        "{\"type\":\"button\",\"id\":\"%s\",\"width\":\"fill\",\"height\":\"7mm\","
+        "\"class\":\"row\",\"on\":{\"tap\":{\"emit\":\"%s\"}},"
         "\"children\":[{\"type\":\"row\",\"width\":\"fill\",\"align\":\"center\","
         "\"gap\":\"1mm\",\"children\":["
-        "{\"type\":\"label\",\"text\":\"Display test\",\"class\":\"v\"},"
+        "{\"type\":\"label\",\"text\":\"%s\",\"class\":\"v\"},"
         "{\"type\":\"spacer\"},"
-        "{\"type\":\"label\",\"text\":\"" LV_SYMBOL_RIGHT "\",\"class\":\"k\"}]}]},");
+        "{\"type\":\"label\",\"text\":\"" LV_SYMBOL_RIGHT "\",\"class\":\"k\"}]}]},", id, verb, text);
+}
+
+/* @req UI-118 @req UI-119. The test where it can be left (touch or a key, not e-paper), the options where a configuration
+ * is stored too: absent, not greyed, elsewhere. */
+static void append_display_rows(void)
+{
+    if (display_test_available(panel_display_is_epd())) {
+        append_screen_row("set_dtest", DISPLAY_TEST_VERB, "Display test");
+    }
+    if (display_options_available()) {
+        append_screen_row("set_display", DISPLAY_OPTIONS_VERB, "Display");
+    }
 }
 
 static void build(void)
@@ -565,7 +573,7 @@ static void build(void)
         navbar_mode_name(navbar_mode()));
     append_fps_row(); /* @req UI-33 */
     append_rotation_field(); /* @req UI-115 */
-    append_display_test_row(); /* @req UI-118 */
+    append_display_rows(); /* @req UI-118 @req UI-119 */
     append_sleep_fields(); /* @req PWR-3 */
 
     /* Same idiom as Wi-Fi and Navigation above: a row that is a button,
@@ -936,7 +944,7 @@ static void apply_pick(void *unused)
             ESP_LOGE(TAG, "rotation did not fully succeed (%s)", esp_err_to_name(result));
         }
     }
-    ui_settings_show();   /* the field says the turn the glass is in, whatever came of the pick */
+    ui_settings_turned();   /* the field says the turn the glass is in, whatever came of the pick */
 }
 
 static void sheet_again(void *unused)
@@ -974,7 +982,7 @@ bool ui_settings_text(const char *verb, const char *pick)
     if (verb && power_pick(verb, pick)) {
         return true;
     }
-    if (!verb || strcmp(verb, VERB_ROTATE)) {
+    if (!verb || strcmp(verb, SETTINGS_VERB_ROTATE)) {
         return false;
     }
     char *end = NULL;
@@ -987,7 +995,7 @@ bool ui_settings_text(const char *verb, const char *pick)
 /* @req UI-120. The slider's level, kept at once and never by a redraw: the sheet is rebuilt over a finger still dragging it otherwise. */
 bool ui_settings_value(const char *verb, double value)
 {
-    if (!verb || strcmp(verb, VERB_BRIGHTNESS)) {
+    if (!verb || strcmp(verb, SETTINGS_VERB_BRIGHTNESS)) {
         return false;
     }
     int level = (int) (value + 0.5);
@@ -1000,6 +1008,7 @@ void ui_settings_turned(void)
     if (ui_settings_visible()) {
         ui_settings_show();
     }
+    display_options_turned();   /* @req UI-119 */
 }
 
 /* The verb dispatch itself, plus one thing no single verb owns: whether the
