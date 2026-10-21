@@ -597,6 +597,28 @@ static void nested_arrays_plan_exactly(void)
     luminode_free(d);
 }
 
+/* A list's array read in two states: equal wherever its member sits among the others, unequal on one byte. */
+static void values_compare_across_documents(void)
+{
+    start("luminode_same_value compares one value of two documents");
+    const char *one_text = "{\"rows\":[{\"name\":\"a\",\"v\":1.5,\"big\":70000},{\"x\":\"b\"}],\"t\":\"10:20\"}";
+    const char *two_text = "{\"t\":\"10:21\",\"pad\":[1,2,3],\"rows\":[{\"name\":\"a\",\"v\":1.5,\"big\":70000},{\"x\":\"b\"}]}";
+    const char *three_text = "{\"rows\":[{\"name\":\"a\",\"v\":1.6,\"big\":70000},{\"x\":\"b\"}]}";
+    luminode_doc_t *first = luminode_parse(one_text, strlen(one_text), NULL), *second = luminode_parse(two_text, strlen(two_text), NULL);
+    luminode_doc_t *third = luminode_parse(three_text, strlen(three_text), NULL);
+    ok(first && second && third, "the three states parse");
+    if (first && second && third) {
+        uint16_t first_rows = luminode_first(first, luminode_root(first)), second_rows = 0, third_rows = luminode_first(third, luminode_root(third));
+        for (uint16_t member = luminode_first(second, luminode_root(second)); member; member = luminode_next(second, member)) second_rows = member;
+        ok(luminode_same_value(first, first_rows, second, second_rows), "the same array, first member in one state and last in the other, is the same");
+        ok(!luminode_same_value(first, first_rows, third, third_rows), "1.5 against 1.6 in a row is a change");
+        ok(!luminode_same_value(first, first_rows, first, luminode_next(first, first_rows)), "an array against a string is a change");
+    }
+    luminode_free(first);
+    luminode_free(second);
+    luminode_free(third);
+}
+
 static void limits(void)
 {
     start("the documented limits");
@@ -1878,6 +1900,7 @@ int main(int argc, char **argv)
     input_is_not_retained();
     vocabularies();
     nested_arrays_plan_exactly();
+    values_compare_across_documents();
     compact_string_tags();
     escapes();
     shapes();

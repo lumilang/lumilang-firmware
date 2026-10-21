@@ -126,6 +126,14 @@ static const char *DOC_LIST =
 
 #define L_TWO   "{\"time\":\"t\",\"rows\":[{\"name\":\"a\"},{\"name\":\"b\"}]}"
 #define L_THREE "{\"time\":\"t\",\"rows\":[{\"name\":\"a\"},{\"name\":\"b\"},{\"name\":\"c\"}]}"
+#define L_TWO_LATER "{\"time\":\"u\",\"rows\":[{\"name\":\"a\"},{\"name\":\"b\"}]}"
+
+/* DOC_LIST with rows that read a state key beside their item: a patch of that key must reach them. */
+static const char *DOC_LIST_READS_STATE =
+    "{\"lumilang\":1,\"root\":{\"type\":\"col\",\"children\":["
+    "{\"type\":\"label\",\"id\":\"txt\",\"text\":{\"$\":\"time\"}},"
+    "{\"type\":\"col\",\"id\":\"list\",\"each\":{\"$\":\"rows\"},\"children\":["
+      "{\"type\":\"label\",\"id\":\"row\",\"text\":{\"$\":\"time\"}}]}]}}";
 
 /* `height` is the one geometry property SPEC.md section 6 lets a binding reach -
  * a shape change (the box stays a box), not a structural one. */
@@ -343,6 +351,37 @@ static void an_each_changing_length_falls_back_to_a_rebuild(void)
               "instead of rebuilding: no widget was built and the screen "
               "object is unchanged. A list's items are realised and recycled "
               "outside build(), so a list must take the full rebuild.");
+    } else {
+        passed();
+    }
+}
+
+/* A list is one structural entry when its rows read only their item: a value beside it is patched, its rows kept. */
+static void a_value_beside_a_list_patches_without_rebuilding(void)
+{
+    lumilang_report_t rep;
+    world();
+    lumilang_load(DOC_LIST, L_TWO, &rep);
+
+    render_t r = render(DOC_LIST, L_TWO_LATER, &rep);
+
+    start("a value beside an `each` whose rows read only their item is patched, not rebuilt");
+    const char *txt = lv_label_get_text(by_id(lv_screen_active(), "txt"));
+    if (rebuilt(&r)) {
+        broke("`time` moved beside a list whose rows read only `.name`, and the screen was rebuilt "
+              "(%d widget(s) built). The list's array did not change, so its rows stand.", r.created);
+    } else if (strcmp(txt, "u")) {
+        broke("the patch left the label showing \"%s\", not \"u\".", txt);
+    } else {
+        passed();
+    }
+
+    world();
+    lumilang_load(DOC_LIST_READS_STATE, L_TWO, &rep);
+    r = render(DOC_LIST_READS_STATE, L_TWO_LATER, &rep);
+    start("and a list whose rows read a state key takes the rebuild");
+    if (!rebuilt(&r)) {
+        broke("rows that read `time` were kept across a patch of `time`: they show the old value.");
     } else {
         passed();
     }
@@ -922,6 +961,7 @@ int main(void)
     a_conditional_flipping_falls_back_to_a_rebuild();
     a_conditional_style_class_falls_back_to_a_rebuild();
     an_each_changing_length_falls_back_to_a_rebuild();
+    a_value_beside_a_list_patches_without_rebuilding();
     a_changed_document_falls_back_to_a_rebuild();
     a_bound_height_patches_without_rebuilding();
     a_bound_height_with_no_state_value_uses_min_both_times();
