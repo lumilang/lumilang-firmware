@@ -8,9 +8,10 @@
 #include <string.h>
 
 #include "board_io_out.h"
+#include "board_io_wake.h"
 #include "board_io_power.h"
 
-typedef enum { KIND_TEXT, KIND_WORD, KIND_BOOL, KIND_INT, KIND_POWER, KIND_OUTPUTS, KIND_FIT, KIND_HOLDS, KIND_LIST, KIND_RGB } kind_t;
+typedef enum { KIND_TEXT, KIND_WORD, KIND_BOOL, KIND_INT, KIND_POWER, KIND_OUTPUTS, KIND_WAKE, KIND_FIT, KIND_HOLDS, KIND_LIST, KIND_RGB } kind_t;
 
 typedef struct {
     const char        *key;
@@ -170,6 +171,10 @@ static bool value_ok(const field_t *field, const char *value)
     case KIND_OUTPUTS: {
         board_io_out_t entries[BOARD_IO_OUT_MAX];
         return board_io_out_parse(value, entries) > 0;
+    }
+    case KIND_WAKE: {
+        board_io_wake_t rows[BOARD_IO_WAKE_MAX];
+        return board_io_wake_parse(value, rows) > 0;
     }
     case KIND_FIT:
         return fit_ok(value);

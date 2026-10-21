@@ -80,7 +80,7 @@ static void same_calls_as_before(const int keys[POWER_KEY_SLOTS], uint32_t secon
     char before[sizeof wake_trace_text];
     strcpy(before, wake_trace_text);
     wake_trace_text[0] = 0;
-    panel_wake_start(keys);
+    panel_wake_start(keys, "");
     wake_trace_text[0] = 0;
     bool may_sleep = panel_wake_arm_deep(seconds, below_floor);
     char message[200];
@@ -91,11 +91,12 @@ static void same_calls_as_before(const int keys[POWER_KEY_SLOTS], uint32_t secon
     ok(panel_wake_key_mask() == old_wake_keys(keys), message);
 }
 
+static const int three_keys[POWER_KEY_SLOTS] = { 2, 3, 5, -1, -1, -1 };      /* trmnl-og-75: mask 0x2C */
+static const int nm_epd[POWER_KEY_SLOTS] = { 45, 0, -1, -1, -1, -1 };        /* nm-epd-420: GPIO 45 is no RTC pad */
+static const int none[POWER_KEY_SLOTS] = { -1, -1, -1, -1, -1, -1 };
+
 static void arms_like_before(void)
 {
-    const int three_keys[POWER_KEY_SLOTS] = { 2, 3, 5, -1, -1, -1 };          /* three_keys-og-75: mask 0x2C */
-    const int nm_epd[POWER_KEY_SLOTS] = { 45, 0, -1, -1, -1, -1 };      /* nm-epd-420: GPIO 45 is no RTC pad */
-    const int none[POWER_KEY_SLOTS] = { -1, -1, -1, -1, -1, -1 };
     const int edge[POWER_KEY_SLOTS] = { 21, 5, 22, 0, -1, -1 };         /* the S3's last pad and the one past it */
     const int doubled[POWER_KEY_SLOTS] = { 5, 5, 3, -1, -1, -1 };
     same_calls_as_before(three_keys, 900, false, "three_keys-og-75 keys");
@@ -104,14 +105,42 @@ static void arms_like_before(void)
     same_calls_as_before(edge, 60, false, "edge pads");
     same_calls_as_before(doubled, 120, false, "a key twice");
     same_calls_as_before(three_keys, 86400, true, "below the battery floor");
-    panel_wake_start(three_keys);
+    panel_wake_start(three_keys, "");
     wake_trace_text[0] = 0;
     panel_wake_arm_deep(900, true);
     ok(strstr(wake_trace_text, "esp_sleep_enable_timer_wakeup 86400000000\n") == wake_trace_text, "below the floor the timer is the long one, whatever interval was asked");
     wake_trace_text[0] = 0;
-    panel_wake_start(nm_epd);
+    panel_wake_start(nm_epd, "");
 #if CONFIG_IDF_TARGET_ESP32S3
-    ok(strstr(wake_trace_text, "GPIO 45 does not wake deep sleep: pad_not_deep") != NULL, "the USER key is refused with the rule, not dropped in silence");
+    ok(strstr(wake_trace_text, "(GPIO 45) is not a wake source: pad_not_deep") != NULL, "the USER key is refused with the rule, not dropped in silence");
+#endif
+}
+
+/* The same keys as a wake= line: the calls are those the keys made, and a pad the line does not list for deep sleep is not refused. */
+static void a_wake_line_arms_like_the_keys(void)
+{
+    const struct { const char *line; const int *keys; } cases[] = {
+        { "prev.g.2.l.u.od.c,next.g.3.l.u.od.c,act.g.5.l.u.od.c", three_keys },
+        { "step.g.45.e.n.o.c,act.g.0.l.u.od.c", nm_epd },
+    };
+    for (size_t index = 0; index < sizeof cases / sizeof cases[0]; index++) {
+        wake_trace_text[0] = 0;
+        old_arm_wake_sources(old_wake_keys(cases[index].keys), 900);
+        char before[sizeof wake_trace_text];
+        strcpy(before, wake_trace_text);
+        wake_trace_text[0] = 0;
+        panel_wake_start(none, cases[index].line);
+        ok(!strstr(wake_trace_text, "is not a wake source"), "a line lists only what it means: nothing is refused");
+        wake_trace_text[0] = 0;
+        panel_wake_arm_deep(900, false);
+        ok(!strcmp(before, wake_trace_text), "a wake= line makes the calls its keys made");
+        ok(panel_wake_key_mask() == old_wake_keys(cases[index].keys), "and registers the same pads");
+    }
+    wake_trace_text[0] = 0;
+    panel_wake_start(three_keys, "x.g.45.l.u.d.c");
+#if CONFIG_IDF_TARGET_ESP32S3
+    ok(strstr(wake_trace_text, "x (GPIO 45) is not a wake source: pad_not_deep") != NULL && panel_wake_key_mask() == 0,
+       "a line wins over the keys, and a pad it lists for deep sleep that cannot wake is refused with the rule");
 #endif
 }
 
@@ -120,7 +149,7 @@ static void the_cause_names_the_key(void)
     const int three_keys[POWER_KEY_SLOTS] = { 2, 3, 5, -1, -1, -1 };
     const char *source = "x";
     int pin = 0;
-    panel_wake_start(three_keys);
+    panel_wake_start(three_keys, "");
     wake_trace_causes = BIT(ESP_SLEEP_WAKEUP_TIMER);
     ok(panel_wake_cause(&source, &pin) == POWER_WAKE_TIMER && source == NULL, "a timer wake names no key");
     wake_trace_causes = 0;
@@ -140,6 +169,9 @@ static void the_cause_names_the_key(void)
     wake_trace_causes |= BIT(ESP_SLEEP_WAKEUP_TIMER);
     wake_trace_pad_status = 1ull << 2;
     ok(panel_wake_cause(&source, &pin) == POWER_WAKE_KEY && !strcmp(source, "k0"), "a key and the timer together: the key");
+    panel_wake_start(three_keys, "prev.g.2.l.u.od.c,next.g.3.l.u.od.c,act.g.5.l.u.od.c");
+    wake_trace_pad_status = 1ull << 5;
+    ok(panel_wake_cause(&source, &pin) == POWER_WAKE_KEY && source && !strcmp(source, "act") && pin == 5, "with a wake= line the cause is named by the line's id");
 #endif
 }
 
@@ -155,6 +187,7 @@ static void the_self_test_can_fail(void)
 int main(void)
 {
     arms_like_before();
+    a_wake_line_arms_like_the_keys();
     the_cause_names_the_key();
 #ifdef BOARD_WAKE_PAD_SELFTEST
     the_self_test_can_fail();

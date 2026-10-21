@@ -141,7 +141,7 @@ def board_fields(board):
     variant = boardgen.variant_of(board.get("panel") or {})   # @req HW-46: the tri-colour variant EPDVARIANT may select
     keys = [max(-1, key) for key in boardgen.key_gpios(board)]   # @req HW-42: role-set order
     return {"keys": keys or None, "sdio": boardgen.sdio_pins(board) or None, "batt": boardgen.battery_fields(board),   # @req HW-88 @req HW-132
-            "pwr": boardgen.power_enable_text(board) or None, "out": boardgen.outputs_text(board) or None, "epdopt": variant or None, "epd": "proven" if variant else None}
+            "pwr": boardgen.power_enable_text(board) or None, "out": boardgen.outputs_text(board) or None, "wake": boardgen.wake_text(board) or None, "epdopt": variant or None, "epd": "proven" if variant else None}
 
 
 def setup_fields(board):
@@ -199,7 +199,7 @@ def line_rows(line):
     if not parsed["ok"]:
         raise SystemExit(f"the setup line is refused: {', '.join(parsed['errors'])}")
     fields = parsed["fields"]
-    return [each for row in board_setup.SCHEMA["fields"] if row["nvs"] and (fields.get("epdopt") or row["key"] not in ("epd", "epdopt")) and (fields.get("pwr") or row["key"] != "pwr") and (fields.get("out") or row["key"] != "out")
+    return [each for row in board_setup.SCHEMA["fields"] if row["nvs"] and (fields.get("epdopt") or row["key"] not in ("epd", "epdopt")) and (fields.get("pwr") or row["key"] != "pwr") and (fields.get("out") or row["key"] != "out") and (fields.get("wake") or row["key"] != "wake")
             for each in field_rows(row, fields)]
 
 

@@ -7,6 +7,7 @@ hold the pin helpers tools/boardnvs.py and tools/mksite.py read a board file wit
 A field nobody has sourced is written `unknown` in the YAML and becomes PIN_UNKNOWN (-1).
 """
 import json
+import re
 import sys
 from pathlib import Path
 
@@ -262,6 +263,7 @@ def hold_header(docs):
     for board in docs:
         power_enable_text(board)
         outputs_text(board)
+        wake_text(board)
         expander_hold_text(board)
         expander_pull_up(board.get("io_expander") or {})
         sdio_pins(board)
@@ -790,6 +792,44 @@ def wake_sources_of(board, target):
         if status != "ok":
             problems.append(f"{board.get('id')}: wake source {source['id']!r}: {wake_message(status, target, source)}")
     return registry, problems
+
+
+WAKE_LETTERS = {
+    "class": {"gpio": "g", "touch": "t", "serial": "s", "network": "n", "expander": "x", "pmic": "m", "rtc_alarm": "r", "motion": "i", "presence": "p",
+              "voice": "v", "ulp": "u", "touch_pad": "c"},
+    "level": {"low": "l", "high": "h", "edge": "e"}, "pull": {"none": "n", "up": "u", "down": "d", "external": "x"},
+    "mode": {"active": "a", "display_off": "o", "light": "l", "deep": "d", "hibernate": "h", "power_off_alarm": "p"},
+    "action": {"consume_press": "c", "display_on": "d", "service_link": "s", "hold_awake": "h", "power_off": "p", "check_in": "k", "ignore": "i"},
+}
+WAKE_LINE_MAX = 96
+
+
+def wake_token(board, entry, parts):
+    """@req HW-173: one `wake:` source as the setup line's id.class.pin.level.pull.modes.action token (panel/main/wake_line.h). A level or pull the file
+    leaves out (a source only read while awake) is edge and none."""
+    who = f"{board.get('id')}: wake source {entry.get('id')!r}"
+    if not re.fullmatch(r"[a-z0-9_]{1,8}", str(entry.get("id"))):
+        raise SystemExit(f"{who}: an id is 1-8 of a-z, 0-9 and _")
+    for field, words in (("class", "class"), ("level", "level"), ("pull", "pull"), ("action", "action")):
+        if entry.get(field, {"level": "edge", "pull": "none"}.get(field)) not in WAKE_LETTERS[words]:
+            raise SystemExit(f"{who}: {field} {entry.get(field)!r} is none of {', '.join(WAKE_LETTERS[words])}")
+    if entry.get("part") and entry["part"] not in parts:
+        raise SystemExit(f"{who}: part {entry['part']!r} is not in the file")
+    pin, why = _wake_source_pin(board, entry, parts)
+    modes = "".join(WAKE_LETTERS["mode"][mode] for mode in WAKE_MODES if mode in (entry.get("modes") or []))
+    if why or not modes or len(modes) != len(set(entry["modes"])):
+        raise SystemExit(f"{who}: {why or 'modes are some of ' + ', '.join(WAKE_LETTERS['mode'])}")
+    return ".".join([entry["id"], WAKE_LETTERS["class"][entry["class"]], "-" if pin < 0 else str(pin), WAKE_LETTERS["level"][entry.get("level", "edge")],
+                     WAKE_LETTERS["pull"][entry.get("pull", "none")], modes, WAKE_LETTERS["action"][entry["action"]]])
+
+
+def wake_text(board):
+    """@req HW-173: a board file's `wake:` sources as the setup line's `wake=` text, "" for a file without them (its keys wake deep sleep)."""
+    parts = wake_parts(board)
+    text = ",".join(wake_token(board, entry, parts) for entry in (board.get("wake") or {}).get("sources") or [])
+    if len(text) > WAKE_LINE_MAX or len((board.get("wake") or {}).get("sources") or []) > WAKE_SOURCE_MAX:
+        raise SystemExit(f"{board.get('id')}: the wake sources need {len(text)} bytes and at most {WAKE_SOURCE_MAX} sources; the line holds {WAKE_LINE_MAX}")
+    return text
 
 
 def wake_message(status, target, source):

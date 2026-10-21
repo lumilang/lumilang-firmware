@@ -14,6 +14,7 @@
 
 #include "board_io_backlight_slot.h"
 #include "board_io_out.h"
+#include "wake_line.h"
 #include "board_io_power.h"
 
 #include <math.h>
@@ -289,6 +290,20 @@ static void load_outputs(nvs_handle_t handle, panel_config_t *out)
     }
 }
 
+_Static_assert(sizeof(((panel_config_t *) 0)->wake) == WAKE_LINE_MAX + 1, "wake's text, as wake_line.h sizes it");
+
+/* @req HW-173. Absent is none; a value that does not parse is dropped whole and said. */
+static void load_wake(nvs_handle_t handle, panel_config_t *out)
+{
+    char names[WAKE_SOURCE_MAX][WAKE_LINE_NAME];
+    wake_source_config_t sources[WAKE_SOURCE_MAX];
+    get_str(handle, "wake", out->wake, sizeof(out->wake));
+    if (wake_line_parse(out->wake, names, sources) < 0) {
+        ESP_LOGW(TAG, "stored wake is not id.class.pin.level.pull.modes.action,... - the keys wake deep sleep");
+        out->wake[0] = '\0';
+    }
+}
+
 /* One namespace's configuration, as stored: ESP_ERR_NOT_FOUND for none,
  * ESP_ERR_INVALID_STATE for one with no id. No checks. */
 static esp_err_t read_ns(const char *ns, panel_config_t *out)
@@ -356,6 +371,7 @@ static esp_err_t read_ns(const char *ns, panel_config_t *out)
     load_expander(h, out);
     load_power(h, out);
     load_outputs(h, out);
+    load_wake(h, out);
     load_scan_timing(h, out);
     out->from_nvs = true;
     nvs_close(h);
@@ -450,6 +466,7 @@ static void store_driven_pins(nvs_handle_t handle, const panel_config_t *config)
 {
     nvs_set_str(handle, "pwr", config->power_enable);   /* @req HW-83 */
     nvs_set_str(handle, "out", config->outputs);        /* @req HW-172 */
+    nvs_set_str(handle, "wake", config->wake);          /* @req HW-173 */
 }
 
 /* The mirror of probe/main/handoff.c, and it has to stay one: the namespace

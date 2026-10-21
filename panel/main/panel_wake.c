@@ -6,6 +6,7 @@
 
 #include "board_wake.h"
 #include "target_wake.h"
+#include "wake_line.h"
 #include "wake_source.h"
 
 static const char *TAG = "wake";
@@ -75,21 +76,36 @@ static const wake_class_operations_t OPERATIONS[WAKE_CLASS_COUNT] = {
 };
 
 static wake_registry_t s_registry;
+static char s_names[WAKE_SOURCE_MAX][WAKE_LINE_NAME];   /* the registry keeps pointers to the ids of the line */
 
-void panel_wake_start(const int keys[POWER_KEY_SLOTS])
+static void add_source(const wake_source_config_t *source)
+{
+    wake_status_t status = wake_registry_add(&s_registry, source);
+    if (status != WAKE_STATUS_OK) ESP_LOGW(TAG, "%s (GPIO %d) is not a wake source: %s", source->name, source->pin, wake_status_name(status));
+}
+
+/* Without a wake= line the keys are the sources, as they always were: low, pulled up, deep sleep, in pad order. */
+static void add_keys(const int keys[POWER_KEY_SLOTS])
 {
     static const char *const names[POWER_KEY_SLOTS] = { "k0", "k1", "k2", "k3", "k4", "k5" };
+    for (int pin = 0; pin <= WAKE_PIN_MAX; pin++)
+        for (int slot = 0; slot < POWER_KEY_SLOTS; slot++)
+            if (keys[slot] == pin)
+                add_source(&(wake_source_config_t) { names[slot], WAKE_CLASS_GPIO, 1u << SLEEP_MODE_DEEP, (int16_t) pin, WAKE_LEVEL_LOW, WAKE_PULL_UP,
+                                                     WAKE_ACTION_CONSUME_PRESS });
+}
+
+void panel_wake_start(const int keys[POWER_KEY_SLOTS], const char *wake)
+{
+    wake_source_config_t sources[WAKE_SOURCE_MAX];
     wake_disarm_all(&s_registry);
     wake_registry_start(&s_registry, &TARGET_WAKE, OPERATIONS);
-    if (!board_wake_pads_supported()) return;   /* the keys of a chip with no pad wake are not sources: the timer only */
-    for (int pin = 0; pin <= WAKE_PIN_MAX; pin++) {   /* pad order, as the pads have always been prepared */
-        for (int slot = 0; slot < POWER_KEY_SLOTS; slot++) {
-            if (keys[slot] != pin) continue;
-            wake_source_config_t key = { names[slot], WAKE_CLASS_GPIO, 1u << SLEEP_MODE_DEEP, (int16_t) pin, WAKE_LEVEL_LOW, WAKE_PULL_UP,
-                                         WAKE_ACTION_CONSUME_PRESS };
-            wake_status_t status = wake_registry_add(&s_registry, &key);
-            if (status != WAKE_STATUS_OK) ESP_LOGW(TAG, "key GPIO %d does not wake deep sleep: %s", pin, wake_status_name(status));
-        }
+    if (!board_wake_pads_supported()) return;   /* a chip with no pad wake: the timer only, whatever the line says */
+    int count = wake_line_parse(wake, s_names, sources);
+    if (count > 0) {
+        for (int index = 0; index < count; index++) add_source(&sources[index]);
+    } else {
+        add_keys(keys);
     }
 #ifdef BOARD_WAKE_PAD_SELFTEST
     board_wake_selftest(TARGET_WAKE.deep_gpio_mask);
@@ -99,7 +115,10 @@ void panel_wake_start(const int keys[POWER_KEY_SLOTS])
 uint32_t panel_wake_key_mask(void)
 {
     uint32_t mask = 0;
-    for (int index = 0; index < s_registry.count; index++) mask |= 1u << s_registry.sources[index].pin;   /* a registered pad is a deep-sleep pad: below 32 on the chips that arm one */
+    for (int index = 0; index < s_registry.count; index++) {
+        const wake_source_config_t *source = &s_registry.sources[index];
+        if ((source->mode_mask & (1u << SLEEP_MODE_DEEP)) && source->pin >= 0 && source->pin < 32) mask |= 1u << source->pin;
+    }
     return mask;
 }
 

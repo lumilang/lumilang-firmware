@@ -186,7 +186,7 @@ void power_boot(const panel_config_t *config)
     bool record_kept = after_deep_sleep && power_record_valid(&s_record);
     if (!record_kept) power_record_reset(&s_record);
 
-    panel_wake_start(config->keys);
+    panel_wake_start(config->keys, config->wake);
     power_wake_t wake = POWER_WAKE_FIRST;   /* power-on, a restart, an update, a crash or a bad record: stay for the window */
     if (record_kept) {
         const char *source;

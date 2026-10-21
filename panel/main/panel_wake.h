@@ -9,8 +9,8 @@
 
 #include "power_state.h"
 
-/* Registers a key as a source for deep sleep when the chip can wake from its pad; a refused key is logged with the rule. */
-void panel_wake_start(const int keys[POWER_KEY_SLOTS]);
+/* Registers the sources of the setup line's wake= (else its keys, for deep sleep) that the chip can wake from; a refused one is logged with the rule. */
+void panel_wake_start(const int keys[POWER_KEY_SLOTS], const char *wake);
 /* The pads registered, bit per GPIO. */
 uint32_t panel_wake_key_mask(void);
 /* Arms the timer and the registered pads for deep sleep; false when nothing could be armed. */

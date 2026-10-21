@@ -143,6 +143,7 @@ const NVS_KIND_ROWS = {
   power: (row, text) => [[row.nvs[0], 'string', nvsPower(text)]],
   holds: (row, text) => [[row.nvs[0], 'string', nvsHolds(text)]],
   outputs: (row, text) => [[row.nvs[0], 'string', nvsOutputs(text)]],
+  wake: (row, text) => [[row.nvs[0], 'string', nvsWake(text)]],
 };
 
 function nvsStringRows(row, text) {
@@ -168,6 +169,14 @@ function nvsOutputs(text = '') {
   const pin = '(?:[0-9]|[1-3][0-9]|4[0-8])', item = new RegExp(`^(?:relay:${pin}|rgb:${pin}:${pin}:${pin}):[01](?::[A-Za-z0-9_]{1,8})?$`);
   const items = text.split(','), pins = items.flatMap(each => each.split(':').slice(1, each.startsWith('rgb') ? 4 : 2));
   return text && items.length <= 4 && items.every(each => item.test(each)) && items.filter(each => each.startsWith('rgb')).length <= 1
+    && new Set(pins).size === pins.length ? text : '';
+}
+
+// @req HW-173. wake_line_parse()'s form, or "": the panel drops any other at boot, so none is written.
+function nvsWake(text = '') {
+  const token = /^[a-z0-9_]{1,8}\.[gtsnxmripvuc]\.(?:[0-9]|[1-5][0-9]|6[0-3]|-)\.[lhe]\.[nudx]\.(?=[aoldhp])a?o?l?d?h?p?\.[cdshpki]$/;
+  const items = text.split(','), pins = items.map(each => each.split('.')[2]).filter(pin => pin !== '-');
+  return text && text.length <= 96 && items.length <= 8 && items.every(each => token.test(each)) && new Set(items.map(each => each.split('.')[0])).size === items.length
     && new Set(pins).size === pins.length ? text : '';
 }
 

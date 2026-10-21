@@ -34,6 +34,7 @@
 #include "pixel_fix.h"
 #include "board_io_orient.h"
 #include "board_io_out.h"
+#include "wake_line.h"
 #include "board_io_power.h"
 #include "board_io.h"
 #include "board_io_st7701.h"
@@ -266,7 +267,7 @@ static void ssid_word(char *out, size_t n, const char *ssid)
 
 /* ---- the setup line: one table entry per field -------------------------- */
 
-typedef enum { F_STR, F_INT, F_BOOL, F_LIST, F_BUS, F_SHAPE, F_RGB, F_EPD, F_ROT, F_PATH, F_BYTE, F_POWER, F_OUTPUTS, F_HOLDS, F_FIT, F_ASPECT, F_PIXEL_BY, F_COPY } field_kind_t;
+typedef enum { F_STR, F_INT, F_BOOL, F_LIST, F_BUS, F_SHAPE, F_RGB, F_EPD, F_ROT, F_PATH, F_BYTE, F_POWER, F_OUTPUTS, F_WAKE, F_HOLDS, F_FIT, F_ASPECT, F_PIXEL_BY, F_COPY } field_kind_t;
 
 typedef enum { SETUP_FREE, SETUP_CONFIRM } field_class_t;
 
@@ -492,6 +493,8 @@ static int parsed_set(const setup_field_t *field, char *value, void *at)
     int pins[BOARD_IO_POWER_MAX], levels[BOARD_IO_POWER_MAX];
     board_io_expander_hold_t holds[BOARD_IO_HOLD_MAX];
     board_io_out_t entries[BOARD_IO_OUT_MAX];
+    char wake_names[WAKE_SOURCE_MAX][WAKE_LINE_NAME];
+    wake_source_config_t wake_sources[WAKE_SOURCE_MAX];
     switch (field->kind) {
     case F_FIT:
         return fit_set(value, at);
@@ -507,6 +510,8 @@ static int parsed_set(const setup_field_t *field, char *value, void *at)
         return text_kept(field, board_io_power_parse(value, pins, levels) >= 0, value, at);
     case F_OUTPUTS:   /* @req HW-172 */
         return text_kept(field, board_io_out_parse(value, entries) >= 0, value, at);
+    case F_WAKE:   /* @req HW-173 */
+        return text_kept(field, wake_line_parse(value, wake_names, wake_sources) >= 0, value, at);
     case F_HOLDS:   /* @req HW-67 */
         return text_kept(field, board_io_expander_holds_parse(value, holds) >= 0, value, at);
     default:
@@ -548,7 +553,7 @@ static int field_set(panel_config_t *c, const setup_field_t *f, char *v)
 static size_t field_span(const setup_field_t *field)
 {
     switch (field->kind) {
-    case F_STR: case F_SHAPE: case F_EPD: case F_PATH: case F_PIXEL_BY: case F_COPY: case F_POWER: case F_OUTPUTS: case F_HOLDS: return field->count;
+    case F_STR: case F_SHAPE: case F_EPD: case F_PATH: case F_PIXEL_BY: case F_COPY: case F_POWER: case F_OUTPUTS: case F_WAKE: case F_HOLDS: return field->count;
     case F_BOOL: return sizeof(bool);
     case F_RGB: return sizeof(int) * 7 + sizeof(bool) * 4;   /* the timing; the guards are fields of their own */
     case F_LIST: case F_FIT: return sizeof(int) * field->count;
