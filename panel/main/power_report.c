@@ -1,4 +1,4 @@
-/* @req DEV-38 @req PWR-4 @req PWR-7 */
+/* @req DEV-38 @req PWR-4 @req PWR-7 @req PWR-9 */
 #include "power_report.h"
 
 #include <stdarg.h>
@@ -85,6 +85,20 @@ static void put_draws(sink_t *sink, const power_draws_t *draws)
     if (more) put(sink, ",\"draws_more\":%u", (unsigned) more);
 }
 
+/* `wake_src` and the ids of "a,b" as `wake_allowed` ["a","b"]: wake-source ids, so no escaping. */
+static void put_wake(sink_t *sink, const power_report_t *report)
+{
+    if (report->wake_source) put(sink, ",\"wake_src\":\"%s\"", report->wake_source);
+    if (!report->wake_allowed) return;
+    put(sink, ",\"wake_allowed\":[");
+    for (const char *name = report->wake_allowed; *name; ) {
+        int length = (int) strcspn(name, ",");
+        put(sink, "%s\"%.*s\"", name == report->wake_allowed ? "" : ",", length, name);
+        name += length + (name[length] == ',');
+    }
+    put(sink, "]");
+}
+
 bool power_report_json(const power_report_t *report, char *out, size_t size)
 {
     sink_t sink = { out, size, 0 };
@@ -96,6 +110,7 @@ bool power_report_json(const power_report_t *report, char *out, size_t size)
             (unsigned long long) report->state_hash);
     if (report->update_refused) put(&sink, ",\"upd\":\"low_battery\"");
     if (report->failures) put(&sink, ",\"fail\":%u", report->failures);
+    put_wake(&sink, report);
     if (report->boot_ms) put(&sink, ",\"boot_ms\":%u", (unsigned) report->boot_ms);
     if (report->lease && report->lease[0]) put(&sink, ",\"lease\":\"%s\"", report->lease);
     put_draws(&sink, report->draws);

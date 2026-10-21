@@ -315,6 +315,22 @@ static void keepalive_keeps_the_link(void)
        "below the floor the link is let go and the long timer remains");
 }
 
+/* @req PWR-3: wake_off names sources; the report's wake_allowed is what arming would take, with no hardware call. */
+static void names_switch_sources_off(void)
+{
+    wake_registry_t registry = make(S3_LIKE, THREE_KEYS, 3);
+    ok(wake_names_mask(&registry, "act,prev") == 5 && wake_names_mask(&registry, "") == 0 && wake_names_mask(&registry, NULL) == 0,
+       "wake_off names become registry bits");
+    ok(wake_names_mask(&registry, "ac,acts,nope,next") == 2, "a name not registered, or a part of one, switches nothing off");
+    wake_policy_t policy = FREE;
+    policy.disabled_mask = wake_names_mask(&registry, "next");
+    fake_wake_reset();
+    ok(wake_allowed_mask(&registry, SLEEP_MODE_DEEP, &policy) == 5 && fake_wake_call_count() == 0, "allowed asks no hardware");
+    ok(wake_arm_for_mode(&registry, SLEEP_MODE_DEEP, &policy).armed_mask == 5, "and is what arming arms");
+    ok(wake_allowed_mask(&registry, SLEEP_MODE_LIGHT, &FREE) == 0 && wake_allowed_mask(&registry, SLEEP_MODE_COUNT, &FREE) == 0,
+       "a mode no source lists, or none at all, allows nothing");
+}
+
 int main(void)
 {
     ok(sizeof VECTOR_TARGETS / sizeof VECTOR_TARGETS[0] == 3 && VECTOR_TARGETS[S3_LIKE].level_per_pin == false &&
@@ -332,6 +348,7 @@ int main(void)
     software_and_timer_causes();
     what_a_wake_does();
     keepalive_keeps_the_link();
+    names_switch_sources_off();
     printf("test_wake_source: %d checks, %d failed\n", checks, fails);
     return fails ? 1 : 0;
 }

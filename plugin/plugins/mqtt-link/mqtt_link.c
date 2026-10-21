@@ -600,7 +600,7 @@ static void publish_fingerprint(void)
 
 /* The setup's screen proof from Home Assistant; the core validates it. @req HW-39 */
 #define PROOF_MAX 512
-#define POWER_CONFIG_MAX 512   /* power_config.h's POWER_CONFIG_JSON_MAX with room for the stamps a sender adds */
+#define POWER_CONFIG_MAX 704   /* power_config.h's POWER_CONFIG_JSON_MAX with room for the stamps a sender adds */
 static void on_proof(const char *leaf, char *msg, size_t n)
 {
     (void) leaf;

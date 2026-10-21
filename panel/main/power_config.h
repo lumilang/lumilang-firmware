@@ -2,7 +2,7 @@
 /*
  * The retained `dn/config/power` message: parsed, clamped and admitted key by key by origin and counter (PRO-7's
  * rule, restated for these keys). Pure logic, no IDF: panel/test/test_power_wire.c asks it with cc.
- * @req PWR-3 @req DEV-38
+ * @req PWR-3 @req DEV-38 @req PWR-9
  */
 #include <stdbool.h>
 #include <stddef.h>
@@ -15,6 +15,8 @@
 #define POWER_LOW_DEFAULT_PERCENT 20
 #define POWER_CRITICAL_DEFAULT_PERCENT 8
 #define POWER_FACTOR_MAX 4
+#define POWER_WAKE_OFF_MAX 8
+#define POWER_WAKE_OFF_TEXT 72   /* eight ids of up to eight characters, their commas and the terminator */
 
 /* The keys that carry a stamp each; a nested object is one key. */
 typedef enum {
@@ -26,6 +28,7 @@ typedef enum {
     POWER_KEY_NIGHT,
     POWER_KEY_LOW,
     POWER_KEY_CRITICAL,
+    POWER_KEY_WAKE_OFF,
     POWER_KEY_COUNT
 } power_key_t;
 
@@ -48,6 +51,7 @@ typedef struct {
     uint8_t low_percent;
     uint8_t low_interval_factor;
     uint8_t critical_percent;
+    char wake_off[POWER_WAKE_OFF_TEXT];   /* the declared wake sources left unarmed, comma-separated */
     uint32_t revision;
     uint16_t clock;
     power_stamp_t stamps[POWER_KEY_COUNT];
@@ -71,7 +75,7 @@ bool power_config_set_local(power_config_t *config, power_key_t key, uint32_t va
  * the low-battery factor. */
 uint32_t power_config_interval(const power_config_t *config, uint32_t minute_of_day, bool battery_low);
 
-#define POWER_CONFIG_JSON_MAX 420
+#define POWER_CONFIG_JSON_MAX 600
 /* The config as `dn/config/power` would carry it, so power_config_parse() reads it back. only_stamped keeps what was
  * ever set, with its stamps, for storage; otherwise every key, for a person. False when it does not fit. */
 bool power_config_json(const power_config_t *config, bool only_stamped, char *out, size_t size);

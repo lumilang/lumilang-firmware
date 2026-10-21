@@ -2,7 +2,7 @@
 /*
  * What a panel says about its power: the retained `up/power` report, the `sleeping` status and when the battery
  * is due. Pure logic, no IDF: the publisher is passed in (cap_mqtt_publish has this shape).
- * @req DEV-38 @req PWR-4 @req PWR-7
+ * @req DEV-38 @req PWR-4 @req PWR-7 @req PWR-9
  */
 #include <stdbool.h>
 #include <stddef.h>
@@ -10,7 +10,7 @@
 
 #include "power_state.h"
 
-#define POWER_REPORT_JSON_MAX 768
+#define POWER_REPORT_JSON_MAX 896
 #define POWER_DRAWS_MAX 4         /* the first draws of a wake are reported; the rest are counted */
 #define POWER_LEASE_NAMES_MAX 64
 #define POWER_BATTERY_HYSTERESIS 3
@@ -64,6 +64,8 @@ typedef struct {
     uint32_t boot_ms;   /* the timer's reading when the wake began: the part of the boot after the second-stage bootloader; 0 is absent */
     const power_draws_t *draws;   /* NULL or empty is absent */
     const char *lease;    /* power_lease_names() text of the leases held past 60 s; NULL or empty is absent */
+    const char *wake_source;    /* the declared source that woke the panel; NULL is absent */
+    const char *wake_allowed;   /* the sources the next sleep arms, comma-separated; NULL is absent, "" none */
 } power_report_t;
 
 /* The leases in `leases` by name, joined with '+'; false (and empty) when they do not fit `size`. */

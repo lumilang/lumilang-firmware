@@ -22,7 +22,7 @@ typedef struct {
 } scan_t;
 
 static const char *const KEY_NAMES[POWER_KEY_COUNT] = { "sleep", "interval_s", "battery_every", "change_only",
-                                                        "update_check_s", "night", "low", "crit" };
+                                                        "update_check_s", "night", "low", "crit", "wake_off" };
 
 static void skip_space(cursor_t *cursor)
 {
@@ -327,9 +327,42 @@ static bool top_nested(scan_t *scan, const char *key, cursor_t *cursor)
     return true;
 }
 
+static bool wake_id_ok(const char *id)
+{
+    size_t length = strspn(id, "abcdefghijklmnopqrstuvwxyz0123456789_");
+    return length >= 1 && length <= 8 && !id[length];
+}
+
+/* An array of up to POWER_WAKE_OFF_MAX wake-source ids; anything else skips the key whole. */
+static bool top_list(scan_t *scan, const char *key, cursor_t *cursor)
+{
+    if (strcmp(key, "wake_off") || !take(cursor, '[')) return false;
+    char text[POWER_WAKE_OFF_TEXT] = "", id[12];
+    bool fits = true;
+    for (int count = 0; !take(cursor, ']'); count++) {
+        if (cursor->bad || cursor->at >= cursor->end || (count && !take(cursor, ','))) {
+            cursor->bad = true;
+            return true;
+        }
+        if (!peek(cursor, '"')) {
+            skip_value(cursor);
+            fits = false;
+            continue;
+        }
+        read_text(cursor, id, sizeof id);
+        fits = fits && count < POWER_WAKE_OFF_MAX && wake_id_ok(id);
+        if (fits) snprintf(text + strlen(text), sizeof text - strlen(text), "%s%s", count ? "," : "", id);
+    }
+    if (!fits) return true;
+    memcpy(scan->value.wake_off, text, sizeof text);
+    scan->seen[POWER_KEY_WAKE_OFF] = true;
+    return true;
+}
+
 static void top_member(scan_t *scan, const char *key, cursor_t *cursor)
 {
-    if (!top_scalar(scan, key, cursor) && !top_stamp(scan, key, cursor) && !top_nested(scan, key, cursor)) skip_value(cursor);
+    if (!top_scalar(scan, key, cursor) && !top_stamp(scan, key, cursor) && !top_nested(scan, key, cursor) && !top_list(scan, key, cursor))
+        skip_value(cursor);
 }
 
 /* later is after earlier on the wrapping counter */
@@ -402,6 +435,7 @@ static void copy_key(power_config_t *config, const power_config_t *from, power_k
         config->low_interval_factor = from->low_interval_factor;
         break;
     case POWER_KEY_CRITICAL: config->critical_percent = from->critical_percent; break;
+    case POWER_KEY_WAKE_OFF: memcpy(config->wake_off, from->wake_off, sizeof config->wake_off); break;
     case POWER_KEY_COUNT: break;
     }
 }
@@ -499,6 +533,18 @@ static bool append(char *out, size_t size, size_t *used, const char *format, ...
     return true;
 }
 
+/* "a,b" as ["a","b"]: the ids were checked when they were taken. */
+static bool append_wake_off(const char *names, char *out, size_t size, size_t *used)
+{
+    bool fits = append(out, size, used, ",\"wake_off\":[");
+    for (const char *name = names; fits && *name; ) {
+        int length = (int) strcspn(name, ",");
+        fits = append(out, size, used, "%s\"%.*s\"", name == names ? "" : ",", length, name);
+        name += length + (name[length] == ',');
+    }
+    return fits && append(out, size, used, "]");
+}
+
 static bool append_key(const power_config_t *config, power_key_t key, char *out, size_t size, size_t *used)
 {
     switch (key) {
@@ -515,6 +561,7 @@ static bool append_key(const power_config_t *config, power_key_t key, char *out,
     case POWER_KEY_LOW:
         return append(out, size, used, ",\"low\":{\"pct\":%u,\"interval_x\":%u}", config->low_percent, config->low_interval_factor);
     case POWER_KEY_CRITICAL: return append(out, size, used, ",\"crit\":{\"pct\":%u}", config->critical_percent);
+    case POWER_KEY_WAKE_OFF: return append_wake_off(config->wake_off, out, size, used);
     case POWER_KEY_COUNT: break;
     }
     return true;

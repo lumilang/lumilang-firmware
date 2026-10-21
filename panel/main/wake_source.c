@@ -175,13 +175,9 @@ static void arm_sources(wake_registry_t *registry, sleep_mode_t mode, uint16_t e
             registry->operations_by_class[wake_class].commit(mode);
 }
 
-wake_arm_report_t wake_arm_for_mode(wake_registry_t *registry, sleep_mode_t mode, const wake_policy_t *policy)
+/* The sources `mode` lists that the policy allows; the others' reasons go into `report`. */
+static uint16_t eligible_sources(const wake_registry_t *registry, sleep_mode_t mode, const wake_policy_t *policy, wake_arm_report_t *report)
 {
-    wake_arm_report_t report;
-    memset(&report, 0, sizeof report);
-    wake_disarm_all(registry);
-    if ((unsigned) mode >= SLEEP_MODE_COUNT) return report;
-    registry->armed_mode = mode;
     uint16_t eligible = 0;
     for (int index = 0; index < registry->count; index++) {
         const wake_source_config_t *source = &registry->sources[index];
@@ -190,10 +186,42 @@ wake_arm_report_t wake_arm_for_mode(wake_registry_t *registry, sleep_mode_t mode
         if (reason == WAKE_REFUSED_NONE) {
             eligible |= BIT_OF(index);
         } else {
-            report.refused_mask |= BIT_OF(index);
-            report.refused_reason[index] = (uint8_t) reason;
+            report->refused_mask |= BIT_OF(index);
+            report->refused_reason[index] = (uint8_t) reason;
         }
     }
+    return eligible;
+}
+
+uint16_t wake_allowed_mask(const wake_registry_t *registry, sleep_mode_t mode, const wake_policy_t *policy)
+{
+    wake_arm_report_t ignored;
+    memset(&ignored, 0, sizeof ignored);
+    return (unsigned) mode < SLEEP_MODE_COUNT ? eligible_sources(registry, mode, policy, &ignored) : 0;
+}
+
+uint16_t wake_names_mask(const wake_registry_t *registry, const char *names)
+{
+    uint16_t mask = 0;
+    for (const char *name = names; name && *name; ) {
+        size_t length = strcspn(name, ",");
+        for (int index = 0; index < registry->count; index++) {
+            const char *known = registry->sources[index].name;
+            if (strlen(known) == length && !strncmp(known, name, length)) mask |= BIT_OF(index);
+        }
+        name += length + (name[length] == ',');
+    }
+    return mask;
+}
+
+wake_arm_report_t wake_arm_for_mode(wake_registry_t *registry, sleep_mode_t mode, const wake_policy_t *policy)
+{
+    wake_arm_report_t report;
+    memset(&report, 0, sizeof report);
+    wake_disarm_all(registry);
+    if ((unsigned) mode >= SLEEP_MODE_COUNT) return report;
+    registry->armed_mode = mode;
+    uint16_t eligible = eligible_sources(registry, mode, policy, &report);
     arm_timer(registry, mode, policy, eligible != 0, &report);   /* first: a wake source armed later may be the last call before sleep */
     arm_sources(registry, mode, eligible, &report);
     if (!report.armed_mask && !report.timer_armed) arm_timer(registry, mode, policy, false, &report);

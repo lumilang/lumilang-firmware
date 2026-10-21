@@ -20,6 +20,16 @@ MAIN_DIRECTORY = TEST_DIRECTORY.parent / "main"
 # (rule, old text, new text): old occurs once in wake_source.c.
 MUTANTS = [
     (
+        "a wake_off name switches off only the source of that whole name",
+        "if (strlen(known) == length && !strncmp(known, name, length)) mask |= BIT_OF(index);",
+        "if (!strncmp(known, name, length)) mask |= BIT_OF(index);",
+    ),
+    (
+        "what is allowed is what the policy lets arm",
+        "return (unsigned) mode < SLEEP_MODE_COUNT ? eligible_sources(registry, mode, policy, &ignored) : 0;",
+        "(void) policy; (void) ignored; return (unsigned) mode < SLEEP_MODE_COUNT ? 0xFF : 0;",
+    ),
+    (
         "a mode the chip cannot wake from is refused",
         "if (source->mode_mask & ~target->class_mode_mask[source->wake_class])",
         "if (0 && source->mode_mask & ~target->class_mode_mask[source->wake_class])",

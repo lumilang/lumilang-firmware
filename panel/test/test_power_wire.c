@@ -1,4 +1,4 @@
-/* @req PWR-3 @req DEV-38 @req PWR-4 @req PWR-7
+/* @req PWR-3 @req DEV-38 @req PWR-4 @req PWR-7 @req PWR-9
  *
  *     cc -Wall -Wextra -Werror -o test_power_wire test_power_wire.c ../main/power_state.c ../main/power_config.c \
  *        ../main/power_report.c -I../main
@@ -254,6 +254,15 @@ static void report(void)
     report.wake = POWER_WAKE_FIRST;
     power_report_publish(&report, fake_publish);
     ok(strstr(last_payload, "\"mode\":\"off\"") && strstr(last_payload, "\"wake\":\"first\""), "mode off and the first wake are named");
+    ok(!strstr(last_payload, "wake_src") && !strstr(last_payload, "wake_allowed"), "no wake source is named until one is known");
+    report.wake_source = "act";
+    report.wake_allowed = "prev,act";
+    power_report_publish(&report, fake_publish);
+    ok(!!strstr(last_payload, "\"wake_src\":\"act\",\"wake_allowed\":[\"prev\",\"act\"]"), "@req PWR-9: the source that woke it and those armed are named");
+    report.wake_allowed = "";
+    power_report_publish(&report, fake_publish);
+    ok(!!strstr(last_payload, "\"wake_allowed\":[]"), "none armed is an empty list");
+    report.wake_source = report.wake_allowed = NULL;
     char small[40];
     int before = published;
     ok(!power_report_json(&report, small, sizeof small) && small[0] == '\0', "a buffer too small gets false and an empty string");
@@ -282,6 +291,8 @@ static void report(void)
     char names[POWER_LEASE_NAMES_MAX];
     ok(power_lease_names(POWER_LEASE_TRANSFER | POWER_LEASE_CHARACTERISATION | POWER_LEASE_CONSOLE | POWER_LEASE_STARTUP, names, sizeof names), "the four longest names held together fit their buffer");
     report.lease = names;
+    report.wake_source = "abcdefgh";
+    report.wake_allowed = "abcdefgh,bcdefghi,cdefghij,defghijk,efghijkl,fghijklm,ghijklmn,hijklmno";
     char widest[POWER_REPORT_JSON_MAX];
     ok(power_report_json(&report, widest, sizeof widest), "the widest report fits its maximum");
     printf("  widest report: %zu of %d bytes\n", strlen(widest), POWER_REPORT_JSON_MAX);
@@ -330,6 +341,54 @@ static void wake_stamps(void)
     ok(!power_lease_names(POWER_LEASE_STARTUP, small, 0), "a zero buffer gets false");
 }
 
+/* @req PWR-3: the user's switch-off of declared wake sources, a list stamped like any key. */
+static void wake_off(void)
+{
+    power_config_t config;
+    char json[POWER_CONFIG_JSON_MAX];
+    power_config_defaults(&config);
+    ok(!config.wake_off[0], "by default no source is switched off");
+    ok(parse(&config, "{\"~o\":\"h\",\"~n\":5,\"wake_off\":[\"act\", \"next\"]}") == POWER_CONFIG_APPLIED && !strcmp(config.wake_off, "act,next"),
+       "wake_off takes a list of ids");
+    ok(parse(&config, "{\"~o\":\"h\",\"~n\":4,\"wake_off\":[]}") == POWER_CONFIG_DROPPED && !strcmp(config.wake_off, "act,next"),
+       "an older stamp is dropped");
+    ok(parse(&config, "{\"~o\":\"p\",\"~n\":6,\"wake_off\":[]}") == POWER_CONFIG_APPLIED && !config.wake_off[0], "the newest change wins, an empty list too");
+    static const char *const refused[] = { "\"act\"", "[\"Act\"]", "[\"toolongid\"]", "[\"a\",1]", "[\"\"]",
+                                           "[\"a\",\"b\",\"c\",\"d\",\"e\",\"f\",\"g\",\"h\",\"i\"]" };
+    for (size_t index = 0; index < sizeof refused / sizeof refused[0]; index++) {
+        snprintf(json, sizeof json, "{\"~o\":\"h\",\"~n\":%u,\"wake_off\":%s,\"interval_s\":1200}", (unsigned) (10 + index), refused[index]);
+        ok(parse(&config, json) == POWER_CONFIG_APPLIED && !config.wake_off[0] && config.stamps[POWER_KEY_WAKE_OFF].counter == 6 &&
+           config.interval_seconds == 1200, "a value that is not a list of up to eight ids skips the key, not the message");
+        config.interval_seconds = 900;
+    }
+    ok(parse(&config, "{\"wake_off\":[\"a\"") == POWER_CONFIG_MALFORMED && parse(&config, "{\"wake_off\":[\"a\" \"b\"]}") == POWER_CONFIG_MALFORMED,
+       "a list cut short or without its commas is malformed");
+    ok(parse(&config, "{\"~o\":\"h\",\"~n\":40,\"wake_off\":[\"a1\",\"b_2\",\"c\",\"d\",\"e\",\"f\",\"g\",\"abcdefgh\"]}") == POWER_CONFIG_APPLIED &&
+       !strcmp(config.wake_off, "a1,b_2,c,d,e,f,g,abcdefgh"), "eight ids of up to eight characters are kept");
+    ok(power_config_json(&config, true, json, sizeof json) && strstr(json, "\"wake_off\":[\"a1\",\"b_2\",\"c\",\"d\",\"e\",\"f\",\"g\",\"abcdefgh\"]") &&
+       strstr(json, "\"wake_off\":\"h40\""), "stored with its stamp");
+    power_config_t back;
+    power_config_defaults(&back);
+    ok(parse(&back, json) == POWER_CONFIG_APPLIED && !strcmp(back.wake_off, config.wake_off), "and read back");
+    power_config_defaults(&config);
+    ok(power_config_json(&config, false, json, sizeof json) && strstr(json, "\"wake_off\":[]"), "shown to a person, an empty list");
+}
+
+/* Every key set at its widest and stamped at its longest: the stored text and the POWER verb's reply fit. */
+static void widest_config(void)
+{
+    power_config_t config;
+    char json[POWER_CONFIG_JSON_MAX];
+    power_config_defaults(&config);
+    ok(parse(&config, "{\"rev\":4294967295,\"~o\":\"h\",\"~n\":65535,\"sleep\":\"light\",\"interval_s\":4294967295,\"battery_every\":4294967295,"
+                      "\"change_only\":false,\"update_check_s\":4294967295,\"night\":{\"from\":\"23:59\",\"to\":\"00:00\",\"interval_s\":4294967295},"
+                      "\"low\":{\"pct\":100,\"interval_x\":4},\"crit\":{\"pct\":100},"
+                      "\"wake_off\":[\"abcdefgh\",\"bcdefghi\",\"cdefghij\",\"defghijk\",\"efghijkl\",\"fghijklm\",\"ghijklmn\",\"hijklmno\"]}") ==
+       POWER_CONFIG_APPLIED, "the widest config applies");
+    ok(power_config_json(&config, true, json, sizeof json) && power_config_json(&config, false, json, sizeof json), "the widest config fits its maximum");
+    printf("  widest config: %zu of %d bytes\n", strlen(json), POWER_CONFIG_JSON_MAX);
+}
+
 static void battery(void)
 {
     ok(power_battery_band(POWER_BAND_OK, 25, 20, 8) == POWER_BAND_OK && power_battery_band(POWER_BAND_OK, 19, 20, 8) == POWER_BAND_LOW &&
@@ -369,6 +428,8 @@ int main(void)
     storage_limits();
     report();
     wake_stamps();
+    wake_off();
+    widest_config();
     battery();
     printf("test_power_wire: %d checks, %d failed\n", checks, fails);
     return fails ? 1 : 0;

@@ -48,6 +48,7 @@ static const char *TAG = "power";
 static RTC_NOINIT_ATTR power_record_t s_record;   /* RTC slow memory: kept across deep sleep, random at power-on */
 static power_state_t s_state;
 static power_config_t s_config;
+static const char *s_wake_source;   /* the registry's name of the source that woke this wake; NULL for none or the timer */
 static uint32_t s_wake_keys;
 static int s_held[HELD_PINS_MAX];
 static int s_held_count;
@@ -189,10 +190,9 @@ void power_boot(const panel_config_t *config)
     panel_wake_start(config->keys, config->wake);
     power_wake_t wake = POWER_WAKE_FIRST;   /* power-on, a restart, an update, a crash or a bad record: stay for the window */
     if (record_kept) {
-        const char *source;
         int pin;
-        wake = panel_wake_cause(&source, &pin);
-        if (source) ESP_LOGI(TAG, "woken by %s, GPIO %d", source, pin);
+        wake = panel_wake_cause(&s_wake_source, &pin);
+        if (s_wake_source) ESP_LOGI(TAG, "woken by %s, GPIO %d", s_wake_source, pin);
     }
     power_store_load(&s_config);
     s_wake_keys = panel_wake_key_mask();
@@ -395,6 +395,9 @@ static void say_goodbye(uint32_t seconds)
         .update_refused = s_update_refused, .has_battery = s_has_battery && s_battery_due, .battery_millivolts = s_millivolts, .battery_percent = s_percent,
     };
     if (s_long_leases && power_lease_names(s_long_leases, lease, sizeof lease)) report.lease = lease;
+    report.wake_source = s_wake_source;
+    char allowed[POWER_WAKE_OFF_TEXT];
+    if (panel_wake_allowed(s_below_floor, s_config.wake_off, allowed, sizeof allowed)) report.wake_allowed = allowed;
     char json[POWER_REPORT_JSON_MAX];
     if (cap_control_goodbye && power_report_json(&report, json, sizeof json)) cap_control_goodbye(json, strlen(json));
 }
@@ -419,7 +422,7 @@ static void enter_sleep(bool work_unfinished)
              (unsigned) s_draws.total);
     say_goodbye(seconds);
     panel_display_power_down();
-    if (!panel_wake_arm_deep(seconds, s_below_floor)) {
+    if (!panel_wake_arm_deep(seconds, s_below_floor, s_config.wake_off)) {
         ESP_LOGE(TAG, "no wake source could be armed: the panel stays awake");
         return;
     }

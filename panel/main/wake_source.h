@@ -2,7 +2,7 @@
 /*
  * Wake sources per sleep mode: a registry of the sources a board declares, which of them each mode arms, which one a
  * wake came from and what the wake does. Pure logic, no IDF and no NVS: the hardware is the per-class ops table
- * (board_io in the firmware, panel/test/fake_wake_hardware.c in tests). Not linked into any image yet.
+ * (board_io in the firmware, panel/test/fake_wake_hardware.c in tests).
  * @req PWR-9
  */
 #include <stdbool.h>
@@ -111,6 +111,10 @@ wake_status_t wake_registry_add(wake_registry_t *registry, const wake_source_con
 /* Disarms what the last call armed, then arms the sources `mode` lists that the policy allows, and the timer. The control
  * channel is software and always listening: it needs no arm. */
 wake_arm_report_t wake_arm_for_mode(wake_registry_t *registry, sleep_mode_t mode, const wake_policy_t *policy);
+/* The sources wake_arm_for_mode would arm, before the hardware has its say; no hardware call. */
+uint16_t wake_allowed_mask(const wake_registry_t *registry, sleep_mode_t mode, const wake_policy_t *policy);
+/* Registry bits of the comma-separated `names` (a policy's disabled_mask); a name not registered is ignored. */
+uint16_t wake_names_mask(const wake_registry_t *registry, const char *names);
 void wake_disarm_all(wake_registry_t *registry);   /* what is armed, in the mode it was armed for */
 /* First source in board order that lists `sleeping_mode` and owns the cause; then control, then the timer. */
 bool wake_cause_resolve(const wake_registry_t *registry, const wake_hardware_cause_t *cause, sleep_mode_t sleeping_mode,

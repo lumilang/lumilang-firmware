@@ -2,6 +2,8 @@
 #include "panel_wake.h"
 
 #if defined(ESP_PLATFORM) && !PANEL_SIM
+#include <stdio.h>
+
 #include "esp_log.h"
 
 #include "board_wake.h"
@@ -122,14 +124,39 @@ uint32_t panel_wake_key_mask(void)
     return mask;
 }
 
-bool panel_wake_arm_deep(uint32_t seconds, bool below_floor)
+static wake_policy_t deep_policy(uint32_t seconds, bool below_floor, const char *wake_off)
 {
-    wake_policy_t policy = { .battery_floor = below_floor, .network_allowed = true, .timer_seconds = seconds };
+    return (wake_policy_t) { .battery_floor = below_floor, .network_allowed = true, .timer_seconds = seconds,
+                             .disabled_mask = wake_names_mask(&s_registry, wake_off) };
+}
+
+bool panel_wake_arm_deep(uint32_t seconds, bool below_floor, const char *wake_off)
+{
+    wake_policy_t policy = deep_policy(seconds, below_floor, wake_off);
     wake_arm_report_t report = wake_arm_for_mode(&s_registry, SLEEP_MODE_DEEP, &policy);
     for (int index = 0; index < s_registry.count; index++)
         if (report.refused_mask & (1u << index))
             ESP_LOGW(TAG, "%s is not armed: %s", s_registry.sources[index].name, wake_refusal_name((wake_refusal_t) report.refused_reason[index]));
     return report.may_sleep;
+}
+
+bool panel_wake_allowed(bool below_floor, const char *wake_off, char *out, size_t size)
+{
+    wake_policy_t policy = deep_policy(0, below_floor, wake_off);
+    uint16_t allowed = wake_allowed_mask(&s_registry, SLEEP_MODE_DEEP, &policy);
+    size_t used = 0;
+    if (!size) return false;
+    out[0] = '\0';
+    for (int index = 0; index < s_registry.count; index++) {
+        if (!(allowed & (1u << index))) continue;
+        int wrote = snprintf(out + used, size - used, "%s%s", used ? "," : "", s_registry.sources[index].name);
+        if (wrote < 0 || (size_t) wrote >= size - used) {
+            out[0] = '\0';
+            return false;
+        }
+        used += (size_t) wrote;
+    }
+    return true;
 }
 
 power_wake_t panel_wake_cause(const char **source, int *pin)

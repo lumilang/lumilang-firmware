@@ -82,7 +82,7 @@ static void same_calls_as_before(const int keys[POWER_KEY_SLOTS], uint32_t secon
     wake_trace_text[0] = 0;
     panel_wake_start(keys, "");
     wake_trace_text[0] = 0;
-    bool may_sleep = panel_wake_arm_deep(seconds, below_floor);
+    bool may_sleep = panel_wake_arm_deep(seconds, below_floor, "");
     char message[200];
     snprintf(message, sizeof message, "%s: the calls equal arm_wake_sources'", what);
     ok(!strcmp(before, wake_trace_text) && may_sleep, message);
@@ -107,7 +107,7 @@ static void arms_like_before(void)
     same_calls_as_before(three_keys, 86400, true, "below the battery floor");
     panel_wake_start(three_keys, "");
     wake_trace_text[0] = 0;
-    panel_wake_arm_deep(900, true);
+    panel_wake_arm_deep(900, true, "");
     ok(strstr(wake_trace_text, "esp_sleep_enable_timer_wakeup 86400000000\n") == wake_trace_text, "below the floor the timer is the long one, whatever interval was asked");
     wake_trace_text[0] = 0;
     panel_wake_start(nm_epd, "");
@@ -132,7 +132,7 @@ static void a_wake_line_arms_like_the_keys(void)
         panel_wake_start(none, cases[index].line);
         ok(!strstr(wake_trace_text, "is not a wake source"), "a line lists only what it means: nothing is refused");
         wake_trace_text[0] = 0;
-        panel_wake_arm_deep(900, false);
+        panel_wake_arm_deep(900, false, "");
         ok(!strcmp(before, wake_trace_text), "a wake= line makes the calls its keys made");
         ok(panel_wake_key_mask() == old_wake_keys(cases[index].keys), "and registers the same pads");
     }
@@ -184,10 +184,31 @@ static void the_self_test_can_fail(void)
 }
 #endif
 
+/* @req PWR-3: a source the owner switched off is not armed, and the report names only what is. */
+static void switched_off_sources_stay_unarmed(void)
+{
+#if CONFIG_IDF_TARGET_ESP32S3
+    char allowed[80];
+    panel_wake_start(none, "prev.g.2.l.u.od.c,next.g.3.l.u.od.c,act.g.5.l.u.od.c");
+    ok(panel_wake_allowed(false, "next,nope", allowed, sizeof allowed) && !strcmp(allowed, "prev,act"), "wake_off leaves next out of what is allowed");
+    wake_trace_text[0] = 0;
+    old_arm_wake_sources(old_wake_keys(three_keys) & ~(1u << 3), 900);
+    char before[sizeof wake_trace_text];
+    strcpy(before, wake_trace_text);
+    wake_trace_text[0] = 0;
+    panel_wake_arm_deep(900, false, "next,nope");
+    ok(!strncmp(before, wake_trace_text, strlen(before)), "and from the calls: the pads of prev and act only");
+    ok(strstr(wake_trace_text, "next is not armed: disabled") != NULL, "the switched-off source is said");
+    ok(panel_wake_allowed(false, "", allowed, sizeof allowed) && !strcmp(allowed, "prev,next,act"), "with nothing off every source is allowed");
+    ok(!panel_wake_allowed(false, "", allowed, 6) && !allowed[0], "a buffer too small gets false and nothing");
+#endif
+}
+
 int main(void)
 {
     arms_like_before();
     a_wake_line_arms_like_the_keys();
+    switched_off_sources_stay_unarmed();
     the_cause_names_the_key();
 #ifdef BOARD_WAKE_PAD_SELFTEST
     the_self_test_can_fail();
