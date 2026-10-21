@@ -4,6 +4,7 @@
 # @req PLG-104
 # @req PLG-105
 # @req PLG-79
+# @req PLG-108
 """
 What the store publishes about an image, checked against the image.
 
@@ -448,6 +449,61 @@ def test_apps_json_is_bounded_and_matches_the_module_bytes():
         refused("a store without apps.json is refused", "not written")
 
 
+def test_a_native_row_is_signed_and_verify_checks_it():
+    """PLG-108: a key signs exactly SIGNED_FIELDS of a non-python row; no key signs nothing; verify() refuses a bad sig, a bad shape, a tampered field."""
+    with tempfile.TemporaryDirectory() as scratch:
+        keys = []
+        for name in ("a", "b"):
+            path = Path(scratch) / f"{name}.pem"
+            subprocess.run(["openssl", "genrsa", "-out", str(path), "3072"], check=True, capture_output=True)
+            keys.append(path.read_text().strip())
+        app = {"id": "demo", "kind": "wasm", "version": "1", "requires": ["display ^1"], "runs_on": ["esp32s3"],
+               "bytes": 3, "sha256": "ab" * 32}
+        row = mkstore.app_entry(app, keys[0])
+        check("a key signs a wasm row with a 768-hex sig", bool(mkstore.SIGNATURE_PATTERN.fullmatch(row.get("sig", ""))), str(row.get("sig"))[:20])
+        check("no key signs nothing", "sig" not in mkstore.app_entry(app))
+        check("a python row stays unsigned even with a key", "sig" not in mkstore.app_entry(dict(app, kind="python"), keys[0]))
+        check("the matching key verifies it", mkstore.row_signature_verifies(row, keys[0]))
+        check("another key does not", not mkstore.row_signature_verifies(row, keys[1]))
+        for field in mkstore.SIGNED_FIELDS:
+            tampered = dict(row, **{field: ([*row[field], "x"] if isinstance(row[field], list) else f"{row[field]}x")})
+            check(f"changing {field} breaks the sig", not mkstore.row_signature_verifies(tampered, keys[0]))
+        check("the url is not covered", mkstore.row_signature_verifies(dict(row, url="apps/other.json"), keys[0]))
+
+        out = Path(scratch) / "store"
+        mkstore.build(out)
+        hidden = out / mkstore.SLUG
+        listing = json.loads((hidden / "apps.json").read_text())
+        python_row = listing["apps"][0]
+        native = dict(python_row, kind="wasm")
+        native["sig"] = mkstore.sign_row(native, keys[0])
+        previous = os.environ.get(plugc.SIGN_ENV)
+
+        def verdict(entry, key):
+            (hidden / "apps.json").write_text(json.dumps({"apps": [entry]}))
+            os.environ.pop(plugc.SIGN_ENV, None)
+            if key:
+                os.environ[plugc.SIGN_ENV] = key
+            try:
+                mkstore.verify(out)
+                return "accepted"
+            except mkstore.Broken as broken:
+                return str(broken)
+
+        try:
+            accepted = verdict(native, keys[0])
+            check("verify() accepts a signed row given the key", accepted == "accepted", accepted)
+            check("and checks only its shape without one", verdict(native, None) == "accepted")
+            check("verify() refuses a row signed by another key", "does not verify" in verdict(native, keys[1]))
+            check("verify() refuses a tampered version", "does not verify" in verdict(dict(native, version="2"), keys[0]))
+            check("verify() refuses a sig of the wrong shape", "768 lowercase hex" in verdict(dict(native, sig="ab" * 10), None))
+            check("verify() refuses an uppercase sig", "768 lowercase hex" in verdict(dict(native, sig=native["sig"].upper()), None))
+        finally:
+            os.environ.pop(plugc.SIGN_ENV, None)
+            if previous is not None:
+                os.environ[plugc.SIGN_ENV] = previous
+
+
 def main():
     for fn in (test_the_channel_names_what_the_image_says,
                test_a_dev_board_gets_the_dev_image,
@@ -460,7 +516,8 @@ def main():
                test_a_hardware_grant_is_compiled_and_shown,
                test_a_python_app_is_listed_as_pushed_and_experimental,
                test_a_psram_set_names_the_image_its_target_builds,
-               test_apps_json_is_bounded_and_matches_the_module_bytes):
+               test_apps_json_is_bounded_and_matches_the_module_bytes,
+               test_a_native_row_is_signed_and_verify_checks_it):
         print(f"{fn.__name__}:")
         fn()
     print()
