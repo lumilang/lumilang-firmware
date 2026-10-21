@@ -51,6 +51,8 @@ DECLARED = {
                           ".github/workflows/*.yml", "k8s/esp32-lab/idf-image.yml"),
     # A hint in an error message names idfcheck; the suite never runs it.
     "panel/test/lvglcmp/suite.py": (),
+    # idfcheck scans it for the pin as text; no gated job runs it, so its template paths are no job's reads.
+    "k8s/esp32-lab/bin/portable-lab.py": (),
     # A step's gate: the workflow, and the reads localgate_scope traced (patterns, which it opens nothing for).
     "tools/ci_when.py": (".github/workflows/build.yml", "tools/localgate_scope.py"),
     "tools/localgate_scope.py": (),
