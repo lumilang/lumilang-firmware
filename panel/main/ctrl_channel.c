@@ -34,6 +34,7 @@
 #include "lumilang.h"
 #include "lumilang_dump.h"
 #include "net_console.h"
+#include "nvs_usage.h"
 #include "panel.h"
 #include "panel_outputs_esp.h"
 #include "panel_gesture.h"
@@ -839,18 +840,39 @@ void ctrl_service(void)
  * the correction is a subtraction and not a state machine. */
 static int64_t s_started_us;
 
-/* Appends one printf-style field at *at, leaving *at unchanged if it would
- * not fit - the bounds-check ctrl_health()'s own UI-21 comment explains,
- * done once here instead of copied by hand at each field appended to a
- * retained topic's line. @req PLG-41 */
-static void health_append(char *out, size_t n, size_t *at, const char *fmt, ...)
+/* Appends one printf-style field at *at and says whether it fit, leaving *at
+ * unchanged if not - the bounds-check ctrl_health()'s own UI-21 comment
+ * explains, done once here instead of copied by hand at each field appended
+ * to a retained topic's line. @req PLG-41 */
+static bool health_append(char *out, size_t size, size_t *at, const char *format, ...)
 {
-    va_list ap;
-    va_start(ap, fmt);
-    int len = vsnprintf(out + *at, n - *at, fmt, ap);
-    va_end(ap);
-    if (len > 0 && (size_t) len < n - *at) {
-        *at += (size_t) len;
+    va_list arguments;
+    va_start(arguments, format);
+    int length = vsnprintf(out + *at, size - *at, format, arguments);
+    va_end(arguments);
+    if (length > 0 && (size_t) length < size - *at) {
+        *at += (size_t) length;
+        return true;
+    }
+    return false;
+}
+
+/* @req DEV-46. NVS entries and the fullest namespaces, whole or not at all: last, so a short buffer loses only this. */
+static void health_nvs(char *out, size_t size, size_t *at)
+{
+    const nvs_usage_t *usage = nvs_usage_read();
+    if (!usage) {
+        return;
+    }
+    size_t end = *at;
+    bool fits = health_append(out, size, &end, ",\"nvs\":{\"used\":%u,\"free\":%u,\"total\":%u,\"ns\":%u,\"top\":{",
+                              (unsigned) usage->used, (unsigned) usage->free, (unsigned) usage->total, (unsigned) usage->namespaces);
+    for (int rank = 0; fits && rank < NVS_USAGE_TOP && usage->top[rank].entries; rank++) {
+        fits = health_append(out, size, &end, "%s\"%s\":%u", rank ? "," : "", usage->top[rank].name,
+                             (unsigned) usage->top[rank].entries);
+    }
+    if (fits && health_append(out, size, &end, "}}")) {
+        *at = end;
     }
 }
 
@@ -1003,6 +1025,7 @@ bool ctrl_health(char *out, size_t n)
     health_append(out, n, &at, ",\"heap_int_min\":%u,\"lv_max\":%u",
                   (unsigned) heap_caps_get_minimum_free_size(MALLOC_CAP_INTERNAL), (unsigned) m.max_used);
     health_append_presence(out, n, &at);
+    health_nvs(out, n, &at);
 
     return snprintf(out + at, n - at, "}") == 1;
 }
