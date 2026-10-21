@@ -53,10 +53,9 @@ void fake_nvs_reset(void);
  * for, so the double has to be able to tell them apart. */
 void fake_nvs_restart(void);
 
-/* What nvs_flash_init() answers. ESP_ERR_NVS_NO_FREE_PAGES and
- * ESP_ERR_NVS_NEW_VERSION_FOUND are the two main.c and panel_config.c both
- * recover from by erasing; anything else they pass to ESP_ERROR_CHECK. */
-void fake_nvs_flash_fail(esp_err_t err);
+/* What nvs_flash_init() answers until an erase, or for good when
+ * `erase_clears` is false (panel_config.c's panel_nvs_start() erases on two). */
+void fake_nvs_flash_fail(esp_err_t answer, bool erase_clears);
 
 /* Write a value into the store from outside the OS, which is how a scenario
  * says "this board has been provisioned" without going through the code that

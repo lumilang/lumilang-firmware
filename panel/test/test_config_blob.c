@@ -1,7 +1,7 @@
-/* @req DEV-46 @req DEV-29 @req HW-73
+/* @req DEV-46 @req DEV-29 @req HW-73 @req DEV-21
  * The configuration blob against the real panel_config.c on the fake NVS: keys move in unchanged and go once
- * confirmed, a power cut after any write leaves a whole configuration, a bad blob boots panelprev or no board, and
- * `setup restore` still swaps. Built by the CI step in 040-dma-chunking.part; redcheck_config_blob.py breaks it.
+ * confirmed, a power cut after any write leaves a whole configuration, a bad blob boots panelprev or no board,
+ * `setup restore` still swaps, and NVS that cannot start is erased once or left down, never aborted on. Built by the CI step in 040-dma-chunking.part; redcheck_config_blob.py breaks it.
  */
 #include <stdlib.h>
 
@@ -333,6 +333,67 @@ static void variant_rewrites_one_record(void)
           "over an unreadable blob it refuses, and panelprev still boots");
 }
 
+static char s_said[160];
+static bool s_broker_takes;
+
+static bool say(const char *line)
+{
+    snprintf(s_said, sizeof(s_said), "%s", line);
+    return s_broker_takes;
+}
+
+/* NVS started on `answer` over a board set up twice; what panel_nvs_start() made of it, and how often it erased. */
+static esp_err_t start_on(esp_err_t answer, bool erase_clears, int *erases)
+{
+    remember_before();
+    fake_nvs_restart();
+    fake_nvs_flash_fail(answer, erase_clears);
+    int before = fake_nvs_erased();
+    esp_err_t started = panel_nvs_start();
+    *erases = fake_nvs_erased() - before;
+    return started;
+}
+
+/* @req DEV-21. The two recoverable answers: one erase, the settings gone, and said once a broker takes it. */
+static void recoverable_answer_erases_once_and_reports_it(esp_err_t answer, const char *name)
+{
+    panel_config_t loaded;
+    int erases = 0;
+    printf("NVS answering %s\n", name);
+    check(start_on(answer, true, &erases) == ESP_OK && erases == 1 && panel_nvs_error() == ESP_OK, "erased once, and it starts");
+    check(panel_config_load(&loaded) == ESP_ERR_NOT_FOUND && loaded.sig[0] == -1, "the settings are gone: not set up");
+    fake_nvs_restart();
+    erases = fake_nvs_erased();
+    check(panel_nvs_start() == ESP_OK && fake_nvs_erased() == erases, "a restart erases nothing more");
+    s_said[0] = 0, s_broker_takes = false;
+    panel_nvs_publish(say);
+    check(strstr(s_said, name) && strstr(s_said, "lost"), "the next connection names the erase");
+    s_said[0] = 0, s_broker_takes = true;
+    panel_nvs_publish(say);
+    check(strstr(s_said, name) != NULL, "refused, it is said again");
+    s_said[0] = 0;
+    panel_nvs_publish(say);
+    check(!s_said[0], "taken, never again");
+}
+
+/* @req DEV-21. Any other answer, or one an erase does not cure: NVS stays down and nothing aborts. */
+static void unusable_answer_leaves_the_panel_running(esp_err_t answer, bool erase_clears, int erases_expected, const char *what)
+{
+    panel_config_t loaded;
+    char id[32];
+    int erases = 0;
+    printf("NVS that stays down: %s\n", what);
+    check(start_on(answer, erase_clears, &erases) == answer && panel_nvs_error() == answer && erases == erases_expected,
+          "the start returns the answer, erasing only a recoverable one");
+    check(panel_config_load(&loaded) == answer && loaded.unset_why && strstr(loaded.unset_why, "NVS") && loaded.sig[0] == -1,
+          "the board boots not set up, needcfg naming NVS");
+    check(panel_config_store(&s_current) != ESP_OK && panel_config_keep_previous() != ESP_OK, "a setup line is refused, not stored");
+    check(panel_config_restore(id, sizeof(id)) == answer, "restore says why");
+    s_said[0] = 0, s_broker_takes = true;
+    panel_nvs_publish(say);
+    check(!s_said[0], "no erase is reported");
+}
+
 int main(void)
 {
     update_moves_every_key();
@@ -342,6 +403,11 @@ int main(void)
     restore_swaps();
     unreadable_blob_falls_back();
     variant_rewrites_one_record();
+    recoverable_answer_erases_once_and_reports_it(ESP_ERR_NVS_NO_FREE_PAGES, "ESP_ERR_NVS_NO_FREE_PAGES");
+    recoverable_answer_erases_once_and_reports_it(ESP_ERR_NVS_NEW_VERSION_FOUND, "ESP_ERR_NVS_NEW_VERSION_FOUND");
+    unusable_answer_leaves_the_panel_running(ESP_ERR_NVS_NO_FREE_PAGES, false, 1, "an erase does not cure it");
+    unusable_answer_leaves_the_panel_running(ESP_ERR_NOT_FOUND, true, 0, "no NVS partition");
+    unusable_answer_leaves_the_panel_running(ESP_FAIL, true, 0, "a flash error");
     printf(s_failures ? "%d FAILED\n" : "all passed\n", s_failures);
     return s_failures != 0;
 }

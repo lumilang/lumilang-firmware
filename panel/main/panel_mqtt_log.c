@@ -335,6 +335,7 @@ static void on_mqtt(void *arg, esp_event_base_t base, int32_t id, void *data)
          * publish is guaranteed delivery. */
         esp_mqtt_client_subscribe(s_cli, s_ota_topic, 0);
         crash_report_publish(log_say);   /* @req DEV-21 */
+        panel_nvs_publish(log_say);      /* @req DEV-21 */
         /* One more filter, and only on an image that asked for it:
          * disp/<id>/dn/ota/+ , which is begin, data and end in one
          * subscription and stays inside the `pattern read disp/%u/dn/#` the

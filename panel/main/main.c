@@ -16,7 +16,7 @@
 #include "esp_log.h"
 #include "esp_system.h"
 #include "esp_timer.h"
-#include "nvs_flash.h"
+#include "nvs.h"
 #include "freertos/FreeRTOS.h"
 #include "freertos/task.h"
 #include "lvgl.h"
@@ -323,6 +323,16 @@ static const char *BARRED_VIEW =
     "\"width\":\"fill\",\"max_lines\":4,\"text_overflow\":\"wrap\",\"text_align\":\"center\","
     "\"text\":\"This screen restarted the panel and is not shown again until a new one arrives.\"}]}}";
 
+#if PANEL_SIM
+/* @req DEV-21. Instead of the set: nothing could be kept; the health line names the error as nvs_error. */
+static const char *NVS_DOWN_VIEW =
+    "{\"lumilang\":1,\"id\":\"nvs-down\",\"root\":{\"type\":\"col\",\"width\":\"fill\",\"height\":\"fill\",\"justify\":\"center\","
+    "\"align\":\"center\",\"padding\":4,\"gap\":2,\"children\":[{\"type\":\"label\",\"text\":\"settings cannot be stored\",\"class\":\"big\"},"
+    "{\"type\":\"label\",\"width\":\"fill\",\"max_lines\":4,\"text_overflow\":\"wrap\",\"text_align\":\"center\",\"class\":\"why\","
+    "\"text\":\"NVS did not start, so nothing set here is kept. The log and the health line name the error.\"}]},"
+    "\"classes\":{\"why\":{\"font\":\"label\",\"color\":\"muted\"},\"big\":{\"font\":\"title\",\"color\":\"warn\"}}}";
+#endif
+
 static uint64_t fnv1a64(const char *text)
 {
     uint64_t h = 1469598103934665603ULL;
@@ -432,6 +442,23 @@ static const plug_entry_t *boot_open(void)
     return plug_resume(v[0] ? v : NULL, esp_reset_reason());
 }
 
+#if PANEL_SIM
+/* Out of line: its report stays off lvgl_task's frame. */
+static __attribute__((noinline)) void bench_first_screen(void)
+{
+    if (panel_nvs_error() != ESP_OK) {
+        lumilang_report_t report;
+        lumilang_load_local(NVS_DOWN_VIEW, NULL, &report);   /* @req DEV-21: the bench has no setup mode to wait in */
+    } else if (!boot_open()) {
+        /* No app to hand the screen to: a set of libraries only, or an image
+         * nobody composed a set into. Neither may leave the glass blank
+         * (DEV-9), so the view that says so goes up; on the bench there is no
+         * provisioning UI under it. */
+        render(NULL, NULL);
+    }
+}
+#endif
+
 /* How plug.c reaches the renderer: a whole view, or a state against it. */
 static void plug_hooks(void)
 {
@@ -511,13 +538,7 @@ static void lvgl_task(void *arg)
     LUMILANG_SCREEN_SET(safe_inset, panel_gesture_inset());
     apply_boot_prefs();
 
-    if (!boot_open()) {
-        /* No app to hand the screen to: a set of libraries only, or an image
-         * nobody composed a set into. Neither may leave the glass blank
-         * (DEV-9), so the view that says so goes up; on the bench there is no
-         * provisioning UI under it. */
-        render(NULL, NULL);
-    }
+    bench_first_screen();
 
     /* On once there is something on the glass. An image with no set still
      * gets them: back and home say "already home", and settings is the one
@@ -697,18 +718,6 @@ static void bench_density(void)
 }
 #endif
 
-#if PANEL_SIM
-static void bench_nvs_up(void)
-{
-    esp_err_t nv = nvs_flash_init();
-    if (nv == ESP_ERR_NVS_NO_FREE_PAGES || nv == ESP_ERR_NVS_NEW_VERSION_FOUND) {
-        ESP_ERROR_CHECK(nvs_flash_erase());
-        nv = nvs_flash_init();
-    }
-    ESP_ERROR_CHECK(nv);
-}
-#endif
-
 #if !PANEL_SIM
 /* The console comes up before the panel does, and says who this board is before anything is driven: a page holding a
  * configuration has to know which board answered before it sends a pin map to it. @req WEB-3 */
@@ -751,14 +760,13 @@ void app_main(void)
      * matters and what is still outside the window. @req MEA-2 */
     ctrl_heaptrace_boot();
     crash_report_init(), doc_guard_boot();   /* @req DEV-21 @req SEC-22 */
+    panel_nvs_start();   /* @req DEV-21: before anything reads NVS; a failure leaves the panel running */
 
 #if PANEL_SIM
     /* The bench target. There is no probe, no pin map and nobody at a console
      * holding one: the machine's panel is a fixed virtual framebuffer, so the
      * whole configuration handshake below is not merely skipped but absent -
      * there is no hardware here it could be describing. */
-    /* The store writes its channel into NVS: without this the first tap is refused with ESP_ERR_NVS_NOT_INITIALIZED. */
-    bench_nvs_up();
     display_options_boot(screen_confirm_boot());   /* @req HW-73 @req UI-119: a trial counts this boot or reverts; dtest/resume read */
 
     lv_init();

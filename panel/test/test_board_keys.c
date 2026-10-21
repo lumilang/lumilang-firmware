@@ -19,7 +19,7 @@ static void check(bool ok, const char *what)
 /* The rows a setup line stores for a 400x300 SPI panel with no touch, and no key. */
 static void store_board(const char *id)
 {
-    fake_nvs_reset();
+    fake_nvs_reset(), panel_nvs_start();
     fake_nvs_put_str(NS, "id", id);
     fake_nvs_put_i32(NS, "bus", PANEL_BUS_SPI);
     fake_nvs_put_i32(NS, "w", 400);

@@ -27,7 +27,7 @@ static void load_fixture(const char *path)
 {
     FILE *file = fopen(path, "r");
     char row[1024];
-    fake_nvs_reset();
+    fake_nvs_reset(), panel_nvs_start();
     while (file && fgets(row, sizeof(row), file)) {
         row[strcspn(row, "\n")] = 0;
         char *key = strchr(row, '\t');
@@ -82,7 +82,7 @@ static void tab5_line_loads(void)
         "expbus=1,2 expio=-1,4,-1,-1,-1,-1,-1";
     panel_config_t config;
     printf("the Tab5's setup line\n");
-    fake_nvs_reset();
+    fake_nvs_reset(), panel_nvs_start();
     CHECK(panel_setup_feed(NO_CLOCK) && panel_config_load(&config) == ESP_ERR_NOT_FOUND, "an spi line with no first signal is refused, expander or not");
     CHECK(panel_setup_feed(TAB5_LINE), "the door takes the line");
     CHECK(panel_config_load(&config) == ESP_OK && !strcmp(config.id, "m5stack-tab5") && config.width == 720 && config.sig[0] == -1,

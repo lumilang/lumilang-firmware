@@ -5,7 +5,7 @@
 
 Each mutant breaks one rule in a copy of panel/main/panel_config.c under a temporary directory, builds test_config_blob.c
 against it (PANEL_CONFIG_SOURCE) and expects it red. NOT RED, BROKEN MUTATION, or a test not green on the unbroken tree
-exits non-zero. The tree is never written. Needs cc. @req DEV-46
+exits non-zero. The tree is never written. Needs cc. @req DEV-46 @req DEV-21
 """
 
 import subprocess
@@ -36,6 +36,12 @@ MUTANTS = [
      "esp_err_t result = has == ESP_OK ? ESP_OK : erase_ns(PREV_NS);"),
     ("the move writes a key the old image never wrote", "    nvs_release_iterator(cursor);\n    return whole &&",
      "    nvs_release_iterator(cursor);\n    record_integer(sink, \"k0\", -1);\n    return whole &&"),
+    ("NVS that cannot start aborts", "    s_nvs_error = answer;\n", "    if (answer != ESP_OK) {\n        abort();\n    }\n    s_nvs_error = answer;\n"),
+    ("any answer erases NVS", "return answer == ESP_ERR_NVS_NO_FREE_PAGES || answer == ESP_ERR_NVS_NEW_VERSION_FOUND;", "return answer != ESP_OK;"),
+    ("no second start after the erase", "esp_err_t again = erased == ESP_OK ? nvs_flash_init() : erased;", "esp_err_t again = erased;"),
+    ("the erase is not remembered", "            remember_erase(answer);\n", "            (void) remember_erase;\n"),
+    ("a refused erase report is dropped", "if (line && send(line) && nvs_open(", "if (line && (send(line) || 1) && nvs_open("),
+    ("a load reads past NVS that is down", 'if (s_nvs_error != ESP_OK) {   /* @req DEV-21 */\n        unset(', "if (0) {\n        unset("),
 ]
 
 

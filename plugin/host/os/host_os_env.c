@@ -6,6 +6,7 @@
  */
 #include <stdio.h>
 
+#include "nvs_flash.h"
 #include "lvgl.h"
 
 #include "host_os_env.h"
@@ -39,6 +40,7 @@ void host_os_store_board(int32_t w, int32_t h, const char *id)
     fake_nvs_put_u8("panelcfg", "bgr", 1);
     fake_nvs_put_i32("panelcfg", "tsda", 38);
     fake_nvs_put_i32("panelcfg", "tscl", 39);
+    nvs_flash_init();   /* app_main's panel_nvs_start() comes later; the digest below is written now */
     screen_confirm_bench_kept();   /* @req HW-73: the bench's own board, no install to test */
 }
 

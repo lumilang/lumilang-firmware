@@ -864,6 +864,9 @@ static void health_nvs(char *out, size_t size, size_t *at)
 {
     const nvs_usage_t *usage = nvs_usage_read();
     if (!usage) {
+        if (panel_nvs_error() != ESP_OK) {   /* @req DEV-21 */
+            health_append(out, size, at, ",\"nvs_error\":\"%s\"", esp_err_to_name(panel_nvs_error()));
+        }
         return;
     }
     size_t end = *at;

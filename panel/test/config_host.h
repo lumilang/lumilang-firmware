@@ -3,10 +3,6 @@
 #include <stdio.h>
 #include <stdlib.h>
 
-void host_error_check_failed(esp_err_t result, const char *expression, const char *file, int line)
-{
-    fprintf(stderr, "%s:%d: %s = %d\n", file, line, expression, result);
-    abort();
-}
+const char *esp_err_to_name(esp_err_t code) { (void) code; return "an ESP-IDF error"; }   /* only logged here */
 
 void screen_confirm_carry(const panel_config_t *before) { (void) before; }   /* screen_confirm.c's: no trial here */

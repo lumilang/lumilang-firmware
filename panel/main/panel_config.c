@@ -775,15 +775,72 @@ static const char *blob_problem(esp_err_t got)
          : got == ESP_ERR_INVALID_CRC     ? "corrupt (CRC)" : "unreadable";
 }
 
-static void nvs_up(void)
+/* @req DEV-21 begin */
+/* An erase loses every setting: it is remembered under ERASED_NS until a broker connection reported it. */
+#define ERASED_NS  "nvserased"
+#define ERASED_KEY "why"
+
+static esp_err_t s_nvs_error;   /* ESP_OK, or why NVS did not start this boot */
+
+static bool nvs_recoverable(esp_err_t answer)
 {
-    esp_err_t err = nvs_flash_init();
-    if (err == ESP_ERR_NVS_NO_FREE_PAGES || err == ESP_ERR_NVS_NEW_VERSION_FOUND) {
-        ESP_ERROR_CHECK(nvs_flash_erase());
-        err = nvs_flash_init();
-    }
-    ESP_ERROR_CHECK(err);
+    return answer == ESP_ERR_NVS_NO_FREE_PAGES || answer == ESP_ERR_NVS_NEW_VERSION_FOUND;
 }
+
+static void remember_erase(esp_err_t why)
+{
+    nvs_handle_t handle;
+    if (nvs_open(ERASED_NS, NVS_READWRITE, &handle) == ESP_OK) {
+        nvs_set_i32(handle, ERASED_KEY, why);
+        nvs_commit(handle);
+        nvs_close(handle);
+    }
+}
+
+esp_err_t panel_nvs_start(void)
+{
+    esp_err_t answer = nvs_flash_init();
+    if (nvs_recoverable(answer)) {
+        ESP_LOGW(TAG, "NVS answered %s: erasing it, so every setting stored on it is lost", esp_err_to_name(answer));
+        esp_err_t erased = nvs_flash_erase();
+        esp_err_t again = erased == ESP_OK ? nvs_flash_init() : erased;
+        if (again == ESP_OK) {
+            remember_erase(answer);
+        }
+        answer = again;
+    }
+    if (answer != ESP_OK) {
+        ESP_LOGE(TAG, "NVS cannot start (%s): nothing is stored or kept this boot", esp_err_to_name(answer));
+    }
+    s_nvs_error = answer;
+    return answer;
+}
+
+esp_err_t panel_nvs_error(void)
+{
+    return s_nvs_error;
+}
+
+void panel_nvs_publish(bool (*send)(const char *line))
+{
+    nvs_handle_t handle;
+    int32_t why = ESP_OK;
+    if (nvs_open(ERASED_NS, NVS_READONLY, &handle) != ESP_OK) {
+        return;
+    }
+    nvs_get_i32(handle, ERASED_KEY, &why);
+    nvs_close(handle);
+    /* Literals, not a formatted buffer: this runs on the MQTT task, beside the publish's own depth. */
+    const char *line = why == ESP_ERR_NVS_NO_FREE_PAGES     ? "nvs: erased at boot (ESP_ERR_NVS_NO_FREE_PAGES), so the settings stored on it were lost"
+                     : why == ESP_ERR_NVS_NEW_VERSION_FOUND ? "nvs: erased at boot (ESP_ERR_NVS_NEW_VERSION_FOUND), so the settings stored on it were lost"
+                                                            : NULL;
+    if (line && send(line) && nvs_open(ERASED_NS, NVS_READWRITE, &handle) == ESP_OK) {
+        nvs_erase_all(handle);
+        nvs_commit(handle);
+        nvs_close(handle);
+    }
+}
+/* @req end */
 
 /* @req DEV-46. A blob that cannot be read boots "panelprev", else no board, and says so once. */
 static esp_err_t load_previous_instead(esp_err_t got, panel_config_t *out)
@@ -801,7 +858,10 @@ static esp_err_t load_previous_instead(esp_err_t got, panel_config_t *out)
 esp_err_t panel_config_load(panel_config_t *out)
 {
     static bool settled;
-    nvs_up();
+    if (s_nvs_error != ESP_OK) {   /* @req DEV-21 */
+        unset(out, "NVS cannot start, so no configuration is stored or kept");
+        return s_nvs_error;
+    }
     if (!settled) {
         settled = true;
         panel_config_settle();
@@ -964,17 +1024,9 @@ static void put_fields(config_sink_t *sink, const panel_config_t *config)
 /* Written whole as one blob, which ESP-IDF replaces whole: a cut leaves the old configuration or the new one. */
 static esp_err_t store_ns(const char *ns, const panel_config_t *c)
 {
-    esp_err_t result = nvs_flash_init();
-    if (result == ESP_ERR_NVS_NO_FREE_PAGES || result == ESP_ERR_NVS_NEW_VERSION_FOUND) {
-        nvs_flash_erase();
-        result = nvs_flash_init();
-    }
-    if (result != ESP_OK) {
-        return result;
-    }
     config_sink_t sink = SINK_EMPTY;
     put_fields(&sink, c);
-    result = write_namespace(ns, &sink, NULL);
+    esp_err_t result = write_namespace(ns, &sink, NULL);
     free(sink.bytes);
     return result;
 }
@@ -1018,7 +1070,6 @@ esp_err_t panel_config_forget(void)
 
 esp_err_t panel_config_keep_previous(void)
 {
-    nvs_up();
     panel_config_t cur;
     esp_err_t got = read_ns(NS, &cur);
     if (got == ESP_OK) {
@@ -1030,19 +1081,19 @@ esp_err_t panel_config_keep_previous(void)
 
 esp_err_t panel_config_previous(panel_config_t *out)
 {
-    nvs_up();
     return read_ns(PREV_NS, out);
 }
 
 esp_err_t panel_config_forget_previous(void)
 {
-    nvs_up();
     return erase_ns(PREV_NS);
 }
 
 esp_err_t panel_config_restore(char *id, size_t n)
 {
-    nvs_up();
+    if (s_nvs_error != ESP_OK) {   /* @req DEV-21 */
+        return s_nvs_error;
+    }
     nvs_handle_t h;
     if (nvs_open(PREV_NS, NVS_READONLY, &h) != ESP_OK) {
         return ESP_ERR_NOT_FOUND;        /* no setup line ever replaced one */

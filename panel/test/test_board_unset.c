@@ -85,7 +85,7 @@ static void stays_unset(const char *what, const char *why)
 
 static void store_rows(const char *id, int bus, int width, int height, int first_signal)
 {
-    fake_nvs_reset();
+    fake_nvs_reset(), panel_nvs_start();
     fake_nvs_put_str("panelcfg", "id", id);
     fake_nvs_put_i32("panelcfg", "bus", bus);
     fake_nvs_put_i32("panelcfg", "w", width);
@@ -95,7 +95,7 @@ static void store_rows(const char *id, int bus, int width, int height, int first
 
 static void test_nothing_usable_stored(void)
 {
-    fake_nvs_reset();
+    fake_nvs_reset(), panel_nvs_start();
     stays_unset("an empty store is no board", "no stored configuration");
     fake_nvs_put_i32("panelcfg", "w", 400);
     stays_unset("a namespace with no id is no board", "the stored configuration has no id");
@@ -139,7 +139,7 @@ static void test_stored_boards_start(void)
     for (size_t board = 0; board < sizeof(BOARDS) / sizeof(BOARDS[0]); board++) {
         char line[SETUP_LINE_MAX], what[96];
         panel_config_t config;
-        fake_nvs_reset();
+        fake_nvs_reset(), panel_nvs_start();
         snprintf(line, sizeof(line), "%s", BOARDS[board].line);
         dispatch(line);
         bool started = boots(&config);
@@ -154,7 +154,7 @@ static void test_exact_values_survive(void)
 {
     char line[SETUP_LINE_MAX];
     panel_config_t config;
-    fake_nvs_reset();
+    fake_nvs_reset(), panel_nvs_start();
     snprintf(line, sizeof(line), "%s", TAB5_LINE);
     dispatch(line);
     CHECK(boots(&config) && s_started.width == 720 && s_started.height == 1280 && s_started.sig[1] == 22 && s_started.dsi_lanes == 2 &&
@@ -170,7 +170,7 @@ static void test_wide_dsi_line_stores_the_old_default(void)
 {
     char line[SETUP_LINE_MAX];
     panel_config_t config;
-    fake_nvs_reset();
+    fake_nvs_reset(), panel_nvs_start();
     snprintf(line, sizeof(line), "%s", BOARDS[2].line);
     dispatch(line);
     CHECK(boots(&config) && !strcmp(s_started.controller, "EK79007") && s_started.bus == PANEL_BUS_DSI && s_started.sig[0] == 33 &&
@@ -205,7 +205,7 @@ static void test_unset_report_repeats(void)
     fflush(stdout);
     FILE *capture = tmpfile(), *out = stdout;
     stdout = capture;
-    fake_nvs_reset();
+    fake_nvs_reset(), panel_nvs_start();
     panel_setup_start();
     panel_setup_wait("no stored configuration");
     host_task_pump();
@@ -236,7 +236,7 @@ static bool brings_up(const char *line, const char **why)
 {
     char copy[SETUP_LINE_MAX];
     panel_config_t config;
-    fake_nvs_reset();
+    fake_nvs_reset(), panel_nvs_start();
     snprintf(copy, sizeof(copy), "%s", line);
     dispatch(copy);
     s_link_calls = 0;

@@ -87,6 +87,7 @@ static int       s_n;
 static handle_t  s_handle[MAX_HANDLES];
 static bool      s_inited;
 static esp_err_t s_init_err;
+static bool      s_init_stuck;   /* an erase does not clear s_init_err */
 static int       s_commits;
 static int       s_erases;
 static int       s_refuse_writes;
@@ -183,12 +184,7 @@ static handle_t *held(nvs_handle_t h)
 esp_err_t nvs_flash_init(void)
 {
     if (s_init_err != ESP_OK) {
-        esp_err_t err = s_init_err;
-        /* The two errors main.c recovers from are recovered from by erasing,
-         * and an erase clears the fault - otherwise the recovery loop in
-         * app_main() would never terminate, which is not what the device
-         * does. */
-        return err;
+        return s_init_err;
     }
     s_inited = true;
     return ESP_OK;
@@ -197,7 +193,7 @@ esp_err_t nvs_flash_init(void)
 esp_err_t nvs_flash_erase(void)
 {
     drop_all();
-    s_init_err = ESP_OK;
+    s_init_err = s_init_stuck ? s_init_err : ESP_OK;
     s_erases++;
     return ESP_OK;
 }
@@ -564,6 +560,7 @@ void fake_nvs_reset(void)
     s_erases = 0;
     s_refuse_writes = 0;
     s_init_err = ESP_OK;
+    s_init_stuck = false;
     s_inited = false;
     memset(s_handle, 0, sizeof(s_handle));
 }
@@ -578,7 +575,11 @@ void fake_nvs_restart(void)
     s_cut = false;
 }
 
-void fake_nvs_flash_fail(esp_err_t err) { s_init_err = err; }
+void fake_nvs_flash_fail(esp_err_t answer, bool erase_clears)
+{
+    s_init_err = answer;
+    s_init_stuck = !erase_clears;
+}
 
 void fake_nvs_put_str(const char *ns, const char *key, const char *value)
 {
