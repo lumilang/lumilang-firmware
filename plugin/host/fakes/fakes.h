@@ -399,6 +399,7 @@ void fake_mqtt_refuse(int code);                      /* CONNACK refused: ERROR,
 void fake_mqtt_disconnect(void);                       /* MQTT_EVENT_DISCONNECTED */
 void fake_mqtt_connect_resumed(void);                  /* CONNECTED with the session-present flag */
 void fake_mqtt_subscribed(void);                       /* MQTT_EVENT_SUBSCRIBED */
+void fake_mqtt_subscription_refused(const char *topic); /* SUBACK 0x80 for that topic's newest subscribe */
 int  fake_mqtt_subscribe_qos(const char *topic);       /* the QoS of the newest subscribe on it, or -1 */
 int  fake_mqtt_subscribe_rank(const char *topic);      /* 0 for the first topic subscribed, or -1: the order a broker replays retained messages in */
 bool fake_mqtt_keeps_session(void);                    /* the last client asked for a session kept across connects */

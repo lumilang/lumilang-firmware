@@ -187,6 +187,7 @@ static bool s_connected;
 /* Why the broker last refused this client, until it accepts; survives the
  * DISCONNECTED esp-mqtt raises right after. @req WEB-16 */
 static const char *s_refused;
+static int s_dn_subscription;   /* the msg_id of this session's dn/ctrl subscribe */
 /* Where the connection is for cap_mqtt_state(); JOINING/LOST/REACHING are one
  * recorded value refined from the network on each ask. @req WEB-16 */
 static cap_mqtt_state_t s_state;
@@ -757,7 +758,7 @@ static void on_connected(bool session_kept)
     s_had_net = true;
     cap_control_link_event(CAP_CONTROL_LINK_UP);
     subscribe_all();
-    esp_mqtt_client_subscribe(s_client, s_dn, 0);   /* last: the control channel is the one a link is judged by */
+    s_dn_subscription = esp_mqtt_client_subscribe(s_client, s_dn, 0);   /* last: the control channel is the one a link is judged by */
     /* A wake that found its session and its retained presence from the last wake says none of it again. */
     bool resumed = session_kept && cap_control_sleep_kind() == CAP_CONTROL_SLEEP_RESUMED;
     if (!resumed) {
@@ -790,15 +791,31 @@ static const char *refusal(esp_mqtt_connect_return_code_t code)
     }
 }
 
+static void refused_by_broker(const char *why)
+{
+    s_refused = why;
+    s_state = CAP_MQTT_REFUSED;
+    cap_control_link_set("broker refused: %s", why);
+}
+
 static void on_error(const esp_mqtt_error_codes_t *err)
 {
     if (err && err->error_type == MQTT_ERROR_TYPE_CONNECTION_REFUSED) {
-        s_refused = refusal(err->connect_return_code);
-        s_state = CAP_MQTT_REFUSED;
-        cap_control_link_set("broker refused: %s", s_refused);
+        refused_by_broker(refusal(err->connect_return_code));
         return;
     }
     ESP_LOGW(TAG, "transport error (esp-tls 0x%x)", err ? err->esp_tls_last_esp_err : 0);
+}
+
+/* esp-mqtt raises a refused SUBACK as SUBSCRIBED, not MQTT_EVENT_ERROR; a deaf panel must not claim `mqtt up`. @req WEB-16 */
+static void on_subscribed(const esp_mqtt_event_t *event)
+{
+    if (event->error_handle && event->error_handle->error_type == MQTT_ERROR_TYPE_SUBSCRIBE_FAILED &&
+        event->msg_id == s_dn_subscription) {
+        ESP_LOGE(TAG, "broker refused the subscription to %s", s_dn);
+        refused_by_broker("control topic");
+    }
+    cap_control_link_event(CAP_CONTROL_LINK_SUBSCRIBED);
 }
 
 static void on_event(void *arg, esp_event_base_t base, int32_t id, void *data)
@@ -813,7 +830,7 @@ static void on_event(void *arg, esp_event_base_t base, int32_t id, void *data)
         break;
 
     case MQTT_EVENT_SUBSCRIBED:
-        cap_control_link_event(CAP_CONTROL_LINK_SUBSCRIBED);
+        on_subscribed(e);
         break;
 
     case MQTT_EVENT_DISCONNECTED:

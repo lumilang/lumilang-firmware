@@ -2,7 +2,8 @@
  *
  * A broker that refuses the credentials is named as refused in the settings
  * sheet, through the DISCONNECTED that follows, until a connect succeeds; and
- * cap_mqtt_state() says where the connection is, for the glass.
+ * cap_mqtt_state() says where the connection is, for the glass. A refused
+ * dn/ctrl subscription is a refusal too, never `mqtt up`.
  */
 #include <string.h>
 
@@ -49,6 +50,16 @@ int main(void)
     link_is("broker refused: broker unavailable", "another refusal names its own reason");
 
     fake_mqtt_connect();
+    state_is(CAP_MQTT_UP, NULL, "accepted: up");
+    fake_mqtt_subscription_refused("disp/" FAKE_IDENT_ID "/dn/config/power");
+    state_is(CAP_MQTT_UP, NULL, "a refused subscription to another topic leaves the link up");
+    fake_mqtt_subscription_refused("disp/" FAKE_IDENT_ID "/dn/ctrl");
+    link_is("broker refused: control topic", "a refused control topic is named, not \"mqtt up\"");
+    state_is(CAP_MQTT_REFUSED, "control topic", "a deaf panel is refused, with the reason");
+    fake_mqtt_disconnect();
+    link_is("broker refused: control topic", "and stays named through the drop");
+    fake_mqtt_connect();
+    fake_mqtt_subscribed();
     state_is(CAP_MQTT_UP, NULL, "accepted: up");
     fake_mqtt_disconnect();
     link_is("mqtt down", "once accepted, a later drop is a drop again");

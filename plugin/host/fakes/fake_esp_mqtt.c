@@ -69,7 +69,7 @@ static char s_last_subscribe_topic[128];
 static char s_will_topic[128], s_will_msg[64];
 static int  s_will_qos, s_will_retain;
 static int  s_last_subscribe_qos;
-static struct { char topic[128]; int qos; } s_sub_qos[12];   /* the newest subscribe on each topic */
+static struct { char topic[128]; int qos, message_id; } s_sub_qos[12];   /* the newest subscribe on each topic */
 /* A watch on whose name the client dials and speaks under: anything else is a stray, and the first is kept. */
 static char s_watch[64];
 static int  s_strays;
@@ -322,6 +322,7 @@ int esp_mqtt_client_subscribe(esp_mqtt_client_handle_t client,
     while (slot < 11 && s_sub_qos[slot].topic[0] && strcmp(s_sub_qos[slot].topic, topic ? topic : "")) slot++;
     snprintf(s_sub_qos[slot].topic, sizeof s_sub_qos[slot].topic, "%s", topic ? topic : "");
     s_sub_qos[slot].qos = qos;
+    s_sub_qos[slot].message_id = s_subscribe_count;
     return s_subscribe_count;
 }
 
@@ -482,6 +483,7 @@ int  fake_mqtt_out_buffer_size(void)        { return s_last_out_buffer_size; }
 
 static esp_mqtt_error_codes_t *s_error;   /* the next event's error_handle */
 static bool s_retained;                   /* the next data event is a retained replay */
+static int  s_message_id;                 /* the next event's msg_id */
 
 static void deliver(esp_mqtt_event_id_t id, char *topic, char *data, int data_len,
                     int total_data_len, int offset)
@@ -498,6 +500,7 @@ static void deliver(esp_mqtt_event_id_t id, char *topic, char *data, int data_le
         .current_data_offset = offset,
         .topic = topic,
         .topic_len = topic ? (int) strlen(topic) : 0,
+        .msg_id = s_message_id,
         .session_present = s_session_present,
         .error_handle = s_error,
         .retain = s_retained,
@@ -522,6 +525,19 @@ void fake_mqtt_connect_resumed(void)
 void fake_mqtt_subscribed(void)
 {
     deliver(MQTT_EVENT_SUBSCRIBED, NULL, NULL, 0, 0, 0);
+}
+
+/* A SUBACK refusing `topic`'s newest subscribe as esp-mqtt v1.1.0 deliver_suback() raises it: SUBSCRIBED, error_type set. */
+void fake_mqtt_subscription_refused(const char *topic)
+{
+    unsigned char codes[] = {0x80};
+    esp_mqtt_error_codes_t error = {.error_type = MQTT_ERROR_TYPE_SUBSCRIBE_FAILED};
+    for (int slot = 0; slot < 12 && s_sub_qos[slot].topic[0]; slot++)
+        if (!strcmp(s_sub_qos[slot].topic, topic)) s_message_id = s_sub_qos[slot].message_id;
+    s_error = &error;
+    deliver(MQTT_EVENT_SUBSCRIBED, NULL, (char *) codes, 1, 1, 0);
+    s_error = NULL;
+    s_message_id = 0;
 }
 
 int fake_mqtt_subscribe_qos(const char *topic)
