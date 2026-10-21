@@ -292,10 +292,14 @@ static void render_result(const plug_entry_t *app, esp_err_t err, const lumilang
         snprintf(counts + n, sizeof(counts) - (size_t) n, ",\"line\":%d,\"col\":%d",
                  rep->err_line, rep->err_col);
     plug_set_render_result(err, counts);
-    if (err != ESP_OK) {
+    static const plug_entry_t *said_app;   /* the same refusal again is said once: a state may move every second */
+    static esp_err_t said_error = ESP_OK;
+    if (err != ESP_OK && (app != said_app || err != said_error)) {
         ESP_LOGE(TAG, "%s did not render (%s) at line %d, column %d", app ? app->id : "the empty view",
                  esp_err_to_name(err), rep->err_line, rep->err_col);
     }
+    said_app = app;
+    said_error = err;
 }
 
 /* The one place a view reaches the screen. plug.c calls this on every open,

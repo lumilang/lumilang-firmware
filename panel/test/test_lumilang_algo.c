@@ -1187,6 +1187,29 @@ static void a_refused_redraw_puts_the_previous_document_back(void)
           "and the panel takes the next document that does fit");
 }
 
+/* A refused document asked for again with a new state - a clock's every second - is refused without
+ * being built again, until the pool has more room than at the refusal. @req CAP-1 */
+static void a_refused_document_is_not_rebuilt_every_state(void)
+{
+    lumilang_report_t report;
+    const char *big = column_of(40, "{\"type\":\"slider\"}");   /* about 36 KB: past 20,000 B, inside the pool */
+    world(480, 320, 150, "rect");
+    lvmock_free_measured();
+    lumilang_load(DOC_A, NULL, &report);
+    lvmock_free_report(20000);
+    ok_eq(lumilang_load(big, "{\"t\":1}", &report), ESP_ERR_NO_MEM, "a document past the pool is refused");
+    lvmock_trace_reset();
+    ok_eq(lumilang_load(big, "{\"t\":2}", &report), ESP_ERR_NO_MEM, "asked again with the next state");
+    ok_eq(lvmock_created(), 0, "it is refused before anything is built");
+    lvmock_free_report(20600);   /* the refused build's own screen gone again: a little more, not enough */
+    lvmock_trace_reset();
+    ok_eq(lumilang_load(big, "{\"t\":3}", &report), ESP_ERR_NO_MEM, "a few hundred bytes more free");
+    ok_eq(lvmock_created(), 0, "is still not enough to try again");
+    lvmock_free_measured();
+    ok_eq(lumilang_load(big, "{\"t\":4}", &report), ESP_OK, "and built once the pool has room");
+    lumilang_load(DOC_A, NULL, &report);
+}
+
 /* The floor under DEV-9, which no other tier has ever executed: the screen is
  * gone, the replacement was refused, and the previous document will not go
  * back up either. Two objects and a legible sentence, rather than a blank -
@@ -2265,6 +2288,7 @@ int main(void)
     a_redraw_deletes_first();
     a_refused_redraw_puts_the_previous_document_back();
     a_refused_redraw_keeps_the_animation();
+    a_refused_document_is_not_rebuilt_every_state();
     a_refusal_that_cannot_be_undone_says_so();
     an_unchanged_document_is_not_rebuilt();
     a_geometry_only_points_expr_moves_when_its_box_is_resized();
