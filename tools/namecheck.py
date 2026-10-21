@@ -443,7 +443,12 @@ def merge_base(reference):
             continue
         # On a clean main the commit just pushed is the one to judge.
         if base == head and not git("status", "--porcelain", "--untracked-files=no").strip():
-            return git("rev-parse", "HEAD^").strip()
+            try:
+                return git("rev-parse", "--verify", "HEAD^").strip()
+            except CannotRun:
+                print("namecheck: HEAD has no parent here (a shallow clone with no commit of its own), "
+                      "so there is nothing to grade", file=sys.stderr)
+                return head
         return base
     raise CannotRun("no merge base: neither origin/main nor main resolves (give --base REF)")
 
@@ -757,6 +762,13 @@ def loader_source(statement):
             "module.ROOT = pathlib.Path('.').resolve(); " + statement)
 
 
+def run_loader(loader, scratch, *arguments):
+    """Run `loader` in the scratch repository, away from CI's real step summary."""
+    environment = {key: value for key, value in os.environ.items() if key != "GITHUB_STEP_SUMMARY"}
+    return subprocess.run([sys.executable, "-I", "-c", loader, *arguments], cwd=scratch,
+                          capture_output=True, text=True, env=environment)
+
+
 def selftest_moved(expect):
     with tempfile.TemporaryDirectory() as scratch:
         git_in_scratch = scratch_git(scratch)
@@ -773,10 +785,25 @@ def selftest_moved(expect):
         git_in_scratch("add", "-A")
         git_in_scratch("commit", "-qm", "move")
         loader = loader_source("print(module.added_lines('HEAD~1'))")
-        run = subprocess.run([sys.executable, "-I", "-c", loader], cwd=scratch, capture_output=True, text=True)
+        run = run_loader(loader, scratch)
         # line 1 moved (indent differs), 2 edited, 3 moved, 4 a second copy of one removed line, 5 moved from a deleted file
         expect("moved lines are not judged, edited and duplicated ones are",
                (run.returncode, run.stdout.strip()), (0, "{'dst.c': {2, 4}}"))
+
+
+def selftest_shallow(expect):
+    with tempfile.TemporaryDirectory() as scratch:
+        git_in_scratch = scratch_git(scratch)
+        origin = Path(scratch) / "origin"
+        origin.mkdir()
+        git_in_scratch("-C", str(origin), "init", "-q", "-b", "main")
+        for message in ("base", "tip"):
+            git_in_scratch("-C", str(origin), "commit", "-q", "--allow-empty", "-m", message)
+        git_in_scratch("clone", "-q", "--depth", "1", f"file://{origin}", "clone")
+        loader = loader_source("sys.exit(module.main(['check']))")
+        run = run_loader(loader, Path(scratch) / "clone")
+        expect("a depth-1 clone at main with no own commit grades nothing and passes",
+               (run.returncode, "nothing to grade" in run.stderr), (0, True))
 
 
 def selftest_diff(expect):
@@ -793,19 +820,16 @@ def selftest_diff(expect):
         git_in_scratch("commit", "-qm", "change")
         loader = loader_source("module.ENFORCING = sys.argv[1] == 'enforce'; "
                                "sys.exit(module.main(['check', '--base', 'HEAD~1'] + sys.argv[2:]))")
-        advisory = subprocess.run([sys.executable, "-I", "-c", loader, "advisory"], cwd=scratch,
-                                  capture_output=True, text=True)
+        advisory = run_loader(loader, scratch, "advisory")
         expect("advisory: findings print, exit 0", (advisory.returncode, "advisory" in advisory.stdout), (0, True))
-        run = subprocess.run([sys.executable, "-I", "-c", loader, "enforce"], cwd=scratch,
-                             capture_output=True, text=True)
+        run = run_loader(loader, scratch, "enforce")
         expect("enforcing: exit", run.returncode, 1)
         expect("end to end: old violation untouched", "old.c" in run.stdout, False)
         expect("end to end: new violation named", "bfp_core.c:1:5: `bfp_new`" in run.stdout, True)
         expect("end to end: new file name", "bfp_core.c:1:1: new file name" in run.stdout, True)
 
         def rdjson_run(mode, *extra):
-            result = subprocess.run([sys.executable, "-I", "-c", loader, mode, "--format", "rdjson", *extra],
-                                    cwd=scratch, capture_output=True, text=True)
+            result = run_loader(loader, scratch, mode, "--format", "rdjson", *extra)
             expect(f"rdjson {mode} run could run", result.returncode in (0, 1), True)
             return result, json.loads(result.stdout)
 
@@ -833,6 +857,7 @@ def command_selftest(_):
     selftest_sources(word_list, expect)
     selftest_diagnostics(expect)
     selftest_moved(expect)
+    selftest_shallow(expect)
     selftest_diff(expect)
     for failure in failures:
         print("namecheck selftest FAIL:", failure)

@@ -592,11 +592,14 @@ def stacked_base_case():
     """A stack, from both ends: the pull request this branch is built on is in
     its history, and the one built on this branch has this branch in ITS
     history. Both are the same allocation seen twice. Uses the repo's own
-    commits - a parent, an unrelated empty-tree commit, and a sha nothing has.
+    commits - a parent, HEAD itself, and a sha nothing has.
     Returns the number of failures."""
     bad = 0
-    parent = git("rev-parse", "HEAD~1", check=False).strip()
-    if parent and built_on(parent):
+    parent = git("rev-parse", "--verify", "--quiet", "HEAD~1", check=False).strip()
+    if not parent and deepen.is_shallow(ROOT):
+        print("  skip  HEAD has no parent in this shallow clone, so no base to test "
+              "(tools/lab-deepen commit HEAD~1 brings one)")
+    elif parent and built_on(parent):
         print("  ok    a pull request this branch is built on is its base")
     else:
         bad += 1
