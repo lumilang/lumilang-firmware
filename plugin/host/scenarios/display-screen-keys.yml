@@ -1,0 +1,190 @@
+# Keys alone, no touch: the sheet, its Display row, every Display control in focus order, a staged pick, and back out.
+#
+# a scenario is a file, not a script:
+# @req LAB-6
+# every millisecond below is on the harness's own clock:
+# @req LAB-7
+# and the screen itself:
+# @req UI-119
+#
+#     python3 plugin/host/harness.py os --scenario \
+#         plugin/host/scenarios/display-screen-keys.yml --out /tmp/display-screen-keys
+
+scenario: display-screen-keys
+title: Keys alone open the Display screen from the sheet, focus each of its controls and leave it
+
+panel:
+  size: 320x240
+  shape: rect
+  nav: buttons
+  keys: {prev: 2, next: 3, act: 5}
+  touch: false
+  dpi: 133
+
+time:
+  tick: 33
+  settle: 3000
+
+wifi:
+  creds: true
+  join: false
+
+images:
+  - name: current
+    set: [launcher, plugin-manager, samsung-tv]
+    version: 0.2.0
+    boots: true
+
+# `hit` on a key step is the node focused after it.
+steps:
+  - name: to-the-bar
+    do: key
+    target: next
+    hold_ms: 700
+    expect:
+      hit: sys_nav
+  - name: into-the-bar
+    do: key
+    target: act
+    expect:
+      hit: nav_back
+  - name: to-home
+    do: key
+    target: next
+    expect:
+      hit: nav_home
+  - name: to-settings
+    do: key
+    target: next
+    expect:
+      hit: nav_settings
+  - name: open-sheet
+    do: key
+    target: act
+    expect:
+      hit: set_close
+      dispatched: [sys.settings]
+  - name: row-home
+    do: key
+    target: next
+    expect:
+      hit: set_home
+  - name: row-wifi
+    do: key
+    target: next
+    expect:
+      hit: set_wifi
+  - name: row-nav
+    do: key
+    target: next
+    expect:
+      hit: set_nav
+  - name: row-fps
+    do: key
+    target: next
+    expect:
+      hit: set_fps
+  - name: row-rotation
+    do: key
+    target: next
+    expect:
+      hit: set_rot
+  - name: row-test
+    do: key
+    target: next
+    expect:
+      hit: set_dtest
+  - name: row-display
+    do: key
+    target: next
+    expect:
+      hit: set_display
+  - name: open-display
+    do: key
+    target: act
+    expect:
+      hit: display_test
+      present: [display_screen]
+      absent: [set_close]
+  - name: close
+    do: key
+    target: next
+    expect:
+      hit: display_close
+  - name: rotation
+    do: key
+    target: next
+    expect:
+      hit: display_rot
+  - name: swap-xy
+    do: key
+    target: next
+    expect:
+      hit: display_swap_xy
+  - name: mirror-x
+    do: key
+    target: next
+    expect:
+      hit: display_mirror_x
+  - name: mirror-y
+    do: key
+    target: next
+    expect:
+      hit: display_mirror_y
+  - name: invert
+    do: key
+    target: next
+    expect:
+      hit: display_invert
+  - name: colour-order
+    do: key
+    target: next
+    expect:
+      hit: display_bgr
+  - name: byte-order
+    do: key
+    target: next
+    expect:
+      hit: display_swap_bytes
+  - name: gap-x-less
+    do: key
+    target: next
+    expect:
+      hit: display_gap_x_less
+  - name: gap-x-more
+    do: key
+    target: next
+    expect:
+      hit: display_gap_x_more
+  - name: gap-y-less
+    do: key
+    target: next
+    expect:
+      hit: display_gap_y_less
+  - name: gap-y-more
+    do: key
+    target: next
+    expect:
+      hit: display_gap_y_more
+  - name: backlight-polarity
+    do: key
+    target: next
+    expect:
+      hit: display_bl_low
+  - name: pick
+    do: key
+    target: act
+    expect:
+      hit: display_bl_low
+      present: [display_screen, display_apply]
+  - name: to-apply
+    do: key
+    target: next
+    expect:
+      hit: display_apply
+  - name: back-out
+    do: key
+    target: act
+    hold_ms: 700
+    expect:
+      absent: [display_screen, display_apply, set_close]
