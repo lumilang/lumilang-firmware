@@ -1,6 +1,7 @@
 // @req WEB-61
 // @req SRV-62
 // @req WEB-75
+// @req WEB-77
 // @req HW-107
 // The touch question, the touch step and the verdicts a confirmed setup rests on: the page asks in its own words, drives the probe's `touch` line
 // after the person agreed, says what failed or could not be checked and offers retry, "no touch" or another board but never a way past, carries the
@@ -71,6 +72,44 @@ async function errorScenarios({check, scenario}) {
       const problems = await touchRule([[PASSED_ONLY, forward]]);
       check(problems.includes(caught + ' went on'), 'mutation ' + forward + ': the ' + caught + ' row catches a step that goes on past it: ' + problems.join('; '));
     }
+  });
+}
+
+// @req WEB-77 - the clue in the question and the two cards that refuse to go on.
+async function clueScenarios({check, scenario}) {
+  const CLUE = {address: '15', id: 'b6', family: 'CST816', could_be: ['CST816', 'CST820', 'CST716'], sure: 'id_read', shared: false};
+  const issueStep = (issue, answered, presence, found = [CLUE]) => ({kind: 'touch_issue', issue, answered, board: 'dlc35010r', line: 'L-b', why: 'x', measured: {presence, pair: [19, 45], found}});
+
+  await scenario('the touch question shows what the scan found as a clue in both languages, never as an identification, and drops service text outside the safe set (WEB-77)', async function clues() {
+    for (const [language, row, caution] of [['en-US', 'Address 0x15 could be CST816, CST820, CST716.', 'not a certain identification'], ['de-DE', 'Adresse 0x15 könnte CST816, CST820, CST716 sein.', 'keine sichere Erkennung']]) {
+      const page = await touchPage([Object.assign(askStep(), {measured: {presence: 'unmeasured', pair: [19, 45], found: [CLUE, {address: '<img src=x>', could_be: ['X'], sure: 'address'}]}})], undefined, {agree: false, page: {lang: language}});
+      const text = plain(page).join(' ');
+      check(text.includes(row) && text.includes(caution) && !page.step().includes('<img') && inBox(page, 'fpAskYes') && inBox(page, 'fpAskNo') && inBox(page, 'fpAskSkip'), language + ': ' + text);
+    }
+  });
+
+  await scenario('a conflict is a visible card that goes no further: measure again runs the scan, correcting the answer is the owner\'s button, and no install is offered (WEB-77)', async function conflict() {
+    for (const [language, head] of [['en-US', 'Your answer and the measurement disagree'], ['de-DE', 'Deine Antwort und die Messung widersprechen sich']]) {
+      const page = await touchPage([issueStep('conflict', 'yes', 'absent')], undefined, {agree: false, page: {lang: language}});
+      check(inBox(page, 'fpIssue') && plain(page).join(' ').includes(head) && inBox(page, 'fpIssueCorrect') && inBox(page, 'fpIssueAgain') && !inBox(page, 'fpUse') && !inBox(page, 'fpConfirm'), language + ': ' + plain(page).join(' | '));
+    }
+    const again = await touchPage([issueStep('conflict', 'yes', 'absent')], undefined, {agree: true});
+    again.click('fpIssueAgain');
+    await again.clock.advance(100);
+    check(again.sim.sent.includes('i2cscan 19 45'), 'measure again scans the touch pins: ' + again.sim.sent.join(' | '));
+    const fixed = await touchPage([issueStep('conflict', 'no', 'present')], undefined, {agree: false});
+    check(plain(fixed).join(' ').includes('Change my answer to yes'), 'the button names the change: ' + plain(fixed).join(' | '));
+    fixed.click('fpIssueCorrect');
+    await fixed.clock.advance(16000);
+    check(posts(fixed, '/v1/identify/s1/answers').some(request => request.body === '{"answers":{"touch":"yes"},"asked":["touch"]}'), 'the corrected answer is posted: ' + posts(fixed, '/answers').map(request => request.body));
+  });
+
+  await scenario('a yes against a bus that cannot be read is an error card whose only way on is the owner\'s no (WEB-77)', async function cannot() {
+    const page = await touchPage([issueStep('cannot_check', 'yes', 'untestable', [])], undefined, {agree: false});
+    check(inBox(page, 'fpIssue') && plain(page).join(' ').includes('cannot be confirmed') && !inBox(page, 'fpIssueCorrect') && !inBox(page, 'fpUse'), plain(page).join(' | '));
+    page.click('fpIssueNone');
+    await page.clock.advance(16000);
+    check(posts(page, '/v1/identify/s1/answers').some(request => request.body === '{"answers":{"touch":"no"},"asked":["touch"]}'), 'no touch is posted: ' + posts(page, '/answers').map(request => request.body));
   });
 }
 
@@ -172,4 +211,4 @@ async function touchScenarios({check, scenario}) {
   });
 }
 
-module.exports = async tools => { await touchScenarios(tools); await errorScenarios(tools); };
+module.exports = async tools => { await touchScenarios(tools); await errorScenarios(tools); await clueScenarios(tools); };

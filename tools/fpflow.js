@@ -388,7 +388,7 @@ function makeFingerprint(env) {
     const sent = takeSent(loop);
     if (!extra) { env.waiting(false); stepCard('probing', '<p class="fpwait">' + tx('loop.asking') + '</p>'); }
     const reply = await env.working(() => call('POST', '/v1/setups/' + encodeURIComponent(F.session.id) + '/candidates',
-      compact({client: compact(payload().client), panel: {caps: ['step_ask', 'step_touch', 'step_display_id']}, share: true, probe: sent.probe.length ? sent.probe : null,
+      compact({client: compact(payload().client), panel: {caps: ['step_ask', 'step_touch', 'step_touch_issue', 'step_display_id']}, share: true, probe: sent.probe.length ? sent.probe : null,
                attempts: sent.attempts.length ? sent.attempts : null, stay: true}), F.session.key, true));
     if (!reply || reply.rejected) {
       loop.lines.unshift(...sent.probe);
@@ -427,7 +427,7 @@ function makeFingerprint(env) {
     loop.reply = reply;
     loop.current = candidate ? opened(loop, candidate) : null;   // a probe step can come before any candidate: its lines are what the service ranks by
     const answered = (key, value, label) => { if (key) loop.answered[key] = value; if (label) loop.said.push(label); };
-    if (step.kind === 'ask') return void renderAsk(step, {$, environment: env, tx, escapeHtml: esc, call, session: F.session, lines: loop.lines, hold: running, next: nextCandidate, draw: stepCard, cause: loop.cause, answered});
+    if (OWNER_CARDS[step.kind]) return void OWNER_CARDS[step.kind](step, {$, environment: env, tx, escapeHtml: esc, call, session: F.session, lines: loop.lines, hold: running, next: nextCandidate, draw: stepCard, cause: loop.cause, answered, probe: probeBeside(F, loop), measure: pair => runStep({kind: 'scan', commands: ['i2cscan ' + pair[0] + ' ' + pair[1]]})});
     const probeHere = probeStep && !loop.probeGone && F.hello && F.hello.fwk === 'probe';
     if (probeHere && !needsConsent(loop, candidate, step)) { runStep(step); return; }
     running(false);   // from here the card waits on the person, and the probe on the card
@@ -1671,6 +1671,46 @@ function takeSent(loop) {
   loop.cause = photoCause(sent.probe) || loop.cause;
   return sent;
 }
+// @req WEB-77 - what the touch bus measured and what its scan could mean: a clue worded as possible, never as an identification; service text outside the safe set is dropped.
+const TOUCH_WORD = new RegExp('^[A-Za-z0-9 ._-]{1,24}$'), TOUCH_PRESENCE = ['present', 'absent', 'untestable', 'unmeasured'];
+const touchSafe = value => typeof value === 'string' && TOUCH_WORD.test(value);
+function touchMeasuredHtml(measured, tx) {
+  if (!measured || !TOUCH_PRESENCE.includes(measured.presence)) return '';
+  const found = (Array.isArray(measured.found) ? measured.found : []).filter(item => item && touchSafe(item.address) && Array.isArray(item.could_be));
+  const rows = found.map(item => [item, item.could_be.filter(touchSafe).join(', ')]).filter(([, names]) => names).map(([item, names]) => {
+    const id = touchSafe(item.id) ? item.id : null;
+    const how = item.sure === 'id_read' && id ? tx('touch.found.id', {id}) : tx('touch.found.address');
+    return '<li>' + tx('touch.found.row', {address: '0x' + item.address, names}) + ' ' + how + (item.shared ? ' ' + tx('touch.found.shared') : '') + '</li>';
+  });
+  return (measured.presence === 'unmeasured' && rows.length ? '' : '<p class="hint">' + tx('touch.measured.' + measured.presence) + '</p>') +
+    (rows.length ? '<p class="hint">' + tx('touch.found.head') + '</p><ul>' + rows.join('') + '</ul>' : '<p class="hint">' + tx(Array.isArray(measured.pair) ? 'touch.found.none' : 'touch.found.unscanned') + '</p>');
+}
+// Steps the page answers with a card of its own, the owner's word or a refusal to go on.
+const OWNER_CARDS = {ask: renderAsk, touch_issue: renderTouchIssue};
+const probeBeside = (state, loop) => !loop.probeGone && !!state.hello && state.hello.fwk === 'probe';
+// @req WEB-77 - the conflict and the cannot-be-checked cards: the service refuses to go on, so the card says why and offers only what settles it.
+function renderTouchIssue(step, {$, environment, tx, call, session, lines, hold, next, draw, answered, probe, measure}) {
+  const conflict = step.issue === 'conflict', kind = conflict ? 'conflict' : 'cannot_check', said = step.answered === 'yes' ? 'yes' : 'no', flipped = said === 'yes' ? 'no' : 'yes', measured = step.measured || {};
+  const again = probe && Array.isArray(measured.pair) && measured.pair.length === 2 ? '<button class="btn ghost" id="fpIssueAgain">' + tx('touch.issue.again') + '</button>' : '';
+  const supports = !!(environment.setup && environment.setup.askSupport);
+  const buttons = (conflict ? '<button class="btn ghost" id="fpIssueCorrect">' + tx('touch.issue.' + flipped) + '</button>'
+    : '<button class="btn ghost" id="fpIssueNone">' + tx('touch.none') + '</button>') + again + (supports ? '<button class="btn ghost" id="fpIssueReport">' + tx('touch.issue.report') + '</button>' : '');
+  hold(false); environment.waiting(true);
+  draw('ask', '<div id="fpIssue" data-issue="' + kind + '"><p class="fperror" role="alert"><strong>' + tx(conflict ? 'touch.conflict.' + said : 'touch.cannot.body') + '</strong></p>' +
+    touchMeasuredHtml(measured, tx) + '<div class="fpaskgrid" data-options="' + (1 + !!again + supports) + '">' + buttons + '</div></div>', {head: tx(conflict ? 'touch.conflict.head' : 'touch.cannot.head')});
+  let over = false;
+  const settle = async value => {
+    if (over) return;
+    over = true; lines.push({t: 'asked', id: 'ask.touch'});
+    if (session) await call('POST', '/v1/identify/' + encodeURIComponent(session.id) + '/answers', {answers: {touch: value}, asked: ['touch']}, session.key, true);
+    answered('touch', value, tx(value === 'yes' ? 'summary.touch' : 'summary.notouch'));
+    next();
+  };
+  if ($('fpIssueCorrect')) $('fpIssueCorrect').onclick = () => settle(flipped);
+  if ($('fpIssueNone')) $('fpIssueNone').onclick = () => settle('no');
+  if ($('fpIssueAgain')) $('fpIssueAgain').onclick = () => measure(measured.pair);
+  if ($('fpIssueReport')) $('fpIssueReport').onclick = () => environment.setup.askSupport(session);
+}
 // @req WEB-52 - an ask step: the page's own words for its question_key, one primary action, and an `asked` line however it ends.
 function renderAsk(step, {$, environment, tx, escapeHtml, call, session, lines, hold, next, answered, draw, cause}) {
   const key = typeof step.question_key === 'string' ? step.question_key : '', known = ASK_IDS[key];
@@ -1695,7 +1735,7 @@ function renderAsk(step, {$, environment, tx, escapeHtml, call, session, lines, 
   // @req WEB-61 - the owner's word on touch: yes tests it, no ends it, "I don't know" leaves the setup unverified.
   function askTouch() {
     const answer = value => reply('touch', value, tx(value === 'yes' ? 'summary.touch' : 'summary.notouch'), 'touch');
-    card('<p><strong>' + tx('step.ask.touch') + '</strong></p><p class="hint">' + tx('step.ask.touch.hint') + '</p>' +
+    card('<p><strong>' + tx('step.ask.touch') + '</strong></p><p class="hint">' + tx('step.ask.touch.hint') + '</p>' + touchMeasuredHtml(step.measured, tx) +
       grid('<button class="btn ghost" id="fpAskYes">' + tx('step.ask.touch.yes') + '</button><button class="btn ghost" id="fpAskNo">' + tx('step.ask.touch.no') + '</button>', 2),
       {link: skip('step.ask.touch.unknown')});
     $('fpAskYes').onclick = () => answer('yes');
