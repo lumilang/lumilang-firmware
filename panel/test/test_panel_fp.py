@@ -66,7 +66,7 @@ def collect(boards):
     with tempfile.TemporaryDirectory() as tmp:
         exe = Path(tmp) / "test_panel_fp"
         cc = ["cc", "-Wall", "-Wextra", "-Werror", "-o", str(exe), str(ROOT / "panel/test/test_panel_fp.c"),
-              str(ROOT / "panel/main/panel_fp.c"), str(FP / "bfp_core.c"), str(ROOT / "components/board_io/board_io_power.c"), str(ROOT / "components/board_io/board_io_out.c"),
+              str(ROOT / "panel/main/panel_fp.c"), str(FP / "bfp_core.c"), str(ROOT / "components/board_io/board_io_power.c"), str(ROOT / "components/board_io/board_io_out.c"), str(ROOT / "components/board_io/board_io_part.c"),
               f"-I{ROOT / 'panel/main'}", f"-I{ROOT / 'components/board_io/include'}", f"-I{ROOT / 'plugin/host/shim'}", f"-I{FP / 'include'}"]
         subprocess.run(cc, check=True)
         return subprocess.run([str(exe)], input="".join(f"{c} {s}\n" for _, c, s, _ in boards),

@@ -283,6 +283,30 @@ def check_outputs_text():
     check(boardnvs.board_fields({"id": "x", **board})["out"] == "rgb:4:16:17:0", "boardnvs: the LED should reach the NVS fields")
 
 
+def check_parts_text():
+    """A peripheral that names its driver becomes `part=` with its shunt, charging sign and cells; a missing value is refused, an
+    unknown charging sign is 0, and the small reader of the page's line agrees. @req HW-172 @req PWR-8"""
+    sys.path.insert(0, str(ROOT / "tools"))
+    import boardgen
+    import mksite
+    monitor = {"name": "power_monitor", "part": "INA226", "bus": "touch", "addr": "0x41", "driver": "ina226", "shunt_micro_ohms": 5000, "charging": "positive", "cells": 2}
+    check(boardgen.parts_text({"peripherals": [monitor]}) == "ina226:touch:0x41:-:5000:1:2", "boardgen: the Tab5's INA226 should be ina226:touch:0x41:-:5000:1:2")
+    check(boardgen.parts_text({"peripherals": [{**monitor, "charging": "negative", "int": 7}]}) == "ina226:touch:0x41:7:5000:-1:2", "boardgen: a negative sign and an interrupt")
+    check(boardgen.parts_text({"peripherals": [{key: value for key, value in monitor.items() if key != "charging"}]}).endswith(":5000:0:2"),
+          "boardgen: an unstated charging sign should be 0, never guessed")
+    check(boardgen.parts_text({"peripherals": [{**monitor, "driver": None}, {"name": "imu", "part": "BMI270"}]}) == "", "boardgen: a peripheral with no driver gives no part=")
+    for what, entry in (("no shunt", {key: value for key, value in monitor.items() if key != "shunt_micro_ohms"}), ("no cells", {**monitor, "cells": None}),
+                        ("an unknown driver", {**monitor, "driver": "ina219"})):
+        try:
+            boardgen.parts_text({"id": "x", "peripherals": [entry]})
+            check(False, f"boardgen: {what} should be refused")
+        except SystemExit:
+            pass
+    board = mksite.read_board(ROOT / "boards/m5stack-tab5.yml")
+    check(mksite.part_setup(board) == ["part=ina226:touch:0x41:-:5000:1:2"], f"mksite: the Tab5's line should carry its INA226, got {mksite.part_setup(board)}")
+    check(boardnvs.board_fields({"id": "x", "peripherals": [monitor]})["part"] == "ina226:touch:0x41:-:5000:1:2", "boardnvs: the part should reach the NVS fields")
+
+
 def check_backlight_pwm():
     """A board file's backlight PWM is a rate board_io takes, has its source on the same line, sits on a GPIO backlight of its own,
     and reaches the NVS image and the page's line as blhz; a board that states none carries none. @req HW-180"""
@@ -327,6 +351,7 @@ def check_no_driver_only_file():
 def check_board_declarations():
     check_no_driver_only_file()
     check_outputs_text()
+    check_parts_text()
     check_backlight_pwm()
     check_holds_and_nvs()
     check_keys()

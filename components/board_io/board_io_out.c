@@ -1,6 +1,7 @@
 /* @req HW-172 @req DEV-42. Strict on purpose: a value that drives a load at boot is refused whole, never half read; only
  * the boot word forgives. */
 #include "board_io_out.h"
+#include "board_io_tokens.h"
 
 #include <stdint.h>
 #include <stdio.h>
@@ -50,28 +51,11 @@ static bool boot_of(const char *token, board_io_out_t *entry)
     return true;
 }
 
-/* An item's colon-separated tokens, empty ones kept; the count, or -1 past TOKENS_MAX. */
-static int tokens_split(char *item, char *token[TOKENS_MAX])
-{
-    int tokens = 0;
-    for (char *at = item;; at++) {
-        if (tokens == TOKENS_MAX) {
-            return -1;
-        }
-        token[tokens++] = at;
-        at = strchr(at, ':');
-        if (!at) {
-            return tokens;
-        }
-        *at = '\0';
-    }
-}
-
 /* One item, already cut from the value, into `entry`; false when it is not whole. */
 static bool item_parse(char *item, board_io_out_t *entry)
 {
     char *token[TOKENS_MAX];
-    int tokens = tokens_split(item, token);
+    int tokens = board_io_tokens_split(item, token, TOKENS_MAX);
     memset(entry, 0, sizeof *entry);
     if (tokens < 3) {
         return false;
@@ -123,15 +107,9 @@ int board_io_out_parse(const char *text, board_io_out_t *entries)
     uint64_t used = 0;
     int count = 0, leds = 0;
     for (const char *at = text; *at; count++, at += *at == ',') {
-        size_t length = strcspn(at, ",");
         char item[ITEM_TEXT];
-        if (count == BOARD_IO_OUT_MAX || length == 0 || length >= sizeof item) {
-            return -1;
-        }
-        memcpy(item, at, length);
-        item[length] = '\0';
-        at += length;
-        if (!item_parse(item, &entries[count]) || (*at == ',' && !at[1]) || !pins_claimed(&entries[count], &used)) {
+        if (count == BOARD_IO_OUT_MAX || !(at = board_io_item_cut(at, item, sizeof item)) || !item_parse(item, &entries[count])
+            || !pins_claimed(&entries[count], &used)) {
             return -1;
         }
         leds += entries[count].kind == BOARD_IO_OUT_RGB;

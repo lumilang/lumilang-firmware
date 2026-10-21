@@ -12,6 +12,7 @@
 #include "panel_env.h"
 #include "board_hold.h"
 #include "board_io_out.h"
+#include "board_io_part.h"
 #include "board_io_power.h"
 #include "panel.h"
 
@@ -56,6 +57,8 @@ uint64_t panel_lumip_owned(const panel_config_t *c)
     for (int entry = 0, outputs = board_io_out_parse(c->outputs, entries); entry < outputs; entry++) {
         for (int slot = 0; slot < entries[entry].pin_count; slot++) own(&m, entries[entry].pins[slot]);
     }
+    board_io_part_t parts[BOARD_IO_PART_MAX];   /* @req HW-172: a part's interrupt line is its own */
+    for (int part = 0, count = board_io_part_parse(c->parts, parts); part < count; part++) own(&m, parts[part].interrupt);
     int power_pins[BOARD_IO_POWER_MAX], power_levels[BOARD_IO_POWER_MAX];   /* @req HW-83 */
     for (int power_index = board_io_power_parse(c->power_enable, power_pins, power_levels) - 1; power_index >= 0;
          power_index--) {

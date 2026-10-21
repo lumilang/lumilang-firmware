@@ -20,7 +20,7 @@ TEST = Path(__file__).resolve().parent
 MAIN = TEST.parent / "main"
 BOARD_IO = TEST.parent.parent / "components" / "board_io"
 SHIM = TEST.parent.parent / "plugin" / "host" / "shim"
-PANEL_SOURCE, PARSER_SOURCE = MAIN / "panel_outputs.c", BOARD_IO / "board_io_out.c"
+PANEL_SOURCE, PARSER_SOURCE, TOKENS_SOURCE = MAIN / "panel_outputs.c", BOARD_IO / "board_io_out.c", BOARD_IO / "board_io_tokens.h"
 
 # (file, rule, old text, new text): old occurs once in its file.
 MUTANTS = [
@@ -47,14 +47,14 @@ MUTANTS = [
     (PANEL_SOURCE, "the flush before a restart writes nothing", "    if (image_pending(outputs)) {\n        image_write(outputs, now_ms);\n    }\n}", "}"),
     (PARSER_SOURCE, "an unknown boot word refuses the line", "        entry->boot_unknown = strcmp(token, \"off\") != 0;", "        return strcmp(token, \"off\") == 0;"),
     (PARSER_SOURCE, "a pin may repeat", "        if (*used & bit) {\n            return false;\n        }", ""),
-    (PARSER_SOURCE, "a fifth entry is read", "if (count == BOARD_IO_OUT_MAX || length == 0", "if (length == 0"),
+    (PARSER_SOURCE, "a fifth entry is read", "if (count == BOARD_IO_OUT_MAX || !(at", "if (!(at"),
     (PARSER_SOURCE, "an unknown kind is read as a relay", "    } else {\n        return false;\n    }\n    int level_at", "    } else {\n        entry->kind = BOARD_IO_OUT_RELAY;\n        entry->pin_count = 1;\n    }\n    int level_at"),
     (PARSER_SOURCE, "a second LED is read", "        if (leds > 1) {", "        if (leds > 9) {"),
     (PARSER_SOURCE, "a leading zero is read", "(length == 2 && (token[0] == '0' || !is_digit(token[1])))", "(length == 2 && !is_digit(token[1]))"),
     (PARSER_SOURCE, "GPIO 49 is read", "return pin <= 48 ? pin : -1;", "return pin;"),
-    (PARSER_SOURCE, "a trailing comma is read", "|| (*at == ',' && !at[1])", ""),
+    (TOKENS_SOURCE, "a trailing comma is read", " || (at[length] == ',' && !at[length + 1])", ""),
     (PARSER_SOURCE, "a level of 2 is read", "if (strcmp(token[level_at], \"0\") && strcmp(token[level_at], \"1\")) {", "if (0) {"),
-    (PARSER_SOURCE, "an empty token is skipped", "        *at = '\\0';\n    }\n}", "        *at = '\\0';\n        while (at[1] == ':') {\n            at++;\n        }\n    }\n}"),
+    (TOKENS_SOURCE, "an empty token is skipped", "        *at = '\\0';\n    }\n}", "        *at = '\\0';\n        while (at[1] == ':') {\n            at++;\n        }\n    }\n}"),
 ]
 
 # Files no crash, watchdog or restart-on-fault path may name: an output moves only on a command, a boot policy or a planned restart.
@@ -71,6 +71,9 @@ def verdict(file, text, scratch, label):
     directory = Path(scratch, label)
     directory.mkdir()
     sources = {PANEL_SOURCE: MAIN / "panel_outputs.c", PARSER_SOURCE: BOARD_IO / "board_io_out.c"}
+    if file == TOKENS_SOURCE:   # the parser's quoted include finds the header beside it first, so a copy sits with the broken one
+        (directory / file.name).write_text(text, encoding="utf-8")
+        file, text = PARSER_SOURCE, PARSER_SOURCE.read_text(encoding="utf-8")
     sources[file] = directory / file.name
     sources[file].write_text(text, encoding="utf-8")
     tests = [
@@ -81,7 +84,7 @@ def verdict(file, text, scratch, label):
     for index, (test, units) in enumerate(tests):
         binary = directory / f"test{index}"
         build = run(["cc", "-Wall", "-Wextra", "-o", str(binary), str(test), *map(str, units), "-I", str(MAIN),
-                     "-I", str(BOARD_IO / "include"), "-I", str(SHIM)], TEST)
+                     "-I", str(BOARD_IO / "include"), "-I", str(BOARD_IO), "-I", str(SHIM)], TEST)
         if build.returncode:
             return None
         red |= run([str(binary)], directory).returncode != 0
@@ -96,7 +99,7 @@ def main():
     if len(sys.argv) != 1:
         print(__doc__)
         sys.exit(0 if sys.argv[1] in ("-h", "--help") else 2)
-    originals = {PANEL_SOURCE: PANEL_SOURCE.read_text(encoding="utf-8"), PARSER_SOURCE: PARSER_SOURCE.read_text(encoding="utf-8")}
+    originals = {file: file.read_text(encoding="utf-8") for file in (PANEL_SOURCE, PARSER_SOURCE, TOKENS_SOURCE)}
     bad = 0
     with tempfile.TemporaryDirectory() as scratch:
         if verdict(PANEL_SOURCE, originals[PANEL_SOURCE], scratch, "original") is not False:

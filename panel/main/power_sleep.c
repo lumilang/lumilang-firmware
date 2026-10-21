@@ -1,4 +1,4 @@
-/* @req PWR-1 @req PWR-2 @req PWR-7 */
+/* @req PWR-1 @req PWR-2 @req PWR-7 @req PWR-8 */
 #include "power_sleep.h"
 
 #if defined(ESP_PLATFORM) && !PANEL_SIM
@@ -28,6 +28,7 @@
 #include "panel_wake.h"
 #include "power_config.h"
 #include "power_link.h"
+#include "power_monitor.h"
 #include "power_report.h"
 #include "power_state.h"
 #include "power_store.h"
@@ -81,6 +82,7 @@ static uint8_t s_percent;
 static power_band_t s_band;
 static bool s_battery_due;                /* this check-in carries the battery in the report */
 static bool s_below_floor;                /* nothing is written to flash or drawn until the cell is charged */
+static bool s_monitored;                  /* no divider; the line's INA226 answered, its reading is reported only */
 static volatile uint32_t s_wifi_ms;
 static uint32_t s_broker_ms, s_render_ms;
 /* Stamps in ms from the wake's start, 0 until seen: @req PWR-7 */
@@ -167,12 +169,26 @@ void power_hold_note(int gpio)
     else ESP_LOGW(TAG, "GPIO %d is not latched for sleep: %d pins already are", gpio, HELD_PINS_MAX);
 }
 
+/* A pack the line's INA226 watches: logged at boot, so the reading reaches the broker on a panel that never sleeps. */
+static void take_monitor(const panel_config_t *config)
+{
+    power_report_t reading = { .charging = -1 };
+    s_monitored = power_monitor_open(config->parts, config->touch_sda, config->touch_scl);
+    if (s_monitored && power_monitor_read(&reading)) {
+        ESP_LOGI(TAG, "power monitor: pack %u mV, %u %%", (unsigned) reading.battery_millivolts, (unsigned) reading.battery_percent);
+        if (reading.has_current) ESP_LOGI(TAG, "power monitor: %ld mA, charging positive", (long) reading.battery_milliamperes);
+    }
+}
+
 /* At rest, before Wi-Fi: a board with no sense line reads nothing and reports no battery. */
 static void take_battery(const panel_config_t *config)
 {
     s_pins = (power_battery_pins_t) { config->battery[0], config->battery[1], config->battery[2], config->battery[3] };
     s_has_battery = power_battery_read(&s_pins, &s_millivolts);
-    if (!s_has_battery) return;
+    if (!s_has_battery) {
+        take_monitor(config);
+        return;
+    }
     s_percent = power_battery_percent(s_pins.chemistry, s_millivolts);
     s_below_floor = power_battery_below_floor(s_millivolts);
     s_band = power_battery_band((power_band_t) s_record.battery_band, s_percent, s_config.low_percent, s_config.critical_percent);
@@ -395,6 +411,7 @@ static void say_goodbye(uint32_t seconds)
         .update_refused = s_update_refused, .has_battery = s_has_battery && s_battery_due, .battery_millivolts = s_millivolts, .battery_percent = s_percent,
     };
     if (s_long_leases && power_lease_names(s_long_leases, lease, sizeof lease)) report.lease = lease;
+    if (s_monitored) power_monitor_read(&report);
     report.wake_source = s_wake_source;
     char allowed[POWER_WAKE_OFF_TEXT];
     if (panel_wake_allowed(s_below_floor, s_config.wake_off, allowed, sizeof allowed)) report.wake_allowed = allowed;

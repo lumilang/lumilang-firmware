@@ -2,7 +2,7 @@
 /*
  * What a panel says about its power: the retained `up/power` report, the `sleeping` status and when the battery
  * is due. Pure logic, no IDF: the publisher is passed in (cap_mqtt_publish has this shape).
- * @req DEV-38 @req PWR-4 @req PWR-7 @req PWR-9
+ * @req DEV-38 @req PWR-4 @req PWR-7 @req PWR-8 @req PWR-9
  */
 #include <stdbool.h>
 #include <stddef.h>
@@ -61,6 +61,8 @@ typedef struct {
     uint16_t battery_millivolts;
     uint8_t battery_percent;
     int8_t charging;   /* -1: no charge pin, so the field is absent */
+    bool has_current;   /* the pack's current is known: `ma` (PWR-8) */
+    int32_t battery_milliamperes;   /* charging positive */
     uint32_t boot_ms;   /* the timer's reading when the wake began: the part of the boot after the second-stage bootloader; 0 is absent */
     const power_draws_t *draws;   /* NULL or empty is absent */
     const char *lease;    /* power_lease_names() text of the leases held past 60 s; NULL or empty is absent */

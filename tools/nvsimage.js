@@ -144,6 +144,7 @@ const NVS_KIND_ROWS = {
   holds: (row, text) => [[row.nvs[0], 'string', nvsHolds(text)]],
   outputs: (row, text) => [[row.nvs[0], 'string', nvsOutputs(text)]],
   wake: (row, text) => [[row.nvs[0], 'string', nvsWake(text)]],
+  parts: (row, text) => [[row.nvs[0], 'string', nvsParts(text)]],
 };
 
 function nvsStringRows(row, text) {
@@ -178,6 +179,13 @@ function nvsWake(text = '') {
   const items = text.split(','), pins = items.map(each => each.split('.')[2]).filter(pin => pin !== '-');
   return text && text.length <= 96 && items.length <= 8 && items.every(each => token.test(each)) && new Set(items.map(each => each.split('.')[0])).size === items.length
     && new Set(pins).size === pins.length ? text : '';
+}
+
+// @req HW-172. board_io_part_parse()'s form, or "": the panel drops any other at boot, so none is written.
+function nvsParts(text = '') {
+  const item = /^ina226:touch:0[xX](?:0[89a-fA-F]|[1-6][0-9a-fA-F]|7[0-7]):(?:[0-9]|[1-3][0-9]|4[0-8]|-):[1-9][0-9]{0,6}:(?:1|-1|0):[1-8]$/;
+  const items = text.split(',');
+  return text && items.length <= 4 && items.every(each => item.test(each)) && new Set(items.map(each => each.split(':')[0])).size === items.length ? text : '';
 }
 
 // @req HW-67. board_io_expander_holds_parse()'s form, or "": the panel drops any other at boot, so none is written.

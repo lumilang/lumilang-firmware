@@ -8,10 +8,11 @@
 #include <string.h>
 
 #include "board_io_out.h"
+#include "board_io_part.h"
 #include "board_io_wake.h"
 #include "board_io_power.h"
 
-typedef enum { KIND_TEXT, KIND_WORD, KIND_BOOL, KIND_INT, KIND_POWER, KIND_OUTPUTS, KIND_WAKE, KIND_FIT, KIND_HOLDS, KIND_LIST, KIND_RGB } kind_t;
+typedef enum { KIND_TEXT, KIND_WORD, KIND_BOOL, KIND_INT, KIND_POWER, KIND_OUTPUTS, KIND_WAKE, KIND_PARTS, KIND_FIT, KIND_HOLDS, KIND_LIST, KIND_RGB } kind_t;
 
 typedef struct {
     const char        *key;
@@ -176,6 +177,10 @@ static bool value_ok(const field_t *field, const char *value)
         board_io_wake_t rows[BOARD_IO_WAKE_MAX];
         return board_io_wake_parse(value, rows) > 0;
     }
+    case KIND_PARTS: {
+        board_io_part_t entries[BOARD_IO_PART_MAX];
+        return board_io_part_parse(value, entries) > 0;
+    }
     case KIND_FIT:
         return fit_ok(value);
     case KIND_LIST:
@@ -317,20 +322,43 @@ static void read_words(board_io_line_t *line)
     }
 }
 
-/* The refusal the chip gives the GPIOs of an `out=` value, which was already parsed whole. */
-static board_io_reject_t outputs_refusal(const char *value, board_io_pin_classify_t classify, void *context)
+#define ENTRY_PINS_MAX (BOARD_IO_OUT_MAX * 3 + BOARD_IO_WAKE_MAX)
+
+/* The GPIOs an `out=`, `wake=` or `part=` value names, already parsed whole: how many, or -1 for any other kind. */
+static int entry_pins(kind_t kind, const char *value, int pins[ENTRY_PINS_MAX])
 {
-    board_io_out_t entries[BOARD_IO_OUT_MAX];
-    board_io_reject_t refusal = BOARD_IO_REJECT_NONE;
-    int count = board_io_out_parse(value, entries);
-    for (int entry = 0; entry < count; entry++) {
-        for (int slot = 0; slot < entries[entry].pin_count; slot++) {
-            board_io_pin_class_t found = classify(context, entries[entry].pins[slot]);
-            if (found == BOARD_IO_PIN_ABSENT) {
-                return BOARD_IO_REJECT_PIN_ABSENT;
-            }
-            refusal = found == BOARD_IO_PIN_RESERVED ? BOARD_IO_REJECT_PIN_RESERVED : refusal;
+    int count = 0;
+    if (kind == KIND_OUTPUTS) {
+        board_io_out_t entries[BOARD_IO_OUT_MAX];
+        for (int entry = 0, outputs = board_io_out_parse(value, entries); entry < outputs; entry++) {
+            for (int slot = 0; slot < entries[entry].pin_count; slot++) pins[count++] = entries[entry].pins[slot];
         }
+    } else if (kind == KIND_WAKE) {
+        board_io_wake_t rows[BOARD_IO_WAKE_MAX];
+        for (int row = 0, sources = board_io_wake_parse(value, rows); row < sources; row++) {
+            if (rows[row].pin >= 0) pins[count++] = rows[row].pin;
+        }
+    } else if (kind == KIND_PARTS) {
+        board_io_part_t entries[BOARD_IO_PART_MAX];
+        for (int entry = 0, parts = board_io_part_parse(value, entries); entry < parts; entry++) {
+            if (entries[entry].interrupt >= 0) pins[count++] = entries[entry].interrupt;
+        }
+    } else {
+        return -1;
+    }
+    return count;
+}
+
+/* The refusal the chip gives the GPIOs of an entry value. */
+static board_io_reject_t entry_refusal(const int *pins, int count, board_io_pin_classify_t classify, void *context)
+{
+    board_io_reject_t refusal = BOARD_IO_REJECT_NONE;
+    for (int slot = 0; slot < count; slot++) {
+        board_io_pin_class_t found = classify(context, pins[slot]);
+        if (found == BOARD_IO_PIN_ABSENT) {
+            return BOARD_IO_REJECT_PIN_ABSENT;
+        }
+        refusal = found == BOARD_IO_PIN_RESERVED ? BOARD_IO_REJECT_PIN_RESERVED : refusal;
     }
     return refusal;
 }
@@ -341,8 +369,9 @@ static void check_pins(board_io_line_t *line, board_io_pin_classify_t classify, 
         if (!FIELDS[index].pins || !line->value[index]) {
             continue;
         }
-        board_io_reject_t refusal = FIELDS[index].kind == KIND_OUTPUTS
-            ? outputs_refusal(line->value[index], classify, context)
+        int pins[ENTRY_PINS_MAX], count = entry_pins(FIELDS[index].kind, line->value[index], pins);
+        board_io_reject_t refusal = count >= 0
+            ? entry_refusal(pins, count, classify, context)
             : pin_refusal(line->value[index], classify, context, strcmp(FIELDS[index].key, "sdio") != 0);
         if (refusal != BOARD_IO_REJECT_NONE) {
             add_problem(line, refusal, FIELDS[index].key, strlen(FIELDS[index].key));

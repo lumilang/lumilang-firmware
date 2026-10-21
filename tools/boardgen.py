@@ -138,6 +138,25 @@ def outputs_text(board):
     return ",".join(text for text, _ in entries)
 
 
+PART_CHARGING = {"positive": 1, "negative": -1}
+
+
+def parts_text(board):
+    """@req HW-172 @req PWR-8: the `peripherals` a board file gives a `driver` as `part=`'s text, "" for none. An INA226 states its
+    shunt in micro-ohms and its cells in series; the sign of charging current (`charging: positive|negative`) may be unknown,
+    then the panel reports no current. A value missing is an error, never a guess; the twins and the panel hold the ranges."""
+    items = []
+    for entry in board.get("peripherals") or []:
+        if not isinstance(entry, dict) or not entry.get("driver"):
+            continue
+        values = [entry.get("shunt_micro_ohms"), PART_CHARGING.get(entry.get("charging"), 0), entry.get("cells")]
+        if entry["driver"] != "ina226" or not all(isinstance(value, int) for value in values):
+            raise SystemExit(f"{board.get('id')}: peripheral {entry.get('name')!r} drives {entry['driver']!r}; only ina226 with shunt_micro_ohms and cells is known")
+        interrupt = entry.get("int")
+        items.append(":".join(str(value) for value in [entry["driver"], entry.get("bus"), str(entry.get("addr")).strip("\"").lower(), "-" if interrupt is None else interrupt, *values]))
+    return ",".join(items)
+
+
 def init_spi(pins):
     """An RGB board's 3-wire config bus as a C initialiser body, cs/sck/mosi.
 
@@ -264,6 +283,7 @@ def hold_header(docs):
         power_enable_text(board)
         outputs_text(board)
         wake_text(board)
+        parts_text(board)
         expander_hold_text(board)
         expander_pull_up(board.get("io_expander") or {})
         sdio_pins(board)

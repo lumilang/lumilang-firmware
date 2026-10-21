@@ -21,7 +21,7 @@ ROOT = Path(__file__).resolve().parent.parent
 SCHEMA = ROOT / "lumilang-tools" / "packages" / "board-fingerprint" / "setup_fields.json"
 OUT = ROOT / "panel" / "main" / "setup_fields.inc"
 SLOTS_OUT = ROOT / "components" / "board_io" / "include" / "board_io_backlight_slot.h"
-SIZED_KINDS = {"path", "shape", "epd", "pixel_by", "copy", "holds", "power", "outputs", "wake"}  # words kept as text in a char array
+SIZED_KINDS = {"path", "shape", "epd", "pixel_by", "copy", "holds", "power", "outputs", "wake", "parts"}  # words kept as text in a char array
 COUNTED_KINDS = {"list", "fit", "rgb"}
 EXPECTABLE_KINDS = {"int", "list"}  # what panel_setup.c can tell present from absent
 
@@ -102,7 +102,7 @@ def render_slots(doc: dict) -> str:
 
 # The kinds board_io_line.c has a parser for; a row with `words` is a word list whatever its kind.
 LINE_KINDS = {"str": "KIND_TEXT", "bool": "KIND_BOOL", "int": "KIND_INT", "byte": "KIND_INT", "aspect": "KIND_INT",
-              "power": "KIND_POWER", "outputs": "KIND_OUTPUTS", "wake": "KIND_WAKE", "fit": "KIND_FIT", "holds": "KIND_HOLDS", "list": "KIND_LIST", "rgb": "KIND_RGB"}
+              "power": "KIND_POWER", "outputs": "KIND_OUTPUTS", "wake": "KIND_WAKE", "parts": "KIND_PARTS", "fit": "KIND_FIT", "holds": "KIND_HOLDS", "list": "KIND_LIST", "rgb": "KIND_RGB"}
 
 
 def line_row(field: dict) -> str:

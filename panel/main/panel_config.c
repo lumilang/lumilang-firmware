@@ -14,6 +14,7 @@
 
 #include "board_io_backlight_slot.h"
 #include "board_io_out.h"
+#include "board_io_part.h"
 #include "wake_line.h"
 #include "board_io_power.h"
 
@@ -304,6 +305,19 @@ static void load_wake(nvs_handle_t handle, panel_config_t *out)
     }
 }
 
+_Static_assert(sizeof(((panel_config_t *) 0)->parts) == BOARD_IO_PART_TEXT, "part's text, as board_io sizes it");
+
+/* @req HW-172. Absent is none; a value that does not parse is dropped whole and said. */
+static void load_parts(nvs_handle_t handle, panel_config_t *out)
+{
+    board_io_part_t entries[BOARD_IO_PART_MAX];
+    get_str(handle, "part", out->parts, sizeof(out->parts));
+    if (board_io_part_parse(out->parts, entries) < 0) {
+        ESP_LOGW(TAG, "stored part is not chip:bus:address:interrupt:values - no part is read");
+        out->parts[0] = '\0';
+    }
+}
+
 /* One namespace's configuration, as stored: ESP_ERR_NOT_FOUND for none,
  * ESP_ERR_INVALID_STATE for one with no id. No checks. */
 static esp_err_t read_ns(const char *ns, panel_config_t *out)
@@ -373,6 +387,7 @@ static esp_err_t read_ns(const char *ns, panel_config_t *out)
     load_power(h, out);
     load_outputs(h, out);
     load_wake(h, out);
+    load_parts(h, out);
     load_scan_timing(h, out);
     out->from_nvs = true;
     nvs_close(h);
@@ -462,12 +477,13 @@ static void put_bool(nvs_handle_t h, const char *k, bool v)
     nvs_set_u8(h, k, v ? 1 : 0);
 }
 
-/* The two texts of pins the panel drives from boot. */
+/* The texts of pins and parts the panel drives from boot. */
 static void store_driven_pins(nvs_handle_t handle, const panel_config_t *config)
 {
     nvs_set_str(handle, "pwr", config->power_enable);   /* @req HW-83 */
     nvs_set_str(handle, "out", config->outputs);        /* @req HW-172 */
     nvs_set_str(handle, "wake", config->wake);          /* @req HW-173 */
+    nvs_set_str(handle, "part", config->parts);         /* @req HW-172 */
 }
 
 /* The mirror of probe/main/handoff.c, and it has to stay one: the namespace

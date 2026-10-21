@@ -34,6 +34,7 @@
 #include "pixel_fix.h"
 #include "board_io_orient.h"
 #include "board_io_out.h"
+#include "board_io_part.h"
 #include "wake_line.h"
 #include "board_io_power.h"
 #include "board_io.h"
@@ -267,7 +268,7 @@ static void ssid_word(char *out, size_t n, const char *ssid)
 
 /* ---- the setup line: one table entry per field -------------------------- */
 
-typedef enum { F_STR, F_INT, F_BOOL, F_LIST, F_BUS, F_SHAPE, F_RGB, F_EPD, F_ROT, F_PATH, F_BYTE, F_POWER, F_OUTPUTS, F_WAKE, F_HOLDS, F_FIT, F_ASPECT, F_PIXEL_BY, F_COPY } field_kind_t;
+typedef enum { F_STR, F_INT, F_BOOL, F_LIST, F_BUS, F_SHAPE, F_RGB, F_EPD, F_ROT, F_PATH, F_BYTE, F_POWER, F_OUTPUTS, F_WAKE, F_PARTS, F_HOLDS, F_FIT, F_ASPECT, F_PIXEL_BY, F_COPY } field_kind_t;
 
 typedef enum { SETUP_FREE, SETUP_CONFIRM } field_class_t;
 
@@ -495,6 +496,7 @@ static int parsed_set(const setup_field_t *field, char *value, void *at)
     board_io_out_t entries[BOARD_IO_OUT_MAX];
     char wake_names[WAKE_SOURCE_MAX][WAKE_LINE_NAME];
     wake_source_config_t wake_sources[WAKE_SOURCE_MAX];
+    board_io_part_t parts[BOARD_IO_PART_MAX];
     switch (field->kind) {
     case F_FIT:
         return fit_set(value, at);
@@ -512,6 +514,8 @@ static int parsed_set(const setup_field_t *field, char *value, void *at)
         return text_kept(field, board_io_out_parse(value, entries) >= 0, value, at);
     case F_WAKE:   /* @req HW-173 */
         return text_kept(field, wake_line_parse(value, wake_names, wake_sources) >= 0, value, at);
+    case F_PARTS:   /* @req HW-172 */
+        return text_kept(field, board_io_part_parse(value, parts) >= 0, value, at);
     case F_HOLDS:   /* @req HW-67 */
         return text_kept(field, board_io_expander_holds_parse(value, holds) >= 0, value, at);
     default:
@@ -552,8 +556,12 @@ static int field_set(panel_config_t *c, const setup_field_t *f, char *v)
 /* How many bytes of panel_config_t a field's value spans. */
 static size_t field_span(const setup_field_t *field)
 {
+    static const uint32_t TEXT_KINDS = 1u << F_STR | 1u << F_SHAPE | 1u << F_EPD | 1u << F_PATH | 1u << F_PIXEL_BY | 1u << F_COPY | 1u << F_POWER
+        | 1u << F_OUTPUTS | 1u << F_WAKE | 1u << F_PARTS | 1u << F_HOLDS;
+    if (TEXT_KINDS >> field->kind & 1u) {
+        return field->count;
+    }
     switch (field->kind) {
-    case F_STR: case F_SHAPE: case F_EPD: case F_PATH: case F_PIXEL_BY: case F_COPY: case F_POWER: case F_OUTPUTS: case F_WAKE: case F_HOLDS: return field->count;
     case F_BOOL: return sizeof(bool);
     case F_RGB: return sizeof(int) * 7 + sizeof(bool) * 4;   /* the timing; the guards are fields of their own */
     case F_LIST: case F_FIT: return sizeof(int) * field->count;

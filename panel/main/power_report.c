@@ -120,6 +120,7 @@ bool power_report_json(const power_report_t *report, char *out, size_t size)
     put(&sink, "}");
     if (report->has_battery) {
         put(&sink, ",\"batt\":{\"mv\":%u,\"pct\":%u", report->battery_millivolts, report->battery_percent);
+        if (report->has_current) put(&sink, ",\"ma\":%ld", (long) report->battery_milliamperes);   /* @req PWR-8 */
         if (report->charging >= 0) put(&sink, ",\"chg\":%s", report->charging ? "true" : "false");
         put(&sink, "}");
     }
