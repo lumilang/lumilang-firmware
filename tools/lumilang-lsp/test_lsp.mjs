@@ -174,6 +174,10 @@ expect(ex, /^'\}' cannot stand here: /, rangeOf(ex.text, '"level * }"', { sub: "
   "an expression's bad character is marked on that character");
 expect(ex, /^'&&' is not an operator: /, rangeOf(ex.text, '"level && 1"', { sub: "&&" }), ERROR,
   "an unknown operator is marked on the operator");
+ok(/add two for or/.test(ex.diagnostics.find((x) => /^'&&'/.test(x.message))?.message), "... and says that a sum is or and a product is and");
+const exComp = await open(fixture("expr-component.lumi.json"));
+expect(exComp, /^'\|\|' is not an operator: /, rangeOf(exComp.text, '"sel == k || lvl == 0"', { sub: "||" }), ERROR,
+  "an expression fault inside a component is marked on the characters as written, not as expanded");
 const cso = expect(ex, /^'cso' is not a function: /, rangeOf(ex.text, '"cso(level)"', { sub: "cso" }), ERROR,
   "an unknown function is marked on its name");
 await expectFix(ex, cso, "Change to 'cos'", (d) => d.root.children[2].height.expr === "cos(level)", "... did-you-mean");
