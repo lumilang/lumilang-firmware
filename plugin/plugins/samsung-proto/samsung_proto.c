@@ -3,8 +3,8 @@
  * why this is a separate file: nothing here needs a device, so all of it
  * is asked on a host by plugin/test/test_samsung_proto.c.
  *
- * cJSON is IDF's, and the same single file compiles on the host; the
- * hand-scanned SOAP reply is the one place a parser was weighed and left
+ * JSON is read with json-stream (PLG-59), which compiles on the host too;
+ * the hand-scanned SOAP reply is the one place a parser was weighed and left
  * out (two integers inside known elements, see tv_soap_value).
  */
 /* @req PLG-19 */
@@ -14,7 +14,7 @@
 #include <string.h>
 #include <stdlib.h>
 
-#include "cJSON.h"
+#include "json_stream.h"
 
 /* ------------------------------------------------------------ keys ------ */
 
@@ -84,6 +84,55 @@ size_t tv_key_message(const char *key, char *out, size_t n)
     return w > 0 && (size_t) w < n ? (size_t) w : 0;
 }
 
+/* ------------------------------------------------------------ JSON ------ */
+
+/* One string member read from a message: decoded, and cut at its first NUL like any C string. */
+typedef struct {
+    char  *out;
+    size_t size;
+    bool   seen;    /* answered once: a repeated member keeps its first value */
+    bool   string;
+    bool   fits;    /* the whole value is in `out` */
+} message_field_t;
+
+typedef struct {
+    json_stream_t   *stream;
+    message_field_t *fields;
+} message_reader_t;
+
+static void on_field(void *context, size_t path_index, const char *data, size_t length, bool truncated)
+{
+    message_reader_t *reader = context;
+    message_field_t *field = &reader->fields[path_index];
+    if (field->seen) {
+        return;
+    }
+    field->seen = true;
+    field->string = json_stream_value_is_string(reader->stream);
+    if (!field->string || !field->size) {
+        return;
+    }
+    size_t text_length = strnlen(data, length);
+    size_t copied = text_length < field->size ? text_length : field->size - 1;
+    memcpy(field->out, data, copied);
+    field->out[copied] = '\0';
+    field->fits = copied == text_length && !(truncated && text_length == length);
+}
+
+/* `json` read whole for `count` paths into `fields`; false unless it is one well-formed document. */
+static bool read_message(const char *json, const char *const paths[], message_field_t fields[], size_t count)
+{
+    char scratch[192];   /* a raw value: 31 decoded bytes even when every one is a \u escape */
+    message_reader_t reader = { .fields = fields };
+    reader.stream = json ? json_stream_open(paths, count, scratch, sizeof scratch, on_field, &reader) : NULL;
+    if (!reader.stream) {
+        return false;
+    }
+    bool whole = json_stream_feed(reader.stream, json, strlen(json)) && json_stream_end(reader.stream);
+    json_stream_close(reader.stream);
+    return whole;
+}
+
 /* --------------------------------------------------------- channel ------ */
 
 #define CHAN_PATH "/api/v2/channels/samsung.remote.control"
@@ -111,24 +160,15 @@ tv_hello_t tv_parse_hello(const char *msg, char *issued, size_t n)
     if (n) {
         issued[0] = 0;
     }
-    cJSON *root = cJSON_Parse(msg);
-    if (!root) {
-        return TV_HELLO_NOISE;
+    static const char *const paths[] = { "/event", "/data/token" };
+    char event[sizeof("ms.channel.unauthorized")] = "";
+    message_field_t fields[] = { { .out = event, .size = sizeof event }, { .out = issued, .size = n } };
+    tv_hello_t what = !read_message(msg, paths, fields, 2) || !fields[0].string || !fields[0].fits ? TV_HELLO_NOISE
+                    : strcmp(event, "ms.channel.connect") == 0 ? TV_HELLO_CONNECT
+                    : strcmp(event, "ms.channel.unauthorized") == 0 ? TV_HELLO_UNAUTHORIZED : TV_HELLO_NOISE;
+    if (what != TV_HELLO_CONNECT && n) {
+        issued[0] = 0;   /* a token is issued only by a connect */
     }
-    tv_hello_t what = TV_HELLO_NOISE;
-    const cJSON *ev = cJSON_GetObjectItem(root, "event");
-    const char *event = cJSON_IsString(ev) ? ev->valuestring : "";
-    if (strcmp(event, "ms.channel.connect") == 0) {
-        what = TV_HELLO_CONNECT;
-        const cJSON *data = cJSON_GetObjectItem(root, "data");
-        const cJSON *tok = data ? cJSON_GetObjectItem(data, "token") : NULL;
-        if (cJSON_IsString(tok) && tok->valuestring[0] && n) {
-            snprintf(issued, n, "%s", tok->valuestring);
-        }
-    } else if (strcmp(event, "ms.channel.unauthorized") == 0) {
-        what = TV_HELLO_UNAUTHORIZED;
-    }
-    cJSON_Delete(root);
     return what;
 }
 
@@ -208,29 +248,25 @@ bool tv_parse_mac(const char *s, uint8_t out[6])
 bool tv_parse_device(const char *json, tv_device_t *out)
 {
     memset(out, 0, sizeof(*out));
-    cJSON *root = cJSON_Parse(json);
-    if (!root) {
+    static const char *const paths[] = {
+        "/device/modelName", "/device/name", "/device/wifiMac", "/device/PowerState",
+    };
+    char model[sizeof(out->name)], mac[64], power[sizeof("on")];   /* tv_parse_mac() skips blanks: room for some */
+    message_field_t fields[] = { { .out = model, .size = sizeof model }, { .out = out->name, .size = sizeof(out->name) },
+                            { .out = mac, .size = sizeof mac }, { .out = power, .size = sizeof power } };
+    if (!read_message(json, paths, fields, 4) || !fields[0].string) {
+        memset(out, 0, sizeof(*out));
         return false;
     }
-    bool is_tv = false;
-    const cJSON *dev = cJSON_GetObjectItem(root, "device");
-    const cJSON *model = dev ? cJSON_GetObjectItem(dev, "modelName") : NULL;
-    if (cJSON_IsString(model)) {
-        is_tv = true;
-        const cJSON *name  = cJSON_GetObjectItem(dev, "name");
-        const cJSON *mac   = cJSON_GetObjectItem(dev, "wifiMac");
-        const cJSON *power = cJSON_GetObjectItem(dev, "PowerState");
-        snprintf(out->name, sizeof(out->name), "%s",
-                 cJSON_IsString(name) && name->valuestring[0] ? name->valuestring
-                                                              : model->valuestring);
-        out->has_mac = cJSON_IsString(mac) && tv_parse_mac(mac->valuestring, out->mac);
-        /* A set in standby may keep 8001 open and still refuse everything
-         * else (reference finding 6), so "answered" is not "on"; a set too
-         * old to report PowerState answered only because it is on. */
-        out->on = !cJSON_IsString(power) || strcmp(power->valuestring, "on") == 0;
+    if (!fields[1].string || !out->name[0]) {
+        snprintf(out->name, sizeof(out->name), "%s", model);
     }
-    cJSON_Delete(root);
-    return is_tv;
+    out->has_mac = fields[2].string && fields[2].fits && tv_parse_mac(mac, out->mac);
+    /* A set in standby may keep 8001 open and still refuse everything
+     * else (reference finding 6), so "answered" is not "on"; a set too
+     * old to report PowerState answered only because it is on. */
+    out->on = !fields[3].string || (fields[3].fits && strcmp(power, "on") == 0);
+    return true;
 }
 
 /* ------------------------------------------------------------ SOAP ------ */

@@ -34,6 +34,8 @@
 typedef void (*json_stream_value_fn)(void *ctx, size_t path_index,
                                      const char *data, size_t len,
                                      bool truncated);
+/* A string value arrives with its escapes resolved to UTF-8 (a `\u0000` is a NUL inside `len`); a number, `true`,
+ * `false` or `null` as its literal text. A member name is matched as written, escapes and all. */
 
 typedef struct json_stream json_stream_t;
 
@@ -49,7 +51,8 @@ json_stream_t *json_stream_open(const char *const paths[], size_t n_paths,
  * this call's own buffer does not need to survive past it, and nothing
  * before it needs to either; that is the entire point. Calls `on_value`
  * zero or more times before returning. Returns false once on a malformed
- * document (not valid JSON, or nested deeper than JSON_STREAM_MAX_LEVELS)
+ * document (not valid JSON - a bad escape or number anywhere included - or
+ * nested deeper than JSON_STREAM_MAX_LEVELS)
  * and every call after; check json_stream_error() to tell that apart from
  * "fed nothing new to report yet". */
 bool json_stream_feed(json_stream_t *js, const void *data, size_t len);
@@ -66,6 +69,9 @@ bool json_stream_feed(json_stream_t *js, const void *data, size_t len);
  * caller whose own sink stopped the fetch early has a prefix on purpose and
  * nothing to ask. */
 bool json_stream_end(json_stream_t *js);
+
+/* Inside `on_value` only: whether the value being delivered was a JSON string. */
+bool json_stream_value_is_string(const json_stream_t *js);
 
 /* True once json_stream_feed() has refused the document, or
  * json_stream_end() found it unfinished. Latched: stays true for the rest

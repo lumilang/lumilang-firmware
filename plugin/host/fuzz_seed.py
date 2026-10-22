@@ -90,3 +90,15 @@ def real_docs(root, patterns):
     for pat in patterns:
         out.extend(sorted(root.rglob(pat)))
     return out
+
+
+def run_options(arguments, default_runs):
+    """libFuzzer's budget from `--time` or `--runs`, and `--corpus-dir`'s directory or None."""
+    if "--time" in arguments:
+        budget = [f"-max_total_time={int(arguments[arguments.index('--time') + 1])}"]
+    elif "--runs" in arguments:
+        budget = [f"-runs={int(arguments[arguments.index('--runs') + 1])}"]
+    else:
+        budget = [f"-runs={default_runs}"]
+    corpus = Path(arguments[arguments.index("--corpus-dir") + 1]) if "--corpus-dir" in arguments else None
+    return budget, corpus

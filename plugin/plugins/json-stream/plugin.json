@@ -11,12 +11,13 @@
   "provides": [
     {
       "cap": "jsonquery",
-      "version": "1.0.0",
+      "version": "1.1.0",
       "header": "json_stream.h",
       "exposes": [
         "json_stream_open",
         "json_stream_feed",
         "json_stream_end",
+        "json_stream_value_is_string",
         "json_stream_error",
         "json_stream_close"
       ]

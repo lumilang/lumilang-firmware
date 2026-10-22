@@ -322,6 +322,77 @@ static void test_query_sized_open(void)
     }
 }
 
+/* What one value said about itself, for the cases below. */
+typedef struct { json_stream_t *stream; char text[64]; size_t length; bool string; int hits; } kind_record_t;
+
+static void on_kind(void *context, size_t path_index, const char *data, size_t length, bool truncated)
+{
+    kind_record_t *records = context;
+    kind_record_t *record = &records[path_index];
+    (void) truncated;
+    record->length = length < sizeof record->text ? length : sizeof record->text;
+    memcpy(record->text, data, record->length);
+    record->string = json_stream_value_is_string(records[0].stream);
+    record->hits++;
+}
+
+/* Escapes resolved to UTF-8 whatever the chunking, a number delivered as its literal and not a string. */
+static void test_escapes_decoded_at_every_split(void)
+{
+    static const char doc[] = "{\"name\":\"a\\u00e4\\uD83D\\uDE00\\\"\\\\\\/\\n\\u0000z\",\"n\":-1.5e3}";
+    static const char want[] = "a\xc3\xa4\xf0\x9f\x98\x80\"\\/\n";
+    const char *paths[] = {"/name", "/n"};
+    for (size_t chunk_size = 1; chunk_size <= sizeof doc - 1; chunk_size++) {
+        kind_record_t records[2] = {{0}};
+        char scratch[64];
+        records[0].stream = json_stream_open(paths, 2, scratch, sizeof scratch, on_kind, records);
+        feed_chunked(records[0].stream, doc, chunk_size);
+        CHECK(json_stream_end(records[0].stream));
+        CHECK(records[0].hits == 1 && records[0].string);
+        CHECK(records[0].length == sizeof want + 1 && !memcmp(records[0].text, want, sizeof want)
+              && records[0].text[sizeof want] == 'z');
+        CHECK(records[1].hits == 1 && !records[1].string && records[1].length == 6
+              && !memcmp(records[1].text, "-1.5e3", 6));
+        json_stream_close(records[0].stream);
+    }
+}
+
+static bool whole_document(const char *doc, size_t chunk_size)
+{
+    const char *paths[] = {"/a"};
+    kind_record_t records[1] = {{0}};
+    char scratch[16];
+    records[0].stream = json_stream_open(paths, 1, scratch, sizeof scratch, on_kind, records);
+    bool fed = true;
+    for (size_t at = 0, length = strlen(doc); fed && at < length; at += chunk_size) {
+        fed = json_stream_feed(records[0].stream, doc + at, chunk_size < length - at ? chunk_size : length - at);
+    }
+    bool whole = fed && json_stream_end(records[0].stream);
+    json_stream_close(records[0].stream);
+    return whole;
+}
+
+/* What lwjson alone lets through and JSON does not, refused anywhere in the document and at any chunking. */
+static void test_lwjson_leniency_refused(void)
+{
+    static const char *const refused[] = {
+        "{\"a\":1,}", "[1,]", "{\"b\":[1, ]}", "{\"b\":\"\\q\"}", "{\"b\":\"\\u12G4\"}", "{\"b\":\"\\uDE00\"}",
+        "{\"b\":\"\\uD83Dx\"}", "{\"b\":\"\\uD83D\\u0041\"}", "{\"b\\x\":1}", "{\"b\":01}", "{\"b\":1.}", "{\"b\":-}",
+        "{\"b\":1e}", "{\"b\":1.2.3}", "{\"b\":0x10}", "{\"b\":-01}",
+    };
+    static const char *const accepted[] = {
+        "{\"a\":1}", "{\"b\":[1,2]}", "{\"b\":\"\\uD83D\\uDE00\\u0041\"}", "{\"b\":-0.5E+2}", "{\"b\":0}", "{\"b\":1e999}",
+    };
+    for (size_t chunk_size = 1; chunk_size <= 3; chunk_size += 2) {
+        for (size_t index = 0; index < sizeof refused / sizeof refused[0]; index++) {
+            CHECK(!whole_document(refused[index], chunk_size));
+        }
+        for (size_t index = 0; index < sizeof accepted / sizeof accepted[0]; index++) {
+            CHECK(whole_document(accepted[index], chunk_size));
+        }
+    }
+}
+
 static bool nested_whole(const char *open, const char *close, int depth)
 {
     char doc[256] = "", scratch[8];
@@ -378,6 +449,8 @@ int main(void)
     test_query_sized_open();
     test_nesting_ceiling();
     test_open_refusals();
+    test_escapes_decoded_at_every_split();
+    test_lwjson_leniency_refused();
 
     fprintf(stderr, "%d passed, %d failed\n", g_pass, g_fail);
     return g_fail ? 1 : 0;

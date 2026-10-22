@@ -8,7 +8,7 @@
 #   bash plugin/test/host_tests.sh      # everything
 #   bash plugin/test/host_tests.sh cc   # only what needs cc alone (CI's logic job, pre-push)
 #
-# cJSON and jsonsl are fetched at their pins (tools/fetchdep.py); CJSON_DIR
+# cJSON and lwjson are fetched at their pins (tools/fetchdep.py); CJSON_DIR
 # overrides cJSON's. The libcurl wire tests and the WASM tests are `all` only.
 #
 # test_wasm_bundle.py needs wasi-sdk: set WASI_SDK to an unpacked release (a
@@ -281,10 +281,12 @@ $CC -o "$OUT/test_https_json_wasm" test_https_json_wasm.c \
     -I../caps/cap_tcp/include -I../host/shim -I../host/fakes -lpthread
 run test_https_json_wasm
 
-CJSON="${CJSON_DIR:-$(python3 ../../tools/fetchdep.py ../plugins/samsung-proto/deps/cjson.json)}"
 $CC -o "$OUT/test_samsung_proto" test_samsung_proto.c ../plugins/samsung-proto/samsung_proto.c \
-    "$CJSON/cJSON.c" -I../plugins/samsung-proto/include -I"$CJSON"
+    ../plugins/json-stream/json_stream.c -I../plugins/samsung-proto/include \
+    -I../plugins/json-stream/include -I"$LWJSON_INC"
 run test_samsung_proto
+
+CJSON="${CJSON_DIR:-$(python3 ../../tools/fetchdep.py ../plugins/samsung-proto/deps/cjson.json)}"
 
 # @req OTA-17: which image of the dev manifest a chip takes.
 $CC -o "$OUT/test_ota_manifest" ../../panel/test/test_ota_manifest.c ../../panel/main/ota_manifest.c \
@@ -339,13 +341,14 @@ $CC -pthread -std=gnu17 -o "$OUT/test_samsung_tv_wasm_settled" \
     ../host/fakes/fake_cap_https.c ../host/fakes/fake_cap_tcp.c \
     ../host/core/host_shim.c ../host/core/host_tasks.c \
     ../host/fakes/fake_reset.c ../host/platform/fake_platform_reset.c \
-    "$CJSON/cJSON.c" \
+    ../plugins/json-stream/json_stream.c \
     -I../plugins/samsung-tv-wasm -I../plugins/samsung-proto/include \
     -I../caps/cap_wasm/include -I../caps/cap_control/include \
     -I../caps/cap_ws/include -I../caps/cap_keep/include \
     -I../caps/cap_https/include -I../caps/cap_tcp/include \
     -I../../panel/components/plug/include \
-    -I../host/shim -I../host/core -I../host/fakes -I../host/platform -I"$CJSON"
+    -I../host/shim -I../host/core -I../host/fakes -I../host/platform \
+    -I../plugins/json-stream/include -I"$LWJSON_INC"
 run test_samsung_tv_wasm_settled
 
 # PLG-91: calculator-wasm's patched mpaland/printf prints INT_MIN, LONG_MIN

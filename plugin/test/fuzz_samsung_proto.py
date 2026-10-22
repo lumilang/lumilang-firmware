@@ -16,11 +16,9 @@ replies. It has a host correctness test (test_samsung_proto.c) but, before
 this, no fuzz coverage: nothing had thrown adversarial or malformed bytes
 at it under a sanitizer.
 
-Needs clang (libFuzzer). cJSON is fetched at
-plugin/plugins/samsung-proto/deps/cjson.json, as host_tests.sh does;
-CJSON_DIR overrides it.
+Needs clang (libFuzzer). samsung_proto.c reads JSON with json-stream, built
+in with lwjson at lumilang/engine/deps/lwjson.json's pin, as host_tests.sh does.
 """
-import os
 import shutil
 import subprocess
 import sys
@@ -34,11 +32,13 @@ sys.path.insert(0, str(ROOT / "plugin" / "host"))
 import fuzz_seed  # noqa: E402
 
 PLUGIN_DIR = ROOT / "plugin" / "plugins" / "samsung-proto"
+JSON_STREAM_DIRECTORY = ROOT / "plugin" / "plugins" / "json-stream"
 SOURCES = [
     HERE / "fuzz_samsung_proto.c",
     PLUGIN_DIR / "samsung_proto.c",
+    JSON_STREAM_DIRECTORY / "json_stream.c",
 ]
-INCLUDES = [PLUGIN_DIR / "include"]
+INCLUDES = [PLUGIN_DIR / "include", JSON_STREAM_DIRECTORY / "include"]
 SEED_DIRS = [HERE / "fuzz_samsung_proto_seeds"]
 
 DEFAULT_RUNS = 3_000_000
@@ -57,19 +57,14 @@ def clang():
     return cc
 
 
-def cjson():
-    if os.environ.get("CJSON_DIR"):
-        c = Path(os.environ["CJSON_DIR"])
-    else:
-        r = subprocess.run([sys.executable, str(ROOT / "tools" / "fetchdep.py"),
-                            str(PLUGIN_DIR / "deps" / "cjson.json")],
-                           capture_output=True, text=True)
-        if r.returncode:
-            sys.exit(f"fuzz_samsung_proto: fetching cJSON failed:\n{r.stderr}")
-        c = Path(r.stdout.strip())
-    if (c / "cJSON.c").exists():
-        return c
-    sys.exit(f"fuzz_samsung_proto: no cJSON.c in {c}")
+def lwjson_include():
+    """lwjson's include directory at lumilang/engine/deps/lwjson.json's pin, which json_stream.c compiles in."""
+    result = subprocess.run([sys.executable, str(ROOT / "tools" / "fetchdep.py"),
+                             str(ROOT / "lumilang" / "engine" / "deps" / "lwjson.json")],
+                            capture_output=True, text=True)
+    if result.returncode:
+        sys.exit(f"fuzz_samsung_proto: fetching lwjson failed:\n{result.stderr}")
+    return Path(result.stdout.strip()) / "lwjson" / "src" / "include"
 
 
 def main():
@@ -78,53 +73,41 @@ def main():
         print(__doc__)
         return 0
     cc = clang()
-    cj = cjson()
     if "--where" in args:
         print(f"clang   {cc}")
-        print(f"cJSON   {cj}")
+        print(f"lwjson  {lwjson_include()}")
         for s in SOURCES:
             print(f"src     {s} ({'present' if s.exists() else 'MISSING'})")
         print(f"seeds   {SEED_DIRS[0]} ({len(list(SEED_DIRS[0].iterdir()))} files)")
         return 0
 
-    if "--time" in args:
-        budget = [f"-max_total_time={int(args[args.index('--time') + 1])}"]
-    elif "--runs" in args:
-        budget = [f"-runs={int(args[args.index('--runs') + 1])}"]
-    else:
-        budget = [f"-runs={DEFAULT_RUNS}"]
-
-    corpus_dir = None
-    if "--corpus-dir" in args:
-        corpus_dir = Path(args[args.index("--corpus-dir") + 1])
-
-    with tempfile.TemporaryDirectory(prefix="fuzz-samsung-") as tmp:
-        return build_and_run(Path(tmp), cj, budget, corpus_dir)
+    budget, corpus_directory = fuzz_seed.run_options(args, DEFAULT_RUNS)
+    with tempfile.TemporaryDirectory(prefix="fuzz-samsung-") as temporary:
+        return build_and_run(Path(temporary), budget, corpus_directory)
 
 
-def build_and_run(tmp, cj, budget, corpus_dir=None):
-    """`budget`, `corpus_dir`: see fuzz_luminode.py's build_and_run - the same
-    conventions (a durable `corpus_dir` is where new finds persist across
-    runs; omitted, a throwaway directory under `tmp` is used instead)."""
-    out = tmp / "fuzz_samsung_proto"
-    cc = clang()
-    cmd = [cc, *WARN, *SANITIZE_FLAGS, "-g", "-O1", "-o", str(out)]
-    cmd += [f"-I{p}" for p in INCLUDES] + [f"-I{cj}"]
-    cmd += [str(s) for s in SOURCES] + [str(cj / "cJSON.c")]
-    build = subprocess.run(cmd)
+def build_and_run(temporary, budget, corpus_directory=None):
+    """`budget`, `corpus_directory`: see fuzz_luminode.py's build_and_run - the same
+    conventions (a durable `corpus_directory` is where new finds persist across
+    runs; omitted, a throwaway directory under `temporary` is used instead)."""
+    out = temporary / "fuzz_samsung_proto"
+    command = [clang(), *WARN, *SANITIZE_FLAGS, "-g", "-O1", "-o", str(out)]
+    command += [f"-I{include}" for include in [*INCLUDES, lwjson_include()]]
+    command += [str(source) for source in SOURCES]
+    build = subprocess.run(command)
     if build.returncode:
         return build.returncode
 
-    scratch = fuzz_seed.prime_corpus(tmp / "corpus", SEED_DIRS, [])
+    scratch = fuzz_seed.prime_corpus(temporary / "corpus", SEED_DIRS, [])
     print(f"corpus: {len(list(scratch.iterdir()))} hand-written adversarial "
           f"and reference-derived cases")
 
     corpus_args = [str(scratch)]
-    if corpus_dir is not None:
-        corpus_dir.mkdir(parents=True, exist_ok=True)
-        print(f"durable corpus: {corpus_dir} "
-              f"({len(list(corpus_dir.iterdir()))} files carried over)")
-        corpus_args = [str(corpus_dir)] + corpus_args
+    if corpus_directory is not None:
+        corpus_directory.mkdir(parents=True, exist_ok=True)
+        print(f"durable corpus: {corpus_directory} "
+              f"({len(list(corpus_directory.iterdir()))} files carried over)")
+        corpus_args = [str(corpus_directory)] + corpus_args
 
     run = subprocess.run([str(out), *budget, "-max_len=8192", *corpus_args])
     return run.returncode

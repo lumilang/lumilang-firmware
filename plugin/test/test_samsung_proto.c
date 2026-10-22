@@ -9,8 +9,8 @@
  * never answers device-info without a name, and cannot be asked "what
  * would you have persisted" - the lifecycle is a decision, and decisions
  * are what a host test is for. Everything below runs the code the
- * firmware runs, with cc, no toolchain, no device and no network; cJSON is
- * fetched at ../plugins/samsung-proto/deps/cjson.json. host_tests.sh builds it.
+ * firmware runs, with cc, no toolchain, no device and no network;
+ * json-stream is built in. host_tests.sh builds it.
  *
  * What this does not prove: that the TV agrees. The key names are taken
  * from KEYS.md, the messages from samsung.py, and a TV that changed either
@@ -256,6 +256,77 @@ static void device(void)
     ok(!tv_parse_mac("", m) && !tv_parse_mac(NULL, m), "nothing is not a MAC");
 }
 
+/* ------------------------------------------------------------ JSON ------ */
+
+/* The TV's messages read through json-stream answer as they did through cJSON; where hostile input is
+ * read differently, the difference is a refusal of what RFC 8259 refuses or a documented ceiling. */
+static void json_reads_hello(void)
+{
+    static const char connect[] =
+        "{\"data\":{\"clients\":[{\"attributes\":{\"name\":\"ZGlzcGxheS1mbGVldCBwYW5lbA==\",\"token\":\"12345678\"},"
+        "\"connectTime\":1700000000000,\"id\":\"1f2e3d4c\",\"isHost\":false}],\"id\":\"1f2e3d4c\","
+        "\"token\":\"12345678\"},\"event\":\"ms.channel.connect\"}";
+    char token[TV_TOKEN_LEN], cut[sizeof connect];
+    ok(tv_parse_hello(connect, token, sizeof(token)) == TV_HELLO_CONNECT && strcmp(token, "12345678") == 0,
+       "a real set's connect, event last and a client list first, carries its token");
+    int answered = 0;
+    for (size_t length = 0; length < sizeof connect - 1; length++) {
+        memcpy(cut, connect, length);
+        cut[length] = 0;
+        answered += tv_parse_hello(cut, token, sizeof(token)) != TV_HELLO_NOISE || token[0];
+    }
+    ok(answered == 0, "every prefix of a connect is noise with no token: a cut message decides nothing");
+    ok(tv_parse_hello("{\"event\":\"ms.channel.connect\",\"data\":{\"token\":\"1\",}}", token, sizeof(token))
+       == TV_HELLO_NOISE && !token[0], "a trailing comma is not JSON (lwjson alone would take it)");
+    ok(tv_parse_hello("{\"event\":\"ms.channel.connect\",\"x\":\"\\q\"}", token, sizeof(token)) == TV_HELLO_NOISE,
+       "a bad escape anywhere is not JSON");
+    ok(tv_parse_hello("{\"event\":\"ms.channel.unauthorized\",\"n\":01}", token, sizeof(token)) == TV_HELLO_NOISE,
+       "a number outside RFC 8259 is not JSON");
+    ok(tv_parse_hello("{\"n\":1e999,\"m\":-0.5E+2,\"event\":\"ms.channel.unauthorized\"}", token, sizeof(token))
+       == TV_HELLO_UNAUTHORIZED, "a huge but well-formed number is read past");
+    ok(tv_parse_hello("{\"n\":1234567890123456789012345678901234567890123456789012345678901234,"
+                      "\"event\":\"ms.channel.unauthorized\"}", token, sizeof(token)) == TV_HELLO_UNAUTHORIZED
+       && tv_parse_hello("{\"n\":12345678901234567890123456789012345678901234567890123456789012345,"
+                         "\"event\":\"ms.channel.unauthorized\"}", token, sizeof(token)) == TV_HELLO_NOISE,
+       "a number literal is read to json-stream's 64 characters and refused past them, not misread");
+    ok(tv_parse_hello("{\"d\":[[[[[[[[[[[[[[[1]]]]]]]]]]]]]]],"
+                      "\"event\":\"ms.channel.unauthorized\"}", token, sizeof(token)) == TV_HELLO_UNAUTHORIZED
+       && tv_parse_hello("{\"d\":[[[[[[[[[[[[[[[[1]]]]]]]]]]]]]]]],"
+                         "\"event\":\"ms.channel.unauthorized\"}", token, sizeof(token)) == TV_HELLO_NOISE,
+       "16 arrays and objects deep are read and a 17th is refused, cJSON's DEV-21 ceiling");
+    ok(tv_parse_hello("{\"event\":\"ms.channel.conn\\u0065ct\",\"data\":{\"token\":\"1234\\u0035678\"}}",
+                      token, sizeof(token)) == TV_HELLO_CONNECT && strcmp(token, "12345678") == 0,
+       "escaped event and token are decoded before they are compared or kept");
+    ok(tv_parse_hello("{\"event\":\"ms.channel.connect\",\"event\":\"ms.channel.unauthorized\"}", token, sizeof(token))
+       == TV_HELLO_CONNECT, "a repeated member keeps its first value, as cJSON did");
+    ok(tv_parse_hello("{\"event\":\"ms.channel.connect\",\"data\":{\"token\":12345678}}", token, sizeof(token))
+       == TV_HELLO_CONNECT && !token[0], "a token that is a number is no token");
+    ok(tv_parse_hello("{\"event\":\"ms.channel.connect\",\"data\":{\"token\":\""
+                      "777777777777777777777777777777777777777\"}}", token, sizeof(token)) == TV_HELLO_CONNECT
+       && strlen(token) == TV_TOKEN_LEN - 1, "a token longer than the buffer is cut to it, as snprintf did");
+}
+
+/* The device-info reply read through json-stream: decoded, cut like a C string, refused when not JSON. */
+static void json_reads_device(void)
+{
+    tv_device_t device_info;
+    ok(tv_parse_device("{\"device\":{\"name\":\"Fern\\u00e4\\ud83d\\ude00\",\"modelName\":\"X\","
+                       "\"PowerState\":\"on\\u0000x\",\"wifiMac\":\"04:B9:E3:00:00:0\\u0031\"}}", &device_info)
+       && strcmp(device_info.name, "Fern\xc3\xa4\xf0\x9f\x98\x80") == 0 && device_info.on && device_info.has_mac && device_info.mac[5] == 0x01,
+       "a name, a power state and a MAC are read decoded to UTF-8, each cut at a \\u0000 like any C string");
+    ok(!tv_parse_device("{\"device\":{\"modelName\":\"X\",\"name\":\"\\ud83d\"}}", &device_info) && !device_info.name[0],
+       "a lone surrogate refuses the reply and leaves nothing behind");
+    ok(tv_parse_device("{\"device\":{\"modelName\":\"X\",\"name\":\""
+                       "\\u0041\\u0041\\u0041\\u0041\\u0041\\u0041\\u0041\\u0041\\u0041\\u0041\\u0041\\u0041\\u0041\\u0041\\u0041\\u0041"
+                       "\\u0041\\u0041\\u0041\\u0041\\u0041\\u0041\\u0041\\u0041\\u0041\\u0041\\u0041\\u0041\\u0041\\u0041\\u0041\\u0041"
+                       "\\u0041\\u0041\"}}", &device_info) && strlen(device_info.name) == sizeof(device_info.name) - 1,
+       "a name of escapes alone still fills the name, cut where snprintf cut it");
+    ok(tv_parse_device("{\"device\":{\"modelName\":\"X\",\"PowerState\":true}}", &device_info) && device_info.on,
+       "a PowerState that is not a string is no report, so the set is on");
+    ok(tv_parse_device("{\"device\":{\"modelName\":\"X\",\"wifiMac\":\"04: B9: E3: 00: 00: 01\"}}", &device_info) && device_info.has_mac,
+       "tv_parse_mac() reads the whole string it always read, blanks included");
+}
+
 /* ------------------------------------------------------------ SOAP ------ */
 
 static void soap(void)
@@ -286,6 +357,8 @@ int main(void)
     channel();
     lifecycle();
     device();
+    json_reads_hello();
+    json_reads_device();
     soap();
     printf("%s: %d checks, %d failed\n", fails ? "FAIL" : "ok", checks, fails);
     return fails ? 1 : 0;

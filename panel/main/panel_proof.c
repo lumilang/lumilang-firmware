@@ -7,7 +7,6 @@
 #include <stdlib.h>
 #include <string.h>
 
-#include "cJSON.h"
 #include "esp_log.h"
 #include "esp_timer.h"
 #include "freertos/FreeRTOS.h"
@@ -16,6 +15,7 @@
 
 #include "bfp_qr.h"
 #include "lumilang.h"
+#include "luminode.h"
 #include "panel.h"
 #include "lumilang_fonts.h"
 
@@ -42,40 +42,52 @@ bool panel_proof_request(const bfp_proof_t *p)
     return lv_display_get_default() != NULL;
 }
 
-static const char *string_or_absent(const cJSON *j, const char *key, size_t max, char *out, size_t n)
+/* A member of the root object by name; not luminode_find_name(), whose index is the LVGL task's alone. */
+static uint16_t member(const luminode_doc_t *doc, const char *key)
 {
-    const cJSON *v = cJSON_GetObjectItem(j, key);
-    if (!v) {
-        out[0] = '\0';
+    for (uint16_t node = luminode_first(doc, luminode_root(doc)); node; node = luminode_next(doc, node)) {
+        unsigned length = 0;
+        const char *name = luminode_key_span(doc, node, &length);
+        if (name && length == strlen(key) && !memcmp(name, key, length)) {
+            return node;
+        }
+    }
+    return 0;
+}
+
+/* `size` is the field's longest plus one, so a value that does not fit is too long. */
+static const char *string_or_absent(const luminode_doc_t *doc, const char *key, char *out, size_t size)
+{
+    uint16_t node = member(doc, key);
+    out[0] = '\0';
+    if (!node) {
         return NULL;
     }
-    if (!cJSON_IsString(v)) {
+    if (luminode_type(doc, node) != LUMIN_STRING) {
         return "url, digits and colours are strings";
     }
-    if (strlen(v->valuestring) > max) {
-        return "a field is too long";
-    }
-    strlcpy(out, v->valuestring, n);
-    return NULL;
+    return luminode_str_copy(doc, node, out, size) < 0 ? "a field is too long" : NULL;
 }
 
 /* dn/setup/proof's {"url","digits","colours"}; url and colours may be absent, digits may not. */
-static const char *proof_of(const cJSON *j, bfp_proof_t *p)
+static const char *proof_of(const luminode_doc_t *doc, luminode_err_t error, bfp_proof_t *proof)
 {
-    const char *why = !cJSON_IsObject(j) ? "not a JSON object"
-                    : !cJSON_GetObjectItem(j, "digits") ? "digits are missing" : NULL;
-    why = why ? why : string_or_absent(j, "url", BFP_PROOF_URL_MAX, p->url, sizeof(p->url));
-    why = why ? why : string_or_absent(j, "digits", 2, p->digits, sizeof(p->digits));
-    why = why ? why : string_or_absent(j, "colours", 3, p->colours, sizeof(p->colours));
-    return why ? why : bfp_proof_check(p);
+    const char *why = !doc ? luminode_strerror(error)
+                    : luminode_type(doc, luminode_root(doc)) != LUMIN_OBJECT ? "not a JSON object"
+                    : !member(doc, "digits") ? "digits are missing" : NULL;
+    why = why ? why : string_or_absent(doc, "url", proof->url, sizeof(proof->url));
+    why = why ? why : string_or_absent(doc, "digits", proof->digits, sizeof(proof->digits));
+    why = why ? why : string_or_absent(doc, "colours", proof->colours, sizeof(proof->colours));
+    return why ? why : bfp_proof_check(proof);
 }
 
 bool ctrl_proof(const char *json)
 {
-    cJSON *j = cJSON_Parse(json);
+    luminode_err_t error = LUMINODE_OK;
+    luminode_doc_t *doc = luminode_parse(json, strlen(json), &error);
     bfp_proof_t p = {0};
-    const char *why = proof_of(j, &p);
-    cJSON_Delete(j);
+    const char *why = proof_of(doc, error, &p);
+    luminode_free(doc);
     if (why) {
         ESP_LOGW(TAG, "dn/setup/proof refused: %s", why);
         return false;

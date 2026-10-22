@@ -54,9 +54,9 @@ NOT A SCHEDULED JOB ITSELF. This is a command a person or a CI job runs; it
 does not install one. `.github/workflows/fuzz.yml` is that job, running this
 on a schedule against the volume `fuzz-runner.yml` provisions.
 
-Needs clang (libFuzzer is a clang feature). `samsung_proto` also needs cJSON
-(fetched at its pin, as plugin/test/host_tests.sh does); `luminode` and
-`ws_wire` need nothing beyond the tree itself.
+Needs clang (libFuzzer is a clang feature). `samsung_proto` and `json_stream`
+also need lwjson (fetched at its pin, as plugin/test/host_tests.sh does);
+`luminode` and `ws_wire` need nothing beyond the tree itself.
 
 Does NOT run fuzz_luminode.py's `--no-gencheck`-guarded staleness check on
 `lumilang/engine/generated/` (that needs gperf, which this file's target image
@@ -99,9 +99,9 @@ def where():
     print("-- samsung_proto --")
     print(f"clang   {fuzz_samsung_proto.clang()}")
     try:
-        print(f"cJSON   {fuzz_samsung_proto.cjson()}")
+        print(f"lwjson  {fuzz_samsung_proto.lwjson_include()}")
     except SystemExit as e:
-        print(f"cJSON   MISSING ({e})")
+        print(f"lwjson  MISSING ({e})")
     for s in fuzz_samsung_proto.SOURCES:
         print(f"src     {s} ({'present' if s.exists() else 'MISSING'})")
 
@@ -132,8 +132,7 @@ def run_one(name, budget, corpus_root=None):
         elif name in LUMILANG_TARGETS:
             exit_code = fuzz_lumilang.build_and_run(tmp, budget, corpus_dir, name[len("lumilang_"):])
         elif name == "samsung_proto":
-            exit_code = fuzz_samsung_proto.build_and_run(
-                tmp, fuzz_samsung_proto.cjson(), budget, corpus_dir)
+            exit_code = fuzz_samsung_proto.build_and_run(tmp, budget, corpus_dir)
         else:
             raise ValueError(name)
     dt = time.time() - t0

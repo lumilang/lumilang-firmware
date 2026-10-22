@@ -4506,7 +4506,7 @@
    "lines": 10,
    "words": 106
   },
-  "plugin/test/host_tests.sh::eb349701ad": {
+  "plugin/test/host_tests.sh::bece606bae": {
    "file": "plugin/test/host_tests.sh",
    "line": 1,
    "lines": 30,
@@ -4680,11 +4680,11 @@
    "lines": 40,
    "words": 439
   },
-  "plugin/test/test_samsung_proto.c::df9fa548e2": {
+  "plugin/test/test_samsung_proto.c::28a9f779c3": {
    "file": "plugin/test/test_samsung_proto.c",
    "line": 1,
    "lines": 18,
-   "words": 164
+   "words": 163
   },
   "plugin/test/test_samsung_store.sh::7306c1a97b": {
    "file": "plugin/test/test_samsung_store.sh",
