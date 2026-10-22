@@ -627,6 +627,32 @@ static void a_structural_state_patch_rebuilds_from_the_parsed_tree(void)
     }
 }
 
+/* The serial the next parse takes: luminode numbers each parse, so two readings count the parses between them. */
+static uint32_t next_parse(void)
+{
+    luminode_doc_t *probe = luminode_parse("{}", 2, NULL);
+    uint32_t serial = probe ? probe->serial + 1 : 0;
+    luminode_free(probe);
+    return serial;
+}
+
+/* The same text again with a state the patch cannot take: built from the retained tree, the text not parsed a
+ * second time beside it (#3139). @req DEV-3 */
+static void the_same_text_rebuilds_without_parsing_it_again(void)
+{
+    lumilang_report_t rep;
+    world();
+    render_and_drop(DOC, S_A, &rep);
+    uint32_t from = next_parse();
+    render_t r = render(DOC, S_HIDDEN, &rep);
+    uint32_t parses = next_parse() - 1 - from;
+    start("the same text with a state it cannot patch is built from the retained tree, the text not parsed again");
+    if (!rebuilt(&r) || by_id(lv_screen_active(), "bar") || parses != 2)
+        broke("rebuilt %s, bar %s, %u parses (want 2: the state, read by the patch and by the build).",
+              rebuilt(&r) ? "yes" : "no", by_id(lv_screen_active(), "bar") ? "up" : "gone", (unsigned) parses);
+    else passed();
+}
+
 /* DOC_GATE's widgets as built: a flip in its box must leave them, and the screen, where they are. */
 static struct { lv_obj_t *scr, *txt, *btn, *bar; int nodes, builds; } g_up;
 
@@ -689,6 +715,70 @@ static void a_shown_subtree_patches(lv_obj_t *bar)
     const char *pct = by_id(g_up.scr, "pct") ? lv_label_get_text(by_id(g_up.scr, "pct")) : "(none)";
     start("and the subtree it shows is patched like the rest");
     if (err != ESP_OK || rebuilt(&r) || strcmp(pct, "42") || by_id(g_up.scr, "bar") != bar) broke("%s, %d built, pct \"%s\".", esp_err_to_name(err), r.created, pct);
+    else passed();
+}
+
+/* A button whose bound text's key leaves the state, and a bound verb inside a subtree its `hidden` builds alone (#3139):
+ * neither rebuilds the screen. @req DEV-3 @req UI-15 */
+#define DOC_KEY_TEXT \
+    "{\"lumilang\":1,\"root\":{\"type\":\"box\",\"width\":200,\"height\":120,\"children\":[" \
+    "{\"type\":\"label\",\"id\":\"txt\",\"text\":{\"$\":\"time\"}}," \
+    "{\"type\":\"button\",\"id\":\"pw\",\"text\":{\"$\":\"pw\"}}," \
+    "{\"type\":\"box\",\"id\":\"bar\",\"width\":80,\"height\":40,\"hidden\":{\"$\":\"shown\",\"eq\":0}," \
+      "\"children\":[{\"type\":\"button\",\"id\":\"go\",\"text\":\"Go\",\"on\":{\"tap\":{\"emit\":{\"$\":\"verb\"}}}}]}]}}"
+
+static const char *button_text(void)
+{
+    lv_obj_t *b = by_id(lv_screen_active(), "pw"), *l = b && lv_obj_get_child_count(b) ? lv_obj_get_child(b, 0) : NULL;
+    return !l ? "(no label)" : lv_obj_has_flag(l, LV_OBJ_FLAG_HIDDEN) ? "(hidden)" : lv_label_get_text(l);
+}
+
+static void key_text_patched(const char *what, const char *state, const char *want)
+{
+    lumilang_report_t rep;
+    esp_err_t err;
+    int builds = lumilang_builds_debug();
+    lv_obj_t *txt = by_id(lv_screen_active(), "txt");
+    render_t r = patch_state(state, &rep, &err);
+    start(what);
+    if (err != ESP_OK || rebuilt(&r) || lumilang_builds_debug() != builds || by_id(lv_screen_active(), "txt") != txt
+        || strcmp(button_text(), want))
+        broke("%s, rebuilt %s, %d screen build(s), text %s (want %s).", esp_err_to_name(err), rebuilt(&r) ? "yes" : "no",
+              lumilang_builds_debug() - builds, button_text(), want);
+    else passed();
+}
+
+static void a_button_text_whose_key_leaves_is_hidden_in_place(void)
+{
+    lumilang_report_t rep;
+    world();
+    render_and_drop(DOC_KEY_TEXT, "{\"time\":\"a\",\"pw\":\"Power\",\"shown\":1,\"verb\":\"go.a\"}", &rep);
+    key_text_patched("a button's text whose key leaves the state is hidden in place, building nothing",
+                     "{\"time\":\"b\",\"shown\":1,\"verb\":\"go.a\"}", "(hidden)");
+    key_text_patched("and shown with its new text when the key comes back",
+                     "{\"time\":\"c\",\"pw\":\"On\",\"shown\":1,\"verb\":\"go.a\"}", "On");
+    world();
+    render_and_drop(DOC_KEY_TEXT, "{\"time\":\"a\",\"shown\":1,\"verb\":\"go.a\"}", &rep);
+    key_text_patched("a button built without its text's key shows it when the key comes, building nothing",
+                     "{\"time\":\"a\",\"pw\":\"Power\",\"shown\":1,\"verb\":\"go.a\"}", "Power");
+}
+
+static void a_verb_that_moves_rebuilds_only_its_subtree(void)
+{
+    lumilang_report_t rep;
+    esp_err_t err;
+    world();
+    render_and_drop(DOC_KEY_TEXT, "{\"time\":\"a\",\"pw\":\"Power\",\"shown\":1,\"verb\":\"go.a\"}", &rep);
+    int builds = lumilang_builds_debug();
+    lv_obj_t *txt = by_id(lv_screen_active(), "txt"), *pw = by_id(lv_screen_active(), "pw");
+    patch_state("{\"time\":\"a\",\"pw\":\"Power\",\"shown\":1,\"verb\":\"go.b\"}", &rep, &err);
+    const char *tap = NULL, *chg = NULL;
+    lv_obj_t *go = by_id(lv_screen_active(), "go");
+    if (go) lumilang_node_verbs(go, &tap, &chg);
+    start("a bound verb that moves inside a subtree its `hidden` builds alone rebuilds that subtree, not the screen");
+    if (err != ESP_OK || lumilang_builds_debug() != builds || by_id(lv_screen_active(), "txt") != txt
+        || by_id(lv_screen_active(), "pw") != pw || !tap || strcmp(tap, "go.b"))
+        broke("%s, %d screen build(s), tap %s.", esp_err_to_name(err), lumilang_builds_debug() - builds, tap ? tap : "(none)");
     else passed();
 }
 
@@ -971,7 +1061,10 @@ int main(void)
     a_constant_rotate_takes_no_patch_entry();
     a_state_patch_needs_no_document_text();
     a_structural_state_patch_rebuilds_from_the_parsed_tree();
+    the_same_text_rebuilds_without_parsing_it_again();
     a_hidden_flip_hides_only_that_subtree();
+    a_button_text_whose_key_leaves_is_hidden_in_place();
+    a_verb_that_moves_rebuilds_only_its_subtree();
     what_runs_or_a_page_is_removed_not_kept();
     a_kept_subtree_yields_to_a_build_short_of_memory();
     a_subtree_is_not_kept_short_of_a_second_reserve();

@@ -1050,7 +1050,7 @@ static void long_text(void)
 
 /* A heap of `s_heap` bytes that the counting allocator below draws down. */
 static size_t s_heap = SIZE_MAX;
-static long s_live;
+static long s_live, s_peak;
 static size_t fake_heap(void) { return s_heap - (size_t) s_live; }
 
 /* Memory refuses while the bytes arrive: the chunk that would dip below the
@@ -1187,6 +1187,7 @@ void *__wrap_malloc(size_t n)
     if (!p) return NULL;
     *(size_t *) p = n;
     s_live += (long) n;
+    if (s_live > s_peak) s_peak = s_live;
     return p + HDR;
 }
 
@@ -1215,7 +1216,41 @@ void *__wrap_realloc(void *q, size_t n)
     if (!r) return NULL;
     *(size_t *) r = n;
     s_live += (long) n - (long) old;
+    if (s_live > s_peak) s_peak = s_live;
     return r + HDR;
+}
+
+/* The heap a parse of `text` peaks at above what was live, whole or in two pieces; the tree kept in `*d`. */
+static long parse_peak(const char *text, size_t len, bool pieces, luminode_doc_t **d)
+{
+    long base = s_live;
+    s_peak = s_live;
+    luminode_stream_t *s = pieces ? luminode_stream_new() : NULL;
+    if (s) luminode_stream_feed(s, text, len / 2), luminode_stream_feed(s, text + len / 2, len - len / 2);
+    *d = pieces ? luminode_stream_finish(s, NULL) : luminode_parse(text, len, NULL);
+    return s_peak - base;
+}
+
+/* A text parsed whole takes a first pool block no longer than the text, not a whole chunk: a short state's parse
+ * peaks lower by the rest of the chunk, and builds the tree the pieces build (#3139). @req CAP-6 */
+static void a_whole_text_bounds_its_pool(void)
+{
+    static const char st[] = "{\"time\":\"12:00:01\",\"note\":\"Tuesday\"}";
+    luminode_doc_t *a, *b;
+    long whole = parse_peak(st, sizeof st - 1, false, &a), cut = parse_peak(st, sizeof st - 1, true, &b);
+    start("a whole text bounds its pool");
+    ok(a && b && luminode_same(a, b), "the same tree whole and in pieces");
+    ok(cut - whole == (long) (LUMINODE_POOL_CHUNK - sizeof st), "peak %ld B whole, %ld B in pieces (want %ld less)", whole, cut,
+       (long) (LUMINODE_POOL_CHUNK - sizeof st));
+    luminode_free(a);
+    luminode_free(b);
+    static const char esc[] = "{\"\\n\\n\\n\\n\\n\\n\\n\\n\\n\\n\":0,\"\\t\\t\\t\\t\\t\\t\\t\\t\":1}";
+    parse_peak(esc, sizeof esc - 1, false, &a);
+    parse_peak(esc, sizeof esc - 1, true, &b);
+    ok(a && b && luminode_same(a, b) && b->text_len > sizeof esc, "a text whose escaped names pool past its length (%u B of %zu) "
+       "widens its first block and builds the tree the pieces build", b ? b->text_len : 0, sizeof esc - 1);
+    luminode_free(a);
+    luminode_free(b);
 }
 
 /* `text` refused whole, in two pieces cut at every byte, and a byte at a
@@ -1911,6 +1946,7 @@ int main(int argc, char **argv)
     cve_2026_29975_split();
     memory();
     in_psram();
+    a_whole_text_bounds_its_pool();
     reclaimed();
     refusals_free_everything();
     merging();
