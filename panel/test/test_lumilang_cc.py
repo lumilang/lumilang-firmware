@@ -55,6 +55,8 @@ check(lumilang_cc._object(warns, flags).exists(), "the fixed source then builds 
 wrap = ["-Wl,--wrap=malloc"]
 check(lumilang_cc.object_flags(wrap) == lumilang_cc.object_flags([]), "a link-only flag compiles the same object")
 check(lumilang_cc.object_flags(["-DX", *wrap]) != lumilang_cc.object_flags(wrap), "a compile flag is another object")
+unoptimised = lumilang_cc.object_flags(["-O0"])
+check(unoptimised.index("-O0") > unoptimised.index("-O1"), "a caller's -O comes after -O1, so it wins")
 shutil.rmtree(tmp)
 shutil.rmtree(os.environ["LUMILANG_CC_CACHE"])
 print(f"lumilang_cc: {len(bad)} failed")

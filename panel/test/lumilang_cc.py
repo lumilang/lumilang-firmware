@@ -144,10 +144,11 @@ def resolved_docs(docs, tmp):
 
 
 def object_flags(cflags):
-    """The compile line's flags. A -Wl, flag is the link's alone and stays out of the object's key, so the serial
-    test_lumilang_algo step (--wrap) leaves lumilang.c compiled for every parallel step after it, not one compile each."""
-    return [*WARN, *(f for f in cflags if not f.startswith("-Wl,")), "-O1"] + [f"-I{p}" for p in INCLUDES] + \
-        [f"-I{harness.lwjson_dir()}"]
+    """The compile line's flags; an -O in `cflags` replaces -O1. A -Wl, flag is the link's alone and stays out of the
+    object's key, so the serial test_lumilang_algo step (--wrap) leaves lumilang.c compiled for every parallel step after it,
+    not one compile each."""
+    return [*WARN, "-O1", *(flag for flag in cflags if not flag.startswith("-Wl,"))] + \
+        [f"-I{path}" for path in INCLUDES] + [f"-I{harness.lwjson_dir()}"]
 
 
 def run(name, doc, env=None, cflags=()):
