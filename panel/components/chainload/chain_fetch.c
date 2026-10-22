@@ -60,12 +60,19 @@ chain_sink_t *chain_sink_begin(const esp_partition_t *slot, uint32_t size, const
     return sink;
 }
 
-/* The head is complete: judge it, then erase exactly what the image will cover. */
+/* The head is complete: judge it (an app also by its build number), then erase exactly what the image will cover. */
 static bool open_slot(chain_sink_t *sink, char *why, size_t why_size)
 {
     bool loader_slot = !strcmp(sink->slot->label, CHAIN_LOADER_LABEL);
     if (!chain_head_ok(sink->head, loader_slot, CONFIG_IDF_FIRMWARE_CHIP_ID, sink->version, why, why_size)) {
         return false;
+    }
+    if (!loader_slot) {
+        esp_app_desc_t replaced;
+        uint32_t running = esp_ota_get_partition_description(sink->slot, &replaced) == ESP_OK ? replaced.secure_version : 0;
+        if (!chain_head_number_ok(sink->head, running, chain_kept_floor(), why, why_size)) {
+            return false;
+        }
     }
     uint32_t sector = sink->slot->erase_size;
     esp_err_t result = esp_partition_erase_range(sink->slot, 0, (sink->size + sector - 1) / sector * sector);

@@ -45,6 +45,7 @@
 #include "power_sleep.h"
 #include "store_url.h"
 #ifdef ESP_PLATFORM
+#include "chainload.h"   /* chain_kept_floor(): the one read of NVS ota/floor, the loader's too */
 #include "plug_verify.h"
 #endif
 
@@ -207,14 +208,24 @@ static uint32_t running_build_number(void)
     return described ? described->secure_version : 0;
 }
 
-static uint32_t kept_build_floor(void)
+/* The kept floor up to this image's number, in the caller's open handle; the caller commits. */
+static void floor_raise(nvs_handle_t handle)
+{
+    int32_t kept = 0;
+    uint32_t number = running_build_number();
+    nvs_get_i32(handle, "floor", &kept);
+    if (number > (uint32_t) kept && nvs_set_i32(handle, "floor", (int32_t) number) == ESP_OK) {
+        ESP_LOGI(TAG, "build floor raised to %" PRIu32 ": an update built before it is refused", number);
+    }
+}
+
+void panel_ota_floor_raise(void)
 {
     nvs_handle_t handle;
-    int32_t kept = 0;
-    if (nvs_open(OTA_SPACE, NVS_READONLY, &handle) != ESP_OK) return 0;
-    nvs_get_i32(handle, "floor", &kept);
+    if (power_flash_blocked() || nvs_open(OTA_SPACE, NVS_READWRITE, &handle) != ESP_OK) return;
+    floor_raise(handle);
+    nvs_commit(handle);
     nvs_close(handle);
-    return (uint32_t) kept;
 }
 
 static const char *refuse(const char *version, const char *why)
@@ -365,12 +376,7 @@ void panel_ota_confirm(void)
         if (!power_flash_blocked() && nvs_open(OTA_SPACE, NVS_READWRITE, &handle) == ESP_OK) {
             nvs_erase_key(handle, "tried");
             nvs_erase_key(handle, "tries");
-            int32_t kept = 0;
-            uint32_t number = running_build_number();
-            nvs_get_i32(handle, "floor", &kept);
-            if (number > (uint32_t) kept && nvs_set_i32(handle, "floor", (int32_t) number) == ESP_OK) {
-                ESP_LOGI(TAG, "build floor raised to %" PRIu32 ": an update built before it is refused", number);
-            }
+            floor_raise(handle);
             nvs_commit(handle);
             nvs_close(handle);
         }
@@ -600,9 +606,10 @@ static manifest_t fetch_manifest(const char *url, const char *condition, char *e
     return verdict;
 }
 
-/* The host tier's stand-ins for panel_chain.c. Never weak on a target: a weak definition here would
+/* The host tier's stand-ins for panel_chain.c and chainload_esp.c. Never weak on a target: a weak definition here would
  * satisfy every reference and panel_chain.o would never be pulled out of the archive. @req OTA-11 @req OTA-15 */
 #ifndef ESP_PLATFORM
+__attribute__((weak)) uint32_t chain_kept_floor(void) { return 0; }
 __attribute__((weak)) bool panel_chain_table(void) { return false; }
 __attribute__((weak)) bool panel_chain_install(const char *version, const char *url) { (void) version; (void) url; return false; }
 __attribute__((weak)) bool panel_chain_verb(const char *args, const char *self, char *out, size_t n)
@@ -704,7 +711,7 @@ static const char *download(const char *version, const char *bin)
     if (esp_https_ota_get_img_desc(h, &img) == ESP_OK) {
         /* Read before the signature is checked: a forged number fails esp_https_ota_finish(), a replayed one is refused here. */
         const char *older = store_version_older(img.version, panel_ota_running_version()) ? "older than the running version"
-            : !store_build_number_ok(img.secure_version, running_build_number(), kept_build_floor())
+            : !store_build_number_ok(img.secure_version, running_build_number(), chain_kept_floor())
             ? "built before the newest image this panel ran" : NULL;
         if (older) {
             esp_https_ota_abort(h);

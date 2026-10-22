@@ -1,6 +1,7 @@
 /* @req OTA-11
  * @req OTA-13
  * @req OTA-15
+ * @req OTA-2
  *
  * The chain-load order: one NVS string (all of it or none after a power cut),
  * the same text the CHAIN verb takes (board= names the board it is for, as RESTART does):
@@ -80,6 +81,10 @@ bool chain_slot_writable(bool slot_running, bool on_probation, char *why, size_t
 bool chain_head_ok(const uint8_t *head, bool loader_slot, uint16_t chip_id, const char *version,
                    char *why, size_t why_size);
 
+/* The head's build number (esp_app_desc_t.secure_version) held to store_build_number_ok() against the app it
+ * replaces (`running`) and the floor kept in NVS. @req OTA-2 */
+bool chain_head_number_ok(const uint8_t *head, uint32_t running, uint32_t kept, char *why, size_t why_size);
+
 #ifdef ESP_PLATFORM
 #include "esp_err.h"
 #include "esp_partition.h"
@@ -94,6 +99,9 @@ esp_err_t chain_order_clear(void);
 
 /* This board approved for a pushed image (NVS ota/push_ok, DEV-14's approval). */
 bool chain_push_ok(void);
+
+/* The build floor panel_ota.c keeps (NVS ota/floor); 0 when none. @req OTA-2 */
+uint32_t chain_kept_floor(void);
 
 /* The loader's last outcome: set by the loader, read once and erased by the app. */
 esp_err_t chain_last_set(const char *line);

@@ -1,6 +1,7 @@
 /* @req OTA-11
  * @req OTA-13
  * @req OTA-15
+ * @req OTA-2
  *
  * The app's half of chain-loading: `CHAIN <order>` on the control channel
  * (any way in - the broker's dn/ctrl, the serial door, the bench) and the
@@ -26,30 +27,31 @@
 static const char *TAG = "chain";
 static bool s_ordered;   /* an order stored this boot: the console takes CHAIN before panel_chain_boot() runs */
 
-static bool admit(const chain_order_t *o, char *why, size_t n)
+static bool admit(const chain_order_t *order, char *why, size_t why_size)
 {
-    if (o->src == CHAIN_SRC_URL && !store_fw_url_ok(o->url, why, n)) {
+    if (order->src == CHAIN_SRC_URL && !store_fw_url_ok(order->url, why, why_size)) {
         return false;
     }
 #if CHAIN_HAS_TOPIC
-    if (o->src == CHAIN_SRC_TOPIC && !chain_push_ok()) {
-        snprintf(why, n, "a broker-topic image needs an approved board (dn/ota/approve), the same gate as a push");
+    if (order->src == CHAIN_SRC_TOPIC && !chain_push_ok()) {
+        snprintf(why, why_size, "a broker-topic image needs an approved board (dn/ota/approve), the same gate as a push");
         return false;
     }
 #endif
-    if (o->version[0] && store_version_older(o->version, panel_ota_running_version())) {
-        snprintf(why, n, "%s is older than the running %s", o->version, panel_ota_running_version());
+    if (order->version[0] && store_version_older(order->version, panel_ota_running_version())) {
+        snprintf(why, why_size, "%s is older than the running %s", order->version, panel_ota_running_version());
         return false;
     }
     return true;
 }
 
-static bool panel_chain_order(const chain_order_t *o, char *why, size_t n)
+static bool panel_chain_order(const chain_order_t *order, char *why, size_t why_size)
 {
-    if (!admit(o, why, n)) {
+    if (!admit(order, why, why_size)) {
         return false;
     }
-    if (chain_handover(o, why, n) != ESP_OK) {
+    panel_ota_floor_raise();
+    if (chain_handover(order, why, why_size) != ESP_OK) {
         return false;
     }
     s_ordered = true;

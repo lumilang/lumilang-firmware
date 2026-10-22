@@ -1,9 +1,10 @@
 /* @req OTA-11
  * @req OTA-13
  * @req OTA-15
+ * @req OTA-2
  *
  * The chain-load order's text form, and what may be written into a slot. Built twice by CI: plain (a release build,
- * where src=topic must be refused) and with -DPANEL_MQTT_OTA (a dev build).
+ * where src=topic must be refused) and with -DPANEL_MQTT_OTA (a dev build), each linked with ../main/store_url.c.
  */
 #include <stdio.h>
 #include <string.h>
@@ -42,8 +43,8 @@ static void refusals(void)
         "src=url url=https://h chunk=4096 version=1", "src=url url", "src=url version=0123456789012345678901234567890123 url=https://h",
         "src=url url=https://h/p.bin", "src=url url=https://h version=1 board=0123456789012345678901234567890123",
     };
-    for (size_t i = 0; i < sizeof(bad) / sizeof(bad[0]); i++) {
-        CHECK(!chain_order_parse(bad[i], &o, why, sizeof(why)));
+    for (size_t order_index = 0; order_index < sizeof(bad) / sizeof(bad[0]); order_index++) {
+        CHECK(!chain_order_parse(bad[order_index], &o, why, sizeof(why)));
         CHECK(why[0] != '\0');
     }
     char big[CHAIN_TEXT_MAX + 8];
@@ -138,6 +139,33 @@ static void heads(void)
     CHECK(!chain_head_ok(head, true, 5, "1.0.0", why, sizeof(why)) && !strstr(why, "Y"));
 }
 
+static void stamp_number(uint8_t head[CHAIN_HEAD_BYTES], uint32_t number)
+{
+    for (int byte_index = 0; byte_index < 4; byte_index++) {
+        head[36 + byte_index] = (uint8_t) (number >> (8 * byte_index));
+    }
+}
+
+/* The replay floor: the app slot's number and the NVS floor, through store_url.c's rule. @req OTA-2 */
+static void build_numbers(void)
+{
+    uint8_t head[CHAIN_HEAD_BYTES];
+    char why[160];
+    make_head(head, 5, "panel", "1.0.0");
+    stamp_number(head, 199);
+    CHECK(!chain_head_number_ok(head, 200, 0, why, sizeof(why)) && strstr(why, "build 199") && strstr(why, "(200)"));
+    CHECK(!chain_head_number_ok(head, 0, 200, why, sizeof(why)) && strstr(why, "(200)"));
+    CHECK(!chain_head_number_ok(head, 150, 300, why, sizeof(why)) && strstr(why, "(300)"));
+    stamp_number(head, 200);
+    CHECK(chain_head_number_ok(head, 200, 200, why, sizeof(why)));
+    stamp_number(head, 201);
+    CHECK(chain_head_number_ok(head, 200, 150, why, sizeof(why)));
+    stamp_number(head, 0x01000000);
+    CHECK(chain_head_number_ok(head, 0x00FFFFFF, 0, why, sizeof(why)));   /* the high byte is read, not dropped */
+    stamp_number(head, 0);
+    CHECK(chain_head_number_ok(head, 0, 0, why, sizeof(why)) && !chain_head_number_ok(head, 1, 0, why, sizeof(why)));
+}
+
 int main(void)
 {
     url_round_trip();
@@ -146,6 +174,7 @@ int main(void)
     loader_orders();
     slot_writable();
     heads();
+    build_numbers();
     printf("test_chainload (%s): %s\n", CHAIN_HAS_TOPIC ? "dev" : "release", fails ? "FAIL" : "ok");
     return fails != 0;
 }

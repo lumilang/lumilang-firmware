@@ -97,6 +97,17 @@ bool chain_push_ok(void)
     return v == 1;
 }
 
+uint32_t chain_kept_floor(void)
+{
+    nvs_handle_t handle;
+    int32_t kept = 0;
+    if (nvs_open("ota", NVS_READONLY, &handle) == ESP_OK) {
+        nvs_get_i32(handle, "floor", &kept);
+        nvs_close(handle);
+    }
+    return (uint32_t) kept;
+}
+
 esp_err_t chain_last_set(const char *line)
 {
     return put(CHAIN_KEY_LAST, line);

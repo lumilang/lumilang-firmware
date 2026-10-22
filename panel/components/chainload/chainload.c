@@ -1,12 +1,15 @@
 /* @req OTA-11
  * @req OTA-13
  * @req OTA-15
+ * @req OTA-2
  */
 #include "chainload.h"
 
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+
+#include "../../main/store_url.h"   /* links from the image: panel/main in the app, loader/main in the loader */
 
 static int nibble(char c)
 {
@@ -31,8 +34,8 @@ static bool unhex(const char *text, size_t length, uint8_t out[32])
 
 void chain_hex(const uint8_t sha[32], char out[65])
 {
-    for (int i = 0; i < 32; i++) {
-        snprintf(out + 2 * i, 3, "%02x", sha[i]);
+    for (int byte_index = 0; byte_index < 32; byte_index++) {
+        snprintf(out + 2 * byte_index, 3, "%02x", sha[byte_index]);
     }
 }
 
@@ -281,6 +284,14 @@ bool chain_slot_writable(bool slot_running, bool on_probation, char *why, size_t
     return true;
 }
 
+/* esptool's layout: image header, first segment header, then esp_app_desc_t. */
+enum { CHIP_AT = 12, DESC_AT = 24 + 8, NUMBER_AT = DESC_AT + 4, VERSION_AT = DESC_AT + 16, PROJECT_AT = DESC_AT + 48 };
+
+static uint32_t little_endian_word(const uint8_t *at)
+{
+    return (uint32_t) at[0] | (uint32_t) at[1] << 8 | (uint32_t) at[2] << 16 | (uint32_t) at[3] << 24;
+}
+
 /* A descriptor string: at most 31 bytes, terminated or not. */
 static void field_text(char out[CHAIN_VER_MAX], const uint8_t *at)
 {
@@ -291,7 +302,6 @@ static void field_text(char out[CHAIN_VER_MAX], const uint8_t *at)
 bool chain_head_ok(const uint8_t *head, bool loader_slot, uint16_t chip_id, const char *version,
                    char *why, size_t why_size)
 {
-    enum { CHIP_AT = 12, DESC_AT = 24 + 8, VERSION_AT = DESC_AT + 16, PROJECT_AT = DESC_AT + 48 };
     if (head[0] != 0xE9) {
         REFUSE("not an application image (first byte 0x%02x)", head[0]);
     }
@@ -299,9 +309,7 @@ bool chain_head_ok(const uint8_t *head, bool loader_slot, uint16_t chip_id, cons
     if (chip != chip_id) {
         REFUSE("the image is for chip id %u and this chip is %u", chip, chip_id);
     }
-    uint32_t magic = (uint32_t) head[DESC_AT] | (uint32_t) head[DESC_AT + 1] << 8
-                     | (uint32_t) head[DESC_AT + 2] << 16 | (uint32_t) head[DESC_AT + 3] << 24;
-    if (magic != 0xABCD5432) {
+    if (little_endian_word(head + DESC_AT) != 0xABCD5432) {
         REFUSE("no app descriptor where one has to be");
     }
     char project[CHAIN_VER_MAX], image_version[CHAIN_VER_MAX];
@@ -316,6 +324,16 @@ bool chain_head_ok(const uint8_t *head, bool loader_slot, uint16_t chip_id, cons
     }
     if (version && version[0] && strcmp(image_version, version)) {
         REFUSE("the image says %s, the order said %s", image_version, version);
+    }
+    return true;
+}
+
+bool chain_head_number_ok(const uint8_t *head, uint32_t running, uint32_t kept, char *why, size_t why_size)
+{
+    uint32_t number = little_endian_word(head + NUMBER_AT);
+    if (!store_build_number_ok(number, running, kept)) {
+        REFUSE("build %u was built before the newest image this panel ran (%u)", (unsigned) number,
+               (unsigned) (running > kept ? running : kept));
     }
     return true;
 }

@@ -5,7 +5,9 @@ refused while it is there, LOADER replaces it with otadata untouched, a power
 cut mid-LOADER leaves the slot without an image and the app booting, and
 otaflash then installs the loader and orders a chain update in one run. The loader then fetches the next
 app from a url, through a download cut short, through a power cut mid-write,
-and (a dev image) from retained broker chunks.
+and (a dev image) from retained broker chunks. Every image is signed with a throwaway key made in the work
+directory; the loader refuses a replayed build numbered below the app it replaces and the NVS floor, then installs
+a newer one (OTA-2).
 
 Full lab only (a NIC, the lab's broker identity and the operator credential):
 
@@ -14,6 +16,7 @@ Full lab only (a NIC, the lab's broker identity and the operator credential):
 @req OTA-11
 @req OTA-13
 @req OTA-15
+@req OTA-2
 """
 import argparse
 import http.server
@@ -27,11 +30,12 @@ import time
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent.parent
-for tools_dir in ("panel/tools", "tools"):
-    sys.path.insert(0, str(ROOT / tools_dir))
+for tools_directory in ("panel/tools", "tools", "plugin"):
+    sys.path.insert(0, str(ROOT / tools_directory))
 import chainload  # noqa: E402
 import espsim  # noqa: E402
 import otaflash  # noqa: E402
+import plugc  # noqa: E402
 
 PORT = 8070
 ORIGIN = f"http://10.0.2.2:{PORT}/"     # SLIRP's view of this pod; the images' compiled store origin
@@ -105,7 +109,7 @@ def build_app(work, v, env):
     return app, ver
 
 
-HANDOVER = (r'@@CHAIN \{"stored":true', r"loader: installed ")
+HANDOVER = (r'@@CHAIN \{"stored":true', r"loader: installed ", r"three attempts failed and the app is intact")
 
 
 def restart_qemu():
@@ -178,7 +182,7 @@ def probe_slot(apps, flash, loader):
     check(report(off)[0] == "board-probe", "the board reports board-probe in its loader slot")
     version = apps["v2"][1]
     espsim.send(f"CHAIN src=url url={ORIGIN}app-v2.bin version={version} board={espsim.panel_ident()}")
-    text = espsim.wait_for(r"@@ERR CHAIN", off, 20) or ""
+    text = espsim.wait_for(r"@@ERR CHAIN[^\n]*\n", off, 20) or ""      # the whole line: the log grows a byte at a time
     check("holds board-probe, not the loader" in text, "CHAIN refused, naming the probe")
 
 
@@ -187,7 +191,7 @@ def push_refused(apps, flash, loader):
     before = slot(flash, "app"), slot(flash, "loader")
     off = espsim.log_size()
     push = otaflash_start(off, "--image", str(apps["v1"][0]))
-    text = espsim.wait_for(r"this board chain-loads", off, 120) or ""
+    text = espsim.wait_for(r"this board chain-loads[^\n]*\n", off, 120) or ""
     push.kill()
     push.communicate()
     check("its other slot is the loader" in text, "the board refused the begin, naming the loader")
@@ -268,11 +272,60 @@ def by_topic(apps, flash, loader):
     check(ok and rc == 0 and "installed " + apps["v5"][1] in log, "otaflash --chain-topic confirmed it")
 
 
-def rollback(apps, flash, loader):
-    print("9. an app that never confirms itself is rolled back to the loader, which says so", flush=True)
-    ver5 = apps["v5"][1]
+def stamped(apps, name, number):
+    """v5 copied to app-<name>.bin as version <stem>.<name> with build `number`, signed again with the throwaway key."""
+    work = apps["v5"][0].parent
+    scratch = work / "stamp"
+    (scratch / "build").mkdir(parents=True, exist_ok=True)
+    shutil.copy2(apps["v5"][0], plugc.app_bin(scratch))
+    version = apps["v5"][1].rsplit(".", 1)[0] + "." + name
+    plugc.stamp_version(plugc.app_bin(scratch), version, number)
+    plugc.sign(scratch, os.environ["PANEL_OTA_KEY"])
+    shutil.move(plugc.app_bin(scratch), work / f"app-{name}.bin")
+    apps[name] = work / f"app-{name}.bin", version
+    return version
+
+
+def order(apps, name):
+    espsim.send(f"CHAIN src=url url={ORIGIN}app-{name}.bin version={apps[name][1]} board={espsim.panel_ident()}")
+
+
+def installed_and_kept(apps, name, off):
+    """Two handovers into `name`, then its confirmation: the loader boots no app still on probation after a refusal."""
+    log, ok = handovers(off, 2, 300)
+    _, fine = booted(0, apps[name][1])
+    kept = espsim.wait_for(r"this image works", 0, 300) is not None
+    return log, ok and fine and kept
+
+
+def build_floor(apps, flash, loader):
+    print("9. the loader refuses a replayed build numbered below the app it replaces, then installs a newer one", flush=True)
+    for name, number in (("f200", 200), ("f100", 100), ("f201", 201), ("f202", 202)):
+        stamped(apps, name, number)
     off = espsim.log_size()
-    espsim.send(f"CHAIN src=url url={ORIGIN}app-v5.bin version={ver5} board={espsim.panel_ident()}")
+    order(apps, "f200")
+    _, ok = installed_and_kept(apps, "f200", off)
+    check(ok, "f200, signed and numbered 200, installed over build 0 and confirmed")
+    before, running = slot(flash, "app"), espsim.log_since(0)
+    off = espsim.log_size()
+    order(apps, "f100")
+    log, ok = handovers(off, 2, 400)
+    check("build floor raised to 200" in running + log, "f200 kept its own number as the NVS floor")
+    check(ok and "build 100 was built before the newest image this panel ran (200)" in log,
+          "the loader refused f100 by its build number, three times, and booted the app again")
+    check(slot(flash, "app") == before, "the app slot is byte for byte what it was")
+    _, fine = booted(0, apps["f200"][1])
+    check(fine, "and f200 is running again")
+    off = espsim.log_size()
+    order(apps, "f201")
+    log, ok = installed_and_kept(apps, "f201", off)
+    check(ok and "installed " + apps["f201"][1] in log, "f201, numbered above the floor, installs and is confirmed")
+
+
+def rollback(apps, flash, loader):
+    print("10. an app that never confirms itself is rolled back to the loader, which says so", flush=True)
+    off = espsim.log_size()
+    order(apps, "f202")
     _, ok = handovers(off, 2, 300)
     espsim.wait_for(r"@@READY", 0, 240)
     restart_qemu()                                  # killed on probation, before panel_ota_confirm()
@@ -290,6 +343,11 @@ def main():
             sys.exit(f"qemu_chainload: {k} is not set - a full lab's login shell has it (lab skill)")
     work = Path(a.work)
     work.mkdir(parents=True, exist_ok=True)
+    key = work / "throwaway.pem"
+    if not key.exists():
+        run("openssl", "genrsa", "-out", str(key), "3072")
+    os.environ["PANEL_OTA_KEY"] = key.read_text()     # never the lab's dev key; otaflash inherits it too
+    os.environ.pop("PANEL_OTA_DEV_KEY", None)
     env = dict(os.environ, PLUG_LINK="openeth", PLUG_TABLE="chain", PANEL_STORE_ORIGIN=ORIGIN,
                PANEL_MQTT_OTA="1")
 
@@ -316,7 +374,8 @@ def main():
     text, ok = booted(off, apps["v1"][1])
     check(ok and "chain loader" not in text, f"booted {apps['v1'][1]} without the loader")
 
-    for step in (probe_slot, push_refused, loader_install, loader_power_cut, by_url, cut_download, power_cut, by_topic, rollback):
+    for step in (probe_slot, push_refused, loader_install, loader_power_cut, by_url, cut_download, power_cut, by_topic,
+                 build_floor, rollback):
         step(apps, flash, loader)
 
     srv.shutdown()
