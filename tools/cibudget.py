@@ -23,6 +23,10 @@ job did), prints seconds per job and job-seconds per run, and fails when a job's
 wall budget (or over its baseline +10%) or the run's job-seconds exceed theirs. Fewer than N
 real samples is reported as insufficient, not failed, and `--record` keeps that baseline.
 Job-seconds are runner-seconds (a `heavy` job holds two); real CPU is not in the API.
+A `parallel:` member's wall is mostly its siblings' load, so its cost_s is held to its CPU instead: every job
+with a block runs its steps through CPU_SHELL, which logs `ci-cpu <sha12 of the script> <user> <sys>`, and
+`measure` maps the sha to the member's `run` in build.yml. A member with no such line (its `run` holds
+`${{ }}`, which the runner expands first) is reported, not judged. `check` fails a job with a block and another shell.
 `measure` exits 1 on a budget breach and 2 when GitHub cannot be read, which is no result.
 `measure --record` lowers each figure it measured lower and keeps the rest; it never raises one.
 `record` rewrites the baseline from the tree, refusing any raise. `selftest`.
@@ -37,6 +41,7 @@ Job-seconds are runner-seconds (a `heavy` job holds two); real CPU is not in the
 """
 import argparse
 import datetime
+import hashlib
 import json
 import os
 import re
@@ -65,6 +70,9 @@ UNTIL = re.compile(r"\buntil (\d{4}-\d{2}-\d{2})\b")
 DATED = re.compile(r"\b(?:until |review by )(\d{4}-\d{2}-\d{2})\b|\blegacy_until\": \"(\d{4}-\d{2}-\d{2})")
 WARN_DAYS = 7
 EVIDENCE = re.compile(r"^(?:.*#\d+.*|none yet, review by (\d{4}-\d{2}-\d{2}))$")
+# The runner splits this with .NET's rules, not a shell's: single quotes are literal there, and so are braces but {0}.
+CPU_SHELL = r'bash --noprofile --norc -c "TIMEFORMAT=ci-cpu\ $(sha256sum $1 | cut -c1-12)\ %3U\ %3S; time bash -e $1" ci-cpu {0}'
+CPU_LINE = re.compile(r"\bci-cpu ([0-9a-f]{12}) (\d+\.\d+) (\d+\.\d+)\s*$", re.M)
 
 
 def today():
@@ -116,6 +124,30 @@ def scope_hits(wf, reg):
         if any(p.search(text) for p in pats) and not any(s in text for s in sets):
             hits.append(key)
     return sorted(hits)
+
+
+def members(workflow):
+    """{step name: run} of every `parallel:` member: the steps whose CPU, not wall, is held to cost_s."""
+    return {ci_workflow.step_key(member): member.get("run", "") for job in workflow["jobs"].values()
+            for top in ci_workflow.blocks(job) for member in top.get("parallel", []) if "run" in member}
+
+
+def shell_findings(workflow):
+    """A job with a `parallel:` block whose members would log no CPU."""
+    return [f"job {job_id} has a `parallel:` block and its defaults.run.shell is not cibudget.CPU_SHELL"
+            for job_id, job in workflow["jobs"].items() if any("parallel" in top for top in ci_workflow.blocks(job))
+            and job.get("defaults", {}).get("run", {}).get("shell") != CPU_SHELL]
+
+
+def script_sha(run):
+    """The sha12 CPU_SHELL prints: the runner writes a step's `run` to its script file as it stands."""
+    return hashlib.sha256(run.encode()).hexdigest()[:12]
+
+
+def cpu_samples(log, by_sha):
+    """{step name: user+sys seconds} of one job log's `ci-cpu` lines."""
+    return {by_sha[match[1]]: round(float(match[2]) + float(match[3]))
+            for match in CPU_LINE.finditer(log) if match[1] in by_sha}
 
 
 def timeout_findings(wf, reg, base, req_text):
@@ -218,7 +250,8 @@ def static_findings(wf, files, reg, base, req_text, now):
                       f"has no declared value: add it to {REGISTER} (catches, evidence, cost_s, owner, reviewed)")
             + [f"step {k} is declared now: drop it from the baseline (`record`)" for k in sorted(set(base["undeclared"]) & declared)]
             + ratchet("unbounded step", hits, base["scope"], hits, f"reads a growing set; run the listed set ({sets}) plus what the diff touches")
-            + stopgap_findings(files, base, now))
+            + stopgap_findings(files, base, now)
+            + shell_findings(wf))
 
 
 def load(root):
@@ -299,15 +332,27 @@ def fetch_runs(get):
         return list(ex.map(lambda r: get(f"runs/{r['id']}/jobs?per_page=100")["jobs"], runs))
 
 
-def read_runs(n, get=actions_api):
-    """measured() of the recent runs; CannotAsk for anything GitHub did not answer, never a budget result."""
+def job_log(job_id):
+    return api(f"/repos/{slug()}/actions/jobs/{job_id}/logs", text=True)
+
+
+def read_runs(runs_per_job, get=actions_api, log=job_log, parallel=None):
+    """measured() of the recent runs and {member: [CPU seconds]} from the logs of the jobs sampled that hold one of
+    `parallel`; CannotAsk for anything GitHub did not answer, never a budget result."""
+    parallel, sampled, cpu = parallel or {}, [], {}
+    by_sha = {script_sha(run): name for name, run in parallel.items()}
     try:
-        wall, total, step = measured(fetch_runs(get), n)
+        wall, total, step = measured(fetch_runs(get), runs_per_job, sampled)
+        wanted = [job["id"] for job in sampled if any(job_step["name"] in parallel for job_step in job["steps"])]
     except (KeyError, TypeError, ValueError) as e:
         raise CannotAsk(f"the Actions API answered in a shape this does not read: {e!r}") from e
     if not wall:
         raise CannotAsk(f"none of the {len(total)} runs has a finished job")
-    return wall, total, step
+    with ThreadPoolExecutor(5) as pool:
+        for text in pool.map(log, wanted):
+            for name, seconds in cpu_samples(text, by_sha).items():
+                cpu.setdefault(name, []).append(seconds)
+    return wall, total, step, cpu
 
 
 def secs(x):
@@ -329,9 +374,10 @@ def real_work(job):
                for st in job.get("steps", [])[gate + 1:] if st["name"] not in BOOKKEEPING)
 
 
-def measured(runs, n):
+def measured(runs, n, sampled=None):   # namecheck: ok `n` of the unchanged body
     """({job: [seconds of its newest n real-work runs]}, [job-seconds of the newest n runs where every job did real
-    work], {step: [seconds]}); a job seen only idle maps to [], a skipped or cancelled job is not seen."""
+    work], {step: [seconds]}); a job seen only idle maps to [], a skipped or cancelled job is not seen. `sampled`
+    collects the jobs whose steps were taken."""
     wall, total, step = {}, [], {}
     for jobs in runs:
         done = [j for j in jobs if j["conclusion"] in ("success", "failure") and j.get("completed_at")]
@@ -341,6 +387,8 @@ def measured(runs, n):
             if j in busy and len(got) < n:
                 got.append(max(secs(j), 0))
                 step_samples(j, step)
+                if sampled is not None:
+                    sampled.append(j)
         if len(busy) == len(done) and len(total) < n:
             total.append(sum(max(secs(j), 0) * (2 if "heavy" in j.get("labels", []) else 1) for j in done))
     return wall, total, step
@@ -366,17 +414,30 @@ def wall_findings(med, wall, reg, base):
     return bad + [f"baselined job '{k}' is in none of these runs" for k in sorted(set(base["wall_s"]) - set(wall))]
 
 
-def cost_findings(step, reg):
+def cost_findings(step, register, cpu, parallel):
+    """A declared check over its cost_s: a `parallel:` member by its CPU, any other step by its wall."""
     bad = []
-    for c in reg["checks"]:
-        name = c["step"].split("/", 1)[1]
-        m = int(statistics.median(step[name])) if step.get(name) else None
-        if m is not None and m > c["cost_s"] * (1 + reg["budget"]["tolerance"]) + 5:
-            bad.append(f"check {c['step']} took {m} s, declared cost {c['cost_s']} s")
+    for check in register["checks"]:
+        name = check["step"].split("/", 1)[1]
+        samples, unit = (cpu.get(name), " of CPU") if name in parallel else (step.get(name), "")
+        median = int(statistics.median(samples)) if samples else None
+        if median is not None and median > check["cost_s"] * (1 + register["budget"]["tolerance"]) + 5:
+            bad.append(f"check {check['step']} took {median} s{unit}, declared cost {check['cost_s']} s")
     return bad
 
 
-def measure_findings(wall, total, step, reg, base, n):
+def cpu_notes(step, register, cpu, parallel):
+    """The members that ran and logged no CPU: reported, never judged by their (contended) wall."""
+    notes = []
+    for check in register["checks"]:
+        name = check["step"].split("/", 1)[1]
+        if name in parallel and step.get(name) and not cpu.get(name):
+            why = "its run holds ${{ }}" if "${{" in parallel[name] else "no ci-cpu line in its logs"
+            notes.append(f"check {check['step']}: a parallel member with no CPU sample ({why}), not judged")
+    return notes
+
+
+def measure_findings(wall, total, step, reg, base, n, cpu=None, parallel=None):   # namecheck: ok names of the unchanged body; renamed in its directory pass
     """(findings, {job: median} of jobs with n real samples, run median or None when under n full runs)."""
     b = reg["budget"]
     med = {k: int(statistics.median(v)) for k, v in wall.items() if len(v) >= n}
@@ -384,7 +445,7 @@ def measure_findings(wall, total, step, reg, base, n):
     bad = wall_findings(med, wall, reg, base)
     if t is not None and t > max(b["run_job_s"], base["run_job_s"] * (1 + b["tolerance"])):
         bad.append(f"a run held {t} job-seconds, budget {b['run_job_s']}, baseline {base['run_job_s']}")
-    return bad + cost_findings(step, reg), med, t
+    return bad + cost_findings(step, reg, cpu or {}, parallel or {}), med, t
 
 
 def recorded(base, med, t, wall, limit, init):
@@ -405,14 +466,15 @@ def summary(lines):
 def cmd_measure(root, n, record, init=False):
     reg = yaml.safe_load((root / REGISTER).read_text())
     base = json.loads((root / BASELINE).read_text())
+    parallel = members(ci_workflow.load(root))
     try:
-        wall, total, step = read_runs(n)
+        wall, total, step, cpu = read_runs(n, parallel=parallel)
     except CannotAsk as e:
         msg = f"cibudget: CI time not measured (exit 2, not a budget result): {e}"
         print(msg, file=sys.stderr)
         summary([msg])
         return 2
-    bad, med, t = measure_findings(wall, total, step, reg, base, n)
+    bad, med, t = measure_findings(wall, total, step, reg, base, n, cpu, parallel)   # namecheck: ok names of the unchanged body
     budget = lambda k: base["wall_s"].get(k, reg["budget"]["job_wall_s"])
     rows = [f"| {k} | {m} | {max(wall[k])} | {budget(k)} |" for k, m in sorted(med.items(), key=lambda kv: -kv[1])]
     rows += [f"| {k} | insufficient samples ({len(v)} of {n} real-work runs) | | {budget(k)} |"
@@ -421,7 +483,7 @@ def cmd_measure(root, n, record, init=False):
     out = [f"CI time per job over its last {n} real-work runs (CI-9 gate) among the last {LOOKBACK} pull-request runs of build.yml",
            "", "| job | median s | worst s | budget s |", "|---|---|---|---|", *rows, "",
            f"job-seconds per run (median): {run}, budget {reg['budget']['run_job_s']}, baseline {base['run_job_s']}",
-           *[f"FAIL {x}" for x in bad]]
+           *[f"NOTE {x}" for x in cpu_notes(step, reg, cpu, parallel)], *[f"FAIL {x}" for x in bad]]
     print("\n".join(out))
     summary(out)
     if record:
@@ -578,6 +640,42 @@ def selftest_unread():
     assert read_runs(5, ok)[0] == {"j": [300]}
 
 
+def selftest_cpu():
+    """A contended member passes on its CPU, a regressed one fails, one whose run holds ${{ }} is reported."""
+    register = json.loads(json.dumps(REG))
+    register["checks"][0]["cost_s"] = 9
+    member, wall = {"ok": "true\n"}, {"ok": [40]}
+    assert not cost_findings(wall, register, {"ok": [8]}, member)
+    assert any("30 s of CPU" in x for x in cost_findings(wall, register, {"ok": [30]}, member))
+    assert any("took 40 s," in x for x in cost_findings(wall, register, {}, {}))
+    expanded = {"ok": "echo ${{ github.sha }}\n"}
+    assert not cost_findings(wall, register, {}, expanded) and "${{ }}" in cpu_notes(wall, register, {}, expanded)[0]
+    sha = script_sha("true\n")
+    log = (f"2026-10-22T09:00:00.1Z   shell: {CPU_SHELL}\n"
+           f"2026-10-22T09:00:09.2Z ci-cpu {sha} 7.512 0.488\n2026-10-22T09:00:09.3Z ci-cpu 0123456789ab 1.000 0.000\n")
+    assert cpu_samples(log, {sha: "ok"}) == {"ok": 8}
+    run = {"workflow_runs": [{"id": 1, "conclusion": "success", "created_at": today().isoformat()}]}
+    get = lambda path: run if path.startswith("workflows/") else {"jobs": [dict(fake_job("j", 60), id=7)]}
+    assert read_runs(1, get, {7: log}.get, member)[3] == {"ok": [8]}
+    blocked = {"jobs": {"a": {"steps": [{"parallel": [{"name": "ok", "run": "true\n"}]}]}}}
+    assert shell_findings(blocked) and not shell_findings({"jobs": {"a": dict(blocked["jobs"]["a"], defaults={"run": {"shell": CPU_SHELL}})}})
+    selftest_cpu_shell()
+
+
+def selftest_cpu_shell():
+    """CPU_SHELL as the runner starts it (shlex splits it as .NET does): the line `measure` reads, the step's status."""
+    import shlex
+    import subprocess
+    import tempfile
+    with tempfile.TemporaryDirectory() as directory:
+        script = Path(directory) / "step.sh"
+        for body, status in (("true\n", 0), ("false\necho never\n", 1)):
+            script.write_text(body)
+            done = subprocess.run(shlex.split(CPU_SHELL.replace("{0}", str(script))), capture_output=True, text=True)
+            assert done.returncode == status and not done.stdout, (body, done)
+            assert cpu_samples(done.stderr, {script_sha(body): "ok"}).keys() == {"ok"}, done.stderr
+
+
 def selftest():
     selftest_static()
     selftest_stopgaps()
@@ -585,6 +683,7 @@ def selftest():
     selftest_measure()
     selftest_real_work()
     selftest_unread()
+    selftest_cpu()
     test_baseline_merge.main()
     print("cibudget selftest: ok")
     return 0

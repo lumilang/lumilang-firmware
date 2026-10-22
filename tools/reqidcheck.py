@@ -63,6 +63,7 @@ import shutil
 import subprocess
 import sys
 import urllib.error
+import urllib.parse
 import urllib.request
 from pathlib import Path
 
@@ -195,15 +196,26 @@ def slug():
     return m.group(1)
 
 
-def api(path):
+class _CredentialStaysHome(urllib.request.HTTPRedirectHandler):
+    """A redirect off api.github.com (a job's log is on blob storage) carries no token there."""
+
+    def redirect_request(self, req, fp, code, msg, headers, newurl):   # namecheck: ok urllib's override signature
+        follow = super().redirect_request(req, fp, code, msg, headers, newurl)
+        if follow is not None and urllib.parse.urlsplit(newurl).netloc != urllib.parse.urlsplit(req.full_url).netloc:
+            follow.remove_header("Authorization")
+        return follow
+
+
+def api(path, text=False):
     """One API read, through `gh` when it is here and over https when it is
     not. `gh` first because CLAUDE.md says GitHub operations go through it,
-    and because it already holds the credential a developer has."""
+    and because it already holds the credential a developer has. `text`: the
+    body as it came (a job's log), not JSON."""
     if shutil.which("gh"):
         r = subprocess.run(["gh", "api", "-H", "Accept: application/vnd.github+json",
                             path], capture_output=True, text=True, timeout=120)
         if r.returncode == 0:
-            return json.loads(r.stdout)
+            return r.stdout if text else json.loads(r.stdout)
         err = r.stderr.strip()
     else:
         err = "gh is not installed"
@@ -218,8 +230,9 @@ def api(path):
                  "Accept": "application/vnd.github+json",
                  "User-Agent": "reqidcheck"})
     try:
-        with urllib.request.urlopen(req, timeout=60) as fh:
-            return json.loads(fh.read().decode())
+        with urllib.request.build_opener(_CredentialStaysHome).open(req, timeout=60) as response:
+            body = response.read().decode()
+            return body if text else json.loads(body)
     except (urllib.error.URLError, OSError, ValueError) as e:
         raise CannotAsk(f"cannot reach the GitHub API: {e}. `gh` said: {err}") from e
 
