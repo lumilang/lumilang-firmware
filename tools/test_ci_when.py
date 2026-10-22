@@ -48,6 +48,8 @@ def step_cases():
         commit(FLOW.replace('name: p, run: "true"', 'name: p, run: "false"'), on=base)
         yield "a parallel member edited: runs", run(base, ["x/"], step="a/p", directory=scratch), lambda status, out: out.strip() == "ran"
         yield "a step build.yml no longer has: exits 2", run(base, ["x/"], step="a/gone", directory=scratch), lambda status, out: status == 2
+        yield ("--check on a step build.yml no longer has: exits 0, so the step runs",
+               run(base, ["x/"], "--check", step="a/gone", directory=scratch), lambda status, out: status == 0)
         blocker = Path(scratch, "noyaml")
         blocker.mkdir()
         (blocker / "yaml.py").write_text("raise ImportError('no PyYAML here')\n")
@@ -77,8 +79,10 @@ cases += [("--check on a diff outside its traced reads: exits 1, says why", run(
            lambda status, out: status == 1 and out.startswith("skipped:")),
           ("--check with no base: exits 0, so the step runs", run("", [], "--check", step=TRACED, traced=True),
            lambda status, out: status == 0),
-          ("--traced on a step nothing traced: exits 2", run(head, [], "--check", step="os-e2e/no such step", traced=True),
-           lambda status, out: status == 2)]
+          ("--traced on a step nothing traced: runs, it is never skipped", run(head, [], step="os-e2e/no such step", traced=True),
+           lambda status, out: status == 0 and out.strip() == "ran"),
+          ("--check on a step nothing traced: exits 0, so the step runs", run(head, [], "--check", step="os-e2e/no such step", traced=True),
+           lambda status, out: status == 0)]
 cases.append(("ci_workflow, the one reader of build.yml, is shown able to fail",
               (subprocess.run([sys.executable, str(ROOT / "tools/ci_workflow.py"), "selftest"], capture_output=True, text=True).returncode, ""),
               lambda status, out: status == 0))

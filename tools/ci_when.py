@@ -9,8 +9,9 @@ unreadable diff, a changed PATH, or an edit of the build.yml step JOB/NAME (a `p
 COMMAND runs and its exit status is this one's. Otherwise it prints that it did not run, and why, and
 exits 0. A build.yml edit that leaves no step JOB/NAME exits 2: a renamed step would hide its own edits.
 --traced takes the step's reads from tools/localgate_scope.py, where they were traced, instead of PATH;
-a step it has none for exits 2. --check runs nothing: it exits 0 when the step must run and 1, having
-said why, when it need not, so a script can start `ci_when.py ... --check || exit 0`.
+a step it has none for runs, and says so (`localgate.py selftest` fails on it). --check runs nothing: it
+exits 0 when the step must run, an error included, and 1, having said why, when it need not, so a script
+can start `ci_when.py ... --check || exit 0`.
 """
 import argparse
 import os
@@ -44,12 +45,12 @@ def step_edited(base, step):
 
 
 def untraced(step, changed):
-    """The localgate_scope group whose traced reads this diff leaves alone, or None when it touches them."""
+    """The localgate_scope group whose traced reads this diff leaves alone, or None when it touches them or has none."""
     import localgate_scope
     job, _, name = step.partition("/")
     if (job, name) not in localgate_scope.STEPS:
-        print(f"ci_when: tools/localgate_scope.py traced no reads for {step}", file=sys.stderr)
-        raise SystemExit(2)
+        print(f"ci_when: no traced reads for {step}, so it runs; {localgate_scope.retrace(job)}", file=sys.stderr)
+        return None
     return localgate_scope.unaffected(job, name, changed)
 
 
@@ -71,6 +72,18 @@ def skip_reason(base, paths, step, traced=False):
             return ""
     reads = f"nothing {group} reads (traced in tools/localgate_scope.py)" if traced else f"nothing under {' '.join(paths)}"
     return f"this change touches {reads}" + (f" and leaves the step {step} as it was" if step else "")
+
+
+def gate_reason(options, check):
+    """skip_reason, "" with no base; under --check an error is "" too, since `|| exit 0` would read it as a skip."""
+    if not options.base:
+        return ""
+    try:
+        return skip_reason(options.base, options.paths, options.step, options.traced)
+    except SystemExit:
+        if not check:
+            raise
+        return ""
 
 
 def parse(argv):
@@ -99,7 +112,7 @@ def main():
         print("ci_when: name a PATH, or --traced with --step, and a command after --", file=sys.stderr)
         return 2
     options, command = parsed
-    reason = skip_reason(options.base, options.paths, options.step, options.traced) if options.base else ""
+    reason = gate_reason(options, command == ["--check"])
     if command == ["--check"]:
         if reason:
             print(f"skipped: {reason}; main runs it")
