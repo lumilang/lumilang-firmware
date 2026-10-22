@@ -1,5 +1,7 @@
 #!/usr/bin/env python3
 """tools/whypick.py: the story, its redaction and its refusals. About 0.2 s, no network. @req DEV-37"""
+import contextlib
+import io
 import subprocess
 import sys
 import tempfile
@@ -34,12 +36,14 @@ class WhypickTest(unittest.TestCase):
         self.assertEqual([secret for secret in whypick.LEAKS if secret in text], [])
 
     def test_selftest_fails_when_redaction_is_gone(self):
-        original = whypick.SECRETS
+        original, report = whypick.SECRETS, io.StringIO()
         whypick.SECRETS = ()
         try:
-            self.assertEqual(whypick.selftest(), 1)
+            with contextlib.redirect_stderr(report):
+                self.assertEqual(whypick.selftest(), 1)
         finally:
             whypick.SECRETS = original
+        self.assertEqual(report.getvalue(), f"selftest FAILED: leaked {list(whypick.LEAKS)}, missing []\n")
 
     def test_unreadable_input_fails_the_exit_code(self):
         with tempfile.TemporaryDirectory() as folder:
