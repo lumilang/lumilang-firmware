@@ -6,10 +6,12 @@
                                                    hold the images CI built to benchmarks/image-budget.json
     imagebudget.py record --why "ID: reason" TARGET/FIGURE=BYTES...
                                                    write figures into the baseline (a raise, a saving, a new target)
+    imagebudget.py lower --built FILE              write only the savings into the baseline, never a raise
     imagebudget.py selftest                        break each rule on a made-up image and expect a refusal
 
-A figure past its baseline by more than its tolerance fails; so does one under it (record the saving), one the
-baseline holds that the image no longer has, and an image over its slot less 64 KiB. A baseline raised in a pull
+A figure past its baseline by more than its tolerance fails, so does one the baseline holds that the image no
+longer has, and an image over its slot less 64 KiB; one under it only warns, with the `record` line, and the
+scheduled run on main lowers it (`lower`), so a saving never fails a pull request. A baseline raised in a pull
 request needs a `Budget:` line in its body naming TARGET/FIGURE and a register id. The figures are the linker's
 own output sections less their alignment fill: flash_code .flash.text; flash_rodata .flash.rodata, .flash.appdesc, .flash.tdata;
 dram_static .dram0.data, .dram0.bss, .noinit; iram_code .iram0.*; image_bytes is panel.bin, held to the slot only
@@ -42,6 +44,7 @@ SECTIONS = {
 TOLERANCE = {"flash_code": 256, "flash_rodata": 1024, "dram_static": 32, "iram_code": 32}
 OUTPUT_SECTION = re.compile(r"^(\.[A-Za-z0-9_.]+)\s+0x[0-9a-f]+\s+0x([0-9a-f]+)", re.M)
 FILL = re.compile(r"^ \*fill\*\s+0x[0-9a-f]+\s+0x([0-9a-f]+)", re.M)
+LOWERED_WHY = "CAP-7: lowered to what the image links, by the scheduled run"
 REGISTER_ID = re.compile(r"\b[A-Z]{2,5}-\d+\b")
 
 
@@ -93,8 +96,8 @@ def register_ids():
 
 
 def compare(target, measured, baseline):
-    """(failures, rows) for one image against the baseline's figures for its target."""
-    failures, rows = [], []
+    """(failures, warnings, rows) for one image against the baseline's figures for its target; a saving only warns."""
+    failures, warnings, rows = [], [], []
     budget = slot_bytes(target) - SLOT_RESERVE_BYTES
     if measured["image_bytes"] > budget:
         failures.append(f"{target}/image_bytes {measured['image_bytes']} is over its budget {budget} "
@@ -113,11 +116,11 @@ def compare(target, measured, baseline):
             failures.append(f"{key} grew {value - base:+} B to {value} (tolerance {TOLERANCE[figure]}): "
                             f"raise it with a reason, or take the growth out")
         elif value < base - TOLERANCE[figure]:
-            failures.append(f"{key} shrank {value - base:+} B to {value}: record the saving so it stays saved")
+            warnings.append(f"{key} shrank {value - base:+} B to {value}: record the saving so it stays saved")
     for key in baseline:
         if key.startswith(target + "/") and key.split("/", 1)[1] not in SECTIONS:
             failures.append(f"{key} is in the baseline and no longer measured: remove it by record, with a reason")
-    return failures, rows
+    return failures, warnings, rows
 
 
 def raised_without_reason(baseline, base_baseline, body):
@@ -206,41 +209,65 @@ def raises_unnamed(arguments, baseline, path="benchmarks/image-budget.json"):
     return raised_without_reason(baseline, base, body)
 
 
-def publish(table, failures, moved, heading, tool, step_table=None):
-    """The table on stdout and, with its failures, in the step summary (step_table if given); the record line."""
+def publish(table, failures, moved, heading, tool, step_table=None, warnings=()):
+    """The table on stdout and, with its failures and warnings, in the step summary (step_table if given); the record line."""
     print(table)
     if os.environ.get("GITHUB_STEP_SUMMARY"):
         with open(os.environ["GITHUB_STEP_SUMMARY"], "a") as step_summary:
             step_summary.write(f"### {heading}\n\n" + (step_table or table) + "\n\n"
-                               + "".join(f"- {failure}\n" for failure in failures))
+                               + "".join(f"- {failure}\n" for failure in failures)
+                               + "".join(f"- warning: {warning}\n" for warning in warnings))
     for failure in failures:
         print(f"::error::{failure}")
+    for warning in warnings:
+        print(f"::warning::{warning}")
     if moved:
         print(f"record what moved, with the requirement it serves:\n  python3 tools/{tool} record "
               f"--why \"<ID>: <what it buys>\" {' '.join(moved)}")
 
 
-def report(rows, failures, moved):
-    publish(summary(rows), failures, moved, "Flash and internal RAM against the baseline (CAP-7)", "imagebudget.py")
+def report(rows, failures, moved, warnings):
+    publish(summary(rows), failures, moved, "Flash and internal RAM against the baseline (CAP-7)", "imagebudget.py",
+            warnings=warnings)
+
+
+def built_targets(path):
+    """The targets CI built, one per line of path, each once; none is a refusal, not a pass."""
+    built = list(dict.fromkeys(line.strip() for line in Path(path).read_text().splitlines() if line.strip()))
+    if not built:
+        raise Refused(f"{path} names no built image, so nothing was measured: that is not a pass")
+    return built
 
 
 def command_check(arguments):
-    built = [line.strip() for line in Path(arguments.built).read_text().splitlines() if line.strip()]
-    if not built:
-        raise Refused(f"{arguments.built} names no built image, so nothing was measured: that is not a pass")
     baseline = load_baseline()
-    failures, rows, moved = [], [], []
-    for target in dict.fromkeys(built):
-        target_failures, target_rows = compare(target, measure(SETS / target / "ship" / "build"), baseline)
+    failures, warnings, rows, moved = [], [], [], []
+    for target in built_targets(arguments.built):
+        target_failures, target_warnings, target_rows = compare(target, measure(SETS / target / "ship" / "build"), baseline)
         failures += target_failures
+        warnings += target_warnings
         rows += target_rows
         moved += moved_figures(target, target_rows)
     known_targets = json.loads(TARGETS.read_text())["targets"]
     failures += [f"{key} names a target plugin/targets.json no longer has: remove it by hand, with a reason"
                  for key in baseline if key.split("/", 1)[0] not in known_targets]
     failures += raises_unnamed(arguments, baseline)
-    report(rows, failures, moved)
+    report(rows, failures, moved, warnings)
     return 1 if failures else 0
+
+
+def lower_figures(target, rows, baseline):
+    """The baseline with each figure that fell past its tolerance set to what the image links; nothing else moves."""
+    return {**baseline, **{f"{target}/{figure}": [value, LOWERED_WHY] for _, figure, _, value, delta in rows
+                           if figure != "image_bytes" and delta is not None and delta < -TOLERANCE[figure]}}
+
+
+def command_lower(arguments):
+    baseline = load_baseline()
+    for target in built_targets(arguments.built):
+        baseline = lower_figures(target, compare(target, measure(SETS / target / "ship" / "build"), baseline)[2], baseline)
+    write_baseline(baseline)
+    return 0
 
 
 def command_record(arguments):
@@ -277,21 +304,30 @@ def command_selftest(_arguments):
         with tempfile.TemporaryDirectory() as directory:
             Path(directory, "panel.map").write_text(made_up_map(**changes))
             Path(directory, "panel.bin").write_bytes(b"\0" * 1024)
-            return compare(target, measure(directory), baseline)[0]
+            return compare(target, measure(directory), baseline)
 
     cases = [
-        ("unchanged passes", failures_for(), False),
-        ("growth within tolerance passes", failures_for(code=0x100000 + 200), False),
-        ("the same content with other alignment fill passes", failures_for(fill=0x400), False),
-        ("1 KB of code fails", failures_for(code=0x100000 + 1024), True),
-        ("2 KB of read-only data fails", failures_for(rodata=0x80000 + 2048), True),
-        ("64 B of static DRAM fails", failures_for(bss=0x8000 + 64), True),
-        ("a saving not recorded fails", failures_for(code=0x100000 - 4096), True),
+        ("unchanged passes", failures_for()[0], False),
+        ("growth within tolerance passes", failures_for(code=0x100000 + 200)[0], False),
+        ("the same content with other alignment fill passes", failures_for(fill=0x400)[0], False),
+        ("1 KB of code fails", failures_for(code=0x100000 + 1024)[0], True),
+        ("2 KB of read-only data fails", failures_for(rodata=0x80000 + 2048)[0], True),
+        ("64 B of static DRAM fails", failures_for(bss=0x8000 + 64)[0], True),
+        ("a saving does not fail", failures_for(code=0x100000 - 4096)[0], False),
+        ("a saving warns", not failures_for(code=0x100000 - 4096)[1], False),
+        ("growth within tolerance does not warn", failures_for(code=0x100000 + 200)[1], False),
+        ("a saving of code next to growth of data still fails", failures_for(code=0x100000 - 4096, rodata=0x80000 + 2048)[0], True),
+        ("a saving of data next to growth of code still fails", failures_for(rodata=0x80000 - 4096, code=0x100000 + 1024)[0], True),
     ]
     image = {"image_bytes": slot_bytes(target)}
     cases.append(("an image over its slot fails", compare(target, {**figures, **image}, baseline)[0], True))
     cases.append(("a baselined figure no longer measured fails",
                   compare(target, figures, {**baseline, f"{target}/gone": [1, "CAP-7"]})[0], True))
+    mixed = {**figures, "flash_code": figures["flash_code"] - 4096, "flash_rodata": figures["flash_rodata"] + 2048}
+    lowered = lower_figures(target, compare(target, mixed, baseline)[2], baseline)
+    cases.append(("lowering leaves no saving to warn of", compare(target, mixed, lowered)[1], False))
+    cases.append(("lowering never raises a figure", [key for key in lowered if lowered[key][0] > baseline[key][0]], False))
+    cases.append(("lowering leaves growth failing", not compare(target, mixed, lowered)[0], False))
     raised = {**baseline, f"{target}/flash_code": [figures["flash_code"] + 4096, "CAP-7: a new screen"]}
     cases.append(("a raise without a body line fails", raised_without_reason(raised, baseline, ""), True))
     cases.append(("a raise with no new why fails",
@@ -309,8 +345,8 @@ def selftest_result(cases):
     return 1 if any(bool(failed) != expected for _, failed, expected in cases) else 0
 
 
-def budget_commands(parser, check, record, selftest, figure):
-    """The check, record and selftest commands both baselines share; the subparsers, for a tool's own measure."""
+def budget_commands(parser, check, record, lower, selftest, figure):
+    """The check, record, lower and selftest commands both baselines share; the subparsers, for a tool's own measure."""
     commands = parser.add_subparsers(dest="command", required=True)
     check_parser = commands.add_parser("check", help="hold the built images to the baseline")
     check_parser.add_argument("--built", required=True, help="file naming one built target per line (CI writes it)")
@@ -322,6 +358,9 @@ def budget_commands(parser, check, record, selftest, figure):
     record_parser.add_argument("--why", required=True, help='"<register id>: what the bytes buy"')
     record_parser.add_argument("figures", nargs="+", metavar=figure)
     record_parser.set_defaults(run=record)
+    lower_parser = commands.add_parser("lower", help="write only the savings into the baseline, never a raise")
+    lower_parser.add_argument("--built", required=True, help="file naming one built target per line (CI writes it)")
+    lower_parser.set_defaults(run=lower)
     commands.add_parser("selftest", help="each rule, broken, is refused").set_defaults(run=selftest)
     return commands
 
@@ -337,7 +376,7 @@ def run_command(parser, argv, tool):
 
 def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    commands = budget_commands(parser, command_check, command_record, command_selftest, "TARGET/FIGURE=BYTES")
+    commands = budget_commands(parser, command_check, command_record, command_lower, command_selftest, "TARGET/FIGURE=BYTES")
     measure_parser = commands.add_parser("measure", help="the figures of linked images")
     measure_parser.add_argument("build_directories", nargs="+")
     measure_parser.set_defaults(run=command_measure)

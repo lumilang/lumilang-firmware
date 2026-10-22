@@ -184,27 +184,30 @@ class Ratchet(unittest.TestCase):
         self.assertEqual(mh.pr_of("Merge branch x"), "")
 
 
-class Strict(unittest.TestCase):
-    def test_a_saving_that_is_not_this_changes_does_not_fail(self):
-        import subprocess
-        import tempfile
-        with tempfile.TemporaryDirectory() as d:
-            def g(*x):
-                return subprocess.run(["git", "-c", "user.name=a", "-c", "user.email=a@b", *x], cwd=d, capture_output=True, text=True, check=True).stdout
-            g("init", "-q", "-b", "main")
-            Path(d, "panel/main").mkdir(parents=True)
-            Path(d, "panel/main/a.c").write_text("1")
-            g("add", "-A")
-            g("commit", "-qm", "one")
-            g("branch", "-qf", "origin/main")                    # a local ref standing in for the remote
-            g("checkout", "-qb", "pr")
-            Path(d, "README").write_text("x")
-            g("add", "-A")
-            g("commit", "-qm", "docs only")
-            self.assertFalse(mh.inputs_changed(Path(d)))
-            Path(d, "panel/main/a.c").write_text("2")
-            g("commit", "-qam", "renderer")
-            self.assertTrue(mh.inputs_changed(Path(d)))
+class Saving(unittest.TestCase):
+    TOLERANCE = {"rel": 0.005, "abs": 16}
+    BASE = {"a/480x320/heap_live": 10000, "b/480x320/heap_live": 10000}
+
+    def judged(self, now, bad=()):
+        problems = mh.ratchet(self.BASE, now, self.TOLERANCE)
+        return mh.blocking(problems, bad), mh.lowering(problems, bad)
+
+    def test_a_saving_only_warns_and_is_lowered(self):
+        self.assertEqual(self.judged({"a/480x320/heap_live": 9000, "b/480x320/heap_live": 10000}), ([], True))
+
+    def test_growth_still_fails(self):
+        self.assertEqual(self.judged({"a/480x320/heap_live": 10200, "b/480x320/heap_live": 10000})[0], ["a/480x320/heap_live"])
+
+    def test_a_saving_next_to_growth_still_fails_and_is_not_lowered(self):
+        self.assertEqual(self.judged({"a/480x320/heap_live": 9000, "b/480x320/heap_live": 10200}),
+                         (["b/480x320/heap_live"], False))
+
+    def test_a_series_not_ok_or_a_vanished_figure_fails(self):
+        self.assertTrue(self.judged({"a/480x320/heap_live": 9000, "b/480x320/heap_live": 10000}, {"c": "refused"})[0])
+        self.assertTrue(self.judged({"a/480x320/heap_live": 9000})[0])
+
+    def test_nothing_moved_lowers_nothing(self):
+        self.assertEqual(self.judged(dict(self.BASE)), ([], False))
 
 
 class Report(unittest.TestCase):

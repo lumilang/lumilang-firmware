@@ -8,6 +8,7 @@
     lvglcensus.py record --why "ID: reason" TARGET/MODULE=BYTES...
                                                   write figures into the baseline (a raise, a saving, a new module;
                                                   0 removes a module no longer linked)
+    lvglcensus.py lower --built FILE              write only the savings into the baseline, never a raise
     lvglcensus.py selftest                        break each rule on a made-up image and expect a refusal
 
 Flash is the code and read-only data of liblvgl__lvgl.a's input sections in panel.map, so every linked LVGL byte
@@ -15,7 +16,8 @@ falls in one module. A section is used when a linked section outside LVGL reache
 -t -r); a reference from LVGL code into another module's class descriptor (the default theme's type checks) is not
 followed, since comparing a pointer needs nothing behind it. The rest is dead: the baseline's "dead" names each
 module holding any with a reason per image, or the check fails. A module or the total past its baseline
-by more than 256 B fails, and so does one under it, and a raise needs a `Budget:` line as imagebudget's does.
+by more than 256 B fails; one under it, or no longer linked, only warns, and the scheduled run on main lowers it
+(`lower`). A raise needs a `Budget:` line as imagebudget's does.
 @req CAP-8
 """
 import argparse
@@ -29,8 +31,8 @@ import sys
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from imagebudget import (REGISTER_ID, Refused, budget_commands, publish, raised_without_reason,  # noqa: E402
-                         raises_unnamed, register_ids, run_command, selftest_result)
+from imagebudget import (REGISTER_ID, Refused, budget_commands, built_targets, publish,  # noqa: E402
+                         raised_without_reason, raises_unnamed, register_ids, run_command, selftest_result)
 
 ROOT = Path(__file__).resolve().parent.parent
 BASELINE = ROOT / "benchmarks" / "lvgl-usage.json"
@@ -39,6 +41,7 @@ LVGL_ARCHIVE = "liblvgl__lvgl.a"
 LVGL_OBJECTS = "__idf_lvgl__lvgl.dir"
 TOLERANCE = 256
 TOTAL = "total"
+LOWERED_WHY = "CAP-8: lowered to what the image links, by the scheduled run"
 NOT_ALLOCATED = re.compile(r"^\.(debug|comment|note|riscv\.attributes|xtensa\.info|xt\.|stab)")
 CLASS_DESCRIPTOR = re.compile(r"^lv_\w+_class$")
 INPUT_SECTION = re.compile(r"^ (\S+)\s+0x[0-9a-f]+\s+0x([0-9a-f]+)\s+(\S.*)$")
@@ -429,8 +432,9 @@ def write_baseline(figures, dead):
 
 
 def compare(target, modules, baseline, dead_listed):
-    """(failures, rows) for one image: each module and the total against the baseline, and each dead module listed."""
-    failures, rows = [], []
+    """(failures, warnings, rows) for one image: each module and the total against the baseline, and each dead
+    module listed; a saving, or a module no longer linked, only warns."""
+    failures, warnings, rows = [], [], []
     measured = figures_of(target, modules)
     for key in sorted(measured, key=lambda name: (not name.endswith("/" + TOTAL), -measured[name])):
         value, module = measured[key], key.split("/", 1)[1]
@@ -445,15 +449,26 @@ def compare(target, modules, baseline, dead_listed):
             failures.append(f"{key} grew {value - base:+} B to {value} (tolerance {TOLERANCE}): "
                             f"raise it with a reason, or take the growth out")
         elif value < base - TOLERANCE:
-            failures.append(f"{key} shrank {value - base:+} B to {value}: record the saving so it stays saved")
-    for key in baseline:
-        if key.startswith(target + "/") and key not in measured:
-            failures.append(f"{key} is in the baseline and no longer linked: record it as 0, which removes it")
-    return failures + dead_failures(target, modules, dead_listed), rows
+            warnings.append(f"{key} shrank {value - base:+} B to {value}: record the saving so it stays saved")
+    warnings += [f"{key} is in the baseline and no longer linked: record it as 0, which removes it"
+                 for key in gone_modules(target, baseline, modules)]
+    warnings += [f"{key} is listed dead and no longer linked: remove the entry" for key in gone_dead(target, dead_listed, modules)]
+    return failures + dead_failures(target, modules, dead_listed), warnings, rows
+
+
+def gone_dead(target, dead_listed, modules):
+    """The dead listing's keys for this image's modules that it no longer links."""
+    return [key for key in dead_listed if key.startswith(target + "/") and key.split("/", 1)[1] not in modules]
+
+
+def gone_modules(target, baseline, modules):
+    """The baseline's keys for this image's modules that it no longer links."""
+    return [key for key in baseline if key.startswith(target + "/") and key.split("/", 1)[1] not in modules
+            and not key.endswith("/" + TOTAL)]
 
 
 def dead_failures(target, modules, dead_listed):
-    """A module holding bytes no caller outside LVGL reaches that is not listed, and a listing no longer dead."""
+    """A module holding bytes no caller outside LVGL reaches that is not listed, and a listing a caller now reaches."""
     failures = []
     for name, row in modules.items():
         key = f"{target}/{name}"
@@ -464,9 +479,8 @@ def dead_failures(target, modules, dead_listed):
                             f"\"dead\" in {BASELINE.name} with a reason")
     for key in dead_listed:
         name = key.split("/", 1)[1]
-        if key.startswith(target + "/") and (name not in modules or not modules[name]["dead"]):
-            failures.append(f"{key} is listed dead and is {'gone' if name not in modules else 'used now'}: "
-                            "remove the entry")
+        if key.startswith(target + "/") and name in modules and not modules[name]["dead"]:
+            failures.append(f"{key} is listed dead and is used now: remove the entry")
     return failures
 
 
@@ -478,10 +492,10 @@ def summary(rows):
     return "\n".join(out)
 
 
-def report(rows, failures, moved):
+def report(rows, failures, moved, warnings):
     shown = [row for row in rows if row[0].endswith("/" + TOTAL) or row[3] is None or abs(row[3]) > TOLERANCE or row[4]]
     publish(summary(rows), failures, moved, "LVGL linked against the baseline (CAP-8): totals, modules moved or dead",
-            "lvglcensus.py", summary(shown))
+            "lvglcensus.py", summary(shown), warnings)
 
 
 def command_measure(arguments):
@@ -500,24 +514,45 @@ def command_measure(arguments):
 
 
 def command_check(arguments):
-    built = [line.strip() for line in Path(arguments.built).read_text().splitlines() if line.strip()]
-    if not built:
-        raise Refused(f"{arguments.built} names no built image, so nothing was measured: that is not a pass")
     baseline, dead_listed = load_baseline()
-    failures, rows, moved = [], [], []
-    targets = list(dict.fromkeys(built))
-    with concurrent.futures.ProcessPoolExecutor(max_workers=min(4, len(targets))) as pool:
-        measured = pool.map(measure, [SETS / target / "ship" / "build" for target in targets])
-    for target, modules in zip(targets, measured):
-        target_failures, target_rows = compare(target, modules, baseline, dead_listed)
+    failures, warnings, rows, moved = [], [], [], []
+    for target, modules in measure_built(arguments.built):
+        target_failures, target_warnings, target_rows = compare(target, modules, baseline, dead_listed)
         failures += target_failures
+        warnings += target_warnings
         rows += target_rows
         moved += [f"{key}={value}" for key, _, value, delta, _ in target_rows if delta is None or abs(delta) > TOLERANCE]
-        moved += [f"{key}=0" for key in baseline if key.startswith(target + "/") and key.split("/", 1)[1] not in modules
-                  and not key.endswith("/" + TOTAL)]
+        moved += [f"{key}=0" for key in gone_modules(target, baseline, modules)]
     failures += raises_unnamed(arguments, baseline, BASELINE.relative_to(ROOT).as_posix())
-    report(rows, failures, moved)
+    report(rows, failures, moved, warnings)
     return 1 if failures else 0
+
+
+def measure_built(built_file):
+    """(target, modules) for each image CI built, measured side by side."""
+    targets = built_targets(built_file)
+    with concurrent.futures.ProcessPoolExecutor(max_workers=min(4, len(targets))) as pool:
+        return list(zip(targets, pool.map(measure, [SETS / target / "ship" / "build" for target in targets])))
+
+
+def lower_figures(target, rows, modules, baseline):
+    """The baseline with each figure that fell past its tolerance set to what the image links and each module no
+    longer linked dropped; nothing else moves."""
+    lowered = {**baseline, **{key: [value, LOWERED_WHY] for key, _, value, delta, _ in rows
+                              if delta is not None and delta < -TOLERANCE}}
+    for key in gone_modules(target, baseline, modules):
+        del lowered[key]
+    return lowered
+
+
+def command_lower(arguments):
+    baseline, dead_listed = load_baseline()
+    for target, modules in measure_built(arguments.built):
+        baseline = lower_figures(target, compare(target, modules, baseline, dead_listed)[2], modules, baseline)
+        for key in gone_dead(target, dead_listed, modules):
+            del dead_listed[key]
+    write_baseline(baseline, dead_listed)
+    return 0
 
 
 def command_record(arguments):
@@ -589,10 +624,27 @@ def command_selftest(_arguments):
     textarea = modules.get("widget-textarea", {})
     grown = {**modules, "widget-label": {**modules["widget-label"], "flash": modules["widget-label"]["flash"] + 1024}}
     raised = {**baseline, f"{target}/{TOTAL}": [baseline[f"{target}/{TOTAL}"][0] + 4096, "CAP-8: a new screen"]}
+    label = modules["widget-label"]
+    saved = {**modules, "widget-label": {**label, "flash": label["flash"] - 1024}}
+    grown_textarea = {"widget-textarea": {**textarea, "flash": textarea["flash"] + 1024}}
+    with_unlinked = {**baseline, f"{target}/widget-arc": [768, "CAP-8: selftest"]}
+    unlinked = compare(target, modules, with_unlinked, listed)
+    lowered = lower_figures(target, compare(target, saved, with_unlinked, listed)[2], saved, with_unlinked)
+    without_textarea = {name: row for name, row in modules.items() if name != "widget-textarea"}
+    gone_dead_case = compare(target, without_textarea, baseline, listed)
     cases = [
         ("the theme's type check alone leaves textarea dead", textarea.get("dead") != textarea.get("flash"), False),
         ("every byte falls in one module", sum(row["flash"] for row in modules.values()) != 0x200 + 0x24 + 0x100 + 0x1000 + 0x24, False),
         ("unchanged passes", compare(target, modules, baseline, listed)[0], False),
+        ("a saving does not fail", compare(target, saved, baseline, listed)[0], False),
+        ("a saving warns", not compare(target, saved, baseline, listed)[1], False),
+        ("a module no longer linked warns and does not fail", unlinked[0] or not unlinked[1], False),
+        ("a saving next to growth in another module still fails",
+         [failure for failure in compare(target, {**saved, **grown_textarea}, baseline, listed)[0] if "grew" in failure], True),
+        ("lowering leaves no saving to warn of", compare(target, saved, lowered, listed)[1], False),
+        ("lowering never raises a figure", [key for key in lowered if lowered[key][0] > with_unlinked[key][0]], False),
+        ("a listed dead module no longer linked warns and does not fail", gone_dead_case[0] or not gone_dead_case[1], False),
+        ("lowering drops a module no longer linked", [key for key in lowered if key.endswith("/widget-arc")], False),
         ("an extra LVGL use fails", compare(target, made_up_image(extra_use=True), baseline, listed)[0], True),
         ("1 KB more in one module fails", compare(target, grown, baseline, listed)[0], True),
         ("a dead module not listed fails", compare(target, modules, baseline, {})[0], True),
@@ -607,7 +659,7 @@ def command_selftest(_arguments):
 
 def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    commands = budget_commands(parser, command_check, command_record, command_selftest, "TARGET/MODULE=BYTES")
+    commands = budget_commands(parser, command_check, command_record, command_lower, command_selftest, "TARGET/MODULE=BYTES")
     measure_parser = commands.add_parser("measure", help="LVGL per module of linked images")
     measure_parser.add_argument("build_directories", nargs="+")
     measure_parser.add_argument("--json", action="store_true", help="one JSON line per image")

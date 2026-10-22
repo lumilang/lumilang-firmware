@@ -3,7 +3,8 @@
 
     memhistory.py measure   [--commit REV] [--here]      rows for one commit, to stdout
     memhistory.py record    [--baseline] [--pr N]        append HEAD's rows to the CSV; --baseline rewrites the ratchet
-    memhistory.py check                                  HEAD against benchmarks/memory-baseline.json, both ways (CI, labs)
+    memhistory.py check                                  HEAD against benchmarks/memory-baseline.json: a regression fails, a saving warns
+    memhistory.py lower                                  record HEAD as the baseline when it only saves (the scheduled run)
     memhistory.py verify                                 baseline and CSV agree; no build (pre-push)
     memhistory.py backfill  --from REV [--to REV]        coarse pass, then bisect every change
     memhistory.py bisect    DOC METRIC GOOD BAD          which commits moved one number
@@ -718,40 +719,61 @@ FIX = ("python3 tools/memhistory.py record --baseline && git add benchmarks/memo
        "benchmarks/memory-history.csv  (commit both; the row carries this PR's number)")
 
 
-def inputs_changed(repo=ROOT):
-    """Did the commit under test change what the numbers depend on, against main? A PR's merge commit is judged against its first parent."""
-    parents = git("rev-list", "--parents", "-n1", "HEAD", repo=repo).split()[1:]
-    if len(parents) > 1:
-        base = parents[0]
-    else:
-        base = sh(["git", "merge-base", "HEAD", "origin/main"], cwd=repo).stdout.strip()
-        if not base or sha12(base, repo) == sha12("HEAD", repo):
-            return False
-    return content_key(base, repo) != content_key("HEAD", repo)
+def blocking(problems, bad):
+    """What fails a check: a series not ok, a regression, a new or vanished figure; a saving only warns."""
+    return list(bad) + [key for key, _, _, kind in problems if kind != "improved"]
+
+
+def lowering(problems, bad):
+    """True when HEAD only saves: a figure improved past its tolerance and nothing else moved or failed."""
+    return not blocking(problems, bad) and bool(problems)
+
+
+def measure_head(arguments):
+    """(session, baseline, rows, figures, not-ok series, ratchet problems) of HEAD; None when the renderer did not build."""
+    session = Session(arguments)
+    base = json.loads(Path(arguments.baseline_file).read_text())
+    rows = measure_commit("HEAD", session.work, session.cache, session.docs, session.boards, session.fixtures, True, session.log)
+    if rows[0]["status"] == "build_failed":
+        print(f"memhistory {arguments.cmd}: the wasm renderer did not build, so nothing was measured", file=sys.stderr)
+        return None
+    now, bad = figures(rows)
+    return session, base, rows, now, bad, ratchet(base["figures"], now, base["tolerance"])
 
 
 def cmd_check(a):
-    s = Session(a)
-    base = json.loads(Path(a.baseline_file).read_text())
-    rows = measure_commit("HEAD", s.work, s.cache, s.docs, s.boards, s.fixtures, True, s.log)
-    if rows[0]["status"] == "build_failed":
-        print("memhistory check: the wasm renderer did not build, so nothing was measured", file=sys.stderr)
+    measured = measure_head(a)
+    if measured is None:
         return 1
-    now, bad = figures(rows)
-    problems = ratchet(base["figures"], now, base["tolerance"])
-    strict = inputs_changed()
+    _, base, _, now, bad, problems = measured
     for series, st in sorted(bad.items()):
         print(f"  {series}: {st}, not ok")
     for k, was, is_, kind in problems:
         pct = f" ({(is_ - was) / was * 100:+.1f}%)" if was and is_ is not None else ""
-        print(f"  {k}: {kind}, baseline {was} now {is_}{pct}")
-    if bad or [p for p in problems if strict or p[3] != "improved"]:
+        print(f"{'::warning::' if kind == 'improved' else ''}  {k}: {kind}, baseline {was} now {is_}{pct}")
+    if blocking(problems, bad):
         print("The renderer's cost moved from benchmarks/memory-baseline.json. A regression is a bug to fix; "
-              "a saving or an intended change is recorded so the next one is held to it:\n  " + FIX)
+              "an intended change is recorded so the next one is held to it:\n  " + FIX)
         return 1
     if problems:
-        print("savings above are not this change's (its renderer inputs equal main's): not failing; the next change that touches them re-records")
+        print("a saving only warns; the scheduled run on main records it (`memhistory.py lower`), or record it now:\n  " + FIX)
     print(f"memhistory check: {len(now)} figures within tolerance of the baseline ({base['measured_at']})")
+    return 0
+
+
+def lower_baseline(arguments):
+    measured = measure_head(arguments)
+    if measured is None:
+        return 1
+    session, base, rows, now, bad, problems = measured
+    if not lowering(problems, bad) or any(now[key] > was for key, was in base["figures"].items()):
+        print("memhistory lower: nothing to lower, or a figure above the baseline that a person decides")
+        return 0
+    meta = commit_meta("HEAD")
+    if not (session.store.has(meta["commit"]) or session.store.has_content(meta["content_key"])):
+        session.keep(rows)
+    write_baseline(rows, meta["commit"], arguments.baseline_file)
+    print(f"memhistory lower: {len(problems)} saving(s) written to {arguments.baseline_file}")
     return 0
 
 
@@ -987,10 +1009,10 @@ def main(argv=None):
             p.add_argument("--baseline", action="store_true", help="also rewrite the committed baseline")
             p.add_argument("--pr", help="PR number for the row (default: the (#N) the title ends in)")
         p.set_defaults(fn=fn)
-    for n, fn in (("check", cmd_check), ("verify", cmd_verify)):
-        p = sub.add_parser(n, help="HEAD against the committed baseline" if n == "check" else
-                           "the baseline and the CSV agree (no build)")
-        p.set_defaults(fn=fn, here=True)
+    for name, handler, help_text in (("check", cmd_check, "HEAD against the committed baseline"),
+                                     ("lower", lower_baseline, "record HEAD when it only saves"),
+                                     ("verify", cmd_verify, "the baseline and the CSV agree (no build)")):
+        sub.add_parser(name, help=help_text).set_defaults(fn=handler, here=True)
     p = sub.add_parser("backfill")
     p.add_argument("--from", dest="start", required=True)
     p.add_argument("--to", default="HEAD")
