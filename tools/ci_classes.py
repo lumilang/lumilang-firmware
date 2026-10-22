@@ -19,8 +19,8 @@ CLASSES = ("prose", "register", "document", "lumilang", "firmware", "tooling", "
 GROUPS = ("lint", "host", "npm", "pack", "site", "lang", "doc", "theme", "schema", "bound", "reg", "ids",
           "lab", "cidog", "sub")
 # `logic` and `validate` run their setup only when one of their groups does.
-LOGIC = ("lint", "host", "npm", "pack", "site", "lang")
-VALIDATE = ("doc", "theme", "schema", "bound", "reg", "ids", "lab", "cidog", "sub")
+LOGIC = ("lint", "host", "npm", "pack", "site", "lang", "lab")
+VALIDATE = ("doc", "theme", "schema", "bound", "reg", "ids", "cidog", "sub")
 
 SHARED = (".github/workflows/build.yml", ".github/workflows-src/", ".github/ci-requirements.txt", ".github/actions/",
           "tools/ci_changes.py", "tools/ci_reads.py", "tools/ci_classes.py", "package.json",
