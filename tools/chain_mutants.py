@@ -6,7 +6,7 @@ runs the gates, cheapest first, until one goes red. A mutant no gate catches is 
 
     chain_mutants.py run [--set fast|slow|all] [--only NAME,...] [--matrix] [--jobs N]   --matrix runs every gate on every mutant
     chain_mutants.py list                                                           each mutant, the mistake it repeats, its set
-    chain_mutants.py selftest                                                       proves a missed mutant and a stale edit each fail, and every mutant applies
+    chain_mutants.py selftest                                                       proves a missed mutant and a stale edit each fail, a submodule not checked out is left out, and every mutant applies
 
 The gates: linecheck, golden (make -C probe/test/host golden), backtest, page (tools/test_page_fp.js), replay (tools/e2e_identify.py --replay), decay and
 race (--host, one golden profile each) and console (probe/test/test_fp_console.py). Each mutant names the gate that must catch it;
@@ -81,8 +81,16 @@ MUTANTS = {
 
 
 def tracked(source):
-    listing = subprocess.run(["git", "ls-files", "--recurse-submodules"], cwd=source, capture_output=True, text=True, check=True)
-    return [name for name in listing.stdout.split("\n") if name]
+    """Every tracked file; a submodule not checked out (the opt-in `specs`) stays a bare gitlink and is left out of the copies."""
+    listing = subprocess.run(["git", "ls-files", "--stage", "-z", "--recurse-submodules"], cwd=source, capture_output=True, text=True, check=True)
+    files = []
+    for entry in filter(None, listing.stdout.split("\0")):
+        metadata, name = entry.split("\t", 1)
+        if metadata.startswith("160000 "):
+            print(f"chain_mutants: submodule {name} is not checked out; left out of the copies", file=sys.stderr)
+        else:
+            files.append(name)
+    return files
 
 
 def link_tree(source, target, files):
@@ -190,14 +198,17 @@ def selftest():
         subprocess.run(["git", "init", "-q"], cwd=base, check=True)
         (base / "value.txt").write_text("good\n")
         subprocess.run(["git", "add", "value.txt"], cwd=base, check=True)
+        (base / "specs").mkdir()   # a submodule not checked out, as in every lab and CI
+        subprocess.run(["git", "update-index", "--add", "--cacheinfo", f"160000,{'0' * 39}1,specs"], cwd=base, check=True)
+        assert tracked(base) == ["value.txt"], "a submodule not checked out is copied"
         link = Path(directory) / "link"
-        link_tree(base, link, ['value.txt'])
+        link_tree(base, link, tracked(base))
         commands = {"watch": ["grep", "-q", "good", "value.txt"]}
         assert not any(red for _, red, _, _ in judge(link, [], commands, False)), "an unmutated tree is red"
         assert any(red for _, red, _, _ in judge(link, [("value.txt", "good", "bad")], commands, False)), "a caught mutant reads as missed"
         assert (base / "value.txt").read_text() == "good\n", "the original was written through its hard link"
         again = Path(directory) / "again"
-        link_tree(base, again, ['value.txt'])
+        link_tree(base, again, ["value.txt"])
         assert not any(red for _, red, _, _ in judge(again, [("value.txt", "good", "good ok")], commands, False)), "a mutant the gate cannot see reads as caught"
         try:
             apply(again, [("value.txt", "absent", "x")])
@@ -210,7 +221,7 @@ def selftest():
             count = (ROOT / file).read_text().count(old)
             assert count == 1, f"stale mutant {name}: {file} holds {count} copies of {old[:60]!r}"
     print("chain_mutants selftest: a caught mutant is red, one the gate cannot see is missed, a stale edit and a write through a link each fail,"
-          f" and all {len(MUTANTS)} mutants apply to this tree")
+          f" a submodule not checked out is left out, and all {len(MUTANTS)} mutants apply to this tree")
     return 0
 
 
