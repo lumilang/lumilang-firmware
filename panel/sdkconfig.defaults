@@ -252,6 +252,10 @@ CONFIG_LV_FONT_MONTSERRAT_48=y
 # ~/research/lvgl-nonwidget-audit.md #4.3 for the measurement this repeats.
 CONFIG_LV_USE_SPAN=n
 
+# @req CAP-1
+# lv_label keeps 12 B of line hint per label for texts over 1,024 px tall, which no panel here draws; LumiLang texts are not lv_labels (benchmarks/own-text-object.yml).
+# CONFIG_LV_LABEL_LONG_TXT_HINT is not set
+
 # LVGL widgets nothing here creates (kept: buttonmatrix under lv_keyboard, line under lv_scale). A Kconfig `select` can switch one back on: read the built sdkconfig.
 CONFIG_LV_USE_ANIMIMG=n
 CONFIG_LV_USE_ARCLABEL=n
