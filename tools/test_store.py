@@ -5,6 +5,7 @@
 # @req PLG-105
 # @req PLG-79
 # @req PLG-108
+# @req OTA-2
 """
 What the store publishes about an image, checked against the image.
 
@@ -34,11 +35,14 @@ stays put (issue #54).
 """
 import contextlib
 import functools
+import http.server
 import json
 import os
+import socket
 import subprocess
 import sys
 import tempfile
+import threading
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -231,23 +235,85 @@ def test_a_new_build_is_stamped_into_the_built_image():
         check("a file that is no app image is refused, not stamped", refused)
 
 
-def _set_plug_build(value):
-    """PLUG_BUILD to `value`, or unset for None."""
+def _set_variable(name, value):
+    """Environment variable `name` to `value`, or unset for None."""
     if value is None:
-        os.environ.pop("PLUG_BUILD", None)
+        os.environ.pop(name, None)
     else:
-        os.environ["PLUG_BUILD"] = value
+        os.environ[name] = value
 
 
 @contextlib.contextmanager
-def _plug_build(value):
-    """PLUG_BUILD set to `value` (None: unset) for the block, then put back."""
-    old = os.environ.get("PLUG_BUILD")
-    _set_plug_build(value)
+def _environment_variable(name, value):
+    """`name` set to `value` (None: unset) for the block, then put back."""
+    old = os.environ.get(name)
+    _set_variable(name, value)
     try:
         yield
     finally:
-        _set_plug_build(old)
+        _set_variable(name, old)
+
+
+def _plug_build(value):
+    """PLUG_BUILD set to `value` (None: unset) for the block, then put back."""
+    return _environment_variable("PLUG_BUILD", value)
+
+
+class _QuietHandler(http.server.SimpleHTTPRequestHandler):
+    def log_message(self, *_):
+        pass
+
+
+@contextlib.contextmanager
+def _published_site(files):
+    """`files` (name: bytes) served over loopback HTTP; yields the site's base url."""
+    with tempfile.TemporaryDirectory(prefix="floor-") as root:
+        for name, data in files.items():
+            Path(root, name).write_bytes(data)
+        server = http.server.ThreadingHTTPServer(("127.0.0.1", 0), functools.partial(_QuietHandler, directory=root))
+        threading.Thread(target=server.serve_forever, daemon=True).start()
+        try:
+            yield f"http://127.0.0.1:{server.server_address[1]}/"
+        finally:
+            server.shutdown()
+            server.server_close()
+
+
+def test_a_signed_build_not_above_the_published_one_is_refused():
+    """OTA-2: a numbered signed build at or below the newest image the published manifest names is refused before it
+    is signed, so a renamed workflow's restarted run count fails CI instead of every panel refusing the update."""
+    manifest = json.dumps({"version": "0.1.0+aa.b", "url": "panel-ota-esp32s3.bin",
+                           "chips": {"esp32p4": {"version": "0.1.0+bb.b", "url": "panel-ota-esp32p4.bin"}}}) + "\nsig 00\n"
+    site = {"firmware.json": manifest.encode(), "panel-ota-esp32s3.bin": app_image(number=500),
+            "panel-ota-esp32p4.bin": app_image(number=700), "lost.json": b'{"version": "x", "url": "gone.bin"}',
+            "page.json": b"<html>"}
+
+    def verdict(number, floor_url, key="throwaway-key-never-used"):
+        environment = {} if floor_url is None else {plugc.FLOOR_VARIABLE: floor_url}
+        with _environment_variable("PLUG_BUILD_NUMBER", str(number)):
+            try:
+                plugc.sign_both(Path("/nonexistent-set"), key, environment, "0.1.0+aa.b")
+            except plugc.Refused as refused:
+                return str(refused)
+            except FileNotFoundError:
+                pass   # stamping the absent image is the step after the floor
+        return "past the floor"
+
+    with socket.socket() as closed:
+        closed.bind(("127.0.0.1", 0))
+        unreachable = f"http://127.0.0.1:{closed.getsockname()[1]}/firmware.json"
+    with _published_site(site) as base:
+        published = base + "firmware.json"
+        check("a build below the newest chip's image is refused, naming it", "not above 700" in verdict(650, published))
+        check("a build equal to it is refused", "not above 700" in verdict(700, published))
+        check("a build above it goes on to be signed", verdict(701, published) == "past the floor")
+        check("an unsigned build is not held to it", verdict(1, published, key="") == "past the floor")
+        check("a numbered signed build with no manifest to outnumber is refused", plugc.FLOOR_VARIABLE in verdict(701, None))
+        check("a site that never published lets the build go ahead", verdict(1, base + "never.json") == "past the floor")
+        check("an image the manifest names but the site lacks is refused", "gone.bin" in verdict(701, base + "lost.json"))
+        check("a page that is no manifest is refused", "not an update manifest" in verdict(701, base + "page.json"))
+    refused = verdict(701, unreachable)
+    check("an unreachable site is refused, naming the error", "cannot read" in refused and "Connection refused" in refused, refused)
 
 
 def test_a_shipped_set_without_lumilang_remote_is_refused():
@@ -516,6 +582,7 @@ def main():
                test_a_commit_that_only_touches_panel_moves_the_version,
                test_a_rebuild_with_another_build_configures_again,
                test_a_new_build_is_stamped_into_the_built_image,
+               test_a_signed_build_not_above_the_published_one_is_refused,
                test_a_duplicate_plugin_id_or_capability_name_is_refused,
                test_a_shipped_set_without_lumilang_remote_is_refused,
                test_a_hardware_grant_is_compiled_and_shown,
