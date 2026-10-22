@@ -42,6 +42,7 @@ this is allowed to be the fast version that runs on every push.
 """
 import html.parser
 import hashlib
+import io
 import json
 import os
 import re
@@ -49,6 +50,7 @@ import shutil
 import struct
 import subprocess
 import sys
+import tarfile
 import tempfile
 import urllib.parse
 import zlib
@@ -60,6 +62,7 @@ MKSITE = ROOT / "tools" / "mksite.py"
 sys.path.insert(0, str(ROOT / "tools"))
 import experimental_boards  # noqa: E402
 import mksite  # noqa: E402 - the reader under test, imported for image_facts
+import pages_manifest  # noqa: E402
 
 FLASH_BYTES = 0x800000
 NVS_OFF, NVS_LEN = 0x9000, 0x6000
@@ -607,6 +610,25 @@ def test_a_manifest_is_signed_before_any_panel_reads_it():
         tampered = signed_part.replace(b"0.1.1", b"0.1.2")
         check("and not over a manifest changed after signing", not signature_verifies(pem, tampered, signature))
         check("the whole file stays inside a panel's read", len(body) < mksite.MANIFEST_SIGNED_BYTES, len(body))
+        pages_job_reads_it(root / "cvsfl", temporary)
+
+
+def pages_job_reads_it(published_root, temporary):
+    """#3093: the pages job runs on main alone; its manifest readers run here, on the manifest just signed."""
+    firmware = published_root / "firmware"
+    version = pages_manifest.leading_json((firmware / "firmware.json").read_text())["version"]
+    pages_manifest.check(firmware)
+    bundle = Path(temporary) / "virtual-panel.tgz"
+    with tarfile.open(bundle, "w:gz") as archive:
+        data = json.dumps({"fw": version}).encode()
+        member = tarfile.TarInfo("bundle.json")
+        member.size = len(data)
+        archive.addfile(member, io.BytesIO(data))
+    panel = published_root / "virtual-panel"
+    check("the pages job checks it against its image, reads the set and publishes the virtual panel it names",
+          pages_manifest.set_id(firmware / "panel-ota-esp32s3.bin") in version
+          and pages_manifest.virtual_panel(Path(temporary) / "none", panel, firmware / "firmware.json", [bundle]) == version
+          and (panel / version / "virtual-panel.tgz").is_file())
 
 
 def test_each_key_gets_its_own_image():
