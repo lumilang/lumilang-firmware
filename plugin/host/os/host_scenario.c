@@ -595,15 +595,41 @@ static void board_from(cJSON *run)
     host_board_set_dims(flag(run, "dimmable", false));
 }
 
+/* The run's keys, touch bus and glass size on the stored configuration; false when it states none of them. */
+static bool board_overrides(cJSON *run, int32_t width, int32_t height, panel_config_t *config)
+{
+    cJSON *keys = cJSON_GetObjectItem(run, "keys");
+    int key_count = cJSON_GetArraySize(keys);
+    bool touchless = !flag(run, "touch", true);   /* host_os_store_board gives every panel a touch bus */
+    int32_t dpi = num(run, "dpi", 0);             /* the glass's size in whole mm, as boards/*.yml states it */
+    if (key_count == 0 && !touchless && dpi <= 0) {
+        return false;
+    }
+    if (key_count > 0) {
+        memset(config->keys, -1, sizeof config->keys);
+    }
+    for (int slot = 0; slot < key_count && slot < 6; slot++) {
+        config->keys[slot] = cJSON_GetArrayItem(keys, slot)->valueint;
+    }
+    if (touchless) {
+        config->touch_sda = config->touch_scl = -1;
+    }
+    if (dpi > 0) {
+        config->width_mm = (width * 254 + dpi * 5) / (dpi * 10);
+        config->height_mm = (height * 254 + dpi * 5) / (dpi * 10);
+    }
+    return true;
+}
+
 /* What the run says survived a restart: NVS rows, the OTA slot state, and the board's keys and touch bus
- * as the setup line would store them (HW-33, HW-42). */
-static void restore_run(cJSON *run, int32_t w, int32_t h)
+ * as the setup line would store them (HW-33, HW-42). Exits when the run's board cannot be stored. */
+static void restore_run(cJSON *run, int32_t width, int32_t height)
 {
     cJSON *ota = cJSON_GetObjectItem(run, "ota");
     if (ota && flag(ota, "probation", false)) {
         fake_ota_set_state(1 /* ESP_OTA_IMG_PENDING_VERIFY */);
     }
-    cJSON *row = NULL, *keys = cJSON_GetObjectItem(run, "keys");
+    cJSON *row = NULL;
     cJSON_ArrayForEach(row, cJSON_GetObjectItem(run, "nvs")) {
         if (cJSON_GetArraySize(row) == 3) {
             fake_nvs_put_str(cJSON_GetArrayItem(row, 0)->valuestring,
@@ -611,19 +637,12 @@ static void restore_run(cJSON *run, int32_t w, int32_t h)
                              cJSON_GetArrayItem(row, 2)->valuestring);
         }
     }
-    for (int i = 0; i < cJSON_GetArraySize(keys) && i < 6; i++) {
-        char k[4];
-        snprintf(k, sizeof(k), "k%d", i);
-        fake_nvs_put_i32("panelcfg", k, cJSON_GetArrayItem(keys, i)->valueint);
-    }
-    if (!flag(run, "touch", true)) {   /* host_os_store_board gives every panel a touch bus */
-        fake_nvs_put_i32("panelcfg", "tsda", -1);
-        fake_nvs_put_i32("panelcfg", "tscl", -1);
-    }
-    int32_t dpi = num(run, "dpi", 0);   /* the glass's size in whole mm, as boards/*.yml states it */
-    if (dpi > 0) {
-        fake_nvs_put_i32("panelcfg", "wmm", (w * 254 + dpi * 5) / (dpi * 10));
-        fake_nvs_put_i32("panelcfg", "hmm", (h * 254 + dpi * 5) / (dpi * 10));
+    /* host_os_store_board's load already sealed panelcfg into its blob (DEV-46): a loose key put now is never read. */
+    panel_config_t config;
+    esp_err_t loaded = panel_config_load(&config);
+    if (board_overrides(run, width, height, &config) && (loaded != ESP_OK || panel_config_store(&config) != ESP_OK)) {
+        fprintf(stderr, "scenario: the run's keys, touch and size could not be stored\n");
+        exit(2);
     }
     screen_confirm_bench_kept();   /* @req HW-73: as rewritten here, still the bench's own board */
 }
@@ -810,7 +829,6 @@ int main(int argc, char **argv)
      * an image whose previous image wrote that channel, carried here as the
      * string it wrote and not as a fact this scenario asserts twice. */
     restore_run(run, w, h);
-
 
     /* The catalogue, as the panel's own store capability would fetch it. The
      * rows carry ids and titles and no URLs: plugin_manager.c builds a
