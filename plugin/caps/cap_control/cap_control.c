@@ -375,6 +375,18 @@ bool cap_control_goodbye(const char *power_json, size_t length)
     return true;
 }
 
+static cap_control_power_reporter s_power_report;   /* @req PWR-8 */
+
+void cap_control_power_report_set(cap_control_power_reporter function)
+{
+    s_power_report = function;
+}
+
+bool cap_control_power_report(const char *power_json, size_t length)
+{
+    return s_power_report && power_json && s_power_report(power_json, length);
+}
+
 /* A task's replies, on their way to two places at once.
  *
  * The buffer is a whole line because that is the unit the protocol is written

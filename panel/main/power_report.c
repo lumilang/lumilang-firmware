@@ -1,8 +1,9 @@
-/* @req DEV-38 @req PWR-4 @req PWR-7 @req PWR-9 */
+/* @req DEV-38 @req PWR-4 @req PWR-7 @req PWR-8 @req PWR-9 */
 #include "power_report.h"
 
 #include <stdarg.h>
 #include <stdio.h>
+#include <stdlib.h>
 #include <string.h>
 
 static const char *const MODE_NAMES[] = { "off", "light", "deep" };
@@ -120,7 +121,7 @@ bool power_report_json(const power_report_t *report, char *out, size_t size)
     put(&sink, "}");
     if (report->has_battery) {
         put(&sink, ",\"batt\":{\"mv\":%u,\"pct\":%u", report->battery_millivolts, report->battery_percent);
-        if (report->has_current) put(&sink, ",\"ma\":%ld", (long) report->battery_milliamperes);   /* @req PWR-8 */
+        if (report->has_current) put(&sink, ",\"ma\":%ld", (long) report->battery_milliamperes);
         if (report->charging >= 0) put(&sink, ",\"chg\":%s", report->charging ? "true" : "false");
         put(&sink, "}");
     }
@@ -161,4 +162,44 @@ bool power_battery_report_due(power_record_t *record, uint32_t every, power_band
     record->battery_band = (uint8_t) band;
     power_record_seal(record);
     return due;
+}
+
+/* -1 draining, 1 charging, 0 still or unknown. */
+static int8_t current_sign(const power_report_t *reading)
+{
+    if (!reading->has_battery || !reading->has_current) return 0;
+    return (int8_t) ((reading->battery_milliamperes > 0) - (reading->battery_milliamperes < 0));
+}
+
+static bool drifted(const power_awake_t *awake, const power_report_t *reading)
+{
+    if (!reading->has_battery) return false;
+    if (abs((int) reading->battery_percent - (int) awake->percent) >= POWER_BATTERY_HYSTERESIS) return true;
+    if (!reading->has_current) return false;
+    long long moved = llabs((long long) reading->battery_milliamperes - awake->milliamperes);
+    return moved >= POWER_AWAKE_CURRENT_FLOOR_MILLIAMPERES && moved * 100 >= POWER_AWAKE_CURRENT_PERCENT * llabs((long long) awake->milliamperes);
+}
+
+bool power_awake_due(power_awake_t *awake, const power_report_t *reading, power_band_t band, uint32_t now_ms)
+{
+    int8_t sign = current_sign(reading);
+    if (sign == awake->sign || sign != awake->pending_sign) {
+        awake->pending_sign = sign;
+        awake->pending_since_ms = now_ms;
+    }
+    if (!awake->sent) return true;
+    uint32_t since = now_ms - awake->sent_ms;
+    if (since < POWER_AWAKE_SPACING_MS) return false;
+    bool turned = sign != awake->sign && now_ms - awake->pending_since_ms >= POWER_AWAKE_AGREEMENT_MS;
+    if (reading->has_battery != awake->has_battery || band != awake->band || turned) return true;
+    return since >= POWER_AWAKE_PERIOD_MS && drifted(awake, reading);
+}
+
+void power_awake_sent(power_awake_t *awake, const power_report_t *reading, power_band_t band, uint32_t now_ms)
+{
+    int8_t sign = current_sign(reading);
+    *awake = (power_awake_t) {
+        .sent = true, .has_battery = reading->has_battery, .percent = reading->battery_percent, .band = (uint8_t) band,
+        .sign = sign, .pending_sign = sign, .milliamperes = reading->battery_milliamperes, .sent_ms = now_ms, .pending_since_ms = now_ms,
+    };
 }

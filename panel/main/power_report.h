@@ -87,3 +87,29 @@ power_band_t power_battery_band(power_band_t previous, uint8_t percent, uint8_t 
 /* One call per check-in, battery sampled or not: true on every `every`th, and at once when the band changed. Counts in
  * the record, so a static screen still reports. */
 bool power_battery_report_due(power_record_t *record, uint32_t every, power_band_t band);
+
+#define POWER_AWAKE_SPACING_MS 10000     /* never two reports closer than this */
+#define POWER_AWAKE_AGREEMENT_MS 10000   /* a new sign of the current holds this long before it is news */
+#define POWER_AWAKE_PERIOD_MS 60000      /* a drift waits this long */
+#define POWER_AWAKE_CURRENT_PERCENT 20   /* a drift in `ma` this large, of the last one sent, */
+#define POWER_AWAKE_CURRENT_FLOOR_MILLIAMPERES 10   /* and at least this: near zero, 20 % is a count of noise */
+
+/* What a panel that stays awake last put on up/power, and a sign of the current still waiting out its agreement. */
+typedef struct {
+    bool sent;
+    bool has_battery;
+    uint8_t percent;
+    uint8_t band;
+    int8_t sign;
+    int8_t pending_sign;
+    int32_t milliamperes;
+    uint32_t sent_ms;
+    uint32_t pending_since_ms;
+} power_awake_t;
+
+/* Whether `reading` (in `band`) is news against what `awake` last sent, at `now_ms`: the first one; the reading
+ * appearing or lost, the band, or the current's sign after its agreement, each at once; a drift of `ma` or `pct` once
+ * a period. Never within POWER_AWAKE_SPACING_MS of the last. */
+bool power_awake_due(power_awake_t *awake, const power_report_t *reading, power_band_t band, uint32_t now_ms);
+/* `reading` went out at `now_ms`. */
+void power_awake_sent(power_awake_t *awake, const power_report_t *reading, power_band_t band, uint32_t now_ms);

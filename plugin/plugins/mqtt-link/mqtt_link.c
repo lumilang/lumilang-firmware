@@ -1531,6 +1531,12 @@ static void goodbye(const char *json, size_t length)
     esp_mqtt_client_stop(s_client);
 }
 
+/* @req PWR-8. A panel that stays awake: its report, retained, while connected; the core offers it again when refused. */
+static bool power_report(const char *json, size_t length)
+{
+    return s_connected && cap_mqtt_publish("power", json, length, 1, true);
+}
+
 static esp_err_t init(void)
 {
     esp_err_t cfg = load_config();
@@ -1550,6 +1556,7 @@ static esp_err_t init(void)
     }
     heap_caps_free(declared);
     cap_control_goodbye_set(goodbye);
+    cap_control_power_report_set(power_report);
     cap_control_watch_present(present_changed);
 
     /* Always defer to wait_for_link(), even when cap_tcp_up() would already
@@ -1616,6 +1623,7 @@ static void stop(void)
     cap_mqtt_unsubscribe_pieces(on_output_piece);
     cap_control_watch_outputs(NULL);
     cap_control_goodbye_set(NULL);
+    cap_control_power_report_set(NULL);
     cap_control_watch_present(NULL);
     asm_drop(true);   /* after the destroy: the MQTT task may be mid-message */
     pc_drop();

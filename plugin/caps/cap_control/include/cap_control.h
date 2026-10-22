@@ -247,6 +247,12 @@ typedef void (*cap_control_goodbye_function)(const char *power_json, size_t leng
 void cap_control_goodbye_set(cap_control_goodbye_function function);
 bool cap_control_goodbye(const char *power_json, size_t length);
 
+/* While the panel stays awake the core hands a due `up/power` report to the function the transport set (1.17): publish
+ * it retained at QoS 1 and say whether it went. False when no transport set one or it did not go. @req PWR-8 */
+typedef bool (*cap_control_power_reporter)(const char *power_json, size_t length);
+void cap_control_power_report_set(cap_control_power_reporter function);
+bool cap_control_power_report(const char *power_json, size_t length);
+
 /* The relays and the RGB LED the setup line's `out=` declares (1.15). `outputs`: the retained `up/out` document, false
  * when none is declared or it did not fit (CAP_CONTROL_OUTPUTS_MAX always fits). `watch_outputs`: `watcher` runs on whichever
  * task moved an output, after its pin changed; one watcher, NULL stops it. `output_command`: `json` for the output

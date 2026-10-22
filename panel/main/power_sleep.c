@@ -83,6 +83,7 @@ static power_band_t s_band;
 static bool s_battery_due;                /* this check-in carries the battery in the report */
 static bool s_below_floor;                /* nothing is written to flash or drawn until the cell is charged */
 static bool s_monitored;                  /* no divider; the line's INA226 answered, its reading is reported only */
+static power_awake_t s_awake;             /* what a panel that stays awake last reported */
 static volatile uint32_t s_wifi_ms;
 static uint32_t s_broker_ms, s_render_ms;
 /* Stamps in ms from the wake's start, 0 until seen: @req PWR-7 */
@@ -99,6 +100,7 @@ static struct netif *volatile s_station_netif;
  * capability has no such function at all. */
 enum { SLEEP_KIND_NONE, SLEEP_KIND_FIRST, SLEEP_KIND_RESUMED };
 bool cap_control_goodbye(const char *power_json, size_t length) __attribute__((weak));
+bool cap_control_power_report(const char *power_json, size_t length) __attribute__((weak));
 
 /* Chips that hold each pad on its own (the P4) have no global switch. */
 static void hold_all_pads(bool on)
@@ -399,20 +401,39 @@ static void latch_rails(void)
     hold_all_pads(true);
 }
 
+/* What this wake knows for `up/power`; the divider's battery when it is due, the monitor's is read by the caller. */
+static void describe(power_report_t *report, power_mode_t mode, uint32_t seconds)
+{
+    *report = (power_report_t) {
+        .mode = mode, .wake = s_wake, .interval_seconds = seconds, .sequence = s_record.sequence,
+        .config_revision = s_config.revision, .revision_seen = s_record.revision, .document_hash = s_record.document_hash, .state_hash = s_record.state_hash, .failures = s_record.failures,
+        .timings = { s_wifi_ms, s_broker_ms, s_render_ms, wake_ms(), s_radio_ms, s_association_ms, s_acknowledged_ms }, .charging = -1,
+        .boot_ms = s_boot_ms, .draws = &s_draws, .wake_source = s_wake_source,
+        .update_refused = s_update_refused, .has_battery = s_has_battery && s_battery_due, .battery_millivolts = s_millivolts, .battery_percent = s_percent,
+    };
+}
+
+/* Not inlined: its report buffer would sit in power_service's frame under say_goodbye's. */
+static __attribute__((noinline)) void report_awake(uint32_t now)
+{
+    if (!s_monitored || !cap_control_power_report) return;
+    power_report_t report;
+    describe(&report, POWER_MODE_OFF, 0);
+    power_monitor_read(&report);
+    if (report.has_battery) s_band = power_battery_band(s_band, report.battery_percent, s_config.low_percent, s_config.critical_percent);
+    char json[POWER_REPORT_JSON_MAX];
+    if (power_awake_due(&s_awake, &report, s_band, now) && power_report_json(&report, json, sizeof json) && cap_control_power_report(json, strlen(json)))
+        power_awake_sent(&s_awake, &report, s_band, now);
+}
+
 /* The retained report and `sleeping`, said over the transport before the radio goes; nothing when the image has none. */
 static void say_goodbye(uint32_t seconds)
 {
     char lease[POWER_LEASE_NAMES_MAX];
-    power_report_t report = {
-        .mode = s_config.mode, .wake = s_wake, .interval_seconds = seconds, .sequence = s_record.sequence,
-        .config_revision = s_config.revision, .revision_seen = s_record.revision, .document_hash = s_record.document_hash, .state_hash = s_record.state_hash, .failures = s_record.failures,
-        .timings = { s_wifi_ms, s_broker_ms, s_render_ms, wake_ms(), s_radio_ms, s_association_ms, s_acknowledged_ms }, .charging = -1,
-        .boot_ms = s_boot_ms, .draws = &s_draws,
-        .update_refused = s_update_refused, .has_battery = s_has_battery && s_battery_due, .battery_millivolts = s_millivolts, .battery_percent = s_percent,
-    };
+    power_report_t report;
+    describe(&report, s_config.mode, seconds);
     if (s_long_leases && power_lease_names(s_long_leases, lease, sizeof lease)) report.lease = lease;
     if (s_monitored) power_monitor_read(&report);
-    report.wake_source = s_wake_source;
     char allowed[POWER_WAKE_OFF_TEXT];
     if (panel_wake_allowed(s_below_floor, s_config.wake_off, allowed, sizeof allowed)) report.wake_allowed = allowed;
     char json[POWER_REPORT_JSON_MAX];
@@ -443,6 +464,7 @@ static void enter_sleep(bool work_unfinished)
         ESP_LOGE(TAG, "no wake source could be armed: the panel stays awake");
         return;
     }
+    if (s_monitored) power_monitor_close();
     latch_rails();
     esp_deep_sleep_start();
 }
@@ -460,7 +482,7 @@ static void adopt_staged_config(void)
     s_config = s_staged;
     s_staged_pending = false;
     s_state.mode = s_config.mode;
-    s_active = s_config.mode == POWER_MODE_DEEP;
+    s_active = s_config.mode == POWER_MODE_DEEP && !panel_chain_table();
 }
 
 /* An image not yet confirmed holds the panel awake until it is, or rolls back on purpose. */
@@ -544,7 +566,10 @@ void power_service(bool network_ready)
     if (now - last_ms < POLL_MS) return;
     last_ms = now;
     adopt_staged_config();
-    if (!s_active) return;
+    if (!s_active) {
+        report_awake(now);
+        return;
+    }
     if (s_hold_asked) {
         s_hold_asked = false;
         if (s_hold_seconds) power_hold_request(&s_state, s_hold_seconds, now);

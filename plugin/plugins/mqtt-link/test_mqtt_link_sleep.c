@@ -1,8 +1,10 @@
 /* @req PWR-2
  * @req PWR-3
+ * @req PWR-8
  *
  * A panel that sleeps keeps its session and subscribes at QoS 0; a resumed wake leaves its retained presence alone; the
  * link tells the core how far the wake has got, hands it the retained power settings, and says `sleeping` before a clean stop.
+ * A panel that stays awake has its power report published while connected, on its own id (PWR-8).
  *
  *     python3 plugin/host/harness.py test mqtt-link
  */
@@ -116,10 +118,21 @@ static void awake_panel(void)
     hp_eq_int(plug_start(plug_find("mqtt-link")), ESP_OK, "and starts again on a panel that never sleeps");
     run(3, 1000);
     hp_check(!fake_mqtt_keeps_session(), "a panel that never sleeps starts a clean session, as before");
+    const char report[] = "{\"mode\":\"off\",\"batt\":{\"mv\":7420,\"pct\":17,\"ma\":-128}}";
+    hp_check(!cap_control_power_report(report, sizeof report - 1), "its power report is refused before the session is up, so the core offers it again");
     fake_mqtt_connect();
     char proof[96];
     snprintf(proof, sizeof proof, "disp/%s/dn/setup/proof", cap_mqtt_id());
     hp_eq_int(fake_mqtt_subscribe_qos(proof), 1, "and subscribes at QoS 1, as before");
+    hp_check(cap_control_power_report(report, sizeof report - 1), "once connected the report goes");
+    char power[96];
+    topic(power, sizeof power, "power");
+    int qos = -1, retain = -1;
+    const char *said = fake_mqtt_published(power, &qos, &retain);
+    hp_check(said && !strcmp(said, report) && qos == 1 && retain == 1, "retained at QoS 1 on disp/<id>/up/power");
+    hp_check(strncmp(power, "disp/admin/", 11) != 0 && strstr(power, cap_mqtt_id()), "the topic carries the panel's id, never the login's name");
+    hp_eq_int(plug_stop(plug_find("mqtt-link")), ESP_OK, "stops");
+    hp_check(!cap_control_power_report(report, sizeof report - 1), "a stopped link takes no report");
 }
 
 int main(void)
