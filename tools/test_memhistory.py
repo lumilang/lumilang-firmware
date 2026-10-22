@@ -75,6 +75,11 @@ class Csv(unittest.TestCase):
         s.add([row("a", "2026-09-01"), row("c", "2026-09-02"), row("b", "2026-09-03")])
         self.assertEqual(s.commits(), ["a", "b", "c"])
 
+    def test_a_squashed_branch_commit_sorts_by_date_among_the_mainline(self):
+        store = mh.Store("/nonexistent/x.csv", {"a": 0, "c": 1})
+        store.add([row("x", "2026-09-02"), row("c", "2026-09-05"), row("a", "2026-09-01")])
+        self.assertEqual(store.commits(), ["a", "x", "c"])
+
     def test_backfilled_commit_lands_between_neighbours(self):
         s = mh.Store("/nonexistent/x.csv")
         s.add([row("a", "2026-09-01"), row("c", "2026-09-03")])

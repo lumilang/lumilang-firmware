@@ -337,7 +337,8 @@ static void a_conditional_style_class_falls_back_to_a_rebuild(void)
     }
 }
 
-static void an_each_changing_length_falls_back_to_a_rebuild(void)
+/* A list whose rows read only their item realises its rows again from a new array, in place: no screen rebuild. */
+static void an_each_changing_length_patches_its_rows(void)
 {
     lumilang_report_t rep;
     world();
@@ -345,12 +346,12 @@ static void an_each_changing_length_falls_back_to_a_rebuild(void)
 
     render_t r = render(DOC_LIST, L_THREE, &rep);
 
-    start("an `each` array changing length falls back to a rebuild");
-    if (!rebuilt(&r)) {
-        broke("a list grew from two items to three and the renderer patched "
-              "instead of rebuilding: no widget was built and the screen "
-              "object is unchanged. A list's items are realised and recycled "
-              "outside build(), so a list must take the full rebuild.");
+    start("an `each` array changing length realises the list's rows again, without rebuilding the screen");
+    if (r.screen_after != r.screen_before) {
+        broke("a list grew from two items to three and the screen was rebuilt: "
+              "its rows read only their item, so only the list's rows are built again.");
+    } else if (r.created == 0) {
+        broke("a list grew from two items to three and no row was built: it still shows two.");
     } else {
         passed();
     }
@@ -960,7 +961,7 @@ int main(void)
     a_checked_flip_patches_without_rebuilding();
     a_conditional_flipping_falls_back_to_a_rebuild();
     a_conditional_style_class_falls_back_to_a_rebuild();
-    an_each_changing_length_falls_back_to_a_rebuild();
+    an_each_changing_length_patches_its_rows();
     a_value_beside_a_list_patches_without_rebuilding();
     a_changed_document_falls_back_to_a_rebuild();
     a_bound_height_patches_without_rebuilding();

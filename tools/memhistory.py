@@ -21,9 +21,11 @@ is a row with a status, never an abort. README.md beside the CSV has the columns
 @req MEA-1
 """
 import argparse
+import bisect
 import csv
 import gzip
 import hashlib
+import itertools
 import json
 import os
 import re
@@ -473,10 +475,22 @@ class Store:
         for r in new:
             self.keys.add(self.keyfn(r))
         self.rows += new
+        # A commit off the mainline (a PR branch's, squashed away on merge) sits after the last mainline commit dated
+        # at or before it, so a later mainline commit's rows stay the latest; with no mainline at all, the date orders.
+        dated = sorted((row["commit_date"], self.rank[row["commit"]]) for row in self.rows if row["commit"] in self.rank)
+        dates = [date for date, _ in dated]
+        highest = list(itertools.accumulate((rank for _, rank in dated), max))
+
+        def place(row):
+            if row["commit"] in self.rank:
+                return self.rank[row["commit"]]
+            at = bisect.bisect_right(dates, row["commit_date"])
+            return (highest[at - 1] if at else -1) + 0.5 if dated else float("inf")
+
         order = {}
-        for r in self.rows:
-            order.setdefault(r["commit"], (self.rank.get(r["commit"], float("inf")), r["commit_date"], len(order)))
-        self.rows.sort(key=lambda r: order[r["commit"]])
+        for row in self.rows:
+            order.setdefault(row["commit"], (place(row), row["commit_date"], len(order)))
+        self.rows.sort(key=lambda row: order[row["commit"]])
         return len(new)
 
     def save(self):

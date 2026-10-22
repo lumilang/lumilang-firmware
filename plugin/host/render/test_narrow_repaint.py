@@ -1,4 +1,4 @@
-"""@req UI-92 - a change repaints what it changes: moved edges, moved boxes, a swapped paint; nothing it left is stale.
+"""@req UI-92 @req DEV-3 - a change repaints what it changes: moved edges, moved boxes, a swapped paint; nothing it left is stale.
 
     python3 plugin/host/render/test_narrow_repaint.py
 
@@ -16,6 +16,10 @@ and the first step of each must stay within its bound, which the whole-area repa
   classes  a pick that only swaps paint a class the node always has also states is repainted in place (LUMIP_REPAINT):
            a chip in a hugging tile under a grid, whose pick rebuilt the grid (23,040 px before, 4,608); a pick that
            changes a corner, not paint, still rebuilds, and still draws.
+  colours  a pick that sets a text colour no class the node always has sets (a contact chip going `on_accent` when
+           open) beside a list is repainted in place too, and put back to the theme's text colour when it closes (#3016).
+  lists    a value beside an `each`, and the list's own array growing, shrinking, emptying or changing an item: the
+           value is patched, the list's rows realised again where it stands, a hugging list too; no screen rebuild.
 """
 import json
 import sys
@@ -76,6 +80,31 @@ CLASSES = {"lumilang": 1, "id": "class_repaint",
            "root": {"type": "col", "width": "fill", "height": "fill", "children": [
                {"type": "row", "width": "fill", "height": "hug", "columns": 2, "gap": "2mm", "children": [TILE, TILE]}]}}
 TILES = {"tone": 2, "round": 0, "note": "Off"}
+CHIP = {"type": "row", "width": "fill", "class": ["chip", {"$": "open", "eq": 1, "then": "chip_open"}], "children": [
+    {"type": "label", "width": "fill", "text": "Front door"},
+    {"type": "label", "text": {"$": "open", "eq": 1, "then": "Open", "else": "Shut"}}]}
+ROW = {"type": "row", "width": "fill", "children": [{"type": "label", "width": "fill", "text": {"$": ".area"}},
+                                                     {"type": "label", "class": "cap", "text": {"$": ".ago"}}]}
+# The security screen's column: the chips' grid and a list in one column, so a structural pick gated the list with it.
+COLOURS = {"lumilang": 1, "id": "colour_repaint",
+           "classes": {"chip": {"background_color": "surface_1", "border_radius": "1mm", "padding": "1mm"},
+                       "chip_open": {"background_color": "warn", "color": "on_accent"}, "cap": {"font": "caption"}},
+           "root": {"type": "row", "width": "fill", "height": "fill", "gap": "2mm", "children": [
+               {"type": "label", "text": {"$": "note"}},
+               {"type": "col", "width": "fill", "height": "fill", "gap": "2mm", "children": [
+                   {"type": "row", "width": "fill", "columns": 2, "gap": "1mm", "children": [CHIP, dict(CHIP, children=[
+                       {"type": "label", "text": "Back door"}])]},
+                   {"type": "col", "width": "fill", "height": "fill", "each": {"$": "motion", "limit": 4}, "children": [ROW]}]}]}}
+LISTS = {"lumilang": 1, "id": "list_patch", "classes": {"cap": {"font": "caption", "color": "muted"}},
+         "root": {"type": "col", "width": "fill", "height": "fill", "gap": "2mm", "children": [
+             {"type": "label", "text": {"$": "note"}},
+             {"type": "col", "width": "fill", "height": "hug", "each": {"$": "motion", "limit": 4}, "children": [ROW]},
+             {"type": "col", "width": "fill", "height": "fill", "each": {"$": "motion", "limit": 4}, "children": [ROW]}]}}
+MOTION = [{"area": "Hall", "ago": "2 min"}, {"area": "Garden", "ago": "14 min"}, {"area": "Garage", "ago": "1 h"}]
+LIST_STEPS = [({"note": "a", "motion": MOTION}, {"note": "b", "motion": MOTION}, 8000)] + [
+    ({"note": "a", "motion": MOTION}, {"note": "a", "motion": now}, None) for now in
+    (MOTION + MOTION[:1], MOTION[:1], [], [dict(MOTION[0], ago="3 min")] + MOTION[1:], MOTION[::-1])] + [
+    ({"note": "a", "motion": was}, {"note": "a", "motion": MOTION}, None) for was in (MOTION[:1], [])]
 
 # name, document, [(state before, state after, the area the step may invalidate or None)]
 CASES = [
@@ -85,6 +114,9 @@ CASES = [
                       ((1, 33), (33, 1), (2, 5), (5, 2), (3, 60), (60, 3), (1, 2), (40, 41))]),
     ("classes", CLASSES, [(TILES, dict(TILES, tone=1), 8000), (dict(TILES, tone=1), TILES, 8000),
                           (TILES, dict(TILES, tone=0), 8000), (TILES, dict(TILES, round=1), None)]),
+    ("colours", COLOURS, [({"open": 0, "note": "x", "motion": MOTION}, {"open": 1, "note": "x", "motion": MOTION}, 32000),
+                          ({"open": 1, "note": "x", "motion": MOTION}, {"open": 0, "note": "x", "motion": MOTION}, 32000)]),
+    ("lists", LISTS, LIST_STEPS),
 ]
 
 
