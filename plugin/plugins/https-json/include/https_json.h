@@ -52,6 +52,7 @@
  * cap_https.h both take, never silently cut and indistinguishable from a
  * real short value. */
 #define HTTPS_JSON_VALUE_MAX 256
+#define HTTPS_JSON_MAX_PATHS 8   /* out[] slots one call fills */
 
 typedef struct {
     char   buf[HTTPS_JSON_VALUE_MAX];
@@ -60,25 +61,11 @@ typedef struct {
     bool   truncated;   /* the match existed but did not fit `buf` */
 } https_json_value_t;
 
-/* GET `url`; `paths[i]` (json_stream.h's own JSONPointer-like syntax)
- * resolves into `out[i]`. `n` must not exceed JSON_STREAM_MAX_PATHS
- * (json_stream.h). The response body is never resident as a whole - held
- * state is bounded by `n` and HTTPS_JSON_VALUE_MAX, not by how large the
- * far end's reply actually is.
- *
- *   ESP_OK                 the fetch completed (`out[]` reflects whatever
- *                           matched - check `.found` per path; a path
- *                           genuinely absent from a valid document is not
- *                           a fetch failure).
- *   ESP_ERR_INVALID_ARG    `n` is 0, over JSON_STREAM_MAX_PATHS, or `out`
- *                           is NULL.
- *   ESP_FAIL                the body was not valid JSON, or it ended before
- *                           the document did - and the second is a failure
- *                           even when every path asked for matched before
- *                           the cut (issue #488).
- *   anything cap_https_get_stream() can answer (cap_https.h) - passed
- *                           straight through; https_json_why() carries the
- *                           same sentence cap_https_why() would. */
+/* GET `url`; `paths[i]` (json_stream.h's syntax) resolves into `out[i]`, never holding the whole body.
+ *   ESP_OK                 fetched; check `.found` per path (an absent path is no failure).
+ *   ESP_ERR_INVALID_ARG    `n` is 0 or over HTTPS_JSON_MAX_PATHS, or `out` is NULL.
+ *   ESP_FAIL               not valid JSON, or cut short - even with every path already matched (#488).
+ *   anything cap_https_get_stream() answers, passed through; https_json_why() says it. */
 esp_err_t https_json_get(const char *url, const char *const paths[],
                          https_json_value_t out[], size_t n);
 

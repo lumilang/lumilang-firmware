@@ -17,18 +17,8 @@
 #include <stdbool.h>
 #include <stddef.h>
 
-/* How many paths one json_stream_t can track at once, and how deep the
- * document can nest before json_stream_feed() starts refusing it (a
- * refusal, not silent truncation - the same stance cap_https.h's own
- * buffer-overflow refusal takes). Both are about the *query* and the
- * document's *shape*, not its size: a five-byte reply and a five-megabyte
- * one cost the same two numbers here. Small and fixed rather than a third
- * open parameter, because no path this tree or a realistic third-party API
- * needs goes anywhere near either ceiling - PLG-58's `costs:` block is
- * where that claim is measured, not asserted. */
-#define JSON_STREAM_MAX_PATHS   8
-#define JSON_STREAM_MAX_LEVELS  24
-#define JSON_STREAM_KEY_MAX     64
+/* Arrays and objects deep a document may nest before it is refused: the panel's cJSON ceiling (DEV-21). */
+#define JSON_STREAM_MAX_LEVELS  16
 
 /* One resolved value. `path_index` is the caller's own index into the
  * `paths[]` array passed to json_stream_open() - which query this answers -
@@ -47,18 +37,10 @@ typedef void (*json_stream_value_fn)(void *ctx, size_t path_index,
 
 typedef struct json_stream json_stream_t;
 
-/* Start tracking `paths` (JPR syntax, see above; up to
- * JSON_STREAM_MAX_PATHS) against bytes that have not arrived yet.
- * `value_scratch`/`value_scratch_cap` is the one buffer a value is ever
- * copied into before `on_value` sees it - owned by the caller, must outlive
- * this json_stream_t, and is the whole of this module's per-value memory
- * cost: sized to the widest field the caller actually wants (a device name
- * is a few dozen bytes; a GraphQL blob field might be sized larger), not to
- * the document, because nothing here ever holds the document.
- *
- * Returns NULL if `n_paths` is over JSON_STREAM_MAX_PATHS, any path fails
- * to parse, or the underlying allocation failed - refuses rather than
- * tracking a subset of what was asked for. */
+/* Start tracking `paths` (syntax above): one allocation, a fixed few hundred bytes plus one entry per
+ * path. Hazard: the path strings are read in place and `value_scratch` - the one buffer a value is copied
+ * into, sized to the widest field wanted - is the caller's; both must outlive this json_stream_t. NULL when
+ * a path does not parse or is deeper than any accepted document, or on no memory; never a subset. */
 json_stream_t *json_stream_open(const char *const paths[], size_t n_paths,
                                 char *value_scratch, size_t value_scratch_cap,
                                 json_stream_value_fn on_value, void *ctx);

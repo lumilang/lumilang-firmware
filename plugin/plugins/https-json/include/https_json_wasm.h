@@ -67,11 +67,8 @@
 #include "https_json.h"
 #include "json_stream.h"
 
-/* Eight is json-stream's own ceiling (JSON_STREAM_MAX_PATHS) and there is no
- * reason for this file to invent a smaller one: the cost of a slot is one
- * https_json_value_t, which https_json.h already sizes. native tv_info() asks
- * for four. */
-#define CAP_HTTPS_JSON_WASM_PATHS JSON_STREAM_MAX_PATHS
+/* https_json_get()'s own ceiling: a slot costs one https_json_value_t; native tv_info() asks for four. */
+#define CAP_HTTPS_JSON_WASM_PATHS HTTPS_JSON_MAX_PATHS
 
 /* One JSONPointer path as a caller spells it - "/device/wifiMac" and the like.
  * json-stream's own key bound is 64 per segment; this is the whole path. */
@@ -82,7 +79,7 @@
 #define CAP_HTTPS_JSON_WASM_URL_MAX 160
 
 /* Deeper than cap_https_wasm's 6144: this runs a TLS handshake AND drives
- * jsonsl's incremental parser over the whole reply on the same task, where
+ * json-stream's incremental parser over the whole reply on the same task, where
  * that file only reads bytes into a buffer. Sized above it deliberately
  * rather than by copying the number - an under-sized stack here is a trap the
  * host tier cannot see, and this plugin has already paid for one of those

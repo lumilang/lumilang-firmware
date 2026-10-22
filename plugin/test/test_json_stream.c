@@ -294,6 +294,79 @@ static void test_large_document_bounded_state(void)
                        sizeof(big_chunks) / sizeof(big_chunks[0]));
 }
 
+/* Eleven paths in one open (the plugin-push header's count), names longer than lwjson's 15-byte chunk, names
+ * that only start or end like a queried one, and an array where a name is queried, all at every chunk size. */
+static void test_query_sized_open(void)
+{
+    static const char doc[] =
+        "{\"X_member_name_well_past_fifteen_bytes\":\"wrong\",\"ver\":\"wrong\",\"list\":[\"wrong\"],"
+        "\"id\":\"flappy\",\"version\":\"1.2.0\",\"kind\":\"python\",\"size\":40960,\"sha256\":\"ab12\","
+        "\"a_member_name_well_past_fifteen_bytes\":\"long\",\"idx\":\"not id\",\"signature\":\"sig\","
+        "\"requires\":[\"display\",\"touch\"],\"title\":\"Flappy\",\"store\":{\"origin\":\"https://x\"},\"min\":3}";
+    const char *paths[] = {"/id", "/version", "/kind", "/size", "/sha256", "/a_member_name_well_past_fifteen_bytes",
+                           "/signature", "/requires/^", "/list/origin", "/store/origin", "/min"};
+    for (size_t chunk_size = 1; chunk_size <= sizeof doc - 1; chunk_size++) {
+        rec_t records[11] = {0};
+        char scratch[64];
+        json_stream_t *js = open_and_feed(paths, 11, scratch, sizeof scratch, on_value, records, doc, chunk_size);
+        CHECK(json_stream_end(js));
+        CHECK(records[0].hits == 1 && !strcmp(records[0].buf, "flappy"));
+        CHECK(records[1].hits == 1 && !strcmp(records[1].buf, "1.2.0"));
+        CHECK(records[8].hits == 0);
+        CHECK(records[3].hits == 1 && !strcmp(records[3].buf, "40960"));
+        CHECK(records[5].hits == 1 && !strcmp(records[5].buf, "long"));
+        CHECK(records[7].hits == 2 && !strcmp(records[7].buf, "touch"));
+        CHECK(records[9].hits == 1 && !strcmp(records[9].buf, "https://x"));
+        CHECK(records[10].hits == 1 && !strcmp(records[10].buf, "3"));
+        json_stream_close(js);
+    }
+}
+
+static bool nested_whole(const char *open, const char *close, int depth)
+{
+    char doc[256] = "", scratch[8];
+    for (int level = 0; level < depth; level++) {
+        strcat(doc, open);
+    }
+    strcat(doc, "1");
+    for (int level = 0; level < depth; level++) {
+        strcat(doc, close);
+    }
+    const char *paths[] = {"/a"};
+    rec_t records[1] = {0};
+    json_stream_t *js = json_stream_open(paths, 1, scratch, sizeof scratch, on_value, records);
+    bool whole = json_stream_feed(js, doc, strlen(doc)) && json_stream_end(js);
+    json_stream_close(js);
+    return whole;
+}
+
+/* JSON_STREAM_MAX_LEVELS arrays or objects deep is read; one more is refused, as cJSON at DEV-21's limit. */
+static void test_nesting_ceiling(void)
+{
+    CHECK(nested_whole("[", "]", JSON_STREAM_MAX_LEVELS) && !nested_whole("[", "]", JSON_STREAM_MAX_LEVELS + 1));
+    CHECK(nested_whole("{\"a\":", "}", JSON_STREAM_MAX_LEVELS)
+          && !nested_whole("{\"a\":", "}", JSON_STREAM_MAX_LEVELS + 1));
+    CHECK(nested_whole("[{\"a\":", "}]", JSON_STREAM_MAX_LEVELS / 2)
+          && !nested_whole("[{\"a\":", "}]", JSON_STREAM_MAX_LEVELS / 2 + 1));
+}
+
+/* A path is refused at open, never half-tracked; any number of paths is not. */
+static void test_open_refusals(void)
+{
+    char scratch[8];
+    const char *bad[] = {"a", "/", "/a//b", "/a/"};
+    for (size_t index = 0; index < sizeof bad / sizeof bad[0]; index++) {
+        CHECK(json_stream_open(&bad[index], 1, scratch, sizeof scratch, on_value, NULL) == NULL);
+    }
+    const char *many[40];
+    for (size_t index = 0; index < 40; index++) {
+        many[index] = "/a";
+    }
+    json_stream_t *js = json_stream_open(many, 40, scratch, sizeof scratch, on_value, NULL);
+    CHECK(js != NULL);
+    json_stream_close(js);
+}
+
 int main(void)
 {
     test_boundary_split_every_offset();
@@ -302,6 +375,9 @@ int main(void)
     test_malformed_json_refused();
     test_no_match_no_call();
     test_large_document_bounded_state();
+    test_query_sized_open();
+    test_nesting_ceiling();
+    test_open_refusals();
 
     fprintf(stderr, "%d passed, %d failed\n", g_pass, g_fail);
     return g_fail ? 1 : 0;

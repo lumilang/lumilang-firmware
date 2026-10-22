@@ -1,7 +1,7 @@
 {
   "plugin": 1,
   "id": "json-stream",
-  "version": "1.0.0",
+  "version": "1.1.0",
   "title": "JSON Stream",
   "kind": "library",
   "component": "json_stream",
@@ -38,7 +38,7 @@
     ],
     "note": "display-fleet#922 moved this plugin off mnunberg/jsonsl (unmaintained since 2017; its special-token path read one byte past the \"true\"/\"false\"/\"null\" literal at jsonsl.c:441 on any value followed by an embedded NUL, reachable from the LAN via samsung-tv's plain-HTTP :8001 discovery) onto MaJerle/lwjson's stream parser, already in every image for lumilang/engine/luminode.c. lwjson has no JSON-pointer matcher, so json_stream.c builds the current path from lwjson's per-level stack and matches the query. One semantic could not be preserved: lwjson refuses a bare root scalar (object/array root required); no consumer queries one, and json_stream_end() still reports such a body as not-a-whole-document."
   },
-  "runtime_bounds": "Bounded by the query, not the document (PLG-57): JSON_STREAM_MAX_PATHS paths, JSON_STREAM_MAX_LEVELS of nesting, JSON_STREAM_KEY_MAX per object key, and a caller-owned, caller-sized scratch buffer for one in-flight value - json_stream.h states the numbers. A document nested deeper than the level ceiling, or a query longer than the path ceiling, is refused (json_stream_open() returns NULL, or json_stream_feed() latches its error), never silently truncated or half-tracked.",
+  "runtime_bounds": "Bounded by the query, not the document (PLG-57): one allocation of a fixed few hundred bytes plus a few per path (the path strings are the caller's, read in place), JSON_STREAM_MAX_LEVELS of nesting, and a caller-owned, caller-sized scratch buffer for one in-flight value - json_stream.h states the numbers. A document nested deeper than the level ceiling, or a path deeper than any document it accepts, is refused (json_stream_open() returns NULL, or json_stream_feed() latches its error), never silently truncated or half-tracked.",
   "uses": [
     {
       "header": "../lwjson/lwjson_stream.c",

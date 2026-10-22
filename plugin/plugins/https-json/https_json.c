@@ -41,7 +41,7 @@ static esp_err_t fetch(const char *url, bool is_post, const char *content_type,
                        const char *const paths[], https_json_value_t out[],
                        size_t n)
 {
-    if (!out || n == 0 || n > JSON_STREAM_MAX_PATHS) {
+    if (!out || n == 0 || n > HTTPS_JSON_MAX_PATHS) {
         return ESP_ERR_INVALID_ARG;
     }
     memset(out, 0, n * sizeof(out[0]));

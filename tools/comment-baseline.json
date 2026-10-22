@@ -3870,35 +3870,17 @@
    "lines": 41,
    "words": 364
   },
-  "plugin/plugins/https-json/include/https_json.h::e8e6d9d1e5": {
-   "file": "plugin/plugins/https-json/include/https_json.h",
-   "line": 63,
-   "lines": 19,
-   "words": 149
-  },
   "plugin/plugins/https-json/include/https_json_wasm.h::5a57b4d752": {
    "file": "plugin/plugins/https-json/include/https_json_wasm.h",
    "line": 2,
    "lines": 54,
    "words": 553
   },
-  "plugin/plugins/json-stream/include/json_stream.h::3178676cdf": {
-   "file": "plugin/plugins/json-stream/include/json_stream.h",
-   "line": 50,
-   "lines": 12,
-   "words": 129
-  },
   "plugin/plugins/json-stream/include/json_stream.h::3542bc7945": {
    "file": "plugin/plugins/json-stream/include/json_stream.h",
    "line": 75,
    "lines": 11,
    "words": 125
-  },
-  "plugin/plugins/json-stream/include/json_stream.h::8a6ff96c03": {
-   "file": "plugin/plugins/json-stream/include/json_stream.h",
-   "line": 20,
-   "lines": 9,
-   "words": 107
   },
   "plugin/plugins/json-stream/include/json_stream.h::c30d44c6c6": {
    "file": "plugin/plugins/json-stream/include/json_stream.h",
