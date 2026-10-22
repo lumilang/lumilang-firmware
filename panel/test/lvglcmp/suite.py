@@ -68,6 +68,7 @@ DETERMINISM
 import argparse
 import hashlib
 import json
+import os
 import re
 import subprocess
 import sys
@@ -418,6 +419,52 @@ def check(res, baseline, no_ir=False):
     return regressed, improved, gone, new
 
 
+def lowered_figures(res, baseline, no_ir=False):
+    """The baseline's figures with every improved one lowered to this run's value.
+
+    Never raises a figure and never drops or adds one: a ratchet that only
+    tightens, so it can be committed by a bot after a merge without a human
+    having to decide anything. Moving a number up stays a deliberate --update.
+    """
+    now, was = flatten(res), dict(baseline["figures"])
+    _, improved, _, _ = check(res, baseline, no_ir)
+    for row in improved:
+        key = row.split(":", 1)[0]
+        was[key] = now[key]
+    return was
+
+
+def update_baseline(a, res):
+    """check --update: the measured figures as the baseline, or with --lower-only only the improved ones."""
+    refuse_update_with_no_ir(a.no_ir)
+    base = json.loads(Path(a.baseline).read_text()) if a.lower_only else None
+    Path(a.baseline).write_text(json.dumps(
+        {"taken": res["taken"], "tier": res["tier"],
+         "figures": lowered_figures(res, base) if a.lower_only else flatten(res)},
+        indent=1, sort_keys=True) + "\n")
+    print(f"baseline written: {a.baseline}")
+    return 0
+
+
+def publish_failure(regressed, gone, identity, update_command):
+    """The failing figures where a reader of the check sees them first: one
+    annotation each, a step-summary table and the command that moves them.
+
+    The report above this lists improvements too, 22 of them beside the one
+    that failed, so the failing figure used to be found by reading the log.
+    """
+    rows = [("regressed", r) for r in regressed] + [("no longer measured", g) for g in gone] \
+        + [("framebuffers differ", i) for i in identity]
+    for kind, row in rows:
+        print(f"::error::lvglcmp {kind}: {row}")
+    target = os.environ.get("GITHUB_STEP_SUMMARY")
+    if rows and target:
+        with open(target, "a") as fh:
+            fh.write("### lvglcmp ratchet (CAP-3): what failed\n\n| kind | figure |\n|---|---|\n"
+                     + "".join(f"| {k} | {r} |\n" for k, r in rows)
+                     + f"\nIf the growth is intended, record it in this change: `{update_command}`\n")
+
+
 def refuse_update_with_no_ir(no_ir):
     """The one branch --no-ir adds to main() - pulled out for the same
     reason as need_valgrind_unless_no_ir: main() stays at its baselined
@@ -444,6 +491,9 @@ def build_argparser():
                     help="check: write the measured figures back as the new "
                          "baseline. A deliberate act with a diff, which is "
                          "what makes moving a number reviewable.")
+    ap.add_argument("--lower-only", action="store_true",
+                    help="check --update: write back only the figures that "
+                         "improved, never a raised, dropped or added one")
     ap.add_argument("--out", help="markdown: write here instead of stdout")
     ap.add_argument("--note", help="markdown: a file of prose to place under "
                                    "the header — what this run is comparable "
@@ -500,12 +550,7 @@ def main():
         return 1 if res.get("pending_done") else 0
 
     if a.update:
-        refuse_update_with_no_ir(a.no_ir)
-        Path(a.baseline).write_text(json.dumps(
-            {"taken": res["taken"], "tier": res["tier"],
-             "figures": flatten(res)}, indent=1, sort_keys=True) + "\n")
-        print(f"baseline written: {a.baseline}")
-        return 0
+        return update_baseline(a, res)
 
     base = json.loads(Path(a.baseline).read_text())
     regressed, improved, gone, new = check(res, base, a.no_ir)
@@ -528,6 +573,7 @@ def main():
         for r in res["identity"]:
             print(f"  {r}")
     bad = bool(regressed or gone or res["identity"] or res.get("pending_done"))
+    publish_failure(regressed, gone, res["identity"], "python3 panel/test/lvglcmp/suite.py check <build dir> --update")
     print(f"\n{len(flatten(res))} figures, {len(regressed)} regressed, "
           f"{len(improved)} improved, {len(gone)} no longer measured — "
           f"{'FAIL' if bad else 'ok'}")
