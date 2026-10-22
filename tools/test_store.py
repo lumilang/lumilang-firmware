@@ -96,7 +96,7 @@ def publish(images, require=None):
         channels = {}
         for f in (out / mkstore.SLUG / "sets").glob("*/firmware.json") \
                 if (out / mkstore.SLUG / "sets").exists() else []:
-            channels[f.parent.name] = json.loads(f.read_text())
+            channels[f.parent.name] = mkstore.mksite.manifest_json(f.read_text())
         return r, channels
 
 
@@ -122,18 +122,22 @@ def test_the_channel_names_what_the_image_says():
 def test_a_dev_board_gets_the_dev_image():
     """OTA-2: the channel names one image per key; the release one stays `url`."""
     sys.path.insert(0, str(ROOT / "tools"))
-    from test_mksite import signed
+    from test_mksite import signed, throwaway_key
     name, sid = first_resolvable_set()
     app = app_image(f"{plugc.base_version()}+{sid}.4dfa0c7")
-    r, channels = publish({sid: signed(app, 1), f"{sid}-dev": signed(app, 2)},
-                          require=sid)
-    ch = channels.get(sid, {})
-    keys = {i["key"]: i["url"] for i in ch.get("images", [])}
-    check("a set with a dev twin publishes", r.returncode == 0,
-          (r.stderr or r.stdout).strip()[-300:])
+    with tempfile.TemporaryDirectory() as scratch:
+        os.environ[plugc.SIGN_ENV] = throwaway_key(scratch)   # @req OTA-7: a channel of signed images is signed
+        try:
+            result, channels = publish({sid: signed(app, 1), f"{sid}-dev": signed(app, 2)}, require=sid)
+        finally:
+            os.environ.pop(plugc.SIGN_ENV)
+    channel = channels.get(sid, {})
+    keys = {image["key"]: image["url"] for image in channel.get("images", [])}
+    check("a set with a dev twin publishes", result.returncode == 0,
+          (result.stderr or result.stdout).strip()[-300:])
     check("its channel names both keys' images",
           keys == {"release": f"../../img/{sid}.bin", "dev": f"../../img/{sid}-dev.bin"},
-          str(ch))
+          str(channel))
     check("and the twin is no set of its own", f"{sid}-dev" not in channels,
           ", ".join(sorted(channels)))
 
@@ -505,6 +509,7 @@ def test_a_native_row_is_signed_and_verify_checks_it():
 
 
 def main():
+    os.environ.pop(plugc.SIGN_ENV, None)   # a lab's own key would sign every fixture; the tests that sign bring a throwaway one
     for fn in (test_the_channel_names_what_the_image_says,
                test_a_dev_board_gets_the_dev_image,
                test_an_image_of_another_set_is_refused,

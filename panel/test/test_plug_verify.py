@@ -16,6 +16,7 @@ the system temporary directory. No key material is stored: keys are made per run
 import concurrent.futures
 import contextlib
 import hashlib
+import json
 import os
 import re
 import subprocess
@@ -30,6 +31,7 @@ for folder in ("plugin/host", "plugin", "tools"):
     sys.path.insert(0, str(ROOT / folder))
 
 import harness  # noqa: E402  - for CC only
+import mksite  # noqa: E402
 import mkstore  # noqa: E402
 import plugc  # noqa: E402
 import test_blend_pie  # noqa: E402  - its QEMU esp32s3 lookup and flash merge
@@ -43,13 +45,19 @@ MUTANTS = [
     ("the signature is never checked",
      "signature_verifies(digest, signature, key, key_length) ? PLUG_VERIFY_OK : PLUG_VERIFY_BAD_SIGNATURE",
      "PLUG_VERIFY_OK"),
-    ("an unsigned native row passes", "return PLUG_VERIFY_UNSIGNED;", "return PLUG_VERIFY_OK;"),
+    ("an unsigned native row passes", "if (signature_hex == NULL) {\n        return PLUG_VERIFY_UNSIGNED;",
+     "if (signature_hex == NULL) {\n        return PLUG_VERIFY_OK;"),
     ("every kind is exempt", 'row->kind != NULL && strcmp(row->kind, "python") == 0', "row->kind != NULL"),
     ("the version is not signed", ' && hash_line(&hash, "version", row->version)', ""),
     ("the requires are not signed", ' && hash_list(&hash, "requires", row->requires, row->require_count)', ""),
     ("a missing key passes on", "key == NULL || key_length == 0", "0"),
     ("the fetched hash is not compared", " || memcmp(digest, expected, HASH_BYTES) != 0", ""),
     ("the fetched length is not compared", " || bytes->count != row->byte_count", ""),
+    ("a manifest's signature is never checked", "if (!signature_verifies(digest, signature, key, key_length)) {", "if (0) {"),
+    ("a manifest without its line passes", "|| memcmp(line, MANIFEST_SIGNATURE, sizeof MANIFEST_SIGNATURE - 1) != 0", ""),
+    ("a manifest's line may join the JSON", "if (line[-1] != '\\n' || ", "if ("),
+    ("a manifest passes without a key", "if (key_length == 0 || key == NULL) {", "if (0) {"),
+    ("a manifest's signed bytes include its line", "*signed_length = length - line_length;", "*signed_length = length;"),
 ]
 
 
@@ -147,6 +155,16 @@ def write_fixture(directory):
              f'#define ROW_ID "{row["id"]}"\n#define ROW_KIND "{row["kind"]}"\n#define ROW_VERSION "{row["version"]}"\n'
              f'#define ROW_SHA256 "{row["sha256"]}"\n#define ROW_SHA256_OTHER "{"0" * 64}"\n')
     text += source_string_array("ROW_TARGETS", row["targets"]) + source_string_array("ROW_REQUIRES", row["requires"])
+    # @req OTA-2 - the manifest as tools/mksite.py signs it: the JSON line, then `sig <hex>` over every byte before it.
+    body = '{"version":"0.1.2+aa.bb","url":"panel.bin","target":"esp32s3"}\n'
+    line = lambda pem, signed: f"{mksite.SIGNATURE_LINE}{mksite.sign_bytes(signed.encode(), pem)}\n"
+    manifests = {"MANIFEST_BODY": body, "MANIFEST_RELEASE": body + line(release, body), "MANIFEST_DEV": body + line(dev, body),
+                 "MANIFEST_UNSIGNED": body}
+    manifests["MANIFEST_CHANGED"] = manifests["MANIFEST_RELEASE"].replace("0.1.2", "0.1.3")
+    manifests["MANIFEST_TRAILING"] = manifests["MANIFEST_RELEASE"] + "\n"
+    manifests["MANIFEST_RELABELLED"] = manifests["MANIFEST_RELEASE"].replace("\nsig ", "\nsix ")
+    manifests["MANIFEST_JOINED"] = body.rstrip("\n") + line(release, body.rstrip("\n"))
+    text += "".join(f"#define {name} {json.dumps(value)}\n" for name, value in manifests.items())
     (directory / "fixture.h").write_text(text)
     return release
 

@@ -1,5 +1,5 @@
 #pragma once
-/* @req PLG-108 */
+/* @req PLG-108 @req OTA-2 */
 #include <stddef.h>
 #include <stdint.h>
 
@@ -29,6 +29,11 @@ typedef struct {
 /* Python rows stay on tap and sha256; every other kind needs a sig that `key` (RSAPublicKey DER) verifies. */
 plug_verify_result_t plug_verify_row(const plug_verify_row_t *row, const char *signature_hex,
                                      const uint8_t *key, size_t key_length);
+
+/* An update manifest whose last line is `sig <hex>`, checked by `key` over every byte before that line, whose length
+ * goes to `signed_length` (0 unless OK). @req OTA-2 */
+plug_verify_result_t plug_verify_manifest(const char *body, size_t length, size_t *signed_length,
+                                          const uint8_t *key, size_t key_length);
 
 /* The public key this image embeds (PANEL_OTA_KEY builds only), or NULL. */
 const uint8_t *plug_verify_image_key(size_t *key_length);

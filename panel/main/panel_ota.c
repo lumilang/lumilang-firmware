@@ -44,6 +44,9 @@
 #include "panel_outputs_esp.h"
 #include "power_sleep.h"
 #include "store_url.h"
+#ifdef ESP_PLATFORM
+#include "plug_verify.h"
+#endif
 
 static const char *TAG = "ota";
 
@@ -524,6 +527,28 @@ static int read_body(esp_http_client_handle_t c, char *buf, int cap)
     return got;
 }
 
+/* @req OTA-2 - before a byte reaches cJSON; an image that embeds no key (the host tier too) checks no manifest, as it
+ * checks no image. On success the signature line is cut off. */
+static bool manifest_trusted(char *body, int *length)
+{
+#ifdef ESP_PLATFORM
+    size_t key_length = 0, signed_length = 0;
+    const uint8_t *key = plug_verify_image_key(&key_length);
+    if (!key) return true;
+    plug_verify_result_t result = plug_verify_manifest(body, (size_t) *length, &signed_length, key, key_length);
+    if (result != PLUG_VERIFY_OK) {
+        ESP_LOGW(TAG, "manifest refused before parsing: %s", plug_verify_result_name(result));
+        return false;
+    }
+    body[signed_length] = '\0';
+    *length = (int) signed_length;
+#else
+    (void) body;
+    (void) length;
+#endif
+    return true;
+}
+
 /* @req HW-21 - this connection is the one that pins
  * CONFIG_MBEDTLS_SSL_IN_CONTENT_LEN at 16,384 bytes for the whole
  * image: GitHub Pages/Fastly was measured serving full-ceiling TLS
@@ -546,7 +571,7 @@ static manifest_t fetch_manifest(const char *url, const char *condition, char *e
     }
     if (condition) esp_http_client_set_header(c, "If-None-Match", condition);
     manifest_t verdict = MANIFEST_FAILED;
-    enum { MANIFEST_MAX = 1024 };   /* the shipped set's channel was 610 B, past the old 512 */
+    enum { MANIFEST_MAX = 2048 };   /* tools/mksite.py MANIFEST_SIGNED_BYTES: the JSON and its signature line */
     if (esp_http_client_open(c, 0) == ESP_OK) {
         esp_http_client_fetch_headers(c);
         int status = esp_http_client_get_status_code(c);
@@ -555,7 +580,7 @@ static manifest_t fetch_manifest(const char *url, const char *condition, char *e
          * not held through the handshake, and a 404's page is never read. */
         char *body = reply == OTA_REPLY_READ ? malloc(MANIFEST_MAX) : NULL;
         int got = body ? read_body(c, body, MANIFEST_MAX) : 0;
-        if (got > 0) {
+        if (got > 0 && manifest_trusted(body, &got)) {
             cJSON *j = cJSON_Parse(body);
             if (j) {
                 s_origin_answered = true;   /* @req OTA-4: what probation waits for */

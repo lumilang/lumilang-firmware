@@ -464,7 +464,7 @@ def test_two_chips_ota_images_share_one_manifest():
         root = site(Path(temporary))
         (root / "firmware" / "panel-ota-esp32s3.bin").rename(root / "firmware" / "panel-ota-esp32p4.bin")
         result = run_mksite(root)
-        only = json.loads((root / "cvsfl" / "firmware" / "firmware.json").read_text())
+        only = mksite.manifest_json((root / "cvsfl" / "firmware" / "firmware.json").read_text())
         check("without an S3 image the P4 leads and no S3 panel is offered it",
               result.returncode == 0 and only["target"] == "esp32p4" and "chips" not in only, result.stderr.strip()[-200:])
 
@@ -535,7 +535,7 @@ def test_the_version_carries_the_build():
         if r.returncode != 0:
             return
         hidden = root / "cvsfl"
-        ota = json.loads((hidden / "firmware" / "firmware.json").read_text())
+        ota = mksite.manifest_json((hidden / "firmware" / "firmware.json").read_text())
         check("firmware.json names the version read out of the image, build "
               "included", ota["version"] == version, ota["version"])
         pm = json.loads((hidden / "panel-manifest.json").read_text())
@@ -555,29 +555,84 @@ def signed(blob, seed):
     return body + bytes(sig)
 
 
+def throwaway_key(directory):
+    """A fresh RSA-3072 PEM made for this run only, never a real key."""
+    path = Path(directory) / "throwaway.pem"
+    subprocess.run(["openssl", "genrsa", "-out", str(path), "3072"], check=True, capture_output=True)
+    return path.read_text()
+
+
+def signature_verifies(pem, data, signature_hex):
+    """openssl's verdict on `signature_hex` over `data` against the public half of `pem`."""
+    public = mksite.openssl_with_key(["pkey", "-in", "{key}", "-pubout"], pem, b"").stdout.decode()
+    with tempfile.TemporaryDirectory() as scratch:
+        signature = Path(scratch) / "sig"
+        signature.write_bytes(bytes.fromhex(signature_hex))
+        return mksite.openssl_with_key(["dgst", "-sha256", "-verify", "{key}", "-signature", str(signature)],
+                                       public, data).returncode == 0
+
+
+def signed_pair_site(directory):
+    root = site(Path(directory) / "site")
+    app = app_image("0.1.1+7c0eacd6.4dfa0c7")
+    (root / "firmware" / "panel-ota-esp32s3.bin").write_bytes(signed(app, 1))
+    (root / "firmware" / "panel-ota-esp32s3-dev.bin").write_bytes(signed(app, 2))
+    return root
+
+
+def test_a_manifest_is_signed_before_any_panel_reads_it():
+    """OTA-2, OTA-7: the JSON line, then `sig <hex>` over every byte before it; signed images without a key are refused."""
+    with tempfile.TemporaryDirectory() as temporary:
+        root = signed_pair_site(temporary)
+        result = run_mksite(root)
+        check("signed images with no key to sign their manifest are refused, and the reason named",
+              result.returncode != 0 and "no key to sign it" in result.stdout + result.stderr, result.stderr.strip()[-200:])
+        pem = throwaway_key(temporary)
+        os.environ[mksite.SIGNING_KEY_VARIABLE] = pem
+        try:
+            result = run_mksite(root)
+        finally:
+            os.environ.pop(mksite.SIGNING_KEY_VARIABLE)
+        check("with a key they publish", result.returncode == 0, result.stderr.strip()[-200:])
+        if result.returncode:
+            return
+        body = (root / "cvsfl" / "firmware" / "firmware.json").read_bytes()
+        signed_part, _, line = body.rpartition(b"\n" + mksite.SIGNATURE_LINE.encode())
+        signed_part += b"\n"
+        check("the last line is the signature, after a JSON line an older panel reads whole",
+              line.endswith(b"\n") and len(signed_part) < mksite.MANIFEST_READ_BYTES
+              and json.loads(signed_part)["version"] == "0.1.1+7c0eacd6.4dfa0c7", body[-80:])
+        signature = line.decode().strip()
+        check("it verifies over every byte before it", signature_verifies(pem, signed_part, signature))
+        tampered = signed_part.replace(b"0.1.1", b"0.1.2")
+        check("and not over a manifest changed after signing", not signature_verifies(pem, tampered, signature))
+        check("the whole file stays inside a panel's read", len(body) < mksite.MANIFEST_SIGNED_BYTES, len(body))
+
+
 def test_each_key_gets_its_own_image():
     """OTA-2: a board takes only its own key's image, so the manifest names one per key."""
-    with tempfile.TemporaryDirectory() as t:
-        root = site(Path(t) / "site")
-        fw = root / "firmware"
+    with tempfile.TemporaryDirectory() as temporary:
+        root = signed_pair_site(temporary)
         app = app_image("0.1.1+7c0eacd6.4dfa0c7")
-        (fw / "panel-ota-esp32s3.bin").write_bytes(signed(app, 1))
-        (fw / "panel-ota-esp32s3-dev.bin").write_bytes(signed(app, 2))
-        r = run_mksite(root)
-        check("a release/dev pair publishes", r.returncode == 0, r.stderr.strip()[-200:])
-        if r.returncode:
+        os.environ[mksite.SIGNING_KEY_VARIABLE] = throwaway_key(temporary)
+        try:
+            result = run_mksite(root)
+        finally:
+            os.environ.pop(mksite.SIGNING_KEY_VARIABLE)
+        check("a release/dev pair publishes", result.returncode == 0, result.stderr.strip()[-200:])
+        if result.returncode:
             return
-        man = json.loads((root / "cvsfl" / "firmware" / "firmware.json").read_text())
-        imgs = {i["key"]: i for i in man.get("images", [])}
+        manifest = mksite.manifest_json((root / "cvsfl" / "firmware" / "firmware.json").read_text())
+        images = {image["key"]: image for image in manifest.get("images", [])}
         check("url stays the release image, for boards that predate images",
-              man["url"] == "panel-ota-esp32s3.bin", man["url"])
+              manifest["url"] == "panel-ota-esp32s3.bin", manifest["url"])
         check("the manifest names the chip its image is for, so another chip's board declines it (OTA-4)",
-              man.get("target") == "esp32s3", man)
+              manifest.get("target") == "esp32s3", manifest)
         check("the manifest names both keys' images",
-              imgs.get("release", {}).get("url") == "panel-ota-esp32s3.bin"
-              and imgs.get("dev", {}).get("url") == "panel-ota-esp32s3-dev.bin", man)
+              images.get("release", {}).get("url") == "panel-ota-esp32s3.bin"
+              and images.get("dev", {}).get("url") == "panel-ota-esp32s3-dev.bin", manifest)
         check("...under different digests",
-              len({i["digest"] for i in imgs.values()}) == 2, imgs)
+              len({image["digest"] for image in images.values()}) == 2, images)
         check("an unsigned image has no key", mksite.image_key(app) is None)
 
 
@@ -1246,6 +1301,7 @@ def test_a_marketed_size_changes_no_setup_line():
 def main():
     share = tempfile.TemporaryDirectory()   # the tree-only half of each mksite.py run, made once (derived_cache.shared, CI-42)
     os.environ.setdefault("TREE_SHARE", share.name)
+    os.environ.pop(mksite.SIGNING_KEY_VARIABLE, None)   # a lab's own key would sign every fixture; the tests that sign bring a throwaway one
     for test in (test_the_page_embeds_only_board_names, test_the_picker_preselects_what_the_firmware_parses,
                test_the_tab5_line_is_the_one_the_cut_short_test_uses,
                test_the_first_flash_follows_the_flash_size, test_the_classic_esp32_4mb_class_has_a_first_flash,
@@ -1261,6 +1317,7 @@ def main():
                test_partition_table_matches_the_layout,
                test_dev_channel_gets_its_own_manifest,
                test_each_key_gets_its_own_image,
+               test_a_manifest_is_signed_before_any_panel_reads_it,
                test_panel_is_published_as_parts,
                test_the_version_carries_the_build,
                test_the_old_shape_destroys_what_the_new_one_keeps,

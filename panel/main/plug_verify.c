@@ -8,6 +8,7 @@
 #define SIGNATURE_BYTES 384u   /* RSA-3072, the OTA key type */
 #define HASH_BYTES 32u
 #define ROW_MAGIC "plug-row-v1"
+#define MANIFEST_SIGNATURE "sig "   /* tools/mksite.py SIGNATURE_LINE */
 
 #ifdef PLUG_VERIFY_KEY_EMBEDDED
 extern const uint8_t plug_verify_key_start[] asm("_binary_plug_verify_key_der_start");
@@ -74,9 +75,9 @@ static int hex_nibble(char digit)
     return (digit >= 'a' && digit <= 'f') ? digit - 'a' + 10 : -1;
 }
 
-static bool hex_decode(const char *hex, uint8_t *out, size_t out_length)
+static bool hex_decode(const char *hex, size_t hex_length, uint8_t *out, size_t out_length)
 {
-    if (strlen(hex) != out_length * 2) {
+    if (hex_length != out_length * 2) {
         return false;
     }
     for (size_t byte_index = 0; byte_index < out_length; byte_index++) {
@@ -121,10 +122,40 @@ plug_verify_result_t plug_verify_row(const plug_verify_row_t *row, const char *s
     if (key == NULL || key_length == 0) {
         return PLUG_VERIFY_NO_KEY;
     }
-    if (!hex_decode(signature_hex, signature, sizeof signature) || !hash_row(row, digest)) {
+    if (!hex_decode(signature_hex, strlen(signature_hex), signature, sizeof signature) || !hash_row(row, digest)) {
         return PLUG_VERIFY_BAD_ROW;
     }
     return signature_verifies(digest, signature, key, key_length) ? PLUG_VERIFY_OK : PLUG_VERIFY_BAD_SIGNATURE;
+}
+
+plug_verify_result_t plug_verify_manifest(const char *body, size_t length, size_t *signed_length,
+                                          const uint8_t *key, size_t key_length)
+{
+    const size_t line_length = sizeof MANIFEST_SIGNATURE - 1 + 2 * SIGNATURE_BYTES + 1;
+    uint8_t digest[HASH_BYTES];
+    uint8_t signature[SIGNATURE_BYTES];
+    size_t hashed = 0;
+    *signed_length = 0;
+    if (key_length == 0 || key == NULL) {
+        return PLUG_VERIFY_NO_KEY;
+    }
+    if (length <= line_length) {
+        return PLUG_VERIFY_UNSIGNED;
+    }
+    const char *line = body + length - line_length;
+    if (line[-1] != '\n' || body[length - 1] != '\n' || memcmp(line, MANIFEST_SIGNATURE, sizeof MANIFEST_SIGNATURE - 1) != 0) {
+        return PLUG_VERIFY_UNSIGNED;
+    }
+    if (!hex_decode(line + sizeof MANIFEST_SIGNATURE - 1, 2 * SIGNATURE_BYTES, signature, sizeof signature)
+        || psa_hash_compute(PSA_ALG_SHA_256, (const uint8_t *) body, length - line_length, digest, sizeof digest, &hashed)
+               != PSA_SUCCESS) {
+        return PLUG_VERIFY_BAD_ROW;
+    }
+    if (!signature_verifies(digest, signature, key, key_length)) {
+        return PLUG_VERIFY_BAD_SIGNATURE;
+    }
+    *signed_length = length - line_length;
+    return PLUG_VERIFY_OK;
 }
 
 void plug_verify_bytes_begin(plug_verify_bytes_t *bytes)
@@ -148,7 +179,7 @@ plug_verify_result_t plug_verify_bytes_end(plug_verify_bytes_t *bytes, const plu
     psa_status_t status = psa_hash_finish(&bytes->hash, digest, sizeof digest, &length);
     psa_hash_abort(&bytes->hash);   /* a failed finish leaves the context held */
     if (status != PSA_SUCCESS || length != HASH_BYTES || bytes->count != row->byte_count
-        || row->sha256_hex == NULL || !hex_decode(row->sha256_hex, expected, HASH_BYTES)
+        || row->sha256_hex == NULL || !hex_decode(row->sha256_hex, strlen(row->sha256_hex), expected, HASH_BYTES)
         || memcmp(digest, expected, HASH_BYTES) != 0) {
         return PLUG_VERIFY_BYTES_MISMATCH;
     }

@@ -237,7 +237,7 @@ def check_ota(site, problems):
     if body is None:
         problems.append(f"{OTA} is missing")
         return
-    manifest = json.loads(body)
+    manifest = json.loads(body.split(b"\nsig ")[0])   # the JSON before mksite's signature line
     entries = [manifest, *manifest.get("chips", {}).values()]
     urls = {entry.get("url") for entry in entries}
     urls |= {image.get("url") for entry in entries for image in entry.get("images", [])}

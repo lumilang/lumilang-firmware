@@ -12,7 +12,10 @@ without PSRAM (plugc signs no quad bench): an image signed by a second throwaway
 older base version and a replayed key-A build numbered below the running one are each refused, and otadata and the
 running slot stay byte for byte, so the next boot is the same image; an image key A signed then installs, the control
 that the refusals were not of everything; with that image's build number kept in NVS, the older slot booted by hand
-refuses a build numbered between the two. Full lab only (a NIC). Exit 0 when every check passed.
+refuses a build numbered between the two. The signed bench's origin signs each manifest with key A (OTA-2): one
+unsigned, one signed by key B and one changed after signing are each refused before parsing and nothing downloaded,
+and the same offer signed then installs although every answer carried one ETag. Full lab only (a NIC). Exit 0 when
+every check passed.
 
 @req OTA-4 @req OTA-1 @req OTA-2
 """
@@ -33,6 +36,8 @@ sys.path.insert(0, str(ROOT / "plugin"))
 from qemu_python import Panel  # noqa: E402  - the QEMU esp32s3 console harness
 from test_blend_pie import sh  # noqa: E402
 import plugc  # noqa: E402
+sys.path.insert(0, str(ROOT / "tools"))
+import mksite  # noqa: E402  - signs a manifest as CI publishes it
 
 PORT = 8071
 ORIGIN = f"http://10.0.2.2:{PORT}/"          # SLIRP's view of this pod
@@ -52,8 +57,9 @@ def check(ok, what):
 
 
 class Origin(http.server.SimpleHTTPRequestHandler):
-    """The work directory, and firmware.json naming `offer`; `dark` answers every manifest request 503."""
-    offer, dark, gets = None, False, {}
+    """The work directory, and firmware.json naming `offer`, signed with `key` (PEM) unless None; `dark` answers every
+    manifest request 503; `fault` serves it unsigned, signed by `other`, or changed after signing. One ETag per offer."""
+    offer, dark, gets, key, other, fault = None, False, {}, None, None, None
 
     def log_message(self, *args):
         pass
@@ -66,12 +72,30 @@ class Origin(http.server.SimpleHTTPRequestHandler):
         if Origin.dark or not Origin.offer:
             self.send_error(503)
             return
-        body = json.dumps({"version": Origin.offer[1], "url": Origin.offer[0].name, "target": "esp32s3"}).encode()
+        tag = f'"{Origin.offer[1]}"'
+        if self.headers.get("If-None-Match") == tag:
+            self.send_response(304)
+            self.send_header("ETag", tag)
+            self.end_headers()
+            return
+        body = manifest_body({"version": Origin.offer[1], "url": Origin.offer[0].name, "target": "esp32s3"})
         self.send_response(200)
+        self.send_header("ETag", tag)
         self.send_header("Content-Type", "application/json")
         self.send_header("Content-Length", str(len(body)))
         self.end_headers()
         self.wfile.write(body)
+
+
+def manifest_body(manifest):
+    """The manifest as mksite writes it, then spoiled as Origin.fault says."""
+    body = json.dumps(manifest, separators=(",", ":")) + "\n"
+    key = {None: Origin.key, "unsigned": None, "another key": Origin.other, "changed": Origin.key}[Origin.fault]
+    if key:
+        body += f"{mksite.SIGNATURE_LINE}{mksite.sign_bytes(body.encode(), key)}\n"
+    if Origin.fault == "changed":
+        body = body.replace('{"version"', '{ "version"', 1)
+    return body.encode()
 
 
 class Board(Panel):
@@ -227,6 +251,7 @@ def refused(work, keys):
     print("4. signed by another key, unsigned, older, a replayed older build: each refused, otadata and the running slot untouched", flush=True)
     stem = (work / "signed.bin").read_bytes()[plugc.VERSION_FIELD].split(b"\0")[0].decode().rsplit(".", 1)[0]
     rest = stem.split("+", 1)[1]
+    Origin.key, Origin.other = keys["a"].read_text(), keys["b"].read_text()
     running, _ = stamped(work / "signed.bin", work / "app-s1.bin", f"{stem}.s1", RUNNING_NUMBER, keys["a"])
     later, replay = RUNNING_NUMBER + 1, "built before the newest image this panel ran"
     offers = []
@@ -269,6 +294,16 @@ def refused(work, keys):
         Origin.offer = stamped(work / "signed.bin", work / "app-s7.bin", f"{stem}.s7", RUNNING_NUMBER, keys["a"])
         line = board.wait(rf"{re.escape(Origin.offer[1])} refused: ", 600)
         check(line is not None and replay in line, f"s7, numbered as s1 but below s5's kept floor, refused ({line.split('refused: ')[1] if line else 'no refusal seen'})")
+        print("7. a manifest unsigned, signed by key B or changed after signing is refused before parsing; signed, it installs", flush=True)
+        board.stop()
+        Origin.offer = stamped(work / "signed.bin", work / "app-s8.bin", f"{stem}.s8", later + 1, keys["a"])
+        board = Board(flash, psram=False)
+        for fault, why in (("unsigned", "unsigned"), ("another key", "bad signature"), ("changed", "bad signature")):
+            Origin.fault = fault
+            check(board.wait(rf"manifest refused before parsing: {why}", 900) is not None, f"{fault}: refused before parsing ({why})")
+        check(Origin.offer[0].name not in Origin.gets, "s8 was not downloaded while its manifest was refused")
+        Origin.fault = None
+        check(installed(board, f"{stem}.s8", 900), "signed, the same offer under the same ETag installs: no refused answer's ETag was kept")
     finally:
         board.stop()
         (work / "console-signed.log").write_text("\n".join(board.log) + "\n")

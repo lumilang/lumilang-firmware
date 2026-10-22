@@ -1,4 +1,4 @@
-/* @req PLG-108
+/* @req PLG-108 @req OTA-2
  *
  * plug_verify.c against signatures mkstore.py made: a tampered row, unsigned row, wrong key and tampered bytes
  * each get a named refusal. The fixture (keys, signatures, row) comes from test_plug_verify.py, which runs
@@ -150,6 +150,29 @@ static void test_an_image_without_a_key_has_none(void)
     CHECK(strcmp(plug_verify_result_name(PLUG_VERIFY_NO_KEY), "no key in this image") == 0);
 }
 
+/* @req OTA-2 */
+static plug_verify_result_t verify_manifest(const char *body, const uint8_t *key, size_t key_length, size_t *signed_length)
+{
+    return plug_verify_manifest(body, strlen(body), signed_length, key, key_length);
+}
+
+static void test_a_manifest_is_trusted_only_as_signed(void)
+{
+    size_t signed_length = 99;
+    CHECK(verify_manifest(MANIFEST_RELEASE, RELEASE_KEY, sizeof RELEASE_KEY, &signed_length) == PLUG_VERIFY_OK
+          && signed_length == strlen(MANIFEST_BODY));
+    CHECK(verify_manifest(MANIFEST_DEV, RELEASE_KEY, sizeof RELEASE_KEY, &signed_length) == PLUG_VERIFY_BAD_SIGNATURE
+          && signed_length == 0);
+    CHECK(verify_manifest(MANIFEST_CHANGED, RELEASE_KEY, sizeof RELEASE_KEY, &signed_length) == PLUG_VERIFY_BAD_SIGNATURE);
+    CHECK(verify_manifest(MANIFEST_UNSIGNED, RELEASE_KEY, sizeof RELEASE_KEY, &signed_length) == PLUG_VERIFY_UNSIGNED);
+    CHECK(verify_manifest(MANIFEST_TRAILING, RELEASE_KEY, sizeof RELEASE_KEY, &signed_length) == PLUG_VERIFY_UNSIGNED);
+    CHECK(verify_manifest(MANIFEST_RELABELLED, RELEASE_KEY, sizeof RELEASE_KEY, &signed_length) == PLUG_VERIFY_UNSIGNED);
+    CHECK(verify_manifest(MANIFEST_JOINED, RELEASE_KEY, sizeof RELEASE_KEY, &signed_length) == PLUG_VERIFY_UNSIGNED);
+    CHECK(verify_manifest("", RELEASE_KEY, sizeof RELEASE_KEY, &signed_length) == PLUG_VERIFY_UNSIGNED);
+    CHECK(verify_manifest(MANIFEST_RELEASE, NULL, 0, &signed_length) == PLUG_VERIFY_NO_KEY);
+    CHECK(verify_manifest(MANIFEST_DEV, DEV_KEY, sizeof DEV_KEY, &signed_length) == PLUG_VERIFY_OK);
+}
+
 static int run_checks(void)
 {
     if (psa_crypto_init() != PSA_SUCCESS) {
@@ -164,6 +187,7 @@ static int run_checks(void)
     test_a_field_with_a_newline_cannot_forge_a_line();
     test_fetched_bytes_must_match_the_row();
     test_an_image_without_a_key_has_none();
+    test_a_manifest_is_trusted_only_as_signed();
     printf("%d checks, %d failures\n", g_checks, g_failures);
     return g_failures ? 1 : 0;
 }
