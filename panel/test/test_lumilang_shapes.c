@@ -737,6 +737,52 @@ static void a_class_resolves_only_when_a_branch_moves(void)
     else passed();
 }
 
+extern bool luminode_pack_points;
+
+/* 16 polygons of one template, kept as records (packed points), their class or `hidden` read from `v`; a class
+ * stating a width (EXTRA) makes reading a box walk a shape's classes. */
+#define REPEAT_DOC(EXTRA, SHAPE) \
+    "{\"lumilang\":1,\"classes\":{\"p\":{\"fill_color\":\"ok\"},\"q\":{\"fill_color\":\"danger\"}" EXTRA "}," \
+    "\"root\":{\"type\":\"box\",\"width\":200,\"height\":200,\"children\":[" \
+    "{\"type\":\"shapes\",\"id\":\"meter\",\"width\":100,\"height\":100,\"children\":[" \
+    "{\"type\":\"repeat\",\"count\":16,\"children\":[{\"type\":\"polygon\",\"points\":[[45,5],[55,5],[50,15]]," \
+    "\"rotate\":{\"expr\":\"i * 22.5\"}," SHAPE "}]}]}]}}"
+
+static uint32_t resolves(const char *doc, const char *state)
+{
+    lumilang_report_t report;
+    uint32_t before = lumilang_class_debug_count();
+    render(doc, state, &report);
+    return lumilang_class_debug_count() - before;
+}
+
+/* @req UI-59: a repeat's instances taking the same branches of their template's class paint from one resolution, and
+ * a record only `hidden` reads keeps its box through a patch. */
+static void repeat_instances_share_a_resolution(void)
+{
+    static const char *picked = REPEAT_DOC("", "\"class\":[\"p\",{\"expr\":\"v > i\",\"then\":\"q\"}]");
+    static const char *hidden = REPEAT_DOC(",\"w\":{\"width\":10}", "\"class\":\"p\",\"hidden\":{\"expr\":\"i >= v\"}");
+    luminode_pack_points = true;
+    world();
+    uint32_t built = resolves(picked, "{\"v\":8}");
+    start("16 instances in two branches resolve their class at most once a branch and a pass");
+    /* the build and the layouts after it are three passes, each resolving a branch once; one per instance was 34 */
+    if (built > 6) broke("%u class resolution(s), want at most 6", (unsigned) built);
+    else passed();
+    lv_obj_t *meter = by_id(lv_screen_active(), "meter");
+    if (meter) lv_obj_update_layout(meter);
+    uint32_t patched = resolves(picked, "{\"v\":16}");
+    start("eight instances flipping to one branch resolve it once");
+    if (patched > 1) broke("%u class resolution(s), want at most 1", (unsigned) patched);
+    else passed();
+    if (!meter_laid_out(hidden, "{\"v\":16}")) { luminode_pack_points = false; return; }
+    patched = resolves(hidden, "{\"v\":4}");
+    start("twelve records hidden by `v` read no box, so walk no class");
+    if (patched) broke("%u class resolution(s), want 0", (unsigned) patched);
+    else passed();
+    luminode_pack_points = false;
+}
+
 /* A shape whose class flips with `v` between "lit" and "dim", 200 unused classes before them (`late`) or after them. */
 static char *many_classes(bool late)
 {
@@ -973,6 +1019,7 @@ int main(void)
     a_frame_reads_only_what_tick_feeds();
     a_frame_reads_a_ticking_side_and_a_shown_box();
     a_class_resolves_only_when_a_branch_moves();
+    repeat_instances_share_a_resolution();
     a_class_costs_the_same_anywhere_in_the_table();
     a_pool_lookup_does_not_grow_with_the_pool();
     a_patched_number_is_parsed_once();
