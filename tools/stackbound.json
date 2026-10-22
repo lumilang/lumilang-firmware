@@ -360,6 +360,14 @@
       ],
       "why": "a call GCC emitted itself (no source line in the .ci); the ELF's callx sites in it load only these"
     },
+    "panel_config.c:store_ns": {
+      "to": [
+        "free",
+        "snprintf",
+        "strlen"
+      ],
+      "why": "a call GCC emitted itself (no source line in the .ci); the ELF's callx sites in it load only these"
+    },
     "panel_config_restore": {
       "to": [
         "strlcpy",

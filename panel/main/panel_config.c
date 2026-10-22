@@ -6,6 +6,7 @@
  * the page flashes this without touching NVS, and the panel boots knowing
  * itself.
  */
+#include <stddef.h>
 #include <stdlib.h>
 #include <string.h>
 
@@ -65,6 +66,14 @@ static void unset(panel_config_t *config, const char *why)
 {
     blank(config);
     config->unset_why = why;
+}
+
+/* unset(), said on the console in the words needcfg carries; `got` back. */
+static esp_err_t refuse(panel_config_t *config, const char *why, esp_err_t got)
+{
+    ESP_LOGW(TAG, "%s", why);
+    unset(config, why);
+    return got;
 }
 
 /* ------------------------------------------- one blob per configuration
@@ -237,13 +246,13 @@ static esp_err_t read_integer(const config_source_t *source, const char *key, in
     return got == ESP_OK ? ESP_OK : ESP_ERR_NVS_NOT_FOUND;
 }
 
-/* `count` ints as `prefix`0, `prefix`1, ..., the layout record_list() writes. */
-static void read_list(const config_source_t *source, const char *prefix, int *items, int count, int fallback)
+/* `count` ints as `prefix`0, `prefix`1, ..., the layout record_list() writes; an absent odd item reads `odd`. */
+static void read_list(const config_source_t *source, const char *prefix, int *items, int count, int fallback, int odd)
 {
     for (int item = 0; item < count; item++) {
         char key[NVS_KEY_NAME_MAX_SIZE];
         snprintf(key, sizeof(key), "%s%d", prefix, item);
-        read_integer(source, key, &items[item], fallback);
+        read_integer(source, key, &items[item], item % 2 ? odd : fallback);
     }
 }
 
@@ -498,53 +507,10 @@ int panel_busy_slot(panel_bus_t bus)
     return bus == PANEL_BUS_SPI ? 7 : -1;
 }
 
-/* The rgb/DPI timing and the DSI link: zero on a bus that has none. */
-static void load_scan_timing(const config_source_t *source, panel_config_t *out)
-{
-    read_integer(source, "rpclk", &out->rgb.pclk_hz, 0);
-    read_integer(source, "rhpw", &out->rgb.hpw, 0);
-    read_integer(source, "rhbp", &out->rgb.hbp, 0);
-    read_integer(source, "rhfp", &out->rgb.hfp, 0);
-    read_integer(source, "rvpw", &out->rgb.vpw, 0);
-    read_integer(source, "rvbp", &out->rgb.vbp, 0);
-    read_integer(source, "rvfp", &out->rgb.vfp, 0);
-    out->rgb.hsync_idle_low = read_flag(source, "rhsl");
-    out->rgb.vsync_idle_low = read_flag(source, "rvsl");
-    out->rgb.de_idle_high   = read_flag(source, "rdeh");
-    out->rgb.pclk_neg       = read_flag(source, "rpn");
-    read_integer(source, "dln", &out->dsi_lanes, 0);
-    read_integer(source, "dmbps", &out->dsi_lane_mbps, 0);
-    read_integer(source, "dldo", &out->dsi_ldo_chan, 0);
-    read_integer(source, "dldomv", &out->dsi_ldo_mv, 0);
-    read_integer(source, "ics", &out->init_spi[0], -1);        /* @req HW-31 */
-    read_integer(source, "isck", &out->init_spi[1], -1);
-    read_integer(source, "isda", &out->init_spi[2], -1);
-    out->rgb.restart_vsync = read_flag(source, "rrst");
-    read_integer(source, "rbb", &out->rgb.bb_lines, 0);
-    read_integer(source, "gapx", &out->gap_x, 0);              /* @req HW-4 */
-    read_integer(source, "gapy", &out->gap_y, 0);
-}
-
 /* A bus with no controller holding the frame: the host restates it every frame. */
 static bool bus_scans(panel_bus_t b)
 {
     return b == PANEL_BUS_RGB || b == PANEL_BUS_DSI;
-}
-
-/* @req HW-46. Absent on a board that declares no variant. */
-static void get_epd(const config_source_t *source, panel_config_t *out)
-{
-    read_text(source, "epd", out->epd, sizeof(out->epd));
-    read_text(source, "epdopt", out->epd_opt, sizeof(out->epd_opt));
-}
-
-/* Only a board that declares a variant has the keys; the page's image (tools/test_page.js) writes none. */
-static void put_epd(config_sink_t *sink, const panel_config_t *config)
-{
-    if (config->epd_opt[0]) {
-        record_text(sink, "epd", config->epd);
-        record_text(sink, "epdopt", config->epd_opt);
-    }
 }
 
 /* @req HW-42. The board file's keys for `id`; false, keys untouched, for a board that declares none. */
@@ -565,19 +531,7 @@ static bool keys_stored(const config_source_t *source)
     return read_integer(source, "k0", &first, -1) == ESP_OK;
 }
 
-/* @req HW-33 @req HW-42: k0..k5, the declared keys in role order; -1 for a key the board lacks. With no k0
- * (set up before the setup line carried keys) the board file's, since an image update never writes NVS. */
-static void load_keys(const config_source_t *source, panel_config_t *out)
-{
-    memset(out->keys, -1, sizeof out->keys);
-    if (!keys_stored(source)) {
-        board_keys_of(out->id, out->keys);
-        return;
-    }
-    read_list(source, "k", out->keys, 6, -1);
-}
-
-/* @req HW-42. Where the keys came from: NVS, else load_keys()'s board file, else none at all. */
+/* @req HW-42. Where the keys came from: NVS, else read_fields()'s board file, else none at all. */
 static const char *key_source(const panel_config_t *config)
 {
     config_source_t source;
@@ -599,156 +553,146 @@ static void report_keys(const panel_config_t *config)
     }
 }
 
-static void load_touch(const config_source_t *source, panel_config_t *out)
+#define MEMBER_SIZE(m) sizeof(((panel_config_t *) 0)->m)
+
+_Static_assert(MEMBER_SIZE(expander_pins) == BOARD_IO_EXPANDER_ROLE_COUNT * sizeof(int) &&
+               BOARD_IO_EXPANDER_ROLE_COUNT == 7, "an expander pin per board_io role, seven as FIELDS stores them");
+_Static_assert(MEMBER_SIZE(expander_holds) == BOARD_IO_HOLD_TEXT, "exhold's text, as board_io sizes it");
+_Static_assert(MEMBER_SIZE(power_enable) == BOARD_IO_POWER_TEXT, "pwr's text, as board_io sizes it");
+_Static_assert(MEMBER_SIZE(outputs) == BOARD_IO_OUT_TEXT, "out's text, as board_io sizes it");
+_Static_assert(MEMBER_SIZE(wake) == WAKE_LINE_MAX + 1, "wake's text, as wake_line.h sizes it");
+_Static_assert(MEMBER_SIZE(parts) == BOARD_IO_PART_TEXT, "part's text, as board_io sizes it");
+_Static_assert(sizeof(panel_bus_t) == sizeof(int) && BOARD_IO_EXPANDER_LOW_DEFAULT <= INT8_MAX, "FIELDS' number rows and FALLBACK");
+
+/* ------------------------------------------- the stored fields, one row each
+ *
+ * @req DEV-46. Read and written from this one table, in a blob's record order. The names are the contract with the
+ * page (tools/nvsimage.js), which still writes them key by key into an NVS a merged flash blanked, and with older
+ * images: renaming one reads back a default, a pin map missing one wire. Absent reads back as `fallback`. */
+enum { FIELD_NUMBER, FIELD_FLAG, FIELD_TEXT, FIELD_VARIANT, FIELD_LIST };   /* VARIANT: a text stored only with `epdopt` */
+/* What an absent key reads as: 0, -1 (none), i80, the expander's default lows, rot as mounted, bat0..3 -1, 0, -1, 0. */
+enum { ABSENT_0, ABSENT_NONE, ABSENT_I80, ABSENT_LOW, ABSENT_MOUNT, ABSENT_BAT };
+static const int8_t FALLBACK[] = {0, -1, PANEL_BUS_I80, BOARD_IO_EXPANDER_LOW_DEFAULT, 0, -1};
+
+typedef struct {
+    const char *name;       /* a list's items are name0, name1, ... */
+    uint16_t    offset;
+    uint8_t     size;       /* a text's buffer, a list's count */
+    uint8_t     kind : 4, fallback : 4;
+} field_t;
+
+#define ROW_NUMBER(n, m, f)  {n, offsetof(panel_config_t, m), 1, FIELD_NUMBER, ABSENT_##f}
+#define ROW_FLAG(n, m)       {n, offsetof(panel_config_t, m), 1, FIELD_FLAG, ABSENT_0}
+#define ROW_TEXT(n, m)       {n, offsetof(panel_config_t, m), MEMBER_SIZE(m), FIELD_TEXT, ABSENT_0}
+#define ROW_VARIANT(n, m)    {n, offsetof(panel_config_t, m), MEMBER_SIZE(m), FIELD_VARIANT, ABSENT_0}
+#define ROW_LIST(n, m, f)    {n, offsetof(panel_config_t, m), MEMBER_SIZE(m) / sizeof(int), FIELD_LIST, ABSENT_##f}
+
+static const field_t FIELDS[] = {
+    ROW_TEXT("id", id), ROW_TEXT("ctrl", controller), ROW_NUMBER("bus", bus, I80),
+    ROW_NUMBER("w", width, 0), ROW_NUMBER("h", height, 0), ROW_NUMBER("dw", data_width, 0),
+    ROW_LIST("s", sig, NONE), ROW_LIST("d", data, NONE),
+    ROW_FLAG("bl_low", backlight_active_low), ROW_FLAG("swap_xy", swap_xy), ROW_FLAG("mirror_x", mirror_x),
+    ROW_FLAG("mirror_y", mirror_y), ROW_FLAG("bgr", bgr), ROW_FLAG("swap_bytes", swap_bytes), ROW_FLAG("invert", invert),
+    /* @req HW-70. Absent: mounted unturned, shown as mounted, path auto, no raw MADCTL. rot after rotm: MOUNT reads it. */
+    ROW_NUMBER("rotm", rotation_mount, 0), ROW_NUMBER("rot", rotation, MOUNT), ROW_TEXT("rotby", rotate_by),
+    ROW_NUMBER("madctl", madctl, NONE),
+    ROW_NUMBER("tsda", touch_sda, NONE), ROW_NUMBER("tscl", touch_scl, NONE), ROW_NUMBER("trst", touch_rst, NONE),
+    ROW_NUMBER("tirq", touch_int, NONE), ROW_NUMBER("tadr", touch_addr, 0),                     /* @req HW-64 */
+    ROW_NUMBER("tcs", touch_cs, NONE), ROW_NUMBER("tmiso", touch_miso, NONE), ROW_LIST("tcal", touch_calibration, NONE),  /* @req HW-40 */
+    /* @req HW-11. Absent in an older configuration: a board with no stated physics, which panel_dpi() and
+     * panel_shape() say out loud. */
+    ROW_NUMBER("wmm", width_mm, 0), ROW_NUMBER("hmm", height_mm, 0), ROW_NUMBER("dmm", diagonal_mm, 0),
+    ROW_NUMBER("pxa", pixel_aspect, 0), ROW_NUMBER("blhz", backlight_pwm_hz, 0),             /* @req HW-95 @req HW-180 */
+    ROW_TEXT("pxby", pixel_by), ROW_TEXT("dsicopy", dsi_copy), ROW_TEXT("shape", shape),  /* @req HW-93 */
+    ROW_TEXT("tctrl", touch_controller),
+    ROW_VARIANT("epd", epd), ROW_VARIANT("epdopt", epd_opt),                            /* @req HW-46 */
+    ROW_NUMBER("rpclk", rgb.pclk_hz, 0), ROW_NUMBER("rhpw", rgb.hpw, 0), ROW_NUMBER("rhbp", rgb.hbp, 0), ROW_NUMBER("rhfp", rgb.hfp, 0),
+    ROW_NUMBER("rvpw", rgb.vpw, 0), ROW_NUMBER("rvbp", rgb.vbp, 0), ROW_NUMBER("rvfp", rgb.vfp, 0),
+    ROW_FLAG("rhsl", rgb.hsync_idle_low), ROW_FLAG("rvsl", rgb.vsync_idle_low), ROW_FLAG("rdeh", rgb.de_idle_high),
+    ROW_FLAG("rpn", rgb.pclk_neg),
+    ROW_NUMBER("dln", dsi_lanes, 0), ROW_NUMBER("dmbps", dsi_lane_mbps, 0), ROW_NUMBER("dldo", dsi_ldo_chan, 0),
+    ROW_NUMBER("dldomv", dsi_ldo_mv, 0),
+    ROW_NUMBER("ics", init_spi[0], NONE), ROW_NUMBER("isck", init_spi[1], NONE), ROW_NUMBER("isda", init_spi[2], NONE),   /* @req HW-31 */
+    ROW_LIST("k", keys, NONE),                                                          /* @req HW-33 @req HW-42 */
+    ROW_FLAG("rrst", rgb.restart_vsync), ROW_NUMBER("rbb", rgb.bb_lines, 0),
+    ROW_NUMBER("gapx", gap_x, 0), ROW_NUMBER("gapy", gap_y, 0),                               /* @req HW-4 */
+    /* @req HW-67. An older configuration has none: no expander, x4..x6 none, no pull-up release, no holds. */
+    ROW_TEXT("exp", expander), ROW_NUMBER("expa", expander_address, 0),
+    ROW_NUMBER("exsda", expander_bus[0], NONE), ROW_NUMBER("exscl", expander_bus[1], NONE), ROW_LIST("x", expander_pins, NONE),
+    ROW_NUMBER("exlow", expander_low, LOW), ROW_NUMBER("exup", expander_pull_up, 0),
+    ROW_TEXT("exhold", expander_holds),
+    ROW_LIST("sdio", coprocessor_pins, NONE), ROW_LIST("bat", battery, BAT),   /* @req HW-88 @req HW-132 */
+    /* @req HW-83 @req HW-172 @req HW-173 */
+    ROW_TEXT("pwr", power_enable), ROW_TEXT("out", outputs), ROW_TEXT("wake", wake), ROW_TEXT("part", parts),
+    ROW_TEXT("src", src),                                                             /* @req DEV-28 */
+};
+#define FIELD_COUNT (sizeof(FIELDS) / sizeof(*FIELDS))
+
+/* A stored text that does not parse is dropped whole and said; true when it stays. */
+static bool text_parses(char *text, int parsed, const char *key, const char *form, const char *otherwise)
 {
-    read_integer(source, "tsda", &out->touch_sda, -1);
-    read_integer(source, "tscl", &out->touch_scl, -1);
-    read_integer(source, "trst", &out->touch_rst, -1);
-    read_integer(source, "tirq", &out->touch_int, -1);     /* @req HW-64 */
-    read_integer(source, "tadr", &out->touch_addr, 0);
-    read_integer(source, "tcs", &out->touch_cs, -1);       /* @req HW-40 */
-    read_integer(source, "tmiso", &out->touch_miso, -1);
-    read_list(source, "tcal", out->touch_calibration, 5, -1);
+    if (parsed < 0) {
+        ESP_LOGW(TAG, "stored %s is not %s - %s", key, form, otherwise);
+        text[0] = '\0';
+    }
+    return parsed >= 0;
 }
 
-_Static_assert(sizeof(((panel_config_t *) 0)->expander_pins) == BOARD_IO_EXPANDER_ROLE_COUNT * sizeof(int) &&
-               BOARD_IO_EXPANDER_ROLE_COUNT == 7, "an expander pin per board_io role, seven as put_fields writes them");
-_Static_assert(sizeof(((panel_config_t *) 0)->expander_holds) == BOARD_IO_HOLD_TEXT, "exhold's text, as board_io sizes it");
-
-/* @req HW-67. An older configuration has none of these: no expander, x4..x6 none, no pull-up release, no holds;
- * holds that do not parse are dropped whole and said. */
-static void load_expander(const config_source_t *source, panel_config_t *out)
+/* @req HW-67 @req HW-83 @req HW-172 @req HW-173. Absent is none. Inlined, a block per parse: on the 6 KB setup task
+ * their buffers share one slot with read_ns's frame. */
+static inline __attribute__((always_inline)) void check_texts(panel_config_t *out)
 {
-    board_io_expander_hold_t holds[BOARD_IO_HOLD_MAX];
-    read_text(source, "exp", out->expander, sizeof(out->expander));
-    read_integer(source, "expa", &out->expander_address, 0);
-    read_integer(source, "exsda", &out->expander_bus[0], -1);
-    read_integer(source, "exscl", &out->expander_bus[1], -1);
-    read_list(source, "x", out->expander_pins, BOARD_IO_EXPANDER_ROLE_COUNT, -1);
-    read_integer(source, "exlow", &out->expander_low, BOARD_IO_EXPANDER_LOW_DEFAULT);
-    read_integer(source, "exup", &out->expander_pull_up, 0);
-    read_text(source, "exhold", out->expander_holds, sizeof(out->expander_holds));
-    if (board_io_expander_holds_parse(out->expander_holds, holds) < 0) {
-        ESP_LOGW(TAG, "stored exhold is not 0xAA:P:L,... - no expander hold is driven");
-        out->expander_holds[0] = '\0';
+    {
+        board_io_expander_hold_t holds[BOARD_IO_HOLD_MAX];
+        text_parses(out->expander_holds, board_io_expander_holds_parse(out->expander_holds, holds), "exhold", "0xAA:P:L,...",
+                    "no expander hold is driven");
     }
-    read_list(source, "sdio", out->coprocessor_pins, 7, -1);   /* @req HW-88 */
-    static const int battery_default[4] = { -1, 0, -1, 0 };   /* @req HW-132 */
-    for (int item = 0; item < 4; item++) {
-        char key[8];
-        snprintf(key, sizeof(key), "bat%d", item);
-        read_integer(source, key, &out->battery[item], battery_default[item]);
+    {
+        int pins[BOARD_IO_POWER_MAX], levels[BOARD_IO_POWER_MAX];
+        out->power_refused = !text_parses(out->power_enable, board_io_power_parse(out->power_enable, pins, levels), "pwr",
+                                          "G:L,...", "no power enable is driven");
     }
+    {
+        board_io_out_t outputs[BOARD_IO_OUT_MAX];
+        text_parses(out->outputs, board_io_out_parse(out->outputs, outputs), "out", "kind:pins:level[:boot],...",
+                    "no output is driven");
+    }
+    {
+        char names[WAKE_SOURCE_MAX][WAKE_LINE_NAME];
+        wake_source_config_t sources[WAKE_SOURCE_MAX];
+        text_parses(out->wake, wake_line_parse(out->wake, names, sources), "wake", "id.class.pin.level.pull.modes.action,...",
+                    "the keys wake deep sleep");
+    }
+    board_io_part_t parts[BOARD_IO_PART_MAX];
+    text_parses(out->parts, board_io_part_parse(out->parts, parts), "part", "chip:bus:address:interrupt:values",
+                "no part is read");
 }
 
-_Static_assert(sizeof(((panel_config_t *) 0)->power_enable) == BOARD_IO_POWER_TEXT, "pwr's text, as board_io sizes it");
-
-/* @req HW-83. Absent is none; a value that does not parse is dropped whole and said. */
-static void load_power(const config_source_t *source, panel_config_t *out)
+/* One configuration from either layout: ESP_ERR_INVALID_STATE when it has no id. No checks. Inlined, as check_texts(). */
+static inline __attribute__((always_inline)) esp_err_t read_fields(const config_source_t *source, panel_config_t *out)
 {
-    int pins[BOARD_IO_POWER_MAX], levels[BOARD_IO_POWER_MAX];
-    read_text(source, "pwr", out->power_enable, sizeof(out->power_enable));
-    if (board_io_power_parse(out->power_enable, pins, levels) < 0) {
-        ESP_LOGW(TAG, "stored pwr is not G:L,... - no power enable is driven");
-        out->power_enable[0] = '\0';
-        out->power_refused = true;
-    }
-}
-
-_Static_assert(sizeof(((panel_config_t *) 0)->outputs) == BOARD_IO_OUT_TEXT, "out's text, as board_io sizes it");
-
-/* @req HW-172. Absent is none; a value that does not parse is dropped whole and said. */
-static void load_outputs(const config_source_t *source, panel_config_t *out)
-{
-    board_io_out_t entries[BOARD_IO_OUT_MAX];
-    read_text(source, "out", out->outputs, sizeof(out->outputs));
-    if (board_io_out_parse(out->outputs, entries) < 0) {
-        ESP_LOGW(TAG, "stored out is not kind:pins:level[:boot],... - no output is driven");
-        out->outputs[0] = '\0';
-    }
-}
-
-_Static_assert(sizeof(((panel_config_t *) 0)->wake) == WAKE_LINE_MAX + 1, "wake's text, as wake_line.h sizes it");
-
-/* @req HW-173. Absent is none; a value that does not parse is dropped whole and said. */
-static void load_wake(const config_source_t *source, panel_config_t *out)
-{
-    char names[WAKE_SOURCE_MAX][WAKE_LINE_NAME];
-    wake_source_config_t sources[WAKE_SOURCE_MAX];
-    read_text(source, "wake", out->wake, sizeof(out->wake));
-    if (wake_line_parse(out->wake, names, sources) < 0) {
-        ESP_LOGW(TAG, "stored wake is not id.class.pin.level.pull.modes.action,... - the keys wake deep sleep");
-        out->wake[0] = '\0';
-    }
-}
-
-_Static_assert(sizeof(((panel_config_t *) 0)->parts) == BOARD_IO_PART_TEXT, "part's text, as board_io sizes it");
-
-/* @req HW-172. Absent is none; a value that does not parse is dropped whole and said. */
-static void load_parts(const config_source_t *source, panel_config_t *out)
-{
-    board_io_part_t entries[BOARD_IO_PART_MAX];
-    read_text(source, "part", out->parts, sizeof(out->parts));
-    if (board_io_part_parse(out->parts, entries) < 0) {
-        ESP_LOGW(TAG, "stored part is not chip:bus:address:interrupt:values - no part is read");
-        out->parts[0] = '\0';
-    }
-}
-
-/* One configuration from either layout: ESP_ERR_INVALID_STATE when it has no id. No checks. */
-static esp_err_t read_fields(const config_source_t *source, panel_config_t *out)
-{
-    if (!read_text(source, "id", out->id, sizeof(out->id))) {
+    if (!read_text(source, "id", out->id, sizeof(out->id))) {   /* FIELDS[0]: no id, no configuration */
         return ESP_ERR_INVALID_STATE;
     }
-    read_text(source, "ctrl", out->controller, sizeof(out->controller));
-
-    int bus = 0;
-    read_integer(source, "bus", &bus, PANEL_BUS_I80);
-    out->bus = (panel_bus_t) bus;
-    read_integer(source, "w", &out->width, 0);
-    read_integer(source, "h", &out->height, 0);
-    read_integer(source, "dw", &out->data_width, 0);
-
-    read_list(source, "s", out->sig, 8, -1);
-    read_list(source, "d", out->data, 16, -1);
-
-    out->backlight_active_low = read_flag(source, "bl_low");
-    out->swap_xy    = read_flag(source, "swap_xy");
-    out->mirror_x   = read_flag(source, "mirror_x");
-    out->mirror_y   = read_flag(source, "mirror_y");
-    out->bgr        = read_flag(source, "bgr");
-    out->swap_bytes = read_flag(source, "swap_bytes");
-    out->invert     = read_flag(source, "invert");
-    /* @req HW-70. Absent: mounted unturned, shown as mounted, path auto, no raw MADCTL. */
-    read_integer(source, "rotm", &out->rotation_mount, 0);
-    read_integer(source, "rot", &out->rotation, out->rotation_mount);
-    read_text(source, "rotby", out->rotate_by, sizeof(out->rotate_by));
-    read_text(source, "pxby", out->pixel_by, sizeof(out->pixel_by));   /* @req HW-95 */
-    read_text(source, "dsicopy", out->dsi_copy, sizeof(out->dsi_copy));   /* @req HW-93 */
-    read_integer(source, "madctl", &out->madctl, -1);
-    load_touch(source, out);
-    load_keys(source, out);
-    /* @req HW-11. A stored configuration written before these existed simply
-     * has none of them, which reads back as 0 and "" - a board that says
-     * nothing, which panel_dpi() and panel_shape() already handle out loud.
-     * That is the whole migration: an older board in a drawer does not become
-     * unreadable, it becomes a board with no stated physics. */
-    read_integer(source, "wmm", &out->width_mm, 0);
-    read_integer(source, "hmm", &out->height_mm, 0);
-    read_integer(source, "dmm", &out->diagonal_mm, 0);
-    read_integer(source, "pxa", &out->pixel_aspect, 0);   /* @req HW-95 */
-    read_integer(source, "blhz", &out->backlight_pwm_hz, 0);   /* @req HW-180 */
-    read_text(source, "shape", out->shape, sizeof(out->shape));
-    get_epd(source, out);
-    read_text(source, "tctrl", out->touch_controller, sizeof(out->touch_controller));
-    read_text(source, "src", out->src, sizeof(out->src));   /* @req DEV-28 */
-    load_expander(source, out);
-    load_power(source, out);
-    load_outputs(source, out);
-    load_wake(source, out);
-    load_parts(source, out);
-    load_scan_timing(source, out);
+    for (const field_t *field = FIELDS + 1; field < FIELDS + FIELD_COUNT; field++) {
+        void *at = (char *) out + field->offset;
+        int fallback = field->fallback == ABSENT_MOUNT ? out->rotation_mount : FALLBACK[field->fallback];
+        if (field->kind == FIELD_NUMBER) {
+            read_integer(source, field->name, at, fallback);
+        } else if (field->kind == FIELD_FLAG) {
+            *(bool *) at = read_flag(source, field->name);
+        } else if (field->kind == FIELD_LIST) {
+            read_list(source, field->name, at, field->size, fallback, field->fallback == ABSENT_BAT ? 0 : fallback);
+        } else {
+            read_text(source, field->name, at, field->size);
+        }
+    }
+    /* @req HW-42. With no k0 (set up before the setup line carried keys) the board file's: an update never writes NVS. */
+    if (!keys_stored(source)) {
+        memset(out->keys, -1, sizeof out->keys);
+        board_keys_of(out->id, out->keys);
+    }
+    check_texts(out);
     out->from_nvs = true;
     return ESP_OK;
 }
@@ -1002,20 +946,13 @@ esp_err_t panel_config_load(panel_config_t *out)
     }
     got = unreadable_blob(got) ? ESP_OK : got;
     if (got == ESP_ERR_NOT_FOUND) {
-        ESP_LOGW(TAG, "no stored configuration");
-        unset(out, "no stored configuration");
-        return got;
+        return refuse(out, "no stored configuration", got);
     }
-    if (got == ESP_OK && !out->id[0]) {
-        got = ESP_ERR_INVALID_STATE;
-    }
-    if (got != ESP_OK) {
+    if (got != ESP_OK || !out->id[0]) {
         /* A namespace with no id in it is not a configuration. Treating a
          * half-written one as usable is how a panel comes up driving a bus
          * that is not there. */
-        ESP_LOGW(TAG, "stored configuration is incomplete");
-        unset(out, "the stored configuration has no id");
-        return got;
+        return refuse(out, "the stored configuration has no id", got == ESP_OK ? ESP_ERR_INVALID_STATE : got);
     }
 
     /* An rgb configuration with no pixel clock is not a configuration. There
@@ -1023,9 +960,7 @@ esp_err_t panel_config_load(panel_config_t *out)
      * panel would be handed a zero clock and shift nothing, which looks
      * exactly like a dead board. */
     if (bus_scans(out->bus) && out->rgb.pclk_hz <= 0) {
-        ESP_LOGW(TAG, "stored rgb configuration carries no pixel clock");
-        unset(out, "the stored configuration has no pixel clock");
-        return ESP_ERR_INVALID_STATE;
+        return refuse(out, "the stored configuration has no pixel clock", ESP_ERR_INVALID_STATE);
     }
     if (!panel_config_describes_panel(out)) {
         ESP_LOGW(TAG, "stored configuration does not describe a panel "
@@ -1051,103 +986,22 @@ static void record_list(config_sink_t *sink, const char *prefix, const int *item
     }
 }
 
-/* @req HW-70 */
-static void put_rotation(config_sink_t *sink, const panel_config_t *config)
-{
-    record_integer(sink, "rotm", config->rotation_mount);
-    record_integer(sink, "rot", config->rotation);
-    record_text(sink, "rotby", config->rotate_by);
-    record_integer(sink, "madctl", config->madctl);
-}
-
-static void record_flag(config_sink_t *sink, const char *key, bool flag)
-{
-    uint8_t byte = flag ? 1 : 0;
-    record_put(sink, key, RECORD_BYTE, &byte, 1);
-}
-
-/* The texts of pins and parts the panel drives from boot. */
-static void store_driven_pins(config_sink_t *sink, const panel_config_t *config)
-{
-    record_text(sink, "pwr", config->power_enable);   /* @req HW-83 */
-    record_text(sink, "out", config->outputs);        /* @req HW-172 */
-    record_text(sink, "wake", config->wake);          /* @req HW-173 */
-    record_text(sink, "part", config->parts);         /* @req HW-172 */
-}
-
-/* The key names are the contract with probe/main/handoff.c and the page (tools/nvsimage.js), which still write them
- * key by key into an NVS a merged flash blanked: renaming one here reads back a default, a pin map missing one wire. */
+/* Every FIELDS row; a variant's texts only for a board that declares one (the page's image, tools/test_page.js, writes none). */
 static void put_fields(config_sink_t *sink, const panel_config_t *config)
 {
-    record_text(sink, "id", config->id);
-    record_text(sink, "ctrl", config->controller);
-    record_integer(sink, "bus", (int) config->bus);
-    record_integer(sink, "w", config->width);
-    record_integer(sink, "h", config->height);
-    record_integer(sink, "dw", config->data_width);
-    record_list(sink, "s", config->sig, 8);
-    record_list(sink, "d", config->data, 16);
-    record_flag(sink, "bl_low", config->backlight_active_low);
-    record_flag(sink, "swap_xy", config->swap_xy);
-    record_flag(sink, "mirror_x", config->mirror_x);
-    record_flag(sink, "mirror_y", config->mirror_y);
-    record_flag(sink, "bgr", config->bgr);
-    record_flag(sink, "swap_bytes", config->swap_bytes);
-    record_flag(sink, "invert", config->invert);
-    put_rotation(sink, config);
-    record_integer(sink, "tsda", config->touch_sda);
-    record_integer(sink, "tscl", config->touch_scl);
-    record_integer(sink, "trst", config->touch_rst);
-    record_integer(sink, "tirq", config->touch_int);            /* @req HW-64 */
-    record_integer(sink, "tadr", config->touch_addr);
-    record_integer(sink, "tcs", config->touch_cs);              /* @req HW-40 */
-    record_integer(sink, "tmiso", config->touch_miso);
-    record_list(sink, "tcal", config->touch_calibration, 5);   /* @req HW-40 */
-    record_integer(sink, "wmm", config->width_mm);          /* @req HW-11 */
-    record_integer(sink, "hmm", config->height_mm);
-    record_integer(sink, "dmm", config->diagonal_mm);
-    record_integer(sink, "pxa", config->pixel_aspect);   /* @req HW-95 */
-    record_integer(sink, "blhz", config->backlight_pwm_hz);   /* @req HW-180 */
-    record_text(sink, "pxby", config->pixel_by);
-    record_text(sink, "dsicopy", config->dsi_copy);   /* @req HW-93 */
-    record_text(sink, "shape", config->shape);
-    record_text(sink, "tctrl", config->touch_controller);
-    put_epd(sink, config);
-    record_integer(sink, "rpclk", config->rgb.pclk_hz);
-    record_integer(sink, "rhpw", config->rgb.hpw);
-    record_integer(sink, "rhbp", config->rgb.hbp);
-    record_integer(sink, "rhfp", config->rgb.hfp);
-    record_integer(sink, "rvpw", config->rgb.vpw);
-    record_integer(sink, "rvbp", config->rgb.vbp);
-    record_integer(sink, "rvfp", config->rgb.vfp);
-    record_flag(sink, "rhsl", config->rgb.hsync_idle_low);
-    record_flag(sink, "rvsl", config->rgb.vsync_idle_low);
-    record_flag(sink, "rdeh", config->rgb.de_idle_high);
-    record_flag(sink, "rpn", config->rgb.pclk_neg);
-    record_integer(sink, "dln", config->dsi_lanes);
-    record_integer(sink, "dmbps", config->dsi_lane_mbps);
-    record_integer(sink, "dldo", config->dsi_ldo_chan);
-    record_integer(sink, "dldomv", config->dsi_ldo_mv);
-    record_integer(sink, "ics", config->init_spi[0]);
-    record_integer(sink, "isck", config->init_spi[1]);
-    record_integer(sink, "isda", config->init_spi[2]);
-    record_list(sink, "k", config->keys, 6);
-    record_flag(sink, "rrst", config->rgb.restart_vsync);
-    record_integer(sink, "rbb", config->rgb.bb_lines);
-    record_integer(sink, "gapx", config->gap_x);
-    record_integer(sink, "gapy", config->gap_y);
-    record_text(sink, "exp", config->expander);               /* @req HW-67 */
-    record_integer(sink, "expa", config->expander_address);
-    record_integer(sink, "exsda", config->expander_bus[0]);
-    record_integer(sink, "exscl", config->expander_bus[1]);
-    record_list(sink, "x", config->expander_pins, 7);
-    record_integer(sink, "exlow", config->expander_low);
-    record_integer(sink, "exup", config->expander_pull_up);
-    record_text(sink, "exhold", config->expander_holds);
-    record_list(sink, "sdio", config->coprocessor_pins, 7);     /* @req HW-88 */
-    record_list(sink, "bat", config->battery, 4);               /* @req HW-132 */
-    store_driven_pins(sink, config);
-    record_text(sink, "src", config->src);                       /* @req DEV-28 */
+    for (const field_t *field = FIELDS; field < FIELDS + FIELD_COUNT; field++) {
+        const void *at = (const char *) config + field->offset;
+        if (field->kind == FIELD_NUMBER) {
+            record_integer(sink, field->name, *(const int *) at);
+        } else if (field->kind == FIELD_FLAG) {
+            uint8_t byte = *(const bool *) at;
+            record_put(sink, field->name, RECORD_BYTE, &byte, 1);
+        } else if (field->kind == FIELD_LIST) {
+            record_list(sink, field->name, at, field->size);
+        } else if (field->kind == FIELD_TEXT || config->epd_opt[0]) {
+            record_text(sink, field->name, at);
+        }
+    }
 }
 
 /* Written whole as one blob, which ESP-IDF replaces whole: a cut leaves the old configuration or the new one. */

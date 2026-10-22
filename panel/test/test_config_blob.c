@@ -424,8 +424,67 @@ static void unusable_answer_leaves_the_panel_running(esp_err_t answer, bool eras
     check(!s_said[0], "no erase is reported");
 }
 
+/* @req DEV-46. Every field through the blob unchanged, and what each reads back as when no key was ever written. */
+static void every_field_round_trips_and_defaults(void)
+{
+    panel_config_t line, want;
+    size_t size;
+    memset(&line, 0, sizeof(line));
+    int *numbers[] = {&line.width, &line.height, &line.data_width, &line.rotation, &line.rotation_mount, &line.madctl,
+                      &line.touch_sda, &line.touch_scl, &line.touch_rst, &line.touch_int, &line.touch_addr, &line.touch_cs,
+                      &line.touch_miso, &line.width_mm, &line.height_mm, &line.diagonal_mm, &line.pixel_aspect,
+                      &line.backlight_pwm_hz, &line.rgb.pclk_hz, &line.rgb.hpw, &line.rgb.hbp, &line.rgb.hfp, &line.rgb.vpw,
+                      &line.rgb.vbp, &line.rgb.vfp, &line.rgb.bb_lines, &line.dsi_lanes, &line.dsi_lane_mbps,
+                      &line.dsi_ldo_chan, &line.dsi_ldo_mv, &line.gap_x, &line.gap_y, &line.expander_address,
+                      &line.expander_low, &line.expander_pull_up};
+    static const int widths[] = {1, -2, 127, -128, 300, -300, 40000, -40000, 9000000, -9000000, INT32_MIN, INT32_MAX};
+    for (size_t at = 0; at < sizeof(numbers) / sizeof(*numbers); at++) {
+        *numbers[at] = widths[at % 12] + (int) at;
+    }
+    int *lists[] = {line.sig, line.data, line.touch_calibration, line.init_spi, line.keys, line.expander_bus,
+                    line.expander_pins, line.coprocessor_pins, line.battery};
+    static const int counts[] = {8, 16, 5, 3, 6, 2, 7, 7, 4};
+    for (int list = 0; list < 9; list++) {
+        for (int item = 0; item < counts[list]; item++) {
+            lists[list][item] = 50 * list + item + 1;
+        }
+    }
+    bool *flags[] = {&line.backlight_active_low, &line.swap_xy, &line.mirror_x, &line.mirror_y, &line.bgr, &line.swap_bytes,
+                     &line.invert, &line.rgb.hsync_idle_low, &line.rgb.vsync_idle_low, &line.rgb.de_idle_high,
+                     &line.rgb.pclk_neg, &line.rgb.restart_vsync};
+    for (int flag = 0; flag < 12; flag++) {
+        *flags[flag] = true;
+    }
+    line.bus = PANEL_BUS_QSPI;
+    strcpy(line.id, "every-field"), strcpy(line.controller, "st7701"), strcpy(line.rotate_by, "madctl");
+    strcpy(line.touch_controller, "gt911"), strcpy(line.shape, "round"), strcpy(line.pixel_by, "ppa");
+    strcpy(line.dsi_copy, "cpu"), strcpy(line.expander, "tca9554"), strcpy(line.src, "page");
+    strcpy(line.epd, "tricolour"), strcpy(line.epd_opt, "1");
+    strcpy(line.expander_holds, "0x20:1:0"), strcpy(line.power_enable, "4:1");
+    line.from_nvs = true;
+    fake_nvs_reset();
+    nvs_flash_init();
+    s_unconfirmed = false;
+    check(panel_config_store(&line) == ESP_OK && reads_as(NS, &line), "every field comes back from the blob as stored");
+
+    fake_nvs_reset();
+    fake_nvs_put_str(NS, "id", "nm-epd-420");
+    fake_nvs_put_i32(NS, "w", 400), fake_nvs_put_i32(NS, "h", 300), fake_nvs_put_i32(NS, "s0", 5);
+    fake_nvs_put_i32(NS, "rotm", 90);
+    nvs_flash_init();
+    blank(&want);
+    strcpy(want.id, "nm-epd-420");
+    want.width = 400, want.height = 300, want.sig[0] = 5, want.rotation_mount = want.rotation = 90;
+    want.bus = PANEL_BUS_I80, want.expander_low = BOARD_IO_EXPANDER_LOW_DEFAULT, want.from_nvs = true;
+    want.keys[0] = 45, want.keys[1] = 0;   /* the board file's (board_keys.h): no k0 stored */
+    check(reads_as(NS, &want), "a key never written reads its default: rot as mounted, bat -1,0,-1,0, the board file's keys");
+    panel_config_settle();
+    check(fake_nvs_blob(NS, BLOB_KEY, &size) && reads_as(NS, &want), "and the same from the blob it moved into");
+}
+
 int main(void)
 {
+    every_field_round_trips_and_defaults();
     update_moves_every_key();
     cut_while_moving(false, "a cut after each write of the move, keys in the order the image wrote them");
     cut_while_moving(true, "the same, keys in the reverse order (ESP-IDF names no order)");
