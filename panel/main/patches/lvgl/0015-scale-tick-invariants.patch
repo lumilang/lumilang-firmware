@@ -1,0 +1,247 @@
+lvgl 9.6: a scale reads its tick geometry once a draw, and makes no task for a tick outside the clip
+
+scale_get_tick_points() read the main line's draw descriptor (about 20 style lookups), the content
+coordinates, the tick lengths and offsets and, for linear modes, ten paddings again for every tick, and
+the scale draws every tick in every band it touches. They are read once a draw now
+(scale_tick_geometry_init()), and a tick whose line area misses the layer's clip makes no draw task, as
+lv_draw_sw_line() would draw nothing for it (not when the object asks for draw task events or the tick
+has a drop shadow). Pixels are unchanged. Not reported upstream (display-fleet: paint micro-optimisation, 2026-10-22).
+
+--- a/src/widgets/scale/lv_scale.c
++++ b/src/widgets/scale/lv_scale.c
+@@ -16,6 +16,7 @@
+ #include "../../core/lv_obj_class_private.h"
+ #include "../../core/lv_obj_style_internal.h"
+ #include "../../misc/lv_style_private.h"
++#include "../../misc/lv_area_private.h"
+ 
+ /*********************
+  *      DEFINES
+@@ -53,8 +54,26 @@
+ static void scale_calculate_main_compensation(lv_obj_t * obj);
+ 
+ static void scale_get_center(const lv_obj_t * obj, lv_point_t * center, int32_t * arc_r);
+-static void scale_get_tick_points(lv_obj_t * obj, const uint32_t tick_idx, bool is_major_tick,
+-                                  lv_point_t * tick_point_a, lv_point_t * tick_point_b);
++/*What every tick of one draw shares, read from the styles once a draw instead of once a tick*/
++typedef struct {
++    int32_t main_line_width;
++    int32_t major_len;
++    int32_t minor_len;
++    int32_t major_radial_offset;
++    int32_t minor_radial_offset;
++    lv_area_t content;
++    int32_t pad_top;
++    int32_t pad_bottom;
++    int32_t pad_left;
++    int32_t pad_right;
++    int32_t tick_pad_top;
++    int32_t tick_pad_bottom;
++    int32_t tick_pad_left;
++    int32_t tick_pad_right;
++} scale_tick_geometry_t;
++static void scale_tick_geometry_init(lv_obj_t * obj, scale_tick_geometry_t * geometry);
++static void scale_get_tick_points(lv_obj_t * obj, const scale_tick_geometry_t * geometry, const uint32_t tick_idx,
++                                  bool is_major_tick, lv_point_t * tick_point_a, lv_point_t * tick_point_b);
+ static void scale_get_label_coords(lv_obj_t * obj, lv_draw_label_dsc_t * label_dsc, lv_point_t * tick_point,
+                                    lv_area_t * label_coords);
+ static void scale_set_indicator_label_properties(lv_obj_t * obj, lv_draw_label_dsc_t * label_dsc,
+@@ -910,6 +929,11 @@
+     main_line_dsc.base.layer = layer;
+     lv_obj_init_draw_line_dsc(obj, LV_PART_MAIN, &main_line_dsc);
+ 
++    scale_tick_geometry_t geometry;
++    scale_tick_geometry_init(obj, &geometry);
++    /*A tick wholly outside the clip (another band) draws nothing: no task is made for it, unless one is watched*/
++    const bool cull = !lv_obj_is_send_draw_task_events(obj);
++
+     /* These 2 values need to be signed since they are being passed
+      * to `lv_map()` which expects signed integers. */
+     const int32_t total_tick_count = scale->total_tick_count;
+@@ -950,13 +974,23 @@
+         /* The tick is represented by a line. We need two points to draw it */
+         lv_point_t tick_point_a;
+         lv_point_t tick_point_b;
+-        scale_get_tick_points(obj, tick_idx, is_major_tick, &tick_point_a, &tick_point_b);
++        scale_get_tick_points(obj, &geometry, tick_idx, is_major_tick, &tick_point_a, &tick_point_b);
+ 
+         /* Setup a label if they're enabled and we're drawing a major tick */
+         if(scale->label_enabled && is_major_tick) {
+             scale_draw_label(obj, event, &label_dsc, major_tick_idx, tick_value, &tick_point_b, tick_idx);
+         }
+ 
++        lv_draw_line_dsc_t * tick_dsc = is_major_tick ? &major_tick_dsc : &minor_tick_dsc;
++        if(cull && tick_dsc->base.drop_shadow_opa == 0) {
++            lv_area_t tick_area;   /*the area lv_draw_line() gives the task*/
++            tick_area.x1 = LV_MIN(tick_point_a.x, tick_point_b.x) - tick_dsc->width;
++            tick_area.x2 = LV_MAX(tick_point_a.x, tick_point_b.x) + tick_dsc->width;
++            tick_area.y1 = LV_MIN(tick_point_a.y, tick_point_b.y) - tick_dsc->width;
++            tick_area.y2 = LV_MAX(tick_point_a.y, tick_point_b.y) + tick_dsc->width;
++            if(!lv_area_is_on(&tick_area, &layer->_clip_area)) continue;
++        }
++
+         if(is_major_tick) {
+             major_tick_dsc.p1 = lv_point_to_precise(&tick_point_a);
+             major_tick_dsc.p2 = lv_point_to_precise(&tick_point_b);
+@@ -1140,6 +1174,9 @@
+     lv_draw_line_dsc_init(&minor_tick_dsc);
+     lv_obj_init_draw_line_dsc(obj, LV_PART_ITEMS, &minor_tick_dsc);
+ 
++    scale_tick_geometry_t geometry;
++    scale_tick_geometry_init(obj, &geometry);
++
+     uint32_t tick_idx = 0;
+     for(tick_idx = 0; tick_idx < total_tick_count; tick_idx++) {
+ 
+@@ -1169,7 +1206,7 @@
+         /* The tick is represented by a line. We need two points to draw it */
+         lv_point_t tick_point_a;
+         lv_point_t tick_point_b;
+-        scale_get_tick_points(obj, tick_idx, is_major_tick, &tick_point_a, &tick_point_b);
++        scale_get_tick_points(obj, &geometry, tick_idx, is_major_tick, &tick_point_a, &tick_point_b);
+ 
+         /* Store initial and last tick widths to be used in the main line drawing */
+         scale_store_main_line_tick_width_compensation(obj, tick_idx, is_major_tick, major_tick_dsc.width, minor_tick_dsc.width);
+@@ -1394,65 +1431,92 @@
+  * @param tick_point_a  pointer to point 'a' of the tick
+  * @param tick_point_b  pointer to point 'b' of the tick
+  */
+-static void scale_get_tick_points(lv_obj_t * obj, const uint32_t tick_idx, bool is_major_tick,
+-                                  lv_point_t * tick_point_a, lv_point_t * tick_point_b)
++static void scale_tick_geometry_init(lv_obj_t * obj, scale_tick_geometry_t * geometry)
++{
++    lv_draw_line_dsc_t main_line_dsc;
++    lv_draw_line_dsc_init(&main_line_dsc);
++    lv_obj_init_draw_line_dsc(obj, LV_PART_MAIN, &main_line_dsc);
++    geometry->main_line_width = main_line_dsc.width;
++    geometry->major_len = lv_obj_get_style_length_internal(obj, LV_PART_INDICATOR);
++    geometry->major_radial_offset = lv_obj_get_style_radial_offset_internal(obj, LV_PART_INDICATOR);
++    geometry->minor_len = lv_obj_get_style_length_internal(obj, LV_PART_ITEMS);
++    geometry->minor_radial_offset = lv_obj_get_style_radial_offset_internal(obj, LV_PART_ITEMS);
++    lv_obj_get_content_coords(obj, &geometry->content);
++    const int32_t border_width = lv_obj_get_style_border_width_internal(obj, LV_PART_MAIN);
++    geometry->pad_top = lv_obj_get_style_pad_top_internal(obj, LV_PART_MAIN) + border_width;
++    geometry->pad_bottom = lv_obj_get_style_pad_bottom_internal(obj, LV_PART_MAIN) + border_width;
++    geometry->pad_right = lv_obj_get_style_pad_right_internal(obj, LV_PART_MAIN) + border_width;
++    geometry->pad_left = lv_obj_get_style_pad_left_internal(obj, LV_PART_MAIN) + border_width;
++    geometry->tick_pad_right = lv_obj_get_style_pad_right_internal(obj, LV_PART_ITEMS);
++    geometry->tick_pad_left = lv_obj_get_style_pad_left_internal(obj, LV_PART_ITEMS);
++    geometry->tick_pad_top = lv_obj_get_style_pad_top_internal(obj, LV_PART_ITEMS);
++    geometry->tick_pad_bottom = lv_obj_get_style_pad_bottom_internal(obj, LV_PART_ITEMS);
++}
++
++/**
++ * Get points for ticks
++ *
++ * In order to draw ticks we need two points, this interface returns both points for all scale modes.
++ *
++ * @param obj       pointer to a scale object
++ * @param geometry  what scale_tick_geometry_init() read for this draw
++ * @param tick_idx  index of the current tick
++ * @param is_major_tick true if tick_idx is a major tick
++ * @param tick_point_a  pointer to point 'a' of the tick
++ * @param tick_point_b  pointer to point 'b' of the tick
++ */
++static void scale_get_tick_points(lv_obj_t * obj, const scale_tick_geometry_t * geometry, const uint32_t tick_idx,
++                                  bool is_major_tick, lv_point_t * tick_point_a, lv_point_t * tick_point_b)
+ {
+     LV_ASSERT(obj != NULL);
+     LV_ASSERT(tick_point_a != NULL);
+     LV_ASSERT(tick_point_b != NULL);
+     lv_scale_t * scale = (lv_scale_t *)obj;
+ 
+-    /* Main line style */
+-    lv_draw_line_dsc_t main_line_dsc;
+-    lv_draw_line_dsc_init(&main_line_dsc);
+-    lv_obj_init_draw_line_dsc(obj, LV_PART_MAIN, &main_line_dsc);
+-
+     int32_t minor_len = 0;
+     int32_t major_len = 0;
+     int32_t radial_offset = 0;
+ 
+     if(is_major_tick) {
+-        major_len = lv_obj_get_style_length_internal(obj, LV_PART_INDICATOR);
+-        radial_offset = lv_obj_get_style_radial_offset_internal(obj, LV_PART_INDICATOR);
++        major_len = geometry->major_len;
++        radial_offset = geometry->major_radial_offset;
+     }
+     else {
+-        minor_len = lv_obj_get_style_length_internal(obj, LV_PART_ITEMS);
+-        radial_offset = lv_obj_get_style_radial_offset_internal(obj, LV_PART_ITEMS);
++        minor_len = geometry->minor_len;
++        radial_offset = geometry->minor_radial_offset;
+     }
+ 
+     if((LV_SCALE_MODE_VERTICAL_LEFT == scale->mode || LV_SCALE_MODE_VERTICAL_RIGHT == scale->mode)
+        || (LV_SCALE_MODE_HORIZONTAL_BOTTOM == scale->mode || LV_SCALE_MODE_HORIZONTAL_TOP == scale->mode)) {
+ 
+-        /* Get style properties so they can be used in the tick and label drawing */
+-        const int32_t border_width = lv_obj_get_style_border_width_internal(obj, LV_PART_MAIN);
+-        const int32_t pad_top = lv_obj_get_style_pad_top_internal(obj, LV_PART_MAIN) + border_width;
+-        const int32_t pad_bottom = lv_obj_get_style_pad_bottom_internal(obj, LV_PART_MAIN) + border_width;
+-        const int32_t pad_right = lv_obj_get_style_pad_right_internal(obj, LV_PART_MAIN) + border_width;
+-        const int32_t pad_left = lv_obj_get_style_pad_left_internal(obj, LV_PART_MAIN) + border_width;
+-        const int32_t tick_pad_right = lv_obj_get_style_pad_right_internal(obj, LV_PART_ITEMS);
+-        const int32_t tick_pad_left = lv_obj_get_style_pad_left_internal(obj, LV_PART_ITEMS);
+-        const int32_t tick_pad_top = lv_obj_get_style_pad_top_internal(obj, LV_PART_ITEMS);
+-        const int32_t tick_pad_bottom = lv_obj_get_style_pad_bottom_internal(obj, LV_PART_ITEMS);
++        const int32_t pad_top = geometry->pad_top;
++        const int32_t pad_bottom = geometry->pad_bottom;
++        const int32_t pad_right = geometry->pad_right;
++        const int32_t pad_left = geometry->pad_left;
++        const int32_t tick_pad_right = geometry->tick_pad_right;
++        const int32_t tick_pad_left = geometry->tick_pad_left;
++        const int32_t tick_pad_top = geometry->tick_pad_top;
++        const int32_t tick_pad_bottom = geometry->tick_pad_bottom;
+ 
+         int32_t x_ofs = 0;
+         int32_t y_ofs = 0;
+ 
+         if(LV_SCALE_MODE_VERTICAL_LEFT == scale->mode) {
+-            x_ofs = obj->coords.x2 + (main_line_dsc.width / 2) - pad_right;
++            x_ofs = obj->coords.x2 + (geometry->main_line_width / 2) - pad_right;
+             y_ofs = obj->coords.y1 + (pad_top + tick_pad_top);
+         }
+         else if(LV_SCALE_MODE_VERTICAL_RIGHT == scale->mode) {
+-            x_ofs = obj->coords.x1 + (main_line_dsc.width / 2) + pad_left;
++            x_ofs = obj->coords.x1 + (geometry->main_line_width / 2) + pad_left;
+             y_ofs = obj->coords.y1 + (pad_top + tick_pad_top);
+         }
+         else if(LV_SCALE_MODE_HORIZONTAL_BOTTOM == scale->mode) {
+             x_ofs = obj->coords.x1 + (pad_right + tick_pad_right);
+-            y_ofs = obj->coords.y1 + (main_line_dsc.width / 2) + pad_top;
++            y_ofs = obj->coords.y1 + (geometry->main_line_width / 2) + pad_top;
+         }
+         /* LV_SCALE_MODE_HORIZONTAL_TOP == scale->mode */
+         else {
+             x_ofs = obj->coords.x1 + (pad_left + tick_pad_left);
+-            y_ofs = obj->coords.y2 + (main_line_dsc.width / 2) - pad_bottom;
++            y_ofs = obj->coords.y2 + (geometry->main_line_width / 2) - pad_bottom;
+         }
+ 
+         /* Adjust length when tick will be drawn on horizontal top or vertical right scales */
+@@ -1518,8 +1582,7 @@
+         }
+     }
+     else if(LV_SCALE_MODE_ROUND_OUTER == scale->mode || LV_SCALE_MODE_ROUND_INNER == scale->mode) {
+-        lv_area_t scale_area;
+-        lv_obj_get_content_coords(obj, &scale_area);
++        const lv_area_t scale_area = geometry->content;
+ 
+         /* Find the center of the scale */
+         lv_point_t center_point;
+@@ -1536,12 +1599,12 @@
+         int32_t point_closer_to_arc = 0;
+         int32_t adjusted_radio_with_tick_len = 0;
+         if(LV_SCALE_MODE_ROUND_INNER == scale->mode) {
+-            point_closer_to_arc = radius_edge - main_line_dsc.width;
++            point_closer_to_arc = radius_edge - geometry->main_line_width;
+             adjusted_radio_with_tick_len = point_closer_to_arc - (is_major_tick ? major_len : minor_len);
+         }
+         /* LV_SCALE_MODE_ROUND_OUTER == scale->mode */
+         else {
+-            point_closer_to_arc = radius_edge - main_line_dsc.width;
++            point_closer_to_arc = radius_edge - geometry->main_line_width;
+             adjusted_radio_with_tick_len = point_closer_to_arc + (is_major_tick ? major_len : minor_len);
+         }
+ 

@@ -2,9 +2,11 @@
  * 0001: a rotated image the pool cannot hold scratch rows for fails its draw task, the frame still renders (CAP-1).
  * 0007: the circle cache outlives a refresh. 0008: a glyph is expanded only in the rows its draw reads.
  * 0012-0014 (UI-92): growing boxes drop held areas before the 33rd, a scroller's bar follows its content, and the
- * 33rd area joins the kept ones into their bounds, not the screen. */
+ * 33rd area joins the kept ones into their bounds, not the screen. 0015: a scale reads its tick geometry once a draw
+ * and skips the ticks outside the band it draws. */
 #include <stdio.h>
 #include <stdlib.h>
+#include <string.h>
 
 #include "lvgl.h"
 #include "lvgl_private.h"
@@ -201,6 +203,65 @@ static void overflow_joins(void)
     band_done(d, was);
 }
 
+
+/* 0015 (@req UI-31): four scales, one per mode, drawn in 10-line bands: with each band skipping the ticks outside it,
+ * the same pixels as with every tick drawn in every band (a scale that asks for draw task events skips none). */
+static uint16_t banded[2][W * H];
+static int band_target;
+static void band_copy(lv_display_t *display, const lv_area_t *area, uint8_t *px)
+{
+    int32_t width = lv_area_get_width(area);
+    for (int32_t y = area->y1; y <= area->y2; y++)
+        memcpy(&banded[band_target][y * W + area->x1], px + (size_t) (y - area->y1) * width * 2, (size_t) width * 2);
+    lv_display_flush_ready(display);
+}
+
+static void four_scales(lv_obj_t *screen, bool watched)
+{
+    static const lv_scale_mode_t modes[] = { LV_SCALE_MODE_ROUND_INNER, LV_SCALE_MODE_ROUND_OUTER,
+                                             LV_SCALE_MODE_HORIZONTAL_BOTTOM, LV_SCALE_MODE_VERTICAL_LEFT };
+    lv_obj_clean(screen);
+    lv_obj_set_style_bg_color(screen, lv_color_white(), 0);
+    for (int mode = 0; mode < 4; mode++) {
+        lv_obj_t *scale = lv_scale_create(screen);
+        lv_scale_set_mode(scale, modes[mode]);
+        lv_scale_set_total_tick_count(scale, 41);
+        lv_scale_set_major_tick_every(scale, 5);
+        lv_scale_set_label_show(scale, mode == 2);
+        lv_scale_set_angle_range(scale, 270);
+        lv_scale_set_rotation(scale, 135);
+        lv_obj_set_style_length(scale, 9, LV_PART_INDICATOR);
+        lv_obj_set_style_length(scale, 4, LV_PART_ITEMS);
+        lv_obj_set_style_line_width(scale, 3, LV_PART_INDICATOR);
+        lv_obj_set_style_line_width(scale, 1, LV_PART_ITEMS);
+        lv_obj_set_style_radial_offset(scale, mode, LV_PART_ITEMS);
+        lv_obj_set_style_pad_all(scale, 6, LV_PART_MAIN);
+        lv_obj_set_size(scale, 100, 70);
+        lv_obj_set_pos(scale, (mode % 2) * 120 + 8, (mode / 2) * 80 + 4);
+        lv_obj_set_send_draw_task_events(scale, watched);
+    }
+}
+
+static void scale_bands(void)
+{
+    lv_display_t *was = lv_display_get_default();
+    static uint16_t band[W * 10];
+    lv_display_t *display = lv_display_create(W, H);
+    lv_display_set_buffers(display, band, NULL, sizeof band, LV_DISPLAY_RENDER_MODE_PARTIAL);
+    lv_display_set_flush_cb(display, band_copy);
+    for (band_target = 0; band_target < 2; band_target++) {
+        four_scales(lv_display_get_screen_active(display), band_target == 1);
+        lv_obj_invalidate(lv_display_get_screen_active(display));
+        lv_refr_now(display);
+    }
+    int ink = 0;
+    for (int pixel = 0; pixel < W * H; pixel++) ink += banded[0][pixel] != 0xFFFF;
+    expect(ink > 1000 && memcmp(banded[0], banded[1], sizeof banded[0]) == 0,
+           "four scales whose bands skip the ticks outside them draw what drawing every tick does (0015)");
+    lv_display_delete(display);
+    lv_display_set_default(was);
+}
+
 int main(void)
 {
     lv_init();
@@ -212,6 +273,7 @@ int main(void)
     inv_held();
     bars_follow();
     overflow_joins();
+    scale_bands();
 
     for (int i = 0; i < IMG * IMG; i++)
         pixels[i] = 0xF800; /* red */
