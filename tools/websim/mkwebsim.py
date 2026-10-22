@@ -52,6 +52,7 @@ sources at another depth, not a second opinion of what the panel shows.
 @req WEB-20
 """
 import argparse
+import concurrent.futures
 import json
 import os
 import re
@@ -192,7 +193,8 @@ def build_wasm(rebuild=True, depth=None, debug=False, density=False, python=Fals
     out = wasmsim.BUILD / f"render{suffix}.web.wasm"
     strip = wasmsim.WASI / "bin" / "llvm-strip"
     if strip.exists():
-        subprocess.run([str(strip), "-o", str(out), str(src)], check=True)
+        with wasmsim.SLOTS:
+            subprocess.run([str(strip), "-o", str(out), str(src)], check=True)
         return out
     print("no llvm-strip here; publishing the unstripped module", file=sys.stderr)
     return src
@@ -275,7 +277,7 @@ def main():
                         help="only pack OUT's render.wasm into virtual-panel-FW.tgz beside OUT (WEB-18)")
     parser.add_argument("out", nargs="?", default=str(HERE / "build" / "sim"))
     parser.add_argument("--no-build", action="store_true",
-                        help="reuse render.wasm already in tools/wasmsim/build (render-2x.wasm is always rebuilt)")
+                        help="reuse the checks' twin, render.wasm, in tools/wasmsim/build (the published variants are always rebuilt)")
     parser.add_argument("--no-ref32", action="store_true",
                         help="skip the full-colour-depth reference module")
     args = parser.parse_args()
@@ -289,23 +291,25 @@ def main():
 
     if not args.no_build:
         build_wasm(rebuild=True)   # the checks' twin, which render.meter.wasm is metered from
-    # Always rebuilt, as render-2x.wasm below: the steps before this build only the twin. @req PLG-103
-    wasm = build_wasm(rebuild=True, python=True)
-    shutil.copy2(wasm, out / "render.wasm")
+    # Rebuilt even with --no-build: CI parks tools/wasmsim/build (CI-12), so a module there can predate the sources. @req PLG-103 @req WEB-20
+    variants = {"py": {"python": True}, "2x": {"density": True}, "debug": {"debug": True}}
+    if not args.no_ref32:
+        variants["ref32"] = {"depth": 32}
+    with concurrent.futures.ThreadPoolExecutor(max_workers=len(variants)) as pool:
+        built = {name: pool.submit(build_wasm, rebuild=True, **flags) for name, flags in variants.items()}
+    shutil.copy2(built["py"].result(), out / "render.wasm")
     import wasmsim
     # Stripping keeps the data segment where the map put it, so the unstripped module's table holds. @req WEB-23
     shutil.copy2(wasmsim.BUILD / "render-py.ctx.json", out / "render.ctx.json")
-    # Not in BUNDLE. Always built, --no-build notwithstanding: CI parks tools/wasmsim/build between jobs (CI-12), so a
-    # 2x module found there can predate g.uptime or shapes cache. The build is incremental (kept_objects): an
-    # unchanged tree recompiles nothing and only relinks. A failure stops the publish. @req WEB-20
-    two_x = build_wasm(rebuild=True, density=True)
+    # Not in BUNDLE. A failure stops the publish. @req WEB-20
+    two_x = built["2x"].result()
     print(f"mkwebsim: render-2x.wasm rebuilt from the current sources ({two_x.stat().st_size:,} B)")
     shutil.copy2(two_x, out / "render-2x.wasm")
     meter_bytes = build_meter(out / "render.meter.wasm")
     # Beside the site, never in it: pages copies OUT only (UI-65).
     debug = out.parent / f"{out.name}-debug"
     debug.mkdir(parents=True, exist_ok=True)
-    shutil.copy2(build_wasm(rebuild=True, debug=True), debug / "render-debug.wasm")
+    shutil.copy2(built["debug"].result(), debug / "render-debug.wasm")
     for name in ("index.html", "sim.js", "theme_ui.js", "wasi.js", "lumilang-widget.js", "widget.html"):
         shutil.copy2(HERE / name, out / name)
     (out / "lumilang-theme").mkdir(exist_ok=True)
@@ -313,18 +317,10 @@ def main():
         shutil.copy2(ROOT / "lumilang-tools" / "packages" / "lumilang-theme" / name, out / "lumilang-theme" / name)
 
     ref32_bytes = None
-    if not args.no_ref32:
-        # Always rebuilt, --no-build notwithstanding: nothing upstream of
-        # this script has ever built the 32-bit twin, so there is nothing
-        # for --no-build to reuse it from. Failure here is not this script's
-        # main job failing - the docs site's comparison toggle already treats
-        # a missing render_ref32.wasm as "not offered" rather than broken
-        # (lumilang.js's own reachability caveat, same as render.wasm's), so a
-        # bad depth-32 build costs that one toggle, never the real module or
-        # the rest of what this script publishes.
+    if "ref32" in variants:
+        # Failure here costs docs/'s colour-depth toggle only: lumilang.js treats a missing render_ref32.wasm as not offered.
         try:
-            ref32 = build_wasm(rebuild=True, depth=32)
-            shutil.copy2(ref32, out / "render_ref32.wasm")
+            shutil.copy2(built["ref32"].result(), out / "render_ref32.wasm")
             ref32_bytes = (out / "render_ref32.wasm").stat().st_size
         except Exception as e:
             print(f"mkwebsim: colour-depth reference module not built ({e}) - "
