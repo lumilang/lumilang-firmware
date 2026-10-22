@@ -6,6 +6,8 @@ PACKED   an extrusion whose profile is small positive pairs (which the parser pa
          same pixels as the same solid written with a profile it does not pack.
 MOVING   a box bound to a key that rises past a cuboid: patched from one state to the next, the glass equals that
          state built fresh, so its bounds and its place in the order follow the key.
+KEYED    a face whose corner reads one of eight keys: a patch of another key (its corner not read again) and one of
+         its own each equal the state built fresh.
 FACES    a slab face written before the cuboid under it still draws over it, and a pane written after a cuboid is
          covered when turned behind it, and a pane under a tilted slab stays under it though its centroid is nearer:
          top-level faces join the sort, a face's own plane decides; two faces in one plane keep document order.
@@ -103,6 +105,19 @@ def faces(exe, tmp, fails):
         lone = pixels(exe, tmp, f"plane_alone{yaw}", scene([over]), {"yaw": yaw}, BLUE)
         on = pixels(exe, tmp, f"plane{yaw}", scene([under, over]), {"yaw": yaw}, BLUE)
         check(fails, abs(on - lone) <= lone // 20 and on > 100, f"FACES: yaw {yaw} coplanar later face {on} px of {lone}")
+
+
+def keyed(exe, tmp, fails):
+    """A corner reads `h`, seven faces read k0..k6: more keys than a key mask holds apart, so some share a bit."""
+    tiles = [{"type": "face", "class": "slab", "points": [[x, -4, 0], [x + 0.8, -4, 0], [x + 0.8, -4, {"$": f"k{x}"}], [x, -4, {"$": f"k{x}"}]]}
+             for x in range(7)]
+    lifted = {"type": "face", "class": "pane", "points": [[-3, 0, 0], [-1, 0, 0], [-1, 0, {"$": "h"}], [-3, 0, 0.5]]}
+    path = Path(tmp) / "keyed.json"
+    path.write_text(json.dumps(scene(tiles + [lifted])))
+    base = {"yaw": 30, "h": 1, **{f"k{x}": 1 for x in range(7)}}
+    for name, change in (("another key", {"k5": 2}), ("its own key", {"h": 3}), ("both", {"k6": 0.5, "h": 0.5})):
+        _, _, same = patch_step(exe, path, W, H, base, {**base, **change}, tmp, f"keyed{len(change)}{name[0]}")
+        check(fails, same, f"KEYED: {name} {change} patched {'=' if same else '!='} built")
 
 
 def camera_state(exe, tmp, fails):
@@ -303,6 +318,7 @@ def main():
             print(f"{'ok  ' if same else 'FAIL'} MOVING: h {was} -> {now} patched equals built")
             if not same:
                 fails.append(f"MOVING {was}->{now}")
+        keyed(exe, tmp, fails)
         faces(exe, tmp, fails)
         camera_state(exe, tmp, fails)
         wall_order(exe, tmp, fails)
