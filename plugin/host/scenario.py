@@ -615,12 +615,43 @@ def published(images, by_channel, current, follow):
     return images[other[0]] if other else None
 
 
-def run(harness, path, outdir):
+def build_images(harness, document):
+    """({name: image}, objects compiled): every image `document` can be running, composed and compiled."""
+    # Every image the scenario can be running, composed before the first frame.
+    # A set the device would refuse is refused here too, by the firmware's own
+    # resolver, and a scenario whose second image does not compose is a
+    # scenario that fails in seconds rather than four steps in.
+    images, built_total = {}, 0
+    for image in document["images"]:
+        name = image["name"]
+        ids = list(image["set"])
+        exe, build_s, built, res = harness.build_os(
+            ids, "scn-" + name, driver="host_scenario.c")
+        sid = plugc.set_id(res, plugc.DEFAULT_TARGET)
+        # `build:` puts OTA-5's build after the set - `dev` is the one that
+        # holds. Absent, the version is the older base+set form, which
+        # follows, so every scenario written before the build existed still
+        # installs.
+        version = f"{image.get('version', '0.1.0')}+{sid}"
+        if image.get("build"):
+            version += f".{image['build']}"
+        images[name] = dict(image, exe=exe, set_id=sid, ids=ids, version=version)
+        built_total += built
+        print(f"image {name}: {'+'.join(ids)} -> set {sid}, "
+              f"build {build_s:.2f}s ({built} compiled)")
+    return images, built_total
+
+
+def run(harness, path, out_directory, build_only=False):
+    """Run the scenario at `path` into `out_directory`; with `build_only`, compile its images and run nothing."""
     t0 = time.time()
     scn = read_document(path)
     check(scn, path)
+    if build_only:
+        build_images(harness, scn)
+        return 0
     _check_keys(scn, path)
-    out = Path(outdir)
+    out = Path(out_directory)
     out.mkdir(parents=True, exist_ok=True)
     for stale in list(out.glob("*.png")) + list(out.glob("*.json")):
         stale.unlink()
@@ -630,28 +661,7 @@ def run(harness, path, outdir):
     wifi = scn.get("wifi") or {}
     store = scn.get("store") or {}
 
-    # Every image the scenario can be running, composed before the first frame.
-    # A set the device would refuse is refused here too, by the firmware's own
-    # resolver, and a scenario whose second image does not compose is a
-    # scenario that fails in seconds rather than four steps in.
-    images, built_total = {}, 0
-    for im in scn["images"]:
-        name = im["name"]
-        ids = list(im["set"])
-        exe, build_s, built, res = harness.build_os(
-            ids, "scn-" + name, driver="host_scenario.c")
-        sid = plugc.set_id(res, plugc.DEFAULT_TARGET)
-        # `build:` puts OTA-5's build after the set - `dev` is the one that
-        # holds. Absent, the version is the older base+set form, which
-        # follows, so every scenario written before the build existed still
-        # installs.
-        version = f"{im.get('version', '0.1.0')}+{sid}"
-        if im.get("build"):
-            version += f".{im['build']}"
-        images[name] = dict(im, exe=exe, set_id=sid, ids=ids, version=version)
-        built_total += built
-        print(f"image {name}: {'+'.join(ids)} -> set {sid}, "
-              f"build {build_s:.2f}s ({built} compiled)")
+    images, built_total = build_images(harness, scn)
 
     set_names = {im["set_id"]: name for name, im in images.items()}
     catalogue = json.dumps({"sets": store.get("catalogue") or []})

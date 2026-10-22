@@ -31,7 +31,8 @@ import ci_workflow
 ROOT = Path(__file__).resolve().parent.parent
 # Steps that build or install what later steps share: they run whenever any step of the job does.
 SHARED = ("gperf, so the generated word table is actually checked", "cppcheck and clang-tidy", "Node dependencies",
-          "The harness can run here", "lumilang render_harness builds", "The tier-2 render the parallel steps share is built")
+          "The harness can run here", "lumilang render_harness builds", "The tier-2 render the parallel steps share is built",
+          "The tier-2 renders and OS images the parallel steps share are built")
 # The wasm module, assembled into the browser simulator, and the steps that load it.
 CHAIN = ("The renderer, built and rendered where a pointer is four bytes", "What a document costs the renderer, held to its baseline",
          "What each document pattern costs, against its baseline (the scheduled run)",
