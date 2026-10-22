@@ -20,6 +20,8 @@ and the first step of each must stay within its bound, which the whole-area repa
            open) beside a list is repainted in place too, and put back to the theme's text colour when it closes (#3016).
   lists    a value beside an `each`, and the list's own array growing, shrinking, emptying or changing an item: the
            value is patched, the list's rows realised again where it stands, a hugging list too; no screen rebuild.
+  trend    a state that changes another key adds a sample the trace already holds: a flat trace repaints nothing (the
+           network screen's trend, its whole 91 k px box on every message before).
 """
 import json
 import sys
@@ -106,6 +108,11 @@ LIST_STEPS = [({"note": "a", "motion": MOTION}, {"note": "b", "motion": MOTION},
     (MOTION + MOTION[:1], MOTION[:1], [], [dict(MOTION[0], ago="3 min")] + MOTION[1:], MOTION[::-1])] + [
     ({"note": "a", "motion": was}, {"note": "a", "motion": MOTION}, None) for was in (MOTION[:1], [])]
 
+TREND = {"lumilang": 1, "id": "trend_sample", "root": {"type": "col", "width": "fill", "height": "fill", "children": [
+    {"type": "label", "text": {"$": "note"}},
+    {"type": "line", "width": "fill", "height": "fill", "style": {"stroke_color": "accent", "stroke_width": 2},
+     "poc_trend": {"value": {"$": "v"}, "min": 0, "max": 100}}]}}
+
 # name, document, [(state before, state after, the area the step may invalidate or None)]
 CASES = [
     ("lines", LINES, [({"v": 30}, {"v": 31}, 4 * 106 * 320 // 3), ({"v": 30}, {"v": 70}, None), ({"v": 70}, {"v": 12}, None)]),
@@ -117,6 +124,7 @@ CASES = [
     ("colours", COLOURS, [({"open": 0, "note": "x", "motion": MOTION}, {"open": 1, "note": "x", "motion": MOTION}, 32000),
                           ({"open": 1, "note": "x", "motion": MOTION}, {"open": 0, "note": "x", "motion": MOTION}, 32000)]),
     ("lists", LISTS, LIST_STEPS),
+    ("trend", TREND, [({"v": 40, "note": "a"}, {"v": 40, "note": "b"}, 2000)]),
 ]
 
 
