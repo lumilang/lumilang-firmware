@@ -7,6 +7,7 @@
 /* @req OTA-2 */
 #include <stdbool.h>
 #include <stddef.h>
+#include <stdint.h>
 
 /* Where the store is published. This is the deliberate half of "ship the store
  * with the firmware": the image carries the store's *location*, not its
@@ -113,6 +114,10 @@ bool store_table_ok(const char *manifest_table, const char *manifest_target, con
 /* Is `candidate`'s base (the dotted numbers before '+') lower than `running`'s?
  * False when either has no numeric base: an unordered pair is not a replay. */
 bool store_version_older(const char *candidate, const char *running);
+
+/* May an image whose build number (esp_app_desc_t.secure_version) is `candidate` replace one numbered `running`, on a
+ * panel whose kept floor is `kept`? 0 is an image with no number. @req OTA-2 */
+bool store_build_number_ok(uint32_t candidate, uint32_t running, uint32_t kept);
 
 /* The image this board may install: the url whose key digest is `mine`,
  * `fallback` when the board checks no key or the manifest names none, NULL

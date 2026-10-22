@@ -198,15 +198,20 @@ bool store_version_older(const char *candidate, const char *running)
     }
 }
 
+bool store_build_number_ok(uint32_t candidate, uint32_t running, uint32_t kept)
+{
+    return candidate >= running && candidate >= kept;
+}
+
 const char *store_pick_url(const char *mine, int n, const char *const digests[],
                            const char *const urls[], const char *fallback)
 {
     if (!mine || !*mine || n <= 0) {
         return fallback;
     }
-    for (int i = 0; i < n; i++) {
-        if (digests[i] && urls[i] && strcmp(digests[i], mine) == 0) {
-            return urls[i];
+    for (int index = 0; index < n; index++) {
+        if (digests[index] && urls[index] && strcmp(digests[index], mine) == 0) {
+            return urls[index];
         }
     }
     return NULL;

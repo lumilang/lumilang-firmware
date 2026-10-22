@@ -682,6 +682,7 @@ function standInImage(version = '0.1.0+testpage', project = 'panel', build = '')
   buf.writeUInt8(0xE9, 0);                 // image magic
   buf.writeUInt8(1, 1);                    // one segment
   buf.writeUInt32LE(0xABCD5432, 0x20);     // esp_app_desc_t magic
+  buf.writeUInt32LE(6611, 0x20 + 4);       // secure_version: the build number mksite requires of an update image (OTA-2)
   buf.write(version, 0x20 + 16, 32, 'utf8');
   buf.write(project, 0x20 + 48, 32, 'utf8');
   if (build) Buffer.from(build, 'hex').copy(buf, 0x20 + 144);   // app_elf_sha256: the 16 hex a probe's hello names

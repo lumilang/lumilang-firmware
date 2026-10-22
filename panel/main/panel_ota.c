@@ -16,6 +16,7 @@
  */
 #include <stdio.h>
 #include <stdlib.h>
+#include <inttypes.h>
 #include <string.h>
 
 #include "cJSON.h"
@@ -196,6 +197,23 @@ static bool tries_spent(const char *version)
     return ota_tries_spent(count);
 }
 
+/* The build number this image carries, and the highest one an image confirmed on this panel carried. @req OTA-2 */
+static uint32_t running_build_number(void)
+{
+    const esp_app_desc_t *described = esp_app_get_description();
+    return described ? described->secure_version : 0;
+}
+
+static uint32_t kept_build_floor(void)
+{
+    nvs_handle_t handle;
+    int32_t kept = 0;
+    if (nvs_open(OTA_SPACE, NVS_READONLY, &handle) != ESP_OK) return 0;
+    nvs_get_i32(handle, "floor", &kept);
+    nvs_close(handle);
+    return (uint32_t) kept;
+}
+
 static const char *refuse(const char *version, const char *why)
 {
     strlcpy(s_refused, version, sizeof(s_refused));
@@ -344,6 +362,12 @@ void panel_ota_confirm(void)
         if (!power_flash_blocked() && nvs_open(OTA_SPACE, NVS_READWRITE, &handle) == ESP_OK) {
             nvs_erase_key(handle, "tried");
             nvs_erase_key(handle, "tries");
+            int32_t kept = 0;
+            uint32_t number = running_build_number();
+            nvs_get_i32(handle, "floor", &kept);
+            if (number > (uint32_t) kept && nvs_set_i32(handle, "floor", (int32_t) number) == ESP_OK) {
+                ESP_LOGI(TAG, "build floor raised to %" PRIu32 ": an update built before it is refused", number);
+            }
             nvs_commit(handle);
             nvs_close(handle);
         }
@@ -652,10 +676,15 @@ static const char *download(const char *version, const char *bin)
         return stopped("download refused");
     }
     esp_app_desc_t img;
-    if (esp_https_ota_get_img_desc(h, &img) == ESP_OK
-        && store_version_older(img.version, panel_ota_running_version())) {
-        esp_https_ota_abort(h);
-        return refuse(version, "older than the running version");
+    if (esp_https_ota_get_img_desc(h, &img) == ESP_OK) {
+        /* Read before the signature is checked: a forged number fails esp_https_ota_finish(), a replayed one is refused here. */
+        const char *older = store_version_older(img.version, panel_ota_running_version()) ? "older than the running version"
+            : !store_build_number_ok(img.secure_version, running_build_number(), kept_build_floor())
+            ? "built before the newest image this panel ran" : NULL;
+        if (older) {
+            esp_https_ota_abort(h);
+            return refuse(version, older);
+        }
     }
     bool fell = false;
     esp_err_t result = perform_all(h, &fell);

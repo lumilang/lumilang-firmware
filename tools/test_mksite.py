@@ -89,14 +89,14 @@ def same_fields(line, want):
 
 # --------------------------------------------------------------- stand-in bits
 
-def app_image(version="0.1.0+testpage", project="panel", pad=0x400):
-    """The smallest thing mksite.py accepts as an application image."""
+def app_image(version="0.1.0+testpage", project="panel", pad=0x400, number=6611):
+    """The smallest thing mksite.py accepts as an application image; `number` is its build number (OTA-2)."""
     b = bytearray(b"\0" * pad)
     b[0] = 0xE9
     b[1] = 1
     b[2] = FLASH_MODE
     b[3] = FLASH_SIZE_FREQ
-    struct.pack_into("<I", b, 0x20, 0xABCD5432)
+    struct.pack_into("<II", b, 0x20, 0xABCD5432, number)
     b[0x20 + 16:0x20 + 16 + len(version)] = version.encode()
     b[0x20 + 48:0x20 + 48 + len(project)] = project.encode()
     return bytes(b)
@@ -467,6 +467,17 @@ def test_two_chips_ota_images_share_one_manifest():
         only = json.loads((root / "cvsfl" / "firmware" / "firmware.json").read_text())
         check("without an S3 image the P4 leads and no S3 panel is offered it",
               result.returncode == 0 and only["target"] == "esp32p4" and "chips" not in only, result.stderr.strip()[-200:])
+
+
+def test_an_update_image_without_a_build_number_is_not_published():
+    """Every panel that ran a numbered image refuses an unnumbered one, so it never reaches firmware.json. @req OTA-2"""
+    with tempfile.TemporaryDirectory() as temporary:
+        root = site(Path(temporary))
+        (root / "firmware" / "panel-ota-esp32s3.bin").write_bytes(app_image(number=0))
+        result = run_mksite(root)
+        check("an update image with no build number is refused, and the reason named",
+              result.returncode != 0 and "no build number" in result.stdout + result.stderr
+              and not (root / "cvsfl" / "firmware" / "firmware.json").exists(), result.stderr.strip()[-200:])
 
 
 def test_the_probe_images_name_their_released_builds():
@@ -1258,6 +1269,7 @@ def main():
                test_a_flash_that_skips_otadata_is_refused,
                test_a_missing_part_is_refused,
                test_two_chips_ota_images_share_one_manifest,
+               test_an_update_image_without_a_build_number_is_not_published,
                test_the_owner_install_keeps_nvs_and_names_one_chip,
                test_the_install_page_keeps_pins_out,
                test_no_published_page_takes_its_service_from_its_address,

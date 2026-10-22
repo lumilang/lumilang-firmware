@@ -202,6 +202,19 @@ static void versions(void)
     ok(!store_version_older(NULL, "0.1.2"), "nothing is not older");
 }
 
+/* The floor against replay: a signed image built before the newest this panel ran or kept is refused. @req OTA-2 */
+static void build_numbers(void)
+{
+    ok(store_build_number_ok(6612, 6611, 6611), "a later build installs");
+    ok(store_build_number_ok(6611, 6611, 6611), "the same build installs: one run publishes every set and chip");
+    ok(!store_build_number_ok(6600, 6611, 0), "an older signed build is refused below the running one");
+    ok(!store_build_number_ok(6600, 0, 6611), "and below the kept floor when the running image has no number");
+    ok(!store_build_number_ok(6611, 6000, 6612), "the kept floor holds after a rollback or a hand flash");
+    ok(!store_build_number_ok(0, 6611, 0), "an image with no number is older than any numbered one");
+    ok(store_build_number_ok(0, 0, 0), "a panel that never ran a numbered image takes one without");
+    ok(store_build_number_ok(4000000000u, 6611, 6611), "the number is unsigned");
+}
+
 static void keys(void)
 {
     const char *d[] = {"aaaa", "bbbb"}, *u[] = {"rel.bin", "dev.bin"};
@@ -238,6 +251,7 @@ int main(void)
     apps();
     targets();
     tables();
+    build_numbers();
     versions();
     keys();
     printf("panel store urls: %d checks, %d failures\n", checks, fails);

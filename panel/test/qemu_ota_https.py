@@ -8,9 +8,11 @@ credentials and `ota/url`, so the bench watches the origin and probation needs i
 an image whose origin answers is kept; one whose origin stays dark is rolled back at the bench's 150 s deadline,
 tried again, and refused after three tries without a fourth download; a power cut on probation costs a try, and the
 release is still kept. Then (OTA-2) a second build checking signatures, signed with a throwaway key made here and
-without PSRAM (plugc signs no quad bench): an image signed by a second throwaway key, an unsigned one and one of an
-older base version are each refused, and otadata and the running slot stay byte for byte, so the next boot is the
-same image; an image key A signed then installs, the control that the refusals were not of everything. Full lab only (a NIC). Exit 0 when every check passed.
+without PSRAM (plugc signs no quad bench): an image signed by a second throwaway key, an unsigned one, one of an
+older base version and a replayed key-A build numbered below the running one are each refused, and otadata and the
+running slot stay byte for byte, so the next boot is the same image; an image key A signed then installs, the control
+that the refusals were not of everything; with that image's build number kept in NVS, the older slot booted by hand
+refuses a build numbered between the two. Full lab only (a NIC). Exit 0 when every check passed.
 
 @req OTA-4 @req OTA-1 @req OTA-2
 """
@@ -209,24 +211,32 @@ def region(flash, where):
     return flash.read_bytes()[offset:offset + size]
 
 
+RUNNING_NUMBER = 200                                 # s1's build number; s5 is one past it
+
+
+def stamped(source, path, version, number, key):
+    """`source` copied to `path` as `version` with build `number`, signed with the PEM at `key` unless None."""
+    shutil.copy2(source, path)
+    plugc.stamp_version(path, version, number)
+    if key:
+        sign(path, key)
+    return path, version
+
+
 def refused(work, keys):
-    print("4. signed by another key, unsigned, older: each refused, otadata and the running slot untouched", flush=True)
+    print("4. signed by another key, unsigned, older, a replayed older build: each refused, otadata and the running slot untouched", flush=True)
     stem = (work / "signed.bin").read_bytes()[plugc.VERSION_FIELD].split(b"\0")[0].decode().rsplit(".", 1)[0]
     rest = stem.split("+", 1)[1]
-    running = work / "app-s1.bin"
-    shutil.copy2(work / "signed.bin", running)
-    plugc.stamp_version(running, f"{stem}.s1")
-    sign(running, keys["a"])
+    running, _ = stamped(work / "signed.bin", work / "app-s1.bin", f"{stem}.s1", RUNNING_NUMBER, keys["a"])
+    later, replay = RUNNING_NUMBER + 1, "built before the newest image this panel ran"
     offers = []
-    for name, version, key, why in (("another key", f"{stem}.s2", keys["b"], "not signed by this panel's key"),
-                                    ("no signature", f"{stem}.s3", None, "not signed by this panel's key"),
-                                    ("an older version", f"0.0.1+{rest}.s4", keys["a"], "older than the running version")):
+    for name, version, key, number, why in (
+            ("another key", f"{stem}.s2", keys["b"], later, "not signed by this panel's key"),
+            ("no signature", f"{stem}.s3", None, later, "not signed by this panel's key"),
+            ("an older version", f"0.0.1+{rest}.s4", keys["a"], later, "older than the running version"),
+            ("a replayed older build", f"{stem}.s6", keys["a"], RUNNING_NUMBER - 100, replay)):
         path = work / f"app-{version.rsplit('.', 1)[1]}.bin"
-        shutil.copy2(work / "signed.bin", path)
-        plugc.stamp_version(path, version)
-        if key:
-            sign(path, key)
-        offers.append((name, (path, version), why))
+        offers.append((name, stamped(work / "signed.bin", path, version, number, key), why))
     flash = flash_image(work, running, SIGNED_BUILD)
     board = Board(flash, psram=False)
     try:
@@ -244,15 +254,21 @@ def refused(work, keys):
             board = Board(flash, psram=False)
             check(board.running(300) == f"{stem}.s1", f"{name}: the next boot is s1 again")
         print("5. and the same bench takes an image its own key signed, so the refusals above were not of everything", flush=True)
-        good = work / "app-s5.bin"
-        shutil.copy2(work / "signed.bin", good)
-        plugc.stamp_version(good, f"{stem}.s5")
-        sign(good, keys["a"])
         before = region(flash, OTADATA)
-        Origin.offer = (good, f"{stem}.s5")
-        check(installed(board, f"{stem}.s5") and board.wait(KEPT, 300) is not None, "s5, signed by key A, installs and is kept")
+        Origin.offer = stamped(work / "signed.bin", work / "app-s5.bin", f"{stem}.s5", later, keys["a"])
+        check(installed(board, f"{stem}.s5") and board.wait(KEPT, 300) is not None, "s5, signed by key A and numbered later, installs and is kept")
+        check(board.wait(rf"build floor raised to {later}\b", 60) is not None, f"and keeps {later} as its floor")
         board.stop()
         check(region(flash, OTADATA) != before, "and otadata changed, so the comparison above sees a write")
+        print("6. the floor outlives the image: s1 booted again by hand refuses a build numbered between s1 and s5", flush=True)
+        blob = bytearray(flash.read_bytes())
+        blob[OTADATA[0]:sum(OTADATA)] = b"\xff" * OTADATA[1]   # blank otadata boots ota_0, s1; NVS keeps s5's number
+        flash.write_bytes(blob)
+        board = Board(flash, psram=False)
+        check(board.running(300) == f"{stem}.s1", "blank otadata boots s1 from ota_0")
+        Origin.offer = stamped(work / "signed.bin", work / "app-s7.bin", f"{stem}.s7", RUNNING_NUMBER, keys["a"])
+        line = board.wait(rf"{re.escape(Origin.offer[1])} refused: ", 600)
+        check(line is not None and replay in line, f"s7, numbered as s1 but below s5's kept floor, refused ({line.split('refused: ')[1] if line else 'no refusal seen'})")
     finally:
         board.stop()
         (work / "console-signed.log").write_text("\n".join(board.log) + "\n")
