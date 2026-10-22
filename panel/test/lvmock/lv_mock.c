@@ -705,6 +705,9 @@ int32_t lv_obj_get_style_width(const lv_obj_t *o, lv_style_selector_t s) { (void
 int32_t lv_obj_get_style_height(const lv_obj_t *o, lv_style_selector_t s) { (void) s; return o ? o->h : 0; }
 int32_t lv_obj_get_style_min_width(const lv_obj_t *o, lv_style_selector_t s) { (void) o; (void) s; return 0; }
 int32_t lv_obj_get_style_min_height(const lv_obj_t *o, lv_style_selector_t s) { (void) o; (void) s; return 0; }
+uint32_t lv_obj_get_style_layout(const lv_obj_t *o, lv_style_selector_t s) { (void) o; (void) s; return LV_LAYOUT_NONE; }
+lv_grid_align_t lv_obj_get_style_grid_cell_x_align(const lv_obj_t *o, lv_style_selector_t s) { (void) o; (void) s; return LV_GRID_ALIGN_START; }
+lv_grid_align_t lv_obj_get_style_grid_cell_y_align(const lv_obj_t *o, lv_style_selector_t s) { (void) o; (void) s; return LV_GRID_ALIGN_START; }
 int32_t lv_obj_get_style_pad_bottom(const lv_obj_t *o, lv_style_selector_t s) { (void) s; return o ? o->pad_bottom : 0; }
 int32_t lv_obj_get_style_pad_right(const lv_obj_t *o, lv_style_selector_t s) { (void) s; return o ? o->pad_right : 0; }
 int32_t lv_obj_get_style_pad_row(const lv_obj_t *o, lv_style_selector_t s) { (void) s; return o ? o->pad_row : 0; }

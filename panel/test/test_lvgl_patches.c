@@ -1,9 +1,8 @@
 /* panel/main/patches/lvgl/ on the host LVGL.
- * 0001: a rotated image whose scratch rows the pool cannot hold fails its draw task, the frame
- * still renders, and the image draws again once the pool has room. Unpatched, the same frame dies
- * in LV_ASSERT_MALLOC (abort). @req CAP-1
- * 0007: the circle cache outlives a refresh, and a radius no longer drawn is the one replaced.
- * 0008: a glyph is expanded only in the rows its draw reads. */
+ * 0001: a rotated image the pool cannot hold scratch rows for fails its draw task, the frame still renders (CAP-1).
+ * 0007: the circle cache outlives a refresh. 0008: a glyph is expanded only in the rows its draw reads.
+ * 0012-0014 (UI-92): growing boxes drop held areas before the 33rd, a scroller's bar follows its content, and the
+ * 33rd area joins the kept ones into their bounds, not the screen. */
 #include <stdio.h>
 #include <stdlib.h>
 
@@ -124,6 +123,84 @@ static void glyph_rows(void)
     expect(glyphs > 150 && bad == 0, "a glyph's rows in the window match the whole expansion, and no other row is written (0008)");
 }
 
+/* A display drawn in 10-line bands, as a panel draws, for the invalid-area tests; the default one is restored after. */
+static lv_display_t *band_display(void)
+{
+    static uint16_t band[W * 10];
+    lv_display_t *d = lv_display_create(W, H);
+    lv_display_set_buffers(d, band, NULL, sizeof band, LV_DISPLAY_RENDER_MODE_PARTIAL);
+    lv_display_set_flush_cb(d, flush);
+    return d;
+}
+
+static void band_done(lv_display_t *d, lv_display_t *was)
+{
+    lv_refr_now(d);
+    lv_display_delete(d);
+    lv_display_set_default(was);
+}
+
+/* Twenty bars that each grow in one update: each old box lies inside its new one. Unpatched, the 40 areas pass
+ * LVGL's 32 and the whole screen is kept; with 0012 the 33rd drops the sixteen old boxes the grown ones hold, and
+ * no area past the bars is kept. */
+static void inv_held(void)
+{
+    lv_display_t *was = lv_display_get_default(), *d = band_display();
+    lv_refr_now(d);
+    for (int32_t i = 0; i < 20; i++) {
+        lv_area_t old = { 2, i * 4, 4, i * 4 + 1 }, grown = { 2, i * 4, 8 + i, i * 4 + 1 };
+        lv_inv_area(d, &old);
+        lv_inv_area(d, &grown);
+    }
+    lv_area_t bars = { 2, 0, 27, 77 };
+    bool in = true;
+    for (uint32_t i = 0; i < d->inv_p; i++) in &= lv_area_is_in(&d->inv_areas[i], &bars, 0);
+    expect(d->inv_p == 24 && in, "twenty bars that grow keep 24 areas on the bars, not the screen");
+    lv_area_t apart = { 100, 100, 101, 101 };
+    lv_inv_area(d, &apart);
+    expect(d->inv_p == 25, "an area holding none of them is added as before");
+    band_done(d, was);
+}
+
+/* Five cards in a scrolled column, the third below the fold. It shrinks: the cards after it move up by the layout,
+ * what the column spans shrinks and its bar grows. Unpatched, nothing invalidates the grown bar. */
+static void bars_follow(void)
+{
+    lv_display_t *was = lv_display_get_default(), *d = band_display();
+    lv_obj_t *list = lv_obj_create(lv_display_get_screen_active(d));
+    lv_obj_set_size(list, W, H);
+    lv_obj_set_flex_flow(list, LV_FLEX_FLOW_COLUMN);
+    lv_obj_set_scrollbar_mode(list, LV_SCROLLBAR_MODE_ON);
+    lv_obj_t *card[5];
+    for (int i = 0; i < 5; i++) {
+        card[i] = lv_obj_create(list);
+        lv_obj_set_size(card[i], W - 40, 100);
+    }
+    lv_refr_now(d);
+    lv_obj_set_height(card[2], 40);
+    lv_obj_update_layout(list);
+    lv_area_t hor, ver;
+    lv_obj_get_scrollbar_area(list, &hor, &ver);
+    bool held = false;
+    for (uint32_t i = 0; i < d->inv_p; i++) held |= lv_area_is_in(&ver, &d->inv_areas[i], 0);
+    expect(lv_area_get_size(&ver) > 0 && held, "a card below the fold that shrinks redraws the bar where it now is");
+    band_done(d, was);
+}
+
+/* Thirty-three boxes apart, all in the top left quarter: the 33rd leaves one area, their bounds, not the screen. */
+static void overflow_joins(void)
+{
+    lv_display_t *was = lv_display_get_default(), *d = band_display();
+    lv_refr_now(d);
+    for (int32_t i = 0; i < 33; i++) {
+        lv_area_t a = { (i % 11) * 6, (i / 11) * 6, (i % 11) * 6 + 2, (i / 11) * 6 + 2 };
+        lv_inv_area(d, &a);
+    }
+    lv_area_t box = { 0, 0, 10 * 6 + 2, 2 * 6 + 2 };
+    expect(d->inv_p == 1 && lv_area_is_equal(&d->inv_areas[0], &box), "a 33rd area joins all into their bounds, not the screen");
+    band_done(d, was);
+}
+
 int main(void)
 {
     lv_init();
@@ -132,6 +209,9 @@ int main(void)
     lv_display_set_flush_cb(d, flush);
     circle_cache(lv_screen_active());
     glyph_rows();
+    inv_held();
+    bars_follow();
+    overflow_joins();
 
     for (int i = 0; i < IMG * IMG; i++)
         pixels[i] = 0xF800; /* red */

@@ -526,6 +526,11 @@ int32_t lv_obj_get_style_height(const lv_obj_t *o, lv_style_selector_t s);
 /* Minimums are not kept: 0, never LV_SIZE_CONTENT. */
 int32_t lv_obj_get_style_min_width(const lv_obj_t *o, lv_style_selector_t s);
 int32_t lv_obj_get_style_min_height(const lv_obj_t *o, lv_style_selector_t s);
+/* Layouts and grid cells are not kept: no layout, so no cell is stretched (lumilang_virt.inc hugs_axis_of()). */
+enum { LV_LAYOUT_NONE, LV_LAYOUT_FLEX, LV_LAYOUT_GRID };
+uint32_t lv_obj_get_style_layout(const lv_obj_t *o, lv_style_selector_t s);
+lv_grid_align_t lv_obj_get_style_grid_cell_x_align(const lv_obj_t *o, lv_style_selector_t s);
+lv_grid_align_t lv_obj_get_style_grid_cell_y_align(const lv_obj_t *o, lv_style_selector_t s);
 int32_t lv_obj_get_style_pad_bottom(const lv_obj_t *o, lv_style_selector_t s);
 int32_t lv_obj_get_style_pad_right(const lv_obj_t *o, lv_style_selector_t s);
 int32_t lv_obj_get_style_pad_row(const lv_obj_t *o, lv_style_selector_t s);
