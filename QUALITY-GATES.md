@@ -56,6 +56,7 @@ applied. Not repeated per row below; assume it unless stated otherwise.
 | `panel/test/lvglcmp/suite.py check` | a document's rendered pixels, or its RAM/instruction cost, drifting from a previously-accepted baseline | ratchet (framebuffer digest + cost figures) | `lvglcmp ratchet (CAP-3)` — *What a document costs against the same screen written by hand* | CAP-3 |
 | `tools/memhistory.py check` | the renderer's LVGL pool high water or heap (live, peak) for the example documents moving from `benchmarks/memory-baseline.json` by more than max(16 B, 0.5%): UP (regression), or DOWN when the change under test made the saving and did not record it | ratchet | `the OS, booted on a host` — *What a document costs the renderer, held to its baseline* | CAP-3 |
 | `tools/memhistory.py verify` | the baseline and `benchmarks/memory-history.csv` committed apart (no build) | hard check | `probe logic and board data` — *Memory history tests and baseline agreement* | CAP-3 |
+| `tools/imagebudget.py check` | a shipped image (esp32s3, esp32p4, each 4 MB class) whose flash code, read-only data, static DRAM or IRAM moves past `benchmarks/image-budget.json` (code 256 B, read-only data 1 KiB, RAM 32 B): up without a register id and a `Budget:` line in the PR body, down without the saving recorded; a baselined figure no longer measured; an image within 64 KiB of its slot | ratchet (`record --why`, one line the check prints) | `panel app` - *Flash and internal RAM held to their baseline* (0.5 s an image, the job's own link maps) | CAP-7 |
 
 ## Built, not yet a gate
 
