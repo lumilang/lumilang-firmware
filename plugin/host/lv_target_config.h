@@ -8,8 +8,8 @@
  * the firmware did. Nothing here is a choice; every line is a copy.
  *
  * source: panel/sets/esp32s3/base/sdkconfig
- * digest: b47c81ca1ed12a68
- * options: 108
+ * digest: 82b16bcbb027322e
+ * options: 103
  *
  * Stale? `plugin/host/lvconf.py check` re-derives it from the most
  * recently built set and fails on any difference.
@@ -98,19 +98,14 @@
 #define CONFIG_LV_USE_ARC 1
 #define CONFIG_LV_USE_BAR 1
 #define CONFIG_LV_USE_BUTTON 1
-#define CONFIG_LV_USE_BUTTONMATRIX 1
 #define CONFIG_LV_USE_CHART 1
 #define CONFIG_LV_USE_IMAGE 1
-#define CONFIG_LV_USE_KEYBOARD 1
 #define CONFIG_LV_USE_LABEL 1
-#define CONFIG_LV_LABEL_LONG_TXT_HINT 1
 #define CONFIG_LV_LABEL_WAIT_CHAR_COUNT 3
 #define CONFIG_LV_USE_LINE 1
 #define CONFIG_LV_USE_SCALE 1
 #define CONFIG_LV_USE_SLIDER 1
 #define CONFIG_LV_USE_SWITCH 1
-#define CONFIG_LV_USE_TEXTAREA 1
-#define CONFIG_LV_TEXTAREA_DEF_PWD_SHOW_TIME 1500
 #define CONFIG_LV_LUMIS_DEFAULT_DRIVER_LETTER 0
 #define CONFIG_LV_USE_SYSMON 1
 #define CONFIG_LV_USE_PERF_MONITOR 1

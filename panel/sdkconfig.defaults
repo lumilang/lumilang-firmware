@@ -256,14 +256,17 @@ CONFIG_LV_USE_SPAN=n
 # lv_label keeps 12 B of line hint per label for texts over 1,024 px tall, which no panel here draws; LumiLang texts are not lv_labels (benchmarks/own-text-object.yml).
 # CONFIG_LV_LABEL_LONG_TXT_HINT is not set
 
-# LVGL widgets nothing here creates (kept: buttonmatrix under lv_keyboard, line under lv_scale). A Kconfig `select` can switch one back on: read the built sdkconfig.
+# @req CAP-8
+# LVGL widgets nothing here creates (kept: line under lv_scale). A Kconfig `select` can switch one back on: read the built sdkconfig.
 CONFIG_LV_USE_ANIMIMG=n
 CONFIG_LV_USE_ARCLABEL=n
+CONFIG_LV_USE_BUTTONMATRIX=n
 CONFIG_LV_USE_CALENDAR=n
 CONFIG_LV_USE_CANVAS=n
 CONFIG_LV_USE_CHECKBOX=n
 CONFIG_LV_USE_DROPDOWN=n
 CONFIG_LV_USE_IMAGEBUTTON=n
+CONFIG_LV_USE_KEYBOARD=n
 CONFIG_LV_USE_LED=n
 CONFIG_LV_USE_LIST=n
 CONFIG_LV_USE_MENU=n
@@ -273,12 +276,13 @@ CONFIG_LV_USE_SPINBOX=n
 CONFIG_LV_USE_SPINNER=n
 CONFIG_LV_USE_TABLE=n
 CONFIG_LV_USE_TABVIEW=n
+CONFIG_LV_USE_TEXTAREA=n
 CONFIG_LV_USE_TILEVIEW=n
 CONFIG_LV_USE_WIN=n
 # Colour formats no layer, image or display here uses (kept: RGB888 for gradient fills, ARGB8888 and its PREMULTIPLIED form for layers, RGB565_SWAPPED for swap_bytes boards, I1 and L8 for e-paper). harness.py ref_lv_config turns XRGB8888 back on for its 32-bit frames.
 CONFIG_LV_DRAW_SW_SUPPORT_AL88=n
 CONFIG_LV_DRAW_SW_SUPPORT_XRGB8888=n
-# Themes nothing calls (the default theme is lv_display_create's own) and the textarea's text selection, which stays off unless asked for.
+# Themes nothing calls (the default theme is lv_display_create's own) and label text selection.
 CONFIG_LV_USE_THEME_SIMPLE=n
 CONFIG_LV_USE_THEME_MONO=n
 CONFIG_LV_LABEL_TEXT_SELECTION=n

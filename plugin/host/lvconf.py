@@ -119,7 +119,7 @@ def committed_pairs():
 
 
 def cmd_generate(a):
-    src = Path(a.sdkconfig) if a.sdkconfig else newest_sdkconfig()
+    src = Path(a.sdkconfig).resolve() if a.sdkconfig else newest_sdkconfig()
     if not src or not src.exists():
         print("no target sdkconfig to derive from. Compose one set first:\n"
               "  python3 plugin/plugc.py build calculator --name hostcfg",
@@ -142,7 +142,7 @@ def cmd_check(a):
         print(f"{HEADER.relative_to(ROOT)} is missing; run `lvconf.py generate`",
               file=sys.stderr)
         return 1
-    src = Path(a.sdkconfig) if a.sdkconfig else newest_sdkconfig()
+    src = Path(a.sdkconfig).resolve() if a.sdkconfig else newest_sdkconfig()
     if not src or not src.exists():
         # Not a failure. A checkout that has never built a set has nothing to
         # compare against, and saying so is more useful than inventing a
