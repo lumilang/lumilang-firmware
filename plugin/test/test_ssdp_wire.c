@@ -1,34 +1,12 @@
 /* @req PLG-45
- *
- * cap_ssdp_search() against a real UDP socket on loopback.
- *
- * Compiles plugin/caps/cap_ssdp/cap_ssdp.c unchanged - the same compiled
- * function android/native/android_os.c's panel_ssdp() and every plugin that
- * discovers over SSDP call through, not a model of it - against a tiny
- * responder this file forks on the far end of 127.0.0.1. No multicast, no
- * board, no emulator:
- *
- *     cd plugin/test
- *     cc -Wall -Wextra -Werror -o test_ssdp_wire test_ssdp_wire.c \
- *        ../caps/cap_ssdp/cap_ssdp.c ../host/fakes/fake_cap_tcp.c \
- *        -I../caps/cap_ssdp/include -I../caps/cap_tcp/include \
- *        -I../host/shim -I../host/fakes \
- *        -DCAP_SSDP_ADDR='"127.0.0.1"' -DCAP_SSDP_PORT=41900
- *     ./test_ssdp_wire
- *
- * What this proves: a real, spec-shaped reply parses; a responder that
- * drops all but the last of the retried M-SEARCHes is still found; a
- * responder that answers every retry is reported once. The PR this shipped
- * in ran the middle case against the file before PLG-45's fix and recorded
- * it failing (ESP_ERR_NOT_FOUND) - a regression test is only as good as
- * having watched it fail. The send-side refusal (all 3 attempts fail) is a
- * different destination, so it is test_ssdp_send_fail.c, a sibling file,
- * rather than a fourth case here.
+ * cap_ssdp_search(), unchanged, against a forked UDP responder on loopback:
+ * a real reply parses, a responder heard only on the 3rd retry is found, and
+ * one answering every retry is reported once. Build: plugin/test/host_tests.sh.
  */
-#include <signal.h>
 #include <stdbool.h>
 #include <stdint.h>
 #include <stdio.h>
+#include <stdlib.h>
 #include <string.h>
 #include <sys/socket.h>
 #include <sys/time.h>
@@ -40,11 +18,7 @@
 #include "esp_log.h"
 #include "esp_timer.h"
 
-/* The two globals cap_ssdp.c links against on a device (esp_log's level
- * knob, esp_timer's clock) and gets from host_shim.c in the full harness.
- * This test needs neither the FreeRTOS queue emulation nor the task
- * scheduler that the rest of host_shim.c carries, so it supplies just these
- * two rather than link the whole file. */
+/* cap_ssdp.c's two links into host_shim.c, without its FreeRTOS emulation. */
 esp_log_level_t host_log_level = ESP_LOG_WARN;
 
 int64_t esp_timer_get_time(void)
@@ -80,122 +54,132 @@ static void ok(int cond, const char *what)
 
 typedef enum { REPLY_EVERY_DATAGRAM, REPLY_THIRD_DATAGRAM_ONLY } responder_mode_t;
 
-/* A UDP responder on CAP_SSDP_PORT, run in a forked child. REPLY_THIRD_
- * DATAGRAM_ONLY drops the first two datagrams from a source and answers the
- * third, modelling the loss reference-implementations/sonos/README.md
- * measured against a real, actively-playing Sonos zone (9 of 12 solo
- * M-SEARCHes answered). Exits after `budget` datagrams so the parent's
- * waitpid() has something finite to wait for. */
-static void responder(responder_mode_t mode, int budget)
+#define STOP_DATAGRAM "stop"
+
+/* Until STOP_DATAGRAM or 5 s idle; the third-only mode is the Sonos loss PLG-45 measured. */
+static void responder(int responder_socket, responder_mode_t mode)
 {
-    int fd = socket(AF_INET, SOCK_DGRAM, 0);
-    struct sockaddr_in addr = {
-        .sin_family = AF_INET,
-        .sin_port = htons(CAP_SSDP_PORT),
-        .sin_addr.s_addr = htonl(INADDR_LOOPBACK),
-    };
-    if (fd < 0 || bind(fd, (struct sockaddr *) &addr, sizeof(addr)) < 0) {
-        _exit(1);
-    }
+    struct timeval idle = { .tv_sec = 5 };
+    setsockopt(responder_socket, SOL_SOCKET, SO_RCVTIMEO, &idle, sizeof(idle));
     int received = 0;
-    while (received < budget) {
-        char buf[512];
+    for (;;) {
+        char datagram[512];
         struct sockaddr_in from;
-        socklen_t fromlen = sizeof(from);
-        int n = recvfrom(fd, buf, sizeof(buf), 0,
-                          (struct sockaddr *) &from, &fromlen);
-        if (n <= 0) {
-            continue;
+        socklen_t from_length = sizeof(from);
+        int length = recvfrom(responder_socket, datagram, sizeof(datagram), 0,
+                              (struct sockaddr *) &from, &from_length);
+        if (length < 0) {
+            break;
+        }
+        if (length == (int) strlen(STOP_DATAGRAM)
+            && memcmp(datagram, STOP_DATAGRAM, length) == 0) {
+            break;
         }
         received++;
         if (mode == REPLY_THIRD_DATAGRAM_ONLY && received < 3) {
             continue;
         }
-        sendto(fd, REAL_REPLY, strlen(REAL_REPLY), 0,
-               (struct sockaddr *) &from, fromlen);
+        sendto(responder_socket, REAL_REPLY, strlen(REAL_REPLY), 0,
+               (struct sockaddr *) &from, from_length);
     }
-    close(fd);
+    close(responder_socket);
     _exit(0);
 }
 
-static pid_t spawn_responder(responder_mode_t mode, int budget)
+static struct sockaddr_in responder_address(void)
 {
+    struct sockaddr_in address = {
+        .sin_family = AF_INET,
+        .sin_port = htons(CAP_SSDP_PORT),
+        .sin_addr.s_addr = htonl(INADDR_LOOPBACK),
+    };
+    return address;
+}
+
+/* Bound before fork: the three back-to-back M-SEARCHes can land before a child binds. */
+static pid_t spawn_responder(responder_mode_t mode)
+{
+    int responder_socket = socket(AF_INET, SOCK_DGRAM, 0);
+    struct sockaddr_in address = responder_address();
+    if (responder_socket < 0
+        || bind(responder_socket, (struct sockaddr *) &address,
+                sizeof(address)) < 0) {
+        perror("  FAIL  binding the responder to CAP_SSDP_PORT");
+        exit(1);
+    }
     pid_t pid = fork();
     if (pid == 0) {
-        responder(mode, budget);
+        responder(responder_socket, mode);
     }
-    usleep(50 * 1000);   /* let the child bind before the parent sends */
+    close(responder_socket);
     return pid;
 }
 
-/* cap_ssdp_search() gives up on its own deadline; the responder does not -
- * it is still waiting for its `budget`th datagram when a test is exercising
- * the very bug that means fewer than `budget` were ever sent. Reap it by
- * hand rather than block a test suite on a stuck child. */
-static void reap(pid_t pid)
+static void stop_responder(pid_t pid)
 {
-    kill(pid, SIGTERM);
+    int sender = socket(AF_INET, SOCK_DGRAM, 0);
+    struct sockaddr_in address = responder_address();
+    sendto(sender, STOP_DATAGRAM, strlen(STOP_DATAGRAM), 0,
+           (struct sockaddr *) &address, sizeof(address));
+    close(sender);
     int status;
     waitpid(pid, &status, 0);
 }
 
 typedef struct {
-    int  n;
+    int  count;
     char location[192];
     char usn[128];
 } hits_t;
 
 static bool record_hit(const char *location, const char *usn, void *user)
 {
-    hits_t *h = user;
-    h->n++;
-    snprintf(h->location, sizeof(h->location), "%s", location);
-    snprintf(h->usn, sizeof(h->usn), "%s", usn ? usn : "");
+    hits_t *hits = user;
+    hits->count++;
+    snprintf(hits->location, sizeof(hits->location), "%s", location);
+    snprintf(hits->usn, sizeof(hits->usn), "%s", usn ? usn : "");
     return true;
 }
 
-/* Every case shares this shape: stand up a responder, run the real search
- * against it, tear the responder down. Only `mode`/`budget` and the
- * resulting assertions differ between cases. */
-static esp_err_t run_search(responder_mode_t mode, int budget, hits_t *h)
+static esp_err_t run_search(responder_mode_t mode, hits_t *hits)
 {
-    pid_t pid = spawn_responder(mode, budget);
-    esp_err_t rc = cap_ssdp_search("ssdp:all", 500, record_hit, h);
-    reap(pid);
-    return rc;
+    pid_t pid = spawn_responder(mode);
+    esp_err_t result = cap_ssdp_search("ssdp:all", 500, record_hit, hits);
+    stop_responder(pid);
+    return result;
 }
 
 static void case_parse_correctness(void)
 {
-    hits_t h = {0};
-    esp_err_t rc = run_search(REPLY_EVERY_DATAGRAM, 3, &h);
+    hits_t hits = {0};
+    esp_err_t result = run_search(REPLY_EVERY_DATAGRAM, &hits);
 
-    ok(rc == ESP_OK, "a real, spec-shaped reply is found");
-    ok(strcmp(h.location,
+    ok(result == ESP_OK, "a real, spec-shaped reply is found");
+    ok(strcmp(hits.location,
               "http://127.0.0.1:1400/xml/device_description.xml") == 0,
        "LOCATION is parsed correctly");
-    ok(strcmp(h.usn,
+    ok(strcmp(hits.usn,
               "uuid:RINCON_TEST::urn:schemas-upnp-org:device:ZonePlayer:1")
        == 0, "USN is parsed correctly");
 }
 
 static void case_retry_recovers_loss(void)
 {
-    hits_t h = {0};
-    esp_err_t rc = run_search(REPLY_THIRD_DATAGRAM_ONLY, 3, &h);
+    hits_t hits = {0};
+    esp_err_t result = run_search(REPLY_THIRD_DATAGRAM_ONLY, &hits);
 
-    ok(rc == ESP_OK,
+    ok(result == ESP_OK,
        "a responder answering only the 3rd retried M-SEARCH is still found");
-    ok(h.n == 1, "...and reported exactly once");
+    ok(hits.count == 1, "...and reported exactly once");
 }
 
 static void case_dedup_holds(void)
 {
-    hits_t h = {0};
-    esp_err_t rc = run_search(REPLY_EVERY_DATAGRAM, 3, &h);
+    hits_t hits = {0};
+    esp_err_t result = run_search(REPLY_EVERY_DATAGRAM, &hits);
 
-    ok(rc == ESP_OK, "a responder answering all 3 retries is found");
-    ok(h.n == 1, "...and reported once, not three times");
+    ok(result == ESP_OK, "a responder answering all 3 retries is found");
+    ok(hits.count == 1, "...and reported once, not three times");
 }
 
 int main(void)

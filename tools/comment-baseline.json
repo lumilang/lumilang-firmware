@@ -4716,12 +4716,6 @@
    "lines": 20,
    "words": 123
   },
-  "plugin/test/test_ssdp_wire.c::33980913fc": {
-   "file": "plugin/test/test_ssdp_wire.c",
-   "line": 1,
-   "lines": 27,
-   "words": 192
-  },
   "plugin/test/test_store_loop.sh::bd909f1a70": {
    "file": "plugin/test/test_store_loop.sh",
    "line": 1,
