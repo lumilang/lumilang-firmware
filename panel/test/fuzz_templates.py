@@ -13,8 +13,9 @@ lumilangexpand.js writes each out; a state gives every key the written-out copy
 reads a value. test_lumilang_templates.c, built with ASan and UBSan, then holds
 template and written out to the same widgets, bound properties, ease slots,
 state reads, patch, ids and verbs, drags, taps and node ceiling, and
-render_harness to the same pixels at 320x240. `--record` keeps each failing
-document in the seeds directory, to be replayed on every later run.
+render_harness to the same pixels at 320x240. A document's state is drawn from
+its own seed. `--record` keeps each failing document in the seeds directory with
+the state it failed under (`seedN.state.json`), to be replayed on every later run.
 
 @req UI-58 @req UI-76
 """
@@ -203,17 +204,25 @@ def state_of(wide, seed):
     return st
 
 
+def kept_state(doc):
+    """Where the state a kept document failed under sits: beside it, as seedN.state.json."""
+    return doc.with_name(doc.name.replace(".lumi.json", ".state.json"))
+
+
 def write_cases(tmp, docs):
-    """The LUMILANG_CASES lines, and (template, written out, state) for each document lumilangcheck accepts."""
-    lines, cases = [], []
+    """The LUMILANG_CASES lines, (template, written out, state) for each document lumilangcheck accepts, and each state."""
+    lines, cases, states = [], [], {}
     for i, d in enumerate(docs):
         wide = tmp / f"{i}.wide.json"
         if not wide.read_text():
             continue   # the oracle refuses it too big: lumis_build() refuses alike (test_lumilang_scope)
-        st = state_of(json.loads(wide.read_text()), i)
+        kept = kept_state(d)
+        state = (json.loads(kept.read_text()) if kept.exists()
+                 else state_of(json.loads(wide.read_text()), int(re.sub(r"\D", "", d.name) or 0)))
         s0, s1 = tmp / f"{i}.s0.json", tmp / f"{i}.s1.json"
-        s0.write_text(json.dumps(st))
-        s1.write_text(json.dumps({k: (v + 1 if isinstance(v, int) else v) for k, v in st.items()}))
+        states[d] = s0
+        s0.write_text(json.dumps(state))
+        s1.write_text(json.dumps({key: (value + 1 if isinstance(value, int) else value) for key, value in state.items()}))
         # One lumilangcheck refuses (a scoped name past its limits, which the device now accepts)
         # is held only to itself: still run, under ASan, never compared.
         held = (tmp / f"{i}.ok").read_text() == "1"
@@ -221,7 +230,7 @@ def write_cases(tmp, docs):
         if held:
             cases.append((d, wide, s0))
     case_file(tmp, lines)
-    return lines, cases
+    return lines, cases, states
 
 
 def differ(tmp, d, wide, s0):
@@ -235,11 +244,19 @@ def differ(tmp, d, wide, s0):
     return shots[0] != shots[1]
 
 
+def record_failures(bad, states):
+    """Each failing document, with the state it failed under, into the seeds directory."""
+    SEEDS.mkdir(exist_ok=True)
+    for d in bad:
+        (SEEDS / d.name).write_text(d.read_text())
+        kept_state(SEEDS / d.name).write_text(states[d].read_text())
+
+
 def main():
     ap = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     ap.add_argument("--runs", type=int, default=300)
     ap.add_argument("--seed", type=int, default=None)
-    ap.add_argument("--record", action="store_true", help="keep each failing document in the seeds directory")
+    ap.add_argument("--record", action="store_true", help="keep each failing document, with the state it failed under, in the seeds directory")
     ap.add_argument("--no-pixels", action="store_true", help="skip the render_harness comparison")
     a = ap.parse_args()
     base = a.seed if a.seed is not None else int(time.time())
@@ -251,7 +268,7 @@ def main():
         p.write_text(json.dumps(Gen(base + i).doc()))
         docs.append(p)
     node(EXPAND, tmp, *docs)
-    lines, cases = write_cases(tmp, docs)
+    lines, cases, states = write_cases(tmp, docs)
     rc = run("test_lumilang_templates", __doc__, {"LUMILANG_CASES": str(tmp / "cases"), "LUMILANG_FAILED": str(tmp / "failed")},
              cflags=("-DLUMILANG_READ_TRACE", "-fsanitize=address,undefined",
                      "-fno-omit-frame-pointer", "-fno-sanitize-recover=all", "-g"))
@@ -261,9 +278,7 @@ def main():
     failed = tmp / "failed"
     bad = pix | ({Path(x) for x in failed.read_text().split()} if failed.exists() else set())
     if a.record:
-        SEEDS.mkdir(exist_ok=True)
-        for d in bad:
-            (SEEDS / d.name).write_text(d.read_text())
+        record_failures(bad, states)
     print(f"fuzz_templates: {len(lines)} document(s), {len(cases)} lumilangcheck accepts compared, pixels "
           f"{'skipped' if a.no_pixels else f'{len(pix)} differ'}, the C checks {'failed' if rc else 'passed'}")
     for d in sorted(bad):
