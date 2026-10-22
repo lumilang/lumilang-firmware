@@ -1,9 +1,7 @@
-/* panel/main/patches/lvgl/ on the host LVGL.
- * 0001: a rotated image the pool cannot hold scratch rows for fails its draw task, the frame still renders (CAP-1).
- * 0007: the circle cache outlives a refresh. 0008: a glyph is expanded only in the rows its draw reads.
- * 0012-0014 (UI-92): growing boxes drop held areas before the 33rd, a scroller's bar follows its content, and the
- * 33rd area joins the kept ones into their bounds, not the screen. 0015: a scale reads its tick geometry once a draw
- * and skips the ticks outside the band it draws. */
+/* panel/main/patches/lvgl/ on the host LVGL. 0001 (CAP-1): a rotated image the pool cannot hold scratch rows for
+ * fails its draw task. 0007: the circle cache outlives a refresh. 0008: a glyph expands only the rows drawn.
+ * 0012-0014 (UI-92): held areas, scrollbars, the 33rd area joined into bounds. 0015 (UI-31): a scale skips ticks
+ * outside its band. 0017 (UI-95): a masked fill at an opacity skips four uncovered pixels at once. */
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -203,6 +201,49 @@ static void overflow_joins(void)
     band_done(d, was);
 }
 
+/* 0017 (@req UI-95): random masks with runs of zeros, at every mask alignment, widths 1-37, 1-3 rows and opacities
+ * 1-252, filled through the word-skipping loop to the pixels of the same fill done one pixel a call. */
+static void masked_opacity_fill(lv_draw_sw_blend_fill_dsc_t *fill_descriptor, uint16_t *destination,
+                                const lv_opa_t *mask, int width, int rows, int stride)
+{
+    fill_descriptor->dest_buf = destination;
+    fill_descriptor->dest_w = width;
+    fill_descriptor->dest_h = rows;
+    fill_descriptor->dest_stride = stride * 2;
+    fill_descriptor->mask_buf = mask;
+    fill_descriptor->mask_stride = stride;
+    lv_draw_sw_blend_color_to_rgb565(fill_descriptor);
+}
+
+static void masked_opacity_words(void)
+{
+    enum { STRIDE = 48, ROWS = 3 };
+    static lv_opa_t mask[STRIDE * ROWS + 4];
+    static uint16_t words[STRIDE * ROWS], pixels_one[STRIDE * ROWS];
+    int differ = 0, cases = 0;
+    srand(17);
+    for (int trial = 0; trial < 4000; trial++) {
+        int offset = trial % 4, width = 1 + rand() % 37, rows = 1 + rand() % ROWS;
+        for (int at = 0; at < STRIDE * ROWS; at++) {
+            int pick = rand() % 8;
+            mask[offset + at] = pick < 5 ? 0 : pick == 5 ? 255 : (lv_opa_t) (rand() % 256);
+            words[at] = pixels_one[at] = (uint16_t) rand();
+        }
+        lv_draw_sw_blend_fill_dsc_t fill_descriptor = { 0 };
+        fill_descriptor.color = lv_color_make(rand() % 256, rand() % 256, rand() % 256);
+        fill_descriptor.opa = (lv_opa_t) (1 + rand() % 252);
+        masked_opacity_fill(&fill_descriptor, words, mask + offset, width, rows, STRIDE);
+        for (int row = 0; row < rows; row++)
+            for (int column = 0; column < width; column++)
+                masked_opacity_fill(&fill_descriptor, &pixels_one[row * STRIDE + column],
+                                    &mask[offset + row * STRIDE + column], 1, 1, STRIDE);
+        differ += memcmp(words, pixels_one, sizeof words) != 0;
+        cases++;
+    }
+    printf("      %d of %d masked fills at an opacity differ\n", differ, cases);
+    expect(differ == 0,
+           "a masked fill at an opacity draws, four mask bytes at a time, the pixels one pixel a call draws (0017)");
+}
 
 /* 0015 (@req UI-31): four scales, one per mode, drawn in 10-line bands: with each band skipping the ticks outside it,
  * the same pixels as with every tick drawn in every band (a scale that asks for draw task events skips none). */
@@ -274,6 +315,7 @@ int main(void)
     bars_follow();
     overflow_joins();
     scale_bands();
+    masked_opacity_words();
 
     for (int i = 0; i < IMG * IMG; i++)
         pixels[i] = 0xF800; /* red */
