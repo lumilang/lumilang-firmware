@@ -41,6 +41,8 @@ DOCUMENT = re.compile(r"^lumilang/examples/([^/]+)/")
 JOBS = {"prose": frozenset(), "register": frozenset(), "document": frozenset(),
         "submodule": frozenset(), "lumilang": frozenset({"os_e2e", "lvglcmp"}),
         "firmware": None, "tooling": None}
+# A pointer whose code a gated job runs (#3092); the firmware builds read only setup_fields.json, which `host` compiles.
+POINTER_JOBS = {"lumilang-tools": frozenset({"os_e2e", "lvglcmp"})}
 CLASS_GROUPS = {
     "prose": (), "register": ("reg", "ids"), "document": ("doc", "site", "npm", "reg"),
     "lumilang": ("lint", "npm", "pack", "site", "lang", "doc", "theme", "schema", "bound", "reg"),
@@ -125,7 +127,7 @@ def scope(paths, costs_changed=False, subs=frozenset()):
             return full("%s is a shared root or no rule names it" % p)
         classes.setdefault(cls, p)
         groups |= set(add)
-        jobs.append((p, JOBS[cls]))
+        jobs.append((p, POINTER_JOBS.get(p, JOBS[cls]) if cls == "submodule" else JOBS[cls]))
     names = [c for c in CLASSES if c in classes]
     reason = ("; ".join("%s: %s" % (c, classes[c]) for c in names) or "no file changed")
     return {"class": "+".join(names) or "none", "reason": reason, "groups": groups, "jobs": jobs}
@@ -197,12 +199,15 @@ def _cases():
 def _jobs_problems():
     run = {"panel": True, "os_e2e": True, "lvglcmp": True, "android": True}
     reads = lambda _p: frozenset(run)  # noqa: E731
-    out = []
-    if apply_jobs(scope(["lumilang/test_lumilang.py"]), run, reads) != {**dict.fromkeys(run, False), "os_e2e": True, "lvglcmp": True}:
+    out, host = [], {**dict.fromkeys(run, False), "os_e2e": True, "lvglcmp": True}
+    if apply_jobs(scope(["lumilang/test_lumilang.py"]), run, reads) != host:
         out.append("lumilang code starts the host jobs, not the firmware builds")
-    for p in ("research/a.md", "lumilang-tools", "requirements/CI-9.md", "lumilang/examples/a/a.lumi.json"):
-        if any(apply_jobs(scope([p], subs={"lumilang-tools"}), run, reads).values()):
-            out.append("%s starts a gated job" % p)
+    pointers = {"lumilang-tools", "lumilang-ha"}
+    for path in ("research/a.md", "lumilang-ha", "requirements/CI-9.md", "lumilang/examples/a/a.lumi.json"):
+        if any(apply_jobs(scope([path], subs=pointers), run, reads).values()):
+            out.append("%s starts a gated job" % path)
+    if apply_jobs(scope(["lumilang-tools"], subs=pointers), run, reads) != host:
+        out.append("a lumilang-tools pointer starts the host renderer and lvglcmp, not the firmware builds")
     if apply_jobs(full("x"), run, lambda _p: frozenset()) != run:
         out.append("a full run starts what TABLE starts")
     if scope(["requirements.yml"], costs_changed=True)["class"] != "firmware":
