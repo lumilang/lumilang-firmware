@@ -148,15 +148,16 @@ def summary(rows):
     return "\n".join(out)
 
 
-def base_baseline_at(revision):
+def base_baseline_at(revision, path="benchmarks/image-budget.json"):
+    """The figures of the baseline at path as revision holds it: {} where it has none, None without a revision."""
     if not revision:
         return None
-    shown = subprocess.run(["git", "show", f"{revision}:benchmarks/image-budget.json"], cwd=ROOT,
+    shown = subprocess.run(["git", "show", f"{revision}:{path}"], cwd=ROOT,
                            capture_output=True, text=True)
     if shown.returncode:
         fetched = subprocess.run(["git", "fetch", "-q", "--depth=1", "origin", revision], cwd=ROOT,
                                  capture_output=True, text=True)
-        shown = subprocess.run(["git", "show", f"{revision}:benchmarks/image-budget.json"], cwd=ROOT,
+        shown = subprocess.run(["git", "show", f"{revision}:{path}"], cwd=ROOT,
                                capture_output=True, text=True)
         if shown.returncode and fetched.returncode:
             raise Refused(f"cannot read the base's baseline at {revision}: {fetched.stderr.strip()}")
@@ -191,9 +192,9 @@ def moved_figures(target, rows):
             if figure != "image_bytes" and (delta is None or abs(delta) > TOLERANCE[figure])]
 
 
-def raises_unnamed(arguments, baseline):
+def raises_unnamed(arguments, baseline, path="benchmarks/image-budget.json"):
     """The rule on raises, against the base's baseline; the body is read only when something was raised."""
-    base = base_baseline_at(arguments.base)
+    base = base_baseline_at(arguments.base, path)
     if base is None:
         return []
     raised = [key for key, (value, _) in baseline.items() if key in base and value > base[key][0]]
@@ -205,18 +206,22 @@ def raises_unnamed(arguments, baseline):
     return raised_without_reason(baseline, base, body)
 
 
-def report(rows, failures, moved):
-    table = summary(rows)
+def publish(table, failures, moved, heading, tool, step_table=None):
+    """The table on stdout and, with its failures, in the step summary (step_table if given); the record line."""
     print(table)
     if os.environ.get("GITHUB_STEP_SUMMARY"):
         with open(os.environ["GITHUB_STEP_SUMMARY"], "a") as step_summary:
-            step_summary.write("### Flash and internal RAM against the baseline (CAP-7)\n\n" + table + "\n\n"
+            step_summary.write(f"### {heading}\n\n" + (step_table or table) + "\n\n"
                                + "".join(f"- {failure}\n" for failure in failures))
     for failure in failures:
         print(f"::error::{failure}")
     if moved:
-        print("record what moved, with the requirement it serves:\n  python3 tools/imagebudget.py record "
+        print(f"record what moved, with the requirement it serves:\n  python3 tools/{tool} record "
               f"--why \"<ID>: <what it buys>\" {' '.join(moved)}")
+
+
+def report(rows, failures, moved):
+    publish(summary(rows), failures, moved, "Flash and internal RAM against the baseline (CAP-7)", "imagebudget.py")
 
 
 def command_check(arguments):
@@ -294,35 +299,49 @@ def command_selftest(_arguments):
                                         baseline, f"Budget: {target}/flash_code +4096 B CAP-7"), True))
     cases.append(("a raise named in the body passes",
                   raised_without_reason(raised, baseline, f"Budget: {target}/flash_code +4096 B CAP-7 a new screen"), False))
-    wrong = [name for name, failed, expected in cases if bool(failed) != expected]
+    return selftest_result(cases)
+
+
+def selftest_result(cases):
+    """Each (name, failures, expected to fail) printed ok or BAD; 1 if any is BAD."""
     for name, failed, expected in cases:
         print(f"{'ok ' if bool(failed) == expected else 'BAD'} {name}")
-    return 1 if wrong else 0
+    return 1 if any(bool(failed) != expected for _, failed, expected in cases) else 0
 
 
-def main(argv=None):
-    parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+def budget_commands(parser, check, record, selftest, figure):
+    """The check, record and selftest commands both baselines share; the subparsers, for a tool's own measure."""
     commands = parser.add_subparsers(dest="command", required=True)
-    measure_parser = commands.add_parser("measure", help="the figures of linked images")
-    measure_parser.add_argument("build_directories", nargs="+")
-    measure_parser.set_defaults(run=command_measure)
     check_parser = commands.add_parser("check", help="hold the built images to the baseline")
     check_parser.add_argument("--built", required=True, help="file naming one built target per line (CI writes it)")
     check_parser.add_argument("--base", help="the pull request's base commit; raises against it need a reason")
     check_parser.add_argument("--pull", help="the pull request's number; its body is read from the API (GH_TOKEN)")
     check_parser.add_argument("--body", help="a file holding the pull request's body, instead of --pull")
-    check_parser.set_defaults(run=command_check)
+    check_parser.set_defaults(run=check)
     record_parser = commands.add_parser("record", help="write figures into the baseline")
     record_parser.add_argument("--why", required=True, help='"<register id>: what the bytes buy"')
-    record_parser.add_argument("figures", nargs="+", metavar="TARGET/FIGURE=BYTES")
-    record_parser.set_defaults(run=command_record)
-    commands.add_parser("selftest", help="each rule, broken, is refused").set_defaults(run=command_selftest)
+    record_parser.add_argument("figures", nargs="+", metavar=figure)
+    record_parser.set_defaults(run=record)
+    commands.add_parser("selftest", help="each rule, broken, is refused").set_defaults(run=selftest)
+    return commands
+
+
+def run_command(parser, argv, tool):
     arguments = parser.parse_args(argv)
     try:
         return arguments.run(arguments)
     except Refused as refusal:
-        print(f"imagebudget: {refusal}", file=sys.stderr)
+        print(f"{tool}: {refusal}", file=sys.stderr)
         return 2
+
+
+def main(argv=None):
+    parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    commands = budget_commands(parser, command_check, command_record, command_selftest, "TARGET/FIGURE=BYTES")
+    measure_parser = commands.add_parser("measure", help="the figures of linked images")
+    measure_parser.add_argument("build_directories", nargs="+")
+    measure_parser.set_defaults(run=command_measure)
+    return run_command(parser, argv, "imagebudget")
 
 
 if __name__ == "__main__":
