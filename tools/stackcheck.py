@@ -30,6 +30,9 @@ SKIPPED = re.compile(r"(^|/)(test|tests|host|managed_components|sets|build[^/]*)
 # file -> why its PSRAM-stack task never reaches flash. A new line needs a reader's agreement.
 ALLOWED = {
     "plugin/caps/cap_python/cap_python.c": "runs the interpreter and host callbacks into plugin state; no file, NVS or partition access",
+    "plugin/caps/cap_python/python_dev_session.c": "the dev session's worker (the interpreter) and its http task "
+                                                   "(cap_https_request_stream, esp_http_client and TLS); no file, NVS or "
+                                                   "partition access, and cap_https.c holds no flash call (DEV-49, dev images only)",
 }
 
 FLASH = re.compile(r"\b(nvs_\w+|esp_partition_\w+|esp_ota_\w+|spi_flash_\w+|esp_flash_\w+|esp_vfs_\w+|"

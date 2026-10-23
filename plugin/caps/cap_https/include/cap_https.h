@@ -192,3 +192,15 @@ typedef struct {
  * `reply->status` set and the body streamed. HEAD streams nothing. */
 esp_err_t cap_https_request_stream(const cap_https_request_t *request, cap_https_reply_t *reply,
                                    cap_https_sink_t sink, void *sink_context);
+#if PANEL_DEV_PYTHON
+
+/* ------------------------------------------------- a streamed request body
+ * @req DEV-49. Only in a PANEL_DEV_PYTHON image (the dev Python session's uploads). The body is pulled from
+ * `source` a piece at a time and sent with chunked transfer coding; `request->body` is NULL. `source` answers the
+ * bytes it wrote into `buffer` (at most `room`), 0 at the end, negative to abandon the request (ESP_FAIL).
+ * POST, PUT and DELETE only; everything else is cap_https_request_stream()'s contract. */
+typedef long (*cap_https_source_t)(void *buffer, size_t room, void *context);
+esp_err_t cap_https_request_stream_from(const cap_https_request_t *request, cap_https_source_t source,
+                                        void *source_context, cap_https_reply_t *reply,
+                                        cap_https_sink_t sink, void *sink_context);
+#endif

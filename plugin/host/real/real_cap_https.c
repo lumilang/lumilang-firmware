@@ -373,24 +373,33 @@ static size_t on_write_stream(char *data, size_t n, size_t nmemb, void *user)
     return total;
 }
 
+/* An address and a libcurl handle; NULL, why said and *failed set, without either. */
+static CURL *client_up(esp_err_t *failed)
+{
+    esp_err_t up = cap_tcp_up();
+    if (up != ESP_OK) {
+        snprintf(s_why, sizeof(s_why), "%s", up == ESP_ERR_INVALID_STATE ? "no interface holds an address" : "the IP stack would not start");
+        *failed = up;
+        return NULL;
+    }
+    CURL *cli = curl_easy_init();
+    if (!cli) {
+        snprintf(s_why, sizeof(s_why), "no memory for a client");
+        *failed = ESP_ERR_NO_MEM;
+    }
+    return cli;
+}
+
 static esp_err_t run_stream(const char *method, const char *url,
                             const char *content_type, const char *extra_header,
                             const char *body, cap_https_meta_t *meta,
                             cap_https_sink_t sink, void *ctx)
 {
     s_why[0] = '\0';
-    esp_err_t up = cap_tcp_up();
-    if (up != ESP_OK) {
-        snprintf(s_why, sizeof(s_why), "%s",
-                 up == ESP_ERR_INVALID_STATE ? "no interface holds an address"
-                                             : "the IP stack would not start");
-        return up;
-    }
-
-    CURL *cli = curl_easy_init();
+    esp_err_t failed = ESP_OK;
+    CURL *cli = client_up(&failed);
     if (!cli) {
-        snprintf(s_why, sizeof(s_why), "no memory for a client");
-        return ESP_ERR_NO_MEM;
+        return failed;
     }
 
     struct curl_slist *headers = build_headers(content_type, extra_header);
@@ -539,29 +548,10 @@ static esp_err_t request_ok(const cap_https_request_t *request)
     return ESP_OK;
 }
 
-esp_err_t cap_https_request_stream(const cap_https_request_t *request, cap_https_reply_t *reply,
-                                   cap_https_sink_t sink, void *context)
+/* `first` (NULL for none), then `request`'s headers, a line each; one libcurl cannot take is left out. */
+static struct curl_slist *request_headers(const cap_https_request_t *request, const char *first)
 {
-    if (reply) {
-        reply->status = 0;
-        reply->length = -1;
-        reply->content_type[0] = '\0';
-    }
-    esp_err_t result = request_ok(request);
-    if (result != ESP_OK) {
-        return result;
-    }
-    esp_err_t up = cap_tcp_up();
-    if (up != ESP_OK) {
-        snprintf(s_why, sizeof(s_why), "%s", up == ESP_ERR_INVALID_STATE ? "no interface holds an address" : "the IP stack would not start");
-        return up;
-    }
-    CURL *cli = curl_easy_init();
-    if (!cli) {
-        snprintf(s_why, sizeof(s_why), "no memory for a client");
-        return ESP_ERR_NO_MEM;
-    }
-    struct curl_slist *headers = NULL;
+    struct curl_slist *headers = first ? curl_slist_append(NULL, first) : NULL;
     for (size_t row = 0; row < request->header_count; row++) {
         char line[512];
         snprintf(line, sizeof(line), "%s: %s", request->headers[row].name, request->headers[row].value);
@@ -570,13 +560,50 @@ esp_err_t cap_https_request_stream(const cap_https_request_t *request, cap_https
             headers = next;
         }
     }
-    request_sink_t stream = { .sink = sink, .context = context, .cli = cli, .reply = reply };
+    return headers;
+}
+
+/* The answer's body to `stream`, its headers to `reply`. */
+static void answer_to(CURL *cli, request_sink_t *stream, cap_https_reply_t *reply)
+{
     curl_easy_setopt(cli, CURLOPT_WRITEFUNCTION, on_write_request);
-    curl_easy_setopt(cli, CURLOPT_WRITEDATA, &stream);
+    curl_easy_setopt(cli, CURLOPT_WRITEDATA, stream);
     if (reply) {
         curl_easy_setopt(cli, CURLOPT_HEADERFUNCTION, on_header_reply);
         curl_easy_setopt(cli, CURLOPT_HEADERDATA, reply);
     }
+}
+
+/* A HEAD, or an answer with no body, never reached the writer: its status and length as libcurl has them. */
+static void reply_settle(esp_err_t result, CURL *cli, cap_https_reply_t *reply)
+{
+    if (result == ESP_OK && reply && !reply->status) {
+        long status = 0;
+        curl_off_t length = -1;
+        curl_easy_getinfo(cli, CURLINFO_RESPONSE_CODE, &status);
+        curl_easy_getinfo(cli, CURLINFO_CONTENT_LENGTH_DOWNLOAD_T, &length);
+        reply->status = (int) status;
+        reply->length = (int64_t) length;
+    }
+}
+
+esp_err_t cap_https_request_stream(const cap_https_request_t *request, cap_https_reply_t *reply,
+                                   cap_https_sink_t sink, void *context)
+{
+    if (reply) {
+        *reply = (cap_https_reply_t) { .status = 0, .length = -1 };   /* no headers yet, no Content-Type */
+    }
+    esp_err_t result = request_ok(request);
+    if (result != ESP_OK) {
+        return result;
+    }
+    CURL *cli = client_up(&result);
+    if (!cli) {
+        return result;
+    }
+    struct curl_slist *headers = request_headers(request, NULL);
+    request_sink_t stream = { .sink = sink, .context = context, .cli = cli, .reply = reply };
+    answer_to(cli, &stream, reply);
     /* build_easy() frees `headers` and `cli` itself when it fails, as it does for every other caller. */
     result = build_easy(cli, "GET", request->url, headers, NULL);
     if (result != ESP_OK) {
@@ -593,15 +620,81 @@ esp_err_t cap_https_request_stream(const cap_https_request_t *request, cap_https
     }
     CURLcode curl_code = curl_easy_perform(cli);
     result = classify(curl_code, stream.stopped, ESP_OK, cli);
-    if (result == ESP_OK && reply && !reply->status) {   /* a HEAD, or an answer with no body, never reached the writer */
-        long status = 0;
-        curl_off_t length = -1;
-        curl_easy_getinfo(cli, CURLINFO_RESPONSE_CODE, &status);
-        curl_easy_getinfo(cli, CURLINFO_CONTENT_LENGTH_DOWNLOAD_T, &length);
-        reply->status = (int) status;
-        reply->length = (int64_t) length;
-    }
+    reply_settle(result, cli, reply);
     curl_slist_free_all(headers);
     curl_easy_cleanup(cli);
     return result;
 }
+
+#if PANEL_DEV_PYTHON
+/* @req DEV-49: cap_https_request_stream_from()'s libcurl twin: a read callback with no size set, which libcurl sends
+ * as chunked transfer coding. */
+typedef struct {
+    cap_https_source_t source;
+    void              *context;
+    bool               abandoned;
+} body_source_t;
+
+static size_t on_read_body(char *buffer, size_t item_size, size_t item_count, void *user)
+{
+    body_source_t *body = user;
+    long got = body->source(buffer, item_size * item_count, body->context);
+    if (got < 0) {
+        body->abandoned = true;
+        return CURL_READFUNC_ABORT;
+    }
+    return (size_t) got;
+}
+
+/* A streamed request's checks, as the ESP half makes them; why said otherwise. */
+static esp_err_t stream_from_ok(const cap_https_request_t *request, cap_https_source_t source)
+{
+    esp_err_t result = request_ok(request);
+    if (result != ESP_OK) {
+        return result;
+    }
+    if (!source || request->body || (strcmp(request->method, "POST") && strcmp(request->method, "PUT") && strcmp(request->method, "DELETE"))) {
+        snprintf(s_why, sizeof(s_why), "a streamed body is POST, PUT or DELETE, and the only body");
+        return ESP_ERR_INVALID_ARG;
+    }
+    return ESP_OK;
+}
+
+esp_err_t cap_https_request_stream_from(const cap_https_request_t *request, cap_https_source_t source,
+                                        void *source_context, cap_https_reply_t *reply,
+                                        cap_https_sink_t sink, void *sink_context)
+{
+    if (reply) {
+        *reply = (cap_https_reply_t) { .status = 0, .length = -1 };   /* no headers yet, no Content-Type */
+    }
+    esp_err_t result = stream_from_ok(request, source);
+    if (result != ESP_OK) {
+        return result;
+    }
+    CURL *cli = client_up(&result);
+    if (!cli) {
+        return result;
+    }
+    struct curl_slist *headers = request_headers(request, "Transfer-Encoding: chunked");
+    request_sink_t stream = { .sink = sink, .context = sink_context, .cli = cli, .reply = reply };
+    body_source_t body = { .source = source, .context = source_context };
+    answer_to(cli, &stream, reply);
+    result = build_easy(cli, "GET", request->url, headers, NULL);
+    if (result != ESP_OK) {
+        return result;
+    }
+    curl_easy_setopt(cli, CURLOPT_UPLOAD, 1L);
+    curl_easy_setopt(cli, CURLOPT_CUSTOMREQUEST, request->method);
+    curl_easy_setopt(cli, CURLOPT_READFUNCTION, on_read_body);
+    curl_easy_setopt(cli, CURLOPT_READDATA, &body);
+    CURLcode curl_code = curl_easy_perform(cli);
+    result = body.abandoned ? ESP_FAIL : classify(curl_code, stream.stopped, ESP_OK, cli);
+    if (body.abandoned) {
+        snprintf(s_why, sizeof(s_why), "the streamed body was abandoned");
+    }
+    reply_settle(result, cli, reply);
+    curl_slist_free_all(headers);
+    curl_easy_cleanup(cli);
+    return result;
+}
+#endif

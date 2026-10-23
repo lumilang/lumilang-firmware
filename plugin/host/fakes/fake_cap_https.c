@@ -605,3 +605,18 @@ esp_err_t cap_https_request_stream(const cap_https_request_t *request, cap_https
     }
     return rule->cut ? cut_short(have, rule->len) : ESP_OK;
 }
+
+#if PANEL_DEV_PYTHON
+/* The dev session's streamed upload (DEV-49): this double has no programmed answer for one, so it refuses, named. */
+esp_err_t cap_https_request_stream_from(const cap_https_request_t *request, cap_https_source_t source, void *source_context,
+                                        cap_https_reply_t *reply, cap_https_sink_t sink, void *context)
+{
+    (void) request, (void) source, (void) source_context, (void) sink, (void) context;
+    if (reply) {
+        reply->status = 0;
+        reply->length = -1;
+        reply->content_type[0] = '\0';
+    }
+    return request_refused("the double streams no request body: test it against real_cap_https.c");
+}
+#endif

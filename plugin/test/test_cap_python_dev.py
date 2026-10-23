@@ -1,0 +1,255 @@
+#!/usr/bin/env python3
+"""test_cap_python_dev - the dev Python session (docs/architecture/dev-python-session.md) on the host: the real
+MicroPython built as a PANEL_DEV_PYTHON=1 image builds it (genembed.py's dev package), cap_python.c and the
+python_dev_*.c files, real_cap_https.c over libcurl against a loopback HTTP server started here, the real cap_i2c
+over fake_cap_i2c's mock SHT3x, and test_cap_python_dev.c's transport, consumer and renderer doubles. Bounds are
+compiled smaller (a stall ends in 1.5 s, not 60).
+
+Then the mutation checks: each gate (arming, the sha256 check, the stdin window) broken in a copy of the source, and
+the cases that guard it must fail; a mutant that passes is a gate no test holds.
+
+    python3 plugin/test/test_cap_python_dev.py [--no-mutants] [case ...]
+
+Needs libcurl's headers (libcurl4-openssl-dev). UBSan only, as test_cap_python.py. @req DEV-49
+"""
+import hashlib
+import http.server
+import os
+import re
+import subprocess
+import sys
+import tempfile
+import threading
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parents[2]
+CAPS = ROOT / "plugin" / "caps"
+CAP = CAPS / "cap_python"
+HOST = ROOT / "plugin" / "host"
+
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+from test_cap_python import compile_and_link as link_python, sanitize, third_party  # noqa: E402
+
+BIG = 5 * 1024 * 1024
+BEARER = "tok-SECRET-1"
+BOUNDS = ["-DPYTHON_DEV_TEST_BOUNDS=1", "-DPYTHON_DEV_STALL_NOTE_MS=300u", "-DPYTHON_DEV_STALL_END_MS=1500u",
+          "-DPYTHON_DEV_CALL_MS=800u", "-DPYTHON_DEV_CPU_MS=1500u"]
+
+# The gates, each broken one way, and the cases that must notice.
+MUTANTS = [
+    ("arming", "python_dev_session.c", "if (!cap_python_dev_armed()) {", "if (false) {", ["unarmed"]),
+    ("sha256", "python_dev_session.c", "whole && !memcmp(digest, s.sha, sizeof digest)", "whole", ["sha"]),
+    ("window", "python_dev_session.c", "offset >= s.in_said + CAP_PYTHON_DEV_WINDOW * CAP_PYTHON_DEV_CHUNK_BYTES",
+     "false", ["window"]),
+]
+
+
+def big_byte(index: int) -> int:
+    return (index * 31 + 7) & 0xFF
+
+
+class Server(http.server.BaseHTTPRequestHandler):
+    protocol_version = "HTTP/1.1"
+    seen: list = []
+
+    def log_message(self, *args):   # quiet
+        pass
+
+    def reply(self, status: int, body: bytes, kind="text/plain"):
+        self.send_response(status)
+        self.send_header("Content-Type", kind)
+        self.send_header("Content-Length", str(len(body)))
+        self.end_headers()
+        self.wfile.write(body)
+
+    def do_GET(self):
+        Server.seen.append((self.command, self.path, dict(self.headers)))
+        if self.path == "/big":
+            if self.headers.get("Authorization") != f"Bearer {BEARER}" or self.headers.get("X-Probe") != "dev-48":
+                return self.reply(401, b"no")
+            self.send_response(200)
+            self.send_header("Content-Type", "application/octet-stream")
+            self.send_header("Content-Length", str(BIG))
+            self.end_headers()
+            pattern = bytes(big_byte(index) for index in range(256))
+            for _ in range(BIG // 256):   # 31 * 256 == 0 mod 256: every 256-byte block is the same
+                self.wfile.write(pattern)
+            return None
+        if self.path == "/basic":
+            ok = self.headers.get("Authorization") == "Basic dXNlcjpwdy1TRUNSRVQtMg=="   # user:pw-SECRET-2
+            return self.reply(200 if ok else 401, b"basic ok" if ok else b"no")
+        return self.reply(404, b"none")
+
+    def do_PUT(self):
+        Server.seen.append((self.command, self.path, dict(self.headers)))
+        digest = hashlib.sha256()
+        size = 0
+        if self.headers.get("Transfer-Encoding", "").lower() == "chunked":
+            while True:
+                length = int(self.rfile.readline().split(b";")[0], 16)
+                if not length:
+                    self.rfile.readline()
+                    break
+                block = self.rfile.read(length)
+                digest.update(block)
+                size += len(block)
+                self.rfile.readline()
+        else:
+            left = int(self.headers.get("Content-Length", "0"))
+            while left:
+                block = self.rfile.read(min(left, 65536))
+                digest.update(block)
+                size += len(block)
+                left -= len(block)
+        ok = self.headers.get("Authorization") == "Basic dTpw" and self.headers.get("X-Probe") == "dev-48"
+        self.reply(200 if ok else 401, f"{size} {digest.hexdigest()}".encode() if ok else b"no")
+
+
+def dev_package() -> Path | None:
+    env = dict(os.environ, PANEL_DEV_PYTHON="1")
+    made = subprocess.run([sys.executable, str(CAP / "genembed.py")], capture_output=True, text=True, env=env)
+    if made.returncode:
+        print(f"test_cap_python_dev: no dev embed package: {made.stderr.strip()}", file=sys.stderr)
+        return None
+    return Path(made.stdout.strip())
+
+
+def compile_and_link(out: Path, ours: list, theirs: list, includes: list, name: str, defines=()) -> Path | None:
+    flags = ["-std=gnu99", "-O1", "-g", "-pthread", "-DPANEL_PYTHON=1", "-DPANEL_DEV_PYTHON=1", *BOUNDS, *defines,
+             *sanitize(), *[f"-I{include}" for include in includes]]
+    return link_python(out, ours, theirs, flags, name, link=["-pthread"], libs=["-lcurl", "-lm"],
+                       threads=min(4, os.cpu_count() or 4))
+
+
+def session_sources(swap=None) -> list:
+    """The dev session as a PANEL_DEV_PYTHON=1 image compiles it, and what it reaches on the host."""
+    ours = [CAP / name for name in ("cap_python.c", "python_vm.c", "python_dev_session.c", "python_dev_vm.c",
+                                    "python_dev_http.c", "python_dev_json.c", "python_dev_codec.c")]
+    ours = [(swap or {}).get(source.name, source) for source in ours]
+    return ours + [CAPS / "cap_i2c" / "cap_i2c_python.c", CAPS / "cap_i2c" / "cap_i2c.c", HOST / "fakes" / "fake_cap_i2c.c",
+                   HOST / "real" / "real_cap_https.c", HOST / "fakes" / "fake_cap_tcp.c"]
+
+
+def build_render(out: Path) -> Path | None:
+    """test_cap_python_dev_render.c over lumilang.c and panel/test's mocked LVGL (lumilang_cc.py's set)."""
+    package = dev_package()
+    if not package:
+        return None
+    sys.path.insert(0, str(ROOT / "panel" / "test"))
+    import lumilang_cc
+    engine = [source for source in lumilang_cc.sources("unused.c")[1:]]
+    ours = session_sources() + [ROOT / "plugin/test/test_cap_python_dev_render.c"]
+    includes = [*lumilang_cc.INCLUDES, lumilang_cc.harness.lwjson_dir(), ROOT / "panel" / "test", CAP / "port", package,
+                CAP / "include", CAP, CAPS / "cap_i2c" / "include", CAPS / "cap_https" / "include",
+                CAPS / "cap_tcp" / "include", HOST / "fakes"]
+    return compile_and_link(out, ours, engine + third_party(package), includes, "test_cap_python_dev_render")
+
+
+def build(out: Path, swap: dict | None = None) -> Path | None:
+    package = dev_package()
+    if not package:
+        return None
+    includes = [CAP / "port", package, CAP / "include", CAP, CAPS / "cap_i2c" / "include", CAPS / "cap_https" / "include",
+                CAPS / "cap_tcp" / "include", HOST / "fakes", HOST / "shim", ROOT / "plugin" / "test"]
+    ours = session_sources(swap) + [ROOT / "plugin/test/test_cap_python_dev.c"]
+    return compile_and_link(out, ours, third_party(package), includes, "test_cap_python_dev")
+
+
+def line_bounds_agree() -> bool:
+    """mqtt-link's dev-image line bound is the session's longest line (it cannot include the dev header)."""
+    header = (CAP / "include" / "cap_python_dev.h").read_text()
+    link = (ROOT / "plugin/plugins/mqtt-link/mqtt_link.c").read_text()
+    ours = re.search(r"#define CAP_PYTHON_DEV_LINE_MAX\s+(\d+)u", header)
+    theirs = re.search(r"#if PANEL_DEV_PYTHON && !defined\(MQTT_LINK_LINE_MAX\)[^#]*#define MQTT_LINK_LINE_MAX (\d+)", link)
+    agree = bool(ours and theirs and ours.group(1) == theirs.group(1))
+    print(f"  {'ok  ' if agree else 'FAIL'}  mqtt-link's dev line bound is CAP_PYTHON_DEV_LINE_MAX")
+    return agree
+
+
+def build_gate_holds() -> bool:
+    """plugc composes dev-python only for PANEL_DEV_PYTHON=1 on a PSRAM tier, and never beside a signing key."""
+    sys.path.insert(0, str(ROOT / "plugin"))
+    import contextlib
+    import io
+    import plugc
+    def composed(target, env):
+        try:
+            with contextlib.redirect_stdout(io.StringIO()):
+                return "dev-python" in plugc.resolve_for_target(["launcher"], target, env)["plugins"]
+        except plugc.Refused:
+            return None
+    outcomes = {
+        "unset: not composed": composed("esp32s3", {}) is False,
+        "PANEL_DEV_PYTHON=1 on a PSRAM target: composed": composed("esp32s3", {"PANEL_DEV_PYTHON": "1"}) is True,
+        "beside PANEL_OTA_KEY: refused": composed("esp32s3", {"PANEL_DEV_PYTHON": "1", plugc.SIGN_ENV: "key"}) is None,
+        "on a no-PSRAM target: refused": composed("esp32c3", {"PANEL_DEV_PYTHON": "1"}) is None,
+    }
+    for what, held in outcomes.items():
+        print(f"  {'ok  ' if held else 'FAIL'}  build gate: {what}")
+    return all(outcomes.values())
+
+
+def server_saw_auth() -> bool:
+    """The server's side of it: what it was sent, read where the panel cannot lie about it."""
+    gets = [headers for command, path, headers in Server.seen if path == "/big"]
+    if not gets or gets[0].get("Authorization") != f"Bearer {BEARER}" or gets[0].get("X-Probe") != "dev-48":
+        print("  FAIL  the server did not see the bearer and X-Probe on /big", file=sys.stderr)
+        return False
+    print("  ok    the server saw Authorization: Bearer and X-Probe")
+    return True
+
+
+def cases_pass(out: Path, port: str, cases: list) -> bool:
+    binary = build(out)
+    if not binary or subprocess.run([str(binary), port, *cases]).returncode:
+        return False
+    if not cases or "render_real" in cases:
+        (out / "render").mkdir()
+        drawn = build_render(out / "render")
+        if not drawn or subprocess.run([str(drawn)]).returncode:
+            return False
+    return bool(cases and "http" not in cases) or server_saw_auth()
+
+
+def mutants_caught(out: Path, port: str) -> bool:
+    for name, file, before, after, guards in MUTANTS:
+        mutated = out / f"mutant_{name}"
+        mutated.mkdir()
+        text = (CAP / file).read_text()
+        if text.count(before) != 1:
+            print(f"  FAIL  mutant {name}: the gate '{before}' is not once in {file}", file=sys.stderr)
+            return False
+        (mutated / file).write_text(text.replace(before, after, 1))
+        mutant = build(mutated, {file: mutated / file})
+        if not mutant:
+            return False
+        caught = subprocess.run([str(mutant), port, *guards], capture_output=True, text=True).returncode != 0
+        print(f"  {'ok  ' if caught else 'FAIL'}  mutant {name}: {'caught' if caught else 'survived'} by {', '.join(guards)}")
+        if not caught:
+            return False
+    return True
+
+
+def main() -> int:
+    args = sys.argv[1:]
+    if not line_bounds_agree() or not build_gate_holds():
+        return 1
+    mutants = "--no-mutants" not in args
+    cases = [arg for arg in args if not arg.startswith("--")]
+    class Quiet(http.server.ThreadingHTTPServer):
+        def handle_error(self, request, client_address):   # a client closing a 5 MB answer early is a case, not a fault
+            pass
+
+    server = Quiet(("127.0.0.1", 0), Server)
+    threading.Thread(target=server.serve_forever, daemon=True).start()
+    port = str(server.server_address[1])
+    with tempfile.TemporaryDirectory() as temp:
+        out = Path(temp)
+        if not cases_pass(out, port, cases):
+            return 1
+        if mutants and not cases and not mutants_caught(out, port):
+            return 1
+    return 0
+
+if __name__ == "__main__":
+    sys.exit(main())

@@ -1,0 +1,792 @@
+/* @req DEV-49
+ *
+ * The dev Python session, real interpreter and all, driven the way the MCP drives it: PY* lines in, `up/py` events
+ * out through a fake transport, a consumer that acks (or does not), a mock I2C bus, a fake renderer, and real HTTP
+ * through real_cap_https.c (libcurl) against test_cap_python_dev.py's loopback server. Built with the bounds scaled
+ * down (PYTHON_DEV_TEST_BOUNDS): a stall, a budget and a blocking call end in a second, not a minute.
+ *
+ *     test_cap_python_dev <port> [case ...]
+ */
+#include <stdarg.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+#include <unistd.h>
+
+#include "cap_i2c.h"
+#include "cap_python.h"
+#include "cap_python_dev.h"
+#include "fakes.h"
+#include "python_dev.h"
+#include "python_dev_event.h"
+
+static int fails, checks;
+static const char *s_case = "";
+
+static void ok(int condition, const char *format, ...)
+{
+    checks++;
+    if (condition) return;
+    fails++;
+    va_list arguments;
+    va_start(arguments, format);
+    printf("  FAIL  [%s] ", s_case);
+    vprintf(format, arguments);
+    printf("\n");
+    va_end(arguments);
+}
+
+/* ------------------------------------------------------------------------------- the renderer, faked -- */
+
+#include "python_fake_state.h"
+static int s_redraws, s_emits;
+static char s_last_emit[64];
+static void fake_redraw(void) { s_redraws++; }
+static void fake_emit(const char *verb, const double *value)
+{
+    s_emits++;
+    snprintf(s_last_emit, sizeof s_last_emit, value ? "%s=%g" : "%s", verb, value ? *value : 0.0);
+}
+static uint32_t host_now(void) { (void) fake_now; return python_dev_now_ms(); }
+static const cap_python_host_t HOST = { fake_get, fake_set, fake_redraw, fake_emit, host_now };
+
+/* A screen: the last document that "passed", as text. A document with no "type" is refused like lumilang_load would. */
+static char s_screen[8192];
+static int s_loads;
+static bool fake_load(const char *document, const char *state, char *why, size_t room)
+{
+    (void) state;
+    if (!strstr(document, "\"type\"")) {
+        snprintf(why, room, "lumilang_load refused it (LUMILANG_ERR_INVALID_ARG): a node has no type");
+        return false;
+    }
+    snprintf(s_screen, sizeof s_screen, "%s", document);
+    s_loads++;
+    return true;
+}
+static long fake_document(char *out, size_t room)
+{
+    size_t length = strlen(s_screen);
+    if (!length) return 0;
+    if (length + 1 > room) return -1;
+    memcpy(out, s_screen, length + 1);
+    return (long) length;
+}
+static const cap_python_dev_renderer_t RENDERER = { fake_load, fake_document };
+
+/* ------------------------------------------------------------------------------- the transport -- */
+
+#define EVENTS_MAX 200000
+static char **s_events;
+static size_t s_event_count, s_seen;
+static bool s_offline;
+
+static bool publish(const char *json, size_t length)
+{
+    if (s_offline || s_event_count == EVENTS_MAX) return false;
+    char *copy = malloc(length + 1);
+    memcpy(copy, json, length);
+    copy[length] = '\0';
+    s_events[s_event_count++] = copy;
+    return true;
+}
+static const cap_python_dev_host_t TRANSPORT = { publish };
+
+static void line(const char *format, ...)
+{
+    char text[CAP_PYTHON_DEV_LINE_MAX];
+    va_list arguments;
+    va_start(arguments, format);
+    vsnprintf(text, sizeof text, format, arguments);
+    va_end(arguments);
+    ok(cap_python_dev_line(text), "a PY line is the session's: %.20s", text);
+}
+
+/* A field of an event: a number, or a string copied into `out`. */
+static bool is(const char *event, const char *ev)
+{
+    char buffer[16];
+    return !strcmp(event_text(event, "ev", buffer, sizeof buffer), ev);
+}
+
+/* The consumer: what it read, and how it acks. */
+static struct {
+    char sid[9];
+    uint8_t *out;
+    size_t out_length, out_room;
+    long last_seq;
+    bool seq_broken;
+    int ack_mode;   /* 0 never, 1 every event, 2 one every 400 ms */
+    uint32_t last_ack_ms;
+    long src_next, in_next;
+    char done[16], done_detail[200];
+    int started, errors, stalled, refused, gaps, upload_errors;
+    char error_detail[200];
+    /* stdin feeding */
+    const uint8_t *in;
+    size_t in_length, in_sent;
+    bool in_eof_sent, feeding;
+} c;
+
+static void consumer_reset(const char *sid, int ack_mode)
+{
+    free(c.out);
+    memset(&c, 0, sizeof c);
+    snprintf(c.sid, sizeof c.sid, "%s", sid);
+    c.out_room = 1 << 16;
+    c.out = malloc(c.out_room);
+    c.ack_mode = ack_mode;
+    c.src_next = c.in_next = 0;
+}
+
+static void take_out(const char *event)
+{
+    static char b64[CAP_PYTHON_DEV_CHUNK_B64 + 8];
+    uint8_t bytes[CAP_PYTHON_DEV_CHUNK_BYTES];
+    long length = python_dev_base64_decode(event_text(event, "b64", b64, sizeof b64), bytes, sizeof bytes);
+    if (length < 0) {
+        c.seq_broken = true;
+        return;
+    }
+    while (c.out_length + (size_t) length > c.out_room) c.out = realloc(c.out, c.out_room *= 2);
+    memcpy(c.out + c.out_length, bytes, (size_t) length);
+    c.out_length += (size_t) length;
+}
+
+static void take_ack(const char *event)
+{
+    char what[8];
+    event_text(event, "what", what, sizeof what);
+    if (!strcmp(what, "src")) c.src_next = event_number(event, "next");
+    else c.in_next = event_number(event, "next");
+}
+
+static void take_done(const char *event)
+{
+    event_text(event, "result", c.done, sizeof c.done);
+    event_text(event, "detail", c.done_detail, sizeof c.done_detail);
+}
+
+static void take_error(const char *event)
+{
+    c.errors++;
+    char phase[16];
+    if (!strcmp(event_text(event, "phase", phase, sizeof phase), "upload")) c.upload_errors++;
+    event_text(event, "detail", c.error_detail, sizeof c.error_detail);
+}
+
+static void take(const char *event)
+{
+    char sid[16];
+    event_text(event, "sid", sid, sizeof sid);
+    long seq = event_number(event, "seq");
+    if (seq > 0 && !strcmp(sid, c.sid)) {
+        if (seq != c.last_seq + 1) c.seq_broken = true;
+        c.last_seq = seq;
+    }
+    static const struct { const char *ev; void (*read)(const char *event); } READ[] = {
+        {"out", take_out}, {"ack", take_ack}, {"done", take_done}, {"error", take_error},
+    };
+    const struct { const char *ev; int *count; } COUNT[] = {
+        {"started", &c.started}, {"stalled", &c.stalled}, {"refused", &c.refused}, {"gap", &c.gaps},
+    };
+    for (size_t row = 0; row < sizeof READ / sizeof READ[0]; row++)
+        if (is(event, READ[row].ev)) READ[row].read(event);
+    for (size_t row = 0; row < sizeof COUNT / sizeof COUNT[0]; row++)
+        if (is(event, COUNT[row].ev)) (*COUNT[row].count)++;
+}
+
+/* Feeds stdin inside the window: never a chunk starting 4 chunks past the panel's last `ack` of stdin. */
+static void feed(void)
+{
+    if (!c.feeding) return;
+    while (c.in_sent < c.in_length && c.in_sent < (size_t) c.in_next + CAP_PYTHON_DEV_WINDOW * CAP_PYTHON_DEV_CHUNK_BYTES) {
+        size_t take_bytes = c.in_length - c.in_sent < CAP_PYTHON_DEV_CHUNK_BYTES ? c.in_length - c.in_sent : CAP_PYTHON_DEV_CHUNK_BYTES;
+        char b64[CAP_PYTHON_DEV_CHUNK_B64 + 4];
+        python_dev_base64_encode(c.in + c.in_sent, take_bytes, b64, sizeof b64);
+        line("PYIN %s %zu %s", c.sid, c.in_sent, b64);
+        c.in_sent += take_bytes;
+    }
+    if (c.in_sent == c.in_length && !c.in_eof_sent) {
+        line("PYEOF %s", c.sid);
+        c.in_eof_sent = true;
+    }
+}
+
+/* One pass of the UI task and the consumer. */
+static void step(void)
+{
+    cap_python_dev_tick();
+    for (; s_seen < s_event_count; s_seen++) take(s_events[s_seen]);
+    uint32_t now = python_dev_now_ms();
+    bool ack = c.last_seq > 0 && (c.ack_mode == 1 || (c.ack_mode == 2 && now - c.last_ack_ms >= 400));
+    if (ack) {
+        long upto = c.ack_mode == 2 ? c.last_seq : c.last_seq;
+        char text[48];
+        snprintf(text, sizeof text, "PYACK %s %ld", c.sid, upto);
+        cap_python_dev_line(text);
+        c.last_ack_ms = now;
+    }
+    feed();
+    python_dev_sleep_ms(1);
+}
+
+/* Steps until `until` holds or `ms` pass; whether it held. */
+static bool run_until(bool (*until)(void), uint32_t ms)
+{
+    uint32_t began = python_dev_now_ms();
+    while (!until()) {
+        if (python_dev_now_ms() - began > ms) return false;
+        step();
+    }
+    return true;
+}
+static bool finished(void) { return c.done[0] != '\0'; }
+static bool any_stall(void) { return c.stalled > 0; }
+
+static void sha_hex(const void *data, size_t length, char out[65])
+{
+    python_dev_sha256_t hash;
+    uint8_t digest[32];
+    python_dev_sha256_begin(&hash);
+    python_dev_sha256_add(&hash, data, length);
+    python_dev_sha256_end(&hash, digest);
+    for (int index = 0; index < 32; index++) sprintf(out + index * 2, "%02x", digest[index]);
+}
+
+/* PYRUN and the source through the window; true when every byte was acked. */
+static bool upload(const char *sid, const char *source, size_t length, const char *extra)
+{
+    char sha[65];
+    sha_hex(source, length, sha);
+    line("PYRUN %s %zu %s%s%s", sid, length, sha, extra ? " " : "", extra ? extra : "");
+    size_t sent = 0;
+    uint32_t began = python_dev_now_ms();
+    while ((size_t) c.src_next < length && python_dev_now_ms() - began < 5000) {
+        while (sent < length && sent < (size_t) c.src_next + CAP_PYTHON_DEV_WINDOW * CAP_PYTHON_DEV_CHUNK_BYTES) {
+            size_t take_bytes = length - sent < CAP_PYTHON_DEV_CHUNK_BYTES ? length - sent : CAP_PYTHON_DEV_CHUNK_BYTES;
+            char b64[CAP_PYTHON_DEV_CHUNK_B64 + 4];
+            python_dev_base64_encode((const uint8_t *) source + sent, take_bytes, b64, sizeof b64);
+            line("PYSRC %s %zu %s", sid, sent, b64);
+            sent += take_bytes;
+        }
+        step();
+    }
+    return (size_t) c.src_next == length;
+}
+
+/* A script run to its end with the consumer acking every event. */
+static void run_script(const char *sid, const char *source, const char *extra, int ack_mode, uint32_t ms)
+{
+    consumer_reset(sid, ack_mode);
+    ok(upload(sid, source, strlen(source), extra), "the source was taken whole");
+    line("PYGO %s", sid);
+    ok(run_until(finished, ms), "the session ended within %u ms (result '%s')", ms, c.done);
+    if (getenv("DEV_DUMP")) printf("--- console of %s ---\n%.*s\n---\n", sid, (int) c.out_length, (const char *) c.out);
+}
+
+static bool out_has(const char *text)
+{
+    c.out = realloc(c.out, c.out_length + 1);
+    c.out[c.out_length] = '\0';
+    return strstr((const char *) c.out, text) != NULL;
+}
+
+static bool any_event_has(const char *text)
+{
+    for (size_t index = 0; index < s_event_count; index++)
+        if (strstr(s_events[index], text)) return true;
+    return false;
+}
+
+/* ------------------------------------------------------------------------------- the cases -- */
+
+static int s_port;
+
+static void case_unarmed(void)
+{
+    cap_python_dev_arm(0);
+    consumer_reset("u1", 1);
+    size_t before = s_event_count;
+    line("PYRUN u1 10 %064d", 0);
+    line("PYSTATE");
+    line("PYSRC u1 0 aGk=");
+    for (int index = 0; index < 5; index++) step();
+    int refused = 0;
+    for (size_t index = before; index < s_event_count; index++)
+        refused += is(s_events[index], "refused") && strstr(s_events[index], "not armed") != NULL;
+    ok(refused == 3, "every PY* line is refused 'not armed' when unarmed (%d of 3)", refused);
+    ok(!cap_python_dev_arm(61), "devpy=61 is refused: 1..60 minutes");
+    ok(cap_python_dev_arm(5) && cap_python_dev_armed(), "devpy=5 arms it");
+}
+
+/* PYARM over dn/ctrl arms as devpy= does (owner, 2026-10-22), unarmed or not; it is the one PY* line an unarmed panel takes. */
+static void case_remote_arm(void)
+{
+    cap_python_dev_arm(0);
+    size_t before = s_event_count;
+    cap_python_dev_line("PYARM 61");
+    cap_python_dev_line("PYARM x");
+    ok(!cap_python_dev_armed(), "PYARM 61 and PYARM x arm nothing");
+    cap_python_dev_line("PYARM 7");
+    ok(cap_python_dev_armed(), "PYARM 7 arms an unarmed panel");
+    int refused = 0, armed = 0;
+    for (size_t index = before; index < s_event_count; index++) {
+        refused += is(s_events[index], "refused") && strstr(s_events[index], "0..60") != NULL;
+        armed += is(s_events[index], "armed") && strstr(s_events[index], "\"minutes\":7") && strstr(s_events[index], "\"seq\":0");
+    }
+    ok(refused == 2 && armed == 1, "answered on up/py: two refusals, one `armed` (%d, %d)", refused, armed);
+    run_script("a1", "print('armed run')\n", NULL, 1, 3000);
+    ok(out_has("armed run\n"), "and a PYRUN then runs");
+    cap_python_dev_line("PYARM 0");
+    ok(!cap_python_dev_armed(), "PYARM 0 disarms");
+    cap_python_dev_arm(5);
+}
+
+static void case_hello(void)
+{
+    run_script("h1", "print('hello', 1 + 1)\nimport lumilang\nlumilang.write(b'raw\\n')\n", NULL, 1, 3000);
+    ok(c.started == 1 && !strcmp(c.done, "ok"), "started, then done ok (done '%s': %s)", c.done, c.done_detail);
+    ok(out_has("hello 2\nraw\n"), "print() and lumilang.write() reach the console in order");
+    ok(!c.seq_broken && c.last_seq >= 4, "seq counts up from 1 with no gap (last %ld)", c.last_seq);
+}
+
+static void case_traceback(void)
+{
+    run_script("t1", "def f():\n    raise ValueError('boom')\nprint('before')\nf()\n", NULL, 1, 3000);
+    ok(!strcmp(c.done, "error") && c.errors == 1, "a raise ends the session as error (done '%s')", c.done);
+    ok(out_has("before\nTraceback") && out_has("ValueError: boom"), "the traceback is on the console");
+    ok(strstr(c.error_detail, "boom") != NULL, "the error event names it (%s)", c.error_detail);
+    run_script("t2", "print('x'\n", NULL, 1, 3000);
+    ok(c.started == 0 && c.errors == 1 && out_has("SyntaxError"), "a compile error is said, never started");
+}
+
+static void case_sha(void)
+{
+    consumer_reset("s1", 1);
+    const char *source = "print(1)\n";
+    char sha[65];
+    sha_hex("print(2)\n", 9, sha);
+    line("PYRUN s1 9 %s", sha);
+    char b64[32];
+    python_dev_base64_encode((const uint8_t *) source, 9, b64, sizeof b64);
+    line("PYSRC s1 0 %s", b64);
+    line("PYGO s1");
+    for (int index = 0; index < 50; index++) step();
+    ok(c.upload_errors == 1 && strstr(c.error_detail, "sha256"), "a wrong sha256 is an upload error (%s)", c.error_detail);
+    ok(c.started == 0, "and nothing ran");
+}
+
+static void case_order(void)
+{
+    consumer_reset("o1", 1);
+    char source[1001];
+    memset(source, '#', 999);
+    memcpy(source, "print('ordered')\n", 17);
+    source[999] = '\n';
+    source[1000] = '\0';
+    char sha[65], b64[CAP_PYTHON_DEV_CHUNK_B64 + 4];
+    sha_hex(source, 1000, sha);
+    line("PYRUN o1 1000 %s", sha);
+    for (int index = 0; index < 5; index++) step();
+    python_dev_base64_encode((const uint8_t *) source + 450, 450, b64, sizeof b64);
+    line("PYSRC o1 450 %s", b64);   /* ahead of what the panel holds */
+    for (int index = 0; index < 5; index++) step();
+    ok(c.src_next == 0, "a chunk out of order is not taken: next stays 0 (%ld)", c.src_next);
+    python_dev_base64_encode((const uint8_t *) source, 450, b64, sizeof b64);
+    line("PYSRC o1 0 %s", b64);
+    line("PYSRC o1 0 %s", b64);   /* a duplicate */
+    for (int index = 0; index < 5; index++) step();
+    ok(c.src_next == 450, "the first chunk is taken once, its duplicate adds nothing (%ld)", c.src_next);
+    python_dev_base64_encode((const uint8_t *) source + 300, 450, b64, sizeof b64);
+    line("PYSRC o1 300 %s", b64);   /* overlapping: only its tail is new */
+    python_dev_base64_encode((const uint8_t *) source + 750, 250, b64, sizeof b64);
+    line("PYSRC o1 750 %s", b64);
+    for (int index = 0; index < 5; index++) step();
+    ok(c.src_next == 1000, "an overlapping resend adds its tail, then the rest (%ld)", c.src_next);
+    line("PYGO o1");
+    ok(run_until(finished, 3000) && !strcmp(c.done, "ok") && out_has("ordered\n"), "the reassembled source runs");
+}
+
+static void case_window(void)
+{
+    consumer_reset("w1", 1);
+    const char *source = "import lumilang\nprint(len(lumilang.stdin.read(10)))\n";
+    ok(upload("w1", source, strlen(source), NULL), "uploaded");
+    char b64[CAP_PYTHON_DEV_CHUNK_B64 + 4];
+    uint8_t chunk[CAP_PYTHON_DEV_CHUNK_BYTES];
+    memset(chunk, 'a', sizeof chunk);
+    python_dev_base64_encode(chunk, sizeof chunk, b64, sizeof b64);
+    for (int index = 0; index < 4; index++) line("PYIN w1 %d %s", index * 450, b64);
+    for (int index = 0; index < 5; index++) step();
+    ok(c.upload_errors == 0, "four chunks before any read fit the window");
+    line("PYIN w1 1800 %s", b64);
+    for (int index = 0; index < 5; index++) step();
+    ok(c.upload_errors == 1 && strstr(c.error_detail, "window"), "a fifth un-acked chunk is refused (%s)", c.error_detail);
+    char big[CAP_PYTHON_DEV_CHUNK_B64 + 8];
+    memset(big, 'A', CAP_PYTHON_DEV_CHUNK_B64 + 4);
+    big[CAP_PYTHON_DEV_CHUNK_B64 + 4] = '\0';
+    cap_python_dev_line("PYIN w1 0 AAAA");   /* a repeat: nothing new, nothing refused */
+    char overlong[CAP_PYTHON_DEV_LINE_MAX];
+    snprintf(overlong, sizeof overlong, "PYIN w1 0 %s", big);
+    cap_python_dev_line(overlong);
+    for (int index = 0; index < 5; index++) step();
+    ok(c.upload_errors == 2, "a chunk over 600 base64 characters is refused (%d)", c.upload_errors);
+    line("PYGO w1");
+    ok(run_until(finished, 3000) && out_has("10\n"), "the script read its 10 bytes");
+}
+
+static char *source_of_size(size_t size)
+{
+    char *source = malloc(size + 1);
+    const char *head = "total = 0\n";
+    const char *tail = "print('total', total)\n";
+    size_t at = strlen(head);
+    memcpy(source, head, at);
+    int lines = 0;
+    while (at + 40 + strlen(tail) < size) {
+        at += (size_t) sprintf(source + at, "total += %d\n", lines % 7);
+        lines++;
+    }
+    while (at + strlen(tail) + 1 < size) source[at++] = '#';
+    source[at++] = '\n';
+    memcpy(source + at, tail, strlen(tail));
+    at += strlen(tail);
+    source[at] = '\0';
+    int total = 0;
+    for (int index = 0; index < lines; index++) total += index % 7;
+    (void) total;
+    return source;
+}
+
+static void case_big_source(void)
+{
+    char *source = source_of_size(CAP_PYTHON_DEV_SOURCE_MAX);
+    ok(strlen(source) == CAP_PYTHON_DEV_SOURCE_MAX, "the source is exactly %u bytes (%zu)", CAP_PYTHON_DEV_SOURCE_MAX, strlen(source));
+    run_script("b1", source, NULL, 1, 20000);
+    ok(!strcmp(c.done, "ok") && out_has("total "), "a %u-byte source compiles and runs (done '%s': %s)", CAP_PYTHON_DEV_SOURCE_MAX, c.done, c.done_detail);
+    free(source);
+    size_t before = s_event_count;
+    line("PYRUN b2 %u %064d", CAP_PYTHON_DEV_SOURCE_MAX + 1, 0);
+    step();
+    ok(s_event_count > before && strstr(s_events[before], "over 131072"), "one byte more is refused at PYRUN");
+}
+
+/* The pattern a script prints: line n is n + 100000000, 90 'x' and a newline: 100 bytes. */
+static const char *PRINTER = "import lumilang\nfor n in range(%d):\n    print(str(n + 100000000) + 'x' * 90)\nprint('END')\n";
+
+static bool pattern_ok(size_t lines)
+{
+    if (c.out_length != lines * 100 + 4) return false;
+    char expected[101];
+    for (size_t n = 0; n < lines; n++) {
+        snprintf(expected, sizeof expected, "%09zu%90s", n + 100000000u, "");
+        memset(expected + 9, 'x', 90);
+        expected[99] = '\n';
+        if (memcmp(c.out + n * 100, expected, 100)) return false;
+    }
+    return !memcmp(c.out + lines * 100, "END\n", 4);
+}
+
+static void case_blocked_print(void)
+{
+    char source[200];
+    snprintf(source, sizeof source, PRINTER, 3000);   /* 300 KB: more than twice the ring */
+    consumer_reset("p1", 0);
+    ok(upload("p1", source, strlen(source), NULL), "uploaded");
+    line("PYGO p1");
+    ok(run_until(any_stall, 3000), "print() blocked on the full ring says `stalled`");
+    ok(!finished() && c.out_length <= CAP_PYTHON_DEV_OUT_RING, "nothing past the ring was sent unacked (%zu)", c.out_length);
+    c.ack_mode = 1;
+    ok(run_until(finished, 10000) && !strcmp(c.done, "ok"), "acks resume it to the end (done '%s')", c.done);
+    ok(pattern_ok(3000), "every byte arrived, in order (%zu bytes)", c.out_length);
+    ok(c.stalled == 1, "one `stalled` for the one block (%d)", c.stalled);
+}
+
+static void case_stall_end(void)
+{
+    char source[200];
+    snprintf(source, sizeof source, PRINTER, 3000);
+    consumer_reset("p2", 0);
+    ok(upload("p2", source, strlen(source), NULL), "uploaded");
+    line("PYGO p2");
+    uint32_t began = python_dev_now_ms();
+    ok(run_until(finished, 5000), "a consumer that never acks ends the session");
+    uint32_t took = python_dev_now_ms() - began;
+    ok(!strcmp(c.done, "stalled") && strstr(c.done_detail, "no PYACK"), "as `stalled` (%s: %s)", c.done, c.done_detail);
+    ok(took >= PYTHON_DEV_STALL_END_MS, "after the stall bound (%u ms)", took);
+}
+
+static void case_stop_unblocks(void)
+{
+    char source[200];
+    snprintf(source, sizeof source, PRINTER, 3000);
+    consumer_reset("p3", 0);
+    ok(upload("p3", source, strlen(source), NULL), "uploaded");
+    line("PYGO p3");
+    ok(run_until(any_stall, 3000), "blocked");
+    uint32_t began = python_dev_now_ms();
+    line("PYSTOP p3");
+    ok(run_until(finished, 1000) && !strcmp(c.done, "stopped"), "PYSTOP ends a blocked print() (%s)", c.done);
+    ok(python_dev_now_ms() - began < 500, "promptly");
+}
+
+static void case_megabytes(void)
+{
+    char source[200];
+    snprintf(source, sizeof source, PRINTER, 30000);   /* 3 MB */
+    run_script("m1", source, NULL, 1, 60000);
+    ok(!strcmp(c.done, "ok") && pattern_ok(30000), "3 MB printed, not a byte lost (%zu bytes, %s)", c.out_length, c.done);
+    ok(!c.seq_broken, "seq unbroken across %ld events", c.last_seq);
+}
+
+static void case_budget(void)
+{
+    run_script("c1", "n = 0\nwhile True:\n    n += 1\n", NULL, 1, PYTHON_DEV_CPU_MS + 3000);
+    ok(!strcmp(c.done, "budget") && strstr(c.done_detail, "CPU budget"), "a busy loop ends at the CPU budget (%s: %s)", c.done, c.done_detail);
+    run_script("c2", "import lumilang\nlumilang.stdin.read(4)\n", NULL, 1, PYTHON_DEV_CALL_MS + 3000);
+    ok(!strcmp(c.done, "budget") && strstr(c.done_detail, "stdin.read"), "a read with no stdin ends at the call bound (%s)", c.done_detail);
+    /* Blocked in print() for longer than the CPU budget, acks trickling in: not interpreter time. */
+    char source[200];
+    snprintf(source, sizeof source, PRINTER, 6000);
+    uint32_t began = python_dev_now_ms();
+    run_script("c3", source, NULL, 2, 60000);
+    uint32_t took = python_dev_now_ms() - began;
+    ok(!strcmp(c.done, "ok") && pattern_ok(6000), "a print() held back by slow acks completes (%s: %s)", c.done, c.done_detail);
+    ok(took > PYTHON_DEV_CPU_MS, "over more wall time (%u ms) than the CPU budget (%u)", took, PYTHON_DEV_CPU_MS);
+}
+
+static void case_stdin(void)
+{
+    static uint8_t data[20000];
+    uint32_t sum = 0;
+    for (size_t index = 0; index < sizeof data; index++) sum += data[index] = (uint8_t) (index * 7 + 3);
+    consumer_reset("i1", 1);
+    const char *source = "import lumilang\ntotal = 0\nsize = 0\nwhile True:\n    b = lumilang.stdin.read(700)\n    if not b:\n"
+                         "        break\n    size += len(b)\n    total += sum(b)\nprint(size, total)\nprint(lumilang.stdin.read())\n";
+    ok(upload("i1", source, strlen(source), NULL), "uploaded");
+    c.in = data;
+    c.in_length = sizeof data;
+    c.feeding = true;
+    line("PYGO i1");
+    ok(run_until(finished, 10000) && !strcmp(c.done, "ok"), "the script read stdin to its end (%s: %s)", c.done, c.done_detail);
+    char expected[64];
+    snprintf(expected, sizeof expected, "%zu %u\nb''\n", sizeof data, sum);
+    ok(out_has(expected), "every stdin byte, in order, then b'' at EOF");
+    ok(c.upload_errors == 0, "the feeder never overran the window");
+}
+
+static void case_http(void)
+{
+    char source[1200];
+    snprintf(source, sizeof source,
+             "import lumilang\n"
+             "r = lumilang.http.request('GET', 'http://127.0.0.1:%d/big', headers={'X-Probe': 'dev-48'}, auth=('bearer', 'tok-SECRET-1'))\n"
+             "print(r.status, r.length, r.content_type)\n"
+             "size = 0\ntotal = 0\n"
+             "while True:\n    b = r.read(1024)\n    if not b:\n        break\n    size += len(b)\n    total = (total + sum(b)) %% 65521\n"
+             "r.close()\nprint('got', size, total)\n"
+             "r = lumilang.http.request('GET', 'http://user:pw-SECRET-2@127.0.0.1:%d/basic')\nprint('basic', r.status, r.read())\n"
+             "r = lumilang.http.request('GET', 'http://127.0.0.1:%d/big', headers={'X-Probe': 'dev-48'})\nprint('noauth', r.status)\nr.close()\n",
+             s_port, s_port, s_port);
+    run_script("x1", source, NULL, 1, 60000);
+    uint32_t total = 0;
+    for (size_t index = 0; index < 5u * 1024u * 1024u; index++) total = (total + (uint8_t) ((index * 31 + 7) & 0xFF)) % 65521u;
+    char expected[64];
+    snprintf(expected, sizeof expected, "got %u %u\n", 5u * 1024u * 1024u, total);
+    ok(!strcmp(c.done, "ok"), "the http script ran (%s: %s)", c.done, c.done_detail);
+    ok(out_has("200 5242880 application/octet-stream\n"), "status, length and type of the 5 MB answer");
+    ok(out_has(expected), "5 MB streamed through Response.read(1024) whole (%s)", expected);
+    ok(out_has("basic 200 b'basic ok'"), "a URL's userinfo became Basic credentials");
+    ok(out_has("noauth 401"), "without the bearer the server refuses: it checked the header");
+    ok(!any_event_has("tok-SECRET-1") && !any_event_has("pw-SECRET-2"), "no event carries a secret");
+}
+
+static void case_upload(void)
+{
+    size_t size = 2u * 1024u * 1024u + 123u;
+    uint8_t *data = malloc(size);
+    for (size_t index = 0; index < size; index++) data[index] = (uint8_t) (index * 13 + 5);
+    char sha[65];
+    sha_hex(data, size, sha);
+    char source[600];
+    snprintf(source, sizeof source,
+             "import lumilang\nr = lumilang.http.request('PUT', 'http://127.0.0.1:%d/upload', headers={'X-Probe': 'dev-48'},"
+             " auth=('basic', 'u', 'p'), body=lumilang.stdin)\nprint(r.status, r.read())\n", s_port);
+    consumer_reset("y1", 1);
+    ok(upload("y1", source, strlen(source), NULL), "uploaded");
+    c.in = data;
+    c.in_length = size;
+    c.feeding = true;
+    line("PYGO y1");
+    ok(run_until(finished, 60000) && !strcmp(c.done, "ok"), "a 2 MB streamed upload ran (%s: %s; sent %zu, acked %ld)",
+       c.done, c.done_detail, c.in_sent, c.in_next);
+    char expected[128];
+    snprintf(expected, sizeof expected, "200 b'%zu %s'", size, sha);
+    ok(out_has(expected), "the server read every byte (%s)", expected);
+    free(data);
+}
+
+static void case_i2c(void)
+{
+    fake_i2c_reset();
+    fake_i2c_add_climate_sensor(0x44, 2341, 4520);
+    const char *source = "import lumilang\nh = lumilang.i2c.open()\nprint('open', h > 0)\n"
+                         "print('w', lumilang.i2c.write(h, 0x44, b'\\x24\\x00'))\nf = lumilang.i2c.read(h, 0x44, 6)\n"
+                         "print('t', -4500 + 17500 * (f[0] << 8 | f[1]) // 65535)\nprint('denied', lumilang.i2c.read(h, 0x45, 1))\n";
+    run_script("q1", source, "i2c=0:44", 1, 3000);
+    ok(!strcmp(c.done, "ok") && out_has("open True\nw 2\nt 2340\n"), "the granted sensor reads 23.40 C (%s)", c.done_detail);
+    ok(out_has("denied -3"), "an address outside the grant is DENIED");
+    run_script("q3", "import lumilang\nh = lumilang.i2c.open()\nprint('hex', lumilang.i2c.write(h, 0x44, b'\\x24\\x00'))\n", "i2c=0:0x44,0x45", 1, 3000);
+    ok(out_has("hex 2\n"), "a grant of 0x-prefixed addresses, as the MCP sends it, opens the sensor (%s)", c.done_detail);
+    run_script("q2", "import lumilang\nprint(lumilang.i2c.open())\n", NULL, 1, 3000);
+    ok(out_has("-3\n"), "no grant in PYRUN: open() is DENIED");
+    cap_i2c_grant_t again = {"dev-python", 0, 1, {0x44}};
+    int32_t handles[CAP_I2C_HANDLES_MAX];
+    bool free_slots = true;
+    for (size_t slot = 0; slot < CAP_I2C_HANDLES_MAX; slot++) free_slots &= (handles[slot] = cap_i2c_open(&again)) > 0;
+    cap_i2c_close_owner("dev-python");
+    ok(free_slots, "the session's end closed its handles");
+}
+
+static void case_lumilang(void)
+{
+    s_state_count = 0;
+    fake_set("server", "41");
+    s_redraws = s_emits = 0;
+    run_script("f1", "import lumilang\nlumilang.set(a=lumilang.get('server') + 1, word='hi')\nlumilang.emit('ping', 2)\n"
+                     "print(lumilang.get('missing'), lumilang.uptime() > 0)\n", NULL, 1, 3000);
+    for (int index = 0; index < 5; index++) step();
+    ok(!strcmp(c.done, "ok") && out_has("None True\n"), "get/uptime answer (%s)", c.done_detail);
+    ok(!strcmp(literal_of("a"), "42") && !strcmp(literal_of("word"), "\"hi\"") && s_redraws >= 1, "set() reached the renderer on its task");
+    ok(s_emits == 1 && !strcmp(s_last_emit, "ping=2"), "emit() went upstream (%s)", s_last_emit);
+}
+
+static void case_render(void)
+{
+    s_screen[0] = '\0';
+    s_loads = 0;
+    const char *source =
+        "import lumilang\n"
+        "doc = {'type': 'label', 'text': 'from python', 'id': 'l1', 'list': [1, 2.5, True, None, 'a\"b']}\n"
+        "lumilang.render(doc)\n"
+        "back = lumilang.document()\n"
+        "print('round', back == doc)\n"
+        "try:\n    lumilang.render({'text': 'no type'})\nexcept ValueError as e:\n    print('refused', e)\n"
+        "print('kept', lumilang.document()['text'])\n"
+        "lumilang.render('{\"type\": \"label\", \"text\": \"as text\"}', state={'k': 1})\n"
+        "print('text', lumilang.document()['text'])\n"
+        "lumilang.render({'nope': 1})\n";
+    run_script("r1", source, NULL, 1, 3000);
+    ok(out_has("round True\n"), "lumilang.document() round-trips what lumilang.render() drew");
+    ok(out_has("refused render: lumilang_load refused it"), "a refused document is a ValueError with the renderer's text");
+    ok(out_has("kept from python\n"), "and the previous document stays up");
+    ok(out_has("text as text\n") && s_loads == 2, "a JSON string renders too (%d loads)", s_loads);
+    ok(!strcmp(c.done, "error") && out_has("ValueError: render: lumilang_load"), "an uncaught refusal is a traceback on the console (%s)", c.done);
+}
+
+static void case_document_exclusion(void)
+{
+    consumer_reset("d1", 1);
+    const char *source = "import lumilang\nlumilang.stdin.read(1)\nprint('read')\n";
+    ok(upload("d1", source, strlen(source), NULL), "uploaded");
+    line("PYGO d1");
+    for (int index = 0; index < 50; index++) step();
+    ok(!cap_python_start("lumilang.set(doc=1)\n", 17), "a document's script is refused while a session holds the interpreter");
+    ok(strstr(cap_python_report(), "dev Python session") != NULL, "and said (%s)", cap_python_report());
+    c.in = (const uint8_t *) "z";
+    c.in_length = 1;
+    c.feeding = true;
+    ok(run_until(finished, 3000) && out_has("read\n"), "the session ends");
+    ok(cap_python_start("lumilang.set(doc=1)\n", 17), "after it, a document's script runs again (%s)", cap_python_report());
+    cap_python_stop();
+}
+
+static void case_link(void)
+{
+    char source[200];
+    snprintf(source, sizeof source, PRINTER, 200);
+    consumer_reset("g1", 1);
+    ok(upload("g1", source, strlen(source), NULL), "uploaded");
+    s_offline = true;   /* the broker refuses every publish: nothing may be lost, it waits */
+    line("PYGO g1");
+    for (int index = 0; index < 100; index++) step();
+    s_offline = false;
+    ok(run_until(finished, 5000) && pattern_ok(200), "output held while offline arrives whole after (%zu)", c.out_length);
+    /* events published after the last ack, then the link drops: announced as a gap */
+    consumer_reset("g2", 0);
+    snprintf(source, sizeof source, PRINTER, 20);
+    ok(upload("g2", source, strlen(source), NULL), "uploaded");
+    line("PYGO g2");
+    run_until(finished, 3000);
+    cap_python_dev_link(false);
+    cap_python_dev_link(true);
+    for (int index = 0; index < 5; index++) step();
+    ok(c.gaps == 1, "a link drop with events un-acked is a `gap` (%d)", c.gaps);
+}
+
+static void case_state(void)
+{
+    consumer_reset("z1", 1);
+    const char *source = "print(1)\n";
+    ok(upload("z1", source, strlen(source), NULL), "uploaded");
+    size_t before = s_event_count;
+    line("PYSTATE");
+    step();
+    bool found = false;
+    for (size_t index = before; index < s_event_count; index++)
+        found |= is(s_events[index], "state") && strstr(s_events[index], "\"armed\":true") && strstr(s_events[index], "\"ring_free\":131072");
+    ok(found, "PYSTATE answers armed and the free ring");
+    line("PYSTOP z1");
+    ok(run_until(finished, 1000) && !strcmp(c.done, "stopped"), "PYSTOP before PYGO ends it as stopped");
+}
+
+static void case_expiry(void)
+{
+    consumer_reset("e1", 1);
+    const char *source = "import lumilang\nlumilang.every(50, lambda: None)\n";
+    ok(upload("e1", source, strlen(source), NULL), "uploaded");
+    line("PYGO e1");
+    for (int index = 0; index < 100; index++) step();
+    ok(!finished(), "a script with every() keeps the session");
+    cap_python_dev_arm(0);
+    ok(run_until(finished, 2000) && !strcmp(c.done, "stopped"), "disarming stops it (%s: %s)", c.done, c.done_detail);
+    cap_python_dev_arm(5);
+}
+
+typedef struct { const char *name; void (*run)(void); } case_t;
+static const case_t CASES[] = {
+    {"unarmed", case_unarmed}, {"remote_arm", case_remote_arm}, {"hello", case_hello}, {"traceback", case_traceback}, {"sha", case_sha},
+    {"order", case_order}, {"window", case_window}, {"big_source", case_big_source},
+    {"blocked_print", case_blocked_print}, {"stall_end", case_stall_end}, {"stop_unblocks", case_stop_unblocks},
+    {"megabytes", case_megabytes}, {"budget", case_budget}, {"stdin", case_stdin}, {"http", case_http},
+    {"upload", case_upload}, {"i2c", case_i2c}, {"lumilang", case_lumilang}, {"render", case_render},
+    {"document_exclusion", case_document_exclusion}, {"link", case_link}, {"state", case_state}, {"expiry", case_expiry},
+};
+
+int main(int argc, char **argv)
+{
+    if (argc < 2) {
+        printf("usage: test_cap_python_dev <port> [case ...]\n");
+        return 2;
+    }
+    s_port = atoi(argv[1]);
+    s_events = calloc(EVENTS_MAX, sizeof *s_events);
+    ok(!cap_python_dev_armed(), "unarmed at boot");
+    ok(cap_python_up(&HOST), "the python capability is up");
+    ok(cap_python_dev_up(&TRANSPORT), "the session's workers start");
+    cap_python_dev_renderer(&RENDERER);
+    for (size_t index = 0; index < sizeof CASES / sizeof CASES[0]; index++) {
+        bool wanted = argc == 2;
+        for (int arg = 2; arg < argc; arg++) wanted |= !strcmp(argv[arg], CASES[index].name);
+        if (!wanted) continue;
+        s_case = CASES[index].name;
+        if (strcmp(s_case, "unarmed") && strcmp(s_case, "remote_arm")) cap_python_dev_arm(5);
+        int before = fails;
+        CASES[index].run();
+        printf("  %s  %s\n", fails == before ? "ok  " : "FAIL", s_case);
+        fflush(stdout);
+    }
+    printf("test_cap_python_dev: %d checks, %d failed\n", checks, fails);
+    return fails ? 1 : 0;
+}

@@ -894,13 +894,35 @@ static esp_err_t request_ok(const cap_https_request_t *request, esp_http_client_
     return ESP_OK;
 }
 
+/* A client for `request`, its headers set; NULL, why said, with no memory for one. */
+static esp_http_client_handle_t client_for(const cap_https_request_t *request, esp_http_client_method_t method,
+                                           diag_t *diagnostics)
+{
+    esp_http_client_config_t config = {
+        .url = request->url,
+        .method = method,
+        .disable_auto_redirect = true,
+        .crt_bundle_attach = esp_crt_bundle_attach,
+        .timeout_ms = timeout_for(request->url),
+        .event_handler = on_http_event,
+        .user_data = diagnostics,
+    };
+    esp_http_client_handle_t cli = esp_http_client_init(&config);
+    if (!cli) {
+        snprintf(s_why, sizeof(s_why), "no memory for a client");
+        return NULL;
+    }
+    for (size_t row = 0; row < request->header_count; row++) {
+        esp_http_client_set_header(cli, request->headers[row].name, request->headers[row].value);
+    }
+    return cli;
+}
+
 esp_err_t cap_https_request_stream(const cap_https_request_t *request, cap_https_reply_t *reply,
                                    cap_https_sink_t sink, void *sink_context)
 {
     if (reply) {
-        reply->status = 0;
-        reply->length = -1;
-        reply->content_type[0] = '\0';
+        *reply = (cap_https_reply_t) { .status = 0, .length = -1 };   /* no headers yet, no Content-Type */
     }
     esp_http_client_method_t method = HTTP_METHOD_GET;
     esp_err_t result = request_ok(request, &method);
@@ -912,24 +934,131 @@ esp_err_t cap_https_request_stream(const cap_https_request_t *request, cap_https
         return result;
     }
     diag_t diagnostics = { .reply = reply, .head = method == HTTP_METHOD_HEAD };
-    esp_http_client_config_t config = {
-        .url = request->url,
-        .method = method,
-        .disable_auto_redirect = true,
-        .crt_bundle_attach = esp_crt_bundle_attach,
-        .timeout_ms = timeout_for(request->url),
-        .event_handler = on_http_event,
-        .user_data = &diagnostics,
-    };
-    esp_http_client_handle_t cli = esp_http_client_init(&config);
+    esp_http_client_handle_t cli = client_for(request, method, &diagnostics);
     if (!cli) {
-        snprintf(s_why, sizeof(s_why), "no memory for a client");
         return ESP_ERR_NO_MEM;
-    }
-    for (size_t row = 0; row < request->header_count; row++) {
-        esp_http_client_set_header(cli, request->headers[row].name, request->headers[row].value);
     }
     result = run_stream(cli, request->url, request->body, request->body_length, sink, sink_context, &diagnostics);
     esp_http_client_cleanup(cli);
     return result;
 }
+#if PANEL_DEV_PYTHON
+
+/* ------------------------------------------- a body pulled from a source
+ * @req DEV-49. The dev Python session's streamed upload (lumilang.http.request(body=<obj with .read>)): chunked
+ * transfer coding, a piece at a time, so a multi-megabyte body never sits in RAM. Compiled only into a
+ * PANEL_DEV_PYTHON image. esp_http_client_open() with a negative length sends `Transfer-Encoding: chunked` and
+ * leaves the framing to the writer (read from esp_http_client.c, not yet run on glass). */
+static bool write_all(esp_http_client_handle_t cli, const char *data, int length)
+{
+    while (length > 0) {
+        int wrote = esp_http_client_write(cli, data, length);
+        if (wrote <= 0) {
+            return false;
+        }
+        data += wrote;
+        length -= wrote;
+    }
+    return true;
+}
+
+/* The body from `source` as chunked transfer coding, to its zero-length end; false when the source or a write failed.
+ * `sent` is the body bytes written. */
+static bool stream_body(esp_http_client_handle_t cli, cap_https_source_t source, void *source_context, size_t *sent)
+{
+    char piece[CAP_HTTPS_STREAM_CHUNK];
+    for (;;) {
+        long got = source(piece, sizeof(piece), source_context);
+        if (got < 0) {
+            return false;
+        }
+        char head[12];
+        int head_length = snprintf(head, sizeof(head), "%lx\r\n", (unsigned long) got);
+        if (!write_all(cli, head, head_length) || (got && !write_all(cli, piece, (int) got)) || !write_all(cli, "\r\n", 2)) {
+            return false;
+        }
+        *sent += (size_t) got;
+        if (got == 0) {
+            return true;
+        }
+    }
+}
+
+/* The answer's body into `sink`, as cap_https_request_stream reads it; ESP_FAIL (why said) when it stopped part way. */
+static esp_err_t sink_answer(esp_http_client_handle_t cli, cap_https_sink_t sink, void *sink_context)
+{
+    char chunk[CAP_HTTPS_STREAM_CHUNK];
+    for (;;) {
+        int got = esp_http_client_read(cli, chunk, sizeof(chunk));
+        if (got < 0) {
+            snprintf(s_why, sizeof(s_why), "the answer stopped part way, errno %d", esp_http_client_get_errno(cli));
+            return ESP_FAIL;
+        }
+        if (got == 0) {
+            break;
+        }
+        if (!sink(chunk, (size_t) got, sink_context)) {
+            return ESP_OK;   /* the sink stopped it: not a failure */
+        }
+    }
+    if (!esp_http_client_is_complete_data_received(cli)) {
+        snprintf(s_why, sizeof(s_why), "the answer stopped part way");
+        return ESP_FAIL;
+    }
+    return ESP_OK;
+}
+
+/* A streamed request's method, and that it is let out at all; why said otherwise. */
+static esp_err_t stream_from_ok(const cap_https_request_t *request, cap_https_source_t source, esp_http_client_method_t *method)
+{
+    esp_err_t result = request_ok(request, method);
+    if (result != ESP_OK) {
+        return result;
+    }
+    if (!source || request->body || (*method != HTTP_METHOD_POST && *method != HTTP_METHOD_PUT && *method != HTTP_METHOD_DELETE)) {
+        snprintf(s_why, sizeof(s_why), "a streamed body is POST, PUT or DELETE, and the only body");
+        return ESP_ERR_INVALID_ARG;
+    }
+    return gate();
+}
+
+esp_err_t cap_https_request_stream_from(const cap_https_request_t *request, cap_https_source_t source,
+                                        void *source_context, cap_https_reply_t *reply,
+                                        cap_https_sink_t sink, void *sink_context)
+{
+    if (reply) {
+        *reply = (cap_https_reply_t) { .status = 0, .length = -1 };   /* no headers yet, no Content-Type */
+    }
+    esp_http_client_method_t method = HTTP_METHOD_GET;
+    esp_err_t result = stream_from_ok(request, source, &method);
+    if (result != ESP_OK) {
+        return result;
+    }
+    diag_t diagnostics = { .reply = reply };
+    esp_http_client_handle_t cli = client_for(request, method, &diagnostics);
+    if (!cli) {
+        return ESP_ERR_NO_MEM;
+    }
+    int64_t began = esp_timer_get_time();
+    esp_err_t opened = esp_http_client_open(cli, -1);
+    if (opened != ESP_OK) {
+        result = classify(cli, request->url, opened, since(began), &diagnostics);
+        esp_http_client_cleanup(cli);
+        return result;
+    }
+    size_t sent = 0;
+    if (!stream_body(cli, source, source_context, &sent)) {
+        esp_http_client_close(cli);
+        esp_http_client_cleanup(cli);
+        snprintf(s_why, sizeof(s_why), "the streamed body stopped after %u bytes", (unsigned) sent);
+        return ESP_FAIL;
+    }
+    int64_t length = esp_http_client_fetch_headers(cli);
+    int status = esp_http_client_get_status_code(cli);
+    ESP_LOGI(TAG, "net http=%d len=%lld up=%u ms=%u", status, (long long) length, (unsigned) sent, since(began));
+    result = meta_wants_body(cli, &diagnostics, status, length) ? sink_answer(cli, sink, sink_context) : ESP_OK;
+    esp_http_client_close(cli);
+    esp_http_client_cleanup(cli);
+    return result;
+}
+#endif

@@ -397,3 +397,7 @@ python3 test_peripherals_wasm.py
 # PLG-102: the python capability's real interpreter (MicroPython's embed port, fetched) against a fake renderer.
 echo "== test_cap_python"
 python3 test_cap_python.py
+
+# DEV-49: the dev Python session (PANEL_DEV_PYTHON=1's cap_python) on the real interpreter; libcurl's headers.
+echo "== test_cap_python_dev"
+python3 test_cap_python_dev.py

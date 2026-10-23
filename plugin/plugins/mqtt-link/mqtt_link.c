@@ -80,6 +80,11 @@ static const char *TAG = "mqtt-link";
  * to match - the refusal below is silent-failure-safe (an over-length line
  * is refused, never truncated into a shorter command) but still a refusal.
  * @req DEV-13 */
+#if PANEL_DEV_PYTHON && !defined(MQTT_LINK_LINE_MAX)
+/* A dev image's PYSRC/PYIN line: 600 base64 characters and its head, CAP_PYTHON_DEV_LINE_MAX (cap_python_dev.h;
+ * test_cap_python_dev.py holds the two equal). @req DEV-49 */
+#define MQTT_LINK_LINE_MAX 704
+#endif
 #ifndef MQTT_LINK_LINE_MAX
 #define MQTT_LINK_LINE_MAX 512
 #endif

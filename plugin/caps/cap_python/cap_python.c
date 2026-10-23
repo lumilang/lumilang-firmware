@@ -13,6 +13,24 @@
 
 #include "cap_python.h"
 #include "python_vm.h"
+#if PANEL_DEV_PYTHON
+
+/* A dev session (python_dev_session.c, DEV-49) borrows the one interpreter: the entries below are renamed here and
+ * wrapped at the end of this file, so an image without PANEL_DEV_PYTHON compiles exactly what it did. */
+#include "python_dev.h"
+#define cap_python_start doc_python_start
+#define cap_python_stop doc_python_stop
+#define cap_python_verb doc_python_verb
+#define cap_python_tick doc_python_tick
+#define python_budget_poll doc_python_budget_poll
+#define cap_python_report doc_python_report
+const char *doc_python_report(void);
+bool doc_python_start(const char *source, size_t length);
+void doc_python_stop(void);
+bool doc_python_verb(const char *verb);
+bool doc_python_tick(uint32_t now_ms);
+void doc_python_budget_poll(void);
+#endif
 
 #ifdef ESP_PLATFORM
 #include "esp_heap_caps.h"
@@ -396,3 +414,80 @@ bool cap_python_tick(uint32_t now_ms)
     run_and_apply(true);
     return s_job.result;
 }
+#if PANEL_DEV_PYTHON
+
+/* ------------------------------------------------------------- the dev session's seams -- @req DEV-49 */
+#undef cap_python_start
+#undef cap_python_stop
+#undef cap_python_verb
+#undef cap_python_tick
+#undef python_budget_poll
+#undef cap_python_report
+
+/* Said by cap_python_report() while it holds: the room is never made under a session (a host makes it lazily, and
+ * its thread would take the interpreter's stack while the session's worker has it). */
+static const char *s_dev_refusal = "";
+
+const char *cap_python_report(void) { return s_dev_refusal[0] ? s_dev_refusal : doc_python_report(); }
+
+/* A document's script while a dev session holds the interpreter: refused, and said. */
+bool cap_python_start(const char *source, size_t length)
+{
+    if (!python_dev_doc_enter()) {
+        s_dev_refusal = "a dev Python session holds the interpreter: the document's script is not run";
+#ifdef ESP_PLATFORM
+        ESP_LOGW("python", "%s", s_dev_refusal);
+#else
+        fprintf(stderr, "python: %s\n", s_dev_refusal);
+#endif
+        return false;
+    }
+    s_dev_refusal = "";
+    bool started = doc_python_start(source, length);
+    python_dev_doc_leave();
+    return started;
+}
+
+void cap_python_stop(void)
+{
+    if (!python_dev_doc_enter()) return;   /* the session stopped it when it took the interpreter */
+    doc_python_stop();
+    python_dev_doc_leave();
+}
+
+/* A tap's verb goes to the session's on() while it holds the interpreter. */
+bool cap_python_verb(const char *verb)
+{
+    if (!python_dev_doc_enter()) return python_dev_forward_verb(verb);
+    bool ran = doc_python_verb(verb);
+    python_dev_doc_leave();
+    return ran;
+}
+
+bool cap_python_tick(uint32_t now_ms)
+{
+    if (!python_dev_doc_enter()) return false;
+    bool timers = doc_python_tick(now_ms);
+    python_dev_doc_leave();
+    return timers;
+}
+
+void python_budget_poll(void)
+{
+    if (python_dev_owns_vm()) python_dev_poll();
+    else doc_python_budget_poll();
+}
+
+/* On the dev worker, with no document call running (python_dev_doc_enter refuses them now). */
+void python_doc_interpreter_release(void)
+{
+    if (!python_vm_running()) return;
+    python_vm_stop();
+    if (s_room) {
+        snprintf(s_room->report, sizeof s_room->report, "the document's script stopped: a dev Python session took the interpreter");
+        log_report(true);
+    }
+}
+
+const cap_python_host_t *python_dev_doc_host(void) { return s_host; }
+#endif

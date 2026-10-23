@@ -659,7 +659,11 @@ static int field_refused(const char *what, const char *key)
 /* Keys the line carries that are no field: setup_prefs() and setup_wifi() take them. */
 static bool not_a_field(const char *key)
 {
+#if PANEL_DEV_PYTHON
+    static const char *const OTHERS[] = {"mac", "ssid", "pass", "share", "fp", "devpy"};
+#else
     static const char *const OTHERS[] = {"mac", "ssid", "pass", "share", "fp"};
+#endif
     for (size_t other = 0; other < sizeof(OTHERS) / sizeof(OTHERS[0]); other++) {
         if (!strcmp(key, OTHERS[other])) {
             return true;
@@ -996,6 +1000,33 @@ static bool remote_wifi_refused(const char *args)
          "was changed. A network is set on the glass, the console or the page.\"}", ssid ? "ssid" : "pass");
     return true;
 }
+#if PANEL_DEV_PYTHON
+
+bool cap_python_dev_arm(unsigned minutes);   /* cap_python_dev.h; a PANEL_DEV_PYTHON=1 image always links it */
+
+/* @req DEV-49. `devpy=<1..60>` arms the dev Python session for that many minutes, `devpy=0` disarms; RAM only, so a
+ * reboot disarms. From the console, the page or the broker alike (owner, 2026-10-22: the build gate and the MCP's panel
+ * scope are the controls, not where the line came from). Whether one came. */
+static bool setup_dev_python(const char *args)
+{
+    char *minutes = arg(args, "devpy");
+    if (!minutes) {
+        return false;
+    }
+    int value = -1;
+    bool digits = *minutes && strspn(minutes, "0123456789") == strlen(minutes) && strlen(minutes) <= 2;
+    if (digits) {
+        value = atoi(minutes);
+    }
+    if (!digits || value > 60 || !cap_python_dev_arm((unsigned) value)) {
+        emit("{\"t\":\"setup\",\"devpy\":false,\"err\":\"devpy takes 0..60 minutes\",\"field\":\"devpy\"}");
+    } else {
+        emit("{\"t\":\"setup\",\"devpy\":%d,\"note\":\"%s\"}", value,
+             value ? "the dev Python session answers PY* lines until then or a reboot." : "the dev Python session is disarmed.");
+    }
+    return true;
+}
+#endif
 
 /* `share=0|1` (@req HW-72) and `fp=skipped` (HW-51's NVS fp/state): the page's choices, not the board's; whether any came. */
 static bool setup_choices(const char *args)
@@ -1009,6 +1040,9 @@ static bool setup_choices(const char *args)
     if (fingerprint && !strcmp(fingerprint, "skipped")) {
         panel_nvs_text_set("fp", "state", "skipped");
     }
+#if PANEL_DEV_PYTHON
+    said |= setup_dev_python(args);
+#endif
     return said || fingerprint != NULL;
 }
 

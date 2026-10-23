@@ -16,5 +16,5 @@
     "cap_python_tick",
     "cap_python_report"
   ],
-  "note": "Composed by target: plugin/targets.json's `psram_plugins` puts python-host, which requires it, in the PSRAM tier of esp32s3, esp32s3-4mb and esp32p4; the renderer (lumilang/engine/lumilang_python.inc) is what calls it. Building it sets PANEL_PYTHON for the whole build, which is how the core compiles its hooks in and how a no-PSRAM image stays byte for byte what it was."
+  "note": "Composed by target: plugin/targets.json's `psram_plugins` puts python-host, which requires it, in the PSRAM tier of esp32s3, esp32s3-4mb and esp32p4; the renderer (lumilang/engine/lumilang_python.inc) is what calls it. Building it sets PANEL_PYTHON for the whole build, which is how the core compiles its hooks in and how a no-PSRAM image stays byte for byte what it was. With PANEL_DEV_PYTHON=1 in the build environment (dev images only, DEV-49) it also carries the dev Python session (cap_python_dev.h), whose transport is the dev-python plugin; unset, nothing of it is compiled."
 }

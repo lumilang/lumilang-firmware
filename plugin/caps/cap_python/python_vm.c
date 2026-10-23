@@ -16,6 +16,7 @@
 #include "py/smallint.h"
 
 #include "python_vm.h"
+#include "python_args.h"
 
 /* The handlers live in the VM state, so the collector finds them and mp_deinit() drops them. */
 MP_REGISTER_ROOT_POINTER(mp_obj_t lumilang_verbs);
@@ -91,8 +92,7 @@ static mp_obj_t value_object(const cap_python_value_t *value)
     }
 }
 
-/* A key as a C string, refused past CAP_PYTHON_KEY_BYTES. */
-static void key_text(mp_obj_t key, char *out)
+void python_key_text(mp_obj_t key, char *out)
 {
     size_t length = 0;
     const char *text = mp_obj_str_get_data(key, &length);
@@ -102,8 +102,7 @@ static void key_text(mp_obj_t key, char *out)
     out[length] = '\0';
 }
 
-/* A value as the JSON literal a `set` writes: a number, a boolean or a short plain string. */
-static void literal_text(mp_obj_t value, char *out)
+void python_literal_text(mp_obj_t value, char *out)
 {
     if (mp_obj_is_bool(value)) {
         snprintf(out, CAP_PYTHON_LITERAL_BYTES, "%s", mp_obj_is_true(value) ? "true" : "false");
@@ -129,20 +128,29 @@ static void literal_text(mp_obj_t value, char *out)
     }
 }
 
-static void write_one(mp_obj_t key, mp_obj_t value)
+static void write_one(mp_obj_t key, mp_obj_t value, python_writer_t writer)
 {
     char key_buffer[CAP_PYTHON_KEY_BYTES], literal[CAP_PYTHON_LITERAL_BYTES];
-    key_text(key, key_buffer);
-    literal_text(value, literal);
-    const char *refused = python_write(key_buffer, literal);
+    python_key_text(key, key_buffer);
+    python_literal_text(value, literal);
+    const char *refused = writer(key_buffer, literal);
     if (refused) mp_raise_msg_varg(&mp_type_RuntimeError, MP_ERROR_TEXT("set: %s"), refused);
+}
+
+mp_obj_t python_set_arguments(size_t count, const mp_obj_t *arguments, mp_map_t *keywords, python_writer_t writer)
+{
+    if (count == 2) write_one(arguments[0], arguments[1], writer);
+    else if (count != 0) mp_raise_TypeError(MP_ERROR_TEXT("set(key, value) or set(key=value, ...)"));
+    for (size_t slot = 0; slot < keywords->alloc; slot++)
+        if (mp_map_slot_is_filled(keywords, slot)) write_one(keywords->table[slot].key, keywords->table[slot].value, writer);
+    return mp_const_none;
 }
 
 static mp_obj_t lumilang_get(mp_obj_t key)
 {
     char key_buffer[CAP_PYTHON_KEY_BYTES];
     cap_python_value_t value;
-    key_text(key, key_buffer);
+    python_key_text(key, key_buffer);
     if (!python_read(key_buffer, &value)) return mp_const_none;
     if (value.kind == CAP_PYTHON_UNREADABLE)
         mp_raise_msg_varg(&mp_type_TypeError, MP_ERROR_TEXT("get: '%s' is not a number, a boolean or a string under %d bytes"),
@@ -154,11 +162,7 @@ static MP_DEFINE_CONST_FUN_OBJ_1(lumilang_get_obj, lumilang_get);
 /* lumilang.set("key", value) or lumilang.set(key=value, ...). */
 static mp_obj_t lumilang_set(size_t count, const mp_obj_t *arguments, mp_map_t *keywords)
 {
-    if (count == 2) write_one(arguments[0], arguments[1]);
-    else if (count != 0) mp_raise_TypeError(MP_ERROR_TEXT("set(key, value) or set(key=value, ...)"));
-    for (size_t slot = 0; slot < keywords->alloc; slot++)
-        if (mp_map_slot_is_filled(keywords, slot)) write_one(keywords->table[slot].key, keywords->table[slot].value);
-    return mp_const_none;
+    return python_set_arguments(count, arguments, keywords, python_write);
 }
 static MP_DEFINE_CONST_FUN_OBJ_KW(lumilang_set_obj, 0, lumilang_set);
 
@@ -197,19 +201,26 @@ static mp_obj_t lumilang_every(mp_obj_t milliseconds, mp_obj_t handler)
 }
 static MP_DEFINE_CONST_FUN_OBJ_2(lumilang_every_obj, lumilang_every);
 
-static mp_obj_t lumilang_emit(size_t count, const mp_obj_t *arguments)
+bool python_emit_arguments(size_t count, const mp_obj_t *arguments, char *verb_buffer, double *value)
 {
     size_t length = 0;
     const char *verb = mp_obj_str_get_data(arguments[0], &length);
-    char verb_buffer[CAP_PYTHON_VERB_BYTES];
     if (length == 0 || length >= CAP_PYTHON_VERB_BYTES)
         mp_raise_msg_varg(&mp_type_ValueError, MP_ERROR_TEXT("emit: a verb is 1 to %d bytes"), (int) CAP_PYTHON_VERB_BYTES - 1);
     memcpy(verb_buffer, verb, length);
     verb_buffer[length] = '\0';
-    double value = 0.0;
+    *value = 0.0;
     bool valued = count > 1 && arguments[1] != mp_const_none;
-    if (valued) value = (double) mp_obj_get_float(arguments[1]);
-    if (valued && !isfinite(value)) mp_raise_ValueError(MP_ERROR_TEXT("emit: a value is a finite number"));
+    if (valued) *value = (double) mp_obj_get_float(arguments[1]);
+    if (valued && !isfinite(*value)) mp_raise_ValueError(MP_ERROR_TEXT("emit: a value is a finite number"));
+    return valued;
+}
+
+static mp_obj_t lumilang_emit(size_t count, const mp_obj_t *arguments)
+{
+    char verb_buffer[CAP_PYTHON_VERB_BYTES];
+    double value;
+    bool valued = python_emit_arguments(count, arguments, verb_buffer, &value);
     const char *refused = python_queue_emit(verb_buffer, valued ? &value : NULL);
     if (refused) mp_raise_msg_varg(&mp_type_RuntimeError, MP_ERROR_TEXT("emit: %s"), refused);
     return mp_const_none;

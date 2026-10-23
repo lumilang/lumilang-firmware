@@ -31,6 +31,13 @@
 #define MICROPY_VM_HOOK_LOOP                    MICROPY_VM_HOOK_POLL
 #define MICROPY_VM_HOOK_RETURN                  MICROPY_VM_HOOK_POLL
 void python_budget_poll(void);
+#if PANEL_DEV_PYTHON
+
+/* A dev session's print() and tracebacks go to its output ring (python_dev_vm.c, DEV-49); a document's to the log. */
+#include <stddef.h>
+void python_dev_print(const char *text, size_t length);
+#define MP_PLAT_PRINT_STRN(str, len) python_dev_print(str, len)
+#endif
 
 #if defined(__xtensa__) || defined(__riscv) || defined(__wasm__)
 /* No register scanner for these in gchelper_generic.c; setjmp spills them onto the scanned stack (wasm collects without it). */
