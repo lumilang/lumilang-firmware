@@ -1,4 +1,4 @@
-/* @req HW-42. A configuration stored without k0 takes its board file's keys; one with k0 keeps its own. */
+/* @req HW-42 @req HW-172. A configuration stored without k0 or part takes its board file's keys or parts; one with them keeps its own. */
 #include <stdlib.h>
 
 #include "../main/panel_config.c"
@@ -54,5 +54,12 @@ int main(void)
     store_board("dlc35010r");
     check(loads_keys(&config, -1, -1) && !strcmp(key_source(&config), "none stored"), "a board file with no keys gives none");
     panel_config_report(&config);
+
+    store_board("m5stack-tab5");
+    check(panel_config_load(&config) == ESP_OK && !strcmp(config.parts, "rx8130:touch:0x32:-,ina226:touch:0x41:-:5000:1:2"),
+          "a Tab5 with no part stored gets the board file's clock and INA226");
+    store_board("m5stack-tab5");
+    fake_nvs_put_str(NS, "part", "");
+    check(panel_config_load(&config) == ESP_OK && !config.parts[0], "a stored empty part is none, not the board file's");
     return s_failures ? 1 : 0;
 }

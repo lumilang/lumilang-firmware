@@ -277,6 +277,15 @@ static bool read_text(const config_source_t *source, const char *key, char *out,
     return got;
 }
 
+/* Whether `key` holds a text, of any length. */
+static bool text_stored(const config_source_t *source, const char *key)
+{
+    int kind;
+    size_t size = 0;
+    return source->records ? record_value(source, key, 1u << RECORD_TEXT, &kind) != NULL
+                           : nvs_get_str(source->handle, key, NULL, &size) == ESP_OK;
+}
+
 static bool read_flag(const config_source_t *source, const char *key)
 {
     int kind;
@@ -525,6 +534,17 @@ static bool board_keys_of(const char *id, int keys[6])
     return false;
 }
 
+/* @req HW-172. The board file's `part=` text for `id` into `parts`; untouched for a board that states none. */
+static void board_parts_of(const char *id, char *parts, size_t size)
+{
+    for (const board_parts_t *row = BOARD_PARTS; row->board; row++) {
+        if (!strcmp(row->board, id)) {
+            strlcpy(parts, row->parts, size);
+            return;
+        }
+    }
+}
+
 static bool keys_stored(const config_source_t *source)
 {
     int first;
@@ -693,6 +713,10 @@ static inline __attribute__((always_inline)) esp_err_t read_fields(const config_
     if (!keys_stored(source)) {
         memset(out->keys, -1, sizeof out->keys);
         board_keys_of(out->id, out->keys);
+    }
+    /* @req HW-172 @req PWR-8. With no `part` (set up before the line carried it) the board file's, as the keys. */
+    if (!text_stored(source, "part")) {
+        board_parts_of(out->id, out->parts, sizeof out->parts);
     }
     check_texts(out);
     out->from_nvs = true;

@@ -716,6 +716,9 @@ def check_keys_line():
     header = boardgen.keys_header([yaml.safe_load((ROOT / "boards" / name).read_text()) for name in ("nm-epd-420.yml", "m5dial.yml")])
     check('{"nm-epd-420", {45, 0, -1, -1, -1, -1}},' in header and "m5dial" not in header,
           f"board_keys.h: nm-epd-420 carries its two keys, an encoder board none: {header}")
+    header = boardgen.keys_header([yaml.safe_load((ROOT / "boards" / name).read_text()) for name in ("m5stack-tab5.yml", "m5dial.yml")])
+    check('{"m5stack-tab5", "rx8130:touch:0x32:-,ina226:touch:0x41:-:5000:1:2"},' in header and '{"m5dial", "' not in header,
+          f"board_keys.h: the Tab5 carries its part= text for a configuration stored without one, a board with no part none: {header}")
 
 
 # @req HW-31 @req HW-89. An ST7701 scans nothing without its init, so its board file has to name the bus: GPIOs, or
