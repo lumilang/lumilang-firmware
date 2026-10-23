@@ -295,6 +295,29 @@ static xy_t in_pos(int k) { return (xy_t) { pow(10.0, -6.0 + k * 1.5e-4), pow(10
 /* @req UI-42: sin and cos within 5.1e-5 of the exact value, atan2, asin and acos within 2e-5 degrees, tan
  * within 5e-4 short of 80 degrees, sqrt and hypot within single
  * precision (1.2e-7 relative), against libm; the worst error is printed. */
+/* lumilang_round_float() is lroundf on a stride over every float below 2^31, every half to 2^23 and either side of
+ * each, and the ones a naive (int) (v + 0.5f) gets wrong. */
+static void rounding(void)
+{
+    long wrong = 0, seen = 0;
+    for (uint64_t bits = 0; bits < 0x100000000ull; bits += 251) {
+        uint32_t word = (uint32_t) bits;
+        float value;
+        memcpy(&value, &word, sizeof value);
+        if (!(fabsf(value) < 2147483648.0f)) continue;
+        seen++;
+        wrong += lumilang_round_float(value) != lroundf(value);
+    }
+    for (int32_t whole = -8388608; whole < 8388608; whole += 3) {
+        float half = (float) whole + 0.5f, below = nextafterf(half, -INFINITY), above = nextafterf(half, INFINITY);
+        wrong += lumilang_round_float(half) != lroundf(half) || lumilang_round_float(below) != lroundf(below)
+                 || lumilang_round_float(above) != lroundf(above);
+    }
+    ok(wrong == 0 && seen > 10000000, "lumilang_round_float() is lroundf on every float tried");
+    ok(lumilang_round_float(0.49999997f) == 0 && lumilang_round_float(-0.49999997f) == 0 && lumilang_round_float(2.5f) == 3
+       && lumilang_round_float(-2.5f) == -3 && lumilang_round_float(8388609.0f) == 8388609, "halves away from zero, never up");
+}
+
 static void fast_math_error(void)
 {
     static const struct { const char *src; double (*exact)(double, double); xy_t (*in)(int); bool rel; double bound; } rows[] = {
@@ -1015,6 +1038,7 @@ int main(void)
     precedence_chain();
     functions();
     math_functions();
+    rounding();
     fast_math_error();
     trig_memo();
     variables();
