@@ -210,6 +210,42 @@ class Saving(unittest.TestCase):
         self.assertEqual(self.judged(dict(self.BASE)), ([], False))
 
 
+class ContentKey(unittest.TestCase):
+    """content_key must move when a commit touches a renderer input; #3254 (01008a1, #3208 shared its parent's key)."""
+
+    def repo(self, d):
+        mh.git("init", "-q", repo=d)
+        mh.git("config", "user.email", "t@t", repo=d)
+        mh.git("config", "user.name", "t", repo=d)
+
+    def commit(self, d, msg):
+        mh.git("add", "-A", repo=d)
+        mh.git("commit", "-q", "-m", msg, repo=d)
+        return mh.git("rev-parse", "HEAD", repo=d).strip()
+
+    def test_an_engine_only_change_moves_the_key(self):
+        with tempfile.TemporaryDirectory() as d:
+            self.repo(d)
+            engine = Path(d) / "lumilang" / "engine"
+            engine.mkdir(parents=True)
+            (engine / "lumilang_shapes.inc").write_text("a")
+            (Path(d) / "unrelated.txt").write_text("x")
+            parent = self.commit(d, "base")
+            (engine / "lumilang_shapes.inc").write_text("b")
+            child = self.commit(d, "engine only (#3208)")
+            self.assertIn("lumilang/engine", mh.INPUT_PATHS)
+            self.assertNotEqual(mh.content_key(parent, repo=d), mh.content_key(child, repo=d))
+
+    def test_a_change_outside_every_input_path_keeps_the_key(self):
+        with tempfile.TemporaryDirectory() as d:
+            self.repo(d)
+            (Path(d) / "unrelated.txt").write_text("x")
+            parent = self.commit(d, "base")
+            (Path(d) / "unrelated.txt").write_text("y")
+            child = self.commit(d, "unrelated only")
+            self.assertEqual(mh.content_key(parent, repo=d), mh.content_key(child, repo=d))
+
+
 class Report(unittest.TestCase):
     def test_cause_is_split_with_a_cross_row(self):
         rows = [row("a", "2026-09-01", sha="old", pool_used="1000", heap_live="500"),
