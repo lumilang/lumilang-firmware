@@ -23,10 +23,11 @@ ROUTED = dict(DOC, root=dict(DOC["root"], children=DOC["root"]["children"] + [
     {"type": "label", "id": "a", "text": "a"}, {"type": "line", "route": {"from": "h", "to": "a"}}]))
 
 
-def harness(tmp, name, globals_arg):
-    prefix = Path(tmp) / name
+def harness(directory, name, globals_text, doc=True):
+    prefix = Path(directory) / name
+    document = ["--doc", str(Path(directory) / "doc.json")] if doc else []
     r = subprocess.run([sys.executable, str(HARNESS), "render", "calculator", "--size", SIZE, "--png", str(prefix),
-                        "--no-tree", "--doc", str(Path(tmp) / "doc.json"), "--globals", globals_arg],
+                        "--no-tree", *document, "--globals", globals_text],
                        cwd=ROOT, capture_output=True, text=True)
     png = Path(f"{prefix}-{SIZE}.png")
     return r.returncode, r.stdout + r.stderr, png.read_bytes() if png.exists() else b""
@@ -44,6 +45,9 @@ def harness_checks(tmp):
         rc, out, _ = harness(tmp, "bad", bad)
         if rc == 0 or why not in out:
             fails.append(f"--globals {bad} should be refused with '{why}': {rc}\n{out}")
+    exit_code, output, _ = harness(tmp, "own", '{"g.time.hour": 1}', doc=False)
+    if exit_code == 0 or "does not declare 'g.time.hour'" not in output:
+        fails.append(f"the calculator's own view declares no g.time.hour, so --globals should be refused: {exit_code}\n{output}")
     return fails
 
 
@@ -64,11 +68,25 @@ def again_checks(tmp):
     return fails
 
 
+def declared_checks(directory):
+    """Straight to host_render: a key the built view does not declare (a plugin's view, known only once built)
+    draws no frame."""
+    fails = []
+    binary = render_binary(ROOT, "calculator", SIZE)
+    for keys, want in (("g.time.hour", 0), ("g.time.hour,g.time.minute", 2)):
+        result = subprocess.run([str(binary), "--size", SIZE, "--doc", str(Path(directory) / "doc.json"), "--no-tree",
+                                 "--globals", '{"g.time.hour": 12}', "--globals-declared", keys],
+                                capture_output=True, text=True)
+        if result.returncode != want or (want and "'g.time.minute'" not in result.stderr):
+            fails.append(f"--globals-declared {keys}: want exit {want}, got {result.returncode}\n{result.stderr}")
+    return fails
+
+
 def main():
     with tempfile.TemporaryDirectory() as tmp:
         (Path(tmp) / "doc.json").write_text(json.dumps(DOC))
         (Path(tmp) / "routed.json").write_text(json.dumps(ROUTED))
-        fails = harness_checks(tmp) + again_checks(tmp)
+        fails = harness_checks(tmp) + again_checks(tmp) + declared_checks(tmp)
     for f in fails:
         print("FAIL:", f)
     print("test_globals_render:", "ok" if not fails else f"{len(fails)} failed")

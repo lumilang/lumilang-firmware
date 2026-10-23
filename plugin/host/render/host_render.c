@@ -519,6 +519,9 @@ static void usage(void)
         "              [--globals JSON] [--again-globals JSON]  (UI-89: the host's\n"
         "                            globals before the render; after it, set and\n"
         "                            applied as a panel's host does)\n"
+        "              [--globals-declared KEYS]  (each comma-separated key, fed\n"
+        "                            by --globals, is declared by the built view,\n"
+        "                            or no frame)\n"
         "              [--resume]   (resident hosts only: keep the tree and the\n"
         "                            clock, so --tick is time since the last\n"
         "                            frame and a `state` transition can ease)\n"
@@ -718,6 +721,7 @@ typedef struct {
     const char *app_id;
     const char *state;
     const char *globals, *again_globals;   /* UI-89: the host keys a document declares */
+    const char *globals_declared;          /* comma-separated --globals keys the built view must declare */
     const char *emits[16];
     int n_emits;
     const char *doc_path;
@@ -805,6 +809,7 @@ static int parse_display_arg(int argc, char **argv, int *i, render_opts_t *o)
     const struct { const char *flag; const char **to; } str[] = {
         { "--png", &o->png_prefix }, { "--raw", &o->raw_prefix }, { "--app", &o->app_id }, { "--state", &o->state },
         { "--globals", &o->globals }, { "--again-globals", &o->again_globals },
+        { "--globals-declared", &o->globals_declared },
     };
     for (size_t k = 0; k < sizeof str / sizeof *str; k++)
         if (!strcmp(a, str[k].flag) && *i + 1 < argc) { *str[k].to = argv[++*i]; return 1; }
@@ -1769,6 +1774,28 @@ static bool feed_globals(const render_opts_t *o)
     return true;
 }
 
+/* UI-89: a fed key the built view does not declare would not change the picture; a plugin's view declares once built. */
+static bool globals_declared(const render_opts_t *options)
+{
+    if (!options->globals_declared) return true;
+    char *keys = strdup(options->globals_declared), *rest = NULL;
+    bool all = keys != NULL;
+    for (char *key = strtok_r(keys, ",", &rest); key; key = strtok_r(NULL, ",", &rest)) {
+        if (lumilang_value_wanted(key)) continue;
+        fprintf(stderr, "--globals: the view does not declare '%s' in `globals`, so it would not change the picture\n", key);
+        all = false;
+    }
+    free(keys);
+    return all;
+}
+
+static bool open_with_globals(render_opts_t *options, int *first_nodes)
+{
+    if (!feed_globals(options)) return false;
+    *first_nodes = open_screen(options);
+    return globals_declared(options);
+}
+
 /* UI-89: globals set and applied after the frame, as a panel's host does, and what that cost. */
 static void again_globals(const char *json)
 {
@@ -1811,8 +1838,8 @@ static int render_geometry(render_opts_t *o, const char *tok, int *done)
      * every frame however little changed, and then nothing can ease. */
     lv_obj_t *before = lv_screen_active();
     if (o->theme) apply_theme(o->theme, "before");
-    if (!feed_globals(o)) return 2;
-    int first_nodes = open_screen(o);
+    int first_nodes = 0;
+    if (!open_with_globals(o, &first_nodes)) return 2;
     printf("@@FRAME {\"rebuilt\":%s}\n",
            before && lv_screen_active() == before ? "false" : "true");
     if (o->doc_path && o->bracket_ms >= 0 && o->again_state) {

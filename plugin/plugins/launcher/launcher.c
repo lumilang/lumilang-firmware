@@ -8,6 +8,7 @@
 /* @req PLG-9 */
 /* @req FMT-1 */
 /* @req UI-1 */
+/* @req UI-125 */
 #include <stdio.h>
 #include <string.h>
 
@@ -76,6 +77,7 @@ static void build(plug_doc_writer_t *w)
      * names wrapped whole. @req UI-97 */
     plug_doc_writef(w,
                   "{\"lumilang\":1,\"id\":\"launcher\","
+                  "\"globals\":{\"g.batt.present\":0,\"g.batt.level\":0,\"g.batt.alert\":0},"
                   "\"classes\":{"
                   "\"title\":{\"font\":\"label\",\"color\":\"muted\"},"
                   "\"tile\":{\"background_color\":\"surface_1\",\"border_radius\":\"1.5mm\","
@@ -83,7 +85,11 @@ static void build(plug_doc_writer_t *w)
                   "\"icon\":{\"font\":\"body\",\"color\":\"accent\"},"
                   "\"name\":{\"font\":\"body\",\"color\":\"fg\",\"width\":\"fill\",\"text_align\":\"center\","
                   "\"when\":{\"regular\":{\"max_lines\":2}}},"
-                  "\"none\":{\"font\":\"body\",\"color\":\"muted\"}},"
+                  "\"none\":{\"font\":\"body\",\"color\":\"muted\"},"
+                  "\"cell\":{\"padding\":\"0.3mm\",\"border_width\":\"0.3mm\",\"border_color\":\"muted\","
+                  "\"border_radius\":\"0.4mm\"},"
+                  "\"mark\":{\"background_color\":\"muted\"},"
+                  "\"low\":{\"background_color\":\"danger\"}},"
                   "\"root\":{\"type\":\"col\",\"width\":\"fill\",\"height\":\"fill\","
                   "\"padding\":\"2mm\",\"justify\":\"center\",\"align\":\"center\","
                   "\"children\":[{\"type\":\"col\",\"id\":\"home_body\","
@@ -93,9 +99,23 @@ static void build(plug_doc_writer_t *w)
 
     char stamp[32];
     build_stamp(stamp, sizeof(stamp));
+    plug_doc_write(w,
+                  "{\"type\":\"row\",\"id\":\"home_head\",\"width\":\"fill\",\"justify\":\"center\","
+                  "\"align\":\"center\",\"gap\":\"2mm\",\"when\":{\"round\":{\"type\":\"col\",\"gap\":\"0.5mm\"}},\"children\":[");
     plug_doc_writef(w,
-                  "{\"type\":\"label\",\"id\":\"home_title\",\"text\":\"%s\","
-                  "\"class\":\"title\"},", stamp);
+                  "{\"type\":\"label\",\"id\":\"home_title\",\"text\":\"%s\",\"class\":\"title\"},", stamp);
+    plug_doc_write(w,
+                  "{\"type\":\"row\",\"id\":\"home_batt\",\"align\":\"center\",\"gap\":\"1mm\","
+                  "\"hidden\":{\"$\":\"g.batt.present\",\"eq\":0},\"children\":["
+                  "{\"type\":\"row\",\"align\":\"center\",\"gap\":0,\"children\":["
+                  "{\"type\":\"box\",\"width\":\"5mm\",\"height\":\"2.6mm\",\"class\":\"cell\","
+                  "\"when\":{\"round\":{\"width\":\"3.5mm\",\"height\":\"1.8mm\"}},"
+                  "\"children\":[{\"type\":\"box\",\"height\":\"fill\",\"width\":{\"expr\":\"g.batt.level * 1%\"},"
+                  "\"class\":{\"$\":\"g.batt.alert\",\"eq\":0,\"then\":\"mark\",\"else\":\"low\"}}]},"
+                  "{\"type\":\"box\",\"width\":\"0.5mm\",\"height\":\"1.2mm\",\"class\":\"mark\"}]},"
+                  "{\"type\":\"row\",\"gap\":0,\"children\":[{\"type\":\"label\",\"id\":\"home_batt_level\",\"class\":\"title\","
+                  "\"text_align\":\"end\",\"text\":{\"$\":\"g.batt.level\",\"min\":0,\"max\":100}},"
+                  "{\"type\":\"label\",\"text\":\"%\",\"class\":\"title\"}]}]}]},");
 
     /* Wrapped and scrolling: the glass decides how many tiles a line holds (#59). */
     plug_doc_writef(w,
