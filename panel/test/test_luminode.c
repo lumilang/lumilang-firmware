@@ -1348,6 +1348,24 @@ static bool grow_sink(void *ctx, const char *p, size_t n)
     return true;
 }
 
+/* A merge raises the members' events with no text: its tree is the one a streamed parse of the written text builds,
+ * merged with nothing and with itself. @req CAP-6 */
+static void merge_is_its_text(const luminode_doc_t *doc, const grow_t *written)
+{
+    if (!written->p || luminode_type(doc, luminode_root(doc)) != LUMIN_OBJECT) return;
+    luminode_stream_t *stream = luminode_stream_new();
+    if (stream) luminode_stream_feed(stream, written->p, written->n);
+    luminode_err_t refusal = LUMINODE_OK;
+    luminode_doc_t *text = luminode_stream_finish(stream, &refusal), *alone = luminode_merge(doc, NULL, true, NULL),
+                *self = luminode_merge(doc, doc, true, NULL);
+    ok(text && alone && luminode_same(alone, text), "merged with nothing it is not its text's tree: %s",
+       text ? "differs" : luminode_strerror(refusal));
+    ok(text && self && luminode_same(self, text), "merged with itself it is not its text's tree");
+    luminode_free(text);
+    luminode_free(alone);
+    luminode_free(self);
+}
+
 /* What luminode_write() says parses back to the same document. */
 static void round_trip(const char *name, const luminode_doc_t *d)
 {
@@ -1359,6 +1377,7 @@ static void round_trip(const char *name, const luminode_doc_t *d)
     ok(back && luminode_same(d, back), "written back it is not the same document: %s",
        back ? "differs" : luminode_strerror(err));
     luminode_free(back);
+    merge_is_its_text(d, &g);
     free(g.p);
 }
 

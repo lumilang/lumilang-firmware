@@ -1599,9 +1599,11 @@ static __attribute__((noinline)) void ph_draw(void)
     lv_refr_now(s_disp);
 }
 
-static __attribute__((noinline)) void ph_patch(const char *state, lumilang_report_t *rep)
+/* A state as text, or with `patch` a board's patch message: read in pieces, merged into the state held and handed over
+ * as a tree, as lumilang-remote does. */
+static __attribute__((noinline)) void ph_patch(const char *state, const char *patch, lumilang_report_t *rep)
 {
-    lumilang_patch(state, rep);
+    lumilang_patch(patch ? tree_state(NULL, patch) : state, rep);
 }
 
 static int64_t s_ph_ms;
@@ -1666,6 +1668,26 @@ static __attribute__((noinline)) void ph_steady(int64_t *t, int n)
     for (int i = 0; i < n; i++) t[i] = ph_frame();
 }
 
+/* --again-state / --again-patch: the patch timed, then its settle frames (and --again2-state within them). */
+static void ph_again(const render_opts_t *o, int64_t *t, lumilang_report_t *rep)
+{
+    lv_obj_t *was = lv_screen_active();
+    if (o->again_patch && !s_tree_state) s_tree_state = read_pieces(o->state ? o->state : "{}");   /* the state held */
+    int64_t t0 = ph_ns();
+    ph_patch(o->again_state, o->again_patch, rep);
+    int64_t t1 = ph_ns();
+    ph_mem("patch", t1 - t0);
+    printf(",\"patch_rebuilt\":%s", lv_screen_active() == was ? "false" : "true");
+    uint64_t px = s_ph_px;
+    int k = o->again2_state && o->again2_ms >= 0 ? LV_MIN(o->again2_ms / 33, 30) : 30;
+    ph_settle(t, k);
+    if (k < 30) {   /* --again2-state: a second patch after again2_ms of the settle frames */
+        ph_patch(o->again2_state, NULL, rep);
+        ph_settle(t + k, 30 - k);
+    }
+    ph_frames_print("settle", t, 30, s_ph_px - px);
+}
+
 static int run_phases(const render_opts_t *o)
 {
     static int64_t t[PH_MAX];
@@ -1702,22 +1724,7 @@ static int run_phases(const render_opts_t *o)
         printf("}\n");
         return rc;
     }
-    if (o->again_state) {
-        lv_obj_t *was = lv_screen_active();
-        t0 = ph_ns();
-        ph_patch(o->again_state, &rep);
-        t1 = ph_ns();
-        ph_mem("patch", t1 - t0);
-        printf(",\"patch_rebuilt\":%s", lv_screen_active() == was ? "false" : "true");
-        uint64_t px = s_ph_px;
-        int k = o->again2_state && o->again2_ms >= 0 ? LV_MIN(o->again2_ms / 33, 30) : 30;
-        ph_settle(t, k);
-        if (k < 30) {   /* --again2-state: a second patch after again2_ms of the settle frames */
-            ph_patch(o->again2_state, &rep);
-            ph_settle(t + k, 30 - k);
-        }
-        ph_frames_print("settle", t, 30, s_ph_px - px);
-    }
+    if (o->again_state || o->again_patch) ph_again(o, t, &rep);
     uint64_t px = s_ph_px;
     uint32_t drawn = lumilang_shapes_drawn;
     ph_steady(t, n);

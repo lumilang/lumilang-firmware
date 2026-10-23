@@ -200,7 +200,7 @@ static void inv_stale(void)
 }
 
 static int64_t ph_frame(void);
-static void ph_patch(const char *state, lumilang_report_t *rep);
+static void ph_patch(const char *state, const char *patch, lumilang_report_t *rep);
 static void apply_theme(const char *json, const char *when);
 
 /* Frames until four in a row draw nothing, at most `cap`. */
@@ -269,7 +269,7 @@ static int inv_script(const char *path)
         sscanf(line, "%15s", kind);
         const char *arg = line + strlen(kind) + (line[strlen(kind)] == ' ');
         if (!strcmp(kind, "patch")) {
-            ph_patch(arg, &rep);
+            ph_patch(arg, NULL, &rep);
         } else if (!strcmp(kind, "theme")) {
             apply_theme(arg, "after");
         } else if (!strcmp(kind, "tap") && sscanf(arg, "%d %d", &x0, &y0) == 2) {
