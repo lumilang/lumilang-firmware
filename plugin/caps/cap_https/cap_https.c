@@ -948,7 +948,7 @@ esp_err_t cap_https_request_stream(const cap_https_request_t *request, cap_https
  * @req DEV-49. The dev Python session's streamed upload (lumilang.http.request(body=<obj with .read>)): chunked
  * transfer coding, a piece at a time, so a multi-megabyte body never sits in RAM. Compiled only into a
  * PANEL_DEV_PYTHON image. esp_http_client_open() with a negative length sends `Transfer-Encoding: chunked` and
- * leaves the framing to the writer (read from esp_http_client.c, not yet run on glass). */
+ * leaves the framing to the writer (run on QEMU esp32s3 by panel/test/qemu_dev_python.py, not yet on glass). */
 static bool write_all(esp_http_client_handle_t cli, const char *data, int length)
 {
     while (length > 0) {

@@ -3,7 +3,8 @@
     rec = Recorder(); rec.start(); ...dial rec.port...; rec.clients, rec.topics(); rec.stop()
     python3 panel/test/mqtt_recorder.py selftest      # one client of tools/otaflash.py's, host only
 
-No authentication, no retained store, no forwarding: it is the far end of a panel that must be watched, never a broker.
+No authentication, no retained store, no forwarding between clients: it is the far end of a panel that must be watched,
+never a broker. `messages` keeps every publish's payload; `deliver()` sends the test's own lines to a subscriber.
 @req DEV-40
 """
 import socket
@@ -42,6 +43,17 @@ def take_string(body, at):
     return body[at + 2:at + 2 + size].decode("utf8", "replace"), at + 2 + size
 
 
+def topic_matches(wanted, topic):
+    """MQTT filter `wanted` (with + and #) against a concrete `topic`."""
+    levels, filters = topic.split("/"), wanted.split("/")
+    for index, level in enumerate(filters):
+        if level == "#":
+            return True
+        if index >= len(levels) or level not in ("+", levels[index]):
+            return False
+    return len(filters) == len(levels)
+
+
 def packet(kind, body):
     out, length = bytearray([kind]), len(body)
     while True:
@@ -60,7 +72,11 @@ class Recorder:
         self.port = self.server.getsockname()[1]
         self.clients = []   # {client, user, will, at}, in the order they dialled
         self.events = []    # (kind, client, topic): kind is subscribe or publish
+        self.messages = []  # (topic, payload bytes) of every publish, in arrival order
+        self.redelivered = 0   # publishes carrying the DUP flag: a QoS 1 resend
+        self.subscribers = []   # (connection, filter): where deliver() sends
         self.lock = threading.Lock()
+        self.send_lock = threading.Lock()   # deliver() and the serving thread write one socket: never interleaved
         self.running = True
 
     def start(self):
@@ -85,13 +101,16 @@ class Recorder:
                 kind, flags, body = read_packet(connection)
                 if kind == 1:
                     client = self.connected(body)
-                    connection.sendall(packet(0x20, b"\x00\x00"))
+                    self.send(connection, packet(0x20, b"\x00\x00"))
                 elif kind == 3:
                     topic, at = take_string(body, 0)
                     if flags >> 1 & 3:
-                        connection.sendall(packet(0x40, body[at:at + 2]))
+                        self.send(connection, packet(0x40, body[at:at + 2]))
+                        at += 2
                     with self.lock:
                         self.events.append(("publish", client, topic))
+                        self.messages.append((topic, body[at:]))
+                        self.redelivered += bool(flags & 8)
                 elif kind == 8:
                     at, granted = 2, b""
                     while at < len(body):
@@ -100,17 +119,38 @@ class Recorder:
                         granted += b"\x00"
                         with self.lock:
                             self.events.append(("subscribe", client, topic))
-                    connection.sendall(packet(0x90, body[:2] + granted))
+                            self.subscribers.append((connection, topic))
+                    self.send(connection, packet(0x90, body[:2] + granted))
                 elif kind == 10:
-                    connection.sendall(packet(0xB0, body[:2]))
+                    self.send(connection, packet(0xB0, body[:2]))
                 elif kind == 12:
-                    connection.sendall(packet(0xD0, b""))
+                    self.send(connection, packet(0xD0, b""))
                 elif kind == 14:
                     return
         except (ConnectionError, OSError, struct.error):
             return
         finally:
+            with self.lock:
+                self.subscribers = [entry for entry in self.subscribers if entry[0] is not connection]
             connection.close()
+
+    def send(self, connection, data):
+        with self.send_lock:
+            connection.sendall(data)
+
+    def deliver(self, topic, payload):
+        """`payload` at QoS 0 to every connection subscribed to a filter matching `topic`; how many took it."""
+        body = struct.pack("!H", len(topic.encode())) + topic.encode() + payload
+        with self.lock:
+            targets = {id(connection): connection for connection, wanted in self.subscribers if topic_matches(wanted, topic)}
+        taken = 0
+        for connection in targets.values():
+            try:
+                self.send(connection, packet(0x30, body))
+                taken += 1
+            except OSError:   # the client left between the lookup and the write
+                pass
+        return taken
 
     def connected(self, body):
         _, at = take_string(body, 0)

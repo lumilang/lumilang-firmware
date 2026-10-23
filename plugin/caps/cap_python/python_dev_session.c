@@ -146,7 +146,7 @@ static struct {
     uint8_t sha[32];
     cap_i2c_grant_t grant;
     bool granted;
-    uint8_t *source, *in, *out;   /* PSRAM, taken at the first PYRUN, kept until disarmed */
+    uint8_t *source, *in, *out;   /* PSRAM, taken at the first PYRUN, kept until reboot (~276 KB) */
     /* stdin: in_got taken, in_used read, in_said the last `ack` next */
     uint64_t in_got, in_used, in_said;
     bool in_eof;

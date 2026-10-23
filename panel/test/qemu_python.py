@@ -67,10 +67,10 @@ def check(ok, what):
 class Panel:
     """qemu-system-xtensa -M esp32s3 on the merged flash, its console as lines."""
 
-    def __init__(self, flash, psram=True):
+    def __init__(self, flash, psram=True, icount="shift=3,sleep=off"):
         env = dict(os.environ, SDL_VIDEODRIVER="dummy")
         self.process = subprocess.Popen(
-            [qemu_bin(), "-M", "esp32s3", *(["-m", "8M"] if psram else []), "-icount", "shift=3,sleep=off",
+            [qemu_bin(), "-M", "esp32s3", *(["-m", "8M"] if psram else []), *(["-icount", icount] if icount else []),
              "-display", "sdl", "-serial", "stdio", "-nic", "user,model=open_eth",
              "-drive", f"file={flash},if=mtd,format=raw"],
             stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, env=env, text=True, bufsize=1,
@@ -125,9 +125,9 @@ def build():
                     "plugin-manager", "lumilang-remote", "mqtt-link", "--name", SET], env=env, check=True)
 
 
-def merged():
-    out = BUILD / "flash16.bin"
-    made = sh(f"cd {BUILD} && esptool.py --chip esp32s3 merge_bin --fill-flash-size 16MB -o {out} @flash_args",
+def merged(build=BUILD):
+    out = build / "flash16.bin"
+    made = sh(f"cd {build} && esptool.py --chip esp32s3 merge_bin --fill-flash-size 16MB -o {out} @flash_args",
               capture_output=True, text=True)
     if made.returncode:
         sys.exit(f"qemu_python: merge failed\n{made.stdout[-2000:]}{made.stderr[-2000:]}")
