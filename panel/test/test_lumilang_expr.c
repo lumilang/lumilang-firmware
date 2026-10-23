@@ -18,6 +18,7 @@
 #include "lumilang.h"
 #include "lumilang_expr.h"
 #include "lumilang_debug.h"
+#include "lumilang_math.h"
 
 static int fails, checks;
 
@@ -932,6 +933,80 @@ static void number_width(void)
     }
 }
 
+/* A literal's digits read as an exact decimal give the float and double the digit walk in double gave, bit for bit:
+ * every string of up to five digits with its point anywhere, then longer ones, past what the decimal holds. #3311 */
+static long s_decimals_held;   /* spans lumilang_decimal_parse() took, so compared */
+
+static bool same_bits_as_walk(const char *text, size_t length)
+{
+    double walked = lumilang_digits_double(text, text + length);
+    float walked_float = (float) walked;
+    lumilang_decimal_t number;
+    if (!lumilang_decimal_parse(text, text + length, &number)) return true;   /* the walk itself reads it */
+    s_decimals_held++;
+    double read = lumilang_decimal_double(number);
+    float read_float = lumilang_decimal_float(number);
+    return !memcmp(&read, &walked, sizeof read) && !memcmp(&read_float, &walked_float, sizeof read_float);
+}
+
+static void literal_digits(void)
+{
+    char text[24];
+    long differ = 0, tried = 0;
+    for (unsigned digits = 1; digits <= 5; digits++) {
+        unsigned count = 1;
+        for (unsigned power = 0; power < digits; power++) count *= 10u;
+        for (unsigned value = 0; value < count; value++) {
+            for (unsigned decimals = 0; decimals <= digits; decimals++) {   /* "000123", "00012.3" ... ".000123" */
+                snprintf(text, sizeof text, "%0*u", (int) digits, value);
+                if (decimals) {
+                    memmove(text + digits - decimals + 1, text + digits - decimals, decimals + 1);
+                    text[digits - decimals] = '.';
+                }
+                tried++;
+                differ += !same_bits_as_walk(text, strlen(text));
+            }
+        }
+    }
+    uint32_t seed = 0x3311u;
+    for (int sample = 0; sample < 500000; sample++) {
+        seed = seed * 1664525u + 1013904223u;
+        unsigned length = 7 + (seed >> 28) % 8u, point = (seed >> 8) % (length + 1u);
+        for (unsigned position = 0; position < length; position++) {
+            seed = seed * 1664525u + 1013904223u;
+            text[position] = position == point && position ? '.' : (char) ('0' + (seed >> 24) % 10u);
+        }
+        tried++;
+        differ += !same_bits_as_walk(text, length);
+    }
+    for (int sample = 0; sample < 1000000; sample++) {   /* below 2^24, every scale: one float division's range */
+        seed = seed * 1664525u + 1013904223u;
+        unsigned value = seed >> 8, decimals = (seed & 0xFFu) % (LUMILANG_DECIMAL_SCALE_MAX + 1u);
+        int length = snprintf(text, sizeof text, "%0*u", (int) decimals + 1, value);
+        if (decimals) {
+            memmove(text + length - decimals + 1, text + length - decimals, decimals + 1);
+            text[length - decimals] = '.';
+        }
+        tried++;
+        differ += !same_bits_as_walk(text, strlen(text));
+    }
+    printf("  literal digits: %ld spans, %ld held as decimals, %ld read differently from the walk\n", tried,
+           s_decimals_held, differ);
+    ok(differ == 0, "an exact decimal gives the digit walk's float and double, bit for bit");
+    lumilang_decimal_t number;
+    ok(!lumilang_decimal_parse("2147483648", "2147483648" + 10, &number), "an unscaled value past int32 is the walk's");
+    ok(!lumilang_decimal_parse("0.1234567891", "0.1234567891" + 12, &number), "and so is a tenth decimal");
+    ok(lumilang_decimal_parse("2147483647", "2147483647" + 10, &number) && number.unscaled == INT32_MAX,
+       "int32's top is held");
+    ok(lumilang_decimal_parse("12.50mm", "12.50mm" + 7, &number) && number.unscaled == 1250 && number.scale == 2,
+       "the digits before a suffix, as written");
+    ok(eval_str("0.84 * 100", 0, 0, NULL, NULL) == (double) ((lumiexpr_num_t) 0.84f * 100),
+       "a decimal literal is its float");
+    ok(eval_str("3.141592653589793", 0, 0, NULL, NULL) == (double) (float) 3.141592653589793,
+       "a literal past the decimal's digits is the walk's float");
+    ok(eval_str("16777217", 0, 0, NULL, NULL) == (double) (float) 16777217.0, "a whole literal rounds to float once");
+}
+
 int main(void)
 {
     constant_folding();
@@ -946,6 +1021,7 @@ int main(void)
     units();
     tick_binding();
     number_width();
+    literal_digits();
     randomness();
     malformed();
     cap_enforcement();

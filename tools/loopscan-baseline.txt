@@ -42,15 +42,9 @@ lumilang_register_evictable
 page_shown
 page_room
 budget_check
-apply_arc_style
-apply_scale_style
 line_ticks_place
 drag_state_tree
 drag_state
-drag_axis_read
-drag_edge
-drag_ring
-drag_config
 drag_verb
 drag_write
 drag_history
@@ -122,15 +116,11 @@ slot_of
 lumilang_image_lend
 lumilang_image_put
 image_src
-image_fit
 tint_value
 tint_set
 image_tint
 image_build
 image_patch
-mm_of
-size_of
-length_of
 grid_row_count
 apply_scroll_threshold
 apply_scroll
@@ -203,7 +193,6 @@ look_on_event
 look_read_value
 look_eval
 look_patched
-look_value
 look_ms_pair
 look_set
 look_kind
@@ -279,7 +268,6 @@ key_in
 is_style_paint_key
 apply_style_obj
 record_cond_refs
-apply_style_ctx
 apply_styles
 count_ignored_style_body
 count_ignored_styles
