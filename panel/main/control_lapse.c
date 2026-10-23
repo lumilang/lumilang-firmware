@@ -27,15 +27,20 @@ void control_lapse_see(control_lapse_t *lapse, const char *line, uint32_t now_ms
         control = control || word_is(line, length, CONTROL_WORDS[index]);
     }
     if (word_is(line, length, "FOLLOW") && !strcasecmp(argument, "RELEASE")) {
-        lapse->taken = false;
+        atomic_store_explicit(&lapse->taken, false, memory_order_relaxed);
     }
     if (control) {
-        lapse->last_ms = now_ms;
-        lapse->taken = true;
+        atomic_store_explicit(&lapse->last_ms, now_ms, memory_order_relaxed);
+        atomic_store_explicit(&lapse->taken, true, memory_order_release);
     }
 }
 
 bool control_lapse_due(const control_lapse_t *lapse, uint32_t now_ms, uint32_t limit_ms)
 {
-    return lapse->taken && (uint32_t) (now_ms - lapse->last_ms) >= limit_ms;
+    if (!atomic_load_explicit(&lapse->taken, memory_order_acquire)) {
+        return false;
+    }
+    uint32_t since = now_ms - atomic_load_explicit(&lapse->last_ms, memory_order_relaxed);
+    /* A stamp after now (another task, display-fleet#2618) wraps into the top half; a real lapse never ages that far. */
+    return since < 0x80000000u && since >= limit_ms;
 }

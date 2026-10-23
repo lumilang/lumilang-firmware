@@ -1,8 +1,11 @@
 /* When an agent has taken control and when it has let go: which lines count, what extends it, when it lapses,
- * and the clock wrapping. @req DEV-41
+ * the clock wrapping, and a verb stamped on another task after the display task read its clock (display-fleet#2618).
+ * @req DEV-41
  *
- *     cd panel/test && cc -Wall -Wextra -Werror -o test_control_lapse test_control_lapse.c ../main/control_lapse.c -I../main && ./test_control_lapse
+ *     cd panel/test && cc -Wall -Wextra -Werror -pthread -o test_control_lapse test_control_lapse.c ../main/control_lapse.c -I../main && ./test_control_lapse
  */
+#include <pthread.h>
+#include <stdatomic.h>
 #include <stdio.h>
 #include <string.h>
 
@@ -88,12 +91,71 @@ static void clock_wrap(void)
     expect(control_lapse_due(&lapse, PERIOD_MS, PERIOD_MS), true, "across the wrap, due");
 }
 
+/* panel_wdog_tick reads its clock, then checks; an OTA chunk on the MQTT task may stamp in between. */
+static void stamped_after_the_read(void)
+{
+    control_lapse_t lapse;
+    memset(&lapse, 0, sizeof lapse);
+    control_lapse_see(&lapse, "TAP 1 1", 5000);
+    uint32_t now = 5000 + PERIOD_MS / 2;
+    control_lapse_see(&lapse, "OTA", now + 1);
+    expect(control_lapse_due(&lapse, now, PERIOD_MS), false, "a verb stamped after the check read its clock is not a lapse");
+    expect(control_lapse_due(&lapse, now + 1 + PERIOD_MS, PERIOD_MS), true, "...and the period still runs from that verb");
+    control_lapse_see(&lapse, "OTA", 0);
+    expect(control_lapse_due(&lapse, 0xFFFFFFFFu, PERIOD_MS), false, "...also when the stamp is past the clock's wrap");
+    control_lapse_see(&lapse, "OTA", 1000);
+    expect(control_lapse_due(&lapse, 1000 + 0x7FFFFFFFu, PERIOD_MS), true, "a lapse up to half the clock's range is due");
+}
+
+/* The race itself, on two threads. The clock moves only when the stamping thread stamps, so the checker never sees a
+ * real lapse: any due it reports is the false positive. */
+#define RACE_STAMPS 2000000u
+static control_lapse_t s_race;
+static _Atomic uint32_t s_clock;
+static atomic_bool s_stamping;
+
+static void *stamper(void *unused)
+{
+    (void) unused;
+    for (uint32_t index = 0; index < RACE_STAMPS; index++) {
+        control_lapse_see(&s_race, "OTA", atomic_fetch_add(&s_clock, 1) + 1);
+    }
+    atomic_store(&s_stamping, false);
+    return NULL;
+}
+
+static void two_tasks_race(void)
+{
+    memset(&s_race, 0, sizeof s_race);
+    atomic_store(&s_clock, 0xFFFFFFFFu - RACE_STAMPS / 2);   /* crosses the wrap half way */
+    control_lapse_see(&s_race, "TAP 1 1", atomic_load(&s_clock));
+    atomic_store(&s_stamping, true);
+    pthread_t thread;
+    if (pthread_create(&thread, NULL, stamper, NULL)) {
+        expect(false, true, "the stamping thread starts");
+        return;
+    }
+    unsigned long checks_run = 0, false_lapses = 0;
+    while (atomic_load(&s_stamping)) {
+        false_lapses += control_lapse_due(&s_race, atomic_load(&s_clock), PERIOD_MS);
+        checks_run++;
+    }
+    pthread_join(thread, NULL);
+    printf("        %lu checks raced %u stamps, %lu read as lapsed\n", checks_run, RACE_STAMPS, false_lapses);
+    expect(false_lapses == 0, true, "a check racing a stamping task never reads a fresh stamp as lapsed");
+    uint32_t last = atomic_load(&s_clock);
+    expect(control_lapse_due(&s_race, last + PERIOD_MS - 1, PERIOD_MS), false, "after the race: not due before the period");
+    expect(control_lapse_due(&s_race, last + PERIOD_MS, PERIOD_MS), true, "after the race: due at the period");
+}
+
 int main(void)
 {
     which_lines();
     the_period();
     letting_go();
     clock_wrap();
+    stamped_after_the_read();
+    two_tasks_race();
     printf("%d checks, %d failed\n", checks, fails);
     return fails ? 1 : 0;
 }
