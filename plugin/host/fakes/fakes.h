@@ -68,6 +68,7 @@ void fake_wasm_reset(void);
 void fake_mqtt_reset(void);
 void fake_i2c_reset(void);
 void fake_uart_reset(void);
+void fake_ble_reset(void);
 
 /* Where fake_*_fixture() looks. Defaults to $FIXTURES, then to
  * plugin/host/fixtures. A test that hands a double a captured SOAP response
@@ -440,6 +441,27 @@ void fake_i2c_fail_next(int32_t code);
 int fake_i2c_transfers(void);                 /* reached the bus, probes included */
 uint32_t fake_i2c_last_timeout(void);
 int fake_i2c_lock_depth(void);                /* 0 between calls: every lock was released */
+
+/* -------------------------------------------- ble (the real capability, with a
+ * mock radio behind it) @req PLG-109                                         */
+
+void fake_ble_advance(uint32_t milliseconds);   /* the clock cap_ble reads; it never moves on its own */
+/* The next start answers `code` (0, or a CAP_BLE_ERR_*); `begins` false: the stack begins only on fake_ble_begin(). */
+void fake_ble_start_answers(int32_t code, bool begins);
+void fake_ble_allocation_fails(bool fails);
+void fake_ble_ends_at_start(bool ends);   /* the next scan ends at its duration as soon as the queue is heard */
+/* One advertisement report; `address` most significant byte first, as printed. */
+void fake_ble_hear(const uint8_t address[6], uint8_t address_type, uint8_t event_type, int8_t rssi,
+                   const uint8_t *data, size_t length);
+/* Heard as soon as the next scan begins, in order (at most 4): a script's scan sees them without a second thread. */
+void fake_ble_queue(const uint8_t address[6], uint8_t address_type, uint8_t event_type, int8_t rssi,
+                    const uint8_t *data, size_t length);
+void fake_ble_begin(void);
+void fake_ble_end(int32_t stack_code);   /* 0: the stack's duration ran out */
+int fake_ble_starts(void);
+int fake_ble_stops(void);               /* cancels the capability asked for */
+uint32_t fake_ble_last_duration(void);
+int fake_ble_lock_depth(void);          /* 0 between calls: every lock was released */
 
 /* ------------------------------------------ uart (the real capability, with a
  * mock port behind it) @req PLG-105                                          */

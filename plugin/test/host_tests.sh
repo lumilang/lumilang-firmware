@@ -121,6 +121,11 @@ $CC -o "$OUT/test_cap_uart" test_cap_uart.c ../caps/cap_uart/cap_uart.c ../host/
     -I../caps/cap_uart/include -I../host/fakes -I../host/shim
 run test_cap_uart
 
+# The ble capability's scan, table, cursor and advertisement parser over a mock radio. @req PLG-109
+$CC -o "$OUT/test_cap_ble" test_cap_ble.c ../caps/cap_ble/cap_ble.c ../host/fakes/fake_cap_ble.c \
+    -I../caps/cap_ble/include -I../host/fakes -I../host/shim
+run test_cap_ble
+
 # PLG-45: the `ssdp` capability, unfaked, against a real UDP responder on
 # loopback - a real reply's shape, a lossy responder recovered by retry, and
 # a responder answering every retry reported once, not three times.

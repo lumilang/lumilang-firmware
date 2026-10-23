@@ -1189,34 +1189,38 @@ bool ctrl_display(char *out, size_t n)
                  classes[0] ? ",\"classes\":\"" : "", classes, classes[0] ? "\"" : "") < n;
 }
 
-/* HW-58's ports and the capabilities that lend them; weak, so an image without either announces neither. */
+/* HW-58's ports and the capabilities that lend them, and cap_ble; weak, so an image without one announces none of it. */
 __attribute__((weak)) int panel_ports_count(char kind);
 __attribute__((weak)) const char *cap_i2c_error_name(int32_t code);
 __attribute__((weak)) const char *cap_uart_error_name(int32_t code);
+__attribute__((weak)) const char *cap_ble_error_name(int32_t code);
 
-/* The LumiLang features, and `i2c`/`uart` where the image carries the capability and the board lends one.
- * Sized to the list in hand, so no entry is cut; without the room the ports are left out, and said. @req DEV-18 @req HW-58 */
+static bool port_lent(bool carried, char kind) { return carried && panel_ports_count && panel_ports_count(kind) > 0; }
+
+/* The LumiLang features; `i2c`/`uart` where the image carries the capability and the board lends one; `ble` where the
+ * image carries cap_ble (plugc composes it only on a chip with a radio). Sized to the list in hand, so no entry is
+ * cut; without the room the extras are left out, and said. @req DEV-18 @req HW-58 @req PLG-109 */
 const char *ctrl_caps(void)
 {
     static char *caps;
     static size_t room;
     const char *lumilang = lumilang_capabilities();
-    bool i2c = cap_i2c_error_name && panel_ports_count && panel_ports_count('i') > 0;
-    bool uart = cap_uart_error_name && panel_ports_count && panel_ports_count('u') > 0;
+    char tail[sizeof(",\"i2c\",\"uart\",\"ble\"")];
+    snprintf(tail, sizeof tail, "%s%s%s", port_lent(cap_i2c_error_name != NULL, 'i') ? ",\"i2c\"" : "",
+             port_lent(cap_uart_error_name != NULL, 'u') ? ",\"uart\"" : "", cap_ble_error_name ? ",\"ble\"" : "");
     size_t length = strlen(lumilang);
-    if ((!i2c && !uart) || length < 2) return lumilang;
-    size_t needed = length + sizeof(",\"i2c\",\"uart\"");   /* the longest tail, its NUL included */
+    if (!tail[0] || length < 2) return lumilang;
+    size_t needed = length + sizeof tail;   /* the longest tail, its NUL included */
     if (needed > room) {
         char *grown = malloc(needed);   /* the old buffer is kept: another task may still read it */
         if (!grown) {
-            ESP_LOGW(TAG, "announce: no %u B for the i2c/uart ports, left out", (unsigned) needed);
+            ESP_LOGW(TAG, "announce: no %u B for i2c/uart/ble, left out", (unsigned) needed);
             return lumilang;
         }
         caps = grown;
         room = needed;
     }
-    snprintf(caps, room, "%.*s%s%s%s%s]", (int) length - 1, lumilang, length > 2 ? "," : "",
-             i2c ? "\"i2c\"" : "", i2c && uart ? "," : "", uart ? "\"uart\"" : "");
+    snprintf(caps, room, "%.*s%s]", (int) length - 1, lumilang, length > 2 ? tail : tail + 1);   /* "[]": no comma */
     return caps;
 }
 

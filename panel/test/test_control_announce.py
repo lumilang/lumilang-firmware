@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Build and run test_control_announce.c: ctrl_caps() keeps every LumiLang entry and both ports for any list length.
+"""Build and run test_control_announce.c: ctrl_caps() keeps every LumiLang entry, both ports and `ble` for any list length.
 
     python3 panel/test/test_control_announce.py [path to a ctrl_channel.c]    build and run (default: the panel's)
 
@@ -7,6 +7,7 @@ The function is cut out of ctrl_channel.c, which needs LVGL and the IDF to build
 
 @req DEV-18
 @req HW-58
+@req PLG-109
 """
 import json
 import re
@@ -40,17 +41,18 @@ def main():
         return 1
     scratch = Path(tempfile.mkdtemp(prefix="ctrl_caps-"))
     (scratch / "cut_announce.inc").write_text(cut.group(0))
-    binary = scratch / "test_control_announce"
-    subprocess.run([harness.CC, "-Wall", "-Wextra", "-Werror", f"-I{scratch}", "-o", str(binary), str(HERE / "test_control_announce.c")],
-                   check=True)
     fails = 0
-    for names in lists():
-        for ports, extra in (("iu", ["i2c", "uart"]), ("i", ["i2c"]), ("u", ["uart"]), ("", [])):
-            sent = json.dumps(names, separators=(",", ":"))
-            got = subprocess.run([str(binary), sent, ports], capture_output=True, text=True, check=True).stdout.strip()
-            if json.loads(got) != names + extra:
-                fails += 1
-                print(f"FAIL {len(sent)} B list, ports '{ports}': announce {len(got)} B is {got[-60:]}")
+    for ble in ([], ["ble"]):
+        binary = scratch / f"test_control_announce{'_ble' if ble else ''}"
+        subprocess.run([harness.CC, "-Wall", "-Wextra", "-Werror", f"-I{scratch}", *(["-DWITH_BLE"] if ble else []),
+                        "-o", str(binary), str(HERE / "test_control_announce.c")], check=True)
+        for names in lists():
+            for ports, extra in (("iu", ["i2c", "uart"]), ("i", ["i2c"]), ("u", ["uart"]), ("", [])):
+                sent = json.dumps(names, separators=(",", ":"))
+                got = subprocess.run([str(binary), sent, ports], capture_output=True, text=True, check=True).stdout.strip()
+                if json.loads(got) != names + extra + ble:
+                    fails += 1
+                    print(f"FAIL {len(sent)} B list, ports '{ports}', ble {bool(ble)}: announce {len(got)} B is {got[-60:]}")
     print(f"test_control_announce: {fails} failures")
     return 1 if fails else 0
 

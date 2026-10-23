@@ -16,6 +16,17 @@ idf_component_register(SRCS "cap_python.c" "python_vm.c" ${dev_sources}
                        PRIV_INCLUDE_DIRS "port" "."
                        PRIV_REQUIRES esp_timer heap freertos ${dev_requires})
 
+# cap_ble's adapter only where the set composes cap_ble (capability.json `chips`, `sdkconfig`): a dev image for a chip
+# with no radio, or a set without the BLE stack, carries no `lumilang.ble`. @req PLG-109
+if("$ENV{PANEL_DEV_PYTHON}" STREQUAL "1" AND NOT CMAKE_BUILD_EARLY_EXPANSION)
+    idf_build_get_property(build_components BUILD_COMPONENTS)
+    if("cap_ble" IN_LIST build_components)
+        target_sources(${COMPONENT_LIB} PRIVATE "../cap_ble/cap_ble_python.c")
+        target_link_libraries(${COMPONENT_LIB} PRIVATE idf::cap_ble)
+        target_compile_definitions(${COMPONENT_LIB} PRIVATE CAP_PYTHON_BLE=1)
+    endif()
+endif()
+
 # Build-wide: the core's hooks (lumilang/engine/lumilang_python.inc) and cap_control.h's room read them;
 # main cannot name an optional component in its requirements.
 idf_build_set_property(COMPILE_DEFINITIONS "-DPANEL_PYTHON=1" APPEND)

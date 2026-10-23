@@ -1,0 +1,28 @@
+{
+  "plugin": 1,
+  "id": "ble-agent",
+  "version": "0.1.0",
+  "title": "BLE scan agent",
+  "kind": "library",
+  "component": "ble_agent",
+  "symbol": "ble_agent_api",
+  "summary": "Experimental. Answers BLESCAN on the control channel: a passive BLE scan of 1 to 30 s that an agent starts, reads by cursor and stops, every device as one JSON line. Composed only into a set that names it.",
+  "requires": [
+    { "cap": "control", "range": "^1.0" },
+    { "cap": "ble", "range": "^0.1.0" }
+  ],
+  "uses": [],
+  "provides": [],
+  "provenance": {
+    "origin": "generated",
+    "request": "The owner authorised the first piece of display-fleet#3255 on 2026-10-23: BLE scan and discovery only, no connection, with the MCP tool surface designed alongside.",
+    "source": "plugin/plugins/ble-agent",
+    "tested_against": [
+      "plugin/plugins/ble-agent/test_ble_agent.c",
+      "plugin/test/test_cap_ble.c"
+    ],
+    "note": "The panel half of the planned panel_ble_scan_start / _read / _stop MCP tools; lumilang-mcp has none yet, and panel_ctrl lets BLESCAN through only once its verb list names it."
+  },
+  "runtime_bounds": "none of its own: the scan's bounds are the ble capability's (30 s at most, 32 addresses, 16 devices per READ). One 1536-byte answer buffer in .bss.",
+  "icon": ""
+}

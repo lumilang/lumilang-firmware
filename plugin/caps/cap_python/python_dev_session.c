@@ -12,6 +12,9 @@
 #include "cap_i2c.h"
 #include "cap_i2c_python.h"
 #include "python_dev.h"
+#if CAP_PYTHON_BLE
+#include "cap_ble_python.h"
+#endif
 
 #ifdef ESP_PLATFORM
 #include "esp_heap_caps.h"
@@ -766,6 +769,9 @@ static void worker_task(void *unused)
             size_t closed = cap_i2c_python_release();
             cap_i2c_python_grant(NULL);
             if (closed) DEV_SAY("closed %u I2C handle(s) the script left open", (unsigned) closed);
+#if CAP_PYTHON_BLE
+            if (cap_ble_python_release()) DEV_SAY("stopped the BLE scan the script left running");
+#endif
             python_dev_lock();
             s_owns = false;
             s.claim = false;

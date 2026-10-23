@@ -1,7 +1,8 @@
 /*
  * ctrl_caps() as ctrl_channel.c defines it, cut out by test_control_announce.py into cut_announce.inc: prints the announce
- * for the LumiLang list in argv[1] on a board lending the ports in argv[2] ("i", "u", "iu" or "").
- * @req DEV-18 @req HW-58
+ * for the LumiLang list in argv[1] on a board lending the ports in argv[2] ("i", "u", "iu" or ""); built with
+ * -DWITH_BLE, for an image that carries cap_ble too.
+ * @req DEV-18 @req HW-58 @req PLG-109
  *
  *     python3 panel/test/test_control_announce.py
  */
@@ -21,6 +22,9 @@ static const char *lumilang_capabilities(void) { return s_lumilang; }
 int panel_ports_count(char kind) { return strchr(s_ports, kind) != NULL; }
 const char *cap_i2c_error_name(int32_t code) { (void) code; return "i2c"; }
 const char *cap_uart_error_name(int32_t code) { (void) code; return "uart"; }
+#ifdef WITH_BLE
+const char *cap_ble_error_name(int32_t code) { (void) code; return "ble"; }
+#endif
 
 int main(int argc, char **argv)
 {

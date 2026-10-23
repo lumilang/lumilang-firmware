@@ -1199,6 +1199,30 @@ def check_class_target(fail, n, t):
             fail(f"HW-54: class {n} reads {fragment}, a missing file or one named for a board")
 
 
+def check_capability_chips(fail):
+    """A capability's `chips` are chips some target builds, its `sdkconfig` fragment exists, a set requiring it is
+    refused on a target whose chip it leaves out, and only a set composing it reads the fragment. @req PLG-109"""
+    chips = {target["chip"]: name for name, target in json.loads(plugc.TARGETS.read_text())["targets"].items()}
+    for directory, capability in manifests("*/capability.json", CAPS):
+        if unknown := set(capability.get("chips", [])) - set(chips):
+            fail(f"{capability['name']}: capability.json `chips` names {sorted(unknown)}, which no target in targets.json builds")
+        fragment = capability.get("sdkconfig")
+        if fragment and not (directory / fragment).is_file():
+            fail(f"{capability['name']}: capability.json `sdkconfig` names {fragment}, not in {directory.relative_to(ROOT)}")
+    try:
+        plugc.resolve_for_target(["ble-agent"], chips["esp32p4"], {})
+        fail("PLG-109: a set requiring `ble` resolved for esp32p4, a chip with no radio of its own")
+    except plugc.Refused as refusal:
+        if "`ble`" not in str(refusal) or "esp32p4" not in str(refusal):
+            fail(f"PLG-109: the esp32p4 refusal does not name the capability and the chip: {refusal}")
+    fragments = plugc.capability_fragments(plugc.resolve_for_target(["ble-agent"], "esp32s3", {}))
+    if fragments != [os.path.relpath(CAPS / "cap_ble" / "sdkconfig.ble", plugc.HOST)]:
+        fail(f"PLG-109: a set composing cap_ble reads {fragments}, not cap_ble's sdkconfig.ble")
+    if plugc.capability_fragments(plugc.resolve_for_target(["launcher"], "esp32s3", {})):
+        fail("PLG-109: a set without cap_ble reads a capability's sdkconfig fragment")
+    print("capability chips: ble refused on esp32p4; its NimBLE fragment only where it is composed")
+
+
 # Board ids still named in firmware, build settings and CI rules, per file; lowers only. @req HW-130
 BOARD_ID_BASELINE = {
     "components/board_io/board_io_init.c": {"waveshare-p4-7b": 2, "m5stack-tab5": 2},
@@ -1269,6 +1293,7 @@ def main():
     check_trust(fail)
     check_lvgl_pool_placement(fail)
     check_class_targets(fail)
+    check_capability_chips(fail)
     check_no_board_ids(fail)
 
     for msg in bad:

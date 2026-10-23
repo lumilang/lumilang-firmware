@@ -7,12 +7,14 @@
  *
  *     test_cap_python_dev <port> [case ...]
  */
+#include <pthread.h>
 #include <stdarg.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 #include <unistd.h>
 
+#include "cap_ble.h"
 #include "cap_i2c.h"
 #include "cap_python.h"
 #include "cap_python_dev.h"
@@ -81,15 +83,26 @@ static char **s_events;
 static size_t s_event_count, s_seen;
 static bool s_offline;
 
+static pthread_mutex_t s_events_lock = PTHREAD_MUTEX_INITIALIZER;
+
+/* The interpreter thread publishes too: the slot is written before the count that shows it (seen NULL under load). */
 static bool publish(const char *json, size_t length)
 {
-    if (s_offline || s_event_count == EVENTS_MAX) return false;
-    char *copy = malloc(length + 1);
-    memcpy(copy, json, length);
-    copy[length] = '\0';
-    s_events[s_event_count++] = copy;
-    return true;
+    pthread_mutex_lock(&s_events_lock);
+    bool room = !s_offline && s_event_count < EVENTS_MAX;
+    char *copy = room ? malloc(length + 1) : NULL;
+    if (copy) {
+        memcpy(copy, json, length);
+        copy[length] = '\0';
+        s_events[s_event_count] = copy;
+        __atomic_store_n(&s_event_count, s_event_count + 1, __ATOMIC_RELEASE);
+    }
+    pthread_mutex_unlock(&s_events_lock);
+    return copy != NULL;
 }
+
+static size_t published(void) { return __atomic_load_n(&s_event_count, __ATOMIC_ACQUIRE); }
+
 static const cap_python_dev_host_t TRANSPORT = { publish };
 
 static void line(const char *format, ...)
@@ -217,7 +230,7 @@ static void feed(void)
 static void step(void)
 {
     cap_python_dev_tick();
-    for (; s_seen < s_event_count; s_seen++) take(s_events[s_seen]);
+    for (; s_seen < published(); s_seen++) take(s_events[s_seen]);
     uint32_t now = python_dev_now_ms();
     bool ack = c.last_seq > 0 && (c.ack_mode == 1 || (c.ack_mode == 2 && now - c.last_ack_ms >= 400));
     if (ack) {
@@ -294,7 +307,7 @@ static bool out_has(const char *text)
 
 static bool any_event_has(const char *text)
 {
-    for (size_t index = 0; index < s_event_count; index++)
+    for (size_t index = 0; index < published(); index++)
         if (strstr(s_events[index], text)) return true;
     return false;
 }
@@ -307,13 +320,13 @@ static void case_unarmed(void)
 {
     cap_python_dev_arm(0);
     consumer_reset("u1", 1);
-    size_t before = s_event_count;
+    size_t before = published();
     line("PYRUN u1 10 %064d", 0);
     line("PYSTATE");
     line("PYSRC u1 0 aGk=");
     for (int index = 0; index < 5; index++) step();
     int refused = 0;
-    for (size_t index = before; index < s_event_count; index++)
+    for (size_t index = before; index < published(); index++)
         refused += is(s_events[index], "refused") && strstr(s_events[index], "not armed") != NULL;
     ok(refused == 3, "every PY* line is refused 'not armed' when unarmed (%d of 3)", refused);
     ok(!cap_python_dev_arm(61), "devpy=61 is refused: 1..60 minutes");
@@ -324,14 +337,14 @@ static void case_unarmed(void)
 static void case_remote_arm(void)
 {
     cap_python_dev_arm(0);
-    size_t before = s_event_count;
+    size_t before = published();
     cap_python_dev_line("PYARM 61");
     cap_python_dev_line("PYARM x");
     ok(!cap_python_dev_armed(), "PYARM 61 and PYARM x arm nothing");
     cap_python_dev_line("PYARM 7");
     ok(cap_python_dev_armed(), "PYARM 7 arms an unarmed panel");
     int refused = 0, armed = 0;
-    for (size_t index = before; index < s_event_count; index++) {
+    for (size_t index = before; index < published(); index++) {
         refused += is(s_events[index], "refused") && strstr(s_events[index], "0..60") != NULL;
         armed += is(s_events[index], "armed") && strstr(s_events[index], "\"minutes\":7") && strstr(s_events[index], "\"seq\":0");
     }
@@ -466,10 +479,10 @@ static void case_big_source(void)
     run_script("b1", source, NULL, 1, 20000);
     ok(!strcmp(c.done, "ok") && out_has("total "), "a %u-byte source compiles and runs (done '%s': %s)", CAP_PYTHON_DEV_SOURCE_MAX, c.done, c.done_detail);
     free(source);
-    size_t before = s_event_count;
+    size_t before = published();
     line("PYRUN b2 %u %064d", CAP_PYTHON_DEV_SOURCE_MAX + 1, 0);
     step();
-    ok(s_event_count > before && strstr(s_events[before], "over 131072"), "one byte more is refused at PYRUN");
+    ok(published() > before && strstr(s_events[before], "over 131072"), "one byte more is refused at PYRUN");
 }
 
 /* The pattern a script prints: line n is n + 100000000, 90 'x' and a newline: 100 bytes. */
@@ -662,6 +675,67 @@ static void case_network(void)
     fake_network_reset();
 }
 
+/* @req PLG-109 */
+static void case_ble(void)
+{
+    static const uint8_t SENSOR[6] = {0xa4, 0xc1, 0x38, 0x01, 0x02, 0x03};
+    static const uint8_t ADVERT[] = {0x02, 0x01, 0x06, 0x03, 0x03, 0x1a, 0x18, 0x05, 0x09, 'A', 'T', 'C', '1',
+                                     0x06, 0x16, 0xd2, 0xfc, 0x40, 0x02, 0xc4};
+    fake_ble_reset();
+    fake_ble_queue(SENSOR, 0, 0, -61, ADVERT, sizeof ADVERT);
+    const char *source =
+        "import lumilang\ns = lumilang.ble.scan(4000, -90)\nprint('scan', s > 0)\np = lumilang.ble.read(s)\n"
+        "print(p['state'], p['min_rssi'], len(p['devices']), p['next'], p['more'])\nd = p['devices'][0]\n"
+        "print(d['address'], d['address_type'], d['name'], d['rssi'], d['services'][0]['uuid'], d['services'][0]['name'])\n"
+        "print(d['service_data'][0]['uuid'], d['service_data'][0]['data'][0], d['manufacturer'], d['flags'], len(d['advert']))\n"
+        "print('again', len(lumilang.ble.read(s, p['next'])['devices']))\n"
+        "print('busy', lumilang.ble.error_name(lumilang.ble.scan(1000)), 'bad', lumilang.ble.scan(0), lumilang.ble.read(s, 0, 17))\n"
+        "print('stop', lumilang.ble.stop(s), lumilang.ble.status()['end'])\n";
+    run_script("b1", source, NULL, 1, 3000);
+    ok(!strcmp(c.done, "ok") && out_has("scan True\nrunning -90 1 1 False\n"), "a script scans and reads a page (%s)",
+       c.done_detail);
+    ok(out_has("a4:c1:38:01:02:03 public ATC1 -61 181a Environmental Sensing\n"), "the device: address, name, a named service");
+    ok(out_has("fcd2 64 None 6 20\n"), "service data as bytes, no manufacturer data, the flags, the whole advertisement");
+    ok(out_has("again 0\n"), "read from its cursor: nothing new");
+    ok(out_has("busy busy bad -1 -1\n"), "a second scan is busy; a zero duration and a limit of 17 are ARGUMENT");
+    ok(out_has("stop 0 stopped\n"), "stop ends it, `stopped`");
+    run_script("b2", "import lumilang\nprint('left', lumilang.ble.scan(5000) > 0)\n", NULL, 1, 3000);
+    cap_ble_scan_status_t status;
+    cap_ble_scan_status(&status);
+    ok(out_has("left True\n") && status.state == CAP_BLE_STATE_ENDED && status.end == CAP_BLE_END_STOPPED,
+       "a scan the script left running is stopped when the session ends");
+}
+
+/* The worked example in docs/architecture/calling-capabilities.md (`ble`), run as it stands there. @req PLG-109 */
+static void case_ble_example(void)
+{
+    const char *path = getenv("BLE_EXAMPLE");
+    FILE *file = path ? fopen(path, "r") : NULL;
+    static char doc[64 * 1024];
+    size_t length = file ? fread(doc, 1, sizeof doc - 1, file) : 0;
+    if (file) fclose(file);
+    doc[length] = '\0';
+    char *begin = strstr(doc, "```python\nimport lumilang\n# Every advertiser");
+    char *end = begin ? strstr(begin + 10, "\n```") : NULL;
+    ok(begin && end, "the example is in %s", path ? path : "(BLE_EXAMPLE unset)");
+    if (!begin || !end) return;
+    end[1] = '\0';
+    static const uint8_t SENSOR[6] = {0xa4, 0xc1, 0x38, 0x01, 0x02, 0x03};
+    static const uint8_t PHONE[6] = {0x5d, 0x11, 0x22, 0x33, 0x44, 0x55};
+    static const uint8_t BTHOME[] = {0x02, 0x01, 0x06, 0x05, 0x09, 'A', 'T', 'C', '1', 0x06, 0x16, 0xd2, 0xfc, 0x40,
+                                     0x02, 0xc4, 0x03, 0x03, 0x0f, 0x18};
+    static const uint8_t SILENT[] = {0x02, 0x01, 0x1a};
+    fake_ble_reset();
+    fake_ble_queue(SENSOR, 0, 0, -61, BTHOME, sizeof BTHOME);
+    fake_ble_queue(PHONE, 1, 3, -95, SILENT, sizeof SILENT);
+    fake_ble_queue(PHONE, 1, 3, -80, SILENT, sizeof SILENT);
+    fake_ble_ends_at_start(true);
+    run_script("b3", begin + strlen("```python\n"), NULL, 1, 3000);
+    ok(!strcmp(c.done, "ok") && out_has("a4:c1:38:01:02:03 public -61 ATC1 ['Battery']\n  BTHome b'@\\x02\\xc4'\n") &&
+           out_has("5d:11:22:33:44:55 random-resolvable -80 None []\n") && out_has("duration 2 kept, 0 dropped, 1 weak\n"),
+       "the documented example runs and prints every device, the BTHome data and the counts (%s)", c.done_detail);
+}
+
 static void case_lumilang(void)
 {
     s_state_count = 0;
@@ -743,11 +817,11 @@ static void case_state(void)
     consumer_reset("z1", 1);
     const char *source = "print(1)\n";
     ok(upload("z1", source, strlen(source), NULL), "uploaded");
-    size_t before = s_event_count;
+    size_t before = published();
     line("PYSTATE");
     step();
     bool found = false;
-    for (size_t index = before; index < s_event_count; index++)
+    for (size_t index = before; index < published(); index++)
         found |= is(s_events[index], "state") && strstr(s_events[index], "\"armed\":true") && strstr(s_events[index], "\"ring_free\":131072");
     ok(found, "PYSTATE answers armed and the free ring");
     line("PYSTOP z1");
@@ -773,7 +847,7 @@ static const case_t CASES[] = {
     {"order", case_order}, {"window", case_window}, {"big_source", case_big_source},
     {"blocked_print", case_blocked_print}, {"stall_end", case_stall_end}, {"stop_unblocks", case_stop_unblocks},
     {"megabytes", case_megabytes}, {"budget", case_budget}, {"stdin", case_stdin}, {"http", case_http},
-    {"upload", case_upload}, {"i2c", case_i2c}, {"network", case_network}, {"lumilang", case_lumilang}, {"render", case_render},
+    {"upload", case_upload}, {"i2c", case_i2c}, {"network", case_network}, {"ble", case_ble}, {"ble_example", case_ble_example}, {"lumilang", case_lumilang}, {"render", case_render},
     {"document_exclusion", case_document_exclusion}, {"link", case_link}, {"state", case_state}, {"expiry", case_expiry},
 };
 

@@ -1,0 +1,29 @@
+{
+  "capability": 1,
+  "name": "ble",
+  "version": "0.1.0",
+  "component": "cap_ble",
+  "header": "cap_ble.h",
+  "python_source": "cap_ble_python.c",
+  "chips": ["esp32", "esp32s3", "esp32c3"],
+  "sdkconfig": "sdkconfig.ble",
+  "summary": "Experimental. A passive scan for nearby BLE advertisers, 1 to 30 s, that always ends and says why; up to 32 addresses kept, each with its name, service UUIDs (named where the Bluetooth SIG table is known), service and manufacturer data and the raw advertisement, read back by cursor. It sends nothing and connects to nothing.",
+  "requires": [],
+  "exposes": [
+    "cap_ble_scan_start",
+    "cap_ble_scan_stop",
+    "cap_ble_scan_status",
+    "cap_ble_scan_read",
+    "cap_ble_release_owner",
+    "cap_ble_advert_parse",
+    "cap_ble_uuid_text",
+    "cap_ble_service_name",
+    "cap_ble_address_kind",
+    "cap_ble_device_json",
+    "cap_ble_status_json",
+    "cap_ble_state_name",
+    "cap_ble_end_name",
+    "cap_ble_error_name"
+  ],
+  "note": "The first part of display-fleet#3255. `chips` are the silicon with a BLE radio of its own; plugc refuses the capability on any other (esp32p4 has none). `sdkconfig` is the NimBLE fragment plugc appends to a set that composes it, so no other image carries the stack. cap_ble_python.c is the dev session's adapter (`lumilang.ble`), compiled when a set has cap_ble; the ble-agent plugin answers the BLESCAN control verbs. No WASM adapter, no connection, no GATT yet."
+}

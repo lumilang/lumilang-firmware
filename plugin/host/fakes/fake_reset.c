@@ -32,6 +32,7 @@ WEAK void fake_ws_reset(void)      {}
 WEAK void fake_mqtt_reset(void)    {}
 WEAK void fake_i2c_reset(void)     {}
 WEAK void fake_uart_reset(void)    {}
+WEAK void fake_ble_reset(void)     {}
 
 /* Where a fixture comes from. The harness sets FIXTURES so a test can name
  * `sonos/AVTransport.GetPositionInfo.xml` and not a path - captured responses
@@ -72,4 +73,5 @@ void fake_reset_all(void)
     fake_mqtt_reset();
     fake_i2c_reset();
     fake_uart_reset();
+    fake_ble_reset();
 }
