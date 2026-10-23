@@ -3,6 +3,7 @@
  * @req PLG-95
  * @req UI-61
  * @req PLG-106
+ * @req HA-95
  *
  * lumilang-remote against the real mqtt-link and a scripted broker.
  *
@@ -556,6 +557,73 @@ static void stamps(void)
     hp_check(strstr(last(), "\"o\":") == NULL, "any other emit carries neither");
 }
 
+/* HA-95: Home Assistant retains the whole state after each patch, for a panel that reconnects, and opens both with one
+ * `~r`. A live panel that took every patch since it last read a state whole does not read that state: a body that is
+ * no JSON after its `~r` is not refused, because no byte of it is parsed. Anything else is read whole. */
+static void revisions(void)
+{
+    fake_mqtt_deliver(TOPIC("state"), "{\"~r\": 4, \"n\": \"four\"}");
+    pass();
+    hp_eq_str(hp_state_str("n"), "four", "a state that starts a chain is read whole");
+    fake_mqtt_deliver(TOPIC("patch"), "{\"~r\": 5, \"n\": \"five\"}");
+    int reports = fake_mqtt_publish_count();
+    fake_mqtt_deliver(TOPIC("state"), "{\"~r\": 5, no json follows");
+    hp_eq_int(fake_mqtt_publish_count(), reports, "the state after a one-key patch it took is not read");
+    pass();
+    hp_eq_str(hp_state_str("n"), "five", "and the patch is what the glass shows");
+    fake_mqtt_deliver(TOPIC("patch"), "{\"~r\":6,\"n\":\"six\"}");
+    fake_mqtt_deliver(TOPIC("state"), "{\"~r\":6,\"n\":\"stale\"}");
+    pass();
+    hp_eq_str(hp_state_str("n"), "six", "nor the next one down the chain");
+
+    fake_mqtt_deliver_retained(TOPIC("state"), "{\"~r\":6,\"n\":\"replay\"}");
+    pass();
+    hp_eq_str(hp_state_str("n"), "replay", "a replay is read whole though it names the revision held (a reconnect)");
+    fake_mqtt_deliver(TOPIC("patch"), "{\"~r\":8,\"n\":\"eight\"}");
+    fake_mqtt_deliver(TOPIC("state"), "{\"~r\":8,\"n\":\"whole\",\"lost\":7}");
+    pass();
+    hp_eq_str(hp_state_str("lost"), "7", "a patch past a gap: the state after it is read whole");
+    fake_mqtt_deliver(TOPIC("patch"), "{\"~r\":9,\"n\":");
+    fake_mqtt_deliver(TOPIC("state"), "{\"~r\":9,\"n\":\"nine\"}");
+    pass();
+    hp_eq_str(hp_state_str("n"), "nine", "a refused patch: the state after it is read whole");
+    fake_mqtt_deliver(TOPIC("state"), "{\"n\":\"bare\"}");
+    fake_mqtt_deliver(TOPIC("patch"), "{\"~r\":10,\"n\":\"ten\"}");
+    fake_mqtt_deliver(TOPIC("state"), "{\"~r\":10,\"n\":\"ten, whole\"}");
+    pass();
+    hp_eq_str(hp_state_str("n"), "ten, whole", "a state without one: the next patch's state is read whole");
+    fake_mqtt_deliver(TOPIC("patch"), "{\"~r\":11,\"n\":\"eleven\"}");
+    fake_mqtt_deliver(TOPIC("patch"), "{\"n\":\"plain\"}");
+    fake_mqtt_deliver(TOPIC("state"), "{\"~r\":11,\"n\":\"eleven, whole\"}");
+    pass();
+    hp_eq_str(hp_state_str("n"), "eleven, whole", "a patch without one breaks the chain too");
+
+    /* The UI task cannot merge a patch into 6 KB of state: it asks the broker for the retained copy, read whole. */
+    static char big[7000];
+    size_t n = (size_t) snprintf(big, sizeof big, "{\"~r\":20,\"n\":\"big\",\"pad\":\"");
+    memset(big + n, 'p', 6000);
+    snprintf(big + n + 6000, sizeof big - n - 6000, "\"}");
+    in_pieces(TOPIC("state"), big, 640);
+    pass();
+    int unsubs = fake_mqtt_unsubscribe_count(), subs = fake_mqtt_subscribe_count();
+    fake_mqtt_deliver(TOPIC("patch"), "{\"~r\":21,\"n\":\"small\"}");
+    fake_heap_internal_free = PLUG_HEAP_RESERVE + 3000;
+    pass();
+    fake_heap_internal_free = SIZE_MAX;
+    hp_check(fake_mqtt_unsubscribe_count() > unsubs && fake_mqtt_subscribe_count() >= subs + 2,
+             "a patch the UI task could not merge asks for the state and the patches again");
+    fake_mqtt_deliver(TOPIC("state"), "{\"~r\":21,\"n\":\"skipped\"}");
+    fake_mqtt_deliver_retained(TOPIC("state"), "{\"~r\":21,\"n\":\"healed\"}");
+    pass();
+    hp_eq_str(hp_state_str("n"), "healed", "and the replay puts what it lost on the glass");
+}
+
+static void state_messages(void)
+{
+    stamps();
+    revisions();
+}
+
 /* @req UI-106: a field's text goes up as a JSON string, escaped, UTF-8 kept; a secret the same, once. */
 static void field_texts(void)
 {
@@ -664,6 +732,6 @@ int main(void)
     camera_frames();
     fake_mqtt_deliver(TOPIC("doc"), PAGE);
     pass();
-    stamps();
+    state_messages();
     return hp_done("lumilang-remote (plugin)");
 }

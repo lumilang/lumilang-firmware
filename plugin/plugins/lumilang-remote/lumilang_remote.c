@@ -183,6 +183,40 @@ static void follow_revision(void);
 
 static bool s_note_due;   /* received, not yet drawn: the record must not vouch for it */
 
+/* `~r`, first in a patch and in the state Home Assistant retains after it (HA-95). While every patch since the last
+ * state read whole was one past the one before, a live state whose `~r` is the last patch's only repeats what the box
+ * took: it is hashed for rev and not read. A replay (a retained delivery) is always read. MQTT task. @req HA-95 */
+static uint32_t s_chain;       /* the `~r` the state has reached */
+static bool s_chained;         /* s_chain holds: no patch broke off, was refused or skipped one since */
+static uint32_t s_chain_next;  /* the message being read: the `~r` it reaches once taken; 0 breaks the chain */
+static bool s_skipping;        /* the state being read repeats the patches taken: a sleeper only hashes its pieces */
+static bool s_sleeper;         /* it sleeps, so rev's record needs the hash of every state; set at init */
+
+/* Past JSON white space from `i`. */
+static size_t past_space(const char *p, size_t n, size_t i)
+{
+    while (i < n && (p[i] == ' ' || p[i] == '\t' || p[i] == '\n' || p[i] == '\r')) i++;
+    return i;
+}
+
+/* Past white space and then `text`: the index after it, or `n` when it is not there. */
+static size_t past(const char *p, size_t n, size_t i, const char *text)
+{
+    size_t len = strlen(text);
+    i = past_space(p, n, i);
+    return n - i >= len && !memcmp(p + i, text, len) ? i + len : n;
+}
+
+/* `{"~r": 12, ...`: the revision a message opens with in its first piece, or 0. */
+static uint32_t head_revision(const char *p, size_t n)
+{
+    size_t i = past_space(p, n, past(p, n, past(p, n, past(p, n, 0, "{"), "\"~r\""), ":")), start = i;
+    uint64_t v = 0;
+    while (i < n && i - start < 10 && p[i] >= '0' && p[i] <= '9') v = v * 10u + (uint64_t) (p[i++] - '0');
+    bool ends = i < n && p[i] && strchr(",} \t\r\n", p[i]);
+    return i > start && ends && v <= UINT32_MAX ? (uint32_t) v : 0;
+}
+
 /* What this wake drew, for the core to keep: both hashes and the counter. Only after the frame is built. @req PWR-2 */
 static void note_revision(void)
 {
@@ -223,8 +257,12 @@ static void box_state(plug_doc_t *doc, bool patch, size_t total)
         plug_doc_err_t err;
         plug_doc_t *merged = plug_doc_merge(held, doc, !whole, &err);
         plug_doc_free(doc);
-        if (merged) plug_doc_free(held);
-        else refuse("patch", err.why, total);
+        if (merged) {
+            plug_doc_free(held);
+        } else {
+            refuse("patch", err.why, total);
+            s_chain_next = 0;
+        }
         doc = merged ? merged : held;
         patch = !whole;
     } else {
@@ -242,7 +280,11 @@ static void took_state_or_patch(plug_doc_t *doc, bool patch, size_t total)
         return;
     }
     if (!doc && !(doc = plug_doc_merge(NULL, NULL, false, &err))) refuse(patch ? "patch" : "state", err.why, 0);
-    else box_state(doc, patch, total);
+    else {
+        box_state(doc, patch, total);
+        s_chain = s_chain_next;
+        s_chained = s_chain_next != 0;
+    }
 }
 
 static void took_theme(plug_doc_t *doc, size_t total)
@@ -300,11 +342,46 @@ static void on_doc(const char *leaf, const char *piece, size_t n, size_t off, si
     on_pieces(&s_reader, "doc", took_doc, piece, n, off, total);
 }
 
+/* A live state that repeats the patches taken: its pieces hashed for rev, nothing read. @req HA-95 */
+static void skip_state(const char *piece, size_t n, size_t off, size_t total)
+{
+    s_heard = true;
+    if (off == 0 && s_state_reader) {
+        plug_doc_free(plug_doc_read_end(s_state_reader, NULL));
+        s_state_reader = NULL;
+    }
+    if (!piece) {
+        s_skipping = false;   /* cut off: the hash names nothing, and the state it repeats is held anyway */
+        return;
+    }
+    if (off + n != total) return;
+    s_skipping = false;
+    s_state_seen = s_sleeper ? s_state_run : 0;   /* a mains panel keeps no record: nothing to hash for */
+    s_note_due = true;
+}
+
+/* A state or a patch starts: a live state that repeats the chain is skipped; anything else breaks the chain until it is
+ * taken, and a patch one past it, or a state, names where it goes on. */
+static void chain_start(bool patch, const char *piece, size_t n)
+{
+    uint32_t head = head_revision(piece, n);
+    bool chained = s_chained && head;
+    s_skipping = !patch && chained && head == s_chain && !cap_mqtt_retained();
+    if (patch) s_chain_next = chained && head == s_chain + 1u ? head : 0;
+    else s_chain_next = head;
+    if (!s_skipping) s_chained = false;
+}
+
 /* lumilang/state and lumilang/patch, each with its own reader. */
 static void on_state(const char *leaf, const char *piece, size_t n, size_t off, size_t total)
 {
     bool patch = !strcmp(leaf, "lumilang/patch");
-    if (!patch) s_state_run = fnv64(off == 0 ? FNV64_BASIS : s_state_run, piece, n);
+    if (off == 0 && piece) chain_start(patch, piece, n);
+    if (!patch && (s_sleeper || !s_skipping)) s_state_run = fnv64(off == 0 ? FNV64_BASIS : s_state_run, piece, n);
+    if (!patch && s_skipping) {
+        skip_state(piece, n, off, total);
+        return;
+    }
     on_pieces(patch ? &s_patch_reader : &s_state_reader, patch ? "patch" : "state",
               patch ? took_patch : took_state, piece, n, off, total);
 }
@@ -328,6 +405,17 @@ static void apply_theme(plug_doc_t *theme)
     if (!plug_theme(theme, json, THEME_REPORT)) snprintf(json, THEME_REPORT, "{\"error\":\"no theme here\"}");
     cap_mqtt_publish("lumilang/theme", json, strlen(json), 0, true);
     free(json);
+}
+
+/* A patch the UI task could not merge left the state behind it, and the state after it may have been skipped: the
+ * broker's retained copy is asked for again, and a replay is read whole. @req HA-95 */
+static void ask_state_again(void)
+{
+    cap_mqtt_unsubscribe_pieces(on_state);
+    if (!cap_mqtt_subscribe_pieces("lumilang/state", SIZE_MAX, on_state) ||
+        !cap_mqtt_subscribe_pieces("lumilang/patch", SIZE_MAX, on_state)) {
+        refuse("state", "resubscribe", 0);
+    }
 }
 
 /* The UI task's side of the box. True when anything changed. */
@@ -357,7 +445,10 @@ static bool take_mail(void)
         plug_doc_t *merged = plug_doc_merge(s_state, state, false, &err);
         plug_doc_free(state);
         state = merged;
-        if (!merged) refuse("patch", err.why, 0);
+        if (!merged) {
+            refuse("patch", err.why, 0);
+            ask_state_again();
+        }
     }
     if (state) {
         plug_doc_free(s_state);
@@ -1008,7 +1099,7 @@ static void follow_revision(void)
 
 static esp_err_t init(void)
 {
-    bool sleeper = cap_control_sleep_kind() != CAP_CONTROL_SLEEP_NONE;
+    bool sleeper = s_sleeper = cap_control_sleep_kind() != CAP_CONTROL_SLEEP_NONE;
     s_deferred = sleeper && cap_control_rev_known(&s_known_document, &s_known_state);
     bool ok = cap_mqtt_subscribe("config/time", 256, on_time) &&
               (!sleeper || cap_mqtt_subscribe("lumilang/rev", 256, on_rev)) &&
