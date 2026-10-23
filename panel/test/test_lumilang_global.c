@@ -163,21 +163,22 @@ static void a_document_cannot_write_a_global(void)
 
 static void the_registry_is_bounded_and_says_so(void)
 {
+    enum { slots = 16 };   /* LUMILANG_GLOBAL_MAX, which stays inside lumilang.c */
     reset();
-    char k[32];
+    char key[32];
     int taken = 0, had;
     bool quoted = lumilang_value_set_number("g.\"q", 1);   /* refused while there is room */
     lumilang_values_debug(&had);
-    for (int i = 0; i < 16; i++) {
-        snprintf(k, sizeof k, "g.t.k%d", i);
-        taken += lumilang_value_set_number(k, i);
+    for (int key_index = 0; key_index < slots + 4; key_index++) {
+        snprintf(key, sizeof key, "g.t.k%d", key_index);
+        taken += lumilang_value_set_number(key, key_index);
     }
-    int n;
-    lumilang_values_debug(&n);
+    int count;
+    lumilang_values_debug(&count);
     bool long_key = lumilang_value_set_number("g.this.is.too.long", 1);
-    snprintf(got, sizeof got, "%d taken, %d keys, a 18-byte key %s", taken, n, long_key ? "taken" : "refused");
+    snprintf(got, sizeof got, "%d taken, %d keys, a 18-byte key %s", taken, count, long_key ? "taken" : "refused");
     expect("past LUMILANG_GLOBAL_MAX keys or 15 bytes a set is refused, not dropped silently",
-           n == 12 && taken == 12 - had && !long_key && !quoted);
+           count == slots && taken == slots - had && !long_key && !quoted);
 }
 
 /* An ignored set's cost on this host, for the PR: one slot search and a compare. */
