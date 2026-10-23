@@ -86,8 +86,9 @@ def flash_meta(rev):
     return m
 
 
-def build_image(wt, target):
-    """(status, builddir, seconds, reason) for one target at the worktree's checkout."""
+def _run_idf_build(wt, target):
+    """(status, builddir, seconds, reason) for one `plugc.py build` invocation. No staleness check:
+    see build_image, which wraps this with the verification that makes its "ok" trustworthy."""
     t0 = time.time()
     r = mh.sh([sys.executable, "plugin/plugc.py", "--target", target, "build", *SET.split(), "--name", "flashcost"],
               cwd=wt, timeout=3600)
@@ -101,10 +102,47 @@ def build_image(wt, target):
     return ("build_failed" if failed else "refused"), None, secs, (err[0] if err else "")[:200]
 
 
+def _elf_is_fresh(builddir, since):
+    """False when panel.elf predates `since`: ninja decided this build had nothing to do, so the
+    artefact on disk is still whichever commit was last linked here - not necessarily this one."""
+    if not builddir:
+        return False
+    elf = Path(builddir) / "panel.elf"
+    return elf.exists() and elf.stat().st_mtime > since
+
+
+def build_image(wt, target):
+    """(status, builddir, seconds, reason) for one target at the worktree's checkout.
+
+    #3149: an incremental build that reports "ok" is not proof it rebuilt anything - the shared
+    worktree carries over whatever `setdir/build` ninja left behind, and touch_changed's mtime bump
+    is a heuristic, not a guarantee (a tie on a 1s-resolution filesystem, clock skew against
+    whatever actually ran the build, a path touch_changed missed). When that heuristic misses, ninja
+    silently relinks nothing and panel.elf is still the *previous* commit's - exactly the bug
+    reported there: base and head "built" fine and reported identical figures because head was
+    never actually rebuilt. So an "ok" here is checked against the wall-clock moment the build
+    started: if panel.elf was not rewritten since, the build directory is wiped and rebuilt from a
+    clean slate exactly once (slower, but a clean build cannot be stale). If panel.elf is *still*
+    not fresh after that, this refuses to call it "ok" at all - the caller gets a status it must
+    treat as not-comparable, never a row that looks like a real measurement.
+    """
+    t0 = time.time()
+    status, bdir, secs, why = _run_idf_build(wt, target)
+    if status == "ok" and not _elf_is_fresh(bdir, t0):
+        shutil.rmtree(bdir, ignore_errors=True)
+        status, bdir, secs2, why = _run_idf_build(wt, target)
+        secs += secs2
+        if status == "ok" and not _elf_is_fresh(bdir, t0):
+            return "stale_build", None, secs, "panel.elf did not change even after a forced clean rebuild"
+    return status, bdir, secs, why
+
+
 def touch_changed(wt, old, new):
-    """Make every file the checkout changed newer than anything built from the old tree: a stamp that ties or lags an object's is skipped by ninja."""
+    """Make every file the checkout changed newer than anything built from the old tree: a stamp that
+    ties or lags an object's is skipped by ninja. A speed optimisation, not a correctness guarantee -
+    build_image verifies the result and forces a clean rebuild rather than trust it blindly (#3149)."""
     when = time.time() + 2
-    for p in mh.git("diff", "--name-only", old, new, repo=wt).split():
+    for p in mh.git("diff", "--name-only", old, new, repo=wt).splitlines():
         if (wt / p).exists():
             os.utime(wt / p, (when, when))
 
@@ -341,8 +379,16 @@ def table(base, head, rows_b, rows_h):
 
 
 def refuse_all_zero(base, head, rows_b, rows_h, changed):
-    """An all-zero table for revisions whose flash inputs differ is a stale build, not a free change: say so."""
-    zero = all(rows_b[t][m] == rows_h[t][m] for t in rows_b if t in rows_h for m in METRICS if rows_b[t]["status"] == "ok" == rows_h[t]["status"] and rows_b[t][m] != "" != rows_h[t][m])
+    """An all-zero table for revisions whose flash inputs differ is a stale build, not a free change: say so.
+
+    Needs at least one metric both sides actually measured "ok": `all()` over no pairs at all (both
+    sides build_failed, or build_image gave up with "stale_build") is vacuously True, which would
+    raise the same "identical figures" message for a pair that was never comparable in the first
+    place - table() already says that more accurately as "not comparable" per target.
+    """
+    pairs = [(rows_b[t][m], rows_h[t][m]) for t in rows_b if t in rows_h for m in METRICS
+             if rows_b[t]["status"] == "ok" == rows_h[t]["status"] and rows_b[t][m] != "" != rows_h[t][m]]
+    zero = bool(pairs) and all(x == y for x, y in pairs)
     if changed and zero:
         raise SystemExit(f"flashcost: {base}..{head} change flash inputs ({changed.splitlines()[-1].strip()}) but every figure is identical - "
                          f"a stale build or the same tree twice. Not printing a table. Delete {{work}}/flash-wt and retry, or --allow-zero.")
