@@ -39,6 +39,7 @@ static void emit_line(char *line, size_t length, void *context)
 static bool wait_for_acknowledgement(uint32_t sequence, void *context)
 {
     (void) context;
+    cap_control_replies_flush(s_sink);   /* the frames this task queued go out before it waits on their HACK */
     for (int waited = 0; sequence - s_acknowledged >= RELAY_WINDOW_FRAMES; waited += 10) {
         if (s_stream.cancel) {
             return false;
@@ -65,10 +66,7 @@ static bool on_piece(const void *data, size_t length, void *context)
 static void transfer_job(void *argument)
 {
     (void) argument;
-    FILE *saved = stdout;
-    if (s_sink) {
-        stdout = s_sink;
-    }
+    bool borrowed = cap_control_replies_borrow(s_sink);   /* the frames go where the HREQ came from */
     s_over_ceiling = false;
     s_acknowledgement_lost = false;
     cap_https_header_t headers[RELAY_HEADERS_MAX];
@@ -100,7 +98,9 @@ static void transfer_job(void *argument)
     char host[64];
     relay_host_of(s_request.url, host, sizeof(host));
     cap_control_note("http %s %.24s %d %u B", s_request.method, host, reply.status, (unsigned) s_stream.bytes);
-    stdout = saved;
+    if (borrowed) {
+        cap_control_replies_give_back();
+    }
     s_running = false;
 }
 

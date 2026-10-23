@@ -10,7 +10,7 @@
   "requires": [
     {
       "cap": "control",
-      "range": "^1.17"
+      "range": "^1.18"
     },
     {
       "cap": "tcp",

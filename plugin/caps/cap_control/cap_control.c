@@ -387,133 +387,329 @@ bool cap_control_power_report(const char *power_json, size_t length)
     return s_power_report && power_json && s_power_report(power_json, length);
 }
 
-/* A task's replies, on their way to two places at once.
+/* Replies, to the console and to the transport. @req LAB-13
  *
- * The buffer is a whole line because that is the unit the protocol is written
- * in and the unit the other end parses. printf hands this whatever it happens
- * to have - a fragment, several lines, a line and a half - so reassembly
- * happens here and nowhere else. */
-typedef struct {
+ * picolibc has one stdout for all tasks, so stdout becomes a router: all to
+ * the console, a line to a sink only from a task bound to or borrowing it.
+ * fn runs inside a printf only on the bound task, between replies_to() and
+ * replies_release(), where it holds every lock fn takes. A borrower's lines
+ * queue, handed over outside any stdio lock: else it waits on esp-mqtt's API
+ * lock holding stdout's, and esp-mqtt's task the reverse (display-fleet#3330). */
+typedef struct binding {
+    struct sink    *sink;
+    bool            borrowed;   /* its lines queue; give_back() pops only these */
+    struct binding *previous;   /* what replies_give_back() restores */
+    size_t          at, room;
+    char           *line;       /* grows to CAP_CONTROL_LINE_MAX */
+} binding_t;
+
+typedef struct queued {
+    struct queued *next;
+    char           text[];
+} queued_t;
+
+typedef struct sink {
+#if defined(__PICOLIBC__)
+    FILE                 stream;   /* first: sink_put() is handed this and finds the sink */
+#endif
     cap_control_reply_fn fn;
     void                *ctx;
-    size_t               at;
-    char                 line[CAP_CONTROL_LINE_MAX];
+    FILE                *file;     /* cap_control_sink()'s answer; written to directly, its lines queue too */
+    binding_t            bound, direct;
+    queued_t            *head, *tail;
+    size_t               queued_bytes;
+    unsigned             dropped;
+    bool                 flushing;
 } sink_t;
 
-/* The FILE*s installed by cap_control_replies_to(), so cap_control_sink() can
- * recognise one. Four, because a panel with more than a couple of transports
- * driving it at once is a composition somebody should have to argue for, and a
- * fixed table is the same trade the verb registry above makes. */
-static FILE *s_sinks[4];
-static int   s_n_sinks;
+/* Lines other tasks printed wait here for a transport that has fallen behind:
+ * room for a TREE of a dense screen and http-relay's whole window. */
+#define CAP_CONTROL_QUEUE_MAX (64 * 1024)
 
-static ssize_t sink_write(void *cookie, const char *data, size_t n)
+/* Four, because a panel with more than a couple of transports driving it at
+ * once is a composition somebody should have to argue for, and a fixed table
+ * is the same trade the verb registry above makes. */
+static sink_t      *s_sinks[4];
+static int          s_sink_count;
+static FILE        *s_router;
+static portMUX_TYPE s_queue_lock = portMUX_INITIALIZER_UNLOCKED;
+static __thread binding_t *s_task_binding;
+
+static void queue_line(sink_t *target, const char *text, size_t length)
 {
-    sink_t *s = cookie;
+    queued_t *line = malloc(sizeof(*line) + length + 1);
+    if (line) {
+        memcpy(line->text, text, length);
+        line->text[length] = '\0';
+        line->next = NULL;
+    }
+    portENTER_CRITICAL(&s_queue_lock);
+    if (line && target->queued_bytes + length <= CAP_CONTROL_QUEUE_MAX) {
+        if (target->tail) {
+            target->tail->next = line;
+        } else {
+            target->head = line;
+        }
+        target->tail = line;
+        target->queued_bytes += length;
+        line = NULL;
+    } else {
+        target->dropped++;
+    }
+    portEXIT_CRITICAL(&s_queue_lock);
+    free(line);
+}
 
-    /* The console first, unconditionally and unbuffered, because it is the
-     * one that must not depend on anything working. fd 1 is still the UART:
-     * what was replaced is this task's FILE*, not the descriptor under it. */
-    ssize_t ignored = write(1, data, n);
-    (void) ignored;
+static void end_line(binding_t *binding)
+{
+    if (binding->at) {
+        binding->line[binding->at] = '\0';
+        if (binding->borrowed) {
+            queue_line(binding->sink, binding->line, binding->at);
+        } else {
+            binding->sink->fn(binding->line, binding->sink->ctx);
+        }
+    }
+    binding->at = 0;
+}
 
-    for (size_t i = 0; i < n; i++) {
-        char c = data[i];
-        if (c == '\n') {
-            s->line[s->at] = '\0';
-            if (s->at) {
-                s->fn(s->line, s->ctx);
-            }
-            s->at = 0;
-        } else if (c == '\r') {
+static void route(binding_t *binding, const char *data, size_t length)
+{
+    for (size_t offset = 0; offset < length; offset++) {
+        char character = data[offset];
+        if (character == '\n') {
+            end_line(binding);
+        } else if (character == '\r') {
             continue;
-        } else if (s->at < sizeof(s->line) - 1) {
-            s->line[s->at++] = c;
+        } else if (binding->at + 1 < binding->room) {
+            binding->line[binding->at++] = character;
+        } else if (binding->room < CAP_CONTROL_LINE_MAX) {
+            size_t room = binding->room ? binding->room * 2 : 128;
+            room = room < CAP_CONTROL_LINE_MAX ? room : CAP_CONTROL_LINE_MAX;
+            char *line = realloc(binding->line, room);
+            if (line) {
+                binding->line = line;
+                binding->room = room;
+                binding->line[binding->at++] = character;
+            }
         }
         /* Over length: kept, not wrapped. Splitting an over-long line would
          * hand the far end two well-formed lines that are each a lie, which
-         * is worse than one line that is visibly truncated. The channel
-         * already refuses over-long lines in the other direction and says so;
-         * this end has no way to say so without inventing a message type. */
+         * is worse than one line that is visibly truncated. */
     }
-    return (ssize_t) n;
+}
+
+/* The console first, unconditionally, because it is the one that must not
+ * depend on anything working; fd 1 is still the UART under the FILE*s. */
+static ssize_t router_write(void *cookie, const char *data, size_t length)
+{
+    (void) cookie;
+    ssize_t ignored = write(1, data, length);
+    (void) ignored;
+    if (s_task_binding) {
+        route(s_task_binding, data, length);
+    }
+    return (ssize_t) length;
+}
+
+static ssize_t sink_write(void *cookie, const char *data, size_t length)
+{
+    sink_t *target = cookie;
+    ssize_t ignored = write(1, data, length);
+    (void) ignored;
+    route(&target->direct, data, length);
+    return (ssize_t) length;
 }
 
 #if defined(__ANDROID__)
-static int sink_write_bsd(void *cookie, const char *data, int n)
+static int router_write_android(void *cookie, const char *data, int length)
 {
-    return (int) sink_write(cookie, data, (size_t) n);
+    return (int) router_write(cookie, data, (size_t) length);
+}
+
+static int sink_write_android(void *cookie, const char *data, int length)
+{
+    return (int) sink_write(cookie, data, (size_t) length);
 }
 #endif
+
+#if defined(__PICOLIBC__)
+/* A put() stream, not funopen(): picolibc buffered a funopen() stream setvbuf() asked to leave unbuffered, so one
+ * task's half line was flushed by the next task to print, into that task's sink. A put() is the printing task's. */
+static int router_put(char character, FILE *file)
+{
+    router_write(file, &character, 1);
+    return 0;
+}
+
+static int sink_put(char character, FILE *file)
+{
+    sink_write(file, &character, 1);
+    return 0;
+}
+
+static FILE s_router_stream = FDEV_SETUP_STREAM(router_put, NULL, NULL, _FDEV_SETUP_WRITE);
+#endif
+
+/* Unbuffered, so a write is attributed to the task that made it and a reply is
+ * on the wire when the verb printed it rather than when something else flushes. */
+static FILE *open_writer(void *cookie, bool router)
+{
+#if defined(__PICOLIBC__)
+    FILE *file = &s_router_stream;
+    if (!router) {
+        sink_t *target = cookie;
+        target->stream = (FILE) FDEV_SETUP_STREAM(sink_put, NULL, NULL, _FDEV_SETUP_WRITE);
+        file = &target->stream;
+    }
+    flockfile(file);   /* picolibc makes a FILE's lock on first use, unguarded: make it before another task can */
+    funlockfile(file);
+    return file;
+#else
+#if defined(__ANDROID__)
+    /* bionic has no fopencookie() but has BSD funopen(); same writer. DEV-17 */
+    FILE *file = funopen(cookie, NULL, router ? router_write_android : sink_write_android, NULL, NULL);
+#else
+    cookie_io_functions_t io = { .read = NULL, .write = router ? router_write : sink_write,
+                                 .seek = NULL, .close = NULL };
+    FILE *file = fopencookie(cookie, "w", io);
+#endif
+    if (file) {
+        setvbuf(file, NULL, _IONBF, 0);
+    }
+    return file;
+#endif
+}
+
+static sink_t *sink_of(FILE *file)
+{
+    for (int sink_index = 0; file && sink_index < s_sink_count; sink_index++) {
+        if (s_sinks[sink_index]->file == file) {
+            return s_sinks[sink_index];
+        }
+    }
+    return NULL;
+}
 
 bool cap_control_replies_to(cap_control_reply_fn fn, void *ctx)
 {
     if (!fn) {
         return false;
     }
-    sink_t *s = calloc(1, sizeof(*s));
-    if (!s) {
-        return false;
+    if (!s_router) {
+        fflush(stdout);
+        s_router = open_writer(NULL, true);
+        if (!s_router) {
+            return false;
+        }
+        /* The console's FILE* is dropped, not closed: fd 1 under it is the UART every write still reaches. */
+        stdout = s_router;
     }
-    s->fn = fn;
-    s->ctx = ctx;
-
-#if defined(__ANDROID__)
-    /* bionic has no fopencookie() but has BSD funopen(); same sink. DEV-17 */
-    FILE *f = funopen(s, NULL, sink_write_bsd, NULL, NULL);
-#else
-    cookie_io_functions_t io = { .read = NULL, .write = sink_write,
-                                 .seek = NULL, .close = NULL };
-    FILE *f = fopencookie(s, "w", io);
-#endif
-    if (!f) {
-        free(s);
-        return false;
+    /* A transport that restarts binds again with the same fn: the same sink, not a fifth. */
+    sink_t *target = NULL;
+    for (int sink_index = 0; sink_index < s_sink_count; sink_index++) {
+        if (s_sinks[sink_index]->fn == fn && s_sinks[sink_index]->ctx == ctx) {
+            target = s_sinks[sink_index];
+        }
     }
-    /* Unbuffered, so a reply is on the wire when the verb printed it rather
-     * than when something else happens to flush. The verbs all fflush anyway;
-     * the ones that stream would otherwise sit in a buffer waiting for a
-     * fourth kilobyte that arrives when the peer next says something. */
-    setvbuf(f, NULL, _IONBF, 0);
-
-    /* In newlib every task carries its own stdout pointer, copied from the
-     * global one when the task was created. Assigning it here therefore
-     * redirects this task and no other - which is the property this is built
-     * on, not an accident of it. The FILE* being replaced belongs to every
-     * other task too, so it is dropped rather than closed. On glibc and bionic
-     * stdout is process-wide: every task's output tees, fine for one transport. */
-    stdout = f;
-    if (s_n_sinks < (int) (sizeof(s_sinks) / sizeof(s_sinks[0]))) {
-        s_sinks[s_n_sinks++] = f;
+    if (!target) {
+        if (s_sink_count == (int) (sizeof(s_sinks) / sizeof(s_sinks[0])) || !(target = calloc(1, sizeof(*target)))) {
+            return false;
+        }
+        target->fn = fn;
+        target->ctx = ctx;
+        target->bound.sink = target->direct.sink = target;
+        target->direct.borrowed = true;
+        target->file = open_writer(target, false);
+        if (!target->file) {
+            free(target);
+            return false;
+        }
+        s_sinks[s_sink_count++] = target;
     }
+    s_task_binding = &target->bound;
     return true;
 }
 
-/* This task's sink, for the one thing the tee cannot see on its own.
- *
- * A verb that defers its work to another task answers on *that* task, and
- * TREE and SCROLLTO both hand themselves to the LVGL task because nothing else
- * may touch a widget. The spike measured the consequence rather than reasoning
- * about it: over a broker every synchronous verb answered and TREE returned
- * nothing at all - the one verb the whole requirement is about. So the channel
- * asks for the sink of the task that fed the line, borrows it for the length
- * of the deferred work, and hands it back. Per-transport, so two drivers do
- * not see each other's replies; a global tee would have been simpler and would
- * have crossed exactly that traffic.
- *
- * Answered by comparing this task's stdout against the ones this file
- * installed, rather than by thread-local storage: newlib already gives every
- * task its own stdout pointer, which is the property cap_control_replies_to()
- * is built on, so asking a second mechanism which task this is would be a
- * second answer that can disagree with the first. @req LAB-13 */
+void cap_control_replies_release(void)
+{
+    if (s_task_binding && !s_task_binding->borrowed) {
+        s_task_binding = NULL;
+    }
+}
+
 FILE *cap_control_sink(void)
 {
-    for (int i = 0; i < s_n_sinks; i++) {
-        if (s_sinks[i] == stdout) {
-            return s_sinks[i];
-        }
+    return s_task_binding ? s_task_binding->sink->file : NULL;
+}
+
+bool cap_control_replies_borrow(FILE *sink)
+{
+    sink_t *target = sink_of(sink);
+    binding_t *binding = target ? calloc(1, sizeof(*binding)) : NULL;
+    if (!binding) {
+        return false;
     }
-    return NULL;
+    binding->sink = target;
+    binding->borrowed = true;
+    binding->previous = s_task_binding;
+    s_task_binding = binding;
+    return true;
+}
+
+void cap_control_replies_give_back(void)
+{
+    binding_t *binding = s_task_binding;
+    if (!binding || !binding->borrowed) {
+        return;
+    }
+    end_line(binding);   /* a last line with no newline is still what the task said */
+    s_task_binding = binding->previous;
+    FILE *sink = binding->sink->file;
+    free(binding->line);
+    free(binding);
+    cap_control_replies_flush(sink);
+}
+
+void cap_control_replies_flush(FILE *sink)
+{
+    sink_t *target = sink_of(sink);
+    if (!target) {
+        return;
+    }
+    portENTER_CRITICAL(&s_queue_lock);
+    bool busy = target->flushing;   /* one drainer at a time keeps the lines in order */
+    target->flushing = true;
+    portEXIT_CRITICAL(&s_queue_lock);
+    if (busy) {
+        return;
+    }
+    for (;;) {
+        portENTER_CRITICAL(&s_queue_lock);
+        queued_t *line = target->head;
+        unsigned dropped = line ? 0 : target->dropped;   /* said after the lines that did fit */
+        if (line) {
+            target->head = line->next;
+            target->tail = target->head ? target->tail : NULL;
+            target->queued_bytes -= strlen(line->text);
+        } else {
+            target->dropped = 0;
+            target->flushing = dropped != 0;
+        }
+        portEXIT_CRITICAL(&s_queue_lock);
+        if (dropped) {
+            char said[96];
+            snprintf(said, sizeof(said), "@@ERR %u reply lines lost: over %u bytes waited for this transport",
+                     dropped, (unsigned) CAP_CONTROL_QUEUE_MAX);
+            target->fn(said, target->ctx);
+            continue;
+        }
+        if (!line) {
+            return;
+        }
+        target->fn(line->text, target->ctx);
+        free(line);
+    }
 }
 
 void cap_control_note(const char *fmt, ...)

@@ -2418,12 +2418,6 @@
    "lines": 11,
    "words": 116
   },
-  "plugin/caps/cap_control/cap_control.c::214ce33f48": {
-   "file": "plugin/caps/cap_control/cap_control.c",
-   "line": 480,
-   "lines": 17,
-   "words": 202
-  },
   "plugin/caps/cap_control/cap_control.c::23f0774462": {
    "file": "plugin/caps/cap_control/cap_control.c",
    "line": 99,
@@ -2465,12 +2459,6 @@
    "line": 199,
    "lines": 20,
    "words": 214
-  },
-  "plugin/caps/cap_control/include/cap_control.h::800a0650d9": {
-   "file": "plugin/caps/cap_control/include/cap_control.h",
-   "line": 60,
-   "lines": 22,
-   "words": 238
   },
   "plugin/caps/cap_control/include/cap_control.h::a2536fe0b7": {
    "file": "plugin/caps/cap_control/include/cap_control.h",

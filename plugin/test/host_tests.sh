@@ -351,6 +351,11 @@ $CC -pthread -std=gnu17 -o "$OUT/test_samsung_tv_wasm_settled" \
     -I../plugins/json-stream/include -I"$LWJSON_INC"
 run test_samsung_tv_wasm_settled
 
+# LAB-13: reply routing across real threads - fn only on the bound thread, borrowers queue (display-fleet#3330).
+$CC -pthread -o "$OUT/test_cap_control_replies" test_cap_control_replies.c ../caps/cap_control/cap_control.c \
+    -I../caps/cap_control/include -I../host/shim
+run test_cap_control_replies
+
 # PLG-91: calculator-wasm's patched mpaland/printf prints INT_MIN, LONG_MIN
 # and LLONG_MIN without a signed negation UBSan would stop on (#589).
 PRINTF=$(python3 ../../tools/fetchdep.py ../plugins/calculator-wasm/deps/printf.json)

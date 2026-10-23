@@ -113,6 +113,14 @@ __attribute__((weak)) FILE *cap_control_sink(void)
     return NULL;
 }
 
+__attribute__((weak)) bool cap_control_replies_borrow(FILE *sink)
+{
+    (void) sink;
+    return false;
+}
+
+__attribute__((weak)) void cap_control_replies_give_back(void) {}
+
 /* Where a composed transport's link has got to, if the set carries one at all.
  * Weak for the same reason as the two above: an image with no such plugin
  * still links, and answers what is true of it - nothing has a link, so there
@@ -275,6 +283,9 @@ static bool s_quiet;
 static char s_tag[CTRL_TAG_MAX];        /* the line being handled */
 static char s_deferred_tag[CTRL_TAG_MAX]; /* one handed to the LVGL task */
 static FILE *s_deferred_sink;
+/* Bumped by defer(): ctrl_service() clears the slot only if no newer verb took it while it ran. */
+static uint32_t s_deferred_generation;
+static portMUX_TYPE s_deferred_lock = portMUX_INITIALIZER_UNLOCKED;
 /* Captured the way s_quiet is: a data-bearing deferred verb (INFO/HEALTH/MEM)
  * prints in ctrl_service(), on the LVGL task, by which point a later line may
  * already have changed the live s_quiet - so it reads its own request's
@@ -664,16 +675,17 @@ void ctrl_service(void)
         return;
     }
 
-    /* Answer where the command came from, not where this task's stdout goes.
-     * newlib gives every task its own stdout pointer, which is what makes
-     * cap_control_replies_to() a per-transport thing at all; borrowing the
-     * feeding task's sink for the length of the deferred work is how a TREE
-     * reaches the driver that asked for one. Restored unconditionally, so a
-     * sink that outlives its transport cannot capture the LVGL task. */
-    FILE *save = stdout;
-    if (s_deferred_sink) {
-        stdout = s_deferred_sink;
-    }
+    /* Answer where the command came from: borrowing the feeding task's sink for
+     * the length of the deferred work is how a TREE reaches the driver that
+     * asked for one. Given back unconditionally, so a sink that outlives its
+     * transport cannot capture the LVGL task. */
+    char tag[CTRL_TAG_MAX];
+    portENTER_CRITICAL(&s_deferred_lock);
+    uint32_t generation = s_deferred_generation;
+    FILE *sink = s_deferred_sink;
+    memcpy(tag, s_deferred_tag, sizeof(tag));
+    portEXIT_CRITICAL(&s_deferred_lock);
+    bool borrowed = sink && cap_control_replies_borrow(sink);
 
     if (s_plug_op) {
         run_plug_op();
@@ -712,13 +724,19 @@ void ctrl_service(void)
         run_orient();
     }
 
-    if (s_deferred_tag[0]) {
-        printf("@@DONE %s\n", s_deferred_tag);
+    if (tag[0]) {
+        printf("@@DONE %s\n", tag);
         fflush(stdout);
+    }
+    if (borrowed) {
+        cap_control_replies_give_back();
+    }
+    portENTER_CRITICAL(&s_deferred_lock);
+    if (s_deferred_generation == generation) {
+        s_deferred_sink = NULL;
         s_deferred_tag[0] = '\0';
     }
-    stdout = save;
-    s_deferred_sink = NULL;
+    portEXIT_CRITICAL(&s_deferred_lock);
 }
 
 /* ---------------------------------------------------------------- health
@@ -1416,8 +1434,12 @@ static void health_log_cb(void *arg)
  * going anyway. Every verb below arms last for this reason. @req LAB-13 */
 static void defer(void)
 {
-    s_deferred_sink = cap_control_sink();
+    FILE *sink = cap_control_sink();
+    portENTER_CRITICAL(&s_deferred_lock);
+    s_deferred_sink = sink;
     memcpy(s_deferred_tag, s_tag, sizeof(s_deferred_tag));
+    s_deferred_generation++;
+    portEXIT_CRITICAL(&s_deferred_lock);
     s_tag[0] = '\0';    /* the bracket closes in ctrl_service(), not here */
     s_deferred_quiet = s_quiet;
 }

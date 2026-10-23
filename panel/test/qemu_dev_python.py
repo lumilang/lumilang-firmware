@@ -374,8 +374,6 @@ def prove_render(panel, wire):
     print(f"  s9 out: {out!r}")
     check(b"doc devdoc" in out, "lumilang.render() puts a document up and lumilang.document() reads it back")
     check(b"refused" in out and b"still devdoc" in out, "an unknown node type is a ValueError and the document stays")
-    # TREE while a dn/ctrl line is still being dispatched deadlocks the panel (#3330): let the last PYACK land first.
-    time.sleep(3)
     widgets = panel.tree()
     print("  tree:", next((line[:160] for line in widgets if "dev_label" in line), "(no dev_label)"))
     check(any("dev_label" in line and "from python" in line for line in widgets), "the rendered label is in the widget tree")

@@ -57,38 +57,37 @@ void cap_control_feed(const char *line);
 /* One line the device said, and whatever the sink was registered with. */
 typedef void (*cap_control_reply_fn)(const char *line, void *ctx);
 
-/* Send this task's replies to `fn` as well as to the console.
+/* Send this task's replies to `fn` as well as to the console, which keeps
+ * everything (NET-3); other tasks' output reaches only the console. The same
+ * fn and ctx again (a restarted transport) reuse the sink.
  *
- * Scoped to the calling task, which is the whole trick: a transport feeds
- * lines from its own task, the verb runs on that task, and what the verb
- * prints therefore lands here without anything global changing. A panel with
- * two transports gives each its own sink and neither sees the other's traffic.
- *
- * The console keeps everything regardless. A transport that stole the log
- * would make a remotely-driven panel undebuggable from the bench, and NET-3
- * is emphatic that the panel itself must still be able to show what is
- * happening on it.
- *
- * What it does not cover on its own: a verb that defers its work to another
- * task answers on *that* task, so its reply would reach the console and not
- * the sink. TREE, SCROLLTO and LUMILANG all hand themselves to the LVGL task, and
- * the spike measured the consequence - every synchronous verb answered over a
- * broker and TREE answered nothing. cap_control_sink() below is what closes
- * that, by letting the channel carry the sink across the deferral.
- *
- * Returns false if the sink could not be installed, which a caller must treat
- * as fatal to its transport: feeding lines afterwards would run the verbs and
- * answer them into a UART nobody is reading. */
+ * `fn` runs inside the printf, on this task, until cap_control_replies_release():
+ * bind only where this task already holds every lock fn takes, as esp-mqtt's
+ * task holds its API lock in its event handler, and release before it prints
+ * anywhere else. False if no sink: fatal to the transport. */
 bool cap_control_replies_to(cap_control_reply_fn fn, void *ctx);
 
-/* The sink bound to the calling task, or NULL if it has none.
+/* The sink the calling task prints towards (bound or borrowed), or NULL.
  *
- * For the core's channel and not for plugins: a verb whose work must run on
- * another task asks for the sink on the task the line arrived on, points that
- * task's stdout at it for the length of the deferred work, and puts it back.
- * Exposed here rather than solved inside the core because the binding belongs
- * to whichever transport made it, and only this file knows which those are. */
+ * A verb that defers its work to another task (TREE, SCROLLTO and LUMILANG all
+ * hand themselves to the LVGL task) takes this on the task the line arrived
+ * on and lends it to the task that answers, below. A real stream: written to
+ * directly, its lines queue like any other. */
 FILE *cap_control_sink(void);
+
+/* Lend `sink` to the calling task until it gives it back: what it prints in
+ * between is the sink's too, queued until give-back or a flush. False,
+ * and nothing lent, for a NULL or unknown sink or no memory. Borrows nest. */
+bool cap_control_replies_borrow(FILE *sink);
+void cap_control_replies_give_back(void);   /* and hands the queued lines over, on this task */
+
+/* This task's output stops reaching its sink until cap_control_replies_to() again. */
+void cap_control_replies_release(void);
+
+/* Hand the lines queued in `sink` to its fn, on the calling task, in order; a
+ * queue over its bound is reported as an @@ERR line, never silently. Call with
+ * no stdio lock held. */
+void cap_control_replies_flush(FILE *sink);
 
 /* ------------------------------------------------ what the device has left
  *

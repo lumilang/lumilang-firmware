@@ -189,6 +189,7 @@ static char s_announce[78 + 32 + 11 + 31 + 11 + 31 + 11 + 120 + 8 + 44 + 43 + CA
 #define MQTT_LINK_DEVICE_MAX 1344
 static char *s_device;
 static bool s_bound;
+static FILE *s_sink;   /* the bound sink: what other tasks print into it waits for a flush (cap_control.h) */
 static bool s_connected;
 /* Why the broker last refused this client, until it accepts; survives the
  * DISCONNECTED esp-mqtt raises right after. @req WEB-16 */
@@ -564,9 +565,9 @@ cap_mqtt_state_t cap_mqtt_state(const char **why)
 }
 
 /* One `@@` line the device said while answering, on its way back to whoever
- * asked. Called from inside the printf that produced it, on the task that ran
- * the verb - which is this plugin's own MQTT task for a synchronous verb, and
- * the LVGL task for one the channel deferred and carried the sink across. */
+ * asked. Inside the printf on this plugin's MQTT task, only in its event
+ * handler, which holds esp-mqtt's API lock; or for a line another task queued,
+ * from cap_control_replies_flush() or give_back(), outside any stdio lock. */
 static void on_reply(const char *line, void *ctx)
 {
     (void) ctx;
@@ -867,11 +868,20 @@ static void on_subscribed(const esp_mqtt_event_t *event)
     cap_control_link_event(CAP_CONTROL_LINK_SUBSCRIBED);
 }
 
+/* Only these two always come under esp-mqtt's API lock: a DISCONNECTED after a poll error comes without it. */
+static void reply_from(int32_t id)
+{
+    if (s_bound && (id == MQTT_EVENT_CONNECTED || id == MQTT_EVENT_DATA)) {
+        cap_control_replies_to(on_reply, NULL);   /* the same sink again: it cannot fail */
+    }
+}
+
 static void on_event(void *arg, esp_event_base_t base, int32_t id, void *data)
 {
     (void) arg;
     (void) base;
     esp_mqtt_event_handle_t e = data;
+    reply_from(id);
 
     switch ((esp_mqtt_event_id_t) id) {
     case MQTT_EVENT_CONNECTED:
@@ -935,6 +945,7 @@ static void on_event(void *arg, esp_event_base_t base, int32_t id, void *data)
                               "answered onto the UART and nowhere else");
                 break;
             }
+            s_sink = cap_control_sink();
         }
         /* The one note this plugin still paints, and the only one NET-3
          * ever asked for: a control line that arrived over the broker is
@@ -944,6 +955,7 @@ static void on_event(void *arg, esp_event_base_t base, int32_t id, void *data)
          * roughly which - the whole of it is on `up/log` for anyone who
          * needs it. @req NET-3 */
         cap_control_note("mqtt  %.20s", line);
+        cap_control_replies_flush(s_sink);   /* replies a deferred verb queued go out before this line's */
         cap_control_feed(line);
         break;
     }
@@ -955,6 +967,7 @@ static void on_event(void *arg, esp_event_base_t base, int32_t id, void *data)
     default:
         break;
     }
+    cap_control_replies_release();   /* past here this task prints without the API lock, which on_reply takes */
 }
 
 /* One retained QoS 0 line on `topic`, if connected and the core answered. */
@@ -1429,6 +1442,7 @@ static void announce_if_turned(void)
 
 static void tick(void)
 {
+    cap_control_replies_flush(s_sink);
     ident_step();
     if (s_waiting) {
         wait_for_link();

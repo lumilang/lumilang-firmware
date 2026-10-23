@@ -5,16 +5,11 @@
 # allocation is deliberately never freed for the life of the process/task;
 # it is not a way to make an unexplained leak go quiet.
 #
-# cap_control_replies_to() (plugin/caps/cap_control/cap_control.c) binds a
-# task's stdout through fopencookie() once per task (mqtt-link/mqtt_link.c's
-# own `s_bound` guard - "Bound on this task, once") and never frees the
-# cookie: `close` in its `cookie_io_functions_t` is NULL on purpose ("the
-# FILE* being replaced belongs to every other task too, so it is dropped
-# rather than closed"), matching a real device's own model, where the task
-# that bound it runs forever. glibc's fopencookie() keeps the cookie
-# pointer inside the FILE*'s own opaque internals, which LeakSanitizer's
-# scan does not follow - so a host build under PLG-91's default sanitizer
-# reports the cookie as leaked on every run that binds a sink (once, per
-# process). It is not lost: it is reachable through the FILE* that
-# `s_sinks[]` holds for as long as the process runs.
+# cap_control_replies_to() (plugin/caps/cap_control/cap_control.c) opens
+# its stdout router and each sink's FILE* through fopencookie() and never
+# closes them: stdout and every transport live as long as the process, as
+# on a real device. glibc keeps the cookie inside the FILE*'s opaque
+# internals, which LeakSanitizer's scan does not follow, so a host build
+# under PLG-91's default sanitizer reports those cookies as leaked once per
+# process. They are not lost: `s_sinks[]` and `s_router` hold them.
 leak:cap_control_replies_to
