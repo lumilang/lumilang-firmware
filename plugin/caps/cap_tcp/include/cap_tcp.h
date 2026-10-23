@@ -2,7 +2,7 @@
 /*
  * Capability `tcp` — IP connectivity and outbound stream sockets.
  *
- * Three functions, and that is the whole published surface. It is deliberately
+ * Five functions, and that is the whole published surface. It is deliberately
  * not "lwip, reachable from a plugin": a capability that re-exports somebody
  * else's whole API is not a boundary, it is a hole with a name on it. A plugin
  * that needs setsockopt has to argue for widening this header, in a diff.
@@ -52,7 +52,7 @@ esp_err_t cap_tcp_up(void);
  * back a captive-portal address reads as exactly that. */
 esp_err_t cap_tcp_resolve(const char *host, char *out, size_t cap);
 
-/* Connect to host:port. Returns a socket descriptor or -1. */
+/* Blocking IPv4 socket or -1. timeout_ms is SO_RCVTIMEO only; connect() waits on lwIP: probe first to bound it. */
 int cap_tcp_connect(const char *host, int port, int timeout_ms);
 
 /* Is host:port accepting connections? Returns how long the handshake took, in
