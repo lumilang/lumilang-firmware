@@ -30,7 +30,7 @@ enum {
 #define POWER_HOLD_MAX_SECONDS 1800
 #define POWER_UPDATE_CHECK_DEFAULT_SECONDS 3600
 #define POWER_UPDATE_CHECK_MIN_SECONDS 300
-#define POWER_RECORD_VERSION 3
+#define POWER_RECORD_VERSION 4
 #define POWER_INTERVAL_DEEP_MIN_SECONDS 60
 #define POWER_INTERVAL_LIGHT_MIN_SECONDS 10
 #define POWER_INTERVAL_MAX_SECONDS 86400
@@ -100,7 +100,7 @@ typedef struct {
     uint32_t sequence;
     uint32_t seconds_since_full;
     uint32_t seconds_since_update_check;
-    uint16_t partials_since_full;
+    uint8_t partials_since_full;   /* at most POWER_PARTIALS_PER_FULL: then a full */
     uint8_t version;
     uint8_t glass_known;
     uint8_t wakes_since_battery;
@@ -109,8 +109,14 @@ typedef struct {
     uint8_t update_failures;     /* update checks in a row that did not reach the update source: each doubles the wait, three times */
     uint8_t wifi_channel;
     uint8_t wifi_access_point[6];
+    uint8_t battery_level;       /* @req UI-125: the glass's g.batt.level, POWER_RECORD_NO_LEVEL none, POWER_RECORD_UNREAD unread */
+    uint8_t battery_facts;       /* its state, alert and est; POWER_RECORD_BATTERY_MISSED: a read since found no cell */
     uint32_t checksum;
 } power_record_t;
+
+#define POWER_RECORD_NO_LEVEL 0xFF            /* panel_globals.h's PANEL_BATTERY_NONE */
+#define POWER_RECORD_UNREAD 0xFE              /* and its PANEL_BATTERY_UNREAD: the glass reads no battery key */
+#define POWER_RECORD_BATTERY_MISSED 0x80
 
 void power_record_reset(power_record_t *record);
 void power_record_seal(power_record_t *record);

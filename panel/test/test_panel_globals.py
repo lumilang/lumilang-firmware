@@ -1,11 +1,12 @@
 #!/usr/bin/env python3
-"""Build and run test_panel_globals.c: the time globals' injector on a fake clock (UI-89, HA-40).
+"""Build and run test_panel_globals.c: the globals' injector on a fake clock and a fake cell (UI-89, HA-40, UI-125).
 
     python3 panel/test/test_panel_globals.py
 
-Hands the test globals.json's time keys, so the firmware's table is held to the published contract.
+Hands the test globals.json's time and battery keys, so the firmware's tables are held to the published contract.
 
 @req UI-89
+@req UI-125
 """
 
 import json
@@ -18,5 +19,6 @@ from lumilang_cc import run
 CONTRACT = Path(__file__).resolve().parents[2] / "lumilang-tools" / "packages" / "lumilangcheck" / "globals.json"
 
 if __name__ == "__main__":
-    keys = [k for k, s in json.loads(CONTRACT.read_text())["keys"].items() if s["contract"] == "time"]
-    sys.exit(run("test_panel_globals", __doc__, env={**os.environ, "GLOBALS_KEYS": ",".join(keys), "TZ": "UTC"}))
+    contract = json.loads(CONTRACT.read_text())["keys"]
+    keys = {name: ",".join(key for key, entry in contract.items() if entry["contract"] == name) for name in ("time", "battery")}
+    sys.exit(run("test_panel_globals", __doc__, env={**os.environ, "GLOBALS_KEYS": keys["time"], "BATTERY_KEYS": keys["battery"], "TZ": "UTC"}))

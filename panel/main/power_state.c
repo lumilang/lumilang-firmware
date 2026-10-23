@@ -167,6 +167,7 @@ void power_record_reset(power_record_t *record)
     memset(record, 0, sizeof *record);
     record->version = POWER_RECORD_VERSION;
     record->seconds_since_update_check = UINT32_MAX;
+    record->battery_level = POWER_RECORD_NO_LEVEL;
     power_record_seal(record);
 }
 
@@ -228,7 +229,7 @@ void power_record_drawn(power_record_t *record, power_refresh_t kind, uint32_t h
         record->partials_since_full = 0;
         record->seconds_since_full = 0;
     } else {
-        record->partials_since_full++;
+        if (record->partials_since_full < UINT8_MAX) record->partials_since_full++;
     }
     power_record_seal(record);
 }

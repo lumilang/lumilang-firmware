@@ -25,6 +25,7 @@
 
 #include "ctrl_channel.h"
 #include "power_battery.h"
+#include "panel_globals.h"
 #include "panel_wake.h"
 #include "power_config.h"
 #include "power_link.h"
@@ -83,6 +84,7 @@ static power_band_t s_band;
 static bool s_battery_due;                /* this check-in carries the battery in the report */
 static bool s_below_floor;                /* nothing is written to flash or drawn until the cell is charged */
 static bool s_monitored;                  /* no divider; the line's INA226 answered, its reading is reported only */
+static panel_battery_t s_last_cell;       /* @req UI-125: the last reading that found a cell, the record's at boot */
 static power_awake_t s_awake;             /* what a panel that stays awake last reported */
 static volatile uint32_t s_wifi_ms;
 static uint32_t s_broker_ms, s_render_ms;
@@ -171,15 +173,59 @@ void power_hold_note(int gpio)
     else ESP_LOGW(TAG, "GPIO %d is not latched for sleep: %d pins already are", gpio, HELD_PINS_MAX);
 }
 
+_Static_assert(POWER_BAND_OK == 0 && POWER_BAND_LOW == 1 && POWER_BAND_CRITICAL == 2, "g.batt.alert is the band");
+_Static_assert(POWER_RECORD_NO_LEVEL == PANEL_BATTERY_NONE && POWER_RECORD_UNREAD == PANEL_BATTERY_UNREAD, "the record's levels are the globals'");
+
+/* @req UI-125. The record's glass battery, as panel_globals_battery_glass() packs it. */
+static uint16_t recorded_glass(void)
+{
+    return (uint16_t) ((s_record.battery_facts & ~POWER_RECORD_BATTERY_MISSED) << 8 | s_record.battery_level);
+}
+
+/* @req UI-125. g.batt.* from this reading, estimated from the voltage; a sense line that finds no cell once keeps the last
+ * reading that did (the record's on a wake), twice shows none. The divider cannot tell charging, so its state is 1, on
+ * battery; the monitor's is 0, unknown, until bsense= is read (HW-183). */
+static void battery_to_globals(bool sensed, bool read, uint8_t percent, uint8_t state, power_band_t band)
+{
+    uint8_t shown = s_record.battery_level == POWER_RECORD_UNREAD ? POWER_RECORD_NO_LEVEL : s_record.battery_level;
+    panel_battery_t battery = { .present = read, .percent = percent, .state = state, .alert = (uint8_t) band, .estimate = 1, .shown = shown };
+    bool missed_before = s_record.battery_facts & POWER_RECORD_BATTERY_MISSED;
+    if (read) s_record.battery_facts &= (uint8_t) ~POWER_RECORD_BATTERY_MISSED;
+    else if (sensed) s_record.battery_facts |= POWER_RECORD_BATTERY_MISSED;
+    power_record_seal(&s_record);
+    if (read) s_last_cell = battery;
+    else if (sensed && !missed_before) battery = s_last_cell;
+    panel_globals_battery(&battery);
+}
+
+/* @req UI-125. An awake board with a divider and no monitor: its cell once a minute, as report_awake reads the monitor's. */
+static void reread_divider(uint32_t now)
+{
+    static uint32_t last_ms;
+    if (s_monitored || !s_has_battery || now - last_ms < 60000) return;
+    last_ms = now;
+    uint16_t millivolts;
+    bool read = power_battery_read(&s_pins, &millivolts);
+    uint8_t percent = read ? power_battery_percent(s_pins.chemistry, millivolts) : 0;
+    if (read) s_band = power_battery_band(s_band, percent, s_config.low_percent, s_config.critical_percent);
+    battery_to_globals(true, read, percent, 1, s_band);
+}
+
 /* A pack the line's INA226 watches: logged at boot, so the reading reaches the broker on a panel that never sleeps. */
 static void take_monitor(const panel_config_t *config)
 {
     power_report_t reading = { .charging = -1 };
     s_monitored = power_monitor_open(config->parts, config->touch_sda, config->touch_scl);
-    if (s_monitored && power_monitor_read(&reading)) {
+    bool cell = s_monitored && power_monitor_read(&reading) && reading.has_battery;
+    if (cell) {
         ESP_LOGI(TAG, "power monitor: pack %u mV, %u %%", (unsigned) reading.battery_millivolts, (unsigned) reading.battery_percent);
         if (reading.has_current) ESP_LOGI(TAG, "power monitor: %ld mA, charging positive", (long) reading.battery_milliamperes);
     }
+    if (cell) {   /* the band's hysteresis carries across wakes in the record, as the divider's does */
+        s_band = power_battery_band((power_band_t) s_record.battery_band, reading.battery_percent, s_config.low_percent, s_config.critical_percent);
+        s_record.battery_band = (uint8_t) s_band;
+    }
+    battery_to_globals(config->battery[0] >= 0 || s_monitored, cell, reading.battery_percent, 0, s_band);
 }
 
 /* At rest, before Wi-Fi: a board with no sense line reads nothing and reports no battery. */
@@ -196,6 +242,7 @@ static void take_battery(const panel_config_t *config)
     s_band = power_battery_band((power_band_t) s_record.battery_band, s_percent, s_config.low_percent, s_config.critical_percent);
     s_battery_due = s_active && power_battery_report_due(&s_record, s_config.battery_every, s_band);
     ESP_LOGI(TAG, "battery %u mV, %u %%%s", (unsigned) s_millivolts, (unsigned) s_percent, s_below_floor ? ", below the floor" : "");
+    battery_to_globals(true, true, s_percent, 1, s_band);
 }
 
 void power_boot(const panel_config_t *config)
@@ -216,6 +263,7 @@ void power_boot(const panel_config_t *config)
     s_wake_keys = panel_wake_key_mask();
     s_active = s_config.mode == POWER_MODE_DEEP && !panel_chain_table();   /* @req PWR-5: the loader has no sleep code */
     s_resumed = record_kept;
+    s_last_cell = panel_globals_battery_of_glass(recorded_glass());
     take_battery(config);
     s_wake = wake;
     bool has_credentials = panel_wifi_have_creds();
@@ -355,6 +403,8 @@ void core_link_event(int event)   /* UP, SUBSCRIBED, MESSAGE: power_link_event_t
 bool core_rev_known(uint64_t *document, uint64_t *state)   /* only a timer wake may skip: a key wake wants the screen */
 {
     if (!s_active || !s_resumed || s_wake != POWER_WAKE_TIMER || !s_record.document_hash || !s_record.state_hash) return false;
+    /* @req UI-125: a battery step the glass's document reads is drawn at this wake */
+    if (s_record.battery_level != POWER_RECORD_UNREAD && panel_globals_battery_glass() != recorded_glass()) return false;
     *document = s_record.document_hash;
     *state = s_record.state_hash;
     return true;
@@ -416,11 +466,14 @@ static void describe(power_report_t *report, power_mode_t mode, uint32_t seconds
 /* Not inlined: its report buffer would sit in power_service's frame under say_goodbye's. */
 static __attribute__((noinline)) void report_awake(uint32_t now)
 {
-    if (!s_monitored || !cap_control_power_report) return;
+    reread_divider(now);
+    if (!s_monitored) return;
     power_report_t report;
     describe(&report, POWER_MODE_OFF, 0);
     power_monitor_read(&report);
     if (report.has_battery) s_band = power_battery_band(s_band, report.battery_percent, s_config.low_percent, s_config.critical_percent);
+    battery_to_globals(true, report.has_battery, report.battery_percent, 0, s_band);   /* @req UI-125: an LCD's level, once a minute at most */
+    if (!cap_control_power_report) return;
     char json[POWER_REPORT_JSON_MAX];
     if (power_awake_due(&s_awake, &report, s_band, now) && power_report_json(&report, json, sizeof json) && cap_control_power_report(json, strlen(json)))
         power_awake_sent(&s_awake, &report, s_band, now);
@@ -450,6 +503,9 @@ static void enter_sleep(bool work_unfinished)
         s_record.revision = s_noted_revision;
         s_record.document_hash = s_noted_document;
         s_record.state_hash = s_noted_state;
+        uint16_t glass = panel_globals_battery_read() ? panel_globals_battery_glass() : POWER_RECORD_UNREAD;
+        s_record.battery_level = (uint8_t) glass;
+        s_record.battery_facts = (uint8_t) (glass >> 8) | (s_record.battery_facts & POWER_RECORD_BATTERY_MISSED);
     }
     power_record_wake_end(&s_record, seconds, work_unfinished);
     ESP_LOGI(TAG, "deep sleep for %u s%s, wake keys 0x%x", (unsigned) seconds, work_unfinished ? " (the wake did not finish)" : "",
