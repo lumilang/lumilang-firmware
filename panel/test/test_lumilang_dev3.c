@@ -357,6 +357,31 @@ static void an_each_changing_length_patches_its_rows(void)
     }
 }
 
+/* A pick moving a border width a class the node always has states, beside a font every branch names alike. */
+static const char *DOC_BORDER_PICK =
+    "{\"lumilang\":1,\"classes\":{\"tag\":{\"border_width\":1,\"background_color\":\"surface_2\"},"
+    "\"alarm\":{\"border_width\":3,\"background_color\":\"warn\",\"font\":\"title\"},"
+    "\"calm\":{\"background_color\":\"surface_1\",\"font\":\"title\"}},"
+    "\"root\":{\"type\":\"col\",\"children\":[{\"type\":\"row\",\"id\":\"tag\",\"children\":[{\"type\":\"label\",\"text\":\"P1\"}],"
+    "\"class\":[\"tag\",{\"$\":\"level\",\"gt\":0,\"then\":\"alarm\",\"else\":\"calm\"}]}]}}";
+
+/* That pick is painted again in place, its box keys with it: no widget is built and the box keeps its new border. */
+static void a_border_pick_patches_in_place(void)
+{
+    lumilang_report_t report;
+    world();
+    lumilang_load(DOC_BORDER_PICK, "{\"level\":0}", &report);
+    lv_obj_t *before = by_id(lv_screen_active(), "tag");
+    render_t rendered = render(DOC_BORDER_PICK, "{\"level\":1}", &report);
+    lv_obj_t *after = by_id(lv_screen_active(), "tag");
+    int32_t border = after ? lv_obj_get_style_border_width(after, LV_PART_MAIN) : -1;
+    start("a pick that moves a border its always-on class states, its font held, keeps the widget and takes the border");
+    if (rebuilt(&rendered) || after != before) broke("%d widget(s) built, the box %s: a box key the node always has was rebuilt.",
+                                              rendered.created, after == before ? "kept" : "replaced");
+    else if (border != 3) broke("the box kept a %d px border; `alarm` says 3.", (int) border);
+    else passed();
+}
+
 /* A list is one structural entry when its rows read only their item: a value beside it is patched, its rows kept. */
 static void a_value_beside_a_list_patches_without_rebuilding(void)
 {
@@ -1051,6 +1076,7 @@ int main(void)
     a_checked_flip_patches_without_rebuilding();
     a_conditional_flipping_falls_back_to_a_rebuild();
     a_conditional_style_class_falls_back_to_a_rebuild();
+    a_border_pick_patches_in_place();
     an_each_changing_length_patches_its_rows();
     a_value_beside_a_list_patches_without_rebuilding();
     a_changed_document_falls_back_to_a_rebuild();

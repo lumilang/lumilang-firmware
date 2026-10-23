@@ -37,7 +37,8 @@ COLUMNS = ["commit", "commit_date", "subject", "pr", "content_key", "target", "s
            "text", "data", "bss", "bin_bytes", "flash_bytes", "build_seconds", "note", "tool_version"]
 METRICS = ["text", "data", "bss", "bin_bytes", "flash_bytes"]
 THRESHOLD = 16                                  # bytes: below this a step is not a cost worth a row in the ledger
-INPUT_PATHS = ["panel", "plugin", "boards", "lumilang/schema", "tools/wasmsim", "plugin/targets.json"]
+INPUT_PATHS = ["panel", "plugin", "boards", "lumilang/schema", "lumilang/engine", "lumilang/include", "lumilang/ports", "tools/wasmsim",
+               "plugin/targets.json"]
 SIZE_TOOL = {"esp32s3": "xtensa-esp32s3-elf-size", "esp32c3": "riscv32-esp-elf-size", "esp32p4": "riscv32-esp-elf-size"}
 SUBCOMMANDS = {"measure", "record", "backfill", "bisect", "ledger", "diff", "clean", "selftest"}
 

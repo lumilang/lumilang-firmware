@@ -18,6 +18,8 @@ and the first step of each must stay within its bound, which the whole-area repa
            changes a corner, not paint, still rebuilds, and still draws.
   colours  a pick that sets a text colour no class the node always has sets (a contact chip going `on_accent` when
            open) beside a list is repainted in place too, and put back to the theme's text colour when it closes (#3016).
+  boxes2   a pick that moves a box's border width a class the node always has states, or names one font in every branch
+           (an alarm tag, a heading whose colour follows a direction) is repainted in place too, its box laid out again.
   lists    a value beside an `each`, and the list's own array growing, shrinking, emptying or changing an item: the
            value is patched, the list's rows realised again where it stands, a hugging list too; no screen rebuild.
   trend    a state that changes another key adds a sample the trace already holds: a flat trace repaints nothing (the
@@ -102,6 +104,22 @@ LISTS = {"lumilang": 1, "id": "list_patch", "classes": {"cap": {"font": "caption
              {"type": "label", "text": {"$": "note"}},
              {"type": "col", "width": "fill", "height": "hug", "each": {"$": "motion", "limit": 4}, "children": [ROW]},
              {"type": "col", "width": "fill", "height": "fill", "each": {"$": "motion", "limit": 4}, "children": [ROW]}]}}
+# A tag box's alarm pick moves its border width over its always-on class; a heading's pick names one font in both branches.
+TAG = {"type": "row", "height": "hug", "gap": "1mm", "children": [
+    {"type": "row", "width": "hug", "height": "hug", "class": ["tag", {"$": "level", "gt": 0, "then": "tag_warn"},
+                                                                {"$": "level", "gt": 1, "then": "tag_alarm"}],
+     "children": [{"type": "label", "text": "P1"}]},
+    {"type": "label", "text": "4.2", "class": ["ink", {"$": "dir", "eq": 1, "then": "head_in", "else": "head_out"}]},
+    {"type": "label", "text": {"$": "note"}}]}
+SHAPED = {"lumilang": 1, "id": "shape_repaint",
+          "classes": {"tag": {"background_color": "surface_2", "border_color": "muted", "border_width": 1, "border_radius": "1mm"},
+                      "tag_warn": {"background_color": "warn", "border_color": "heat", "border_width": 2},
+                      "tag_alarm": {"background_color": "heat", "border_width": 3, "border_radius": "2mm"},
+                      "ink": {"color": "muted"}, "head_in": {"font": "title", "color": "heat"},
+                      "head_out": {"font": "title", "color": "cool"}},
+          "root": {"type": "col", "width": "fill", "height": "fill", "children": [
+              {"type": "row", "width": "fill", "height": "hug", "columns": 2, "gap": "2mm", "children": [TAG, TAG]}]}}
+TAGS = {"level": 0, "dir": 0, "note": "Off"}
 MOTION = [{"area": "Hall", "ago": "2 min"}, {"area": "Garden", "ago": "14 min"}, {"area": "Garage", "ago": "1 h"}]
 LIST_STEPS = [({"note": "a", "motion": MOTION}, {"note": "b", "motion": MOTION}, 8000)] + [
     ({"note": "a", "motion": MOTION}, {"note": "a", "motion": now}, None) for now in
@@ -123,6 +141,8 @@ CASES = [
                           (TILES, dict(TILES, tone=0), 8000), (TILES, dict(TILES, round=1), None)]),
     ("colours", COLOURS, [({"open": 0, "note": "x", "motion": MOTION}, {"open": 1, "note": "x", "motion": MOTION}, 32000),
                           ({"open": 1, "note": "x", "motion": MOTION}, {"open": 0, "note": "x", "motion": MOTION}, 32000)]),
+    ("boxes2", SHAPED, [(TAGS, dict(TAGS, level=1), 8000), (dict(TAGS, level=1), dict(TAGS, level=2), 8000),
+                        (dict(TAGS, level=2), TAGS, 8000), (TAGS, dict(TAGS, dir=1), 8000), (dict(TAGS, dir=1), TAGS, 8000)]),
     ("lists", LISTS, LIST_STEPS),
     ("trend", TREND, [({"v": 40, "note": "a"}, {"v": 40, "note": "b"}, 2000)]),
 ]
