@@ -1,0 +1,14 @@
+{
+  "capability": 1,
+  "name": "network",
+  "version": "0.1.0",
+  "component": "cap_network",
+  "header": "cap_network.h",
+  "python_source": "cap_network_python.c",
+  "summary": "The panel's own place on its network: the IPv4 address, subnet mask and gateway its default interface holds, read from its own stack; it brings no link up and sends nothing.",
+  "requires": [],
+  "exposes": [
+    "cap_network_self"
+  ],
+  "note": "Experimental, the first part of display-fleet#3325. cap_network_python.c is the dev session's adapter (`lumilang.network`); there is no WASM adapter yet."
+}

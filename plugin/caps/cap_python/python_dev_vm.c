@@ -1,5 +1,5 @@
 /* The dev session's interpreter: its own heap, the worker's stack, and a `lumilang` of its own - the document's
- * get/set/emit/uptime/on/every (through the UI task), plus write, stdin, http and i2c. print() and tracebacks go to
+ * get/set/emit/uptime/on/every (through the UI task), plus write, stdin, http, i2c and network. print() and tracebacks go to
  * the output ring (MP_PLAT_PRINT_STRN, port/mpconfigport.h). Scanned and compiled only under PANEL_DEV_PYTHON=1.
  * @req DEV-49 */
 #include <math.h>
@@ -17,6 +17,7 @@
 #include "py/stackctrl.h"
 
 #include "cap_i2c_python.h"
+#include "cap_network_python.h"
 #include "python_args.h"
 #include "python_dev.h"
 #include "python_vm.h"
@@ -262,6 +263,7 @@ static const mp_rom_map_elem_t dev_globals_table[] = {
     { MP_ROM_QSTR(MP_QSTR_stdin), MP_ROM_PTR(&stdin_module) },
     { MP_ROM_QSTR(MP_QSTR_http), MP_ROM_PTR(&python_dev_http_module) },
     { MP_ROM_QSTR(MP_QSTR_i2c), MP_ROM_PTR(&i2c_python_module) },
+    { MP_ROM_QSTR(MP_QSTR_network), MP_ROM_PTR(&network_python_module) },
 };
 static MP_DEFINE_CONST_DICT(dev_globals, dev_globals_table);
 static const mp_obj_module_t dev_module = { .base = { &mp_type_module }, .globals = (mp_obj_dict_t *) &dev_globals };

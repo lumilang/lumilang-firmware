@@ -17,6 +17,7 @@
 
 WEAK void fake_control_reset(void) {}
 WEAK void fake_tcp_reset(void)     {}
+WEAK void fake_network_reset(void) {}
 WEAK void fake_https_reset(void)   {}
 WEAK void fake_store_reset(void)   {}
 WEAK void fake_plugins_reset(void) {}
@@ -56,6 +57,7 @@ void fake_reset_all(void)
 {
     fake_control_reset();
     fake_tcp_reset();
+    fake_network_reset();
     fake_https_reset();
     fake_store_reset();
     fake_plugins_reset();

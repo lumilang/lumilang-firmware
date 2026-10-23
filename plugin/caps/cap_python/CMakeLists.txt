@@ -5,10 +5,11 @@
 set(dev_sources)
 set(dev_requires)
 if("$ENV{PANEL_DEV_PYTHON}" STREQUAL "1")
-    # cap_i2c's MicroPython adapter (its capability.json `python_source`) is compiled here, beside MicroPython's headers.
+    # cap_i2c's and cap_network's MicroPython adapters (capability.json `python_source`) are compiled here, beside
+    # MicroPython's headers.
     set(dev_sources "python_dev_session.c" "python_dev_vm.c" "python_dev_http.c" "python_dev_json.c" "python_dev_codec.c"
-                    "../cap_i2c/cap_i2c_python.c")
-    set(dev_requires cap_https cap_i2c)
+                    "../cap_i2c/cap_i2c_python.c" "../cap_network/cap_network_python.c")
+    set(dev_requires cap_https cap_i2c cap_network)
 endif()
 idf_component_register(SRCS "cap_python.c" "python_vm.c" ${dev_sources}
                        INCLUDE_DIRS "include"

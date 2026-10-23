@@ -46,10 +46,10 @@ def package_dir() -> Path:
     for path in [PIN, CONFIG, Path(__file__), *SCANNED]:
         digest.update(path.read_bytes())
     scanned = [HERE / "python_vm.c", *ADAPTERS] + (DEV_SOURCES if DEV else [])
-    includes = [HERE / "include", *(adapter.parent / "include" for adapter in ADAPTERS)]
+    includes = [HERE / "include", *(adapter.parent / "include" for adapter in ADAPTERS),
+                HERE.parents[1] / "host" / "shim"]   # esp_err.h for cap_network.h's and cap_https.h's scan only
     if DEV:
-        includes += [HERE, HERE.parent / "cap_https" / "include", HERE.parent / "cap_tcp" / "include",
-                     HERE.parents[1] / "host" / "shim"]   # esp_err.h for cap_https.h's scan only
+        includes += [HERE, HERE.parent / "cap_https" / "include", HERE.parent / "cap_tcp" / "include"]
 
     def fill(work: Path):
         shutil.copy(CONFIG, work / "mpconfigport.h")

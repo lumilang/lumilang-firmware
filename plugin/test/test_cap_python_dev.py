@@ -2,8 +2,8 @@
 """test_cap_python_dev - the dev Python session (docs/architecture/dev-python-session.md) on the host: the real
 MicroPython built as a PANEL_DEV_PYTHON=1 image builds it (genembed.py's dev package), cap_python.c and the
 python_dev_*.c files, real_cap_https.c over libcurl against a loopback HTTP server started here, the real cap_i2c
-over fake_cap_i2c's mock SHT3x, and test_cap_python_dev.c's transport, consumer and renderer doubles. Bounds are
-compiled smaller (a stall ends in 1.5 s, not 60).
+over fake_cap_i2c's mock SHT3x, cap_network's adapter over fake_cap_network, and test_cap_python_dev.c's transport,
+consumer and renderer doubles. Bounds are compiled smaller (a stall ends in 1.5 s, not 60).
 
 Then the mutation checks: each gate (arming, the sha256 check, the stdin window) broken in a copy of the source, and
 the cases that guard it must fail; a mutant that passes is a gate no test holds.
@@ -127,6 +127,7 @@ def session_sources(swap=None) -> list:
                                     "python_dev_http.c", "python_dev_json.c", "python_dev_codec.c")]
     ours = [(swap or {}).get(source.name, source) for source in ours]
     return ours + [CAPS / "cap_i2c" / "cap_i2c_python.c", CAPS / "cap_i2c" / "cap_i2c.c", HOST / "fakes" / "fake_cap_i2c.c",
+                   CAPS / "cap_network" / "cap_network_python.c", HOST / "fakes" / "fake_cap_network.c",
                    HOST / "real" / "real_cap_https.c", HOST / "fakes" / "fake_cap_tcp.c"]
 
 
@@ -141,7 +142,7 @@ def build_render(out: Path) -> Path | None:
     ours = session_sources() + [ROOT / "plugin/test/test_cap_python_dev_render.c"]
     includes = [*lumilang_cc.INCLUDES, lumilang_cc.harness.lwjson_dir(), ROOT / "panel" / "test", CAP / "port", package,
                 CAP / "include", CAP, CAPS / "cap_i2c" / "include", CAPS / "cap_https" / "include",
-                CAPS / "cap_tcp" / "include", HOST / "fakes"]
+                CAPS / "cap_tcp" / "include", CAPS / "cap_network" / "include", HOST / "fakes"]
     return compile_and_link(out, ours, engine + third_party(package), includes, "test_cap_python_dev_render")
 
 
@@ -150,7 +151,7 @@ def build(out: Path, swap: dict | None = None) -> Path | None:
     if not package:
         return None
     includes = [CAP / "port", package, CAP / "include", CAP, CAPS / "cap_i2c" / "include", CAPS / "cap_https" / "include",
-                CAPS / "cap_tcp" / "include", HOST / "fakes", HOST / "shim", ROOT / "plugin" / "test"]
+                CAPS / "cap_tcp" / "include", CAPS / "cap_network" / "include", HOST / "fakes", HOST / "shim", ROOT / "plugin" / "test"]
     ours = session_sources(swap) + [ROOT / "plugin/test/test_cap_python_dev.c"]
     return compile_and_link(out, ours, third_party(package), includes, "test_cap_python_dev")
 

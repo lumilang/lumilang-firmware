@@ -1,9 +1,9 @@
 /* @req DEV-49
  *
  * The dev Python session, real interpreter and all, driven the way the MCP drives it: PY* lines in, `up/py` events
- * out through a fake transport, a consumer that acks (or does not), a mock I2C bus, a fake renderer, and real HTTP
- * through real_cap_https.c (libcurl) against test_cap_python_dev.py's loopback server. Built with the bounds scaled
- * down (PYTHON_DEV_TEST_BOUNDS): a stall, a budget and a blocking call end in a second, not a minute.
+ * out through a fake transport, a consumer that acks (or does not), a mock I2C bus, a fake link, a fake renderer, and
+ * real HTTP through real_cap_https.c (libcurl) against test_cap_python_dev.py's loopback server. Built with the bounds
+ * scaled down (PYTHON_DEV_TEST_BOUNDS): a stall, a budget and a blocking call end in a second, not a minute.
  *
  *     test_cap_python_dev <port> [case ...]
  */
@@ -649,6 +649,19 @@ static void case_i2c(void)
     ok(free_slots, "the session's end closed its handles");
 }
 
+/* @req NET-6 */
+static void case_network(void)
+{
+    fake_network_reset();
+    run_script("n1", "import lumilang\nprint(lumilang.network.self())\n", NULL, 1, 3000);
+    ok(!strcmp(c.done, "ok") && out_has("None\n"), "no address: self() is None (%s)", c.done_detail);
+    fake_network_self("192.168.1.34", "255.255.255.0", "192.168.1.1", "sta");
+    run_script("n2", "import lumilang\nn = lumilang.network.self()\nprint(n['address'], n['mask'], n['gateway'], n['interface'])\n",
+               NULL, 1, 3000);
+    ok(out_has("192.168.1.34 255.255.255.0 192.168.1.1 sta\n"), "self() reads the panel's own link (%s)", c.done_detail);
+    fake_network_reset();
+}
+
 static void case_lumilang(void)
 {
     s_state_count = 0;
@@ -760,7 +773,7 @@ static const case_t CASES[] = {
     {"order", case_order}, {"window", case_window}, {"big_source", case_big_source},
     {"blocked_print", case_blocked_print}, {"stall_end", case_stall_end}, {"stop_unblocks", case_stop_unblocks},
     {"megabytes", case_megabytes}, {"budget", case_budget}, {"stdin", case_stdin}, {"http", case_http},
-    {"upload", case_upload}, {"i2c", case_i2c}, {"lumilang", case_lumilang}, {"render", case_render},
+    {"upload", case_upload}, {"i2c", case_i2c}, {"network", case_network}, {"lumilang", case_lumilang}, {"render", case_render},
     {"document_exclusion", case_document_exclusion}, {"link", case_link}, {"state", case_state}, {"expiry", case_expiry},
 };
 

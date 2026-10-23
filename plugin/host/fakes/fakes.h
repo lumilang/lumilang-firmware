@@ -56,6 +56,7 @@ void fake_reset_all(void);
  * set that does not carry the capability still links. */
 void fake_control_reset(void);
 void fake_tcp_reset(void);
+void fake_network_reset(void);
 void fake_https_reset(void);
 void fake_store_reset(void);
 void fake_plugins_reset(void);
@@ -313,6 +314,10 @@ void fake_wol_set_up(esp_err_t err);      /* ESP_OK, or the failure to report */
 int  fake_wol_send_count(void);
 const char *fake_wol_last_mac(void);      /* "aa:bb:..", NULL before the first */
 const char *fake_wol_last_ip(void);       /* the unicast copy's target, or NULL */
+
+/* ---------------------------------------------------------------- network */
+
+void fake_network_self(const char *address, const char *mask, const char *gateway, const char *interface);
 
 /* -------------------------------------------------------------- websocket */
 

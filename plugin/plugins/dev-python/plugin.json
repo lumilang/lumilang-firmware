@@ -12,7 +12,8 @@
     { "cap": "control", "range": "^1.16" },
     { "cap": "python", "range": "^0.1.0" },
     { "cap": "https", "range": "^1.5" },
-    { "cap": "i2c", "range": "^0.1.0" }
+    { "cap": "i2c", "range": "^0.1.0" },
+    { "cap": "network", "range": "^0.1.0" }
   ],
   "uses": [
     {
