@@ -212,6 +212,21 @@ static bool keyboard_key_area(const char *id, lv_area_t *area)
     return false;
 }
 
+/* A text its row or col draws itself, with no widget: its box by the name the tree dump gives it (#3183). */
+static bool text_run_area(const char *id, lv_area_t *area)
+{
+    size_t length = strlen(id);
+    return lumilang_text_run_find(lv_screen_active(), id, length, area) || lumilang_text_run_find(lv_layer_top(), id, length, area);
+}
+
+/* The widget named `id`, else the parent of the text run so named, which reveal() brings into view for it. */
+static lv_obj_t *target_or_run_parent(const char *id)
+{
+    lv_obj_t *target = find_target(id);
+    lv_area_t box;
+    return target ? target : lumilang_text_run_find(lv_screen_active(), id, strlen(id), &box);
+}
+
 static int deliver_tap(const char *id, int32_t across, int32_t hold, int32_t gap,
                        char *hit, size_t hitn, char *verb, size_t verbn,
                        int32_t *out_x, int32_t *out_y)
@@ -220,7 +235,7 @@ static int deliver_tap(const char *id, int32_t across, int32_t hold, int32_t gap
     lv_area_t a;
     if (t) {
         lv_obj_get_coords(t, &a);
-    } else if (!keyboard_key_area(id, &a)) {
+    } else if (!keyboard_key_area(id, &a) && !text_run_area(id, &a)) {
         return 1;
     }
     int32_t x = a.x1 + (a.x2 - a.x1) * across / 100;   /* a segmented field takes the segment under the finger */
@@ -285,11 +300,12 @@ static int deliver_drag(const char *id, int32_t sx, int32_t sy,
 {
     if (id && id[0]) {
         lv_obj_t *o = find_target(id);
-        if (!o) {
+        lv_area_t a;
+        if (o) {
+            lv_obj_get_coords(o, &a);
+        } else if (!text_run_area(id, &a)) {
             return 1;
         }
-        lv_area_t a;
-        lv_obj_get_coords(o, &a);
         sx = (int32_t) ((a.x1 + a.x2) / 2);
         sy = (int32_t) ((a.y1 + a.y2) / 2);
     }
@@ -380,8 +396,8 @@ static int reveal(const char *id, int32_t gap,
                   char *scrolled, size_t scrn, char *why, size_t whyn,
                   int32_t *out_x, int32_t *out_y)
 {
-    lv_obj_t *t = find_target(id);
-    if (!t) {
+    lv_obj_t *target = target_or_run_parent(id);
+    if (!target) {
         return 1;
     }
 
@@ -391,15 +407,15 @@ static int reveal(const char *id, int32_t gap,
     lv_obj_t *chain[16];
     int32_t   was_y[16], was_x[16];
     int       n = 0;
-    for (lv_obj_t *p = lv_obj_get_parent(t); p && n < 16;
-         p = lv_obj_get_parent(p)) {
-        chain[n] = p;
-        was_y[n] = lv_obj_get_scroll_y(p);
-        was_x[n] = lv_obj_get_scroll_x(p);
+    for (lv_obj_t *ancestor = lv_obj_get_parent(target); ancestor && n < 16;
+         ancestor = lv_obj_get_parent(ancestor)) {
+        chain[n] = ancestor;
+        was_y[n] = lv_obj_get_scroll_y(ancestor);
+        was_x[n] = lv_obj_get_scroll_x(ancestor);
         n++;
     }
 
-    lv_obj_scroll_to_view_recursive(t, LV_ANIM_OFF);
+    lv_obj_scroll_to_view_recursive(target, LV_ANIM_OFF);
     pump_ms(gap);
 
     for (int i = 0; i < n; i++) {
@@ -412,14 +428,14 @@ static int reveal(const char *id, int32_t gap,
     }
 
     lv_area_t a;
-    lv_obj_get_coords(t, &a);
+    lv_obj_get_coords(target, &a);
     int32_t cx = (int32_t) ((a.x1 + a.x2) / 2);
     int32_t cy = (int32_t) ((a.y1 + a.y2) / 2);
     *out_x = cx;
     *out_y = cy;
 
     lv_area_t vis = a;
-    bool any = lv_obj_area_is_visible(t, &vis);
+    bool any = lv_obj_area_is_visible(target, &vis);
     if (any && cx >= vis.x1 && cx <= vis.x2 && cy >= vis.y1 && cy <= vis.y2) {
         return 0;
     }
