@@ -551,6 +551,91 @@ static void tick_binding(void)
            "the reduced form is well-defined right at the wrap instant too");
 }
 
+/* ---------------------------------------------- g.uptime fast path ------ */
+
+/* `src` (which must read g.uptime) at `tick`, once through the fast path and once forced through lumiexpr_run_d()
+ * (lumilang_expr_debug_tickq_tier). `tol`: the FTQ_F grid's own rounding of a Q literal/name (<= 1/2 its step) can
+ * carry through to the final number - never a visible pixel (what the investigation's corpora measured
+ * pixel-identical), but not lumiexpr_run_d()'s bit-for-bit double either; 0 asserts the two bit-exact, true only
+ * where the tier's path never touches a Q value. `expect_served`: whether every operator and value here fits. */
+static void tickq_ab(const char *src, int32_t i, int32_t total, uint32_t tick, lumiexpr_lookup_fn lookup, void *user,
+                     double tol, bool expect_served, const char *what)
+{
+    lumiexpr_t e;
+    if (!try_compile(src, &e)) { fails++; checks++; return; }
+    ok(e.uses_tick, what);   /* a tier test on an expression that does not even read g.uptime would prove nothing */
+    uint32_t before = lumilang_expr_debug_tickq_runs();
+    double served = lumiexpr_eval(&e, i, total, tick, lookup, user);
+    bool did_serve = lumilang_expr_debug_tickq_runs() != before;
+    lumilang_expr_debug_tickq_tier(false);
+    double forced = lumiexpr_eval(&e, i, total, tick, lookup, user);
+    lumilang_expr_debug_tickq_tier(true);
+    lumiexpr_free(&e);
+    char what2[128];
+    snprintf(what2, sizeof(what2), "%s: served ~= forced-double", what);
+    ok_near(served, forced, tol, what2);
+    snprintf(what2, sizeof(what2), "%s: %s the fast path", what, expect_served ? "serves" : "leaves");
+    ok(did_serve == expect_served, what2);
+}
+
+/* The boundary #3311's follow-up measured: add/sub/compare/min/max/int x Q-multiply/Q / int-divide/`%`/floor(Q)
+ * each run in one native instruction and so stay in the tier; Q x Q multiply, dividing by a fraction, and
+ * ceil/round of a fraction do not, and fall back to lumiexpr_run_d() - never wrong, just not accelerated. */
+/* A raw, unreduced g.uptime value (~25 hours of ms) - the broad render corpus's own ticky epoch, big enough that
+ * `* 0.09` alone overflows FTQ_LIM (the test below that exercises that case uses it on purpose); every other
+ * call below reaches it only through floor()/%, which stay in int32's full range regardless of magnitude. */
+#define TICKQ_BIG_TICK 90061000u
+
+static void tickq_fast_path(void)
+{
+    /* The investigation's own worked example: a C3 goes from 2423 to 1308 instructions, an S3 from 1996 to 884,
+     * every pixel the same (qbench's own src[] carries the same two expressions). Both carry a Q result
+     * (the final /4, /38), so the tier's FTQ_F=16 grid, not lumiexpr_run_d()'s double, is the last word on it -
+     * 0.01 is two orders of magnitude past that grid's own rounding, so only a real bug would trip it. */
+    tickq_ab("78.89 + -1.09*((floor(g.uptime/150)+0)%4)/4", 0, 0, 123456, NULL, NULL,
+             0.01, true, "the worked fraction example");
+    tickq_ab("56.07 + 18.28 * ((floor(g.uptime/150)+11)%38)/38", 0, 0, 7654321, NULL, NULL,
+             0.01, true, "a second affine-fraction expression");
+    tickq_ab("floor(g.uptime/150)", 0, 0, TICKQ_BIG_TICK, NULL, NULL,
+             0.0, true, "floor(INT/INT) fuses into one divide");
+    lumiexpr_lookup_fn fx = lookup_fixture;
+    fixture_var_t one[] = { { "x", 1.0 }, { NULL, 0 } };
+    tickq_ab("(x) == 0 ? 0 : floor(g.uptime/150)", 0, 0, TICKQ_BIG_TICK, fx, one,
+             0.0, true, "a ternary around the fused floor-divide, with a named INT");
+    /* A small tick, as a document reduces it with `%` before weighing it by a fraction (lumilang_expr.h's own
+     * advice) - g.uptime * 0.09 here stays an integer part well under FTQ_LIM, unlike raw days-of-uptime ms.
+     * `x` is picked so the wrapped value (~21, true either side of the grid) sits clear of both 0 and the 30
+     * threshold: close to either would make the boolean itself the thing a rounding grid can tip. */
+    fixture_var_t x11090[] = { { "x", 11090.0 }, { NULL, 0 } };
+    tickq_ab("wrap(g.uptime*0.09 - x, 360) < 30", 0, 0, 123456, fx, x11090,
+             0.0, true, "INT x Q, Q - INT, then wrap and compare (a boolean: exact either way)");
+
+    /* What the boundary excludes - still correct (forced-double is exactly what lumiexpr_run_d() always gave),
+     * just not accelerated. */
+    tickq_ab("(g.uptime * 0.001) * 0.5", 0, 0, TICKQ_BIG_TICK, NULL, NULL, 0.0, false, "Q x Q multiply leaves the tier");
+    tickq_ab("g.uptime / 0.5", 0, 0, TICKQ_BIG_TICK, NULL, NULL, 0.0, false, "dividing by a fraction leaves the tier");
+    tickq_ab("ceil(g.uptime * 0.001)", 0, 0, TICKQ_BIG_TICK, NULL, NULL, 0.0, false, "ceil() of a fraction leaves the tier");
+    tickq_ab("round(g.uptime * 0.001)", 0, 0, TICKQ_BIG_TICK, NULL, NULL, 0.0, false, "round() of a fraction leaves the tier");
+    tickq_ab("sin(g.uptime % 3600 / 10)", 0, 0, TICKQ_BIG_TICK, NULL, NULL, 0.0, false, "trig leaves the tier");
+    /* An INT*Q multiply whose true Q16 result needs more than FTQ_LIM's ~32767 integer part (raw, unreduced
+     * days-of-uptime ms times a fraction): the grid cannot hold it, so this one leaves the tier too. */
+    tickq_ab("g.uptime*0.09 - x", 0, 0, TICKQ_BIG_TICK, fx, x11090, 0.0, false, "a Q product past FTQ_LIM leaves the tier");
+
+    /* `tick` past int32 range: the tier never claims it, so lumiexpr_run_d()'s exact uint32-to-double conversion
+     * (tick_binding()'s own UINT32_MAX case) is untouched. */
+    tickq_ab("g.uptime", 0, 0, 4294967295u, NULL, NULL, 0.0, false, "tick past INT32_MAX leaves the tier");
+
+    /* map(): all-INT a/b is exact, so the a==b shortcut is as safe as lumiexpr_run_d()'s own double `==`. */
+    tickq_ab("map(g.uptime % 10, 0, 10, 100, 200)", 0, 0, TICKQ_BIG_TICK, NULL, NULL,
+             0.0, true, "map() with a real (INT) divide");
+    tickq_ab("map(g.uptime % 10, 2, 2, 7, 9)", 0, 0, TICKQ_BIG_TICK, NULL, NULL,
+             0.0, true, "map() with a == b (both INT): the shortcut, exact");
+    /* The bug the `a`/`b` INT guard above fixed: 1.0 and 1.000001 round to the same raw Q (half a grid step
+     * apart), so a naive grid `a == b` took this shortcut where lumiexpr_run_d() genuinely divides by 0.000001. */
+    tickq_ab("map(g.uptime % 2, 1.0, 1.000001, 0, 100)", 0, 0, TICKQ_BIG_TICK, NULL, NULL,
+             0.0, false, "map() with a, b a Q16 grid step apart leaves the tier");
+}
+
 /* -------------------------------------------------------- rand() -------- */
 
 static void randomness(void)
@@ -1194,6 +1279,7 @@ int main(void)
     variables();
     units();
     tick_binding();
+    tickq_fast_path();
     number_width();
     literal_digits();
     integer_tier();
