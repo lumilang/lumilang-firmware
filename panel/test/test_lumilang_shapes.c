@@ -934,6 +934,59 @@ static void a_nested_repeat_draws_its_grid(void)
     else passed();
 }
 
+/* Line k runs from (x0 + 20k, 10) to (x0 + 20k + 5, 50); in the repeat, its y is `10 + 40 * i`, `i` the point. */
+#define LINE_AS(X, Y0, Y1) "{\"type\":\"line\",\"class\":\"l\",\"points\":[[{\"expr\":\"" X "\"}," Y0 "]," \
+    "[{\"expr\":\"" X " + 5\"}," Y1 "]]}"
+#define LINES_DOC(KIDS) \
+    "{\"lumilang\":1,\"classes\":{\"l\":{\"stroke_color\":\"ok\"}},\"root\":{\"type\":\"box\",\"width\":200,\"height\":200," \
+    "\"children\":[{\"type\":\"shapes\",\"id\":\"meter\",\"width\":100,\"height\":100,\"children\":[" KIDS "]}]}}"
+#define LINE_Y "{\"expr\":\"10 + 40 * i\"}"
+static const char *DOC_LINES_AS = LINES_DOC("{\"type\":\"repeat\",\"count\":4,\"as\":\"k\",\"children\":["
+    LINE_AS("x0 + 20 * k", LINE_Y, LINE_Y) "]}");
+static const char *DOC_LINES_WRITTEN = LINES_DOC(LINE_AS("x0", "10", "50") "," LINE_AS("x0 + 20", "10", "50") ","
+    LINE_AS("x0 + 40", "10", "50") "," LINE_AS("x0 + 60", "10", "50"));
+
+/* The segments the group strokes as "x1,y1,x2,y2;" each, into `out`; how many. */
+static int stroked_segments(char *out, size_t cap)
+{
+    lv_obj_t *group = by_id(lv_screen_active(), "meter");
+    *out = '\0';
+    if (!group) return -1;
+    lv_obj_update_layout(group);
+    lvmock_fire_draw(group);
+    for (int segment = 0, written = 0; segment < lvmock_line_draws() && (size_t) written < cap; segment++) {
+        const lv_draw_line_dsc_t *line = lvmock_line_draw(segment);
+        written += snprintf(out + written, cap - (size_t) written, "%g,%g,%g,%g;", (double) line->p1.x,
+                            (double) line->p1.y, (double) line->p2.x, (double) line->p2.y);
+    }
+    return lvmock_line_draws();
+}
+
+/* `doc` built at x0 10 into `fresh`, then patched to x0 12 into `patched`; how many it strokes, or -1 if the patch rebuilt. */
+static int lines_fresh_then_patched(const char *doc, char *fresh, char *patched, size_t cap)
+{
+    lumilang_report_t report;
+    world();
+    render(doc, "{\"x0\":10}", &report);
+    int drawn = stroked_segments(fresh, cap);
+    render_t patch = render(doc, "{\"x0\":12}", &report);
+    return stroked_segments(patched, cap) == drawn && !rebuilt(&patch) ? drawn : -1;
+}
+
+/* @req UI-59 @req UI-43: a flat repeat's `as` reads the instance in `points`, `i` the point (#3299). */
+static void points_read_a_flat_repeats_as(void)
+{
+    char as[512], as_patched[512], written[512], written_patched[512];
+    int drawn = lines_fresh_then_patched(DOC_LINES_AS, as, as_patched, sizeof as);
+    lines_fresh_then_patched(DOC_LINES_WRITTEN, written, written_patched, sizeof written);
+    start("4 lines whose points read the repeat's `as` draw the 4 lines written out, each where it is written");
+    if (drawn != 4 || strcmp(as, written)) broke("%d drawn: %s, written out %s", drawn, as, written);
+    else passed();
+    start("a patch moving `x0`, not a rebuild, moves them as it moves the lines written out");
+    if (drawn != 4 || strcmp(as_patched, written_patched)) broke("%d drawn: %s, written out %s", drawn, as_patched, written_patched);
+    else passed();
+}
+
 /* `n` copies of `one`, comma-joined, into `out`. */
 static char *copies(char *out, size_t cap, const char *one, int n)
 {
@@ -1025,6 +1078,7 @@ int main(void)
     a_patched_number_is_parsed_once();
     a_shared_turn_is_computed_once();
     a_nested_repeat_draws_its_grid();
+    points_read_a_flat_repeats_as();
     nested_caps_count_as_lumilangcheck();
     printf("\nUI-59: %d check(s), %d failure(s)\n", checks, fails);
     return fails ? 1 : 0;
