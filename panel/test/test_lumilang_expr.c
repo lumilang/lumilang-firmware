@@ -1030,6 +1030,156 @@ static void literal_digits(void)
     ok(eval_str("16777217", 0, 0, NULL, NULL) == (double) (float) 16777217.0, "a whole literal rounds to float once");
 }
 
+/* ---------------------------------------------------------- integer tier (#3312): float's bits, -0 included --- */
+static bool same_bits(double left, double right) { return !memcmp(&left, &right, sizeof left); }
+
+/* `src` into `destination` (600 bytes) when it fits. */
+static bool put600(char *destination, const char *src)
+{
+    size_t count = strlen(src);
+    if (count >= 600) return false;
+    memcpy(destination, src, count + 1);
+    return true;
+}
+
+/* `expression` with the tier on and off: true when both give the same bits through lumiexpr_eval() and lumiexpr_eval_num();
+ * `*ran` whether the tier answered. */
+static bool tiers_agree(const lumiexpr_t *expression, int32_t index, int32_t total, void *variables, bool *ran)
+{
+    uint32_t runs_before = lumilang_expr_debug_int_runs();
+    double on = lumiexpr_eval(expression, index, total, 0, lookup_fixture, variables);
+    lumiexpr_num_t on_number = lumiexpr_eval_num(expression, index, total, 0, lookup_fixture, variables);
+    *ran = lumilang_expr_debug_int_runs() != runs_before;
+    lumilang_expr_debug_int_tier(false);
+    double off = lumiexpr_eval(expression, index, total, 0, lookup_fixture, variables);
+    lumiexpr_num_t off_number = lumiexpr_eval_num(expression, index, total, 0, lookup_fixture, variables);
+    bool none = lumilang_expr_debug_int_runs() == runs_before + 2u * *ran;
+    lumilang_expr_debug_int_tier(true);
+    return none && same_bits(on, off) && !memcmp(&on_number, &off_number, sizeof on_number);
+}
+
+static void integer_tier(void)
+{
+    static const struct { const char *src; int32_t index; double x, y; int ran; } tier_cases[] = {
+        { "i * 12 + 4", 3, 0, 0, 1 },
+        { "clamp(i, 3, 7) + min(i, x) * max(x, y)", 9, 4, -2, 1 },
+        { "abs(x) + sign(y) + floor(i) + ceil(i) + (i >= 2 ? 1 : 0)", 2, -5, -3, 1 },
+        { "wrap(i - 7, 5)", 1, 0, 0, 1 },              /* -6 wraps to 4 */
+        { "(i - 5) % 3", 7, 0, 0, 1 },
+        { "i - i", 5, 0, 0, 1 },                       /* +0 from a subtraction: kept */
+        { "-i", 0, 0, 0, 0 },                          /* -0: float's */
+        { "i * -3", 0, 0, 0, 0 },
+        { "(i - 6) % 3", 3, 0, 0, 0 },                 /* fmod(-3, 3) is -0 */
+        { "i * 12", 0, 0, 0, 0 },                      /* 0 * 12: +0, but a product's zero may be -0 */
+        { "i % 5 == 0 ? x : 0", 1, 9, 0, 1 },          /* a 0 that cannot be -0 */
+        { "max(x, 0) - 0", 0, -4, 0, 1 },
+        { "-i + -i", 0, 0, 0, 0 },                     /* -0 + -0, -0 - 0, a -0 through floor, ?:, min, clamp */
+        { "-i - 0", 0, 0, 0, 0 },
+        { "floor(-i)", 0, 0, 0, 0 },
+        { "x > 1 ? 5 : -i", 0, 0, 0, 0 },
+        { "min(0, -i)", 0, 0, 0, 0 },
+        { "clamp(-i, 0, 1)", 0, 0, 0, 0 },
+        { "round(x)", 0, 8388607, 0, 1 },
+        { "round(x)", 0, 8388609, 0, 0 },              /* a float's x + 0.5 rounds to 8388610 */
+        { "x * y", 0, 4095, 4096, 1 },
+        { "x * y", 0, 4096, 4096, 0 },                 /* 2^24 */
+        { "x + y", 0, 16777215, 1, 0 },
+        { "i + 12000000", 5, 0, 0, 1 },                /* a literal of exponent 23 */
+        { "i + 16777215", 1, 0, 0, 0 },
+        { "x", 0, 0.5, 0, 0 },                         /* a name that is no integer */
+        { "x + 1", 0, -0.0, 0, 0 },
+        { "x + 1", 0, 16777216, 0, 0 },
+        { "i / 2", 4, 0, 0, 0 },                       /* not in the tier, nor the rest */
+        { "i * 0.5", 4, 0, 0, 0 },
+        { "i * 10%", 4, 0, 0, 0 },
+        { "tick % 7 + i", 4, 0, 0, 0 },
+        { "sqrt(i) + pow(i, 2) + cos(i) + log10(i + 1) + rand(i)", 4, 0, 0, 0 },
+        { "map(i, 0, 10, 0, 100)", 4, 0, 0, 0 },
+        { "hypot(i, 3) + atan2(i, 1)", 4, 0, 0, 0 },
+    };
+    for (size_t case_index = 0; case_index < sizeof tier_cases / sizeof tier_cases[0]; case_index++) {
+        fixture_var_t variables[] = { { "x", tier_cases[case_index].x }, { "y", tier_cases[case_index].y }, { NULL, 0 } };
+        lumiexpr_t expression;
+        if (!try_compile(tier_cases[case_index].src, &expression)) { fails++; continue; }
+        bool ran, agree = tiers_agree(&expression, tier_cases[case_index].index, 10, variables, &ran);
+        char what[160];
+        snprintf(what, sizeof what, "%s at i=%d x=%g y=%g: the tier %s, the narrow tier's bits", tier_cases[case_index].src,
+                 (int) tier_cases[case_index].index, tier_cases[case_index].x, tier_cases[case_index].y,
+                 tier_cases[case_index].ran ? "answers" : "leaves it to float");
+        ok(agree && ran == (tier_cases[case_index].ran != 0), what);
+        lumiexpr_free(&expression);
+    }
+}
+
+static uint32_t next_random(uint32_t *seed) { return *seed = *seed * 1103515245u + 12345u; }
+
+/* One instruction of random_expression()'s postfix walk on `stack` (`*depth` deep): push an atom, or combine the top. */
+static bool random_step(char stack[][600], int *depth, unsigned random)
+{
+    static const char *const atom[] = { "i", "total", "x", "y", "0", "1", "3", "7", "12", "4096", "8388607", "16777215" };
+    static const char *const binary_operators[] = { "+", "-", "*", "%", "==", "!=", "<", ">", "<=", ">=", "/" };
+    static const char *const one_operand_functions[] = { "floor", "ceil", "round", "abs", "sign", "-", "sqrt" };
+    static const char *const two_operand_functions[] = { "min", "max", "wrap" };
+    char text[2000];
+    unsigned choice = random / 3 % 16;
+    if (*depth < 2 || (random % 3 == 0 && *depth < 24)) return put600(stack[(*depth)++], atom[random / 3 % 12]);
+    if (random % 3 == 2) {
+        snprintf(text, sizeof text, "%s(%s)", one_operand_functions[random / 3 % 7], stack[*depth - 1]);
+        return put600(stack[*depth - 1], text);
+    }
+    if (choice < 11) snprintf(text, sizeof text, "(%s %s %s)", stack[*depth - 2], binary_operators[choice], stack[*depth - 1]);
+    else if (choice < 14) snprintf(text, sizeof text, "%s(%s, %s)", two_operand_functions[choice - 11], stack[*depth - 2], stack[*depth - 1]);
+    else if (*depth < 3) snprintf(text, sizeof text, "(%s - %s)", stack[*depth - 2], stack[*depth - 1]);
+    else {
+        snprintf(text, sizeof text, choice == 14 ? "(%s ? %s : %s)" : "clamp(%s, %s, %s)", stack[*depth - 3], stack[*depth - 2],
+                 stack[*depth - 1]);
+        (*depth)--;
+    }
+    *depth -= 2;
+    return put600(stack[(*depth)++], text);
+}
+
+/* A random expression over the tier's operators and two it does not take (`/`, sqrt), or NULL past 600 bytes. */
+static const char *random_expression(uint32_t *seed)
+{
+    static char stack[24][600];
+    int depth = 0;
+    bool fits = true;
+    for (int step = 0; step < 14; step++) fits &= random_step(stack, &depth, next_random(seed) >> 16);
+    return fits ? stack[depth - 1] : NULL;
+}
+
+/* Random expressions at values either side of the tier's bounds. */
+static void integer_tier_random(void)
+{
+    static const double values[] = { 0, -0.0, 1, -1, 3, -7, 0.5, -2.5, 4095, 4096, -4096, 8388607, 8388609, -8388609,
+                                  16777215, -16777215, 16777216, 1e9 };
+    uint32_t seed = 3312, agreed = 0, cases = 0, by_int = 0, odd = 0;
+    for (int count = 0; count < 4000; count++) {
+        const char *src = random_expression(&seed);
+        lumiexpr_t expression;
+        if (!src) continue;
+        if (lumiexpr_compile(src, strlen(src), &expression) != LUMIEXPR_OK) { lumiexpr_free(&expression); continue; }
+        bool outside = strchr(src, '/') || strstr(src, "sqrt");
+        for (int trial = 0; trial < 6; trial++) {
+            uint32_t random = next_random(&seed);
+            fixture_var_t variables[] = { { "x", values[(random >> 8) % 18] }, { "y", values[(random >> 16) % 18] }, { NULL, 0 } };
+            int32_t index = (int32_t) values[(random >> 24) % 18 % 16];   /* not 2^24 and past: those go wide */
+            bool ran, agree = tiers_agree(&expression, index, 9, variables, &ran);
+            cases++;
+            agreed += agree;
+            by_int += ran;
+            odd += ran && outside;
+            if (!agree && agreed + 5 > cases) printf("  tiers differ: %s at i=%d x=%g y=%g\n", src, (int) index, variables[0].value, variables[1].value);
+        }
+        lumiexpr_free(&expression);
+    }
+    printf("  integer tier: %u random evaluations, %u answered by it, %u agree with float to the bit\n", cases, by_int, agreed);
+    ok(agreed == cases, "every random evaluation gives the narrow tier's bits");
+    ok(by_int > cases / 10 && by_int < cases, "the tier answers some random evaluations, not all");
+    ok(odd == 0, "never one with `/` or sqrt");
+}
+
 int main(void)
 {
     constant_folding();
@@ -1046,6 +1196,8 @@ int main(void)
     tick_binding();
     number_width();
     literal_digits();
+    integer_tier();
+    integer_tier_random();
     randomness();
     malformed();
     cap_enforcement();
