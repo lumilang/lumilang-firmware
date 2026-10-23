@@ -11,14 +11,34 @@ exits 0. A build.yml edit that leaves no step JOB/NAME exits 2: a renamed step w
 --traced takes the step's reads from tools/localgate_scope.py, where they were traced, instead of PATH;
 a step it has none for runs, and says so (`localgate.py selftest` fails on it). --check runs nothing: it
 exits 0 when the step must run, an error included, and 1, having said why, when it need not, so a script
-can start `ci_when.py ... --check || exit 0`.
+can start `ci_when.py ... --check || exit 0`. A pull request event's base.sha is read as the commit its
+merge commit at HEAD was built on (`merged_onto`).
 """
 import argparse
+import json
 import os
+import re
 import subprocess
 import sys
+from pathlib import Path
 
 WORKFLOW = ".github/workflows/build.yml"
+
+
+def merged_onto(base):
+    """base, or, when it is the pull request event's base.sha and HEAD is GitHub's merge of the PR head, that merge's
+    first parent: base.sha is the base as the event stored it, and lags the main the checkout carries once main moves."""
+    try:
+        pull = json.loads(Path(os.environ["GITHUB_EVENT_PATH"]).read_text())["pull_request"]
+        event_base, head = pull["base"]["sha"], pull["head"]["sha"]
+    except (KeyError, OSError, ValueError, TypeError):
+        return base
+    # cat-file reads the commit's own parent lines, which a depth-1 checkout keeps but its grafts hide from rev-parse.
+    commit = subprocess.run(["git", "cat-file", "commit", "HEAD"], capture_output=True, text=True)
+    if commit.returncode:
+        return base
+    parents = re.findall(r"^parent ([0-9a-f]{40})$", commit.stdout.partition("\n\n")[0], re.M)
+    return parents[0] if base and base == event_base and parents[1:] == [head] else base
 
 
 def step_named(text, job, name):
@@ -79,7 +99,7 @@ def gate_reason(options, check):
     if not options.base:
         return ""
     try:
-        return skip_reason(options.base, options.paths, options.step, options.traced)
+        return skip_reason(merged_onto(options.base), options.paths, options.step, options.traced)
     except SystemExit:
         if not check:
             raise

@@ -28,6 +28,8 @@ import urllib.error
 import urllib.request
 from pathlib import Path
 
+from ci_when import merged_onto
+
 ROOT = Path(__file__).resolve().parent.parent
 BASELINE = ROOT / "benchmarks" / "image-budget.json"
 TARGETS = ROOT / "plugin" / "targets.json"
@@ -197,7 +199,11 @@ def moved_figures(target, rows):
 
 def raises_unnamed(arguments, baseline, path="benchmarks/image-budget.json"):
     """The rule on raises, against the base's baseline; the body is read only when something was raised."""
-    base = base_baseline_at(arguments.base, path)
+    onto = merged_onto(arguments.base)
+    if onto != arguments.base:
+        print(f"::notice::raises are counted from {onto[:12]}, the main this merge commit was built on, not the event's "
+              f"base {arguments.base[:12]}, which predates it")
+    base = base_baseline_at(onto, path)
     if base is None:
         return []
     raised = [key for key, (value, _) in baseline.items() if key in base and value > base[key][0]]

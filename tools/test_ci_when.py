@@ -10,12 +10,12 @@ TOOL = Path(__file__).resolve().parent / "ci_when.py"
 ROOT = TOOL.parent.parent
 
 
-def run(base, paths, command="echo ran", step="", directory=ROOT, traced=False, path=""):
+def run(base, paths, command="echo ran", step="", directory=ROOT, traced=False, path="", event=""):
     tail = ["--check"] if command == "--check" else ["--", *command.split()]
     result = subprocess.run([sys.executable, str(TOOL), *(["--base", base] if base else []), *(["--step", step] if step else []),
                              *(["--traced"] if traced else []), *paths, *tail], capture_output=True, text=True, cwd=directory,
-                            env={**{name: value for name, value in os.environ.items() if name != "CI_BASE_SHA"},
-                                 **({"PYTHONPATH": path} if path else {})})
+                            env={**{name: value for name, value in os.environ.items() if name not in ("CI_BASE_SHA", "GITHUB_EVENT_PATH")},
+                                 **({"PYTHONPATH": path} if path else {}), **({"GITHUB_EVENT_PATH": event} if event else {})})
     return result.returncode, result.stdout
 
 
@@ -57,6 +57,43 @@ def step_cases():
                run(base, ["x/"], step="a/t", directory=scratch, path=str(blocker)), lambda status, out: out.strip() == "ran")
 
 
+def merge_cases():
+    """A pull request whose event base.sha predates the main GitHub merged it onto: only the PR's own change counts."""
+    with tempfile.TemporaryDirectory(prefix="ci-when-") as scratch:
+        def in_scratch(*args):
+            return subprocess.run(["git", "-c", "user.email=t@t", "-c", "user.name=t", *args], cwd=scratch, check=True,
+                                  capture_output=True, text=True).stdout.strip()
+        def commit(name, on=None):
+            if on:
+                in_scratch("checkout", "-q", on)
+            Path(scratch, name).mkdir(exist_ok=True)
+            Path(scratch, name, "f").write_text(name)
+            in_scratch("add", "-A")
+            in_scratch("commit", "-q", "-m", name)
+            return in_scratch("rev-parse", "HEAD")
+        in_scratch("init", "-q")
+        stale = commit("base")
+        main, head = commit("main", stale), commit("pr", stale)
+        # GitHub's merge commit: the base branch first, the PR head second.
+        merge = in_scratch("commit-tree", in_scratch("merge-tree", "--write-tree", main, head), "-p", main, "-p", head, "-m", "merge")
+        own = in_scratch("commit-tree", in_scratch("merge-tree", "--write-tree", head, main), "-p", head, "-p", main, "-m", "main merged in")
+        event = Path(scratch, "event.json")
+        def pull(at, base=stale, pull_head=head):
+            in_scratch("checkout", "-q", at)
+            event.write_text('{"pull_request": {"base": {"sha": "%s"}, "head": {"sha": "%s"}}}' % (base, pull_head))
+            return str(event)
+        yield ("a stale base.sha on GitHub's merge commit: main's own change since it skips",
+               run(stale, ["main/"], directory=scratch, event=pull(merge)), lambda status, out: out.startswith("skipped:"))
+        yield ("a stale base.sha on GitHub's merge commit: the PR's own change runs",
+               run(stale, ["pr/"], directory=scratch, event=pull(merge)), lambda status, out: out.strip() == "ran")
+        yield ("a base other than the event's is taken as given",
+               run(stale, ["main/"], directory=scratch, event=pull(merge, base=main)), lambda status, out: out.strip() == "ran")
+        yield ("a head that merged main in, checked out as itself, keeps base.sha",
+               run(stale, ["main/"], directory=scratch, event=pull(own, pull_head=own)), lambda status, out: out.strip() == "ran")
+        yield ("no event (a push, a lab): base is taken as given",
+               run(stale, ["main/"], directory=scratch), lambda status, out: out.strip() == "ran")
+
+
 def git(*args):
     r = subprocess.run(["git", *args], capture_output=True, text=True, cwd=ROOT)
     return r.stdout.split() if r.returncode == 0 else []
@@ -74,6 +111,7 @@ cases = [
 if parent and changed:
     cases.append(("a changed path: runs", run(parent[0], [changed[0]]), lambda rc, out: out.strip() == "ran"))
 cases += list(step_cases())
+cases += list(merge_cases())
 TRACED = "os-e2e/Nine documents at five geometries lay out the way they did"
 cases += [("--check on a diff outside its traced reads: exits 1, says why", run(head, [], "--check", step=TRACED, traced=True),
            lambda status, out: status == 1 and out.startswith("skipped:")),
