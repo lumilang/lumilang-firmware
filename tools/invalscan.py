@@ -15,7 +15,8 @@ named from the binary's symbols. `report` lists the events that invalidate >= 90
 than 4x the pixels they change (and >= 5 % of the screen more), grouped by cause, and exits 1 on a stale
 pixel. `same` compares two runs' panels frame by frame and lists the events whose pixels differ. `check` (CI) runs
 the GUARD documents and fails on a frame invalidating >= 90 % of the screen in any event but the open, a scroll
-(every pixel of the scroller moves) and the KNOWN ones, or on a stale pixel. Native only: needs `python3 tools/wasmsim/wasmsim.py build` once.
+(every pixel of the scroller moves) and the KNOWN ones, on a stale pixel, or on a document whose own patch settles on
+a panel a fresh build of the patched state does not draw. Native only: needs `python3 tools/wasmsim/wasmsim.py build` once.
 
 @req UI-92
 """
@@ -37,11 +38,14 @@ import stresscorpus as sc  # noqa: E402
 pb = sc.pb   # patbench, as the corpus uses it
 
 # The documents CI holds to it: a full-screen frame in one of their events is a regression unless KNOWN names it.
-GUARD = ("ex:turntable_house_v2", "ex:castle_house", "ex:doom_house", "pb:cond_subtree@128", "st:drag_gate", "ex:ha_widgets_header")
+GUARD = ("ex:turntable_house_v2", "ex:castle_house", "ex:doom_house", "pb:cond_subtree@128", "st:drag_gate", "ex:ha_widgets_header",
+         "ex:turntable_house", "ex:room_pixel")   # #3091: a stale patch, and a patch other than a fresh build
 KNOWN = {
     ("ex:castle_house", "theme"): "a theme message builds the screen again, and LVGL repaints it whole (#1798)",
     ("ex:doom_house", "theme"): "a theme message builds the screen again, and LVGL repaints it whole (#1798)",
     ("ex:turntable_house_v2", "theme"): "a theme message builds the screen again, and LVGL repaints it whole (#1798)",
+    ("ex:turntable_house", "theme"): "a theme message builds the screen again, and LVGL repaints it whole (#1798)",
+    ("ex:room_pixel", "theme"): "a theme message builds the screen again, and LVGL repaints it whole (#1798)",
     ("ex:ha_widgets_header", "patch:own"): "a layer shown or dismissed builds the screen again (#1180)",
     ("ex:ha_widgets_header", "patch:own-back"): "a layer shown or dismissed builds the screen again (#1180)",
     ("ex:ha_widgets_header", "patch:alert.up"): "a layer shown or dismissed builds the screen again (#1180)",
@@ -116,15 +120,21 @@ def name_of(syms, off, lvgl_at):
     return "?"
 
 
-def run_one(exe, syms, item):
-    name, d, st, patch, _ = item
-    lines, labels = script(d, st, patch)
+def inval(exe, d, st, lines):
+    """host_render's run of `lines` as an --inval-script over document `d` built in state `st`."""
     with tempfile.NamedTemporaryFile("w", suffix=".txt", delete=False) as f:
         f.write("\n".join(lines) + "\n")
     args = [str(exe), "--size", pb.SIZE, "--dpi", "150", "--partial", "--no-tree", "--doc", str(d),
             "--state", json.dumps(st), "--phases", "2", "--inval-script", f.name]
     r = subprocess.run(args, capture_output=True, text=True, env={**os.environ, "LUMILANG_THEME": "hearth-dark"})
     Path(f.name).unlink()
+    return r
+
+
+def run_one(exe, syms, item):
+    name, d, st, patch, _ = item
+    lines, labels = script(d, st, patch)
+    r = inval(exe, d, st, lines)
     if r.returncode or "@@INVEV" not in r.stderr:
         return [{"doc": name, "error": f"rc {r.returncode}: " + re.sub(r"@@INV.*\n", "", r.stdout + r.stderr)[-300:]}]
     rows, fbs = [], []
@@ -138,6 +148,21 @@ def run_one(exe, syms, item):
             s["fns"] = [name_of(syms, o, e.get("lvgl_at", 0)) for o in s.pop("pc")]
         rows.append(e)
     return rows
+
+
+def fresh(exe, item):
+    """None, or why the panel a document's own patch settles on is not what a fresh build of the patched state draws at
+    the same clock: a patch that read the state it replaced (#3091). Settled 60 frames more, so an ease has landed."""
+    name, d, st, patch, _ = item
+    if patch == st:
+        return None
+    ev = lambda r: [json.loads(m) for m in re.findall(r"^@@INVEV (\{.*\})$", r.stderr, re.M)]  # noqa: E731
+    patched = ev(inval(exe, d, st, ["frames 10", f"patch {json.dumps(patch)}", "frames 60"]))
+    built = ev(inval(exe, d, patch, [f"frames {sum(e['frames'] for e in patched)}"])) if len(patched) == 3 else []
+    if not built:
+        return f"{name} patch:own: the patched or the fresh run did not finish"
+    return None if built[-1]["end"] == patched[-1]["end"] else \
+        f"{name} patch:own: the patched panel is not what a fresh build of the patched state draws"
 
 
 def cause(stack):
@@ -186,21 +211,28 @@ def checked(r):
     return ok
 
 
-def cmd_check(a):
-    exe = native(a.exe)
-    syms = symbols(exe)
+def guarded(exe, syms, j):
+    """The GUARD documents' event rows, and why each whose own patch is not a fresh build is not."""
     only = "^(" + "|".join(re.escape(g) for g in GUARD) + ")$"
     with tempfile.TemporaryDirectory(prefix="invalscan-") as tmp:
         items = sc.corpus(tmp, only)
         if len(items) != len(GUARD):
             sys.exit(f"invalscan: GUARD names {len(GUARD)} documents, the corpus has {len(items)} of them")
-        with ThreadPoolExecutor(a.j) as ex:
+        with ThreadPoolExecutor(j) as ex:
             rows = [r for rs in ex.map(lambda it: run_one(exe, syms, it), items) for r in rs]
+            return rows, [w for w in ex.map(lambda it: fresh(exe, it), items) if w]
+
+
+def cmd_check(a):
+    exe = native(a.exe)
+    rows, unlike = guarded(exe, symbols(exe), a.j)
     bad = [r for r in rows if "error" in r]
     for r in bad:
         print(f"invalscan: {r['doc']} did not run: {r['error'][-200:]}")
     rows = [r for r in rows if "error" not in r]
-    bad += [r for r in rows if not checked(r)]
+    bad += [r for r in rows if not checked(r)] + unlike
+    for w in unlike:
+        print(f"invalscan: {w}")
     print(f"invalscan: {len(rows)} events over {len(GUARD)} documents, {len(bad)} failing")
     return 1 if bad or not rows else 0
 
