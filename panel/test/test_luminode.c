@@ -1927,6 +1927,81 @@ static void long_numbers(void)
     luminode_free(d);
 }
 
+static void note_moved(void *context, const char *name, unsigned length)
+{
+    char *out = context;
+    size_t at = strlen(out);
+    snprintf(out + at, 256 - at, "%s%.*s", at ? "," : "", (int) length, name);
+}
+
+/* luminode_members_moved over `was` and `now`: "names,moved" as the callback heard them, or "walk" when it gave up. */
+static const char *moved_of(const char *was, const char *now)
+{
+    static char out[256];
+    out[0] = 0;
+    luminode_doc_t *was_doc = doc_of(was), *now_doc = doc_of(now);
+    bool walked = was_doc && now_doc && luminode_members_moved(was_doc, now_doc, note_moved, out);
+    luminode_free(was_doc);
+    luminode_free(now_doc);
+    return walked ? out : "walk";
+}
+
+/* @req CAP-3: a server state's top-level members that moved since the held one, each named as its written-out key
+ * (escapes kept, as a state read compares them), none passed over. */
+static void members_moved(void)
+{
+    start("luminode_members_moved");
+    static const char *const cases[][3] = {
+        { "{\"a\":1,\"b\":\"x\",\"c\":true}", "{\"a\":1,\"b\":\"x\",\"c\":true}", "" },
+        { "{\"a\":1,\"b\":\"x\",\"c\":true}", "{\"a\":2,\"b\":\"x\",\"c\":true}", "a" },
+        { "{\"a\":1,\"b\":\"x\",\"c\":true}", "{\"a\":1,\"b\":\"y\",\"c\":false}", "b,c" },
+        { "{\"a\":1,\"b\":\"x\"}", "{\"a\":\"1\",\"b\":\"x\"}", "a" },
+        { "{\"a\":70000,\"b\":1.5}", "{\"a\":70001,\"b\":1.5}", "a" },
+        { "{\"a\":70000,\"b\":1.5}", "{\"a\":70000,\"b\":1.25}", "b" },
+        { "{\"a\":[1,2,{\"q\":3}],\"b\":{\"r\":[4]}}", "{\"a\":[1,2,{\"q\":3}],\"b\":{\"r\":[5]}}", "b" },
+        { "{\"a\":[1,2,{\"q\":3}],\"b\":{\"r\":[4]}}", "{\"a\":[1,2,{\"q\":4}],\"b\":{\"r\":[4]}}", "a" },
+        { "{\"a\":[1,2],\"b\":1}", "{\"a\":[1,2,3],\"b\":1}", "a" },
+        { "{\"a\":{},\"b\":1}", "{\"a\":[],\"b\":1}", "a" },
+        { "{\"a\":null,\"b\":1}", "{\"a\":false,\"b\":1}", "a" },
+        { "{\"a\":1}", "{\"a\":1,\"b\":2,\"c\":3}", "b,c" },
+        { "{\"a\":1,\"b\":2,\"c\":3}", "{\"a\":1}", "b,c" },
+        { "{\"q\\\"x\":1,\"s\\u00e9\":\"\\\"hi\\\"\"}", "{\"q\\\"x\":2,\"s\\u00e9\":\"\\\"hi\\\"\"}", "q\\\"x" },
+        { "{\"q\\\"x\":1,\"s\\u00e9\":\"\\\"hi\\\"\"}", "{\"q\\\"x\":1,\"s\\u00e9\":\"\\\"ho\\\"\"}", "s\\u00e9" },
+        { "{\"a\":\"10px\",\"b\":\"#ff0000\",\"c\":\"50%\"}", "{\"a\":\"11px\",\"b\":\"#ff0000\",\"c\":\"50%\"}", "a" },
+        { "{\"a\":\"10px\",\"b\":\"#ff0000\",\"c\":\"50%\"}", "{\"a\":\"10px\",\"b\":\"#ff0001\",\"c\":\"40%\"}", "b,c" },
+        { "{\"a\":\"a long string that is pooled\"}", "{\"a\":\"a long string that is pooleD\"}", "a" },
+        { "{\"a\":1,\"b\":2}", "{\"b\":2,\"a\":1}", "walk" },
+        { "{\"a\":1,\"b\":2}", "{\"a\":1,\"c\":2}", "walk" },
+        { "[1,2]", "{\"a\":1}", "walk" },
+        { "{\"a\":1}", "7", "walk" },
+    };
+    for (size_t case_index = 0; case_index < sizeof cases / sizeof cases[0]; case_index++) {
+        const char *const *pair = cases[case_index];
+        const char *got = moved_of(pair[0], pair[1]);
+        ok(!strcmp(got, pair[2]), "%s -> %s: moved '%s', want '%s'", pair[0], pair[1], got, pair[2]);
+    }
+    /* every pair of corpus-like states differing in one member names that member, and only it */
+    char was[2048], now[2048];
+    for (int moving = 0; moving < 40; moving++) {
+        size_t was_used = 0, now_used = 0;
+        was_used += (size_t) snprintf(was + was_used, sizeof was - was_used, "{");
+        now_used += (size_t) snprintf(now + now_used, sizeof now - now_used, "{");
+        for (int member = 0; member < 40; member++) {
+            const char *comma = member ? "," : "";
+            const char *value = member % 3 ? "\"v\"" : "1";
+            was_used += (size_t) snprintf(was + was_used, sizeof was - was_used, "%s\"m%d\":%s", comma, member, value);
+            now_used += (size_t) snprintf(now + now_used, sizeof now - now_used, "%s\"m%d\":%s", comma, member,
+                                          member == moving ? "[0]" : value);
+        }
+        snprintf(was + was_used, sizeof was - was_used, "}");
+        snprintf(now + now_used, sizeof now - now_used, "}");
+        char want[16];
+        snprintf(want, sizeof want, "m%d", moving);
+        const char *got = moved_of(was, now);
+        ok(!strcmp(got, want), "one of 40 members moved (m%d): '%s'", moving, got);
+    }
+}
+
 int main(int argc, char **argv)
 {
     setvbuf(stdout, NULL, _IOLBF, 0);   /* LeakSanitizer exits without flushing */
@@ -1963,6 +2038,7 @@ int main(int argc, char **argv)
     dropping();
     names_index();
     long_numbers();
+    members_moved();
 
     for (int i = 1; i < argc; i++) {
         if (!strcmp(argv[i], "--jsontestsuite") && i + 1 < argc) conformance(argv[++i]);

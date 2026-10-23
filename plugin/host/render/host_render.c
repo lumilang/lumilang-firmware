@@ -1674,6 +1674,7 @@ static int run_phases(const render_opts_t *o)
     lv_display_set_flush_cb(s_disp, flush_none);
     inv_open();
     heap_mark();
+    lumilang_keys_debug_verify(o->keys);   /* --keys-verify: what each patch passed over, read anyway and counted */
     int64_t t0 = ph_ns();
     plug_doc_err_t why;
     plug_doc_t *doc = ph_parse(o->doc_path, &why);
@@ -1737,6 +1738,9 @@ static int run_phases(const render_opts_t *o)
            (unsigned) scaled.oversized);   /* @req UI-94 */
     ph_mem("end", 0);
     inv_stale();
+    uint32_t skipped, missed;
+    lumilang_keys_debug_counts(&skipped, &missed);
+    if (o->keys) printf(",\"keys\":{\"skipped\":%u,\"missed\":%u}", (unsigned) skipped, (unsigned) missed);
     if (s_ph_hash) printf(",\"hash\":\"%016llx\"", (unsigned long long) s_ph_fnv);
     printf("}\n");
     fflush(stdout);
