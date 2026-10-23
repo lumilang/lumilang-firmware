@@ -562,6 +562,7 @@ _Static_assert(MEMBER_SIZE(power_enable) == BOARD_IO_POWER_TEXT, "pwr's text, as
 _Static_assert(MEMBER_SIZE(outputs) == BOARD_IO_OUT_TEXT, "out's text, as board_io sizes it");
 _Static_assert(MEMBER_SIZE(wake) == WAKE_LINE_MAX + 1, "wake's text, as wake_line.h sizes it");
 _Static_assert(MEMBER_SIZE(parts) == BOARD_IO_PART_TEXT, "part's text, as board_io sizes it");
+_Static_assert(MEMBER_SIZE(battery_sense) == BOARD_IO_SENSE_TEXT, "bsense's text, as board_io sizes it");   /* @req HW-183 */
 _Static_assert(sizeof(panel_bus_t) == sizeof(int) && BOARD_IO_EXPANDER_LOW_DEFAULT <= INT8_MAX, "FIELDS' number rows and FALLBACK");
 
 /* ------------------------------------------- the stored fields, one row each
@@ -624,6 +625,7 @@ static const field_t FIELDS[] = {
     ROW_LIST("sdio", coprocessor_pins, NONE), ROW_LIST("bat", battery, BAT),   /* @req HW-88 @req HW-132 */
     /* @req HW-83 @req HW-172 @req HW-173 */
     ROW_TEXT("pwr", power_enable), ROW_TEXT("out", outputs), ROW_TEXT("wake", wake), ROW_TEXT("part", parts),
+    ROW_TEXT("bsense", battery_sense),                                                /* @req HW-183 */
     ROW_TEXT("src", src),                                                             /* @req DEV-28 */
 };
 #define FIELD_COUNT (sizeof(FIELDS) / sizeof(*FIELDS))

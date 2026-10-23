@@ -208,8 +208,8 @@ def main():
         return 1 if found else 0
     check("panel_setup.c's FIELDS and setup_fields.json agree", not found, "; ".join(found))
     rows = panel_rows(source, header)
-    check("the table reads: the first key is id, the last part, and pxa carries its capability",
-          rows[0]["key"] == "id" and rows[-1]["key"] == "part" and next(row for row in rows if row["key"] == "pxa")["caps"] == {"setup_pxa"})
+    check("the table reads: the first key is id, the last bsense, and pxa carries its capability",
+          rows[0]["key"] == "id" and rows[-1]["key"] == "bsense" and next(row for row in rows if row["key"] == "pxa")["caps"] == {"setup_pxa"})
     for what, expected, edit in SCHEMA_SLIPS:
         doc = json.loads(json.dumps(schema))
         edit(doc)

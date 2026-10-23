@@ -111,8 +111,8 @@ def test_a_qspi_board_with_a_driver_is_generated():
         entry("odd_data", "https://example.org/e", panel=qspi, pins={**QSPI_PINS, "data": [1, 2, 3, 4]})])
     check("the two with a driver and every needed pin are generated", sorted(offered) == ["amoled", "lcd"], (list(offered), why))
     check("the unstated reset and backlight are none, the line keeps its eighth field",
-          "bus=qspi" in line_of(offered["amoled"]) and "sig=47,21,48,40,39,45,-1,-1 " in line_of(offered["amoled"]), line_of(offered["amoled"]))
-    check("a stated reset and backlight travel", "sig=47,21,48,40,39,45,4,1 " in line_of(offered["lcd"]), line_of(offered["lcd"]))
+          "bus=qspi" in line_of(offered["amoled"]) and "sig=47,21,48,40,39,45,-1,-1 " in line_of(offered["amoled"]) + " ", line_of(offered["amoled"]))
+    check("a stated reset and backlight travel", "sig=47,21,48,40,39,45,4,1 " in line_of(offered["lcd"]) + " ", line_of(offered["lcd"]))
     check("a controller with no QSPI driver says so", "own init sequence required" in why.get("no_driver", ""), why)
     check("a missing data line and a data list that is not io0-io3 are refused", "io2" in why.get("no_io2", "") and "differ" in why.get("odd_data", ""), why)
 
@@ -195,7 +195,7 @@ def test_an_expander_the_panel_drives_is_written_and_another_says_why():
     line = line_of(offered["ch422g"])
     check("the expander's chip, bus and roles reach the line", " exp=CH422G " in line and " expbus=47,48 " in line
           and " expio=2,3,-1,1,-1,-1,-1 " in line and " sig=40,41,39,42,-1," in line, line)
-    check("the unstated SPI reset is none", " sig=12,11,13,10,9,-1,7 " in line_of(offered["spi_no_reset"]), line_of(offered["spi_no_reset"]))
+    check("the unstated SPI reset is none", " sig=12,11,13,10,9,-1,7 " in line_of(offered["spi_no_reset"]) + " ", line_of(offered["spi_no_reset"]))
     check("an expander the panel has no driver for, or no address, says why", "CH32V003" in why.get("ch32", "")
           and "address" in why.get("unaddressed", ""), why)
 
@@ -324,7 +324,7 @@ def test_an_epaper_panel_needs_no_backlight_pin():
     epaper = {"width": 800, "height": 480, "bus": "spi", "controller": "UC8179", "tech": "epaper"}
     bare = {"sck": 12, "mosi": 11, "miso": 13, "cs": 10, "dc": 9, "rst": 8}
     offered, why = planned([entry("paper", "https://example.org/p", panel=epaper, pins=bare), entry("lcd", "https://example.org/l", pins=bare)])
-    check("an e-paper entry with no backlight is generated and its line says none", list(offered) == ["paper"] and " sig=12,11,13,10,9,8,-1 " in line_of(offered["paper"]), (list(offered), why))
+    check("an e-paper entry with no backlight is generated and its line says none", list(offered) == ["paper"] and " sig=12,11,13,10,9,8,-1 " in line_of(offered["paper"]) + " ", (list(offered), why))
     check("an LCD with no backlight pin is still left out", "backlight" in why.get("lcd", ""), why)
 
 

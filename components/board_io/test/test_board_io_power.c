@@ -1,4 +1,5 @@
-/* @req HW-83 @req HW-67. Every form board_io_power_parse() and board_io_expander_holds_parse() take and refuse.
+/* @req HW-83 @req HW-67 @req HW-183. Every form board_io_power_parse(), board_io_expander_holds_parse() and
+ * board_io_sense_parse() take and refuse.
  * cc -Wall -Wextra -Werror -o test_board_io_power test_board_io_power.c ../board_io_power.c -I../include */
 #include "board_io_power.h"
 
@@ -52,9 +53,42 @@ static void holds(void)
     }
 }
 
+/* @req HW-183. `forms` is the three facts' forms as letters: n none, p pin (at `pin`, `level`), c current sign. */
+static void expect_sense(const char *text, int count, const char *forms, int pin, int level)
+{
+    board_io_sense_t facts[BOARD_IO_SENSE_FACTS];
+    int got = board_io_sense_parse(text, facts);
+    int same = got == count;
+    for (int fact = 0; same && count >= 0 && fact < BOARD_IO_SENSE_FACTS; fact++) {
+        int form = forms[fact] == 'p' ? BOARD_IO_SENSE_PIN : forms[fact] == 'c' ? BOARD_IO_SENSE_CURRENT_SIGN : BOARD_IO_SENSE_NONE;
+        same = facts[fact].form == (board_io_sense_form_t) form && (form != BOARD_IO_SENSE_PIN || (facts[fact].pin == pin && facts[fact].level == level));
+    }
+    if (!same) {
+        failures++;
+        printf("FAIL sense \"%s\": got %d, wanted %d %s\n", text ? text : "(null)", got, count, forms);
+    }
+}
+
+static void senses(void)
+{
+    expect_sense("", 0, "nnn", 0, 0);
+    expect_sense("current_sign,current_sign", 2, "ccn", 0, 0);
+    expect_sense("-,-,12:0", 3, "nnp", 12, 0);
+    expect_sense("48:1", 1, "pnn", 48, 1);
+    expect_sense("0:0,current_sign,-", 3, "pcn", 0, 0);
+    static const char *const REFUSED[] = {
+        NULL, "-", "-,-,-", "current", "current_sign ", "CURRENT_SIGN", "12", "12:2", "49:1", "012:1", "12:1,", ",12:1",
+        "-,-,-,12:1", "12:1,,13:0", "12:1;13:0", "current_sign,current_sign,current_sign,", "123:1",
+    };
+    for (size_t index = 0; index < sizeof REFUSED / sizeof REFUSED[0]; index++) {
+        expect_sense(REFUSED[index], -1, "", 0, 0);
+    }
+}
+
 int main(void)
 {
     holds();
+    senses();
     expect("", 0, NULL, NULL);
     expect("15:1", 1, (int[]) {15}, (int[]) {1});
     expect("0:0", 1, (int[]) {0}, (int[]) {0});

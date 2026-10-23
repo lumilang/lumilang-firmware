@@ -272,7 +272,7 @@ static void ssid_word(char *out, size_t n, const char *ssid)
 
 /* ---- the setup line: one table entry per field -------------------------- */
 
-typedef enum { F_STR, F_INT, F_BOOL, F_LIST, F_BUS, F_SHAPE, F_RGB, F_EPD, F_ROT, F_PATH, F_BYTE, F_POWER, F_OUTPUTS, F_WAKE, F_PARTS, F_HOLDS, F_FIT, F_ASPECT, F_PIXEL_BY, F_COPY } field_kind_t;
+typedef enum { F_STR, F_INT, F_BOOL, F_LIST, F_BUS, F_SHAPE, F_RGB, F_EPD, F_ROT, F_PATH, F_BYTE, F_POWER, F_OUTPUTS, F_WAKE, F_PARTS, F_HOLDS, F_FIT, F_ASPECT, F_PIXEL_BY, F_COPY, F_SENSE } field_kind_t;
 
 typedef enum { SETUP_FREE, SETUP_CONFIRM } field_class_t;
 
@@ -491,16 +491,51 @@ static int fit_set(char *value, int *at)
     return 1;
 }
 
-/* The kinds with a parser of their own: rgb's timing, pwr's enables (HW-83), exhold's holds (HW-67), tcal's fit (HW-40),
- * rotation's words. */
+/* The kinds kept as their text: pwr's enables (HW-83), out= (HW-172), wake= (HW-173), part= (HW-172), exhold's holds (HW-67)
+ * and the battery readings (HW-183). */
+#define BOARD_TEXT_KINDS (1u << F_POWER | 1u << F_OUTPUTS | 1u << F_WAKE | 1u << F_PARTS | 1u << F_HOLDS | 1u << F_SENSE)
+
+/* What the parser of a BOARD_TEXT_KINDS kind makes of `value`: -1 refused. Each case's buffers in a scope of their own. */
+static int board_text_parsed(field_kind_t kind, const char *value)
+{
+    switch (kind) {
+    case F_POWER: {
+        int pins[BOARD_IO_POWER_MAX], levels[BOARD_IO_POWER_MAX];
+        return board_io_power_parse(value, pins, levels);
+    }
+    case F_OUTPUTS: {
+        board_io_out_t entries[BOARD_IO_OUT_MAX];
+        return board_io_out_parse(value, entries);
+    }
+    case F_WAKE: {
+        char wake_names[WAKE_SOURCE_MAX][WAKE_LINE_NAME];
+        wake_source_config_t wake_sources[WAKE_SOURCE_MAX];
+        return wake_line_parse(value, wake_names, wake_sources);
+    }
+    case F_PARTS: {
+        board_io_part_t parts[BOARD_IO_PART_MAX];
+        return board_io_part_parse(value, parts);
+    }
+    case F_HOLDS: {
+        board_io_expander_hold_t holds[BOARD_IO_HOLD_MAX];
+        return board_io_expander_holds_parse(value, holds);
+    }
+    case F_SENSE: {
+        board_io_sense_t facts[BOARD_IO_SENSE_FACTS];
+        return board_io_sense_parse(value, facts);
+    }
+    default:
+        return -1;
+    }
+}
+
+/* The kinds with a parser of their own: rgb's timing, tcal's fit (HW-40), pxa, pxby and dsicopy's words, rotation's words
+ * and BOARD_TEXT_KINDS. */
 static int parsed_set(const setup_field_t *field, char *value, void *at)
 {
-    int pins[BOARD_IO_POWER_MAX], levels[BOARD_IO_POWER_MAX];
-    board_io_expander_hold_t holds[BOARD_IO_HOLD_MAX];
-    board_io_out_t entries[BOARD_IO_OUT_MAX];
-    char wake_names[WAKE_SOURCE_MAX][WAKE_LINE_NAME];
-    wake_source_config_t wake_sources[WAKE_SOURCE_MAX];
-    board_io_part_t parts[BOARD_IO_PART_MAX];
+    if (BOARD_TEXT_KINDS >> field->kind & 1u) {
+        return text_kept(field, board_text_parsed(field->kind, value) >= 0, value, at);
+    }
     switch (field->kind) {
     case F_FIT:
         return fit_set(value, at);
@@ -512,16 +547,6 @@ static int parsed_set(const setup_field_t *field, char *value, void *at)
         return text_kept(field, !value[0] || !strcmp(value, "auto") || !strcmp(value, "ppa") || !strcmp(value, "cpu"), value, at);
     case F_RGB:
         return rgb_of(value, at);
-    case F_POWER:
-        return text_kept(field, board_io_power_parse(value, pins, levels) >= 0, value, at);
-    case F_OUTPUTS:   /* @req HW-172 */
-        return text_kept(field, board_io_out_parse(value, entries) >= 0, value, at);
-    case F_WAKE:   /* @req HW-173 */
-        return text_kept(field, wake_line_parse(value, wake_names, wake_sources) >= 0, value, at);
-    case F_PARTS:   /* @req HW-172 */
-        return text_kept(field, board_io_part_parse(value, parts) >= 0, value, at);
-    case F_HOLDS:   /* @req HW-67 */
-        return text_kept(field, board_io_expander_holds_parse(value, holds) >= 0, value, at);
     default:
         return rotation_set(field, value, at);
     }
@@ -560,8 +585,7 @@ static int field_set(panel_config_t *c, const setup_field_t *f, char *v)
 /* How many bytes of panel_config_t a field's value spans. */
 static size_t field_span(const setup_field_t *field)
 {
-    static const uint32_t TEXT_KINDS = 1u << F_STR | 1u << F_SHAPE | 1u << F_EPD | 1u << F_PATH | 1u << F_PIXEL_BY | 1u << F_COPY | 1u << F_POWER
-        | 1u << F_OUTPUTS | 1u << F_WAKE | 1u << F_PARTS | 1u << F_HOLDS;
+    static const uint32_t TEXT_KINDS = 1u << F_STR | 1u << F_SHAPE | 1u << F_EPD | 1u << F_PATH | 1u << F_PIXEL_BY | 1u << F_COPY | BOARD_TEXT_KINDS;
     if (TEXT_KINDS >> field->kind & 1u) {
         return field->count;
     }

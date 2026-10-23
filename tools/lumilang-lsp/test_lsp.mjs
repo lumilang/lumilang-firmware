@@ -160,7 +160,7 @@ ok(compUnused.length === 1 && compUnused[0] === "style 'spare' is never used: it
   `a style used only in a component body - plain, conditional or in a list - is used; one nothing uses still is not (${compUnused.join(" | ")})`);
 expect(bodies, /^there is no style 'nope': it styles nothing\. /, rangeOf(bodies.text, '"nope"', { sub: "nope" }), WARNING,
   "a style that only a component body names, and does not exist, is marked on the reference");
-const rest = bodies.diagnostics.filter((x) => !/ is used only by the component /.test(x.message));   // UI-69's own warning, tested below
+const rest = bodies.diagnostics.filter((x) => !/ is used only by the component /.test(x.message) && x.code !== "stable-text");   // UI-69's own warning, tested below; stable-text judges layout, not names
 ok(rest.length === 2, `... and nothing else is marked: a body's state keys, parameters and the colour behind it are the instance's (${rest.map((x) => x.message).join(" | ")})`);
 
 const enumBad = await open(fixture("bad-enum.lumi.json"));
@@ -196,10 +196,13 @@ await expectFix(names, levl, "Change to 'level'", (d) => d.root.children[0].heig
 const tmep = expect(names, /^nothing named 'tmep' is in the state or a repeat: /, rangeOf(names.text, '"tmep"', { sub: "tmep" }), WARNING,
   "a `$` key the state lacks is marked on the key");
 await expectFix(names, tmep, "Change to 'temp'", (d) => d.root.children[1].text.$ === "temp", "... did-you-mean");
-ok(names.diagnostics.length === 2, `a repeat binding, \`i\` inside the repeat, a state key and a declared global are not marked (${names.diagnostics.length} diagnostics)`);
+ok(names.diagnostics.some((diagnostic) => diagnostic.code === "stable-text" && same(diagnostic.range, tmep?.range)),
+  "... and another rule's warning on that token does not take its place (stable-text, display-fleet#3280)");
+const named = names.diagnostics.filter((diagnostic) => diagnostic.code !== "stable-text");
+ok(named.length === 2, `a repeat binding, \`i\` inside the repeat, a state key and a declared global are not marked (${named.length} diagnostics)`);
 
 const loose = await open(fixture("expr-names.lumi.json"));
-ok(!loose.diagnostics.some((d) => /levl|tmep/.test(d.message)), "with no state known, state names are not judged");
+ok(!loose.diagnostics.some((diagnostic) => diagnostic.code !== "stable-text" && /levl|tmep/.test(diagnostic.message)), "with no state known, state names are not judged");
 const told = await tell(loose, { state: { level: 1, temp: 2, levels: [1] } });
 ok(told.diagnostics.some((d) => /'levl'/.test(d.message)), "... until the editor sends one (lumilang/context)");
 

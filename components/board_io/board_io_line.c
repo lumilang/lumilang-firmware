@@ -12,7 +12,7 @@
 #include "board_io_wake.h"
 #include "board_io_power.h"
 
-typedef enum { KIND_TEXT, KIND_WORD, KIND_BOOL, KIND_INT, KIND_POWER, KIND_OUTPUTS, KIND_WAKE, KIND_PARTS, KIND_FIT, KIND_HOLDS, KIND_LIST, KIND_RGB } kind_t;
+typedef enum { KIND_TEXT, KIND_WORD, KIND_BOOL, KIND_INT, KIND_POWER, KIND_OUTPUTS, KIND_WAKE, KIND_PARTS, KIND_FIT, KIND_HOLDS, KIND_LIST, KIND_RGB, KIND_SENSE } kind_t;
 
 typedef struct {
     const char        *key;
@@ -156,6 +156,31 @@ static bool pairs_ok(kind_t kind, const char *value)
     return kind == KIND_POWER ? board_io_power_parse(value, pins, levels) > 0 : board_io_expander_holds_parse(value, holds) > 0;
 }
 
+/* The kinds a board_io parser reads whole: out=, wake=, part= and the battery readings (HW-183). */
+static bool entries_ok(kind_t kind, const char *value)
+{
+    switch (kind) {
+    case KIND_OUTPUTS: {
+        board_io_out_t outputs[BOARD_IO_OUT_MAX];
+        return board_io_out_parse(value, outputs) > 0;
+    }
+    case KIND_WAKE: {
+        board_io_wake_t rows[BOARD_IO_WAKE_MAX];
+        return board_io_wake_parse(value, rows) > 0;
+    }
+    case KIND_PARTS: {
+        board_io_part_t parts[BOARD_IO_PART_MAX];
+        return board_io_part_parse(value, parts) > 0;
+    }
+    case KIND_SENSE: {
+        board_io_sense_t facts[BOARD_IO_SENSE_FACTS];
+        return board_io_sense_parse(value, facts) > 0;
+    }
+    default:
+        return false;
+    }
+}
+
 static bool value_ok(const field_t *field, const char *value)
 {
     int count;
@@ -169,18 +194,6 @@ static bool value_ok(const field_t *field, const char *value)
     case KIND_POWER:
     case KIND_HOLDS:
         return pairs_ok(field->kind, value);
-    case KIND_OUTPUTS: {
-        board_io_out_t entries[BOARD_IO_OUT_MAX];
-        return board_io_out_parse(value, entries) > 0;
-    }
-    case KIND_WAKE: {
-        board_io_wake_t rows[BOARD_IO_WAKE_MAX];
-        return board_io_wake_parse(value, rows) > 0;
-    }
-    case KIND_PARTS: {
-        board_io_part_t entries[BOARD_IO_PART_MAX];
-        return board_io_part_parse(value, entries) > 0;
-    }
     case KIND_FIT:
         return fit_ok(value);
     case KIND_LIST:
@@ -188,7 +201,7 @@ static bool value_ok(const field_t *field, const char *value)
         count = integers_counted(value);
         return count > 0 && (field->kind == KIND_RGB ? count == field->count : count <= field->count);
     default:
-        return text_ok(field, value);
+        return field->kind == KIND_TEXT ? text_ok(field, value) : entries_ok(field->kind, value);
     }
 }
 
@@ -324,7 +337,7 @@ static void read_words(board_io_line_t *line)
 
 #define ENTRY_PINS_MAX (BOARD_IO_OUT_MAX * 3 + BOARD_IO_WAKE_MAX)
 
-/* The GPIOs an `out=`, `wake=` or `part=` value names, already parsed whole: how many, or -1 for any other kind. */
+/* The GPIOs an `out=`, `wake=`, `part=` or battery value names, already parsed whole: how many, or -1 for any other kind. */
 static int entry_pins(kind_t kind, const char *value, int pins[ENTRY_PINS_MAX])
 {
     int count = 0;
@@ -342,6 +355,11 @@ static int entry_pins(kind_t kind, const char *value, int pins[ENTRY_PINS_MAX])
         board_io_part_t entries[BOARD_IO_PART_MAX];
         for (int entry = 0, parts = board_io_part_parse(value, entries); entry < parts; entry++) {
             if (entries[entry].interrupt >= 0) pins[count++] = entries[entry].interrupt;
+        }
+    } else if (kind == KIND_SENSE) {
+        board_io_sense_t facts[BOARD_IO_SENSE_FACTS];
+        for (int fact = 0, items = board_io_sense_parse(value, facts); fact < items; fact++) {
+            if (facts[fact].form == BOARD_IO_SENSE_PIN) pins[count++] = facts[fact].pin;
         }
     } else {
         return -1;

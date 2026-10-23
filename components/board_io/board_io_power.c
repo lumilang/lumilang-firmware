@@ -1,4 +1,4 @@
-/* @req HW-83 @req HW-67. Strict on purpose: a value the panel drives at boot is refused whole, never half read. */
+/* @req HW-83 @req HW-67 @req HW-183. Strict on purpose: a value the panel drives at boot is refused whole, never half read. */
 #include "board_io_power.h"
 
 #include <stdbool.h>
@@ -57,6 +57,52 @@ int board_io_power_parse(const char *text, int *pins, int *levels)
         }
     }
     return count;
+}
+
+/* One bsense= item of `length` bytes at `text` into *fact; false when it is no form the item takes. */
+static bool sense_item(const char *text, size_t length, board_io_sense_t *fact)
+{
+    char pair[sizeof "48:1"];
+    int pins[BOARD_IO_POWER_MAX], levels[BOARD_IO_POWER_MAX];
+    *fact = (board_io_sense_t) {BOARD_IO_SENSE_NONE, -1, -1};
+    if (length == 1 && text[0] == '-') {
+        return true;
+    }
+    if (length == strlen("current_sign") && !strncmp(text, "current_sign", length)) {
+        fact->form = BOARD_IO_SENSE_CURRENT_SIGN;
+        return true;
+    }
+    if (length >= sizeof pair) {
+        return false;
+    }
+    memcpy(pair, text, length);
+    pair[length] = '\0';
+    if (board_io_power_parse(pair, pins, levels) != 1) {
+        return false;
+    }
+    *fact = (board_io_sense_t) {BOARD_IO_SENSE_PIN, pins[0], levels[0]};
+    return true;
+}
+
+int board_io_sense_parse(const char *text, board_io_sense_t facts[BOARD_IO_SENSE_FACTS])
+{
+    if (!text || strlen(text) >= BOARD_IO_SENSE_TEXT) {
+        return -1;
+    }
+    int count = 0;
+    bool read = false;
+    for (const char *at = text; *at; count++) {
+        size_t length = strcspn(at, ",");
+        if (count == BOARD_IO_SENSE_FACTS || !sense_item(at, length, &facts[count]) || (at[length] == ',' && !at[length + 1])) {
+            return -1;
+        }
+        read |= facts[count].form != BOARD_IO_SENSE_NONE;
+        at += length + (at[length] == ',');
+    }
+    for (int fact = count; fact < BOARD_IO_SENSE_FACTS; fact++) {
+        facts[fact] = (board_io_sense_t) {BOARD_IO_SENSE_NONE, -1, -1};
+    }
+    return count && !read ? -1 : count;
 }
 
 static int hex_digit(char digit)

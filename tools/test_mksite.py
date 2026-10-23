@@ -830,7 +830,7 @@ def test_an_epaper_line_carries_busy():
           same_fields("setup " + (mksite.board_setup(b, unverified_ok=True) or ""), want), want)
     lcd = {"panel": {"interface": "spi", "unverified": False, "width": 240, "height": 320, "sck": 1, "mosi": 2, "cs": 3, "dc": 4, "rst": 5},
            "mcu": {"unverified": False}, "id": "x"}
-    check("an SPI LCD's line keeps seven pins", "sig=1,2,-1,3,4,5,-1 " in mksite.board_setup(lcd))
+    check("an SPI LCD's line keeps seven pins", "sig=1,2,-1,3,4,5,-1 " in mksite.board_setup(lcd) + " ")
 
 
 def test_a_diagonal_stated_in_inch_reaches_the_line():

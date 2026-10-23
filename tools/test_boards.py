@@ -245,6 +245,70 @@ def check_battery_nvs():
             pass
 
 
+BATTERY_KEYS = {"adc", "divider", "enable", "chemistry", "capacity_mah", "connector", *boardgen.BATTERY_FACTS}
+PLANTED_BATTERY = """id: planted
+peripherals:
+  - {name: power_monitor, part: INA226, bus: touch, addr: "0x41", driver: ina226, shunt_micro_ohms: 5000, charging: positive, cells: 2}
+  - {name: rtc, part: RX8130CE, bus: touch, addr: "0x32", driver: rx8130}
+battery:
+  charging: {part: power_monitor, rule: current_sign}   # source
+"""
+
+
+def battery_problems(text):
+    """@req HW-183. What a board file's battery facts get wrong: a key `battery:` does not take, a fact without its source on its
+    line, or one boardgen refuses; [] for a sound file."""
+    board = yaml.safe_load(text) or {}
+    cell = board.get("battery") or {}
+    block = re.search(r"^battery:.*\n((?:[ \t].*\n?)*)", text, re.M)
+    problems = [f"battery.{key} is not a battery field" for key in sorted(set(cell) - BATTERY_KEYS)]
+    problems += [f"battery.{fact} needs its source in a comment on its line" for fact in boardgen.BATTERY_FACTS
+                 if fact in cell and not re.search(rf"^\s+{fact}:[^#\n]*#\s*\S", block[1] if block else "", re.M)]
+    try:
+        boardgen.battery_sense_text({"id": "planted", **board})
+    except SystemExit as refusal:
+        problems.append(str(refusal))
+    return problems
+
+
+def check_battery_facts():
+    """Each live board states its battery facts soundly, the Tab5 two through its INA226 and the TRMNL none, and each malformed
+    planted file is refused, naming the fact. @req HW-183"""
+    stating = {}
+    for path in sorted((ROOT / "boards").glob("*.yml")):
+        text = path.read_text()
+        problems = battery_problems(text)
+        check(problems == [], f"{path.name}: {problems}")
+        sense = boardgen.battery_sense_text(yaml.safe_load(text))
+        if sense:
+            stating[path.stem] = sense
+    check(stating == {"m5stack-tab5": "current_sign,current_sign"}, f"the boards stating battery facts changed to {stating}")
+    tab5, paper = ({key: value for key, _, value in boardnvs.rows(yaml.safe_load((ROOT / "boards" / f"{name}.yml").read_text()))}
+                   for name in ("m5stack-tab5", "trmnl-og-75"))
+    check(tab5.get("bsense") == "current_sign,current_sign", f"boardnvs: the Tab5 stores {tab5.get('bsense')}")
+    check("bsense" not in paper, "boardnvs: the TRMNL states no battery fact and stores none")
+    sound = PLANTED_BATTERY.replace("charging: {part: power_monitor, rule: current_sign}   # source", "present: {pin: 12, level: low}   # source")
+    planted = {
+        "an unknown key": PLANTED_BATTERY.replace("charging:", "charge:"),
+        "both forms": PLANTED_BATTERY.replace("rule: current_sign}", "rule: current_sign, pin: 4, level: low}"),
+        "neither form": PLANTED_BATTERY.replace("{part: power_monitor, rule: current_sign}", "{level: low}"),
+        "a pin off the chip": sound.replace("pin: 12", "pin: 49"),
+        "another level": sound.replace("level: low", "level: edge"),
+        "an absent part": PLANTED_BATTERY.replace("part: power_monitor,", "part: gauge,"),
+        "a part without the reading": PLANTED_BATTERY.replace("part: power_monitor,", "part: rtc,"),
+        "an orientation not stated": PLANTED_BATTERY.replace(" charging: positive,", ""),
+        "an unknown rule": PLANTED_BATTERY.replace("rule: current_sign", "rule: voltage_drop"),
+        "no source": PLANTED_BATTERY.replace("   # source", ""),
+    }
+    for what, text in [("a sound file", PLANTED_BATTERY), ("a sound pin", sound), *planted.items()]:
+        found = battery_problems(text)
+        if what.startswith("a sound"):
+            check(found == [], f"{what} is refused: {found}")
+        else:
+            check(any("battery.charg" in each or "battery.present" in each for each in found), f"a planted file with {what} is not refused by its fact: {found}")
+    check(boardgen.battery_sense_text(yaml.safe_load(sound)) == "-,-,12:0", "a fitted cell alone, read low, is -,-,12:0 on the line")
+
+
 def check_outputs_text():
     """A discrete RGB LED with its three GPIOs and its active level becomes `out=`; a level nobody stated is never guessed. @req HW-172"""
     sys.path.insert(0, str(ROOT / "tools"))
@@ -357,6 +421,7 @@ def check_board_declarations():
     check_no_driver_only_file()
     check_outputs_text()
     check_parts_text()
+    check_battery_facts()
     check_backlight_pwm()
     check_holds_and_nvs()
     check_keys()

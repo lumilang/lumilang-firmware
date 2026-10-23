@@ -11,7 +11,7 @@ line by the `nvs` column of setup_fields.json, so the image carries what the
 panel parses. --csv prints the nvs_partition_gen input instead; --line prints
 the sealed `setup` line for a terminal. Exit 0 written, 2 refused.
 
-@req HW-1 @req HW-23 @req HW-40 @req HW-46 @req HW-70 @req HW-83 @req HW-88 @req HW-149
+@req HW-1 @req HW-23 @req HW-40 @req HW-46 @req HW-70 @req HW-83 @req HW-88 @req HW-149 @req HW-183
 """
 import argparse
 import csv
@@ -142,6 +142,7 @@ def board_fields(board):
     variant = boardgen.variant_of(board.get("panel") or {})   # @req HW-46: the tri-colour variant EPDVARIANT may select
     keys = [max(-1, key) for key in boardgen.key_gpios(board)]   # @req HW-42: role-set order
     return {"keys": keys or None, "sdio": boardgen.sdio_pins(board) or None, "batt": boardgen.battery_fields(board),   # @req HW-88 @req HW-132
+            "bsense": boardgen.battery_sense_text(board) or None,   # @req HW-183
             "pwr": boardgen.power_enable_text(board) or None, "out": boardgen.outputs_text(board) or None, "wake": boardgen.wake_text(board) or None, "part": boardgen.parts_text(board) or None, "epdopt": variant or None, "epd": "proven" if variant else None}
 
 
@@ -194,14 +195,17 @@ def field_rows(row, fields):
     return [(names[0], "string", text)]
 
 
+STATED_ONLY = ("pwr", "out", "wake", "part", "bsense")   # texts stored only where the line states them
+
+
 def line_rows(line):
-    """The NVS rows a composed line stores, in the schema's order; the e-paper keys only for a board that states a variant, pwr only where one is stated."""
+    """The NVS rows a composed line stores, in the schema's order; the e-paper keys only for a board that states a variant, STATED_ONLY where stated."""
     parsed = board_setup.parse_line(line)
     if not parsed["ok"]:
         raise SystemExit(f"the setup line is refused: {', '.join(parsed['errors'])}")
     fields = parsed["fields"]
-    return [each for row in board_setup.SCHEMA["fields"] if row["nvs"] and (fields.get("epdopt") or row["key"] not in ("epd", "epdopt")) and (fields.get("pwr") or row["key"] != "pwr") and (fields.get("out") or row["key"] != "out") and (fields.get("wake") or row["key"] != "wake") and (fields.get("part") or row["key"] != "part")
-            for each in field_rows(row, fields)]
+    return [each for row in board_setup.SCHEMA["fields"] if row["nvs"] and (fields.get("epdopt") or row["key"] not in ("epd", "epdopt"))
+            and (fields.get(row["key"]) or row["key"] not in STATED_ONLY) for each in field_rows(row, fields)]
 
 
 def rows(board):
