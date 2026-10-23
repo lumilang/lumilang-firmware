@@ -5,9 +5,11 @@
 
 The page refusal is pages_sonos as both builds logged it on a pull request (#3206): one verdict, two pool
 figures, because LUMILANG_BYTES charges the board column on wasm32 and the host column on x86-64 (CAP-1).
+A verdict that differs by word size is held only where WORD_SIZE_VERDICTS records it (#3235).
 
 @req CI-3
 """
+import subprocess
 import sys
 from pathlib import Path
 
@@ -37,12 +39,30 @@ CASES = [
 ]
 
 
+def ran(code, stderr=""):
+    return subprocess.CompletedProcess([], code, "", stderr)
+
+
+HOST_REFUSES = ran(3, PAGE_REFUSED.replace("'page'", "'h_t1'").format(204, 120000) + "\nlumilang_load: ESP_ERR_NO_MEM\n")
+# (what has to hold, host render, wasm32 render, whether the recorded verdict for page h_t1 holds)
+VERDICTS = [
+    ("the host refusing the recorded page and wasm32 building is the recorded verdict", HOST_REFUSES, ran(0), True),
+    ("both builds building is an entry to remove", ran(0), ran(0), False),
+    ("both builds refusing is an entry to remove", HOST_REFUSES, HOST_REFUSES, False),
+    ("the host refusing another page is a difference",
+     ran(3, PAGE_REFUSED.replace("'page'", "'h_t2'").format(204, 120000)), ran(0), False),
+    ("wasm32 failing otherwise is a difference", HOST_REFUSES, ran(1, "trap"), False),
+]
+
+
 def main():
     failures = [name for name, host, wasm, same in CASES
                 if (wasmsim._norm_log(host) == wasmsim._norm_log(wasm)) != same]
+    failures += [name for name, host, wasm, holds in VERDICTS
+                 if (wasmsim._word_size_verdict(host, wasm, "h_t1") is None) != holds]
     for name in failures:
         print(f"FAIL {name}")
-    print(f"test_word_size: {len(CASES) - len(failures)} of {len(CASES)} hold")
+    print(f"test_word_size: {len(CASES) + len(VERDICTS) - len(failures)} of {len(CASES) + len(VERDICTS)} hold")
     return 1 if failures else 0
 
 
