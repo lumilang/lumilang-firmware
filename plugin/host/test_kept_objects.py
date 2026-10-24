@@ -71,6 +71,14 @@ def check_header_reverted_with_old_mtime_is_rebuilt(build, root: Path):
     assert build(units, root / "out")[1] == 1, "an object built against another branch's header was kept"
 
 
+def check_changed_flags_rebuild(root: Path):
+    source = root / "unit.c"
+    source.write_text("int value(void) { return VALUE; }\n")
+    units = [(source, "unit", [])]
+    harness.compile_all(units, ["-DVALUE=1"], root / "out", "test")
+    assert harness.compile_all(units, ["-DVALUE=2"], root / "out", "test")[1] == 1, "an object built with other flags was kept"
+
+
 def check_link_redone_when_an_object_is_dropped(root: Path):
     (root / "main.c").write_text("int main(void) { return 0; }\n")
     (root / "extra.c").write_text("int extra(void) { return 3; }\n")
@@ -100,6 +108,7 @@ def run():
         ("kept_objects: a reverted, back-dated source", lambda root: check_source_reverted_with_old_mtime_is_rebuilt(compile_kept, root)),
         ("compile_all: a reverted, back-dated header", lambda root: check_header_reverted_with_old_mtime_is_rebuilt(compile_harness, root)),
         ("kept_objects: a reverted, back-dated header", lambda root: check_header_reverted_with_old_mtime_is_rebuilt(compile_kept, root)),
+        ("compile_all: the same sources under other flags", check_changed_flags_rebuild),
         ("link: an object dropped from the set", check_link_redone_when_an_object_is_dropped),
         ("embed_stub: a document rewritten with an old mtime", check_embed_stub_follows_document_bytes),
     ]:

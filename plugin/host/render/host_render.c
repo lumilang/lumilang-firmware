@@ -2056,7 +2056,7 @@ static int ctx_surfaces(size_t fb_bytes, size_t band_bytes)
     return 1;
 }
 
-/* LVGL's pool is the panel's 96 KB; a page of contexts adds to it, in steps TLSF can index (< LV_MEM_SIZE). */
+/* LVGL's pool is the panel's 96 KB (grown by lv_host_pool.h on 64-bit); a page of contexts adds to it, in steps TLSF can index (< LV_MEM_SIZE). */
 static void ctx_pool(void)
 {
     lv_mem_monitor_t mon;

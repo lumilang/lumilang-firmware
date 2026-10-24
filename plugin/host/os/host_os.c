@@ -87,8 +87,8 @@ static void on_alarm(int sig)
         "  The usual cause is LVGL running out of its own pool: LV_ASSERT_MALLOC\n"
         "  halts in `while(1)` rather than returning NULL, so a screen that does\n"
         "  not fit stops the panel where it stands. The pool is\n"
-        "  CONFIG_LV_MEM_SIZE_KILOBYTES out of the target's sdkconfig, so this\n"
-        "  is the panel's heap and not the host's.\n",
+        "  CONFIG_LV_MEM_SIZE_KILOBYTES out of the target's sdkconfig, grown on a\n"
+        "  64-bit host as lv_host_pool.h says: the panel's heap, not the host's.\n",
         s_frame, s_lv_used, s_lv_biggest, s_lv_total,
         (int) now.used_pct, (unsigned) now.free_biggest_size,
         (unsigned) now.free_size, (unsigned) now.frag_pct);
@@ -378,15 +378,7 @@ int main(int argc, char **argv)
     }
     lv_refr_now(NULL);
 
-    /* How much of LVGL's heap the OS is holding.
-     *
-     * plugin/host/README.md says this harness has no memory pressure, and for
-     * the C heap that is true - glibc on a machine with gigabytes is not
-     * IDF's heap with 96 KB left. It is *not* true of LVGL's, and that is
-     * worth knowing: CONFIG_LV_MEM_SIZE_KILOBYTES comes out of the target's
-     * own sdkconfig through plugin/host/lvconf.py, so LVGL allocates from a
-     * pool of exactly the size it has on the panel. A screen that does not
-     * fit there does not fit there either. */
+    /* LVGL's pool is the panel's (lv_host_pool.h grows it on 64-bit): a screen that fails here fails there. */
     lv_mem_monitor_t mon;
     lv_mem_monitor(&mon);
 
