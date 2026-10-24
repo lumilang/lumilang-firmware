@@ -71,6 +71,7 @@ static size_t heap_now(void)
 #include "lumilang_doc.h"
 #include "lumilang_input.h"
 #include "lumilang_debug.h"
+#include "lumilang_imath.h"
 #include "lv_mock.h"
 
 static int fails, checks;
@@ -2256,6 +2257,79 @@ static void a_theme_without_memory_keeps_the_one_in_force(void)
     lumilang_theme_set(was.direction, was.seed, was.mode, was.display, was.palette);
 }
 
+/* ======================================================== placement maths == */
+
+/* `numerator` / `divisor` rounded half away from zero, the long way: a quotient and a remainder in 64 bits. */
+static int64_t rounded_reference(int64_t numerator, int64_t divisor)
+{
+    int64_t quotient = numerator / divisor, remainder = numerator % divisor;
+    if (2 * (remainder < 0 ? -remainder : remainder) >= divisor) quotient += numerator < 0 ? -1 : 1;
+    return quotient;
+}
+
+/* `at`, `%` sizes and millimetres are decimal or whole at their source, so their pixels are exact integer rounding:
+ * lround()'s half away from zero, and UI-7's 1/20 px slack. The double they replace erred only on exact halves and
+ * exact slacks (swept: 6,940 of 121,024 `at` halves, 22,743 of 29,789 mm slacks). @req UI-51
+ * @req UI-55 @req UI-7 */
+static void placement_rounds_exactly(void)
+{
+    static const int32_t sides[] = { 0, 1, 2, 3, 99, 100, 319, 320, 480, 1375, 2625, 4095, 4096, 63999, 64000,
+                                     64001, 100000, 1 << 20, 1 << 29 };
+    long wrong = 0, ties = 0;
+    for (int32_t units = 0; units <= 65535; units++) {
+        int32_t from_centre = units - 32000;
+        for (int32_t side = -64; side <= 64; side++)
+            wrong += lumim_scale_rounded(from_centre, side, 64000) != rounded_reference((int64_t) from_centre * side, 64000);
+        for (unsigned k = 0; k < sizeof sides / sizeof sides[0]; k++)
+            for (int sign = -1; sign <= 1; sign += 2) {
+                int64_t product = (int64_t) from_centre * sides[k] * sign;
+                ties += product % 64000 == 32000 || product % 64000 == -32000;
+                wrong += lumim_scale_rounded(from_centre, sides[k] * sign, 64000) != rounded_reference(product, 64000);
+            }
+    }
+    ok_eq(wrong, 0, "an `at` offset is (units - 50%) x side / 100%, rounded half away, for every unit and side");
+    ok(ties > 0, "and the sides tried put some offsets on an exact half");
+    ok_eq(lumim_scale_rounded(2048 - 32000, 1375, 64000), -644, "3.2% of a 1375 px box is -643.5 px from its centre: -644");
+    ok_eq(lumim_scale_rounded(61952 - 32000, 1375, 64000), 644, "and 96.8% is +643.5 px: 644");
+    ok_eq(lumim_scale_rounded(0 - 32000, 4096, 64000), -2048, "0% of 4096 px is the box's left edge");
+    ok_eq(lumim_scale_rounded(65535 - 32000, -(1 << 29), 64000), (long) rounded_reference((int64_t) 33535 * -(1 << 29), 64000),
+          "the largest unit on the largest side stays exact");
+    ok_eq(lumim_divide_rounded(32000, 64000), 1, "a half rounds up");
+    ok_eq(lumim_divide_rounded(-32000, 64000), -1, "a negative half rounds down");
+    ok_eq(lumim_divide_rounded(31999, 64000), 0, "under a half rounds to zero");
+    ok_eq(lumim_divide_rounded(-31999, 64000), 0, "and from below as well");
+
+    wrong = 0;
+    for (int32_t share = -32768; share <= 32767; share++)
+        for (unsigned k = 0; k < sizeof sides / sizeof sides[0] - 2; k++)
+            for (int sign = -1; sign <= 1; sign += 2)
+                wrong += lumim_scale_rounded(share, sides[k] * sign, 10000)
+                         != rounded_reference((int64_t) share * sides[k] * sign, 10000);
+    ok_eq(wrong, 0, "a bound `%` size's hundredths of a percent of its box round half away, for every share");
+
+    wrong = 0;
+    long slack = 0;
+    for (uint32_t dpi = 60; dpi <= 700; dpi++)
+        for (uint32_t milli = 0; milli <= 25400 + 100; milli++) {   /* every remainder of milli x dpi by 25400 */
+            uint64_t scaled = (uint64_t) milli * dpi, down = scaled / 25400;
+            uint64_t want = 20 * (scaled - down * 25400) > 25400 ? down + 1 : down;
+            slack += scaled % 25400 == 1270;
+            wrong += lumim_millimetres_px(milli, dpi) != want;
+        }
+    uint32_t largest = 4096u * 25400u / 60u;   /* mm_milli_px()'s bound at the lowest dpi: 4096 px */
+    wrong += lumim_millimetres_px(largest, 60) != (uint32_t) ((uint64_t) largest * 60 / 25400 + ((uint64_t) largest * 60 % 25400 > 1270));
+    ok_eq(wrong, 0, "millimetres round up past 1/20 px, exactly, at every dpi a panel may state");
+    ok(slack > 0, "and some lengths land on the slack itself, which stays down");
+
+    world(480, 320, 61, "rect");
+    ok_eq(built_w("{\"lumilang\":1,\"root\":{\"type\":\"box\",\"width\":\"1.27mm\"}}"), 3,
+          "1.27 mm at 61 dpi is 3.05 px, on the slack: 3 (the double gave 4)");
+    world(480, 320, 150, "rect");
+    ok_eq(built_w("{\"lumilang\":1,\"root\":{\"type\":\"box\",\"width\":\"7mm\"}}"), 42, "7 mm at 150 dpi is 41.34 px: 42");
+    ok_eq(built_w("{\"lumilang\":1,\"root\":{\"type\":\"box\",\"width\":\"5000mm\"}}"), 4096,
+          "a length past LUMILANG_SIZE_MAX is held to it");
+}
+
 int main(void)
 {
     /* The pool every figure in this file was measured against, set before the
@@ -2278,6 +2352,7 @@ int main(void)
     what_the_measured_documents_are_charged();
     the_reserve_is_held_back();
     the_drag_threshold_is_millimetres();
+    placement_rounds_exactly();
     the_classes_a_panel_resolves();
     the_cascade_a_node_resolves();
     the_charge_is_read_off_the_document();

@@ -484,6 +484,34 @@ static void at_follows_its_box_when_resized(void)
     else passed();
 }
 
+/* A written `at` is read as the decimal it is: held to 0-100, rounded half away exactly; an exponent goes through the
+ * double as before. @req UI-51 */
+static const char *DOC_AT_WRITTEN =
+    "{\"lumilang\":1,\"root\":{\"type\":\"box\",\"width\":1375,\"height\":1375,\"padding\":0,\"children\":["
+      "{\"type\":\"box\",\"id\":\"half\",\"width\":8,\"height\":8,\"at\":[3.2,96.8]},"
+      "{\"type\":\"box\",\"id\":\"held\",\"width\":8,\"height\":8,\"at\":[-0.5,100.25]},"
+      "{\"type\":\"box\",\"id\":\"exponent\",\"width\":8,\"height\":8,\"at\":[5e1,50.0000001]},"
+      "{\"type\":\"box\",\"id\":\"whole\",\"width\":8,\"height\":8,\"at\":{\"x\":0,\"y\":100}}]}}";
+
+static void a_written_at_rounds_exactly(void)
+{
+    lumilang_report_t rep;
+    world();
+    render(DOC_AT_WRITTEN, "{}", &rep);
+    lv_obj_t *scr = lv_screen_active();
+    static const struct { const char *id; int32_t x, y; } want[] = {
+        { "half", -644, 644 }, { "held", -688, 688 }, { "exponent", 0, 0 }, { "whole", -688, 688 },
+    };
+    for (unsigned k = 0; k < sizeof want / sizeof want[0]; k++) {
+        int32_t x = 1, y = 1;
+        bool aligned = lvmock_align_of(by_id(scr, want[k].id), &x, &y);
+        start(want[k].id);
+        if (!aligned || x != want[k].x || y != want[k].y)
+            broke("offset (%d,%d), want (%d,%d) in a 1375 px box", (int) x, (int) y, (int) want[k].x, (int) want[k].y);
+        else passed();
+    }
+}
+
 int main(void)
 {
     lvmock_pool(POOL_TOTAL, 256);
@@ -501,6 +529,7 @@ int main(void)
     a_repeat_of_two_children_builds_pairs_in_place();
     at_places_a_widget_from_its_box_centre();
     at_follows_its_box_when_resized();
+    a_written_at_rounds_exactly();
 
     printf("\nUI-51: %d check(s), %d failure(s)\n", checks, fails);
     return fails ? 1 : 0;

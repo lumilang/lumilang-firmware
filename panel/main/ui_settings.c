@@ -486,7 +486,7 @@ static void build(void)
          * changed the navigation mode would be a row you cannot use twice.
          *
          * What it costs is a stroke: a press that travels 2 mm on this sheet
-         * is a scroll and not a tap, which is `SCROLL_LIMIT_MM` in lumilang.c
+         * is a scroll and not a tap, which is `SCROLL_LIMIT_MILLI` in lumilang.c
          * and the third layer of the stroke precedence in lumilang/TOUCH.md.
          * @req UI-5 */
         "\"root\":{\"type\":\"col\",\"id\":\"set_sheet\",\"width\":\"fill\","
