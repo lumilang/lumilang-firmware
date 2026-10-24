@@ -931,7 +931,8 @@ __attribute__((weak)) esp_err_t cap_ident_id(char out[33]);   // namecheck: ok t
 __attribute__((weak)) esp_err_t cap_ident_mqtt_id(const char *username, char out[33]);   // namecheck: ok the capability's own function
 
 /* @req DEV-18 @req DEV-27. The presence state and its seconds (`off` is why a pushed document shows nothing); the longest display pass. */
-/* @req HW-93. The DSI scan-out's frames, late frames (over 30 ms) and longest gap since the last health; P4 only. */
+/* @req HW-93. The DSI scan-out's frames, late frames (over 30 ms) and longest gap since the last health; P4 only.
+ * @req HW-182. dsi_gate: refreshes that waited for a frame end and the longest wait in us since the last health, waits that ran out since boot. */
 static void health_dsi(char *out, size_t size, size_t *at)
 {
 #if CONFIG_IDF_TARGET_ESP32P4
@@ -940,6 +941,8 @@ static void health_dsi(char *out, size_t size, size_t *at)
     if (stats.frames) {
         health_append(out, size, at, ",\"dsi_frames\":%u,\"dsi_late\":%u,\"dsi_gap_max_us\":%u", (unsigned) stats.frames,
                       (unsigned) stats.late, (unsigned) stats.gap_max_us);
+        health_append(out, size, at, ",\"dsi_gate\":[%u,%u,%u]", (unsigned) stats.gated, (unsigned) stats.gate_wait_max_us,
+                      (unsigned) stats.gate_timeouts);
     }
 #else
     (void) out;

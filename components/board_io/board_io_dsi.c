@@ -6,6 +6,7 @@
 #if SOC_MIPI_DSI_SUPPORTED
 #include <string.h>
 
+#include "board_io_frame_gate.h"
 #include "board_io_orient.h"
 #include "board_io_sync.h"
 #include "driver/ppa.h"
@@ -25,6 +26,8 @@
 #include "esp_log.h"
 #include "esp_rom_sys.h"
 #include "esp_timer.h"
+#include "freertos/FreeRTOS.h"
+#include "freertos/semphr.h"
 #include "nvs.h"
 
 static const char *TAG = "disp";
@@ -234,6 +237,13 @@ static bool s_strips_refused;            /* the PPA refused a run once: the CPU 
 enum { LATE_FRAME_US = 30000 };   /* one frame is 17.3 ms at 70 MHz */
 static volatile int64_t s_frame_last_us;
 static volatile uint32_t s_frames, s_frames_late, s_frame_gap_max_us;
+/* @req HW-182. The gate a refresh's first copy waits on, given by the frame end below; static, so in the internal RAM the
+ * cache-off ISR may touch. */
+static board_io_frame_gate_t s_gate;
+static StaticSemaphore_t s_frame_end_storage;
+static SemaphoreHandle_t s_frame_end;
+static volatile uint32_t s_gate_wait_max_us;
+static bool s_gate_timeout_said;
 
 static bool IRAM_ATTR frame_done(esp_lcd_panel_handle_t panel, esp_lcd_dpi_panel_event_data_t *event, void *context)
 {
@@ -250,7 +260,10 @@ static bool IRAM_ATTR frame_done(esp_lcd_panel_handle_t panel, esp_lcd_dpi_panel
     }
     s_frame_last_us = now;
     s_frames++;
-    return false;
+    BaseType_t woken = pdFALSE;
+    board_io_frame_gate_frame_end(&s_gate);   /* @req HW-182 */
+    xSemaphoreGiveFromISR(s_frame_end, &woken);
+    return woken == pdTRUE;
 }
 
 void board_io_dsi_frame_stats(board_io_frame_stats_t *out)
@@ -258,7 +271,40 @@ void board_io_dsi_frame_stats(board_io_frame_stats_t *out)
     out->frames = s_frames;
     out->late = s_frames_late;
     out->gap_max_us = s_frame_gap_max_us;
+    out->gated = s_gate.waits;
+    out->gate_wait_max_us = s_gate_wait_max_us;
+    out->gate_timeouts = s_gate.timeouts;
     s_frames = s_frames_late = s_frame_gap_max_us = 0;
+    s_gate.waits = s_gate_wait_max_us = 0;
+}
+
+static bool frame_block(void *unused, uint32_t timeout_us)
+{
+    (void) unused;
+    return xSemaphoreTake(s_frame_end, pdMS_TO_TICKS(timeout_us / 1000)) == pdTRUE;
+}
+
+/* @req HW-182. A refresh's first copy starts after the scan-out's next frame end, behind the line that just restarted at the top.
+ * Blocks the LVGL task inside its own flush up to one frame (the timeout at most); it would spin in wait_for_flushing() anyway. */
+static void copy_waits_for_frame(void)
+{
+    int64_t asked_us = esp_timer_get_time();
+    board_io_frame_gate_result_t result = board_io_frame_gate_pass(&s_gate, frame_block, NULL);
+    if (result == BOARD_IO_FRAME_GATE_OPEN) {
+        return;
+    }
+    uint32_t waited_us = (uint32_t) (esp_timer_get_time() - asked_us);
+    s_gate_wait_max_us = waited_us > s_gate_wait_max_us ? waited_us : s_gate_wait_max_us;
+    if (result == BOARD_IO_FRAME_GATE_TIMED_OUT && !s_gate_timeout_said) {
+        s_gate_timeout_said = true;
+        ESP_LOGW(TAG, "the scan-out ended no frame in %d ms: this copy starts unsynced and may tear (health dsi_gate's third figure counts each)",
+                 BOARD_IO_FRAME_GATE_TIMEOUT_US / 1000);
+    }
+}
+
+void board_io_dsi_gate_flush(bool ends_refresh)
+{
+    board_io_frame_gate_flush(&s_gate, ends_refresh);
 }
 
 /* The IRAM_ATTR is the driver's demand with CONFIG_LCD_DSI_ISR_CACHE_SAFE: an on_color_trans_done outside IRAM is refused. */
@@ -686,6 +732,7 @@ static void job_arm(esp_lcd_panel_handle_t panel, const esp_lcd_draw_bitmap_hook
 static esp_err_t copy_hook(esp_lcd_panel_handle_t panel, const esp_lcd_draw_bitmap_hook_data_t *hook, void *context)
 {
     (void) context;
+    copy_waits_for_frame();   /* @req HW-182: when it starts, never how it copies */
     int degrees = s_turn_degrees;
     s_copy_end = hook->on_hook_end;
     if (s_strip_starts && s_source_width) {   /* @req HW-95 */
@@ -739,6 +786,9 @@ const char *board_io_dsi_copy_start(esp_lcd_panel_handle_t panel, board_io_dsi_c
 {
     s_copied = copied;
     s_copied_context = context;
+    if (!s_frame_end) {   /* @req HW-182: before frame_done or a copy can take it */
+        s_frame_end = xSemaphoreCreateBinaryStatic(&s_frame_end_storage);
+    }
     esp_lcd_dpi_panel_event_callbacks_t callbacks = {.on_color_trans_done = copy_done, .on_frame_buf_complete = frame_done};
     esp_err_t registered = esp_lcd_dpi_panel_register_event_callbacks(panel, &callbacks, NULL);
     if (registered != ESP_OK) {

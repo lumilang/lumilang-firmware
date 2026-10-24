@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-# @req HW-64 @req HW-97
+# @req HW-64 @req HW-97 @req HW-182
 """board_io's controller table, run on the host over every board file and the reference corpus.
 
     python3 components/board_io/test/test_board_io.py
@@ -13,7 +13,8 @@ board_io_panel.c's driver table the panel's switches leave on, no SPI/i80 corpus
 refused, ST7789 and ST7796 get their own driver, and a name nobody uses is
 refused. HW-67/87/88/89: the M5Stack Tab5's and the Smart 86 Box's files as NVS and setup line, the
 PI4IOE5V6408 identity, the Tab5 revision table and the vendor init tables against digests. HW-97: each driver table
-row against its Kconfig switch, an object built with a switch off referencing none of that driver, and epd_panel.c's trace on fakes against golden/epd.trace. Exits 1 on a failure.
+row against its Kconfig switch, an object built with a switch off referencing none of that driver, and epd_panel.c's trace on fakes against golden/epd.trace.
+HW-182: the DSI frame gate on a scripted scan-out, with a mutant per rule. Exits 1 on a failure.
 """
 import json
 import re
@@ -260,6 +261,35 @@ def check_expander_map(directory):
                                 str(mutated(directory, "board_io_expander_map.c", old, new))], capture_output=True, text=True)
         ran = subprocess.run([str(mutant)], capture_output=True, text=True) if built.returncode == 0 else None
         check(ran is not None and (ran.returncode != 0 or ran.stdout != golden), f"register-less mutant not caught: {what}")
+
+
+GATE_TEST = COMPONENT / "test" / "test_board_io_frame_gate.c"
+
+
+def frame_gate_run(directory, name, source):
+    """test_board_io_frame_gate.c built with `source` as the gate; its exit code and output, or None where it does not build."""
+    program = Path(directory) / name
+    built = subprocess.run(["cc", "-std=gnu11", "-Wall", "-Wextra", "-Werror", f"-I{COMPONENT / 'include'}", "-o", str(program),
+                            str(GATE_TEST), str(source)], capture_output=True, text=True)
+    return subprocess.run([str(program)], capture_output=True, text=True) if built.returncode == 0 else None
+
+
+def check_frame_gate(directory):
+    """HW-182: a refresh's first copy starts only after a frame end later than its ask, the rest of the refresh does not wait,
+    a timeout copies and is counted; each rule's mutant fails the scripted scan-out."""
+    run = frame_gate_run(directory, "frame_gate", COMPONENT / "board_io_frame_gate.c")
+    check(run is not None and run.returncode == 0, f"test_board_io_frame_gate: {run.stdout.strip() if run else 'does not build'}")
+    for what, old, new in (("the arm is ignored", "if (!gate->next_copy_waits) {", "if (gate->next_copy_waits || 1) {"),
+                           ("every flush waits", "if (!gate->inside_refresh) {", "if (1) {"),
+                           ("a refresh's end is ignored", "gate->inside_refresh = !ends_refresh;", "gate->inside_refresh = ends_refresh || true;"),
+                           ("the gate stays armed", "gate->next_copy_waits = false;", ""),
+                           ("a stale signal opens it", "while (__atomic_load_n(&gate->frame_ends, __ATOMIC_ACQUIRE) == asked_at) {",
+                            "if (__atomic_load_n(&gate->frame_ends, __ATOMIC_ACQUIRE) == asked_at) {"),
+                           ("a frame end before the ask opens it", "uint32_t asked_at = __atomic_load_n(&gate->frame_ends, __ATOMIC_ACQUIRE);",
+                            "uint32_t asked_at = __atomic_load_n(&gate->frame_ends, __ATOMIC_ACQUIRE) - 1;"),
+                           ("a timeout is not counted", "gate->timeouts++;", "")):
+        ran = frame_gate_run(directory, "mutant_frame_gate", mutated(directory, "board_io_frame_gate.c", old, new))
+        check(ran is not None and ran.returncode != 0, f"frame gate mutant not caught: {what}")
 
 
 def check_expander(program):
@@ -664,6 +694,7 @@ def main():
         check_dcs(directory)
         check_expander(program)
         check_expander_map(directory)
+        check_frame_gate(directory)
         check_new_board_files()
         check_new_board_refusals()
         check_tab5_revisions(program)

@@ -513,6 +513,7 @@ static void flush(lv_display_t *d, const lv_area_t *a, uint8_t *px)
 {
     panel_input_flush_begin(d);   /* @req UI-90 */
 #if SOC_MIPI_DSI_SUPPORTED
+    board_io_dsi_gate_flush(lv_display_flush_is_last(d));   /* @req HW-182: a refresh's first copy waits for a frame end */
     lv_area_t strips;
     a = strips_area(a, &strips);
 #endif

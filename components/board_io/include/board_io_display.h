@@ -224,15 +224,21 @@ bool board_io_dsi_ppa_options(const char *words, char *out, size_t size);
 /* @req HW-93. True once a PPA job outlived its timeout: the CPU copies every flush until the next boot. */
 bool board_io_dsi_ppa_dead(void);
 
-/* @req HW-93. Frames the scan-out finished since the last read, those later than 30 ms after the one before, and the longest gap. */
+/* @req HW-93. Frames the scan-out finished since the last read, those later than 30 ms after the one before, and the longest gap.
+ * @req HW-182. Refreshes whose first copy waited for a frame end and the longest wait since the last read; waits that ran out since boot. */
 typedef struct {
     uint32_t frames, late, gap_max_us;
+    uint32_t gated, gate_wait_max_us, gate_timeouts;
 } board_io_frame_stats_t;
 void board_io_dsi_frame_stats(board_io_frame_stats_t *out);
 
 /* @req HW-93. draw_bitmap's copy into the framebuffer, turned by board_io_dsi_copy_turn()'s degrees: by the PPA,
  * by the CPU where the PPA cannot be had or refuses, or where `allow_ppa` is false (no PPA client is taken). Returns "ppa" or "cpu". */
 const char *board_io_dsi_copy_start(esp_lcd_panel_handle_t panel, board_io_dsi_copied_t copied, void *context, bool allow_ppa);
+
+/* @req HW-182. A flush starts; `ends_refresh` is lv_display_flush_is_last(). A refresh's first copy waits for the scan-out's next
+ * frame end (BOARD_IO_FRAME_GATE_TIMEOUT_US at most). */
+void board_io_dsi_gate_flush(bool ends_refresh);
 
 /* @req HW-93. Clockwise degrees (0, 90, 180, 270) the next copies turn; draw_bitmap is then given the landed area. */
 esp_err_t board_io_dsi_copy_turn(int degrees);
