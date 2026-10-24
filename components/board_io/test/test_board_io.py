@@ -263,6 +263,50 @@ def check_expander_map(directory):
         check(ran is not None and (ran.returncode != 0 or ran.stdout != golden), f"register-less mutant not caught: {what}")
 
 
+HOLDS_TEST = HERE / "test_board_io_expander_holds.c"
+# From DS40583's power-on registers, each hold as level, output enable, direction: P0 high, P3 high, P5 low, P7 (CHG_EN) high.
+TAB5_HOLD_WRITES = ["0x44 05=01", "0x44 07=fe", "0x44 03=01", "0x44 05=09", "0x44 07=f6", "0x44 03=09",
+                    "0x44 07=d6", "0x44 03=29", "0x44 05=89", "0x44 07=56", "0x44 03=a9"]
+
+
+def holds_build(directory, name, expander_source):
+    """test_board_io_expander_holds.c linked with the lines module and `expander_source` as the driver."""
+    program = Path(directory) / name
+    sources = [HOLDS_TEST, expander_source] + [COMPONENT / source for source in (
+        "board_io_expander_lines.c", "board_io_power.c", "board_io_expander_map.c", "board_io_select.c")]
+    subprocess.run(["cc", "-std=gnu11", "-Wall", "-Wextra", "-Werror", f"-I{HERE / 'expander_stub'}", f"-I{ROOT / 'probe' / 'test' / 'host' / 'idf'}",
+                    f"-I{COMPONENT / 'include'}", "-o", str(program), *map(str, sources)], check=True)
+    return program
+
+
+def holds_run(program, board):
+    """The program over a board file's io_expander and expander_hold: its exit code and output lines."""
+    import boardgen
+    chip, address, sda, scl, pins, low = boardgen.expander_of(board)
+    touch = board.get("touch") or {}
+    arguments = [chip, address, sda, scl, *pins, low, boardgen.expander_pull_up(board["io_expander"]),
+                 (touch.get("pins") or {}).get("int", -1), int(str(touch.get("addr", "0")), 16), boardgen.expander_hold_text(board)]
+    run = subprocess.run([str(program), *map(str, arguments)], capture_output=True, text=True)
+    return run.returncode, run.stdout.splitlines()
+
+
+def check_tab5_holds(directory):
+    """HW-67: the Tab5's holds write 0x44 bit-exact from power-on, P4 (PWROFF_PULSE) never an output and P0 never falling;
+    a board file without CHG_EN, a hold on P4 and a driver that loses the other pins' bits each fail it."""
+    board = yaml.safe_load((ROOT / "boards" / "m5stack-tab5.yml").read_text())
+    program = holds_build(directory, "expander_holds", COMPONENT / "board_io_expander.c")
+    code, writes = holds_run(program, board)
+    check(code == 0 and writes == TAB5_HOLD_WRITES, f"the Tab5's 0x44 writes: exit {code}, {writes}")
+    without = dict(board, expander_hold=[hold for hold in board["expander_hold"] if hold["pin"] != 7])
+    check(holds_run(program, without)[1] != TAB5_HOLD_WRITES, "a Tab5 without its CHG_EN hold is not caught")
+    power_off = dict(board, expander_hold=board["expander_hold"][:3] + [{"addr": "0x44", "pin": 4, "level": "low"}])
+    check(holds_run(program, power_off)[0] == 1, "a hold that turns 0x44 P4 (PWROFF_PULSE) to an output is not caught")
+    overwrite = mutated(directory, "board_io_expander.c", "value = on ? expander->registers[index] | bit : expander->registers[index] & ~bit",
+                        "value = on ? bit : 0")
+    code, _ = holds_run(holds_build(directory, "mutant_expander_holds", overwrite), board)
+    check(code == 1, "a driver that writes a pin's register without the others' bits is not caught")
+
+
 GATE_TEST = COMPONENT / "test" / "test_board_io_frame_gate.c"
 
 
@@ -350,8 +394,8 @@ def check_new_board_files():
     import mksite
     tab5_path, box_path = ROOT / "boards" / "m5stack-tab5.yml", ROOT / "boards" / "waveshare-esp32-s3-smart-86-box.yml"
     nvs = {key: value for key, _, value in boardnvs.rows(yaml.safe_load(tab5_path.read_text()))}
-    check((nvs["exp"], nvs["expa"], nvs["x1"], nvs["x3"], nvs["exup"], nvs["exhold"]) == ("PI4IOE5V6408", 0x43, 4, 5, 2, "0x44:0:1"),
-          f"boardnvs: the Tab5's expander, its pull-up release and the C6 hold, got {nvs}")
+    check((nvs["exp"], nvs["expa"], nvs["x1"], nvs["x3"], nvs["exup"], nvs["exhold"]) == ("PI4IOE5V6408", 0x43, 4, 5, 2, "0x44:0:1,0x44:3:1,0x44:5:0,0x44:7:1"),
+          f"boardnvs: the Tab5's expander, its pull-up release and the 0x44 holds, got {nvs}")
     check([nvs[f"sdio{line}"] for line in range(7)] == [12, 13, 11, 10, 9, 8, 15] and nvs["bus"] == 4 and nvs["dmbps"] == 1000,
           f"boardnvs: the Tab5's SDIO pins and DSI link, got {nvs}")
     line = mksite.board_setup(mksite.read_board(tab5_path), unverified_ok=True) or ""
@@ -694,6 +738,7 @@ def main():
         check_dcs(directory)
         check_expander(program)
         check_expander_map(directory)
+        check_tab5_holds(directory)
         check_frame_gate(directory)
         check_new_board_files()
         check_new_board_refusals()

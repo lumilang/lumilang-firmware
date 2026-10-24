@@ -203,6 +203,9 @@ esp_err_t i2c_master_bus_add_device(i2c_master_bus_handle_t b,
 esp_err_t i2c_master_bus_rm_device(i2c_master_dev_handle_t d);
 esp_err_t i2c_master_receive(i2c_master_dev_handle_t d, uint8_t *buf, size_t n,
                              int timeout_ms);
+esp_err_t i2c_master_transmit(i2c_master_dev_handle_t device, const uint8_t *bytes, size_t count, int timeout_ms);
+esp_err_t i2c_master_transmit_receive(i2c_master_dev_handle_t device, const uint8_t *bytes, size_t count, uint8_t *read,
+                                      size_t read_count, int timeout_ms);
 
 /* ---- spi ------------------------------------------------------------------ */
 typedef enum { SPI1_HOST = 0, SPI2_HOST = 1, SPI3_HOST = 2 } spi_host_device_t;
