@@ -33,8 +33,8 @@ static void ok(int cond, const char *what)
  *    6 mm fling  = 39 px      30 mm/s       = 197 px/s
  */
 static const gest_panel_t BENCH = { .w = 320, .h = 240, .dpi = 167, .round = false };
-/* The 1.28" round panel: 240x240 at 265 dpi, the densest small panel here. */
-static const gest_panel_t ROUND = { .w = 240, .h = 240, .dpi = 265, .round = true };
+/* The 1.28" round panel: 240x240 at 188 dpi. */
+static const gest_panel_t ROUND = { .w = 240, .h = 240, .dpi = 188, .round = true };
 
 static void thresholds(void)
 {
@@ -50,8 +50,8 @@ static void thresholds(void)
      * threshold instead of to a target. */
     gest_t r;
     gest_init(&r, &ROUND);
-    ok(r.commit_px == 125, "12 mm is 125 px at 265 dpi - the same gesture, "
-       "twice the pixels");
+    ok(r.commit_px == 89, "12 mm is 89 px at 188 dpi - the same gesture, "
+       "more pixels");
 
     /* A panel where 4 mm would be most of the screen gets a capped strip
      * rather than a screen that is mostly gesture. */

@@ -39,7 +39,7 @@ COLOUR_BARS = (0xFFFFFF, 0xFFFF00, 0x00FFFF, 0x00FF00, 0xFF00FF, 0xFF0000, 0x000
 BURST_MS = 33
 FLASH_LUMINANCE = 0.10   # WCAG 2.3.1's general flash: a change of 10 % of the maximum relative luminance
 PATCH_SIDE_480 = 51      # 8 mm at 160 dpi, rounded up
-ROUND_DPI, ROUND_TARGET, ROUND_GAP = 265, 73, 21   # a 1.28" round glass: TOUCH.md's 7 mm and 2 mm
+ROUND_DPI, ROUND_TARGET, ROUND_GAP = 188, 52, 15   # a 1.28" round glass: TOUCH.md's 7 mm and 2 mm
 FORBIDDEN_SYMBOL = re.compile(r"nvs|panel_config|panel_settings|panel_pref|screen_confirm")
 MUTANTS = (
     ("red and blue bars exchanged", '"ff0000", "0000ff", "000000"}', '"0000ff", "ff0000", "000000"}'),

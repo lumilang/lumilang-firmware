@@ -597,7 +597,7 @@ static void test_geometry(void)
 {
     printf("corner targets\n");
     CHECK(confirm_target_pixels(165, 480, 320) == 65, "10 mm at 165 dpi, rounded up: 65 px");
-    CHECK(confirm_target_pixels(265, 240, 240) == 60, "a 1.28\" round panel: a quarter of its side");
+    CHECK(confirm_target_pixels(188, 240, 240) == 60, "a 1.28\" round panel: a quarter of its side");
     confirm_geometry_t round = {.width = 240, .height = 240, .target = 60, .round = true};
     for (int corner = 0; corner < CONFIRM_CORNERS; corner++) {
         int x, y;

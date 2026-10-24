@@ -198,6 +198,39 @@ def check_physics():
     print(f"physics: {n} live board(s) checked{said}")
 
 
+def board_density(board):
+    """dpi from a board file's physical size: across the diagonal, or across the diameter of a round panel."""
+    panel = board.get("panel") or {}
+    area, columns, rows = boardgen.active_area(panel), panel["width"], panel["height"]
+    if area:
+        return dpi_of(columns, rows, (area[0] ** 2 + area[1] ** 2) ** 0.5)
+    diagonal = boardgen.diagonal_millimetres(board)
+    if panel.get("shape") == "round":
+        return columns / (diagonal / 25.4)
+    return dpi_of(columns, rows, diagonal)
+
+
+def touch_panel_rows(text):
+    """TOUCH.md section 13's table rows as (dpi, last cell)."""
+    section = text.split("## 13. The panels we design for", 1)[1].split("\n## ", 1)[0]
+    cells = [[cell.strip() for cell in line.strip().strip("|").split("|")] for line in section.splitlines() if line.startswith("|")]
+    return [(int(row[3]), row[-1]) for row in cells if len(row) >= 7 and row[3].isdigit()]
+
+
+def check_design_panels():
+    """@req UI-1: a section 13 row naming a board file states that board's density, within SAME_TOL."""
+    boards = {board["id"]: board for board in map(yaml.safe_load, map(Path.read_text, sorted((ROOT / "boards").glob("*.yml"))))
+              if board and board.get("id")}
+    named = 0
+    for dpi, source in touch_panel_rows((ROOT / "lumilang" / "TOUCH.md").read_text()):
+        for board_id in set(re.findall(r"`([^`]+)`", source)) & set(boards):
+            named += 1
+            density = board_density(boards[board_id])
+            check(abs(dpi - density) / density <= SAME_TOL,
+                  f"TOUCH.md section 13 states {dpi} dpi for {board_id}, whose board file gives {density:.0f}")
+    check(named >= 4, f"TOUCH.md section 13 names {named} board file(s); its table no longer parses")
+
+
 def check_holds_and_nvs():
     """A hold is a level on a GPIO outside the panel's own; boardnvs carries the e-paper BUSY pin. @req HW-23"""
     for path in sorted((ROOT / "boards").glob("*.yml")):
@@ -957,6 +990,7 @@ def main():
     check_nvs_from_schema()
     check_board_buses()
     check_physics()
+    check_design_panels()
     check_documents()
     check_board_bundle()
     check_wake()

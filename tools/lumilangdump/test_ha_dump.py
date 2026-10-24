@@ -36,7 +36,7 @@ import build  # noqa: E402
 import libdoc  # noqa: E402
 
 BOARDS = (("320x240", 167, "rect"), ("480x320", 165, "rect"), ("800x480", 133, "rect"),
-          ("240x240", 265, "round"), ("466x466", 461, "round"))
+          ("240x240", 188, "round"), ("466x466", 461, "round"))
 JUDGEMENTS = ("clip", "off", "starved", "glyph_gap")
 TICKS = (1000, 250)
 GRAB_MM = 7.0

@@ -661,7 +661,7 @@ static void the_drag_threshold_is_millimetres(void)
         { 133, 11 },   /* the widest panel: 800x480 */
         { 150, 12 },   /* the stated default */
         { 167, 14 },   /* the bench, and the board this project owns */
-        { 265, 21 },   /* the 1.28" round panel */
+        { 188, 15 },   /* the 1.28" round panel */
         { 461, 37 },   /* the 1.43" round panel, the densest here */
     };
     for (unsigned i = 0; i < sizeof(tbl) / sizeof(tbl[0]); i++) {
@@ -705,7 +705,7 @@ static void the_classes_a_panel_resolves(void)
         /* Round panels. `round` is not a function of the resolution, which is
          * why a 466x466 panel used to come out as regular,landscape. */
         { 466, 466, 461, "round", "round,compact,landscape" },
-        { 240, 240, 265, "round", "round,compact,landscape" },
+        { 240, 240, 188, "round", "round,compact,landscape" },
         /* The widest panel in lumilang/TOUCH.md section 13. */
         { 800, 480, 133, "rect",  "regular,wide,landscape" },
         /* The same glass stood up. */
@@ -1285,7 +1285,7 @@ static void an_unchanged_document_is_not_rebuilt(void)
     ok_eq(rep.nodes, nodes, "and answers with the report of the screen that is up");
 
     /* The same document at a different density is a different screen. */
-    lumilang_set_dpi(265);
+    lumilang_set_dpi(188);
     lvmock_trace_reset();
     ok_eq(lumilang_load(DOC_A, NULL, &rep), ESP_OK, "the same document at another density");
     ok(lvmock_created() > 0, "is built again, because the layout is not the same");

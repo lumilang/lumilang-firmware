@@ -6,7 +6,7 @@ export const { resident } = await import(join(ROOT, "tools", "websim", "wasi.js"
 export const SIZES = {
   "480x320": { W: 480, H: 320, dpi: 165, shape: "rect" },
   "320x240": { W: 320, H: 240, dpi: 167, shape: "rect" },
-  "240r": { W: 240, H: 240, dpi: 265, shape: "round" },
+  "240r": { W: 240, H: 240, dpi: 188, shape: "round" },
 };
 const enc = new TextEncoder();
 const lines = (out, tag) => { const r = []; const re = new RegExp("^" + tag + " (.*)$", "gm"); let m; while ((m = re.exec(out))) r.push(JSON.parse(m[1])); return r; };

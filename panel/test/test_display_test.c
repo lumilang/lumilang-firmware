@@ -351,21 +351,21 @@ static void test_phases(void)
     finish_test();
 }
 
-/* A round 1.28" glass at 265 dpi: TOUCH.md's 7 mm is 73 px, its 2 mm gap 21 px. */
+/* A round 1.28" glass at 188 dpi: TOUCH.md's 7 mm is 52 px, its 2 mm gap 15 px. */
 static void test_round_strip(void)
 {
     screen_width = screen_height = 240;
     screen_round = true;
-    screen_dpi = 265;
+    screen_dpi = 188;
     display_test_start(DISPLAY_TEST_ALIGN);
-    expect(strip_up() && shows("\"min_width\":73,\"min_height\":73") && shows("\"gap\":21") && shows("\"width\":175,\"height\":81"),
+    expect(strip_up() && shows("\"min_width\":52,\"min_height\":52") && shows("\"gap\":15") && shows("\"width\":127,\"height\":60"),
            "round: two 7 mm controls 2 mm apart");
     expect(shows(DISPLAY_TEST_VERB ".next\"") && shows(DISPLAY_TEST_VERB ".close\"") && !shows(DISPLAY_TEST_VERB ".previous\""),
            "round: next and close, no previous");
     expect(strstr(loaded, "\"id\":\"display_test_mode\"") < strstr(loaded, "\"id\":\"display_test_strip\"") && shows("Align 1/6"),
            "round: the mode's name, above the controls");
-    /* the inscribed square's bottom is 240 - (240 - 169) / 2 = 205; the strip's centre 205 - 81 + 40 = 164 px */
-    expect(strip_centre() > 68.32 && strip_centre() < 68.34, "round: the strip stands on the inscribed square's bottom");
+    /* the inscribed square's bottom is 240 - (240 - 169) / 2 = 205; the strip's centre 205 - 60 + 30 = 175 px */
+    expect(strip_centre() > 72.91 && strip_centre() < 72.93, "round: the strip stands on the inscribed square's bottom");
     finish_test();
     display_test_set_settings_hook(hook);
     display_test_start(DISPLAY_TEST_ALIGN);

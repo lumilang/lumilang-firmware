@@ -30,7 +30,7 @@ sys.path.insert(0, str(HERE))
 from render_test_util import ROOT, render_binary  # noqa: E402
 
 PANELS = (("320x240", 167, "rect"), ("480x320", 165, "rect"), ("800x480", 133, "rect"),
-          ("240x240", 265, "round"), ("466x466", 461, "round"))
+          ("240x240", 188, "round"), ("466x466", 461, "round"))
 EXACT = ["lumilang/fixtures/" + n + ".lumi.json" for n in (
     "layout_align_col", "layout_align_row", "layout_classes", "layout_justify_col", "layout_justify_row",
     "layout_mm", "layout_wrap", "overflow", "components_keys", "h_expr", "line_points_expr")]

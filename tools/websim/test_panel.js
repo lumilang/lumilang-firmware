@@ -69,7 +69,7 @@ const EX = join(ROOT, "lumilang", "examples", "watch-launcher");
 const DOC = readFileSync(join(EX, "watch-launcher.lumi.json"), "utf8");
 const STATE = readFileSync(join(EX, "watch-launcher.state.json"), "utf8");
 const VERBS = JSON.parse(STATE).verbs;
-const GEO = { w: 240, h: 240, dpi: 265, shape: "round" };
+const GEO = { w: 240, h: 240, dpi: 188, shape: "round" };
 const module = await WebAssembly.compile(readFileSync(wasm));
 
 check(JSON.stringify(viewport({ innerWidth: 800.6, innerHeight: 480 }))
@@ -104,7 +104,7 @@ check(built.length === 1 && built[0].t === "built" && built[0].id === "watch_lau
 const tree = panel.tree(), widgets = Object.fromEntries(tree.map((w) => [w.name, w]));
 const probe = await resident(module, { env: ["LUMILANG_THEME=hearth-dark"] });
 probe.files.set("doc.lumi.json", new TextEncoder().encode(DOC));
-probe.files.set("cmd", new TextEncoder().encode(["--size", "240x240", "--dpi", "265", "--shape", "round",
+probe.files.set("cmd", new TextEncoder().encode(["--size", "240x240", "--dpi", "188", "--shape", "round",
     "--nav", "gesture", "--scale", "1", "--tick", "1000", "--seed", "1", "--doc", "/doc.lumi.json",
     "--state", STATE, "--raw", "/f"].join("\0")));
 const probed = probe.call();

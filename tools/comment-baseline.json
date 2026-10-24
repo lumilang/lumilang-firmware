@@ -372,12 +372,6 @@
    "lines": 40,
    "words": 439
   },
-  "boards/dis03024h.yml::3948420821": {
-   "file": "boards/dis03024h.yml",
-   "line": 1,
-   "lines": 20,
-   "words": 187
-  },
   "boards/dis08070h.yml::324d0dec5b": {
    "file": "boards/dis08070h.yml",
    "line": 1,
@@ -1433,12 +1427,6 @@
    "line": 80,
    "lines": 21,
    "words": 227
-  },
-  "panel/main/panel_config.c::7a2390d514": {
-   "file": "panel/main/panel_config.c",
-   "line": 1514,
-   "lines": 16,
-   "words": 167
   },
   "panel/main/panel_config.c::c3f5804b3f": {
    "file": "panel/main/panel_config.c",

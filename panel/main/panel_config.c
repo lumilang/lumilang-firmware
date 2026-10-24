@@ -1512,21 +1512,9 @@ void panel_config_report(const panel_config_t *c)
 }
 
 /* @req UI-1 @req HW-11
- *
- * Density, which is the unit lumilang/TOUCH.md is written in.
- *
- * A touch target is a property of the finger and not of the framebuffer, so
- * the guide states sizes in millimetres and something has to convert them. The
- * arithmetic is the diagonal in pixels over the diagonal in inches; the only
- * interesting part is where the diagonal in inches comes from, and what
- * happens when the board never said how big it is.
- *
- * 150 is mid-range for the rectangular boards this project owns - they measure
- * 167, 165 and 133 - so a panel that was never told still lays out sensibly.
- * It is wrong for a round panel by a factor of three, which is exactly why it
- * is logged rather than assumed quietly: on a 1.43" AMOLED the true density is
- * 461, and a target sized against 150 comes out at a quarter of a fingertip.
- */
+ * Density for lumilang/TOUCH.md's millimetres: diagonal pixels over diagonal inches. The 150 dpi default suits
+ * the rectangular boards (133-167) and is under a third of a 1.43" round AMOLED's 461, so an unsized panel is
+ * logged, never quiet. */
 
 /* The diagonal in millimetres: Pythagoras on the width-and-height pair, else `dmm`, else 0; one density for the panel,
  * which is what lumilang_set_dpi() takes. */
