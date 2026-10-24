@@ -9,16 +9,7 @@
  * none, so two bugs that are only visible together (cap_https.c's read loop
  * and json_stream.h's json_stream_end(), which say why) shipped.
  *
- *   JSONSL=$(python3 ../../tools/fetchdep.py ../plugins/json-stream/deps/jsonsl.json)
- *   cc -Wall -Wextra -Werror -o test_https_json test_https_json.c \
- *      ../plugins/https-json/https_json.c \
- *      ../plugins/json-stream/json_stream.c "$JSONSL/jsonsl.c" \
- *      ../host/fakes/fake_cap_https.c ../host/fakes/fake_cap_tcp.c \
- *      ../host/fakes/fake_reset.c \
- *      -I../plugins/https-json/include -I../plugins/json-stream/include \
- *      -I"$JSONSL" \
- *      -I../caps/cap_https/include -I../caps/cap_tcp/include \
- *      -I../host/shim -I../host/fakes
+ * Built and run by host_tests.sh.
  */
 #include <stdio.h>
 #include <string.h>

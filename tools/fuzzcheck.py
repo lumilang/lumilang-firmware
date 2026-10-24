@@ -23,7 +23,7 @@ their own checks rather than a file someone has to know to look for:
                     samsung_proto.c - bytes off a real network device
     ws_wire         plugin/test/fuzz_ws_wire.py         plugin/caps/cap_ws/ws_wire.c -
                     the websocket wire format test_ws_wire.c exercises
-    json_stream     plugin/test/fuzz_json_stream.py     plugin/plugins/json-stream/ -
+    json_stream     plugin/test/fuzz_json_stream.py     panel/components/json_stream/ -
                     the streaming JSON query reader; named only, never in the
                     default set (fuzz.yml's `targets` input runs it)
     lumilang_doc, lumilang_state, lumilang_image, lumilang_scene3d, lumilang_expr

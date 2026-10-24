@@ -3,8 +3,8 @@
 # send_key(), transcribed; the protocol half it needs - what the channel's
 # first message means, what each outcome does to a pairing - is the
 # samsung-proto library plugin, which the shim links against and the module
-# cannot, because it parses with cJSON and there is no libc under
-# --target=wasm32 -nostdlib for cJSON to be built against.
+# cannot, because it reads JSON with json-stream and there is no libc under
+# --target=wasm32 -nostdlib for json-stream to be built against.
 #
 # The build line is written out here rather than included from another plugin:
 # plugin/test/test_wasm_conformance.py builds every module by reading the

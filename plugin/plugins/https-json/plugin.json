@@ -8,8 +8,7 @@
   "symbol": "https_json_plug_api",
   "summary": "Fetch a URL and get back just the fields a caller named, in memory that does not grow with the response.",
   "requires": [
-    { "cap": "https", "range": "^1.2" },
-    { "cap": "jsonquery", "range": "^1.0" }
+    { "cap": "https", "range": "^1.2" }
   ],
   "provides": [
     {
@@ -24,9 +23,12 @@
     "origin": "generated",
     "request": "issue #456 / PLG-58 / PLG-59's own task: the plugin-facing ergonomic entry point composing cap_https's new streaming transport with json-stream's path-query engine, so a plugin author names paths and gets values without touching either underneath.",
     "source": "plugin/plugins/https-json",
-    "derived_from": ["plugin/caps/cap_https/include/cap_https.h", "plugin/plugins/json-stream/include/json_stream.h"],
+    "derived_from": ["plugin/caps/cap_https/include/cap_https.h", "panel/components/json_stream/include/json_stream.h"],
     "tested_against": ["a real HTTPS round trip against a synthetic large/paginated JSON response, proving flat memory regardless of total response size - see the PLG-58/PLG-59 PR description for the numbers"],
     "note": "Deliberately the only file that references both cap_https.h and json_stream.h - a correction mid-task from the owner after an earlier draft folded the JSON-query logic directly into cap_https itself. Losing this plugin costs a caller a few lines of glue (cap_https_get_stream() + json_stream_open() directly), not a redesign of either piece underneath. https_json_wasm.h is the same capability's module-facing half, and the first such bridge published by a plugin rather than a capability under plugin/caps/. It exists because cap_https's own bridge cannot serve device info: cap_https refuses a reply that does not fit the caller's buffer, and a real Samsung set's /api/v2/ answers 1276 bytes (PLG-19, #459) - which is why this plugin's streaming get was reached for in the first place. Only `get` is bridged; nothing in this tree posts JSON from a module, and wasmcheck.py refuses a table granting an entry no module imports."
   },
-  "runtime_bounds": "One json_stream_t (bounded by JSON_STREAM_MAX_PATHS/MAX_LEVELS) plus one HTTPS_JSON_VALUE_MAX scratch buffer per call - flat regardless of the fetched document's size (PLG-57)."
+  "runtime_bounds": "One json_stream_t (bounded by HTTPS_JSON_MAX_PATHS and JSON_STREAM_MAX_LEVELS) plus one HTTPS_JSON_VALUE_MAX scratch buffer per call - flat regardless of the fetched document's size (PLG-57).",
+  "uses": [
+    { "header": "json_stream.h", "why": "json-stream, the panel's JSON reader (PLG-59): an ESP-IDF component in every panel image (panel/components/json_stream), so it is linked, not composed. It turns bytes the plugin already holds into values and reaches no network or hardware." }
+  ]
 }

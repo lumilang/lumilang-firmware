@@ -3,28 +3,13 @@
  *
  * https_json_wasm.h's four entries, held up against a fake `https`.
  *
- *     cc -Wall -Wextra -Werror -o test_https_json_wasm test_https_json_wasm.c \
- *        ../plugins/https-json/https_json.c \
- *        ../plugins/json-stream/json_stream.c \
- *        ../plugins/json-stream/third_party/jsonsl/jsonsl.c \
- *        ../caps/cap_wasm/cap_wasm_async.c \
- *        ../host/fakes/fake_cap_wasm.c ../host/fakes/fake_cap_https.c \
- *        ../host/fakes/fake_cap_tcp.c ../host/fakes/fake_reset.c \
- *        -I../plugins/https-json/include -I../plugins/json-stream/include \
- *        -I../plugins/json-stream/third_party/jsonsl \
- *        -I../caps/cap_https/include -I../caps/cap_wasm/include \
- *        -I../caps/cap_tcp/include -I../host/shim -I../host/fakes -lpthread
- *     ./test_https_json_wasm
+ * Built and run by host_tests.sh.
  *
- * What this proves, and the one thing it cannot. The work function is called
- * directly rather than through cap_https_json_wasm_get(), the public entry
- * that suspends the module, for the reason test_cap_https_wasm.c's own header
- * gives: fake_cap_wasm.c's cap_wasm_suspend always answers false, modelling
- * no interpreter to unwind. The suspend/resume dance is generic machinery
- * already proven elsewhere; what is local to THIS bridge is the argument
- * split, the found-count, the select/value read-out, and that a reply far
- * larger than any buffer in the chain still yields its fields - which is the
- * whole reason this bridge exists rather than cap_https's.
+ * The work function is called directly, not through cap_https_json_wasm_get(),
+ * because fake_cap_wasm.c's cap_wasm_suspend always answers false (no
+ * interpreter to unwind; see test_cap_https_wasm.c). What is local to this
+ * bridge is checked: the argument split, the found-count, the select/value
+ * read-out, and that a reply larger than any buffer still yields its fields.
  */
 #include <stdio.h>
 #include <string.h>

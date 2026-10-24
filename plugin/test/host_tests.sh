@@ -186,16 +186,16 @@ run test_cap_ssdp_wasm
 LWJSON=$(python3 ../../tools/fetchdep.py ../../lumilang/engine/deps/lwjson.json)
 LWJSON_INC="$LWJSON/lwjson/src/include"
 $CC -o "$OUT/test_json_stream" test_json_stream.c \
-    ../plugins/json-stream/json_stream.c \
-    -I../plugins/json-stream/include -I"$LWJSON_INC"
+    ../../panel/components/json_stream/json_stream.c \
+    -I../../panel/components/json_stream/include -I"$LWJSON_INC"
 run test_json_stream
 
 # display-fleet#922 regression: the exact bytes that walked jsonsl.c:441 one
 # past the "true" literal (a `true` value with an embedded NUL after it).
 # Must parse with no OOB (ASan/UBSan) and refuse the NUL as malformed.
 $CC -o "$OUT/test_json_stream_oob_922" test_json_stream_oob_922.c \
-    ../plugins/json-stream/json_stream.c \
-    -I../plugins/json-stream/include -I"$LWJSON_INC"
+    ../../panel/components/json_stream/json_stream.c \
+    -I../../panel/components/json_stream/include -I"$LWJSON_INC"
 run test_json_stream_oob_922
 
 # display-fleet#922: the nst/JSONTestSuite conformance corpus through
@@ -205,8 +205,8 @@ run test_json_stream_oob_922
 if [ "$MODE" = all ]; then
 CORPUS=$(python3 ../../tools/fetchdep.py ../../panel/test/deps/jsontestsuite.json)
 $CC -o "$OUT/test_json_stream_suite" test_json_stream_suite.c \
-    ../plugins/json-stream/json_stream.c \
-    -I../plugins/json-stream/include -I"$LWJSON_INC"
+    ../../panel/components/json_stream/json_stream.c \
+    -I../../panel/components/json_stream/include -I"$LWJSON_INC"
 "$OUT/test_json_stream_suite" "$CORPUS/test_parsing"
 echo "== test_json_stream_suite"
 fi
@@ -233,10 +233,10 @@ fi
 # piece had a test; the seam had none.
 $CC -o "$OUT/test_https_json" test_https_json.c \
     ../plugins/https-json/https_json.c \
-    ../plugins/json-stream/json_stream.c \
+    ../../panel/components/json_stream/json_stream.c \
     ../host/fakes/fake_cap_https.c ../host/fakes/fake_cap_tcp.c \
     ../host/fakes/fake_reset.c \
-    -I../plugins/https-json/include -I../plugins/json-stream/include \
+    -I../plugins/https-json/include -I../../panel/components/json_stream/include \
     -I"$LWJSON_INC" \
     -I../caps/cap_https/include -I../caps/cap_tcp/include \
     -I../host/shim -I../host/fakes
@@ -293,20 +293,27 @@ run test_cap_https_wasm
 # directly for the reason test_cap_https_wasm.c's header gives.
 $CC -o "$OUT/test_https_json_wasm" test_https_json_wasm.c \
     ../plugins/https-json/https_json.c \
-    ../plugins/json-stream/json_stream.c \
+    ../../panel/components/json_stream/json_stream.c \
     ../caps/cap_wasm/cap_wasm_async.c \
     ../host/fakes/fake_cap_wasm.c ../host/fakes/fake_cap_https.c \
     ../host/fakes/fake_cap_tcp.c ../host/fakes/fake_reset.c \
-    -I../plugins/https-json/include -I../plugins/json-stream/include \
+    -I../plugins/https-json/include -I../../panel/components/json_stream/include \
     -I"$LWJSON_INC" \
     -I../caps/cap_https/include -I../caps/cap_wasm/include \
     -I../caps/cap_tcp/include -I../host/shim -I../host/fakes -lpthread
 run test_https_json_wasm
 
 $CC -o "$OUT/test_samsung_proto" test_samsung_proto.c ../plugins/samsung-proto/samsung_proto.c \
-    ../plugins/json-stream/json_stream.c -I../plugins/samsung-proto/include \
-    -I../plugins/json-stream/include -I"$LWJSON_INC"
+    ../../panel/components/json_stream/json_stream.c -I../plugins/samsung-proto/include \
+    -I../../panel/components/json_stream/include -I"$LWJSON_INC"
 run test_samsung_proto
+
+# @req HW-39 @req DEV-21: dn/setup/proof read with json-stream, refused 17 levels deep.
+$CC -o "$OUT/test_proof_read" ../../panel/test/test_proof_read.c ../../panel/main/proof_read.c \
+    ../../probe/components/board_fp/bfp_proof.c ../../panel/components/json_stream/json_stream.c \
+    -I../../panel/main -I../../probe/components/board_fp/include \
+    -I../../panel/components/json_stream/include -I"$LWJSON_INC"
+run test_proof_read
 
 CJSON="${CJSON_DIR:-$(python3 ../../tools/fetchdep.py ../plugins/samsung-proto/deps/cjson.json)}"
 
@@ -363,14 +370,14 @@ $CC -pthread -std=gnu17 -o "$OUT/test_samsung_tv_wasm_settled" \
     ../host/fakes/fake_cap_https.c ../host/fakes/fake_cap_tcp.c \
     ../host/core/host_shim.c ../host/core/host_tasks.c \
     ../host/fakes/fake_reset.c ../host/platform/fake_platform_reset.c \
-    ../plugins/json-stream/json_stream.c \
+    ../../panel/components/json_stream/json_stream.c \
     -I../plugins/samsung-tv-wasm -I../plugins/samsung-proto/include \
     -I../caps/cap_wasm/include -I../caps/cap_control/include \
     -I../caps/cap_ws/include -I../caps/cap_keep/include \
     -I../caps/cap_https/include -I../caps/cap_tcp/include \
     -I../../panel/components/plug/include \
     -I../host/shim -I../host/core -I../host/fakes -I../host/platform \
-    -I../plugins/json-stream/include -I"$LWJSON_INC"
+    -I../../panel/components/json_stream/include -I"$LWJSON_INC"
 run test_samsung_tv_wasm_settled
 
 # LAB-13: reply routing across real threads - fn only on the bound thread, borrowers queue (display-fleet#3330).

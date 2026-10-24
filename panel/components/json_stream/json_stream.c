@@ -1,13 +1,6 @@
-/* @req PLG-59
- *
- * json-stream on MaJerle/lwjson's stream parser (display-fleet#922), compiled
- * into this TU with its own limits and renamed symbols so luminode.c's copy
- * coexists. Each query path counts how many of its leading segments match the
- * parser's position; a member name is compared chunk by chunk, escapes as
- * written. lwjson keeps escapes raw and takes any run of non-delimiters as a
- * number, so this file checks both and decodes a delivered string. Hazard:
- * lwjson refuses a bare root scalar; json_stream_end() reports it unfinished.
- */
+/* @req PLG-59: json-stream on lwjson's stream parser, its own copy (js_lwjson_*, limits sized for a 450 B heap; #3234).
+ * Lwjson keeps escapes raw and takes any non-delimiter run as a number: names and strings are decoded and checked here.
+ * Hazard: lwjson refuses a bare root scalar, so json_stream_end() reports it unfinished. */
 #include "json_stream.h"
 
 #include <stdint.h>
@@ -49,12 +42,14 @@ struct json_stream {
     /* The one in-flight string value (lwjson delivers a long one in several
      * chunks, each its own event, the last flagged is_last). */
     bool    str_open;
+    bool    str_trunc;
+    bool    key_open;
     int     str_idx;     /* matched path index, or -1 while discarding */
     size_t  str_len;
-    bool    str_trunc;
 
-    size_t   key_length;     /* bytes of the member name arriving so far */
+    size_t   key_length;     /* decoded bytes of the member name arriving so far */
     uint16_t escape_unit;    /* the \u code unit being read */
+    uint16_t high_unit;      /* the high surrogate waiting for its low one */
     uint8_t  escape_step;    /* 0 none, 1 after a backslash, 2-5 in a \u with step - 2 digits read */
     bool     want_low;       /* a high surrogate was read; a low one must follow */
     bool     value_string;   /* what json_stream_value_is_string() answers */
@@ -147,27 +142,6 @@ static void on_array(json_stream_t *js)
     }
 }
 
-/* One chunk of a member name; on its last, a path whose next segment equals the whole name matches one deeper. */
-static void on_key_chunk(json_stream_t *js, const lwjson_stream_parser_t *parser)
-{
-    size_t depth = settle(js), length;
-    bool first = js->key_length == 0;
-    for (size_t index = 0; index < js->path_count; index++) {
-        query_path_t *path = &js->paths[index];
-        if (path->matched != depth || depth >= path->segments) {
-            continue;
-        }
-        const char *name = segment(path->text, depth, &length);
-        path->key_equal = (first || path->key_equal) && js->key_length + parser->data.str.buff_pos <= length
-                          && !memcmp(name + js->key_length, parser->data.str.buff, parser->data.str.buff_pos);
-        if (parser->data.str.is_last && path->key_equal
-            && js->key_length + parser->data.str.buff_pos == length && !(length == 1 && name[0] == '^')) {
-            path->matched++;
-        }
-    }
-    js->key_length = parser->data.str.is_last ? 0 : js->key_length + parser->data.str.buff_pos;
-}
-
 /* A hex digit's value, or 16 for any other byte. */
 static unsigned hex_digit(char byte)
 {
@@ -176,107 +150,123 @@ static unsigned hex_digit(char byte)
          : lower >= 'a' && lower <= 'f' ? (unsigned) (lower - 'a' + 10) : 16;
 }
 
-/* One byte of a string or key body against JSON's escape grammar, as cJSON
- * reads it: \u code units pair into surrogates or are refused. False on a
- * byte that breaks it. */
-static bool escape_byte(json_stream_t *js, char byte)
+/* `point` as UTF-8 into `out`; how many bytes. */
+static int utf8_put(unsigned long point, char *out)
+{
+    if (point < 0x80) {
+        out[0] = (char) point;
+        return 1;
+    }
+    int count = point < 0x800 ? 2 : point < 0x10000 ? 3 : 4;
+    for (int at = count - 1; at > 0; at--, point >>= 6) {
+        out[at] = (char) (0x80 | (point & 0x3F));
+    }
+    static const unsigned char lead[] = {0, 0, 0xC0, 0xE0, 0xF0};
+    out[0] = (char) (lead[count] | point);
+    return count;
+}
+
+/* What `\byte` stands for, or 0 where JSON allows no such escape. */
+static char simple_escape(char byte)
+{
+    for (const char *pair = "\"\"\\\\//b\bf\fn\nr\rt\t"; *pair; pair += 2) {
+        if (*pair == byte) {
+            return pair[1];
+        }
+    }
+    return 0;
+}
+
+/* A \u code unit just completed: -1 for a lone low or an unpaired high
+ * surrogate, 0 while a high one waits, else the bytes it decodes to. */
+static int code_unit(json_stream_t *js, char *out)
+{
+    unsigned unit = js->escape_unit;
+    bool low = unit >= 0xDC00 && unit <= 0xDFFF;
+    if (js->want_low != low) {
+        return -1;
+    }
+    js->want_low = unit >= 0xD800 && unit <= 0xDBFF;
+    if (js->want_low) {
+        js->high_unit = (uint16_t) unit;
+        return 0;
+    }
+    return utf8_put(low ? 0x10000 + ((unsigned long) (js->high_unit - 0xD800) << 10) + (unit - 0xDC00) : unit, out);
+}
+
+/* One byte of a string or name body against JSON's escape grammar, as cJSON
+ * reads it. -1 on a byte that breaks it, else how many decoded bytes it
+ * completes into `out`. */
+static int escape_byte(json_stream_t *js, char byte, char *out)
 {
     if (js->escape_step == 0) {
         js->escape_step = byte == '\\';
-        return byte == '\\' || !js->want_low;
+        out[0] = byte;
+        return byte == '\\' ? 0 : js->want_low ? -1 : 1;
     }
     if (js->escape_step == 1) {
         js->escape_step = byte == 'u' ? 2 : 0;
         js->escape_unit = 0;
-        return byte == 'u' || (!js->want_low && byte && strchr("\"\\/bfnrt", byte));
+        out[0] = simple_escape(byte);
+        return byte == 'u' ? 0 : out[0] && !js->want_low ? 1 : -1;
     }
     unsigned digit = hex_digit(byte);
     if (digit == 16) {
-        return false;
+        return -1;
     }
     js->escape_unit = (uint16_t) (js->escape_unit * 16 + digit);
     if (++js->escape_step < 6) {
-        return true;
+        return 0;
     }
     js->escape_step = 0;
-    bool low = js->escape_unit >= 0xDC00 && js->escape_unit <= 0xDFFF;
-    if (js->want_low != low) {
+    return code_unit(js, out);
+}
+
+/* The longest a chunk decodes to: the chunk, plus a code point an escape begun in the last chunk completes. */
+#define DECODED_CHUNK_MAX (LWJSON_CFG_STREAM_STRING_MAX_LEN + 4)
+
+/* A string or name chunk, escapes resolved into `out`: its decoded length, or
+ * -1 on a bad escape or a last chunk ending inside one. */
+static int decode_chunk(json_stream_t *js, const lwjson_stream_parser_t *parser, char *out)
+{
+    int length = 0;
+    for (size_t offset = 0; offset < parser->data.str.buff_pos; offset++) {
+        int count = escape_byte(js, parser->data.str.buff[offset], out + length);
+        if (count < 0) {
+            return -1;
+        }
+        length += count;
+    }
+    return parser->data.str.is_last && (js->escape_step || js->want_low) ? -1 : length;
+}
+
+/* One chunk of a member name; on its last, a path whose next segment equals
+ * the whole decoded name matches one deeper. False on a bad escape. */
+static bool on_key_chunk(json_stream_t *js, const lwjson_stream_parser_t *parser)
+{
+    char decoded[DECODED_CHUNK_MAX];
+    int count = decode_chunk(js, parser, decoded);
+    if (count < 0) {
         return false;
     }
-    js->want_low = js->escape_unit >= 0xD800 && js->escape_unit <= 0xDBFF;
+    size_t depth = settle(js), length, arrived = (size_t) count;
+    bool first = !js->key_open;
+    for (size_t index = 0; index < js->path_count; index++) {
+        query_path_t *path = &js->paths[index];
+        if (path->matched != depth || depth >= path->segments) {
+            continue;
+        }
+        const char *name = segment(path->text, depth, &length);
+        path->key_equal = (first || path->key_equal) && js->key_length + arrived <= length
+                          && !memcmp(name + js->key_length, decoded, arrived);
+        if (parser->data.str.is_last && path->key_equal
+            && js->key_length + arrived == length && !(length == 1 && name[0] == '^')) {
+            path->matched++;
+        }
+    }
+    js->key_open = !parser->data.str.is_last;
+    js->key_length = js->key_open ? js->key_length + arrived : 0;
     return true;
-}
-
-/* A string or key chunk's bytes through escape_byte(); its last chunk must
- * not end inside an escape or after an unpaired high surrogate. */
-static bool escapes_valid(json_stream_t *js, const lwjson_stream_parser_t *parser)
-{
-    for (size_t offset = 0; offset < parser->data.str.buff_pos; offset++) {
-        if (!escape_byte(js, parser->data.str.buff[offset])) {
-            return false;
-        }
-    }
-    return !parser->data.str.is_last || (js->escape_step == 0 && !js->want_low);
-}
-
-static unsigned hex_unit(const char *text)
-{
-    unsigned unit = 0;
-    for (int digit = 0; digit < 4; digit++) {
-        unit = unit * 16 + hex_digit(text[digit]);
-    }
-    return unit;
-}
-
-/* Resolve the escapes of an already-checked string in place, to UTF-8; an
- * escape cut by a truncated capture is dropped. The decoded length. */
-static size_t decode_escapes(char *text, size_t length)
-{
-    size_t out = 0, at = 0;
-    while (at < length) {
-        if (text[at] != '\\') {
-            text[out++] = text[at++];
-            continue;
-        }
-        if (at + 1 >= length) {
-            break;
-        }
-        char kind = text[at + 1];
-        if (kind != 'u') {
-            const char *pair = strchr("b\bf\fn\nr\rt\t", kind);
-            text[out++] = pair ? pair[1] : kind;
-            at += 2;
-            continue;
-        }
-        if (at + 6 > length) {
-            break;
-        }
-        unsigned long point = hex_unit(text + at + 2);
-        if (point >= 0xD800 && point <= 0xDBFF) {
-            if (at + 12 > length) {
-                break;
-            }
-            point = 0x10000 + ((point - 0xD800) << 10) + (hex_unit(text + at + 8) - 0xDC00);
-            at += 6;
-        }
-        at += 6;
-        if (point < 0x80) {
-            text[out++] = (char) point;
-        } else if (point < 0x800) {
-            text[out++] = (char) (0xC0 | point >> 6);
-            text[out++] = (char) (0x80 | (point & 0x3F));
-        } else if (point < 0x10000) {
-            text[out++] = (char) (0xE0 | point >> 12);
-            text[out++] = (char) (0x80 | (point >> 6 & 0x3F));
-            text[out++] = (char) (0x80 | (point & 0x3F));
-        } else {
-            text[out++] = (char) (0xF0 | point >> 18);
-            text[out++] = (char) (0x80 | (point >> 12 & 0x3F));
-            text[out++] = (char) (0x80 | (point >> 6 & 0x3F));
-            text[out++] = (char) (0x80 | (point & 0x3F));
-        }
-    }
-    return out;
 }
 
 static size_t digit_run(const char *text, size_t length, size_t at)
@@ -330,9 +320,15 @@ static void capture(json_stream_t *js, const char *src, size_t n, bool *trunc,
 }
 
 /* A string value arrives as one or more chunks, the last flagged is_last.
- * Decide the match on the first chunk; the stack does not move across the rest. */
-static void on_string_chunk(json_stream_t *js, const lwjson_stream_parser_t *p)
+ * Decide the match on the first chunk; the stack does not move across the rest.
+ * False on a bad escape. */
+static bool on_string_chunk(json_stream_t *js, const lwjson_stream_parser_t *parser)
 {
+    char decoded[DECODED_CHUNK_MAX];
+    int count = decode_chunk(js, parser, decoded);
+    if (count < 0) {
+        return false;
+    }
     if (!js->str_open) {
         js->str_open = true;
         js->str_idx = match_current(js);
@@ -340,17 +336,16 @@ static void on_string_chunk(json_stream_t *js, const lwjson_stream_parser_t *p)
         js->str_trunc = false;
     }
     if (js->str_idx >= 0) {
-        capture(js, p->data.str.buff, p->data.str.buff_pos, &js->str_trunc,
-                &js->str_len);
+        capture(js, decoded, (size_t) count, &js->str_trunc, &js->str_len);
     }
-    if (p->data.str.is_last) {
+    if (parser->data.str.is_last) {
         if (js->str_idx >= 0 && js->on_value) {
             js->value_string = true;
-            js->on_value(js->value_ctx, (size_t) js->str_idx, js->scratch,
-                         decode_escapes(js->scratch, js->str_len), js->str_trunc);
+            js->on_value(js->value_ctx, (size_t) js->str_idx, js->scratch, js->str_len, js->str_trunc);
         }
         js->str_open = false;
     }
+    return true;
 }
 
 /* A primitive (true/false/null/number) arrives whole, its text in prim.buff. */
@@ -377,33 +372,24 @@ static size_t containers_open(const lwjson_stream_parser_t *parser)
     return open;
 }
 
-/* What lwjson takes and JSON does not: a bad escape in a string or name, a number outside RFC 8259. */
-static bool token_valid(json_stream_t *js, const lwjson_stream_parser_t *parser, lwjson_stream_type_t type)
-{
-    if (type == LWJSON_STREAM_TYPE_STRING || type == LWJSON_STREAM_TYPE_KEY) {
-        return escapes_valid(js, parser);
-    }
-    return type != LWJSON_STREAM_TYPE_NUMBER || number_valid(parser->data.prim.buff, parser->data.prim.buff_pos);
-}
-
 static void on_event(lwjson_stream_parser_t *p, lwjson_stream_type_t type)
 {
     json_stream_t *js = lwjson_stream_get_user_data(p);
     if (js->error) {
         return;
     }
-    if (!token_valid(js, p, type)) {
-        js->error = true;
-    } else if (type == LWJSON_STREAM_TYPE_OBJECT || type == LWJSON_STREAM_TYPE_ARRAY) {
+    if (type == LWJSON_STREAM_TYPE_OBJECT || type == LWJSON_STREAM_TYPE_ARRAY) {
         js->started = true;
         js->error = containers_open(p) >= JSON_STREAM_MAX_LEVELS;
         if (type == LWJSON_STREAM_TYPE_ARRAY) {
             on_array(js);
         }
     } else if (type == LWJSON_STREAM_TYPE_KEY) {
-        on_key_chunk(js, p);
+        js->error = !on_key_chunk(js, p);
     } else if (type == LWJSON_STREAM_TYPE_STRING) {
-        on_string_chunk(js, p);
+        js->error = !on_string_chunk(js, p);
+    } else if (type == LWJSON_STREAM_TYPE_NUMBER && !number_valid(p->data.prim.buff, p->data.prim.buff_pos)) {
+        js->error = true;   /* lwjson takes any run of non-delimiters as a number */
     } else if (type == LWJSON_STREAM_TYPE_TRUE || type == LWJSON_STREAM_TYPE_FALSE
                || type == LWJSON_STREAM_TYPE_NULL || type == LWJSON_STREAM_TYPE_NUMBER) {
         on_primitive(js, p);

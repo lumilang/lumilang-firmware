@@ -32,7 +32,7 @@ sys.path.insert(0, str(ROOT / "plugin" / "host"))
 import fuzz_seed  # noqa: E402
 
 PLUGIN_DIR = ROOT / "plugin" / "plugins" / "samsung-proto"
-JSON_STREAM_DIRECTORY = ROOT / "plugin" / "plugins" / "json-stream"
+JSON_STREAM_DIRECTORY = ROOT / "panel" / "components" / "json_stream"
 SOURCES = [
     HERE / "fuzz_samsung_proto.c",
     PLUGIN_DIR / "samsung_proto.c",

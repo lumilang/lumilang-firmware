@@ -78,23 +78,12 @@ esp_err_t cap_https_post(const char *url, const char *content_type,
 /* ------------------------------------------------------------ streaming
  *
  * @req PLG-58, issue #456. Everything above refuses a response that does not
- * fit a caller's buffer, which is right for a caller that has to hold the
- * whole thing - but it makes every caller bet on a size ceiling for a
- * third-party API this project does not control (PLG-57). This is the same
- * capability, still moving bytes for one HTTP(S) request and nothing else,
- * with a mode that does not need that bet: the response is handed to a sink
- * as it arrives, in pieces no larger than this capability's own internal
- * read buffer, so a caller that only wants to look at what streams past -
- * not hold it - never sizes a buffer to a guess about the far end.
- *
- * This stays deliberately ignorant of what the bytes mean. A caller that
- * wants named fields out of a JSON reply composes this with
- * plugin/plugins/json-stream's json_stream_feed() itself (see
- * plugin/plugins/json-stream/include/json_stream.h) - that module has no
- * idea this capability exists, and this capability has no idea json-stream
- * exists either. Neither has to change for the other to gain a second kind
- * of caller: an XML/SOAP reader, an MQTT-payload-shaped one, anything that
- * can be fed bytes as they arrive. */
+ * fit a caller's buffer, a bet on a size ceiling of an API this project does
+ * not control (PLG-57). Here the response goes to a sink as it arrives, in
+ * pieces no larger than this capability's read buffer, so a caller that only
+ * looks at what streams past never sizes a buffer to a guess. The bytes stay
+ * meaningless here: a caller wanting JSON fields feeds them to json-stream
+ * (panel/components/json_stream), which knows nothing of this capability. */
 
 /* One piece of the response body, in the order it arrived, with `ctx` as
  * handed to cap_https_get_stream()/post_stream(). `data`/`len` are valid

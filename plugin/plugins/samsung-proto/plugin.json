@@ -8,9 +8,7 @@
   "symbol": "samsung_proto_api",
   "icon": "",
   "summary": "What the Samsung TV protocol decides without a socket: key names and wire messages, what the channel's first message means, and what each outcome does to a stored pairing. No network, no NVS, no FreeRTOS.",
-  "requires": [
-    { "cap": "jsonquery", "range": "^1.1" }
-  ],
+  "requires": [],
   "provides": [
     {
       "cap": "samsung.proto",
@@ -40,5 +38,8 @@
     ],
     "note": "Unchanged code, moved. It was already the half of samsung-tv with no device in it - its own header says so and plugin/test/test_samsung_proto.c already compiled it with cc - so the only thing this changes is that a second plugin can say `requires: [samsung.proto]` instead of reaching across a directory. The split's rule is unchanged and is in samsung_proto.h: this file may be wrong about the TV and the conformance suite against the mock catches that; samsung_tv.c may be wrong about the network and the bench loop catches that."
   },
-  "runtime_bounds": "no allocation of its own beyond json-stream's, which is bounded by the query (two or four paths), not the message, and freed before each call returns; a 192-byte value scratch on the caller's stack; no socket, no task, no NVS key. Every buffer it writes is the caller's and is bounded by the length the caller passes."
+  "runtime_bounds": "no allocation of its own beyond json-stream's, which is bounded by the query (two or four paths), not the message, and freed before each call returns; a 192-byte value scratch on the caller's stack; no socket, no task, no NVS key. Every buffer it writes is the caller's and is bounded by the length the caller passes.",
+  "uses": [
+    { "header": "json_stream.h", "why": "json-stream, the panel's JSON reader (PLG-59): an ESP-IDF component in every panel image (panel/components/json_stream), so it is linked, not composed. It turns bytes the plugin already holds into values and reaches no network or hardware." }
+  ]
 }

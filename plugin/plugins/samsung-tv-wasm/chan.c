@@ -98,8 +98,8 @@ extern int https_why(char *buf, int cap);
  * warning at 64 rather than a hard sixteen, and this table is seventeen. */
 
 /* The plugin's own two. `tv_hello` is samsung_proto.c's tv_parse_hello, called
- * on the host side because it parses JSON with cJSON and a module has no libc
- * for cJSON to be built against. It is a pure byte reduction either way - what
+ * on the host side because it reads JSON with json-stream, which needs libc's
+ * allocator, and a module has none. It is a pure byte reduction either way - what
  * the three outcomes MEAN is decided below, which is the half the audit says
  * cannot leave the module. */
 __attribute__((import_module("env"), import_name("tv_hello")))
@@ -837,8 +837,8 @@ void tv_begin(void)
 /* The other half of tv_begin's token field: the shim calls this with the
  * credential it just decided is current - s_cred.token, after
  * tv_pairing_apply() has run - because the freshly issued token is parsed by
- * tv_hello() on the shim's side (cJSON has no wasm32 -nostdlib build to link
- * against) and this module never otherwise learns its value. */
+ * tv_hello() on the shim's side (json-stream has no wasm32 -nostdlib build to
+ * link against) and this module never otherwise learns its value. */
 __attribute__((export_name("tv_token_set")))
 void tv_token_set(void)
 {

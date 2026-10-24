@@ -357,6 +357,24 @@ static void test_escapes_decoded_at_every_split(void)
     }
 }
 
+/* A member name matches with its escapes resolved, whatever the chunking; a near miss does not. */
+static void test_escaped_names_matched_at_every_split(void)
+{
+    static const char doc[] = "{\"d\\u0069gits\":\"47\",\"long\\u00e4name\\uD83D\\uDE00tail\":1,\"\\u0064igitz\":2}";
+    const char *paths[] = {"/digits", "/long\xc3\xa4name\xf0\x9f\x98\x80tail", "/digitz"};
+    for (size_t chunk_size = 1; chunk_size <= sizeof doc - 1; chunk_size++) {
+        kind_record_t records[3] = {{0}};
+        char scratch[16];
+        records[0].stream = json_stream_open(paths, 3, scratch, sizeof scratch, on_kind, records);
+        feed_chunked(records[0].stream, doc, chunk_size);
+        CHECK(json_stream_end(records[0].stream));
+        CHECK(records[0].hits == 1 && records[0].length == 2 && !memcmp(records[0].text, "47", 2));
+        CHECK(records[1].hits == 1 && records[1].length == 1 && records[1].text[0] == '1');
+        CHECK(records[2].hits == 1 && records[2].length == 1 && records[2].text[0] == '2');
+        json_stream_close(records[0].stream);
+    }
+}
+
 static bool whole_document(const char *doc, size_t chunk_size)
 {
     const char *paths[] = {"/a"};
@@ -450,6 +468,7 @@ int main(void)
     test_nesting_ceiling();
     test_open_refusals();
     test_escapes_decoded_at_every_split();
+    test_escaped_names_matched_at_every_split();
     test_lwjson_leniency_refused();
 
     fprintf(stderr, "%d passed, %d failed\n", g_pass, g_fail);

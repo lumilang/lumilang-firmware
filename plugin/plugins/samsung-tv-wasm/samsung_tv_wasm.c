@@ -116,7 +116,7 @@ static int64_t  s_started_us, s_in_module_us;
 /* The credential, in RAM for the length of this session. tv_pairing_apply()
  * still runs here rather than in the module: it is samsung_proto.c's policy
  * of what a hello outcome MEANS, and the module cannot even see the freshly
- * issued token (h_hello parses it with cJSON, on this side). What changed
+ * issued token (h_hello parses it with json-stream, on this side). What changed
  * with cap_keep_wasm.h is what happens to s_cred.token afterwards - it is
  * synced into the module (tv_token_set) and persisted through `keep` by the
  * module itself (tv_keep_persist), not read or written here directly. */
@@ -149,8 +149,8 @@ static char s_view[640];
 /* ------------------------------------------------------------ the imports */
 
 /* samsung_proto.c's tv_parse_hello, on this side of the boundary because it
- * parses with cJSON and a -nostdlib module has no libc for cJSON to build
- * against. The issued token is kept here for the same reason the parse is. */
+ * reads JSON with json-stream and a -nostdlib module has no libc for it to
+ * build against. The issued token is kept here for the same reason the parse is. */
 static char s_issued[TV_TOKEN_LEN];
 
 static int32_t h_hello(const char *msg)
