@@ -618,7 +618,7 @@ static const field_t FIELDS[] = {
     ROW_NUMBER("rotm", rotation_mount, 0), ROW_NUMBER("rot", rotation, MOUNT), ROW_TEXT("rotby", rotate_by),
     ROW_NUMBER("madctl", madctl, NONE),
     ROW_NUMBER("tsda", touch_sda, NONE), ROW_NUMBER("tscl", touch_scl, NONE), ROW_NUMBER("trst", touch_rst, NONE),
-    ROW_NUMBER("tirq", touch_int, NONE), ROW_NUMBER("tadr", touch_addr, 0),                     /* @req HW-64 */
+    ROW_NUMBER("tirq", touch_int, NONE), ROW_NUMBER("tadr", touch_addr, 0), ROW_NUMBER("thz", touch_clock_hz, 0),   /* @req HW-64 */
     ROW_NUMBER("tcs", touch_cs, NONE), ROW_NUMBER("tmiso", touch_miso, NONE), ROW_LIST("tcal", touch_calibration, NONE),  /* @req HW-40 */
     /* @req HW-11. Absent in an older configuration: a board with no stated physics, which panel_dpi() and
      * panel_shape() say out loud. */

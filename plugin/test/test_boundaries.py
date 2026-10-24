@@ -1237,7 +1237,7 @@ BOARD_ID_BASELINE = {
     "components/board_io/board_io_st7701.c": {"esp32-4848s040c": 1, "waveshare-esp32-s3-smart-86-box": 1},
     "panel/main/board.h": {"dis03024h": 1},
     "panel/main/ctrl_channel.c": {"dlc35010r": 1},
-    "panel/main/panel_display.c": {"waveshare-p4-7b": 2, "nm-epd-420": 1, "trmnl-og-75": 1, "dlc35010r": 3},
+    "panel/main/panel_display.c": {"nm-epd-420": 1, "trmnl-og-75": 1, "dlc35010r": 3},
     "panel/main/panel_input.c": {"dlc35010r": 1},
     "panel/main/panel_xpt2046.c": {"dis03024h": 2},
     "panel/main/setup_pins.h": {"dlc35010r": 1},

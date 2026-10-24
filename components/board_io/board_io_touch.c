@@ -176,7 +176,7 @@ esp_err_t board_io_touch_try(i2c_master_bus_handle_t bus, board_io_touch_kind_t 
 }
 
 board_io_touch_kind_t board_io_touch_open_any(i2c_master_bus_handle_t bus, board_io_touch_kind_t named,
-                                              const board_io_touch_t *config, uint32_t gt911_hz,
+                                              const board_io_touch_t *config, uint32_t clock_hz,
                                               esp_lcd_touch_handle_t *touch)
 {
     board_io_touch_try_t tries[BOARD_IO_TOUCH_TRIES];
@@ -190,7 +190,7 @@ board_io_touch_kind_t board_io_touch_open_any(i2c_master_bus_handle_t bus, board
                      board_io_touch_name(tries[attempt].kind), address);
             continue;
         }
-        one.clock_hz = tries[attempt].kind == BOARD_IO_TOUCH_GT911 ? gt911_hz : 0;
+        one.clock_hz = clock_hz;
         /* @req HW-64. INT only beside a reset it can latch an address for; neither again after the first. */
         one.reset_gpio = tries[attempt].reset ? config->reset_gpio : -1;
         one.interrupt_gpio = one.reset_gpio >= 0 ? config->interrupt_gpio : -1;

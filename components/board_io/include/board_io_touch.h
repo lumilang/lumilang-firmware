@@ -48,8 +48,8 @@ esp_err_t board_io_touch_try(i2c_master_bus_handle_t bus, board_io_touch_kind_t 
 
 /* board_io_touch_tries()'s chain: the named controller first at `config->address` (a name is evidence, the
  * address is what answers), then the others, then a GT911 on its other address, where one with no INT can sit
- * after a cold start. Only the first attempt resets. `gt911_hz` applies to every GT911 try. Each refusal is
- * logged. The kind that answered, UNKNOWN when none did. */
+ * after a cold start. Only the first attempt resets. `clock_hz`, the board's touch bus clock (0: each driver's
+ * default), applies to every try. Each refusal is logged. The kind that answered, UNKNOWN when none did. */
 board_io_touch_kind_t board_io_touch_open_any(i2c_master_bus_handle_t bus, board_io_touch_kind_t named,
-                                              const board_io_touch_t *config, uint32_t gt911_hz,
+                                              const board_io_touch_t *config, uint32_t clock_hz,
                                               esp_lcd_touch_handle_t *touch);

@@ -163,10 +163,6 @@ static esp_err_t expander_start(const panel_config_t *c)
     return board_io_expander_lines_start(&wiring);
 }
 
-/* The board whose measured touch clock this file applies by name. */
-#define WS_P4_7B "waveshare-p4-7b"
-
-
 /* @req HW-15
  *
  * What one pixel costs in the draw buffer: LVGL renders RGB565 here. Every
@@ -1193,12 +1189,14 @@ static void open_touch(const panel_config_t *c)
         .avoid_address = board_io_expander_lines_chip() && c->expander_bus[0] == c->touch_sda && c->expander_bus[1] == c->touch_scl
                              ? board_io_expander_claims(board_io_expander_kind(c->expander)) : 0,
     };
-    /* boards/waveshare-p4-7b.yml measured its GT911 at 400 kHz. */
-    uint32_t gt911_hz = strcmp(c->id, WS_P4_7B) ? 0 : 400000;
+    /* @req HW-64. The board file's touch.freq_hz, as `thz`; 0 leaves each driver's default. */
+    uint32_t clock_hz = c->touch_clock_hz > 0 ? (uint32_t) c->touch_clock_hz : 0;
     board_io_touch_kind_t found = board_io_touch_open_any(bus, board_io_touch_kind(c->touch_controller), &touch,
-                                                          gt911_hz, &s_touch);
+                                                          clock_hz, &s_touch);
     if (found != BOARD_IO_TOUCH_UNKNOWN) {
-        ESP_LOGI(TAG, "touch: %s on sda %d scl %d", board_io_touch_name(found), c->touch_sda, c->touch_scl);
+        /* A line stored before thz has none: the log says so, as the board file's clock no longer applies by id. */
+        ESP_LOGI(TAG, "touch: %s on sda %d scl %d, clock %u Hz (0: the driver's default)", board_io_touch_name(found),
+                 c->touch_sda, c->touch_scl, (unsigned) clock_hz);
         return;
     }
     ESP_LOGW(TAG, "no touch controller answered on sda %d scl %d - carrying on without it",

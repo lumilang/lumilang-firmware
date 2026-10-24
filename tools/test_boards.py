@@ -437,6 +437,37 @@ def check_backlight_pwm():
     check(stating == ["m5stack-tab5", "waveshare-esp32-s3-smart-86-box", "waveshare-p4-7b"], f"the boards that state a backlight PWM changed to {stating}; each needs its own glass test first")
 
 
+def check_touch_clock():
+    """A board file's touch.freq_hz is an I2C clock the schema's `thz` takes, has its source on the same line, sits on an
+    I2C touch bus, and reaches the NVS image and the page's line as thz; a board that states none carries none. @req HW-64"""
+    sys.path.insert(0, str(ROOT / "tools"))
+    import mksite
+    low, high = boardnvs.board_setup.SETUP_FIELDS["thz"]["range"]
+    stating = []
+    for path in sorted((ROOT / "boards").glob("*.yml")):
+        text = path.read_text()
+        board = yaml.safe_load(text) or {}
+        touch = board.get("touch") or {}
+        nvs = {key: value for key, _, value in boardnvs.rows(board)} if (board.get("panel") or {}).get("interface") else {}
+        line = mksite.board_setup(mksite.read_board_text(text), unverified_ok=True) or ""
+        if "freq_hz" not in touch:
+            check(nvs.get("thz", 0) == 0, f"boardnvs: {path.name} states no touch clock and should store none, got {nvs.get('thz')}")
+            check(" thz=" not in line, f"mksite: {path.name} states no touch clock, but its page line carries thz")
+            continue
+        stating.append(board["id"])
+        rate = touch["freq_hz"]
+        check(type(rate) is int and low < rate <= high, f"{path.name}: touch.freq_hz {rate!r} is not a whole number of hertz above {low} up to {high}")
+        check(re.search(r"^\s*freq_hz:[^#\n]*#\s*\S", text, re.M), f"{path.name}: touch.freq_hz needs its source in a comment on its line")
+        check(touch.get("bus") == "i2c", f"{path.name}: touch.freq_hz is an I2C clock, but the touch bus is {touch.get('bus')!r}")
+        check(nvs.get("thz") == rate, f"boardnvs: {path.name} should store thz {rate}, got {nvs.get('thz')}")
+        check(f" thz={rate}" in line, f"mksite: {path.name}'s page line should carry thz={rate}")
+    check(stating == ["esp32-4848s040c", "waveshare-esp32-s3-smart-86-box", "waveshare-p4-7b"],
+          f"the boards that state a touch clock changed to {stating}; each needs its own glass test first")
+    display = (ROOT / "panel" / "main" / "panel_display.c").read_text()
+    check("c->touch_clock_hz" in display and not any(f'"{board_id}"' in display for board_id in stating),
+          "panel_display.c should clock touch from the configuration's thz, not by comparing a board id (#3263)")
+
+
 # @req HW-155
 def driver_only_files(directory):
     return [path.name for path in sorted(Path(directory).glob("*.yml")) if "driver_only" in (yaml.safe_load(path.read_text()) or {})]
@@ -456,6 +487,7 @@ def check_board_declarations():
     check_parts_text()
     check_battery_facts()
     check_backlight_pwm()
+    check_touch_clock()
     check_holds_and_nvs()
     check_keys()
     check_keys_line()
