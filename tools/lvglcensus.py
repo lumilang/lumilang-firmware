@@ -515,30 +515,36 @@ def command_measure(arguments):
 
 def command_check(arguments):
     baseline, dead_listed = load_baseline()
-    failures, warnings, rows, moved = [], [], [], []
-    for target, modules in measure_built(arguments.built):
-        target_failures, target_warnings, target_rows = compare(target, modules, baseline, dead_listed)
-        failures += target_failures
-        warnings += target_warnings
-        rows += target_rows
-        moved += [f"{key}={value}" for key, _, value, delta, _ in target_rows if delta is None or abs(delta) > TOLERANCE]
-        moved += [f"{key}=0" for key in gone_modules(target, baseline, modules)]
+    failures, warnings, rows, moved = check_built(arguments.built, measure, compare, baseline, dead_listed)
     failures += raises_unnamed(arguments, baseline, BASELINE.relative_to(ROOT).as_posix())
     report(rows, failures, moved, warnings)
     return 1 if failures else 0
 
 
-def measure_built(built_file):
-    """(target, modules) for each image CI built, measured side by side."""
+def check_built(built_file, measure_image, compare_image, baseline, listed):
+    """(failures, warnings, rows, moved) of each image CI built against the baseline; moved are its record figures."""
+    failures, warnings, rows, moved = [], [], [], []
+    for target, measured in measure_built(built_file, measure_image):
+        target_failures, target_warnings, target_rows = compare_image(target, measured, baseline, listed)
+        failures += target_failures
+        warnings += target_warnings
+        rows += target_rows
+        moved += [f"{key}={value}" for key, _, value, delta, _ in target_rows if delta is None or abs(delta) > TOLERANCE]
+        moved += [f"{key}=0" for key in gone_modules(target, baseline, measured)]
+    return failures, warnings, rows, moved
+
+
+def measure_built(built_file, measure_image=measure):
+    """(target, what measure_image returns) for each image CI built, measured side by side."""
     targets = built_targets(built_file)
     with concurrent.futures.ProcessPoolExecutor(max_workers=min(4, len(targets))) as pool:
-        return list(zip(targets, pool.map(measure, [SETS / target / "ship" / "build" for target in targets])))
+        return list(zip(targets, pool.map(measure_image, [SETS / target / "ship" / "build" for target in targets])))
 
 
-def lower_figures(target, rows, modules, baseline):
+def lower_figures(target, rows, modules, baseline, why=LOWERED_WHY):
     """The baseline with each figure that fell past its tolerance set to what the image links and each module no
     longer linked dropped; nothing else moves."""
-    lowered = {**baseline, **{key: [value, LOWERED_WHY] for key, _, value, delta, _ in rows
+    lowered = {**baseline, **{key: [value, why] for key, _, value, delta, _ in rows
                               if delta is not None and delta < -TOLERANCE}}
     for key in gone_modules(target, baseline, modules):
         del lowered[key]
