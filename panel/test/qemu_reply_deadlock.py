@@ -41,7 +41,7 @@ HEALTH = r"ctrl: \{\"version\""   # the 30 s health line, printed on the LVGL ta
 SCOPE = "SCOPE SET lab-e2e {} 1883,22,8080"
 BROKER_VERBS = [("MEM", "@@MEM"), ("TREE", "@@TREE_END"), ("HEALTH", "@@HEALTH"), ("INFO", "@@INFO")]
 DEBUGGER_SCRIPT = ROOT / "panel" / "test" / "qemu_reply_deadlock.gdb"
-DISCOVER_WAIT = 600.0   # esp-mqtt sends one outbox item a loop pass, about one a second, shared with up/log
+DISCOVER_WAIT = 600.0   # a /27 took 35 s in QEMU, its last reply out with its last connect (#3342)
 REBOOT = "ESP-ROM:"   # TREE takes control (DEV-41), so each is followed by FOLLOW RELEASE or the panel restarts
 
 
@@ -120,14 +120,20 @@ def lock_report(name):
 
 
 def the_issue(panel):
-    """A DISCOVER of a /27 lasts longer than the 30 s between health lines, so the two always overlap."""
+    """A DISCOVER of a /27 lasts longer than the 30 s between health lines, so the two always overlap; its reply lines
+    reach up/ctrl exactly as the UART printed them (display-fleet#3342)."""
     check(panel.ask(SCOPE.format("10.0.2.0/27"), "@@SCOPE", 60.0), "SCOPE SET over the broker is answered")
     off = espsim.log_size()
+    since = len(panel.recorder.messages)
     began = time.time()
     answered = panel.ask("DISCOVER", "@@DISCOVERED", DISCOVER_WAIT)
     spanned = health_lines(off)
     check(answered, f"a DISCOVER spanning {spanned} health line(s) is answered over the broker "
                     f"({time.time() - began:.0f} s)")
+    printed = [line for line in espsim.log_since(off).splitlines() if line.startswith("@@")]
+    carried = panel.replies(since)
+    check(carried == printed, f"up/ctrl carried the DISCOVER's lines as the UART printed them, once each and in order "
+                              f"({len(carried)} for {len(printed)}, {time.time() - began:.0f} s)")
     return answered
 
 

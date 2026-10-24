@@ -420,6 +420,7 @@ typedef struct sink {
     size_t               queued_bytes;
     unsigned             dropped;
     bool                 flushing;
+    bool                 held;      /* cap_control_replies_hold(): every line queues, a flush hands over none */
 } sink_t;
 
 /* Lines other tasks printed wait here for a transport that has fallen behind:
@@ -460,11 +461,19 @@ static void queue_line(sink_t *target, const char *text, size_t length)
     free(line);
 }
 
+static bool held(sink_t *target)
+{
+    portENTER_CRITICAL(&s_queue_lock);
+    bool holding = target->held;
+    portEXIT_CRITICAL(&s_queue_lock);
+    return holding;
+}
+
 static void end_line(binding_t *binding)
 {
     if (binding->at) {
         binding->line[binding->at] = '\0';
-        if (binding->borrowed) {
+        if (binding->borrowed || held(binding->sink)) {
             queue_line(binding->sink, binding->line, binding->at);
         } else {
             binding->sink->fn(binding->line, binding->sink->ctx);
@@ -686,6 +695,11 @@ void cap_control_replies_flush(FILE *sink)
     }
     for (;;) {
         portENTER_CRITICAL(&s_queue_lock);
+        if (target->held) {   /* checked with the flag cleared at once, so a release's own flush is never turned away */
+            target->flushing = false;
+            portEXIT_CRITICAL(&s_queue_lock);
+            return;
+        }
         queued_t *line = target->head;
         unsigned dropped = line ? 0 : target->dropped;   /* said after the lines that did fit */
         if (line) {
@@ -709,6 +723,16 @@ void cap_control_replies_flush(FILE *sink)
         }
         target->fn(line->text, target->ctx);
         free(line);
+    }
+}
+
+void cap_control_replies_hold(FILE *sink, bool hold)
+{
+    sink_t *target = sink_of(sink);
+    if (target) {
+        portENTER_CRITICAL(&s_queue_lock);
+        target->held = hold;
+        portEXIT_CRITICAL(&s_queue_lock);
     }
 }
 

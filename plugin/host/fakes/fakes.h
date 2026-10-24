@@ -425,6 +425,15 @@ void fake_mqtt_deliver_retained(const char *topic, const char *payload); /* the 
 void fake_mqtt_deliver_fragment(const char *topic, const char *piece,
                                 int total_len, int offset);
 
+/* esp-mqtt v1.1.0's outbox and task loop, on the test's clock (fake_esp_mqtt.c says what is modelled). Off (the
+ * default) a QoS 1 message is acknowledged at the next pump; on, enqueued messages wait for fake_mqtt_run_ms(). */
+void fake_mqtt_outbox_model(int round_trip_ms);        /* on, a PUBACK this long after the send; -1: off */
+void fake_mqtt_run_ms(int ms);                         /* the client's loop for this long, the clock with it */
+void fake_mqtt_link_drops(bool drops);                 /* sent from now on: never reaches the broker, never acknowledged */
+void fake_mqtt_on_wire(void (*wire)(const char *topic, const char *payload)); /* each message as it leaves */
+void fake_mqtt_acknowledge_at_once(bool at_once);     /* a QoS 1 PUBACK delivered inside the call that sent it */
+int  fake_mqtt_expired(void);                          /* messages the outbox deleted unsent or unacknowledged */
+
 /* Internal RAM free, as the esp_heap_caps.h shim reports it (default: as much as asked). */
 extern size_t fake_heap_internal_free;
 extern size_t fake_heap_spiram_free;   /* PSRAM free; 0 (default): the board has none */

@@ -18,6 +18,7 @@
 /* @req NET-3 */
 /* @req PWR-2 */
 /* @req PLG-13 @req DEV-40 */
+#include <stdint.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -190,6 +191,21 @@ static char s_announce[78 + 32 + 11 + 31 + 11 + 31 + 11 + 120 + 8 + 44 + 43 + CA
 static char *s_device;
 static bool s_bound;
 static FILE *s_sink;   /* the bound sink: what other tasks print into it waits for a flush (cap_control.h) */
+/* Replies handed off or in esp-mqtt's outbox at once; the rest wait in s_sink, held. esp-mqtt v1.1.0 sends one queued
+ * message a loop pass, waits up to a second for input between passes and deletes a message 30 s old unsaid, so a reply
+ * of 30 lines lost its tail (display-fleet#3342). At QoS 1 each PUBACK ends a pass: replies leave a round trip apart,
+ * and none waits in the outbox long. @req LAB-13 */
+#define MQTT_LINK_REPLY_WINDOW 4
+#define MQTT_LINK_REPLY_LOST_SECONDS 65   /* esp-mqtt deleted it by now: 30 s queued at most, then 30 s since sent */
+#define MQTT_LINK_LOST_SAID " reply lines lost: the broker never confirmed them"
+static struct {
+    uint16_t message_id;   /* 0: a free place */
+    uint16_t handed_seconds;   /* wraps in 18 h; only differences under a minute are read */
+    uint16_t lines;            /* 1, or the count a loss report carries */
+} s_replies[MQTT_LINK_REPLY_WINDOW * 2];   /* twice: another task's flush may race the bound task's line */
+static unsigned s_replies_waiting;         /* handed off, not yet in the outbox */
+static unsigned s_replies_lost;            /* refused, or no PUBACK by MQTT_LINK_REPLY_LOST_SECONDS */
+static uint16_t s_reply_early;             /* a PUBACK that beat its own reply_handed() on another task */
 static bool s_connected;
 /* Why the broker last refused this client, until it accepts; survives the
  * DISCONNECTED esp-mqtt raises right after. @req WEB-16 */
@@ -418,7 +434,7 @@ static bool sub_event(const esp_mqtt_event_t *e)
  * once; any other task queues here, and that task or the runtime's worker sends in order (display-fleet#2618). Not
  * esp_mqtt_dispatch_custom_event(): a wake left in the one-slot event queue deadlocks the task's own next dispatch,
  * and a longer queue runs its DATA events one late, over a refilled buffer. @req PLG-93 */
-typedef enum { HANDOFF_PUBLISH, HANDOFF_SUBSCRIBE, HANDOFF_UNSUBSCRIBE } handoff_kind_t;
+typedef enum { HANDOFF_PUBLISH, HANDOFF_REPLY, HANDOFF_SUBSCRIBE, HANDOFF_UNSUBSCRIBE } handoff_kind_t;
 
 typedef struct handoff_message {
     struct handoff_message *next;
@@ -443,6 +459,39 @@ static struct {
 } s_handoff;
 static __thread bool s_on_client_task;   /* inside on_event(), on esp-mqtt's task, which holds the lock */
 
+static uint16_t now_seconds(void)
+{
+    return (uint16_t) (esp_timer_get_time() / 1000000);
+}
+
+/* The lines a reply stands for: its own, or those a loss report counts, so a lost report loses no count. */
+static unsigned reply_lines(const char *line)
+{
+    char *end = (char *) line;
+    unsigned long lost = strncmp(line, "@@ERR ", 6) ? 0 : strtoul(line + 6, &end, 10);
+    return lost && !strncmp(end, MQTT_LINK_LOST_SAID, sizeof(MQTT_LINK_LOST_SAID) - 1) ? (unsigned) lost : 1;
+}
+
+/* A reply now in esp-mqtt's outbox, or refused there: its 30 s start here. */
+static void reply_handed(int message_id, unsigned lines)
+{
+    uint16_t now = now_seconds();
+    cap_control_critical_enter();
+    s_replies_waiting--;
+    s_replies_lost += message_id <= 0 ? lines : 0;
+    bool placed = message_id <= 0 || message_id == s_reply_early;
+    s_reply_early = placed && message_id > 0 ? 0 : s_reply_early;
+    for (size_t slot = 0; !placed && slot < sizeof(s_replies) / sizeof(s_replies[0]); slot++) {
+        if (!s_replies[slot].message_id) {
+            s_replies[slot].message_id = (uint16_t) message_id;
+            s_replies[slot].handed_seconds = now;
+            s_replies[slot].lines = (uint16_t) lines;
+            placed = true;
+        }
+    }
+    cap_control_critical_exit();
+}
+
 /* Every publish goes through the outbox. esp-mqtt v1.1.0 leaves fragmented_msg_data_offset set after a fragmented
  * enqueue (a payload past MQTT_LINK_OUT_BUFFER: device, fingerprint), and the next esp_mqtt_client_publish() with a
  * shorter topic reads it and writes the tail of its payload a second time, past its own packet: the broker drops the
@@ -456,6 +505,11 @@ static int client_call(esp_mqtt_client_handle_t client, handoff_kind_t kind, con
         return esp_mqtt_client_subscribe(client, topic, qos);
     case HANDOFF_UNSUBSCRIBE:
         return esp_mqtt_client_unsubscribe(client, topic);
+    case HANDOFF_REPLY: {
+        int message_id = esp_mqtt_client_enqueue(client, topic, bytes, length, qos, retain, true);
+        reply_handed(message_id, reply_lines(bytes));
+        return message_id;
+    }
     default:
         return esp_mqtt_client_enqueue(client, topic, bytes, length, qos, retain, true);
     }
@@ -494,6 +548,8 @@ static bool handoff_push(handoff_kind_t kind, const char *topic, const char *byt
         s_handoff.bytes += size;
     } else {
         s_handoff.dropped++;
+        s_replies_waiting -= kind == HANDOFF_REPLY;
+        s_replies_lost += kind == HANDOFF_REPLY ? reply_lines(bytes) : 0;
     }
     cap_control_critical_exit();
     if (!kept) heap_caps_free(message);
@@ -742,11 +798,57 @@ cap_mqtt_state_t cap_mqtt_state(const char **why)
     return st;
 }
 
+/* One reply handed over at QoS 1, stored even while the link is down; a full window holds s_sink. */
+static void send_reply(const char *line)
+{
+    cap_control_critical_enter();
+    int used = (int) ++s_replies_waiting;
+    for (size_t slot = 0; slot < sizeof(s_replies) / sizeof(s_replies[0]); slot++) {
+        used += s_replies[slot].message_id != 0;
+    }
+    cap_control_critical_exit();
+    if (used >= MQTT_LINK_REPLY_WINDOW) {
+        cap_control_replies_hold(s_sink, true);
+    }
+    hand_over(HANDOFF_REPLY, s_up, line, 0, 1, false);
+}
+
+/* Counts what esp-mqtt must have deleted and says so, then lets the held replies through while the window has room. */
+static void pump_replies(void)
+{
+    if (!s_client) {
+        return;
+    }
+    uint16_t now = now_seconds();
+    cap_control_critical_enter();
+    int used = (int) s_replies_waiting;
+    for (size_t slot = 0; slot < sizeof(s_replies) / sizeof(s_replies[0]); slot++) {
+        uint16_t waited = (uint16_t) (now - s_replies[slot].handed_seconds);
+        if (s_replies[slot].message_id && waited >= MQTT_LINK_REPLY_LOST_SECONDS) {
+            s_replies[slot].message_id = 0;
+            s_replies_lost += s_replies[slot].lines;
+        }
+        used += s_replies[slot].message_id != 0;
+    }
+    unsigned lost = used < MQTT_LINK_REPLY_WINDOW ? (s_replies_lost < UINT16_MAX ? s_replies_lost : UINT16_MAX) : 0;
+    s_replies_lost -= lost;
+    cap_control_critical_exit();
+    if (lost) {
+        char said[72];
+        snprintf(said, sizeof(said), "@@ERR %u" MQTT_LINK_LOST_SAID, lost);
+        send_reply(said);
+    }
+    if (used + (lost != 0) < MQTT_LINK_REPLY_WINDOW) {
+        cap_control_replies_hold(s_sink, false);
+        cap_control_replies_flush(s_sink);
+    }
+}
+
 /* One `@@` line the device said while answering, on its way back to whoever
  * asked. Inside the printf on this plugin's MQTT task, only in its event
- * handler, which holds esp-mqtt's API lock; or for a line another task queued,
- * from cap_control_replies_flush() or give_back(), outside any stdio lock and
- * handed off. */
+ * handler, which holds esp-mqtt's API lock; or for a queued line (another
+ * task's, or any while the window was full) from cap_control_replies_flush()
+ * or give_back(), outside any stdio lock and handed off. */
 static void on_reply(const char *line, void *ctx)
 {
     (void) ctx;
@@ -760,7 +862,7 @@ static void on_reply(const char *line, void *ctx)
      * plug.h already states the rule this restores - a plugin's stop() takes
      * back everything it lent the runtime - and a reply sink is lent.
      * @req PLG-37 */
-    if (!s_client || !s_connected) {
+    if (!s_client) {
         return;
     }
     /* Replies only. The panel's log shares this stream and always has - it is
@@ -770,7 +872,23 @@ static void on_reply(const char *line, void *ctx)
     if (strncmp(line, "@@", 2) != 0) {
         return;
     }
-    hand_over(HANDOFF_PUBLISH, s_up, line, 0, 0, false);
+    send_reply(line);
+}
+
+/* A PUBACK: that reply is the broker's, and its place is free. */
+static void reply_confirmed(int message_id)
+{
+    bool found = false;
+    cap_control_critical_enter();
+    for (size_t slot = 0; message_id > 0 && slot < sizeof(s_replies) / sizeof(s_replies[0]); slot++) {
+        if (s_replies[slot].message_id == message_id) {
+            s_replies[slot].message_id = 0;
+            found = true;
+        }
+    }
+    s_reply_early = found || message_id <= 0 ? s_reply_early : (uint16_t) message_id;
+    cap_control_critical_exit();
+    pump_replies();
 }
 
 /* The board's fingerprint, retained at QoS 1 once per connection; the panel collects it a few
@@ -1055,6 +1173,23 @@ static void reply_from(int32_t id)
     }
 }
 
+/* One control line from the broker, run on esp-mqtt's task with its replies held until it returns. */
+static void run_command(const char *line)
+{
+    /* The one note this plugin still paints, and the only one NET-3
+     * ever asked for: a control line that arrived over the broker is
+     * somebody working this panel from somewhere else, and the strip
+     * exists so that cannot happen covertly. Truncated to 20 characters
+     * because what matters at a glance is that a command arrived and
+     * roughly which - the whole of it is on `up/log` for anyone who
+     * needs it. @req NET-3 */
+    cap_control_note("mqtt  %.20s", line);
+    pump_replies();   /* replies a deferred verb queued go out before this line's */
+    cap_control_replies_hold(s_sink, true);   /* nothing drains while the verb runs here, and 30 s deletes a line */
+    cap_control_feed(line);
+    pump_replies();
+}
+
 static void on_event(void *arg, esp_event_base_t base, int32_t id, void *data)
 {
     (void) arg;
@@ -1127,18 +1262,13 @@ static void on_event(void *arg, esp_event_base_t base, int32_t id, void *data)
             }
             s_sink = cap_control_sink();
         }
-        /* The one note this plugin still paints, and the only one NET-3
-         * ever asked for: a control line that arrived over the broker is
-         * somebody working this panel from somewhere else, and the strip
-         * exists so that cannot happen covertly. Truncated to 20 characters
-         * because what matters at a glance is that a command arrived and
-         * roughly which - the whole of it is on `up/log` for anyone who
-         * needs it. @req NET-3 */
-        cap_control_note("mqtt  %.20s", line);
-        cap_control_replies_flush(s_sink);   /* replies a deferred verb queued go out before this line's */
-        cap_control_feed(line);
+        run_command(line);
         break;
     }
+
+    case MQTT_EVENT_PUBLISHED:
+        reply_confirmed(e->msg_id);
+        break;
 
     case MQTT_EVENT_ERROR:
         on_error(e->error_handle);
@@ -1642,7 +1772,7 @@ static void link_step(void)
 
 static void tick(void)
 {
-    cap_control_replies_flush(s_sink);
+    pump_replies();
     if (s_waiting || link_due()) {
         link_step();
     }
@@ -1842,6 +1972,11 @@ static void stop(void)
     asm_drop(true);   /* after the destroy: the MQTT task may be mid-message */
     pc_drop();
     handoff_clear();
+    cap_control_critical_enter();
+    memset(s_replies, 0, sizeof(s_replies));   /* the destroy above deleted whatever they were */
+    s_replies_waiting = s_replies_lost = s_reply_early = 0;
+    cap_control_critical_exit();
+    cap_control_replies_hold(s_sink, false);
     heap_caps_free(s_device);
     s_device = NULL;
 }

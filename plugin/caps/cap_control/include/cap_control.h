@@ -84,10 +84,14 @@ void cap_control_replies_give_back(void);   /* and hands the queued lines over, 
 /* This task's output stops reaching its sink until cap_control_replies_to() again. */
 void cap_control_replies_release(void);
 
-/* Hand the lines queued in `sink` to its fn, on the calling task, in order; a
- * queue over its bound is reported as an @@ERR line, never silently. Call with
- * no stdio lock held. */
+/* Hand the lines queued in `sink` to its fn, on the calling task, in order,
+ * until the sink is held; a queue over its bound is reported as an @@ERR line,
+ * never silently. Call with no stdio lock held. */
 void cap_control_replies_flush(FILE *sink);
+
+/* A transport that cannot take more yet holds its sink, fn included: the bound
+ * task's lines queue too, in order, until it lets go and flushes. */
+void cap_control_replies_hold(FILE *sink, bool hold);
 
 /* ------------------------------------------------ what the device has left
  *

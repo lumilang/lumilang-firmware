@@ -23,6 +23,7 @@
 #include "mqtt_client.h"
 #include "mbedtls/ssl.h"
 
+#include <stdint.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -132,6 +133,41 @@ static bool    s_last_pw;
 static long s_frag_off;
 static int  s_stray_bytes;
 
+/* @mirrors esp-mqtt v1.1.0 mqtt_client.c esp_mqtt_task() and lib/mqtt_outbox.c, when a test turns it on: a loop pass
+ * deletes every message whose tick is over OUTBOX_EXPIRED_TIMEOUT_MS old, sent or not, saying nothing; reads one
+ * packet; sends the first queued message (QoS 0: deleted, QoS 1: ticked anew, kept for its PUBACK); then polls up to
+ * MQTT_POLL_READ_TIMEOUT_MS for input. Off, a QoS 1 message's PUBACK is raised at the next pump instead. */
+#define OUTBOX_EXPIRED_MS 30000
+#define POLL_READ_MS      1000
+typedef struct outbox_item {
+    struct outbox_item *next;
+    int     message_id, qos, size;
+    bool    sent;
+    int64_t tick_us, acknowledged_us;
+    char   *topic, *payload;
+} outbox_item_t;
+static outbox_item_t *s_outbox;
+static int  s_round_trip_ms = -1;
+static bool s_link_drops;   /* what is sent never reaches the broker, so no PUBACK comes */
+static int  s_expired;
+static void (*s_wire)(const char *topic, const char *payload);
+static int  s_unacknowledged[16], s_unacknowledged_count;
+static bool s_acknowledge_at_once;
+static esp_timer_handle_t s_acknowledge_timer;
+
+static void item_free(outbox_item_t *item);
+
+static void outbox_clear(void)
+{
+    while (s_outbox) {
+        outbox_item_t *item = s_outbox;
+        s_outbox = item->next;
+        item_free(item);
+    }
+    s_unacknowledged_count = 0;
+    s_acknowledge_at_once = false;
+}
+
 static void frag_build(const char *topic, int n, int qos, bool direct)
 {
     int out = s_last_out_buffer_size > 0 ? s_last_out_buffer_size : 1024;
@@ -175,6 +211,11 @@ static void api_lock(void)
 
 void fake_mqtt_reset(void)
 {
+    outbox_clear();
+    s_round_trip_ms = -1;
+    s_link_drops = false;
+    s_expired = 0;
+    s_wire = NULL;
     s_lock_until_us = s_lock_waited_us = 0;
     s_in_event = 0;
     s_frag_off = 0;
@@ -308,7 +349,11 @@ int esp_mqtt_client_get_outbox_size(esp_mqtt_client_handle_t client)
 {
     (void) client;
     api_lock();
-    return 0;
+    int bytes = 0;
+    for (outbox_item_t *item = s_outbox; item; item = item->next) {
+        bytes += item->size;
+    }
+    return bytes;
 }
 
 esp_err_t esp_mqtt_client_destroy(esp_mqtt_client_handle_t client)
@@ -318,6 +363,7 @@ esp_err_t esp_mqtt_client_destroy(esp_mqtt_client_handle_t client)
     }
     s_destroy_calls++;
     s_live_clients--;
+    outbox_clear();   /* esp-mqtt deletes the outbox with the client */
     if (client == s_current) {
         /* s_last_uri already holds a copy of what this client was
          * configured with (taken at init()), so fake_mqtt_last_uri() can
@@ -372,15 +418,169 @@ static int record(esp_mqtt_client_handle_t client, const char *topic,
     return s_publish_count;
 }
 
+static void deliver(esp_mqtt_event_id_t id, char *topic, char *data, int data_length, int total_data_length,
+                    int offset);
+static int s_message_id;   /* the next event's msg_id */
+
+static void acknowledge(int message_id)
+{
+    s_message_id = message_id;
+    deliver(MQTT_EVENT_PUBLISHED, NULL, NULL, 0, 0, 0);
+    s_message_id = 0;
+}
+
+static void acknowledge_pending(void *unused)
+{
+    (void) unused;
+    while (s_unacknowledged_count) {
+        int message_id = s_unacknowledged[0];
+        memmove(s_unacknowledged, s_unacknowledged + 1, (size_t) --s_unacknowledged_count * sizeof(int));
+        acknowledge(message_id);
+    }
+}
+
+static void outbox_add(const char *topic, const char *data, int length, int qos, int message_id)
+{
+    outbox_item_t *item = calloc(1, sizeof(*item));
+    item->topic = strdup(topic ? topic : "");
+    item->payload = strndup(data ? data : "", (size_t) length);
+    item->message_id = message_id;
+    item->qos = qos;
+    item->size = length + (int) strlen(item->topic) + 4;
+    item->tick_us = esp_timer_get_time();
+    outbox_item_t **end = &s_outbox;
+    while (*end) {
+        end = &(*end)->next;
+    }
+    *end = item;
+}
+
+static void later_acknowledge(int message_id)
+{
+    if (s_unacknowledged_count == (int) (sizeof(s_unacknowledged) / sizeof(s_unacknowledged[0]))) {
+        fprintf(stderr, "fake_esp_mqtt: over %d unacknowledged QoS 1 messages\n", s_unacknowledged_count);
+        abort();
+    }
+    s_unacknowledged[s_unacknowledged_count++] = message_id;
+    if (!s_acknowledge_timer) {
+        esp_timer_create_args_t timer = {.callback = acknowledge_pending, .name = "fake-puback"};
+        esp_timer_create(&timer, &s_acknowledge_timer);
+    }
+    esp_timer_start_once(s_acknowledge_timer, 0);
+}
+
 static int publish(esp_mqtt_client_handle_t client, const char *topic, const char *data, int len, int qos, int retain,
                    bool direct)
 {
     api_lock();
     int r = record(client, topic, data, len, qos, retain);
+    int length = len > 0 ? len : (data ? (int) strlen(data) : 0);
     if (r >= 0) {
-        frag_build(topic, len > 0 ? len : (data ? (int) strlen(data) : 0), qos, direct);
+        frag_build(topic, length, qos, direct);
+    }
+    if (r >= 0 && s_round_trip_ms >= 0 && !direct && !s_acknowledge_at_once) {
+        outbox_add(topic, data, length, qos, r);
+    } else if (r >= 0) {
+        if (s_wire) {
+            s_wire(topic, data ? data : "");
+        }
+        if (qos > 0 && s_acknowledge_at_once) {
+            acknowledge(r);
+        } else if (qos > 0) {
+            later_acknowledge(r);
+        }
     }
     return r;
+}
+
+static void item_free(outbox_item_t *item)
+{
+    free(item->topic);
+    free(item->payload);
+    free(item);
+}
+
+/* mqtt_delete_expired_messages(): sent or not, and without a word. */
+static void outbox_expire(int64_t now)
+{
+    for (outbox_item_t **at = &s_outbox; *at;) {
+        outbox_item_t *item = *at;
+        if (now - item->tick_us > (int64_t) OUTBOX_EXPIRED_MS * 1000) {
+            *at = item->next;
+            s_expired++;
+            item_free(item);
+        } else {
+            at = &item->next;
+        }
+    }
+}
+
+/* mqtt_process_receive(): one packet, here a PUBACK that is due. */
+static void outbox_receive(int64_t now)
+{
+    for (outbox_item_t **at = &s_outbox; *at; at = &(*at)->next) {
+        outbox_item_t *item = *at;
+        if (item->sent && item->acknowledged_us <= now) {
+            *at = item->next;
+            int message_id = item->message_id;
+            item_free(item);
+            acknowledge(message_id);
+            return;
+        }
+    }
+}
+
+/* The first queued message out: QoS 0 deleted, QoS 1 ticked anew and kept for its PUBACK. */
+static void outbox_send(int64_t now)
+{
+    for (outbox_item_t **at = &s_outbox; *at; at = &(*at)->next) {
+        outbox_item_t *item = *at;
+        if (item->sent) {
+            continue;
+        }
+        if (s_wire && !s_link_drops) {
+            s_wire(item->topic, item->payload);
+        }
+        if (item->qos == 0) {
+            *at = item->next;
+            item_free(item);
+        } else {
+            item->sent = true;
+            item->tick_us = now;
+            item->acknowledged_us = s_link_drops ? INT64_MAX : now + (int64_t) s_round_trip_ms * 1000;
+        }
+        return;
+    }
+}
+
+/* One pass of esp_mqtt_task() in the CONNECTED state, then its poll: the clock moves by the poll's wait. */
+static void outbox_pass(int64_t end_us)
+{
+    int64_t now = esp_timer_get_time();
+    outbox_expire(now);
+    outbox_receive(now);
+    outbox_send(now);
+    int64_t wake = now + (int64_t) POLL_READ_MS * 1000;
+    for (outbox_item_t *item = s_outbox; item; item = item->next) {
+        if (item->sent && item->acknowledged_us < wake) {
+            wake = item->acknowledged_us > now ? item->acknowledged_us : now;
+        }
+    }
+    host_clock_advance_us((wake < end_us ? wake : end_us) - now);
+}
+
+void fake_mqtt_outbox_model(int round_trip_ms) { s_round_trip_ms = round_trip_ms; }
+void fake_mqtt_link_drops(bool drops) { s_link_drops = drops; }
+void fake_mqtt_acknowledge_at_once(bool at_once) { s_acknowledge_at_once = at_once; }
+void fake_mqtt_on_wire(void (*wire)(const char *topic, const char *payload)) { s_wire = wire; }
+int  fake_mqtt_expired(void) { return s_expired; }
+
+void fake_mqtt_run_ms(int ms)
+{
+    int64_t end_us = esp_timer_get_time() + (int64_t) ms * 1000;
+    while (s_current && esp_timer_get_time() < end_us) {
+        outbox_pass(end_us);
+    }
 }
 
 int esp_mqtt_client_publish(esp_mqtt_client_handle_t client, const char *topic,
@@ -520,7 +720,6 @@ int  fake_mqtt_out_buffer_size(void)        { return s_last_out_buffer_size; }
 
 static esp_mqtt_error_codes_t *s_error;   /* the next event's error_handle */
 static bool s_retained;                   /* the next data event is a retained replay */
-static int  s_message_id;                 /* the next event's msg_id */
 
 static void deliver(esp_mqtt_event_id_t id, char *topic, char *data, int data_len,
                     int total_data_len, int offset)

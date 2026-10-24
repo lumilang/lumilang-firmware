@@ -1,7 +1,8 @@
 /* @req LAB-13
  * cap_control's reply routing across real threads (display-fleet#3330): a sink's fn runs inside a printf only on
  * the bound thread until it releases, a borrower's lines are handed over at give-back outside any printf, any other
- * thread's output reaches no sink, two threads' fragments never join, and a queue over its bound says so. Built by plugin/test/host_tests.sh. */
+ * thread's output reaches no sink, two threads' fragments never join, a queue over its bound says so, and a held
+ * sink queues even the bound thread's lines. Built by plugin/test/host_tests.sh. */
 #include <pthread.h>
 #include <stdio.h>
 #include <string.h>
@@ -95,6 +96,15 @@ static void *flooder(void *unused)
     return NULL;
 }
 
+static void *borrower_held(void *unused)
+{
+    (void) unused;
+    cap_control_replies_borrow(sink);
+    printf("@@HELD 2\n");
+    cap_control_replies_give_back();
+    return NULL;
+}
+
 static void *second_transport(void *unused)
 {
     (void) unused;
@@ -156,6 +166,17 @@ int main(void)
     said_count = 0;
     cap_control_replies_flush(sink);
     ok(said_count == 0, "and says it once");
+
+    said_count = 0;
+    cap_control_replies_hold(sink, true);
+    printf("@@HELD 1\n");
+    on_thread(borrower_held);
+    cap_control_replies_flush(sink);
+    ok(said_count == 0, "a held sink's bound line queues and a flush hands over nothing");
+    cap_control_replies_hold(sink, false);
+    cap_control_replies_flush(sink);
+    ok(said_count == 2 && !strcmp(said[0], "@@HELD 1") && !strcmp(said[1], "@@HELD 2"),
+       "let go, a flush hands the held lines over in order");
 
     on_thread(second_transport);
     fprintf(stderr, "test_cap_control_replies: %d checks, %d failures\n", checks, fails);
