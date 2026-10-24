@@ -1030,7 +1030,7 @@ void lvmock_fire_draw(lv_obj_t *o)
 {
     if (!o) return;
     s_n_line_draws = s_n_rect_draws = s_n_tri_draws = 0;
-    static lv_layer_t whole = { { INT16_MIN, INT16_MIN, INT16_MAX, INT16_MAX } };
+    static lv_layer_t whole = { { INT16_MIN, INT16_MIN, INT16_MAX, INT16_MAX }, LV_OPA_COVER };
     fire_event(o, LV_EVENT_DRAW_MAIN, &whole);
 }
 
@@ -1038,7 +1038,7 @@ void lvmock_fire_draw_clipped(lv_obj_t *o, const lv_area_t *clip)
 {
     if (!o || !clip) return;
     s_n_line_draws = s_n_rect_draws = s_n_tri_draws = 0;
-    lv_layer_t pass = { *clip };
+    lv_layer_t pass = { *clip, LV_OPA_COVER };
     fire_event(o, LV_EVENT_DRAW_MAIN, &pass);
 }
 
