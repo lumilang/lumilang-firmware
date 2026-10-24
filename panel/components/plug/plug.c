@@ -213,6 +213,20 @@ static bool plug_conc_due(const plug_entry_t *p);
 static bool plug_conc_wanted(const plug_entry_t *p);
 static bool plug_conc_any_library_armed(void);
 
+/* init() with `p` current; its state recorded, not only announced, and what a refused init() opened closed.
+ * @req PLG-37 */
+static esp_err_t start_one(const plug_entry_t *plugin)
+{
+    s_starting = plugin;
+    esp_err_t outcome = plugin->api->init ? plugin->api->init() : ESP_OK;
+    s_starting = NULL;
+    set_state(plugin, outcome == ESP_OK ? PLUG_RUNNING : PLUG_FAILED);
+    if (outcome != ESP_OK) {
+        plug_release_owner(plugin->id);
+    }
+    return outcome;
+}
+
 void plug_start_all(void)
 {
     /* One machine-readable line per plugin, so the emulator harness can assert
@@ -220,20 +234,16 @@ void plug_start_all(void)
     printf("@@SET {\"id\":\"%s\",\"count\":%u,\"canon\":\"%s\"}\n",
            g_plug_set_id, (unsigned) g_plug_count, g_plug_set_canon);
 
-    for (size_t i = 0; i < g_plug_count; i++) {
-        const plug_entry_t *p = &g_plug_set[i];
-        s_starting = p;
-        esp_err_t err = p->api->init ? p->api->init() : ESP_OK;
-        s_starting = NULL;
-        /* Recorded, not only announced. @req PLG-37 */
-        set_state(p, err == ESP_OK ? PLUG_RUNNING : PLUG_FAILED);
+    for (size_t entry_index = 0; entry_index < g_plug_count; entry_index++) {
+        const plug_entry_t *plugin = &g_plug_set[entry_index];
+        esp_err_t outcome = start_one(plugin);
         printf("@@PLUG {\"id\":\"%s\",\"version\":\"%s\",\"kind\":\"%s\","
                "\"started\":%s,\"err\":\"%s\"}\n",
-               p->id, p->version, p->kind == PLUG_LIBRARY ? "library" : "app",
-               err == ESP_OK ? "true" : "false", esp_err_to_name(err));
-        if (err != ESP_OK) {
+               plugin->id, plugin->version, plugin->kind == PLUG_LIBRARY ? "library" : "app",
+               outcome == ESP_OK ? "true" : "false", esp_err_to_name(outcome));
+        if (outcome != ESP_OK) {
             ESP_LOGE(TAG, "%s did not start (%s) — dropped from the running set",
-                     p->id, esp_err_to_name(err));
+                     plugin->id, esp_err_to_name(outcome));
         }
     }
     fflush(stdout);
@@ -560,6 +570,14 @@ bool plug_stoppable(const plug_entry_t *p)
     return p != NULL && (h == NULL || p != h);
 }
 
+/* Home is a picture of the set, so it is redrawn when the set changes; any other app would lose its state to it. */
+static void refresh_if_home(void)
+{
+    if (plug_at_home()) {
+        plug_refresh(NULL);
+    }
+}
+
 esp_err_t plug_stop(const plug_entry_t *p)
 {
     if (!p) {
@@ -599,17 +617,10 @@ esp_err_t plug_stop(const plug_entry_t *p)
             s_starting = NULL;
         }
         plug_conc_stopped(p);
-
-    /* If the app the set falls back to is what is on screen, then what is on
-     * screen is a picture of the set, and the set has just changed. Redrawn so
-     * a listing and the glass cannot disagree - which is the whole complaint
-     * LAB-13 is written about. Only then: every other app's document is about
-     * something other than the set, and would lose the state it is holding to
-     * a refresh it did not ask for. @req PLG-37 */
-    if (plug_at_home()) {
-        plug_refresh(NULL);
+        refresh_if_home();
     }
-    }
+    /* After its stop(), which may still close its own; a job still in flight can open one after this. */
+    plug_release_owner(p->id);
 
     printf("@@PLUGSTATE {\"id\":\"%s\",\"state\":\"stopped\"}\n", p->id);
     fflush(stdout);
@@ -624,25 +635,13 @@ esp_err_t plug_start(const plug_entry_t *p)
     if (running(p)) {
         return ESP_ERR_INVALID_STATE;
     }
-    s_starting = p;
-    esp_err_t err = p->api->init ? p->api->init() : ESP_OK;
-    s_starting = NULL;
-    set_state(p, err == ESP_OK ? PLUG_RUNNING : PLUG_FAILED);
-
-    /* If the app the set falls back to is what is on screen, then what is on
-     * screen is a picture of the set, and the set has just changed. Redrawn so
-     * a listing and the glass cannot disagree - which is the whole complaint
-     * LAB-13 is written about. Only then: every other app's document is about
-     * something other than the set, and would lose the state it is holding to
-     * a refresh it did not ask for. @req PLG-37 */
-    if (plug_at_home()) {
-        plug_refresh(NULL);
-    }
+    esp_err_t outcome = start_one(p);
+    refresh_if_home();
 
     printf("@@PLUGSTATE {\"id\":\"%s\",\"state\":\"%s\",\"err\":\"%s\"}\n",
-           p->id, err == ESP_OK ? "running" : "failed", esp_err_to_name(err));
+           p->id, outcome == ESP_OK ? "running" : "failed", esp_err_to_name(outcome));
     fflush(stdout);
-    return err;
+    return outcome;
 }
 
 /* Set only while a back is being delivered, so a plugin cannot arm it early

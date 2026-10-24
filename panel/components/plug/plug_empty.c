@@ -42,3 +42,5 @@ const size_t g_plug_count = 0;
  * version string of this same image. */
 const char g_plug_set_id[]    = "uncomposed";
 const char g_plug_set_canon[] = "no set composed";
+
+void plug_release_owner(const char *owner) { (void) owner; }

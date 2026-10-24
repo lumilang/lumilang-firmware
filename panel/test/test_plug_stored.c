@@ -54,6 +54,7 @@ const plug_entry_t g_plug_set[] = {
 const size_t g_plug_count = sizeof(g_plug_set) / sizeof(g_plug_set[0]);
 const char g_plug_set_id[] = "test";
 const char g_plug_set_canon[] = "home,host,plain,launcher";
+void plug_release_owner(const char *owner) { (void) owner; }
 
 /* ---- a store with two entries, which pins what it hands out */
 static char pinned_id[32];
