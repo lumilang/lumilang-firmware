@@ -646,9 +646,8 @@ static uint32_t tick_ms(void)
     return (uint32_t) (esp_timer_get_time() / 1000);
 }
 
-/* @req HW-15. One fixed budget for all draw buffers on every board: the old
- * LVGL pool's size (CONFIG_LV_MEM_SIZE, now in PSRAM), so internal RAM spent
- * is unchanged. Lines and count are derived from it, before the bus is built,
+/* @req HW-15. One budget for all draw buffers unless the target states its own (HW-32, HW-184): the old LVGL pool's
+ * size (CONFIG_LV_MEM_SIZE, now in PSRAM). Lines and count are derived from it, before the bus is built,
  * and every consumer reads these two functions - never a literal. */
 #ifndef PANEL_DRAW_BUFFER_BYTES          /* @req HW-32: a no-PSRAM board's target states its own */
 #define PANEL_DRAW_BUFFER_BYTES 98304
@@ -656,11 +655,17 @@ static uint32_t tick_ms(void)
 #define DRAW_BUFFER_BYTES PANEL_DRAW_BUFFER_BYTES
 
 /* Two buffers when each is at least a tenth of the screen tall, else one that
- * takes the whole budget (a wide panel's two halves would be too thin). */
+ * takes the whole budget (a wide panel's two halves would be too thin); a target may state the count. @req HW-184 */
 static int draw_buffer_count(const panel_config_t *c, int span)
 {
+#ifdef PANEL_DRAW_BUFFERS
+    _Static_assert(PANEL_DRAW_BUFFERS == 1 || PANEL_DRAW_BUFFERS == 2, "alloc_lcd_buffers() makes one or two");
+    (void) c, (void) span;
+    return PANEL_DRAW_BUFFERS;
+#else
     int two = DRAW_BUFFER_BYTES / (2 * span * DRAW_BYTES_PER_PIXEL);
     return two * 10 >= c->height ? 2 : 1;
+#endif
 }
 
 static int draw_buffer_lines(const panel_config_t *c, int span)
