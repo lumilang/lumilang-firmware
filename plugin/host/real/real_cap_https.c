@@ -246,6 +246,19 @@ static esp_err_t build_easy(CURL *cli, const char *method, const char *url,
     return ESP_OK;
 }
 
+/* `why` with the bytes for a body refused or cut short, and no part of one left in the caller's buffer. */
+static void refusal_said(esp_err_t result, CURLcode transfer, const sink_t *sink)
+{
+    if (result == ESP_ERR_INVALID_SIZE) {
+        snprintf(s_why, sizeof(s_why), "the answer is over %zu bytes", sink->cap - 1);
+    } else if (transfer == CURLE_PARTIAL_FILE) {
+        snprintf(s_why, sizeof(s_why), "the answer stopped part way, %zu bytes in", sink->len);
+    }
+    if (result != ESP_OK && result != ESP_ERR_INVALID_SIZE && sink->buf && sink->len) {
+        sink->buf[0] = '\0';
+    }
+}
+
 static esp_err_t run(const char *method, const char *url,
                      const char *content_type, const char *extra_header,
                      const char *body, char *buf, size_t cap, size_t *out_len)
@@ -282,6 +295,7 @@ static esp_err_t run(const char *method, const char *url,
     esp_err_t err = classify(rc, sink.oversize, ESP_ERR_INVALID_SIZE, cli);
     curl_slist_free_all(headers);
     curl_easy_cleanup(cli);
+    refusal_said(err, rc, &sink);
 
     if (err == ESP_OK && buf) {
         buf[sink.len] = '\0';

@@ -43,12 +43,7 @@
 const char *cap_https_why(void);
 
 /* GET `url`. Body is written to `buf` and the length reported in `out_len`.
- *
- * The codes are distinguishable on purpose, because the panel that shows them
- * has to tell a person what to do next and "unreachable" is not an
- * instruction. esp_http_client answers ESP_ERR_HTTP_CONNECT for every one of
- * DNS, TCP, allocation, certificate and timeout; these are what it gets taken
- * apart into.
+ * Each failure has its own code, so a panel can say what to do next:
  *
  *   ESP_OK                 the body is in `buf`.
  *   ESP_ERR_INVALID_STATE  no network yet: no interface holds an address.
@@ -66,8 +61,11 @@ const char *cap_https_why(void);
  *                          allocate.
  *   ESP_ERR_NOT_ALLOWED    the certificate was rejected - expired, or not
  *                          signed by anything in the bundle.
- *   ESP_ERR_INVALID_SIZE   the response does not fit in `cap`.
- *   ESP_FAIL               the exchange broke after the headers.
+ *   ESP_ERR_INVALID_SIZE   the body does not fit in `cap - 1` bytes, its
+ *                          length declared or not (chunked, ended by close).
+ *   ESP_FAIL               the exchange broke after the headers, or the body
+ *                          ended before its declared length or last chunk.
+ * On every failure `buf` holds no body; `cap_https_why()` names the bytes.
  */
 esp_err_t cap_https_get(const char *url, char *buf, size_t cap, size_t *out_len);
 

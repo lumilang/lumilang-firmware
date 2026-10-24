@@ -7,7 +7,8 @@ radio (CAP_PYTHON_BLE, as in a set that composes it), and test_cap_python_dev.c'
 doubles. Bounds are compiled smaller (a stall ends in 1.5 s, not 60).
 
 Then the mutation checks: each gate (arming, the sha256 check, the stdin window) broken in a copy of the source, and
-the cases that guard it must fail; a mutant that passes is a gate no test holds.
+the cases that guard it must fail; a mutant that passes is a gate no test holds. The same for a Response cut short by a
+later request(), which must raise rather than end clean (#3317).
 
     python3 plugin/test/test_cap_python_dev.py [--no-mutants] [case ...]
 
@@ -42,7 +43,11 @@ MUTANTS = [
     ("sha256", "python_dev_session.c", "whole && !memcmp(digest, s.sha, sizeof digest)", "whole", ["sha"]),
     ("window", "python_dev_session.c", "offset >= s.in_said + CAP_PYTHON_DEV_WINDOW * CAP_PYTHON_DEV_CHUNK_BYTES",
      "false", ["window"]),
+    ("cut_short", "python_dev_http.c", "job->result = job->cut_short ? ESP_FAIL : result;", "job->result = result;",
+     ["http_later", "http_example"]),
 ]
+STATES = 20000   # the cut-short cases' first answer: past the 4 KB ring, so a later request() ends it
+EXAMPLE_ENVIRONMENT = dict(os.environ, EXAMPLE_DOC=str(ROOT / "docs" / "architecture" / "calling-capabilities.md"))   # its examples run as written
 
 
 def big_byte(index: int) -> int:
@@ -75,6 +80,17 @@ class Server(http.server.BaseHTTPRequestHandler):
             pattern = bytes(big_byte(index) for index in range(256))
             for _ in range(BIG // 256):   # 31 * 256 == 0 mod 256: every 256-byte block is the same
                 self.wfile.write(pattern)
+            return None
+        if self.path == "/api/states":
+            return self.reply(200, bytes(big_byte(index) for index in range(STATES)), "application/json")
+        if self.path == "/api/config":
+            return self.reply(200, b'{"version": 1}', "application/json")
+        if self.path == "/short":   # declares STATES bytes, sends 1000, closes
+            self.send_response(200)
+            self.send_header("Content-Length", str(STATES))
+            self.end_headers()
+            self.wfile.write(bytes(1000))
+            self.close_connection = True
             return None
         if self.path == "/basic":
             ok = self.headers.get("Authorization") == "Basic dXNlcjpwdy1TRUNSRVQtMg=="   # user:pw-SECRET-2
@@ -205,8 +221,7 @@ def server_saw_auth() -> bool:
 
 def cases_pass(out: Path, port: str, cases: list) -> bool:
     binary = build(out)
-    example = dict(os.environ, BLE_EXAMPLE=str(ROOT / "docs" / "architecture" / "calling-capabilities.md"))
-    if not binary or subprocess.run([str(binary), port, *cases], env=example).returncode:
+    if not binary or subprocess.run([str(binary), port, *cases], env=EXAMPLE_ENVIRONMENT).returncode:
         return False
     if not cases or "render_real" in cases:
         (out / "render").mkdir()
@@ -228,7 +243,7 @@ def mutants_caught(out: Path, port: str) -> bool:
         mutant = build(mutated, {file: mutated / file})
         if not mutant:
             return False
-        caught = subprocess.run([str(mutant), port, *guards], capture_output=True, text=True).returncode != 0
+        caught = subprocess.run([str(mutant), port, *guards], capture_output=True, text=True, env=EXAMPLE_ENVIRONMENT).returncode != 0
         print(f"  {'ok  ' if caught else 'FAIL'}  mutant {name}: {'caught' if caught else 'survived'} by {', '.join(guards)}")
         if not caught:
             return False

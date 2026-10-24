@@ -68,6 +68,23 @@ run test_wol_frame
 $CC -o "$OUT/test_ws_wire" test_ws_wire.c ../caps/cap_ws/ws_wire.c -I../caps/cap_ws
 run test_ws_wire
 
+# @req PLG-58: cap_https.c's whole-buffer body read against esp_http_client's read sequences (#3327), then against
+# copies with one check broken each, which must fail it.
+$CC -o "$OUT/test_cap_https_whole_body" test_cap_https_whole_body.c ../caps/cap_https/whole_body.c \
+    -I../caps/cap_https -I../host/shim
+run test_cap_https_whole_body
+mutate_whole_body() {   # mutate_whole_body <what> <sed script>
+    sed "$2" ../caps/cap_https/whole_body.c > "$OUT/whole_body_mutant.c"
+    if cmp -s "$OUT/whole_body_mutant.c" ../caps/cap_https/whole_body.c; then echo "mutation '$1' changed nothing"; exit 1; fi
+    if $CC -o "$OUT/test_whole_body_mutant" test_cap_https_whole_body.c "$OUT/whole_body_mutant.c" \
+            -I../caps/cap_https -I../host/shim 2>/dev/null && "$OUT/test_whole_body_mutant" >/dev/null 2>&1; then
+        echo "mutation '$1' still passes test_cap_https_whole_body"; exit 1
+    fi
+    echo "   test_cap_https_whole_body fails when: $1"
+}
+mutate_whole_body "a full buffer ends the read" 's/: source->read(source->client, \&past, 1);/: 0;/'
+mutate_whole_body "an unfinished framing reads as whole" 's/if (got < 0 || !source->complete(source->client)) {/if (got < 0) {/'
+
 # cap_wol_wasm.h's one import entry, against the fake `wol` a plugin under
 # development actually meets: the "mac_hex|ip" argument parses into the same
 # bytes cap_wol_wake() would get directly, and a malformed call is refused

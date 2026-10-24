@@ -52,6 +52,7 @@
 #include "esp_timer.h"
 #include "esp_tls.h"
 #include "mbedtls/x509.h"
+#include "whole_body.h"
 
 static const char *TAG = "cap.https";
 
@@ -424,6 +425,16 @@ static esp_err_t classify(esp_http_client_handle_t cli, const char *url,
 
 /* ------------------------------------------------------------ the request */
 
+static int client_read(void *client, char *into, int room)
+{
+    return esp_http_client_read(client, into, room);
+}
+
+static bool client_complete(void *client)
+{
+    return esp_http_client_is_complete_data_received(client);
+}
+
 static esp_err_t run(esp_http_client_handle_t cli, const char *url,
                      const char *body, char *buf, size_t cap, size_t *out_len,
                      diag_t *d)
@@ -472,25 +483,30 @@ static esp_err_t run(esp_http_client_handle_t cli, const char *url,
     ESP_LOGI(TAG, "net http=%d len=%lld ms=%u", status, (long long) len,
              since(t0));
     if (len >= (int64_t) cap) {
-        ESP_LOGW(TAG, "response is %lld bytes, buffer is %u — refusing",
-                 (long long) len, (unsigned) cap);
         esp_http_client_close(cli);
-        ESP_LOGW(TAG, "net done=too-large ms=%u", since(t0));
+        snprintf(s_why, sizeof(s_why), "the answer is %lld bytes, the buffer %u", (long long) len, (unsigned) cap);
+        ESP_LOGW(TAG, "net done=too-large bytes=%lld ms=%u", (long long) len, since(t0));
         return ESP_ERR_INVALID_SIZE;
     }
-    int got = esp_http_client_read_response(cli, buf, (int) cap - 1);
+    whole_body_source_t source = { client_read, client_complete, cli };
+    size_t got = 0;
+    esp_err_t whole = whole_body_read(&source, buf, cap, &got);
+    int socket_error = esp_http_client_get_errno(cli);
     esp_http_client_close(cli);
-    if (got < 0) {
-        snprintf(s_why, sizeof(s_why), "the answer stopped part way, errno %d",
-                 esp_http_client_get_errno(cli));
-        ESP_LOGW(TAG, "net done=truncated ms=%u", since(t0));
+    if (whole == ESP_ERR_INVALID_SIZE) {
+        snprintf(s_why, sizeof(s_why), "the answer is over %u bytes, no length declared", (unsigned) (cap - 1));
+        ESP_LOGW(TAG, "net done=too-large bytes=%u ms=%u", (unsigned) got, since(t0));
+        return whole;
+    }
+    if (whole != ESP_OK) {
+        snprintf(s_why, sizeof(s_why), "the answer stopped part way, %u bytes in, errno %d", (unsigned) got, socket_error);
+        ESP_LOGW(TAG, "net done=incomplete bytes=%u ms=%u", (unsigned) got, since(t0));
         return ESP_FAIL;
     }
-    buf[got] = '\0';
     if (out_len) {
-        *out_len = (size_t) got;
+        *out_len = got;
     }
-    ESP_LOGI(TAG, "net done=ok bytes=%d ms=%u", got, since(t0));
+    ESP_LOGI(TAG, "net done=ok bytes=%u ms=%u", (unsigned) got, since(t0));
     return ESP_OK;
 }
 

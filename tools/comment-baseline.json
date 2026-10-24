@@ -2526,12 +2526,6 @@
    "lines": 12,
    "words": 152
   },
-  "plugin/caps/cap_https/include/cap_https.h::0196fee26b": {
-   "file": "plugin/caps/cap_https/include/cap_https.h",
-   "line": 45,
-   "lines": 27,
-   "words": 215
-  },
   "plugin/caps/cap_https/include/cap_https.h::1640604398": {
    "file": "plugin/caps/cap_https/include/cap_https.h",
    "line": 19,
@@ -2540,9 +2534,15 @@
   },
   "plugin/caps/cap_https/include/cap_https.h::1e08b0002c": {
    "file": "plugin/caps/cap_https/include/cap_https.h",
-   "line": 101,
+   "line": 99,
    "lines": 15,
    "words": 177
+  },
+  "plugin/caps/cap_https/include/cap_https.h::3b70fb9b57": {
+   "file": "plugin/caps/cap_https/include/cap_https.h",
+   "line": 45,
+   "lines": 25,
+   "words": 214
   },
   "plugin/caps/cap_https/include/cap_https.h::7462946530": {
    "file": "plugin/caps/cap_https/include/cap_https.h",
@@ -2552,13 +2552,13 @@
   },
   "plugin/caps/cap_https/include/cap_https.h::a2d6939329": {
    "file": "plugin/caps/cap_https/include/cap_https.h",
-   "line": 118,
+   "line": 116,
    "lines": 13,
    "words": 138
   },
   "plugin/caps/cap_https/include/cap_https.h::cedcaed53c": {
    "file": "plugin/caps/cap_https/include/cap_https.h",
-   "line": 80,
+   "line": 78,
    "lines": 20,
    "words": 221
   },
@@ -3060,11 +3060,11 @@
    "lines": 28,
    "words": 242
   },
-  "plugin/host/fakes/fake_cap_https.c::81c7513a1f": {
+  "plugin/host/fakes/fake_cap_https.c::cf9c29d6cc": {
    "file": "plugin/host/fakes/fake_cap_https.c",
    "line": 1,
-   "lines": 46,
-   "words": 398
+   "lines": 42,
+   "words": 352
   },
   "plugin/host/fakes/fake_cap_keep.c::33faba51cd": {
    "file": "plugin/host/fakes/fake_cap_keep.c",

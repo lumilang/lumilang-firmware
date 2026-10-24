@@ -1,5 +1,5 @@
 idf_component_register(
-    SRCS "cap_https.c"
+    SRCS "cap_https.c" "whole_body.c"
     INCLUDE_DIRS "include"
     # mbedtls is here for the MBEDTLS_X509_BADCERT_* flags and the two
     # ALLOC_FAILED codes, which is how "the certificate was rejected" and "the

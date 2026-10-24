@@ -615,6 +615,84 @@ static void case_http(void)
     ok(!any_event_has("tok-SECRET-1") && !any_event_has("pw-SECRET-2"), "no event carries a secret");
 }
 
+/* The ```python block of calling-capabilities.md (EXAMPLE_DOC) that opens with `opening`, its closing fence cut off;
+ * NULL, said, when it is not there. Each call reloads the one buffer. */
+static char *doc_example(const char *opening)
+{
+    static char doc[128 * 1024];
+    const char *path = getenv("EXAMPLE_DOC");
+    FILE *file = path ? fopen(path, "r") : NULL;
+    size_t length = file ? fread(doc, 1, sizeof doc - 1, file) : 0;
+    if (file) fclose(file);
+    doc[length] = '\0';
+    char fenced[96];
+    snprintf(fenced, sizeof fenced, "```python\n%s", opening);
+    char *begin = strstr(doc, fenced);
+    char *end = begin ? strstr(begin, "\n```") : NULL;
+    ok(end && length < sizeof doc - 1, "the example opening '%.24s' is in %s, read whole", opening, path ? path : "(EXAMPLE_DOC unset)");
+    if (!end) return NULL;
+    end[1] = '\0';
+    return begin + strlen("```python\n");
+}
+
+/* The sum test_cap_python_dev.py's /api/states bytes 0..count-1 make, as the scripts below fold them. */
+static unsigned states_sum(unsigned count)
+{
+    unsigned total = 0;
+    for (unsigned index = 0; index < count; index++) total = (total + ((index * 31 + 7) & 0xFF)) % 65521u;
+    return total;
+}
+
+/* #3317: a later request() ends an earlier Response's transfer; that Response keeps what it received, then raises. A
+ * body the server declared and cut short raises too. */
+static void case_http_later(void)
+{
+    char source[1400];
+    snprintf(source, sizeof source,
+             "import lumilang\nbase = 'http://127.0.0.1:%d'\n"
+             "a = lumilang.http.request('GET', base + '/api/states')\n"
+             "b = lumilang.http.request('GET', base + '/api/config')\n"
+             "print('b', b.status, b.read())\nb.close()\n"
+             "got = 0\ntotal = 0\n"
+             "try:\n    while True:\n        piece = a.read(1024)\n        if not piece:\n            break\n"
+             "        got += len(piece)\n        total = (total + sum(piece)) %% 65521\n    print('a whole', got)\n"
+             "except OSError as error:\n    print('a cut', got, total, error)\n"
+             "a.close()\n"
+             "s = lumilang.http.request('GET', base + '/short')\n"
+             "try:\n    while s.read(1024):\n        pass\n    print('short whole')\n"
+             "except OSError as error:\n    print('short raised', error)\n",
+             s_port);
+    run_script("x2", source, NULL, 1, 20000);
+    ok(!strcmp(c.done, "ok"), "the script ran (%s: %s)", c.done, c.done_detail);
+    ok(out_has("b 200 b'{\"version\": 1}'\n"), "the later request's answer is whole");
+    const char *cut = strstr((const char *) c.out, "a cut ");
+    unsigned got = 0, total = 0, said = 0;
+    bool parsed = cut && sscanf(cut, "a cut %u %u http: cut short by a later request() after %u bytes", &got, &total, &said) == 3;
+    ok(parsed && got == said && got <= 4096u, "the earlier Response raises after the bytes it received, and says how many (%s)",
+       cut ? cut : "no 'a cut' line");
+    ok(parsed && total == states_sum(got), "...and those bytes are its own, not the later answer's");
+    ok(out_has("short raised http: "), "a declared body the server cut short raises instead of ending clean");
+}
+
+/* calling-capabilities.md's lumilang.http example, as it stands there, `base` pointed at the loopback server. */
+static void case_http_example(void)
+{
+    char *begin = doc_example("import lumilang\n# Read each answer to its end");
+    static const char BASE[] = "'http://192.168.1.10:8123'";
+    char *base = begin ? strstr(begin, BASE) : NULL;
+    ok(base != NULL, "the example names its base as %s", BASE);
+    if (!base) return;
+    static char source[4096];
+    snprintf(source, sizeof source, "%.*s'http://127.0.0.1:%d'%s", (int) (base - begin), begin, s_port, base + strlen(BASE));
+    run_script("x3", source, NULL, 1, 20000);
+    const char *cut = strstr((const char *) c.out, "first: http: cut short by a later request() after ");
+    unsigned said = 0;
+    ok(!strcmp(c.done, "ok") && out_has("states 200 20000 20000\n") && out_has("config 200 14\n"),
+       "the documented example reads whole answers (%s: %s)", c.done, c.done_detail);
+    ok(cut && sscanf(cut, "first: http: cut short by a later request() after %u bytes", &said) == 1 && said <= 4096u,
+       "...and the cut one raises with its byte count, as the text says");
+}
+
 static void case_upload(void)
 {
     size_t size = 2u * 1024u * 1024u + 123u;
@@ -709,17 +787,8 @@ static void case_ble(void)
 /* The worked example in docs/architecture/calling-capabilities.md (`ble`), run as it stands there. @req PLG-109 */
 static void case_ble_example(void)
 {
-    const char *path = getenv("BLE_EXAMPLE");
-    FILE *file = path ? fopen(path, "r") : NULL;
-    static char doc[64 * 1024];
-    size_t length = file ? fread(doc, 1, sizeof doc - 1, file) : 0;
-    if (file) fclose(file);
-    doc[length] = '\0';
-    char *begin = strstr(doc, "```python\nimport lumilang\n# Every advertiser");
-    char *end = begin ? strstr(begin + 10, "\n```") : NULL;
-    ok(begin && end, "the example is in %s", path ? path : "(BLE_EXAMPLE unset)");
-    if (!begin || !end) return;
-    end[1] = '\0';
+    char *begin = doc_example("import lumilang\n# Every advertiser");
+    if (!begin) return;
     static const uint8_t SENSOR[6] = {0xa4, 0xc1, 0x38, 0x01, 0x02, 0x03};
     static const uint8_t PHONE[6] = {0x5d, 0x11, 0x22, 0x33, 0x44, 0x55};
     static const uint8_t BTHOME[] = {0x02, 0x01, 0x06, 0x05, 0x09, 'A', 'T', 'C', '1', 0x06, 0x16, 0xd2, 0xfc, 0x40,
@@ -730,7 +799,7 @@ static void case_ble_example(void)
     fake_ble_queue(PHONE, 1, 3, -95, SILENT, sizeof SILENT);
     fake_ble_queue(PHONE, 1, 3, -80, SILENT, sizeof SILENT);
     fake_ble_ends_at_start(true);
-    run_script("b3", begin + strlen("```python\n"), NULL, 1, 3000);
+    run_script("b3", begin, NULL, 1, 3000);
     ok(!strcmp(c.done, "ok") && out_has("a4:c1:38:01:02:03 public -61 ATC1 ['Battery']\n  BTHome b'@\\x02\\xc4'\n") &&
            out_has("5d:11:22:33:44:55 random-resolvable -80 None []\n") && out_has("duration 2 kept, 0 dropped, 1 weak\n"),
        "the documented example runs and prints every device, the BTHome data and the counts (%s)", c.done_detail);
@@ -795,19 +864,10 @@ static void case_ble_connect(void)
 /* The connection example in docs/architecture/calling-capabilities.md, run as it stands there. @req PLG-110 */
 static void case_ble_connect_example(void)
 {
-    const char *path = getenv("BLE_EXAMPLE");
-    FILE *file = path ? fopen(path, "r") : NULL;
-    static char doc[96 * 1024];
-    size_t length = file ? fread(doc, 1, sizeof doc - 1, file) : 0;
-    if (file) fclose(file);
-    doc[length] = '\0';
-    char *begin = strstr(doc, "```python\nimport lumilang\n# PYRUN ... ble=ATC_*/181a");
-    char *end = begin ? strstr(begin + 10, "\n```") : NULL;
-    ok(begin && end, "the connection example is in %s", path ? path : "(BLE_EXAMPLE unset)");
-    if (!begin || !end) return;
-    end[1] = '\0';
+    char *begin = doc_example("import lumilang\n# PYRUN ... ble=ATC_*/181a");
+    if (!begin) return;
     thermometer_nearby();
-    run_script("g5", begin + strlen("```python\n"), "ble=ATC_*/181a", 1, 5000);
+    run_script("g5", begin, "ble=ATC_*/181a", 1, 5000);
     ok(!strcmp(c.done, "ok") && out_has("1800 GAP False\n181a Environmental Sensing True\n  8 2a6e Temperature ['read', 'notify']\n") &&
            out_has("now 21.0\nnotified 21.5\nnotified 22.0\nnotified 22.5\n"),
        "the documented connection example lists the services, reads 21.0 and prints three notifications (%s)", c.done_detail);
@@ -923,7 +983,7 @@ static const case_t CASES[] = {
     {"unarmed", case_unarmed}, {"remote_arm", case_remote_arm}, {"hello", case_hello}, {"traceback", case_traceback}, {"sha", case_sha},
     {"order", case_order}, {"window", case_window}, {"big_source", case_big_source},
     {"blocked_print", case_blocked_print}, {"stall_end", case_stall_end}, {"stop_unblocks", case_stop_unblocks},
-    {"megabytes", case_megabytes}, {"budget", case_budget}, {"stdin", case_stdin}, {"http", case_http},
+    {"megabytes", case_megabytes}, {"budget", case_budget}, {"stdin", case_stdin}, {"http", case_http}, {"http_later", case_http_later}, {"http_example", case_http_example},
     {"upload", case_upload}, {"i2c", case_i2c}, {"network", case_network}, {"ble", case_ble}, {"ble_example", case_ble_example}, {"ble_connect", case_ble_connect}, {"ble_connect_example", case_ble_connect_example}, {"lumilang", case_lumilang}, {"render", case_render},
     {"document_exclusion", case_document_exclusion}, {"link", case_link}, {"state", case_state}, {"expiry", case_expiry},
 };

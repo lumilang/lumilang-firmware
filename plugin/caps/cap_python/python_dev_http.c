@@ -35,7 +35,7 @@ typedef struct {
     uint8_t ring[PYTHON_DEV_HTTP_RING];
     size_t w, r;
     cap_https_reply_t reply;
-    bool headers_known, finished, cancel;
+    bool headers_known, finished, cancel, cut_short;   /* cut_short: a later request() ended the transfer */
     esp_err_t result;
     char why[96];
     int refs;   /* the script's Response and the task */
@@ -67,6 +67,7 @@ static bool on_piece(const void *data, size_t length, void *context)
         size_t room = PYTHON_DEV_HTTP_RING - (job->w - job->r), take = room < length ? room : length;
         for (size_t index = 0; index < take && !cancel; index++) job->ring[(job->w + index) % PYTHON_DEV_HTTP_RING] = bytes[index];
         if (!cancel) job->w += take;
+        job->cut_short |= cancel;
         python_dev_unlock();
         if (cancel) return false;
         bytes += take;
@@ -104,8 +105,12 @@ static void job_body(void *context)
     esp_err_t result = job->streamed ? cap_https_request_stream_from(&request, on_body, job, &job->reply, on_piece, job)
                                      : cap_https_request_stream(&request, &job->reply, on_piece, job);
     python_dev_lock();
-    job->result = result;
-    snprintf(job->why, sizeof job->why, "%s", result == ESP_OK ? "" : cap_https_why());
+    /* cap_https says ESP_OK when the sink stops it: a body cut by a later request() must not read as whole */
+    job->result = job->cut_short ? ESP_FAIL : result;
+    if (job->cut_short)
+        snprintf(job->why, sizeof job->why, "cut short by a later request() after %u bytes", (unsigned) job->w);
+    else
+        snprintf(job->why, sizeof job->why, "%s", result == ESP_OK ? "" : cap_https_why());
     job->finished = job->headers_known = true;
     python_dev_unlock();
     job_release(job);
@@ -292,7 +297,8 @@ static bool headers_known(void *context)
     return known;
 }
 
-/* A new job, held by a new Response in a free slot; a Response still open is cancelled first (one transfer at a time). */
+/* A new job, held by a new Response in a free slot; a transfer still running is ended first (one at a time), and its
+ * Response raises once what it received is read. */
 static response_t *job_open(void)
 {
     for (size_t slot = 0; slot < JOBS_MAX; slot++)

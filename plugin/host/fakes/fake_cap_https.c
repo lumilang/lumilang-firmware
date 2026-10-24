@@ -28,16 +28,12 @@
  * caller's buffer; and plugin/host/contract/cap_contract.c pins the boundary
  * at exactly cap-1 accepted and cap refused.
  *
- * Two things the real capability does that this cannot, both recorded rather
- * than modelled. It talks to esp_http_client, so an HTTP status is not
- * visible to a caller at all - a 404 arrives as a body, and neither the
- * capability nor this double can report one. And its size refusal depends on
- * Content-Length: a chunked response makes fetch_headers() answer -1, `-1 >=
- * cap` is false, and the real capability then reads cap-1 bytes and truncates
- * silently, which is the very outcome it was written to prevent. That is a
- * gap in the capability, not in the double; it is in the report and there is
- * no way to reproduce it here without pretending this file knows about
- * chunked encoding.
+ * One thing the real capability does that this cannot, recorded rather than
+ * modelled: it talks to esp_http_client, so an HTTP status is not visible to a
+ * buffer-call caller at all - a 404 arrives as a body, and neither the
+ * capability nor this double can report one. (Its size refusal no longer
+ * depends on Content-Length: a body with none is refused once a byte arrives
+ * past cap-1, which is what this double does for every body - #3327.)
  *
  * The cut-short refusal is modelled separately from fake_https_fail() because
  * the prefix has to be delivered before the failure: a double that failed

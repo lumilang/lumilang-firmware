@@ -1,10 +1,9 @@
 /* @req PLG-58
  * @req SEC-23
- * real_cap_https.c (libcurl) against a loopback HTTP/1.1 responder this file forks: a 65536-byte body (four times
- * UPNP_AV_DESC_CAP, the largest buffer a caller sized) reaches the sink in several calls, byte-exact; a sink that stops
- * early ends the transfer with ESP_OK; cap_https_get() refuses the same body with ESP_ERR_INVALID_SIZE, writing
- * nothing; a conditional GET reports 200, 304 and 404; a pinned address is connected to with the link's name as Host.
- * ESP-IDF's cap_https.c is not compiled here. Built by plugin/test/host_tests.sh. */
+ * real_cap_https.c (libcurl) against a loopback responder this file forks: 65536 bytes reach the sink in several calls,
+ * byte-exact; a sink that stops early gets ESP_OK; cap_https_get() refuses that body, writing nothing; a conditional GET
+ * reports 200, 304 and 404; a pinned address gets the link's name as Host; cap_https_get() of a body with no length,
+ * chunked, cut short or too large is whole or refused, never cut (#3327). ESP-IDF's cap_https.c is not compiled here. */
 #include <errno.h>
 #include <signal.h>
 #include <stdbool.h>
@@ -181,12 +180,54 @@ static void serve_conditional(int listen_fd)
     _exit(0);
 }
 
+/* #3327: a body framed every way a peer frames one, and cut short. */
+typedef enum { SHAPE_NONE, SHAPE_CHUNKED, SHAPE_CLOSE, SHAPE_DECLARED_CUT, SHAPE_CHUNKED_CUT } shape_t;
+static shape_t s_shape;
+static size_t s_shape_length;
+
+static void serve_shape(int listen_fd)
+{
+    int connection = accept(listen_fd, NULL, NULL);
+    if (connection < 0) {
+        _exit(1);
+    }
+    drain_request(connection);
+    unsigned char *body = malloc(s_shape_length);
+    make_pattern(body, s_shape_length);
+    char head[160];
+    if (s_shape == SHAPE_CHUNKED || s_shape == SHAPE_CHUNKED_CUT) {
+        static const char CHUNKED[] = "HTTP/1.1 200 OK\r\nTransfer-Encoding: chunked\r\nConnection: close\r\n\r\n";
+        send_all(connection, CHUNKED, sizeof(CHUNKED) - 1);
+        for (size_t at = 0; at < s_shape_length; at += 256) {
+            size_t piece = s_shape_length - at < 256 ? s_shape_length - at : 256;
+            int size_line = snprintf(head, sizeof(head), "%zx\r\n", piece);
+            send_all(connection, head, (size_t) size_line);
+            send_all(connection, (const char *) body + at, piece);
+            send_all(connection, "\r\n", 2);
+        }
+        if (s_shape == SHAPE_CHUNKED) {
+            send_all(connection, "0\r\n\r\n", 5);
+        }
+    } else {
+        int head_length = s_shape == SHAPE_CLOSE
+            ? snprintf(head, sizeof(head), "HTTP/1.1 200 OK\r\nConnection: close\r\n\r\n")
+            : snprintf(head, sizeof(head), "HTTP/1.1 200 OK\r\nContent-Length: %zu\r\nConnection: close\r\n\r\n",
+                       s_shape_length * 2);
+        send_all(connection, head, (size_t) head_length);
+        send_all(connection, (const char *) body, s_shape_length);
+    }
+    free(body);
+    close(connection);
+    _exit(0);
+}
+
 static pid_t spawn_responder(int port)
 {
     int fd = listen_socket(port);   /* bound and listening before fork() */
     pid_t pid = fork();
     if (pid == 0) {
         if (s_conditional) serve_conditional(fd);
+        if (s_shape) serve_shape(fd);
         serve_large(fd);
     }
     close(fd);
@@ -396,6 +437,40 @@ static void case_conditional_get(void)
     free(got);
 }
 
+/* cap_https_get() of `length` bytes framed as `shape` into a 512-byte `body`. */
+static esp_err_t get_shape(shape_t shape, size_t length, char *body, size_t *received)
+{
+    s_shape = shape;
+    s_shape_length = length;
+    pid_t pid = spawn_responder(RESPONDER_PORT);
+    s_shape = SHAPE_NONE;
+    if (!spawned(pid)) {
+        return ESP_ERR_INVALID_STATE;
+    }
+    esp_err_t result = cap_https_get(RESPONDER_URL, body, 512, received);
+    reap(pid);
+    return result;
+}
+
+/* #3327: no length, chunked, early close and oversize through the whole-buffer call: whole, or refused and said. */
+static void case_whole_buffer_shapes(void)
+{
+    char body[512];
+    size_t received = 0;
+    ok(get_shape(SHAPE_CHUNKED, 300, body, &received) == ESP_OK && received == 300
+       && pattern_matches((unsigned char *) body, 300), "300 bytes chunked fit 512 and arrive whole");
+    ok(get_shape(SHAPE_CLOSE, 511, body, &received) == ESP_OK && received == 511,
+       "511 bytes ended by a close, no length, fit 512");
+    ok(get_shape(SHAPE_CHUNKED, 2048, body, &received) == ESP_ERR_INVALID_SIZE && cap_https_why()[0],
+       "2 KB chunked into 512 is refused, why said, never ESP_OK with 511 bytes");
+    ok(get_shape(SHAPE_CLOSE, 512, body, &received) == ESP_ERR_INVALID_SIZE,
+       "512 bytes ended by a close, no length, into 512 is refused");
+    ok(get_shape(SHAPE_DECLARED_CUT, 300, body, &received) == ESP_FAIL && strstr(cap_https_why(), "300 bytes")
+       && body[0] == '\0', "a declared 600 bytes closed after 300 is ESP_FAIL, the 300 said, no body left in the buffer");
+    ok(get_shape(SHAPE_CHUNKED_CUT, 300, body, &received) == ESP_FAIL && cap_https_why()[0],
+       "chunked closed before its last chunk is ESP_FAIL, why said");
+}
+
 int main(void)
 {
     signal(SIGPIPE, SIG_IGN);   /* the sink-stops-early case aborts the
@@ -408,6 +483,7 @@ int main(void)
     case_whole_buffer_refuses_same_oversized_response();
     case_conditional_get();
     case_pinned_address();
+    case_whole_buffer_shapes();
 
     printf("cap_https stream wire: %d checks, %d failures\n", checks, fails);
     return fails ? 1 : 0;
