@@ -125,6 +125,7 @@ static void awake_panel(void)
     snprintf(proof, sizeof proof, "disp/%s/dn/setup/proof", cap_mqtt_id());
     hp_eq_int(fake_mqtt_subscribe_qos(proof), 1, "and subscribes at QoS 1, as before");
     hp_check(cap_control_power_report(report, sizeof report - 1), "once connected the report goes");
+    handed_off();
     char power[96];
     topic(power, sizeof power, "power");
     int qos = -1, retain = -1;

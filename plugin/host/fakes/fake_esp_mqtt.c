@@ -27,6 +27,7 @@
 #include <stdlib.h>
 #include <string.h>
 
+#include "esp_timer.h"
 #include "fakes.h"
 
 /* What mqtt-link's CMakeLists embeds from MQTT_LINK_CA (the host has no
@@ -154,8 +155,28 @@ static void frag_build(const char *topic, int n, int qos, bool direct)
 
 int fake_mqtt_stray_bytes(void) { return s_stray_bytes; }
 
+/* esp-mqtt's API lock, held by its own task through a network wait: a call from any other task waits it out on the
+ * harness clock; a call inside a delivered event is that task's own, which already holds it.
+ * @mirrors esp-mqtt v1.1.0 MQTT_API_LOCK: xSemaphoreTakeRecursive(api_lock, portMAX_DELAY) */
+static int64_t s_lock_until_us, s_lock_waited_us;
+static int     s_in_event;
+
+void fake_mqtt_hold_lock_ms(int ms) { s_lock_until_us = esp_timer_get_time() + (int64_t) ms * 1000; }
+long fake_mqtt_lock_waited_ms(void) { return (long) (s_lock_waited_us / 1000); }
+
+static void api_lock(void)
+{
+    int64_t now = esp_timer_get_time();
+    if (!s_in_event && now < s_lock_until_us) {
+        s_lock_waited_us += s_lock_until_us - now;
+        host_clock_advance_us(s_lock_until_us - now);
+    }
+}
+
 void fake_mqtt_reset(void)
 {
+    s_lock_until_us = s_lock_waited_us = 0;
+    s_in_event = 0;
     s_frag_off = 0;
     s_stray_bytes = 0;
     s_init_fail = false;
@@ -278,6 +299,7 @@ esp_err_t esp_mqtt_client_stop(esp_mqtt_client_handle_t client)
     if (!client) {
         return ESP_ERR_INVALID_ARG;
     }
+    api_lock();
     client->started = false;
     return ESP_OK;
 }
@@ -285,6 +307,7 @@ esp_err_t esp_mqtt_client_stop(esp_mqtt_client_handle_t client)
 int esp_mqtt_client_get_outbox_size(esp_mqtt_client_handle_t client)
 {
     (void) client;
+    api_lock();
     return 0;
 }
 
@@ -312,6 +335,7 @@ int esp_mqtt_client_subscribe(esp_mqtt_client_handle_t client,
     if (!client || !client->started) {
         return -1;
     }
+    api_lock();
     s_frag_off = -3;   /* mqtt_reset_pending_message(), then the SUBSCRIBE's own fini_message() */
     watch_topic(topic);
     s_subscribe_count++;
@@ -351,6 +375,7 @@ static int record(esp_mqtt_client_handle_t client, const char *topic,
 static int publish(esp_mqtt_client_handle_t client, const char *topic, const char *data, int len, int qos, int retain,
                    bool direct)
 {
+    api_lock();
     int r = record(client, topic, data, len, qos, retain);
     if (r >= 0) {
         frag_build(topic, len > 0 ? len : (data ? (int) strlen(data) : 0), qos, direct);
@@ -375,6 +400,7 @@ int esp_mqtt_client_unsubscribe(esp_mqtt_client_handle_t c, const char *t)
         return -1;
     }
     (void) t;
+    api_lock();
     s_frag_off = -3;   /* reset like a subscribe's, then the UNSUBSCRIBE's own fini_message() */
     return ++s_unsubscribe_count;
 }
@@ -423,6 +449,17 @@ size_t fake_mqtt_last_cert(const uint8_t **p) { *p = s_last_cert; return s_last_
 size_t fake_mqtt_last_key(const uint8_t **p) { *p = s_last_key; return s_last_key_len; }
 
 int  fake_mqtt_publish_count(void)          { return s_publish_count; }
+
+/* The payload `back` publishes before the newest (0: the newest), and its topic; NULL past the last eight. */
+const char *fake_mqtt_publish_back(int back, const char **topic)
+{
+    if (back < 0 || back >= 8 || back >= s_publish_count) {
+        return NULL;
+    }
+    const pub_t *entry = &s_pub[(s_publish_count - 1 - back) % 8];
+    if (topic) *topic = entry->topic;
+    return entry->payload;
+}
 void fake_mqtt_watch(const char *id)        { snprintf(s_watch, sizeof s_watch, "%s", id ? id : ""); s_strays = 0; }
 int  fake_mqtt_strays(void)                 { return s_strays; }
 const char *fake_mqtt_first_stray(void)     { return s_strays ? s_first_stray : ""; }
@@ -505,7 +542,9 @@ static void deliver(esp_mqtt_event_id_t id, char *topic, char *data, int data_le
         .error_handle = s_error,
         .retain = s_retained,
     };
+    s_in_event++;
     s_current->handler(s_current->handler_arg, "mqtt_events", (int32_t) id, &e);
+    s_in_event--;
 }
 
 void fake_mqtt_connect(void)

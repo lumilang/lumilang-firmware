@@ -45,6 +45,7 @@ int main(void)
     hp_advance_ms(60000);
     hp_tick();
     hp_settle(100);
+    handed_off();
     hp_check(fake_mqtt_publish_count() - before >= 1, "the next interval samples again (%d publishes)",
              fake_mqtt_publish_count() - before);
     return hp_done("mqtt-link samples once per health interval (plugin)");

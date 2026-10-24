@@ -56,16 +56,20 @@ int main(void)
     said = fake_mqtt_published(up, &qos, &retain);
     hp_check(said && !strcmp(said, "70") && qos == 1 && retain == 1, "up/brightness goes out retained on connect, the level as the core has it");
 
+    handed_off();   /* the link's first pass after the connect: its own samples */
     int before = fake_mqtt_publish_count();
     s_watcher();
+    handed_off();
     int health_alone = fake_mqtt_publish_count() - before;   /* the watcher also says health */
     s_level = 40;
     before = fake_mqtt_publish_count();
     s_watcher();
+    handed_off();
     said = fake_mqtt_published(up, NULL, NULL);
     hp_check(fake_mqtt_publish_count() == before + health_alone + 1 && said && !strcmp(said, "40"), "a level that moved is said at once, by the presence watcher");
     before = fake_mqtt_publish_count();
     s_watcher();
+    handed_off();
     hp_eq_int(fake_mqtt_publish_count() - before, health_alone, "and the same level is not said twice");
 
     fake_mqtt_deliver(down, "25");

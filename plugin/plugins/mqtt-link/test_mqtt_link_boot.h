@@ -28,3 +28,13 @@ static inline void connect_link(void)
     }
     fake_mqtt_connect();
 }
+
+/* UI passes and the worker's turns until what the UI task handed off is enqueued; the second pass is for a hand-off
+ * queued behind the link's identity job. @req PLG-93 */
+static inline void handed_off(void)
+{
+    for (int pass = 0; pass < 2; pass++) {
+        hp_tick();
+        hp_settle(100);
+    }
+}

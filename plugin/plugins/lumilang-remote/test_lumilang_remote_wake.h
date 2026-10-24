@@ -50,6 +50,7 @@ static void wake(int ms)
     for (int elapsed = 0; elapsed < ms; elapsed += 250) {
         hp_advance_ms(250);
         hp_tick();
+        hp_settle(100);   /* the worker enqueues what the UI task handed mqtt-link (PLG-93) */
     }
 }
 

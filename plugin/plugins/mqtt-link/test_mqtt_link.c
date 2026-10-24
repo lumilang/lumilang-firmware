@@ -23,6 +23,7 @@
 #include "fakes.h"
 #include "hostplug.h"
 #include "plug.h"
+#include "test_mqtt_link_boot.h"
 
 #define ID   FAKE_IDENT_ID
 #define DN   "disp/" ID "/dn/ctrl"
@@ -198,7 +199,7 @@ static void health_published(void)
 {
     int before = fake_mqtt_publish_count(), qos, retain;
     hp_advance_ms(60000);              /* MQTT_LINK_HEALTH_S default */
-    hp_tick();
+    handed_off();
     hp_eq_int(fake_mqtt_publish_count(), before + 3, "one health, input and env sample a minute");
     const char *health = fake_mqtt_published(HLTH, &qos, &retain);
     hp_check(health && retain && strstr(health, "\"version\":\"1.2.3+abcd.ef01\""),
@@ -211,12 +212,13 @@ static void health_published(void)
     s_has_env = false;                     /* no reading: nothing on up/env, the rest unchanged */
     before = fake_mqtt_publish_count();
     hp_advance_ms(60000);
-    hp_tick();
+    handed_off();
     hp_eq_int(fake_mqtt_publish_count(), before + 2, "no sensor reading: health and input only");
     hp_eq_str(fake_mqtt_last_publish_topic(), INPT, "so the last is up/input");
     s_has_env = true;
-    hp_check(health && strstr(health, "\"fg\":\"launcher\"}") != NULL,
-             "a line past 320 characters keeps its last field, fg (len %d)", health ? (int) strlen(health) : 0);
+    hp_check(health && strstr(health, "\"fg\":\"launcher\",\"mqtt_drop\":0}") != NULL,
+             "a line past 320 characters keeps its last field, fg, and the link's own count after it (len %d)",
+             health ? (int) strlen(health) : 0);
     announce_follows_the_glass();   /* the next ticks: a turned glass is announced again */
     no_stray_bytes();
 }
@@ -231,9 +233,10 @@ static void no_stray_bytes(void)
     memset(big, 'x', sizeof(big) - 1);
     hp_check(cap_mqtt_publish("lumilang/report", big, sizeof(big) - 1, 1, true), "a payload past the out buffer queues");
     hp_advance_ms(60000);
-    hp_tick();
+    handed_off();
     hp_eq_int(fake_mqtt_stray_bytes(), 0, "the next health sample after it ends where its packet does");
     hp_check(cap_mqtt_publish("lumilang/report", big, sizeof(big) - 1, 1, true), "another one");
+    handed_off();
     fake_mqtt_deliver(DN, "NONSENSE-AFTER-A-BIG-ONE");
     hp_eq_int(fake_mqtt_stray_bytes(), 0, "and so does a reply after it");
 }
@@ -245,7 +248,7 @@ static void announce_follows_the_glass(void)
     int qos, retain, before = fake_mqtt_publish_count();
     s_turned = true;
     hp_advance_ms(60000);
-    hp_tick();
+    handed_off();
     hp_eq_int(fake_mqtt_publish_count(), before + 5, "health, input, env, the announce and the device again");
     hp_check(strstr(or_none(fake_mqtt_published(DEVC, &qos, &retain)), "\"swap_xy\":true") && qos == 1 && retain,
              "up/device follows the glass, retained (DEV-28)");
@@ -255,11 +258,11 @@ static void announce_follows_the_glass(void)
     hp_check(qos == 1 && retain, "retained at QoS 1, as on a connect");
     before = fake_mqtt_publish_count();
     hp_advance_ms(60000);
-    hp_tick();
+    handed_off();
     hp_eq_int(fake_mqtt_publish_count(), before + 3, "nothing turned since: health, input and env only");
     s_turned = false;
     hp_advance_ms(60000);
-    hp_tick();
+    handed_off();
     hp_eq_int(fake_mqtt_publish_count(), before + 8, "turned back: announced back, device too");
 }
 
@@ -281,6 +284,7 @@ static void presence_follows_session(void)
     static char big[700];
     memset(big, 'x', sizeof(big) - 1);
     hp_check(cap_mqtt_publish("lumilang/report", big, sizeof(big) - 1, 1, true), "a payload past the out buffer queues");
+    handed_off();
     hp_eq_int(plug_stop(plug_find("mqtt-link")), ESP_OK, "a stop is allowed");
     hp_eq_int(fake_mqtt_stray_bytes(), 0, "the stop's offline ends where its packet does, after a fragmented enqueue");
     hp_eq_str(or_none(fake_mqtt_published(STAT, &qos, &retain)), "offline",
@@ -494,6 +498,7 @@ static void on_piece(const char *leaf, const char *piece, size_t n, size_t off, 
 static void pieces(void)
 {
     hp_check(cap_mqtt_subscribe_pieces("lumilang/doc", 64, on_piece), "a leaf subscribes for pieces");
+    handed_off();
     fake_mqtt_deliver_fragment(DOC, "{\"a\":", 10, 0);
     hp_check(s_piece_calls == 1 && s_pieces_len == 5, "each piece is handed over as it arrives");
     fake_mqtt_deliver_fragment(NULL, "1234}", 10, 5);
@@ -513,6 +518,7 @@ static void pieces(void)
     hp_eq_int(s_piece_drops, 3, "and so does a session lost mid-message");
     fake_mqtt_connect();
     cap_mqtt_unsubscribe_pieces(on_piece);
+    handed_off();
     hp_eq_int(fake_mqtt_unsubscribe_count(), 2, "unsubscribing pieces drops it at the broker");
 }
 
@@ -520,8 +526,9 @@ static void capability(void)
 {
     int subs = fake_mqtt_subscribe_count();
     hp_check(cap_mqtt_subscribe("lumilang/doc", 64, on_msg), "a leaf subscribes");
+    handed_off();
     hp_eq_int(fake_mqtt_subscribe_count(), subs + 1,
-              "at once, because the session is already up");
+              "on the next pass, because the session is already up");
     hp_eq_str(fake_mqtt_last_subscribe_topic(), DOC, "under this device's dn/");
     hp_check(!cap_mqtt_subscribe("a-leaf-longer-than-the-table-holds", 64, on_msg),
              "a leaf past CAP_MQTT_LEAF_MAX is refused, not truncated");
@@ -548,12 +555,14 @@ static void capability(void)
              "an empty message (a cleared retain) arrives as an empty string");
 
     hp_check(cap_mqtt_publish("lumilang/emit", "{}", 2, 0, false), "a publish queues");
+    handed_off();
     hp_eq_str(fake_mqtt_last_publish_topic(), "disp/" ID "/up/lumilang/emit",
               "under this device's up/");
     hp_check(cap_mqtt_connected(), "and the session says it is up");
     hp_eq_str(cap_mqtt_id(), ID, "under the id topics are named by");
 
     cap_mqtt_unsubscribe(on_msg);
+    handed_off();
     hp_eq_int(fake_mqtt_unsubscribe_count(), 1, "unsubscribing drops it at the broker");
     on_msg("lumilang/doc", NULL, 0);   /* frees the last one */
     pieces();

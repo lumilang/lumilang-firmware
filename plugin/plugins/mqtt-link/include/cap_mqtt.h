@@ -47,8 +47,10 @@ void cap_mqtt_unsubscribe_pieces(cap_mqtt_piece_fn fn);
  * (1.3). Holds across the pieces of one message. @req PLG-94 */
 bool cap_mqtt_retained(void);
 
-/* Queue `n` bytes for `disp/<id>/up/<leaf>`; sent by the MQTT task, so the
- * caller never waits on a socket. False when offline or out of memory:
+/* Queue `n` bytes for `disp/<id>/up/<leaf>`, in order behind every earlier
+ * publish; enqueued by the MQTT task or the runtime's worker, so the caller
+ * never waits on esp-mqtt's lock or a socket. False when offline, or when the
+ * hand-off is full or out of memory (counted in up/health's `mqtt_drop`):
  * nothing is kept for a later connection. */
 bool cap_mqtt_publish(const char *leaf, const char *bytes, size_t n, int qos,
                       bool retain);

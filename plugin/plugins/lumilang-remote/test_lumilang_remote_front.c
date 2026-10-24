@@ -33,6 +33,10 @@ static void sent(bool replay, const char *leaf, const char *payload, const char 
 /* The retained report says `part`. */
 static void reported(const char *part, const char *what)
 {
+    for (int round = 0; round < 2; round++) {   /* mqtt-link's hand-off reaches the client on a later pass (PLG-93) */
+        hp_tick();
+        hp_settle(100);
+    }
     const char *r = fake_mqtt_published_retained(REPORT);
     hp_check(r && strstr(r, part), "%s (was: %s)", what, r ? r : "(none)");
 }

@@ -384,6 +384,9 @@ void fake_mqtt_watch(const char *id);         /* from now on a client id, will, 
 int  fake_mqtt_strays(void);
 const char *fake_mqtt_first_stray(void);      /* the first stray's value ("" if none) */
 int  fake_mqtt_publish_count(void);
+const char *fake_mqtt_publish_back(int back, const char **topic);   /* `back` before the newest (0: newest), or NULL */
+void fake_mqtt_hold_lock_ms(int ms);          /* esp-mqtt's task holds its API lock this long: other callers wait it out */
+long fake_mqtt_lock_waited_ms(void);          /* harness time callers outside an event spent waiting for it */
 const char *fake_mqtt_last_publish_topic(void);
 const char *fake_mqtt_last_publish_payload(void);
 int  fake_mqtt_last_publish_qos(void);

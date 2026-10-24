@@ -22,15 +22,49 @@
 #define PAGE "{\"lumilang\":1,\"id\":\"page\",\"root\":{\"type\":\"label\",\"id\":\"l\",\"text\":{\"$\":\"n\"}}}"
 #define NEXT "{\"lumilang\":1,\"id\":\"next\",\"root\":{\"type\":\"label\",\"id\":\"l\",\"text\":\"x\"}}"
 
+/* UI passes and the worker's turns: what the UI task handed mqtt-link is enqueued (PLG-93). */
+static void handed_off(void)
+{
+    for (int round = 0; round < 2; round++) {
+        hp_tick();
+        hp_settle(100);
+    }
+}
+
 static void pass(void)
 {
     hp_advance_ms(1000);
-    hp_tick();
+    handed_off();
 }
 
 static const char *last(void)
 {
+    handed_off();
     return fake_mqtt_last_publish_payload();
+}
+
+static const char *last_topic(void)
+{
+    handed_off();
+    return fake_mqtt_last_publish_topic();
+}
+
+static int published(void)
+{
+    handed_off();
+    return fake_mqtt_publish_count();
+}
+
+static int subscribed(void)
+{
+    handed_off();
+    return fake_mqtt_subscribe_count();
+}
+
+static int unsubscribed(void)
+{
+    handed_off();
+    return fake_mqtt_unsubscribe_count();
 }
 
 /* `payload` delivered with only `room` bytes of internal RAM above the reserve. */
@@ -68,17 +102,17 @@ static void state_without_cap(void)
     in_pieces(TOPIC("state"), st, 640);
     pass();
     hp_eq_str(hp_state_str("n"), "big", "a 6 KB state in 640-byte pieces is taken");
-    int reports = fake_mqtt_publish_count();
+    int reports = published();
     tight(TOPIC("patch"), "{\"n\":\"small\"}", 10);
-    hp_check(fake_mqtt_publish_count() == reports + 1 && strstr(last(), "\"what\":\"patch\",\"why\":\"no_memory\"") != NULL,
+    hp_check(published() == reports + 1 && strstr(last(), "\"what\":\"patch\",\"why\":\"no_memory\"") != NULL,
              "a patch with no room above the reserve is refused");
     /* Room to read the patch, none to merge it into 6 KB of state. */
-    reports = fake_mqtt_publish_count();
+    reports = published();
     fake_heap_internal_free = PLUG_HEAP_RESERVE + 3000;
     fake_mqtt_deliver(TOPIC("patch"), "{\"n\":\"small\"}");
     pass();
     fake_heap_internal_free = SIZE_MAX;
-    hp_check(fake_mqtt_publish_count() > reports && strstr(last(), "\"what\":\"patch\",\"why\":\"no_memory\"") != NULL,
+    hp_check(published() > reports && strstr(last(), "\"what\":\"patch\",\"why\":\"no_memory\"") != NULL,
              "a patch whose merge would dip below the reserve is refused");
     hp_eq_str(hp_state_str("n"), "big", "the state a patch was refused against stays");
     fake_mqtt_deliver(TOPIC("state"), "{\"n\":\"small\"}");   /* tier 1 records 4 KB of state */
@@ -107,13 +141,13 @@ static void pieces(void)
     }
     pass();
     hp_eq_str(hp_doc(), NEXT, "a document in seven-byte pieces renders whole");
-    int before = fake_mqtt_publish_count();
+    int before = published();
     fake_mqtt_deliver_fragment(TOPIC("doc"), "{\"lumilang\":1,,", 400, 0);
-    hp_check(fake_mqtt_publish_count() == before + 1 &&
+    hp_check(published() == before + 1 &&
              strstr(last(), "\"why\":\"parse\",\"bytes\":400,\"line\":1,\"col\":12}") != NULL,
              "a document that breaks on its first piece is refused on it, saying where");
     fake_mqtt_deliver_fragment(NULL, "\"id\":\"x\"}", 400, 12);
-    hp_eq_int(fake_mqtt_publish_count(), before + 1, "and its later pieces say nothing further");
+    hp_eq_int(published(), before + 1, "and its later pieces say nothing further");
     fake_mqtt_deliver_fragment(TOPIC("doc"), "{\"lumilang\":1,", 400, 0);
     fake_mqtt_deliver_fragment(NULL, "\"id\":\"x\"", 400, 50);
     hp_check(strstr(last(), "\"why\":\"dropped\"") != NULL, "a gap between pieces drops the message");
@@ -290,15 +324,15 @@ static void link_addresses(void)
     fake_tcp_resolves("ha.lan", "192.168.1.20");
     s_slot = 9;
     for (size_t i = 0; i < sizeof barred / sizeof barred[0]; i++) {
-        int calls = fake_https_call_count(), pubs = fake_mqtt_publish_count();
+        int publishes = published(), calls = fake_https_call_count();
         s_src = barred[i];
         fetch_round(70000);
         hp_check(fake_https_call_count() == calls, "%s is not fetched", barred[i]);
-        hp_check(fake_mqtt_publish_count() == pubs + 1 && strstr(last(), "\"what\":\"image\",\"why\":\"address\""),
+        hp_check(published() == publishes + 1 && strstr(last(), "\"what\":\"image\",\"why\":\"address\""),
                  "and is reported refused for its address (was: %s)", last());
-        pubs = fake_mqtt_publish_count();
+        publishes = published();
         fetch_round(70000);
-        hp_check(fake_mqtt_publish_count() == pubs, "once: the next refusal of the same link is only counted");
+        hp_check(published() == publishes, "once: the next refusal of the same link is only counted");
     }
     int calls = fake_https_call_count();
     s_src = "http://ha.lan:8123/api/lumilang/camera/tok9";
@@ -353,7 +387,7 @@ static void camera_frames(void)
     hp_check(strstr(fake_https_last_url(), "tok3") != NULL, "and it is the new link");
     hp_eq_str(fake_https_last_header(), "If-None-Match: \"v1\"", "with the slot's ETag, so an unchanged frame is a 304");
     fetches = fake_https_call_count();
-    int pubs = fake_mqtt_publish_count();
+    int publishes = fake_mqtt_publish_count();   /* not published(): its passes would move the change gap */
     s_src = "https://ha.local:8123/api/lumilang/camera/tok3?v=3";
     hp_advance_ms(50);
     hp_tick();
@@ -366,15 +400,15 @@ static void camera_frames(void)
     hp_check(strstr(fake_https_last_url(), "v=4") != NULL, "the latest");
     fetch_round(10000);
     hp_check(strstr(last(), "\"t\":\"folded\",\"what\":\"image\",\"links\":1") != NULL, "a folded change is reported, counted");
-    hp_eq_int(fake_mqtt_publish_count(), pubs + 2, "at the first fold at once, then at most every ten seconds");
+    hp_eq_int(published(), publishes + 2, "at the first fold at once, then at most every ten seconds");
 
     fake_https_etag("\"v2\"");
     s_room = 1000;
-    int reports = fake_mqtt_publish_count();
+    int reports = published();
     fetch_round(5000);
     int calls_before_backoff = fake_https_call_count();
     hp_eq_int(s_puts, 1, "a changed frame with no room for it is not put");
-    hp_check(fake_mqtt_publish_count() > reports && strstr(last(), "\"what\":\"image\",\"why\":\"no_room\""),
+    hp_check(published() > reports && strstr(last(), "\"what\":\"image\",\"why\":\"no_room\""),
              "and is reported, naming its bytes");
     s_room = SIZE_MAX;
     fetch_round(5000);
@@ -400,14 +434,14 @@ static void camera_frames(void)
     s_lent = NULL;
 
     /* More linked images than slots: the glass says so once, and the first four keep fetching. */
-    pubs = fake_mqtt_publish_count();
+    publishes = published();
     s_slots_n = 6;
     fetch_round(5000);
-    hp_check(fake_mqtt_publish_count() > pubs && strstr(last(), "\"what\":\"image\",\"why\":\"slots\",\"bytes\":6"),
+    hp_check(published() > publishes && strstr(last(), "\"what\":\"image\",\"why\":\"slots\",\"bytes\":6"),
              "six linked images on a four-slot glass are reported");
-    pubs = fake_mqtt_publish_count();
+    publishes = published();
     fetch_round(5000);
-    hp_eq_int(fake_mqtt_publish_count(), pubs, "once");
+    hp_eq_int(published(), publishes, "once");
     s_slots_n = 1;
     fetch_round(5000);
 
@@ -450,6 +484,7 @@ static void theme(void)
     fake_mqtt_deliver(TOPIC("theme"), "{\"seed\":\"#03a9f4\",\"mode\":\"dark\"}");
     pass();
     hp_check(s_themes == 1 && strstr(s_theme_seen, "#03a9f4"), "a theme reaches the core whole (was: %s)", s_theme_seen);
+    handed_off();
     const char *said = fake_mqtt_published("disp/" FAKE_IDENT_ID "/up/lumilang/theme", NULL, &retain);
     hp_check(said && !strcmp(said, "{\"theme\":\"t\",\"seen\":1}") && retain, "and what it did goes up retained");
     fake_mqtt_deliver(TOPIC("theme"), "");
@@ -462,6 +497,7 @@ static void theme(void)
     plug_set_theme(NULL);
     fake_mqtt_deliver(TOPIC("theme"), "{}");
     pass();
+    handed_off();
     said = fake_mqtt_published("disp/" FAKE_IDENT_ID "/up/lumilang/theme", NULL, NULL);
     hp_check(said && strstr(said, "no theme here"), "an image with no theme says so");
 }
@@ -499,11 +535,11 @@ static void demo(void)
     hp_eq_str(hp_state_str("sys_title"), "Waiting for approval", "while Home Assistant has not added this panel");
     hp_eq_str(hp_state_str("page"), "0", "on its status page");
     hp_eq_str(hp_state_str("sp"), "21.5", "with the demo's own values");
-    int sent = fake_mqtt_publish_count();
+    int sent = published();
     const plug_entry_t *remote = plug_find("lumilang-remote");
     hp_emit("tap.next");
     remote->api->event_value("drag", "sp", 22);
-    hp_eq_int(fake_mqtt_publish_count(), sent, "nothing the demo is tapped with is published");
+    hp_eq_int(published(), sent, "nothing the demo is tapped with is published");
     fake_captime_provide_zone();
     fake_mqtt_deliver("disp/" FAKE_IDENT_ID "/dn/config/time", "{\"tz\":\"UTC\",\"posix\":\"UTC0\"}");
     pass();
@@ -566,9 +602,9 @@ static void revisions(void)
     pass();
     hp_eq_str(hp_state_str("n"), "four", "a state that starts a chain is read whole");
     fake_mqtt_deliver(TOPIC("patch"), "{\"~r\": 5, \"n\": \"five\"}");
-    int reports = fake_mqtt_publish_count();
+    int reports = published();
     fake_mqtt_deliver(TOPIC("state"), "{\"~r\": 5, no json follows");
-    hp_eq_int(fake_mqtt_publish_count(), reports, "the state after a one-key patch it took is not read");
+    hp_eq_int(published(), reports, "the state after a one-key patch it took is not read");
     pass();
     hp_eq_str(hp_state_str("n"), "five", "and the patch is what the glass shows");
     fake_mqtt_deliver(TOPIC("patch"), "{\"~r\":6,\"n\":\"six\"}");
@@ -605,12 +641,12 @@ static void revisions(void)
     snprintf(big + n + 6000, sizeof big - n - 6000, "\"}");
     in_pieces(TOPIC("state"), big, 640);
     pass();
-    int unsubs = fake_mqtt_unsubscribe_count(), subs = fake_mqtt_subscribe_count();
+    int unsubs = unsubscribed(), subs = subscribed();
     fake_mqtt_deliver(TOPIC("patch"), "{\"~r\":21,\"n\":\"small\"}");
     fake_heap_internal_free = PLUG_HEAP_RESERVE + 3000;
     pass();
     fake_heap_internal_free = SIZE_MAX;
-    hp_check(fake_mqtt_unsubscribe_count() > unsubs && fake_mqtt_subscribe_count() >= subs + 2,
+    hp_check(unsubscribed() > unsubs && subscribed() >= subs + 2,
              "a patch the UI task could not merge asks for the state and the patches again");
     fake_mqtt_deliver(TOPIC("state"), "{\"~r\":21,\"n\":\"skipped\"}");
     fake_mqtt_deliver_retained(TOPIC("state"), "{\"~r\":21,\"n\":\"healed\"}");
@@ -643,7 +679,7 @@ int main(void)
     hp_boot();
     pass();                                   /* mqtt-link starts its client */
     fake_mqtt_connect();
-    hp_check(fake_mqtt_subscribe_count() >= 4, "doc, state and patch are subscribed with ctrl");
+    hp_check(subscribed() >= 4, "doc, state and patch are subscribed with ctrl");
     /* What a server discovers this panel by. @req DEV-18 */
     const char *announce = fake_mqtt_published("disp/" FAKE_IDENT_ID "/up/announce", NULL, NULL);
     hp_check(announce && strstr(announce, "\"remote\":true"),
@@ -668,7 +704,7 @@ int main(void)
     pass();
     hp_eq_str(hp_doc(), PAGE, "a document in two pieces renders whole");
     hp_eq_str(hp_state_str("n"), "one", "with the retained state");
-    hp_eq_str(fake_mqtt_last_publish_topic(), "disp/" FAKE_IDENT_ID "/up/lumilang/report", "and a report");
+    hp_eq_str(last_topic(), "disp/" FAKE_IDENT_ID "/up/lumilang/report", "and a report");
     hp_check(strstr(last(), "\"t\":\"built\",\"id\":\"page\"") != NULL, "saying it was built");
 
     state_without_cap();
@@ -678,7 +714,7 @@ int main(void)
     hp_check(hp_state_str("k") == NULL, "and null removes one");
 
     hp_emit("tap.l");
-    hp_eq_str(fake_mqtt_last_publish_topic(), "disp/" FAKE_IDENT_ID "/up/lumilang/emit", "an emit goes up");
+    hp_eq_str(last_topic(), "disp/" FAKE_IDENT_ID "/up/lumilang/emit", "an emit goes up");
     hp_eq_str(last(), "{\"doc\":\"page\",\"v\":\"tap.l\"}", "naming the document and the verb");
 
     field_texts();
@@ -701,13 +737,13 @@ int main(void)
 
     /* No copy is kept once rendered: reopened over its own screen it patches;
      * once another screen took the glass, the retained one is asked for. */
-    int subs = fake_mqtt_subscribe_count();
+    int subs = subscribed();
     hp_open("lumilang-remote");
-    hp_check(fake_mqtt_subscribe_count() == subs && !strcmp(hp_doc(), NEXT),
+    hp_check(subscribed() == subs && !strcmp(hp_doc(), NEXT),
              "reopened over its own screen, the document stays up");
     hp_glass_lost();
     hp_open("lumilang-remote");
-    hp_check(fake_mqtt_subscribe_count() > subs, "reopened after it left the glass, it is asked for again");
+    hp_check(subscribed() > subs, "reopened after it left the glass, it is asked for again");
     pass();
     hp_check(strstr(hp_doc(), "remote.demo") != NULL, "with the placeholder up meanwhile");
     fake_mqtt_deliver(TOPIC("doc"), PAGE);
@@ -723,9 +759,9 @@ int main(void)
     hp_check(strstr(last(), "\"dropped\":1") != NULL, "a tap lost offline is counted on the next emit");
 
     big_document();
-    int reports = fake_mqtt_publish_count();
+    int reports = published();
     fake_mqtt_deliver(TOPIC("state"), "");
-    hp_eq_int(fake_mqtt_publish_count(), reports, "a cleared state retain is an empty state, not a refusal");
+    hp_eq_int(published(), reports, "a cleared state retain is an empty state, not a refusal");
     fake_mqtt_deliver(TOPIC("doc"), "");
     pass();
     hp_check(strstr(hp_doc(), "remote.demo") != NULL, "a cleared retain brings the placeholder back");

@@ -58,6 +58,7 @@ int main(void)
     int before = fake_mqtt_publish_count();
     snprintf(s_document, sizeof s_document, "{\"v\":1,\"out\":{\"relay1\":{\"k\":\"relay\",\"on\":true}}}");
     s_watcher();
+    handed_off();
     said = fake_mqtt_published(up, &qos, &retain);
     hp_check(fake_mqtt_publish_count() == before + 1 && said && strstr(said, "\"on\":true") && retain == 1, "an output that moved is said again, retained");
 

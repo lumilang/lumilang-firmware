@@ -176,8 +176,8 @@ static char s_status[MQTT_LINK_NS_MAX + 15];
 static char s_input[MQTT_LINK_NS_MAX + 14];
 /* "disp/" + id + "/up/env" (DEV-32). */
 static char s_env[MQTT_LINK_NS_MAX + 12];
-/* One line at a time, both publishes, on the UI task: static, not stack. 704: the
- * health line is ~480 on its own and DEV-21's fault adds up to ~150 (@req DEV-21 @req DEV-27). */
+/* One line at a time, on the UI task: static, not stack. 704: the health line is ~480 on its own, DEV-21's fault
+ * adds up to ~150 and mqtt_drop 24 (@req DEV-21 @req DEV-27). */
 static char s_line[704];
 /* Fixed text, then the longest id, target, version, board, display, caps, account and ident id it admits. @req DEV-18 */
 static char s_announce[78 + 32 + 11 + 31 + 11 + 31 + 11 + 120 + 8 + 44 + 43 + CAP_CONTROL_CAPS_MAX + 1];
@@ -413,6 +413,194 @@ static bool sub_event(const esp_mqtt_event_t *e)
     return ours;
 }
 
+/* -------------------------------------------------------------- hand-off --
+ * esp-mqtt's task holds its API lock through each network wait (up to 10 s), so only that task calls the client at
+ * once; any other task queues here, and that task or the runtime's worker sends in order (display-fleet#2618). Not
+ * esp_mqtt_dispatch_custom_event(): a wake left in the one-slot event queue deadlocks the task's own next dispatch,
+ * and a longer queue runs its DATA events one late, over a refilled buffer. @req PLG-93 */
+typedef enum { HANDOFF_PUBLISH, HANDOFF_SUBSCRIBE, HANDOFF_UNSUBSCRIBE } handoff_kind_t;
+
+typedef struct handoff_message {
+    struct handoff_message *next;
+    size_t                  size;      /* the whole allocation, counted against MQTT_LINK_HANDOFF_MAX */
+    handoff_kind_t          kind;
+    int                     qos, length;
+    bool                    retain;
+    char                    text[];    /* the topic, NUL, the payload, NUL */
+} handoff_message_t;
+
+/* What may wait at once: cap_control's reply queue, so a TREE answered on the UI task fits here too. */
+#define MQTT_LINK_HANDOFF_MAX (64 * 1024)
+/* How often the UI task looks for something handed off and wakes the worker for it. */
+#define MQTT_LINK_KICK_MS 20
+
+static struct {
+    handoff_message_t *head, *tail;
+    size_t             bytes;
+    bool               draining;   /* one drainer at a time keeps the order */
+    bool               closing;    /* stop() is destroying the client */
+    unsigned           dropped;    /* up/health's mqtt_drop */
+} s_handoff;
+static __thread bool s_on_client_task;   /* inside on_event(), on esp-mqtt's task, which holds the lock */
+
+/* Every publish goes through the outbox. esp-mqtt v1.1.0 leaves fragmented_msg_data_offset set after a fragmented
+ * enqueue (a payload past MQTT_LINK_OUT_BUFFER: device, fingerprint), and the next esp_mqtt_client_publish() with a
+ * shorter topic reads it and writes the tail of its payload a second time, past its own packet: the broker drops the
+ * session as a malformed packet (2026-10 square screen, research/square-screen-faults-2026-10). The enqueue path
+ * never reads that offset. */
+static int client_call(esp_mqtt_client_handle_t client, handoff_kind_t kind, const char *topic, const char *bytes,
+                       int length, int qos, bool retain)
+{
+    switch (kind) {
+    case HANDOFF_SUBSCRIBE:
+        return esp_mqtt_client_subscribe(client, topic, qos);
+    case HANDOFF_UNSUBSCRIBE:
+        return esp_mqtt_client_unsubscribe(client, topic);
+    default:
+        return esp_mqtt_client_enqueue(client, topic, bytes, length, qos, retain, true);
+    }
+}
+
+static void handoff_drop(void)
+{
+    cap_control_critical_enter();
+    s_handoff.dropped++;
+    cap_control_critical_exit();
+}
+
+/* A copy at the FIFO's tail; false, and counted, when it does not fit. */
+static bool handoff_push(handoff_kind_t kind, const char *topic, const char *bytes, int length, int qos, bool retain)
+{
+    if (length <= 0) {
+        length = bytes ? (int) strlen(bytes) : 0;   /* esp-mqtt's own reading of a zero length */
+    }
+    size_t topic_size = strlen(topic) + 1, size = sizeof(handoff_message_t) + topic_size + (size_t) length + 1;
+    handoff_message_t *message = asm_alloc(size);
+    if (message) {
+        *message = (handoff_message_t) {.size = size, .kind = kind, .qos = qos, .length = length, .retain = retain};
+        memcpy(message->text, topic, topic_size);
+        if (length) memcpy(message->text + topic_size, bytes, (size_t) length);
+        message->text[topic_size + (size_t) length] = '\0';
+    }
+    cap_control_critical_enter();
+    bool kept = message && s_handoff.bytes + size <= MQTT_LINK_HANDOFF_MAX;
+    if (kept) {
+        if (s_handoff.tail) {
+            s_handoff.tail->next = message;
+        } else {
+            s_handoff.head = message;
+        }
+        s_handoff.tail = message;
+        s_handoff.bytes += size;
+    } else {
+        s_handoff.dropped++;
+    }
+    cap_control_critical_exit();
+    if (!kept) heap_caps_free(message);
+    return kept;
+}
+
+/* Everything handed off, sent in order; false when another task is draining or the client is going. Off esp-mqtt's
+ * own task this waits on its lock: never on the UI task. */
+static bool handoff_drain(void)
+{
+    cap_control_critical_enter();
+    esp_mqtt_client_handle_t client = s_handoff.draining || s_handoff.closing ? NULL : s_client;
+    if (client) {
+        s_handoff.draining = true;
+    }
+    cap_control_critical_exit();
+    if (!client) {
+        return false;
+    }
+    for (;;) {
+        cap_control_critical_enter();
+        handoff_message_t *message = s_handoff.head;
+        cap_control_critical_exit();
+        if (!message) {
+            break;
+        }
+        const char *payload = message->text + strlen(message->text) + 1;
+        if (client_call(client, message->kind, message->text, payload, message->length, message->qos,
+                        message->retain) < 0 && message->kind == HANDOFF_PUBLISH) {
+            handoff_drop();
+        }
+        cap_control_critical_enter();
+        s_handoff.head = message->next;
+        s_handoff.tail = s_handoff.head ? s_handoff.tail : NULL;
+        s_handoff.bytes -= message->size;
+        cap_control_critical_exit();
+        heap_caps_free(message);
+    }
+    cap_control_critical_enter();
+    s_handoff.draining = false;
+    cap_control_critical_exit();
+    return true;
+}
+
+static void drain_job(void *context)
+{
+    (void) context;
+    handoff_drain();
+}
+
+/* UI task, every MQTT_LINK_KICK_MS: the worker takes what is waiting. */
+static void handoff_kick(void)
+{
+    cap_control_critical_enter();
+    bool waiting = s_handoff.head != NULL;
+    cap_control_critical_exit();
+    if (waiting && !plug_working()) {
+        plug_submit(drain_job, NULL);
+    }
+}
+
+/* On esp-mqtt's task with nothing handed off before it: at once. Anywhere else, or behind something waiting: handed
+ * off, so a topic's messages keep their order. */
+static bool hand_over(handoff_kind_t kind, const char *topic, const char *bytes, int length, int qos, bool retain)
+{
+    cap_control_critical_enter();
+    bool now = s_on_client_task && !s_handoff.head && !s_handoff.draining;
+    cap_control_critical_exit();
+    if (now) {
+        bool taken = client_call(s_client, kind, topic, bytes, length, qos, retain) >= 0;
+        if (!taken && kind == HANDOFF_PUBLISH) handoff_drop();
+        return taken;
+    }
+    return handoff_push(kind, topic, bytes, length, qos, retain);
+}
+
+/* stop(): no drainer is inside the client when it is destroyed, and nothing waits for the next one. */
+static void handoff_close(void)
+{
+    cap_control_critical_enter();
+    s_handoff.closing = true;
+    cap_control_critical_exit();
+    for (;;) {
+        cap_control_critical_enter();
+        bool draining = s_handoff.draining;
+        cap_control_critical_exit();
+        if (!draining) {
+            break;
+        }
+        usleep(1000);   /* a worker drain waits out esp-mqtt's lock: up to its network timeout */
+    }
+}
+
+static void handoff_clear(void)
+{
+    cap_control_critical_enter();
+    handoff_message_t *message = s_handoff.head;
+    s_handoff.head = s_handoff.tail = NULL;
+    s_handoff.bytes = 0;
+    cap_control_critical_exit();
+    while (message) {
+        handoff_message_t *next = message->next;
+        heap_caps_free(message);
+        message = next;
+    }
+}
+
 /* A panel that sleeps subscribes at QoS 0: the broker keeps no backlog for it while it is away, and a retained
  * message arrives on every subscribe anyway. @req PWR-2 */
 static int sub_qos(void)
@@ -447,7 +635,7 @@ static bool subscribe(const char *leaf, size_t max, cap_mqtt_msg_fn fn, cap_mqtt
     if (room) s_sub[s_nsub++] = s;
     cap_control_critical_exit();
     if (room && s_connected) {
-        esp_mqtt_client_subscribe(s_client, s.topic, sub_qos());
+        hand_over(HANDOFF_SUBSCRIBE, s.topic, NULL, 0, sub_qos(), false);
     }
     return room;
 }
@@ -477,8 +665,8 @@ static void unsubscribe(cap_mqtt_msg_fn fn, cap_mqtt_piece_fn piece)
     }
     s_nsub = kept;
     cap_control_critical_exit();
-    for (int i = 0; s_connected && i < n_gone; i++) {
-        esp_mqtt_client_unsubscribe(s_client, gone[i]);
+    for (int gone_index = 0; s_connected && gone_index < n_gone; gone_index++) {
+        hand_over(HANDOFF_UNSUBSCRIBE, gone[gone_index], NULL, 0, 0, false);
     }
 }
 
@@ -505,16 +693,6 @@ static void name_subscriptions(void)
     cap_control_critical_exit();
 }
 
-/* Every publish goes through the outbox. esp-mqtt v1.1.0 leaves fragmented_msg_data_offset set after a fragmented
- * enqueue (a payload past MQTT_LINK_OUT_BUFFER: device, fingerprint), and the next esp_mqtt_client_publish() with a
- * shorter topic reads it and writes the tail of its payload a second time, past its own packet: the broker drops the
- * session as a malformed packet (2026-10 square screen, research/square-screen-faults-2026-10). The enqueue path
- * never reads that offset. */
-static bool enqueue(const char *topic, const char *bytes, int n, int qos, bool retain)
-{
-    return esp_mqtt_client_enqueue(s_client, topic, bytes, n, qos, retain, true) >= 0;
-}
-
 bool cap_mqtt_publish(const char *leaf, const char *bytes, size_t n, int qos,
                       bool retain)
 {
@@ -524,7 +702,7 @@ bool cap_mqtt_publish(const char *leaf, const char *bytes, size_t n, int qos,
             >= (int) sizeof(topic)) {
         return false;
     }
-    return enqueue(topic, bytes, (int) n, qos, retain);
+    return hand_over(HANDOFF_PUBLISH, topic, bytes, (int) n, qos, retain);
 }
 
 bool cap_mqtt_connected(void)
@@ -567,7 +745,8 @@ cap_mqtt_state_t cap_mqtt_state(const char **why)
 /* One `@@` line the device said while answering, on its way back to whoever
  * asked. Inside the printf on this plugin's MQTT task, only in its event
  * handler, which holds esp-mqtt's API lock; or for a line another task queued,
- * from cap_control_replies_flush() or give_back(), outside any stdio lock. */
+ * from cap_control_replies_flush() or give_back(), outside any stdio lock and
+ * handed off. */
 static void on_reply(const char *line, void *ctx)
 {
     (void) ctx;
@@ -591,7 +770,7 @@ static void on_reply(const char *line, void *ctx)
     if (strncmp(line, "@@", 2) != 0) {
         return;
     }
-    enqueue(s_up, line, 0, 0, false);
+    hand_over(HANDOFF_PUBLISH, s_up, line, 0, 0, false);
 }
 
 /* The board's fingerprint, retained at QoS 1 once per connection; the panel collects it a few
@@ -881,6 +1060,7 @@ static void on_event(void *arg, esp_event_base_t base, int32_t id, void *data)
     (void) arg;
     (void) base;
     esp_mqtt_event_handle_t e = data;
+    s_on_client_task = true;
     reply_from(id);
 
     switch ((esp_mqtt_event_id_t) id) {
@@ -968,6 +1148,8 @@ static void on_event(void *arg, esp_event_base_t base, int32_t id, void *data)
         break;
     }
     cap_control_replies_release();   /* past here this task prints without the API lock, which on_reply takes */
+    handoff_drain();
+    s_on_client_task = false;
 }
 
 /* One retained QoS 0 line on `topic`, if connected and the core answered. */
@@ -975,38 +1157,26 @@ static void publish_line(const char *topic, bool (*line)(char *, size_t),
                          char *json, size_t n)
 {
     if (s_connected && line(json, n)) {
-        enqueue(topic, json, 0, 0, /* retain */ true);
+        hand_over(HANDOFF_PUBLISH, topic, json, 0, 0, /* retain */ true);
     }
 }
 
-/* The health publish. @req DEV-12
- *
- * On the UI task, because plug_every() is the only wakeup a plugin may have -
- * PLG-31 does not let one own a task - and because what it publishes is a
- * snapshot rather than work. It allocates nothing: one static buffer, one
- * cap_control_health(), one QoS 0 publish. An instrument for finding a leak
- * that itself allocates per sample is an instrument that changes what it
- * measures, which is the same trap DEV-12 already names about logging.
- *
- * Retained, and for the reason the retained up/state has: a subscriber that
- * connects after the panel did should learn what the panel last said rather
- * than wait a minute to find out it is alive. Retention also means the broker
- * holds exactly one of these per panel, not a backlog.
- *
- * QoS 0, so a lost sample is a gap in a series and not a queue. A leak is
- * visible across hundreds of samples; delivering yesterday's to a board that
- * came back would be worse than losing one. */
+/* Health on the UI task (plug_every() is a plugin's only wakeup, PLG-31), retained so a late subscriber reads the
+ * last sample, QoS 0 so a lost one is a gap and never a backlog. @req DEV-12 */
 static void publish_health(void)
 {
-    /* 256 -> 288 -> 320, +64 bytes of .bss over where this started, because
-     * ctrl_health() now leads with the running firmware version, the chip
-     * target and whether this board is an approved deployment target for a
-     * pushed image (@req DEV-14). Sized to the line rather than rounded up:
-     * cap_control_health() returns false rather than truncating, so a buffer
-     * a few bytes short does not publish a short message, it publishes
-     * nothing - and this is a retained topic, so what a late subscriber would
-     * then read is whatever was retained before the field was added. */
-    publish_line(s_health, cap_control_health, s_line, sizeof(s_line));
+    /* cap_control_health() returns false rather than truncating, so a buffer a few bytes short publishes nothing, and
+     * a late subscriber reads whatever was retained before (@req DEV-14). */
+    char drop[sizeof(",\"mqtt_drop\":4294967295}")];
+    if (!s_connected || !cap_control_health(s_line, sizeof(s_line) - sizeof(drop) + 1)) {
+        return;
+    }
+    size_t end = strlen(s_line);
+    if (end && s_line[end - 1] == '}') {   /* every message the hand-off could not carry, since the link started */
+        snprintf(drop, sizeof(drop), ",\"mqtt_drop\":%u}", s_handoff.dropped);
+        memcpy(s_line + end - 1, drop, strlen(drop) + 1);
+    }
+    hand_over(HANDOFF_PUBLISH, s_health, s_line, 0, 0, /* retain */ true);
 }
 
 /* The display went active, dim or off: health says so now, not at the next tick. UI task. @req DEV-18 */
@@ -1283,9 +1453,9 @@ static esp_err_t start_client(void)
     }
     esp_err_t started = esp_mqtt_client_start(s_client);
     if (started == ESP_OK) {
-        /* From here on the wakeup is the health interval, or nothing. This
-         * also retires the link poll when the client was started from tick(). */
-        plug_every(MQTT_LINK_HEALTH_S > 0 ? MQTT_LINK_HEALTH_S * 1000 : 0);
+        /* From here on the wakeup is the hand-off's; link_due() paces the rest. This also retires the link poll when
+         * the client was started from tick(). */
+        plug_every(MQTT_LINK_KICK_MS);
     } else {
         esp_mqtt_client_destroy(s_client);
         s_client = NULL;
@@ -1440,9 +1610,20 @@ static void announce_if_turned(void)
     }
 }
 
-static void tick(void)
+/* The link's own work once per health interval; tick() itself comes every MQTT_LINK_KICK_MS for the hand-off. */
+static bool link_due(void)
 {
-    cap_control_replies_flush(s_sink);
+    static int64_t s_due_us;
+    int64_t now = esp_timer_get_time();
+    if (MQTT_LINK_HEALTH_S <= 0 || now < s_due_us) {
+        return false;
+    }
+    s_due_us = now + (int64_t) MQTT_LINK_HEALTH_S * 1000000;
+    return true;
+}
+
+static void link_step(void)
+{
     ident_step();
     if (s_waiting) {
         wait_for_link();
@@ -1457,6 +1638,15 @@ static void tick(void)
     publish_brightness();
     announce_if_turned();
     device_if_changed();
+}
+
+static void tick(void)
+{
+    cap_control_replies_flush(s_sink);
+    if (s_waiting || link_due()) {
+        link_step();
+    }
+    handoff_kick();
 }
 
 /* The provisioned broker; ESP_ERR_NOT_FOUND when there is none. */
@@ -1545,7 +1735,9 @@ static void goodbye(const char *json, size_t length)
 {
     if (!s_connected) return;
     if (!cap_mqtt_publish("power", json, length, 1, true) || !cap_mqtt_publish("status", "sleeping", 8, 1, true)) return;
-    for (int waited = 0; waited < MQTT_LINK_GOODBYE_MS && esp_mqtt_client_get_outbox_size(s_client) > 0; waited += 20) usleep(20000);
+    int waited = 0;
+    for (; waited < MQTT_LINK_GOODBYE_MS && !handoff_drain(); waited += 20) usleep(20000);   /* a worker's drain first */
+    for (; waited < MQTT_LINK_GOODBYE_MS && esp_mqtt_client_get_outbox_size(s_client) > 0; waited += 20) usleep(20000);
     s_connected = false;
     esp_mqtt_client_stop(s_client);
 }
@@ -1585,6 +1777,8 @@ static esp_err_t init(void)
      * starting condition. One shared retry path costs at most
      * MQTT_LINK_WAIT_MS of extra latency on the already-up case, which
      * DEV-13's own reasoning already called a reasonable cadence. */
+    s_handoff.closing = false;
+    s_handoff.dropped = 0;
     s_waiting = true;
     s_ident_done = false;
     s_ident_next_us = 0;
@@ -1606,6 +1800,7 @@ static void stop(void)
      * outbox and a TLS context held for nothing, and this plugin can now be
      * started again - which builds a fresh client, and would leak the old one.
      * s_bound goes with it so the next start rebinds the sink. @req PLG-37 */
+    handoff_close();
     esp_mqtt_client_handle_t c = s_client;
     bool up = s_connected;
     s_client = NULL;
@@ -1629,7 +1824,7 @@ static void stop(void)
         /* The destroy's DISCONNECT cancels the will, so it is said here; QoS
          * 0 because this may be the MQTT task's own call stack. @req DEV-18 */
         if (up) {
-            esp_mqtt_client_subscribe(c, s_dn, 0);   /* clears the stale fragment offset enqueue() above leaves */
+            esp_mqtt_client_subscribe(c, s_dn, 0);   /* clears the stale fragment offset client_call()'s enqueue leaves */
             esp_mqtt_client_publish(c, s_status, MQTT_LINK_WILL, 0, 0, 1);
         }
         esp_mqtt_client_destroy(c);
@@ -1646,6 +1841,7 @@ static void stop(void)
     cap_control_watch_present(NULL);
     asm_drop(true);   /* after the destroy: the MQTT task may be mid-message */
     pc_drop();
+    handoff_clear();
     heap_caps_free(s_device);
     s_device = NULL;
 }
