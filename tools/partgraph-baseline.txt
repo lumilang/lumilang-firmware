@@ -6,9 +6,6 @@ lumilang_global.inc -> lumilang.c: fast_patch
 lumilang_global.inc -> lumilang.c: local_rebuild
 lumilang_global.inc -> lumilang_ink.inc: fresh_flush
 lumilang_global.inc -> lumilang_trigger.inc: trig_restate
-lumilang_line_frame.inc -> lumilang_ink.inc: fresh_flush
-lumilang_line_frame.inc -> lumilang_shapes.inc: shapes_flush_pending
-lumilang_line_frame.inc -> lumilang_shapes.inc: shapes_snap_release
 lumilang_local.inc -> lumilang.c: fast_patch
 lumilang_local.inc -> lumilang.c: local_rebuild
 lumilang_local.inc -> lumilang_ink.inc: fresh_flush
@@ -57,7 +54,6 @@ forward: forget_document
 forward: lumip_anims_stop
 forward: lumip_drop
 forward: lumip_patch
-forward: fresh_flush
 forward: fresh_gone_cb
 forward: lumis_counted
 forward: lumis_expr_compile
@@ -105,11 +101,9 @@ forward: set_report
 forward: shapes_bind_lookup
 forward: shapes_build
 forward: shapes_cache_stale
-forward: shapes_flush_pending
 forward: shapes_of
 forward: shapes_scope_of
 forward: shapes_snap_forget
-forward: shapes_snap_release
 forward: shapes_state
 forward: shapes_track
 forward: shared_pending
