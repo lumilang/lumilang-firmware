@@ -1,0 +1,213 @@
+lvgl 9.6: the style cache marks a set MAIN property per 4 properties, not per 8, in the same two words
+
+get_selector_style_prop() walks an object's styles only when its cache bit for the property is set. The bit
+covered 8 properties, so an object setting bg_color walked its styles for every other prop of that group, and
+draw asks about 30 props per object per area. The two cache words now form one 64-bit map: MAIN props 4 to a bit
+(bits 0-44), other parts 16 to a bit (bits 48-63, 8 before). lv_obj_t keeps its size; pixels are unchanged, the
+cache only decides whether to walk. Not reported upstream (display-fleet #3427).
+
+--- a/src/core/lv_obj_style.c
++++ b/src/core/lv_obj_style.c
+@@ -25,7 +25,13 @@
+ #define style_refr LV_GLOBAL_DEFAULT()->style_refresh
+ #define style_trans_ll_p &(LV_GLOBAL_DEFAULT()->style_trans_ll)
+ #define _style_custom_prop_flag_lookup_table LV_GLOBAL_DEFAULT()->style_custom_prop_flag_lookup_table
+-#define STYLE_PROP_SHIFTED(prop) ((uint32_t)1 << ((prop) >> 3))
++/*The style cache is one 64-bit map over the two cache words: MAIN's props 4 to a bit (bits 0-44 for the built-in
++ *ones), the other parts' 16 to a bit (bits 48-63). A set bit only means "walk the styles". A custom MAIN prop from
++ *192 on shares the other parts' bits, so full_cache_refresh() re-marks MAIN styles when it rebuilds those*/
++#define STYLE_CACHE_BIT(main_part, prop) ((main_part) ? (uint32_t)(prop) >> 2 : 48 + ((uint32_t)(prop) >> 4))
++#define STYLE_CACHE_HAS(obj, bit) \
++    ((((bit) < 32 ? (obj)->style_main_prop_is_set : (obj)->style_other_prop_is_set) >> ((bit) & 31)) & 1)
++#define STYLE_CACHE_OTHER_BITS 0xFFFF0000u
+ 
+ /*Property flags that can change the area where the widget is drawn.
+  *Before changing such a property the old area needs to be invalidated,
+@@ -75,6 +81,10 @@
+ static lv_layer_type_t calculate_layer_type(lv_obj_t * obj);
+ static bool calculate_has_blur(lv_obj_t * obj);
+ static void full_cache_refresh(lv_obj_t * obj, lv_part_t part);
++#if LV_OBJ_STYLE_CACHE
++static void style_cache_mark(lv_obj_t * obj, bool main_part, lv_style_prop_t prop);
++static void style_cache_mark_style(lv_obj_t * obj, bool main_part, const lv_style_t * style);
++#endif
+ static void fade_anim_cb(void * obj, int32_t v);
+ static void fade_in_anim_completed(lv_anim_t * a);
+ static bool style_has_flag(const lv_style_t * style, uint32_t flag);
+@@ -162,19 +172,7 @@
+     }
+ #if LV_OBJ_STYLE_CACHE
+     else {
+-        uint32_t * prop_is_set = part == LV_PART_MAIN ? &obj->style_main_prop_is_set : &obj->style_other_prop_is_set;
+-        if(lv_style_is_const_internal(style)) {
+-            lv_style_const_prop_t * props = style->values_and_props;
+-            for(i = 0; props[i].prop != LV_STYLE_PROP_INV; i++) {
+-                (*prop_is_set) |= STYLE_PROP_SHIFTED(props[i].prop);
+-            }
+-        }
+-        else {
+-            lv_style_prop_t * props = (lv_style_prop_t *)style->values_and_props + style->prop_cnt * sizeof(lv_style_value_t);
+-            for(i = 0; i < style->prop_cnt; i++) {
+-                (*prop_is_set) |= STYLE_PROP_SHIFTED(props[i]);
+-            }
+-        }
++        style_cache_mark_style(obj, part == LV_PART_MAIN, style);
+     }
+ #endif
+ 
+@@ -465,13 +463,7 @@
+     }
+ #if LV_OBJ_STYLE_CACHE
+     else {
+-        uint32_t prop_shifted = STYLE_PROP_SHIFTED(prop);
+-        if(lv_obj_style_get_selector_part(selector) == LV_PART_MAIN) {
+-            obj->style_main_prop_is_set |= prop_shifted;
+-        }
+-        else {
+-            obj->style_other_prop_is_set |= prop_shifted;
+-        }
++        style_cache_mark(obj, lv_obj_style_get_selector_part(selector) == LV_PART_MAIN, prop);
+     }
+ #endif
+ 
+@@ -1326,13 +1318,7 @@
+         lv_style_set_prop((lv_style_t *)obj->styles[i].style, tr->prop, value_final);
+ 
+ #if LV_OBJ_STYLE_CACHE
+-        uint32_t prop_shifted = STYLE_PROP_SHIFTED(tr->prop);
+-        if(part == LV_PART_MAIN) {
+-            obj->style_main_prop_is_set |= prop_shifted;
+-        }
+-        else {
+-            obj->style_other_prop_is_set |= prop_shifted;
+-        }
++        style_cache_mark(obj, part == LV_PART_MAIN, tr->prop);
+ #endif
+ 
+         lv_obj_refresh_style(tr->obj, tr->selector, tr->prop);
+@@ -1365,13 +1351,7 @@
+         full_cache_refresh(tr->obj, part);
+     }
+     else {
+-        uint32_t prop_shifted = STYLE_PROP_SHIFTED(tr->prop);
+-        if(part == LV_PART_MAIN) {
+-            tr->obj->style_main_prop_is_set |= prop_shifted;
+-        }
+-        else {
+-            tr->obj->style_other_prop_is_set |= prop_shifted;
+-        }
++        style_cache_mark(tr->obj, part == LV_PART_MAIN, tr->prop);
+     }
+ #else
+     LV_UNUSED(trans_removed);
+@@ -1470,48 +1450,17 @@
+ {
+ #if LV_OBJ_STYLE_CACHE
+     uint32_t i;
+-    if(part == LV_PART_MAIN || part == LV_PART_ANY) {
++    bool main_part = part == LV_PART_MAIN || part == LV_PART_ANY;
++    bool other_parts = part != LV_PART_MAIN;
++    if(main_part) {
+         obj->style_main_prop_is_set = 0;
+-        for(i = 0; i < obj->style_cnt; i++) {
+-            if(lv_obj_style_get_selector_part(obj->styles[i].selector) != LV_PART_MAIN) continue;
+-            if(obj->styles[i].is_disabled) continue;
+-            lv_style_t * style = (lv_style_t *)obj->styles[i].style;
+-            uint32_t j;
+-            if(lv_style_is_const_internal(style)) {
+-                lv_style_const_prop_t * props = style->values_and_props;
+-                for(j = 0; props[j].prop != LV_STYLE_PROP_INV; j++) {
+-                    obj->style_main_prop_is_set |= STYLE_PROP_SHIFTED(props[j].prop);
+-                }
+-            }
+-            else {
+-                lv_style_prop_t * props = (lv_style_prop_t *)style->values_and_props + style->prop_cnt * sizeof(lv_style_value_t);
+-                for(j = 0; j < style->prop_cnt; j++) {
+-                    obj->style_main_prop_is_set |= STYLE_PROP_SHIFTED(props[j]);
+-                }
+-            }
+-        }
++        obj->style_other_prop_is_set &= STYLE_CACHE_OTHER_BITS;
+     }
+-    if(part != LV_PART_MAIN || part == LV_PART_ANY) {
+-        obj->style_other_prop_is_set = 0;
+-        for(i = 0; i < obj->style_cnt; i++) {
+-            if(lv_obj_style_get_selector_part(obj->styles[i].selector) == LV_PART_MAIN) continue;
+-            if(obj->styles[i].is_disabled) continue;
+-
+-            lv_style_t * style = (lv_style_t *)obj->styles[i].style;
+-            uint32_t j;
+-            if(lv_style_is_const_internal(style)) {
+-                lv_style_const_prop_t * props = style->values_and_props;
+-                for(j = 0; props[j].prop != LV_STYLE_PROP_INV; j++) {
+-                    obj->style_other_prop_is_set |= STYLE_PROP_SHIFTED(props[j].prop);
+-                }
+-            }
+-            else {
+-                lv_style_prop_t * props = (lv_style_prop_t *)style->values_and_props + style->prop_cnt * sizeof(lv_style_value_t);
+-                for(j = 0; j < style->prop_cnt; j++) {
+-                    obj->style_other_prop_is_set |= STYLE_PROP_SHIFTED(props[j]);
+-                }
+-            }
+-        }
++    if(other_parts) obj->style_other_prop_is_set &= ~STYLE_CACHE_OTHER_BITS;
++    for(i = 0; i < obj->style_cnt; i++) {
++        if(obj->styles[i].is_disabled) continue;
++        bool is_main = lv_obj_style_get_selector_part(obj->styles[i].selector) == LV_PART_MAIN;
++        if((is_main && main_part) || other_parts) style_cache_mark_style(obj, is_main, obj->styles[i].style);
+     }
+ #else
+     LV_UNUSED(obj);
+@@ -1519,6 +1468,32 @@
+ #endif
+ }
+ 
++#if LV_OBJ_STYLE_CACHE
++static void style_cache_mark(lv_obj_t * obj, bool main_part, lv_style_prop_t prop)
++{
++    uint32_t bit = STYLE_CACHE_BIT(main_part, prop);
++    if(bit < 32) obj->style_main_prop_is_set |= (uint32_t)1 << bit;
++    else obj->style_other_prop_is_set |= (uint32_t)1 << (bit & 31);
++}
++
++static void style_cache_mark_style(lv_obj_t * obj, bool main_part, const lv_style_t * style)
++{
++    uint32_t i;
++    if(lv_style_is_const_internal(style)) {
++        const lv_style_const_prop_t * props = style->values_and_props;
++        for(i = 0; props[i].prop != LV_STYLE_PROP_INV; i++) {
++            style_cache_mark(obj, main_part, props[i].prop);
++        }
++    }
++    else {
++        const lv_style_prop_t * props = (const lv_style_prop_t *)style->values_and_props + style->prop_cnt * sizeof(lv_style_value_t);
++        for(i = 0; i < style->prop_cnt; i++) {
++            style_cache_mark(obj, main_part, props[i]);
++        }
++    }
++}
++#endif
++
+ static void fade_anim_cb(void * obj, int32_t v)
+ {
+     lv_obj_set_style_opa(obj, v, 0);
+@@ -1560,8 +1535,8 @@
+ 
+     /*The happy path*/
+ #if LV_OBJ_STYLE_CACHE
+-    const uint32_t prop_shifted = STYLE_PROP_SHIFTED(prop);
+-    if((part == LV_PART_MAIN ? obj->style_main_prop_is_set : obj->style_other_prop_is_set) & prop_shifted)
++    const uint32_t bit = STYLE_CACHE_BIT(part == LV_PART_MAIN, prop);
++    if(STYLE_CACHE_HAS(obj, bit))
+ #endif
+     {
+         found = get_prop_core(obj, selector, prop, value_act);
+@@ -1587,7 +1562,7 @@
+ 
+         while(obj) {
+ #if LV_OBJ_STYLE_CACHE
+-            if(obj->style_main_prop_is_set & prop_shifted)
++            if(STYLE_CACHE_HAS(obj, STYLE_CACHE_BIT(true, prop)))
+ #endif
+             {
+                 selector = part | obj->state;

@@ -1,7 +1,8 @@
 /* panel/main/patches/lvgl/ on the host LVGL. 0001 (CAP-1): a rotated image the pool cannot hold scratch rows for
  * fails its draw task. 0007: the circle cache outlives a refresh. 0008: a glyph expands only the rows drawn.
  * 0012-0014 (UI-92): held areas, scrollbars, the 33rd area joined into bounds. 0015 (UI-31): a scale skips ticks
- * outside its band. 0017 (UI-95): a masked fill at an opacity skips four uncovered pixels at once. */
+ * outside its band. 0017 (UI-95): a masked fill at an opacity skips four uncovered pixels at once. 0018 (UI-126): the
+ * style cache finds every property it marks 4 to a bit. */
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -303,6 +304,93 @@ static void scale_bands(void)
     lv_display_set_default(was);
 }
 
+/* 0018 (@req UI-126): every built-in property set alone, read back through the cache. A missed mark returns the
+ * default instead. The value is a pointer to zeroes, so no property reads past it; nothing is drawn or laid out. */
+static uint8_t style_zeroes[256];
+static lv_style_value_t style_value(void)
+{
+    lv_style_value_t value;
+    lv_memzero(&value, sizeof value);
+    value.ptr = style_zeroes;
+    return value;
+}
+
+static bool style_found(lv_obj_t *object, lv_part_t part, lv_style_prop_t property)
+{
+    return lv_obj_get_style_prop(object, part, property).ptr == style_zeroes;
+}
+
+static void style_cache_read_back(lv_obj_t *screen)
+{
+    static const lv_part_t parts[] = { LV_PART_MAIN, LV_PART_SCROLLBAR };
+    static lv_style_t added, other;
+    int missed = 0, checked = 0;
+    for (lv_style_prop_t property = 1; property < LV_STYLE_NUM_BUILT_IN_PROPS; property++) {
+        for (unsigned part_index = 0; part_index < sizeof parts / sizeof parts[0]; part_index++) {
+            lv_part_t part = parts[part_index];
+            lv_obj_t *local = lv_obj_create(screen);
+            lv_obj_set_local_style_prop(local, property, style_value(), part);
+            missed += !style_found(local, part, property);
+
+            lv_style_init(&added);
+            lv_style_set_prop(&added, property, style_value());
+            lv_obj_t *styled = lv_obj_create(screen);
+            lv_obj_add_style(styled, &added, part);
+            missed += !style_found(styled, part, property);
+
+            lv_style_const_prop_t const_props[] = { { .prop = property, .value = style_value() }, LV_STYLE_CONST_PROPS_END };
+            lv_style_t constant;
+            lv_style_init(&constant);
+            constant.values_and_props = const_props;
+            constant.prop_cnt = 255; /* LV_STYLE_CONST_INIT's marker and groups */
+            constant.has_group = 0xFFFFFFFF;
+            lv_obj_t *const_styled = lv_obj_create(screen);
+            lv_obj_add_style(const_styled, &constant, part);
+            missed += !style_found(const_styled, part, property);
+
+            /* a second style removed, or disabled, rebuilds the cache from the styles left */
+            lv_style_init(&other);
+            lv_style_set_opa(&other, LV_OPA_50);
+            lv_obj_add_style(styled, &other, part);
+            lv_obj_remove_style(styled, &other, part);
+            missed += !style_found(styled, part, property);
+            lv_obj_add_style(const_styled, &other, part);
+            lv_obj_style_set_disabled(const_styled, &other, part, true);
+            missed += !style_found(const_styled, part, property);
+            checked += 5;
+
+            lv_obj_delete(local);
+            lv_obj_delete(styled);
+            lv_obj_delete(const_styled);
+            lv_style_reset(&added);
+            lv_style_reset(&other);
+        }
+    }
+    lv_obj_t *parent = lv_obj_create(screen);
+    lv_obj_set_local_style_prop(parent, LV_STYLE_TEXT_LETTER_SPACE, style_value(), LV_PART_MAIN);
+    lv_obj_t *child = lv_obj_create(parent);
+    missed += !style_found(child, LV_PART_MAIN, LV_STYLE_TEXT_LETTER_SPACE)
+              + !style_found(child, LV_PART_SCROLLBAR, LV_STYLE_TEXT_LETTER_SPACE);
+    checked += 2;
+    lv_obj_delete(parent);
+
+    /* custom properties up to 255: one set on MAIN survives a rebuild of the other parts' cache */
+    lv_style_prop_t custom = lv_style_register_prop(LV_STYLE_PROP_FLAG_NONE);
+    while (custom != LV_STYLE_PROP_INV && custom < 250) custom = lv_style_register_prop(LV_STYLE_PROP_FLAG_NONE);
+    lv_obj_t *holder = lv_obj_create(screen);
+    lv_obj_set_local_style_prop(holder, custom, style_value(), LV_PART_MAIN);
+    lv_style_init(&other);
+    lv_style_set_opa(&other, LV_OPA_50);
+    lv_obj_add_style(holder, &other, LV_PART_SCROLLBAR);
+    lv_obj_remove_style(holder, &other, LV_PART_SCROLLBAR);
+    missed += custom == LV_STYLE_PROP_INV || !style_found(holder, LV_PART_MAIN, custom);
+    checked++;
+    lv_obj_delete(holder);
+    lv_style_reset(&other);
+    printf("      style cache: %d of %d properties read back\n", checked - missed, checked);
+    expect(missed == 0, "every property set locally, in a style or a const style, on main or scrollbar, reads back (0018)");
+}
+
 int main(void)
 {
     lv_init();
@@ -316,6 +404,7 @@ int main(void)
     overflow_joins();
     scale_bands();
     masked_opacity_words();
+    style_cache_read_back(lv_screen_active());
 
     for (int i = 0; i < IMG * IMG; i++)
         pixels[i] = 0xF800; /* red */
