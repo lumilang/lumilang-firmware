@@ -1,6 +1,7 @@
 /* --inval with --phases, a part of host_render.c: per refresh, LVGL's invalidations, its joined areas and bands against
  * the pixels that changed; then a full redraw, whose changes off every flushed band's border no invalidation reached.
  * --inval-script FILE drives events instead of one patch, each summed and stale-checked (invalscan, in tools/).
+ * INVAL_FINAL=DIR also leaves the panel each step ends on as DIR/<step>.rgb (tools/lumilangcompare.py's pixel diff).
  * Native only. @req UI-92 */
 #if defined(__wasm__)
 static void inv_open(void) {}
@@ -223,9 +224,20 @@ static void inv_dump(int step, const uint8_t *got)
     }
 }
 
+static void inv_final(int step)   // namecheck: ok the inv_ prefix every function of this file carries
+{
+    const char *directory = getenv("INVAL_FINAL");
+    if (!directory) return;
+    char path[512];
+    snprintf(path, sizeof path, "%s/%d.rgb", directory, step);
+    FILE *file = fopen(path, "wb");
+    if (file) fwrite(s_rgb, 1, (size_t) s_w * s_h * 3, file), fclose(file);
+}
+
 static void inv_step_end(int step, const char *kind)
 {
     lv_area_t bb;
+    inv_final(step);
     uint64_t end = inv_hash(), off, st = inv_redraw(&bb, &off);
     if (st && s_inv_got) inv_dump(step, s_inv_got);
     fprintf(stderr, "@@INVEV {\"step\":%d,\"ev\":\"%s\",\"frames\":%d,\"drew\":%d,\"full\":%d,\"raw\":%u,"
