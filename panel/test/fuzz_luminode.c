@@ -101,16 +101,43 @@ static void writes_back_the_same(const luminode_doc_t *doc)
     luminode_free(back);
 }
 
+/* MQTT hands a document over in pieces (plug_doc.c): cut anywhere, it must parse or refuse as one whole parse does. */
+static void pieces_agree(const uint8_t *data, size_t size, const luminode_doc_t *whole, luminode_err_t whole_error)
+{
+    luminode_stream_t *stream = luminode_stream_new();
+    if (!stream) return;
+    uint32_t cut = 2166136261u ^ (uint32_t) size;
+    for (size_t index = 0; index < size && index < 16; index++) cut = (cut ^ data[index]) * 16777619u;
+    for (size_t at = 0; at < size;) {
+        cut ^= cut << 13, cut ^= cut >> 17, cut ^= cut << 5;
+        size_t length = 1 + (cut & 63u);
+        if (length > size - at) length = size - at;
+        luminode_stream_feed(stream, (const char *) data + at, length);
+        at += length;
+    }
+    luminode_err_t error = LUMINODE_OK;
+    luminode_doc_t *doc = luminode_stream_finish(stream, &error);
+    if (!doc != !whole || (!doc && error != whole_error)) abort();
+    if (doc) {
+        static char whole_text[WRITTEN_MAX], pieces_text[WRITTEN_MAX];
+        text_t one = { whole_text, 0 }, cut_up = { pieces_text, 0 };
+        if (!luminode_write(whole, keep, &one) || !luminode_write(doc, keep, &cut_up) || one.n != cut_up.n ||
+            memcmp(whole_text, pieces_text, one.n)) abort();
+    }
+    luminode_free(doc);
+}
+
 int LLVMFuzzerTestOneInput(const uint8_t *data, size_t size)
 {
     g_visits = 0;
     luminode_pack_points = true;   /* as the panel parses: `points` coordinates are held and packed while read */
-    luminode_err_t err;
-    luminode_doc_t *doc = luminode_parse((const char *) data, size, &err);
+    luminode_err_t error = LUMINODE_OK;
+    luminode_doc_t *doc = luminode_parse((const char *) data, size, &error);
     if (doc) {
         walk(doc, luminode_root(doc));
         writes_back_the_same(doc);
-        luminode_free(doc);
     }
+    pieces_agree(data, size, doc, error);
+    luminode_free(doc);
     return 0;
 }
