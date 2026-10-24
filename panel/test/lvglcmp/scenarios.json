@@ -489,6 +489,18 @@
       "why": "lumilang/examples/slider/NOTES.md current-state RAM figures - real per-document numbers, not the synthetic screens."
     },
     {
+      "id": "example-toggle-settings",
+      "screen": "value",
+      "n": 1,
+      "op": "build",
+      "arms": [
+        "lumilang"
+      ],
+      "doc": "lumilang/examples/toggle-settings/toggle-settings.lumi.json",
+      "state": "{\"wifi\":1,\"bluetooth\":0,\"night\":1,\"update\":1}",
+      "why": "lumilang/examples/toggle-settings/NOTES.md current-state RAM figures - real per-document numbers, not the synthetic screens."
+    },
+    {
       "id": "example-level",
       "screen": "value",
       "n": 1,

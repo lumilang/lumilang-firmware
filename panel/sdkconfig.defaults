@@ -276,6 +276,8 @@ CONFIG_LV_USE_MSGBOX=n
 CONFIG_LV_USE_ROLLER=n
 CONFIG_LV_USE_SPINBOX=n
 CONFIG_LV_USE_SPINNER=n
+# @req UI-124 LumiLang draws its own toggle (lumilang_toggle.inc); the panel job fails a map that links lv_switch.c.
+CONFIG_LV_USE_SWITCH=n
 CONFIG_LV_USE_TABLE=n
 CONFIG_LV_USE_TABVIEW=n
 CONFIG_LV_USE_TEXTAREA=n
