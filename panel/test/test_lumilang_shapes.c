@@ -931,6 +931,32 @@ static void a_shared_turn_is_computed_once(void)
     else passed();
 }
 
+/* @req UI-59: 32 turned records (packed points, 64 cos and sin keys, past the trig memo's 16) drawn in four bands
+ * project once, so the later bands compute no turn (#3205). */
+static void turned_records_project_once(void)
+{
+    static const char *doc = "{\"lumilang\":1,\"classes\":{\"p\":{\"fill_color\":\"ok\"}},\"root\":{\"type\":\"box\","
+                             "\"width\":200,\"height\":200,\"children\":[{\"type\":\"shapes\",\"id\":\"meter\",\"width\":100,"
+                             "\"height\":100,\"children\":[{\"type\":\"repeat\",\"count\":16,\"as\":\"k\",\"children\":["
+                             "{\"type\":\"repeat\",\"count\":2,\"children\":[{\"type\":\"polygon\",\"class\":\"p\","
+                             "\"points\":[[45,5],[55,5],[50,15]],\"rotate\":{\"expr\":\"k * 22.5 + i * 7.3\"}}]}]}]}]}}";
+    luminode_pack_points = true;
+    lv_obj_t *meter = meter_laid_out(doc, "{}");
+    luminode_pack_points = false;
+    if (!meter) { start("32 turned records project once over four bands"); broke("no group"); return; }
+    lvmock_fire_draw(meter);
+    uint32_t runs_before = lumilang_expr_debug_trig_runs();
+    for (int band = 0; band < 4; band++) {
+        lv_area_t clip = { 0, band * 50, 199, band * 50 + 49 };
+        lvmock_fire_draw_clipped(meter, &clip);
+    }
+    uint32_t computed = lumilang_expr_debug_trig_runs() - runs_before;
+    world();
+    start("32 turned records drawn again in four bands compute no turn");
+    if (computed) broke("%u cos or sin computed", (unsigned) computed);
+    else passed();
+}
+
 /* Pool entries compared building many_points(n), per coordinate. */
 static double pool_probes(int n)
 {
@@ -1144,6 +1170,7 @@ int main(void)
     a_pool_lookup_does_not_grow_with_the_pool();
     a_patched_number_is_parsed_once();
     a_shared_turn_is_computed_once();
+    turned_records_project_once();
     a_nested_repeat_draws_its_grid();
     points_read_a_flat_repeats_as();
     nested_caps_count_as_lumilangcheck();
