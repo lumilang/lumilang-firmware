@@ -13,6 +13,7 @@
 #include <stdio.h>
 #include <stdlib.h>
 
+#include "lumilang_ids.h"
 #include "lumilang_test_util.h"
 #include "lumilang_theme.h"
 
@@ -822,6 +823,71 @@ static void a_class_costs_the_same_anywhere_in_the_table(void)
     else passed();
 }
 
+/* The border a label shows whose class `name` sets 3 (else "calm", 1), behind `pad` unused classes: 32 or more make
+ * the table indexed. -1 when it is not built. */
+static int32_t class_border(const char *name, int pad, const char *form)
+{
+    static char doc[4096];
+    lumilang_report_t rep;
+    int at = snprintf(doc, sizeof doc, "{\"lumilang\":1,\"classes\":{");
+    for (int i = 0; i < pad; i++) at += snprintf(doc + at, sizeof doc - (size_t) at, "\"u%d\":{\"border_width\":2},", i);
+    char cls[96];
+    snprintf(cls, sizeof cls, form, name);
+    snprintf(doc + at, sizeof doc - (size_t) at, "\"%s\":{\"border_width\":3},\"calm\":{\"border_width\":1}},"
+             "\"root\":{\"type\":\"col\",\"children\":[{\"type\":\"label\",\"id\":\"tag\",\"text\":\"P1\",\"class\":%s}]}}",
+             name, cls);
+    world();
+    render(doc, "{\"level\":1}", &rep);
+    lv_obj_t *o = by_id(lv_screen_active(), "tag");
+    return o ? lv_obj_get_style_border_width(o, 0) : -1;
+}
+
+/* Whether vocabulary word `w` is a name a class may take (lumilang.schema.json $defs/name). */
+static bool class_name_ok(const char *w)
+{
+    return w && *w && strlen(w) <= 32 && w[0] >= 'a' && w[0] <= 'z'
+        && strspn(w, "abcdefghijklmnopqrstuvwxyz0123456789_.") == strlen(w) && strcmp(w, "calm");
+}
+
+/* How many word-named classes in `form`, behind `pad` others, did not apply; the first 12 named into `names`. */
+static int words_missed(int pad, const char *form, int *words, char *names, size_t size)
+{
+    int missed = 0;
+    *words = 0;
+    for (int id = LUMIVV_FREE + 1; id < LUMIVV_PX; id++) {
+        const char *w = lumilang_value_name(id);
+        if (!class_name_ok(w)) continue;
+        (*words)++;
+        if (class_border(w, pad, form) != 3 && missed++ < 12)
+            snprintf(names + strlen(names), size - strlen(names), " %s", w);
+    }
+    return missed;
+}
+
+/* @req UI-8: a class named like a vocabulary word (`warn`, `title`, `fill`) applies as any other name does (#3103). */
+static void a_class_named_like_a_word_applies(void)
+{
+    static const struct { const char *form, *says; } forms[] = {
+        {"{\"$\":\"level\",\"gt\":0,\"then\":\"%s\",\"else\":\"calm\"}", "as a condition's `then`"},
+        {"[{\"$\":\"level\",\"gt\":0,\"then\":\"%s\",\"else\":\"calm\"}]", "as a condition in a list"},
+        {"{\"expr\":\"level > 0\",\"then\":\"%s\",\"else\":\"calm\"}", "as an expression's `then`"},
+        {"\"%s\"", "as a plain name"},
+    };
+    static char says[sizeof forms / sizeof *forms][2][96];
+    for (unsigned f = 0; f < sizeof forms / sizeof *forms; f++)
+        for (int pad = 0; pad <= 40; pad += 40) {
+            int words;
+            char names[256] = "";
+            int missed = words_missed(pad, forms[f].form, &words, names, sizeof names);
+            snprintf(says[f][pad > 0], sizeof says[f][0], "every vocabulary word names a class %s%s", forms[f].says,
+                     pad ? ", 40 classes before it (indexed)" : "");
+            start(says[f][pad > 0]);
+            if (class_border("alarm", pad, forms[f].form) != 3) broke("the reference class `alarm` did not apply");
+            else if (missed || !words) broke("%d of %d word-named classes not applied:%s", missed, words, names);
+            else passed();
+        }
+}
+
 /* A group of `n` triangles, each a coordinate of its own: n distinct pool entries. */
 static char *many_points(int n)
 {
@@ -1074,6 +1140,7 @@ int main(void)
     a_class_resolves_only_when_a_branch_moves();
     repeat_instances_share_a_resolution();
     a_class_costs_the_same_anywhere_in_the_table();
+    a_class_named_like_a_word_applies();
     a_pool_lookup_does_not_grow_with_the_pool();
     a_patched_number_is_parsed_once();
     a_shared_turn_is_computed_once();
