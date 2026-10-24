@@ -259,6 +259,8 @@ CONFIG_LV_USE_SPAN=n
 # @req CAP-8
 # LVGL widgets nothing here creates (kept: line under lv_scale). A Kconfig `select` can switch one back on: read the built sdkconfig.
 CONFIG_LV_USE_ANIMIMG=n
+# @req UI-124 LumiLang draws its own arc (lumilang_arc.inc); the panel job fails a map that links lv_arc.c.
+CONFIG_LV_USE_ARC=n
 CONFIG_LV_USE_ARCLABEL=n
 CONFIG_LV_USE_BUTTONMATRIX=n
 CONFIG_LV_USE_CALENDAR=n
