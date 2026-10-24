@@ -124,6 +124,7 @@ mtls  # mutual TLS, standard term
 tlv  # type-length-value, standard encoding name
 fnv  # hash function name
 oklab  # colour space name
+apca  # Accessible Perceptual Contrast Algorithm, the contrast standard WCAG 3 drafts name
 bss  # linker section name
 glb  # glTF binary file format
 ssdp  # UPnP discovery protocol name

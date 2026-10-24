@@ -2079,6 +2079,7 @@ malloc
 managed
 mangled
 manifests
+mantissa
 map
 mapped
 mappings
