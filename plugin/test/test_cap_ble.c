@@ -1,8 +1,9 @@
-/* @req PLG-109
+/* @req PLG-109 @req PLG-110
  *
  * cap_ble.c, unchanged, over the mock radio in fake_cap_ble.c: a scan always ends and says why, the table keeps
  * what it can and counts what it cannot, the cursor hands each change over once, and an advertisement is read
- * where the specification defines it and kept whole where it does not.
+ * where the specification defines it and kept whole where it does not. A connection reaches only its grant,
+ * discovers, reads, writes and subscribes over the mock GATT server, and always ends by name.
  *
  *     cc -Wall -Wextra -Werror -o test_cap_ble test_cap_ble.c ../caps/cap_ble/cap_ble.c \
  *        ../host/fakes/fake_cap_ble.c -I../caps/cap_ble/include -I../host/fakes -I../host/shim
@@ -364,6 +365,440 @@ static void json(void)
        "quotes and backslashes in a name are escaped");
 }
 
+/* ------------------------------------------------------------------------------- the central role -- @req PLG-110 */
+
+static const uint8_t ENVIRONMENT[2] = {0x1a, 0x18}, BATTERY[2] = {0x0f, 0x18}, GAP[2] = {0x00, 0x18};
+static const uint8_t TEMPERATURE[2] = {0x6e, 0x2a}, HUMIDITY[2] = {0x6f, 0x2a}, LEVEL[2] = {0x19, 0x2a},
+                     DEVICE_NAME[2] = {0x00, 0x2a};
+/* A vendor characteristic: 6e400002-b5a3-f393-e0a9-e50e24dcca9e, least significant byte first. */
+static const uint8_t VENDOR[16] = {0x9e, 0xca, 0xdc, 0x24, 0x0e, 0xe5, 0xa9, 0xe0,
+                                   0x93, 0xf3, 0xa3, 0xb5, 0x02, 0x00, 0x40, 0x6e};
+static const uint8_t THERMOMETER_ADDRESS[6] = {0xe1, 0x22, 0x33, 0x44, 0x55, 0x66};   /* random static */
+enum { NAME_HANDLE = 3, TEMPERATURE_HANDLE = 8, HUMIDITY_HANDLE = 11, VENDOR_HANDLE = 14, LEVEL_HANDLE = 17 };
+static uint8_t s_long_value[150];
+
+/* A thermometer: GAP (1..5), Environmental Sensing (6..14: temperature notifies, humidity indicates, a vendor
+ * characteristic of 150 bytes), Battery (15..18). Heard in a scan as "ATC_1234", random static. */
+static void thermometer(void)
+{
+    cap_ble_release_owner("agent");
+    end_any();
+    for (size_t index = 0; index < sizeof s_long_value; index++) s_long_value[index] = (uint8_t) index;
+    static const uint8_t TWENTY_ONE[2] = {0x34, 0x08}, HALF[2] = {0x88, 0x13}, NAME[] = "ATC_1234", FULL[1] = {87};
+    fake_ble_gatt_service(GAP, 2, 1, 5);
+    fake_ble_gatt_characteristic(DEVICE_NAME, 2, NAME_HANDLE, CAP_BLE_PROPERTY_READ, 0, NAME, 8);
+    fake_ble_gatt_service(ENVIRONMENT, 2, 6, 14);
+    fake_ble_gatt_characteristic(TEMPERATURE, 2, TEMPERATURE_HANDLE, CAP_BLE_PROPERTY_READ | CAP_BLE_PROPERTY_NOTIFY, 9,
+                                 TWENTY_ONE, 2);
+    fake_ble_gatt_characteristic(HUMIDITY, 2, HUMIDITY_HANDLE, CAP_BLE_PROPERTY_READ | CAP_BLE_PROPERTY_INDICATE, 12,
+                                 HALF, 2);
+    fake_ble_gatt_characteristic(VENDOR, 16, VENDOR_HANDLE,
+                                 CAP_BLE_PROPERTY_READ | CAP_BLE_PROPERTY_WRITE | CAP_BLE_PROPERTY_WRITE_NO_RESPONSE, 0,
+                                 s_long_value, sizeof s_long_value);
+    fake_ble_gatt_service(BATTERY, 2, 15, 18);
+    fake_ble_gatt_characteristic(LEVEL, 2, LEVEL_HANDLE, CAP_BLE_PROPERTY_READ | CAP_BLE_PROPERTY_NOTIFY, 18, FULL, 1);
+}
+
+static void heard(const uint8_t address[6], const char *name)
+{
+    uint8_t advert[31] = {0x02, 0x01, 0x06, (uint8_t) (strlen(name) + 1), 0x09};
+    memcpy(advert + 5, name, strlen(name));
+    int32_t scan = start(1000, -127, "scanner");
+    fake_ble_hear(address, CAP_BLE_ADDRESS_RANDOM, 0, -50, advert, 5 + strlen(name));
+    cap_ble_scan_stop(scan, "scanner");
+}
+
+static cap_ble_grant_t grant(const char *text)
+{
+    cap_ble_grant_t out = {0};
+    if (cap_ble_grant_parse(text, "agent", &out)) printf("  (grant %s did not parse)\n", text);
+    return out;
+}
+
+static cap_ble_link_status_t link_status(void)
+{
+    cap_ble_link_status_t out;
+    cap_ble_link_status(&out);
+    return out;
+}
+
+static cap_ble_operation_t result(int32_t connection, int32_t operation)
+{
+    cap_ble_operation_t out = {0};
+    cap_ble_operation_result(connection, operation, &out);
+    return out;
+}
+
+static void grants(void)
+{
+    cap_ble_grant_t parsed;
+    ok(cap_ble_grant_parse("a4:C1:38:01:02:03/180f", "agent", &parsed) == 0 && parsed.by_address &&
+           parsed.address[0] == 0xa4 && parsed.address[1] == 0xc1 && parsed.service_count == 1 &&
+           parsed.services[0].length == 2 && parsed.services[0].bytes[0] == 0x0f && !strcmp(parsed.owner, "agent"),
+       "an address grant: the address most significant first, a 16-bit UUID little-endian");
+    ok(cap_ble_grant_parse("ATC_*/181a,0000180f,6e400001-b5a3-f393-e0a9-e50e24dcca9e", "agent", &parsed) == 0 &&
+           !parsed.by_address && !strcmp(parsed.name_pattern, "ATC_*") && parsed.service_count == 3 &&
+           parsed.services[1].length == 4 && parsed.services[2].length == 16 && parsed.services[2].bytes[15] == 0x6e,
+       "a name pattern with 16-, 32- and 128-bit services");
+    const char *bad[] = {"ATC_*", "ATC_*/", "/180f", "ATC_*/180f,", "ATC_*/18f", "A B/180f", "ATC_*/1801,1802,1803,1804,1805",
+                         "a/6e400001-b5a3-f393-e0a9e50e24dcca9e", "a,b/180f", "123456789012345678901234567890/180f"};
+    for (size_t index = 0; index < sizeof bad / sizeof bad[0]; index++)
+        ok(cap_ble_grant_parse(bad[index], "agent", &parsed) == CAP_BLE_ERR_ARGUMENT, bad[index]);
+    ok(cap_ble_grant_parse("x/180f", "", &parsed) == CAP_BLE_ERR_ARGUMENT, "a grant needs an owner");
+    ok(cap_ble_grant_for("no-such-plugin", &parsed) == CAP_BLE_ERR_NOT_GRANTED, "a plugin without a manifest grant has none");
+}
+
+static void connect_refusals(void)
+{
+    thermometer();
+    cap_ble_grant_t pattern = grant("ATC_*/181a,180f");
+    fake_ble_allocation_fails(true);
+    ok(cap_ble_connect(&pattern, NULL, 5000) == CAP_BLE_ERR_NO_MEMORY && fake_ble_connects() == 0,
+       "no memory for the tables: refused, the radio untouched");
+    fake_ble_allocation_fails(false);
+    ok(cap_ble_connect(NULL, NULL, 5000) == CAP_BLE_ERR_ARGUMENT, "no grant is refused");
+    ok(cap_ble_connect(&pattern, NULL, 0) == CAP_BLE_ERR_ARGUMENT &&
+           cap_ble_connect(&pattern, NULL, CAP_BLE_CONNECT_MAX_MS + 1) == CAP_BLE_ERR_ARGUMENT,
+       "a timeout outside 1..10000 ms is refused");
+    heard(SENSOR, "Kitchen");
+    ok(cap_ble_connect(&pattern, NULL, 5000) == CAP_BLE_ERR_NOT_FOUND, "a pattern the latest scan never heard: not-found");
+    cap_ble_grant_t other = grant("a4:c1:38:01:02:03/181a");
+    ok(cap_ble_connect(&other, THERMOMETER_ADDRESS, 5000) == CAP_BLE_ERR_NOT_GRANTED,
+       "an address outside an address grant: not-granted");
+    ok(cap_ble_connect(&pattern, SENSOR, 5000) == CAP_BLE_ERR_NOT_GRANTED,
+       "an address whose heard name does not match the pattern: not-granted");
+    int32_t scan = start(5000, -127, "scanner");
+    uint8_t named[31] = {0x02, 0x01, 0x06, 0x09, 0x09, 'A', 'T', 'C', '_', '1', '2', '3', '4'};
+    fake_ble_hear(THERMOMETER_ADDRESS, CAP_BLE_ADDRESS_RANDOM, 0, -50, named, 13);
+    fake_ble_hear(PHONE, CAP_BLE_ADDRESS_RANDOM, 0, -50, named, 13);
+    ok(cap_ble_connect(&pattern, THERMOMETER_ADDRESS, 5000) == CAP_BLE_ERR_BUSY, "no connect while a scan runs");
+    cap_ble_scan_stop(scan, "scanner");
+    ok(cap_ble_connect(&pattern, NULL, 5000) == CAP_BLE_ERR_AMBIGUOUS, "two devices match the pattern: ambiguous");
+    ok(fake_ble_connects() == 0 && fake_ble_lock_depth() == 0, "none of these reached the radio; every lock released");
+    fake_ble_connect_answers(CAP_BLE_ERR_NO_RADIO, true);
+    ok(cap_ble_connect(&pattern, THERMOMETER_ADDRESS, 5000) == CAP_BLE_ERR_NO_RADIO, "a radio that will not start");
+    cap_ble_link_status_t now = link_status();
+    ok(now.state == CAP_BLE_LINK_ENDED && now.end == CAP_BLE_LINK_END_CONNECT_FAILED && now.stack_code == CAP_BLE_ERR_NO_RADIO,
+       "and the connection it would have been ended connect-failed, the code kept");
+}
+
+/* The thermometer connected under "ATC_*" + Environmental Sensing and Battery; the connection id. */
+static int32_t connected(void)
+{
+    thermometer();
+    heard(THERMOMETER_ADDRESS, "ATC_1234");
+    cap_ble_grant_t pattern = grant("ATC_*/181a,180f");
+    return cap_ble_connect(&pattern, NULL, 5000);
+}
+
+static void connect_and_discover(void)
+{
+    int32_t connection = connected();
+    uint8_t type = 9;
+    const uint8_t *target = fake_ble_last_target(&type);
+    ok(connection > 0 && !memcmp(target, THERMOMETER_ADDRESS, 6) && type == CAP_BLE_ADDRESS_RANDOM,
+       "the pattern resolved to the one heard address, its random type from the scan");
+    cap_ble_link_status_t now = link_status();
+    ok(now.connection == connection && now.state == CAP_BLE_LINK_READY && now.services == 3 && now.characteristics == 4 &&
+           now.mtu == 23 && !memcmp(now.address, THERMOMETER_ADDRESS, 6),
+       "ready: three services listed, four characteristics of the two granted ones");
+    cap_ble_service_t services[4];
+    ok(cap_ble_services_read(connection, 0, services, 4) == 3 && !services[0].granted && services[1].granted &&
+           services[2].granted && services[1].start_handle == 6 && services[1].end_handle == 14,
+       "every service is listed, GAP not granted");
+}
+
+static void discovered_characteristics(void)
+{
+    int32_t connection = connected();
+    cap_ble_characteristic_t found[6];
+    ok(cap_ble_characteristics_read(connection, 0, found, 6) == 4 && found[0].value_handle == TEMPERATURE_HANDLE &&
+           found[0].configuration_handle == 9 && found[0].end_handle == 9 && found[1].configuration_handle == 12 &&
+           found[2].configuration_handle == 0 && found[2].uuid.length == 16 && found[3].service == 2 &&
+           found[3].configuration_handle == 18,
+       "characteristics of granted services only, each with its configuration descriptor where it has one");
+    ok(cap_ble_characteristics_read(connection, 3, found, 6) == 1, "a table read from an index");
+    ok(!strcmp(cap_ble_characteristic_name(TEMPERATURE, 2), "Temperature") &&
+           !strcmp(cap_ble_characteristic_name(LEVEL, 2), "Battery Level") && !cap_ble_characteristic_name(VENDOR, 16),
+       "characteristics named from the SIG list, a vendor UUID not");
+    cap_ble_grant_t again = grant("ATC_*/181a");
+    ok(cap_ble_connect(&again, NULL, 5000) == CAP_BLE_ERR_BUSY && start(1000, -127, "scanner") == CAP_BLE_ERR_BUSY,
+       "one connection at a time, and no scan beside it");
+}
+
+static void reads_and_writes(void)
+{
+    int32_t connection = connected();
+    int32_t read = cap_ble_value_read(connection, TEMPERATURE_HANDLE, "agent");
+    cap_ble_operation_t answer = result(connection, read);
+    ok(read > 0 && answer.state == CAP_BLE_OPERATION_DONE && answer.length == 2 && answer.value[0] == 0x34 &&
+           answer.value[1] == 0x08 && !answer.truncated,
+       "a read answers the value");
+    read = cap_ble_value_read(connection, VENDOR_HANDLE, "agent");
+    answer = result(connection, read);
+    ok(answer.state == CAP_BLE_OPERATION_DONE && answer.length == 150 && answer.truncated && answer.value[127] == 127,
+       "a long value is read in fragments: 128 bytes kept, its whole length said, truncated");
+    ok(cap_ble_value_read(connection, NAME_HANDLE, "agent") == CAP_BLE_ERR_HANDLE,
+       "a characteristic of an ungranted service is not reachable");
+    ok(cap_ble_value_read(connection, 99, "agent") == CAP_BLE_ERR_HANDLE, "nor an unknown handle");
+    ok(cap_ble_value_read(connection, TEMPERATURE_HANDLE, "someone") == CAP_BLE_ERR_DENIED, "another owner is denied");
+    ok(cap_ble_value_read(connection + 1, TEMPERATURE_HANDLE, "agent") == CAP_BLE_ERR_CONNECTION, "an unknown connection");
+    static const uint8_t COMMAND[20] = {1, 2, 3};
+    int32_t write = cap_ble_value_write(connection, VENDOR_HANDLE, COMMAND, 20, true, "agent");
+    uint8_t stored[32];
+    ok(write > 0 && result(connection, write).state == CAP_BLE_OPERATION_DONE &&
+           fake_ble_gatt_value(VENDOR_HANDLE, stored, sizeof stored) == 20 && stored[2] == 3,
+       "a write with response is done once the peer answers, and the peer has the bytes");
+    write = cap_ble_value_write(connection, VENDOR_HANDLE, COMMAND, 3, false, "agent");
+    ok(write > 0 && result(connection, write).state == CAP_BLE_OPERATION_DONE, "a write without response is done at once");
+    ok(cap_ble_value_write(connection, VENDOR_HANDLE, COMMAND, 21, true, "agent") == CAP_BLE_ERR_TOO_LONG,
+       "a write over the MTU less 3 is too long");
+    ok(cap_ble_value_write(connection, TEMPERATURE_HANDLE, COMMAND, 1, true, "agent") == CAP_BLE_ERR_NOT_PERMITTED,
+       "a write to a characteristic that does not declare it");
+    fake_ble_gatt_hold(true);
+    read = cap_ble_value_read(connection, HUMIDITY_HANDLE, "agent");
+    ok(result(connection, read).state == CAP_BLE_OPERATION_PENDING &&
+           cap_ble_value_read(connection, TEMPERATURE_HANDLE, "agent") == CAP_BLE_ERR_BUSY,
+       "one operation at a time: the next is busy while one is pending");
+    ok(cap_ble_operation_result(connection, read - 1, &answer) == CAP_BLE_ERR_ARGUMENT, "only the latest is kept");
+    fake_ble_gatt_answer();
+    ok(result(connection, read).state == CAP_BLE_OPERATION_DONE, "the answer completes it");
+    fake_ble_gatt_hold(false);
+}
+
+static void refused_by_the_peer(void)
+{
+    int32_t connection = connected();
+    struct {
+        uint8_t att_error;
+        int32_t error;
+    } const CASES[] = {{0x05, CAP_BLE_ERR_PAIRING}, {0x08, CAP_BLE_ERR_PAIRING}, {0x0F, CAP_BLE_ERR_ENCRYPTION},
+                       {0x0C, CAP_BLE_ERR_ENCRYPTION}, {0x02, CAP_BLE_ERR_ATT}};
+    for (size_t index = 0; index < sizeof CASES / sizeof CASES[0]; index++) {
+        fake_ble_gatt_fails(CASES[index].att_error);
+        cap_ble_operation_t answer = result(connection, cap_ble_value_read(connection, TEMPERATURE_HANDLE, "agent"));
+        ok(answer.state == CAP_BLE_OPERATION_FAILED && answer.error == CASES[index].error &&
+               answer.att_error == CASES[index].att_error,
+           cap_ble_error_name(CASES[index].error));
+    }
+    static const uint8_t COMMAND[1] = {9};
+    fake_ble_gatt_fails(0x0F);
+    cap_ble_operation_t answer = result(connection, cap_ble_value_write(connection, VENDOR_HANDLE, COMMAND, 1, true, "agent"));
+    uint8_t stored[4];
+    ok(answer.error == CAP_BLE_ERR_ENCRYPTION && fake_ble_gatt_value(VENDOR_HANDLE, stored, sizeof stored) == 150,
+       "a write the peer refuses for encryption fails by name and changes nothing");
+    ok(link_status().state == CAP_BLE_LINK_READY, "the link stays up after a refused operation");
+    char out[CAP_BLE_LINK_JSON_MAX];
+    ok(cap_ble_operation_json(&answer, out, sizeof out) > 0 &&
+           strstr(out, "\"state\":\"failed\",\"error\":\"encryption-required\",\"att_error\":15,"
+                       "\"att_error_name\":\"insufficient-encryption\""),
+       "its JSON names the refusal and the ATT error");
+}
+
+static void subscriptions(void)
+{
+    int32_t connection = connected();
+    int32_t subscribe = cap_ble_subscribe(connection, TEMPERATURE_HANDLE, CAP_BLE_SUBSCRIBE_NOTIFY, "agent");
+    uint8_t stored[4];
+    cap_ble_characteristic_t found[1];
+    cap_ble_characteristics_read(connection, 0, found, 1);
+    ok(subscribe > 0 && result(connection, subscribe).state == CAP_BLE_OPERATION_DONE &&
+           fake_ble_gatt_value(9, stored, sizeof stored) == 2 && stored[0] == 1 && stored[1] == 0 &&
+           found[0].subscribed == CAP_BLE_SUBSCRIBE_NOTIFY,
+       "subscribing writes 0x0001 to the configuration descriptor and says so");
+    ok(cap_ble_subscribe(connection, HUMIDITY_HANDLE, CAP_BLE_SUBSCRIBE_INDICATE, "agent") > 0 &&
+           fake_ble_gatt_value(12, stored, sizeof stored) == 2 && stored[0] == 2,
+       "indications are 0x0002");
+    ok(cap_ble_subscribe(connection, TEMPERATURE_HANDLE, CAP_BLE_SUBSCRIBE_INDICATE, "agent") == CAP_BLE_ERR_NOT_PERMITTED &&
+           cap_ble_subscribe(connection, VENDOR_HANDLE, CAP_BLE_SUBSCRIBE_NOTIFY, "agent") == CAP_BLE_ERR_NOT_PERMITTED,
+       "a mode the characteristic lacks, or no configuration descriptor, is not permitted");
+    ok(cap_ble_subscribe(connection, TEMPERATURE_HANDLE, CAP_BLE_SUBSCRIBE_OFF, "agent") > 0 &&
+           fake_ble_gatt_value(9, stored, sizeof stored) == 2 && stored[0] == 0,
+       "unsubscribing writes 0x0000");
+}
+
+/* Connected, three notifications of the temperature and one indication of the humidity sent; the connection id. */
+static int32_t four_notified(void)
+{
+    int32_t connection = connected();
+    for (uint8_t value = 1; value <= 3; value++) fake_ble_notify(TEMPERATURE_HANDLE, &value, 1, false);
+    fake_ble_notify(HUMIDITY_HANDLE, (const uint8_t[]) {0x55}, 1, true);
+    return connection;
+}
+
+static void notification_pages(void)
+{
+    int32_t connection = four_notified();
+    cap_ble_notification_t got[32];
+    uint32_t next = 0, skipped = 9;
+    ok(cap_ble_notifications_read(connection, 0, got, 3, &next, &skipped) == 3 && next == 3 && skipped == 0 &&
+           got[0].value[0] == 1 && got[2].value[0] == 3 && got[0].sequence == 1 && !got[0].indication,
+       "notifications read in order, a page at a time");
+    ok(cap_ble_notifications_read(connection, next, got, 32, &next, &skipped) == 1 && got[0].indication && next == 4,
+       "the next page from the cursor: the indication");
+    ok(cap_ble_notifications_read(connection, next, got, 32, &next, &skipped) == 0 && next == 4,
+       "caught up: nothing, the cursor stays");
+}
+
+static void notification_overflow(void)
+{
+    int32_t connection = four_notified();
+    cap_ble_notification_t got[32];
+    uint32_t next = 0, skipped = 0;
+    cap_ble_notifications_read(connection, 0, got, 32, &next, &skipped);
+    for (uint8_t value = 0; value < 20; value++) fake_ble_notify(TEMPERATURE_HANDLE, &value, 1, false);
+    cap_ble_link_status_t now = link_status();
+    ok(now.head == 24 && now.notifications_dropped == 4, "a full ring overwrites the oldest unread, and counts them");
+    ok(cap_ble_notifications_read(connection, 4, got, 32, &next, &skipped) == 16 && skipped == 4 &&
+           got[0].sequence == 9 && next == 24,
+       "a read from behind the ring says how many it skipped");
+    fake_ble_notify(200, (const uint8_t[]) {1}, 1, false);
+    uint8_t large[200] = {0};
+    fake_ble_notify(TEMPERATURE_HANDLE, large, sizeof large, false);
+    now = link_status();
+    ok(now.notifications_unknown == 1 && now.head == 25, "a handle no characteristic has is counted, not kept");
+    ok(cap_ble_notifications_read(connection, 24, got, 1, &next, &skipped) == 1 && got[0].length == 200 && got[0].truncated,
+       "a notification over 128 bytes says its length and truncated");
+    ok(cap_ble_notifications_read(connection, 26, got, 1, &next, &skipped) == CAP_BLE_ERR_ARGUMENT,
+       "a cursor past the head is refused");
+    char out[CAP_BLE_LINK_JSON_MAX];
+    ok(cap_ble_notification_json(&got[0], out, sizeof out) > 0 && strstr(out, "\"kind\":\"notify\",") &&
+           strstr(out, "\"length\":200,\"truncated\":true"),
+       "a notification's JSON");
+}
+
+static void link_lost(void)
+{
+    int32_t connection = connected();
+    fake_ble_gatt_hold(true);
+    int32_t read = cap_ble_value_read(connection, TEMPERATURE_HANDLE, "agent");
+    fake_ble_link_down(0x08);
+    cap_ble_link_status_t now = link_status();
+    ok(now.state == CAP_BLE_LINK_ENDED && now.end == CAP_BLE_LINK_END_LINK_LOST && now.stack_code == 8,
+       "a supervision timeout ends it link-lost");
+    ok(result(connection, read).error == CAP_BLE_ERR_CONNECTION, "and fails the pending operation by name");
+    ok(cap_ble_value_read(connection, TEMPERATURE_HANDLE, "agent") == CAP_BLE_ERR_CONNECTION,
+       "an ended connection takes no operation");
+    cap_ble_service_t services[4];
+    ok(cap_ble_services_read(connection, 0, services, 4) == 3, "its tables stay readable");
+    fake_ble_gatt_hold(false);
+}
+
+static void ends_by_reason(void)
+{
+    struct {
+        int32_t hci_reason;
+        cap_ble_link_end_t end;
+    } const REASONS[] = {{0x13, CAP_BLE_LINK_END_PEER}, {0x05, CAP_BLE_LINK_END_PAIRING}, {0x3B, CAP_BLE_LINK_END_STACK}};
+    for (size_t index = 0; index < sizeof REASONS / sizeof REASONS[0]; index++) {
+        connected();
+        fake_ble_link_down(REASONS[index].hci_reason);
+        ok(link_status().end == REASONS[index].end, cap_ble_link_end_name(REASONS[index].end));
+    }
+
+    int32_t connection = connected();
+    ok(cap_ble_disconnect(connection, "someone") == CAP_BLE_ERR_DENIED, "another owner may not disconnect it");
+    ok(cap_ble_disconnect(connection, "agent") == 0 && link_status().end == CAP_BLE_LINK_END_REQUESTED &&
+           fake_ble_disconnects() == 1 && cap_ble_disconnect(connection, "agent") == 0,
+       "disconnect ends it requested, the radio told; twice is harmless");
+    connected();
+    ok(cap_ble_release_owner("agent") == 1 && link_status().end == CAP_BLE_LINK_END_REQUESTED,
+       "an owner that stops closes its connection");
+}
+
+static void operation_timeout(void)
+{
+    int32_t connection = connected();
+    fake_ble_gatt_hold(true);
+    int32_t read = cap_ble_value_read(connection, TEMPERATURE_HANDLE, "agent");
+    fake_ble_advance(CAP_BLE_OPERATION_MAX_MS - 1);
+    ok(link_status().state == CAP_BLE_LINK_READY, "an operation may take up to 10 s");
+    fake_ble_advance(1);
+    cap_ble_link_status_t now = link_status();
+    ok(now.end == CAP_BLE_LINK_END_TIMEOUT && result(connection, read).error == CAP_BLE_ERR_TIMEOUT &&
+           fake_ble_disconnects() == 1,
+       "one unanswered past it fails timeout, and the link is dropped");
+}
+
+static void connect_timeouts(void)
+{
+    thermometer();
+    heard(THERMOMETER_ADDRESS, "ATC_1234");
+    cap_ble_grant_t pattern = grant("ATC_*/181a");
+    fake_ble_gatt_hold(true);
+    int32_t connection = cap_ble_connect(&pattern, NULL, 5000);
+    ok(link_status().state == CAP_BLE_LINK_DISCOVERING &&
+           cap_ble_value_read(connection, TEMPERATURE_HANDLE, "agent") == CAP_BLE_ERR_NOT_READY &&
+           cap_ble_services_read(connection, 0, NULL, 0) == CAP_BLE_ERR_NOT_READY,
+       "while discovering, operations and tables are not ready");
+    fake_ble_advance(CAP_BLE_OPERATION_MAX_MS);
+    ok(link_status().end == CAP_BLE_LINK_END_TIMEOUT && fake_ble_disconnects() == 1, "discovery stalled: timeout");
+    fake_ble_gatt_hold(false);
+
+    thermometer();
+    heard(THERMOMETER_ADDRESS, "ATC_1234");
+    fake_ble_connect_answers(0, false);
+    connection = cap_ble_connect(&pattern, NULL, 2000);
+    ok(connection > 0 && link_status().state == CAP_BLE_LINK_CONNECTING, "a connect the stack has not answered");
+    fake_ble_advance(2000 + 1000);
+    ok(link_status().end == CAP_BLE_LINK_END_CONNECT_TIMEOUT && fake_ble_disconnects() == 1,
+       "past its timeout and a second, it ends connect-timeout, the attempt cancelled");
+    fake_ble_connect_answers(0, false);
+    cap_ble_connect(&pattern, NULL, 2000);
+    fake_ble_link_up(CAP_BLE_ERR_TIMEOUT, 0);
+    ok(link_status().end == CAP_BLE_LINK_END_CONNECT_TIMEOUT, "the stack's own timeout: connect-timeout");
+    fake_ble_connect_answers(0, false);
+    cap_ble_connect(&pattern, NULL, 2000);
+    fake_ble_link_up(0x23e, 0);
+    ok(link_status().end == CAP_BLE_LINK_END_CONNECT_FAILED && link_status().stack_code == 0x23e,
+       "a connect the stack failed: connect-failed with its code");
+    ok(start(1000, -127, "scanner") > 0, "a scan again once the link is gone");
+    end_any();
+    ok(fake_ble_lock_depth() == 0, "every lock released");
+}
+
+static void link_json(void)
+{
+    int32_t connection = connected();
+    char out[CAP_BLE_LINK_JSON_MAX];
+    cap_ble_link_status_t now = link_status();
+    ok(cap_ble_link_json(&now, out, sizeof out) > 0 &&
+           strstr(out, "\"state\":\"ready\",\"end\":\"\",\"stack_code\":0,\"address\":\"e1:22:33:44:55:66\","
+                       "\"address_type\":\"random-static\",\"mtu\":23,"),
+       "the connection's JSON");
+    cap_ble_service_t services[3];
+    cap_ble_characteristic_t found[4];
+    cap_ble_services_read(connection, 0, services, 3);
+    cap_ble_characteristics_read(connection, 0, found, 4);
+    ok(cap_ble_service_json(&services[1], out, sizeof out) > 0 &&
+           !strcmp(out, "{\"uuid\":\"181a\",\"name\":\"Environmental Sensing\",\"start_handle\":6,\"end_handle\":14,\"granted\":true}"),
+       "a service's JSON");
+    ok(cap_ble_characteristic_json(&found[0], &services[found[0].service], out, sizeof out) > 0 &&
+           !strcmp(out, "{\"service\":\"181a\",\"uuid\":\"2a6e\",\"name\":\"Temperature\",\"handle\":8,"
+                        "\"properties\":[\"read\",\"notify\"],\"subscribable\":true,\"subscribed\":\"off\"}"),
+       "a characteristic's JSON");
+    ok(cap_ble_characteristic_json(&found[2], &services[1], out, sizeof out) > 0 &&
+           strstr(out, "\"uuid\":\"6e400002-b5a3-f393-e0a9-e50e24dcca9e\",\"name\":null"),
+       "a vendor UUID in full, unnamed");
+    cap_ble_operation_t largest = {.operation = INT32_MAX, .kind = CAP_BLE_OPERATION_READ, .state = CAP_BLE_OPERATION_DONE,
+                                   .error = CAP_BLE_ERR_ENCRYPTION, .att_error = 0x0C, .handle = UINT16_MAX,
+                                   .elapsed_ms = UINT32_MAX, .length = UINT16_MAX, .truncated = true};
+    int32_t length = cap_ble_operation_json(&largest, out, sizeof out);
+    ok(length > 0 && length < (int32_t) sizeof out && strstr(out, "\"insufficient-encryption-key-size\""),
+       "the largest operation fits CAP_BLE_LINK_JSON_MAX");
+    ok(cap_ble_operation_json(&largest, out, 16) == CAP_BLE_ERR_SIZE, "a short buffer is refused, not cut");
+    cap_ble_link_status_t widest = {.connection = INT32_MAX, .state = CAP_BLE_LINK_ENDED,
+                                    .end = CAP_BLE_LINK_END_DISCOVERY_FAILED, .stack_code = INT32_MIN,
+                                    .address_type = CAP_BLE_ADDRESS_RANDOM, .mtu = UINT16_MAX, .elapsed_ms = UINT32_MAX,
+                                    .services = UINT32_MAX, .services_unlisted = UINT32_MAX,
+                                    .characteristics = UINT32_MAX, .characteristics_unlisted = UINT32_MAX,
+                                    .notifications = UINT32_MAX, .notifications_dropped = UINT32_MAX,
+                                    .notifications_unknown = UINT32_MAX, .head = UINT32_MAX, .operation = INT32_MAX,
+                                    .operation_state = CAP_BLE_OPERATION_PENDING};
+    ok(cap_ble_link_json(&widest, out, sizeof out) > 0, "the widest status fits CAP_BLE_LINK_JSON_MAX");
+    cap_ble_disconnect(connection, "agent");
+}
+
 int main(void)
 {
     refusals();
@@ -375,6 +810,20 @@ int main(void)
     advertisements_that_do_not_read();
     names();
     json();
+    grants();
+    connect_refusals();
+    connect_and_discover();
+    discovered_characteristics();
+    reads_and_writes();
+    refused_by_the_peer();
+    subscriptions();
+    notification_pages();
+    notification_overflow();
+    link_lost();
+    ends_by_reason();
+    operation_timeout();
+    connect_timeouts();
+    link_json();
     printf("test_cap_ble: %d/%d passed\n", checks - fails, checks);
     return fails ? 1 : 0;
 }

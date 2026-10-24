@@ -350,7 +350,7 @@ def test_a_shipped_set_without_lumilang_remote_is_refused():
 
 
 def test_a_hardware_grant_is_compiled_and_shown():
-    """PLG-104/105: a manifest's `hardware` grant becomes plugin_set.c's tables and the store card's words, and a
+    """PLG-104/105/110: a manifest's `hardware` grant becomes plugin_set.c's tables and the store card's words, and a
     grant whose capability the plugin does not require is refused rather than compiled unenforced."""
     resolved = plugc.resolve(["sensor-echo-wasm"])
     plugs = list(resolved["plugins"].values())
@@ -368,6 +368,14 @@ def test_a_hardware_grant_is_compiled_and_shown():
     except plugc.Refused as refusal:
         why = str(refusal)
     check("a grant without its capability is refused", why is not None and "hardware.uart" in why, why or "returned")
+    ble = {"target": "ATC_*", "services": ["181a", "180f"]}
+    connecting = dict(plugs[0], hardware={"ble": ble}, requires=[{"cap": "ble", "range": "^0.2.0"}])
+    lines = "\n".join(plugc.hardware_grants([connecting], {"cap_ble"}))
+    check("a BLE grant is compiled as the text cap_ble_grant_parse reads (PLG-110)",
+          'const cap_ble_grant_entry_t ble_grants[] = {' in lines and '{"sensor-echo-wasm", "ATC_*/181a,180f"},' in lines,
+          lines)
+    words = mkstore.hardware_text({"ble": ble})
+    check("and the store names the device and its services", words == "BLE device ATC_*, services 181a, 180f", words)
 
 
 def _write(path, obj):

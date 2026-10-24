@@ -1,13 +1,17 @@
 {
   "capability": 1,
   "name": "ble",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "component": "cap_ble",
   "header": "cap_ble.h",
   "python_source": "cap_ble_python.c",
-  "chips": ["esp32", "esp32s3", "esp32c3"],
+  "chips": [
+    "esp32",
+    "esp32s3",
+    "esp32c3"
+  ],
   "sdkconfig": "sdkconfig.ble",
-  "summary": "Experimental. A passive scan for nearby BLE advertisers, 1 to 30 s, that always ends and says why; up to 32 addresses kept, each with its name, service UUIDs (named where the Bluetooth SIG table is known), service and manufacturer data and the raw advertisement, read back by cursor. It sends nothing and connects to nothing.",
+  "summary": "Experimental. A passive scan for nearby BLE advertisers, 1 to 30 s, that always ends and says why (up to 32 addresses, names and service UUIDs named from the Bluetooth SIG table, read back by cursor); and one connection as a GATT client to a peripheral the grant names: discovery on connect, read, write, subscribe to notify or indicate, notifications read by cursor, every refusal and end named. Nothing pairs.",
   "requires": [],
   "exposes": [
     "cap_ble_scan_start",
@@ -23,7 +27,30 @@
     "cap_ble_status_json",
     "cap_ble_state_name",
     "cap_ble_end_name",
-    "cap_ble_error_name"
+    "cap_ble_error_name",
+    "cap_ble_grant_parse",
+    "cap_ble_grant_for",
+    "cap_ble_connect",
+    "cap_ble_disconnect",
+    "cap_ble_link_status",
+    "cap_ble_services_read",
+    "cap_ble_characteristics_read",
+    "cap_ble_value_read",
+    "cap_ble_value_write",
+    "cap_ble_subscribe",
+    "cap_ble_operation_result",
+    "cap_ble_notifications_read",
+    "cap_ble_characteristic_name",
+    "cap_ble_link_json",
+    "cap_ble_service_json",
+    "cap_ble_characteristic_json",
+    "cap_ble_operation_json",
+    "cap_ble_notification_json",
+    "cap_ble_link_state_name",
+    "cap_ble_link_end_name",
+    "cap_ble_operation_kind_name",
+    "cap_ble_operation_state_name",
+    "cap_ble_subscribe_name"
   ],
-  "note": "The first part of display-fleet#3255. `chips` are the silicon with a BLE radio of its own; plugc refuses the capability on any other (esp32p4 has none). `sdkconfig` is the NimBLE fragment plugc appends to a set that composes it, so no other image carries the stack. cap_ble_python.c is the dev session's adapter (`lumilang.ble`), compiled when a set has cap_ble; the ble-agent plugin answers the BLESCAN control verbs. No WASM adapter, no connection, no GATT yet."
+  "note": "display-fleet#3255, scan (PLG-109) and central role (PLG-110). `chips` are the silicon with a BLE radio of its own; plugc refuses the capability on any other (esp32p4 has none). `sdkconfig` is the NimBLE fragment plugc appends to a set that composes it, so no other image carries the stack. A connection's grant is the manifest's `hardware.ble` ({target, services}), compiled into plugin_set.c as text; the dev session and ble-agent take the same text per run or per connection. cap_ble_python.c is the dev session's adapter (`lumilang.ble`), compiled when a set has cap_ble; the ble-agent plugin answers BLESCAN and BLECONN. No WASM adapter, no pairing, no peripheral role yet."
 }

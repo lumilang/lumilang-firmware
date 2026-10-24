@@ -736,6 +736,83 @@ static void case_ble_example(void)
        "the documented example runs and prints every device, the BTHome data and the counts (%s)", c.done_detail);
 }
 
+/* A thermometer behind the mock GATT server: GAP (1..5), Environmental Sensing (6..12) with Temperature at 8
+ * (21.00 degrees, notifies; configuration descriptor 9), heard in a scan as "ATC_1234". @req PLG-110 */
+static void thermometer_nearby(void)
+{
+    static const uint8_t GAP[2] = {0x00, 0x18}, ENVIRONMENT[2] = {0x1a, 0x18}, TEMPERATURE[2] = {0x6e, 0x2a};
+    static const uint8_t DEVICE_NAME[2] = {0x00, 0x2a}, NOW[2] = {0x34, 0x08}, NAME[8] = "ATC_1234";
+    static const uint8_t ADDRESS[6] = {0xe1, 0x22, 0x33, 0x44, 0x55, 0x66};
+    static const uint8_t ADVERT[] = {0x02, 0x01, 0x06, 0x09, 0x09, 'A', 'T', 'C', '_', '1', '2', '3', '4'};
+    fake_ble_reset();
+    fake_ble_gatt_service(GAP, 2, 1, 5);
+    fake_ble_gatt_characteristic(DEVICE_NAME, 2, 3, CAP_BLE_PROPERTY_READ, 0, NAME, sizeof NAME);
+    fake_ble_gatt_service(ENVIRONMENT, 2, 6, 12);
+    fake_ble_gatt_characteristic(TEMPERATURE, 2, 8, CAP_BLE_PROPERTY_READ | CAP_BLE_PROPERTY_NOTIFY, 9, NOW, sizeof NOW);
+    fake_ble_queue(ADDRESS, CAP_BLE_ADDRESS_RANDOM, 0, -58, ADVERT, sizeof ADVERT);
+    fake_ble_ends_at_start(true);
+    static const uint8_t LATER[3][2] = {{0x66, 0x08}, {0x98, 0x08}, {0xca, 0x08}};   /* 21.50, 22.00, 22.50 */
+    for (size_t index = 0; index < 3; index++) fake_ble_notify_after_subscribe(8, LATER[index], 2);
+}
+
+/* @req PLG-110 */
+static void case_ble_connect(void)
+{
+    thermometer_nearby();
+    run_script("g1", "import lumilang\nprint('no grant', lumilang.ble.connect())\n", NULL, 1, 3000);
+    ok(out_has("no grant -9\n"), "without PYRUN's ble= a connect is not-granted (%s)", c.done_detail);
+    size_t before = published();
+    line("PYRUN g2 10 %064d ble=ATC_*", 0);
+    step();
+    ok(published() > before && strstr(s_events[before], "ble=<target>/<uuid>"), "a ble= grant without services is refused at PYRUN");
+    thermometer_nearby();
+    const char *source =
+        "import lumilang\nlumilang.ble.scan(1000)\nc = lumilang.ble.connect('e1:22:33:44:55:66', 3000)\n"
+        "print(c['state'], c['address_type'], c['service_count'], len(c['services'][0]['characteristics']), "
+        "len(c['services'][1]['characteristics']))\nlink = c['connection']\n"
+        "r = lumilang.ble.read_value(link, 8)\nprint(r['state'], r['value'], r['length'], r['truncated'])\n"
+        "print('refused', lumilang.ble.read_value(link, 3), lumilang.ble.write_value(link, 8, b'\\x01'), "
+        "lumilang.ble.subscribe(link, 8, 'loud'), lumilang.ble.notifications(link, 0, 17))\n"
+        "print('sub', lumilang.ble.subscribe(link, 8)['state'])\np = lumilang.ble.notifications(link, 0, 2, 1000)\n"
+        "print(len(p['notifications']), p['next'], p['more'], p['skipped'], p['notifications'][0]['kind'], p['notifications'][0]['value'])\n"
+        "print('open', lumilang.ble.connection()['state'])\n";
+    run_script("g3", source, "ble=ATC_*/181a", 1, 3000);
+    ok(!strcmp(c.done, "ok") && out_has("ready random-static 2 0 1\n"),
+       "connect waits for ready: GAP listed without characteristics, the granted service with its one (%s)", c.done_detail);
+    ok(out_has("done b'4\\x08' 2 False\n"), "read_value answers the value as bytes");
+    ok(out_has("refused -13 -14 -1 -1\n"), "an ungranted handle, a write the characteristic forbids, a bad mode, a limit of 17");
+    ok(out_has("sub done\n2 2 True 0 notify b'f\\x08'\n"), "notifications by cursor, a page of two, more to come");
+    cap_ble_link_status_t status;
+    cap_ble_link_status(&status);
+    ok(out_has("open ready\n") && status.state == CAP_BLE_LINK_ENDED && status.end == CAP_BLE_LINK_END_REQUESTED,
+       "a connection the script left open is ended when the session ends");
+    thermometer_nearby();
+    run_script("g4", "import lumilang\nlumilang.ble.scan(1000)\nprint(lumilang.ble.connect())\n", "i2c=0:44 ble=e1:22:33:44:55:66/180f", 1, 3000);
+    ok(out_has("'state': 'ready'") && out_has("'characteristic_count': 0"),
+       "both grants in one PYRUN; a grant of a service the device lacks lists nothing to reach (%s)", c.done_detail);
+}
+
+/* The connection example in docs/architecture/calling-capabilities.md, run as it stands there. @req PLG-110 */
+static void case_ble_connect_example(void)
+{
+    const char *path = getenv("BLE_EXAMPLE");
+    FILE *file = path ? fopen(path, "r") : NULL;
+    static char doc[96 * 1024];
+    size_t length = file ? fread(doc, 1, sizeof doc - 1, file) : 0;
+    if (file) fclose(file);
+    doc[length] = '\0';
+    char *begin = strstr(doc, "```python\nimport lumilang\n# PYRUN ... ble=ATC_*/181a");
+    char *end = begin ? strstr(begin + 10, "\n```") : NULL;
+    ok(begin && end, "the connection example is in %s", path ? path : "(BLE_EXAMPLE unset)");
+    if (!begin || !end) return;
+    end[1] = '\0';
+    thermometer_nearby();
+    run_script("g5", begin + strlen("```python\n"), "ble=ATC_*/181a", 1, 5000);
+    ok(!strcmp(c.done, "ok") && out_has("1800 GAP False\n181a Environmental Sensing True\n  8 2a6e Temperature ['read', 'notify']\n") &&
+           out_has("now 21.0\nnotified 21.5\nnotified 22.0\nnotified 22.5\n"),
+       "the documented connection example lists the services, reads 21.0 and prints three notifications (%s)", c.done_detail);
+}
+
 static void case_lumilang(void)
 {
     s_state_count = 0;
@@ -847,7 +924,7 @@ static const case_t CASES[] = {
     {"order", case_order}, {"window", case_window}, {"big_source", case_big_source},
     {"blocked_print", case_blocked_print}, {"stall_end", case_stall_end}, {"stop_unblocks", case_stop_unblocks},
     {"megabytes", case_megabytes}, {"budget", case_budget}, {"stdin", case_stdin}, {"http", case_http},
-    {"upload", case_upload}, {"i2c", case_i2c}, {"network", case_network}, {"ble", case_ble}, {"ble_example", case_ble_example}, {"lumilang", case_lumilang}, {"render", case_render},
+    {"upload", case_upload}, {"i2c", case_i2c}, {"network", case_network}, {"ble", case_ble}, {"ble_example", case_ble_example}, {"ble_connect", case_ble_connect}, {"ble_connect_example", case_ble_connect_example}, {"lumilang", case_lumilang}, {"render", case_render},
     {"document_exclusion", case_document_exclusion}, {"link", case_link}, {"state", case_state}, {"expiry", case_expiry},
 };
 

@@ -12,7 +12,11 @@
 #include "cap_i2c.h"
 #include "cap_i2c_python.h"
 #include "python_dev.h"
+#ifndef CAP_PYTHON_BLE
+#define CAP_PYTHON_BLE 0   /* CMakeLists.txt sets it to 1 in a set that composes cap_ble */
+#endif
 #if CAP_PYTHON_BLE
+#include "cap_ble.h"
 #include "cap_ble_python.h"
 #endif
 
@@ -149,6 +153,9 @@ static struct {
     uint8_t sha[32];
     cap_i2c_grant_t grant;
     bool granted;
+#if CAP_PYTHON_BLE
+    char ble_grant[CAP_BLE_GRANT_TEXT_MAX + 1];   /* PYRUN's ble=, "" for none */
+#endif
     uint8_t *source, *in, *out;   /* PSRAM, taken at the first PYRUN, kept until reboot (~276 KB) */
     /* stdin: in_got taken, in_used read, in_said the last `ack` next */
     uint64_t in_got, in_used, in_said;
@@ -764,13 +771,18 @@ static void worker_task(void *unused)
             python_dev_unlock();
             if (s.granted) cap_i2c_python_grant(&s.grant);
             else cap_i2c_python_grant(NULL);
+#if CAP_PYTHON_BLE
+            cap_ble_python_grant(s.ble_grant[0] ? s.ble_grant : NULL);
+#endif
             python_dev_vm_run(heap, PYTHON_DEV_HEAP_BYTES, (const char *) s.source, s.source_bytes);
             python_dev_http_cancel_all();
             size_t closed = cap_i2c_python_release();
             cap_i2c_python_grant(NULL);
             if (closed) DEV_SAY("closed %u I2C handle(s) the script left open", (unsigned) closed);
 #if CAP_PYTHON_BLE
-            if (cap_ble_python_release()) DEV_SAY("stopped the BLE scan the script left running");
+            size_t ended = cap_ble_python_release();
+            cap_ble_python_grant(NULL);
+            if (ended) DEV_SAY("ended the BLE scan or connection the script left open");
 #endif
             python_dev_lock();
             s_owns = false;
@@ -1061,14 +1073,38 @@ static bool stop_previous(void)
     return false;
 }
 
-/* What is wrong with PYRUN's size, sha256 and grant, as the `why` of its refusal; NULL when they hold. */
-static const char *run_refusal(unsigned long bytes, const char *sha, const char *extra, uint8_t digest[32],
-                               cap_i2c_grant_t *grant, bool *granted)
+/* ble=<target>/<uuid>,..: what cap_ble_grant_parse() takes; false in an image without cap_ble. */
+static bool ble_grant_of(const char *text)
 {
-    *granted = !strncmp(extra, "i2c=", 4);
+#if CAP_PYTHON_BLE
+    cap_ble_grant_t parsed;
+    return cap_ble_grant_parse(text, "python-session", &parsed) == 0;
+#else
+    (void) text;
+    return false;
+#endif
+}
+
+/* PYRUN's optional grants, split in place from `extras`: i2c= into `grant`, ble= as `*ble`; false for anything else. */
+static bool grants_of(char *extras, cap_i2c_grant_t *grant, bool *granted, const char **ble)
+{
+    char *rest = NULL;
+    for (char *word = strtok_r(extras, " ", &rest); word; word = strtok_r(NULL, " ", &rest)) {
+        if (!strncmp(word, "i2c=", 4) && !*granted && grant_of(word + 4, grant)) *granted = true;
+        else if (!strncmp(word, "ble=", 4) && !*ble && ble_grant_of(word + 4)) *ble = word + 4;
+        else return false;
+    }
+    return true;
+}
+
+/* What is wrong with PYRUN's size, sha256 and grants, as the `why` of its refusal; NULL when they hold. */
+static const char *run_refusal(unsigned long bytes, const char *sha, char *extras, uint8_t digest[32],
+                               cap_i2c_grant_t *grant, bool *granted, const char **ble)
+{
     if (bytes > CAP_PYTHON_DEV_SOURCE_MAX) return ",\"why\":\"source over 131072 bytes\"";
-    if (!hex_digest(sha, digest) || bytes == 0 || (extra[0] && !*granted) || (*granted && !grant_of(extra + 4, grant)))
-        return ",\"why\":\"PYRUN: a size 1..131072, a sha256 in hex, i2c=<bus>:<addr>,..\"";
+    if (!CAP_PYTHON_BLE && strstr(extras, "ble=")) return ",\"why\":\"ble=: this image composes no cap_ble\"";
+    if (!hex_digest(sha, digest) || bytes == 0 || !grants_of(extras, grant, granted, ble))
+        return ",\"why\":\"PYRUN: a size 1..131072, a sha256 in hex, i2c=<bus>:<addr>,.. and ble=<target>/<uuid>,..\"";
     if (!s.workers) return ",\"why\":\"no worker task: no PSRAM for its stack\"";
     return NULL;
 }
@@ -1089,7 +1125,7 @@ static bool buffers_take(void)
 }
 
 static void session_begin_locked(const char *sid, unsigned long bytes, const uint8_t digest[32], const cap_i2c_grant_t *grant,
-                                 bool granted)
+                                 bool granted, const char *ble)
 {
     memset(s.control, 0, sizeof s.control);
     s.generation++;   /* a publish in flight is the session before's: pump() leaves its accounting */
@@ -1100,6 +1136,11 @@ static void session_begin_locked(const char *sid, unsigned long bytes, const uin
     memcpy(s.sha, digest, sizeof s.sha);
     s.grant = granted ? *grant : (cap_i2c_grant_t) {0};
     s.granted = granted;
+#if CAP_PYTHON_BLE
+    snprintf(s.ble_grant, sizeof s.ble_grant, "%s", ble ? ble : "");
+#else
+    (void) ble;
+#endif
     s.in_got = s.in_used = s.in_said = 0;
     s.in_eof = false;
     s.out_w = s.out_s = s.out_a = 0;
@@ -1118,24 +1159,26 @@ static void session_begin_locked(const char *sid, unsigned long bytes, const uin
 static void on_run(char *arguments, const char *unused)
 {
     (void) unused;
-    char sid[16] = "", sha[80] = "", extra[64] = "";
+    char session_id[16] = "", sha[80] = "";
     unsigned long bytes = 0;
-    if (sscanf(arguments, "%15s %lu %79s %63s", sid, &bytes, sha, extra) < 3 || !sid_ok(sid)) {
-        refuse(sid, "PYRUN <sid> <bytes> <sha256> [i2c=<bus>:<addr>,..]");
+    int used = 0;
+    if (sscanf(arguments, "%15s %lu %79s%n", session_id, &bytes, sha, &used) < 3 || !sid_ok(session_id)) {
+        refuse(session_id, "PYRUN <sid> <bytes> <sha256> [i2c=<bus>:<addr>,..] [ble=<target>/<uuid>,..]");
         return;
     }
     uint8_t digest[32];
     cap_i2c_grant_t grant;
     bool granted = false;
-    const char *why = run_refusal(bytes, sha, extra, digest, &grant, &granted);
+    const char *ble = NULL;   /* points into `arguments` until session_begin_locked() copies it */
+    const char *why = run_refusal(bytes, sha, arguments + used, digest, &grant, &granted, &ble);
     if (!why && !stop_previous()) why = ",\"why\":\"the previous session is still stopping\"";
     if (!why && !buffers_take()) why = ",\"why\":\"no PSRAM for the session's buffers\"";
     if (why) {
-        say_outside(sid, "refused", why);
+        say_outside(session_id, "refused", why);
         return;
     }
     python_dev_lock();
-    session_begin_locked(sid, bytes, digest, &grant, granted);
+    session_begin_locked(session_id, bytes, digest, &grant, granted, ble);
     python_dev_unlock();
     pump();
 }

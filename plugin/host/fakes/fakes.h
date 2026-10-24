@@ -443,7 +443,7 @@ uint32_t fake_i2c_last_timeout(void);
 int fake_i2c_lock_depth(void);                /* 0 between calls: every lock was released */
 
 /* -------------------------------------------- ble (the real capability, with a
- * mock radio behind it) @req PLG-109                                         */
+ * mock radio behind it) @req PLG-109 @req PLG-110                           */
 
 void fake_ble_advance(uint32_t milliseconds);   /* the clock cap_ble reads; it never moves on its own */
 /* The next start answers `code` (0, or a CAP_BLE_ERR_*); `begins` false: the stack begins only on fake_ble_begin(). */
@@ -462,6 +462,30 @@ int fake_ble_starts(void);
 int fake_ble_stops(void);               /* cancels the capability asked for */
 uint32_t fake_ble_last_duration(void);
 int fake_ble_lock_depth(void);          /* 0 between calls: every lock was released */
+
+/* The mock GATT server behind a connection (PLG-110). Each fake_ble_gatt_* adds to its database, which
+ * fake_ble_reset() empties; UUIDs are little-endian bytes of 2, 4 or 16. A characteristic's declaration is the
+ * handle before its value; `configuration` is its client configuration descriptor's handle, 0 for none. */
+void fake_ble_gatt_service(const uint8_t *uuid, size_t length, uint16_t start_handle, uint16_t end_handle);
+void fake_ble_gatt_characteristic(const uint8_t *uuid, size_t length, uint16_t value_handle, uint8_t properties,
+                                  uint16_t configuration, const uint8_t *value, size_t value_length);
+/* The next connect answers `code` (0, or a CAP_BLE_ERR_*); `links` false: the link comes up only on fake_ble_link_up(). */
+void fake_ble_connect_answers(int32_t code, bool links);
+void fake_ble_link_up(int32_t stack_code, uint16_t mtu);   /* the stack's answer to a held connect */
+void fake_ble_link_down(int32_t hci_reason);               /* the peer, or the air, ends the link */
+void fake_ble_mtu(uint16_t mtu);                           /* the MTU every following link gets (23 by default) */
+/* `held` true: discovery steps and operations wait for fake_ble_gatt_answer(); `att_error` fails the next operation. */
+void fake_ble_gatt_hold(bool held);
+void fake_ble_gatt_answer(void);
+void fake_ble_gatt_fails(uint8_t att_error);
+void fake_ble_notify(uint16_t handle, const uint8_t *data, size_t length, bool indication);
+/* Sent once the next subscription is acknowledged, in order (at most 4): a script sees them without a second thread. */
+void fake_ble_notify_after_subscribe(uint16_t handle, const uint8_t *data, size_t length);
+int fake_ble_connects(void);
+int fake_ble_disconnects(void);                            /* cancels and ends the capability asked for */
+const uint8_t *fake_ble_last_target(uint8_t *address_type);   /* most significant byte first */
+/* The bytes at `handle` as the last write left them; their length, or -1 for an unknown handle. */
+int fake_ble_gatt_value(uint16_t handle, uint8_t *out, size_t room);
 
 /* ------------------------------------------ uart (the real capability, with a
  * mock port behind it) @req PLG-105                                          */

@@ -40,6 +40,10 @@ oidc  # protocol name
 ota  # over-the-air update, the product's own channel name in every doc
 wifi  # trademark, spelled like this everywhere
 ble  # Bluetooth Low Energy, protocol name
+gatt  # Bluetooth Generic Attribute Profile, the Core specification's name
+att  # Bluetooth Attribute Protocol, the Core specification's name for its error codes
+hci  # Bluetooth Host Controller Interface, whose disconnect reasons the stack reports
+mtu  # maximum transmission unit, the ATT and IP term
 usb  # bus name
 uart  # peripheral name
 tx  # a UART's transmit line, the peripheral's own name for the pin
