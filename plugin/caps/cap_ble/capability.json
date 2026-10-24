@@ -11,6 +11,14 @@
     "esp32c3"
   ],
   "sdkconfig": "sdkconfig.ble",
+  "internal_dram": {
+    "esp32": {
+      "cost_bytes": 67444,
+      "total_bytes": 180736,
+      "why": "The Bluetooth controller reserves 56,156 bytes of DRAM in every mode, BLE-only included, and NimBLE with the controller adds 11,288 bytes of static DRAM; PSRAM moves the LVGL pool out of a target's held figure, not this cost (benchmarks/ble-esp32.yml).",
+      "measured": "2026-10-24, benchmarks/ble-esp32.yml: free internal DRAM at link time of esp32-4mb launcher lumilang-remote mqtt-link, 80,716 bytes, less with ble-agent, 13,272."
+    }
+  },
   "summary": "Experimental. A passive scan for nearby BLE advertisers, 1 to 30 s, that always ends and says why (up to 32 addresses, names and service UUIDs named from the Bluetooth SIG table, read back by cursor); and one connection as a GATT client to a peripheral the grant names: discovery on connect, read, write, subscribe to notify or indicate, notifications read by cursor, every refusal and end named. Nothing pairs.",
   "requires": [],
   "exposes": [
