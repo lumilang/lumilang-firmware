@@ -1433,6 +1433,11 @@ static void merging(void)
     merged_is(NULL, NULL, false, "{}");
     merged_is("{\"text\":\"a\\n\\u00e9\",\"width\":\"50%\",\"color\":\"#ABCDEF\"}", "{\"x\":1.5e3}", false,
               "{\"text\":\"a\\n\\u00e9\",\"width\":\"50%\",\"color\":\"#abcdef\",\"x\":1.5e3}");
+    /* past 8 members the patch is named in a heap table: base order kept, a null removes, the rest in patch order */
+    merged_is("{\"k1\":1,\"id\":\"a\",\"k2\":2,\"k3\":3}",
+              "{\"k9\":9,\"k3\":null,\"id\":\"b\",\"k8\":8,\"k7\":7,\"k6\":6,\"k5\":5,\"k4\":4,\"width\":10,\"k1\":0}",
+              false, "{\"k1\":0,\"id\":\"b\",\"k2\":2,\"k9\":9,\"k8\":8,\"k7\":7,\"k6\":6,\"k5\":5,\"k4\":4,"
+                     "\"width\":10}");
     start("merging what is not an object");
     ok(refused_merge("[1]", NULL), "a base that is not an object is refused");
     ok(refused_merge("{}", "[1]"), "a patch that is not an object is refused");
@@ -1450,12 +1455,20 @@ static void merge_gives_back(void)
     char *s = distinct(60, 40, &len);
     char *obj = malloc(len + 16);
     snprintf(obj, len + 16, "{\"list\":%.*s}", (int) len, s);
-    luminode_doc_t *base = doc_of(obj), *over = doc_of("{\"n\":1}");
+    /* one patch named on the stack, one in a heap table the refusal gives back too */
+    static const char *const patches[] = {
+        "{\"n\":1}", "{\"n\":1,\"p\":2,\"q\":3,\"r\":4,\"s\":5,\"t\":6,\"u\":7,\"v\":8,\"w\":9}"
+    };
+    luminode_doc_t *base = doc_of(obj), *over = NULL;
     size_t (*real)(void) = luminode_heap_free;
     luminode_heap_free = fake_heap;
     start("a merge below the reserve");
     int refused = 0, made = 0;
-    for (size_t room = 0; room < 16384; room += 97) {
+    for (size_t room = 0, patch = 0; room < 16384; room += 97, patch ^= 1u) {
+        luminode_free(over);
+        luminode_heap_free = real;
+        over = doc_of(patches[patch]);
+        luminode_heap_free = fake_heap;
         long before = s_live;
         s_heap = LUMINODE_HEAP_RESERVE + (size_t) s_live + room;
         luminode_err_t err = LUMINODE_OK;
