@@ -1118,6 +1118,124 @@ static void literal_digits(void)
 /* ---------------------------------------------------------- integer tier (#3312): float's bits, -0 included --- */
 static bool same_bits(double left, double right) { return !memcmp(&left, &right, sizeof left); }
 
+/* ------------------------------------------------- a number's text, written and read (#3412, #3413) --- */
+/* A number label's text is printf's "%.*f", a negative zero's sign dropped, bit for bit: binary ties, decimal halves
+ * and their neighbours, every exponent from 2^-8 to 2^31, at 0..9 decimals; printf's own outside that. #3412 */
+static uint64_t s_text_seed = 0x3412u;
+static long s_text_differ, s_text_tried;
+
+static void printf_text(double value, int decimals, char *buffer, size_t capacity)
+{
+    snprintf(buffer, capacity, "%.*f", decimals, value);
+    if (buffer[0] == '-' && !buffer[1 + strspn(buffer + 1, "0.")]) memmove(buffer, buffer + 1, strlen(buffer));
+}
+
+static void text_as_printf(double value, int decimals)
+{
+    char want[400], got[32];
+    s_text_tried++;
+    printf_text(value, decimals, want, sizeof want);
+    double size = fabs(value);
+    bool promised = size == 0.0 || (size >= 0x1p-8 && size < 0x1p31);
+    if (lumilang_decimal_text(value, decimals, got, sizeof got) ? strcmp(want, got) != 0 : promised) {
+        if (s_text_differ++ < 5) printf("  %a at %d decimals: printf %s\n", value, decimals, want);
+    }
+}
+
+static void decimal_text(void)
+{
+    for (int decimals = 0; decimals <= LUMILANG_DECIMAL_SCALE_MAX; decimals++) {
+        for (uint32_t odd = 1; odd < 40000u; odd += 2) {   /* odd / 2^(decimals + 1): a tie at `decimals` */
+            double tie = ldexp((double) odd, -(decimals + 1));
+            text_as_printf(tie, decimals);
+            text_as_printf(-tie, decimals);
+            text_as_printf(nextafter(tie, 0), decimals);
+            text_as_printf(nextafter(tie, INFINITY), decimals);
+        }
+        double unit = 1.0 / LUMILANG_POWERS_OF_TEN[decimals];
+        for (int whole = 0; whole < 20000; whole++) {
+            double half = ((double) whole + 0.5) * unit;
+            text_as_printf(half, decimals);
+            text_as_printf(nextafter(half, 0), decimals);
+            text_as_printf(nextafter(half, INFINITY), decimals);
+        }
+        const double edges[] = { 0.0, -0.0, 5e-324, -5e-324, -1e-10, 0.5 * unit, -0.5 * unit, 2147483647.0,
+                                 -2147483647.0, 2147483647.5, nextafter(2147483648.0, 0), 4.2, 0.15, 64.0 };
+        for (size_t edge = 0; edge < sizeof edges / sizeof edges[0]; edge++) text_as_printf(edges[edge], decimals);
+        for (int sample = 0; sample < 30000; sample++) {
+            s_text_seed = s_text_seed * 6364136223846793005ull + 1442695040888963407ull;
+            uint64_t bits = (s_text_seed & 0x800FFFFFFFFFFFFFull) | ((1023ull - 60u + (s_text_seed >> 52) % 91u) << 52);
+            double value;
+            memcpy(&value, &bits, sizeof value);
+            text_as_printf(value, decimals);
+            text_as_printf((float) value, decimals);
+        }
+    }
+    printf("  decimal text: %ld numbers, %ld unlike printf\n", s_text_tried, s_text_differ);
+    ok(s_text_differ == 0, "a number's text at a step's decimals is printf's, bit for bit");
+    char text[32];
+    ok(!lumilang_decimal_text(2147483648.0, 1, text, sizeof text) && !lumilang_decimal_text(NAN, 1, text, sizeof text) &&
+       !lumilang_decimal_text(-INFINITY, 0, text, sizeof text) && !lumilang_decimal_text(1e-3, 1, text, sizeof text) &&
+       !lumilang_decimal_text(5e-324, 1, text, sizeof text) && !lumilang_decimal_text(1.5, 10, text, sizeof text) &&
+       !lumilang_decimal_text(1.5, 1, text, 21), "past 2^31, under 2^-8, a NaN, 10 decimals or a short buffer: printf's own");
+}
+
+/* A number's text reads as strtod() reads it, bit for bit: every text of up to five digits with its point anywhere and
+ * either sign, random int32 decimals; anything else, an exponent or a space, is left to strtod(). #3413 */
+static long s_read_differ, s_read_tried;
+
+static void read_matches_standard(const char *text)
+{
+    lumilang_decimal_t number;
+    bool negative;
+    double want = strtod(text, NULL);
+    s_read_tried++;
+    if (!lumilang_decimal_span(text, (unsigned) strlen(text), &number, &negative) ||
+        !same_bits(lumilang_decimal_nearest(number, negative), want)) {
+        if (s_read_differ++ < 5) printf("  '%s' reads unlike strtod\n", text);
+    }
+}
+
+/* `value` with `decimals` of its digits behind a point, `sign` first, into `text` (32 bytes). */
+static void decimal_written(char *text, const char *sign, unsigned value, unsigned digits, unsigned decimals)
+{
+    int length = snprintf(text, 32, "%s%0*u", sign, (int) digits, value);
+    if (decimals) {
+        memmove(text + length - decimals + 1, text + length - decimals, decimals + 1);
+        text[length - decimals] = '.';
+    }
+}
+
+static void decimal_reads_match_standard(void)
+{
+    char text[32];
+    for (unsigned digits = 1, count = 10; digits <= 5; digits++, count *= 10u)
+        for (unsigned value = 0; value < count; value++)
+            for (unsigned decimals = 0; decimals <= digits; decimals++) {
+                decimal_written(text, "-", value, digits, decimals);
+                read_matches_standard(text);
+                read_matches_standard(text + 1);
+            }
+    uint64_t seed = 0x3413u;
+    for (int sample = 0; sample < 1500000; sample++) {
+        seed = seed * 6364136223846793005ull + 1442695040888963407ull;
+        unsigned decimals = (unsigned) (seed >> 20) % (LUMILANG_DECIMAL_SCALE_MAX + 1u);
+        decimal_written(text, seed & 1u ? "-" : "", (unsigned) (seed >> 33), decimals + 1, decimals);
+        read_matches_standard(text);
+    }
+    printf("  decimal reads: %ld texts, %ld unlike strtod\n", s_read_tried, s_read_differ);
+    ok(s_read_differ == 0, "a number's text reads as strtod() reads it");
+    const char *refused[] = { "1e5", "1.5E-3", " 1", "+1", "0x10", "-", ".", "", "-.", "2147483648", "-2147483648",
+                              "1.0000000000", "inf", "nan", "12abc", "1..2" };
+    bool none = true;
+    for (size_t index = 0; index < sizeof refused / sizeof refused[0]; index++) {
+        lumilang_decimal_t number;
+        bool negative;
+        none &= !lumilang_decimal_span(refused[index], (unsigned) strlen(refused[index]), &number, &negative);
+    }
+    ok(none, "an exponent, a sign but '-', a space, hex, no digit or past the decimal is strtod()'s to read");
+}
+
 /* `src` into `destination` (600 bytes) when it fits. */
 static bool put600(char *destination, const char *src)
 {
@@ -1282,6 +1400,8 @@ int main(void)
     tickq_fast_path();
     number_width();
     literal_digits();
+    decimal_text();
+    decimal_reads_match_standard();
     integer_tier();
     integer_tier_random();
     randomness();
