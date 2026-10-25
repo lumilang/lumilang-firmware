@@ -359,6 +359,12 @@ assets:
     version: esp-bsp f259a6a (M5Stack Tab5), Seeed reTerminal-D1001 BSP esp_lcd_jd9365_8, waveshare/esp32_s3_touch_lcd_4b 2.0.0
     why: a board's own controller init where the driver's default does not fit its glass (HW-69, HW-90, HW-89)
     note: command tables transcribed from Apache-2.0 BSPs, each source named beside its table; the Waveshare 7B's and the Guition 4848S040's are first-party or measured
+  JPEG decoder fixtures:
+    files: [panel/test/fixtures/jpeg/*.jpg]
+    license: LicenseRef-LumiLang
+    source: https://github.com/OWNER/lumilang/tree/main/panel/test/fixtures/jpeg
+    why: flat-colour pictures written with Pillow; only baseline_420_40x24.jpg is compiled in, by a PANEL_JPEG_SELFTEST build (HW-185)
+    ships: false
   probe fault pictures:
     files: [probe/faults/*.png]
     license: LicenseRef-LumiLang

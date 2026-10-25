@@ -4,6 +4,7 @@
 *.gif filter=lfs diff=lfs merge=lfs -text
 plugin/test/fixtures/sonos/*.jpg -filter -diff -merge -text
 plugin/host/fixtures/sonos-remote/*.jpg -filter -diff -merge -text
+panel/test/fixtures/jpeg/*.jpg -filter -diff -merge -text
 lumilang/test_displaysim/*.png -filter -diff -merge -text
 research/neon-watchface-shots/*.png -filter -diff -merge -text
 probe/faults/*.png -filter -diff -merge -text
