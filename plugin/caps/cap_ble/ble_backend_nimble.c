@@ -1,7 +1,8 @@
 /* cap_ble on the panel: NimBLE as an observer and a GATT client (sdkconfig.ble). The stack starts on the first scan
  * or connect, not at boot, so an image that never uses BLE never powers the radio for it; once up it stays up. A scan
- * or connect asked for before the host has synced with its controller begins from the sync callback.
- * @req PLG-109 @req PLG-110 */
+ * or connect asked for before the host has synced with its controller begins from the sync callback. On esp32p4 the
+ * controller is the ESP32-C6's, bound over esp_hosted before the stack starts.
+ * @req PLG-109 @req PLG-110 @req HW-189 */
 #include <stdbool.h>
 #include <string.h>
 
@@ -17,6 +18,11 @@
 
 #include "ble_backend.h"
 #include "cap_ble.h"
+
+#if CONFIG_ESP_HOSTED_HOST_FEAT_BT
+#include "esp_hosted.h"
+#include "esp_hosted_bt_host_stack.h"
+#endif
 
 static const char *TAG = "cap.ble";
 
@@ -180,6 +186,28 @@ static void host_task(void *argument)
     nimble_port_freertos_deinit();
 }
 
+#if CONFIG_ESP_HOSTED_HOST_FEAT_BT
+/* NimBLE bound to the C6's controller over esp_hosted's HCI pipe; ESP_OK when bound. @req HW-189 */
+static esp_err_t hosted_controller(void)
+{
+    esp_hosted_coprocessor_fwver_t version;
+    if (esp_hosted_get_coprocessor_fwversion(&version) != ESP_OK) {
+        ESP_LOGW(TAG, "the coprocessor did not say its firmware version: no BLE through it");
+        return ESP_FAIL;
+    }
+    /* A slave before 2.5.2 starts its controller at boot and has no request to start it: asking would time out. */
+    uint32_t version_number = version.major1 << 16 | version.minor1 << 8 | version.patch1;
+    esp_hosted_bt_host_stack_cfg_t setup = ESP_HOSTED_BT_HOST_STACK_CONFIG_DEFAULT();
+    setup.bring_up_controller = version_number >= (2u << 16 | 5u << 8 | 2u);
+    setup.controller_ready_timeout_ms = 100;   /* the C6 is long up by the first scan; this bounds the caller's wait */
+    esp_err_t bound = esp_hosted_bt_host_stack_setup(&setup);
+    ESP_LOGI(TAG, "coprocessor firmware %u.%u.%u, controller started %s: %s", (unsigned) version.major1,
+             (unsigned) version.minor1, (unsigned) version.patch1, setup.bring_up_controller ? "on request" : "at its boot",
+             esp_err_to_name(bound));
+    return bound;
+}
+#endif
+
 /* `pending` (its duration or timeout `milliseconds`) kept for the sync callback while the host is not synced, the
  * stack started the first time: true when the caller may act now; *refused NO_RADIO when the stack would not start. */
 static bool stack_ready(pending_t pending, uint32_t milliseconds, int32_t *refused)
@@ -192,6 +220,12 @@ static bool stack_ready(pending_t pending, uint32_t milliseconds, int32_t *refus
     return false;
 #endif
     if (!s_initialised) {   /* cap_ble serialises starts: one scan or connect is live at a time */
+#if CONFIG_ESP_HOSTED_HOST_FEAT_BT
+        if (hosted_controller() != ESP_OK) {
+            *refused = CAP_BLE_ERR_NO_RADIO;
+            return false;
+        }
+#endif
         esp_err_t made = nimble_port_init();
         if (made != ESP_OK) {
             ESP_LOGW(TAG, "the BLE stack would not start: %s", esp_err_to_name(made));

@@ -9,6 +9,10 @@ idf_component_register(
     INCLUDE_DIRS "include"
     PRIV_REQUIRES bt esp_timer heap log
 )
+# @req HW-189: the P4's controller is the C6's, reached through esp_hosted (sdkconfig.ble.esp32p4).
+if(IDF_TARGET STREQUAL "esp32p4")
+    target_link_libraries(${COMPONENT_LIB} PRIVATE idf::espressif__esp_hosted)
+endif()
 # Espressif's QEMU models no BLE controller: esp_bt_controller_init() asserts there (btdm_low_power_mode_init), so
 # a PANEL_SIM image answers NO_RADIO instead of rebooting.
 if(DEFINED ENV{PANEL_SIM})

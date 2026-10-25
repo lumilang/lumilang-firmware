@@ -1,0 +1,9 @@
+# @req HW-189
+# esp32p4 only (IDF reads sdkconfig.ble.<target> after sdkconfig.ble): the P4 has no radio, so NimBLE runs as a host
+# and reaches the ESP32-C6's controller through esp_hosted's HCI pipe on the SDIO link Wi-Fi uses.
+CONFIG_BT_CONTROLLER_DISABLED=y
+CONFIG_BT_NIMBLE_TRANSPORT_UART=n
+CONFIG_ESP_HOSTED_HOST_FEAT_BT=y
+# NimBLE allocates pools smaller than SPIRAM_MALLOC_ALWAYSINTERNAL, which DEFAULT puts in internal RAM; every P4 board has PSRAM.
+CONFIG_BT_NIMBLE_MEM_ALLOC_MODE_DEFAULT=n
+CONFIG_BT_NIMBLE_MEM_ALLOC_MODE_EXTERNAL=y

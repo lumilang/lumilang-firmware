@@ -8,7 +8,8 @@
   "chips": [
     "esp32",
     "esp32s3",
-    "esp32c3"
+    "esp32c3",
+    "esp32p4"
   ],
   "sdkconfig": "sdkconfig.ble",
   "internal_dram": {
@@ -17,6 +18,18 @@
       "total_bytes": 180736,
       "why": "The Bluetooth controller reserves 56,156 bytes of DRAM in every mode, BLE-only included, and NimBLE with the controller adds 11,288 bytes of static DRAM; PSRAM moves the LVGL pool out of a target's held figure, not this cost (benchmarks/ble-esp32.yml).",
       "measured": "2026-10-24, benchmarks/ble-esp32.yml: free internal DRAM at link time of esp32-4mb launcher lumilang-remote mqtt-link, 80,716 bytes, less with ble-agent, 13,272."
+    },
+    "esp32s3": {
+      "cost_bytes": 22312,
+      "total_bytes": 258645,
+      "why": "NimBLE with the chip's own controller adds 22,312 bytes of DIRAM at link time (IRAM code 18,568, .bss 2,752, .data 992); total_bytes is the DIRAM the linker sees, 341,760, less the IRAM code (.text and vectors) of the set without BLE, since code and data share it on this chip.",
+      "measured": "2026-10-25, idf.py size of esp32s3-4mb launcher lumilang-remote mqtt-link with and without ble-agent on one tree (branch cap-ble-p4-tab5): DIRAM 175,702 and 153,390; flash code +128,256, rodata +33,872."
+    },
+    "esp32p4": {
+      "cost_bytes": 2948,
+      "total_bytes": 498346,
+      "why": "NimBLE as a host and esp_hosted's HCI pipe add 2,948 bytes of DIRAM at link time (.bss 2,048, IRAM code 812, .data 88); the controller is the ESP32-C6's (HW-189) and NimBLE's pools are in PSRAM. total_bytes is the DIRAM the linker sees, 572,368, less the IRAM code of the set without BLE.",
+      "measured": "2026-10-25, idf.py size of store.json's shipped-p4 set with and without ble-agent on one tree (branch cap-ble-p4-tab5): DIRAM 146,618 and 143,670; flash code +81,560, rodata +22,152, which overflows the 3 MB app slot by 21,584 bytes, so a P4 image with BLE leaves other plugins out."
     }
   },
   "summary": "Experimental. A passive scan for nearby BLE advertisers, 1 to 30 s, that always ends and says why (up to 32 addresses, names and service UUIDs named from the Bluetooth SIG table, read back by cursor); and one connection as a GATT client to a peripheral the grant names: discovery on connect, read, write, subscribe to notify or indicate, notifications read by cursor, every refusal and end named. Nothing pairs.",
@@ -60,5 +73,5 @@
     "cap_ble_operation_state_name",
     "cap_ble_subscribe_name"
   ],
-  "note": "display-fleet#3255, scan (PLG-109) and central role (PLG-110). `chips` are the silicon with a BLE radio of its own; plugc refuses the capability on any other (esp32p4 has none). `sdkconfig` is the NimBLE fragment plugc appends to a set that composes it, so no other image carries the stack. A connection's grant is the manifest's `hardware.ble` ({target, services}), compiled into plugin_set.c as text; the dev session and ble-agent take the same text per run or per connection. cap_ble_python.c is the dev session's adapter (`lumilang.ble`), compiled when a set has cap_ble; the ble-agent plugin answers BLESCAN and BLECONN. No WASM adapter, no pairing, no peripheral role yet."
+  "note": "display-fleet#3255, scan (PLG-109) and central role (PLG-110). `chips` are the silicon that reaches a BLE controller: its own, or on esp32p4 the ESP32-C6's over esp_hosted (HW-189); plugc refuses the capability on any other. `sdkconfig` is the NimBLE fragment plugc appends to a set that composes it, so no other image carries the stack; IDF also reads `sdkconfig.ble.<chip>` where one exists. A connection's grant is the manifest's `hardware.ble` ({target, services}), compiled into plugin_set.c as text; the dev session and ble-agent take the same text per run or per connection. cap_ble_python.c is the dev session's adapter (`lumilang.ble`), compiled when a set has cap_ble; the ble-agent plugin answers BLESCAN and BLECONN. No WASM adapter, no pairing, no peripheral role yet."
 }

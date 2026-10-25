@@ -97,6 +97,7 @@ something that fails:
 Runs on a host in milliseconds. No toolchain, no device.
 """
 
+import copy
 import json
 import os
 import re
@@ -1199,6 +1200,26 @@ def check_class_target(fail, n, t):
             fail(f"HW-54: class {n} reads {fragment}, a missing file or one named for a board")
 
 
+def check_ble_refusals(fail, resolved):
+    """A set requiring `ble` is refused on a chip its `chips` leave out, and on the esp32 targets whose internal DRAM
+    cannot take it, each refusal naming why. @req PLG-109"""
+    narrowed = copy.deepcopy(resolved)
+    narrowed["caps"]["ble"]["chips"] = ["esp32s3"]
+    try:
+        plugc.on_chip(narrowed, {"chip": "esp32p4"}, "esp32p4")
+        fail("PLG-109: a set requiring `ble` resolved for a chip its `chips` leave out")
+    except plugc.Refused as refusal:
+        if "`ble`" not in str(refusal) or "esp32p4" not in str(refusal):
+            fail(f"PLG-109: the chip refusal does not name the capability and the chip: {refusal}")
+    for target_name, words in (("esp32-4mb", ("short by", "PSRAM fitted: none")), ("esp32", ("none held",))):
+        try:
+            plugc.resolve_for_target(["ble-agent"], target_name, {})
+            fail(f"PLG-109: a set requiring `ble` resolved for {target_name}, whose internal DRAM cannot take it")
+        except plugc.Refused as refusal:
+            if not all(word in str(refusal) for word in ("`ble`", target_name, *words)):
+                fail(f"PLG-109: the {target_name} refusal does not name the capability, the target and the figure: {refusal}")
+
+
 def check_capability_chips(fail):
     """A capability's `chips` are chips some target builds, its `sdkconfig` fragment exists, a set requiring it is
     refused on a target whose chip it leaves out, and only a set composing it reads the fragment. @req PLG-109"""
@@ -1209,25 +1230,16 @@ def check_capability_chips(fail):
         fragment = capability.get("sdkconfig")
         if fragment and not (directory / fragment).is_file():
             fail(f"{capability['name']}: capability.json `sdkconfig` names {fragment}, not in {directory.relative_to(ROOT)}")
-    try:
-        plugc.resolve_for_target(["ble-agent"], chips["esp32p4"], {})
-        fail("PLG-109: a set requiring `ble` resolved for esp32p4, a chip with no radio of its own")
-    except plugc.Refused as refusal:
-        if "`ble`" not in str(refusal) or "esp32p4" not in str(refusal):
-            fail(f"PLG-109: the esp32p4 refusal does not name the capability and the chip: {refusal}")
-    for target_name, words in (("esp32-4mb", ("short by", "PSRAM fitted: none")), ("esp32", ("none held",))):
-        try:
-            plugc.resolve_for_target(["ble-agent"], target_name, {})
-            fail(f"PLG-109: a set requiring `ble` resolved for {target_name}, whose internal DRAM cannot take it")
-        except plugc.Refused as refusal:
-            if not all(word in str(refusal) for word in ("`ble`", target_name, *words)):
-                fail(f"PLG-109: the {target_name} refusal does not name the capability, the target and the figure: {refusal}")
+    hosted_set = plugc.resolve_for_target(["ble-agent"], chips["esp32p4"], {})   # HW-189: the C6's controller
+    check_ble_refusals(fail, hosted_set)
     fragments = plugc.capability_fragments(plugc.resolve_for_target(["ble-agent"], "esp32s3", {}))
     if fragments != [os.path.relpath(CAPS / "cap_ble" / "sdkconfig.ble", plugc.HOST)]:
         fail(f"PLG-109: a set composing cap_ble reads {fragments}, not cap_ble's sdkconfig.ble")
+    if not (CAPS / "cap_ble" / "sdkconfig.ble.esp32p4").is_file() or plugc.capability_fragments(hosted_set) != fragments:
+        fail("HW-189: esp32p4 does not read sdkconfig.ble with its sdkconfig.ble.esp32p4 beside it")
     if plugc.capability_fragments(plugc.resolve_for_target(["launcher"], "esp32s3", {})):
         fail("PLG-109: a set without cap_ble reads a capability's sdkconfig fragment")
-    print("capability chips: ble refused on esp32p4 and, for internal DRAM, on esp32; its NimBLE fragment only where it is composed")
+    print("capability chips: ble on esp32p4 through its C6, refused off its chips and, for internal DRAM, on esp32; its NimBLE fragment only where it is composed")
 
 
 # Board ids still named in firmware, build settings and CI rules, per file; lowers only. @req HW-130
