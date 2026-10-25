@@ -1235,6 +1235,90 @@ static void nested_caps_count_as_lumilangcheck(void)
     else passed();
 }
 
+/* The areas the last patch invalidated, as "x1,y1,x2,y2;" each. */
+static void invalid_areas(char *out, size_t cap)
+{
+    *out = '\0';
+    for (int index = 0, at = 0; index < lvmock_inv_areas() && (size_t) at < cap; index++) {
+        const lv_area_t *area = lvmock_inv_area(index);
+        at += snprintf(out + at, cap - (size_t) at, "%d,%d,%d,%d;", (int) area->x1, (int) area->y1, (int) area->x2, (int) area->y2);
+    }
+}
+
+/* `doc` under `state`, then patched to each of `thens` in turn: after each patch, what the group strokes and fills and the
+ * areas the patch invalidated, "|" between them. */
+static void patch_trail(const char *doc, const char *state, const char *const *thens, int patches, char *out, size_t cap)
+{
+    lumilang_report_t report;
+    lv_obj_t *group = meter_laid_out(doc, state);
+    *out = '\0';
+    for (int patch = 0; group && patch < patches; patch++) {
+        char invalid[256], drawn[512];
+        lvmock_inv_reset();
+        render(doc, thens[patch], &report);
+        invalid_areas(invalid, sizeof invalid);
+        stroked_segments(drawn, sizeof drawn);
+        size_t at = strlen(out);
+        snprintf(out + at, cap - at, "%s %s/%d rect|", drawn, invalid, lvmock_rect_draws());
+        char rects[512];
+        lvmock_fire_draw(group);
+        for (int draw = 0, used = 0; draw < lvmock_rect_draws() && (size_t) used < sizeof rects; draw++) {
+            const lv_area_t *area = lvmock_rect_draw(draw);
+            used += snprintf(rects + used, sizeof rects - (size_t) used, "%d,%d,%d,%d;", (int) area->x1, (int) area->y1, (int) area->x2, (int) area->y2);
+        }
+        at = strlen(out);
+        snprintf(out + at, cap - at, "%s|", rects);
+    }
+}
+
+#define BAR_DOC(KIDS) \
+    "{\"lumilang\":1,\"classes\":{\"c\":{\"background_color\":\"ok\"},\"l\":{\"stroke_color\":\"ok\"}},\"root\":{\"type\":\"box\"," \
+    "\"width\":200,\"height\":200,\"children\":[{\"type\":\"shapes\",\"id\":\"meter\",\"width\":60,\"height\":60," \
+    "\"binding\":{\"lvl\":{\"$\":\"lvl\"}},\"children\":[" KIDS "]}]}}"
+#define BAR(X, HIDDEN) "{\"type\":\"box\",\"width\":8,\"height\":8,\"class\":\"c\",\"at\":{\"x\":" X ",\"y\":30}," \
+    "\"hidden\":{\"expr\":\"" HIDDEN "\"}}"
+#define STEPPED(N) "{\"expr\":\"10 + step * " N "\"}"
+#define SPOKE(ROTATE) "{\"type\":\"line\",\"class\":\"l\",\"points\":[[50,10],[50,40]],\"rotate\":{\"expr\":\"" ROTATE "\"}}"
+
+/* @req UI-59: a repeat whose `at`, `hidden` or `rotate` reads state or a bound value is one template, re-read when the
+ * value moves: it draws what its instances written out draw and invalidates the areas they invalidate. */
+static void a_repeat_that_reads_is_a_template(void)
+{
+    static const struct { const char *name, *run, *written, *state, *then[4]; } cases[] = {
+        { "hidden by a bound value",
+          BAR_DOC("{\"type\":\"repeat\",\"count\":6,\"children\":[" BAR("{\"expr\":\"10 + 15 * i\"}", "lvl <= i") "]}"),
+          BAR_DOC(BAR("10", "lvl <= 0") "," BAR("25", "lvl <= 1") "," BAR("40", "lvl <= 2") "," BAR("55", "lvl <= 3") ","
+                  BAR("70", "lvl <= 4") "," BAR("85", "lvl <= 5")),
+          "{\"lvl\":4}", { "{\"lvl\":1}", "{\"lvl\":6}", "{\"lvl\":6}", "{\"lvl\":0}" } },
+        { "placed by a key",
+          BAR_DOC("{\"type\":\"repeat\",\"count\":5,\"children\":[" BAR("{\"expr\":\"10 + step * i * i\"}", "0") "]}"),
+          BAR_DOC(BAR(STEPPED("0"), "0") "," BAR(STEPPED("1"), "0") "," BAR(STEPPED("4"), "0") ","
+                  BAR(STEPPED("9"), "0") "," BAR(STEPPED("16"), "0")),
+          "{\"step\":3}", { "{\"step\":1}", "{\"step\":4}", "{\"step\":4,\"lvl\":1}", "{\"step\":0}" } },
+        { "turned by a key",
+          BAR_DOC("{\"type\":\"repeat\",\"count\":5,\"children\":[" SPOKE("turn + 30 * i") "]}"),
+          BAR_DOC(SPOKE("turn + 0") "," SPOKE("turn + 30") "," SPOKE("turn + 60") "," SPOKE("turn + 90") "," SPOKE("turn + 120")),
+          "{\"turn\":10}", { "{\"turn\":40}", "{\"turn\":40}", "{\"turn\":0}" } },
+    };
+    for (size_t index = 0; index < sizeof cases / sizeof cases[0]; index++) {
+        static char run[4096], written[4096];
+        int patches = 0;
+        while (patches < 4 && cases[index].then[patches]) patches++;
+        patch_trail(cases[index].run, cases[index].state, cases[index].then, patches, run, sizeof run);
+        patch_trail(cases[index].written, cases[index].state, cases[index].then, patches, written, sizeof written);
+        char name[160];
+        snprintf(name, sizeof name, "a repeat %s, patched %d times, draws and invalidates as its instances written out", cases[index].name, patches);
+        start(name);
+        if (!*run || strcmp(run, written)) broke("%s\n    written out %s", run, written);
+        else passed();
+    }
+    long hidden = (built_bytes(BAR_DOC("{\"type\":\"repeat\",\"count\":16,\"children\":[" BAR("{\"expr\":\"10 + 5 * i\"}", "lvl <= i") "]}"))
+                 - built_bytes(BAR_DOC("{\"type\":\"repeat\",\"count\":4,\"children\":[" BAR("{\"expr\":\"10 + 5 * i\"}", "lvl <= i") "]}"))) / 12;
+    start("one hidden by a bound value holds a bit, 1 B at most, an instance");
+    if (hidden > 1) broke("%ld B an instance", hidden);
+    else passed();
+}
+
 int main(void)
 {
     lvmock_pool(LVMOCK_POOL_TOTAL, 256);
@@ -1272,6 +1356,7 @@ int main(void)
     nested_caps_count_as_lumilangcheck();
     templates_count_their_instances();
     a_repeat_of_one_box_is_a_template();
+    a_repeat_that_reads_is_a_template();
     printf("\nUI-59: %d check(s), %d failure(s)\n", checks, fails);
     return fails ? 1 : 0;
 }
