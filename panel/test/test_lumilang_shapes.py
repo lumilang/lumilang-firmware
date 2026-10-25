@@ -16,4 +16,5 @@ import sys
 from lumilang_cc import run
 
 if __name__ == "__main__":
-    sys.exit(run("test_lumilang_shapes", __doc__))
+    # the heap checks read lvglcmp's counting allocator (cmp_heap.c), wrapped in at link time
+    sys.exit(run("test_lumilang_shapes", __doc__, cflags=["-Wl,--wrap=malloc,--wrap=calloc,--wrap=realloc,--wrap=free,--wrap=strdup"]))

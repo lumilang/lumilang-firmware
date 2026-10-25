@@ -12,6 +12,9 @@
  */
 #include <stdio.h>
 #include <stdlib.h>
+/* Heap bytes asked for and not yet freed: test_lumilang_shapes.py links lvglcmp's counting allocator with --wrap. */
+#include "lvglcmp/cmp_heap.h"
+#include "lvglcmp/cmp_heap.c"
 
 #include "lumilang_ids.h"
 #include "lumilang_test_util.h"
@@ -1079,6 +1082,81 @@ static void points_read_a_flat_repeats_as(void)
     else passed();
 }
 
+#define DOTS_DOC(KIDS) \
+    "{\"lumilang\":1,\"classes\":{\"c\":{\"background_color\":\"ok\"}},\"root\":{\"type\":\"box\",\"width\":200,\"height\":200," \
+    "\"children\":[{\"type\":\"shapes\",\"id\":\"meter\",\"width\":100,\"height\":100,\"children\":[" KIDS "]}]}}"
+#define DOT(X, HIDE) "{\"type\":\"box\",\"class\":\"c\",\"width\":\"8%\",\"height\":\"8%\",\"at\":{\"x\":{\"expr\":\"" X "\"},\"y\":40}" HIDE "}"
+#define DOTS(COUNT, X, HIDE) DOTS_DOC("{\"type\":\"repeat\",\"count\":" COUNT ",\"children\":[" DOT(X, HIDE) "]}")
+#define HIDE_ODD ",\"hidden\":{\"expr\":\"i % 2 == 1\"}"
+#define HIDE_AT(INDEX) ",\"hidden\":{\"expr\":\"" INDEX " % 2 == 1\"}"
+#define EVEN(N) "10 + 5 * " N
+#define UNEVEN(N) "50 + 40 * cos(" N " * 50)"
+
+/* The boxes `doc`'s group draws into `out`, and resized to 60 px into `resized`. */
+static void boxes_then_resized(const char *doc, char *out, char *resized, size_t cap)
+{
+    drawn_boxes(doc, NULL, NULL, out, cap);
+    lv_obj_t *group = by_id(lv_screen_active(), "meter");
+    *resized = '\0';
+    if (!group) return;
+    lv_obj_set_size(group, 60, 60);
+    lv_obj_update_layout(group);
+    lvmock_fire_draw(group);
+    for (int draw = 0, at = 0; draw < lvmock_rect_draws() && (size_t) at < cap; draw++) {
+        const lv_area_t *area = lvmock_rect_draw(draw);
+        at += snprintf(resized + at, cap - (size_t) at, "%d,%d,%d,%d;", (int) area->x1, (int) area->y1, (int) area->x2, (int) area->y2);
+    }
+}
+
+/* Heap bytes `doc` holds once built and laid out, beyond the empty world. */
+static long built_bytes(const char *doc)
+{
+    lumilang_report_t report;
+    cmp_heap_t heap;
+    world();
+    cmp_heap_read(&heap);
+    long before = (long) heap.live;
+    render(doc, "{}", &report);
+    lv_obj_t *group = by_id(lv_screen_active(), "meter");
+    if (group) lv_obj_update_layout(group);
+    cmp_heap_read(&heap);
+    long held = (long) heap.live - before;
+    world();
+    return held;
+}
+
+/* @req UI-59: a repeat of one box reading only its index is one template: it draws what its instances written out
+ * draw, fresh and resized, placed in even steps or not and some hidden; an instance placed in even steps holds no
+ * heap, one placed otherwise only its place (4 B). */
+static void a_repeat_of_one_box_is_a_template(void)
+{
+    static const struct { const char *name, *run, *written; } cases[] = {
+        { "placed in even steps", DOTS("4", EVEN("i"), ""),
+          DOTS_DOC(DOT(EVEN("0"), "") "," DOT(EVEN("1"), "") "," DOT(EVEN("2"), "") "," DOT(EVEN("3"), "")) },
+        { "placed by a cosine, odd ones hidden", DOTS("4", UNEVEN("i"), HIDE_ODD),
+          DOTS_DOC(DOT(UNEVEN("0"), HIDE_AT("0")) "," DOT(UNEVEN("1"), HIDE_AT("1")) "," DOT(UNEVEN("2"), HIDE_AT("2")) ","
+                   DOT(UNEVEN("3"), HIDE_AT("3"))) },
+    };
+    for (size_t index = 0; index < sizeof cases / sizeof cases[0]; index++) {
+        char run[512], run_resized[512], written[512], written_resized[512], name[160];
+        boxes_then_resized(cases[index].run, run, run_resized, sizeof run);
+        boxes_then_resized(cases[index].written, written, written_resized, sizeof written);
+        snprintf(name, sizeof name, "a repeat of 4 boxes %s draws them written out, fresh and resized", cases[index].name);
+        start(name);
+        if (!*run || strcmp(run, written) || strcmp(run_resized, written_resized))
+            broke("%s | %s, written out %s | %s", run, run_resized, written, written_resized);
+        else passed();
+    }
+    long even = (built_bytes(DOTS("16", EVEN("i"), "")) - built_bytes(DOTS("4", EVEN("i"), ""))) / 12;
+    start("a box placed in even steps holds no heap an instance");
+    if (even > 0) broke("%ld B an instance", even);
+    else passed();
+    long uneven = (built_bytes(DOTS("16", UNEVEN("i"), "")) - built_bytes(DOTS("4", UNEVEN("i"), ""))) / 12;
+    start("one placed by a cosine holds its place, 4 B an instance");
+    if (uneven > 4) broke("%ld B an instance", uneven);
+    else passed();
+}
+
 /* `n` copies of `one`, comma-joined, into `out`. */
 static char *copies(char *out, size_t cap, const char *one, int n)
 {
@@ -1104,6 +1182,24 @@ static int boxes_drawn(const char *kids, int *ignored)
 }
 
 #define BOX "{\"type\":\"box\",\"width\":2,\"height\":2,\"class\":\"c\"}"
+
+/* @req UI-59: a template counts against the 1024-shape cap as its instances written out, as lumilangcheck counts it. */
+static void templates_count_their_instances(void)
+{
+    static char kids[4096];
+    int ignored, drawn;
+    copies(kids, sizeof kids, "{\"type\":\"repeat\",\"count\":16,\"as\":\"row\",\"children\":[{\"type\":\"repeat\",\"count\":16,"
+           "\"children\":[" BOX "]}]}", 4);
+    start("four templates of 16 x 16 boxes: 1024 drawn");
+    drawn = boxes_drawn(kids, &ignored);
+    if (drawn != 1024 || ignored) broke("%d drawn, %d ignored", drawn, ignored);
+    else passed();
+    strcat(kids, "," BOX);
+    start("one box more beside the templates, 1025: none drawn");
+    drawn = boxes_drawn(kids, &ignored);
+    if (drawn != 0 || !ignored) broke("%d drawn, %d ignored", drawn, ignored);
+    else passed();
+}
 
 /* @req UI-59: the caps count nested instances as lumilangcheck does (test_nested_repeat.mjs): 1024 shapes and 255 repeat
  * entries draw, one more of either draws nothing; a third level is not drawn (F112). */
@@ -1174,6 +1270,8 @@ int main(void)
     a_nested_repeat_draws_its_grid();
     points_read_a_flat_repeats_as();
     nested_caps_count_as_lumilangcheck();
+    templates_count_their_instances();
+    a_repeat_of_one_box_is_a_template();
     printf("\nUI-59: %d check(s), %d failure(s)\n", checks, fails);
     return fails ? 1 : 0;
 }
