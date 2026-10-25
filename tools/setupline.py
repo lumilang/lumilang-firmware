@@ -17,7 +17,9 @@ disp/<id>/up/setup with the console's JSON (`pass=***` never needed: Wi-Fi is
 refused over MQTT), restarts into what it stored, and puts it on trial: if
 it does not reach the broker within 300 s, or boots three times without
 reaching it, the previous configuration is put back. This waits for the
-board to say `confirmed` (or `reverted`) and exits 0 only on `confirmed`.
+board to say `confirmed` (or `reverted`) and exits 0 on `confirmed`. A line of FREE
+fields alone (HW-143: bgr, invert, batt, part, bsense ...) starts no trial: it is
+done once the board says `stored` and restarts into `cfg` `mqtt`, and asks no one.
 
 PROD-BLOCKER, like tools/otaflash.py, and refused by the board unless it is:
 an image built with PANEL_MQTT_OTA, a board approved through dn/ota/approve
@@ -88,6 +90,22 @@ def health_refusal(health):
     return None
 
 
+def free_keys(line):
+    """The line's keys when every one is FREE (HW-143), so no trial can start; else none. A key the table lacks asks."""
+    free = {row["key"] for row in board_setup.SCHEMA["fields"] if row["confirm"] == "free"}
+    keys = [word.split("=", 1)[0] for word in line.split()]
+    keys = [key for key in keys if key != "len"]
+    return keys if keys and all(key in free for key in keys) else []
+
+
+def device_of(payload):
+    try:
+        device = json.loads(payload)
+    except ValueError:
+        return None
+    return device if isinstance(device, dict) else None
+
+
 def answer_of(payload):
     try:
         a = json.loads(payload)
@@ -96,18 +114,22 @@ def answer_of(payload):
     return a if isinstance(a, dict) and a.get("t") == "setup" else None
 
 
-def outcome(answers, restore=False):
+def outcome(answers, restore=False, devices=(), untried_keys=()):
     """(done, ok, why) from the up/setup answers so far, in order. A restore
-    is not on trial, so its own answer ends it."""
-    for a in answers:
-        if a.get("stored") is False or a.get("restored") is False:
-            return True, False, "refused: %s" % a.get("err", "?")
-        if restore and a.get("restored"):
-            return True, True, "restored %s; it restarts into it" % (a.get("id") or "no configuration")
-        if a.get("reverted"):
-            return True, False, "reverted: %s" % a.get("note", "")
-        if a.get("confirmed"):
-            return True, True, "confirmed: back on the broker on %s" % (a.get("id") or "no configuration")
+    is not on trial, so its own answer ends it. `untried_keys` (the line's keys, none asking) and a
+    restarted board's up/device ends a stored line the same way."""
+    for answer in answers:
+        if answer.get("stored") is False or answer.get("restored") is False:
+            return True, False, "refused: %s" % answer.get("err", "?")
+        if restore and answer.get("restored"):
+            return True, True, "restored %s; it restarts into it" % (answer.get("id") or "no configuration")
+        if answer.get("reverted"):
+            return True, False, "reverted: %s" % answer.get("note", "")
+        if answer.get("confirmed"):
+            return True, True, "confirmed: back on the broker on %s" % (answer.get("id") or "no configuration")
+    stored = any(answer.get("stored") for answer in answers)
+    if stored and untried_keys and any(device.get("cfg") == "mqtt" for device in devices):
+        return True, True, "applied, no glass confirmation needed: fields %s start no trial" % " ".join(untried_keys)
     return False, False, ""
 
 
@@ -151,7 +173,8 @@ def send(conn, t, a):
     # QoS 1, never retained: the board refuses a retained line, which would run on every reconnect.
     conn.publish("disp/%s/%s" % (a.device, leaf), body, qos=1)
     print("setupline: sent on %s" % leaf)
-    answers, end = [], time.time() + a.confirm_timeout
+    answers, devices, end = [], [], time.time() + a.confirm_timeout
+    untried = [] if a.restore else free_keys(a.line)
     while time.time() < end:
         for topic, payload in conn.pump(1.0):
             if topic == t["up/setup"]:
@@ -159,7 +182,8 @@ def send(conn, t, a):
                 answers += [x for x in [answer_of(payload)] if x]
             elif topic == t["up/device"] and answers:
                 print("  device %s" % payload)
-        done, ok, why = outcome(answers, a.restore)
+                devices += [x for x in [device_of(payload)] if x]
+        done, ok, why = outcome(answers, a.restore, devices, untried)
         if done:
             print("setupline: %s" % why)
             return 0 if ok else 1

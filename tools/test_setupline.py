@@ -1,6 +1,9 @@
 #!/usr/bin/env python3
 """setupline's refusals and verdicts, no broker. @req DEV-29"""
+import argparse
+import io
 import sys
+import contextlib
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
@@ -41,4 +44,47 @@ check(setupline.outcome([{"t": "setup", "restored": True, "id": ""}], restore=Tr
       "a restore ends at its own answer")
 check(setupline.answer_of('{"t":"setup","stored":true}') == {"t": "setup", "stored": True}
       and setupline.answer_of("not json") is None, "answers are the console's JSON")
+
+
+class FakeConnection:
+    """Replays broker messages after the publish, one batch per pump(); nothing arrives once they run out."""
+
+    def __init__(self, batches):
+        self.batches, self.published = list(batches), []
+
+    def publish(self, topic, body, qos=0):
+        self.published.append(topic)
+
+    def pump(self, seconds):
+        return self.batches.pop(0) if self.batches else []
+
+
+TOPICS = {key: "disp/d/" + key for key in ("up/setup", "up/device")}
+STORED = (TOPICS["up/setup"], '{"t":"setup","stored":true,"id":"x"}')
+RESTARTED = (TOPICS["up/device"], '{"v":1,"cfg":"mqtt"}')
+
+
+def sent(line, batches, timeout=0.3):
+    """(exit code, what it printed) for `line` sent to a board that says `batches`."""
+    arguments = argparse.Namespace(device="d", line=setupline.prepare(line)[0], restore=False, confirm_timeout=timeout)
+    printed = io.StringIO()
+    with contextlib.redirect_stdout(printed):
+        code = setupline.send(FakeConnection(batches), TOPICS, arguments)
+    return code, printed.getvalue()
+
+
+POWER = "part=ina226:touch:0x41:-:10000:1:2 bsense=current_sign,-,-"
+check(setupline.free_keys(setupline.prepare(POWER)[0]) == ["part", "bsense"], "power-monitor and battery-sense fields are FREE: no trial")
+check(setupline.free_keys(setupline.prepare("exhold=0x44:0:1 " + POWER)[0]) == [], "one CONFIRM field (exhold, power) and the line may start a trial")
+check(setupline.free_keys("len=10 mirror_x=1") == [] and setupline.free_keys("len=3 foo=1") == [], "a display field or a key the table lacks asks")
+code, said = sent(POWER, [[STORED], [RESTARTED]])
+check(code == 0 and "applied, no glass confirmation needed: fields part bsense start no trial" in said, "a power-only line is applied once the board restarted into cfg mqtt, no confirm")
+code, said = sent(POWER, [[STORED]])
+check(code == 1 and "applied" not in said, "stored alone is not enough: the restart is awaited")
+code, said = sent("mirror_x=1", [[STORED], [RESTARTED]])
+check(code == 1 and "applied" not in said, "a display line is not applied by a restart: it waits for confirmed or reverted")
+code, said = sent("mirror_x=1", [[STORED], [RESTARTED], [(TOPICS["up/setup"], '{"t":"setup","confirmed":true,"id":"x"}')]])
+check(code == 0 and "confirmed" in said, "a display line ends on the glass confirmation as before")
+code, said = sent(POWER, [[STORED, (TOPICS["up/setup"], '{"t":"setup","reverted":true,"note":"n"}')]])
+check(code == 1 and "reverted" in said, "a power-only line still fails on reverted")
 sys.exit(1 if fails else 0)
