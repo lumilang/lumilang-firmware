@@ -1382,6 +1382,12 @@ static void a_repeat_that_reads_is_a_template(void)
     start("one hidden by a bound value holds a bit, 1 B at most, an instance");
     if (hidden > 1) broke("%ld B an instance", hidden);
     else passed();
+    luminode_pack_points = false;
+    long sized = (built_bytes(BAR_DOC("{\"type\":\"repeat\",\"count\":16,\"children\":[" WIDE("4 + i * 3") "]}"))
+                 - built_bytes(BAR_DOC("{\"type\":\"repeat\",\"count\":4,\"children\":[" WIDE("4 + i * 3") "]}"))) / 12;
+    start("one sized by its index holds its size and its place, 8 B at most, an instance");
+    if (sized > 8) broke("%ld B an instance", sized);
+    else passed();
 }
 
 int main(void)
