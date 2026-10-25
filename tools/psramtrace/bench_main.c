@@ -17,7 +17,6 @@
 #include "lumilang_debug.h"
 #include "lumilang_icons.h"
 #include "images/icons_compiled.h"
-#include "lv_sysmon_neutralize.h"
 
 #define OUT(...) do { printf(__VA_ARGS__); fflush(stdout); } while (0)
 
@@ -247,7 +246,6 @@ static lv_display_t *display_open(int w, int h, int band, int dpi)
     }
     lv_display_set_buffers(disp, b1, b2, (uint32_t) bytes, LV_DISPLAY_RENDER_MODE_PARTIAL);
     lv_display_set_color_format(disp, LV_COLOR_FORMAT_RGB565);
-    lv_sysmon_neutralize(disp);
     lv_indev_t *ind = lv_indev_create();
     lv_indev_set_type(ind, LV_INDEV_TYPE_POINTER);
     lv_indev_set_read_cb(ind, read_cb);

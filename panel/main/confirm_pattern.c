@@ -3,6 +3,7 @@
 
 #include <math.h>
 
+#include "lumilang.h"
 #include "lumilang_fonts.h"
 
 #define STRIP_STEPS 8
@@ -28,6 +29,20 @@ static const lv_image_dsc_t STRIP = {
     .data = STRIP_MAP,
 };
 
+/* The strip's rows, drawn STRIP_HEIGHT / STRIP_ROWS times down the object. */
+static void draw_strip(lv_event_t *event)
+{
+    lv_area_t rows;
+    lv_obj_get_coords(lv_event_get_current_target(event), &rows);
+    rows.y2 = rows.y1 + STRIP_ROWS - 1;
+    lv_draw_image_dsc_t image;
+    lv_draw_image_dsc_init(&image);
+    image.src = &STRIP;
+    for (int band = 0; band < STRIP_HEIGHT / STRIP_ROWS; band++, lv_area_move(&rows, 0, STRIP_ROWS)) {
+        lv_draw_image(lv_event_get_layer(event), &image, &rows);
+    }
+}
+
 static const char *const TITLE = "Keep this screen setup?", *const FOOTER = "If not, the last working setup comes back.";
 static const char *const PATIENCE = "E-paper refreshes slowly: wait up to 15 s.";
 
@@ -43,12 +58,11 @@ void confirm_pattern_paint(const confirm_pattern_t *pattern, const confirm_ask_t
 
 static lv_obj_t *label(lv_obj_t *parent, const char *text, const lv_font_t *font)
 {
-    lv_obj_t *line = lv_label_create(parent);
-    lv_label_set_text(line, text);
+    lv_obj_t *line = lumilang_text_create(parent);
+    lumilang_text_set(line, text);
     lv_obj_set_style_text_font(line, font, 0);
     lv_obj_set_style_text_color(line, lv_color_black(), 0);
     lv_obj_set_style_text_align(line, LV_TEXT_ALIGN_CENTER, 0);
-    lv_label_set_long_mode(line, LV_LABEL_LONG_MODE_WRAP);
     lv_obj_set_width(line, LV_PCT(100));
     return line;
 }
@@ -199,24 +213,19 @@ static void build_text(confirm_pattern_t *pattern, lv_obj_t *root, const confirm
         lv_obj_set_style_border_color(frame, lv_color_black(), 0);
         lv_obj_set_style_border_opa(frame, LV_OPA_COVER, 0);
         lv_obj_set_style_border_width(frame, 1, 0);
-        lv_obj_t *image = lv_image_create(frame);
-        pattern->strip = image;
-        lv_image_set_src(image, &STRIP);
-        lv_image_set_inner_align(image, LV_IMAGE_ALIGN_TILE);
-        lv_obj_set_size(image, STRIP_PIXELS, STRIP_HEIGHT);
-        lv_obj_set_pos(image, 0, 0);
-        lv_obj_set_clickable(image, false);
+        pattern->strip = plain(frame, 0, 0, STRIP_PIXELS, STRIP_HEIGHT);
+        lv_obj_add_event_cb(pattern->strip, draw_strip, LV_EVENT_DRAW_MAIN, NULL);
     }
 }
 
 void confirm_pattern_seconds(const confirm_pattern_t *pattern, const confirm_ask_t *ask, int left, bool paper)
 {
     if (paper) {
-        lv_label_set_text(pattern->countdown, PATIENCE);
+        lumilang_text_set(pattern->countdown, PATIENCE);
     } else if (ask->input == CONFIRM_TOUCH) {
-        lv_label_set_text_fmt(pattern->countdown, "%d", left);
+        lumilang_text_format(pattern->countdown, "%d", left);
     } else {
-        lv_label_set_text_fmt(pattern->countdown, "%d s", left);
+        lumilang_text_format(pattern->countdown, "%d s", left);
     }
 }
 

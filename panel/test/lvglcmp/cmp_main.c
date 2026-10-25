@@ -25,7 +25,6 @@
 #include <string.h>
 
 #include "lvgl.h"
-#include "lv_sysmon_neutralize.h"
 
 /* NOT panel/test/lvmock. The mock is a unit-test fixture for lumilang.c's own
  * arithmetic and it charges a flat 256 bytes a widget, does no layout and
@@ -93,13 +92,6 @@ static void display_open(int w, int h)
     lv_display_set_buffers(s_disp, s_buf, NULL, (uint32_t) w * h * 2,
                            LV_DISPLAY_RENDER_MODE_FULL);
     lv_display_set_default(s_disp);
-    /* lv_display_create() itself shows lv_sysmon's own label whenever
-     * LV_USE_PERF_MONITOR is on (lv_sysmon_neutralize.h, @req UI-33) - its
-     * printed FPS/CPU numbers depend on how many ticks each arm took to
-     * reach a scenario, which the two arms do not do identically, so the
-     * label painted two different digests into an otherwise pixel-
-     * identical pair. Neutralized here, once, for both arms alike. */
-    lv_sysmon_neutralize(s_disp);
 }
 
 /* ---------------------------------------------------------------- pool */

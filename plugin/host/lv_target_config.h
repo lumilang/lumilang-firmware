@@ -7,9 +7,9 @@
  * sdkconfig so the host build of LVGL goes down the same #if branches
  * the firmware did. Nothing here is a choice; every line is a copy.
  *
- * source: panel/sets/esp32s3/base/sdkconfig
- * digest: 82b16bcbb027322e
- * options: 103
+ * source: panel/sets/esp32s3/ship/sdkconfig
+ * digest: a949c2cafca45b5b
+ * options: 96
  *
  * Stale? `plugin/host/lvconf.py check` re-derives it from the most
  * recently built set and fails on any difference.
@@ -76,7 +76,6 @@
 #define CONFIG_LV_INDEV_DEF_GESTURE_MIN_VELOCITY 3
 #define CONFIG_LV_INDEV_DEF_ROTARY_SENSITIVITY 256
 #define CONFIG_LV_OBJ_STYLE_CACHE 1
-#define CONFIG_LV_USE_OBSERVER 1
 #define CONFIG_LV_USE_THEME_DEFAULT 1
 #define CONFIG_LV_THEME_DEFAULT_GROW 1
 #define CONFIG_LV_THEME_DEFAULT_TRANSITION_TIME 80
@@ -98,14 +97,9 @@
 #define CONFIG_LV_USE_BUTTON 1
 #define CONFIG_LV_USE_CHART 1
 #define CONFIG_LV_USE_IMAGE 1
-#define CONFIG_LV_USE_LABEL 1
-#define CONFIG_LV_LABEL_WAIT_CHAR_COUNT 3
 #define CONFIG_LV_USE_LINE 1
 #define CONFIG_LV_USE_SCALE 1
 #define CONFIG_LV_LUMIS_DEFAULT_DRIVER_LETTER 0
-#define CONFIG_LV_USE_SYSMON 1
-#define CONFIG_LV_USE_PERF_MONITOR 1
-#define CONFIG_LV_PERF_MONITOR_ALIGN_BOTTOM_RIGHT 1
 #define CONFIG_LV_CONF_SKIP 1
 #define CONFIG_LV_USE_ASSERT 1
 #define CONFIG_LV_USE_ASSERT_MALLOC 1

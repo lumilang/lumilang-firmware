@@ -19,7 +19,6 @@
 #include "lumilang_theme.h"
 #include "lumilang_icons.h"
 #include "images/icons_compiled.h"
-#include "lv_sysmon_neutralize.h"
 
 #if !CONFIG_IDF_TARGET_ARCH_RISCV
 #error "the bench counts minstret: esp32c3 only"
@@ -175,7 +174,6 @@ static bool display_setup(int band_lines)
     }
     lv_display_set_buffers(s_display, band, NULL, (uint32_t) band_bytes, LV_DISPLAY_RENDER_MODE_PARTIAL);
     lv_display_set_flush_cb(s_display, flush_band);
-    lv_sysmon_neutralize(s_display);
     idle_until_settled();
     return true;
 }

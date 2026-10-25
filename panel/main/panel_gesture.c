@@ -635,7 +635,7 @@ static void handle_build(void)
     lv_obj_remove_flag(s_overlay, LV_OBJ_FLAG_SCROLLABLE);
     lv_obj_set_style_pad_all(s_overlay, 0, 0);
     lv_obj_set_user_data(s_overlay, (void *) "sys_gesture");
-    s_glyph = lv_label_create(s_overlay);
+    s_glyph = lumilang_text_create(s_overlay);
     lv_obj_center(s_glyph);
     lv_obj_set_user_data(s_glyph, (void *) "sys_gesture_mark");
 }
@@ -737,7 +737,7 @@ static void handle_show(void)
     lv_obj_set_style_radius(s_overlay, across / 2, 0);
     handle_rings(hair, go);
     lv_obj_set_style_text_color(s_glyph, lumilang_token("on_accent"), 0);
-    lv_label_set_text(s_glyph, directed ? handle_symbol(s_hdx, s_hdy) : "");
+    lumilang_text_set(s_glyph, directed ? handle_symbol(s_hdx, s_hdy) : "");
 
     lv_obj_remove_flag(s_overlay, LV_OBJ_FLAG_HIDDEN);
     lv_obj_move_foreground(s_overlay);
@@ -814,11 +814,11 @@ static void say(const char *text)
         lv_obj_set_style_bg_color(s_said, lumilang_token("surface_2"), 0);
         lv_obj_set_style_bg_opa(s_said, LV_OPA_90, 0);
         lv_obj_set_user_data(s_said, (void *) "sys_said");
-        lv_obj_t *l = lv_label_create(s_said);
-        lv_obj_center(l);
-        lv_obj_set_style_text_color(l, lumilang_token("fg"), 0);
+        lv_obj_t *line = lumilang_text_create(s_said);
+        lv_obj_center(line);
+        lv_obj_set_style_text_color(line, lumilang_token("fg"), 0);
     }
-    lv_label_set_text(lv_obj_get_child(s_said, 0), text);
+    lumilang_text_set(lv_obj_get_child(s_said, 0), text);
     lv_obj_set_style_radius(s_said, mm(2), 0);
     /* Above the bottom edge rather than under the finger - TOUCH.md rule 4
      * says feedback under the point of contact is invisible by construction. */

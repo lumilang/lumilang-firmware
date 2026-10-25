@@ -24,7 +24,6 @@
 #include <unistd.h>
 
 #include "lvgl.h"
-#include "lv_sysmon_neutralize.h"
 
 #include "esp_err.h"
 #include "lumilang.h"
@@ -264,14 +263,6 @@ static void display_open(int w, int h, int dpi)
     lv_display_set_default(s_disp);
     ctx_display(s_disp);
     if (s_indev) lv_indev_set_display(s_indev, s_disp);
-    /* lv_display_create() auto-shows lv_sysmon's own label whenever
-     * LV_USE_PERF_MONITOR is on (lv_sysmon_neutralize.h, @req UI-33) - its
-     * printed FPS/CPU digits depend on how many ticks this render took,
-     * which the host and WASI-WASM renderers being compared here do not
-     * take identically, so the label painted differing pixels into an
-     * otherwise pixel-identical pair (found the same way lvglcmp's own
-     * comparison broke - tools/wasmsim/wasmsim.py check). */
-    lv_sysmon_neutralize(s_disp);
 #if LUMILANG_DENSITY
     lumilang_set_density(s_density);
 #endif
@@ -2071,12 +2062,12 @@ static int ctx_on(void)
     return g_ctx != NULL;
 }
 
-/* g_fb and the bands hold other contexts' pixels, which a frame of several areas leaves in its dirty rectangle: it draws the screen. */
+/* g_fb and the bands hold other contexts' pixels, which a frame of several areas, or of a second flush, leaves in its dirty rectangle: it draws the screen. */
 static void ctx_one_area(lv_event_t *e)
 {
     lv_display_t *d = lv_event_get_target(e);
     lv_area_t *a = lv_event_get_invalidated_area(e);
-    if (d->rendering_in_progress || !d->inv_p) return;
+    if (d->rendering_in_progress || (!d->inv_p && s_dirty.x1 > s_dirty.x2)) return;
     *a = (lv_area_t) { 0, 0, lv_display_get_horizontal_resolution(d) - 1, lv_display_get_vertical_resolution(d) - 1 };
 }
 

@@ -184,16 +184,6 @@ CONFIG_LV_COLOR_DEPTH_16=y
 # LVGL examples and demos: 327 compile units, no byte of the image (measured; linker gc drops them).
 CONFIG_LV_BUILD_EXAMPLES=n
 CONFIG_LV_BUILD_DEMOS=n
-# On, not for the built-in text label (LV_USE_PERF_MONITOR_LOG_MODE and
-# CONFIG_LV_PERF_MONITOR_* alignment stay at their defaults, unused) but for
-# the event hook, periodic timer and lv_subject_t lv_sysmon_show_performance()
-# wires - fps_overlay.c (@req UI-33) taps that same subject with its own
-# observer to feed a chart instead. Compiled in on every build so the
-# settings-sheet toggle needs no reflash to take effect; nothing in this
-# path runs until fps_overlay_set_enabled(true) is actually called, which the
-# toggle defaults to off.
-CONFIG_LV_USE_SYSMON=y
-CONFIG_LV_USE_PERF_MONITOR=y
 # 96 KB, bisected against the busiest state this panel can be driven into
 # (plugin/host/scenarios/pool-worst-case.yml) rather than picked as a multiple
 # of LVGL's own 64 KB default, which is what 64, 192 and 128 all were. That
@@ -253,8 +243,8 @@ CONFIG_LV_FONT_MONTSERRAT_48=y
 CONFIG_LV_USE_SPAN=n
 
 # @req CAP-1
-# lv_label keeps 12 B of line hint per label for texts over 1,024 px tall, which no panel here draws; LumiLang texts are not lv_labels (benchmarks/own-text-object.yml).
-# CONFIG_LV_LABEL_LONG_TXT_HINT is not set
+# Every text, the panel's own screens included, is LumiLang's text object (lumilang.h lumilang_text_create); the census refuses lv_label.c.
+CONFIG_LV_USE_LABEL=n
 
 # @req CAP-8
 # LVGL widgets nothing here creates (kept: line under lv_scale). A Kconfig `select` can switch one back on: read the built sdkconfig.
@@ -286,13 +276,14 @@ CONFIG_LV_USE_TABVIEW=n
 CONFIG_LV_USE_TEXTAREA=n
 CONFIG_LV_USE_TILEVIEW=n
 CONFIG_LV_USE_WIN=n
+# @req UI-33 The FPS chart counts refreshes itself (fps_overlay.c): no subject is bound. LV_USE_SYSMON stays at its default, off.
+CONFIG_LV_USE_OBSERVER=n
 # Colour formats no layer, image or display here uses (kept: RGB888 for gradient fills, ARGB8888 and its PREMULTIPLIED form for layers, RGB565_SWAPPED for swap_bytes boards, I1 and L8 for e-paper). harness.py ref_lv_config turns XRGB8888 back on for its 32-bit frames.
 CONFIG_LV_DRAW_SW_SUPPORT_AL88=n
 CONFIG_LV_DRAW_SW_SUPPORT_XRGB8888=n
-# Themes nothing calls (the default theme is lv_display_create's own) and label text selection.
+# Themes nothing calls (the default theme is lv_display_create's own).
 CONFIG_LV_USE_THEME_SIMPLE=n
 CONFIG_LV_USE_THEME_MONO=n
-CONFIG_LV_LABEL_TEXT_SELECTION=n
 
 # WAMR is composed in only when a set carries the wasm capability, and these
 # lines are inert otherwise. The component defaults its pthread library on,

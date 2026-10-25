@@ -110,13 +110,13 @@ static lv_obj_t *plain(lv_obj_t *parent)
     return o;
 }
 
-static lv_obj_t *text(lv_obj_t *parent, const char *s, const lv_font_t *f)
+static lv_obj_t *text(lv_obj_t *parent, const char *string, const lv_font_t *font)
 {
-    lv_obj_t *l = lv_label_create(parent);
-    lv_label_set_text(l, s);
-    lv_obj_set_style_text_font(l, f, 0);
-    lv_obj_set_style_text_color(l, lv_color_black(), 0);
-    return l;
+    lv_obj_t *line = lumilang_text_create(parent);
+    lumilang_text_set(line, string);
+    lv_obj_set_style_text_font(line, font, 0);
+    lv_obj_set_style_text_color(line, lv_color_black(), 0);
+    return line;
 }
 
 static lv_color_t colour_of(char c)
@@ -181,7 +181,6 @@ static void build(void)
         if (s_now->url[0]) {
             lv_obj_t *u = text(root, s_now->url, &lumilang_body_17);
             lv_obj_set_width(u, s_lay.aw);
-            lv_label_set_long_mode(u, LV_LABEL_LONG_MODE_WRAP);
             lv_obj_set_style_text_align(u, LV_TEXT_ALIGN_CENTER, 0);
             lv_obj_set_pos(u, s_lay.ax, s_lay.ay + BFP_QR_PAD);
         }

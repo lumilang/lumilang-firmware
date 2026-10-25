@@ -15,7 +15,8 @@ Flash is the code and read-only data of liblvgl__lvgl.a's input sections in pane
 falls in one module. A section is used when a linked section outside LVGL reaches it through relocations (objdump
 -t -r); a reference from LVGL code into another module's class descriptor (the default theme's type checks) is not
 followed, since comparing a pointer needs nothing behind it. The rest is dead: the baseline's "dead" names each
-module holding any with a reason per image, or the check fails. A module or the total past its baseline
+module holding any with a reason per image, or the check fails. A module the baseline's "refused" names (a widget or
+monitor the panel replaced) fails any image that links a byte of it. A module or the total past its baseline
 by more than 256 B fails; one under it, or no longer linked, only warns, and the scheduled run on main lowers it
 (`lower`). A raise needs a `Budget:` line as imagebudget's does.
 @req CAP-8
@@ -23,6 +24,7 @@ by more than 256 B fails; one under it, or no longer linked, only warns, and the
 import argparse
 import collections
 import concurrent.futures
+import functools
 import json
 import os
 import re
@@ -420,20 +422,22 @@ def figures_of(target, modules):
 
 
 def load_baseline(text=None):
+    """(figures, dead, refused) of the baseline."""
     data = json.loads(BASELINE.read_text() if text is None else text)
-    return data["figures"], data.get("dead", {})
+    return data["figures"], data.get("dead", {}), data.get("refused", {})
 
 
-def write_baseline(figures, dead):
+def write_baseline(figures, dead, refused):
     """One entry per line, so two pull requests that move different modules merge without a conflict."""
-    def block(entries):
-        return ",\n".join(f"  {json.dumps(key)}: {json.dumps(entries[key])}" for key in sorted(entries))
-    BASELINE.write_text('{\n "figures": {\n' + block(figures) + '\n },\n "dead": {\n' + block(dead) + "\n }\n}\n")
+    def block(name, entries):
+        return f' "{name}": {{\n' + ",\n".join(f"  {json.dumps(key)}: {json.dumps(entries[key])}" for key in sorted(entries))
+    BASELINE.write_text("{\n" + "\n },\n".join(block(name, entries) for name, entries in
+                                                (("figures", figures), ("dead", dead), ("refused", refused))) + "\n }\n}\n")
 
 
-def compare(target, modules, baseline, dead_listed):
-    """(failures, warnings, rows) for one image: each module and the total against the baseline, and each dead
-    module listed; a saving, or a module no longer linked, only warns."""
+def compare(target, modules, baseline, dead_listed, refused=None):
+    """(failures, warnings, rows) for one image: each module and the total against the baseline, each dead
+    module listed, and each refused module; a saving, or a module no longer linked, only warns."""
     failures, warnings, rows = [], [], []
     measured = figures_of(target, modules)
     for key in sorted(measured, key=lambda name: (not name.endswith("/" + TOTAL), -measured[name])):
@@ -453,7 +457,20 @@ def compare(target, modules, baseline, dead_listed):
     warnings += [f"{key} is in the baseline and no longer linked: record it as 0, which removes it"
                  for key in gone_modules(target, baseline, modules)]
     warnings += [f"{key} is listed dead and no longer linked: remove the entry" for key in gone_dead(target, dead_listed, modules)]
-    return failures + dead_failures(target, modules, dead_listed), warnings, rows
+    return failures + dead_failures(target, modules, dead_listed) + refused_failures(target, modules, refused or {}), \
+        warnings, rows
+
+
+def refused_failures(target, modules, refused):
+    """A refused module the image links, with what reaches it."""
+    failures = []
+    for name, why in sorted(refused.items()):
+        row = modules.get(name)
+        if row:
+            reached = row["callers"][:3] or row["pulled_by"][:3] or ["nothing found"]
+            failures.append(f"{target}/{name} links {row['flash']} B of a module the panel replaced ({why}), reached from "
+                            f"{', '.join(reached)}: switch {row['switch'] or 'its caller'} off")
+    return failures
 
 
 def gone_dead(target, dead_listed, modules):
@@ -514,8 +531,9 @@ def command_measure(arguments):
 
 
 def command_check(arguments):
-    baseline, dead_listed = load_baseline()
-    failures, warnings, rows, moved = check_built(arguments.built, measure, compare, baseline, dead_listed)
+    baseline, dead_listed, refused = load_baseline()
+    failures, warnings, rows, moved = check_built(arguments.built, measure, functools.partial(compare, refused=refused),
+                                                  baseline, dead_listed)
     failures += raises_unnamed(arguments, baseline, BASELINE.relative_to(ROOT).as_posix())
     report(rows, failures, moved, warnings)
     return 1 if failures else 0
@@ -552,19 +570,19 @@ def lower_figures(target, rows, modules, baseline, why=LOWERED_WHY):
 
 
 def command_lower(arguments):
-    baseline, dead_listed = load_baseline()
+    baseline, dead_listed, refused = load_baseline()
     for target, modules in measure_built(arguments.built):
         baseline = lower_figures(target, compare(target, modules, baseline, dead_listed)[2], modules, baseline)
         for key in gone_dead(target, dead_listed, modules):
             del dead_listed[key]
-    write_baseline(baseline, dead_listed)
+    write_baseline(baseline, dead_listed, refused)
     return 0
 
 
 def command_record(arguments):
     if not any(found in register_ids() for found in REGISTER_ID.findall(arguments.why)):
         raise Refused(f"--why must name a register id that requirements.yml holds: {arguments.why!r}")
-    figures, dead = load_baseline() if BASELINE.exists() else ({}, {})
+    figures, dead, refused = load_baseline() if BASELINE.exists() else ({}, {}, {})
     for assignment in arguments.figures:
         key, _, value = assignment.partition("=")
         if "/" not in key or not value.isdigit():
@@ -576,7 +594,7 @@ def command_record(arguments):
         figures[key] = [int(value), arguments.why]
         if before is not None and int(value) > before:
             print(f"Budget: {key} {int(value) - before:+} B {arguments.why}")
-    write_baseline(figures, dead)
+    write_baseline(figures, dead, refused)
     return 0
 
 
@@ -654,6 +672,10 @@ def command_selftest(_arguments):
         ("an extra LVGL use fails", compare(target, made_up_image(extra_use=True), baseline, listed)[0], True),
         ("1 KB more in one module fails", compare(target, grown, baseline, listed)[0], True),
         ("a dead module not listed fails", compare(target, modules, baseline, {})[0], True),
+        ("a refused module the image links fails",
+         compare(target, modules, baseline, listed, {"widget-label": "CAP-1: selftest"})[0], True),
+        ("a refused module the image does not link passes",
+         compare(target, modules, baseline, listed, {"widget-arc": "UI-124: selftest"})[0], False),
         ("a listed dead module a caller now reaches fails",
          compare(target, made_up_image(textarea_called=True), baseline, listed)[0], True),
         ("a raise without a body line fails", raised_without_reason(raised, baseline, ""), True),

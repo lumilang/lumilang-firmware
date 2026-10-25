@@ -73,8 +73,8 @@ static void phase_end(int64_t now)
         snprintf(out, 96, "%-7s no frames", PNAME[s_phase]);
     }
     ESP_LOGI(TAG, "[%s] %s cycle %d: %s", IMAGE, psrtg_name, s_cycle, out);
-    if (s_label) lv_label_set_text_fmt(s_label, "%s  %s  cycle %d\n%s\n%s\n%s", IMAGE, psrtg_name, s_cycle,
-                                       s_line[0], s_line[1], s_line[2]);
+    if (s_label) lumilang_text_format(s_label, "%s  %s  cycle %d\n%s\n%s\n%s", IMAGE, psrtg_name, s_cycle,
+                                   s_line[0], s_line[1], s_line[2]);
 }
 
 static void open_doc(void)
@@ -129,13 +129,13 @@ static void first_screen(void)
     lv_display_t *d = lv_display_get_default();
     lv_display_add_event_cb(d, refr_cb, LV_EVENT_RENDER_START, NULL);
     lv_display_add_event_cb(d, refr_cb, LV_EVENT_REFR_READY, NULL);
-    s_label = lv_label_create(lv_layer_top());
+    s_label = lumilang_text_create(lv_layer_top());
     lv_obj_set_style_bg_color(s_label, lv_color_black(), 0);
     lv_obj_set_style_bg_opa(s_label, LV_OPA_70, 0);
     lv_obj_set_style_text_color(s_label, lv_color_white(), 0);
     lv_obj_set_style_text_font(s_label, LV_FONT_DEFAULT, 0);
     lv_obj_align(s_label, LV_ALIGN_TOP_LEFT, 2, 2);
-    lv_label_set_text_fmt(s_label, "%s  %s  starting", IMAGE, psrtg_name);
+    lumilang_text_format(s_label, "%s  %s  starting", IMAGE, psrtg_name);
     s_phase_t0 = esp_timer_get_time();
     lv_timer_create(step, 1, NULL);
     ESP_LOGI(TAG, "[%s] %s: demo starts in %lu s", IMAGE, psrtg_name, (unsigned long) PLEN_MS[P_WAIT] / 1000);

@@ -1,7 +1,7 @@
 #pragma once
 /* @req HW-73 @req HW-106
  * The picture of the board-settings test: corner targets (touch) or corner marks, a code and a dither strip (no touch).
- * LVGL only, so panel/test/test_epd_frame.c draws it exactly as the glass gets it. */
+ * LVGL and LumiLang's text object only, so panel/test/test_epd_frame.c draws it exactly as the glass gets it. */
 #include <stdbool.h>
 
 #include "lvgl.h"

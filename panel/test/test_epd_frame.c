@@ -10,6 +10,7 @@
 #include "epd_ssd1683.h"
 #include "epd_variant.h"
 #include "epd_uc8179.h"
+#include "lumilang.h"
 #include "lumilang_theme.h"
 
 #define W 400 /* boards/nm-epd-420.yml */
@@ -353,8 +354,8 @@ static void check_reductions(lv_display_t *d, lv_obj_t *scr)
     lv_refr_now(d);
     expect(greys == 60 * 40, "a 50 % fill is 2400 grey pixels, counted");
     lv_obj_delete(veil);
-    lv_obj_t *text = lv_label_create(scr);
-    lv_label_set_text(text, "Clock");
+    lv_obj_t *text = lumilang_text_create(scr);
+    lumilang_text_set(text, "Clock");
     lv_obj_set_pos(text, 200, 200);
     lv_refr_now(d);
     expect(greys > 0, "a 4 bpp glyph is grey at its edges, counted");
@@ -571,7 +572,7 @@ static void check_code(lv_display_t *display, lv_obj_t *root, const confirm_patt
            "and both digits carry ink");
     static uint8_t first[sizeof wire];
     memcpy(first, wire, sizeof wire);
-    lv_label_set_text(pattern->code, "74");
+    lumilang_text_set(pattern->code, "74");
     lv_obj_update_layout(root);
     lv_refr_now(display);
     expect(memcmp(first, wire, sizeof wire) != 0, "another code is another picture (the check can fail)");
@@ -654,7 +655,7 @@ static void check_confirm_pattern(lv_display_t *display)
     lv_obj_t *root = draw_pattern(display, &pattern, &ask);
     expect(greys == 0, "the confirmation screen is black and white");
     expect(ink_at(0, 0) && ink_at(W - 1, 0) && ink_at(0, H - 1) && ink_at(W - 1, H - 1), "a mark in each of the four corners");
-    expect(!strcmp(lv_label_get_text(pattern.countdown), "E-paper refreshes slowly: wait up to 15 s."),
+    expect(!strcmp(lumilang_text_get(pattern.countdown), "E-paper refreshes slowly: wait up to 15 s."),
            "it asks for patience, with no seconds counted");
     check_strip(&pattern);
     check_lines_clear(&pattern);

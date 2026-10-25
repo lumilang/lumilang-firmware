@@ -18,6 +18,7 @@
 #include "lvgl.h"
 
 #include "board.h"
+#include "lumilang.h"
 
 /* Four lines at the only small font this build carries. A strip any taller
  * starts competing with the app for the screen, which would make the
@@ -65,13 +66,12 @@ static void build(void)
     lv_obj_set_style_radius(s_panel, 0, 0);
     lv_obj_set_style_pad_all(s_panel, 4, 0);
 
-    s_label = lv_label_create(s_panel);
+    s_label = lumilang_text_create(s_panel);
     lv_obj_set_width(s_label, BOARD_LCD_H_RES - 8);
-    lv_label_set_long_mode(s_label, LV_LABEL_LONG_CLIP);
+    lumilang_text_set_mode(s_label, LUMILANG_TEXT_CLIP);
     lv_obj_set_style_text_color(s_label, lv_color_hex(0x7fd6a2), 0);
     lv_obj_set_style_text_font(s_label, &lv_font_montserrat_14, 0);
     lv_obj_set_style_text_line_space(s_label, 1, 0);
-    lv_label_set_text(s_label, "");
 }
 
 void net_console_service(void)
@@ -102,5 +102,5 @@ void net_console_service(void)
     if (!s_panel) {
         build();
     }
-    lv_label_set_text(s_label, text);
+    lumilang_text_set(s_label, text);
 }

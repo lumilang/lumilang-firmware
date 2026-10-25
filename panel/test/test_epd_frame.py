@@ -48,9 +48,9 @@ def frame_test():
         exe = harness.BUILD / "test_epd_frame"
         flags = ([harness.OPT, "-std=gnu17", "-g", f"-I{ROOT / 'panel' / 'main'}", f"-I{ROOT / 'components' / 'board_io' / 'include'}",
                   f"-I{harness.HOST / 'shim'}"]
-                 + [f"-I{path}" for path in harness.ENGINE_INCS] + harness.lv_flags() + harness.MONO_FLAGS)
+                 + [f"-I{path}" for path in harness.ENGINE_INCS + [harness.lwjson_dir()]] + harness.lv_flags() + harness.MONO_FLAGS)
         sources = [ROOT / "panel" / "test" / "test_epd_frame.c", ROOT / "panel" / "main" / "confirm_pattern.c"]
-        sources += [path for path in harness.engine_sources() if path.parent.name == "theme"]   # the faces the confirmation screen draws with (HW-106)
+        sources += harness.engine_sources() + [harness.PORT_HOST_SRC]   # its texts are LumiLang's, in the faces it draws with (HW-106)
         objects, _ = harness.compile_all([(path, "epd_frame__" + path.stem) for path in sources], flags,
                                       harness.BUILD / "obj-epd-frame", "test_epd_frame")
         harness.link(objects, exe, extra=[str(lib), f"-Wl,-rpath,{lib.parent}"])

@@ -1,18 +1,8 @@
 /*
- * The raw arm: the same three screens, written by hand against LVGL's C API.
- *
- * This is what the panel would carry if these screens were compiled in
- * instead of sent. It links no renderer, no JSON parser and no theme: the
- * colours are constants, the sizes are pixel counts a designer's millimetres
- * were converted to once, at build time, and the state change is a call to
- * lv_label_set_text() rather than a document.
- *
- * The constants below are the *same numbers* the lumilang arm resolves at run
- * time - the palette dumped by arm_lumilang.c's @@TOKEN lines, and the
- * millimetre sizes converted at the harness's 150 dpi with lumilang.c's own
- * round-up rule. They are written out here because that is what hand-written
- * code does with them, and because the framebuffers have to match byte for
- * byte or the comparison means nothing.
+ * The raw arm: the same three screens, written by hand against LVGL's C API, as the panel would carry them compiled
+ * in. It links no renderer, parser or theme, and no lv_label (no image does): a text is a plain object drawn through
+ * lv_draw_label. Its colours and pixel sizes are the numbers the lumilang arm resolves at run time (arm_lumilang.c's
+ * @@TOKEN dump; millimetres at 150 dpi with lumilang.c's round-up), so the framebuffers match byte for byte.
  */
 #include <stdio.h>
 #include <stdlib.h>
@@ -113,12 +103,57 @@ static lv_obj_t *box(lv_obj_t *parent)
     return o;
 }
 
-/* A one-line label that ellipsises, capped at one line height the way
- * lumilang.c caps it, so the two arms agree about a label's box and not merely
- * about its glyphs. */
+/* A text: its own copy in the user data, one line, as wide as it measures. */
+static void raw_text_event(lv_event_t *event)
+{
+    lv_obj_t *object = lv_event_get_current_target(event);
+    const char *text = lv_obj_get_user_data(object);
+    lv_event_code_t code = lv_event_get_code(event);
+    if (code == LV_EVENT_GET_SELF_SIZE) {
+        lv_point_t *self = lv_event_get_param(event), size;
+        lv_text_get_size(&size, text, lv_obj_get_style_text_font(object, LV_PART_MAIN),
+                         lv_obj_get_style_text_letter_space(object, LV_PART_MAIN),
+                         lv_obj_get_style_text_line_space(object, LV_PART_MAIN), LV_COORD_MAX, LV_TEXT_FLAG_NONE);
+        self->x = LV_MAX(self->x, size.x);
+        self->y = LV_MAX(self->y, size.y);
+    } else if (code == LV_EVENT_DRAW_MAIN) {
+        lv_draw_label_dsc_t label;
+        lv_draw_label_dsc_init(&label);
+        lv_obj_init_draw_label_dsc(object, LV_PART_MAIN, &label);
+        label.text = text;
+        label.flag = LV_TEXT_FLAG_EXPAND;
+        lv_bidi_calculate_align(&label.align, &label.bidi_dir, text);
+        lv_area_t box;
+        lv_obj_get_content_coords(object, &box);
+        lv_draw_label(lv_event_get_layer(event), &label, &box);
+    } else if (code == LV_EVENT_DELETE) {
+        lv_free(lv_obj_get_user_data(object));
+    }
+}
+
+static void raw_text_set(lv_obj_t *object, const char *text)
+{
+    lv_free(lv_obj_get_user_data(object));
+    lv_obj_set_user_data(object, lv_strdup(text));
+    lv_obj_invalidate(object);
+    lv_obj_refresh_self_size(object);
+}
+
+static lv_obj_t *raw_text_create(lv_obj_t *parent)
+{
+    lv_obj_t *object = lv_obj_create(parent);
+    lv_obj_remove_style_all(object);
+    lv_obj_remove_flag(object, LV_OBJ_FLAG_CLICKABLE);
+    lv_obj_set_size(object, LV_SIZE_CONTENT, LV_SIZE_CONTENT);
+    lv_obj_set_user_data(object, lv_strdup(""));
+    lv_obj_add_event_cb(object, raw_text_event, LV_EVENT_ALL, NULL);
+    return object;
+}
+
+/* A one-line text, capped at one line height the way lumilang.c caps it, so the two arms agree about a text's box and
+ * not merely about its glyphs. */
 static void one_line(lv_obj_t *l)
 {
-    lv_label_set_long_mode(l, LV_LABEL_LONG_MODE_DOTS);
     const lv_font_t *f = lv_obj_get_style_text_font(l, LV_PART_MAIN);
     int32_t lh = lv_font_get_line_height(f) +
                  lv_obj_get_style_text_line_space(l, LV_PART_MAIN);
@@ -131,13 +166,13 @@ static void one_line(lv_obj_t *l)
 static lv_obj_t *label(lv_obj_t *parent, const char *text, const lv_font_t *font,
                        uint32_t colour)
 {
-    lv_obj_t *l = lv_label_create(parent);
-    lv_obj_remove_flag(l, LV_OBJ_FLAG_SCROLLABLE);
-    lv_obj_set_style_text_font(l, font, LV_PART_MAIN);
-    lv_obj_set_style_text_color(l, lv_color_hex(colour), LV_PART_MAIN);
-    lv_label_set_text(l, text);
+    lv_obj_t *line = raw_text_create(parent);
+    lv_obj_remove_flag(line, LV_OBJ_FLAG_SCROLLABLE);
+    lv_obj_set_style_text_font(line, font, LV_PART_MAIN);
+    lv_obj_set_style_text_color(line, lv_color_hex(colour), LV_PART_MAIN);
+    raw_text_set(line, text);
     s_nodes++;
-    return l;
+    return line;
 }
 
 /* ------------------------------------------------------------- screens */
@@ -195,13 +230,13 @@ static void build_key(lv_obj_t *row, int i)
 
     char t[8];
     snprintf(t, sizeof(t), "%d", i % 10);
-    lv_obj_t *l = lv_label_create(b);
-    lv_obj_remove_flag(l, LV_OBJ_FLAG_SCROLLABLE);
-    lv_label_set_text(l, t);
-    lv_obj_center(l);
-    lv_obj_set_style_opa(l, 255, LV_PART_MAIN);
-    lv_obj_set_style_text_font(l, &hearth_title_22, LV_PART_MAIN);
-    lv_obj_set_style_text_color(l, C(TOK_FG), LV_PART_MAIN);
+    lv_obj_t *digit = raw_text_create(b);
+    lv_obj_remove_flag(digit, LV_OBJ_FLAG_SCROLLABLE);
+    raw_text_set(digit, t);
+    lv_obj_center(digit);
+    lv_obj_set_style_opa(digit, 255, LV_PART_MAIN);
+    lv_obj_set_style_text_font(digit, &hearth_title_22, LV_PART_MAIN);
+    lv_obj_set_style_text_color(digit, C(TOK_FG), LV_PART_MAIN);
     s_nodes++;
 }
 
@@ -259,7 +294,7 @@ static void raw_bind_slot(int k, int item)
     lv_obj_remove_flag(r, LV_OBJ_FLAG_HIDDEN);
     lv_obj_set_pos(r, 0, item * ROW_PITCH);
     snprintf(s_slot_txt[k], sizeof(s_slot_txt[0]), "Item %d", item);
-    lv_label_set_text(s_slot_lbl[k], s_slot_txt[k]);
+    raw_text_set(s_slot_lbl[k], s_slot_txt[k]);
 }
 
 /* Which item the top slot shows, from the scroll offset. A slot is rebound
@@ -428,11 +463,11 @@ void arm_update(int step)
     case SCREEN_VALUE:
         snprintf(s_time_txt, sizeof(s_time_txt), "%02d:%02d:%02d",
                  12, (step / 60) % 60, step % 60);
-        lv_label_set_text(s_time_lbl, s_time_txt);
+        raw_text_set(s_time_lbl, s_time_txt);
         break;
     case SCREEN_GRID:
         snprintf(s_read_txt, sizeof(s_read_txt), "%d", 1000 + step);
-        lv_label_set_text(s_read_lbl, s_read_txt);
+        raw_text_set(s_read_lbl, s_read_txt);
         break;
     case SCREEN_LIST:
         /* Item 0 changed. A recycler tells the slot that is showing it, if
@@ -441,7 +476,7 @@ void arm_update(int step)
         if (s_n > 0 && s_first == 0 && s_win > 0) {
             snprintf(s_slot_txt[0], sizeof(s_slot_txt[0]), "Item 0%s",
                      step ? "*" : "");
-            lv_label_set_text(s_slot_lbl[0], s_slot_txt[0]);
+            raw_text_set(s_slot_lbl[0], s_slot_txt[0]);
         }
         break;
     }

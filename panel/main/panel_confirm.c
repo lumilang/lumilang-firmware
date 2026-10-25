@@ -154,7 +154,7 @@ static void on_input(lv_event_t *event)
         } else if (s_ask->input == CONFIRM_TOUCH) {
             lv_obj_set_pos(s_pattern.miss, point.x - 5, point.y - 5);
             lv_obj_set_hidden(s_pattern.miss, false);
-            lv_label_set_text_fmt(s_pattern.hint, "Missed: touch the square shown (%d of %d).", s_ask->misses, CONFIRM_MISSES);
+            lumilang_text_format(s_pattern.hint, "Missed: touch the square shown (%d of %d).", s_ask->misses, CONFIRM_MISSES);
             printf("{\"t\":\"confirm\",\"state\":\"missed\",\"misses\":%d,\"of\":%d}\n", s_ask->misses, CONFIRM_MISSES);
         }
         fflush(stdout);
@@ -340,7 +340,7 @@ static void to_digits(void)
         lv_obj_set_hidden(s_pattern.targets[corner], true);
     }
     lv_obj_set_hidden(s_pattern.miss, true);
-    lv_label_set_text_fmt(s_pattern.hint, "Type %s on the setup page.", s_ask->digits);
+    lumilang_text_format(s_pattern.hint, "Type %s on the setup page.", s_ask->digits);
     screen_confirm_asking(CONFIRM_DIGITS);
     printf("{\"t\":\"confirm\",\"state\":\"asking\",\"input\":\"digits\",\"seconds\":%d}\n",
            confirm_seconds_left(s_ask, now_ms()));
