@@ -1131,17 +1131,21 @@ static long built_bytes(const char *doc)
 static void a_repeat_of_one_box_is_a_template(void)
 {
     static const struct { const char *name, *run, *written; } cases[] = {
-        { "placed in even steps", DOTS("4", EVEN("i"), ""),
+        { "4 boxes placed in even steps", DOTS("4", EVEN("i"), ""),
           DOTS_DOC(DOT(EVEN("0"), "") "," DOT(EVEN("1"), "") "," DOT(EVEN("2"), "") "," DOT(EVEN("3"), "")) },
-        { "placed by a cosine, odd ones hidden", DOTS("4", UNEVEN("i"), HIDE_ODD),
+        { "4 boxes placed by a cosine, odd ones hidden", DOTS("4", UNEVEN("i"), HIDE_ODD),
           DOTS_DOC(DOT(UNEVEN("0"), HIDE_AT("0")) "," DOT(UNEVEN("1"), HIDE_AT("1")) "," DOT(UNEVEN("2"), HIDE_AT("2")) ","
                    DOT(UNEVEN("3"), HIDE_AT("3"))) },
+        { "3 boxes placed in even steps", DOTS("3", EVEN("i"), ""),
+          DOTS_DOC(DOT(EVEN("0"), "") "," DOT(EVEN("1"), "") "," DOT(EVEN("2"), "")) },
+        { "2 boxes placed by a cosine, the odd one hidden", DOTS("2", UNEVEN("i"), HIDE_ODD),
+          DOTS_DOC(DOT(UNEVEN("0"), HIDE_AT("0")) "," DOT(UNEVEN("1"), HIDE_AT("1"))) },
     };
     for (size_t index = 0; index < sizeof cases / sizeof cases[0]; index++) {
         char run[512], run_resized[512], written[512], written_resized[512], name[160];
         boxes_then_resized(cases[index].run, run, run_resized, sizeof run);
         boxes_then_resized(cases[index].written, written, written_resized, sizeof written);
-        snprintf(name, sizeof name, "a repeat of 4 boxes %s draws them written out, fresh and resized", cases[index].name);
+        snprintf(name, sizeof name, "a repeat of %s draws them written out, fresh and resized", cases[index].name);
         start(name);
         if (!*run || strcmp(run, written) || strcmp(run_resized, written_resized))
             broke("%s | %s, written out %s | %s", run, run_resized, written, written_resized);
