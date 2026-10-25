@@ -976,20 +976,20 @@ static void __attribute__((noreturn)) bench_die(int code, const char *why, const
 
 static void xf_rot(void *obj, int32_t v)      { lv_obj_set_style_transform_rotation(obj, v, 0); }
 static void xf_scale(void *obj, int32_t v)    { lv_obj_set_style_transform_scale(obj, v, 0); }
-static void xf_imgrot(void *obj, int32_t v)   { lv_image_set_rotation(obj, v); }
-static void xf_imgscale(void *obj, int32_t v) { lv_image_set_scale(obj, (uint32_t) v); }
+static void image_turn(void *image, int32_t rotation) { lumilang_image_set_rotation(image, rotation); }
+static void image_scale(void *image, int32_t scale)   { lumilang_image_set_scale(image, scale); }
 
 typedef struct {
     const char *kind;
     lv_anim_exec_xcb_t set;
-    bool turn, img;   /* a full turn, else an icon swap's scale dip; lv_image's own, else a layer */
+    bool turn, img;   /* a full turn, else an icon swap's scale dip; the image's own, else a layer */
 } xform_kind_t;
 
 static const xform_kind_t XFORM_KINDS[] = {
     { "rot",      xf_rot,      true,  false },
     { "scale",    xf_scale,    false, false },
-    { "imgrot",   xf_imgrot,   true,  true  },
-    { "imgscale", xf_imgscale, false, true  },
+    { "imgrot",   image_turn,  true,  true  },
+    { "imgscale", image_scale, false, true  },
 };
 
 static const xform_kind_t *xform_kind(const char *kind)
@@ -1001,8 +1001,8 @@ static const xform_kind_t *xform_kind(const char *kind)
 
 static void xform_start(lv_obj_t *obj, const xform_kind_t *x, int ms, int pct)
 {
-    if (x->img && !lv_obj_check_type(obj, &lv_image_class))
-        bench_die(2, "only an image node has lv_image's own transform", x->kind);
+    if (x->img && !lumilang_image_is(obj))
+        bench_die(2, "only an image node has its own transform", x->kind);
     if (!x->img) {
         lv_obj_set_style_transform_pivot_x(obj, lv_pct(50), 0);
         lv_obj_set_style_transform_pivot_y(obj, lv_pct(50), 0);
@@ -1018,7 +1018,7 @@ static void xform_start(lv_obj_t *obj, const xform_kind_t *x, int ms, int pct)
         lv_anim_set_values(&a, 0, 3600);
         lv_anim_set_duration(&a, (uint32_t) ms);
     } else {   /* an icon swap's dip: 100% -> 92% and back */
-        int32_t full = x->img ? (int32_t) lv_image_get_scale(obj) : 256;
+        int32_t full = x->img ? lumilang_image_get_scale(obj) : 256;
         lv_anim_set_values(&a, full, full * 92 / 100);
         lv_anim_set_duration(&a, (uint32_t) ms / 2);
         lv_anim_set_reverse_duration(&a, (uint32_t) ms / 2);
