@@ -1,0 +1,534 @@
+{
+ "arc-native-vs-repeat#native@round240:D7": {
+  "issue": 3522,
+  "detail": "its ring leaves the glass on this board"
+ },
+ "arc-native-vs-repeat#native@round466:D7": {
+  "issue": 3522,
+  "detail": "centred off the glass on this board"
+ },
+ "arc-native-vs-repeat#turn@round240:D7": {
+  "issue": 3522,
+  "detail": "its ring leaves the glass on this board"
+ },
+ "arc-native-vs-repeat#turn@round466:D7": {
+  "issue": 3522,
+  "detail": "centred off the glass on this board"
+ },
+ "ha_concepts-glass-climate#nmb_num@rect320x240:D7": {
+  "issue": 3522,
+  "detail": "centred off the glass on this board"
+ },
+ "ha_concepts-glass-climate#nmb_num@round240:D7": {
+  "issue": 3522,
+  "detail": "centred off the glass on this board"
+ },
+ "ha_concepts-glass-climate#nmb_num@round466:D7": {
+  "issue": 3522,
+  "detail": "centred off the glass on this board"
+ },
+ "ha_concepts-glass-cover#hca_cap@rect320x240:D7": {
+  "issue": 3522,
+  "detail": "an end lies off the glass on this board"
+ },
+ "ha_concepts-glass-cover#hca_cap@round240:D7": {
+  "issue": 3522,
+  "detail": "an end lies off the glass on this board"
+ },
+ "ha_concepts-glass-cover#hca_cap@round466:D7": {
+  "issue": 3522,
+  "detail": "centred off the glass on this board"
+ },
+ "ha_concepts-glass-cover#hcb_cap@rect320x240:D7": {
+  "issue": 3522,
+  "detail": "an end lies off the glass on this board"
+ },
+ "ha_concepts-glass-cover#hcb_cap@round240:D7": {
+  "issue": 3522,
+  "detail": "centred off the glass on this board"
+ },
+ "ha_concepts-glass-cover#hcb_cap@round466:D7": {
+  "issue": 3522,
+  "detail": "centred off the glass on this board"
+ },
+ "ha_concepts-glass-home-800#gc_num@round240:D7": {
+  "issue": 3522,
+  "detail": "centred off the glass on this board"
+ },
+ "ha_concepts-glass-home-800#gl_ct@rect320x240:D2": {
+  "issue": 3519,
+  "detail": "toward min, stopping on the last pixel: reached 3, want 0"
+ },
+ "ha_concepts-glass-home-800#gl_ct@rect480x320:D2": {
+  "issue": 3519,
+  "detail": "toward min, stopping on the last pixel: reached 1, want 0"
+ },
+ "ha_concepts-glass-home-800#gv_cap@round240:D7": {
+  "issue": 3522,
+  "detail": "centred off the glass on this board"
+ },
+ "ha_concepts-glass-home-800#gv_cap@round466:D7": {
+  "issue": 3522,
+  "detail": "centred off the glass on this board"
+ },
+ "ha_concepts-glass-light-capsule#cpa_br@rect320x240:D7": {
+  "issue": 3522,
+  "detail": "an end lies off the glass on this board"
+ },
+ "ha_concepts-glass-light-capsule#cpa_br@round240:D7": {
+  "issue": 3522,
+  "detail": "centred off the glass on this board"
+ },
+ "ha_concepts-glass-light-capsule#cpa_br@round466:D7": {
+  "issue": 3522,
+  "detail": "centred off the glass on this board"
+ },
+ "ha_concepts-glass-light-capsule#cpb_br@rect320x240:D7": {
+  "issue": 3522,
+  "detail": "centred off the glass on this board"
+ },
+ "ha_concepts-glass-light-capsule#cpb_br@round240:D7": {
+  "issue": 3522,
+  "detail": "centred off the glass on this board"
+ },
+ "ha_concepts-glass-light-capsule#cpb_br@round466:D7": {
+  "issue": 3522,
+  "detail": "centred off the glass on this board"
+ },
+ "ha_concepts-glass-light-capsule#cpc_br@rect320x240:D7": {
+  "issue": 3522,
+  "detail": "centred off the glass on this board"
+ },
+ "ha_concepts-glass-light-capsule#cpc_br@rect480x320:D7": {
+  "issue": 3522,
+  "detail": "centred off the glass on this board"
+ },
+ "ha_concepts-glass-light-capsule#cpc_br@round240:D7": {
+  "issue": 3522,
+  "detail": "centred off the glass on this board"
+ },
+ "ha_concepts-glass-light-capsule#cpc_br@round466:D7": {
+  "issue": 3522,
+  "detail": "centred off the glass on this board"
+ },
+ "ha_concepts-glass-light-twin#twa_br@rect320x240:D7": {
+  "issue": 3522,
+  "detail": "centred off the glass on this board"
+ },
+ "ha_concepts-glass-light-twin#twa_br@rect480x320:D7": {
+  "issue": 3522,
+  "detail": "centred off the glass on this board"
+ },
+ "ha_concepts-glass-light-twin#twa_br@round240:D7": {
+  "issue": 3522,
+  "detail": "centred off the glass on this board"
+ },
+ "ha_concepts-glass-light-twin#twa_br@round466:D7": {
+  "issue": 3522,
+  "detail": "centred off the glass on this board"
+ },
+ "ha_concepts-glass-light-twin#twa_ct@rect320x240:D7": {
+  "issue": 3522,
+  "detail": "centred off the glass on this board"
+ },
+ "ha_concepts-glass-light-twin#twa_ct@rect480x320:D7": {
+  "issue": 3522,
+  "detail": "centred off the glass on this board"
+ },
+ "ha_concepts-glass-light-twin#twa_ct@round240:D7": {
+  "issue": 3522,
+  "detail": "centred off the glass on this board"
+ },
+ "ha_concepts-glass-light-twin#twa_ct@round466:D7": {
+  "issue": 3522,
+  "detail": "centred off the glass on this board"
+ },
+ "ha_concepts-glass-light-twin#twb_br@rect320x240:D7": {
+  "issue": 3522,
+  "detail": "centred off the glass on this board"
+ },
+ "ha_concepts-glass-light-twin#twb_br@rect480x320:D7": {
+  "issue": 3522,
+  "detail": "centred off the glass on this board"
+ },
+ "ha_concepts-glass-light-twin#twb_br@round240:D7": {
+  "issue": 3522,
+  "detail": "centred off the glass on this board"
+ },
+ "ha_concepts-glass-light-twin#twb_br@round466:D7": {
+  "issue": 3522,
+  "detail": "centred off the glass on this board"
+ },
+ "ha_concepts-glass-light-twin#twb_ct@rect320x240:D7": {
+  "issue": 3522,
+  "detail": "centred off the glass on this board"
+ },
+ "ha_concepts-glass-light-twin#twb_ct@rect480x320:D7": {
+  "issue": 3522,
+  "detail": "centred off the glass on this board"
+ },
+ "ha_concepts-glass-light-twin#twb_ct@round240:D7": {
+  "issue": 3522,
+  "detail": "centred off the glass on this board"
+ },
+ "ha_concepts-glass-light-twin#twb_ct@round466:D7": {
+  "issue": 3522,
+  "detail": "centred off the glass on this board"
+ },
+ "ha_concepts-glass-light-twin#twc_br@rect320x240:D7": {
+  "issue": 3522,
+  "detail": "centred off the glass on this board"
+ },
+ "ha_concepts-glass-light-twin#twc_br@rect480x320:D7": {
+  "issue": 3522,
+  "detail": "centred off the glass on this board"
+ },
+ "ha_concepts-glass-light-twin#twc_br@round240:D7": {
+  "issue": 3522,
+  "detail": "centred off the glass on this board"
+ },
+ "ha_concepts-glass-light-twin#twc_br@round466:D7": {
+  "issue": 3522,
+  "detail": "centred off the glass on this board"
+ },
+ "ha_concepts-glass-light-twin#twc_ct@rect320x240:D7": {
+  "issue": 3522,
+  "detail": "centred off the glass on this board"
+ },
+ "ha_concepts-glass-light-twin#twc_ct@rect480x320:D7": {
+  "issue": 3522,
+  "detail": "centred off the glass on this board"
+ },
+ "ha_concepts-glass-light-twin#twc_ct@round240:D7": {
+  "issue": 3522,
+  "detail": "centred off the glass on this board"
+ },
+ "ha_concepts-glass-light-twin#twc_ct@round466:D7": {
+  "issue": 3522,
+  "detail": "centred off the glass on this board"
+ },
+ "ha_concepts-glass-nowplaying#npa_vol@rect320x240:D7": {
+  "issue": 3522,
+  "detail": "centred off the glass on this board"
+ },
+ "ha_concepts-glass-nowplaying#npa_vol@round240:D7": {
+  "issue": 3522,
+  "detail": "centred off the glass on this board"
+ },
+ "ha_concepts-glass-nowplaying#npa_vol@round466:D7": {
+  "issue": 3522,
+  "detail": "centred off the glass on this board"
+ },
+ "ha_concepts-glass-nowplaying#npb_vol@rect320x240:D7": {
+  "issue": 3522,
+  "detail": "centred off the glass on this board"
+ },
+ "ha_concepts-glass-nowplaying#npb_vol@rect480x320:D7": {
+  "issue": 3522,
+  "detail": "centred off the glass on this board"
+ },
+ "ha_concepts-glass-nowplaying#npb_vol@round240:D7": {
+  "issue": 3522,
+  "detail": "centred off the glass on this board"
+ },
+ "ha_concepts-glass-nowplaying#npb_vol@round466:D7": {
+  "issue": 3522,
+  "detail": "centred off the glass on this board"
+ },
+ "ha_concepts-material-climate-dial#dla_dial@rect320x240:D7": {
+  "issue": 3522,
+  "detail": "an end lies off the glass on this board"
+ },
+ "ha_concepts-material-climate-dial#dla_dial@round240:D7": {
+  "issue": 3522,
+  "detail": "an end lies off the glass on this board"
+ },
+ "ha_concepts-material-climate-dial#dla_dial@round466:D7": {
+  "issue": 3522,
+  "detail": "centred off the glass on this board"
+ },
+ "ha_concepts-material-climate-dial#dlb_dial@rect320x240:D7": {
+  "issue": 3522,
+  "detail": "centred off the glass on this board"
+ },
+ "ha_concepts-material-climate-dial#dlb_dial@rect480x320:D7": {
+  "issue": 3522,
+  "detail": "centred off the glass on this board"
+ },
+ "ha_concepts-material-climate-dial#dlb_dial@round240:D7": {
+  "issue": 3522,
+  "detail": "centred off the glass on this board"
+ },
+ "ha_concepts-material-climate-dial#dlb_dial@round466:D7": {
+  "issue": 3522,
+  "detail": "centred off the glass on this board"
+ },
+ "ha_concepts-material-cover#sha_sh@round240:D7": {
+  "issue": 3522,
+  "detail": "centred off the glass on this board"
+ },
+ "ha_concepts-material-cover#sha_sh@round466:D7": {
+  "issue": 3522,
+  "detail": "centred off the glass on this board"
+ },
+ "ha_concepts-material-cover#shb_sh@rect320x240:D7": {
+  "issue": 3522,
+  "detail": "centred off the glass on this board"
+ },
+ "ha_concepts-material-cover#shb_sh@round240:D7": {
+  "issue": 3522,
+  "detail": "centred off the glass on this board"
+ },
+ "ha_concepts-material-cover#shb_sh@round466:D7": {
+  "issue": 3522,
+  "detail": "centred off the glass on this board"
+ },
+ "ha_concepts-material-cover#shc_sh@rect320x240:D7": {
+  "issue": 3522,
+  "detail": "centred off the glass on this board"
+ },
+ "ha_concepts-material-cover#shc_sh@rect480x320:D7": {
+  "issue": 3522,
+  "detail": "centred off the glass on this board"
+ },
+ "ha_concepts-material-cover#shc_sh@round240:D7": {
+  "issue": 3522,
+  "detail": "centred off the glass on this board"
+ },
+ "ha_concepts-material-cover#shc_sh@round466:D7": {
+  "issue": 3522,
+  "detail": "centred off the glass on this board"
+ },
+ "ha_concepts-material-cover#shd_sh@rect320x240:D7": {
+  "issue": 3522,
+  "detail": "centred off the glass on this board"
+ },
+ "ha_concepts-material-cover#shd_sh@rect480x320:D7": {
+  "issue": 3522,
+  "detail": "centred off the glass on this board"
+ },
+ "ha_concepts-material-cover#shd_sh@round240:D7": {
+  "issue": 3522,
+  "detail": "centred off the glass on this board"
+ },
+ "ha_concepts-material-cover#shd_sh@round466:D7": {
+  "issue": 3522,
+  "detail": "centred off the glass on this board"
+ },
+ "ha_concepts-material-home-800#md_dial@round240:D7": {
+  "issue": 3522,
+  "detail": "its ring leaves the glass on this board"
+ },
+ "ha_concepts-material-home-800#md_dial@round466:D7": {
+  "issue": 3522,
+  "detail": "an end lies off the glass on this board"
+ },
+ "ha_concepts-material-home-800#mp_vol@docs:D2": {
+  "issue": 3519,
+  "detail": "toward max, stopping on the last pixel: reached 99, want 100"
+ },
+ "ha_concepts-material-home-800#mp_vol@rect800x480:D2": {
+  "issue": 3519,
+  "detail": "toward max, stopping on the last pixel: reached 99, want 100"
+ },
+ "ha_concepts-material-light-level#lva_lv@round240:D7": {
+  "issue": 3522,
+  "detail": "centred off the glass on this board"
+ },
+ "ha_concepts-material-light-level#lva_lv@round466:D7": {
+  "issue": 3522,
+  "detail": "centred off the glass on this board"
+ },
+ "ha_concepts-material-light-level#lvb_lv@rect320x240:D7": {
+  "issue": 3522,
+  "detail": "centred off the glass on this board"
+ },
+ "ha_concepts-material-light-level#lvb_lv@round240:D7": {
+  "issue": 3522,
+  "detail": "centred off the glass on this board"
+ },
+ "ha_concepts-material-light-level#lvb_lv@round466:D7": {
+  "issue": 3522,
+  "detail": "centred off the glass on this board"
+ },
+ "ha_concepts-material-light-level#lvc_lv@rect320x240:D7": {
+  "issue": 3522,
+  "detail": "centred off the glass on this board"
+ },
+ "ha_concepts-material-light-level#lvc_lv@rect480x320:D7": {
+  "issue": 3522,
+  "detail": "centred off the glass on this board"
+ },
+ "ha_concepts-material-light-level#lvc_lv@round240:D7": {
+  "issue": 3522,
+  "detail": "centred off the glass on this board"
+ },
+ "ha_concepts-material-light-level#lvc_lv@round466:D7": {
+  "issue": 3522,
+  "detail": "centred off the glass on this board"
+ },
+ "ha_concepts-material-light-tone#lta_lv@round240:D7": {
+  "issue": 3522,
+  "detail": "centred off the glass on this board"
+ },
+ "ha_concepts-material-light-tone#lta_lv@round466:D7": {
+  "issue": 3522,
+  "detail": "centred off the glass on this board"
+ },
+ "ha_concepts-material-light-tone#ltb_lv@rect320x240:D7": {
+  "issue": 3522,
+  "detail": "centred off the glass on this board"
+ },
+ "ha_concepts-material-light-tone#ltb_lv@rect480x320:D7": {
+  "issue": 3522,
+  "detail": "centred off the glass on this board"
+ },
+ "ha_concepts-material-light-tone#ltb_lv@round240:D7": {
+  "issue": 3522,
+  "detail": "centred off the glass on this board"
+ },
+ "ha_concepts-material-light-tone#ltb_lv@round466:D7": {
+  "issue": 3522,
+  "detail": "centred off the glass on this board"
+ },
+ "ha_concepts-material-media#pla_vol@docs:D2": {
+  "issue": 3519,
+  "detail": "toward max, stopping on the last pixel: reached 99, want 100"
+ },
+ "ha_concepts-material-media#pla_vol@rect320x240:D7": {
+  "issue": 3522,
+  "detail": "centred off the glass on this board"
+ },
+ "ha_concepts-material-media#pla_vol@rect480x320:D2": {
+  "issue": 3519,
+  "detail": "toward max, stopping on the last pixel: reached 99, want 100"
+ },
+ "ha_concepts-material-media#pla_vol@rect800x480:D2": {
+  "issue": 3519,
+  "detail": "toward max, stopping on the last pixel: reached 99, want 100"
+ },
+ "ha_concepts-material-media#pla_vol@round240:D7": {
+  "issue": 3522,
+  "detail": "centred off the glass on this board"
+ },
+ "ha_concepts-material-media#pla_vol@round466:D7": {
+  "issue": 3522,
+  "detail": "centred off the glass on this board"
+ },
+ "ha_concepts-material-media#plb_vol@docs:D2": {
+  "issue": 3519,
+  "detail": "toward max, stopping on the last pixel: reached 99, want 100"
+ },
+ "ha_concepts-material-media#plb_vol@rect320x240:D7": {
+  "issue": 3522,
+  "detail": "centred off the glass on this board"
+ },
+ "ha_concepts-material-media#plb_vol@rect480x320:D7": {
+  "issue": 3522,
+  "detail": "centred off the glass on this board"
+ },
+ "ha_concepts-material-media#plb_vol@rect800x480:D2": {
+  "issue": 3519,
+  "detail": "toward max, stopping on the last pixel: reached 99, want 100"
+ },
+ "ha_concepts-material-media#plb_vol@round240:D7": {
+  "issue": 3522,
+  "detail": "centred off the glass on this board"
+ },
+ "ha_concepts-material-media#plb_vol@round466:D7": {
+  "issue": 3522,
+  "detail": "centred off the glass on this board"
+ },
+ "ha_concepts-material-media#plc_vol@docs:D2": {
+  "issue": 3519,
+  "detail": "toward max, stopping on the last pixel: reached 99, want 100"
+ },
+ "ha_concepts-material-media#plc_vol@rect320x240:D7": {
+  "issue": 3522,
+  "detail": "centred off the glass on this board"
+ },
+ "ha_concepts-material-media#plc_vol@rect480x320:D7": {
+  "issue": 3522,
+  "detail": "centred off the glass on this board"
+ },
+ "ha_concepts-material-media#plc_vol@rect800x480:D2": {
+  "issue": 3519,
+  "detail": "toward max, stopping on the last pixel: reached 99, want 100"
+ },
+ "ha_concepts-material-media#plc_vol@round240:D7": {
+  "issue": 3522,
+  "detail": "centred off the glass on this board"
+ },
+ "ha_concepts-material-media#plc_vol@round466:D7": {
+  "issue": 3522,
+  "detail": "centred off the glass on this board"
+ },
+ "ha_widgets_light#desk.slider@rect480x320:D2": {
+  "issue": 3519,
+  "detail": "toward min, stopping on the last pixel: reached 1, want 0"
+ },
+ "ha_widgets_light#desk.slider@round240:D2": {
+  "issue": 3519,
+  "detail": "toward min, stopping on the last pixel: reached 1, want 0"
+ },
+ "mixer#ch1@round240:D7": {
+  "issue": 3522,
+  "detail": "an end lies off the glass on this board"
+ },
+ "mixer#ch1@round466:D7": {
+  "issue": 3522,
+  "detail": "an end lies off the glass on this board"
+ },
+ "mixer#eq_low@round240:R1": {
+  "issue": 3527,
+  "detail": "slow toward max: reached nothing, want 12; the press also reached fader"
+ },
+ "mixer#eq_low@round466:R1": {
+  "issue": 3527,
+  "detail": "slow toward max: reached nothing, want 12; the press also reached fader"
+ },
+ "pages_sheet#ch1@round240:D7": {
+  "issue": 3522,
+  "detail": "an end lies off the glass on this board"
+ },
+ "pages_sheet#ch1@round466:D7": {
+  "issue": 3522,
+  "detail": "an end lies off the glass on this board"
+ },
+ "touch_arbitration#blind@docs:D2": {
+  "issue": 3519,
+  "detail": "toward min, stopping on the last pixel: reached 1, want 0"
+ },
+ "touch_arbitration#blind@rect320x240:D2": {
+  "issue": 3519,
+  "detail": "toward min, stopping on the last pixel: reached 1, want 0"
+ },
+ "touch_arbitration#blind@rect480x320:D2": {
+  "issue": 3519,
+  "detail": "toward min, stopping on the last pixel: reached 1, want 0"
+ },
+ "touch_arbitration#blind@rect800x480:D2": {
+  "issue": 3519,
+  "detail": "toward min, stopping on the last pixel: reached 1, want 0"
+ },
+ "touch_arbitration#blind@round240:D2": {
+  "issue": 3519,
+  "detail": "toward min, stopping on the last pixel: reached 1, want 0"
+ },
+ "touch_arbitration#blind@round466:D7": {
+  "issue": 3522,
+  "detail": "an end lies off the glass on this board"
+ },
+ "touch_arbitration#hdrag@docs:D2": {
+  "issue": 3519,
+  "detail": "toward max, stopping on the last pixel: reached 99, want 100"
+ },
+ "window-blinds#tilt@rect480x320:D2": {
+  "issue": 3519,
+  "detail": "a tap on the max end's last pixel: reached nothing, want 90"
+ },
+ "window-blinds#tilt@rect800x480:D2": {
+  "issue": 3519,
+  "detail": "a tap on the max end's last pixel: reached nothing, want 90"
+ }
+}

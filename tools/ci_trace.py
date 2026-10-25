@@ -39,6 +39,7 @@ CHAIN = ("The renderer, built and rendered where a pointer is four bytes", "What
          "The browser simulator is assembled from the built module", "The same renderer, through the browser's WASI host",
          "One instance, held against the cold boot", "The 2x renderer, twice the layout and none of a panel's figures",
          "Resumed frames - a real drag, and minutes of them with no trap", "Taps, drags and scrolls through the renderer",
+         "Every example drag reaches both ends on every board",
          "The tree dump's internal judgements, only where they belong", "The virtual panel, and its bundle")
 
 
