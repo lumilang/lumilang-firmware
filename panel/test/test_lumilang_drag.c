@@ -4,7 +4,7 @@
  * and the grab area; and a knob's blend of turn and height by the finger's distance
  * from it (#1268). @req UI-57 @req UI-68
  *
- *     cd panel/test && cc -Wall -Wextra -Werror -o test_lumilang_drag test_lumilang_drag.c -I../main -lm && ./test_lumilang_drag
+ *     cd panel/test && cc -Wall -Wextra -Werror -o test_lumilang_drag test_lumilang_drag.c -I../../lumilang/engine -I../../lumilang/include -lm && ./test_lumilang_drag
  */
 #include <stdio.h>
 
@@ -516,6 +516,20 @@ static void grab_reverse(how_t m)
     yes(m.rev ? there.lo >= -1e-9 && back.hi <= 1e-9 : there.hi <= 1e-9 && back.lo >= -1e-9, "reversed mid-turn, the value reverses with the finger");
 }
 
+/* Circling just outside the ring, where the turn still leads, each way from twelve o'clock to the end of the sweep: it reaches that end. */
+static void ends(how_t how)
+{
+    for (double radii = 1.0; radii <= 1.2001; radii += 0.1) {
+        snprintf(ctx, sizeof ctx, "%s at %.1f radii: ", name(how), radii);
+        int count = arc(radii * BIG.d / 2, 270, 405);
+        trace(how, BIG, count, 23, 1, 0);
+        chk(val[count - 1], how.rev ? LO : HI, "clockwise to the sweep's end at 45 degrees reaches its end");
+        count = arc(radii * BIG.d / 2, 270, 135);
+        trace(how, BIG, count, 23, 1, 0);
+        chk(val[count - 1], how.rev ? HI : LO, "counter-clockwise to its start at 135 degrees reaches the other");
+    }
+}
+
 static void blend(void)
 {
     for (int mode = 0; mode < 4; mode++) {
@@ -527,6 +541,7 @@ static void blend(void)
         beside(m);
         for (double rho = 1.0; rho <= 1.1001; rho += 0.1) grab_circle(m, rho);
         grab_reverse(m);
+        ends(m);
     }
     ctx[0] = 0;
     beyond();
