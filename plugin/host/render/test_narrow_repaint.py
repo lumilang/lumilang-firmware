@@ -25,7 +25,7 @@ and the first step of each must stay within its bound, which the whole-area repa
   trend    a state that changes another key adds a sample the trace already holds: a flat trace repaints nothing (the
            network screen's trend, its whole 91 k px box on every message before).
   runs     a `shapes` group a patch shows or hides, holding repeats stored once as templates (boxes in even steps, ticks
-           turned by their index), repaints every instance, not the template's first alone; templates reading a key in
+           and closed polygons turned by their index), repaints every instance, not the template's first alone; templates reading a key in
            their `hidden`, `at` or `rotate` repaint the instances it changes, and nothing is stale.
 """
 import json
@@ -134,7 +134,8 @@ TREND = {"lumilang": 1, "id": "trend_sample", "root": {"type": "col", "width": "
     {"type": "line", "width": "fill", "height": "fill", "style": {"stroke_color": "accent", "stroke_width": 2},
      "poc_trend": {"value": {"$": "v"}, "min": 0, "max": 100}}]}}
 
-RUNS = {"lumilang": 1, "id": "template_runs", "classes": {"dot": {"background_color": "accent"}, "tick": {"stroke_color": "fg", "stroke_width": 2}},
+RUNS = {"lumilang": 1, "id": "template_runs", "classes": {"dot": {"background_color": "accent"}, "tick": {"stroke_color": "fg", "stroke_width": 2},
+                                                          "petal": {"fill_color": "accent"}},
         "root": {"type": "box", "width": "fill", "height": "fill", "children": [
             {"type": "shapes", "width": "90%", "height": "40%", "at": [50, 30], "hidden": {"$": "show", "eq": 0}, "children": [
                 {"type": "repeat", "count": 6, "children": [
@@ -146,7 +147,10 @@ RUNS = {"lumilang": 1, "id": "template_runs", "classes": {"dot": {"background_co
                 {"type": "repeat", "count": 6, "children": [
                     {"type": "box", "class": "dot", "width": 6, "height": 6, "at": [{"expr": "10 + 15 * i + shift"}, 85]}]},
                 {"type": "repeat", "count": 8, "children": [
-                    {"type": "line", "class": "tick", "points": [[50, 0], [50, 12]], "rotate": {"expr": "i * 45 + turn"}}]}]}]}}
+                    {"type": "line", "class": "tick", "points": [[50, 0], [50, 12]], "rotate": {"expr": "i * 45 + turn"}}]},
+                {"type": "repeat", "count": 6, "children": [
+                    {"type": "polygon", "class": "petal", "points": [[40, 0], [48, 0], [48, 14], [40, 14], [38, 7]],
+                     "rotate": {"expr": "i * 60 + turn"}, "hidden": {"expr": "lvl <= i"}}]}]}]}}
 
 READS = {"show": 1, "lvl": 2, "shift": 0, "turn": 0}
 

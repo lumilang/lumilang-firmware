@@ -935,14 +935,18 @@ static void a_shared_turn_is_computed_once(void)
 }
 
 /* @req UI-59: 32 turned records (packed points, 64 cos and sin keys, past the trig memo's 16) drawn in four bands
- * project once, so the later bands compute no turn (#3205). */
+ * project once, so the later bands compute no turn (#3205). Written out: a repeat of them is a template, which
+ * the panel's frame places once a refresh (lvmock places every band). */
 static void turned_records_project_once(void)
 {
-    static const char *doc = "{\"lumilang\":1,\"classes\":{\"p\":{\"fill_color\":\"ok\"}},\"root\":{\"type\":\"box\","
-                             "\"width\":200,\"height\":200,\"children\":[{\"type\":\"shapes\",\"id\":\"meter\",\"width\":100,"
-                             "\"height\":100,\"children\":[{\"type\":\"repeat\",\"count\":16,\"as\":\"k\",\"children\":["
-                             "{\"type\":\"repeat\",\"count\":2,\"children\":[{\"type\":\"polygon\",\"class\":\"p\","
-                             "\"points\":[[45,5],[55,5],[50,15]],\"rotate\":{\"expr\":\"k * 22.5 + i * 7.3\"}}]}]}]}]}}";
+    static char doc[4096];
+    int at = snprintf(doc, sizeof doc, "{\"lumilang\":1,\"classes\":{\"p\":{\"fill_color\":\"ok\"}},\"root\":{\"type\":\"box\","
+                      "\"width\":200,\"height\":200,\"children\":[{\"type\":\"shapes\",\"id\":\"meter\",\"width\":100,\"height\":100,\"children\":[");
+    for (int outer = 0; outer < 16; outer++)
+        for (int inner = 0; inner < 2; inner++)
+            at += snprintf(doc + at, sizeof doc - (size_t) at, "%s{\"type\":\"polygon\",\"class\":\"p\",\"points\":[[45,5],[55,5],[50,15]],"
+                           "\"rotate\":%g}", outer || inner ? "," : "", outer * 22.5 + inner * 7.3);
+    snprintf(doc + at, sizeof doc - (size_t) at, "]}]}}");
     luminode_pack_points = true;
     lv_obj_t *meter = meter_laid_out(doc, "{}");
     luminode_pack_points = false;
@@ -1286,6 +1290,8 @@ static void patch_trail(const char *doc, const char *state, const char *const *t
 #define SPOKE_HIDING(ROTATE, HIDDEN) "{\"type\":\"line\",\"class\":\"l\",\"points\":[[50,10],[50,40]],\"rotate\":{\"expr\":\"" ROTATE \
     "\"},\"hidden\":{\"expr\":\"" HIDDEN "\"}}"
 #define TURNED_BAR(ROTATE) "{\"type\":\"box\",\"width\":8,\"height\":8,\"class\":\"c\",\"at\":{\"x\":30,\"y\":30},\"rotate\":{\"expr\":\"" ROTATE "\"}}"
+#define PETAL(ROTATE, HIDDEN) "{\"type\":\"polygon\",\"class\":\"c\",\"points\":[[30,20],[38,20],[38,34],[30,34],[28,27]],\"rotate\":{\"expr\":\"" ROTATE \
+    "\"},\"hidden\":{\"expr\":\"" HIDDEN "\"}}"
 #define WIDE(W) "{\"type\":\"box\",\"class\":\"c\",\"height\":8,\"at\":{\"x\":30,\"y\":30},\"width\":{\"expr\":\"" W "\"}}"
 
 /* @req UI-59: a repeat whose `at`, `hidden` or `rotate` reads state or a bound value is one template, re-read when the
@@ -1347,6 +1353,11 @@ static void a_repeat_that_reads_is_a_template(void)
           BAR_DOC("{\"type\":\"repeat\",\"count\":5,\"children\":[" TURNED_BAR("i * 33.75") "]}"),
           BAR_DOC(TURNED_BAR("0 * 33.75") "," TURNED_BAR("1 * 33.75") "," TURNED_BAR("2 * 33.75") "," TURNED_BAR("3 * 33.75") "," TURNED_BAR("4 * 33.75")),
           "{\"lvl\":2}", { "{\"lvl\":5}" } },
+        { "a closed polygon turned and hidden by its index",
+          BAR_DOC("{\"type\":\"repeat\",\"count\":5,\"children\":[" PETAL("i * 40", "i < lvl") "]}"),
+          BAR_DOC(PETAL("0 * 40", "0 < lvl") "," PETAL("1 * 40", "1 < lvl") "," PETAL("2 * 40", "2 < lvl") "," PETAL("3 * 40", "3 < lvl") ","
+                  PETAL("4 * 40", "4 < lvl")),
+          "{\"lvl\":2}", { "{\"lvl\":4}", "{\"lvl\":0}", "{\"lvl\":6}" } },
         { "sized by its index",
           BAR_DOC("{\"type\":\"repeat\",\"count\":5,\"children\":[" WIDE("4 + i * 3") "]}"),
           BAR_DOC(WIDE("4 + 0 * 3") "," WIDE("4 + 1 * 3") "," WIDE("4 + 2 * 3") "," WIDE("4 + 3 * 3") "," WIDE("4 + 4 * 3")),
