@@ -205,32 +205,31 @@ static lv_obj_t *build_value(lv_obj_t *scr, const char *time_s)
     return col;
 }
 
-/* One key. lv_button_create() brings LVGL's theme with it, so the parts the
- * theme reaches - the pressed state, the shadow - are overwritten here, which
- * is what a hand-written key has to do too. */
+/* One key: a plain object, whose theme card look - fill, border, radius,
+ * padding - is overwritten here, which is what a hand-written key has to do too. */
 static void build_key(lv_obj_t *row, int i)
 {
-    lv_obj_t *b = lv_button_create(row);
-    lv_obj_remove_flag(b, LV_OBJ_FLAG_SCROLLABLE | LV_OBJ_FLAG_CLICKABLE);
-    lv_obj_set_style_bg_color(b, C(TOK_SURFACE2), LV_PART_MAIN);
-    lv_obj_set_style_bg_opa(b, LV_OPA_COVER, LV_PART_MAIN);
-    lv_obj_set_style_text_color(b, C(TOK_FG), LV_PART_MAIN);
-    lv_obj_set_style_shadow_width(b, 0, LV_PART_MAIN);
-    lv_obj_set_style_bg_color(b, C(TOK_SURFACE3), LV_PART_MAIN | LV_STATE_PRESSED);
-    lv_obj_set_style_pad_all(b, 0, LV_PART_MAIN);
-    lv_obj_set_style_radius(b, PX_0_9MM, LV_PART_MAIN);
+    lv_obj_t *key = lv_obj_create(row);
+    lv_obj_remove_flag(key, LV_OBJ_FLAG_SCROLLABLE | LV_OBJ_FLAG_CLICKABLE);
+    lv_obj_set_style_bg_color(key, C(TOK_SURFACE2), LV_PART_MAIN);
+    lv_obj_set_style_bg_opa(key, LV_OPA_COVER, LV_PART_MAIN);
+    lv_obj_set_style_text_color(key, C(TOK_FG), LV_PART_MAIN);
+    lv_obj_set_style_shadow_width(key, 0, LV_PART_MAIN);
+    lv_obj_set_style_bg_color(key, C(TOK_SURFACE3), LV_PART_MAIN | LV_STATE_PRESSED);
+    lv_obj_set_style_pad_all(key, 0, LV_PART_MAIN);
+    lv_obj_set_style_radius(key, PX_0_9MM, LV_PART_MAIN);
     /* The `key` class carries an outline as well as a fill; the label lumilang makes for the text takes only its
      * text paint (UI-19). */
-    lv_obj_set_style_border_color(b, C(TOK_OUTLINE), LV_PART_MAIN);
-    lv_obj_set_style_border_width(b, 1, LV_PART_MAIN);
-    lv_obj_set_style_opa(b, 255, LV_PART_MAIN);
-    lv_obj_set_style_text_font(b, &hearth_title_22, LV_PART_MAIN);
-    lv_obj_set_size(b, PX_14MM, PX_9MM);
+    lv_obj_set_style_border_color(key, C(TOK_OUTLINE), LV_PART_MAIN);
+    lv_obj_set_style_border_width(key, 1, LV_PART_MAIN);
+    lv_obj_set_style_opa(key, 255, LV_PART_MAIN);
+    lv_obj_set_style_text_font(key, &hearth_title_22, LV_PART_MAIN);
+    lv_obj_set_size(key, PX_14MM, PX_9MM);
     s_nodes++;
 
     char t[8];
     snprintf(t, sizeof(t), "%d", i % 10);
-    lv_obj_t *digit = raw_text_create(b);
+    lv_obj_t *digit = raw_text_create(key);
     lv_obj_remove_flag(digit, LV_OBJ_FLAG_SCROLLABLE);
     raw_text_set(digit, t);
     lv_obj_center(digit);

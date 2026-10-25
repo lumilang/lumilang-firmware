@@ -12,7 +12,6 @@
 static const char *class_name(const lv_obj_t *o)
 {
     const lv_obj_class_t *c = lv_obj_get_class(o);
-    if (c == &lv_button_class) return "button";
     if (c == &lv_image_class)  return "image";
     if (c == &lv_obj_class)    return "obj";
     return "other";
