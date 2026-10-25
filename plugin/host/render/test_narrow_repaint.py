@@ -24,6 +24,8 @@ and the first step of each must stay within its bound, which the whole-area repa
            value is patched, the list's rows realised again where it stands, a hugging list too; no screen rebuild.
   trend    a state that changes another key adds a sample the trace already holds: a flat trace repaints nothing (the
            network screen's trend, its whole 91 k px box on every message before).
+  runs     a `shapes` group a patch shows or hides, holding repeats stored once as templates (boxes in even steps, ticks
+           turned by their index), repaints every instance, not the template's first alone.
 """
 import json
 import sys
@@ -131,6 +133,14 @@ TREND = {"lumilang": 1, "id": "trend_sample", "root": {"type": "col", "width": "
     {"type": "line", "width": "fill", "height": "fill", "style": {"stroke_color": "accent", "stroke_width": 2},
      "poc_trend": {"value": {"$": "v"}, "min": 0, "max": 100}}]}}
 
+RUNS = {"lumilang": 1, "id": "template_runs", "classes": {"dot": {"background_color": "accent"}, "tick": {"stroke_color": "fg", "stroke_width": 2}},
+        "root": {"type": "box", "width": "fill", "height": "fill", "children": [
+            {"type": "shapes", "width": "90%", "height": "40%", "at": [50, 30], "hidden": {"$": "show", "eq": 0}, "children": [
+                {"type": "repeat", "count": 6, "children": [
+                    {"type": "box", "class": "dot", "width": 12, "height": 12, "at": [{"expr": "10 + 15 * i"}, 30]}]},
+                {"type": "repeat", "count": 8, "children": [
+                    {"type": "line", "class": "tick", "points": [[50, 0], [50, 20]], "rotate": {"expr": "i * 45"}}]}]}]}}
+
 # name, document, [(state before, state after, the area the step may invalidate or None)]
 CASES = [
     ("lines", LINES, [({"v": 30}, {"v": 31}, 4 * 106 * 320 // 3), ({"v": 30}, {"v": 70}, None), ({"v": 70}, {"v": 12}, None)]),
@@ -145,6 +155,7 @@ CASES = [
                         (dict(TAGS, level=2), TAGS, 8000), (TAGS, dict(TAGS, dir=1), 8000), (dict(TAGS, dir=1), TAGS, 8000)]),
     ("lists", LISTS, LIST_STEPS),
     ("trend", TREND, [({"v": 40, "note": "a"}, {"v": 40, "note": "b"}, 2000)]),
+    ("runs", RUNS, [({"show": 0}, {"show": 1}, None), ({"show": 1}, {"show": 0}, None)]),
 ]
 
 
