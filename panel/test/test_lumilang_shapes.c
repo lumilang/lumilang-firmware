@@ -1283,6 +1283,10 @@ static void patch_trail(const char *doc, const char *state, const char *const *t
     "\"hidden\":{\"expr\":\"" HIDDEN "\"}}"
 #define STEPPED(N) "{\"expr\":\"10 + step * " N "\"}"
 #define SPOKE(ROTATE) "{\"type\":\"line\",\"class\":\"l\",\"points\":[[50,10],[50,40]],\"rotate\":{\"expr\":\"" ROTATE "\"}}"
+#define SPOKE_HIDING(ROTATE, HIDDEN) "{\"type\":\"line\",\"class\":\"l\",\"points\":[[50,10],[50,40]],\"rotate\":{\"expr\":\"" ROTATE \
+    "\"},\"hidden\":{\"expr\":\"" HIDDEN "\"}}"
+#define TURNED_BAR(ROTATE) "{\"type\":\"box\",\"width\":8,\"height\":8,\"class\":\"c\",\"at\":{\"x\":30,\"y\":30},\"rotate\":{\"expr\":\"" ROTATE "\"}}"
+#define WIDE(W) "{\"type\":\"box\",\"class\":\"c\",\"height\":8,\"at\":{\"x\":30,\"y\":30},\"width\":{\"expr\":\"" W "\"}}"
 
 /* @req UI-59: a repeat whose `at`, `hidden` or `rotate` reads state or a bound value is one template, re-read when the
  * value moves: it draws what its instances written out draw and invalidates the areas they invalidate. */
@@ -1303,7 +1307,52 @@ static void a_repeat_that_reads_is_a_template(void)
           BAR_DOC("{\"type\":\"repeat\",\"count\":5,\"children\":[" SPOKE("turn + 30 * i") "]}"),
           BAR_DOC(SPOKE("turn + 0") "," SPOKE("turn + 30") "," SPOKE("turn + 60") "," SPOKE("turn + 90") "," SPOKE("turn + 120")),
           "{\"turn\":10}", { "{\"turn\":40}", "{\"turn\":40}", "{\"turn\":0}" } },
+        { "turned by a line of its index",
+          BAR_DOC("{\"type\":\"repeat\",\"count\":5,\"children\":[" SPOKE("i * 33.75 - 135") "]}"),
+          BAR_DOC(SPOKE("0 * 33.75 - 135") "," SPOKE("1 * 33.75 - 135") "," SPOKE("2 * 33.75 - 135") "," SPOKE("3 * 33.75 - 135") ","
+                  SPOKE("4 * 33.75 - 135")),
+          "{\"lvl\":2}", { "{\"lvl\":5}", "{\"lvl\":5}" } },
+        { "turned by a line of both its indexes",
+          BAR_DOC("{\"type\":\"repeat\",\"count\":3,\"as\":\"k\",\"children\":[{\"type\":\"repeat\",\"count\":4,\"children\":["
+                  SPOKE("(k * 4 + i) * 6.75 - 135") "]}]}"),
+          BAR_DOC(SPOKE("0 * 6.75 - 135") "," SPOKE("1 * 6.75 - 135") "," SPOKE("2 * 6.75 - 135") "," SPOKE("3 * 6.75 - 135") ","
+                  SPOKE("4 * 6.75 - 135") "," SPOKE("5 * 6.75 - 135") "," SPOKE("6 * 6.75 - 135") "," SPOKE("7 * 6.75 - 135") ","
+                  SPOKE("8 * 6.75 - 135") "," SPOKE("9 * 6.75 - 135") "," SPOKE("10 * 6.75 - 135") "," SPOKE("11 * 6.75 - 135")),
+          "{\"lvl\":2}", { "{\"lvl\":5}" } },
+        { "turned by a line of one index and bent by the other",
+          BAR_DOC("{\"type\":\"repeat\",\"count\":3,\"as\":\"k\",\"children\":[{\"type\":\"repeat\",\"count\":4,\"children\":["
+                  SPOKE("(k * 5 + i) * 6.75") "]}]}"),
+          BAR_DOC(SPOKE("0 * 6.75") "," SPOKE("1 * 6.75") "," SPOKE("2 * 6.75") "," SPOKE("3 * 6.75") "," SPOKE("5 * 6.75") ","
+                  SPOKE("6 * 6.75") "," SPOKE("7 * 6.75") "," SPOKE("8 * 6.75") "," SPOKE("10 * 6.75") "," SPOKE("11 * 6.75") ","
+                  SPOKE("12 * 6.75") "," SPOKE("13 * 6.75")),
+          "{\"lvl\":2}", { "{\"lvl\":5}" } },
+        { "turned by a step a float cannot add",
+          BAR_DOC("{\"type\":\"repeat\",\"count\":9,\"children\":[" SPOKE("i * 0.1 + 0.07") "]}"),
+          BAR_DOC(SPOKE("0 * 0.1 + 0.07") "," SPOKE("1 * 0.1 + 0.07") "," SPOKE("2 * 0.1 + 0.07") "," SPOKE("3 * 0.1 + 0.07") ","
+                  SPOKE("4 * 0.1 + 0.07") "," SPOKE("5 * 0.1 + 0.07") "," SPOKE("6 * 0.1 + 0.07") "," SPOKE("7 * 0.1 + 0.07") ","
+                  SPOKE("8 * 0.1 + 0.07")),
+          "{\"lvl\":2}", { "{\"lvl\":5}" } },
+        { "turned by a line and hidden by its index",
+          BAR_DOC("{\"type\":\"repeat\",\"count\":7,\"children\":[" SPOKE_HIDING("i * 20", "i % 3 == 1") "]}"),
+          BAR_DOC(SPOKE_HIDING("0 * 20", "0 % 3 == 1") "," SPOKE_HIDING("1 * 20", "1 % 3 == 1") "," SPOKE_HIDING("2 * 20", "2 % 3 == 1") ","
+                  SPOKE_HIDING("3 * 20", "3 % 3 == 1") "," SPOKE_HIDING("4 * 20", "4 % 3 == 1") "," SPOKE_HIDING("5 * 20", "5 % 3 == 1") ","
+                  SPOKE_HIDING("6 * 20", "6 % 3 == 1")),
+          "{\"lvl\":2}", { "{\"lvl\":5}", "{\"lvl\":0}" } },
+        { "hidden by its index and a key",
+          BAR_DOC("{\"type\":\"repeat\",\"count\":6,\"children\":[" SPOKE_HIDING("i * 20", "i < lvl") "]}"),
+          BAR_DOC(SPOKE_HIDING("0 * 20", "0 < lvl") "," SPOKE_HIDING("1 * 20", "1 < lvl") "," SPOKE_HIDING("2 * 20", "2 < lvl") ","
+                  SPOKE_HIDING("3 * 20", "3 < lvl") "," SPOKE_HIDING("4 * 20", "4 < lvl") "," SPOKE_HIDING("5 * 20", "5 < lvl")),
+          "{\"lvl\":2}", { "{\"lvl\":4}", "{\"lvl\":0}" } },
+        { "box that turns by a line, which a box does not use",
+          BAR_DOC("{\"type\":\"repeat\",\"count\":5,\"children\":[" TURNED_BAR("i * 33.75") "]}"),
+          BAR_DOC(TURNED_BAR("0 * 33.75") "," TURNED_BAR("1 * 33.75") "," TURNED_BAR("2 * 33.75") "," TURNED_BAR("3 * 33.75") "," TURNED_BAR("4 * 33.75")),
+          "{\"lvl\":2}", { "{\"lvl\":5}" } },
+        { "sized by its index",
+          BAR_DOC("{\"type\":\"repeat\",\"count\":5,\"children\":[" WIDE("4 + i * 3") "]}"),
+          BAR_DOC(WIDE("4 + 0 * 3") "," WIDE("4 + 1 * 3") "," WIDE("4 + 2 * 3") "," WIDE("4 + 3 * 3") "," WIDE("4 + 4 * 3")),
+          "{\"lvl\":2}", { "{\"lvl\":5}" } },
     };
+    luminode_pack_points = true;   /* as the panel parses: a line's points are packed, which a template record needs */
     for (size_t index = 0; index < sizeof cases / sizeof cases[0]; index++) {
         static char run[4096], written[4096];
         int patches = 0;
@@ -1316,6 +1365,7 @@ static void a_repeat_that_reads_is_a_template(void)
         if (!*run || strcmp(run, written)) broke("%s\n    written out %s", run, written);
         else passed();
     }
+    luminode_pack_points = false;
     long hidden = (built_bytes(BAR_DOC("{\"type\":\"repeat\",\"count\":16,\"children\":[" BAR("{\"expr\":\"10 + 5 * i\"}", "lvl <= i") "]}"))
                  - built_bytes(BAR_DOC("{\"type\":\"repeat\",\"count\":4,\"children\":[" BAR("{\"expr\":\"10 + 5 * i\"}", "lvl <= i") "]}"))) / 12;
     start("one hidden by a bound value holds a bit, 1 B at most, an instance");

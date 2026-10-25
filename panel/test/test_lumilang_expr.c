@@ -940,6 +940,73 @@ static void constant_folding(void)
     }
 }
 
+/* The instance's own index `k` (an outer one) as a name, for index_classes(). */
+static double outer_lookup(void *user, const char *name, unsigned length, bool *found)
+{
+    *found = length == 1 && name[0] == 'k';
+    return *found ? (double) *(const int *) user : 0.0;
+}
+
+/* The class of `src` over names `k` (the outer index) and `n` (its count), and the float it reads at `k`, `i`. */
+static int class_of(const char *src, lumiexpr_t *code)
+{
+    uint8_t index = 0, total = 0;
+    if (lumiexpr_compile(src, strlen(src), code) != LUMIEXPR_OK) return -1;
+    for (uint8_t name_at = 0; name_at < code->n_names; name_at++) {
+        unsigned length;
+        const char *name = lumiexpr_name(code, name_at, &length);
+        if (length == 1 && name[0] == 'k') index |= (uint8_t) (1u << name_at);
+        if (length == 1 && name[0] == 'n') total |= (uint8_t) (1u << name_at);
+    }
+    return lumiexpr_index_class(code, index, total);
+}
+
+/* @req UI-59: an expression of a repeat's instances is SAME on each, LINEAR in their index with every step exact, or
+ * VARIES; a LINEAR one reads, at every instance, the float its first two readings step to. */
+static void index_classes(void)
+{
+    static const struct { const char *src; int want; } table[] = {
+        { "i * 6.75 - 135", LUMIEXPR_LINEAR }, { "(k * 13 + i) * 6.75 - 135", LUMIEXPR_LINEAR }, { "i * 3", LUMIEXPR_LINEAR },
+        { "0 - i * 0.5 + 7", LUMIEXPR_LINEAR }, { "-(k * 11 + i) * 3", LUMIEXPR_LINEAR }, { "i * 33.75", LUMIEXPR_LINEAR },
+        { "7", LUMIEXPR_SAME }, { "n * 2 + 1", LUMIEXPR_SAME }, { "x * 2", LUMIEXPR_SAME }, { "12 > 3 ? 4 : 5", LUMIEXPR_SAME },
+        { "i * i", LUMIEXPR_VARIES }, { "i * k", LUMIEXPR_VARIES }, { "(i + 1) * (i + 2)", LUMIEXPR_VARIES }, { "i * 0.1", LUMIEXPR_VARIES },
+        { "i / 2", LUMIEXPR_VARIES }, { "i % 5", LUMIEXPR_VARIES }, { "i > 3", LUMIEXPR_VARIES }, { "floor(i * 0.5)", LUMIEXPR_VARIES },
+        { "x + i", LUMIEXPR_VARIES }, { "tick", LUMIEXPR_VARIES }, { "i * 16777216 + 0.5", LUMIEXPR_VARIES }, { "i * 3mm", LUMIEXPR_VARIES },
+        { "(k * 13 + i) * 6.75 - 135.1", LUMIEXPR_VARIES }, { "min(i, 3)", LUMIEXPR_VARIES },
+    };
+    for (size_t row = 0; row < sizeof table / sizeof table[0]; row++) {
+        lumiexpr_t code;
+        ok(class_of(table[row].src, &code) == table[row].want, table[row].src);
+        lumiexpr_free(&code);
+    }
+    /* random lines of both indexes: a LINEAR one, whose second index agrees (k steps by 4 i), reads base + t x step at
+     * every instance t = 4 k + i, bit for bit; some are LINEAR and some are not */
+    static const char *const steps[] = { "6.75", "0.1", "0.3", "33.75", "1.5", "7", "0.0625", "360", "1.1", "2.5", "0.0001" };
+    static const char *const bases[] = { "135", "0 - 90", "0.5", "0.07", "1000", "0" };
+    unsigned seed = 4321;
+    int linear = 0, other = 0;
+    for (int line = 0; line < 400; line++) {
+        char src[96];
+        seed = seed * 1103515245u + 12345u;
+        const char *step = steps[(seed >> 8) % 11], *base = bases[(seed >> 16) % 6];
+        snprintf(src, sizeof src, "(k * 4 + i) * %s + %s", step, base);
+        lumiexpr_t code;
+        if (class_of(src, &code) != LUMIEXPR_LINEAR) { other++; lumiexpr_free(&code); continue; }
+        linear++;
+        float values[12];
+        for (int at = 0; at < 12; at++) {
+            int outer = at / 4;
+            values[at] = (float) lumiexpr_eval(&code, at % 4, 4, 0, outer_lookup, &outer);
+        }
+        float first = values[0], step_by = values[1] - values[0];
+        bool same = true;
+        for (int at = 0; at < 12; at++) same &= !memcmp(&values[at], &(float[]){ first + (float) at * step_by }, sizeof(float));
+        ok(same, src);
+        lumiexpr_free(&code);
+    }
+    ok(linear > 50 && other > 50, "the random lines are both LINEAR and not");
+}
+
 static double yaw_is_10(void *user, const char *name, unsigned len, bool *found)
 {
     (void) user;
@@ -1386,6 +1453,7 @@ static void integer_tier_random(void)
 int main(void)
 {
     constant_folding();
+    index_classes();
     arithmetic();
     comparisons();
     precedence_chain();
