@@ -183,6 +183,41 @@ static void precedence_chain(void)
            "explicit grouping of the false-branch ternary");
 }
 
+/* `||` and `&&` give the operand that decides, JavaScript's way; both sides always run. @req UI-133 */
+static void logical_operators(void)
+{
+    static const struct { const char *src; double want; } golden[] = {
+        { "5 || 7", 5 }, { "0 || 7", 7 }, { "0 || 0", 0 }, { "-3 || 7", -3 }, { "0.5 || 7", 0.5 },
+        { "5 && 7", 7 }, { "0 && 7", 0 }, { "5 && 0", 0 }, { "0 && 0", 0 },
+        { "1 == 1 || 1 == 2", 1 }, { "1 == 2 || 2 == 2", 1 }, { "1 == 2 || 2 == 3", 0 },
+        { "1 < 2 && 2 < 3", 1 }, { "1 < 2 && 3 < 2", 0 },
+        { "0 || 0 || 9", 9 }, { "4 || 0 || 9", 4 }, { "2 && 3 && 4", 4 }, { "2 && 0 && 4", 0 },
+        { "0 || 2 && 3", 3 }, { "5 || 2 && 3", 5 }, { "0 && 2 || 3", 3 }, { "2 && 3 || 4", 3 },
+        { "1 + 1 || 9", 2 }, { "0 + 0 || 2 * 3", 6 }, { "10 % 5 || 4", 4 },
+        { "1 < 2 == 1 || 7", 1 }, { "0 == 1 || 7", 7 },
+        { "1 ? 0 || 4 : 9", 4 }, { "0 || 0 ? 1 : 2", 2 }, { "0 || 3 ? 1 : 2", 1 }, { "1 ? 2 : 0 || 5", 2 }, { "0 ? 2 : 0 || 5", 5 },
+        { "max(0 || 2, 1)", 2 }, { "-0 || 8", 8 }, { "-(0 || 3)", -3 },
+    };
+    for (size_t case_index = 0; case_index < sizeof golden / sizeof golden[0]; case_index++)
+        ok_near(eval_str(golden[case_index].src, 0, 0, NULL, NULL), golden[case_index].want, 0, golden[case_index].src);
+    fixture_var_t keys[] = { { "level", 0 }, { "set", 30 }, { "huge", 1e308 }, { NULL, 0 } };
+    ok_near(eval_str("level || 50", 0, 0, lookup_fixture, keys), 50, 0, "a key reading 0 takes the fallback");
+    ok_near(eval_str("absent || 50", 0, 0, lookup_fixture, keys), 50, 0, "a name the lookup cannot find reads 0 and takes the fallback");
+    ok_near(eval_str("set || 50", 0, 0, lookup_fixture, keys), 30, 0, "a key with a reading keeps it");
+    ok_near(eval_str("absent && set", 0, 0, lookup_fixture, keys), 0, 0, "a name the lookup cannot find reads 0 and stops an and");
+    ok_near(eval_str("huge * 10 || 7", 0, 0, lookup_fixture, keys), 0, 0, "an infinity inside is true, and leaves the evaluator as 0");
+    ok(!signbit(eval_str("0 || 0", 0, 0, NULL, NULL)), "0 || 0 is +0");
+    ok(signbit(eval_str("-0 && 4", 0, 0, NULL, NULL)) == signbit(eval_str("-0 ? 4 : -0", 0, 0, NULL, NULL)), "a -0 that stops an and stays -0, as a ternary leaves it");
+    lumiexpr_t compiled;
+    ok(lumiexpr_compile("a || b || c", 11, &compiled) == LUMIEXPR_OK && compiled.n_instr == 5, "a || b || c is three reads and two operators");
+    lumiexpr_free(&compiled);
+    ok(lumiexpr_compile("a == 1 || b", 11, &compiled) == LUMIEXPR_OK && compiled.n_instr == 5, "a == 1 || b: the comparison binds first");
+    lumiexpr_free(&compiled);
+    static const char *const refused[] = { "1 |", "1 | 2", "1 & 2", "|| 1", "1 ||", "1 && ", "1 ||| 2", "1 ?? 2", "!1" };
+    for (size_t case_index = 0; case_index < sizeof refused / sizeof refused[0]; case_index++)
+        ok(lumiexpr_compile(refused[case_index], strlen(refused[case_index]), &compiled) == LUMIEXPR_E_SYNTAX, refused[case_index]);
+}
+
 /* ------------------------------------------------------------ functions - */
 
 static void functions(void)
@@ -610,6 +645,13 @@ static void tickq_fast_path(void)
     tickq_ab("wrap(g.uptime*0.09 - x, 360) < 30", 0, 0, 123456, fx, x11090,
              0.0, true, "INT x Q, Q - INT, then wrap and compare (a boolean: exact either way)");
 
+    fixture_var_t half[] = { { "x", 0.5 }, { "y", 0 }, { NULL, 0 } };
+    tickq_ab("floor(g.uptime/150) % 3 || 7", 0, 0, 123456, NULL, NULL, 0.0, true, "an or over INT values");
+    tickq_ab("y || g.uptime % 1000 * 0.01", 0, 0, 123456, fx, half, 0.01, true, "an or whose fallback is a Q");
+    tickq_ab("x || g.uptime % 9", 0, 0, 123456, fx, half, 0.0, true, "an or whose first is a Q and decides");
+    tickq_ab("x && g.uptime % 9", 0, 0, 123456, fx, half, 0.0, true, "an and takes the second as its own type");
+    tickq_ab("y && g.uptime % 9 || 4", 0, 0, 123456, fx, half, 0.0, true, "an and, then an or");
+
     /* What the boundary excludes - still correct (forced-double is exactly what lumiexpr_run_d() always gave),
      * just not accelerated. */
     tickq_ab("(g.uptime * 0.001) * 0.5", 0, 0, TICKQ_BIG_TICK, NULL, NULL, 0.0, false, "Q x Q multiply leaves the tier");
@@ -841,6 +883,7 @@ static void fixture_parity(void)
         { "i % 5 == 0 ? clamp(cos(i * 360 / total) * 0.5 + 0.5, 0, 1) : 0", 20 },
         { "clamp(map(level, 0, 100, 0, 1), 0, 1)", 9 },
         { "wrap(atan2(ty, tx) - beam, 360)", 7 },
+        { "level || 50", 3 }, { "a || b && c == d", 7 }, { "a ? b || c : d && e", 8 },
     };
     for (size_t k = 0; k < sizeof(fixtures) / sizeof(fixtures[0]); k++) {
         lumiexpr_t e;
@@ -1347,6 +1390,13 @@ static void integer_tier(void)
         { "-i - 0", 0, 0, 0, 0 },
         { "floor(-i)", 0, 0, 0, 0 },
         { "x > 1 ? 5 : -i", 0, 0, 0, 0 },
+        { "x || y", 0, 0, 8, 1 },
+        { "x || i", 5, 3, 0, 1 },
+        { "x && y + 1", 0, 2, 5, 1 },
+        { "i > 2 && x || y", 3, 0, 4, 1 },
+        { "-i || 0", 0, 0, 0, 0 },                     /* the fallback is -0 */
+        { "-i && 3", 0, 0, 0, 0 },                     /* the stopped and is -0 */
+        { "i || x", 0, 0.5, 0, 0 },                    /* a name that is no integer */
         { "min(0, -i)", 0, 0, 0, 0 },
         { "clamp(-i, 0, 1)", 0, 0, 0, 0 },
         { "round(x)", 0, 8388607, 0, 1 },
@@ -1387,21 +1437,21 @@ static uint32_t next_random(uint32_t *seed) { return *seed = *seed * 1103515245u
 static bool random_step(char stack[][600], int *depth, unsigned random)
 {
     static const char *const atom[] = { "i", "total", "x", "y", "0", "1", "3", "7", "12", "4096", "8388607", "16777215" };
-    static const char *const binary_operators[] = { "+", "-", "*", "%", "==", "!=", "<", ">", "<=", ">=", "/" };
+    static const char *const binary_operators[] = { "+", "-", "*", "%", "==", "!=", "<", ">", "<=", ">=", "/", "||", "&&" };
     static const char *const one_operand_functions[] = { "floor", "ceil", "round", "abs", "sign", "-", "sqrt" };
     static const char *const two_operand_functions[] = { "min", "max", "wrap" };
     char text[2000];
-    unsigned choice = random / 3 % 16;
+    unsigned choice = random / 3 % 18;
     if (*depth < 2 || (random % 3 == 0 && *depth < 24)) return put600(stack[(*depth)++], atom[random / 3 % 12]);
     if (random % 3 == 2) {
         snprintf(text, sizeof text, "%s(%s)", one_operand_functions[random / 3 % 7], stack[*depth - 1]);
         return put600(stack[*depth - 1], text);
     }
-    if (choice < 11) snprintf(text, sizeof text, "(%s %s %s)", stack[*depth - 2], binary_operators[choice], stack[*depth - 1]);
-    else if (choice < 14) snprintf(text, sizeof text, "%s(%s, %s)", two_operand_functions[choice - 11], stack[*depth - 2], stack[*depth - 1]);
+    if (choice < 13) snprintf(text, sizeof text, "(%s %s %s)", stack[*depth - 2], binary_operators[choice], stack[*depth - 1]);
+    else if (choice < 16) snprintf(text, sizeof text, "%s(%s, %s)", two_operand_functions[choice - 13], stack[*depth - 2], stack[*depth - 1]);
     else if (*depth < 3) snprintf(text, sizeof text, "(%s - %s)", stack[*depth - 2], stack[*depth - 1]);
     else {
-        snprintf(text, sizeof text, choice == 14 ? "(%s ? %s : %s)" : "clamp(%s, %s, %s)", stack[*depth - 3], stack[*depth - 2],
+        snprintf(text, sizeof text, choice == 16 ? "(%s ? %s : %s)" : "clamp(%s, %s, %s)", stack[*depth - 3], stack[*depth - 2],
                  stack[*depth - 1]);
         (*depth)--;
     }
@@ -1457,6 +1507,7 @@ int main(void)
     arithmetic();
     comparisons();
     precedence_chain();
+    logical_operators();
     functions();
     math_functions();
     rounding();

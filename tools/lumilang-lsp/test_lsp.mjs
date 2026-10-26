@@ -172,11 +172,11 @@ await expectFix(enumBad, tittle, 'Change to "title"', (d) => d.classes.head.font
 const ex = await open(fixture("expr-error.lumi.json"));
 expect(ex, /^'\}' cannot stand here: /, rangeOf(ex.text, '"level * }"', { sub: "}" }), ERROR,
   "an expression's bad character is marked on that character");
-expect(ex, /^'&&' is not an operator: /, rangeOf(ex.text, '"level && 1"', { sub: "&&" }), ERROR,
+expect(ex, /^'&' is not an operator: /, rangeOf(ex.text, '"level & 1"', { sub: "&" }), ERROR,
   "an unknown operator is marked on the operator");
-ok(/add two for or/.test(ex.diagnostics.find((x) => /^'&&'/.test(x.message))?.message), "... and says that a sum is or and a product is and");
+ok(/&& for and/.test(ex.diagnostics.find((x) => /^'&'/.test(x.message))?.message), "... and says what writes it");
 const exComp = await open(fixture("expr-component.lumi.json"));
-expect(exComp, /^'\|\|' is not an operator: /, rangeOf(exComp.text, '"sel == k || lvl == 0"', { sub: "||" }), ERROR,
+expect(exComp, /^'\|' is not an operator: /, rangeOf(exComp.text, '"sel == k | lvl == 0"', { sub: "|" }), ERROR,
   "an expression fault inside a component is marked on the characters as written, not as expanded");
 const cso = expect(ex, /^'cso' is not a function: /, rangeOf(ex.text, '"cso(level)"', { sub: "cso" }), ERROR,
   "an unknown function is marked on its name");
@@ -501,7 +501,7 @@ ok(!!xSpare && xAll.every((a) => { try { return !!xmlToJson(applied(xUnused.text
   `XML: no quick fix offered leaves XML that does not convert (${xAll.map((a) => a.title).join(", ") || "none offered"})`);
 const xEx = await openXml(xmlOf("expr-error.lumi.json"));
 expect(xEx, /^'cso' is not a function: /, rangeOf(xEx.text, "cso"), ERROR, "XML: an expression error is marked inside the attribute");
-expect(xEx, /'&&' is not an operator: /, rangeOf(xEx.text, "&amp;&amp;"), ERROR, "XML: ... on its characters, entities and all");
+expect(xEx, /'&' is not an operator: /, rangeOf(xEx.text, "&amp;"), ERROR, "XML: ... on its characters, entities and all");
 const xBare = await openXml(`<lumilang version="1" id="b">\n  <label text="{= playing ? 'Pause' : 'Play'}"/>\n</lumilang>\n`);
 ok(xBare.diagnostics.some((d) => d.message.includes("a bare `{= …}` is not computed here") && !d.message.includes('"$"')),
   `#1142: a computed text is named in XML's spelling, not as a missing "$" (${xBare.diagnostics.map((d) => d.message).join(" | ")})`);

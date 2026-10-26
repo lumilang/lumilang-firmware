@@ -247,7 +247,7 @@ ok(c.mapped.length === 0, "a clean LSP fixture maps to no error");
 
 const e = onXml("expr-error.lumi.json");
 const on = (re) => { const x = e.mapped.find((m) => re.test(m.message)); return x && e.xml.slice(x.range.start, x.range.end); };
-ok(on(/'&&' is not an operator/) === "&amp;&amp;", `an expression error after entities lands on them in the attribute (${JSON.stringify(on(/is not an operator/))})`);
+ok(on(/'&' is not an operator/) === "&amp;", `an expression error after entities lands on them in the attribute (${JSON.stringify(on(/is not an operator/))})`);
 ok(on(/'cso' is not a function/) === "cso", `an unknown function lands on its name inside {= } (${JSON.stringify(on(/is not a function/))})`);
 ok(e.mapped.filter((m) => /unexpected character '\}'/.test(m.message)).every((m) => e.xml[m.range.start] === "}" && e.xml[m.range.start - 1] === " "),
   "an error inside a quoted expr lands on its character");

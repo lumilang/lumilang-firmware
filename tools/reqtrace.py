@@ -763,12 +763,26 @@ def code_markers(f, loaded):
     return file_markers(f)
 
 
+def tracked_files(base):
+    """A submodule's tracked paths, or None for a plain directory: a build leaves untracked files a runner's checkout keeps, and a marker in one is no code of ours."""
+    if not (base / ".git").exists():
+        return None
+    try:
+        r = subprocess.run(["git", "-C", str(base), "ls-files"], capture_output=True, text=True, timeout=30)
+    except (OSError, subprocess.SubprocessError):
+        return None
+    return set(r.stdout.splitlines()) if r.returncode == 0 else None
+
+
 def scan_code():
     """Every @req marker in the tree -> {req_id: [(path, line, kind, text)]}"""
     hits = {}
     loaded = {p.resolve() for p in LOADED}
     for base in scan_roots():
+        tracked = tracked_files(base)
         for f in sorted(base.rglob("*")):
+            if tracked is not None and f.relative_to(base).as_posix() not in tracked:
+                continue
             for rid, n, kind, text in code_markers(f, loaded):
                 hits.setdefault(rid, []).append((f.relative_to(ROOT), n, kind, text))
     return hits

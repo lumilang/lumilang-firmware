@@ -5,7 +5,7 @@
     "type": "col",
     "children": [
       { "type": "box", "height": { "expr": "level * }" } },
-      { "type": "box", "height": { "expr": "level && 1" } },
+      { "type": "box", "height": { "expr": "level & 1" } },
       { "type": "box", "height": { "expr": "cso(level)" } },
       { "type": "box", "height": { "expr": "i * 4" } },
       { "type": "box", "width": 40, "height": 40, "children": [
