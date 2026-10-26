@@ -2,13 +2,13 @@
 #include <string.h>
 
 #include "board_io_display.h"
+#include "board_io_flush_cost.h"
 #include "driver/gpio.h"
 #include "esp_log.h"
 
 static const char *TAG = "disp";
 
-/* ILI9488 8080 write cycle is >= 40 ns (25 MHz ceiling); the board yml's 80 MHz is the peripheral source clock, not this. */
-#define I80_PCLK_HZ (20 * 1000 * 1000)
+/* The board yml's 80 MHz is the i80 peripheral source clock, not BOARD_IO_I80_PCLK_HZ. */
 #define QUEUE_DEPTH 10
 #define EPD_TRANSFER_BYTES 4096   /* @req HW-23. epd_panel.c sends in 1 KB pieces. */
 
@@ -58,7 +58,7 @@ static esp_err_t open_bus(const board_io_screen_config_t *config, board_io_panel
             gpio_config(&read_line);
             gpio_set_level(signals[1], 1);
         }
-        board_io_i80_io_t io_config = {.cs = signals[3], .pclk_hz = I80_PCLK_HZ, .queue_depth = QUEUE_DEPTH};
+        board_io_i80_io_t io_config = {.cs = signals[3], .pclk_hz = BOARD_IO_I80_PCLK_HZ, .queue_depth = QUEUE_DEPTH};
         return board_io_i80_io_open(handle, &io_config, io);
 #endif
     }
@@ -69,7 +69,7 @@ static esp_err_t open_bus(const board_io_screen_config_t *config, board_io_panel
         if (error != ESP_OK) {
             return error;
         }
-        board_io_qspi_io_t io_config = {.cs = signals[5], .pclk_hz = 40 * 1000 * 1000, .spi_mode = board_io_qspi_mode(kind),
+        board_io_qspi_io_t io_config = {.cs = signals[5], .pclk_hz = BOARD_IO_QSPI_PCLK_HZ, .spi_mode = board_io_qspi_mode(kind),
                                         .queue_depth = QUEUE_DEPTH};
         return board_io_qspi_io_open(&io_config, io);
     }
@@ -86,7 +86,7 @@ static esp_err_t open_bus(const board_io_screen_config_t *config, board_io_panel
     board_io_spi_io_t io_config = {
         .cs = signals[3],
         .dc = signals[4],
-        .pclk_hz = (epd ? 10 : 40) * 1000 * 1000,   /* SSD1683 writes to 20 MHz, UC8179 to 10 */
+        .pclk_hz = epd ? 10 * 1000 * 1000 : BOARD_IO_SPI_PCLK_HZ,   /* SSD1683 writes to 20 MHz, UC8179 to 10 */
         .queue_depth = QUEUE_DEPTH,
     };
     return board_io_spi_io_open(&io_config, io);

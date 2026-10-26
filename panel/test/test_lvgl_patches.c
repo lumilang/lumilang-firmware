@@ -1,8 +1,8 @@
 /* panel/main/patches/lvgl/ on the host LVGL. 0001 (CAP-1): a rotated image the pool cannot hold scratch rows for
- * fails its draw task. 0007: the circle cache outlives a refresh. 0008: a glyph expands only the rows drawn.
+ * fails its draw task. 0007: circle cache outlives a refresh. 0008: a glyph expands only rows drawn.
  * 0012-0014 (UI-92): held areas, scrollbars, the 33rd area joined into bounds. 0015 (UI-31): a scale skips ticks
  * outside its band. 0017 (UI-95): a masked fill at an opacity skips four uncovered pixels at once. 0018 (UI-126): the
- * style cache finds every property it marks 4 to a bit. */
+ * style cache finds every property it marks 4 to a bit. 0019 (UI-127): areas join when a saved band outweighs added pixels. */
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -287,9 +287,7 @@ static void four_scales(lv_obj_t *screen, bool watched)
 static void scale_bands(void)
 {
     lv_display_t *was = lv_display_get_default();
-    static uint16_t band[W * 10];
-    lv_display_t *display = lv_display_create(W, H);
-    lv_display_set_buffers(display, band, NULL, sizeof band, LV_DISPLAY_RENDER_MODE_PARTIAL);
+    lv_display_t *display = band_display();
     lv_display_set_flush_cb(display, band_copy);
     for (band_target = 0; band_target < 2; band_target++) {
         four_scales(lv_display_get_screen_active(display), band_target == 1);
@@ -391,6 +389,47 @@ static void style_cache_read_back(lv_obj_t *screen)
     expect(missed == 0, "every property set locally, in a style or a const style, on main or scrollbar, reads back (0018)");
 }
 
+/* 0019 (@req UI-127): two 10x10 boxes 10 px apart in one band. Their union adds 100 px and saves a band: joined at a
+ * slack of 200, apart at 50 and at 0 (LVGL's join). Two full-width strips 100 lines apart never join: their union is
+ * eleven bands for two. The pixels are those of the areas drawn apart. */
+static uint32_t join_flushes;
+static void join_flush(lv_display_t *display, const lv_area_t *area, uint8_t *px)
+{
+    join_flushes++;
+    band_copy(display, area, px);
+}
+
+static uint32_t join_frame(lv_display_t *display, uint32_t slack, const lv_area_t *areas, int count)
+{
+    extern uint32_t lv_refr_join_slack_px;
+    lv_refr_join_slack_px = slack;
+    join_flushes = 0;
+    for (int index = 0; index < count; index++) lv_inv_area(display, &areas[index]);
+    lv_refr_now(display);
+    lv_refr_join_slack_px = 0;
+    return join_flushes;
+}
+
+static void join_slack(void)
+{
+    lv_display_t *was = lv_display_get_default();
+    lv_display_t *display = band_display();
+    lv_display_set_flush_cb(display, join_flush);
+    four_scales(lv_display_get_screen_active(display), false);
+    band_target = 0;
+    lv_refr_now(display);
+    const lv_area_t boxes[2] = { { 10, 20, 19, 29 }, { 30, 20, 39, 29 } };
+    const lv_area_t strips[2] = { { 0, 0, W - 1, 4 }, { 0, 100, W - 1, 104 } };
+    expect(join_frame(display, 0, boxes, 2) == 2, "at slack 0 two boxes apart are drawn apart, as LVGL draws them");
+    expect(join_frame(display, 50, boxes, 2) == 2, "at slack 50 the 100 px their union adds keep them apart");
+    memcpy(banded[1], banded[0], sizeof banded[0]);
+    expect(join_frame(display, 200, boxes, 2) == 1, "at slack 200 the two boxes are drawn as one area");
+    expect(memcmp(banded[0], banded[1], sizeof banded[0]) == 0, "the joined area draws the pixels the two did");
+    expect(join_frame(display, 100000, strips, 2) == 2, "two strips whose union is eleven bands never join");
+    lv_display_delete(display);
+    lv_display_set_default(was);
+}
+
 int main(void)
 {
     lv_init();
@@ -405,6 +444,7 @@ int main(void)
     scale_bands();
     masked_opacity_words();
     style_cache_read_back(lv_screen_active());
+    join_slack();
 
     for (int i = 0; i < IMG * IMG; i++)
         pixels[i] = 0xF800; /* red */

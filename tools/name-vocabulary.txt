@@ -68,6 +68,7 @@ led  # component kind
 epd  # electrophoretic display, the panel kind this project drives
 cpu  # processor
 gpu  # processor
+riscv  # RISC-V, the open ISA name; esp32c3/c6/h2/p4 run it
 os  # operating system
 io  # input and output
 ui  # user interface

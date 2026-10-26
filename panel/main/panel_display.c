@@ -27,6 +27,7 @@
 #include "board_io_backlight.h"
 #include "board_io_display.h"
 #include "board_io_expander_lines.h"
+#include "board_io_flush_cost.h"
 #include "board_io_i2c.h"
 #include "board_io_st7701.h"
 #include "board_io_touch.h"
@@ -1039,6 +1040,30 @@ static void setup_psram_chunking(const panel_config_t *c, int span, void *b1)
     }
 }
 
+/* @req UI-127. LVGL (patch 0019) draws two dirty areas as one when the pixels their union adds cost less than the
+ * band it saves, by this board's CPU and bus. Partial buffers only: an e-paper panel redraws whole frames. */
+#if CONFIG_IDF_TARGET_ARCH_XTENSA
+#define JOIN_CPU BOARD_IO_CPU_XTENSA
+#else
+#define JOIN_CPU BOARD_IO_CPU_RISCV
+#endif
+static void start_area_join(const panel_config_t *config, int span)
+{
+    extern uint32_t lv_refr_join_slack_px;
+    static const board_io_flush_bus_t buses[] = {
+        [PANEL_BUS_SPI] = BOARD_IO_FLUSH_SPI, [PANEL_BUS_I80] = BOARD_IO_FLUSH_I80, [PANEL_BUS_RGB] = BOARD_IO_FLUSH_RGB,
+        [PANEL_BUS_DSI] = BOARD_IO_FLUSH_DSI, [PANEL_BUS_QSPI] = BOARD_IO_FLUSH_QSPI,
+    };
+    board_io_flush_board_t board = {
+        .bus = config->bus > 0 && (unsigned) config->bus < sizeof buses / sizeof buses[0] ? buses[config->bus]
+             : BOARD_IO_FLUSH_SPI,   /* an unknown bus is priced as the slowest wire */
+        .data_lines = config->data_width, .cpu = JOIN_CPU, .cpu_mhz = CONFIG_ESP_DEFAULT_CPU_FREQ_MHZ,
+        .overlapped = s_flush_async && draw_buffer_count(config, span) == 2,
+    };
+    lv_refr_join_slack_px = board_io_join_slack_px(&board);
+    ESP_LOGI(TAG, "dirty areas join when their union adds under %u px a band saved", (unsigned) lv_refr_join_slack_px);
+}
+
 static esp_err_t start_draw_buffers(const panel_config_t *c, int span)
 {
     /* @req HW-14
@@ -1101,6 +1126,7 @@ static esp_err_t start_draw_buffers(const panel_config_t *c, int span)
         if (lerr != ESP_OK) {
             return lerr;
         }
+        start_area_join(c, span);
     }
 
     setup_psram_chunking(c, span, b1);

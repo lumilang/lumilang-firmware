@@ -1,0 +1,78 @@
+lvgl 9.6: two invalid areas join when one refresh of their union costs less than two, by a slack the port sets
+
+lv_refr_join_area() joined two areas only when they touched and their union was smaller than both. Each area is
+rendered band by band, and each band walks the object tree from the screen and is flushed on its own; on a screen of
+small changes (flow particles, a 3D scene's faces) those walks, not the pixels, are the frame. With
+lv_refr_join_slack_px set, two areas also join when the pixels their union adds are fewer than the slack times the
+bands it saves: the slack is what one band costs in pixels rendered and sent, which only the port knows. 0, the
+default, is LVGL's join. Not reported upstream (display-fleet UI-127).
+
+--- a/src/core/lv_refr.c
++++ b/src/core/lv_refr.c
+@@ -694,15 +694,34 @@
+  *   STATIC FUNCTIONS
+  **********************/
+ 
++/* The cost of one more refresh band (a walk of the tree, a flush) in pixels rendered and sent: two areas join when
++ * their union costs less than both. 0 joins only areas whose union is smaller, as LVGL does. (display-fleet UI-127) */
++uint32_t lv_refr_join_slack_px;
++
++/* Bands LVGL renders `area` in: one per draw buffer of its width in partial mode, else one. */
++static int32_t join_bands(const lv_area_t * area)
++{
++    if(disp_refr->render_mode != LV_DISPLAY_RENDER_MODE_PARTIAL || disp_refr->buf_1 == NULL) return 1;
++    uint32_t stride = lv_draw_buf_width_to_stride(lv_area_get_width(area), disp_refr->color_format);
++    int32_t rows = stride ? (int32_t)(disp_refr->buf_1->data_size / stride) : 0;
++    return rows < 1 ? 1 : (lv_area_get_height(area) + rows - 1) / rows;
++}
++
+ /**
+- * Join the areas which has got common parts
++ * Join the areas which has got common parts, and with a slack those whose union costs less than both
+  */
+ static void lv_refr_join_area(void)
+ {
++    if(disp_refr->inv_p < 2) return;   /*nothing to join; an idle frame pays no more than before*/
+     LV_PROFILER_REFR_BEGIN;
+     uint32_t join_from;
+     uint32_t join_in;
+     lv_area_t joined_area;
++    const int64_t slack = lv_refr_join_slack_px;
++    int32_t bands[LV_INV_BUF_SIZE];
++    if(slack) {
++        for(join_in = 0; join_in < disp_refr->inv_p; join_in++) bands[join_in] = join_bands(&disp_refr->inv_areas[join_in]);
++    }
+     for(join_in = 0; join_in < disp_refr->inv_p; join_in++) {
+         if(disp_refr->inv_area_joined[join_in] != 0) continue;
+ 
+@@ -714,16 +733,26 @@
+             }
+ 
+             /*Check if the areas are on each other*/
+-            if(lv_area_is_on(&disp_refr->inv_areas[join_in], &disp_refr->inv_areas[join_from]) == false) {
++            if(slack == 0 && lv_area_is_on(&disp_refr->inv_areas[join_in], &disp_refr->inv_areas[join_from]) == false) {
+                 continue;
+             }
+ 
+             lv_area_join(&joined_area, &disp_refr->inv_areas[join_in], &disp_refr->inv_areas[join_from]);
+ 
+-            /*Join two area only if the joined area size is smaller*/
+-            if(lv_area_get_size(&joined_area) < (lv_area_get_size(&disp_refr->inv_areas[join_in]) +
+-                                                 lv_area_get_size(&disp_refr->inv_areas[join_from]))) {
++            /*Join two area only if the joined area size is smaller, or, with a slack, costs less than both: the
++             *pixels it adds against the bands it saves. Areas apart never have a smaller union.*/
++            int64_t extra = (int64_t)lv_area_get_size(&joined_area) -
++                            (int64_t)lv_area_get_size(&disp_refr->inv_areas[join_in]) -
++                            (int64_t)lv_area_get_size(&disp_refr->inv_areas[join_from]);
++            bool join = extra < 0;
++            int32_t joined_bands = 0;
++            if(!join && slack && extra < slack * LV_MIN(bands[join_in], bands[join_from])) {   /*a union has at least the larger count*/
++                joined_bands = join_bands(&joined_area);
++                join = extra < slack * (bands[join_in] + bands[join_from] - joined_bands);
++            }
++            if(join) {
+                 disp_refr->inv_areas[join_in] = joined_area;
++                if(slack) bands[join_in] = joined_bands ? joined_bands : join_bands(&joined_area);
+ 
+                 /*Mark 'join_form' is joined into 'join_in'*/
+                 disp_refr->inv_area_joined[join_from] = 1;
