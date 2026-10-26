@@ -11,6 +11,8 @@ document without `cache`, which draws directly:
   patched   a label, then a line, inside the backdrop changes under a spinner redrawn every frame: the copy is
             drawn again (a line invalidates the screen, not itself, and says so to the cache)
   base      a translucent backdrop over one plain colour is cached over that colour; over a gradient it is not (F115)
+  filled    a backdrop painted by LumiLang's kernel (UI-134) is a surface that covers its box: cached with no colour under it,
+            the same pixels, no copy drawn again while it is still
 """
 import json
 import subprocess
@@ -121,6 +123,14 @@ def ground(t):
             f"ramp: over a gradient, {c['cache_blits']} blits, said {c['said']}, same pixels: {c['hash'] == o['hash']}")
 
 
+def filled(run):
+    wall = {"background_color": "#1b2030", "gradient_to": "#8aa0c8", "gradient_shape": "radial", "fill_pattern": "lines",
+            "fill_color": "#ffffff", "fill_alpha": 20}
+    cached, direct = run.pair("filled", SWEEP, wall=wall)
+    run.check(cached["hash"] == direct["hash"] and cached["cache_blits"] >= cached["steps"] and not cached["cache_fills"] and not cached["said"],
+              f"filled: {cached['cache_blits']} blits, {cached['cache_fills']} copies, said {cached['said']}, same pixels: {cached['hash'] == direct['hash']}")
+
+
 def main():
     exe = clock_faces_render_binary(ROOT, "480x320")
     with tempfile.TemporaryDirectory() as tmp:
@@ -128,9 +138,10 @@ def main():
         refused(t, scroll(t))
         patched(t)
         ground(t)
+        filled(t)
     for f in t.fails:
         print("FAIL:", f)
-    print(f"surface-cache: {'ok' if not t.fails else f'{len(t.fails)} failure(s)'} (scroll, shapes, refused, patched, base, ramp)")
+    print(f"surface-cache: {'ok' if not t.fails else f'{len(t.fails)} failure(s)'} (scroll, shapes, refused, patched, base, ramp, filled)")
     return 1 if t.fails else 0
 
 

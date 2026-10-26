@@ -75,7 +75,10 @@ WRAP = ROOT / "tools" / "lumilangcompare" / "wrap"
 BUILD = ROOT / "tools" / "wasmsim" / "build"
 BOX_RULE = 0.02   # UI-124: a change of at most 2 % of its box is an edge, more is a visible change
 TARGETS = {   # bundle offset: past the QEMU table's `storage` (panel/partitions.qemu.csv), as compare_bench.c's
-    "c3": {"chip": "esp32c3", "offset": 0x250000, "machine": "esp32c3"},
+    "c3": {"chip": "esp32c3", "offset": 0x250000, "machine": ["esp32c3"], "watchdog": "esp32c3", "flash": "4MB", "env": {}},
+    # QEMU's quad PSRAM (the octal part only glass has), so `cache` is on; a 16 MB flash, the bundle past partitions.csv's storage
+    "s3": {"chip": "esp32s3", "offset": 0x800000, "machine": ["esp32s3", "-m", "8M"], "watchdog": "esp32s3", "flash": "16MB",
+           "env": {"PANEL_PSRAM": "quad", "PANEL_DEBUG_DUMP": "1"}},
 }
 QEMU_TIERS = tuple(TARGETS)
 QEMU_LOCK = Path(tempfile.gettempdir()) / "lumilangcompare-qemu.lock"
@@ -321,7 +324,7 @@ def build_image(tier):
     """The bench image of this tree (plugc: the launcher set with the debug module and its app_main wrap); (flash image, elf)."""
     target = TARGETS[tier]
     environment = dict(os.environ, PANEL_DEBUG_MODULES=str(BENCH.relative_to(ROOT)), PLUG_DEBUG_COMPONENTS=str(WRAP.relative_to(ROOT)),
-                       CCACHE_DISABLE="1", CMAKE_BUILD_PARALLEL_LEVEL="4", IDF_PY_BUILD_JOBS="4", MAKEFLAGS="-j4")
+                       CCACHE_DISABLE="1", CMAKE_BUILD_PARALLEL_LEVEL="4", IDF_PY_BUILD_JOBS="4", MAKEFLAGS="-j4", **target["env"])
     done = subprocess.run([sys.executable, str(ROOT / "plugin" / "plugc.py"), "--target", target["chip"], "build", "launcher",
                            "--name", "lumilangcompare"], env=environment, cwd=ROOT, capture_output=True, text=True)
     if done.returncode:
@@ -331,6 +334,10 @@ def build_image(tier):
     elf = setdir / "build" / "panel.elf"
     if not image.exists():
         fail(f"{image} was not written by the build")
+    if target["flash"] != "4MB":   # plugc merges 4 MB; the bundle lies past that on a chip with a bigger flash
+        wide = image.with_name(f"flash_image_{target['flash']}.bin")
+        wide.write_bytes(image.read_bytes().ljust(int(target["flash"][:-2]) << 20, b"\xff"))
+        image = wide
     return image, elf
 
 
@@ -350,11 +357,21 @@ def bundle(board, variants, steps, box, warm=True):
 
 def qemu_command(tier, flash):
     target = TARGETS[tier]
-    sys.path.insert(0, str(ROOT / "panel" / "tools"))
-    import espsim   # finds the emulator the way every other lab command does
-    return [str(espsim.qemu_bin()), "-nographic", "-M", target["machine"], "-icount", "shift=3,sleep=off", "-no-reboot",
+    return [str(qemu_binary(tier)), "-nographic", "-M", *target["machine"], "-icount", "shift=3,sleep=off", "-no-reboot",
             "-drive", f"file={flash},if=mtd,format=raw", "-serial", "mon:stdio",
-            "-global", "driver=timer.esp32c3.timg,property=wdt_disable,value=true"]
+            "-global", f"driver=timer.{target['watchdog']}.timg,property=wdt_disable,value=true"]
+
+
+def qemu_binary(tier):
+    """The emulator for the tier's instruction set: riscv32 for the c3 (espsim finds it), xtensa for the s3."""
+    if tier == "c3":
+        sys.path.insert(0, str(ROOT / "panel" / "tools"))
+        import espsim   # finds the emulator the way every other lab command does
+        return espsim.qemu_bin()
+    found = sorted(Path(os.environ.get("IDF_TOOLS_PATH", "/opt/esp")).glob("tools/qemu-xtensa/*/qemu/bin/qemu-system-xtensa"))
+    if not found:
+        fail("no qemu-system-xtensa under the IDF tools: the s3 tier needs it")
+    return found[-1]
 
 
 def qemu_run(tier, image, payload, timeout):
@@ -426,6 +443,10 @@ def qemu_tier(tier, board, variants, steps, box, timeout, warm=True):
     for variant in variants:
         if variant["label"].replace('"', "'") not in measured:
             fail(f"the bench measured no {variant['label']!r}; console tail:\n{text[-600:]}")
+    for entry in measured.values():
+        if "steady" not in entry:   # the document did not open on this chip: a row of dashes, `err` in its open record
+            entry["steady"] = {"idle": None, "redraw": None, "redraw_px": None}
+            entry["events"] = [{"event": step["name"], "instr": None, "refreshes": 0, "flushed_px": 0} for step in steps]
     return {"image": str(image.relative_to(ROOT)), "image_sha": hashlib.sha256(image.read_bytes()).hexdigest()[:12],
             "band": band, "variants": [measured[variant["label"].replace('"', "'")] for variant in variants]}
 
@@ -524,7 +545,8 @@ def qemu_tables(result, tier):
     steadys = [entry["steady"] for entry in data["variants"]]
     unit = tier
     header = ["variant", "wire B", f"build [{unit}]", f"first draw [{unit}]", f"idle frame [{unit}]", f"box redraw [{unit}]"]
-    columns = [[row["label"] for row in rows], column(rows, lambda row: row["wire_bytes"]), column(opens, lambda row: row["build"], "M"),
+    labels = [row["label"] + (" (refused)" if entry["open"].get("err") else "") for row, entry in zip(rows, data["variants"])]
+    columns = [labels, column(rows, lambda row: row["wire_bytes"]), column(opens, lambda row: row["build"], "M"),
                column(opens, lambda row: row["first"], "M"), column(steadys, lambda row: row["idle"], "M"),
                column(steadys, lambda row: row["redraw"], "M")]
     for number, name in enumerate(steps):
@@ -536,7 +558,7 @@ def qemu_tables(result, tier):
 
     header = ["variant", f"pool built B [{unit}]", f"heap built B [{unit}]", f"objects [{unit}]", f"nodes [{unit}]",
               *[f"{name}: refreshes, flushed px [{unit}] / changed px [host]" for name in steps]]
-    columns = [[row["label"] for row in rows], column(opens, lambda row: row["pool_built"]), column(opens, lambda row: row["heap_built"]),
+    columns = [labels, column(opens, lambda row: row["pool_built"]), column(opens, lambda row: row["heap_built"]),
                column(opens, lambda row: row["objects"]), column(opens, lambda row: row["nodes"])]
     for number in range(len(steps)):
         cells = []

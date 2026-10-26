@@ -1,8 +1,8 @@
-/* tools/lumilangcompare.py's QEMU esp32c3 bench, linked only through PANEL_DEBUG_MODULES and
+/* tools/lumilangcompare.py's QEMU esp32c3 and esp32s3 bench, linked only through PANEL_DEBUG_MODULES and
  * wrapping app_main (wrap/): a debug image, never a release one. One boot measures every variant of a bundle that
  * the driver wrote into raw flash at BUNDLE_OFFSET: each starts from the same empty document, so pool and heap
  * are the variant's own, then opens, draws, idles, redraws a box and puts the events through, each counted in retired
- * instructions (minstret) with the refreshes and pixels it flushed. @req MEA-3 */
+ * instructions (minstret, or the xtensa ICOUNT) with the refreshes and pixels it flushed. @req MEA-3 */
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -20,20 +20,34 @@
 #include "lumilang_icons.h"
 #include "images/icons_compiled.h"
 
-#if !CONFIG_IDF_TARGET_ARCH_RISCV
-#error "the bench counts minstret: esp32c3 only"
-#endif
+#if CONFIG_IDF_TARGET_ARCH_RISCV
 #define BUNDLE_OFFSET 0x250000u   /* past the QEMU table's `storage` (panel/partitions.qemu.csv); lumilangcompare.py TARGETS */
+#else
+#define BUNDLE_OFFSET 0x800000u   /* past panel/partitions.csv's `storage`, in the esp32s3's 16 MB */
+#endif
 #define FRAME_MS 33   /* LV_DEF_REFR_PERIOD: the panel refreshes on this timer */
 #define OUT(...) do { printf(__VA_ARGS__); fflush(stdout); } while (0)
 
 void compare_bench_register(void) {}   /* kept by the -u panel/main/CMakeLists.txt adds for each debug module */
 
+/* Instructions retired: `minstret` on riscv, and on xtensa the debug ICOUNT, which CCOUNT is not (it counts cycles of QEMU's
+ * clock); started once, at level 15 so every instruction counts. */
 static inline uint32_t counter(void)
 {
     uint32_t value;
+#if CONFIG_IDF_TARGET_ARCH_RISCV
     __asm__ volatile("csrr %0, minstret" : "=r"(value));
+#else
+    __asm__ volatile("rsr.icount %0" : "=a"(value));
+#endif
     return value;
+}
+
+static void counter_start(void)
+{
+#if !CONFIG_IDF_TARGET_ARCH_RISCV
+    __asm__ volatile("movi a2, 0\n wsr.icount a2\n movi a2, 15\n wsr.icountlevel a2\n isync" ::: "a2");
+#endif
 }
 
 static size_t heap_used(void) { return heap_caps_get_total_size(MALLOC_CAP_DEFAULT) - heap_caps_get_free_size(MALLOC_CAP_DEFAULT); }
@@ -296,6 +310,7 @@ static void bench_task(void *parameter)
         OUT("@@FCMP FATAL {\"why\":\"cannot map the bundle\"}\n@@FCMP DONE {}\n");
         esp_restart();
     }
+    counter_start();
     bench((const char *) mapped + 4);
     fflush(stdout);
     esp_restart();   /* QEMU runs with -no-reboot, so a finished bench ends the emulator: the driver needs no signal */
