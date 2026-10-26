@@ -18,3 +18,10 @@ endif()
 if(DEFINED ENV{PANEL_SIM})
     target_compile_definitions(${COMPONENT_LIB} PRIVATE CAP_BLE_EMULATOR=1)
 endif()
+# display-fleet#3255 MITM relay (DEC-238/DEC-239): the allow-list gate (PLG-114) a relay core calls before any
+# central-side connect; zero cost unless CAP_BLE_MITM is set, and --gc-sections still drops it until something
+# calls it (no relay core exists yet).
+if(DEFINED ENV{CAP_BLE_MITM})
+    target_sources(${COMPONENT_LIB} PRIVATE "cap_ble_mitm.c")
+    target_compile_definitions(${COMPONENT_LIB} PRIVATE CAP_BLE_MITM=1)
+endif()

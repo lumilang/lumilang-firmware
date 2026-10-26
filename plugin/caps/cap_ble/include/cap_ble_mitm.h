@@ -1,0 +1,10 @@
+#pragma once
+/* The MITM relay's one path to a real peripheral (display-fleet#3255): PLG-110's own compiled grant and connect, so
+ * a relay session can target no address its grant does not name (PLG-114). This only gates the central-side link;
+ * the dual-role relay core that would call it (PLG-111) does not exist yet. @req PLG-114 */
+#include <stdint.h>
+
+/* Connects as the central role to `plugin_id`'s one compiled peripheral grant (`hardware.ble`, PLG-110): the
+ * connection id (> 0), or whatever cap_ble_connect answers, including NOT_GRANTED when `plugin_id` has no grant or
+ * `address` is outside it. `address` NULL resolves the grant's own target, as cap_ble_connect does. */
+int32_t cap_ble_mitm_connect(const char *plugin_id, const uint8_t *address, uint32_t timeout_ms);

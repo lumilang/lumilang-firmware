@@ -143,6 +143,11 @@ $CC -o "$OUT/test_cap_ble" test_cap_ble.c ../caps/cap_ble/cap_ble.c ../host/fake
     -I../caps/cap_ble/include -I../host/fakes -I../host/shim
 run test_cap_ble
 
+# The MITM relay's allow-list gate: an address outside the compiled grant never reaches the radio. @req PLG-114
+$CC -o "$OUT/test_cap_ble_mitm" test_cap_ble_mitm.c ../caps/cap_ble/cap_ble.c ../caps/cap_ble/cap_ble_mitm.c \
+    ../host/fakes/fake_cap_ble.c -I../caps/cap_ble/include -I../host/fakes -I../host/shim
+run test_cap_ble_mitm
+
 # PLG-45: the `ssdp` capability, unfaked, against a real UDP responder on
 # loopback - a real reply's shape, a lossy responder recovered by retry, and
 # a responder answering every retry reported once, not three times.
