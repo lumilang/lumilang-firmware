@@ -135,7 +135,7 @@ TREND = {"lumilang": 1, "id": "trend_sample", "root": {"type": "col", "width": "
      "poc_trend": {"value": {"$": "v"}, "min": 0, "max": 100}}]}}
 
 RUNS = {"lumilang": 1, "id": "template_runs", "classes": {"dot": {"background_color": "accent"}, "tick": {"stroke_color": "fg", "stroke_width": 2},
-                                                          "petal": {"fill_color": "accent"}, "hot": {"background_color": "warn"}},
+                                                          "petal": {"fill_color": "accent"}, "hot": {"background_color": "warn"}, "num": {"font": "body", "color": "fg"}},
         "root": {"type": "box", "width": "fill", "height": "fill", "children": [
             {"type": "shapes", "width": "90%", "height": "40%", "at": [50, 30], "hidden": {"$": "show", "eq": 0}, "children": [
                 {"type": "repeat", "count": 6, "children": [
@@ -154,9 +154,14 @@ RUNS = {"lumilang": 1, "id": "template_runs", "classes": {"dot": {"background_co
                     {"type": "box", "class": ["dot", {"expr": "i < lvl", "then": "hot"}], "width": 5, "height": 5, "at": [{"expr": "8 + 14 * i"}, 92]}]},
                 {"type": "repeat", "count": 6, "children": [
                     {"type": "polygon", "class": "petal", "points": [[40, 0], [48, 0], [48, 14], [40, 14], [38, 7]],
-                     "rotate": {"expr": "i * 60 + turn"}, "hidden": {"expr": "lvl <= i"}}]}]}]}}
+                     "rotate": {"expr": "i * 60 + turn"}, "hidden": {"expr": "lvl <= i"}}]},
+                {"type": "repeat", "count": 6, "binding": {"n": {"$": "names"}}, "children": [
+                    {"type": "label", "class": "num", "text": {"$": "n"}, "at": [{"expr": "10 + 15 * i + shift"}, 98]}]},
+                {"type": "repeat", "count": 6, "children": [
+                    {"type": "label", "class": "num", "text": {"expr": "i < lvl", "then": "on", "else": "off"},
+                     "at": {"radius": 30, "angle": {"expr": "i * 40 + turn"}}, "hidden": {"expr": "turn > i * 5 + 40"}}]}]}]}}
 
-READS = {"show": 1, "lvl": 2, "shift": 0, "turn": 0, "bars": [4, 8, 12, 16, 20, 24]}
+READS = {"show": 1, "lvl": 2, "shift": 0, "turn": 0, "bars": [4, 8, 12, 16, 20, 24], "names": ["a", "bb", "ccc", "d", "ee", "f"]}
 
 # name, document, [(state before, state after, the area the step may invalidate or None)]
 CASES = [
@@ -178,7 +183,11 @@ CASES = [
          ({}, {"turn": 20}), ({"turn": 20}, {"turn": 0}), ({}, {"lvl": 3, "shift": 5, "turn": 7}), ({"lvl": 3}, {"lvl": 3, "shift": 5}),
          ({"show": 0}, {"show": 1, "lvl": 4}), ({"show": 1, "lvl": 4}, {"show": 0, "lvl": 2}),
          ({}, {"bars": [6, 8, 12, 16, 20, 2]}), ({"bars": [6, 8, 12, 16, 20, 2]}, {"bars": [6, 8, 12, 16, 20, 2], "lvl": 5}),
-         ({"bars": [30, 8, 12, 16, 20, 24]}, {"bars": [4, 8, 12, 16, 20, 24]}))]),
+         ({"bars": [30, 8, 12, 16, 20, 24]}, {"bars": [4, 8, 12, 16, 20, 24]}),
+         ({}, {"names": ["a", "bb", "cc", "d", "e", "f"]}), ({"names": ["x", "bb", "ccc", "d", "ee", "ff"]}, {"names": ["a", "bb", "ccc", "d", "ee", "f"]}),
+         ({}, {"names": ["a", "bb", "ccc", "d", "ee", "f"], "shift": 6}), ({"shift": 6}, {"shift": 6, "names": ["", "", "", "", "", ""]}),
+         ({}, {"lvl": 4, "turn": 12}), ({"lvl": 4}, {"lvl": 4, "turn": 80}), ({"turn": 80}, {"turn": 0, "lvl": 0}),
+         ({"names": ["11", "22", "33", "44", "55", "66"]}, {"names": ["22", "11", "44", "33", "66", "55"]}))]),
 ]
 
 

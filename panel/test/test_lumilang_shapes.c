@@ -1295,6 +1295,8 @@ static void patch_trail(const char *doc, const char *state, const char *const *t
 #define LIT(COND, X) "{\"type\":\"box\",\"width\":8,\"height\":8,\"class\":[\"c\",{\"expr\":\"" COND "\",\"then\":\"d\"}],\"at\":{\"x\":" X ",\"y\":30}}"
 #define WIDE(W) "{\"type\":\"box\",\"class\":\"c\",\"height\":8,\"at\":{\"x\":30,\"y\":30},\"width\":{\"expr\":\"" W "\"}}"
 
+#define TAG(Y) "{\"type\":\"label\",\"class\":\"c\",\"text\":{\"expr\":\"i < lvl\",\"then\":\"on\",\"else\":\"off\"},\"at\":{\"x\":30,\"y\":{\"expr\":\"" Y "\"}}}"
+
 /* @req UI-59: a repeat whose `at`, `hidden` or `rotate` reads state or a bound value is one template, re-read when the
  * value moves: it draws what its instances written out draw and invalidates the areas they invalidate. */
 static void a_repeat_that_reads_is_a_template(void)
@@ -1383,6 +1385,12 @@ static void a_repeat_that_reads_is_a_template(void)
         else passed();
     }
     luminode_pack_points = false;
+}
+
+/* @req UI-59: what a repeat's instance holds, by the heap its document takes for twelve more of them. */
+static void a_repeat_instance_holds_little(void)
+{
+    luminode_pack_points = false;
     long hidden = (built_bytes(BAR_DOC("{\"type\":\"repeat\",\"count\":16,\"children\":[" BAR("{\"expr\":\"10 + 5 * i\"}", "lvl <= i") "]}"))
                  - built_bytes(BAR_DOC("{\"type\":\"repeat\",\"count\":4,\"children\":[" BAR("{\"expr\":\"10 + 5 * i\"}", "lvl <= i") "]}"))) / 12;
     start("one hidden by a bound value holds a bit, 1 B at most, an instance");
@@ -1393,6 +1401,11 @@ static void a_repeat_that_reads_is_a_template(void)
                  - built_bytes(BAR_DOC("{\"type\":\"repeat\",\"count\":4,\"children\":[" WIDE("4 + i * 3") "]}"))) / 12;
     start("one sized by its index holds its size and its place, 8 B at most, an instance");
     if (sized > 8) broke("%ld B an instance", sized);
+    else passed();
+    long tagged = (built_bytes(BAR_DOC("{\"type\":\"repeat\",\"count\":16,\"children\":[" TAG("10 + i * 9") "]}"))
+                  - built_bytes(BAR_DOC("{\"type\":\"repeat\",\"count\":4,\"children\":[" TAG("10 + i * 9") "]}"))) / 12;
+    start("one label holds its place and its text's start, 8 B at most, an instance");
+    if (tagged > 8) broke("%ld B an instance", tagged);
     else passed();
 }
 
@@ -1434,6 +1447,7 @@ int main(void)
     templates_count_their_instances();
     a_repeat_of_one_box_is_a_template();
     a_repeat_that_reads_is_a_template();
+    a_repeat_instance_holds_little();
     printf("\nUI-59: %d check(s), %d failure(s)\n", checks, fails);
     return fails ? 1 : 0;
 }
