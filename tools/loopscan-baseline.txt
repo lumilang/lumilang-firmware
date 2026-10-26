@@ -225,9 +225,6 @@ key_in
 is_style_paint_key
 apply_style_obj
 record_cond_refs
-apply_styles
-count_ignored_style_body
-count_ignored_styles
 lumilang_json_escape
 lumilang_touch_down
 scaled_role_v
