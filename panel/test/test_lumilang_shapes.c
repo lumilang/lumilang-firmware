@@ -1280,7 +1280,7 @@ static void patch_trail(const char *doc, const char *state, const char *const *t
 }
 
 #define BAR_DOC(KIDS) \
-    "{\"lumilang\":1,\"classes\":{\"c\":{\"background_color\":\"ok\"},\"l\":{\"stroke_color\":\"ok\"}},\"root\":{\"type\":\"box\"," \
+    "{\"lumilang\":1,\"classes\":{\"c\":{\"background_color\":\"ok\"},\"d\":{\"background_color\":\"warn\"},\"l\":{\"stroke_color\":\"ok\"}},\"root\":{\"type\":\"box\"," \
     "\"width\":200,\"height\":200,\"children\":[{\"type\":\"shapes\",\"id\":\"meter\",\"width\":60,\"height\":60," \
     "\"binding\":{\"lvl\":{\"$\":\"lvl\"}},\"children\":[" KIDS "]}]}}"
 #define BAR(X, HIDDEN) "{\"type\":\"box\",\"width\":8,\"height\":8,\"class\":\"c\",\"at\":{\"x\":" X ",\"y\":30}," \
@@ -1292,6 +1292,7 @@ static void patch_trail(const char *doc, const char *state, const char *const *t
 #define TURNED_BAR(ROTATE) "{\"type\":\"box\",\"width\":8,\"height\":8,\"class\":\"c\",\"at\":{\"x\":30,\"y\":30},\"rotate\":{\"expr\":\"" ROTATE "\"}}"
 #define PETAL(ROTATE, HIDDEN) "{\"type\":\"polygon\",\"class\":\"c\",\"points\":[[30,20],[38,20],[38,34],[30,34],[28,27]],\"rotate\":{\"expr\":\"" ROTATE \
     "\"},\"hidden\":{\"expr\":\"" HIDDEN "\"}}"
+#define LIT(COND, X) "{\"type\":\"box\",\"width\":8,\"height\":8,\"class\":[\"c\",{\"expr\":\"" COND "\",\"then\":\"d\"}],\"at\":{\"x\":" X ",\"y\":30}}"
 #define WIDE(W) "{\"type\":\"box\",\"class\":\"c\",\"height\":8,\"at\":{\"x\":30,\"y\":30},\"width\":{\"expr\":\"" W "\"}}"
 
 /* @req UI-59: a repeat whose `at`, `hidden` or `rotate` reads state or a bound value is one template, re-read when the
@@ -1358,6 +1359,11 @@ static void a_repeat_that_reads_is_a_template(void)
           BAR_DOC(PETAL("0 * 40", "0 < lvl") "," PETAL("1 * 40", "1 < lvl") "," PETAL("2 * 40", "2 < lvl") "," PETAL("3 * 40", "3 < lvl") ","
                   PETAL("4 * 40", "4 < lvl")),
           "{\"lvl\":2}", { "{\"lvl\":4}", "{\"lvl\":0}", "{\"lvl\":6}" } },
+        { "lit by a condition on its index and a bound value",
+          BAR_DOC("{\"type\":\"repeat\",\"count\":6,\"children\":[" LIT("i < lvl", "{\"expr\":\"10 + 15 * i\"}") "]}"),
+          BAR_DOC(LIT("0 < lvl", "10") "," LIT("1 < lvl", "25") "," LIT("2 < lvl", "40") "," LIT("3 < lvl", "55") "," LIT("4 < lvl", "70") ","
+                  LIT("5 < lvl", "85")),
+          "{\"lvl\":2}", { "{\"lvl\":5}", "{\"lvl\":0}", "{\"lvl\":6}", "{\"lvl\":3}" } },
         { "sized by its index",
           BAR_DOC("{\"type\":\"repeat\",\"count\":5,\"children\":[" WIDE("4 + i * 3") "]}"),
           BAR_DOC(WIDE("4 + 0 * 3") "," WIDE("4 + 1 * 3") "," WIDE("4 + 2 * 3") "," WIDE("4 + 3 * 3") "," WIDE("4 + 4 * 3")),
