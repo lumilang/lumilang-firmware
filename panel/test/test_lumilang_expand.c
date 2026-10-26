@@ -113,7 +113,7 @@ static int copies_drawn(const char *count)
     snprintf(text, sizeof text, REPEAT_OF_CELLS, count);
     draw(text, "{}");
     int n;
-    for (n = 0; n < 20 && by_id(lv_screen_active(), copy_id(n)); n++) {}
+    for (n = 0; n < 130 && by_id(lv_screen_active(), copy_id(n)); n++) {}
     snprintf(got, sizeof got, "%d copies for count %s", n, count[0] ? count : "(missing)");
     return n;
 }
@@ -124,7 +124,7 @@ static const struct count_case { const char *what, *count; int want; } COUNT_CAS
     {"count 3.0 is three copies", ",\"count\":3.0", 3},
     {"count 0 is none", ",\"count\":0", 0},
     {"a negative count is none", ",\"count\":-1", 0},
-    {"count 17 is clamped to 16", ",\"count\":17", 16},
+    {"count 256 is clamped to 127", ",\"count\":256", 127},
     {"a missing count is none", "", 0},
     {"a text count is none", ",\"count\":\"3\"", 0},
 };
