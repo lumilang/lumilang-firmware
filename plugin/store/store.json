@@ -32,7 +32,8 @@
     "mqtt-link",
     "lumilang-remote",
     "python-host",
-    "flappy"
+    "flappy",
+    "ble-agent"
   ],
   "sets": [
     {
@@ -97,16 +98,14 @@
     {
       "name": "shipped-p4",
       "title": "Home (shipped, ESP32-P4)",
-      "summary": "The ESP32-P4 image CI composes and the flashing page hands to the M5Stack Tab5 and the Waveshare P4 7B: every plugin of shipped plus the Sonos remote, so the P4 carries every listed plugin a set can compose. clock-face and calculator are left out because clock-faces and calculator-wasm replace them, upnp-av comes in as sonos-remote's library, python-host joins through the P4's PSRAM tier (so flappy is offered as an app), and net-scan and net-agent stay in field-kit: they let a control-channel caller probe the network the panel sits on. build.yml reads this row's plugins, so the image and the row cannot drift. It links within the P4's 3 MB app slot; it has not been seen on glass.",
+      "summary": "The ESP32-P4 image CI composes and the flashing page hands to the M5Stack Tab5 and the Waveshare P4 7B: shipped's plugins less calculator-wasm and samsung-tv, plus ble-agent, so BLESCAN and BLECONN reach the BLE radio of the P4's ESP32-C6 (HW-189). Those two and sonos-remote are left out to fit the BLE stack in the 3 MB app slot (DEC-241). python-host joins through the P4's PSRAM tier (so flappy is offered as an app), and net-scan and net-agent stay in field-kit. build.yml reads this row's plugins, so the image and the row cannot drift.",
       "plugins": [
         "launcher",
         "plugin-manager",
-        "calculator-wasm",
         "clock-faces",
         "mqtt-link",
-        "samsung-tv",
         "lumilang-remote",
-        "sonos-remote"
+        "ble-agent"
       ],
       "target": "esp32p4",
       "app": "panel"
