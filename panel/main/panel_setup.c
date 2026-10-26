@@ -33,6 +33,7 @@
 #include "bfp_qr.h"
 #include "epd_check.h"
 #include "panel.h"
+#include "panel_charge.h"
 #include "panel_outputs_esp.h"
 #include "panel_density.h"
 #include "pixel_fix.h"
@@ -762,6 +763,12 @@ static bool parts_refused(const panel_config_t *c)
     if (c->expander[0] && (c->expander_bus[0] < 0 || c->expander_bus[1] < 0)) {   /* @req HW-67 */
         emit("{\"t\":\"setup\",\"stored\":false,\"err\":\"an io expander with no bus\","
              "\"note\":\"exp= names the chip; expbus=sda,scl says where it is.\"}");
+        return true;
+    }
+    board_io_expander_hold_t charge[BOARD_IO_HOLD_MAX];
+    if (panel_config_charge_holds(c, charge) < 0) {   /* @req HW-186: chg= is FREE, so it may reach no supply */
+        emit("{\"t\":\"setup\",\"stored\":false,\"err\":\"chg= names a pin that is no charger switch of this board\","
+             "\"note\":\"only the pins the board file marks charge: true; the rest go in exhold=.\"}");
         return true;
     }
     if (!strcmp(c->epd, "tricolour") && strcmp(c->epd_opt, "bwr") && strcmp(c->epd_opt, "bwy")) {

@@ -279,24 +279,32 @@ def holds_build(directory, name, expander_source):
     return program
 
 
-def holds_run(program, board):
-    """The program over a board file's io_expander and expander_hold: its exit code and output lines."""
+def holds_run(program, board, plain_text=None, charge_text=None):
+    """The program over a board file's io_expander and expander_hold (`plain_text` and `charge_text` override what it states): its exit code and output lines."""
     import boardgen
     chip, address, sda, scl, pins, low = boardgen.expander_of(board)
     touch = board.get("touch") or {}
     arguments = [chip, address, sda, scl, *pins, low, boardgen.expander_pull_up(board["io_expander"]),
-                 (touch.get("pins") or {}).get("int", -1), int(str(touch.get("addr", "0")), 16), boardgen.expander_hold_text(board)]
+                 (touch.get("pins") or {}).get("int", -1), int(str(touch.get("addr", "0")), 16),
+                 boardgen.expander_hold_text(board) if plain_text is None else plain_text,
+                 boardgen.charge_hold_text(board) if charge_text is None else charge_text]
     run = subprocess.run([str(program), *map(str, arguments)], capture_output=True, text=True)
     return run.returncode, run.stdout.splitlines()
 
 
 def check_tab5_holds(directory):
     """HW-67: the Tab5's holds write 0x44 bit-exact from power-on, P4 (PWROFF_PULSE) never an output and P0 never falling;
-    a board file without CHG_EN, a hold on P4 and a driver that loses the other pins' bits each fail it."""
+    a board file without CHG_EN, a hold on P4 and a driver that loses the other pins' bits each fail it. A line stored before chg=
+    (P5 and P7 in exhold=) writes the same bytes, with chg= beside it or without."""
     board = yaml.safe_load((ROOT / "boards" / "m5stack-tab5.yml").read_text())
     program = holds_build(directory, "expander_holds", COMPONENT / "board_io_expander.c")
     code, writes = holds_run(program, board)
     check(code == 0 and writes == TAB5_HOLD_WRITES, f"the Tab5's 0x44 writes: exit {code}, {writes}")
+    old_line, charge = "0x44:0:1,0x44:3:1,0x44:5:0,0x44:7:1", "0x44:7:1,0x44:5:0"
+    check(holds_run(program, board, old_line, "") == (0, TAB5_HOLD_WRITES), "a line stored before chg= writes other bytes")
+    check(holds_run(program, board, old_line, charge) == (0, TAB5_HOLD_WRITES), "a stored exhold= with chg= beside it writes other bytes")
+    stale = holds_run(program, board, "0x44:0:1,0x44:3:1,0x44:5:1,0x44:7:0", charge)
+    check(stale == (0, TAB5_HOLD_WRITES), f"chg= does not have the last word over a stored exhold= of the same pins: {stale}")
     without = dict(board, expander_hold=[hold for hold in board["expander_hold"] if hold["pin"] != 7])
     check(holds_run(program, without)[1] != TAB5_HOLD_WRITES, "a Tab5 without its CHG_EN hold is not caught")
     power_off = dict(board, expander_hold=board["expander_hold"][:3] + [{"addr": "0x44", "pin": 4, "level": "low"}])
@@ -305,6 +313,29 @@ def check_tab5_holds(directory):
                         "value = on ? bit : 0")
     code, _ = holds_run(holds_build(directory, "mutant_expander_holds", overwrite), board)
     check(code == 1, "a driver that writes a pin's register without the others' bits is not caught")
+
+
+POWER_TEST = COMPONENT / "test" / "test_board_io_power.c"
+
+
+def power_run(directory, name, source):
+    """test_board_io_power.c over `source` as board_io_power.c: its exit code, or None where it does not build."""
+    program = Path(directory) / name
+    built = subprocess.run(["cc", "-std=gnu11", "-Wall", "-Wextra", "-Werror", f"-I{COMPONENT / 'include'}", "-o", str(program),
+                            str(POWER_TEST), str(source)], capture_output=True, text=True)
+    return subprocess.run([str(program)], capture_output=True, text=True).returncode if built.returncode == 0 else None
+
+
+def check_charge_parser(directory):
+    """HW-67: the chg= tests pass on board_io_power.c; a parser that takes any pin, a merge that lets exhold= win a pin, and one that
+    drives a pin twice each fail them."""
+    check(power_run(directory, "power", COMPONENT / "board_io_power.c") == 0, "test_board_io_power.c fails on board_io_power.c")
+    for what, old, new in (("chg= takes any pin the syntax allows", "if (!charge_pin_allowed(board, allowed, &holds[hold])) {", "if (!charge_pin_allowed(board, allowed, &holds[hold]) && hold < 0) {"),
+                           ("chg= takes any board's marked pin", "if (!strcmp(row->board, board) && row->address", "if (row->address"),
+                           ("exhold= wins a pin both state", "merged[slot] = charge[hold];", "merged[slot] = slot == count ? charge[hold] : merged[slot];"),
+                           ("a pin in both is driven twice", "count += slot == count;", "count++;")):
+        mutant = mutated(directory, "board_io_power.c", old, new)
+        check(power_run(directory, "mutant_power", mutant) not in (0, None), f"charge mutant not caught: {what}")
 
 
 GATE_TEST = COMPONENT / "test" / "test_board_io_frame_gate.c"
@@ -394,13 +425,13 @@ def check_new_board_files():
     import mksite
     tab5_path, box_path = ROOT / "boards" / "m5stack-tab5.yml", ROOT / "boards" / "waveshare-esp32-s3-smart-86-box.yml"
     nvs = {key: value for key, _, value in boardnvs.rows(yaml.safe_load(tab5_path.read_text()))}
-    check((nvs["exp"], nvs["expa"], nvs["x1"], nvs["x3"], nvs["exup"], nvs["exhold"]) == ("PI4IOE5V6408", 0x43, 4, 5, 2, "0x44:0:1,0x44:3:1,0x44:5:0,0x44:7:1"),
-          f"boardnvs: the Tab5's expander, its pull-up release and the 0x44 holds, got {nvs}")
+    check((nvs["exp"], nvs["expa"], nvs["x1"], nvs["x3"], nvs["exup"], nvs["exhold"], nvs["chg"]) == ("PI4IOE5V6408", 0x43, 4, 5, 2, "0x44:0:1,0x44:3:1", "0x44:5:0,0x44:7:1"),
+          f"boardnvs: the Tab5's expander, its pull-up release, the 0x44 holds and its charger switches, got {nvs}")
     check([nvs[f"sdio{line}"] for line in range(7)] == [12, 13, 11, 10, 9, 8, 15] and nvs["bus"] == 4 and nvs["dmbps"] == 1000,
           f"boardnvs: the Tab5's SDIO pins and DSI link, got {nvs}")
     line = mksite.board_setup(mksite.read_board(tab5_path), unverified_ok=True) or ""
     for word in ("bus=dsi", "dsi=2,1000,3,2500", "rgb=70000000,2,40,40,2,8,220,0", "exp=PI4IOE5V6408", "expa=67",
-                 "expio=-1,4,-1,5,-1,-1,-1", "expup=2", "exhold=0x44:0:1", "sdio=12,13,11,10,9,8,15", "tctrl=ST7123"):
+                 "expio=-1,4,-1,5,-1,-1,-1", "expup=2", "exhold=0x44:0:1,0x44:3:1", "chg=0x44:5:0,0x44:7:1", "sdio=12,13,11,10,9,8,15", "tctrl=ST7123"):
         check(f" {word}" in f" {line} ", f"mksite: the Tab5's line lacks {word}: {line}")
     check_wall_panel_line()
     box_nvs = {key: value for key, _, value in boardnvs.rows(yaml.safe_load(box_path.read_text()))}
@@ -423,7 +454,9 @@ def check_new_board_refusals():
             pass
     for bad in ([{"addr": "0x44", "pin": 16, "level": "high"}], [{"addr": "0x44", "pin": 0, "level": "on"}],
                 [{"addr": "68", "pin": 0, "level": "high"}], [{"addr": "0xg4", "pin": 0, "level": "high"}],
-                [{"addr": "0x44", "pin": 0, "level": "high"}] * 2):
+                [{"addr": "0x44", "pin": 0, "level": "high"}] * 2, [{"addr": "0x44", "pin": 7, "level": "high", "charge": "yes"}],
+                [{"addr": "0x44", "pin": 7, "level": "high", "charge": True}, {"addr": "0x44", "pin": 7, "level": "low"}],
+                [{"addr": "0x44", "pin": pin, "level": "high", "charge": True} for pin in range(5)]):
         try:
             boardgen.expander_hold_text({"id": "bad", "io_expander": {"chip": "PI4IOE5V6408"}, "expander_hold": bad})
             check(False, f"expander_hold {bad} must be refused")
@@ -739,6 +772,7 @@ def main():
         check_expander(program)
         check_expander_map(directory)
         check_tab5_holds(directory)
+        check_charge_parser(directory)
         check_frame_gate(directory)
         check_new_board_files()
         check_new_board_refusals()

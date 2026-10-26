@@ -65,11 +65,12 @@ const st7701_port_t *board_io_expander_lines_init_port(void)
     return s_chip && wired[0] >= 0 && wired[1] >= 0 && wired[2] >= 0 ? &PORT : NULL;
 }
 
-/* A hold that cannot be driven is said and skipped. */
+/* exhold= then chg=, a pin in both once at chg's level. A hold that cannot be driven is said and skipped. */
 static void holds_drive(board_io_expander_kind_t kind, i2c_master_bus_handle_t bus)
 {
-    board_io_expander_hold_t holds[BOARD_IO_HOLD_MAX];
-    int count = board_io_expander_holds_parse(s_wiring.holds, holds);
+    board_io_expander_hold_t plain[BOARD_IO_HOLD_MAX], holds[BOARD_IO_HOLD_MAX * 2];
+    int plain_count = board_io_expander_holds_parse(s_wiring.holds, plain);
+    int count = board_io_holds_merge(plain, plain_count > 0 ? plain_count : 0, s_wiring.charge, s_wiring.charge_count, holds);
     for (int index = 0; index < count; index++) {
         int address = holds[index].address;
         board_io_expander_handle_t chip = address == s_wiring.address ? s_chip : NULL;

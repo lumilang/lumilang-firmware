@@ -22,6 +22,7 @@
 #include "epd_panel.h"
 #include "power_sleep.h"
 #include "board_hold.h"
+#include "panel_charge.h"
 #include "board_io_power.h"
 #include "board_io_backlight.h"
 #include "board_io_display.h"
@@ -160,6 +161,8 @@ static esp_err_t expander_start(const panel_config_t *c)
     strlcpy(wiring.chip, c->expander, sizeof wiring.chip);
     memcpy(wiring.pins, c->expander_pins, sizeof wiring.pins);
     strlcpy(wiring.holds, c->expander_holds, sizeof wiring.holds);
+    wiring.charge_count = panel_config_charge_holds(c, wiring.charge);   /* @req HW-186 */
+    wiring.charge_count = wiring.charge_count > 0 ? wiring.charge_count : 0;
     return board_io_expander_lines_start(&wiring);
 }
 

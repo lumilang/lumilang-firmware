@@ -2,7 +2,7 @@
  * transport: connect({id, will, onConnect(), onMessage(dn/ leaf, text)}), publish(up/ leaf, text, {qos, retain}), close() */
 import { resident, iconsOf, timeGlobals } from "./wasi.js";
 
-const LUMILANG_CAPS = ["drag","drag_zones","image","mdi","python","scene3d","setup_bsense","setup_out","setup_part","setup_wake","swipe_set","text_input","theme","tint_state","while"];  // tools/lumilangcaps.py write
+const LUMILANG_CAPS = ["drag","drag_zones","image","mdi","python","scene3d","setup_bsense","setup_chg","setup_out","setup_part","setup_wake","swipe_set","text_input","theme","tint_state","while"];  // tools/lumilangcaps.py write
 
 /* mqtt_link.c's MQTT_LINK_WILL, registered the way a board registers it. @req DEV-18 */
 export const WILL = { leaf: "status", payload: "offline", qos: 1, retain: true };

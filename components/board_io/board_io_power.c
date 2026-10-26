@@ -147,3 +147,43 @@ int board_io_expander_holds_parse(const char *text, board_io_expander_hold_t *ho
     }
     return count;
 }
+
+static bool charge_pin_allowed(const char *board, const board_io_charge_pin_t *allowed, const board_io_expander_hold_t *hold)
+{
+    for (const board_io_charge_pin_t *row = allowed; board && row && row->board; row++) {
+        if (!strcmp(row->board, board) && row->address == hold->address && row->pin == hold->pin) {
+            return true;
+        }
+    }
+    return false;
+}
+
+int board_io_charge_holds_parse(const char *text, const char *board, const board_io_charge_pin_t *allowed,
+                                board_io_expander_hold_t *holds)
+{
+    int count = board_io_expander_holds_parse(text, holds);
+    for (int hold = 0; hold < count; hold++) {
+        if (!charge_pin_allowed(board, allowed, &holds[hold])) {
+            return -1;
+        }
+    }
+    return count;
+}
+
+int board_io_holds_merge(const board_io_expander_hold_t *plain, int plain_count, const board_io_expander_hold_t *charge,
+                         int charge_count, board_io_expander_hold_t *merged)
+{
+    int count = 0;
+    for (int hold = 0; hold < plain_count; hold++) {
+        merged[count++] = plain[hold];
+    }
+    for (int hold = 0; hold < charge_count; hold++) {
+        int slot = 0;
+        while (slot < count && (merged[slot].address != charge[hold].address || merged[slot].pin != charge[hold].pin)) {
+            slot++;
+        }
+        merged[slot] = charge[hold];
+        count += slot == count;
+    }
+    return count;
+}

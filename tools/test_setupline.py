@@ -76,6 +76,13 @@ def sent(line, batches, timeout=0.3):
 POWER = "part=ina226:touch:0x41:-:10000:1:2 bsense=current_sign,-,-"
 check(setupline.free_keys(setupline.prepare(POWER)[0]) == ["part", "bsense"], "power-monitor and battery-sense fields are FREE: no trial")
 check(setupline.free_keys(setupline.prepare("exhold=0x44:0:1 " + POWER)[0]) == [], "one CONFIRM field (exhold, power) and the line may start a trial")
+CHARGE = "chg=0x44:7:1,0x44:5:0"
+check(setupline.free_keys(setupline.prepare(CHARGE)[0]) == ["chg"], "chg (the charger switches) is FREE: no trial")
+check(setupline.free_keys(setupline.prepare("exhold=0x44:0:1,0x44:3:1 " + CHARGE)[0]) == [], "chg beside exhold, which also holds the C6's supply, may ask")
+code, said = sent(CHARGE, [[STORED], [RESTARTED]])
+check(code == 0 and "applied, no glass confirmation needed: fields chg start no trial" in said, "a chg-only line is applied once the board restarted into cfg mqtt, no confirm")
+code, said = sent(CHARGE, [[STORED]])
+check(code == 1 and "applied" not in said, "and stored alone is not enough: the restart is awaited")
 check(setupline.free_keys("len=10 mirror_x=1") == [] and setupline.free_keys("len=3 foo=1") == [], "a display field or a key the table lacks asks")
 code, said = sent(POWER, [[STORED], [RESTARTED]])
 check(code == 0 and "applied, no glass confirmation needed: fields part bsense start no trial" in said, "a power-only line is applied once the board restarted into cfg mqtt, no confirm")

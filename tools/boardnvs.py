@@ -83,7 +83,8 @@ def expander_fields(board):
         return {}
     chip, address, sda, scl, pins, low = expander
     return {"exp": chip, "expa": address, "expbus": [sda, scl], "expio": pins, "explow": low,
-            "expup": boardgen.expander_pull_up(board["io_expander"]) or None, "exhold": boardgen.expander_hold_text(board) or None}
+            "expup": boardgen.expander_pull_up(board["io_expander"]) or None, "exhold": boardgen.expander_hold_text(board) or None,
+            "chg": boardgen.charge_hold_text(board) or None}
 
 
 def gt911_rows(touch, touch_pins, board):
@@ -196,7 +197,7 @@ def field_rows(row, fields):
     return [(names[0], "string", text)]
 
 
-STATED_ONLY = ("pwr", "out", "wake", "part", "bsense")   # texts stored only where the line states them
+STATED_ONLY = ("pwr", "out", "wake", "part", "bsense", "chg")   # texts stored only where the line states them
 
 
 def line_rows(line):

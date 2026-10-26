@@ -1,5 +1,5 @@
-/* @req HW-83 @req HW-67 @req HW-183. Every form board_io_power_parse(), board_io_expander_holds_parse() and
- * board_io_sense_parse() take and refuse.
+/* @req HW-83 @req HW-186 @req HW-183. Every form board_io_power_parse(), board_io_expander_holds_parse(),
+ * board_io_charge_holds_parse(), board_io_holds_merge() and board_io_sense_parse() take and refuse.
  * cc -Wall -Wextra -Werror -o test_board_io_power test_board_io_power.c ../board_io_power.c -I../include */
 #include "board_io_power.h"
 
@@ -21,16 +21,21 @@ static void expect(const char *text, int count, const int *pins, const int *leve
     }
 }
 
+static int holds_equal(const board_io_expander_hold_t *got, const board_io_expander_hold_t *want, int count)
+{
+    for (int hold = 0; hold < count; hold++) {
+        if (got[hold].address != want[hold].address || got[hold].pin != want[hold].pin || got[hold].level != want[hold].level) {
+            return 0;
+        }
+    }
+    return 1;
+}
+
 static void expect_holds(const char *text, int count, const board_io_expander_hold_t *want)
 {
     board_io_expander_hold_t got[BOARD_IO_HOLD_MAX];
     int parsed = board_io_expander_holds_parse(text, got);
-    int same = parsed == count;
-    for (int hold = 0; same && hold < count; hold++) {
-        same = got[hold].address == want[hold].address && got[hold].pin == want[hold].pin
-               && got[hold].level == want[hold].level;
-    }
-    if (!same) {
+    if (parsed != count || !holds_equal(got, want, count)) {
         failures++;
         printf("FAIL holds \"%s\": got %d, wanted %d\n", text ? text : "(null)", parsed, count);
     }
@@ -51,6 +56,71 @@ static void holds(void)
     for (size_t index = 0; index < sizeof REFUSED / sizeof REFUSED[0]; index++) {
         expect_holds(REFUSED[index], -1, NULL);
     }
+}
+
+static const board_io_charge_pin_t CHARGE_PINS[] = {{"m5stack-tab5", 0x44, 5}, {"m5stack-tab5", 0x44, 7}, {"other", 0x20, 1}, {0, 0, 0}};
+
+static void expect_charge(const char *text, const char *board, int count, const board_io_expander_hold_t *want)
+{
+    board_io_expander_hold_t got[BOARD_IO_HOLD_MAX];
+    int parsed = board_io_charge_holds_parse(text, board, CHARGE_PINS, got);
+    if (parsed != count || !holds_equal(got, want, count)) {
+        failures++;
+        printf("FAIL chg \"%s\" on %s: got %d, wanted %d\n", text ? text : "(null)", board ? board : "(null)", parsed, count);
+    }
+}
+
+/* @req HW-186. chg= takes exhold='s form, but only a pin the board marks: never the C6's supply or the USB 5 V. */
+static void charges(void)
+{
+    const char *tab5 = "m5stack-tab5";
+    expect_charge("", tab5, 0, NULL);
+    expect_charge("0x44:7:1,0x44:5:0", tab5, 2, (board_io_expander_hold_t[]) {{0x44, 7, 1}, {0x44, 5, 0}});
+    expect_charge("0x44:7:0", tab5, 1, (board_io_expander_hold_t[]) {{0x44, 7, 0}});
+    expect_charge("0x20:1:1", "other", 1, (board_io_expander_hold_t[]) {{0x20, 1, 1}});
+    static const char *const REFUSED[] = {
+        "0x44:7", "0x44:7:2", "44:7:1", "0x44:7:1,", "0x44:7:1,0x44:7:0",   /* not exhold's form; a pin twice */
+        "0x44:0:1", "0x44:3:1", "0x44:4:0", "0x44:7:1,0x44:0:1", "0x44:0:1,0x44:7:1",   /* a pin no file marks, alone or beside one */
+        "0x43:7:1", "0x20:1:1",   /* a marked pin number at another address; another board's pin */
+    };
+    for (size_t index = 0; index < sizeof REFUSED / sizeof REFUSED[0]; index++) {
+        expect_charge(REFUSED[index], tab5, -1, NULL);
+    }
+    expect_charge("0x44:7:1", "other", -1, NULL);
+    expect_charge("0x44:7:1", "", -1, NULL);
+    expect_charge("0x44:7:1", NULL, -1, NULL);
+    expect_charge(NULL, tab5, -1, NULL);
+    board_io_expander_hold_t unused[BOARD_IO_HOLD_MAX];
+    if (board_io_charge_holds_parse("0x44:7:1", "m5stack-tab5", NULL, unused) != -1) {
+        failures++;
+        printf("FAIL chg with no table of marked pins\n");
+    }
+}
+
+static void expect_merge(const board_io_expander_hold_t *plain, int plain_count, const board_io_expander_hold_t *charge,
+                         int charge_count, int count, const board_io_expander_hold_t *want)
+{
+    board_io_expander_hold_t got[BOARD_IO_HOLD_MAX * 2];
+    int merged = board_io_holds_merge(plain, plain_count, charge, charge_count, got);
+    if (merged != count || !holds_equal(got, want, count)) {
+        failures++;
+        printf("FAIL merge of %d and %d holds: got %d, wanted %d\n", plain_count, charge_count, merged, count);
+    }
+}
+
+/* @req HW-186. A Tab5 whose stored exhold= still holds P5 and P7 drives each pin once, and chg= has the last word. */
+static void merges(void)
+{
+    const board_io_expander_hold_t old_line[] = {{0x44, 0, 1}, {0x44, 3, 1}, {0x44, 5, 0}, {0x44, 7, 1}};
+    const board_io_expander_hold_t charge[] = {{0x44, 5, 0}, {0x44, 7, 1}};
+    expect_merge(old_line, 4, charge, 2, 4, old_line);
+    expect_merge(old_line, 2, charge, 2, 4, old_line);
+    expect_merge(NULL, 0, charge, 2, 2, charge);
+    expect_merge(old_line, 4, NULL, 0, 4, old_line);
+    const board_io_expander_hold_t off[] = {{0x44, 0, 1}, {0x44, 7, 0}}, won[] = {{0x44, 0, 1}, {0x44, 7, 1}};
+    expect_merge(off, 2, &charge[1], 1, 2, won);
+    const board_io_expander_hold_t full[] = {{0x44, 0, 1}, {0x44, 1, 1}, {0x44, 2, 1}, {0x44, 3, 1}, {0x44, 5, 0}, {0x44, 7, 1}};
+    expect_merge(full, 4, charge, 2, 6, full);
 }
 
 /* @req HW-183. `forms` is the three facts' forms as letters: n none, p pin (at `pin`, `level`), c current sign. */
@@ -88,6 +158,8 @@ static void senses(void)
 int main(void)
 {
     holds();
+    charges();
+    merges();
     senses();
     expect("", 0, NULL, NULL);
     expect("15:1", 1, (int[]) {15}, (int[]) {1});

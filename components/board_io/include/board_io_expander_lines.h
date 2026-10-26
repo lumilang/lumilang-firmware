@@ -16,6 +16,8 @@ typedef struct {
     int  pins[BOARD_IO_EXPANDER_ROLE_COUNT];      /* an expander pin per role, -1 none */
     int  low, pull_up;                            /* a bit per role: active low, released to the chip's pull-up */
     char holds[BOARD_IO_HOLD_TEXT];               /* exhold= */
+    board_io_expander_hold_t charge[BOARD_IO_HOLD_MAX];   /* chg=, already refused for a pin the board does not mark (HW-67) */
+    int  charge_count;
     int  touch_interrupt, touch_address;          /* a GT911 behind the touch reset latches its address from this GPIO; -1 none */
 } board_io_expander_wiring_t;
 

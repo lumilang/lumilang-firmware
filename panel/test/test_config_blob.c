@@ -456,11 +456,11 @@ static void every_field_round_trips_and_defaults(void)
         *flags[flag] = true;
     }
     line.bus = PANEL_BUS_QSPI;
-    strcpy(line.id, "every-field"), strcpy(line.controller, "st7701"), strcpy(line.rotate_by, "madctl");
+    strcpy(line.id, "m5stack-tab5"), strcpy(line.controller, "st7701"), strcpy(line.rotate_by, "madctl");
     strcpy(line.touch_controller, "gt911"), strcpy(line.shape, "round"), strcpy(line.pixel_by, "ppa");
     strcpy(line.dsi_copy, "cpu"), strcpy(line.expander, "tca9554"), strcpy(line.src, "page");
     strcpy(line.epd, "tricolour"), strcpy(line.epd_opt, "1");
-    strcpy(line.expander_holds, "0x20:1:0"), strcpy(line.power_enable, "4:1");
+    strcpy(line.expander_holds, "0x20:1:0"), strcpy(line.power_enable, "4:1"), strcpy(line.charge_holds, "0x44:7:1");
     line.from_nvs = true;
     fake_nvs_reset();
     nvs_flash_init();
@@ -482,8 +482,26 @@ static void every_field_round_trips_and_defaults(void)
     check(fake_nvs_blob(NS, BLOB_KEY, &size) && reads_as(NS, &want), "and the same from the blob it moved into");
 }
 
+/* @req HW-186. A stored chg= keeps a pin its board file marks and loses any other, whole and said. */
+static void stored_charge_holds_need_a_marked_pin(void)
+{
+    panel_config_t got;
+    static const char *const STORED[] = {"0x44:7:1,0x44:5:0", "0x44:0:1", "0x44:7:1,0x44:0:1"};
+    static const bool KEPT[] = {true, false, false};
+    for (size_t stored = 0; stored < sizeof STORED / sizeof STORED[0]; stored++) {
+        fake_nvs_reset();
+        fake_nvs_put_str(NS, "id", "m5stack-tab5");
+        fake_nvs_put_i32(NS, "w", 720), fake_nvs_put_i32(NS, "h", 1280), fake_nvs_put_i32(NS, "s0", -1);
+        fake_nvs_put_str(NS, "chg", STORED[stored]);
+        nvs_flash_init();
+        check(read_ns(NS, &got) == ESP_OK && (KEPT[stored] ? !strcmp(got.charge_holds, STORED[stored]) : !got.charge_holds[0]),
+              KEPT[stored] ? "a stored chg of the Tab5's switches is read" : "a stored chg with a pin no board file marks is dropped");
+    }
+}
+
 int main(void)
 {
+    stored_charge_holds_need_a_marked_pin();
     every_field_round_trips_and_defaults();
     update_moves_every_key();
     cut_while_moving(false, "a cut after each write of the move, keys in the order the image wrote them");

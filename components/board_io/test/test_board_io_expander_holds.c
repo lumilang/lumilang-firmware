@@ -1,7 +1,7 @@
 /* @req HW-67. board_io_expander_lines_start() and the PI4IOE5V6408 driver over two simulated chips at their power-on
  * registers (Diodes DS40583 rev 3-5, table 2); prints every register write to the second chip (0x44, the Tab5's
  * power pins) and fails when 0x44's P4 (PWROFF_PULSE) turns to an output or its P0 (the C6's supply) falls once high.
- * Arguments: chip address sda scl pin*7 low pull_up touch_interrupt touch_address holds, as test_board_io.py gives them. */
+ * Arguments: chip address sda scl pin*7 low pull_up touch_interrupt touch_address exhold chg, as test_board_io.py gives them. */
 #include <stdbool.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -161,8 +161,8 @@ esp_err_t gpio_set_direction(int pin, gpio_mode_t mode)
 
 int main(int argc, char **argv)
 {
-    if (argc != 10 + BOARD_IO_EXPANDER_ROLE_COUNT) {
-        fprintf(stderr, "usage: %s chip address sda scl pin*%d low pull_up touch_interrupt touch_address holds\n", argv[0],
+    if (argc != 11 + BOARD_IO_EXPANDER_ROLE_COUNT) {
+        fprintf(stderr, "usage: %s chip address sda scl pin*%d low pull_up touch_interrupt touch_address exhold chg\n", argv[0],
                 BOARD_IO_EXPANDER_ROLE_COUNT);
         return 2;
     }
@@ -180,6 +180,11 @@ int main(int argc, char **argv)
     wiring.low = atoi(rest[0]), wiring.pull_up = atoi(rest[1]);
     wiring.touch_interrupt = atoi(rest[2]), wiring.touch_address = atoi(rest[3]);
     snprintf(wiring.holds, sizeof wiring.holds, "%s", rest[4]);
+    wiring.charge_count = board_io_expander_holds_parse(rest[5], wiring.charge);
+    if (wiring.charge_count < 0) {
+        fprintf(stderr, "chg is not holds\n");
+        return 2;
+    }
     esp_err_t started = board_io_expander_lines_start(&wiring);
     if (started != ESP_OK) {
         printf("violation: the lines did not start (%d)\n", started);

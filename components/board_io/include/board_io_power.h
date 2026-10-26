@@ -23,6 +23,23 @@ typedef struct {
  * no address and pin twice. How many, 0 for "", or -1 for anything else (holds then undefined). */
 int board_io_expander_holds_parse(const char *text, board_io_expander_hold_t *holds);
 
+/* @req HW-186. A pin a board file marks `charge: true` in `expander_hold:`: the only kind `chg=` may hold on that board.
+ * A table of them ends at a NULL board. */
+typedef struct {
+    const char *board;
+    int         address, pin;
+} board_io_charge_pin_t;
+
+/* `chg=`: board_io_expander_holds_parse()'s form, each hold one of `board`'s rows in `allowed`, so a charge line cannot
+ * reach a supply. How many, 0 for "", or -1 for anything else (holds then undefined). */
+int board_io_charge_holds_parse(const char *text, const char *board, const board_io_charge_pin_t *allowed,
+                                board_io_expander_hold_t *holds);
+
+/* The plain holds then the charge holds into `merged` (BOARD_IO_HOLD_MAX * 2); a pin in both is kept once, at the charge
+ * hold's level: the later write wins. How many; neither count is negative. */
+int board_io_holds_merge(const board_io_expander_hold_t *plain, int plain_count, const board_io_expander_hold_t *charge,
+                         int charge_count, board_io_expander_hold_t *merged);
+
 /* @req HW-183. How a board reads one battery fact: not at all, a GPIO at a level, or the power monitor's current. */
 typedef enum { BOARD_IO_SENSE_NONE, BOARD_IO_SENSE_PIN, BOARD_IO_SENSE_CURRENT_SIGN } board_io_sense_form_t;
 

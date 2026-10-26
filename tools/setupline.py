@@ -18,7 +18,7 @@ refused over MQTT), restarts into what it stored, and puts it on trial: if
 it does not reach the broker within 300 s, or boots three times without
 reaching it, the previous configuration is put back. This waits for the
 board to say `confirmed` (or `reverted`) and exits 0 on `confirmed`. A line of FREE
-fields alone (HW-143: bgr, invert, batt, part, bsense ...) starts no trial: it is
+fields alone (HW-143: bgr, invert, batt, part, bsense, chg ...) starts no trial: it is
 done once the board says `stored` and restarts into `cfg` `mqtt`, and asks no one.
 
 PROD-BLOCKER, like tools/otaflash.py, and refused by the board unless it is:

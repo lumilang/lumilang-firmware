@@ -26,6 +26,7 @@
 #include "panel.h"
 #include "board_io.h"
 #include "board_keys.h"
+#include "panel_charge.h"
 #include "epd_variant.h"
 #include "screen_confirm.h"
 #include "power_sleep.h"
@@ -578,6 +579,7 @@ static void report_keys(const panel_config_t *config)
 _Static_assert(MEMBER_SIZE(expander_pins) == BOARD_IO_EXPANDER_ROLE_COUNT * sizeof(int) &&
                BOARD_IO_EXPANDER_ROLE_COUNT == 7, "an expander pin per board_io role, seven as FIELDS stores them");
 _Static_assert(MEMBER_SIZE(expander_holds) == BOARD_IO_HOLD_TEXT, "exhold's text, as board_io sizes it");
+_Static_assert(MEMBER_SIZE(charge_holds) == BOARD_IO_HOLD_TEXT, "chg's text, as board_io sizes it");   /* @req HW-186 */
 _Static_assert(MEMBER_SIZE(power_enable) == BOARD_IO_POWER_TEXT, "pwr's text, as board_io sizes it");
 _Static_assert(MEMBER_SIZE(outputs) == BOARD_IO_OUT_TEXT, "out's text, as board_io sizes it");
 _Static_assert(MEMBER_SIZE(wake) == WAKE_LINE_MAX + 1, "wake's text, as wake_line.h sizes it");
@@ -642,6 +644,7 @@ static const field_t FIELDS[] = {
     ROW_NUMBER("exsda", expander_bus[0], NONE), ROW_NUMBER("exscl", expander_bus[1], NONE), ROW_LIST("x", expander_pins, NONE),
     ROW_NUMBER("exlow", expander_low, LOW), ROW_NUMBER("exup", expander_pull_up, 0),
     ROW_TEXT("exhold", expander_holds),
+    ROW_TEXT("chg", charge_holds),                                                    /* @req HW-186 */
     ROW_LIST("sdio", coprocessor_pins, NONE), ROW_LIST("bat", battery, BAT),   /* @req HW-88 @req HW-132 */
     /* @req HW-83 @req HW-172 @req HW-173 */
     ROW_TEXT("pwr", power_enable), ROW_TEXT("out", outputs), ROW_TEXT("wake", wake), ROW_TEXT("part", parts),
@@ -668,6 +671,11 @@ static inline __attribute__((always_inline)) void check_texts(panel_config_t *ou
         board_io_expander_hold_t holds[BOARD_IO_HOLD_MAX];
         text_parses(out->expander_holds, board_io_expander_holds_parse(out->expander_holds, holds), "exhold", "0xAA:P:L,...",
                     "no expander hold is driven");
+    }
+    {
+        board_io_expander_hold_t holds[BOARD_IO_HOLD_MAX];
+        text_parses(out->charge_holds, panel_config_charge_holds(out, holds), "chg", "0xAA:P:L,... of the board's charger switches",
+                    "no charger switch is driven");
     }
     {
         int pins[BOARD_IO_POWER_MAX], levels[BOARD_IO_POWER_MAX];
