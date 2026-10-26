@@ -27,9 +27,7 @@ forward: cost_node
 forward: cost_walk
 forward: drag_handover_arm
 forward: drag_handover_off
-forward: drag_landed
 forward: drag_obj
-forward: drag_put_back
 forward: drag_readout
 forward: drag_stop
 forward: ease_curve_of
