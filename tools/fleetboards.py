@@ -116,6 +116,10 @@ def manifest(board):
     capabilities["panel"] = {"w": board["w"], "h": board["h"], "dpi": board["dpi"], "shape": board["shape"]}
     capabilities["classes"] = board["classes"]
     capabilities["display"] = board["display"]
+    # An esp32c3 image is built at PANEL_FILL 1 (lumilang/ports/esp-idf/lumilang/CMakeLists.txt): ramps, no mark, and its
+    # announce leaves `fill_pattern` out, so lumilangcheck refuses a pattern for it here as the device would (UI-134).
+    if board["chip"].lower().replace("-", "") == "esp32c3":   # boards/*.yml writes ESP32-C3
+        capabilities["features"] = [feature for feature in capabilities["features"] if feature != "fill_pattern"]
     return capabilities
 
 
