@@ -9,6 +9,11 @@
  * `address` is outside it. `address` NULL resolves the grant's own target, as cap_ble_connect does. */
 int32_t cap_ble_mitm_connect(const char *plugin_id, const uint8_t *address, uint32_t timeout_ms);
 
+/* Like cap_ble_mitm_connect, but pairs before discovery begins (cap_ble_connect_paired) instead of after it
+ * succeeds - for a peripheral that refuses discovery itself without pairing first; the relay's own choice of
+ * when to use this over cap_ble_mitm_connect is not made here. Same answers, same grant (PLG-114, PLG-112). */
+int32_t cap_ble_mitm_connect_paired(const char *plugin_id, const uint8_t *address, uint32_t timeout_ms);
+
 /* Pairs the central-side link `connection` (from cap_ble_mitm_connect) as `plugin_id`, with no input or output
  * capability (Just Works only): 0 begun, or whatever cap_ble_security_start answers. The result lands in
  * cap_ble_link_status()'s `encrypted`/`security_error`. This is a separate bond from whatever the phone pairs

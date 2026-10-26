@@ -54,6 +54,7 @@
     "cap_ble_grant_parse",
     "cap_ble_grant_for",
     "cap_ble_connect",
+    "cap_ble_connect_paired",
     "cap_ble_disconnect",
     "cap_ble_security_start",
     "cap_ble_link_status",

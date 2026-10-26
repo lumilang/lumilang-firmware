@@ -778,6 +778,7 @@ static struct {
     cap_ble_subscribe_t subscribing;
     bool encrypted;         /* cap_ble_security_start() finished pairing on this link */
     int32_t security_error; /* 0, or why the latest cap_ble_security_start() failed */
+    bool pair_before_discovery;   /* cap_ble_connect_paired(): pair before discovery, not after it succeeds */
 } s_link;
 
 static link_tables_t *s_tables;
@@ -785,8 +786,8 @@ static bool s_tables_allocating;
 
 static bool link_live(void)
 {
-    return s_link.state == CAP_BLE_LINK_CONNECTING || s_link.state == CAP_BLE_LINK_DISCOVERING ||
-           s_link.state == CAP_BLE_LINK_READY;
+    return s_link.state == CAP_BLE_LINK_CONNECTING || s_link.state == CAP_BLE_LINK_PAIRING ||
+           s_link.state == CAP_BLE_LINK_DISCOVERING || s_link.state == CAP_BLE_LINK_READY;
 }
 
 static bool link_busy(uint32_t now)
@@ -822,7 +823,8 @@ static bool link_settle(uint32_t now)
 {
     bool late = (s_link.state == CAP_BLE_LINK_CONNECTING &&
                  now - s_link.requested_ms >= s_link.timeout_ms + CONNECT_GRACE_MS) ||
-                (s_link.state == CAP_BLE_LINK_DISCOVERING && now - s_link.connected_ms >= CAP_BLE_OPERATION_MAX_MS) ||
+                ((s_link.state == CAP_BLE_LINK_PAIRING || s_link.state == CAP_BLE_LINK_DISCOVERING) &&
+                 now - s_link.connected_ms >= CAP_BLE_OPERATION_MAX_MS) ||
                 (s_link.state == CAP_BLE_LINK_READY && operation_pending() &&
                  now - s_link.operation_ms >= CAP_BLE_OPERATION_MAX_MS);
     if (late) link_finish(s_link.state == CAP_BLE_LINK_CONNECTING ? CAP_BLE_LINK_END_CONNECT_TIMEOUT : CAP_BLE_LINK_END_TIMEOUT, 0, now);
@@ -1017,7 +1019,8 @@ static int32_t claim_link_tables(void)
     return s_tables ? 0 : CAP_BLE_ERR_NO_MEMORY;
 }
 
-int32_t cap_ble_connect(const cap_ble_grant_t *grant, const uint8_t *address, uint32_t timeout_ms)
+static int32_t connect_internal(const cap_ble_grant_t *grant, const uint8_t *address, uint32_t timeout_ms,
+                                bool pair_first)
 {
     const cap_ble_backend_t *backend = cap_ble_platform();
     if (!grant || !owner_valid(grant->owner) || !grant->service_count ||
@@ -1045,6 +1048,7 @@ int32_t cap_ble_connect(const cap_ble_grant_t *grant, const uint8_t *address, ui
     s_link.timeout_ms = timeout_ms;
     s_link.requested_ms = backend->now_ms();
     s_link.radio_held = true;
+    s_link.pair_before_discovery = pair_first;
     table_unlock();
 
     uint8_t on_air[6];
@@ -1058,6 +1062,16 @@ int32_t cap_ble_connect(const cap_ble_grant_t *grant, const uint8_t *address, ui
         return began;
     }
     return connection;
+}
+
+int32_t cap_ble_connect(const cap_ble_grant_t *grant, const uint8_t *address, uint32_t timeout_ms)
+{
+    return connect_internal(grant, address, timeout_ms, false);
+}
+
+int32_t cap_ble_connect_paired(const cap_ble_grant_t *grant, const uint8_t *address, uint32_t timeout_ms)
+{
+    return connect_internal(grant, address, timeout_ms, true);
 }
 
 /* The connection, its owner and its state checked for an operation, under the lock; 0 or why not. */
@@ -1295,24 +1309,41 @@ static void discovery_began(int32_t stack_code)
     if (drop) cap_ble_platform()->close_link();
 }
 
+/* cap_ble_connect_paired's own link, just connected: asks the stack to pair, outside the lock, and ends the
+ * link by name if the stack refuses to even begin it. */
+static void start_pairing_or_end(void)
+{
+    int32_t refused = cap_ble_platform()->start_security();
+    if (!refused) return;
+    table_lock();
+    if (s_link.state == CAP_BLE_LINK_PAIRING) link_finish(CAP_BLE_LINK_END_PAIRING, refused, cap_ble_platform()->now_ms());
+    table_unlock();
+    cap_ble_platform()->close_link();
+}
+
 void cap_ble_backend_connected(int32_t stack_code, uint16_t mtu)
 {
     table_lock();
     uint32_t now = cap_ble_platform()->now_ms();
     bool waited = s_link.state == CAP_BLE_LINK_CONNECTING;
+    bool pair_first = waited && s_link.pair_before_discovery;
     if (stack_code) {
         s_link.radio_held = false;
         if (waited) link_finish(stack_code == CAP_BLE_ERR_TIMEOUT ? CAP_BLE_LINK_END_CONNECT_TIMEOUT : CAP_BLE_LINK_END_CONNECT_FAILED,
                                 stack_code == CAP_BLE_ERR_TIMEOUT ? 0 : stack_code, now);
     } else if (waited) {
-        s_link.state = CAP_BLE_LINK_DISCOVERING;
+        s_link.state = pair_first ? CAP_BLE_LINK_PAIRING : CAP_BLE_LINK_DISCOVERING;
         s_link.phase = DISCOVERY_SERVICES;
         s_link.connected_ms = now;
         s_link.mtu = mtu >= MTU_DEFAULT ? mtu : MTU_DEFAULT;
     }
     table_unlock();
-    if (!stack_code && !waited) cap_ble_platform()->close_link();   /* a link nobody waits for any more */
-    if (!stack_code && waited) discovery_began(cap_ble_platform()->discover_services());
+    if (stack_code || waited) {   /* a stack_code already ended it above; nothing below applies */
+        if (!stack_code && pair_first) start_pairing_or_end();
+        else if (!stack_code) discovery_began(cap_ble_platform()->discover_services());
+    } else {
+        cap_ble_platform()->close_link();   /* a link nobody waits for any more */
+    }
 }
 
 void cap_ble_backend_disconnected(int32_t hci_reason, int32_t stack_code)
@@ -1333,11 +1364,21 @@ void cap_ble_backend_mtu(uint16_t mtu)
 void cap_ble_backend_security_changed(int32_t status)
 {
     table_lock();
-    if (link_live()) {
+    bool was_pairing = s_link.state == CAP_BLE_LINK_PAIRING;
+    if (was_pairing && status == 0) {
+        s_link.state = CAP_BLE_LINK_DISCOVERING;
+        s_link.phase = DISCOVERY_SERVICES;
+        s_link.encrypted = true;
+        s_link.security_error = 0;
+    } else if (was_pairing) {
+        link_finish(CAP_BLE_LINK_END_PAIRING, status, cap_ble_platform()->now_ms());
+    } else if (link_live()) {
         s_link.encrypted = status == 0;
         s_link.security_error = status;
     }
     table_unlock();
+    if (was_pairing && status == 0) discovery_began(cap_ble_platform()->discover_services());
+    else if (was_pairing) cap_ble_platform()->close_link();
 }
 
 static bool uuid_from(const uint8_t *bytes, size_t length, cap_ble_uuid_t *out)
@@ -1501,7 +1542,8 @@ void cap_ble_backend_notification(uint16_t handle, const uint8_t *data, size_t l
     if (length && !data) return;
     table_lock();
     uint32_t now = cap_ble_platform()->now_ms();
-    if ((s_link.state == CAP_BLE_LINK_READY || s_link.state == CAP_BLE_LINK_DISCOVERING) && s_tables) {
+    if ((s_link.state == CAP_BLE_LINK_READY || s_link.state == CAP_BLE_LINK_DISCOVERING ||
+        s_link.state == CAP_BLE_LINK_PAIRING) && s_tables) {
         s_link.notifications++;
         if (!characteristic_at(handle)) {
             s_link.notifications_unknown++;
@@ -1522,7 +1564,7 @@ void cap_ble_backend_notification(uint16_t handle, const uint8_t *data, size_t l
 
 const char *cap_ble_link_state_name(cap_ble_link_state_t state)
 {
-    static const char *const names[] = {"idle", "connecting", "discovering", "ready", "ended"};
+    static const char *const names[] = {"idle", "connecting", "pairing", "discovering", "ready", "ended"};
     return (size_t) state < sizeof names / sizeof names[0] ? names[state] : "unknown";
 }
 

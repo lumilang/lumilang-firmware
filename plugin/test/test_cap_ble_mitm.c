@@ -67,6 +67,26 @@ static void connects_the_grants_default_target(void)
     cap_ble_disconnect(connection, "ble-mitm-relay");
 }
 
+static void connect_paired_refuses_unlisted_address(void)
+{
+    fake_ble_reset();
+    ok(cap_ble_mitm_connect_paired("ble-mitm-relay", UNLISTED, 5000) == CAP_BLE_ERR_NOT_GRANTED &&
+           fake_ble_connects() == 0,
+       "cap_ble_mitm_connect_paired refuses an unlisted address before the radio is touched too");
+}
+
+static void connect_paired_pairs_before_discovery(void)
+{
+    fake_ble_reset();
+    fake_ble_connect_answers(0, true);
+    int32_t connection = cap_ble_mitm_connect_paired("ble-mitm-relay", GRANTED, 5000);
+    cap_ble_link_status_t status;
+    cap_ble_link_status(&status);
+    ok(connection > 0 && status.state == CAP_BLE_LINK_PAIRING,
+       "the grant's own address pairs before discovery, same gate as the plain connect");
+    cap_ble_disconnect(connection, "ble-mitm-relay");
+}
+
 static void pairs_the_connection_it_already_owns(void)
 {
     fake_ble_reset();
@@ -84,6 +104,8 @@ int main(void)
     refuses_ungranted_plugin();
     connects_the_granted_address();
     connects_the_grants_default_target();
+    connect_paired_refuses_unlisted_address();
+    connect_paired_pairs_before_discovery();
     pairs_the_connection_it_already_owns();
     printf("%d checks, %d failed\n", checks, fails);
     return fails ? 1 : 0;

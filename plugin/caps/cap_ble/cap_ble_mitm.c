@@ -13,6 +13,13 @@ int32_t cap_ble_mitm_connect(const char *plugin_id, const uint8_t *address, uint
     return refused ? refused : cap_ble_connect(&grant, address, timeout_ms);
 }
 
+int32_t cap_ble_mitm_connect_paired(const char *plugin_id, const uint8_t *address, uint32_t timeout_ms)
+{
+    cap_ble_grant_t grant;
+    int32_t refused = cap_ble_grant_for(plugin_id, &grant);
+    return refused ? refused : cap_ble_connect_paired(&grant, address, timeout_ms);
+}
+
 int32_t cap_ble_mitm_pair(const char *plugin_id, int32_t connection)
 {
     return cap_ble_security_start(connection, plugin_id);

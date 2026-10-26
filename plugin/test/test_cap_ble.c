@@ -815,6 +815,55 @@ static void pairing(void)
     ok(cap_ble_security_start(connection, "agent") == CAP_BLE_ERR_CONNECTION, "an ended link cannot be paired");
 }
 
+static int32_t connected_paired(void)
+{
+    thermometer();
+    heard(THERMOMETER_ADDRESS, "ATC_1234");
+    cap_ble_grant_t pattern = grant("ATC_*/181a,180f");
+    return cap_ble_connect_paired(&pattern, NULL, 5000);
+}
+
+static void pairs_before_discovery(void)
+{
+    int32_t connection = connected_paired();
+    cap_ble_link_status_t pairing = link_status();
+    ok(connection > 0 && pairing.state == CAP_BLE_LINK_PAIRING && pairing.services == 0 && !pairing.encrypted,
+       "cap_ble_connect_paired pairs before any discovery is attempted");
+    fake_ble_security_changed(0);
+    cap_ble_link_status_t ready = link_status();
+    ok(ready.state == CAP_BLE_LINK_READY && ready.encrypted && ready.services > 0,
+       "pairing succeeded, so discovery ran on its own and the link reached ready, encrypted");
+    cap_ble_disconnect(connection, "agent");
+}
+
+static void refuses_a_peer_that_cannot_pair_before_discovery(void)
+{
+    int32_t connection = connected_paired();
+    fake_ble_security_changed(5);
+    cap_ble_link_status_t now = link_status();
+    ok(now.state == CAP_BLE_LINK_ENDED && now.end == CAP_BLE_LINK_END_PAIRING && now.stack_code == 5 &&
+           now.services == 0 && fake_ble_disconnects() == 1,
+       "a peer that refuses to pair never reaches discovery; the link ends named, not silently");
+    ok(cap_ble_security_start(connection, "agent") == CAP_BLE_ERR_CONNECTION, "and cannot be paired again");
+}
+
+static void a_stalled_pairing_times_out(void)
+{
+    connected_paired();
+    fake_ble_advance(CAP_BLE_OPERATION_MAX_MS - 1);
+    ok(link_status().state == CAP_BLE_LINK_PAIRING, "pairing may take up to 10 s, same as discovery");
+    fake_ble_advance(1);
+    ok(link_status().end == CAP_BLE_LINK_END_TIMEOUT && fake_ble_disconnects() == 1,
+       "a pairing the stack never answers times out and drops the link, like a stalled discovery does");
+}
+
+static void a_plain_connect_never_pairs_first(void)
+{
+    int32_t connection = connected();
+    ok(link_status().state != CAP_BLE_LINK_PAIRING, "cap_ble_connect's own callers are unchanged by connect_paired");
+    cap_ble_disconnect(connection, "agent");
+}
+
 static void link_json(void)
 {
     int32_t connection = connected();
@@ -874,6 +923,10 @@ int main(void)
     connect_refusals();
     connect_and_discover();
     pairing();
+    pairs_before_discovery();
+    refuses_a_peer_that_cannot_pair_before_discovery();
+    a_stalled_pairing_times_out();
+    a_plain_connect_never_pairs_first();
     discovered_characteristics();
     reads_and_writes();
     refused_by_the_peer();

@@ -234,6 +234,7 @@ typedef struct {
 typedef enum {
     CAP_BLE_LINK_IDLE = 0,      /* no connection since boot */
     CAP_BLE_LINK_CONNECTING,
+    CAP_BLE_LINK_PAIRING,       /* connected; cap_ble_connect_paired() is pairing before discovery begins */
     CAP_BLE_LINK_DISCOVERING,   /* connected; services, characteristics and descriptors are being read */
     CAP_BLE_LINK_READY,
     CAP_BLE_LINK_ENDED,         /* `end` says why; the discovered tables stay readable */
@@ -336,6 +337,12 @@ int32_t cap_ble_grant_for(const char *plugin_id, cap_ble_grant_t *out);
  * first) picks one device a name pattern allows; NULL connects to the target itself. The address type is the latest
  * scan's for that address, else public. `timeout_ms` 1..CAP_BLE_CONNECT_MAX_MS; discovery follows on its own. */
 int32_t cap_ble_connect(const cap_ble_grant_t *grant, const uint8_t *address, uint32_t timeout_ms);
+
+/* Like cap_ble_connect, but pairs (cap_ble_security_start's own Just Works policy) before discovery begins
+ * instead of after it succeeds - for a peripheral that refuses discovery itself without pairing first. Same
+ * answers as cap_ble_connect; a peer that refuses or cannot complete the pairing ends the link
+ * CAP_BLE_LINK_END_PAIRING before any discovery is attempted, named, never silently skipped. */
+int32_t cap_ble_connect_paired(const cap_ble_grant_t *grant, const uint8_t *address, uint32_t timeout_ms);
 
 /* Ends `connection` (0), or CONNECTION, DENIED. Ending an ended one answers 0. */
 int32_t cap_ble_disconnect(int32_t connection, const char *owner);
