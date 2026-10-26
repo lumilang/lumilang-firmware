@@ -1013,6 +1013,62 @@ def check_wake():
     check_wake_golden_files()
 
 
+# @req HW-181
+def check_board_code():
+    """A board's differences are its board file's data: nothing in today's tree is refused, and each planted file or symbol
+    that selects by board is, while a fixture, a data file, the init table and a generated header are not. @req HW-181"""
+    docs = [doc for doc in (yaml.safe_load(path.read_text()) for path in sorted((ROOT / "boards").glob("*.yml"))) if not boardgen.is_inert(doc)]
+    check(boardgen.board_code_refusals(docs) == [], f"the tree names a board in code: {boardgen.board_code_refusals(docs)}")
+    check(all((ROOT / table).is_file() for table in boardgen.BOARD_CODE_TABLES), f"a BOARD_CODE_TABLES file is gone: {boardgen.BOARD_CODE_TABLES}")
+    check(boardgen.board_name_keys(next(doc for doc in docs if doc["id"] == "waveshare-p4-7b")) == {("waveshare", "p4", "7b"), ("p4", "7b")},
+          "waveshare-p4-7b is named by its id and p4_7b, never by 7b alone")
+    check_planted_board_code(docs)
+
+
+def planted_board_code():
+    """path -> (text, the words its refusal names, or None for none): files planted in a scratch tree."""
+    function = "int tab5_rail(void)\n{\n    return 3;\n}\n"
+    return {
+        "components/board_io/board_io_tab5.c": (function, ("named after board m5stack-tab5 (tab5)", "boards/m5stack-tab5.yml")),
+        "panel/main/m5dial/knob.c": ("int knob;\n", ("named after board m5dial",)),
+        "panel/main/power.c": ("/* comment */\nstatic const int SMART_86_BOX_RAIL = 3;\n", ("power.c:2: SMART_86_BOX_RAIL", "smart_86_box")),
+        "panel/main/touch.c": ('int hz(const char *id) { return strcmp(id, "waveshare-p4-7b") ? 0 : 400000; }\n',
+                               ('selects board waveshare-p4-7b by its id "waveshare-p4-7b"',)),
+        "panel/main/rail.py": ("def dis08070h_rail():\n    return 3\n", ("rail.py:1: dis08070h_rail",)),
+        "panel/main/notes.c": ('/* boards/m5stack-tab5.yml, as "m5stack-tab5" */\nint tab_count;\n', None),
+        "panel/test/tab5_line.h": ((ROOT / "panel" / "test" / "tab5_line.h").read_text(), None),
+        "panel/test/tab5_golden.py": ('"""The Tab5\'s line."""\nLINE = "setup id=m5stack-tab5"\nROWS = [1, 2]\n', None),
+        "panel/test/tab5_power.h": ("static const int TAB5_RAIL = 3;\n" + "static " + function,
+                                    ("tab5_power.h: named after board m5stack-tab5 (tab5) and holds behaviour", "line 2")),
+        "panel/test/m5dial_fake.py": ("import os\n", ("m5dial_fake.py", "`import os` on line 1")),
+        "panel/test/test_tab5.c": (function, ("test_tab5.c", "it is a .c file")),
+        "panel/test/test_rails.c": ('static void run_tab5(void) { set_id("m5stack-tab5"); }\n', None),
+        "components/board_io/test/golden/tab5.trace": ("== m5stack-tab5 dsi\n", None),
+        "components/board_io/board_io_init.c": ('static const int TAB5_ST7123[] = {1};\nconst char *id = "m5stack-tab5";\n', None),
+        "panel/main/board_ports.h": ('static const char *ROWS[] = {"m5dial"};\n', None),
+    }
+
+
+def check_planted_board_code(docs):
+    planted = planted_board_code()
+    with tempfile.TemporaryDirectory() as scratch:
+        for name, (text, _) in planted.items():
+            (Path(scratch) / name).parent.mkdir(parents=True, exist_ok=True)
+            (Path(scratch) / name).write_text(text)
+        refusals = boardgen.board_code_refusals(docs, scratch)
+        for name, (_, words) in planted.items():
+            mine = [line for line in refusals if line.startswith(name + ":")]
+            check(not mine if not words else len(mine) == 1 and all(word in mine[0] for word in words),
+                  f"{name}: expected {'a refusal naming ' + repr(words) if words else 'none'}, got {mine}")
+        check(len(refusals) == sum(1 for _, words in planted.values() if words), f"one refusal per planted violation, got {refusals}")
+        try:
+            boardgen.refuse_board_code(docs, scratch)
+            stopped = None
+        except SystemExit as refusal:
+            stopped = str(refusal)
+        check(stopped is not None and stopped.count("\n") == len(refusals) - 1, "generation stops naming every refusal at once")
+
+
 def board_file_ids():
     return [yaml.safe_load(each.read_text())["id"] for each in sorted((ROOT / "boards").glob("*.yml")) if (yaml.safe_load(each.read_text()) or {}).get("id")]
 
@@ -1026,6 +1082,7 @@ def main():
     check_documents()
     check_board_bundle()
     check_wake()
+    check_board_code()
     if fails:
         print(f"{len(fails)} problem(s):")
         for f in fails:

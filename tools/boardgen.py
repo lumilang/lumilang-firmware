@@ -3,11 +3,14 @@
 """
 Generate the panel's board headers (board_hold.h, board_env.h, board_ports.h, board_keys.h) from boards/*.yml, never
 committed: the panel's image build writes them through tools/firmware_headers.py (CI-42). Also holds the pin
-helpers tools/boardnvs.py and tools/mksite.py read a board file with. The probe carries no board table.
+helpers tools/boardnvs.py and tools/mksite.py read a board file with. The probe carries no board table. Before writing, it
+refuses code under components/board_io and panel/ that is named after a board or selects one by id (HW-181).
 
 A field nobody has sourced is written `unknown` in the YAML and becomes PIN_UNKNOWN (-1).
 """
+import ast
 import json
+import os
 import re
 import sys
 from pathlib import Path
@@ -937,9 +940,192 @@ def wake_message(status, target, source):
     return rules.get(status, f"refused: {status}").format(pin=source.get("pin"), modes=sorted(source["modes"]), action=source.get("action"), **{"class": source.get("class")})
 
 
+# --------------------------------------------------------------------------------------------- board-named code (HW-181)
+# @req HW-181
+# A board's differences are its board file's data. Under these roots a file, directory or top-level symbol named after a
+# board, or a string literal that is a board's id, is refused unless it is in BOARD_CODE_TABLES, a
+# generated header (CI-42) or a data file. Under a test directory only a board-named file is judged, and it passes as a
+# fixture when it is a C header or Python module of constants: tests may name boards, behaviour files may not.
+
+BOARD_CODE_ROOTS = ("components/board_io", "panel/main", "panel/test")
+# The places code may select by board id, each with why. Adding one is the review HW-181 asks for: say here why
+# board_io_init.c's table does not fit.
+BOARD_CODE_TABLES = {
+    "components/board_io/board_io_init.c": "HW-69's init-override table: a vendor's init sequence by board id and controller",
+    "components/board_io/board_io_revision.c": "HW-90: one board name's production runs, told apart on the touch bus (before HW-181)",
+    "components/board_io/board_io_st7701.c": "HW-31: an ST7701's 3-wire vendor init by board id (before HW-181)",
+}
+SOURCE_SUFFIXES = {".c", ".h", ".inc", ".cc", ".cpp", ".hpp", ".S", ".py", ".js", ".mjs", ".ts"}   # anything else is data
+NATIVE_SUFFIXES = {".c", ".h", ".inc", ".cc", ".cpp", ".hpp"}
+CHIP_WORDS = {"esp32", "s2", "s3", "c3", "c6", "p4"}   # an id's leading words that name no board on their own
+SKIPPED_DIRECTORY = re.compile(r"build([._-].*)?|node_modules|__pycache__|\..*")   # build output (.gitignore) and dot directories
+LITERAL_OR_COMMENT = re.compile(r'//[^\n]*|/\*.*?\*/|"(?:\\.|[^"\\\n])*"|\'(?:\\.|[^\'\\\n])*\'', re.S)
+BEHAVIOUR_SYNTAX = re.compile(r"\b(?:if|else|for|while|do|switch|case|return|goto)\b|^[ \t]*#[ \t]*define[ \t]+\w+\("
+                         r"|\b[A-Za-z_]\w*\s*\([^;{}]*\)\s*\{", re.M)
+DECLARED_SYMBOL = re.compile(r"^[ \t]*#[ \t]*define[ \t]+(\w+)|^(?:typedef\s+)?(?:struct|union|enum)\s+(\w+)|^\}\s*(\w+)\s*;"
+                      r"|^(?![#}\s])[^;=({\[\n]*?\b([A-Za-z_]\w*)\s*[(\[=;]", re.M)
+
+
+def name_words(text):
+    """A name as its lower-case words: `TAB5_LINE`, `tab5-line.h` and `Tab5 line` are all tab5, line (and h)."""
+    return [word for word in re.split(r"[^a-z0-9]+", str(text).lower()) if word]
+
+
+def board_name_keys(board):
+    """The word runs that name a board: its id, its aliases, and its id without the vendor and chip words in front while
+    4 characters are left (`m5stack-tab5` is also `tab5`, `waveshare-p4-7b` also `p4_7b` but never `7b`)."""
+    generic = set(name_words(board.get("vendor"))) | CHIP_WORDS
+    words = name_words(board["id"])
+    keys = {tuple(words)} | {tuple(name_words(alias)) for alias in board.get("aliases") or []}
+    while len(words) > 1 and words[0] in generic and len("".join(words[1:])) >= 4:
+        words = words[1:]
+        keys.add(tuple(words))
+    return keys
+
+
+def board_named(words, keys):
+    """The board whose key runs contiguously in `words`, as (id, key text), or None. `keys` is {key: id}."""
+    for key, board in sorted(keys.items()):
+        if any(tuple(words[at:at + len(key)]) == key for at in range(len(words) - len(key) + 1)):
+            return board, "_".join(key)
+    return None
+
+
+def code_without_comments(text):
+    """C text without its comments (their line breaks kept), each string and character literal emptied to ""."""
+    return LITERAL_OR_COMMENT.sub(lambda match: '""' if match.group(0)[0] in "\"'" else " " + "\n" * match.group(0).count("\n"), text)
+
+
+def string_literals(text):
+    """The string literals of C text outside its comments, unescaped only of \\" and \\\\."""
+    return [token[1:-1].replace('\\"', '"').replace("\\\\", "\\") for token in (match.group(0) for match in LITERAL_OR_COMMENT.finditer(text))
+            if token[0] == '"']
+
+
+def python_tree(text):
+    try:
+        return ast.parse(text)
+    except SyntaxError:
+        return None
+
+
+def fixture_behaviour(path, text):
+    """Why a board-named file under a test directory is no fixture, or None when it holds only constants: a C header (or .inc)
+    of literal data, #defines without arguments and includes; a Python module of literal assignments and a docstring."""
+    if path.suffix in (".h", ".inc"):
+        code = code_without_comments(text)
+        found = BEHAVIOUR_SYNTAX.search(code)
+        return None if not found else f"`{' '.join(found.group(0).split())[:40]}` on line {code[:found.start()].count(chr(10)) + 1}"
+    if path.suffix == ".py":
+        tree = python_tree(text)
+        if tree is None:
+            return "it does not parse"
+        for statement in tree.body:
+            try:
+                ast.literal_eval(statement.value if isinstance(statement, (ast.Assign, ast.AnnAssign, ast.Expr)) else statement)
+            except (ValueError, TypeError, SyntaxError, RecursionError):
+                return f"`{' '.join(ast.unparse(statement).split())[:40]}` on line {statement.lineno}"
+        return None
+    return f"it is a {path.suffix} file; a fixture is a .h or .py of constants, or a data file"
+
+
+def top_level_symbols(path, text):
+    """(name, line) of what a source file defines at file scope: C functions, variables, macros, types; Python defs and names."""
+    if path.suffix in NATIVE_SUFFIXES:
+        code = code_without_comments(text)
+        return [(next(group for group in match.groups() if group), code[:match.start()].count("\n") + 1)
+                for match in DECLARED_SYMBOL.finditer(code)]
+    if path.suffix == ".py":
+        tree = python_tree(text)
+        statements = tree.body if tree else []
+        named = [(statement.name, statement.lineno) for statement in statements
+                 if isinstance(statement, (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef))]
+        return named + [(target.id, statement.lineno) for statement in statements if isinstance(statement, (ast.Assign, ast.AnnAssign))
+                        for target in (statement.targets if isinstance(statement, ast.Assign) else [statement.target])
+                        if isinstance(target, ast.Name)]
+    return []
+
+
+def id_literals(path, text):
+    """The string literals of a C or Python source file."""
+    if path.suffix in NATIVE_SUFFIXES:
+        return string_literals(text)
+    tree = python_tree(text) if path.suffix == ".py" else None
+    return [node.value for node in ast.walk(tree) if isinstance(node, ast.Constant) and isinstance(node.value, str)] if tree else []
+
+
+def board_code_files(root):
+    """Every file under BOARD_CODE_ROOTS, relative to `root`, skipping build output and dot directories."""
+    for top in BOARD_CODE_ROOTS:
+        for directory, subdirectories, files in os.walk(Path(root) / top):
+            subdirectories[:] = sorted(name for name in subdirectories if not SKIPPED_DIRECTORY.fullmatch(name))
+            yield from (Path(directory, name).relative_to(root) for name in sorted(files))
+
+
+BOARD_CODE_FIX = "Fix: state the difference as a field of boards/{board}.yml, read generically; a vendor init sequence is an entry in " \
+                 "board_io_init.c's table (HW-69)"
+
+
+def fixture_refusals(path, text, named):
+    """The refusal of a board-named file under a test directory when it holds behaviour, else nothing."""
+    why = fixture_behaviour(path, text)
+    if not why:
+        return []
+    return [f"{path.as_posix()}: named after board {named[0]} ({named[1]}) and holds behaviour ({why}), so it is no fixture "
+            f"(HW-181). Fix: keep only the board file's generated output here, as constants, and put the code "
+            f"in a test named for what it tests"]
+
+
+def selection_refusals(path, text, keys, ids):
+    """The refusals for a top-level symbol named after a board and for a string literal that is a board's id."""
+    where = path.as_posix()
+    refusals = []
+    for symbol, line in top_level_symbols(path, text):
+        found = board_named(name_words(symbol), keys)
+        if found:
+            refusals.append(f"{where}:{line}: {symbol} is named after board {found[0]} ({found[1]}) (HW-181). " + BOARD_CODE_FIX.format(board=found[0]))
+    for literal in sorted(set(id_literals(path, text)) & set(ids)):
+        refusals.append(f"{where}: selects board {ids[literal]} by its id \"{literal}\" (HW-181). " + BOARD_CODE_FIX.format(board=ids[literal]))
+    return refusals
+
+
+def board_code_file_refusals(path, text, keys, ids):
+    """The refusals of one source file under BOARD_CODE_ROOTS."""
+    named = board_named(name_words(path.with_suffix("")), keys)
+    if "test" in path.parts[:-1] or "tests" in path.parts[:-1]:
+        return fixture_refusals(path, text, named) if named else []
+    if named:
+        return [f"{path.as_posix()}: named after board {named[0]} ({named[1]}); a board's differences are its board file's data "
+                f"(HW-181). " + BOARD_CODE_FIX.format(board=named[0])]
+    return selection_refusals(path, text, keys, ids)
+
+
+def board_code_refusals(docs, root=ROOT):
+    """@req HW-181: each file, directory, top-level symbol or board-id literal under BOARD_CODE_ROOTS that selects by board
+    outside BOARD_CODE_TABLES, the generated headers (CI-42), data files and test fixtures, as a refusal line."""
+    import setupfields
+    keys = {key: board["id"] for board in docs for key in board_name_keys(board)}
+    ids = {board["id"]: board["id"] for board in docs} | {alias: board["id"] for board in docs for alias in board.get("aliases") or []}
+    generated = {path.relative_to(ROOT).as_posix() for path in (HOLD_OUT, ENV_OUT, PORTS_OUT, KEYS_OUT, setupfields.OUT, setupfields.SLOTS_OUT)}
+    refusals = []
+    for path in board_code_files(root):
+        if path.as_posix() in BOARD_CODE_TABLES or path.as_posix() in generated or path.suffix not in SOURCE_SUFFIXES:
+            continue
+        refusals += board_code_file_refusals(path, (Path(root) / path).read_text(errors="replace"), keys, ids)
+    return refusals
+
+
+def refuse_board_code(docs, root=ROOT):
+    """Stop generation on any board_code_refusals(), naming every one at once. @req HW-181"""
+    refusals = board_code_refusals(docs, root)
+    if refusals:
+        raise SystemExit("\n".join(refusals))
+
+
 def outputs():
-    """Each header's path and text, from every board file that is not inert."""
+    """Each header's path and text, from every board file that is not inert, once no code is named after a board (HW-181)."""
     docs = [doc for doc in (yaml.safe_load(path.read_text()) for path in sorted((ROOT / "boards").glob("*.yml"))) if not is_inert(doc)]
+    refuse_board_code(docs)
     return {HOLD_OUT: hold_header(docs), ENV_OUT: env_header(docs), PORTS_OUT: ports_header(docs), KEYS_OUT: keys_header(docs)}
 
 
