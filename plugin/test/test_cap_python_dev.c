@@ -763,25 +763,28 @@ static void case_ble(void)
     fake_ble_queue(SENSOR, 0, 0, -61, ADVERT, sizeof ADVERT);
     const char *source =
         "import lumilang\ns = lumilang.ble.scan(4000, -90)\nprint('scan', s > 0)\np = lumilang.ble.read(s)\n"
-        "print(p['state'], p['min_rssi'], len(p['devices']), p['next'], p['more'])\nd = p['devices'][0]\n"
+        "print(p['state'], p['min_rssi'], p['mode'], len(p['devices']), p['next'], p['more'])\nd = p['devices'][0]\n"
         "print(d['address'], d['address_type'], d['name'], d['rssi'], d['services'][0]['uuid'], d['services'][0]['name'])\n"
-        "print(d['service_data'][0]['uuid'], d['service_data'][0]['data'][0], d['manufacturer'], d['flags'], len(d['advert']))\n"
+        "print(d['service_data'][0]['uuid'], d['service_data'][0]['data'][0], d['manufacturer'], d['flags'], len(d['advert']), len(d['response']))\n"
         "print('again', len(lumilang.ble.read(s, p['next'])['devices']))\n"
-        "print('busy', lumilang.ble.error_name(lumilang.ble.scan(1000)), 'bad', lumilang.ble.scan(0), lumilang.ble.read(s, 0, 17))\n"
+        "print('busy', lumilang.ble.error_name(lumilang.ble.scan(1000)), 'bad', lumilang.ble.scan(0), lumilang.ble.read(s, 0, 17), lumilang.ble.scan(1000, -127, 'loud'))\n"
         "print('stop', lumilang.ble.stop(s), lumilang.ble.status()['end'])\n";
     run_script("b1", source, NULL, 1, 3000);
-    ok(!strcmp(c.done, "ok") && out_has("scan True\nrunning -90 1 1 False\n"), "a script scans and reads a page (%s)",
+    ok(!strcmp(c.done, "ok") && out_has("scan True\nrunning -90 passive 1 1 False\n"), "a script scans and reads a page (%s)",
        c.done_detail);
     ok(out_has("a4:c1:38:01:02:03 public ATC1 -61 181a Environmental Sensing\n"), "the device: address, name, a named service");
-    ok(out_has("fcd2 64 None 6 20\n"), "service data as bytes, no manufacturer data, the flags, the whole advertisement");
+    ok(out_has("fcd2 64 None 6 20 0\n"),
+       "service data as bytes, no manufacturer data, the flags, the whole advertisement, no response");
     ok(out_has("again 0\n"), "read from its cursor: nothing new");
-    ok(out_has("busy busy bad -1 -1\n"), "a second scan is busy; a zero duration and a limit of 17 are ARGUMENT");
+    ok(out_has("busy busy bad -1 -1 -1\n"),
+       "a second scan is busy; a zero duration, a limit of 17 and a mode 'loud' are ARGUMENT");
     ok(out_has("stop 0 stopped\n"), "stop ends it, `stopped`");
-    run_script("b2", "import lumilang\nprint('left', lumilang.ble.scan(5000) > 0)\n", NULL, 1, 3000);
+    run_script("b2", "import lumilang\nprint('left', lumilang.ble.scan(5000, -127, 'active') > 0)\n", NULL, 1, 3000);
     cap_ble_scan_status_t status;
     cap_ble_scan_status(&status);
-    ok(out_has("left True\n") && status.state == CAP_BLE_STATE_ENDED && status.end == CAP_BLE_END_STOPPED,
-       "a scan the script left running is stopped when the session ends");
+    ok(out_has("left True\n") && status.state == CAP_BLE_STATE_ENDED && status.end == CAP_BLE_END_STOPPED &&
+           status.mode == CAP_BLE_SCAN_ACTIVE && fake_ble_last_active(),
+       "an active scan the script left running is stopped when the session ends");
 }
 
 /* The worked example in docs/architecture/calling-capabilities.md (`ble`), run as it stands there. @req PLG-109 */

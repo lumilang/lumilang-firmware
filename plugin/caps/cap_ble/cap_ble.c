@@ -11,6 +11,7 @@
 
 #define OVERRUN_GRACE_MS 1000u   /* past its duration, a scan the stack has not ended is cancelled */
 #define RSSI_UNKNOWN 127
+#define SCAN_RESPONSE 4u   /* a report's event_type when it answers an active scan's request */
 
 enum {
     AD_FLAGS = 0x01, AD_UUID16_SOME = 0x02, AD_UUID16_ALL = 0x03, AD_UUID32_SOME = 0x04, AD_UUID32_ALL = 0x05,
@@ -27,6 +28,7 @@ static struct {
     char owner[CAP_BLE_OWNER_BYTES];
     uint32_t duration_ms, requested_ms, began_ms, ended_ms;
     int8_t min_rssi;
+    cap_ble_scan_mode_t mode;
     bool discovering;   /* the stack began it: elapsed counts from began_ms */
     uint32_t reports, reports_dropped, reports_weak, head;
     size_t device_count;
@@ -109,7 +111,8 @@ static int32_t claim_table(void)
 int32_t cap_ble_scan_start(const cap_ble_scan_request_t *request, const char *owner)
 {
     const cap_ble_backend_t *backend = cap_ble_platform();
-    if (!request || !owner_valid(owner) || request->duration_ms == 0 || request->duration_ms > CAP_BLE_SCAN_MAX_MS)
+    if (!request || !owner_valid(owner) || request->duration_ms == 0 || request->duration_ms > CAP_BLE_SCAN_MAX_MS ||
+        (unsigned) request->mode > CAP_BLE_SCAN_ACTIVE)
         return CAP_BLE_ERR_ARGUMENT;
     settle_now();
     int32_t refused = claim_table();
@@ -125,10 +128,11 @@ int32_t cap_ble_scan_start(const cap_ble_scan_request_t *request, const char *ow
     snprintf(s_scan.owner, sizeof s_scan.owner, "%s", owner);
     s_scan.duration_ms = request->duration_ms;
     s_scan.min_rssi = request->min_rssi;
+    s_scan.mode = request->mode;
     s_scan.requested_ms = backend->now_ms();
     table_unlock();
 
-    int32_t started = backend->start(request->duration_ms);
+    int32_t started = backend->start(request->duration_ms, request->mode == CAP_BLE_SCAN_ACTIVE);
     if (started < 0) {
         table_lock();
         if (s_scan.scan == scan && live()) finish(CAP_BLE_END_NO_START, started, backend->now_ms());
@@ -175,6 +179,7 @@ int32_t cap_ble_scan_status(cap_ble_scan_status_t *out)
     *out = (cap_ble_scan_status_t) {
         .scan = s_scan.scan, .state = s_scan.state, .end = s_scan.end, .stack_code = s_scan.stack_code,
         .duration_ms = s_scan.duration_ms, .elapsed_ms = elapsed, .min_rssi = s_scan.min_rssi,
+        .mode = s_scan.mode,
         .remaining_ms = !live() ? 0 : elapsed < s_scan.duration_ms ? s_scan.duration_ms - elapsed : 0,
         .devices = (uint32_t) s_scan.device_count, .reports = s_scan.reports,
         .reports_dropped = s_scan.reports_dropped, .reports_weak = s_scan.reports_weak, .head = s_scan.head,
@@ -292,7 +297,16 @@ static cap_ble_device_t *find_device(const cap_ble_report_t *report)
     return NULL;
 }
 
-/* A kept device updated from `report`; true when it changed (new advertisement bytes or a new name). */
+/* `length` bytes into `kept`; true when they differ from what it held. */
+static bool keep_bytes(uint8_t kept[CAP_BLE_ADVERT_MAX], uint8_t *kept_length, const uint8_t *data, uint8_t length)
+{
+    if (*kept_length == length && !memcmp(kept, data, length)) return false;
+    memcpy(kept, data, length);
+    *kept_length = length;
+    return true;
+}
+
+/* A kept device updated from `report`; true when it changed (new advertisement or response bytes, or a new name). */
 static bool update_device(cap_ble_device_t *device, const cap_ble_report_t *report, cap_ble_span_t name,
                           bool complete, uint32_t seen_ms)
 {
@@ -301,11 +315,10 @@ static bool update_device(cap_ble_device_t *device, const cap_ble_report_t *repo
     device->reports++;
     device->last_seen_ms = seen_ms;
     if (report->event_type <= 3) device->connectable = report->event_type <= 1;
-    if (device->advert_length != report->length || memcmp(device->advert, report->data, report->length)) {
-        memcpy(device->advert, report->data, report->length);
-        device->advert_length = report->length;
-        changed = true;
-    }
+    if (report->event_type == SCAN_RESPONSE)
+        changed = keep_bytes(device->response, &device->response_length, report->data, report->length);
+    else
+        changed = keep_bytes(device->advert, &device->advert_length, report->data, report->length);
     if (name.length && (device->name_length != name.length || device->name_complete != complete ||
                         memcmp(device->name, report->data + name.at, name.length))) {
         store_name(device, report->data + name.at, name.length);
@@ -577,6 +590,19 @@ const char *cap_ble_end_name(cap_ble_end_t end)
     return (size_t) end < sizeof names / sizeof names[0] ? names[end] : "unknown";
 }
 
+const char *cap_ble_scan_mode_name(cap_ble_scan_mode_t mode)
+{
+    static const char *const names[] = {"passive", "active"};
+    return (size_t) mode < sizeof names / sizeof names[0] ? names[mode] : "";
+}
+
+int32_t cap_ble_scan_mode_parse(const char *name)
+{
+    for (int32_t mode = CAP_BLE_SCAN_PASSIVE; name && mode <= CAP_BLE_SCAN_ACTIVE; mode++)
+        if (!strcmp(name, cap_ble_scan_mode_name((cap_ble_scan_mode_t) mode))) return mode;
+    return CAP_BLE_ERR_ARGUMENT;
+}
+
 const char *cap_ble_error_name(int32_t code)
 {
     static const char *const names[] = {"argument", "no-radio", "busy", "scan", "denied", "no-memory", "stack", "size",
@@ -694,6 +720,8 @@ int32_t cap_ble_device_json(const cap_ble_device_t *device, char *out, size_t ro
         put(&json, "%s%u", index ? "," : "", (unsigned) advert.unresolved[index]);
     put(&json, "],\"malformed\":%s,\"advert\":", advert.malformed ? "true" : "false");
     put_hex(&json, bytes, device->advert_length);
+    put(&json, ",\"response\":");
+    put_hex(&json, device->response, device->response_length);
     put(&json, "}");
     return json.used < room ? (int32_t) json.used : CAP_BLE_ERR_SIZE;
 }
@@ -703,13 +731,13 @@ int32_t cap_ble_status_json(const cap_ble_scan_status_t *status, char *out, size
     if (!status || !out || !room) return CAP_BLE_ERR_ARGUMENT;
     json_t json = {out, room, 0};
     put(&json, "{\"scan\":%ld,\"state\":\"%s\",\"end\":\"%s\",\"stack_code\":%ld,\"duration_ms\":%lu,"
-               "\"elapsed_ms\":%lu,\"remaining_ms\":%lu,\"min_rssi\":%d,\"device_count\":%lu,\"reports\":%lu,"
-               "\"reports_dropped\":%lu,\"reports_weak\":%lu,\"head\":%lu}",
+               "\"elapsed_ms\":%lu,\"remaining_ms\":%lu,\"min_rssi\":%d,\"mode\":\"%s\",\"device_count\":%lu,"
+               "\"reports\":%lu,\"reports_dropped\":%lu,\"reports_weak\":%lu,\"head\":%lu}",
         (long) status->scan, cap_ble_state_name(status->state), cap_ble_end_name(status->end),
         (long) status->stack_code, (unsigned long) status->duration_ms, (unsigned long) status->elapsed_ms,
-        (unsigned long) status->remaining_ms, status->min_rssi, (unsigned long) status->devices,
-        (unsigned long) status->reports, (unsigned long) status->reports_dropped, (unsigned long) status->reports_weak,
-        (unsigned long) status->head);
+        (unsigned long) status->remaining_ms, status->min_rssi, cap_ble_scan_mode_name(status->mode),
+        (unsigned long) status->devices, (unsigned long) status->reports, (unsigned long) status->reports_dropped,
+        (unsigned long) status->reports_weak, (unsigned long) status->head);
     return json.used < room ? (int32_t) json.used : CAP_BLE_ERR_SIZE;
 }
 

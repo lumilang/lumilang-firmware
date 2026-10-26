@@ -473,6 +473,7 @@ void fake_ble_end(int32_t stack_code);   /* 0: the stack's duration ran out */
 int fake_ble_starts(void);
 int fake_ble_stops(void);               /* cancels the capability asked for */
 uint32_t fake_ble_last_duration(void);
+bool fake_ble_last_active(void);          /* the last start asked for scan requests */
 int fake_ble_lock_depth(void);          /* 0 between calls: every lock was released */
 
 /* The mock GATT server behind a connection (PLG-110). Each fake_ble_gatt_* adds to its database, which

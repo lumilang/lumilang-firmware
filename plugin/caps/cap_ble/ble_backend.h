@@ -7,8 +7,9 @@
 #include <stdint.h>
 
 typedef struct {
-    /* 0, or CAP_BLE_ERR_NO_RADIO/STACK: a passive scan of `duration_ms`, begun now or once the stack is up. */
-    int32_t (*start)(uint32_t duration_ms);
+    /* 0, or CAP_BLE_ERR_NO_RADIO/STACK: a scan of `duration_ms`, begun now or once the stack is up; `active` sends
+     * scan requests. */
+    int32_t (*start)(uint32_t duration_ms, bool active);
     void (*stop)(void);              /* cancels a scan, begun or pending; nothing when there is none */
     uint32_t (*now_ms)(void);
     void *(*allocate)(size_t bytes);   /* zeroed; PSRAM where the board has it */

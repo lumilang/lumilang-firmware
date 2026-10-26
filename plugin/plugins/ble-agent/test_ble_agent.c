@@ -44,6 +44,9 @@ static void refusals(void)
     hp_check(feed("BLESCAN START 0") && said("@@ERR BLESCAN argument: duration_ms is 1..30000"),
              "a zero duration is refused by code name, with the range");
     hp_check(feed("BLESCAN START 40000") && said("@@ERR BLESCAN argument"), "so is one over 30 s");
+    hp_check(feed("BLESCAN START 1000 -90 loud") &&
+                 said("@@ERR BLESCAN argument: mode is passive or active, not 'loud'") && feed("BLESCAN START 1000 Active") && said("not 'Active'") && fake_ble_starts() == 0,
+             "an unknown mode is refused by name, with or without min_rssi, before the radio");
     hp_check(feed("BLESCAN") && said("@@ERR BLESCAN usage: START"), "a bare verb answers its usage");
     hp_check(!feed("BLESCANNER"), "a longer word is not claimed");
 }
@@ -51,8 +54,9 @@ static void refusals(void)
 static void a_scan_starts(void)
 {
     hp_check(feed("BLESCAN START 5000 -90") && said("\"scan\":1,\"state\":\"running\"") &&
-                 said("\"duration_ms\":5000") && said("\"min_rssi\":-90"),
-             "START answers the running scan, its duration and floor (%s)", s_said);
+                 said("\"duration_ms\":5000") && said("\"min_rssi\":-90,\"mode\":\"passive\"") &&
+                 !fake_ble_last_active(),
+             "START answers the running scan, its duration and floor, passive unless asked (%s)", s_said);
     hp_check(feed("BLESCAN START 1000") && said("@@ERR BLESCAN busy: a scan, a connection or an operation is live"),
              "a second START is BUSY");
     static const uint8_t PLUG[6] = {0xc4, 0x7c, 0x8d, 0x6a, 0x1b, 0x22};
@@ -86,7 +90,9 @@ static void endings(void)
              "STOP ends it, the radio told, the end `stopped` (%s)", s_said);
     hp_check(feed("BLESCAN READ 1") && lines_starting("@@BLEDEV ") == 4, "an ended scan's devices stay readable");
 
-    hp_check(feed("BLESCAN START 2000") && said("\"scan\":2"), "a new scan after the end");
+    hp_check(feed("BLESCAN START 2000 active") && said("\"scan\":2") && said("\"mode\":\"active\"") &&
+                 fake_ble_last_active(),
+             "a new scan after the end, active when asked");
     ble_agent_api.stop();
     hp_check(feed("BLESCAN STATUS") && said("\"end\":\"stopped\""), "the agent stopping stops its scan");
     fake_ble_start_answers(CAP_BLE_ERR_NO_RADIO, true);

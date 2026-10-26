@@ -24,7 +24,7 @@ static void check(bool held, const char *what)
 }
 
 static const cap_uart_format_t EIGHT_DATA_NO_PARITY = {115200, 8, 'N', 1};
-static const cap_ble_scan_request_t SCAN = {5000, -100};
+static const cap_ble_scan_request_t SCAN = {.duration_ms = 5000, .min_rssi = -100};
 
 /* What plugc writes into plugin_set.c for these manifests' hardware.i2c and hardware.uart. */
 const cap_i2c_grant_t i2c_grants[] = {

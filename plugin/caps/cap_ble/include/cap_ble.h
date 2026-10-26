@@ -1,7 +1,8 @@
 #pragma once
-/* Capability `ble`: a passive scan for nearby BLE advertisers, bounded in time, read back by cursor (PLG-109), and
- * one connection to a granted peripheral as a GATT client (PLG-110, below). A scan sends nothing. One scan or one
- * connection runs in the image at a time; its tables stay readable until the next one.
+/* Capability `ble`: a scan for nearby BLE advertisers, bounded in time, read back by cursor (PLG-109), and one
+ * connection to a granted peripheral as a GATT client (PLG-110, below). A passive scan sends nothing; an active one
+ * sends scan requests, which every device in range can see. One scan or one connection runs in the image at a time;
+ * its tables stay readable until the next one.
  * Every call answers a count or a negative CAP_BLE_ERR_*; none asserts or blocks. Any task. @req PLG-109 @req PLG-110 */
 #include <stdbool.h>
 #include <stddef.h>
@@ -58,9 +59,15 @@ typedef enum {
     CAP_BLE_END_OVERRUN,      /* the stack did not end it at its duration; it was cancelled a second later */
 } cap_ble_end_t;
 
+typedef enum {
+    CAP_BLE_SCAN_PASSIVE = 0,   /* listens only */
+    CAP_BLE_SCAN_ACTIVE,        /* sends a scan request to each advertiser that allows one, and keeps its response */
+} cap_ble_scan_mode_t;
+
 typedef struct {
-    uint32_t duration_ms;   /* 1..CAP_BLE_SCAN_MAX_MS */
-    int8_t min_rssi;        /* weaker reports are counted in reports_weak, not kept; -127 keeps every one */
+    uint32_t duration_ms;       /* 1..CAP_BLE_SCAN_MAX_MS */
+    int8_t min_rssi;            /* weaker reports are counted in reports_weak, not kept; -127 keeps every one */
+    cap_ble_scan_mode_t mode;   /* a zeroed request is passive */
 } cap_ble_scan_request_t;
 
 typedef struct {
@@ -72,6 +79,7 @@ typedef struct {
     uint32_t elapsed_ms;        /* since the stack began it; 0 while starting */
     uint32_t remaining_ms;      /* 0 once ended */
     int8_t min_rssi;
+    cap_ble_scan_mode_t mode;
     uint32_t devices;           /* addresses in the table */
     uint32_t reports;           /* advertisements received, every one */
     uint32_t reports_dropped;   /* from new addresses once the table was full, or over CAP_BLE_ADVERT_MAX */
@@ -97,6 +105,8 @@ typedef struct {
     bool name_complete;               /* the complete name (AD 0x09), not a shortened one (0x08) */
     uint8_t advert[CAP_BLE_ADVERT_MAX];   /* the latest advertisement, exactly as received */
     uint8_t advert_length;
+    uint8_t response[CAP_BLE_ADVERT_MAX];   /* the latest scan response, exactly as received; active scans only */
+    uint8_t response_length;
 } cap_ble_device_t;
 
 /* Bytes `at`..`at + length` of the advertisement a parse was made from: nothing is copied. */
@@ -130,8 +140,9 @@ typedef struct {
     bool malformed;               /* a length ran past the end: what follows it is in the bytes only */
 } cap_ble_advert_t;
 
-/* Begins a passive scan for `owner`: the scan id (> 0), or ARGUMENT, BUSY, NO_RADIO, NO_MEMORY, STACK. The table of
- * the previous scan is cleared. The stack may begin it a little later (STARTING); it ends by its duration at most. */
+/* Begins a scan in the request's mode for `owner`: the scan id (> 0), or ARGUMENT, BUSY, NO_RADIO, NO_MEMORY, STACK.
+ * The table of the previous scan is cleared. The stack may begin it a little later (STARTING); it ends by its duration
+ * at most. */
 int32_t cap_ble_scan_start(const cap_ble_scan_request_t *request, const char *owner);
 
 /* Ends `scan` now (0), or SCAN, DENIED (another owner's). Ending an ended scan answers 0. */
@@ -171,6 +182,10 @@ int32_t cap_ble_status_json(const cap_ble_scan_status_t *status, char *out, size
 /* "idle", "starting", "running", "ended"; "duration", "stopped", "stack", "no-start", "overrun", "" for none. */
 const char *cap_ble_state_name(cap_ble_state_t state);
 const char *cap_ble_end_name(cap_ble_end_t end);
+
+/* "passive", "active"; and back: the mode a name gives, or ARGUMENT for any other text or NULL. */
+const char *cap_ble_scan_mode_name(cap_ble_scan_mode_t mode);
+int32_t cap_ble_scan_mode_parse(const char *name);
 
 /* "busy", "no-radio", ... for a code; "ok" for >= 0. */
 const char *cap_ble_error_name(int32_t code);

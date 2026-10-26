@@ -33,6 +33,7 @@ static portMUX_TYPE s_stack_lock = portMUX_INITIALIZER_UNLOCKED;   /* everything
 static bool s_initialised, s_synced, s_attempting;
 static pending_t s_pending;
 static uint32_t s_pending_ms;                 /* the scan's duration, or the connect's timeout */
+static bool s_pending_active;                 /* the scan sends scan requests */
 static ble_addr_t s_pending_peer;
 static uint16_t s_handle = BLE_HS_CONN_HANDLE_NONE;
 
@@ -51,12 +52,12 @@ static int gap_event(struct ble_gap_event *event, void *argument)
     return 0;
 }
 
-/* Passive discovery for `duration_ms`; the stack's code (0 began). */
-static int discover(uint32_t duration_ms)
+/* Discovery for `duration_ms`, passive or sending scan requests; the stack's code (0 began). */
+static int discover(uint32_t duration_ms, bool active)
 {
     uint8_t own_address_type;
     int code = ble_hs_id_infer_auto(0, &own_address_type);
-    const struct ble_gap_disc_params parameters = {.passive = 1, .filter_duplicates = 1};
+    const struct ble_gap_disc_params parameters = {.passive = !active, .filter_duplicates = 1};
     if (code == 0) code = ble_gap_disc(own_address_type, (int32_t) duration_ms, &parameters, gap_event, NULL);
     if (code == 0) cap_ble_backend_began();
     else ESP_LOGW(TAG, "discovery refused by the stack, code %d", code);
@@ -156,10 +157,11 @@ static void on_sync(void)
     pending_t pending = s_pending;
     s_pending = PENDING_NONE;
     uint32_t duration = s_pending_ms;
+    bool active = s_pending_active;
     portEXIT_CRITICAL(&s_stack_lock);
     ESP_LOGI(TAG, "host synced with its controller");
     if (pending == PENDING_SCAN) {
-        int code = discover(duration);
+        int code = discover(duration, active);
         if (code) cap_ble_backend_ended(code);
     } else if (pending == PENDING_LINK) {
         int code = link_now();
@@ -250,12 +252,15 @@ static bool stack_ready(pending_t pending, uint32_t milliseconds, int32_t *refus
     return synced;
 }
 
-static int32_t start(uint32_t duration_ms)
+static int32_t start(uint32_t duration_ms, bool active)
 {
+    portENTER_CRITICAL(&s_stack_lock);
+    s_pending_active = active;   /* on_sync reads it when the scan waits for the stack */
+    portEXIT_CRITICAL(&s_stack_lock);
     int32_t refused;
     bool now = stack_ready(PENDING_SCAN, duration_ms, &refused);
     if (refused) return refused;
-    return !now || discover(duration_ms) == 0 ? 0 : CAP_BLE_ERR_STACK;
+    return !now || discover(duration_ms, active) == 0 ? 0 : CAP_BLE_ERR_STACK;
 }
 
 static void stop(void)

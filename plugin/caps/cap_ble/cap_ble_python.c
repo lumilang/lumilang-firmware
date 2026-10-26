@@ -106,12 +106,13 @@ static mp_obj_t device_dict(const cap_ble_device_t *device)
     store(dict, MP_QSTR_unresolved, unresolved);
     store(dict, MP_QSTR_malformed, mp_obj_new_bool(advert.malformed));
     store(dict, MP_QSTR_advert, mp_obj_new_bytes(device->advert, device->advert_length));
+    store(dict, MP_QSTR_response, mp_obj_new_bytes(device->response, device->response_length));
     return dict;
 }
 
 static mp_obj_t status_dict(const cap_ble_scan_status_t *status)
 {
-    mp_obj_t dict = mp_obj_new_dict(16);
+    mp_obj_t dict = mp_obj_new_dict(17);
     store(dict, MP_QSTR_scan, number((uint32_t) status->scan));
     store(dict, MP_QSTR_state, text(cap_ble_state_name(status->state)));
     store(dict, MP_QSTR_end, text(cap_ble_end_name(status->end)));
@@ -120,6 +121,7 @@ static mp_obj_t status_dict(const cap_ble_scan_status_t *status)
     store(dict, MP_QSTR_elapsed_ms, number(status->elapsed_ms));
     store(dict, MP_QSTR_remaining_ms, number(status->remaining_ms));
     store(dict, MP_QSTR_min_rssi, MP_OBJ_NEW_SMALL_INT(status->min_rssi));
+    store(dict, MP_QSTR_mode, text(cap_ble_scan_mode_name(status->mode)));
     store(dict, MP_QSTR_device_count, number(status->devices));
     store(dict, MP_QSTR_reports, number(status->reports));
     store(dict, MP_QSTR_reports_dropped, number(status->reports_dropped));
@@ -128,17 +130,18 @@ static mp_obj_t status_dict(const cap_ble_scan_status_t *status)
     return dict;
 }
 
-/* lumilang.ble.scan(duration_ms, min_rssi=-127): the scan id, or a code. */
+/* lumilang.ble.scan(duration_ms, min_rssi=-127, mode="passive"): the scan id, or a code; "active" sends scan requests. */
 static mp_obj_t ble_scan(size_t count, const mp_obj_t *arguments)
 {
     mp_int_t duration = mp_obj_get_int(arguments[0]);
     mp_int_t min_rssi = count > 1 ? mp_obj_get_int(arguments[1]) : -127;
-    if (duration <= 0 || duration > (mp_int_t) CAP_BLE_SCAN_MAX_MS || min_rssi < -127 || min_rssi > 127)
+    int32_t mode = cap_ble_scan_mode_parse(count > 2 ? mp_obj_str_get_str(arguments[2]) : "passive");
+    if (duration <= 0 || duration > (mp_int_t) CAP_BLE_SCAN_MAX_MS || min_rssi < -127 || min_rssi > 127 || mode < 0)
         return answer(CAP_BLE_ERR_ARGUMENT);
-    cap_ble_scan_request_t request = {(uint32_t) duration, (int8_t) min_rssi};
+    cap_ble_scan_request_t request = {(uint32_t) duration, (int8_t) min_rssi, (cap_ble_scan_mode_t) mode};
     return answer(cap_ble_scan_start(&request, SCRIPT_OWNER));
 }
-static MP_DEFINE_CONST_FUN_OBJ_VAR_BETWEEN(ble_scan_obj, 1, 2, ble_scan);   // namecheck: ok MicroPython's macro
+static MP_DEFINE_CONST_FUN_OBJ_VAR_BETWEEN(ble_scan_obj, 1, 3, ble_scan);   // namecheck: ok MicroPython's macro
 
 /* lumilang.ble.stop(scan): 0, or a code. */
 static mp_obj_t ble_stop(mp_obj_t scan) { return answer(cap_ble_scan_stop((int32_t) mp_obj_get_int(scan), SCRIPT_OWNER)); }

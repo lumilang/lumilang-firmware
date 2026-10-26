@@ -41,7 +41,7 @@ static cap_ble_scan_status_t status(void)
 
 static int32_t start(uint32_t duration_ms, int8_t min_rssi, const char *owner)
 {
-    cap_ble_scan_request_t request = {duration_ms, min_rssi};
+    cap_ble_scan_request_t request = {.duration_ms = duration_ms, .min_rssi = min_rssi};
     return cap_ble_scan_start(&request, owner);
 }
 
@@ -232,6 +232,46 @@ static void what_is_kept_and_what_is_counted(void)
     end_any();
 }
 
+static void scan_modes(void)
+{
+    cap_ble_scan_request_t unknown = {1000, -127, (cap_ble_scan_mode_t) 2};
+    ok(cap_ble_scan_start(&unknown, "scanner") == CAP_BLE_ERR_ARGUMENT && fake_ble_starts() == 0,
+       "a mode that is neither passive nor active is refused before the radio");
+    ok(cap_ble_scan_mode_parse("active") == CAP_BLE_SCAN_ACTIVE && cap_ble_scan_mode_parse("passive") == 0 &&
+           cap_ble_scan_mode_parse("Active") == CAP_BLE_ERR_ARGUMENT &&
+           cap_ble_scan_mode_parse(NULL) == CAP_BLE_ERR_ARGUMENT,
+       "a mode is named \"passive\" or \"active\", exactly, and no other text is one");
+    ok(!strcmp(cap_ble_scan_mode_name(CAP_BLE_SCAN_ACTIVE), "active") && !cap_ble_scan_mode_name(9)[0], "and back");
+    ok(start(1000, -127, "scanner") > 0 && !fake_ble_last_active() && status().mode == CAP_BLE_SCAN_PASSIVE,
+       "a request that names no mode is passive");
+    end_any();
+}
+
+/* An active scan's scan response is kept apart from the advertisement, and a name in it is the device's. */
+static void an_active_scan(void)
+{
+    cap_ble_scan_request_t request = {5000, -127, CAP_BLE_SCAN_ACTIVE};
+    int32_t scan = cap_ble_scan_start(&request, "scanner");
+    ok(scan > 0 && fake_ble_last_active() && status().mode == CAP_BLE_SCAN_ACTIVE,
+       "an active scan asks the radio for one");
+    const uint8_t flags[] = {0x02, 0x01, 0x06};
+    const uint8_t response[] = {0x05, 0x09, 'L', 'a', 'm', 'p'};
+    fake_ble_hear(SENSOR, CAP_BLE_ADDRESS_PUBLIC, 0, -60, flags, sizeof flags);
+    fake_ble_hear(SENSOR, CAP_BLE_ADDRESS_PUBLIC, 4, -61, response, sizeof response);
+    cap_ble_device_t device;
+    uint32_t next;
+    ok(cap_ble_scan_read(scan, 0, &device, 1, &next) == 1 && next == 2 && device.connectable &&
+           device.advert_length == sizeof flags && device.response_length == sizeof response &&
+           !memcmp(device.response, response, sizeof response) && !memcmp(device.name, "Lamp", 4),
+       "the response is kept beside the advertisement, its name is the device's, and it stays connectable");
+    fake_ble_hear(SENSOR, CAP_BLE_ADDRESS_PUBLIC, 0, -60, flags, sizeof flags);
+    fake_ble_hear(SENSOR, CAP_BLE_ADDRESS_PUBLIC, 4, -60, response, sizeof response);
+    ok(cap_ble_scan_read(scan, next, &device, 1, &next) == 0 && status().head == 2,
+       "the same advertisement and response again change nothing");
+    ok(cap_ble_scan_stop(scan, "scanner") == 0, "stopped");
+    end_any();
+}
+
 static void advertisements(void)
 {
     cap_ble_advert_t advert;
@@ -323,7 +363,7 @@ static void json(void)
         "\"services\":[{\"uuid\":\"181a\",\"name\":\"Environmental Sensing\"},{\"uuid\":\"1234\",\"name\":null}],"
         "\"services_complete\":true,\"service_data\":[{\"uuid\":\"fcd2\",\"data\":\"4002c4\"}],"
         "\"manufacturer\":null,\"tx_power\":null,\"appearance\":null,\"flags\":6,\"unresolved\":[],"
-        "\"malformed\":false,\"advert\":\"02010605031a1834120509415443310616d2fc4002c4\"}";
+        "\"malformed\":false,\"advert\":\"02010605031a1834120509415443310616d2fc4002c4\",\"response\":\"\"}";
     ok(length == (int32_t) strlen(expected) && !strcmp(out, expected), "a device's JSON is exactly the documented shape");
     if (strcmp(out, expected)) printf("  got  %s\n", out);
     ok(cap_ble_device_json(&device, out, (size_t) length) == CAP_BLE_ERR_SIZE, "one byte short is SIZE, not a cut");
@@ -331,7 +371,8 @@ static void json(void)
     /* The largest: fourteen of the longest-named services, then the longest name in quotes and control bytes. */
     cap_ble_device_t worst = {.address_type = CAP_BLE_ADDRESS_RANDOM, .rssi = -128, .reports = UINT32_MAX,
                               .first_seen_ms = UINT32_MAX, .last_seen_ms = UINT32_MAX,
-                              .name_length = CAP_BLE_NAME_MAX, .advert_length = 30};
+                              .name_length = CAP_BLE_NAME_MAX, .advert_length = 30,
+                              .response_length = CAP_BLE_ADVERT_MAX};
     memset(worst.name, 0x01, CAP_BLE_NAME_MAX);
     worst.advert[0] = 29;
     worst.advert[1] = 0x03;
@@ -347,7 +388,7 @@ static void json(void)
                                    .reports = 40, .reports_dropped = 1, .reports_weak = 2, .head = 9};
     const char *status_expected =
         "{\"scan\":7,\"state\":\"ended\",\"end\":\"overrun\",\"stack_code\":0,\"duration_ms\":5000,\"elapsed_ms\":6000,"
-        "\"remaining_ms\":0,\"min_rssi\":-90,\"device_count\":3,\"reports\":40,\"reports_dropped\":1,"
+        "\"remaining_ms\":0,\"min_rssi\":-90,\"mode\":\"passive\",\"device_count\":3,\"reports\":40,\"reports_dropped\":1,"
         "\"reports_weak\":2,\"head\":9}";
     ok(cap_ble_status_json(&ended, out, sizeof out) == (int32_t) strlen(status_expected) && !strcmp(out, status_expected),
        "a status's JSON is exactly the documented shape");
@@ -805,6 +846,8 @@ int main(void)
     and_ends(a_second_device(a_scan_runs()));
     every_way_a_scan_ends();
     what_is_kept_and_what_is_counted();
+    scan_modes();
+    an_active_scan();
     advertisements();
     a_mixed_advertisement();
     advertisements_that_do_not_read();

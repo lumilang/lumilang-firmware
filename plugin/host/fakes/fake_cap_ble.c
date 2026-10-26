@@ -21,6 +21,7 @@ static bool s_begins_at_start = true;
 static bool s_allocation_fails, s_ends_at_start;
 static int s_starts, s_stops, s_lock_depth;
 static uint32_t s_last_duration;
+static bool s_last_active;
 enum { QUEUED_MAX = 4 };
 static struct {
     uint8_t address[6], address_type, event_type, data[CAP_BLE_ADVERT_MAX], length;
@@ -75,6 +76,7 @@ void fake_ble_reset(void)
     s_allocation_fails = s_ends_at_start = false;
     s_starts = s_stops = s_lock_depth = 0;
     s_last_duration = 0;
+    s_last_active = false;
     s_queued_count = 0;   /* the clock and the real tables carry on, as on a panel */
     s_service_count = s_characteristic_count = 0;
     s_connect_answer = 0;
@@ -127,6 +129,7 @@ void fake_ble_end(int32_t stack_code) { cap_ble_backend_ended(stack_code); }
 int fake_ble_starts(void) { return s_starts; }
 int fake_ble_stops(void) { return s_stops; }
 uint32_t fake_ble_last_duration(void) { return s_last_duration; }
+bool fake_ble_last_active(void) { return s_last_active; }
 int fake_ble_lock_depth(void) { return s_lock_depth; }
 
 void fake_ble_gatt_service(const uint8_t *uuid, size_t length, uint16_t start_handle, uint16_t end_handle)
@@ -303,10 +306,11 @@ static int32_t step(held_t kind, uint16_t start_handle, uint16_t end_handle)
 
 /* ------------------------------------------------------------------------------------- the backend -- */
 
-static int32_t start(uint32_t duration_ms)
+static int32_t start(uint32_t duration_ms, bool active)
 {
     s_starts++;
     s_last_duration = duration_ms;
+    s_last_active = active;
     if (s_start_answer < 0) return s_start_answer;
     if (!s_begins_at_start) return 0;
     cap_ble_backend_began();

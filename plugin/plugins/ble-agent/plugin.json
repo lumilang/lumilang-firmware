@@ -1,12 +1,12 @@
 {
   "plugin": 1,
   "id": "ble-agent",
-  "version": "0.2.0",
+  "version": "0.3.0",
   "title": "BLE agent",
   "kind": "library",
   "component": "ble_agent",
   "symbol": "ble_agent_api",
-  "summary": "Experimental. Answers BLESCAN and BLECONN on the control channel: a passive BLE scan of 1 to 30 s, and one connection to a peripheral the OPEN line's grant names (discovery, read, write, subscribe, notifications by cursor), every answer one JSON line. Composed only into a set that names it.",
+  "summary": "Experimental. Answers BLESCAN and BLECONN on the control channel: a BLE scan of 1 to 30 s, passive unless the line asks for active (which transmits scan requests), and one connection to a peripheral the OPEN line's grant names (discovery, read, write, subscribe, notifications by cursor), every answer one JSON line. Composed only into a set that names it.",
   "requires": [
     {
       "cap": "control",
@@ -14,7 +14,7 @@
     },
     {
       "cap": "ble",
-      "range": "^0.2.0"
+      "range": "^0.3.0"
     }
   ],
   "uses": [],

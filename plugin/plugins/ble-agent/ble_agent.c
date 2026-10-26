@@ -68,13 +68,18 @@ static void say_status(const char *tail)
     say_object("BLESCAN", "@@BLESCAN", cap_ble_status_json(&status, s_line, sizeof s_line), tail);
 }
 
-static void start(long duration, long min_rssi)
+static void start(long duration, long min_rssi, const char *mode_name)
 {
+    int32_t mode = cap_ble_scan_mode_parse(mode_name);
+    if (mode < 0) {
+        printf("@@ERR BLESCAN argument: mode is passive or active, not '%s'\n", mode_name);
+        return;
+    }
     if (duration < 1 || duration > (long) CAP_BLE_SCAN_MAX_MS || min_rssi < -127 || min_rssi > 127) {
         refuse("BLESCAN", CAP_BLE_ERR_ARGUMENT);
         return;
     }
-    cap_ble_scan_request_t request = {(uint32_t) duration, (int8_t) min_rssi};
+    cap_ble_scan_request_t request = {(uint32_t) duration, (int8_t) min_rssi, (cap_ble_scan_mode_t) mode};
     int32_t scan = cap_ble_scan_start(&request, OWNER);
     if (scan < 0) refuse("BLESCAN", scan);
     else say_status(NULL);
@@ -110,9 +115,11 @@ static void read_changes(long scan, long since, long limit)
 static bool handle_scan(const char *line)
 {
     long first = 0, second = 0, third = 0;
+    char mode[16] = "passive";
     int count;
-    if ((count = sscanf(line, "BLESCAN START %ld %ld", &first, &second)) >= 1) {
-        start(first, count == 2 ? second : -127);
+    if ((count = sscanf(line, "BLESCAN START %ld %ld %15s", &first, &second, mode)) >= 1) {
+        if (count == 1) sscanf(line, "BLESCAN START %ld %15s", &first, mode);   /* a mode without min_rssi */
+        start(first, count >= 2 ? second : -127, mode);
     } else if ((count = sscanf(line, "BLESCAN READ %ld %ld %ld", &first, &second, &third)) >= 1) {
         read_changes(first, count >= 2 ? second : 0, count == 3 ? third : READ_DEFAULT);
     } else if (sscanf(line, "BLESCAN STOP %ld", &first) == 1) {
@@ -122,7 +129,7 @@ static bool handle_scan(const char *line)
     } else if (!strcmp(line, "BLESCAN STATUS")) {
         say_status(NULL);
     } else {
-        printf("@@ERR BLESCAN usage: START <duration_ms> [min_rssi] | READ <scan> [since] [limit] | STOP <scan> | STATUS\n");
+        printf("@@ERR BLESCAN usage: START <duration_ms> [min_rssi] [passive|active] | READ <scan> [since] [limit] | STOP <scan> | STATUS\n");
     }
     return true;
 }

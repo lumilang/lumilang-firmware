@@ -1,7 +1,7 @@
 {
   "capability": 1,
   "name": "ble",
-  "version": "0.2.0",
+  "version": "0.3.0",
   "component": "cap_ble",
   "header": "cap_ble.h",
   "python_source": "cap_ble_python.c",
@@ -32,7 +32,7 @@
       "measured": "2026-10-25, idf.py size of store.json's shipped-p4 set with and without ble-agent on one tree (branch cap-ble-p4-tab5): DIRAM 146,618 and 143,670; flash code +81,560, rodata +22,152, which overflows the 3 MB app slot by 21,584 bytes, so a P4 image with BLE leaves other plugins out."
     }
   },
-  "summary": "Experimental. A passive scan for nearby BLE advertisers, 1 to 30 s, that always ends and says why (up to 32 addresses, names and service UUIDs named from the Bluetooth SIG table, read back by cursor); and one connection as a GATT client to a peripheral the grant names: discovery on connect, read, write, subscribe to notify or indicate, notifications read by cursor, every refusal and end named. Nothing pairs.",
+  "summary": "Experimental. A scan for nearby BLE advertisers, 1 to 30 s, that always ends and says why (up to 32 addresses, names and service UUIDs named from the Bluetooth SIG table, read back by cursor): passive by default, sending nothing, or active when the caller asks, which transmits a scan request every device in range can see and keeps each scan response, where many devices put their name; and one connection as a GATT client to a peripheral the grant names: discovery on connect, read, write, subscribe to notify or indicate, notifications read by cursor, every refusal and end named. Nothing pairs.",
   "requires": [],
   "exposes": [
     "cap_ble_scan_start",
@@ -48,6 +48,8 @@
     "cap_ble_status_json",
     "cap_ble_state_name",
     "cap_ble_end_name",
+    "cap_ble_scan_mode_name",
+    "cap_ble_scan_mode_parse",
     "cap_ble_error_name",
     "cap_ble_grant_parse",
     "cap_ble_grant_for",
