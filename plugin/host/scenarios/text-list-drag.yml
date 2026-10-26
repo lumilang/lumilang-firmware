@@ -1,0 +1,46 @@
+# A dishwasher's start time is dragged along its lane on a 466 round panel: the label reads the time from the minutes
+# the finger writes, with no string from the server.
+#
+# @req UI-132
+# a scenario is a file, not a script:
+# @req LAB-6
+#
+#     python3 plugin/host/harness.py os --scenario plugin/host/scenarios/text-list-drag.yml --out /tmp/text-list-drag
+
+scenario: text-list-drag
+title: A start time dragged along a lane reads as hh:mm under the finger
+
+panel:
+  size: 466x466
+  shape: round
+  nav: gesture
+  dpi: 170
+time:
+  tick: 33
+  settle: 3000
+
+images:
+  - name: text
+    set: [launcher, plugin-manager, calculator, clock-face]
+    version: 0.1.0
+    boots: true
+
+steps:
+  - name: show
+    do: doc
+    doc: lumilang/examples/text-list/text-list.lumi.json
+    state: {home: 2, people: 4, start: 465, left: 38, energy: 1.2, temp: 21.5}
+    expect:
+      text: {home: 2 of 4 home, start: "07:45", left: 38 min left, energy: 1.20 kWh, temp: 21.5 °C}
+  - name: drag-later
+    do: drag
+    target: knob
+    dx: 60
+    expect:
+      text: {start: "11:45"}
+  - name: drag-back
+    do: drag
+    target: knob
+    dx: -60
+    expect:
+      text: {start: "07:45"}

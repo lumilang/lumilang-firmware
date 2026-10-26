@@ -1064,6 +1064,92 @@ static void a_refused_document_says_where(void)
     else passed();
 }
 
+/* @req UI-132 - a text list is a bound text: its parts patch in place, and a state that moved none of its keys reads none of its parts. */
+#define DOC_TEXT_LIST \
+    "{\"lumilang\":1,\"root\":{\"type\":\"col\",\"children\":[" \
+    "{\"type\":\"label\",\"id\":\"n\",\"text\":[\"home \",{\"$\":\"home\"},\" of \",{\"$\":\"people\"}]}," \
+    "{\"type\":\"label\",\"id\":\"t\",\"text\":[{\"expr\":\"floor(t / 60)\",\"digits\":2},\":\",{\"expr\":\"wrap(t, 60)\",\"digits\":2}]}," \
+    "{\"type\":\"button\",\"id\":\"b\",\"text\":[\"Go \",{\"$\":\"home\",\"step\":0.5}]}," \
+    "{\"type\":\"label\",\"id\":\"other\",\"text\":{\"$\":\"other\"}}]}}"
+
+static const char *text_list_of(const char *id)
+{
+    lv_obj_t *object = by_id(lv_screen_active(), id);
+    lv_obj_t *label = object && !strcmp(id, "b") && lv_obj_get_child_count(object) ? lv_obj_get_child(object, 0) : object;
+    return label ? lv_label_get_text(label) : "(none)";
+}
+
+static void a_text_list_patches_in_place_and_reads_only_its_keys(void)
+{
+    lumilang_report_t report;
+    esp_err_t status;
+    uint32_t skipped = 0, missed = 0, skipped_before, missed_before;
+    world();
+    lumilang_keys_debug_verify(true);
+    lumilang_load(DOC_TEXT_LIST, "{\"home\":2,\"people\":4,\"t\":425,\"other\":1}", &report);
+    start("a text list builds joined: keys, expressions with digits, a step");
+    if (strcmp(text_list_of("n"), "home 2 of 4") || strcmp(text_list_of("t"), "07:05") || strcmp(text_list_of("b"), "Go 2.0"))
+        broke("the lists read \"%s\", \"%s\", \"%s\".", text_list_of("n"), text_list_of("t"), text_list_of("b"));
+    else passed();
+
+    render_t patched = patch_state("{\"home\":3,\"people\":4,\"t\":65,\"other\":1}", &report, &status);
+    start("a state that moved their keys patches them in place, building nothing");
+    if (status != ESP_OK || rebuilt(&patched) || strcmp(text_list_of("n"), "home 3 of 4") || strcmp(text_list_of("t"), "01:05") || strcmp(text_list_of("b"), "Go 3.0"))
+        broke("%s, rebuilt %s: \"%s\", \"%s\", \"%s\".", esp_err_to_name(status), rebuilt(&patched) ? "yes" : "no", text_list_of("n"), text_list_of("t"), text_list_of("b"));
+    else passed();
+
+    lumilang_keys_debug_counts(&skipped_before, &missed_before);
+    patched = patch_state("{\"home\":3,\"people\":4,\"t\":65,\"other\":2}", &report, &status);
+    lumilang_keys_debug_counts(&skipped, &missed);
+    start("a state that moved another key passes every list over, and reading them anyway finds nothing moved");
+    if (status != ESP_OK || rebuilt(&patched) || skipped - skipped_before < 3 || missed != missed_before || strcmp(text_list_of("n"), "home 3 of 4"))
+        broke("%s: %u passed over (want 3 at least), %u moved though passed over.", esp_err_to_name(status), (unsigned) (skipped - skipped_before),
+              (unsigned) (missed - missed_before));
+    else passed();
+    lumilang_keys_debug_verify(false);
+}
+
+static void a_text_list_key_with_no_value_prints_nothing_in_place(void)
+{
+    lumilang_report_t report;
+    esp_err_t status;
+    world();
+    lumilang_load(DOC_TEXT_LIST, "{\"home\":3,\"people\":4,\"t\":65,\"other\":2}", &report);
+    patch_state("{\"home\":3,\"t\":65,\"other\":2}", &report, &status);
+    start("a key with no value prints nothing, in place");
+    if (strcmp(text_list_of("n"), "home 3 of ")) broke("the list reads \"%s\".", text_list_of("n"));
+    else passed();
+}
+
+/* @req UI-132 @req CAP-1 - past its pool a document of text lists is refused, and one of plain bound labels of the same count is not. */
+static void a_document_of_text_lists_past_the_pool_is_refused(void)
+{
+    char lists[2][1024];
+    lumilang_report_t report;
+    for (int kind = 0; kind < 2; kind++) {
+        char *at = lists[kind];
+        at += sprintf(at, "{\"lumilang\":1,\"root\":{\"type\":\"col\",\"children\":[");
+        for (int count = 0; count < 10; count++)
+            at += sprintf(at, "%s{\"type\":\"label\",\"text\":%s}", count ? "," : "", kind ? "[{\"$\":\"a\"},{\"$\":\"b\"}]" : "{\"$\":\"a\"}");
+        sprintf(at, "]}}");
+    }
+    start("a document of text lists the pool cannot hold is refused, not built; plain bound labels fit that pool");
+    uint32_t fits = 0;
+    esp_err_t plain = ESP_ERR_NO_MEM, joined = ESP_OK;
+    for (uint32_t pool = 4096; pool < 60000 && plain != ESP_OK; pool += 64) {   /* the smallest pool that admits ten plain bound labels */
+        lvmock_pool(pool, 256);
+        world();
+        plain = lumilang_load(lists[0], "{\"a\":1,\"b\":2}", &report);
+        fits = pool;
+    }
+    lvmock_pool(fits, 256);
+    world();
+    joined = lumilang_load(lists[1], "{\"a\":1,\"b\":2}", &report);
+    lvmock_pool(POOL_TOTAL, 256);
+    if (plain != ESP_OK || joined != ESP_ERR_NO_MEM) broke("at %u B plain %s, lists %s (want ok and no memory).", (unsigned) fits, esp_err_to_name(plain), esp_err_to_name(joined));
+    else passed();
+}
+
 int main(void)
 {
     lvmock_pool(POOL_TOTAL, 256);
@@ -1090,6 +1176,9 @@ int main(void)
     the_same_text_rebuilds_without_parsing_it_again();
     a_hidden_flip_hides_only_that_subtree();
     a_button_text_whose_key_leaves_is_hidden_in_place();
+    a_text_list_patches_in_place_and_reads_only_its_keys();
+    a_text_list_key_with_no_value_prints_nothing_in_place();
+    a_document_of_text_lists_past_the_pool_is_refused();
     a_verb_that_moves_rebuilds_only_its_subtree();
     what_runs_or_a_page_is_removed_not_kept();
     a_kept_subtree_yields_to_a_build_short_of_memory();

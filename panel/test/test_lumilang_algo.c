@@ -379,6 +379,16 @@ static void what_a_label_s_text_is_charged(void)
     ok_eq((long) need_of(root("{\"type\":\"label\",\"text\":{\"$\":\"total\"}}")) - bare, 64,
           "a bound text is charged a line, because its value is not known yet");
 
+    /* @req UI-132 @req CAP-1 - a text list: its literals, 64 a key, 20 an expression, at most 129. */
+    ok_eq((long) need_of(root("{\"type\":\"label\",\"text\":[\"ab\",{\"$\":\"k\"}]}")) - bare, 1 + 2 + 64,
+          "a text list is charged its literals, a key's line and its end");
+    ok_eq((long) need_of(root("{\"type\":\"label\",\"text\":[{\"expr\":\"k\"},\":\",{\"expr\":\"j\",\"digits\":2}]}")) - bare, 1 + 20 + 1 + 20,
+          "an expression part is charged a number's width");
+    ok_eq((long) need_of(root("{\"type\":\"label\",\"text\":[{\"$\":\"a\"},{\"$\":\"b\"},{\"$\":\"c\"}]}")) - bare, 129,
+          "and no list more than its longest line");
+    ok_eq((long) need_of(root("{\"type\":\"button\",\"text\":[\"Go \",{\"$\":\"n\"}]}")) - need_of(root("{\"type\":\"button\"}")),
+          512 + 4 + 64, "a button's list is charged beside its label widget");
+
     /* A button or an arc carrying text is two widgets: build() centres a label
      * inside it. Counting it as one under-counted the densest screen in this
      * tree by 67% - CAP-1's note - so this is the regression test for the
