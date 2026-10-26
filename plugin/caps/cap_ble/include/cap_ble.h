@@ -275,6 +275,8 @@ typedef struct {
     uint32_t head;                   /* the newest notification's sequence */
     int32_t operation;               /* the latest operation's id; 0 none */
     cap_ble_operation_state_t operation_state;
+    bool encrypted;                  /* cap_ble_security_start() finished pairing; false for a plain client */
+    int32_t security_error;          /* 0, or why the latest cap_ble_security_start() failed */
 } cap_ble_link_status_t;
 
 typedef struct {
@@ -337,6 +339,12 @@ int32_t cap_ble_connect(const cap_ble_grant_t *grant, const uint8_t *address, ui
 
 /* Ends `connection` (0), or CONNECTION, DENIED. Ending an ended one answers 0. */
 int32_t cap_ble_disconnect(int32_t connection, const char *owner);
+
+/* Starts pairing on `connection`'s own link, requires it READY, Just Works only (no input or output capability).
+ * 0 begun, or CONNECTION, DENIED, NOT_READY, STACK. The result lands in cap_ble_link_status()'s
+ * `encrypted`/`security_error`; a peer whose own capability still insists on a passkey or numeric comparison
+ * ends the link instead of silently completing. A plain client (PLG-110) never calls this. */
+int32_t cap_ble_security_start(int32_t connection, const char *owner);
 
 /* The latest connection's state and counters; 0, or ARGUMENT. */
 int32_t cap_ble_link_status(cap_ble_link_status_t *out);

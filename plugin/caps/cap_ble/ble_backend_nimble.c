@@ -13,6 +13,8 @@
 #include "host/ble_gap.h"
 #include "host/ble_gatt.h"
 #include "host/ble_hs.h"
+#include "host/ble_sm.h"
+#include "nimble/ble.h"
 #include "nimble/nimble_port.h"
 #include "nimble/nimble_port_freertos.h"
 
@@ -119,6 +121,17 @@ static int link_event(struct ble_gap_event *event, void *argument)
         break;
     }
     case BLE_GAP_EVENT_MTU: cap_ble_backend_mtu(event->mtu.value); break;
+    case BLE_GAP_EVENT_ENC_CHANGE: cap_ble_backend_security_changed(event->enc_change.status); break;
+    /* Just Works only (sm_io_cap NO_IO, sm_mitm off, below): a peer whose own capability still asks for a
+     * passkey or numeric comparison is dropped, not silently paired or stalled waiting on I/O this panel
+     * has none of (PLG-112). */
+    case BLE_GAP_EVENT_PASSKEY_ACTION:
+        if (event->passkey.params.action != BLE_SM_IOACT_NONE) {
+            ESP_LOGW(TAG, "peer wants a pairing method with no input or output here, action %d: ending the link",
+                     event->passkey.params.action);
+            ble_gap_terminate(event->passkey.conn_handle, BLE_ERR_REM_USER_CONN_TERM);
+        }
+        break;
     case BLE_GAP_EVENT_NOTIFY_RX: {
         uint8_t value[CAP_BLE_VALUE_MAX];
         size_t length = flatten(event->notify_rx.om, value);
@@ -152,6 +165,15 @@ static int link_now(void)
 
 static void on_sync(void)
 {
+    /* Just Works only, this capability's own floor (PLG-112): no input or output capability, so NimBLE always
+     * selects Just Works over legacy or secure-connections pairing rather than asking this panel for a passkey
+     * it has no way to show or read; sm_mitm stays off because MITM protection needs exactly the I/O this has
+     * none of. cap_ble_security_start() (PLG-111's relay) is the only caller that ever asks for pairing; a plain
+     * client (PLG-110) still never does, so nothing here changes without it. */
+    ble_hs_cfg.sm_io_cap = BLE_SM_IO_CAP_NO_IO;
+    ble_hs_cfg.sm_bonding = 1;
+    ble_hs_cfg.sm_mitm = 0;
+    ble_hs_cfg.sm_sc = 1;
     portENTER_CRITICAL(&s_stack_lock);
     s_synced = true;
     pending_t pending = s_pending;
@@ -397,6 +419,8 @@ static int32_t write_value(uint16_t handle, const uint8_t *data, size_t length, 
                     : ble_gattc_write_no_rsp_flat(link_handle(), handle, data, (uint16_t) length);
 }
 
+static int32_t start_security(void) { return ble_gap_security_initiate(link_handle()); }
+
 static uint32_t now_ms(void) { return (uint32_t) (esp_timer_get_time() / 1000); }
 
 static void *allocate(size_t bytes)
@@ -413,6 +437,6 @@ const cap_ble_backend_t *cap_ble_platform(void)
 {
     static const cap_ble_backend_t backend = {start, stop, now_ms, allocate, lock, unlock, open_link, close_link,
                                               discover_services, discover_characteristics, discover_descriptors,
-                                              read_value, write_value};
+                                              read_value, write_value, start_security};
     return &backend;
 }

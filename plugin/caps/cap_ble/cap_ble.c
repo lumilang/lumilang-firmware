@@ -776,6 +776,8 @@ static struct {
     uint32_t notifications, notifications_dropped, notifications_unknown, head, read_up_to;
     int32_t operation_count;
     cap_ble_subscribe_t subscribing;
+    bool encrypted;         /* cap_ble_security_start() finished pairing on this link */
+    int32_t security_error; /* 0, or why the latest cap_ble_security_start() failed */
 } s_link;
 
 static link_tables_t *s_tables;
@@ -1079,6 +1081,15 @@ int32_t cap_ble_disconnect(int32_t connection, const char *owner)
     return result;
 }
 
+int32_t cap_ble_security_start(int32_t connection, const char *owner)
+{
+    if (!owner_valid(owner)) return CAP_BLE_ERR_ARGUMENT;
+    table_lock();
+    int32_t result = link_check(connection, owner);
+    table_unlock();
+    return result ? result : cap_ble_platform()->start_security();
+}
+
 static size_t link_release(const char *owner)
 {
     table_lock();
@@ -1103,6 +1114,7 @@ int32_t cap_ble_link_status(cap_ble_link_status_t *out)
         .notifications_dropped = s_link.notifications_dropped, .notifications_unknown = s_link.notifications_unknown,
         .head = s_link.head, .operation = s_tables ? s_tables->operation.operation : 0,
         .operation_state = s_tables ? s_tables->operation.state : 0,
+        .encrypted = s_link.encrypted, .security_error = s_link.security_error,
     };
     memcpy(out->address, s_link.address, 6);
     table_unlock();
@@ -1315,6 +1327,16 @@ void cap_ble_backend_mtu(uint16_t mtu)
 {
     table_lock();
     if (link_live() && mtu >= MTU_DEFAULT) s_link.mtu = mtu;
+    table_unlock();
+}
+
+void cap_ble_backend_security_changed(int32_t status)
+{
+    table_lock();
+    if (link_live()) {
+        s_link.encrypted = status == 0;
+        s_link.security_error = status;
+    }
     table_unlock();
 }
 

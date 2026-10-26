@@ -486,6 +486,8 @@ void fake_ble_gatt_characteristic(const uint8_t *uuid, size_t length, uint16_t v
 void fake_ble_connect_answers(int32_t code, bool links);
 void fake_ble_link_up(int32_t stack_code, uint16_t mtu);   /* the stack's answer to a held connect */
 void fake_ble_link_down(int32_t hci_reason);               /* the peer, or the air, ends the link */
+void fake_ble_security_answers(int32_t code);              /* the next start_security()'s own immediate answer */
+void fake_ble_security_changed(int32_t status);            /* as the stack's own ENC_CHANGE would: 0 encrypted */
 void fake_ble_mtu(uint16_t mtu);                           /* the MTU every following link gets (23 by default) */
 /* `held` true: discovery steps and operations wait for fake_ble_gatt_answer(); `att_error` fails the next operation. */
 void fake_ble_gatt_hold(bool held);

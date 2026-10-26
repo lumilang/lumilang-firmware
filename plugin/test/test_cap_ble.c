@@ -798,6 +798,23 @@ static void connect_timeouts(void)
     ok(fake_ble_lock_depth() == 0, "every lock released");
 }
 
+static void pairing(void)
+{
+    int32_t connection = connected();
+    ok(cap_ble_security_start(connection, "someone") == CAP_BLE_ERR_DENIED, "another owner may not start pairing");
+    ok(cap_ble_security_start(connection + 1, "agent") == CAP_BLE_ERR_CONNECTION, "a stale connection id is refused");
+    ok(!link_status().encrypted && link_status().security_error == 0, "not paired yet, and nothing has failed");
+    ok(cap_ble_security_start(connection, "agent") == 0, "pairing begins on the stack's own say");
+    fake_ble_security_changed(0);
+    ok(link_status().encrypted && link_status().security_error == 0, "the stack's own ENC_CHANGE marks the link paired");
+    fake_ble_security_changed(5);
+    ok(!link_status().encrypted && link_status().security_error == 5, "a later failure un-pairs it and names why");
+    fake_ble_security_answers(CAP_BLE_ERR_STACK);
+    ok(cap_ble_security_start(connection, "agent") == CAP_BLE_ERR_STACK, "a stack refusal to even begin is answered as itself");
+    cap_ble_disconnect(connection, "agent");
+    ok(cap_ble_security_start(connection, "agent") == CAP_BLE_ERR_CONNECTION, "an ended link cannot be paired");
+}
+
 static void link_json(void)
 {
     int32_t connection = connected();
@@ -856,6 +873,7 @@ int main(void)
     grants();
     connect_refusals();
     connect_and_discover();
+    pairing();
     discovered_characteristics();
     reads_and_writes();
     refused_by_the_peer();

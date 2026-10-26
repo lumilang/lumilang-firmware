@@ -10,7 +10,9 @@
 #include "freertos/task.h"
 #include "host/ble_gap.h"
 #include "host/ble_hs.h"
+#include "host/ble_sm.h"
 #include "host/ble_uuid.h"
+#include "nimble/ble.h"
 #include "services/gap/ble_svc_gap.h"
 #include "services/gatt/ble_svc_gatt.h"
 
@@ -20,13 +22,38 @@
 static const char *TAG = "cap.ble.mitm_mirror_proof";
 static const char s_device_name[] = "mitm-mirror-proof";
 static cap_ble_mitm_relay_t s_relay;   /* attached by pointer (cap_ble_mitm_mirror_attach_relay): must outlive the task */
+static bool s_phone_encrypted;         /* the phone's own bond, independent of the central-side one (PLG-112) */
 
 static void start_advertising(void);
 
+/* The phone-facing side of PLG-112's own floor: ble_hs_cfg (set once, ble_backend_nimble.c's on_sync) carries no
+ * input or output capability, so the phone is paired Just Works or not at all - a phone whose own stack still
+ * asks for a passkey or numeric comparison is dropped, never silently paired or left waiting on I/O that never
+ * comes. This bond and the central-side one (cap_ble_security_start) share no key material; each pairs with
+ * the panel on its own terms. */
 static int gap_event(struct ble_gap_event *event, void *argument)
 {
     (void) argument;
-    if (event->type == BLE_GAP_EVENT_CONNECT || event->type == BLE_GAP_EVENT_DISCONNECT) start_advertising();
+    switch (event->type) {
+    case BLE_GAP_EVENT_CONNECT:
+    case BLE_GAP_EVENT_DISCONNECT:
+        s_phone_encrypted = false;
+        start_advertising();
+        break;
+    case BLE_GAP_EVENT_ENC_CHANGE:
+        s_phone_encrypted = event->enc_change.status == 0;
+        ESP_LOGI(TAG, "phone bond %s, code %d", s_phone_encrypted ? "established" : "failed",
+                 event->enc_change.status);
+        break;
+    case BLE_GAP_EVENT_PASSKEY_ACTION:
+        if (event->passkey.params.action != BLE_SM_IOACT_NONE) {
+            ESP_LOGW(TAG, "phone wants a pairing method with no input or output here, action %d: ending the link",
+                     event->passkey.params.action);
+            ble_gap_terminate(event->passkey.conn_handle, BLE_ERR_REM_USER_CONN_TERM);
+        }
+        break;
+    default: break;
+    }
     return 0;
 }
 

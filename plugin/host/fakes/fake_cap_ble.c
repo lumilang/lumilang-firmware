@@ -53,6 +53,7 @@ static fake_service_t s_services[SERVICES_MAX];
 static fake_characteristic_t s_characteristics[CHARACTERISTICS_MAX];
 static size_t s_service_count, s_characteristic_count;
 static int32_t s_connect_answer;
+static int32_t s_security_answer;   /* start_security()'s own immediate answer; 0 begun */
 static bool s_links_at_connect = true, s_link_up, s_attempting, s_gatt_held;
 static uint16_t s_mtu = 23;
 static uint8_t s_fail_att;
@@ -87,6 +88,7 @@ void fake_ble_reset(void)
     s_connects = s_disconnects = 0;
     s_held.step = HELD_NONE;
     s_after_subscribe_count = 0;
+    s_security_answer = 0;
 }
 
 void fake_ble_advance(uint32_t milliseconds) { s_now += milliseconds; }
@@ -166,6 +168,11 @@ void fake_ble_link_up(int32_t stack_code, uint16_t mtu)
     s_link_up = stack_code == 0;
     cap_ble_backend_connected(stack_code, mtu);
 }
+
+void fake_ble_security_answers(int32_t code) { s_security_answer = code; }
+
+/* As the stack's own BLE_GAP_EVENT_ENC_CHANGE would: 0 now paired and encrypted, else why not. */
+void fake_ble_security_changed(int32_t status) { cap_ble_backend_security_changed(status); }
 
 void fake_ble_link_down(int32_t hci_reason)
 {
@@ -388,10 +395,12 @@ static int32_t write_value(uint16_t handle, const uint8_t *data, size_t length, 
     return response ? step(HELD_WRITE, handle, handle) : 0;
 }
 
+static int32_t start_security(void) { return s_security_answer; }
+
 const cap_ble_backend_t *cap_ble_platform(void)
 {
     static const cap_ble_backend_t backend = {start, stop, now_ms, allocate, lock, unlock, open_link, close_link,
                                               discover_services, discover_characteristics, discover_descriptors,
-                                              read_value, write_value};
+                                              read_value, write_value, start_security};
     return &backend;
 }

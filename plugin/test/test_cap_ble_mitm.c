@@ -67,12 +67,24 @@ static void connects_the_grants_default_target(void)
     cap_ble_disconnect(connection, "ble-mitm-relay");
 }
 
+static void pairs_the_connection_it_already_owns(void)
+{
+    fake_ble_reset();
+    fake_ble_connect_answers(0, true);
+    int32_t connection = cap_ble_mitm_connect("ble-mitm-relay", GRANTED, 5000);
+    ok(cap_ble_mitm_pair("someone-else", connection) == CAP_BLE_ERR_DENIED,
+       "a plugin that did not open the connection may not pair it either");
+    ok(cap_ble_mitm_pair("ble-mitm-relay", connection) == 0, "the connection's own owner may pair it");
+    cap_ble_disconnect(connection, "ble-mitm-relay");
+}
+
 int main(void)
 {
     refuses_unlisted_address();
     refuses_ungranted_plugin();
     connects_the_granted_address();
     connects_the_grants_default_target();
+    pairs_the_connection_it_already_owns();
     printf("%d checks, %d failed\n", checks, fails);
     return fails ? 1 : 0;
 }

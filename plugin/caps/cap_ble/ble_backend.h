@@ -24,6 +24,7 @@ typedef struct {
     int32_t (*discover_descriptors)(uint16_t start_handle, uint16_t end_handle);
     int32_t (*read_value)(uint16_t handle);   /* the whole value, in fragments */
     int32_t (*write_value)(uint16_t handle, const uint8_t *data, size_t length, bool response);
+    int32_t (*start_security)(void);   /* begins pairing on the current link; 0 begun, or the stack's own code */
 } cap_ble_backend_t;
 
 const cap_ble_backend_t *cap_ble_platform(void);
@@ -57,3 +58,6 @@ void cap_ble_backend_discovered(int32_t stack_code);
 void cap_ble_backend_value(uint16_t offset, const uint8_t *data, size_t length);
 void cap_ble_backend_completed(int32_t stack_code, uint8_t att_error);
 void cap_ble_backend_notification(uint16_t handle, const uint8_t *data, size_t length, bool indication);
+/* The link's encryption state changed after a start_security() call: 0 now paired and encrypted, else the
+ * stack's own code for why not (never reached for a plain client, which never calls start_security). */
+void cap_ble_backend_security_changed(int32_t status);

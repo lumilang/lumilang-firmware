@@ -8,3 +8,10 @@
  * connection id (> 0), or whatever cap_ble_connect answers, including NOT_GRANTED when `plugin_id` has no grant or
  * `address` is outside it. `address` NULL resolves the grant's own target, as cap_ble_connect does. */
 int32_t cap_ble_mitm_connect(const char *plugin_id, const uint8_t *address, uint32_t timeout_ms);
+
+/* Pairs the central-side link `connection` (from cap_ble_mitm_connect) as `plugin_id`, with no input or output
+ * capability (Just Works only): 0 begun, or whatever cap_ble_security_start answers. The result lands in
+ * cap_ble_link_status()'s `encrypted`/`security_error`. This is a separate bond from whatever the phone pairs
+ * with the panel's own peripheral role (cap_ble_mitm_mirror_nimble.c): no key material crosses between them
+ * (PLG-112). */
+int32_t cap_ble_mitm_pair(const char *plugin_id, int32_t connection);
