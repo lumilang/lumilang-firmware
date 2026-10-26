@@ -13,7 +13,8 @@
 typedef struct {
     cap_ble_uuid_t service_uuid;
     cap_ble_uuid_t uuid;
-    uint8_t properties;   /* CAP_BLE_PROPERTY_* */
+    uint8_t properties;        /* CAP_BLE_PROPERTY_* */
+    uint16_t real_value_handle;   /* the real peripheral's own value handle: what the relay reads and writes */
 } cap_ble_mitm_characteristic_t;
 
 typedef struct {
@@ -28,6 +29,11 @@ typedef struct {
 int32_t cap_ble_mitm_plan(const cap_ble_service_t *services, size_t service_count,
                           const cap_ble_characteristic_t *characteristics, size_t characteristic_count,
                           cap_ble_mitm_mirror_t *out);
+
+/* `connection`'s own services and characteristics (PLG-110's cap_ble_services_read/cap_ble_characteristics_read),
+ * read and planned in one call: CAP_BLE_ERR_NOT_READY before the link reaches READY (so a link that ends for
+ * pairing or encryption, PLG-112, never reaches a plan at all), else cap_ble_mitm_plan's own answer. */
+int32_t cap_ble_mitm_plan_from_connection(int32_t connection, cap_ble_mitm_mirror_t *out);
 
 /* NimBLE-only: builds and registers `plan` as the peripheral role's GATT table (CONFIG_BT_NIMBLE_DYNAMIC_SERVICE);
  * 0, or NimBLE's own refusal code. cap_ble_mitm_mirror_nimble.c; no host double, no host test reaches it. */

@@ -1,8 +1,10 @@
-/* display-fleet#3255 PLG-111 proof: builds a hardcoded stand-in for a real peripheral's discovery (two
- * characteristics of one service), runs it through cap_ble_mitm_plan and cap_ble_mitm_mirror_register, then
- * advertises - proving the dynamic-service path compiles, links and registers on esp32s3, not that a real phone
- * sees it (no second BLE peer was reachable; same gap ble-mitm-spike left open). Compiled only under
- * CAP_BLE_MITM_MIRROR_PROOF, so a default build carries none of it. @req PLG-111 */
+/* display-fleet#3255 PLG-111 proof: a hardcoded stand-in discovery through cap_ble_mitm_plan,
+ * cap_ble_mitm_mirror_register and a relay session over connection 0 (no real link exists here) - proves the
+ * dynamic-service and relay-glue paths compile, link and run without crashing on esp32s3, not that a real phone
+ * or peripheral sees anything through them (no second BLE peer was reachable, same gap ble-mitm-spike left
+ * open). Compiled only under CAP_BLE_MITM_MIRROR_PROOF. @req PLG-111 @req PLG-112 */
+#include <inttypes.h>
+
 #include "esp_log.h"
 #include "freertos/FreeRTOS.h"
 #include "freertos/task.h"
@@ -13,9 +15,11 @@
 #include "services/gatt/ble_svc_gatt.h"
 
 #include "cap_ble_mitm_mirror.h"
+#include "cap_ble_mitm_relay.h"
 
 static const char *TAG = "cap.ble.mitm_mirror_proof";
 static const char s_device_name[] = "mitm-mirror-proof";
+static cap_ble_mitm_relay_t s_relay;   /* attached by pointer (cap_ble_mitm_mirror_attach_relay): must outlive the task */
 
 static void start_advertising(void);
 
@@ -82,6 +86,12 @@ static void proof_task(void *argument)
         if (registered) ESP_LOGE(TAG, "dynamic registration failed, code %d", registered);
         else {
             ESP_LOGI(TAG, "mirrored %u characteristic(s) via ble_gatts_add_dynamic_svcs", plan.characteristic_count);
+            int32_t relay_started = cap_ble_mitm_relay_start(0, &plan, &s_relay);   /* no real connection 0 here */
+            if (relay_started) ESP_LOGE(TAG, "relay session refused, code %" PRId32, relay_started);
+            else {
+                cap_ble_mitm_mirror_attach_relay(&s_relay);
+                cap_ble_mitm_mirror_announce_updates();   /* proves the poll-and-announce path runs, nothing to poll here */
+            }
             start_advertising();
         }
     }

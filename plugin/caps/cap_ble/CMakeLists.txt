@@ -19,10 +19,11 @@ if(DEFINED ENV{PANEL_SIM})
     target_compile_definitions(${COMPONENT_LIB} PRIVATE CAP_BLE_EMULATOR=1)
 endif()
 # display-fleet#3255 MITM relay (DEC-238/DEC-239): the allow-list gate (PLG-114) a relay core calls before any
-# central-side connect; zero cost unless CAP_BLE_MITM is set, and --gc-sections still drops it until something
-# calls it (no relay core exists yet).
+# central-side connect; the relay core (PLG-111, cap_ble_mitm_relay.c) forwards only through it, never a second
+# path. --gc-sections still drops the whole group when a composed set never calls into it.
 if(DEFINED ENV{CAP_BLE_MITM})
-    target_sources(${COMPONENT_LIB} PRIVATE "cap_ble_mitm.c" "cap_ble_mitm_mirror.c" "cap_ble_mitm_mirror_nimble.c")
+    target_sources(${COMPONENT_LIB} PRIVATE "cap_ble_mitm.c" "cap_ble_mitm_mirror.c" "cap_ble_mitm_mirror_nimble.c"
+        "cap_ble_mitm_relay.c" "cap_ble_mitm_capture.c")
     target_compile_definitions(${COMPONENT_LIB} PRIVATE CAP_BLE_MITM=1)
     # PLG-111 proof only: a hardcoded stand-in discovery through the real dynamic-service registrar, self-starting
     # (no call site otherwise). Needs the peripheral role and CONFIG_BT_NIMBLE_DYNAMIC_SERVICE beyond sdkconfig.ble's

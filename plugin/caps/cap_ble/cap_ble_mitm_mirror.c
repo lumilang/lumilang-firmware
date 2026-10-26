@@ -19,6 +19,24 @@ int32_t cap_ble_mitm_plan(const cap_ble_service_t *services, size_t service_coun
         mirror->service_uuid = services[characteristic->service].uuid;
         mirror->uuid = characteristic->uuid;
         mirror->properties = characteristic->properties;
+        mirror->real_value_handle = characteristic->value_handle;
     }
     return 0;
+}
+
+int32_t cap_ble_mitm_plan_from_connection(int32_t connection, cap_ble_mitm_mirror_t *out)
+{
+    cap_ble_link_status_t status;
+    int32_t refused = cap_ble_link_status(&status);
+    if (refused) return refused;
+    if (status.connection != connection) return CAP_BLE_ERR_CONNECTION;
+    if (status.state != CAP_BLE_LINK_READY) return CAP_BLE_ERR_NOT_READY;
+    cap_ble_service_t services[CAP_BLE_GATT_SERVICES_MAX];
+    cap_ble_characteristic_t characteristics[CAP_BLE_CHARACTERISTICS_MAX];
+    int32_t service_count = cap_ble_services_read(connection, 0, services, CAP_BLE_GATT_SERVICES_MAX);
+    if (service_count < 0) return service_count;
+    int32_t characteristic_count =
+        cap_ble_characteristics_read(connection, 0, characteristics, CAP_BLE_CHARACTERISTICS_MAX);
+    if (characteristic_count < 0) return characteristic_count;
+    return cap_ble_mitm_plan(services, (size_t) service_count, characteristics, (size_t) characteristic_count, out);
 }
