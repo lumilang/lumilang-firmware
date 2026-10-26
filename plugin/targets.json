@@ -28,8 +28,8 @@
       "psram_bytes": 0,
       "slots": 2,
       "partition_table": "two OTA slots at 0x1D0000 plus a 256 KiB pluginstore data partition (panel/partitions.esp32-4mb.csv, PLG-42)",
-      "base_app_bytes": 2401488,
-      "note": "The small board. 4 MB total, panel/partitions.esp32-4mb.csv (PLG-42): after nvs, otadata and phy_init the two app slots are trimmed to 0x1D0000 each, freeing 256 KiB combined for the pluginstore data partition. panel/partitions.csv (the S3-shaped 7.04 MB table) does not fit here at all. base_app_bytes is the empty set measured 2026-10-22 and is over app_slot_bytes: this unpublished target no longer links (panel/PARTITIONS.md).",
+      "base_app_bytes": 2432592,
+      "note": "The small board. 4 MB total, panel/partitions.esp32-4mb.csv (PLG-42): after nvs, otadata and phy_init the two app slots are trimmed to 0x1D0000 each, freeing 256 KiB combined for the pluginstore data partition. panel/partitions.csv (the S3-shaped 7.04 MB table) does not fit here at all. base_app_bytes is the empty set, remeasured 2026-10-26 (issue #3418; was 2,401,488 on 2026-10-22) and still over app_slot_bytes by 532,048 B: this unpublished bare target - no board uses it, a real ESP32 ships `esp32-4mb` instead - cannot link any set, even an empty one, until PLG-27 lands (panel/PARTITIONS.md).",
       "agent_io_bytes": 4096
     },
     "esp32s3": {

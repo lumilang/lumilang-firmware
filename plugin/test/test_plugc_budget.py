@@ -1,0 +1,84 @@
+#!/usr/bin/env python3
+"""test_plugc_budget - the pre-compile size gate holds even when nothing is measured yet. @req PLG-4
+
+No build: budget_floor() and refuse_if_over() are pure functions over targets.json/costs.json
+and synthetic specs. PLG-4 promises "a set larger than the target's app slot is refused before
+it is built and again after it is linked" on every target; before this file, that promise was
+silently unmet whenever `plugc measure` had never run for a target (issue #3418 - the esp32
+bare target spent a full ninja compile to find out the same thing ESP-IDF's own
+check_sizes.py then said, less clearly).
+"""
+import sys
+import unittest
+from pathlib import Path
+from unittest import mock
+
+ROOT = Path(__file__).resolve().parent.parent.parent
+sys.path.insert(0, str(ROOT / "plugin"))
+import plugc                                                # noqa: E402
+
+
+class BudgetFloor(unittest.TestCase):
+    def test_falls_back_to_the_base_floor_when_nothing_is_measured(self):
+        target_entry = {"app_slot_bytes": 1900544, "base_app_bytes": 2432592}
+        with mock.patch.object(plugc, "costs", lambda: {}):
+            size, how = plugc.budget_floor({"plugins": {}}, "esp32", target_entry)
+        self.assertEqual(size, 2432592)
+        self.assertIn("no plugins", how)
+
+    def test_prefers_a_real_prediction_once_one_exists(self):
+        target_entry = {"app_slot_bytes": 1900544, "base_app_bytes": 2432592}
+        measured = {"esp32": {"base": {"image_bytes": 1000, "archives": {"a.a": 1000}}}}
+        with mock.patch.object(plugc, "costs", lambda: measured):
+            size, how = plugc.budget_floor({"plugins": {}}, "esp32", target_entry)
+        self.assertEqual(size, 1000)
+        self.assertEqual(how, "predicted from measured costs")
+
+    def test_neither_measured_nor_floored_is_nothing_to_check(self):
+        with mock.patch.object(plugc, "costs", lambda: {}):
+            size, how = plugc.budget_floor({"plugins": {}}, "x", {"app_slot_bytes": 1})
+        self.assertIsNone(size)
+        self.assertIsNone(how)
+
+    def test_a_base_under_the_slot_never_refuses_on_its_own(self):
+        # Every real target but the bare esp32 fits empty; the fallback must stay silent there.
+        target_entry = {"app_slot_bytes": 2818048, "base_app_bytes": 2216176}
+        with mock.patch.object(plugc, "costs", lambda: {}):
+            size, how = plugc.budget_floor({"plugins": {}}, "esp32-4mb", target_entry)
+        plugc.refuse_if_over(size, target_entry, "esp32-4mb", how)   # must not raise
+
+
+class RefuseIfOver(unittest.TestCase):
+    def test_names_the_slot_the_size_and_the_overage(self):
+        target_entry = {"app_slot_bytes": 1900544, "base_app_bytes": 2432592}
+        with self.assertRaises(plugc.Refused) as raised:
+            plugc.refuse_if_over(2432592, target_entry, "esp32", "the base image alone, no plugins, last measured")
+        message = str(raised.exception)
+        self.assertIn("1900544", message)
+        self.assertIn("532048", message)   # 2,432,592 - 1,900,544
+
+    def test_at_or_under_the_slot_passes(self):
+        target_entry = {"app_slot_bytes": 1900544}
+        plugc.refuse_if_over(1900544, target_entry, "esp32", "linked")   # must not raise
+
+
+class Esp32BareTargetStaysCaught(unittest.TestCase):
+    """The regression this file exists for: today's real targets.json entry, unmeasured."""
+
+    def test_esp32_bare_target_has_no_recorded_costs(self):
+        self.assertNotIn("esp32", plugc.costs())
+
+    def test_esp32_bare_targets_own_base_is_over_its_own_slot(self):
+        target_entry = plugc.target("esp32")
+        self.assertGreater(target_entry["base_app_bytes"], target_entry["app_slot_bytes"])
+
+    def test_build_would_refuse_before_a_single_file_is_generated(self):
+        target_entry = plugc.target("esp32")
+        size, how = plugc.budget_floor({"plugins": {}}, "esp32", target_entry)
+        self.assertEqual(size, target_entry["base_app_bytes"])
+        with self.assertRaises(plugc.Refused):
+            plugc.refuse_if_over(size, target_entry, "esp32", how)
+
+
+if __name__ == "__main__":
+    unittest.main()

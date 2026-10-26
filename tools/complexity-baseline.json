@@ -102,7 +102,7 @@
   ],
   "lumilang/theme.py::header": [
    22,
-   147
+   146
   ],
   "lumilang/uicheck.py::__init__": [
    13,
@@ -197,8 +197,8 @@
    130
   ],
   "panel/main/main.c::lvgl_task": [
-   18,
-   132
+   17,
+   126
   ],
   "panel/main/panel_display.c::panel_display_start": [
    16,
@@ -234,7 +234,7 @@
   ],
   "panel/test/lvglcmp/suite.py::main": [
    27,
-   72
+   68
   ],
   "panel/test/lvglcmp/suite.py::markdown": [
    16,
@@ -306,19 +306,15 @@
   ],
   "plugin/host/os/host_os.c::main": [
    66,
-   283
+   275
   ],
   "plugin/host/os/host_scenario.c::main": [
    40,
-   262
+   261
   ],
   "plugin/host/os/host_scenario.c::reveal": [
    22,
    72
-  ],
-  "plugin/host/real/real_cap_https.c::cap_https_request_stream": [
-   16,
-   66
   ],
   "plugin/host/real/real_cap_https.c::request_ok": [
    22,
@@ -333,12 +329,12 @@
    105
   ],
   "plugin/host/scenario.py::run": [
-   40,
-   188
+   39,
+   171
   ],
   "plugin/plugc.py::build": [
-   13,
-   146
+   11,
+   141
   ],
   "plugin/plugc.py::cmd_closure": [
    22,
@@ -582,7 +578,7 @@
   ],
   "tools/mkstore.py::verify": [
    22,
-   120
+   118
   ],
   "tools/otaflash.py::main": [
    67,
@@ -661,14 +657,14 @@
    39
   ],
   "tools/wasmsim/wasmsim.py::cmd_check": [
-   20,
-   80
+   17,
+   79
   ]
  },
  "gate": {
   "ccn": 15,
   "length": 100
  },
- "measured": 22270,
+ "measured": 24653,
  "why": "Today's complexity, so that tomorrow's may not be worse. See tools/complexcheck.py. These numbers may only go down."
 }
