@@ -1,0 +1,9 @@
+# display-fleet#3255 PLG-111 proof only: appended by hand for a one-off measurement build (CAP_BLE_MITM=1), never
+# by a default build - plugc's sdkconfig composition lives outside plugin/caps/cap_ble/ and this file does not
+# touch it, the same lever sdkconfig.ble.mitm_spike documents. Adds the peripheral role, its GATT server and
+# NimBLE's dynamic-service extension (CONFIG_BT_NIMBLE_DYNAMIC_SERVICE, ble_gatts_add_dynamic_svcs) to the central
+# role sdkconfig.ble already carries, and raises the connection ceiling for one of each role at once.
+CONFIG_BT_NIMBLE_ROLE_PERIPHERAL=y
+CONFIG_BT_NIMBLE_GATT_SERVER=y
+CONFIG_BT_NIMBLE_DYNAMIC_SERVICE=y
+CONFIG_BT_NIMBLE_MAX_CONNECTIONS=2

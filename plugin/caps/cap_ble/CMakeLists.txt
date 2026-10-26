@@ -22,6 +22,15 @@ endif()
 # central-side connect; zero cost unless CAP_BLE_MITM is set, and --gc-sections still drops it until something
 # calls it (no relay core exists yet).
 if(DEFINED ENV{CAP_BLE_MITM})
-    target_sources(${COMPONENT_LIB} PRIVATE "cap_ble_mitm.c")
+    target_sources(${COMPONENT_LIB} PRIVATE "cap_ble_mitm.c" "cap_ble_mitm_mirror.c" "cap_ble_mitm_mirror_nimble.c")
     target_compile_definitions(${COMPONENT_LIB} PRIVATE CAP_BLE_MITM=1)
+    # PLG-111 proof only: a hardcoded stand-in discovery through the real dynamic-service registrar, self-starting
+    # (no call site otherwise). Needs the peripheral role and CONFIG_BT_NIMBLE_DYNAMIC_SERVICE beyond sdkconfig.ble's
+    # central-only lines; sdkconfig.ble.mitm_mirror documents them (not auto-applied - the lever sdkconfig.ble.mitm_spike
+    # already used).
+    if(DEFINED ENV{CAP_BLE_MITM_MIRROR_PROOF})
+        target_sources(${COMPONENT_LIB} PRIVATE "cap_ble_mitm_mirror_proof.c")
+        target_compile_definitions(${COMPONENT_LIB} PRIVATE CAP_BLE_MITM_MIRROR_PROOF=1)
+        idf_component_set_property(${COMPONENT_NAME} WHOLE_ARCHIVE TRUE)  # the constructor that starts it has no caller
+    endif()
 endif()

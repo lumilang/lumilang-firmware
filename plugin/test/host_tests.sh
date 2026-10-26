@@ -148,6 +148,11 @@ $CC -o "$OUT/test_cap_ble_mitm" test_cap_ble_mitm.c ../caps/cap_ble/cap_ble.c ..
     ../host/fakes/fake_cap_ble.c -I../caps/cap_ble/include -I../host/fakes -I../host/shim
 run test_cap_ble_mitm
 
+# The MITM relay's bounded mirror plan: a table past the cap refuses, never truncates. @req PLG-111
+$CC -o "$OUT/test_cap_ble_mitm_mirror" test_cap_ble_mitm_mirror.c ../caps/cap_ble/cap_ble_mitm_mirror.c \
+    -I../caps/cap_ble/include
+run test_cap_ble_mitm_mirror
+
 # PLG-45: the `ssdp` capability, unfaked, against a real UDP responder on
 # loopback - a real reply's shape, a lossy responder recovered by retry, and
 # a responder answering every retry reported once, not three times.
