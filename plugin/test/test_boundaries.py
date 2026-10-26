@@ -102,6 +102,7 @@ import json
 import os
 import re
 import sys
+import tempfile
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent.parent
@@ -1220,6 +1221,18 @@ def check_ble_refusals(fail, resolved):
                 fail(f"PLG-109: the {target_name} refusal does not name the capability, the target and the figure: {refusal}")
 
 
+def check_set_directory_reuse(fail):
+    """A set directory composed again under the same name links only the components of the set composed now. @req PLG-1"""
+    with tempfile.TemporaryDirectory() as scratch:
+        setdir = Path(scratch)
+        plugc.generate(plugc.resolve(["launcher", "mqtt-link", "ble-agent"]), setdir, "esp32s3")
+        plugc.generate(plugc.resolve(["launcher", "mqtt-link"]), setdir, "esp32s3")
+        if left := {"cap_ble", "ble_agent"} & {entry.name for entry in (setdir / "components").iterdir()}:
+            fail(f"PLG-1: a set directory reused without ble-agent still links {sorted(left)}, which IDF would build")
+        else:
+            print("set directory reuse: a component an earlier composition linked is removed")
+
+
 def check_capability_chips(fail):
     """A capability's `chips` are chips some target builds, its `sdkconfig` fragment exists, a set requiring it is
     refused on a target whose chip it leaves out, and only a set composing it reads the fragment. @req PLG-109"""
@@ -1313,6 +1326,7 @@ def main():
     check_lvgl_pool_placement(fail)
     check_class_targets(fail)
     check_capability_chips(fail)
+    check_set_directory_reuse(fail)
     check_no_board_ids(fail)
 
     for msg in bad:
