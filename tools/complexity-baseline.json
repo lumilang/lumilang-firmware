@@ -16,10 +16,6 @@
    1,
    323
   ],
-  "lumilang/displaysim.py::cmd_seq": [
-   31,
-   141
-  ],
   "lumilang/displaysim.py::cmd_tokens": [
    16,
    58
@@ -48,10 +44,6 @@
    17,
    32
   ],
-  "lumilang/examples/kusama_house/generate.py::art": [
-   49,
-   182
-  ],
   "lumilang/examples/perspective_house/generate.py::screen_line": [
    21,
    23
@@ -71,10 +63,6 @@
   "lumilang/test_layout.py::main": [
    18,
    66
-  ],
-  "lumilang/test_render_boundary.py::check": [
-   33,
-   104
   ],
   "lumilang/test_uicheck.py::test_contrast": [
    20,
@@ -112,20 +100,8 @@
    21,
    39
   ],
-  "lumilang/uicheck.py::check_contrast": [
-   27,
-   56
-  ],
   "lumilang/uicheck.py::check_gesture_strips": [
    16,
-   63
-  ],
-  "lumilang/uicheck.py::check_hit_spread": [
-   28,
-   106
-  ],
-  "lumilang/uicheck.py::check_reachable": [
-   24,
    63
   ],
   "lumilang/uicheck.py::main": [
@@ -657,6 +633,6 @@
   "ccn": 15,
   "length": 100
  },
- "measured": 24781,
+ "measured": 24813,
  "why": "Today's complexity, so that tomorrow's may not be worse. See tools/complexcheck.py. These numbers may only go down."
 }

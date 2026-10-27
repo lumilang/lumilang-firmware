@@ -408,12 +408,6 @@
    "lines": 27,
    "words": 312
   },
-  "lumilang/displaysim.py::dbf58e54c4": {
-   "file": "lumilang/displaysim.py",
-   "line": 1113,
-   "lines": 12,
-   "words": 139
-  },
   "lumilang/engine/lumilang_dump.c::84173b7248": {
    "file": "lumilang/engine/lumilang_dump.c",
    "line": 450,
@@ -452,13 +446,13 @@
   },
   "lumilang/include/lumilang_debug.h::0871f5f8ec": {
    "file": "lumilang/include/lumilang_debug.h",
-   "line": 113,
+   "line": 104,
    "lines": 10,
    "words": 137
   },
   "lumilang/include/lumilang_debug.h::79d3ad393c": {
    "file": "lumilang/include/lumilang_debug.h",
-   "line": 92,
+   "line": 83,
    "lines": 8,
    "words": 101
   },
@@ -552,12 +546,6 @@
    "lines": 8,
    "words": 102
   },
-  "lumilang/test_render_boundary.py::a57b0b76ce": {
-   "file": "lumilang/test_render_boundary.py",
-   "line": 692,
-   "lines": 10,
-   "words": 118
-  },
   "lumilang/test_render_boundary.py::b88f167ae2": {
    "file": "lumilang/test_render_boundary.py",
    "line": 143,
@@ -596,21 +584,15 @@
   },
   "lumilang/uicheck.py::5c203b2408": {
    "file": "lumilang/uicheck.py",
-   "line": 2160,
+   "line": 2174,
    "lines": 12,
    "words": 156
   },
   "lumilang/uicheck.py::8fe9eb669e": {
    "file": "lumilang/uicheck.py",
-   "line": 1823,
+   "line": 1824,
    "lines": 14,
    "words": 191
-  },
-  "lumilang/uicheck.py::989818e8ef": {
-   "file": "lumilang/uicheck.py",
-   "line": 1266,
-   "lines": 15,
-   "words": 169
   },
   "lumilang/uicheck.py::b3d83cf164": {
    "file": "lumilang/uicheck.py",
@@ -620,7 +602,7 @@
   },
   "lumilang/uicheck.py::de3e9dad71": {
    "file": "lumilang/uicheck.py",
-   "line": 1777,
+   "line": 1778,
    "lines": 18,
    "words": 214
   },
@@ -5102,6 +5084,6 @@
   }
  },
  "gate_words": 100,
- "measured": 5254,
+ "measured": 5237,
  "why": "Today's over-long comments, so that tomorrow's may not add more. See tools/commentcheck.py. These may only go down."
 }
