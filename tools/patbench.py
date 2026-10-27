@@ -40,7 +40,7 @@ FRAMES = 10                       # steady frames; intro and settle are host_ren
 TIERS = ("callgrind", "meter", "wamr")
 TOL = {"ir": 0.01, "bytes": (0.005, 16)}   # warn past these; counts must match exactly
 
-CAP = 127   # a repeat's own count ceiling (LUMILANG_REPEAT_MAX_COUNT)
+CAP = 127   # the suite's repeat size, held at the old ceiling so its documents stay what benchmarks/pattern-baseline.json measured
 CLASSES = {"c": {"background_color": "accent"}, "d": {"background_color": "surface_2"},
            "p": {"fill_color": "accent"}, "on": {"background_color": "on_accent"},
            "k": {"background_color": "surface_2", "border_radius": "1mm",

@@ -67,9 +67,9 @@ static void scopes_of_two_instances_a_nested_one_and_a_repeat(void)
 {
     scopes_of(DOC_TWO, got, sizeof got);
     expect("a, a.p, then a copy per i and r_<i>, r_<i>.p inside it",
-           !strcmp(got, "I 0 -1 0 1 a.\nI 1 -1 0 2 a.p.\n"
-                        "C 0 0 2 0 \nI 3 -1 0 1 r_0.\nI 4 -1 0 2 r_0.p.\n"
-                        "C 0 1 2 0 \nI 6 -1 0 1 r_1.\nI 7 -1 0 2 r_1.p.\n"));
+           !strcmp(got, "I 0 0 0 1 a.\nI 1 0 0 2 a.p.\n"
+                        "C 0 0 2 0 \nI 3 0 0 1 r_0.\nI 4 0 0 2 r_0.p.\n"
+                        "C 0 1 2 0 \nI 6 0 0 1 r_1.\nI 7 0 0 2 r_1.p.\n"));
 }
 
 static void a_name_resolves_by_its_scope(void)

@@ -113,7 +113,7 @@ static int copies_drawn(const char *count)
     snprintf(text, sizeof text, REPEAT_OF_CELLS, count);
     draw(text, "{}");
     int n;
-    for (n = 0; n < 130 && by_id(lv_screen_active(), copy_id(n)); n++) {}
+    for (n = 0; n < 260 && by_id(lv_screen_active(), copy_id(n)); n++) {}
     snprintf(got, sizeof got, "%d copies for count %s", n, count[0] ? count : "(missing)");
     return n;
 }
@@ -124,15 +124,26 @@ static const struct count_case { const char *what, *count; int want; } COUNT_CAS
     {"count 3.0 is three copies", ",\"count\":3.0", 3},
     {"count 0 is none", ",\"count\":0", 0},
     {"a negative count is none", ",\"count\":-1", 0},
-    {"count 256 is clamped to 127", ",\"count\":256", 127},
+    {"count 256 is clamped to 255", ",\"count\":256", 255},
     {"a missing count is none", "", 0},
     {"a text count is none", ",\"count\":\"3\"", 0},
 };
 
 static void a_repeat_of_instances_makes_repeat_count_copies(void)
 {
+    lumilang_set_max_nodes(300);   /* 255 copies, one widget each, past the default board's room */
+    lvmock_pool(200000, 256);  /* and past its byte budget */
     for (const struct count_case *c = COUNT_CASES; c < COUNT_CASES + sizeof COUNT_CASES / sizeof *COUNT_CASES; c++)
         expect(c->what, copies_drawn(c->count) == c->want);
+    unsigned before = lumilang_guard().sizes_clamped;
+    copies_drawn(",\"count\":255");
+    unsigned at_ceiling = lumilang_guard().sizes_clamped - before;
+    copies_drawn(",\"count\":256");
+    unsigned past_ceiling = lumilang_guard().sizes_clamped - before - at_ceiling;
+    snprintf(got, sizeof got, "%u held at 255, %u at 256", at_ceiling, past_ceiling);
+    expect("a count past 255 is counted as held, one at 255 is not (CAP-1)", at_ceiling == 0 && past_ceiling == 1);
+    lumilang_set_max_nodes(0);
+    lvmock_pool(LVMOCK_POOL_TOTAL, 256);
 }
 
 RUN_ALL(two_instances_never_share_a_key_or_a_verb, a_tap_that_sets_writes_its_own_instance_only,

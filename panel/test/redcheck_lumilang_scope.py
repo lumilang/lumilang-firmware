@@ -41,10 +41,10 @@ MUTATIONS = [
     ("a key takes its scope's prefix", [
         (SC, "    LUMILANG_TRACE_READ(pre, plen, name, len);", "    LUMILANG_TRACE_READ(pre, plen, name, len);\n    plen = 0;")]),
     ("a key reads the device's own value before the server's", [
-        (SC, "    return lumiv_ok(v) ? v : lumiv_get_name2(state, pre, plen, name, len);",
-             "    (void) v;\n    return lumiv_get_name2(state, pre, plen, name, len);")]),
+        (SC, "    if (!lumiv_ok(v)) v = lumiv_get_name2(state, pre, plen, name, len);",
+             "    v = lumiv_get_name2(state, pre, plen, name, len);")]),
     ("a definition's names are all in the arena's size", [
-        (SC, "* (sc->plen + 6u) + r->bytes + own.bytes;", "* (sc->plen + 6u) + own.bytes;")]),
+        (SC, "* (scope->plen + 6u) + room->bytes + own.bytes;", "* (scope->plen + 6u) + own.bytes;")]),
     ("a param reads the instance's own value", [
         (SC, "    if (o && lumiv_ok(v)) { *in = s[o].caller; *bare = s[o].bare; return v; }",
              "    if (0 && o && lumiv_ok(v)) { *in = s[o].caller; *bare = s[o].bare; return v; }")]),
@@ -57,18 +57,18 @@ MUTATIONS = [
         (SC, "    if (depth >= LUMIS_EXPR_DEPTH || !lumis_expr_param(c->scopes, c->doc, s, name, len, &pv, pm)) return false;",
              "    if (1 || depth >= LUMIS_EXPR_DEPTH || !lumis_expr_param(c->scopes, c->doc, s, name, len, &pv, pm)) return false;")]),
     ("an unrolled copy counts its own `i` and `total`", [
-        (SC, "    if (!s || t->s[s].sub < 0) return false;", "    if (1 || !s || t->s[s].sub < 0) return false;")]),
+        (SC, "    if (!s || !t->s[s].copy) return false;", "    if (1 || !s || !t->s[s].copy) return false;")]),
     ("an id in a copy ends `_<i>`", [
-        (SC, "    if (kind == LUMIS_ID && s && t->s[s].sub >= 0",
-             "    if (0 && kind == LUMIS_ID && s && t->s[s].sub >= 0")]),
+        (SC, "    if (kind == LUMIS_ID && s && t->s[s].copy",
+             "    if (0 && kind == LUMIS_ID && s && t->s[s].copy")]),
     ("a route end takes its scope's prefix", [
         (BLD, "    if (s && lumiv_scope(v)) {", "    if (0 && s && lumiv_scope(v)) {")]),
     ("an instance's placement overrides its root's", [
         (SC, "    if (!lumis_is_root(t, s, node.h) || !lumis_placement(key)) return lumiv_none();",
              "    if (1 || !lumis_is_root(t, s, node.h) || !lumis_placement(key)) return lumiv_none();")]),
     ("an instance's root takes the instance's id", [
-        (BLD, "    if (lumis_is_root(c->scopes, LUMIS_INDEX(node.s), node.h)) {",
-              "    if (lumis_is_root(c->scopes, LUMIS_INDEX(node.s), node.h) && 0) {")]),
+        (BLD, "    if (lumis_is_root(context->scopes, LUMIS_INDEX(node.s), node.h)) {",
+              "    if (lumis_is_root(context->scopes, LUMIS_INDEX(node.s), node.h) && 0) {")]),
     ("a patch reads in the entry's scope", [
         (PROP, "    if (s_fp_scope) s_fp_scope[s_n_fp] = binding.s;", "    if (s_fp_scope) s_fp_scope[s_n_fp] = 0;")]),
     ("an ease slot is its scope's", [
@@ -77,18 +77,16 @@ MUTATIONS = [
     ("a repeat of instances unrolls into copies", [
         (BLD, "    uint16_t at = LUMIS_INDEX(rep.s), copy = lumis_copy(c->scopes, rep.h, at, 0);",
               "    uint16_t at = LUMIS_INDEX(rep.s), copy = lumis_copy(c->scopes, rep.h, at, 0) && 0;")]),
-    ("a repeat's count is clamped to 16", [
+    ("a repeat's count is clamped to its ceiling", [
         (HDR, "    return clampi(lumiv_int(lumiv_get(node, LUMIK_COUNT), 0), 0, LUMILANG_REPEAT_MAX_COUNT);",
               "    return clampi(lumiv_int(lumiv_get(node, LUMIK_COUNT), 0), 0, LUMILANG_REPEAT_MAX_COUNT + 1);")]),
     ("a repeat's count is read as an integer", [
         (HDR, "    return clampi(lumiv_int(lumiv_get(node, LUMIK_COUNT), 0), 0, LUMILANG_REPEAT_MAX_COUNT);",
               "    return clampi(lumiv_get(node, LUMIK_COUNT).h ? 1 : 0, 0, LUMILANG_REPEAT_MAX_COUNT);")]),
     ("a class memo is per scope", [
-        (PROP, "+ ((int32_t) node.s << 8);", "+ ((int32_t) node.s << 8) * 0;")]),
+        (PROP, "+ ((int32_t) node.s << 8) +", "+ ((int32_t) node.s << 8) * 0 +")]),
     ("a param in a `class` array reads its value", [
-        (PROP, "    ref = lumiv_val(ref);", "    (void) 0;")]),
-    ("a list keeps the scope it was built in", [
-        (BLD, "    vt->fs = tmpl.s;", "    vt->fs = 0;")]),
+        (PROP, "    ref = lumiv_val(ref);   /* an array's param element, UI-58 */", "    (void) 0;")]),
     ("a line ticks in its scope", [
         (BLD, "    ld->repeat_binding.s = c->fs;", "    ld->repeat_binding.s = 0;")]),
     ("a group re-reads its shapes in its scope", [
