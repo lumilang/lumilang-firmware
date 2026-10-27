@@ -1,10 +1,10 @@
-"""@req UI-42 - a `set` value prints as double evaluation prints it, though an expression computes in single precision.
+"""@req UI-42 - a `set` value is written to 4 decimals, so a Q16 step never shows in the text a state key keeps.
 
     python3 plugin/host/render/test_set_text.py
 
 A tap's `set` writes an expression's result as text into a state key, which a label shows and a server is told.
-Two taps whose float results would print differently: `a - b` over -300 and -299.4 (float's cancellation reads
--0.600006) and `x + 0.5` over 9999.65 (float reads 10000.2 at six digits). Each label must read the double text.
+Two taps whose Q16 results sit a step off the decimal: `a - b` over -300 and -299.4 (-0.600006 unrounded) and
+`x + 0.5` over 9999.65. Each label must read the decimal text.
 """
 import json
 import re

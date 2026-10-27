@@ -78,6 +78,11 @@ static void ok_near(double got, double want, double tol, const char *what)
 
 typedef struct { const char *name; double value; } fixture_var_t;
 
+#define Q16_HELD (70368744177664.0 - 1.0 / 65536)   /* 2^46 less a step: where a number is held */
+
+/* `value` on the Q16 grid, as the evaluator reads a name: to nearest, ties to even. */
+static double on_grid(double value) { return nearbyint(value * 65536.0) / 65536.0; }
+
 static double lookup_fixture(void *user, const char *name, unsigned len, bool *found)
 {
     const fixture_var_t *vars = (const fixture_var_t *) user;
@@ -205,7 +210,7 @@ static void logical_operators(void)
     ok_near(eval_str("absent || 50", 0, 0, lookup_fixture, keys), 50, 0, "a name the lookup cannot find reads 0 and takes the fallback");
     ok_near(eval_str("set || 50", 0, 0, lookup_fixture, keys), 30, 0, "a key with a reading keeps it");
     ok_near(eval_str("absent && set", 0, 0, lookup_fixture, keys), 0, 0, "a name the lookup cannot find reads 0 and stops an and");
-    ok_near(eval_str("huge * 10 || 7", 0, 0, lookup_fixture, keys), 0, 0, "an infinity inside is true, and leaves the evaluator as 0");
+    ok_near(eval_str("huge * 10 || 7", 0, 0, lookup_fixture, keys), 70368744177664.0, 1e-4, "a number past 2^46 is held there, and true");
     ok(!signbit(eval_str("0 || 0", 0, 0, NULL, NULL)), "0 || 0 is +0");
     ok(signbit(eval_str("-0 && 4", 0, 0, NULL, NULL)) == signbit(eval_str("-0 ? 4 : -0", 0, 0, NULL, NULL)), "a -0 that stops an and stays -0, as a ternary leaves it");
     lumiexpr_t compiled;
@@ -267,8 +272,9 @@ static void math_functions(void)
         { "map(5, 3, 3, 7, 9)", 7 },
         { "log10(1000)", 3 }, { "log10(1)", 0 }, { "log10(0)", 0 }, { "log10(-1)", 0 },
         { "pow(-2, 2)", 4 }, { "pow(-2, 3)", -8 }, { "pow(4, 0.5)", 2 }, { "pow(0, 0)", 1 },
-        { "pow(-8, 1/3)", 0 }, { "pow(0, -1)", 0 }, { "pow(10, 400)", 0 }, { "-pow(10, 400)", 0 },
-        { "pow(-10, 401)", 0 }, { "pow(0, -1) > 5", 0 }, { "pow(10, 300) * pow(10, 300)", 0 },
+        { "pow(-8, 1/3)", 0 }, { "pow(0, -1)", 0 }, { "pow(0, -1) > 5", 0 }, { "pow(10, -400)", 0 },
+        { "pow(10, 400)", Q16_HELD }, { "-pow(10, 400)", -Q16_HELD }, { "pow(-10, 401)", -Q16_HELD },
+        { "pow(10, 300) * pow(10, 300)", Q16_HELD }, { "pow(2, 45.5) * 2", Q16_HELD },
     };
     for (size_t k = 0; k < sizeof golden / sizeof golden[0]; k++) {
         double got = eval_str(golden[k].src, 0, 0, NULL, NULL);
@@ -276,11 +282,20 @@ static void math_functions(void)
         ok_near(got, golden[k].want, 1e-9, golden[k].src);
     }
     ok(!signbit(eval_str("atan2(-0, -1)", 0, 0, NULL, NULL)), "the half-turn is +180, never -180");
-    /* A state value no literal reaches overflows `*` to infinity; the evaluator's result is still 0. */
-    fixture_var_t huge[] = { { "big", 1e308 }, { NULL, 0 } };
-    ok_near(eval_str("big * 10", 0, 0, lookup_fixture, huge), 0.0, 0.0, "an overflow of * leaves the evaluator as 0");
-    ok_near(eval_str("big - big * 10", 0, 0, lookup_fixture, huge), 0.0, 0.0, "a NaN from an infinity leaves as 0");
-    ok_near(eval_str("big * 10 > 5", 0, 0, lookup_fixture, huge), 1.0, 0.0, "an infinity inside the expression still compares");
+    /* A number past 2^46 is held there and counted, never wrapped: a state value, a product, a sum. */
+    fixture_var_t huge[] = { { "big", 1e308 }, { "nan", NAN }, { "minus", -INFINITY }, { NULL, 0 } };
+    unsigned held = lumilang_guard().numbers_held;
+    ok_near(eval_str("big", 0, 0, lookup_fixture, huge), Q16_HELD, 0.0, "a name past 2^46 is held at 2^46");
+    ok_near(eval_str("minus * 2", 0, 0, lookup_fixture, huge), -Q16_HELD, 0.0, "and -infinity at -2^46");
+    ok_near(eval_str("nan + 1", 0, 0, lookup_fixture, huge), 1.0, 0.0, "a NaN state value reads as 0");
+    ok_near(eval_str("big * 10 > 5", 0, 0, lookup_fixture, huge), 1.0, 0.0, "a held number still compares");
+    ok_near(eval_str("70000000000000 + 70000000000000", 0, 0, NULL, NULL), Q16_HELD, 0.0, "a sum is held, never wrapped");
+    ok(lumilang_guard().numbers_held >= held + 5, "each hold is counted in lumilang_guard().numbers_held");
+    held = lumilang_guard().numbers_held;
+    ok_near(eval_str("99999999999999999999", 0, 0, NULL, NULL), Q16_HELD, 0.0, "a literal past 2^46 is held at 2^46");
+    ok_near(eval_str("-99999999999999999999", 0, 0, NULL, NULL), -Q16_HELD, 0.0, "and its negative at -2^46");
+    ok_near(eval_str("70368744177663", 0, 0, NULL, NULL), 70368744177663.0, 0.0, "2^46 - 1 is not held");
+    ok(lumilang_guard().numbers_held == held + 2, "a held literal is counted once, a literal inside the range not at all");
 }
 
 /* The worst error of `src` against `exact` over `n` inputs `in(k)` bound to `x` and `y`; relative where `rel`. */
@@ -303,9 +318,11 @@ static double worst(const char *src, double (*exact)(double, double), xy_t (*in)
         xy_t v = in(k);
         s_fx_x = v.x;
         s_fx_y = v.y;
-        /* The evaluator reads a name as an lumiexpr_num_t: the exact value is of that input. */
-        double want = exact((lumiexpr_num_t) v.x, (lumiexpr_num_t) v.y), got = lumiexpr_eval(&e, 0, 0, 0, fx_lookup, NULL);
-        double err = fabs(got - want) / (rel && want != 0 ? fabs(want) : 1.0);
+        /* The evaluator reads a name onto the Q16 grid: the exact value is of that input, less the result's own
+         * rounding to the grid (half a step). */
+        double want = exact(on_grid(v.x), on_grid(v.y)), got = lumiexpr_eval(&e, 0, 0, 0, fx_lookup, NULL);
+        double off = fabs(got - want) - 0.5 / 65536;
+        double err = (off > 0 ? off : 0) / (rel && want != 0 ? fabs(want) : 1.0);
         if (!isfinite(got)) err = INFINITY;
         if (err > w) w = err;
     }
@@ -325,11 +342,14 @@ static xy_t in_tan(int k) { return (xy_t) { -80.0 + k * 0.0016, 0 }; }
 static xy_t in_unit(int k) { return (xy_t) { -1.0 + k * 2e-5, 0 }; }
 static xy_t in_deg(int k) { return (xy_t) { -1080.0 + k * 0.0173, 0 }; }                          /* 3 turns, both ways */
 static xy_t in_dir(int k) { double a = k * 0.0119 * (FX_PI / 180.0); return (xy_t) { cos(a) * (1 + k % 997), sin(a) * (1 + k % 997) }; }
-static xy_t in_pos(int k) { return (xy_t) { pow(10.0, -6.0 + k * 1.5e-4), pow(10.0, 3.0 - k * 1e-4) }; }   /* 1e-6 .. 1e9 */
+static xy_t in_pos(int k) { return (xy_t) { pow(10.0, -4.0 + k * 1.3e-4), pow(10.0, 3.0 - k * 1e-4) }; }   /* 1e-4 .. 1e9 */
+static double ex_log10(double x, double y) { (void) y; return log10(x); }
+static double ex_pow(double x, double y) { return pow(x, y); }
+static xy_t in_pow(int k) { return (xy_t) { 0.05 + k * 1e-4, -3.0 + (k % 613) * 0.0123 }; }
 
-/* @req UI-42: sin and cos within 5.1e-5 of the exact value, atan2, asin and acos within 2e-5 degrees, tan
- * within 5e-4 short of 80 degrees, sqrt and hypot within single
- * precision (1.2e-7 relative), against libm; the worst error is printed. */
+/* @req UI-42: beyond the Q16 result's own half step, sin and cos within 5.1e-5 of the exact value, atan2, asin and
+ * acos within 2e-5 degrees, tan within 5e-4 short of 80 degrees, sqrt and hypot within 1e-9 relative, log10 within
+ * 1e-7 and pow within 1e-6 relative, against libm at the same Q16 input; the worst error is printed. */
 /* lumilang_round_float() is lroundf on a stride over every float below 2^31, every half to 2^23 and either side of
  * each, and the ones a naive (int) (v + 0.5f) gets wrong. */
 static void rounding(void)
@@ -357,8 +377,9 @@ static void fast_math_error(void)
 {
     static const struct { const char *src; double (*exact)(double, double); xy_t (*in)(int); bool rel; double bound; } rows[] = {
         { "sin(x)", ex_sin, in_deg, false, 5.1e-5 }, { "cos(x)", ex_cos, in_deg, false, 5.1e-5 },
-        { "atan2(y, x)", ex_atan2, in_dir, false, 2e-5 }, { "sqrt(x)", ex_sqrt, in_pos, true, 1.2e-7 },
-        { "hypot(x, y)", ex_hypot, in_pos, true, 1.2e-7 },
+        { "atan2(y, x)", ex_atan2, in_dir, false, 2e-5 }, { "sqrt(x)", ex_sqrt, in_pos, true, 1e-9 },
+        { "hypot(x, y)", ex_hypot, in_pos, true, 1e-9 }, { "log10(x)", ex_log10, in_pos, false, 1e-7 },
+        { "pow(x, y)", ex_pow, in_pow, true, 1e-6 },
         { "tan(x)", ex_tan, in_tan, false, 5e-4 }, { "asin(x)", ex_asin, in_unit, false, 2e-5 },
         { "acos(x)", ex_acos, in_unit, false, 2e-5 },
     };
@@ -376,28 +397,10 @@ static void fast_math_error(void)
     }
 }
 
-/* @req UI-42: a cos or sin whose operand repeats is computed once while it is kept, and a kept result is the computed
- * one: 200 coordinates over four angles in runs, then sin and cos of 2,000 angles that collide and repeat. */
-static void trig_memo(void)
+/* @req UI-42: sin and cos of an operand are its bits on every evaluation, whatever came between: 2,000 angles that
+ * repeat, each within the bound. */
+static void trig_repeats(void)
 {
-    lumiexpr_t e[200];
-    char src[32];
-    int built = 0;
-    for (int k = 0; k < 200; k++) {
-        snprintf(src, sizeof src, "cos(x + %d)", k / 50 * 30);
-        built += try_compile(src, &e[k]);
-    }
-    s_fx_x = 7.25;
-    uint32_t r0 = lumilang_expr_debug_trig_runs();
-    double sum = 0;
-    for (int k = 0; k < built; k++) sum += lumiexpr_eval(&e[k], 0, 0, 0, fx_lookup, NULL);
-    uint32_t runs = lumilang_expr_debug_trig_runs() - r0;
-    printf("  200 cos over 4 angles: %u computed\n", (unsigned) runs);
-    ok(built == 200 && runs <= 4, "200 cos of four angles compute four");
-    ok_near(sum, 50 * (cos(7.25 * FX_PI / 180) + cos(37.25 * FX_PI / 180) + cos(67.25 * FX_PI / 180) + cos(97.25 * FX_PI / 180)),
-            4e-3, "and sum to the exact cosines");
-    for (int k = 0; k < built; k++) lumiexpr_free(&e[k]);
-
     lumiexpr_t s, c;
     double first[2][720];
     int wrong = 0;
@@ -408,13 +411,9 @@ static void trig_memo(void)
         double sv = lumiexpr_eval(&s, 0, 0, 0, fx_lookup, NULL), cv = lumiexpr_eval(&c, 0, 0, 0, fx_lookup, NULL);
         if (k < 720) first[0][d] = sv, first[1][d] = cv;
         else wrong += memcmp(&sv, &first[0][d], sizeof sv) || memcmp(&cv, &first[1][d], sizeof cv);
-        wrong += fabs(sv - ex_sin(s_fx_x, 0)) > 5.1e-5 || fabs(cv - ex_cos(s_fx_x, 0)) > 5.1e-5;
+        wrong += fabs(sv - ex_sin(s_fx_x, 0)) > 5.9e-5 || fabs(cv - ex_cos(s_fx_x, 0)) > 5.9e-5;
     }
-    ok(!wrong, "a kept sin or cos is the bits computed for its own operand, never another's");
-    double folded = 0;
-    r0 = lumilang_expr_debug_trig_runs();
-    ok(lumiexpr_constant("cos(12.345) * 7", 15, &folded) && lumilang_expr_debug_trig_runs() == r0,
-       "a folded constant leaves the memo alone: a document folds on the MQTT task");
+    ok(!wrong, "a sin or cos is the bits computed for its own operand, every time");
     lumiexpr_free(&s);
     lumiexpr_free(&c);
 }
@@ -586,96 +585,24 @@ static void tick_binding(void)
            "the reduced form is well-defined right at the wrap instant too");
 }
 
-/* ---------------------------------------------- g.uptime fast path ------ */
+/* -------------------------------------------- g.uptime in Q16 --------- */
 
-/* `src` (which must read g.uptime) at `tick`, once through the fast path and once forced through lumiexpr_run_d()
- * (lumilang_expr_debug_tickq_tier). `tol`: the FTQ_F grid's own rounding of a Q literal/name (<= 1/2 its step) can
- * carry through to the final number - never a visible pixel (what the investigation's corpora measured
- * pixel-identical), but not lumiexpr_run_d()'s bit-for-bit double either; 0 asserts the two bit-exact, true only
- * where the tier's path never touches a Q value. `expect_served`: whether every operator and value here fits. */
-static void tickq_ab(const char *src, int32_t i, int32_t total, uint32_t tick, lumiexpr_lookup_fn lookup, void *user,
-                     double tol, bool expect_served, const char *what)
+/* g.uptime is an integer on the grid: `%`, floor of a division and a comparison stay exact at any uptime; a fraction
+ * literal is its Q16 value, so a product runs at that rate (0.09 is 5898 / 65536). @req UI-89 */
+static void uptime_q16(void)
 {
-    lumiexpr_t e;
-    if (!try_compile(src, &e)) { fails++; checks++; return; }
-    ok(e.uses_tick, what);   /* a tier test on an expression that does not even read g.uptime would prove nothing */
-    uint32_t before = lumilang_expr_debug_tickq_runs();
-    double served = lumiexpr_eval(&e, i, total, tick, lookup, user);
-    bool did_serve = lumilang_expr_debug_tickq_runs() != before;
-    lumilang_expr_debug_tickq_tier(false);
-    double forced = lumiexpr_eval(&e, i, total, tick, lookup, user);
-    lumilang_expr_debug_tickq_tier(true);
-    lumiexpr_free(&e);
-    char what2[128];
-    snprintf(what2, sizeof(what2), "%s: served ~= forced-double", what);
-    ok_near(served, forced, tol, what2);
-    snprintf(what2, sizeof(what2), "%s: %s the fast path", what, expect_served ? "serves" : "leaves");
-    ok(did_serve == expect_served, what2);
-}
-
-/* The boundary #3311's follow-up measured: add/sub/compare/min/max/int x Q-multiply/Q / int-divide/`%`/floor(Q)
- * each run in one native instruction and so stay in the tier; Q x Q multiply, dividing by a fraction, and
- * ceil/round of a fraction do not, and fall back to lumiexpr_run_d() - never wrong, just not accelerated. */
-/* A raw, unreduced g.uptime value (~25 hours of ms) - the broad render corpus's own ticky epoch, big enough that
- * `* 0.09` alone overflows FTQ_LIM (the test below that exercises that case uses it on purpose); every other
- * call below reaches it only through floor()/%, which stay in int32's full range regardless of magnitude. */
-#define TICKQ_BIG_TICK 90061000u
-
-static void tickq_fast_path(void)
-{
-    /* The investigation's own worked example: a C3 goes from 2423 to 1308 instructions, an S3 from 1996 to 884,
-     * every pixel the same (qbench's own src[] carries the same two expressions). Both carry a Q result
-     * (the final /4, /38), so the tier's FTQ_F=16 grid, not lumiexpr_run_d()'s double, is the last word on it -
-     * 0.01 is two orders of magnitude past that grid's own rounding, so only a real bug would trip it. */
-    tickq_ab("78.89 + -1.09*((floor(g.uptime/150)+0)%4)/4", 0, 0, 123456, NULL, NULL,
-             0.01, true, "the worked fraction example");
-    tickq_ab("56.07 + 18.28 * ((floor(g.uptime/150)+11)%38)/38", 0, 0, 7654321, NULL, NULL,
-             0.01, true, "a second affine-fraction expression");
-    tickq_ab("floor(g.uptime/150)", 0, 0, TICKQ_BIG_TICK, NULL, NULL,
-             0.0, true, "floor(INT/INT) fuses into one divide");
-    lumiexpr_lookup_fn fx = lookup_fixture;
-    fixture_var_t one[] = { { "x", 1.0 }, { NULL, 0 } };
-    tickq_ab("(x) == 0 ? 0 : floor(g.uptime/150)", 0, 0, TICKQ_BIG_TICK, fx, one,
-             0.0, true, "a ternary around the fused floor-divide, with a named INT");
-    /* A small tick, as a document reduces it with `%` before weighing it by a fraction (lumilang_expr.h's own
-     * advice) - g.uptime * 0.09 here stays an integer part well under FTQ_LIM, unlike raw days-of-uptime ms.
-     * `x` is picked so the wrapped value (~21, true either side of the grid) sits clear of both 0 and the 30
-     * threshold: close to either would make the boolean itself the thing a rounding grid can tip. */
+    static const uint32_t ticks[] = { 0, 123456, 90061000u, 2147483648u, 4294967295u };
+    for (size_t k = 0; k < sizeof ticks / sizeof *ticks; k++) {
+        double t = ticks[k];
+        ok(eval_str_tick("g.uptime % 3000", 0, 0, ticks[k], NULL, NULL) == fmod(t, 3000), "g.uptime % 3000 is exact");
+        ok(eval_str_tick("floor(g.uptime / 150)", 0, 0, ticks[k], NULL, NULL) == floor(t / 150), "floor(g.uptime / 150) too");
+        ok(eval_str_tick("g.uptime * 0.09", 0, 0, ticks[k], NULL, NULL) == t * 5898 / 65536, "g.uptime * 0.09 at 0.09's step");
+        ok(eval_str_tick("g.uptime / 1000 * 360", 0, 0, ticks[k], NULL, NULL) == on_grid(t / 1000) * 360,
+           "dividing by a whole number first rounds once, at any uptime");
+    }
     fixture_var_t x11090[] = { { "x", 11090.0 }, { NULL, 0 } };
-    tickq_ab("wrap(g.uptime*0.09 - x, 360) < 30", 0, 0, 123456, fx, x11090,
-             0.0, true, "INT x Q, Q - INT, then wrap and compare (a boolean: exact either way)");
-
-    fixture_var_t half[] = { { "x", 0.5 }, { "y", 0 }, { NULL, 0 } };
-    tickq_ab("floor(g.uptime/150) % 3 || 7", 0, 0, 123456, NULL, NULL, 0.0, true, "an or over INT values");
-    tickq_ab("y || g.uptime % 1000 * 0.01", 0, 0, 123456, fx, half, 0.01, true, "an or whose fallback is a Q");
-    tickq_ab("x || g.uptime % 9", 0, 0, 123456, fx, half, 0.0, true, "an or whose first is a Q and decides");
-    tickq_ab("x && g.uptime % 9", 0, 0, 123456, fx, half, 0.0, true, "an and takes the second as its own type");
-    tickq_ab("y && g.uptime % 9 || 4", 0, 0, 123456, fx, half, 0.0, true, "an and, then an or");
-
-    /* What the boundary excludes - still correct (forced-double is exactly what lumiexpr_run_d() always gave),
-     * just not accelerated. */
-    tickq_ab("(g.uptime * 0.001) * 0.5", 0, 0, TICKQ_BIG_TICK, NULL, NULL, 0.0, false, "Q x Q multiply leaves the tier");
-    tickq_ab("g.uptime / 0.5", 0, 0, TICKQ_BIG_TICK, NULL, NULL, 0.0, false, "dividing by a fraction leaves the tier");
-    tickq_ab("ceil(g.uptime * 0.001)", 0, 0, TICKQ_BIG_TICK, NULL, NULL, 0.0, false, "ceil() of a fraction leaves the tier");
-    tickq_ab("round(g.uptime * 0.001)", 0, 0, TICKQ_BIG_TICK, NULL, NULL, 0.0, false, "round() of a fraction leaves the tier");
-    tickq_ab("sin(g.uptime % 3600 / 10)", 0, 0, TICKQ_BIG_TICK, NULL, NULL, 0.0, false, "trig leaves the tier");
-    /* An INT*Q multiply whose true Q16 result needs more than FTQ_LIM's ~32767 integer part (raw, unreduced
-     * days-of-uptime ms times a fraction): the grid cannot hold it, so this one leaves the tier too. */
-    tickq_ab("g.uptime*0.09 - x", 0, 0, TICKQ_BIG_TICK, fx, x11090, 0.0, false, "a Q product past FTQ_LIM leaves the tier");
-
-    /* `tick` past int32 range: the tier never claims it, so lumiexpr_run_d()'s exact uint32-to-double conversion
-     * (tick_binding()'s own UINT32_MAX case) is untouched. */
-    tickq_ab("g.uptime", 0, 0, 4294967295u, NULL, NULL, 0.0, false, "tick past INT32_MAX leaves the tier");
-
-    /* map(): all-INT a/b is exact, so the a==b shortcut is as safe as lumiexpr_run_d()'s own double `==`. */
-    tickq_ab("map(g.uptime % 10, 0, 10, 100, 200)", 0, 0, TICKQ_BIG_TICK, NULL, NULL,
-             0.0, true, "map() with a real (INT) divide");
-    tickq_ab("map(g.uptime % 10, 2, 2, 7, 9)", 0, 0, TICKQ_BIG_TICK, NULL, NULL,
-             0.0, true, "map() with a == b (both INT): the shortcut, exact");
-    /* The bug the `a`/`b` INT guard above fixed: 1.0 and 1.000001 round to the same raw Q (half a grid step
-     * apart), so a naive grid `a == b` took this shortcut where lumiexpr_run_d() genuinely divides by 0.000001. */
-    tickq_ab("map(g.uptime % 2, 1.0, 1.000001, 0, 100)", 0, 0, TICKQ_BIG_TICK, NULL, NULL,
-             0.0, false, "map() with a, b a Q16 grid step apart leaves the tier");
+    ok(eval_str_tick("wrap(g.uptime * 0.09 - x, 360) < 30", 0, 0, 123456, lookup_fixture, x11090) == 1.0,
+       "a wrapped phase compares");
 }
 
 /* -------------------------------------------------------- rand() -------- */
@@ -724,6 +651,8 @@ static void randomness(void)
         if (v < 0.5) seen_low++; else seen_high++;
     }
     ok(seen_low > 0 && seen_high > 0, "rand(i) over 20 indices lands on both sides of 0.5");
+    ok(eval_str("rand(2.75)", 0, 0, NULL, NULL) == eval_str("rand(2)", 0, 0, NULL, NULL)
+       && eval_str("rand(-0.5)", 0, 0, NULL, NULL) == eval_str("rand(-1)", 0, 0, NULL, NULL), "rand() hashes the seed's floor");
 }
 
 /* ------------------------------------------------------- malformed input */
@@ -1012,7 +941,7 @@ static void index_classes(void)
         { "i * 6.75 - 135", LUMIEXPR_LINEAR }, { "(k * 13 + i) * 6.75 - 135", LUMIEXPR_LINEAR }, { "i * 3", LUMIEXPR_LINEAR },
         { "0 - i * 0.5 + 7", LUMIEXPR_LINEAR }, { "-(k * 11 + i) * 3", LUMIEXPR_LINEAR }, { "i * 33.75", LUMIEXPR_LINEAR },
         { "7", LUMIEXPR_SAME }, { "n * 2 + 1", LUMIEXPR_SAME }, { "x * 2", LUMIEXPR_SAME }, { "12 > 3 ? 4 : 5", LUMIEXPR_SAME },
-        { "i * i", LUMIEXPR_VARIES }, { "i * k", LUMIEXPR_VARIES }, { "(i + 1) * (i + 2)", LUMIEXPR_VARIES }, { "i * 0.1", LUMIEXPR_VARIES },
+        { "i * i", LUMIEXPR_VARIES }, { "i * k", LUMIEXPR_VARIES }, { "(i + 1) * (i + 2)", LUMIEXPR_VARIES },
         { "i / 2", LUMIEXPR_VARIES }, { "i % 5", LUMIEXPR_VARIES }, { "i > 3", LUMIEXPR_VARIES }, { "floor(i * 0.5)", LUMIEXPR_VARIES },
         { "x + i", LUMIEXPR_VARIES }, { "tick", LUMIEXPR_VARIES }, { "i * 16777216 + 0.5", LUMIEXPR_VARIES }, { "i * 3mm", LUMIEXPR_VARIES },
         { "(k * 13 + i) * 6.75 - 135.1", LUMIEXPR_VARIES }, { "min(i, 3)", LUMIEXPR_VARIES },
@@ -1100,26 +1029,29 @@ static void templates_are_shared(void)
  * @req DEV-21 @req DEV-22 */
 static void compile_short_of_memory(void)
 {
-    static const char *const src = "50+25.854*cos(58-yaw)*pitch + 3mm";
+    char wide[600] = "100000";   /* 64 slots: the scratch moves to a bigger block while it parses */
+    for (int term = 2; term <= 32; term++) snprintf(wide + strlen(wide), sizeof wide - strlen(wide), "+%d00000", term);
+    const char *const sources[] = { "50+25.854*cos(58-yaw)*pitch + 3mm", wide };
     int t0, n0, t, n, refused = 0;
     lumilang_expr_debug_counts(&t0, &n0);
-    for (int at = 1; at < 16; at++) {
-        long blocks = s_blocks;
-        lumiexpr_t e;
-        s_fail_in = at;
-        lumiexpr_err_t err = lumiexpr_compile(src, strlen(src), &e);
-        s_fail_in = 0;
-        refused += err == LUMIEXPR_E_NOMEM;
-        ok(err == LUMIEXPR_OK || (err == LUMIEXPR_E_NOMEM && !e.valid && !e.instr && !e.lit), "refused or whole");
-        lumiexpr_free(&e);
-        lumilang_expr_debug_counts(&t, &n);
-        ok(s_blocks == blocks && t == t0 && n == n0, "nothing held after a refused or freed compile");
-    }
-    ok(refused >= 3, "the names, the template and the literals were each refused once");
+    for (int source = 0; source < 2; source++)
+        for (int at = 1; at < 16; at++) {
+            long blocks = s_blocks;
+            lumiexpr_t e;
+            s_fail_in = at;
+            lumiexpr_err_t err = lumiexpr_compile(sources[source], strlen(sources[source]), &e);
+            s_fail_in = 0;
+            refused += err == LUMIEXPR_E_NOMEM;
+            ok(err == LUMIEXPR_OK || (err == LUMIEXPR_E_NOMEM && !e.valid && !e.instr && !e.lit), "refused or whole");
+            lumiexpr_free(&e);
+            lumilang_expr_debug_counts(&t, &n);
+            ok(s_blocks == blocks && t == t0 && n == n0, "nothing held after a refused or freed compile");
+        }
+    ok(refused >= 6, "the names, the template, the literals and the scratch's move were each refused once");
 }
 
-/* An expression computes in lumiexpr_num_t, and in double where a float would skip an integer: `tick`, and a name or
- * literal of magnitude 2^24 or more. Each name is read once however often it is named. @req UI-42 */
+/* An expression computes in Q16: a name rounds once onto the grid, an integer below 2^46 is exact, timestamps and
+ * counters past 2^24 included. Each name is read once however often it is named. @req UI-42 */
 static int s_reads;
 static double counting_lookup(void *user, const char *name, unsigned len, bool *found)
 {
@@ -1131,16 +1063,20 @@ static void number_width(void)
 {
     fixture_var_t small[] = { { "a", 0.1 }, { "b", 0.2 }, { NULL, 0 } };
     double sum = eval_str("a + b", 0, 0, lookup_fixture, small);
-    ok(sum == (double) ((lumiexpr_num_t) 0.1 + (lumiexpr_num_t) 0.2), "a narrow expression adds in lumiexpr_num_t");
+    ok(sum == on_grid(0.1) + on_grid(0.2), "each name rounds once onto the grid, then adds exactly");
     fixture_var_t big[] = { { "ts", 1759999999.0 }, { "t0", 1759999000.0 }, { "wh", 16777217.0 }, { NULL, 0 } };
     ok(eval_str("ts - t0", 0, 0, lookup_fixture, big) == 999.0, "two timestamps past 2^24 subtract exactly");
     ok(eval_str("wh % 10", 0, 0, lookup_fixture, big) == 7.0, "a counter just past 2^24 keeps its last digit");
-    ok(eval_str("1 + 100000000", 0, 0, NULL, NULL) == 100000001.0, "a literal past 2^24 evaluates wide");
+    ok(eval_str("1 + 100000000", 0, 0, NULL, NULL) == 100000001.0, "a literal past 2^24 is exact");
+    ok(eval_str("1759999999123 - 1759999999000", 0, 0, NULL, NULL) == 123.0, "and a millisecond timestamp");
+    char many[600] = "100000";   /* 32 literals of two slots each, all 64 instructions: the scratch holds them */
+    for (int term = 2; term <= 32; term++) snprintf(many + strlen(many), sizeof many - strlen(many), "+%d00000", term);
+    ok(eval_str(many, 0, 0, NULL, NULL) == 100000.0 * 32 * 33 / 2, "a source of the most literals, each wide, compiles and sums exactly");
     ok(eval_str_tick("tick % 1000", 0, 0, 4000000123u, NULL, NULL) == 123.0, "tick near its wrap keeps its milliseconds");
     ok(eval_str_tick("floor(tick / 1000)", 0, 0, 4000000123u, NULL, NULL) == 4000000.0, "and its seconds");
     s_reads = 0;
     ok(eval_str("a * a + a - b * a", 0, 0, counting_lookup, small) != 0.0 && s_reads == 2, "each name is read once");
-    const char *both[] = { "a / 3 + b", "ts - t0 + 0.1", "tick * 0.36" };
+    const char *both[] = { "a / 3 + b", "ts - t0 + 0.1", "tick * 0.36", "ts * 1000" };
     for (size_t k = 0; k < sizeof both / sizeof both[0]; k++) {
         lumiexpr_t e;
         if (!try_compile(both[k], &e)) continue;
@@ -1151,20 +1087,36 @@ static void number_width(void)
     }
 }
 
-/* A literal's digits read as an exact decimal give the float and double the digit walk in double gave, bit for bit:
- * every string of up to five digits with its point anywhere, then longer ones, past what the decimal holds. #3311 */
-static long s_decimals_held;   /* spans lumilang_decimal_parse() took, so compared */
+/* A literal's digits on the Q16 grid, exactly rounded once (to nearest, ties to even), whichever reader takes them:
+ * the exact decimal, or the digit walk past it, both against 128-bit arithmetic; and the decimal's double is the
+ * walk's, bit for bit. Every string of up to five digits with its point anywhere, then longer ones. #3311 */
+static long s_decimals_held;   /* spans lumilang_decimal_parse() took */
+
+/* The leading digits of `text` on the grid by 128-bit integers: the reference. */
+static int64_t exact_q16(const char *text, size_t length)
+{
+    unsigned __int128 top = 0, scale = 1;
+    bool point = false;
+    for (size_t at = 0; at < length && scale < (unsigned __int128) 1 << 100 && top < (unsigned __int128) 1 << 100; at++) {
+        if (text[at] == '.') { point = true; continue; }
+        top = top * 10 + (unsigned) (text[at] - '0');
+        if (point) scale *= 10;
+    }
+    unsigned __int128 shifted = top << 16, quotient = shifted / scale, rest = shifted - quotient * scale;
+    quotient += rest * 2 > scale || (rest * 2 == scale && (quotient & 1));
+    return quotient > INT64_MAX ? INT64_MAX : (int64_t) quotient;
+}
 
 static bool same_bits_as_walk(const char *text, size_t length)
 {
-    double walked = lumilang_digits_double(text, text + length);
-    float walked_float = (float) walked;
+    q16_t walked = lumilang_digits_q16(text, text + length, INT64_MAX >> 1);
+    int64_t exact = exact_q16(text, length);
+    if (walked != (exact > (INT64_MAX >> 1) ? INT64_MAX >> 1 : exact)) return false;   /* held at the limit given */
     lumilang_decimal_t number;
-    if (!lumilang_decimal_parse(text, text + length, &number)) return true;   /* the walk itself reads it */
+    if (!lumilang_decimal_parse(text, text + length, &number)) return true;   /* the walk reads it */
     s_decimals_held++;
-    double read = lumilang_decimal_double(number);
-    float read_float = lumilang_decimal_float(number);
-    return !memcmp(&read, &walked, sizeof read) && !memcmp(&read_float, &walked_float, sizeof read_float);
+    double read = lumilang_decimal_double(number), walked_double = lumilang_digits_double(text, text + length);
+    return lumilang_decimal_q16(number) == walked && !memcmp(&read, &walked_double, sizeof read);
 }
 
 static void literal_digits(void)
@@ -1210,7 +1162,7 @@ static void literal_digits(void)
     }
     printf("  literal digits: %ld spans, %ld held as decimals, %ld read differently from the walk\n", tried,
            s_decimals_held, differ);
-    ok(differ == 0, "an exact decimal gives the digit walk's float and double, bit for bit");
+    ok(differ == 0, "every reader puts a literal on the grid exactly, rounded once");
     lumilang_decimal_t number;
     ok(!lumilang_decimal_parse("2147483648", "2147483648" + 10, &number), "an unscaled value past int32 is the walk's");
     ok(!lumilang_decimal_parse("0.1234567891", "0.1234567891" + 12, &number), "and so is a tenth decimal");
@@ -1218,14 +1170,14 @@ static void literal_digits(void)
        "int32's top is held");
     ok(lumilang_decimal_parse("12.50mm", "12.50mm" + 7, &number) && number.unscaled == 1250 && number.scale == 2,
        "the digits before a suffix, as written");
-    ok(eval_str("0.84 * 100", 0, 0, NULL, NULL) == (double) ((lumiexpr_num_t) 0.84f * 100),
-       "a decimal literal is its float");
-    ok(eval_str("3.141592653589793", 0, 0, NULL, NULL) == (double) (float) 3.141592653589793,
-       "a literal past the decimal's digits is the walk's float");
-    ok(eval_str("16777217", 0, 0, NULL, NULL) == (double) (float) 16777217.0, "a whole literal rounds to float once");
+    ok(eval_str("0.84 * 100", 0, 0, NULL, NULL) == 55050.0 * 100 / 65536, "a decimal literal is its Q16 number");
+    ok(eval_str("3.141592653589793", 0, 0, NULL, NULL) == 205887.0 / 65536, "a literal past the decimal's digits too");
+    ok(eval_str("16777217", 0, 0, NULL, NULL) == 16777217.0, "a whole literal is exact");
+    ok(eval_str("0.0000076293945312500001", 0, 0, NULL, NULL) == 1.0 / 65536, "a digit past the 14th decimal breaks a tie");
+    ok(eval_str("0.00000762939453125", 0, 0, NULL, NULL) == 0.0, "an exact tie rounds to even");
+    ok(eval_str("99999999999999999999", 0, 0, NULL, NULL) == Q16_HELD, "a literal past 2^46 is held");
 }
 
-/* ---------------------------------------------------------- integer tier (#3312): float's bits, -0 included --- */
 static bool same_bits(double left, double right) { return !memcmp(&left, &right, sizeof left); }
 
 /* ------------------------------------------------- a number's text, written and read (#3412, #3413) --- */
@@ -1346,94 +1298,10 @@ static void decimal_reads_match_standard(void)
     ok(none, "an exponent, a sign but '-', a space, hex, no digit or past the decimal is strtod()'s to read");
 }
 
-/* `src` into `destination` (600 bytes) when it fits. */
-static bool put600(char *destination, const char *src)
-{
-    size_t count = strlen(src);
-    if (count >= 600) return false;
-    memcpy(destination, src, count + 1);
-    return true;
-}
-
-/* `expression` with the tier on and off: true when both give the same bits through lumiexpr_eval() and lumiexpr_eval_num();
- * `*ran` whether the tier answered. */
-static bool tiers_agree(const lumiexpr_t *expression, int32_t index, int32_t total, void *variables, bool *ran)
-{
-    uint32_t runs_before = lumilang_expr_debug_int_runs();
-    double on = lumiexpr_eval(expression, index, total, 0, lookup_fixture, variables);
-    lumiexpr_num_t on_number = lumiexpr_eval_num(expression, index, total, 0, lookup_fixture, variables);
-    *ran = lumilang_expr_debug_int_runs() != runs_before;
-    lumilang_expr_debug_int_tier(false);
-    double off = lumiexpr_eval(expression, index, total, 0, lookup_fixture, variables);
-    lumiexpr_num_t off_number = lumiexpr_eval_num(expression, index, total, 0, lookup_fixture, variables);
-    bool none = lumilang_expr_debug_int_runs() == runs_before + 2u * *ran;
-    lumilang_expr_debug_int_tier(true);
-    return none && same_bits(on, off) && !memcmp(&on_number, &off_number, sizeof on_number);
-}
-
-static void integer_tier(void)
-{
-    static const struct { const char *src; int32_t index; double x, y; int ran; } tier_cases[] = {
-        { "i * 12 + 4", 3, 0, 0, 1 },
-        { "clamp(i, 3, 7) + min(i, x) * max(x, y)", 9, 4, -2, 1 },
-        { "abs(x) + sign(y) + floor(i) + ceil(i) + (i >= 2 ? 1 : 0)", 2, -5, -3, 1 },
-        { "wrap(i - 7, 5)", 1, 0, 0, 1 },              /* -6 wraps to 4 */
-        { "(i - 5) % 3", 7, 0, 0, 1 },
-        { "i - i", 5, 0, 0, 1 },                       /* +0 from a subtraction: kept */
-        { "-i", 0, 0, 0, 0 },                          /* -0: float's */
-        { "i * -3", 0, 0, 0, 0 },
-        { "(i - 6) % 3", 3, 0, 0, 0 },                 /* fmod(-3, 3) is -0 */
-        { "i * 12", 0, 0, 0, 0 },                      /* 0 * 12: +0, but a product's zero may be -0 */
-        { "i % 5 == 0 ? x : 0", 1, 9, 0, 1 },          /* a 0 that cannot be -0 */
-        { "max(x, 0) - 0", 0, -4, 0, 1 },
-        { "-i + -i", 0, 0, 0, 0 },                     /* -0 + -0, -0 - 0, a -0 through floor, ?:, min, clamp */
-        { "-i - 0", 0, 0, 0, 0 },
-        { "floor(-i)", 0, 0, 0, 0 },
-        { "x > 1 ? 5 : -i", 0, 0, 0, 0 },
-        { "x || y", 0, 0, 8, 1 },
-        { "x || i", 5, 3, 0, 1 },
-        { "x && y + 1", 0, 2, 5, 1 },
-        { "i > 2 && x || y", 3, 0, 4, 1 },
-        { "-i || 0", 0, 0, 0, 0 },                     /* the fallback is -0 */
-        { "-i && 3", 0, 0, 0, 0 },                     /* the stopped and is -0 */
-        { "i || x", 0, 0.5, 0, 0 },                    /* a name that is no integer */
-        { "min(0, -i)", 0, 0, 0, 0 },
-        { "clamp(-i, 0, 1)", 0, 0, 0, 0 },
-        { "round(x)", 0, 8388607, 0, 1 },
-        { "round(x)", 0, 8388609, 0, 0 },              /* a float's x + 0.5 rounds to 8388610 */
-        { "x * y", 0, 4095, 4096, 1 },
-        { "x * y", 0, 4096, 4096, 0 },                 /* 2^24 */
-        { "x + y", 0, 16777215, 1, 0 },
-        { "i + 12000000", 5, 0, 0, 1 },                /* a literal of exponent 23 */
-        { "i + 16777215", 1, 0, 0, 0 },
-        { "x", 0, 0.5, 0, 0 },                         /* a name that is no integer */
-        { "x + 1", 0, -0.0, 0, 0 },
-        { "x + 1", 0, 16777216, 0, 0 },
-        { "i / 2", 4, 0, 0, 0 },                       /* not in the tier, nor the rest */
-        { "i * 0.5", 4, 0, 0, 0 },
-        { "i * 10%", 4, 0, 0, 0 },
-        { "tick % 7 + i", 4, 0, 0, 0 },
-        { "sqrt(i) + pow(i, 2) + cos(i) + log10(i + 1) + rand(i)", 4, 0, 0, 0 },
-        { "map(i, 0, 10, 0, 100)", 4, 0, 0, 0 },
-        { "hypot(i, 3) + atan2(i, 1)", 4, 0, 0, 0 },
-    };
-    for (size_t case_index = 0; case_index < sizeof tier_cases / sizeof tier_cases[0]; case_index++) {
-        fixture_var_t variables[] = { { "x", tier_cases[case_index].x }, { "y", tier_cases[case_index].y }, { NULL, 0 } };
-        lumiexpr_t expression;
-        if (!try_compile(tier_cases[case_index].src, &expression)) { fails++; continue; }
-        bool ran, agree = tiers_agree(&expression, tier_cases[case_index].index, 10, variables, &ran);
-        char what[160];
-        snprintf(what, sizeof what, "%s at i=%d x=%g y=%g: the tier %s, the narrow tier's bits", tier_cases[case_index].src,
-                 (int) tier_cases[case_index].index, tier_cases[case_index].x, tier_cases[case_index].y,
-                 tier_cases[case_index].ran ? "answers" : "leaves it to float");
-        ok(agree && ran == (tier_cases[case_index].ran != 0), what);
-        lumiexpr_free(&expression);
-    }
-}
-
 static uint32_t next_random(uint32_t *seed) { return *seed = *seed * 1103515245u + 12345u; }
 
 /* One instruction of random_expression()'s postfix walk on `stack` (`*depth` deep): push an atom, or combine the top. */
+static bool put600(char *destination, const char *src);
 static bool random_step(char stack[][600], int *depth, unsigned random)
 {
     static const char *const atom[] = { "i", "total", "x", "y", "0", "1", "3", "7", "12", "4096", "8388607", "16777215" };
@@ -1459,7 +1327,16 @@ static bool random_step(char stack[][600], int *depth, unsigned random)
     return put600(stack[(*depth)++], text);
 }
 
-/* A random expression over the tier's operators and two it does not take (`/`, sqrt), or NULL past 600 bytes. */
+/* `src` into `destination` (600 bytes) when it fits. */
+static bool put600(char *destination, const char *src)
+{
+    size_t count = strlen(src);
+    if (count >= 600) return false;
+    memcpy(destination, src, count + 1);
+    return true;
+}
+
+/* A random expression over integer operators and two that are not (`/`, sqrt), or NULL past 600 bytes. */
 static const char *random_expression(uint32_t *seed)
 {
     static char stack[24][600];
@@ -1469,35 +1346,200 @@ static const char *random_expression(uint32_t *seed)
     return fits ? stack[depth - 1] : NULL;
 }
 
-/* Random expressions at values either side of the tier's bounds. */
-static void integer_tier_random(void)
+/* `src` in double with each step rounded onto the Q16 grid, by a second, independent reader: a tiny recursive descent
+ * over random_expression()'s output (atoms, `(a op b)`, `f(a)`, `f(a, b)`, `(c ? a : b)`, clamp). */
+static const char *s_ref_at;
+static double s_ref_x, s_ref_y, s_ref_i;
+static double ref_expr(void);
+
+static double ref_atom(void)
 {
-    static const double values[] = { 0, -0.0, 1, -1, 3, -7, 0.5, -2.5, 4095, 4096, -4096, 8388607, 8388609, -8388609,
-                                  16777215, -16777215, 16777216, 1e9 };
-    uint32_t seed = 3312, agreed = 0, cases = 0, by_int = 0, odd = 0;
+    if (*s_ref_at == 'i') { s_ref_at++; return s_ref_i; }
+    if (!strncmp(s_ref_at, "total", 5)) { s_ref_at += 5; return 9; }
+    if (*s_ref_at == 'x') { s_ref_at++; return s_ref_x; }
+    if (*s_ref_at == 'y') { s_ref_at++; return s_ref_y; }
+    char *end;
+    double v = strtod(s_ref_at, &end);
+    s_ref_at = end;
+    return v;
+}
+
+static double ref_one(const char *name, double a)
+{
+    if (!strcmp(name, "floor")) return floor(a);
+    if (!strcmp(name, "ceil")) return ceil(a);
+    if (!strcmp(name, "round")) return floor(a + 0.5);
+    if (!strcmp(name, "abs")) return fabs(a);
+    if (!strcmp(name, "sign")) return (a > 0) - (a < 0);
+    if (!strcmp(name, "-")) return -a;
+    return a > 0 ? on_grid(sqrt(a)) : 0;   /* sqrt */
+}
+
+static double ref_call(const char *name)
+{
+    double a = ref_expr(), b = 0, c = 0;
+    int arguments = 1;
+    for (; *s_ref_at == ','; arguments++) {
+        s_ref_at += 2;
+        *(arguments == 1 ? &b : &c) = ref_expr();
+    }
+    s_ref_at++;   /* ')' */
+    if (arguments == 1) return ref_one(name, a);
+    if (!strcmp(name, "min")) return a < b ? a : b;
+    if (!strcmp(name, "max")) return a > b ? a : b;
+    if (!strcmp(name, "wrap")) return b > 0 ? fmod(fmod(a, b) + b, b) : 0;
+    double low = a < b ? b : a;   /* clamp: lo > hi lands on hi */
+    return low > c ? c : low;
+}
+
+/* The comparisons and `||`, `&&` (the operand that decides). */
+static double ref_logic(double a, const char *op, double b)
+{
+    switch (op[0]) {
+    case '=': return a == b;
+    case '!': return a != b;
+    case '|': return a != 0 ? a : b;
+    case '&': return a != 0 ? b : a;
+    case '<': return op[1] == '=' ? a <= b : a < b;
+    default:  return op[1] == '=' ? a >= b : a > b;
+    }
+}
+
+static double ref_binary(double a, const char *op, double b)
+{
+    switch (op[0]) {
+    case '+': return a + b;
+    case '-': return a - b;
+    case '*': return on_grid(a * b);
+    case '/': return b ? on_grid(a / b) : 0;
+    case '%': return b ? fmod(a, b) : 0;
+    default:  return ref_logic(a, op, b);
+    }
+}
+
+/* After a `(`: a ternary or a binary operator, to its `)`. */
+static double ref_parenthesis(void)
+{
+    double a = ref_expr();
+    if (*s_ref_at == ' ' && s_ref_at[1] == '?') {
+        s_ref_at += 3;
+        double t = ref_expr();
+        s_ref_at += 3;   /* " : " */
+        double f = ref_expr();
+        s_ref_at++;
+        return a ? t : f;
+    }
+    char op[3] = { 0 };
+    s_ref_at++;
+    op[0] = *s_ref_at++;
+    if (*s_ref_at != ' ') op[1] = *s_ref_at++;
+    s_ref_at++;
+    double b = ref_expr();
+    s_ref_at++;   /* ')' */
+    return ref_binary(a, op, b);
+}
+
+/* Whether the cursor is at a call: a name and `(`, or the `-(` negation. */
+static bool ref_at_call(void)
+{
+    if (*s_ref_at == '-') return true;
+    size_t name = strspn(s_ref_at, "abcdefghijklmnopqrstuvwxyz");
+    return name > 0 && s_ref_at[name] == '(';
+}
+
+static double ref_expr(void)
+{
+    if (*s_ref_at == '(') {
+        s_ref_at++;
+        return ref_parenthesis();
+    }
+    if (!ref_at_call()) return ref_atom();
+    char name[8] = { 0 };
+    size_t n = strcspn(s_ref_at, "(");
+    memcpy(name, s_ref_at, n < 7 ? n : 7);
+    s_ref_at += n + 1;
+    return ref_call(name);
+}
+
+/* The dial's offset against the exact one, every whole angle x every radius to 400 px: truncated like main's libm double
+ * was, and never further from the exact truncation than it. */
+static void dial_offsets(void)
+{
+    unsigned table_wrong = 0, libm_wrong = 0, exact_at_thirty = 1;
+    long double worst = 0;
+    for (int32_t degrees = 0; degrees < 360; degrees++) {
+        for (int cosine = 0; cosine < 2; cosine++) {   /* a tip's x is the cosine, y the sine */
+            int32_t turned = (degrees + 90 * cosine) % 360;
+            long double sine = sinl((long double) turned * 3.14159265358979323846264338327950288L / 180.0L);
+            double theta = degrees * (3.14159265358979323846 / 180.0);
+            for (int32_t radius = 1; radius <= 400; radius++) {
+                long double exact = radius * sine, whole = nearbyintl(exact);
+                if (fabsl(exact - whole) < 1e-12L) exact = whole;   /* sin of 30k degrees is 0, 1/2 or 1: exact, not 1e-19 off */
+                int32_t want = (int32_t) exact, got = fixed_sine_offset(radius, turned);
+                table_wrong += got != want;
+                libm_wrong += (int32_t) (radius * (cosine ? cos(theta) : sin(theta))) != want;
+                if (degrees % 30 == 0 && got != want) exact_at_thirty = 0;
+                long double error = got > exact ? got - exact : exact - got;
+                if (error > worst) worst = error;
+            }
+        }
+    }
+    printf("  dial offsets off the exact truncation: table %u, libm double %u of 288000; worst error %.4Lf px\n", table_wrong,
+           libm_wrong, worst);
+    ok(exact_at_thirty, "a dial offset at a multiple of 30 degrees is the exact truncation, at every radius");
+    ok(table_wrong <= libm_wrong, "the table's offsets miss the exact truncation no more often than libm's double");
+    ok(worst < 1.01L, "a dial offset is within 1.01 px of the exact one up to 400 px");
+}
+
+/* Random expressions on the grid, against the reference: every operator rounds once, integers stay exact. */
+/* q16_to_double() and q16_to_float(), built from bits, against the conversions they stand in for. */
+static void q16_conversions(void)
+{
+    uint32_t seed = 3311, double_same = 0, float_same = 0, cases = 0;
+    for (int count = 0; count < 200000; count++) {
+        uint64_t random = (uint64_t) next_random(&seed) << 32 | next_random(&seed);
+        int64_t raw = (int64_t) (random >> (count % 63));   /* every magnitude, from 1 bit to 63 */
+        raw = count & 1 ? -raw : raw;
+        if (raw > ((int64_t) 1 << 62) - 1 || raw < -(((int64_t) 1 << 62) - 1)) continue;
+        cases++;
+        double_same += q16_to_double(raw) == (double) raw / 65536.0;
+        float_same += q16_to_float(raw) == (float) raw * (1.0f / 65536.0f);
+    }
+    ok(q16_to_double(0) == 0.0 && q16_to_float(0) == 0.0f && q16_to_float(-1) == -1.0f / 65536.0f, "0 and -1/65536 convert");
+    ok(q16_to_float(((int64_t) 1 << 40) - 1) == 16777216.0f, "a float rounded up to 2^24 steps its exponent");
+    ok(double_same == cases && float_same == cases, "every raw converts as (double) raw / 65536 and (float) raw / 65536");
+}
+
+static void q16_random(void)
+{
+    static const double values[] = { 0, 1, -1, 3, -7, 0.5, -2.5, 4095, 4096, -4096, 8388607, -8388609, 16777215,
+                                     -16777215, 16777216, 0.1, -0.3, 1e9 };
+    uint32_t seed = 3312, agreed = 0, cases = 0;
     for (int count = 0; count < 4000; count++) {
         const char *src = random_expression(&seed);
         lumiexpr_t expression;
         if (!src) continue;
         if (lumiexpr_compile(src, strlen(src), &expression) != LUMIEXPR_OK) { lumiexpr_free(&expression); continue; }
-        bool outside = strchr(src, '/') || strstr(src, "sqrt");
         for (int trial = 0; trial < 6; trial++) {
             uint32_t random = next_random(&seed);
             fixture_var_t variables[] = { { "x", values[(random >> 8) % 18] }, { "y", values[(random >> 16) % 18] }, { NULL, 0 } };
-            int32_t index = (int32_t) values[(random >> 24) % 18 % 16];   /* not 2^24 and past: those go wide */
-            bool ran, agree = tiers_agree(&expression, index, 9, variables, &ran);
+            int32_t index = (int32_t) values[(random >> 24) % 18 % 15];
+            s_ref_at = src;
+            s_ref_x = on_grid(variables[0].value);
+            s_ref_y = on_grid(variables[1].value);
+            s_ref_i = index;
+            double want = ref_expr();
+            if (!(fabs(want) < 1e11)) continue;   /* the reference's double is exact only well below 2^53 / 2^16 */
+            double got = lumiexpr_eval(&expression, index, 9, 0, lookup_fixture, variables);
             cases++;
-            agreed += agree;
-            by_int += ran;
-            odd += ran && outside;
-            if (!agree && agreed + 5 > cases) printf("  tiers differ: %s at i=%d x=%g y=%g\n", src, (int) index, variables[0].value, variables[1].value);
+            agreed += got == want;
+            if (got != want && agreed + 5 > cases) printf("  differ: %s at i=%d x=%g y=%g: %.17g, want %.17g\n", src,
+                                                        (int) index, variables[0].value, variables[1].value, got, want);
         }
         lumiexpr_free(&expression);
     }
-    printf("  integer tier: %u random evaluations, %u answered by it, %u agree with float to the bit\n", cases, by_int, agreed);
-    ok(agreed == cases, "every random evaluation gives the narrow tier's bits");
-    ok(by_int > cases / 10 && by_int < cases, "the tier answers some random evaluations, not all");
-    ok(odd == 0, "never one with `/` or sqrt");
+    printf("  Q16: %u random evaluations, %u equal to the reference\n", cases, agreed);
+    ok(cases > 10000 && agreed == cases, "every random evaluation is the reference's, bit for bit");
 }
 
 int main(void)
@@ -1512,17 +1554,18 @@ int main(void)
     math_functions();
     rounding();
     fast_math_error();
-    trig_memo();
+    trig_repeats();
     variables();
     units();
     tick_binding();
-    tickq_fast_path();
+    uptime_q16();
     number_width();
     literal_digits();
+    q16_random();
+    q16_conversions();
+    dial_offsets();
     decimal_text();
     decimal_reads_match_standard();
-    integer_tier();
-    integer_tier_random();
     randomness();
     malformed();
     cap_enforcement();
