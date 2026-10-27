@@ -1510,6 +1510,28 @@ static void q16_conversions(void)
     ok(double_same == cases && float_same == cases, "every raw converts as (double) raw / 65536 and (float) raw / 65536");
 }
 
+/* A packed line point's percent of a box, against the double chain the line drew with before it was integers. */
+static void percent_of_length(void)
+{
+    long cases = 0, wrong = 0, ties = 0, down = 0;
+    for (int32_t width = 0; width <= FIXED_PERCENT_LENGTH_MAX; width++) {
+        double centre = width / 2.0;
+        for (uint32_t hundredths = 0; hundredths <= 10000; hundredths++) {
+            double placed = hundredths / 100.0 * width / 100.0;
+            uint32_t product = hundredths * (uint32_t) width;
+            int32_t want = (int32_t) lround(centre + (placed - centre)), got = fixed_percent_pixels((uint16_t) hundredths, width);
+            bool tie = product % 10000u == 5000u;
+            cases++;
+            ties += tie;
+            down += tie && got == (int32_t) ((product + 5000u) / 10000u) - 1;
+            if (got != want && wrong++ < 5)
+                printf("  differ: %u hundredths of %d px: %d, want %d\n", hundredths, (int) width, (int) got, (int) want);
+        }
+    }
+    printf("  %ld (percent, width) pairs, %ld ties of which %ld round down\n", cases, ties, down);
+    ok(wrong == 0, "every hundredth of a percent of every width to 4096 px lands where the double chain put it");
+}
+
 static void q16_random(void)
 {
     static const double values[] = { 0, 1, -1, 3, -7, 0.5, -2.5, 4095, 4096, -4096, 8388607, -8388609, 16777215,
@@ -1563,6 +1585,7 @@ int main(void)
     literal_digits();
     q16_random();
     q16_conversions();
+    percent_of_length();
     dial_offsets();
     decimal_text();
     decimal_reads_match_standard();
