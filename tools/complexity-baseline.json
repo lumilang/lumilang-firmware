@@ -128,17 +128,9 @@
    24,
    63
   ],
-  "lumilang/uicheck.py::check_virtualised": [
-   36,
-   138
-  ],
   "lumilang/uicheck.py::main": [
    16,
    38
-  ],
-  "lumilang/uicheck.py::run_extremes": [
-   23,
-   82
   ],
   "lumilang/vivid/analyse.py::read_png": [
    21,
@@ -665,6 +657,6 @@
   "ccn": 15,
   "length": 100
  },
- "measured": 24653,
+ "measured": 24781,
  "why": "Today's complexity, so that tomorrow's may not be worse. See tools/complexcheck.py. These numbers may only go down."
 }
