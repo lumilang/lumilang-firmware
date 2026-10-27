@@ -262,10 +262,13 @@ dx  # delta x, standard mathematical notation
 dy  # delta y, standard mathematical notation
 sin  # sine, the standard mathematical function name
 cos  # cosine, the standard mathematical function name
+tau  # the time constant of an exponential decay, as the spec names a fling's friction
 q16  # Q notation: a fixed-point number with 16 fraction bits
 q24  # Q notation: a fixed-point number with 24 fraction bits
 q27  # Q notation: a fixed-point number with 27 fraction bits
+q30  # Q notation: a fixed-point number with 30 fraction bits
 q32  # Q notation: a fixed-point number with 32 fraction bits
+q40  # Q notation: a fixed-point number with 40 fraction bits
 fs  # Node.js `fs` module and file system
 ppa  # the ESP32-P4 Pixel-Processing Accelerator, ESP-IDF driver name
 qr  # Quick Response code, ISO/IEC 18004

@@ -588,20 +588,78 @@ static void fling(void)
     chk(drag_fling_target(&ring, 300, 0.4f), 420, "a ring flung past its end runs on, unwrapped (300 + 130, snapped)");
     chk(drag_keep(&ring, drag_fling_target(&ring, 300, 0.4f)), 60, "and lands at 60 once wrapped");
     /* the trajectory, a 33 ms frame at a time */
-    float to = drag_fling_target(&a, 200, 1.0f), ms = drag_fling_ms(&a, 200, to), last = 200, prev_d = 1e9f;
+    float to = drag_fling_target(&a, 200, 1.0f), last = 200, prev_d = 1e9f;
+    int32_t ms = drag_fling_ms(&a, 200, to);
     bool shrinks = true;
-    for (float t = 33; t < ms; t += 33) {
-        float x = drag_fling_at(200, to, t, ms), d = x - last;
+    for (int32_t millisecond = 33; millisecond < ms; millisecond += 33) {
+        float x = drag_fling_at(200, to, millisecond, ms), d = x - last;
         shrinks &= d > 0.0f && d < prev_d;
         prev_d = d;
         last = x;
     }
     yes(shrinks, "every frame of a fling moves less than the one before, and never back");
     yes(to - last < 0.001f * (to - 200) + 0.05f && to - last < prev_d, "the last step onto the target is smaller still: no stop");
-    yes(fabsf((drag_fling_at(200, to, 0.01f, ms) - 200) / 0.01f / ((to - 200) / DRAG_FLING_TAU_MS) - 1) < 0.01f, "it starts at the speed that lands on the step, within 1 %");
+    yes(fabsf((drag_fling_at(200, to, 1, ms) - 200) / ((to - 200) / DRAG_FLING_TAU_MS) - 1) < 0.01f, "it starts at the speed that lands on the step, within 1 %");
     yes(ms >= DRAG_FLING_TAU_MS && ms <= 5 * DRAG_FLING_TAU_MS, "and runs one to five tau");
     chk(drag_fling_ms(&a, 200, 200), 0, "no distance, no fling");
+    drag_axis_t unit = { .min = 0, .max = 1000, .step = 50 };   /* eps 1 */
+    chk(drag_fling_ms(&unit, 0, 100), 1496, "100 eps away runs floor(325 ln 100) = 1496 ms");
+    chk(drag_fling_ms(&unit, 0, 2), DRAG_FLING_TAU_MS, "2 eps away runs one tau, the least");
+    chk(drag_fling_ms(&unit, -1e30f, 1e30f), 5 * DRAG_FLING_TAU_MS, "and an endless distance five, the most");
+    double worst = 0;
+    for (int32_t millisecond = 0; millisecond < ms; millisecond++) {   /* the integer decay against the double one, every ms */
+        double exact = 200 + (to - 200) * (1 - exp(-millisecond / 325.0)) / (1 - exp(-ms / 325.0));
+        worst = fmax(worst, fabs(drag_fling_at(200, to, millisecond, ms) - exact) / (to - 200));
+    }
+    yes(worst < 1e-6, "every ms of the integer decay is within a millionth of the fling of e^(-t/tau)");
     chk(drag_fling_at(200, to, ms, ms), to, "and it ends on the step");
+}
+
+/* The integer fling against the exact double one over a fixed-seed draw of spans (1 to 1e6), steps, starts, directions and speeds. @req UI-91 */
+static void fling_accuracy(void)
+{
+    static const double spans[] = { 1, 10, 100, 360, 1000, 65535, 1e6 }, steps[] = { 0, 0, 0.5, 0.1, 0.01, 1e-3, 1e-4 };
+    uint32_t seed = 12345;
+    int flings = 0, dormant = 0, off_by_one = 0;
+    double worst_length = 0, worst_path = 0;
+    for (int draw = 0; draw < 3000; draw++) {
+        double unit[4];
+        for (int part = 0; part < 4; part++) {
+            seed = seed * 1664525u + 1013904223u;
+            unit[part] = (seed >> 8) / 16777216.0;
+        }
+        double span = spans[(int) (unit[0] * 7)], low = unit[1] < 0.5 ? 0 : -span / 2;
+        drag_axis_t fling_axis = { .min = (float) low, .max = (float) (low + span), .step = (float) (steps[(int) (unit[0] * 49) % 7] * span) };
+        float from = (float) (low + unit[1] * span), cap = (float) (span * DRAG_FLING_RANGES_PER_S / 1000.0);
+        float speed = (unit[2] < 0.5 ? -1.0f : 1.0f) * cap * (float) pow(10, -3 * unit[3]);
+        float to = drag_fling_target(&fling_axis, from, speed);
+        double distance = fabs((double) to - from), eps = fling_axis.step > 0 ? fling_axis.step / 50.0 : span / 1000.0;
+        int32_t length = drag_fling_ms(&fling_axis, from, to);
+        if (!(distance > eps)) {
+            dormant++;
+            continue;
+        }
+        double exact_length = floor(325.0 * fmin(5.0, fmax(1.0, log(distance / eps))));
+        flings++;
+        worst_length = fmax(worst_length, fabs(length - exact_length));
+        off_by_one += length != (int32_t) exact_length;
+        for (int32_t millisecond = 0; millisecond < length; millisecond += 5) {
+            double exact = from + ((double) to - from) * (1 - exp(-millisecond / 325.0)) / (1 - exp(-length / 325.0));
+            worst_path = fmax(worst_path, fabs(drag_fling_at(from, to, millisecond, length) - exact) / span);
+        }
+    }
+    double worst_shift = 0;   /* a length one ms off, the only way two roundings of tau ln(d / eps) differ: its path moves by */
+    for (int32_t length = DRAG_FLING_TAU_MS; length < 5 * DRAG_FLING_TAU_MS; length++) {
+        double reach = fmin(0.81, 0.01 * exp(length / 325.0));   /* the distance that runs `length`, in spans, at the coarsest step */
+        for (int32_t millisecond = 0; millisecond < length; millisecond += 3)
+            worst_shift = fmax(worst_shift, fabs(drag_fling_at(0, 1, millisecond, length) - drag_fling_at(0, 1, millisecond, length + 1)) * reach);
+    }
+    printf("  (%d flings, %d too short to run: length off by 1 ms in %d, path within %.3g of the span; a length one ms off moves a frame by at most %.3g)\n",
+           flings, dormant, off_by_one, worst_path, worst_shift);
+    yes(flings > 2500, "the sweep covers thousands of flings");
+    yes(worst_length <= 1, "the integer length is within 1 ms of floor(tau ln(d / eps))");
+    yes(worst_path < 1e-6, "on its own length every 5th ms of every fling is within a millionth of its span of e^(-t/tau)");
+    yes(worst_shift < 1e-4, "a length one ms off moves no frame of a fling by 1e-4 of its span: an eighth of a pixel on 1280 px");
 }
 
 int main(int nargs, const char *argv[])
@@ -619,6 +677,7 @@ int main(int nargs, const char *argv[])
     narrow_fader();
     blend();
     fling();
+    fling_accuracy();
     /* every argument is a display height in px, a shipped board's (test_drag_boards.py passes them) */
     for (int i = 1; i < nargs; i++) {
         double h = 0;
