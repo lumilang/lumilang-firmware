@@ -65,6 +65,26 @@ static int ping(int n) { for (int i = 0; i < n; i++) pong(n - 1); return 0; }
         expect(f"degree of O({body})", L.degree(body), want)
 
 
+def test_loop_macros():
+    functions = scan_text(r'''
+#define EACH(it, parent) \
+    for (lumiv_t it = first(parent); ok(it); it = next(it))
+#define UNTIL(it, parent) while ((it = next(it)))
+#define NOT_A_LOOP(x) ((x) + 1)
+static int leaf(int n) { for (int i = 0; i < n; i++) {} return 0; }
+static int one(int n) { EACH(k, n) { n++; } return n; }
+static int nested(int n) { EACH(k, n) UNTIL(j, k) n++; return n; }
+static int arg(int n) { EACH(k, leaf(n)) n++; return n; }
+static int body(int n) { EACH(k, n) leaf(k); return n; }
+static int plain(int n) { return NOT_A_LOOP(n); }
+''')
+    expect("a for macro is a loop", functions["one"]["depth"], 1)
+    expect("a while macro nests in it", functions["nested"]["depth"], 2)
+    expect("its arguments run once, outside it", (functions["arg"]["depth"], functions["arg"]["degree"]), (1, 1))
+    expect("a call in its body adds its callee's degree", functions["body"]["degree"], 2)
+    expect("a macro that is no loop is none", functions["plain"]["depth"], 0)
+
+
 def test_if_twins():
     fns = scan_text('''
 /* @cost O(n) per frame; n <= 8 */
@@ -108,6 +128,10 @@ static int bare(int n) { while (n--) {} return n; }
     expect("missing", sum("bare:" in e and "no @cost" in e for e in errs), 1)
     expect("a vanished baseline entry", sum("gone no longer exists" in e for e in errs), 1)
     expect("a baselined function passes", sum("bare" in e for e in L.findings(fns, {"bare"})), 0)
+    held = L.findings(fns, {"bare"}, {"under": "reason"})
+    expect("a held understated cost passes", sum("under:" in error and "scans" in error for error in held), 0)
+    refused = L.findings(fns, {"bare"}, {"said": "reason"})
+    expect("a held function that needs no holding is refused", sum("held: said " in error for error in refused), 1)
     expect("selftest", L.cmd_selftest(None), 0)
 
 
@@ -130,8 +154,8 @@ def test_renderer():
 
 
 if __name__ == "__main__":
-    for t in (test_reading, test_degrees, test_if_twins, test_gate, test_renderer):
-        t()
+    for check in (test_reading, test_degrees, test_loop_macros, test_if_twins, test_gate, test_renderer):
+        check()
     for f in FAILS:
         print("FAIL", f)
     print("test_loopscan:", "FAILED" if FAILS else "ok")

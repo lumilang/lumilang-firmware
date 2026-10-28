@@ -11,8 +11,9 @@ directly above it: `/* @cost O(shapes) per patch; shapes <= 1024 */` - the varia
 bound. The declared degree is that of the O(...) body: factors add, a sum takes its largest term, a
 number or a log is 0, `n^2` is 2. The scanned degree is the deepest loop nesting, a call inside a
 loop adding its callee's degree (declared if the callee has a `@cost`, else scanned, `--calls`
-levels down); FILES are one unit, as lumilang.c's amalgamation is, a function defined in both arms
-of an #if counts its worst body, and a call inside a recursion cycle adds nothing. A loop adds
+levels down); a `#define NAME(...) for (...)` is a loop where it is used; FILES are one unit, as lumilang.c's
+amalgamation is, a function defined in both arms of an #if counts its worst body, and a call inside a
+recursion cycle adds nothing. A loop adds
 nothing when its test has an `&&` term `i < C` (C an integer up to 64, a #define of one, or a
 sizeof count), counts down from such a C, or is `do ... while (0)`.
 
@@ -20,10 +21,11 @@ sizeof count), counts down from such a C, or is `do ... while (0)`.
 below the scanned one with no `bounded: <why>` in the line; a `@cost` with no O(...) or no `per
 <event>`; a baseline entry that is annotated, no longer loops, or is gone. `record` only removes
 entries (it writes the first baseline when there is none). A raise is a hand-added baseline line
-carrying `# <reason>`, approved in its PR's review.
+carrying `# <reason>`, approved in its PR's review. `HELD` names a function whose understated `@cost`
+waits, with its reason, on the open PRs that edit its file; `check` fails once an entry needs none.
 
-Not seen: function pointers, macros that loop, callees outside FILES (luminode_get walks a node's
-<= 48 keys). Engine chosen against clang-tidy, lizard -ENS, Infer and pmccabe
+Not seen: function pointers, a macro that loops without being a `#define NAME(...) for (...)`, callees
+outside FILES (luminode_get walks a node's <= 48 keys). Engine chosen against clang-tidy, lizard -ENS, Infer and pmccabe
 (~/research/complexity-scan-2026-10-06.md): none reports loop depth alone.
 
 @req CI-26
@@ -62,11 +64,13 @@ def default_files():
 # ---------------------------------------------------------------- reading
 
 DEFINE = re.compile(r"#\s*define\s+([A-Z_][A-Z0-9_]*)\s+\(?\s*(\d+[uU]?|sizeof\b)")
+LOOP_MACRO = re.compile(r"#\s*define\s+([A-Z_][A-Z0-9_]*)\([^)]*\)\s*(?:\\\n\s*)?(?:for|while)\s*\(")
 
 
 def lex(text, defines=None):
     """Tokens as (kind, text, line) with preprocessor lines dropped; comments as (first, last, text).
-    `defines` collects `#define NAME <integer>` (and NAME -> "sizeof" for a table's element count)."""
+    `defines` collects `#define NAME <integer>` (and NAME -> "sizeof" for a table's element count), and
+    NAME -> "loop" for a function-like macro that expands to a `for` or `while` (LUMIV_FOREACH)."""
     defines = {} if defines is None else defines
     toks, comments, line, bol = [], [], 1, True
     i, n = 0, len(text)
@@ -94,10 +98,10 @@ def lex(text, defines=None):
 
 def directive(text, j, defines):
     """(end, newlines) of the directive at j, its continuations and comments included; a #define of an
-    integer or a sizeof count is kept in `defines`."""
-    m = DEFINE.match(text, j)
-    if m:
-        defines[m.group(1)] = m.group(2)
+    integer or a sizeof count, or a macro that is a loop, is kept in `defines`."""
+    found = DEFINE.match(text, j) or LOOP_MACRO.match(text, j)
+    if found:
+        defines[found.group(1)] = found.group(2) if found.re is DEFINE else "loop"
     n, start = len(text), j
     while j < n and text[j] != "\n":
         if text[j] == "\\" and j + 1 < n and text[j + 1] == "\n":
@@ -204,6 +208,8 @@ class Body:
         k = t[i][1]
         handler = {"{": self.block, "case": self.case, "default": self.case, "for": self.looped, "while": self.looped,
                    "do": self.do, "if": self.branch, "switch": self.branch, "else": self.orphan_else}.get(k, self.plain)
+        if self.defines.get(k) == "loop" and i + 1 < end and t[i + 1][1] == "(":
+            handler = self.looped                           # LUMIV_FOREACH(it, parent) stmt: a loop with no bound
         return handler(i, end)
 
     def block(self, i, end):
@@ -219,6 +225,9 @@ class Body:
     def looped(self, i, end):
         t, k = self.t, self.t[i][1]
         p = match_close(t, i + 1)
+        if self.defines.get(k) == "loop":
+            self.expr(i + 2, p)                             # the macro's arguments are read once, outside it
+            return self.loop(True, lambda: self.stmt(p + 1, end))
         counts = not self.literal_bound(i + 1, p, k)
         head = i + 2
         if k == "for":                                      # the init clause runs once, outside the loop
@@ -502,30 +511,59 @@ def effective(fns, name, levels, memo, comp):
     return memo[key]
 
 
-def findings(fns, baseline):
-    """Every problem `check` refuses, against the baseline set of function names."""
-    errs = []
-    for r in sorted(fns.values(), key=lambda r: (r["file"], r["line"])):
-        at = f"{r['file']}:{r['line']}: {r['name']}"
-        if r["cost"] is None:
-            if r["loops"] and r["name"] not in baseline:
-                why = f"loop depth {r['depth']}" + (f", degree {r['degree']} via {r['via']}" if r["via"] else "")
-                errs.append(f"{at}: loops ({why}) and has no @cost. Add one line above it: "
-                            "`/* @cost O(<variable>) per <event>; <variable> <= <bound> */`.")
-            continue
-        if r["problem"]:
-            errs.append(f"{at}: `@cost {r['cost']}` has {r['problem']}; write `O(<variable>) per <event>; <bound>`.")
-        elif r["declared"] < r["degree"] and not r["bounded"]:
-            why = f"loop depth {r['depth']}" + (f", via {r['via']}" if r["via"] else "")
-            errs.append(f"{at}: declares degree {r['declared']} but scans {r['degree']} ({why}). Fix the "
-                        "declaration, or say why the inner loop is small with `; bounded: <why>`.")
+# A cost line that declares one degree below what the scan now counts, in a file whose open PRs edit it, is held
+# here with its reason until they land (name -> reason). `check` fails once an entry needs no holding.
+NESTED_GROUP = "lumilang_shapes.inc's nested-group cost lines are edited by open PRs; LUMIV_FOREACH is counted from round 7"
+HELD = {"shapes_count": NESTED_GROUP, "shapes_repeat": NESTED_GROUP, "shapes_children": NESTED_GROUP}
+
+
+def understated(function):
+    """Whether a function's `@cost` declares a degree below the scan's, with no `bounded:` to say why."""
+    return (function["cost"] is not None and not function["problem"] and function["declared"] < function["degree"]
+            and not function["bounded"])
+
+
+def function_finding(function, baseline, held):
+    """What `check` refuses of one function, or None."""
+    at, depth = f"{function['file']}:{function['line']}: {function['name']}", f"loop depth {function['depth']}"
+    if function["cost"] is None:
+        if not function["loops"] or function["name"] in baseline:
+            return None
+        via = f", degree {function['degree']} via {function['via']}" if function["via"] else ""
+        return (f"{at}: loops ({depth}{via}) and has no @cost. Add one line above it: "
+                "`/* @cost O(<variable>) per <event>; <variable> <= <bound> */`.")
+    if function["problem"]:
+        return (f"{at}: `@cost {function['cost']}` has {function['problem']}; "
+                "write `O(<variable>) per <event>; <bound>`.")
+    if understated(function) and function["name"] not in held:
+        via = f", via {function['via']}" if function["via"] else ""
+        return (f"{at}: declares degree {function['declared']} but scans {function['degree']} ({depth}{via}). Fix the "
+                "declaration, or say why the inner loop is small with `; bounded: <why>`.")
+    return None
+
+
+def list_findings(functions, baseline, held):
+    """The baseline and the held list: an entry that is gone, or needs no entry now."""
+    errors = []
     for name in sorted(baseline):
-        r = fns.get(name)
-        if r is None:
-            errs.append(f"baseline: {name} no longer exists; delete its line (`loopscan.py record`).")
-        elif r["cost"] is not None or not r["loops"]:
-            errs.append(f"baseline: {name} ({r['file']}:{r['line']}) needs no entry now; `loopscan.py record`.")
-    return errs
+        function = functions.get(name)
+        if function is None:
+            errors.append(f"baseline: {name} no longer exists; delete its line (`loopscan.py record`).")
+        elif function["cost"] is not None or not function["loops"]:
+            errors.append(f"baseline: {name} ({function['file']}:{function['line']}) needs no entry now; "
+                          "`loopscan.py record`.")
+    for name in sorted(held):
+        if name not in functions or not understated(functions[name]):
+            errors.append(f"held: {name} needs no holding now; delete it from HELD ({held[name]}).")
+    return errors
+
+
+def findings(functions, baseline, held=None):
+    """Every problem `check` refuses, against the baseline set of function names and the held ones."""
+    held = held or {}
+    in_order = sorted(functions.values(), key=lambda function: (function["file"], function["line"]))
+    found = [function_finding(function, baseline, held) for function in in_order]
+    return [error for error in found if error] + list_findings(functions, baseline, held)
 
 
 def read_baseline(path=BASELINE):
@@ -564,14 +602,14 @@ def cmd_check(_a):
     fns = scan(default_files())
     if not fns:
         sys.exit("loopscan: no function found in the renderer; the scanner is broken, not the tree.")
-    errs = findings(fns, read_baseline())
-    for e in errs:
-        print(e)
+    errors = findings(fns, read_baseline(), HELD)
+    for error in errors:
+        print(error)
     loops = [r for r in fns.values() if r["loops"]]
     done = sum(1 for r in loops if r["cost"] is not None)
     print(f"loopscan: {done} of {len(loops)} looping functions annotated, "
-          f"{len(read_baseline())} baselined, {len(errs)} problem(s)")
-    return 1 if errs else 0
+          f"{len(read_baseline())} baselined, {len(errors)} problem(s)")
+    return 1 if errors else 0
 
 
 HEAD = """\
@@ -614,7 +652,39 @@ static int init(int n) { for (int i = inner(n); i < n; i++) {} return 0; }
 static int vague(int n) { for (int i = 0; i < n; i++) {} return 0; }
 #define LOOPY(x) do { x; } while (0)
 static int macro(void) { LOOPY(1); return 0; }
+#define EACH(it, n) \\
+    for (int it = 0; it < (n); it++)
+static int each_bare(int n) { EACH(k, n) { inner(k); } return 0; }
+/* @cost O(n) per patch; n <= 8 */
+static int each_cost(int n) { EACH(k, n) { s_total += k; } return 0; }
+/* @cost O(n) per patch; n <= 8 */
+static int each_deep(int n) { EACH(k, n) EACH(j, n) s_total += j; return 0; }
 """
+
+
+def selftest_findings(functions):
+    """What `findings` must say of SELF, and what it must not."""
+    errors = findings(functions, set())
+    want = {"hidden": "declares degree 1 but scans 2", "bare": "has no @cost", "vague": "no `per <event>`",
+            "big": "declares degree 0 but scans 1", "each_bare": "has no @cost", "each_deep": "declares degree 1 but scans 2"}
+    bad = [f"{name}: expected '{text}'" for name, text in want.items()
+           if not any(name in error and text in error for error in errors)]
+    bad += [f"false positive: {error}" for error in errors if not any(name in error for name in want)]
+    bad += [f"{name} counted as a loop" for name in ("flat", "macro") if functions[name]["loops"]]
+    return bad + [f"{name} not seen as a loop" for name in ("each_bare", "each_cost") if not functions[name]["loops"]]
+
+
+def selftest_lists(functions):
+    """The baseline and the held list each fail on an entry that is gone or needs no holding."""
+    bad = []
+    if not any("gone no longer exists" in error for error in findings(functions, {"bare", "gone"})):
+        bad.append("a baselined name that disappeared passed")
+    held = findings(functions, set(), {"hidden": "reason", "said": "reason", "gone": "reason"})
+    if any("hidden" in error for error in held):
+        bad.append("a held understated cost was refused")
+    bad += [f"a held {name} that needs no holding passed" for name in ("said", "gone")
+            if not any(f"held: {name} " in error for error in held)]
+    return bad
 
 
 def cmd_selftest(_a):
@@ -622,15 +692,7 @@ def cmd_selftest(_a):
         p = Path(d) / "self.c"
         p.write_text(SELF)
         fns = scan([p])
-        errs = findings(fns, set())
-        want = {"hidden": "declares degree 1 but scans 2", "bare": "has no @cost", "vague": "no `per <event>`",
-                "big": "declares degree 0 but scans 1"}
-        bad = [f"{k}: expected '{v}'" for k, v in want.items() if not any(k in e and v in e for e in errs)]
-        bad += [f"false positive: {e}" for e in errs if not any(k in e for k in want)]
-        bad += [f"{k} counted as a loop" for k in ("flat", "macro") if fns[k]["loops"]]
-        errs2 = findings(fns, {"bare", "gone"})
-        if not any("gone no longer exists" in e for e in errs2):
-            bad.append("a baselined name that disappeared passed")
+        bad = selftest_findings(fns) + selftest_lists(fns)
     for b in bad:
         print("selftest:", b)
     print("loopscan selftest:", "FAILED" if bad else "ok")
