@@ -62,12 +62,11 @@ static double turned(const drag_axis_t *a, double deg, double turn)
 
 static void polar(void)
 {
-    float r, a;
-    drag_polar(0, -40, 100, &r, &a);
-    near(r, 40, "a point above the centre is 40 out");
-    near(a, 270, "at twelve o'clock, 270 degrees");
-    drag_polar(30, 30, 100, &r, &a);
-    near(a, 45, "equal px offsets are 45 degrees, however wide the box: the angle is the finger's, not the box's");
+    float radius;
+    drag_reach(0, -80, 100, 100, 0, &radius, NULL);
+    near(radius, 40, "a point above the centre is 40 out");
+    near(drag_angle(0, -80), 270, "at twelve o'clock, 270 degrees");
+    near(drag_angle(60, 60), 45, "equal px offsets are 45 degrees, however wide the box: the angle is the finger's, not the box's");
     drag_axis_t k = knob();
     near(drag_sweep(&k), 270, "the knob's gesture range is 270 degrees");
     near(drag_land(&k, 270), 23, "twelve o'clock is the middle: 23");
@@ -171,30 +170,31 @@ static pt_t at(double rad, double deg)
     return (pt_t) { rad * cos(deg * PI / 180.0), rad * sin(deg * PI / 180.0) };
 }
 
-/* Sample `s` of `path` as the drag reads it: radius and angle about the knob's centre. */
-static void read_at(geom_t g, int s, double *r, double *ang)
+/* Sample `sample` of `path` as the drag reads it: radius, angle and rho about the knob's centre, for a finger anywhere (the
+ * path's points are not whole px: polar_in_integers() holds the integer read to this one). */
+static void read_at(geom_t geometry, int sample, double *radius, double *angle, double *touch)
 {
-    float fr, fa;
-    drag_polar((float) path[s].dx, (float) path[s].dy, (float) g.d, &fr, &fa);
-    *r = fr;
-    *ang = fa;
+    double distance = hypot(path[sample].dx, path[sample].dy);
+    *radius = distance * 100 / geometry.d;
+    *angle = drag_wrap360(atan2(path[sample].dy, path[sample].dx) * 180 / PI);
+    *touch = (2 * distance - 2 * geometry.pad) / geometry.d;
 }
 
 /* `path[0..n)` stepped as the renderer does, into `val`: a turn by its angle, a rise by its height. */
 static void run(const drag_axis_t *a, bool relative, geom_t g, int n, double value)
 {
-    double r, ang;
-    read_at(g, 0, &r, &ang);
+    double radius, ang, touch;
+    read_at(g, 0, &radius, &ang, &touch);
     double prev = ang, py_prev = g.cy + path[0].dy;
-    value = drag_angle_step(a, relative, true, r, value, ang, 0);   /* the press: an absolute knob lands */
+    value = drag_angle_step(a, relative, true, radius, value, ang, 0);   /* the press: an absolute knob lands */
     val[0] = drag_written(a, relative, value);
-    bool dead = r < a->min_radius;
+    bool dead = radius < a->min_radius;
     for (int s = 1; s < n; s++) {
-        read_at(g, s, &r, &ang);
+        read_at(g, s, &radius, &ang, &touch);
         double py = g.cy + path[s].dy;
-        value = drag_angle_step(a, relative, dead, r, value, ang,
-                                drag_blend(a, drag_rho(r, g.d, g.d, g.pad), drag_turn(prev, ang), py_prev - py, g.d, g.cy, g.h));
-        dead = r < a->min_radius;
+        value = drag_angle_step(a, relative, dead, radius, value, ang,
+                                drag_blend(a, touch, drag_turn(prev, ang), py_prev - py, g.d, g.cy, g.h));
+        dead = radius < a->min_radius;
         prev = ang;
         py_prev = py;
         val[s] = drag_written(a, relative, value);
@@ -368,9 +368,7 @@ static void inside(void)
 
 static float coord_at(drag_box_t area, int32_t px, int32_t py, int which)
 {
-    float c[4], diam, cy;
-    drag_coords(area, px, py, c, &diam, &cy);
-    return c[which];
+    return drag_coordinates(area, px, py, DRAG_PART(which), 1, 0).c[which];
 }
 
 /* A fader's value with the pointer at row `py`: 11 wide, `bh` tall at the origin, `pad` on every side (audio_mixer on 320x240: 16 padded), -60..10 to_top. */
@@ -811,6 +809,107 @@ static void exact_remainder_and_round(void)
     yes(turn_misses(1) > 1000, "the turn sweep fails on a step off by one");
 }
 
+/* The polar read as it was before the integer one, verbatim in single precision: the oracle the integer read is held to. */
+static float reference_arctangent(float ratio)
+{
+    float base = 0.0f;
+    if (ratio > 0.41421356f) {
+        base = 0.78539816f;
+        ratio = (ratio - 1.0f) / (ratio + 1.0f);
+    }
+    float square = ratio * ratio;
+    return base + (((8.05374449538e-2f * square - 1.38776856032e-1f) * square + 1.99777106478e-1f) * square - 3.33329491539e-1f) * square * ratio + ratio;
+}
+
+static float reference_angle(float down, float across)
+{
+    float up = fabsf(down), side = fabsf(across), larger = up > side ? up : side, smaller = up > side ? side : up;
+    if (!(larger > 0.0f)) return 0.0f;
+    float degrees = reference_arctangent(smaller / larger) * 57.2957795f;
+    if (up > side) degrees = 90.0f - degrees;
+    if (across < 0.0f) degrees = 180.0f - degrees;
+    return drag_wrap360(down < 0.0f ? -degrees : degrees);
+}
+
+static float reference_radius(float across, float down, float diameter)
+{
+    return sqrtf(across * across + down * down) * 100.0f / diameter;
+}
+
+/* The turn between two angles in degrees, either side of 360. */
+static double apart(double first, double second)
+{
+    double gap = fabs(first - second);
+    return gap < 180 ? gap : 360 - gap;
+}
+
+/* Whether the offset (across, down) half px out on a knob `diameter` px across reads outside its bounds: 1.7e-5 degrees, and 6.1e-8 of the radius and of rho, from exact; 3.1e-5, 2.3e-7 and 3e-7 from the float read it replaced. `skew_*` bends the read, so a sweep can be seen to fail. */
+static int polar_miss(int32_t across, int32_t down, int32_t diameter, double skew_angle, double skew_radius)
+{
+    float radius, rho;
+    int32_t box = diameter + 13, pad = diameter / 7 + 1;
+    drag_reach(across, down, diameter, box, pad, &radius, &rho);
+    double angle = (double) drag_angle(across, down) + skew_angle, exact_angle = across || down ? atan2(down, across) * 180 / PI : 0;
+    if (exact_angle < 0) exact_angle += 360;
+    double distance = sqrt((double) across * across + (double) down * down), exact_radius = distance * 50 / diameter, bent = radius * (1 + skew_radius);
+    double exact_touch = (distance - 2.0 * pad) / box, weight = 1 + fabs(exact_touch);
+    double old_angle = reference_angle(down / 2.0f, across / 2.0f), old_radius = reference_radius(across / 2.0f, down / 2.0f, (float) diameter);
+    double old_touch = (old_radius / 50.0f * diameter - 2.0f * pad) / box;
+    return apart(angle, exact_angle) > 1.7e-5 || apart(angle, old_angle) > 3.1e-5
+           || fabs(bent - exact_radius) > 6.1e-8 * exact_radius || fabs(bent - old_radius) > 2.3e-7 * exact_radius
+           || fabs(rho - exact_touch) > 6.1e-8 * weight || fabs(rho - old_touch) > 3e-7 * weight;
+}
+
+/* Every offset within `span` half px of the centre, `random` more out to 4095 (2047 px), and every axis and diagonal point, each on a few diameters. */
+static long polar_misses(int span, long random, double skew_angle, double skew_radius)
+{
+    static const int32_t DIAMETERS[] = { 1, 2, 71, 100, 192, 240, 480, 1279 };
+    long misses = 0, turn = 0;
+    for (int32_t across = -span; across <= span; across++)
+        for (int32_t down = -span; down <= span; down++) misses += polar_miss(across, down, DIAMETERS[turn++ % 8], skew_angle, skew_radius);
+    uint64_t seed = 88172645463325252ull;
+    for (long sample = 0; sample < random; sample++) {
+        seed ^= seed << 13, seed ^= seed >> 7, seed ^= seed << 17;
+        misses += polar_miss((int32_t) (seed >> 40 & 0x1FFF) - 4096, (int32_t) (seed >> 20 & 0x1FFF) - 4096, DIAMETERS[turn++ % 8], skew_angle, skew_radius);
+    }
+    for (int32_t offset = 1; offset <= 4095; offset++)
+        for (int sign = -1; sign <= 1; sign += 2) {
+            const int32_t points[4][2] = { { sign * offset, 0 }, { 0, sign * offset }, { sign * offset, offset }, { sign * offset, -offset } };
+            for (int point = 0; point < 4; point++) misses += polar_miss(points[point][0], points[point][1], DIAMETERS[turn++ % 8], skew_angle, skew_radius);
+        }
+    return misses;
+}
+
+static void polar_in_integers(void)
+{
+    yes(polar_misses(255, 1000000, 0, 0) == 0, "the integer polar read is within 1.7e-5 degrees and 6.1e-8 of the exact one, and 3.1e-5 degrees and 2.3e-7 (rho 3e-7) of the float it replaced");
+    yes(polar_misses(40, 0, 1e-4, 0) > 0, "an angle 1e-4 degrees off fails that sweep");
+    yes(polar_misses(40, 0, 0, 1e-6) > 0, "and a radius a millionth high");
+    float radius, rho;
+    drag_reach(120, 160, 250, 250, 0, &radius, &rho);
+    yes(radius == 40.0f, "a 3-4-5 offset on a 250 px knob is exactly 40 out: a square root that is whole is read whole");
+    drag_reach(0, 0, 192, 192, 6, &radius, &rho);
+    chk(rho, -12.0 / 192, "at the centre rho is minus the pad's two sides, to a float's precision");
+    chk(drag_angle(-5, 0), 180, "an offset along an axis is its angle exactly");
+    chk(drag_angle(0, 7), 90, "down is 90");
+    chk(drag_angle(0, 0), 0, "and no offset reads 0");
+}
+
+/* A part reads only what it uses: the others stay 0, and what it reads is what a read of every kind gives. */
+static void polar_parts(void)
+{
+    drag_box_t box = { 24, 24, 215, 215 };
+    drag_pt_t all = drag_coordinates(box, 150, 80, DRAG_PART(DRAG_X) | DRAG_PART(DRAG_Y) | DRAG_PART(DRAG_ANGLE) | DRAG_PART(DRAG_RADIUS), 192, 6);
+    drag_pt_t slider = drag_coordinates(box, 150, 80, DRAG_PART(DRAG_X), 192, 6);
+    drag_pt_t turn = drag_coordinates(box, 150, 80, DRAG_PART(DRAG_ANGLE), 192, 6);
+    drag_pt_t ring = drag_coordinates(box, 150, 80, DRAG_PART(DRAG_RADIUS), 192, 6);
+    yes(all.c[DRAG_X] == (150 - 24) * 100.0f / 192.0f && all.c[DRAG_Y] == (80 - 24) * 100.0f / 192.0f, "a linear coordinate is its px share of the box, in single precision as before");
+    yes(slider.c[DRAG_X] == all.c[DRAG_X] && !slider.c[DRAG_Y] && !slider.c[DRAG_ANGLE] && !slider.c[DRAG_RADIUS] && !slider.rho, "a slider's read leaves the polar fields unread");
+    yes(turn.c[DRAG_ANGLE] == all.c[DRAG_ANGLE] && turn.c[DRAG_RADIUS] == all.c[DRAG_RADIUS] && turn.rho == all.rho && turn.diam == 192 && turn.cy == 120 && !turn.c[DRAG_X],
+        "a knob's read is its angle, radius, rho, diameter and centre height");
+    yes(ring.c[DRAG_RADIUS] == all.c[DRAG_RADIUS] && !ring.c[DRAG_ANGLE] && !ring.rho, "a radius part reads the radius alone");
+}
+
 int main(int nargs, const char *argv[])
 {
     linear();
@@ -828,6 +927,8 @@ int main(int nargs, const char *argv[])
     fling();
     fling_accuracy();
     exact_remainder_and_round();
+    polar_in_integers();
+    polar_parts();
     /* every argument is a display height in px, a shipped board's (test_drag_boards.py passes them) */
     for (int i = 1; i < nargs; i++) {
         double h = 0;
