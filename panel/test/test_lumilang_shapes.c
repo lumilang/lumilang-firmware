@@ -1086,6 +1086,22 @@ static void points_read_a_flat_repeats_as(void)
     else passed();
 }
 
+#define KEPT_LINES(COUNT, X) LINES_DOC("{\"type\":\"repeat\",\"count\":" COUNT ",\"as\":\"k\",\"children\":[" \
+    LINE_AS(X, LINE_Y, LINE_Y) "]}")
+
+/* `doc`'s strokes into `out`, at 100 px and again at 60 px; how many at 100 px. */
+static int strokes_then_resized(const char *doc, const char *state, char *out, char *resized, size_t cap)
+{
+    lumilang_report_t report;
+    world();
+    render(doc, state, &report);
+    int drawn = stroked_segments(out, cap);
+    lv_obj_t *group = by_id(lv_screen_active(), "meter");
+    if (group) lv_obj_set_size(group, 60, 60);
+    stroked_segments(resized, cap);
+    return drawn;
+}
+
 #define DOTS_DOC(KIDS) \
     "{\"lumilang\":1,\"classes\":{\"c\":{\"background_color\":\"ok\"}},\"root\":{\"type\":\"box\",\"width\":200,\"height\":200," \
     "\"children\":[{\"type\":\"shapes\",\"id\":\"meter\",\"width\":100,\"height\":100,\"children\":[" KIDS "]}]}}"
@@ -1127,6 +1143,129 @@ static long built_bytes(const char *doc)
     long held = (long) heap.live - before;
     world();
     return held;
+}
+
+/* @req UI-59 @req UI-43: points reading only the repeat's `as` are kept as records, 4 B a point (#3303), drawing the
+ * lines written out, after a resize too; a point off the hundredths grid keeps the whole shape and draws the same. */
+static void points_of_the_index_alone_are_records(void)
+{
+    char kept[512], kept_resized[512], written[512], written_resized[512];
+    int drawn = strokes_then_resized(KEPT_LINES("4", "10 + 20 * k"), "{}", kept, kept_resized, sizeof kept);
+    strokes_then_resized(DOC_LINES_WRITTEN, "{\"x0\":10}", written, written_resized, sizeof written);
+    start("4 lines whose points read only `as` draw the lines written out, and again resized");
+    if (drawn != 4 || strcmp(kept, written) || strcmp(kept_resized, written_resized))
+        broke("%d drawn: %s | %s, written out %s | %s", drawn, kept, kept_resized, written, written_resized);
+    else passed();
+    long per_instance = (built_bytes(KEPT_LINES("12", "10 + 20 * k")) - built_bytes(KEPT_LINES("4", "10 + 20 * k"))) / 8;
+    start("such a line holds under 64 B of heap an instance on the host (a shape_t and its line_draw_t: 290)");
+    if (per_instance >= 64) broke("%ld B an instance", per_instance);
+    else passed();
+    char off[512], off_resized[512];
+    drawn = strokes_then_resized(KEPT_LINES("4", "10.004 + 20 * k"), "{}", off, off_resized, sizeof off);
+    start("off the hundredths grid, the lines still draw (the shape is kept whole)");
+    if (drawn != 4) broke("%d drawn", drawn);
+    else passed();
+}
+
+/* A line from (X0, 10.75) to (X1, 51.25), its points literal; and four in a repeat as `k`, x from X + STEP * k. */
+#define LINE_AT(X0, X1) "{\"type\":\"line\",\"class\":\"l\",\"points\":[[" X0 ",10.75],[" X1 ",51.25]]}"
+#define LINE_Y_QUARTERS "{\"expr\":\"10.75 + 40.5 * i\"}"
+#define QUARTER_LINES LINES_DOC("{\"type\":\"repeat\",\"count\":4,\"as\":\"k\",\"children\":[{\"type\":\"line\",\"class\":\"l\"," \
+    "\"points\":[[{\"expr\":\"10.25 + 20.5 * k\"}," LINE_Y_QUARTERS "],[{\"expr\":\"15.25 + 20.5 * k\"}," LINE_Y_QUARTERS "]]}]}")
+#define QUARTERS_WRITTEN(X2) LINES_DOC(LINE_AT("10.25", "15.25") "," LINE_AT("30.75", "35.75") "," LINE_AT(X2, "56.25") "," \
+    LINE_AT("71.75", "76.75"))
+/* x from 10.1 + 12.3 k: a decimal the Q16 evaluator holds a few 2^-16 off the hundredths it is written in */
+#define DECIMAL_LINES LINES_DOC("{\"type\":\"repeat\",\"count\":4,\"as\":\"k\",\"children\":[{\"type\":\"line\",\"class\":\"l\"," \
+    "\"points\":[[{\"expr\":\"10.1 + 12.3 * k\"}," LINE_Y_QUARTERS "],[{\"expr\":\"15.1 + 12.3 * k\"}," LINE_Y_QUARTERS "]]}]}")
+#define DECIMALS_WRITTEN LINES_DOC(LINE_AT("10.1", "15.1") "," LINE_AT("22.4", "27.4") "," LINE_AT("34.7", "39.7") "," \
+    LINE_AT("47", "52"))
+
+/* `doc`'s strokes at each group side from 4096 px down, where a hundredth of a percent is 0.41 px; parsed as the panel
+ * parses, its literal points packed. */
+static void strokes_at_sides(const char *doc, char *out, size_t cap)
+{
+    lumilang_report_t report;
+    world();
+    luminode_pack_points = true;
+    render(doc, "{}", &report);
+    luminode_pack_points = false;
+    lv_obj_t *group = by_id(lv_screen_active(), "meter");
+    size_t at = 0;
+    *out = '\0';
+    for (int side = 4096; group && side > 4096 - 24 && at < cap; side--) {
+        lv_obj_set_size(group, side, side);
+        at += strlen(stroked_segments(out + at, cap - at) >= 0 ? out + at : "");
+    }
+}
+
+/* @req UI-59: kept points are the hundredths a document writes, every one: a repeat's lines draw their written-out
+ * literals at 24 sides where a hundredth moves a pixel, and the sweep tells a point one hundredth off. */
+static void kept_points_are_the_written_hundredths(void)
+{
+    static char kept[16384], written[16384], off[16384];
+    strokes_at_sides(QUARTER_LINES, kept, sizeof kept);
+    strokes_at_sides(QUARTERS_WRITTEN("51.25"), written, sizeof written);
+    start("4 lines on quarter percents draw their written-out literals at sides 4096..4073 px");
+    if (!*kept || strcmp(kept, written)) broke("kept %.200s, written out %.200s", kept, written);
+    else passed();
+    strokes_at_sides(DECIMAL_LINES, kept, sizeof kept);
+    strokes_at_sides(DECIMALS_WRITTEN, written, sizeof written);
+    start("and so do 4 on decimals the Q16 evaluator holds off the grid by a few 2^-16 (10.1 + 12.3 k)");
+    if (!*kept || strcmp(kept, written)) broke("kept %.200s, written out %.200s", kept, written);
+    else passed();
+    start("the sweep tells a point placed one hundredth off, either way (the control)");
+    strokes_at_sides(QUARTERS_WRITTEN("51.26"), off, sizeof off);
+    bool above = strcmp(off, written) != 0;
+    strokes_at_sides(QUARTERS_WRITTEN("51.24"), off, sizeof off);
+    if (!above || !strcmp(off, written)) broke("one hundredth %s draws the same", above ? "below" : "above");
+    else passed();
+    long per_instance = (built_bytes(LINES_DOC("{\"type\":\"repeat\",\"count\":12,\"as\":\"k\",\"children\":[{\"type\":\"line\","
+                             "\"class\":\"l\",\"points\":[[{\"expr\":\"10.25 + 0.5 * k\"}," LINE_Y_QUARTERS "],[{\"expr\":\"15.25 + 0.5 * k\"},"
+                             LINE_Y_QUARTERS "]]}]}")) - built_bytes(QUARTER_LINES)) / 8;
+    start("and are kept as records, under 64 B an instance");
+    if (per_instance >= 64) broke("%ld B an instance", per_instance);
+    else passed();
+    per_instance = (built_bytes(LINES_DOC("{\"type\":\"repeat\",\"count\":12,\"as\":\"k\",\"children\":[{\"type\":\"line\","
+                        "\"class\":\"l\",\"points\":[[{\"expr\":\"10.1 + 1.3 * k\"}," LINE_Y_QUARTERS "],[{\"expr\":\"15.1 + 1.3 * k\"},"
+                        LINE_Y_QUARTERS "]]}]}")) - built_bytes(DECIMAL_LINES)) / 8;
+    start("decimal steps are kept as records too, under 64 B an instance");
+    if (per_instance >= 64) broke("%ld B an instance", per_instance);
+    else passed();
+}
+
+/* `doc`'s strokes drawn in ten 20-row bands of its 200 px root, each band's after a `|`; its literal points packed. */
+static void strokes_in_bands(const char *doc, char *out, size_t cap)
+{
+    luminode_pack_points = true;
+    lv_obj_t *group = meter_laid_out(doc, "{}");
+    luminode_pack_points = false;
+    size_t at = 0;
+    *out = '\0';
+    for (int band = 0; group && band < 10 && at < cap; band++) {
+        lv_area_t clip = { 0, band * 20, 199, band * 20 + 19 };
+        lvmock_fire_draw_clipped(group, &clip);
+        at += (size_t) snprintf(out + at, cap - at, "|");
+        for (int segment = 0; segment < lvmock_line_draws() && at < cap; segment++) {
+            const lv_draw_line_dsc_t *line = lvmock_line_draw(segment);
+            at += (size_t) snprintf(out + at, cap - at, "%g,%g;", (double) line->p1.y, (double) line->p2.y);
+        }
+    }
+}
+
+/* @req UI-59: a kept record a band misses is not drawn there, one whose stroke reaches into it is: 4 lines 3 px from a
+ * band's edge draw in each band what their written-out lines draw. */
+static void kept_points_draw_in_the_bands_they_reach(void)
+{
+    static char kept[2048], written[2048];
+    strokes_in_bands(LINES_DOC("{\"type\":\"repeat\",\"count\":4,\"as\":\"k\",\"children\":[{\"type\":\"line\",\"class\":\"l\","
+                               "\"points\":[[10,{\"expr\":\"17 + 23 * k\"}],[90,{\"expr\":\"17 + 23 * k\"}]]}]}"), kept, sizeof kept);
+    strokes_in_bands(LINES_DOC("{\"type\":\"line\",\"class\":\"l\",\"points\":[[10,17],[90,17]]},"
+                               "{\"type\":\"line\",\"class\":\"l\",\"points\":[[10,40],[90,40]]},"
+                               "{\"type\":\"line\",\"class\":\"l\",\"points\":[[10,63],[90,63]]},"
+                               "{\"type\":\"line\",\"class\":\"l\",\"points\":[[10,86],[90,86]]}"), written, sizeof written);
+    start("4 kept lines near band edges draw in each of ten bands what the written-out lines draw");
+    if (!strchr(kept, ';') || strcmp(kept, written)) broke("kept %s, written out %s", kept, written);
+    else passed();
 }
 
 /* @req UI-59: a repeat of one box reading only its index is one template: it draws what its instances written out
@@ -1443,6 +1582,9 @@ int main(void)
     turned_records_project_once();
     a_nested_repeat_draws_its_grid();
     points_read_a_flat_repeats_as();
+    points_of_the_index_alone_are_records();
+    kept_points_are_the_written_hundredths();
+    kept_points_draw_in_the_bands_they_reach();
     nested_caps_count_as_lumilangcheck();
     templates_count_their_instances();
     a_repeat_of_one_box_is_a_template();
