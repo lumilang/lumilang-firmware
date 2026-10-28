@@ -811,6 +811,9 @@ static void duplicates(void)
         "{\"k\\u00e9\":1,\"k\xc3\xa9\":2}",
         "{\"a\":{\"b\":1,\"c\":{},\"b\":2}}",
         "[{\"x\":[{\"y\":1,\"y\":1}]}]",
+        "{\"foo\":1,\"id\":1,\"foo\":1,\"$\":1}",
+        "{\"fo\\u006f\":1,\"id\":1,\"fo\\u006f\":1,\"$\":1}",
+        "{\"foo\":1,\"id\":1,\"foo\":1,\"$\":1,\"a\":1,\"b\":1,\"c\":1,\"d\":1,\"e\":1,\"f\":1}",
     };
     for (size_t i = 0; i < sizeof twice / sizeof *twice; i++) {
         unsigned before = luminode_duplicates_refused;
@@ -842,6 +845,43 @@ static void duplicates(void)
     ok(!d && err == LUMINODE_E_DUPLICATE, "the repeat was missed: %s", luminode_strerror(err));
     luminode_free(d);
     free(text);
+}
+
+/* A repeat among the names of an object is refused whatever order they come in, in the pairwise check and the heapsort alike. @req SEC-7 */
+static void members_over_mixed_names(void)
+{
+    /* Every object of 2 to 5 members over three known names (one of them `$`) and three unknown ones, and 3,000 of each size
+     * to 11, up to a repeat: the pairwise check and the heapsort refuse a repeat exactly when there is one. */
+    static const char *const names[] = { "id", "$", "type", "foo", "bar", "q\\u0062" };   /* the last decodes to `qb` */
+    unsigned long long seed = 1;
+    for (unsigned members = 2; members <= 11; members++) {
+        unsigned runs = members <= 5 ? 1u : 3000u;
+        for (unsigned member = 0; member < members && members <= 5; member++) runs *= 6u;
+        for (unsigned run = 0; run < runs; run++) {
+            char text[256];
+            unsigned pick[11], code = run;
+            bool repeated = false;
+            size_t length = 0;
+            text[length++] = '{';
+            for (unsigned member = 0; member < members; member++) {
+                unsigned index = code % 6u;
+                code /= 6u;
+                if (members > 5) {
+                    seed = seed * 6364136223846793005ULL + 1442695040888963407ULL;
+                    index = (unsigned) (seed >> 33) % 6u;
+                }
+                for (unsigned before = 0; before < member; before++) repeated |= pick[before] == index;
+                pick[member] = index;
+                length += (size_t) sprintf(text + length, "%s\"%s\":1", member ? "," : "", names[index]);
+            }
+            strcpy(text + length, "}");
+            luminode_err_t refusal = LUMINODE_OK;
+            luminode_doc_t *tree = luminode_parse(text, strlen(text), &refusal);
+            start("members over mixed names");
+            ok(repeated ? (!tree && refusal == LUMINODE_E_DUPLICATE) : tree != NULL, "%s: %s", text, luminode_strerror(refusal));
+            luminode_free(tree);
+        }
+    }
 }
 
 /* JSONTestSuite's must-accept that luminode refuses by design: a document is an
@@ -2048,6 +2088,7 @@ int main(int argc, char **argv)
     shapes();
     strictness();
     duplicates();
+    members_over_mixed_names();
     notes();
     adversarial();
     cve_2026_29975_split();
