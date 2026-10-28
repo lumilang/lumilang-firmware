@@ -31,15 +31,6 @@ page_shown
 page_room
 budget_check
 line_ticks_place
-ease_find
-ease_track
-ease_live
-ease_name
-anim_apply
-anim_exec_cb
-anim_retarget
-lumip_drop
-lumip_anims_stop
 on_screen_deleted
 shape_side
 shape_paint_due
