@@ -36,7 +36,7 @@ image_decode_status_t image_decode_codec(const uint8_t *jpeg, size_t length, con
         memcpy(input, jpeg, length);
         jpeg_decode_cfg_t decode_config = {
             .output_format = JPEG_DECODE_OUT_FORMAT_RGB565,
-            .rgb_order = JPEG_DEC_RGB_ELEMENT_ORDER_RGB,
+            .rgb_order = JPEG_DEC_RGB_ELEMENT_ORDER_BGR,   /* the driver's "small endian": the RGB setting came out byte-swapped on the Tab5 */
             .conv_std = JPEG_YUV_RGB_CONV_STD_BT601,
         };
         uint32_t produced = 0;
