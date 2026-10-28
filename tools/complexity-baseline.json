@@ -88,10 +88,6 @@
    21,
    405
   ],
-  "panel/test/lumilangprof/bench_lumilang.c::main": [
-   25,
-   73
-  ],
   "panel/test/lvglcmp/cmp_main.c::main": [
    48,
    134
@@ -99,10 +95,6 @@
   "panel/test/lvglcmp/run.py::main": [
    25,
    109
-  ],
-  "panel/test/lvglcmp/suite.py::main": [
-   27,
-   68
   ],
   "panel/test/lvglcmp/suite.py::markdown": [
    16,
@@ -400,22 +392,6 @@
    32,
    74
   ],
-  "tools/lumilanggen.py::atoms": [
-   19,
-   39
-  ],
-  "tools/lumilanggen.py::collect": [
-   13,
-   104
-  ],
-  "tools/lumilanggen.py::collect.walk": [
-   18,
-   25
-  ],
-  "tools/lumilanggen.py::emit_value": [
-   18,
-   138
-  ],
   "tools/fpflow.js::makeFingerprint": [
    3,
    676
@@ -519,20 +495,12 @@
   "tools/wasmsim/wasmrun.c::main": [
    19,
    69
-  ],
-  "tools/wasmsim/wasmsim.py::cmd_abi": [
-   25,
-   39
-  ],
-  "tools/wasmsim/wasmsim.py::cmd_check": [
-   17,
-   79
   ]
  },
  "gate": {
   "ccn": 15,
   "length": 100
  },
- "measured": 24921,
+ "measured": 24958,
  "why": "Today's complexity, so that tomorrow's may not be worse. See tools/complexcheck.py. These numbers may only go down."
 }

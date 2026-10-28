@@ -510,6 +510,67 @@ def build_argparser():
     return ap
 
 
+def _print_markdown(arguments):
+    text = markdown(json.loads(Path(arguments.arg).read_text()),
+                    Path(arguments.note).read_text() if arguments.note else None)
+    if arguments.out:
+        Path(arguments.out).write_text(text)
+        # stderr, not stdout: --out says "write here instead of stdout",
+        # and a status line on stdout would contradict that and corrupt
+        # any caller piping the markdown.
+        print(f"wrote {arguments.out}", file=sys.stderr)
+    else:
+        print(text)
+
+
+def _print_run(results):
+    """`run`'s one JSON document, its pending notes on stderr; the exit code."""
+    print(json.dumps(results, indent=1))
+    for row in results.get("pending_diff", []):
+        sys.stderr.write(f"pending: {row}\n")
+    for row in results.get("pending_done", []):
+        sys.stderr.write(f"PENDING NOW PASSES: {row}\n")
+    if results["identity"]:
+        sys.stderr.write("\nFRAMEBUFFERS DIFFER where the scenario said "
+                         "they must not:\n  " +
+                         "\n  ".join(results["identity"]) + "\n")
+        return 1
+    return 1 if results.get("pending_done") else 0
+
+
+def _print_check_report(results, regressed, improved, gone, new):
+    for label, rows in (("REGRESSED", regressed), ("improved", improved),
+                        ("no longer measured", gone), ("new", new)):
+        if rows:
+            print(f"\n{label}:")
+            for row in rows:
+                print(f"  {row}")
+    if results.get("pending_diff"):
+        print("\npending (expected to differ until the named change lands):")
+        for row in results["pending_diff"]:
+            print(f"  {row}")
+    if results.get("pending_done"):
+        print("\nPENDING NOW PASSES — the marker is stale:")
+        for row in results["pending_done"]:
+            print(f"  {row}")
+    if results["identity"]:
+        print("\nFRAMEBUFFERS DIFFER:")
+        for row in results["identity"]:
+            print(f"  {row}")
+
+
+def _check_against_baseline(arguments, results):
+    base = json.loads(Path(arguments.baseline).read_text())
+    regressed, improved, gone, new = check(results, base, arguments.no_ir)
+    _print_check_report(results, regressed, improved, gone, new)
+    bad = bool(regressed or gone or results["identity"] or results.get("pending_done"))
+    publish_failure(regressed, gone, results["identity"], "python3 panel/test/lvglcmp/suite.py check <build dir> --update")
+    print(f"\n{len(flatten(results))} figures, {len(regressed)} regressed, "
+          f"{len(improved)} improved, {len(gone)} no longer measured — "
+          f"{'FAIL' if bad else 'ok'}")
+    return 1 if bad else 0
+
+
 def main():
     a = build_argparser().parse_args()
 
@@ -518,16 +579,7 @@ def main():
         return 0
 
     if a.mode == "markdown":
-        md = markdown(json.loads(Path(a.arg).read_text()),
-                      Path(a.note).read_text() if a.note else None)
-        if a.out:
-            Path(a.out).write_text(md)
-            # stderr, not stdout: --out says "write here instead of stdout",
-            # and a status line on stdout would contradict that and corrupt
-            # any caller piping the markdown.
-            print(f"wrote {a.out}", file=sys.stderr)
-        else:
-            print(md)
+        _print_markdown(a)
         return 0
 
     res = run(Path(a.arg), a.quick, a.no_ir)
@@ -537,47 +589,12 @@ def main():
         Path(a.json).write_text(json.dumps(res, indent=1) + "\n")
 
     if a.mode == "run":
-        print(json.dumps(res, indent=1))
-        for row in res.get("pending_diff", []):
-            sys.stderr.write(f"pending: {row}\n")
-        for row in res.get("pending_done", []):
-            sys.stderr.write(f"PENDING NOW PASSES: {row}\n")
-        if res["identity"]:
-            sys.stderr.write("\nFRAMEBUFFERS DIFFER where the scenario said "
-                             "they must not:\n  " +
-                             "\n  ".join(res["identity"]) + "\n")
-            return 1
-        return 1 if res.get("pending_done") else 0
+        return _print_run(res)
 
     if a.update:
         return update_baseline(a, res)
 
-    base = json.loads(Path(a.baseline).read_text())
-    regressed, improved, gone, new = check(res, base, a.no_ir)
-    for label, rows in (("REGRESSED", regressed), ("improved", improved),
-                        ("no longer measured", gone), ("new", new)):
-        if rows:
-            print(f"\n{label}:")
-            for r in rows:
-                print(f"  {r}")
-    if res.get("pending_diff"):
-        print("\npending (expected to differ until the named change lands):")
-        for r in res["pending_diff"]:
-            print(f"  {r}")
-    if res.get("pending_done"):
-        print("\nPENDING NOW PASSES — the marker is stale:")
-        for r in res["pending_done"]:
-            print(f"  {r}")
-    if res["identity"]:
-        print("\nFRAMEBUFFERS DIFFER:")
-        for r in res["identity"]:
-            print(f"  {r}")
-    bad = bool(regressed or gone or res["identity"] or res.get("pending_done"))
-    publish_failure(regressed, gone, res["identity"], "python3 panel/test/lvglcmp/suite.py check <build dir> --update")
-    print(f"\n{len(flatten(res))} figures, {len(regressed)} regressed, "
-          f"{len(improved)} improved, {len(gone)} no longer measured — "
-          f"{'FAIL' if bad else 'ok'}")
-    return 1 if bad else 0
+    return _check_against_baseline(a, res)
 
 
 def record(res):

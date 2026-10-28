@@ -73,15 +73,13 @@ the parser quietly reads as free text.
 """
 import json, sys, re, collections, subprocess, argparse, pathlib
 
-# The schema's `pattern` regexes, and what each one MEANS to the parser. A
-# pattern that is not in here stops the generator: the alternative is a schema
-# that grows a value syntax `luminode.c` silently reads as free text.
+# The schema's `pattern` regexes and what each MEANS to the parser. A pattern not
+# in here stops the generator: otherwise a new value syntax is read as free text.
 #
 #   LUMIC_PCT / LUMIC_MM  carry a number and a unit; luminode.c decodes them
 #   LUMIC_HEX          carries a colour; luminode.c decodes it, on a miss only
-#   LUMIC_NAME         carries nothing - the span IS the value, and whether it is
-#                   a well-formed name is a validation question, not a parse
-#                   one, so there is deliberately no recogniser for it
+#   LUMIC_NAME         carries nothing - the span IS the value, and whether it is a
+#                   well-formed name is lumilangcheck's question, so no recogniser
 PATTERN_CLASS = {
     r"^(100|[1-9][0-9]?)%$":       "LUMIC_PCT",
     r"^[0-9]+(\.[0-9]+)?mm$":      "LUMIC_MM",
@@ -99,45 +97,61 @@ PATTERN_CLASS = {
 # its suffix, whether it admits a fraction, and what range it accepts are
 # derived here, so a schema that changes `14mm` to `14px` needs no edit.
 
+def _group_end(body, start):
+    """The index of the `)` that closes the `(` at `start`, or None."""
+    depth = 0
+    for index in range(start, len(body)):
+        if body[index] == "(":
+            depth += 1
+        elif body[index] == ")":
+            depth -= 1
+            if depth == 0: return index
+    return None
+
+
+def _atom_at(body, start):
+    """The atom at `start` and the index after it, or None for text this does not read."""
+    char = body[start]
+    if char == "\\":
+        return (("lit", body[start + 1]), start + 2) if start + 1 < len(body) else None
+    if char == "[":
+        close = body.find("]", start + 1)
+        return None if close < 0 else (("cls", body[start + 1:close]), close + 1)
+    if char == "(":
+        close = _group_end(body, start)
+        return None if close is None else (("grp", body[start + 1:close]), close + 1)
+    if char == "|": return ("alt", "|"), start + 1
+    if char in ")?*+{}": return None
+    return ("lit", char), start + 1
+
+
+def _quantifier_at(body, start):
+    """The quantifier at `start` ("" for none) and the index after it, or None for an unclosed {."""
+    quantifier, index = "", start
+    while index < len(body) and body[index] in "?*+":
+        quantifier += body[index]; index += 1
+    if index < len(body) and body[index] == "{":
+        close = body.find("}", index)
+        if close < 0: return None
+        quantifier += body[index:close + 1]; index = close + 1
+    return quantifier, index
+
+
 def atoms(body):
     """Split a regex body into atoms: a literal, a [class] or a (group), each
     with whatever quantifier follows it. Returns None for anything this does
     not understand, which is how an unreadable pattern becomes a hard error
     rather than a wrong table."""
-    out, i = [], 0
-    while i < len(body):
-        if body[i] == "\\":
-            if i + 1 >= len(body): return None
-            a, i = ("lit", body[i + 1]), i + 2
-        elif body[i] == "[":
-            j = body.find("]", i + 1)
-            if j < 0: return None
-            a, i = ("cls", body[i + 1:j]), j + 1
-        elif body[i] == "(":
-            d, j = 0, i
-            while j < len(body):
-                if body[j] == "(": d += 1
-                elif body[j] == ")":
-                    d -= 1
-                    if d == 0: break
-                j += 1
-            if d: return None
-            a, i = ("grp", body[i + 1:j]), j + 1
-        elif body[i] in "|":
-            a, i = ("alt", "|"), i + 1
-        elif body[i] in ")?*+{}":
-            return None
-        else:
-            a, i = ("lit", body[i]), i + 1
-        q = ""
-        while i < len(body) and body[i] in "?*+":
-            q += body[i]; i += 1
-        if i < len(body) and body[i] == "{":
-            j = body.find("}", i)
-            if j < 0: return None
-            q += body[i:j + 1]; i = j + 1
-        out.append((a[0], a[1], q))
-    return out
+    found, index = [], 0
+    while index < len(body):
+        atom = _atom_at(body, index)
+        if atom is None: return None
+        (kind, text), index = atom
+        quantified = _quantifier_at(body, index)
+        if quantified is None: return None
+        quantifier, index = quantified
+        found.append((kind, text, quantifier))
+    return found
 
 def trailing_literal(aa):
     """The suffix: the run of unquantified single literals at the end."""
@@ -243,110 +257,124 @@ def vocab_room(vocabs):
                  "existing enum, or widen the mask." % len(vocabs))
 
 
+def _resolve_reference(definitions, node, depth=0):
+    while isinstance(node, dict) and "$ref" in node and depth < 16:
+        target = node["$ref"].split("/")[-1]
+        if target not in definitions: return node
+        node = definitions[target]; depth += 1
+    return node
+
+
+def _add_vocabulary(definitions, node, vocabulary, depth=0):
+    """Add every string a slot may hold (closed values, patterns) to `vocabulary`; a non-string adds nothing."""
+    if depth > 8 or not isinstance(node, dict): return
+    node = _resolve_reference(definitions, node, depth)
+    if not isinstance(node, dict): return
+    for alternative in node.get("oneOf", []) + node.get("anyOf", []):
+        _add_vocabulary(definitions, alternative, vocabulary, depth + 1)
+    for value in node.get("enum", []):
+        if isinstance(value, str): vocabulary[0].add(value)
+    if isinstance(node.get("const"), str): vocabulary[0].add(node["const"])
+    if node.get("type") == "string" and "pattern" in node:
+        if node["pattern"] not in vocabulary[1]: vocabulary[1].append(node["pattern"])
+    if node.get("type") == "integer": vocabulary[0].add("\0int")
+
+
+class _SchemaScan:
+    """One walk over the schema: each key, closed value and pattern with where it was
+    first seen, and the vocabulary (values, patterns) each key draws on."""
+
+    def __init__(self, schema):
+        self.definitions = schema.get("$defs", {})
+        self.keys = collections.OrderedDict()       # property name -> where first seen
+        self.values = collections.OrderedDict()     # closed string value -> where
+        self.patterns = collections.OrderedDict()   # regex -> where
+        self.key_vocabulary = collections.defaultdict(lambda: (set(), []))
+
+    def properties(self, node, path):
+        for key, sub in node.get("properties", {}).items():
+            self.keys.setdefault(key, path)
+            _add_vocabulary(self.definitions, sub, self.key_vocabulary[key])
+        names = node.get("propertyNames")
+        if isinstance(names, dict) and "enum" in names:
+            extra = node.get("additionalProperties")
+            for value in names["enum"]:
+                if isinstance(value, str):
+                    self.keys.setdefault(value, path + "/propertyNames")
+                    if isinstance(extra, dict): _add_vocabulary(self.definitions, extra, self.key_vocabulary[value])
+
+    def closed_values(self, node, path):
+        for value in node.get("enum", ()):
+            if isinstance(value, str):
+                self.values.setdefault(value, path)
+        if "const" in node and isinstance(node["const"], str):
+            self.values.setdefault(node["const"], path)
+        if node.get("type") == "string" and "pattern" in node:
+            self.patterns.setdefault(node["pattern"], path)
+
+    def walk(self, node, path):
+        if isinstance(node, dict):
+            self.properties(node, path)
+            self.closed_values(node, path)
+            for key, child in node.items():
+                self.walk(child, path + "/" + key)
+        elif isinstance(node, list):
+            for index, child in enumerate(node):
+                self.walk(child, path + "/%d" % index)
+
+
+def _vocabularies(keys, key_vocabulary):
+    """Which vocabulary each key draws on and which pattern classes it admits, so a value word
+    does not resolve under a key that does not admit it (`{"width": "accent"}` is free text).
+    Returns (vocabularies, key_vocabulary_ids, key_classes, integer_keys)."""
+    vocabularies = collections.OrderedDict()   # (values, patterns) -> index
+    key_vocabulary_ids = {}                    # key name -> vocab index
+    key_classes = {}                           # key name -> set of FC_* names
+    integer_keys = set()
+    for key in keys:
+        values, patterns = key_vocabulary.get(key, (set(), []))
+        if "\0int" in values:
+            values = values - {"\0int"}
+            integer_keys.add(key)
+        key_classes[key] = {PATTERN_CLASS[pattern] for pattern in patterns}
+        if not values and not patterns:
+            key_vocabulary_ids[key] = 0
+            continue
+        signature = (tuple(sorted(values)), tuple(patterns))
+        if signature not in vocabularies:
+            vocabularies[signature] = len(vocabularies) + 1
+        key_vocabulary_ids[key] = vocabularies[signature]
+    return vocabularies, key_vocabulary_ids, key_classes, integer_keys
+
+
 def collect(schema):
-    keys = collections.OrderedDict()      # property name -> where first seen
-    vals = collections.OrderedDict()      # closed string value -> where
-    pats = collections.OrderedDict()      # regex -> where
-    kvoc = collections.defaultdict(lambda: (set(), []))   # key -> (values, patterns)
-    ints = set()                                          # keys admitting an integer
-    defs = schema.get("$defs", {})
-
-    def deref(n, depth=0):
-        while isinstance(n, dict) and "$ref" in n and depth < 16:
-            t = n["$ref"].split("/")[-1]
-            if t not in defs: return n
-            n = defs[t]; depth += 1
-        return n
-
-    def vocab_of(n, acc, depth=0):
-        """Every string a slot may hold: the closed values, and the patterns.
-        A slot that also admits a non-string (an integer, an object) simply
-        contributes nothing for those - the scanner is only asked about
-        strings, and the union across a key's contexts is what it dispatches
-        on."""
-        if depth > 8 or not isinstance(n, dict): return
-        n = deref(n, depth)
-        if not isinstance(n, dict): return
-        for alt in n.get("oneOf", []) + n.get("anyOf", []):
-            vocab_of(alt, acc, depth + 1)
-        for v in n.get("enum", []):
-            if isinstance(v, str): acc[0].add(v)
-        if isinstance(n.get("const"), str): acc[0].add(n["const"])
-        if n.get("type") == "string" and "pattern" in n:
-            if n["pattern"] not in acc[1]: acc[1].append(n["pattern"])
-        if n.get("type") == "integer": acc[0].add("\0int")
-
-    def walk(n, path):
-        if isinstance(n, dict):
-            for k, sub in n.get("properties", {}).items():
-                keys.setdefault(k, path)
-                vocab_of(sub, kvoc[k])
-            pn = n.get("propertyNames")
-            if isinstance(pn, dict) and "enum" in pn:
-                ap = n.get("additionalProperties")
-                for v in pn["enum"]:
-                    if isinstance(v, str):
-                        keys.setdefault(v, path + "/propertyNames")
-                        if isinstance(ap, dict): vocab_of(ap, kvoc[v])
-            if "enum" in n:
-                for v in n["enum"]:
-                    if isinstance(v, str):
-                        vals.setdefault(v, path)
-            if "const" in n and isinstance(n["const"], str):
-                vals.setdefault(n["const"], path)
-            if n.get("type") == "string" and "pattern" in n:
-                pats.setdefault(n["pattern"], path)
-            for k, v in n.items():
-                walk(v, path + "/" + k)
-        elif isinstance(n, list):
-            for i, v in enumerate(n):
-                walk(v, path + "/%d" % i)
-
-    walk(schema, "#")
+    scan = _SchemaScan(schema)
+    scan.walk(schema, "#")
+    keys, values, patterns = scan.keys, scan.values, scan.patterns
 
     # One scanner per DISTINCT vocabulary, not one merged DFA over all of
     # them. The merged form is a 218 KB C file for this schema; the split form
     # is a few hundred bytes each, because a `size` scanner never has to
     # distinguish "fill" from "#aabbcc".
-    for pat in pats:
-        if pat not in PATTERN_CLASS:
+    for pattern in patterns:
+        if pattern not in PATTERN_CLASS:
             sys.exit("lumilanggen: the schema has a `pattern` this generator does "
                      "not recognise:\n    %s\n  at %s\n"
                      "Add it to PATTERN_CLASS and give luminode.c a recogniser, or "
                      "the parser will read that syntax as free text without "
-                     "saying so." % (pat, pats[pat]))
+                     "saying so." % (pattern, patterns[pattern]))
 
-    # Which vocabulary a key draws on, and which pattern classes
-    # it admits. The vocabulary index keeps a value word from resolving under
-    # a key that does not admit it - `{"width": "accent"}` is free text, not a
-    # colour - which is the discrimination the per-key scanners used to do.
-    vocabs = collections.OrderedDict()     # (values, patterns) -> index
-    keyvoc = {}                            # key name -> vocab index
-    keycls = {}                            # key name -> set of FC_* names
-    for k in keys:
-        vs, ps = kvoc.get(k, (set(), []))
-        if "\0int" in vs:
-            vs = vs - {"\0int"}
-            ints.add(k)
-        kvoc[k] = (vs, ps)
-        keycls[k] = {PATTERN_CLASS[x] for x in ps}
-        if not vs and not ps:
-            keyvoc[k] = 0
-            continue
-        sig = (tuple(sorted(vs)), tuple(ps))
-        if sig not in vocabs:
-            vocabs[sig] = len(vocabs) + 1
-        keyvoc[k] = vocabs[sig]
-
+    vocabularies, key_vocabulary_ids, key_classes, integer_keys = _vocabularies(keys, scan.key_vocabulary)
     # Which vocabularies each value word belongs to, as a bitmask.
-    wordvoc = collections.defaultdict(int)
-    for sig, idx in vocabs.items():
-        for w in sig[0]:
-            wordvoc[w] |= 1 << idx
+    word_masks = collections.defaultdict(int)
+    for signature, index in vocabularies.items():
+        for word in signature[0]:
+            word_masks[word] |= 1 << index
     # Does any key that admits a dimension pattern also admit a bare integer?
     # That is what puts the empty-suffix row in the table.
-    bare_int = any(k in ints and {"LUMIC_PCT", "LUMIC_MM"} & keycls[k] for k in keys)
-    return keys, vals, pats, vocabs, keyvoc, keycls, wordvoc, bare_int
+    bare_int = any(key in integer_keys and {"LUMIC_PCT", "LUMIC_MM"} & key_classes[key] for key in keys)
+    return keys, values, patterns, vocabularies, key_vocabulary_ids, key_classes, word_masks, bare_int
+
 
 _cid_seen = {}
 def cid(s, prefix):
@@ -629,62 +657,28 @@ def emit_words(keys, vals, keyvoc, keycls, wordvoc):
     L.append(WORDS_LOOKUP_C)
     return "\n".join(L)
 
-def emit_value(pats, bare_int):
-    """The suffix TABLE, read off the schema's regexes, and the fixed WALKER
-    that uses it. The walker below is byte-identical for every schema; only
-    the rows above it come from `lumilang.schema.json`."""
-    rows, hexdigits = [], 0
-    for pat in pats:
-        cls = PATTERN_CLASS[pat]
-        if cls == "LUMIC_HEX":
-            f = atoms(pat[1:-1] if pat.startswith("^") else pat)
-            for kind, _text, q in (f or []):
-                if kind == "cls" and q.startswith("{"):
-                    hexdigits = int(q.strip("{}").split(",")[0])
-            continue
-        if cls not in ("LUMIC_PCT", "LUMIC_MM"):
-            continue
-        got = dim_facts(pat)
-        if got is None:
-            sys.exit("lumilanggen: cannot read pattern as a dimension: %s" % pat)
-        suf, frac, lo, hi = got
-        rows.append((suf, {"LUMIC_PCT": "LUMIVV_PCT", "LUMIC_MM": "LUMIVV_MM"}[cls],
-                     frac, lo, hi, pat, cls))
-    if bare_int:
-        # A bare integer is admitted wherever any dimension is, which is what
-        # `0` means here: no class bit is required of the key.
-        rows.append(("", "LUMIVV_PX", False, 0, 0, "a bare integer alternative", "0"))
-    # longest suffix first, so "match the longest suffix" is a linear scan
-    rows.sort(key=lambda r: -len(r[0]))
+VALUE_HEAD_LINES = (
+    '#include <string.h>', '#include "lumilang_ids.h"', "",
+    "/* ------------------------------------------------------- generated DATA",
+    " *",
+    " * One row per value syntax the schema states that is NOT a word. Each",
+    " * row is read off that pattern's own regex: the trailing literal run is",
+    " * the suffix, an optional `(\\.[0-9]+)?` group is the fraction, and the",
+    " * leading alternation gives the range where it is a finite one.",
+    " *",
+    " * ADD A UNIT TO THE SCHEMA AND IT APPEARS HERE, with no code written.",
+    " */",
+    "static const struct {",
+    "    const char    *suf;",
+    "    unsigned char  len;",
+    "    unsigned char  vid;    /* the LUMIVV_* this syntax produces */",
+    "    unsigned char  frac;   /* a fractional part is allowed */",
+    "    unsigned short lo, hi; /* range on the integer part; hi==0: none */",
+    "    unsigned char  cls;    /* the FC_* the KEY must admit; 0: any */",
+    "} LUMIDIM_SUFFIX[] = {",
+)
 
-    L = [BANNER, '#include <string.h>', '#include "lumilang_ids.h"', "",
-         "/* ------------------------------------------------------- generated DATA",
-         " *",
-         " * One row per value syntax the schema states that is NOT a word. Each",
-         " * row is read off that pattern's own regex: the trailing literal run is",
-         " * the suffix, an optional `(\\.[0-9]+)?` group is the fraction, and the",
-         " * leading alternation gives the range where it is a finite one.",
-         " *",
-         " * ADD A UNIT TO THE SCHEMA AND IT APPEARS HERE, with no code written.",
-         " */",
-         "static const struct {",
-         "    const char    *suf;",
-         "    unsigned char  len;",
-         "    unsigned char  vid;    /* the LUMIVV_* this syntax produces */",
-         "    unsigned char  frac;   /* a fractional part is allowed */",
-         "    unsigned short lo, hi; /* range on the integer part; hi==0: none */",
-         "    unsigned char  cls;    /* the FC_* the KEY must admit; 0: any */",
-         "} LUMIDIM_SUFFIX[] = {"]
-    for suf, vid, frac, lo, hi, why, cls in rows:
-        L.append('    { "%s", %d, %-7s %d, %4d, %4d, %-7s },   /* %s */'
-                 % (suf, len(suf), vid + ",", 1 if frac else 0, lo, hi,
-                    cls + ",", why))
-    L += ["};", ""]
-    if hexdigits:
-        L += ["/* From /%s/. */" % next(x for x in pats if PATTERN_CLASS[x] == "LUMIC_HEX"),
-              "#define LUMIHEX_DIGITS %d" % hexdigits, ""]
-
-    L += ["""/* ---------------------------------------------------- the fixed TEMPLATE
+SCAN_DIMENSION_SOURCE = """/* ---------------------------------------------------- the fixed TEMPLATE
  *
  * Nothing below this line depends on lumilang. It is the same walker for any
  * schema this generator is pointed at: read the integer, take an optional
@@ -729,9 +723,9 @@ static int scan_dim(const char *p, unsigned len, unsigned cls)
         return (int) LUMIDIM_SUFFIX[k].vid;
     }
     return LUMIVV_FREE;
-}"""]
-    if hexdigits:
-        L += ["""
+}"""
+
+SCAN_HEX_SOURCE = """
 /* `#` and exactly LUMIHEX_DIGITS hex digits. Also a fixed template; the digit
  * count is the datum, taken from the schema's own regex.
  *
@@ -750,9 +744,9 @@ static int scan_hex(const char *p, unsigned len)
               || (c >= 'A' && c <= 'F'))) return LUMIVV_FREE;
     }
     return LUMIVV_HEX;
-}"""]
+}"""
 
-    L += ["""
+CLASSIFY_SOURCE = """
 /* A string value, classified: a word first, then only the syntaxes the schema
  * says THIS key admits. Free text falls through with its span, which is the
  * common case and costs one word search. */
@@ -762,11 +756,62 @@ int lumilang_classify(int key, const char *p, unsigned len)
     int v = lumilang_value_id(key, p, len);
     if (v != LUMIVV_FREE) return v;
     cls = lumilang_key_classes(key);
-    if (cls & LUMIC_DIM) { v = scan_dim(p, len, cls); if (v != LUMIVV_FREE) return v; }"""]
+    if (cls & LUMIC_DIM) { v = scan_dim(p, len, cls); if (v != LUMIVV_FREE) return v; }"""
+
+
+def _hex_digits(pattern, digits):
+    """The `{N}` of a hex pattern's digit class; `digits` stays when it has none."""
+    for kind, _text, quantifier in (atoms(pattern[1:-1] if pattern.startswith("^") else pattern) or []):
+        if kind == "cls" and quantifier.startswith("{"):
+            digits = int(quantifier.strip("{}").split(",")[0])
+    return digits
+
+
+def _suffix_rows(patterns, bare_int):
+    """The suffix table's rows, longest suffix first, and the hex digit count (0: none)."""
+    rows, hexdigits = [], 0
+    for pattern in patterns:
+        cls = PATTERN_CLASS[pattern]
+        if cls == "LUMIC_HEX":
+            hexdigits = _hex_digits(pattern, hexdigits)
+        elif cls in ("LUMIC_PCT", "LUMIC_MM"):
+            got = dim_facts(pattern)
+            if got is None:
+                sys.exit("lumilanggen: cannot read pattern as a dimension: %s" % pattern)
+            suffix, fraction, low, high = got
+            rows.append((suffix, {"LUMIC_PCT": "LUMIVV_PCT", "LUMIC_MM": "LUMIVV_MM"}[cls],
+                         fraction, low, high, pattern, cls))
+    if bare_int:
+        # A bare integer is admitted wherever any dimension is, which is what
+        # `0` means here: no class bit is required of the key.
+        rows.append(("", "LUMIVV_PX", False, 0, 0, "a bare integer alternative", "0"))
+    # longest suffix first, so "match the longest suffix" is a linear scan
+    rows.sort(key=lambda row: -len(row[0]))
+    return rows, hexdigits
+
+
+def emit_value(pats, bare_int):
+    """The suffix TABLE, read off the schema's regexes, and the fixed WALKER
+    that uses it. The walker below is byte-identical for every schema; only
+    the rows above it come from `lumilang.schema.json`."""
+    rows, hexdigits = _suffix_rows(pats, bare_int)
+    lines = [BANNER, *VALUE_HEAD_LINES]
+    for suffix, value_id, fraction, low, high, why, cls in rows:
+        lines.append('    { "%s", %d, %-7s %d, %4d, %4d, %-7s },   /* %s */'
+                     % (suffix, len(suffix), value_id + ",", 1 if fraction else 0, low, high,
+                        cls + ",", why))
+    lines += ["};", ""]
     if hexdigits:
-        L.append("    if (cls & LUMIC_HEX) { v = scan_hex(p, len); if (v != LUMIVV_FREE) return v; }")
-    L += ["    return LUMIVV_FREE;", "}"]
-    return "\n".join(L) + "\n"
+        lines += ["/* From /%s/. */" % next(x for x in pats if PATTERN_CLASS[x] == "LUMIC_HEX"),
+                  "#define LUMIHEX_DIGITS %d" % hexdigits, ""]
+    lines.append(SCAN_DIMENSION_SOURCE)
+    if hexdigits:
+        lines.append(SCAN_HEX_SOURCE)
+    lines.append(CLASSIFY_SOURCE)
+    if hexdigits:
+        lines.append("    if (cls & LUMIC_HEX) { v = scan_hex(p, len); if (v != LUMIVV_FREE) return v; }")
+    lines += ["    return LUMIVV_FREE;", "}"]
+    return "\n".join(lines) + "\n"
 
 
 # ---------------------------------------------------------------------- main

@@ -1,27 +1,14 @@
-/* A driver that calls lumilang_load() in a loop, and nothing else.
+/* A driver that calls lumilang_load() in a loop, and nothing else; usage() lists
+ * its flags. It links what panel/test/test_lumilang_algo.c links (lumilang.c and the
+ * fake LVGL in panel/test/lvmock/) and asserts nothing.
  *
- *     bench_lumilang --input clock|keypad --iters N --dir <inputs> [--size WxH]
- *                 [--dpi N] [--shape rect|round] [--warmup N] [--quiet]
+ * The state changes on every iteration, on purpose: lumilang_load() returns the
+ * previous report when document, state and geometry are unchanged, so a
+ * constant state would measure a strcmp and call it a render.
  *
- * Why it exists: every profiler on the ladder in
- * ~/research/lumilang-host-profile.md needs the same thing - one process whose
- * cost is dominated by lumilang_load() of one realistic screen, repeated
- * enough times that start-up is noise. Nothing here is a test; the assertions
- * about what lumilang.c decides are panel/test/test_lumilang_algo.c's job and this
- * links the same two things that suite does (lumilang.c, and the fake LVGL in
- * panel/test/lvmock/) for the same reason: the arithmetic is the subject.
- *
- * The state changes on every iteration, on purpose. lumilang_load() has a
- * fast path that returns the previous report when the document, the state and
- * the geometry are all unchanged, so a loop over a *constant* state would
- * measure a strcmp and call it a render. A clock whose seconds advance and a
- * readout whose digits change are what the panel actually does - the clock
- * screen re-renders twice a second precisely because its state moved.
- *
- * The measured loop is bench_loop(), kept noinline so that
- * `valgrind --tool=callgrind --toggle-collect=bench_loop` can be pointed at
- * it and leave the warm-up, the file reads and lvmock's boot out of the
- * numbers.
+ * The measured loop is bench_loop(), kept noinline so that `valgrind
+ * --tool=callgrind --toggle-collect=bench_loop` leaves the warm-up, the file
+ * reads and lvmock's boot out of the numbers.
  */
 #include <stdio.h>
 #include <stdlib.h>
@@ -122,76 +109,101 @@ static void lumilang_setup(int dpi, const char *shape)
     lumilang_set_bar_inset(0);
 }
 
-int main(int argc, char **argv)
-{
-    const char *input = "clock", *dir = ".", *shape = "rect";
-    unsigned iters = 200, warmup = 2;
-    size_t pool = POOL_TOTAL;
-    int32_t w = 480, h = 320;
-    int dpi = 150, quiet = 0;
+struct options {
+    const char *input, *dir, *shape;
+    unsigned iterations, warmup;
+    size_t pool;
+    int32_t width, height;
+    int dpi, quiet;
+};
 
-    for (int i = 1; i < argc; i++) {
-        const char *a = argv[i];
-        if (!strcmp(a, "--input") && i + 1 < argc)       input = argv[++i];
-        else if (!strcmp(a, "--dir") && i + 1 < argc)    dir = argv[++i];
-        else if (!strcmp(a, "--iters") && i + 1 < argc)  iters = (unsigned) atoi(argv[++i]);
-        else if (!strcmp(a, "--warmup") && i + 1 < argc) warmup = (unsigned) atoi(argv[++i]);
-        else if (!strcmp(a, "--dpi") && i + 1 < argc)    dpi = atoi(argv[++i]);
-        else if (!strcmp(a, "--shape") && i + 1 < argc)  shape = argv[++i];
-        else if (!strcmp(a, "--pool") && i + 1 < argc)   pool = (size_t) strtoul(argv[++i], NULL, 0);
-        else if (!strcmp(a, "--quiet"))                  quiet = 1;
-        else if (!strcmp(a, "--size") && i + 1 < argc) {
-            int ww, hh;
-            if (sscanf(argv[++i], "%dx%d", &ww, &hh) != 2) usage();
-            w = ww; h = hh;
+/* The value after option `name` at argv[*index], taken; NULL when argv[*index] is another option or has none. */
+static const char *option_value(int argc, char **argv, int *index, const char *name)
+{
+    if (strcmp(argv[*index], name) != 0 || *index + 1 >= argc) return NULL;
+    return argv[++*index];
+}
+
+static void parse_options(int argc, char **argv, struct options *options)
+{
+    for (int index = 1; index < argc; index++) {
+        const char *value;
+        if ((value = option_value(argc, argv, &index, "--input")))       options->input = value;
+        else if ((value = option_value(argc, argv, &index, "--dir")))    options->dir = value;
+        else if ((value = option_value(argc, argv, &index, "--iters")))  options->iterations = (unsigned) atoi(value);
+        else if ((value = option_value(argc, argv, &index, "--warmup"))) options->warmup = (unsigned) atoi(value);
+        else if ((value = option_value(argc, argv, &index, "--dpi")))    options->dpi = atoi(value);
+        else if ((value = option_value(argc, argv, &index, "--shape")))  options->shape = value;
+        else if ((value = option_value(argc, argv, &index, "--pool")))   options->pool = (size_t) strtoul(value, NULL, 0);
+        else if (!strcmp(argv[index], "--quiet"))                        options->quiet = 1;
+        else if ((value = option_value(argc, argv, &index, "--size"))) {
+            int width, height;
+            if (sscanf(value, "%dx%d", &width, &height) != 2) usage();
+            options->width = width;
+            options->height = height;
         } else usage();
     }
+}
+
+static const struct {
+    const char *input, *file;
+    void (*state)(char *, size_t, unsigned);
+} INPUTS[] = {
+    { "clock",  "clock.lumi.json",  clock_state },
+    { "keypad", "keypad.lumi.json", keypad_state },
+    { "big",    "big.lumi.json",    big_state },
+};
+
+/* Writes the input's document path and sets g_state; an unknown input is a usage error. */
+static void select_input(const struct options *options, char *path, size_t path_size)
+{
+    for (size_t index = 0; index < sizeof INPUTS / sizeof *INPUTS; index++) {
+        if (strcmp(options->input, INPUTS[index].input) != 0) continue;
+        snprintf(path, path_size, "%s/%s", options->dir, INPUTS[index].file);
+        g_state = INPUTS[index].state;
+        return;
+    }
+    usage();
+}
+
+int main(int argc, char **argv)
+{
+    struct options options = {
+        .input = "clock", .dir = ".", .shape = "rect", .iterations = 200, .warmup = 2,
+        .pool = POOL_TOTAL, .width = 480, .height = 320, .dpi = 150,
+    };
+    parse_options(argc, argv, &options);
 
     char path[1024];
-    if (!strcmp(input, "clock")) {
-        snprintf(path, sizeof(path), "%s/clock.lumi.json", dir);
-        g_state = clock_state;
-    } else if (!strcmp(input, "keypad")) {
-        snprintf(path, sizeof(path), "%s/keypad.lumi.json", dir);
-        g_state = keypad_state;
-    } else if (!strcmp(input, "big")) {
-        snprintf(path, sizeof(path), "%s/big.lumi.json", dir);
-        g_state = big_state;
-    } else usage();
+    select_input(&options, path, sizeof(path));
     g_doc = slurp(path);
 
-    /* lumilang.c logs a refusal at ERROR and a document that fits logs nothing,
-     * so the level only matters if something goes wrong - leave it at WARN
-     * unless asked, and never below ERROR, or a refused render would profile
-     * as a successful one and say nothing.
-     *
-     * --quiet therefore means ERROR, not NONE. It exists to keep a profiler's
-     * output clean, and ERROR is silent on every run that works; the one run
-     * it is not silent on is the one where the number would have been a lie.
-     * g_err_count and the non-zero exit still report *that* a render was
-     * refused, but only this line says which document and why. */
-    if (quiet) esp_log_level_set(NULL, ESP_LOG_ERROR);
+    /* lumilang.c logs a refusal at ERROR and a document that fits logs nothing, so
+     * --quiet means ERROR, not NONE: a refused render must not profile as a
+     * successful one and say nothing. g_err_count and the exit code report that
+     * a render was refused; only this line says which document and why. */
+    if (options.quiet) esp_log_level_set(NULL, ESP_LOG_ERROR);
 
     /* A bigger pool than the panel has is only ever passed for the synthetic
      * wide screen, which no 96 KB panel could hold - the point of it is the
      * shape of the lookup count against node count, not whether it fits. */
-    lvmock_pool(pool, 256);
+    lvmock_pool(options.pool, 256);
     lumilang_set_max_nodes(4000);
-    lvmock_boot(w, h);
-    lumilang_setup(dpi, shape);
+    lvmock_boot(options.width, options.height);
+    lumilang_setup(options.dpi, options.shape);
 
-    bench_loop(warmup);
+    bench_loop(options.warmup);
 
     struct timespec t0, t1;
     clock_gettime(CLOCK_MONOTONIC, &t0);
-    bench_loop(iters);
+    bench_loop(options.iterations);
     clock_gettime(CLOCK_MONOTONIC, &t1);
 
     double ns = (double) (t1.tv_sec - t0.tv_sec) * 1e9 +
                 (double) (t1.tv_nsec - t0.tv_nsec);
     printf("bench_lumilang input=%s %dx%d dpi=%d shape=%s iters=%u "
            "nodes=%d errors=%d %.3f us/render (%.3f ms total)\n",
-           input, (int) w, (int) h, dpi, shape, iters, g_rep.nodes,
-           g_err_count, ns / iters / 1000.0, ns / 1e6);
+           options.input, (int) options.width, (int) options.height, options.dpi, options.shape,
+           options.iterations, g_rep.nodes, g_err_count, ns / options.iterations / 1000.0, ns / 1e6);
     return g_err_count ? 1 : 0;
 }
