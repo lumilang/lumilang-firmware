@@ -1,7 +1,6 @@
 # Upward calls of the renderer's parts (a lower layer calling a higher one, lumilang/engine/CLAUDE.md "Layers") and the
 # forward declarations of their static functions. `python3 tools/partgraph.py check`; this file only shrinks.
 # A raise is a hand-added line with `# <reason>`.
-lumilang_cache.inc -> lumilang_ink.inc: inval_hook_set
 lumilang_global.inc -> lumilang.c: fast_patch
 lumilang_global.inc -> lumilang.c: local_rebuild
 lumilang_global.inc -> lumilang_ink.inc: fresh_flush
@@ -67,7 +66,6 @@ forward: global_before_build
 forward: global_is
 forward: global_of
 forward: image_build
-forward: inval_hook_set
 forward: layers_clear
 forward: local_clear
 forward: local_doc
