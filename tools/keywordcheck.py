@@ -22,9 +22,9 @@ TESTED. The same reading of a test document or a test's source, over TEST_ROOTS:
 source a quoted `"key": "value"` (JSON text, dict literal or C string), and in a `.mjs` or `.js` source
 also a bare `key: "value"` of an object literal. A fuzz corpus's seed is input, not an assertion, and is
 not read. That is the ACCEPTED side. The REFUSED side is `lumilang/test_vocabulary_refusal.py`: for every
-key with a closed vocabulary it swaps the value in an example for a word the schema does not define,
-and lumilangcheck must refuse the document; a key with no example is exempt only while the baseline lists
-its missing example.
+key with a closed vocabulary it swaps the value in an example, or in a case of
+`lumilang/fixtures/keyword_words.json`, for a word the schema does not define, and lumilangcheck must refuse the
+document; a key with neither is exempt only while the baseline lists its missing example.
 
 GATES. A gap is (a) a key no example uses, (b) a key no test names, (c) a pair neither an example nor a
 test carries, (d) a value no example carries under any key that admits it, (e) a value no test does.
