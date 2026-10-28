@@ -19,6 +19,7 @@
 #include "lumilang_theme.h"
 #include "lumilang_icons.h"
 #include "images/icons_compiled.h"
+#include "../bench_support.h"
 
 #if CONFIG_IDF_TARGET_ARCH_RISCV
 #define BUNDLE_OFFSET 0x250000u   /* past the QEMU table's `storage` (panel/partitions.qemu.csv); lumilangcompare.py TARGETS */
@@ -29,26 +30,6 @@
 #define OUT(...) do { printf(__VA_ARGS__); fflush(stdout); } while (0)
 
 void compare_bench_register(void) {}   /* kept by the -u panel/main/CMakeLists.txt adds for each debug module */
-
-/* Instructions retired: `minstret` on riscv, and on xtensa the debug ICOUNT, which CCOUNT is not (it counts cycles of QEMU's
- * clock); started once, at level 15 so every instruction counts. */
-static inline uint32_t counter(void)
-{
-    uint32_t value;
-#if CONFIG_IDF_TARGET_ARCH_RISCV
-    __asm__ volatile("csrr %0, minstret" : "=r"(value));
-#else
-    __asm__ volatile("rsr.icount %0" : "=a"(value));
-#endif
-    return value;
-}
-
-static void counter_start(void)
-{
-#if !CONFIG_IDF_TARGET_ARCH_RISCV
-    __asm__ volatile("movi a2, 0\n wsr.icount a2\n movi a2, 15\n wsr.icountlevel a2\n isync" ::: "a2");
-#endif
-}
 
 static size_t heap_used(void) { return heap_caps_get_total_size(MALLOC_CAP_DEFAULT) - heap_caps_get_free_size(MALLOC_CAP_DEFAULT); }
 
@@ -297,34 +278,11 @@ static void bench(const char *bundle)
 static void bench_task(void *parameter)
 {
     (void) parameter;
-    uint32_t length = 0;
-    if (esp_flash_read(NULL, &length, BUNDLE_OFFSET, sizeof length) != ESP_OK || length == 0 || length > 0x180000u) {
-        OUT("@@FCMP FATAL {\"why\":\"no bundle at flash offset 0x%x (length %lu)\"}\n@@FCMP DONE {}\n", (unsigned) BUNDLE_OFFSET,
-            (unsigned long) length);
-        esp_restart();
-    }
-    const void *mapped = NULL;
-    spi_flash_mmap_handle_t handle;
-    /* mapped, not copied: a document read into the heap would be heap the variant does not own */
-    if (spi_flash_mmap(BUNDLE_OFFSET, (length + 4 + 0xffffu) & ~0xffffu, SPI_FLASH_MMAP_DATA, &mapped, &handle) != ESP_OK) {
-        OUT("@@FCMP FATAL {\"why\":\"cannot map the bundle\"}\n@@FCMP DONE {}\n");
-        esp_restart();
-    }
+    const char *bundle = bundle_map(BUNDLE_OFFSET, "FCMP");
     counter_start();
-    bench((const char *) mapped + 4);
+    bench(bundle);
     fflush(stdout);
     esp_restart();   /* QEMU runs with -no-reboot, so a finished bench ends the emulator: the driver needs no signal */
 }
 
-void __wrap_app_main(void)
-{
-    xTaskCreatePinnedToCore(bench_task, "lumilangcompare", 16384, NULL, 5, NULL, 0);
-}
-
-/* QEMU's SAR never finishes a conversion, so esp_adc's boot-time self-calibration would spin forever: skipped. */
-void __wrap_adc_calc_hw_calibration_code(int unit, int attenuation);
-void __wrap_adc_calc_hw_calibration_code(int unit, int attenuation)
-{
-    (void) unit;
-    (void) attenuation;
-}
+BENCH_BOOT(bench_task, "lumilangcompare", 16384)
