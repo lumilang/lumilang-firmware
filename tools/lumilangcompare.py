@@ -13,7 +13,10 @@ other figure is followed by its ratio to it, and pixels are diffed against its f
 
 --state is a JSON file (or inline JSON). An EVENT is a state patch, cumulative over the ones before it:
 `[NAME:]KEY=VALUE[,KEY=VALUE]` (VALUE JSON, else a string), `[NAME:]{"key":value}` or `[NAME:]@file.json`;
-`--event sweep:v0=100 --event step:v0=95` opens at --state, moves v0 to 100, then to 95.
+`--event sweep:v0=100 --event step:v0=95` opens at --state, moves v0 to 100, then to 95. A touch is an event too,
+in screen px: `[NAME:]tap@X,Y` (two frames down, the lift), `[NAME:]drag@X0,Y0,X1,Y1,N` (down, N frames moving, the
+lift) and `[NAME:]press@X,Y,N` (a finger held still N frames); what it writes stays in the device's local state.
+A touch has no host Ir figure (rendercost's phases are patches): its host tier is frames and pixels only.
 
 --board is `480x480`, `800x480-round` or `240-round` (240x240, round); the draw band follows panel_display.c's
 budget (23,040 B at 240 wide, else 98,304 B; --band-lines overrides). --box is the area the "redraw" column
@@ -164,12 +167,38 @@ def parse_state(text):
     return state
 
 
+TOUCH_FORMS = {"tap": 2, "drag": 5, "press": 3}
+
+
+class Touch(str):
+    """An event's touch, host_inval.inc's script step: no state patch, so a state key named `touch` stays a patch."""
+
+
+def parse_touch(text):
+    """`tap@X,Y`, `drag@X0,Y0,X1,Y1,N` or `press@X,Y,N` as host_inval.inc's script step, else None."""
+    found = re.fullmatch(r"(tap|drag|press)@(-?\d+(?:,-?\d+)*)", text.strip())
+    if not found:
+        return None
+    numbers = [int(number) for number in found[2].split(",")]
+    if len(numbers) != TOUCH_FORMS[found[1]]:
+        fail(f"--event {text!r}: {found[1]}@ takes {TOUCH_FORMS[found[1]]} numbers")
+    if found[1] != "tap" and numbers[-1] < 1:
+        fail(f"--event {text!r}: a {found[1]} moves or holds for at least one frame")
+    if found[1] == "press":
+        x, y, frames = numbers
+        return Touch(f"drag {x} {y} {x} {y} {frames}")
+    return Touch(" ".join([found[1], *map(str, numbers)]))
+
+
 def parse_event(text, index):
-    """(name, patch) for `[NAME:]KEY=VALUE,...`, `[NAME:]{json}` or `[NAME:]@file`."""
+    """(name, patch) for `[NAME:]KEY=VALUE,...`, `[NAME:]{json}` or `[NAME:]@file`; a touch's patch is its Touch."""
     name = f"event {index + 1}"
     found = re.match(r"^(\w[\w -]*):(?!//)(.*)$", text, re.S)
     if found and not found[1].startswith("{"):
         name, text = found[1], found[2]
+    touch = parse_touch(text)
+    if touch:
+        return name, touch
     if text.startswith("@"):
         patch = json.loads(Path(text[1:]).read_text())
     elif text.startswith("{"):
@@ -190,11 +219,12 @@ def parse_event(text, index):
 
 
 def event_states(state, events):
-    """The state before each event and after it: events apply one on another."""
+    """The state before each event and after it: events apply one on another; a touch leaves the server's state."""
     steps, current = [], dict(state)
     for name, patch in events:
-        after = {**current, **patch}
-        steps.append({"name": name, "patch": patch, "before": current, "after": after})
+        touch = patch if isinstance(patch, Touch) else None
+        after = current if touch else {**current, **patch}
+        steps.append({"name": name, "patch": patch, "before": current, "after": after, "touch": touch})
         current = after
     return steps
 
@@ -235,6 +265,14 @@ def host_phases(variant, board, steps, state, frames):
     return instructions
 
 
+def host_instructions(variant, board, steps, state, frames):
+    """host_phases over the patches; a touch's row says it has no Ir figure."""
+    measured = host_phases(variant, board, [step for step in steps if not step["touch"]], state, frames)
+    by_name = iter(measured["events"])
+    measured["events"] = [{"name": step["name"], "total": None} if step["touch"] else next(by_name) for step in steps]
+    return measured
+
+
 def host_memory(variant, board, state):
     """LVGL pool and LumiLang heap in wasm32 sizes (memhistory's counters) and the widget count, of the document alone."""
     wasm = BUILD / "render.wasm"
@@ -261,7 +299,7 @@ def host_frames(variant, board, steps, state, work):
     frames = work / f"frames-{variant['path'].stem}"
     frames.mkdir(exist_ok=True)
     script = work / f"script-{variant['path'].stem}.txt"
-    script.write_text("\n".join(["frames 1", *(f"patch {json.dumps(step['after'])}" for step in steps)]) + "\n")
+    script.write_text("\n".join(["frames 1", *(step["touch"] or f"patch {json.dumps(step['after'])}" for step in steps)]) + "\n")
     size = f"{board['width']}x{board['height']}"
     args = ["--size", size, "--dpi", "150", "--partial", "--no-tree", *board_args(board), "--doc", str(variant["path"]),
             "--state", json.dumps(state), "--phases", "2", "--inval-script", str(script)]
@@ -350,7 +388,7 @@ def bundle(board, variants, steps, box, warm=True):
         parts += [variant["label"].replace('"', "'"), variant["text"], json.dumps(steps[0]["before"] if steps else {}, separators=(",", ":")),
                   str(len(steps))]
         for step in steps:
-            parts += [step["name"].replace('"', "'"), json.dumps(step["after"], separators=(",", ":"))]
+            parts += [step["name"].replace('"', "'"), f"@T {step['touch']}" if step["touch"] else json.dumps(step["after"], separators=(",", ":"))]
     body = b"".join(part.encode() + b"\0" for part in parts)
     return struct.pack("<I", len(body)) + body
 
@@ -589,7 +627,7 @@ def render_markdown(result):
 def measure_host(result, variants, board, steps, state, tiers, frames, box, work):
     """Fills each row's host tier: Ir, wasm32 memory, frames and the pixel diff against the first variant."""
     for variant, row in zip(variants, result["variants"]):   # the c3 table's changed px and the pixel diff come from here
-        row["host"] = {"ir": host_phases(variant, board, steps, state, frames) if "host" in tiers else {},
+        row["host"] = {"ir": host_instructions(variant, board, steps, state, frames) if "host" in tiers else {},
                        "memory": host_memory(variant, board, state), "frames": host_frames(variant, board, steps, state, work)}
     panels = [row["host"]["frames"].pop("panels") for row in result["variants"]]
     for row, own in zip(result["variants"], panels):

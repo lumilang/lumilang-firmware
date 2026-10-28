@@ -37,6 +37,24 @@ class Events(unittest.TestCase):
         self.assertEqual([step["before"]["v"] for step in steps], [0, 100])
         self.assertEqual([step["after"] for step in steps], [{"v": 100, "w": 1}, {"v": 95, "w": 1}])
 
+    def test_a_touch_is_an_event_that_leaves_the_servers_state(self):
+        self.assertEqual(lumilangcompare.parse_event("on:tap@10,20", 0), ("on", "tap 10 20"))
+        self.assertEqual(lumilangcompare.parse_event("drag@1,2,3,4,10", 0), ("event 1", "drag 1 2 3 4 10"))
+        self.assertEqual(lumilangcompare.parse_event("hold:press@5,6,30", 0), ("hold", "drag 5 6 5 6 30"))
+        steps = lumilangcompare.event_states({"v": 0}, [lumilangcompare.parse_event("a:tap@1,2", 0), ("b", {"v": 5})])
+        self.assertEqual([step["touch"] for step in steps], ["tap 1 2", None])
+        self.assertEqual([step["after"] for step in steps], [{"v": 0}, {"v": 5}])
+
+    def test_a_state_key_named_touch_is_still_a_patch(self):
+        steps = lumilangcompare.event_states({}, [lumilangcompare.parse_event("touch=5", 0)])
+        self.assertEqual((steps[0]["touch"], steps[0]["after"]), (None, {"touch": 5}))
+
+    def test_a_touch_with_the_wrong_count_of_numbers_is_refused(self):
+        with self.assertRaises(SystemExit):
+            lumilangcompare.parse_event("tap@1,2,3", 0)
+        with self.assertRaises(SystemExit):
+            lumilangcompare.parse_event("drag@1,2,3,4,0", 0)
+
 
 class Variants(unittest.TestCase):
     def test_labels_paths_and_generators(self):
@@ -72,6 +90,12 @@ class Bundle(unittest.TestCase):
         self.assertEqual(fields[9], '{"v":100}')
         self.assertEqual(fields[10], "poly")
         self.assertEqual(len(fields), 4 + 2 * (4 + 2))
+
+    def test_a_touch_reaches_the_bench_as_its_script_step(self):
+        board = lumilangcompare.parse_board("480x320")
+        steps = lumilangcompare.event_states({"v": 0}, [lumilangcompare.parse_event("drag:drag@1,2,3,4,10", 0)])
+        fields = lumilangcompare.bundle(board, [{"label": "a", "text": "{}"}], steps, None)[4:].decode().split("\0")[:-1]
+        self.assertEqual(fields[-2:], ["drag", "@T drag 1 2 3 4 10"])
 
 
 class Pixels(unittest.TestCase):

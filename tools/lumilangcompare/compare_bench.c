@@ -1,7 +1,7 @@
 /* tools/lumilangcompare.py's QEMU esp32c3 and esp32s3 bench, linked only through PANEL_DEBUG_MODULES and
  * wrapping app_main (wrap/): a debug image, never a release one. One boot measures every variant of a bundle that
  * the driver wrote into raw flash at BUNDLE_OFFSET: each starts from the same empty document, so pool and heap
- * are the variant's own, then opens, draws, idles, redraws a box and puts the events through, each counted in retired
+ * are the variant's own, then opens, draws, idles, redraws a box and puts the events (state patches, taps, drags) through, each counted in retired
  * instructions (minstret, or the xtensa ICOUNT) with the refreshes and pixels it flushed. @req MEA-3 */
 #include <stdio.h>
 #include <stdlib.h>
@@ -73,6 +73,18 @@ static int count_objects(lv_obj_t *object)
     return total;
 }
 
+/* The finger an event's touch moves, read by LVGL's pointer each timer pass. */
+static int32_t s_touch_x, s_touch_y;
+static bool s_touch_down;
+
+static void touch_read(lv_indev_t *indev, lv_indev_data_t *data)
+{
+    (void) indev;
+    data->point.x = s_touch_x;
+    data->point.y = s_touch_y;
+    data->state = s_touch_down ? LV_INDEV_STATE_PRESSED : LV_INDEV_STATE_RELEASED;
+}
+
 static bool settled(void) { return !lv_anim_count_running() && !s_display->inv_p; }
 
 static void frame_step(void)
@@ -112,22 +124,48 @@ enum { FRAMES_KEPT = 128, FRAMES_MAX = 200 };
 static int s_refreshes, s_frames;
 static uint32_t s_per_frame[FRAMES_KEPT];
 
-/* The patch, then one timer pass every 33 ms until nothing animates and nothing is owed. */
+static void counted_frame(uint32_t *frame_start)
+{
+    uint32_t flushes = s_flushes;
+    frame_step();
+    if (s_flushes != flushes) s_refreshes++;
+    if (s_frames < FRAMES_KEPT) s_per_frame[s_frames] = counter() - *frame_start;
+    *frame_start = counter();
+    s_frames++;
+}
+
+/* A touch, as host_inval.inc's script steps move it: `tap X Y` is two frames down and the lift, `drag X0 Y0 X1 Y1 N`
+ * one frame down at the start, N frames moving to the end, the lift (a still finger is a press held N frames). */
+static void touch_event(const char *touch, uint32_t *frame_start)
+{
+    int x0 = 0, y0 = 0, x1 = 0, y1 = 0, steps = 0;
+    if (sscanf(touch, "tap %d %d", &x0, &y0) == 2) {
+        s_touch_x = x0, s_touch_y = y0, s_touch_down = true;
+        counted_frame(frame_start);
+        counted_frame(frame_start);
+    } else if (sscanf(touch, "drag %d %d %d %d %d", &x0, &y0, &x1, &y1, &steps) == 5 && steps > 0) {
+        s_touch_x = x0, s_touch_y = y0, s_touch_down = true;
+        counted_frame(frame_start);
+        for (int step = 1; step <= steps; step++) {
+            s_touch_x = x0 + (x1 - x0) * step / steps;
+            s_touch_y = y0 + (y1 - y0) * step / steps;
+            counted_frame(frame_start);
+        }
+    }
+    s_touch_down = false;
+}
+
+/* The patch or the touch, then one timer pass every 33 ms until nothing animates and nothing is owed. */
 __attribute__((noinline, noipa)) static void bench_event(const char *state)
 {
     lumilang_report_t report;
     memset(&report, 0, sizeof report);
     s_refreshes = s_frames = 0;
     uint32_t frame_start = counter();
-    lumilang_patch(state, &report);
-    do {
-        uint32_t flushes = s_flushes;
-        frame_step();
-        if (s_flushes != flushes) s_refreshes++;
-        if (s_frames < FRAMES_KEPT) s_per_frame[s_frames] = counter() - frame_start;
-        frame_start = counter();
-        s_frames++;
-    } while (!settled() && s_frames < FRAMES_MAX);
+    if (!strncmp(state, "@T ", 3)) touch_event(state + 3, &frame_start);
+    else lumilang_patch(state, &report);
+    do counted_frame(&frame_start);
+    while (!settled() && s_frames < FRAMES_MAX);
 }
 
 static void run_event(const char *variant, const char *label, const char *state)
@@ -169,6 +207,9 @@ static bool display_setup(int band_lines)
     }
     lv_display_set_buffers(s_display, band, NULL, (uint32_t) band_bytes, LV_DISPLAY_RENDER_MODE_PARTIAL);
     lv_display_set_flush_cb(s_display, flush_band);
+    lv_indev_t *touch = lv_indev_create();
+    lv_indev_set_type(touch, LV_INDEV_TYPE_POINTER);
+    lv_indev_set_read_cb(touch, touch_read);
     idle_until_settled();
     return true;
 }
