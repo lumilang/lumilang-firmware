@@ -662,6 +662,155 @@ static void fling_accuracy(void)
     yes(worst_shift < 1e-4, "a length one ms off moves no frame of a fling by 1e-4 of its span: an eighth of a pixel on 1280 px");
 }
 
+static uint32_t float_bits(float value)
+{
+    uint32_t bits;
+    memcpy(&bits, &value, sizeof bits);
+    return bits;
+}
+
+static float float_of(uint32_t bits)
+{
+    float value;
+    memcpy(&value, &bits, sizeof value);
+    return value;
+}
+
+static bool same_float(float got, float want)
+{
+    return float_bits(got) == float_bits(want) || (got != got && want != want);
+}
+
+static uint32_t s_draw_state = 2463534242u;
+
+static uint32_t draw_bits(void)
+{
+    s_draw_state ^= s_draw_state << 13;
+    s_draw_state ^= s_draw_state >> 17;
+    s_draw_state ^= s_draw_state << 5;
+    return s_draw_state;
+}
+
+/* The floats the sweeps try: every 16381st bit pattern of the 2^32, the edges, and a fixed-seed draw. */
+static float sweep_float(long index)
+{
+    static const uint32_t edges[] = { 0x00000000u, 0x80000000u, 0x00000001u, 0x007FFFFFu, 0x00800000u, 0x3EFFFFFFu, 0x3F000000u, 0x3F800000u,
+                                      0x43B40000u, 0x43B3FFFFu, 0x43B40001u, 0x4B7FFFFFu, 0x4B800000u, 0x7F7FFFFFu, 0x7F800000u, 0x7FC00000u };
+    if (index < 16) return float_of(edges[index]);
+    if (index < 16 + 262000) return float_of((uint32_t) ((index - 16) * 16381u));
+    return float_of(draw_bits());
+}
+
+#define SWEEP_FLOATS (16L + 262000 + 250000)
+
+/* How many of the sweep's x and y `under_test` answers otherwise than fmodf: x against 360, and against a y of every size. */
+static long remainder_misses(float (*under_test)(float, float))
+{
+    long misses = 0;
+    for (long index = 0; index < SWEEP_FLOATS; index++) {
+        float x = sweep_float(index), y = float_of(draw_bits());
+        if (index % 8 == 1) y = float_of((float_bits(x) & 0xFF800000u) - ((draw_bits() % 30) << 23) + (draw_bits() & 0x7FFFFFu));   /* a few binary orders under x */
+        if (index % 8 == 2) y = float_of(draw_bits() & 0x00FFFFFFu);   /* subnormal and tiny */
+        misses += !same_float(under_test(x, 360.0f), fmodf(x, 360.0f)) + !same_float(under_test(x, y), fmodf(x, y));
+    }
+    return misses;
+}
+
+static float skewed_remainder(float x, float y) { return nextafterf(fixed_remainder_float(x, y), INFINITY); }
+
+static long round_misses(float (*under_test)(float))
+{
+    long misses = 0;
+    for (long index = 0; index < SWEEP_FLOATS; index++) {
+        float x = sweep_float(index), halves = (float) (int32_t) (draw_bits() % 4001 - 2000) * 0.5f;
+        misses += !same_float(under_test(x), roundf(x)) + !same_float(under_test(halves), roundf(halves)) + !same_float(under_test(halves * 0.01f), roundf(halves * 0.01f));
+    }
+    return misses;
+}
+
+static float skewed_round(float x) { return lumilang_round_float_whole(x + 0.001f); }
+
+/* fx_sin_d() before its fmod went: any whole-step reduction past 2048 degrees through libm. */
+static double reference_sine(double degrees)
+{
+    if (!(degrees > -1e15 && degrees < 1e15)) return 0.0;
+    int32_t steps;
+    if (degrees > -2048.0 && degrees < 2048.0) {
+        steps = lumilang_round_float((float) degrees * FX_STEPS);   // namecheck: ok FX_STEPS: lumilang_math.h's own macro
+    } else {
+        if (!(degrees > -262144.0 && degrees < 262144.0)) degrees = fmod(degrees, 360.0);
+        double scaled = degrees * FX_STEPS;   // namecheck: ok FX_STEPS: lumilang_math.h's own macro
+        steps = (int32_t) (scaled + (scaled >= 0.0 ? 0.5 : -0.5));
+    }
+    return (double) fx_sin_u(steps);
+}
+
+static double skewed_sine(double degrees) { return reference_sine(degrees + 1.0 / 8192); }
+
+/* How many of the sweep's angles fx_sin_d() answers other than the libm one did, over floats, whole steps and doubles up to 2^51 degrees. */
+static long sine_misses(double (*reference)(double))
+{
+    long misses = 0;
+    for (long index = 0; index < SWEEP_FLOATS; index++) {
+        double angle = (double) sweep_float(index);
+        if (index % 4 == 1) angle = ((double) (draw_bits() >> 5) / 134217728.0) * ldexp(1.0, (int) (draw_bits() % 52)) * (draw_bits() & 1 ? 1 : -1);
+        if (index % 4 == 2) angle = (double) (int32_t) draw_bits() / 4096.0;
+        if (index % 4 == 3) angle = (double) draw_bits() * 4294967296.0 / 7.0 + (double) draw_bits();
+        double got = fx_sin_d(angle), want = reference(angle);
+        misses += memcmp(&got, &want, sizeof got) != 0;
+    }
+    return misses;
+}
+
+/* A camera turn is fmodf(angle, 360) in 1/4096 degrees, rounded, from the float's bits. */
+static long turn_misses(int skew)
+{
+    long misses = 0;
+    for (long index = 0; index < SWEEP_FLOATS; index++) {
+        float x = sweep_float(index);
+        int32_t got = fixed_turn_steps_double((double) x);
+        misses += (x != x || isinf(x)) ? got != 0 : got + skew != (int32_t) lroundf(fmodf(x, 360.0f) * (float) FX_STEPS);
+    }
+    return misses;
+}
+
+/* The wrap, fold and snap through the drag's own functions against the libm forms they had. */
+static long drag_misses(void)
+{
+    long misses = 0;
+    for (long index = 0; index < SWEEP_FLOATS / 4; index++) {
+        float value = sweep_float(index), min = (float) (int32_t) (draw_bits() % 2000) - 1000, span = (float) (draw_bits() % 5000) / 8.0f + 0.125f, step = (draw_bits() & 1) ? 0.0f : (float) (draw_bits() % 100 + 1) / 16.0f;
+        drag_axis_t wrapping = { .min = min, .max = min + span, .step = step, .wrap = true };
+        float wrapped = fmodf(value, 360.0f), folded = fmodf(value - min, span);
+        wrapped = wrapped < 0 ? wrapped + 360.0f : wrapped;
+        folded = min + (folded < 0 ? folded + span : folded);
+        misses += !same_float(drag_wrap360(value), wrapped) + !same_float(drag_fold(&wrapping, value, true), folded);
+        if (step > 0.0f && value > -1e6f && value < 1e6f) {
+            float snapped = min + roundf((value - min) / step) * step, kept = (float) (min + (double) roundf((value - min) / step) * step);
+            float offset = fmodf(kept - min, span), landed = min + (offset < 0 ? offset + span : offset);
+            misses += !same_float(drag_fling_target(&wrapping, value, 0.0f), snapped) + !same_float((float) drag_snap(&wrapping, value), landed);
+        }
+    }
+    return misses;
+}
+
+/* The integer fmodf, roundf and turn are libm's bit for bit; each sweep is shown able to fail by a skewed copy. @req UI-57 @req UI-42 */
+static void exact_remainder_and_round(void)
+{
+    long remainder = remainder_misses(fixed_remainder_float), rounding = round_misses(lumilang_round_float_whole);
+    long sine = sine_misses(reference_sine), turn = turn_misses(0), drags = drag_misses();
+    printf("  (%ld floats each: fmodf %ld, roundf %ld, fx_sin_d %ld, camera turn %ld, drag wrap/fold/snap %ld differ)\n", SWEEP_FLOATS, remainder, rounding, sine, turn, drags);
+    yes(remainder == 0, "the integer remainder is fmodf's, bit for bit, for x against 360 and against any y");
+    yes(rounding == 0, "the integer rounding is roundf's, bit for bit, zero signs and NaN included");
+    yes(sine == 0, "fx_sin_d() past 2048 degrees answers as it did through fmod, to the bit");
+    yes(turn == 0, "a camera's turn is lroundf(fmodf(angle, 360) x 4096), NaN and infinity reading 0");
+    yes(drags == 0, "drag_wrap360, drag_fold and a snap equal the libm forms they had");
+    yes(remainder_misses(skewed_remainder) > 1000, "the remainder sweep fails on a result one ulp off");
+    yes(round_misses(skewed_round) > 1000, "the rounding sweep fails on an input a thousandth high");
+    yes(sine_misses(skewed_sine) > 1000, "the sine sweep fails on an angle an eighth step off");
+    yes(turn_misses(1) > 1000, "the turn sweep fails on a step off by one");
+}
+
 int main(int nargs, const char *argv[])
 {
     linear();
@@ -678,6 +827,7 @@ int main(int nargs, const char *argv[])
     blend();
     fling();
     fling_accuracy();
+    exact_remainder_and_round();
     /* every argument is a display height in px, a shipped board's (test_drag_boards.py passes them) */
     for (int i = 1; i < nargs; i++) {
         double h = 0;
