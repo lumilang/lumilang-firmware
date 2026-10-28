@@ -205,98 +205,88 @@ def sections(bindir, arm):
     return got
 
 
-def main():
-    if len(sys.argv) < 2:
-        print(__doc__)
-        return 2
-    bindir = Path(sys.argv[1])
-    quick = "--quick" in sys.argv
-    tmp = "/tmp/lvglcmp"
-    Path(tmp).mkdir(parents=True, exist_ok=True)
-    res = {"tier": "host x86-64, real LVGL (CONFIG_LV_MEM_SIZE=98304, 96 KiB)",
-           "screens": {}, "sections": {}, "cycles": {}, "ladder": {}}
+def screen_row(binary, scratch, screen, item_count):
+    """One arm's figures for one screen: framebuffer digests, then instruction counts."""
+    row = {}
+    row["build"] = one(binary, scratch, screen, item_count, "build")
+    row["update"] = one(binary, scratch, screen, item_count, "update")
+    if screen == "list":
+        # The scrolled framebuffer is compared too. Identity at
+        # rest says the two arms build the same screen; identity
+        # after a scroll says they realise the same window, which
+        # is a different claim and the one virtualisation is
+        # actually about.
+        row["scroll"] = one(binary, scratch, screen, item_count, "scroll",
+                            ["--scroll", "120"])
+    row["ir_build"] = callgrind(binary, scratch, screen, item_count, "build",
+                                "bench_build")
+    row["ir_update"] = callgrind(binary, scratch, screen, item_count, "update",
+                                 "bench_update")
+    row["ir_draw"] = callgrind(binary, scratch, screen, item_count, "build",
+                               "bench_draw")
+    if screen == "list":
+        row["ir_scroll"] = callgrind(binary, scratch, screen, item_count, "scroll",
+                                     "bench_scroll",
+                                     ["--scroll", "120"])
+    return row
 
+
+def measure_screens(binary_directory, scratch, results, quick):
     grid_ns = GRID_NS[:3] if quick else GRID_NS
     list_ns = LIST_NS[:3] if quick else LIST_NS
-
-    if (bindir / "cmp.fastpath.os").exists() and "fastpath" not in ARMS:
-        ARMS.append("fastpath")
-    for arm in ARMS:
-        refuse_the_mock(bindir / f"cmp.{arm}.os")
-    res["arms"] = list(ARMS)
-
     plan = [("value", [1])] + [("grid", grid_ns), ("list", list_ns)]
-
     for screen, ns in plan:
-        for n in ns:
-            key = f"{screen}/{n}"
-            res["screens"][key] = {}
+        for item_count in ns:
+            key = f"{screen}/{item_count}"
+            results["screens"][key] = {}
             for arm in ARMS:
-                b = str(bindir / f"cmp.{arm}.os")
-                row = {}
-                row["build"] = one(b, tmp, screen, n, "build")
-                row["update"] = one(b, tmp, screen, n, "update")
-                if screen == "list":
-                    # The scrolled framebuffer is compared too. Identity at
-                    # rest says the two arms build the same screen; identity
-                    # after a scroll says they realise the same window, which
-                    # is a different claim and the one virtualisation is
-                    # actually about.
-                    row["scroll"] = one(b, tmp, screen, n, "scroll",
-                                        ["--scroll", "120"])
-                row["ir_build"] = callgrind(b, tmp, screen, n, "build",
-                                            "bench_build")
-                row["ir_update"] = callgrind(b, tmp, screen, n, "update",
-                                             "bench_update")
-                row["ir_draw"] = callgrind(b, tmp, screen, n, "build",
-                                           "bench_draw")
-                if screen == "list":
-                    row["ir_scroll"] = callgrind(b, tmp, screen, n, "scroll",
-                                                 "bench_scroll",
-                                                 ["--scroll", "120"])
-                res["screens"][key][arm] = row
-            check_identity(key, res["screens"][key])
+                results["screens"][key][arm] = screen_row(str(binary_directory / f"cmp.{arm}.os"), scratch, screen, item_count)
+            check_identity(key, results["screens"][key])
             print(f"done {key}", file=sys.stderr)
 
-    # Ten build/teardown cycles: does the pool come back, and does the free
-    # space stay contiguous?
-    for screen, n in (("value", 1), ("grid", 24), ("list", 50)):
-        key = f"{screen}/{n}"
-        res["cycles"][key] = {}
+
+def measure_cycles(binary_directory, scratch, results):
+    """Ten build/teardown cycles: does the pool come back, and does the free space stay contiguous?"""
+    for screen, item_count in (("value", 1), ("grid", 24), ("list", 50)):
+        key = f"{screen}/{item_count}"
+        results["cycles"][key] = {}
         for arm in ARMS:
-            b = str(bindir / f"cmp.{arm}.os")
-            res["cycles"][key][arm] = one(b, tmp, screen, n, "cycle",
-                                          ["--cycles", "10"])
+            results["cycles"][key][arm] = one(str(binary_directory / f"cmp.{arm}.os"), scratch, screen, item_count, "cycle",
+                                              ["--cycles", "10"])
         print(f"done cycles {key}", file=sys.stderr)
 
-    # The practical ceiling: the largest N each arm can still put up, and
-    # whether the refusal past it is clean or a crash. One process per N,
-    # because a crash is one of the two answers and a single process that
-    # aborted would take the whole ladder with it.
-    for screen, cand in (("grid", [12, 24, 39, 60, 80, 100, 120, 150, 200, 260]),
-                         ("list", [10, 50, 100, 200, 300, 400, 500])):
-        res["ladder"][screen] = {}
+
+def ladder_rows(binary, screen, candidates):
+    rows = []
+    for item_count in candidates:
+        stdout_text, stderr_text, exit_code = run([binary, "--screen", screen, "--n", str(item_count),
+                                                   "--op", "build"])
+        refused = lines(stdout_text, "REFUSED")
+        pool_lines = lines(stdout_text, "POOL")
+        rows.append({"n": item_count, "rc": exit_code, "refused": bool(refused),
+                     "used": pool_lines[-1]["used"] if pool_lines else None,
+                     "max_used": pool_lines[-1]["max_used"] if pool_lines else None,
+                     "tail": (stderr_text.strip()[-160:] if exit_code else "")})
+        if exit_code or refused:
+            break
+    return rows
+
+
+def measure_ladder(binary_directory, results):
+    """The practical ceiling: the largest N each arm can still put up, and
+    whether the refusal past it is clean or a crash. One process per N,
+    because a crash is one of the two answers and a single process that
+    aborted would take the whole ladder with it."""
+    for screen, candidates in (("grid", [12, 24, 39, 60, 80, 100, 120, 150, 200, 260]),
+                               ("list", [10, 50, 100, 200, 300, 400, 500])):
+        results["ladder"][screen] = {}
         for arm in ARMS:
-            b = str(bindir / f"cmp.{arm}.os")
-            rows = []
-            for n in cand:
-                out, err, rc = run([b, "--screen", screen, "--n", str(n),
-                                    "--op", "build"])
-                ref = lines(out, "REFUSED")
-                pl = lines(out, "POOL")
-                rows.append({"n": n, "rc": rc, "refused": bool(ref),
-                             "used": pl[-1]["used"] if pl else None,
-                             "max_used": pl[-1]["max_used"] if pl else None,
-                             "tail": (err.strip()[-160:] if rc else "")})
-                if rc or ref:
-                    break
-            res["ladder"][screen][arm] = rows
+            results["ladder"][screen][arm] = ladder_rows(str(binary_directory / f"cmp.{arm}.os"), screen, candidates)
         print(f"done ladder {screen}", file=sys.stderr)
 
-    for arm in ARMS:
-        res["sections"][arm] = sections(bindir, arm)
 
-    print(json.dumps(res, indent=1))
+def report_failures():
+    """The exit code: 1 when a region left layout owing or the framebuffers differ."""
     if LAYOUT_OWED:
         sys.stderr.write(
             "\nA MEASURED REGION LEFT LAYOUT OWING — the arms did not stop in "
@@ -314,6 +304,33 @@ def main():
             "\n  ".join(MISMATCH) + "\n")
         return 1
     return 0
+
+
+def main():
+    if len(sys.argv) < 2:
+        print(__doc__)
+        return 2
+    bindir = Path(sys.argv[1])
+    quick = "--quick" in sys.argv
+    tmp = "/tmp/lvglcmp"
+    Path(tmp).mkdir(parents=True, exist_ok=True)
+    res = {"tier": "host x86-64, real LVGL (CONFIG_LV_MEM_SIZE=98304, 96 KiB)",
+           "screens": {}, "sections": {}, "cycles": {}, "ladder": {}}
+
+    if (bindir / "cmp.fastpath.os").exists() and "fastpath" not in ARMS:
+        ARMS.append("fastpath")
+    for arm in ARMS:
+        refuse_the_mock(bindir / f"cmp.{arm}.os")
+    res["arms"] = list(ARMS)
+
+    measure_screens(bindir, tmp, res, quick)
+    measure_cycles(bindir, tmp, res)
+    measure_ladder(bindir, res)
+    for arm in ARMS:
+        res["sections"][arm] = sections(bindir, arm)
+
+    print(json.dumps(res, indent=1))
+    return report_failures()
 
 
 if __name__ == "__main__":

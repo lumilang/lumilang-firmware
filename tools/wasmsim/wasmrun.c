@@ -1,24 +1,12 @@
 /* Run one wasm32-wasip1 module under WAMR's classic interpreter.
  *
- * WHY THIS FILE EXISTS AT ALL
+ * The WAMR mounted in every lab ($WAMR_HOST) is the firmware's cap_wasm build:
+ * libc-builtin, no libc-wasi, so it cannot run a module linked against
+ * wasi-libc. This answers the fifteen WASI imports such a module makes.
  *
- * The WAMR mounted in every lab ($WAMR_HOST) is the one the firmware uses for
- * cap_wasm: built with libc-builtin and *without* libc-wasi. `nm` on
- * lib/libvmlib.a finds no WASI symbol of any kind. So it cannot run a module
- * linked against wasi-libc out of the box, and this is the "small hand-written
- * shim" the spike was told to weigh against emscripten.
- *
- * It turned out to be fifteen functions, because that is all the module
- * imports: argv, environ, a clock, six file descriptors' worth of stdio, and
- * three calls for the one preopened directory that lets fopen() work. The
- * whole of it is below and it is under three hundred lines.
- *
- * It is deliberately not a sandbox. A preopen is opened against the real
- * filesystem with no path checking beyond ".." rejection, because the thing
- * on the other side is our own renderer reading our own fixtures in a lab.
- * If this ever grows into something that runs a module from elsewhere, use
- * WAMR built with WASM_ENABLE_LIBC_WASI=1 and delete this file.
- */
+ * Not a sandbox: a preopen opens the real filesystem with only ".." refused,
+ * because the module is our own renderer reading our own fixtures. For
+ * anything else use WAMR built with WASM_ENABLE_LIBC_WASI=1 and delete this. */
 #include <errno.h>
 #include <fcntl.h>
 #include <stdbool.h>
@@ -340,38 +328,41 @@ static NativeSymbol WASI[] = {
 
 /* --------------------------------------------------------------------- */
 
-int main(int argc, char **argv)
+/* The index of the module in argv: the options end at "--" or the first word that is none of them. */
+static int parse_options(int argc, char **argv, uint32_t *stack_kb, uint32_t *heap_kb)
 {
-    const char *wasm_path = NULL;
-    uint32_t stack_kb = 512, heap_kb = 0;
-    int i = 1;
-    for (; i < argc; i++) {
-        if (!strcmp(argv[i], "--stack-kb") && i + 1 < argc) stack_kb = (uint32_t) atoi(argv[++i]);
-        else if (!strcmp(argv[i], "--heap-kb") && i + 1 < argc) heap_kb = (uint32_t) atoi(argv[++i]);
-        else if (!strcmp(argv[i], "--dir") && i + 1 < argc) i++;   /* accepted, ignored: one preopen is "/" */
-        else if (!strcmp(argv[i], "--")) { i++; break; }
+    int argument = 1;
+    for (; argument < argc; argument++) {
+        bool has_value = argument + 1 < argc;
+        if (!strcmp(argv[argument], "--stack-kb") && has_value) *stack_kb = (uint32_t) atoi(argv[++argument]);
+        else if (!strcmp(argv[argument], "--heap-kb") && has_value) *heap_kb = (uint32_t) atoi(argv[++argument]);
+        else if (!strcmp(argv[argument], "--dir") && has_value) argument++;   /* accepted, ignored: one preopen is "/" */
+        else if (!strcmp(argv[argument], "--")) { argument++; break; }
         else break;
     }
-    if (i >= argc) {
-        fprintf(stderr, "usage: wasmrun [--stack-kb N] [--] MODULE.wasm [args...]\n");
-        return 2;
-    }
-    wasm_path = argv[i];
-    g_argc = argc - i;
-    g_argv = argv + i;
+    return argument;
+}
 
-    FILE *f = fopen(wasm_path, "rb");
-    if (!f) { perror(wasm_path); return 2; }
-    fseek(f, 0, SEEK_END);
-    long n = ftell(f);
-    rewind(f);
-    uint8_t *buf = malloc((size_t) n);
-    if (!buf || fread(buf, 1, (size_t) n, f) != (size_t) n) {
-        fprintf(stderr, "cannot read %s\n", wasm_path);
-        return 2;
+/* The file's bytes, malloc'd, or NULL with the reason already printed. */
+static uint8_t *read_module(const char *path, long *length)
+{
+    FILE *file = fopen(path, "rb");
+    if (!file) { perror(path); return NULL; }
+    fseek(file, 0, SEEK_END);
+    *length = ftell(file);
+    rewind(file);
+    uint8_t *bytes = malloc((size_t) *length);
+    if (!bytes || fread(bytes, 1, (size_t) *length, file) != (size_t) *length) {
+        fprintf(stderr, "cannot read %s\n", path);
+        fclose(file);
+        return NULL;
     }
-    fclose(f);
+    fclose(file);
+    return bytes;
+}
 
+static bool start_runtime(void)
+{
     RuntimeInitArgs init;
     memset(&init, 0, sizeof(init));
     init.mem_alloc_type = Alloc_With_Allocator;
@@ -381,16 +372,19 @@ int main(int argc, char **argv)
     init.native_module_name = "wasi_snapshot_preview1";
     init.native_symbols = WASI;
     init.n_native_symbols = sizeof(WASI) / sizeof(WASI[0]);
-    if (!wasm_runtime_full_init(&init)) {
-        fprintf(stderr, "wamr: runtime init failed\n");
-        return 2;
-    }
+    if (wasm_runtime_full_init(&init)) return true;
+    fprintf(stderr, "wamr: runtime init failed\n");
+    return false;
+}
 
+/* The module's exit code: 2 when it cannot be started, 70 on a trap. */
+static int run_module(uint8_t *bytes, long length, uint32_t stack_kb, uint32_t heap_kb)
+{
     char err[256] = {0};
-    wasm_module_t mod = wasm_runtime_load(buf, (uint32_t) n, err, sizeof(err));
-    if (!mod) { fprintf(stderr, "wamr: load: %s\n", err); return 2; }
+    wasm_module_t module = wasm_runtime_load(bytes, (uint32_t) length, err, sizeof(err));
+    if (!module) { fprintf(stderr, "wamr: load: %s\n", err); return 2; }
     wasm_module_inst_t inst = wasm_runtime_instantiate(
-        mod, stack_kb * 1024, heap_kb * 1024, err, sizeof(err));
+        module, stack_kb * 1024, heap_kb * 1024, err, sizeof(err));
     if (!inst) { fprintf(stderr, "wamr: instantiate: %s\n", err); return 2; }
 
     wasm_exec_env_t env = wasm_runtime_create_exec_env(inst, stack_kb * 1024);
@@ -405,7 +399,24 @@ int main(int argc, char **argv)
     fflush(stdout);
     wasm_runtime_destroy_exec_env(env);
     wasm_runtime_deinstantiate(inst);
-    wasm_runtime_unload(mod);
+    wasm_runtime_unload(module);
     wasm_runtime_destroy();
     return g_exit;
+}
+
+int main(int argc, char **argv)
+{
+    uint32_t stack_kb = 512, heap_kb = 0;
+    int module_index = parse_options(argc, argv, &stack_kb, &heap_kb);
+    if (module_index >= argc) {
+        fprintf(stderr, "usage: wasmrun [--stack-kb N] [--] MODULE.wasm [args...]\n");
+        return 2;
+    }
+    g_argc = argc - module_index;
+    g_argv = argv + module_index;
+
+    long length = 0;
+    uint8_t *bytes = read_module(argv[module_index], &length);
+    if (!bytes || !start_runtime()) return 2;
+    return run_module(bytes, length, stack_kb, heap_kb);
 }

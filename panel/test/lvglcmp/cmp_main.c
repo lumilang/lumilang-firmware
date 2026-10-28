@@ -2,23 +2,16 @@
  * lvglcmp — what does a server-driven screen cost against the same screen
  * written by hand?
  *
- * Two binaries are built from this file. Both link the same real LVGL, at the
- * target's own CONFIG_LV_* block, into the same lump-of-memory display, and
- * both end by writing the same framebuffer out. The only difference is which
- * arm is linked (see cmp_arm.h):
+ * Two binaries are built from this file against the same real LVGL; only the
+ * arm linked differs (cmp_arm.h): cmp.lumilang parses a LumiLang document with
+ * lumilang/engine/lumilang.c, cmp.raw writes the same tree as lv_*() calls.
  *
- *   cmp.lumilang   lumilang/engine/lumilang.c parses a LumiLang document and builds the tree
- *   cmp.raw     the same tree, written out as lv_*() calls
- *
- * The rule the whole exercise rests on: **the framebuffers must be identical,
- * byte for byte**. If a pixel differs the two arms did not draw the same
- * screen and no ratio taken off them means anything. --fb writes the raw RGB
- * so a hash can say so without a decoder in the loop; --png is for eyes.
- *
- * Everything here is deliberately shared between the arms, so that a
- * difference in any figure is a difference in the arm and not in the harness.
+ * The framebuffers must be identical byte for byte, or the arms drew
+ * different screens and no ratio means anything (--fb writes the raw RGB).
+ * Everything else is shared, so a difference in a figure is the arm's.
  */
 #include <malloc.h>
+#include <stddef.h>
 #include <stdint.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -26,18 +19,11 @@
 
 #include "lvgl.h"
 
-/* NOT panel/test/lvmock. The mock is a unit-test fixture for lumilang.c's own
- * arithmetic and it charges a flat 256 bytes a widget, does no layout and
- * does no rasterisation - about 93% of a real render is simply absent from
- * it. Measured, same code, same input, when lumilang.c parsed with cJSON: its
- * lookups were 3.3% of a render against real LVGL and 28.5% against the mock,
- * at the same absolute cost.
- * One of those numbers sends you to the wrong file with a citation.
- *
- * Real LVGL's lvgl.h defines LVGL_VERSION_MAJOR (lv_version.h); the mock's
- * does not, so an include path that resolved to the mock stops the build
- * here rather than producing a plausible number. build.py and run.py carry
- * the link-time and run-time halves of the same refusal. */
+/* NOT panel/test/lvmock: it charges a flat 256 bytes a widget and does no
+ * layout or rasterisation (about 93% of a real render), so a share taken
+ * against it is fictional (cJSON lookups: 3.3% on real LVGL, 28.5% on the
+ * mock). Real lvgl.h defines LVGL_VERSION_MAJOR, the mock's does not; build.py
+ * and run.py carry the link-time and run-time halves of this refusal. */
 #if !defined(LVGL_VERSION_MAJOR)
 #error "lvglcmp is linked against something that is not real LVGL (no LVGL_VERSION_MAJOR). \
 A benchmark against panel/test/lvmock has a fictional denominator: it fakes away the \
@@ -115,21 +101,11 @@ static void pool(const char *tag)
     fflush(stdout);
 }
 
-/* The system heap, which on the target is ESP internal DRAM and is where
- * everything the pool does not hold lives: lumilang.c's retained document (the
- * luminode trees a refused render is undone from), whatever the raw arm keeps. glibc's mallinfo2 is a point sample of exactly that, in the
- * process, with no tool under it - which is what makes it cheap enough to
- * take at every step.
- *
- * BOTH counters, and this is not tidiness. `uordblks` is the main arena only:
- * glibc serves anything past M_MMAP_THRESHOLD (128 KB by default) with mmap
- * and counts it in `hblkhd` instead, so a figure that reported `uordblks`
- * alone would be blind to exactly the large allocations a harness makes for
- * itself. `total` is the sum and is what a delta should be taken on; the two
- * are printed separately so a reader can see WHICH of them moved, and the
- * report leans on that: the document-generation buffers this harness holds
- * are mmap'd and constant, and `mmapped` staying flat across a render is the
- * evidence for that rather than an assertion about it. */
+/* The system heap (ESP internal DRAM on the target) by glibc's mallinfo2.
+ * BOTH counters: `uordblks` is the main arena only, and glibc serves anything
+ * past 128 KB by mmap into `hblkhd`, so one alone is blind to the harness's
+ * large buffers. `total` is their sum, the figure a delta is taken on;
+ * `mmapped` staying flat across a render shows those buffers are constant. */
 /* The exact figure, from cmp_heap.c's wrapped allocator: what this harness's
  * own code holds right now, and the highest it went since the last mark. The
  * peak is the number that sizes a product - a render parses a new document
@@ -196,25 +172,13 @@ __attribute__((noinline)) static void bench_draw(void)
     lv_refr_now(s_disp);
 }
 
-/* A second, separately named wrapper around the same call, for the one
- * scenario whose measurement IS the draw. @req UI-22
+/* bench_draw() under a second name, for the scenario whose measurement IS the
+ * draw: toggling bench_draw there would charge the build's frame to the
+ * scroll. @req UI-22
  *
- * It is not a duplicate for want of a parameter. `--toggle-collect` names a
- * function, and callgrind sums every entry into it, so pointing the toggle at
- * `bench_draw` in an op that also draws once after the build would charge the
- * build's full-screen frame to the scroll frame being measured. One name per
- * region is the only way to keep a region a region - the same reason
- * `bench_build`, `bench_update` and `bench_scroll` are three functions with
- * one line each.
- *
- * `noipa` on top of `noinline`, and it is not belt and braces. This body is
- * byte-identical to bench_draw()'s, so -Os folds the two into one address
- * (`-fipa-icf`) and `--toggle-collect=bench_overlay_draw` then names a symbol
- * that no longer exists as a distinct function: callgrind collects nothing and
- * reports a region of zero, silently. Measured here on 2026-09-06 - both
- * symbols at 0x9275 in `nm` output, and a PROGRAM TOTALS line with a `.` in
- * it. `noipa` keeps them apart. A one-line wrapper whose whole job is to be a
- * name has to be allowed to keep its name. */
+ * `noipa` as well as `noinline`: the bodies are identical, -Os folds them
+ * (`-fipa-icf`) into one address, and the toggle then names a symbol that no
+ * longer exists and reports a region of zero, silently (seen 2026-09-06). */
 __attribute__((noinline, noipa)) static void bench_overlay_draw(void)
 {
     lv_refr_now(s_disp);
@@ -224,24 +188,12 @@ __attribute__((noinline, noipa)) static void bench_overlay_draw(void)
  *
  * @req UI-22
  *
- * What the settings sheet is, reduced to the four properties that decide what
- * a frame of it costs: full-screen, fully opaque, on **lv_layer_top()**, and
- * scrollable with more content than fits. `panel/main/ui_settings.c` builds
- * exactly this and then renders a LumiLang document into it.
- *
- * It is built here, in the file both arms carry identically, rather than in
- * either arm: this scenario is not about what a renderer costs. It is about
- * what LVGL does with a top-layer overlay, which is to draw the active screen
- * underneath it for every invalid area however opaque the overlay is -
- * `lv_refr_get_top_obj()` is asked about the active screen alone and the top
- * layer is then drawn unconditionally (LVGL v9.4.0, `src/core/lv_refr.c`).
- * The two scenarios that use this differ in one flag and the difference
- * between their instruction counts is that second render.
- *
- * `list-scroll` does not answer this and cannot: it toggles on `bench_scroll`,
- * which is the arm moving a container, and a scroll never re-enters a
- * renderer's tree building at all. The cost being hunted here is entirely
- * inside `lv_refr_now()`. */
+ * The settings sheet reduced to what decides a frame's cost: full-screen,
+ * opaque, on **lv_layer_top()**, scrollable with more content than fits. It
+ * lives here, not in an arm, because the question is LVGL's: the screen
+ * underneath is drawn for every invalid area however opaque the overlay
+ * (v9.4.0, `src/core/lv_refr.c`), so the two scenarios using it differ in one
+ * flag and their instruction counts by that second render. */
 #define SHEET_ROWS   13         /* what the shipped settings document has */
 #define SHEET_ROW_H  40
 
@@ -277,64 +229,14 @@ static lv_obj_t *sheet_build(void)
 
 /* Did the region just measured leave a layout pass owing?
  *
- * This is the third guard in this file and it closes the same class of hole
- * as the other two. The `#error` above stops a run whose renderer is a mock;
- * run.py stops one whose framebuffers disagree. Both exist because a
- * measurement that can silently compare two different things eventually
- * will. This one stops a run whose arms did not stop in the same place.
+ * lumilang_load() runs lv_obj_update_layout() inside the region; a hand-written
+ * arm leaves it to the first lv_timer_handler(), outside every region, so the
+ * arms read 37% apart on a build (grid/60) with matching framebuffers. Hash
+ * every rectangle, run the layout, hash again: one that moved is deferred
+ * work, and the run is refused.
  *
- * The hole it closes cost a report. `lumilang_load()` calls
- * `lv_obj_update_layout()` before it returns, so LVGL's layout pass falls
- * INSIDE the region `--toggle-collect` measures. An arm written by hand
- * against the LVGL API never calls it - there is no reason to - and leaves
- * the same pass to the first `lv_timer_handler()`, which happens in
- * `settle()` below and is inside no region at all. The two arms then read
- * 37% apart on a build while doing the same work, and *nothing in the output
- * says so*: both framebuffers still match, both tree dumps still match,
- * every other guard still passes. Measured at grid/60: 6,533,228 instructions
- * on one side of the boundary and zero on the other, against a headline delta
- * of 4,384,619.
- *
- * So the region carries its own postcondition, and it is this: **the tree an
- * arm leaves behind is the tree it will draw.** Hash every rectangle, run the
- * layout the arm may or may not already have run, hash again. If a rectangle
- * moved, that arm deferred work past the boundary and every instruction count
- * taken off that region is a count of a different operation from the other
- * arm's.
- *
- * It is a refusal and not a warning, for the same reason the mock check is an
- * `#error`: a plausible number nobody can see is wrong is worse than no
- * number. An arm that trips this is fixed by finishing its layout before it
- * returns - which is what a renderer does anyway, because the caller expects
- * a screen it can measure.
- *
- * ---- What this guard does NOT see, and it has already cost two agents a day
- *
- * `layout_owed:0` is a claim about *geometry* and nothing else. It says every
- * rectangle in the tree is where it will be drawn. It cannot see a deferred
- * layout WALK that moves nothing: `lv_obj_update_layout()` can descend into
- * `layout_update_core`, visit +52 objects, run their layout callbacks and
- * leave every single coordinate unchanged - and this hashes coordinates, so
- * both hashes match and the region reports settled.
- *
- * Two claims, and only the second is the one answered here:
- *
- *   "no layout ran after the region"            <- NOT what this says
- *   "a layout ran and moved nothing"            <- what this says
- *
- * The instructions of that walk are real and they are outside the region. It
- * does not bias a lumilang-vs-raw ratio, because the walk is identical in both
- * arms - same tree, same widgets, same callbacks - so it cancels. What it
- * does do is make "the region is settled" read as "the region contains all
- * the layout work", which is a stronger statement than the hash supports, and
- * two agents spent a day producing contradictory absolute figures before
- * anyone noticed that was the gap.
- *
- * So: trust `layout_owed:0` for a ratio between the arms. Do not read it as a
- * licence to quote an absolute Ir figure as "the whole cost of the operation"
- * - for that, the object count either side of the boundary has to be checked
- * too, and this does not check it.
- */
+ * Geometry only: a layout walk that moves nothing passes. Trust
+ * `layout_owed:0` for a ratio between the arms, never for an absolute Ir. */
 static void region_settled(const char *op)
 {
     uint64_t before = cmp_tree_geometry();
@@ -439,24 +341,15 @@ static void run_ladder(cmp_screen_t screen, int n)
     }
 }
 
-/* One frame of a scroll on a full-screen opaque overlay, with the app
- * underneath either drawn or hidden. @req UI-22
+/* One frame of a scroll on a full-screen opaque overlay (sheet_build()), with
+ * the caller's screen underneath drawn or hidden. @req UI-22
  *
- * The screen the caller built is the app; sheet_build() is the sheet over it.
- * Everything is drawn once and settled, so the invalid list is empty and the
- * frame that follows is one frame and not a backlog. Then the sheet is
- * scrolled - a real scroll of a real scrollable, which is what makes the whole
- * viewport dirty - and bench_overlay_draw() renders exactly that.
+ * Nothing settles between the scroll and bench_overlay_draw():
+ * lv_timer_handler() would draw the frame outside the region.
  *
- * Nothing is settled between the scroll and the draw, and that is deliberate:
- * settle() runs lv_timer_handler(), which would draw the frame outside the
- * region and leave the region measuring an empty invalid list. lv_refr_now()
- * runs the owed layout itself.
- *
- * `cover` hides THE SCREEN'S CHILDREN and not the screen, because that is what
- * panel/main/ui_settings.c chooses to do (v9.4.0's NULL deref on a parentless
- * remove_flag, fixed upstream in v9.6.0, lvgl/lvgl#10104). Modelling the
- * screen-hide anyway would measure a saving this panel has not adopted. */
+ * `cover` hides THE SCREEN'S CHILDREN, not the screen, as ui_settings.c does
+ * (v9.4.0 dereferences NULL on a parentless remove_flag, fixed in v9.6.0,
+ * lvgl/lvgl#10104); hiding the screen would measure a saving not adopted. */
 static void run_sheet(int scroll_px, int cover)
 {
     lv_obj_t *sheet = sheet_build();
@@ -478,22 +371,122 @@ static void run_sheet(int scroll_px, int cover)
     heap("scrolled");
 }
 
-/* The options that name a file or a node, into files[] in usage() order; false for any other. */
-static bool file_arg(const char *a, const char *v, const char *files[4])
-{
-    static const char *const names[4] = { "--doc", "--state-file", "--state2-file", "--scroll-id" };
-    for (int k = 0; k < 4; k++) {
-        if (!strcmp(a, names[k])) { files[k] = v; return true; }
-    }
-    return false;
-}
-
 static void run_idle(int frames)
 {
     bench_idle(frames);
     pool("idled");
     heap("idled");
 }
+
+static void run_update(int iterations)
+{
+    for (int step = 0; step < iterations; step++) bench_update(step + 1);
+    region_settled("update");
+    settle(2000);
+    pool("updated");
+    heap("updated");
+    bench_draw();
+}
+
+static void run_swap(const char *target, int count)
+{
+    /* The peak is reset immediately before, so what comes back is the
+     * high-water of the swap alone - which for a renderer that parses
+     * the incoming document before releasing the outgoing one is
+     * strictly higher than either screen's resting cost. */
+    cmp_heap_mark();
+    bench_swap(screen_of(target), count);
+    settle(2000);
+    pool("swapped");
+    heap("swapped");
+    bench_draw();
+}
+
+static void run_scroll(int iterations, int pixels)
+{
+    for (int step = 0; step < iterations; step++) bench_scroll(pixels);
+    region_settled("scroll");
+    settle(2000);
+    pool("scrolled");
+    heap("scrolled");
+    bench_draw();
+}
+
+/* ------------------------------------------------------------- options --- */
+
+enum option_kind { OPTION_TEXT, OPTION_NUMBER, OPTION_FLAG, OPTION_SIZE };
+
+struct options {
+    const char *screen_name, *framebuffer_path, *png_path, *operation;
+    const char *swap_screen, *dump_path;
+    const char *files[4];       /* --doc, --state-file, --state2-file, --scroll-id */
+    int item_count, width, height, iterations, cycles, scroll_pixels;
+    int swap_count, tree, hoist;
+};
+
+struct option_rule {
+    const char *name;
+    enum option_kind kind;
+    size_t offset;              /* of the field in struct options; OPTION_SIZE fills width and height instead */
+};
+
+/* set_option() writes through the offset: a rule's kind must match its field's type. */
+static const struct option_rule OPTION_RULES[] = {
+    { "--screen",     OPTION_TEXT,   offsetof(struct options, screen_name) },
+    { "--n",          OPTION_NUMBER, offsetof(struct options, item_count) },
+    { "--op",         OPTION_TEXT,   offsetof(struct options, operation) },
+    { "--iters",      OPTION_NUMBER, offsetof(struct options, iterations) },
+    { "--cycles",     OPTION_NUMBER, offsetof(struct options, cycles) },
+    { "--scroll",     OPTION_NUMBER, offsetof(struct options, scroll_pixels) },
+    { "--fb",         OPTION_TEXT,   offsetof(struct options, framebuffer_path) },
+    { "--png",        OPTION_TEXT,   offsetof(struct options, png_path) },
+    { "--tree",       OPTION_FLAG,   offsetof(struct options, tree) },
+    { "--swap-to",    OPTION_TEXT,   offsetof(struct options, swap_screen) },
+    { "--swap-n",     OPTION_NUMBER, offsetof(struct options, swap_count) },
+    { "--doc",           OPTION_TEXT, offsetof(struct options, files) },
+    { "--state-file",    OPTION_TEXT, offsetof(struct options, files) + 1 * sizeof(char *) },
+    { "--state2-file",   OPTION_TEXT, offsetof(struct options, files) + 2 * sizeof(char *) },
+    { "--scroll-id",     OPTION_TEXT, offsetof(struct options, files) + 3 * sizeof(char *) },
+    { "--size",       OPTION_SIZE,   0 },
+    { "--hoist",      OPTION_FLAG,   offsetof(struct options, hoist) },
+    { "--dump-doc",   OPTION_TEXT,   offsetof(struct options, dump_path) },
+};
+
+static const struct option_rule *find_option(const char *name)
+{
+    for (size_t slot = 0; slot < sizeof(OPTION_RULES) / sizeof(OPTION_RULES[0]); slot++) {
+        if (!strcmp(name, OPTION_RULES[slot].name)) return &OPTION_RULES[slot];
+    }
+    return NULL;
+}
+
+/* False for a --size that is not WxH. */
+static bool set_option(struct options *options, const struct option_rule *rule, const char *value)
+{
+    char *field = (char *) options + rule->offset;
+    switch (rule->kind) {
+    case OPTION_TEXT:   *(const char **) field = value; break;
+    case OPTION_NUMBER: *(int *) field = atoi(value); break;
+    case OPTION_FLAG:   *(int *) field = 1; break;
+    case OPTION_SIZE:   return sscanf(value, "%dx%d", &options->width, &options->height) == 2;
+    }
+    return true;
+}
+
+/* False for an unknown option, one missing its value, or a --size that is not WxH. */
+static bool parse_options(int argc, char **argv, struct options *options)
+{
+    for (int argument = 1; argument < argc; argument++) {
+        const struct option_rule *rule = find_option(argv[argument]);
+        const char *value = argument + 1 < argc ? argv[argument + 1] : NULL;
+        if (!rule || (rule->kind != OPTION_FLAG && !value)) return false;
+        if (!set_option(options, rule, value)) return false;
+        if (rule->kind != OPTION_FLAG) argument++;
+    }
+    return true;
+}
+
+/* ------------------------------------------------------------ the run --- */
 
 static void apply_files(const char *files[4])
 {
@@ -502,40 +495,83 @@ static void apply_files(const char *files[4])
     if (files[3]) arm_set_scroll_id(files[3]);
 }
 
+/* Written after arm_prepare() and before anything is built, so what lands on
+ * disk is exactly the bytes this run renders. */
+static void dump_document(const char *path)
+{
+    if (!path) return;
+    const char *document = arm_document();
+    FILE *file = document ? fopen(path, "w") : NULL;
+    if (file) { fputs(document, file); fclose(file); }
+}
+
+static void run_follow_up(const struct options *options)
+{
+    const char *operation = options->operation;
+    if (!strcmp(operation, "update")) run_update(options->iterations);
+    else if (!strcmp(operation, "idle")) run_idle(options->iterations);
+    else if (!strcmp(operation, "swap")) run_swap(options->swap_screen, options->swap_count);
+    else if (!strcmp(operation, "scroll")) run_scroll(options->iterations, options->scroll_pixels);
+    else if (!strncmp(operation, "sheet", 5)) run_sheet(options->scroll_pixels, !strcmp(operation, "sheet-covered"));
+}
+
+static void run_operation(const struct options *options, cmp_screen_t screen)
+{
+    if (!strcmp(options->operation, "cycle")) {
+        run_cycle(options->cycles);
+        return;
+    }
+    if (!strcmp(options->operation, "ladder")) {
+        run_ladder(screen, options->item_count);
+        return;
+    }
+    bench_build();
+    /* Before settle(), and that ordering is the whole point: settle()
+     * runs lv_timer_handler(), which would do any owed layout and erase
+     * the evidence. */
+    region_settled("build");
+    settle(1000);
+    pool("built");
+    heap("built");
+    bench_draw();
+    pool("drawn");
+    run_follow_up(options);
+    printf("@@NODES {\"nodes\":%d}\n", arm_nodes());
+}
+
+/* The exit code: 4 when a requested file cannot be written. */
+static int write_outputs(const char *framebuffer_path, const char *png_path)
+{
+    if (framebuffer_path) {
+        const size_t pixels = (size_t) s_w * (size_t) s_h;
+        FILE *file = fopen(framebuffer_path, "wb");
+        if (!file) { fprintf(stderr, "cannot write %s\n", framebuffer_path); return 4; }
+        fwrite(s_rgb, 3, pixels, file);
+        fclose(file);
+        printf("@@FB {\"path\":\"%s\",\"bytes\":%zu}\n", framebuffer_path, pixels * 3);
+    }
+    if (png_path && !png_write_rgb(png_path, s_rgb, s_w, s_h)) {
+        fprintf(stderr, "cannot write %s\n", png_path);
+        return 4;
+    }
+    fflush(stdout);
+    return 0;
+}
+
 int main(int argc, char **argv)
 {
-    const char *screen_s = "value", *fb = NULL, *png = NULL, *op = "build";
-    int n = 12, w = 480, h = 320, iters = 1, cycles = 10, scroll_px = 40, tree = 0;
-    const char *swap_to = "grid", *files[4] = { NULL };   /* file_arg()'s */
-    int swap_n = 24, hoist = 0;
-    const char *dump_doc = NULL;
-
-    for (int i = 1; i < argc; i++) {
-        const char *a = argv[i];
-        if (!strcmp(a, "--screen") && i + 1 < argc)      screen_s = argv[++i];
-        else if (!strcmp(a, "--n") && i + 1 < argc)      n = atoi(argv[++i]);
-        else if (!strcmp(a, "--op") && i + 1 < argc)     op = argv[++i];
-        else if (!strcmp(a, "--iters") && i + 1 < argc)  iters = atoi(argv[++i]);
-        else if (!strcmp(a, "--cycles") && i + 1 < argc) cycles = atoi(argv[++i]);
-        else if (!strcmp(a, "--scroll") && i + 1 < argc) scroll_px = atoi(argv[++i]);
-        else if (!strcmp(a, "--fb") && i + 1 < argc)     fb = argv[++i];
-        else if (!strcmp(a, "--png") && i + 1 < argc)    png = argv[++i];
-        else if (!strcmp(a, "--tree"))                  tree = 1;
-        else if (!strcmp(a, "--swap-to") && i + 1 < argc) swap_to = argv[++i];
-        else if (!strcmp(a, "--swap-n") && i + 1 < argc)  swap_n = atoi(argv[++i]);
-        else if (i + 1 < argc && file_arg(a, argv[i + 1], files)) i++;
-        else if (!strcmp(a, "--hoist"))                  hoist = 1;
-        else if (!strcmp(a, "--dump-doc") && i + 1 < argc) dump_doc = argv[++i];
-        else if (!strcmp(a, "--size") && i + 1 < argc) {
-            if (sscanf(argv[++i], "%dx%d", &w, &h) != 2) { usage(); return 2; }
-        } else { usage(); return 2; }
-    }
-    cmp_screen_t screen = screen_of(screen_s);
+    struct options options = {
+        .screen_name = "value", .operation = "build", .swap_screen = "grid",
+        .item_count = 12, .width = 480, .height = 320, .iterations = 1,
+        .cycles = 10, .scroll_pixels = 40, .swap_count = 24,
+    };
+    if (!parse_options(argc, argv, &options)) { usage(); return 2; }
+    cmp_screen_t screen = screen_of(options.screen_name);
 
     heap("pre_lv");
     lv_init();
     lv_tick_set_cb(tick_cb);
-    display_open(w, h);
+    display_open(options.width, options.height);
     host_clock_set_us(0);
     pool("boot");
     heap("boot");
@@ -548,91 +584,22 @@ int main(int argc, char **argv)
     pool("init");
     heap("init");
 
-    arm_set_hoist(hoist != 0);
-    apply_files(files);
-    arm_prepare(screen, n);
+    arm_set_hoist(options.hoist != 0);
+    apply_files(options.files);
+    arm_prepare(screen, options.item_count);
     heap("prepared");
     /* From here the peak is this run's operations, not the fixture's. */
     cmp_heap_mark();
-
-    if (dump_doc) {
-        /* Written after arm_prepare() and before anything is built, so what
-         * lands on disk is exactly the bytes this run renders. */
-        const char *d = arm_document();
-        if (d) {
-            FILE *f = fopen(dump_doc, "w");
-            if (f) { fputs(d, f); fclose(f); }
-        }
-    }
+    dump_document(options.dump_path);
 
     printf("@@ARM {\"arm\":\"%s\",\"screen\":\"%s\",\"n\":%d,\"w\":%d,\"h\":%d,"
-           "\"op\":\"%s\",\"iters\":%d}\n", arm_name(), screen_s, n, w, h, op, iters);
+           "\"op\":\"%s\",\"iters\":%d}\n", arm_name(), options.screen_name, options.item_count,
+           options.width, options.height, options.operation, options.iterations);
 
-    if (!strcmp(op, "cycle")) {
-        run_cycle(cycles);
-    } else if (!strcmp(op, "ladder")) {
-        run_ladder(screen, n);
-    } else {
-        bench_build();
-        /* Before settle(), and that ordering is the whole point: settle()
-         * runs lv_timer_handler(), which would do any owed layout and erase
-         * the evidence. */
-        region_settled("build");
-        settle(1000);
-        pool("built");
-        heap("built");
-        bench_draw();
-        pool("drawn");
-
-        if (!strcmp(op, "update")) {
-            for (int i = 0; i < iters; i++) bench_update(i + 1);
-            region_settled("update");
-            settle(2000);
-            pool("updated");
-            heap("updated");
-            bench_draw();
-        } else if (!strcmp(op, "idle")) {
-            run_idle(iters);
-        } else if (!strcmp(op, "swap")) {
-            /* The peak is reset immediately before, so what comes back is the
-             * high-water of the swap alone - which for a renderer that parses
-             * the incoming document before releasing the outgoing one is
-             * strictly higher than either screen's resting cost. */
-            cmp_heap_mark();
-            bench_swap(screen_of(swap_to), swap_n);
-            settle(2000);
-            pool("swapped");
-            heap("swapped");
-            bench_draw();
-        } else if (!strcmp(op, "scroll")) {
-            for (int i = 0; i < iters; i++) bench_scroll(scroll_px);
-            region_settled("scroll");
-            settle(2000);
-            pool("scrolled");
-            heap("scrolled");
-            bench_draw();
-        } else if (!strncmp(op, "sheet", 5)) {
-            run_sheet(scroll_px, !strcmp(op, "sheet-covered"));
-        }
-        printf("@@NODES {\"nodes\":%d}\n", arm_nodes());
-    }
+    run_operation(&options, screen);
 
     pool("end");
     heap("end");
-    if (tree) cmp_dump_tree();
-
-    if (fb) {
-        FILE *f = fopen(fb, "wb");
-        if (!f) { fprintf(stderr, "cannot write %s\n", fb); return 4; }
-        fwrite(s_rgb, 3, (size_t) s_w * s_h, f);
-        fclose(f);
-        printf("@@FB {\"path\":\"%s\",\"bytes\":%zu}\n", fb,
-               (size_t) s_w * s_h * 3);
-    }
-    if (png && !png_write_rgb(png, s_rgb, s_w, s_h)) {
-        fprintf(stderr, "cannot write %s\n", png);
-        return 4;
-    }
-    fflush(stdout);
-    return 0;
+    if (options.tree) cmp_dump_tree();
+    return write_outputs(options.framebuffer_path, options.png_path);
 }

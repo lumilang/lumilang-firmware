@@ -128,111 +128,130 @@ static void check_string(const luminode_doc_t *d, uint16_t f, const char *cs, in
     check_unescaped_string_span(d, f, n, buf, where);
 }
 
-static void same(const cJSON *c, const luminode_doc_t *d, uint16_t f, const char *where)
+static void same(const cJSON *expected, const luminode_doc_t *document, uint16_t node, const char *where);
+
+/* The member's own name, as the DOCUMENT spelled it. For a key the schema
+ * knows this is a generated string and for one it does not it is a span
+ * into the text - and the test must not be able to tell, because SPEC.md
+ * section 10 promises a name either way. */
+static void same_name(const cJSON *expected, const luminode_doc_t *document, uint16_t node, const char *where)
+{
+    char name_copy[256];
+    const char *cjson_name = expected->string;
+    int name_length = luminode_key_copy(document, node, name_copy, sizeof name_copy);
+    if (cjson_name || name_length >= 0) {
+        ok(cjson_name && name_length >= 0 && strlen(cjson_name) == (size_t) name_length
+           && !memcmp(cjson_name, name_copy, (size_t) name_length),
+           "%s: name \"%s\" against \"%s\"", where,
+           cjson_name ? cjson_name : "(null)", name_length >= 0 ? name_copy : "(null)");
+    }
+    /* An UNescaped name must also be readable as a bare span - that is
+     * the common path and it must never need the copy. */
+    if (cjson_name && !(luminode_flags(document, node) & LUMINODE_F_KEY_ESC)) {
+        unsigned span_length = 0;
+        const char *span = luminode_key_span(document, node, &span_length);
+        ok(span && strlen(cjson_name) == span_length && !memcmp(cjson_name, span, span_length),
+           "%s: the raw key span disagrees with the name", where);
+    }
+}
+
+static void same_string(const cJSON *expected, const luminode_doc_t *document, uint16_t node, const char *where)
+{
+    char copy[4096];
+    int length = luminode_str_copy(document, node, copy, sizeof copy);
+    const char *text = expected->valuestring;
+    ok(length >= 0, "%s: luminode_str_copy refused a string cJSON accepted", where);
+    if (length >= 0) check_string(document, node, text, length, copy, where);
+}
+
+static void same_number(const cJSON *expected, const luminode_doc_t *document, uint16_t node, const char *where)
+{
+    unsigned span_length = 0;
+    const char *span = luminode_span(document, node, &span_length);
+    char digits[64];
+    ok(span && span_length < sizeof digits, "%s: a number span is unreadable", where);
+    if (!span || span_length >= sizeof digits) return;
+    memcpy(digits, span, span_length); digits[span_length] = 0;
+    /* Exact, not epsilon: both ends run the same strtod over the same
+     * digits, so anything but bit-equality is a real difference. */
+    ok(expected->valuedouble == strtod(digits, NULL),
+       "%s: number %.17g against %s", where, expected->valuedouble, digits);
+}
+
+/* Whether `member` is the first of its name in `object`: JSON permits a duplicate and both sides resolve to the first. */
+static int first_with_name(const cJSON *object, const cJSON *member)
+{
+    for (const cJSON *earlier = object->child; earlier && earlier != member; earlier = earlier->next)
+        if (earlier->string && !strcmp(earlier->string, member->string)) return 0;
+    return 1;
+}
+
+/* The lookup path agrees with the walk. `luminode_get()` by key id is the
+ * operation this whole representation exists for, so agreeing "by walk" is
+ * not enough. */
+static void same_lookups(const cJSON *expected, const luminode_doc_t *document, uint16_t node, const char *where)
+{
+    int position = 0;
+    for (const cJSON *member = expected->child; member; member = member->next, position++) {
+        if (!member->string) continue;
+        int id = lumilang_key_id(member->string, (unsigned) strlen(member->string));
+        if (id == LUMIK_UNKNOWN) continue;   /* every unknown shares one id */
+        if (!first_with_name(expected, member)) continue;
+        uint16_t by_id = luminode_get(document, node, id);
+        uint16_t by_walk = luminode_first(document, node);
+        for (int step = 0; step < position; step++) by_walk = luminode_next(document, by_walk);
+        ok(by_id == by_walk, "%s: get(%s) reaches %u, not %u",
+           where, member->string, by_id, by_walk);
+    }
+}
+
+static void same_children(const cJSON *expected, const luminode_doc_t *document, uint16_t node, int want, const char *where)
 {
     char path[512];
+    int cjson_count = cJSON_GetArraySize(expected);
+    unsigned luminode_count = luminode_len(document, node);
+    ok((unsigned) cjson_count == luminode_count, "%s: %d children against %u", where, cjson_count, luminode_count);
+    if ((unsigned) cjson_count != luminode_count) return;
+
+    /* In order. lumilang's `children` and `each` both depend on document
+     * order, so a set-equal comparison would not see a reversal. */
+    int position = 0;
+    uint16_t luminode_child = luminode_first(document, node);
+    for (const cJSON *child = expected->child; child; child = child->next, luminode_child = luminode_next(document, luminode_child), position++) {
+        if (want == LUMIN_OBJECT && child->string)
+            snprintf(path, sizeof path, "%s/%s", where, child->string);
+        else
+            snprintf(path, sizeof path, "%s/%d", where, position);
+        same(child, document, luminode_child, path);
+    }
+    ok(luminode_child == 0, "%s: luminode has more children than cJSON", where);
+    if (want == LUMIN_OBJECT) same_lookups(expected, document, node, where);
+}
+
+static void same(const cJSON *c, const luminode_doc_t *d, uint16_t f, const char *where)
+{
     int want = want_type(c), got = luminode_type(d, f);
 
     if (want == LUMIN_INT && got == LUMIN_NUMBER) want = LUMIN_NUMBER;   /* not an integer */
     ok(want == got, "%s: type %d against %d", where, want, got);
     if (want != got) return;
 
-    /* The member's own name, as the DOCUMENT spelled it. For a key the schema
-     * knows this is a generated string and for one it does not it is a span
-     * into the text - and the test must not be able to tell, because SPEC.md
-     * section 10 promises a name either way. */
-    {
-        char kbuf[256];
-        const char *cname = c->string;
-        int kn = luminode_key_copy(d, f, kbuf, sizeof kbuf);
-        if (cname || kn >= 0) {
-            ok(cname && kn >= 0 && strlen(cname) == (size_t) kn
-               && !memcmp(cname, kbuf, (size_t) kn),
-               "%s: name \"%s\" against \"%s\"", where,
-               cname ? cname : "(null)", kn >= 0 ? kbuf : "(null)");
-        }
-        /* An UNescaped name must also be readable as a bare span - that is
-         * the common path and it must never need the copy. */
-        if (cname && !(luminode_flags(d, f) & LUMINODE_F_KEY_ESC)) {
-            unsigned fl = 0;
-            const char *fs = luminode_key_span(d, f, &fl);
-            ok(fs && strlen(cname) == fl && !memcmp(cname, fs, fl),
-               "%s: the raw key span disagrees with the name", where);
-        }
-    }
-
+    same_name(c, d, f, where);
     switch (want) {
-    case LUMIN_STRING: {
-        char buf[4096];
-        int n = luminode_str_copy(d, f, buf, sizeof buf);
-        const char *cs = c->valuestring;
-        ok(n >= 0, "%s: luminode_str_copy refused a string cJSON accepted", where);
-        if (n >= 0) check_string(d, f, cs, n, buf, where);
+    case LUMIN_STRING:
+        same_string(c, d, f, where);
         break;
-    }
-    case LUMIN_INT: {
-        double cn = c->valuedouble;
-        ok(cn == (double) luminode_int(d, f),
-           "%s: integer %.17g against %d", where, cn, luminode_int(d, f));
+    case LUMIN_INT:
+        ok(c->valuedouble == (double) luminode_int(d, f),
+           "%s: integer %.17g against %d", where, c->valuedouble, luminode_int(d, f));
         break;
-    }
-    case LUMIN_NUMBER: {
-        unsigned sl = 0;
-        const char *sp = luminode_span(d, f, &sl);
-        char tmp[64];
-        ok(sp && sl < sizeof tmp, "%s: a number span is unreadable", where);
-        if (!sp || sl >= sizeof tmp) break;
-        memcpy(tmp, sp, sl); tmp[sl] = 0;
-        /* Exact, not epsilon: both ends run the same strtod over the same
-         * digits, so anything but bit-equality is a real difference. */
-        ok(c->valuedouble == strtod(tmp, NULL),
-           "%s: number %.17g against %s", where, c->valuedouble, tmp);
+    case LUMIN_NUMBER:
+        same_number(c, d, f, where);
         break;
-    }
     case LUMIN_OBJECT:
-    case LUMIN_ARRAY: {
-        int cn = cJSON_GetArraySize(c);
-        unsigned fn = luminode_len(d, f);
-        ok((unsigned) cn == fn, "%s: %d children against %u", where, cn, fn);
-        if ((unsigned) cn != fn) break;
-
-        /* In order. lumilang's `children` and `each` both depend on document
-         * order, so a set-equal comparison would not see a reversal. */
-        int i = 0;
-        uint16_t fk = luminode_first(d, f);
-        for (const cJSON *ck = c->child; ck; ck = ck->next, fk = luminode_next(d, fk), i++) {
-            if (want == LUMIN_OBJECT && ck->string)
-                snprintf(path, sizeof path, "%s/%s", where, ck->string);
-            else
-                snprintf(path, sizeof path, "%s/%d", where, i);
-            same(ck, d, fk, path);
-        }
-        ok(fk == 0, "%s: luminode has more children than cJSON", where);
-
-        /* And the lookup path agrees with the walk. `luminode_get()` by key id
-         * is the operation this whole representation exists for, so agreeing
-         * "by walk" is not enough. */
-        if (want == LUMIN_OBJECT) {
-            i = 0;
-            for (const cJSON *ck = c->child; ck; ck = ck->next, i++) {
-                if (!ck->string) continue;
-                int id = lumilang_key_id(ck->string, (unsigned) strlen(ck->string));
-                if (id == LUMIK_UNKNOWN) continue;   /* every unknown shares one id */
-                /* Only for the FIRST member with this key: JSON permits a
-                 * duplicate and both sides resolve to the first. */
-                int first = 1;
-                for (const cJSON *e = c->child; e && e != ck; e = e->next)
-                    if (e->string && !strcmp(e->string, ck->string)) first = 0;
-                if (!first) continue;
-                uint16_t byid = luminode_get(d, f, id);
-                uint16_t bywalk = luminode_first(d, f);
-                for (int j = 0; j < i; j++) bywalk = luminode_next(d, bywalk);
-                ok(byid == bywalk, "%s: get(%s) reaches %u, not %u",
-                   where, ck->string, byid, bywalk);
-            }
-        }
+    case LUMIN_ARRAY:
+        same_children(c, d, f, want, where);
         break;
-    }
     default:
         break;
     }
@@ -382,42 +401,54 @@ static char *keep(const char *s)
     return c;
 }
 
+#define MAX_DOCUMENTS 512
+
+/* The documents one level below `directory`, as kept paths added to names[]. */
+static void collect_below(const char *directory, char *names[], int *count)
+{
+    DIR *handle = opendir(directory);
+    if (!handle) return;
+    struct dirent *entry;
+    while ((entry = readdir(handle)) && *count < MAX_DOCUMENTS) {
+        if (entry->d_name[0] == '.') continue;
+        if (!is_document(entry->d_name)) continue;
+        char path[512];
+        if (!join(path, sizeof path, directory, entry->d_name)) continue;
+        char *kept = keep(path);
+        if (kept) names[(*count)++] = kept;
+    }
+    closedir(handle);
+}
+
+static int by_name(const void *left, const void *right)
+{
+    return strcmp(*(char *const *) left, *(char *const *) right);
+}
+
 static void walk_dir(const char *dir)
 {
-    DIR *dh = opendir(dir);
-    if (!dh) return;
-    char path[512];
-    struct dirent *e;
-    char *names[512];
-    int n = 0;
-    while ((e = readdir(dh)) && n < 512) {
-        if (e->d_name[0] == '.') continue;
-        if (!join(path, sizeof path, dir, e->d_name)) continue;
-        if (is_document(e->d_name)) {
-            char *c = keep(path);
-            if (c) names[n++] = c;
+    DIR *handle = opendir(dir);
+    if (!handle) return;
+    char *names[MAX_DOCUMENTS];
+    int count = 0;
+    struct dirent *entry;
+    while ((entry = readdir(handle)) && count < MAX_DOCUMENTS) {
+        if (entry->d_name[0] == '.') continue;
+        char path[512];
+        if (!join(path, sizeof path, dir, entry->d_name)) continue;
+        if (!is_document(entry->d_name)) {
+            collect_below(path, names, &count);
             continue;
         }
-        DIR *sub = opendir(path);
-        if (!sub) continue;
-        struct dirent *se;
-        while ((se = readdir(sub)) && n < 512) {
-            if (se->d_name[0] == '.') continue;
-            if (!is_document(se->d_name)) continue;
-            char p2[512];
-            if (!join(p2, sizeof p2, path, se->d_name)) continue;
-            char *c = keep(p2);
-            if (c) names[n++] = c;
-        }
-        closedir(sub);
+        char *kept = keep(path);
+        if (kept) names[count++] = kept;
     }
-    closedir(dh);
-    for (int i = 0; i < n; i++)
-        for (int j = i + 1; j < n; j++)
-            if (strcmp(names[i], names[j]) > 0) {
-                char *t = names[i]; names[i] = names[j]; names[j] = t;
-            }
-    for (int i = 0; i < n; i++) { one_document(names[i]); free(names[i]); }
+    closedir(handle);
+    qsort(names, (size_t) count, sizeof names[0], by_name);
+    for (int document_index = 0; document_index < count; document_index++) {
+        one_document(names[document_index]);
+        free(names[document_index]);
+    }
 }
 
 /* ------------------------------------------------------- the hard cases --- */

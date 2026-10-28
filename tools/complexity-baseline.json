@@ -84,33 +84,9 @@
    21,
    405
   ],
-  "panel/test/lvglcmp/cmp_main.c::main": [
-   48,
-   134
-  ],
-  "panel/test/lvglcmp/run.py::main": [
-   25,
-   109
-  ],
-  "panel/test/lvglcmp/suite.py::markdown": [
-   16,
-   127
-  ],
-  "panel/test/lvglcmp/suite.py::run": [
-   20,
-   57
-  ],
   "panel/test/test_dma_chunk.c::property": [
    20,
    79
-  ],
-  "panel/test/test_luminode.c::same": [
-   38,
-   109
-  ],
-  "panel/test/test_luminode.c::walk_dir": [
-   19,
-   37
   ],
   "panel/tools/espsim.py::cmd_bridge": [
    19,
@@ -487,16 +463,12 @@
   "tools/treecheck.py::faults": [
    29,
    69
-  ],
-  "tools/wasmsim/wasmrun.c::main": [
-   19,
-   69
   ]
  },
  "gate": {
   "ccn": 15,
   "length": 100
  },
- "measured": 25084,
+ "measured": 25118,
  "why": "Today's complexity, so that tomorrow's may not be worse. See tools/complexcheck.py. These numbers may only go down."
 }

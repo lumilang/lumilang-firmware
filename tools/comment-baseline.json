@@ -480,27 +480,21 @@
    "lines": 46,
    "words": 473
   },
-  "lumilang/render_harness/render_harness.c::3f6f149d7f": {
-   "file": "lumilang/render_harness/render_harness.c",
-   "line": 1,
-   "lines": 103,
-   "words": 972
-  },
   "lumilang/render_harness/render_harness.c::810c8fae3a": {
    "file": "lumilang/render_harness/render_harness.c",
-   "line": 254,
+   "line": 163,
    "lines": 14,
    "words": 158
   },
   "lumilang/render_harness/render_harness.c::b51c59916a": {
    "file": "lumilang/render_harness/render_harness.c",
-   "line": 235,
+   "line": 144,
    "lines": 15,
    "words": 185
   },
   "lumilang/render_harness/render_harness.c::b9b0a689d7": {
    "file": "lumilang/render_harness/render_harness.c",
-   "line": 276,
+   "line": 185,
    "lines": 38,
    "words": 377
   },
@@ -1997,48 +1991,6 @@
    "line": 24,
    "lines": 9,
    "words": 102
-  },
-  "panel/test/lvglcmp/cmp_main.c::060dffcc80": {
-   "file": "panel/test/lvglcmp/cmp_main.c",
-   "line": 199,
-   "lines": 19,
-   "words": 214
-  },
-  "panel/test/lvglcmp/cmp_main.c::8f8aa575ad": {
-   "file": "panel/test/lvglcmp/cmp_main.c",
-   "line": 278,
-   "lines": 60,
-   "words": 635
-  },
-  "panel/test/lvglcmp/cmp_main.c::9e180c2757": {
-   "file": "panel/test/lvglcmp/cmp_main.c",
-   "line": 223,
-   "lines": 22,
-   "words": 204
-  },
-  "panel/test/lvglcmp/cmp_main.c::ba484d432b": {
-   "file": "panel/test/lvglcmp/cmp_main.c",
-   "line": 118,
-   "lines": 15,
-   "words": 195
-  },
-  "panel/test/lvglcmp/cmp_main.c::e31f3b180b": {
-   "file": "panel/test/lvglcmp/cmp_main.c",
-   "line": 29,
-   "lines": 12,
-   "words": 138
-  },
-  "panel/test/lvglcmp/cmp_main.c::eabc76eec0": {
-   "file": "panel/test/lvglcmp/cmp_main.c",
-   "line": 442,
-   "lines": 18,
-   "words": 185
-  },
-  "panel/test/lvglcmp/cmp_main.c::fbbe1bd452": {
-   "file": "panel/test/lvglcmp/cmp_main.c",
-   "line": 1,
-   "lines": 20,
-   "words": 180
   },
   "panel/test/lvglcmp/cmp_tree.c::3af7e6eee7": {
    "file": "panel/test/lvglcmp/cmp_tree.c",
@@ -4979,15 +4931,9 @@
    "line": 1,
    "lines": 24,
    "words": 236
-  },
-  "tools/wasmsim/wasmrun.c::5ef015db33": {
-   "file": "tools/wasmsim/wasmrun.c",
-   "line": 1,
-   "lines": 21,
-   "words": 203
   }
  },
  "gate_words": 100,
- "measured": 5233,
+ "measured": 5231,
  "why": "Today's over-long comments, so that tomorrow's may not add more. See tools/commentcheck.py. These may only go down."
 }
