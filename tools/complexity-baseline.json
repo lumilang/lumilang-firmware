@@ -12,37 +12,9 @@
    19,
    55
   ],
-  "lumilang/displaysim.py::_profiles": [
-   1,
-   323
-  ],
-  "lumilang/displaysim.py::cmd_tokens": [
-   16,
-   58
-  ],
   "lumilang/engine/luminode.c::decode": [
    27,
    52
-  ],
-  "lumilang/test_layout.py::main": [
-   18,
-   66
-  ],
-  "lumilang/uicheck.py::__init__": [
-   13,
-   113
-  ],
-  "lumilang/uicheck.py::check_gesture_strips": [
-   16,
-   63
-  ],
-  "lumilang/uicheck.py::main": [
-   16,
-   38
-  ],
-  "lumilang/vivid/vividbench.c::main": [
-   18,
-   88
   ],
   "mcp/device.py::ask": [
    16,
@@ -561,6 +533,6 @@
   "ccn": 15,
   "length": 100
  },
- "measured": 24878,
+ "measured": 24921,
  "why": "Today's complexity, so that tomorrow's may not be worse. See tools/complexcheck.py. These numbers may only go down."
 }

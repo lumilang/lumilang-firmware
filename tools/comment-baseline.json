@@ -402,12 +402,6 @@
    "lines": 16,
    "words": 200
   },
-  "lumilang/displaysim.py::4f0f5cb975": {
-   "file": "lumilang/displaysim.py",
-   "line": 108,
-   "lines": 27,
-   "words": 312
-  },
   "lumilang/engine/lumilang_dump.c::84173b7248": {
    "file": "lumilang/engine/lumilang_dump.c",
    "line": 450,
@@ -570,45 +564,33 @@
    "lines": 10,
    "words": 106
   },
-  "lumilang/uicheck.py::19fd094b65": {
-   "file": "lumilang/uicheck.py",
-   "line": 133,
-   "lines": 12,
-   "words": 129
-  },
-  "lumilang/uicheck.py::3ed716d82d": {
-   "file": "lumilang/uicheck.py",
-   "line": 146,
-   "lines": 9,
-   "words": 112
-  },
   "lumilang/uicheck.py::5c203b2408": {
    "file": "lumilang/uicheck.py",
-   "line": 2174,
+   "line": 2181,
    "lines": 12,
    "words": 156
   },
   "lumilang/uicheck.py::8fe9eb669e": {
    "file": "lumilang/uicheck.py",
-   "line": 1824,
+   "line": 1831,
    "lines": 14,
    "words": 191
   },
   "lumilang/uicheck.py::b3d83cf164": {
    "file": "lumilang/uicheck.py",
-   "line": 474,
+   "line": 476,
    "lines": 9,
    "words": 119
   },
   "lumilang/uicheck.py::de3e9dad71": {
    "file": "lumilang/uicheck.py",
-   "line": 1778,
+   "line": 1785,
    "lines": 18,
    "words": 214
   },
   "lumilang/uicheck.py::ee3064a10e": {
    "file": "lumilang/uicheck.py",
-   "line": 531,
+   "line": 533,
    "lines": 17,
    "words": 166
   },
@@ -5084,6 +5066,6 @@
   }
  },
  "gate_words": 100,
- "measured": 5237,
+ "measured": 5235,
  "why": "Today's over-long comments, so that tomorrow's may not add more. See tools/commentcheck.py. These may only go down."
 }
