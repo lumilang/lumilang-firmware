@@ -1532,6 +1532,41 @@ static void percent_of_length(void)
     ok(wrong == 0, "every hundredth of a percent of every width to 4096 px lands where the double chain put it");
 }
 
+/* A point name (vw, vh, mm, progress) is the evaluator's `/` of two whole numbers, pt_expr_reserved_raw(): the same Q16
+ * number as the double quotient it was before, rounded to the grid. */
+static void point_names_divide(void)
+{
+    uint32_t seed = 3313;
+    long cases = 0, same = 0;
+    lumiexpr_t quotient, rounded;
+    lumiexpr_compile("top / bottom", 12, &quotient);
+    lumiexpr_compile("x", 1, &rounded);
+    fixture_var_t variables[] = { { "top", 0 }, { "bottom", 0 }, { "x", 0 }, { NULL, 0 } };
+    for (int32_t bottom = 1; bottom <= 1536; bottom++) {
+        for (int32_t top = 0; top <= 1536; top += 1 + (bottom & 1)) {
+            variables[0].value = top;
+            variables[1].value = bottom;
+            variables[2].value = (double) top / bottom;
+            cases++;
+            same += lumiexpr_eval(&quotient, 0, 0, 0, lookup_fixture, variables)
+                 == lumiexpr_eval(&rounded, 0, 0, 0, lookup_fixture, variables);
+        }
+    }
+    for (int count = 0; count < 300000; count++) {
+        uint32_t period = next_random(&seed) >> (count % 22), tick = next_random(&seed);
+        if (!period) continue;
+        variables[0].value = tick % period;
+        variables[1].value = period;
+        variables[2].value = (double) (tick % period) / period;
+        cases++;
+        same += lumiexpr_eval(&quotient, 0, 0, 0, lookup_fixture, variables)
+             == lumiexpr_eval(&rounded, 0, 0, 0, lookup_fixture, variables);
+    }
+    lumiexpr_free(&quotient);
+    lumiexpr_free(&rounded);
+    ok(same == cases, "a box ratio or a progress as the evaluator's division is the double quotient rounded to the grid");
+}
+
 static void q16_random(void)
 {
     static const double values[] = { 0, 1, -1, 3, -7, 0.5, -2.5, 4095, 4096, -4096, 8388607, -8388609, 16777215,
@@ -1586,6 +1621,7 @@ int main(void)
     q16_random();
     q16_conversions();
     percent_of_length();
+    point_names_divide();
     dial_offsets();
     decimal_text();
     decimal_reads_match_standard();
