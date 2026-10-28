@@ -63,13 +63,20 @@
   "each-below-crossover/lumilang/ram_doc_peak": 2540,
   "each-below-crossover/lumilang/ram_live": 2887,
   "each-below-crossover/lumilang/ram_peak": 4233,
-  "example-audio_mixer/lumilang/ir": 24059728,
-  "example-audio_mixer/lumilang/pool_max": 46992,
-  "example-audio_mixer/lumilang/pool_used": 46360,
-  "example-audio_mixer/lumilang/ram_doc_live": 27713,
-  "example-audio_mixer/lumilang/ram_doc_peak": 28789,
-  "example-audio_mixer/lumilang/ram_live": 40532,
-  "example-audio_mixer/lumilang/ram_peak": 41608,
+  "example-audio_mixer/lumilang/ir": 20794183,
+  "example-audio_mixer/lumilang/pool_max": 46032,
+  "example-audio_mixer/lumilang/pool_used": 45400,
+  "example-audio_mixer/lumilang/ram_doc_live": 26860,
+  "example-audio_mixer/lumilang/ram_doc_peak": 30424,
+  "example-audio_mixer/lumilang/ram_live": 39679,
+  "example-audio_mixer/lumilang/ram_peak": 43243,
+  "example-backdrops-bezel/lumilang/ir": 1691134,
+  "example-backdrops-bezel/lumilang/pool_max": 16248,
+  "example-backdrops-bezel/lumilang/pool_used": 13424,
+  "example-backdrops-bezel/lumilang/ram_doc_live": 309292,
+  "example-backdrops-bezel/lumilang/ram_doc_peak": 313938,
+  "example-backdrops-bezel/lumilang/ram_live": 312571,
+  "example-backdrops-bezel/lumilang/ram_peak": 317217,
   "example-bar-progress/lumilang/ir": 1514930,
   "example-bar-progress/lumilang/pool_max": 9952,
   "example-bar-progress/lumilang/pool_used": 9144,
@@ -273,13 +280,20 @@
   "example-line-gauge/lumilang/ram_doc_peak": 2432,
   "example-line-gauge/lumilang/ram_live": 4657,
   "example-line-gauge/lumilang/ram_peak": 5220,
-  "example-mixer/lumilang/ir": 7970278,
-  "example-mixer/lumilang/pool_max": 22784,
-  "example-mixer/lumilang/pool_used": 22024,
-  "example-mixer/lumilang/ram_doc_live": 7046,
-  "example-mixer/lumilang/ram_doc_peak": 8294,
-  "example-mixer/lumilang/ram_live": 18154,
-  "example-mixer/lumilang/ram_peak": 19238,
+  "example-mixer/lumilang/ir": 6815724,
+  "example-mixer/lumilang/pool_max": 21280,
+  "example-mixer/lumilang/pool_used": 20512,
+  "example-mixer/lumilang/ram_doc_live": 7933,
+  "example-mixer/lumilang/ram_doc_peak": 10281,
+  "example-mixer/lumilang/ram_live": 19041,
+  "example-mixer/lumilang/ram_peak": 21389,
+  "example-physical_controls-amp/lumilang/ir": 21129985,
+  "example-physical_controls-amp/lumilang/pool_max": 44880,
+  "example-physical_controls-amp/lumilang/pool_used": 44240,
+  "example-physical_controls-amp/lumilang/ram_doc_live": 29721,
+  "example-physical_controls-amp/lumilang/ram_doc_peak": 32239,
+  "example-physical_controls-amp/lumilang/ram_live": 72489,
+  "example-physical_controls-amp/lumilang/ram_peak": 75007,
   "example-room_iso/lumilang/ir": 11460277,
   "example-room_iso/lumilang/pool_max": 18648,
   "example-room_iso/lumilang/pool_used": 17960,
@@ -301,13 +315,13 @@
   "example-room_scene/lumilang/ram_doc_peak": 10952,
   "example-room_scene/lumilang/ram_live": 24004,
   "example-room_scene/lumilang/ram_peak": 25232,
-  "example-scale-gauge/lumilang/ir": 1229451,
-  "example-scale-gauge/lumilang/pool_max": 9664,
-  "example-scale-gauge/lumilang/pool_used": 8856,
-  "example-scale-gauge/lumilang/ram_doc_live": 463,
-  "example-scale-gauge/lumilang/ram_doc_peak": 2152,
-  "example-scale-gauge/lumilang/ram_live": 1728,
-  "example-scale-gauge/lumilang/ram_peak": 3417,
+  "example-scale-gauge/lumilang/ir": 1438219,
+  "example-scale-gauge/lumilang/pool_max": 8544,
+  "example-scale-gauge/lumilang/pool_used": 7736,
+  "example-scale-gauge/lumilang/ram_doc_live": 2212,
+  "example-scale-gauge/lumilang/ram_doc_peak": 3726,
+  "example-scale-gauge/lumilang/ram_live": 3477,
+  "example-scale-gauge/lumilang/ram_peak": 4991,
   "example-slider/lumilang/ir": 1652633,
   "example-slider/lumilang/pool_max": 10640,
   "example-slider/lumilang/pool_used": 9984,
@@ -322,6 +336,13 @@
   "example-sonos_mixer/lumilang/ram_doc_peak": 42451,
   "example-sonos_mixer/lumilang/ram_live": 56093,
   "example-sonos_mixer/lumilang/ram_peak": 56813,
+  "example-std-instrument/lumilang/ir": 6982029,
+  "example-std-instrument/lumilang/pool_max": 29808,
+  "example-std-instrument/lumilang/pool_used": 28032,
+  "example-std-instrument/lumilang/ram_doc_live": 11680,
+  "example-std-instrument/lumilang/ram_doc_peak": 19086,
+  "example-std-instrument/lumilang/ram_live": 24737,
+  "example-std-instrument/lumilang/ram_peak": 32143,
   "example-sunburst-tri/lumilang/ir": 2612104,
   "example-sunburst-tri/lumilang/pool_max": 16312,
   "example-sunburst-tri/lumilang/pool_used": 14584,
@@ -413,6 +434,66 @@
   "keypad-hoisted/raw/ram_doc_peak": 0,
   "keypad-hoisted/raw/ram_live": 0,
   "keypad-hoisted/raw/ram_peak": 0,
+  "knurl121-build/lumilang/diff_px": 1683,
+  "knurl121-build/lumilang/ir": 630107,
+  "knurl121-build/lumilang/pool_max": 11064,
+  "knurl121-build/lumilang/pool_used": 8136,
+  "knurl121-build/lumilang/ram_doc_live": 1074,
+  "knurl121-build/lumilang/ram_doc_peak": 5728,
+  "knurl121-build/lumilang/ram_live": 1074,
+  "knurl121-build/lumilang/ram_peak": 5728,
+  "knurl121-build/raw/ir": 278813,
+  "knurl121-build/raw/pool_max": 10480,
+  "knurl121-build/raw/pool_used": 7528,
+  "knurl121-build/raw/ram_doc_live": 0,
+  "knurl121-build/raw/ram_doc_peak": 0,
+  "knurl121-build/raw/ram_live": 0,
+  "knurl121-build/raw/ram_peak": 0,
+  "knurl121-draw/lumilang/diff_px": 1683,
+  "knurl121-draw/lumilang/ir": 5657795,
+  "knurl121-draw/lumilang/pool_max": 11064,
+  "knurl121-draw/lumilang/pool_used": 8136,
+  "knurl121-draw/lumilang/ram_doc_live": 1074,
+  "knurl121-draw/lumilang/ram_doc_peak": 5728,
+  "knurl121-draw/lumilang/ram_live": 1074,
+  "knurl121-draw/lumilang/ram_peak": 5728,
+  "knurl121-draw/raw/ir": 5919774,
+  "knurl121-draw/raw/pool_max": 10480,
+  "knurl121-draw/raw/pool_used": 7528,
+  "knurl121-draw/raw/ram_doc_live": 0,
+  "knurl121-draw/raw/ram_doc_peak": 0,
+  "knurl121-draw/raw/ram_live": 0,
+  "knurl121-draw/raw/ram_peak": 0,
+  "knurl121-redraw/lumilang/diff_px": 1683,
+  "knurl121-redraw/lumilang/ir": 5556564,
+  "knurl121-redraw/lumilang/pool_max": 11064,
+  "knurl121-redraw/lumilang/pool_used": 8136,
+  "knurl121-redraw/lumilang/ram_doc_live": 1074,
+  "knurl121-redraw/lumilang/ram_doc_peak": 5728,
+  "knurl121-redraw/lumilang/ram_live": 1074,
+  "knurl121-redraw/lumilang/ram_peak": 5728,
+  "knurl121-redraw/raw/ir": 5832914,
+  "knurl121-redraw/raw/pool_max": 10480,
+  "knurl121-redraw/raw/pool_used": 7528,
+  "knurl121-redraw/raw/ram_doc_live": 0,
+  "knurl121-redraw/raw/ram_doc_peak": 0,
+  "knurl121-redraw/raw/ram_live": 0,
+  "knurl121-redraw/raw/ram_peak": 0,
+  "knurl121x4-build/lumilang/diff_px": 4556,
+  "knurl121x4-build/lumilang/ir": 1576220,
+  "knurl121x4-build/lumilang/pool_max": 10736,
+  "knurl121x4-build/lumilang/pool_used": 9248,
+  "knurl121x4-build/lumilang/ram_doc_live": 2161,
+  "knurl121x4-build/lumilang/ram_doc_peak": 20541,
+  "knurl121x4-build/lumilang/ram_live": 2161,
+  "knurl121x4-build/lumilang/ram_peak": 20541,
+  "knurl121x4-build/raw/ir": 707210,
+  "knurl121x4-build/raw/pool_max": 10016,
+  "knurl121x4-build/raw/pool_used": 8504,
+  "knurl121x4-build/raw/ram_doc_live": 0,
+  "knurl121x4-build/raw/ram_doc_peak": 0,
+  "knurl121x4-build/raw/ram_live": 0,
+  "knurl121x4-build/raw/ram_peak": 0,
   "list-build/lumilang/ir": 2702698,
   "list-build/lumilang/pool_max": 14080,
   "list-build/lumilang/pool_used": 13352,
@@ -476,6 +557,66 @@
   "pool-worst/raw/ram_doc_peak": 0,
   "pool-worst/raw/ram_live": 0,
   "pool-worst/raw/ram_peak": 0,
+  "scale41-build/lumilang/diff_px": 2519,
+  "scale41-build/lumilang/ir": 961428,
+  "scale41-build/lumilang/pool_max": 10696,
+  "scale41-build/lumilang/pool_used": 8120,
+  "scale41-build/lumilang/ram_doc_live": 2051,
+  "scale41-build/lumilang/ram_doc_peak": 4291,
+  "scale41-build/lumilang/ram_live": 2051,
+  "scale41-build/lumilang/ram_peak": 4291,
+  "scale41-build/raw/ir": 278816,
+  "scale41-build/raw/pool_max": 10088,
+  "scale41-build/raw/pool_used": 7512,
+  "scale41-build/raw/ram_doc_live": 0,
+  "scale41-build/raw/ram_doc_peak": 0,
+  "scale41-build/raw/ram_live": 0,
+  "scale41-build/raw/ram_peak": 0,
+  "scale41-draw/lumilang/diff_px": 2519,
+  "scale41-draw/lumilang/ir": 5650280,
+  "scale41-draw/lumilang/pool_max": 10696,
+  "scale41-draw/lumilang/pool_used": 8120,
+  "scale41-draw/lumilang/ram_doc_live": 2051,
+  "scale41-draw/lumilang/ram_doc_peak": 4291,
+  "scale41-draw/lumilang/ram_live": 2051,
+  "scale41-draw/lumilang/ram_peak": 4291,
+  "scale41-draw/raw/ir": 5844595,
+  "scale41-draw/raw/pool_max": 10088,
+  "scale41-draw/raw/pool_used": 7512,
+  "scale41-draw/raw/ram_doc_live": 0,
+  "scale41-draw/raw/ram_doc_peak": 0,
+  "scale41-draw/raw/ram_live": 0,
+  "scale41-draw/raw/ram_peak": 0,
+  "scale41-redraw/lumilang/diff_px": 2519,
+  "scale41-redraw/lumilang/ir": 5415500,
+  "scale41-redraw/lumilang/pool_max": 10696,
+  "scale41-redraw/lumilang/pool_used": 8120,
+  "scale41-redraw/lumilang/ram_doc_live": 2051,
+  "scale41-redraw/lumilang/ram_doc_peak": 4291,
+  "scale41-redraw/lumilang/ram_live": 2051,
+  "scale41-redraw/lumilang/ram_peak": 4291,
+  "scale41-redraw/raw/ir": 5746024,
+  "scale41-redraw/raw/pool_max": 10088,
+  "scale41-redraw/raw/pool_used": 7512,
+  "scale41-redraw/raw/ram_doc_live": 0,
+  "scale41-redraw/raw/ram_doc_peak": 0,
+  "scale41-redraw/raw/ram_live": 0,
+  "scale41-redraw/raw/ram_peak": 0,
+  "scale41x4-build/lumilang/diff_px": 5380,
+  "scale41x4-build/lumilang/ir": 2514968,
+  "scale41x4-build/lumilang/pool_max": 10552,
+  "scale41x4-build/lumilang/pool_used": 9240,
+  "scale41x4-build/lumilang/ram_doc_live": 4372,
+  "scale41x4-build/lumilang/ram_doc_peak": 12920,
+  "scale41x4-build/lumilang/ram_live": 4372,
+  "scale41x4-build/lumilang/ram_peak": 12920,
+  "scale41x4-build/raw/ir": 707222,
+  "scale41x4-build/raw/pool_max": 9808,
+  "scale41x4-build/raw/pool_used": 8496,
+  "scale41x4-build/raw/ram_doc_live": 0,
+  "scale41x4-build/raw/ram_doc_peak": 0,
+  "scale41x4-build/raw/ram_live": 0,
+  "scale41x4-build/raw/ram_peak": 0,
   "screen-swap/lumilang/ir": 10852225,
   "screen-swap/lumilang/pool_max": 41040,
   "screen-swap/lumilang/pool_used": 40280,
@@ -492,10 +633,10 @@
   "screen-swap/raw/ram_peak": 0,
   "section/lumilang/bss": 9472,
   "section/lumilang/data": 53,
-  "section/lumilang/text": 403318,
+  "section/lumilang/text": 420754,
   "section/raw/bss": 876,
   "section/raw/data": 4,
-  "section/raw/text": 4360,
+  "section/raw/text": 5456,
   "sheet-scroll-app-hidden/lumilang/ir": 4580404,
   "sheet-scroll-app-hidden/lumilang/pool_max": 18376,
   "sheet-scroll-app-hidden/lumilang/pool_used": 17152,
@@ -531,6 +672,13 @@
   "shipped-clock/lumilang/ram_doc_peak": 2176,
   "shipped-clock/lumilang/ram_live": 1078,
   "shipped-clock/lumilang/ram_peak": 2791,
+  "shipped-greenglow/lumilang/ir": 1520816,
+  "shipped-greenglow/lumilang/pool_max": 10336,
+  "shipped-greenglow/lumilang/pool_used": 8936,
+  "shipped-greenglow/lumilang/ram_doc_live": 2938,
+  "shipped-greenglow/lumilang/ram_doc_peak": 6354,
+  "shipped-greenglow/lumilang/ram_live": 4809,
+  "shipped-greenglow/lumilang/ram_peak": 8225,
   "shipped-keypad-redraw/lumilang/ir": 159942,
   "shipped-keypad-redraw/lumilang/pool_max": 24416,
   "shipped-keypad-redraw/lumilang/pool_used": 23592,
@@ -567,6 +715,874 @@
   "shipped-remote/lumilang/ram_live": 10700,
   "shipped-remote/lumilang/ram_peak": 11887
  },
- "taken": "2026-10-22T12:18:01Z",
+ "gaps": {
+  "knurl121-build/ir": {
+   "delta": 351294,
+   "lumilang": 630107,
+   "native": 278813,
+   "pr": "#3632 (UI-124)",
+   "ratio": 2.26,
+   "reason": "a scale is a shapes group of repeats LumiLang writes for it, not lv_scale: its build writes and parses the group's text and the parsed document stays in the system heap, where lv_scale keeps every part in the pool"
+  },
+  "knurl121-build/pool_max": {
+   "delta": 584,
+   "lumilang": 11064,
+   "native": 10480,
+   "pr": "#3632 (UI-124)",
+   "ratio": 1.056,
+   "reason": "a scale is a shapes group of repeats LumiLang writes for it, not lv_scale: its build writes and parses the group's text and the parsed document stays in the system heap, where lv_scale keeps every part in the pool"
+  },
+  "knurl121-build/pool_used": {
+   "delta": 608,
+   "lumilang": 8136,
+   "native": 7528,
+   "pr": "#3632 (UI-124)",
+   "ratio": 1.081,
+   "reason": "a scale is a shapes group of repeats LumiLang writes for it, not lv_scale: its build writes and parses the group's text and the parsed document stays in the system heap, where lv_scale keeps every part in the pool"
+  },
+  "knurl121-build/ram_live": {
+   "delta": 1074,
+   "lumilang": 1074,
+   "native": 0,
+   "pr": "#3632 (UI-124)",
+   "ratio": null,
+   "reason": "a scale is a shapes group of repeats LumiLang writes for it, not lv_scale: its build writes and parses the group's text and the parsed document stays in the system heap, where lv_scale keeps every part in the pool"
+  },
+  "knurl121-build/ram_peak": {
+   "delta": 5728,
+   "lumilang": 5728,
+   "native": 0,
+   "pr": "#3632 (UI-124)",
+   "ratio": null,
+   "reason": "a scale is a shapes group of repeats LumiLang writes for it, not lv_scale: its build writes and parses the group's text and the parsed document stays in the system heap, where lv_scale keeps every part in the pool"
+  },
+  "knurl121-draw/ir": {
+   "delta": -261979,
+   "lumilang": 5657795,
+   "native": 5919774,
+   "pr": "#3632 (UI-124)",
+   "ratio": 0.956,
+   "reason": "a scale is a shapes group of repeats LumiLang writes for it, not lv_scale: its build writes and parses the group's text and the parsed document stays in the system heap, where lv_scale keeps every part in the pool"
+  },
+  "knurl121-draw/pool_max": {
+   "delta": 584,
+   "lumilang": 11064,
+   "native": 10480,
+   "pr": "#3632 (UI-124)",
+   "ratio": 1.056,
+   "reason": "a scale is a shapes group of repeats LumiLang writes for it, not lv_scale: its build writes and parses the group's text and the parsed document stays in the system heap, where lv_scale keeps every part in the pool"
+  },
+  "knurl121-draw/pool_used": {
+   "delta": 608,
+   "lumilang": 8136,
+   "native": 7528,
+   "pr": "#3632 (UI-124)",
+   "ratio": 1.081,
+   "reason": "a scale is a shapes group of repeats LumiLang writes for it, not lv_scale: its build writes and parses the group's text and the parsed document stays in the system heap, where lv_scale keeps every part in the pool"
+  },
+  "knurl121-draw/ram_live": {
+   "delta": 1074,
+   "lumilang": 1074,
+   "native": 0,
+   "pr": "#3632 (UI-124)",
+   "ratio": null,
+   "reason": "a scale is a shapes group of repeats LumiLang writes for it, not lv_scale: its build writes and parses the group's text and the parsed document stays in the system heap, where lv_scale keeps every part in the pool"
+  },
+  "knurl121-draw/ram_peak": {
+   "delta": 5728,
+   "lumilang": 5728,
+   "native": 0,
+   "pr": "#3632 (UI-124)",
+   "ratio": null,
+   "reason": "a scale is a shapes group of repeats LumiLang writes for it, not lv_scale: its build writes and parses the group's text and the parsed document stays in the system heap, where lv_scale keeps every part in the pool"
+  },
+  "knurl121-redraw/ir": {
+   "delta": -276350,
+   "lumilang": 5556564,
+   "native": 5832914,
+   "pr": "#3632 (UI-124)",
+   "ratio": 0.953,
+   "reason": "a scale is a shapes group of repeats LumiLang writes for it, not lv_scale: its build writes and parses the group's text and the parsed document stays in the system heap, where lv_scale keeps every part in the pool"
+  },
+  "knurl121-redraw/pool_max": {
+   "delta": 584,
+   "lumilang": 11064,
+   "native": 10480,
+   "pr": "#3632 (UI-124)",
+   "ratio": 1.056,
+   "reason": "a scale is a shapes group of repeats LumiLang writes for it, not lv_scale: its build writes and parses the group's text and the parsed document stays in the system heap, where lv_scale keeps every part in the pool"
+  },
+  "knurl121-redraw/pool_used": {
+   "delta": 608,
+   "lumilang": 8136,
+   "native": 7528,
+   "pr": "#3632 (UI-124)",
+   "ratio": 1.081,
+   "reason": "a scale is a shapes group of repeats LumiLang writes for it, not lv_scale: its build writes and parses the group's text and the parsed document stays in the system heap, where lv_scale keeps every part in the pool"
+  },
+  "knurl121-redraw/ram_live": {
+   "delta": 1074,
+   "lumilang": 1074,
+   "native": 0,
+   "pr": "#3632 (UI-124)",
+   "ratio": null,
+   "reason": "a scale is a shapes group of repeats LumiLang writes for it, not lv_scale: its build writes and parses the group's text and the parsed document stays in the system heap, where lv_scale keeps every part in the pool"
+  },
+  "knurl121-redraw/ram_peak": {
+   "delta": 5728,
+   "lumilang": 5728,
+   "native": 0,
+   "pr": "#3632 (UI-124)",
+   "ratio": null,
+   "reason": "a scale is a shapes group of repeats LumiLang writes for it, not lv_scale: its build writes and parses the group's text and the parsed document stays in the system heap, where lv_scale keeps every part in the pool"
+  },
+  "knurl121x4-build/ir": {
+   "delta": 869010,
+   "lumilang": 1576220,
+   "native": 707210,
+   "pr": "#3632 (UI-124)",
+   "ratio": 2.229,
+   "reason": "a scale is a shapes group of repeats LumiLang writes for it, not lv_scale: its build writes and parses the group's text and the parsed document stays in the system heap, where lv_scale keeps every part in the pool"
+  },
+  "knurl121x4-build/per_extra_dial/pool_used": {
+   "delta": 46,
+   "lumilang": 371,
+   "native": 325,
+   "pr": "#3632 (UI-124)",
+   "ratio": 1.142,
+   "reason": "a scale is a shapes group of repeats LumiLang writes for it, not lv_scale: its build writes and parses the group's text and the parsed document stays in the system heap, where lv_scale keeps every part in the pool"
+  },
+  "knurl121x4-build/per_extra_dial/ram_live": {
+   "delta": 362,
+   "lumilang": 362,
+   "native": 0,
+   "pr": "#3632 (UI-124)",
+   "ratio": null,
+   "reason": "a scale is a shapes group of repeats LumiLang writes for it, not lv_scale: its build writes and parses the group's text and the parsed document stays in the system heap, where lv_scale keeps every part in the pool"
+  },
+  "knurl121x4-build/pool_max": {
+   "delta": 720,
+   "lumilang": 10736,
+   "native": 10016,
+   "pr": "#3632 (UI-124)",
+   "ratio": 1.072,
+   "reason": "a scale is a shapes group of repeats LumiLang writes for it, not lv_scale: its build writes and parses the group's text and the parsed document stays in the system heap, where lv_scale keeps every part in the pool"
+  },
+  "knurl121x4-build/pool_used": {
+   "delta": 744,
+   "lumilang": 9248,
+   "native": 8504,
+   "pr": "#3632 (UI-124)",
+   "ratio": 1.087,
+   "reason": "a scale is a shapes group of repeats LumiLang writes for it, not lv_scale: its build writes and parses the group's text and the parsed document stays in the system heap, where lv_scale keeps every part in the pool"
+  },
+  "knurl121x4-build/ram_live": {
+   "delta": 2161,
+   "lumilang": 2161,
+   "native": 0,
+   "pr": "#3632 (UI-124)",
+   "ratio": null,
+   "reason": "a scale is a shapes group of repeats LumiLang writes for it, not lv_scale: its build writes and parses the group's text and the parsed document stays in the system heap, where lv_scale keeps every part in the pool"
+  },
+  "knurl121x4-build/ram_peak": {
+   "delta": 20541,
+   "lumilang": 20541,
+   "native": 0,
+   "pr": "#3632 (UI-124)",
+   "ratio": null,
+   "reason": "a scale is a shapes group of repeats LumiLang writes for it, not lv_scale: its build writes and parses the group's text and the parsed document stays in the system heap, where lv_scale keeps every part in the pool"
+  },
+  "scale41-build/ir": {
+   "delta": 682612,
+   "lumilang": 961428,
+   "native": 278816,
+   "pr": "#3632 (UI-124)",
+   "ratio": 3.448,
+   "reason": "a scale is a shapes group of repeats LumiLang writes for it, not lv_scale: its build writes and parses the group's text and the parsed document stays in the system heap, where lv_scale keeps every part in the pool"
+  },
+  "scale41-build/pool_max": {
+   "delta": 608,
+   "lumilang": 10696,
+   "native": 10088,
+   "pr": "#3632 (UI-124)",
+   "ratio": 1.06,
+   "reason": "a scale is a shapes group of repeats LumiLang writes for it, not lv_scale: its build writes and parses the group's text and the parsed document stays in the system heap, where lv_scale keeps every part in the pool"
+  },
+  "scale41-build/pool_used": {
+   "delta": 608,
+   "lumilang": 8120,
+   "native": 7512,
+   "pr": "#3632 (UI-124)",
+   "ratio": 1.081,
+   "reason": "a scale is a shapes group of repeats LumiLang writes for it, not lv_scale: its build writes and parses the group's text and the parsed document stays in the system heap, where lv_scale keeps every part in the pool"
+  },
+  "scale41-build/ram_live": {
+   "delta": 2051,
+   "lumilang": 2051,
+   "native": 0,
+   "pr": "#3632 (UI-124)",
+   "ratio": null,
+   "reason": "a scale is a shapes group of repeats LumiLang writes for it, not lv_scale: its build writes and parses the group's text and the parsed document stays in the system heap, where lv_scale keeps every part in the pool"
+  },
+  "scale41-build/ram_peak": {
+   "delta": 4291,
+   "lumilang": 4291,
+   "native": 0,
+   "pr": "#3632 (UI-124)",
+   "ratio": null,
+   "reason": "a scale is a shapes group of repeats LumiLang writes for it, not lv_scale: its build writes and parses the group's text and the parsed document stays in the system heap, where lv_scale keeps every part in the pool"
+  },
+  "scale41-draw/ir": {
+   "delta": -194315,
+   "lumilang": 5650280,
+   "native": 5844595,
+   "pr": "#3632 (UI-124)",
+   "ratio": 0.967,
+   "reason": "a scale is a shapes group of repeats LumiLang writes for it, not lv_scale: its build writes and parses the group's text and the parsed document stays in the system heap, where lv_scale keeps every part in the pool"
+  },
+  "scale41-draw/pool_max": {
+   "delta": 608,
+   "lumilang": 10696,
+   "native": 10088,
+   "pr": "#3632 (UI-124)",
+   "ratio": 1.06,
+   "reason": "a scale is a shapes group of repeats LumiLang writes for it, not lv_scale: its build writes and parses the group's text and the parsed document stays in the system heap, where lv_scale keeps every part in the pool"
+  },
+  "scale41-draw/pool_used": {
+   "delta": 608,
+   "lumilang": 8120,
+   "native": 7512,
+   "pr": "#3632 (UI-124)",
+   "ratio": 1.081,
+   "reason": "a scale is a shapes group of repeats LumiLang writes for it, not lv_scale: its build writes and parses the group's text and the parsed document stays in the system heap, where lv_scale keeps every part in the pool"
+  },
+  "scale41-draw/ram_live": {
+   "delta": 2051,
+   "lumilang": 2051,
+   "native": 0,
+   "pr": "#3632 (UI-124)",
+   "ratio": null,
+   "reason": "a scale is a shapes group of repeats LumiLang writes for it, not lv_scale: its build writes and parses the group's text and the parsed document stays in the system heap, where lv_scale keeps every part in the pool"
+  },
+  "scale41-draw/ram_peak": {
+   "delta": 4291,
+   "lumilang": 4291,
+   "native": 0,
+   "pr": "#3632 (UI-124)",
+   "ratio": null,
+   "reason": "a scale is a shapes group of repeats LumiLang writes for it, not lv_scale: its build writes and parses the group's text and the parsed document stays in the system heap, where lv_scale keeps every part in the pool"
+  },
+  "scale41-redraw/ir": {
+   "delta": -330524,
+   "lumilang": 5415500,
+   "native": 5746024,
+   "pr": "#3632 (UI-124)",
+   "ratio": 0.942,
+   "reason": "a scale is a shapes group of repeats LumiLang writes for it, not lv_scale: its build writes and parses the group's text and the parsed document stays in the system heap, where lv_scale keeps every part in the pool"
+  },
+  "scale41-redraw/pool_max": {
+   "delta": 608,
+   "lumilang": 10696,
+   "native": 10088,
+   "pr": "#3632 (UI-124)",
+   "ratio": 1.06,
+   "reason": "a scale is a shapes group of repeats LumiLang writes for it, not lv_scale: its build writes and parses the group's text and the parsed document stays in the system heap, where lv_scale keeps every part in the pool"
+  },
+  "scale41-redraw/pool_used": {
+   "delta": 608,
+   "lumilang": 8120,
+   "native": 7512,
+   "pr": "#3632 (UI-124)",
+   "ratio": 1.081,
+   "reason": "a scale is a shapes group of repeats LumiLang writes for it, not lv_scale: its build writes and parses the group's text and the parsed document stays in the system heap, where lv_scale keeps every part in the pool"
+  },
+  "scale41-redraw/ram_live": {
+   "delta": 2051,
+   "lumilang": 2051,
+   "native": 0,
+   "pr": "#3632 (UI-124)",
+   "ratio": null,
+   "reason": "a scale is a shapes group of repeats LumiLang writes for it, not lv_scale: its build writes and parses the group's text and the parsed document stays in the system heap, where lv_scale keeps every part in the pool"
+  },
+  "scale41-redraw/ram_peak": {
+   "delta": 4291,
+   "lumilang": 4291,
+   "native": 0,
+   "pr": "#3632 (UI-124)",
+   "ratio": null,
+   "reason": "a scale is a shapes group of repeats LumiLang writes for it, not lv_scale: its build writes and parses the group's text and the parsed document stays in the system heap, where lv_scale keeps every part in the pool"
+  },
+  "scale41x4-build/ir": {
+   "delta": 1807746,
+   "lumilang": 2514968,
+   "native": 707222,
+   "pr": "#3632 (UI-124)",
+   "ratio": 3.556,
+   "reason": "a scale is a shapes group of repeats LumiLang writes for it, not lv_scale: its build writes and parses the group's text and the parsed document stays in the system heap, where lv_scale keeps every part in the pool"
+  },
+  "scale41x4-build/per_extra_dial/pool_used": {
+   "delta": 45,
+   "lumilang": 373,
+   "native": 328,
+   "pr": "#3632 (UI-124)",
+   "ratio": 1.137,
+   "reason": "a scale is a shapes group of repeats LumiLang writes for it, not lv_scale: its build writes and parses the group's text and the parsed document stays in the system heap, where lv_scale keeps every part in the pool"
+  },
+  "scale41x4-build/per_extra_dial/ram_live": {
+   "delta": 774,
+   "lumilang": 774,
+   "native": 0,
+   "pr": "#3632 (UI-124)",
+   "ratio": null,
+   "reason": "a scale is a shapes group of repeats LumiLang writes for it, not lv_scale: its build writes and parses the group's text and the parsed document stays in the system heap, where lv_scale keeps every part in the pool"
+  },
+  "scale41x4-build/pool_max": {
+   "delta": 744,
+   "lumilang": 10552,
+   "native": 9808,
+   "pr": "#3632 (UI-124)",
+   "ratio": 1.076,
+   "reason": "a scale is a shapes group of repeats LumiLang writes for it, not lv_scale: its build writes and parses the group's text and the parsed document stays in the system heap, where lv_scale keeps every part in the pool"
+  },
+  "scale41x4-build/pool_used": {
+   "delta": 744,
+   "lumilang": 9240,
+   "native": 8496,
+   "pr": "#3632 (UI-124)",
+   "ratio": 1.088,
+   "reason": "a scale is a shapes group of repeats LumiLang writes for it, not lv_scale: its build writes and parses the group's text and the parsed document stays in the system heap, where lv_scale keeps every part in the pool"
+  },
+  "scale41x4-build/ram_live": {
+   "delta": 4372,
+   "lumilang": 4372,
+   "native": 0,
+   "pr": "#3632 (UI-124)",
+   "ratio": null,
+   "reason": "a scale is a shapes group of repeats LumiLang writes for it, not lv_scale: its build writes and parses the group's text and the parsed document stays in the system heap, where lv_scale keeps every part in the pool"
+  },
+  "scale41x4-build/ram_peak": {
+   "delta": 12920,
+   "lumilang": 12920,
+   "native": 0,
+   "pr": "#3632 (UI-124)",
+   "ratio": null,
+   "reason": "a scale is a shapes group of repeats LumiLang writes for it, not lv_scale: its build writes and parses the group's text and the parsed document stays in the system heap, where lv_scale keeps every part in the pool"
+  }
+ },
+ "taken": "2026-10-28T09:00:38Z",
+ "target_gaps": {
+  "c3/240/kn121/build": {
+   "delta": 172542,
+   "lumilang": 904478,
+   "native": 731936,
+   "pr": "#3632 (UI-124)",
+   "ratio": 1.236,
+   "reason": "The repeat-built scale draws and builds more than lv_scale did on a target, because LumiLang writes each tick as a repeat instance; the owner decided on 2026-10-28 that scale is repeats."
+  },
+  "c3/240/kn121/first": {
+   "delta": -546296,
+   "lumilang": 2964516,
+   "native": 3510812,
+   "pr": "#3632 (UI-124)",
+   "ratio": 0.844,
+   "reason": "The repeat-built scale draws and builds more than lv_scale did on a target, because LumiLang writes each tick as a repeat instance; the owner decided on 2026-10-28 that scale is repeats."
+  },
+  "c3/240/kn121/heap": {
+   "delta": 720,
+   "lumilang": 1428,
+   "native": 708,
+   "pr": "#3632 (UI-124)",
+   "ratio": 2.017,
+   "reason": "The repeat-built scale draws and builds more than lv_scale did on a target, because LumiLang writes each tick as a repeat instance; the owner decided on 2026-10-28 that scale is repeats."
+  },
+  "c3/240/kn121/pool": {
+   "delta": -12,
+   "lumilang": 1312,
+   "native": 1324,
+   "pr": "#3632 (UI-124)",
+   "ratio": 0.991,
+   "reason": "The repeat-built scale draws and builds more than lv_scale did on a target, because LumiLang writes each tick as a repeat instance; the owner decided on 2026-10-28 that scale is repeats."
+  },
+  "c3/240/kn121/redraw": {
+   "delta": -463628,
+   "lumilang": 2570877,
+   "native": 3034505,
+   "pr": "#3632 (UI-124)",
+   "ratio": 0.847,
+   "reason": "The repeat-built scale draws and builds more than lv_scale did on a target, because LumiLang writes each tick as a repeat instance; the owner decided on 2026-10-28 that scale is repeats."
+  },
+  "c3/240/kn121/step": {
+   "delta": -3169359,
+   "lumilang": 15724315,
+   "native": 18893674,
+   "pr": "#3632 (UI-124)",
+   "ratio": 0.832,
+   "reason": "The repeat-built scale draws and builds more than lv_scale did on a target, because LumiLang writes each tick as a repeat instance; the owner decided on 2026-10-28 that scale is repeats."
+  },
+  "c3/240/kn121/sweep": {
+   "delta": -5799078,
+   "lumilang": 28751037,
+   "native": 34550115,
+   "pr": "#3632 (UI-124)",
+   "ratio": 0.832,
+   "reason": "The repeat-built scale draws and builds more than lv_scale did on a target, because LumiLang writes each tick as a repeat instance; the owner decided on 2026-10-28 that scale is repeats."
+  },
+  "c3/240/sc41/build": {
+   "delta": 545828,
+   "lumilang": 1273609,
+   "native": 727781,
+   "pr": "#3632 (UI-124)",
+   "ratio": 1.75,
+   "reason": "The repeat-built scale draws and builds more than lv_scale did on a target, because LumiLang writes each tick as a repeat instance; the owner decided on 2026-10-28 that scale is repeats."
+  },
+  "c3/240/sc41/first": {
+   "delta": -660519,
+   "lumilang": 2194468,
+   "native": 2854987,
+   "pr": "#3632 (UI-124)",
+   "ratio": 0.769,
+   "reason": "The repeat-built scale draws and builds more than lv_scale did on a target, because LumiLang writes each tick as a repeat instance; the owner decided on 2026-10-28 that scale is repeats."
+  },
+  "c3/240/sc41/heap": {
+   "delta": 1604,
+   "lumilang": 2288,
+   "native": 684,
+   "pr": "#3632 (UI-124)",
+   "ratio": 3.345,
+   "reason": "The repeat-built scale draws and builds more than lv_scale did on a target, because LumiLang writes each tick as a repeat instance; the owner decided on 2026-10-28 that scale is repeats."
+  },
+  "c3/240/sc41/pool": {
+   "delta": 12,
+   "lumilang": 1932,
+   "native": 1920,
+   "pr": "#3632 (UI-124)",
+   "ratio": 1.006,
+   "reason": "The repeat-built scale draws and builds more than lv_scale did on a target, because LumiLang writes each tick as a repeat instance; the owner decided on 2026-10-28 that scale is repeats."
+  },
+  "c3/240/sc41/redraw": {
+   "delta": -711845,
+   "lumilang": 1775293,
+   "native": 2487138,
+   "pr": "#3632 (UI-124)",
+   "ratio": 0.714,
+   "reason": "The repeat-built scale draws and builds more than lv_scale did on a target, because LumiLang writes each tick as a repeat instance; the owner decided on 2026-10-28 that scale is repeats."
+  },
+  "c3/240/sc41/step": {
+   "delta": -4554087,
+   "lumilang": 11309206,
+   "native": 15863293,
+   "pr": "#3632 (UI-124)",
+   "ratio": 0.713,
+   "reason": "The repeat-built scale draws and builds more than lv_scale did on a target, because LumiLang writes each tick as a repeat instance; the owner decided on 2026-10-28 that scale is repeats."
+  },
+  "c3/240/sc41/sweep": {
+   "delta": -8352955,
+   "lumilang": 20664696,
+   "native": 29017651,
+   "pr": "#3632 (UI-124)",
+   "ratio": 0.712,
+   "reason": "The repeat-built scale draws and builds more than lv_scale did on a target, because LumiLang writes each tick as a repeat instance; the owner decided on 2026-10-28 that scale is repeats."
+  },
+  "c3/480/kn121/build": {
+   "delta": 171815,
+   "lumilang": 903938,
+   "native": 732123,
+   "pr": "#3632 (UI-124)",
+   "ratio": 1.235,
+   "reason": "The repeat-built scale draws and builds more than lv_scale did on a target, because LumiLang writes each tick as a repeat instance; the owner decided on 2026-10-28 that scale is repeats."
+  },
+  "c3/480/kn121/first": {
+   "delta": -762714,
+   "lumilang": 4107590,
+   "native": 4870304,
+   "pr": "#3632 (UI-124)",
+   "ratio": 0.843,
+   "reason": "The repeat-built scale draws and builds more than lv_scale did on a target, because LumiLang writes each tick as a repeat instance; the owner decided on 2026-10-28 that scale is repeats."
+  },
+  "c3/480/kn121/heap": {
+   "delta": 668,
+   "lumilang": 1376,
+   "native": 708,
+   "pr": "#3632 (UI-124)",
+   "ratio": 1.944,
+   "reason": "The repeat-built scale draws and builds more than lv_scale did on a target, because LumiLang writes each tick as a repeat instance; the owner decided on 2026-10-28 that scale is repeats."
+  },
+  "c3/480/kn121/per_extra_dial/heap": {
+   "delta": 230,
+   "lumilang": 561,
+   "native": 331,
+   "pr": "#3632 (UI-124)",
+   "ratio": 1.695,
+   "reason": "The repeat-built scale draws and builds more than lv_scale did on a target, because LumiLang writes each tick as a repeat instance; the owner decided on 2026-10-28 that scale is repeats."
+  },
+  "c3/480/kn121/per_extra_dial/pool": {
+   "delta": 7,
+   "lumilang": 483,
+   "native": 476,
+   "pr": "#3632 (UI-124)",
+   "ratio": 1.015,
+   "reason": "The repeat-built scale draws and builds more than lv_scale did on a target, because LumiLang writes each tick as a repeat instance; the owner decided on 2026-10-28 that scale is repeats."
+  },
+  "c3/480/kn121/pool": {
+   "delta": -12,
+   "lumilang": 1908,
+   "native": 1920,
+   "pr": "#3632 (UI-124)",
+   "ratio": 0.994,
+   "reason": "The repeat-built scale draws and builds more than lv_scale did on a target, because LumiLang writes each tick as a repeat instance; the owner decided on 2026-10-28 that scale is repeats."
+  },
+  "c3/480/kn121/redraw": {
+   "delta": -582550,
+   "lumilang": 3478330,
+   "native": 4060880,
+   "pr": "#3632 (UI-124)",
+   "ratio": 0.857,
+   "reason": "The repeat-built scale draws and builds more than lv_scale did on a target, because LumiLang writes each tick as a repeat instance; the owner decided on 2026-10-28 that scale is repeats."
+  },
+  "c3/480/kn121/step": {
+   "delta": -3517647,
+   "lumilang": 22400019,
+   "native": 25917666,
+   "pr": "#3632 (UI-124)",
+   "ratio": 0.864,
+   "reason": "The repeat-built scale draws and builds more than lv_scale did on a target, because LumiLang writes each tick as a repeat instance; the owner decided on 2026-10-28 that scale is repeats."
+  },
+  "c3/480/kn121/sweep": {
+   "delta": -6494360,
+   "lumilang": 40926551,
+   "native": 47420911,
+   "pr": "#3632 (UI-124)",
+   "ratio": 0.863,
+   "reason": "The repeat-built scale draws and builds more than lv_scale did on a target, because LumiLang writes each tick as a repeat instance; the owner decided on 2026-10-28 that scale is repeats."
+  },
+  "c3/480/sc41/build": {
+   "delta": 575652,
+   "lumilang": 1303188,
+   "native": 727536,
+   "pr": "#3632 (UI-124)",
+   "ratio": 1.791,
+   "reason": "The repeat-built scale draws and builds more than lv_scale did on a target, because LumiLang writes each tick as a repeat instance; the owner decided on 2026-10-28 that scale is repeats."
+  },
+  "c3/480/sc41/first": {
+   "delta": -936159,
+   "lumilang": 3133843,
+   "native": 4070002,
+   "pr": "#3632 (UI-124)",
+   "ratio": 0.77,
+   "reason": "The repeat-built scale draws and builds more than lv_scale did on a target, because LumiLang writes each tick as a repeat instance; the owner decided on 2026-10-28 that scale is repeats."
+  },
+  "c3/480/sc41/heap": {
+   "delta": 1628,
+   "lumilang": 2312,
+   "native": 684,
+   "pr": "#3632 (UI-124)",
+   "ratio": 3.38,
+   "reason": "The repeat-built scale draws and builds more than lv_scale did on a target, because LumiLang writes each tick as a repeat instance; the owner decided on 2026-10-28 that scale is repeats."
+  },
+  "c3/480/sc41/per_extra_dial/heap": {
+   "delta": 624,
+   "lumilang": 963,
+   "native": 339,
+   "pr": "#3632 (UI-124)",
+   "ratio": 2.841,
+   "reason": "The repeat-built scale draws and builds more than lv_scale did on a target, because LumiLang writes each tick as a repeat instance; the owner decided on 2026-10-28 that scale is repeats."
+  },
+  "c3/480/sc41/per_extra_dial/pool": {
+   "delta": 0,
+   "lumilang": 305,
+   "native": 305,
+   "pr": "#3632 (UI-124)",
+   "ratio": 1.0,
+   "reason": "The repeat-built scale draws and builds more than lv_scale did on a target, because LumiLang writes each tick as a repeat instance; the owner decided on 2026-10-28 that scale is repeats."
+  },
+  "c3/480/sc41/pool": {
+   "delta": 12,
+   "lumilang": 3120,
+   "native": 3108,
+   "pr": "#3632 (UI-124)",
+   "ratio": 1.004,
+   "reason": "The repeat-built scale draws and builds more than lv_scale did on a target, because LumiLang writes each tick as a repeat instance; the owner decided on 2026-10-28 that scale is repeats."
+  },
+  "c3/480/sc41/redraw": {
+   "delta": -859637,
+   "lumilang": 2616239,
+   "native": 3475876,
+   "pr": "#3632 (UI-124)",
+   "ratio": 0.753,
+   "reason": "The repeat-built scale draws and builds more than lv_scale did on a target, because LumiLang writes each tick as a repeat instance; the owner decided on 2026-10-28 that scale is repeats."
+  },
+  "c3/480/sc41/step": {
+   "delta": -5908524,
+   "lumilang": 15945917,
+   "native": 21854441,
+   "pr": "#3632 (UI-124)",
+   "ratio": 0.73,
+   "reason": "The repeat-built scale draws and builds more than lv_scale did on a target, because LumiLang writes each tick as a repeat instance; the owner decided on 2026-10-28 that scale is repeats."
+  },
+  "c3/480/sc41/sweep": {
+   "delta": -10835933,
+   "lumilang": 29107268,
+   "native": 39943201,
+   "pr": "#3632 (UI-124)",
+   "ratio": 0.729,
+   "reason": "The repeat-built scale draws and builds more than lv_scale did on a target, because LumiLang writes each tick as a repeat instance; the owner decided on 2026-10-28 that scale is repeats."
+  },
+  "s3/240/kn121/build": {
+   "delta": 145749,
+   "lumilang": 729643,
+   "native": 583894,
+   "pr": "#3632 (UI-124)",
+   "ratio": 1.25,
+   "reason": "The repeat-built scale draws and builds more than lv_scale did on a target, because LumiLang writes each tick as a repeat instance; the owner decided on 2026-10-28 that scale is repeats."
+  },
+  "s3/240/kn121/first": {
+   "delta": -697612,
+   "lumilang": 2573244,
+   "native": 3270856,
+   "pr": "#3632 (UI-124)",
+   "ratio": 0.787,
+   "reason": "The repeat-built scale draws and builds more than lv_scale did on a target, because LumiLang writes each tick as a repeat instance; the owner decided on 2026-10-28 that scale is repeats."
+  },
+  "s3/240/kn121/heap": {
+   "delta": 664,
+   "lumilang": 1396,
+   "native": 732,
+   "pr": "#3632 (UI-124)",
+   "ratio": 1.907,
+   "reason": "The repeat-built scale draws and builds more than lv_scale did on a target, because LumiLang writes each tick as a repeat instance; the owner decided on 2026-10-28 that scale is repeats."
+  },
+  "s3/240/kn121/pool": {
+   "delta": -12,
+   "lumilang": 1312,
+   "native": 1324,
+   "pr": "#3632 (UI-124)",
+   "ratio": 0.991,
+   "reason": "The repeat-built scale draws and builds more than lv_scale did on a target, because LumiLang writes each tick as a repeat instance; the owner decided on 2026-10-28 that scale is repeats."
+  },
+  "s3/240/kn121/redraw": {
+   "delta": -564368,
+   "lumilang": 2287073,
+   "native": 2851441,
+   "pr": "#3632 (UI-124)",
+   "ratio": 0.802,
+   "reason": "The repeat-built scale draws and builds more than lv_scale did on a target, because LumiLang writes each tick as a repeat instance; the owner decided on 2026-10-28 that scale is repeats."
+  },
+  "s3/240/kn121/step": {
+   "delta": -3889663,
+   "lumilang": 13869328,
+   "native": 17758991,
+   "pr": "#3632 (UI-124)",
+   "ratio": 0.781,
+   "reason": "The repeat-built scale draws and builds more than lv_scale did on a target, because LumiLang writes each tick as a repeat instance; the owner decided on 2026-10-28 that scale is repeats."
+  },
+  "s3/240/kn121/sweep": {
+   "delta": -7120898,
+   "lumilang": 25357236,
+   "native": 32478134,
+   "pr": "#3632 (UI-124)",
+   "ratio": 0.781,
+   "reason": "The repeat-built scale draws and builds more than lv_scale did on a target, because LumiLang writes each tick as a repeat instance; the owner decided on 2026-10-28 that scale is repeats."
+  },
+  "s3/240/sc41/build": {
+   "delta": 466846,
+   "lumilang": 1047775,
+   "native": 580929,
+   "pr": "#3632 (UI-124)",
+   "ratio": 1.804,
+   "reason": "The repeat-built scale draws and builds more than lv_scale did on a target, because LumiLang writes each tick as a repeat instance; the owner decided on 2026-10-28 that scale is repeats."
+  },
+  "s3/240/sc41/first": {
+   "delta": -654585,
+   "lumilang": 1942804,
+   "native": 2597389,
+   "pr": "#3632 (UI-124)",
+   "ratio": 0.748,
+   "reason": "The repeat-built scale draws and builds more than lv_scale did on a target, because LumiLang writes each tick as a repeat instance; the owner decided on 2026-10-28 that scale is repeats."
+  },
+  "s3/240/sc41/heap": {
+   "delta": 1600,
+   "lumilang": 2320,
+   "native": 720,
+   "pr": "#3632 (UI-124)",
+   "ratio": 3.222,
+   "reason": "The repeat-built scale draws and builds more than lv_scale did on a target, because LumiLang writes each tick as a repeat instance; the owner decided on 2026-10-28 that scale is repeats."
+  },
+  "s3/240/sc41/pool": {
+   "delta": 12,
+   "lumilang": 1932,
+   "native": 1920,
+   "pr": "#3632 (UI-124)",
+   "ratio": 1.006,
+   "reason": "The repeat-built scale draws and builds more than lv_scale did on a target, because LumiLang writes each tick as a repeat instance; the owner decided on 2026-10-28 that scale is repeats."
+  },
+  "s3/240/sc41/redraw": {
+   "delta": -643067,
+   "lumilang": 1647127,
+   "native": 2290194,
+   "pr": "#3632 (UI-124)",
+   "ratio": 0.719,
+   "reason": "The repeat-built scale draws and builds more than lv_scale did on a target, because LumiLang writes each tick as a repeat instance; the owner decided on 2026-10-28 that scale is repeats."
+  },
+  "s3/240/sc41/step": {
+   "delta": -4166571,
+   "lumilang": 10393234,
+   "native": 14559805,
+   "pr": "#3632 (UI-124)",
+   "ratio": 0.714,
+   "reason": "The repeat-built scale draws and builds more than lv_scale did on a target, because LumiLang writes each tick as a repeat instance; the owner decided on 2026-10-28 that scale is repeats."
+  },
+  "s3/240/sc41/sweep": {
+   "delta": -7641295,
+   "lumilang": 18984297,
+   "native": 26625592,
+   "pr": "#3632 (UI-124)",
+   "ratio": 0.713,
+   "reason": "The repeat-built scale draws and builds more than lv_scale did on a target, because LumiLang writes each tick as a repeat instance; the owner decided on 2026-10-28 that scale is repeats."
+  },
+  "s3/480/kn121/build": {
+   "delta": 147553,
+   "lumilang": 730713,
+   "native": 583160,
+   "pr": "#3632 (UI-124)",
+   "ratio": 1.253,
+   "reason": "The repeat-built scale draws and builds more than lv_scale did on a target, because LumiLang writes each tick as a repeat instance; the owner decided on 2026-10-28 that scale is repeats."
+  },
+  "s3/480/kn121/first": {
+   "delta": -870464,
+   "lumilang": 3967914,
+   "native": 4838378,
+   "pr": "#3632 (UI-124)",
+   "ratio": 0.82,
+   "reason": "The repeat-built scale draws and builds more than lv_scale did on a target, because LumiLang writes each tick as a repeat instance; the owner decided on 2026-10-28 that scale is repeats."
+  },
+  "s3/480/kn121/heap": {
+   "delta": 660,
+   "lumilang": 1384,
+   "native": 724,
+   "pr": "#3632 (UI-124)",
+   "ratio": 1.912,
+   "reason": "The repeat-built scale draws and builds more than lv_scale did on a target, because LumiLang writes each tick as a repeat instance; the owner decided on 2026-10-28 that scale is repeats."
+  },
+  "s3/480/kn121/per_extra_dial/heap": {
+   "delta": 226,
+   "lumilang": 549,
+   "native": 323,
+   "pr": "#3632 (UI-124)",
+   "ratio": 1.7,
+   "reason": "The repeat-built scale draws and builds more than lv_scale did on a target, because LumiLang writes each tick as a repeat instance; the owner decided on 2026-10-28 that scale is repeats."
+  },
+  "s3/480/kn121/per_extra_dial/pool": {
+   "delta": 7,
+   "lumilang": 483,
+   "native": 476,
+   "pr": "#3632 (UI-124)",
+   "ratio": 1.015,
+   "reason": "The repeat-built scale draws and builds more than lv_scale did on a target, because LumiLang writes each tick as a repeat instance; the owner decided on 2026-10-28 that scale is repeats."
+  },
+  "s3/480/kn121/pool": {
+   "delta": -12,
+   "lumilang": 1908,
+   "native": 1920,
+   "pr": "#3632 (UI-124)",
+   "ratio": 0.994,
+   "reason": "The repeat-built scale draws and builds more than lv_scale did on a target, because LumiLang writes each tick as a repeat instance; the owner decided on 2026-10-28 that scale is repeats."
+  },
+  "s3/480/kn121/redraw": {
+   "delta": -629699,
+   "lumilang": 3520037,
+   "native": 4149736,
+   "pr": "#3632 (UI-124)",
+   "ratio": 0.848,
+   "reason": "The repeat-built scale draws and builds more than lv_scale did on a target, because LumiLang writes each tick as a repeat instance; the owner decided on 2026-10-28 that scale is repeats."
+  },
+  "s3/480/kn121/step": {
+   "delta": -4181623,
+   "lumilang": 22252753,
+   "native": 26434376,
+   "pr": "#3632 (UI-124)",
+   "ratio": 0.842,
+   "reason": "The repeat-built scale draws and builds more than lv_scale did on a target, because LumiLang writes each tick as a repeat instance; the owner decided on 2026-10-28 that scale is repeats."
+  },
+  "s3/480/kn121/sweep": {
+   "delta": -7672101,
+   "lumilang": 40658319,
+   "native": 48330420,
+   "pr": "#3632 (UI-124)",
+   "ratio": 0.841,
+   "reason": "The repeat-built scale draws and builds more than lv_scale did on a target, because LumiLang writes each tick as a repeat instance; the owner decided on 2026-10-28 that scale is repeats."
+  },
+  "s3/480/sc41/build": {
+   "delta": 493530,
+   "lumilang": 1074179,
+   "native": 580649,
+   "pr": "#3632 (UI-124)",
+   "ratio": 1.85,
+   "reason": "The repeat-built scale draws and builds more than lv_scale did on a target, because LumiLang writes each tick as a repeat instance; the owner decided on 2026-10-28 that scale is repeats."
+  },
+  "s3/480/sc41/first": {
+   "delta": -925228,
+   "lumilang": 3202819,
+   "native": 4128047,
+   "pr": "#3632 (UI-124)",
+   "ratio": 0.776,
+   "reason": "The repeat-built scale draws and builds more than lv_scale did on a target, because LumiLang writes each tick as a repeat instance; the owner decided on 2026-10-28 that scale is repeats."
+  },
+  "s3/480/sc41/heap": {
+   "delta": 1628,
+   "lumilang": 2348,
+   "native": 720,
+   "pr": "#3632 (UI-124)",
+   "ratio": 3.261,
+   "reason": "The repeat-built scale draws and builds more than lv_scale did on a target, because LumiLang writes each tick as a repeat instance; the owner decided on 2026-10-28 that scale is repeats."
+  },
+  "s3/480/sc41/per_extra_dial/heap": {
+   "delta": 618,
+   "lumilang": 945,
+   "native": 327,
+   "pr": "#3632 (UI-124)",
+   "ratio": 2.89,
+   "reason": "The repeat-built scale draws and builds more than lv_scale did on a target, because LumiLang writes each tick as a repeat instance; the owner decided on 2026-10-28 that scale is repeats."
+  },
+  "s3/480/sc41/per_extra_dial/pool": {
+   "delta": 0,
+   "lumilang": 305,
+   "native": 305,
+   "pr": "#3632 (UI-124)",
+   "ratio": 1.0,
+   "reason": "The repeat-built scale draws and builds more than lv_scale did on a target, because LumiLang writes each tick as a repeat instance; the owner decided on 2026-10-28 that scale is repeats."
+  },
+  "s3/480/sc41/pool": {
+   "delta": 12,
+   "lumilang": 3120,
+   "native": 3108,
+   "pr": "#3632 (UI-124)",
+   "ratio": 1.004,
+   "reason": "The repeat-built scale draws and builds more than lv_scale did on a target, because LumiLang writes each tick as a repeat instance; the owner decided on 2026-10-28 that scale is repeats."
+  },
+  "s3/480/sc41/redraw": {
+   "delta": -804989,
+   "lumilang": 2845850,
+   "native": 3650839,
+   "pr": "#3632 (UI-124)",
+   "ratio": 0.78,
+   "reason": "The repeat-built scale draws and builds more than lv_scale did on a target, because LumiLang writes each tick as a repeat instance; the owner decided on 2026-10-28 that scale is repeats."
+  },
+  "s3/480/sc41/step": {
+   "delta": -5507868,
+   "lumilang": 17257261,
+   "native": 22765129,
+   "pr": "#3632 (UI-124)",
+   "ratio": 0.758,
+   "reason": "The repeat-built scale draws and builds more than lv_scale did on a target, because LumiLang writes each tick as a repeat instance; the owner decided on 2026-10-28 that scale is repeats."
+  },
+  "s3/480/sc41/sweep": {
+   "delta": -10099083,
+   "lumilang": 31503310,
+   "native": 41602393,
+   "pr": "#3632 (UI-124)",
+   "ratio": 0.757,
+   "reason": "The repeat-built scale draws and builds more than lv_scale did on a target, because LumiLang writes each tick as a repeat instance; the owner decided on 2026-10-28 that scale is repeats."
+  }
+ },
  "tier": "host x86-64, real LVGL at the target's CONFIG_LV_* block (96 KB pool, LV_COLOR_DEPTH 16), -Os"
 }

@@ -172,6 +172,19 @@ __attribute__((noinline)) static void bench_draw(void)
     lv_refr_now(s_disp);
 }
 
+/* The first frame of a built screen, and a frame of it drawn again whole: the two ops (`draw`, `redraw`) that price what
+ * LVGL's draw of a widget costs, one name each for the reason below. @req UI-124 */
+__attribute__((noinline, noipa)) static void bench_first_draw(void)
+{
+    lv_refr_now(s_disp);
+}
+
+__attribute__((noinline, noipa)) static void bench_redraw(void)
+{
+    lv_obj_invalidate(lv_screen_active());
+    lv_refr_now(s_disp);
+}
+
 /* bench_draw() under a second name, for the scenario whose measurement IS the
  * draw: toggling bench_draw there would charge the build's frame to the
  * scroll. @req UI-22
@@ -271,8 +284,8 @@ static void settle(int64_t to_ms)
 static void usage(void)
 {
     fprintf(stderr,
-        "usage: cmp --screen value|grid|list [--n N] [--size WxH]\n"
-        "           [--op build|update|scroll|idle|swap|cycle|ladder|sheet|\n"
+        "usage: cmp --screen value|grid|list|scale41|knurl121 [--n N] [--size WxH]\n"
+        "           [--op build|draw|redraw|update|scroll|idle|swap|cycle|ladder|sheet|\n"
         "                 sheet-covered] [--iters K]\n"
         "           [--cycles K] [--scroll PX] [--fb FILE] [--png FILE] [--tree]\n"
         "           [--swap-to value|grid|list] [--swap-n N]\n"
@@ -286,6 +299,8 @@ static cmp_screen_t screen_of(const char *s)
     if (!strcmp(s, "value")) return SCREEN_VALUE;
     if (!strcmp(s, "grid"))  return SCREEN_GRID;
     if (!strcmp(s, "list"))  return SCREEN_LIST;
+    if (!strcmp(s, "scale41"))   return SCREEN_SCALE41;
+    if (!strcmp(s, "knurl121"))  return SCREEN_KNURL121;
     fprintf(stderr, "no screen '%s'\n", s);
     exit(2);
 }
@@ -386,6 +401,13 @@ static void run_update(int iterations)
     pool("updated");
     heap("updated");
     bench_draw();
+}
+
+static void run_redraw(int frames)
+{
+    for (int frame = 0; frame < frames; frame++) bench_redraw();
+    pool("redrawn");
+    heap("redrawn");
 }
 
 static void run_swap(const char *target, int count)
@@ -509,6 +531,7 @@ static void run_follow_up(const struct options *options)
 {
     const char *operation = options->operation;
     if (!strcmp(operation, "update")) run_update(options->iterations);
+    else if (!strcmp(operation, "redraw")) run_redraw(options->iterations);
     else if (!strcmp(operation, "idle")) run_idle(options->iterations);
     else if (!strcmp(operation, "swap")) run_swap(options->swap_screen, options->swap_count);
     else if (!strcmp(operation, "scroll")) run_scroll(options->iterations, options->scroll_pixels);
@@ -530,6 +553,7 @@ static void run_operation(const struct options *options, cmp_screen_t screen)
      * runs lv_timer_handler(), which would do any owed layout and erase
      * the evidence. */
     region_settled("build");
+    if (!strcmp(options->operation, "draw")) bench_first_draw();
     settle(1000);
     pool("built");
     heap("built");

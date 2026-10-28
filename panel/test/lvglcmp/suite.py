@@ -48,6 +48,16 @@ WHAT IS MEASURED, AND THE BOUNDARY OF EACH FIGURE
   bss, data   the arm's own static internal DRAM, from `size -A` over its
               objects. Per arm, not per scenario.
 
+THE SCALE GAPS (UI-124)
+
+  A scenario with a `gap` block (scale41-*, knurl121-*) runs the lumilang arm's `scale` node against the raw arm's lv_scale,
+  which the firmware no longer links: build.py gives both arms a reference LVGL with lv_scale on and patch 0015 over it.
+  The arms draw different pixels, so `diff_px` (how many) is a figure of its own. Per figure the run prints the lumilang
+  arm over lv_scale: the difference, the ratio, and for instructions the frames it is (one frame is 2.5 M, a C3 at 30
+  fps; host instructions, so a proxy), with the reason and the PR the gap was accepted in. baseline.json's `gaps` hold
+  each difference and `check` fails when one widens; `target_gaps` hold the QEMU esp32c3 and esp32s3 figures against
+  the lv_scale that tree drew, which benchmarks/arc-scale/gaps.py checks in a lab.
+
 WHAT IS NOT MEASURED HERE
 
   No wall-clock and no frame rate. Host instructions are not cycles; the seam
@@ -95,9 +105,17 @@ THRESHOLDS = {
     "ram_doc_peak": {"rel": 0.02, "abs": 64},
     "pool_used": {"rel": 0.02, "abs": 128},
     "pool_max":  {"rel": 0.02, "abs": 128},
+    "diff_px":   {"rel": 0.02, "abs": 50},
     "bss":       {"rel": 0.01, "abs": 16},
     "data":      {"rel": 0.01, "abs": 16},
 }
+
+
+# The scale scenarios (UI-124) hold two arms that draw different pixels: a `gap` block in scenarios.json says why, and
+# the figures below are what the repeat-built scale costs against the lv_scale the firmware drew until it left.
+GAP_METRICS = ("ir", "ram_live", "ram_peak", "pool_used", "pool_max")
+FRAME_INSTRUCTIONS = 2_500_000   # one frame at 30 fps on a C3 at 160 MHz
+INSTRUCTION_FIGURES = ("ir", "build", "first", "redraw", "sweep", "step")
 
 
 def sh(argv):
@@ -159,7 +177,7 @@ def argv_for(sc, binary, tmp, fb=None):
 # One name per measured region. The two `sheet` ops are the only ones whose
 # region is the DRAW rather than the arm's own work, so they toggle on a
 # wrapper of their own - see cmp_main.c for why it may not share bench_draw().
-TOGGLE = {"build": "bench_build", "update": "bench_update",
+TOGGLE = {"build": "bench_build", "update": "bench_update", "draw": "bench_first_draw", "redraw": "bench_redraw",
           "scroll": "bench_scroll", "swap": "bench_swap",
           "cycle": "bench_build", "idle": "bench_idle", "sheet": "bench_overlay_draw",
           "sheet-covered": "bench_overlay_draw"}
@@ -334,6 +352,13 @@ def record_identity(scenario, arms, measured, results):
             f"remove `pending` from scenarios.json so the assertion bites")
 
 
+def record_pixels(scenario, results, scratch):
+    """How many pixels a `gap` scenario's two arms differ in: they draw different screens, and by how much is a figure."""
+    if scenario.get("gap") and len(results["scenarios"][scenario["id"]]["arms"]) > 1:
+        results["scenarios"][scenario["id"]]["diff_px"] = pixel_difference(
+            f"{scratch}/{scenario['id']}.lumi.fb", f"{scratch}/{scenario['id']}.raw.fb")
+
+
 def run(bindir, quick=False, no_ir=False):
     scratch = tempfile.TemporaryDirectory(prefix="lvglcmp-suite.")  # held: removed on return
     tmp = scratch.name
@@ -350,7 +375,7 @@ def run(bindir, quick=False, no_ir=False):
     res = {
         "taken": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()),
         "tier": "host x86-64, real LVGL at the target's CONFIG_LV_* block "
-                "(96 KB pool, LV_COLOR_DEPTH 16), -Os",
+                "(96 KB pool, LV_COLOR_DEPTH 16), -Os; lv_scale and lv_line on, with patch 0015, for the raw scale screens",
         "arms": have,
         "sections": {a: sections(bindir, a) for a in have},
         "scenarios": {},
@@ -365,7 +390,9 @@ def run(bindir, quick=False, no_ir=False):
         row = {a: measure(sc, a, bindir, tmp, no_ir) for a in arms}
         res["scenarios"][sc["id"]] = {"why": sc["why"], "arms": row}
         record_identity(sc, arms, row, res)
+        record_pixels(sc, res, tmp)
         print(f"  {sc['id']}", file=sys.stderr)
+    res["gaps"] = gap_rows(res, plan)
     return res
 
 
@@ -381,7 +408,72 @@ def flatten(res):
                 v = row.get(k)
                 if isinstance(v, int):
                     flat[f"{sid}/{arm}/{k}"] = v
+        if isinstance(sc.get("diff_px"), int):
+            flat[f"{sid}/lumilang/diff_px"] = sc["diff_px"]
     return flat
+
+
+def pixel_difference(first, second):
+    """How many pixels two frame buffer dumps (RGB, three bytes a pixel) differ in."""
+    one, two = Path(first).read_bytes(), Path(second).read_bytes()
+    return sum(one[at:at + 3] != two[at:at + 3] for at in range(0, min(len(one), len(two)), 3)) \
+        + abs(len(one) - len(two)) // 3
+
+
+def gap_row(lumilang, native, gap):
+    """What the lumilang arm costs over its native twin in one figure: the difference, the ratio, and why it is allowed."""
+    return {"lumilang": lumilang, "native": native, "delta": lumilang - native,
+            "ratio": round(lumilang / native, 3) if native else None, "reason": gap["reason"], "pr": gap["pr"]}
+
+
+def gap_rows(results, plan):
+    """{figure: gap_row} for every scenario with a `gap` and both arms, and for what each dial of an `extra_dial_of`
+    scenario costs over the first one's (the difference of two builds over the dials the second has more)."""
+    rows = {}
+    for scenario in plan:
+        arms = results["scenarios"].get(scenario["id"], {}).get("arms", {})
+        if not scenario.get("gap") or not {"lumilang", "raw"} <= set(arms):
+            continue
+        for metric in GAP_METRICS:
+            lumilang, native = arms["lumilang"].get(metric), arms["raw"].get(metric)
+            if isinstance(lumilang, int) and isinstance(native, int):
+                rows[f"{scenario['id']}/{metric}"] = gap_row(lumilang, native, scenario["gap"])
+        first = results["scenarios"].get(scenario.get("extra_dial_of"), {}).get("arms")
+        for metric in ("ram_live", "pool_used") if first else ():
+            more = scenario["n"] - next(other["n"] for other in plan if other["id"] == scenario["extra_dial_of"])
+            figures = [(arms[arm][metric] - first[arm][metric]) / more for arm in ("lumilang", "raw")]
+            rows[f"{scenario['id']}/per_extra_dial/{metric}"] = gap_row(round(figures[0]), round(figures[1]), scenario["gap"])
+    return rows
+
+
+def check_gaps(now, was, skip_instruction_counts=False):
+    """(regressed, gone): a gap wider than the recorded one by more than the figure's threshold, a recorded one not
+    measured now. The lumilang arm's own figures are held by check(); this holds how far it sits from the native one."""
+    regressed, gone = [], []
+    for key, old in was.items():
+        if skip_instruction_counts and key.endswith("/ir"):
+            continue
+        if key not in now:
+            gone.append(f"gap {key}")
+            continue
+        threshold = THRESHOLDS.get(key.rsplit("/", 1)[-1], {"rel": 0.02, "abs": 0})
+        if now[key]["delta"] > old["delta"] + max(old["lumilang"] * threshold["rel"], threshold["abs"]):
+            regressed.append(f"gap {key}: lumilang over lv_scale {old['delta']:+,} -> {now[key]['delta']:+,} "
+                             f"(lumilang {now[key]['lumilang']:,} against {now[key]['native']:,})")
+    return regressed, gone
+
+
+def gap_lines(gaps):
+    """The gaps for a report: each reason and pull request once, then a line a figure, so every run says how far the
+    repeat-built scale sits from lv_scale and why."""
+    reasons = list(dict.fromkeys(f"{row['pr']}: {row['reason']}" for row in gaps.values()))
+    lines = [f"[{number}] {reason}" for number, reason in enumerate(reasons, 1)]
+    for key, row in gaps.items():
+        ratio = f"x{row['ratio']:.2f}" if row["ratio"] else "n/a"
+        frames = f", {row['delta'] / FRAME_INSTRUCTIONS:+.2f} frame" if key.rsplit("/", 1)[-1] in INSTRUCTION_FIGURES else ""
+        number = reasons.index(f"{row['pr']}: {row['reason']}") + 1
+        lines.append(f"{key}: lumilang {row['lumilang']:,} against lv_scale {row['native']:,}: {row['delta']:+,} ({ratio}{frames}) [{number}]")
+    return lines
 
 
 def check(res, baseline, no_ir=False):
@@ -444,7 +536,9 @@ def update_baseline(a, res):
     base = json.loads(Path(a.baseline).read_text()) if a.lower_only else None
     Path(a.baseline).write_text(json.dumps(
         {"taken": res["taken"], "tier": res["tier"],
-         "figures": lowered_figures(res, base) if a.lower_only else flatten(res)},
+         "figures": lowered_figures(res, base) if a.lower_only else flatten(res),
+         "gaps": base.get("gaps", {}) if a.lower_only else res["gaps"],
+         "target_gaps": (base or json.loads(Path(a.baseline).read_text())).get("target_gaps", {})},
         indent=1, sort_keys=True) + "\n")
     print(f"baseline written: {a.baseline}")
     return 0
@@ -566,7 +660,13 @@ def _print_check_report(results, regressed, improved, gone, new):
 def _check_against_baseline(arguments, results):
     base = json.loads(Path(arguments.baseline).read_text())
     regressed, improved, gone, new = check(results, base, arguments.no_ir)
+    gap_regressed, gap_gone = check_gaps(results["gaps"], base.get("gaps", {}), arguments.no_ir)
+    regressed, gone = regressed + gap_regressed, gone + gap_gone
     _print_check_report(results, regressed, improved, gone, new)
+    print("\nKnown gaps against lv_scale, measured this run (host x86-64):")
+    print("\n".join(f"  {line}" for line in gap_lines(results["gaps"])))
+    print("\nKnown gaps against lv_scale, recorded (QEMU -icount, not re-measured here):")
+    print("\n".join(f"  {line}" for line in gap_lines(base.get("target_gaps", {}))))
     bad = bool(regressed or gone or results["identity"] or results.get("pending_done"))
     publish_failure(regressed, gone, results["identity"], "python3 panel/test/lvglcmp/suite.py check <build dir> --update")
     print(f"\n{len(flatten(results))} figures, {len(regressed)} regressed, "
@@ -763,6 +863,15 @@ def _markdown_scenarios(results):
     return lines
 
 
+def gap_markdown(results):
+    """The section of `markdown` on how far the repeat-built scale sits from lv_scale; empty with no gap scenario."""
+    if not results.get("gaps"):
+        return []
+    return ["## LumiLang's scale against lv_scale", "",
+            "Host instructions and bytes, the lumilang arm over the raw arm's lv_scale; the arms draw different pixels, "
+            "`diff_px` says how many.", ""] + [f"- {line}" for line in gap_lines(results["gaps"])] + [""]
+
+
 def markdown(results, note=None):
     """The whole run as one committable table.
 
@@ -773,7 +882,7 @@ def markdown(results, note=None):
     """
     parts = [_markdown_header(results, note), _markdown_static(results)]
     parts += [_markdown_table(results, *metric) for metric in MARKDOWN_METRICS]
-    parts += [_markdown_identity(results), _markdown_scenarios(results)]
+    parts += [_markdown_identity(results), gap_markdown(results), _markdown_scenarios(results)]
     return "\n".join(line for part in parts for line in part)
 
 
@@ -840,10 +949,13 @@ where:
   toolchain: cc (Ubuntu 13.3.0), LVGL 9.6.0 from panel/managed_components
   tree: see artifacts; the suite records its own commit in the results JSON
   config: plugin/host/lv_target_config.h - the target's own CONFIG_LV_* block,
-    96 KB pool, LV_COLOR_DEPTH 16 - compiled -Os
+    96 KB pool, LV_COLOR_DEPTH 16 - compiled -Os; with lv_scale and lv_line on and
+    LVGL patch 0015 over them (harness.SCALE_REFERENCE), which the firmware no
+    longer links, so the raw arm can draw the scale it drew until UI-124
   asserted: the LVGL configuration is read out of the generated header the
-    firmware's sdkconfig produced, not from flags; the binary is checked for
-    lvmock symbols before any figure is taken
+    firmware's sdkconfig produced, not from flags, and differs from it by those
+    two options alone; the binary is checked for lvmock symbols before any
+    figure is taken
 
 how: |
   python3 panel/test/lvglcmp/build.py /prof/bin os

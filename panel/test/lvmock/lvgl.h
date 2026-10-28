@@ -79,7 +79,6 @@ extern const lv_obj_class_t lv_arc_class;
 extern const lv_obj_class_t lv_slider_class;
 extern const lv_obj_class_t lv_switch_class;
 extern const lv_obj_class_t lv_bar_class;
-extern const lv_obj_class_t lv_scale_class;
 extern const lv_obj_class_t lv_image_class;
 
 /* @req UI-29 - real LVGL's is float or int32_t depending on LV_USE_FLOAT;
@@ -379,8 +378,6 @@ lv_obj_t *lv_arc_create(lv_obj_t *parent);
 lv_obj_t *lv_slider_create(lv_obj_t *parent);
 lv_obj_t *lv_switch_create(lv_obj_t *parent);
 /* @req UI-31 */
-lv_obj_t *lv_scale_create(lv_obj_t *parent);
-lv_obj_t *lv_line_create(lv_obj_t *parent);
 
 void lv_obj_delete(lv_obj_t *o);
 void lv_obj_clean(lv_obj_t *o);
@@ -582,41 +579,6 @@ int32_t lv_arc_get_min_value(lv_obj_t *o);
 int32_t lv_arc_get_max_value(lv_obj_t *o);
 void lv_arc_set_value(lv_obj_t *o, int32_t v);
 
-/* A scale's own range, kept the same reason an arc's is - the now-removed
- * scale-needle mechanism's scale_range() (@req UI-31) used to read it back
- * to compute a needle sweep's shorter-direction wrap. Values match real
- * LVGL's (lv_scale.h) exactly, though nothing here depends on the numbers -
- * build() (lumilang_build.inc) always calls lv_scale_set_mode() itself,
- * explicitly, so this mock's lv_scale_create() need not model real LVGL's
- * own default. */
-typedef enum {
-    LV_SCALE_MODE_HORIZONTAL_TOP    = 0x00,
-    LV_SCALE_MODE_HORIZONTAL_BOTTOM = 0x01,
-    LV_SCALE_MODE_VERTICAL_LEFT     = 0x02,
-    LV_SCALE_MODE_VERTICAL_RIGHT    = 0x04,
-    LV_SCALE_MODE_ROUND_INNER       = 0x08,
-    LV_SCALE_MODE_ROUND_OUTER       = 0x10,
-} lv_scale_mode_t;
-void lv_scale_set_mode(lv_obj_t *o, lv_scale_mode_t mode);
-void lv_scale_set_label_show(lv_obj_t *o, bool show_label);
-lv_scale_mode_t lv_scale_get_mode(lv_obj_t *o);
-void lv_scale_set_range(lv_obj_t *o, int32_t lo, int32_t hi);
-int32_t lv_scale_get_range_min_value(lv_obj_t *o);
-int32_t lv_scale_get_range_max_value(lv_obj_t *o);
-void lv_scale_set_total_tick_count(lv_obj_t *o, uint32_t n);
-void lv_scale_set_major_tick_every(lv_obj_t *o, uint32_t n);
-void lv_scale_set_angle_range(lv_obj_t *o, uint32_t angle);
-/* Used to be read back by the now-removed scale-needle mechanism's
- * scale_is_circular() (@req UI-31): a round scale whose angle span is
- * under 360 has min and max at two different angles, same as a partial
- * arc, and must not wrap a needle's sweep across the gap between them. */
-uint32_t lv_scale_get_angle_range(lv_obj_t *o);
-void lv_scale_set_rotation(lv_obj_t *o, int32_t rotation);
-/* No getter, on purpose: real LVGL has none either (a needle line's point
- * array is all it keeps). The scale-needle mechanism this constrained
- * (@req UI-31) is gone; kept mocked since it is real LVGL API. */
-void lv_scale_set_line_needle_value(lv_obj_t *scale, lv_obj_t *needle,
-                                    int32_t needle_length, int32_t value);
 void lv_slider_set_range(lv_obj_t *o, int32_t lo, int32_t hi);
 void lv_slider_set_value(lv_obj_t *o, int32_t v, bool anim);
 /* The value the last setter left, for the same comparison. The mock keeps

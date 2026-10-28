@@ -18,7 +18,9 @@
  */
 #include <stdbool.h>
 
-typedef enum { SCREEN_VALUE = 0, SCREEN_GRID, SCREEN_LIST } cmp_screen_t;
+/* SCREEN_SCALE41 and SCREEN_KNURL121: `n` dials, see scale_screens.h. The lumilang arm's are `scale` nodes, the raw arm's
+ * lv_scale: the one pair of arms that do not draw one framebuffer (UI-124). */
+typedef enum { SCREEN_VALUE = 0, SCREEN_GRID, SCREEN_LIST, SCREEN_SCALE41, SCREEN_KNURL121 } cmp_screen_t;
 
 /* Which arm this binary is, for the dump header. */
 const char *arm_name(void);

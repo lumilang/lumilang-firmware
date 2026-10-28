@@ -30,6 +30,7 @@
 #include "images/icons_compiled.h"
 #include "lumilang_theme.h"
 #include "cmp_heap.h"
+#include "scale_screens.h"
 
 static char *s_doc;                 /* the document text, as it would arrive */
 static char s_state[512];
@@ -128,6 +129,29 @@ static void doc_value(char *p, size_t n, bool hoist)
     hoist ? "" : "\"gap\":\"0.6mm\",",
     hoist ? "" : "\"width\":\"fill\",",
     hoist ? "" : "\"width\":\"fill\",");
+}
+
+/* The scale screens' document (cmp_scale.h): `count` dials of one `scale` node each, written the way the arc-scale bench's
+ * sc41_scale and kn121_scale cases are. @req UI-124 */
+static void doc_scale(char *text, size_t capacity, bool knurl, int count)
+{
+    scale_screen_dial_t first = scale_screen_dial(knurl, count, 0);
+    size_t at = (size_t) snprintf(text, capacity, "{\"lumilang\":1,\"id\":\"cmp_scale\",\"classes\":{\"dial\":{");
+    if (knurl)
+        at += (size_t) snprintf(text + at, capacity - at, "\"scale_color\":\"#%06X\",", KNURL_COLOR);
+    at += (size_t) snprintf(text + at, capacity - at, "\"scale_width\":%d,\"scale_tick_length\":%d}},"
+                            "\"root\":{\"type\":\"box\",\"width\":\"fill\",\"height\":\"fill\",\"children\":[",
+                            first.width, first.length);
+    for (int index = 0; index < count; index++) {
+        scale_screen_dial_t dial = scale_screen_dial(knurl, count, index);
+        at += (size_t) snprintf(text + at, capacity - at,
+            "%s{\"type\":\"scale\",\"id\":\"s%d\",\"width\":%d,\"height\":%d,\"at\":[%d,%d],\"class\":\"dial\","
+            "\"scale_mode\":\"round_inner\",\"min\":%d,\"max\":%d,\"scale_ticks\":%d,\"scale_major_every\":%d,"
+            "\"scale_labels\":%s,\"from\":%d,\"to\":%d}",
+            index ? "," : "", index, dial.diameter, dial.diameter, dial.at_x, dial.at_y, dial.min, dial.max, dial.ticks,
+            dial.major_every, dial.labels ? "true" : "false", dial.from, dial.to);
+    }
+    snprintf(text + at, capacity - at, "]}}");
 }
 
 static void doc_grid(char *p, size_t n, int keys, bool hoist)
@@ -312,6 +336,11 @@ void arm_prepare(cmp_screen_t screen, int n)
     case SCREEN_VALUE: doc_value(s_doc, DOC_MAX, s_hoist); state_value(0); break;
     case SCREEN_GRID:  doc_grid(s_doc, DOC_MAX, n, s_hoist); state_grid(0); break;
     case SCREEN_LIST:  doc_list(s_doc, DOC_MAX, n, s_hoist); state_list(n, 0); break;
+    case SCREEN_SCALE41:
+    case SCREEN_KNURL121:
+        doc_scale(s_doc, DOC_MAX, screen == SCREEN_KNURL121, n);
+        snprintf(s_state, sizeof s_state, "{}");
+        break;
     }
     printf("@@DOC {\"bytes\":%zu}\n",
            strlen(screen == SCREEN_LIST ? s_items : s_state) + strlen(s_doc));
@@ -345,6 +374,8 @@ void arm_update(int step)
     case SCREEN_VALUE: state_value(step); break;
     case SCREEN_GRID:  state_grid(step); break;
     case SCREEN_LIST:  state_list(s_n, step); break;
+    case SCREEN_SCALE41:
+    case SCREEN_KNURL121: break;   /* a dial has no state: these screens are priced by build, draw and redraw */
     }
     esp_err_t err = lumilang_load(s_doc, state_now(), &s_rep);
     if (err != ESP_OK) {

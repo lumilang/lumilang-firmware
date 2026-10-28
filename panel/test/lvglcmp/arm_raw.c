@@ -16,6 +16,7 @@
 /* --------------------------------------------------------- the palette */
 /* Filled from arm_lumilang.c's @@TOKEN dump; see raw_palette.h. */
 #include "raw_palette.h"
+#include "scale_screens.h"
 
 #define C(hex) lv_color_hex(hex)
 
@@ -393,6 +394,43 @@ static lv_obj_t *build_list(lv_obj_t *scr, int rows, int step)
 
 /* ------------------------------------------------------------- the arm */
 
+/* One dial as the firmware drew a `scale` node until UI-124: an lv_scale on a plain object's look, its parts as
+ * apply_scale_style() and build_scale() set them (lumilang_dial.inc, lumilang_build.inc at 15ac9e2). @req UI-124 */
+static lv_obj_t *build_dial(lv_obj_t *screen, bool knurl, int count, int index)
+{
+    scale_screen_dial_t dial = scale_screen_dial(knurl, count, index);
+    lv_obj_t *scale = lv_scale_create(screen);
+    lv_obj_remove_flag(scale, LV_OBJ_FLAG_SCROLLABLE | LV_OBJ_FLAG_CLICKABLE);
+    lv_obj_set_style_bg_opa(scale, LV_OPA_TRANSP, LV_PART_MAIN);
+    lv_obj_set_style_border_width(scale, 0, LV_PART_MAIN);
+    lv_obj_set_style_radius(scale, 0, LV_PART_MAIN);
+    lv_obj_set_style_pad_all(scale, 0, LV_PART_MAIN);
+    lv_color_t ring = knurl ? C(KNURL_COLOR) : C(TOK_SURFACE3);
+    lv_color_t major = knurl ? C(KNURL_COLOR) : C(TOK_FG), minor = knurl ? C(KNURL_COLOR) : C(TOK_MUTED);
+    lv_obj_set_style_line_color(scale, ring, LV_PART_MAIN);
+    lv_obj_set_style_arc_color(scale, ring, LV_PART_MAIN);
+    lv_obj_set_style_line_color(scale, major, LV_PART_INDICATOR);
+    lv_obj_set_style_line_color(scale, minor, LV_PART_ITEMS);
+    lv_obj_set_style_arc_width(scale, dial.width, LV_PART_MAIN);
+    lv_obj_set_style_line_width(scale, dial.width, LV_PART_MAIN);
+    lv_obj_set_style_line_width(scale, dial.width, LV_PART_INDICATOR);
+    lv_obj_set_style_line_width(scale, dial.width, LV_PART_ITEMS);
+    lv_obj_set_style_length(scale, dial.length, LV_PART_INDICATOR);
+    lv_obj_set_style_length(scale, dial.length * 3 / 5, LV_PART_ITEMS);
+    lv_scale_set_mode(scale, LV_SCALE_MODE_ROUND_INNER);
+    lv_scale_set_label_show(scale, dial.labels);
+    lv_scale_set_range(scale, dial.min, dial.max);
+    lv_scale_set_total_tick_count(scale, (uint32_t) dial.ticks);
+    lv_scale_set_major_tick_every(scale, (uint32_t) dial.major_every);
+    int span = ((dial.to - dial.from) % 360 + 360) % 360;
+    lv_scale_set_angle_range(scale, (uint32_t) (span ? span : 360));
+    lv_scale_set_rotation(scale, dial.from);
+    lv_obj_set_size(scale, dial.diameter, dial.diameter);
+    lv_obj_set_pos(scale, dial.centre_x - dial.diameter / 2, dial.centre_y - dial.diameter / 2);
+    s_nodes++;
+    return scale;
+}
+
 void arm_prepare(cmp_screen_t screen, int n)
 {
     s_screen = screen;
@@ -437,6 +475,10 @@ void arm_build(void)
     case SCREEN_LIST:
         build_list(scr, s_n, 0);
         break;
+    case SCREEN_SCALE41:
+    case SCREEN_KNURL121:
+        for (int index = 0; index < s_n; index++) build_dial(scr, s_screen == SCREEN_KNURL121, s_n, index);
+        break;
     }
     lv_screen_load(scr);
     if (old && old != scr) lv_obj_delete(old);
@@ -478,6 +520,9 @@ void arm_update(int step)
             raw_text_set(s_slot_lbl[0], s_slot_txt[0]);
         }
         break;
+    case SCREEN_SCALE41:
+    case SCREEN_KNURL121:
+        break;   /* a dial has no state */
     }
 }
 

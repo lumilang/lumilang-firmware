@@ -165,7 +165,7 @@ def call_line(call):
 def read_baseline():
     if not BASELINE.exists():
         return set()
-    lines = (line.strip() for line in BASELINE.read_text().splitlines())
+    lines = (line.split(" # ")[0].strip() for line in BASELINE.read_text().splitlines())   # a raise's reason follows " # "
     return {line for line in lines if line and not line.startswith("#")}
 
 

@@ -279,3 +279,4 @@ tdm  # time-division multiplex, the I2S mode that carries four microphone slots 
 conic  # geometry: the cone-shaped ramp, a gradient_shape value
 octant  # geometry: an eighth of a turn, the range the arctangent polynomial covers
 mitm  # man-in-the-middle, the standard security term for the BLE relay (display-fleet#3255, PLG-111..114)
+knurl  # the fine ridges round a dial's bezel, the word the examples, UI-124 and the arc-scale bench use for a 1 px tick ring

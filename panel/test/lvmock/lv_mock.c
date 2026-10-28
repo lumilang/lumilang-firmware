@@ -73,13 +73,6 @@ struct lv_obj_t {
      * sweep, so lv_arc_set_range() has to keep them - see lv_arc_set_range()
      * below for why bar/slider's own range setters still do not. */
     int32_t arc_min, arc_max;
-    /* A scale's own range and angle span, real LVGL's own 0..100/360
-     * defaults - kept as LVGL-faithful backing storage for the setters
-     * below, though the scale-needle wraparound question that used to
-     * read angle_range back (@req UI-31) is gone with `scale_needles`. */
-    int32_t scale_min, scale_max;
-    uint32_t scale_angle_range;
-    int      scale_mode;
     int32_t scroll_x, scroll_y;
     const void *image_src;     /* @req UI-60 */
     ev_t ev[LVM_MAX_EV];
@@ -123,7 +116,6 @@ const lv_obj_class_t lv_arc_class   = { "arc" };
 const lv_obj_class_t lv_slider_class = { "slider" };
 const lv_obj_class_t lv_switch_class = { "switch" };
 const lv_obj_class_t lv_bar_class   = { "bar" };
-const lv_obj_class_t lv_scale_class = { "scale" };
 const lv_obj_class_t lv_image_class = { "image" };
 
 /* ---------------------------------------------------------------- trace --- */
@@ -266,13 +258,6 @@ lv_obj_t *lv_arc_create(lv_obj_t *p)
 lv_obj_t *lv_slider_create(lv_obj_t *p) { return make(p, "slider"); }
 lv_obj_t *lv_switch_create(lv_obj_t *p) { return make(p, "switch"); }
 /* @req UI-31 */
-lv_obj_t *lv_scale_create(lv_obj_t *p)
-{
-    lv_obj_t *o = make(p, "scale");
-    if (o) { o->scale_min = 0; o->scale_max = 100; o->scale_angle_range = 360; }
-    return o;
-}
-lv_obj_t *lv_line_create(lv_obj_t *p) { return make(p, "line"); }
 /* @req UI-60 */
 lv_obj_t *lv_image_create(lv_obj_t *parent) { return make(parent, "image"); }
 void lv_image_set_src(lv_obj_t *img, const void *src) { img->image_src = src; }
@@ -1123,28 +1108,6 @@ void lv_slider_set_value(lv_obj_t *o, int32_t v, bool a) { (void) a; if (o) o->v
 int32_t lv_bar_get_value(const lv_obj_t *o)    { return o ? o->value : 0; }
 int32_t lv_arc_get_value(const lv_obj_t *o)    { return o ? o->value : 0; }
 int32_t lv_slider_get_value(const lv_obj_t *o) { return o ? o->value : 0; }
-
-/* A scale's range, kept the same reason an arc's is - `scale_range()`
- * (lumilang.c) used to read it back at both ends of a scale needle's sweep;
- * that mechanism (@req UI-31) is gone with `scale_needles`. Tick
- * count/spacing/angle/rotation are written and dropped, like bar/slider's
- * range above - nothing in lumilang.c reads any of them back now. */
-void lv_scale_set_mode(lv_obj_t *o, lv_scale_mode_t m) { if (o) o->scale_mode = (int) m; }
-void lv_scale_set_label_show(lv_obj_t *o, bool show) { (void) o; (void) show; }
-lv_scale_mode_t lv_scale_get_mode(lv_obj_t *o)
-{ return o ? (lv_scale_mode_t) o->scale_mode : LV_SCALE_MODE_ROUND_INNER; }
-void lv_scale_set_range(lv_obj_t *o, int32_t lo, int32_t hi)
-{ if (o) { o->scale_min = lo; o->scale_max = hi; } }
-int32_t lv_scale_get_range_min_value(lv_obj_t *o) { return o ? o->scale_min : 0; }
-int32_t lv_scale_get_range_max_value(lv_obj_t *o) { return o ? o->scale_max : 100; }
-void lv_scale_set_total_tick_count(lv_obj_t *o, uint32_t n) { (void) o; (void) n; }
-void lv_scale_set_major_tick_every(lv_obj_t *o, uint32_t n) { (void) o; (void) n; }
-void lv_scale_set_angle_range(lv_obj_t *o, uint32_t a) { if (o) o->scale_angle_range = a; }
-uint32_t lv_scale_get_angle_range(lv_obj_t *o) { return o ? o->scale_angle_range : 360; }
-void lv_scale_set_rotation(lv_obj_t *o, int32_t r) { (void) o; (void) r; }
-void lv_scale_set_line_needle_value(lv_obj_t *scale, lv_obj_t *needle,
-                                    int32_t needle_length, int32_t v)
-{ (void) scale; (void) needle_length; if (needle) needle->value = v; }
 
 /* ---------------------------------------------------------------- indev --- */
 

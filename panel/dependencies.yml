@@ -11,7 +11,7 @@ components:
     license: MIT AND BSD-3-Clause
     source: https://github.com/lvgl/lvgl
     why: the widget tree, layout and software renderer LumiLang draws through
-    patches: [panel/main/patches/lvgl/*.patch]
+    patches: [panel/main/patches/lvgl/*.patch, panel/test/lvglcmp/reference/*.patch]
     note: its built-in allocator, compiled in by CONFIG_LV_MEM_SIZE_KILOBYTES, is TLSF (lv_tlsf.c, BSD-3-Clause)
   atanisoft/esp_lcd_ili9488:
     license: MIT

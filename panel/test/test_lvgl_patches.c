@@ -1,7 +1,6 @@
 /* panel/main/patches/lvgl/ on the host LVGL. 0001 (CAP-1): a rotated image the pool cannot hold scratch rows for
  * fails its draw task. 0007: circle cache outlives a refresh. 0008: a glyph expands only rows drawn.
- * 0012-0014 (UI-92): held areas, scrollbars, the 33rd area joined into bounds. 0015 (UI-31): a scale skips ticks
- * outside its band. 0017 (UI-95): a masked fill at an opacity skips four uncovered pixels at once. 0018 (UI-126): the
+ * 0012-0014 (UI-92): held areas, scrollbars, the 33rd area joined into bounds. 0017 (UI-95): a masked fill at an opacity skips four uncovered pixels at once. 0018 (UI-126): the
  * style cache finds every property it marks 4 to a bit. 0019 (UI-127): areas join when a saved band outweighs added pixels. */
 #include <stdio.h>
 #include <stdlib.h>
@@ -246,8 +245,7 @@ static void masked_opacity_words(void)
            "a masked fill at an opacity draws, four mask bytes at a time, the pixels one pixel a call draws (0017)");
 }
 
-/* 0015 (@req UI-31): four scales, one per mode, drawn in 10-line bands: with each band skipping the ticks outside it,
- * the same pixels as with every tick drawn in every band (a scale that asks for draw task events skips none). */
+/* What a band paints in join_slack(): four rounded, bordered boxes. */
 static uint16_t banded[2][W * H];
 static int band_target;
 static void band_copy(lv_display_t *display, const lv_area_t *area, uint8_t *px)
@@ -258,48 +256,18 @@ static void band_copy(lv_display_t *display, const lv_area_t *area, uint8_t *px)
     lv_display_flush_ready(display);
 }
 
-static void four_scales(lv_obj_t *screen, bool watched)
+static void four_boxes(lv_obj_t *screen)
 {
-    static const lv_scale_mode_t modes[] = { LV_SCALE_MODE_ROUND_INNER, LV_SCALE_MODE_ROUND_OUTER,
-                                             LV_SCALE_MODE_HORIZONTAL_BOTTOM, LV_SCALE_MODE_VERTICAL_LEFT };
     lv_obj_clean(screen);
     lv_obj_set_style_bg_color(screen, lv_color_white(), 0);
-    for (int mode = 0; mode < 4; mode++) {
-        lv_obj_t *scale = lv_scale_create(screen);
-        lv_scale_set_mode(scale, modes[mode]);
-        lv_scale_set_total_tick_count(scale, 41);
-        lv_scale_set_major_tick_every(scale, 5);
-        lv_scale_set_label_show(scale, mode == 2);
-        lv_scale_set_angle_range(scale, 270);
-        lv_scale_set_rotation(scale, 135);
-        lv_obj_set_style_length(scale, 9, LV_PART_INDICATOR);
-        lv_obj_set_style_length(scale, 4, LV_PART_ITEMS);
-        lv_obj_set_style_line_width(scale, 3, LV_PART_INDICATOR);
-        lv_obj_set_style_line_width(scale, 1, LV_PART_ITEMS);
-        lv_obj_set_style_radial_offset(scale, mode, LV_PART_ITEMS);
-        lv_obj_set_style_pad_all(scale, 6, LV_PART_MAIN);
-        lv_obj_set_size(scale, 100, 70);
-        lv_obj_set_pos(scale, (mode % 2) * 120 + 8, (mode / 2) * 80 + 4);
-        lv_obj_set_send_draw_task_events(scale, watched);
+    for (int box = 0; box < 4; box++) {
+        lv_obj_t *object = lv_obj_create(screen);
+        lv_obj_set_style_bg_color(object, lv_color_hex(0x3366CC), 0);
+        lv_obj_set_style_border_width(object, 3, 0);
+        lv_obj_set_style_radius(object, 12, 0);
+        lv_obj_set_size(object, 100, 70);
+        lv_obj_set_pos(object, (box % 2) * 120 + 8, (box / 2) * 80 + 4);
     }
-}
-
-static void scale_bands(void)
-{
-    lv_display_t *was = lv_display_get_default();
-    lv_display_t *display = band_display();
-    lv_display_set_flush_cb(display, band_copy);
-    for (band_target = 0; band_target < 2; band_target++) {
-        four_scales(lv_display_get_screen_active(display), band_target == 1);
-        lv_obj_invalidate(lv_display_get_screen_active(display));
-        lv_refr_now(display);
-    }
-    int ink = 0;
-    for (int pixel = 0; pixel < W * H; pixel++) ink += banded[0][pixel] != 0xFFFF;
-    expect(ink > 1000 && memcmp(banded[0], banded[1], sizeof banded[0]) == 0,
-           "four scales whose bands skip the ticks outside them draw what drawing every tick does (0015)");
-    lv_display_delete(display);
-    lv_display_set_default(was);
 }
 
 /* 0018 (@req UI-126): every built-in property set alone, read back through the cache. A missed mark returns the
@@ -415,7 +383,7 @@ static void join_slack(void)
     lv_display_t *was = lv_display_get_default();
     lv_display_t *display = band_display();
     lv_display_set_flush_cb(display, join_flush);
-    four_scales(lv_display_get_screen_active(display), false);
+    four_boxes(lv_display_get_screen_active(display));
     band_target = 0;
     lv_refr_now(display);
     const lv_area_t boxes[2] = { { 10, 20, 19, 29 }, { 30, 20, 39, 29 } };
@@ -441,7 +409,6 @@ int main(void)
     inv_held();
     bars_follow();
     overflow_joins();
-    scale_bands();
     masked_opacity_words();
     style_cache_read_back(lv_screen_active());
     join_slack();

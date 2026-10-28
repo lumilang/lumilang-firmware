@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""The ratchet names what failed, and --lower-only only ever tightens it."""
+"""The ratchet names what failed, --lower-only only ever tightens it, and a gap to lv_scale only narrows."""
 import io
 import os
 import sys
@@ -52,6 +52,16 @@ class Ratchet(unittest.TestCase):
         with redirect_stdout(out):
             suite.publish_failure([], [], [], "cmd")
         self.assertEqual(out.getvalue(), "")
+
+    def test_a_wider_gap_fails_and_a_held_one_passes(self):
+        row = suite.gap_row(8000, 7500, {"reason": "r", "pr": "#1"})
+        was = {"d/pool_used": row}
+        for lumilang, widens in ((8000, False), (8100, False), (9000, True)):
+            now = {"d/pool_used": suite.gap_row(lumilang, 7500, {"reason": "r", "pr": "#1"})}
+            regressed, gone = suite.check_gaps(now, was)
+            self.assertEqual(bool(regressed), widens, lumilang)
+            self.assertEqual(gone, [])
+        self.assertEqual(suite.check_gaps({}, was)[1], ["gap d/pool_used"])
 
 
 if __name__ == "__main__":

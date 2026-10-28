@@ -14,7 +14,10 @@ answer that - the linker would charge one image for both.
 
 Both link the SAME real LVGL: the shared object plugin/host/harness.py builds
 out of panel/managed_components/lvgl__lvgl, configured from the target's own
-CONFIG_LV_* block (plugin/host/lv_target_config.h). Never panel/test/lvmock:
+CONFIG_LV_* block (plugin/host/lv_target_config.h) with lv_scale and lv_line on
+and LVGL patch 0015 over it (harness.SCALE_REFERENCE): the firmware links neither
+since UI-124, and the raw arm's scale screens are what it drew. LumiLang's own code
+never calls either, so no figure of the lumilang arm moves. Never panel/test/lvmock:
 that fixture fakes away 93% of a render, and a comparison of two renderers
 against a fake renderer is not a comparison of anything.
 
@@ -189,7 +192,7 @@ def build(arm, variant, outdir, cj, lib):
     incs = includes(cj, arm)
     refuse_the_mock(list(srcs) + incs + [harness.LVGL])
     flags = (VARIANTS[variant] + ["-std=gnu17"] + WARN +
-             [f"-I{p}" for p in incs] + harness.lv_flags())
+             [f"-I{path}" for path in incs] + harness.lv_flags(harness.SCALE_REFERENCE))
     objs = []
     for s in srcs:
         o = objdir / (s.stem + ".o")
@@ -263,13 +266,13 @@ def main():
     outdir.mkdir(parents=True, exist_ok=True)
     want = a.variant or list(VARIANTS)
     cj, how = ensure_cjson()
-    lib = harness.build_lvgl(quiet=True)
+    library = harness.build_lvgl(quiet=True, depth=harness.SCALE_REFERENCE)
     print(f"cc     {harness.CC}")
     print(f"cJSON  {cj}  ({how})")
-    print(f"lvgl   {lib}")
+    print(f"lvgl   {library}")
     for v in want:
         for arm in ARMS:
-            build(arm, v, outdir, cj, lib)
+            build(arm, v, outdir, cj, library)
     return 0
 
 

@@ -835,6 +835,180 @@
       "doc": "lumilang/examples/ha_widgets_weather/ha_widgets_weather.lumi.json",
       "state": "{\"here.v\":18,\"here.state\":\"Partly cloudy\",\"here.days\":[\"Today\",\"Tue\",\"Wed\",\"Thu\"],\"here.glyphs\":[\"mdi:weather-partly-cloudy\",\"mdi:weather-rainy\",\"mdi:weather-sunny\",\"mdi:weather-partly-cloudy\"],\"here.ranges\":[\"18° 9°\",\"14° 8°\",\"21° 11°\",\"19° 10°\"],\"wx.v\":18,\"wx.state\":\"Partly cloudy, feels like 16 °C\",\"wx.hours\":[\"13:00\",\"14:00\",\"15:00\",\"16:00\",\"17:00\",\"18:00\"],\"wx.hour_glyphs\":[\"mdi:weather-partly-cloudy\",\"mdi:weather-partly-cloudy\",\"mdi:weather-sunny\",\"mdi:weather-sunny\",\"mdi:weather-partly-cloudy\",\"mdi:weather-night\"],\"wx.hour_temps\":[\"18°\",\"19°\",\"19°\",\"18°\",\"16°\",\"14°\"],\"wx.days\":[\"Today\",\"Tue\",\"Wed\",\"Thu\",\"Fri\"],\"wx.glyphs\":[\"mdi:weather-partly-cloudy\",\"mdi:weather-rainy\",\"mdi:weather-sunny\",\"mdi:weather-partly-cloudy\",\"mdi:weather-rainy\"],\"wx.lows\":[\"9°\",\"8°\",\"11°\",\"10°\",\"7°\"],\"wx.highs\":[\"18°\",\"14°\",\"21°\",\"19°\",\"16°\"],\"wx.lo\":[9,8,11,10,7],\"wx.hi\":[18,14,21,19,16]}",
       "why": "lumilang/examples/ha_widgets_weather/NOTES.md current-state RAM figures - real per-document numbers, not the synthetic screens."
+    },
+    {
+      "id": "scale41-build",
+      "screen": "scale41",
+      "n": 1,
+      "op": "build",
+      "arms": [
+        "lumilang",
+        "raw"
+      ],
+      "expect_identical": false,
+      "gap": {
+        "pr": "#3632 (UI-124)",
+        "reason": "a scale is a shapes group of repeats LumiLang writes for it, not lv_scale: its build writes and parses the group's text and the parsed document stays in the system heap, where lv_scale keeps every part in the pool"
+      },
+      "why": "A dial of 41 ticks with 9 numbers (the arc-scale bench's sc41, 300 px) built: lumilang's `scale` node against the hand-written lv_scale; the arms draw different pixels, on purpose: lv_scale placed its ticks up to 1.16 px off their angle and the repeat-built scale places them on it; `diff_px` is how many pixels differ and is held like a figure"
+    },
+    {
+      "id": "scale41-draw",
+      "screen": "scale41",
+      "n": 1,
+      "op": "draw",
+      "arms": [
+        "lumilang",
+        "raw"
+      ],
+      "expect_identical": false,
+      "gap": {
+        "pr": "#3632 (UI-124)",
+        "reason": "a scale is a shapes group of repeats LumiLang writes for it, not lv_scale: its build writes and parses the group's text and the parsed document stays in the system heap, where lv_scale keeps every part in the pool"
+      },
+      "why": "A dial of 41 ticks with 9 numbers (the arc-scale bench's sc41, 300 px): the first frame after the build, drawn whole; the arms draw different pixels, on purpose: lv_scale placed its ticks up to 1.16 px off their angle and the repeat-built scale places them on it; `diff_px` is how many pixels differ and is held like a figure"
+    },
+    {
+      "id": "scale41-redraw",
+      "screen": "scale41",
+      "n": 1,
+      "op": "redraw",
+      "arms": [
+        "lumilang",
+        "raw"
+      ],
+      "expect_identical": false,
+      "gap": {
+        "pr": "#3632 (UI-124)",
+        "reason": "a scale is a shapes group of repeats LumiLang writes for it, not lv_scale: its build writes and parses the group's text and the parsed document stays in the system heap, where lv_scale keeps every part in the pool"
+      },
+      "why": "A dial of 41 ticks with 9 numbers (the arc-scale bench's sc41, 300 px): the whole screen invalidated and drawn again, what each frame of a moving needle repaints; the arms draw different pixels, on purpose: lv_scale placed its ticks up to 1.16 px off their angle and the repeat-built scale places them on it; `diff_px` is how many pixels differ and is held like a figure"
+    },
+    {
+      "id": "scale41x4-build",
+      "screen": "scale41",
+      "n": 4,
+      "op": "build",
+      "arms": [
+        "lumilang",
+        "raw"
+      ],
+      "expect_identical": false,
+      "gap": {
+        "pr": "#3632 (UI-124)",
+        "reason": "a scale is a shapes group of repeats LumiLang writes for it, not lv_scale: its build writes and parses the group's text and the parsed document stays in the system heap, where lv_scale keeps every part in the pool"
+      },
+      "why": "four dials of 41 ticks with 9 numbers, 140 px each in two rows, built: what each dial after the first costs is the difference to scale41-build over three; the arms draw different pixels, on purpose: lv_scale placed its ticks up to 1.16 px off their angle and the repeat-built scale places them on it; `diff_px` is how many pixels differ and is held like a figure",
+      "extra_dial_of": "scale41-build"
+    },
+    {
+      "id": "knurl121-build",
+      "screen": "knurl121",
+      "n": 1,
+      "op": "build",
+      "arms": [
+        "lumilang",
+        "raw"
+      ],
+      "expect_identical": false,
+      "gap": {
+        "pr": "#3632 (UI-124)",
+        "reason": "a scale is a shapes group of repeats LumiLang writes for it, not lv_scale: its build writes and parses the group's text and the parsed document stays in the system heap, where lv_scale keeps every part in the pool"
+      },
+      "why": "A knurl of 121 one-pixel ticks and no numbers (the bench's kn121, 300 px) built: lumilang's `scale` node against the hand-written lv_scale; the arms draw different pixels, on purpose: lv_scale placed its ticks up to 1.16 px off their angle and the repeat-built scale places them on it; `diff_px` is how many pixels differ and is held like a figure"
+    },
+    {
+      "id": "knurl121-draw",
+      "screen": "knurl121",
+      "n": 1,
+      "op": "draw",
+      "arms": [
+        "lumilang",
+        "raw"
+      ],
+      "expect_identical": false,
+      "gap": {
+        "pr": "#3632 (UI-124)",
+        "reason": "a scale is a shapes group of repeats LumiLang writes for it, not lv_scale: its build writes and parses the group's text and the parsed document stays in the system heap, where lv_scale keeps every part in the pool"
+      },
+      "why": "A knurl of 121 one-pixel ticks and no numbers (the bench's kn121, 300 px): the first frame after the build, drawn whole; the arms draw different pixels, on purpose: lv_scale placed its ticks up to 1.16 px off their angle and the repeat-built scale places them on it; `diff_px` is how many pixels differ and is held like a figure"
+    },
+    {
+      "id": "knurl121-redraw",
+      "screen": "knurl121",
+      "n": 1,
+      "op": "redraw",
+      "arms": [
+        "lumilang",
+        "raw"
+      ],
+      "expect_identical": false,
+      "gap": {
+        "pr": "#3632 (UI-124)",
+        "reason": "a scale is a shapes group of repeats LumiLang writes for it, not lv_scale: its build writes and parses the group's text and the parsed document stays in the system heap, where lv_scale keeps every part in the pool"
+      },
+      "why": "A knurl of 121 one-pixel ticks and no numbers (the bench's kn121, 300 px): the whole screen invalidated and drawn again, what each frame of a moving needle repaints; the arms draw different pixels, on purpose: lv_scale placed its ticks up to 1.16 px off their angle and the repeat-built scale places them on it; `diff_px` is how many pixels differ and is held like a figure"
+    },
+    {
+      "id": "knurl121x4-build",
+      "screen": "knurl121",
+      "n": 4,
+      "op": "build",
+      "arms": [
+        "lumilang",
+        "raw"
+      ],
+      "expect_identical": false,
+      "gap": {
+        "pr": "#3632 (UI-124)",
+        "reason": "a scale is a shapes group of repeats LumiLang writes for it, not lv_scale: its build writes and parses the group's text and the parsed document stays in the system heap, where lv_scale keeps every part in the pool"
+      },
+      "why": "four dials of 121 one-pixel ticks and no numbers, 140 px each in two rows, built: what each dial after the first costs is the difference to knurl121-build over three; the arms draw different pixels, on purpose: lv_scale placed its ticks up to 1.16 px off their angle and the repeat-built scale places them on it; `diff_px` is how many pixels differ and is held like a figure",
+      "extra_dial_of": "knurl121-build"
+    },
+    {
+      "id": "example-std-instrument",
+      "screen": "value",
+      "n": 1,
+      "op": "build",
+      "arms": [
+        "lumilang"
+      ],
+      "doc": "lumilang/examples/std-instrument/std-instrument.lumi.json",
+      "why": "the instrument document, a dial with a knurled bezel and a needle: the scale as a product document draws it"
+    },
+    {
+      "id": "example-backdrops-bezel",
+      "screen": "value",
+      "n": 1,
+      "op": "build",
+      "arms": [
+        "lumilang"
+      ],
+      "doc": "lumilang/examples/backdrops/backdrops-bezel.lumi.json",
+      "why": "the knurled bezel backdrop, whose frames UI-124 lists as past its 2 % rule"
+    },
+    {
+      "id": "example-physical_controls-amp",
+      "screen": "value",
+      "n": 1,
+      "op": "build",
+      "arms": [
+        "lumilang"
+      ],
+      "doc": "lumilang/examples/physical_controls/physical_controls-amp.lumi.json",
+      "why": "the amplifier's dials, a scale each"
+    },
+    {
+      "id": "shipped-greenglow",
+      "screen": "value",
+      "n": 1,
+      "op": "build",
+      "arms": [
+        "lumilang"
+      ],
+      "doc": "plugin/plugins/clock-faces/greenglow.lumi.json",
+      "why": "the clock face the fleet ships with a scale for its hour and minute marks"
     }
   ]
 }

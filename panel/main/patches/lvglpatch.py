@@ -31,61 +31,62 @@ class PatchError(Exception):
     pass
 
 
-def patches():
-    return sorted(PATCHES.glob("*.patch"))
+def patches(also=()):
+    """The firmware's patches, and `also`: patches a test tier applies on top that the firmware does not carry."""
+    return sorted([*PATCHES.glob("*.patch"), *also], key=lambda path: path.name)
 
 
-def touched():
+def touched(also=()):
     """Every path the patches change, relative to the LVGL root, in first-seen order."""
-    rels = {}
-    for p in patches():
-        for line in p.read_text().splitlines():
+    paths = {}
+    for patch in patches(also):
+        for line in patch.read_text().splitlines():
             if line.startswith("+++ b/"):
-                rels[line[6:].split("\t")[0]] = None
-    return list(rels)
+                paths[line[6:].split("\t")[0]] = None
+    return list(paths)
 
 
-def apply(lvgl):
+def apply(lvgl, also=()):
     """(the directory holding the patched copies, their paths relative to it)."""
-    lvgl, rels = Path(lvgl), touched()
-    missing = [r for r in rels if not (lvgl / r).is_file()]
+    lvgl, relative = Path(lvgl), touched(also)
+    missing = [path for path in relative if not (lvgl / path).is_file()]
     if missing:
         raise PatchError(f"{lvgl} has no {', '.join(missing)} for the patches to apply to")
-    h = hashlib.sha256()
-    for f in patches() + [lvgl / r for r in rels]:
-        h.update(f.read_bytes())
+    digest = hashlib.sha256()
+    for source in patches(also) + [lvgl / path for path in relative]:
+        digest.update(source.read_bytes())
 
     def fill(tmp):
-        for r in rels:
-            (tmp / r).parent.mkdir(parents=True, exist_ok=True)
-            shutil.copyfile(lvgl / r, tmp / r)
+        for path in relative:
+            (tmp / path).parent.mkdir(parents=True, exist_ok=True)
+            shutil.copyfile(lvgl / path, tmp / path)
         # The ceiling stops git apply resolving paths against an enclosing repository.
         env = {**os.environ, "GIT_CEILING_DIRECTORIES": str(tmp.parent)}
-        for p in patches():
-            r = subprocess.run(["git", "apply", str(p)], cwd=tmp, env=env,
-                               capture_output=True, text=True)
-            if r.returncode:
-                raise PatchError(f"{p.name} does not apply to {lvgl}:\n{r.stderr.strip()}")
+        for patch in patches(also):
+            result = subprocess.run(["git", "apply", str(patch)], cwd=tmp, env=env,
+                                    capture_output=True, text=True)
+            if result.returncode:
+                raise PatchError(f"{patch.name} does not apply to {lvgl}:\n{result.stderr.strip()}")
 
-    return fetchdep.cached(f"lvgl-patched-{h.hexdigest()[:12]}", fill), rels
+    return fetchdep.cached(f"lvgl-patched-{digest.hexdigest()[:12]}", fill), relative
 
 
-def units(lvgl):
+def units(lvgl, also=()):
     """(source, object tag, extra flags) for every .c under src/, the set the
     ESP-IDF component compiles, with each patched file's copy in its place."""
     lvgl = Path(lvgl)
-    out, rels = apply(lvgl)
-    res, cut = [], len(lvgl.parts)
-    for s in sorted(lvgl.glob("src/**/*.c")):
-        rel = "/".join(s.parts[cut:])   # not relative_to(): that was half of a warm render's start-up
-        tag = rel[4:].replace("/", "__")[:-2]
-        if rel in rels:
+    out, relative = apply(lvgl, also)
+    found, cut = [], len(lvgl.parts)
+    for source in sorted(lvgl.glob("src/**/*.c")):
+        path = "/".join(source.parts[cut:])   # not relative_to(): that was half of a warm render's start-up
+        tag = path[4:].replace("/", "__")[:-2]
+        if path in relative:
             # A tag of its own and of this patch set: a cached copy keeps its first mtime,
             # so an object built from another set's copy would otherwise look current.
-            res.append((out / rel, f"{tag}.patched-{out.name[-12:]}", [f"-iquote{s.parent}"]))
+            found.append((out / path, f"{tag}.patched-{out.name[-12:]}", [f"-iquote{source.parent}"]))
         else:
-            res.append((s, tag, []))
-    return res
+            found.append((source, tag, []))
+    return found
 
 
 if __name__ == "__main__":
