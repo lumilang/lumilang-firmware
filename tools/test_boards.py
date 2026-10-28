@@ -437,6 +437,43 @@ def check_backlight_pwm():
     check(stating == ["m5stack-tab5", "waveshare-esp32-s3-smart-86-box", "waveshare-p4-7b"], f"the boards that state a backlight PWM changed to {stating}; each needs its own glass test first")
 
 
+# @req HW-1. Misspelt keys planted into real board files, each at a real key's line: (file, the key, its typo, the line's
+# key the refusal says it is probably meant to be). The typos stay out of `.get()` here: this file's gets are a reader.
+PANEL_TYPOS = (("waveshare-esp32-s3-smart-86-box.yml", "panel.pins.backlight_active", "backlight_activ", "backlight_active"),
+               ("dis08070h.yml", "panel.timing.pclk_hz", "pcllk_hz", "pclk_hz"),
+               ("waveshare-esp32-s3-smart-86-box.yml", "panel.note", "xnote", "note"),
+               ("m5stack-tab5.yml", "panel.backlight_pwm_hz", "backlight_pwm_hzz", "backlight_pwm_hz"))
+
+
+def check_panel_keys():
+    """Every key under a board file's panel: is one a reader reads or PANEL_RECORDED holds, and a misspelt one is refused with
+    its file, line and the key it is probably meant to be. @req HW-1 (display-fleet#2933)"""
+    import panelkeys
+    files = sorted((ROOT / "boards").glob("*.yml"))
+    check(panelkeys.panel_key_refusals(files) == [], f"a board file states a panel key nothing reads: {panelkeys.panel_key_refusals(files)}")
+    reads, stated = panelkeys.panel_reads(), {key.removeprefix("panel.") for path in files for key in panelkeys.panel_keys_of(path.read_text())}
+    for recorded in set(panelkeys.PANEL_RECORDED) - {"note"}:
+        check(recorded in stated and recorded.rsplit(".", 1)[-1] not in reads,
+              f"PANEL_RECORDED {recorded!r} is {'read by a reader' if recorded in stated else 'in no board file'}: drop it")
+    with tempfile.TemporaryDirectory() as scratch:
+        for number, (name, key, typo, meant) in enumerate(PANEL_TYPOS):
+            text = (ROOT / "boards" / name).read_text()
+            line = panelkeys.panel_keys_of(text)[key]
+            lines = text.splitlines(True)
+            lines[line - 1] = lines[line - 1].replace(key.rsplit(".", 1)[1] + ":", typo + ":", 1)
+            planted = Path(scratch) / f"{number}-{name}"
+            planted.write_text("".join(lines))
+            refusals = panelkeys.panel_key_refusals([planted])
+            check(len(refusals) == 1 and refusals[0].startswith(f"{planted}:{line}: {key.rsplit('.', 1)[0]}.{typo} ")
+                  and f"spell it `{meant}`" in refusals[0], f"{name}: {typo} for {key} should be refused at line {line}, got {refusals}")
+        try:
+            panelkeys.refuse_panel_keys(scratch)
+            stopped = ""
+        except SystemExit as refusal:
+            stopped = str(refusal)
+        check(stopped.count("\n") == len(PANEL_TYPOS) - 1, f"the refusal should name every misspelt key at once, got {stopped!r}")
+
+
 def check_touch_clock():
     """A board file's touch.freq_hz is an I2C clock the schema's `thz` takes, has its source on the same line, sits on an
     I2C touch bus, and reaches the NVS image and the page's line as thz; a board that states none carries none. @req HW-64"""
@@ -487,6 +524,7 @@ def check_board_declarations():
     check_parts_text()
     check_battery_facts()
     check_backlight_pwm()
+    check_panel_keys()
     check_touch_clock()
     check_holds_and_nvs()
     check_keys()
