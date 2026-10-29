@@ -71,7 +71,7 @@ A pattern this generator does not recognise is a hard error rather than a
 silent omission - see PATTERN_CLASS - so the schema cannot grow a value syntax
 the parser quietly reads as free text.
 """
-import json, sys, re, collections, subprocess, argparse, pathlib
+import json, sys, re, collections, subprocess, argparse, pathlib, fnmatch
 
 # The schema's `pattern` regexes and what each MEANS to the parser. A pattern not
 # in here stops the generator: otherwise a new value syntax is read as free text.
@@ -231,6 +231,7 @@ def dim_facts(pattern):
 ROOT = pathlib.Path(__file__).resolve().parent.parent
 SCHEMA = ROOT / "lumilang-tools/packages/lumilangcheck" / "lumilang.schema.json"
 NAMES = ROOT / "lumilang-tools/packages/lumilangcheck" / "names.json"
+KIND_KEYS = ROOT / "lumilang-tools/packages/lumilangcheck" / "kind-keys.json"   # which keys each kind reads (FMT-24)
 # snake_case, the same as the names a document chooses (#905); `$` is the
 # binding sigil.
 WORD = re.compile(r"^(\$|_|[a-z][a-z0-9_]*)$")
@@ -475,33 +476,47 @@ def emit_ids(keys, vals, pats, vocabs):
 
 # The node kinds that read the same keys share a bit. A `repeat` is expanded,
 # never built, so its bit is never tested and a key every other kind reads is K_ANY.
-KIND_GROUP = {"row": "box", "col": "box"}
+KIND_GROUP = {"col": "row"}
 PATCH_ONLY = ("type", "class", "hidden", "padding")
 
 
-def node_kinds(defs):
-    """[(bit name, [t values], set of property names)] in dispatch order."""
+def table_uses(table, kind, place, key):
+    """Whether kind-keys.json has a `kind` use `key` set in `place`: read there, inert there or structural."""
+    return (key in table["structural"] or key in table["reads"].get(kind, {}).get(place, [])
+            or any(fnmatch.fnmatchcase(f"{kind}.{place}.{key}", cell) for entry in table["inert"] for cell in entry["cells"]))
+
+
+def used_on_node(table, kind, keys):
+    """Those of `keys` a `kind` uses on its node by kind-keys.json."""
+    return {key for key in keys if table_uses(table, kind, "node", key)}
+
+
+def node_kinds(definitions, table):
+    """[(bit name, [t values], set of property names)] in dispatch order: what a kind's schema branch declares and
+    kind-keys.json finds it using (a `repeat`, never built, keeps its branch)."""
     groups = collections.OrderedDict()
-    for arm in defs["node"]["allOf"]:
+    for arm in definitions["node"]["allOf"]:
         t = arm["if"]["properties"]["type"]["const"]
-        props = set(defs[arm["then"]["$ref"].rsplit("/", 1)[-1]]["properties"])
+        props = set(definitions[arm["then"]["$ref"].rsplit("/", 1)[-1]]["properties"])
         g = groups.setdefault(KIND_GROUP.get(t, t), ([], set()))
         g[0].append(t)
-        g[1].update(props)
+        g[1].update(props if t == "repeat" else used_on_node(table, t, props))
+    if len(groups) > 16:   # KNOWN_KINDS is uint16_t: a 17th bit would truncate to no kind at all
+        sys.exit(f"lumilanggen: {len(groups)} node kinds, more than KNOWN_KINDS' 16 bits; widen it in emit_tables")
     return [("K_" + g.upper(), ts, props) for g, (ts, props) in groups.items()]
 
 
-def emit_tables(schema):
+def emit_tables(schema, table):
     """KNOWN_KINDS, kind_of() and CLASS_IDX1, which lumilang.c alone includes."""
     defs = schema["$defs"]
-    kinds = node_kinds(defs)
+    kinds = node_kinds(defs, table)
     nodes = {n for n, _, _ in kinds if n != "K_REPEAT"}
     L = [BANNER, "#ifndef LUMILANG_TABLES_H", "#define LUMILANG_TABLES_H", "",
-         "/* One bit per node kind; box, row and col read the same keys. */",
+         "/* One bit per node kind; row and col read the same keys. */",
          "enum {"]
     L += ["    %s = 0x%03x," % (n, 1 << i) for i, (n, _, _) in enumerate(kinds)]
     L += ["};", "#define K_ANY 0xFFFFu", "",
-          "/* Which kinds read a key: those whose schema branch declares it. */",
+          "/* Which kinds read a key: those whose schema branch declares it and kind-keys.json finds read. */",
           "static const uint16_t KNOWN_KINDS[LUMIK__COUNT] = {"]
     for k in sorted({p for _, _, props in kinds for p in props}):
         readers = [n for n, _, props in kinds if k in props]
@@ -840,7 +855,7 @@ def build(schema, names):
     files = {"lumilang_ids.h": emit_ids(keys, vals, pats, vocabs),
              "lumilang_words.c": emit_words(keys, vals, keyvoc, keycls, wordvoc),
              "lumilang_value.c": emit_value(pats, bare_int),
-             "lumilang_tables.h": emit_tables(schema)}
+             "lumilang_tables.h": emit_tables(schema, json.loads(KIND_KEYS.read_text()))}
     return files, (keys, vals, pats, vocabs)
 
 

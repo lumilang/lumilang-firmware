@@ -61,8 +61,6 @@
 "height":"7mm"
 }
 },
-"align":"center",
-"justify":"center",
 "border_radius":"4.5mm",
 "background_color":"accent_container",
 "color":"on_accent_container",
@@ -159,8 +157,6 @@
 "ct":{
 "height":"7mm",
 "width":"fill",
-"align":"center",
-"justify":"center",
 "background_color":"surface_2",
 "border_radius":"2mm",
 "font":"caption",

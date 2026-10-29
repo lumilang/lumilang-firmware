@@ -1,0 +1,588 @@
+#!/usr/bin/env python3
+"""kindkeys - which keys each node kind reads, measured on the renderer itself. @req FMT-24
+
+    python3 tools/kindkeys.py run [--kind K] [--key K]   probe and print every disagreement
+    python3 tools/kindkeys.py write                      write the measured table into kind-keys.json
+    python3 tools/kindkeys.py check                      the table, the checker and the renderer agree
+    python3 tools/kindkeys.py selftest                   each gate fails on its mutant
+    python3 tools/kindkeys.py show --kind K --key K      every probe document's drawing and verdict
+
+THE TABLE. `lumilang-tools/packages/lumilangcheck/kind-keys.json` says, for each node kind and each place a key can sit
+(`node`: on the node, `class`: in a class it names or its `style`, `when`: in a size-class patch), which keys the
+renderer reads there. lumilangcheck refuses every other key in that place (rule `kind-key`), so the table is the one
+statement of "which kind reads which key" that the checker and the engine's ignored-key report share.
+
+HOW IT IS MEASURED. Every kind is drawn by render_harness-trace (`lumilang/render_harness/build.py --trace`) twice per
+key: once plain and once with the key added in that place. The key is READ there when the drawing changes, the pixels
+or the laid-out tree (`--dump`'s ids, boxes, flags, verbs, notes). A key lumiv_get() fetched without changing anything,
+or one that changed nothing at all, is inert there. A key that never draws (`id`, `note`, the carriers `class`,
+`style`, `when`, `children`, `type`) is not probed: STRUCTURAL says why, once.
+
+WHAT `check` HOLDS. (1) the committed `reads` equal what the renderer does today; (2) every key lumilangcheck accepts in
+a place is read there or listed under `inert` with its reason; (3) every key read in a place lumilangcheck refuses is
+listed under `refused` with its reason; (4) every `inert` and `refused` entry is still true. A probe lumilangcheck refuses
+for another reason than its key is a probe to fix, and fails the check too.
+Exit 0 agree, 1 a disagreement, 2 the renderer or lumilangcheck could not run.
+"""
+import argparse
+import copy
+import fnmatch
+import json
+import re
+import subprocess
+import sys
+import tempfile
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parent.parent
+PACKAGE = ROOT / "lumilang-tools" / "packages" / "lumilangcheck"
+SCHEMA = PACKAGE / "lumilang.schema.json"
+TABLE = PACKAGE / "kind-keys.json"
+IDS = ROOT / "lumilang" / "engine" / "generated" / "lumilang_ids.h"
+RENDERER = ROOT / "lumilang" / "render_harness" / "build" / "render_harness-trace"
+VERDICTS = ROOT / "tools" / "kindkeys.mjs"
+SIZE, DPI = "320x240", 150
+PLACES = ("node", "class", "when")
+RULE = "kind-key:"   # lumilangcheck's rule that refuses a key outside this table
+
+# Keys that are not drawn, so no drawing can say whether they are read; each is held by its own rule instead.
+STRUCTURAL = {
+    "type": "the discriminator itself",
+    "id": "names the node for state, events and routes; no pixel",
+    "note": "a checker exemption (TOUCH.md rule 17), never drawn",
+    "class": "carries classes, probed key by key in `class`",
+    "style": "carries an inline class, probed key by key in `class`",
+    "when": "carries size-class patches, probed key by key in `when`",
+    "children": "carries the children every kind's probe already has or lacks",
+    "camera": "a 3D scene, held by test_scene3d.mjs",
+}
+
+FILL = {"type": "box", "width": 16, "height": 16, "class": "fill"}
+TEXT = {"type": "label", "text": "Ab"}
+LONG_TEXT = "Hello wide world of text"
+SIBLINGS = [dict(FILL, id="a"), dict(FILL, id="b")]
+BASE_CLASSES = {"fill": {"background_color": "accent"}, "poly": {"fill_color": "accent"},
+                "stroke": {"stroke_color": "fg", "stroke_width": 2}}
+
+
+POLYGON_NODE = {"type": "polygon", "width": 40, "height": 40, "points": [[0, 0], [100, 0], [0, 100]], "class": "poly"}
+ROUTE = {"type": "line", "class": "stroke", "route": {"from": "p1", "to": "p2"}}
+# The state every probe is drawn with: what a binding, an `each` and a field read.
+STATE = {"v": 30, "level": 2, "xs": [10, 60], "items": [{"name": "one"}, {"name": "two"}]}
+
+
+def container(kind):
+    """Two filled boxes, a text, a filled polygon and two connectors between the boxes, placed apart in a box."""
+    apart = kind == "box"
+    ends = [dict(FILL, id=f"p{number}", **({"at": at} if apart else {})) for number, at in ((1, [15, 20]), (2, [85, 80]))]
+    return {"type": kind, "id": "probe", "width": 120, "height": 90,
+            "children": [dict(ROUTE, id="r1"), dict(ROUTE, id="r2"), *ends, TEXT, POLYGON_NODE]}
+
+
+# A kind's probe node, without the key under test: rich enough that a key it reads has something to change.
+KINDS = {
+    "box": container("box"), "row": container("row"), "col": container("col"),
+    "button": container("button"),
+    "spacer": {"type": "spacer", "id": "probe"},
+    "label": {"type": "label", "id": "probe", "text": LONG_TEXT, "width": 70},
+    "arc": {"type": "arc", "id": "probe", "width": 90, "height": 90, "value": 40, "children": [TEXT]},
+    "bar": {"type": "bar", "id": "probe", "width": 100, "height": 16, "value": 40},
+    "slider": {"type": "slider", "id": "probe", "width": 100, "height": 16, "value": 40},
+    "toggle": {"type": "toggle", "id": "probe", "value": 0},
+    "scale": {"type": "scale", "id": "probe", "width": 100, "height": 100},
+    "line": {"type": "line", "id": "probe", "width": 80, "height": 80, "points": [[0, 0], [100, 100]], "class": ["stroke"]},
+    "polygon": {"type": "polygon", "id": "probe", "width": 80, "height": 80,
+                "points": [[0, 0], [100, 0], [50, 100]], "class": ["poly"]},
+    "image": {"type": "image", "id": "probe", "src": "mdi:power", "alt": "power", "width": 48, "height": 48},
+    "input": {"type": "input", "id": "probe", "width": 150, "value": "abcdef", "on": {"submit": {"emit": "probe.submit"}}},
+    "repeat": {"type": "repeat", "count": 2, "children": [{"type": "label", "text": {"$": "x"}}]},
+    "shapes": {"type": "shapes", "id": "probe", "width": 120, "height": 90,
+               "children": [{"type": "box", "class": "fill", "width": 30, "height": 30,
+                             "at": {"x": {"expr": "30 + level * 5"}, "y": 30}},
+                            {"type": "label", "text": "Ab", "at": [70, 70]}]},
+    # A shape is drawn by its group (lumilang_shapes.inc), a reading of its own.
+    "shapes/box": {"type": "box", "class": ["fill"], "width": 30, "height": 30},
+    "shapes/label": {"type": "label", "text": "Ab"},
+    "shapes/polygon": {"type": "polygon", "points": [[10, 10], [90, 10], [50, 90]], "class": ["poly"]},
+    "shapes/line": {"type": "line", "points": [[10, 10], [90, 90]], "class": ["stroke"]},
+    "shapes/repeat": {"type": "repeat", "count": 2, "children": [{"type": "box", "class": "fill", "width": 20, "height": 20,
+                                                                  "at": {"x": {"expr": "20 + i * 30 + level"}, "y": 50}}]},
+}
+
+# Values a key is probed with, each differing from its default; the first one the checker accepts is enough.
+PROBES = {
+    "align": ["center", "end"], "justify": ["center", "end", "space_between"], "wrap": [True], "gap": [12],
+    "padding": [10], "columns": [2], "span": [2], "scroll": ["y", "x"], "scroll_snap": ["child"],
+    "width": [60, "fill"], "height": [40, "fill"], "min_width": [200, 290], "min_height": [150],
+    "shadow_x": [6], "shadow_y": [6], "shadow_blur": [4], "shadow_spread": [4], "shadow_color": ["accent"], "shadow_opacity": [90],
+    "max_width": [30], "max_height": [8], "grow": [1], "hidden": [True], "disabled": [True], "checked": [True],
+    "at": [[20, 30]], "text": ["Go"], "reserve": ["MMMMMMMMMM"], "max_lines": [3],
+    "text_overflow": ["wrap", "clip"], "text_align": ["center", "end"],
+    "value": [70, "xyz"], "min": [50], "max": [60], "from": [90], "to": [180],
+    "scale_ticks": [5], "scale_labels": [True, False], "scale_major_every": [3],
+    "scale_mode": ["horizontal_top", "round_outer"],
+    "points": [[[0, 100], [100, 0], [50, 50]]], "rotate": [45],
+    "needle": [{"value": 40, "length": 40}], "ticks": [{"count": 6, "inner": 30, "outer": 45}],
+    "poc_trend": [{"value": {"$": "v"}}], "route": [{"from": "a", "to": "b"}],
+    "src": ["mdi:plus"], "fit": ["cover", "fill", "none"], "alt": ["plus"], "tint": ["danger"], "radius": [12],
+    "kind": ["password", "number", "pin"], "decimals": [2], "max_length": [3], "min_length": [3],
+    "options": [["one", "two"]], "pattern": ["digits"], "placeholder": ["Type here"],
+    "count": [3], "as": ["k"], "binding": [{"x": {"$": "xs"}}, {"level": {"expr": "8"}}, {"level": {"$": "xs"}}], "cache": [True],
+    "motion": [{"kind": "flow"}, {"kind": "reveal"}],
+    "on": [{"tap": {"emit": "probe.tap"}}, {"hold": {"emit": "probe.hold"}}],
+    "hit": [{"shape": "circle", "at": [50, 50], "radius": 20}], "hit_items": ["item"],
+    "zone": [{"pad": "5mm"}], "touch_action": ["none"],
+    "drag": [{"x": {"set": "a", "min": 0, "max": 10}}], "each": [{"$": "items"}],
+    "while": [[{"expr": "1 == 1", "opacity": 40}]],
+    "transition_property": ["opacity"], "transition_duration": [300],
+    "background_color": ["danger"], "color": ["danger"], "border_color": ["danger"], "border_width": [3],
+    "border_radius": [12, 2], "opacity": [40], "background_opacity": [40], "font": ["display", "caption"],
+    "clip": [True], "arc_color": ["danger"], "arc_knob": [False], "arc_mode": ["reverse"], "arc_width": [4, 20],
+    "track_color": ["danger"], "stroke_color": ["danger"], "stroke_width": [6], "fill_color": ["danger"],
+    "fill_pattern": ["lines", "dots"], "fill_alpha": [40], "fill_angle": [90], "fill_blur": [40],
+    "fill_count": [5], "fill_dither": [False], "fill_glow": [60], "fill_grain": [15], "fill_jitter": [60],
+    "fill_level": [70], "fill_pitch": [14], "fill_seed": [7],
+    "gradient_to": ["danger"], "gradient_direction": ["to_bottom"], "gradient_shape": ["radial", "conic"],
+    "gradient_via": ["warn"], "gradient_via_at": [20],
+    "scale_color": ["danger"], "scale_width": [6], "scale_tick_length": [12], "route_gap": [12],
+}
+
+# Keys that change nothing alone: each is probed beside these, written in the plain drawing too.
+COMPANIONS = {
+    **{key: [{"shadow_x": 6}] for key in ("shadow_blur", "shadow_spread", "shadow_color", "shadow_opacity")},   # a shadow under its node shows nothing
+    "scroll_snap": [{"scroll": "y"}], "wrap": [{"gap": 50}], "transition_duration": [{"transition_property": "opacity"}],
+    "background_opacity": [{"background_color": "accent"}], "border_color": [{"border_width": 3}],
+    "fill_color": [{"fill_pattern": "lines"}],
+    **{key: [{"fill_pattern": "lines", "background_color": "accent"}]
+       for key in ("fill_alpha", "fill_angle", "fill_blur", "fill_jitter", "fill_level", "fill_pitch")},
+    "fill_pattern": [{"background_color": "accent"}], "fill_count": [{"fill_pattern": "spokes"}],
+    "fill_seed": [{"fill_grain": 15, "background_color": "accent"}],
+    "fill_grain": [{"background_color": "accent"}], "fill_glow": [{"background_color": "accent"}],
+    **{key: [{"gradient_to": "danger", "background_color": "accent"}]
+       for key in ("gradient_direction", "gradient_shape", "gradient_via", "fill_dither")},
+    "gradient_via_at": [{"gradient_to": "danger", "gradient_via": "warn", "background_color": "accent"}],
+    "gradient_to": [{"background_color": "accent"}],
+    "decimals": [{"kind": "number", "value": 3}], "kind": [{"node.value": None}], "max_length": [{"node.value": "ab"}],
+    "each": [{"node.children": [{"type": "label", "text": {"$": ".name"}}]}], "min": [{"kind": "number", "value": 3}], "max": [{"kind": "number", "value": 3}],
+    "options": [{"kind": "select", "value": "one"}], "pattern": [{"kind": "text"}, {"node.value": "123"}], "placeholder": [{"value": ""}],
+    "border_radius": [{"background_color": "accent"}, {"border_width": 3}],
+    "clip": [{"border_radius": 40}], "alt": [{"node.src": "mdi:not-an-icon"}],
+    "radius": [{"class.background_color": "accent"}],
+    **{key: [{"text_overflow": "wrap"}] for key in ("height", "max_height", "min_height")},
+    "route_gap": [{"node.route": {"from": "a", "to": "b"}}],
+    "as": [{"node.children": [{"type": "box", "class": "fill", "width": 10, "height": 10,
+                               "at": {"x": {"expr": "20 + k * 30"}, "y": 50}}]}],
+    **{key: [{"node.on": {"tap": {"emit": "probe.tap"}}}] for key in ("hit", "hit_items", "zone")},
+    "background_color": [{"node.class": None}],   # a polygon's own fill class would cover it
+}
+
+# Keys that stand in for another on the node: a line draws its `points` before a needle, ticks, trend or route.
+REPLACES = {"needle": "points", "ticks": "points", "poc_trend": "points", "route": "points"}
+
+# The parent a key needs to show: `at` places in a box, `span` covers columns of a grid, `hit_items` names a 3D item.
+PARENTS = {"at": "box", "span": "grid", "route_gap": "routes", "hit_items": "scene"}
+
+
+def unable(message):
+    """The renderer or lumilangcheck could not answer: exit 2, never a pass or a disagreement."""
+    print(message, file=sys.stderr)
+    sys.exit(2)
+
+
+def key_ids():
+    """LUMIK_* id -> the key's spelling, from the generated header the renderer is built with."""
+    return {int(number): spelling for number, spelling in re.findall(r'LUMIK_\w+\s*=\s*(\d+),\s*/\* "([^"]+)" \*/', IDS.read_text())}
+
+
+def universe(schema):
+    """Every key any node kind, class or patch takes."""
+    definitions = schema["$defs"]
+    keys = set(definitions["style"]["properties"]) | set(definitions["patch"]["properties"])
+    keys |= set(definitions["shape_repeat"]["properties"])
+    for arm in definitions["node"]["allOf"]:
+        keys |= set(definitions[arm["then"]["$ref"].rsplit("/", 1)[-1]]["properties"])
+    return sorted(keys - set(STRUCTURAL))
+
+
+def placed(kind, node, parent, flow="row"):
+    """`node` where its kind sits: a shape in a group, a widget in the parent its key needs, else in a `flow`."""
+    if kind.startswith("shapes/"):
+        holder = {"type": "shapes", "width": 120, "height": 90, "children": [node]}
+    elif parent == "box":
+        holder = {"type": "box", "width": 300, "height": 200, "children": [node]}
+    elif parent == "routes":   # two connectors side by side, the probe's among them when it is a line
+        holder = {"type": "row", "width": 300, "height": 200, "children": [dict(ROUTE, id="ra", route={"from": "a", "to": "b"}), node, *SIBLINGS]}
+    elif parent == "scene":   # a 3D item the probe's `hit_items` names
+        scene = {"type": "shapes", "width": 120, "height": 90, "camera": {"angle": 30, "pitch": 30, "scale": [3, 4], "at": [50, 60]},
+                 "children": [{"type": "cuboid", "id": "item", "position": [0, 0, 0], "size": [8, 6, 4]}]}
+        holder = {"type": "row", "width": 300, "height": 200, "children": [node, scene]}
+    elif parent == "grid":
+        holder = {"type": "row", "columns": 3, "width": 300, "children": [node, *SIBLINGS, FILL]}
+    else:
+        holder = {"type": flow, "width": 300, "height": 200, "children": [node, *SIBLINGS]}
+    return {"lumilang": 1, "id": "kindkeys", "classes": copy.deepcopy(BASE_CLASSES),
+            "root": {"type": "box", "width": "fill", "height": "fill", "children": [holder]}}
+
+
+def add_class(doc, node, name, body):
+    """`node` names one more class, `body`."""
+    classes = node.get("class", [])
+    node["class"] = [*([classes] if isinstance(classes, str) else classes), name]
+    doc["classes"][name] = body
+
+
+def document(kind, place, key, value, companion, active, probed=None, flow="row"):
+    """The kind's drawing with `companion` and, unless `key` is None, `key: value`, written in `place`, in the parent
+    the probed key needs or a `flow`."""
+    node = copy.deepcopy(KINDS[kind])
+    extra = {name: setting for name, setting in companion.items() if "." not in name}
+    for name, setting in companion.items():
+        if name.startswith("node."):   # None takes the key off the node
+            if setting is None:
+                node.pop(name[5:], None)
+            else:
+                node[name[5:]] = setting
+            node.pop(REPLACES.get(name[5:]), None)
+    if key is not None:
+        extra[key] = value
+        node.pop(REPLACES.get(key), None)
+    doc = placed(kind, node, PARENTS.get(probed or key), flow)
+    if place == "node":
+        node.update(extra)
+    elif place == "class":
+        node.pop(key, None)   # a node's own value beats its class's
+        add_class(doc, node, "probe", extra)
+    elif place == "when" and extra:
+        node["when"] = {active: extra}
+    fixed = {name[6:]: setting for name, setting in companion.items() if name.startswith("class.")}
+    if fixed:   # a companion that is a class's wherever the key sits
+        add_class(doc, node, "companion", fixed)
+    return doc
+
+
+def probes(schema, active, kinds=None, keys=None):
+    """(kind, place, key, value index, companion index, document) for every probe and its plain drawing."""
+    out = []
+    for kind in kinds or KINDS:
+        for place in PLACES if not kind.endswith("repeat") else ("node",):   # a repeat takes no class or patch
+            for key in keys or universe(schema):
+                # a key may act on one axis only (a spacer's max_height grows it in a col), so both flows are probed
+                flows = ("row", "col") if key not in PARENTS and not kind.startswith("shapes/") else ("row",)
+                for flow in flows:
+                    for index, companion in enumerate([{}, *COMPANIONS.get(key, [])]):
+                        variant = (flow, index)
+                        out.append((kind, place, key, None, variant, document(kind, place, None, None, companion, active, key, flow)))
+                        for value_index, value in enumerate(PROBES.get(key, [])):
+                            out.append((kind, place, key, value_index, variant, document(kind, place, key, value, companion, active, flow=flow)))
+    return out
+
+
+def render(docs):
+    """One @@PROBE result per document: (ok, pixels, tree, ignored, {key: reads})."""
+    if not RENDERER.exists():
+        unable(f"kindkeys: {RENDERER.relative_to(ROOT)} is not built: python3 lumilang/render_harness/build.py --trace")
+    with tempfile.NamedTemporaryFile("w", suffix=".jsonl", delete=False) as lines:
+        for probe_doc in docs:
+            lines.write(json.dumps(probe_doc, separators=(",", ":")) + "\n")
+    with tempfile.NamedTemporaryFile("w", suffix=".json", delete=False) as state:
+        json.dump(STATE, state)
+    run = subprocess.run([str(RENDERER), "--probe", lines.name, "--size", SIZE, "--dpi", str(DPI), "--state", state.name],
+                         capture_output=True, text=True, check=False)
+    Path(lines.name).unlink()
+    Path(state.name).unlink()
+    names = key_ids()
+    results = []
+    for line in run.stdout.splitlines():
+        if not line.startswith("@@PROBE "):
+            continue
+        parts = line.split()
+        reads = {names.get(int(key_id), key_id): int(count) for key_id, count in (pair.split(":") for pair in parts[6:])}
+        results.append((parts[2] == "ok", parts[3], parts[4], int(parts[5]), reads))
+    if len(results) != len(docs):
+        unable(f"kindkeys: the renderer answered {len(results)} of {len(docs)} documents "
+                 f"(exit {run.returncode}): {run.stderr[-800:]}")
+    return results
+
+
+def verdicts(docs):
+    """lumilangcheck's errors and warnings for each document."""
+    text = "".join(json.dumps(probe_doc, separators=(",", ":")) + "\n" for probe_doc in docs)
+    run = subprocess.run(["node", "--no-warnings", str(VERDICTS)], input=text, capture_output=True, text=True,
+                         cwd=ROOT, check=False)
+    out = [json.loads(line) for line in run.stdout.splitlines() if line.strip()]
+    if run.returncode or len(out) != len(docs):
+        unable(f"kindkeys: lumilangcheck answered {len(out)} of {len(docs)} (exit {run.returncode}): {run.stderr[-800:]}")
+    return out
+
+
+def active_class():
+    """The size class the probe's screen is in: the one whose `hidden` patch hides a label."""
+    classes = ["round", "compact", "regular", "wide", "portrait", "landscape"]
+    got = render([placed("label", copy.deepcopy(KINDS["label"]), None),
+                  *[placed("label", dict(copy.deepcopy(KINDS["label"]), when={size: {"hidden": True}}), None) for size in classes]])
+    for size, result in zip(classes, got[1:]):
+        if result[1] != got[0][1]:
+            return size
+    unable("kindkeys: no size class is active at the probe's screen")
+
+
+def rule_findings(verdict):
+    """The kind-key findings of a verdict: an error on a node or a patch, a warning on a class."""
+    return {finding for finding in verdict["errors"] + verdict["warnings"] if finding.startswith(RULE)}
+
+
+def judge(rows):
+    """(row, its drawing, lumilangcheck's verdict) for each probe row."""
+    docs = [row[5] for row in rows]
+    return zip(rows, render(docs), verdicts(docs))
+
+
+def measure(schema, kinds=None, keys=None):
+    """{(kind, place, key): {accepted, read, effect, reported, why}} for every probed key."""
+    rows = probes(schema, active_class(), kinds, keys)
+    plain, out = {}, {}
+    for (kind, place, key, value_index, variant, _), shot, verdict in judge(rows):
+        if value_index is None:
+            plain[(kind, place, key, variant)] = (shot, verdict)
+            continue
+        base_shot, base_verdict = plain[(kind, place, key, variant)]
+        cell = out.setdefault((kind, place, key), {"accepted": False, "read": False, "effect": False, "reported": False,
+                                                    "why": set(), "rule_refused": False, "rule_passed": False,
+                                                    "signals": set()})
+        # the rule this table drives is judged apart; a plain drawing may be refused (`.name` needs the `each` probed)
+        others = {error for error in verdict["errors"] if not error.startswith(RULE)}
+        cell["accepted"] |= not others
+        if not others:
+            ruled = bool(rule_findings(verdict) - rule_findings(base_verdict))
+            cell["rule_refused" if ruled else "rule_passed"] = True
+        cell["why"] |= others - set(base_verdict["errors"])
+        pixels, tree = shot[0] and shot[1] != base_shot[1], shot[0] and shot[2] != base_shot[2]
+        cell["effect"] |= pixels or tree
+        cell["signals"].update({"pixels"} if pixels else set(), {"tree"} if tree else set())
+        cell["read"] |= shot[4].get(key, 0) > base_shot[4].get(key, 0)
+        cell["reported"] |= shot[3] > base_shot[3]
+    return out
+
+
+def cell_name(kind, place, key):
+    return f"{kind}.{place}.{key}"
+
+
+def matches(entries, name):
+    """The `inert` or `refused` entries whose patterns name a cell."""
+    return [entry for entry in entries if any(fnmatch.fnmatchcase(name, pattern) for pattern in entry["cells"])]
+
+
+def measured_reads(cells):
+    """kind -> place -> the sorted keys whose drawing changed there."""
+    out = {}
+    for (kind, place, key), cell in sorted(cells.items()):
+        keys = out.setdefault(kind, {}).setdefault(place, [])
+        if cell["effect"]:
+            keys.append(key)
+    return out
+
+
+def declared(schema, kind):
+    """The keys the schema takes on a `kind`'s node: a probe of one that never passes lumilangcheck is broken."""
+    definitions = schema["$defs"]
+    group, _, shape = kind.partition("/")
+    return set(definitions.get(f"shape_{shape}" if shape else f"node_{group}", {}).get("properties", {}))
+
+
+def table_drift(cells, table):
+    """The read cells the table states and the renderer no longer, or not yet, draws."""
+    out, reads = [], measured_reads(cells)
+    for kind in sorted(set(reads) | set(table["reads"])):
+        for place in PLACES:
+            now, was = set(reads.get(kind, {}).get(place, [])), set(table["reads"].get(kind, {}).get(place, []))
+            out += [f"{cell_name(kind, place, key)}: the renderer now draws it; `write` the table" for key in sorted(now - was)]
+            out += [f"{cell_name(kind, place, key)}: the renderer no longer draws it; `write` the table" for key in sorted(was - now)]
+    return out
+
+
+def accepted_disagreements(name, cell, inert, refused):
+    """How a cell lumilangcheck accepts disagrees with the renderer and the hand-kept lists."""
+    out = []
+    if cell["effect"] and cell["rule_refused"] and not refused:
+        out.append(f"{name}: the renderer draws it and lumilangcheck's {RULE[:-1]} refuses it")
+    if cell["accepted"] and not cell["effect"]:
+        if not inert and cell["rule_passed"]:
+            out.append(f"{name}: lumilangcheck accepts it and it changes nothing; refuse it, or list it under `inert` with why")
+        elif inert and not cell["read"]:
+            out.append(f"{name}: listed inert, yet the renderer never fetches it: it is dead, not inert")
+    return out
+
+
+def refused_disagreements(name, cell, refused, declares):
+    """How a cell lumilangcheck refuses disagrees with the renderer, the schema and the `refused` list."""
+    if cell["accepted"]:
+        return []
+    out, why = [], "; ".join(sorted(cell["why"]))[:200]
+    if declares and not refused:
+        out.append(f"{name}: the schema takes it and no probe of it passes lumilangcheck; fix its probe [{why}]")
+    elif not cell["why"]:
+        out.append(f"{name}: every probe is refused for its plain drawing's own reasons; fix the probe")
+    if cell["effect"] and not refused:
+        out.append(f"{name}: the renderer draws it and lumilangcheck refuses it; accept it, or list it under `refused` with why [{why}]")
+    return out
+
+
+def disagreements(cells, table, schema):
+    """Every way the table, the checker and the renderer disagree, one line each."""
+    out = table_drift(cells, table)
+    used = {"inert": set(), "refused": set()}
+    for (kind, place, key), cell in sorted(cells.items()):
+        name = cell_name(kind, place, key)
+        inert, refused = matches(table["inert"], name), matches(table["refused"], name)
+        out += accepted_disagreements(name, cell, inert, refused)
+        out += refused_disagreements(name, cell, refused, place == "node" and key in declared(schema, kind))
+        if cell["accepted"] and not cell["effect"]:
+            used["inert"] |= {id(entry) for entry in inert}
+        if cell["effect"] and not cell["accepted"]:
+            used["refused"] |= {id(entry) for entry in refused}
+    for section in ("inert", "refused"):
+        out += [f"{section} entry {entry['cells']}: names no cell that is {section} today; drop it"
+                for entry in table[section] if id(entry) not in used[section]]
+    return out
+
+
+def write_table(cells, table):
+    table = dict(table, reads=measured_reads(cells))
+    text = json.dumps(table, indent=1, ensure_ascii=False)
+    TABLE.write_text(re.sub(r"\[\s*((?:\"[^\"]*\",?\s*)+)\]", lambda match: "[" + ", ".join(re.findall(r'"[^"]*"', match[1])) + "]", text) + "\n")
+    print(f"kindkeys: wrote {TABLE.relative_to(ROOT)}: "
+          f"{sum(len(keys) for places in table['reads'].values() for keys in places.values())} read cells")
+
+
+def group_of(cell):
+    """The `run` listing's heading a cell falls under, or None for a cell the checker and renderer agree on."""
+    if cell["accepted"] and not cell["effect"]:
+        return "accepted, engine reports it ignored" if cell["reported"] else (
+            "accepted, read but changes nothing" if cell["read"] else "accepted, never read")
+    if not cell["accepted"] and cell["effect"]:
+        return "refused, yet the engine draws it"
+    if not cell["accepted"] and not cell["why"]:
+        return "probe broken: refused for its plain drawing's own reasons"
+    return None
+
+
+def show(cells, verbose=False):
+    groups = {}
+    for (kind, place, key), cell in sorted(cells.items()):
+        group = group_of(cell)
+        if group is None:
+            continue
+        signals = "+".join(sorted(cell.get("signals", ())))
+        groups.setdefault(group, []).append(cell_name(kind, place, key) + (f" ({signals})" if signals else "")
+                                        + (f"  [{'; '.join(sorted(cell['why']))[:160]}]" if verbose and cell["why"] else ""))
+    for group, items in groups.items():
+        print(f"== {group}: {len(items)}")
+        for item in items:
+            print("  ", item)
+    print("cells:", len(cells), {group: len(items) for group, items in groups.items()})
+
+
+HONEST_SCHEMA = {"$defs": {"node_box": {"properties": {"width": {}, "height": {}, "align": {}}}}}
+
+
+def honest():
+    """A table and the cells that agree with it, each gate's condition one step away."""
+    table = {"structural": ["type"], "reads": {"box": {"node": ["text", "width"], "class": [], "when": []}},
+             "inert": [{"cells": ["box.node.motion"], "reason": "plays as it is built"}],
+             "refused": [{"cells": ["box.node.text"], "reason": "a caption is a label's"}]}
+    cell = {"accepted": True, "read": True, "effect": False, "reported": False, "why": set(), "rule_refused": False,
+            "rule_passed": True}
+    cells = {("box", "node", "width"): dict(cell, effect=True),
+             ("box", "node", "motion"): dict(cell),
+             ("box", "node", "text"): dict(cell, effect=True, accepted=False, rule_passed=False, why={"schema: no"}),
+             ("box", "node", "align"): dict(cell, read=False, rule_passed=False, rule_refused=True),
+             ("box", "node", "height"): dict(cell, effect=True)}
+    table["reads"]["box"]["node"].append("height")
+    return cells, table
+
+
+def selftest():
+    """Each gate of `check` fails on a mutant of an honest table, and the honest one passes."""
+    def edit(cells, cell, **change):
+        cells[("box", "node", cell)].update(change)
+    mutants = [
+        ("the renderer stops drawing a read key", lambda cells, table: edit(cells, "width", effect=False), "no longer draws it"),
+        ("the renderer starts drawing a refused key", lambda cells, table: edit(cells, "align", effect=True), "now draws it"),
+        ("kind-key refuses a drawn key", lambda cells, table: edit(cells, "align", effect=True), "kind-key refuses it"),
+        ("kind-key lets an unread key through", lambda cells, table: edit(cells, "align", rule_refused=False, rule_passed=True),
+         "accepts it and it changes nothing"),
+        ("an inert key the renderer never fetches", lambda cells, table: edit(cells, "motion", read=False), "dead, not inert"),
+        ("a drawn key refused without a reason", lambda cells, table: table.update(refused=[]), "list it under `refused`"),
+        ("a reason for a key no longer refused", lambda cells, table: edit(cells, "text", accepted=True, rule_passed=True),
+         "names no cell"),
+        ("a probe the schema takes that never passes", lambda cells, table: edit(cells, "height", accepted=False, why={"x"}),
+         "no probe of it passes"),
+        ("a probe refused for its plain drawing's reasons", lambda cells, table: edit(cells, "motion", accepted=False),
+         "plain drawing's own reasons"),
+    ]
+    cells, table = honest()
+    found = disagreements(cells, table, HONEST_SCHEMA)
+    survivors = [f"the honest table disagrees: {found}"] if found else []
+    for what, mutate, expected in mutants:
+        cells, table = honest()
+        mutate(cells, table)
+        if not any(expected in line for line in disagreements(cells, table, HONEST_SCHEMA)):
+            survivors.append(f"survived: {what}")
+    for line in survivors:
+        print("kindkeys selftest:", line)
+    print(f"kindkeys selftest: {len(mutants) - len(survivors)} of {len(mutants)} mutants caught")
+    sys.exit(1 if survivors else 0)
+
+
+def show_probes(schema, args):
+    """Each probe's drawing and verdict, for `show`."""
+    for (kind, place, key, value_index, variant, doc), shot, verdict in judge(probes(schema, active_class(), args.kind, args.key)):
+        print(kind, place, key, "plain" if value_index is None else f"value {value_index}", f"variant {variant}", shot[:4],
+              {name: count for name, count in shot[4].items() if name == key}, verdict["errors"][:2])
+        if args.verbose:
+            print("   ", json.dumps(doc["root"]["children"][0], separators=(",", ":"))[:400])
+
+
+def report(cells, table, schema, narrowed):
+    """`check`'s lines; a run narrowed to some kinds or keys cannot judge what it did not measure."""
+    found = disagreements(cells, table, schema)
+    if narrowed:
+        return [line for line in found if "names no cell" not in line and "the renderer no longer" not in line]
+    # a key with no probe value makes no cell, so nothing would hold it
+    return found + [f"{key}: the schema takes it and no probe gives it a value; add one to PROBES"
+                    for key in universe(schema) if not PROBES.get(key)]
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    parser.add_argument("command", choices=["run", "show", "write", "check", "selftest"])
+    parser.add_argument("--kind", action="append")
+    parser.add_argument("--key", action="append")
+    parser.add_argument("--verbose", action="store_true")
+    args = parser.parse_args()
+    if args.command == "selftest":
+        selftest()
+    schema = json.loads(SCHEMA.read_text())
+    if args.command == "show":
+        show_probes(schema, args)
+        return
+    cells = measure(schema, args.kind, args.key)
+    table = json.loads(TABLE.read_text())
+    if args.command == "write":
+        if args.kind or args.key:
+            sys.exit("kindkeys: write measures every kind and key")
+        write_table(cells, table)
+        table = json.loads(TABLE.read_text())
+    if args.command == "run":
+        show(cells, args.verbose)
+        return
+    found = report(cells, table, schema, bool(args.kind or args.key))
+    for line in found:
+        print("kindkeys:", line)
+    print(f"kindkeys: {len(cells)} cells, {len(found)} disagreements")
+    sys.exit(1 if found else 0)
+
+
+if __name__ == "__main__":
+    main()

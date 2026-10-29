@@ -1031,7 +1031,7 @@ static void a_percentage_where_a_length_belongs(void)
 
     lvmock_free_measured();
     ok_eq(lumilang_load_into(probe,
-              "{\"lumilang\":1,\"root\":{\"type\":\"box\",\"gap\":\"50%\"}}", NULL, &rep),
+              "{\"lumilang\":1,\"root\":{\"type\":\"col\",\"gap\":\"50%\"}}", NULL, &rep),
           ESP_OK, "the same for a percentage gap");
     ok_eq(rep.ignored_props, 1, "which is counted");
     ok_eq(lv_obj_get_style_pad_row(lv_obj_get_child(probe, 0), LV_PART_MAIN), 0,

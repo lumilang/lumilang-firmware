@@ -14,7 +14,7 @@
 
           { "type": "row", "width": "fill", "height": "hug", "align": "center", "gap": "2mm", "children": [
               { "type": "label", "id": "gd_readout", "text": "0", "class": "readout", "width": "hug" },
-              { "type": "spacer", "width": "fill" }
+              { "type": "spacer" }
             ] },
 
           { "type": "row", "id": "gd_keys", "width": "fill", "height": "fill", "columns": 4, "gap": "2mm",
