@@ -7,6 +7,7 @@
     "agent_io_bytes is the largest payload one control-channel frame carries. Two buffers that size live in .bss for the life of the image, so it is a property of the board's RAM and not a constant: 96 KiB of heap on a C3 after LVGL is a different budget from 8 MB of PSRAM on an S3.",
     "A `publish: class` target is a memory class: one image per silicon family and flash size, offered to every board file of that chip and flash (HW-54); the board comes from the stored configuration. `aliases` keep the per-board names working.",
     "`psram_modes`: the PSRAM a published image is the image for (oct, quad, hex, none); `publish: chip` marks a chip's own published image. `psram_fragments` follow sdkconfig.psram on the PSRAM tier, so a class can change its mode (HW-94).",
+    "`defines` PANEL_SHADOW 0: an image whose app slot would keep under 128 KiB free with shadows (UI-137) is built without them and refuses a document stating one.",
     "psram_plugins are plugins only a target's PSRAM tier composes into every set (plugc.py add_psram_plugins): python-host (PLG-103) brings the `python` capability (PLG-102), whose 64 KB heap and 16 KB stack are in PSRAM. A PANEL_PSRAM=0 build of the same target leaves them out."
   ],
   "targets": {
@@ -62,7 +63,8 @@
       "agent_io_bytes": 16384,
       "defines": {
         "PANEL_DRAW_BUFFER_BYTES": 196608,
-        "PANEL_DRAW_BUFFERS": 2
+        "PANEL_DRAW_BUFFERS": 2,
+        "PANEL_SHADOW": 0
       }
     },
     "esp32c3-4mb": {
@@ -108,7 +110,10 @@
       "agent_io_bytes": 16384,
       "fragments": [
         "sdkconfig.esp32s3-4mb"
-      ]
+      ],
+      "defines": {
+        "PANEL_SHADOW": 0
+      }
     },
     "esp32s3-4mb-quad": {
       "psram_plugins": ["python-host"],
@@ -128,7 +133,10 @@
       ],
       "psram_fragments": [
         "sdkconfig.esp32s3-quad"
-      ]
+      ],
+      "defines": {
+        "PANEL_SHADOW": 0
+      }
     },
     "esp32-4mb": {
       "chip": "esp32",

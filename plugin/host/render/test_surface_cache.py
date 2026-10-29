@@ -13,6 +13,8 @@ document without `cache`, which draws directly:
   base      a translucent backdrop over one plain colour is cached over that colour; over a gradient it is not (F115)
   filled    a backdrop painted by LumiLang's kernel (UI-134) is a surface that covers its box: cached with no colour under it,
             the same pixels, no copy drawn again while it is still
+  shadowed  a box and a polygon casting a shadow (UI-137) inside a cached backdrop are drawn into the copy, the same pixels;
+            a backdrop that casts one itself paints past its box, so it is drawn directly, said once, the same pixels
 """
 import json
 import subprocess
@@ -131,6 +133,36 @@ def filled(run):
               f"filled: {cached['cache_blits']} blits, {cached['cache_fills']} copies, said {cached['said']}, same pixels: {cached['hash'] == direct['hash']}")
 
 
+SHADOWED_BOX = {"type": "box", "width": 90, "height": 60, "at": [30, 40], "style": {"background_color": "#f4f6fa", "border_radius": 10,
+                "shadow_x": 5, "shadow_y": 7, "shadow_blur": 9, "shadow_opacity": 70, "shadow_color": "#000000"}}
+SHADOWED_HAND = {"type": "shapes", "width": 120, "height": 120, "at": [70, 60], "children": [
+    {"type": "polygon", "fill_color": "#ffffff", "width": "100%", "height": "100%", "rotate": 30, "points": [[56, 72], [57, 46], [50, 8], [43, 46], [44, 72]],
+     "style": {"shadow_x": 5, "shadow_y": 5, "shadow_blur": 5, "shadow_color": "#000000"}}]}
+
+
+def shadowed(run):
+    """@req UI-137"""
+    def holding(cached):
+        document = doc(cached, wall=FLAT, under={"style": {"background_color": "bg"}})
+        document["root"]["children"][0]["children"] += [SHADOWED_BOX, SHADOWED_HAND]
+        return document
+    cached, direct = run.render(holding(True), "shadowed", SWEEP), run.render(holding(False), "shadowed-direct", SWEEP)
+    run.check(cached["hash"] == direct["hash"] and cached["cache_blits"] >= cached["steps"] and not cached["cache_fills"] and not cached["said"],
+              f"shadowed: {cached['cache_blits']} blits, {cached['cache_fills']} copies, said {cached['said']}, same pixels: {cached['hash'] == direct['hash']}")
+    moving = {**SHADOWED_BOX, "at": [{"expr": "30 + a / 4"}, 40]}
+    hand = {**SHADOWED_HAND, "children": [{**SHADOWED_HAND["children"][0], "rotate": {"$": "a"}}]}
+    def stepped(cached):
+        document = doc(cached, wall=FLAT, under={"style": {"background_color": "bg"}})
+        document["root"]["children"][0]["children"] += [moving, hand]
+        return run.render(document, f"shadow-step{cached}", ["--state", '{"a": 0}', "--again-state", '{"a": 60}', "--phases", "10"])
+    cached, direct = stepped(True), stepped(False)
+    run.check(cached["hash"] == direct["hash"], "shadowed: a moved box and a turned hand in a cached backdrop draw other pixels than a direct draw")
+    wall = {"background_color": "#1b2030", "border_radius": 12, "shadow_x": 6, "shadow_y": 8, "shadow_blur": 10, "shadow_opacity": 60}
+    cached, direct = run.pair("casting", SWEEP, wall=wall)
+    run.check(cached["hash"] == direct["hash"] and not cached["cache_blits"] and len(cached["said"]) == 1,
+              f"casting: a backdrop that casts a shadow, {cached['cache_blits']} blits, said {cached['said']}, same pixels: {cached['hash'] == direct['hash']}")
+
+
 def main():
     exe = clock_faces_render_binary(ROOT, "480x320")
     with tempfile.TemporaryDirectory() as tmp:
@@ -139,9 +171,10 @@ def main():
         patched(t)
         ground(t)
         filled(t)
+        shadowed(t)
     for f in t.fails:
         print("FAIL:", f)
-    print(f"surface-cache: {'ok' if not t.fails else f'{len(t.fails)} failure(s)'} (scroll, shapes, refused, patched, base, ramp, filled)")
+    print(f"surface-cache: {'ok' if not t.fails else f'{len(t.fails)} failure(s)'} (scroll, shapes, refused, patched, base, ramp, filled, shadowed)")
     return 1 if t.fails else 0
 
 

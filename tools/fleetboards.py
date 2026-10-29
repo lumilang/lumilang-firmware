@@ -120,7 +120,15 @@ def manifest(board):
     # announce leaves `fill_pattern` out, so lumilangcheck refuses a pattern for it here as the device would (UI-134).
     if board["chip"].lower().replace("-", "") == "esp32c3":   # boards/*.yml writes ESP32-C3
         capabilities["features"] = [feature for feature in capabilities["features"] if feature != "fill_pattern"]
+    # An image class built at PANEL_SHADOW 0 (plugin/targets.json `defines`) announces no `shadow` and refuses one (UI-137).
+    if not shadows_drawn(board["image_class"]):
+        capabilities["features"] = [feature for feature in capabilities["features"] if feature != "shadow"]
     return capabilities
+
+
+def shadows_drawn(image_class):
+    """Whether this image class's image is built with shadows: lumilang/ports/esp-idf's PANEL_SHADOW, 1 unless its defines say 0."""
+    return bool((targets()[image_class].get("defines") or {}).get("PANEL_SHADOW", 1))
 
 
 def harness_args(board):
