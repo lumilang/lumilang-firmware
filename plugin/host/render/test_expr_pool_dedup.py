@@ -15,6 +15,10 @@ unshared lumiexpr_t (part 1 alone) cannot:
   3. A swap that frees ALL of them frees the entry - exactly at zero, not
      before (valgrind would catch a use-after-free if the entry died
      early) and not after (valgrind would catch a leak if it never died).
+  4. A shapes group's repeat of 20 lines, whose tip reads state, holds the
+     one entry with refcount 20 - a reference per line, none left over by
+     the repeat's own template of that line (UI-43) - and frees it with the
+     group.
 
     python3 plugin/host/render/test_expr_pool_dedup.py
 
@@ -31,6 +35,7 @@ import json
 import shutil
 import subprocess
 import sys
+import tempfile
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
@@ -111,10 +116,44 @@ def check_refcount_under_valgrind(exe_path):
     return ok
 
 
+REPEAT_TIP = "50 + (wrap(b * 7, 5) - 2) * 6 + v"
+
+
+def check_repeat_template(renderer):
+    """Part 4, under valgrind: 20 lines of one repeat read one state-driven expression, which stays referenced once per line
+    after the repeat's template of the line is dropped, and goes with the group."""
+    if not shutil.which("valgrind"):
+        print("  repeat template/valgrind: SKIP (no valgrind on PATH)")
+        return True
+    line = {"type": "line", "style": {"stroke_color": "#6a9f2a", "stroke_width": "0.5mm"},
+            "points": [[{"expr": "2 + b * 4"}, 100], [{"expr": REPEAT_TIP}, 0]]}
+    document = {"lumilang": 1, "id": "repeat_template", "root": {"type": "box", "width": "fill", "height": "fill", "children": [
+        {"type": "shapes", "width": "100%", "height": "100%", "children": [
+            {"type": "repeat", "count": 20, "as": "b", "children": [line]}]}]}}
+    with tempfile.TemporaryDirectory() as directory:
+        path = Path(directory) / "repeat_template.lumi.json"
+        path.write_text(json.dumps(document))
+        command = ["valgrind", "--track-origins=yes", "--error-exitcode=99", str(renderer),
+               "--size", "320x240", "--tick", "20000", "--no-tree",
+               "--doc", str(path), "--state", '{"v":0}', "--expr-pool-ref", REPEAT_TIP,
+               "--again-doc", str(UNRELATED), "--again"]
+        result = subprocess.run(command, cwd=ROOT, capture_output=True, text=True)
+    if result.returncode == 99:
+        print(f"  FAIL: valgrind found errors building a repeat of lines:\n{result.stderr}")
+        return False
+    if result.returncode != 0:
+        sys.exit(f"render (under valgrind): exit {result.returncode}\n{result.stdout}\n{result.stderr}")
+    references = events(result.stdout, "EXPRPOOLREF")
+    got_open = next(event for event in references if event["tag"] == "open")["refcount"]
+    got_again = next(event for event in references if event["tag"] == "again")["refcount"]
+    print(f"  repeat of 20 lines: refcount open={got_open} (want 20), again={got_again} (want 0) - valgrind clean")
+    return got_open == 20 and got_again == 0
+
+
 def main():
     exe = render_binary(ROOT, "calculator", "320x240")
     ok1 = check_counts(exe)
-    ok2 = check_refcount_under_valgrind(exe)
+    ok2 = check_refcount_under_valgrind(exe) and check_repeat_template(exe)
     if ok1 and ok2:
         print("expr pool dedup: ok (1 entry not 4 when identical, "
              "refcount tracks partial and full teardown correctly)")
