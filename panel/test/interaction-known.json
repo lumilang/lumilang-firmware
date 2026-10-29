@@ -471,6 +471,22 @@
   "issue": 3519,
   "detail": "toward min, stopping on the last pixel: reached 1, want 0"
  },
+ "metal#vol_knob@round240:D7": {
+  "issue": 3522,
+  "detail": "centred off the glass on this board"
+ },
+ "metal#vol_knob@round466:D7": {
+  "issue": 3522,
+  "detail": "centred off the glass on this board"
+ },
+ "metal-light#vol_knob@round240:D7": {
+  "issue": 3522,
+  "detail": "centred off the glass on this board"
+ },
+ "metal-light#vol_knob@round466:D7": {
+  "issue": 3522,
+  "detail": "centred off the glass on this board"
+ },
  "mixer#ch1@round240:D7": {
   "issue": 3522,
   "detail": "an end lies off the glass on this board"
