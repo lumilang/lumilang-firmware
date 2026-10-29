@@ -1494,6 +1494,87 @@ static void patch_trail(const char *doc, const char *state, const char *const *t
     }
 }
 
+/* Bar K of a repeat as `k` or written out: its top reads `top`, its class `hot`, its turn `turn`, its hiding `n`. */
+#define READ_BAR(K) "{\"type\":\"polygon\",\"class\":[\"p\",{\"expr\":\"hot == " K "\",\"then\":\"q\"}],\"hidden\":{\"expr\":\"" K \
+    " >= n\"},\"rotate\":{\"expr\":\"turn + " K "\"},\"points\":[[{\"expr\":\"10 + 20 * " K "\"},80],[{\"expr\":\"16 + 20 * " K \
+    "\"},80],[{\"expr\":\"16 + 20 * " K "\"},{\"expr\":\"top - " K " * 7\"}],[{\"expr\":\"10 + 20 * " K "\"},{\"expr\":\"top - " K " * 7\"}]]}"
+#define READS_DOC_STROKE(KIDS, WIDTH) \
+    "{\"lumilang\":1,\"classes\":{\"p\":{\"fill_color\":\"ok\",\"stroke_color\":\"ok\"},\"q\":{\"fill_color\":\"danger\"," \
+    "\"stroke_color\":\"warn\",\"stroke_width\":" WIDTH "}},\"root\":{\"type\":\"box\",\"width\":200,\"height\":200,\"children\":[" \
+    "{\"type\":\"shapes\",\"id\":\"meter\",\"width\":100,\"height\":100,\"children\":[" KIDS "]}]}}"
+#define READS_DOC(KIDS) READS_DOC_STROKE(KIDS, "3")
+#define READ_BARS(COUNT) READS_DOC("{\"type\":\"repeat\",\"count\":" COUNT ",\"as\":\"k\",\"children\":[" READ_BAR("k") "]}")
+#define READ_BARS_STROKE(COUNT, WIDTH) \
+    READS_DOC_STROKE("{\"type\":\"repeat\",\"count\":" COUNT ",\"as\":\"k\",\"children\":[" READ_BAR("k") "]}", WIDTH)
+#define EASED_BARS(COUNT) \
+    READS_DOC("{\"type\":\"repeat\",\"count\":" COUNT ",\"as\":\"k\",\"binding\":{\"r\":{\"$\":\"top\",\"ease\":\"follow\"}}," \
+              "\"children\":[{\"type\":\"polygon\",\"class\":\"p\",\"points\":[[{\"expr\":\"10 + 20 * k\"},80],[{\"expr\":\"16 + 20 * k\"},80]," \
+              "[{\"expr\":\"16 + 20 * k\"},{\"expr\":\"r - k * 7\"}]]}]}")
+#define READ_BARS_WRITTEN READS_DOC(READ_BAR("0") "," READ_BAR("1") "," READ_BAR("2") "," READ_BAR("3"))
+/* Spoke K reads the box (`vw`, `vh`) in its points and its index in its turn, as instrument_radar's rings. */
+#define BOX_SPOKE(K) "{\"type\":\"line\",\"class\":\"p\",\"rotate\":{\"expr\":\"" K " * 30\"},\"points\":[{\"x\":{\"expr\":\"50 + 40 * min(vh, vw)\"}," \
+    "\"y\":50},{\"x\":{\"expr\":\"50 - 40 * min(vh, vw)\"},\"y\":50}]}"
+
+/* Point expressions and class resolutions of the last patch in `doc`'s trail of `thens`. */
+static void trail_costs(const char *doc, const char *const *thens, int patches, uint32_t *evaluated, uint32_t *resolved)
+{
+    lumilang_report_t report;
+    uint32_t reads, before, after, classes;
+    if (!meter_laid_out(doc, "{\"top\":40,\"n\":4,\"hot\":1,\"turn\":0}")) return;
+    for (int patch = 0; patch < patches - 1; patch++) render(doc, thens[patch], &report);
+    lumilang_eval_debug_counts(&reads, &before);
+    classes = lumilang_class_debug_count();
+    render(doc, thens[patches - 1], &report);
+    lumilang_eval_debug_counts(&reads, &after);
+    *evaluated = after - before;
+    *resolved = lumilang_class_debug_count() - classes;
+}
+
+/* @req UI-59 @req UI-43: a repeat's polygon whose points, turn, class and hiding read keys is a record (#3678): through
+ * moves, a flipped class, hiding, showing and a turn it draws and invalidates as its polygons written out, evaluating and
+ * resolving no more than they do; one reading the box draws its lines written out, resized too; each holds a record. */
+static void a_repeat_whose_points_read_is_a_record(void)
+{
+    static const char *const thens[] = {
+        "{\"top\":30,\"n\":4,\"hot\":1,\"turn\":0}", "{\"top\":30,\"n\":4,\"hot\":2,\"turn\":0}",
+        "{\"top\":30,\"n\":2,\"hot\":2,\"turn\":0}", "{\"top\":20,\"n\":4,\"hot\":2,\"turn\":0}",
+        "{\"top\":20,\"n\":4,\"hot\":2,\"turn\":15}", "{\"top\":25,\"n\":4,\"hot\":2,\"turn\":15}",
+    };
+    enum { PATCHES = sizeof thens / sizeof thens[0] };
+    static char repeated[8192], written[8192];
+    patch_trail(READ_BARS("4"), "{\"top\":40,\"n\":4,\"hot\":1,\"turn\":0}", thens, PATCHES, repeated, sizeof repeated);
+    patch_trail(READ_BARS_WRITTEN, "{\"top\":40,\"n\":4,\"hot\":1,\"turn\":0}", thens, PATCHES, written, sizeof written);
+    start("4 bars reading keys in points, turn, class and hiding draw and invalidate as written out over 6 patches");
+    if (!*repeated || strcmp(repeated, written)) broke("%s\n    written out %s", repeated, written);
+    else passed();
+    uint32_t evaluated = 0, resolved = 0, written_evaluated = 0, written_resolved = 0;
+    trail_costs(READ_BARS("4"), thens, PATCHES, &evaluated, &resolved);
+    trail_costs(READ_BARS_WRITTEN, thens, PATCHES, &written_evaluated, &written_resolved);
+    start("and a patch moving only their tops runs their point expressions and resolves no class, as written out");
+    if (evaluated != written_evaluated || resolved != written_resolved || !evaluated || resolved)
+        broke("%u run, %u resolved, written out %u, %u", (unsigned) evaluated, (unsigned) resolved, (unsigned) written_evaluated,
+              (unsigned) written_resolved);
+    else passed();
+    char spokes[512], spokes_resized[512], spokes_written[512], spokes_written_resized[512];
+    int drawn = strokes_then_resized(READS_DOC("{\"type\":\"repeat\",\"count\":3,\"children\":[" BOX_SPOKE("i") "]}"), "{}", spokes,
+                                     spokes_resized, sizeof spokes);
+    strokes_then_resized(READS_DOC(BOX_SPOKE("0") "," BOX_SPOKE("1") "," BOX_SPOKE("2")), "{}", spokes_written, spokes_written_resized,
+                         sizeof spokes_written);
+    start("3 spokes whose points read the box draw the spokes written out, and again resized");
+    if (drawn != 3 || strcmp(spokes, spokes_written) || strcmp(spokes_resized, spokes_written_resized))
+        broke("%d drawn: %s | %s, written out %s | %s", drawn, spokes, spokes_resized, spokes_written, spokes_written_resized);
+    else passed();
+    long per_instance = (built_bytes(READ_BARS("12")) - built_bytes(READ_BARS("4"))) / 8;
+    start("and such a bar holds under 128 B of heap an instance on the host (as a shape_t and its line: 323)");
+    if (per_instance >= 128) broke("%ld B an instance", per_instance);
+    else passed();
+    long eased = (built_bytes(EASED_BARS("12")) - built_bytes(EASED_BARS("4"))) / 8;
+    long wide = (built_bytes(READ_BARS_STROKE("12", "300")) - built_bytes(READ_BARS_STROKE("4", "300"))) / 8;
+    start("but one reading an eased binding, or whose class strokes past 255 px, stays a whole shape (over 200 B)");
+    if (eased < 200 || wide < 200) broke("%ld B eased, %ld B wide", eased, wide);
+    else passed();
+}
+
 #define BAR_DOC(KIDS) \
     "{\"lumilang\":1,\"classes\":{\"c\":{\"background_color\":\"ok\"},\"d\":{\"background_color\":\"warn\"},\"l\":{\"stroke_color\":\"ok\"}},\"root\":{\"type\":\"box\"," \
     "\"width\":200,\"height\":200,\"children\":[{\"type\":\"shapes\",\"id\":\"meter\",\"width\":60,\"height\":60," \
@@ -1665,6 +1746,7 @@ int main(void)
     nested_caps_count_as_lumilangcheck();
     templates_count_their_instances();
     a_line_keeps_only_the_points_that_read();
+    a_repeat_whose_points_read_is_a_record();
     a_repeat_of_one_box_is_a_template();
     a_repeat_that_reads_is_a_template();
     a_repeat_instance_holds_little();
