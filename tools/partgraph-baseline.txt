@@ -11,8 +11,6 @@ lumilang_local.inc -> lumilang_ink.inc: fresh_flush
 lumilang_local.inc -> lumilang_trigger.inc: trig_restate
 lumilang_look.inc -> lumilang_press.inc: press_answer
 lumilang_motion.inc -> lumilang.c: ease_exec_cb
-lumilang_prop.inc -> lumilang_motion.inc: ease_track
-lumilang_prop.inc -> lumilang_motion.inc: lumip_drop
 lumilang_prop.inc -> lumilang_shapes.inc: shapes_bind_lookup
 lumilang_screen.inc -> lumilang.c: forget_document
 forward: anim_exec_cb
@@ -33,7 +31,6 @@ forward: ease_exec_cb
 forward: ease_live
 forward: ease_motion_of
 forward: ease_name
-forward: ease_track
 forward: expr_param
 forward: expr_reads_in
 forward: lumiexpr_lit_inline
