@@ -110,6 +110,18 @@ def run_nested(n):
     return page(shapes(out))
 
 
+def repeat_lines(count, state=False):
+    """`count` near-identical lines in one `shapes` group as ONE flat repeat with `as` (the #3297 case): each line's two points read the
+    instance index, the tip also the state key `v` when `state`. The same document `lit`/`rep`/`repx` of the repeat-cost
+    re-measurement used, so its numbers carry over."""
+    tip = "50 + (wrap(b * 7, 5) - 2) * 6" + (" + v" if state else "")
+    line = {"type": "line", "style": {"stroke_color": "#6a9f2a", "stroke_width": "0.5mm"},
+            "points": [[{"expr": f"2 + b * {96 / (count - 1)}"}, 100], [{"expr": tip}, 0]]}
+    return {"type": "col", "id": "page", "width": "fill", "height": "fill", "padding": 4, "children": [
+        {"type": "shapes", "width": "100%", "height": "100%",
+         "children": [{"type": "repeat", "count": count, "as": "b", "children": [line]}]}]}
+
+
 def shapes_static(n):
     kids = [{"type": "box", "at": [pos(c, C), pos(r, R)], "width": 6, "height": 6, "class": "c"}
             for r, c, R, C in cells(n)]
@@ -361,6 +373,10 @@ PATTERNS = {
                  "room_pixel 16 repeats, heatpump_house 14, energy_house 10; lichtenstein after the #1603 note"),
     "run_nested": (run_nested, SHAPE_SIZES, lambda n: {"cell": 6}, {"cell": 4},
                    "nest candidates: lichtenstein_house's 395-shape grid, kusama_house, monet_house (nestmeas)"),
+    "repeat_lines": (repeat_lines, (32, 127, 255), lambda lines: {}, {},
+                     "#3297's repeat of n near-identical lines with literal points: the re-measurement's `rep` document; meadow_cats_clock's 14 blades"),
+    "repeat_lines_state": (lambda lines: repeat_lines(lines, True), (32, 127, 255), lambda lines: {"v": 0}, {"v": 10},
+                           "the same lines with the tip reading state `v`: the re-measurement's `repx` document"),
     "shapes_static": (shapes_static, SHAPE_SIZES, lambda n: {"sel": 0}, {"sel": 1},
                       "kusama_house 515 shapes in one group, perspective_house 462, lichtenstein_house 395, lowpoly_house 333"),
     "exprs_many": (exprs_many, SHAPE_SIZES, lambda n: {"v": 6}, {"v": 4},
