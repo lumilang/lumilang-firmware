@@ -1268,6 +1268,39 @@ static void kept_points_draw_in_the_bands_they_reach(void)
     else passed();
 }
 
+/* Four lines whose points step by a third of a hundredth, off the hundredths grid: `Z` is "" or " + z" (a key, so each is a
+ * shape_t with its float points); and the same twelve. */
+#define OFF_GRID_LINE(COUNT, Z) LINES_DOC("{\"type\":\"repeat\",\"count\":" COUNT ",\"as\":\"k\",\"children\":[{\"type\":\"line\"," \
+    "\"class\":\"l\",\"points\":[[{\"expr\":\"10.0033 + 20.3333 * k" Z "\"},{\"expr\":\"10.7071 + 40.3333 * i" Z "\"}]," \
+    "[{\"expr\":\"15.1234 + 20.3333 * k" Z "\"},{\"expr\":\"11.1111 + 40.3333 * i" Z "\"}]]}]}")
+
+/* @req UI-59: a line whose computed points are off the hundredths grid is a record too, its points kept as floats (8 B a
+ * point): it draws what the same line reading a key draws, fresh, resized and in each of ten bands, and holds under 80 B. */
+static void off_grid_points_are_kept_as_floats(void)
+{
+    char kept[512], kept_resized[512], read[512], read_resized[512];
+    int drawn = strokes_then_resized(OFF_GRID_LINE("4", ""), "{}", kept, kept_resized, sizeof kept);
+    strokes_then_resized(OFF_GRID_LINE("4", " + z"), "{\"z\":0}", read, read_resized, sizeof read);
+    start("4 lines off the hundredths grid draw what the same lines reading a key draw, and again resized");
+    if (drawn != 4 || strcmp(kept, read) || strcmp(kept_resized, read_resized))
+        broke("%d drawn: %s | %s, reading a key %s | %s", drawn, kept, kept_resized, read, read_resized);
+    else passed();
+    static char banded[2048], banded_read[2048];
+    strokes_in_bands(LINES_DOC("{\"type\":\"repeat\",\"count\":4,\"as\":\"k\",\"children\":[{\"type\":\"line\",\"class\":\"l\","
+                               "\"points\":[[10.0033,{\"expr\":\"17.0071 + 23.0011 * k\"}],[90.0021,{\"expr\":\"17.0071 + 23.0011 * k\"}]]}]}"),
+                     banded, sizeof banded);
+    strokes_in_bands(LINES_DOC("{\"type\":\"repeat\",\"count\":4,\"as\":\"k\",\"children\":[{\"type\":\"line\",\"class\":\"l\","
+                               "\"points\":[[10.0033,{\"expr\":\"17.0071 + 23.0011 * k + z\"}],[90.0021,{\"expr\":\"17.0071 + 23.0011 * k + z\"}]]}]}"),
+                     banded_read, sizeof banded_read);
+    start("4 such lines near band edges draw in each of ten bands what the same lines reading a key draw");
+    if (!strchr(banded, ';') || strcmp(banded, banded_read)) broke("kept %s, reading a key %s", banded, banded_read);
+    else passed();
+    long per_instance = (built_bytes(OFF_GRID_LINE("12", "")) - built_bytes(OFF_GRID_LINE("4", ""))) / 8;
+    start("and each holds under 80 B of heap on the host (a shape_t and its line_draw_t: 290)");
+    if (per_instance >= 80) broke("%ld B an instance", per_instance);
+    else passed();
+}
+
 /* @req UI-59: a repeat of one box reading only its index is one template: it draws what its instances written out
  * draw, fresh and resized, placed in even steps or not and some hidden; an instance placed in even steps holds no
  * heap, one placed otherwise only its place (4 B). */
@@ -1585,6 +1618,7 @@ int main(void)
     points_of_the_index_alone_are_records();
     kept_points_are_the_written_hundredths();
     kept_points_draw_in_the_bands_they_reach();
+    off_grid_points_are_kept_as_floats();
     nested_caps_count_as_lumilangcheck();
     templates_count_their_instances();
     a_repeat_of_one_box_is_a_template();
