@@ -31,10 +31,11 @@ from render_test_util import ROOT, clock_faces_render_binary, render_raw  # noqa
 
 GREENGLOW = ROOT / "plugin" / "plugins" / "clock-faces" / "greenglow.lumi.json"
 W, H = 320, 240
-DIAL = 60           # greenglow's scale_max: the loop the needle wraps on
-STALE_TARGET = 40   # the first sweep's destination
-SLACK = 4           # one 16 ms frame at the start of a 300 ms ease-out sweep
-                    # over a 30-unit hop moves ~3.2 units (UI-35 value role)
+DEGREES = 6         # a minute of greenglow's 0..60 loop, in degrees of the turn
+DIAL = 60 * DEGREES   # the loop the needle wraps on, in degrees
+STALE_TARGET = 40 * DEGREES   # the first sweep's destination
+SLACK = 4 * DEGREES   # one 16 ms frame at the start of a 300 ms ease-out sweep
+                      # over a 30-unit hop moves ~3.2 units (UI-35 value role)
 
 
 def state(mm):
@@ -47,8 +48,7 @@ def glow(exe, tmp, name, args):
 
 
 def position_of(frame, statics):
-    """The integer needle position whose static render matches `frame`
-    byte-for-byte; None when no position does."""
+    """The whole degree whose static render matches `frame` byte-for-byte; None when none does."""
     for v, s in statics.items():
         if frame == s:
             return v
@@ -62,10 +62,10 @@ def loop_distance(a, b):
 
 def main():
     exe = clock_faces_render_binary(ROOT, f"{W}x{H}")
-    sweep = ["--state", state(0), "--again", "--again-state", state(STALE_TARGET)]
+    sweep = ["--state", state(0), "--again", "--again-state", state(STALE_TARGET // DEGREES)]
     with tempfile.TemporaryDirectory() as tmp:
-        statics = {v: glow(exe, tmp, f"s{v}", ["--state", state(v), "--tick", "1"])
-                   for v in range(DIAL)}
+        statics = {degree: glow(exe, tmp, f"s{degree}", ["--state", state((degree + 0.5) / DEGREES), "--tick", "1"])
+                   for degree in range(DIAL)}   # the middle of each degree, clear of a rounding at its edge
         at_retarget = glow(exe, tmp, "at100", sweep + ["--tick", "100"])
         after = glow(exe, tmp, "at416", sweep + [
             "--again2-state", state(20), "--again2-ms", "100", "--tick", "116"])
@@ -73,15 +73,15 @@ def main():
     fails = 0
     live = position_of(at_retarget, statics)
     if live is None or live == 0 or live == STALE_TARGET:
-        print(f"FAIL: 100 ms into the 0 -> {STALE_TARGET} sweep the needle "
-              f"matches static position {live!r} - the fixture is not "
+        print(f"FAIL: 100 ms into the 0 -> {STALE_TARGET // DEGREES} sweep the needle "
+              f"matches static degree {live!r} - the fixture is not "
               f"catching the hand mid-flight")
         fails += 1
 
     now = position_of(after, statics)
     if now is None:
         print("FAIL: one frame after the mid-sweep retarget the needle matches "
-              "no static position at all")
+              "no static degree at all")
         fails += 1
     elif live is not None and loop_distance(now, live) > SLACK:
         print(f"FAIL: one frame after a retarget issued while the hand stood at "
