@@ -109,4 +109,3 @@ forward: trig_tick_cb
 forward: truthy
 forward: virt_scroll_cb
 forward: zone_install
-forward: zone_pad
