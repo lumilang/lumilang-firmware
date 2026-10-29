@@ -16,6 +16,7 @@
 #include "lvglcmp/cmp_heap.h"
 #include "lvglcmp/cmp_heap.c"
 
+#include "lumilang_debug.h"
 #include "lumilang_ids.h"
 #include "lumilang_test_util.h"
 #include "lumilang_theme.h"
@@ -1167,6 +1168,48 @@ static void points_of_the_index_alone_are_records(void)
     else passed();
 }
 
+/* Line k from (X0 + 8k, Y) to (X1 + 8k, Y), Y = `20 + 30 * i + z`: its x reads only `as`, its y a key. */
+#define MIXED_Y "{\"expr\":\"20 + 30 * i + z\"}"
+#define MIXED_LINES(COUNT) LINES_DOC("{\"type\":\"repeat\",\"count\":" COUNT ",\"as\":\"k\",\"children\":[{\"type\":\"line\"," \
+    "\"class\":\"l\",\"points\":[[{\"expr\":\"10 + 8 * k\"}," MIXED_Y "],[{\"expr\":\"15 + 8 * k\"}," MIXED_Y "]]}]}")
+#define MIXED_AT(X0, X1) "{\"type\":\"line\",\"class\":\"l\",\"points\":[[" X0 "," MIXED_Y "],[" X1 "," MIXED_Y "]]}"
+#define MIXED_WRITTEN LINES_DOC(MIXED_AT("10", "15") "," MIXED_AT("18", "23") "," MIXED_AT("26", "31") "," MIXED_AT("34", "39"))
+
+/* `doc` built at z 0 into `fresh`, then patched to z 7 into `patched`; the point expressions the patch ran, -1 if it rebuilt. */
+static long mixed_fresh_then_patched(const char *doc, char *fresh, char *patched, size_t cap)
+{
+    lumilang_report_t report;
+    uint32_t reads, before, after;
+    world();
+    render(doc, "{\"z\":0}", &report);
+    stroked_segments(fresh, cap);
+    lumilang_eval_debug_counts(&reads, &before);
+    render_t patch = render(doc, "{\"z\":7}", &report);
+    lumilang_eval_debug_counts(&reads, &after);
+    stroked_segments(patched, cap);
+    return rebuilt(&patch) ? -1 : (long) (after - before);
+}
+
+/* @req UI-59 @req UI-43: a repeat's line keeps the point expressions that read state and drops those that read only `as`:
+ * 4 lines draw and patch as their lines written out, a patch runs the 8 y expressions and not the 8 x, and each holds less. */
+static void a_line_keeps_only_the_points_that_read(void)
+{
+    char mixed[512], mixed_patched[512], written[512], written_patched[512];
+    long evaluated = mixed_fresh_then_patched(MIXED_LINES("4"), mixed, mixed_patched, sizeof mixed);
+    long written_evaluated = mixed_fresh_then_patched(MIXED_WRITTEN, written, written_patched, sizeof written);
+    start("4 lines whose x reads only `as` and y a key draw the lines written out, fresh and patched");
+    if (!*mixed || strcmp(mixed, written) || strcmp(mixed_patched, written_patched))
+        broke("%s | %s, written out %s | %s", mixed, mixed_patched, written, written_patched);
+    else passed();
+    start("and a patch runs the 8 expressions that read a key, as the lines written out do, not the 8 that read `as`");
+    if (evaluated != written_evaluated || evaluated != 8) broke("%ld run, written out %ld", evaluated, written_evaluated);
+    else passed();
+    long per_instance = (built_bytes(MIXED_LINES("12")) - built_bytes(MIXED_LINES("4"))) / 8;
+    start("and each holds under 300 B of heap on the host (with all four expressions: 338)");
+    if (per_instance >= 300) broke("%ld B an instance", per_instance);
+    else passed();
+}
+
 /* A line from (X0, 10.75) to (X1, 51.25), its points literal; and four in a repeat as `k`, x from X + STEP * k. */
 #define LINE_AT(X0, X1) "{\"type\":\"line\",\"class\":\"l\",\"points\":[[" X0 ",10.75],[" X1 ",51.25]]}"
 #define LINE_Y_QUARTERS "{\"expr\":\"10.75 + 40.5 * i\"}"
@@ -1621,6 +1664,7 @@ int main(void)
     off_grid_points_are_kept_as_floats();
     nested_caps_count_as_lumilangcheck();
     templates_count_their_instances();
+    a_line_keeps_only_the_points_that_read();
     a_repeat_of_one_box_is_a_template();
     a_repeat_that_reads_is_a_template();
     a_repeat_instance_holds_little();
