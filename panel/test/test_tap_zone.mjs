@@ -3,7 +3,7 @@
  * finger's width round it, across rows and past its row's box; the nearest
  * centre wins where grab areas overlap; a drawn box always wins; `zone.pad`
  * replaces the default and 0 turns it off; a thin drag track's pad reaches
- * past its parent. @req UI-64
+ * past its parent; a key drawn over a drag takes a tap, and hands a moving press to the drag. @req UI-64 @req UI-57
  *
  *   node panel/test/test_tap_zone.mjs [render.wasm]
  */
@@ -57,6 +57,29 @@ async function thinTrack() {
   check(r === "vol.set", `a press 1 mm above a 3 mm track, outside the row that hugs it, drags it (${r})`);
 }
 
-for (const t of [keypad, explicitPads, thinTrack]) await t();
+/* The verbs of a press at (x, y) held through `moves` (dx from the press), then lifted. */
+async function pressed(layout, x, y, moves) {
+  const screen = await panel(layout);
+  screen.setState({ vol: 10 });
+  screen.frame(1000, null, false);
+  const at = (dx, down) => `${x + dx},${y},${down}`;
+  const frames = [screen.frame(50, at(0, 1)), ...moves.map((dx) => screen.frame(50, at(dx, 1))), screen.frame(120, at(moves.at(-1) ?? 0, 0)), screen.frame(400)];
+  return frames.flatMap((frame) => frame.fev).map((e) => (e.value === undefined ? e.verb : `${e.verb}:${e.value}`)).join(",");
+}
+
+async function keyOverDrag() {
+  const track = { type: "box", id: "vol", width: 220, height: "12mm", padding: 0, style: { background_color: "surface_2" },
+    drag: { x: { set: "vol", min: 0, max: 100, step: 1 } }, on: { drag_end: "vol.set" } };
+  const keyOver = { type: "box", id: "over", at: { x: 60, y: 36 }, width: "8mm", height: "8mm", style: { background_color: "accent" }, on: { tap: "over.tap" } };
+  const layout = doc({ type: "box", id: "stage", padding: 40, width: 300, height: 120, children: [track, keyOver] });
+  const widgets = (await panel(layout)).frame(1000, null, false).w;
+  const x = Math.round(widgets.over.cx), y = Math.round(widgets.over.cy);
+  check(x > widgets.vol.x && x < widgets.vol.x + widgets.vol.w && y > widgets.vol.y && y < widgets.vol.y + widgets.vol.h, "the key's centre lies on the track");
+  check(await pressed(layout, x, y, []) === "over.tap", "a press on the key held still is the key's tap");
+  const moved = await pressed(layout, x, y, [30, 80]);
+  check(moved === "vol.set:96", `a press on the key moved along the track is the track's drag, not the key's tap (${moved})`);
+}
+
+for (const scenario of [keypad, explicitPads, thinTrack, keyOverDrag]) await scenario();
 console.log(`UI-64 tap zones: ${fail.length} failure(s)`);
 process.exit(fail.length ? 1 : 0);
