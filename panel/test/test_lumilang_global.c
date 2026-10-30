@@ -25,10 +25,16 @@ static const char *COMP =
     "{\"lumilang\":1,\"id\":\"c\",\"globals\":{\"g.time.hour\":12},"
     "\"components\":{\"clock\":{\"root\":{\"type\":\"label\",\"text\":{\"$\":\"g.time.hour\"}}}},"
     "\"root\":{\"type\":\"col\",\"children\":[{\"type\":\"clock\",\"id\":\"c1\"}]}}";
+static const char *LOOK =
+    "{\"lumilang\":1,\"id\":\"l\",\"globals\":{\"g.time.hour\":12},\"root\":{\"type\":\"col\",\"children\":["
+    "{\"type\":\"label\",\"id\":\"h\",\"text\":\"x\","
+    "\"while\":[{\"expr\":\"g.time.hour > 15\",\"opacity\":40,\"duration\":400,\"repeat\":-1}]}]}}";
 static const char *SETTER =
     "{\"lumilang\":1,\"id\":\"w\",\"globals\":{\"g.time.hour\":12},\"root\":{\"type\":\"col\",\"children\":["
     "{\"type\":\"label\",\"id\":\"h\",\"text\":{\"$\":\"g.time.hour\"}},"
     "{\"type\":\"button\",\"id\":\"b\",\"text\":\"x\",\"on\":{\"tap\":{\"set\":{\"g.time.hour\":3}}}}]}}";
+
+int32_t lumilang_trig_debug(bool *building);   // namecheck: ok lumilang.c's own symbol, the first running look's start tick (-1 with none)
 
 static char got[256];
 static int wants;
@@ -77,10 +83,42 @@ static void a_moved_global_patches_in_place_once(void)
     int r = lumilang_values_apply();
     was.created = lvmock_created();
     was.screen_after = lvmock_serial(lv_screen_active());
+    char laid_out[24];
+    snprintf(laid_out, sizeof laid_out, "layout #%d", was.screen_after);
     snprintf(got, sizeof got, "apply %d, hour \"%s\", built %d, screen #%d -> #%d, patches +%d", r, text("h"),
              was.created, was.screen_before, was.screen_after, patches() - before);
     expect("a moved global is patched into the widget bound to it, with no widget built",
            r == 1 && !strcmp(text("h"), "7") && !rebuilt(&was) && patches() == before + 1);
+    expect("and the screen is laid out at once, so a dump straight after describes it", lvmock_find(laid_out, 0) >= 0);
+}
+
+static void a_moved_global_restates_the_looks_that_read_it(void)
+{
+    lumilang_report_t report;
+    bool building;
+    reset();
+    lumilang_load(LOOK, NULL, &report);
+    int32_t idle = lumilang_trig_debug(&building);
+    lumilang_value_set_number("g.time.hour", 20);
+    int applied = lumilang_values_apply();
+    int32_t started = lumilang_trig_debug(&building);
+    snprintf(got, sizeof got, "apply %d, look start %d before and %d after", applied, (int) idle, (int) started);
+    expect("a patched global starts the look whose condition it makes true", applied == 1 && idle == -1 && started >= 0);
+}
+
+static void a_feed_while_another_screen_shows_patches_nothing(void)
+{
+    lumilang_report_t report;
+    reset();
+    lumilang_load(DOC, "{\"plain\":\"p\"}", &report);
+    lv_screen_load(lv_obj_create(NULL));
+    int before = patches();
+    lumilang_value_set_number("g.time.hour", 7);
+    int applied = lumilang_values_apply();
+    lvmock_run_async();
+    snprintf(got, sizeof got, "apply %d, patches +%d", applied, patches() - before);
+    expect("a feed while the document's screen is not the one shown is no patch and no rebuild",
+           applied == 0 && patches() == before);
 }
 
 static void a_set_nothing_reads_costs_nothing(void)
@@ -197,6 +235,7 @@ static void an_ignored_set_is_cheap(void)
 }
 
 RUN_ALL(a_declared_global_reads_its_default_until_the_host_feeds_it, a_moved_global_patches_in_place_once,
+        a_moved_global_restates_the_looks_that_read_it, a_feed_while_another_screen_shows_patches_nothing,
         a_set_nothing_reads_costs_nothing, the_host_hears_the_wanted_set_before_the_build_reads_it,
         a_structural_flip_rebuilds_from_the_retained_document, a_component_reads_the_global_unscoped,
         a_document_cannot_write_a_global, the_registry_is_bounded_and_says_so, an_ignored_set_is_cheap)

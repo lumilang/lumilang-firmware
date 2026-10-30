@@ -2,22 +2,6 @@
 # annotate one and run `python3 tools/loopscan.py record`. A raise is a line ending `# <reason>`,
 # approved in its PR's review.
 style_ground
-parsed_free
-track_screen
-adopt_screen
-gate_unbuild
-lumilang_expr_pool_debug_refcount
-lumilang_line_flow_point
-lumilang_trig_debug
-lumilang_looks_debug
-recolour
-recolour_styles
-recolour_looks
-lumilang_retheme
-on_sheet_deleted
-lumilang_load_into
-lumilang_load_parsed_into
-render_into
 cost_repeat
 spaces
 page_n
