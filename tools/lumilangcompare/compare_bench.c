@@ -171,12 +171,13 @@ __attribute__((noinline, noipa)) static void bench_event(const char *state)
 static void run_event(const char *variant, const char *label, const char *state)
 {
     s_flushed_px = 0;
+    const uint32_t flushes_before = s_flushes;
     uint32_t start = counter();
     bench_event(state);
     uint32_t total = counter() - start;
-    OUT("@@FCMP EVENT {\"variant\":\"%s\",\"event\":\"%s\",\"instr\":%lu,\"refreshes\":%d,\"frames\":%d,\"flushed_px\":%llu,"
+    OUT("@@FCMP EVENT {\"variant\":\"%s\",\"event\":\"%s\",\"instr\":%lu,\"refreshes\":%d,\"frames\":%d,\"flushed_px\":%llu,\"flushes\":%u,"
         "\"per_frame\":[",
-        variant, label, (unsigned long) total, s_refreshes, s_frames, (unsigned long long) s_flushed_px);
+        variant, label, (unsigned long) total, s_refreshes, s_frames, (unsigned long long) s_flushed_px, (unsigned) (s_flushes - flushes_before));
     for (int frame = 0; frame < s_frames && frame < FRAMES_KEPT; frame++) printf("%s%lu", frame ? "," : "", (unsigned long) s_per_frame[frame]);
     OUT("]}\n");
 }
