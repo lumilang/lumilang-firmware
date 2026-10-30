@@ -238,4 +238,4 @@ async function refusals() {
 
 for (const t of [shapes, round, seams, holds, pool, noPad, childInNotch, dragUnion, leaving, refusals]) await t();
 console.log(`UI-88 hit shapes: ${fail.length} failure(s)`);
-process.exit(fail.length ? 1 : 0);
+process.exitCode = fail.length ? 1 : 0;

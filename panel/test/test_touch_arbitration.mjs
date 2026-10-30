@@ -145,4 +145,4 @@ for (const [what, at, moves] of [
 }
 
 console.log(fail.length ? `\n${fail.length} failed` : "\nall passed");
-process.exit(fail.length ? 1 : 0);
+process.exitCode = fail.length ? 1 : 0;

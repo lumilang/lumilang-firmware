@@ -98,6 +98,5 @@ for (const [width, height, dpi] of [[320, 240, 167], [480, 480, 170]]) {
 
 if (fail.length) {
   console.error(`\ntest_demo: ${fail.length} failure(s)`);
-  process.exit(1);
-}
-console.log("\ntest_demo: all pass");
+  process.exitCode = 1;
+} else console.log("\ntest_demo: all pass");

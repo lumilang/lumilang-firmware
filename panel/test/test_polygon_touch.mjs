@@ -117,4 +117,4 @@ async function random() {
 
 for (const t of [shapes, pads, noAutoPad, overlap, drag, random]) await t();
 console.log(`UI-88 polygon touch: ${fail.length} failure(s)`);
-process.exit(fail.length ? 1 : 0);
+process.exitCode = fail.length ? 1 : 0;

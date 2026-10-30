@@ -144,4 +144,4 @@ async function neverConfirmed() {
 
 for (const t of [stepper, transition, settle, blinds, neverConfirmed]) await t();
 console.log(`C2 pending local values: ${fail.length} failure(s)`);
-process.exit(fail.length ? 1 : 0);
+process.exitCode = fail.length ? 1 : 0;

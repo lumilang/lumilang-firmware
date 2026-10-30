@@ -107,4 +107,4 @@ await overlappingPads();
 await padReach();
 rmSync(work, { recursive: true, force: true });
 console.log(`UI-113 touch feed: ${fail.length} failure(s)`);
-process.exit(fail.length ? 1 : 0);
+process.exitCode = fail.length ? 1 : 0;

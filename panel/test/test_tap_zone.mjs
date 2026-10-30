@@ -82,4 +82,4 @@ async function keyOverDrag() {
 
 for (const scenario of [keypad, explicitPads, thinTrack, keyOverDrag]) await scenario();
 console.log(`UI-64 tap zones: ${fail.length} failure(s)`);
-process.exit(fail.length ? 1 : 0);
+process.exitCode = fail.length ? 1 : 0;

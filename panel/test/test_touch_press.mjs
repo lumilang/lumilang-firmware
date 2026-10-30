@@ -70,4 +70,4 @@ const DRAGS = { lumilang: 1, id: "flags", root: { type: "col", width: "fill", he
   check(first === "-" && end === "drag", `a server change of the key still fades the label through (${first} then ${end})`);
 }
 console.log(fail.length ? `\n${fail.length} failed` : "\nall passed");
-process.exit(fail.length ? 1 : 0);
+process.exitCode = fail.length ? 1 : 0;

@@ -775,4 +775,4 @@ async function flickFromRest() {
 
 for (const t of [slider, flickFromRest, instanced, mixerHundred, manyKeys, longKeys, rebuildDuring, flipDuring, cancel, scrolled, pad, narrowFader, knob, knobPadded, knobEmptyBox, relKnob, exampleKnob, knobGrabPad, knobBeside, travel, wholeStroke, shapedDump, ring, throttle, grey, setAction, setStep, owner, ...arcs]) await t();
 console.log(`UI-57 drag: ${fail.length} failure(s)`);
-process.exit(fail.length ? 1 : 0);
+process.exitCode = fail.length ? 1 : 0;

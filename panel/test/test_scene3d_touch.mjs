@@ -104,4 +104,4 @@ for (const yaw of [45, 90, 135, 180, -90]) {
     `a vertical drag on red writes its key (lift ${STATE.lift} -> ${lift}) and does not turn the stage (red ${at} -> ${now})`);
 }
 console.log(fail.length ? `${fail.length} failure(s)` : "scene3d touch: ok");
-process.exit(fail.length ? 1 : 0);
+process.exitCode = fail.length ? 1 : 0;

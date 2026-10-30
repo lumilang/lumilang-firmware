@@ -78,4 +78,4 @@ const gap = third.press([first.at(30), first.at(45), first.at(90), first.at(135)
 check(gap.last === 100, `a finger leaving the top end and crossing the gap holds the top end (${gap.values.join(" ")})`);
 
 console.log(`arc turn: ${fail.length} failure(s)`);
-process.exit(fail.length ? 1 : 0);
+process.exitCode = fail.length ? 1 : 0;

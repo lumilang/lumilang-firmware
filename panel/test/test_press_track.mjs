@@ -297,4 +297,4 @@ await threshold();
 await fling();
 await pressedAgain();
 console.log(`UI-91 press tracking: ${fail.length} failure(s)`);
-process.exit(fail.length ? 1 : 0);
+process.exitCode = fail.length ? 1 : 0;
