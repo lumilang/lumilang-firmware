@@ -940,6 +940,21 @@ static void a_patch_on_a_page_with_a_layer_does_not_rebuild(void)
     else passed();
 }
 
+/* A screen deleted by anything but a render takes its layers with it: an overlay over nothing would stay on the top layer. @req UI-8 */
+static void a_layer_goes_with_a_screen_somebody_else_deletes(void)
+{
+    lumilang_report_t report;
+    world();
+    render_and_drop(DOC_LAYER, "{\"time\":\"a\",\"open\":1}", &report);
+    bool layer_up = by_id(lv_layer_top(), "in") != NULL;
+    lv_obj_t *old = lv_screen_active(), *mine = lv_obj_create(NULL);
+    lv_screen_load(mine);
+    lv_obj_delete(old);
+    start("a layer is gone from the top layer once its screen is deleted by somebody else");
+    if (!layer_up || by_id(lv_layer_top(), "in")) broke("the layer was %s, and is %s after.", layer_up ? "up" : "never up", by_id(lv_layer_top(), "in") ? "still there" : "gone");
+    else passed();
+}
+
 /* The rebuild and its restore are both refused: a stated reason, not a blank,
  * and no retained document left to patch against. A flip that must build is
  * refused before it builds, so the screen rebuild is what is refused. @req DEV-9 @req CAP-1 */
@@ -1184,6 +1199,7 @@ int main(void)
     a_kept_subtree_yields_to_a_build_short_of_memory();
     a_subtree_is_not_kept_short_of_a_second_reserve();
     a_patch_on_a_page_with_a_layer_does_not_rebuild();
+    a_layer_goes_with_a_screen_somebody_else_deletes();
     a_refused_structural_patch_leaves_a_reason();
     a_state_patch_over_a_foreign_screen_is_refused();
     a_streamed_document_is_the_same_document();

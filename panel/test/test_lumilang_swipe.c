@@ -129,5 +129,21 @@ static void an_emit_only_swipe_is_unchanged(void)
     expect("the page stays where the server put it", shows(0));
 }
 
+/* The claimed verbs are names in the document's arena, which goes with its screen: a stale claim would read freed memory. */
+static void a_screen_somebody_else_deletes_claims_no_swipe(void)
+{
+    world();
+    render(PAGES("{\"left\":{\"emit\":\"page.next\"}}"), "{\"page\":0}", &rep);
+    listen();
+    bool claimed = lumilang_swipe_verb("left") != NULL;
+    lv_obj_t *old = lv_screen_active(), *mine = lv_obj_create(NULL);
+    lv_screen_load(mine);
+    lv_obj_delete(old);
+    bool still = lumilang_swipe_verb("left") != NULL, reported = lumilang_swipe("left");
+    snprintf(got, sizeof got, "claimed %d before; after: claimed %d, swipe reported %d, %d verb(s)", claimed, still, reported, s_verbs);
+    expect("a swipe is claimed while its document is up, and by nobody once its screen is deleted", claimed && !still && !reported && !s_verbs);
+}
+
 RUN_ALL(a_swipe_sets_the_page_with_no_traffic, rapid_swipes_change_once_each,
-        an_emit_beside_the_set_reports_it, an_emit_only_swipe_is_unchanged)
+        an_emit_beside_the_set_reports_it, an_emit_only_swipe_is_unchanged,
+        a_screen_somebody_else_deletes_claims_no_swipe)

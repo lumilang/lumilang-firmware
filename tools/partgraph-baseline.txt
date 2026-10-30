@@ -12,7 +12,6 @@ lumilang_local.inc -> lumilang_trigger.inc: trig_restate
 lumilang_look.inc -> lumilang_press.inc: press_answer
 lumilang_motion.inc -> lumilang.c: ease_exec_cb
 lumilang_prop.inc -> lumilang_shapes.inc: shapes_bind_lookup
-lumilang_screen.inc -> lumilang.c: forget_document
 forward: anim_exec_cb
 forward: apply_drag
 forward: apply_hit
@@ -41,7 +40,6 @@ forward: focus_join
 forward: focus_prune
 forward: focus_return
 forward: focus_want
-forward: forget_document
 forward: lumip_anims_stop
 forward: lumip_drop
 forward: lumip_patch
@@ -61,7 +59,6 @@ forward: global_before_build
 forward: global_is
 forward: global_of
 forward: image_build
-forward: layers_clear
 forward: local_clear
 forward: local_doc
 forward: local_get

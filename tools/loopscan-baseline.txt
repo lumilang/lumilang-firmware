@@ -3,7 +3,6 @@
 # approved in its PR's review.
 style_ground
 parsed_free
-forget_document
 track_screen
 adopt_screen
 gate_unbuild
@@ -30,7 +29,6 @@ page_shown
 page_room
 budget_check
 line_ticks_place
-on_screen_deleted
 shape_side
 shape_paint_due
 shape_eval
