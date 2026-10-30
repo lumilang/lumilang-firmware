@@ -13,7 +13,6 @@ lumilang_trig_debug
 lumilang_looks_debug
 recolour
 recolour_styles
-recolour_tree
 recolour_looks
 lumilang_retheme
 on_sheet_deleted

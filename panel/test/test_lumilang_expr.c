@@ -241,6 +241,10 @@ static void functions(void)
     ok_near(eval_str("ceil(2.1)", 0, 0, NULL, NULL), 3.0, 1e-9, "ceil");
     ok_near(eval_str("round(2.5)", 0, 0, NULL, NULL), 3.0, 1e-9, "round half up");
     ok_near(eval_str("round(2.4)", 0, 0, NULL, NULL), 2.0, 1e-9, "round down");
+    ok_near(eval_str("floor(-2.7)", 0, 0, NULL, NULL), -3.0, 1e-9, "floor of a negative goes down");
+    ok_near(eval_str("ceil(-2.1)", 0, 0, NULL, NULL), -2.0, 1e-9, "ceil of a negative goes up");
+    ok_near(eval_str("round(-2.5)", 0, 0, NULL, NULL), -2.0, 1e-9, "round half up, below zero too");
+    ok_near(eval_str("round(-2.6)", 0, 0, NULL, NULL), -3.0, 1e-9, "round of a negative to the nearest");
     ok_near(eval_str("abs(-3)", 0, 0, NULL, NULL), 3.0, 1e-9, "abs negative");
     ok_near(eval_str("abs(3)", 0, 0, NULL, NULL), 3.0, 1e-9, "abs positive");
     ok_near(eval_str("pow(2, 10)", 0, 0, NULL, NULL), 1024.0, 1e-6, "pow");
@@ -628,6 +632,8 @@ static void randomness(void)
     double x = eval_str("rand(1)", 0, 0, NULL, NULL);
     double y = eval_str("rand(2)", 0, 0, NULL, NULL);
     ok(x != y, "different seeds usually hash to different outputs");
+    ok(x == 26761.0 / 65536 && y == 53523.0 / 65536 && eval_str("rand(0)", 0, 0, NULL, NULL) == 0.0
+       && eval_str("rand(42)", 0, 0, NULL, NULL) == 5927.0 / 65536, "rand(0), (1), (2) and (42) are these steps of 2^-16, the same on every chip");
     ok(x >= 0.0 && x < 1.0, "rand() stays in [0, 1)");
     ok(y >= 0.0 && y < 1.0, "rand() stays in [0, 1)");
 
