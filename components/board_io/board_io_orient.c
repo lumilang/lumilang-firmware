@@ -150,14 +150,116 @@ void board_io_rotation_modes(const char *bus, board_io_turners_t turners, char *
     }
 }
 
-/* WORKAROUND(esp-idf#19096): this predicate mirrors IDF's fixed test (469aa16c3) -- remove when ESP-IDF >= v6.1.1; tracking: display-fleet#2662 */
+/* WORKAROUND(esp-idf#19096): IDF's fixed test (469aa16c3) and the equal case one lost job had, and the blocks that avoid both -- remove when ESP-IDF >= v6.1.1; tracking: display-fleet#2662 */
+enum { UNIT_PIXELS = 64, UNIT_ROWS = 16, FIFO_PIXELS = 12 * 128 / 16 };
+
+static int unit_left(int length, int unit)
+{
+    return length % unit ? length % unit : unit;
+}
+
 bool board_io_ppa_may_lose_end(int landed_width, int landed_height)
 {
-    enum { PIXEL_DIVISOR = 64, MACRO_ROWS = 16, FIFO_BITS = 12 * 128, PIXEL_BITS = 16 };
-    int across_left = landed_width % PIXEL_DIVISOR ? landed_width % PIXEL_DIVISOR : PIXEL_DIVISOR;
-    int down_left = landed_height % MACRO_ROWS ? landed_height % MACRO_ROWS : MACRO_ROWS;
-    bool several_units = landed_width > PIXEL_DIVISOR || landed_height > MACRO_ROWS;
-    return several_units && across_left * down_left * PIXEL_BITS < FIFO_BITS;
+    bool several_units = landed_width > UNIT_PIXELS || landed_height > UNIT_ROWS;
+    return several_units && unit_left(landed_width, UNIT_PIXELS) * unit_left(landed_height, UNIT_ROWS) <= FIFO_PIXELS;
+}
+
+/* An axis as whole units and their leftover; `rebalanced` turns the last unit and a short leftover into two parts of half a unit
+ * or more. Returns the number of parts, 0 where the axis has no unit to give. */
+static int axis_parts(int length, int unit, bool rebalanced, int parts[3])
+{
+    int left = unit_left(length, unit), count = 0;
+    if (left == unit) {
+        parts[0] = length;
+        return 1;
+    }
+    if (rebalanced && length < unit) {
+        return 0;
+    }
+    int whole = length - left - (rebalanced ? unit : 0);
+    if (whole) {
+        parts[count++] = whole;
+    }
+    if (rebalanced) {
+        parts[count++] = unit / 2;
+        left += unit / 2;
+    }
+    parts[count++] = left;
+    return count;
+}
+
+/* Appends the block spanning `outer` (start, length) on the outer axis, columns unless `rows_outer`, and `inner` on the other;
+ * false once full or where the block may lose its end. */
+static bool block_added(board_io_block_t *blocks, int *count, bool rows_outer, const int outer[2], const int inner[2])
+{
+    board_io_block_t block = rows_outer ? (board_io_block_t) {inner[0], outer[0], inner[1], outer[1]}
+                                        : (board_io_block_t) {outer[0], inner[0], outer[1], inner[1]};
+    if (*count == BOARD_IO_PPA_BLOCKS_MAX || board_io_ppa_may_lose_end(block.width, block.height)) {
+        return false;
+    }
+    blocks[(*count)++] = block;
+    return true;
+}
+
+/* One way to cut the area: bit 0 rebalances the columns, bit 1 the rows, bit 2 takes rows as the outer cut. Each outer part stays
+ * whole where it is safe, else is cut along the other axis too. The count, or 0 where a block is unsafe or there are too many. */
+static int blocks_cut(int landed_width, int landed_height, int variant, board_io_block_t *blocks)
+{
+    int columns[3], rows[3], count = 0;
+    int column_count = axis_parts(landed_width, UNIT_PIXELS, variant & 1, columns);
+    int row_count = axis_parts(landed_height, UNIT_ROWS, variant & 2, rows);
+    if (!column_count || !row_count) {
+        return 0;
+    }
+    bool rows_outer = variant & 4;
+    int outer_count = rows_outer ? row_count : column_count, inner_count = rows_outer ? column_count : row_count;
+    const int *outer_parts = rows_outer ? rows : columns, *inner_parts = rows_outer ? columns : rows;
+    int whole_inner[2] = {0, rows_outer ? landed_width : landed_height};
+    for (int outer = 0, outer_at = 0; outer < outer_count; outer_at += outer_parts[outer++]) {
+        int outer_span[2] = {outer_at, outer_parts[outer]};
+        if (block_added(blocks, &count, rows_outer, outer_span, whole_inner)) {
+            continue;
+        }
+        for (int inner = 0, inner_at = 0; inner < inner_count; inner_at += inner_parts[inner++]) {
+            if (!block_added(blocks, &count, rows_outer, outer_span, (const int[2]) {inner_at, inner_parts[inner]})) {
+                return 0;
+            }
+        }
+    }
+    return count;
+}
+
+int board_io_ppa_blocks(int landed_width, int landed_height, board_io_block_t *blocks)
+{
+    if (!board_io_ppa_may_lose_end(landed_width, landed_height)) {
+        blocks[0] = (board_io_block_t) {0, 0, landed_width, landed_height};
+        return 1;
+    }
+    int best = 0;
+    for (int variant = 0; variant < 8; variant++) {
+        board_io_block_t cut[BOARD_IO_PPA_BLOCKS_MAX];
+        int count = blocks_cut(landed_width, landed_height, variant, cut);
+        if (count && (!best || count < best)) {
+            best = count;
+            memcpy(blocks, cut, sizeof *cut * (size_t) count);
+        }
+    }
+    return best;
+}
+
+board_io_block_t board_io_block_source(board_io_block_t landed, int landed_width, int landed_height, int degrees)
+{
+    int right = landed_width - landed.x - landed.width, bottom = landed_height - landed.y - landed.height;
+    switch (quarter_turns(degrees)) {
+    case 1:   /* a glass row is a source column; source rows run from the glass's right */
+        return (board_io_block_t) {landed.y, right, landed.height, landed.width};
+    case 2:
+        return (board_io_block_t) {right, bottom, landed.width, landed.height};
+    case 3:   /* a glass column is a source row; source columns run from the glass's bottom */
+        return (board_io_block_t) {bottom, landed.x, landed.height, landed.width};
+    default:
+        return landed;
+    }
 }
 
 void board_io_turn_row(uint16_t *glass, const uint16_t *source, int stride, int landed_width, int landed_height, int glass_y,
