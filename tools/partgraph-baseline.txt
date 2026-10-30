@@ -1,12 +1,7 @@
 # Upward calls of the renderer's parts (a lower layer calling a higher one, lumilang/engine/CLAUDE.md "Layers") and the
 # forward declarations of their static functions. `python3 tools/partgraph.py check`; this file only shrinks.
 # A raise is a hand-added line with `# <reason>`.
-lumilang_local.inc -> lumilang.c: fast_patch
-lumilang_local.inc -> lumilang.c: local_rebuild
-lumilang_local.inc -> lumilang_ink.inc: fresh_flush
-lumilang_local.inc -> lumilang_trigger.inc: trig_restate
 lumilang_look.inc -> lumilang_press.inc: press_answer
-lumilang_motion.inc -> lumilang.c: ease_exec_cb
 lumilang_prop.inc -> lumilang_shapes.inc: shapes_bind_lookup
 forward: anim_exec_cb
 forward: apply_drag
@@ -20,7 +15,6 @@ forward: drag_obj
 forward: drag_readout
 forward: drag_stop
 forward: ease_curve_of
-forward: ease_exec_cb
 forward: ease_live
 forward: ease_motion_of
 forward: ease_name

@@ -22,6 +22,7 @@ The grey class and the animation count come from tier 2's `render`.
 """
 import json
 import os
+import re
 import sys
 from pathlib import Path
 from subprocess import run
@@ -204,6 +205,24 @@ def check_eased_name_in_h(tmp):
     return []
 
 
+def check_rebuild_stops_eases(directory):
+    """A sweep running when the screen is built again is stopped with the slots the build frees: none runs after it."""
+    renderer = clock_faces_render_binary(ROOT, f"{W}x{H}")
+    doc = Path(directory) / "hug.lumi.json"
+    bar = bar_doc({"timing_function": "linear", "duration": MS})
+    bar["root"].pop("width"), bar["root"].pop("height")   # a column sized by its children: a flip of its label builds the screen again
+    bar["root"]["children"].append({"type": "label", "text": "x", "hidden": {"$": "gone"}})
+    doc.write_text(json.dumps(bar))
+    states = [{"v": 0, "gone": 0}, {"v": 50, "gone": 0}, {"v": 50, "gone": 1}]
+    done = run([str(renderer), "--anim-count", "--no-tree", "--doc", str(doc), "--size", f"{W}x{H}", "--state", json.dumps(states[0]),
+                "--again-state", json.dumps(states[1]), "--again2-state", json.dumps(states[2]), "--again2-ms", "100"],
+               capture_output=True, text=True)
+    running = re.findall(r'^@@ANIM \{"after":"(\w+)","running":(\d+)\}$', done.stdout, re.M)
+    if done.returncode or running != [("again", "1"), ("again2", "0")]:
+        return [f"a screen built again 100 ms into a sweep should leave no animation running: exit {done.returncode}, {running}"]
+    return []
+
+
 def box_doc(doc_id, child):
     return {"lumilang": 1, "id": doc_id, "root": {"type": "box", "width": 100, "height": 100, "children": [child]}}
 
@@ -325,6 +344,7 @@ def main():
         faults += check_snap_and_retarget(bar) + check_follow(bar) + check_grey_and_slots(tmp)
         faults += check_eased_name_in_h(tmp) + check_partial_matches_full(tmp) + check_rotate(tmp)
         faults += check_eased_points(tmp)
+        faults += check_rebuild_stops_eases(tmp)
     print("".join(f"FAIL: {f}\n" for f in faults) + f"binding-ease: {len(faults)} failure(s)")
     return int(bool(faults))
 
