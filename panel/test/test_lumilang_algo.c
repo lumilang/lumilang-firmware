@@ -567,6 +567,27 @@ static void what_a_list_is_charged(void)
               "\"overscan\":3},\"children\":[{\"type\":\"label\"}]}"))
               - LUMILANG_SCREEN_BYTES,
           416 + 21 * 512, "and a margin of three widens it to 21");
+    ok_eq((long) need_of(root(
+              "{\"type\":\"col\",\"each\":{\"$\":\"rooms\",\"limit\":200,"
+              "\"overscan\":100},\"children\":[{\"type\":\"label\"}]}"))
+              - LUMILANG_SCREEN_BYTES,
+          416 + 31 * 512, "a margin past the schema's 8 is held to 8, a window of 31");
+    ok_eq((long) need_of(root(
+              "{\"type\":\"col\",\"each\":{\"$\":\"rooms\",\"limit\":200,"
+              "\"overscan\":-4},\"children\":[{\"type\":\"label\"}]}"))
+              - LUMILANG_SCREEN_BYTES,
+          416 + 15 * 512, "and a margin below zero keeps none");
+
+    /* A wrapping list is charged its whole max, so that max is read here: held to the schema's 64, and a
+     * decimal cut to its whole part. */
+    ok_eq((long) need_of(root(
+              "{\"type\":\"row\",\"wrap\":true,\"each\":{\"$\":\"keys\",\"limit\":200},"
+              "\"children\":[{\"type\":\"label\"}]}")) - LUMILANG_SCREEN_BYTES,
+          416 + 64 * 512, "a limit past the schema's 64 is held to 64");
+    ok_eq((long) need_of(root(
+              "{\"type\":\"row\",\"wrap\":true,\"each\":{\"$\":\"keys\",\"limit\":2.5},"
+              "\"children\":[{\"type\":\"label\"}]}")) - LUMILANG_SCREEN_BYTES,
+          416 + 2 * 512, "and a limit of 2.5 is two");
 
     /* A wrapping container puts an unknown number of items on each line, so
      * it is not bounded by the window and keeps the whole `max` charge -
@@ -880,6 +901,36 @@ static int32_t built_w(const char *doc)
     lvmock_free_measured();
     if (lumilang_load_into(probe, doc, NULL, &rep) != ESP_OK) return -1;
     return lv_obj_get_width(lv_obj_get_child(probe, 0));
+}
+
+static int32_t built_height(const char *doc)
+{
+    lumilang_report_t report;
+    lvmock_free_measured();
+    if (lumilang_load_into(probe, doc, NULL, &report) != ESP_OK) return -1;
+    return lv_obj_get_height(lv_obj_get_child(probe, 0));
+}
+
+/* A kind with no content to hug (toggle, line, polygon, image) takes its own size on a side the document leaves
+ * unstated, and only on that side. @req UI-50 */
+static void a_side_left_unstated_takes_its_kinds_default(void)
+{
+    world(480, 320, 150, "rect");
+    const struct { const char *type; int width, height; } kinds[] = {
+        { "toggle", 52, 28 }, { "line", 24, 24 }, { "polygon", 24, 24 }, { "image", 48, 48 },
+    };
+    for (unsigned kind = 0; kind < sizeof kinds / sizeof kinds[0]; kind++) {
+        char both[96], wide[96], tall[96], label[96];
+        snprintf(both, sizeof both, "{\"lumilang\":1,\"root\":{\"type\":\"%s\"}}", kinds[kind].type);
+        snprintf(wide, sizeof wide, "{\"lumilang\":1,\"root\":{\"type\":\"%s\",\"width\":90}}", kinds[kind].type);
+        snprintf(tall, sizeof tall, "{\"lumilang\":1,\"root\":{\"type\":\"%s\",\"height\":70}}", kinds[kind].type);
+        snprintf(label, sizeof label, "a %s with no size is %d by %d", kinds[kind].type, kinds[kind].width, kinds[kind].height);
+        ok(built_w(both) == kinds[kind].width && built_height(both) == kinds[kind].height, label);
+        snprintf(label, sizeof label, "a %s with a width keeps it and takes the default height", kinds[kind].type);
+        ok(built_w(wide) == 90 && built_height(wide) == kinds[kind].height, label);
+        snprintf(label, sizeof label, "a %s with a height keeps it and takes the default width", kinds[kind].type);
+        ok(built_w(tall) == kinds[kind].width && built_height(tall) == 70, label);
+    }
 }
 
 /* SPEC.md section 5's four levels, one assertion each and one for every
@@ -2367,6 +2418,7 @@ int main(void)
     the_cascade_a_node_resolves();
     the_charge_is_read_off_the_document();
     the_cascade_a_class_takes_part_in();
+    a_side_left_unstated_takes_its_kinds_default();
     an_unread_style_key_is_counted();
     a_percentage_where_a_length_belongs();
     the_first_render_builds_beside_what_it_replaces();
