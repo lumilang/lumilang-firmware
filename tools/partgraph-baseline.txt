@@ -2,7 +2,6 @@
 # forward declarations of their static functions. `python3 tools/partgraph.py check`; this file only shrinks.
 # A raise is a hand-added line with `# <reason>`.
 lumilang_look.inc -> lumilang_press.inc: press_answer
-lumilang_prop.inc -> lumilang_shapes.inc: shapes_bind_lookup
 forward: anim_exec_cb
 forward: apply_drag
 forward: apply_hit
@@ -75,11 +74,9 @@ forward: s3_build
 forward: s3_patch
 forward: scale_build # build_self() builds a scale as it builds a group (shapes_build): from lumilang_shapes.inc on, which writes its ticks and numbers
 forward: set_report
-forward: shapes_bind_lookup
 forward: shapes_build
 forward: shapes_cache_stale
 forward: shapes_of
-forward: shapes_scope_of
 forward: shapes_snap_forget
 forward: shapes_state
 forward: shapes_track
