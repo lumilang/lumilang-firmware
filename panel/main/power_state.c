@@ -1,6 +1,7 @@
 /* @req PWR-1 @req PWR-2 @req PWR-7 */
 #include "power_state.h"
 #include "power_battery.h"
+#include "crc32_standard.h"
 
 #include <string.h>
 
@@ -142,13 +143,7 @@ static uint32_t saturating_sum(uint32_t base, uint32_t extra)
 
 static uint32_t checksum_of(const power_record_t *record)
 {
-    uint32_t crc = 0xFFFFFFFFu;
-    const uint8_t *bytes = (const uint8_t *) record;
-    for (size_t index = 0; index < offsetof(power_record_t, checksum); index++) {
-        crc ^= bytes[index];
-        for (int bit = 0; bit < 8; bit++) crc = (crc >> 1) ^ (0xEDB88320u & (0u - (crc & 1u)));
-    }
-    return ~crc;
+    return crc32_standard(record, offsetof(power_record_t, checksum));
 }
 
 void power_record_seal(power_record_t *record)

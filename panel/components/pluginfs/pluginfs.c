@@ -24,18 +24,25 @@
 /* ---- CRC32 (poly 0xEDB88320, the standard/zlib one), bit-by-bit - the
  * table is written a few hundred bytes at a time, on mount/write/defrag
  * only, so a lookup table isn't worth the code size. ---- */
-static uint32_t crc32_compute(const void *data, size_t len) {
-    const uint8_t *p = (const uint8_t *)data;
+#if defined(ESP_PLATFORM) && defined(__has_include) && __has_include("esp_rom_crc.h")   /* on a chip: the mask ROM routine, the same value (panel/main/crc32_standard.h) */
+#include "esp_rom_crc.h"
+static uint32_t crc32_compute(const void *data, size_t length) {
+    return esp_rom_crc32_le(0, (const uint8_t *)data, (uint32_t)length);
+}
+#else
+static uint32_t crc32_compute(const void *data, size_t length) {
+    const uint8_t *bytes = (const uint8_t *)data;
     uint32_t crc = 0xFFFFFFFFu;
-    for (size_t i = 0; i < len; i++) {
-        crc ^= p[i];
-        for (int b = 0; b < 8; b++) {
+    for (size_t index = 0; index < length; index++) {
+        crc ^= bytes[index];
+        for (int bit = 0; bit < 8; bit++) {
             uint32_t mask = -(crc & 1u);
             crc = (crc >> 1) ^ (0xEDB88320u & mask);
         }
     }
     return ~crc;
 }
+#endif
 
 struct table_header {
     uint32_t magic;

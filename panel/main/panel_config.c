@@ -23,6 +23,7 @@
 
 #include <math.h>
 
+#include "crc32_standard.h"
 #include "panel.h"
 #include "board_io.h"
 #include "board_keys.h"
@@ -108,14 +109,7 @@ typedef struct {
 
 static uint32_t crc32_of(const uint8_t *bytes, size_t size)
 {
-    uint32_t crc = UINT32_MAX;
-    for (size_t at = 0; at < size; at++) {
-        crc ^= bytes[at];
-        for (int bit = 0; bit < 8; bit++) {
-            crc = crc >> 1 ^ (crc & 1 ? 0xEDB88320u : 0);
-        }
-    }
-    return ~crc;
+    return crc32_standard(bytes, size);
 }
 
 static uint32_t little_endian(const uint8_t *bytes, int count)
