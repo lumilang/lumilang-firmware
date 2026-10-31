@@ -45,6 +45,16 @@ async function explicitPads() {
   check(tapAt(p, w.wide.x + w.wide.w + 18, w.wide.y + 12) === "wide.tap", "`zone.pad: 4mm` reaches 3 mm past the box, beyond the default");
 }
 
+/* A key with only a `hold` answers a press as a tap does: its grab area reaches past its box, so a long press 1 mm outside holds it. */
+async function holdOnlyKey() {
+  const holder = { type: "box", id: "held", width: "4mm", height: "4mm", style: { background_color: "surface_2" }, on: { hold: "held.hold" } };
+  const screen = await panel(doc({ type: "col", padding: 40, children: [holder] }));
+  const box = screen.frame(1000, null, false).w.held;
+  const at = `${Math.round(box.x - 6)},${Math.round(box.y + 12)}`;
+  const verbs = [screen.frame(50, `${at},1`), screen.frame(700, `${at},1`), screen.frame(50, `${at},0`)].flatMap((frame) => frame.fev).map((e) => e.verb).join(",");
+  check(verbs === "held.hold", `a long press 1 mm left of a key with only a hold fires its hold (${verbs})`);
+}
+
 async function thinTrack() {
   const track = { type: "box", id: "vol", width: 200, height: "3mm", padding: 0, style: { background_color: "surface_2" },
     drag: { x: { set: "vol", min: 0, max: 100, step: 1 } }, on: { drag_end: "vol.set" } };
@@ -80,6 +90,6 @@ async function keyOverDrag() {
   check(moved === "vol.set:96", `a press on the key moved along the track is the track's drag, not the key's tap (${moved})`);
 }
 
-for (const scenario of [keypad, explicitPads, thinTrack, keyOverDrag]) await scenario();
+for (const scenario of [keypad, explicitPads, holdOnlyKey, thinTrack, keyOverDrag]) await scenario();
 console.log(`UI-64 tap zones: ${fail.length} failure(s)`);
 process.exitCode = fail.length ? 1 : 0;

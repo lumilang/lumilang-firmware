@@ -1,21 +1,11 @@
 # Upward calls of the renderer's parts (a lower layer calling a higher one, lumilang/engine/CLAUDE.md "Layers") and the
 # forward declarations of their static functions. `python3 tools/partgraph.py check`; this file only shrinks.
 # A raise is a hand-added line with `# <reason>`.
-lumilang_look.inc -> lumilang_press.inc: press_answer
 forward: anim_exec_cb
-forward: apply_drag
-forward: apply_hit
-forward: apply_zone
 forward: bound_group
 forward: build
 forward: cost_node
 forward: cost_walk
-forward: drag_obj
-forward: drag_readout
-forward: drag_stop
-forward: ease_curve_of
-forward: ease_live
-forward: ease_motion_of
 forward: ease_name
 forward: expr_param
 forward: expr_reads_in
@@ -24,8 +14,6 @@ forward: focus_join
 forward: focus_prune
 forward: focus_return
 forward: focus_want
-forward: lumip_anims_stop
-forward: lumip_drop
 forward: lumip_patch
 forward: fresh_gone_cb
 forward: lumis_counted
@@ -36,17 +24,9 @@ forward: lumis_pm_slot
 forward: lumis_prefix
 forward: lumis_state
 forward: lumis_state_num
-forward: lumis_table_of
 forward: lumis_value
 forward: gate_flip
-forward: global_before_build
-forward: global_is
-forward: global_of
 forward: image_build
-forward: local_clear
-forward: local_doc
-forward: local_get
-forward: local_on_server
 forward: look_any
 forward: look_begin
 forward: look_carry_add
@@ -58,9 +38,7 @@ forward: look_layer_guard
 forward: look_restate
 forward: look_scale_of
 forward: look_stop
-forward: on_set
 forward: page_room
-forward: press_answer
 forward: record_cond_refs
 forward: render_into
 forward: render_parsed
@@ -68,18 +46,13 @@ forward: render_tree_doc
 forward: s3_build
 forward: s3_patch
 forward: scale_build # build_self() builds a scale as it builds a group (shapes_build): from lumilang_shapes.inc on, which writes its ticks and numbers
-forward: set_report
 forward: shapes_build
 forward: shapes_cache_stale
 forward: shapes_of
 forward: shapes_snap_forget
 forward: shapes_state
 forward: shapes_track
-forward: shared_pending
-forward: shared_set
-forward: swipe_set
 forward: trig_frame_cb
 forward: trig_tick_cb
 forward: truthy
 forward: virt_scroll_cb
-forward: zone_install
