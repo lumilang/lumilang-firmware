@@ -8,14 +8,13 @@
 #include <stdlib.h>
 #include <string.h>
 
+#include "lumilang_imath.h"
 #include "luminode.h"
 #include "plug.h"
 #include "plug_doc.h"
 
 _Static_assert(LUMINODE_HEAP_RESERVE == PLUG_HEAP_RESERVE, "one reserve, stated twice for two include graphs");
 
-#define FNV_BASIS 1469598103934665603ULL   /* lumilang.c's document identity */
-#define FNV_PRIME 1099511628211ULL
 
 struct plug_doc_reader {
     luminode_stream_t *s;
@@ -33,13 +32,13 @@ static plug_doc_reader_t *begin(void)
 {
     plug_doc_reader_t *r = luminode_mem_zero(1, sizeof *r, true);   /* the parser's rule @req DEV-24 */
     if (r && !(r->s = luminode_stream_new())) { free(r); return NULL; }
-    if (r) r->fp = FNV_BASIS;
+    if (r) r->fp = LUMILANG_FNV64_BASIS;   /* lumilang.c's document identity */
     return r;
 }
 
 static bool feed(plug_doc_reader_t *r, const char *p, size_t n)
 {
-    for (size_t i = 0; i < n; i++) r->fp = (r->fp ^ (unsigned char) p[i]) * FNV_PRIME;
+    r->fp = lumilang_fnv64(r->fp, p, n);
     r->len += n;
     return luminode_stream_feed(r->s, p, n);
 }

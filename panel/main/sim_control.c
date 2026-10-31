@@ -13,6 +13,7 @@
 
 #include "esp_err.h"
 #include "lumilang.h"
+#include "lumilang_imath.h"
 #include "ota_screen.h"
 #include "plug_view.h"
 #include "panel.h"
@@ -68,8 +69,7 @@ static void run_lumilang(void)
     s_doc_ready = false;
     lumilang_report_t r;
     /* The bench's push stands for a server's, so it meets the same guard (SEC-22). */
-    uint64_t id = 1469598103934665603ULL;
-    for (const char *at = s_doc; *at; at++) id = (id ^ (unsigned char) *at) * 1099511628211ULL;
+    uint64_t id = lumilang_fnv64(LUMILANG_FNV64_BASIS, s_doc, strlen(s_doc));
     if (!doc_guard_admit(id)) {
         printf("@@LUMILANG {\"ok\":false,\"err\":\"barred\"}\n");
         fflush(stdout);

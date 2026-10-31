@@ -66,7 +66,7 @@ __attribute__((noinline, noipa)) static void bench_whole(void)
 /* plug_doc's per-byte fingerprint alone (FNV-1a, 64 bit): what a 32-bit core pays for it. */
 __attribute__((noinline, noipa)) static void bench_fingerprint(void)
 {
-    uint64_t fingerprint = 1469598103934665603ULL;
+    uint64_t fingerprint = 14695981039346656037ULL;
     for (size_t at = 0; at < s_length; at++) fingerprint = (fingerprint ^ (unsigned char) s_text[at]) * 1099511628211ULL;
     s_sink = (uint32_t) fingerprint;
 }

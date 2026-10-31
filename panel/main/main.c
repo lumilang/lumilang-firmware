@@ -23,6 +23,7 @@
 
 #include "esp_err.h"
 #include "lumilang.h"
+#include "lumilang_imath.h"
 #include "lumilang_icons.h"
 #include "lumilang_assets.h"
 #include "lumilang_theme.h"
@@ -341,9 +342,7 @@ static const char *NVS_DOWN_VIEW =
 
 static uint64_t fnv1a64(const char *text)
 {
-    uint64_t h = 1469598103934665603ULL;
-    while (*text) h = (h ^ (unsigned char) *text++) * 1099511628211ULL;
-    return h;
+    return lumilang_fnv64(LUMILANG_FNV64_BASIS, text, strlen(text));
 }
 
 /* A document that restarted the panel twice is not put up again (doc_guard.h); any other is armed. @req SEC-22 */
