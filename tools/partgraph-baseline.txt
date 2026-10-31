@@ -19,11 +19,6 @@ forward: ease_motion_of
 forward: ease_name
 forward: expr_param
 forward: expr_reads_in
-forward: lumiexpr_lit_inline
-forward: lumiexpr_n_lit
-forward: lumiexpr_name_drop
-forward: lumiexpr_name_hold
-forward: lumiexpr_name_id
 forward: lumiexpr_parse_ternary
 forward: focus_join
 forward: focus_prune

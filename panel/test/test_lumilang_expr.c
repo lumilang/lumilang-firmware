@@ -96,14 +96,14 @@ static double lookup_fixture(void *user, const char *name, unsigned len, bool *f
     return 0.0;
 }
 
-/* mm_to_px() (lumilang_layout.inc) is `static` - internal linkage, invisible
+/* mm_to_px() (lumilang_display.inc) is `static` - internal linkage, invisible
  * across the translation-unit boundary this test file has from lumilang.c,
  * even though both link into one binary. The same black-box shape
  * test_lumilang_algo.c's own header describes ("nothing is #included that
  * lumilang.c did not choose to publish"): rather than expose an internal
  * helper just for a test, restate its OWN documented rounding rule
  * ("rounded UP past a slack, so a stated floor is never under it",
- * lumilang_layout.inc) and check the evaluator agrees with it. */
+ * lumilang_display.inc) and check the evaluator agrees with it. */
 static int32_t expected_mm_to_px(double mm, int dpi)
 {
     double px = mm * dpi / 25.4;
@@ -500,6 +500,8 @@ static void units(void)
     int32_t want_5mm = expected_mm_to_px(5.0, lumilang_dpi());
     ok_near(eval_str("5mm", 0, 0, NULL, NULL), (double) want_5mm, 1e-9,
            "an mm literal resolves through lumilang.c's own mm_to_px()");
+    ok_near(eval_str("10mm", 0, 0, NULL, NULL), 60.0, 1e-9,
+           "10 mm at 150 dpi is 59.06 px, a hair over a whole pixel, which rounds up past the slack");
 
     lumilang_set_dpi(320);
     int32_t want_5mm_hidpi = expected_mm_to_px(5.0, lumilang_dpi());
