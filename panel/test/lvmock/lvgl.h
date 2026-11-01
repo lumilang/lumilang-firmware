@@ -281,6 +281,12 @@ void lv_draw_line(lv_layer_t *layer, const lv_draw_line_dsc_t *dsc);
 #define LV_STYLE_TRANSFORM_SCALE_Y  17
 #define LV_STYLE_TRANSFORM_ROTATION 18
 #define LV_STYLE_RECOLOR_OPA   19
+#define LV_STYLE_RECOLOR       20
+#define LV_STYLE_TRANSFORM_WIDTH  21
+#define LV_STYLE_TRANSFORM_HEIGHT 22
+#define LV_STYLE_TRANSLATE_X   23
+#define LV_STYLE_TRANSLATE_Y   24
+#define LV_STYLE_TRANSITION    25
 #define LV_SCALE_NONE          256
 
 #define LV_PART_MAIN        0x000000u
@@ -667,7 +673,44 @@ static inline void lv_style_set_outline_width(lv_style_t *s, int32_t v) { (void)
 static inline void lv_style_set_outline_pad(lv_style_t *s, int32_t v) { (void) s; (void) v; }
 static inline void lv_style_set_outline_opa(lv_style_t *s, uint8_t v) { (void) s; (void) v; }
 static inline void lv_style_set_outline_color(lv_style_t *s, lv_color_t c) { (void) s; (void) c; }
-static inline void lv_obj_add_style(lv_obj_t *o, lv_style_t *s, uint32_t sel) { (void) o; (void) s; (void) sel; }
+static inline void lv_obj_add_style(lv_obj_t *o, const lv_style_t *s, uint32_t sel) { (void) o; (void) s; (void) sel; }   // namecheck: ok LVGL's own API, as the mock declares it
+/* A style that LVGL keeps in ROM: its properties are listed, not set. The mock keeps no cascade, so the list is only
+ * held to be well formed; what is built from it compiles as the engine writes it. */
+typedef struct { lv_style_prop_t prop; lv_style_value_t value; } lv_style_const_prop_t;   // namecheck: ok LVGL's own API, as the mock declares it
+#define LV_STYLE_CONST_PROPS_END { 0, { .num = 0 } }
+#define LV_STYLE_CONST_BG_COLOR(c)    { LV_STYLE_BG_COLOR, { .color = (c) } }
+#define LV_STYLE_CONST_TEXT_COLOR(c)  { LV_STYLE_TEXT_COLOR, { .color = (c) } }
+#define LV_STYLE_CONST_BG_OPA(v)      { LV_STYLE_BG_OPA, { .num = (v) } }
+#define LV_STYLE_CONST_RECOLOR(c)     { LV_STYLE_RECOLOR, { .color = (c) } }
+#define LV_STYLE_CONST_RECOLOR_OPA(v) { LV_STYLE_RECOLOR_OPA, { .num = (v) } }
+#define LV_STYLE_CONST_RADIUS(v)      { LV_STYLE_RADIUS, { .num = (v) } }
+#define LV_STYLE_CONST_TRANSITION(p)  { LV_STYLE_TRANSITION, { .ptr = (p) } }
+#define LV_STYLE_CONST_INIT(name, props) const lv_style_t name = { (props)[0].prop }
+#define LV_COLOR_MAKE(r, g, b) ((lv_color_t) { ((uint32_t) (r) << 16) | ((uint32_t) (g) << 8) | (uint32_t) (b) })
+void lv_style_reset(lv_style_t *s);   // namecheck: ok LVGL's own API, as the mock declares it
+static inline void lv_style_set_transform_width(lv_style_t *s, int32_t v) { (void) s; (void) v; }   // namecheck: ok LVGL's own API, as the mock declares it
+static inline void lv_style_set_transform_height(lv_style_t *s, int32_t v) { (void) s; (void) v; }   // namecheck: ok LVGL's own API, as the mock declares it
+static inline void lv_style_set_transition(lv_style_t *s, const lv_style_transition_dsc_t *d) { (void) s; (void) d; }   // namecheck: ok LVGL's own API, as the mock declares it
+typedef enum { LV_PALETTE_RED = 0 } lv_palette_t;
+static inline lv_color_t lv_palette_main(lv_palette_t p) { (void) p; return (lv_color_t) { 0xF44336 }; }   // namecheck: ok LVGL's own API, as the mock declares it
+static inline int32_t lv_dpx(int32_t n) { return n; }   // namecheck: ok LVGL's own API, as the mock declares it
+void lv_obj_set_scrollable(lv_obj_t *o, bool scrollable);   // namecheck: ok LVGL's own API, as the mock declares it
+void lv_obj_set_scroll_on_focus(lv_obj_t *o, bool on);   // namecheck: ok LVGL's own API, as the mock declares it
+#define LV_OBJ_CLASS_GROUP_DEF_TRUE 2
+typedef enum { LV_RESULT_INVALID = 0, LV_RESULT_OK } lv_result_t;
+/* The base class's event step: the mock's base has nothing to do, so a class's handler always goes on. */
+static inline lv_result_t lv_obj_event_base(const lv_obj_class_t *cls, lv_event_t *e) { (void) cls; (void) e; return LV_RESULT_OK; }   // namecheck: ok LVGL's own API, as the mock declares it
+void *lv_event_get_current_target(lv_event_t *e);   // namecheck: ok LVGL's own API, as the mock declares it
+static inline void lv_area_increase(lv_area_t *a, int32_t w, int32_t h) { a->x1 -= w; a->y1 -= h; a->x2 += w; a->y2 += h; }   // namecheck: ok LVGL's own API, as the mock declares it
+static inline bool lv_area_is_on(const lv_area_t *a, const lv_area_t *b)   // namecheck: ok LVGL's own API, as the mock declares it
+{
+    return a->x1 <= b->x2 && a->x2 >= b->x1 && a->y1 <= b->y2 && a->y2 >= b->y1;
+}
+static inline void lv_area_join(lv_area_t *r, const lv_area_t *a, const lv_area_t *b)   // namecheck: ok LVGL's own API, as the mock declares it
+{
+    r->x1 = a->x1 < b->x1 ? a->x1 : b->x1; r->y1 = a->y1 < b->y1 ? a->y1 : b->y1;
+    r->x2 = a->x2 > b->x2 ? a->x2 : b->x2; r->y2 = a->y2 > b->y2 ? a->y2 : b->y2;
+}
 
 /* A flow dot is one filled circle - the three fields lumilang.c sets. */
 #define LV_RADIUS_CIRCLE 0x7FFF

@@ -985,6 +985,7 @@ bool lv_mock_hit_test(lv_obj_t *o, int32_t x, int32_t y)
 }
 lv_obj_t *lv_event_get_target_obj(lv_event_t *e) { return e ? ((struct lv_event_t *) e)->target : NULL; }
 lv_obj_t *lv_event_get_current_target_obj(lv_event_t *e) { return lv_event_get_target_obj(e); }
+void *lv_event_get_current_target(lv_event_t *e) { return lv_event_get_target_obj(e); }   // namecheck: ok LVGL's own API, as the mock declares it
 void     *lv_event_get_user_data(lv_event_t *e) { return e ? ((struct lv_event_t *) e)->user_data : NULL; }
 lv_layer_t *lv_event_get_layer(lv_event_t *e) { return e ? ((struct lv_event_t *) e)->layer : NULL; }
 lv_event_code_t lv_event_get_code(lv_event_t *e) { return e ? ((struct lv_event_t *) e)->code : LV_EVENT_ALL; }
@@ -1264,6 +1265,9 @@ void lv_timer_pause(lv_timer_t *t) { (void) t; }
 void lv_timer_reset(lv_timer_t *t) { (void) t; }
 lv_timer_t *lv_display_get_refr_timer(lv_display_t *d) { (void) d; return (lv_timer_t *) &s_mock_timer; }
 void lv_obj_report_style_change(lv_style_t *style) { (void) style; }
+void lv_style_reset(lv_style_t *s) { (void) s; }   // namecheck: ok LVGL's own API, as the mock declares it
+void lv_obj_set_scrollable(lv_obj_t *o, bool scrollable) { (void) o; (void) scrollable; }   // namecheck: ok LVGL's own API, as the mock declares it
+void lv_obj_set_scroll_on_focus(lv_obj_t *o, bool on) { (void) o; (void) on; }   // namecheck: ok LVGL's own API, as the mock declares it
 void lv_timer_resume(lv_timer_t *t) { (void) t; }
 bool lv_timer_get_paused(lv_timer_t *t) { (void) t; return true; }
 void lv_timer_delete(lv_timer_t *t) { (void) t; }

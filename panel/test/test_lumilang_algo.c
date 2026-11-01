@@ -718,6 +718,23 @@ static void a_class_made_object_is_whole(void)
     ok(s_class_n == 3 && s_class_log[2] == 3, "deleting it runs the class's destructor");
 }
 
+/* The shipped button: lumilang.c builds it from its own class (lumilang_button.inc), not the mock's button widget. */
+static void a_button_is_the_shipped_class(void)
+{
+    lvmock_boot(480, 320);
+    lv_obj_t *probe = lv_obj_create(lv_screen_active());
+    lumilang_report_t report = { 0 };
+    ok_eq(lumilang_load_into(probe, "{\"lumilang\":1,\"root\":{\"type\":\"button\",\"text\":\"go\"}}", NULL, &report), ESP_OK,
+          "a button document renders");
+    lv_obj_t *button = lv_obj_get_child(probe, 0);
+    const lv_obj_class_t *cls = button ? lv_obj_get_class(button) : NULL;
+    ok(cls && cls->name && !strcmp(cls->name, "button"), "the object is a button");
+    ok(cls && cls->base_class == &lv_obj_class && cls->constructor_cb && cls->event_cb && cls->group_def == LV_OBJ_CLASS_GROUP_DEF_TRUE,
+       "of LumiLang's own class: an lv_obj with a constructor, an event handler and a group");
+    ok(cls && cls->width_def == LV_SIZE_CONTENT && cls->height_def == LV_SIZE_CONTENT, "which hugs its content");
+    ok_eq(lv_obj_get_child_count(button), 1, "and holds its label");
+}
+
 static void the_drag_threshold_is_millimetres(void)
 {
     lumilang_report_t rep;
@@ -2456,6 +2473,7 @@ int main(void)
     the_reserve_is_held_back();
     the_drag_threshold_is_millimetres();
     a_class_made_object_is_whole();
+    a_button_is_the_shipped_class();
     placement_rounds_exactly();
     the_classes_a_panel_resolves();
     the_cascade_a_node_resolves();
