@@ -499,8 +499,45 @@ static void stored_charge_holds_need_a_marked_pin(void)
     }
 }
 
+/* The preferences namespace: what nothing stored answers, what a store then a load gives back, and that a store reports
+ * an NVS that will not open. Pinned on the code before the stores shared one helper, then kept. */
+static void preferences_round_trip(void)
+{
+    char navigation[16];
+    bool fps = true;
+    fake_nvs_reset();
+    nvs_flash_init();
+    panel_pref_nav_load(navigation, sizeof navigation);
+    check(!strcmp(navigation, "gesture"), "navigation: gesture when nothing is stored");
+    check(panel_pref_nav_store("buttons") == ESP_OK && fake_nvs_has(PREFS_NS, "nav"), "navigation: a store is written");
+    panel_pref_nav_load(navigation, sizeof navigation);
+    check(!strcmp(navigation, "buttons"), "navigation: and read back");
+    panel_pref_fps_load(&fps);
+    check(!fps, "fps chart: off when nothing is stored");
+    check(panel_pref_fps_store(true) == ESP_OK, "fps chart: on is stored");
+    panel_pref_fps_load(&fps);
+    check(fps, "fps chart: and read back");
+    check(panel_pref_fps_store(false) == ESP_OK, "fps chart: off is stored");
+    panel_pref_fps_load(&fps);
+    check(!fps, "fps chart: and read back off");
+    check(panel_preference_backlight_load() == 0, "backlight: 0 when nothing is stored");
+    check(panel_preference_backlight_store(37) == ESP_OK && panel_preference_backlight_load() == 37, "backlight: 37 round trips");
+    check(panel_preference_backlight_store(-5) == ESP_OK && panel_preference_backlight_load() == -5, "backlight: the raw value is kept, the caller judges it");
+    fake_nvs_refuse_writes(1);
+    check(panel_pref_nav_store("gesture") != ESP_OK, "a store reports a write that was refused");
+    fake_nvs_refuse_writes(0);
+    panel_pref_nav_load(navigation, sizeof navigation);
+    check(!strcmp(navigation, "buttons"), "and the value before it is what is read");
+    fake_nvs_restart();
+    check(panel_pref_nav_store("gesture") == ESP_ERR_NVS_NOT_INITIALIZED && panel_pref_fps_store(true) == ESP_ERR_NVS_NOT_INITIALIZED
+          && panel_preference_backlight_store(1) == ESP_ERR_NVS_NOT_INITIALIZED, "a store reports the open that failed");
+    panel_pref_nav_load(navigation, sizeof navigation);
+    check(!strcmp(navigation, "gesture"), "and a load with NVS down answers the default");
+}
+
 int main(void)
 {
+    preferences_round_trip();
     stored_charge_holds_need_a_marked_pin();
     every_field_round_trips_and_defaults();
     update_moves_every_key();

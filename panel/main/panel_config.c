@@ -1144,17 +1144,29 @@ bool panel_nvs_text_get(const char *space, const char *key, char *out, size_t si
     return got;
 }
 
+/* One key written and committed in a namespace: the first thing that went wrong (open, put, commit), else ESP_OK. */
+static esp_err_t nvs_store(const char *space, const char *key, esp_err_t (*put)(nvs_handle_t, const char *, const void *),
+                           const void *value)
+{
+    nvs_handle_t handle;
+    esp_err_t result = nvs_open(space, NVS_READWRITE, &handle);
+    if (result != ESP_OK) {
+        return result;
+    }
+    result = put(handle, key, value);
+    if (result == ESP_OK) {
+        result = nvs_commit(handle);
+    }
+    nvs_close(handle);
+    return result;
+}
+
 static void nvs_put(const char *space, const char *key, esp_err_t (*put)(nvs_handle_t, const char *, const void *),
                     const void *value)
 {
-    nvs_handle_t handle;
-    if (power_flash_blocked() || nvs_open(space, NVS_READWRITE, &handle) != ESP_OK) {
-        return;
+    if (!power_flash_blocked()) {
+        nvs_store(space, key, put, value);
     }
-    if (put(handle, key, value) == ESP_OK) {
-        nvs_commit(handle);
-    }
-    nvs_close(handle);
 }
 
 static esp_err_t put_text(nvs_handle_t handle, const char *key, const void *value) { return nvs_set_str(handle, key, value); }
@@ -1211,31 +1223,14 @@ void panel_nvs_count_set(const char *space, const char *key, uint32_t value)
 
 void panel_pref_nav_load(char *out, size_t n)
 {
-    nvs_handle_t h;
-    strlcpy(out, "gesture", n);
-    if (nvs_open(PREFS_NS, NVS_READONLY, &h) != ESP_OK) {
-        return;
-    }
-    size_t len = n;
-    if (nvs_get_str(h, "nav", out, &len) != ESP_OK) {
+    if (!panel_nvs_text_get(PREFS_NS, "nav", out, n)) {
         strlcpy(out, "gesture", n);
     }
-    nvs_close(h);
 }
 
 esp_err_t panel_pref_nav_store(const char *mode)
 {
-    nvs_handle_t h;
-    esp_err_t err = nvs_open(PREFS_NS, NVS_READWRITE, &h);
-    if (err != ESP_OK) {
-        return err;
-    }
-    err = nvs_set_str(h, "nav", mode);
-    if (err == ESP_OK) {
-        err = nvs_commit(h);
-    }
-    nvs_close(h);
-    return err;
+    return nvs_store(PREFS_NS, "nav", put_text, mode);
 }
 
 /* @req HW-46. The `epd` and `epdopt` of panelcfg, as `setup` writes them; a change rewrites only `epd`. */
@@ -1383,31 +1378,13 @@ esp_err_t panel_pref_timeout_store(int dim_s, int off_s)
  * nobody has ever tapped the row on shows no chart. @req UI-33 */
 void panel_pref_fps_load(bool *out)
 {
-    *out = false;
-    nvs_handle_t h;
-    if (nvs_open(PREFS_NS, NVS_READONLY, &h) != ESP_OK) {
-        return;
-    }
-    uint8_t v = 0;
-    if (nvs_get_u8(h, "fps", &v) == ESP_OK) {
-        *out = (v != 0);
-    }
-    nvs_close(h);
+    *out = panel_nvs_byte_get(PREFS_NS, "fps", 0) != 0;
 }
 
 esp_err_t panel_pref_fps_store(bool on)
 {
-    nvs_handle_t h;
-    esp_err_t err = nvs_open(PREFS_NS, NVS_READWRITE, &h);
-    if (err != ESP_OK) {
-        return err;
-    }
-    err = nvs_set_u8(h, "fps", on ? 1 : 0);
-    if (err == ESP_OK) {
-        err = nvs_commit(h);
-    }
-    nvs_close(h);
-    return err;
+    uint8_t byte = on ? 1 : 0;
+    return nvs_store(PREFS_NS, "fps", put_byte, &byte);
 }
 
 /* @req UI-120. The backlight level: 0 when nothing is stored, else the i32 written; the caller judges its range. */
@@ -1424,17 +1401,8 @@ int panel_preference_backlight_load(void)
 
 esp_err_t panel_preference_backlight_store(int level)
 {
-    nvs_handle_t handle;
-    esp_err_t result = nvs_open(PREFS_NS, NVS_READWRITE, &handle);
-    if (result != ESP_OK) {
-        return result;
-    }
-    result = nvs_set_i32(handle, "light", level);
-    if (result == ESP_OK) {
-        result = nvs_commit(handle);
-    }
-    nvs_close(handle);
-    return result;
+    int32_t count = level;
+    return nvs_store(PREFS_NS, "light", put_count, &count);
 }
 
 /* @req UI-13
