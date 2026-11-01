@@ -336,13 +336,15 @@ def job_log(job_id):
     return api(f"/repos/{slug()}/actions/jobs/{job_id}/logs", text=True)
 
 
-def read_runs(runs_per_job, get=actions_api, log=job_log, parallel=None):
+def read_runs(runs_per_job, get=actions_api, log=job_log, parallel=None, walls=None):
     """measured() of the recent runs and {member: [CPU seconds]} from the logs of the jobs sampled that hold one of
     `parallel`; CannotAsk for anything GitHub did not answer, never a budget result."""
     parallel, sampled, cpu = parallel or {}, [], {}
     by_sha = {script_sha(run): name for name, run in parallel.items()}
     try:
-        wall, total, step = measured(fetch_runs(get), runs_per_job, sampled)
+        runs = fetch_runs(get)
+        note_walls(walls, runs, runs_per_job)
+        wall, total, step = measured(runs, runs_per_job, sampled)
         wanted = [job["id"] for job in sampled if any(job_step["name"] in parallel for job_step in job["steps"])]
     except (KeyError, TypeError, ValueError) as e:
         raise CannotAsk(f"the Actions API answered in a shape this does not read: {e!r}") from e
@@ -372,6 +374,21 @@ def real_work(job):
     gate = next((i for i, x in enumerate(names) if x.startswith(GATE_STEP)), -1)
     return any(st.get("conclusion") in ("success", "failure")
                for st in job.get("steps", [])[gate + 1:] if st["name"] not in BOOKKEEPING)
+
+
+def run_wall(jobs):
+    """Seconds from the first job of a run being created to the last finishing (a skipped job is no work), or None."""
+    done = [j for j in jobs if j.get("completed_at") and j.get("created_at") and j["conclusion"] in ("success", "failure")]
+    if not done:
+        return None
+    parse = lambda t: datetime.datetime.fromisoformat(t.replace("Z", "+00:00"))
+    return int((max(parse(j["completed_at"]) for j in done) - min(parse(j["created_at"]) for j in done)).total_seconds())
+
+
+def note_walls(walls, runs, n):
+    """Append the wall of each run, newest first, to `walls` (when given) until it holds n."""
+    if walls is not None:
+        walls.extend([w for w in map(run_wall, runs) if w is not None][:n])
 
 
 def measured(runs, n, sampled=None):   # namecheck: ok `n` of the unchanged body
@@ -426,6 +443,15 @@ def cost_findings(step, register, cpu, parallel):
     return bad
 
 
+def run_wall_findings(walls, reg, n):
+    """CI-23: a pull-request run, end to end, stays within `budget.run_wall_s` (the median of the newest n); no baseline, no tolerance."""
+    limit = reg["budget"].get("run_wall_s")
+    if not limit or len(walls) < n:
+        return []
+    median = int(statistics.median(walls))
+    return [f"a pull-request run took {median} s end to end (median of {len(walls)}), over the {limit} s budget"] if median > limit else []
+
+
 def cpu_notes(step, register, cpu, parallel):
     """The members that ran and logged no CPU: reported, never judged by their (contended) wall."""
     notes = []
@@ -468,13 +494,15 @@ def cmd_measure(root, n, record, init=False):
     base = json.loads((root / BASELINE).read_text())
     parallel = members(ci_workflow.load(root))
     try:
-        wall, total, step, cpu = read_runs(n, parallel=parallel)
+        walls = []
+        wall, total, step, cpu = read_runs(n, parallel=parallel, walls=walls)
     except CannotAsk as e:
         msg = f"cibudget: CI time not measured (exit 2, not a budget result): {e}"
         print(msg, file=sys.stderr)
         summary([msg])
         return 2
     bad, med, t = measure_findings(wall, total, step, reg, base, n, cpu, parallel)   # namecheck: ok names of the unchanged body
+    bad += run_wall_findings(walls, reg, n)
     budget = lambda k: base["wall_s"].get(k, reg["budget"]["job_wall_s"])
     rows = [f"| {k} | {m} | {max(wall[k])} | {budget(k)} |" for k, m in sorted(med.items(), key=lambda kv: -kv[1])]
     rows += [f"| {k} | insufficient samples ({len(v)} of {n} real-work runs) | | {budget(k)} |"
@@ -482,6 +510,7 @@ def cmd_measure(root, n, record, init=False):
     run = (f"{t}" if t is not None else f"insufficient samples ({len(total)} of {n} runs where every job did real work)")
     out = [f"CI time per job over its last {n} real-work runs (CI-9 gate) among the last {LOOKBACK} pull-request runs of build.yml",
            "", "| job | median s | worst s | budget s |", "|---|---|---|---|", *rows, "",
+           f"run wall, end to end (median of {len(walls)}): {int(statistics.median(walls)) if walls else 'none'} s, budget {reg['budget'].get('run_wall_s', 'none')} s",
            f"job-seconds per run (median): {run}, budget {reg['budget']['run_job_s']}, baseline {base['run_job_s']}",
            *[f"NOTE {x}" for x in cpu_notes(step, reg, cpu, parallel)], *[f"FAIL {x}" for x in bad]]
     print("\n".join(out))
@@ -575,7 +604,7 @@ def fake_job(name, secs_, heavy=False, gate=None):
     pre = [{"name": f"{GATE_STEP} (CI-9)", "conclusion": "failure" if gate == "failure" else "success"}] \
         if gate in ("run", "idle", "failure") else []
     return {"name": name, "conclusion": "failure" if gate == "failure" else "success", "started_at": "2026-10-04T10:00:00Z",
-            "completed_at": f"2026-10-04T10:{secs_ // 60:02d}:{secs_ % 60:02d}Z", "labels": ["heavy"] if heavy else [],
+            "created_at": "2026-10-04T10:00:00Z", "completed_at": f"2026-10-04T10:{secs_ // 60:02d}:{secs_ % 60:02d}Z", "labels": ["heavy"] if heavy else [],
             "steps": [{"name": "Set up job", "conclusion": "success"}, *pre, ok, {"name": "Parallel group", "conclusion": "success"},
                       {"name": "Complete job", "conclusion": "success"}]}
 
@@ -590,6 +619,12 @@ def selftest_measure():
     assert not find(slow, held)
     assert any("baseline is 300" in x for x in find([[fake_job("j", 400)]] * 3, held))
     assert any("within budget" in x for x in find([[fake_job("j", 100)]] * 3, held))
+    walls = []
+    note_walls(walls, [[fake_job("j", 300), fake_job("k", 10)]] * 4, 3)
+    assert walls == [300] * 3, walls
+    four = dict(REG, budget=dict(REG["budget"], run_wall_s=240))
+    assert any("300 s end to end" in x for x in run_wall_findings(walls, four, 3))
+    assert not run_wall_findings([200] * 3, four, 3) and not run_wall_findings(walls, REG, 3) and not run_wall_findings([300], four, 3)
     dear = json.loads(json.dumps(REG))
     dear["checks"][0]["cost_s"] = 1
     assert any("declared cost" in x for x in find([[fake_job("a", 10)]], BASE, dear))
