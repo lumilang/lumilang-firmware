@@ -203,6 +203,11 @@ int  lvmock_triangle_draws(void);
 void lvmock_fire_size_changed(lv_obj_t *o);
 /* The handlers `o` registered for `code` itself (not LV_EVENT_ALL): a tap is lvmock_fire(o, LV_EVENT_CLICKED). */
 void lvmock_fire(lv_obj_t *o, lv_event_code_t code);
+/* The same with the event's parameter, as LVGL's scroll end carries the indev that threw it (lvmock_indev()). */
+void lvmock_fire_with(lv_obj_t *object, lv_event_code_t code, void *parameter);
+/* A pointer scrolling `o` is what lv_indev_active() and lv_indev_get_scroll_obj() answer; NULL: none (the default). */
+void lvmock_drag_scroller(lv_obj_t *object);
+lv_indev_t *lvmock_indev(void);
 /* lv_async_call() queued rather than run, until lvmock_run_async(): as LVGL runs it on its next timer pass. */
 void lvmock_defer_async(bool on);
 void lvmock_run_async(void);

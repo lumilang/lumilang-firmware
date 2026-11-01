@@ -320,6 +320,8 @@ static void fire_event_param(lv_obj_t *o, lv_event_code_t code, lv_layer_t *laye
     s_event_stopped = outer;
 }
 
+void lvmock_fire_with(lv_obj_t *object, lv_event_code_t code, void *parameter) { fire_event_param(object, code, NULL, parameter); }
+
 static void fire_event(lv_obj_t *o, lv_event_code_t code, lv_layer_t *layer)
 {
     fire_event_param(o, code, layer, NULL);
@@ -432,6 +434,7 @@ void lv_obj_update_layout(lv_obj_t *o)
 
 void lvmock_boot(int32_t w, int32_t h)
 {
+    lvmock_drag_scroller(NULL);
     /* Deleted, not dropped - lv_mock.h says why this has to fire the events.
      * Roots go from the back, because a delete removes its own entry. */
     s_free_is_forced = false;
@@ -990,9 +993,15 @@ bool lv_obj_remove_event_cb(lv_obj_t *o, lv_event_cb_t cb)
 uint32_t lv_obj_get_event_count(lv_obj_t *o) { return o ? o->n_ev : 0; }
 
 void lv_obj_get_content_coords(const lv_obj_t *o, lv_area_t *a) { lv_obj_get_coords(o, a); }
-lv_indev_t *lv_indev_active(void) { return NULL; }
+/* No finger unless a test puts one on a scroller: lvmock_drag_scroller(o) makes lv_indev_active() answer a pointer that is
+ * scrolling `o`, and NULL clears it. lvmock_boot() clears it too. */
+static lv_obj_t *s_drag_scroller;
+static int s_drag_indev;
+void lvmock_drag_scroller(lv_obj_t *object) { s_drag_scroller = object; }
+lv_indev_t *lvmock_indev(void) { return (lv_indev_t *) &s_drag_indev; }
+lv_indev_t *lv_indev_active(void) { return s_drag_scroller ? lvmock_indev() : NULL; }
 void lv_indev_wait_release(lv_indev_t *indev) { (void) indev; }
-lv_obj_t *lv_indev_get_scroll_obj(const lv_indev_t *d) { (void) d; return NULL; }
+lv_obj_t *lv_indev_get_scroll_obj(const lv_indev_t *device) { (void) device; return s_drag_scroller; }
 void lv_indev_get_point(const lv_indev_t *d, lv_point_t *p) { (void) d; p->x = p->y = 0; }
 /* Run at once: nothing in the mock is mid-event when this is called. */
 /* Immediate, unless a test defers it as LVGL's timer would: a tap that rebuilds must not free the object mid-dispatch. */
