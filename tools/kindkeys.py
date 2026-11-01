@@ -207,6 +207,15 @@ def universe(schema):
     return sorted(keys - set(STRUCTURAL))
 
 
+def paint_on_node(schema, kind, key):
+    """Whether `key` written on a node of `kind` is paint: lumilangcheck moves it into the node's `style` before any check (FMT-25), so it is the `class` place's key (a size-class patch of it, its `style.when`), held there, and not a node or patch key to probe."""
+    definitions = schema["$defs"]
+    own = {name for definition, body in definitions.items() if definition.startswith(("node_", "shape_")) and "properties" in body for name in body["properties"]}
+    if kind == "arc" and key in ("from", "to"):
+        return True
+    return key in definitions["style"]["properties"] and key not in ("when", "while") and key not in own
+
+
 def placed(kind, node, parent, flow="row"):
     """`node` where its kind sits: a shape in a group, a widget in the parent its key needs, else in a `flow`."""
     if kind.startswith("shapes/"):
@@ -269,6 +278,8 @@ def probes(schema, active, kinds=None, keys=None):
     for kind in kinds or KINDS:
         for place in PLACES if not kind.endswith("repeat") else ("node",):   # a repeat takes no class or patch
             for key in keys or universe(schema):
+                if place in ("node", "when") and paint_on_node(schema, kind, key):
+                    continue
                 # a key may act on one axis only (a spacer's max_height grows it in a col), so both flows are probed
                 flows = ("row", "col") if key not in PARENTS and not kind.startswith("shapes/") else ("row",)
                 for flow in flows:
