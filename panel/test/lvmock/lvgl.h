@@ -73,7 +73,27 @@ typedef uint32_t lv_obj_flag_t;
 typedef struct { const char *name; int32_t line_height; } lv_font_t;
 int32_t lv_font_get_line_height(const lv_font_t *f);
 
-typedef struct lv_obj_class_t { const char *name; } lv_obj_class_t;
+typedef struct lv_obj_t lv_obj_t;
+typedef struct lv_event_t lv_event_t;
+/* Real LVGL's field order, so a class written for it (LumiLang's native kinds) names the same fields. */
+typedef struct lv_obj_class_t {
+    const struct lv_obj_class_t *base_class;
+    void (*constructor_cb)(const struct lv_obj_class_t *cls, lv_obj_t *obj);   // namecheck: ok LVGL's own field and signature
+    void (*destructor_cb)(const struct lv_obj_class_t *cls, lv_obj_t *obj);   // namecheck: ok LVGL's own field and signature
+    void (*event_cb)(const struct lv_obj_class_t *cls, lv_event_t *e);   // namecheck: ok LVGL's own field and signature
+    void *user_data;
+    const char *name;
+    int32_t width_def;   // namecheck: ok LVGL's own field and signature
+    int32_t height_def;   // namecheck: ok LVGL's own field and signature
+    uint32_t editable : 2;
+    uint32_t group_def : 2;
+    uint32_t instance_size : 16;
+    uint32_t theme_inheritable : 1;
+} lv_obj_class_t;
+extern const lv_obj_class_t lv_obj_class;
+/* A class's object: `instance_size` bytes, parented, constructors not yet run; init_obj runs them, base class first. */
+lv_obj_t *lv_obj_class_create_obj(const lv_obj_class_t *cls, lv_obj_t *parent);
+void lv_obj_class_init_obj(lv_obj_t *object);
 extern const lv_obj_class_t lv_label_class;
 extern const lv_obj_class_t lv_arc_class;
 extern const lv_obj_class_t lv_slider_class;
@@ -87,8 +107,6 @@ extern const lv_obj_class_t lv_image_class;
 typedef int32_t lv_value_precise_t;
 typedef struct { lv_value_precise_t x, y; } lv_point_precise_t;
 
-typedef struct lv_obj_t lv_obj_t;
-typedef struct lv_event_t lv_event_t;
 typedef struct lv_event_dsc_t lv_event_dsc_t;
 typedef struct lv_indev_t lv_indev_t;
 typedef struct lv_display_t lv_display_t;
@@ -774,3 +792,5 @@ lv_state_t lv_obj_get_state(const lv_obj_t *o);
 bool lv_obj_remove_event_cb_with_user_data(lv_obj_t *o, lv_event_cb_t cb, void *user_data);
 #define lv_image_cache_drop(src) ((void) (src))
 void lv_obj_set_style_image_recolor(lv_obj_t *o, lv_color_t c, lv_style_selector_t s);
+
+#include "lv_obj_struct.h"   /* last: its fields use the types above */

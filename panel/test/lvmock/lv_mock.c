@@ -15,6 +15,7 @@
  * recorded and dropped.
  */
 #include "lv_mock.h"
+#include "lv_obj_struct.h"
 
 #include <stdio.h>
 #include <stdlib.h>
@@ -31,55 +32,6 @@ void __real_free(void *p);
 #define realloc __real_realloc
 #define free __real_free
 #endif
-
-#define LVM_MAX_EV     8
-#define LVM_MAX_TRACE  4096
-#define LVM_MAX_TEXT   96
-#define LVM_MAX_INDEV  4
-
-typedef struct { lv_event_cb_t cb; lv_event_code_t code; void *user_data; } ev_t;
-
-struct lv_obj_t {
-    struct lv_obj_t *parent;
-    struct lv_obj_t **kids;
-    uint32_t n_kids, cap_kids;
-    const char *cls;
-    void *user_data;
-    uint32_t flags;
-    lv_state_t state;
-    /* Bit 0: a DEFAULT-state transition was set; bit 1: a PRESSED one. */
-    unsigned transitions;
-    int32_t w, h, x, y;
-    /* The size lv_obj_update_layout() last announced with LV_EVENT_SIZE_CHANGED. */
-    int32_t laid_w, laid_h;
-    int32_t border_width, pad_top, pad_bottom, pad_left, pad_right, pad_row, line_space;
-    /* lv_obj_align()'s offset, and whether it was asked for (@req UI-51). */
-    int32_t align_x, align_y;
-    bool aligned;
-    int32_t radius;
-    /* Was read back by the now-removed scale-needle mechanism
-     * (@req UI-31); kept only as LV_STYLE_LENGTH scratch storage now. */
-    int32_t style_length;
-    const lv_font_t *font;
-    lv_dir_t scroll_dir;
-    int32_t value;
-    /* An arc's sweep, seeded to LVGL's own 135..45 in lv_arc_create(): the
-     * renderer reads one end back when a class states only the other, so a
-     * mock that started them at zero would answer a question wrong rather
-     * than not answer it. */
-    int32_t arc_from, arc_to, arc_rot, arc_mode;
-    /* @req UI-28 - an arc's value range, seeded to LVGL's own 0..100
-     * default. arc_range() (lumilang.c) reads these back at both ends of a
-     * sweep, so lv_arc_set_range() has to keep them - see lv_arc_set_range()
-     * below for why bar/slider's own range setters still do not. */
-    int32_t arc_min, arc_max;
-    int32_t scroll_x, scroll_y;
-    const void *image_src;     /* @req UI-60 */
-    ev_t ev[LVM_MAX_EV];
-    uint32_t n_ev;
-    char text[LVM_MAX_TEXT];
-    int serial;
-};
 
 struct lv_indev_t { lv_indev_type_t type; lv_indev_state_t state; uint8_t scroll_limit; lv_indev_read_cb_t read_cb; };
 
@@ -111,12 +63,13 @@ static int s_n_roots;
 static char s_trace[LVM_MAX_TRACE][48];
 static int  s_n_trace;
 
-const lv_obj_class_t lv_label_class = { "label" };
-const lv_obj_class_t lv_arc_class   = { "arc" };
-const lv_obj_class_t lv_slider_class = { "slider" };
-const lv_obj_class_t lv_switch_class = { "switch" };
-const lv_obj_class_t lv_bar_class   = { "bar" };
-const lv_obj_class_t lv_image_class = { "image" };
+const lv_obj_class_t lv_obj_class = { .name = "obj" };
+const lv_obj_class_t lv_label_class = { .name = "label" };
+const lv_obj_class_t lv_arc_class = { .name = "arc" };
+const lv_obj_class_t lv_slider_class = { .name = "slider" };
+const lv_obj_class_t lv_switch_class = { .name = "switch" };
+const lv_obj_class_t lv_bar_class = { .name = "bar" };
+const lv_obj_class_t lv_image_class = { .name = "image" };
 
 /* ---------------------------------------------------------------- trace --- */
 
@@ -212,9 +165,9 @@ void lv_mem_monitor(lv_mem_monitor_t *m)
 
 /* -------------------------------------------------------------- objects --- */
 
-static lv_obj_t *make(lv_obj_t *parent, const char *cls)
+static lv_obj_t *make_sized(lv_obj_t *parent, const char *cls, size_t size)
 {
-    lv_obj_t *o = calloc(1, sizeof(*o));
+    lv_obj_t *o = calloc(1, size > sizeof(*o) ? size : sizeof(*o));   // namecheck: ok the mock's object, `o` as in every function around it
     if (!o) { fprintf(stderr, "lvmock: out of host memory\n"); abort(); }
     o->cls = cls;
     o->serial = ++s_serial;
@@ -243,6 +196,33 @@ static lv_obj_t *make(lv_obj_t *parent, const char *cls)
     s_style_refresh = true;
     s_style_refreshes++;
     return o;
+}
+
+static lv_obj_t *make(lv_obj_t *parent, const char *cls) { return make_sized(parent, cls, 0); }
+
+/* lv_obj_class_create_obj(): the instance is `instance_size` bytes (a class's own fields follow its base's), its parent
+ * is its base class's. The style-refresh re-arm and its one refresh belong to lv_obj_class_init_obj(), as in LVGL. */
+lv_obj_t *lv_obj_class_create_obj(const lv_obj_class_t *cls, lv_obj_t *parent)
+{
+    lv_obj_t *object = make_sized(parent, cls->name, cls->instance_size);
+    object->own_class = cls;
+    s_style_refresh = false;
+    s_style_refreshes--;
+    return object;
+}
+
+/* Constructors run base class first; init ends with the unconditional re-arm. */
+static void construct(const lv_obj_class_t *cls, lv_obj_t *object)
+{
+    if (cls->base_class) construct(cls->base_class, object);
+    if (cls->constructor_cb) cls->constructor_cb(cls, object);
+}
+
+void lv_obj_class_init_obj(lv_obj_t *object)
+{
+    if (object->own_class) construct(object->own_class, object);
+    s_style_refresh = true;
+    s_style_refreshes++;
 }
 
 lv_obj_t *lv_obj_create(lv_obj_t *p)    { return make(p, "obj"); }
@@ -345,12 +325,19 @@ static void fire_delete(lv_obj_t *o)
     fire_event(o, LV_EVENT_DELETE, NULL);
 }
 
+static void tear_down(const lv_obj_class_t *cls, lv_obj_t *object)
+{
+    if (cls->destructor_cb) cls->destructor_cb(cls, object);
+    if (cls->base_class) tear_down(cls->base_class, object);
+}
+
 static void destroy(lv_obj_t *o)
 {
     /* lv_obj_destructor() brackets its lv_obj_remove_style_all() with
      * enable(false)/enable(true) and leaves it ON. Same reason as make(). */
     s_style_refresh = true;
     fire_delete(o);
+    if (o->own_class) tear_down(o->own_class, o);
     for (uint32_t i = 0; i < o->n_kids; i++) destroy(o->kids[i]);
     free(o->kids);
     refund(s_per);
@@ -508,7 +495,10 @@ lv_obj_t *lv_obj_get_child(const lv_obj_t *o, int32_t i)
 
 bool lv_obj_check_type(const lv_obj_t *o, const lv_obj_class_t *cls)
 {
-    return o && cls && cls->name && !strcmp(o->cls, cls->name);
+    if (!o || !cls || !cls->name) return false;
+    for (const lv_obj_class_t *ancestor = o->own_class; ancestor; ancestor = ancestor->base_class)
+        if (ancestor == cls) return true;
+    return !strcmp(o->cls, cls->name);
 }
 
 /* @req UI-31 */
@@ -593,7 +583,10 @@ void lv_obj_get_scroll_end(lv_obj_t *object, lv_point_t *end) { end->x = lv_obj_
 int32_t lv_obj_get_scroll_bottom(lv_obj_t *o) { (void) o; return 0; }
 int32_t lv_obj_get_scroll_right(lv_obj_t *o) { (void) o; return 0; }
 /* An identity per kind, never dereferenced: lumilang.c keys a node by it (HA-2). */
-const lv_obj_class_t *lv_obj_get_class(const lv_obj_t *o) { return o ? (const lv_obj_class_t *) (const void *) o->cls : NULL; }
+const lv_obj_class_t *lv_obj_get_class(const lv_obj_t *object)
+{
+    return object ? object->own_class ? object->own_class : (const lv_obj_class_t *) (const void *) object->cls : NULL;
+}
 lv_dir_t lv_obj_get_scroll_dir(const lv_obj_t *o) { return o ? o->scroll_dir : 0; }
 
 /* ---------------------------------------------------------------- style --- */
@@ -968,8 +961,8 @@ lv_event_dsc_t *lv_obj_get_event_dsc(lv_obj_t *o, uint32_t i)
     return (lv_event_dsc_t *) &o->ev[i];
 }
 
-lv_event_cb_t lv_event_dsc_get_cb(lv_event_dsc_t *d) { return d ? ((ev_t *) d)->cb : NULL; }
-void *lv_event_dsc_get_user_data(lv_event_dsc_t *d) { return d ? ((ev_t *) d)->user_data : NULL; }
+lv_event_cb_t lv_event_dsc_get_cb(lv_event_dsc_t *descriptor) { return descriptor ? ((ev_t *) descriptor)->cb : NULL; }
+void *lv_event_dsc_get_user_data(lv_event_dsc_t *descriptor) { return descriptor ? ((ev_t *) descriptor)->user_data : NULL; }
 
 struct lv_event_t { lv_obj_t *target; void *user_data; lv_layer_t *layer; lv_event_code_t code; void *param; };
 void     *lv_event_get_target(lv_event_t *e) { return e ? ((struct lv_event_t *) e)->target : NULL; }

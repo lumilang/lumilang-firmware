@@ -684,6 +684,40 @@ static void the_reserve_is_held_back(void)
  * and the button reads as dead. 2 mm is the number; what a panel gets is that
  * number through its own density, and this is where that arithmetic can be
  * seen at all: nothing about it is visible in a screenshot. */
+/* lvmock's object classes: an instance of a class of LumiLang's own shape (an lv_obj_t first, fields after), made with
+ * lv_obj_class_create_obj() and set up by lv_obj_class_init_obj() with the base class's constructor first. */
+typedef struct { lv_obj_t base; int32_t own; } class_probe_t;
+static int s_class_log[4], s_class_n;
+static void probe_base_make(const lv_obj_class_t *cls, lv_obj_t *object) { (void) cls; (void) object; s_class_log[s_class_n++] = 1; }
+static void probe_make(const lv_obj_class_t *cls, lv_obj_t *object) { (void) cls; ((class_probe_t *) object)->own = 7; s_class_log[s_class_n++] = 2; }
+static void probe_unmake(const lv_obj_class_t *cls, lv_obj_t *object) { (void) cls; (void) object; s_class_log[s_class_n++] = 3; }
+static const lv_obj_class_t probe_base_class = {
+    .base_class = &lv_obj_class, .constructor_cb = probe_base_make, .instance_size = sizeof(lv_obj_t), .name = "probe_base",
+};
+static const lv_obj_class_t probe_class = {
+    .base_class = &probe_base_class, .constructor_cb = probe_make, .destructor_cb = probe_unmake,
+    .instance_size = sizeof(class_probe_t), .name = "probe",
+};
+
+static void a_class_made_object_is_whole(void)
+{
+    lvmock_boot(480, 320);
+    lv_obj_t *parent = lv_obj_create(lv_screen_active());
+    s_class_n = 0;
+    lv_obj_t *object = lv_obj_class_create_obj(&probe_class, parent);
+    ok_eq(s_class_n, 0, "creating a class object runs no constructor yet");
+    lv_obj_class_init_obj(object);
+    ok(s_class_n == 2 && s_class_log[0] == 1 && s_class_log[1] == 2, "the base class's constructor runs before the class's");
+    ok_eq(((class_probe_t *) object)->own, 7, "the class's own field is writable past the lv_obj_t");
+    ok(lv_obj_get_class(object) == &probe_class, "the object reports its class");
+    ok(lv_obj_check_type(object, &probe_class) && lv_obj_check_type(object, &probe_base_class) && lv_obj_check_type(object, &lv_obj_class),
+       "it is of its class, its base and the root class");
+    ok(!lv_obj_check_type(object, &lv_arc_class), "it is not an arc");
+    ok(lv_obj_get_parent(object) == parent && lv_obj_get_child_count(parent) == 1, "it hangs under its parent");
+    lv_obj_delete(parent);
+    ok(s_class_n == 3 && s_class_log[2] == 3, "deleting it runs the class's destructor");
+}
+
 static void the_drag_threshold_is_millimetres(void)
 {
     lumilang_report_t rep;
@@ -2421,6 +2455,7 @@ int main(void)
     what_the_measured_documents_are_charged();
     the_reserve_is_held_back();
     the_drag_threshold_is_millimetres();
+    a_class_made_object_is_whole();
     placement_rounds_exactly();
     the_classes_a_panel_resolves();
     the_cascade_a_node_resolves();
