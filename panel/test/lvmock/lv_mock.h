@@ -82,6 +82,10 @@ void   lvmock_pool(size_t total, size_t per_widget);
 void   lvmock_tick(uint32_t ms);
 /* One frame of every endless animation started and not deleted: what lv_anim's timer calls each refresh. @req UI-59 */
 void   lvmock_anim_frame(void);
+/* The finite animations running, in start order, and a frame of one: its exec callback called with `value`. */
+int    lvmock_sweeps(void);
+void   lvmock_sweeps_clear(void);
+void   lvmock_sweep_to(int index, int32_t value);
 size_t lvmock_obj_bytes(void);
 
 /* The high-water mark of used since the last lvmock_pool() or lvmock_reset_

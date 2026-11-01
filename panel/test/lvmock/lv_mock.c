@@ -434,6 +434,7 @@ void lv_obj_update_layout(lv_obj_t *o)
 
 void lvmock_boot(int32_t w, int32_t h)
 {
+    lvmock_sweeps_clear();
     lvmock_drag_scroller(NULL);
     /* Deleted, not dropped - lv_mock.h says why this has to fire the events.
      * Roots go from the back, because a delete removes its own entry. */
@@ -804,8 +805,16 @@ typedef struct { void *var; lv_anim_exec_xcb_t cb; } mock_anim_t;
 static mock_anim_t s_anims[MOCK_ANIMS];
 static int s_n_anims;
 
+/* Finite sweeps, in start order, stepped by lvmock_sweep_to(): the frames real LVGL's timer would deliver. */
+static mock_anim_t s_sweeps[MOCK_ANIMS];
+static int s_sweep_count;
+
 bool lv_anim_delete(void *var, lv_anim_exec_xcb_t exec_cb)
 {
+    for (int sweep = 0; sweep < s_sweep_count;) {
+        if (s_sweeps[sweep].var != var || (exec_cb && s_sweeps[sweep].cb != exec_cb)) { sweep++; continue; }
+        memmove(&s_sweeps[sweep], &s_sweeps[sweep + 1], (size_t) (--s_sweep_count - sweep) * sizeof s_sweeps[0]);
+    }
     for (int k = 0; k < s_n_anims; k++) {
         if (s_anims[k].var != var || (exec_cb && s_anims[k].cb != exec_cb)) continue;
         s_anims[k] = s_anims[--s_n_anims];
@@ -944,8 +953,19 @@ void lv_anim_start(lv_anim_t *a)
     if (a->repeat_cnt == LV_ANIM_REPEAT_INFINITE) {
         if (s_n_anims == MOCK_ANIMS) { fprintf(stderr, "lvmock: more than %d endless animations\n", MOCK_ANIMS); abort(); }
         s_anims[s_n_anims++] = (mock_anim_t) { a->var, a->exec_cb };
+    } else {
+        lv_anim_delete(a->var, a->exec_cb);
+        if (s_sweep_count == MOCK_ANIMS) { fprintf(stderr, "lvmock: more than %d sweeps\n", MOCK_ANIMS); abort(); }
+        s_sweeps[s_sweep_count++] = (mock_anim_t) { a->var, a->exec_cb };
     }
     if (a->early_apply) a->exec_cb(a->var, a->start_value);
+}
+
+int lvmock_sweeps(void) { return s_sweep_count; }
+void lvmock_sweeps_clear(void) { s_sweep_count = 0; }
+void lvmock_sweep_to(int index, int32_t value)
+{
+    if (index >= 0 && index < s_sweep_count) s_sweeps[index].cb(s_sweeps[index].var, value);
 }
 
 /* --------------------------------------------------------------- events --- */
