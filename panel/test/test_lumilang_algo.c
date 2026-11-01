@@ -65,6 +65,7 @@ static size_t heap_now(void)
 #include "esp_log.h"
 #include "esp_err.h"
 #include "lumilang.h"
+bool lumilang_scale_text_debug(lv_obj_t *object, uint32_t index, char *text, size_t capacity);
 #include "lumilang_expr.h"
 #include "lumilang_assets.h"
 #include "lumilang_colors.h"
@@ -780,6 +781,25 @@ static void an_arc_is_the_shipped_class(void)
     ok(cls && cls->base_class == &lv_obj_class && cls->constructor_cb && cls->destructor_cb && cls->event_cb && cls->instance_size > sizeof(lv_obj_t),
        "an lv_obj with a constructor, a destructor, an event handler and a record of its own");
     ok(arc && lv_obj_is_editable(arc), "which a key edits");
+}
+
+/* The shipped scale: its own class, and the numbers it writes at each tick, which the mock could not answer before. */
+static void a_scale_is_the_shipped_class(void)
+{
+    lvmock_boot(480, 320);
+    lv_obj_t *probe = lv_obj_create(lv_screen_active());
+    lumilang_report_t report = { 0 };
+    ok_eq(lumilang_load_into(probe, "{\"lumilang\":1,\"root\":{\"type\":\"col\",\"width\":\"fill\",\"height\":\"fill\",\"children\":["
+                                  "{\"type\":\"scale\",\"id\":\"s\",\"height\":200,\"scale_mode\":\"vertical_left\",\"min\":0,\"max\":100,"
+                                  "\"scale_ticks\":5,\"scale_major_every\":2}]}}", NULL, &report), ESP_OK, "a scale document renders");
+    lv_obj_t *scale = lv_obj_get_child(lv_obj_get_child(probe, 0), 0);
+    const lv_obj_class_t *cls = scale ? lv_obj_get_class(scale) : NULL;
+    ok(cls && cls->name && !strcmp(cls->name, "scale"), "the object is a scale");
+    char text[16];
+    ok(lumilang_scale_text_debug(scale, 0, text, sizeof text) && !strcmp(text, "0"), "its first tick reads 0");
+    ok(lumilang_scale_text_debug(scale, 2, text, sizeof text) && !strcmp(text, "50"), "its middle tick reads 50");
+    ok(lumilang_scale_text_debug(scale, 4, text, sizeof text) && !strcmp(text, "100"), "and its last 100");
+    ok(!lumilang_scale_text_debug(scale, 5, text, sizeof text), "a tick past the last has no number");
 }
 
 static void the_drag_threshold_is_millimetres(void)
@@ -2529,6 +2549,7 @@ int main(void)
     a_toggle_is_the_shipped_class();
     a_bar_is_the_shipped_class();
     an_arc_is_the_shipped_class();
+    a_scale_is_the_shipped_class();
     placement_rounds_exactly();
     the_classes_a_panel_resolves();
     the_cascade_a_node_resolves();

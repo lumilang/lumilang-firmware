@@ -58,7 +58,7 @@
 #define LV_RADIUS_CIRCLE      0x7FFF
 
 /* ---------------------------------------------------------------- types --- */
-typedef struct { uint32_t hex; } lv_color_t;
+typedef struct { union { uint32_t hex; struct { uint8_t blue, green, red, alpha; }; }; } lv_color_t;   // namecheck: ok LVGL's own channel names
 typedef uint8_t  lv_opa_t;
 typedef uint8_t  lv_dir_t;
 typedef uint16_t lv_style_prop_t;
@@ -249,9 +249,12 @@ void lv_event_set_ext_draw_size(lv_event_t *e, int32_t size);
  * lv_obj: one lv_draw_line() per segment inside LV_EVENT_DRAW_MAIN, no
  * custom lv_obj_class_t. Of `lv_layer_t` only the pass's clip and opacity exist here. */
 typedef struct lv_layer_t lv_layer_t;
+/* What every draw record starts with: the layer it draws on (LVGL's lv_draw_dsc_base_t, the fields LumiLang reads). */
+typedef struct { lv_layer_t *layer; lv_opa_t drop_shadow_opa; lv_obj_t *obj; lv_part_t part; } lv_draw_dsc_base_t;   // namecheck: ok LVGL's own record
 lv_layer_t *lv_event_get_layer(lv_event_t *e);
 
 typedef struct {
+    lv_draw_dsc_base_t base;
     lv_point_precise_t p1, p2;
     lv_color_t color;
     lv_opa_t opa;
@@ -289,6 +292,12 @@ void lv_draw_line(lv_layer_t *layer, const lv_draw_line_dsc_t *dsc);
 #define LV_STYLE_TRANSLATE_X   23
 #define LV_STYLE_TRANSLATE_Y   24
 #define LV_STYLE_TRANSITION    25
+#define LV_STYLE_BORDER_WIDTH  26
+#define LV_STYLE_BORDER_OPA    27
+#define LV_STYLE_OUTLINE_WIDTH 28
+#define LV_STYLE_OUTLINE_OPA   29
+#define LV_STYLE_SHADOW_WIDTH  30
+#define LV_STYLE_SHADOW_OPA    31
 #define LV_SCALE_NONE          256
 
 #define LV_PART_MAIN        0x000000u
@@ -689,13 +698,13 @@ typedef struct { lv_style_prop_t prop; lv_style_value_t value; } lv_style_const_
 #define LV_STYLE_CONST_RADIUS(v)      { LV_STYLE_RADIUS, { .num = (v) } }
 #define LV_STYLE_CONST_TRANSITION(p)  { LV_STYLE_TRANSITION, { .ptr = (p) } }
 #define LV_STYLE_CONST_INIT(name, props) const lv_style_t name = { (props)[0].prop }
-#define LV_COLOR_MAKE(r, g, b) ((lv_color_t) { ((uint32_t) (r) << 16) | ((uint32_t) (g) << 8) | (uint32_t) (b) })
+#define LV_COLOR_MAKE(r, g, b) ((lv_color_t) { .hex = ((uint32_t) (r) << 16) | ((uint32_t) (g) << 8) | (uint32_t) (b) })
 void lv_style_reset(lv_style_t *s);   // namecheck: ok LVGL's own API, as the mock declares it
 static inline void lv_style_set_transform_width(lv_style_t *s, int32_t v) { (void) s; (void) v; }   // namecheck: ok LVGL's own API, as the mock declares it
 static inline void lv_style_set_transform_height(lv_style_t *s, int32_t v) { (void) s; (void) v; }   // namecheck: ok LVGL's own API, as the mock declares it
 static inline void lv_style_set_transition(lv_style_t *s, const lv_style_transition_dsc_t *d) { (void) s; (void) d; }   // namecheck: ok LVGL's own API, as the mock declares it
 typedef enum { LV_PALETTE_RED = 0 } lv_palette_t;
-static inline lv_color_t lv_palette_main(lv_palette_t p) { (void) p; return (lv_color_t) { 0xF44336 }; }   // namecheck: ok LVGL's own API, as the mock declares it
+static inline lv_color_t lv_palette_main(lv_palette_t p) { (void) p; return (lv_color_t) { .hex = 0xF44336 }; }   // namecheck: ok LVGL's own API, as the mock declares it
 static inline int32_t lv_dpx(int32_t n) { return n; }   // namecheck: ok LVGL's own API, as the mock declares it
 void lv_obj_set_scrollable(lv_obj_t *o, bool scrollable);   // namecheck: ok LVGL's own API, as the mock declares it
 void lv_obj_set_scroll_on_focus(lv_obj_t *o, bool on);   // namecheck: ok LVGL's own API, as the mock declares it
@@ -771,7 +780,7 @@ void lv_obj_set_style_border_side(lv_obj_t *object, lv_border_side_t side, lv_st
 typedef struct { lv_color_t color; lv_opa_t opa; uint8_t frac; } lv_grad_stop_t;
 typedef struct { lv_grad_stop_t stops[2]; lv_grad_dir_t dir; } lv_grad_dsc_t;
 typedef struct {
-    struct { lv_layer_t *layer; } base;
+    lv_draw_dsc_base_t base;
     lv_color_t bg_color; lv_opa_t bg_opa; int32_t radius; lv_grad_dsc_t bg_grad;
     lv_opa_t outline_opa, shadow_opa, bg_image_opa; const void *bg_image_src;   // namecheck: ok LVGL's own API, as the mock declares it
     lv_color_t border_color; lv_opa_t border_opa; int32_t border_width; lv_border_side_t border_side;
@@ -781,7 +790,7 @@ void lv_draw_rect_dsc_init(lv_draw_rect_dsc_t *d);
 typedef struct { lv_area_t area; int32_t radius; } lv_draw_mask_rect_dsc_t;
 typedef enum { LV_BLEND_MODE_NORMAL = 0 } lv_blend_mode_t;
 typedef struct {
-    struct { lv_layer_t *layer; } base;
+    lv_draw_dsc_base_t base;
     const void *src;
     lv_point_t pivot;
     int32_t scale_x, scale_y, rotation, clip_radius;
@@ -806,7 +815,7 @@ static inline void lv_obj_init_draw_rect_dsc(lv_obj_t *o, lv_part_t part, lv_dra
 void lv_draw_rect(lv_layer_t *layer, const lv_draw_rect_dsc_t *d, const lv_area_t *a);
 /* A text field and the keyboard draw their own text (lumilang_input.inc, UI-106). */
 typedef struct {
-    struct { lv_layer_t *layer; lv_opa_t drop_shadow_opa; lv_obj_t *obj; lv_part_t part; } base;   // namecheck: ok LVGL's own API, as the mock declares it
+    lv_draw_dsc_base_t base;
     const char *text; const lv_font_t *font; lv_color_t color; lv_text_align_t align;
     lv_point_t text_size; lv_text_flag_t flag; uint8_t text_local, text_static, decor, bidi_dir, opa;
     int32_t letter_space, line_space;
@@ -977,7 +986,7 @@ static inline bool lv_obj_is_style_any_height_content(const lv_obj_t *o) { (void
 static inline void lv_obj_mark_layout_as_dirty(lv_obj_t *o) { (void) o; }   // namecheck: ok LVGL's own API, as the mock declares it
 /* What an arc draws: the mock draws nothing, so these take their arguments. The sine is real (LumiLang places the knob with it). */
 typedef struct {
-    struct { lv_layer_t *layer; } base;
+    lv_draw_dsc_base_t base;
     lv_color_t color;
     lv_opa_t opa;   // namecheck: ok LVGL's own API, as the mock declares it
     int32_t width, start_angle, end_angle, radius;
@@ -995,10 +1004,28 @@ static inline void lv_draw_arc_get_area(int32_t x, int32_t y, uint16_t radius, i
 }
 #define LV_TRIGO_SHIFT 15
 int16_t lv_trigo_sin(int16_t angle);
-static inline lv_color_t lv_obj_get_style_arc_color_filtered(const lv_obj_t *object, lv_part_t part) { (void) object; (void) part; return (lv_color_t) { 0 }; }
+static inline lv_color_t lv_obj_get_style_arc_color_filtered(const lv_obj_t *object, lv_part_t part) { (void) object; (void) part; return (lv_color_t) { .hex = 0 }; }
 static inline lv_opa_t lv_obj_get_style_arc_opa(const lv_obj_t *object, lv_part_t part) { (void) object; (void) part; return LV_OPA_COVER; }
 static inline lv_opa_t lv_obj_get_style_opa_recursive(const lv_obj_t *object, lv_part_t part) { (void) object; (void) part; return LV_OPA_COVER; }
 static inline void lv_obj_set_scroll_chain(lv_obj_t *object, bool on) { (void) object; (void) on; }
 #define LV_OBJ_CLASS_EDITABLE_TRUE 1
+
+/* A scale draws a ring or ticks and fills: the mock draws nothing, so these take their arguments and answer a plain style. */
+typedef struct { lv_draw_dsc_base_t base; lv_color_t color; lv_opa_t opa; int32_t radius; } lv_draw_fill_dsc_t;   // namecheck: ok LVGL's own API, as the mock declares it
+static inline void lv_draw_fill_dsc_init(lv_draw_fill_dsc_t *descriptor) { *descriptor = (lv_draw_fill_dsc_t) { .opa = LV_OPA_COVER }; }
+static inline void lv_draw_fill(lv_layer_t *layer, const lv_draw_fill_dsc_t *descriptor, const lv_area_t *area) { (void) layer; (void) descriptor; (void) area; }
+static inline void lv_obj_init_draw_arc_dsc(lv_obj_t *object, lv_part_t part, lv_draw_arc_dsc_t *descriptor) { (void) object; (void) part; (void) descriptor; }
+static inline void lv_obj_init_draw_line_dsc(lv_obj_t *object, lv_part_t part, lv_draw_line_dsc_t *descriptor) { (void) object; (void) part; (void) descriptor; }
+static inline int32_t lv_obj_get_style_arc_width(const lv_obj_t *object, lv_part_t part) { (void) object; (void) part; return 0; }
+static inline int32_t lv_obj_get_style_line_width(const lv_obj_t *object, lv_part_t part) { (void) object; (void) part; return 0; }
+static inline lv_color_t lv_obj_get_style_line_color(const lv_obj_t *object, lv_part_t part) { (void) object; (void) part; return (lv_color_t) { .hex = 0 }; }
+static inline lv_opa_t lv_obj_get_style_line_opa(const lv_obj_t *object, lv_part_t part) { (void) object; (void) part; return LV_OPA_COVER; }
+static inline const void *lv_obj_get_style_bg_image_src(const lv_obj_t *object, lv_part_t part) { (void) object; (void) part; return NULL; }
+static inline int32_t lv_obj_get_style_text_outline_stroke_width(const lv_obj_t *object, lv_part_t part) { (void) object; (void) part; return 0; }
+static inline void lv_style_set_arc_width(lv_style_t *style, int32_t width) { (void) style; (void) width; }
+static inline void lv_style_set_line_width(lv_style_t *style, int32_t width) { (void) style; (void) width; }
+static inline void lv_style_set_length(lv_style_t *style, int32_t length) { (void) style; (void) length; }
+#define lv_snprintf snprintf
+#define LV_PRId32 "d"
 
 #include "lv_obj_struct.h"   /* last: its fields use the types above */

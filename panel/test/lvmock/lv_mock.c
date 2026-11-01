@@ -651,7 +651,7 @@ void lv_obj_set_style_radius(lv_obj_t *o, int32_t r, lv_style_selector_t s)
 { if (o && s == LV_PART_MAIN) o->radius = r; }
 int32_t lv_obj_get_style_radius(lv_obj_t *o, lv_style_selector_t s)
 { (void) s; return o ? o->radius : 0; }
-lv_color_t lv_obj_get_style_bg_color(const lv_obj_t *object, lv_style_selector_t selector) { (void) object; (void) selector; return (lv_color_t) { 0 }; }
+lv_color_t lv_obj_get_style_bg_color(const lv_obj_t *object, lv_style_selector_t selector) { (void) object; (void) selector; return (lv_color_t) { .hex = 0 }; }
 lv_opa_t lv_obj_get_style_bg_opa(const lv_obj_t *object, lv_style_selector_t selector) { (void) object; (void) selector; return LV_OPA_TRANSP; }
 int32_t lv_obj_get_style_outline_width(const lv_obj_t *object, lv_style_selector_t selector) { (void) object; (void) selector; return 0; }
 lv_opa_t lv_obj_get_style_outline_opa(const lv_obj_t *object, lv_style_selector_t selector) { (void) object; (void) selector; return LV_OPA_TRANSP; }
@@ -1170,7 +1170,7 @@ int lvmock_scroll_limit(int i)
 
 /* ---------------------------------------------------------------- misc ---- */
 
-lv_color_t lv_color_hex(uint32_t c) { lv_color_t r = { c }; return r; }
+lv_color_t lv_color_hex(uint32_t c) { lv_color_t r = { .hex = c }; return r; }   // namecheck: ok LVGL's own API, as the mock declares it
 
 lv_color_t lv_color_mix(lv_color_t c1, lv_color_t c2, uint8_t mix)
 {
@@ -1320,7 +1320,7 @@ void lv_draw_label(lv_layer_t *layer, const lv_draw_label_dsc_t *descriptor, con
 }
 void lv_obj_delete_async(lv_obj_t *object) { lv_obj_delete(object); }
 void lv_obj_set_style_border_side(lv_obj_t *object, lv_border_side_t side, lv_style_selector_t selector) { (void) object; (void) side; (void) selector; }
-lv_color_t lv_obj_get_style_text_color(const lv_obj_t *object, lv_style_selector_t selector) { (void) object; (void) selector; return (lv_color_t) { 0 }; }
+lv_color_t lv_obj_get_style_text_color(const lv_obj_t *object, lv_style_selector_t selector) { (void) object; (void) selector; return (lv_color_t) { .hex = 0 }; }
 void lv_obj_send_event(lv_obj_t *object, int code, void *parameter)
 {
     (void) parameter;

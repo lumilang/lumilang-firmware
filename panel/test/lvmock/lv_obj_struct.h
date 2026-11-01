@@ -23,6 +23,7 @@ struct lv_obj_t {
     int32_t w, h, x, y;
     lv_area_t coords;   /* LVGL's own field: what a drawn class reads (the mock lays nothing out, so zero) */   // namecheck: ok LVGL's own API, as the mock declares it
     uint8_t w_layout, h_layout;   /* LVGL's: set when a layout sizes the object; the mock has none */   // namecheck: ok LVGL's own API, as the mock declares it
+    uint8_t scrollable;   /* LVGL's bit: whether the object scrolls; LumiLang's scale clears it before it is drawn */
     bool rendered;      /* LVGL's: set once an object has been drawn; the mock draws nothing */
     /* The size lv_obj_update_layout() last announced with LV_EVENT_SIZE_CHANGED. */
     int32_t laid_w, laid_h;
@@ -55,3 +56,8 @@ struct lv_obj_t {
     int serial;
 };
 
+
+/* LVGL's event descriptor: a callback, the code it is filtered on and its user data, the order ev_t keeps them in, so a
+ * descriptor the mock hands out (a pointer to an ev_t) reads as LVGL's. */
+struct lv_event_dsc_t { lv_event_cb_t cb; lv_event_code_t filter; void *user_data; };   // namecheck: ok LVGL's own record
+_Static_assert(offsetof(struct lv_event_dsc_t, user_data) == offsetof(ev_t, user_data) && sizeof(struct lv_event_dsc_t) == sizeof(ev_t), "the mock's event record is LVGL's descriptor");
