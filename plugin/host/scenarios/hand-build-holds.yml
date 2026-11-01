@@ -19,6 +19,7 @@ panel:
 time:
   tick: 33
   settle: 3000
+  watchdog: 120        # three times the slowest pass on CI (42 s); the default 60 fired on a loaded runner
 
 wifi:
   join: true           # the OTA watch task only looks when the panel has a network
