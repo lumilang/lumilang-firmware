@@ -71,6 +71,7 @@
 #include "nvs.h"
 
 #include "panel_time.h"
+#include "screen_confirm.h"   /* panel_nvs_text_get */
 
 static const char *TAG = "panel.time";
 
@@ -103,14 +104,9 @@ esp_err_t panel_time_sync(void)
 
     /* The zone first, so that a reply landing between these two lines is
      * converted with the rule already in place. */
-    char tz[PANEL_TIME_ZONE_MAX] = PANEL_TZ;
-    nvs_handle_t h;
-    size_t n = sizeof tz;
-    if (nvs_open(PANEL_TZ_NS, NVS_READONLY, &h) == ESP_OK) {
-        if (nvs_get_str(h, "posix", tz, &n) != ESP_OK) strcpy(tz, PANEL_TZ);
-        nvs_close(h);
-    }
-    setenv("TZ", tz, 1);
+    char zone[PANEL_TIME_ZONE_MAX];
+    if (!panel_nvs_text_get(PANEL_TZ_NS, "posix", zone, sizeof zone)) strcpy(zone, PANEL_TZ);
+    setenv("TZ", zone, 1);
     tzset();
 
     esp_err_t err = esp_netif_init();

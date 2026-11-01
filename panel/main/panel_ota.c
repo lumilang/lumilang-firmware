@@ -43,6 +43,7 @@
 #include "panel.h"
 #include "panel_outputs_esp.h"
 #include "power_sleep.h"
+#include "screen_confirm.h"   /* panel_nvs_text_get/set */
 #include "store_url.h"
 #ifdef ESP_PLATFORM
 #include "chainload.h"   /* chain_kept_floor(): the one read of NVS ota/floor, the loader's too */
@@ -168,19 +169,12 @@ static char s_rolled_back[sizeof(s_refused)];
 
 static void refusal_save(const char *version)
 {
-    nvs_handle_t handle;
-    if (power_flash_blocked() || nvs_open(OTA_SPACE, NVS_READWRITE, &handle) != ESP_OK) return;
-    if (nvs_set_str(handle, "refused", version) == ESP_OK) nvs_commit(handle);
-    nvs_close(handle);
+    panel_nvs_text_set(OTA_SPACE, "refused", version);
 }
 
 static void refusal_load(void)
 {
-    nvs_handle_t handle;
-    if (nvs_open(OTA_SPACE, NVS_READONLY, &handle) != ESP_OK) return;
-    size_t length = sizeof s_refused;
-    if (nvs_get_str(handle, "refused", s_refused, &length) != ESP_OK) s_refused[0] = 0;
-    nvs_close(handle);
+    if (!panel_nvs_text_get(OTA_SPACE, "refused", s_refused, sizeof s_refused)) s_refused[0] = 0;
 }
 
 /* Counts this install as a try, before the download: a power cut anywhere after it, rollback included, has cost one.
@@ -420,16 +414,9 @@ void panel_ota_manifest_url(char *out, size_t n)
  * there. PROD-BLOCKER, @req DEV-14 */
 static void manifest_url(char *out, size_t n)
 {
-    nvs_handle_t h;
-    if (nvs_open("ota", NVS_READONLY, &h) == ESP_OK) {
-        size_t len = n;
-        if (nvs_get_str(h, "url", out, &len) == ESP_OK && out[0]) {
-            nvs_close(h);
-            return;
-        }
-        nvs_close(h);
+    if (!panel_nvs_text_get(OTA_SPACE, "url", out, n) || !out[0]) {
+        strlcpy(out, DEFAULT_MANIFEST, n);
     }
-    strlcpy(out, DEFAULT_MANIFEST, n);
 }
 
 #if PANEL_SIM
