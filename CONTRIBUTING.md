@@ -11,7 +11,7 @@ issue to arrange it.
 
 ## Pull requests
 
-- Branch from `main`, one change per pull request, titled as a full sentence.
+- Branch from `main`, one change per pull request, titled as a short expression.
 - The register comes first: an entry in `requirements.yml`, then code with
   `@req <ID>` markers (`python3 tools/reqtrace.py check`).
 - `git config core.hooksPath .githooks` runs the fast checks before a push; CI
