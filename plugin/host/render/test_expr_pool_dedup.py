@@ -16,8 +16,9 @@ unshared lumiexpr_t (part 1 alone) cannot:
      before (valgrind would catch a use-after-free if the entry died
      early) and not after (valgrind would catch a leak if it never died).
   4. A shapes group's repeat of 20 lines, whose tip reads state, holds the
-     one entry with refcount 1 - the repeat's one record reads it for every
-     instance - and frees it with the group.
+     one entry with refcount 20 - a reference per line, none left over by
+     the repeat's own template of that line (UI-43) - and frees it with the
+     group.
 
     python3 plugin/host/render/test_expr_pool_dedup.py
 
@@ -119,8 +120,8 @@ REPEAT_TIP = "50 + (wrap(b * 7, 5) - 2) * 6 + v"
 
 
 def check_repeat_template(renderer):
-    """Part 4, under valgrind: 20 lines of one repeat read one state-driven expression, which the repeat's one record holds once
-    for all of them, and which goes with the group."""
+    """Part 4, under valgrind: 20 lines of one repeat read one state-driven expression, which stays referenced once per line
+    after the repeat's template of the line is dropped, and goes with the group."""
     if not shutil.which("valgrind"):
         print("  repeat template/valgrind: SKIP (no valgrind on PATH)")
         return True
@@ -145,8 +146,8 @@ def check_repeat_template(renderer):
     references = events(result.stdout, "EXPRPOOLREF")
     got_open = next(event for event in references if event["tag"] == "open")["refcount"]
     got_again = next(event for event in references if event["tag"] == "again")["refcount"]
-    print(f"  repeat of 20 lines: refcount open={got_open} (want 1), again={got_again} (want 0) - valgrind clean")
-    return got_open == 1 and got_again == 0
+    print(f"  repeat of 20 lines: refcount open={got_open} (want 20), again={got_again} (want 0) - valgrind clean")
+    return got_open == 20 and got_again == 0
 
 
 def main():
