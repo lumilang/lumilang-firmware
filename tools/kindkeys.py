@@ -25,9 +25,11 @@ for another reason than its key is a probe to fix, and fails the check too.
 Exit 0 agree, 1 a disagreement, 2 the renderer or lumilangcheck could not run.
 """
 import argparse
+import concurrent.futures
 import copy
 import fnmatch
 import json
+import os
 import re
 import subprocess
 import sys
@@ -334,7 +336,19 @@ def rule_findings(verdict):
 def judge(rows):
     """(row, its drawing, lumilangcheck's verdict) for each probe row."""
     docs = [row[5] for row in rows]
-    return zip(rows, render(docs), verdicts(docs))
+    return zip(rows, *in_parallel(docs))
+
+
+def in_parallel(docs):
+    """(render(docs), verdicts(docs)): both passes, each in contiguous slices, as separate processes at once.
+    Every document is drawn and judged on its own, so slicing changes no answer, only the wall time."""
+    parts = max(1, int(os.environ.get("KINDKEYS_JOBS", "3")))
+    size = max(1, -(-len(docs) // parts))
+    slices = [docs[at:at + size] for at in range(0, len(docs), size)] or [[]]
+    with concurrent.futures.ThreadPoolExecutor(max_workers=2 * len(slices)) as pool:
+        drawn = [pool.submit(render, part) for part in slices]
+        judged = [pool.submit(verdicts, part) for part in slices]
+        return ([row for job in drawn for row in job.result()], [row for job in judged for row in job.result()])
 
 
 def measure(schema, kinds=None, keys=None):
