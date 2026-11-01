@@ -17,6 +17,7 @@
 #include "lv_mock.h"
 #include "lv_obj_struct.h"
 
+#include <math.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -1395,3 +1396,6 @@ uint32_t lv_text_encoded_prev(const char *text, uint32_t *index)
 }
 uint32_t lv_text_encoded_get_char_id(const char *text, uint32_t byte_id) { (void) text; return byte_id; }
 uint32_t lv_text_encoded_get_byte_id(const char *text, uint32_t char_id) { (void) text; return char_id; }
+
+/* LVGL's table is degrees in, 15-bit fixed point out; the mock takes the libm sine to the same scale. */
+int16_t lv_trigo_sin(int16_t angle) { return (int16_t) lround(sin((double) angle * 3.14159265358979323846 / 180.0) * 32767.0); }

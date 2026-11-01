@@ -766,6 +766,22 @@ static void a_bar_is_the_shipped_class(void)
     ok_eq(lv_bar_get_value(bar), 20, "and holds the document's value");
 }
 
+/* The shipped arc: its own class and record, editable as the keys need, not the mock's arc. */
+static void an_arc_is_the_shipped_class(void)
+{
+    lvmock_boot(480, 320);
+    lv_obj_t *probe = lv_obj_create(lv_screen_active());
+    lumilang_report_t report = { 0 };
+    ok_eq(lumilang_load_into(probe, "{\"lumilang\":1,\"root\":{\"type\":\"arc\",\"min\":0,\"max\":100,\"value\":30}}", NULL, &report), ESP_OK,
+          "an arc document renders");
+    lv_obj_t *arc = lv_obj_get_child(probe, 0);
+    const lv_obj_class_t *cls = arc ? lv_obj_get_class(arc) : NULL;
+    ok(cls && cls->name && !strcmp(cls->name, "arc") && cls != &lv_arc_class, "the object is LumiLang's arc, not the mock's");
+    ok(cls && cls->base_class == &lv_obj_class && cls->constructor_cb && cls->destructor_cb && cls->event_cb && cls->instance_size > sizeof(lv_obj_t),
+       "an lv_obj with a constructor, a destructor, an event handler and a record of its own");
+    ok(arc && lv_obj_is_editable(arc), "which a key edits");
+}
+
 static void the_drag_threshold_is_millimetres(void)
 {
     lumilang_report_t rep;
@@ -2512,6 +2528,7 @@ int main(void)
     a_button_is_the_shipped_class();
     a_toggle_is_the_shipped_class();
     a_bar_is_the_shipped_class();
+    an_arc_is_the_shipped_class();
     placement_rounds_exactly();
     the_classes_a_panel_resolves();
     the_cascade_a_node_resolves();

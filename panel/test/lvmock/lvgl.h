@@ -975,4 +975,30 @@ static inline void lv_obj_init_draw_label_dsc(lv_obj_t *o, lv_part_t part, lv_dr
 static inline bool lv_obj_is_style_any_width_content(const lv_obj_t *o) { (void) o; return false; }   // namecheck: ok LVGL's own API, as the mock declares it
 static inline bool lv_obj_is_style_any_height_content(const lv_obj_t *o) { (void) o; return false; }   // namecheck: ok LVGL's own API, as the mock declares it
 static inline void lv_obj_mark_layout_as_dirty(lv_obj_t *o) { (void) o; }   // namecheck: ok LVGL's own API, as the mock declares it
+/* What an arc draws: the mock draws nothing, so these take their arguments. The sine is real (LumiLang places the knob with it). */
+typedef struct {
+    struct { lv_layer_t *layer; } base;
+    lv_color_t color;
+    lv_opa_t opa;   // namecheck: ok LVGL's own API, as the mock declares it
+    int32_t width, start_angle, end_angle, radius;
+    lv_point_t center;
+    uint8_t rounded;
+} lv_draw_arc_dsc_t;
+static inline void lv_draw_arc_dsc_init(lv_draw_arc_dsc_t *descriptor) { *descriptor = (lv_draw_arc_dsc_t) { .opa = LV_OPA_COVER }; }
+static inline void lv_draw_arc(lv_layer_t *layer, const lv_draw_arc_dsc_t *descriptor) { (void) layer; (void) descriptor; }
+static inline void lv_draw_arc_get_area(int32_t x, int32_t y, uint16_t radius, int32_t start_angle, int32_t end_angle,
+                                        int32_t width, bool rounded, lv_area_t *area)
+{
+    (void) start_angle; (void) end_angle; (void) rounded;   /* the whole ring's box: a superset of the swept part */
+    *area = (lv_area_t) { x - radius, y - radius, x + radius, y + radius };
+    lv_area_increase(area, width, width);
+}
+#define LV_TRIGO_SHIFT 15
+int16_t lv_trigo_sin(int16_t angle);
+static inline lv_color_t lv_obj_get_style_arc_color_filtered(const lv_obj_t *object, lv_part_t part) { (void) object; (void) part; return (lv_color_t) { 0 }; }
+static inline lv_opa_t lv_obj_get_style_arc_opa(const lv_obj_t *object, lv_part_t part) { (void) object; (void) part; return LV_OPA_COVER; }
+static inline lv_opa_t lv_obj_get_style_opa_recursive(const lv_obj_t *object, lv_part_t part) { (void) object; (void) part; return LV_OPA_COVER; }
+static inline void lv_obj_set_scroll_chain(lv_obj_t *object, bool on) { (void) object; (void) on; }
+#define LV_OBJ_CLASS_EDITABLE_TRUE 1
+
 #include "lv_obj_struct.h"   /* last: its fields use the types above */
