@@ -404,13 +404,13 @@
   },
   "lumilang/engine/lumilang_dump.c::84173b7248": {
    "file": "lumilang/engine/lumilang_dump.c",
-   "line": 450,
+   "line": 452,
    "lines": 23,
    "words": 267
   },
   "lumilang/engine/lumilang_dump.c::87e6abbaf2": {
    "file": "lumilang/engine/lumilang_dump.c",
-   "line": 67,
+   "line": 69,
    "lines": 10,
    "words": 127
   },
@@ -440,13 +440,13 @@
   },
   "lumilang/include/lumilang_debug.h::0871f5f8ec": {
    "file": "lumilang/include/lumilang_debug.h",
-   "line": 104,
+   "line": 106,
    "lines": 10,
    "words": 137
   },
   "lumilang/include/lumilang_debug.h::79d3ad393c": {
    "file": "lumilang/include/lumilang_debug.h",
-   "line": 83,
+   "line": 85,
    "lines": 8,
    "words": 101
   },
@@ -468,11 +468,11 @@
    "lines": 90,
    "words": 801
   },
-  "lumilang/include/luminode.h::bf249b1319": {
+  "lumilang/include/luminode.h::6c5f5f9bb0": {
    "file": "lumilang/include/luminode.h",
    "line": 131,
    "lines": 18,
-   "words": 214
+   "words": 213
   },
   "lumilang/render_harness/dither.c::bb2f719350": {
    "file": "lumilang/render_harness/dither.c",

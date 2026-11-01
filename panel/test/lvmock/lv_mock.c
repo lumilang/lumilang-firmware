@@ -166,10 +166,13 @@ void lv_mem_monitor(lv_mem_monitor_t *m)
 
 /* -------------------------------------------------------------- objects --- */
 
+static void margin_forget(const lv_obj_t *object);
+
 static lv_obj_t *make_sized(lv_obj_t *parent, const char *cls, size_t size)
 {
     lv_obj_t *o = calloc(1, size > sizeof(*o) ? size : sizeof(*o));   // namecheck: ok the mock's object, `o` as in every function around it
     if (!o) { fprintf(stderr, "lvmock: out of host memory\n"); abort(); }
+    margin_forget(o);   /* a new object at a freed one's address */
     o->cls = cls;
     o->serial = ++s_serial;
     o->font = NULL;
@@ -684,6 +687,41 @@ void lv_obj_set_style_pad_right(lv_obj_t *o, int32_t v, lv_style_selector_t s)
 { if (o && s == LV_PART_MAIN) o->pad_right = v; }
 void lv_obj_set_style_pad_row(lv_obj_t *o, int32_t v, lv_style_selector_t s)
 { if (o && s == LV_PART_MAIN) o->pad_row = v; }
+/* Margins live beside the object: a refusal test counts an object's bytes against a real picture's. */
+static struct { const lv_obj_t *object; int32_t side[4]; } s_margins[64];
+static int32_t *margin_of(const lv_obj_t *object, bool create)
+{
+    for (unsigned slot = 0; slot < sizeof s_margins / sizeof s_margins[0]; slot++) {
+        if (s_margins[slot].object == object || (create && !s_margins[slot].object)) {
+            s_margins[slot].object = object;
+            return s_margins[slot].side;
+        }
+    }
+    return NULL;
+}
+static void margin_forget(const lv_obj_t *object)
+{
+    int32_t *sides = margin_of(object, false);
+    if (sides) { memset(sides, 0, sizeof s_margins[0].side); s_margins[(size_t) ((char *) sides - (char *) s_margins) / sizeof s_margins[0]].object = NULL; }
+}
+static void set_margin(lv_obj_t *object, int side, int32_t value, lv_style_selector_t selector)
+{
+    int32_t *sides = object && selector == LV_PART_MAIN ? margin_of(object, true) : NULL;
+    if (sides) sides[side] = value;
+}
+static int32_t get_margin(const lv_obj_t *object, int side)
+{
+    const int32_t *sides = margin_of(object, false);
+    return sides ? sides[side] : 0;
+}
+void lv_obj_set_style_margin_top(lv_obj_t *object, int32_t value, lv_style_selector_t selector) { set_margin(object, 0, value, selector); }
+void lv_obj_set_style_margin_right(lv_obj_t *object, int32_t value, lv_style_selector_t selector) { set_margin(object, 1, value, selector); }
+void lv_obj_set_style_margin_bottom(lv_obj_t *object, int32_t value, lv_style_selector_t selector) { set_margin(object, 2, value, selector); }
+void lv_obj_set_style_margin_left(lv_obj_t *object, int32_t value, lv_style_selector_t selector) { set_margin(object, 3, value, selector); }
+int32_t lv_obj_get_style_margin_top(const lv_obj_t *object, lv_style_selector_t selector) { (void) selector; return get_margin(object, 0); }
+int32_t lv_obj_get_style_margin_right(const lv_obj_t *object, lv_style_selector_t selector) { (void) selector; return get_margin(object, 1); }
+int32_t lv_obj_get_style_margin_bottom(const lv_obj_t *object, lv_style_selector_t selector) { (void) selector; return get_margin(object, 2); }
+int32_t lv_obj_get_style_margin_left(const lv_obj_t *object, lv_style_selector_t selector) { (void) selector; return get_margin(object, 3); }
 /* The setter beside its getter, which had none.
  *
  * Nothing in the host build was broken by the gap - net_console.c is the only

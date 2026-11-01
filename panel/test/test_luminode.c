@@ -71,8 +71,13 @@ static void check_node_value(const luminode_doc_t *d, uint16_t f, const char *cs
     uint32_t want = 0;
     if (raw == LUMINODE_STRING_HEX) {
         want = (uint32_t) strtoul(cs + 1, NULL, 16);
-    } else if (raw == LUMINODE_STRING_PCT) {
-        want = (uint32_t) atoi(cs);
+    } else if (raw == LUMINODE_STRING_PCT) {   /* hundredths of a percent */
+        const char *cursor = cs;
+        unsigned scale = 100;
+        for (; *cursor >= '0' && *cursor <= '9'; cursor++) want = want * 10u + (unsigned) (*cursor - '0');
+        want *= 100u;
+        if (*cursor == '.')
+            for (cursor++; *cursor >= '0' && *cursor <= '9' && scale > 1; cursor++) want += (unsigned) (*cursor - '0') * (scale /= 10);
     } else {
         unsigned scale = 1000;
         const char *p = cs;
@@ -536,7 +541,12 @@ static void vocabularies(void)
         { "{\"width\":\"mm\"}",        LUMIVV_FREE },
         { "{\"width\":\"14m\"}",       LUMIVV_FREE },
         { "{\"width\":\"14mmm\"}",     LUMIVV_FREE },
-        { "{\"width\":\"1.5%\"}",      LUMIVV_FREE },   /* no fraction on per cent */
+        { "{\"width\":\"1.5%\"}",      LUMIVV_PCT },    /* hundredths of a per cent */
+        { "{\"width\":\"33.33%\"}",    LUMIVV_PCT },
+        { "{\"width\":\"1.555%\"}",    LUMIVV_FREE },   /* no third decimal */
+        { "{\"width\":\"100.5%\"}",    LUMIVV_FREE },   /* past the whole */
+        { "{\"width\":\"100.00%\"}",   LUMIVV_PCT },
+        { "{\"width\":\"0.01%\"}",     LUMIVV_PCT },
         { "{\"width\":\"100\"}",       LUMIVV_PX },
         { "{\"width\":\"12x\"}",       LUMIVV_FREE },
         /* hex colour, from the generated digit count */
@@ -1812,6 +1822,8 @@ static void packed_points(void)
 {
     start("packed_points");
     packed_case("{\"points\":[[0,0],[100,50],[12.5,33.33],[7,0.1]],\"id\":\"x\"}", 4, true);
+    packed_case("{\"points\":[[\"\",\"\"]],\"id\":\"x\"}", 0, false);           /* text, no coordinate */
+    packed_case("{\"points\":[[\"50\",\"50\"]],\"id\":\"x\"}", 0, false);       /* a quoted number */
     packed_case("{\"points\":[[1,2]],\"id\":\"x\"}", 1, false);
     packed_case("{\"points\":[[0,0],[101,5]],\"id\":\"x\"}", 0, false);          /* past 100 */
     packed_case("{\"points\":[[0,0],[-1,5]],\"id\":\"x\"}", 0, false);           /* below 0 */

@@ -1206,6 +1206,30 @@ static void a_percentage_where_a_length_belongs(void)
     ok_eq(lv_obj_get_style_pad_row(lv_obj_get_child(probe, 0), LV_PART_MAIN), 0,
           "and leaves no half-billion-pixel row gap");
 
+    /* margin: a side beats `margin`, only a flow keeps it, and a growing child's main axis refuses it. */
+    lvmock_free_measured();
+    ok_eq(lumilang_load_into(probe,
+              "{\"lumilang\":1,\"root\":{\"type\":\"col\",\"children\":[{\"type\":\"box\",\"margin\":3,\"margin_top\":7}]}}", NULL, &rep),
+          ESP_OK, "a child's margin renders");
+    ok_eq(lv_obj_get_style_margin_top(lv_obj_get_child(lv_obj_get_child(probe, 0), 0), LV_PART_MAIN), 7, "its own side beats margin");
+    ok_eq(lv_obj_get_style_margin_left(lv_obj_get_child(lv_obj_get_child(probe, 0), 0), LV_PART_MAIN), 3, "and margin fills the rest");
+    ok_eq(rep.ignored_props, 0, "and nothing is ignored");
+
+    lvmock_free_measured();
+    ok_eq(lumilang_load_into(probe,
+              "{\"lumilang\":1,\"root\":{\"type\":\"box\",\"children\":[{\"type\":\"box\",\"margin\":5}]}}", NULL, &rep),
+          ESP_OK, "a margin in a box renders");
+    ok_eq(rep.ignored_props, 1, "and is counted as ignored");
+    ok_eq(lv_obj_get_style_margin_left(lv_obj_get_child(lv_obj_get_child(probe, 0), 0), LV_PART_MAIN), 0, "and sets nothing");
+
+    lvmock_free_measured();
+    ok_eq(lumilang_load_into(probe,
+              "{\"lumilang\":1,\"root\":{\"type\":\"row\",\"children\":[{\"type\":\"box\",\"grow\":1,\"margin_left\":5,\"margin_top\":4}]}}", NULL, &rep),
+          ESP_OK, "a growing child's margin renders");
+    ok_eq(rep.ignored_props, 1, "and its main axis is counted as ignored");
+    ok_eq(lv_obj_get_style_margin_left(lv_obj_get_child(lv_obj_get_child(probe, 0), 0), LV_PART_MAIN), 0, "that side is dropped");
+    ok_eq(lv_obj_get_style_margin_top(lv_obj_get_child(lv_obj_get_child(probe, 0), 0), LV_PART_MAIN), 4, "the cross axis stays");
+
     /* The three style lengths, which had the same two return domains. */
     lvmock_free_measured();
     ok_eq(lumilang_load_into(probe,

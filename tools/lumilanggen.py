@@ -81,7 +81,7 @@ import json, sys, re, collections, subprocess, argparse, pathlib, fnmatch
 #   LUMIC_NAME         carries nothing - the span IS the value, and whether it is a
 #                   well-formed name is lumilangcheck's question, so no recogniser
 PATTERN_CLASS = {
-    r"^(100|[1-9][0-9]?)%$":       "LUMIC_PCT",
+    r"^(100|[1-9]?[0-9])(\.[0-9]{1,2})?%$": "LUMIC_PCT",
     r"^[0-9]+(\.[0-9]+)?mm$":      "LUMIC_MM",
     r"^#[0-9a-fA-F]{6}$":          "LUMIC_HEX",
     r"^[a-z][a-z0-9_.]{0,31}$":    "LUMIC_NAME",
