@@ -28,6 +28,7 @@
 #include "esp_timer.h"
 
 #include "panel.h"
+#include "panel_mqtt_core.h"
 #include "panel_ota_mqtt.h"
 #include "plug.h"
 #include "plug_request.h"       /* plug_request_id_ok() - one rule, both directions */
@@ -84,9 +85,7 @@ static struct {
 
     /* The chunk now arriving: its four-byte offset prefix, assembled across
      * fragments exactly as panel_ota_mqtt.c's do_data() already does. */
-    uint8_t  pre[4];
-    int      pren;
-    bool     placed;
+    mqtt_core_chunk_t chunk;
 
     char    *text;              /* heap, one text message long, while it arrives */
     size_t   textcap;
@@ -434,8 +433,7 @@ static void do_begin(const char *json)
     snprintf(s.plugin_id, sizeof(s.plugin_id), "%s", id);
     s.touched_us = now;
     s.complained_us = 0;
-    s.pren = 0;
-    s.placed = false;
+    mqtt_core_chunk_reset(&s.chunk);
 
     say("begin: %u bytes -> pluginfs '%s', version %s",
         (unsigned) size, s.plugin_id, version);
@@ -451,28 +449,13 @@ static void do_data(const char *d, int n, int off, int total)
     }
     s.touched_us = esp_timer_get_time();
 
-    if (total < 4) {
-        say("refused: a data message of %d bytes carries no offset", total);
-        drop_active();
-        return;
-    }
-
-    if (off == 0) {
-        s.pren = 0;
-        s.placed = false;
-    }
-    uint32_t at;
-    if (!panel_ota_mqtt_read_prefix(s.pre, &s.pren, &d, &n, &at)) {
+    mqtt_core_chunk_status_t status = mqtt_core_chunk(&s.chunk, &d, &n, off, total, fs->session.written, say);
+    if (status == MQTT_CORE_CHUNK_WAIT) {
         return;                 /* still assembling the prefix; more to come */
     }
-    if (!s.placed) {
-        if (at != fs->session.written) {
-            say("refused: chunk declares offset %u, expected %u",
-                (unsigned) at, (unsigned) fs->session.written);
-            drop_active();
-            return;
-        }
-        s.placed = true;
+    if (status == MQTT_CORE_CHUNK_REFUSED) {
+        drop_active();
+        return;
     }
     if (n > 0) {
         /* pluginfs_write_chunk() leaves the session open on every error it
@@ -620,23 +603,12 @@ void panel_plug_mqtt_bind(const char *device_id, panel_plug_mqtt_say_t answer, v
 
 /* Which verb `verb`/`vn` (already known to be inside our own dn/plug/
  * subtree) names, or ST_NONE if it is not one of our four. @req PLG-48 */
-static int match_verb(const char *verb, int vn)
-{
-    if (vn == 5 && !memcmp(verb, "begin", 5))  { return ST_BEGIN; }
-    if (vn == 4 && !memcmp(verb, "data", 4))   { return ST_DATA; }
-    if (vn == 3 && !memcmp(verb, "end", 3))    { return ST_END; }
-    if (vn == 6 && !memcmp(verb, "remove", 6)) { return ST_REMOVE; }
-    return ST_NONE;
-}
+/* In the order of the ST_ ids after ST_NONE. */
+static const char *const VERBS[] = {"begin", "data", "end", "remove"};
 
 static const char *verb_name(int stream)
 {
-    switch (stream) {
-    case ST_BEGIN:  return "begin";
-    case ST_END:    return "end";
-    case ST_REMOVE: return "remove";
-    default:        return "?";
-    }
+    return VERBS[stream - ST_BEGIN];
 }
 
 /* Handles one fragment of the begin/end/remove (text) verbs: assembles it,
@@ -711,12 +683,11 @@ bool panel_plug_mqtt_data(const char *topic, int topic_len,
         return false;
     }
     if (offset == 0) {
-        s.stream = ST_NONE;
-        if (!topic || topic_len <= (int) s.basen
-            || memcmp(topic, s.base, s.basen)) {
+        int routed = mqtt_core_route(s.base, s.basen, VERBS, (int) (sizeof VERBS / sizeof *VERBS), topic, topic_len);
+        s.stream = routed > 0 ? routed : ST_NONE;
+        if (routed < 0) {
             return false;
         }
-        s.stream = match_verb(topic + s.basen, topic_len - (int) s.basen);
         if (s.stream == ST_NONE) {
             complain("unknown verb under dn/plug/");
             return true;

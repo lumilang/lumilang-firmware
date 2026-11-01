@@ -79,6 +79,7 @@
  * write_bytes().
  */
 #include "panel_ota_mqtt.h"
+#include "panel_mqtt_core.h"
 
 #include <stdint.h>
 #include <string.h>
@@ -278,9 +279,7 @@ static struct {
     /* The chunk now arriving: its four-byte offset prefix, assembled across
      * fragments because nothing guarantees the first fragment is four bytes
      * long, and whether that offset has been checked yet. */
-    uint8_t  pre[4];
-    int      pren;
-    bool     placed;
+    mqtt_core_chunk_t chunk;
 
     /* The image's own first bytes, read once, in flight. Aligned so the two
      * structs can be read in place instead of copied onto a task stack that
@@ -442,8 +441,7 @@ static void drop(const char *why)
     s.declared = 0;
     s.peekn = 0;
     s.peeked = false;
-    s.pren = 0;
-    s.placed = false;
+    mqtt_core_chunk_reset(&s.chunk);
     ota_screen_failed(why);
     /* Last, and only once we are certain we are done with the partition: this
      * is what lets panel_ota.c's watch task install from the store again. */
@@ -757,8 +755,7 @@ static void do_begin(const char *json)
     s.last_report = 0;
     s.peekn = 0;
     s.peeked = false;
-    s.pren = 0;
-    s.placed = false;
+    mqtt_core_chunk_reset(&s.chunk);
     s.touched_us = now;
     s.complained_us = 0;
     memcpy(s.want, want, sizeof(s.want));
@@ -779,46 +776,22 @@ static void do_data(const char *d, int n, int off, int total)
     s.touched_us = esp_timer_get_time();
     panel_agent_control_note("OTA");   /* @req DEV-41: a push can outlast the control period */
 
-    if (total < 4) {
-        /* Nothing to place it by. Refused rather than dropped: a chunk this
-         * short cannot be the next 4 KB of an image, and silently skipping it
-         * would desynchronise the stream in the one way the offset prefix
-         * exists to make impossible. */
-        say("refused: a data message of %d bytes carries no offset", total);
-        drop("a chunk arrived without an offset");
-        return;
-    }
-
-    /* A new PUBLISH: a new chunk, so a new four-byte offset to read. */
-    if (off == 0) {
-        s.pren = 0;
-        s.placed = false;
-    }
-    uint32_t at;
-    if (!panel_ota_mqtt_read_prefix(s.pre, &s.pren, &d, &n, &at)) {
+    /* The prefix, the offset check (a gap or a repeat is refused: esp_ota_write() is sequential-only and QoS 1 makes a
+     * repeat legitimate, which is why the offset is on the wire) and what is left of the chunk. */
+    mqtt_core_chunk_status_t status = mqtt_core_chunk(&s.chunk, &d, &n, off, total, s.written, say);
+    if (status == MQTT_CORE_CHUNK_WAIT) {
         return;                 /* still assembling the prefix; more to come */
     }
-    if (!s.placed) {
-        if (at != s.written) {
-            /* A gap or a repeat. esp_ota_write() is sequential-only, so
-             * there is nothing sensible to do with either: writing it would
-             * put these bytes at the wrong address and the digest at the end
-             * would be the only thing that noticed, after a megabyte. QoS 1
-             * makes a repeat legitimate rather than exceptional, which is
-             * exactly why the offset is on the wire at all. */
-            say("refused: chunk declares offset %u, expected %u",
-                (unsigned) at, (unsigned) s.written);
-            drop("a chunk arrived out of order");
-            return;
-        }
-        if ((uint64_t) s.written + (uint64_t) (total - 4) > s.declared) {
-            say("refused: chunk at %u would carry the image past the %u "
-                "bytes the header promised",
-                (unsigned) at, (unsigned) s.declared);
-            drop("more bytes than the header promised");
-            return;
-        }
-        s.placed = true;
+    if (status == MQTT_CORE_CHUNK_REFUSED) {
+        drop(total < 4 ? "a chunk arrived without an offset" : "a chunk arrived out of order");
+        return;
+    }
+    if (status == MQTT_CORE_CHUNK_FIRST && (uint64_t) s.written + (uint64_t) (total - 4) > s.declared) {
+        say("refused: chunk at %u would carry the image past the %u "
+            "bytes the header promised",
+            (unsigned) s.written, (unsigned) s.declared);
+        drop("more bytes than the header promised");
+        return;
     }
     if (n > 0) {
         write_bytes(d, n);
@@ -902,15 +875,12 @@ static void do_end(const char *verb)
 
 /* --------------------------------------------------------------- the router */
 
+/* In the order of the ST_ ids after ST_NONE. */
+static const char *const VERBS[] = {"begin", "data", "end", "approve", "revoke"};
+
 static const char *verb_name(int stream)
 {
-    switch (stream) {
-    case ST_BEGIN:   return "begin";
-    case ST_DATA:    return "data";
-    case ST_APPROVE: return "approve";
-    case ST_REVOKE:  return "revoke";
-    default:         return "end";
-    }
+    return VERBS[stream - ST_BEGIN];
 }
 
 bool panel_ota_mqtt_available(void) { return true; }
@@ -968,37 +938,21 @@ bool panel_ota_mqtt_data(const char *topic, int topic_len,
      * strndup() the topic per message, out of the heap this path is short
      * of. So the routing decision is made once and remembered. */
     if (offset == 0) {
-        s.stream = ST_NONE;
-        if (!topic || topic_len <= (int) s.basen
-            || memcmp(topic, s.base, s.basen)) {
+        int routed = mqtt_core_route(s.base, s.basen, VERBS, (int) (sizeof VERBS / sizeof *VERBS), topic, topic_len);
+        s.stream = routed > 0 ? routed : ST_NONE;
+        if (routed < 0) {
             return false;
         }
-        const char *verb = topic + s.basen;
-        int vn = topic_len - (int) s.basen;
-        if (vn == 5 && !memcmp(verb, "begin", 5)) {
-            s.stream = ST_BEGIN;
-            s.textn = 0;
-            s.text_over = false;
-        } else if (vn == 4 && !memcmp(verb, "data", 4)) {
-            s.stream = ST_DATA;
-        } else if (vn == 3 && !memcmp(verb, "end", 3)) {
-            s.stream = ST_END;
-            s.textn = 0;
-            s.text_over = false;
-        } else if (vn == 7 && !memcmp(verb, "approve", 7)) {
-            s.stream = ST_APPROVE;
-            s.textn = 0;
-            s.text_over = false;
-        } else if (vn == 6 && !memcmp(verb, "revoke", 6)) {
-            s.stream = ST_REVOKE;
-            s.textn = 0;
-            s.text_over = false;
-        } else {
+        if (s.stream == ST_NONE) {
             /* Inside our subtree and not a verb we have. Said once rather
              * than ignored: a typo in a topic is otherwise indistinguishable
              * from a device that is not listening. */
             complain("unknown verb under dn/ota/");
             return true;
+        }
+        if (s.stream != ST_DATA) {
+            s.textn = 0;
+            s.text_over = false;
         }
     }
     switch (s.stream) {
