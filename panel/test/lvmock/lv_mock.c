@@ -583,9 +583,23 @@ void lv_obj_get_scroll_end(lv_obj_t *object, lv_point_t *end) { end->x = lv_obj_
 int32_t lv_obj_get_scroll_bottom(lv_obj_t *o) { (void) o; return 0; }
 int32_t lv_obj_get_scroll_right(lv_obj_t *o) { (void) o; return 0; }
 /* An identity per kind, never dereferenced: lumilang.c keys a node by it (HA-2). */
-const lv_obj_class_t *lv_obj_get_class(const lv_obj_t *object)
+/* A class made by lv_obj_class_create_obj() is its own; one of the mock's kinds answers a class record of that name, one per
+ * name and always the same, so lumilang.c can key by it and a LumiLang class check (`event_cb`) finds none set. */
+const lv_obj_class_t *lv_obj_get_class(const lv_obj_t *o)   // namecheck: ok LVGL's own API, as the mock declares it
 {
-    return object ? object->own_class ? object->own_class : (const lv_obj_class_t *) (const void *) object->cls : NULL;
+    static const lv_obj_class_t *const known[] = { &lv_obj_class, &lv_label_class, &lv_arc_class, &lv_slider_class,
+                                                   &lv_switch_class, &lv_bar_class, &lv_image_class };
+    static lv_obj_class_t other[16];
+    if (!o) return NULL;
+    if (o->own_class) return o->own_class;
+    for (size_t i = 0; i < sizeof known / sizeof known[0]; i++)   // namecheck: ok LVGL's own API, as the mock declares it
+        if (!strcmp(known[i]->name, o->cls)) return known[i];
+    for (size_t i = 0; i < sizeof other / sizeof other[0]; i++) {   // namecheck: ok LVGL's own API, as the mock declares it
+        if (!other[i].name) other[i].name = o->cls;
+        if (!strcmp(other[i].name, o->cls)) return &other[i];
+    }
+    fprintf(stderr, "lvmock: too many object kinds\n");
+    abort();
 }
 lv_dir_t lv_obj_get_scroll_dir(const lv_obj_t *o) { return o ? o->scroll_dir : 0; }
 
@@ -1099,7 +1113,13 @@ int32_t lv_arc_get_max_value(lv_obj_t *o) { return o ? o->arc_max : 100; }
 void lv_arc_set_value(lv_obj_t *o, int32_t v) { if (o) o->value = v; }
 void lv_slider_set_range(lv_obj_t *o, int32_t lo, int32_t hi) { (void) o; (void) lo; (void) hi; }
 void lv_slider_set_value(lv_obj_t *o, int32_t v, bool a) { (void) a; if (o) o->value = v; }
-int32_t lv_bar_get_value(const lv_obj_t *o)    { return o ? o->value : 0; }
+/* A bar lumilang_bar.inc made reads from its own record (the value follows the lv_obj_t, asserted there); the mock's, from the mock. */
+typedef struct { lv_obj_t base; int32_t value; } lvm_bar_view_t;
+int32_t lv_bar_get_value(const lv_obj_t *o)   // namecheck: ok LVGL's own API, as the mock declares it
+{
+    if (o && o->own_class && !strcmp(o->own_class->name, "bar")) return ((const lvm_bar_view_t *) o)->value;
+    return o ? o->value : 0;
+}
 int32_t lv_arc_get_value(const lv_obj_t *o)    { return o ? o->value : 0; }
 int32_t lv_slider_get_value(const lv_obj_t *o) { return o ? o->value : 0; }
 
@@ -1294,3 +1314,13 @@ void lv_obj_send_event(lv_obj_t *object, int code, void *parameter)
 }
 
 lv_state_t lv_event_get_prev_state(lv_event_t *e) { (void) e; return 0; }   // namecheck: ok LVGL's own API, as the mock declares it
+
+bool lv_obj_has_class(const lv_obj_t *o, const lv_obj_class_t *cls) { return lv_obj_check_type(o, cls); }   // namecheck: ok LVGL's own API, as the mock declares it
+
+/* The class that states it decides; an object of a class that says nothing takes its base class's answer. */
+bool lv_obj_is_editable(const lv_obj_t *o)   // namecheck: ok LVGL's own API, as the mock declares it
+{
+    for (const lv_obj_class_t *k = o ? o->own_class : NULL; k; k = k->base_class)   // namecheck: ok LVGL's own API, as the mock declares it
+        if (k->editable != 0) return k->editable == 1;
+    return false;
+}

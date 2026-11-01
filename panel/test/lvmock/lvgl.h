@@ -209,7 +209,7 @@ typedef enum { LV_INDEV_STATE_RELEASED, LV_INDEV_STATE_PRESSED } lv_indev_state_
 typedef enum {
     LV_EVENT_ALL = 0,
     LV_EVENT_CLICKED = 1, LV_EVENT_LONG_PRESSED, LV_EVENT_VALUE_CHANGED,
-    LV_EVENT_SCROLL, LV_EVENT_SCROLL_BEGIN, LV_EVENT_SCROLL_END, LV_EVENT_DELETE, LV_EVENT_DRAW_MAIN,
+    LV_EVENT_DRAW_TASK_ADDED, LV_EVENT_SCROLL, LV_EVENT_SCROLL_BEGIN, LV_EVENT_SCROLL_END, LV_EVENT_DELETE, LV_EVENT_DRAW_MAIN,
     LV_EVENT_REFR_EXT_DRAW_SIZE,
     /* @req UI-43 - a line's own box-resize trigger
      * (line_pt_expr_resize_cb(), lumilang_style.inc). Nothing here runs a
@@ -710,6 +710,11 @@ typedef enum { LV_RESULT_INVALID = 0, LV_RESULT_OK } lv_result_t;
 static inline lv_result_t lv_obj_event_base(const lv_obj_class_t *cls, lv_event_t *e) { (void) cls; (void) e; return LV_RESULT_OK; }   // namecheck: ok LVGL's own API, as the mock declares it
 void *lv_event_get_current_target(lv_event_t *e);   // namecheck: ok LVGL's own API, as the mock declares it
 static inline void lv_area_increase(lv_area_t *a, int32_t w, int32_t h) { a->x1 -= w; a->y1 -= h; a->x2 += w; a->y2 += h; }   // namecheck: ok LVGL's own API, as the mock declares it
+static inline bool lv_area_is_in(const lv_area_t *inner, const lv_area_t *outer, int32_t radius)
+{
+    (void) radius;   /* the mock has no rounded-corner test: a box inside is inside */
+    return inner->x1 >= outer->x1 && inner->x2 <= outer->x2 && inner->y1 >= outer->y1 && inner->y2 <= outer->y2;
+}
 static inline bool lv_area_is_on(const lv_area_t *a, const lv_area_t *b)   // namecheck: ok LVGL's own API, as the mock declares it
 {
     return a->x1 <= b->x2 && a->x2 >= b->x1 && a->y1 <= b->y2 && a->y2 >= b->y1;
@@ -730,9 +735,24 @@ typedef struct { lv_grad_stop_t stops[2]; lv_grad_dir_t dir; } lv_grad_dsc_t;
 typedef struct {
     struct { lv_layer_t *layer; } base;
     lv_color_t bg_color; lv_opa_t bg_opa; int32_t radius; lv_grad_dsc_t bg_grad;
+    lv_opa_t outline_opa, shadow_opa, bg_image_opa; const void *bg_image_src;   // namecheck: ok LVGL's own API, as the mock declares it
     lv_color_t border_color; lv_opa_t border_opa; int32_t border_width; lv_border_side_t border_side;
 } lv_draw_rect_dsc_t;
 void lv_draw_rect_dsc_init(lv_draw_rect_dsc_t *d);
+/* A layer of its own, a mask over it, and its blit: the mock draws nothing, so these only take their arguments. */
+typedef struct { lv_area_t area; int32_t radius; } lv_draw_mask_rect_dsc_t;
+typedef struct { const void *src; } lv_draw_image_dsc_t;
+static inline lv_layer_t *lv_draw_layer_create(lv_layer_t *parent, int format, const lv_area_t *area) { (void) format; (void) area; return parent; }
+static inline void lv_draw_mask_rect_dsc_init(lv_draw_mask_rect_dsc_t *d) { d->area = (lv_area_t) { 0, 0, 0, 0 }; d->radius = 0; }   // namecheck: ok LVGL's own API, as the mock declares it
+static inline void lv_draw_mask_rect(lv_layer_t *layer, const lv_draw_mask_rect_dsc_t *d) { (void) layer; (void) d; }   // namecheck: ok LVGL's own API, as the mock declares it
+static inline void lv_draw_image_dsc_init(lv_draw_image_dsc_t *d) { d->src = NULL; }   // namecheck: ok LVGL's own API, as the mock declares it
+static inline void lv_draw_layer(lv_layer_t *layer, const lv_draw_image_dsc_t *d, const lv_area_t *area) { (void) layer; (void) d; (void) area; }   // namecheck: ok LVGL's own API, as the mock declares it
+static inline int32_t lv_obj_get_style_transform_width(const lv_obj_t *o, lv_part_t part) { (void) o; (void) part; return 0; }   // namecheck: ok LVGL's own API, as the mock declares it
+static inline int32_t lv_obj_get_style_transform_height(const lv_obj_t *o, lv_part_t part) { (void) o; (void) part; return 0; }   // namecheck: ok LVGL's own API, as the mock declares it
+#define LV_MIN4(a, b, c, d) LV_MIN(LV_MIN(a, b), LV_MIN(c, d))
+#define LV_CLAMP(lo, v, hi) ((v) < (lo) ? (lo) : (v) > (hi) ? (hi) : (v))
+bool lv_obj_has_class(const lv_obj_t *o, const lv_obj_class_t *cls);   // namecheck: ok LVGL's own API, as the mock declares it
+bool lv_obj_is_editable(const lv_obj_t *o);   // namecheck: ok LVGL's own API, as the mock declares it
 static inline void lv_obj_init_draw_rect_dsc(lv_obj_t *o, lv_part_t part, lv_draw_rect_dsc_t *d) { (void) o; (void) part; (void) d; }   // namecheck: ok LVGL's own API, as the mock declares it
 void lv_draw_rect(lv_layer_t *layer, const lv_draw_rect_dsc_t *d, const lv_area_t *a);
 /* A text field and the keyboard draw their own text (lumilang_input.inc, UI-106). */
