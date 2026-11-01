@@ -386,7 +386,7 @@ void arm_update(int step)
 
 static lv_obj_t *find_by_id(lv_obj_t *o, const char *id)
 {
-    const char *name = (const char *) lv_obj_get_user_data(o);
+    const char *name = lumilang_obj_id(o);
     if (name && !strcmp(name, id)) return o;
     uint32_t n = lv_obj_get_child_count(o);
     for (uint32_t i = 0; i < n; i++) {

@@ -443,7 +443,7 @@ static const lv_image_dsc_t *host_icon_get(const char *name, size_t n, lumilang_
  * synthesising a drag. */
 static lv_obj_t *find_by_id(lv_obj_t *o, const char *id)
 {
-    const char *name = (const char *) lv_obj_get_user_data(o);
+    const char *name = lumilang_obj_id(o);
     if (name && !strcmp(name, id)) return o;
     uint32_t n = lv_obj_get_child_count(o);
     for (uint32_t i = 0; i < n; i++) {
@@ -1035,7 +1035,7 @@ static void xform_start(lv_obj_t *obj, const xform_kind_t *x, int ms, int pct)
 
 static int xform_walk(lv_obj_t *node, const char *stem, const xform_kind_t *x, int ms, int pct)
 {
-    const char *name = lv_obj_get_user_data(node);
+    const char *name = lumilang_obj_id(node);
     int turned = name && strncmp(name, stem, strlen(stem)) == 0;
     if (turned) xform_start(node, x, ms, pct);
     uint32_t kids = lv_obj_get_child_count(node);

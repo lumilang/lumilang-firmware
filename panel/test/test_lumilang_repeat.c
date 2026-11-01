@@ -414,7 +414,7 @@ static void a_repeat_of_two_children_builds_pairs_in_place(void)
         return;
     }
     for (int k = 0; k < 4; k++) {
-        const char *id = lv_obj_get_user_data(lv_obj_get_child(host, k));
+        const char *id = lumilang_obj_id(lv_obj_get_child(host, k));
         if (!id || strcmp(id, want[k])) {
             broke("child %d is '%s', want '%s'", k, id ? id : "(none)", want[k]);
             return;

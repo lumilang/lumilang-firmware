@@ -151,7 +151,7 @@ static esp_err_t render(const char *doc, const char *state)
 static lv_obj_t *by_id(lv_obj_t *root, const char *id)
 {
     if (!root) return NULL;
-    const char *u = (const char *) lv_obj_get_user_data(root);
+    const char *u = lumilang_obj_id(root);
     if (u && !strcmp(u, id)) return root;
     uint32_t n = lv_obj_get_child_count(root);
     for (uint32_t i = 0; i < n; i++) {
@@ -167,7 +167,7 @@ static lv_obj_t *by_id(lv_obj_t *root, const char *id)
 static const void *id_slot(lv_obj_t *root, const char *id)
 {
     lv_obj_t *o = by_id(root, id);
-    return o ? lv_obj_get_user_data(o) : NULL;
+    return o ? lumilang_obj_id(o) : NULL;
 }
 
 static const char *tap_of(lv_obj_t *o)
@@ -441,7 +441,7 @@ static void a_name_is_stored_once(void)
           "a node whose note repeats its id renders");
     lv_obj_t *o = by_id(probe, "dup");
     ok(o != NULL, "and the id reached the widget");
-    ok(o && (const void *) lumilang_node_note(o) == (const void *) lv_obj_get_user_data(o),
+    ok(o && (const void *) lumilang_node_note(o) == (const void *) lumilang_obj_id(o),
        "the note and the id are one arena slot, not two copies");
 
     /* Only an escaped string is decoded into the arena; a plain one is the
@@ -450,7 +450,7 @@ static void a_name_is_stored_once(void)
                  "\"text\":\"x\",\"note\":\"\\u0065sc\"}}", NULL), ESP_OK,
           "a node whose escaped note repeats its escaped id renders");
     o = by_id(probe, "esc");
-    ok(o && (const void *) lumilang_node_note(o) == (const void *) lv_obj_get_user_data(o),
+    ok(o && (const void *) lumilang_node_note(o) == (const void *) lumilang_obj_id(o),
        "a decoded name already in the arena is returned, not copied again");
 }
 

@@ -58,7 +58,7 @@ static void add(char *buf, const char *fmt, ...)
 /* Every widget under `o` in order: its id, its tap, change and hold verbs, and what a drag on it writes. */
 static void tree(lv_obj_t *o, char *buf)
 {
-    const char *tap = NULL, *chg = NULL, *hold = lumilang_node_hold_verb(o), *id = lv_obj_get_user_data(o);
+    const char *tap = NULL, *chg = NULL, *hold = lumilang_node_hold_verb(o), *id = lumilang_obj_id(o);
     char drag[96] = "-";
     lumilang_node_verbs(o, &tap, &chg);
     lumilang_drag_debug(o, drag, sizeof drag);
@@ -74,7 +74,7 @@ static void on_value(const char *verb, const char *from, double v) { add(s_taps,
 #define TAPS 64
 static int ids_under(lv_obj_t *o, char (*ids)[48], int n)
 {
-    const char *id = lv_obj_get_user_data(o);
+    const char *id = lumilang_obj_id(o);
     if (id && n < TAPS) snprintf(ids[n++], sizeof ids[0], "%s", id);
     for (uint32_t i = 0; i < lv_obj_get_child_count(o); i++) n = ids_under(lv_obj_get_child(o, i), ids, n);
     return n;

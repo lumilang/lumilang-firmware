@@ -109,7 +109,7 @@ static void pump_ms(int32_t ms)
  */
 static lv_obj_t *by_id(lv_obj_t *o, const char *id)
 {
-    const char *name = (const char *) lv_obj_get_user_data(o);
+    const char *name = lumilang_obj_id(o);
     if (name && !strcmp(name, id)) {
         return o;
     }
@@ -193,7 +193,7 @@ static int deliver_key(cJSON *run, const char *which, int32_t hold, int32_t afte
             f = lv_group_get_focused(lv_indev_get_group(in));
         }
     }
-    const char *n = f ? lv_obj_get_user_data(f) : NULL;
+    const char *n = f ? lumilang_obj_id(f) : NULL;
     snprintf(hit, hitn, "%s", n ? n : "");
     return 0;
 }
@@ -253,7 +253,7 @@ static int deliver_tap(const char *id, int32_t across, int32_t hold, int32_t gap
         p = pressed_obj(lv_layer_top());
     }
     if (p) {
-        const char *n = (const char *) lv_obj_get_user_data(p);
+        const char *n = lumilang_obj_id(p);
         const char *tap = NULL, *change = NULL;
         lumilang_node_verbs(p, &tap, &change);
         snprintf(hit, hitn, "%s", n ? n : "");
@@ -320,7 +320,7 @@ static int deliver_drag(const char *id, int32_t sx, int32_t sy,
         p = pressed_obj(lv_layer_top());
     }
     if (p) {
-        const char *n = (const char *) lv_obj_get_user_data(p);
+        const char *n = lumilang_obj_id(p);
         const char *tap = NULL, *change = NULL;
         lumilang_node_verbs(p, &tap, &change);
         snprintf(hit, hitn, "%s", n ? n : "");
@@ -338,7 +338,7 @@ static int deliver_drag(const char *id, int32_t sx, int32_t sy,
             lv_indev_t *indev = lv_indev_get_next(NULL);
             lv_obj_t *s = indev ? lv_indev_get_scroll_obj(indev) : NULL;
             if (s) {
-                const char *n = (const char *) lv_obj_get_user_data(s);
+                const char *n = lumilang_obj_id(s);
                 snprintf(scrolled, scrn, "%s", n ? n : "?");
             }
         }
@@ -421,7 +421,7 @@ static int reveal(const char *id, int32_t gap,
     for (int i = 0; i < n; i++) {
         if (lv_obj_get_scroll_y(chain[i]) != was_y[i] ||
             lv_obj_get_scroll_x(chain[i]) != was_x[i]) {
-            const char *nm = (const char *) lv_obj_get_user_data(chain[i]);
+            const char *nm = lumilang_obj_id(chain[i]);
             snprintf(scrolled, scrn, "%s", nm ? nm : "?");
             break;
         }
@@ -441,7 +441,7 @@ static int reveal(const char *id, int32_t gap,
     }
 
     lv_obj_t *sc = n ? chain[0] : NULL;
-    const char *nm = sc ? (const char *) lv_obj_get_user_data(sc) : NULL;
+    const char *nm = sc ? lumilang_obj_id(sc) : NULL;
     if (any) {
         snprintf(why, whyn,
                  "'%s' is at y %d..%d, and the centre a tap would press "

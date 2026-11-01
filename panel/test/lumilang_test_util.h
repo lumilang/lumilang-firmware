@@ -120,7 +120,7 @@ static void world(void)
 
 static lv_obj_t *by_id(lv_obj_t *o, const char *id)
 {
-    const char *u = (const char *) lv_obj_get_user_data(o);
+    const char *u = lumilang_obj_id(o);
     if (u && !strcmp(u, id)) return o;
     uint32_t n = lv_obj_get_child_count(o);
     for (uint32_t i = 0; i < n; i++) {

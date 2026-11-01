@@ -106,7 +106,7 @@ static void run(const char *sid, const char *source)
 /* The tree as the mock holds it: "id:text" per labelled widget, depth first. */
 static void tree(lv_obj_t *widget, char *out, size_t room)
 {
-    const char *id = (const char *) lv_obj_get_user_data(widget);
+    const char *id = lumilang_obj_id(widget);
     const lv_obj_class_t *kind = lv_obj_get_class(widget);
     bool holds_text = lv_obj_check_type(widget, &lv_label_class) || (kind && !strcmp(kind->name, "lumilang_text"));   /* the mock's label, or LumiLang's own text */
     const char *text = holds_text ? lv_label_get_text(widget) : NULL;
