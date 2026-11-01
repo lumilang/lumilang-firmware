@@ -9,28 +9,8 @@
 #include <stdlib.h>
 #include <string.h>
 
+#include "../../main/hex_text.h"
 #include "../../main/store_url.h"   /* links from the image: panel/main in the app, loader/main in the loader */
-
-static int nibble(char c)
-{
-    if (c >= '0' && c <= '9') {
-        return c - '0';
-    }
-    c = (char) (c | 0x20);
-    return (c >= 'a' && c <= 'f') ? c - 'a' + 10 : -1;
-}
-
-static bool unhex(const char *text, size_t length, uint8_t out[32])
-{
-    for (size_t byte_index = 0; length == 64 && byte_index < 32; byte_index++) {
-        int high = nibble(text[2 * byte_index]), low = nibble(text[2 * byte_index + 1]);
-        if (high < 0 || low < 0) {
-            return false;
-        }
-        out[byte_index] = (uint8_t) (high << 4 | low);
-    }
-    return length == 64;
-}
 
 void chain_hex(const uint8_t sha[32], char out[65])
 {
@@ -107,7 +87,7 @@ static bool parse_size(chain_order_t *order, const char *value, size_t length, c
 
 static bool parse_sha256(chain_order_t *order, const char *value, size_t length, char *why, size_t why_size)
 {
-    if (!unhex(value, length, order->sha)) {
+    if (!hex_decode(value, length, order->sha, 32)) {
         REFUSE("sha256 is 64 hex characters");
     }
     order->has_sha = true;

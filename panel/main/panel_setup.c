@@ -30,6 +30,7 @@
 #include "freertos/task.h"
 
 #include "board_fp.h"
+#include "hex_text.h"
 #include "bfp_qr.h"
 #include "epd_check.h"
 #include "panel.h"
@@ -232,13 +233,6 @@ static int list_of(char *v, int *out, int max)
 
 /* ---- %XX escapes: `wifi` and `setup`'s ssid=/pass= --------------------- */
 
-static int nibble(char c)
-{
-    return c >= '0' && c <= '9' ? c - '0'
-         : c >= 'a' && c <= 'f' ? c - 'a' + 10
-         : c >= 'A' && c <= 'F' ? c - 'A' + 10 : -1;
-}
-
 static bool percent_decode(char *s)
 {
     char *out = s;
@@ -247,11 +241,11 @@ static bool percent_decode(char *s)
             *out++ = *s;
             continue;
         }
-        int hi = nibble(s[1]), lo = hi < 0 ? -1 : nibble(s[2]);
-        if (lo < 0 || (hi | lo) == 0) {
+        int high = hex_nibble(s[1]), low = high < 0 ? -1 : hex_nibble(s[2]);
+        if (low < 0 || (high | low) == 0) {
             return false;
         }
-        *out++ = (char) (hi << 4 | lo);
+        *out++ = (char) (high << 4 | low);
         s += 2;
     }
     *out = '\0';
@@ -923,7 +917,7 @@ static bool wifi_refused(const char *what, const char *note)
 static bool hex_digits(const char *s)
 {
     for (; *s; s++) {
-        if (nibble(*s) < 0) {
+        if (hex_nibble(*s) < 0) {
             return false;
         }
     }
