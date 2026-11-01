@@ -4,6 +4,7 @@
     python3 tools/ci_trace.py run JOB OUT.jsonl [--skip TEXT]...   in a lab with the job's toolchain
     python3 tools/ci_trace.py run os-e2e-web OUT.jsonl && python3 tools/ci_trace.py run os-e2e OUT.jsonl
     python3 tools/ci_trace.py table OUT.jsonl > tools/os-e2e-reads.json
+    python3 tools/ci_trace.py audit OUT.jsonl READS.json          exit 1 and list each file a step read that its entry lacks
     python3 tools/ci_trace.py selftest
 
 `run` runs each `run:` step of JOB in order, a `parallel:` block's one at a time. Before each, every
@@ -126,6 +127,33 @@ def wasm_path(lines):
     return sorted(out)
 
 
+def covers(patterns, path):
+    """True when a table entry (a file, or a two-level directory ending in /) names `path`."""
+    return any(path == pattern or (pattern.endswith("/") and path.startswith(pattern)) for pattern in patterns)
+
+
+def misses(lines, committed):
+    """[(step, path)]: a file a step read in this trace that the committed table does not name for it, i.e. a diff touching
+    only that file would not run the step. A step the table lacks is one miss with path None; a failed step is no evidence."""
+    steps = committed["steps"]
+    out = []
+    for line in (line for line in lines if not line["rc"]):
+        if line["step"] not in steps:
+            out.append((line["step"], None))
+            continue
+        out += [(line["step"], path) for path in line["reads"] if not covers(steps[line["step"]], path)]
+    return out
+
+
+def audit(lines, committed):
+    """The map audit (run by main's scheduled run, which selects nothing): exit 1 listing every miss, 0 when the table covers them."""
+    found = misses(lines, committed)
+    for step, path in found:
+        print(f"MISS  {step}: " + ("not in the committed table" if path is None else f"read {path}, which its entry does not name"))
+    print(f"ci_trace audit: {len(lines)} steps traced, {len(found)} misses")
+    return 1 if found else 0
+
+
 def selftest():
     lines = [{"step": "a", "rc": 0, "reads": ["lumilang/engine/lumilang.c", "lumilang/test_a.py"]},
              {"step": "b", "rc": 1, "reads": ["tools/x.py"]},
@@ -146,26 +174,45 @@ def selftest():
               ("a failed step takes every step's reads", "lumilang/engine/" in got["b"] and "tools/x.py" in got["b"]),
               ("a shared step takes every step's reads", "tools/wasmsim/" in got[SHARED[0]]),
               ("a chain step untraced still gets the chain's reads", got[CHAIN[-1]] == ["tools/wasmsim/"])]
+    held = {"steps": {"a": ["lumilang/engine/", "lumilang/test_a.py"], "c": ["tools/x.py"]}}
+    traced = [{"step": "a", "rc": 0, "reads": ["lumilang/engine/lumilang.c", "lumilang/test_a.py"]},
+              {"step": "c", "rc": 0, "reads": ["tools/x.py", "tools/y.py"]},
+              {"step": "new", "rc": 0, "reads": []}, {"step": "bad", "rc": 1, "reads": ["z"]}]
+    checks += [("audit: a read inside an entry is no miss", misses(traced[:1], held) == []),
+               ("audit: a read outside the entry is a miss, named with its path", misses(traced[1:2], held) == [("c", "tools/y.py")]),
+               ("audit: a traced step the table lacks is a miss", misses(traced[2:3], held) == [("new", None)]),
+               ("audit: a failed step is no evidence", misses(traced[3:], held) == []),
+               ("audit: the dropped file of an entry is caught (mutant)", misses(traced[:1], {"steps": {"a": ["lumilang/test_a.py"]}}) == [("a", "lumilang/engine/lumilang.c")])]
     for label, ok in checks:
         print(("ok   " if ok else "FAIL ") + label)
     print("ci_trace selftest: " + ("ok" if all(ok for _, ok in checks) else "failed"))
     return 0 if all(ok for _, ok in checks) else 1
 
 
+def read_lines(path):
+    return [json.loads(text) for text in Path(path).read_text().splitlines() if text.strip()]
+
+
+def run_table(argv):
+    out = {"how": "python3 tools/ci_trace.py run os-e2e-web and os-e2e, then table", "steps": table(read_lines(argv[1]))}
+    wasm = wasm_path(read_lines(argv[1]))
+    print(json.dumps(out if wasm is None else {**out, "wasm_path": wasm}, indent=1))
+    return 0
+
+
 def main(argv):
-    if argv[:1] == ["selftest"]:
+    command = argv[:1]
+    if command == ["selftest"]:
         return selftest()
-    if argv[:1] == ["run"] and len(argv) >= 3:
+    if command == ["run"] and len(argv) >= 3:
         skip = [value for flag, value in zip(argv, argv[1:]) if flag == "--skip"]
         return trace_job(argv[1], argv[2], skip)
-    if argv[:1] == ["table"] and len(argv) == 2:
-        lines = [json.loads(text) for text in Path(argv[1]).read_text().splitlines() if text.strip()]
-        out = {"how": "python3 tools/ci_trace.py run os-e2e-web and os-e2e, then table", "steps": table(lines)}
-        wasm = wasm_path(lines)
-        print(json.dumps(out if wasm is None else {**out, "wasm_path": wasm}, indent=1))
-        return 0
+    if command == ["audit"] and len(argv) == 3:
+        return audit(read_lines(argv[1]), json.loads(Path(argv[2]).read_text()))
+    if command == ["table"] and len(argv) == 2:
+        return run_table(argv)
     print(__doc__)
-    return 0 if argv[:1] in (["--help"], ["-h"]) else 2
+    return 0 if command in (["--help"], ["-h"]) else 2
 
 
 if __name__ == "__main__":
