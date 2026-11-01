@@ -185,7 +185,7 @@ typedef struct {
 } lv_mem_monitor_t;
 
 typedef enum { LV_ALIGN_TOP_MID = 1, LV_ALIGN_CENTER, LV_ALIGN_BOTTOM_MID } lv_align_t;
-typedef enum { LV_TEXT_ALIGN_LEFT = 1, LV_TEXT_ALIGN_CENTER, LV_TEXT_ALIGN_RIGHT } lv_text_align_t;
+typedef enum { LV_TEXT_ALIGN_AUTO = 0, LV_TEXT_ALIGN_LEFT = 1, LV_TEXT_ALIGN_CENTER, LV_TEXT_ALIGN_RIGHT } lv_text_align_t;
 typedef enum {
     LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_END, LV_FLEX_ALIGN_CENTER,
     LV_FLEX_ALIGN_SPACE_EVENLY, LV_FLEX_ALIGN_SPACE_AROUND, LV_FLEX_ALIGN_SPACE_BETWEEN
@@ -209,7 +209,7 @@ typedef enum { LV_INDEV_STATE_RELEASED, LV_INDEV_STATE_PRESSED } lv_indev_state_
 typedef enum {
     LV_EVENT_ALL = 0,
     LV_EVENT_CLICKED = 1, LV_EVENT_LONG_PRESSED, LV_EVENT_VALUE_CHANGED,
-    LV_EVENT_DRAW_TASK_ADDED, LV_EVENT_STYLE_CHANGED, LV_EVENT_GET_SELF_SIZE, LV_EVENT_COVER_CHECK, LV_EVENT_SCROLL, LV_EVENT_SCROLL_BEGIN, LV_EVENT_SCROLL_END, LV_EVENT_DELETE, LV_EVENT_DRAW_MAIN,
+    LV_EVENT_DRAW_TASK_ADDED, LV_EVENT_DRAW_MAIN_END, LV_EVENT_STYLE_CHANGED, LV_EVENT_GET_SELF_SIZE, LV_EVENT_COVER_CHECK, LV_EVENT_SCROLL, LV_EVENT_SCROLL_BEGIN, LV_EVENT_SCROLL_END, LV_EVENT_DELETE, LV_EVENT_DRAW_MAIN,
     LV_EVENT_REFR_EXT_DRAW_SIZE,
     /* @req UI-43 - a line's own box-resize trigger
      * (line_pt_expr_resize_cb(), lumilang_style.inc). Nothing here runs a
@@ -337,6 +337,7 @@ void lv_draw_line(lv_layer_t *layer, const lv_draw_line_dsc_t *dsc);
 #define LV_OBJ_FLAG_EVENT_BUBBLE    (1u << 13)
 #define LV_OBJ_FLAG_IGNORE_LAYOUT   (1u << 10)
 #define LV_OBJ_FLAG_FLOATING        (1u << 11)
+#define LV_OBJ_FLAG_OVERFLOW_VISIBLE (1u << 23)
 #define LV_OBJ_FLAG_USER_1          (1u << 19)
 #define LV_OBJ_FLAG_USER_2          (1u << 20)
 /* @req UI-48 - `clip`'s own per-object marker, real LVGL's own free-for-use
@@ -467,7 +468,7 @@ int32_t lv_obj_get_content_height(const lv_obj_t *o);
  * not the object's local one, the same fact lv_example_bar_6.c's
  * lv_obj_get_coords(obj, &indic_area) call is there to get right. */
 typedef struct { int32_t x1, y1, x2, y2; } lv_area_t;
-struct lv_layer_t { lv_area_t _clip_area; lv_opa_t opa; };   // namecheck: ok LVGL's own field names
+struct lv_layer_t { lv_area_t _clip_area; lv_opa_t opa; struct { uint8_t blue, green, red, alpha; } recolor; };   // namecheck: ok LVGL's own field names
 #define LV_MIN(a, b) ((a) < (b) ? (a) : (b))
 #define LV_MAX(a, b) ((a) > (b) ? (a) : (b))
 #define LV_ABS(x) ((x) > 0 ? (x) : -(x))
@@ -565,7 +566,7 @@ void lv_style_transition_dsc_init(lv_style_transition_dsc_t *d, const lv_style_p
                                   lv_anim_path_cb_t path, uint32_t time, uint32_t delay,
                                   void *user_data);
 
-void lv_obj_add_event_cb(lv_obj_t *o, lv_event_cb_t cb, lv_event_code_t code, void *user_data);
+lv_event_dsc_t *lv_obj_add_event_cb(lv_obj_t *o, lv_event_cb_t cb, lv_event_code_t code, void *user_data);   // namecheck: ok LVGL's own API, as the mock declares it
 bool lv_obj_remove_event_cb(lv_obj_t *o, lv_event_cb_t cb);
 uint32_t        lv_obj_get_event_count(lv_obj_t *o);
 lv_event_dsc_t *lv_obj_get_event_dsc(lv_obj_t *o, uint32_t i);
@@ -624,7 +625,7 @@ void *lv_event_get_param(lv_event_t *e);
 /* Test-only: whether (x, y) is on `o` as LVGL's lv_obj_hit_test() would answer it. */
 bool lv_mock_hit_test(lv_obj_t *o, int32_t x, int32_t y);
 void lv_obj_set_ext_click_area(lv_obj_t *o, int32_t size);   /* @req UI-88 - a polygon's pad ring joins the click area; the mock keeps no click area */
-typedef enum { LV_TEXT_FLAG_NONE = 0 } lv_text_flag_t;
+typedef enum { LV_TEXT_FLAG_NONE = 0, LV_TEXT_FLAG_EXPAND = 1, LV_TEXT_FLAG_FIT = 2, LV_TEXT_FLAG_BREAK_ALL = 4 } lv_text_flag_t;
 void lv_text_get_size(lv_point_t *size_res, const char *text, const lv_font_t *font, int32_t letter_space,
                       int32_t line_space, int32_t max_width, lv_text_flag_t flag);
 lv_indev_t      *lv_indev_active(void);
@@ -804,7 +805,12 @@ bool lv_obj_is_editable(const lv_obj_t *o);   // namecheck: ok LVGL's own API, a
 static inline void lv_obj_init_draw_rect_dsc(lv_obj_t *o, lv_part_t part, lv_draw_rect_dsc_t *d) { (void) o; (void) part; (void) d; }   // namecheck: ok LVGL's own API, as the mock declares it
 void lv_draw_rect(lv_layer_t *layer, const lv_draw_rect_dsc_t *d, const lv_area_t *a);
 /* A text field and the keyboard draw their own text (lumilang_input.inc, UI-106). */
-typedef struct { const char *text; const lv_font_t *font; lv_color_t color; lv_text_align_t align; } lv_draw_label_dsc_t;
+typedef struct {
+    struct { lv_layer_t *layer; lv_opa_t drop_shadow_opa; lv_obj_t *obj; lv_part_t part; } base;   // namecheck: ok LVGL's own API, as the mock declares it
+    const char *text; const lv_font_t *font; lv_color_t color; lv_text_align_t align;
+    lv_point_t text_size; lv_text_flag_t flag; uint8_t text_local, text_static, decor, bidi_dir, opa;
+    int32_t letter_space, line_space;
+} lv_draw_label_dsc_t;
 void lv_draw_label_dsc_init(lv_draw_label_dsc_t *descriptor);
 void lv_draw_label(lv_layer_t *layer, const lv_draw_label_dsc_t *descriptor, const lv_area_t *area);
 void lv_obj_delete_async(lv_obj_t *object);
@@ -922,4 +928,51 @@ static inline bool lv_color_format_has_alpha(lv_color_format_t cf)   // namechec
 }
 static inline lv_opa_t lv_obj_get_style_image_opa(const lv_obj_t *o, lv_part_t part) { (void) o; (void) part; return LV_OPA_COVER; }   // namecheck: ok LVGL's own API, as the mock declares it
 
+/* What a label's own text code names beyond the mock's one text size. The mock lays out and draws nothing, so these answer
+ * with the plainest figure; no suite reads a measured wrap, and the figures keep a loop that walks lines finite. */
+typedef struct { int32_t letter_space, line_space, max_width; lv_text_flag_t text_flags; } lv_text_attributes_t;
+#define LV_TEXT_LEN_MAX 0x7FFFFFFF
+void lv_text_get_size_attributes(lv_point_t *size_res, const char *text, const lv_font_t *font, const lv_text_attributes_t *attributes);   // namecheck: ok LVGL's own API, as the mock declares it
+uint32_t lv_text_get_encoded_length(const char *text);
+/* The mock's text is bytes: one byte a letter, eight pixels wide, which is what lv_text_get_size() above measures. */
+int32_t lv_font_get_glyph_width(const lv_font_t *font, uint32_t letter, uint32_t next);
+int32_t lv_text_get_line_width(const char *text, uint32_t length, const lv_font_t *font, const lv_text_attributes_t *attributes);
+uint32_t lv_text_get_next_line(const char *text, uint32_t length, const lv_font_t *font, int32_t *used_width,
+                               const lv_text_attributes_t *attributes);
+void lv_text_encoded_letter_next_2(const char *text, uint32_t *letter, uint32_t *letter_next, uint32_t *index);
+uint32_t lv_text_encoded_prev(const char *text, uint32_t *index);
+uint32_t lv_text_encoded_get_char_id(const char *text, uint32_t byte_id);
+uint32_t lv_text_encoded_get_byte_id(const char *text, uint32_t char_id);
+void *lv_malloc_zeroed(size_t n);   // namecheck: ok LVGL's own API, as the mock declares it
+void *lv_realloc(void *p, size_t n);   // namecheck: ok LVGL's own API, as the mock declares it
+char *lv_strdup(const char *s);   // namecheck: ok LVGL's own API, as the mock declares it
+static inline bool lv_area_intersect(lv_area_t *res, const lv_area_t *a, const lv_area_t *b)   // namecheck: ok LVGL's own API, as the mock declares it
+{
+    res->x1 = a->x1 > b->x1 ? a->x1 : b->x1; res->y1 = a->y1 > b->y1 ? a->y1 : b->y1;
+    res->x2 = a->x2 < b->x2 ? a->x2 : b->x2; res->y2 = a->y2 < b->y2 ? a->y2 : b->y2;
+    return res->x1 <= res->x2 && res->y1 <= res->y2;
+}
+static inline void lv_bidi_calculate_align(lv_text_align_t *align, uint8_t *dir, const char *text)   // namecheck: ok LVGL's own API, as the mock declares it
+{
+    (void) text; if (*align == LV_TEXT_ALIGN_AUTO) *align = LV_TEXT_ALIGN_LEFT; *dir = 0;
+}
+static inline lv_color_t lv_color_make(uint8_t r, uint8_t g, uint8_t b) { return LV_COLOR_MAKE(r, g, b); }   // namecheck: ok LVGL's own API, as the mock declares it
+static inline lv_text_align_t lv_obj_calculate_style_text_align(const lv_obj_t *o, lv_part_t part, const char *text)   // namecheck: ok LVGL's own API, as the mock declares it
+{
+    (void) o; (void) part; (void) text; return LV_TEXT_ALIGN_LEFT;
+}
+static inline int32_t lv_obj_get_ext_draw_size(const lv_obj_t *o) { (void) o; return 0; }   // namecheck: ok LVGL's own API, as the mock declares it
+static inline int32_t lv_obj_get_style_flex_main_place(const lv_obj_t *o, lv_part_t p) { (void) o; (void) p; return 0; }   // namecheck: ok LVGL's own API, as the mock declares it
+static inline int32_t lv_obj_get_style_flex_cross_place(const lv_obj_t *o, lv_part_t p) { (void) o; (void) p; return 0; }   // namecheck: ok LVGL's own API, as the mock declares it
+static inline int32_t lv_obj_get_style_flex_track_place(const lv_obj_t *o, lv_part_t p) { (void) o; (void) p; return 0; }   // namecheck: ok LVGL's own API, as the mock declares it
+static inline int32_t lv_obj_get_style_max_width(const lv_obj_t *o, lv_part_t p) { (void) o; (void) p; return LV_COORD_MAX; }   // namecheck: ok LVGL's own API, as the mock declares it
+static inline int32_t lv_obj_get_style_max_height(const lv_obj_t *o, lv_part_t p) { (void) o; (void) p; return LV_COORD_MAX; }   // namecheck: ok LVGL's own API, as the mock declares it
+static inline int32_t lv_obj_get_style_pad_column(const lv_obj_t *o, lv_part_t p) { (void) o; (void) p; return 0; }   // namecheck: ok LVGL's own API, as the mock declares it
+static inline lv_text_align_t lv_obj_get_style_text_align(const lv_obj_t *o, lv_part_t p) { (void) o; (void) p; return LV_TEXT_ALIGN_AUTO; }   // namecheck: ok LVGL's own API, as the mock declares it
+static inline int32_t lv_obj_get_style_text_decor(const lv_obj_t *o, lv_part_t p) { (void) o; (void) p; return 0; }   // namecheck: ok LVGL's own API, as the mock declares it
+static inline lv_opa_t lv_obj_get_style_text_opa(const lv_obj_t *o, lv_part_t p) { (void) o; (void) p; return LV_OPA_COVER; }   // namecheck: ok LVGL's own API, as the mock declares it
+static inline void lv_obj_init_draw_label_dsc(lv_obj_t *o, lv_part_t part, lv_draw_label_dsc_t *d) { (void) o; (void) part; (void) d; }   // namecheck: ok LVGL's own API, as the mock declares it
+static inline bool lv_obj_is_style_any_width_content(const lv_obj_t *o) { (void) o; return false; }   // namecheck: ok LVGL's own API, as the mock declares it
+static inline bool lv_obj_is_style_any_height_content(const lv_obj_t *o) { (void) o; return false; }   // namecheck: ok LVGL's own API, as the mock declares it
+static inline void lv_obj_mark_layout_as_dirty(lv_obj_t *o) { (void) o; }   // namecheck: ok LVGL's own API, as the mock declares it
 #include "lv_obj_struct.h"   /* last: its fields use the types above */

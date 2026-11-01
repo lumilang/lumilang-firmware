@@ -868,12 +868,12 @@ static void the_cascade_a_node_resolves(void)
      * two of which a document may patch on in a defined order. */
     world(800, 480, 133, "rect");
 
-    ok_str(built_class(root("{\"type\":\"label\"}")), "label",
+    ok_str(built_class(root("{\"type\":\"label\"}")), "lumilang_text",
            "with no when block, the node's own value stands");
     ok_str(built_class(root("{\"type\":\"label\",\"when\":{\"regular\":{\"type\":\"button\"}}}")),
            "button", "an active class's patch wins over the node's own value");
     ok_str(built_class(root("{\"type\":\"label\",\"when\":{\"compact\":{\"type\":\"button\"}}}")),
-           "label", "an inactive class's patch is not read");
+           "lumilang_text", "an inactive class's patch is not read");
     ok_str(built_class(root("{\"type\":\"label\",\"when\":{\"regular\":{\"type\":\"button\"},"
                             "\"wide\":{\"type\":\"slider\"}}}")),
            "slider", "of two active classes, the later one in the ladder wins");
@@ -884,7 +884,7 @@ static void the_cascade_a_node_resolves(void)
                             "\"wide\":{\"type\":\"slider\"}}}")),
            "bar", "written the other way round, the same class still wins");
     ok_str(built_class(root("{\"type\":\"label\",\"when\":{\"wide\":{\"width\":\"fill\"}}}")),
-           "label", "a patch that says nothing about this key falls through to the node");
+           "lumilang_text", "a patch that says nothing about this key falls through to the node");
 
     /* `round` is first in the ladder, so a round panel's own patch is the one
      * every other active class overrides - which is the right way round: the
@@ -898,7 +898,7 @@ static void the_cascade_a_node_resolves(void)
            "bar", "and compact, being later in the ladder, overrides it");
     world(480, 320, 150, "rect");
     ok_str(built_class(root("{\"type\":\"label\",\"when\":{\"round\":{\"type\":\"arc\"}}}")),
-           "label", "a rectangular panel does not");
+           "lumilang_text", "a rectangular panel does not");
 }
 
 /* The one place the two halves of CAP-1 do not agree, recorded rather than
@@ -1239,7 +1239,7 @@ static void the_first_render_builds_beside_what_it_replaces(void)
     int deleted = lvmock_find(del(boot_scr), 0);
     /* The screen object itself is the first create of the render; the first
      * label is the first widget of the document. */
-    int first_widget = lvmock_find_prefix("create label", 0);
+    int first_widget = lvmock_find_prefix("create lumilang_text", 0);
     int loaded = lvmock_find_prefix("load ", 0);
     ok(deleted >= 0, "the boot screen was deleted");
     ok(first_widget >= 0 && first_widget < deleted,
@@ -1271,7 +1271,7 @@ static void a_redraw_deletes_first(void)
     ok_eq(lumilang_load(DOC_B, NULL, &rep), ESP_OK, "and the second replaces it");
 
     int deleted = lvmock_find(del(old_scr), 0);
-    int first_widget = lvmock_find_prefix("create label", 0);
+    int first_widget = lvmock_find_prefix("create lumilang_text", 0);
     ok(deleted >= 0 && first_widget >= 0, "both the delete and the rebuild happened");
     ok(deleted < first_widget,
        "the outgoing tree went before the replacement was built");
@@ -1384,7 +1384,7 @@ static void a_refusal_that_cannot_be_undone_says_so(void)
     lvmock_free_measured();
     lvmock_trace_reset();
     ok_eq(lumilang_load(DOC_A, NULL, &rep), ESP_OK, "and the panel recovers");
-    ok(lvmock_find_prefix("create label", 0) >= 0,
+    ok(lvmock_find_prefix("create lumilang_text", 0) >= 0,
        "by building the document again rather than trusting a stale report");
 }
 
@@ -1817,6 +1817,11 @@ static void an_inline_image_the_panel_refuses_holds_nothing(lumilang_report_t *r
         { 0x12, 16, 16, 30, 480, "a stride short of its width" },
         { .why = NULL },
     };
+    /* What a refused picture's placeholder adds: its alt, a text object that holds its own string. */
+    lumilang_load(root("{\"type\":\"box\"}"), NULL, rep);
+    size_t bare = heap_now();
+    lumilang_load(root("{\"type\":\"box\",\"children\":[{\"type\":\"label\",\"text\":\"Art\"}]}"), NULL, rep);
+    size_t label_cost = heap_now() - bare;
     for (const struct bad_image *b = bad; b->why; b++) {
         const char *src = inline_src(b->cf, b->w, b->h, b->stride, b->body, 0x5A);
         ok(image_shown(src, NULL, rep, b->why) == NULL && rep->image_placeholders == 1,
@@ -1838,7 +1843,7 @@ static void an_inline_image_the_panel_refuses_holds_nothing(lumilang_report_t *r
         after[1] = heap_now();
     }
     ok_eq((long) after[1], (long) after[0], "and either refusal leaves the heap where the other does");
-    ok(after[0] <= held, "and the refusal holds nothing the picture's render did not");
+    ok(after[0] <= held + label_cost, "and the refusal holds nothing the picture's render did not, but the alt label its placeholder shows");
 }
 
 /* A bound `src` patches in place: the picture arrives in the box the

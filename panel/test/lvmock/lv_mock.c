@@ -923,9 +923,9 @@ bool lv_obj_remove_event_cb_with_user_data(lv_obj_t *o, lv_event_cb_t cb, void *
     return gone;
 }
 
-void lv_obj_add_event_cb(lv_obj_t *o, lv_event_cb_t cb, lv_event_code_t code, void *user_data)
+lv_event_dsc_t *lv_obj_add_event_cb(lv_obj_t *o, lv_event_cb_t cb, lv_event_code_t code, void *user_data)   // namecheck: ok LVGL's own API, as the mock declares it
 {
-    if (!o) return;
+    if (!o) return NULL;
     if (o->n_ev >= LVM_MAX_EV) {
         fprintf(stderr, "lvmock: more than %d event callbacks on one object\n", LVM_MAX_EV);
         abort();
@@ -933,7 +933,7 @@ void lv_obj_add_event_cb(lv_obj_t *o, lv_event_cb_t cb, lv_event_code_t code, vo
     o->ev[o->n_ev].cb = cb;
     o->ev[o->n_ev].code = code;
     o->ev[o->n_ev].user_data = user_data;
-    o->n_ev++;
+    return (lv_event_dsc_t *) &o->ev[o->n_ev++];
 }
 
 /* The first registration of `cb`, as LVGL's own does. */
@@ -1029,7 +1029,7 @@ void lvmock_fire_draw(lv_obj_t *o)
 {
     if (!o) return;
     s_n_line_draws = s_n_rect_draws = s_n_tri_draws = 0;
-    static lv_layer_t whole = { { INT16_MIN, INT16_MIN, INT16_MAX, INT16_MAX }, LV_OPA_COVER };
+    static lv_layer_t whole = { ._clip_area = { INT16_MIN, INT16_MIN, INT16_MAX, INT16_MAX }, .opa = LV_OPA_COVER };
     fire_event(o, LV_EVENT_DRAW_MAIN, &whole);
 }
 
@@ -1037,7 +1037,7 @@ void lvmock_fire_draw_clipped(lv_obj_t *o, const lv_area_t *clip)
 {
     if (!o || !clip) return;
     s_n_line_draws = s_n_rect_draws = s_n_tri_draws = 0;
-    lv_layer_t pass = { *clip, LV_OPA_COVER };
+    lv_layer_t pass = { ._clip_area = *clip, .opa = LV_OPA_COVER };
     fire_event(o, LV_EVENT_DRAW_MAIN, &pass);
 }
 
@@ -1092,8 +1092,14 @@ void lv_label_set_text_fmt(lv_obj_t *o, const char *fmt, ...)
 
 void lv_label_set_long_mode(lv_obj_t *o, lv_label_long_mode_t m) { (void) o; (void) m; }
 
+/* A text lumilang_text.inc made keeps its string in its own record, right after the lv_obj_t (asserted there). */
+typedef struct { lv_obj_t base; char *text; } lvm_text_view_t;
 char *lv_label_get_text(const lv_obj_t *o)
 {
+    if (o && o->own_class && !strcmp(o->own_class->name, "lumilang_text")) {
+        char *text = ((const lvm_text_view_t *) o)->text;
+        return text ? text : (char *) "";
+    }
     return (char *) (o ? o->text : "");
 }
 
@@ -1213,9 +1219,10 @@ static char s_alltext[2048];
 static void gather(lv_obj_t *o)
 {
     if (!o) return;
-    if (o->text[0]) {
+    const char *text = lv_label_get_text(o);   /* the mock's label, or the text LumiLang made */
+    if (text[0]) {
         size_t at = strlen(s_alltext);
-        snprintf(s_alltext + at, sizeof(s_alltext) - at, "%s%s", at ? "\n" : "", o->text);
+        snprintf(s_alltext + at, sizeof(s_alltext) - at, "%s%s", at ? "\n" : "", text);
     }
     for (uint32_t i = 0; i < o->n_kids; i++) gather(o->kids[i]);
 }
@@ -1338,3 +1345,53 @@ lv_result_t lv_image_decoder_get_info(const void *src, lv_image_header_t *header
     *header = ((const lv_image_dsc_t *) src)->header;
     return LV_RESULT_OK;
 }
+
+void lv_text_get_size_attributes(lv_point_t *size_res, const char *text, const lv_font_t *font, const lv_text_attributes_t *a)   // namecheck: ok LVGL's own API, as the mock declares it
+{
+    lv_text_get_size(size_res, text, font, a->letter_space, a->line_space, a->max_width, a->text_flags);
+}
+uint32_t lv_text_get_encoded_length(const char *text)
+{
+    uint32_t n = 0;   // namecheck: ok LVGL's own API, as the mock declares it
+    for (; text && *text; text++) n += ((unsigned char) *text & 0xC0) != 0x80;
+    return n;
+}
+void *lv_malloc_zeroed(size_t n) { return calloc(1, n); }   // namecheck: ok LVGL's own API, as the mock declares it
+void *lv_realloc(void *p, size_t n) { return realloc(p, n); }   // namecheck: ok LVGL's own API, as the mock declares it
+char *lv_strdup(const char *s)   // namecheck: ok LVGL's own API, as the mock declares it
+{
+    size_t n = strlen(s) + 1;   // namecheck: ok LVGL's own API, as the mock declares it
+    char *copy = malloc(n);
+    if (copy) memcpy(copy, s, n);
+    return copy;
+}
+
+int32_t lv_font_get_glyph_width(const lv_font_t *font, uint32_t letter, uint32_t next) { (void) font; (void) letter; (void) next; return 8; }
+int32_t lv_text_get_line_width(const char *text, uint32_t length, const lv_font_t *font, const lv_text_attributes_t *attributes)
+{
+    (void) text; (void) font; (void) attributes;
+    return (int32_t) length * 8;
+}
+uint32_t lv_text_get_next_line(const char *text, uint32_t length, const lv_font_t *font, int32_t *used_width,
+                               const lv_text_attributes_t *attributes)
+{
+    (void) font; (void) attributes;
+    uint32_t n = 0;   // namecheck: ok LVGL's own API, as the mock declares it
+    while (n < length && text[n] && text[n] != '\n') n++;
+    if (n < length && text[n] == '\n') n++;
+    if (used_width) *used_width = (int32_t) n * 8;
+    return n;
+}
+void lv_text_encoded_letter_next_2(const char *text, uint32_t *letter, uint32_t *letter_next, uint32_t *index)
+{
+    *letter = (unsigned char) text[*index];
+    *letter_next = *letter ? (unsigned char) text[*index + 1] : 0;
+    if (*letter) (*index)++;
+}
+uint32_t lv_text_encoded_prev(const char *text, uint32_t *index)
+{
+    if (*index > 0) (*index)--;
+    return (unsigned char) text[*index];
+}
+uint32_t lv_text_encoded_get_char_id(const char *text, uint32_t byte_id) { (void) text; return byte_id; }
+uint32_t lv_text_encoded_get_byte_id(const char *text, uint32_t char_id) { (void) text; return char_id; }

@@ -22,6 +22,7 @@ struct lv_obj_t {
     unsigned transitions;
     int32_t w, h, x, y;
     lv_area_t coords;   /* LVGL's own field: what a drawn class reads (the mock lays nothing out, so zero) */   // namecheck: ok LVGL's own API, as the mock declares it
+    uint8_t w_layout, h_layout;   /* LVGL's: set when a layout sizes the object; the mock has none */   // namecheck: ok LVGL's own API, as the mock declares it
     bool rendered;      /* LVGL's: set once an object has been drawn; the mock draws nothing */
     /* The size lv_obj_update_layout() last announced with LV_EVENT_SIZE_CHANGED. */
     int32_t laid_w, laid_h;
