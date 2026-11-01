@@ -194,6 +194,33 @@ def declared_findings(reg, keys, now):
     return bad
 
 
+def tier_of(step):
+    """Where a step runs today, from its `if:`: post-merge (not on a pull request), nightly (a schedule only) or gate."""
+    cond = str(step.get("if", ""))
+    if "github.event_name != 'pull_request'" in cond or "github.event_name == 'push'" in cond:
+        return "post-merge"
+    return "nightly" if "schedule" in cond and "pull_request" not in cond else "gate"
+
+
+def tier_findings(workflow, register):
+    """CI-23: every declared check names its tier (where it runs today, equal to what build.yml does) and, to move it, a
+    `target` tier; the register's `tiers` says how a failure in each comes back. Nothing is dropped by being moved."""
+    tiers = register.get("tiers")
+    if not tiers:
+        return []
+    by_key = {f"{job}/{key}": step for job, key, step in steps(workflow)}
+    bad = []
+    for check in register["checks"]:
+        name, tier, target = check["step"], check.get("tier"), check.get("target")
+        if tier not in tiers:
+            bad.append(f"check {name} has no tier (one of {', '.join(tiers)})")
+        elif name in by_key and tier_of(by_key[name]) != tier:
+            bad.append(f"check {name} says tier {tier}, build.yml runs it as {tier_of(by_key[name])}: change one")
+        if target is not None and (target not in tiers or target == tier):
+            bad.append(f"check {name} has target {target}: a different tier of {', '.join(tiers)}")
+    return bad
+
+
 def evidence_findings(k, c, review_days, now):
     m = EVIDENCE.match(str(c["evidence"]))
     if not m:
@@ -246,6 +273,7 @@ def static_findings(wf, files, reg, base, req_text, now):
     sets = ", ".join(reg["budget"]["ci_set_files"])
     return (timeout_findings(wf, reg, base, req_text)
             + declared_findings(reg, keys, now)
+            + tier_findings(wf, reg)
             + ratchet("step", keys - declared, base["undeclared"], keys,
                       f"has no declared value: add it to {REGISTER} (catches, evidence, cost_s, owner, reviewed)")
             + [f"step {k} is declared now: drop it from the baseline (`record`)" for k in sorted(set(base["undeclared"]) & declared)]
@@ -269,6 +297,15 @@ def dated_texts(root, files):
     """Everything a hold's date can sit in: the workflows, the register, the baseline and the requirements."""
     paths = [REGISTER, BASELINE, *(str(entry.relative_to(root)) for entry in sorted((root / "requirements").glob("*.md")))]
     return {**files, **{path: (root / path).read_text() for path in paths}}
+
+
+def print_tiers(root):
+    """Every declared check with its tier, target and how a failure there comes back (markdown, for a review)."""
+    _, _, register, _, _ = load(root)
+    print("| check | tier | target | declared s | a failure comes back as |", "|---|---|---|---|---|", sep="\n")
+    for check in register["checks"]:
+        print(f"| {check['step']} | {check.get('tier', '?')} | {check.get('target', '')} | {check['cost_s']} | {register.get('tiers', {}).get(check.get('target') or check.get('tier'), '?')} |")
+    return 0
 
 
 def cmd_check(root):
@@ -572,6 +609,20 @@ def selftest_static():
     assert not static_case(over5, base=held, req="- `a`: 5 min")
 
 
+def selftest_tiers():
+    """A check with no tier, one that says gate while build.yml runs it after the merge, and a target equal to its tier fail."""
+    register = json.loads(json.dumps(REG))
+    register["tiers"] = {"gate": "a red check", "post-merge": "an issue"}
+    workflow = {"jobs": {"a": {"steps": [{"name": "ok", "run": "true", "if": "github.event_name != 'pull_request'"}]}}}
+    assert any("no tier" in x for x in tier_findings(workflow, register))
+    register["checks"][0]["tier"] = "gate"
+    assert any("runs it as post-merge" in x for x in tier_findings(workflow, register))
+    register["checks"][0]["tier"] = "post-merge"
+    assert not tier_findings(workflow, register)
+    register["checks"][0]["target"] = "post-merge"
+    assert any("a different tier" in x for x in tier_findings(workflow, register))
+
+
 def selftest_stopgaps():
     sg = lambda text, b=None: static_case(files={"f.yml": text}, base=b)
     assert any("without `until" in g for g in sg("# disabled temporarily"))
@@ -713,6 +764,7 @@ def selftest_cpu_shell():
 
 def selftest():
     selftest_static()
+    selftest_tiers()
     selftest_stopgaps()
     selftest_expiry()
     selftest_measure()
@@ -726,7 +778,7 @@ def selftest():
 
 def main():
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    ap.add_argument("cmd", choices=["check", "measure", "record", "selftest"])
+    ap.add_argument("cmd", choices=["check", "measure", "record", "selftest", "tiers"])
     ap.add_argument("--runs", type=int, default=5, help=f"measure: real-work runs per job, of the last {LOOKBACK} pull-request runs (default 5)")
     ap.add_argument("--record", action="store_true", help="measure: lower each baseline figure measured lower; never raises one")
     ap.add_argument("--init", action="store_true", help="record / measure --record: first baseline only; may add or raise")
@@ -735,6 +787,8 @@ def main():
     root = Path(a.root)
     if a.cmd == "selftest":
         return selftest()
+    if a.cmd == "tiers":
+        return print_tiers(root)
     if a.cmd == "check":
         return cmd_check(root)
     if a.cmd == "record":
