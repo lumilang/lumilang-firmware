@@ -436,6 +436,7 @@ void lvmock_boot(int32_t w, int32_t h)
 {
     lvmock_sweeps_clear();
     lvmock_drag_scroller(NULL);
+    lvmock_point_off();
     /* Deleted, not dropped - lv_mock.h says why this has to fire the events.
      * Roots go from the back, because a delete removes its own entry. */
     s_free_is_forced = false;
@@ -801,7 +802,7 @@ int32_t lv_anim_path_bounce(const lv_anim_t *a) { (void) a; return 0; }
 void lv_anim_set_path_cb(lv_anim_t *a, lv_anim_path_cb_t path_cb) { (void) a; (void) path_cb; }
 /* Endless animations, run once a frame by lvmock_anim_frame(): a `tick` reader's frame callback. @req UI-59 */
 enum { MOCK_ANIMS = 16 };
-typedef struct { void *var; lv_anim_exec_xcb_t cb; } mock_anim_t;
+typedef struct { void *owner; lv_anim_exec_xcb_t callback; int32_t end, current; } mock_anim_t;
 static mock_anim_t s_anims[MOCK_ANIMS];
 static int s_n_anims;
 
@@ -812,11 +813,11 @@ static int s_sweep_count;
 bool lv_anim_delete(void *var, lv_anim_exec_xcb_t exec_cb)
 {
     for (int sweep = 0; sweep < s_sweep_count;) {
-        if (s_sweeps[sweep].var != var || (exec_cb && s_sweeps[sweep].cb != exec_cb)) { sweep++; continue; }
+        if (s_sweeps[sweep].owner != var || (exec_cb && s_sweeps[sweep].callback != exec_cb)) { sweep++; continue; }
         memmove(&s_sweeps[sweep], &s_sweeps[sweep + 1], (size_t) (--s_sweep_count - sweep) * sizeof s_sweeps[0]);
     }
     for (int k = 0; k < s_n_anims; k++) {
-        if (s_anims[k].var != var || (exec_cb && s_anims[k].cb != exec_cb)) continue;
+        if (s_anims[k].owner != var || (exec_cb && s_anims[k].callback != exec_cb)) continue;
         s_anims[k] = s_anims[--s_n_anims];
         return true;
     }
@@ -825,9 +826,19 @@ bool lv_anim_delete(void *var, lv_anim_exec_xcb_t exec_cb)
 
 void lvmock_anim_frame(void)
 {
-    for (int k = 0; k < s_n_anims; k++) s_anims[k].cb(s_anims[k].var, 0);
+    for (int frame = 0; frame < s_n_anims; frame++) s_anims[frame].callback(s_anims[frame].owner, 0);
 }
-lv_anim_t *lv_anim_get(void *var, lv_anim_exec_xcb_t exec_cb) { (void) var; (void) exec_cb; return NULL; }
+/* A sweep in flight answers, as LVGL's does, with the value of its last frame; none is NULL. */
+lv_anim_t *lv_anim_get(void *owner, lv_anim_exec_xcb_t callback)
+{
+    static lv_anim_t answer;
+    for (int sweep = 0; sweep < s_sweep_count; sweep++) {
+        if (s_sweeps[sweep].owner != owner || s_sweeps[sweep].callback != callback) continue;
+        answer.current_value = s_sweeps[sweep].current;
+        return &answer;
+    }
+    return NULL;
+}
 uint16_t lv_anim_count_running(void) { return (uint16_t) s_n_anims; }
 static uint32_t s_mock_tick;
 uint32_t lv_tick_get(void) { return s_mock_tick; }
@@ -952,20 +963,23 @@ void lv_anim_start(lv_anim_t *a)
     if (!a || !a->exec_cb) return;
     if (a->repeat_cnt == LV_ANIM_REPEAT_INFINITE) {
         if (s_n_anims == MOCK_ANIMS) { fprintf(stderr, "lvmock: more than %d endless animations\n", MOCK_ANIMS); abort(); }
-        s_anims[s_n_anims++] = (mock_anim_t) { a->var, a->exec_cb };
+        s_anims[s_n_anims++] = (mock_anim_t) { a->var, a->exec_cb, 0, 0 };
     } else {
         lv_anim_delete(a->var, a->exec_cb);
         if (s_sweep_count == MOCK_ANIMS) { fprintf(stderr, "lvmock: more than %d sweeps\n", MOCK_ANIMS); abort(); }
-        s_sweeps[s_sweep_count++] = (mock_anim_t) { a->var, a->exec_cb };
+        s_sweeps[s_sweep_count++] = (mock_anim_t) { a->var, a->exec_cb, a->end_value, a->start_value };
     }
     if (a->early_apply) a->exec_cb(a->var, a->start_value);
 }
 
 int lvmock_sweeps(void) { return s_sweep_count; }
+int32_t lvmock_sweep_end(int index) { return index >= 0 && index < s_sweep_count ? s_sweeps[index].end : 0; }
 void lvmock_sweeps_clear(void) { s_sweep_count = 0; }
 void lvmock_sweep_to(int index, int32_t value)
 {
-    if (index >= 0 && index < s_sweep_count) s_sweeps[index].cb(s_sweeps[index].var, value);
+    if (index < 0 || index >= s_sweep_count) return;
+    s_sweeps[index].current = value;
+    s_sweeps[index].callback(s_sweeps[index].owner, value);
 }
 
 /* --------------------------------------------------------------- events --- */
@@ -1019,10 +1033,15 @@ static lv_obj_t *s_drag_scroller;
 static int s_drag_indev;
 void lvmock_drag_scroller(lv_obj_t *object) { s_drag_scroller = object; }
 lv_indev_t *lvmock_indev(void) { return (lv_indev_t *) &s_drag_indev; }
-lv_indev_t *lv_indev_active(void) { return s_drag_scroller ? lvmock_indev() : NULL; }
+/* A pointer at lvmock_point(x, y) until lvmock_point_off(): lv_indev_active() answers it and lv_indev_get_point() reads it. */
+static lv_point_t s_point;
+static bool s_pointer_on;
+void lvmock_point(int32_t x, int32_t y) { s_point = (lv_point_t) { x, y }; s_pointer_on = true; }
+void lvmock_point_off(void) { s_pointer_on = false; }
+lv_indev_t *lv_indev_active(void) { return s_drag_scroller || s_pointer_on ? lvmock_indev() : NULL; }
 void lv_indev_wait_release(lv_indev_t *indev) { (void) indev; }
 lv_obj_t *lv_indev_get_scroll_obj(const lv_indev_t *device) { (void) device; return s_drag_scroller; }
-void lv_indev_get_point(const lv_indev_t *d, lv_point_t *p) { (void) d; p->x = p->y = 0; }
+void lv_indev_get_point(const lv_indev_t *device, lv_point_t *point) { (void) device; *point = s_pointer_on ? s_point : (lv_point_t) { 0, 0 }; }
 /* Run at once: nothing in the mock is mid-event when this is called. */
 /* Immediate, unless a test defers it as LVGL's timer would: a tap that rebuilds must not free the object mid-dispatch. */
 static bool s_defer_async;

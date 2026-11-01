@@ -86,6 +86,10 @@ void   lvmock_anim_frame(void);
 int    lvmock_sweeps(void);
 void   lvmock_sweeps_clear(void);
 void   lvmock_sweep_to(int index, int32_t value);
+int32_t lvmock_sweep_end(int index);   /* the value a sweep runs to: a fling's length in ms */
+/* A pointer at (x, y) display px: what lv_indev_active() and lv_indev_get_point() answer, until lvmock_point_off(). */
+void   lvmock_point(int32_t x, int32_t y);
+void   lvmock_point_off(void);
 size_t lvmock_obj_bytes(void);
 
 /* The high-water mark of used since the last lvmock_pool() or lvmock_reset_
