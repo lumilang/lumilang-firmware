@@ -209,7 +209,7 @@ typedef enum { LV_INDEV_STATE_RELEASED, LV_INDEV_STATE_PRESSED } lv_indev_state_
 typedef enum {
     LV_EVENT_ALL = 0,
     LV_EVENT_CLICKED = 1, LV_EVENT_LONG_PRESSED, LV_EVENT_VALUE_CHANGED,
-    LV_EVENT_DRAW_TASK_ADDED, LV_EVENT_SCROLL, LV_EVENT_SCROLL_BEGIN, LV_EVENT_SCROLL_END, LV_EVENT_DELETE, LV_EVENT_DRAW_MAIN,
+    LV_EVENT_DRAW_TASK_ADDED, LV_EVENT_STYLE_CHANGED, LV_EVENT_GET_SELF_SIZE, LV_EVENT_COVER_CHECK, LV_EVENT_SCROLL, LV_EVENT_SCROLL_BEGIN, LV_EVENT_SCROLL_END, LV_EVENT_DELETE, LV_EVENT_DRAW_MAIN,
     LV_EVENT_REFR_EXT_DRAW_SIZE,
     /* @req UI-43 - a line's own box-resize trigger
      * (line_pt_expr_resize_cb(), lumilang_style.inc). Nothing here runs a
@@ -700,6 +700,43 @@ void lv_obj_set_scrollable(lv_obj_t *o, bool scrollable);   // namecheck: ok LVG
 void lv_obj_set_scroll_on_focus(lv_obj_t *o, bool on);   // namecheck: ok LVGL's own API, as the mock declares it
 #define LV_OBJ_CLASS_GROUP_DEF_TRUE 2
 #define LV_DPI_DEF 130
+#define LV_COLOR_DEPTH 16
+#define LV_IMAGE_FLAGS_COMPRESSED 0x08
+typedef enum { LV_COVER_RES_COVER = 0, LV_COVER_RES_NOT_COVER, LV_COVER_RES_MASKED } lv_cover_res_t;
+typedef struct { lv_cover_res_t res; const lv_area_t *area; } lv_cover_check_info_t;   // namecheck: ok LVGL's own API, as the mock declares it
+static inline void lv_obj_refresh_self_size(lv_obj_t *o) { (void) o; }   // namecheck: ok LVGL's own API, as the mock declares it
+static inline void lv_obj_set_clickable(lv_obj_t *o, bool on) { (void) o; (void) on; }   // namecheck: ok LVGL's own API, as the mock declares it
+static inline void lv_obj_set_adv_hittest(lv_obj_t *o, bool on) { (void) o; (void) on; }   // namecheck: ok LVGL's own API, as the mock declares it
+/* A percentage as LV_PCT() stores it (negatives as 1000 - x); LV_SIZE_CONTENT and the grid codes sit above 2000 and pass through. */
+static inline int32_t lv_pct_to_px(int32_t v, int32_t base)   // namecheck: ok LVGL's own API, as the mock declares it
+{
+    if (!LV_COORD_IS_SPEC(v)) return v;
+    int32_t stored = v & ~LV_COORD_TYPE_SPEC;
+    if (stored > 2000) return v;
+    return (stored > 1000 ? 1000 - stored : stored) * base / 100;
+}
+static inline void lv_area_set(lv_area_t *a, int32_t x1, int32_t y1, int32_t x2, int32_t y2) { *a = (lv_area_t) { x1, y1, x2, y2 }; }   // namecheck: ok LVGL's own API, as the mock declares it
+static inline void lv_area_move(lv_area_t *a, int32_t dx, int32_t dy) { a->x1 += dx; a->x2 += dx; a->y1 += dy; a->y2 += dy; }   // namecheck: ok LVGL's own API, as the mock declares it
+static inline bool lv_area_is_point_on(const lv_area_t *a, const lv_point_t *p, int32_t radius)   // namecheck: ok LVGL's own API, as the mock declares it
+{
+    (void) radius;   /* the mock has no rounded-corner hit test */
+    return p->x >= a->x1 && p->x <= a->x2 && p->y >= a->y1 && p->y <= a->y2;
+}
+/* A picture is never drawn here, so the placement and the transformed box are not asserted by any suite: the box is the
+ * unturned one, scaled about the pivot, which is LVGL's when nothing is rotated. */
+static inline void lv_area_align(const lv_area_t *base, lv_area_t *to_align, int align, int32_t ox, int32_t oy)   // namecheck: ok LVGL's own API, as the mock declares it
+{
+    (void) base; (void) align; lv_area_move(to_align, ox, oy);
+}
+static inline void lv_obj_get_click_area(const lv_obj_t *o, lv_area_t *a) { lv_obj_get_coords(o, a); }   // namecheck: ok LVGL's own API, as the mock declares it
+static inline void lv_image_buf_get_transformed_area(lv_area_t *res, int32_t w, int32_t h, int32_t angle, int32_t sx, int32_t sy,   // namecheck: ok LVGL's own API, as the mock declares it
+                                                     const lv_point_t *pivot)
+{
+    (void) angle;
+    res->x1 = pivot->x - (pivot->x * sx >> 8); res->y1 = pivot->y - (pivot->y * sy >> 8);
+    res->x2 = res->x1 + (w * sx >> 8) - 1;      res->y2 = res->y1 + (h * sy >> 8) - 1;
+}
+
 typedef enum { LV_BASE_DIR_LTR = 0, LV_BASE_DIR_RTL } lv_base_dir_t;
 static inline lv_base_dir_t lv_obj_get_style_base_dir(const lv_obj_t *o, lv_part_t part) { (void) o; (void) part; return LV_BASE_DIR_LTR; }   // namecheck: ok LVGL's own API, as the mock declares it
 static inline void lv_obj_set_checkable(lv_obj_t *o, bool on) { (void) o; (void) on; }   // namecheck: ok LVGL's own API, as the mock declares it
@@ -741,11 +778,22 @@ typedef struct {
 void lv_draw_rect_dsc_init(lv_draw_rect_dsc_t *d);
 /* A layer of its own, a mask over it, and its blit: the mock draws nothing, so these only take their arguments. */
 typedef struct { lv_area_t area; int32_t radius; } lv_draw_mask_rect_dsc_t;
-typedef struct { const void *src; } lv_draw_image_dsc_t;
+typedef enum { LV_BLEND_MODE_NORMAL = 0 } lv_blend_mode_t;
+typedef struct {
+    struct { lv_layer_t *layer; } base;
+    const void *src;
+    lv_point_t pivot;
+    int32_t scale_x, scale_y, rotation, clip_radius;
+    bool antialias;
+    lv_blend_mode_t blend_mode;
+    lv_area_t image_area;
+} lv_draw_image_dsc_t;
 static inline lv_layer_t *lv_draw_layer_create(lv_layer_t *parent, int format, const lv_area_t *area) { (void) format; (void) area; return parent; }
 static inline void lv_draw_mask_rect_dsc_init(lv_draw_mask_rect_dsc_t *d) { d->area = (lv_area_t) { 0, 0, 0, 0 }; d->radius = 0; }   // namecheck: ok LVGL's own API, as the mock declares it
 static inline void lv_draw_mask_rect(lv_layer_t *layer, const lv_draw_mask_rect_dsc_t *d) { (void) layer; (void) d; }   // namecheck: ok LVGL's own API, as the mock declares it
-static inline void lv_draw_image_dsc_init(lv_draw_image_dsc_t *d) { d->src = NULL; }   // namecheck: ok LVGL's own API, as the mock declares it
+static inline void lv_draw_image_dsc_init(lv_draw_image_dsc_t *d) { *d = (lv_draw_image_dsc_t) { .src = NULL, .scale_x = 256, .scale_y = 256 }; }   // namecheck: ok LVGL's own API, as the mock declares it
+static inline void lv_obj_init_draw_image_dsc(lv_obj_t *o, lv_part_t part, lv_draw_image_dsc_t *d) { (void) o; (void) part; (void) d; }   // namecheck: ok LVGL's own API, as the mock declares it
+static inline void lv_draw_image(lv_layer_t *layer, const lv_draw_image_dsc_t *d, const lv_area_t *area) { (void) layer; (void) d; (void) area; }   // namecheck: ok LVGL's own API, as the mock declares it
 static inline void lv_draw_layer(lv_layer_t *layer, const lv_draw_image_dsc_t *d, const lv_area_t *area) { (void) layer; (void) d; (void) area; }   // namecheck: ok LVGL's own API, as the mock declares it
 static inline int32_t lv_obj_get_style_transform_width(const lv_obj_t *o, lv_part_t part) { (void) o; (void) part; return 0; }   // namecheck: ok LVGL's own API, as the mock declares it
 static inline int32_t lv_obj_get_style_transform_height(const lv_obj_t *o, lv_part_t part) { (void) o; (void) part; return 0; }   // namecheck: ok LVGL's own API, as the mock declares it
@@ -844,7 +892,7 @@ typedef struct {
     const void *reserved, *reserved_2;
 } lv_image_dsc_t;
 typedef enum {
-    LV_IMAGE_ALIGN_CENTER, LV_IMAGE_ALIGN_TOP_LEFT, LV_IMAGE_ALIGN_STRETCH, LV_IMAGE_ALIGN_CONTAIN,
+    LV_IMAGE_ALIGN_CENTER, LV_IMAGE_ALIGN_TOP_LEFT, _LV_IMAGE_ALIGN_AUTO_TRANSFORM, LV_IMAGE_ALIGN_STRETCH, LV_IMAGE_ALIGN_CONTAIN,
     LV_IMAGE_ALIGN_CONTAIN_DOWNSCALE, LV_IMAGE_ALIGN_COVER
 } lv_image_align_t;
 lv_obj_t *lv_image_create(lv_obj_t *parent);
@@ -865,5 +913,13 @@ lv_state_t lv_obj_get_state(const lv_obj_t *o);
 bool lv_obj_remove_event_cb_with_user_data(lv_obj_t *o, lv_event_cb_t cb, void *user_data);
 #define lv_image_cache_drop(src) ((void) (src))
 void lv_obj_set_style_image_recolor(lv_obj_t *o, lv_color_t c, lv_style_selector_t s);
+
+lv_result_t lv_image_decoder_get_info(const void *src, lv_image_header_t *header);
+/* Whether a format carries an alpha channel, for the ones the mock names. */
+static inline bool lv_color_format_has_alpha(lv_color_format_t cf)   // namecheck: ok LVGL's own API, as the mock declares it
+{
+    return cf == LV_COLOR_FORMAT_A8 || cf == LV_COLOR_FORMAT_ARGB8888 || cf == LV_COLOR_FORMAT_RGB565A8;
+}
+static inline lv_opa_t lv_obj_get_style_image_opa(const lv_obj_t *o, lv_part_t part) { (void) o; (void) part; return LV_OPA_COVER; }   // namecheck: ok LVGL's own API, as the mock declares it
 
 #include "lv_obj_struct.h"   /* last: its fields use the types above */

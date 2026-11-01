@@ -1783,7 +1783,7 @@ static bool shown_short(const char *doc, size_t len, uint64_t fp, size_t gives, 
 static void an_image_draws_or_holds_its_place(lumilang_report_t *rep)
 {
     ok(image_shown("\"play\"", NULL, rep, "an icon renders") == &s_play, "showing the store's picture");
-    ok_str(lvmock_class(the_image()), "image", "as an lv_image");
+    ok_str(lvmock_class(the_image()), "lumilang_image", "as LumiLang's own picture class");
     ok_eq(rep->image_placeholders, 0, "and nothing is a placeholder");
     ok_eq(lvmock_image_recolor(the_image()), lumilang_token("accent").hex, "tinted by its token");
 

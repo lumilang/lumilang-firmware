@@ -241,7 +241,13 @@ lv_obj_t *lv_switch_create(lv_obj_t *p) { return make(p, "switch"); }
 /* @req UI-60 */
 lv_obj_t *lv_image_create(lv_obj_t *parent) { return make(parent, "image"); }
 void lv_image_set_src(lv_obj_t *img, const void *src) { img->image_src = src; }
-const void *lv_image_get_src(lv_obj_t *img) { return img->image_src; }
+/* A picture lumilang_image_object.inc made keeps its source in its own record, right after the lv_obj_t (asserted there). */
+typedef struct { lv_obj_t base; const void *source; } lvm_picture_view_t;
+const void *lv_image_get_src(lv_obj_t *img)   // namecheck: ok LVGL's own API, as the mock declares it
+{
+    if (img->own_class && !strcmp(img->own_class->name, "lumilang_image")) return ((const lvm_picture_view_t *) img)->source;
+    return img->image_src;
+}
 /* Per object and state, as LVGL's selector keeps them; beside the objects, so their size and the
  * heap checks built on it stay as they were. @req UI-60 */
 #define LVM_MAX_RECOLOR 256
@@ -1323,4 +1329,12 @@ bool lv_obj_is_editable(const lv_obj_t *o)   // namecheck: ok LVGL's own API, as
     for (const lv_obj_class_t *k = o ? o->own_class : NULL; k; k = k->base_class)   // namecheck: ok LVGL's own API, as the mock declares it
         if (k->editable != 0) return k->editable == 1;
     return false;
+}
+
+/* The mock keeps a picture's header in the descriptor, as LVGL's decoder reads it; any descriptor is one it can read. */
+lv_result_t lv_image_decoder_get_info(const void *src, lv_image_header_t *header)
+{
+    if (!src || !header) return LV_RESULT_INVALID;
+    *header = ((const lv_image_dsc_t *) src)->header;
+    return LV_RESULT_OK;
 }
