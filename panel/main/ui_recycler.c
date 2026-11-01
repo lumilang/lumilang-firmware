@@ -43,8 +43,7 @@
  *
  * No garbage collector. A pane is torn down because the window moved past it,
  * not because anything measured the pool and decided. The dynamic version -
- * evicting against free pool, which lumilang.c's registered evictors offer -
- * is deliberately absent: a fixed window is what
+ * reclaiming against free pool - is deliberately absent: a fixed window is what
  * makes the paragraph above checkable, and an optimisation that arrives before
  * the thing it optimises has no baseline to beat.
  *

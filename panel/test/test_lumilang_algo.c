@@ -1568,22 +1568,6 @@ static void a_patched_render_charges_the_pool_nothing(void)
           "and never peaking above it - no screen was made to peak with");
 }
 
-/* =============================================================== evictors == */
-
-/* Registered evictors are asked once, in a bounded amount of work, and only
- * when the document is tight - not on every render.
- *
- * This runs last on purpose: lumilang_register_evictable() has no unregister, so
- * the four slots this fills stay filled for the rest of the process. */
-static int evicted[5];
-static bool evictor_frees;
-
-static void ev0(void) { evicted[0]++; if (evictor_frees) lvmock_free_report(400000); }
-static void ev1(void) { evicted[1]++; }
-static void ev2(void) { evicted[2]++; }
-static void ev3(void) { evicted[3]++; }
-static void ev4(void) { evicted[4]++; }
-
 /* ============================================== one refresh per object ===== */
 
 /* lumilang.c suppresses LVGL's per-write style refresh for the duration of a
@@ -2245,20 +2229,19 @@ static void a_worker_is_refused_never_reclaimed_for(void)
     s_reclaim_gives = 0;
 }
 
-/* A short pool asks the store before any evictor. @req UI-71 @req CAP-1 */
+/* A short pool asks the store. @req UI-71 @req CAP-1 */
 static void a_short_pool_asks_the_store_first(void)
 {
     lumilang_report_t rep;
     world(480, 320, 150, "rect");
     const char *doc = root("{\"type\":\"label\",\"text\":\"hello\"}");
     size_t need = need_of(doc);
-    memset(evicted, 0, sizeof(evicted));
     s_reclaims = 0;
     s_reclaim_gives = 1;
     s_pool_after = need + LUMILANG_POOL_RESERVE + 100;
     lvmock_free_report(need + LUMILANG_POOL_RESERVE - 1);
     ok_eq(lumilang_load_into(probe, doc, NULL, &rep), ESP_OK, "a document one byte over, the store freeing pool");
-    ok(s_reclaims == 1 && evicted[0] + evicted[1] == 0, "asks the store once and no evictor");
+    ok(s_reclaims == 1, "asks the store once");
     s_reclaim_gives = 0;
     s_pool_after = 0;
     lvmock_free_measured();
@@ -2309,77 +2292,6 @@ static void the_style_refresh_switch_is_left_on(void)
        "a root node with no type builds nothing and is refused");
     ok(lvmock_style_refresh_enabled(),
        "...and style refreshing is back on after the refusal too");
-}
-
-static void the_evictors(void)
-{
-    lumilang_report_t rep;
-    world(480, 320, 150, "rect");
-    const char *doc = root("{\"type\":\"label\",\"text\":\"hello\"}");
-    size_t need = need_of(doc);
-
-    lumilang_register_evictable("first", ev0);
-    lumilang_register_evictable("second", ev1);
-
-    /* Comfortably inside the pool: nobody is asked for anything. */
-    memset(evicted, 0, sizeof(evicted));
-    evictor_frees = false;
-    lvmock_free_report(need + LUMILANG_POOL_RESERVE + 10000);
-    ok_eq(lumilang_load_into(probe, doc, NULL, &rep), ESP_OK, "a document that fits");
-    ok_eq(evicted[0] + evicted[1], 0, "asks no evictor for anything");
-
-    /* One byte short: both are asked, once each, and the document is still
-     * refused because neither gave anything back. Once each and not in a loop:
-     * an evictor that cannot help this document will not start helping on a
-     * second call, and a refusal has to stay a bounded amount of work. */
-    memset(evicted, 0, sizeof(evicted));
-    lvmock_free_report(need + LUMILANG_POOL_RESERVE - 1);
-    int monitors = lvmock_mem_calls();
-    ok_eq(lumilang_load_into(probe, doc, NULL, &rep), ESP_ERR_NO_MEM,
-          "a document one byte over is refused");
-    ok_eq(evicted[0], 1, "the first evictor was asked exactly once");
-    ok_eq(evicted[1], 1, "and so was the second");
-    /* Three, and the three are named: the pool is measured, the evictors are
-     * asked, the pool is measured again - once, not in a loop, because an
-     * evictor that cannot help this document will not start helping on a
-     * second call - and then the refusal's own log line asks
-     * lumilang_fit_nodes() what would fit. The ceiling costs no fourth, because
-     * lumilang_max_nodes() derives it once and keeps it. Bounded is the property
-     * budget_check()'s comment claims; this is the check on it. */
-    ok_eq(lvmock_mem_calls() - monitors, 3,
-          "and the pool was measured a bounded number of times, not in a loop");
-
-    /* An evictor that does free something: the pool is measured once more and
-     * the document goes up. */
-    memset(evicted, 0, sizeof(evicted));
-    evictor_frees = true;
-    lvmock_free_report(need + LUMILANG_POOL_RESERVE - 1);
-    ok_eq(lumilang_load_into(probe, doc, NULL, &rep), ESP_OK,
-          "an evictor that frees enough gets the document admitted");
-    ok_eq(evicted[0], 1, "on one call, not a loop");
-    evictor_frees = false;
-    lvmock_free_measured();
-
-    /* Registering the same callback again takes no second slot, so it is not
-     * asked twice. */
-    lumilang_register_evictable("first, again", ev0);
-    memset(evicted, 0, sizeof(evicted));
-    lvmock_free_report(need + LUMILANG_POOL_RESERVE - 1);
-    lumilang_load_into(probe, doc, NULL, &rep);
-    ok_eq(evicted[0], 1, "a callback registered twice is still asked once");
-
-    /* Four slots is the bound, and the fifth registration is refused rather
-     * than overwriting one. */
-    lumilang_register_evictable("third", ev2);
-    lumilang_register_evictable("fourth", ev3);
-    lumilang_register_evictable("fifth", ev4);
-    memset(evicted, 0, sizeof(evicted));
-    lvmock_free_report(need + LUMILANG_POOL_RESERVE - 1);
-    lumilang_load_into(probe, doc, NULL, &rep);
-    ok_eq(evicted[0] + evicted[1] + evicted[2] + evicted[3], 4,
-          "four evictors are asked");
-    ok_eq(evicted[4], 0, "and the fifth registration was refused, not silently kept");
-    lvmock_free_measured();
 }
 
 /* =================================================================== main == */
@@ -2570,7 +2482,6 @@ int main(void)
     the_document_goes_when_the_screen_does();
     the_style_refresh_switch_is_left_on();
     a_patched_render_charges_the_pool_nothing();
-    the_evictors();
     an_image_draws_or_holds_its_place(image_world());
     an_inline_image_the_panel_refuses_holds_nothing(image_world());
     a_bound_image_is_patched(image_world());

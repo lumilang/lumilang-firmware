@@ -19,9 +19,8 @@
  * The realisation window is TWO and it is a constant, not a policy. There is
  * no garbage collector here: nothing measures the pool and decides, nothing
  * evicts on pressure. A slot outside the window is torn down because it is
- * outside the window. The dynamic version - reclaiming against free pool, the
- * way lumilang.c's registered evictors already do - is deliberately not in this
- * file, because a fixed window is what makes the arithmetic checkable.
+ * outside the window. The dynamic version - reclaiming against free pool - is
+ * deliberately not in this file, because a fixed window is what makes the arithmetic checkable.
  *
  * WHY TWO
  *
