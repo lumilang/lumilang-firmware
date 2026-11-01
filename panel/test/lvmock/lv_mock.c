@@ -1292,3 +1292,5 @@ void lv_obj_send_event(lv_obj_t *object, int code, void *parameter)
     (void) parameter;
     lvmock_fire(object, (lv_event_code_t) code);   /* delivered as LVGL delivers it: the field's enter, a scrim's tap */
 }
+
+lv_state_t lv_event_get_prev_state(lv_event_t *e) { (void) e; return 0; }   // namecheck: ok LVGL's own API, as the mock declares it

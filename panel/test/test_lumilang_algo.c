@@ -735,6 +735,21 @@ static void a_button_is_the_shipped_class(void)
     ok_eq(lv_obj_get_child_count(button), 1, "and holds its label");
 }
 
+/* The shipped toggle: its own class and instance record (travel field after the lv_obj_t), not the mock's switch. */
+static void a_toggle_is_the_shipped_class(void)
+{
+    lvmock_boot(480, 320);
+    lv_obj_t *probe = lv_obj_create(lv_screen_active());
+    lumilang_report_t report = { 0 };
+    ok_eq(lumilang_load_into(probe, "{\"lumilang\":1,\"root\":{\"type\":\"toggle\"}}", NULL, &report), ESP_OK, "a toggle document renders");
+    lv_obj_t *toggle = lv_obj_get_child(probe, 0);
+    const lv_obj_class_t *cls = toggle ? lv_obj_get_class(toggle) : NULL;
+    ok(cls && cls->name && !strcmp(cls->name, "toggle"), "the object is a toggle");
+    ok(cls && cls->base_class == &lv_obj_class && cls->constructor_cb && cls->destructor_cb && cls->event_cb && cls->instance_size > sizeof(lv_obj_t),
+       "of LumiLang's own class: constructor, destructor, event handler and a record longer than an lv_obj_t");
+    ok(!lv_obj_check_type(toggle, &lv_switch_class), "and not the mock's switch");
+}
+
 static void the_drag_threshold_is_millimetres(void)
 {
     lumilang_report_t rep;
@@ -2474,6 +2489,7 @@ int main(void)
     the_drag_threshold_is_millimetres();
     a_class_made_object_is_whole();
     a_button_is_the_shipped_class();
+    a_toggle_is_the_shipped_class();
     placement_rounds_exactly();
     the_classes_a_panel_resolves();
     the_cascade_a_node_resolves();

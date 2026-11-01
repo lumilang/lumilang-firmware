@@ -120,13 +120,14 @@ typedef void (*lv_anim_exec_xcb_t)(void *var, int32_t value);
  * values/duration/repeat_cnt/early_apply. `early_apply` defaults true (lv_mock.c's
  * lv_anim_init()) - line_pt_expr_run() (lumilang_style.inc) is the first
  * caller to turn it off. */
-typedef struct {
+typedef struct lv_anim_t {
     void *var;
     lv_anim_exec_xcb_t exec_cb;
     int32_t start_value, end_value, current_value;
     int32_t duration, act_time;   /* act_time: lumilang_trigger.inc reads a path at a time of its own */
     uint32_t repeat_cnt;          /* LV_ANIM_REPEAT_INFINITE: kept for lvmock_anim_frame() */
     bool early_apply;
+    void (*completed_cb)(struct lv_anim_t *a);   // namecheck: ok LVGL's own API, as the mock declares it
 } lv_anim_t;
 
 typedef int32_t (*lv_anim_path_cb_t)(const lv_anim_t *a);
@@ -149,6 +150,7 @@ lv_anim_t *lv_anim_get(void *var, lv_anim_exec_xcb_t exec_cb);
 uint16_t lv_anim_count_running(void);
 uint32_t lv_tick_get(void);
 void lv_anim_set_delay(lv_anim_t *a, uint32_t delay);
+static inline void lv_anim_set_completed_cb(lv_anim_t *a, void (*cb)(lv_anim_t *a)) { a->completed_cb = cb; }   // namecheck: ok LVGL's own API, as the mock declares it
 #define LV_ANIM_REPEAT_INFINITE 0xFFFFu
 void lv_anim_set_repeat_count(lv_anim_t *a, uint32_t n);
 int32_t lv_obj_get_index(const lv_obj_t *o);
@@ -697,6 +699,12 @@ static inline int32_t lv_dpx(int32_t n) { return n; }   // namecheck: ok LVGL's 
 void lv_obj_set_scrollable(lv_obj_t *o, bool scrollable);   // namecheck: ok LVGL's own API, as the mock declares it
 void lv_obj_set_scroll_on_focus(lv_obj_t *o, bool on);   // namecheck: ok LVGL's own API, as the mock declares it
 #define LV_OBJ_CLASS_GROUP_DEF_TRUE 2
+#define LV_DPI_DEF 130
+typedef enum { LV_BASE_DIR_LTR = 0, LV_BASE_DIR_RTL } lv_base_dir_t;
+static inline lv_base_dir_t lv_obj_get_style_base_dir(const lv_obj_t *o, lv_part_t part) { (void) o; (void) part; return LV_BASE_DIR_LTR; }   // namecheck: ok LVGL's own API, as the mock declares it
+static inline void lv_obj_set_checkable(lv_obj_t *o, bool on) { (void) o; (void) on; }   // namecheck: ok LVGL's own API, as the mock declares it
+static inline int32_t lv_obj_calculate_ext_draw_size(lv_obj_t *o, lv_part_t part) { (void) o; (void) part; return 0; }   // namecheck: ok LVGL's own API, as the mock declares it
+lv_state_t lv_event_get_prev_state(lv_event_t *e);   // namecheck: ok LVGL's own API, as the mock declares it
 typedef enum { LV_RESULT_INVALID = 0, LV_RESULT_OK } lv_result_t;
 /* The base class's event step: the mock's base has nothing to do, so a class's handler always goes on. */
 static inline lv_result_t lv_obj_event_base(const lv_obj_class_t *cls, lv_event_t *e) { (void) cls; (void) e; return LV_RESULT_OK; }   // namecheck: ok LVGL's own API, as the mock declares it
@@ -720,10 +728,12 @@ void lv_obj_set_style_border_side(lv_obj_t *object, lv_border_side_t side, lv_st
 typedef struct { lv_color_t color; lv_opa_t opa; uint8_t frac; } lv_grad_stop_t;
 typedef struct { lv_grad_stop_t stops[2]; lv_grad_dir_t dir; } lv_grad_dsc_t;
 typedef struct {
+    struct { lv_layer_t *layer; } base;
     lv_color_t bg_color; lv_opa_t bg_opa; int32_t radius; lv_grad_dsc_t bg_grad;
     lv_color_t border_color; lv_opa_t border_opa; int32_t border_width; lv_border_side_t border_side;
 } lv_draw_rect_dsc_t;
 void lv_draw_rect_dsc_init(lv_draw_rect_dsc_t *d);
+static inline void lv_obj_init_draw_rect_dsc(lv_obj_t *o, lv_part_t part, lv_draw_rect_dsc_t *d) { (void) o; (void) part; (void) d; }   // namecheck: ok LVGL's own API, as the mock declares it
 void lv_draw_rect(lv_layer_t *layer, const lv_draw_rect_dsc_t *d, const lv_area_t *a);
 /* A text field and the keyboard draw their own text (lumilang_input.inc, UI-106). */
 typedef struct { const char *text; const lv_font_t *font; lv_color_t color; lv_text_align_t align; } lv_draw_label_dsc_t;
