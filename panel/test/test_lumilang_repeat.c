@@ -562,7 +562,12 @@ static void a_unit_in_an_at_coordinate_is_refused_and_counted(void)
 /* A state value of another kind than the place that reads it reads that place's default, counted in `kinds_refused`, where it once
  * read 0 and said nothing; one site per row, the state holding "hello" (a number for an image's name). @req UI-142 */
 #define KIND_BOX(inner) "{\"lumilang\":1,\"root\":{\"type\":\"box\",\"width\":1000,\"height\":1000,\"padding\":0,\"children\":[" inner "]}}"
-enum { KIND_WIDTH, KIND_HEIGHT, KIND_FLAG, KIND_PICK, KIND_BAR, KIND_TOGGLE, KIND_ROTATION, KIND_AT, KIND_EXPRESSION, KIND_EXPRESSION_TWICE, KIND_REPEAT, KIND_LINE, KIND_BOOLEAN, KIND_NULL, KIND_IMAGE, KIND_ABSENT, KIND_NUMBERS, KIND_IMAGE_ABSENT, KIND_OBJECT };
+/* An instance `s1` of a component whose body is `body`, passing `pass` to its params `params`. */
+#define KIND_STRIP(params, pass, body) "{\"lumilang\":1,\"components\":{\"strip\":{\"params\":" params ",\"root\":{\"type\":\"box\",\"width\":1000,\"height\":1000,\"padding\":0,\"children\":[" body "]}}}," \
+    "\"root\":{\"type\":\"box\",\"width\":1000,\"height\":1000,\"padding\":0,\"children\":[{\"type\":\"strip\",\"id\":\"s1\"" pass "}]}}"
+#define KIND_READ_X "{\"type\":\"box\",\"id\":\"it\",\"width\":{\"expr\":\"x * 2\"},\"height\":8}"
+enum { KIND_WIDTH, KIND_HEIGHT, KIND_FLAG, KIND_PICK, KIND_BAR, KIND_TOGGLE, KIND_ROTATION, KIND_AT, KIND_EXPRESSION, KIND_EXPRESSION_TWICE, KIND_REPEAT, KIND_LINE, KIND_BOOLEAN, KIND_NULL, KIND_IMAGE, KIND_ABSENT, KIND_NUMBERS, KIND_IMAGE_ABSENT, KIND_OBJECT,
+       KIND_PARAMETER_STRING, KIND_PARAMETER_BOOLEAN, KIND_PARAMETER_OBJECT, KIND_PARAMETER_NESTED, KIND_PARAMETER_DEFAULT, KIND_PARAMETER_NUMBER, KIND_PARAMETER_BINDING, KIND_PARAMETER_ABSENT };
 static const struct { const char *site, *doc, *state; unsigned counted; } KIND_SITES[] = {
     [KIND_WIDTH] = { "a width", KIND_BOX("{\"type\":\"box\",\"id\":\"it\",\"width\":{\"$\":\"k\"},\"height\":8}"), "{\"k\":\"hello\"}", 1 },
     [KIND_HEIGHT] = { "a height", KIND_BOX("{\"type\":\"box\",\"id\":\"it\",\"width\":8,\"height\":{\"$\":\"k\"}}"), "{\"k\":\"hello\"}", 1 },
@@ -583,6 +588,16 @@ static const struct { const char *site, *doc, *state; unsigned counted; } KIND_S
     [KIND_NUMBERS] = { "numbers where numbers are read", KIND_BOX("{\"type\":\"box\",\"id\":\"it\",\"width\":{\"$\":\"k\"},\"height\":{\"expr\":\"k + 1\"},\"hidden\":{\"$\":\"k\",\"eq\":0}}"), "{\"k\":9}", 0 },
     [KIND_IMAGE_ABSENT] = { "an image's key the state does not hold", KIND_BOX("{\"type\":\"image\",\"id\":\"it\",\"width\":8,\"height\":8,\"src\":{\"$\":\"nokey\"},\"alt\":\"x\"}"), "{\"k\":7}", 0 },
     [KIND_OBJECT] = { "a picture bound to an object", KIND_BOX("{\"type\":\"image\",\"id\":\"it\",\"width\":8,\"height\":8,\"src\":{\"$\":\"k\"},\"alt\":\"x\"}"), "{\"k\":{}}", 0 },
+    [KIND_PARAMETER_STRING] = { "a string a parameter hands an expression", KIND_STRIP("{\"x\":0}", ",\"x\":\"abc\"", KIND_READ_X), "{}", 1 },
+    [KIND_PARAMETER_BOOLEAN] = { "a boolean a parameter hands an expression", KIND_STRIP("{\"x\":0}", ",\"x\":true", KIND_READ_X), "{}", 1 },
+    [KIND_PARAMETER_OBJECT] = { "an object a parameter hands an expression", KIND_STRIP("{\"x\":0}", ",\"x\":{\"foo\":1}", KIND_READ_X), "{}", 1 },
+    [KIND_PARAMETER_NESTED] = { "a string passed on through a second component", "{\"lumilang\":1,\"components\":{\"inner\":{\"params\":{\"x\":0},\"root\":{\"type\":\"box\",\"width\":1000,\"height\":1000,\"padding\":0,\"children\":[" KIND_READ_X "]}},"
+        "\"strip\":{\"params\":{\"b\":0},\"root\":{\"type\":\"box\",\"width\":1000,\"height\":1000,\"padding\":0,\"children\":[{\"type\":\"inner\",\"id\":\"n1\",\"x\":{\"param\":\"b\"}}]}}},"
+        "\"root\":{\"type\":\"box\",\"width\":1000,\"height\":1000,\"padding\":0,\"children\":[{\"type\":\"strip\",\"id\":\"s1\",\"b\":\"abc\"}]}}", "{}", 1 },
+    [KIND_PARAMETER_DEFAULT] = { "a default string an expression reads", KIND_STRIP("{\"x\":\"abc\"}", "", KIND_READ_X), "{}", 1 },
+    [KIND_PARAMETER_NUMBER] = { "a number a parameter hands an expression", KIND_STRIP("{\"x\":0}", ",\"x\":3", KIND_READ_X), "{}", 0 },
+    [KIND_PARAMETER_ABSENT] = { "a required parameter nothing passed, which reads null", KIND_STRIP("{\"x\":null}", "", KIND_READ_X), "{}", 1 },
+    [KIND_PARAMETER_BINDING] = { "a state number a parameter hands an expression", KIND_STRIP("{\"x\":0}", ",\"x\":{\"$\":\"k\"}", KIND_READ_X), "{\"k\":4}", 0 },
 };
 
 static void a_state_value_of_another_kind_is_counted_where_it_is_read(void)

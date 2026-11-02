@@ -32,6 +32,7 @@ MUTATIONS = [
     ("an image's absent key counted", "lumilang_image.inc", "    else if (lumiv_ok(v)) kind_refused();", "    else kind_refused();"),
     ("a picture counted", "lumilang_image.inc", "    if (lumiv_is_obj(v)) *blk = image_inline(lumiv_get(v, LUMIK_DATA), had);\n    else if",
      "    if (lumiv_is_obj(v)) { *blk = image_inline(lumiv_get(v, LUMIK_DATA), had); kind_refused(); }\n    else if"),
+    ("a parameter an expression reads", "lumilang_scope.inc", "    } else if (lumiv_ok(pv)) {\n        kind_refused();   /* a string, flag, list or plain object is no number */\n    }\n    return true;", "    }\n    return true;"),
     ("any kind", "lumilang_display.inc", "    if (lumiv_ok(value)) kind_refused();\n    return false;", "    return false;"),
     ("an absent key counted", "lumilang_display.inc", "    if (lumiv_ok(value)) kind_refused();\n    return false;", "    kind_refused();\n    return false;"),
 ]
