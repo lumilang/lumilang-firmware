@@ -955,6 +955,33 @@ static void a_layer_goes_with_a_screen_somebody_else_deletes(void)
     else passed();
 }
 
+/* A sheet rendered over the screen leaves the screen's patch recording alone: the next value still patches in place. @req DEV-3 */
+static void a_sheet_render_leaves_the_screens_patch_recording(void)
+{
+    lumilang_report_t report, sheet_report;
+    esp_err_t patched;
+    world();
+    render_and_drop(DOC, S_A, &report);
+    lv_obj_t *sheet = lv_obj_create(lv_layer_top());
+    esp_err_t drawn = lumilang_load_into(sheet, DOC_EDITED, S_A, &sheet_report);
+    render_t after = patch_state(S_B, &report, &patched);
+    start("a sheet rendered over the screen does not make the screen's next value rebuild");
+    if (drawn != ESP_OK || patched != ESP_OK || rebuilt(&after) || strcmp(lv_label_get_text(by_id(lv_screen_active(), "txt")), "10:20:31"))
+        broke("sheet %s, patch %s, rebuilt %s.", esp_err_to_name(drawn), esp_err_to_name(patched), rebuilt(&after) ? "yes" : "no");
+    else passed();
+}
+
+/* A render reports how deep the document nests. @req DEV-21 */
+static void a_render_reports_its_depth(void)
+{
+    lumilang_report_t report;
+    world();
+    render_and_drop(DOC, S_A, &report);
+    start("a render reports the widget levels the document nests");
+    if (report.depth < 2) broke("a column holding a label and a bar reports depth %d.", report.depth);
+    else passed();
+}
+
 /* The rebuild and its restore are both refused: a stated reason, not a blank,
  * and no retained document left to patch against. A flip that must build is
  * refused before it builds, so the screen rebuild is what is refused. @req DEV-9 @req CAP-1 */
@@ -1200,6 +1227,8 @@ int main(void)
     a_subtree_is_not_kept_short_of_a_second_reserve();
     a_patch_on_a_page_with_a_layer_does_not_rebuild();
     a_layer_goes_with_a_screen_somebody_else_deletes();
+    a_sheet_render_leaves_the_screens_patch_recording();
+    a_render_reports_its_depth();
     a_refused_structural_patch_leaves_a_reason();
     a_state_patch_over_a_foreign_screen_is_refused();
     a_streamed_document_is_the_same_document();
