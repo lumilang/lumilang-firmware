@@ -7,7 +7,7 @@
  * Proves: instance count, order, ids and per-instance `height` at build, no
  * widget for the repeat itself; the fast PATCH path per instance; `at`'s
  * offset from the box centre, polar and cartesian alike; a string binding's
- * per-instance text and tap verb. Harness shared
+ * per-instance text and tap verb; a state value of another kind than the place that reads it counted (UI-142). Harness shared
  * with test_lumilang_dev3.c via lumilang_test_util.h.
  */
 #include "lumilang_test_util.h"
@@ -559,6 +559,94 @@ static void a_unit_in_an_at_coordinate_is_refused_and_counted(void)
     else passed();
 }
 
+/* A state value of another kind than the place that reads it reads that place's default, counted in `kinds_refused`, where it once
+ * read 0 and said nothing; one site per row, the state holding "hello" (a number for an image's name). @req UI-142 */
+#define KIND_BOX(inner) "{\"lumilang\":1,\"root\":{\"type\":\"box\",\"width\":1000,\"height\":1000,\"padding\":0,\"children\":[" inner "]}}"
+enum { KIND_WIDTH, KIND_HEIGHT, KIND_FLAG, KIND_PICK, KIND_BAR, KIND_TOGGLE, KIND_ROTATION, KIND_AT, KIND_EXPRESSION, KIND_EXPRESSION_TWICE, KIND_REPEAT, KIND_LINE, KIND_BOOLEAN, KIND_NULL, KIND_IMAGE, KIND_ABSENT, KIND_NUMBERS, KIND_IMAGE_ABSENT, KIND_OBJECT };
+static const struct { const char *site, *doc, *state; unsigned counted; } KIND_SITES[] = {
+    [KIND_WIDTH] = { "a width", KIND_BOX("{\"type\":\"box\",\"id\":\"it\",\"width\":{\"$\":\"k\"},\"height\":8}"), "{\"k\":\"hello\"}", 1 },
+    [KIND_HEIGHT] = { "a height", KIND_BOX("{\"type\":\"box\",\"id\":\"it\",\"width\":8,\"height\":{\"$\":\"k\"}}"), "{\"k\":\"hello\"}", 1 },
+    [KIND_FLAG] = { "a flag", KIND_BOX("{\"type\":\"box\",\"id\":\"it\",\"width\":8,\"height\":8,\"hidden\":{\"$\":\"k\"}}"), "{\"k\":\"hello\"}", 1 },
+    [KIND_PICK] = { "a pick's condition", KIND_BOX("{\"type\":\"label\",\"id\":\"it\",\"text\":{\"$\":\"k\",\"then\":\"on\",\"else\":\"off\"}}"), "{\"k\":\"hello\"}", 1 },
+    [KIND_BAR] = { "a bar's value", KIND_BOX("{\"type\":\"bar\",\"id\":\"it\",\"width\":100,\"height\":10,\"value\":{\"$\":\"k\",\"min\":0,\"max\":100}}"), "{\"k\":\"hello\"}", 1 },
+    [KIND_TOGGLE] = { "a toggle's value", KIND_BOX("{\"type\":\"toggle\",\"id\":\"it\",\"value\":{\"$\":\"k\"}}"), "{\"k\":\"hello\"}", 1 },
+    [KIND_ROTATION] = { "a rotation", KIND_BOX("{\"type\":\"polygon\",\"id\":\"it\",\"width\":8,\"height\":8,\"points\":[[10,10],[90,10],[90,50]],\"rotate\":{\"$\":\"k\"}}"), "{\"k\":\"hello\"}", 1 },
+    [KIND_AT] = { "an at coordinate", KIND_BOX("{\"type\":\"box\",\"id\":\"it\",\"width\":8,\"height\":8,\"at\":{\"x\":{\"$\":\"k\"},\"y\":50}}"), "{\"k\":\"hello\"}", 1 },
+    [KIND_EXPRESSION] = { "an expression's name", KIND_BOX("{\"type\":\"box\",\"id\":\"it\",\"width\":{\"expr\":\"k * 2\"},\"height\":8}"), "{\"k\":\"hello\"}", 1 },
+    [KIND_EXPRESSION_TWICE] = { "an expression's name read again", KIND_BOX("{\"type\":\"box\",\"id\":\"it\",\"width\":{\"expr\":\"k * 2\"},\"height\":{\"expr\":\"k * 2\"}}"), "{\"k\":\"hello\"}", 2 },
+    [KIND_REPEAT] = { "an expression's name read in each copy of a repeat", KIND_BOX("{\"type\":\"repeat\",\"count\":3,\"children\":[{\"type\":\"box\",\"id\":\"it\",\"width\":{\"expr\":\"k * i\"},\"height\":8}]}"), "{\"k\":\"hello\"}", 3 },
+    [KIND_LINE] = { "a line's point expressions", KIND_BOX("{\"type\":\"line\",\"id\":\"it\",\"width\":100,\"height\":100,\"points\":[[{\"expr\":\"k\"},0],[{\"expr\":\"k\"},100],[{\"expr\":\"k + 10\"},50]]}"), "{\"k\":\"hello\"}", 3 },
+    [KIND_BOOLEAN] = { "a boolean", KIND_BOX("{\"type\":\"box\",\"id\":\"it\",\"width\":{\"$\":\"k\"},\"height\":8}"), "{\"k\":true}", 1 },
+    [KIND_NULL] = { "a null", KIND_BOX("{\"type\":\"box\",\"id\":\"it\",\"width\":{\"$\":\"k\"},\"height\":8}"), "{\"k\":null}", 1 },
+    [KIND_IMAGE] = { "an image's name", KIND_BOX("{\"type\":\"image\",\"id\":\"it\",\"width\":8,\"height\":8,\"src\":{\"$\":\"k\"},\"alt\":\"x\"}"), "{\"k\":7}", 1 },
+    [KIND_ABSENT] = { "a key the state does not hold", KIND_BOX("{\"type\":\"box\",\"id\":\"it\",\"width\":{\"$\":\"nokey\"},\"height\":8}"), "{\"k\":\"hello\"}", 0 },
+    [KIND_NUMBERS] = { "numbers where numbers are read", KIND_BOX("{\"type\":\"box\",\"id\":\"it\",\"width\":{\"$\":\"k\"},\"height\":{\"expr\":\"k + 1\"},\"hidden\":{\"$\":\"k\",\"eq\":0}}"), "{\"k\":9}", 0 },
+    [KIND_IMAGE_ABSENT] = { "an image's key the state does not hold", KIND_BOX("{\"type\":\"image\",\"id\":\"it\",\"width\":8,\"height\":8,\"src\":{\"$\":\"nokey\"},\"alt\":\"x\"}"), "{\"k\":7}", 0 },
+    [KIND_OBJECT] = { "a picture bound to an object", KIND_BOX("{\"type\":\"image\",\"id\":\"it\",\"width\":8,\"height\":8,\"src\":{\"$\":\"k\"},\"alt\":\"x\"}"), "{\"k\":{}}", 0 },
+};
+
+static void a_state_value_of_another_kind_is_counted_where_it_is_read(void)
+{
+    for (unsigned row = 0; row < sizeof KIND_SITES / sizeof KIND_SITES[0]; row++) {
+        lumilang_report_t report;
+        world();
+        unsigned before = lumilang_guard().kinds_refused;
+        render(KIND_SITES[row].doc, KIND_SITES[row].state, &report);
+        unsigned counted = lumilang_guard().kinds_refused - before;
+        char what[96];
+        snprintf(what, sizeof what, "%s is counted %u time(s) at build", KIND_SITES[row].site, KIND_SITES[row].counted);
+        start(what);
+        if (counted != KIND_SITES[row].counted) broke("counted %u", counted);
+        else passed();
+    }
+}
+
+/* The node `it` after a render of one site's document with `state`. */
+static lv_obj_t *kind_node(unsigned site, const char *state)
+{
+    lumilang_report_t report;
+    render(KIND_SITES[site].doc, state, &report);
+    return by_id(lv_screen_active(), "it");
+}
+
+static void a_state_value_of_another_kind_reads_the_default_of_its_place(void)
+{
+    world();
+    start("a width bound to a string is 0 wide");
+    int32_t width = lv_obj_get_width(kind_node(KIND_WIDTH, KIND_SITES[KIND_WIDTH].state));
+    if (width != 0) broke("%d px wide", (int) width);
+    else passed();
+    start("a flag bound to a string stays off");
+    if (lv_obj_has_flag(kind_node(KIND_FLAG, KIND_SITES[KIND_FLAG].state), LV_OBJ_FLAG_HIDDEN)) broke("hidden");
+    else passed();
+    int32_t value = 1;
+    start("a bar bound to a string stands at its minimum");
+    if (!lumilang_node_value(kind_node(KIND_BAR, KIND_SITES[KIND_BAR].state), &value) || value != 0) broke("value %d", (int) value);
+    else passed();
+    int32_t x = 1, y = 1;
+    start("an at coordinate bound to a string is 0 percent");
+    if (!lvmock_align_of(kind_node(KIND_AT, KIND_SITES[KIND_AT].state), &x, &y) || x != -500 || y != 0) broke("offset (%d,%d)", (int) x, (int) y);
+    else passed();
+}
+
+static void a_patch_that_brings_the_wrong_kind_is_counted_too(void)
+{
+    world();
+    kind_node(KIND_WIDTH, "{\"k\":40}");
+    unsigned before = lumilang_guard().kinds_refused;
+    int32_t width = lv_obj_get_width(kind_node(KIND_WIDTH, KIND_SITES[KIND_WIDTH].state));
+    start("a width patched from a number to a string is counted and reads 0");
+    if (lumilang_guard().kinds_refused - before != 1) broke("counted %u", lumilang_guard().kinds_refused - before);
+    else if (width != 0) broke("%d px wide", (int) width);
+    else passed();
+    kind_node(KIND_TOGGLE, "{\"k\":1}");
+    before = lumilang_guard().kinds_refused;
+    kind_node(KIND_TOGGLE, KIND_SITES[KIND_TOGGLE].state);
+    start("and a toggle patched from a number to a string");
+    if (lumilang_guard().kinds_refused - before != 1) broke("counted %u", lumilang_guard().kinds_refused - before);
+    else passed();
+}
+
 int main(void)
 {
     lvmock_pool(POOL_TOTAL, 256);
@@ -578,6 +666,9 @@ int main(void)
     at_follows_its_box_when_resized();
     a_written_at_rounds_exactly();
     a_unit_in_an_at_coordinate_is_refused_and_counted();
+    a_state_value_of_another_kind_is_counted_where_it_is_read();
+    a_state_value_of_another_kind_reads_the_default_of_its_place();
+    a_patch_that_brings_the_wrong_kind_is_counted_too();
 
     printf("\nUI-51: %d check(s), %d failure(s)\n", checks, fails);
     return fails ? 1 : 0;
