@@ -86,6 +86,10 @@ scl  # I2C clock line, the bus specification's name
 rssi  # radio signal strength, standard term
 ssid  # Wi-Fi network name, standard term
 mac  # network hardware address; also a published record key
+arp  # IETF protocol name, RFC 826
+ipv4  # IETF protocol version name
+lwip  # the TCP/IP stack the panel links, by its own name
+subnet  # IETF term, RFC 950
 ci  # continuous integration, used as a word in the tree's docs
 ssl  # protocol name
 pem  # certificate file format name

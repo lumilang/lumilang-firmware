@@ -69,6 +69,7 @@ void fake_mqtt_reset(void);
 void fake_i2c_reset(void);
 void fake_uart_reset(void);
 void fake_ble_reset(void);
+void fake_neighbours_reset(void);
 
 /* Where fake_*_fixture() looks. Defaults to $FIXTURES, then to
  * plugin/host/fixtures. A test that hands a double a captured SOAP response
@@ -501,6 +502,38 @@ int fake_ble_disconnects(void);                            /* cancels and ends t
 const uint8_t *fake_ble_last_target(uint8_t *address_type);   /* most significant byte first */
 /* The bytes at `handle` as the last write left them; their length, or -1 for an unknown handle. */
 int fake_ble_gatt_value(uint16_t handle, uint8_t *out, size_t room);
+
+/* ------------------------------------------ neighbours (the real capability, with a
+ * mock network behind it) @req NET-8                                         */
+
+/* Addresses are host order (192.168.1.0 is 0xc0a80100). The clock starts at 1000 ms and moves only by the sweep's own
+ * sleeps and probes, and by fake_neighbours_advance(). */
+void fake_neighbours_interface(uint32_t address, uint32_t mask, bool arp);
+void fake_neighbours_no_interface(void);
+void fake_neighbours_host(uint32_t address, const uint8_t mac[6]);   /* answers ARP when asked */
+void fake_neighbours_silent_host(uint32_t address);                  /* takes TCP, never answers ARP */
+void fake_neighbours_open_port(uint32_t address, uint16_t port);      /* every other port refuses at once */
+void fake_neighbours_filtered(bool filtered);                          /* a closed port costs its whole timeout */
+void fake_neighbours_allocation_fails(bool fails);
+void fake_neighbours_launch_fails(bool fails);
+void fake_neighbours_ask_fails(bool fails);                            /* the interface stops sending */
+void fake_neighbours_runs_at_launch(bool runs);                       /* a sweep runs to its end inside its start */
+void fake_neighbours_answer_fails(bool fails);                        /* the stack does not say what its table holds */
+void fake_neighbours_on_own(void (*hook)(void));                       /* called each time the sweep reads the interface */
+void fake_neighbours_advance(uint32_t milliseconds);
+uint32_t fake_neighbours_now(void);
+/* Called with the clock after every sleep of the sweep: the place to stop it, or take the link down. */
+void fake_neighbours_on_sleep(void (*hook)(uint32_t now_ms));
+bool fake_neighbours_run(void);                                        /* runs a launched sweep to its end; false when none */
+size_t fake_neighbours_asks(void);                                     /* ARP requests sent, in order */
+uint32_t fake_neighbours_ask_address(size_t index);
+uint32_t fake_neighbours_ask_time(size_t index);
+size_t fake_neighbours_probes(void);                                   /* port checks made, in order */
+uint32_t fake_neighbours_probe_address(size_t index);
+uint16_t fake_neighbours_probe_port(size_t index);
+uint32_t fake_neighbours_probe_timeout(size_t index);
+int fake_neighbours_launches(void);
+int fake_neighbours_lock_depth(void);                                  /* 0 between calls: every lock was released */
 
 /* ------------------------------------------ uart (the real capability, with a
  * mock port behind it) @req PLG-105                                          */

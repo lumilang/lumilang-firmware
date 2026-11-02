@@ -1,0 +1,22 @@
+{
+  "capability": 1,
+  "name": "neighbours",
+  "version": "0.1.0",
+  "component": "cap_neighbours",
+  "header": "cap_neighbours.h",
+  "summary": "Experimental. An ARP sweep of the panel's own subnet (a /24 at widest, up to 64 hosts kept and the rest counted) and a connect-and-close of eight fixed ports on the hosts that answered, that always ends within 60 s and says why. It takes no target and no port, reads and writes no byte, runs one sweep at a time (5 min apart, 6 a boot), shows on the console strip while it runs, and gives each host's address and MAC to its owner only.",
+  "requires": [{ "cap": "tcp", "range": "^1.0" }],
+  "exposes": [
+    "cap_neighbours_sweep_start",
+    "cap_neighbours_stop",
+    "cap_neighbours_status",
+    "cap_neighbours_read",
+    "cap_neighbours_release_owner",
+    "cap_neighbours_refuse",
+    "cap_neighbours_port",
+    "cap_neighbours_state_name",
+    "cap_neighbours_end_name",
+    "cap_neighbours_error_name"
+  ],
+  "note": "display-fleet#3325, step B. No chips list: any image whose default interface does ARP. No caller in a shipped or store set: the dev Python session's `lumilang.neighbours` under PYRUN `neighbours=own` is the one way in, and plugins need the SEC-3 grant first. cap_neighbours.c is the logic a host test runs unchanged; neighbours_backend_lwip.c is lwIP, called in the TCP/IP task."
+}

@@ -143,6 +143,59 @@ $CC -o "$OUT/test_cap_ble" test_cap_ble.c ../caps/cap_ble/cap_ble.c ../host/fake
     -I../caps/cap_ble/include -I../host/fakes -I../host/shim
 run test_cap_ble
 
+# @req NET-8: the neighbours capability's sweep over a mock network (a case a process, since its state is the image's),
+# then against copies of the source with one gate broken each, which must fail it. A copy that does not compile fails the
+# run: a break that cannot build proves nothing.
+NEIGHBOURS_SOURCES="test_cap_neighbours.c ../host/fakes/fake_cap_neighbours.c ../host/core/host_console.c"
+NEIGHBOURS_INCLUDES="-I../caps/cap_neighbours/include -I../caps/cap_neighbours -I../host/fakes -I../host/shim"
+$CC -o "$OUT/test_cap_neighbours" $NEIGHBOURS_SOURCES ../caps/cap_neighbours/cap_neighbours.c $NEIGHBOURS_INCLUDES
+run test_cap_neighbours
+mutate_neighbours() {   # mutate_neighbours <what> <sed script>
+    sed "$2" ../caps/cap_neighbours/cap_neighbours.c > "$OUT/cap_neighbours_mutant.c"
+    if cmp -s "$OUT/cap_neighbours_mutant.c" ../caps/cap_neighbours/cap_neighbours.c; then echo "mutation '$1' changed nothing"; exit 1; fi
+    if ! $CC -o "$OUT/test_cap_neighbours_mutant" $NEIGHBOURS_SOURCES "$OUT/cap_neighbours_mutant.c" \
+            $NEIGHBOURS_INCLUDES 2>"$OUT/neighbours_mutant.log"; then
+        echo "mutation '$1' does not compile"; cat "$OUT/neighbours_mutant.log"; exit 1
+    fi
+    if "$OUT/test_cap_neighbours_mutant" >/dev/null 2>&1; then echo "mutation '$1' still passes test_cap_neighbours"; exit 1; fi
+    echo "   test_cap_neighbours fails when: $1"
+}
+mutate_neighbours "a /16 is swept" 's/if (\*prefix < PREFIX_WIDEST) return CAP_NEIGHBOURS_ERR_SUBNET_TOO_WIDE;/;/'
+mutate_neighbours "a mask with a hole is a subnet" 's/return inverse \& (inverse + 1) ? -1 : /return inverse \& (inverse + 1) \&\& 0 ? -1 : /'
+mutate_neighbours "an interface with no ARP is swept" 's/if (!own->arp) return CAP_NEIGHBOURS_ERR_NOT_ARP;/;/'
+mutate_neighbours "a sweep starts while one runs" 's/if (s_sweep.starting || s_sweep.state == CAP_NEIGHBOURS_STATE_RUNNING) return CAP_NEIGHBOURS_ERR_BUSY;/;/'
+mutate_neighbours "the budget is not held" 's/s_sweep.started_count >= CAP_NEIGHBOURS_SWEEPS_MAX/s_sweep.started_count >= 1000/'
+mutate_neighbours "the cooldown is not held" 's/now - s_sweep.ended_ms < CAP_NEIGHBOURS_COOLDOWN_MS)/now - s_sweep.ended_ms < CAP_NEIGHBOURS_COOLDOWN_MS \&\& 0)/'
+mutate_neighbours "the cooldown runs from the start" 's/s_sweep.ended_ms = backend()->now_ms();/s_sweep.ended_ms = s_sweep.started_ms;/'
+mutate_neighbours "the panel asks its own address" 's/if (address == own_address) continue;/if (address == own_address \&\& 0) continue;/'
+mutate_neighbours "a port is checked on an address that did not answer" 's/backend()->port_open(s_sweep.table\[host\].ipv4,/backend()->port_open(s_sweep.network + 1 + host,/'
+mutate_neighbours "ports are checked though not asked for" 's/if (!reason \&\& s_sweep.check_ports) reason = probe_ports();/if (!reason) reason = probe_ports();/'
+mutate_neighbours "an answer past 64 is lost without a count" 's/s_sweep.dropped++;/(void) 0;/'
+mutate_neighbours "the table keeps more than 64" 's/s_sweep.kept < CAP_NEIGHBOURS_HOSTS_MAX/s_sweep.kept < CAP_NEIGHBOURS_HOSTS_MAX + 6/'
+mutate_neighbours "the deadline is not held" 's/return now - started >= CAP_NEIGHBOURS_DEADLINE_MS ?/return 0 \&\& now - started >= CAP_NEIGHBOURS_DEADLINE_MS ?/'
+mutate_neighbours "a stop is ignored" 's/if (stop) return CAP_NEIGHBOURS_END_STOPPED;/(void) stop;/'
+mutate_neighbours "requests are not spaced" 's/ARP_GAP_MS      50u/ARP_GAP_MS      0u/'
+mutate_neighbours "a batch is 64 requests" 's/ARP_BATCH        8u/ARP_BATCH       64u/'
+mutate_neighbours "a batch is not waited out" 's/ARP_WAIT_MS    500u/ARP_WAIT_MS      0u/'
+mutate_neighbours "a port of the fixed list is another" 's/9100, 22}/9100, 23}/'
+mutate_neighbours "a new address is not noticed before a request" '/^static cap_neighbours_end_t ask_subnet/,/^}/s/if (!still_ours())/if (0 \&\& !still_ours())/'
+mutate_neighbours "a new address is not noticed before a port check" '/^static cap_neighbours_end_t probe_ports/,/^}/s/if (!still_ours())/if (0 \&\& !still_ours())/'
+mutate_neighbours "a stack that will not answer is read as no answer" 's/if (answer < 0) return false;/;/'
+mutate_neighbours "a release during a start is lost" 's/s_sweep.stop = s_sweep.stop_pending;/s_sweep.stop = false;/'
+mutate_neighbours "a /32 at the top of the address space asks every address" 's/if (prefix >= 31) return CAP_NEIGHBOURS_END_NONE;.*/;/'
+mutate_neighbours "a launch that fails loses the earlier sweep's table" 's/s_sweep.started_count++;/s_sweep.started_count++; memset(table, 0, CAP_NEIGHBOURS_HOSTS_MAX * sizeof *table);/'
+mutate_neighbours "an entry carries the ports of the sweep before" 's/cap_neighbours_entry_t entry = {.ipv4 = addresses\[index\]};/cap_neighbours_entry_t entry = s_sweep.table[s_sweep.kept < CAP_NEIGHBOURS_HOSTS_MAX ? s_sweep.kept : 0]; entry.ipv4 = addresses[index];/'
+mutate_neighbours "a refusal is logged every time" 's/bool quiet = s_refused.logged \&\& s_refused.code == code \&\& now - s_refused.at_ms < REFUSAL_QUIET_MS;/bool quiet = false;/'
+mutate_neighbours "a request that fails is ignored" 's/if (backend()->arp_ask(address) != 0) return CAP_NEIGHBOURS_END_LINK_LOST;/(void) backend()->arp_ask(address);/'
+mutate_neighbours "the console strip is silent at the start" 's/net_console_log("scanning %s 0\/%u", subnet, (unsigned) total);/;/'
+mutate_neighbours "a MAC address reaches the log" 's/entry.mac_locally_administered = (entry.mac\[0\] \& 0x02) != 0;/entry.mac_locally_administered = (entry.mac[0] \& 0x02) != 0; ESP_LOGW(TAG, "host %02x:%02x:%02x", entry.mac[0], entry.mac[1], entry.mac[2]);/'
+mutate_neighbours "another owner reads and stops the sweep" 's/return strcmp(owner, s_sweep.owner) ? CAP_NEIGHBOURS_ERR_DENIED : 0;/return 0 \&\& strcmp(owner, s_sweep.owner) ? CAP_NEIGHBOURS_ERR_DENIED : 0;/'
+mutate_neighbours "a release stops another owner's sweep" 's/ \&\& !strcmp(owner, s_sweep.owner)) {/) {/'
+mutate_neighbours "a launch that fails keeps its place in the budget" 's/        s_sweep = before;/        (void) before;/'
+mutate_neighbours "hosts whose ports were never reached are not counted" 's/if (s_sweep.check_ports) s_sweep.ports_unchecked = s_sweep.kept;/;/'
+mutate_neighbours "a refusal is not logged" 's/    if (!quiet) ESP_LOGW(TAG, "sweep refused %s for %s"/    if (0) ESP_LOGW(TAG, "sweep refused %s for %s"/'
+mutate_neighbours "the end of a sweep is not logged" 's/    ESP_LOGW(TAG, "sweep %d ended/    if (0) ESP_LOGW(TAG, "sweep %d ended/'
+
 # The MITM relay's allow-list gate: an address outside the compiled grant never reaches the radio. @req PLG-114
 $CC -o "$OUT/test_cap_ble_mitm" test_cap_ble_mitm.c ../caps/cap_ble/cap_ble.c ../caps/cap_ble/cap_ble_mitm.c \
     ../host/fakes/fake_cap_ble.c -I../caps/cap_ble/include -I../host/fakes -I../host/shim
