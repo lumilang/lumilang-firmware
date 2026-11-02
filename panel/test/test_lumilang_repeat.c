@@ -512,6 +512,53 @@ static void a_written_at_rounds_exactly(void)
     }
 }
 
+/* `at` is percent of the box, so a `%` or `mm` on a number in a coordinate is no unit there: the coordinate reads 0, counted,
+ * where it once drew at 0.3 % and at the millimetres as percent. @req UI-139 */
+static const char *DOC_AT_UNITS =
+    "{\"lumilang\":1,\"root\":{\"type\":\"box\",\"width\":1000,\"height\":1000,\"padding\":0,\"children\":["
+      "{\"type\":\"repeat\",\"count\":3,\"children\":["
+        "{\"type\":\"box\",\"id\":\"plain\",\"width\":8,\"height\":8,\"at\":{\"x\":{\"expr\":\"i * 30\"},\"y\":50}}]},"
+      "{\"type\":\"repeat\",\"count\":3,\"children\":["
+        "{\"type\":\"box\",\"id\":\"step\",\"width\":8,\"height\":8,\"at\":{\"x\":{\"expr\":\"i * 30%\"},\"y\":50}}]},"
+      "{\"type\":\"box\",\"id\":\"fifty\",\"width\":8,\"height\":8,\"at\":{\"x\":{\"expr\":\"50%\"},\"y\":50}},"
+      "{\"type\":\"box\",\"id\":\"mm\",\"width\":8,\"height\":8,\"at\":{\"x\":{\"expr\":\"10mm\"},\"y\":50}},"
+      "{\"type\":\"box\",\"id\":\"wide\",\"width\":8,\"height\":8,\"at\":{\"x\":{\"expr\":\"40000%\"},\"y\":50}},"
+      "{\"type\":\"box\",\"id\":\"down\",\"width\":8,\"height\":8,\"at\":[50,{\"expr\":\"20%\"}]},"
+      "{\"type\":\"box\",\"id\":\"ring\",\"width\":8,\"height\":8,\"at\":{\"radius\":{\"expr\":\"30%\"},\"angle\":90}},"
+      "{\"type\":\"box\",\"id\":\"state\",\"width\":8,\"height\":8,\"at\":{\"x\":{\"expr\":\"v + 10%\"},\"y\":50}}]}}";
+
+static void a_unit_in_an_at_coordinate_is_refused_and_counted(void)
+{
+    static const struct { const char *id; int32_t x, y; } want[] = {
+        { "plain_0", -500, 0 }, { "plain_1", -200, 0 }, { "plain_2", 100, 0 },   /* i * 30 percent of 1000 px, from the centre */
+        { "step_0", -500, 0 }, { "step_1", -500, 0 }, { "step_2", -500, 0 },     /* i * 30% reads 0, not 0.3 % */
+        { "fifty", -500, 0 }, { "mm", -500, 0 }, { "wide", -500, 0 }, { "down", 0, -500 },   /* wide: a literal past 2^15 is two slots */
+        { "ring", 0, 0 },                                                        /* radius 0 is the centre */
+        { "state", -500, 0 },
+    };
+    lumilang_report_t report;
+    world();
+    unsigned before = lumilang_guard().units_refused;
+    render(DOC_AT_UNITS, "{\"v\":20}", &report);
+    lv_obj_t *screen = lv_screen_active();
+    for (unsigned row = 0; row < sizeof want / sizeof want[0]; row++) {
+        int32_t x = 1, y = 1;
+        bool aligned = lvmock_align_of(by_id(screen, want[row].id), &x, &y);
+        start(want[row].id);
+        if (!aligned || x != want[row].x || y != want[row].y)
+            broke("offset (%d,%d), want (%d,%d) in a 1000 px box", (int) x, (int) y, (int) want[row].x, (int) want[row].y);
+        else passed();
+    }
+    start("each refused coordinate is counted once at build");
+    if (lumilang_guard().units_refused - before != 9) broke("counted %u, want 9", lumilang_guard().units_refused - before);
+    else passed();
+    render(DOC_AT_UNITS, "{\"v\":60}", &report);
+    int32_t x = 1, y = 1;
+    start("and a refused coordinate stays put when the state it names changes");
+    if (!lvmock_align_of(by_id(lv_screen_active(), "state"), &x, &y) || x != -500 || y != 0) broke("offset (%d,%d), want (-500,0)", (int) x, (int) y);
+    else passed();
+}
+
 int main(void)
 {
     lvmock_pool(POOL_TOTAL, 256);
@@ -530,6 +577,7 @@ int main(void)
     at_places_a_widget_from_its_box_centre();
     at_follows_its_box_when_resized();
     a_written_at_rounds_exactly();
+    a_unit_in_an_at_coordinate_is_refused_and_counted();
 
     printf("\nUI-51: %d check(s), %d failure(s)\n", checks, fails);
     return fails ? 1 : 0;
