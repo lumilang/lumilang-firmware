@@ -1197,6 +1197,18 @@ pluginfs_err_t pluginfs_read(const pluginfs_t *fs, const char *plugin_id, void *
     return PLUGINFS_OK;
 }
 
+/* Callers differ on the result: pluginfs_set_trusted() returns it, pluginfs_verify() ignores it. */
+static pluginfs_err_t trust_commit(pluginfs_t *fs, int entry_index, bool trusted) {
+    struct plugstore_entry proposed[PLUGINFS_MAX_ENTRIES];
+    memcpy(proposed, fs->entries, (size_t)fs->entry_count * sizeof(struct plugstore_entry));
+    if (trusted) {
+        proposed[entry_index].flags |= PLUGINFS_FLAG_TRUSTED;
+    } else {
+        proposed[entry_index].flags &= ~PLUGINFS_FLAG_TRUSTED;
+    }
+    return table_commit(fs, proposed, fs->entry_count);
+}
+
 pluginfs_err_t pluginfs_verify(pluginfs_t *fs, const char *plugin_id) {
     if (fs == NULL) {
         return PLUGINFS_ERR_INVALID;
@@ -1232,10 +1244,7 @@ pluginfs_err_t pluginfs_verify(pluginfs_t *fs, const char *plugin_id) {
          * this commit itself fails, the stale trusted bit is a smaller
          * problem than the caller not learning about the corruption at
          * all, so still report CORRUPT either way. */
-        struct plugstore_entry proposed[PLUGINFS_MAX_ENTRIES];
-        memcpy(proposed, fs->entries, (size_t)fs->entry_count * sizeof(struct plugstore_entry));
-        proposed[idx].flags &= ~PLUGINFS_FLAG_TRUSTED;
-        table_commit(fs, proposed, fs->entry_count);
+        trust_commit(fs, idx, false);
     }
     fs->busy = false;
     return ok ? PLUGINFS_OK : PLUGINFS_ERR_CORRUPT;
@@ -1254,16 +1263,9 @@ pluginfs_err_t pluginfs_set_trusted(pluginfs_t *fs, const char *plugin_id, bool 
         fs->busy = false;
         return PLUGINFS_ERR_NOTFOUND;
     }
-    struct plugstore_entry proposed[PLUGINFS_MAX_ENTRIES];
-    memcpy(proposed, fs->entries, (size_t)fs->entry_count * sizeof(struct plugstore_entry));
-    if (trusted) {
-        proposed[idx].flags |= PLUGINFS_FLAG_TRUSTED;
-    } else {
-        proposed[idx].flags &= ~PLUGINFS_FLAG_TRUSTED;
-    }
-    pluginfs_err_t err = table_commit(fs, proposed, fs->entry_count);
+    pluginfs_err_t commit_error = trust_commit(fs, idx, trusted);
     fs->busy = false;
-    return err;
+    return commit_error;
 }
 
 bool pluginfs_is_trusted(const pluginfs_t *fs, const char *plugin_id) {
