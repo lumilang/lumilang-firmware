@@ -280,7 +280,7 @@ def probes(schema, active, kinds=None, keys=None):
             for key in keys or universe(schema):
                 if place in ("node", "when") and paint_on_node(schema, kind, key):
                     continue
-                # a key may act on one axis only (a spacer's max_height grows it in a col), so both flows are probed
+                # a key may act on one axis only (a spacer's max-height grows it in a col), so both flows are probed
                 flows = ("row", "col") if key not in PARENTS and not kind.startswith("shapes/") else ("row",)
                 for flow in flows:
                     for index, companion in enumerate([{}, *COMPANIONS.get(key, [])]):

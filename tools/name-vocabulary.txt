@@ -280,7 +280,7 @@ svg  # W3C image format
 dcs  # MIPI Display Command Set, the command vocabulary of the controllers this panel drives
 i2s  # Inter-IC Sound, the audio bus ESP-IDF's driver and every codec datasheet name
 tdm  # time-division multiplex, the I2S mode that carries four microphone slots in one frame
-conic  # geometry: the cone-shaped ramp, a gradient_shape value
+conic  # geometry: the cone-shaped ramp, a gradient-shape value
 octant  # geometry: an eighth of a turn, the range the arctangent polynomial covers
 mitm  # man-in-the-middle, the standard security term for the BLE relay (display-fleet#3255, PLG-111..114)
 terrazzo  # chips set in cement and ground flat, the flooring trade's name for the stone backdrop recipe
