@@ -333,6 +333,8 @@ def main():
         d["bytes"] = len(text.encode())
 
     geos = geometries()
+    # The documents the wasm32 build refuses (WORD_SIZE_VERDICTS) and the page each refuses; test_websim holds them to that.
+    refused = {doc: page for doc, (build, page) in wasmsim.WORD_SIZE_VERDICTS.items() if build == "wasm32"}
     index = {
         "commit": os.environ.get("GITHUB_SHA", "")[:7],
         "wasm_bytes": (out / "render.wasm").stat().st_size,
@@ -343,6 +345,7 @@ def main():
                             .read_text()).get("result"),
         "geometries": geos,
         "documents": docs,
+        "refused_by_wasm": refused,
     }
     (out / "docs.json").write_text(json.dumps(index, indent=1) + "\n")
 

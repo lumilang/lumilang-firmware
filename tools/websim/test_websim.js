@@ -50,7 +50,7 @@ const index = JSON.parse(readFileSync(join(bundle, "docs.json"), "utf8"));
 const module_ = await WebAssembly.compile(readFileSync(join(bundle, "render.wasm")));
 const sha = (b) => createHash("sha256").update(b).digest("hex");
 
-let compared = 0, missing = 0;
+let compared = 0, missing = 0, refusals = 0;
 const bad = [];
 const t0 = Date.now();
 
@@ -59,10 +59,13 @@ for (const doc of index.documents) {
      * file name with ".json" taken off - "each.lumilang". */
     const dir = join(refs, basename(doc.id).replace(/\.json$/, ""));
     const bytes = new Uint8Array(readFileSync(join(bundle, "docs", doc.file)));
+    /* WORD_SIZE_VERDICTS records the page the wasm32 build refuses (F111, exit 3): no PNG exists to hold to the
+     * native one, so each geometry is held to that refusal instead, and its pixels are not compared. */
+    const refusedPage = index.refused_by_wasm?.[doc.id];
 
     for (const geo of index.geometries) {
         const ref = join(dir, `host-${geo.id}.png`);
-        if (!existsSync(ref)) { missing++; continue; }
+        if (!refusedPage && !existsSync(ref)) { missing++; continue; }
 
         /* The command line wasmsim.py's diff_doc() gave the native build for
          * this reference - the same arguments, in the same order, or the two
@@ -77,7 +80,14 @@ for (const doc of index.documents) {
         });
         const png = out.files.get(`out-${geo.id}.png`);
         compared++;
-        if (out.code !== 0 || !png) {
+        if (refusedPage) {
+            refusals++;
+            const marker = `refusing the build: page '${refusedPage}'`;
+            if (out.code !== 3 || png || !(out.stderr || "").includes(marker))
+                bad.push(`${doc.id} ${geo.id}: expected the wasm32 refusal of page '${refusedPage}' (exit 3, no PNG), `
+                         + `got exit ${out.code}${png ? " with a PNG" : ""}`
+                         + (out.stderr ? ` - ${out.stderr.trim().slice(0, 200)}` : ""));
+        } else if (out.code !== 0 || !png) {
             bad.push(`${doc.id} ${geo.id}: exit ${out.code}, no PNG`
                      + (out.stderr ? ` - ${out.stderr.trim().slice(0, 200)}` : ""));
         } else if (sha(png) !== sha(readFileSync(ref))) {
@@ -98,5 +108,5 @@ if (bad.length) {
     process.exit(1);
 }
 if (!compared) refuse("nothing was compared", "see the two paths above");
-console.log(`${compared} renders through tools/websim/wasi.js, byte-identical `
-            + `to the native build, in ${secs}s`);
+console.log(`${compared - refusals} renders through tools/websim/wasi.js, byte-identical `
+            + `to the native build, and ${refusals} refusals as recorded, in ${secs}s`);
