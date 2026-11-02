@@ -73,6 +73,8 @@
 #include "theme/lumilang_route_data.h"   /* LUMILANG_ROUTE_CURVE_SEGMENTS */
 #include "lumilang_theme.h"
 #include "lumilang_icons.h"     /* lumilang_icons_set(): the parse hooks that pack points */
+#include "lumilang_doc.h"       /* lumilang_load_parsed_into(): a document the test parsed itself */
+#include "luminode.h"
 
 static int fails, checks;
 
@@ -814,6 +816,44 @@ static void a_route_takes_its_points_from_the_layout(void)
     ok_eq(lumilang_route_refresh(), 0, "and that route is dropped, not drawn");
 }
 
+/* @req UI-37 - a sheet drawn beside another leaves the first one's connector routed: only a screen render starts the registry over. */
+static void a_second_sheet_leaves_the_first_ones_connector(void)
+{
+    world();
+    ok_eq(render_route("", "\"route\":{\"from\":\"a.e\",\"to\":\"b.w\",\"shape\":\"straight\"}"), ESP_OK, "a routed line renders");
+    ok_eq(lumilang_route_refresh(), 1, "one line is routed");
+    lumilang_report_t second_report;
+    lv_obj_t *second = lv_obj_create(lv_screen_active());
+    ok_eq(lumilang_load_into(second, "{\"lumilang\":1,\"root\":{\"type\":\"box\",\"width\":10,\"height\":10}}", NULL, &second_report), ESP_OK,
+          "a second sheet renders");
+    ok_eq(lumilang_route_refresh(), 1, "the first sheet's line is still routed");
+    lv_obj_delete(probe);
+    ok_eq(lumilang_route_refresh(), 0, "and leaves the registry when its sheet goes");
+}
+
+/* @req UI-19 - a sheet reads its own node's `when`, not the one memoised for a document that stood at its address: the first
+ * leaves the memo naming its root's `when`, and the second is parsed there with another member in that place, shaped as a `when`. */
+static void a_sheet_does_not_read_a_freed_documents_when(void)
+{
+    static const char first_text[] = "{\"lumilang\":1,\"root\":{\"type\":\"box\",\"id\":\"r\",\"width\":30,\"height\":30,"
+                                      "\"when\":{\"landscape\":{\"width\":50}}}}";
+    static const char second_text[] = "{\"lumilang\":1,\"root\":{\"type\":\"box\",\"id\":\"r\",\"width\":30,\"height\":30,"
+                                       "\"decoy\":{\"landscape\":{\"width\":70}}}}";
+    world();
+    lumilang_report_t report;
+    ok_eq(lumilang_load("{\"lumilang\":1,\"root\":{\"type\":\"box\"}}", NULL, &report), ESP_OK, "a screen first, which starts the memo empty");
+    lv_obj_t *holder = lv_obj_create(lv_screen_active());
+    struct luminode_doc *first = luminode_parse(first_text, sizeof first_text - 1, NULL);
+    ok_eq(lumilang_load_parsed_into(holder, first, 0, sizeof first_text - 1, NULL, &report), ESP_OK, "the first sheet renders");
+    ok_eq(lv_obj_get_width(by_id(holder, "r")), 50, "its landscape `when` applies");
+    lv_obj_delete(holder);
+    struct luminode_doc *second = luminode_parse(second_text, sizeof second_text - 1, NULL);
+    ok(second == first, "the second document is parsed where the first stood");
+    holder = lv_obj_create(lv_screen_active());
+    ok_eq(lumilang_load_parsed_into(holder, second, 0, sizeof second_text - 1, NULL, &report), ESP_OK, "the second sheet renders");
+    ok_eq(lv_obj_get_width(by_id(holder, "r")), 30, "and takes no `when` of the first");
+}
+
 /* Whether the trace holds "<what> #<serial of id> <rest>". */
 static bool traced(const char *what, const char *id, const char *rest)
 {
@@ -1045,6 +1085,8 @@ int main(void)
     the_verbs_a_widget_carries();
     flow_dots_are_spaced_by_length();
     a_route_takes_its_points_from_the_layout();
+    a_second_sheet_leaves_the_first_ones_connector();
+    a_sheet_does_not_read_a_freed_documents_when();
     a_route_takes_no_grid_cell();
     a_route_is_simplified_to_its_own_stroke();
     a_trend_keeps_the_readings_and_draws_them();

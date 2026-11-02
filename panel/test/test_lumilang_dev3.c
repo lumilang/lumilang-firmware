@@ -652,6 +652,28 @@ static void a_structural_state_patch_rebuilds_from_the_parsed_tree(void)
     }
 }
 
+/* A screen with a connector replaced by one without: the registry the first left is cleared with the render, so the new
+ * screen's gate hides in place (a registry left standing refuses it as a route's cached anchors). @req UI-15 @req UI-37 */
+#define DOC_ROUTE \
+    "{\"lumilang\":1,\"root\":{\"type\":\"row\",\"children\":[" \
+    "{\"type\":\"line\",\"id\":\"ab\",\"route\":{\"from\":\"a.e\",\"to\":\"b.w\",\"shape\":\"straight\"}}," \
+    "{\"type\":\"box\",\"id\":\"a\",\"width\":40,\"height\":20},{\"type\":\"box\",\"id\":\"b\",\"width\":40,\"height\":20}]}}"
+
+static void a_gate_after_a_connector_screen_hides_in_place(void)
+{
+    lumilang_report_t report;
+    esp_err_t status;
+    world();
+    render_and_drop(DOC_ROUTE, "{}", &report);
+    render_and_drop(DOC_GATE, S_A, &report);
+    lv_obj_t *bar = by_id(lv_screen_active(), "bar");
+    render_t patched = patch_state(S_HIDDEN, &report, &status);
+    start("a gate on the screen that replaced a connector screen hides in place, as on a first screen");
+    if (status != ESP_OK || rebuilt(&patched) || !bar || by_id(lv_screen_active(), "bar") != bar || !lv_obj_has_flag(bar, LV_OBJ_FLAG_HIDDEN))
+        broke("%s, %d built, bar %s.", esp_err_to_name(status), patched.created, bar ? "kept" : "missing");
+    else passed();
+}
+
 /* The serial the next parse takes: luminode numbers each parse, so two readings count the parses between them. */
 static uint32_t next_parse(void)
 {
@@ -1217,6 +1239,7 @@ int main(void)
     a_structural_state_patch_rebuilds_from_the_parsed_tree();
     the_same_text_rebuilds_without_parsing_it_again();
     a_hidden_flip_hides_only_that_subtree();
+    a_gate_after_a_connector_screen_hides_in_place();
     a_button_text_whose_key_leaves_is_hidden_in_place();
     a_text_list_patches_in_place_and_reads_only_its_keys();
     a_text_list_key_with_no_value_prints_nothing_in_place();
