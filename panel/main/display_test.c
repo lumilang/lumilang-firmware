@@ -18,7 +18,7 @@
 #define REPEAT_MOST 16          /* lumilang/SPEC.md: a repeat counts 0 to 16 */
 #define COLOUR_BAR_COUNT 8
 #define RAMP_COUNT 4
-#define RADIUS_MOST 512         /* the schema's border_radius ceiling */
+#define RADIUS_MOST 512         /* the schema's border-radius ceiling */
 #define TARGET_MILLIMETRES 10   /* lumilang/TOUCH.md's primary target, as the confirmation screen's */
 #define ROUND_TARGET_MILLIMETRES 7   /* TOUCH.md's floor: two of them across a round glass's inscribed square */
 #define GAP_MILLIMETRES 2       /* TOUCH.md 3, between two targets */

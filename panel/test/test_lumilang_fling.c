@@ -1,5 +1,5 @@
 /* UI-91: a `fling` release carries on at the finger's speed over its last 100 ms (capped at 2.5 ranges a second), decaying as
- * e^(-t/325 ms) to rest `speed x 325 ms` on, snapped to `step`; the frames land on it and drag_end reports once. Frames are
+ * e^(-t/325 ms) to rest `speed x 325 ms` on, snapped to `step`; the frames land on it and drag-end reports once. Frames are
  * delivered by hand; the numbers come from SPEC "Springs, thresholds and flings". @req UI-91 */
 #include <math.h>
 

@@ -76,7 +76,7 @@ static void test_text(void)
     snprintf(got, sizeof got, "shows '%s'", shown());
     expect("a server change waits while someone types", !strcmp(shown(), "Abq"));
     key(LUMILANG_KEY_RIGHT, 1);
-    key(LUMILANG_KEY_ACT, 2);                       /* w, then one past max_length 4 */
+    key(LUMILANG_KEY_ACT, 2);                       /* w, then one past max-length 4 */
     snprintf(got, sizeof got, "shows '%s'", shown());
     expect("max-length refuses the fifth character", !strcmp(shown(), "Abqw"));
     key(LUMILANG_KEY_PREV, 2);                      /* from w: q, then wrap to enter */

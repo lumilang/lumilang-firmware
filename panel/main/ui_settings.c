@@ -459,7 +459,7 @@ static void build(void)
          *
          * And Restart is `fg` on a surface with a `danger` *outline*, rather
          * than `warn` text. Four of the sixteen tokens exist to be read - fg,
-         * muted, on_accent, on_accent_container - and the model states a
+         * muted, on-accent, on-accent-container - and the model states a
          * floor for each of them against each ground. The other twelve are
          * marks, and a mark held up as body text is held to the body role's
          * 75 wherever it is put: `warn` on a surface measured Lc 71, and

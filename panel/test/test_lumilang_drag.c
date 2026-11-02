@@ -37,7 +37,7 @@ static void linear(void)
     near(drag_absolute(&vol, -10), 0, "a finger left of the track clamps to min");
     near(drag_absolute(&vol, 130), 100, "and right of it to max");
     drag_axis_t lvl = axis(DRAG_Y, 0, 100);
-    lvl.reverse = true;   /* direction: to_top */
+    lvl.reverse = true;   /* direction: to-top */
     near(drag_absolute(&lvl, 20), 80, "a level growing to-top reads 80 a fifth of the way down");
     drag_axis_t pan = axis(DRAG_X, -90, 90);
     near(drag_absolute(&pan, 50), 0, "an XY pad's centre is the middle of its range");
@@ -152,7 +152,7 @@ static void yes(bool cond, const char *what) { chk(cond ? 1 : 0, 1, what); }
 /* A finger path in px from a knob's centre, y down, and the knob: diameter, centre height and display height in px. */
 typedef struct { double dx, dy; } pt_t;
 typedef struct { double d, cy, h, pad; } geom_t;   /* pad: the knob's grab pad, px */
-typedef struct { bool rel, rev; } how_t;   /* relative or absolute; counter_clockwise or not */
+typedef struct { bool rel, rev; } how_t;   /* relative or absolute; counter-clockwise or not */
 
 enum { MAXPT = 2000 };
 
@@ -371,7 +371,7 @@ static float coord_at(drag_box_t area, int32_t px, int32_t py, int which)
     return drag_coordinates(area, px, py, DRAG_PART(which), 1, 0).c[which];
 }
 
-/* A fader's value with the pointer at row `py`: 11 wide, `bh` tall at the origin, `pad` on every side (audio_mixer on 320x240: 16 padded), -60..10 to_top. */
+/* A fader's value with the pointer at row `py`: 11 wide, `bh` tall at the origin, `pad` on every side (audio_mixer on 320x240: 16 padded), -60..10 to-top. */
 static double fader_at(int32_t bh, int32_t pad, int32_t py)
 {
     drag_box_t box = { 0, 0, 10, bh - 1 }, in = { pad, pad, 10 - pad, bh - 1 - pad };
@@ -497,7 +497,7 @@ static void grab_circle(how_t m, double rho)
     for (int dir = -1; dir <= 1; dir += 2) {
         int n = arc(rad, dir < 0 ? 360 : 0, dir < 0 ? 0 : 360);
         span_t s = trace(m, PADDED, n, 23, 1, 0);
-        bool up = (dir > 0) != m.rev;   /* clockwise raises a knob, unless counter_clockwise */
+        bool up = (dir > 0) != m.rev;   /* clockwise raises a knob, unless counter-clockwise */
         snprintf(ctx, sizeof ctx, "%s, %s at %.2f radii of its grab area: ", name(m), dir < 0 ? "counter-clockwise" : "clockwise", rho);
         yes(up ? s.lo >= -1e-9 && s.hi > 0 : s.hi <= 1e-9 && s.lo < 0, "the finger circling a padded knob only turns it its way");
     }
