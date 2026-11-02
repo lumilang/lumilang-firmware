@@ -9,7 +9,7 @@ static char got[160];
 
 #define DOC(dir, pad, axis_size) \
     "{\"lumilang\":1,\"id\":\"snap\",\"root\":{\"type\":\"" dir "\",\"id\":\"pager\",\"scroll\":\"" axis_size \
-    "\",\"scroll_snap\":\"child\",\"padding\":" pad ",\"children\":[" \
+    "\",\"scroll-snap\":\"child\",\"padding\":" pad ",\"children\":[" \
     "{\"type\":\"box\",\"id\":\"p0\"},{\"type\":\"box\",\"id\":\"p1\"},{\"type\":\"box\",\"id\":\"p2\"}," \
     "{\"type\":\"box\",\"id\":\"p3\"},{\"type\":\"box\",\"id\":\"p4\"}]}}"
 

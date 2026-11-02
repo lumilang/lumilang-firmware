@@ -26,7 +26,7 @@ const doc = (root) => ({ lumilang: 1, id: "pending", root });
 
 const slider = (key) => ({
   type: "box", id: key, width: 200, height: 30, padding: 0,
-  drag: { x: { set: key, min: 0, max: 100, step: 1 } }, on: { drag_end: `${key}.set` },
+  drag: { x: { set: key, min: 0, max: 100, step: 1 } }, on: { "drag-end": `${key}.set` },
   children: [{ type: "box", id: `${key}_f`, height: "fill", width: { expr: `${key} * 1%` } }] });
 
 /* A press at `from`% of the track, a walk to `to`%, and a lift; `during(i)` runs before each move. */

@@ -2,24 +2,24 @@
   "lumilang": 1,
   "id": "hover",
   "classes": {
-    "card": { "background_color": "surface_2", "border_radius": "2mm", "color": "fg" },
-    "tick": { "stroke_color": "#ff8800", "stroke_width": 2 }
+    "card": { "background-color": "surface-2", "border-radius": "2mm", "color": "fg" },
+    "tick": { "stroke-color": "#ff8800", "stroke-width": 2 }
   },
   "root": {
     "type": "col",
     "class": "card",
     "padding": "7mm",
-    "transition_property": "background_color",
+    "transition-property": "background-color",
     "children": [
-      { "type": "bar", "value": { "$": "level", "ease": { "timing_function": "ease_out", "duration": 250 } } },
+      { "type": "bar", "value": { "$": "level", "ease": { "timing-function": "ease-out", "duration": 250 } } },
       { "type": "arc", "value": { "$": "level", "ease": "follow" } },
       { "type": "box", "height": { "expr": "level * 2" }, "width": 40, "children": [
         { "type": "label", "text": "x", "at": { "radius": 40, "angle": 90 } }
       ] },
       { "type": "line", "class": "tick", "width": 20, "height": 20, "rotate": 30, "points": [[0, 50], [100, 50]] },
-      { "type": "box", "width": 60, "height": 60, "on": { "drag_end": "heat.setpoint" },
-        "drag": { "angle": { "set": "sp", "min": 16, "max": 30, "step": 0.5, "min_angle": 135, "max_angle": 45 } } },
-      { "type": "box", "width": "12mm", "height": "3mm", "on": { "drag_end": "vol.set" },
+      { "type": "box", "width": 60, "height": 60, "on": { "drag-end": "heat.setpoint" },
+        "drag": { "angle": { "set": "sp", "min": 16, "max": 30, "step": 0.5, "min-angle": 135, "max-angle": 45 } } },
+      { "type": "box", "width": "12mm", "height": "3mm", "on": { "drag-end": "vol.set" },
         "drag": { "slop": "1mm", "mode": "relative", "x": { "set": "v", "min": 0, "max": 1, "travel": "40mm" } } }
     ]
   }

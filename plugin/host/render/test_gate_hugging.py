@@ -22,12 +22,12 @@ W, H = 480, 320
 def card(k):
     lvl = f"l{k}"
     return {"type": "col", "id": f"c{k}", "width": "fill", "height": "fill", "padding": 6, "gap": 4,
-            "style": {"background_color": "surface_1"}, "children": [
+            "style": {"background-color": "surface-1"}, "children": [
                 {"type": "row", "width": "fill", "gap": 4, "children": [
                     {"type": "label", "width": "fill", "text": f"Lamp {k}"},
                     {"type": "label", "id": f"off{k}", "text": "off", "hidden": {"$": lvl, "gt": 0}},
                     {"type": "label", "id": f"v{k}", "text": {"$": lvl}, "hidden": {"$": lvl, "eq": 0}}]},
-                {"type": "box", "width": {"expr": f"{lvl} * 1%"}, "height": 6, "style": {"background_color": "accent"}}]}
+                {"type": "box", "width": {"expr": f"{lvl} * 1%"}, "height": 6, "style": {"background-color": "accent"}}]}
 
 
 DOC = {"lumilang": 1, "id": "hug", "root": {"type": "col", "width": "fill", "height": "fill", "padding": 8, "gap": 8, "children": [

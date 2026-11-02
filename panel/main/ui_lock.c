@@ -78,8 +78,8 @@ static const char DOC[] =
       "\"clock\":{\"font\":\"title\",\"color\":\"fg\"},"
       "\"sub\":{\"font\":\"label\",\"color\":\"muted\"},"
       "\"hint\":{\"font\":\"caption\",\"color\":\"muted\"},"
-      "\"face\":{\"background_color\":\"bg\"},"
-      "\"go\":{\"background_color\":\"surface_1\",\"border_radius\":\"1.5mm\",\"color\":\"fg\"}},"
+      "\"face\":{\"background-color\":\"bg\"},"
+      "\"go\":{\"background-color\":\"surface-1\",\"border-radius\":\"1.5mm\",\"color\":\"fg\"}},"
     /* The root is structure, and the face inside it is the target. That is
      * one node more than "the root is the button", and it is what lets the
      * face be pulled in on a round panel: the corners of a circle are not
@@ -106,16 +106,16 @@ static const char DOC[] =
       "\"height\":\"fill\","
       "\"class\":\"face\",\"padding\":\"1mm\","
       "\"on\":{\"tap\":{\"emit\":\"" V_UNLOCK "\"}},\"children\":["
-      /* `center` rather than `space_between`, because this column has two children
+      /* `center` rather than `space-between`, because this column has two children
        * now and not three: with the network row moved out from under it,
-       * `space_between` would pin the hint to the top of the face and the clock to
+       * `space-between` would pin the hint to the top of the face and the clock to
        * the bottom of it and leave the middle - the part of a lock screen a
        * person actually looks at - empty. */
       "{\"type\":\"col\",\"width\":\"fill\",\"height\":\"fill\",\"justify\":\"center\","
        "\"align\":\"center\",\"gap\":\"1mm\",\"children\":["
         "{\"type\":\"label\",\"id\":\"lock_hint\",\"text\":\"touch to unlock\","
-         "\"class\":\"hint\",\"width\":\"fill\",\"text_align\":\"center\"},"
-        /* `w: fill` and `text_align`, not `align: center` on the column.
+         "\"class\":\"hint\",\"width\":\"fill\",\"text-align\":\"center\"},"
+        /* `w: fill` and `text-align`, not `align: center` on the column.
          * This was written when `align` reached LVGL's per-item cross
          * placement and not its track placement, so a column of hugging
          * labels was centred *within the widest of them* and the group sat at
@@ -128,9 +128,9 @@ static const char DOC[] =
         "{\"type\":\"col\",\"width\":\"fill\",\"gap\":\"1mm\","
          "\"children\":["
           "{\"type\":\"label\",\"id\":\"lock_time\",\"text\":{\"$\":\"time\"},"
-           "\"class\":\"clock\",\"width\":\"fill\",\"text_align\":\"center\"},"
+           "\"class\":\"clock\",\"width\":\"fill\",\"text-align\":\"center\"},"
           "{\"type\":\"label\",\"id\":\"lock_date\",\"text\":{\"$\":\"date\"},"
-           "\"class\":\"sub\",\"width\":\"fill\",\"text_align\":\"center\"}]}]}]},"
+           "\"class\":\"sub\",\"width\":\"fill\",\"text-align\":\"center\"}]}]}]},"
         /* Beside the face, not inside it, and 2 mm away from it - the body's
          * gap. Its own height is the 7 mm floor, so the face gets the whole
          * of the rest at every geometry and nothing here is a placement. */

@@ -694,7 +694,7 @@ SELFTEST_STATE = {"pct": 20}
 
 def selftest_document(colour, spare=0, spaced=False):
     """A 40x40 box of `colour`, a bar bound to `pct`, `spare` empty boxes more; `spaced` only changes whitespace."""
-    children = [{"type": "box", "id": "swatch", "width": 40, "height": 40, "style": {"background_color": colour}},
+    children = [{"type": "box", "id": "swatch", "width": 40, "height": 40, "style": {"background-color": colour}},
                 {"type": "bar", "id": "bar", "width": "fill", "height": 12, "value": {"$": "pct", "min": 0, "max": 100}}]
     children += [{"type": "box", "id": f"spare{number}", "width": 1, "height": 1} for number in range(spare)]
     document = {"lumilang": 1, "id": "lumilangcompare_selftest", "root": {"type": "col", "width": "fill", "height": "fill", "padding": 8,

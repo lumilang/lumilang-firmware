@@ -451,10 +451,10 @@ static void build(void)
         "\"h\":{\"font\":\"title\",\"color\":\"fg\"},"
         "\"k\":{\"font\":\"label\",\"color\":\"muted\"},"
         "\"v\":{\"font\":\"label\",\"color\":\"fg\"},"
-        "\"row\":{\"background_color\":\"surface_1\",\"border_radius\":\"1mm\",\"padding\":4},"
-        "\"info\":{\"background_color\":\"surface_1\",\"border_radius\":\"1mm\",\"padding\":2},"
-        /* `on_accent`, not `background_color`: the token the theme *derives* to be legible
-         * on the accent, rather than the ground a page is painted on. `background_color`
+        "\"row\":{\"background-color\":\"surface-1\",\"border-radius\":\"1mm\",\"padding\":4},"
+        "\"info\":{\"background-color\":\"surface-1\",\"border-radius\":\"1mm\",\"padding\":2},"
+        /* `on-accent`, not `background-color`: the token the theme *derives* to be legible
+         * on the accent, rather than the ground a page is painted on. `background-color`
          * measured Lc 66.6 here against a floor of 75.
          *
          * And Restart is `fg` on a surface with a `danger` *outline*, rather
@@ -463,7 +463,7 @@ static void build(void)
          * floor for each of them against each ground. The other twelve are
          * marks, and a mark held up as body text is held to the body role's
          * 75 wherever it is put: `warn` on a surface measured Lc 71, and
-         * moving it to the page ground only reached 72. `fg/surface_1` is the
+         * moving it to the page ground only reached 72. `fg/surface-1` is the
          * pair the theme derives for exactly this and is never below Lc 86 in
          * any direction, mode or display class. A border carries no text, so
          * `danger` says "this one reboots the board" where a mark is allowed
@@ -471,9 +471,9 @@ static void build(void)
          * distance, not the colour. Nothing below moves a floor; the floors
          * and the tokens are right and these styles were naming pairs that
          * were never graded until `hearth` landed the check. UI-11. */
-        "\"go\":{\"background_color\":\"accent\",\"border_radius\":\"1mm\",\"color\":\"on_accent\"},"
-        "\"warn\":{\"background_color\":\"surface_1\",\"border_radius\":\"1mm\",\"color\":\"fg\","
-        "\"border_color\":\"danger\",\"border_width\":\"0.4mm\"}},"
+        "\"go\":{\"background-color\":\"accent\",\"border-radius\":\"1mm\",\"color\":\"on-accent\"},"
+        "\"warn\":{\"background-color\":\"surface-1\",\"border-radius\":\"1mm\",\"color\":\"fg\","
+        "\"border-color\":\"danger\",\"border-width\":\"0.4mm\"}},"
         /* The one scrolling view in this application, and the sheet is the
          * right place for it: it is the screen that grows as a board gains
          * things worth setting, and it is already at the four comfortable

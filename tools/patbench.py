@@ -41,10 +41,10 @@ TIERS = ("callgrind", "meter", "wamr")
 TOL = {"ir": 0.01, "bytes": (0.005, 16)}   # warn past these; counts must match exactly
 
 CAP = 127   # the suite's repeat size, held at the old ceiling so its documents stay what benchmarks/pattern-baseline.json measured
-CLASSES = {"c": {"background_color": "accent"}, "d": {"background_color": "surface_2"},
-           "p": {"fill_color": "accent"}, "on": {"background_color": "on_accent"},
-           "k": {"background_color": "surface_2", "border_radius": "1mm",
-                 "while": [{"$": "on", "eq": 1, "background_color": "accent"}]}}
+CLASSES = {"c": {"background-color": "accent"}, "d": {"background-color": "surface-2"},
+           "p": {"fill-color": "accent"}, "on": {"background-color": "on-accent"},
+           "k": {"background-color": "surface-2", "border-radius": "1mm",
+                 "while": [{"$": "on", "eq": 1, "background-color": "accent"}]}}
 
 
 # ---------------------------------------------------------------- the patterns
@@ -115,7 +115,7 @@ def repeat_lines(count, state=False):
     instance index, the tip also the state key `v` when `state`. The same document `lit`/`rep`/`repx` of the repeat-cost
     re-measurement used, so its numbers carry over."""
     tip = "50 + (wrap(b * 7, 5) - 2) * 6" + (" + v" if state else "")
-    line = {"type": "line", "style": {"stroke_color": "#6a9f2a", "stroke_width": "0.5mm"},
+    line = {"type": "line", "style": {"stroke-color": "#6a9f2a", "stroke-width": "0.5mm"},
             "points": [[{"expr": f"2 + b * {96 / (count - 1)}"}, 100], [{"expr": tip}, 0]]}
     return {"type": "col", "id": "page", "width": "fill", "height": "fill", "padding": 4, "children": [
         {"type": "shapes", "width": "100%", "height": "100%",
@@ -260,8 +260,8 @@ def radar(n, over=False):
     scope["children"] = [cover, *static, trail, *moving] if over else [cover, trail, *static, *moving]
     if over:
         scope["cache"] = True
-    fade = {f"trail{k}": {"fill_color": "#3fd476", "opacity": o} for k, o in enumerate(TRAIL_FADE)}
-    d["classes"].update(fade if over else {f"trail{k}": {"fill_color": c} for k, c in enumerate(TRAIL_SOLID)})
+    fade = {f"trail{index}": {"fill-color": "#3fd476", "opacity": opacity} for index, opacity in enumerate(TRAIL_FADE)}
+    d["classes"].update(fade if over else {f"trail{index}": {"fill-color": colour} for index, colour in enumerate(TRAIL_SOLID)})
     return d
 
 
@@ -331,7 +331,7 @@ def press_track(n):
                            "y": {"set": "jy", "min": -50, "max": 50, "rest": 0},
                            "start": "press", "past": "past", "release": "spring"},
                   "children": [{"type": "box", "width": 12, "height": 12, "class": "k",
-                                "style": {"while": [{"$": "past", "eq": 1, "background_color": "accent"}]},
+                                "style": {"while": [{"$": "past", "eq": 1, "background-color": "accent"}]},
                                 "at": {"x": {"expr": "50 + jx"}, "y": {"expr": "50 + jy"}}}]}],
                 kind="col")
 
@@ -358,9 +358,9 @@ def scene3d_plan(count):
               "position": [-6.8, -4.6, -3.44], "levels": [-0.18, 0.18, 0.45, 0.72]}
     scenes = [shapes(items[first:first + 1000], camera=camera, id=f"scene{first // 1000}")
               for first in range(0, count, 1000)]
-    ramp = {f"wa{step}": {"fill_color": colour}
+    ramp = {f"wa{step}": {"fill-color": colour}
             for step, colour in enumerate(("#324b7d", "#3b5893", "#4263a5", "#486cb4", "#4c72be"))}
-    return {"root": page(scenes), "classes": {**CLASSES, **ramp, "fl": {"fill_color": "#d8e4ec"}, "pn": {"fill_color": "#3b62b1"}}}
+    return {"root": page(scenes), "classes": {**CLASSES, **ramp, "fl": {"fill-color": "#d8e4ec"}, "pn": {"fill-color": "#3b62b1"}}}
 
 
 SHAPE_SIZES = (64, 256, 1024)

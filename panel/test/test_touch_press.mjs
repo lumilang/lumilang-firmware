@@ -17,7 +17,7 @@ const pressed = (w, id) => (w[id].state || []).includes("pressed");
 /* 1761: tiles that hug their content in a scroller, a mark in each whose class a state key picks structurally (padding). */
 const tile = (i) => ({ type: "col", id: `t${i}`, width: "fill", on: { tap: { emit: `t${i}.tap` } },
   children: [{ type: "label", text: `tile ${i}` }, { type: "box", id: `m${i}`, class: { $: `hov${i}`, eq: 1, then: "lit", else: "dim" }, width: "fill", height: 20 }] });
-const SCROLL = { lumilang: 1, id: "scroller", classes: { lit: { background_color: "accent", padding: 6 }, dim: { background_color: "surface_2" } },
+const SCROLL = { lumilang: 1, id: "scroller", classes: { lit: { "background-color": "accent", padding: 6 }, dim: { "background-color": "surface-2" } },
   root: { type: "col", width: "fill", height: 200, scroll: "y", id: "page", children: [0, 1, 2, 3, 4, 5, 6, 7].map(tile) } };
 
 async function scrollAfter(patch) {

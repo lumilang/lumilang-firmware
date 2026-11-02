@@ -57,7 +57,7 @@ def frame(exe, tmp, name, w, h, tick, partial, retune=False):
 
 # Twelve px round-capped lines 12 px apart: whatever the band edges, one line's points lie in one band and only its
 # width and caps in the next, which a band that culls a segment by its points alone leaves undrawn. @req UI-93
-STROKES = {"lumilang": 1, "id": "stroke_bands", "classes": {"s": {"stroke_color": "danger", "stroke_width": 12}},
+STROKES = {"lumilang": 1, "id": "stroke_bands", "classes": {"s": {"stroke-color": "danger", "stroke-width": 12}},
            "root": {"type": "shapes", "width": 100, "height": 100, "children": [
                {"type": "line", "class": "s", "points": [[10, y], [90, y]]} for y in range(8, 92, 12)]}}
 

@@ -28,13 +28,13 @@ W, H = 320, 240
 
 
 def doc_text(line_w):
-    """`stroke_width` and `stroke_color` reach a line through a STYLE CLASS and
+    """`stroke-width` and `stroke-color` reach a line through a STYLE CLASS and
     through nothing else - apply_line_style() is only ever called with a
     class, so the same keys written onto the node are silently the default
     width. Written onto the node here first, and the two stroke widths then
     painted identical particles because both lines were the same width."""
     return ('{"lumilang":1,"id":"fq",'
-            f'"classes":{{"rail":{{"stroke_color":"accent","stroke_width":"{line_w}"}}}},'
+            f'"classes":{{"rail":{{"stroke-color":"accent","stroke-width":"{line_w}"}}}},'
             '"root":{"type":"col","width":"fill","height":"fill","padding":"3mm",'
             '"children":[{"type":"line","id":"link","class":"rail","width":"45mm","height":"12mm",'
             '"points":[[0,50],[100,50]],'

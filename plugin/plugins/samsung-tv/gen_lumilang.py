@@ -82,7 +82,7 @@ import json
 # else chose - "ARD Mediathek" is 118 px - where a TV key is "Vol +" or a
 # chevron. Mixed widths in one flow is exactly what wrap is for; it is not a
 # grid getting a special case.
-# `min_height` as well as `min_width`, and it is not belt-and-braces. A wrapped flow
+# `min-height` as well as `min-width`, and it is not belt-and-braces. A wrapped flow
 # inside a container shorter than its content lets LVGL's flex shrink the
 # children to fit, and on the pairing page at 320x240 - a 9 mm button and a
 # sentence above the apps - that took every app key to 38 px, which is 6.4 mm
@@ -90,9 +90,9 @@ import json
 # a floor: the content is allowed to be taller than the glass, because the
 # glass scrolls, and a key is not allowed to be smaller than a finger.
 def sizes(compact, regular, wide):
-    return {"width": compact, "height": "7mm", "min_width": "7mm", "min_height": "7mm",
-            "when": {"regular": {"width": regular, "height": "9mm", "min_height": "9mm"},
-                     "wide":    {"width": wide,    "height": "12mm", "min_height": "12mm"}}}
+    return {"width": compact, "height": "7mm", "min-width": "7mm", "min-height": "7mm",
+            "when": {"regular": {"width": regular, "height": "9mm", "min-height": "9mm"},
+                     "wide":    {"width": wide,    "height": "12mm", "min-height": "12mm"}}}
 
 
 TV_KEY_SIZE = sizes("14mm", "16mm", "18mm")
@@ -119,7 +119,7 @@ def key(id, text, verb, s="key", size=None, **kw):
 # (TOUCH.md rule 1: 7 mm is the smallest a finger may be asked to hit). It was
 # previously inherited from TV_KEY_SIZE by every caller that only wanted the
 # floor, which read as if those buttons were TV-key-sized and they never were.
-TOUCH_FLOOR = {"min_width": "7mm", "min_height": "7mm"}
+TOUCH_FLOOR = {"min-width": "7mm", "min-height": "7mm"}
 
 
 def flow(id, children):
@@ -207,16 +207,16 @@ TV_BUTTONS = [key(f"k_{v}", text, f"key.{v}") for v, text in TV_KEYS]
 # class, which is what the flat document did too - so this buys the document
 # saving without paying anything back on the read.
 STYLES = {
-    "key":    {"background_color": "surface_1", "color": "fg", "border_radius": 8, "font": "body",
+    "key":    {"background-color": "surface-1", "color": "fg", "border-radius": 8, "font": "body",
                **TV_KEY_SIZE},
-    # `on_accent`, not `background_color`. The theme carries a token for text on accent and
+    # `on-accent`, not `background-color`. The theme carries a token for text on accent and
     # this named the ground colour instead: #181008 on #ffa66b is APCA Lc 66.6,
     # under the 75 the body role needs, on every app key at every geometry
     # (UI-11). It has always been wrong and nothing caught it, because grading
     # a laid-out app key needed `--doc` plus a state and nobody had run one.
-    "app":    {"background_color": "accent", "color": "on_accent", "border_radius": 8, "font": "body",
+    "app":    {"background-color": "accent", "color": "on-accent", "border-radius": 8, "font": "body",
                **APP_KEY_SIZE},
-    "wake":   {"background_color": "accent", "color": "on_accent", "border_radius": 8, "font": "title"},
+    "wake":   {"background-color": "accent", "color": "on-accent", "border-radius": 8, "font": "title"},
     "status": {"color": "fg", "font": "body"},
     "note":   {"color": "muted", "font": "label"},
 }
@@ -278,8 +278,8 @@ keys_doc = doc("keys", [flow("keys", TV_BUTTONS + APPS)])
 pairing_doc = doc("pairing", [
     flow("apps", [
         key("pair", "Pair with the TV", "pair", s="wake", size=TOUCH_FLOOR,
-            width="fill", height="9mm", min_height="9mm", when={"regular": {"height": "10mm", "min_height": "10mm"},
-                               "wide": {"height": "10mm", "min_height": "10mm"}},
+            width="fill", height="9mm", **{"min-height": "9mm"}, when={"regular": {"height": "10mm", "min-height": "10mm"},
+                               "wide": {"height": "10mm", "min-height": "10mm"}},
             hidden={"$": "pairing", "eq": 1}),
         {"type": "label", "id": "pairwhy", "class": "note", "width": "fill",
          "text": {"$": "pairwhy"}},

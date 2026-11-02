@@ -131,8 +131,8 @@ def main():
             ]})
     big = {"lumilang": 1, "id": "big",
            "classes": {"sub": {"font": "label", "color": "muted"},
-                      "go": {"background_color": "accent", "border_radius": "1mm",
-                             "color": "on_accent"}},
+                      "go": {"background-color": "accent", "border-radius": "1mm",
+                             "color": "on-accent"}},
            "root": {"type": "col", "width": "fill", "height": "fill", "scroll": "y",
                     "gap": "1mm", "children": rows}}
     (outdir / "big.lumi.json").write_text(json.dumps(big, separators=(",", ":")))

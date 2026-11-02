@@ -12,7 +12,7 @@ so a length the density missed is caught at 1 px.
 EXAMPLES: lumilang/examples/representative.json's documents, or every one with --all (CI-12). Rounding a `%`, a centring, a flex
 share or an `at` at twice the resolution lands a device pixel away, once per
 level it nests - finer than 2x the 1x rounding, not wrong - so a coordinate
-may be off by 3 px plus 1% of itself (a space_between row floors each gap).
+may be off by 3 px plus 1% of itself (a space-between row floors each gap).
 --baseline (main's binary): both builds at d=1 print and draw exactly what it does.
 FIGURES: a heap, pool, cost or timing line stands for a panel only at d=1, so d=2
 prints none of them and d=1 all, and the 1x build refuses --density

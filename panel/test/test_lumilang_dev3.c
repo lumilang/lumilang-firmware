@@ -359,9 +359,9 @@ static void an_each_changing_length_patches_its_rows(void)
 
 /* A pick moving a border width a class the node always has states, beside a font every branch names alike. */
 static const char *DOC_BORDER_PICK =
-    "{\"lumilang\":1,\"classes\":{\"tag\":{\"border_width\":1,\"background_color\":\"surface_2\"},"
-    "\"alarm\":{\"border_width\":3,\"background_color\":\"warn\",\"font\":\"title\"},"
-    "\"calm\":{\"background_color\":\"surface_1\",\"font\":\"title\"}},"
+    "{\"lumilang\":1,\"classes\":{\"tag\":{\"border-width\":1,\"background-color\":\"surface-2\"},"
+    "\"alarm\":{\"border-width\":3,\"background-color\":\"warn\",\"font\":\"title\"},"
+    "\"calm\":{\"background-color\":\"surface-1\",\"font\":\"title\"}},"
     "\"root\":{\"type\":\"col\",\"children\":[{\"type\":\"row\",\"id\":\"tag\",\"children\":[{\"type\":\"label\",\"text\":\"P1\"}],"
     "\"class\":[\"tag\",{\"$\":\"level\",\"gt\":0,\"then\":\"alarm\",\"else\":\"calm\"}]}]}}";
 

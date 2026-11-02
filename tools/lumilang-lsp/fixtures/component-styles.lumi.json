@@ -3,10 +3,10 @@
   "id": "component_styles",
   "classes": {
     "plain": { "color": "muted" },
-    "lit": { "background_color": "ok" },
-    "dim": { "background_opacity": 25 },
-    "chip": { "background_color": "accent", "color": "on_accent", "padding": "1mm" },
-    "onacc": { "color": "on_accent" },
+    "lit": { "background-color": "ok" },
+    "dim": { "background-opacity": 25 },
+    "chip": { "background-color": "accent", "color": "on-accent", "padding": "1mm" },
+    "onacc": { "color": "on-accent" },
     "spare": { "color": "muted" }
   },
   "components": {
@@ -28,7 +28,7 @@
   },
   "root": {
     "type": "col",
-    "style": { "background_color": "accent" },
+    "style": { "background-color": "accent" },
     "children": [{ "type": "meter", "id": "m", "label": "M" }]
   }
 }

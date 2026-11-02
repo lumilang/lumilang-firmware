@@ -307,31 +307,31 @@ static void colour_picture(writer_t *out)
 /* The classes every mode draws with, then only those of s_mode and its phase: a document carries no other mode's. */
 static void classes(writer_t *out, int target, int radius)
 {
-    put(out, "\"classes\":{\"white\":{\"background_color\":\"#ffffff\"},\"grid\":{\"background_color\":\"#909090\"},"
-        "\"frame\":{\"border_width\":1,\"border_color\":\"#ffffff\"},"
-        "\"ring\":{\"border_width\":1,\"border_color\":\"#ffffff\",\"border_radius\":%d},"
-        "\"strip\":{\"background_color\":\"#000000\",\"background_opacity\":80,\"color\":\"#ffffff\",\"padding\":4},"
-        "\"key\":{\"background_color\":\"accent\",\"color\":\"on_accent\",\"min_width\":%d,\"min_height\":%d,\"padding\":%d,"
-        "\"text_align\":\"center\"},", radius, target, target, target / 3);   /* a label has no vertical centring: the padding stands in */
+    put(out, "\"classes\":{\"white\":{\"background-color\":\"#ffffff\"},\"grid\":{\"background-color\":\"#909090\"},"
+        "\"frame\":{\"border-width\":1,\"border-color\":\"#ffffff\"},"
+        "\"ring\":{\"border-width\":1,\"border-color\":\"#ffffff\",\"border-radius\":%d},"
+        "\"strip\":{\"background-color\":\"#000000\",\"background-opacity\":80,\"color\":\"#ffffff\",\"padding\":4},"
+        "\"key\":{\"background-color\":\"accent\",\"color\":\"on-accent\",\"min-width\":%d,\"min-height\":%d,\"padding\":%d,"
+        "\"text-align\":\"center\"},", radius, target, target, target / 3);   /* a label has no vertical centring: the padding stands in */
     if (s_mode == DISPLAY_TEST_COLOUR) {
         for (int bar = 0; bar < COLOUR_BAR_COUNT; bar++) {
-            put(out, "\"bar%d\":{\"background_color\":\"#%s\"},", bar, COLOUR_BARS[bar]);
+            put(out, "\"bar%d\":{\"background-color\":\"#%s\"},", bar, COLOUR_BARS[bar]);
         }
         for (int ramp = 0; ramp < RAMP_COUNT; ramp++) {
-            put(out, "\"ramp%d\":{\"background_color\":\"#000000\",\"gradient_to\":\"#%s\",\"gradient_direction\":\"to_right\"},",
+            put(out, "\"ramp%d\":{\"background-color\":\"#000000\",\"gradient-to\":\"#%s\",\"gradient-direction\":\"to-right\"},",
                 ramp, RAMPS[ramp]);
         }
     } else if (s_mode == DISPLAY_TEST_BURST) {
-        put(out, "\"burst0\":{\"background_color\":\"#%s\"},\"burst1\":{\"background_color\":\"#%s\"},", BURST_TONES[0],
+        put(out, "\"burst0\":{\"background-color\":\"#%s\"},\"burst1\":{\"background-color\":\"#%s\"},", BURST_TONES[0],
             BURST_TONES[1]);
     } else if (s_mode == DISPLAY_TEST_GHOST) {
         put(out, "\"ink\":{\"tint\":\"#ffffff\"},");
     } else if (s_mode == DISPLAY_TEST_LIGHT && s_phase > 0) {
-        put(out, "\"flat\":{\"background_color\":\"#%s\"},", LIGHT_FLATS[s_phase - 1]);
+        put(out, "\"flat\":{\"background-color\":\"#%s\"},", LIGHT_FLATS[s_phase - 1]);
     } else if (s_mode == DISPLAY_TEST_LIGHT) {
         for (int step = 0; step < STEP_COUNT; step++) {
             int level = step * 255 / (STEP_COUNT - 1);
-            put(out, "\"step%d\":{\"background_color\":\"#%02x%02x%02x\"},", step, level, level, level);
+            put(out, "\"step%d\":{\"background-color\":\"#%02x%02x%02x\"},", step, level, level, level);
         }
     }
     close_with(out, "},");
@@ -357,7 +357,7 @@ static int target_side(const writer_t *out)
 
 static void mode_label(writer_t *out, const char *placing)
 {
-    put(out, "{\"type\":\"label\",\"id\":\"display_test_mode\",%s\"text_align\":\"center\",\"text\":\"%s %d/%d\"},", placing,
+    put(out, "{\"type\":\"label\",\"id\":\"display_test_mode\",%s\"text-align\":\"center\",\"text\":\"%s %d/%d\"},", placing,
         MODE_NAMES[s_mode], (int) s_mode + 1, (int) DISPLAY_TEST_MODES);
 }
 
@@ -378,7 +378,7 @@ static void strip(writer_t *out, int target)
     }
     put(out, "{\"type\":\"row\",\"id\":\"display_test_strip\",\"class\":\"strip\",\"width\":%d,\"height\":%d,\"at\":[50,%.2f],"
         "\"align\":\"center\",\"justify\":\"%s\",\"gap\":%d,\"children\":[", out->round ? 2 * target + gap + 2 * STRIP_PADDING : width,
-        strip_height, centre, out->round ? "center" : "space_between", gap);
+        strip_height, centre, out->round ? "center" : "space-between", gap);
     if (out->round) {   /* one glyph each: a word and the label's padding would outgrow 7 mm */
         strip_button(out, ">", "next");
         strip_button(out, s_settings_hook ? "..." : "X", s_settings_hook ? "settings" : "close");
@@ -402,7 +402,7 @@ static bool write_document(writer_t *out)
     put(out, "{\"lumilang\":1,\"id\":\"display_test\",");
     classes(out, target, side / 2 < RADIUS_MOST ? side / 2 : RADIUS_MOST);
     put(out, "\"root\":{\"type\":\"box\",\"id\":\"display_test_field\",\"width\":\"100%%\",\"height\":\"100%%\","
-        "\"style\":{\"background_color\":\"#000000\"},\"on\":{\"tap\":{\"emit\":\"" DISPLAY_TEST_VERB ".tap\"}},\"children\":["
+        "\"style\":{\"background-color\":\"#000000\"},\"on\":{\"tap\":{\"emit\":\"" DISPLAY_TEST_VERB ".tap\"}},\"children\":["
         "{\"type\":\"shapes\",\"width\":\"100%%\",\"height\":\"100%%\",\"at\":[50,50],\"children\":[");
     switch (s_mode) {
     case DISPLAY_TEST_ALIGN: align_picture(out, out->round); break;

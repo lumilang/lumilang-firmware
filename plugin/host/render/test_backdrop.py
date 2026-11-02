@@ -30,7 +30,7 @@ THEME = (EX / "ha_concepts-lumen-dark.theme.json").read_text()
 ARGS = ["--size", "480x320", "--dpi", "150", "--partial", "--no-tree", "--phases", "2", "--phases-hash",
         "--theme-msg", THEME]
 UNDER = [{"type": "label", "at": [50, 30], "text": {"$": "t"}},
-         {"type": "line", "width": "60%", "height": "60%", "at": [50, 50], "stroke_color": "fg", "stroke_width": 3,
+         {"type": "line", "width": "60%", "height": "60%", "at": [50, 50], "stroke-color": "fg", "stroke-width": 3,
           "points": [{"x": "50%", "y": "50%"}, {"x": "50%", "y": "0%"}], "rotate": {"$": "a"}}]
 
 

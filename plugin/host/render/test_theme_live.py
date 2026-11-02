@@ -28,13 +28,13 @@ from render_test_util import ROOT, render_binary  # noqa: E402
 
 SIZES = ("320x240", "480x320")
 HA_DARK = {"seed": "#03a9f4", "mode": "dark", "colors": {
-    "bg": "#111111", "surface_1": "#1c1c1c", "surface_2": "#282828", "fg": "#e1e1e1",
+    "bg": "#111111", "surface-1": "#1c1c1c", "surface-2": "#282828", "fg": "#e1e1e1",
     "muted": "#9b9b9b", "ok": "#4caf50", "warn": "#ff9800", "danger": "#db4437",
     "light": "#ff9800", "heat": "#ff8100", "cool": "#2b9af9", "water": "#00bcd4",
     "shade": "#926bc7", "accent": "#03a9f4"}}
 TILE = {"lumilang": 1, "id": "tile", "root": {"type": "col", "width": "fill", "height": "fill", "children": [
     {"type": "box", "id": "card", "width": 200, "height": 60,
-     "style": {"background_color": "surface_1", "border_color": "outline", "border_width": 1},
+     "style": {"background-color": "surface-1", "border-color": "outline", "border-width": 1},
      "children": [{"type": "label", "id": "name", "text": "Kitchen", "style": {"color": "fg"}},
                   {"type": "label", "id": "state", "text": "On", "style": {"color": "muted"}}]},
     {"type": "image", "id": "icon", "src": "play", "alt": "Play", "tint": "light"},

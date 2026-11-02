@@ -7,7 +7,7 @@
     "sub":   { "font": "label", "color": "muted" },
     "note":  { "font": "caption", "color": "accent" },
     "art":   { "font": "caption", "color": "muted" },
-    "key":   { "background_color": "surface_1", "border_radius": "1.2mm", "padding": "0.6mm", "font": "title", "color": "fg" }
+    "key":   { "background-color": "surface-1", "border-radius": "1.2mm", "padding": "0.6mm", "font": "title", "color": "fg" }
   },
   "root": {
     "type": "col", "width": "fill", "height": "fill", "padding": "0.4mm", "gap": "0.3mm",
@@ -19,7 +19,7 @@
       { "type": "label", "id": "sonos_art", "text": { "$": "art" }, "class": "art", "width": "fill", "height": 16 },
       { "type": "col", "width": "fill", "height": "fill", "gap": "2mm",
         "children": [
-        { "type": "row", "width": "fill", "height": "hug", "min_height": "7mm", "gap": "2mm", "align": "center",
+        { "type": "row", "width": "fill", "height": "hug", "min-height": "7mm", "gap": "2mm", "align": "center",
           "children": [
             { "type": "button", "id": "btn_vol_down", "width": "11mm", "height": "7mm", "class": "key",
               "text": "", "on": { "tap": { "emit": "vol_down" } } },
@@ -29,7 +29,7 @@
             { "type": "button", "id": "btn_vol_up", "width": "11mm", "height": "7mm", "class": "key",
               "text": "", "on": { "tap": { "emit": "vol_up" } } }
           ] },
-        { "type": "row", "width": "fill", "height": "fill", "min_height": "7mm", "max_height": "24mm", "gap": "2mm",
+        { "type": "row", "width": "fill", "height": "fill", "min-height": "7mm", "max-height": "24mm", "gap": "2mm",
           "children": [
             { "type": "button", "id": "btn_prev", "width": "fill", "height": "fill", "class": "key",
               "text": "", "on": { "tap": { "emit": "prev" } } },

@@ -65,7 +65,7 @@ async function noAutoPad() {
   const sq = [[0, 0], [100, 0], [100, 100], [0, 100]];
   const p = await panel(doc({ type: "row", padding: 40, gap: 80, children: [
     poly("thin", sq, 14, 100), poly("stated", sq, 14, 100, { zone: { pad: 14 } }),
-    { type: "box", id: "key", width: 14, height: 100, style: { background_color: "surface_2" }, on: { tap: "key.tap" } }] }));
+    { type: "box", id: "key", width: 14, height: 100, style: { "background-color": "surface-2" }, on: { tap: "key.tap" } }] }));
   const w = p.frame(1000, null, false).w;
   const t = w.thin, s = w.stated, k = w.key;
   check(tapAt(p, t.x - 6, t.y + 50) === "" && tapAt(p, t.x + 7, t.y + 50) === "thin.tap", "a 14 px wide polygon with a press is exactly its outline: 6 px out is nothing");
@@ -86,7 +86,7 @@ async function overlap() {
 /* A drag on a polygon: pressed in the pad it still drags. */
 async function drag() {
   const gl = { type: "polygon", id: "glass", width: 63, height: 83, class: "p", points: [[100, 0], [1, 44], [1, 99], [100, 56]],
-    drag: { zone: { pad: 12 }, y: { set: "blind", min: 0, max: 100, step: 5, direction: "to_bottom" } }, on: { drag_end: "blind.set" } };
+    drag: { zone: { pad: 12 }, y: { set: "blind", min: 0, max: 100, step: 5, direction: "to-bottom" } }, on: { "drag-end": "blind.set" } };
   const p = await panel(doc({ type: "col", padding: 60, children: [gl] }));
   p.setState({ blind: 0 });
   const g = p.frame(1000, null, false).w.glass;

@@ -124,7 +124,7 @@ def check_repeat_template(renderer):
     if not shutil.which("valgrind"):
         print("  repeat template/valgrind: SKIP (no valgrind on PATH)")
         return True
-    line = {"type": "line", "style": {"stroke_color": "#6a9f2a", "stroke_width": "0.5mm"},
+    line = {"type": "line", "style": {"stroke-color": "#6a9f2a", "stroke-width": "0.5mm"},
             "points": [[{"expr": "2 + b * 4"}, 100], [{"expr": REPEAT_TIP}, 0]]}
     document = {"lumilang": 1, "id": "repeat_template", "root": {"type": "box", "width": "fill", "height": "fill", "children": [
         {"type": "shapes", "width": "100%", "height": "100%", "children": [

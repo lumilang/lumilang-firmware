@@ -1,4 +1,4 @@
-/* A press on a 3D item (`hit_items`, UI-104) lands where the item shows: through render.wasm, a red box behind a green one on a
+/* A press on a 3D item (`hit-items`, UI-104) lands where the item shows: through render.wasm, a red box behind a green one on a
  * turning stage. Points are found by colour in each frame: a tap on red reaches the red target, a tap on red that the
  * green box covers reaches green, the floor reaches neither (the stage's turn), and after a turn the target follows.
  *
@@ -11,21 +11,21 @@ import { touchPanels } from "./touch_panel.mjs";
 const { panel, check, fail } = await touchPanels("test_scene3d_touch", process.argv[2]);
 const SIZE = "320x240", W = 320, H = 240;
 const box = (id, at, size, cls, extra = {}) => ({ type: "cuboid", id, class: cls, position: at, size: size, ...extra });
-const target = (id, item, extra = {}) => ({ type: "box", id, hit_items: item, at: [50, 50], width: "100%", height: "100%",
+const target = (id, item, extra = {}) => ({ type: "box", id, "hit-items": item, at: [50, 50], width: "100%", height: "100%",
   on: { tap: `${item}.tap` }, ...extra });
 const DOC = {
   lumilang: 1, id: "scene3d_touch",
-  classes: { red0: { fill_color: "#c02020" }, red1: { fill_color: "#ff3030" },
-             grn0: { fill_color: "#20a020" }, grn1: { fill_color: "#30f030" } },
-  root: { type: "box", width: "fill", height: "fill", style: { background_color: "#000000", padding: 0 }, children: [
+  classes: { red0: { "fill-color": "#c02020" }, red1: { "fill-color": "#ff3030" },
+             grn0: { "fill-color": "#20a020" }, grn1: { "fill-color": "#30f030" } },
+  root: { type: "box", width: "fill", height: "fill", style: { "background-color": "#000000", padding: 0 }, children: [
     { type: "box", id: "stage", width: "fill", height: "fill", style: { padding: 0 },   /* room_3d's: targets beside it */
-      drag: { mode: "relative", slop: "1mm", x: { set: "yaw", min: -180, max: 180, step: 1, direction: "to_right", travel: "40mm" } },
+      drag: { mode: "relative", slop: "1mm", x: { set: "yaw", min: -180, max: 180, step: 1, direction: "to-right", travel: "40mm" } },
       children: [{ type: "shapes", width: "100%", height: "100%",
         camera: { angle: { expr: "yaw" }, pitch: 30, scale: [3, 4], at: [50, 60], light: [-0.3, 0.55, 0.78],
                       levels: [0.3] },
         children: [box("red", [0, -3, 0], [8, 3, 8], "red", { hidden: { expr: "show_red == 0" } }),
                    box("grn", [2, 4, 0], [5, 3, 4], "grn", { hidden: { expr: "show_grn == 0" } })] }] },
-      target("t_red", "red", { drag: { mode: "relative", y: { set: "lift", min: 0, max: 100, step: 1, direction: "to_top" } } }),
+      target("t_red", "red", { drag: { mode: "relative", y: { set: "lift", min: 0, max: 100, step: 1, direction: "to-top" } } }),
       target("t_grn", "grn"),
       { type: "label", id: "r_lift", at: [5, 5], text: { $: "lift" } }] } };
 const STATE = { yaw: 0, show_red: 1, show_grn: 1, lift: 50 };

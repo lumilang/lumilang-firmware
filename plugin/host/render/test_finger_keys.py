@@ -26,7 +26,7 @@ PAD = {"type": "box", "id": "pad", "width": 300, "height": 40,
        "drag": {"x": {"set": "v", "min": 0, "max": 100, "step": 1}, "start": "press", "pressed": "down"}}
 KNOB = {"root": {"type": "row", "children": [
     dict(PAD, id="kpad"), {"type": "label", "id": "kval", "text": {"$": "v", "min": 0, "max": 100, "step": 1}},
-    {"type": "box", "id": "lit", "width": 20, "height": 20, "style": {"while": [{"$": "down", "eq": 1, "background_color": "accent"}]}}]}}
+    {"type": "box", "id": "lit", "width": 20, "height": 20, "style": {"while": [{"$": "down", "eq": 1, "background-color": "accent"}]}}]}}
 DOC = {"lumilang": 1, "id": "fk", "components": {"knob": KNOB}, "root": {"type": "col", "children": [
     PAD, {"type": "label", "id": "val", "text": {"$": "v", "min": 0, "max": 100, "step": 1}},
     {"type": "box", "id": "e1", "height": 4, "width": {"expr": "w + v * 2"}},

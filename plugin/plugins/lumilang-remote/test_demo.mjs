@@ -63,7 +63,7 @@ const verbs = [];
 const walk = (node) => {
   if (Array.isArray(node)) node.forEach(walk);
   else if (node && typeof node === "object") for (const [key, value] of Object.entries(node)) {
-    if (key === "emit" || (["tap", "hold", "drag_end"].includes(key) && typeof value === "string")) verbs.push(value);
+    if (key === "emit" || (["tap", "hold", "drag-end"].includes(key) && typeof value === "string")) verbs.push(value);
     walk(value);
   }
 };

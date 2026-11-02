@@ -53,9 +53,9 @@ def scene(children, camera=CAMERA, hidden=None):
     if hidden is not None:
         group["hidden"] = hidden
     return {"lumilang": 1, "id": "scene3d_render",
-            "classes": {"tone0": {"fill_color": "#802020"}, "tone1": {"fill_color": "#f0d0d0"}, "wall0": {"fill_color": "#c02020"}, "wall1": {"fill_color": "#c02020"}, "dot": {"background_color": "#20c020"},
-                        "slab": {"fill_color": "#20e020"}, "pane": {"fill_color": "#2020e0"}},
-            "root": {"type": "box", "width": "fill", "height": "fill", "style": {"background_color": "#000000", "padding": 0},
+            "classes": {"tone0": {"fill-color": "#802020"}, "tone1": {"fill-color": "#f0d0d0"}, "wall0": {"fill-color": "#c02020"}, "wall1": {"fill-color": "#c02020"}, "dot": {"background-color": "#20c020"},
+                        "slab": {"fill-color": "#20e020"}, "pane": {"fill-color": "#2020e0"}},
+            "root": {"type": "box", "width": "fill", "height": "fill", "style": {"background-color": "#000000", "padding": 0},
                      "children": [group]}}
 
 
@@ -272,7 +272,7 @@ def joins(exe, tmp, fails):
             check(fails, seams <= solid + 2, f"SEAMS: yaw {yaw} {name} shows {seams} seam pixels, one solid {solid}")
     above = dict(CAMERA, pitch=90)
     capped = {"type": "cuboid", "class": "wall", "position": [0, 0, 0], "size": [3, 1, 1], "children": [
-        {"type": "face", "class": "slab", "on_face": 4, "points": [[-1.5, -0.5, 1], [1.5, -0.5, 1], [1.5, 0.5, 1], [-1.5, 0.5, 1]]}]}
+        {"type": "face", "class": "slab", "on-face": 4, "points": [[-1.5, -0.5, 1], [1.5, -0.5, 1], [1.5, 0.5, 1], [-1.5, 0.5, 1]]}]}
     for yaw in (0, 17):
         px = frame(exe, tmp, f"cap{yaw}", scene([capped], above), {"yaw": yaw})
         fringe = sum(1 for o in range(0, len(px), 3) if px[o] > 48)   # the top is red, the decal green (#20e020)

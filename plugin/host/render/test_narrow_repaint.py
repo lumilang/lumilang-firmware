@@ -16,7 +16,7 @@ and the first step of each must stay within its bound, which the whole-area repa
   classes  a pick that only swaps paint a class the node always has also states is repainted in place (LUMIP_REPAINT):
            a chip in a hugging tile under a grid, whose pick rebuilt the grid (23,040 px before, 4,608); a pick that
            changes a corner, not paint, still rebuilds, and still draws.
-  colours  a pick that sets a text colour no class the node always has sets (a contact chip going `on_accent` when
+  colours  a pick that sets a text colour no class the node always has sets (a contact chip going `on-accent` when
            open) beside a list is repainted in place too, and put back to the theme's text colour when it closes (#3016).
   boxes2   a pick that moves a box's border width a class the node always has states, or names one font in every branch
            (an alarm tag, a heading whose colour follows a direction) is repainted in place too, its box laid out again.
@@ -40,22 +40,22 @@ W, H = 480, 320
 LEVEL, GROW, AT = {"expr": "100 - v"}, {"expr": "v * 1%"}, {"expr": "v"}
 FILL = {"type": "polygon", "width": "100%", "height": "100%", "at": [50, 50]}
 LINES = {"lumilang": 1, "id": "moved_edges",
-         "classes": {"rim": {"stroke_color": "fg", "stroke_width": 3},
-                     "pane": {"border_radius": "4mm", "clip": True, "background_color": "surface_2"}},
+         "classes": {"rim": {"stroke-color": "fg", "stroke-width": 3},
+                     "pane": {"border-radius": "4mm", "clip": True, "background-color": "surface-2"}},
          "root": {"type": "row", "width": "fill", "height": "fill", "gap": "2mm", "children": [
              {"type": "box", "class": "pane", "width": "18mm", "height": "fill", "children": [
-                 dict(FILL, style={"fill_color": "accent"}, points=[[0, 100], [0, LEVEL], [100, LEVEL], [100, 100]])]},
+                 dict(FILL, style={"fill-color": "accent"}, points=[[0, 100], [0, LEVEL], [100, LEVEL], [100, 100]])]},
              {"type": "box", "width": "18mm", "height": "fill", "children": [
-                 dict(FILL, style={"fill_color": "heat"},
+                 dict(FILL, style={"fill-color": "heat"},
                       points=[[0, 100], [0, 40], [30, 45], [50, AT], [70, 45], [100, 40], [100, 100]])]},
              {"type": "box", "width": "18mm", "height": "fill", "children": [
                  dict(FILL, type="line", **{"class": "rim"}, points=[[10, 10], [50, AT], [90, 20], [60, 90]])]},
              {"type": "box", "width": "18mm", "height": "fill", "children": [
-                 dict(FILL, **{"class": "rim"}, style={"fill_color": "cool"}, points=[[10, 90], [AT, 10], [90, 90]])]}]}}
+                 dict(FILL, **{"class": "rim"}, style={"fill-color": "cool"}, points=[[10, 90], [AT, 10], [90, 90]])]}]}}
 BOXES = {"lumilang": 1, "id": "box_moved_edges",
-         "classes": {"bar": {"background_color": "accent", "border_radius": "2mm", "border_width": 2, "border_color": "fg"},
-                     "rim": {"background_color": "heat", "outline_width": 3, "outline_color": "cool"},
-                     "fade": {"background_color": "surface_2", "gradient_to": "light"}},
+         "classes": {"bar": {"background-color": "accent", "border-radius": "2mm", "border-width": 2, "border-color": "fg"},
+                     "rim": {"background-color": "heat", "outline_width": 3, "outline_color": "cool"},
+                     "fade": {"background-color": "surface-2", "gradient-to": "light"}},
          "root": {"type": "row", "width": "fill", "height": "fill", "gap": "2mm", "children": [
              {"type": "box", "width": "16mm", "height": "fill", "children": [
                  {"type": "box", "class": "bar", "width": "100%", "height": GROW, "at": [50, 100]}]},
@@ -63,17 +63,17 @@ BOXES = {"lumilang": 1, "id": "box_moved_edges",
                  {"type": "box", "class": "rim", "width": "60%", "height": "10mm", "at": [50, AT]}]},
              {"type": "shapes", "width": "30mm", "height": "fill", "children": [
                  {"type": "box", "class": "fade", "width": "80%", "height": GROW, "at": [50, 0],
-                  "style": {"border_radius": "3mm"}},
+                  "style": {"border-radius": "3mm"}},
                  {"type": "box", "class": "bar", "width": "40%", "height": "8%", "at": [50, AT]}]}]}}
 # A slider's fill narrower than its corners: their radius is clamped to half its width, so a resize reshapes the
 # corners on the edge that held too (HA's rail; a fill grown from 1 % kept square left corners on glass).
-RAIL = {"type": "box", "width": "60mm", "height": "9mm", "style": {"background_color": "surface_2", "border_radius": "2mm"},
-        "children": [{"type": "box", "class": "bar", "height": "fill", "width": GROW, "style": {"border_width": 0}}]}
+RAIL = {"type": "box", "width": "60mm", "height": "9mm", "style": {"background-color": "surface-2", "border-radius": "2mm"},
+        "children": [{"type": "box", "class": "bar", "height": "fill", "width": GROW, "style": {"border-width": 0}}]}
 RAILS = {"lumilang": 1, "id": "rail_corners", "classes": BOXES["classes"],
          "root": {"type": "col", "width": "fill", "height": "fill", "gap": "2mm", "children": [
              RAIL, {"type": "shapes", "width": "60mm", "height": "9mm", "children": [
                  {"type": "box", "class": "bar", "height": "100%", "width": GROW, "at": [0, 50],
-                  "style": {"border_width": 0}}]}]}}
+                  "style": {"border-width": 0}}]}]}}
 TONE = {"$": "tone", "gt": 0, "then": [{"$": "tone", "eq": 1, "then": "warm"}, {"$": "tone", "eq": 2, "then": "cold"}]}
 TILE = {"type": "row", "height": "hug", "gap": "1mm", "children": [
     {"type": "col", "class": ["chip", TONE], "children": [
@@ -81,9 +81,9 @@ TILE = {"type": "row", "height": "hug", "gap": "1mm", "children": [
     {"type": "box", "class": ["chip", {"$": "round", "eq": 1, "then": "pill"}]},
     {"type": "label", "text": {"$": "note"}}]}
 CLASSES = {"lumilang": 1, "id": "class_repaint",
-           "classes": {"chip": {"background_color": "surface_2", "border_radius": "2mm", "width": "8mm", "height": "8mm"},
-                       "warm": {"background_color": "heat"}, "cold": {"background_color": "cool"},
-                       "glyph": {"color": "muted"}, "lit": {"color": "bg"}, "pill": {"border_radius": "4mm"}},
+           "classes": {"chip": {"background-color": "surface-2", "border-radius": "2mm", "width": "8mm", "height": "8mm"},
+                       "warm": {"background-color": "heat"}, "cold": {"background-color": "cool"},
+                       "glyph": {"color": "muted"}, "lit": {"color": "bg"}, "pill": {"border-radius": "4mm"}},
            "root": {"type": "col", "width": "fill", "height": "fill", "children": [
                {"type": "row", "width": "fill", "height": "hug", "columns": 2, "gap": "2mm", "children": [TILE, TILE]}]}}
 TILES = {"tone": 2, "round": 0, "note": "Off"}
@@ -94,8 +94,8 @@ ROW = {"type": "row", "width": "fill", "children": [{"type": "label", "width": "
                                                      {"type": "label", "class": "cap", "text": {"$": ".ago"}}]}
 # The security screen's column: the chips' grid and a list in one column, so a structural pick gated the list with it.
 COLOURS = {"lumilang": 1, "id": "colour_repaint",
-           "classes": {"chip": {"background_color": "surface_1", "border_radius": "1mm", "padding": "1mm"},
-                       "chip_open": {"background_color": "warn", "color": "on_accent"}, "cap": {"font": "caption"}},
+           "classes": {"chip": {"background-color": "surface-1", "border-radius": "1mm", "padding": "1mm"},
+                       "chip_open": {"background-color": "warn", "color": "on-accent"}, "cap": {"font": "caption"}},
            "root": {"type": "row", "width": "fill", "height": "fill", "gap": "2mm", "children": [
                {"type": "label", "text": {"$": "note"}},
                {"type": "col", "width": "fill", "height": "fill", "gap": "2mm", "children": [
@@ -115,9 +115,9 @@ TAG = {"type": "row", "height": "hug", "gap": "1mm", "children": [
     {"type": "label", "text": "4.2", "class": ["ink", {"$": "dir", "eq": 1, "then": "head_in", "else": "head_out"}]},
     {"type": "label", "text": {"$": "note"}}]}
 SHAPED = {"lumilang": 1, "id": "shape_repaint",
-          "classes": {"tag": {"background_color": "surface_2", "border_color": "muted", "border_width": 1, "border_radius": "1mm"},
-                      "tag_warn": {"background_color": "warn", "border_color": "heat", "border_width": 2},
-                      "tag_alarm": {"background_color": "heat", "border_width": 3, "border_radius": "2mm"},
+          "classes": {"tag": {"background-color": "surface-2", "border-color": "muted", "border-width": 1, "border-radius": "1mm"},
+                      "tag_warn": {"background-color": "warn", "border-color": "heat", "border-width": 2},
+                      "tag_alarm": {"background-color": "heat", "border-width": 3, "border-radius": "2mm"},
                       "ink": {"color": "muted"}, "head_in": {"font": "title", "color": "heat"},
                       "head_out": {"font": "title", "color": "cool"}},
           "root": {"type": "col", "width": "fill", "height": "fill", "children": [
@@ -131,11 +131,11 @@ LIST_STEPS = [({"note": "a", "motion": MOTION}, {"note": "b", "motion": MOTION},
 
 TREND = {"lumilang": 1, "id": "trend_sample", "root": {"type": "col", "width": "fill", "height": "fill", "children": [
     {"type": "label", "text": {"$": "note"}},
-    {"type": "line", "width": "fill", "height": "fill", "style": {"stroke_color": "accent", "stroke_width": 2},
-     "poc_trend": {"value": {"$": "v"}, "min": 0, "max": 100}}]}}
+    {"type": "line", "width": "fill", "height": "fill", "style": {"stroke-color": "accent", "stroke-width": 2},
+     "poc-trend": {"value": {"$": "v"}, "min": 0, "max": 100}}]}}
 
-RUNS = {"lumilang": 1, "id": "template_runs", "classes": {"dot": {"background_color": "accent"}, "tick": {"stroke_color": "fg", "stroke_width": 2},
-                                                          "petal": {"fill_color": "accent"}, "hot": {"background_color": "warn"}, "num": {"font": "body", "color": "fg"}},
+RUNS = {"lumilang": 1, "id": "template_runs", "classes": {"dot": {"background-color": "accent"}, "tick": {"stroke-color": "fg", "stroke-width": 2},
+                                                          "petal": {"fill-color": "accent"}, "hot": {"background-color": "warn"}, "num": {"font": "body", "color": "fg"}},
         "root": {"type": "box", "width": "fill", "height": "fill", "children": [
             {"type": "shapes", "width": "90%", "height": "40%", "at": [50, 30], "hidden": {"$": "show", "eq": 0}, "children": [
                 {"type": "repeat", "count": 6, "children": [

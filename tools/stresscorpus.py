@@ -57,7 +57,7 @@ def nested_reps():
 
 def classes_many(n=200):
     """n classes, each a look reading `on`, and every box naming 8 of them."""
-    cls = {f"k{j}": {"background_color": "surface_2", "while": [{"$": "on", "eq": 1, "background_color": "accent"}]}
+    cls = {f"k{j}": {"background-color": "surface-2", "while": [{"$": "on", "eq": 1, "background-color": "accent"}]}
            for j in range(n)}
     kids = [{"type": "box", "width": 10, "height": 10, "class": [f"k{(i * 8 + m) % n}" for m in range(8)]}
             for i in range(64)]

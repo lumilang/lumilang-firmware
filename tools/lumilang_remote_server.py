@@ -47,7 +47,7 @@ DOC = {
     "on": {"swipe": {"left": {"emit": "page.next"}, "right": {"emit": "page.prev"}}},
     "classes": {"big": {"font": "title", "color": "fg"},
                "sub": {"font": "label", "color": "muted"},
-               "btn": {"background_color": "accent", "color": "on_accent", "border_radius": "2mm"}},
+               "btn": {"background-color": "accent", "color": "on-accent", "border-radius": "2mm"}},
     "root": {
         "type": "col", "width": "fill", "height": "fill", "justify": "center",
         "align": "center", "gap": "2mm",

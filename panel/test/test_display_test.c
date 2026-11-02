@@ -169,7 +169,7 @@ static void test_strip(void)
     expect(shows("Motion 2/6") && shows("g.uptime"), "strip: next shows motion, its bars on the uptime clock");
     display_test_event(DISPLAY_TEST_VERB ".next");
     advance(10);
-    expect(shows("Colour 3/6") && shows("gradient_to") && !shows("burst0"), "strip: next again shows colour, with no other mode's classes");
+    expect(shows("Colour 3/6") && shows("gradient-to") && !shows("burst0"), "strip: next again shows colour, with no other mode's classes");
     const char *const after_colour[] = {"Burst 4/6", "Ghost 5/6", "Light 6/6", "Align 1/6"};
     for (int step = 0; step < 4; step++) {
         display_test_event(DISPLAY_TEST_VERB ".next");
@@ -294,8 +294,8 @@ static void test_refused(void)
 static void test_burst(void)
 {
     display_test_start(DISPLAY_TEST_BURST);
-    expect(shows("\"expr\":\"wrap(g.uptime, 66) < 33\"") && shows("\"burst0\":{\"background_color\":\"#181818\"}")
-           && shows("\"burst1\":{\"background_color\":\"#303030\"}") && shows("wrap(g.uptime * 540 / 1000"),
+    expect(shows("\"expr\":\"wrap(g.uptime, 66) < 33\"") && shows("\"burst0\":{\"background-color\":\"#181818\"}")
+           && shows("\"burst1\":{\"background-color\":\"#303030\"}") && shows("wrap(g.uptime * 540 / 1000"),
            "burst: the field changes tone every 33 ms between two dark greys, under motion's bars");
     int drawn = loads;
     advance(DISPLAY_TEST_STRIP_MS + 100);
@@ -330,13 +330,13 @@ static void test_phases(void)
     expect(shows("\"class\":\"white\",\"width\":240") && !shows("\"image\""), "ghost: at 16 s the box again");
     display_test_event(DISPLAY_TEST_VERB ".next");
     advance(10);
-    expect(shows("Light 6/6") && shows("\"step15\":{\"background_color\":\"#ffffff\"}") && shows("\"step1\":{\"background_color\":\"#111111\"}"),
+    expect(shows("Light 6/6") && shows("\"step15\":{\"background-color\":\"#ffffff\"}") && shows("\"step1\":{\"background-color\":\"#111111\"}"),
            "light: sixteen grey steps first, 17 levels apart");
     const char *const flats[] = {"#000000", "#ffffff", "#808080"};
     for (int phase = 0; phase < 3; phase++) {
         advance(PHASE_TEST_MS);
         char wanted[48];
-        snprintf(wanted, sizeof(wanted), "\"flat\":{\"background_color\":\"%s\"}", flats[phase]);
+        snprintf(wanted, sizeof(wanted), "\"flat\":{\"background-color\":\"%s\"}", flats[phase]);
         expect(shows(wanted) && !shows("\"step1\""), wanted);
     }
     advance(PHASE_TEST_MS);
@@ -358,7 +358,7 @@ static void test_round_strip(void)
     screen_round = true;
     screen_dpi = 188;
     display_test_start(DISPLAY_TEST_ALIGN);
-    expect(strip_up() && shows("\"min_width\":52,\"min_height\":52") && shows("\"gap\":15") && shows("\"width\":127,\"height\":60"),
+    expect(strip_up() && shows("\"min-width\":52,\"min-height\":52") && shows("\"gap\":15") && shows("\"width\":127,\"height\":60"),
            "round: two 7 mm controls 2 mm apart");
     expect(shows(DISPLAY_TEST_VERB ".next\"") && shows(DISPLAY_TEST_VERB ".close\"") && !shows(DISPLAY_TEST_VERB ".previous\""),
            "round: next and close, no previous");

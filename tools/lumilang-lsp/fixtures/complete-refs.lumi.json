@@ -8,7 +8,7 @@
       { "type": "label", "id": "solar", "class": "", "text": { "$": "" } },
       { "type": "label", "id": "house", "text": "h" },
       { "type": "line", "id": "wire", "route": { "from": "", "to": "house" } },
-      { "type": "bar", "value": { "$": "level", "ease": { "timing_function": "" } } }
+      { "type": "bar", "value": { "$": "level", "ease": { "timing-function": "" } } }
     ]
   }
 }

@@ -90,7 +90,7 @@ class Pack(unittest.TestCase):
 
     def test_refusals_name_the_reason(self):
         cases = {
-            "bundle-use": lambda: lumilangpack.build({"lumilang": 1, "id": "t", "use": {"ha": "ha@2"}, "root": {}}),
+            "bundle-use": lambda: lumilangpack.build({"lumilang": 1, "id": "t", "use": {"ha": "ha@3"}, "root": {}}),
             "bundle-image": lambda: lumilangpack.build(doc_with(inline(b"PNG"))),
             "bundle-image ": lambda: lumilangpack.build(doc_with({"data": "not base64!"})),
             "bundle-budget": lambda: lumilangpack.build(doc_with("mdi:home"), budget=64),

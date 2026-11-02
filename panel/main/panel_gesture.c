@@ -736,7 +736,7 @@ static void handle_show(void)
     lv_obj_set_style_bg_color(s_overlay, lumilang_token("accent"), 0);
     lv_obj_set_style_radius(s_overlay, across / 2, 0);
     handle_rings(hair, go);
-    lv_obj_set_style_text_color(s_glyph, lumilang_token("on_accent"), 0);
+    lv_obj_set_style_text_color(s_glyph, lumilang_token("on-accent"), 0);
     lumilang_text_set(s_glyph, directed ? handle_symbol(s_hdx, s_hdy) : "");
 
     lv_obj_remove_flag(s_overlay, LV_OBJ_FLAG_HIDDEN);
@@ -811,7 +811,7 @@ static void say(const char *text)
         lv_obj_set_style_border_width(s_said, 0, 0);
         lv_obj_set_style_pad_all(s_said, mm(2), 0);
         lv_obj_set_size(s_said, LV_SIZE_CONTENT, LV_SIZE_CONTENT);
-        lv_obj_set_style_bg_color(s_said, lumilang_token("surface_2"), 0);
+        lv_obj_set_style_bg_color(s_said, lumilang_token("surface-2"), 0);
         lv_obj_set_style_bg_opa(s_said, LV_OPA_90, 0);
         lv_obj_set_user_data(s_said, (void *) "sys_said");
         lv_obj_t *line = lumilang_text_create(s_said);

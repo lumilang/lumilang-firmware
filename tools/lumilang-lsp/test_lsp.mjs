@@ -218,9 +218,9 @@ const progHover = (await ask("textDocument/hover", anim, { position: pos(animTex
 ok(progHover.includes("(g.uptime % period) / period"), `hover on \`progress\`: what binds it, not "not in the state" (${progHover})`);
 
 const faint = await open(fixture("contrast.lumi.json"));
-expect(faint, /^'on_accent' text on 'accent_container' has contrast Lc [\d.]+ in \w+ \w+, under the theme's 60: it is hard to read\. /,
+expect(faint, /^'on-accent' text on 'accent-container' has contrast Lc [\d.]+ in \w+ \w+, under the theme's 60: it is hard to read\. /,
   rangeOf(faint.text, '"class": "alarm"', { sub: '"alarm"' }), WARNING, "text below the theme model's APCA floor is marked on its style");
-ok(faint.diagnostics.length === 1, "... and on_accent on accent, a pair the model derives, is not");
+ok(faint.diagnostics.length === 1, "... and on-accent on accent, a pair the model derives, is not");
 const mixed = await open(fixture("contrast-mixed.lumi.json"));
 expect(mixed, /^'#30363c' text on '#121518' has contrast Lc [\d.]+ in \w+ \w+, under the theme's \d+: /,
   rangeOf(mixed.text, '["dim", { "$": "t", "gt": 90, "then": "hot" }]'), WARNING,
@@ -279,7 +279,7 @@ const keys = await completeAt(refs, '"$": ""', 6);
 ok(same(keys, ['"level"', '"temp"']), `in \`$\`: the state's keys (${keys.join(" ")})`);
 const ids = await completeAt(refs, '"from": "', 9);
 ok(["\"solar\"", "\"house\"", "\"wire\""].every((v) => ids.includes(v)), `in a route end: the document's ids (${ids.join(" ")})`);
-const curves = await ask("textDocument/completion", refs, { position: pos(refs.text, refs.text.indexOf('"timing_function": "') + 20) });
+const curves = await ask("textDocument/completion", refs, { position: pos(refs.text, refs.text.indexOf('"timing-function": "') + 20) });
 const bounceItem = (Array.isArray(curves) ? curves : curves.items).find((i) => i.label === '"bounce"');
 ok(/data:image\/svg\+xml;base64,/.test(bounceItem?.documentation?.value || ""), "an ease curve's completion item carries its plot");
 
@@ -351,7 +351,7 @@ async function tokenWords(doc) {
   }
   return out.join(" ");
 }
-const semJson = { lumilang: 1, id: "s", classes: { card: { background_color: "surface_2", width: "fill" } }, root: { type: "col", children: [
+const semJson = { lumilang: 1, id: "s", classes: { card: { "background-color": "surface-2", width: "fill" } }, root: { type: "col", children: [
   { type: "box", id: "b1", class: "card", height: { expr: "clamp(level * 2mm, 0, 40) + tick" } },
   { type: "button", id: "go", text: "Go", on: { tap: "go.pressed" }, padding: "2mm" },
   { type: "repeat", count: 2, binding: { w: { $: "levels" } }, children: [{ type: "box", height: { expr: "w + i + nope" } }] }] } };
@@ -362,7 +362,7 @@ const REPEAT_WORDS = "w:parameter +:operator i:parameter +:operator nope:variabl
 /* JSON: a string's quotes carry its class, an expression's are its binding's delimiters. */
 const semWords = await tokenWords(await tell(await open(JSON.stringify(semJson)), semState));
 ok(semWords === '"lumilang":property.structure 1:number "id":property "s":label.declaration "classes":property.structure '
-  + '"card":class.declaration "background_color":property.paint "surface_2":colour "width":property.layout "fill":string '
+  + '"card":class.declaration "background-color":property.paint "surface-2":colour "width":property.layout "fill":string '
   + '"root":property.structure "type":property "col":type "children":property.structure "type":property "box":type "id":property '
   + `"b1":label.declaration "class":property "card":class "height":property.layout "expr":binding ":binding ${EXPR_WORDS} ":binding `
   + '"type":property "button":type "id":property "go":label.declaration "text":property "Go":string "on":property.events '
@@ -374,8 +374,8 @@ ok(semWords === '"lumilang":property.structure 1:number "id":property "s":label.
 const semXml = await tokenWords(await tell(await openXml(jsonToXml(semJson)), semState));
 const q = (word, cls) => `":${cls} ${word}:${cls} ":${cls}`;
 ok(semXml === `lumilang:property.structure version:property ${q(1, "number")} id:property ${q("s", "label.declaration")} `
-  + `classes:property.structure class:property.structure name:property ${q("card", "class.declaration")} background_color:property.paint `
-  + `${q("surface_2", "colour")} width:property.layout ${q("fill", "string")} classes:property.structure col:type box:type id:property `
+  + `classes:property.structure class:property.structure name:property ${q("card", "class.declaration")} background-color:property.paint `
+  + `${q("surface-2", "colour")} width:property.layout ${q("fill", "string")} classes:property.structure col:type box:type id:property `
   + `${q("b1", "label.declaration")} class:property ${q("card", "class")} height:property.layout ":binding {:binding =:binding ${EXPR_WORDS} `
   + `}:binding ":binding button:type id:property ${q("go", "label.declaration")} on:property.events tap:property.events `
   + `${q("go.pressed", "event")} padding:property.paint ${q("2mm", "number")} Go:string button:type repeat:type count:property ${q(2, "number")} `
@@ -404,8 +404,8 @@ const T = JSON.parse(readFileSync(new URL(import.meta.resolve("@lumilang/check/l
 const still = await ask("textDocument/hover", comp, { position: pos(comp.text, comp.text.indexOf('"still"') + 2) });
 ok(!!still && still.contents.value.includes(T), "hover on a key shows its lumilang.schema.json description");
 
-const curve = await hoverAt('"ease_out"');
-ok(/\*\*ease_out\*\* · 250 ms/.test(curve) && /<polyline points="8\.0,66\.0 /.test(svgIn(curve)) && /112\.0,16\.0"/.test(svgIn(curve)),
+const curve = await hoverAt('"ease-out"');
+ok(/\*\*ease-out\*\* · 250 ms/.test(curve) && /<polyline points="8\.0,66\.0 /.test(svgIn(curve)) && /112\.0,16\.0"/.test(svgIn(curve)),
   "hover on an ease curve: its name, the binding's duration, a plot from (0,0) to (1,1)");
 const follow = await hoverAt('"follow"');
 ok(/at most 1000 ms/.test(follow) && /`follow` role/.test(follow) && svgIn(follow), "hover on `follow`: motion.json's follow role, with its plot");
@@ -419,15 +419,15 @@ ok(zoneSet.includes("slop 1mm") && zoneSet.includes("plus 2.0mm (default") && !z
   `hover on a drag: a stated slop, and the pad a 3 mm box gets (${zoneSet})`);
 const travel = await hoverAt('"x": { "set"');
 ok(travel.includes("over 40mm of finger travel"), `hover on a relative part: its travel (${travel})`);
-const transition = await hoverAt('"transition_property"');
-ok(/180 ms · the `state` role/.test(transition) && transition.includes("SPEC 9"), "hover on `transition_property`: the state role's timing beside the schema's words");
-const warnTok = await hoverAt('"surface_2"');
-ok(/\*\*surface_2\*\* in hearth/.test(warnTok) && warnTok.includes("**dark** `#312821`") && /light `#[0-9a-f]{6}`/.test(warnTok)
-  && /night `#[0-9a-f]{6}`/.test(warnTok), "hover on a colour token: its value in dark (the page's mode, bold), light and night");
-const hexTok = await hoverAt('"#ff8800"');
-ok(hexTok.includes("`#ff8800` in every theme") && /fill="#ff8800"/.test(svgIn(hexTok)), "hover on a hex colour: its swatch");
+const transition = await hoverAt('"transition-property"');
+ok(/180 ms · the `state` role/.test(transition) && transition.includes("SPEC 9"), "hover on `transition-property`: the state role's timing beside the schema's words");
+const warnToken = await hoverAt('"surface-2"');
+ok(/\*\*surface-2\*\* in hearth/.test(warnToken) && warnToken.includes("**dark** `#312821`") && /light `#[0-9a-f]{6}`/.test(warnToken)
+  && /night `#[0-9a-f]{6}`/.test(warnToken), "hover on a colour token: its value in dark (the page's mode, bold), light and night");
+const hexToken = await hoverAt('"#ff8800"');
+ok(hexToken.includes("`#ff8800` in every theme") && /fill="#ff8800"/.test(svgIn(hexToken)), "hover on a hex colour: its swatch");
 const style = await hoverAt('"class": "card"', 11);
-ok(/\*\*class `card`\*\*/.test(style) && style.includes("- `background_color`: surface_2") && style.includes("`#312821`") && style.includes('- `border_radius`: "2mm"'),
+ok(/\*\*class `card`\*\*/.test(style) && style.includes("- `background-color`: surface-2") && style.includes("`#312821`") && style.includes('- `border-radius`: "2mm"'),
   "hover on a style reference: its properties, colours with swatches");
 const angle = await hoverAt('"angle": 90', 10);
 ok(/\*\*90°\*\*, clockwise from three o'clock/.test(angle) && /L40\.0 70\.0/.test(svgIn(angle)), "hover on an angle: 90° drawn pointing down");
@@ -447,20 +447,20 @@ ok(inExpr.includes("**level** = `42`"), "hover on an expression name: its curren
 const st = await tell(await open(fixture("states.lumi.json")), { theme: { dir: "hearth", mode: "dark" } });
 const probe = await open('{\n  "lumilang": 1,\n  "id": "p",\n  "classes": { "k": { "while": [{ "state": "checked", "color": "fg", "opacity": 50 }, { "state": "" }] } },\n  "root": { "type": "box", "class": "k" }\n}\n');
 const inLook = await completeAt(probe, '"fg",', 5);
-ok(inLook.includes("background_opacity") && inLook.includes("border_color") && inLook.includes("rotate") && !inLook.includes("width") && !inLook.includes("padding"),
+ok(inLook.includes("background-opacity") && inLook.includes("border-color") && inLook.includes("rotate") && !inLook.includes("width") && !inLook.includes("padding"),
   `completion inside a look offers paint and turns, not layout (${inLook.join(" ")})`);
 const nodeProbe = await open('{\n  "lumilang": 1,\n  "id": "q",\n  "root": { "type": "box", "id": "b", "while": [{ "$": "on", "color": "fg", "rotate": { "to": 90, "duration": 100 } }, {}] }\n}\n');
 const inNodeLook = await completeAt(nodeProbe, '"fg",', 5);
-ok(inNodeLook.includes("border_color") && inNodeLook.includes("repeat"), `completion inside a node's own look (${inNodeLook.join(" ")})`);
+ok(inNodeLook.includes("border-color") && inNodeLook.includes("repeat"), `completion inside a node's own look (${inNodeLook.join(" ")})`);
 const inEmpty = await completeAt(nodeProbe, '}, {', 4);
 ok(["state", "$", "expr", "color"].every((k) => inEmpty.includes(k)), `completion in a new, condition-less entry offers the conditions and the looks (${inEmpty.join(" ")})`);
 const inTiming = await completeAt(nodeProbe, '"to": 90,', 9);
-ok(inTiming.includes("duration") && inTiming.includes("from") && inTiming.includes("timing_function"), `completion inside a property's own timing (${inTiming.join(" ")})`);
+ok(inTiming.includes("duration") && inTiming.includes("from") && inTiming.includes("timing-function"), `completion inside a property's own timing (${inTiming.join(" ")})`);
 const inState = await completeAt(probe, '"state": "', 10);
 ok(["pressed", "disabled", "dragging"].every((k) => inState.some((c) => c.includes(k))), `completion of a look's \`state\` offers the states (${inState.join(" ")})`);
 const pressedHover = (await ask("textDocument/hover", st, { position: pos(st.text, st.text.indexOf('"state"') + 2) }))?.contents.value || "";
 ok(/layered in list order/.test(pressedHover) && /press_up 120 ms/.test(pressedHover)
-  && pressedHover.includes("- `background_color`: surface_3") && /beneath:\n- `background_color`: surface_2/.test(pressedHover),
+  && pressedHover.includes("- `background-color`: surface-3") && /beneath:\n- `background-color`: surface-2/.test(pressedHover),
   `hover on a look's state: the layering, press timing, its colours beside what it covers (${pressedHover})`);
 expect(st, /has no `pressed` look/, rangeOf(st.text, '"type": "box"'), WARNING, "a tap target with no pressed look warns");
 ok(!st.diagnostics.some((x) => /layer/.test(x.message)), "opacity in a look draws no layer in LVGL 9.6, and is not warned");
@@ -469,7 +469,7 @@ const chkHover = (await ask("textDocument/hover", chk, { position: pos(chk.text,
 ok(/requested `!checked`/.test(chkHover), `hover on \`checked\`: the controlled model (${chkHover.slice(0, 80)})`);
 ok((await completeAt(chk, '"id": "r",', 10)).includes("checked"), "completion on a row offers `checked`");
 const xSt = await openXml(jsonToXml(JSON.parse(st.text)));
-ok(xSt.text.includes('while="[{state=pressed background_color=surface_3') && same(xmlToJson(xSt.text).json, JSON.parse(st.text)),
+ok(xSt.text.includes('while="[{state=pressed background-color=surface-3') && same(xmlToJson(xSt.text).json, JSON.parse(st.text)),
   `XML: a class's looks are one list attribute and round-trip (${xSt.text.match(/while="[^"]*"/)?.[0]})`);
 
 /* ------------------------------------------------------------ colours --- */
@@ -477,8 +477,8 @@ ok(xSt.text.includes('while="[{state=pressed background_color=surface_3') && sam
 const tokens = (await import("@lumilang/lsp/tokens")).default;
 const colours = await ask("textDocument/documentColor", hov);
 const hex = (c) => `#${[c.red, c.green, c.blue].map((v) => Math.round(v * 255).toString(16).padStart(2, "0")).join("")}`;
-const bg = colours.find((c) => same(c.range, rangeOf(hov.text, '"surface_2"')));
-ok(colours.length === 3 && bg && hex(bg.color) === tokens.themes.hearth.dark.surface_2,
+const bg = colours.find((contents) => same(contents.range, rangeOf(hov.text, '"surface-2"')));
+ok(colours.length === 3 && bg && hex(bg.color) === tokens.themes.hearth.dark["surface-2"],
   `documentColor: every colour value, a token resolved in the page's theme (${colours.length}, ${bg && hex(bg.color)})`);
 
 /* ------------------------------------------------------------ symbols --- */
@@ -511,14 +511,14 @@ ok(xSyn.diagnostics.length === 1 && xSyn.diagnostics[0].source === "xml" && same
 const xClean = await openXml(jsonToXml(JSON.parse(readFileSync(`${EXAMPLES}heatpump/heatpump.lumi.json`, "utf8"))));
 ok(xClean.diagnostics.filter((x) => x.severity === ERROR).length === 0, "XML: a worked example converts with no error");
 
-const xComp = await openXml('<lumilang version="1" id="c">\n  <col>\n    <label text_overflow="" class="" />\n    <\n  </col>\n  <classes><class name="card"/></classes>\n</lumilang>\n');
+const xComp = await openXml('<lumilang version="1" id="c">\n  <col>\n    <label text-overflow="" class="" />\n    <\n  </col>\n  <classes><class name="card"/></classes>\n</lumilang>\n');
 const xAt = async (needle, shift) => completeAt(xComp, needle, shift);
 const xAttrs = await xAt("<label ", 7);
 ok(xAttrs.includes("text") && xAttrs.includes("class") && !xAttrs.includes("value") && !xAttrs.includes("type"),
   `XML: completion in a start tag offers that node's attributes (${xAttrs.length} offered)`);
 const xTags = await xAt("    <\n", 5);
 ok(["box", "label", "repeat"].every((t) => xTags.includes(t)), `XML: completion after < offers the node elements (${xTags.slice(0, 5).join(" ")}…)`);
-const xEnum = await xAt('text_overflow="', 15);
+const xEnum = await xAt('text-overflow="', 15);
 ok(["ellipsis", "clip", "wrap"].every((v) => xEnum.includes(v)), `XML: completion in an attribute value offers its enum (${xEnum.join(" ")})`);
 const xClass = await xAt('class="', 7);
 ok(xClass.includes("card"), `XML: completion in class offers the document's styles (${xClass.join(" ")})`);
@@ -534,13 +534,13 @@ ok(xRepAttrs.includes("period") && !xRepAttrs.includes("binding"), `XML: in a po
 ok(same(labels(await itemsAt(xPts, xPtsText.indexOf('kind=""') + 6)), ["polar"]), "XML: <points kind> offers polar");
 const xHov = await tell(await openXml(jsonToXml(JSON.parse(hov.text))), { state: { level: 42 }, board: { dpi: 254 }, theme: { dir: "hearth", mode: "dark" } });
 const xHoverAt = async (needle, shift = 1) => (await ask("textDocument/hover", xHov, { position: pos(xHov.text, xHov.text.indexOf(needle) + shift) }))?.contents.value || "";
-ok((await xHoverAt("ease_out")) === (await hoverAt('"ease_out"')), "XML: hover on a value is the JSON server's own (a curve)");
-ok((await xHoverAt("surface_2")) === (await hoverAt('"surface_2"')), "XML: ... and a colour token");
+ok((await xHoverAt("ease-out")) === (await hoverAt('"ease-out"')), "XML: hover on a value is the JSON server's own (a curve)");
+ok((await xHoverAt("surface-2")) === (await hoverAt('"surface-2"')), "XML: ... and a colour token");
 const xStill = await ask("textDocument/hover", xComp, { position: pos(xComp.text, xComp.text.indexOf("<label") + 2) });
-ok(/<label>/.test(xStill?.contents.value || "") && /`text_overflow`/.test(xStill?.contents.value || "") && !/`value`/.test(xStill?.contents.value || ""),
+ok(/<label>/.test(xStill?.contents.value || "") && /`text-overflow`/.test(xStill?.contents.value || "") && !/`value`/.test(xStill?.contents.value || ""),
   "XML: hover on an element name lists the attributes that node kind takes");
 const xColours = await ask("textDocument/documentColor", xHov);
-ok(xColours.some((c) => same(c.range, rangeOf(xHov.text, "surface_2"))), "XML: colour swatches sit on the attribute value");
+ok(xColours.some((contents) => same(contents.range, rangeOf(xHov.text, "surface-2"))), "XML: colour swatches sit on the attribute value");
 const xSyms = await ask("textDocument/documentSymbol", await openXml(xmlOf("duplicate-id.lumi.json")));
 ok(tree(xSyms) === "box(a() a())", `XML: symbols are the same node tree: ${tree(xSyms)}`);
 
@@ -550,46 +550,46 @@ const inl = await open(fixture("inline-style.lumi.json"));
 expect(inl, /"middle" is not a value this takes/, rangeOf(inl.text, '"middle"'), ERROR, "a bad value inside a node's style is marked on it");
 const arcy = await open('{\n  "lumilang": 1,\n  "id": "a",\n  "root": { "type": "box", "style": { "from": 10 } }\n}\n');
 expect(arcy, /sets `from` without `to`/, rangeOf(arcy.text, '{ "from": 10 }'), WARNING, "a class finding on an inline style is marked on the style, no path");
-const inStyle = await completeAt(inl, '"background_color": "accent"', 2);
-ok(inStyle.includes("border_radius") && inStyle.includes("when") && !inStyle.includes("text"), `completion inside style offers a class's keys (${inStyle.length} offered)`);
+const inStyle = await completeAt(inl, '"background-color": "accent"', 2);
+ok(inStyle.includes("border-radius") && inStyle.includes("when") && !inStyle.includes("text"), `completion inside style offers a class's keys (${inStyle.length} offered)`);
 const alignIn = await completeAt(inl, '"middle"', 1);
-ok(["\"start\"", "\"center\"", "\"end\""].every((v) => alignIn.includes(v)), `... and a style key's values (${alignIn.join(" ")})`);
+ok(["\"start\"", "\"center\"", "\"end\""].every((value) => alignIn.includes(value)), `... and a style key's values (${alignIn.join(" ")})`);
 const hoverIn = async (doc, needle, shift) => (await ask("textDocument/hover", doc, { position: pos(doc.text, doc.text.indexOf(needle) + shift) }))?.contents.value || "";
-const styleKey = await hoverIn(inl, '"style": { "background_color": "accent"', 2);
-ok(/nameless class/.test(styleKey) && /\*\*class `inline`\*\*/.test(styleKey) && styleKey.includes("- `background_color`: accent"), "hover on `style`: the schema's words and its body");
+const styleKey = await hoverIn(inl, '"style": { "background-color": "accent"', 2);
+ok(/nameless class/.test(styleKey) && /\*\*class `inline`\*\*/.test(styleKey) && styleKey.includes("- `background-color`: accent"), "hover on `style`: the schema's words and its body");
 ok(/\*\*accent\*\*/.test(await hoverIn(inl, '"accent"', 2)), "hover on a colour inside style: the token");
 const actionsAt = async (doc, needle, shift) => (await ask("textDocument/codeAction", doc,
   { range: { start: pos(doc.text, doc.text.indexOf(needle) + shift), end: pos(doc.text, doc.text.indexOf(needle) + shift) }, context: { diagnostics: [] } })) || [];
 const run = (doc, list, title) => { const a = list.find((x) => x.title === title); return a && applied(doc.text, a.edit.changes[doc.uri]); };
 const inlined = run(inl, await actionsAt(inl, '"once"]', 2), "Inline single-use style 'once'");
 const ij = inlined && JSON.parse(inlined);
-ok(!!ij && !("once" in ij.classes) && ij.root.children[0].class === "card" && same(ij.root.children[0].style, { background_color: "surface_3", border_radius: "2mm" }),
+ok(!!ij && !("once" in ij.classes) && ij.root.children[0].class === "card" && same(ij.root.children[0].style, { "background-color": "surface-3", "border-radius": "2mm" }),
   "quick fix: inline a single-use style into the node's style, the class removed");
 ok(!(await actionsAt(inl, '"card", "once"', 2)).some((a) => /Inline/.test(a.title)), "... not offered for a class used twice");
 const inBody = await open(inl.text.replace('  "root": {', '  "components": { "tag": { "root": { "type": "box", "class": "once" } } },\n  "root": {'));
 ok(!(await actionsAt(inBody, '"once"]', 2)).some((a) => /Inline/.test(a.title)), "... nor for one a component body uses as well");
 const extracted = run(inl, await actionsAt(inl, '"ok"', 2), "Extract inline style to class 'box'");
 const ej = extracted && JSON.parse(extracted);
-ok(!!ej && ej.root.children[2].class === "box" && !("style" in ej.root.children[2]) && same(ej.classes.box, { background_color: "ok" }),
+ok(!!ej && ej.root.children[2].class === "box" && !("style" in ej.root.children[2]) && same(ej.classes.box, { "background-color": "ok" }),
   "quick fix: extract a style into a new class the node names");
 const extracted2 = run(inl, await actionsAt(inl, '"accent"', 2), "Extract inline style to class 'box'");
-const ej2 = extracted2 && JSON.parse(extracted2);
-ok(!!ej2 && same(ej2.root.children[1].class, ["card", "box"]) && !("style" in ej2.root.children[1]), "... appended last to an existing `class`");
+const extractedSecond = extracted2 && JSON.parse(extracted2);
+ok(!!extractedSecond && same(extractedSecond.root.children[1].class, ["card", "box"]) && !("style" in extractedSecond.root.children[1]), "... appended last to an existing `class`");
 
-const xInl = await openXml(jsonToXml(JSON.parse(inl.text)));
-expect(xInl, /"middle" is not a value this takes/, rangeOf(xInl.text, "middle"), ERROR, "XML: a bad value inside style=\"...\" is marked on it");
-const xNames = await completeAt(xInl, "background_color: accent", 0);
-ok(xNames.includes("border_radius") && xNames.includes("when") && !xNames.includes("text"), `XML: completion at a style declaration offers a class's keys (${xNames.length})`);
-const xVals = await completeAt(xInl, "middle", 0);
-ok(["start", "center", "end"].every((v) => xVals.includes(v)), `XML: ... and after its colon, the key's values (${xVals.join(" ")})`);
-ok(/\*\*accent\*\*/.test(await hoverIn(xInl, "accent;", 1)), "XML: hover on a value inside style is the JSON server's");
-const xIn = run(xInl, await actionsAt(xInl, "once", 1), "Inline single-use style 'once'");
-const xij = xIn && xmlToJson(xIn).json;
-ok(!!xij && !("once" in xij.classes) && xij.root.children[0].class === "card" && same(xij.root.children[0].style, { background_color: "surface_3", border_radius: "2mm" }),
+const xInline = await openXml(jsonToXml(JSON.parse(inl.text)));
+expect(xInline, /"middle" is not a value this takes/, rangeOf(xInline.text, "middle"), ERROR, "XML: a bad value inside style=\"...\" is marked on it");
+const xNames = await completeAt(xInline, "background-color: accent", 0);
+ok(xNames.includes("border-radius") && xNames.includes("when") && !xNames.includes("text"), `XML: completion at a style declaration offers a class's keys (${xNames.length})`);
+const xValues = await completeAt(xInline, "middle", 0);
+ok(["start", "center", "end"].every((value) => xValues.includes(value)), `XML: ... and after its colon, the key's values (${xValues.join(" ")})`);
+ok(/\*\*accent\*\*/.test(await hoverIn(xInline, "accent;", 1)), "XML: hover on a value inside style is the JSON server's");
+const xIn = run(xInline, await actionsAt(xInline, "once", 1), "Inline single-use style 'once'");
+const xmlInlined = xIn && xmlToJson(xIn).json;
+ok(!!xmlInlined && !("once" in xmlInlined.classes) && xmlInlined.root.children[0].class === "card" && same(xmlInlined.root.children[0].style, { "background-color": "surface-3", "border-radius": "2mm" }),
   "XML: inline a single-use style, and the XML still converts");
-const xOut = run(xInl, await actionsAt(xInl, "background_color: ok", 1), "Extract inline style to class 'box'");
-const xej = xOut && xmlToJson(xOut).json;
-ok(!!xej && xej.root.children[2].class === "box" && !("style" in xej.root.children[2]) && same(xej.classes.box, { background_color: "ok" }),
+const xOut = run(xInline, await actionsAt(xInline, "background-color: ok", 1), "Extract inline style to class 'box'");
+const xmlExtracted = xOut && xmlToJson(xOut).json;
+ok(!!xmlExtracted && xmlExtracted.root.children[2].class === "box" && !("style" in xmlExtracted.root.children[2]) && same(xmlExtracted.classes.box, { "background-color": "ok" }),
   "XML: extract a style into <classes>, and the XML still converts");
 
 /* ---------------------------------------------------- shapes (UI-59) --- */
@@ -695,15 +695,15 @@ ok(!!xej && xej.root.children[2].class === "box" && !("style" in xej.root.childr
   const out = expect(sc, /^the style 'tone' belongs to the component meter/, rangeOf(sc.text, '"type": "box", "id": "out"', { sub: '"type": "box"' }), ERROR, "a component's style used outside is an error on the node, naming the owner");
   ok(!!out && /Define it in the document's `classes` instead\.$/.test(out.message), "... and names the fix");
   await expectFix(sc, out, "Move style 'tone' from component 'meter' to the document",
-    (d) => d.classes.tone?.background_color === "surface_3" && !("tone" in d.components.meter.classes) && "cell" in d.components.meter.classes, "... moving the style to the document");
-  const fixedOut = applied(sc.text, (await fixes(sc, out)).find((a) => /to the document/.test(a.title)).edit.changes[sc.uri]);
-  ok(!(await open(fixedOut)).diagnostics.some((d) => d.severity === ERROR), "... which leaves no error");
+    (document) => document.classes.tone?.["background-color"] === "surface-3" && !("tone" in document.components.meter.classes) && "cell" in document.components.meter.classes, "... moving the style to the document");
+  const fixedOut = applied(sc.text, (await fixes(sc, out)).find((action) => /to the document/.test(action.title)).edit.changes[sc.uri]);
+  ok(!(await open(fixedOut)).diagnostics.some((diagnostic) => diagnostic.severity === ERROR), "... which leaves no error");
   const only = expect(sc, /^style 'moved' is used only by the component meter: /, rangeOf(sc.text, '"moved"'), WARNING, "a document style used in one component is a warning on its definition");
-  await expectFix(sc, only, "Move style 'moved' into component 'meter'", (d, t) => !("moved" in d.classes) && d.components.meter.classes.moved?.background_color === "accent"
-    && t.indexOf('"moved": { "background_color": "accent" }', t.indexOf('"meter"')) < t.indexOf('"root"', t.indexOf('"meter"')), "... moving it before the component's root");
-  const movedText = applied(sc.text, (await fixes(sc, only)).find((a) => /Move style/.test(a.title)).edit.changes[sc.uri]);
-  ok(!(await open(movedText)).diagnostics.some((d) => /moved/.test(d.message)), "... and the moved style is quiet");
-  ok(!sc.diagnostics.some((d) => /'used'/.test(d.message)), "a document style the document uses stays quiet");
+  await expectFix(sc, only, "Move style 'moved' into component 'meter'", (document, tone) => !("moved" in document.classes) && document.components.meter.classes.moved?.["background-color"] === "accent"
+    && tone.indexOf('"moved": { "background-color": "accent" }', tone.indexOf('"meter"')) < tone.indexOf('"root"', tone.indexOf('"meter"')), "... moving it before the component's root");
+  const movedText = applied(sc.text, (await fixes(sc, only)).find((action) => /Move style/.test(action.title)).edit.changes[sc.uri]);  // namecheck: ok fixture: nth is the needle's occurrence index
+  ok(!(await open(movedText)).diagnostics.some((diagnostic) => /moved/.test(diagnostic.message)), "... and the moved style is quiet");  // namecheck: ok loop index in the hover helper
+  ok(!sc.diagnostics.some((diagnostic) => /'used'/.test(diagnostic.message)), "a document style the document uses stays quiet");  // namecheck: ok loop index in the hover helper
 
   const hoverAt = async (doc, needle, shift, nth = 0) => {
     let i = -1;
@@ -713,7 +713,7 @@ ok(!!xej && xej.root.children[2].class === "box" && !("style" in xej.root.childr
   const inMeter = await hoverAt(sc, '["cell", "moved"]', 3);
   ok(/class `cell`/.test(inMeter) && /defined in component `meter`/.test(inMeter) && /accent/.test(inMeter), `hover on a body's class: its component's style, and where it is defined (${inMeter})`);
   const inPad = await hoverAt(sc, '"class": "cell"', 12);
-  ok(/defined in component `pad`/.test(inPad) && /surface_3/.test(inPad) && !/accent/.test(inPad), `... the other component's own \`cell\` (${inPad})`);
+  ok(/defined in component `pad`/.test(inPad) && /surface-3/.test(inPad) && !/accent/.test(inPad), `... the other component's own \`cell\` (${inPad})`);
   const inDoc = await hoverAt(sc, '["used", "tone"]', 3);
   ok(/class `used`/.test(inDoc) && /defined in the document/.test(inDoc), `hover on a document node's class: defined in the document (${inDoc})`);
   const onKey = await hoverAt(sc, '"dim": {', 2);

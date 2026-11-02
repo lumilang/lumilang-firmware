@@ -22,7 +22,7 @@ static void on_value(const char *verb, const char *from, double value)
 static const char *const DOC =
     "{\"lumilang\":1,\"id\":\"fling\",\"root\":{\"type\":\"col\",\"children\":["
     "{\"type\":\"box\",\"id\":\"track\",\"width\":200,\"height\":20,\"drag\":{\"x\":{\"set\":\"lv\",\"min\":0,\"max\":1000,"
-    "\"step\":10},\"start\":\"press\",\"release\":\"fling\"},\"on\":{\"drag_end\":\"track.end\"}},"
+    "\"step\":10},\"start\":\"press\",\"release\":\"fling\"},\"on\":{\"drag-end\":\"track.end\"}},"
     "{\"type\":\"bar\",\"id\":\"level\",\"height\":\"6mm\",\"value\":{\"$\":\"lv\",\"min\":0,\"max\":1000}}]}}";
 
 #define TAU 325.0
@@ -108,7 +108,7 @@ static void carried_on(void)
     lvmock_sweep_to(0, length);
     snprintf(got, sizeof got, "%d report(s): %s from %s = %g, the bar at %d; want one track.end from lv = 890", s_reports,
              s_verb, s_key, s_value, shown());
-    expect("it lands on the rest, and on.drag_end reports it once, from the key",
+    expect("it lands on the rest, and on.drag-end reports it once, from the key",
            shown() == 890 && s_reports == 1 && s_value == 890 && !strcmp(s_verb, "track.end") && !strcmp(s_key, "lv"));
 }
 

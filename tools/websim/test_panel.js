@@ -151,7 +151,7 @@ check(await panel.frame(1000) === null && t.take("lumilang/report").length === 0
 /* @req HA-2 - a list a finger scrolled keeps its first visible item across a new document with one appended. */
 const list = (n) => JSON.stringify({ lumilang: 1, id: "scroll", root: { type: "col", id: "list", width: "fill", height: "fill",
     scroll: "y", children: [...Array(n).keys()].map((k) => ({ type: "box", id: `i_${k}`, width: "fill", height: "12mm",
-        style: { background_color: "surface_1" }, on: { tap: `item.${k}` } })) } });
+        style: { "background-color": "surface-1" }, on: { tap: `item.${k}` } })) } });
 function firstShown() {
     const nodes = panel.tree(), box = nodes.find((n) => n.name === "list");
     const shown = nodes.filter((n) => n.name?.startsWith("i_") && n.y + n.h > box.y + 1).sort((a, b) => a.y - b.y)[0];
@@ -173,7 +173,7 @@ check(JSON.parse(t.take("lumilang/report")[0]?.text ?? "{}").what === "patch", "
 
 /* @req WEB-17 - pointer moves faster than frames coalesce as the board's do: the drag is where the finger is at lift. */
 const SPIN = JSON.stringify({ lumilang: 1, id: "spin", root: { type: "box", id: "stage", width: "fill", height: "fill",
-    drag: { mode: "relative", slop: "1mm", x: { set: "yaw", min: -3600, max: 3600, step: 1, direction: "to_right", travel: "100mm" } },
+    drag: { mode: "relative", slop: "1mm", x: { set: "yaw", min: -3600, max: 3600, step: 1, direction: "to-right", travel: "100mm" } },
     children: [{ type: "label", id: "yaw", text: { $: "yaw" } }] } });
 async function spin(perFrame) {   // 180 px in 12 frames, `perFrame` moves each
     const sp = await startPanel({ module, transport: fakeTransport(), id: "spin", display: GEO });
@@ -200,7 +200,7 @@ check(!!finger[0] && three.join() === finger.join(),
 const rgbOf = (f) => f && Buffer.from(f.rgb);
 t.send("lumilang/state", "");
 const plainRgb = rgbOf(await panel.frame(1000));   // cold, so the scroll above is gone
-t.send("lumilang/theme", JSON.stringify({ seed: "#03a9f4", mode: "dark", colors: { surface_1: "#1c1c1c", bg: "#111111" } }));
+t.send("lumilang/theme", JSON.stringify({ seed: "#03a9f4", mode: "dark", colors: { "surface-1": "#1c1c1c", bg: "#111111" } }));
 const themedRgb = rgbOf(await panel.frame(33));
 const said = t.take("lumilang/theme");
 check(themedRgb !== null, "a theme redraws the glass");
@@ -258,8 +258,8 @@ check(paper(ef) && (darkFrame === null || paper(darkFrame)) && JSON.parse(et.tak
     "and is white paper, also under a dark theme, which it reports ignored");
 /* UI-96: a grey the document draws reaches the glass as ink or paper, cut where the board's frame packer cuts. */
 et.send("lumilang/doc", JSON.stringify({ lumilang: 1, id: "greys", root: { type: "row", id: "greys", width: "fill", height: "fill", children: [
-    { type: "box", id: "light", width: "fill", height: "fill", style: { background_color: "#b4b4b4" } },
-    { type: "box", id: "dark", width: "fill", height: "fill", style: { background_color: "#505050" } }] } }));
+    { type: "box", id: "light", width: "fill", height: "fill", style: { "background-color": "#b4b4b4" } },
+    { type: "box", id: "dark", width: "fill", height: "fill", style: { "background-color": "#505050" } }] } }));
 const greyFrame = await epd.frame(1000);
 const greys = greyFrame && new Set(Buffer.from(greyFrame.rgb).filter((_, i) => i % 3 === 0));
 const half = greyFrame && Buffer.from(greyFrame.rgb)[3 * (50 * greyFrame.w + greyFrame.w - 20)];

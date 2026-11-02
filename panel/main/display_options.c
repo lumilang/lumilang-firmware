@@ -160,7 +160,7 @@ static void put(page_t *page, const char *format, ...)
 
 static void header(page_t *page)
 {
-    put(page, "{\"type\":\"row\",\"width\":\"fill\",\"align\":\"center\",\"justify\":\"space_between\",\"children\":["
+    put(page, "{\"type\":\"row\",\"width\":\"fill\",\"align\":\"center\",\"justify\":\"space-between\",\"children\":["
         "{\"type\":\"label\",\"id\":\"display_title\",\"text\":\"Display\",\"class\":\"h\"},"
         "{\"type\":\"button\",\"id\":\"display_test\",\"width\":\"14mm\",\"height\":\"7mm\",\"class\":\"go\",\"text\":\"Test\","
         "\"on\":{\"tap\":{\"emit\":\"" DISPLAY_OPTIONS_VERB ".test\"}}},"
@@ -277,10 +277,10 @@ static void write_document(page_t *page, screen_t *screen)
 {
     put(page, "{\"lumilang\":1,\"id\":\"display\",\"classes\":{\"h\":{\"font\":\"title\",\"color\":\"fg\"},"
         "\"k\":{\"font\":\"label\",\"color\":\"muted\"},\"v\":{\"font\":\"label\",\"color\":\"fg\"},"
-        "\"row\":{\"background_color\":\"surface_1\",\"border_radius\":\"1mm\",\"padding\":4},"
-        "\"go\":{\"background_color\":\"accent\",\"border_radius\":\"1mm\",\"color\":\"on_accent\"}},"
+        "\"row\":{\"background-color\":\"surface-1\",\"border-radius\":\"1mm\",\"padding\":4},"
+        "\"go\":{\"background-color\":\"accent\",\"border-radius\":\"1mm\",\"color\":\"on-accent\"}},"
         "\"root\":{\"type\":\"col\",\"id\":\"display_screen\",\"width\":\"100%%\",\"height\":\"100%%\",\"padding\":\"0.5mm\","
-        "\"scroll\":\"y\",\"gap\":\"2mm\",\"style\":{\"background_color\":\"bg\"},\"children\":[");
+        "\"scroll\":\"y\",\"gap\":\"2mm\",\"style\":{\"background-color\":\"bg\"},\"children\":[");
     header(page);
     rotation(page);
     brightness(page);

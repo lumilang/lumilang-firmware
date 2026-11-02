@@ -29,17 +29,17 @@ from scroll import backdrop_doc  # noqa: E402
 ARGS = ["--size", "480x320", "--dpi", "165", "--partial", "--no-tree", "--phases-hash"]
 SWEEP = ["--tick", "200", "--board-loop", "--sweep", "rooms=0:-1:8"]
 SPINNER = {"type": "shapes", "width": "20%", "height": "20%", "at": [50, 50], "children": [
-    {"type": "polygon", "fill_color": "accent", "rotate": {"expr": "tick * 0.36"},
+    {"type": "polygon", "fill-color": "accent", "rotate": {"expr": "tick * 0.36"},
      "points": [{"x": "50%", "y": "0%"}, {"x": "60%", "y": "50%"}, {"x": "40%", "y": "50%"}]}]}
-NEEDLE = {"type": "line", "width": "30%", "height": "30%", "at": [50, 50], "stroke_color": "fg", "stroke_width": 3,
+NEEDLE = {"type": "line", "width": "30%", "height": "30%", "at": [50, 50], "stroke-color": "fg", "stroke-width": 3,
           "points": [{"x": "50%", "y": "50%"}, {"x": "50%", "y": "0%"}], "rotate": {"$": "a"}}
-FLAT = {"background_color": "accent_container", "background_opacity": 50}
+FLAT = {"background-color": "accent-container", "background-opacity": 50}
 DISC = [{"radius": 50, "angle": a * 22.5} for a in range(16)]
 
 
 def blobs(cached):
     """The Glass backdrop drawn by a `shapes` group: a ramp and three translucent discs."""
-    disc = lambda c, x, y, d: {"type": "polygon", "fill_color": c, "opacity": 50, "width": d, "height": d, "at": [x, y],
+    disc = lambda colour, x, y, diameter: {"type": "polygon", "fill-color": colour, "opacity": 50, "width": diameter, "height": diameter, "at": [x, y],
                                "points": DISC}
     g = {"type": "shapes", "width": "100%", "height": "100%", "at": [50, 50], "children": [
         {"type": "box", "class": "wall", "width": "100%", "height": "100%"},
@@ -116,34 +116,34 @@ def patched(t):
 
 
 def ground(t):
-    c, o = t.pair("base", SWEEP, wall=FLAT, under={"style": {"background_color": "bg"}})
-    t.check(c["hash"] == o["hash"] and c["cache_blits"] and not c["said"],
-            f"base: over one colour, {c['cache_blits']} blits, said {c['said']}, same pixels: {c['hash'] == o['hash']}")
-    ramp = {"style": {"background_color": "bg", "gradient_to": "accent", "gradient_direction": "to_bottom"}}
-    c, o = t.pair("ramp", SWEEP, wall=FLAT, under=ramp)
-    t.check(c["hash"] == o["hash"] and not c["cache_blits"] and len(c["said"]) == 1,
-            f"ramp: over a gradient, {c['cache_blits']} blits, said {c['said']}, same pixels: {c['hash'] == o['hash']}")
+    cached, plain = t.pair("base", SWEEP, wall=FLAT, under={"style": {"background-color": "bg"}})
+    t.check(cached["hash"] == plain["hash"] and cached["cache_blits"] and not cached["said"],
+            f"base: over one colour, {cached['cache_blits']} blits, said {cached['said']}, same pixels: {cached['hash'] == plain['hash']}")
+    ramp = {"style": {"background-color": "bg", "gradient-to": "accent", "gradient-direction": "to-bottom"}}
+    cached, plain = t.pair("ramp", SWEEP, wall=FLAT, under=ramp)
+    t.check(cached["hash"] == plain["hash"] and not cached["cache_blits"] and len(cached["said"]) == 1,
+            f"ramp: over a gradient, {cached['cache_blits']} blits, said {cached['said']}, same pixels: {cached['hash'] == plain['hash']}")
 
 
 def filled(run):
-    wall = {"background_color": "#1b2030", "gradient_to": "#8aa0c8", "gradient_shape": "radial", "fill_pattern": "lines",
-            "fill_color": "#ffffff", "fill_alpha": 20}
+    wall = {"background-color": "#1b2030", "gradient-to": "#8aa0c8", "gradient-shape": "radial", "fill-pattern": "lines",
+            "fill-color": "#ffffff", "fill-alpha": 20}
     cached, direct = run.pair("filled", SWEEP, wall=wall)
     run.check(cached["hash"] == direct["hash"] and cached["cache_blits"] >= cached["steps"] and not cached["cache_fills"] and not cached["said"],
               f"filled: {cached['cache_blits']} blits, {cached['cache_fills']} copies, said {cached['said']}, same pixels: {cached['hash'] == direct['hash']}")
 
 
-SHADOWED_BOX = {"type": "box", "width": 90, "height": 60, "at": [30, 40], "style": {"background_color": "#f4f6fa", "border_radius": 10,
-                "shadow_x": 5, "shadow_y": 7, "shadow_blur": 9, "shadow_opacity": 70, "shadow_color": "#000000"}}
+SHADOWED_BOX = {"type": "box", "width": 90, "height": 60, "at": [30, 40], "style": {"background-color": "#f4f6fa", "border-radius": 10,
+                "shadow-x": 5, "shadow-y": 7, "shadow-blur": 9, "shadow-opacity": 70, "shadow-color": "#000000"}}
 SHADOWED_HAND = {"type": "shapes", "width": 120, "height": 120, "at": [70, 60], "children": [
-    {"type": "polygon", "fill_color": "#ffffff", "width": "100%", "height": "100%", "rotate": 30, "points": [[56, 72], [57, 46], [50, 8], [43, 46], [44, 72]],
-     "style": {"shadow_x": 5, "shadow_y": 5, "shadow_blur": 5, "shadow_color": "#000000"}}]}
+    {"type": "polygon", "fill-color": "#ffffff", "width": "100%", "height": "100%", "rotate": 30, "points": [[56, 72], [57, 46], [50, 8], [43, 46], [44, 72]],
+     "style": {"shadow-x": 5, "shadow-y": 5, "shadow-blur": 5, "shadow-color": "#000000"}}]}
 
 
 def shadowed(run):
     """@req UI-137"""
     def holding(cached):
-        document = doc(cached, wall=FLAT, under={"style": {"background_color": "bg"}})
+        document = doc(cached, wall=FLAT, under={"style": {"background-color": "bg"}})
         document["root"]["children"][0]["children"] += [SHADOWED_BOX, SHADOWED_HAND]
         return document
     cached, direct = run.render(holding(True), "shadowed", SWEEP), run.render(holding(False), "shadowed-direct", SWEEP)
@@ -152,12 +152,12 @@ def shadowed(run):
     moving = {**SHADOWED_BOX, "at": [{"expr": "30 + a / 4"}, 40]}
     hand = {**SHADOWED_HAND, "children": [{**SHADOWED_HAND["children"][0], "rotate": {"$": "a"}}]}
     def stepped(cached):
-        document = doc(cached, wall=FLAT, under={"style": {"background_color": "bg"}})
+        document = doc(cached, wall=FLAT, under={"style": {"background-color": "bg"}})
         document["root"]["children"][0]["children"] += [moving, hand]
         return run.render(document, f"shadow-step{cached}", ["--state", '{"a": 0}', "--again-state", '{"a": 60}', "--phases", "10"])
     cached, direct = stepped(True), stepped(False)
     run.check(cached["hash"] == direct["hash"], "shadowed: a moved box and a turned hand in a cached backdrop draw other pixels than a direct draw")
-    wall = {"background_color": "#1b2030", "border_radius": 12, "shadow_x": 6, "shadow_y": 8, "shadow_blur": 10, "shadow_opacity": 60}
+    wall = {"background-color": "#1b2030", "border-radius": 12, "shadow-x": 6, "shadow-y": 8, "shadow-blur": 10, "shadow-opacity": 60}
     cached, direct = run.pair("casting", SWEEP, wall=wall)
     run.check(cached["hash"] == direct["hash"] and not cached["cache_blits"] and len(cached["said"]) == 1,
               f"casting: a backdrop that casts a shadow, {cached['cache_blits']} blits, said {cached['said']}, same pixels: {cached['hash'] == direct['hash']}")

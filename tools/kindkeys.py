@@ -63,8 +63,8 @@ FILL = {"type": "box", "width": 16, "height": 16, "class": "fill"}
 TEXT = {"type": "label", "text": "Ab"}
 LONG_TEXT = "Hello wide world of text"
 SIBLINGS = [dict(FILL, id="a"), dict(FILL, id="b")]
-BASE_CLASSES = {"fill": {"background_color": "accent"}, "poly": {"fill_color": "accent"},
-                "stroke": {"stroke_color": "fg", "stroke_width": 2}}
+BASE_CLASSES = {"fill": {"background-color": "accent"}, "poly": {"fill-color": "accent"},
+                "stroke": {"stroke-color": "fg", "stroke-width": 2}}
 
 
 POLYGON_NODE = {"type": "polygon", "width": 40, "height": 40, "points": [[0, 0], [100, 0], [0, 100]], "class": "poly"}
@@ -113,77 +113,77 @@ KINDS = {
 
 # Values a key is probed with, each differing from its default; the first one the checker accepts is enough.
 PROBES = {
-    "align": ["center", "end"], "justify": ["center", "end", "space_between"], "wrap": [True], "gap": [12],
-    "padding": [10], "columns": [2], "span": [2], "scroll": ["y", "x"], "scroll_snap": ["child"],
-    "width": [60, "fill"], "height": [40, "fill"], "min_width": [200, 290], "min_height": [150],
-    "shadow_x": [6], "shadow_y": [6], "shadow_blur": [4], "shadow_spread": [4], "shadow_color": ["accent"], "shadow_opacity": [90],
-    "max_width": [30], "max_height": [8], "grow": [1],
-    "margin": [10], "margin_top": [10], "margin_right": [10], "margin_bottom": [10], "margin_left": [10], "hidden": [True], "disabled": [True], "checked": [True],
-    "at": [[20, 30]], "text": ["Go"], "reserve": ["MMMMMMMMMM"], "max_lines": [3],
-    "text_overflow": ["wrap", "clip"], "text_align": ["center", "end"],
+    "align": ["center", "end"], "justify": ["center", "end", "space-between"], "wrap": [True], "gap": [12],
+    "padding": [10], "columns": [2], "span": [2], "scroll": ["y", "x"], "scroll-snap": ["child"],
+    "width": [60, "fill"], "height": [40, "fill"], "min-width": [200, 290], "min-height": [150],
+    "shadow-x": [6], "shadow-y": [6], "shadow-blur": [4], "shadow-spread": [4], "shadow-color": ["accent"], "shadow-opacity": [90],
+    "max-width": [30], "max-height": [8], "grow": [1],
+    "margin": [10], "margin-top": [10], "margin-right": [10], "margin-bottom": [10], "margin-left": [10], "hidden": [True], "disabled": [True], "checked": [True],
+    "at": [[20, 30]], "text": ["Go"], "reserve": ["MMMMMMMMMM"], "max-lines": [3],
+    "text-overflow": ["wrap", "clip"], "text-align": ["center", "end"],
     "value": [70, "xyz"], "min": [50], "max": [60], "from": [90], "to": [180],
-    "scale_ticks": [5], "scale_labels": [True, False], "scale_major_every": [3],
-    "scale_mode": ["horizontal_top", "round_outer"],
+    "scale-ticks": [5], "scale-labels": [True, False], "scale-major-every": [3],
+    "scale-mode": ["horizontal-top", "round-outer"],
     "points": [[[0, 100], [100, 0], [50, 50]]], "rotate": [45],
     "needle": [{"value": 40, "length": 40}], "ticks": [{"count": 6, "inner": 30, "outer": 45}],
-    "poc_trend": [{"value": {"$": "v"}}], "route": [{"from": "a", "to": "b"}],
+    "poc-trend": [{"value": {"$": "v"}}], "route": [{"from": "a", "to": "b"}],
     "src": ["mdi:plus"], "fit": ["cover", "fill", "none"], "alt": ["plus"], "tint": ["danger"], "radius": [12],
-    "kind": ["password", "number", "pin"], "decimals": [2], "max_length": [3], "min_length": [3],
+    "kind": ["password", "number", "pin"], "decimals": [2], "max-length": [3], "min-length": [3],
     "options": [["one", "two"]], "pattern": ["digits"], "placeholder": ["Type here"],
     "count": [3], "as": ["k"], "binding": [{"x": {"$": "xs"}}, {"level": {"expr": "8"}}, {"level": {"$": "xs"}}], "cache": [True],
     "motion": [{"kind": "flow"}, {"kind": "reveal"}],
     "on": [{"tap": {"emit": "probe.tap"}}, {"hold": {"emit": "probe.hold"}}],
-    "hit": [{"shape": "circle", "at": [50, 50], "radius": 20}], "hit_items": ["item"],
-    "zone": [{"pad": "5mm"}], "touch_action": ["none"],
+    "hit": [{"shape": "circle", "at": [50, 50], "radius": 20}], "hit-items": ["item"],
+    "zone": [{"pad": "5mm"}], "touch-action": ["none"],
     "drag": [{"x": {"set": "a", "min": 0, "max": 10}}], "each": [{"$": "items"}],
     "while": [[{"expr": "1 == 1", "opacity": 40}]],
-    "transition_property": ["opacity"], "transition_duration": [300],
-    "background_color": ["danger"], "color": ["danger"], "border_color": ["danger"], "border_width": [3],
-    "border_radius": [12, 2], "opacity": [40], "background_opacity": [40], "font": ["display", "caption"],
-    "clip": [True], "arc_color": ["danger"], "arc_knob": [False], "arc_mode": ["reverse"], "arc_width": [4, 20],
-    "track_color": ["danger"], "stroke_color": ["danger"], "stroke_width": [6], "fill_color": ["danger"],
-    "fill_pattern": ["lines", "dots"], "fill_alpha": [40], "fill_angle": [90], "fill_blur": [40],
-    "fill_count": [5], "fill_dither": [False], "fill_glow": [60], "fill_grain": [15], "fill_jitter": [60],
-    "fill_level": [70], "fill_pitch": [14], "fill_seed": [7],
-    "gradient_to": ["danger"], "gradient_direction": ["to_bottom"], "gradient_shape": ["radial", "conic"],
-    "gradient_via": ["warn"], "gradient_via_at": [20],
-    "scale_color": ["danger"], "scale_width": [6], "scale_tick_length": [12], "route_gap": [12],
+    "transition-property": ["opacity"], "transition-duration": [300],
+    "background-color": ["danger"], "color": ["danger"], "border-color": ["danger"], "border-width": [3],
+    "border-radius": [12, 2], "opacity": [40], "background-opacity": [40], "font": ["display", "caption"],
+    "clip": [True], "arc-color": ["danger"], "arc-knob": [False], "arc-mode": ["reverse"], "arc-width": [4, 20],
+    "track-color": ["danger"], "stroke-color": ["danger"], "stroke-width": [6], "fill-color": ["danger"],
+    "fill-pattern": ["lines", "dots"], "fill-alpha": [40], "fill-angle": [90], "fill-blur": [40],
+    "fill-count": [5], "fill-dither": [False], "fill-glow": [60], "fill-grain": [15], "fill-jitter": [60],
+    "fill-level": [70], "fill-pitch": [14], "fill-seed": [7],
+    "gradient-to": ["danger"], "gradient-direction": ["to-bottom"], "gradient-shape": ["radial", "conic"],
+    "gradient-via": ["warn"], "gradient-via-at": [20],
+    "scale-color": ["danger"], "scale-width": [6], "scale-tick-length": [12], "route-gap": [12],
 }
 
 # Keys that change nothing alone: each is probed beside these, written in the plain drawing too.
 COMPANIONS = {
-    **{key: [{"shadow_x": 6}] for key in ("shadow_blur", "shadow_spread", "shadow_color", "shadow_opacity")},   # a shadow under its node shows nothing
-    "scroll_snap": [{"scroll": "y"}], "wrap": [{"gap": 50}], "transition_duration": [{"transition_property": "opacity"}],
-    "background_opacity": [{"background_color": "accent"}], "border_color": [{"border_width": 3}],
-    "fill_color": [{"fill_pattern": "lines"}],
-    **{key: [{"fill_pattern": "lines", "background_color": "accent"}]
-       for key in ("fill_alpha", "fill_angle", "fill_blur", "fill_jitter", "fill_level", "fill_pitch")},
-    "fill_pattern": [{"background_color": "accent"}], "fill_count": [{"fill_pattern": "spokes"}],
-    "fill_seed": [{"fill_grain": 15, "background_color": "accent"}],
-    "fill_grain": [{"background_color": "accent"}], "fill_glow": [{"background_color": "accent"}],
-    **{key: [{"gradient_to": "danger", "background_color": "accent"}]
-       for key in ("gradient_direction", "gradient_shape", "gradient_via", "fill_dither")},
-    "gradient_via_at": [{"gradient_to": "danger", "gradient_via": "warn", "background_color": "accent"}],
-    "gradient_to": [{"background_color": "accent"}],
-    "decimals": [{"kind": "number", "value": 3}], "kind": [{"node.value": None}], "max_length": [{"node.value": "ab"}],
+    **{key: [{"shadow-x": 6}] for key in ("shadow-blur", "shadow-spread", "shadow-color", "shadow-opacity")},   # a shadow under its node shows nothing
+    "scroll-snap": [{"scroll": "y"}], "wrap": [{"gap": 50}], "transition-duration": [{"transition-property": "opacity"}],
+    "background-opacity": [{"background-color": "accent"}], "border-color": [{"border-width": 3}],
+    "fill-color": [{"fill-pattern": "lines"}],
+    **{key: [{"fill-pattern": "lines", "background-color": "accent"}]
+       for key in ("fill-alpha", "fill-angle", "fill-blur", "fill-jitter", "fill-level", "fill-pitch")},
+    "fill-pattern": [{"background-color": "accent"}], "fill-count": [{"fill-pattern": "spokes"}],
+    "fill-seed": [{"fill-grain": 15, "background-color": "accent"}],
+    "fill-grain": [{"background-color": "accent"}], "fill-glow": [{"background-color": "accent"}],
+    **{key: [{"gradient-to": "danger", "background-color": "accent"}]
+       for key in ("gradient-direction", "gradient-shape", "gradient-via", "fill-dither")},
+    "gradient-via-at": [{"gradient-to": "danger", "gradient-via": "warn", "background-color": "accent"}],
+    "gradient-to": [{"background-color": "accent"}],
+    "decimals": [{"kind": "number", "value": 3}], "kind": [{"node.value": None}], "max-length": [{"node.value": "ab"}],
     "each": [{"node.children": [{"type": "label", "text": {"$": ".name"}}]}], "min": [{"kind": "number", "value": 3}], "max": [{"kind": "number", "value": 3}],
     "options": [{"kind": "select", "value": "one"}], "pattern": [{"kind": "text"}, {"node.value": "123"}], "placeholder": [{"value": ""}],
-    "border_radius": [{"background_color": "accent"}, {"border_width": 3}],
-    "clip": [{"border_radius": 40}], "alt": [{"node.src": "mdi:not-an-icon"}],
-    "radius": [{"class.background_color": "accent"}],
-    **{key: [{"text_overflow": "wrap"}] for key in ("height", "max_height", "min_height")},
-    "route_gap": [{"node.route": {"from": "a", "to": "b"}}],
+    "border-radius": [{"background-color": "accent"}, {"border-width": 3}],
+    "clip": [{"border-radius": 40}], "alt": [{"node.src": "mdi:not-an-icon"}],
+    "radius": [{"class.background-color": "accent"}],
+    **{key: [{"text-overflow": "wrap"}] for key in ("height", "max-height", "min-height")},
+    "route-gap": [{"node.route": {"from": "a", "to": "b"}}],
     "as": [{"node.children": [{"type": "box", "class": "fill", "width": 10, "height": 10,
                                "at": {"x": {"expr": "20 + k * 30"}, "y": 50}}]}],
-    **{key: [{"node.on": {"tap": {"emit": "probe.tap"}}}] for key in ("hit", "hit_items", "zone")},
-    "background_color": [{"node.class": None}],   # a polygon's own fill class would cover it
+    **{key: [{"node.on": {"tap": {"emit": "probe.tap"}}}] for key in ("hit", "hit-items", "zone")},
+    "background-color": [{"node.class": None}],   # a polygon's own fill class would cover it
 }
 
 # Keys that stand in for another on the node: a line draws its `points` before a needle, ticks, trend or route.
-REPLACES = {"needle": "points", "ticks": "points", "poc_trend": "points", "route": "points"}
+REPLACES = {"needle": "points", "ticks": "points", "poc-trend": "points", "route": "points"}
 
-# The parent a key needs to show: `at` places in a box, `span` covers columns of a grid, `hit_items` names a 3D item.
-PARENTS = {"at": "box", "span": "grid", "route_gap": "routes", "hit_items": "scene"}
+# The parent a key needs to show: `at` places in a box, `span` covers columns of a grid, `hit-items` names a 3D item.
+PARENTS = {"at": "box", "span": "grid", "route-gap": "routes", "hit-items": "scene"}
 
 
 def unable(message):
@@ -224,7 +224,7 @@ def placed(kind, node, parent, flow="row"):
         holder = {"type": "box", "width": 300, "height": 200, "children": [node]}
     elif parent == "routes":   # two connectors side by side, the probe's among them when it is a line
         holder = {"type": "row", "width": 300, "height": 200, "children": [dict(ROUTE, id="ra", route={"from": "a", "to": "b"}), node, *SIBLINGS]}
-    elif parent == "scene":   # a 3D item the probe's `hit_items` names
+    elif parent == "scene":   # a 3D item the probe's `hit-items` names
         scene = {"type": "shapes", "width": 120, "height": 90, "camera": {"angle": 30, "pitch": 30, "scale": [3, 4], "at": [50, 60]},
                  "children": [{"type": "cuboid", "id": "item", "position": [0, 0, 0], "size": [8, 6, 4]}]}
         holder = {"type": "row", "width": 300, "height": 200, "children": [node, scene]}

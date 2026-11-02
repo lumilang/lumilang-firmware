@@ -29,7 +29,7 @@ DOC = {"lumilang": 1, "id": "geo", "root": {"type": "col", "padding": 0, "gap": 
         {"type": "box", "id": "late", "width": {"expr": "vol * 1%"}, "height": {"expr": "10% + 1"}, "hidden": {"expr": "show < 1"}},
         {"type": "box", "id": "dot", "width": 10, "height": 10,
          "at": {"radius": {"$": "r"},
-                "angle": {"expr": "a", "ease": {"duration": 400, "timing_function": "linear"}}}}]},
+                "angle": {"expr": "a", "ease": {"duration": 400, "timing-function": "linear"}}}}]},
     {"type": "box", "id": "ring", "width": 200, "height": 100, "padding": 0, "children": [
         {"type": "repeat", "count": 4, "children": [
             {"type": "box", "id": "app", "width": 10, "height": 10,

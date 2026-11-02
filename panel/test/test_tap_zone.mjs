@@ -16,7 +16,7 @@ if (process.argv.includes("--help") || process.argv.includes("-h")) {
 }
 const { panel, check, fail } = await touchPanels("test_tap_zone", process.argv[2]);
 const doc = (root) => ({ lumilang: 1, id: "zones", root });
-const key = (id, zone) => ({ type: "box", id, width: "4mm", height: "4mm", style: { background_color: "surface_2" },
+const key = (id, zone) => ({ type: "box", id, width: "4mm", height: "4mm", style: { "background-color": "surface-2" },
   on: { tap: `${id}.tap` }, ...(zone ? { zone } : {}) });
 const row = (ids) => ({ type: "row", id: `r_${ids[0]}`, width: "hug", gap: "2mm", children: ids.map((id) => key(id)) });
 
@@ -47,7 +47,7 @@ async function explicitPads() {
 
 /* A key with only a `hold` answers a press as a tap does: its grab area reaches past its box, so a long press 1 mm outside holds it. */
 async function holdOnlyKey() {
-  const holder = { type: "box", id: "held", width: "4mm", height: "4mm", style: { background_color: "surface_2" }, on: { hold: "held.hold" } };
+  const holder = { type: "box", id: "held", width: "4mm", height: "4mm", style: { "background-color": "surface-2" }, on: { hold: "held.hold" } };
   const screen = await panel(doc({ type: "col", padding: 40, children: [holder] }));
   const box = screen.frame(1000, null, false).w.held;
   const at = `${Math.round(box.x - 6)},${Math.round(box.y + 12)}`;
@@ -56,8 +56,8 @@ async function holdOnlyKey() {
 }
 
 async function thinTrack() {
-  const track = { type: "box", id: "vol", width: 200, height: "3mm", padding: 0, style: { background_color: "surface_2" },
-    drag: { x: { set: "vol", min: 0, max: 100, step: 1 } }, on: { drag_end: "vol.set" } };
+  const track = { type: "box", id: "vol", width: 200, height: "3mm", padding: 0, style: { "background-color": "surface-2" },
+    drag: { x: { set: "vol", min: 0, max: 100, step: 1 } }, on: { "drag-end": "vol.set" } };
   const p = await panel(doc({ type: "col", padding: 40, children: [{ type: "row", id: "hug", width: "hug", children: [track] }] }));
   p.setState({ vol: 10 });
   const t = p.frame(1000, null, false).w.vol;
@@ -78,9 +78,9 @@ async function pressed(layout, x, y, moves) {
 }
 
 async function keyOverDrag() {
-  const track = { type: "box", id: "vol", width: 220, height: "12mm", padding: 0, style: { background_color: "surface_2" },
-    drag: { x: { set: "vol", min: 0, max: 100, step: 1 } }, on: { drag_end: "vol.set" } };
-  const keyOver = { type: "box", id: "over", at: { x: 60, y: 36 }, width: "8mm", height: "8mm", style: { background_color: "accent" }, on: { tap: "over.tap" } };
+  const track = { type: "box", id: "vol", width: 220, height: "12mm", padding: 0, style: { "background-color": "surface-2" },
+    drag: { x: { set: "vol", min: 0, max: 100, step: 1 } }, on: { "drag-end": "vol.set" } };
+  const keyOver = { type: "box", id: "over", at: { x: 60, y: 36 }, width: "8mm", height: "8mm", style: { "background-color": "accent" }, on: { tap: "over.tap" } };
   const layout = doc({ type: "box", id: "stage", padding: 40, width: 300, height: 120, children: [track, keyOver] });
   const widgets = (await panel(layout)).frame(1000, null, false).w;
   const x = Math.round(widgets.over.cx), y = Math.round(widgets.over.cy);

@@ -535,7 +535,7 @@ static void a_line_draws_its_points_and_style(void)
     ok(d0 && d0->p2.x == 40 && d0->p2.y == 5, "the second is 100%,50%: (40,5)");
     ok(d0 && d0->width == 2, "the default stroke width is 2px, unstyled");
 
-    ok_eq(render("{\"lumilang\":1,\"classes\":{\"thick\":{\"stroke_width\":9}},"
+    ok_eq(render("{\"lumilang\":1,\"classes\":{\"thick\":{\"stroke-width\":9}},"
                  "\"root\":{\"type\":\"line\",\"id\":\"ln\",\"class\":\"thick\","
                  "\"width\":40,\"height\":10,\"points\":[[0,0],[50,50],[100,0]]}}", NULL),
           ESP_OK, "a three-point styled line renders");
@@ -574,7 +574,7 @@ static void a_polygon_fills_in_one_pass(void)
           "a 4-point polygon fills one span per row of its 40px box" },
         { "{\"lumilang\":1,\"root\":" PG("[[10,10],[50,50],[90,90]]") "}", 0,
           "a zero-area 3-point polygon draws nothing" },
-        { "{\"lumilang\":1,\"classes\":{\"c\":{\"clip\":true,\"border_radius\":8}},\"root\":{\"type\":\"box\","
+        { "{\"lumilang\":1,\"classes\":{\"c\":{\"clip\":true,\"border-radius\":8}},\"root\":{\"type\":\"box\","
           "\"class\":\"c\",\"width\":40,\"height\":40,\"children\":[" PG_TRI "]}}", -1,
           "a clipped 3-point polygon fills in spans too" },
     };
@@ -849,7 +849,7 @@ static void a_route_takes_no_grid_cell(void)
 static void a_route_is_simplified_to_its_own_stroke(void)
 {
     world();
-    ok_eq(render_route("\"classes\":{\"rail\":{\"stroke_width\":12}},",
+    ok_eq(render_route("\"classes\":{\"rail\":{\"stroke-width\":12}},",
                        "\"class\":\"rail\",\"route\":{\"from\":\"a.e\","
                        "\"to\":\"b.w\",\"shape\":\"curve\"}"), ESP_OK,
           "a curved route renders");
@@ -990,7 +990,7 @@ static void a_checked_tap_asks_and_does_not_flip(void)
 static const char *TREND_DOC =
     "{\"lumilang\":1,\"root\":{\"type\":\"col\",\"children\":["
     "{\"type\":\"line\",\"id\":\"tr\",\"width\":100,\"height\":100,"
-    "\"poc_trend\":{\"value\":{\"$\":\"v\"},\"count\":4,\"min\":0,\"max\":100}}]}}";
+    "\"poc-trend\":{\"value\":{\"$\":\"v\"},\"count\":4,\"min\":0,\"max\":100}}]}}";
 
 static void a_trend_keeps_the_readings_and_draws_them(void)
 {
@@ -1020,8 +1020,8 @@ static void a_trend_keeps_the_readings_and_draws_them(void)
  * transition descriptor, so none is put on the object; test_while.py draws its frames. */
 static const char *PRESS_DOC =
     "{\"lumilang\":1,\"classes\":{"
-    "\"k\":{\"background_color\":\"surface_2\",\"while\":[{\"state\":\"pressed\",\"background_color\":\"surface_3\"}]},"
-    "\"plain\":{\"background_color\":\"surface_2\"}},\"root\":{\"type\":\"col\",\"children\":["
+    "\"k\":{\"background-color\":\"surface-2\",\"while\":[{\"state\":\"pressed\",\"background-color\":\"surface-3\"}]},"
+    "\"plain\":{\"background-color\":\"surface-2\"}},\"root\":{\"type\":\"col\",\"children\":["
     "{\"type\":\"row\",\"id\":\"k\",\"class\":\"k\",\"on\":{\"tap\":\"k.go\"}},"
     "{\"type\":\"row\",\"id\":\"i\",\"style\":{\"while\":[{\"state\":\"pressed\",\"color\":\"fg\"}]},\"on\":{\"hold\":\"i.go\"}},"
     "{\"type\":\"row\",\"id\":\"w\",\"while\":[{\"state\":\"pressed\",\"color\":\"fg\"}],\"on\":{\"tap\":\"w.go\"}}]}}";

@@ -1,10 +1,10 @@
 {
   "lumilang": 1, "id": "fx_grid",
   "classes": {
-    "screen":  { "background_color": "bg" },
+    "screen":  { "background-color": "bg" },
     "readout": { "font": "title", "color": "fg" },
-    "key":     { "background_color": "surface_1", "border_radius": "0.9mm", "font": "title", "color": "fg" },
-    "op":      { "background_color": "surface_1", "border_radius": "0.9mm", "font": "title", "color": "accent" }
+    "key":     { "background-color": "surface-1", "border-radius": "0.9mm", "font": "title", "color": "fg" },
+    "op":      { "background-color": "surface-1", "border-radius": "0.9mm", "font": "title", "color": "accent" }
   },
   "root": { "type": "col", "width": "fill", "height": "fill", "class": "screen", "align": "center", "justify": "center",
     "children": [

@@ -4,7 +4,7 @@
   "classes": {
     "title": { "font": "title", "color": "fg" },
     "sub":   { "font": "label", "color": "muted" },
-    "key":   { "background_color": "surface_1", "border_radius": "1.2mm", "padding": "1.5mm" }
+    "key":   { "background-color": "surface-1", "border-radius": "1.2mm", "padding": "1.5mm" }
   },
   "root": {
     "type": "col", "width": "fill", "height": "fill", "padding": "2.1mm", "gap": "1.5mm",
@@ -14,10 +14,10 @@
       { "type": "spacer" },
       { "type": "row", "width": "fill", "height": "hug", "gap": "2mm", "justify": "center",
         "children": [
-          { "type": "button", "id": "btn_stop", "class": "key", "min_width": "9mm", "min_height": "7mm",
+          { "type": "button", "id": "btn_stop", "class": "key", "min-width": "9mm", "min-height": "7mm",
             "on": { "tap": { "emit": "stop" } },
             "children": [ { "type": "label", "text": "Stop" } ] },
-          { "type": "button", "id": "btn_mute", "class": "key", "min_width": "9mm", "min_height": "7mm",
+          { "type": "button", "id": "btn_mute", "class": "key", "min-width": "9mm", "min-height": "7mm",
             "on": { "tap": { "emit": "mute" } },
             "children": [ { "type": "label", "text": "Mute" } ] }
         ] },

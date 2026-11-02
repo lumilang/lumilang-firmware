@@ -33,10 +33,10 @@ const { panel, check, fail } = await touchPanels("test_drag", process.argv[2]);
 
 const SLIDER = (extra = {}) => ({
   type: "box", id: "vol", width: 200, height: 40, padding: 0,
-  style: { background_color: "surface_2" },
-  drag: { x: { set: "vol", min: 0, max: 100, step: 1 } }, on: { drag_end: "vol.set", ...extra },
+  style: { "background-color": "surface-2" },
+  drag: { x: { set: "vol", min: 0, max: 100, step: 1 } }, on: { "drag-end": "vol.set", ...extra },
   children: [
-    { type: "box", id: "fill", height: "fill", width: { expr: "vol * 1%" }, style: { background_color: "accent" } },
+    { type: "box", id: "fill", height: "fill", width: { expr: "vol * 1%" }, style: { "background-color": "accent" } },
     { type: "box", id: "thumb", width: 10, height: 10, at: { x: { expr: "vol" }, y: 50 } }] });
 const doc = (root) => ({ lumilang: 1, id: "drag", root });
 
@@ -85,28 +85,28 @@ async function slider() {
 
 async function cancel() {
   const tall = Array.from({ length: 6 }, (_, i) => ({ type: "box", id: `pad${i}`, height: 80 }));
-  const p = await panel(doc({ type: "col", id: "page", scroll: "y", height: "fill", padding: 20, children: [SLIDER({ drag_cancel: "vol.cancel" }), ...tall] }));
-  p.setState({ vol: 40 });
-  const box = p.frame(1000, null, false).w.vol;
+  const dragPanel = await panel(doc({ type: "col", id: "page", scroll: "y", height: "fill", padding: 20, children: [SLIDER({ "drag-cancel": "vol.cancel" }), ...tall] }));
+  dragPanel.setState({ vol: 40 });
+  const box = dragPanel.frame(1000, null, false).w.vol;
   const x = Math.round(box.x + box.w * 0.6), y = Math.round(box.y + box.h / 2);
-  const out = [p.frame(50, `${x},${y},1`)];
+  const out = [dragPanel.frame(50, `${x},${y},1`)];
   check(Math.abs(out[0].w.fill.w - 80) <= 2, `in a scroller an absolute press waits for the slop (fill ${out[0].w.fill.w}, want 80)`);
-  for (let i = 1; i <= 6; i++) out.push(p.frame(50, `${x},${y - i * 12},1`));
-  out.push(p.frame(50, `${x},${y - 72},0`));
+  for (let step = 1; step <= 6; step++) out.push(dragPanel.frame(50, `${x},${y - step * 12},1`));
+  out.push(dragPanel.frame(50, `${x},${y - 72},0`));
   const handed = out.flatMap((f) => f.fev);
   const page = out[out.length - 1].w.vol;
   check(handed.length === 0 && page.y < box.y - 20 && Math.abs(out[out.length - 1].w.fill.w - 80) <= 2,
     `a vertical start goes to the page scroll, with no report and the fill unchanged (${JSON.stringify(handed)}, y ${box.y} -> ${page.y})`);
-  p.setState({ vol: 40 });
-  const b2 = p.frame(1000, null, false).w.vol;
-  const y2 = Math.round(b2.y + b2.h / 2);
-  const flick = [p.frame(50, `${x},${y2},1`), p.frame(50, `${x + 24},${y2},1`)];
-  for (let i = 1; i <= 6; i++) flick.push(p.frame(50, `${x + 24},${y2 - i * 12},1`));
-  flick.push(p.frame(50, `${x + 24},${y2 - 72},0`));
+  dragPanel.setState({ vol: 40 });
+  const released = dragPanel.frame(1000, null, false).w.vol;
+  const y2 = Math.round(released.y + released.h / 2);
+  const flick = [dragPanel.frame(50, `${x},${y2},1`), dragPanel.frame(50, `${x + 24},${y2},1`)];
+  for (let step = 1; step <= 6; step++) flick.push(dragPanel.frame(50, `${x + 24},${y2 - step * 12},1`));
+  flick.push(dragPanel.frame(50, `${x + 24},${y2 - 72},0`));
   const cancels = flick.flatMap((f) => f.fev).filter((e) => e.verb === "vol.cancel");
   const ends = flick.flatMap((f) => f.fev).filter((e) => e.verb === "vol.set");
   check(Math.abs(flick[1].w.fill.w - 144) <= 3, `past the slop along the track the drag takes the press (fill ${flick[1].w.fill.w}, want 144)`);
-  check(cancels.length === 0 && ends.length === 1 && flick.every((f) => f.w.vol.y === b2.y),
+  check(cancels.length === 0 && ends.length === 1 && flick.every((frame) => frame.w.vol.y === released.y),
     `a vertical flick after it took the press stays the drag's: no scroll, no cancel, one report (${JSON.stringify(flick.flatMap((f) => f.fev))})`);
 }
 
@@ -137,7 +137,7 @@ async function scrolled() {
 
 /* A 3 mm track and a 7 mm one: the default pad grows the thin one's grab area to 7 mm. */
 async function pad() {
-  const thin = (id, height, zone) => ({ ...SLIDER({ drag_end: `${id}.set` }), id, height, ...(zone ? { drag: { zone, x: SLIDER().drag.x } } : {}) });
+  const thin = (id, height, zone) => ({ ...SLIDER({ "drag-end": `${id}.set` }), id, height, ...(zone ? { drag: { zone, x: SLIDER().drag.x } } : {}) });
   const p = await panel(doc({ type: "col", padding: 40, gap: 60, children: [thin("a", "3mm"), thin("b", "3mm", { pad: 0 }), thin("c", "7mm")] }));
   p.setState({ vol: 10 });
   const w = p.frame(1000, null, false).w;
@@ -155,7 +155,7 @@ async function pad() {
 /* A fader narrower than its padding (audio_mixer on a 320x240 panel: 11 px wide, 2.5 mm padded) has no content width; its drag still follows the finger down its height, both ways, and a tap lands where it was made. */
 async function narrowFader() {
   const FADER = { type: "box", id: "fader", width: 11, height: 120, padding: "2.5mm",
-    drag: { y: { set: "v", min: -60, max: 10, step: 0.5, direction: "to_top" } }, on: { drag_end: "v.set" },
+    drag: { y: { set: "v", min: -60, max: 10, step: 0.5, direction: "to-top" } }, on: { "drag-end": "v.set" },
     children: [{ type: "box", id: "cap", width: 30, height: 10, at: { x: 50, y: { expr: "(10 - v) * 100 / 70" } } }] };
   const p = await panel(doc({ type: "col", padding: 20, children: [FADER] }));
   p.setState({ v: -25 });
@@ -183,7 +183,7 @@ async function narrowFader() {
 
 async function knob() {
   const k = { type: "box", id: "sp", width: 160, height: 160, padding: 0,
-    drag: { angle: { set: "sp", min: 16, max: 30, step: 0.5, min_angle: 135, max_angle: 45 } }, on: { drag_end: "heat.setpoint" },
+    drag: { angle: { set: "sp", min: 16, max: 30, step: 0.5, "min-angle": 135, "max-angle": 45 } }, on: { "drag-end": "heat.setpoint" },
     children: [{ type: "label", id: "sp_txt", text: { $: "sp" }, at: [50, 50] },
       { type: "box", id: "dot", width: 8, height: 8, at: { radius: 42, angle: { expr: "135 + (sp - 16) / 14 * 270" } } }] };
   const p = await panel(doc({ type: "col", padding: 20, children: [k] }));
@@ -221,7 +221,7 @@ async function knob() {
 /* A padded knob (the thermostat's shape): a finger circling on the box's rim, outside the content box's circle, still turns it by the angle alone. */
 async function knobPadded() {
   const k = { type: "box", id: "sp", width: 200, height: 200, padding: 20,
-    drag: { angle: { set: "sp", min: 16, max: 30, step: 0.01, min_angle: 135, max_angle: 45 } },
+    drag: { angle: { set: "sp", min: 16, max: 30, step: 0.01, "min-angle": 135, "max-angle": 45 } },
     children: [{ type: "label", id: "sp_txt", text: { $: "sp" }, at: [50, 50] }] };
   const p = await panel(doc({ type: "col", padding: 20, children: [k] }));
   p.setState({ sp: 16 });
@@ -238,7 +238,7 @@ async function knobPadded() {
 /* A knob whose padding leaves no content box on either axis maps over its whole box. */
 async function knobEmptyBox() {
   const k = { type: "box", id: "sp", width: 60, height: 60, padding: 35,
-    drag: { angle: { set: "sp", min: 16, max: 30, step: 0.5, min_angle: 135, max_angle: 45 } },
+    drag: { angle: { set: "sp", min: 16, max: 30, step: 0.5, "min-angle": 135, "max-angle": 45 } },
     children: [{ type: "label", id: "sp_txt", text: { $: "sp" }, at: [50, 50] }] };
   const p = await panel(doc({ type: "col", padding: 20, children: [k] }));
   p.setState({ sp: 20 });
@@ -254,8 +254,8 @@ async function knobEmptyBox() {
 /* A small knob with a 2 mm grab pad (audio_mixer's): a finger circling on the pad's edge turns it its way and turns back when it reverses; the height never fights it. */
 async function knobGrabPad() {
   const k = { type: "box", id: "k", width: "12mm", height: "12mm", padding: 0,
-    drag: { mode: "relative", zone: { pad: "2mm", ring: { inner: "3.5mm" } }, angle: { set: "v", min: -12, max: 12, step: 0.01, min_angle: 120, max_angle: 60 } },
-    on: { drag_end: "v.set" }, children: [{ type: "label", id: "t", text: { $: "v" }, at: [50, 50] }] };
+    drag: { mode: "relative", zone: { pad: "2mm", ring: { inner: "3.5mm" } }, angle: { set: "v", min: -12, max: 12, step: 0.01, "min-angle": 120, "max-angle": 60 } },
+    on: { "drag-end": "v.set" }, children: [{ type: "label", id: "t", text: { $: "v" }, at: [50, 50] }] };
   const p = await panel(doc({ type: "col", padding: 20, children: [k] }));
   p.setState({ v: 0 });
   const b = p.frame(1000, null, false).w.k;
@@ -300,7 +300,7 @@ async function exampleKnob() {
 async function relKnob() {
   const k = { type: "box", id: "sp", width: 160, height: 160, padding: 0,
     drag: { mode: "relative", zone: { ring: { inner: "3.5mm" } },
-      angle: { set: "sp", min: 16, max: 30, step: 0.5, min_angle: 135, max_angle: 45 } }, on: { drag_end: "heat.setpoint" },
+      angle: { set: "sp", min: 16, max: 30, step: 0.5, "min-angle": 135, "max-angle": 45 } }, on: { "drag-end": "heat.setpoint" },
     children: [{ type: "label", id: "sp_txt", text: { $: "sp" }, at: [50, 50] }] };
   const p = await panel(doc({ type: "col", padding: 20, children: [k] }));
   p.setState({ sp: 20 });
@@ -324,7 +324,7 @@ async function knobBeside() {
   for (const side of [-1, 1]) {
     const name = side < 0 ? "left" : "right";
     const k = { type: "box", id: "sp", width: 160, height: 160, padding: 0,
-      drag: { mode: "relative", angle: { set: "sp", min: 16, max: 30, step: 0.5, min_angle: 135, max_angle: 45 } }, on: { drag_end: "heat.setpoint" },
+      drag: { mode: "relative", angle: { set: "sp", min: 16, max: 30, step: 0.5, "min-angle": 135, "max-angle": 45 } }, on: { "drag-end": "heat.setpoint" },
       children: [{ type: "label", id: "sp_txt", text: { $: "sp" }, at: [50, 50] }] };
     const p = await panel(doc({ type: "col", padding: 20, children: [k] }));
     p.setState({ sp: 20 });
@@ -352,7 +352,7 @@ async function knobBeside() {
 /* A relative fader whose `travel` is 40 mm over a 100 px box: the finger keeps it past the edge. */
 async function travel() {
   const p = await panel(doc({ type: "col", padding: 20, children: [
-    { type: "box", id: "trk", width: 100, height: 40, padding: 0, on: { drag_end: "v.set" },
+    { type: "box", id: "trk", width: 100, height: 40, padding: 0, on: { "drag-end": "v.set" },
       drag: { mode: "relative", x: { set: "v", min: 0, max: 100, step: 1, travel: "40mm" } } }] }));
   p.setState({ v: 10 });
   const t = p.frame(1000, null, false).w.trk;
@@ -365,10 +365,10 @@ async function travel() {
   check(end.length === 1 && Math.abs(end[0].value - want) <= 1, `40 mm of travel is the whole range, past the node's edge (${JSON.stringify(end)}, want ${want})`);
 }
 
-/* A relative fader 200 px wide, 0-100, at `v`: a stroke of samples at px from its left edge, the last one the release; what drag_end reports. */
+/* A relative fader 200 px wide, 0-100, at `v`: a stroke of samples at px from its left edge, the last one the release; what drag-end reports. */
 async function relStroke(v, xs, extra = {}) {
   const p = await panel(doc({ type: "col", padding: 20, children: [
-    { type: "box", id: "trk", width: 200, height: 40, padding: 0, on: { drag_end: "v.set" },
+    { type: "box", id: "trk", width: 200, height: 40, padding: 0, on: { "drag-end": "v.set" },
       drag: { mode: "relative", x: { set: "v", min: 0, max: 100 }, ...extra } }] }));
   p.setState({ v });
   const t = p.frame(1000, null, false).w.trk;
@@ -403,7 +403,7 @@ async function wholeStroke() {
 async function shapedDump() {
   const p = await panel(doc({ type: "col", padding: 20, children: [
     { type: "box", id: "h", width: 120, height: 120, padding: 0, hit: { shape: "poly", points: [[0, 0], [30, 0], [0, 30]] },
-      drag: { mode: "relative", angle: { set: "a", min: 0, max: 90 } }, on: { drag_end: "a.set" } }] }));
+      drag: { mode: "relative", angle: { set: "a", min: 0, max: 90 } }, on: { "drag-end": "a.set" } }] }));
   const h = p.frame(1000, null, false).w.h;
   check(h.drag === true && h.hit?.length === 1 && h.hit[0].poly?.length === 6 && Math.max(...h.hit[0].poly) === 3000,
     `a shaped drag node's @@W row carries its hit pieces (${JSON.stringify(h.hit)})`);
@@ -412,9 +412,9 @@ async function shapedDump() {
 async function ring() {
   const apps = ["a", "b", "c", "d"];
   const r = { type: "box", id: "ring", width: 200, height: 200, padding: 0,
-    drag: { mode: "relative", angle: { set: "spin", min: 0, max: 360, step: 90, cyclic: true, min_angle: 0, max_angle: 360 } },
+    drag: { mode: "relative", angle: { set: "spin", min: 0, max: 360, step: 90, cyclic: true, "min-angle": 0, "max-angle": 360 } },
     children: [{ type: "repeat", count: 4, binding: { verb: { $: "verbs" } }, children: [
-      { type: "box", id: "app", width: 30, height: 30, style: { background_color: "accent" },
+      { type: "box", id: "app", width: 30, height: 30, style: { "background-color": "accent" },
         on: { tap: { emit: { $: "verb" } } }, at: { radius: 40, angle: { expr: "i * 90 + spin" } } }] }] };
   const p = await panel(doc({ type: "col", padding: 10, children: [r] }));
   p.setState({ spin: 0, verbs: apps.map((a) => `app.${a}`) });
@@ -451,7 +451,7 @@ async function throttle() {
   p.setState({ vol: 0 });
   const box = p.frame(1000, null, false).w.vol;
   const tapped = stroke(p, box, 40, 40, { steps: 0 }).flatMap((x) => x.fev).map((e) => e.verb);
-  check(tapped.join() === "vol.set", `a tap reports on.drag_end alone, not on.drag (${tapped})`);
+  check(tapped.join() === "vol.set", `a tap reports on.drag-end alone, not on.drag (${tapped})`);
   const f = stroke(p, box, 10, 90, { steps: 16, ms: 50 });
   const previews = f.flatMap((x) => x.fev).filter((e) => e.verb === "vol.preview");
   check(previews.length >= 2 && previews.length <= 5, `on.drag over ~850 ms of travel is throttled to 250 ms (${previews.length} reports)`);
@@ -506,9 +506,9 @@ async function setAction() {
  * hold, and a hold that fired leaves no tap and no below-slop set behind. */
 async function owner() {
   const track = (id, mode, on) => ({ ...SLIDER(), id, drag: { mode, x: { set: id, min: 0, max: 100, step: 1 } }, on, children: [] });
-  const cover = { drag_end: "cover.set", hold: "cover.toggle" };
+  const cover = { "drag-end": "cover.set", hold: "cover.toggle" };
   const p = await panel(doc({ type: "col", padding: 20, gap: 10, children: [
-    track("rel", "relative", cover), track("abs", "absolute", cover), track("plain", "absolute", { drag_end: "plain.set" }),
+    track("rel", "relative", cover), track("abs", "absolute", cover), track("plain", "absolute", { "drag-end": "plain.set" }),
     { type: "row", gap: 20, children: [
       { type: "box", id: "both", width: 60, height: 30, on: { tap: "both.tap", hold: "both.hold" } },
       { type: "box", id: "taps", width: 60, height: 30, on: { tap: "taps.tap" } },
@@ -602,7 +602,7 @@ async function instanced() {
       children: [{ type: "label", text: "m", hidden: { expr: "muted == 0" } }] },
     { type: "label", id: "txt", text: { $: "v" } },
     { type: "box", id: "trk", width: 200, height: 20, padding: 0,
-      drag: { x: { set: "v", min: { param: "lo" }, max: { param: "hi" }, step: 1 } }, on: { drag_end: "set" },
+      drag: { x: { set: "v", min: { param: "lo" }, max: { param: "hi" }, step: 1 } }, on: { "drag-end": "set" },
       children: [
         { type: "box", id: "fill", height: "fill", width: { expr: "(v - lo) * 100 / (hi - lo) * 1%" } },
         { type: "box", id: "thumb", width: 4, height: "fill", at: { x: { expr: "(v - lo) * 100 / (hi - lo)" }, y: 50 } }] }] } };
@@ -628,7 +628,7 @@ async function longKeys() {
   const vol = { root: { type: "row", width: 300, height: 30, gap: 4, children: [
     { type: "label", id: "txt", text: { $: "v" } },
     { type: "box", id: "trk", width: 200, height: 20, padding: 0,
-      drag: { x: { set: "v", min: 0, max: 100, step: 1 } }, on: { drag_end: "set" },
+      drag: { x: { set: "v", min: 0, max: 100, step: 1 } }, on: { "drag-end": "set" },
       children: [{ type: "box", id: "fill", height: "fill", width: { expr: "v * 1%" } }] }] } };
   const ids = ["a", "b_very_long_instance_identifier", "mid_instance_name_x", "c"];
   const p = await panel({ lumilang: 1, id: "drag", components: { vol },
@@ -649,7 +649,7 @@ async function longKeys() {
 async function rebuildDuring() {
   const vol = { root: { type: "row", width: 300, height: 30, gap: 4, children: [
     { type: "box", id: "trk", width: 200, height: 20, padding: 0,
-      drag: { x: { set: "v", min: 0, max: 100, step: 1 } }, on: { drag_end: "set" },
+      drag: { x: { set: "v", min: 0, max: 100, step: 1 } }, on: { "drag-end": "set" },
       children: [{ type: "box", id: "fill", height: "fill", width: { expr: "v * 1%" } }] }] } };
   const ids = ["a", "b", "c", "d"];
   const p = await panel({ lumilang: 1, id: "drag", components: { vol },
@@ -741,7 +741,7 @@ async function mixerHundred() {
 async function manyKeys() {
   const n = 24, ids = Array.from({ length: n }, (_, i) => `s${i}`);
   const p = await panel(doc({ type: "col", padding: 2, gap: 1, children: ids.map((id) => ({ type: "box", id, width: 200, height: 6, padding: 0,
-    drag: { x: { set: id, min: 0, max: 100, step: 1 } }, on: { drag_end: `${id}.set` },
+    drag: { x: { set: id, min: 0, max: 100, step: 1 } }, on: { "drag-end": `${id}.set` },
     children: [{ type: "box", id: `${id}_f`, height: "fill", width: { expr: `${id} * 1%` } }] })) }));
   p.setState(Object.fromEntries(ids.map((id) => [id, 10])));
   p.frame(1000, null, false);

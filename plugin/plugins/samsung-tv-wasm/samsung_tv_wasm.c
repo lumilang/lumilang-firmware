@@ -221,7 +221,7 @@ static const cap_wasm_host_t HOSTS[] = {
     "{\"type\":\"label\",\"id\":\"%s_state\",\"class\":\"state\"," \
     "\"text\":\"%s\"}," \
     "{\"type\":\"label\",\"id\":\"%s_note\",\"class\":\"note\"," \
-    "\"width\":\"fill\",\"max_lines\":3,\"text_align\":\"center\"," \
+    "\"width\":\"fill\",\"max-lines\":3,\"text-align\":\"center\"," \
     "\"text\":\"%s\"}]}}"
 
 /* `note` is a C literal this file wrote in most call sites and s_note - a

@@ -129,7 +129,7 @@ function instrument(doc) {
     node.on = isObject(node.on) ? node.on : {};
     const release = node.drag?.release ?? "keep";
     if (isDrag(node) && (release === "keep" || release === "fling")) {
-      node.on.drag_end ??= `${INJECTED}.end`;
+      node.on["drag-end"] ??= `${INJECTED}.end`;
       node.on.drag ??= `${INJECTED}.live`;
     }
     if (isTurnable(node)) node.on.change ??= `${INJECTED}.change`;
@@ -147,8 +147,8 @@ function partOf(name, part, drag, dpi) {
   if ([min, max, step].some(Number.isNaN)) return "range read from state";
   if (typeof part.set !== "string") return "no set key";
   if (part.cyclic === true) return "cyclic: no end";
-  const reverse = ["to_left", "to_top", "counter_clockwise", "inward"].includes(part.direction);
-  const minAngle = numberOr(part.min_angle, 0), maxAngle = numberOr(part.max_angle, part.min_angle ?? 0);
+  const reverse = ["to-left", "to-top", "counter-clockwise", "inward"].includes(part.direction);
+  const minAngle = numberOr(part["min-angle"], 0), maxAngle = numberOr(part["max-angle"], part["min-angle"] ?? 0);
   if (Number.isNaN(minAngle) || Number.isNaN(maxAngle)) return "angle range read from state";
   const relative = drag.mode === "relative";
   const sweep = ((maxAngle - minAngle) % 360 + 360) % 360 || 360;
@@ -157,7 +157,7 @@ function partOf(name, part, drag, dpi) {
   const travel = relative && part.travel !== undefined ? lengthPixels(part.travel, dpi) : null;
   if (relative && part.travel !== undefined && travel === null) return "travel not a length";
   const ringInner = lengthPixels(drag.zone?.ring?.inner, dpi);
-  return { axis: name, key: part.set, min, max, step, reverse, minAngle, innerUnits: typeof drag.min_radius === "number" ? drag.min_radius : null, innerPixels: ringInner, sweep: relative && part.min_angle === undefined && part.max_angle === undefined ? 270 : sweep, travel };
+  return { axis: name, key: part.set, min, max, step, reverse, minAngle, innerUnits: typeof drag["min-radius"] === "number" ? drag["min-radius"] : null, innerPixels: ringInner, sweep: relative && part["min-angle"] === undefined && part["max-angle"] === undefined ? 270 : sweep, travel };
 }
 
 /* Controls of one document: expanded per component instance, each with its parts or the reason it is skipped. */
@@ -195,8 +195,8 @@ function partsFor(control, dpi) {
   }
   const release = node.drag.release ?? "keep";
   if (release !== "keep" && release !== "fling") return { skipped: [`release ${release}: nothing committed`] };
-  const verbEnd = verbOf(node.on.drag_end), verbLive = verbOf(node.on.drag);
-  if (!verbEnd) return { skipped: ["on.drag_end is not a verb"] };
+  const verbEnd = verbOf(node.on["drag-end"]), verbLive = verbOf(node.on.drag);
+  if (!verbEnd) return { skipped: ["on.drag-end is not a verb"] };
   const parts = [], skipped = [];
   for (const name of ["x", "y", "angle", "radius"]) {
     if (!isObject(node.drag[name])) continue;

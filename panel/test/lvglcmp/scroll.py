@@ -41,14 +41,14 @@ def row(i, literal, ids):
     def v(field, lit):
         return lit if literal else {"$": "." + field}
     cls = ["row", "lit" if i % 2 else "dim"] if literal else ["row", {"$": ".on", "eq": 1, "then": "lit", "else": "dim"}]
-    r = {"type": "button", "width": "fill", "height": "hug", "min_height": "7mm", "class": cls,
+    row = {"type": "button", "width": "fill", "height": "hug", "min-height": "7mm", "class": cls,
          "on": {"tap": {"emit": v("verb", f"pick_{i}")}},
          "children": [{"type": "row", "width": "fill", "align": "center", "gap": "2mm", "children": [
              {"type": "label", "width": "fill", "text": v("name", f"Room {i}")},
              {"type": "label", "class": "muted", "text": v("temp", f"{18 + i % 9}.5")}]}]}
     if ids:
-        r["id"] = f"room_{i}" if literal else "room"
-    return r
+        row["id"] = f"room_{i}" if literal else "room"
+    return row
 
 
 def glow(n=64):
@@ -74,12 +74,12 @@ def backdrop_doc(tiles, cached):
     grid = {"type": "row", "id": "rooms", "width": "fill", "height": "fill", "columns": 2, "gap": "2mm", "scroll": "y",
             "padding": "1.5mm", "children": [tile(i) for i in range(tiles)]}
     return {"lumilang": 1, "id": "scroll_backdrop",
-            "classes": {"wall": {"background_color": "accent_container", "gradient_to": "bg", "gradient_direction": "to_bottom"},
-                        "tile": {"background_color": "surface_3", "gradient_to": "surface_1", "gradient_direction": "to_bottom",
-                                 "background_opacity": 55, "border_width": 1, "border_color": "outline", "border_radius": "4mm",
-                                 "padding": "1.25mm", "gap": "1.25mm", "width": "fill", "min_height": "12mm", "align": "center"},
-                        "ico": {"width": "6mm", "height": "6mm", "border_radius": "3mm", "align": "center", "justify": "center",
-                                "background_color": "surface_3", "background_opacity": 70}},
+            "classes": {"wall": {"background-color": "accent-container", "gradient-to": "bg", "gradient-direction": "to-bottom"},
+                        "tile": {"background-color": "surface-3", "gradient-to": "surface-1", "gradient-direction": "to-bottom",
+                                 "background-opacity": 55, "border-width": 1, "border-color": "outline", "border-radius": "4mm",
+                                 "padding": "1.25mm", "gap": "1.25mm", "width": "fill", "min-height": "12mm", "align": "center"},
+                        "ico": {"width": "6mm", "height": "6mm", "border-radius": "3mm", "align": "center", "justify": "center",
+                                "background-color": "surface-3", "background-opacity": 70}},
             "root": {"type": "box", "width": "fill", "height": "fill", "padding": 0, "children": [
                 wall, {"type": "col", "padding": 0, "width": "100%", "height": "100%", "at": [50, 50], "children": [grid]}]}}
 
@@ -90,15 +90,15 @@ def doc(kind, rows, overscan=1, snap=False, ids=False):
         return backdrop_doc(rows, kind.endswith("cached"))
     lst = {"type": "col", "id": "rooms", "width": "fill", "height": "fill", "gap": "2mm", "scroll": "y"}
     if snap:
-        lst["scroll_snap"] = "child"
+        lst["scroll-snap"] = "child"
     if kind == "plain":
         lst["children"] = [row(i, True, ids) for i in range(rows)]
     else:
         lst["each"] = {"$": "rooms", "limit": rows, "overscan": overscan}
         lst["children"] = [row(0, False, ids)]
     return {"lumilang": 1, "id": f"scroll_{kind}",
-            "classes": {"row": {"background_color": "surface_1", "border_radius": "1mm", "padding": "1mm", "font": "body", "color": "fg"},
-                        "lit": {"background_color": "accent", "color": "bg"}, "dim": {"background_color": "surface_1", "color": "muted"},
+            "classes": {"row": {"background-color": "surface-1", "border-radius": "1mm", "padding": "1mm", "font": "body", "color": "fg"},
+                        "lit": {"background-color": "accent", "color": "bg"}, "dim": {"background-color": "surface-1", "color": "muted"},
                         "muted": {"font": "label", "color": "muted"}},
             "root": {"type": "col", "width": "fill", "height": "fill", "padding": "1mm", "gap": "2mm",
                      "children": [{"type": "label", "text": {"$": "title"}}, lst]}}

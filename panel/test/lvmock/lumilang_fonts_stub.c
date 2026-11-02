@@ -25,6 +25,6 @@ lv_font_t lumilang_body_17     = { "body",    17 };
 lv_font_t lumilang_label_14    = { "label",   14 };
 lv_font_t lumilang_caption_12  = { "caption", 12 };
 lv_font_t lumilang_icon_24     = { "icon",    24 };
-lv_font_t lumilang_icon_fill_24 = { "icon_fill", 24 };
+lv_font_t lumilang_icon_fill_24 = { "icon-fill", 24 };
 
 void lumilang_fonts_ready(void) { }

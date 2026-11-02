@@ -61,7 +61,7 @@ TEST_DIRECTORIES = ("fixtures", "test", "test_trees")
 # Fewer files than this means a root went missing, not that the tree is clean (CI-14).
 MINIMUM_FILES = 100
 
-MEMBER = re.compile(r'(?:"([A-Za-z_$][A-Za-z0-9_]*)"|(?<![\w$."])([A-Za-z_][A-Za-z0-9_]*))\s*:(?!:)\s*')
+MEMBER = re.compile(r'(?:"([A-Za-z_$][A-Za-z0-9_-]*)"|(?<![\w$."])([A-Za-z_][A-Za-z0-9_]*))\s*:(?!:)\s*')
 HELD = re.compile(r'"[^"\n]*"|\[\s*(?:"[^"\n]*"\s*,?\s*)+\]')   # a string, or an array of nothing but strings
 STRING = re.compile(r'"([^"\n]*)"')
 

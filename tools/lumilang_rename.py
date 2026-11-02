@@ -21,44 +21,44 @@ already in the new names comes out unchanged.
 """
 import argparse, json, re, sys
 
-COLOUR = {"surface1": "surface_1", "surface2": "surface_2", "surface3": "surface_3",
-          "surface": "surface_1", "state_on": "accent", "state_off": "muted",
+COLOUR = {"surface1": "surface-1", "surface2": "surface-2", "surface3": "surface-3",
+          "surface": "surface-1", "state_on": "accent", "state_off": "muted",
           "state_unavailable": "outline", "state_heating": "heat",
           "state_cooling": "cool"}
 FONT = {"xs": "caption", "sm": "label", "md": "body", "lg": "title", "xl": "title"}
 BOX = {"t": "type", "s": "class", "w": "width", "h": "height",
-       "min_w": "min_width", "min_h": "min_height", "max_w": "max_width",
-       "max_h": "max_height", "pad": "padding", "cols": "columns",
-       "snap": "scroll_snap", "lines": "max_lines", "overflow": "text_overflow",
-       "gesture": "touch_action"}
-PAINT = {"bg": "background_color", "bg_to": "gradient_to",
-         "bg_axis": "gradient_direction", "border": "border_color",
-         "border_w": "border_width", "radius": "border_radius", "opa": "opacity",
-         "arc_bg": "track_color", "arc_w": "arc_width", "arc_from": "from",
-         "arc_to": "to", "line_color": "stroke_color", "line_w": "stroke_width",
-         "scale_w": "scale_width", "scale_tick_len": "scale_tick_length"}
+       "min_w": "min-width", "min_h": "min-height", "max_w": "max-width",
+       "max_h": "max-height", "pad": "padding", "cols": "columns",
+       "snap": "scroll-snap", "lines": "max-lines", "overflow": "text-overflow",
+       "gesture": "touch-action"}
+PAINT = {"bg": "background-color", "bg_to": "gradient-to",
+         "bg_axis": "gradient-direction", "border": "border-color",
+         "border_w": "border-width", "radius": "border-radius", "opa": "opacity",
+         "arc_bg": "track-color", "arc_w": "arc-width", "arc_from": "from",
+         "arc_to": "to", "line_color": "stroke-color", "line_w": "stroke-width",
+         "scale_w": "scale-width", "scale_tick_len": "scale-tick-length"}
 # The POC 3D scene's words (#1775) as the format's (UI-104).
 SCENE = {"poc_camera": "camera", "poc_at": "position", "poc_size": "size", "poc_points": "points",
-         "poc_open": "open", "poc_cast": "cast", "poc_on": "on_face", "poc_to": "lead", "poc_side": "side",
-         "poc_hit": "hit_items"}
+         "poc_open": "open", "poc_cast": "cast", "poc_on": "on-face", "poc_to": "lead", "poc_side": "side",
+         "poc_hit": "hit-items"}
 CAMERA = {"poc_pitch": "pitch", "poc_light": "light", "poc_levels": "levels", "poc_ramps": "ramps",
           "poc_shadow": "shadow"}
 BOX.update(SCENE)
 PROP = dict(PAINT, color="color")      # transition.prop named a paint key
-EASE = {"curve": "timing_function", "ms": "duration"}
+EASE = {"curve": "timing-function", "ms": "duration"}
 EACH = {"max": "limit", "margin": "overscan"}
 SCALE = {"scale_min": "min", "scale_max": "max"}
 # A value's new spelling, by the (new) key it sits under.
-VALUE = {"justify": {"between": "space_between"}, "scroll": {"xy": "both"},
-         "gradient_direction": {"h": "to_right", "v": "to_bottom"},
-         "touch_action": {"exclude": "none"}, "font": FONT,
-         "timing_function": {"step": "step_end"},
-         "shape": {"ortho": "orthogonal"}, "dismiss": {"tap-outside": "tap_outside"},
+VALUE = {"justify": {"between": "space-between"}, "scroll": {"xy": "both"},
+         "gradient-direction": {"h": "to-right", "v": "to-bottom"},
+         "touch-action": {"exclude": "none"}, "font": FONT,
+         "timing-function": {"step": "step-end"},
+         "shape": {"ortho": "orthogonal"}, "dismiss": {"tap-outside": "tap-outside"},
          "type": {"poc_box": "cuboid", "poc_prism": "prism", "poc_extrude": "extrusion", "poc_face": "face",
                   "poc_line": "polyline"}}
-for _k in ("background_color", "gradient_to", "color", "border_color", "arc_color",
-           "track_color", "stroke_color", "fill_color", "scale_color"):
-    VALUE[_k] = COLOUR
+for key in ("background-color", "gradient-to", "color", "border-color", "arc-color",
+           "track-color", "stroke-color", "fill-color", "scale-color"):
+    VALUE[key] = COLOUR
 BINDS = {"hidden", "disabled", "height", "text", "value", "rotate"}
 # Every name an old key may become, for keeping a file's formatting.
 RENAMED = {}
@@ -130,9 +130,9 @@ def halved(obj, keys):
 def transition(v):
     out = {}
     if "prop" in v:
-        out["transition_property"] = PROP.get(v["prop"], v["prop"])
+        out["transition-property"] = PROP.get(v["prop"], v["prop"])
     if "ms" in v:
-        out["transition_duration"] = v["ms"]
+        out["transition-duration"] = v["ms"]
     return out
 
 
@@ -151,7 +151,7 @@ MEMBER = {
     "children": lambda v, old: [node(c) for c in v],
     "each": lambda v, old: renamed(v, EACH),
     "motion": lambda v, old: halved(v, ()),
-    "poc_trend": lambda v, old: halved(v, ()),
+    "poc-trend": lambda value, old: halved(value, ()),
     "needle": lambda v, old: halved(v, ("length",) if old else ()),
     "ticks": lambda v, old: halved(v, ("inner", "outer") if old else ()),
     "route": lambda v, old: renamed(v, {}),

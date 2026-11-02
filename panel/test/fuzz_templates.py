@@ -116,7 +116,7 @@ class Gen:
         if kind == "drag":
             return {"type": "box", "id": self.uid("d"), "width": 60, "height": 16, "class": "lit",
                     "drag": {"x": {"set": k, "min": 0, "max": self.pick_param(params, "num") or 10, "step": 1}},
-                    "on": {"drag_end": f"{k}.set"}}
+                    "on": {"drag-end": f"{k}.set"}}
         if kind == "route":
             a, b = self.uid("a"), self.uid("z")
             return {"type": "box", "width": 80, "height": 30, "children": [
@@ -173,9 +173,9 @@ class Gen:
         comps = {n: {"params": d["params"], "root": d["root"]} for n, d in self.defs.items()}
         for c in comps.values():   # its own `lit` shadows the document's in its body, UI-69
             if self.r.random() < 0.5:
-                c["classes"] = {"lit": {"background_color": self.pick("surface_2", "surface_3")}}
+                c["classes"] = {"lit": {"background-color": self.pick("surface-2", "surface-3")}}
         return {"lumilang": 1, "id": "fuzz",
-                "classes": {"lit": {"background_color": "accent"}, "dim": {"background_color": "surface_3"}},
+                "classes": {"lit": {"background-color": "accent"}, "dim": {"background-color": "surface-3"}},
                 "components": comps,
                 "root": {"type": "row", "width": "fill", "height": "fill", "gap": 2,
                          "children": [self.instance(names, {}) for _ in range(self.r.randint(1, 3))]

@@ -8,7 +8,7 @@
   },
   "root": {
     "type": "col",
-    "style": { "background_color": "#121518" },
+    "style": { "background-color": "#121518" },
     "children": [
       { "type": "label", "class": ["light", { "$": "t", "gt": 90, "then": "hot" }], "text": "fine" },
       { "type": "label", "class": ["dim", { "$": "t", "gt": 90, "then": "hot" }], "text": "faint" }

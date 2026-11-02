@@ -23,8 +23,8 @@
 
 /* 14 cells, 10 px apart in a 20x140 group: cell i is centred at y = 140 - 10i - 5. */
 #define CELL_DOC(LIT) \
-    "{\"lumilang\":1,\"classes\":{\"lit\":{\"background_color\":\"ok\"}," \
-    "\"dim\":{\"background_color\":\"ok\",\"background_opacity\":25}}," \
+    "{\"lumilang\":1,\"classes\":{\"lit\":{\"background-color\":\"ok\"}," \
+    "\"dim\":{\"background-color\":\"ok\",\"background-opacity\":25}}," \
     "\"root\":{\"type\":\"box\",\"width\":200,\"height\":200,\"children\":[" \
     "{\"type\":\"shapes\",\"id\":\"meter\",\"width\":20,\"height\":140," \
     "\"binding\":{\"level\":{\"$\":\"lvl\"}},\"children\":[" \
@@ -162,7 +162,7 @@ static void a_swapped_class_resizes_its_shape(void)
 {
     lumilang_report_t rep;
     const char *doc =
-        "{\"lumilang\":1,\"classes\":{\"cell\":{\"width\":14},\"lit\":{\"background_color\":\"ok\"},\"wide\":{\"width\":18}},"
+        "{\"lumilang\":1,\"classes\":{\"cell\":{\"width\":14},\"lit\":{\"background-color\":\"ok\"},\"wide\":{\"width\":18}},"
         "\"root\":{\"type\":\"box\",\"width\":200,\"height\":200,\"children\":["
         "{\"type\":\"shapes\",\"id\":\"meter\",\"width\":20,\"height\":140,\"children\":["
         "{\"type\":\"repeat\",\"count\":14,\"children\":[{\"type\":\"box\",\"height\":8,"
@@ -187,7 +187,7 @@ static void a_widget_condition_reads_its_instance(void)
 {
     lumilang_report_t rep;
     const char *doc =
-        "{\"lumilang\":1,\"classes\":{\"lit\":{\"background_color\":\"ok\"},\"dim\":{\"background_opacity\":25}},"
+        "{\"lumilang\":1,\"classes\":{\"lit\":{\"background-color\":\"ok\"},\"dim\":{\"background-opacity\":25}},"
         "\"root\":{\"type\":\"col\",\"children\":[{\"type\":\"repeat\",\"count\":4,\"children\":["
         "{\"type\":\"box\",\"id\":\"c\",\"class\":{\"expr\":\"lvl > i\",\"then\":\"lit\",\"else\":\"dim\"}}]}]}}";
     world();
@@ -200,7 +200,7 @@ static void a_widget_condition_reads_its_instance(void)
 
 /* Expressions in a group's points and boxes, shared by text and by template. */
 #define EXPR_DOC(K) \
-    "{\"lumilang\":1,\"classes\":{\"c\":{\"background_color\":\"ok\"}},\"root\":{\"type\":\"box\",\"width\":200,\"height\":200," \
+    "{\"lumilang\":1,\"classes\":{\"c\":{\"background-color\":\"ok\"}},\"root\":{\"type\":\"box\",\"width\":200,\"height\":200," \
     "\"children\":[{\"type\":\"shapes\",\"id\":\"meter\",\"width\":100,\"height\":100,\"binding\":{\"yaw\":{\"$\":\"y\"}}," \
     "\"children\":[{\"type\":\"polygon\",\"points\":[[{\"expr\":\"50+25*cos(" K "-yaw)\"},10],[{\"expr\":\"50+25*cos(" K "-yaw)\"},90]," \
     "[{\"expr\":\"50+27*cos(60-yaw)\"},50]]},{\"type\":\"box\",\"width\":10,\"height\":10,\"class\":\"c\"," \
@@ -233,7 +233,7 @@ static void a_replaced_document_gives_back_its_expressions(void)
 
 /* One polygon stating every default, against the same polygon stating none; `CLS` its class list, `STYLE` its own. */
 #define DEF_DOC(CLASSES, SHAPE) \
-    "{\"lumilang\":1,\"classes\":{\"c\":{\"background_color\":\"ok\"}" CLASSES "},\"root\":{\"type\":\"box\",\"width\":200," \
+    "{\"lumilang\":1,\"classes\":{\"c\":{\"background-color\":\"ok\"}" CLASSES "},\"root\":{\"type\":\"box\",\"width\":200," \
     "\"height\":200,\"children\":[{\"type\":\"shapes\",\"id\":\"meter\",\"width\":40,\"height\":100,\"children\":[" SHAPE \
     ",{\"type\":\"repeat\",\"count\":2,\"children\":[" SHAPE "]}]}]}}"
 #define STATED "{\"type\":\"box\",\"at\":[50,50],\"width\":\"100%\",\"height\":\"fill\",\"class\":\"c\"}"
@@ -286,7 +286,7 @@ static void stated_defaults_draw_as_none(void)
 
 /* A box whose `at` and `hidden` read state, with no other expression: kept as a record, evaluated through a stack copy. */
 static const char *DOC_REC =
-    "{\"lumilang\":1,\"classes\":{\"c\":{\"background_color\":\"ok\"}},\"root\":{\"type\":\"box\",\"width\":200,\"height\":200,\"children\":["
+    "{\"lumilang\":1,\"classes\":{\"c\":{\"background-color\":\"ok\"}},\"root\":{\"type\":\"box\",\"width\":200,\"height\":200,\"children\":["
     "{\"type\":\"shapes\",\"id\":\"meter\",\"width\":100,\"height\":100,"
     "\"binding\":{\"py\":{\"$\":\"y\"},\"hide\":{\"$\":\"off\"}},\"children\":["
     "{\"type\":\"box\",\"width\":10,\"height\":10,\"class\":\"c\",\"at\":{\"x\":50,\"y\":{\"expr\":\"py\"}},"
@@ -367,7 +367,7 @@ static void a_box_record_follows_a_theme_change(void)
 
 /* Five boxes from a repeat, kept as records: `at` reads `i`, `hidden` reads `i` against a bound value. */
 static const char *DOC_REP =
-    "{\"lumilang\":1,\"classes\":{\"c\":{\"background_color\":\"ok\"}},\"root\":{\"type\":\"box\",\"width\":200,\"height\":200,\"children\":["
+    "{\"lumilang\":1,\"classes\":{\"c\":{\"background-color\":\"ok\"}},\"root\":{\"type\":\"box\",\"width\":200,\"height\":200,\"children\":["
     "{\"type\":\"shapes\",\"id\":\"meter\",\"width\":20,\"height\":100,\"binding\":{\"lvl\":{\"$\":\"lvl\"}},\"children\":["
     "{\"type\":\"repeat\",\"count\":5,\"children\":[{\"type\":\"box\",\"width\":10,\"height\":10,\"class\":\"c\","
     "\"at\":{\"x\":50,\"y\":{\"expr\":\"10 + i * 20\"}},\"hidden\":{\"expr\":\"lvl <= i\"}}]}]}]}}";
@@ -414,7 +414,7 @@ static void repeat_records_read_their_instance(void)
 
 /* A polygon whose class a binding picks, beside a box another binding moves: kept as records, both. */
 static const char *DOC_INK =
-    "{\"lumilang\":1,\"classes\":{\"c\":{\"background_color\":\"ok\"},\"hot\":{\"stroke_color\":\"ok\"},\"cold\":{\"stroke_color\":\"cool\"}},"
+    "{\"lumilang\":1,\"classes\":{\"c\":{\"background-color\":\"ok\"},\"hot\":{\"stroke-color\":\"ok\"},\"cold\":{\"stroke-color\":\"cool\"}},"
     "\"root\":{\"type\":\"box\",\"width\":200,\"height\":200,\"children\":["
     "{\"type\":\"shapes\",\"id\":\"meter\",\"width\":100,\"height\":100,\"binding\":{\"temp\":{\"$\":\"t\"},\"py\":{\"$\":\"y\"},"
     "\"tall\":{\"$\":\"h\"}},\"children\":["
@@ -447,7 +447,7 @@ static void records_repaint_only_what_changed(void)
 
 /* Two instances of one component whose group reads its own param: one compile, a name resolved per scope. */
 static const char *DOC_TWO_DOTS =
-    "{\"lumilang\":1,\"id\":\"t\",\"classes\":{\"c\":{\"background_color\":\"ok\"}},\"components\":{\"dot\":{\"params\":"
+    "{\"lumilang\":1,\"id\":\"t\",\"classes\":{\"c\":{\"background-color\":\"ok\"}},\"components\":{\"dot\":{\"params\":"
     "{\"x\":50},\"root\":{\"type\":\"shapes\",\"id\":\"meter\",\"width\":100,\"height\":20,\"children\":[{\"type\":\"box\","
     "\"width\":10,\"height\":10,\"class\":\"c\",\"at\":{\"x\":{\"expr\":\"x\"},\"y\":50}}]}}},\"root\":{\"type\":\"col\","
     "\"children\":[{\"type\":\"dot\",\"id\":\"a\",\"x\":20},{\"type\":\"dot\",\"id\":\"b\",\"x\":80}]}}";
@@ -477,7 +477,7 @@ static void each_instance_reads_its_own_param(void)
 
 /* Instances of one component whose boxes read the same text three times and another once. */
 static const char *DOC_TWIN_TEXTS =
-    "{\"lumilang\":1,\"id\":\"t\",\"classes\":{\"c\":{\"background_color\":\"ok\"}},\"components\":{\"dot\":{\"params\":"
+    "{\"lumilang\":1,\"id\":\"t\",\"classes\":{\"c\":{\"background-color\":\"ok\"}},\"components\":{\"dot\":{\"params\":"
     "{\"x\":50},\"root\":{\"type\":\"shapes\",\"id\":\"meter\",\"width\":100,\"height\":100,\"children\":["
     "{\"type\":\"box\",\"width\":10,\"height\":10,\"class\":\"c\",\"at\":{\"x\":{\"expr\":\"x * 1\"},\"y\":{\"expr\":\"x * 1\"}}},"
     "{\"type\":\"box\",\"width\":10,\"height\":10,\"class\":\"c\",\"at\":{\"x\":{\"expr\":\"x * 1\"},\"y\":{\"expr\":\"100 - x\"}}}"
@@ -512,7 +512,7 @@ static void one_compile_per_text(void)
 /* Two polygons whose corners read `k`: one at rows 10..20 that also reads the device key `t`, one at rows 80..90 hidden
  * while `h` is 1. Seven coordinates read state; button `t1` writes the device key `u`, `t20` writes `t`. */
 static const char *DOC_PTS =
-    "{\"lumilang\":1,\"classes\":{\"p\":{\"fill_color\":\"ok\"}},\"root\":{\"type\":\"box\",\"width\":200,\"height\":200,\"children\":["
+    "{\"lumilang\":1,\"classes\":{\"p\":{\"fill-color\":\"ok\"}},\"root\":{\"type\":\"box\",\"width\":200,\"height\":200,\"children\":["
     "{\"type\":\"shapes\",\"id\":\"meter\",\"width\":100,\"height\":100,\"children\":["
     "{\"type\":\"polygon\",\"class\":\"p\",\"points\":[[{\"expr\":\"k + t\"},10],[{\"expr\":\"k + t + 10\"},10],"
     "[{\"expr\":\"k + t + 10\"},20],[{\"expr\":\"k + t\"},20]]},"
@@ -587,7 +587,7 @@ static void an_unread_key_reads_no_shape(void)
 
 /* @req UI-59 @req UI-89: a host global a shape reads is one of its keys: moved, the shape is read again (#1608). */
 static const char *DOC_GLOBAL =
-    "{\"lumilang\":1,\"globals\":{\"g.time.hour\":12},\"classes\":{\"p\":{\"fill_color\":\"ok\"}},"
+    "{\"lumilang\":1,\"globals\":{\"g.time.hour\":12},\"classes\":{\"p\":{\"fill-color\":\"ok\"}},"
     "\"root\":{\"type\":\"box\",\"width\":200,\"height\":200,\"children\":["
     "{\"type\":\"shapes\",\"id\":\"meter\",\"width\":100,\"height\":100,\"children\":["
     "{\"type\":\"polygon\",\"class\":\"p\",\"points\":[[{\"expr\":\"g.time.hour\"},10],"
@@ -629,7 +629,7 @@ static void a_hidden_shape_reads_nothing_until_shown(void)
 
 /* A box whose `width` reads state and whose `y` reads `tick`: at 100 ms it jumps from 20 % to 70 %. */
 static const char *DOC_TICK =
-    "{\"lumilang\":1,\"classes\":{\"c\":{\"background_color\":\"ok\"}},\"root\":{\"type\":\"box\",\"width\":200,\"height\":200,\"children\":["
+    "{\"lumilang\":1,\"classes\":{\"c\":{\"background-color\":\"ok\"}},\"root\":{\"type\":\"box\",\"width\":200,\"height\":200,\"children\":["
     "{\"type\":\"shapes\",\"id\":\"meter\",\"width\":100,\"height\":100,\"children\":["
     "{\"type\":\"box\",\"class\":\"c\",\"width\":{\"expr\":\"w\"},\"height\":10,"
     "\"at\":{\"x\":50,\"y\":{\"expr\":\"tick >= 100 ? 70 : 20\"}}}]}]}}";
@@ -677,7 +677,7 @@ static void a_frame_reads_only_what_tick_feeds(void)
 /* `width` reads `tick` (10 px, then 30 px at 100 ms), `y` reads state; `hidden` reads `tick` too (shown at 300 ms), and
  * the gradient keeps the box a shape_t, whose box a hidden read skips. */
 static const char *DOC_TICK_SIDE =
-    "{\"lumilang\":1,\"classes\":{\"c\":{\"background_color\":\"ok\"},\"g\":{\"background_color\":\"ok\",\"gradient_to\":\"danger\"}},"
+    "{\"lumilang\":1,\"classes\":{\"c\":{\"background-color\":\"ok\"},\"g\":{\"background-color\":\"ok\",\"gradient-to\":\"danger\"}},"
     "\"root\":{\"type\":\"box\",\"width\":200,\"height\":200,\"children\":["
     "{\"type\":\"shapes\",\"id\":\"meter\",\"width\":100,\"height\":100,\"children\":["
     "{\"type\":\"box\",\"class\":\"c\",\"width\":{\"expr\":\"tick >= 100 ? 30 : 10\"},\"height\":10,\"at\":{\"x\":50,\"y\":{\"expr\":\"y\"}}},"
@@ -702,7 +702,7 @@ static void a_frame_reads_a_ticking_side_and_a_shown_box(void)
 
 /* Polygon A's class reads `v`, B's reads `k` past 50; both points read `k`. */
 static const char *DOC_PICKS =
-    "{\"lumilang\":1,\"classes\":{\"p\":{\"fill_color\":\"ok\"},\"q\":{\"fill_color\":\"danger\"}},"
+    "{\"lumilang\":1,\"classes\":{\"p\":{\"fill-color\":\"ok\"},\"q\":{\"fill-color\":\"danger\"}},"
     "\"root\":{\"type\":\"box\",\"width\":200,\"height\":200,\"children\":["
     "{\"type\":\"shapes\",\"id\":\"meter\",\"width\":100,\"height\":100,\"children\":["
     "{\"type\":\"polygon\",\"class\":[\"p\",{\"expr\":\"v == 1\",\"then\":\"q\"}],"
@@ -747,7 +747,7 @@ extern bool luminode_pack_points;
 /* 16 polygons of one template, kept as records (packed points), their class or `hidden` read from `v`; a class
  * stating a width (EXTRA) makes reading a box walk a shape's classes. */
 #define REPEAT_DOC(EXTRA, SHAPE) \
-    "{\"lumilang\":1,\"classes\":{\"p\":{\"fill_color\":\"ok\"},\"q\":{\"fill_color\":\"danger\"}" EXTRA "}," \
+    "{\"lumilang\":1,\"classes\":{\"p\":{\"fill-color\":\"ok\"},\"q\":{\"fill-color\":\"danger\"}" EXTRA "}," \
     "\"root\":{\"type\":\"box\",\"width\":200,\"height\":200,\"children\":[" \
     "{\"type\":\"shapes\",\"id\":\"meter\",\"width\":100,\"height\":100,\"children\":[" \
     "{\"type\":\"repeat\",\"count\":16,\"children\":[{\"type\":\"polygon\",\"points\":[[45,5],[55,5],[50,15]]," \
@@ -794,9 +794,9 @@ static char *many_classes(bool late)
     size_t cap = 200 * 48 + 1024;
     char *d = malloc(cap), *p = d;
     p += sprintf(p, "{\"lumilang\":1,\"classes\":{");
-    if (!late) p += sprintf(p, "\"lit\":{\"fill_color\":\"ok\"},\"dim\":{\"fill_color\":\"danger\"},");
-    for (int i = 0; i < 200; i++) p += sprintf(p, "\"u%d\":{\"fill_color\":\"fg\"},", i);
-    if (late) p += sprintf(p, "\"lit\":{\"fill_color\":\"ok\"},\"dim\":{\"fill_color\":\"danger\"},");
+    if (!late) p += sprintf(p, "\"lit\":{\"fill-color\":\"ok\"},\"dim\":{\"fill-color\":\"danger\"},");
+    for (int class_index = 0; class_index < 200; class_index++) p += sprintf(p, "\"u%d\":{\"fill-color\":\"fg\"},", class_index);
+    if (late) p += sprintf(p, "\"lit\":{\"fill-color\":\"ok\"},\"dim\":{\"fill-color\":\"danger\"},");
     p[-1] = '}';
     sprintf(p, ",\"root\":{\"type\":\"box\",\"width\":200,\"height\":200,\"children\":["
                "{\"type\":\"shapes\",\"id\":\"meter\",\"width\":100,\"height\":100,\"children\":["
@@ -834,10 +834,10 @@ static int32_t class_border(const char *name, int pad, const char *form)
     static char doc[4096];
     lumilang_report_t rep;
     int at = snprintf(doc, sizeof doc, "{\"lumilang\":1,\"classes\":{");
-    for (int i = 0; i < pad; i++) at += snprintf(doc + at, sizeof doc - (size_t) at, "\"u%d\":{\"border_width\":2},", i);
+    for (int class_index = 0; class_index < pad; class_index++) at += snprintf(doc + at, sizeof doc - (size_t) at, "\"u%d\":{\"border-width\":2},", class_index);
     char cls[96];
     snprintf(cls, sizeof cls, form, name);
-    snprintf(doc + at, sizeof doc - (size_t) at, "\"%s\":{\"border_width\":3},\"calm\":{\"border_width\":1}},"
+    snprintf(doc + at, sizeof doc - (size_t) at, "\"%s\":{\"border-width\":3},\"calm\":{\"border-width\":1}},"
              "\"root\":{\"type\":\"col\",\"children\":[{\"type\":\"label\",\"id\":\"tag\",\"text\":\"P1\",\"class\":%s}]}}",
              name, cls);
     world();
@@ -896,7 +896,7 @@ static void a_class_named_like_a_word_applies(void)
 static char *many_points(int n)
 {
     char *d = malloc((size_t) n * 96 + 512), *p = d;
-    p += sprintf(p, "{\"lumilang\":1,\"classes\":{\"p\":{\"fill_color\":\"ok\"}},\"root\":{\"type\":\"box\",\"width\":200,"
+    p += sprintf(p, "{\"lumilang\":1,\"classes\":{\"p\":{\"fill-color\":\"ok\"}},\"root\":{\"type\":\"box\",\"width\":200,"
                     "\"height\":200,\"children\":[{\"type\":\"shapes\",\"id\":\"meter\",\"width\":100,\"height\":100,\"children\":[");
     for (int i = 0; i < n; i++)
         p += sprintf(p, "%s{\"type\":\"polygon\",\"class\":\"p\",\"points\":[[{\"expr\":\"k + %d\"},10],[20,10],[20,20]]}",
@@ -909,7 +909,7 @@ static char *many_points(int n)
 static char *turned_points(int n)
 {
     char *d = malloc((size_t) n * 112 + 512), *p = d;
-    p += sprintf(p, "{\"lumilang\":1,\"classes\":{\"p\":{\"fill_color\":\"ok\"}},\"root\":{\"type\":\"box\",\"width\":200,"
+    p += sprintf(p, "{\"lumilang\":1,\"classes\":{\"p\":{\"fill-color\":\"ok\"}},\"root\":{\"type\":\"box\",\"width\":200,"
                     "\"height\":200,\"children\":[{\"type\":\"shapes\",\"id\":\"meter\",\"width\":100,\"height\":100,\"children\":[");
     for (int i = 0; i < n; i++)
         p += sprintf(p, "%s{\"type\":\"polygon\",\"class\":\"p\",%s\"points\":[[{\"expr\":\"k + %d\"},10],[20,10],[20,20]]}",
@@ -941,7 +941,7 @@ static void a_shared_turn_is_computed_once(void)
 static void turned_records_project_once(void)
 {
     static char doc[4096];
-    int at = snprintf(doc, sizeof doc, "{\"lumilang\":1,\"classes\":{\"p\":{\"fill_color\":\"ok\"}},\"root\":{\"type\":\"box\","
+    int at = snprintf(doc, sizeof doc, "{\"lumilang\":1,\"classes\":{\"p\":{\"fill-color\":\"ok\"}},\"root\":{\"type\":\"box\","
                       "\"width\":200,\"height\":200,\"children\":[{\"type\":\"shapes\",\"id\":\"meter\",\"width\":100,\"height\":100,\"children\":[");
     for (int outer = 0; outer < 16; outer++)
         for (int inner = 0; inner < 2; inner++)
@@ -1007,7 +1007,7 @@ static void a_patched_number_is_parsed_once(void)
 
 /* A group of 60x60 px holding `kids`, its boxes 10 px square in class c; `lvl` hides by a bound value. */
 #define GRID_DOC(KIDS) \
-    "{\"lumilang\":1,\"classes\":{\"c\":{\"background_color\":\"ok\"}},\"root\":{\"type\":\"box\",\"width\":200,\"height\":200,\"children\":[" \
+    "{\"lumilang\":1,\"classes\":{\"c\":{\"background-color\":\"ok\"}},\"root\":{\"type\":\"box\",\"width\":200,\"height\":200,\"children\":[" \
     "{\"type\":\"shapes\",\"id\":\"meter\",\"width\":60,\"height\":60,\"binding\":{\"lvl\":{\"$\":\"lvl\"}},\"children\":[" KIDS "]}]}}"
 #define CELL(X, Y, ROW) "{\"type\":\"box\",\"width\":10,\"height\":10,\"class\":\"c\",\"at\":{\"x\":" X ",\"y\":" Y "}," \
     "\"hidden\":{\"expr\":\"lvl <= " ROW "\"}}"
@@ -1038,7 +1038,7 @@ static void a_nested_repeat_draws_its_grid(void)
 #define LINE_AS(X, Y0, Y1) "{\"type\":\"line\",\"class\":\"l\",\"points\":[[{\"expr\":\"" X "\"}," Y0 "]," \
     "[{\"expr\":\"" X " + 5\"}," Y1 "]]}"
 #define LINES_DOC(KIDS) \
-    "{\"lumilang\":1,\"classes\":{\"l\":{\"stroke_color\":\"ok\"}},\"root\":{\"type\":\"box\",\"width\":200,\"height\":200," \
+    "{\"lumilang\":1,\"classes\":{\"l\":{\"stroke-color\":\"ok\"}},\"root\":{\"type\":\"box\",\"width\":200,\"height\":200," \
     "\"children\":[{\"type\":\"shapes\",\"id\":\"meter\",\"width\":100,\"height\":100,\"children\":[" KIDS "]}]}}"
 #define LINE_Y "{\"expr\":\"10 + 40 * i\"}"
 static const char *DOC_LINES_AS = LINES_DOC("{\"type\":\"repeat\",\"count\":4,\"as\":\"k\",\"children\":["
@@ -1104,7 +1104,7 @@ static int strokes_then_resized(const char *doc, const char *state, char *out, c
 }
 
 #define DOTS_DOC(KIDS) \
-    "{\"lumilang\":1,\"classes\":{\"c\":{\"background_color\":\"ok\"}},\"root\":{\"type\":\"box\",\"width\":200,\"height\":200," \
+    "{\"lumilang\":1,\"classes\":{\"c\":{\"background-color\":\"ok\"}},\"root\":{\"type\":\"box\",\"width\":200,\"height\":200," \
     "\"children\":[{\"type\":\"shapes\",\"id\":\"meter\",\"width\":100,\"height\":100,\"children\":[" KIDS "]}]}}"
 #define DOT(X, HIDE) "{\"type\":\"box\",\"class\":\"c\",\"width\":\"8%\",\"height\":\"8%\",\"at\":{\"x\":{\"expr\":\"" X "\"},\"y\":40}" HIDE "}"
 #define DOTS(COUNT, X, HIDE) DOTS_DOC("{\"type\":\"repeat\",\"count\":" COUNT ",\"children\":[" DOT(X, HIDE) "]}")
@@ -1499,8 +1499,8 @@ static void patch_trail(const char *doc, const char *state, const char *const *t
     " >= n\"},\"rotate\":{\"expr\":\"turn + " K "\"},\"points\":[[{\"expr\":\"10 + 20 * " K "\"},80],[{\"expr\":\"16 + 20 * " K \
     "\"},80],[{\"expr\":\"16 + 20 * " K "\"},{\"expr\":\"top - " K " * 7\"}],[{\"expr\":\"10 + 20 * " K "\"},{\"expr\":\"top - " K " * 7\"}]]}"
 #define READS_DOC_STROKE(KIDS, WIDTH) \
-    "{\"lumilang\":1,\"classes\":{\"p\":{\"fill_color\":\"ok\",\"stroke_color\":\"ok\"},\"q\":{\"fill_color\":\"danger\"," \
-    "\"stroke_color\":\"warn\",\"stroke_width\":" WIDTH "}},\"root\":{\"type\":\"box\",\"width\":200,\"height\":200,\"children\":[" \
+    "{\"lumilang\":1,\"classes\":{\"p\":{\"fill-color\":\"ok\",\"stroke-color\":\"ok\"},\"q\":{\"fill-color\":\"danger\"," \
+    "\"stroke-color\":\"warn\",\"stroke-width\":" WIDTH "}},\"root\":{\"type\":\"box\",\"width\":200,\"height\":200,\"children\":[" \
     "{\"type\":\"shapes\",\"id\":\"meter\",\"width\":100,\"height\":100,\"children\":[" KIDS "]}]}}"
 #define READS_DOC(KIDS) READS_DOC_STROKE(KIDS, "3")
 #define READ_BARS(COUNT) READS_DOC("{\"type\":\"repeat\",\"count\":" COUNT ",\"as\":\"k\",\"children\":[" READ_BAR("k") "]}")
@@ -1576,7 +1576,7 @@ static void a_repeat_whose_points_read_is_a_record(void)
 }
 
 #define BAR_DOC(KIDS) \
-    "{\"lumilang\":1,\"classes\":{\"c\":{\"background_color\":\"ok\"},\"d\":{\"background_color\":\"warn\"},\"l\":{\"stroke_color\":\"ok\"}},\"root\":{\"type\":\"box\"," \
+    "{\"lumilang\":1,\"classes\":{\"c\":{\"background-color\":\"ok\"},\"d\":{\"background-color\":\"warn\"},\"l\":{\"stroke-color\":\"ok\"}},\"root\":{\"type\":\"box\"," \
     "\"width\":200,\"height\":200,\"children\":[{\"type\":\"shapes\",\"id\":\"meter\",\"width\":60,\"height\":60," \
     "\"binding\":{\"lvl\":{\"$\":\"lvl\"}},\"children\":[" KIDS "]}]}}"
 #define BAR(X, HIDDEN) "{\"type\":\"box\",\"width\":8,\"height\":8,\"class\":\"c\",\"at\":{\"x\":" X ",\"y\":30}," \

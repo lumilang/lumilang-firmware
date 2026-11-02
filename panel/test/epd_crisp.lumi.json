@@ -3,40 +3,40 @@
  "id": "epd_crisp",
  "classes": {
   "dot": {
-   "background_color": "fg",
-   "border_radius": "30mm"
+   "background-color": "fg",
+   "border-radius": "30mm"
   },
   "ring": {
-   "border_color": "fg",
-   "border_width": 2,
-   "border_radius": "30mm"
+   "border-color": "fg",
+   "border-width": 2,
+   "border-radius": "30mm"
   },
   "card": {
-   "border_color": "fg",
-   "border_width": 1,
-   "border_radius": "2mm"
+   "border-color": "fg",
+   "border-width": 1,
+   "border-radius": "2mm"
   },
   "w1": {
-   "stroke_color": "fg",
-   "stroke_width": 1
+   "stroke-color": "fg",
+   "stroke-width": 1
   },
   "w2": {
-   "stroke_color": "fg",
-   "stroke_width": 2
+   "stroke-color": "fg",
+   "stroke-width": 2
   },
   "w3": {
-   "stroke_color": "fg",
-   "stroke_width": 3
+   "stroke-color": "fg",
+   "stroke-width": 3
   },
   "thin": {
-   "stroke_color": "fg",
-   "stroke_width": "0.1mm"
+   "stroke-color": "fg",
+   "stroke-width": "0.1mm"
   },
   "ink": {
-   "fill_color": "fg"
+   "fill-color": "fg"
   },
   "cell": {
-   "background_color": "fg",
+   "background-color": "fg",
    "height": 12
   }
  },

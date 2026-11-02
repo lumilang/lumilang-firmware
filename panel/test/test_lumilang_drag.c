@@ -38,7 +38,7 @@ static void linear(void)
     near(drag_absolute(&vol, 130), 100, "and right of it to max");
     drag_axis_t lvl = axis(DRAG_Y, 0, 100);
     lvl.reverse = true;   /* direction: to_top */
-    near(drag_absolute(&lvl, 20), 80, "a level growing to_top reads 80 a fifth of the way down");
+    near(drag_absolute(&lvl, 20), 80, "a level growing to-top reads 80 a fifth of the way down");
     drag_axis_t pan = axis(DRAG_X, -90, 90);
     near(drag_absolute(&pan, 50), 0, "an XY pad's centre is the middle of its range");
 }
@@ -83,7 +83,7 @@ static void polar(void)
     near(drag_absolute(&rad, 5), 0, "inside the ring is min");
     drag_axis_t ccw = knob();
     ccw.reverse = true;
-    near(drag_land(&ccw, 135), 30, "counter_clockwise puts max at min_angle");
+    near(drag_land(&ccw, 135), 30, "counter-clockwise puts max at min-angle");
 }
 
 /* A relative part's value after moves of `deltas` from `v`, as drag_track() steps it: a running value, kept in range when written. */

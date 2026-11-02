@@ -92,7 +92,7 @@ static const char *REFUSED_VIEW =
     "{\"type\":\"label\",\"id\":\"recycler_refused_title\","
     "\"text\":\"not enough pool\",\"class\":\"big\"},"
     "{\"type\":\"label\",\"id\":\"recycler_refused_why\",\"width\":\"fill\","
-    "\"max_lines\":4,\"text_overflow\":\"wrap\",\"text_align\":\"center\","
+    "\"max-lines\":4,\"text-overflow\":\"wrap\",\"text-align\":\"center\","
     "\"text\":\"this app's screen does not fit beside the one you are "
     "swiping from. Open it from the home screen instead.\",\"class\":\"why\"}]},"
     "\"classes\":{\"big\":{\"font\":\"title\",\"color\":\"warn\"},"

@@ -3,11 +3,11 @@
   "id": "shapes",
   "classes": {
     "lit": {
-      "background_color": "ok"
+      "background-color": "ok"
     },
     "dim": {
-      "background_color": "ok",
-      "background_opacity": 25
+      "background-color": "ok",
+      "background-opacity": 25
     }
   },
   "root": {

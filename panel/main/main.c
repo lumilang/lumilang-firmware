@@ -258,8 +258,8 @@ static const char *EMPTY_VIEW =
     "\"gap\":2,\"children\":["
     "{\"type\":\"label\",\"id\":\"empty_title\",\"text\":\"no apps in this image\","
     "\"class\":\"big\"},"
-    "{\"type\":\"label\",\"id\":\"empty_why\",\"width\":\"fill\",\"max_lines\":4,"
-    "\"text_overflow\":\"wrap\",\"text_align\":\"center\",\"text\":\"no home "
+    "{\"type\":\"label\",\"id\":\"empty_why\",\"width\":\"fill\",\"max-lines\":4,"
+    "\"text-overflow\":\"wrap\",\"text-align\":\"center\",\"text\":\"no home "
     "screen and nothing to open: this firmware carries no app plugin. "
     "Settings names the image it is.\",\"class\":\"why\"}]},"
     "\"classes\":{\"big\":{\"font\":\"title\",\"color\":\"warn\"},"
@@ -327,7 +327,7 @@ static void patch_kept(const plug_entry_t *app, const char *state_json)
 static const char *BARRED_VIEW =
     "{\"lumilang\":1,\"id\":\"barred\",\"root\":{\"type\":\"col\",\"width\":\"fill\",\"height\":\"fill\","
     "\"justify\":\"center\",\"align\":\"center\",\"padding\":4,\"children\":[{\"type\":\"label\","
-    "\"width\":\"fill\",\"max_lines\":4,\"text_overflow\":\"wrap\",\"text_align\":\"center\","
+    "\"width\":\"fill\",\"max-lines\":4,\"text-overflow\":\"wrap\",\"text-align\":\"center\","
     "\"text\":\"This screen restarted the panel and is not shown again until a new one arrives.\"}]}}";
 
 #if PANEL_SIM
@@ -335,7 +335,7 @@ static const char *BARRED_VIEW =
 static const char *NVS_DOWN_VIEW =
     "{\"lumilang\":1,\"id\":\"nvs-down\",\"root\":{\"type\":\"col\",\"width\":\"fill\",\"height\":\"fill\",\"justify\":\"center\","
     "\"align\":\"center\",\"padding\":4,\"gap\":2,\"children\":[{\"type\":\"label\",\"text\":\"settings cannot be stored\",\"class\":\"big\"},"
-    "{\"type\":\"label\",\"width\":\"fill\",\"max_lines\":4,\"text_overflow\":\"wrap\",\"text_align\":\"center\",\"class\":\"why\","
+    "{\"type\":\"label\",\"width\":\"fill\",\"max-lines\":4,\"text-overflow\":\"wrap\",\"text-align\":\"center\",\"class\":\"why\","
     "\"text\":\"NVS did not start, so nothing set here is kept. The log and the health line name the error.\"}]},"
     "\"classes\":{\"why\":{\"font\":\"label\",\"color\":\"muted\"},\"big\":{\"font\":\"title\",\"color\":\"warn\"}}}";
 #endif

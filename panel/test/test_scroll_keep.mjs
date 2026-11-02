@@ -78,11 +78,11 @@ function listView(ws) {
 
 const doc = (root) => ({ lumilang: 1, id: "keep", root });
 const item = (k, id = true, x = false, tap = true) => ({ type: "box", ...(id ? { id: `i_${k}` } : {}), width: x ? "50mm" : "fill",
-  height: x ? "fill" : "12mm", style: { background_color: "surface_1" }, ...(tap ? { on: { tap: `item.${k}` } } : {}) });
+  height: x ? "fill" : "12mm", style: { "background-color": "surface-1" }, ...(tap ? { on: { tap: `item.${k}` } } : {}) });
 const list = (keys, { id = "list", ids = true, tap = true } = {}) => doc({ type: "col", width: "fill", height: "fill", children: [
   { type: "col", ...(id ? { id } : {}), width: "fill", height: "fill", gap: 0, scroll: "y", children: keys.map((k) => item(k, ids, false, tap)) }] });
 const carousel = (keys) => doc({ type: "col", width: "fill", height: "fill", children: [
-  { type: "row", id: "cards", width: "fill", height: "30mm", gap: "2mm", scroll: "x", scroll_snap: "child",
+  { type: "row", id: "cards", width: "fill", height: "30mm", gap: "2mm", scroll: "x", "scroll-snap": "child",
     children: keys.map((k) => item(k, true, true)) }] });
 const each = (overflow) => doc({ type: "col", width: "fill", height: "fill", children: [
   { type: "col", id: "rooms", width: "fill", height: "fill", scroll: "y", gap: 0,
@@ -94,9 +94,9 @@ const haScreen = (n) => doc({ type: "col", width: "fill", height: "fill", childr
   { type: "label", width: "fill", text: "Kitchen" },
   { type: "row", id: "grid", width: "fill", height: "fill", wrap: true, gap: "2mm", scroll: "y",
     children: [...Array(n).keys()].map((i) => ({ type: "box", id: `t${i}`, width: "35mm", height: "20mm",
-      style: { background_color: "surface_1" }, on: { tap: `tile.${i}` } })) },
+      style: { "background-color": "surface-1" }, on: { tap: `tile.${i}` } })) },
   { type: "row", id: "dots", width: "fill", height: "4mm", justify: "center", gap: "2mm",
-    children: [0, 1, 2].map((i) => ({ type: "box", width: "2mm", height: "2mm", style: { background_color: i ? "muted" : "fg" } })) }] });
+    children: [0, 1, 2].map((index) => ({ type: "box", width: "2mm", height: "2mm", style: { "background-color": index ? "muted" : "fg" } })) }] });
 
 const keys = (n, from = 0) => [...Array(n).keys()].map((i) => String.fromCharCode(97 + ((from + i) % 26)) + (from + i));
 const K = keys(20);

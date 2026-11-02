@@ -2,8 +2,8 @@
   "lumilang": 1,
   "id": "contrast",
   "classes": {
-    "alarm": { "background_color": "accent_container", "color": "on_accent" },
-    "calm": { "background_color": "accent", "color": "on_accent" }
+    "alarm": { "background-color": "accent-container", "color": "on-accent" },
+    "calm": { "background-color": "accent", "color": "on-accent" }
   },
   "root": {
     "type": "col",

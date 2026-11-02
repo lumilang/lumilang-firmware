@@ -232,9 +232,9 @@ ROOT = pathlib.Path(__file__).resolve().parent.parent
 SCHEMA = ROOT / "lumilang-tools/packages/lumilangcheck" / "lumilang.schema.json"
 NAMES = ROOT / "lumilang-tools/packages/lumilangcheck" / "names.json"
 KIND_KEYS = ROOT / "lumilang-tools/packages/lumilangcheck" / "kind-keys.json"   # which keys each kind reads (FMT-24)
-# snake_case, the same as the names a document chooses (#905); `$` is the
+# kebab-case, the wire spelling; `$` is the
 # binding sigil.
-WORD = re.compile(r"^(\$|_|[a-z][a-z0-9_]*)$")
+WORD = re.compile(r"^(\$|_|[a-z][a-z0-9]*(-[a-z0-9]+)*)$")
 OUT = ROOT / "lumilang" / "engine" / "generated"
 
 # ---------------------------------------------------------------- collection
@@ -839,7 +839,7 @@ def ordered(names, found, what):
     if bad or missing or extra or len(set(listed)) != len(listed):
         sys.exit("lumilanggen: names.json and the schema disagree on %s:%s%s%s%s"
                  % (what,
-                    "\n  not snake_case: " + " ".join(bad) if bad else "",
+                    "\n  not kebab-case: " + " ".join(bad) if bad else "",
                     "\n  in the schema only: " + " ".join(sorted(missing)) if missing else "",
                     "\n  in names.json only: " + " ".join(sorted(extra)) if extra else "",
                     "\n  listed twice" if len(set(listed)) != len(listed) else ""))
@@ -961,9 +961,9 @@ def selftest():
                            "a word in names.json the schema does not name"),
                           (dict(names, keys=names["keys"][1:]),
                            "a schema word names.json does not list"),
-                          (dict(names, keys=["line-width" if k == "stroke_width" else k
+                          (dict(names, keys=["stroke_width" if k == "stroke-width" else k
                                              for k in names["keys"]]),
-                           "a word that is not snake_case")):
+                           "a word that is not kebab-case")):
             p = pathlib.Path(tmp) / "names.json"
             p.write_text(json.dumps(bad))
             r = subprocess.run(me + ["--check", "--out", str(d), "--names", str(p)],

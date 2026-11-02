@@ -326,9 +326,9 @@ static void every_face_can_say_which_kind_of_no_time_this_is(void)
          * parked at zero would be a dial reading 12:00, a time somebody
          * could believe, and it would be indistinguishable from the same
          * face working at noon. */
-        if (doc && strstr(doc, "\"arc_knob\":true")) {
-            hp_check(class_has(doc, "\"dead_m\":{", "\"arc_knob\":false")
-                     && class_has(doc, "\"dead_h\":{", "\"arc_knob\":false"),
+        if (doc && strstr(doc, "\"arc-knob\":true")) {
+            hp_check(class_has(doc, "\"dead_m\":{", "\"arc-knob\":false")
+                     && class_has(doc, "\"dead_h\":{", "\"arc-knob\":false"),
                      "the dial's dead classes take the knob off, so its hands "
                      "are gone rather than parked at twelve");
         } else {

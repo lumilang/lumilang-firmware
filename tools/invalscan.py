@@ -51,7 +51,7 @@ KNOWN = {
     ("ex:ha_widgets_header", "patch:alert.up"): "a layer shown or dismissed builds the screen again (#1180)",
     ("ex:ha_widgets_header", "patch:alert.up-back"): "a layer shown or dismissed builds the screen again (#1180)",
 }
-THEME = {"seed": "#03a9f4", "mode": "dark", "colors": {"bg": "#111111", "surface_1": "#1c1c1c", "fg": "#e1e1e1"}}
+THEME = {"seed": "#03a9f4", "mode": "dark", "colors": {"bg": "#111111", "surface-1": "#1c1c1c", "fg": "#e1e1e1"}}
 LEAVES = 24
 PLUMBING = re.compile(r"^(lv_event|event_send|lv_obj_send_event|lv_display_send_event|lv_inv_area|invalidate_area_core"
                       r"|lv_obj_invalidate|obj_invalidate|inv_|backtrace)")

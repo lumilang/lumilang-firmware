@@ -66,9 +66,9 @@ const messy = `<?xml version="1.0"?>
 <!-- kept -->
 <lumilang id="m" version="1">
   <classes><class padding="1mm" name="card"/></classes>
-  <col on.tap="go" style="background-color: surface_3; border-radius: 2mm; padding: 1mm" id="c" gap="0">
+  <col on.tap="go" style="background-color: surface-3; border-radius: 2mm; padding: 1mm" id="c" gap="0">
     <!-- a note -->
-    <label  text_overflow="clip" id="t">Hello &amp; welcome</label>
+    <label  text-overflow="clip" id="t">Hello &amp; welcome</label>
     <box height="{= rail*2+tilt}" width="fill"/>
     <line width="100" height="50">
       <points>0,0 10,10 20,0 30,10 40,0 50,10 60,0 70,10 80,0 90,10</points>
@@ -79,10 +79,10 @@ const messy = `<?xml version="1.0"?>
 const f = formatXml(messy);
 ok(f.startsWith('<?xml version="1.0"?>\n<!-- kept -->\n<lumilang version="1" id="m">'), `prolog and comments kept, version and id first:\n${f}`);
 ok(f.includes('  <class name="card" padding="1mm"/>'), "a class's name first");
-ok(f.includes('    id="c"\n    gap="0"\n    style="background-color: surface_3;\n           border-radius: 2mm;\n           padding: 1mm"\n    on.tap="go"\n  >'),
+ok(f.includes('    id="c"\n    gap="0"\n    style="background-color: surface-3;\n           border-radius: 2mm;\n           padding: 1mm"\n    on.tap="go"\n  >'),
   "a long element: one attribute per line, id, own keys, style from 3 declarations one per line, events last");
 ok(f.includes("    <!-- a note -->\n"), "a comment among elements is kept in place");
-ok(f.includes('<label id="t" text_overflow="clip">Hello &amp; welcome</label>'), "a label's text is kept verbatim");
+ok(f.includes('<label id="t" text-overflow="clip">Hello &amp; welcome</label>'), "a label's text is kept verbatim");
 ok(f.includes('<box width="fill" height="{= rail * 2 + tilt}"/>'), "an expression is spaced; width before height (schema order)");
 ok(f.includes("      <points>\n        0,0 10,10 20,0 30,10 40,0 50,10 60,0 70,10\n        80,0 90,10\n      </points>\n      <point x=\"100\" y=\"{= 50 + lvl}\"/>"),
   "<points> wraps at 8 pairs; a point's x before y");
@@ -123,19 +123,19 @@ ok(j === `{
 
 const looks = (list) => JSON.parse(formatJson(JSON.stringify({ classes: { t: { while: list } } }))).classes.t.while;
 const eqj = (a, b) => JSON.stringify(a) === JSON.stringify(b);
-ok(eqj(looks([{ $: "a", color: "fg" }, { $: "a", border_color: "warn" }]), [{ $: "a", color: "fg", border_color: "warn" }]),
+ok(eqj(looks([{ $: "a", color: "fg" }, { $: "a", "border-color": "warn" }]), [{ $: "a", color: "fg", "border-color": "warn" }]),
   "while: one condition twice is written once, later keys winning");
-ok(eqj(looks([{ $: "a", color: "fg", duration: 100 }, { $: "a", border_color: "warn", duration: 300 }]),
-  [{ $: "a", color: { to: "fg", duration: 100 }, border_color: "warn", duration: 300 }]), "while: each keeps its own timing");
-ok(looks([{ $: "a", color: "fg" }, { $: "a", border_color: "warn", duration: 300 }]).length === 2, "while: a default timing cannot be named on a property: both stay");
+ok(eqj(looks([{ $: "a", color: "fg", duration: 100 }, { $: "a", "border-color": "warn", duration: 300 }]),
+  [{ $: "a", color: { to: "fg", duration: 100 }, "border-color": "warn", duration: 300 }]), "while: each keeps its own timing");
+ok(looks([{ $: "a", color: "fg" }, { $: "a", "border-color": "warn", duration: 300 }]).length === 2, "while: a default timing cannot be named on a property: both stay");
 ok(looks([{ $: "a", color: "fg" }, { $: "b", color: "ok" }, { $: "a", color: "warn" }]).length === 3,
   "while: an entry between them naming the same property keeps the layering: both stay");
 ok(looks([{ $: "a", eq: 1, color: "fg" }, { $: "a", eq: 2, color: "ok" }]).length === 2, "while: another comparison is another condition");
 ok(looks([{ state: "pressed", scale: 92, repeat: 2 }, { state: "pressed", color: "fg" }]).length === 2, "while: a repeating entry and a held one stay two");
 
-const xmlLooks = formatXml('<lumilang version="1" id="w"><box id="b" while="[{$=a color=fg} {$=a border_color=warn}]"/></lumilang>\n');
-ok(xmlLooks.includes('while="[{a color=fg border_color=warn}]"'), `while: XML folds a condition written twice too (${xmlLooks.trim()})`);
-ok(looks([{ expr: "a+1", gt: 1, color: "fg" }, { expr: "a + 1", gt: 1, border_color: "warn" }]).length === 1,
+const xmlLooks = formatXml('<lumilang version="1" id="w"><box id="b" while="[{$=a color=fg} {$=a border-color=warn}]"/></lumilang>\n');
+ok(xmlLooks.includes('while="[{a color=fg border-color=warn}]"'), `while: XML folds a condition written twice too (${xmlLooks.trim()})`);
+ok(looks([{ expr: "a+1", gt: 1, color: "fg" }, { expr: "a + 1", gt: 1, "border-color": "warn" }]).length === 1,
   "while: an expression's spacing is no part of its condition");
 
 /* -------------------------------------------------------------- CLI --- */

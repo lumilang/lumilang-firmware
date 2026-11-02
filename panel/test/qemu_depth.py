@@ -42,7 +42,7 @@ def box(kid):
 def chain(k, b, leaf):
     """A box, then `k` nested instances, each rooted in `b` nested boxes; the last around `leaf`."""
     doc = {"lumilang": 1, "id": f"k{k}b{b}",
-           "classes": {"lc": {"background_color": "surface_2", "border_radius": "2mm", "clip": True, "opacity": 90}},
+           "classes": {"lc": {"background-color": "surface-2", "border-radius": "2mm", "clip": True, "opacity": 90}},
            "components": {}}
     for i in range(k):
         inner = {"type": f"c{i + 1}", "id": f"i{i + 1}"} if i + 1 < k else leaf
@@ -56,7 +56,7 @@ def chain(k, b, leaf):
 POLYGON = {"type": "polygon", "width": "fill", "height": "fill",
            "points": [[0, 100], {"repeat": {"count": 8, "x": {"expr": "i / (total - 1) * 100"}, "y": {"expr": EXPR}}},
                       [100, 100]],
-           "style": {"stroke_color": "accent", "fill_color": "accent", "stroke_width": 2}}
+           "style": {"stroke-color": "accent", "fill-color": "accent", "stroke-width": 2}}
 
 
 def push(doc, timeout=60.0):

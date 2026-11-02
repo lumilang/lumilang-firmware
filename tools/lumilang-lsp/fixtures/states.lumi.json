@@ -3,17 +3,17 @@
   "id": "states",
   "classes": {
     "key": {
-      "background_color": "surface_2",
+      "background-color": "surface-2",
       "color": "fg",
       "while": [
         {
           "state": "pressed",
-          "background_color": "surface_3",
+          "background-color": "surface-3",
           "opacity": 80
         },
         {
           "state": "disabled",
-          "background_opacity": 40
+          "background-opacity": 40
         }
       ]
     }

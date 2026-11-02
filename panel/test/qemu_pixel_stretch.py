@@ -123,7 +123,7 @@ def bars_document(degrees):
     bars = [{"type": "row", "id": f"bar{index}", "class": "odd" if index % 2 else "even",
              "width": BAR if quarter else "fill", "height": "fill" if quarter else BAR,
              "on": {"tap": f"bar{index}"}, "children": []} for index in range(BARS)]
-    return {"lumilang": 1, "id": "bars", "classes": {"odd": {"background_color": "#ffffff"}, "even": {"background_color": "#3050a0"}},
+    return {"lumilang": 1, "id": "bars", "classes": {"odd": {"background-color": "#ffffff"}, "even": {"background-color": "#3050a0"}},
             "root": {"type": "row" if quarter else "col", "width": "fill", "height": "fill", "gap": 0, "padding": 0,
                      "children": bars}}
 

@@ -2,15 +2,15 @@
   "lumilang": 1,
   "id": "scoped",
   "classes": {
-    "used": { "background_color": "surface_2" },
-    "moved": { "background_color": "accent" }
+    "used": { "background-color": "surface-2" },
+    "moved": { "background-color": "accent" }
   },
   "components": {
     "meter": {
       "classes": {
-        "cell": { "background_color": "accent" },
-        "dim": { "background_opacity": 25 },
-        "tone": { "background_color": "surface_3" }
+        "cell": { "background-color": "accent" },
+        "dim": { "background-opacity": 25 },
+        "tone": { "background-color": "surface-3" }
       },
       "root": {
         "type": "row",
@@ -23,8 +23,8 @@
     },
     "pad": {
       "classes": {
-        "cell": { "background_color": "surface_3" },
-        "spare": { "background_color": "accent" }
+        "cell": { "background-color": "surface-3" },
+        "spare": { "background-color": "accent" }
       },
       "root": { "type": "box", "width": 10, "height": 10, "class": "cell" }
     }

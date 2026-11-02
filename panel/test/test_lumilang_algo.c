@@ -790,8 +790,8 @@ static void a_scale_is_the_shipped_class(void)
     lv_obj_t *probe = lv_obj_create(lv_screen_active());
     lumilang_report_t report = { 0 };
     ok_eq(lumilang_load_into(probe, "{\"lumilang\":1,\"root\":{\"type\":\"col\",\"width\":\"fill\",\"height\":\"fill\",\"children\":["
-                                  "{\"type\":\"scale\",\"id\":\"s\",\"height\":200,\"scale_mode\":\"vertical_left\",\"min\":0,\"max\":100,"
-                                  "\"scale_ticks\":5,\"scale_major_every\":2}]}}", NULL, &report), ESP_OK, "a scale document renders");
+                                  "{\"type\":\"scale\",\"id\":\"s\",\"height\":200,\"scale-mode\":\"vertical-left\",\"min\":0,\"max\":100,"
+                                  "\"scale-ticks\":5,\"scale-major-every\":2}]}}", NULL, &report), ESP_OK, "a scale document renders");
     lv_obj_t *scale = lv_obj_get_child(lv_obj_get_child(probe, 0), 0);
     const lv_obj_class_t *cls = scale ? lv_obj_get_class(scale) : NULL;
     ok(cls && cls->name && !strcmp(cls->name, "scale"), "the object is a scale");
@@ -1114,14 +1114,14 @@ static void an_unread_style_key_is_counted(void)
 
     lvmock_free_measured();
     ok_eq(lumilang_load_into(probe,
-              "{\"lumilang\":1,\"classes\":{\"k\":{\"background_color\":\"surface_1\",\"width\":40}},"
+              "{\"lumilang\":1,\"classes\":{\"k\":{\"background-color\":\"surface-1\",\"width\":40}},"
               "\"root\":{\"type\":\"box\",\"class\":\"k\"}}", NULL, &rep), ESP_OK,
           "a class of paint and layout renders");
     ok_eq(rep.ignored_props, 0, "and nothing in it is reported unread");
 
     lvmock_free_measured();
     ok_eq(lumilang_load_into(probe,
-              "{\"lumilang\":1,\"classes\":{\"k\":{\"background_color\":\"surface_1\",\"glow\":3}},"
+              "{\"lumilang\":1,\"classes\":{\"k\":{\"background-color\":\"surface-1\",\"glow\":3}},"
               "\"root\":{\"type\":\"box\",\"class\":\"k\"}}", NULL, &rep), ESP_OK,
           "a class with a key this renderer does not read still renders");
     ok_eq(rep.ignored_props, 1, "and the key is counted");
@@ -1149,7 +1149,7 @@ static void an_unread_style_key_is_counted(void)
     /* A `_` member is a note, not a key: unread at every depth, and never counted. @req FMT-6 */
     lvmock_free_measured();
     esp_err_t noted = lumilang_load_into(probe,
-              "{\"_doc\":\"x\",\"lumilang\":1,\"classes\":{\"_doc\":\"x\",\"k\":{\"_doc\":\"x\",\"background_color\":\"surface_1\","
+              "{\"_doc\":\"x\",\"lumilang\":1,\"classes\":{\"_doc\":\"x\",\"k\":{\"_doc\":\"x\",\"background-color\":\"surface-1\","
               "\"when\":{\"_doc\":\"x\",\"wide\":{\"_doc\":\"x\",\"width\":40}}}},"
               "\"root\":{\"_doc\":{\"why\":[1,{\"glow\":3}]},\"type\":\"box\",\"class\":\"k\",\"style\":{\"_doc\":\"x\",\"width\":50},"
               "\"width\":{\"$\":\"v\",\"_doc\":\"x\"},\"children\":[{\"_doc\":\"x\",\"type\":\"label\",\"text\":\"t\"}]}}",
@@ -1209,7 +1209,7 @@ static void a_percentage_where_a_length_belongs(void)
     /* margin: a side beats `margin`, only a flow keeps it, and a growing child's main axis refuses it. */
     lvmock_free_measured();
     ok_eq(lumilang_load_into(probe,
-              "{\"lumilang\":1,\"root\":{\"type\":\"col\",\"children\":[{\"type\":\"box\",\"margin\":3,\"margin_top\":7}]}}", NULL, &rep),
+              "{\"lumilang\":1,\"root\":{\"type\":\"col\",\"children\":[{\"type\":\"box\",\"margin\":3,\"margin-top\":7}]}}", NULL, &rep),
           ESP_OK, "a child's margin renders");
     ok_eq(lv_obj_get_style_margin_top(lv_obj_get_child(lv_obj_get_child(probe, 0), 0), LV_PART_MAIN), 7, "its own side beats margin");
     ok_eq(lv_obj_get_style_margin_left(lv_obj_get_child(lv_obj_get_child(probe, 0), 0), LV_PART_MAIN), 3, "and margin fills the rest");
@@ -1224,7 +1224,7 @@ static void a_percentage_where_a_length_belongs(void)
 
     lvmock_free_measured();
     ok_eq(lumilang_load_into(probe,
-              "{\"lumilang\":1,\"root\":{\"type\":\"row\",\"children\":[{\"type\":\"box\",\"grow\":1,\"margin_left\":5,\"margin_top\":4}]}}", NULL, &rep),
+              "{\"lumilang\":1,\"root\":{\"type\":\"row\",\"children\":[{\"type\":\"box\",\"grow\":1,\"margin-left\":5,\"margin-top\":4}]}}", NULL, &rep),
           ESP_OK, "a growing child's margin renders");
     ok_eq(rep.ignored_props, 1, "and its main axis is counted as ignored");
     ok_eq(lv_obj_get_style_margin_left(lv_obj_get_child(lv_obj_get_child(probe, 0), 0), LV_PART_MAIN), 0, "that side is dropped");
@@ -1233,7 +1233,7 @@ static void a_percentage_where_a_length_belongs(void)
     /* The three style lengths, which had the same two return domains. */
     lvmock_free_measured();
     ok_eq(lumilang_load_into(probe,
-              "{\"lumilang\":1,\"classes\":{\"k\":{\"border_width\":\"50%\"}},"
+              "{\"lumilang\":1,\"classes\":{\"k\":{\"border-width\":\"50%\"}},"
               "\"root\":{\"type\":\"box\",\"class\":\"k\"}}", NULL, &rep),
           ESP_OK, "a style with a percentage border width renders");
     ok_eq(rep.ignored_props, 1, "and it is counted");
@@ -1641,14 +1641,14 @@ static void the_document_goes_when_the_screen_does(void)
 {
     static const char *DOC_STYLED =
         "{\"lumilang\":1,\"classes\":{"
-        "\"s0\":{\"background_color\":\"surface_1\",\"color\":\"fg\",\"border_radius\":\"1mm\",\"padding\":\"1mm\"},"
-        "\"s1\":{\"background_color\":\"surface_2\",\"color\":\"fg\",\"border_radius\":\"1mm\",\"padding\":\"1mm\"},"
-        "\"s2\":{\"background_color\":\"surface_3\",\"color\":\"fg\",\"border_radius\":\"1mm\",\"padding\":\"1mm\"},"
-        "\"s3\":{\"background_color\":\"surface_1\",\"color\":\"muted\",\"border_radius\":\"2mm\",\"padding\":\"1mm\"},"
-        "\"s4\":{\"background_color\":\"surface_2\",\"color\":\"muted\",\"border_radius\":\"2mm\",\"padding\":\"1mm\"},"
-        "\"s5\":{\"background_color\":\"surface_3\",\"color\":\"muted\",\"border_radius\":\"2mm\",\"padding\":\"1mm\"},"
-        "\"s6\":{\"background_color\":\"accent\",\"color\":\"on_accent\",\"border_radius\":\"3mm\",\"padding\":\"2mm\"},"
-        "\"s7\":{\"background_color\":\"outline\",\"color\":\"on_accent\",\"border_radius\":\"3mm\",\"padding\":\"2mm\"}"
+        "\"s0\":{\"background-color\":\"surface-1\",\"color\":\"fg\",\"border-radius\":\"1mm\",\"padding\":\"1mm\"},"
+        "\"s1\":{\"background-color\":\"surface-2\",\"color\":\"fg\",\"border-radius\":\"1mm\",\"padding\":\"1mm\"},"
+        "\"s2\":{\"background-color\":\"surface-3\",\"color\":\"fg\",\"border-radius\":\"1mm\",\"padding\":\"1mm\"},"
+        "\"s3\":{\"background-color\":\"surface-1\",\"color\":\"muted\",\"border-radius\":\"2mm\",\"padding\":\"1mm\"},"
+        "\"s4\":{\"background-color\":\"surface-2\",\"color\":\"muted\",\"border-radius\":\"2mm\",\"padding\":\"1mm\"},"
+        "\"s5\":{\"background-color\":\"surface-3\",\"color\":\"muted\",\"border-radius\":\"2mm\",\"padding\":\"1mm\"},"
+        "\"s6\":{\"background-color\":\"accent\",\"color\":\"on-accent\",\"border-radius\":\"3mm\",\"padding\":\"2mm\"},"
+        "\"s7\":{\"background-color\":\"outline\",\"color\":\"on-accent\",\"border-radius\":\"3mm\",\"padding\":\"2mm\"}"
         "},\"root\":{\"type\":\"col\",\"children\":["
         "{\"type\":\"label\",\"text\":\"alpha\",\"class\":\"s0\"}]}}";
 

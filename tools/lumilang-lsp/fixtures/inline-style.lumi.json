@@ -2,15 +2,15 @@
   "lumilang": 1,
   "id": "inline",
   "classes": {
-    "card": { "background_color": "surface_2", "border_radius": "1mm" },
-    "once": { "background_color": "surface_3", "border_radius": "2mm" }
+    "card": { "background-color": "surface-2", "border-radius": "1mm" },
+    "once": { "background-color": "surface-3", "border-radius": "2mm" }
   },
   "root": {
     "type": "col",
     "children": [
       { "type": "box", "class": ["card", "once"], "width": "10mm", "height": "5mm" },
-      { "type": "box", "class": "card", "width": "10mm", "height": "5mm", "style": { "background_color": "accent", "align": "middle" } },
-      { "type": "box", "width": "10mm", "height": "5mm", "style": { "background_color": "ok" } }
+      { "type": "box", "class": "card", "width": "10mm", "height": "5mm", "style": { "background-color": "accent", "align": "middle" } },
+      { "type": "box", "width": "10mm", "height": "5mm", "style": { "background-color": "ok" } }
     ]
   }
 }

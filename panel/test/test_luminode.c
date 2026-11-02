@@ -497,7 +497,7 @@ static void shapes(void)
         "{\"a\":1.5}", "{\"a\":1e3}", "{\"a\":-0.0}",
         "{\"a\":true,\"b\":false,\"c\":null}",
         "{\"width\":\"fill\"}", "{\"width\":\"50%\"}", "{\"width\":\"14mm\"}", "{\"width\":\"100\"}",
-        "{\"background_color\":\"#aabbcc\"}", "{\"background_color\":\"surface_1\"}", "{\"background_color\":\"#xyzzy1\"}",
+        "{\"background-color\":\"#aabbcc\"}", "{\"background-color\":\"surface-1\"}", "{\"background-color\":\"#xyzzy1\"}",
         "{\"width\":\"101%\"}",
         "{\"wibble\":1}",                /* an unknown member */
     };
@@ -517,17 +517,17 @@ static void vocabularies(void)
         { "{\"width\":\"fill\"}",      LUMIVV_FILL },
         { "{\"width\":\"hug\"}",       LUMIVV_HUG  },
         { "{\"type\":\"col\"}",       LUMIVV_COL  },
-        { "{\"background_color\":\"accent\"}",   LUMIVV_ACCENT },
+        { "{\"background-color\":\"accent\"}",   LUMIVV_ACCENT },
         { "{\"font\":\"title\"}",     LUMIVV_TITLE },
         { "{\"align\":\"center\"}",LUMIVV_CENTER },
         /* ...and the near misses */
         { "{\"width\":\"fillx\"}",     LUMIVV_FREE },
         { "{\"width\":\"fil\"}",       LUMIVV_FREE },
-        { "{\"background_color\":\"accentt\"}",  LUMIVV_FREE },
+        { "{\"background-color\":\"accentt\"}",  LUMIVV_FREE },
         { "{\"width\":\"\"}",          LUMIVV_FREE },
         /* a word this key does not admit is free text, not a colour */
         { "{\"width\":\"accent\"}",    LUMIVV_FREE },
-        { "{\"background_color\":\"fill\"}",     LUMIVV_FREE },
+        { "{\"background-color\":\"fill\"}",     LUMIVV_FREE },
         /* dimensions, from the generated suffix table */
         { "{\"width\":\"50%\"}",       LUMIVV_PCT },
         { "{\"width\":\"1%\"}",        LUMIVV_PCT },
@@ -550,20 +550,20 @@ static void vocabularies(void)
         { "{\"width\":\"100\"}",       LUMIVV_PX },
         { "{\"width\":\"12x\"}",       LUMIVV_FREE },
         /* hex colour, from the generated digit count */
-        { "{\"background_color\":\"#aabbcc\"}",  LUMIVV_HEX },
-        { "{\"background_color\":\"#AABBCC\"}",  LUMIVV_HEX },
-        { "{\"background_color\":\"#xyzzy1\"}",  LUMIVV_FREE },
-        { "{\"background_color\":\"#aabbc\"}",   LUMIVV_FREE },
-        { "{\"background_color\":\"#aabbccd\"}", LUMIVV_FREE },
-        { "{\"background_color\":\"aabbcc\"}",   LUMIVV_FREE },
+        { "{\"background-color\":\"#aabbcc\"}",  LUMIVV_HEX },
+        { "{\"background-color\":\"#AABBCC\"}",  LUMIVV_HEX },
+        { "{\"background-color\":\"#xyzzy1\"}",  LUMIVV_FREE },
+        { "{\"background-color\":\"#aabbc\"}",   LUMIVV_FREE },
+        { "{\"background-color\":\"#aabbccd\"}", LUMIVV_FREE },
+        { "{\"background-color\":\"aabbcc\"}",   LUMIVV_FREE },
         /* a dimension key does not admit a colour, and vice versa */
         { "{\"width\":\"#aabbcc\"}",   LUMIVV_FREE },
-        { "{\"background_color\":\"14mm\"}",     LUMIVV_FREE },
+        { "{\"background-color\":\"14mm\"}",     LUMIVV_FREE },
         /* an unknown key classifies nothing */
         { "{\"wibble\":\"fill\"}", LUMIVV_FREE },
         /* A SYNTAX A KEY DOES NOT ADMIT IS FREE TEXT. This is issue #65's
          * first half, and it is a per-key question rather than a per-syntax
-         * one: `padding`, `gap`, `radius`, `border_width`, `min_width` and the rest are
+         * one: `padding`, `gap`, `radius`, `border-width`, `min-width` and the rest are
          * `$defs/length` - an integer or "Nmm", no per cent - while `width` and
          * `height` are `$defs/size`, which is the one domain that takes one. The
          * generated table carries the FC_* each pattern came from, so the
@@ -574,17 +574,17 @@ static void vocabularies(void)
          * 536,870,962 pixels. Issue #65. */
         { "{\"padding\":\"50%\"}",      LUMIVV_FREE },
         { "{\"gap\":\"50%\"}",      LUMIVV_FREE },
-        { "{\"border_radius\":\"50%\"}",   LUMIVV_FREE },
-        { "{\"border_width\":\"50%\"}", LUMIVV_FREE },
-        { "{\"min_width\":\"50%\"}",    LUMIVV_FREE },
-        { "{\"max_height\":\"50%\"}",    LUMIVV_FREE },
+        { "{\"border-radius\":\"50%\"}",   LUMIVV_FREE },
+        { "{\"border-width\":\"50%\"}", LUMIVV_FREE },
+        { "{\"min-width\":\"50%\"}",    LUMIVV_FREE },
+        { "{\"max-height\":\"50%\"}",    LUMIVV_FREE },
         /* ...and every one of them still takes the unit it does admit, which
          * is the half a gate that simply refused `%` everywhere would break */
         { "{\"padding\":\"7mm\"}",      LUMIVV_MM },
         { "{\"gap\":\"2mm\"}",      LUMIVV_MM },
-        { "{\"border_radius\":\"3mm\"}",   LUMIVV_MM },
-        { "{\"border_width\":\"1mm\"}", LUMIVV_MM },
-        { "{\"min_width\":\"9mm\"}",    LUMIVV_MM },
+        { "{\"border-radius\":\"3mm\"}",   LUMIVV_MM },
+        { "{\"border-width\":\"1mm\"}", LUMIVV_MM },
+        { "{\"min-width\":\"9mm\"}",    LUMIVV_MM },
         /* and `width`/`height`, the one domain a per cent belongs to, are untouched */
         { "{\"height\":\"50%\"}",        LUMIVV_PCT },
     };
@@ -1633,7 +1633,7 @@ static void wide_values(void)
 {
     start("wide_values");
     static const char doc[] = "{\"a\":[1,70000,-40000,32767,-32768,2147483647,-2147483648,{\"id\":\"x\"}],"
-                              "\"background_color\":\"#ff8800\",\"width\":\"70mm\",\"height\":\"65.535mm\"}";
+                              "\"background-color\":\"#ff8800\",\"width\":\"70mm\",\"height\":\"65.535mm\"}";
     static const int32_t want[] = { 1, 70000, -40000, 32767, -32768, 2147483647, (-2147483647 - 1) };
     luminode_err_t err;
     luminode_doc_t *d = luminode_parse(doc, sizeof doc - 1, &err);

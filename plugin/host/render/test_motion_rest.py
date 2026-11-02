@@ -25,8 +25,8 @@ def tri(pts, cls, dx):
             "points": [[{"expr": f"{x + dx} + v / 5"}, y] for x, y in pts]}
 
 
-DOC = {"lumilang": 1, "id": "mr", "classes": {"a": {"fill_color": "danger"}, "b": {"fill_color": "ok"},
-                                           "h": {"fill_color": "accent", "opacity": 50}},
+DOC = {"lumilang": 1, "id": "mr", "classes": {"a": {"fill-color": "danger"}, "b": {"fill-color": "ok"},
+                                           "h": {"fill-color": "accent", "opacity": 50}},
        "root": {"type": "col", "children": [
            {"type": "box", "id": "pad", "width": 300, "height": 40,
             "drag": {"x": {"set": "v", "min": 0, "max": 100, "step": 1}, "start": "press"}},

@@ -53,7 +53,7 @@ def reveal_frames(exe, tmp, display):
 
 
 FLOW = ('{"lumilang":1,"id":"fl","root":{"type":"col","padding":"3mm","children":['
-        '{"type":"line","id":"link","width":"45mm","height":"12mm","stroke_color":"accent","stroke_width":"0.4mm",'
+        '{"type":"line","id":"link","width":"45mm","height":"12mm","stroke-color":"accent","stroke-width":"0.4mm",'
         '"points":[[0,50],[100,50]],"motion":{"kind":"flow","count":3}}]}}')
 
 
@@ -69,7 +69,7 @@ def flow_frames(exe, tmp, display):
 
 
 FLOW_BOUND = ('{"lumilang":1,"id":"fb","root":{"type":"col","width":"fill","height":"fill","padding":"3mm","children":['
-              '{"type":"line","id":"link","width":"45mm","height":"12mm","stroke_color":"accent","stroke_width":"0.4mm",'
+              '{"type":"line","id":"link","width":"45mm","height":"12mm","stroke-color":"accent","stroke-width":"0.4mm",'
               '"points":[[0,50],[100,50]],'
               '"motion":{"kind":"flow","count":3,"value":{"$":"w","min":0,"max":100}}}]}}')
 

@@ -53,7 +53,7 @@ const U = {
     { shape: "poly", points: [[70, 0], [100, 0], [100, 50], [70, 50]] }],
 };
 
-const node = (id, hit, extra = {}) => ({ type: "box", id, width: 105, height: 105, style: { background_color: "surface_2" }, hit, on: { tap: `${id}.tap` }, ...extra });
+const node = (id, hit, extra = {}) => ({ type: "box", id, width: 105, height: 105, style: { "background-color": "surface-2" }, hit, on: { tap: `${id}.tap` }, ...extra });
 const verbs = (frames) => frames.flatMap((f) => f.fev).map((e) => e.verb).join(",");
 
 /* One tap at (x, y), and what it reported. */
@@ -157,8 +157,8 @@ async function pool() {
 /* A drag node shaped as a U (its pieces are one area): the stroke goes down the left arm, through the notch and up the right one. */
 async function dragUnion() {
   const drag = { x: { set: "vol", min: 0, max: 100, step: 1 } };
-  const track = (id, hit, extra = {}) => ({ type: "box", id, width: 105, height: 105, padding: 0, style: { background_color: "surface_2" }, hit,
-    drag, on: { drag_end: `${id}.set`, drag_cancel: `${id}.cancel` }, ...extra });
+  const track = (id, hit, extra = {}) => ({ type: "box", id, width: 105, height: 105, padding: 0, style: { "background-color": "surface-2" }, hit,
+    drag, on: { "drag-end": `${id}.set`, "drag-cancel": `${id}.cancel` }, ...extra });
   const p = await panel(doc({ type: "row", padding: 20, gap: 30, children: [track("ud", U.pieces), track("rd", undefined)] }));
   p.setState({ vol: 10 });
   const w = p.frame(1000, null, false).w;
@@ -186,8 +186,8 @@ async function dragUnion() {
 /* A clickable child in a shaped drag answers a tap as in a rectangular one. */
 async function childInNotch() {
   const drag = { x: { set: "vol", min: 0, max: 100, step: 1 } };
-  const track = (id, hit) => ({ type: "box", id, width: 105, height: 105, padding: 0, style: { background_color: "surface_2" }, hit, drag,
-    on: { drag_end: `${id}.set` }, children: [{ type: "box", id: `${id}_kid`, width: 20, height: 20, at: [50, 20], on: { tap: `${id}_kid.tap` } }] });
+  const track = (id, hit) => ({ type: "box", id, width: 105, height: 105, padding: 0, style: { "background-color": "surface-2" }, hit, drag,
+    on: { "drag-end": `${id}.set` }, children: [{ type: "box", id: `${id}_kid`, width: 20, height: 20, at: [50, 20], on: { tap: `${id}_kid.tap` } }] });
   const p = await panel(doc({ type: "row", padding: 20, gap: 30, children: [track("ud", U.pieces), track("rd", undefined)] }));
   p.setState({ vol: 10 });
   const w = p.frame(1000, null, false).w;
@@ -212,7 +212,7 @@ async function leaving() {
 /* A shaped node takes no grab pad: a 4 mm key is caught 1 mm outside its box, a 4 mm shaped one is not. */
 async function noPad() {
   const full = [{ shape: "poly", points: [[0, 0], [100, 0], [100, 100], [0, 100]] }];
-  const key = (id, hit) => ({ type: "box", id, width: "4mm", height: "4mm", style: { background_color: "surface_2" }, on: { tap: `${id}.tap` }, ...(hit ? { hit } : {}) });
+  const key = (id, hit) => ({ type: "box", id, width: "4mm", height: "4mm", style: { "background-color": "surface-2" }, on: { tap: `${id}.tap` }, ...(hit ? { hit } : {}) });
   const p = await panel(doc({ type: "row", padding: 40, gap: "10mm", children: [key("plain"), key("shaped", full)] }));
   const w = p.frame(1000, null, false).w;
   check(tapAt(p, w.plain.x - 6, w.plain.y + 12) === "plain.tap", "a plain 4 mm key is caught 1 mm outside its box");

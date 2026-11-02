@@ -59,7 +59,7 @@ BLADE = ((8, -12), (40, -30), (46, -14), (45, 2), (34, 14), (8, 12))
 
 
 def _blades(turn):
-    return [{"type": "polygon", "style": {"fill_color": "#6ea8ff"}, "rotate": turn,
+    return [{"type": "polygon", "style": {"fill-color": "#6ea8ff"}, "rotate": turn,
              "points": [{"radius": r, "angle": deg + 120 * k} for r, deg in BLADE]}
             for k in range(3)]
 

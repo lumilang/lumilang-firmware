@@ -7,7 +7,7 @@
 
 static char got[160];
 
-#define EASE "{\"timing_function\":\"linear\",\"duration\":400}"
+#define EASE "{\"timing-function\":\"linear\",\"duration\":400}"
 #define BAR(id, key, ease) \
     "{\"type\":\"bar\",\"id\":\"" id "\",\"height\":\"6mm\",\"value\":{\"$\":\"" key "\",\"min\":0,\"max\":100" ease "}}"
 

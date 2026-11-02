@@ -8,12 +8,12 @@
   ],
   "classes": {
     "card": {
-      "background_color": "surface_1",
-      "border_radius": "2mm",
+      "background-color": "surface-1",
+      "border-radius": "2mm",
       "while": [
         {
           "state": "pressed",
-          "background_color": "surface_2"
+          "background-color": "surface-2"
         }
       ]
     },

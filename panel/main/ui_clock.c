@@ -45,18 +45,18 @@ static const char DOC[] =
     "\"classes\":{"
       "\"clock\":{\"font\":\"title\",\"color\":\"fg\"},"
       "\"sub\":{\"font\":\"label\",\"color\":\"muted\"},"
-      /* `on_accent` and not `background_color`. The two are near-black in a dark theme and
+      /* `on-accent` and not `background-color`. The two are near-black in a dark theme and
        * the difference is invisible in a screenshot, but only one of them is
-       * *chosen* against the accent: lumilang_theme.c decides `on_accent` per
-       * direction, mode and display so that `on_accent/accent` clears the
-       * floor the theme states for it, and `background_color` is the ground a page is
-       * painted on and is graded against `fg` and `muted`. Naming `background_color` here
+       * *chosen* against the accent: lumilang_theme.c decides `on-accent` per
+       * direction, mode and display so that `on-accent/accent` clears the
+       * floor the theme states for it, and `background-color` is the ground a page is
+       * painted on and is graded against `fg` and `muted`. Naming `background-color` here
        * asked for a foreground on a surface it does not belong to, and it
        * measured Lc 66.6 against a floor of 75 - a whole class of primary
        * button that was legible against the hard-coded tokens this predates
        * and is not against Hearth's. UI-11. */
-      "\"go\":{\"background_color\":\"accent\",\"border_radius\":\"1.5mm\",\"color\":\"on_accent\"},"
-      "\"alt\":{\"background_color\":\"surface_1\",\"border_radius\":\"1.5mm\",\"color\":\"fg\"}},"
+      "\"go\":{\"background-color\":\"accent\",\"border-radius\":\"1.5mm\",\"color\":\"on-accent\"},"
+      "\"alt\":{\"background-color\":\"surface-1\",\"border-radius\":\"1.5mm\",\"color\":\"fg\"}},"
     /* The extra inset on a round panel is the inscribed square: about 70% of
      * the diameter is the budget, not the bounding box, and the two buttons
      * along the bottom are exactly what falls off the curve without it.
@@ -97,7 +97,7 @@ static const char DOC[] =
        "\"class\":\"sub\"},"
       "{\"type\":\"spacer\"},"
       "{\"type\":\"label\",\"id\":\"clk_msg\",\"text\":{\"$\":\"msg\"},"
-       "\"class\":\"sub\",\"width\":\"fill\",\"max_lines\":2,\"text_align\":\"center\"},"
+       "\"class\":\"sub\",\"width\":\"fill\",\"max-lines\":2,\"text-align\":\"center\"},"
       "{\"type\":\"bar\",\"id\":\"clk_bar\",\"width\":\"fill\",\"height\":8,"
        "\"hidden\":{\"$\":\"shown\",\"eq\":0},"
        "\"value\":{\"$\":\"pct\",\"min\":0,\"max\":100}},"

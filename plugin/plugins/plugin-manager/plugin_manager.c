@@ -735,8 +735,8 @@ static void build_plugs(void)
          * false sentence this file's header is about. */
         if (!s_nplugs && s_read) {
             plug_doc_writef(s_w,
-                          "{\"type\":\"label\",\"width\":\"fill\",\"max_lines\":2,"
-                          "\"text_overflow\":\"wrap\","
+                          "{\"type\":\"label\",\"width\":\"fill\",\"max-lines\":2,"
+                          "\"text-overflow\":\"wrap\","
                           "\"text\":\"this image composes no app, and nothing "
                           "has been pushed here\",\"class\":\"sub\"},");
         }
@@ -824,7 +824,7 @@ static void build_apps(void)
     }
     plug_doc_writef(s_w, "{\"type\":\"label\",\"width\":\"fill\",\"text\":\"store apps\",\"class\":\"head\"},");
     if (s_ui.apps_note[0]) {
-        plug_doc_writef(s_w, "{\"type\":\"label\",\"width\":\"fill\",\"max_lines\":2,\"text_overflow\":\"wrap\","
+        plug_doc_writef(s_w, "{\"type\":\"label\",\"width\":\"fill\",\"max-lines\":2,\"text-overflow\":\"wrap\","
                              "\"text\":\"%s\",\"class\":\"sub\"},", s_ui.apps_note);
     }
     cap_plugins_entry_t held[CAP_PLUGINS_MAX];
@@ -856,13 +856,13 @@ static void build(void)
                   "\"classes\":{"
                   "\"title\":{\"font\":\"body\",\"color\":\"fg\"},"
                   "\"note\":{\"font\":\"caption\",\"color\":\"muted\"},"
-                  "\"row\":{\"background_color\":\"surface_1\",\"border_radius\":6,\"padding\":6},"
+                  "\"row\":{\"background-color\":\"surface-1\",\"border-radius\":6,\"padding\":6},"
                   "\"name\":{\"font\":\"label\",\"color\":\"fg\"},"
                   /* Not bare `accent`: it is a mark, not a text token
                    * (lumilang/SPEC.md, "Colour: a token is a name"), and reads at
                    * APCA Lc 65.4 on this page, under a caption's 75. */
-                  "\"act\":{\"font\":\"caption\",\"color\":\"on_accent_container\","
-                  "\"background_color\":\"accent_container\",\"border_radius\":6},"
+                  "\"act\":{\"font\":\"caption\",\"color\":\"on-accent-container\","
+                  "\"background-color\":\"accent-container\",\"border-radius\":6},"
                   /* A section heading, so the two halves of this screen are
                    * told apart by structure and not only by wording. */
                   "\"head\":{\"font\":\"caption\",\"color\":\"muted\"},"
@@ -876,7 +876,7 @@ static void build(void)
                    * and the confirmation step - which is the part that
                    * actually prevents the mistake. */
                   "\"danger\":{\"font\":\"caption\",\"color\":\"fg\","
-                  "\"background_color\":\"surface_3\",\"border_radius\":6}},"
+                  "\"background-color\":\"surface-3\",\"border-radius\":6}},"
                   /* Scrolls: sets plus plugins overflow a 320x240 panel, and
                    * lumilang/SPEC.md scrolls nothing that does not say so - an
                    * unscrolled row past the edge is drawn but untappable. */
@@ -912,7 +912,7 @@ static void build(void)
      * lines of xs is 96 bytes with room to spare. */
     plug_doc_writef(s_w,
                   "{\"type\":\"label\",\"id\":\"pm_note\",\"width\":\"fill\","
-                  "\"max_lines\":3,\"text_overflow\":\"wrap\","
+                  "\"max-lines\":3,\"text-overflow\":\"wrap\","
                   "\"text\":{\"$\":\"note\"},\"class\":\"note\"},");
 
     build_plugs();

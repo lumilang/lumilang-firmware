@@ -69,12 +69,12 @@ void arm_init(void)
  * be carrying the very machinery the comparison is about. */
 static void dump_tokens(void)
 {
-    static const char *T[] = {"bg", "surface_1", "surface_2", "surface_3", "fg",
-                              "muted", "outline", "accent", "on_accent"};
-    for (unsigned i = 0; i < sizeof(T) / sizeof(T[0]); i++) {
-        lv_color_t c = lumilang_token(T[i]);
+    static const char *TOKENS[] = {"bg", "surface-1", "surface-2", "surface-3", "fg",
+                              "muted", "outline", "accent", "on-accent"};
+    for (unsigned token_index = 0; token_index < sizeof(TOKENS) / sizeof(TOKENS[0]); token_index++) {
+        lv_color_t colour = lumilang_token(TOKENS[token_index]);
         printf("@@TOKEN {\"name\":\"%s\",\"hex\":\"%02X%02X%02X\"}\n",
-               T[i], c.red, c.green, c.blue);
+               TOKENS[token_index], colour.red, colour.green, colour.blue);
     }
     fflush(stdout);
 }
@@ -106,18 +106,18 @@ static void doc_value(char *p, size_t n, bool hoist)
     snprintf(p, n,
     "{\"lumilang\":1,\"id\":\"cmp_value\","
      "\"classes\":{"
-       "\"page\":{\"opacity\":100,\"border_width\":0,\"border_radius\":0%s},"
-       "\"big\":{\"font\":\"title\",\"color\":\"fg\",\"border_radius\":\"0.5mm\","
-                 "\"border_width\":0,\"opacity\":100%s},"
-       "\"sub\":{\"font\":\"label\",\"color\":\"muted\",\"border_radius\":\"0.5mm\","
-                 "\"border_width\":0,\"opacity\":100%s}},"
+       "\"page\":{\"opacity\":100,\"border-width\":0,\"border-radius\":0%s},"
+       "\"big\":{\"font\":\"title\",\"color\":\"fg\",\"border-radius\":\"0.5mm\","
+                 "\"border-width\":0,\"opacity\":100%s},"
+       "\"sub\":{\"font\":\"label\",\"color\":\"muted\",\"border-radius\":\"0.5mm\","
+                 "\"border-width\":0,\"opacity\":100%s}},"
      "\"root\":{\"type\":\"col\",\"class\":\"page\",\"width\":\"fill\",\"height\":\"fill\","
                "\"justify\":\"center\",\"align\":\"center\",%s"
       "\"children\":["
        "{\"type\":\"label\",\"id\":\"cmp_time\",\"text\":{\"$\":\"time\"},"
-         "\"class\":\"big\",%s\"text_align\":\"center\"},"
+         "\"class\":\"big\",%s\"text-align\":\"center\"},"
        "{\"type\":\"label\",\"id\":\"cmp_note\",\"text\":{\"$\":\"note\"},"
-         "\"class\":\"sub\",%s\"text_align\":\"center\"}]}}",
+         "\"class\":\"sub\",%s\"text-align\":\"center\"}]}}",
     /* `gap` is the property that makes this pair observable. `width` on a label
      * happens to draw the same pixels either way here - a centred label hugs
      * to the same place - so hoisting only `width` would have made this scenario
@@ -138,16 +138,16 @@ static void doc_scale(char *text, size_t capacity, bool knurl, int count)
     scale_screen_dial_t first = scale_screen_dial(knurl, count, 0);
     size_t at = (size_t) snprintf(text, capacity, "{\"lumilang\":1,\"id\":\"cmp_scale\",\"classes\":{\"dial\":{");
     if (knurl)
-        at += (size_t) snprintf(text + at, capacity - at, "\"scale_color\":\"#%06X\",", KNURL_COLOR);
-    at += (size_t) snprintf(text + at, capacity - at, "\"scale_width\":%d,\"scale_tick_length\":%d}},"
+        at += (size_t) snprintf(text + at, capacity - at, "\"scale-color\":\"#%06X\",", KNURL_COLOR);
+    at += (size_t) snprintf(text + at, capacity - at, "\"scale-width\":%d,\"scale-tick-length\":%d}},"
                             "\"root\":{\"type\":\"box\",\"width\":\"fill\",\"height\":\"fill\",\"children\":[",
                             first.width, first.length);
     for (int index = 0; index < count; index++) {
         scale_screen_dial_t dial = scale_screen_dial(knurl, count, index);
         at += (size_t) snprintf(text + at, capacity - at,
             "%s{\"type\":\"scale\",\"id\":\"s%d\",\"width\":%d,\"height\":%d,\"at\":[%d,%d],\"class\":\"dial\","
-            "\"scale_mode\":\"round_inner\",\"min\":%d,\"max\":%d,\"scale_ticks\":%d,\"scale_major_every\":%d,"
-            "\"scale_labels\":%s,\"from\":%d,\"to\":%d}",
+            "\"scale-mode\":\"round-inner\",\"min\":%d,\"max\":%d,\"scale-ticks\":%d,\"scale-major-every\":%d,"
+            "\"scale-labels\":%s,\"from\":%d,\"to\":%d}",
             index ? "," : "", index, dial.diameter, dial.diameter, dial.at_x, dial.at_y, dial.min, dial.max, dial.ticks,
             dial.major_every, dial.labels ? "true" : "false", dial.from, dial.to);
     }
@@ -160,15 +160,15 @@ static void doc_grid(char *p, size_t n, int keys, bool hoist)
     at += (size_t) snprintf(p + at, n - at,
     "{\"lumilang\":1,\"id\":\"cmp_grid\","
      "\"classes\":{"
-       "\"read\":{\"font\":\"title\",\"color\":\"fg\",\"border_radius\":\"0.5mm\","
-                  "\"border_width\":0,\"opacity\":100%s},"
-       "\"key\":{\"background_color\":\"surface_2\",\"border_radius\":\"0.9mm\",\"font\":\"title\","
-                 "\"color\":\"fg\",\"border_color\":\"outline\",\"border_width\":1,"
+       "\"read\":{\"font\":\"title\",\"color\":\"fg\",\"border-radius\":\"0.5mm\","
+                  "\"border-width\":0,\"opacity\":100%s},"
+       "\"key\":{\"background-color\":\"surface-2\",\"border-radius\":\"0.9mm\",\"font\":\"title\","
+                 "\"color\":\"fg\",\"border-color\":\"outline\",\"border-width\":1,"
                  "\"opacity\":100%s}},"
      "\"root\":{\"type\":\"col\",\"width\":\"fill\",\"height\":\"fill\",\"padding\":\"1mm\","
                "\"gap\":\"1mm\",\"children\":["
        "{\"type\":\"label\",\"id\":\"cmp_read\",\"text\":{\"$\":\"readout\"},"
-         "\"class\":\"read\",%s\"text_align\":\"end\"},"
+         "\"class\":\"read\",%s\"text-align\":\"end\"},"
        "{\"type\":\"row\",\"id\":\"cmp_keys\",\"width\":\"fill\",\"height\":\"fill\","
          "\"wrap\":true,\"gap\":\"1mm\",\"children\":[",
     hoist ? ",\"width\":\"fill\"" : "",
@@ -188,9 +188,9 @@ static void doc_list(char *p, size_t n, int rows, bool hoist)
 {
     snprintf(p, n,
     "{\"lumilang\":1,\"id\":\"cmp_list\","
-     "\"classes\":{\"row\":{\"background_color\":\"surface_2\",\"border_radius\":\"0.9mm\","
-                          "\"color\":\"fg\",\"border_color\":\"outline\","
-                          "\"border_width\":1,\"opacity\":100,\"padding\":\"1mm\"%s}},"
+     "\"classes\":{\"row\":{\"background-color\":\"surface-2\",\"border-radius\":\"0.9mm\","
+                          "\"color\":\"fg\",\"border-color\":\"outline\","
+                          "\"border-width\":1,\"opacity\":100,\"padding\":\"1mm\"%s}},"
      "\"root\":{\"type\":\"col\",\"id\":\"cmp_rows\",\"width\":\"fill\",\"height\":\"fill\","
                "\"scroll\":\"y\",\"gap\":\"1mm\",\"padding\":\"1mm\","
                "\"each\":{\"$\":\"items\",\"limit\":%d},\"children\":["

@@ -3,35 +3,35 @@
  "id": "calculator",
  "classes": {
   "screen": {
-   "background_color": "bg"
+   "background-color": "bg"
   },
   "readout": {
    "font": "title",
    "color": "fg"
   },
   "key": {
-   "background_color": "surface_1",
-   "border_radius": "0.9mm",
+   "background-color": "surface-1",
+   "border-radius": "0.9mm",
    "font": "title",
    "color": "fg",
-   "min_width": "7mm",
-   "min_height": "7mm"
+   "min-width": "7mm",
+   "min-height": "7mm"
   },
   "op": {
-   "background_color": "surface_1",
-   "border_radius": "0.9mm",
+   "background-color": "surface-1",
+   "border-radius": "0.9mm",
    "font": "title",
    "color": "accent",
-   "min_width": "7mm",
-   "min_height": "7mm"
+   "min-width": "7mm",
+   "min-height": "7mm"
   },
   "clear": {
-   "background_color": "surface_1",
-   "border_radius": "0.9mm",
+   "background-color": "surface-1",
+   "border-radius": "0.9mm",
    "font": "title",
    "color": "warn",
-   "min_width": "7mm",
-   "min_height": "7mm"
+   "min-width": "7mm",
+   "min-height": "7mm"
   }
  },
  "root": {

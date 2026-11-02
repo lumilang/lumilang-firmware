@@ -64,7 +64,7 @@ static void test_text(void)
 {
     start("a bound value shows; the keys type after it; enter reports the text");
     s_texts = 0;
-    render(FIELD("text", ",\"value\":{\"$\":\"name\"},\"max_length\":4"), "{\"name\":\"Ab\"}", &rep);
+    render(FIELD("text", ",\"value\":{\"$\":\"name\"},\"max-length\":4"), "{\"name\":\"Ab\"}", &rep);
     snprintf(got, sizeof got, "shows '%s'", shown());
     expect("the server's value", !strcmp(shown(), "Ab"));
     open_keys();
@@ -78,7 +78,7 @@ static void test_text(void)
     key(LUMILANG_KEY_RIGHT, 1);
     key(LUMILANG_KEY_ACT, 2);                       /* w, then one past max_length 4 */
     snprintf(got, sizeof got, "shows '%s'", shown());
-    expect("max_length refuses the fifth character", !strcmp(shown(), "Abqw"));
+    expect("max-length refuses the fifth character", !strcmp(shown(), "Abqw"));
     key(LUMILANG_KEY_PREV, 2);                      /* from w: q, then wrap to enter */
     key(LUMILANG_KEY_ACT, 1);
     snprintf(got, sizeof got, "%d text(s), '%s' %s from %s, secret %d", s_texts, s_text, s_verb, s_from, s_secret);
@@ -93,9 +93,9 @@ static void test_text(void)
 
 static void test_pin(void)
 {
-    start("a pin types from the number pad, keeps its leading zero, needs min_length");
+    start("a pin types from the number pad, keeps its leading zero, needs min-length");
     s_texts = 0;
-    render(FIELD("pin", ",\"min_length\":3,\"max_length\":8"), NULL, &rep);
+    render(FIELD("pin", ",\"min-length\":3,\"max-length\":8"), NULL, &rep);
     open_keys();                                  /* ring on 1; the pad is 1-9, delete, 0, enter */
     key(LUMILANG_KEY_PREV, 2);                       /* 0 */
     key(LUMILANG_KEY_ACT, 1);
@@ -106,7 +106,7 @@ static void test_pin(void)
     expect("the pin shows bullets", !strcmp(shown(), "\xe2\x80\xa2\xe2\x80\xa2"));
     key(LUMILANG_KEY_JUMP_NEXT, 2);                  /* 4 + 10, held at the last key: enter */
     key(LUMILANG_KEY_ACT, 1);
-    expect("two digits are short of min_length 3: no report", s_texts == 0 && lumilang_keyboard_open());
+    expect("two digits are short of min-length 3: no report", s_texts == 0 && lumilang_keyboard_open());
     key(LUMILANG_KEY_PREV, 1);                       /* 0 */
     key(LUMILANG_KEY_ACT, 1);
     key(LUMILANG_KEY_NEXT, 1);
@@ -372,9 +372,9 @@ static void test_pattern(void)
 
 static void test_back(void)
 {
-    start("back dismisses a tap_outside layer as a tap on its scrim, and leaves any other to the app (UI-111)");
+    start("back dismisses a tap-outside layer as a tap on its scrim, and leaves any other to the app (UI-111)");
     s_verbs = 0;
-    render(LAYERED("tap_outside"), NULL, &rep);
+    render(LAYERED("tap-outside"), NULL, &rep);
     snprintf(got, sizeof got, "%d verb(s) '%s'", s_verbs, s_verb);
     expect("a key board's back reports the layer's dismiss", lumilang_focus_back() && s_verbs == 1 && !strcmp(s_verb, "ask.close"));
     expect("a touch panel's back does the same", lumilang_back() && s_verbs == 2);

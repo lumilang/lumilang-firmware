@@ -111,22 +111,22 @@ ok(canon(xmlToJson(jsonToXml(proto)).json) === canon(proto), "keys and values na
 
 /* -------------------------------------------- inline style (UI-52) --- */
 
-const styleXml = `<lumilang version="1" id="s">\n  <box class="card" style=" background-color: surface_3 ;border-radius:2mm; text: 'a;b'; when.wide.height: 9mm; "/>\n</lumilang>`;
+const styleXml = `<lumilang version="1" id="s">\n  <box class="card" style=" background-color: surface-3 ;border-radius:2mm; text: 'a;b'; when.wide.height: 9mm; "/>\n</lumilang>`;
 const sx = xmlToJson(styleXml);
-ok(canon(sx.json.root.style) === canon({ background_color: "surface_3", border_radius: "2mm", text: "a;b", when: { wide: { height: "9mm" } } }),
+ok(canon(sx.json.root.style) === canon({ "background-color": "surface-3", "border-radius": "2mm", text: "a;b", when: { wide: { height: "9mm" } } }),
   `style="..." declarations build the node's style object (${JSON.stringify(sx.json.root.style)})`);
 ok(charsHold(styleXml, sx) === null, "every character of a style declaration reads back from the XML");
-ok(eq(span(sx, "/root/style/border_radius"), [idx(styleXml, "2mm"), idx(styleXml, "2mm") + 3]), "a declaration's value maps to its span");
-ok(eq(span(sx, "/root/style/border_radius", "key"), [idx(styleXml, "border-radius"), idx(styleXml, "border-radius") + 13]), "... and its CSS name to its snake_case key");
+ok(eq(span(sx, "/root/style/border-radius"), [idx(styleXml, "2mm"), idx(styleXml, "2mm") + 3]), "a declaration's value maps to its span");
+ok(eq(span(sx, "/root/style/border-radius", "key"), [idx(styleXml, "border-radius"), idx(styleXml, "border-radius") + 13]), "... and its name to its key");
 ok(eq(span(sx, "/root/style/when/wide/height", "key"), [idx(styleXml, "height: 9mm"), idx(styleXml, "height: 9mm") + 6]), "a dotted declaration's last part is its key");
-ok(jsonToXml(sx.json).includes(`style="background_color: surface_3; border_radius: 2mm; text: 'a;b'; when.wide.height: 9mm"`), "jsonToXml writes a style object as declarations");
+ok(jsonToXml(sx.json).includes(`style="background-color: surface-3; border-radius: 2mm; text: 'a;b'; when.wide.height: 9mm"`), "jsonToXml writes a style object as declarations");
 // @req UI-54 - a state body is nested like `when`: dotted, in a class's attributes and inside style="...".
-const stXml = '<lumilang version="1" id="s">\n  <classes>\n    <class name="key" background_color="surface_2" states.pressed.background_color="surface_3" states.disabled.background_opacity="40"/>\n  </classes>\n  <row class="key" style="states.checked.color: on_accent"/>\n</lumilang>';
-const stJ = xmlToJson(stXml).json;
-ok(canon(stJ.classes.key.states) === canon({ pressed: { background_color: "surface_3" }, disabled: { background_opacity: 40 } })
-  && canon(stJ.root.style) === canon({ states: { checked: { color: "on_accent" } } }), "states read as nested objects, in a class and in style");
-ok(canon(xmlToJson(jsonToXml(stJ)).json) === canon(stJ), "states round-trip");
-ok(canon(xmlToJson('<lumilang version="1"><box style="{background_color=accent}"/></lumilang>').json.root.style) === canon({ background_color: "accent" }), "a style opening with { is the value syntax");
+const stateXml = '<lumilang version="1" id="s">\n  <classes>\n    <class name="key" background-color="surface-2" states.pressed.background-color="surface-3" states.disabled.background-opacity="40"/>\n  </classes>\n  <row class="key" style="states.checked.color: on-accent"/>\n</lumilang>';
+const stateJson = xmlToJson(stateXml).json;
+ok(canon(stateJson.classes.key.states) === canon({ pressed: { "background-color": "surface-3" }, disabled: { "background-opacity": 40 } })
+  && canon(stateJson.root.style) === canon({ states: { checked: { color: "on-accent" } } }), "states read as nested objects, in a class and in style");
+ok(canon(xmlToJson(jsonToXml(stateJson)).json) === canon(stateJson), "states round-trip");
+ok(canon(xmlToJson('<lumilang version="1"><box style="{background-color=accent}"/></lumilang>').json.root.style) === canon({ "background-color": "accent" }), "a style opening with { is the value syntax");
 refuse('<lumilang id="x">\n  <box style="bg: accent; radius 2mm"/>\n</lumilang>', 2, 27, /expected : after radius 2mm/);
 refuse('<lumilang id="x">\n  <box style="bg: accent; bg: ok"/>\n</lumilang>', 2, 27, /bg is given twice/);
 
@@ -140,12 +140,12 @@ ok(shapesXml.includes("<shapes ") && shapesXml.includes('class="{= level > i; th
 ok(canon(xmlToJson(shapesXml).json) === canon(shapesJ), "a shapes group round-trips");
 
 // @req UI-69 - a component's own styles: an optional first <classes> in its <component>, at its pointer.
-const ownJ = { lumilang: 1, id: "o", components: { meter: { params: { look: "cell" }, classes: { cell: { background_color: "accent" }, dim: { background_opacity: 25 } },
+const ownJson = { lumilang: 1, id: "o", components: { meter: { params: { look: "cell" }, classes: { cell: { "background-color": "accent" }, dim: { "background-opacity": 25 } },
   root: { type: "box", id: "b", class: ["cell", "dim"] } } }, root: { type: "meter", id: "m" } };
-const ownXml = jsonToXml(ownJ);
+const ownXml = jsonToXml(ownJson);
 ok(ownXml.includes('<component name="meter" params.look="cell">\n      <classes>\n        <class name="cell"') && !ownXml.includes(' classes.'), "a component's classes write as a <classes> element before its root");
 const ownBack = xmlToJson(ownXml);
-ok(canon(ownBack.json) === canon(ownJ), "a component's classes round-trip");
+ok(canon(ownBack.json) === canon(ownJson), "a component's classes round-trip");
 ok(ownXml.slice(...ownBack.map.get("/components/meter/classes/dim").value) .startsWith('<class name="dim"'), "the source map places a component's class");
 refuse('<lumilang id="x">\n  <components>\n    <component name="m">\n      <box id="a"/>\n      <classes/>\n    </component>\n  </components>\n</lumilang>', 5, 7, /holds an optional <classes>, then one root element/);
 

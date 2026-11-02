@@ -19,7 +19,7 @@ from render_test_util import ROOT, read_rgb, render_at, render_binary  # noqa: E
 
 W, H = 320, 240
 BAR = {"type": "box", "id": "bar", "width": 120, "height": 40, "hidden": {"$": "shown", "eq": 0},
-       "style": {"background_color": "accent"}, "children": [{"type": "label", "id": "pct", "text": {"$": "pct"}}]}
+       "style": {"background-color": "accent"}, "children": [{"type": "label", "id": "pct", "text": {"$": "pct"}}]}
 DOC = {"lumilang": 1, "id": "kept", "root": {"type": "col", "width": "fill", "height": "fill", "gap": 4, "children": [
     {"type": "label", "id": "top", "text": "above"}, BAR, {"type": "label", "id": "low", "text": "below"}]}}
 TICK = {"lumilang": 1, "id": "tick", "root": {"type": "col", "width": "fill", "height": "fill", "children": [

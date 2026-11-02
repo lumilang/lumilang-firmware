@@ -51,7 +51,7 @@ const work = mkdtempSync(join(tmpdir(), "touch_feed-"));
 const STATE = { picked: "none" };
 const doc = (root) => ({ lumilang: 1, id: "feed", root: { type: "col", padding: 40, gap: "2mm", children: [root,
   { type: "label", id: "out", text: { $: "picked" } }] } });
-const key = (id, size, zone) => ({ type: "box", id, width: size, height: size, style: { background_color: "surface_2" },
+const key = (id, size, zone) => ({ type: "box", id, width: size, height: size, style: { "background-color": "surface-2" },
   on: { tap: { set: { picked: id } } }, ...(zone ? { zone } : {}) });
 
 /* What render_harness's tap at (x, y) set `picked` to. */

@@ -80,16 +80,16 @@ static void build(plug_doc_writer_t *w)
                   "\"globals\":{\"g.batt.present\":0,\"g.batt.level\":0,\"g.batt.alert\":0},"
                   "\"classes\":{"
                   "\"title\":{\"font\":\"label\",\"color\":\"muted\"},"
-                  "\"tile\":{\"background_color\":\"surface_1\",\"border_radius\":\"1.5mm\","
+                  "\"tile\":{\"background-color\":\"surface-1\",\"border-radius\":\"1.5mm\","
                   "\"color\":\"fg\",\"padding\":\"1mm\"},"
                   "\"icon\":{\"font\":\"body\",\"color\":\"accent\"},"
-                  "\"name\":{\"font\":\"body\",\"color\":\"fg\",\"width\":\"fill\",\"text_align\":\"center\","
-                  "\"when\":{\"regular\":{\"max_lines\":2}}},"
+                  "\"name\":{\"font\":\"body\",\"color\":\"fg\",\"width\":\"fill\",\"text-align\":\"center\","
+                  "\"when\":{\"regular\":{\"max-lines\":2}}},"
                   "\"none\":{\"font\":\"body\",\"color\":\"muted\"},"
-                  "\"cell\":{\"padding\":\"0.3mm\",\"border_width\":\"0.3mm\",\"border_color\":\"muted\","
-                  "\"border_radius\":\"0.4mm\"},"
-                  "\"mark\":{\"background_color\":\"muted\"},"
-                  "\"low\":{\"background_color\":\"danger\"}},"
+                  "\"cell\":{\"padding\":\"0.3mm\",\"border-width\":\"0.3mm\",\"border-color\":\"muted\","
+                  "\"border-radius\":\"0.4mm\"},"
+                  "\"mark\":{\"background-color\":\"muted\"},"
+                  "\"low\":{\"background-color\":\"danger\"}},"
                   "\"root\":{\"type\":\"col\",\"width\":\"fill\",\"height\":\"fill\","
                   "\"padding\":\"2mm\",\"justify\":\"center\",\"align\":\"center\","
                   "\"children\":[{\"type\":\"col\",\"id\":\"home_body\","
@@ -114,7 +114,7 @@ static void build(plug_doc_writer_t *w)
                   "\"class\":{\"$\":\"g.batt.alert\",\"eq\":0,\"then\":\"mark\",\"else\":\"low\"}}]},"
                   "{\"type\":\"box\",\"width\":\"0.5mm\",\"height\":\"1.2mm\",\"class\":\"mark\"}]},"
                   "{\"type\":\"row\",\"gap\":0,\"children\":[{\"type\":\"label\",\"id\":\"home_batt_level\",\"class\":\"title\","
-                  "\"text_align\":\"end\",\"text\":{\"$\":\"g.batt.level\",\"min\":0,\"max\":100}},"
+                  "\"text-align\":\"end\",\"text\":{\"$\":\"g.batt.level\",\"min\":0,\"max\":100}},"
                   "{\"type\":\"label\",\"text\":\"%\",\"class\":\"title\"}]}]}]},");
 
     /* Wrapped and scrolling: the glass decides how many tiles a line holds (#59). */
@@ -138,9 +138,9 @@ static void build(plug_doc_writer_t *w)
          * so the inner row's `h: fill` is what centres them vertically. */
         plug_doc_writef(w,
                       "{\"type\":\"button\",\"id\":\"open_%s\",\"width\":\"fill\","
-                      "\"height\":\"7mm\",\"min_width\":\"12mm\",\"min_height\":\"7mm\","
-                      "\"when\":{\"round\":{\"min_width\":\"7mm\"},"
-                      "\"regular\":{\"min_width\":\"28mm\",\"height\":\"12mm\"}},"
+                      "\"height\":\"7mm\",\"min-width\":\"12mm\",\"min-height\":\"7mm\","
+                      "\"when\":{\"round\":{\"min-width\":\"7mm\"},"
+                      "\"regular\":{\"min-width\":\"28mm\",\"height\":\"12mm\"}},"
                       "\"class\":\"tile\",\"on\":{\"tap\":{\"emit\":\"" OPEN_PREFIX "%s\"}},"
                       "\"children\":[{\"type\":\"row\",\"width\":\"fill\",\"height\":\"fill\","
                       "\"justify\":\"center\",\"align\":\"center\","
@@ -161,7 +161,7 @@ static void build(plug_doc_writer_t *w)
         plug_doc_writef(w,
                       "{\"type\":\"label\",\"id\":\"home_empty\","
                       "\"text\":\"No apps in this set. Settings names the "
-                      "image it is.\",\"width\":\"fill\",\"max_lines\":3,"
+                      "image it is.\",\"width\":\"fill\",\"max-lines\":3,"
                       "\"class\":\"none\"},");
     }
 

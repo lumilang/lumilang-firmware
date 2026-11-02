@@ -2,11 +2,11 @@
   "lumilang": 1,
   "id": "remote.wait",
   "classes": {
-    "mark": { "width": "14mm", "height": "14mm", "border_radius": "7mm", "align": "center",
-              "justify": "center", "background_color": "surface_2" },
-    "big": { "font": "title", "color": "fg", "width": "fill", "text_align": "center", "max_lines": 2 },
-    "sub": { "font": "label", "color": "muted", "width": "fill", "text_align": "center", "max_lines": 3 },
-    "id": { "font": "caption", "color": "muted", "width": "fill", "text_align": "center" }
+    "mark": { "width": "14mm", "height": "14mm", "border-radius": "7mm", "align": "center",
+              "justify": "center", "background-color": "surface-2" },
+    "big": { "font": "title", "color": "fg", "width": "fill", "text-align": "center", "max-lines": 2 },
+    "sub": { "font": "label", "color": "muted", "width": "fill", "text-align": "center", "max-lines": 3 },
+    "id": { "font": "caption", "color": "muted", "width": "fill", "text-align": "center" }
   },
   "root": {
     "type": "col", "width": "fill", "height": "fill", "justify": "center",

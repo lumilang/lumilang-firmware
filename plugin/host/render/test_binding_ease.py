@@ -41,7 +41,7 @@ TURNTABLE = ROOT / "lumilang" / "examples" / "turntable_house" / "turntable_hous
 W, H = 320, 240
 MS = 400
 TICKS = range(0, MS + 51, 25)
-CURVES = ("linear", "ease_in", "ease_out", "ease_in_out", "overshoot", "bounce", "step_end")
+CURVES = ("linear", "ease-in", "ease-out", "ease-in-out", "overshoot", "bounce", "step-end")
 
 
 def bar_doc(ease):
@@ -104,13 +104,13 @@ def curve_faults(name, seq):
     mid, end = v[MS // 2], v[MS]
     checks = {
         "linear": near(mid, 25, 2) and near(v[100], 12.5, 2),
-        "ease_in": mid < 22,
-        "ease_out": mid > 28,
-        "ease_in_out": v[100] < 10 and v[300] > 40,
+        "ease-in": mid < 22,
+        "ease-out": mid > 28,
+        "ease-in-out": v[100] < 10 and v[300] > 40,
         "overshoot": max(v.values()) > 51.5,
         "bounce": any(near(v[t], 50, 1) and any(v[u] < 48.5 for u in TICKS if t < u < MS)
                       for t in TICKS if t < MS),
-        "step_end": all(v[t] < 1.5 for t in TICKS if t < MS),
+        "step-end": all(v[tick] < 1.5 for tick in TICKS if tick < MS),
     }
     faults = [] if checks[name] else [f"{name}: the shape is wrong: {seq}"]
     if not (near(end, 50) and near(v[MS + 50], 50)):
@@ -121,7 +121,7 @@ def curve_faults(name, seq):
 def check_curves(bar, show):
     faults = []
     for c in CURVES:
-        doc = bar.write(bar_doc({"timing_function": c, "duration": MS}))
+        doc = bar.write(bar_doc({"timing-function": c, "duration": MS}))
         seq = [(t, round(bar.value(doc, [{"v": 0}, {"v": 50}], t), 1)) for t in TICKS]
         if show:
             print(f"{c:12} " + " ".join(f"{v:5.1f}" for _, v in seq))
@@ -131,7 +131,7 @@ def check_curves(bar, show):
 
 def check_snap_and_retarget(bar):
     faults = []
-    plain, eased = bar.write(bar_doc(None)), bar.write(bar_doc({"timing_function": "linear", "duration": MS}))
+    plain, eased = bar.write(bar_doc(None)), bar.write(bar_doc({"timing-function": "linear", "duration": MS}))
     if not near(bar.value(plain, [{"v": 0}, {"v": 50}], 0), 50):
         faults.append("a bar with no `ease` is not at its target on the first frame")
     if bar.value(eased, [{"v": 0}, {"v": 50}], 0) > 2:
@@ -163,7 +163,7 @@ def check_follow(bar):
 def check_grey_and_slots(tmp):
     exe = clock_faces_render_binary(ROOT, f"{W}x{H}")
     doc = Path(tmp) / "grey.lumi.json"
-    doc.write_text(json.dumps(bar_doc({"timing_function": "linear", "duration": MS})))
+    doc.write_text(json.dumps(bar_doc({"timing-function": "linear", "duration": MS})))
     faults = []
     for display, snaps in (("colour", False), ("grey", True)):
         os.environ.update(LUMILANG_THEME_DISPLAY=display)
@@ -190,7 +190,7 @@ def check_eased_name_in_h(tmp):
     doc = Path(tmp) / "hname.lumi.json"
     doc.write_text(json.dumps({"lumilang": 1, "id": "hname", "root": {"type": "row", "children": [
         {"type": "repeat", "count": 2,
-         "binding": {"lv": {"$": "levels", "ease": {"timing_function": "linear", "duration": MS}}},
+         "binding": {"lv": {"$": "levels", "ease": {"timing-function": "linear", "duration": MS}}},
          "children": [{"type": "box", "id": "c", "width": 20, "height": {"expr": "lv * 2"}}]}]}}))
     exe = clock_faces_render_binary(ROOT, f"{W}x{H}")
     heights = []
@@ -209,7 +209,7 @@ def check_rebuild_stops_eases(directory):
     """A sweep running when the screen is built again is stopped with the slots the build frees: none runs after it."""
     renderer = clock_faces_render_binary(ROOT, f"{W}x{H}")
     doc = Path(directory) / "hug.lumi.json"
-    bar = bar_doc({"timing_function": "linear", "duration": MS})
+    bar = bar_doc({"timing-function": "linear", "duration": MS})
     bar["root"].pop("width"), bar["root"].pop("height")   # a column sized by its children: a flip of its label builds the screen again
     bar["root"]["children"].append({"type": "label", "text": "x", "hidden": {"$": "gone"}})
     doc.write_text(json.dumps(bar))
@@ -280,7 +280,7 @@ def check_eased_points(tmp):
         d.write_text(json.dumps(eased_points_doc(ease)))
         return render_raw(exe, tmp, name, d, W, H, list(args))
 
-    ease = {"timing_function": "linear", "duration": MS}
+    ease = {"timing-function": "linear", "duration": MS}
     start = frame("pts0", None, "--state", '{"vs":[10],"ys":[10]}', "--again-state", '{"vs":[10],"ys":[10]}')
     end = frame("pts1", None, *move)
     faults = []
@@ -327,7 +327,7 @@ def check_rotate(tmp):
                + move, capture_output=True, text=True)
     if '"rebuilt":false' not in done.stdout:
         faults.append(f"a bound rotate rebuilt the tree on a state change: {done.stdout[-200:]}")
-    eased = {"$": "a", "ease": {"timing_function": "linear", "duration": MS}}
+    eased = {"$": "a", "ease": {"timing-function": "linear", "duration": MS}}
     if frame("rotmid", eased, *move, "--tick", str(MS // 2)) in (at0, at90):
         faults.append("an eased rotate is at one of its ends mid-sweep")
     if frame("rotend", eased, *move, "--tick", str(MS + 50)) != patched90:

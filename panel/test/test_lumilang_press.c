@@ -18,7 +18,7 @@ static void on_value(const char *verb, const char *from, double value)
     s_count++;
 }
 
-#define ALL_EVENTS ",\"on\":{\"drag\":\"track.move\",\"drag_end\":\"track.end\",\"drag_cancel\":\"track.cancel\"}"
+#define ALL_EVENTS ",\"on\":{\"drag\":\"track.move\",\"drag-end\":\"track.end\",\"drag-cancel\":\"track.cancel\"}"
 
 /* A 200 px track writing `lv` from 0 to 1000 in steps of 30; `extra` is more of the drag object; bars show `lv` and `down`. */
 #define DOC(extra, part_extra, events) \
@@ -128,7 +128,7 @@ static void tapped(void)
     finger(LV_EVENT_PRESSED, 100, 5, 1000);
     finger(LV_EVENT_RELEASED, 101, 5, 1050);   /* 1 px: below the slop; 505 snaps to 510 */
     logged();
-    expect("a tap on an absolute drag sets the value where it landed, and drag_end reports it",
+    expect("a tap on an absolute drag sets the value where it landed, and drag-end reports it",
            s_count == 1 && reported(0, "track.end", 510) && shown("level") == 510);
     boot_with(RELATIVE);
     finger(LV_EVENT_PRESSED, 100, 5, 1000);
@@ -144,7 +144,7 @@ static void taken_away(void)
     finger(LV_EVENT_PRESSING, 100, 5, 1020);
     finger(LV_EVENT_PRESS_LOST, 100, 5, 1040);
     logged();
-    expect("a drag taken away reports on.drag_cancel with the value restored, once, and not a drag_end",
+    expect("a drag taken away reports on.drag-cancel with the value restored, once, and not a drag-end",
            s_count == 2 && reported(1, "track.cancel", 200));
     snprintf(got, sizeof got, "the value bar reads %d, the flag bar %d; want 200 and 0", shown("level"), shown("down"));
     expect("and puts the key and the flag back", shown("level") == 200 && shown("down") == 0);

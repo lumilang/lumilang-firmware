@@ -5,7 +5,7 @@
     python3 panel/test/test_lumilang_input.py --help     this text
 
 A tap opens the keyboard; keys type, a pin keeps its leading zero and reports it as text; a password shows
-bullets, reports only as a secret and is wiped after enter; max_length refuses a key, min_length refuses
+bullets, reports only as a secret and is wiped after enter; max-length refuses a key, min-length refuses
 enter; a server value shows until someone types, cleaned of control characters; back closes the keyboard.
 
 @req UI-106

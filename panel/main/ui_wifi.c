@@ -36,12 +36,12 @@ static const char DOC[] =
     "{\"lumilang\":1,\"id\":\"wifi\","
     "\"classes\":{"
       "\"sub\":{\"font\":\"label\",\"color\":\"muted\"},"
-      "\"ap\":{\"background_color\":\"surface_1\",\"border_radius\":\"1.5mm\",\"color\":\"fg\"},"
-      /* `on_accent`, not `background_color`: the token the theme *chooses* against the
+      "\"ap\":{\"background-color\":\"surface-1\",\"border-radius\":\"1.5mm\",\"color\":\"fg\"},"
+      /* `on-accent`, not `background-color`: the token the theme *chooses* against the
        * accent, rather than the ground a page is painted on. See the same
-       * style in ui_clock.c for what naming `background_color` here measured at. UI-11. */
-      "\"go\":{\"background_color\":\"accent\",\"border_radius\":\"1.5mm\",\"color\":\"on_accent\"},"
-      "\"alt\":{\"background_color\":\"surface_1\",\"border_radius\":\"1.5mm\",\"color\":\"fg\"}},"
+       * style in ui_clock.c for what naming `background-color` here measured at. UI-11. */
+      "\"go\":{\"background-color\":\"accent\",\"border-radius\":\"1.5mm\",\"color\":\"on-accent\"},"
+      "\"alt\":{\"background-color\":\"surface-1\",\"border-radius\":\"1.5mm\",\"color\":\"fg\"}},"
     /* On a round panel the content is the inscribed square - 70% of the
      * diameter, TOUCH.md rule 13 - and that is a proportion of the glass and
      * not a distance across it. `pad: 3mm` was here and could not be right at
@@ -55,13 +55,13 @@ static const char DOC[] =
       "\"when\":{\"round\":{\"width\":\"70%\",\"height\":\"70%\"}},"
       "\"gap\":\"2mm\",\"children\":["
       "{\"type\":\"label\",\"id\":\"wifi_status\",\"text\":{\"$\":\"status\"},"
-       "\"class\":\"sub\",\"width\":\"fill\",\"max_lines\":2},"
+       "\"class\":\"sub\",\"width\":\"fill\",\"max-lines\":2},"
       /* 2 mm between rows, which is TOUCH.md rule 3's floor and not a
        * margin: adjacent 7 mm targets one millimetre apart are a list where
        * a mis-aim joins the wrong network, and joining the wrong network is
        * a restart away from being noticed. */
       "{\"type\":\"col\",\"id\":\"wifi_list\",\"width\":\"fill\",\"height\":\"fill\","
-       "\"gap\":\"2mm\",\"scroll\":\"y\",\"scroll_snap\":\"child\","
+       "\"gap\":\"2mm\",\"scroll\":\"y\",\"scroll-snap\":\"child\","
        "\"each\":{\"$\":\"aps\",\"limit\":8},\"children\":["
         "{\"type\":\"button\",\"id\":\"wifi_ap\",\"width\":\"fill\",\"height\":\"7mm\","
          "\"class\":\"ap\",\"text\":{\"$\":\".label\"},"
@@ -234,16 +234,16 @@ static const char PASSWORD_DOC[] =
     "{\"lumilang\":1,\"id\":\"wifi_pw\","
     "\"classes\":{"
       "\"sub\":{\"font\":\"label\",\"color\":\"muted\"},"
-      "\"alt\":{\"background_color\":\"surface_1\",\"border_radius\":\"1.5mm\",\"color\":\"fg\"}},"
+      "\"alt\":{\"background-color\":\"surface-1\",\"border-radius\":\"1.5mm\",\"color\":\"fg\"}},"
     "\"root\":{\"type\":\"col\",\"width\":\"fill\",\"height\":\"fill\",\"padding\":\"1mm\","
       "\"justify\":\"center\",\"align\":\"center\",\"children\":["
       "{\"type\":\"col\",\"width\":\"fill\",\"when\":{\"round\":{\"width\":\"70%\"}},"
       "\"gap\":\"2mm\",\"children\":["
-      "{\"type\":\"label\",\"id\":\"wifi_who\",\"text\":{\"$\":\"ssid\"},\"width\":\"fill\",\"max_lines\":2},"
+      "{\"type\":\"label\",\"id\":\"wifi_who\",\"text\":{\"$\":\"ssid\"},\"width\":\"fill\",\"max-lines\":2},"
       "{\"type\":\"input\",\"id\":\"wifi_password\",\"kind\":\"password\","
-       "\"placeholder\":\"password\",\"max_length\":63,\"on\":{\"submit\":\"" VERB_JOIN "\"}},"
+       "\"placeholder\":\"password\",\"max-length\":63,\"on\":{\"submit\":\"" VERB_JOIN "\"}},"
       "{\"type\":\"label\",\"id\":\"wifi_saving\",\"text\":{\"$\":\"status\"},"
-       "\"class\":\"sub\",\"width\":\"fill\",\"max_lines\":2},"
+       "\"class\":\"sub\",\"width\":\"fill\",\"max-lines\":2},"
       "{\"type\":\"button\",\"id\":\"wifi_back\",\"width\":\"fill\",\"height\":\"7mm\","
        "\"class\":\"alt\",\"text\":\"Back\",\"on\":{\"tap\":{\"emit\":\"" VERB_BACK "\"}}}]}]}}";
 
