@@ -23,11 +23,12 @@ import sys
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
+import ci_trace  # noqa: E402
 import ci_workflow  # noqa: E402
 
 ROOT = Path(__file__).resolve().parent.parent
 WEIGHTS = ROOT / "tools" / "ci-shard-weights.json"
-JOBS = ("validate",)
+JOBS = ("validate", "os-e2e")
 MARK = "ci_shard.py"
 DEFAULT_WEIGHT = 3
 
@@ -130,6 +131,7 @@ def selftest_workflow(check):
         check(f"{job} has steps that carry the shard line", len(steps) > 10)
         check(f"every {job} step carrying the line runs in exactly one of 3 shards",
               all(sum(mine(f"{job}/{name}", f"{number}/3")[0] for number in range(1, 4)) == 1 for name in steps) and set(owner) == set(steps))
+        check(f"no {job} step carrying the line is a shared build step (it must run in every shard)", not set(steps) & set(ci_trace.SHARED))
         check(f"the {job} weights name only steps that exist", set(load_weights(job)) <= {step.get("name") for step in ci_workflow.steps(workflow["jobs"][job])})
 
 
