@@ -816,7 +816,7 @@ static void a_route_takes_its_points_from_the_layout(void)
     ok_eq(lumilang_route_refresh(), 0, "and that route is dropped, not drawn");
 }
 
-/* @req UI-37 - a sheet drawn beside another leaves the first one's connector routed: only a screen render starts the registry over. */
+/* @req UI-37 - a sheet drawn beside another leaves the first one's connector routed: a connector leaves the registry with its line, not with another document's render. */
 static void a_second_sheet_leaves_the_first_ones_connector(void)
 {
     world();

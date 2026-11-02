@@ -652,7 +652,7 @@ static void a_structural_state_patch_rebuilds_from_the_parsed_tree(void)
     }
 }
 
-/* A screen with a connector replaced by one without: the registry the first left is cleared with the render, so the new
+/* A screen with a connector replaced by one without: the registry went with the first screen's last connector, so the new
  * screen's gate hides in place (a registry left standing refuses it as a route's cached anchors). @req UI-15 @req UI-37 */
 #define DOC_ROUTE \
     "{\"lumilang\":1,\"root\":{\"type\":\"row\",\"children\":[" \
