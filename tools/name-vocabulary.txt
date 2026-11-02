@@ -34,6 +34,9 @@ ascii  # character encoding name
 hex  # base sixteen, a word in engineering
 crc  # checksum name
 sha  # hash family name
+shard  # one of the parallel jobs a split CI job runs as; universal CI vocabulary
+shards  # plural of shard
+sharded  # split into shards
 aes  # cipher name
 jwt  # token format name
 uuid  # identifier format name

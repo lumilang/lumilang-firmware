@@ -27,7 +27,7 @@ SPARE = ("ci-trees", "ci9-stop")
 def verdict(jobs):
     """The reason to stop, or None while both are running or passed."""
     bad = [f"{j['name']}: {j['conclusion']}" for j in jobs
-           if j.get("name") in (LOGIC, VALIDATE) and j.get("conclusion") in FAILED]
+           if (j.get("name") == LOGIC or str(j.get("name")).startswith(VALIDATE)) and j.get("conclusion") in FAILED]   # lumilang documents runs as parts (CI-23)
     return ", ".join(sorted(bad)) or None
 
 
