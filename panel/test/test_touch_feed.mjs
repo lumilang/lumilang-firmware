@@ -39,7 +39,7 @@ function readCallbacks(source) {
 function feeds() {
   for (const file of ["panel/main/panel_input.c", "panel/main/board_qemu.c", "plugin/host/render/host_render.c", "plugin/host/board/host_board.c",
     "lumilang/render_harness/render_harness.c"]) {
-    const pointer = readCallbacks(readFileSync(join(ROOT, file), "utf8")).filter((read) => /LV_INDEV_STATE_PRESSED/.test(read.body));
+    const pointer = readCallbacks(readFileSync(join(ROOT, file), "utf8")).filter((read) => /LV_INDEV_STATE_PRESSED/.test(read.body) && /->point/.test(read.body));   /* a keypad read presses too */
     const unfed = pointer.filter((read) => (read.body.match(/->state\s*=/g) || []).length
       > (read.body.match(/lumilang_touch_sample\(/g) || []).length);
     check(pointer.length === 1 && !unfed.length,
