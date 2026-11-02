@@ -1,5 +1,6 @@
 /* @req HW-83 @req HW-67 @req HW-183. Strict on purpose: a value the panel drives at boot is refused whole, never half read. */
 #include "board_io_power.h"
+#include "board_io_tokens.h"
 
 #include <stdbool.h>
 #include <string.h>
@@ -105,12 +106,6 @@ int board_io_sense_parse(const char *text, board_io_sense_t facts[BOARD_IO_SENSE
     return count && !read ? -1 : count;
 }
 
-static int hex_digit(char digit)
-{
-    return digit >= '0' && digit <= '9' ? digit - '0' : digit >= 'a' && digit <= 'f' ? digit - 'a' + 10
-           : digit >= 'A' && digit <= 'F' ? digit - 'A' + 10 : -1;
-}
-
 /* One `0xAA:P:L` at *at and the comma after it, unless it ends the text; false on anything else. */
 static bool hold_at(const char **at, board_io_expander_hold_t *hold)
 {
@@ -118,7 +113,7 @@ static bool hold_at(const char **at, board_io_expander_hold_t *hold)
     if (strncasecmp(text, "0x", 2)) {
         return false;
     }
-    int high = hex_digit(text[2]), low = high < 0 ? -1 : hex_digit(text[3]);
+    int high = board_io_hex_digit(text[2]), low = high < 0 ? -1 : board_io_hex_digit(text[3]);
     if (low < 0 || text[4] != ':') {
         return false;
     }

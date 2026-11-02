@@ -1,5 +1,5 @@
-/* The comma-separated items of a setup-line value and the colon-separated tokens of each, shared by the `out=` and `part=`
- * parsers. Portable C. */
+/* Text helpers the setup-line value parsers share: comma-separated items, the colon-separated tokens of each, and hex
+ * digits. Portable C. */
 #pragma once
 
 #include <string.h>
@@ -32,4 +32,14 @@ static inline const char *board_io_item_cut(const char *at, char *item, size_t s
     memcpy(item, at, length);
     item[length] = '\0';
     return at + length;
+}
+
+/* A hex digit's value, either case, or -1. */
+static inline int board_io_hex_digit(char digit)
+{
+    if (digit >= '0' && digit <= '9') {
+        return digit - '0';
+    }
+    digit = (char) (digit | 0x20);
+    return digit >= 'a' && digit <= 'f' ? digit - 'a' + 10 : -1;
 }

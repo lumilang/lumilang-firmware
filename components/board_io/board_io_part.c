@@ -13,17 +13,6 @@
 
 static bool is_digit(char symbol) { return symbol >= '0' && symbol <= '9'; }
 
-static int hex_digit(char symbol)
-{
-    if (is_digit(symbol)) {
-        return symbol - '0';
-    }
-    if ((symbol >= 'a' && symbol <= 'f') || (symbol >= 'A' && symbol <= 'F')) {
-        return (symbol | 0x20) - 'a' + 10;
-    }
-    return -1;
-}
-
 /* A decimal in low..high: an optional minus, 1-7 digits, no leading zero and no "-0". */
 static bool number_of(const char *token, long low, long high, int32_t *value)
 {
@@ -51,7 +40,7 @@ static int address_of(const char *token)
     if (strlen(token) != 4 || token[0] != '0' || (token[1] != 'x' && token[1] != 'X')) {
         return -1;
     }
-    int high = hex_digit(token[2]), low = hex_digit(token[3]);
+    int high = board_io_hex_digit(token[2]), low = board_io_hex_digit(token[3]);
     int address = high < 0 || low < 0 ? -1 : high * 16 + low;
     return address >= 0x08 && address <= 0x77 ? address : -1;
 }

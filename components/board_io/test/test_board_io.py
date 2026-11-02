@@ -321,7 +321,7 @@ POWER_TEST = COMPONENT / "test" / "test_board_io_power.c"
 def power_run(directory, name, source):
     """test_board_io_power.c over `source` as board_io_power.c: its exit code, or None where it does not build."""
     program = Path(directory) / name
-    built = subprocess.run(["cc", "-std=gnu11", "-Wall", "-Wextra", "-Werror", f"-I{COMPONENT / 'include'}", "-o", str(program),
+    built = subprocess.run(["cc", "-std=gnu11", "-Wall", "-Wextra", "-Werror", f"-I{COMPONENT / 'include'}", f"-I{COMPONENT}", "-o", str(program),
                             str(POWER_TEST), str(source)], capture_output=True, text=True)
     return subprocess.run([str(program)], capture_output=True, text=True).returncode if built.returncode == 0 else None
 
