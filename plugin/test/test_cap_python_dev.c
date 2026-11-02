@@ -693,8 +693,16 @@ static void case_http_example(void)
        "...and the cut one raises with its byte count, as the text says");
 }
 
+/* feed() runs in every step(), so a chunk is sent at once; the script's read of it is what an `ack` of stdin follows. */
+static bool first_chunk_read(void)
+{
+    return c.in_next > 0 || c.done[0];
+}
+
 static void case_upload(void)
 {
+    /* 2 MB through a loaded runner: a 12 s whole-request budget failed once on main (sent 0, acked 0); this case's own wait is 60 s. */
+    setenv("CAP_HTTPS_HOST_TIMEOUT_MS", "60000", 1);
     size_t size = 2u * 1024u * 1024u + 123u;
     uint8_t *data = malloc(size);
     for (size_t index = 0; index < size; index++) data[index] = (uint8_t) (index * 13 + 5);
@@ -710,11 +718,17 @@ static void case_upload(void)
     c.in_length = size;
     c.feeding = true;
     line("PYGO y1");
+    /* Two failures looked alike once on main ("sent 0, acked 0" after 12 s): the script never asked for its body, or the transfer was slow.
+     * This line tells them apart: the script reads its first chunk within 5 s of the start, or the run says so
+     * (sent 0: the test's step loop did not feed; sent > 0, acked 0: the script did not read). */
+    if (!run_until(first_chunk_read, 5000))
+        printf("  upload: no stdin chunk was acked within 5 s of PYGO (sent %zu, acked %ld, done '%s')\n", c.in_sent, c.in_next, c.done);
     ok(run_until(finished, 60000) && !strcmp(c.done, "ok"), "a 2 MB streamed upload ran (%s: %s; sent %zu, acked %ld)",
        c.done, c.done_detail, c.in_sent, c.in_next);
     char expected[128];
     snprintf(expected, sizeof expected, "200 b'%zu %s'", size, sha);
     ok(out_has(expected), "the server read every byte (%s)", expected);
+    unsetenv("CAP_HTTPS_HOST_TIMEOUT_MS");
     free(data);
 }
 

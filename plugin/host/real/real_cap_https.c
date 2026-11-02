@@ -73,12 +73,28 @@
 
 #include <curl/curl.h>
 #include <stdio.h>
+#include <stdlib.h>
 #include <string.h>
 #include <strings.h>
 
 #include "cap_tcp.h"
 
 #define CAP_HTTPS_HOST_TIMEOUT_MS 12000
+/* A host test that moves megabytes through a loaded runner may name a longer whole-request budget (the 2 MB dev upload did,
+ * and timed out at 12 s on main once); production values are the device's, this is only the host fake's. */
+#define CAP_HTTPS_HOST_TIMEOUT_VARIABLE "CAP_HTTPS_HOST_TIMEOUT_MS"
+
+static long host_timeout_ms(void)
+{
+    const char *named = getenv(CAP_HTTPS_HOST_TIMEOUT_VARIABLE);
+    if (!named) return CAP_HTTPS_HOST_TIMEOUT_MS;
+    char *rest = NULL;
+    long ms = strtol(named, &rest, 10);
+    if (rest != named && !*rest && ms > 0 && ms <= 600000) return ms;
+    fprintf(stderr, "cap_https: %s=%s is not 1..600000 ms; the host fake keeps %d ms\n", CAP_HTTPS_HOST_TIMEOUT_VARIABLE, named,
+            CAP_HTTPS_HOST_TIMEOUT_MS);
+    return CAP_HTTPS_HOST_TIMEOUT_MS;
+}
 
 static char s_why[80];
 
@@ -208,7 +224,7 @@ static esp_err_t build_easy(CURL *cli, const char *method, const char *url,
 {
     curl_easy_setopt(cli, CURLOPT_URL, url);
     curl_easy_setopt(cli, CURLOPT_HTTPHEADER, headers);
-    curl_easy_setopt(cli, CURLOPT_TIMEOUT_MS, (long) CAP_HTTPS_HOST_TIMEOUT_MS);
+    curl_easy_setopt(cli, CURLOPT_TIMEOUT_MS, host_timeout_ms());
     curl_easy_setopt(cli, CURLOPT_FOLLOWLOCATION, 0L);
     curl_easy_setopt(cli, CURLOPT_SSL_VERIFYPEER, 1L);
     curl_easy_setopt(cli, CURLOPT_SSL_VERIFYHOST, 2L);
