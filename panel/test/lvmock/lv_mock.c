@@ -921,6 +921,9 @@ lv_draw_sw_mask_res_t lv_draw_sw_mask_apply(void *masks[], lv_opa_t *mask_buf, i
 }
 
 void lv_draw_sw_mask_free_param(void *param) { (void) param; }
+static int s_mask_cleanups;
+void lv_draw_sw_mask_cleanup(void) { s_mask_cleanups++; }
+int lvmock_mask_cleanups(void) { return s_mask_cleanups; }
 
 void *lv_malloc(size_t n) { return malloc(n); }
 void lv_free(void *p) { free(p); }

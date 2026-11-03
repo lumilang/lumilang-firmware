@@ -151,6 +151,8 @@ void        lvmock_trace_dump(void);
 int lvmock_subtree(lv_obj_t *root);
 /* Objects created since the last lvmock_trace_reset(), ever - alive or not. */
 int lvmock_created(void);
+/* Times lv_draw_sw_mask_cleanup() ran, ever. */
+int lvmock_mask_cleanups(void);
 
 /* ------------------------------------------------------ the style switch -- */
 

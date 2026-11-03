@@ -993,6 +993,22 @@ static void a_sheet_render_leaves_the_screens_patch_recording(void)
     else passed();
 }
 
+/* A screen build drops the corner cache the last screen left in the pool; a sheet over a screen leaves it to that screen. @req CAP-10 */
+static void a_screen_drops_the_corner_cache_and_a_sheet_keeps_it(void)
+{
+    lumilang_report_t report;
+    world();
+    int before = lvmock_mask_cleanups();
+    lumilang_load(DOC, S_A, &report);
+    int by_screen = lvmock_mask_cleanups() - before;
+    lv_obj_t *sheet = lv_obj_create(lv_layer_top());
+    lumilang_load_into(sheet, DOC_EDITED, S_A, &report);
+    int by_sheet = lvmock_mask_cleanups() - before - by_screen;
+    start("a screen build drops the corner cache once, and a sheet over it does not");
+    if (by_screen != 1 || by_sheet != 0) broke("the screen dropped it %d times and the sheet %d times, not 1 and 0.", by_screen, by_sheet);
+    else passed();
+}
+
 /* A render reports how deep the document nests. @req DEV-21 */
 static void a_render_reports_its_depth(void)
 {
@@ -1251,6 +1267,7 @@ int main(void)
     a_patch_on_a_page_with_a_layer_does_not_rebuild();
     a_layer_goes_with_a_screen_somebody_else_deletes();
     a_sheet_render_leaves_the_screens_patch_recording();
+    a_screen_drops_the_corner_cache_and_a_sheet_keeps_it();
     a_render_reports_its_depth();
     a_refused_structural_patch_leaves_a_reason();
     a_state_patch_over_a_foreign_screen_is_refused();

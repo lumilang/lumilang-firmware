@@ -863,6 +863,7 @@ void lv_draw_sw_mask_radius_init(lv_draw_sw_mask_radius_param_t *param, const lv
 lv_draw_sw_mask_res_t lv_draw_sw_mask_apply(void *masks[], lv_opa_t *mask_buf, int32_t abs_x,
                                             int32_t abs_y, int32_t len);
 void lv_draw_sw_mask_free_param(void *param);
+void lv_draw_sw_mask_cleanup(void);   /* drops the circle cache; lv_mock.h counts the calls */
 
 /* The scratch row buffer line_fill_polygon() allocates only when `clip` is
  * active - real LVGL's own name, a plain malloc()/free() here (lv_mock.c). */
