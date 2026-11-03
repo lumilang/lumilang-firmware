@@ -33,6 +33,7 @@ import sys
 from lumilang_cc import run
 
 if __name__ == "__main__":
-    # the heap checks read lvglcmp's counting allocator (cmp_heap.c), which needs the allocator wrapped at link time
+    # the heap checks read lvglcmp's counting allocator (cmp_heap.c), which needs the allocator wrapped at link time;
+    # the page walk is counted in luminode_next() calls, wrapped the same way
     sys.exit(run("test_lumilang_algo", __doc__,
-                 cflags=["-Wl,--wrap=malloc,--wrap=calloc,--wrap=realloc,--wrap=free,--wrap=strdup"]))
+                 cflags=["-Wl,--wrap=malloc,--wrap=calloc,--wrap=realloc,--wrap=free,--wrap=strdup,--wrap=luminode_next"]))

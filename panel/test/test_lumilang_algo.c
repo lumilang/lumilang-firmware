@@ -530,6 +530,100 @@ static void pages_are_charged_the_dearest(void)
     esp_log_level_set(NULL, ESP_LOG_WARN);
 }
 
+/* The steps one load takes through a parent's children: every luminode_next() lumilang.c calls, counted by the wrapper that
+ * test_lumilang_algo.py links in (--wrap=luminode_next). It reads the work of a walk without a clock. */
+extern uint16_t __real_luminode_next(const luminode_doc_t *doc, uint16_t handle);
+static unsigned long s_walk_steps;
+
+uint16_t __wrap_luminode_next(const luminode_doc_t *doc, uint16_t handle)
+{
+    s_walk_steps++;
+    return __real_luminode_next(doc, handle);
+}
+
+static char crowd[1 << 18];
+
+/* One column of `plain` spacers and then `pages` spacers that are pages: all on KEY `page`, each on its own N, or each
+ * on a KEY of its own (`own_keys`, the dearest shape to walk). */
+static const char *crowd_of(int plain, int pages, bool own_keys)
+{
+    int at = snprintf(crowd, sizeof(crowd), "{\"lumilang\":1,\"root\":{\"type\":\"col\",\"children\":[");
+    for (int spacer = 0; spacer < plain; spacer++)
+        at += snprintf(crowd + at, sizeof(crowd) - (size_t) at, "%s{\"type\":\"spacer\"}", spacer ? "," : "");
+    for (int page = 0; page < pages; page++) {
+        char key[16];
+        if (own_keys) snprintf(key, sizeof(key), "p%d", page);
+        else snprintf(key, sizeof(key), "page");
+        at += snprintf(crowd + at, sizeof(crowd) - (size_t) at,
+                       "%s{\"type\":\"spacer\",\"hidden\":{\"expr\":\"%s != %d\"}}",
+                       page || plain ? "," : "", key, own_keys ? 0 : page);
+    }
+    snprintf(crowd + at, sizeof(crowd) - (size_t) at, "]}}");
+    return crowd;
+}
+
+/* What loading `doc` returns, and in `*steps` how many children it stepped past on the way. */
+static long crowd_load(const char *doc, unsigned long *steps)
+{
+    lumilang_report_t report;
+    s_walk_steps = 0;
+    long result = (long) lumilang_load_into(probe, doc, "{\"page\":5}", &report);
+    *steps = s_walk_steps;
+    return result;
+}
+
+/* #3794: a parent that holds a page asks every sibling about every page, so 800 pages took 322,000 reads to admit and
+ * 1,600 four times that. A parent with a page and more than LUMILANG_PAGE_KIDS_MAX children is refused at its first page,
+ * before the pages are walked, said (F189) and counted; at the limit the pages are admitted, their walk bounded. @req CAP-1 */
+static void a_crowded_parent_is_refused_before_its_pages_are_walked(void)
+{
+    world(480, 320, 150, "rect");
+    const int cap = LUMILANG_PAGE_KIDS_MAX;
+    unsigned long steps, steps_800, steps_1600;
+    unsigned counted = lumilang_guard().pages_refused;
+
+    ok_eq(cap, 128, "the limit these documents are built around");
+    esp_log_level_set(NULL, ESP_LOG_NONE);
+    lumilang_set_max_nodes(2000);
+    lvmock_pool(POOL_TOTAL, 256);
+
+    /* At the limit: admitted and not counted, and the walk is bounded by the limit squared (the dearest shape reads
+     * 1.5 times that, with a few steps a child for everything else the load does). */
+    ok_eq(crowd_load(crowd_of(0, cap, false), &steps), ESP_OK, "128 pages on one KEY are admitted");
+    ok(steps > 0 && steps < 4ul * cap * cap, "and walked in a bounded number of steps");
+    ok_eq(crowd_load(crowd_of(0, cap, true), &steps), ESP_OK, "128 pages on a KEY each are admitted");
+    ok(steps > 0 && steps < 4ul * cap * cap, "and walked in a bounded number of steps too");
+    ok_eq(crowd_load(crowd_of(cap - 1, 1, false), &steps), ESP_OK, "a page among 127 other children is admitted");
+    ok_eq(crowd_load(crowd_of(cap + 22, 0, false), &steps), ESP_OK, "150 children with no page are not limited by it");
+    ok_eq((long) (lumilang_guard().pages_refused - counted), 0, "none of those is counted");
+
+    /* One over: refused, whichever of its children is the page, and counted. */
+    ok_eq(crowd_load(crowd_of(0, cap + 1, false), &steps), ESP_ERR_INVALID_SIZE, "129 pages are refused");
+    ok_eq(crowd_load(crowd_of(cap, 1, false), &steps), ESP_ERR_INVALID_SIZE, "so is one page among 128 other children");
+    ok_eq((long) (lumilang_guard().pages_refused - counted), 2, "each refusal is counted");
+
+    /* The stress documents: refused, and twice the pages take no more than twice the steps (none at all while the pages
+ * are not walked; the walk took four times as many for twice the pages, 322,000 and 1,284,000 on one KEY). */
+    for (int own_keys = 0; own_keys < 2; own_keys++) {
+        counted = lumilang_guard().pages_refused;
+        ok_eq(crowd_load(crowd_of(0, 800, own_keys), &steps_800), ESP_ERR_INVALID_SIZE,
+              own_keys ? "800 pages on a KEY each are refused" : "800 pages on one KEY are refused");
+        ok_eq(crowd_load(crowd_of(0, 1600, own_keys), &steps_1600), ESP_ERR_INVALID_SIZE,
+              own_keys ? "1,600 pages on a KEY each are refused" : "1,600 pages on one KEY are refused");
+        ok_eq((long) (lumilang_guard().pages_refused - counted), 2, "both are counted");
+        printf("  pages: %lu steps for 800, %lu for 1,600\n", steps_800, steps_1600);
+        ok(steps_1600 < 3 * steps_800 + cap, "and their pages are never walked: twice the pages, under three times the steps");
+    }
+
+    /* Refused for its crowd first, and not at the node ceiling, which a document without a page meets. */
+    lumilang_set_max_nodes(8);
+    ok_eq(crowd_load(crowd_of(cap + 22, 1, false), &steps), ESP_ERR_INVALID_SIZE, "a crowded parent is refused for that, before the node ceiling");
+    ok_eq(crowd_load(crowd_of(cap + 22, 0, false), &steps), ESP_ERR_NO_MEM, "and the same children with no page meet the ceiling");
+
+    lumilang_set_max_nodes(0);
+    esp_log_level_set(NULL, ESP_LOG_WARN);
+}
+
 static void what_a_list_is_charged(void)
 {
     world(480, 320, 150, "rect");
@@ -2477,6 +2571,7 @@ int main(void)
     what_a_grid_cell_is_charged();
     what_a_list_is_charged();
     pages_are_charged_the_dearest();
+    a_crowded_parent_is_refused_before_its_pages_are_walked();
     what_the_measured_documents_are_charged();
     the_reserve_is_held_back();
     the_drag_threshold_is_millimetres();
