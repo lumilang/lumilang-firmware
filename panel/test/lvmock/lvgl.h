@@ -983,6 +983,8 @@ static inline int32_t lv_obj_get_ext_draw_size(const lv_obj_t *o) { (void) o; re
 static inline int32_t lv_obj_get_style_flex_main_place(const lv_obj_t *o, lv_part_t p) { (void) o; (void) p; return 0; }   // namecheck: ok LVGL's own API, as the mock declares it
 static inline int32_t lv_obj_get_style_flex_cross_place(const lv_obj_t *o, lv_part_t p) { (void) o; (void) p; return 0; }   // namecheck: ok LVGL's own API, as the mock declares it
 static inline int32_t lv_obj_get_style_flex_track_place(const lv_obj_t *o, lv_part_t p) { (void) o; (void) p; return 0; }   // namecheck: ok LVGL's own API, as the mock declares it
+static inline void lv_obj_set_style_flex_cross_place(lv_obj_t *o, lv_flex_align_t v, lv_style_selector_t s) { (void) o; (void) v; (void) s; }   // namecheck: ok LVGL's own API, as the mock declares it
+static inline void lv_obj_set_style_flex_track_place(lv_obj_t *o, lv_flex_align_t v, lv_style_selector_t s) { (void) o; (void) v; (void) s; }   // namecheck: ok LVGL's own API, as the mock declares it
 static inline int32_t lv_obj_get_style_max_width(const lv_obj_t *o, lv_part_t p) { (void) o; (void) p; return LV_COORD_MAX; }   // namecheck: ok LVGL's own API, as the mock declares it
 static inline int32_t lv_obj_get_style_max_height(const lv_obj_t *o, lv_part_t p) { (void) o; (void) p; return LV_COORD_MAX; }   // namecheck: ok LVGL's own API, as the mock declares it
 static inline int32_t lv_obj_get_style_pad_column(const lv_obj_t *o, lv_part_t p) { (void) o; (void) p; return 0; }   // namecheck: ok LVGL's own API, as the mock declares it
