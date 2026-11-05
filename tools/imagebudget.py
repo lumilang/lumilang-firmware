@@ -125,17 +125,22 @@ def compare(target, measured, baseline):
     return failures, warnings, rows
 
 
+def budget_lines(body):
+    """The `Budget:` lines of a pull request body: each declares one raised figure."""
+    return [line.strip() for line in (body or "").splitlines() if line.strip().lower().startswith("budget:")]
+
+
 def raised_without_reason(baseline, base_baseline, body):
     """Figures this change raised: each needs a register id in its `why` and a `Budget:` body line naming it."""
     known, failures = register_ids(), []
-    budget_lines = [line for line in (body or "").splitlines() if line.strip().lower().startswith("budget:")]
+    declared = budget_lines(body)
     for key, (value, why) in sorted(baseline.items()):
         before = base_baseline.get(key)
         if before is None or value <= before[0]:
             continue
         if not any(found in known for found in REGISTER_ID.findall(why)) or why == before[1]:
             failures.append(f"{key} raised {value - before[0]:+} B: its `why` must be new and name a register id")
-        named = [line for line in budget_lines if key in line and any(found in known for found in REGISTER_ID.findall(line))]
+        named = [line for line in declared if key in line and any(found in known for found in REGISTER_ID.findall(line))]
         if not named:
             failures.append(f"{key} raised {value - before[0]:+} B: the PR body needs a line "
                             f"`Budget: {key} {value - before[0]:+} B <ID> <what it buys>`")
