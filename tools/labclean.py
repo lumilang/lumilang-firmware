@@ -139,13 +139,22 @@ def dead_records(repo=ROOT):
     return out
 
 
+def recorded(tree):
+    """True when `tree` is a worktree some repository still records: a kept localgate lane of any clone on this pod."""
+    try:
+        return Path((Path(tree) / ".git").read_text().split(":", 1)[1].strip()).is_dir()
+    except (OSError, IndexError):
+        return False
+
+
 def orphan_trees(repo=ROOT):
     """localgate checkouts older than ten minutes that no live worktree record owns."""
     r = subprocess.run(["git", "-C", str(repo), "worktree", "list", "--porcelain"], capture_output=True, text=True, check=True)
     live = [ln.split(" ", 1)[1] for ln in r.stdout.splitlines() if ln.startswith("worktree ")]
     where = {scratch_dir() or tempfile.gettempdir(), tempfile.gettempdir()}
     return [d for w in where for d in Path(w).glob("localgate-*")
-            if d.is_dir() and time.time() - d.stat().st_mtime > 600 and not any(x.startswith(str(d.resolve())) for x in live)]
+            if d.is_dir() and time.time() - d.stat().st_mtime > 600 and not any(x.startswith(str(d.resolve())) for x in live)
+            and not recorded(d)]
 
 
 def prune_worktrees(repo=ROOT):
