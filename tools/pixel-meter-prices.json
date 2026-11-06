@@ -1,0 +1,43 @@
+{
+ "unit": "host x86-64 instructions (callgrind Ir) of a first draw at 480x320 in 40-line bands; a pixel, a call, a refresh",
+ "price": {
+  "px_kernel": 159.138,
+  "px_poly": 23.385,
+  "px_image": 14.899,
+  "px_blend": 0.0,
+  "call_lvgl": 2826.41,
+  "call_poly": 4163.895,
+  "call_kernel": 0.0,
+  "draw": 859508.115
+ },
+ "fit": {
+  "documents": 368,
+  "fitted": 229,
+  "held_out": 139,
+  "split": "every third document by the sha1 of its name",
+  "held_out_median": 0.185,
+  "held_out_p90": 0.696,
+  "held_out_worst": 1.791,
+  "explained": 0.708,
+  "fixed_share": 0.071
+ },
+ "frame_instr": 2500000,
+ "chip": {
+  "esp32c3": {
+   "per_host_ir": 1.296,
+   "documents": 9,
+   "p10": 1.06,
+   "p90": 1.513,
+   "estimate_median_error": 0.218,
+   "estimate_worst_error": 0.554
+  },
+  "esp32s3": {
+   "per_host_ir": 0.918,
+   "documents": 10,
+   "p10": 0.868,
+   "p90": 0.953,
+   "estimate_median_error": 0.178,
+   "estimate_worst_error": 0.496
+  }
+ }
+}

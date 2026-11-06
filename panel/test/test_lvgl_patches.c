@@ -398,6 +398,64 @@ static void join_slack(void)
     lv_display_set_default(was);
 }
 
+#if LUMILANG_PIXEL_METER
+/* 0020 (MEA-8): each blend call adds its area and one call to the slots of its kind, and only that. The slots are lumilang_debug.h's
+ * lumilang_pixel_kind_t, which the engine reads and zeroes each refresh. */
+extern uint64_t lv_pixel_meter_px[8], lv_pixel_meter_calls[8];
+extern uint8_t lv_pixel_meter_hint;
+enum { PM_FLAT, PM_BLEND, PM_MASKED, PM_KERNEL, PM_POLY, PM_IMAGE, PM_TEXT, PM_OTHER };
+
+static void pixel_meter_frame(lv_obj_t *screen)
+{
+    memset(lv_pixel_meter_px, 0, sizeof lv_pixel_meter_px);
+    memset(lv_pixel_meter_calls, 0, sizeof lv_pixel_meter_calls);
+    frame(screen);
+}
+
+static void pixel_meter_box(lv_obj_t *screen, lv_opa_t opacity, int32_t radius)
+{
+    lv_obj_t *box = lv_obj_create(screen);
+    lv_obj_remove_style_all(box);
+    lv_obj_set_pos(box, 20, 10);
+    lv_obj_set_size(box, 100, 50);
+    lv_obj_set_style_bg_color(box, lv_color_hex(0xFF0000), 0);
+    lv_obj_set_style_bg_opa(box, opacity, 0);
+    lv_obj_set_style_radius(box, radius, 0);
+}
+
+static void pixel_meter(lv_obj_t *screen)
+{
+    lv_obj_clean(screen);
+    lv_obj_set_style_bg_color(screen, lv_color_white(), 0);
+    lv_obj_set_style_bg_opa(screen, LV_OPA_COVER, 0);
+    pixel_meter_frame(screen);
+    uint64_t page = lv_pixel_meter_px[PM_FLAT], page_calls = lv_pixel_meter_calls[PM_FLAT];
+    expect(page == W * H && page_calls == 1, "a blank page is one flat call of its W x H pixels");
+    pixel_meter_box(screen, LV_OPA_COVER, 0);
+    pixel_meter_frame(screen);
+    expect(lv_pixel_meter_px[PM_FLAT] == page + 5000 && lv_pixel_meter_calls[PM_FLAT] == page_calls + 1, "an opaque 100x50 box adds 5,000 flat pixels in one call");
+    pixel_meter_box(screen, LV_OPA_COVER, 0);
+    pixel_meter_frame(screen);
+    expect(lv_pixel_meter_px[PM_FLAT] == page + 10000 && lv_pixel_meter_calls[PM_FLAT] == page_calls + 2, "a second box over it adds 5,000 more: the covered pixels count twice");
+    lv_obj_clean(screen);
+    pixel_meter_box(screen, LV_OPA_50, 0);
+    pixel_meter_frame(screen);
+    expect(lv_pixel_meter_px[PM_BLEND] == 5000 && lv_pixel_meter_calls[PM_BLEND] == 1 && lv_pixel_meter_px[PM_FLAT] == page, "a translucent box is 5,000 blend pixels, no flat ones");
+    lv_obj_clean(screen);
+    pixel_meter_box(screen, LV_OPA_COVER, 12);
+    pixel_meter_frame(screen);
+    expect(lv_pixel_meter_px[PM_FLAT] + lv_pixel_meter_px[PM_MASKED] == page + 5000 && lv_pixel_meter_px[PM_MASKED] > 0,
+           "a rounded box is its 5,000 pixels, those of its corner rows masked");
+    lv_obj_clean(screen);
+    pixel_meter_box(screen, LV_OPA_COVER, 0);
+    lv_pixel_meter_hint = PM_KERNEL + 1;   /* a caller naming its blends: the draw below is counted as the kernel's */
+    pixel_meter_frame(screen);
+    lv_pixel_meter_hint = 0;
+    expect(lv_pixel_meter_px[PM_KERNEL] == page + 5000 && lv_pixel_meter_px[PM_FLAT] == 0, "a hint files every blend under its kind");
+    lv_obj_clean(screen);
+}
+#endif
+
 int main(void)
 {
     lv_init();
@@ -412,6 +470,9 @@ int main(void)
     masked_opacity_words();
     style_cache_read_back(lv_screen_active());
     join_slack();
+#if LUMILANG_PIXEL_METER
+    pixel_meter(lv_screen_active());
+#endif
 
     for (int i = 0; i < IMG * IMG; i++)
         pixels[i] = 0xF800; /* red */

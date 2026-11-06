@@ -1,0 +1,96 @@
+lvgl 9.6: a build that asks for it counts the pixels each software blend call writes, by kind of draw, and the area flushed
+
+With LUMILANG_PIXEL_METER, lv_draw_sw_blend() adds one call and the area it is about to blend to the slots of the
+kind of draw: flat (an opaque fill), blend (alpha, a gradient), masked (through a mask: the area is an upper bound),
+image, text, other (a layer composited), or the kind a caller sets in lv_pixel_meter_hint for the blends it asks of
+LVGL; call_flush_cb() adds the area it hands the flush callback. One add a call, never a pixel, and no event is
+registered (that would take pool bytes). The engine reads and zeroes the slots each refresh (lumilang_pixel_meter, MEA-8).
+A host-tier patch: plugin/host/harness.py adds it to the firmware's with the flag, so a board build never applies it
+and its LVGL is what it was. Not reported upstream (display-fleet MEA-8).
+
+--- a/src/draw/sw/blend/lv_draw_sw_blend.c
++++ b/src/draw/sw/blend/lv_draw_sw_blend.c
+@@ -61,6 +61,46 @@
+  *  STATIC VARIABLES
+  **********************/
+ 
++#if defined(LUMILANG_PIXEL_METER) && LUMILANG_PIXEL_METER
++/* The pixel meter (display-fleet MEA-8): each call of lv_draw_sw_blend() adds one call and its area to the slots of its
++ * kind, by one add and never a pixel. Kinds, as lumilang_debug.h's lumilang_pixel_kind_t: 0 flat, 1 blend, 2 masked (an upper
++ * bound: the area, not the pixels the mask lets through), 3 kernel, 4 poly, 5 image, 6 text, 7 other. The engine zeroes
++ * and reads them each refresh, with the flushed area beside them. `hint` is 0, or 1 + the kind a caller names for the blends it asks of LVGL. */
++uint64_t lv_pixel_meter_px[8];
++uint64_t lv_pixel_meter_calls[8];
++uint64_t lv_pixel_meter_flushed;   /* the area lv_refr.c handed the flush callback */
++uint8_t lv_pixel_meter_hint;
++
++static void pixel_meter_blend(const lv_draw_task_t * t, const lv_draw_sw_blend_dsc_t * dsc, const lv_area_t * area)
++{
++    uint8_t cat;
++    if(lv_pixel_meter_hint) cat = (uint8_t)(lv_pixel_meter_hint - 1);
++    else {
++        switch(t->type) {
++            case LV_DRAW_TASK_TYPE_LETTER:
++            case LV_DRAW_TASK_TYPE_LABEL:
++                cat = 6;
++                break;
++            case LV_DRAW_TASK_TYPE_IMAGE:
++                cat = 5;
++                break;
++            case LV_DRAW_TASK_TYPE_LAYER:
++                cat = 7;
++                break;
++            default:
++                if(dsc->mask_buf && dsc->mask_res != LV_DRAW_SW_MASK_RES_FULL_COVER) cat = 2;
++                else cat = (!dsc->src_buf && dsc->opa == LV_OPA_COVER) ? 0 : 1;
++                break;
++        }
++    }
++    lv_pixel_meter_px[cat] += (uint64_t) lv_area_get_size(area);
++    lv_pixel_meter_calls[cat]++;
++}
++#define PIXEL_METER(t, dsc, area) pixel_meter_blend(t, dsc, area)
++#else
++#define PIXEL_METER(t, dsc, area) ((void)0)
++#endif
++
+ /**********************
+  *      MACROS
+  **********************/
+@@ -84,6 +124,7 @@
+ 
+     lv_draw_sw_blend_handler_t handler = lv_draw_sw_get_blend_handler(layer->color_format);
+     if(handler) {
++        PIXEL_METER(t, dsc, &blend_area);
+         handler(t, dsc);
+         LV_PROFILER_DRAW_END;
+         return;
+@@ -113,6 +154,7 @@
+                                  (blend_area.x1 - dsc->mask_area->x1);
+         }
+ 
++        PIXEL_METER(t, dsc, &blend_area);
+         lv_draw_sw_blend_color(layer->color_format, &fill_dsc);
+     }
+     else {
+@@ -164,6 +206,7 @@
+         image_dsc.dest_buf = lv_draw_layer_go_to_xy(layer, blend_area.x1 - layer->buf_area.x1,
+                                                     blend_area.y1 - layer->buf_area.y1);
+ 
++        PIXEL_METER(t, dsc, &blend_area);
+         lv_draw_sw_blend_image(layer->color_format, &image_dsc);
+     }
+     LV_PROFILER_DRAW_END;
+--- a/src/core/lv_refr.c
++++ b/src/core/lv_refr.c
+@@ -1552,6 +1552,10 @@
+         .y2 = area->y2 + disp->offset_y
+     };
+ 
++#if defined(LUMILANG_PIXEL_METER) && LUMILANG_PIXEL_METER
++    extern uint64_t lv_pixel_meter_flushed;   /* the area handed to the flush callback, summed (display-fleet MEA-8) */
++    lv_pixel_meter_flushed += (uint64_t) lv_area_get_size(&offset_area);
++#endif
+     lv_display_send_event(disp, LV_EVENT_FLUSH_START, &offset_area);
+ 
+     /*

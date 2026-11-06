@@ -1609,6 +1609,10 @@ static __attribute__((noinline)) void ph_patch(const char *state, const char *pa
 }
 
 static int64_t s_ph_ms;
+#if LUMILANG_PIXEL_METER
+static lumilang_pixel_meter_draw_t s_patch_draw_pixels;   /* the pixel meter's draw of the patch's first redraw (MEA-8) */
+static bool s_patch_draw_seen;
+#endif
 
 /* One board-loop pass 33 ms on; its time, negative when it drew nothing. */
 static int64_t ph_frame(void)
@@ -1619,6 +1623,12 @@ static int64_t ph_frame(void)
     int64_t t0 = ph_ns();
     lv_timer_handler();
     int64_t ns = ph_ns() - t0;
+#if LUMILANG_PIXEL_METER
+    if (s_ph_tag == 2 && !s_patch_draw_seen && s_ph_flushes != was) {   /* the first settle frame that drew: the patch's redraw */
+        s_patch_draw_pixels = lumilang_pixel_meter()->last;
+        s_patch_draw_seen = true;
+    }
+#endif
     inv_frame(s_ph_tag, s_ph_flushes - was);
     ph_fold();
     return s_ph_flushes != was ? ns : -ns - 1;
@@ -1696,6 +1706,9 @@ static int run_phases(const render_opts_t *o)
     int n = o->phases < PH_MAX ? o->phases : PH_MAX;
     lumilang_report_t rep = { 0 };
     lv_display_set_flush_cb(s_disp, flush_none);
+#if LUMILANG_PIXEL_METER
+    s_patch_draw_seen = false;
+#endif
     inv_open();
     heap_mark();
     lumilang_keys_debug_verify(o->keys);   /* --keys-verify: what each patch passed over, read anyway and counted */
@@ -1750,6 +1763,12 @@ static int run_phases(const render_opts_t *o)
     uint32_t skipped, missed;
     lumilang_keys_debug_counts(&skipped, &missed);
     if (o->keys) printf(",\"keys\":{\"skipped\":%u,\"missed\":%u}", (unsigned) skipped, (unsigned) missed);
+#if LUMILANG_PIXEL_METER   /* the pixel meter: the draw, a patch's first redraw and the rest (lumilang_debug.h, MEA-8) */
+    static char px_json[4096];
+    if (lumilang_pixel_meter_json(lumilang_pixel_meter(), px_json, sizeof px_json)) printf(",\"pixel_meter\":%s", px_json);
+    if (s_patch_draw_seen && lumilang_pixel_meter_draw_json(&s_patch_draw_pixels, lumilang_pixel_meter()->screen_px, 1, px_json, sizeof px_json))
+        printf(",\"pixel_meter_patch\":%s", px_json);
+#endif
     if (s_ph_hash) printf(",\"hash\":\"%016llx\"", (unsigned long long) s_ph_fnv);
     printf("}\n");
     fflush(stdout);
@@ -1988,6 +2007,17 @@ uint8_t *lumilang_fb(void)
 {
     return s_rgb;
 }
+
+#if LUMILANG_PIXEL_METER
+/* The pixel meter as JSON (lumilang_pixel_meter_json(): the keys lumilang_debug.h names), NUL-terminated, valid until the next
+ * call; for a page or the MCP server to forward as it is. @req MEA-8 */
+__attribute__((export_name("lumilang_pixel_meter_text")))
+const char *lumilang_pixel_meter_text(void)
+{
+    static char json[4096];
+    return lumilang_pixel_meter_json(lumilang_pixel_meter(), json, sizeof json) ? json : "{}";
+}
+#endif
 
 __attribute__((export_name("lumilang_fb_dirty")))
 int32_t *lumilang_fb_dirty(void)

@@ -47,6 +47,7 @@ THEME = ENGINE / "theme"
 HOST = ROOT / "plugin" / "host"
 sys.path.insert(0, str(HOST))
 
+os.environ["LUMILANG_PIXEL_METER"] = "0"   # @req MEA-8: what this measures or ships is a board's code, without the pixel meter
 import harness  # noqa: E402
 
 # Everything that is neither arm. Both binaries carry all of it, identically,
