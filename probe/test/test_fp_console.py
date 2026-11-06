@@ -18,6 +18,7 @@ The recorded probe runs (runs/, fp_runs/) are real boards' consoles and are held
 
 @req HW-34 @req CLD-81 @req HW-96 @req WEB-40 @req SEC-24
 """
+import fcntl
 import json
 import os
 import re
@@ -64,9 +65,19 @@ def run(exe, *args):
     return subprocess.run([str(exe), *args], capture_output=True, text=True, check=True).stdout
 
 
-def parse_js(texts):
-    out = subprocess.run(["node", str(HERE / "fp_console.mjs"), str(PKG)], input=json.dumps(texts),
-                         capture_output=True, text=True, check=True).stdout
+def node_json(payload, *args):
+    """fp_console.mjs's JSON for `payload`, through a 4 KiB pipe: a node that exits with output still queued is cut there, as a runner's shrunk pipes cut it at 8 and 16 KiB."""
+    with tempfile.TemporaryFile("w+") as payload_file:
+        payload_file.write(json.dumps(payload))
+        payload_file.seek(0)
+        read_end, write_end = os.pipe()
+        fcntl.fcntl(write_end, fcntl.F_SETPIPE_SZ, 4096)
+        child = subprocess.Popen(["node", str(HERE / "fp_console.mjs"), str(PKG), *args], stdin=payload_file, stdout=write_end)
+        os.close(write_end)
+        with os.fdopen(read_end, "rb") as reader:
+            out = reader.read()
+    if child.wait():
+        raise subprocess.CalledProcessError(child.returncode, child.args)
     return json.loads(out)
 
 
@@ -77,10 +88,10 @@ def parse_py(texts):
 
 
 def parse_both(texts, fails, what):
-    js, py = parse_js(texts), parse_py(texts)
-    for i, (a, b) in enumerate(zip(js, py)):
-        if a != b:
-            fails.append(f"{what}[{i}]: the JavaScript parser and the Python twin disagree")
+    js, python = node_json(texts), parse_py(texts)
+    for index, (from_js, from_python) in enumerate(zip(js, python)):
+        if from_js != from_python:
+            fails.append(f"{what}[{index}]: the JavaScript parser and the Python twin disagree")
             break
     return js
 
@@ -247,9 +258,7 @@ def check_inventory(fails):
     records = {path.name: json.loads(fp_lines(path.read_text())[-1]) for path in sorted((PKG / "fixtures" / "golden").glob("*.console"))
                if fp_lines(path.read_text()) and not path.name.startswith("lumip_host")}
     names = [name for name, record in records.items() if record.get("pins")]
-    out = subprocess.run(["node", str(HERE / "fp_console.mjs"), str(PKG), "inventory"], input=json.dumps([records[name] for name in names]),
-                         capture_output=True, text=True, check=True).stdout
-    for name, from_js in zip(names, json.loads(out)):
+    for name, from_js in zip(names, node_json([records[name] for name in names], "inventory")):
         record = records[name]
         wanted = {entry.split("=")[0] for entry in record["pins"].split()}
         pairs = {(pair["sda"], pair["scl"]) for pair in record.get("i2c", [])}
