@@ -3,6 +3,7 @@
 
 No compiler, no git history, no network: the renderer is a function and the history a list.  @req MEA-1
 """
+import json
 import sys
 import tempfile
 import unittest
@@ -166,11 +167,12 @@ class Ratchet(unittest.TestCase):
         self.assertEqual(got["f~fixture/480x320/heap_peak"], 3)
         self.assertEqual((len(got), bad), (6, {"r/480x320": "refused"}))
 
-    def test_verify_wants_the_csv_row_the_baseline_came_from(self):
-        base = {"figures": {"a/480x320/heap_live": 6}}
-        rows = [row("c", "d", doc="a", heap_live="6")]
-        self.assertEqual(mh.disagreements(base, rows), [])
-        self.assertEqual(len(mh.disagreements(base, [row("c", "d", doc="a", heap_live="7")])), 1)
+    def test_verify_wants_the_baseline_to_cover_the_csv_rows(self):
+        base = {"figures": {"a/480x320/heap_live": 600}}
+        self.assertEqual(mh.disagreements(base, [row("c", "d", doc="a", heap_live="600")]), [])
+        self.assertEqual(mh.disagreements(base, [row("c", "d", doc="a", heap_live="605")]), [])   # inside the tolerance
+        self.assertEqual(len(mh.disagreements(base, [row("c", "d", doc="a", heap_live="900")])), 1)   # a raise not recorded
+        self.assertEqual(mh.disagreements(base, [row("c", "d", doc="a", heap_live="300")]), [])   # a saving: the scheduled run's
         self.assertEqual(len(mh.disagreements(base, [])), 1)
 
     def test_a_pr_row_is_found_by_content_not_commit(self):
@@ -208,6 +210,40 @@ class Saving(unittest.TestCase):
 
     def test_nothing_moved_lowers_nothing(self):
         self.assertEqual(self.judged(dict(self.BASE)), ([], False))
+
+
+class Recording(unittest.TestCase):
+    """A pull request records what grew, the scheduled run what saved; neither touches the other's figures or `measured_at`."""
+    BASE = {"measured_at": "old", "tolerance": {"rel": 0.005, "abs": 16},
+            "figures": {"a/b/heap_live": 10000, "c/b/heap_live": 10000, "d/b/heap_live": 10000, "e/b/heap_live": 10000,
+                        "f/b/heap_live": 10000}}
+    NOW = {"a/b/heap_live": 10400, "c/b/heap_live": 9000, "d/b/heap_live": 10040, "e/b/heap_live": 10000, "g/b/heap_live": 5}
+
+    def test_a_pull_request_records_growth_the_new_and_the_vanished_only(self):
+        got = mh.baseline_with(self.BASE, self.NOW, mh.RAISES)
+        self.assertEqual(got["figures"], {"a/b/heap_live": 10400, "c/b/heap_live": 10000, "d/b/heap_live": 10000,
+                                          "e/b/heap_live": 10000, "g/b/heap_live": 5})   # c saved, d moved inside, f gone
+        self.assertEqual((got["measured_at"], got["tolerance"]), ("old", self.BASE["tolerance"]))
+
+    def test_the_scheduled_run_records_the_saving_only(self):
+        got = mh.baseline_with(self.BASE, {"a/b/heap_live": 10400, "c/b/heap_live": 9000, "d/b/heap_live": 10040}, mh.SAVINGS)
+        self.assertEqual(got["figures"]["c/b/heap_live"], 9000)
+        self.assertEqual([got["figures"][figure] for figure in ("a/b/heap_live", "d/b/heap_live", "e/b/heap_live")], [10000] * 3)
+        self.assertEqual(got["measured_at"], "old")
+
+    def test_a_pull_request_baseline_fails_a_regression_and_holds_a_saving(self):
+        with tempfile.TemporaryDirectory() as scratch:
+            path = Path(scratch, "baseline.json")
+            mh.write_document(self.BASE, path)
+            rows = [row("new", "d", doc=doc, board="b", pool_high_water="1", heap_live=str(live), heap_peak="1")
+                    for doc, live in (("a", 10400), ("c", 9000))]
+            mh.write_recorded(rows, "new", type("Args", (), {"baseline_file": str(path), "all": False}))
+            after = json.loads(path.read_text())
+            self.assertEqual((after["figures"]["a/b/heap_live"], after["figures"]["c/b/heap_live"], after["measured_at"]),
+                             (10400, 10000, "old"))
+            mh.write_recorded(rows, "new", type("Args", (), {"baseline_file": str(path), "all": True}))
+            self.assertEqual(json.loads(path.read_text())["measured_at"], "new")
+            self.assertTrue(mh.blocking(mh.ratchet(self.BASE["figures"], {"a/b/heap_live": 10400}, self.BASE["tolerance"]), {}))
 
 
 class ContentKey(unittest.TestCase):

@@ -1,7 +1,7 @@
 {
  "budget": {"need": 150, "accepts": 60, "note": 150, "total": 800, "lines": 16},
  "entries": {
-  "CI-9": {"total": 1623, "lines": 34, "hash": "490101edda"},
+  "CI-9": {"total": 1623, "lines": 34, "hash": "490101edda", "approved": "CI-9 is edited for the nightly report and the performance gates, trimming it is its own change, 2026-11-05, #3741"},
   "PLG-73": {"need": 193, "note": 328, "hash": "7e173bea06"},
   "WEB-12": {"accepts": [177, 139, 138, 124, 103, 93, 80, 74, 67, 64], "hash": "1d6ac47f8a"}
  }

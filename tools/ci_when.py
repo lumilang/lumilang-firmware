@@ -1,8 +1,8 @@
 #!/usr/bin/env python3
 """ci_when - run a command only when the pull request changed a path it reads, or its own step. @req CI-12
 
-    python3 tools/ci_when.py [--base SHA] [--step JOB/NAME [--traced]] PATH... -- COMMAND...
-    python3 tools/ci_when.py [--base SHA] --step JOB/NAME --traced --check     a script's first line
+    python3 tools/ci_when.py [--performance] [--base SHA] [--step JOB/NAME [--traced]] PATH... -- COMMAND...
+    python3 tools/ci_when.py [--performance] [--base SHA] --step JOB/NAME --traced --check     a script's first line
 
 PATH is a prefix. $CI_BASE_SHA is the base when --base is absent; with neither (a push, a lab), an
 unreadable diff, a changed PATH, or an edit of the build.yml step JOB/NAME (a `parallel:` member too),
@@ -13,6 +13,10 @@ a step it has none for runs, and says so (`localgate.py selftest` fails on it). 
 exits 0 when the step must run, an error included, and 1, having said why, when it need not, so a script
 can start `ci_when.py ... --check || exit 0`. A pull request event's base.sha is read as the commit its
 merge commit at HEAD was built on (`merged_onto`).
+--performance marks a performance gate (a cost ratchet, a benchmark bound): a pull request carrying the label
+`run-perf-gates` when it was pushed runs it whatever the diff, and so does a push, a scheduled run and a dispatch
+(whatever --base says); otherwise the diff decides, as for any step. A decision that crashes runs the step, says so,
+and for --check exits 0: a crash is never read as a skip (CI-12).
 """
 import argparse
 import json
@@ -23,6 +27,8 @@ import sys
 from pathlib import Path
 
 WORKFLOW = ".github/workflows/build.yml"
+PERFORMANCE_LABEL = "run-perf-gates"
+FULL_RUN_EVENTS = ("push", "schedule", "workflow_dispatch")   # a performance gate runs on every one of these
 
 
 def merged_onto(base):
@@ -94,8 +100,29 @@ def skip_reason(base, paths, step, traced=False):
     return f"this change touches {reads}" + (f" and leaves the step {step} as it was" if step else "")
 
 
+def performance_wanted():
+    """Why a performance gate runs whatever the diff, or "": a push, a scheduled run or a dispatch, a pull request labelled
+    run-perf-gates when pushed, or one whose labels cannot be read."""
+    event = os.environ.get("GITHUB_EVENT_NAME", "")
+    if event in FULL_RUN_EVENTS:
+        return f"a {event} run runs every performance gate"
+    if event != "pull_request":
+        return ""
+    try:
+        labels = json.loads(Path(os.environ["GITHUB_EVENT_PATH"]).read_text())["pull_request"]["labels"]
+        named = {label["name"] for label in labels}
+    except (KeyError, OSError, ValueError, TypeError):
+        return "the pull request's labels could not be read"
+    return f"the pull request carries the {PERFORMANCE_LABEL} label" if PERFORMANCE_LABEL in named else ""
+
+
 def gate_reason(options, check):
     """skip_reason, "" with no base; under --check an error is "" too, since `|| exit 0` would read it as a skip."""
+    if options.performance:
+        wanted = performance_wanted()
+        if wanted:
+            print(f"ci_when: {wanted}", file=sys.stderr)
+            return ""
     if not options.base:
         return ""
     try:
@@ -115,10 +142,21 @@ def parse(argv):
     parser.add_argument("--base", default=os.environ.get("CI_BASE_SHA", ""))
     parser.add_argument("--step", default="")
     parser.add_argument("--traced", action="store_true")
+    parser.add_argument("--performance", action="store_true")
     parser.add_argument("paths", nargs="*")
     options, command = parser.parse_args(argv[:cut]), argv[cut + 1:]
     named = command and (options.paths or options.traced) and (options.step or not options.traced)
     return (options, command) if named else None
+
+
+def decide(options, check):
+    """gate_reason, failing closed: any crash of the decision is "" (the step runs), said on stderr, never an exit 1 that
+    `ci_when.py ... --check || exit 0` would read as a skip."""
+    try:
+        return gate_reason(options, check)
+    except Exception as error:   # noqa: BLE001 - whatever broke, the answer is to run
+        print(f"ci_when: the run-or-skip decision crashed ({type(error).__name__}: {error}), so this step runs", file=sys.stderr)
+        return ""
 
 
 def main():
@@ -132,13 +170,14 @@ def main():
         print("ci_when: name a PATH, or --traced with --step, and a command after --", file=sys.stderr)
         return 2
     options, command = parsed
-    reason = gate_reason(options, command == ["--check"])
+    reason = decide(options, command == ["--check"])
+    where = f"main, the nightly run, a dispatch and the {PERFORMANCE_LABEL} label run it" if options.performance else "main runs it"
     if command == ["--check"]:
         if reason:
-            print(f"skipped: {reason}; main runs it")
+            print(f"skipped: {reason}; {where}")
         return 1 if reason else 0
     if reason:
-        print(f"skipped: {reason}; main runs it ({' '.join(command)[:80]})")
+        print(f"skipped: {reason}; {where} ({' '.join(command)[:80]})")
         return 0
     return subprocess.call(command)
 

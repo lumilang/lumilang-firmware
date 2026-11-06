@@ -1,0 +1,18 @@
+# What the cost ratchet's two arms compile and draw, as path prefixes. build.yml's
+# `lvglcmp/What a document costs against the same screen written by hand` runs on a pull request
+# when its diff touches one, or when the `run-perf-gates` label was set at the push; a push to
+# main, the nightly run and a dispatch run it whatever the diff.
+# A superset on purpose: a prefix too many costs a run, one left out costs a pass until the next
+# push to main. Add the path when build.py, suite.py or scenarios.json starts reading one.
+panel/test/lvglcmp/
+panel/main/
+plugin/host/
+lumilang/engine/
+lumilang/include/
+lumilang/ports/
+lumilang/lib/
+lumilang/libdoc.py
+lumilang/examples/
+lumilang-tools
+package.json
+package-lock.json

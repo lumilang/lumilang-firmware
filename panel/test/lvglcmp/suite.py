@@ -2,7 +2,7 @@
 """The lvglcmp suite: one command, a stable output, and a ratchet.
 
     python3 panel/test/lvglcmp/suite.py run   <bindir> [--json OUT] [--no-ir]
-    python3 panel/test/lvglcmp/suite.py check <bindir> [--baseline F] [--update] [--no-ir]
+    python3 panel/test/lvglcmp/suite.py check <bindir> [--baseline F] [--update [--raise-only | --lower-only]] [--no-ir]
     python3 panel/test/lvglcmp/suite.py record <results.json>
 
 `run` measures every scenario in scenarios.json for every arm that scenario
@@ -446,6 +446,12 @@ def gap_rows(results, plan):
     return rows
 
 
+def gap_widened(now_row, old_row, key):
+    """True when a gap is wider than the recorded one by more than the figure's threshold."""
+    threshold = THRESHOLDS.get(key.rsplit("/", 1)[-1], {"rel": 0.02, "abs": 0})
+    return now_row["delta"] > old_row["delta"] + max(old_row["lumilang"] * threshold["rel"], threshold["abs"])
+
+
 def check_gaps(now, was, skip_instruction_counts=False):
     """(regressed, gone): a gap wider than the recorded one by more than the figure's threshold, a recorded one not
     measured now. The lumilang arm's own figures are held by check(); this holds how far it sits from the native one."""
@@ -456,8 +462,7 @@ def check_gaps(now, was, skip_instruction_counts=False):
         if key not in now:
             gone.append(f"gap {key}")
             continue
-        threshold = THRESHOLDS.get(key.rsplit("/", 1)[-1], {"rel": 0.02, "abs": 0})
-        if now[key]["delta"] > old["delta"] + max(old["lumilang"] * threshold["rel"], threshold["abs"]):
+        if gap_widened(now[key], old, key):
             regressed.append(f"gap {key}: lumilang over lv_scale {old['delta']:+,} -> {now[key]['delta']:+,} "
                              f"(lumilang {now[key]['lumilang']:,} against {now[key]['native']:,})")
     return regressed, gone
@@ -530,16 +535,48 @@ def lowered_figures(res, baseline, no_ir=False):
     return was
 
 
+def raised_figures(measured, baseline, no_ir=False):
+    """The baseline's figures with every regressed one raised to this run's value, every new one added and every one no
+    longer measured dropped: what a change that grows a figure records. A saving and a move inside the threshold stay as
+    recorded, and so do the `ir` figures of a --no-ir run."""
+    now, was = flatten(measured), dict(baseline["figures"])
+    regressed, _, gone, new = check(measured, baseline, no_ir)
+    for row in regressed:
+        key = row.split(":", 1)[0]
+        was[key] = now[key]
+    for key in gone:
+        del was[key]
+    for key in new:
+        was[key] = now[key]
+    return was
+
+
+def raised_gaps(now, was, no_ir=False):
+    """The recorded gaps to lv_scale with every widened one at this run's and every one no longer measured dropped."""
+    kept = {}
+    for key, old in was.items():
+        if no_ir and key.endswith("/ir"):
+            kept[key] = old
+        elif key in now:
+            kept[key] = now[key] if gap_widened(now[key], old, key) else old
+    return kept
+
+
 def update_baseline(a, res):
-    """check --update: the measured figures as the baseline, or with --lower-only only the improved ones."""
-    refuse_update_with_no_ir(a.no_ir)
-    base = json.loads(Path(a.baseline).read_text()) if a.lower_only else None
-    Path(a.baseline).write_text(json.dumps(
-        {"taken": res["taken"], "tier": res["tier"],
-         "figures": lowered_figures(res, base) if a.lower_only else flatten(res),
-         "gaps": base.get("gaps", {}) if a.lower_only else res["gaps"],
-         "target_gaps": (base or json.loads(Path(a.baseline).read_text())).get("target_gaps", {})},
-        indent=1, sort_keys=True) + "\n")
+    """check --update: every measured figure as the baseline; --raise-only what grew, appeared or vanished (a change's own
+    record); --lower-only the improved ones (the scheduled run's). The two partial records keep `taken` and `tier`, which
+    would conflict between any two recordings, and may run with --no-ir: they never drop an `ir` figure nothing measured."""
+    if not (a.lower_only or a.raise_only):
+        refuse_update_with_no_ir(a.no_ir)
+    base = json.loads(Path(a.baseline).read_text())
+    if a.lower_only:
+        document = dict(base, figures=lowered_figures(res, base, a.no_ir))
+    elif a.raise_only:
+        document = dict(base, figures=raised_figures(res, base, a.no_ir), gaps=raised_gaps(res["gaps"], base.get("gaps", {}), a.no_ir))
+    else:
+        document = {"taken": res["taken"], "tier": res["tier"], "figures": flatten(res), "gaps": res["gaps"],
+                    "target_gaps": base.get("target_gaps", {})}
+    Path(a.baseline).write_text(json.dumps(document, indent=1, sort_keys=True) + "\n")
     print(f"baseline written: {a.baseline}")
     return 0
 
@@ -589,9 +626,14 @@ def build_argparser():
                     help="check: write the measured figures back as the new "
                          "baseline. A deliberate act with a diff, which is "
                          "what makes moving a number reviewable.")
-    ap.add_argument("--lower-only", action="store_true",
-                    help="check --update: write back only the figures that "
-                         "improved, never a raised, dropped or added one")
+    only = ap.add_mutually_exclusive_group()
+    only.add_argument("--lower-only", action="store_true",
+                      help="check --update: write back only the figures that "
+                           "improved, never a raised, dropped or added one")
+    only.add_argument("--raise-only", action="store_true",
+                      help="check --update: write back only the figures that "
+                           "grew past their threshold, appeared or vanished; "
+                           "a saving and the provenance stay as recorded")
     ap.add_argument("--out", help="markdown: write here instead of stdout")
     ap.add_argument("--note", help="markdown: a file of prose to place under "
                                    "the header — what this run is comparable "
@@ -668,7 +710,7 @@ def _check_against_baseline(arguments, results):
     print("\nKnown gaps against lv_scale, recorded (QEMU -icount, not re-measured here):")
     print("\n".join(f"  {line}" for line in gap_lines(base.get("target_gaps", {}))))
     bad = bool(regressed or gone or results["identity"] or results.get("pending_done"))
-    publish_failure(regressed, gone, results["identity"], "python3 panel/test/lvglcmp/suite.py check <build dir> --update")
+    publish_failure(regressed, gone, results["identity"], "python3 panel/test/lvglcmp/suite.py check <build dir> --update --raise-only")
     print(f"\n{len(flatten(results))} figures, {len(regressed)} regressed, "
           f"{len(improved)} improved, {len(gone)} no longer measured — "
           f"{'FAIL' if bad else 'ok'}")

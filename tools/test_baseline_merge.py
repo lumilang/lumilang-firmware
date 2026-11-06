@@ -4,12 +4,14 @@ Two branches that add to the same register or baseline merge clean, and each is 
 
 Scratch git repositories, the real `.gitattributes`: `.github/ci-checks.yml` takes two new checks
 because it is in step order (it conflicts when both are put_first, the old habit), and the copy
-baseline takes two fingerprints by union (and conflicts without the attribute). One JSON entry per
-line was tried for the other baselines and measured worse (requirements/CI-40.md), so it is not
-here. `python3 tools/test_baseline_merge.py`, under a second.
+baseline takes two fingerprints by union (and conflicts without the attribute). The memory
+baseline's figures need no attribute: a change records only what it grew, so two changes raising different
+figures merge, two raising one figure conflict, and a full record, which also moves the provenance line,
+conflicts with any other. `python3 tools/test_baseline_merge.py`, under a second.
 
 @req CI-40
 """
+import json
 import re
 import subprocess
 import sys
@@ -104,9 +106,49 @@ def check_copy_baseline():
     print("ok    two fingerprints added to the copy baseline both stay; without the attribute they conflict")
 
 
+def written(document):
+    """A baseline in the layout its recorders write."""
+    return json.dumps(document, indent=1, sort_keys=True) + "\n"
+
+
+def check_ratchet_records():
+    """The memory baseline as `memhistory` records it: a raise per pull request, the scheduled run's saving."""
+    import memhistory
+    path = "benchmarks/memory-baseline.json"
+    base = json.loads((ROOT / path).read_text())
+    keys = sorted(base["figures"])
+    near, far, last = keys[3], keys[len(keys) // 2], keys[-4]
+
+    def recorded(key, value, kinds):
+        return {path: written(memhistory.baseline_with(base, {**base["figures"], key: value}, kinds))}
+
+    def grown(key):
+        return recorded(key, base["figures"][key] * 2 + 100, memhistory.RAISES)
+
+    def changed(files):
+        return {key for key, value in json.loads(files[path])["figures"].items() if base["figures"][key] != value}
+
+    start = {path: written(base)}
+    merged, conflict = merge_two("", start, grown(near), grown(far))
+    assert not conflict and changed(merged) == {near, far}, "two changes raising different figures did not both stay"
+    saving = recorded(last, base["figures"][last] // 2, memhistory.SAVINGS)
+    merged, conflict = merge_two("", start, grown(near), saving)
+    assert not conflict and changed(merged) == {near, last}, "a raise and the scheduled run's saving did not both stay"
+    _, conflict = merge_two("", start, grown(near), recorded(near, base["figures"][near] * 3, memhistory.RAISES))
+    assert conflict, "two changes raising one figure merged, so a figure could be recorded past the other's growth"
+
+    def full(key, commit):
+        figures = {**base["figures"], key: base["figures"][key] * 2 + 100}
+        return {path: written({"measured_at": commit, "tolerance": base["tolerance"], "figures": figures})}
+    _, conflict = merge_two("", start, full(near, "1" * 40), full(far, "2" * 40))
+    assert conflict, "two full records of different figures merged, so the provenance line proves nothing"
+    print("ok    two changes raising different figures merge clean, one figure conflicts, a full record conflicts (able to fail)")
+
+
 def main():
     check_entry_order()
     check_copy_baseline()
+    check_ratchet_records()
     return 0
 
 

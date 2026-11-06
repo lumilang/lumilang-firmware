@@ -1,5 +1,6 @@
 #!/usr/bin/env python3
 """ci_when runs where it can break and says so where it does not. @req CI-12"""
+import json
 import os
 import subprocess
 import sys
@@ -10,13 +11,18 @@ TOOL = Path(__file__).resolve().parent / "ci_when.py"
 ROOT = TOOL.parent.parent
 
 
-def run(base, paths, command="echo ran", step="", directory=ROOT, traced=False, path="", event=""):
+def run(base, paths, command="echo ran", step="", directory=ROOT, traced=False, path="", event="", performance=False, environment=None,
+        both=False):
+    """(status, stdout), or stdout and stderr with both. `environment` adds to the env, which has no CI event of its own."""
     tail = ["--check"] if command == "--check" else ["--", *command.split()]
-    result = subprocess.run([sys.executable, str(TOOL), *(["--base", base] if base else []), *(["--step", step] if step else []),
-                             *(["--traced"] if traced else []), *paths, *tail], capture_output=True, text=True, cwd=directory,
-                            env={**{name: value for name, value in os.environ.items() if name not in ("CI_BASE_SHA", "GITHUB_EVENT_PATH")},
-                                 **({"PYTHONPATH": path} if path else {}), **({"GITHUB_EVENT_PATH": event} if event else {})})
-    return result.returncode, result.stdout
+    result = subprocess.run([sys.executable, str(TOOL), *(["--performance"] if performance else []), *(["--base", base] if base else []),
+                             *(["--step", step] if step else []), *(["--traced"] if traced else []), *paths, *tail],
+                            capture_output=True, text=True, cwd=directory,
+                            env={**{name: value for name, value in os.environ.items()
+                                    if name not in ("CI_BASE_SHA", "GITHUB_EVENT_PATH", "GITHUB_EVENT_NAME")},
+                                 **({"PYTHONPATH": path} if path else {}), **({"GITHUB_EVENT_PATH": event} if event else {}),
+                                 **(environment or {})})
+    return result.returncode, result.stdout + (result.stderr if both else "")
 
 
 FLOW = """jobs:
@@ -94,6 +100,44 @@ def merge_cases():
                run(stale, ["main/"], directory=scratch), lambda status, out: out.strip() == "ran")
 
 
+def performance_cases(head):
+    """--performance: a push, a scheduled run, a dispatch and the label run the gate whatever the diff; an unlabelled pull
+    request is judged by its diff; a decision that cannot be made runs the gate."""
+    with tempfile.TemporaryDirectory(prefix="ci-when-") as scratch:
+        def pull(*labels, readable=True):
+            event = Path(scratch, "-".join(labels) + "event.json")
+            event.write_text(json.dumps({"pull_request": {"labels": [{"name": name} for name in labels],
+                                                          "base": {"sha": head}, "head": {"sha": "0" * 40}}}) if readable else "{")
+            return {"GITHUB_EVENT_NAME": "pull_request", "GITHUB_EVENT_PATH": str(event)}
+        yield ("--performance on an unlabelled pull request that leaves PATH alone: skips, naming the label",
+               run(head, ["tools/"], performance=True, environment=pull("ci")),
+               lambda status, out: status == 0 and out.startswith("skipped:") and "run-perf-gates" in out)
+        yield ("--performance --check on the same: exits 1", run(head, ["tools/"], "--check", performance=True, environment=pull()),
+               lambda status, out: status == 1)
+        yield ("--performance on a pull request labelled run-perf-gates: runs although PATH is untouched",
+               run(head, ["tools/"], performance=True, environment=pull("ci", "run-perf-gates")), lambda status, out: out.strip() == "ran")
+        yield ("--performance with only the issue label perf: skips, that label means something else",
+               run(head, ["tools/"], performance=True, environment=pull("perf")), lambda status, out: out.startswith("skipped:"))
+        yield ("--performance on a pull request whose labels cannot be read: runs",
+               run(head, ["tools/"], performance=True, environment=pull(readable=False)), lambda status, out: out.strip() == "ran")
+        yield ("a plain step ignores the label: skips on a labelled pull request",
+               run(head, ["tools/"], environment=pull("run-perf-gates")), lambda status, out: out.startswith("skipped:"))
+        for event in ("push", "schedule", "workflow_dispatch"):
+            yield (f"--performance on a {event} run: runs although the base is given and nothing changed",
+                   run(head, ["tools/"], performance=True, environment={"GITHUB_EVENT_NAME": event}),
+                   lambda status, out: out.strip() == "ran")
+
+
+def crash_cases(head):
+    """A crash of the decision (here: no git on PATH) runs the step and says so, under --check as exit 0, never as a skip."""
+    without_git = {"PATH": ""}
+    yield ("a crashed decision under --check: exits 0 and says it crashed",
+           run(head, ["tools/"], "--check", environment=without_git, both=True),
+           lambda status, out: status == 0 and "crashed" in out and "this step runs" in out)
+    yield ("a crashed decision runs the command", run(head, ["tools/"], "/bin/echo ran", performance=True, environment=without_git, both=True),
+           lambda status, out: status == 0 and "ran" in out.splitlines())
+
+
 def git(*args):
     r = subprocess.run(["git", *args], capture_output=True, text=True, cwd=ROOT)
     return r.stdout.split() if r.returncode == 0 else []
@@ -112,6 +156,8 @@ if parent and changed:
     cases.append(("a changed path: runs", run(parent[0], [changed[0]]), lambda rc, out: out.strip() == "ran"))
 cases += list(step_cases())
 cases += list(merge_cases())
+cases += list(performance_cases(head))
+cases += list(crash_cases(head))
 TRACED = "os-e2e/Nine documents at five geometries lay out the way they did"
 cases += [("--check on a diff outside its traced reads: exits 1, says why", run(head, [], "--check", step=TRACED, traced=True),
            lambda status, out: status == 1 and out.startswith("skipped:")),

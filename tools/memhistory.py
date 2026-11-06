@@ -2,10 +2,11 @@
 """memhistory - the LVGL pool and heap a LumiLang document costs, commit by commit.
 
     memhistory.py measure   [--commit REV] [--here]      rows for one commit, to stdout
-    memhistory.py record    [--baseline] [--pr N]        append HEAD's rows to the CSV; --baseline rewrites the ratchet
+    memhistory.py record    [--baseline [--all]] [--pr N]  append HEAD's rows to the CSV; --baseline records what grew in the
+                                                         ratchet, --all every figure
     memhistory.py check                                  HEAD against benchmarks/memory-baseline.json: a regression fails, a saving warns
-    memhistory.py lower                                  record HEAD as the baseline when it only saves (the scheduled run)
-    memhistory.py verify                                 baseline and CSV agree; no build (pre-push)
+    memhistory.py lower                                  record the savings of HEAD in the baseline (the scheduled run)
+    memhistory.py verify                                 the baseline covers the CSV's latest rows; no build (pre-push)
     memhistory.py backfill  --from REV [--to REV]        coarse pass, then bisect every change
     memhistory.py bisect    DOC METRIC GOOD BAD          which commits moved one number
     memhistory.py crossfill                              fill the cross rows a bisect made possible
@@ -670,7 +671,7 @@ def cmd_record(a):
     else:
         print(f"{c}: same renderer inputs as a recorded commit, no rows appended")
     if a.baseline:
-        write_baseline(rows, c, a.baseline_file)
+        write_recorded(rows, c, a)
         print(f"baseline written to {a.baseline_file}")
     return 0
 
@@ -707,12 +708,43 @@ def ratchet(base, now, tol):
     return out
 
 
+def write_document(doc, path):
+    Path(path).write_text(json.dumps(doc, indent=1, sort_keys=True) + "\n")
+
+
 def write_baseline(rows, commit, path):
+    """Every figure of `rows` as the baseline, `measured_at` the commit (a full record)."""
     now, bad = figures(rows)
     if bad:
         raise SystemExit(f"cannot baseline: {bad}")
-    doc = {"measured_at": commit, "tolerance": RATCHET_TOL, "figures": now}
-    Path(path).write_text(json.dumps(doc, indent=1, sort_keys=True) + "\n")
+    write_document({"measured_at": commit, "tolerance": RATCHET_TOL, "figures": now}, path)
+
+
+RAISES, SAVINGS = {"regressed", "new", "gone"}, {"improved"}   # what a pull request records, what the scheduled run records
+
+
+def baseline_with(base, now, kinds):
+    """`base` with the figures whose ratchet kind is in `kinds` taken from `now` ("gone" drops one). Every other figure, the
+    tolerance and `measured_at` stay as they are, so two changes recording different figures touch different lines."""
+    kept = dict(base["figures"])
+    for key, _, is_, kind in ratchet(base["figures"], now, base["tolerance"]):
+        if kind in kinds and is_ is None:
+            del kept[key]
+        elif kind in kinds:
+            kept[key] = is_
+    return dict(base, figures=kept)
+
+
+def write_recorded(rows, commit, args):
+    """`record --baseline`: what grew, appeared or vanished since the committed baseline; every figure with --all or when
+    none is committed. A saving is not this change's to record: the scheduled run lowers it (`lower`)."""
+    path = Path(args.baseline_file)
+    if args.all or not path.exists():
+        return write_baseline(rows, commit, path)
+    now, bad = figures(rows)
+    if bad:
+        raise SystemExit(f"cannot baseline: {bad}")
+    write_document(baseline_with(json.loads(path.read_text()), now, RAISES), path)
 
 
 FIX = ("python3 tools/memhistory.py record --baseline && git add benchmarks/memory-baseline.json "
@@ -756,8 +788,8 @@ def cmd_check(a):
               "an intended change is recorded so the next one is held to it:\n  " + FIX)
         return 1
     if problems:
-        print("a saving only warns; the scheduled run on main records it (`memhistory.py lower`), or record it now:\n  " + FIX)
-    print(f"memhistory check: {len(now)} figures within tolerance of the baseline ({base['measured_at']})")
+        print("a saving only warns; leave it out of this change: the scheduled run on main records it (`memhistory.py lower`)")
+    print(f"memhistory check: {len(now)} figures within tolerance of the baseline (recorded in full at {base['measured_at']})")
     return 0
 
 
@@ -766,28 +798,29 @@ def lower_baseline(arguments):
     if measured is None:
         return 1
     session, base, rows, now, bad, problems = measured
-    if not lowering(problems, bad) or any(now[key] > was for key, was in base["figures"].items()):
+    if not lowering(problems, bad):
         print("memhistory lower: nothing to lower, or a figure above the baseline that a person decides")
         return 0
     meta = commit_meta("HEAD")
     if not (session.store.has(meta["commit"]) or session.store.has_content(meta["content_key"])):
         session.keep(rows)
-    write_baseline(rows, meta["commit"], arguments.baseline_file)
+    write_document(baseline_with(base, now, SAVINGS), arguments.baseline_file)
     print(f"memhistory lower: {len(problems)} saving(s) written to {arguments.baseline_file}")
     return 0
 
 
 def disagreements(base, rows):
+    """The baseline figures the CSV's latest rows exceed past the tolerance, or have no row: a raise not recorded. A latest row
+    below its figure is a saving, which the scheduled run records, so it is no disagreement."""
     last = {}
     for r in rows:
         if r["doc_source"] in ("tree", "fixture") and r["status"] == "ok":
             last[f"{r['doc']}{'~fixture' if r['doc_source'] == 'fixture' else ''}/{r['board']}"] = r
+    latest = {f"{series}/{metric}": int(row[metric]) for series, row in last.items() for metric in RATCHET if row[metric] != ""}
     bad = []
-    for k, v in base["figures"].items():
-        series, metric = k.rsplit("/", 1)
-        row = last.get(series)
-        if row is None or int(row[metric]) != v:
-            bad.append(f"  {k}: baseline {v}, latest CSV row {row[metric] if row else 'none'}")
+    for figure, was, is_, kind in ratchet(base["figures"], latest, base.get("tolerance", RATCHET_TOL)):
+        if kind in ("regressed", "gone"):
+            bad.append(f"  {figure}: baseline {was}, latest CSV row {is_ if is_ is not None else 'none'}")
     return bad
 
 
@@ -1006,12 +1039,13 @@ def main(argv=None):
         p.add_argument("--commit", default="HEAD")
         p.add_argument("--here", action="store_true", help="build in this checkout, not a worktree")
         if n == "record":
-            p.add_argument("--baseline", action="store_true", help="also rewrite the committed baseline")
+            p.add_argument("--baseline", action="store_true", help="also record what grew, appeared or vanished in the committed baseline")
+            p.add_argument("--all", action="store_true", help="with --baseline: every figure, savings and provenance included")
             p.add_argument("--pr", help="PR number for the row (default: the (#N) the title ends in)")
         p.set_defaults(fn=fn)
     for name, handler, help_text in (("check", cmd_check, "HEAD against the committed baseline"),
                                      ("lower", lower_baseline, "record HEAD when it only saves"),
-                                     ("verify", cmd_verify, "the baseline and the CSV agree (no build)")):
+                                     ("verify", cmd_verify, "the baseline covers the CSV's latest rows (no build)")):
         sub.add_parser(name, help=help_text).set_defaults(fn=handler, here=True)
     p = sub.add_parser("backfill")
     p.add_argument("--from", dest="start", required=True)

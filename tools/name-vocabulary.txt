@@ -133,6 +133,7 @@ npm  # the tool's name
 mtls  # mutual TLS, standard term
 tlv  # type-length-value, standard encoding name
 fnv  # hash function name
+ir  # callgrind's instruction-reads event, the name of the baseline's instruction figure
 oklab  # colour space name
 apca  # Accessible Perceptual Contrast Algorithm, the contrast standard WCAG 3 drafts name
 bss  # linker section name
