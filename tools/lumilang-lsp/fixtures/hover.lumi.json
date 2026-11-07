@@ -13,7 +13,7 @@
     "children": [
       { "type": "bar", "value": { "$": "level", "ease": { "timing-function": "ease-out", "duration": 250 } } },
       { "type": "arc", "value": { "$": "level", "ease": "follow" } },
-      { "type": "box", "height": { "expr": "level * 2" }, "width": 40, "children": [
+      { "type": "box", "height": "{level * 2}", "width": 40, "children": [
         { "type": "label", "text": "x", "at": { "radius": 40, "angle": 90 } }
       ] },
       { "type": "line", "class": "tick", "width": 20, "height": 20, "rotate": 30, "points": [[0, 50], [100, 50]] },

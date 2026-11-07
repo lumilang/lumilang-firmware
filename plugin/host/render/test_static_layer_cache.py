@@ -22,6 +22,8 @@ from render_test_util import ROOT, clock_faces_render_binary  # noqa: E402
 
 sys.path.insert(0, str(ROOT / "tools"))
 import patbench  # noqa: E402
+sys.path.insert(0, str(Path(__file__).resolve().parents[3] / "tools"))
+from lumilangvalues import pick, read  # noqa: E402
 
 FRAMES = 30
 
@@ -30,7 +32,7 @@ def doc(defeat, cache=True):
     d = patbench.doc_of("radar_sweep_over", 3)
     d["classes"] = dict(d["classes"], t={"stroke-color": "#d9ffe6", "stroke-width": 1})
     box = d["root"]["children"][0]
-    box["children"][0]["children"][1]["class"] = ["ring", {"$": "sel", "eq": 1, "then": "t"}]
+    box["children"][0]["children"][1]["class"] = ["ring", pick(read("sel", eq=1), "t")]
     if not cache:
         del box["children"][0]["cache"]
     if defeat:

@@ -23,14 +23,14 @@ const mid = (b) => [Math.round(b.x + b.w / 2), Math.round(b.y + b.h / 2)];
 const at = (b, pct) => Math.round(b.x + (b.w - 1) * pct / 100);
 const reports = (frames) => frames.flatMap((f) => f.fev);
 /* Shown while `key` is 1: a `while` look, patched in place - a `hidden` flip would rebuild the screen under the finger. */
-const lit = (key) => ({ while: [{ $: key, eq: 1, color: "accent", "background-color": "accent" }] });
+const lit = (key) => ({ while: [{ state: `{${key} == 1}`, color: "accent", "background-color": "accent" }] });
 const isLit = (row, ref) => row.fg !== ref.fg;
 
 /* A graph scrub: the header reads the hour under the finger while it is down, the name otherwise. */
 const SCRUB = (release = "restore", extra = {}) => ({
   type: "col", width: "fill", children: [
     { type: "label", id: "name", text: "Humidity" },
-    { type: "label", id: "read", text: { $: "hr" }, style: lit("down") },
+    { type: "label", id: "read", text: "{hr}", style: lit("down") },
     { type: "box", id: "graph", width: 230, height: 60, padding: 0,
       drag: { x: { set: "hr", min: 0, max: 23, step: 1 }, start: "press", pressed: "down", release, ...extra } }] });
 
@@ -64,7 +64,7 @@ async function scrub() {
 async function release() {
   const bar = (id, extra) => ({ type: "box", id, width: 200, height: 30, padding: 0, drag: { x: { set: "v", min: 0, max: 100, step: 1 }, ...extra } });
   const p = await panel(doc({ type: "col", padding: 10, gap: 6, children: [
-    { type: "label", id: "out", text: { $: "v" } },
+    { type: "label", id: "out", text: "{v}" },
     { ...bar("keep", { start: "press" }), on: { "drag-end": "v.set" } },
     bar("restore", { start: "press", release: "restore" }), bar("clear", { start: "press", release: "clear" })] }));
   p.setState({ v: 10 });
@@ -84,10 +84,10 @@ async function release() {
 /* A slider's bubble shows while the finger is down, from the frame it lands; an x+y pad takes both at the press. */
 async function bubbleAndPad() {
   const p = await panel(doc({ type: "col", padding: 10, gap: 8, children: [
-    { type: "label", id: "bubble", text: { $: "lvl" }, style: lit("held") },
+    { type: "label", id: "bubble", text: "{lvl}", style: lit("held") },
     { type: "box", id: "lvl", width: 200, height: 30, padding: 0, on: { "drag-end": "lvl.set" },
       drag: { x: { set: "lvl", min: 0, max: 100, step: 1 }, start: "press", pressed: "held" } },
-    { type: "row", children: [{ type: "label", id: "px", text: { $: "px" } }, { type: "label", id: "py", text: { $: "py" } }] },
+    { type: "row", children: [{ type: "label", id: "px", text: "{px}" }, { type: "label", id: "py", text: "{py}" }] },
     { type: "box", id: "pad", width: 100, height: 100, padding: 0,
       drag: { x: { set: "px", min: 0, max: 10, step: 1 }, y: { set: "py", min: 0, max: 10, step: 1 }, start: "press" } }] }));
   p.setState({ lvl: 0, held: 0, px: 0, py: 0 });
@@ -145,7 +145,7 @@ async function grey() {
  * the server's value shows again. A joystick springs both parts to its `rest`. */
 async function spring() {
   const p = await panel(doc({ type: "col", padding: 10, gap: 6, children: [
-    { type: "row", children: [{ type: "label", id: "out", text: { $: "f" } }, { type: "label", id: "jx", text: { $: "jx" } }, { type: "label", id: "jy", text: { $: "jy" } }] },
+    { type: "row", children: [{ type: "label", id: "out", text: "{f}" }, { type: "label", id: "jx", text: "{jx}" }, { type: "label", id: "jy", text: "{jy}" }] },
     { type: "box", id: "fader", width: 200, height: 30, padding: 0,
       drag: { x: { set: "f", min: 0, max: 100, step: 1, ease: { duration: 300 } }, start: "press", release: "spring" } },
     { type: "box", id: "stick", width: 100, height: 100, padding: 0,
@@ -176,13 +176,13 @@ async function spring() {
 async function threshold() {
   const p = await panel(doc({ type: "col", padding: 10, gap: 6, children: [
     { type: "label", id: "arm", text: "armed", style: lit("armed") },
-    { type: "label", id: "n", text: { $: "n" } },
-    { type: "label", id: "arm2", text: { $: "armed2" } },
+    { type: "label", id: "n", text: "{n}" },
+    { type: "label", id: "arm2", text: "{armed2}" },
     { type: "box", id: "reset", width: 200, height: 30, padding: 0, on: { threshold: "r" },
       drag: { x: { set: "r", min: 0, max: 100, threshold: 50 }, start: "press", past: "armed2", release: "restore" } },
     { type: "box", id: "slide", width: 200, height: 30, padding: 0, on: { threshold: "door.open" },
       drag: { x: { set: "s", min: 0, max: 100, step: 1, rest: 0, threshold: 90 }, mode: "relative", past: "armed", release: "spring" } },
-    { type: "box", id: "count", width: 200, height: 30, padding: 0, on: { threshold: { set: { n: { expr: "n + 1" } }, emit: "count" } },
+    { type: "box", id: "count", width: 200, height: 30, padding: 0, on: { threshold: { set: { n: "{n + 1}" }, emit: "count" } },
       drag: { x: { set: "c", min: 0, max: 100, threshold: 50 }, start: "press", release: "restore" } }] }));
   p.setState({ s: 0, armed: 0, n: 0, c: 0, r: 0, armed2: 0 });
   const w = p.frame(1000, null, false).w;
@@ -215,7 +215,7 @@ async function threshold() {
  * a stopped finger stays; a touch stops a fling where it stands; on.drag-end reports where it lands, once. */
 async function fling() {
   const mk = () => panel(doc({ type: "col", padding: 10, children: [
-    { type: "label", id: "out", text: { $: "v" } },
+    { type: "label", id: "out", text: "{v}" },
     { type: "box", id: "wheel", width: 300, height: 40, padding: 0, on: { "drag-end": "v.set" },
       drag: { mode: "relative", x: { set: "v", min: 0, max: 5000, step: 10 }, release: "fling" } }] }));
   const flick = async (px, still = false) => {

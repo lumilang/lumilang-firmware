@@ -127,16 +127,16 @@ static const char DOC[] =
          * that is already right. */
         "{\"type\":\"col\",\"width\":\"fill\",\"gap\":\"1mm\","
          "\"children\":["
-          "{\"type\":\"label\",\"id\":\"lock_time\",\"text\":{\"$\":\"time\"},"
+          "{\"type\":\"label\",\"id\":\"lock_time\",\"text\":\"{time}\","
            "\"class\":\"clock\",\"width\":\"fill\",\"text-align\":\"center\"},"
-          "{\"type\":\"label\",\"id\":\"lock_date\",\"text\":{\"$\":\"date\"},"
+          "{\"type\":\"label\",\"id\":\"lock_date\",\"text\":\"{date}\","
            "\"class\":\"sub\",\"width\":\"fill\",\"text-align\":\"center\"}]}]}]},"
         /* Beside the face, not inside it, and 2 mm away from it - the body's
          * gap. Its own height is the 7 mm floor, so the face gets the whole
          * of the rest at every geometry and nothing here is a placement. */
         "{\"type\":\"row\",\"width\":\"fill\",\"align\":\"center\",\"gap\":\"2mm\","
          "\"children\":["
-          "{\"type\":\"label\",\"id\":\"lock_net\",\"text\":{\"$\":\"net\"},"
+          "{\"type\":\"label\",\"id\":\"lock_net\",\"text\":\"{net}\","
            "\"class\":\"sub\",\"width\":\"fill\"},"
           "{\"type\":\"button\",\"id\":\"lock_wifi\",\"width\":\"12mm\",\"height\":\"7mm\","
            "\"class\":\"go\",\"text\":\"" LV_SYMBOL_WIFI "\","

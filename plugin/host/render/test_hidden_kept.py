@@ -16,17 +16,19 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from render_test_util import ROOT, read_rgb, render_at, render_binary  # noqa: E402
+sys.path.insert(0, str(Path(__file__).resolve().parents[3] / "tools"))
+from lumilangvalues import calc, read  # noqa: E402
 
 W, H = 320, 240
-BAR = {"type": "box", "id": "bar", "width": 120, "height": 40, "hidden": {"$": "shown", "eq": 0},
-       "style": {"background-color": "accent"}, "children": [{"type": "label", "id": "pct", "text": {"$": "pct"}}]}
+BAR = {"type": "box", "id": "bar", "width": 120, "height": 40, "hidden": read("shown", eq=0),
+       "style": {"background-color": "accent"}, "children": [{"type": "label", "id": "pct", "text": read("pct")}]}
 DOC = {"lumilang": 1, "id": "kept", "root": {"type": "col", "width": "fill", "height": "fill", "gap": 4, "children": [
     {"type": "label", "id": "top", "text": "above"}, BAR, {"type": "label", "id": "low", "text": "below"}]}}
 TICK = {"lumilang": 1, "id": "tick", "root": {"type": "col", "width": "fill", "height": "fill", "children": [
     {**BAR, "children": [{"type": "shapes", "width": 40, "height": 20, "children": [
-        {"type": "box", "width": 4, "height": 4, "at": {"x": {"expr": "tick % 100"}, "y": 50}}]}]}]}}
+        {"type": "box", "width": 4, "height": 4, "at": {"x": calc("tick % 100"), "y": 50}}]}]}]}}
 PAGES = {"lumilang": 1, "id": "pages", "root": {"type": "box", "width": "fill", "height": "fill", "children": [
-    {"type": "box", "id": f"p{n}", "width": 40, "height": 20, "hidden": {"expr": f"tab != {n}"}} for n in (0, 1)]}}
+    {"type": "box", "id": f"p{n}", "width": 40, "height": 20, "hidden": calc(f"tab != {n}")} for n in (0, 1)]}}
 
 
 def tree(exe, doc, *states):

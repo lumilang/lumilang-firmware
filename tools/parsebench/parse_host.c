@@ -8,7 +8,7 @@
 #include "plug_doc.h"
 static __attribute__((noinline)) int parse_once(const char *text, size_t length)
 {
-    plug_doc_reader_t *reader = plug_doc_luminode_ops.begin();
+    plug_doc_reader_t *reader = plug_doc_luminode_ops.begin(true);
     bool going = reader != NULL;
     for (size_t at = 0; going && at < length; at += 640)
         going = plug_doc_luminode_ops.feed(reader, text + at, length - at < 640 ? length - at : 640);

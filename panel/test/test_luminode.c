@@ -561,23 +561,14 @@ static void vocabularies(void)
         { "{\"background-color\":\"14mm\"}",     LUMIVV_FREE },
         /* an unknown key classifies nothing */
         { "{\"wibble\":\"fill\"}", LUMIVV_FREE },
-        /* A SYNTAX A KEY DOES NOT ADMIT IS FREE TEXT. This is issue #65's
-         * first half, and it is a per-key question rather than a per-syntax
-         * one: `padding`, `gap`, `radius`, `border-width`, `min-width` and the rest are
-         * `$defs/length` - an integer or "Nmm", no per cent - while `width` and
-         * `height` are `$defs/size`, which is the one domain that takes one. The
-         * generated table carries the FC_* each pattern came from, so the
-         * schema decides this and no list in lumilang.c does.
-         *
-         * Without it, `{"padding": "50%"}` classified as LUMIVV_PCT, the renderer
-         * read the result as an LVGL coordinate, and the inset was
-         * 536,870,962 pixels. Issue #65. */
+        /* A syntax a key does not admit is free text, per key and read off the schema: a `length` (`padding`, `gap`)
+         * takes no per cent, a `size` and a `limit` do. Without it `{"padding": "50%"}` was an inset of 536,870,962 px (#65). */
         { "{\"padding\":\"50%\"}",      LUMIVV_FREE },
         { "{\"gap\":\"50%\"}",      LUMIVV_FREE },
         { "{\"border-radius\":\"50%\"}",   LUMIVV_FREE },
         { "{\"border-width\":\"50%\"}", LUMIVV_FREE },
-        { "{\"min-width\":\"50%\"}",    LUMIVV_FREE },
-        { "{\"max-height\":\"50%\"}",    LUMIVV_FREE },
+        { "{\"min-width\":\"50%\"}",    LUMIVV_PCT },   /* a min or max size takes a whole per cent (lumilang-tools#287) */
+        { "{\"max-height\":\"50%\"}",    LUMIVV_PCT },
         /* ...and every one of them still takes the unit it does admit, which
          * is the half a gate that simply refused `%` everywhere would break */
         { "{\"padding\":\"7mm\"}",      LUMIVV_MM },
@@ -1597,14 +1588,6 @@ static void the_generated_tables_match_the_schema(void)
     }
 }
 
-/* A renderer's fold hook: stand-in for lumilang.c's fold_at_expr(). */
-static int fold_stub(const char *src, unsigned len, int32_t *iv)
-{
-    if (len == 1 && src[0] == '9') { *iv = 9; return 1; }
-    if (len == 6 && !memcmp(src, "-70000", 6)) { *iv = -70000; return 1; }
-    return len == 3 && !memcmp(src, "3.5", 3) ? 2 : 0;
-}
-
 /* `{"pad": [1, ...], "at": [AT]}` with the item in `at` the last node of the first chunk. */
 static char *pad_doc(const char *at)
 {
@@ -1680,69 +1663,6 @@ static void wide_edges(void)
         free(v);
         free(s);
     }
-}
-
-/* `{"expr": S}` under `at` with a constant S is one number node; elsewhere, or with more in the object, it is not. */
-static void folded_exprs(void)
-{
-    start("folded_exprs");
-    static const char *const doc = "{\"at\":[{\"expr\":\"9\"},{\"expr\":\"3.5\"},{\"expr\":\"x\"},{\"expr\":\"9\",\"then\":1}],"
-                                   "\"width\":{\"expr\":\"9\"}}";
-    luminode_err_t err;
-    luminode_doc_t *plain = luminode_parse(doc, strlen(doc), &err);
-    luminode_fold = fold_stub;
-    luminode_doc_t *folded = luminode_parse(doc, strlen(doc), &err);
-    luminode_fold = NULL;
-    ok(plain && folded, "both parse");
-    if (!plain || !folded) { luminode_free(plain); luminode_free(folded); return; }
-    ok(plain->n - folded->n == 2u, "each folded wrapper and its string become one node: %u vs %u nodes", plain->n, folded->n);
-    uint16_t at = luminode_get(folded, luminode_root(folded), LUMIK_AT), a = luminode_first(folded, at);
-    ok(luminode_type(folded, a) == LUMIN_INT && luminode_int(folded, a) == 9, "an integer constant is LUMIN_INT");
-    uint16_t b = luminode_next(folded, a);
-    unsigned len = 0;
-    const char *sp = luminode_span(folded, b, &len);
-    ok(luminode_type(folded, b) == LUMIN_NUMBER && sp && len == 3 && !memcmp(sp, "3.5", 3), "a decimal keeps its span");
-    ok(luminode_type(folded, luminode_next(folded, b)) == LUMIN_OBJECT, "a name stays an expression");
-    uint16_t d = luminode_next(folded, luminode_next(folded, b));
-    ok(luminode_type(folded, d) == LUMIN_OBJECT && luminode_len(folded, d) == 2, "an object with more than `expr` stays");
-    ok(luminode_type(folded, luminode_get(folded, luminode_root(folded), LUMIK_WIDTH)) == LUMIN_OBJECT, "only `at` folds");
-    ok(luminode_type(plain, luminode_first(plain, luminode_get(plain, luminode_root(plain), LUMIK_AT))) == LUMIN_OBJECT,
-       "without a hook nothing folds");
-    luminode_free(plain);
-    luminode_free(folded);
-
-
-    /* an empty object under `at` as the last node of a chunk has no node after it to look at */
-    char *edge = pad_doc("{}"), *tail = pad_doc("{\"expr\":\"9\"}");
-    luminode_fold = fold_stub;
-    luminode_doc_t *e = luminode_parse(edge, strlen(edge), &err);
-    ok(e && e->n == LUMINODE_NODE_CHUNK, "an empty object at the end of a chunk parses: %u nodes", e ? e->n : 0u);
-    luminode_free(e);
-
-    /* a fold that leaves the last chunk empty gives the chunk back: trim() has no size to cut it to */
-    e = luminode_parse(tail, strlen(tail), &err);
-    luminode_fold = NULL;
-    ok(e && e->n == LUMINODE_NODE_CHUNK && e->node_chunks == 1u, "a fold that empties the last chunk gives it back: %u nodes, %u chunks",
-       e ? e->n : 0u, e ? e->node_chunks : 0u);
-    luminode_free(e);
-    free(edge);
-    free(tail);
-}
-
-/* A folded constant past 16 bits keeps the string's node as its high half. */
-static void wide_fold(void)
-{
-    start("wide_fold");
-    luminode_err_t err;
-    luminode_doc_t *folded;
-    static const char *const wide = "{\"at\":[{\"expr\":\"-70000\"},5]}";
-    luminode_fold = fold_stub;
-    folded = luminode_parse(wide, strlen(wide), &err);
-    luminode_fold = NULL;
-    uint16_t w = folded ? luminode_first(folded, luminode_get(folded, luminode_root(folded), LUMIK_AT)) : 0;
-    ok(w && luminode_type(folded, w) == LUMIN_INT && luminode_int(folded, w) == -70000 && luminode_int(folded, luminode_next(folded, w)) == 5
-       && folded->n == 6, "a wide constant folds in place: %d, %u nodes", w ? (int) luminode_int(folded, w) : 0, folded ? folded->n : 0u);
-    luminode_free(folded);
 }
 
 /* `n` bytes of `text` parsed as the panel parses them, `points` packed. */
@@ -2117,6 +2037,71 @@ static void members_moved(void)
     }
 }
 
+/* A document's old read forms, refused with one reason where they stand; the references VALUE_REFERENCES keeps (luminode.c),
+ * and an old form carrying `min`, `max` or `ease`, read as before; state is no document; a root member (a script) holding
+ * braces stays text. @req FMT-29 */
+static void old_value_forms(void)
+{
+    static const char *const refused[] = {
+        "\"text\":{\"$\":\"t\"}",
+        "\"text\":{\"expr\":\"t + 1\"}",
+        "\"text\":{\"expr\":\"{t}\"}",
+        "\"hidden\":{\"$\":\"x\",\"eq\":1}",
+        "\"checked\":{\"$\":\"on\",\"eq\":1}",
+        "\"src\":{\"$\":\"lock\",\"then\":\"mdi:lock\",\"else\":\"mdi:lock-open\"}",
+        "\"width\":{\"$\":\"x\",\"min\":0,\"gt\":3}",
+        "\"text\":[\"T \",{\"$\":\"t\"}]",
+        "\"while\":[{\"$\":\"open\",\"opacity\":0.5}]",
+        "\"binding\":{\"a\":{\"expr\":\"x * 2\"}}",
+        "\"value\":{\"expr\":\"x\"}",
+        "\"at\":{\"angle\":{\"$\":\"a\"}}",
+    };
+    static const char *const kept[] = {
+        "\"value\":{\"$\":\"v\"}",
+        "\"checked\":{\"$\":\"c\"}",
+        "\"src\":{\"$\":\"s\"}",
+        "\"each\":{\"$\":\"rows\"}",
+        "\"on\":{\"tap\":{\"emit\":{\"$\":\"verb\"}},\"change\":{\"$\":\"x\"}}",
+        "\"binding\":{\"a\":{\"$\":\"arr\"},\"b\":{\"$\":\"brr\",\"ease\":{\"duration\":200}}}",
+        "\"width\":{\"$\":\"x\",\"min\":0,\"max\":10}",
+        "\"rotate\":{\"expr\":\"x * 2\",\"ease\":{\"duration\":200}}",
+        "\"text\":\"T {t}\",\"hidden\":\"{x == 1}\"",
+    };
+    char text[512];
+    for (size_t i = 0; i < sizeof refused / sizeof *refused; i++) {
+        start(refused[i]);
+        snprintf(text, sizeof text, "{\"lumilang\":1,\"root\":{\"type\":\"label\",%s}}", refused[i]);
+        luminode_err_t err = LUMINODE_OK;
+        luminode_pos_t at = { 0, 0, 0 };
+        luminode_doc_t *d = luminode_parse_document_at(text, strlen(text), &err, &at);
+        ok(!d && err == LUMINODE_E_OLD_FORM && at.line == 1 && at.col > 37, "an old read form: %s at column %u", luminode_strerror(err), at.col);
+        luminode_free(d);
+        d = luminode_parse(text, strlen(text), &err);   /* the same text as state: no document, nothing refused */
+        ok(d != NULL, "as state: %s", luminode_strerror(err));
+        luminode_free(d);
+    }
+    for (size_t i = 0; i < sizeof kept / sizeof *kept; i++) {
+        start(kept[i]);
+        snprintf(text, sizeof text, "{\"lumilang\":1,\"root\":{\"type\":\"slider\",%s}}", kept[i]);
+        luminode_err_t err = LUMINODE_OK;
+        luminode_doc_t *d = luminode_parse_document_at(text, strlen(text), &err, &(luminode_pos_t) { 0, 0, 0 });
+        ok(d != NULL, "a reference or a kept option: %s", luminode_strerror(err));
+        luminode_free(d);
+    }
+    {
+        static const char root_member[] = "{\"lumilang\":1,\"script\":\"print('{x}')\",\"root\":{\"type\":\"label\",\"text\":\"{t}\"}}";
+        start("a root member with braces");
+        luminode_err_t error = LUMINODE_OK;
+        luminode_doc_t *document = luminode_parse_document_at(root_member, sizeof root_member - 1, &error, &(luminode_pos_t) { 0, 0, 0 });
+        ok(document != NULL, "parsed: %s", luminode_strerror(error));
+        uint16_t script = document ? luminode_find_name(document, luminode_root(document), NULL, 0, "script", 6) : 0;
+        uint16_t text = document ? luminode_get(document, luminode_get(document, luminode_root(document), LUMIK_ROOT), LUMIK_TEXT) : 0;
+        ok(document && script && luminode_type(document, script) == LUMIN_STRING, "the script, a root member, stays text");
+        ok(document && text && luminode_type(document, text) == LUMIN_OBJECT && luminode_get(document, text, LUMIK_EXPR), "a node's string with a brace is its expr");
+        luminode_free(document);
+    }
+}
+
 int main(int argc, char **argv)
 {
     setvbuf(stdout, NULL, _IOLBF, 0);   /* LeakSanitizer exits without flushing */
@@ -2145,8 +2130,6 @@ int main(int argc, char **argv)
     pool_padding();
     positions();
     long_text();
-    folded_exprs();
-    wide_fold();
     wide_values();
     wide_edges();
     packed_points();
@@ -2155,6 +2138,7 @@ int main(int argc, char **argv)
     names_index();
     long_numbers();
     members_moved();
+    old_value_forms();
 
     for (int i = 1; i < argc; i++) {
         if (!strcmp(argv[i], "--jsontestsuite") && i + 1 < argc) conformance(argv[++i]);

@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Build and run test_lumilang_expr.c: lumilang/engine/lumilang_expr.inc's compiler and
+"""Build and run test_lumilang_expr.c: lumilang/engine/lumilang_value.inc's compiler and
 evaluator, with LVGL faked (it links against the whole lumilang.c amalgamation,
 same as test_lumilang_algo.py, but never builds a widget).
 

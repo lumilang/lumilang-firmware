@@ -22,6 +22,8 @@ import os
 import re
 import sys
 from pathlib import Path
+sys.path.insert(0, str(Path(__file__).resolve().parents[3] / "tools"))
+from lumilangvalues import read  # noqa: E402
 
 HERE = Path(__file__).resolve().parent
 ROOT = HERE.parent.parent.parent
@@ -124,7 +126,7 @@ def main():
     for i in range(N):
         rows.append({
             "type": "row", "width": "fill", "gap": "1mm", "children": [
-                {"type": "label", "id": f"l{i}", "text": {"$": "v"}, "class": "sub",
+                {"type": "label", "id": f"l{i}", "text": read("v"), "class": "sub",
                  "width": "fill"},
                 {"type": "button", "id": f"b{i}", "width": "20mm", "height": "7mm",
                  "class": "go", "text": "go", "on": {"tap": {"emit": f"e.{i}"}}},

@@ -15,8 +15,8 @@ export function hasAmbientMotion(doc) {
     const s = String(doc);
     if (/"motion"\s*:\s*\{[^}]*"kind"\s*:\s*"flow"/.test(s)) return true;
     if (hasLoopingLook(s)) return true;
-    const exprs = s.match(/"expr"\s*:\s*"[^"]*"/g) || [];
-    return exprs.some((e) => /(?<![\w.])(g\.uptime|tick|progress)(?![\w])/.test(e));
+    const values = (s.match(/"(?:[^"\\]|\\.)*"/g) || []).filter((t) => t.includes("{"));   /* the value strings, FMT-29 */
+    return values.some((value) => /(?<![\w.])(g\.uptime|progress)(?![\w])/.test(value));
 }
 
 /* A `while` look with `repeat: -1`: its phase counts from when the look came on, so it is ambient on a clock of its own. */

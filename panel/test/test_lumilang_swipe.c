@@ -42,12 +42,12 @@ static void listen(void)
 /* Three pages by a local key, and the key spelled out where a patch reaches it. */
 #define PAGES(swipe) \
     "{\"lumilang\":1,\"id\":\"p\",\"on\":{\"swipe\":" swipe "},\"root\":{\"type\":\"col\",\"children\":[" \
-    "{\"type\":\"label\",\"id\":\"now\",\"text\":{\"$\":\"page\"}}," \
-    "{\"type\":\"label\",\"id\":\"p0\",\"text\":\"zero\",\"hidden\":{\"expr\":\"page != 0\"}}," \
-    "{\"type\":\"label\",\"id\":\"p1\",\"text\":\"one\",\"hidden\":{\"expr\":\"page != 1\"}}," \
-    "{\"type\":\"label\",\"id\":\"p2\",\"text\":\"two\",\"hidden\":{\"expr\":\"page != 2\"}}]}}"
+    "{\"type\": \"label\", \"id\": \"now\", \"text\": \"{page}\"}," \
+    "{\"type\": \"label\", \"id\": \"p0\", \"text\": \"zero\", \"hidden\": \"{page != 0}\"}," \
+    "{\"type\": \"label\", \"id\": \"p1\", \"text\": \"one\", \"hidden\": \"{page != 1}\"}," \
+    "{\"type\": \"label\", \"id\": \"p2\", \"text\": \"two\", \"hidden\": \"{page != 2}\"}]}}"
 
-#define NEXT "{\"expr\":\"page >= 2 ? 0 : page + 1\"}"
+#define NEXT "\"{page >= 2 ? 0 : page + 1}\""
 
 /* The page on the glass: `now`'s text, and which page was built. */
 static bool shows(int page)

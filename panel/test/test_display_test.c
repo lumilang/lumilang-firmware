@@ -294,7 +294,7 @@ static void test_refused(void)
 static void test_burst(void)
 {
     display_test_start(DISPLAY_TEST_BURST);
-    expect(shows("\"expr\":\"wrap(g.uptime, 66) < 33\"") && shows("\"burst0\":{\"background-color\":\"#181818\"}")
+    expect(shows("\"class\":\"{wrap(g.uptime, 66) < 33 ? 'burst0' : 'burst1'}\"") && shows("\"burst0\":{\"background-color\":\"#181818\"}")
            && shows("\"burst1\":{\"background-color\":\"#303030\"}") && shows("wrap(g.uptime * 540 / 1000"),
            "burst: the field changes tone every 33 ms between two dark greys, under motion's bars");
     int drawn = loads;

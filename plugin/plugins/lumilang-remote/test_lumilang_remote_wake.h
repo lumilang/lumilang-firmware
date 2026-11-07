@@ -12,10 +12,10 @@
 #define DOC_LEAF "disp/" FAKE_IDENT_ID "/dn/lumilang/doc"
 #define STATE_LEAF "disp/" FAKE_IDENT_ID "/dn/lumilang/state"
 #define REV_LEAF "disp/" FAKE_IDENT_ID "/dn/lumilang/rev"
-#define PAGE "{\"lumilang\":1,\"id\":\"page\",\"root\":{\"type\":\"label\",\"id\":\"l\",\"text\":{\"$\":\"n\"}}}"
+#define PAGE "{\"lumilang\":1,\"id\":\"page\",\"root\":{\"type\":\"label\",\"id\":\"l\",\"text\":\"{n}\"}}"
 #define STATE "{\"n\":\"one\"}"
 /* FNV-1a 64 of PAGE and STATE, computed apart from the plugin. */
-#define PAGE_HASH "b1a61fcecc8f1583"
+#define PAGE_HASH "935d76a378915a4d"
 #define STATE_HASH "e5255042cc4693f9"
 #define REV(counter, doc, state) "{\"r\":" #counter ",\"doc\":\"" doc "\",\"state\":\"" state "\"}"
 
@@ -32,7 +32,7 @@ void core_rev_skip(void);
 int core_sleep_kind(void) { return s_kind; }
 bool core_rev_known(uint64_t *document, uint64_t *state)
 {
-    *document = 0xb1a61fcecc8f1583ULL;
+    *document = 0x935d76a378915a4dULL;
     *state = 0xe5255042cc4693f9ULL;
     return s_known;
 }

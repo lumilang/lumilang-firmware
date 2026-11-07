@@ -13,8 +13,8 @@
 
 #define DOC(id) \
     "{\"lumilang\":1,\"id\":\"" id "\",\"shared\":[\"page\"],\"root\":{\"type\":\"col\",\"children\":[" \
-    "{\"type\":\"label\",\"id\":\"pg\",\"text\":{\"$\":\"page\"}}," \
-    "{\"type\":\"label\",\"id\":\"vol\",\"text\":{\"$\":\"vol\"}}," \
+    "{\"type\": \"label\", \"id\": \"pg\", \"text\": \"{page}\"}," \
+    "{\"type\": \"label\", \"id\": \"vol\", \"text\": \"{vol}\"}," \
     "{\"type\":\"button\",\"id\":\"next\",\"text\":\"n\",\"on\":{\"tap\":{\"set\":{\"page\":2},\"emit\":\"page.next\"}}}]}}"
 
 static char got[256];

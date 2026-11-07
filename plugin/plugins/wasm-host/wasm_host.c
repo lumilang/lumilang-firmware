@@ -249,7 +249,7 @@ static const char *view(void)
      * path, so calling plug_refresh() would re-enter it. A module that asks to
      * redraw while being asked for its document gets that redraw on its next
      * tick, which is one frame later and is the only safe answer. */
-    plug_doc_reader_t *r = plug_doc_read_begin();   /* parsed out of the module's memory, not copied */
+    plug_doc_reader_t *r = plug_view_read_begin();   /* parsed out of the module's memory, not copied */
     bool called = cap_wasm_call_bytes(s_app, "plug_view", plug_doc_sink, r);
     const char *doc = plug_view_read(r);
     return called && doc ? doc : BROKEN_VIEW;

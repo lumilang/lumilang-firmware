@@ -20,19 +20,21 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from render_test_util import ROOT, clock_faces_render_binary  # noqa: E402
+sys.path.insert(0, str(Path(__file__).resolve().parents[3] / "tools"))
+from lumilangvalues import calc, read  # noqa: E402
 
 GATE_KEYS = ["c2", "c5", "c17", "c19", "c20", "c27", "c35", "c46"]   # key_bucket() % 7 == v's before drag keys had bucket 0
 PAD = {"type": "box", "id": "pad", "width": 300, "height": 40,
        "drag": {"x": {"set": "v", "min": 0, "max": 100, "step": 1}, "start": "press", "pressed": "down"}}
 KNOB = {"root": {"type": "row", "children": [
     dict(PAD, id="kpad"), {"type": "label", "id": "kval", "text": {"$": "v", "min": 0, "max": 100, "step": 1}},
-    {"type": "box", "id": "lit", "width": 20, "height": 20, "style": {"while": [{"$": "down", "eq": 1, "background-color": "accent"}]}}]}}
+    {"type": "box", "id": "lit", "width": 20, "height": 20, "style": {"while": [{"state": read("down", eq=1), "background-color": "accent"}]}}]}}
 DOC = {"lumilang": 1, "id": "fk", "components": {"knob": KNOB}, "root": {"type": "col", "children": [
     PAD, {"type": "label", "id": "val", "text": {"$": "v", "min": 0, "max": 100, "step": 1}},
-    {"type": "box", "id": "e1", "height": 4, "width": {"expr": "w + v * 2"}},
-    {"type": "box", "id": "e2", "height": 4, "width": {"expr": "w + v * 2"}},
+    {"type": "box", "id": "e1", "height": 4, "width": calc("w + v * 2")},
+    {"type": "box", "id": "e2", "height": 4, "width": calc("w + v * 2")},
     {"type": "row", "children": [{"type": "label", "text": {"$": f"t{k}", "min": 0, "max": 99, "step": 1}} for k in range(12)]},
-    {"type": "row", "children": [{"type": "box", "id": f"g{k}", "width": 8, "height": 8, "hidden": {"expr": f"{n} > 1"}}
+    {"type": "row", "children": [{"type": "box", "id": f"g{k}", "width": 8, "height": 8, "hidden": calc(f"{n} > 1")}
                                  for k, n in enumerate(GATE_KEYS)]},
     {"type": "knob", "id": "a"}, {"type": "knob", "id": "b"}]}}
 STATE = {"v": 0, "a.v": 0, "b.v": 0, "w": 1, **{f"t{k}": k for k in range(12)}, **{n: 1 for n in GATE_KEYS}}

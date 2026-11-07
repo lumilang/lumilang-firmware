@@ -307,9 +307,9 @@ static void a_verb_string_and_an_expression_flag(void)
     ok_eq(render("{\"lumilang\":1,\"root\":{\"type\":\"col\",\"children\":["
                  "{\"type\":\"button\",\"id\":\"go\",\"text\":\"Go\",\"on\":{\"tap\":\"go.pressed\"}},"
                  "{\"type\":\"button\",\"id\":\"abs\",\"text\":\"Abs\",\"on\":{\"tap\":\"/abs\"}},"
-                 "{\"type\":\"label\",\"id\":\"gone\",\"text\":\"x\",\"hidden\":{\"expr\":\"n * 2 >= 4\"}},"
-                 "{\"type\":\"label\",\"id\":\"kept\",\"text\":\"x\",\"hidden\":{\"$\":\"n\",\"le\":1}},"
-                 "{\"type\":\"label\",\"id\":\"ge\",\"text\":\"x\",\"hidden\":{\"$\":\"n\",\"ge\":2}}]}}",
+                 "{\"type\": \"label\", \"id\": \"gone\", \"text\": \"x\", \"hidden\": \"{n * 2 >= 4}\"},"
+                 "{\"type\": \"label\", \"id\": \"kept\", \"text\": \"x\", \"hidden\": \"{n <= 1}\"},"
+                 "{\"type\": \"label\", \"id\": \"ge\", \"text\": \"x\", \"hidden\": \"{n >= 2}\"}]}}",
                  "{\"n\":2}"), ESP_OK, "a document with the shorthand and expression flags renders");
     ok_str(tap_of(by_id(probe, "go")), "go.pressed", "a string under `on.tap` is the verb it emits");
     const char *slashed = tap_of(by_id(probe, "abs"));

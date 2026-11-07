@@ -296,10 +296,10 @@ static void every_face_can_say_which_kind_of_no_time_this_is(void)
 
     for (int i = 0; i < FACES; i++) {
         const char *doc = hp_doc();
-        hp_check(doc && strstr(doc, "\"$\":\"lost\"") != NULL,
+        hp_check(doc && strstr(doc, "{lost ") != NULL,
                  "face %d binds `lost`, so it can tell the two kinds of "
                  "no-time apart at all", i);
-        hp_check(doc && strstr(doc, "\"$\":\"note\"") != NULL,
+        hp_check(doc && strstr(doc, "\"text\":\"{note}\"") != NULL,
                  "face %d draws the sentence, in a label of its own rather "
                  "than in the digits-only face any numerals would use", i);
         /* The de-energised dial, one of two mechanisms. Halo/Orbit/Neonsweep
@@ -308,8 +308,8 @@ static void every_face_can_say_which_kind_of_no_time_this_is(void)
          * faces' own label already uses) - both are "a face whose failure
          * state was still warm is the one mistake the design record
          * records catching", just built two different ways. */
-        hp_check(doc && (strstr(doc, "\"then\":\"dead") != NULL ||
-                         strstr(doc, "\"hidden\":{\"$\":\"lost\",\"ne\":0}") != NULL),
+        hp_check(doc && (strstr(doc, "? 'dead") != NULL ||
+                         strstr(doc, "\"hidden\":\"{lost != 0}\"") != NULL),
                  "face %d de-energises rather than staying lit with no time "
                  "behind it", i);
         hp_check(doc && strstr(doc, "\"emit\":\"face.next\"") != NULL,
@@ -332,7 +332,7 @@ static void every_face_can_say_which_kind_of_no_time_this_is(void)
                      "the dial's dead classes take the knob off, so its hands "
                      "are gone rather than parked at twelve");
         } else {
-            hp_check(doc && strstr(doc, "\"hidden\":{\"$\":\"lost\",\"ne\":0}"),
+            hp_check(doc && strstr(doc, "\"hidden\":\"{lost != 0}\""),
                      "face %d hides its digits (or its needle hands) when "
                      "there is nothing behind them", i);
         }
@@ -350,7 +350,7 @@ static void a_face_either_writes_the_time_or_draws_it(void)
     int writes = 0, draws = 0;
     for (int i = 0; i < FACES; i++) {
         const char *doc = hp_doc();
-        bool digits = doc && strstr(doc, "\"$\":\"time\"") != NULL;
+        bool digits = doc && strstr(doc, "\"text\":\"{time}\"") != NULL;
         bool dial = doc && strstr(doc, "\"$\":\"h12m\"") != NULL;
         hp_check(digits || dial,
                  "face %d puts the current time on the glass somehow - as "

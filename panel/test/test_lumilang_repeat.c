@@ -22,7 +22,7 @@ static const char *DOC_REPEAT =
     "{\"lumilang\":1,\"root\":{\"type\":\"col\",\"children\":["
     "{\"type\":\"repeat\",\"count\":3,\"children\":["
       "{\"type\":\"box\",\"id\":\"slat\",\"width\":40,"
-      "\"height\":{\"expr\":\"i == sel ? 80 : 20\"}}]}]}}";
+      "\"height\":\"{i == sel ? 80 : 20}\"}]}]}}";
 #define S_SEL0 "{\"sel\":0}"
 /* Same `sel`, a state key the expr never reads changed - the "unrelated
  * change does not move them" half. */
@@ -206,10 +206,10 @@ static const char *DOC_WINDOW_BLINDS =
     "{\"type\":\"repeat\",\"count\":9,\"children\":["
     "{\"type\":\"col\",\"width\":40,\"height\":\"fill\","
       "\"gap\":0,\"children\":["
-      "{\"type\":\"box\",\"id\":\"top\",\"height\":{\"expr\":\"max(max(0, "
-        "i*4+(max(edge0+9*pitch, 10)-100)*26/90), edge0+i*pitch)\"}},"
-      "{\"type\":\"box\",\"id\":\"slat\",\"height\":{\"expr\":\"max(edge0+9*pitch, 10) - round("
-        "max(max(0, i*4+(max(edge0+9*pitch, 10)-100)*26/90), edge0+i*pitch))\"}}]}]}]}}";
+      "{\"type\":\"box\",\"id\":\"top\",\"height\":\"{max(max(0, "
+        "i*4+(max(edge0+9*pitch, 10)-100)*26/90), edge0+i*pitch)}\"},"
+      "{\"type\":\"box\",\"id\":\"slat\",\"height\":\"{max(edge0+9*pitch, 10) - round("
+        "max(max(0, i*4+(max(edge0+9*pitch, 10)-100)*26/90), edge0+i*pitch))}\"}]}]}]}}";
 #define S_WB_A "{\"edge0\":-20,\"pitch\":10}"   /* rail 70 */
 #define S_WB_B "{\"edge0\":-60,\"pitch\":10}"   /* rail 30: squeezed */
 
@@ -284,7 +284,7 @@ static void window_blinds_nine_slats_full_lifecycle(void)
 static const char *DOC_REPEAT_BINDING =
     "{\"lumilang\":1,\"root\":{\"type\":\"col\",\"children\":["
     "{\"type\":\"repeat\",\"count\":3,\"binding\":{\"lv\":{\"$\":\"levels\"}},"
-      "\"children\":[{\"type\":\"box\",\"id\":\"slat\",\"width\":40,\"height\":{\"expr\":\"lv * 2\"}}]}]}}";
+      "\"children\":[{\"type\": \"box\", \"id\": \"slat\", \"width\": 40, \"height\": \"{lv * 2}\"}]}]}}";
 
 static void a_repeat_binding_name_in_h_survives_a_patch(void)
 {
@@ -312,8 +312,8 @@ static const char *DOC_LABELS =
     "{\"lumilang\":1,\"root\":{\"type\":\"col\",\"children\":["
     "{\"type\":\"repeat\",\"count\":3,\"binding\":{\"name\":{\"$\":\"labels\"},"
       "\"off\":{\"$\":\"offs\"}},\"children\":["
-      "{\"type\":\"label\",\"id\":\"lbl\",\"text\":{\"$\":\"name\"},"
-      "\"hidden\":{\"$\":\"off\"}}]}]}}";
+      "{\"type\":\"label\",\"id\":\"lbl\",\"text\":\"{name}\","
+      "\"hidden\":\"{off}\"}]}]}}";
 
 static const char *text_of(lv_obj_t *scr, const char *id)
 {
@@ -353,7 +353,7 @@ static const char *DOC_VERBS =
     "{\"type\":\"box\",\"width\":\"fill\",\"height\":\"fill\",\"children\":["
     "{\"type\":\"repeat\",\"count\":3,\"binding\":{\"verb\":{\"$\":\"verbs\"}},\"children\":["
       "{\"type\":\"button\",\"id\":\"app\",\"text\":\"go\",\"width\":20,\"height\":20,"
-      "\"at\":{\"radius\":40,\"angle\":{\"expr\":\"i*360/total\"}},"
+      "\"at\":{\"radius\": 40, \"angle\": \"{i*360/total}\"},"
       "\"on\":{\"tap\":{\"emit\":{\"$\":\"verb\"}}}}]}]}]}}";
 
 /* The verb instance `k` taps, or "(nothing)". */
@@ -517,15 +517,15 @@ static void a_written_at_rounds_exactly(void)
 static const char *DOC_AT_UNITS =
     "{\"lumilang\":1,\"root\":{\"type\":\"box\",\"width\":1000,\"height\":1000,\"padding\":0,\"children\":["
       "{\"type\":\"repeat\",\"count\":3,\"children\":["
-        "{\"type\":\"box\",\"id\":\"plain\",\"width\":8,\"height\":8,\"at\":{\"x\":{\"expr\":\"i * 30\"},\"y\":50}}]},"
+        "{\"type\": \"box\", \"id\": \"plain\", \"width\": 8, \"height\": 8, \"at\": {\"x\": \"{i * 30}\", \"y\": 50}}]},"
       "{\"type\":\"repeat\",\"count\":3,\"children\":["
-        "{\"type\":\"box\",\"id\":\"step\",\"width\":8,\"height\":8,\"at\":{\"x\":{\"expr\":\"i * 30%\"},\"y\":50}}]},"
-      "{\"type\":\"box\",\"id\":\"fifty\",\"width\":8,\"height\":8,\"at\":{\"x\":{\"expr\":\"50%\"},\"y\":50}},"
-      "{\"type\":\"box\",\"id\":\"mm\",\"width\":8,\"height\":8,\"at\":{\"x\":{\"expr\":\"10mm\"},\"y\":50}},"
-      "{\"type\":\"box\",\"id\":\"wide\",\"width\":8,\"height\":8,\"at\":{\"x\":{\"expr\":\"40000%\"},\"y\":50}},"
-      "{\"type\":\"box\",\"id\":\"down\",\"width\":8,\"height\":8,\"at\":[50,{\"expr\":\"20%\"}]},"
-      "{\"type\":\"box\",\"id\":\"ring\",\"width\":8,\"height\":8,\"at\":{\"radius\":{\"expr\":\"30%\"},\"angle\":90}},"
-      "{\"type\":\"box\",\"id\":\"state\",\"width\":8,\"height\":8,\"at\":{\"x\":{\"expr\":\"v + 10%\"},\"y\":50}}]}}";
+        "{\"type\": \"box\", \"id\": \"step\", \"width\": 8, \"height\": 8, \"at\": {\"x\": \"{i * 30%}\", \"y\": 50}}]},"
+      "{\"type\": \"box\", \"id\": \"fifty\", \"width\": 8, \"height\": 8, \"at\": {\"x\": \"{50%}\", \"y\": 50}},"
+      "{\"type\": \"box\", \"id\": \"mm\", \"width\": 8, \"height\": 8, \"at\": {\"x\": \"{10mm}\", \"y\": 50}},"
+      "{\"type\": \"box\", \"id\": \"wide\", \"width\": 8, \"height\": 8, \"at\": {\"x\": \"{40000%}\", \"y\": 50}},"
+      "{\"type\": \"box\", \"id\": \"down\", \"width\": 8, \"height\": 8, \"at\": [50, \"{20%}\"]},"
+      "{\"type\": \"box\", \"id\": \"ring\", \"width\": 8, \"height\": 8, \"at\": {\"radius\": \"{30%}\", \"angle\": 90}},"
+      "{\"type\": \"box\", \"id\": \"state\", \"width\": 8, \"height\": 8, \"at\": {\"x\": \"{v + 10%}\", \"y\": 50}}]}}";
 
 static void a_unit_in_an_at_coordinate_is_refused_and_counted(void)
 {
@@ -565,27 +565,27 @@ static void a_unit_in_an_at_coordinate_is_refused_and_counted(void)
 /* An instance `s1` of a component whose body is `body`, passing `pass` to its params `params`. */
 #define KIND_STRIP(params, pass, body) "{\"lumilang\":1,\"components\":{\"strip\":{\"params\":" params ",\"root\":{\"type\":\"box\",\"width\":1000,\"height\":1000,\"padding\":0,\"children\":[" body "]}}}," \
     "\"root\":{\"type\":\"box\",\"width\":1000,\"height\":1000,\"padding\":0,\"children\":[{\"type\":\"strip\",\"id\":\"s1\"" pass "}]}}"
-#define KIND_READ_X "{\"type\":\"box\",\"id\":\"it\",\"width\":{\"expr\":\"x * 2\"},\"height\":8}"
+#define KIND_READ_X "{\"type\": \"box\", \"id\": \"it\", \"width\": \"{x * 2}\", \"height\": 8}"
 enum { KIND_WIDTH, KIND_HEIGHT, KIND_FLAG, KIND_PICK, KIND_BAR, KIND_TOGGLE, KIND_ROTATION, KIND_AT, KIND_EXPRESSION, KIND_EXPRESSION_TWICE, KIND_REPEAT, KIND_LINE, KIND_BOOLEAN, KIND_NULL, KIND_IMAGE, KIND_ABSENT, KIND_NUMBERS, KIND_IMAGE_ABSENT, KIND_OBJECT,
        KIND_PARAMETER_STRING, KIND_PARAMETER_BOOLEAN, KIND_PARAMETER_OBJECT, KIND_PARAMETER_NESTED, KIND_PARAMETER_DEFAULT, KIND_PARAMETER_NUMBER, KIND_PARAMETER_BINDING, KIND_PARAMETER_ABSENT };
 static const struct { const char *site, *doc, *state; unsigned counted; } KIND_SITES[] = {
-    [KIND_WIDTH] = { "a width", KIND_BOX("{\"type\":\"box\",\"id\":\"it\",\"width\":{\"$\":\"k\"},\"height\":8}"), "{\"k\":\"hello\"}", 1 },
-    [KIND_HEIGHT] = { "a height", KIND_BOX("{\"type\":\"box\",\"id\":\"it\",\"width\":8,\"height\":{\"$\":\"k\"}}"), "{\"k\":\"hello\"}", 1 },
-    [KIND_FLAG] = { "a flag", KIND_BOX("{\"type\":\"box\",\"id\":\"it\",\"width\":8,\"height\":8,\"hidden\":{\"$\":\"k\"}}"), "{\"k\":\"hello\"}", 1 },
-    [KIND_PICK] = { "a pick's condition", KIND_BOX("{\"type\":\"label\",\"id\":\"it\",\"text\":{\"$\":\"k\",\"then\":\"on\",\"else\":\"off\"}}"), "{\"k\":\"hello\"}", 1 },
+    [KIND_WIDTH] = { "a width", KIND_BOX("{\"type\": \"box\", \"id\": \"it\", \"width\": \"{k}\", \"height\": 8}"), "{\"k\":\"hello\"}", 1 },
+    [KIND_HEIGHT] = { "a height", KIND_BOX("{\"type\": \"box\", \"id\": \"it\", \"width\": 8, \"height\": \"{k}\"}"), "{\"k\":\"hello\"}", 1 },
+    [KIND_FLAG] = { "a flag", KIND_BOX("{\"type\": \"box\", \"id\": \"it\", \"width\": 8, \"height\": 8, \"hidden\": \"{k}\"}"), "{\"k\":\"hello\"}", 1 },
+    [KIND_PICK] = { "a pick's condition", KIND_BOX("{\"type\": \"label\", \"id\": \"it\", \"text\": \"{k ? 'on' : 'off'}\"}"), "{\"k\":\"hello\"}", 0 },   /* a text is true when not empty (FMT-29): no number refused */
     [KIND_BAR] = { "a bar's value", KIND_BOX("{\"type\":\"bar\",\"id\":\"it\",\"width\":100,\"height\":10,\"value\":{\"$\":\"k\",\"min\":0,\"max\":100}}"), "{\"k\":\"hello\"}", 1 },
     [KIND_TOGGLE] = { "a toggle's value", KIND_BOX("{\"type\":\"toggle\",\"id\":\"it\",\"value\":{\"$\":\"k\"}}"), "{\"k\":\"hello\"}", 1 },
-    [KIND_ROTATION] = { "a rotation", KIND_BOX("{\"type\":\"polygon\",\"id\":\"it\",\"width\":8,\"height\":8,\"points\":[[10,10],[90,10],[90,50]],\"rotate\":{\"$\":\"k\"}}"), "{\"k\":\"hello\"}", 1 },
-    [KIND_AT] = { "an at coordinate", KIND_BOX("{\"type\":\"box\",\"id\":\"it\",\"width\":8,\"height\":8,\"at\":{\"x\":{\"$\":\"k\"},\"y\":50}}"), "{\"k\":\"hello\"}", 1 },
-    [KIND_EXPRESSION] = { "an expression's name", KIND_BOX("{\"type\":\"box\",\"id\":\"it\",\"width\":{\"expr\":\"k * 2\"},\"height\":8}"), "{\"k\":\"hello\"}", 1 },
-    [KIND_EXPRESSION_TWICE] = { "an expression's name read again", KIND_BOX("{\"type\":\"box\",\"id\":\"it\",\"width\":{\"expr\":\"k * 2\"},\"height\":{\"expr\":\"k * 2\"}}"), "{\"k\":\"hello\"}", 2 },
-    [KIND_REPEAT] = { "an expression's name read in each copy of a repeat", KIND_BOX("{\"type\":\"repeat\",\"count\":3,\"children\":[{\"type\":\"box\",\"id\":\"it\",\"width\":{\"expr\":\"k * i\"},\"height\":8}]}"), "{\"k\":\"hello\"}", 3 },
-    [KIND_LINE] = { "a line's point expressions", KIND_BOX("{\"type\":\"line\",\"id\":\"it\",\"width\":100,\"height\":100,\"points\":[[{\"expr\":\"k\"},0],[{\"expr\":\"k\"},100],[{\"expr\":\"k + 10\"},50]]}"), "{\"k\":\"hello\"}", 3 },
-    [KIND_BOOLEAN] = { "a boolean", KIND_BOX("{\"type\":\"box\",\"id\":\"it\",\"width\":{\"$\":\"k\"},\"height\":8}"), "{\"k\":true}", 1 },
-    [KIND_NULL] = { "a null", KIND_BOX("{\"type\":\"box\",\"id\":\"it\",\"width\":{\"$\":\"k\"},\"height\":8}"), "{\"k\":null}", 1 },
+    [KIND_ROTATION] = { "a rotation", KIND_BOX("{\"type\": \"polygon\", \"id\": \"it\", \"width\": 8, \"height\": 8, \"points\": [[10, 10], [90, 10], [90, 50]], \"rotate\": \"{k}\"}"), "{\"k\":\"hello\"}", 1 },
+    [KIND_AT] = { "an at coordinate", KIND_BOX("{\"type\": \"box\", \"id\": \"it\", \"width\": 8, \"height\": 8, \"at\": {\"x\": \"{k}\", \"y\": 50}}"), "{\"k\":\"hello\"}", 1 },
+    [KIND_EXPRESSION] = { "an expression's name", KIND_BOX("{\"type\": \"box\", \"id\": \"it\", \"width\": \"{k * 2}\", \"height\": 8}"), "{\"k\":\"hello\"}", 1 },
+    [KIND_EXPRESSION_TWICE] = { "an expression's name read again", KIND_BOX("{\"type\": \"box\", \"id\": \"it\", \"width\": \"{k * 2}\", \"height\": \"{k * 2}\"}"), "{\"k\":\"hello\"}", 2 },
+    [KIND_REPEAT] = { "an expression's name read in each copy of a repeat", KIND_BOX("{\"type\": \"repeat\", \"count\": 3, \"children\": [{\"type\": \"box\", \"id\": \"it\", \"width\": \"{k * i}\", \"height\": 8}]}"), "{\"k\":\"hello\"}", 3 },
+    [KIND_LINE] = { "a line's point expressions", KIND_BOX("{\"type\": \"line\", \"id\": \"it\", \"width\": 100, \"height\": 100, \"points\": [[\"{k}\", 0], [\"{k}\", 100], [\"{k + 10}\", 50]]}"), "{\"k\":\"hello\"}", 3 },
+    [KIND_BOOLEAN] = { "a boolean", KIND_BOX("{\"type\": \"box\", \"id\": \"it\", \"width\": \"{k}\", \"height\": 8}"), "{\"k\":true}", 1 },
+    [KIND_NULL] = { "a null", KIND_BOX("{\"type\": \"box\", \"id\": \"it\", \"width\": \"{k}\", \"height\": 8}"), "{\"k\":null}", 1 },
     [KIND_IMAGE] = { "an image's name", KIND_BOX("{\"type\":\"image\",\"id\":\"it\",\"width\":8,\"height\":8,\"src\":{\"$\":\"k\"},\"alt\":\"x\"}"), "{\"k\":7}", 1 },
-    [KIND_ABSENT] = { "a key the state does not hold", KIND_BOX("{\"type\":\"box\",\"id\":\"it\",\"width\":{\"$\":\"nokey\"},\"height\":8}"), "{\"k\":\"hello\"}", 0 },
-    [KIND_NUMBERS] = { "numbers where numbers are read", KIND_BOX("{\"type\":\"box\",\"id\":\"it\",\"width\":{\"$\":\"k\"},\"height\":{\"expr\":\"k + 1\"},\"hidden\":{\"$\":\"k\",\"eq\":0}}"), "{\"k\":9}", 0 },
+    [KIND_ABSENT] = { "a key the state does not hold", KIND_BOX("{\"type\": \"box\", \"id\": \"it\", \"width\": \"{nokey}\", \"height\": 8}"), "{\"k\":\"hello\"}", 0 },
+    [KIND_NUMBERS] = { "numbers where numbers are read", KIND_BOX("{\"type\": \"box\", \"id\": \"it\", \"width\": \"{k}\", \"height\": \"{k + 1}\", \"hidden\": \"{k == 0}\"}"), "{\"k\":9}", 0 },
     [KIND_IMAGE_ABSENT] = { "an image's key the state does not hold", KIND_BOX("{\"type\":\"image\",\"id\":\"it\",\"width\":8,\"height\":8,\"src\":{\"$\":\"nokey\"},\"alt\":\"x\"}"), "{\"k\":7}", 0 },
     [KIND_OBJECT] = { "a picture bound to an object", KIND_BOX("{\"type\":\"image\",\"id\":\"it\",\"width\":8,\"height\":8,\"src\":{\"$\":\"k\"},\"alt\":\"x\"}"), "{\"k\":{}}", 0 },
     [KIND_PARAMETER_STRING] = { "a string a parameter hands an expression", KIND_STRIP("{\"x\":0}", ",\"x\":\"abc\"", KIND_READ_X), "{}", 1 },
@@ -597,7 +597,7 @@ static const struct { const char *site, *doc, *state; unsigned counted; } KIND_S
     [KIND_PARAMETER_DEFAULT] = { "a default string an expression reads", KIND_STRIP("{\"x\":\"abc\"}", "", KIND_READ_X), "{}", 1 },
     [KIND_PARAMETER_NUMBER] = { "a number a parameter hands an expression", KIND_STRIP("{\"x\":0}", ",\"x\":3", KIND_READ_X), "{}", 0 },
     [KIND_PARAMETER_ABSENT] = { "a required parameter nothing passed, which reads null", KIND_STRIP("{\"x\":null}", "", KIND_READ_X), "{}", 1 },
-    [KIND_PARAMETER_BINDING] = { "a state number a parameter hands an expression", KIND_STRIP("{\"x\":0}", ",\"x\":{\"$\":\"k\"}", KIND_READ_X), "{\"k\":4}", 0 },
+    [KIND_PARAMETER_BINDING] = { "a state number a parameter hands an expression", KIND_STRIP("{\"x\":0}", ",\"x\":\"{k}\"", KIND_READ_X), "{\"k\":4}", 0 },
 };
 
 static void a_state_value_of_another_kind_is_counted_where_it_is_read(void)

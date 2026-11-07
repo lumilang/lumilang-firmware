@@ -535,10 +535,10 @@
       "bytes": 384,
       "why": "lumis_build() walks a document with components once per JSON level of it written out, an instance read as its definition's root; past LUMINODE_MAX_DEPTH it is refused (F66) before it recurses, as lumilangcheck refuses the written-out document. A plain level is lumis_value 96 + lumis_visit 64 = 160 B, an instance's 288 B (lumis_instance 128, at most XP_DEPTH 8 of them): 8 x 288 + 24 x 160 = 6144 B at most, before any widget is built; pinned as build's (#1780). It was unbounded: four nested instances of six boxes overflowed the LVGL task on QEMU (#1534)."
     },
-    "lumilang.c:lumiexpr_parse_ternary": {
+    "lumilang.c:compile_pick": {
       "depth": 8,
       "bytes": 192,
-      "why": "LUMIEXPR_MAX_DEPTH (lumilang_expr.h) levels of an expression's parentheses, call arguments and ternary middles: deeper is refused (F109) before it recurses. Signs, binary operators and a ternary's last branch are loops. 160 B a level (ternary 32, binary 64, unary 64) on esp32s3; 8 levels are 1280 B; lumiexpr_compile's scratch is on the heap. An 8-deep point expression at the bottom of the deepest document (LUMILANG_MAX_DEPTH) left 28% of the LVGL task's stack free on QEMU esp32s3 with the app-switch chain (#1534). Before the cap each '(' recursed through all six precedence levels, up to ~100 deep in a 200-character expression."
+      "why": "VALUE_DEPTH_MAX (lumilang_value.inc) levels of a value's parentheses, call arguments, pick middles and quoted templates' braces: deeper is refused before it recurses. Binary operators are one loop over a small stack, a pick's last branch a loop. The program's scratch is on the heap. Before a cap each '(' recursed through every precedence level, up to ~100 deep in a 200-character expression (#1534)."
     },
     "cJSON.c:parse_value": {
       "depth": 16,

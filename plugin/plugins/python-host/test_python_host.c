@@ -15,7 +15,7 @@
 extern const plug_api_t python_host_api;
 
 static const char APP[] = " {\"lumilang\":1,\"id\":\"tiny\",\"script\":\"lumilang.set(n=1)\\n\","
-                          "\"root\":{\"type\":\"label\",\"id\":\"tiny_n\",\"text\":{\"$\":\"n\"}}}";
+                          "\"root\":{\"type\":\"label\",\"id\":\"tiny_n\",\"text\":\"{n}\"}}";
 
 static bool has(const char *needle)
 {

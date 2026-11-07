@@ -4,12 +4,12 @@
   "root": {
     "type": "col",
     "children": [
-      { "type": "box", "height": { "expr": "level * }" } },
-      { "type": "box", "height": { "expr": "level & 1" } },
-      { "type": "box", "height": { "expr": "cso(level)" } },
-      { "type": "box", "height": { "expr": "i * 4" } },
+      { "type": "box", "height": "{level * }}" },
+      { "type": "box", "height": "{level & 1}" },
+      { "type": "box", "height": "{cso(level)}" },
+      { "type": "box", "height": "{i * 4}" },
       { "type": "box", "width": 40, "height": 40, "children": [
-        { "type": "polygon", "width": 40, "height": 40, "points": [[0, 0], [100, 0], { "x": { "expr": "8vw + }" }, "y": 100 }] }
+        { "type": "polygon", "width": 40, "height": 40, "points": [[0, 0], [100, 0], { "x": "{8vw + }}", "y": 100 }] }
       ] }
     ]
   }

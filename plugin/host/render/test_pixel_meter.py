@@ -130,7 +130,7 @@ def patch(scratch):
                "lit": {"background-color": "#60d0ff"}}
     doc = {"lumilang": 1, "id": "patch", "classes": classes,
            "root": {"type": "box", "class": "back", "width": "fill", "height": "fill", "padding": 0,
-                    "children": [{"type": "box", "class": ["dot", {"$": "sel", "eq": 1, "then": "lit"}], "width": 40, "height": 40, "at": [50, 50]}]}}
+                    "children": [{"type": "box", "class": ["dot", "{sel == 1 ? 'lit' : ''}"], "width": 40, "height": 40, "at": [50, 50]}]}}
     src = Path(scratch) / "patch.lumi.json"
     src.write_text(json.dumps(doc))
     executable = clock_faces_render_binary(ROOT, f"{WIDTH}x{HEIGHT}")

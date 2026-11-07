@@ -612,7 +612,7 @@ static __attribute__((noinline)) plug_doc_t *ph_parse(const char *path, plug_doc
     if (fd < 0) return NULL;
     char piece[DOC_PIECE];
     ssize_t n = 0;
-    plug_doc_reader_t *r = plug_doc_luminode_ops.begin();
+    plug_doc_reader_t *r = plug_doc_luminode_ops.begin(true);   /* a document file @req FMT-29 */
     bool going = r != NULL;
     while (going && (n = read(fd, piece, sizeof piece)) > 0) going = plug_doc_luminode_ops.feed(r, piece, (size_t) n);
     close(fd);
@@ -651,7 +651,7 @@ static esp_err_t render_file(const char *path, const char *state_json, lumilang_
 /* JSON read through the core's reader in the device's pieces; exits when refused. */
 static plug_doc_t *read_pieces(const char *json)
 {
-    plug_doc_reader_t *r = plug_doc_luminode_ops.begin();
+    plug_doc_reader_t *r = plug_doc_luminode_ops.begin(false);
     size_t n = strlen(json);
     for (size_t at = 0; r && at < n; at += DOC_PIECE)
         plug_doc_luminode_ops.feed(r, json + at, n - at < DOC_PIECE ? n - at : DOC_PIECE);

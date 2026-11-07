@@ -322,7 +322,7 @@ static void on_pieces(plug_doc_reader_t **r, const char *what, void (*took)(plug
         took(NULL, 0);
         return;
     }
-    if (off == 0 && !(*r = plug_doc_read_begin())) {
+    if (off == 0 && !(*r = took == took_doc ? plug_view_read_begin() : plug_doc_read_begin())) {   /* state never reads braces */
         refuse(what, "no_memory", total);
         return;
     }

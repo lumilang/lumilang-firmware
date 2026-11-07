@@ -91,7 +91,7 @@ static esp_err_t init(void) { return ESP_OK; }
 static const char *view(void)
 {
     if (!ensure()) return BROKEN_VIEW;
-    plug_doc_reader_t *reader = plug_doc_read_begin();
+    plug_doc_reader_t *reader = plug_view_read_begin();
     bool called = cap_wasm_call_bytes(s_app, "plug_view", plug_doc_sink, reader);
     const char *doc = plug_view_read(reader);
     return called && doc ? doc : BROKEN_VIEW;

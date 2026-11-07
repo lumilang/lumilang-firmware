@@ -66,6 +66,10 @@
 # It is not trimmed to pretend otherwise: keys removed to squeeze under a
 # ceiling that #47 is about to move would be the wrong thing to leave behind.
 import json
+import sys
+from pathlib import Path
+sys.path.insert(0, str(Path(__file__).resolve().parents[3] / "tools"))
+from lumilangvalues import read  # noqa: E402
 
 # How big a key is, and the only sizes in this file: a width at which the
 # label fits and a height off TOUCH.md's ladder. Not a column count - how many
@@ -150,7 +154,7 @@ def header():
     return {"type": "row", "width": "fill", "height": "7mm", "gap": "2mm", "align": "center",
             "when": {"regular": {"height": "9mm"}, "wide": {"height": "12mm"}},
             "children": [{"type": "label", "id": "status", "class": "status", "grow": 1,
-                          "text": {"$": "status"}}]}
+                          "text": read("status")}]}
 
 
 # The keys, in the order a hand reaches for them: sound and channel first,
@@ -177,7 +181,7 @@ UP, DOWN, LEFT, RIGHT = "", "", "", ""
 TV_KEYS = [
     ("voldown", "Vol -"), ("volup", "Vol +"), ("mute", "Mute"),
     ("chdown", "Ch -"), ("chup", "Ch +"),
-    ("power", {"$": "pw"}), ("source", {"$": "sw"}),
+    ("power", read("pw")), ("source", read("sw")),
     ("info", "Info"), ("guide", "Guide"), ("menu", "Menu"),
     ("up", UP), ("left", LEFT), ("ok", "OK"), ("right", RIGHT), ("down", DOWN),
     ("back", "Back"), ("tvexit", "Exit"), ("tvhome", "Home"),
@@ -186,8 +190,8 @@ TV_KEYS = [
 # Nine app slots. A slot with nothing in it is hidden, and in a wrapped flow a
 # hidden child takes no line - so a TV with three apps installed shows three
 # keys and no gaps, where the old fixed grid left two empty rows.
-APPS = [key(f"app{n}", {"$": f"app{n}"}, f"launch.{n}", s="app",
-            hidden={"$": f"a{n}", "eq": 0})
+APPS = [key(f"app{n}", read(f"app{n}"), f"launch.{n}", s="app",
+            hidden=read(f"a{n}", eq=0))
         for n in range(1, 10)]
 
 TV_BUTTONS = [key(f"k_{v}", text, f"key.{v}") for v, text in TV_KEYS]
@@ -280,9 +284,9 @@ pairing_doc = doc("pairing", [
         key("pair", "Pair with the TV", "pair", s="wake", size=TOUCH_FLOOR,
             width="fill", height="9mm", **{"min-height": "9mm"}, when={"regular": {"height": "10mm", "min-height": "10mm"},
                                "wide": {"height": "10mm", "min-height": "10mm"}},
-            hidden={"$": "pairing", "eq": 1}),
+            hidden=read("pairing", eq=1)),
         {"type": "label", "id": "pairwhy", "class": "note", "width": "fill",
-         "text": {"$": "pairwhy"}},
+         "text": read("pairwhy")},
     ] + APPS),
 ])
 
@@ -296,11 +300,11 @@ offline_doc = doc("offline", [
          "children": [
              key("wake", "Wake the TV", "wake", s="wake", size=TOUCH_FLOOR,
                  width="fill", grow=1, height="fill", when={"regular": {}, "wide": {}},
-                 hidden={"$": "canwake", "eq": 0}),
+                 hidden=read("canwake", eq=0)),
              key("search", "Search again", "search", s="wake", size=TOUCH_FLOOR,
                  width="fill", grow=1, height="fill", when={"regular": {}, "wide": {}}),
          ]},
-        {"type": "label", "id": "why", "class": "note", "width": "fill", "text": {"$": "why"}},
+        {"type": "label", "id": "why", "class": "note", "width": "fill", "text": read("why")},
     ]},
 ])
 

@@ -29,6 +29,8 @@ import time
 from pathlib import Path
 
 from lumilang_cc import EXPAND_JS, ROOT, case_file, node, run, tmpdir
+sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "tools"))
+import lumilangvalues as fv  # noqa: E402
 
 SEEDS = ROOT / "panel" / "test" / "fuzz_templates_seeds"
 RENDER = ROOT / "lumilang" / "render_harness" / "build"
@@ -70,9 +72,9 @@ class Gen:
         passed = self.use(params, kind)
         if passed and self.r.random() < 0.4:
             return passed
-        return {"num": self.r.randint(0, 9), "word": self.pick("go", "hi", "ha_widgets"),
-                "cls": self.pick("lit", "dim"), "bind": {"$": k},
-                "expr": {"expr": f"{k} * 2 + 1"}}[kind]
+        return {"num": self.r.randint(0, 9), "word": self.pick("go", "hi", "ha_widgets"),   # not a value: a table by kind
+                "cls": self.pick("lit", "dim"), "bind": fv.read(k),
+                "expr": fv.calc(f"{k} * 2 + 1")}[kind]
 
     def name(self, params):
         return self.pick(*(KEYS + [p for p, k in params.items() if k in ("num", "bind", "expr")]))
@@ -87,8 +89,12 @@ class Gen:
     def action(self, params):
         k = self.pick(*KEYS)
         nav = self.use(params, "word")
-        opts = ["go", "/all", {"emit": "hit"}, {"set": {k: {"expr": f"{k} + 1"}}, "emit": "bump"}]
+        opts = ["go", "/all", {"emit": "hit"}, {"set": {k: fv.calc(f"{k} + 1")}, "emit": "bump"}]
         return self.pick(*opts, *([{"nav": nav}] if nav else []), *([self.use(params, "word")] if nav else []))
+
+    def eased(self, key):
+        """A bar's own value: the key, or its `$` with an `ease`, which a value string does not carry (FMT-29)."""
+        return {"$": key, "ease": {}} if self.r.random() < 0.3 else fv.read(key)
 
     def leaf(self, params):
         t = self.pick("box", "label", "button", "bar")
@@ -96,18 +102,18 @@ class Gen:
         if self.r.random() < 0.6:
             n["id"] = self.uid("n")
         if t == "label":
-            n["text"] = self.pick_param(params, "word", "bind") or self.pick("hi", {"$": self.pick(*KEYS)})
+            n["text"] = self.pick_param(params, "word", "bind") or self.pick("hi", fv.read(self.pick(*KEYS)))
         elif t == "button":
             n.update(text="b", on={"tap": self.action(params)})
             n.setdefault("id", self.uid("b"))
         elif t == "bar":
-            n["value"] = self.pick_param(params, "bind") or {"$": self.pick(*KEYS), **({"ease": {}} if self.r.random() < 0.3 else {})}
+            n["value"] = self.pick_param(params, "bind") or self.eased(self.pick(*KEYS))
         else:
-            n["width"] = self.pick_param(params, "num") or self.pick(20, {"expr": self.expr(params)})
+            n["width"] = self.pick_param(params, "num") or self.pick(20, fv.calc(self.expr(params)))
             n["height"] = self.r.randint(8, 24)
-            n["class"] = self.pick_param(params, "cls") or self.pick("lit", ["lit", {"expr": f"{self.name(params)} > 4", "else": "dim"}])
+            n["class"] = self.pick_param(params, "cls") or self.pick("lit", ["lit", fv.pick(fv.calc(f"{self.name(params)} > 4"), "", "dim")])
             if self.r.random() < 0.3:
-                n["hidden"] = {"expr": f"{self.name(params)} > 6"}
+                n["hidden"] = fv.calc(f"{self.name(params)} > 6")
         return n
 
     def special(self, params):
@@ -126,13 +132,13 @@ class Gen:
         if kind == "repeat":
             return {"type": "repeat", "count": self.r.randint(1, 3),
                     "children": [{"type": "box", "class": "lit", "height": 6,
-                                  "width": {"expr": f"i * 5 + {self.name(params)}"}}]}
+                                  "width": fv.calc(f"i * 5 + {self.name(params)}")}]}
         if kind == "shapes":
-            return {"type": "shapes", "width": 40, "height": 30, "binding": {"t": {"expr": f"{self.name(params)} * 5"}},
+            return {"type": "shapes", "width": 40, "height": 30, "binding": {"t": fv.calc(f"{self.name(params)} * 5")},
                     "children": [{"type": "box", "width": 6, "height": 6, "class": "lit",
-                                  "at": {"x": {"expr": "t"}, "y": 50}}]}
+                                  "at": {"x": fv.calc("t"), "y": 50}}]}
         return {"type": "col", "id": self.uid("l"), "each": {"$": "items"},
-                "children": [{"type": "label", "text": {"$": ".name"}}]}
+                "children": [{"type": "label", "text": fv.read(".name")}]}
 
     def instance(self, comps, params):
         name = self.pick(*comps)
@@ -143,7 +149,7 @@ class Gen:
         if self.r.random() < 0.3:
             inst["width"] = self.pick(60, "fill")
         if self.r.random() < 0.2:
-            inst["hidden"] = {"$": self.pick(*KEYS), "eq": 1}
+            inst["hidden"] = fv.read(self.pick(*KEYS), eq=1)
         return inst
 
     def kids(self, depth, params, comps):

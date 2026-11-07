@@ -5,7 +5,7 @@
   "root": {
     "type": "box",
     "children": [
-      { "type": "label", "id": "solar", "class": "", "text": { "$": "" } },
+      { "type": "label", "id": "solar", "class": "", "text": "s" },
       { "type": "label", "id": "house", "text": "h" },
       { "type": "line", "id": "wire", "route": { "from": "", "to": "house" } },
       { "type": "bar", "value": { "$": "level", "ease": { "timing-function": "" } } }

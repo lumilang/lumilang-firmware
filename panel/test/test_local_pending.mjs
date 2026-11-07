@@ -27,7 +27,7 @@ const doc = (root) => ({ lumilang: 1, id: "pending", root });
 const slider = (key) => ({
   type: "box", id: key, width: 200, height: 30, padding: 0,
   drag: { x: { set: key, min: 0, max: 100, step: 1 } }, on: { "drag-end": `${key}.set` },
-  children: [{ type: "box", id: `${key}_f`, height: "fill", width: { expr: `${key} * 1%` } }] });
+  children: [{ type: "box", id: `${key}_f`, height: "fill", width: `{${key} * 1%}` }] });
 
 /* A press at `from`% of the track, a walk to `to`%, and a lift; `during(i)` runs before each move. */
 function stroke(p, box, from, to, during = () => {}) {
@@ -46,8 +46,8 @@ const fillOf = (f, key) => Math.round(f.w[`${key}_f`].w / 2);   /* the value the
 
 async function stepper() {
   const p = await panel(doc({ type: "row", padding: 20, gap: 20, children: [
-    { type: "label", id: "shown", text: { $: "sp" } },
-    { type: "box", id: "up", width: 60, height: 40, on: { tap: { set: { sp: { expr: "sp + 0.5" } }, emit: "heat.setpoint" } } }] }));
+    { type: "label", id: "shown", text: "{sp}" },
+    { type: "box", id: "up", width: 60, height: 40, on: { tap: { set: { sp: "{sp + 0.5}" }, emit: "heat.setpoint" } } }] }));
   p.setState({ sp: 21 });
   const b = p.frame(1000, null, false).w.up;
   const c = `${Math.round(b.x + b.w / 2)},${Math.round(b.y + b.h / 2)}`;
@@ -126,7 +126,7 @@ async function blinds() {
 async function neverConfirmed() {
   const p = await panel(doc({ type: "col", padding: 20, children: [
     { type: "box", id: "open", width: 60, height: 40, on: { tap: { set: { sheet: 1, extra: 7 } } } },
-    { type: "label", id: "sheet", text: { $: "sheet" } }, { type: "label", id: "extra", text: { $: "extra" } }] }));
+    { type: "label", id: "sheet", text: "{sheet}" }, { type: "label", id: "extra", text: "{extra}" }] }));
   let n = 0;
   p.setState({ sheet: 0, other: n });
   const b = p.frame(1000, null, false).w.open;

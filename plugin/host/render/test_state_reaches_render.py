@@ -16,13 +16,15 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from render_test_util import ROOT  # noqa: E402
+sys.path.insert(0, str(Path(__file__).resolve().parents[3] / "tools"))
+from lumilangvalues import read  # noqa: E402
 
 HARNESS = ROOT / "plugin" / "host" / "harness.py"
 SIZE = "320x240"
 
 DOC = {"lumilang": 1, "id": "st", "root": {
     "type": "col", "width": "fill", "height": "fill", "padding": "3mm",
-    "children": [{"type": "label", "id": "v", "text": {"$": "note"}}]}}
+    "children": [{"type": "label", "id": "v", "text": read("note")}]}}
 HOT = {"note": "HOT", "unread": 3}
 COLD = {"note": "COLD", "unread": 0}
 

@@ -50,11 +50,13 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import rate  # noqa: E402
+sys.path.insert(0, str(Path(__file__).resolve().parents[3] / "tools"))
+from lumilangvalues import calc  # noqa: E402
 
 TURN_MS, DIP_MS, FRAME_MS = 1000, 300, 33
 T0, T1 = 2000, 3000
 FAN_GLYPH, FACE_PX = "\ue9f2", 24
-SPIN = {"expr": f"tick * {360 / TURN_MS}"}   # one turn a TURN_MS, read off the clock
+SPIN = calc(f"tick * {360 / TURN_MS}")   # one turn a TURN_MS, read off the clock
 BLADE = ((8, -12), (40, -30), (46, -14), (45, 2), (34, 14), (8, 12))
 
 

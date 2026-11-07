@@ -79,10 +79,7 @@
    "id": "kl_sheet",
    "anchor": "bottom",
    "dismiss": "button",
-   "hidden": {
-    "$": "sheet_open",
-    "eq": 0
-   },
+   "hidden": "{sheet_open == 0}",
    "root": {
     "type": "col",
     "gap": "2mm",

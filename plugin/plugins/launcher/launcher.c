@@ -106,12 +106,12 @@ static void build(plug_doc_writer_t *w)
                   "{\"type\":\"label\",\"id\":\"home_title\",\"text\":\"%s\",\"class\":\"title\"},", stamp);
     plug_doc_write(w,
                   "{\"type\":\"row\",\"id\":\"home_batt\",\"align\":\"center\",\"gap\":\"1mm\","
-                  "\"hidden\":{\"$\":\"g.batt.present\",\"eq\":0},\"children\":["
+                  "\"hidden\":\"{g.batt.present == 0}\",\"children\":["
                   "{\"type\":\"row\",\"align\":\"center\",\"gap\":0,\"children\":["
                   "{\"type\":\"box\",\"width\":\"5mm\",\"height\":\"2.6mm\",\"class\":\"cell\","
                   "\"when\":{\"round\":{\"width\":\"3.5mm\",\"height\":\"1.8mm\"}},"
-                  "\"children\":[{\"type\":\"box\",\"height\":\"fill\",\"width\":{\"expr\":\"g.batt.level * 1%\"},"
-                  "\"class\":{\"$\":\"g.batt.alert\",\"eq\":0,\"then\":\"mark\",\"else\":\"low\"}}]},"
+                  "\"children\":[{\"type\":\"box\",\"height\":\"fill\",\"width\":\"{g.batt.level * 1%}\","
+                  "\"class\":\"{g.batt.alert == 0 ? 'mark' : 'low'}\"}]},"
                   "{\"type\":\"box\",\"width\":\"0.5mm\",\"height\":\"1.2mm\",\"class\":\"mark\"}]},"
                   "{\"type\":\"row\",\"gap\":0,\"children\":[{\"type\":\"label\",\"id\":\"home_batt_level\",\"class\":\"title\","
                   "\"text-align\":\"end\",\"text\":{\"$\":\"g.batt.level\",\"min\":0,\"max\":100}},"

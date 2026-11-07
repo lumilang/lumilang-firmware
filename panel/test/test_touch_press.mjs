@@ -16,7 +16,7 @@ const pressed = (w, id) => (w[id].state || []).includes("pressed");
 
 /* 1761: tiles that hug their content in a scroller, a mark in each whose class a state key picks structurally (padding). */
 const tile = (i) => ({ type: "col", id: `t${i}`, width: "fill", on: { tap: { emit: `t${i}.tap` } },
-  children: [{ type: "label", text: `tile ${i}` }, { type: "box", id: `m${i}`, class: { $: `hov${i}`, eq: 1, then: "lit", else: "dim" }, width: "fill", height: 20 }] });
+  children: [{ type: "label", text: `tile ${i}` }, { type: "box", id: `m${i}`, class: `{hov${i} == 1 ? 'lit' : 'dim'}`, width: "fill", height: 20 }] });
 const SCROLL = { lumilang: 1, id: "scroller", classes: { lit: { "background-color": "accent", padding: 6 }, dim: { "background-color": "surface-2" } },
   root: { type: "col", width: "fill", height: 200, scroll: "y", id: "page", children: [0, 1, 2, 3, 4, 5, 6, 7].map(tile) } };
 
@@ -43,8 +43,8 @@ async function scrollAfter(patch) {
 
 /* 1749: an expression label over two drags' pressed keys. */
 const DRAGS = { lumilang: 1, id: "flags", root: { type: "col", width: "fill", height: "fill", gap: 4, children: [
-  { type: "label", id: "plain", text: { $: "h_on" } },
-  { type: "label", id: "expr", text: { expr: "blind_on + h_on > 0", then: "drag", else: "-" } },
+  { type: "label", id: "plain", text: "{h_on}" },
+  { type: "label", id: "expr", text: "{blind_on + h_on > 0 ? 'drag' : '-'}" },
   { type: "box", id: "hdrag", width: "fill", height: 40, drag: { x: { set: "h", min: 0, max: 100, step: 1 }, pressed: "h_on" } },
   { type: "box", id: "blind", width: "fill", height: 80, drag: { y: { set: "blind", min: 0, max: 100, step: 1 }, pressed: "blind_on" } }] } };
 {

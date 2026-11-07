@@ -1,7 +1,7 @@
 /* The formatter (format.js) on every document in the repository, as JSON and as XML, and on the rules it states. @req WEB-14 */
 import { execFileSync } from "node:child_process";
 import { readdirSync, readFileSync } from "node:fs";
-import { foldLooks, formatExpr, formatJson, formatXml, layoutExpr, sameDocument, sameExpr } from "@lumilang/format";
+import { foldLooks, formatExpr, formatJson, formatXml, sameDocument, sameExpr } from "@lumilang/format";
 import { jsonToXml, xmlToJson } from "@lumilang/xml";
 
 if (process.argv.includes("--help") || process.argv.includes("-h")) {
@@ -54,11 +54,7 @@ ok(formatExpr("clamp(a,1,2)") === "clamp(a, 1, 2)", "a space after each comma");
 ok(formatExpr("1 +* 2") === "1 +* 2", "an expression that does not parse is left as written");
 ok(!sameExpr("50%3", "50 % 3") && sameExpr("a+b", "a + b"), "sameExpr tells a unit from mod, and ignores spacing");
 const long = "rail * 2 + tilt * sin(i * 360 / total) - offset * 3 + base_level * 4";
-const broken = layoutExpr(long, 60, 100);
-ok(broken.split("\n").length === 2 && broken.split("\n")[1].startsWith(`${" ".repeat(60)}- offset`),
-  `a long expression breaks before an outermost operator, aligned on its start:\n${broken}`);
-ok(broken.replace(/\s+/g, " ") === long, "... and reads back as the same text");
-ok(layoutExpr(long, 120) === formatExpr(long), "from a column past the width an expression stays on one line, as no break could fit it");
+ok(formatExpr(long) === long, "a formatted expression stays on one line, however long");
 
 /* -------------------------------------------------------------- XML --- */
 
@@ -69,10 +65,10 @@ const messy = `<?xml version="1.0"?>
   <col on.tap="go" style="background-color: surface-3; border-radius: 2mm; padding: 1mm" id="c" gap="0">
     <!-- a note -->
     <label  text-overflow="clip" id="t">Hello &amp; welcome</label>
-    <box height="{= rail*2+tilt}" width="fill"/>
+    <box height="{rail*2+tilt}" width="fill"/>
     <line width="100" height="50">
       <points>0,0 10,10 20,0 30,10 40,0 50,10 60,0 70,10 80,0 90,10</points>
-      <point y="{= 50+lvl}" x="100"/>
+      <point y="{50+lvl}" x="100"/>
     </line>
   </col>
 </lumilang>`;
@@ -83,19 +79,18 @@ ok(f.includes('    id="c"\n    gap="0"\n    style="background-color: surface-3;\
   "a long element: one attribute per line, id, own keys, style from 3 declarations one per line, events last");
 ok(f.includes("    <!-- a note -->\n"), "a comment among elements is kept in place");
 ok(f.includes('<label id="t" text-overflow="clip">Hello &amp; welcome</label>'), "a label's text is kept verbatim");
-ok(f.includes('<box width="fill" height="{= rail * 2 + tilt}"/>'), "an expression is spaced; width before height (schema order)");
-ok(f.includes("      <points>\n        0,0 10,10 20,0 30,10 40,0 50,10 60,0 70,10\n        80,0 90,10\n      </points>\n      <point x=\"100\" y=\"{= 50 + lvl}\"/>"),
+ok(f.includes('<box width="fill" height="{rail*2+tilt}"/>'), "a value string is kept as written; width before height (schema order)");
+ok(f.includes("      <points>\n        0,0 10,10 20,0 30,10 40,0 50,10 60,0 70,10\n        80,0 90,10\n      </points>\n      <point x=\"100\" y=\"{50+lvl}\"/>"),
   "<points> wraps at 8 pairs; a point's x before y");
 ok(formatXml(f) === f, "formatting its own output changes nothing");
 let refused = false;
 try { formatXml('<lumilang id="x"><box'); } catch { refused = true; }
 ok(refused, "XML that does not convert is refused, not formatted");
 
-const longExpr = `<lumilang version="1" id="e"><box height="{= ${long} + another_level * 5 - yet_another * 6}"/></lumilang>`;
-const fe = formatXml(longExpr);
-const conv = xmlToJson(fe);
-ok(fe.includes("\n") && fe.split("\n").every((l) => l.length <= 100), `a long expression breaks inside its attribute:\n${fe}`);
-ok(conv.json.root.height.expr === formatExpr(xmlToJson(longExpr).json.root.height.expr), "... and reads back as one line, a space at each break");
+const longValue = `{${long} + another_level * 5 - yet_another * 6}`;
+const fe = formatXml(`<lumilang version="1" id="e"><box height="${longValue}"/></lumilang>`);
+ok(fe.includes(`height="${longValue}"`), `a value string in an attribute is text, kept as written however long:\n${fe}`);
+ok(xmlToJson(fe).json.root.height === longValue, "... and reads back as the same string");
 
 // @req UI-58
 const inst = formatXml('<lumilang version="1" id="c"><components><component params.top="1" name="s"><col/></component></components>'
@@ -134,7 +129,7 @@ ok(looks([{ $: "a", eq: 1, color: "fg" }, { $: "a", eq: 2, color: "ok" }]).lengt
 ok(looks([{ state: "pressed", scale: 92, repeat: 2 }, { state: "pressed", color: "fg" }]).length === 2, "while: a repeating entry and a held one stay two");
 
 const xmlLooks = formatXml('<lumilang version="1" id="w"><box id="b" while="[{$=a color=fg} {$=a border-color=warn}]"/></lumilang>\n');
-ok(xmlLooks.includes('while="[{a color=fg border-color=warn}]"'), `while: XML folds a condition written twice too (${xmlLooks.trim()})`);
+ok(xmlLooks.includes('while="[{$=a color=fg border-color=warn}]"'), `while: XML folds a condition written twice too (${xmlLooks.trim()})`);
 ok(looks([{ expr: "a+1", gt: 1, color: "fg" }, { expr: "a + 1", gt: 1, "border-color": "warn" }]).length === 1,
   "while: an expression's spacing is no part of its condition");
 

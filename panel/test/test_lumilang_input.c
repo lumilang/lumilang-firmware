@@ -220,7 +220,7 @@ static void test_submit_set(void)
     start("enter's `set` hides the field it came from: the keyboard closes, nothing is left");
     lvmock_defer_async(true);
     render("{\"lumilang\":1,\"id\":\"t\",\"root\":{\"type\":\"col\",\"children\":[{\"type\":\"input\",\"id\":\"f\","
-           "\"hidden\":{\"expr\":\"open == 0\"},\"on\":{\"submit\":{\"set\":{\"open\":0}}}}]}}", "{\"open\":1}", &rep);
+           "\"hidden\":\"{open == 0}\",\"on\":{\"submit\":{\"set\":{\"open\":0}}}}]}}", "{\"open\":1}", &rep);
     open_keys();
     key(LUMILANG_KEY_ACT, 1);
     key(LUMILANG_KEY_PREV, 1);                       /* wraps to enter */
@@ -388,9 +388,9 @@ static void test_back(void)
 }
 
 #define STEPPER \
-    "{\"lumilang\":1,\"id\":\"t\",\"root\":{\"type\":\"col\",\"children\":[{\"type\":\"label\",\"id\":\"v\",\"text\":{\"$\":\"t\"}}," \
-    "{\"type\":\"button\",\"id\":\"up\",\"text\":\"+\",\"on\":{\"tap\":{\"set\":{\"t\":{\"expr\":\"t + 1\"}}}," \
-    "\"repeat\":{\"set\":{\"t\":{\"expr\":\"t + 1\"}}}}}]}}"
+    "{\"lumilang\":1,\"id\":\"t\",\"root\":{\"type\":\"col\",\"children\":[{\"type\": \"label\", \"id\": \"v\", \"text\": \"{t}\"}," \
+    "{\"type\":\"button\",\"id\":\"up\",\"text\":\"+\",\"on\":{\"tap\":{\"set\": {\"t\": \"{t + 1}\"}}," \
+    "\"repeat\":{\"set\": {\"t\": \"{t + 1}\"}}}}]}}"
 
 static const char *value_shown(void)
 {

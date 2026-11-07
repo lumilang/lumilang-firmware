@@ -168,7 +168,7 @@ def check_interrupts(component=COMPONENT):
 def check_default_images(component="board_audio"):
     """AUD-1: no panel, probe or loader build names the component."""
     named = [str(path.relative_to(ROOT)) for tree in ("panel", "probe", "loader") for path in (ROOT / tree).rglob("CMakeLists.txt")
-             if component in path.read_text() and "sets" not in path.parts]
+             if component in path.read_text() and not {"sets", "build"} & set(path.parts)]   # build: a step's scratch copy of the tree
     return [f"a default image names {component}: {', '.join(named)}"] if named else []
 
 

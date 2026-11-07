@@ -1,3 +1,3 @@
 { "lumilang": 1, "id": "w_button",
   "root": { "type": "col", "width": "fill", "height": "fill", "padding": "1mm", "justify": "center",
-    "children": [ { "type": "button", "id": "go", "width": "fill", "height": "fill", "text": { "expr": "on == 1", "then": "On", "else": "Off" }, "on": { "tap": "toggle" } } ] } }
+    "children": [ { "type": "button", "id": "go", "width": "fill", "height": "fill", "text": "{on == 1 ? 'On' : 'Off'}", "on": { "tap": "toggle" } } ] } }

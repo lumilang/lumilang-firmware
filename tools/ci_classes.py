@@ -59,6 +59,7 @@ TOOLING_PLUS = (
     (("k8s/*", "tools/lab*", "tools/deepen.py", ".githooks/*"), ("lab", "cidog")),
     (("tools/reqidcheck.py",), ("ids",)),
     (("tools/keywordcheck.py",), ("doc",)),   # FMT-22: it reads the examples and the lumilang-tools schema
+    (("tools/kindkeys.py",), ("schema",)),   # test_lumilang.py reads its PENDING keys
     (("tools/test_board_import.py", "tools/boardgen.py", "tools/boardnvs.py"), ("npm",)),   # HW-41: imports by package name
     ((".github/workflows/*", ".github/ci-*", "tools/ci*", "tools/localgate*"), ("cidog",)),
 )

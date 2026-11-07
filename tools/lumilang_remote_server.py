@@ -52,10 +52,10 @@ DOC = {
         "type": "col", "width": "fill", "height": "fill", "justify": "center",
         "align": "center", "gap": "2mm",
         "children": [
-            {"type": "label", "id": "demo_page", "text": {"$": "page"}, "class": "sub"},
+            {"type": "label", "id": "demo_page", "text": "{page}", "class": "sub"},
             {"type": "button", "id": "demo_toggle", "width": "30mm", "height": "12mm",
-             "class": "btn", "text": {"$": "label"}, "on": {"tap": {"emit": "flip"}}},
-            {"type": "label", "id": "demo_link", "text": {"$": "sys_link"}, "class": "sub"},
+             "class": "btn", "text": "{label}", "on": {"tap": {"emit": "flip"}}},
+            {"type": "label", "id": "demo_link", "text": "{sys_link}", "class": "sub"},
         ],
     },
 }

@@ -66,7 +66,7 @@ int main(void)
     hp_home();
     hp_check(has("\"id\":\"home_title\""), "home screen drawn");
     hp_check(!has("open_launcher"), "home is not a tile on itself");
-    hp_check(has("\"globals\":{\"g.batt.present\":0,") && has("\"hidden\":{\"$\":\"g.batt.present\",\"eq\":0}"),
+    hp_check(has("\"globals\":{\"g.batt.present\":0,") && has("\"hidden\":\"{g.batt.present == 0}\""),
              "the battery is declared and hidden until the panel reads a cell");
 
     fake_plugins_provide_defaults();

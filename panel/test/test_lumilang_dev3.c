@@ -69,30 +69,30 @@ int lumilang_builds_debug(void);   /* test-only (lumilang.c): how many screens w
  * that a state can flip - which is the structural case. */
 static const char *DOC =
     "{\"lumilang\":1,\"root\":{\"type\":\"col\",\"children\":["
-    "{\"type\":\"label\",\"id\":\"txt\",\"text\":{\"$\":\"time\"}},"
+    "{\"type\": \"label\", \"id\": \"txt\", \"text\": \"{time}\"},"
     "{\"type\":\"bar\",\"id\":\"bar\",\"width\":\"fill\",\"height\":8,"
-      "\"hidden\":{\"$\":\"shown\",\"eq\":0},"
+      "\"hidden\":\"{shown == 0}\","
       "\"value\":{\"$\":\"pct\",\"min\":0,\"max\":100}},"
     "{\"type\":\"button\",\"id\":\"btn\",\"text\":\"Go\","
-      "\"disabled\":{\"$\":\"busy\",\"eq\":1}}]}}";
+      "\"disabled\":\"{busy == 1}\"}]}}";
 
 /* The same document with one literal changed, for the changed-document case.
  * The tree is the same shape, so nothing but the text tells them apart - which
  * is the point: the renderer must not decide they are the same document. */
 static const char *DOC_EDITED =
     "{\"lumilang\":1,\"root\":{\"type\":\"col\",\"children\":["
-    "{\"type\":\"label\",\"id\":\"txt\",\"text\":{\"$\":\"time\"}},"
+    "{\"type\": \"label\", \"id\": \"txt\", \"text\": \"{time}\"},"
     "{\"type\":\"bar\",\"id\":\"bar\",\"width\":\"fill\",\"height\":8,"
-      "\"hidden\":{\"$\":\"shown\",\"eq\":0},"
+      "\"hidden\":\"{shown == 0}\","
       "\"value\":{\"$\":\"pct\",\"min\":0,\"max\":100}},"
     "{\"type\":\"button\",\"id\":\"btn\",\"text\":\"Stop\","
-      "\"disabled\":{\"$\":\"busy\",\"eq\":1}}]}}";
+      "\"disabled\":\"{busy == 1}\"}]}}";
 
 static const char *DOC_LIST =
     "{\"lumilang\":1,\"root\":{\"type\":\"col\",\"children\":["
-    "{\"type\":\"label\",\"id\":\"txt\",\"text\":{\"$\":\"time\"}},"
+    "{\"type\": \"label\", \"id\": \"txt\", \"text\": \"{time}\"},"
     "{\"type\":\"col\",\"id\":\"list\",\"each\":{\"$\":\"rows\"},\"children\":["
-      "{\"type\":\"label\",\"id\":\"row\",\"text\":{\"$\":\".name\"}}]}]}}";
+      "{\"type\": \"label\", \"id\": \"row\", \"text\": \"{.name}\"}]}]}}";
 
 #define S_A "{\"time\":\"10:20:30\",\"pct\":40,\"shown\":1,\"busy\":0}"
 /* Only bound VALUES move: the text, the reading and the disabled state. */
@@ -110,7 +110,7 @@ static const char *DOC_LIST =
      "\"classes\":{\"wide_k\":{\"width\":80},\"narrow_k\":{\"width\":20}}," \
      "\"root\":{\"type\":\"col\",\"children\":[" \
      "{\"type\":\"box\",\"id\":\"k\"," \
-       "\"class\":{\"$\":\"big\",\"eq\":1,\"then\":\"wide_k\",\"else\":\"narrow_k\"}}]}}"
+       "\"class\":\"{big == 1 ? 'wide_k' : 'narrow_k'}\"}]}}"
 #define S_BIG    "{\"big\":1}"
 #define S_SMALL  "{\"big\":0}"
 
@@ -118,10 +118,10 @@ static const char *DOC_LIST =
  * label: a flip there builds or removes the bar alone (#1604). @req UI-15 */
 #define DOC_GATE \
     "{\"lumilang\":1,\"root\":{\"type\":\"box\",\"width\":200,\"height\":120,\"children\":[" \
-    "{\"type\":\"label\",\"id\":\"txt\",\"text\":{\"$\":\"time\"}}," \
-    "{\"type\":\"box\",\"id\":\"bar\",\"width\":40,\"height\":20,\"hidden\":{\"$\":\"shown\",\"eq\":0}," \
-      "\"children\":[{\"type\":\"label\",\"id\":\"pct\",\"text\":{\"$\":\"pct\"}}]}," \
-    "{\"type\":\"button\",\"id\":\"btn\",\"text\":\"Go\",\"disabled\":{\"$\":\"busy\",\"eq\":1}}]}}"
+    "{\"type\": \"label\", \"id\": \"txt\", \"text\": \"{time}\"}," \
+    "{\"type\":\"box\",\"id\":\"bar\",\"width\":40,\"height\":20,\"hidden\":\"{shown == 0}\"," \
+      "\"children\":[{\"type\": \"label\", \"id\": \"pct\", \"text\": \"{pct}\"}]}," \
+    "{\"type\": \"button\", \"id\": \"btn\", \"text\": \"Go\", \"disabled\": \"{busy == 1}\"}]}}"
 #define S_SHOWN_42 "{\"time\":\"10:20:32\",\"pct\":42,\"shown\":1,\"busy\":1}"
 
 #define L_TWO   "{\"time\":\"t\",\"rows\":[{\"name\":\"a\"},{\"name\":\"b\"}]}"
@@ -131,15 +131,15 @@ static const char *DOC_LIST =
 /* DOC_LIST with rows that read a state key beside their item: a patch of that key must reach them. */
 static const char *DOC_LIST_READS_STATE =
     "{\"lumilang\":1,\"root\":{\"type\":\"col\",\"children\":["
-    "{\"type\":\"label\",\"id\":\"txt\",\"text\":{\"$\":\"time\"}},"
+    "{\"type\": \"label\", \"id\": \"txt\", \"text\": \"{time}\"},"
     "{\"type\":\"col\",\"id\":\"list\",\"each\":{\"$\":\"rows\"},\"children\":["
-      "{\"type\":\"label\",\"id\":\"row\",\"text\":{\"$\":\"time\"}}]}]}}";
+      "{\"type\": \"label\", \"id\": \"row\", \"text\": \"{time}\"}]}]}}";
 
 /* `height` is the one geometry property SPEC.md section 6 lets a binding reach -
  * a shape change (the box stays a box), not a structural one. */
 static const char *DOC_HEIGHT =
     "{\"lumilang\":1,\"root\":{\"type\":\"col\",\"children\":["
-    "{\"type\":\"box\",\"id\":\"slat\",\"width\":40,\"height\":{\"$\":\"h\"}}]}}";
+    "{\"type\": \"box\", \"id\": \"slat\", \"width\": 40, \"height\": \"{h}\"}]}}";
 #define S_H_A "{\"h\":40}"
 #define S_H_B "{\"h\":90}"
 
@@ -156,7 +156,7 @@ static const char *DOC_HEIGHT_MIN =
  * binding and nothing else. */
 static const char *DOC_HEIGHT_EXPR =
     "{\"lumilang\":1,\"root\":{\"type\":\"col\",\"children\":["
-    "{\"type\":\"box\",\"id\":\"slat\",\"width\":40,\"height\":{\"expr\":\"h\"}}]}}";
+    "{\"type\": \"box\", \"id\": \"slat\", \"width\": 40, \"height\": \"{h}\"}]}}";
 #define S_HE_A "{\"h\":40}"
 #define S_HE_B "{\"h\":90}"
 
@@ -246,7 +246,7 @@ static void a_checked_flip_patches_without_rebuilding(void)
 {
     static const char *DOC_CHECKED =
         "{\"lumilang\":1,\"root\":{\"type\":\"col\",\"children\":["
-        "{\"type\":\"row\",\"id\":\"lamp\",\"checked\":{\"$\":\"on\",\"eq\":1},\"on\":{\"tap\":\"lamp.set\"}}]}}";
+        "{\"type\": \"row\", \"id\": \"lamp\", \"checked\": \"{on == 1}\", \"on\": {\"tap\": \"lamp.set\"}}]}}";
     lumilang_report_t rep;
     world();
     lumilang_load(DOC_CHECKED, "{\"on\":0}", &rep);
@@ -363,7 +363,7 @@ static const char *DOC_BORDER_PICK =
     "\"alarm\":{\"border-width\":3,\"background-color\":\"warn\",\"font\":\"title\"},"
     "\"calm\":{\"background-color\":\"surface-1\",\"font\":\"title\"}},"
     "\"root\":{\"type\":\"col\",\"children\":[{\"type\":\"row\",\"id\":\"tag\",\"children\":[{\"type\":\"label\",\"text\":\"P1\"}],"
-    "\"class\":[\"tag\",{\"$\":\"level\",\"gt\":0,\"then\":\"alarm\",\"else\":\"calm\"}]}]}}";
+    "\"class\":[\"tag\", \"{level > 0 ? 'alarm' : 'calm'}\"]}]}}";
 
 /* That pick is painted again in place, its box keys with it: no widget is built and the box keeps its new border. */
 static void a_border_pick_patches_in_place(void)
@@ -546,8 +546,8 @@ static bool rotate_rebuilds(const char *rotate)
     static char doc[FAST_ENTRIES / 4 * 110 + 256];
     int n = snprintf(doc, sizeof doc, "{\"lumilang\":1,\"root\":{\"type\":\"col\",\"children\":[");
     for (int i = 0; i < FAST_ENTRIES / 4; i++)
-        n += snprintf(doc + n, sizeof doc - (size_t) n, "{\"type\":\"label\",\"text\":{\"$\":\"t\"},\"hidden\":{\"$\":\"z\"},"
-                      "\"width\":{\"$\":\"w\"},\"height\":{\"$\":\"w\"}},");
+        n += snprintf(doc + n, sizeof doc - (size_t) n, "{\"type\":\"label\",\"text\":\"{t}\",\"hidden\":\"{z}\","
+                      "\"width\":\"{w}\",\"height\":\"{w}\"},");
     snprintf(doc + n, sizeof doc - (size_t) n,
              "{\"type\":\"polygon\",\"width\":40,\"height\":40,\"points\":[[50,10],[90,50],[50,90]],"
              "\"rotate\":%s}]}}", rotate);
@@ -564,7 +564,7 @@ static void a_constant_rotate_takes_no_patch_entry(void)
     if (rotate_rebuilds("22.5")) broke("a full table plus a constant rotate rebuilt: it took an entry");
     else passed();
     start("and a bound one takes one");
-    if (!rotate_rebuilds("{\"$\":\"a\"}")) broke("a full table plus a bound rotate still patched");
+    if (!rotate_rebuilds("\"{a}\"")) broke("a full table plus a bound rotate still patched");
     else passed();
 }
 
@@ -769,9 +769,9 @@ static void a_shown_subtree_patches(lv_obj_t *bar)
  * neither rebuilds the screen. @req DEV-3 @req UI-15 */
 #define DOC_KEY_TEXT \
     "{\"lumilang\":1,\"root\":{\"type\":\"box\",\"width\":200,\"height\":120,\"children\":[" \
-    "{\"type\":\"label\",\"id\":\"txt\",\"text\":{\"$\":\"time\"}}," \
-    "{\"type\":\"button\",\"id\":\"pw\",\"text\":{\"$\":\"pw\"}}," \
-    "{\"type\":\"box\",\"id\":\"bar\",\"width\":80,\"height\":40,\"hidden\":{\"$\":\"shown\",\"eq\":0}," \
+    "{\"type\": \"label\", \"id\": \"txt\", \"text\": \"{time}\"}," \
+    "{\"type\": \"button\", \"id\": \"pw\", \"text\": \"{pw}\"}," \
+    "{\"type\":\"box\",\"id\":\"bar\",\"width\":80,\"height\":40,\"hidden\":\"{shown == 0}\"," \
       "\"children\":[{\"type\":\"button\",\"id\":\"go\",\"text\":\"Go\",\"on\":{\"tap\":{\"emit\":{\"$\":\"verb\"}}}}]}]}}"
 
 static const char *button_text(void)
@@ -833,13 +833,13 @@ static void a_verb_that_moves_rebuilds_only_its_subtree(void)
  * hidden, so a hidden one runs nothing and holds no more pool than the document was admitted with. @req UI-15 @req CAP-1 */
 #define DOC_GATE_TICK \
     "{\"lumilang\":1,\"root\":{\"type\":\"box\",\"width\":200,\"height\":120,\"children\":[" \
-    "{\"type\":\"box\",\"id\":\"bar\",\"width\":40,\"height\":20,\"hidden\":{\"$\":\"shown\",\"eq\":0}," \
+    "{\"type\":\"box\",\"id\":\"bar\",\"width\":40,\"height\":20,\"hidden\":\"{shown == 0}\"," \
       "\"children\":[{\"type\":\"shapes\",\"width\":40,\"height\":20,\"children\":[" \
-      "{\"type\":\"box\",\"width\":4,\"height\":4,\"at\":{\"x\":{\"expr\":\"tick % 100\"},\"y\":50}}]}]}]}}"
+      "{\"type\": \"box\", \"width\": 4, \"height\": 4, \"at\": {\"x\": \"{g.uptime % 100}\", \"y\": 50}}]}]}]}}"
 #define DOC_PAGES \
     "{\"lumilang\":1,\"root\":{\"type\":\"box\",\"width\":200,\"height\":120,\"children\":[" \
-    "{\"type\":\"box\",\"id\":\"p0\",\"width\":40,\"height\":20,\"hidden\":{\"expr\":\"tab != 0\"}}," \
-    "{\"type\":\"box\",\"id\":\"p1\",\"width\":40,\"height\":20,\"hidden\":{\"expr\":\"tab != 1\"}}]}}"
+    "{\"type\": \"box\", \"id\": \"p0\", \"width\": 40, \"height\": 20, \"hidden\": \"{tab != 0}\"}," \
+    "{\"type\": \"box\", \"id\": \"p1\", \"width\": 40, \"height\": 20, \"hidden\": \"{tab != 1}\"}]}}"
 
 static void what_runs_or_a_page_is_removed_not_kept(void)
 {
@@ -865,10 +865,10 @@ static void what_runs_or_a_page_is_removed_not_kept(void)
 /* Two subtrees on two keys, each its own `hidden`'s: `a` up and kept when hidden, `b` built when shown, before `z`. */
 #define DOC_TWO_GATES \
     "{\"lumilang\":1,\"root\":{\"type\":\"box\",\"width\":200,\"height\":120,\"children\":[" \
-    "{\"type\":\"box\",\"id\":\"a\",\"width\":40,\"height\":20,\"hidden\":{\"$\":\"a\",\"eq\":0}," \
-      "\"children\":[{\"type\":\"label\",\"text\":{\"$\":\"pct\"}}]}," \
-    "{\"type\":\"box\",\"id\":\"b\",\"width\":40,\"height\":20,\"hidden\":{\"$\":\"b\",\"eq\":0}," \
-      "\"children\":[{\"type\":\"label\",\"text\":{\"$\":\"pct\"}}]}," \
+    "{\"type\":\"box\",\"id\":\"a\",\"width\":40,\"height\":20,\"hidden\":\"{a == 0}\"," \
+      "\"children\":[{\"type\": \"label\", \"text\": \"{pct}\"}]}," \
+    "{\"type\":\"box\",\"id\":\"b\",\"width\":40,\"height\":20,\"hidden\":\"{b == 0}\"," \
+      "\"children\":[{\"type\": \"label\", \"text\": \"{pct}\"}]}," \
     "{\"type\":\"label\",\"id\":\"z\",\"text\":\"z\"}]}}"
 
 /* No room past the reserve while `a` is kept hidden: what `a` holds is what `b`'s build needs. */
@@ -938,8 +938,8 @@ static void after_a_yield_none_is_kept(int builds)
 
 /* A layer's widgets are patched with the screen's; only showing or dismissing it rebuilds (#1741). @req DEV-3 @req UI-8 */
 #define DOC_LAYER \
-    "{\"lumilang\":1,\"root\":{\"type\":\"col\",\"children\":[{\"type\":\"label\",\"id\":\"txt\",\"text\":{\"$\":\"time\"}}]}," \
-    "\"layers\":[{\"id\":\"s\",\"hidden\":{\"$\":\"open\",\"lt\":1},\"root\":{\"type\":\"label\",\"id\":\"in\",\"text\":{\"$\":\"time\"}}}]}"
+    "{\"lumilang\":1,\"root\":{\"type\": \"col\", \"children\": [{\"type\": \"label\", \"id\": \"txt\", \"text\": \"{time}\"}]}," \
+    "\"layers\":[{\"id\": \"s\", \"hidden\": \"{open < 1}\", \"root\": {\"type\": \"label\", \"id\": \"in\", \"text\": \"{time}\"}}]}"
 
 static void a_patch_on_a_page_with_a_layer_does_not_rebuild(void)
 {
@@ -1077,7 +1077,7 @@ static void a_streamed_document_is_the_same_document(void)
     uint64_t text_id = lumilang_doc_id();
 
     const plug_doc_ops_t *ops = &plug_doc_luminode_ops;
-    plug_doc_reader_t *r = ops->begin();
+    plug_doc_reader_t *r = ops->begin(true);
     size_t len = strlen(DOC);
     for (size_t at = 0; r && at < len; at += 5) ops->feed(r, DOC + at, len - at < 5 ? len - at : 5);
     plug_doc_err_t why = { "", 0, 0 };
@@ -1147,10 +1147,10 @@ static void a_refused_document_says_where(void)
 /* @req UI-132 - a text list is a bound text: its parts patch in place, and a state that moved none of its keys reads none of its parts. */
 #define DOC_TEXT_LIST \
     "{\"lumilang\":1,\"root\":{\"type\":\"col\",\"children\":[" \
-    "{\"type\":\"label\",\"id\":\"n\",\"text\":[\"home \",{\"$\":\"home\"},\" of \",{\"$\":\"people\"}]}," \
-    "{\"type\":\"label\",\"id\":\"t\",\"text\":[{\"expr\":\"floor(t / 60)\",\"digits\":2},\":\",{\"expr\":\"wrap(t, 60)\",\"digits\":2}]}," \
-    "{\"type\":\"button\",\"id\":\"b\",\"text\":[\"Go \",{\"$\":\"home\",\"step\":0.5}]}," \
-    "{\"type\":\"label\",\"id\":\"other\",\"text\":{\"$\":\"other\"}}]}}"
+    "{\"type\": \"label\", \"id\": \"n\", \"text\": \"home {home} of {people}\"}," \
+    "{\"type\": \"label\", \"id\": \"t\", \"text\": \"{pad(floor(t / 60), 2)}:{pad(wrap(t, 60), 2)}\"}," \
+    "{\"type\": \"button\", \"id\": \"b\", \"text\": \"Go {fixed(home, 1)}\"}," \
+    "{\"type\": \"label\", \"id\": \"other\", \"text\": \"{other}\"}]}}"
 
 static const char *text_list_of(const char *id)
 {
@@ -1210,7 +1210,7 @@ static void a_document_of_text_lists_past_the_pool_is_refused(void)
         char *at = lists[kind];
         at += sprintf(at, "{\"lumilang\":1,\"root\":{\"type\":\"col\",\"children\":[");
         for (int count = 0; count < 10; count++)
-            at += sprintf(at, "%s{\"type\":\"label\",\"text\":%s}", count ? "," : "", kind ? "[{\"$\":\"a\"},{\"$\":\"b\"}]" : "{\"$\":\"a\"}");
+            at += sprintf(at, "%s{\"type\":\"label\",\"text\":%s}", count ? "," : "", kind ? "\"{a} {b}\"" : "\"{a}\"");
         sprintf(at, "]}}");
     }
     start("a document of text lists the pool cannot hold is refused, not built; plain bound labels fit that pool");

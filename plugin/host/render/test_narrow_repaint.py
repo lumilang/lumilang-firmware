@@ -35,9 +35,11 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from render_test_util import ROOT, clock_faces_render_binary, patch_step, step_verdict, verdicts  # noqa: E402
+sys.path.insert(0, str(Path(__file__).resolve().parents[3] / "tools"))
+from lumilangvalues import calc, pick, read  # noqa: E402
 
 W, H = 480, 320
-LEVEL, GROW, AT = {"expr": "100 - v"}, {"expr": "v * 1%"}, {"expr": "v"}
+LEVEL, GROW, AT = calc("100 - v"), calc("v * 1%"), calc("v")
 FILL = {"type": "polygon", "width": "100%", "height": "100%", "at": [50, 50]}
 LINES = {"lumilang": 1, "id": "moved_edges",
          "classes": {"rim": {"stroke-color": "fg", "stroke-width": 3},
@@ -74,12 +76,12 @@ RAILS = {"lumilang": 1, "id": "rail_corners", "classes": BOXES["classes"],
              RAIL, {"type": "shapes", "width": "60mm", "height": "9mm", "children": [
                  {"type": "box", "class": "bar", "height": "100%", "width": GROW, "at": [0, 50],
                   "style": {"border-width": 0}}]}]}}
-TONE = {"$": "tone", "gt": 0, "then": [{"$": "tone", "eq": 1, "then": "warm"}, {"$": "tone", "eq": 2, "then": "cold"}]}
+TONE = [pick(read("tone", eq=1), "warm"), pick(read("tone", eq=2), "cold")]   # a tone above 0 is one of the two
 TILE = {"type": "row", "height": "hug", "gap": "1mm", "children": [
-    {"type": "col", "class": ["chip", TONE], "children": [
-        {"type": "label", "text": "A", "class": ["glyph", {"$": "tone", "gt": 0, "then": "lit"}]}]},
-    {"type": "box", "class": ["chip", {"$": "round", "eq": 1, "then": "pill"}]},
-    {"type": "label", "text": {"$": "note"}}]}
+    {"type": "col", "class": ["chip", *TONE], "children": [
+        {"type": "label", "text": "A", "class": ["glyph", pick(read("tone", gt=0), "lit")]}]},
+    {"type": "box", "class": ["chip", pick(read("round", eq=1), "pill")]},
+    {"type": "label", "text": read("note")}]}
 CLASSES = {"lumilang": 1, "id": "class_repaint",
            "classes": {"chip": {"background-color": "surface-2", "border-radius": "2mm", "width": "8mm", "height": "8mm"},
                        "warm": {"background-color": "heat"}, "cold": {"background-color": "cool"},
@@ -87,33 +89,33 @@ CLASSES = {"lumilang": 1, "id": "class_repaint",
            "root": {"type": "col", "width": "fill", "height": "fill", "children": [
                {"type": "row", "width": "fill", "height": "hug", "columns": 2, "gap": "2mm", "children": [TILE, TILE]}]}}
 TILES = {"tone": 2, "round": 0, "note": "Off"}
-CHIP = {"type": "row", "width": "fill", "class": ["chip", {"$": "open", "eq": 1, "then": "chip_open"}], "children": [
+CHIP = {"type": "row", "width": "fill", "class": ["chip", pick(read("open", eq=1), "chip_open")], "children": [
     {"type": "label", "width": "fill", "text": "Front door"},
-    {"type": "label", "text": {"$": "open", "eq": 1, "then": "Open", "else": "Shut"}}]}
-ROW = {"type": "row", "width": "fill", "children": [{"type": "label", "width": "fill", "text": {"$": ".area"}},
-                                                     {"type": "label", "class": "cap", "text": {"$": ".ago"}}]}
+    {"type": "label", "text": pick(read("open", eq=1), "Open", "Shut")}]}
+ROW = {"type": "row", "width": "fill", "children": [{"type": "label", "width": "fill", "text": read(".area")},
+                                                     {"type": "label", "class": "cap", "text": read(".ago")}]}
 # The security screen's column: the chips' grid and a list in one column, so a structural pick gated the list with it.
 COLOURS = {"lumilang": 1, "id": "colour_repaint",
            "classes": {"chip": {"background-color": "surface-1", "border-radius": "1mm", "padding": "1mm"},
                        "chip_open": {"background-color": "warn", "color": "on-accent"}, "cap": {"font": "caption"}},
            "root": {"type": "row", "width": "fill", "height": "fill", "gap": "2mm", "children": [
-               {"type": "label", "text": {"$": "note"}},
+               {"type": "label", "text": read("note")},
                {"type": "col", "width": "fill", "height": "fill", "gap": "2mm", "children": [
                    {"type": "row", "width": "fill", "columns": 2, "gap": "1mm", "children": [CHIP, dict(CHIP, children=[
                        {"type": "label", "text": "Back door"}])]},
                    {"type": "col", "width": "fill", "height": "fill", "each": {"$": "motion", "limit": 4}, "children": [ROW]}]}]}}
 LISTS = {"lumilang": 1, "id": "list_patch", "classes": {"cap": {"font": "caption", "color": "muted"}},
          "root": {"type": "col", "width": "fill", "height": "fill", "gap": "2mm", "children": [
-             {"type": "label", "text": {"$": "note"}},
+             {"type": "label", "text": read("note")},
              {"type": "col", "width": "fill", "height": "hug", "each": {"$": "motion", "limit": 4}, "children": [ROW]},
              {"type": "col", "width": "fill", "height": "fill", "each": {"$": "motion", "limit": 4}, "children": [ROW]}]}}
 # A tag box's alarm pick moves its border width over its always-on class; a heading's pick names one font in both branches.
 TAG = {"type": "row", "height": "hug", "gap": "1mm", "children": [
-    {"type": "row", "width": "hug", "height": "hug", "class": ["tag", {"$": "level", "gt": 0, "then": "tag_warn"},
-                                                                {"$": "level", "gt": 1, "then": "tag_alarm"}],
+    {"type": "row", "width": "hug", "height": "hug", "class": ["tag", pick(read("level", gt=0), "tag_warn"),
+                                                                pick(read("level", gt=1), "tag_alarm")],
      "children": [{"type": "label", "text": "P1"}]},
-    {"type": "label", "text": "4.2", "class": ["ink", {"$": "dir", "eq": 1, "then": "head_in", "else": "head_out"}]},
-    {"type": "label", "text": {"$": "note"}}]}
+    {"type": "label", "text": "4.2", "class": ["ink", pick(read("dir", eq=1), "head_in", "head_out")]},
+    {"type": "label", "text": read("note")}]}
 SHAPED = {"lumilang": 1, "id": "shape_repaint",
           "classes": {"tag": {"background-color": "surface-2", "border-color": "muted", "border-width": 1, "border-radius": "1mm"},
                       "tag_warn": {"background-color": "warn", "border-color": "heat", "border-width": 2},
@@ -130,36 +132,36 @@ LIST_STEPS = [({"note": "a", "motion": MOTION}, {"note": "b", "motion": MOTION},
     ({"note": "a", "motion": was}, {"note": "a", "motion": MOTION}, None) for was in (MOTION[:1], [])]
 
 TREND = {"lumilang": 1, "id": "trend_sample", "root": {"type": "col", "width": "fill", "height": "fill", "children": [
-    {"type": "label", "text": {"$": "note"}},
+    {"type": "label", "text": read("note")},
     {"type": "line", "width": "fill", "height": "fill", "style": {"stroke-color": "accent", "stroke-width": 2},
      "poc-trend": {"value": {"$": "v"}, "min": 0, "max": 100}}]}}
 
 RUNS = {"lumilang": 1, "id": "template_runs", "classes": {"dot": {"background-color": "accent"}, "tick": {"stroke-color": "fg", "stroke-width": 2},
                                                           "petal": {"fill-color": "accent"}, "hot": {"background-color": "warn"}, "num": {"font": "body", "color": "fg"}},
         "root": {"type": "box", "width": "fill", "height": "fill", "children": [
-            {"type": "shapes", "width": "90%", "height": "40%", "at": [50, 30], "hidden": {"$": "show", "eq": 0}, "children": [
+            {"type": "shapes", "width": "90%", "height": "40%", "at": [50, 30], "hidden": read("show", eq=0), "children": [
                 {"type": "repeat", "count": 6, "children": [
-                    {"type": "box", "class": "dot", "width": 12, "height": 12, "at": [{"expr": "10 + 15 * i"}, 30]}]},
+                    {"type": "box", "class": "dot", "width": 12, "height": 12, "at": [calc("10 + 15 * i"), 30]}]},
                 {"type": "repeat", "count": 8, "children": [
-                    {"type": "line", "class": "tick", "points": [[50, 0], [50, 20]], "rotate": {"expr": "i * 45"}}]},
+                    {"type": "line", "class": "tick", "points": [[50, 0], [50, 20]], "rotate": calc("i * 45")}]},
                 {"type": "repeat", "count": 6, "children": [
-                    {"type": "box", "class": "dot", "width": 8, "height": 8, "at": [{"expr": "10 + 15 * i"}, 70], "hidden": {"expr": "lvl <= i"}}]},
+                    {"type": "box", "class": "dot", "width": 8, "height": 8, "at": [calc("10 + 15 * i"), 70], "hidden": calc("lvl <= i")}]},
                 {"type": "repeat", "count": 6, "children": [
-                    {"type": "box", "class": "dot", "width": 6, "height": 6, "at": [{"expr": "10 + 15 * i + shift"}, 85]}]},
+                    {"type": "box", "class": "dot", "width": 6, "height": 6, "at": [calc("10 + 15 * i + shift"), 85]}]},
                 {"type": "repeat", "count": 8, "children": [
-                    {"type": "line", "class": "tick", "points": [[50, 0], [50, 12]], "rotate": {"expr": "i * 45 + turn"}}]},
+                    {"type": "line", "class": "tick", "points": [[50, 0], [50, 12]], "rotate": calc("i * 45 + turn")}]},
                 {"type": "repeat", "count": 6, "binding": {"v": {"$": "bars"}}, "children": [
-                    {"type": "box", "class": "dot", "width": {"expr": "3 + i"}, "height": {"expr": "v + lvl"}, "at": [{"expr": "8 + 14 * i"}, 55]}]},
+                    {"type": "box", "class": "dot", "width": calc("3 + i"), "height": calc("v + lvl"), "at": [calc("8 + 14 * i"), 55]}]},
                 {"type": "repeat", "count": 6, "children": [
-                    {"type": "box", "class": ["dot", {"expr": "i < lvl", "then": "hot"}], "width": 5, "height": 5, "at": [{"expr": "8 + 14 * i"}, 92]}]},
+                    {"type": "box", "class": ["dot", pick(calc("i < lvl"), "hot")], "width": 5, "height": 5, "at": [calc("8 + 14 * i"), 92]}]},
                 {"type": "repeat", "count": 6, "children": [
                     {"type": "polygon", "class": "petal", "points": [[40, 0], [48, 0], [48, 14], [40, 14], [38, 7]],
-                     "rotate": {"expr": "i * 60 + turn"}, "hidden": {"expr": "lvl <= i"}}]},
+                     "rotate": calc("i * 60 + turn"), "hidden": calc("lvl <= i")}]},
                 {"type": "repeat", "count": 6, "binding": {"n": {"$": "names"}}, "children": [
-                    {"type": "label", "class": "num", "text": {"$": "n"}, "at": [{"expr": "10 + 15 * i + shift"}, 98]}]},
+                    {"type": "label", "class": "num", "text": read("n"), "at": [calc("10 + 15 * i + shift"), 98]}]},
                 {"type": "repeat", "count": 6, "children": [
-                    {"type": "label", "class": "num", "text": {"expr": "i < lvl", "then": "on", "else": "off"},
-                     "at": {"radius": 30, "angle": {"expr": "i * 40 + turn"}}, "hidden": {"expr": "turn > i * 5 + 40"}}]}]}]}}
+                    {"type": "label", "class": "num", "text": pick(calc("i < lvl"), "on", "off"),
+                     "at": {"radius": 30, "angle": calc("i * 40 + turn")}, "hidden": calc("turn > i * 5 + 40")}]}]}]}}
 
 READS = {"show": 1, "lvl": 2, "shift": 0, "turn": 0, "bars": [4, 8, 12, 16, 20, 24], "names": ["a", "bb", "ccc", "d", "ee", "f"]}
 

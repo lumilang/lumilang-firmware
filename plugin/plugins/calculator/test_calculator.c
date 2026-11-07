@@ -51,7 +51,7 @@ static void opening(void)
              "its view is a LumiLang document, embedded in the image rather than "
              "built at runtime");
     hp_check(strstr(hp_doc(), "calc_readout") != NULL
-             && strstr(hp_doc(), "\"$\"") != NULL,
+             && strstr(hp_doc(), "\"{readout}\"") != NULL,
              "and the display is a binding rather than a literal, so the "
              "keypad is drawn once and only the number changes");
 

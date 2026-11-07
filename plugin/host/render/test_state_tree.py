@@ -18,16 +18,18 @@ from tempfile import TemporaryDirectory
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from render_test_util import render_binary, render_raw, differing_pixels, ROOT  # noqa: E402
+sys.path.insert(0, str(Path(__file__).resolve().parents[3] / "tools"))
+from lumilangvalues import read  # noqa: E402
 
 W, H = 480, 320
 HEATPUMP = ROOT / "lumilang" / "examples" / "heatpump" / "heatpump.lumi.json"
 SCENARIOS = ROOT / "panel" / "test" / "lvglcmp" / "scenarios.json"
 DOC = {"lumilang": 1, "id": "tree", "root": {
     "type": "col", "width": "fill", "height": "fill", "padding": "3mm", "children": [
-        {"type": "label", "id": "t", "text": {"$": "time"}},
+        {"type": "label", "id": "t", "text": read("time")},
         {"type": "bar", "id": "b", "width": "fill", "height": 8,
-         "value": {"$": "level", "min": 0, "max": 100}, "hidden": {"$": "shown", "eq": 0}},
-        {"type": "label", "id": "n", "text": {"$": "note"}}]}}
+         "value": {"$": "level", "min": 0, "max": 100}, "hidden": read("shown", eq=0)},
+        {"type": "label", "id": "n", "text": read("note")}]}}
 
 
 def merged(state, patch):

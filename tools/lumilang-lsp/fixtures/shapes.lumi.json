@@ -39,15 +39,9 @@
                 "height": "1.2mm",
                 "at": {
                   "x": 50,
-                  "y": {
-                    "expr": "100 - (i + 0.5) * 100 / 14"
-                  }
+                  "y": "{100 - (i + 0.5) * 100 / 14}"
                 },
-                "class": {
-                  "expr": "level > i",
-                  "then": "lit",
-                  "else": "dim"
-                }
+                "class": "{level > i ? 'lit' : 'dim'}"
               }
             ]
           }

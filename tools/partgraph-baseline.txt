@@ -6,10 +6,7 @@ forward: bound_group
 forward: build
 forward: cost_node
 forward: cost_walk
-forward: ease_name
-forward: expr_param
 forward: expr_reads_in
-forward: lumiexpr_parse_ternary
 forward: focus_join
 forward: focus_prune
 forward: focus_return
@@ -17,13 +14,10 @@ forward: focus_want
 forward: lumip_patch
 forward: fresh_gone_cb
 forward: lumis_counted
-forward: lumis_expr_compile
 forward: lumis_expr_compile_new
 forward: lumis_param
-forward: lumis_pm_slot
 forward: lumis_prefix
 forward: lumis_state
-forward: lumis_state_num
 forward: lumis_value
 forward: gate_flip
 forward: image_build
@@ -38,7 +32,6 @@ forward: look_layer_guard
 forward: look_restate
 forward: look_scale_of
 forward: look_stop
-forward: page_room
 forward: record_cond_refs
 forward: render_into
 forward: render_parsed
@@ -55,4 +48,5 @@ forward: shapes_track
 forward: trig_frame_cb
 forward: trig_tick_cb
 forward: truthy
+forward: value_number
 forward: virt_scroll_cb

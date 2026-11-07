@@ -12,13 +12,15 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from render_test_util import ROOT, render_binary  # noqa: E402
+sys.path.insert(0, str(Path(__file__).resolve().parents[3] / "tools"))
+from lumilangvalues import calc, read  # noqa: E402
 
 HARNESS = ROOT / "plugin" / "host" / "harness.py"
 SIZE = "320x240"
 DOC = {"lumilang": 1, "id": "gl", "globals": {"g.time.hour": 12},
        "root": {"type": "col", "width": "fill", "height": "fill", "padding": "3mm", "children": [
-           {"type": "label", "id": "h", "text": {"$": "g.time.hour"}},
-           {"type": "label", "id": "night", "text": "NIGHT", "hidden": {"expr": "g.time.hour < 18"}}]}}
+           {"type": "label", "id": "h", "text": read("g.time.hour")},
+           {"type": "label", "id": "night", "text": "NIGHT", "hidden": calc("g.time.hour < 18")}]}}
 ROUTED = dict(DOC, root=dict(DOC["root"], children=DOC["root"]["children"] + [
     {"type": "label", "id": "a", "text": "a"}, {"type": "line", "route": {"from": "h", "to": "a"}}]))
 

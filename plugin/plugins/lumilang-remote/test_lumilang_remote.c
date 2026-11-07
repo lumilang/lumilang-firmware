@@ -19,7 +19,7 @@
 #include "hostplug.h"
 
 #define TOPIC(leaf) "disp/" FAKE_IDENT_ID "/dn/lumilang/" leaf
-#define PAGE "{\"lumilang\":1,\"id\":\"page\",\"root\":{\"type\":\"label\",\"id\":\"l\",\"text\":{\"$\":\"n\"}}}"
+#define PAGE "{\"lumilang\":1,\"id\":\"page\",\"root\":{\"type\":\"label\",\"id\":\"l\",\"text\":\"{n}\"}}"
 #define NEXT "{\"lumilang\":1,\"id\":\"next\",\"root\":{\"type\":\"label\",\"id\":\"l\",\"text\":\"x\"}}"
 
 /* UI passes and the worker's turns: what the UI task handed mqtt-link is enqueued (PLG-93). */

@@ -33,6 +33,8 @@ from render_test_util import render_raw, clock_faces_render_binary, ROOT  # noqa
 
 sys.path.insert(0, str(ROOT / "lumilang"))
 from displaysim import read_png  # noqa: E402
+sys.path.insert(0, str(Path(__file__).resolve().parents[3] / "tools"))
+from lumilangvalues import calc, read  # noqa: E402
 
 HARNESS = ROOT / "lumilang" / "render_harness" / "build" / "render_harness"
 SUNBURST = ROOT / "lumilang" / "examples" / "sunburst" / "sunburst.lumi.json"
@@ -191,7 +193,7 @@ def check_eased_name_in_h(tmp):
     doc.write_text(json.dumps({"lumilang": 1, "id": "hname", "root": {"type": "row", "children": [
         {"type": "repeat", "count": 2,
          "binding": {"lv": {"$": "levels", "ease": {"timing-function": "linear", "duration": MS}}},
-         "children": [{"type": "box", "id": "c", "width": 20, "height": {"expr": "lv * 2"}}]}]}}))
+         "children": [{"type": "box", "id": "c", "width": 20, "height": calc("lv * 2")}]}]}}))
     exe = clock_faces_render_binary(ROOT, f"{W}x{H}")
     heights = []
     for tick in (1, MS // 2, MS + 50):
@@ -211,7 +213,7 @@ def check_rebuild_stops_eases(directory):
     doc = Path(directory) / "hug.lumi.json"
     bar = bar_doc({"timing-function": "linear", "duration": MS})
     bar["root"].pop("width"), bar["root"].pop("height")   # a column sized by its children: a flip of its label builds the screen again
-    bar["root"]["children"].append({"type": "label", "text": "x", "hidden": {"$": "gone"}})
+    bar["root"]["children"].append({"type": "label", "text": "x", "hidden": read("gone")})
     doc.write_text(json.dumps(bar))
     states = [{"v": 0, "gone": 0}, {"v": 50, "gone": 0}, {"v": 50, "gone": 1}]
     done = run([str(renderer), "--anim-count", "--no-tree", "--doc", str(doc), "--size", f"{W}x{H}", "--state", json.dumps(states[0]),
@@ -229,8 +231,8 @@ def box_doc(doc_id, child):
 
 def jump_doc():
     """A shape whose points and turn both snap far from where they were painted."""
-    return box_doc("jump", {"type": "polygon", "width": 100, "height": 100, "rotate": {"$": "a"},
-                            "points": [[{"expr": "x"}, 10], [{"expr": "x+15"}, 10], [{"expr": "x"}, 30]]})
+    return box_doc("jump", {"type": "polygon", "width": 100, "height": 100, "rotate": read("a"),
+                            "points": [[calc("x"), 10], [calc("x+15"), 10], [calc("x"), 30]]})
 
 
 def check_partial_matches_full(tmp):
@@ -260,10 +262,10 @@ def check_partial_matches_full(tmp):
 
 def eased_points_doc(ease):
     """One repeat instance, two shapes reading `v`: x from an eased entry, y from a plain one."""
-    v = {"$": "vs", "ease": ease} if ease else {"$": "vs"}
+    v = {"$": "vs", "ease": ease} if ease else {"$": "vs"}   # write-back: binding
     shape = {"type": "polygon", "width": 100, "height": 100,
-             "points": [[{"expr": "v"}, {"expr": "y"}], [{"expr": "v+15"}, {"expr": "y"}], [{"expr": "v"}, 40]]}
-    mark = {"type": "line", "width": 100, "height": 100, "points": [[{"expr": "v"}, 60], [{"expr": "v"}, 80]]}
+             "points": [[calc("v"), calc("y")], [calc("v+15"), calc("y")], [calc("v"), 40]]}
+    mark = {"type": "line", "width": 100, "height": 100, "points": [[calc("v"), 60], [calc("v"), 80]]}
     return box_doc("pts", {"type": "repeat", "count": 1, "binding": {"v": v, "y": {"$": "ys"}},
                            "children": [shape, mark]})
 
@@ -320,10 +322,10 @@ def check_rotate(tmp):
         faults.append("rotate: 90 is not the points turned 90 degrees clockwise about the centre")
     # A patch measures the box as x2 - x1, one less than the build: compare patched with patched.
     patched90 = frame("rotpatched", 90, "--state", '{"z":0}', "--again-state", '{"z":1}',
-                      points=(({"expr": "50+z*0"}, 10), (90, 50), (50, 90)))
-    if frame("rotbound", {"$": "a"}, *move, "--tick", "1") != patched90:
+                      points=((calc("50+z*0"), 10), (90, 50), (50, 90)))
+    if frame("rotbound", read("a"), *move, "--tick", "1") != patched90:
         faults.append("a bound rotate did not move to 90 on a new state")
-    done = run([str(exe), "--no-tree", "--size", f"{W}x{H}", "--doc", str(doc("rotdoc", {"$": "a"}))]
+    done = run([str(exe), "--no-tree", "--size", f"{W}x{H}", "--doc", str(doc("rotdoc", read("a")))]
                + move, capture_output=True, text=True)
     if '"rebuilt":false' not in done.stdout:
         faults.append(f"a bound rotate rebuilt the tree on a state change: {done.stdout[-200:]}")

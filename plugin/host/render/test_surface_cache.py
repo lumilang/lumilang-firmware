@@ -25,14 +25,16 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parents[3] / "panel" / "test" / "lvglcmp"))
 from rate import ROOT, clock_faces_render_binary  # noqa: E402
 from scroll import backdrop_doc  # noqa: E402
+sys.path.insert(0, str(Path(__file__).resolve().parents[3] / "tools"))
+from lumilangvalues import calc, read  # noqa: E402
 
 ARGS = ["--size", "480x320", "--dpi", "165", "--partial", "--no-tree", "--phases-hash"]
 SWEEP = ["--tick", "200", "--board-loop", "--sweep", "rooms=0:-1:8"]
 SPINNER = {"type": "shapes", "width": "20%", "height": "20%", "at": [50, 50], "children": [
-    {"type": "polygon", "fill-color": "accent", "rotate": {"expr": "tick * 0.36"},
+    {"type": "polygon", "fill-color": "accent", "rotate": calc("tick * 0.36"),
      "points": [{"x": "50%", "y": "0%"}, {"x": "60%", "y": "50%"}, {"x": "40%", "y": "50%"}]}]}
 NEEDLE = {"type": "line", "width": "30%", "height": "30%", "at": [50, 50], "stroke-color": "fg", "stroke-width": 3,
-          "points": [{"x": "50%", "y": "50%"}, {"x": "50%", "y": "0%"}], "rotate": {"$": "a"}}
+          "points": [{"x": "50%", "y": "50%"}, {"x": "50%", "y": "0%"}], "rotate": read("a")}
 FLAT = {"background-color": "accent-container", "background-opacity": 50}
 DISC = [{"radius": 50, "angle": a * 22.5} for a in range(16)]
 
@@ -53,7 +55,7 @@ def doc(cached, patched=False, wall=None, under=None, shapes=False):
     if shapes:
         root["children"][0] = blobs(cached)
     if patched:
-        root["children"][0]["children"] += [{"type": "label", "at": [50, 50], "text": {"$": "t"}}, NEEDLE]
+        root["children"][0]["children"] += [{"type": "label", "at": [50, 50], "text": read("t")}, NEEDLE]
         root["children"].append(SPINNER)
     if wall:
         d["classes"]["wall"] = wall
@@ -149,8 +151,8 @@ def shadowed(run):
     cached, direct = run.render(holding(True), "shadowed", SWEEP), run.render(holding(False), "shadowed-direct", SWEEP)
     run.check(cached["hash"] == direct["hash"] and cached["cache_blits"] >= cached["steps"] and not cached["cache_fills"] and not cached["said"],
               f"shadowed: {cached['cache_blits']} blits, {cached['cache_fills']} copies, said {cached['said']}, same pixels: {cached['hash'] == direct['hash']}")
-    moving = {**SHADOWED_BOX, "at": [{"expr": "30 + a / 4"}, 40]}
-    hand = {**SHADOWED_HAND, "children": [{**SHADOWED_HAND["children"][0], "rotate": {"$": "a"}}]}
+    moving = {**SHADOWED_BOX, "at": [calc("30 + a / 4"), 40]}
+    hand = {**SHADOWED_HAND, "children": [{**SHADOWED_HAND["children"][0], "rotate": read("a")}]}
     def stepped(cached):
         document = doc(cached, wall=FLAT, under={"style": {"background-color": "bg"}})
         document["root"]["children"][0]["children"] += [moving, hand]

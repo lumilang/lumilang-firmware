@@ -174,7 +174,7 @@ check(JSON.parse(t.take("lumilang/report")[0]?.text ?? "{}").what === "patch", "
 /* @req WEB-17 - pointer moves faster than frames coalesce as the board's do: the drag is where the finger is at lift. */
 const SPIN = JSON.stringify({ lumilang: 1, id: "spin", root: { type: "box", id: "stage", width: "fill", height: "fill",
     drag: { mode: "relative", slop: "1mm", x: { set: "yaw", min: -3600, max: 3600, step: 1, direction: "to-right", travel: "100mm" } },
-    children: [{ type: "label", id: "yaw", text: { $: "yaw" } }] } });
+    children: [{ type: "label", id: "yaw", text: "{yaw}" }] } });
 async function spin(perFrame) {   // 180 px in 12 frames, `perFrame` moves each
     const sp = await startPanel({ module, transport: fakeTransport(), id: "spin", display: GEO });
     sp.receive("lumilang/doc", SPIN);
@@ -273,17 +273,17 @@ const clockPanel = await startPanel({ module, transport: ct, id: "clock", displa
     clock: () => now });
 ct.send("config/time", JSON.stringify({ tz: "Europe/Berlin", posix: "CET-1CEST,M3.5.0,M10.5.0/3" }));
 ct.send("lumilang/doc", JSON.stringify({ lumilang: 1, id: "clock", globals: { "g.time.hour": 0, "g.time.minute": 0 },
-    root: { type: "row", width: "fill", height: "fill", children: [{ type: "label", id: "hh", text: { $: "g.time.hour" } },
-        { type: "label", id: "mm", text: { $: "g.time.minute" } }] } }));
-const hhmm = () => clockPanel.tree().filter((n) => n.name === "hh" || n.name === "mm").map((n) => n.text).join(":");
+    root: { type: "row", width: "fill", height: "fill", children: [{ type: "label", id: "hh", text: "{g.time.hour}" },
+        { type: "label", id: "mm", text: "{g.time.minute}" }] } }));
+const shownTime = () => clockPanel.tree().filter((n) => n.name === "hh" || n.name === "mm").map((n) => n.text).join(":");
 await clockPanel.frame(1000);
-check(hhmm() === "9:41", `a cold frame shows the browser's time (${hhmm()})`);
+check(shownTime() === "9:41", `a cold frame shows the browser's time (${shownTime()})`);
 now = new Date(at.getTime() + 30000);
-check(await clockPanel.frame(16) === null && hhmm() === "9:41", "within the minute nothing redraws");
+check(await clockPanel.frame(16) === null && shownTime() === "9:41", "within the minute nothing redraws");
 now = new Date(at.getTime() + 60000);
-check(await clockPanel.frame(16) !== null && hhmm() === "9:42", `the next minute redraws the live tree (${hhmm()})`);
+check(await clockPanel.frame(16) !== null && shownTime() === "9:42", `the next minute redraws the live tree (${shownTime()})`);
 ct.send("config/time", JSON.stringify({ tz: "Asia/Tokyo", posix: "JST-9" }));
-check(await clockPanel.frame(16) !== null && hhmm() === "16:42", `dn/config/time's zone moves it (${hhmm()})`);
+check(await clockPanel.frame(16) !== null && shownTime() === "16:42", `dn/config/time's zone moves it (${shownTime()})`);
 clockPanel.close();
 
 check(boardWill === "offline" && t.will?.leaf === "status" && t.will.payload === boardWill && t.will.qos === 1 && t.will.retain,

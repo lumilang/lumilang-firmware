@@ -28,6 +28,8 @@ import argparse, base64, json, math, re, struct, subprocess, sys, tempfile
 from pathlib import Path
 
 from rate import ROOT, clock_faces_render_binary, ir_minus_flush
+sys.path.insert(0, str(Path(__file__).resolve().parents[3] / "tools"))
+from lumilangvalues import pick, read  # noqa: E402
 
 FRAME_MS = 33
 ALL_PATCH = """# lab tree only, never committed: realise every row when overscan >= 9
@@ -39,8 +41,8 @@ touch lumilang/engine/lumilang.c   # the harness does not track the .inc files""
 def row(i, literal, ids):
     """One list row. In an `each` it reads its item; literal it carries item i's values. `ids`: the button is named."""
     def v(field, lit):
-        return lit if literal else {"$": "." + field}
-    cls = ["row", "lit" if i % 2 else "dim"] if literal else ["row", {"$": ".on", "eq": 1, "then": "lit", "else": "dim"}]
+        return lit if literal else read("." + field)
+    cls = ["row", "lit" if i % 2 else "dim"] if literal else ["row", pick(read(".on", eq=1), "lit", "dim")]
     row = {"type": "button", "width": "fill", "height": "hug", "min-height": "7mm", "class": cls,
          "on": {"tap": {"emit": v("verb", f"pick_{i}")}},
          "children": [{"type": "row", "width": "fill", "align": "center", "gap": "2mm", "children": [
@@ -94,14 +96,14 @@ def doc(kind, rows, overscan=1, snap=False, ids=False):
     if kind == "plain":
         lst["children"] = [row(i, True, ids) for i in range(rows)]
     else:
-        lst["each"] = {"$": "rooms", "limit": rows, "overscan": overscan}
+        lst["each"] = {"$": "rooms", "limit": rows, "overscan": overscan}   # write-back: each
         lst["children"] = [row(0, False, ids)]
     return {"lumilang": 1, "id": f"scroll_{kind}",
             "classes": {"row": {"background-color": "surface-1", "border-radius": "1mm", "padding": "1mm", "font": "body", "color": "fg"},
                         "lit": {"background-color": "accent", "color": "bg"}, "dim": {"background-color": "surface-1", "color": "muted"},
                         "muted": {"font": "label", "color": "muted"}},
             "root": {"type": "col", "width": "fill", "height": "fill", "padding": "1mm", "gap": "2mm",
-                     "children": [{"type": "label", "text": {"$": "title"}}, lst]}}
+                     "children": [{"type": "label", "text": read("title")}, lst]}}
 
 
 def state(rows):

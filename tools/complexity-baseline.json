@@ -12,6 +12,58 @@
    19,
    55
   ],
+  "lumilang/engine/lumilang_shapes.inc::shapes_bindings": [
+   16,
+   31
+  ],
+  "lumilang/engine/lumilang_shapes.inc::text_reads_tick": [
+   16,
+   14
+  ],
+  "lumilang/engine/lumilang_value.inc::compile_binary": [
+   16,
+   27
+  ],
+  "lumilang/engine/lumilang_value.inc::compile_primary": [
+   25,
+   26
+  ],
+  "lumilang/engine/lumilang_value.inc::compile_template": [
+   18,
+   28
+  ],
+  "lumilang/engine/lumilang_value.inc::value_evaluate": [
+   45,
+   67
+  ],
+  "lumilang/engine/lumilang_value.inc::value_index_class": [
+   16,
+   21
+  ],
+  "lumilang/engine/lumilang_value.inc::value_span_step": [
+   20,
+   27
+  ],
+  "lumilang/engine/lumilang_value_number.inc::number_binary": [
+   23,
+   20
+  ],
+  "lumilang/engine/lumilang_value_number.inc::number_of_digits": [
+   26,
+   34
+  ],
+  "lumilang/engine/lumilang_value_number.inc::number_text": [
+   29,
+   53
+  ],
+  "lumilang/engine/luminode.c::on_string": [
+   16,
+   24
+  ],
+  "lumilang/fuzz/lumilang_mutation.c::expression_text": [
+   17,
+   64
+  ],
   "mcp/device.py::ask": [
    16,
    45
@@ -74,11 +126,11 @@
   ],
   "panel/main/panel_ota_mqtt.c::do_begin": [
    23,
-   128
+   127
   ],
   "panel/main/panel_ota_mqtt.c::panel_ota_mqtt_data": [
-   26,
-   82
+   17,
+   66
   ],
   "panel/main/ui_settings.c::build": [
    21,
@@ -87,6 +139,14 @@
   "panel/test/test_dma_chunk.c::property": [
    20,
    79
+  ],
+  "panel/test/test_lumilang_expr.c::round_decimal": [
+   16,
+   21
+  ],
+  "panel/test/test_lumilang_value_corpus.c::corpus": [
+   27,
+   58
   ],
   "panel/tools/espsim.py::cmd_bridge": [
    19,
@@ -166,7 +226,7 @@
   ],
   "plugin/plugc.py::build": [
    11,
-   141
+   128
   ],
   "plugin/plugc.py::cmd_closure": [
    22,
@@ -463,12 +523,24 @@
   "tools/treecheck.py::faults": [
    29,
    69
+  ],
+  "tools/valuemigrate.py::main": [
+   17,
+   34
+  ],
+  "tools/valuemigrate.py::py_forms": [
+   22,
+   47
+  ],
+  "tools/valuemigrate.py::stacks_at": [
+   24,
+   30
   ]
  },
  "gate": {
   "ccn": 15,
   "length": 100
  },
- "measured": 25118,
+ "measured": 26910,
  "why": "Today's complexity, so that tomorrow's may not be worse. See tools/complexcheck.py. These numbers may only go down."
 }

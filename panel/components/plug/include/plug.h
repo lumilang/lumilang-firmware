@@ -362,6 +362,9 @@ typedef struct plug_doc_reader plug_doc_reader_t;
 typedef bool (*plug_sink_fn)(void *ctx, const char *p, size_t n);
 typedef struct { const char *why; unsigned line, col; } plug_doc_err_t;
 plug_doc_reader_t *plug_doc_read_begin(void);
+/* plug_doc_read_begin() for a view, a document a renderer shows: its inline values are read (FMT-29). State, a patch or
+ * a theme takes plug_doc_read_begin(), so a value from state is never read as one. */
+plug_doc_reader_t *plug_view_read_begin(void);
 bool               plug_doc_read(plug_doc_reader_t *r, const char *p, size_t n);
 plug_doc_t        *plug_doc_read_end(plug_doc_reader_t *r, plug_doc_err_t *err);
 void               plug_doc_free(plug_doc_t *doc);
@@ -423,7 +426,7 @@ plug_doc_t *plug_view_take(void);
 
 /* What the core parses with, registered once at boot like plug_set_render(). */
 typedef struct {
-    plug_doc_reader_t *(*begin)(void);
+    plug_doc_reader_t *(*begin)(bool document);
     bool               (*feed)(plug_doc_reader_t *r, const char *p, size_t n);
     plug_doc_t        *(*end)(plug_doc_reader_t *r, plug_doc_err_t *err);
     void               (*free_doc)(plug_doc_t *doc);

@@ -18,6 +18,8 @@ from pathlib import Path
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
 from render_test_util import ROOT, render_binary  # noqa: E402
+sys.path.insert(0, str(Path(__file__).resolve().parents[3] / "tools"))
+from lumilangvalues import pick, read  # noqa: E402
 
 SIZE = "320x240"
 THEME = {"seed": "#03a9f4", "mode": "dark", "colors": {"light": "#ffc107", "muted": "#9b9b9b"}}
@@ -65,12 +67,12 @@ def main():
     if muted == light:
         fail("control: muted and light draw one frame, so nothing below can fail")
     check_switch(exe, "checked", doc(**{"class": "ic", "checked": {"$": "on"}}), {"on": 0}, {"on": 1}, "light")
-    check_switch(exe, "bound", doc(tint={"$": "t"}), {"t": "muted"}, {"t": "light"}, "light")
-    cond = {"$": "on", "eq": 1, "then": "light", "else": "muted"}
+    check_switch(exe, "bound", doc(tint=read("t")), {"t": "muted"}, {"t": "light"}, "light")
+    cond = pick(read("on", eq=1), "light", "muted")
     check_switch(exe, "condition", doc(tint=cond), {"on": 1}, {"on": 0}, "muted")
     msg = json.dumps(THEME)
-    live, _ = render(exe, doc(tint={"$": "t"}), "--state", '{"t":"light"}', "--again-theme-msg", msg)
-    fresh, _ = render(exe, doc(tint={"$": "t"}), "--state", '{"t":"light"}', "--theme-msg", msg)
+    live, _ = render(exe, doc(tint=read("t")), "--state", '{"t":"light"}', "--again-theme-msg", msg)
+    fresh, _ = render(exe, doc(tint=read("t")), "--state", '{"t":"light"}', "--theme-msg", msg)
     if live != fresh:
         fail("theme: a bound token re-themed on the glass is not the theme drawn from the start")
     print("FAILED" if FAILS else "all passed")

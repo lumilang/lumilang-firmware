@@ -17,6 +17,8 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from render_test_util import ROOT, clock_faces_render_binary, patch_step, read_rgb, render_at, step_verdict  # noqa: E402
+sys.path.insert(0, str(Path(__file__).resolve().parents[3] / "tools"))
+from lumilangvalues import read  # noqa: E402
 
 WIDTH, HEIGHT = 480, 320
 
@@ -33,7 +35,7 @@ def picture():
 
 DOC = {"lumilang": 1, "root": {"type": "col", "width": "fill", "height": "fill", "children": [
     {"type": "image", "id": "art", "src": {"data": picture()}, "alt": "art", "width": "50%", "height": 120, "fit": "fill"},
-    {"type": "image", "id": "pic", "src": {"$": "icon"}, "alt": "icon", "width": {"$": "w"}, "height": 90, "fit": "fill"}]}}
+    {"type": "image", "id": "pic", "src": {"$": "icon"}, "alt": "icon", "width": read("w"), "height": 90, "fit": "fill"}]}}
 STATE = {"icon": "pause", "w": 120}
 THEMES = [{"mode": "dark", "colors": {"fg": "#f0e0c0"}}, {"mode": "dark", "colors": {"fg": "#40c0ff"}}]
 

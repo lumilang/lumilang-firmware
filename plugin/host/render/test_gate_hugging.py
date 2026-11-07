@@ -15,6 +15,8 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from render_test_util import ROOT, patch_step, read_rgb, render_at, render_binary  # noqa: E402
+sys.path.insert(0, str(Path(__file__).resolve().parents[3] / "tools"))
+from lumilangvalues import calc, read  # noqa: E402
 
 W, H = 480, 320
 
@@ -25,9 +27,9 @@ def card(k):
             "style": {"background-color": "surface-1"}, "children": [
                 {"type": "row", "width": "fill", "gap": 4, "children": [
                     {"type": "label", "width": "fill", "text": f"Lamp {k}"},
-                    {"type": "label", "id": f"off{k}", "text": "off", "hidden": {"$": lvl, "gt": 0}},
-                    {"type": "label", "id": f"v{k}", "text": {"$": lvl}, "hidden": {"$": lvl, "eq": 0}}]},
-                {"type": "box", "width": {"expr": f"{lvl} * 1%"}, "height": 6, "style": {"background-color": "accent"}}]}
+                    {"type": "label", "id": f"off{k}", "text": "off", "hidden": read(lvl, gt=0)},
+                    {"type": "label", "id": f"v{k}", "text": read(lvl), "hidden": read(lvl, eq=0)}]},
+                {"type": "box", "width": calc(f"{lvl} * 1%"), "height": 6, "style": {"background-color": "accent"}}]}
 
 
 DOC = {"lumilang": 1, "id": "hug", "root": {"type": "col", "width": "fill", "height": "fill", "padding": 8, "gap": 8, "children": [
@@ -37,10 +39,10 @@ ON = {f"l{k}": 20 + 10 * k for k in range(6)}
 STRETCH = {"lumilang": 1, "id": "stretch", "root": {"type": "box", "width": "fill", "height": "fill", "children": [
     {"type": "col", "at": [70, 50], "align": "center", "children": [
         {"type": "row", "gap": 12, "children": [
-            {"type": "row", "gap": 4, "hidden": {"$": "kw", "eq": 0}, "children": [{"type": "label", "text": {"$": "kw"}}, {"type": "label", "text": "kW"}]},
+            {"type": "row", "gap": 4, "hidden": read("kw", eq=0), "children": [{"type": "label", "text": read("kw")}, {"type": "label", "text": "kW"}]},
             {"type": "label", "text": "58 %"}]},
-        {"type": "label", "text": "Car charging", "hidden": {"$": "kw", "eq": 0}},
-        {"type": "label", "text": "Car not plugged in at all", "hidden": {"$": "kw", "gt": 0}}]}]}}
+        {"type": "label", "text": "Car charging", "hidden": read("kw", eq=0)},
+        {"type": "label", "text": "Car not plugged in at all", "hidden": read("kw", gt=0)}]}]}}
 OFF = dict(ON, l4=0)
 CARD_PX = 160 * 150   # a card is about 150 x 140 px here; the grid is 464 x 280
 

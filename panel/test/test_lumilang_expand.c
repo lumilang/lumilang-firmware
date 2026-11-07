@@ -15,12 +15,12 @@
 static const char *DOC_TWO =
     "{\"lumilang\":1,\"id\":\"t\",\"components\":{"
       "\"strip\":{\"params\":{\"h\":20},\"root\":{\"type\":\"col\",\"children\":["
-        "{\"type\":\"box\",\"id\":\"bar\",\"width\":10,\"height\":{\"$\":\"lvl\"}},"
-        "{\"type\":\"box\",\"id\":\"base\",\"width\":10,\"height\":{\"expr\":\"lvl / 2 + h\"}},"
+        "{\"type\": \"box\", \"id\": \"bar\", \"width\": 10, \"height\": \"{lvl}\"},"
+        "{\"type\": \"box\", \"id\": \"base\", \"width\": 10, \"height\": \"{lvl / 2 + h}\"},"
         "{\"type\":\"button\",\"id\":\"hit\",\"text\":\"x\",\"on\":{\"tap\":\"hit\",\"hold\":\"/all\"}},"
         "{\"type\":\"button\",\"id\":\"up\",\"text\":\"+\",\"on\":{\"tap\":{\"set\":{\"lvl\":70}}}},"
         "{\"type\":\"pad\",\"id\":\"p\"}]}},"
-      "\"pad\":{\"root\":{\"type\":\"box\",\"width\":10,\"height\":{\"$\":\"v\"}}}},"
+      "\"pad\":{\"root\": {\"type\": \"box\", \"width\": 10, \"height\": \"{v}\"}}},"
     "\"root\":{\"type\":\"row\",\"children\":["
       "{\"type\":\"strip\",\"id\":\"a\"},{\"type\":\"strip\",\"id\":\"b\",\"h\":30}]}}";
 

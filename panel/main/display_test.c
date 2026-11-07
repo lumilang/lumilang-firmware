@@ -159,7 +159,7 @@ static void grid_lines(writer_t *out, bool vertical, int extent)
     for (int first = 0; first < count; first += REPEAT_MOST) {
         int lines = count - first < REPEAT_MOST ? count - first : REPEAT_MOST;
         put(out, "{\"type\":\"repeat\",\"count\":%d,\"children\":[{\"type\":\"box\",\"class\":\"grid\",\"width\":%s,\"height\":%s,"
-            "\"at\":{\"%s\":{\"expr\":\"(i + %d) * %d * 100 / %d\"},\"%s\":50}}]},", lines, vertical ? "1" : "\"100%\"",
+            "\"at\":{\"%s\":\"{(i + %d) * %d * 100 / %d}\",\"%s\":50}}]},", lines, vertical ? "1" : "\"100%\"",
             vertical ? "\"100%\"" : "1", vertical ? "x" : "y", first, GRID_STEP, extent, vertical ? "y" : "x");
     }
 }
@@ -199,8 +199,8 @@ static void motion_picture(writer_t *out, bool round)
 {
     marks(out, round);
     for (size_t bar = 0; bar < sizeof(BAR_SPEEDS) / sizeof(BAR_SPEEDS[0]); bar++) {
-        put(out, "{\"type\":\"box\",\"class\":\"white\",\"width\":%d,\"height\":\"100%%\",\"at\":{\"x\":{\"expr\":"
-            "\"(wrap(g.uptime * %d / 1000, %d) - %d) * 100 / %d\"},\"y\":50}},", BAR_WIDTH, BAR_SPEEDS[bar],
+        put(out, "{\"type\":\"box\",\"class\":\"white\",\"width\":%d,\"height\":\"100%%\",\"at\":{\"x\":"
+            "\"{(wrap(g.uptime * %d / 1000, %d) - %d) * 100 / %d}\",\"y\":50}},", BAR_WIDTH, BAR_SPEEDS[bar],
             out->width + BAR_WIDTH, BAR_WIDTH - BAR_WIDTH / 2, out->width);
     }
 }
@@ -208,7 +208,7 @@ static void motion_picture(writer_t *out, bool round)
 /* Motion over a field that changes tone every BURST_MS: the whole glass is redrawn each refresh, as a large update. */
 static void burst_picture(writer_t *out, bool round)
 {
-    put(out, "{\"type\":\"box\",\"class\":{\"expr\":\"wrap(g.uptime, %d) < %d\",\"then\":\"burst0\",\"else\":\"burst1\"},"
+    put(out, "{\"type\":\"box\",\"class\":\"{wrap(g.uptime, %d) < %d ? 'burst0' : 'burst1'}\","
         "\"width\":\"100%%\",\"height\":\"100%%\",\"at\":[50,50]},", 2 * BURST_MS, BURST_MS);
     motion_picture(out, round);
 }

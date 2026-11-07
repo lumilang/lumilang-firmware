@@ -12,11 +12,11 @@
   "root": {
     "type": "col", "width": "fill", "height": "fill", "padding": "0.4mm", "gap": "0.3mm",
     "children": [
-      { "type": "label", "id": "sonos_title", "text": { "$": "zone" }, "class": "zone", "width": "fill", "height": 22 },
-      { "type": "label", "id": "sonos_track", "text": { "$": "track" }, "class": "track", "width": "fill", "height": 22 },
-      { "type": "label", "id": "sonos_artist", "text": { "$": "artist" }, "class": "sub", "width": "fill", "height": 16 },
-      { "type": "label", "id": "sonos_note", "text": { "$": "note" }, "class": "note", "width": "fill", "height": 16 },
-      { "type": "label", "id": "sonos_art", "text": { "$": "art" }, "class": "art", "width": "fill", "height": 16 },
+      { "type": "label", "id": "sonos_title", "text": "{zone}", "class": "zone", "width": "fill", "height": 22 },
+      { "type": "label", "id": "sonos_track", "text": "{track}", "class": "track", "width": "fill", "height": 22 },
+      { "type": "label", "id": "sonos_artist", "text": "{artist}", "class": "sub", "width": "fill", "height": 16 },
+      { "type": "label", "id": "sonos_note", "text": "{note}", "class": "note", "width": "fill", "height": 16 },
+      { "type": "label", "id": "sonos_art", "text": "{art}", "class": "art", "width": "fill", "height": 16 },
       { "type": "col", "width": "fill", "height": "fill", "gap": "2mm",
         "children": [
         { "type": "row", "width": "fill", "height": "hug", "min-height": "7mm", "gap": "2mm", "align": "center",
@@ -25,7 +25,7 @@
               "text": "", "on": { "tap": { "emit": "vol_down" } } },
             { "type": "bar", "id": "sonos_vol", "width": "fill", "height": 10,
               "value": { "$": "vol", "min": 0, "max": 100 } },
-            { "type": "label", "id": "sonos_vol_txt", "text": { "$": "voltxt" }, "class": "sub", "width": "hug" },
+            { "type": "label", "id": "sonos_vol_txt", "text": "{voltxt}", "class": "sub", "width": "hug" },
             { "type": "button", "id": "btn_vol_up", "width": "11mm", "height": "7mm", "class": "key",
               "text": "", "on": { "tap": { "emit": "vol_up" } } }
           ] },
@@ -34,7 +34,7 @@
             { "type": "button", "id": "btn_prev", "width": "fill", "height": "fill", "class": "key",
               "text": "", "on": { "tap": { "emit": "prev" } } },
             { "type": "button", "id": "btn_play", "width": "fill", "height": "fill", "class": "key",
-              "text": { "$": "play" }, "on": { "tap": { "emit": "play" } } },
+              "text": "{play}", "on": { "tap": { "emit": "play" } } },
             { "type": "button", "id": "btn_next", "width": "fill", "height": "fill", "class": "key",
               "text": "", "on": { "tap": { "emit": "next" } } }
           ] }

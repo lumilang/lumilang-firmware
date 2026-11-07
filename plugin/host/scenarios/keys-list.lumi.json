@@ -22,9 +22,7 @@
       "id": "row",
       "width": "fill",
       "height": "9mm",
-      "text": {
-       "$": ".name"
-      },
+      "text": "{.name}",
       "on": {
        "tap": {
         "emit": {

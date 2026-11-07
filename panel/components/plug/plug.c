@@ -793,7 +793,12 @@ unsigned plug_stamp_emit(const char *from, char *origin)
 
 plug_doc_reader_t *plug_doc_read_begin(void)
 {
-    return s_doc_ops ? s_doc_ops->begin() : NULL;
+    return s_doc_ops ? s_doc_ops->begin(false) : NULL;
+}
+
+plug_doc_reader_t *plug_view_read_begin(void)
+{
+    return s_doc_ops ? s_doc_ops->begin(true) : NULL;
 }
 
 bool plug_doc_read(plug_doc_reader_t *r, const char *p, size_t n)

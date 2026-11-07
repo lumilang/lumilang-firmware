@@ -1,6 +1,5 @@
 #!/usr/bin/env python3
 """tools/loopscan.py: what it counts as a loop, a function and a degree, and that its gate fires. @req CI-26"""
-import re
 import sys
 import tempfile
 import time
@@ -146,9 +145,7 @@ def test_renderer():
     except ImportError:
         FAILS.append("lizard is missing: the function-count cross-check cannot run (CI-14)")
         return
-    # lizard names a template's function by its macro, `FXN_( lumiexpr_run)`; loopscan by the name it wraps
-    names = {re.sub(r"^\w+\(\s*(\w+)\)$", r"\1", f.name)
-             for p in L.default_files() for f in lizard.analyze_file(str(p)).function_list}
+    names = {f.name for p in L.default_files() for f in lizard.analyze_file(str(p)).function_list}
     expect("functions loopscan finds that lizard does not", sorted(set(fns) - names), [])
     expect("functions lizard finds that loopscan does not", sorted(names - set(fns)), [])
 

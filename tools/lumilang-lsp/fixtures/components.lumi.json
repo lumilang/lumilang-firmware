@@ -8,7 +8,7 @@
         "type": "col",
         "children": [
           { "type": "label", "id": "name", "text": { "param": "label" } },
-          { "type": "box", "id": "bar", "width": "fill", "height": { "expr": "gain / top * 100%" } }
+          { "type": "box", "id": "bar", "width": "fill", "height": "{gain / top * 100%}" }
         ]
       }
     }

@@ -5,14 +5,14 @@
   "root": {
     "type": "col",
     "children": [
-      { "type": "box", "height": { "expr": "levl * 2" } },
-      { "type": "label", "text": { "$": "tmep" } },
+      { "type": "box", "height": "{levl * 2}" },
+      { "type": "label", "text": "{tmep}" },
       { "type": "row", "children": [
         { "type": "repeat", "count": 3, "binding": { "v": { "$": "levels" } }, "children": [
-          { "type": "box", "height": { "expr": "v * i + level" } }
+          { "type": "box", "height": "{v * i + level}" }
         ] }
       ] },
-      { "type": "label", "text": { "$": "g.time.hour" }, "hidden": { "expr": "g.time.hour < 6" } }
+      { "type": "label", "text": "{g.time.hour}", "hidden": "{g.time.hour < 6}" }
     ]
   }
 }

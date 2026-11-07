@@ -4,7 +4,7 @@
   "components": {
     "card": {
       "params": { "k": 0 },
-      "root": { "type": "box", "children": [{ "type": "label", "text": "x", "hidden": { "expr": "sel == k | lvl == 0" } }] }
+      "root": { "type": "box", "children": [{ "type": "label", "text": "x", "hidden": "{sel == k || lvl == 0}" }] }
     }
   },
   "root": { "type": "col", "children": [{ "type": "card", "id": "c1", "k": 1 }] }

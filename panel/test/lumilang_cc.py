@@ -147,7 +147,8 @@ def object_flags(cflags):
     """The compile line's flags; an -O in `cflags` replaces -O1. A -Wl, flag is the link's alone and stays out of the
     object's key, so the serial test_lumilang_algo step (--wrap) leaves lumilang.c compiled for every parallel step after it,
     not one compile each."""
-    return [*WARN, "-O1", *(flag for flag in cflags if not flag.startswith("-Wl,"))] + \
+    # -ffp-contract=off as the ESP-IDF port compiles lumilang.c: no fused multiply-add, one float answer everywhere (FMT-30)
+    return [*WARN, "-O1", "-ffp-contract=off", *(flag for flag in cflags if not flag.startswith("-Wl,"))] + \
         [f"-I{path}" for path in INCLUDES] + [f"-I{harness.lwjson_dir()}"]
 
 

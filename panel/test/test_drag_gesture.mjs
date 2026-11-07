@@ -36,8 +36,8 @@ const SLIDER = (extra = {}) => ({
   style: { "background-color": "surface-2" },
   drag: { x: { set: "vol", min: 0, max: 100, step: 1 } }, on: { "drag-end": "vol.set", ...extra },
   children: [
-    { type: "box", id: "fill", height: "fill", width: { expr: "vol * 1%" }, style: { "background-color": "accent" } },
-    { type: "box", id: "thumb", width: 10, height: 10, at: { x: { expr: "vol" }, y: 50 } }] });
+    { type: "box", id: "fill", height: "fill", width: "{vol * 1%}", style: { "background-color": "accent" } },
+    { type: "box", id: "thumb", width: 10, height: 10, at: { x: "{vol}", y: 50 } }] });
 const doc = (root) => ({ lumilang: 1, id: "drag", root });
 
 /* A press at `x`% of the track, a walk to `to`%, and a release. */
@@ -156,7 +156,7 @@ async function pad() {
 async function narrowFader() {
   const FADER = { type: "box", id: "fader", width: 11, height: 120, padding: "2.5mm",
     drag: { y: { set: "v", min: -60, max: 10, step: 0.5, direction: "to-top" } }, on: { "drag-end": "v.set" },
-    children: [{ type: "box", id: "cap", width: 30, height: 10, at: { x: 50, y: { expr: "(10 - v) * 100 / 70" } } }] };
+    children: [{ type: "box", id: "cap", width: 30, height: 10, at: { x: 50, y: "{(10 - v) * 100 / 70}" } }] };
   const p = await panel(doc({ type: "col", padding: 20, children: [FADER] }));
   p.setState({ v: -25 });
   const box = p.frame(1000, null, false).w.fader;
@@ -184,8 +184,8 @@ async function narrowFader() {
 async function knob() {
   const k = { type: "box", id: "sp", width: 160, height: 160, padding: 0,
     drag: { angle: { set: "sp", min: 16, max: 30, step: 0.5, "min-angle": 135, "max-angle": 45 } }, on: { "drag-end": "heat.setpoint" },
-    children: [{ type: "label", id: "sp_txt", text: { $: "sp" }, at: [50, 50] },
-      { type: "box", id: "dot", width: 8, height: 8, at: { radius: 42, angle: { expr: "135 + (sp - 16) / 14 * 270" } } }] };
+    children: [{ type: "label", id: "sp_txt", text: "{sp}", at: [50, 50] },
+      { type: "box", id: "dot", width: 8, height: 8, at: { radius: 42, angle: "{135 + (sp - 16) / 14 * 270}" } }] };
   const p = await panel(doc({ type: "col", padding: 20, children: [k] }));
   p.setState({ sp: 20 });
   const b = p.frame(1000, null, false).w.sp;
@@ -222,7 +222,7 @@ async function knob() {
 async function knobPadded() {
   const k = { type: "box", id: "sp", width: 200, height: 200, padding: 20,
     drag: { angle: { set: "sp", min: 16, max: 30, step: 0.01, "min-angle": 135, "max-angle": 45 } },
-    children: [{ type: "label", id: "sp_txt", text: { $: "sp" }, at: [50, 50] }] };
+    children: [{ type: "label", id: "sp_txt", text: "{sp}", at: [50, 50] }] };
   const p = await panel(doc({ type: "col", padding: 20, children: [k] }));
   p.setState({ sp: 16 });
   const b = p.frame(1000, null, false).w.sp;
@@ -239,7 +239,7 @@ async function knobPadded() {
 async function knobEmptyBox() {
   const k = { type: "box", id: "sp", width: 60, height: 60, padding: 35,
     drag: { angle: { set: "sp", min: 16, max: 30, step: 0.5, "min-angle": 135, "max-angle": 45 } },
-    children: [{ type: "label", id: "sp_txt", text: { $: "sp" }, at: [50, 50] }] };
+    children: [{ type: "label", id: "sp_txt", text: "{sp}", at: [50, 50] }] };
   const p = await panel(doc({ type: "col", padding: 20, children: [k] }));
   p.setState({ sp: 20 });
   const b = p.frame(1000, null, false).w.sp;
@@ -255,7 +255,7 @@ async function knobEmptyBox() {
 async function knobGrabPad() {
   const k = { type: "box", id: "k", width: "12mm", height: "12mm", padding: 0,
     drag: { mode: "relative", zone: { pad: "2mm", ring: { inner: "3.5mm" } }, angle: { set: "v", min: -12, max: 12, step: 0.01, "min-angle": 120, "max-angle": 60 } },
-    on: { "drag-end": "v.set" }, children: [{ type: "label", id: "t", text: { $: "v" }, at: [50, 50] }] };
+    on: { "drag-end": "v.set" }, children: [{ type: "label", id: "t", text: "{v}", at: [50, 50] }] };
   const p = await panel(doc({ type: "col", padding: 20, children: [k] }));
   p.setState({ v: 0 });
   const b = p.frame(1000, null, false).w.k;
@@ -301,7 +301,7 @@ async function relKnob() {
   const k = { type: "box", id: "sp", width: 160, height: 160, padding: 0,
     drag: { mode: "relative", zone: { ring: { inner: "3.5mm" } },
       angle: { set: "sp", min: 16, max: 30, step: 0.5, "min-angle": 135, "max-angle": 45 } }, on: { "drag-end": "heat.setpoint" },
-    children: [{ type: "label", id: "sp_txt", text: { $: "sp" }, at: [50, 50] }] };
+    children: [{ type: "label", id: "sp_txt", text: "{sp}", at: [50, 50] }] };
   const p = await panel(doc({ type: "col", padding: 20, children: [k] }));
   p.setState({ sp: 20 });
   const b = p.frame(1000, null, false).w.sp;
@@ -325,7 +325,7 @@ async function knobBeside() {
     const name = side < 0 ? "left" : "right";
     const k = { type: "box", id: "sp", width: 160, height: 160, padding: 0,
       drag: { mode: "relative", angle: { set: "sp", min: 16, max: 30, step: 0.5, "min-angle": 135, "max-angle": 45 } }, on: { "drag-end": "heat.setpoint" },
-      children: [{ type: "label", id: "sp_txt", text: { $: "sp" }, at: [50, 50] }] };
+      children: [{ type: "label", id: "sp_txt", text: "{sp}", at: [50, 50] }] };
     const p = await panel(doc({ type: "col", padding: 20, children: [k] }));
     p.setState({ sp: 20 });
     const b = p.frame(1000, null, false).w.sp;
@@ -415,7 +415,7 @@ async function ring() {
     drag: { mode: "relative", angle: { set: "spin", min: 0, max: 360, step: 90, cyclic: true, "min-angle": 0, "max-angle": 360 } },
     children: [{ type: "repeat", count: 4, binding: { verb: { $: "verbs" } }, children: [
       { type: "box", id: "app", width: 30, height: 30, style: { "background-color": "accent" },
-        on: { tap: { emit: { $: "verb" } } }, at: { radius: 40, angle: { expr: "i * 90 + spin" } } }] }] };
+        on: { tap: { emit: { $: "verb" } } }, at: { radius: 40, angle: "{i * 90 + spin}" } }] }] };
   const p = await panel(doc({ type: "col", padding: 10, children: [r] }));
   p.setState({ spin: 0, verbs: apps.map((a) => `app.${a}`) });
   const w0 = p.frame(1000, null, false).w;
@@ -469,9 +469,9 @@ async function grey() {
 /* A `set` computed from state, with an `emit` beside it reporting the value. */
 async function setStep() {
   const step = (d, id) => ({ type: "box", id, width: 60, height: 40,
-    on: { tap: { set: { sp: { expr: `clamp(sp ${d}, 16, 30)` } }, emit: "heat.setpoint" } } });
+    on: { tap: { set: { sp: `{clamp(sp ${d}, 16, 30)}` }, emit: "heat.setpoint" } } });
   const p = await panel(doc({ type: "row", padding: 20, gap: 20, children: [
-    step("- 0.5", "down"), { type: "label", id: "shown", text: { $: "sp" } }, step("+ 0.5", "up")] }));
+    step("- 0.5", "down"), { type: "label", id: "shown", text: "{sp}" }, step("+ 0.5", "up")] }));
   p.setState({ sp: 16.5 });
   const w = p.frame(1000, null, false).w;
   const tap = (b) => {
@@ -492,7 +492,7 @@ async function setStep() {
 async function setAction() {
   const p = await panel(doc({ type: "col", padding: 20, children: [
     { type: "box", id: "go", width: 60, height: 40, on: { tap: { set: { mode_n: 3 } } } },
-    { type: "label", id: "shown", text: { $: "mode_n" } }] }));
+    { type: "label", id: "shown", text: "{mode_n}" }] }));
   p.setState({ mode_n: 1 });
   const b = p.frame(1000, null, false).w.go;
   const c = `${Math.round(b.x + b.w / 2)},${Math.round(b.y + b.h / 2)}`;
@@ -513,7 +513,7 @@ async function owner() {
       { type: "box", id: "both", width: 60, height: 30, on: { tap: "both.tap", hold: "both.hold" } },
       { type: "box", id: "taps", width: 60, height: 30, on: { tap: "taps.tap" } },
       { type: "box", id: "sets", width: 60, height: 30, on: { tap: { set: { n: 2 } }, hold: { set: { n: 3 } } } },
-      { type: "label", id: "n", text: { $: "n" } }] }] }));
+      { type: "label", id: "n", text: "{n}" }] }] }));
   p.setState({ rel: 10, abs: 10, plain: 10, n: 1 });
   const w = p.frame(1000, null, false).w;
   const at = (box, pct) => `${Math.round(box.x + (box.w - 1) * pct / 100)},${Math.round(box.y + box.h / 2)}`;
@@ -598,14 +598,14 @@ async function otherEase() {
  * properties: its fill and thumb follow every move, not only the release. */
 async function instanced() {
   const vol = { params: { lo: 0, hi: 200 }, root: { type: "row", width: 300, height: 30, gap: 4, children: [
-    { type: "box", id: "mute", width: 20, height: 20, checked: { expr: "muted" },
-      children: [{ type: "label", text: "m", hidden: { expr: "muted == 0" } }] },
-    { type: "label", id: "txt", text: { $: "v" } },
+    { type: "box", id: "mute", width: 20, height: 20, checked: "{muted}",
+      children: [{ type: "label", text: "m", hidden: "{muted == 0}" }] },
+    { type: "label", id: "txt", text: "{v}" },
     { type: "box", id: "trk", width: 200, height: 20, padding: 0,
       drag: { x: { set: "v", min: { param: "lo" }, max: { param: "hi" }, step: 1 } }, on: { "drag-end": "set" },
       children: [
-        { type: "box", id: "fill", height: "fill", width: { expr: "(v - lo) * 100 / (hi - lo) * 1%" } },
-        { type: "box", id: "thumb", width: 4, height: "fill", at: { x: { expr: "(v - lo) * 100 / (hi - lo)" }, y: 50 } }] }] } };
+        { type: "box", id: "fill", height: "fill", width: "{(v - lo) * 100 / (hi - lo) * 1%}" },
+        { type: "box", id: "thumb", width: 4, height: "fill", at: { x: "{(v - lo) * 100 / (hi - lo)}", y: 50 } }] }] } };
   const ids = ["a", "b", "c", "d", "e", "f", "g"];
   const p = await panel({ lumilang: 1, id: "drag", components: { vol },
     root: { type: "col", padding: 4, gap: 2, children: ids.map((id) => ({ type: "vol", id })) } });
@@ -626,13 +626,13 @@ async function instanced() {
  * one writes its own key or nothing, never the shared `v` every instance would read as `/v`. @req UI-58 */
 async function longKeys() {
   const vol = { root: { type: "row", width: 300, height: 30, gap: 4, children: [
-    { type: "label", id: "txt", text: { $: "v" } },
+    { type: "label", id: "txt", text: "{v}" },
     { type: "box", id: "trk", width: 200, height: 20, padding: 0,
       drag: { x: { set: "v", min: 0, max: 100, step: 1 } }, on: { "drag-end": "set" },
-      children: [{ type: "box", id: "fill", height: "fill", width: { expr: "v * 1%" } }] }] } };
+      children: [{ type: "box", id: "fill", height: "fill", width: "{v * 1%}" }] }] } };
   const ids = ["a", "b_very_long_instance_identifier", "mid_instance_name_x", "c"];
   const p = await panel({ lumilang: 1, id: "drag", components: { vol },
-    root: { type: "col", padding: 4, gap: 2, children: [{ type: "label", id: "shared", text: { $: "/v" } },
+    root: { type: "col", padding: 4, gap: 2, children: [{ type: "label", id: "shared", text: "{/v}" },
       ...ids.map((id) => ({ type: "vol", id }))] } });
   const state = Object.fromEntries([["v", 7], ...ids.map((id) => [`${id}.v`, 20])]);
   p.setState(state);
@@ -650,11 +650,11 @@ async function rebuildDuring() {
   const vol = { root: { type: "row", width: 300, height: 30, gap: 4, children: [
     { type: "box", id: "trk", width: 200, height: 20, padding: 0,
       drag: { x: { set: "v", min: 0, max: 100, step: 1 } }, on: { "drag-end": "set" },
-      children: [{ type: "box", id: "fill", height: "fill", width: { expr: "v * 1%" } }] }] } };
+      children: [{ type: "box", id: "fill", height: "fill", width: "{v * 1%}" }] }] } };
   const ids = ["a", "b", "c", "d"];
   const p = await panel({ lumilang: 1, id: "drag", components: { vol },
     root: { type: "col", padding: 4, gap: 2, children: [
-      { type: "repeat", id: "rows", count: { expr: "/n" }, template: { type: "label", id: "row", text: "r" } },
+      { type: "repeat", id: "rows", count: "{/n}", template: { type: "label", id: "row", text: "r" } },
       ...ids.map((id) => ({ type: "vol", id }))] } });
   const st = (n) => ({ n, v: 7, ...Object.fromEntries(ids.map((id) => [`${id}.v`, 20])) });
   p.setState(st(1));
@@ -674,7 +674,7 @@ async function rebuildDuring() {
  * that flips it back, with the finger still down, rather than waiting for the release (#1604). @req UI-15 @req UI-57 */
 async function flipDuring() {
   const p = await panel(doc({ type: "box", width: 280, height: 200, padding: 0, children: [SLIDER(),
-    { type: "box", id: "over", width: 20, height: 20, at: [50, 90], hidden: { expr: "vol < 50" } }] }));
+    { type: "box", id: "over", width: 20, height: 20, at: [50, 90], hidden: "{vol < 50}" }] }));
   p.setState({ vol: 10 });
   const box = p.frame(1000, null, false).w.vol;
   const there = (f) => Boolean(f.w.over) && !f.w.over.hidden;   /* hidden again, it may stay built (#1769) */
@@ -742,7 +742,7 @@ async function manyKeys() {
   const n = 24, ids = Array.from({ length: n }, (_, i) => `s${i}`);
   const p = await panel(doc({ type: "col", padding: 2, gap: 1, children: ids.map((id) => ({ type: "box", id, width: 200, height: 6, padding: 0,
     drag: { x: { set: id, min: 0, max: 100, step: 1 } }, on: { "drag-end": `${id}.set` },
-    children: [{ type: "box", id: `${id}_f`, height: "fill", width: { expr: `${id} * 1%` } }] })) }));
+    children: [{ type: "box", id: `${id}_f`, height: "fill", width: `{${id} * 1%}` }] })) }));
   p.setState(Object.fromEntries(ids.map((id) => [id, 10])));
   p.frame(1000, null, false);
   let lost = -1;
@@ -763,7 +763,7 @@ async function flickFromRest() {
   const dir = new URL("../../lumilang/examples/turntable_house/", import.meta.url);
   for (const settle of [1000, 1010, 1020, 1030]) {
     const d = JSON.parse(readFileSync(new URL("turntable_house.lumi.json", dir)));
-    d.root.children.push({ type: "label", id: "yawp", text: { $: "yaw" } });
+    d.root.children.push({ type: "label", id: "yawp", text: "{yaw}" });
     const p = await panel(d);
     p.setState(JSON.parse(readFileSync(new URL("turntable_house.state.json", dir))));
     p.frame(settle, null, false);

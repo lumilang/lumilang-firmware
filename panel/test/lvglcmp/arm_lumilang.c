@@ -114,9 +114,9 @@ static void doc_value(char *p, size_t n, bool hoist)
      "\"root\":{\"type\":\"col\",\"class\":\"page\",\"width\":\"fill\",\"height\":\"fill\","
                "\"justify\":\"center\",\"align\":\"center\",%s"
       "\"children\":["
-       "{\"type\":\"label\",\"id\":\"cmp_time\",\"text\":{\"$\":\"time\"},"
+       "{\"type\":\"label\",\"id\":\"cmp_time\",\"text\":\"{time}\","
          "\"class\":\"big\",%s\"text-align\":\"center\"},"
-       "{\"type\":\"label\",\"id\":\"cmp_note\",\"text\":{\"$\":\"note\"},"
+       "{\"type\":\"label\",\"id\":\"cmp_note\",\"text\":\"{note}\","
          "\"class\":\"sub\",%s\"text-align\":\"center\"}]}}",
     /* `gap` is the property that makes this pair observable. `width` on a label
      * happens to draw the same pixels either way here - a centred label hugs
@@ -167,7 +167,7 @@ static void doc_grid(char *p, size_t n, int keys, bool hoist)
                  "\"opacity\":100%s}},"
      "\"root\":{\"type\":\"col\",\"width\":\"fill\",\"height\":\"fill\",\"padding\":\"1mm\","
                "\"gap\":\"1mm\",\"children\":["
-       "{\"type\":\"label\",\"id\":\"cmp_read\",\"text\":{\"$\":\"readout\"},"
+       "{\"type\":\"label\",\"id\":\"cmp_read\",\"text\":\"{readout}\","
          "\"class\":\"read\",%s\"text-align\":\"end\"},"
        "{\"type\":\"row\",\"id\":\"cmp_keys\",\"width\":\"fill\",\"height\":\"fill\","
          "\"wrap\":true,\"gap\":\"1mm\",\"children\":[",
@@ -197,7 +197,7 @@ static void doc_list(char *p, size_t n, int rows, bool hoist)
        "{\"type\":\"row\",\"id\":\"cmp_row\",\"class\":\"row\",%s"
          "\"align\":\"center\","
         "\"children\":["
-         "{\"type\":\"label\",\"id\":\"cmp_name\",\"text\":{\"$\":\".name\"},"
+         "{\"type\":\"label\",\"id\":\"cmp_name\",\"text\":\"{.name}\","
            "\"width\":\"fill\"}]}]}}",
     hoist ? ",\"width\":\"fill\",\"height\":\"9mm\"" : "",
     rows,

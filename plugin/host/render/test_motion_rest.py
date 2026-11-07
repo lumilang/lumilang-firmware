@@ -15,6 +15,8 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from render_test_util import ROOT, clock_faces_render_binary, read_rgb  # noqa: E402
+sys.path.insert(0, str(Path(__file__).resolve().parents[3] / "tools"))
+from lumilangvalues import calc  # noqa: E402
 
 W, H = 480, 320
 A, B = [[3, 10], [27, 22], [10, 90]], [[27, 22], [23, 86], [10, 90]]   # points in % of the group's box
@@ -22,7 +24,7 @@ A, B = [[3, 10], [27, 22], [10, 90]], [[27, 22], [23, 86], [10, 90]]   # points 
 
 def tri(pts, cls, dx):
     return {"type": "polygon", "class": cls, "width": "100%", "height": "100%",
-            "points": [[{"expr": f"{x + dx} + v / 5"}, y] for x, y in pts]}
+            "points": [[calc(f"{x + dx} + v / 5"), y] for x, y in pts]}
 
 
 DOC = {"lumilang": 1, "id": "mr", "classes": {"a": {"fill-color": "danger"}, "b": {"fill-color": "ok"},

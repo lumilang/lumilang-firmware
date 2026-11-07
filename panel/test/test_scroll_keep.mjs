@@ -87,7 +87,7 @@ const carousel = (keys) => doc({ type: "col", width: "fill", height: "fill", chi
 const each = (overflow) => doc({ type: "col", width: "fill", height: "fill", children: [
   { type: "col", id: "rooms", width: "fill", height: "fill", scroll: "y", gap: 0,
     each: { $: "rooms", limit: 60, overflow, overscan: overflow === "page" ? 0 : 1 },
-    children: [{ type: "button", id: "room", width: "fill", height: "12mm", text: { $: ".name" } }] }] });
+    children: [{ type: "button", id: "room", width: "fill", height: "12mm", text: "{.name}" }] }] });
 const rooms = (names, keyed = true) => ({ rooms: names.map((n) => (keyed ? { key: n, name: n } : { name: n })) });
 /* HA's screen: a title, a scrolling wrapped grid of tiles and a row of page dots. */
 const haScreen = (n) => doc({ type: "col", width: "fill", height: "fill", children: [
@@ -178,7 +178,7 @@ for (const [what, after] of [
 /* A list whose own conditional class flips: built again in place, it keeps the item in view (#1604). @req UI-15 */
 {
   const gated = doc({ type: "col", width: "fill", height: "fill", children: [
-    { type: "col", id: "list", width: "fill", height: "fill", gap: 0, scroll: "y", class: { $: "dense", eq: 1, then: "tight" },
+    { type: "col", id: "list", width: "fill", height: "fill", gap: 0, scroll: "y", class: "{dense == 1 ? 'tight' : ''}",
       children: K.map((k) => item(k)) }] });
   gated.classes = { tight: { gap: 0 } };
   const p = await panel(gated, { dense: 0 });

@@ -28,10 +28,11 @@ struct plug_doc {
     size_t       len;
 };
 
-static plug_doc_reader_t *begin(void)
+static plug_doc_reader_t *begin(bool document)
 {
     plug_doc_reader_t *r = luminode_mem_zero(1, sizeof *r, true);   /* the parser's rule @req DEV-24 */
     if (r && !(r->s = luminode_stream_new())) { free(r); return NULL; }
+    if (r && document) luminode_stream_document(r->s);   /* @req FMT-29 */
     if (r) r->fp = LUMILANG_FNV64_BASIS;   /* lumilang.c's document identity */
     return r;
 }
@@ -50,6 +51,7 @@ static const char *why_of(luminode_err_t e)
     case LUMINODE_E_TOO_DEEP: return "too_deep";
     case LUMINODE_E_NOMEM:    return "no_memory";
     case LUMINODE_E_DUPLICATE: return "duplicate_key";   /* @req SEC-7 */
+    case LUMINODE_E_OLD_FORM: return "old_value_form";   /* @req FMT-29 */
     default:               return "parse";
     }
 }

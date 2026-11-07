@@ -17,6 +17,8 @@ sys.path.insert(0, str(HERE))
 import lumilangpack  # noqa: E402
 import lumilangsplit  # noqa: E402
 from lumibundle import MAX_ENTRIES, BundleError, Entry, pack, parse, read  # noqa: E402
+sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "tools"))
+import lumilangvalues as fv  # noqa: E402
 
 PICTURE = bytes([0x19, 0x12, 0, 0, 8, 0, 8, 0]) + bytes(range(256)) * 4
 
@@ -90,7 +92,7 @@ class Pack(unittest.TestCase):
 
     def test_refusals_name_the_reason(self):
         cases = {
-            "bundle-use": lambda: lumilangpack.build({"lumilang": 1, "id": "t", "use": {"ha": "ha@3"}, "root": {}}),
+            "bundle-use": lambda: lumilangpack.build({"lumilang": 1, "id": "t", "use": {"ha": "ha@4"}, "root": {}}),
             "bundle-image": lambda: lumilangpack.build(doc_with(inline(b"PNG"))),
             "bundle-image ": lambda: lumilangpack.build(doc_with({"data": "not base64!"})),
             "bundle-budget": lambda: lumilangpack.build(doc_with("mdi:home"), budget=64),
@@ -164,9 +166,9 @@ class Split(unittest.TestCase):
                    "dot": {"root": {"type": "box", "width": 4, "height": 4}},
                    "only1": {"root": {"type": "label", "text": "one"}}},
                "root": {"type": "col", "children": [
-                   {"type": "col", "id": "a", "hidden": {"expr": "page != 1"},
+                   {"type": "col", "id": "a", "hidden": fv.calc("page != 1"),
                     "children": [{"type": "dot"}, {"type": "only1"}]},
-                   {"type": "col", "id": "b", "hidden": {"expr": "page != 2"}, "children": [{"type": "dot"}]}]}}
+                   {"type": "col", "id": "b", "hidden": fv.calc("page != 2"), "children": [{"type": "dot"}]}]}}
         pieces = lumilangsplit.fragments(doc)
         self.assertEqual(json.loads(b"{" + pieces["doc/component/dot"] + b"}"), {"dot": doc["components"]["dot"]})
         self.assertIn("doc/screen/a.components", pieces)

@@ -54,7 +54,7 @@ COUNTER = {
     "script": "n = 0\ndef tick():\n    global n\n    n += 1\n    lumilang.set(word='tick ' + str(n))\nlumilang.every(100, tick)\n"
               "def spin():\n    while True:\n        pass\nlumilang.on('spin', spin)\n",
     "root": {"type": "col", "id": "root", "width": "fill", "height": "fill", "on": {"tap": "spin"},
-             "children": [{"type": "label", "id": "count", "text": {"$": "word"}}]},
+             "children": [{"type": "label", "id": "count", "text": "{word}"}]},
 }
 
 

@@ -30,8 +30,8 @@
     "\"binding\":{\"level\":{\"$\":\"lvl\"}},\"children\":[" \
     "{\"type\":\"repeat\",\"count\":14,\"children\":[" \
     "{\"type\":\"box\",\"width\":14,\"height\":8," \
-    "\"at\":{\"x\":50,\"y\":{\"expr\":\"100 - (i + 0.5) * 100 / 14\"}}," \
-    "\"class\":{\"expr\":\"" LIT "\",\"then\":\"lit\",\"else\":\"dim\"}}]}]}]}}"
+    "\"at\":{\"x\": 50, \"y\": \"{100 - (i + 0.5) * 100 / 14}\"}," \
+    "\"class\":\"{" LIT " ? 'lit' : 'dim'}\"}]}]}]}}"
 
 static const char *DOC_LEVEL = CELL_DOC("level > i");
 /* Cell i is lit while bit i of `lvl` is set: any scatter of cells can flip at once. */
@@ -166,8 +166,8 @@ static void a_swapped_class_resizes_its_shape(void)
         "\"root\":{\"type\":\"box\",\"width\":200,\"height\":200,\"children\":["
         "{\"type\":\"shapes\",\"id\":\"meter\",\"width\":20,\"height\":140,\"children\":["
         "{\"type\":\"repeat\",\"count\":14,\"children\":[{\"type\":\"box\",\"height\":8,"
-        "\"at\":{\"x\":50,\"y\":{\"expr\":\"100 - (i + 0.5) * 100 / 14\"}},"
-        "\"class\":[\"cell\",{\"expr\":\"lvl > i\",\"then\":\"lit\",\"else\":\"wide\"}]}]}]}]}}";
+        "\"at\":{\"x\": 50, \"y\": \"{100 - (i + 0.5) * 100 / 14}\"},"
+        "\"class\":[\"cell\", \"{lvl > i ? 'lit' : 'wide'}\"]}]}]}]}}";
     lv_obj_t *m = meter_laid_out(doc, "{\"lvl\":5}");
     if (!m) return;
     lvmock_inv_reset();
@@ -189,7 +189,7 @@ static void a_widget_condition_reads_its_instance(void)
     const char *doc =
         "{\"lumilang\":1,\"classes\":{\"lit\":{\"background-color\":\"ok\"},\"dim\":{\"background-opacity\":25}},"
         "\"root\":{\"type\":\"col\",\"children\":[{\"type\":\"repeat\",\"count\":4,\"children\":["
-        "{\"type\":\"box\",\"id\":\"c\",\"class\":{\"expr\":\"lvl > i\",\"then\":\"lit\",\"else\":\"dim\"}}]}]}}";
+        "{\"type\": \"box\", \"id\": \"c\", \"class\": \"{lvl > i ? 'lit' : 'dim'}\"}]}]}}";
     world();
     render(doc, "{\"lvl\":4}", &rep);
     render_t r = render(doc, "{\"lvl\":1}", &rep);
@@ -202,32 +202,28 @@ static void a_widget_condition_reads_its_instance(void)
 #define EXPR_DOC(K) \
     "{\"lumilang\":1,\"classes\":{\"c\":{\"background-color\":\"ok\"}},\"root\":{\"type\":\"box\",\"width\":200,\"height\":200," \
     "\"children\":[{\"type\":\"shapes\",\"id\":\"meter\",\"width\":100,\"height\":100,\"binding\":{\"yaw\":{\"$\":\"y\"}}," \
-    "\"children\":[{\"type\":\"polygon\",\"points\":[[{\"expr\":\"50+25*cos(" K "-yaw)\"},10],[{\"expr\":\"50+25*cos(" K "-yaw)\"},90]," \
-    "[{\"expr\":\"50+27*cos(60-yaw)\"},50]]},{\"type\":\"box\",\"width\":10,\"height\":10,\"class\":\"c\"," \
-    "\"at\":{\"x\":{\"expr\":\"yaw / 4\"},\"y\":50}}]}]}}"
+    "\"children\":[{\"type\":\"polygon\",\"points\":[[\"{50+25*cos(" K "-yaw)}\",10],[\"{50+25*cos(" K "-yaw)}\",90]," \
+    "[\"{50+27*cos(60-yaw)}\", 50]]},{\"type\":\"box\",\"width\":10,\"height\":10,\"class\":\"c\"," \
+    "\"at\":{\"x\": \"{yaw / 4}\", \"y\": 50}}]}]}}"
 
 /* @req UI-44 @req DEV-22: replacing a document gives back its compiled expressions, templates and names. */
 static void a_replaced_document_gives_back_its_expressions(void)
 {
     lumilang_report_t rep;
-    int t0, n0, t, n;
     world();
     render("{\"lumilang\":1,\"root\":{\"type\":\"box\"}}", NULL, &rep);
-    int p0 = lumilang_expr_pool_debug_count();
-    lumilang_expr_debug_counts(&t0, &n0);
+    int p0 = lumilang_expr_pool_debug_count(), n0 = lumilang_value_debug_keys_live();
     render(EXPR_DOC("58"), "{\"y\":10}", &rep);
-    int p1 = lumilang_expr_pool_debug_count();
-    lumilang_expr_debug_counts(&t, &n);
-    start("one document: two pool entries for three coordinates, one shared template for the cos pair");
-    if (p1 - p0 != 2 || t - t0 < 2 || n - n0 != 1) broke("pool %d, templates %d, names %d", p1 - p0, t - t0, n - n0);
+    int p1 = lumilang_expr_pool_debug_count(), n = lumilang_value_debug_keys_live();
+    start("one document: two pool entries for three coordinates and one name");
+    if (p1 - p0 != 2 || n - n0 != 1) broke("pool %d, names %d", p1 - p0, n - n0);
     else passed();
     render(EXPR_DOC("61"), "{\"y\":10}", &rep);
     render(EXPR_DOC("58"), "{\"y\":20}", &rep);
     render("{\"lumilang\":1,\"root\":{\"type\":\"box\"}}", NULL, &rep);
-    lumilang_expr_debug_counts(&t, &n);
-    start("three replacements later, an empty screen holds no entry, template or name");
-    if (lumilang_expr_pool_debug_count() != p0 || t != t0 || n != n0)
-        broke("pool %d, templates %d, names %d left", lumilang_expr_pool_debug_count() - p0, t - t0, n - n0);
+    n = lumilang_value_debug_keys_live();
+    start("three replacements later, an empty screen holds no entry or name");
+    if (lumilang_expr_pool_debug_count() != p0 || n != n0) broke("pool %d, names %d left", lumilang_expr_pool_debug_count() - p0, n - n0);
     else passed();
 }
 
@@ -289,8 +285,8 @@ static const char *DOC_REC =
     "{\"lumilang\":1,\"classes\":{\"c\":{\"background-color\":\"ok\"}},\"root\":{\"type\":\"box\",\"width\":200,\"height\":200,\"children\":["
     "{\"type\":\"shapes\",\"id\":\"meter\",\"width\":100,\"height\":100,"
     "\"binding\":{\"py\":{\"$\":\"y\"},\"hide\":{\"$\":\"off\"}},\"children\":["
-    "{\"type\":\"box\",\"width\":10,\"height\":10,\"class\":\"c\",\"at\":{\"x\":50,\"y\":{\"expr\":\"py\"}},"
-    "\"hidden\":{\"expr\":\"hide == 1\"}},"
+    "{\"type\":\"box\",\"width\":10,\"height\":10,\"class\":\"c\",\"at\":{\"x\": 50, \"y\": \"{py}\"},"
+    "\"hidden\":\"{hide == 1}\"},"
     "{\"type\":\"box\",\"width\":10,\"height\":10,\"class\":\"c\",\"at\":{\"x\":10,\"y\":10}}]}]}}";
 
 static bool one_covers(int32_t y1, int32_t y2)
@@ -370,7 +366,7 @@ static const char *DOC_REP =
     "{\"lumilang\":1,\"classes\":{\"c\":{\"background-color\":\"ok\"}},\"root\":{\"type\":\"box\",\"width\":200,\"height\":200,\"children\":["
     "{\"type\":\"shapes\",\"id\":\"meter\",\"width\":20,\"height\":100,\"binding\":{\"lvl\":{\"$\":\"lvl\"}},\"children\":["
     "{\"type\":\"repeat\",\"count\":5,\"children\":[{\"type\":\"box\",\"width\":10,\"height\":10,\"class\":\"c\","
-    "\"at\":{\"x\":50,\"y\":{\"expr\":\"10 + i * 20\"}},\"hidden\":{\"expr\":\"lvl <= i\"}}]}]}]}}";
+    "\"at\":{\"x\": 50, \"y\": \"{10 + i * 20}\"},\"hidden\":\"{lvl <= i}\"}]}]}]}}";
 
 /* Whether the k-th rectangle drawn is centred `pct` percent down a group `h` px high. */
 static bool drawn_at(int k, int pct, int h)
@@ -416,12 +412,12 @@ static void repeat_records_read_their_instance(void)
 static const char *DOC_INK =
     "{\"lumilang\":1,\"classes\":{\"c\":{\"background-color\":\"ok\"},\"hot\":{\"stroke-color\":\"ok\"},\"cold\":{\"stroke-color\":\"cool\"}},"
     "\"root\":{\"type\":\"box\",\"width\":200,\"height\":200,\"children\":["
-    "{\"type\":\"shapes\",\"id\":\"meter\",\"width\":100,\"height\":100,\"binding\":{\"temp\":{\"$\":\"t\"},\"py\":{\"$\":\"y\"},"
-    "\"tall\":{\"$\":\"h\"}},\"children\":["
+    "{\"type\":\"shapes\",\"id\":\"meter\",\"width\":100,\"height\":100,\"binding\":{\"temp\":{\"$\":\"t\"},\"py\":\"{y}\","
+    "\"tall\":\"{h}\"},\"children\":["
     "{\"type\":\"polygon\",\"width\":20,\"height\":20,\"at\":[20,20],\"points\":[[0,0],[100,0],[100,100]],"
-    "\"class\":{\"expr\":\"temp > 5\",\"then\":\"hot\",\"else\":\"cold\"}},"
-    "{\"type\":\"box\",\"width\":10,\"height\":10,\"class\":\"c\",\"at\":{\"x\":80,\"y\":{\"expr\":\"py\"}}},"
-    "{\"type\":\"box\",\"width\":10,\"height\":{\"expr\":\"tall\"},\"class\":\"c\",\"at\":[50,50]}]}]}}";
+    "\"class\":\"{temp > 5 ? 'hot' : 'cold'}\"},"
+    "{\"type\": \"box\", \"width\": 10, \"height\": 10, \"class\": \"c\", \"at\": {\"x\": 80, \"y\": \"{py}\"}},"
+    "{\"type\": \"box\", \"width\": 10, \"height\": \"{tall}\", \"class\": \"c\", \"at\": [50, 50]}]}]}}";
 
 /* @req UI-59: a record repaints only when what it paints changed, and a side past 16 bits still draws. */
 static void records_repaint_only_what_changed(void)
@@ -449,7 +445,7 @@ static void records_repaint_only_what_changed(void)
 static const char *DOC_TWO_DOTS =
     "{\"lumilang\":1,\"id\":\"t\",\"classes\":{\"c\":{\"background-color\":\"ok\"}},\"components\":{\"dot\":{\"params\":"
     "{\"x\":50},\"root\":{\"type\":\"shapes\",\"id\":\"meter\",\"width\":100,\"height\":20,\"children\":[{\"type\":\"box\","
-    "\"width\":10,\"height\":10,\"class\":\"c\",\"at\":{\"x\":{\"expr\":\"x\"},\"y\":50}}]}}},\"root\":{\"type\":\"col\","
+    "\"width\":10,\"height\":10,\"class\":\"c\",\"at\":{\"x\": \"{x}\", \"y\": 50}}]}}},\"root\":{\"type\":\"col\","
     "\"children\":[{\"type\":\"dot\",\"id\":\"a\",\"x\":20},{\"type\":\"dot\",\"id\":\"b\",\"x\":80}]}}";
 
 /* The horizontal centre of the one box group `id` draws, or -1. */
@@ -479,8 +475,8 @@ static void each_instance_reads_its_own_param(void)
 static const char *DOC_TWIN_TEXTS =
     "{\"lumilang\":1,\"id\":\"t\",\"classes\":{\"c\":{\"background-color\":\"ok\"}},\"components\":{\"dot\":{\"params\":"
     "{\"x\":50},\"root\":{\"type\":\"shapes\",\"id\":\"meter\",\"width\":100,\"height\":100,\"children\":["
-    "{\"type\":\"box\",\"width\":10,\"height\":10,\"class\":\"c\",\"at\":{\"x\":{\"expr\":\"x * 1\"},\"y\":{\"expr\":\"x * 1\"}}},"
-    "{\"type\":\"box\",\"width\":10,\"height\":10,\"class\":\"c\",\"at\":{\"x\":{\"expr\":\"x * 1\"},\"y\":{\"expr\":\"100 - x\"}}}"
+    "{\"type\": \"box\", \"width\": 10, \"height\": 10, \"class\": \"c\", \"at\": {\"x\": \"{x * 1}\", \"y\": \"{x * 1}\"}},"
+    "{\"type\": \"box\", \"width\": 10, \"height\": 10, \"class\": \"c\", \"at\": {\"x\": \"{x * 1}\", \"y\": \"{100 - x}\"}}"
     "]}}},\"root\":{\"type\":\"col\",\"children\":[{\"type\":\"dot\",\"id\":\"a\",\"x\":20},{\"type\":\"dot\",\"id\":\"b\",\"x\":80}]}}";
 
 /* A text read by several template nodes, in several instances, is compiled once; a replaced document gives its
@@ -514,10 +510,10 @@ static void one_compile_per_text(void)
 static const char *DOC_PTS =
     "{\"lumilang\":1,\"classes\":{\"p\":{\"fill-color\":\"ok\"}},\"root\":{\"type\":\"box\",\"width\":200,\"height\":200,\"children\":["
     "{\"type\":\"shapes\",\"id\":\"meter\",\"width\":100,\"height\":100,\"children\":["
-    "{\"type\":\"polygon\",\"class\":\"p\",\"points\":[[{\"expr\":\"k + t\"},10],[{\"expr\":\"k + t + 10\"},10],"
-    "[{\"expr\":\"k + t + 10\"},20],[{\"expr\":\"k + t\"},20]]},"
-    "{\"type\":\"polygon\",\"class\":\"p\",\"hidden\":{\"expr\":\"h == 1\"},\"points\":[[{\"expr\":\"k\"},80],"
-    "[{\"expr\":\"k + 10\"},80],[{\"expr\":\"k + 10\"},90]]}]},"
+    "{\"type\":\"polygon\",\"class\":\"p\",\"points\":[[\"{k + t}\", 10],[\"{k + t + 10}\", 10],"
+    "[\"{k + t + 10}\", 20],[\"{k + t}\", 20]]},"
+    "{\"type\":\"polygon\",\"class\":\"p\",\"hidden\":\"{h == 1}\",\"points\":[[\"{k}\", 80],"
+    "[\"{k + 10}\", 80],[\"{k + 10}\", 90]]}]},"
     "{\"type\":\"box\",\"id\":\"t1\",\"width\":20,\"height\":20,\"on\":{\"tap\":{\"set\":{\"u\":1}}}},"
     "{\"type\":\"box\",\"id\":\"t20\",\"width\":20,\"height\":20,\"on\":{\"tap\":{\"set\":{\"t\":20}}}}]}}";
 
@@ -590,8 +586,8 @@ static const char *DOC_GLOBAL =
     "{\"lumilang\":1,\"globals\":{\"g.time.hour\":12},\"classes\":{\"p\":{\"fill-color\":\"ok\"}},"
     "\"root\":{\"type\":\"box\",\"width\":200,\"height\":200,\"children\":["
     "{\"type\":\"shapes\",\"id\":\"meter\",\"width\":100,\"height\":100,\"children\":["
-    "{\"type\":\"polygon\",\"class\":\"p\",\"points\":[[{\"expr\":\"g.time.hour\"},10],"
-    "[{\"expr\":\"g.time.hour + 8\"},10],[{\"expr\":\"g.time.hour\"},20]]}]}]}}";
+    "{\"type\":\"polygon\",\"class\":\"p\",\"points\":[[\"{g.time.hour}\", 10],"
+    "[\"{g.time.hour + 8}\", 10],[\"{g.time.hour}\", 20]]}]}]}}";
 
 static void a_moved_global_reads_its_shape(void)
 {
@@ -631,8 +627,8 @@ static void a_hidden_shape_reads_nothing_until_shown(void)
 static const char *DOC_TICK =
     "{\"lumilang\":1,\"classes\":{\"c\":{\"background-color\":\"ok\"}},\"root\":{\"type\":\"box\",\"width\":200,\"height\":200,\"children\":["
     "{\"type\":\"shapes\",\"id\":\"meter\",\"width\":100,\"height\":100,\"children\":["
-    "{\"type\":\"box\",\"class\":\"c\",\"width\":{\"expr\":\"w\"},\"height\":10,"
-    "\"at\":{\"x\":50,\"y\":{\"expr\":\"tick >= 100 ? 70 : 20\"}}}]}]}}";
+    "{\"type\":\"box\",\"class\":\"c\",\"width\":\"{w}\",\"height\":10,"
+    "\"at\":{\"x\": 50, \"y\": \"{g.uptime >= 100 ? 70 : 20}\"}}]}]}}";
 
 /* One frame at `ms`: the group's frame callback, then the refresh start that re-reads it; state keys read past the memo. */
 static uint32_t tick_frame(uint32_t ms)
@@ -680,8 +676,8 @@ static const char *DOC_TICK_SIDE =
     "{\"lumilang\":1,\"classes\":{\"c\":{\"background-color\":\"ok\"},\"g\":{\"background-color\":\"ok\",\"gradient-to\":\"danger\"}},"
     "\"root\":{\"type\":\"box\",\"width\":200,\"height\":200,\"children\":["
     "{\"type\":\"shapes\",\"id\":\"meter\",\"width\":100,\"height\":100,\"children\":["
-    "{\"type\":\"box\",\"class\":\"c\",\"width\":{\"expr\":\"tick >= 100 ? 30 : 10\"},\"height\":10,\"at\":{\"x\":50,\"y\":{\"expr\":\"y\"}}},"
-    "{\"type\":\"box\",\"class\":\"g\",\"hidden\":{\"expr\":\"tick < 300\"},\"width\":{\"expr\":\"w\"},\"height\":10,\"at\":[50,80]}]}]}}";
+    "{\"type\": \"box\", \"class\": \"c\", \"width\": \"{g.uptime >= 100 ? 30 : 10}\", \"height\": 10, \"at\": {\"x\": 50, \"y\": \"{y}\"}},"
+    "{\"type\": \"box\", \"class\": \"g\", \"hidden\": \"{g.uptime < 300}\", \"width\": \"{w}\", \"height\": 10, \"at\": [50, 80]}]}]}}";
 
 /* @req UI-59: a side that reads `tick` is read on a frame; a hidden shape shown by `tick` reads its box whole. */
 static void a_frame_reads_a_ticking_side_and_a_shown_box(void)
@@ -705,10 +701,10 @@ static const char *DOC_PICKS =
     "{\"lumilang\":1,\"classes\":{\"p\":{\"fill-color\":\"ok\"},\"q\":{\"fill-color\":\"danger\"}},"
     "\"root\":{\"type\":\"box\",\"width\":200,\"height\":200,\"children\":["
     "{\"type\":\"shapes\",\"id\":\"meter\",\"width\":100,\"height\":100,\"children\":["
-    "{\"type\":\"polygon\",\"class\":[\"p\",{\"expr\":\"v == 1\",\"then\":\"q\"}],"
-    "\"points\":[[{\"expr\":\"k\"},10],[{\"expr\":\"k + 10\"},10],[{\"expr\":\"k + 10\"},20]]},"
-    "{\"type\":\"polygon\",\"class\":[\"p\",{\"expr\":\"k > 50\",\"then\":\"q\"}],"
-    "\"points\":[[{\"expr\":\"k\"},80],[{\"expr\":\"k + 10\"},80],[{\"expr\":\"k + 10\"},90]]}]}]}}";
+    "{\"type\":\"polygon\",\"class\":[\"p\", \"{v == 1 ? 'q' : ''}\"],"
+    "\"points\":[[\"{k}\", 10], [\"{k + 10}\", 10], [\"{k + 10}\", 20]]},"
+    "{\"type\":\"polygon\",\"class\":[\"p\", \"{k > 50 ? 'q' : ''}\"],"
+    "\"points\":[[\"{k}\", 80], [\"{k + 10}\", 80], [\"{k + 10}\", 90]]}]}]}}";
 
 static uint32_t picks_patch(const char *state, render_t *r)
 {
@@ -751,7 +747,7 @@ extern bool luminode_pack_points;
     "\"root\":{\"type\":\"box\",\"width\":200,\"height\":200,\"children\":[" \
     "{\"type\":\"shapes\",\"id\":\"meter\",\"width\":100,\"height\":100,\"children\":[" \
     "{\"type\":\"repeat\",\"count\":16,\"children\":[{\"type\":\"polygon\",\"points\":[[45,5],[55,5],[50,15]]," \
-    "\"rotate\":{\"expr\":\"i * 22.5\"}," SHAPE "}]}]}]}}"
+    "\"rotate\":\"{i * 22.5}\"," SHAPE "}]}]}]}}"
 
 static uint32_t resolves(const char *doc, const char *state)
 {
@@ -765,8 +761,8 @@ static uint32_t resolves(const char *doc, const char *state)
  * a record only `hidden` reads keeps its box through a patch. */
 static void repeat_instances_share_a_resolution(void)
 {
-    static const char *picked = REPEAT_DOC("", "\"class\":[\"p\",{\"expr\":\"v > i\",\"then\":\"q\"}]");
-    static const char *hidden = REPEAT_DOC(",\"w\":{\"width\":10}", "\"class\":\"p\",\"hidden\":{\"expr\":\"i >= v\"}");
+    static const char *picked = REPEAT_DOC("", "\"class\":[\"p\", \"{v > i ? 'q' : ''}\"]");
+    static const char *hidden = REPEAT_DOC(",\"w\":{\"width\":10}", "\"class\":\"p\",\"hidden\":\"{i >= v}\"");
     luminode_pack_points = true;
     world();
     uint32_t built = resolves(picked, "{\"v\":8}");
@@ -800,7 +796,7 @@ static char *many_classes(bool late)
     p[-1] = '}';
     sprintf(p, ",\"root\":{\"type\":\"box\",\"width\":200,\"height\":200,\"children\":["
                "{\"type\":\"shapes\",\"id\":\"meter\",\"width\":100,\"height\":100,\"children\":["
-               "{\"type\":\"polygon\",\"class\":{\"expr\":\"v == 1\",\"then\":\"lit\",\"else\":\"dim\"},"
+               "{\"type\":\"polygon\",\"class\":\"{v == 1 ? 'lit' : 'dim'}\","
                "\"points\":[[10,10],[20,10],[20,20]]}]}]}}");
     return d;
 }
@@ -872,9 +868,7 @@ static int words_missed(int pad, const char *form, int *words, char *names, size
 static void a_class_named_like_a_word_applies(void)
 {
     static const struct { const char *form, *says; } forms[] = {
-        {"{\"$\":\"level\",\"gt\":0,\"then\":\"%s\",\"else\":\"calm\"}", "as a condition's `then`"},
-        {"[{\"$\":\"level\",\"gt\":0,\"then\":\"%s\",\"else\":\"calm\"}]", "as a condition in a list"},
-        {"{\"expr\":\"level > 0\",\"then\":\"%s\",\"else\":\"calm\"}", "as an expression's `then`"},
+        {"[\"{level > 0 ? '%s' : 'calm'}\"]", "as a condition in a list"},
         {"\"%s\"", "as a plain name"},
     };
     static char says[sizeof forms / sizeof *forms][2][96];
@@ -899,7 +893,7 @@ static char *many_points(int n)
     p += sprintf(p, "{\"lumilang\":1,\"classes\":{\"p\":{\"fill-color\":\"ok\"}},\"root\":{\"type\":\"box\",\"width\":200,"
                     "\"height\":200,\"children\":[{\"type\":\"shapes\",\"id\":\"meter\",\"width\":100,\"height\":100,\"children\":[");
     for (int i = 0; i < n; i++)
-        p += sprintf(p, "%s{\"type\":\"polygon\",\"class\":\"p\",\"points\":[[{\"expr\":\"k + %d\"},10],[20,10],[20,20]]}",
+        p += sprintf(p, "%s{\"type\": \"polygon\", \"class\": \"p\", \"points\": [[\"{k + %d}\", 10], [20, 10], [20, 20]]}",
                      i ? "," : "", i);
     sprintf(p, "]}]}}");
     return d;
@@ -912,7 +906,7 @@ static char *turned_points(int n)
     p += sprintf(p, "{\"lumilang\":1,\"classes\":{\"p\":{\"fill-color\":\"ok\"}},\"root\":{\"type\":\"box\",\"width\":200,"
                     "\"height\":200,\"children\":[{\"type\":\"shapes\",\"id\":\"meter\",\"width\":100,\"height\":100,\"children\":[");
     for (int i = 0; i < n; i++)
-        p += sprintf(p, "%s{\"type\":\"polygon\",\"class\":\"p\",%s\"points\":[[{\"expr\":\"k + %d\"},10],[20,10],[20,20]]}",
+        p += sprintf(p, "%s{\"type\":\"polygon\",\"class\":\"p\",%s\"points\":[[\"{k + %d}\", 10], [20, 10], [20, 20]]}",
                      i ? "," : "", i < n / 2 ? "\"rotate\":30," : "", i);
     sprintf(p, "]}]}}");
     return d;
@@ -925,9 +919,9 @@ static void a_shared_turn_is_computed_once(void)
     char *d = turned_points(200);
     world();
     render(d, "{\"k\":1}", &rep);
-    uint32_t r0 = lumilang_expr_debug_trig_runs();
+    uint32_t r0 = lumilang_value_debug_trig_runs();
     render(d, "{\"k\":2}", &rep);
-    uint32_t n = lumilang_expr_debug_trig_runs() - r0;
+    uint32_t n = lumilang_value_debug_trig_runs() - r0;
     world();
     free(d);
     start("200 shapes, half turned by 30 degrees, compute the turn's cos and sin at most once a patch");
@@ -953,12 +947,12 @@ static void turned_records_project_once(void)
     luminode_pack_points = false;
     if (!meter) { start("32 turned records project once over four bands"); broke("no group"); return; }
     lvmock_fire_draw(meter);
-    uint32_t runs_before = lumilang_expr_debug_trig_runs();
+    uint32_t runs_before = lumilang_value_debug_trig_runs();
     for (int band = 0; band < 4; band++) {
         lv_area_t clip = { 0, band * 50, 199, band * 50 + 49 };
         lvmock_fire_draw_clipped(meter, &clip);
     }
-    uint32_t computed = lumilang_expr_debug_trig_runs() - runs_before;
+    uint32_t computed = lumilang_value_debug_trig_runs() - runs_before;
     world();
     start("32 turned records drawn again in four bands compute no turn");
     if (computed) broke("%u cos or sin computed", (unsigned) computed);
@@ -1010,10 +1004,10 @@ static void a_patched_number_is_parsed_once(void)
     "{\"lumilang\":1,\"classes\":{\"c\":{\"background-color\":\"ok\"}},\"root\":{\"type\":\"box\",\"width\":200,\"height\":200,\"children\":[" \
     "{\"type\":\"shapes\",\"id\":\"meter\",\"width\":60,\"height\":60,\"binding\":{\"lvl\":{\"$\":\"lvl\"}},\"children\":[" KIDS "]}]}}"
 #define CELL(X, Y, ROW) "{\"type\":\"box\",\"width\":10,\"height\":10,\"class\":\"c\",\"at\":{\"x\":" X ",\"y\":" Y "}," \
-    "\"hidden\":{\"expr\":\"lvl <= " ROW "\"}}"
+    "\"hidden\":\"{lvl <= " ROW "}\"}"
 static const char *DOC_NESTED = GRID_DOC("{\"type\":\"repeat\",\"count\":2,\"as\":\"row\",\"children\":["
-    "{\"type\":\"repeat\",\"count\":4,\"children\":[" CELL("{\"expr\":\"(i + 0.5) * 100 / total\"}",
-    "{\"expr\":\"(row + 0.5) * 100 / row_total\"}", "row") "]}]}");
+    "{\"type\":\"repeat\",\"count\":4,\"children\":[" CELL("\"{(i + 0.5) * 100 / total}\"",
+    "\"{(row + 0.5) * 100 / row_total}\"", "row") "]}]}");
 static const char *DOC_WRITTEN = GRID_DOC(
     CELL("12.5", "25", "0") "," CELL("37.5", "25", "0") "," CELL("62.5", "25", "0") "," CELL("87.5", "25", "0") ","
     CELL("12.5", "75", "1") "," CELL("37.5", "75", "1") "," CELL("62.5", "75", "1") "," CELL("87.5", "75", "1"));
@@ -1035,12 +1029,12 @@ static void a_nested_repeat_draws_its_grid(void)
 }
 
 /* Line k runs from (x0 + 20k, 10) to (x0 + 20k + 5, 50); in the repeat, its y is `10 + 40 * i`, `i` the point. */
-#define LINE_AS(X, Y0, Y1) "{\"type\":\"line\",\"class\":\"l\",\"points\":[[{\"expr\":\"" X "\"}," Y0 "]," \
-    "[{\"expr\":\"" X " + 5\"}," Y1 "]]}"
+#define LINE_AS(X, Y0, Y1) "{\"type\":\"line\",\"class\":\"l\",\"points\":[[\"{" X "}\"," Y0 "]," \
+    "[\"{" X " + 5}\"," Y1 "]]}"
 #define LINES_DOC(KIDS) \
     "{\"lumilang\":1,\"classes\":{\"l\":{\"stroke-color\":\"ok\"}},\"root\":{\"type\":\"box\",\"width\":200,\"height\":200," \
     "\"children\":[{\"type\":\"shapes\",\"id\":\"meter\",\"width\":100,\"height\":100,\"children\":[" KIDS "]}]}}"
-#define LINE_Y "{\"expr\":\"10 + 40 * i\"}"
+#define LINE_Y "\"{10 + 40 * i}\""
 static const char *DOC_LINES_AS = LINES_DOC("{\"type\":\"repeat\",\"count\":4,\"as\":\"k\",\"children\":["
     LINE_AS("x0 + 20 * k", LINE_Y, LINE_Y) "]}");
 static const char *DOC_LINES_WRITTEN = LINES_DOC(LINE_AS("x0", "10", "50") "," LINE_AS("x0 + 20", "10", "50") ","
@@ -1106,10 +1100,10 @@ static int strokes_then_resized(const char *doc, const char *state, char *out, c
 #define DOTS_DOC(KIDS) \
     "{\"lumilang\":1,\"classes\":{\"c\":{\"background-color\":\"ok\"}},\"root\":{\"type\":\"box\",\"width\":200,\"height\":200," \
     "\"children\":[{\"type\":\"shapes\",\"id\":\"meter\",\"width\":100,\"height\":100,\"children\":[" KIDS "]}]}}"
-#define DOT(X, HIDE) "{\"type\":\"box\",\"class\":\"c\",\"width\":\"8%\",\"height\":\"8%\",\"at\":{\"x\":{\"expr\":\"" X "\"},\"y\":40}" HIDE "}"
+#define DOT(X, HIDE) "{\"type\":\"box\",\"class\":\"c\",\"width\":\"8%\",\"height\":\"8%\",\"at\":{\"x\":\"{" X "}\",\"y\":40}" HIDE "}"
 #define DOTS(COUNT, X, HIDE) DOTS_DOC("{\"type\":\"repeat\",\"count\":" COUNT ",\"children\":[" DOT(X, HIDE) "]}")
-#define HIDE_ODD ",\"hidden\":{\"expr\":\"i % 2 == 1\"}"
-#define HIDE_AT(INDEX) ",\"hidden\":{\"expr\":\"" INDEX " % 2 == 1\"}"
+#define HIDE_ODD ",\"hidden\":\"{i % 2 == 1}\""
+#define HIDE_AT(INDEX) ",\"hidden\":\"{" INDEX " % 2 == 1}\""
 #define EVEN(N) "10 + 5 * " N
 #define UNEVEN(N) "50 + 40 * cos(" N " * 50)"
 
@@ -1169,9 +1163,9 @@ static void points_of_the_index_alone_are_records(void)
 }
 
 /* Line k from (X0 + 8k, Y) to (X1 + 8k, Y), Y = `20 + 30 * i + z`: its x reads only `as`, its y a key. */
-#define MIXED_Y "{\"expr\":\"20 + 30 * i + z\"}"
+#define MIXED_Y "\"{20 + 30 * i + z}\""
 #define MIXED_LINES(COUNT) LINES_DOC("{\"type\":\"repeat\",\"count\":" COUNT ",\"as\":\"k\",\"children\":[{\"type\":\"line\"," \
-    "\"class\":\"l\",\"points\":[[{\"expr\":\"10 + 8 * k\"}," MIXED_Y "],[{\"expr\":\"15 + 8 * k\"}," MIXED_Y "]]}]}")
+    "\"class\":\"l\",\"points\":[[\"{10 + 8 * k}\"," MIXED_Y "],[\"{15 + 8 * k}\"," MIXED_Y "]]}]}")
 #define MIXED_AT(X0, X1) "{\"type\":\"line\",\"class\":\"l\",\"points\":[[" X0 "," MIXED_Y "],[" X1 "," MIXED_Y "]]}"
 #define MIXED_WRITTEN LINES_DOC(MIXED_AT("10", "15") "," MIXED_AT("18", "23") "," MIXED_AT("26", "31") "," MIXED_AT("34", "39"))
 
@@ -1212,14 +1206,14 @@ static void a_line_keeps_only_the_points_that_read(void)
 
 /* A line from (X0, 10.75) to (X1, 51.25), its points literal; and four in a repeat as `k`, x from X + STEP * k. */
 #define LINE_AT(X0, X1) "{\"type\":\"line\",\"class\":\"l\",\"points\":[[" X0 ",10.75],[" X1 ",51.25]]}"
-#define LINE_Y_QUARTERS "{\"expr\":\"10.75 + 40.5 * i\"}"
+#define LINE_Y_QUARTERS "\"{10.75 + 40.5 * i}\""
 #define QUARTER_LINES LINES_DOC("{\"type\":\"repeat\",\"count\":4,\"as\":\"k\",\"children\":[{\"type\":\"line\",\"class\":\"l\"," \
-    "\"points\":[[{\"expr\":\"10.25 + 20.5 * k\"}," LINE_Y_QUARTERS "],[{\"expr\":\"15.25 + 20.5 * k\"}," LINE_Y_QUARTERS "]]}]}")
+    "\"points\":[[\"{10.25 + 20.5 * k}\"," LINE_Y_QUARTERS "],[\"{15.25 + 20.5 * k}\"," LINE_Y_QUARTERS "]]}]}")
 #define QUARTERS_WRITTEN(X2) LINES_DOC(LINE_AT("10.25", "15.25") "," LINE_AT("30.75", "35.75") "," LINE_AT(X2, "56.25") "," \
     LINE_AT("71.75", "76.75"))
 /* x from 10.1 + 12.3 k: a decimal the Q16 evaluator holds a few 2^-16 off the hundredths it is written in */
 #define DECIMAL_LINES LINES_DOC("{\"type\":\"repeat\",\"count\":4,\"as\":\"k\",\"children\":[{\"type\":\"line\",\"class\":\"l\"," \
-    "\"points\":[[{\"expr\":\"10.1 + 12.3 * k\"}," LINE_Y_QUARTERS "],[{\"expr\":\"15.1 + 12.3 * k\"}," LINE_Y_QUARTERS "]]}]}")
+    "\"points\":[[\"{10.1 + 12.3 * k}\"," LINE_Y_QUARTERS "],[\"{15.1 + 12.3 * k}\"," LINE_Y_QUARTERS "]]}]}")
 #define DECIMALS_WRITTEN LINES_DOC(LINE_AT("10.1", "15.1") "," LINE_AT("22.4", "27.4") "," LINE_AT("34.7", "39.7") "," \
     LINE_AT("47", "52"))
 
@@ -1263,13 +1257,13 @@ static void kept_points_are_the_written_hundredths(void)
     if (!above || !strcmp(off, written)) broke("one hundredth %s draws the same", above ? "below" : "above");
     else passed();
     long per_instance = (built_bytes(LINES_DOC("{\"type\":\"repeat\",\"count\":12,\"as\":\"k\",\"children\":[{\"type\":\"line\","
-                             "\"class\":\"l\",\"points\":[[{\"expr\":\"10.25 + 0.5 * k\"}," LINE_Y_QUARTERS "],[{\"expr\":\"15.25 + 0.5 * k\"},"
+                             "\"class\":\"l\",\"points\":[[\"{10.25 + 0.5 * k}\"," LINE_Y_QUARTERS "],[\"{15.25 + 0.5 * k}\","
                              LINE_Y_QUARTERS "]]}]}")) - built_bytes(QUARTER_LINES)) / 8;
     start("and are kept as records, under 64 B an instance");
     if (per_instance >= 64) broke("%ld B an instance", per_instance);
     else passed();
     per_instance = (built_bytes(LINES_DOC("{\"type\":\"repeat\",\"count\":12,\"as\":\"k\",\"children\":[{\"type\":\"line\","
-                        "\"class\":\"l\",\"points\":[[{\"expr\":\"10.1 + 1.3 * k\"}," LINE_Y_QUARTERS "],[{\"expr\":\"15.1 + 1.3 * k\"},"
+                        "\"class\":\"l\",\"points\":[[\"{10.1 + 1.3 * k}\"," LINE_Y_QUARTERS "],[\"{15.1 + 1.3 * k}\","
                         LINE_Y_QUARTERS "]]}]}")) - built_bytes(DECIMAL_LINES)) / 8;
     start("decimal steps are kept as records too, under 64 B an instance");
     if (per_instance >= 64) broke("%ld B an instance", per_instance);
@@ -1301,7 +1295,7 @@ static void kept_points_draw_in_the_bands_they_reach(void)
 {
     static char kept[2048], written[2048];
     strokes_in_bands(LINES_DOC("{\"type\":\"repeat\",\"count\":4,\"as\":\"k\",\"children\":[{\"type\":\"line\",\"class\":\"l\","
-                               "\"points\":[[10,{\"expr\":\"17 + 23 * k\"}],[90,{\"expr\":\"17 + 23 * k\"}]]}]}"), kept, sizeof kept);
+                               "\"points\":[[10, \"{17 + 23 * k}\"], [90, \"{17 + 23 * k}\"]]}]}"), kept, sizeof kept);
     strokes_in_bands(LINES_DOC("{\"type\":\"line\",\"class\":\"l\",\"points\":[[10,17],[90,17]]},"
                                "{\"type\":\"line\",\"class\":\"l\",\"points\":[[10,40],[90,40]]},"
                                "{\"type\":\"line\",\"class\":\"l\",\"points\":[[10,63],[90,63]]},"
@@ -1314,8 +1308,8 @@ static void kept_points_draw_in_the_bands_they_reach(void)
 /* Four lines whose points step by a third of a hundredth, off the hundredths grid: `Z` is "" or " + z" (a key, so each is a
  * shape_t with its float points); and the same twelve. */
 #define OFF_GRID_LINE(COUNT, Z) LINES_DOC("{\"type\":\"repeat\",\"count\":" COUNT ",\"as\":\"k\",\"children\":[{\"type\":\"line\"," \
-    "\"class\":\"l\",\"points\":[[{\"expr\":\"10.0033 + 20.3333 * k" Z "\"},{\"expr\":\"10.7071 + 40.3333 * i" Z "\"}]," \
-    "[{\"expr\":\"15.1234 + 20.3333 * k" Z "\"},{\"expr\":\"11.1111 + 40.3333 * i" Z "\"}]]}]}")
+    "\"class\":\"l\",\"points\":[[\"{10.0033 + 20.3333 * k" Z "}\",\"{10.7071 + 40.3333 * i" Z "}\"]," \
+    "[\"{15.1234 + 20.3333 * k" Z "}\",\"{11.1111 + 40.3333 * i" Z "}\"]]}]}")
 
 /* @req UI-59: a line whose computed points are off the hundredths grid is a record too, its points kept as floats (8 B a
  * point): it draws what the same line reading a key draws, fresh, resized and in each of ten bands, and holds under 80 B. */
@@ -1330,10 +1324,10 @@ static void off_grid_points_are_kept_as_floats(void)
     else passed();
     static char banded[2048], banded_read[2048];
     strokes_in_bands(LINES_DOC("{\"type\":\"repeat\",\"count\":4,\"as\":\"k\",\"children\":[{\"type\":\"line\",\"class\":\"l\","
-                               "\"points\":[[10.0033,{\"expr\":\"17.0071 + 23.0011 * k\"}],[90.0021,{\"expr\":\"17.0071 + 23.0011 * k\"}]]}]}"),
+                               "\"points\":[[10.0033, \"{17.0071 + 23.0011 * k}\"], [90.0021, \"{17.0071 + 23.0011 * k}\"]]}]}"),
                      banded, sizeof banded);
     strokes_in_bands(LINES_DOC("{\"type\":\"repeat\",\"count\":4,\"as\":\"k\",\"children\":[{\"type\":\"line\",\"class\":\"l\","
-                               "\"points\":[[10.0033,{\"expr\":\"17.0071 + 23.0011 * k + z\"}],[90.0021,{\"expr\":\"17.0071 + 23.0011 * k + z\"}]]}]}"),
+                               "\"points\":[[10.0033, \"{17.0071 + 23.0011 * k + z}\"], [90.0021, \"{17.0071 + 23.0011 * k + z}\"]]}]}"),
                      banded_read, sizeof banded_read);
     start("4 such lines near band edges draw in each of ten bands what the same lines reading a key draw");
     if (!strchr(banded, ';') || strcmp(banded, banded_read)) broke("kept %s, reading a key %s", banded, banded_read);
@@ -1495,9 +1489,9 @@ static void patch_trail(const char *doc, const char *state, const char *const *t
 }
 
 /* Bar K of a repeat as `k` or written out: its top reads `top`, its class `hot`, its turn `turn`, its hiding `n`. */
-#define READ_BAR(K) "{\"type\":\"polygon\",\"class\":[\"p\",{\"expr\":\"hot == " K "\",\"then\":\"q\"}],\"hidden\":{\"expr\":\"" K \
-    " >= n\"},\"rotate\":{\"expr\":\"turn + " K "\"},\"points\":[[{\"expr\":\"10 + 20 * " K "\"},80],[{\"expr\":\"16 + 20 * " K \
-    "\"},80],[{\"expr\":\"16 + 20 * " K "\"},{\"expr\":\"top - " K " * 7\"}],[{\"expr\":\"10 + 20 * " K "\"},{\"expr\":\"top - " K " * 7\"}]]}"
+#define READ_BAR(K) "{\"type\":\"polygon\",\"class\":[\"p\",\"{hot == " K " ? 'q' : ''}\"],\"hidden\":\"{" K \
+    " >= n}\",\"rotate\":\"{turn + " K "}\",\"points\":[[\"{10 + 20 * " K "}\",80],[\"{16 + 20 * " K \
+    "}\",80],[\"{16 + 20 * " K "}\",\"{top - " K " * 7}\"],[\"{10 + 20 * " K "}\",\"{top - " K " * 7}\"]]}"
 #define READS_DOC_STROKE(KIDS, WIDTH) \
     "{\"lumilang\":1,\"classes\":{\"p\":{\"fill-color\":\"ok\",\"stroke-color\":\"ok\"},\"q\":{\"fill-color\":\"danger\"," \
     "\"stroke-color\":\"warn\",\"stroke-width\":" WIDTH "}},\"root\":{\"type\":\"box\",\"width\":200,\"height\":200,\"children\":[" \
@@ -1508,12 +1502,12 @@ static void patch_trail(const char *doc, const char *state, const char *const *t
     READS_DOC_STROKE("{\"type\":\"repeat\",\"count\":" COUNT ",\"as\":\"k\",\"children\":[" READ_BAR("k") "]}", WIDTH)
 #define EASED_BARS(COUNT) \
     READS_DOC("{\"type\":\"repeat\",\"count\":" COUNT ",\"as\":\"k\",\"binding\":{\"r\":{\"$\":\"top\",\"ease\":\"follow\"}}," \
-              "\"children\":[{\"type\":\"polygon\",\"class\":\"p\",\"points\":[[{\"expr\":\"10 + 20 * k\"},80],[{\"expr\":\"16 + 20 * k\"},80]," \
-              "[{\"expr\":\"16 + 20 * k\"},{\"expr\":\"r - k * 7\"}]]}]}")
+              "\"children\":[{\"type\":\"polygon\",\"class\":\"p\",\"points\":[[\"{10 + 20 * k}\", 80],[\"{16 + 20 * k}\", 80]," \
+              "[\"{16 + 20 * k}\", \"{r - k * 7}\"]]}]}")
 #define READ_BARS_WRITTEN READS_DOC(READ_BAR("0") "," READ_BAR("1") "," READ_BAR("2") "," READ_BAR("3"))
 /* Spoke K reads the box (`vw`, `vh`) in its points and its index in its turn, as instrument_radar's rings. */
-#define BOX_SPOKE(K) "{\"type\":\"line\",\"class\":\"p\",\"rotate\":{\"expr\":\"" K " * 30\"},\"points\":[{\"x\":{\"expr\":\"50 + 40 * min(vh, vw)\"}," \
-    "\"y\":50},{\"x\":{\"expr\":\"50 - 40 * min(vh, vw)\"},\"y\":50}]}"
+#define BOX_SPOKE(K) "{\"type\":\"line\",\"class\":\"p\",\"rotate\":\"{" K " * 30}\",\"points\":[{\"x\":\"{50 + 40 * min(vh, vw)}\"," \
+    "\"y\":50},{\"x\": \"{50 - 40 * min(vh, vw)}\", \"y\": 50}]}"
 
 /* Point expressions and class resolutions of the last patch in `doc`'s trail of `thens`. */
 static void trail_costs(const char *doc, const char *const *thens, int patches, uint32_t *evaluated, uint32_t *resolved)
@@ -1580,18 +1574,18 @@ static void a_repeat_whose_points_read_is_a_record(void)
     "\"width\":200,\"height\":200,\"children\":[{\"type\":\"shapes\",\"id\":\"meter\",\"width\":60,\"height\":60," \
     "\"binding\":{\"lvl\":{\"$\":\"lvl\"}},\"children\":[" KIDS "]}]}}"
 #define BAR(X, HIDDEN) "{\"type\":\"box\",\"width\":8,\"height\":8,\"class\":\"c\",\"at\":{\"x\":" X ",\"y\":30}," \
-    "\"hidden\":{\"expr\":\"" HIDDEN "\"}}"
-#define STEPPED(N) "{\"expr\":\"10 + step * " N "\"}"
-#define SPOKE(ROTATE) "{\"type\":\"line\",\"class\":\"l\",\"points\":[[50,10],[50,40]],\"rotate\":{\"expr\":\"" ROTATE "\"}}"
-#define SPOKE_HIDING(ROTATE, HIDDEN) "{\"type\":\"line\",\"class\":\"l\",\"points\":[[50,10],[50,40]],\"rotate\":{\"expr\":\"" ROTATE \
-    "\"},\"hidden\":{\"expr\":\"" HIDDEN "\"}}"
-#define TURNED_BAR(ROTATE) "{\"type\":\"box\",\"width\":8,\"height\":8,\"class\":\"c\",\"at\":{\"x\":30,\"y\":30},\"rotate\":{\"expr\":\"" ROTATE "\"}}"
-#define PETAL(ROTATE, HIDDEN) "{\"type\":\"polygon\",\"class\":\"c\",\"points\":[[30,20],[38,20],[38,34],[30,34],[28,27]],\"rotate\":{\"expr\":\"" ROTATE \
-    "\"},\"hidden\":{\"expr\":\"" HIDDEN "\"}}"
-#define LIT(COND, X) "{\"type\":\"box\",\"width\":8,\"height\":8,\"class\":[\"c\",{\"expr\":\"" COND "\",\"then\":\"d\"}],\"at\":{\"x\":" X ",\"y\":30}}"
-#define WIDE(W) "{\"type\":\"box\",\"class\":\"c\",\"height\":8,\"at\":{\"x\":30,\"y\":30},\"width\":{\"expr\":\"" W "\"}}"
+    "\"hidden\":\"{" HIDDEN "}\"}"
+#define STEPPED(N) "\"{10 + step * " N "}\""
+#define SPOKE(ROTATE) "{\"type\":\"line\",\"class\":\"l\",\"points\":[[50,10],[50,40]],\"rotate\":\"{" ROTATE "}\"}"
+#define SPOKE_HIDING(ROTATE, HIDDEN) "{\"type\":\"line\",\"class\":\"l\",\"points\":[[50,10],[50,40]],\"rotate\":\"{" ROTATE \
+    "}\",\"hidden\":\"{" HIDDEN "}\"}"
+#define TURNED_BAR(ROTATE) "{\"type\":\"box\",\"width\":8,\"height\":8,\"class\":\"c\",\"at\":{\"x\":30,\"y\":30},\"rotate\":\"{" ROTATE "}\"}"
+#define PETAL(ROTATE, HIDDEN) "{\"type\":\"polygon\",\"class\":\"c\",\"points\":[[30,20],[38,20],[38,34],[30,34],[28,27]],\"rotate\":\"{" ROTATE \
+    "}\",\"hidden\":\"{" HIDDEN "}\"}"
+#define LIT(COND, X) "{\"type\":\"box\",\"width\":8,\"height\":8,\"class\":[\"c\",\"{" COND " ? 'd' : ''}\"],\"at\":{\"x\":" X ",\"y\":30}}"
+#define WIDE(W) "{\"type\":\"box\",\"class\":\"c\",\"height\":8,\"at\":{\"x\":30,\"y\":30},\"width\":\"{" W "}\"}"
 
-#define TAG(Y) "{\"type\":\"label\",\"class\":\"c\",\"text\":{\"expr\":\"i < lvl\",\"then\":\"on\",\"else\":\"off\"},\"at\":{\"x\":30,\"y\":{\"expr\":\"" Y "\"}}}"
+#define TAG(Y) "{\"type\":\"label\",\"class\":\"c\",\"text\":\"{i < lvl ? 'on' : 'off'}\",\"at\":{\"x\":30,\"y\":\"{" Y "}\"}}"
 
 /* @req UI-59: a repeat whose `at`, `hidden` or `rotate` reads state or a bound value is one template, re-read when the
  * value moves: it draws what its instances written out draw and invalidates the areas they invalidate. */
@@ -1599,12 +1593,12 @@ static void a_repeat_that_reads_is_a_template(void)
 {
     static const struct { const char *name, *run, *written, *state, *then[4]; } cases[] = {
         { "hidden by a bound value",
-          BAR_DOC("{\"type\":\"repeat\",\"count\":6,\"children\":[" BAR("{\"expr\":\"10 + 15 * i\"}", "lvl <= i") "]}"),
+          BAR_DOC("{\"type\":\"repeat\",\"count\":6,\"children\":[" BAR("\"{10 + 15 * i}\"", "lvl <= i") "]}"),
           BAR_DOC(BAR("10", "lvl <= 0") "," BAR("25", "lvl <= 1") "," BAR("40", "lvl <= 2") "," BAR("55", "lvl <= 3") ","
                   BAR("70", "lvl <= 4") "," BAR("85", "lvl <= 5")),
           "{\"lvl\":4}", { "{\"lvl\":1}", "{\"lvl\":6}", "{\"lvl\":6}", "{\"lvl\":0}" } },
         { "placed by a key",
-          BAR_DOC("{\"type\":\"repeat\",\"count\":5,\"children\":[" BAR("{\"expr\":\"10 + step * i * i\"}", "0") "]}"),
+          BAR_DOC("{\"type\":\"repeat\",\"count\":5,\"children\":[" BAR("\"{10 + step * i * i}\"", "0") "]}"),
           BAR_DOC(BAR(STEPPED("0"), "0") "," BAR(STEPPED("1"), "0") "," BAR(STEPPED("4"), "0") ","
                   BAR(STEPPED("9"), "0") "," BAR(STEPPED("16"), "0")),
           "{\"step\":3}", { "{\"step\":1}", "{\"step\":4}", "{\"step\":4,\"lvl\":1}", "{\"step\":0}" } },
@@ -1658,7 +1652,7 @@ static void a_repeat_that_reads_is_a_template(void)
                   PETAL("4 * 40", "4 < lvl")),
           "{\"lvl\":2}", { "{\"lvl\":4}", "{\"lvl\":0}", "{\"lvl\":6}" } },
         { "lit by a condition on its index and a bound value",
-          BAR_DOC("{\"type\":\"repeat\",\"count\":6,\"children\":[" LIT("i < lvl", "{\"expr\":\"10 + 15 * i\"}") "]}"),
+          BAR_DOC("{\"type\":\"repeat\",\"count\":6,\"children\":[" LIT("i < lvl", "\"{10 + 15 * i}\"") "]}"),
           BAR_DOC(LIT("0 < lvl", "10") "," LIT("1 < lvl", "25") "," LIT("2 < lvl", "40") "," LIT("3 < lvl", "55") "," LIT("4 < lvl", "70") ","
                   LIT("5 < lvl", "85")),
           "{\"lvl\":2}", { "{\"lvl\":5}", "{\"lvl\":0}", "{\"lvl\":6}", "{\"lvl\":3}" } },
@@ -1687,8 +1681,8 @@ static void a_repeat_that_reads_is_a_template(void)
 static void a_repeat_instance_holds_little(void)
 {
     luminode_pack_points = false;
-    long hidden = (built_bytes(BAR_DOC("{\"type\":\"repeat\",\"count\":16,\"children\":[" BAR("{\"expr\":\"10 + 5 * i\"}", "lvl <= i") "]}"))
-                 - built_bytes(BAR_DOC("{\"type\":\"repeat\",\"count\":4,\"children\":[" BAR("{\"expr\":\"10 + 5 * i\"}", "lvl <= i") "]}"))) / 12;
+    long hidden = (built_bytes(BAR_DOC("{\"type\":\"repeat\",\"count\":16,\"children\":[" BAR("\"{10 + 5 * i}\"", "lvl <= i") "]}"))
+                 - built_bytes(BAR_DOC("{\"type\":\"repeat\",\"count\":4,\"children\":[" BAR("\"{10 + 5 * i}\"", "lvl <= i") "]}"))) / 12;
     start("one hidden by a bound value holds a bit, 1 B at most, an instance");
     if (hidden > 1) broke("%ld B an instance", hidden);
     else passed();

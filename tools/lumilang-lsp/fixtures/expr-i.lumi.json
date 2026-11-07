@@ -1,0 +1,5 @@
+{
+  "lumilang": 1,
+  "id": "expr_i",
+  "root": { "type": "col", "children": [{ "type": "box", "height": "{i * 4}" }] }
+}

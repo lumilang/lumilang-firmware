@@ -13,11 +13,13 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from render_test_util import ROOT, clock_faces_render_binary, render_at  # noqa: E402
+sys.path.insert(0, str(Path(__file__).resolve().parents[3] / "tools"))
+from lumilangvalues import read  # noqa: E402
 
 LABELS = [{"type": "label", "text": {"$": f"t{label}", "min": 0, "max": 99, "step": 1}} for label in range(12)]
-ROW = {"type": "label", "width": "fill", "text": {"$": ".area"}}
+ROW = {"type": "label", "width": "fill", "text": read(".area")}
 DOC = {"lumilang": 1, "id": "sk", "root": {"type": "col", "width": "fill", "height": "fill", "children": [
-    {"type": "label", "text": {"$": "note"}}, {"type": "row", "children": LABELS},
+    {"type": "label", "text": read("note")}, {"type": "row", "children": LABELS},
     {"type": "slider", "width": 200, "value": {"$": "v", "min": 0, "max": 100}},
     {"type": "col", "width": "fill", "height": "hug", "each": {"$": "rows", "limit": 3}, "children": [ROW]},
     {"type": "line", "width": "fill", "height": "fill", "poc-trend": {"value": {"$": "v"}, "min": 0, "max": 100}}]}}

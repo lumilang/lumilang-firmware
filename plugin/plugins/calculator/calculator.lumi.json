@@ -60,9 +60,7 @@
        {
         "type": "label",
         "id": "calc_readout",
-        "text": {
-         "$": "readout"
-        },
+        "text": "{readout}",
         "class": "readout",
         "width": "hug"
        },

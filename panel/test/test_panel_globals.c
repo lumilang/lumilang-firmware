@@ -41,7 +41,7 @@ static const char *DECL(const char *globals, const char *text)
 {
     static char doc[512];
     snprintf(doc, sizeof doc, "{\"lumilang\":1,\"id\":\"t\",\"globals\":{%s},\"root\":{\"type\":\"label\",\"id\":\"l\","
-             "\"text\":{\"$\":\"%s\"}}}", globals, text);
+             "\"text\":\"{%s}\"}}", globals, text);
     return doc;
 }
 
@@ -100,8 +100,8 @@ static void seconds_tick_only_while_declared(void)
 static void before_a_sync_only_valid_is_fed(void)
 {
     open_doc("{\"lumilang\":1,\"id\":\"v\",\"globals\":{\"g.time.hour\":12,\"g.time.valid\":0},\"root\":{\"type\":\"col\","
-          "\"children\":[{\"type\":\"label\",\"id\":\"h\",\"text\":{\"$\":\"g.time.hour\"}},"
-          "{\"type\":\"label\",\"id\":\"v\",\"text\":{\"$\":\"g.time.valid\"}}]}}");
+          "\"children\":[{\"type\": \"label\", \"id\": \"h\", \"text\": \"{g.time.hour}\"},"
+          "{\"type\": \"label\", \"id\": \"v\", \"text\": \"{g.time.valid}\"}]}}");
     s_synced = false;
     run_clock(120);
     snprintf(got, sizeof got, "text \"%s\"", lvmock_all_text(lv_screen_active()));
@@ -201,9 +201,9 @@ static void a_board_without_a_cell_feeds_present_zero_only(void)
 {
     open_doc("{\"lumilang\":1,\"id\":\"b\",\"globals\":{\"g.batt.present\":1,\"g.batt.level\":77,\"g.batt.state\":3,"
              "\"g.batt.alert\":2,\"g.batt.est\":2},\"root\":{\"type\":\"col\",\"children\":["
-             "{\"type\":\"label\",\"id\":\"p\",\"text\":{\"$\":\"g.batt.present\"}},{\"type\":\"label\",\"id\":\"l\",\"text\":{\"$\":\"g.batt.level\"}},"
-             "{\"type\":\"label\",\"id\":\"s\",\"text\":{\"$\":\"g.batt.state\"}},{\"type\":\"label\",\"id\":\"a\",\"text\":{\"$\":\"g.batt.alert\"}},"
-             "{\"type\":\"label\",\"id\":\"e\",\"text\":{\"$\":\"g.batt.est\"}}]}}");
+             "{\"type\": \"label\", \"id\": \"p\", \"text\": \"{g.batt.present}\"},{\"type\": \"label\", \"id\": \"l\", \"text\": \"{g.batt.level}\"},"
+             "{\"type\": \"label\", \"id\": \"s\", \"text\": \"{g.batt.state}\"},{\"type\": \"label\", \"id\": \"a\", \"text\": \"{g.batt.alert}\"},"
+             "{\"type\": \"label\", \"id\": \"e\", \"text\": \"{g.batt.est}\"}]}}");
     panel_globals_battery(&(panel_battery_t) { .shown = PANEL_BATTERY_NONE });
     lv_obj_t *screen = lv_screen_active();
     snprintf(got, sizeof got, "present %s, level %s, state %s, alert %s, est %s; glass 0x%04x", lv_label_get_text(by_id(screen, "p")),

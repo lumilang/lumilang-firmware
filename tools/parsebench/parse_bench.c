@@ -50,7 +50,7 @@ static volatile uint32_t s_sink;
 
 __attribute__((noinline, noipa)) static void bench_stream(void)
 {
-    plug_doc_reader_t *reader = plug_doc_luminode_ops.begin();
+    plug_doc_reader_t *reader = plug_doc_luminode_ops.begin(true);
     bool going = reader != NULL;
     for (size_t at = 0; going && at < s_length; at += PIECE)
         going = plug_doc_luminode_ops.feed(reader, s_text + at, s_length - at < PIECE ? s_length - at : PIECE);
@@ -60,7 +60,7 @@ __attribute__((noinline, noipa)) static void bench_stream(void)
 
 __attribute__((noinline, noipa)) static void bench_whole(void)
 {
-    s_whole = luminode_parse(s_text, s_length, &s_whole_error);
+    s_whole = luminode_parse_document_at(s_text, s_length, &s_whole_error, NULL);
 }
 
 /* plug_doc's per-byte fingerprint alone (FNV-1a, 64 bit): what a 32-bit core pays for it. */

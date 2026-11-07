@@ -54,7 +54,7 @@ def chain(k, b, leaf):
 
 
 POLYGON = {"type": "polygon", "width": "fill", "height": "fill",
-           "points": [[0, 100], {"repeat": {"count": 8, "x": {"expr": "i / (total - 1) * 100"}, "y": {"expr": EXPR}}},
+           "points": [[0, 100], {"repeat": {"count": 8, "x": "{i / (total - 1) * 100}", "y": "{" + EXPR + "}"}},
                       [100, 100]],
            "style": {"stroke-color": "accent", "fill-color": "accent", "stroke-width": 2}}
 

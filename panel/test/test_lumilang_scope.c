@@ -23,9 +23,9 @@ int lumilang_doc_depth(const luminode_doc_t *d);
 static const char *DOC_TWO =
     "{\"lumilang\":1,\"id\":\"t\",\"components\":{"
       "\"strip\":{\"params\":{\"h\":20},\"root\":{\"type\":\"col\",\"children\":["
-        "{\"type\":\"box\",\"id\":\"bar\",\"height\":{\"$\":\"lvl\"}},"
+        "{\"type\": \"box\", \"id\": \"bar\", \"height\": \"{lvl}\"},"
         "{\"type\":\"pad\",\"id\":\"p\"}]}},"
-      "\"pad\":{\"root\":{\"type\":\"box\",\"height\":{\"$\":\"v\"}}}},"
+      "\"pad\":{\"root\": {\"type\": \"box\", \"height\": \"{v}\"}}},"
     "\"root\":{\"type\":\"row\",\"children\":["
       "{\"type\":\"strip\",\"id\":\"a\"},"
       "{\"type\":\"repeat\",\"count\":2,\"children\":[{\"type\":\"strip\",\"id\":\"r\"}]}]}}";

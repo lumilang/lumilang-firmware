@@ -97,10 +97,10 @@ KINDS = {
                 "points": [[0, 0], [100, 0], [50, 100]], "class": ["poly"]},
     "image": {"type": "image", "id": "probe", "src": "mdi:power", "alt": "power", "width": 48, "height": 48},
     "input": {"type": "input", "id": "probe", "width": 150, "value": "abcdef", "on": {"submit": {"emit": "probe.submit"}}},
-    "repeat": {"type": "repeat", "count": 2, "children": [{"type": "label", "text": {"$": "x"}}]},
+    "repeat": {"type": "repeat", "count": 2, "children": [{"type": "label", "text": "{x}"}]},
     "shapes": {"type": "shapes", "id": "probe", "width": 120, "height": 90,
                "children": [{"type": "box", "class": "fill", "width": 30, "height": 30,
-                             "at": {"x": {"expr": "30 + level * 5"}, "y": 30}},
+                             "at": {"x": "{30 + level * 5}", "y": 30}},
                             {"type": "label", "text": "Ab", "at": [70, 70]}]},
     # A shape is drawn by its group (lumilang_shapes.inc), a reading of its own.
     "shapes/box": {"type": "box", "class": ["fill"], "width": 30, "height": 30},
@@ -108,8 +108,13 @@ KINDS = {
     "shapes/polygon": {"type": "polygon", "points": [[10, 10], [90, 10], [50, 90]], "class": ["poly"]},
     "shapes/line": {"type": "line", "points": [[10, 10], [90, 90]], "class": ["stroke"]},
     "shapes/repeat": {"type": "repeat", "count": 2, "children": [{"type": "box", "class": "fill", "width": 20, "height": 20,
-                                                                  "at": {"x": {"expr": "20 + i * 30 + level"}, "y": 50}}]},
+                                                                  "at": {"x": "{20 + i * 30 + level}", "y": 50}}]},
 }
+
+# Keys lumilangcheck accepts that the firmware does not read yet: the pull request that makes it read, and the day it was
+# listed. It only shrinks: `check` fails on an entry the renderer draws, or that no cell waits on, until it goes.
+# test_lumilang.py reads it too.
+PENDING = {"bind": ("#3945", "2026-11-07")}
 
 # Values a key is probed with, each differing from its default; the first one the checker accepts is enough.
 PROBES = {
@@ -130,13 +135,14 @@ PROBES = {
     "src": ["mdi:plus"], "fit": ["cover", "fill", "none"], "alt": ["plus"], "tint": ["danger"], "radius": [12],
     "kind": ["password", "number", "pin"], "decimals": [2], "max-length": [3], "min-length": [3],
     "options": [["one", "two"]], "pattern": ["digits"], "placeholder": ["Type here"],
-    "count": [3], "as": ["k"], "binding": [{"x": {"$": "xs"}}, {"level": {"expr": "8"}}, {"level": {"$": "xs"}}], "cache": [True],
+    "count": [3], "as": ["k"], "binding": [{"x": {"$": "xs"}}, {"level": "{8}"}, {"level": {"$": "xs"}}], "cache": [True],   # write-back: binding
     "motion": [{"kind": "flow"}, {"kind": "reveal"}],
     "on": [{"tap": {"emit": "probe.tap"}}, {"hold": {"emit": "probe.hold"}}],
     "hit": [{"shape": "circle", "at": [50, 50], "radius": 20}], "hit-items": ["item"],
     "zone": [{"pad": "5mm"}], "touch-action": ["none"],
-    "drag": [{"x": {"set": "a", "min": 0, "max": 10}}], "each": [{"$": "items"}],
-    "while": [[{"expr": "1 == 1", "opacity": 40}]],
+    "drag": [{"x": {"set": "a", "min": 0, "max": 10}}], "each": [{"$": "items"}],   # write-back: each
+    "bind": [{"$": "level", "min": 0, "max": 10}],
+    "while": [[{"state": "{1 == 1}", "opacity": 40}]],
     "transition-property": ["opacity"], "transition-duration": [300],
     "background-color": ["danger"], "color": ["danger"], "border-color": ["danger"], "border-width": [3],
     "border-radius": [12, 2], "opacity": [40], "background-opacity": [40], "font": ["display", "caption"],
@@ -165,8 +171,8 @@ COMPANIONS = {
        for key in ("gradient-direction", "gradient-shape", "gradient-via", "fill-dither")},
     "gradient-via-at": [{"gradient-to": "danger", "gradient-via": "warn", "background-color": "accent"}],
     "gradient-to": [{"background-color": "accent"}],
-    "decimals": [{"kind": "number", "value": 3}], "kind": [{"node.value": None}], "max-length": [{"node.value": "ab"}],
-    "each": [{"node.children": [{"type": "label", "text": {"$": ".name"}}]}], "min": [{"kind": "number", "value": 3}], "max": [{"kind": "number", "value": 3}],
+    "decimals": [{"kind": "number", "value": 3}], "kind": [{"node.value": None}], "bind": [{"node.value": None}], "max-length": [{"node.value": "ab"}],
+    "each": [{"node.children": [{"type": "label", "text": "{.name}"}]}], "min": [{"kind": "number", "value": 3}], "max": [{"kind": "number", "value": 3}],
     "options": [{"kind": "select", "value": "one"}], "pattern": [{"kind": "text"}, {"node.value": "123"}], "placeholder": [{"value": ""}],
     "border-radius": [{"background-color": "accent"}, {"border-width": 3}],
     "clip": [{"border-radius": 40}], "alt": [{"node.src": "mdi:not-an-icon"}],
@@ -174,7 +180,7 @@ COMPANIONS = {
     **{key: [{"text-overflow": "wrap"}] for key in ("height", "max-height", "min-height")},
     "route-gap": [{"node.route": {"from": "a", "to": "b"}}],
     "as": [{"node.children": [{"type": "box", "class": "fill", "width": 10, "height": 10,
-                               "at": {"x": {"expr": "20 + k * 30"}, "y": 50}}]}],
+                               "at": {"x": "{20 + k * 30}", "y": 50}}]}],
     **{key: [{"node.on": {"tap": {"emit": "probe.tap"}}}] for key in ("hit", "hit-items", "zone")},
     "background-color": [{"node.class": None}],   # a polygon's own fill class would cover it
 }
@@ -416,14 +422,14 @@ def declared(schema, kind):
     return set(definitions.get(f"shape_{shape}" if shape else f"node_{group}", {}).get("properties", {}))
 
 
-def table_drift(cells, table):
-    """The read cells the table states and the renderer no longer, or not yet, draws."""
+def table_drift(cells, table, pending):
+    """The read cells the table states and the renderer no longer, or not yet, draws; a pending key not yet."""
     out, reads = [], measured_reads(cells)
     for kind in sorted(set(reads) | set(table["reads"])):
         for place in PLACES:
             now, was = set(reads.get(kind, {}).get(place, [])), set(table["reads"].get(kind, {}).get(place, []))
             out += [f"{cell_name(kind, place, key)}: the renderer now draws it; `write` the table" for key in sorted(now - was)]
-            out += [f"{cell_name(kind, place, key)}: the renderer no longer draws it; `write` the table" for key in sorted(was - now)]
+            out += [f"{cell_name(kind, place, key)}: the renderer no longer draws it; `write` the table" for key in sorted(was - now) if key not in pending]
     return out
 
 
@@ -454,14 +460,31 @@ def refused_disagreements(name, cell, refused, declares):
     return out
 
 
-def disagreements(cells, table, schema):
+def waiting(key, cell, pending):
+    """A pending key lumilangcheck accepts and the firmware does not draw yet."""
+    return key in pending and cell["accepted"] and not cell["effect"]
+
+
+def pending_disagreements(cells, pending):
+    """A PENDING entry the renderer draws now, or one no cell waits on: either way it goes."""
+    out, held = [], set()
+    for (kind, place, key), cell in sorted(cells.items()):
+        if key in pending and cell["effect"]:
+            out.append(f"{cell_name(kind, place, key)}: the renderer draws it now; drop `{key}` from PENDING ({pending[key][0]})")
+        if waiting(key, cell, pending):
+            held.add(key)
+    return out + [f"PENDING entry {key} ({pr}, {since}) names no cell that waits on it; drop it"
+                  for key, (pr, since) in sorted(pending.items()) if key not in held]
+
+
+def disagreements(cells, table, schema, pending=PENDING):
     """Every way the table, the checker and the renderer disagree, one line each."""
-    out = table_drift(cells, table)
+    out = table_drift(cells, table, pending) + pending_disagreements(cells, pending)
     used = {"inert": set(), "refused": set()}
     for (kind, place, key), cell in sorted(cells.items()):
         name = cell_name(kind, place, key)
         inert, refused = matches(table["inert"], name), matches(table["refused"], name)
-        out += accepted_disagreements(name, cell, inert, refused)
+        out += [] if waiting(key, cell, pending) else accepted_disagreements(name, cell, inert, refused)
         out += refused_disagreements(name, cell, refused, place == "node" and key in declared(schema, kind))
         if cell["accepted"] and not cell["effect"]:
             used["inert"] |= {id(entry) for entry in inert}
@@ -523,9 +546,10 @@ def honest():
              ("box", "node", "motion"): dict(cell),
              ("box", "node", "text"): dict(cell, effect=True, accepted=False, rule_passed=False, why={"schema: no"}),
              ("box", "node", "align"): dict(cell, read=False, rule_passed=False, rule_refused=True),
-             ("box", "node", "height"): dict(cell, effect=True)}
-    table["reads"]["box"]["node"].append("height")
-    return cells, table
+             ("box", "node", "height"): dict(cell, effect=True),
+             ("box", "node", "bind"): dict(cell, read=False, rule_passed=False)}
+    table["reads"]["box"]["node"] += ["height", "bind"]
+    return cells, table, {"bind": ("#1", "2026-11-07")}
 
 
 def selftest():
@@ -533,27 +557,30 @@ def selftest():
     def edit(cells, cell, **change):
         cells[("box", "node", cell)].update(change)
     mutants = [
-        ("the renderer stops drawing a read key", lambda cells, table: edit(cells, "width", effect=False), "no longer draws it"),
-        ("the renderer starts drawing a refused key", lambda cells, table: edit(cells, "align", effect=True), "now draws it"),
-        ("kind-key refuses a drawn key", lambda cells, table: edit(cells, "align", effect=True), "kind-key refuses it"),
-        ("kind-key lets an unread key through", lambda cells, table: edit(cells, "align", rule_refused=False, rule_passed=True),
+        ("the renderer stops drawing a read key", lambda cells, table, pending: edit(cells, "width", effect=False), "no longer draws it"),
+        ("the renderer starts drawing a refused key", lambda cells, table, pending: edit(cells, "align", effect=True), "now draws it"),
+        ("kind-key refuses a drawn key", lambda cells, table, pending: edit(cells, "align", effect=True), "kind-key refuses it"),
+        ("kind-key lets an unread key through", lambda cells, table, pending: edit(cells, "align", rule_refused=False, rule_passed=True),
          "accepts it and it changes nothing"),
-        ("an inert key the renderer never fetches", lambda cells, table: edit(cells, "motion", read=False), "dead, not inert"),
-        ("a drawn key refused without a reason", lambda cells, table: table.update(refused=[]), "list it under `refused`"),
-        ("a reason for a key no longer refused", lambda cells, table: edit(cells, "text", accepted=True, rule_passed=True),
+        ("an inert key the renderer never fetches", lambda cells, table, pending: edit(cells, "motion", read=False), "dead, not inert"),
+        ("a drawn key refused without a reason", lambda cells, table, pending: table.update(refused=[]), "list it under `refused`"),
+        ("a reason for a key no longer refused", lambda cells, table, pending: edit(cells, "text", accepted=True, rule_passed=True),
          "names no cell"),
-        ("a probe the schema takes that never passes", lambda cells, table: edit(cells, "height", accepted=False, why={"x"}),
+        ("a probe the schema takes that never passes", lambda cells, table, pending: edit(cells, "height", accepted=False, why={"x"}),
          "no probe of it passes"),
-        ("a probe refused for its plain drawing's reasons", lambda cells, table: edit(cells, "motion", accepted=False),
+        ("a probe refused for its plain drawing's reasons", lambda cells, table, pending: edit(cells, "motion", accepted=False),
          "plain drawing's own reasons"),
+        ("a pending key the renderer draws now", lambda cells, table, pending: edit(cells, "bind", effect=True), "draws it now"),
+        ("a pending entry no cell waits on", lambda cells, table, pending: pending.update(gap=("#2", "2026-11-07")),
+         "names no cell that waits"),
     ]
-    cells, table = honest()
-    found = disagreements(cells, table, HONEST_SCHEMA)
+    cells, table, pending = honest()
+    found = disagreements(cells, table, HONEST_SCHEMA, pending)
     survivors = [f"the honest table disagrees: {found}"] if found else []
     for what, mutate, expected in mutants:
-        cells, table = honest()
-        mutate(cells, table)
-        if not any(expected in line for line in disagreements(cells, table, HONEST_SCHEMA)):
+        cells, table, pending = honest()
+        mutate(cells, table, pending)
+        if not any(expected in line for line in disagreements(cells, table, HONEST_SCHEMA, pending)):
             survivors.append(f"survived: {what}")
     for line in survivors:
         print("kindkeys selftest:", line)

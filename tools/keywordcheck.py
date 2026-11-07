@@ -49,6 +49,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT / "tools"))
 import lumilanggen  # noqa: E402  (collect() is the firmware's own key -> vocabulary reading)
+from valuemigrate import FORMAT, NEVER  # noqa: E402  (the old read forms' own words)
 
 BASELINE = ROOT / "tools" / "keyword-baseline.json"
 EXAMPLE_ROOTS = ("lumilang/examples", "lumilang/lib")
@@ -58,6 +59,9 @@ SOURCE_SUFFIXES = (".py", ".c", ".h", ".mjs", ".js")
 SKIP_PARTS = ("node_modules", "vendor", "generated", "examples", "build", "dist")
 SKIP_NAMES = ("names.json", "lumilang.schema.json", "package.json", "package-lock.json", "tsconfig.json")
 TEST_DIRECTORIES = ("fixtures", "test", "test_trees")
+# The words only an old read form has: a compare, a pick and a text part's digits (`step` a slider still reads). The
+# panel refuses the form (FMT-29), so the schema's copy of them is no word of the format.
+RETIRED = NEVER | (FORMAT - {"step"})
 # Fewer files than this means a root went missing, not that the tree is clean (CI-14).
 MINIMUM_FILES = 100
 
@@ -70,6 +74,7 @@ def words(schema_path=None):
     """(keys, pairs, free_maps): the words names.json and the schema define, as lumilanggen reads them."""
     schema = json.loads(Path(schema_path or lumilanggen.SCHEMA).read_text())
     keys, _, _, vocabularies, vocabulary_of, _, _, _ = lumilanggen.collect(schema)
+    keys = [key for key in keys if key not in RETIRED]
     by_index = {index: signature for signature, index in vocabularies.items()}
     pairs = {(key, value) for key in keys if vocabulary_of[key] for value in by_index[vocabulary_of[key]][0]}
     return set(keys), pairs, free_name_maps(schema)
@@ -81,7 +86,7 @@ def closed_vocabularies(schema_path=None):
     keys, _, _, vocabularies, vocabulary_of, classes_of, _, _ = lumilanggen.collect(schema)
     by_index = {index: signature for signature, index in vocabularies.items()}
     return {key: set(by_index[vocabulary_of[key]][0]) for key in keys
-            if vocabulary_of[key] and by_index[vocabulary_of[key]][0] and "LUMIC_NAME" not in classes_of[key]}
+            if key not in RETIRED and vocabulary_of[key] and by_index[vocabulary_of[key]][0] and "LUMIC_NAME" not in classes_of[key]}
 
 
 def resolve(schema, node):

@@ -913,7 +913,7 @@ static void build(void)
     plug_doc_writef(s_w,
                   "{\"type\":\"label\",\"id\":\"pm_note\",\"width\":\"fill\","
                   "\"max-lines\":3,\"text-overflow\":\"wrap\","
-                  "\"text\":{\"$\":\"note\"},\"class\":\"note\"},");
+                  "\"text\":\"{note}\",\"class\":\"note\"},");
 
     build_plugs();
 

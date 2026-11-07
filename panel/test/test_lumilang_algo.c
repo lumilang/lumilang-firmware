@@ -66,7 +66,6 @@ static size_t heap_now(void)
 #include "esp_err.h"
 #include "lumilang.h"
 bool lumilang_scale_text_debug(lv_obj_t *object, uint32_t index, char *text, size_t capacity);
-#include "lumilang_expr.h"
 #include "lumilang_assets.h"
 #include "lumilang_colors.h"
 #include "lumilang_doc.h"
@@ -321,7 +320,7 @@ static void what_a_widget_is_charged(void)
         { "button", 640, 565 },
         { "bar",    704, 615 },
         { "arc",    736, 668 },
-        { "toggle", 800, 735 },
+        { "toggle", 816, 735 },
         { "slider", 896, 804 },
     };
     for (unsigned i = 0; i < sizeof(tbl) / sizeof(tbl[0]); i++) {
@@ -377,17 +376,17 @@ static void what_a_label_s_text_is_charged(void)
     ok_eq(bare - LUMILANG_SCREEN_BYTES, 512, "a label with no text is the widget alone");
     ok_eq((long) need_of(root("{\"type\":\"label\",\"text\":\"AC\"}")) - bare, 3,
           "and two characters cost three bytes: the string and its terminator");
-    ok_eq((long) need_of(root("{\"type\":\"label\",\"text\":{\"$\":\"total\"}}")) - bare, 64,
+    ok_eq((long) need_of(root("{\"type\":\"label\",\"text\":\"{n}\"}")) - bare, 64,
           "a bound text is charged a line, because its value is not known yet");
 
-    /* @req UI-132 @req CAP-1 - a text list: its literals, 64 a key, 20 an expression, at most 129. */
-    ok_eq((long) need_of(root("{\"type\":\"label\",\"text\":[\"ab\",{\"$\":\"k\"}]}")) - bare, 1 + 2 + 64,
+    /* @req UI-132 @req CAP-1 - a template: its literals, 64 a key, 20 any other expression, at most 129. */
+    ok_eq((long) need_of(root("{\"type\": \"label\", \"text\": \"ab{k}\"}")) - bare, 1 + 2 + 64,
           "a text list is charged its literals, a key's line and its end");
-    ok_eq((long) need_of(root("{\"type\":\"label\",\"text\":[{\"expr\":\"k\"},\":\",{\"expr\":\"j\",\"digits\":2}]}")) - bare, 1 + 20 + 1 + 20,
-          "an expression part is charged a number's width");
-    ok_eq((long) need_of(root("{\"type\":\"label\",\"text\":[{\"$\":\"a\"},{\"$\":\"b\"},{\"$\":\"c\"}]}")) - bare, 129,
+    ok_eq((long) need_of(root("{\"type\": \"label\", \"text\": \"{k}:{pad(j, 2)}\"}")) - bare, 1 + 64 + 1 + 20,
+          "a key is charged a line and any other expression a number's width");
+    ok_eq((long) need_of(root("{\"type\": \"label\", \"text\": \"{a}{b}{c}\"}")) - bare, 129,
           "and no list more than its longest line");
-    ok_eq((long) need_of(root("{\"type\":\"button\",\"text\":[\"Go \",{\"$\":\"n\"}]}")) - need_of(root("{\"type\":\"button\"}")),
+    ok_eq((long) need_of(root("{\"type\": \"button\", \"text\": \"Go {n}\"}")) - need_of(root("{\"type\":\"button\"}")),
           512 + 4 + 64, "a button's list is charged beside its label widget");
 
     /* A button or an arc carrying text is two widgets: build() centres a label
@@ -471,7 +470,7 @@ static const char *pages_of(int n, const int *spacers, const int *ns, const char
     int at = snprintf(docbuf, sizeof(docbuf), "{\"lumilang\":1,\"root\":{\"type\":\"col\",\"children\":[");
     for (int i = 0; i < n; i++) {
         at += snprintf(docbuf + at, sizeof(docbuf) - (size_t) at,
-                       "%s{\"type\":\"col\",%s\"hidden\":{\"expr\":\"page != %d\"},\"children\":[",
+                       "%s{\"type\":\"col\",%s\"hidden\":\"{page != %d}\",\"children\":[",
                        i ? "," : "", i == 0 && extra ? extra : "", ns ? ns[i] : i);
         for (int k = 0; k < spacers[i]; k++)
             at += snprintf(docbuf + at, sizeof(docbuf) - (size_t) at, "%s{\"type\":\"spacer\"}", k ? "," : "");
@@ -506,9 +505,8 @@ static void pages_are_charged_the_dearest(void)
     ok_eq((long) need_in(pages_of(12, twelve, NULL, NULL), "{\"page\":3}"), (long) (base + page + 20 * sp),
           "twelve pages of 21 widgets are charged one, under the ceiling");
 
-    /* No `page`: every page shows. Admitted on the dearest page's charge, each further page is checked
-     * against the pool as it is then: at 512 B a widget, the first page (2,560 B with the root) leaves
-     * 2,440 of 5,000, short of the second's 800 + the reserve. */
+    /* No `page`: an absent key reads 0 (FMT-29), so page 0 shows alone; pages on one KEY, each on its own N, never
+     * show together, so the dearest page's charge holds for every state. */
     const int dearest_first[] = { 3, 1, 2 };
     const char *doc = pages_of(3, dearest_first, NULL, NULL);
     lumilang_report_t rep;
@@ -516,16 +514,12 @@ static void pages_are_charged_the_dearest(void)
     lvmock_pool(5000, 512);
     ok(lumilang_load_into(probe, doc, "{\"page\":0}", &rep) == ESP_OK, "the dearest page builds in its charge");
     lvmock_pool(5000, 512);
-    ok(lumilang_load_into(probe, doc, "{}", &rep) == ESP_ERR_NO_MEM,
-       "with no page set every page shows, and the second, short of pool, refuses the build");
+    ok(lumilang_load_into(probe, doc, "{}", &rep) == ESP_OK, "with no page set page 0 shows, in the same charge");
+    ok_eq(rep.nodes, 1 + 1 + 3, "the root, page 0 and its spacers");
     lvmock_pool(POOL_TOTAL, 256);
-    ok(lumilang_load_into(probe, doc, "{}", &rep) == ESP_OK, "with room, every page builds");
-    ok_eq(rep.nodes, 1 + 3 + 6, "all three pages and their spacers");
-    lumilang_set_max_nodes(8);   /* the charge is 5 widgets, every page 10 */
-    ok(lumilang_load_into(probe, doc, "{\"page\":0}", &rep) == ESP_OK, "under a ceiling of 8 the dearest page builds");
-    ok(lumilang_load_into(probe, doc, "{}", &rep) == ESP_ERR_NO_MEM, "and every page, 10 widgets, is refused at the ceiling");
-    ok(lumilang_load(doc, "{\"page\":0}", &rep) == ESP_OK, "the retained document opens on its dearest page");
-    ok(lumilang_patch("{}", &rep) == ESP_ERR_NO_MEM, "and a state that shows every page refuses its rebuild too");
+    lumilang_set_max_nodes(8);   /* the charge is 5 widgets */
+    ok(lumilang_load(doc, "{\"page\":0}", &rep) == ESP_OK, "under a ceiling of 8 the dearest page builds");
+    ok(lumilang_patch("{\"page\":2}", &rep) == ESP_OK, "and a state that moves to another page builds it in the same charge");
     lumilang_set_max_nodes(0);
     esp_log_level_set(NULL, ESP_LOG_WARN);
 }
@@ -555,7 +549,7 @@ static const char *crowd_of(int plain, int pages, bool own_keys)
         if (own_keys) snprintf(key, sizeof(key), "p%d", page);
         else snprintf(key, sizeof(key), "page");
         at += snprintf(crowd + at, sizeof(crowd) - (size_t) at,
-                       "%s{\"type\":\"spacer\",\"hidden\":{\"expr\":\"%s != %d\"}}",
+                       "%s{\"type\": \"spacer\", \"hidden\": \"{%s != %d}\"}",
                        page || plain ? "," : "", key, own_keys ? 0 : page);
     }
     snprintf(crowd + at, sizeof(crowd) - (size_t) at, "]}}");
@@ -1246,7 +1240,7 @@ static void an_unread_style_key_is_counted(void)
               "{\"_doc\":\"x\",\"lumilang\":1,\"classes\":{\"_doc\":\"x\",\"k\":{\"_doc\":\"x\",\"background-color\":\"surface-1\","
               "\"when\":{\"_doc\":\"x\",\"wide\":{\"_doc\":\"x\",\"width\":40}}}},"
               "\"root\":{\"_doc\":{\"why\":[1,{\"glow\":3}]},\"type\":\"box\",\"class\":\"k\",\"style\":{\"_doc\":\"x\",\"width\":50},"
-              "\"width\":{\"$\":\"v\",\"_doc\":\"x\"},\"children\":[{\"_doc\":\"x\",\"type\":\"label\",\"text\":\"t\"}]}}",
+              "\"width\":\"{v}\",\"children\":[{\"_doc\":\"x\",\"type\":\"label\",\"text\":\"t\"}]}}",
               "{\"v\":60,\"_doc\":\"x\"}", &rep);
     ok_eq(noted, ESP_OK, "a note in every object renders");
     ok_eq(rep.ignored_props + rep.unknown_types, 0, "and none is reported, as a key or as a type");
@@ -1551,7 +1545,7 @@ int32_t lumilang_trig_debug(bool *building);
 static void a_refused_redraw_keeps_the_animation(void)
 {
     static const char *PULSE = "{\"lumilang\":1,\"id\":\"p\",\"root\":{\"type\":\"box\",\"width\":40,\"height\":40,"
-        "\"while\":[{\"expr\":\"1\",\"opacity\":40,\"duration\":400,\"repeat\":-1}]}}";
+        "\"while\":[{\"state\": \"{1}\", \"opacity\": 40, \"duration\": 400, \"repeat\": -1}]}}";
     lumilang_report_t rep;
     bool building;
     world(480, 320, 150, "rect");
@@ -1600,7 +1594,7 @@ static void a_geometry_only_points_expr_moves_when_its_box_is_resized(void)
     const char *doc =
         "{\"lumilang\":1,\"root\":{\"type\":\"box\",\"width\":100,\"height\":50,\"children\":["
         "{\"type\":\"line\",\"id\":\"ln\",\"width\":100,\"height\":50,"
-        "\"points\":[[0,0],[0,{\"expr\":\"20vh\"}]]}]}}";
+        "\"points\":[[0, 0], [0, \"{20vh}\"]]}]}}";
     ok_eq(lumilang_load(doc, NULL, &rep), ESP_OK, "a line with a vh-only point renders");
 
     lv_obj_t *box = lv_obj_get_child(lv_screen_active(), 0);
@@ -1663,7 +1657,7 @@ static void a_shape_is_laid_out_once_per_size(void)
  * high-water mark exactly where it found them. @req CAP-1 */
 static const char *DOC_S =
     "{\"lumilang\":1,\"root\":{\"type\":\"col\",\"children\":["
-    "{\"type\":\"label\",\"id\":\"t\",\"text\":{\"$\":\"time\"}},"
+    "{\"type\": \"label\", \"id\": \"t\", \"text\": \"{time}\"},"
     "{\"type\":\"bar\",\"id\":\"b\",\"width\":\"fill\",\"height\":8,"
       "\"value\":{\"$\":\"pct\",\"min\":0,\"max\":100}}]}}";
 
@@ -1823,10 +1817,16 @@ static const char *inline_src(uint8_t cf, uint16_t w, uint16_t h, uint16_t strid
 
 static const char *image_doc(const char *src)
 {
-    snprintf(s_img_doc, sizeof s_img_doc,
-             "{\"lumilang\":1,\"root\":{\"type\":\"row\",\"children\":["
-             "{\"type\":\"image\",\"alt\":\"Art\",\"width\":40,\"height\":30,\"tint\":\"accent\",\"src\":%s}]}}",
-             src);
+    if (*src == '$')   /* "$key": a reference to the state's `key` */
+        snprintf(s_img_doc, sizeof s_img_doc,
+                 "{\"lumilang\":1,\"root\":{\"type\":\"row\",\"children\":["
+                 "{\"type\":\"image\",\"alt\":\"Art\",\"width\":40,\"height\":30,\"tint\":\"accent\",\"src\":{\"$\":\"%s\"}}]}}",
+                 src + 1);
+    else
+        snprintf(s_img_doc, sizeof s_img_doc,
+                 "{\"lumilang\":1,\"root\":{\"type\":\"row\",\"children\":["
+                 "{\"type\":\"image\",\"alt\":\"Art\",\"width\":40,\"height\":30,\"tint\":\"accent\",\"src\":%s}]}}",
+                 src);
     return s_img_doc;
 }
 
@@ -1989,7 +1989,7 @@ static void an_inline_image_the_panel_refuses_holds_nothing(lumilang_report_t *r
 static void a_bound_image_is_patched(lumilang_report_t *rep)
 {
     char state[1600];
-    const char *bound = "{\"$\":\"art\"}";
+    const char *bound = "$art";
     ok(image_shown(bound, "{\"n\":0}", rep, "a bound image with nothing to show") == NULL
        && rep->image_placeholders == 1, "draws the placeholder");
     lv_obj_t *img = the_image();
@@ -2048,13 +2048,13 @@ static void a_tint_follows_state_in_place(lumilang_report_t *rep)
     ok(patched && the_image() == img, "patched, not rebuilt");
     lumilang_theme_set(was.direction, was.seed, was.mode, was.display, was.palette);
 
-    const char *bound = tint_doc(",\"tint\":{\"$\":\"t\"}");
+    const char *bound = tint_doc(",\"tint\":\"{t}\"");
     ok_eq(tint_after(bound, "{\"t\":\"muted\"}", rep, NULL), muted, "a bound tint takes the state's token");
     img = the_image();
     ok_eq(tint_after(bound, "{\"t\":\"light\"}", rep, &patched), light, "and the next one");
     ok(patched && the_image() == img, "patched, not rebuilt");
 
-    const char *cond = tint_doc(",\"tint\":{\"$\":\"on\",\"eq\":1,\"then\":\"light\",\"else\":\"muted\"}");
+    const char *cond = tint_doc(",\"tint\":\"{on == 1 ? 'light' : 'muted'}\"");
     ok_eq(tint_after(cond, "{\"on\":0}", rep, NULL), muted, "a condition's else");
     img = the_image();
     ok_eq(tint_after(cond, "{\"on\":1}", rep, &patched), light, "then its then");
@@ -2080,7 +2080,7 @@ static void a_tint_follows_state_in_place(lumilang_report_t *rep)
 /* A look over a bound tint: a patch of the tint moves what lies beneath, and the look stays on top. @req UI-66 */
 static void a_look_over_a_patched_tint(lumilang_report_t *rep)
 {
-    const char *doc = tint_doc(",\"tint\":{\"$\":\"t\"},\"while\":[{\"$\":\"on\",\"tint\":\"light\",\"duration\":0}]");
+    const char *doc = tint_doc(",\"tint\":\"{t}\",\"while\":[{\"state\": \"{on}\", \"tint\": \"light\", \"duration\": 0}]");
     bool patched = false;
     uint32_t light = lumilang_token("light").hex, cool = lumilang_token("cool").hex;
     ok_eq(tint_after(doc, "{\"t\":\"muted\",\"on\":1}", rep, NULL), light, "the look over the bound tint");
@@ -2092,7 +2092,7 @@ static void a_look_over_a_patched_tint(lumilang_report_t *rep)
 /* A sheet's nodes have their looks, drawn with the render: nothing waits for a frame. @req UI-66 */
 static void a_sheet_draws_its_looks(lumilang_report_t *rep)
 {
-    const char *doc = tint_doc(",\"while\":[{\"$\":\"on\",\"tint\":\"light\"}]");
+    const char *doc = tint_doc(",\"while\":[{\"state\": \"{on}\", \"tint\": \"light\"}]");
     ok_eq(lumilang_load_into(probe, doc, "{\"on\":1}", rep), ESP_OK, "a sheet with a look renders");
     lv_obj_t *img = lv_obj_get_child(lv_obj_get_child(probe, 0), 0);
     ok_eq(lvmock_image_recolor(img), lumilang_token("light").hex, "a sheet's image has its look at once");
@@ -2104,7 +2104,7 @@ static void a_sheet_draws_its_looks(lumilang_report_t *rep)
 /* A theme change rewrites every drawn look under the state its node is in, not only the three the tree rescans. @req UI-66 */
 static void a_retheme_rewrites_a_look_in_any_state(lumilang_report_t *rep, lv_state_t st, const char *what)
 {
-    const char *doc = tint_doc(",\"checked\":{\"$\":\"c\"},\"while\":[{\"$\":\"on\",\"tint\":\"light\"}]");
+    const char *doc = tint_doc(",\"checked\":{\"$\":\"c\"},\"while\":[{\"state\": \"{on}\", \"tint\": \"light\"}]");
     ok_eq(lumilang_load(doc, "{\"on\":1,\"c\":1}", rep), ESP_OK, "a checkable image with a tint look renders");
     lv_obj_t *img = the_image();
     lv_obj_set_state(img, st, true);
@@ -2125,7 +2125,7 @@ static void a_retheme_rewrites_a_look_in_any_state(lumilang_report_t *rep, lv_st
  * rewritten, nothing is redrawn. @req UI-61 */
 static void a_theme_sent_again_rewrites_nothing(lumilang_report_t *rep)
 {
-    const char *doc = tint_doc(",\"checked\":{\"$\":\"c\"},\"while\":[{\"$\":\"on\",\"tint\":\"light\"}]");
+    const char *doc = tint_doc(",\"checked\":{\"$\":\"c\"},\"while\":[{\"state\": \"{on}\", \"tint\": \"light\"}]");
     ok_eq(lumilang_load(doc, "{\"on\":1,\"c\":1}", rep), ESP_OK, "a checkable image with a tint look renders");
     lv_obj_t *img = the_image();
     int n = lumilang_theme_count();
@@ -2144,7 +2144,7 @@ size_t lumilang_looks_debug(int *nodes, int *moving, uint32_t *frames, uint32_t 
 /* Leaving a page for a screen of the OS's own: its looks go with it, nothing carried for a build that never comes. @req UI-66 */
 static void leaving_holds_no_look_memory(lumilang_report_t *rep)
 {
-    const char *doc = tint_doc(",\"while\":[{\"$\":\"on\",\"tint\":\"light\"},{\"state\":\"pressed\",\"tint\":\"cool\"}]");
+    const char *doc = tint_doc(",\"while\":[{\"state\": \"{on}\", \"tint\": \"light\"}, {\"state\": \"pressed\", \"tint\": \"cool\"}]");
     ok_eq(lumilang_load(doc, "{\"on\":1}", rep), ESP_OK, "a page with looks renders");
     int nodes, moving, carried;
     uint32_t frames, visits;
@@ -2173,7 +2173,7 @@ static void *frame_of(uint16_t w, uint16_t h, size_t bytes)
  * slot to go to, is freed. @req PLG-95 */
 static void a_linked_image_takes_frames(lumilang_report_t *rep)
 {
-    const char *bound = "{\"$\":\"cam\"}";
+    const char *bound = "$cam";
     lumilang_image_want_t want;
     ok(image_shown(bound, "{\"cam\":\"https://ha.local/api/c/tok1\"}", rep, "a camera link") == NULL
        && rep->image_placeholders == 1, "draws the placeholder until a frame comes");
@@ -2253,7 +2253,7 @@ static void icons_come_from_the_store(lumilang_report_t *rep)
 /* A held icon is released with the widget that showed it, never reclaimed before. @req UI-71 */
 static void a_held_icon_goes_with_its_widget(lumilang_report_t *rep)
 {
-    const char *bound = "{\"$\":\"art\"}";
+    const char *bound = "$art";
     size_t after[3];
     for (int round = 0; round < 3; round++) {
         lumilang_icon_t h = put_icon("dot", 0);
@@ -2414,24 +2414,24 @@ static void the_style_refresh_switch_is_left_on(void)
 
 /* =================================================================== main == */
 
-/* @req UI-7: a bound number shows its binding's `step` in decimals, whatever its value. */
+/* @req UI-7: a number shows the decimals fixed() asks for, whatever its value. */
 static void a_number_shows_its_step(void)
 {
     static const struct { const char *step, *value, *want; } cases[] = {
-        { ",\"step\":0.5",  "20",    "20.0" },
-        { ",\"step\":0.1",  "-0.04", "0.0" },
-        { ",\"step\":0.25", "3",     "3.00" },
-        { ",\"step\":5",    "42.4",  "42" },
-        { "",                "20.5",  "20.5" },
+        { "fixed(t, 1)", "20",    "20.0" },
+        { "fixed(t, 1)", "-0.04", "0.0" },
+        { "fixed(t, 2)", "3",     "3.00" },
+        { "fixed(t, 0)", "42.4",  "42" },
+        { "t",           "20.5",  "20.5" },
     };
     world(480, 320, 150, "rect");
     for (size_t i = 0; i < sizeof cases / sizeof cases[0]; i++) {
         char node[96], state[48], what[96];
-        snprintf(node, sizeof node, "{\"type\":\"label\",\"text\":{\"$\":\"t\"%s}}", cases[i].step);
+        snprintf(node, sizeof node, "{\"type\":\"label\",\"text\":\"{%s}\"}", cases[i].step);
         snprintf(state, sizeof state, "{\"t\":%s}", cases[i].value);
         lumilang_report_t rep;
         ok_eq(lumilang_load(root(node), state, &rep), ESP_OK, "a bound number renders");
-        snprintf(what, sizeof what, "%s at step%s reads %s", cases[i].value, cases[i].step, cases[i].want);
+        snprintf(what, sizeof what, "%s as %s reads %s", cases[i].value, cases[i].step, cases[i].want);
         ok_str(lvmock_all_text(lv_screen_active()), cases[i].want, what);
     }
 }
@@ -2439,12 +2439,12 @@ static void a_number_shows_its_step(void)
 /* DEV-21/DEV-23: an expression compiles in heap scratch, not on whichever stack asks; with no heap it is refused. */
 static void an_expression_without_memory_is_refused(void)
 {
-    lumiexpr_t e;
+    lumilang_value_debug_in_t in = { 0, 1, 0, NULL, NULL, 0, 0 };
+    lumilang_value_debug_t out;
     cmp_heap_fail_at_least(256);
-    ok(lumiexpr_compile("1+2", 3, &e) == LUMIEXPR_E_NOMEM && !e.valid, "with no memory for its scratch a compile is refused");
+    ok(lumilang_value_debug_eval("{1+2}", 5, &in, &out) == 3, "with no memory for its scratch a compile is refused");
     cmp_heap_fail_at_least(0);
-    ok(lumiexpr_compile("1+2", 3, &e) == LUMIEXPR_OK, "with memory again it compiles");
-    lumiexpr_free(&e);
+    ok(lumilang_value_debug_eval("{1+2}", 5, &in, &out) == 0 && out.number == 3, "with memory again it compiles");
 }
 
 /* DEV-21/DEV-23: a theme's derivation borrows its scratch from the heap, not

@@ -39,6 +39,8 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from render_test_util import ROOT, render_binary  # noqa: E402
+sys.path.insert(0, str(Path(__file__).resolve().parents[3] / "tools"))
+from lumilangvalues import calc  # noqa: E402
 
 FIX = ROOT / "lumilang" / "fixtures"
 DEDUP = FIX / "expr_pool_dedup.lumi.json"
@@ -125,7 +127,7 @@ def check_repeat_template(renderer):
         print("  repeat template/valgrind: SKIP (no valgrind on PATH)")
         return True
     line = {"type": "line", "style": {"stroke-color": "#6a9f2a", "stroke-width": "0.5mm"},
-            "points": [[{"expr": "2 + b * 4"}, 100], [{"expr": REPEAT_TIP}, 0]]}
+            "points": [[calc("2 + b * 4"), 100], [calc(REPEAT_TIP), 0]]}
     document = {"lumilang": 1, "id": "repeat_template", "root": {"type": "box", "width": "fill", "height": "fill", "children": [
         {"type": "shapes", "width": "100%", "height": "100%", "children": [
             {"type": "repeat", "count": 20, "as": "b", "children": [line]}]}]}}

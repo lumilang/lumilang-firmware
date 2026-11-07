@@ -108,6 +108,7 @@ function applied(text, edits) {
   return sorted.reduce((t, e) => t.slice(0, offset(t, e.range.start)) + e.newText + t.slice(offset(t, e.range.end)), text);
 }
 async function fixes(doc, d) {
+  if (!d) return [];   // a diagnostic not given: reported where it was looked for
   return (await ask("textDocument/codeAction", doc, { range: d.range, context: { diagnostics: [d] } })) || [];
 }
 const noPath = (d) => !/\broot\/|layers\/\d|classes\//.test(d.message);
@@ -170,32 +171,34 @@ ok(/Did you mean "title"\?/.test(tittle?.message), "... and suggests the closest
 await expectFix(enumBad, tittle, 'Change to "title"', (d) => d.classes.head.font === "title", "... replacing it");
 
 const ex = await open(fixture("expr-error.lumi.json"));
-expect(ex, /^'\}' cannot stand here: /, rangeOf(ex.text, '"level * }"', { sub: "}" }), ERROR,
+expect(ex, /^the expression ends too early: /, rangeOf(ex.text, '"{level * }}"', { sub: "}" }), ERROR,
   "an expression's bad character is marked on that character");
-expect(ex, /^'&' is not an operator: /, rangeOf(ex.text, '"level & 1"', { sub: "&" }), ERROR,
+expect(ex, /^`&` is not an operator: /, rangeOf(ex.text, '"{level & 1}"', { sub: "&" }), ERROR,
   "an unknown operator is marked on the operator");
-ok(/&& for and/.test(ex.diagnostics.find((x) => /^'&'/.test(x.message))?.message), "... and says what writes it");
+ok(/&& for and/.test(JSON.stringify(ex.diagnostics.find((x) => /^`&`/.test(x.message)))), "... and says what writes it");
 const exComp = await open(fixture("expr-component.lumi.json"));
-expect(exComp, /^'\|' is not an operator: /, rangeOf(exComp.text, '"sel == k | lvl == 0"', { sub: "|" }), ERROR,
-  "an expression fault inside a component is marked on the characters as written, not as expanded");
-const cso = expect(ex, /^'cso' is not a function: /, rangeOf(ex.text, '"cso(level)"', { sub: "cso" }), ERROR,
+ok(!exComp.diagnostics.some((x) => /is not an operator/.test(x.message)), "a component's `||` is an operator, no fault");
+const cso = expect(ex, /^`cso` is not a function: /, rangeOf(ex.text, '"{cso(level)}"', { sub: "cso" }), ERROR,
   "an unknown function is marked on its name");
-await expectFix(ex, cso, "Change to 'cos'", (d) => d.root.children[2].height.expr === "cos(level)", "... did-you-mean");
-expect(ex, /the `height` expression reads 'i', which never changes here/, rangeOf(ex.text, '"i * 4"', { sub: "i" }), ERROR,
+await expectFix(ex, cso, "Change to 'cos'", (d) => d.root.children[2].height === "{cos(level)}", "... did-you-mean");
+/* A value the panel refuses stops every other check: a read in the wrong place, and a point's fault, each have a document. */
+const exI = await open(fixture("expr-i.lumi.json"));
+expect(exI, /the `height` expression reads 'i', which never changes here/, rangeOf(exI.text, '"{i * 4}"', { sub: "i" }), ERROR,
   "`i` outside a repeat is marked on the `i`");
-expect(ex, /^'\}' cannot stand here: /, rangeOf(ex.text, '"8vw + }"', { sub: "}" }), ERROR,
+const exPoint = await open(fixture("expr-points.lumi.json"));
+expect(exPoint, /^the expression ends too early: /, rangeOf(exPoint.text, '"{8mm + }"', { sub: "}" }), ERROR,
   "a points expression's error is marked at the typed offset, not the desugared one");
 ok(ex.diagnostics.filter((d) => d.range.start.line === rangeOf(ex.text, "level * }").start.line).length === 1,
   "one diagnostic per problem: lumilangcheck's and the server's own do not both mark a token");
 
 const namesUri = new URL("fixtures/expr-names.lumi.json", import.meta.url).href;
 const names = await open(fixture("expr-names.lumi.json"), namesUri);
-const levl = expect(names, /^nothing named 'levl' is in the state or a repeat: /, rangeOf(names.text, '"levl * 2"', { sub: "levl" }), WARNING,
+const levl = expect(names, /^nothing named 'levl' is in the state or a repeat: /, rangeOf(names.text, '"{levl * 2}"', { sub: "levl" }), WARNING,
   "an expression name the sibling state file lacks is marked on the name");
-await expectFix(names, levl, "Change to 'level'", (d) => d.root.children[0].height.expr === "level * 2", "... did-you-mean");
-const tmep = expect(names, /^nothing named 'tmep' is in the state or a repeat: /, rangeOf(names.text, '"tmep"', { sub: "tmep" }), WARNING,
+await expectFix(names, levl, "Change to 'level'", (d) => d.root.children[0].height === "{level * 2}", "... did-you-mean");
+const tmep = expect(names, /^nothing named 'tmep' is in the state or a repeat: /, rangeOf(names.text, '"{tmep}"', { sub: "tmep" }), WARNING,
   "a `$` key the state lacks is marked on the key");
-await expectFix(names, tmep, "Change to 'temp'", (d) => d.root.children[1].text.$ === "temp", "... did-you-mean");
+await expectFix(names, tmep, "Change to 'temp'", (d) => d.root.children[1].text === "{temp}", "... did-you-mean");
 ok(names.diagnostics.some((diagnostic) => diagnostic.code === "stable-text" && same(diagnostic.range, tmep?.range)),
   "... and another rule's warning on that token does not take its place (stable-text, display-fleet#3280)");
 const named = names.diagnostics.filter((diagnostic) => diagnostic.code !== "stable-text");
@@ -208,10 +211,10 @@ ok(told.diagnostics.some((d) => /'levl'/.test(d.message)), "... until the editor
 
 /* One context table: `progress` is a points repeat block's, bound by its `period`, and nowhere else. */
 const animText = JSON.stringify({ lumilang: 1, id: "p", root: { type: "box", children: [
-  { type: "line", width: 100, height: 100, points: [{ repeat: { count: 4, period: 1000, x: { expr: "i * 25 + progress * 5" }, y: { expr: "50%" } } },
-    [{ expr: "progress * 9" }, 0]] }] } }, null, 1);
+  { type: "line", width: 100, height: 100, points: [{ repeat: { count: 4, period: 1000, x: "{i * 25 + progress * 5}", y: "{50%}" } },
+    ["{progress * 9}", 0]] }] } }, null, 1);
 const anim = await tell(await open(animText), { state: { level: 1 } });
-expect(anim, /outside a repeat block with a `period`/, rangeOf(animText, '"progress * 9"', { sub: "progress" }), ERROR,
+expect(anim, /outside a repeat block with a `period`/, rangeOf(animText, '"{progress * 9}"', { sub: "progress" }), ERROR,
   "`progress` in a plain point is marked on the name");
 ok(anim.diagnostics.length === 1, `... and in a repeat block with a period it is valid (${anim.diagnostics.map((d) => d.message).join(" | ")})`);
 const progHover = (await ask("textDocument/hover", anim, { position: pos(animText, animText.indexOf("progress * 5") + 2) }))?.contents.value || "";
@@ -223,7 +226,7 @@ expect(faint, /^'on-accent' text on 'accent-container' has contrast Lc [\d.]+ in
 ok(faint.diagnostics.length === 1, "... and on-accent on accent, a pair the model derives, is not");
 const mixed = await open(fixture("contrast-mixed.lumi.json"));
 expect(mixed, /^'#30363c' text on '#121518' has contrast Lc [\d.]+ in \w+ \w+, under the theme's \d+: /,
-  rangeOf(mixed.text, '["dim", { "$": "t", "gt": 90, "then": "hot" }]'), WARNING,
+  rangeOf(mixed.text, '["dim", "{t > 90 ? \'hot\' : \'\'}"]'), WARNING,
   "a class list holding a condition is graded by its plain classes");
 ok(mixed.diagnostics.length === 1,
   `... and a plain class that reads is not marked for the condition after it (${mixed.diagnostics.map((d) => d.message).join(" | ")})`);
@@ -275,8 +278,6 @@ ok(["\"box\"", "\"label\"", "\"arc\"", "\"repeat\""].every((v) => tValue.include
 const refs = await tell(await open(fixture("complete-refs.lumi.json")), { state: { level: 1, temp: 2 } });
 const sNames = await completeAt(refs, '"class": "', 10);
 ok(same(sNames, ['"alpha"', '"beta"']), `in \`class\`: the document's class names (${sNames.join(" ")})`);
-const keys = await completeAt(refs, '"$": ""', 6);
-ok(same(keys, ['"level"', '"temp"']), `in \`$\`: the state's keys (${keys.join(" ")})`);
 const ids = await completeAt(refs, '"from": "', 9);
 ok(["\"solar\"", "\"house\"", "\"wire\""].every((v) => ids.includes(v)), `in a route end: the document's ids (${ids.join(" ")})`);
 const curves = await ask("textDocument/completion", refs, { position: pos(refs.text, refs.text.indexOf('"timing-function": "') + 20) });
@@ -301,40 +302,40 @@ const itemsAt = async (doc, i) => {
   return Array.isArray(r) ? r : r?.items || [];
 };
 const exprText = JSON.stringify({ lumilang: 1, id: "e", root: { type: "box", children: [
-  { type: "box", height: { expr: "lev" } },
-  { type: "repeat", count: 3, binding: { w: { $: "levels" } }, children: [{ type: "box", height: { expr: "w + " } }] },
-  { type: "line", width: 100, height: 100, points: [{ repeat: { count: 4, period: 1000, x: { expr: "i*25" }, y: { expr: "50" } } },
-    [{ expr: "clamp(level, 2" }, 0]] }] } }, null, 1);
+  { type: "box", height: "{lev}" },
+  { type: "repeat", count: 3, binding: { w: { $: "levels" } }, children: [{ type: "box", height: "{w + }" }] },
+  { type: "line", width: 100, height: 100, points: [{ repeat: { count: 4, period: 1000, x: "{i*25}", y: "{50}" } },
+    ["{clamp(level, 2}", 0]] }] } }, null, 1);
 const exState = { state: { level: 1, levels: [1, 2, 3] } };
 const exDoc = await tell(await open(exprText), exState);
-const inBound = await itemsAt(exDoc, exprText.indexOf('"lev"') + 4);
+const inBound = await itemsAt(exDoc, exprText.indexOf('"{lev}"') + 5);
 const lvl = inBound.find((i) => i.label === "level");
-ok(same(lvl?.textEdit.range, rangeOf(exprText, '"lev"', { sub: "lev" })) && inBound.some((i) => i.label === "clamp" && i.detail === "clamp(x, lo, hi)"),
+ok(same(lvl?.textEdit.range, rangeOf(exprText, '"{lev}"', { sub: "lev" })) && inBound.some((i) => i.label === "clamp" && i.detail === "clamp(x, lo, hi)"),
   `in a bound expr: state keys replacing the typed word, functions with their signature (${show(lvl?.textEdit.range)})`);
 ok(!inBound.some((i) => ["i", "total", "g.uptime", "tick", "progress", "vw", "w"].includes(i.label)), `... and no rule name or binding it cannot read (${labels(inBound).join(" ")})`);
-const inRepeat = labels(await itemsAt(exDoc, exprText.indexOf('"w + "') + 5));
+const inRepeat = labels(await itemsAt(exDoc, exprText.indexOf('"{w + }"') + 6));
 ok(["w", "i", "total", "levels"].every((l) => inRepeat.includes(l)) && !inRepeat.includes("g.uptime"), `inside a repeat: its binding, i and total (${inRepeat.join(" ")})`);
-const inPointRepeat = labels(await itemsAt(exDoc, exprText.indexOf('"i*25"') + 3));
+const inPointRepeat = labels(await itemsAt(exDoc, exprText.indexOf('"{i*25}"') + 4));
 ok(["progress", "g.uptime", "vw", "i"].every((l) => inPointRepeat.includes(l)) && !inPointRepeat.includes("tick"), `in a points repeat block: progress, g.uptime (never the old tick) and the units (${inPointRepeat.join(" ")})`);
-const inPoint = labels(await itemsAt(exDoc, exprText.indexOf('"clamp(level, 2"') + 14));
+const inPoint = labels(await itemsAt(exDoc, exprText.indexOf('"{clamp(level, 2}"') + 15));
 ok(inPoint.includes("g.uptime") && !inPoint.includes("progress"), `in a plain point: g.uptime, not progress (${inPoint.join(" ")})`);
-ok(!(await itemsAt(exDoc, exprText.indexOf('"i*25"') + 4)).length, "after a digit: nothing");
-const sig = await ask("textDocument/signatureHelp", exDoc, { position: pos(exprText, exprText.indexOf('"clamp(level, 2"') + 14) });
+ok(!(await itemsAt(exDoc, exprText.indexOf('"{i*25}"') + 5)).length, "after a digit: nothing");
+const sig = await ask("textDocument/signatureHelp", exDoc, { position: pos(exprText, exprText.indexOf('"{clamp(level, 2}"') + 15) });
 ok(sig?.signatures[0].label === "clamp(x, lo, hi)" && sig.activeParameter === 1, `signature help: clamp's parameters, the second active (${JSON.stringify(sig && [sig.signatures[0].label, sig.activeParameter])})`);
 const fnHover = (await ask("textDocument/hover", exDoc, { position: pos(exprText, exprText.indexOf("clamp(level") + 2) }))?.contents.value || "";
 ok(fnHover.includes("`clamp(x, lo, hi)`: `x` held between `lo` and `hi`"), `hover on a function: its signature and words (${fnHover})`);
 
-const exXmlText = jsonToXml(JSON.parse(exprText)).replace("{= lev}", "{= lev");
+const exXmlText = jsonToXml(JSON.parse(exprText)).replace("{lev}", "{lev");
 const exXml = await tell(await openXml(exXmlText), exState);
-const xBound = await itemsAt(exXml, exXmlText.indexOf("{= lev") + 6);
-ok(same(xBound.find((i) => i.label === "level")?.textEdit.range, rangeOf(exXmlText, "{= lev", { sub: "lev" })) && !labels(xBound).includes("g.uptime"),
-  `XML: in an unclosed {= ...}, the state keys replacing the typed word, no rule name (${labels(xBound).slice(0, 6).join(" ")})`);
+const xBound = await itemsAt(exXml, exXmlText.indexOf("{lev") + 4);
+ok(same(xBound.find((i) => i.label === "level")?.textEdit.range, rangeOf(exXmlText, "{lev", { sub: "lev" })) && !labels(xBound).includes("g.uptime"),
+  `XML: in an unclosed {...}, the state keys replacing the typed word, no rule name (${labels(xBound).slice(0, 6).join(" ")})`);
 const exXml2Text = jsonToXml(JSON.parse(exprText));
 const exXml2 = await tell(await openXml(exXml2Text), exState);
-const xRepeat = labels(await itemsAt(exXml2, exXml2Text.indexOf("{= i*25") + 5));
-ok(xRepeat.includes("progress"), `XML: in a repeat block's {= ...}, progress (${xRepeat.join(" ")})`);
-const xSig = await ask("textDocument/signatureHelp", exXml2, { position: pos(exXml2Text, exXml2Text.indexOf("{= clamp(level, 2") + 16) });
-ok(xSig?.activeParameter === 1 && xSig.signatures[0].label === "clamp(x, lo, hi)", "XML: signature help inside {= ...}");
+const xRepeat = labels(await itemsAt(exXml2, exXml2Text.indexOf("{i*25") + 3));
+ok(xRepeat.includes("progress"), `XML: in a repeat block's {...}, progress (${xRepeat.join(" ")})`);
+const xSig = await ask("textDocument/signatureHelp", exXml2, { position: pos(exXml2Text, exXml2Text.indexOf("{clamp(level, 2") + 14) });
+ok(xSig?.activeParameter === 1 && xSig.signatures[0].label === "clamp(x, lo, hi)", "XML: signature help inside {...}");
 
 /* ---------------------------------------------------- semantic tokens --- */
 
@@ -352,9 +353,9 @@ async function tokenWords(doc) {
   return out.join(" ");
 }
 const semJson = { lumilang: 1, id: "s", classes: { card: { "background-color": "surface-2", width: "fill" } }, root: { type: "col", children: [
-  { type: "box", id: "b1", class: "card", height: { expr: "clamp(level * 2mm, 0, 40) + tick" } },
+  { type: "box", id: "b1", class: "card", height: "{clamp(level * 2mm, 0, 40) + tick}" },
   { type: "button", id: "go", text: "Go", on: { tap: "go.pressed" }, padding: "2mm" },
-  { type: "repeat", count: 2, binding: { w: { $: "levels" } }, children: [{ type: "box", height: { expr: "w + i + nope" } }] }] } };
+  { type: "repeat", count: 2, binding: { w: { $: "levels" } }, children: [{ type: "box", height: "{w + i + nope}" }] }] } };
 const semState = { state: { level: 1, levels: [1, 2] } };
 const EXPR_WORDS = "clamp:function.defaultLibrary (:punctuation level:variable *:operator 2mm:number ,:punctuation 0:number ,:punctuation "
   + "40:number ):punctuation +:operator tick:variable.unknown";
@@ -364,23 +365,23 @@ const semWords = await tokenWords(await tell(await open(JSON.stringify(semJson))
 ok(semWords === '"lumilang":property.structure 1:number "id":property "s":label.declaration "classes":property.structure '
   + '"card":class.declaration "background-color":property.paint "surface-2":colour "width":property.layout "fill":string '
   + '"root":property.structure "type":property "col":type "children":property.structure "type":property "box":type "id":property '
-  + `"b1":label.declaration "class":property "card":class "height":property.layout "expr":binding ":binding ${EXPR_WORDS} ":binding `
+  + `"b1":label.declaration "class":property "card":class "height":property.layout ":binding {:binding ${EXPR_WORDS} }:binding ":binding `
   + '"type":property "button":type "id":property "go":label.declaration "text":property "Go":string "on":property.events '
   + '"tap":property.events "go.pressed":event "padding":property.paint "2mm":number "type":property "repeat":type "count":property '
   + '2:number "binding":property "w":parameter.declaration "$":binding "levels":variable "children":property.structure "type":property '
-  + `"box":type "height":property.layout "expr":binding ":binding ${REPEAT_WORDS} ":binding`,
+  + `"box":type "height":property.layout ":binding {:binding ${REPEAT_WORDS} }:binding ":binding`,
   `semantic tokens, JSON: every word - node types, keys by category, values, expression internals, bindings, references, units (${semWords})`);
-/* XML: the same classes, attribute quotes as their value, `{`/`{=`/`}` as bindings, structural elements as structure. */
+/* XML: the same classes, attribute quotes as their value, `{`/`}` as bindings, structural elements as structure. */
 const semXml = await tokenWords(await tell(await openXml(jsonToXml(semJson)), semState));
 const q = (word, cls) => `":${cls} ${word}:${cls} ":${cls}`;
 ok(semXml === `lumilang:property.structure version:property ${q(1, "number")} id:property ${q("s", "label.declaration")} `
   + `classes:property.structure class:property.structure name:property ${q("card", "class.declaration")} background-color:property.paint `
   + `${q("surface-2", "colour")} width:property.layout ${q("fill", "string")} classes:property.structure col:type box:type id:property `
-  + `${q("b1", "label.declaration")} class:property ${q("card", "class")} height:property.layout ":binding {:binding =:binding ${EXPR_WORDS} `
+  + `${q("b1", "label.declaration")} class:property ${q("card", "class")} height:property.layout ":binding {:binding ${EXPR_WORDS} `
   + `}:binding ":binding button:type id:property ${q("go", "label.declaration")} on:property.events tap:property.events `
   + `${q("go.pressed", "event")} padding:property.paint ${q("2mm", "number")} Go:string button:type repeat:type count:property ${q(2, "number")} `
-  + `binding:property w:parameter.declaration ":binding {:binding levels:variable }:binding ":binding box:type height:property.layout `
-  + `":binding {:binding =:binding ${REPEAT_WORDS} }:binding ":binding repeat:type col:type lumilang:property.structure`,
+  + `binding:property w:parameter.declaration ":binding {:binding $:binding =:binding levels:variable }:binding ":binding box:type height:property.layout `
+  + `":binding {:binding ${REPEAT_WORDS} }:binding ":binding repeat:type col:type lumilang:property.structure`,
   `semantic tokens, XML: the same classes at their XML places, element names as node types or structure (${semXml})`);
 const broken = await ask("textDocument/semanticTokens/full", await openXml('<lumilang version="1" id="t"><box width="fill"</lumilang>'));
 ok(broken === null, `semantic tokens, XML: a document that does not convert answers null, so the editor keeps its last tokens (${JSON.stringify(broken)})`);
@@ -439,7 +440,7 @@ const mm = await hoverAt('"7mm"');
 ok(mm.includes("**7 mm** = 70 px on this board (254 dpi)"), "hover on a millimetre length: its pixels on the page's board");
 const bound = await hoverAt('"$": "level"', 7);
 ok(bound.includes("**level** = `42`"), "hover on a `$` key: its current state value");
-const inExpr = await hoverAt('"level * 2"', 2);
+const inExpr = await hoverAt('"{level * 2}"', 3);
 ok(inExpr.includes("**level** = `42`"), "hover on an expression name: its current state value");
 
 /* ------------------------------------------------ states (UI-54) --- */
@@ -500,11 +501,12 @@ const xAll = xSpare ? await fixes(xUnused, xSpare) : [];
 ok(!!xSpare && xAll.every((a) => { try { return !!xmlToJson(applied(xUnused.text, a.edit.changes[xUnused.uri])); } catch { return false; } }),
   `XML: no quick fix offered leaves XML that does not convert (${xAll.map((a) => a.title).join(", ") || "none offered"})`);
 const xEx = await openXml(xmlOf("expr-error.lumi.json"));
-expect(xEx, /^'cso' is not a function: /, rangeOf(xEx.text, "cso"), ERROR, "XML: an expression error is marked inside the attribute");
-expect(xEx, /'&' is not an operator: /, rangeOf(xEx.text, "&amp;"), ERROR, "XML: ... on its characters, entities and all");
+expect(xEx, /^`cso` is not a function: /, rangeOf(xEx.text, "cso"), ERROR, "XML: an expression error is marked inside the attribute");
+expect(xEx, /`&` is not an operator: /, rangeOf(xEx.text, "&amp;"), ERROR, "XML: ... on its characters, entities and all");
+// old form on purpose: XML's `{= …}` is gone with the expression objects, and its `=` is refused where it stands (FMT-29)
 const xBare = await openXml(`<lumilang version="1" id="b">\n  <label text="{= playing ? 'Pause' : 'Play'}"/>\n</lumilang>\n`);
-ok(xBare.diagnostics.some((d) => d.message.includes("a bare `{= …}` is not computed here") && !d.message.includes('"$"')),
-  `#1142: a computed text is named in XML's spelling, not as a missing "$" (${xBare.diagnostics.map((d) => d.message).join(" | ")})`);
+ok(xBare.diagnostics.some((d) => d.message.startsWith("`=` cannot stand here") && !d.message.includes('"$"')),
+  `#1142: the old \`{= …}\` is refused on its \`=\`, not as a missing "$" (${xBare.diagnostics.map((d) => d.message).join(" | ")})`);
 const xSyn = await openXml('<lumilang version="1" id="x">\n  <box>\n</lumilang>\n');
 ok(xSyn.diagnostics.length === 1 && xSyn.diagnostics[0].source === "xml" && same(xSyn.diagnostics[0].range.start, { line: 2, character: 0 }),
   `XML: a syntax error is reported at its XML position, lumilangcheck not run (${show(xSyn.diagnostics[0]?.range)})`);
@@ -755,16 +757,15 @@ ok(!!xmlExtracted && xmlExtracted.root.children[2].class === "box" && !("style" 
 
 ok(served.documentFormattingProvider === true, "the server says it formats documents");
 const apply = (text, edits) => edits.reduceRight((s, e) => s.slice(0, offset(s, e.range.start)) + e.newText + s.slice(offset(s, e.range.end)), text);
-const fmtJsonText = '{"lumilang":1,"id":"f","root":{"type":"box","height":{"expr":"a*2+1"}}}';
+const fmtJsonText = '{"lumilang":1,"id":"f","root":{"type":"box","height":"{a*2+1}"}}';
 const fmtJson = await open(fmtJsonText);
 const jsonEdits = await ask("textDocument/formatting", fmtJson, { options: { tabSize: 2, insertSpaces: true } });
 const jsonOut = apply(fmtJsonText, jsonEdits || []);
-ok(jsonOut === '{ "lumilang": 1, "id": "f", "root": { "type": "box", "height": { "expr": "a * 2 + 1" } } }\n'
-  || jsonOut.includes('"expr": "a * 2 + 1"'), `formatting a JSON document spaces its expression (${JSON.stringify(jsonOut)})`);
-const fmtXmlText = '<lumilang id="f" version="1"><box height="{= a*2+1}" width="fill"/></lumilang>';
+ok(jsonOut.includes('"height": "{a*2+1}"'), `formatting a JSON document keeps its value string as written (${JSON.stringify(jsonOut)})`);
+const fmtXmlText = '<lumilang id="f" version="1"><box height="{a*2+1}" width="fill"/></lumilang>';
 const fmtXml = await openXml(fmtXmlText);
 const xmlOut = apply(fmtXmlText, await ask("textDocument/formatting", fmtXml, { options: { tabSize: 2, insertSpaces: true } }) || []);
-ok(xmlOut === '<lumilang version="1" id="f">\n  <box width="fill" height="{= a * 2 + 1}"/>\n</lumilang>\n', `formatting an XML document lays it out (${JSON.stringify(xmlOut)})`);
+ok(xmlOut === '<lumilang version="1" id="f">\n  <box width="fill" height="{a*2+1}"/>\n</lumilang>\n', `formatting an XML document lays it out (${JSON.stringify(xmlOut)})`);
 const fmtDone = await openXml(xmlOut);
 ok(((await ask("textDocument/formatting", fmtDone, { options: {} })) || []).length === 0, "a formatted document gets no edit");
 const fmtBad = await openXml('<lumilang id="f"><box</lumilang>');

@@ -19,6 +19,8 @@ import json
 import math
 import sys
 from pathlib import Path
+sys.path.insert(0, str(Path(__file__).resolve().parents[3] / "tools"))
+from lumilangvalues import calc, read  # noqa: E402
 
 HERE = Path(__file__).resolve().parent
 OUT = HERE / "flappy.lumi.json"
@@ -46,8 +48,8 @@ def document(width: int, height: int) -> dict:
     scale_x, scale_y = 100 / width, 100 / height
 
     def bird(dx: int, dy: int) -> dict:
-        return {"x": {"expr": f"{BIRD_X} + ({dx} * cos(ba) - {dy} * sin(ba)) * {scale_x:.4f}"},
-                "y": {"expr": f"by + ({dx} * sin(ba) + {dy} * cos(ba)) * {scale_y:.4f}"}}
+        return {"x": calc(f"{BIRD_X} + ({dx} * cos(ba) - {dy} * sin(ba)) * {scale_x:.4f}"),
+                "y": calc(f"by + ({dx} * sin(ba) + {dy} * cos(ba)) * {scale_y:.4f}")}
 
     radius = round(min(width, height) * 0.04) + 4
 
@@ -59,7 +61,7 @@ def document(width: int, height: int) -> dict:
         return {"type": "polygon", "class": look, "width": "100%", "height": "100%", "points": points}
 
     def value(v):
-        return v if isinstance(v, (int, float)) else {"expr": v}
+        return v if isinstance(v, (int, float)) else calc(v)
 
     def rect(look: str, left, top, right, bottom) -> dict:
         corners = [(left, top), (right, top), (right, bottom), (left, bottom)]
@@ -75,7 +77,7 @@ def document(width: int, height: int) -> dict:
                   rect("lip", f"{across} - 1", f"{gap} - {GAP + 5}", f"{across} + {PIPE_W + 1}", f"{gap} - {GAP}"),
                   rect("pipe", across, f"{gap} + {GAP + 5}", f"{across} + {PIPE_W}", GROUND),
                   rect("lip", f"{across} - 1", f"{gap} + {GAP}", f"{across} + {PIPE_W + 1}", f"{gap} + {GAP + 5}")]
-    stripes = [shape("stripe", [{"x": {"expr": f"{left} - gx"}, "y": y} for left, y in
+    stripes = [shape("stripe", [{"x": calc(f"{left} - gx"), "y": y} for left, y in
                                 [(stripe * 9, GROUND), (stripe * 9 + 4, GROUND), (stripe * 9 + 2.5, GROUND + 3),
                                  (stripe * 9 - 1.5, GROUND + 3)]]) for stripe in range(13)]
     part = round(radius * 0.3), round(radius * 0.15), round(radius * 0.6), round(radius * 0.5)
@@ -122,9 +124,9 @@ def document(width: int, height: int) -> dict:
                     shape("beak", [bird(round(radius * 0.6), round(radius * 0.05)),
                                    bird(round(radius * 1.45), round(radius * 0.25)), bird(part[2], part[3])]),
                 ]},
-                {"type": "label", "id": "score", "class": "score", "text": {"$": "score"}, "at": [50, 13]},
-                {"type": "label", "id": "hint", "class": "hint", "text": {"$": "hint"}, "at": [50, 38],
-                 "hidden": {"$": "show_hint", "eq": 0}},
+                {"type": "label", "id": "score", "class": "score", "text": read("score"), "at": [50, 13]},
+                {"type": "label", "id": "hint", "class": "hint", "text": read("hint"), "at": [50, 38],
+                 "hidden": read("show_hint", eq=0)},
             ],
         },
     }

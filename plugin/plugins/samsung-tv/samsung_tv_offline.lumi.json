@@ -44,9 +44,7 @@
       "id": "status",
       "class": "status",
       "grow": 1,
-      "text": {
-       "$": "status"
-      }
+      "text": "{status}"
      }
     ]
    },
@@ -90,10 +88,7 @@
          "regular": {},
          "wide": {}
         },
-        "hidden": {
-         "$": "canwake",
-         "eq": 0
-        }
+        "hidden": "{canwake == 0}"
        },
        {
         "type": "button",
@@ -122,9 +117,7 @@
       "id": "why",
       "class": "note",
       "width": "fill",
-      "text": {
-       "$": "why"
-      }
+      "text": "{why}"
      }
     ]
    }

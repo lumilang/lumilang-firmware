@@ -32,6 +32,8 @@ ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT / "tools"))
 import patbench as pb  # noqa: E402
 import patsweep as ps  # noqa: E402
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "tools"))
+from lumilangvalues import calc, pick, read  # noqa: E402
 
 EXAMPLES = ROOT / "lumilang" / "examples"
 SHARE = 0.005
@@ -43,21 +45,21 @@ def shapes_max():
     """1024 polygons of 16 points: the most shapes in a group, each at the most points."""
     ring = [(1.4 * math.cos(j * math.pi / 8), 1.4 * math.sin(j * math.pi / 8)) for j in range(16)]
     kids = [{"type": "polygon", "points": [[round(x + pb.pos(c, C), 2), round(y + pb.pos(r, R), 2)] for x, y in ring],
-             "class": ["p", {"$": "sel", "eq": k % 2, "then": "c"}]} for k, (r, c, R, C) in enumerate(pb.cells(1024))]
+             "class": ["p", pick(read("sel", eq=k % 2), "c")]} for k, (r, c, R, C) in enumerate(pb.cells(1024))]
     return {"root": pb.page(pb.shapes(kids))}, {"sel": 0}, {"sel": 1}
 
 
 def nested_reps():
     """4 repeats of 16 rows (`as`), each a repeat of 16: one nesting level, the most a shapes group draws, 1024 shapes."""
     def blk(b):
-        box = pb.sized({"x": {"expr": "(i + 0.5) * 100 / 16"}, "y": {"expr": f"(row + {b * 16 + 0.5}) * 100 / 64"}})
+        box = pb.sized({"x": calc("(i + 0.5) * 100 / 16"), "y": calc(f"(row + {b * 16 + 0.5}) * 100 / 64")})
         return {"type": "repeat", "count": 16, "as": "row", "children": [{"type": "repeat", "count": 16, "children": [box]}]}
     return {"root": pb.page(pb.shapes([blk(b) for b in range(4)]))}, {"cell": 1}, {"cell": 2}
 
 
 def classes_many(n=200):
     """n classes, each a look reading `on`, and every box naming 8 of them."""
-    cls = {f"k{j}": {"background-color": "surface-2", "while": [{"$": "on", "eq": 1, "background-color": "accent"}]}
+    cls = {f"k{j}": {"background-color": "surface-2", "while": [{"state": read("on", eq=1), "background-color": "accent"}]}
            for j in range(n)}
     kids = [{"type": "box", "width": 10, "height": 10, "class": [f"k{(i * 8 + m) % n}" for m in range(8)]}
             for i in range(64)]
@@ -70,15 +72,15 @@ def expr_long(n=64):
     e = " + ".join(f"({nm} * {j + 1}.5 - cos({nm} * 3) * 2)" for j, nm in enumerate(names))
     e = e[:e.rfind(" + ", 0, 180)]
     kids = [{"type": "box", "at": [pb.pos(c, C), pb.pos(r, R)], "width": 4,
-             "height": {"expr": f"abs({e}) % 20 + {k % 3}"}, "class": "c"} for k, (r, c, R, C) in enumerate(pb.cells(n))]
+             "height": calc(f"abs({e}) % 20 + {k % 3}"), "class": "c"} for k, (r, c, R, C) in enumerate(pb.cells(n))]
     st = {nm: j for j, nm in enumerate(names)}
     return {"root": pb.page(pb.shapes(kids))}, st, {"s0": 5}
 
 
 def layers4():
     """4 layers, each a sheet of 8 bound labels; two up, a patch raises a third."""
-    lay = [{"id": f"l{j}", "anchor": a, "dismiss": "none", "hidden": {"$": f"up{j}", "eq": 0},
-            "root": {"type": "col", "class": "d", "children": [{"type": "label", "text": {"$": f"v{j}_{m}"}}
+    lay = [{"id": f"l{j}", "anchor": a, "dismiss": "none", "hidden": read(f"up{j}", eq=0),
+            "root": {"type": "col", "class": "d", "children": [{"type": "label", "text": read(f"v{j}_{m}")}
                                                                 for m in range(8)]}}
            for j, a in enumerate(("top", "bottom", "center", "fill"))]
     st = {**{f"up{j}": int(j < 2) for j in range(4)}, **{f"v{j}_{m}": m for j in range(4) for m in range(8)},
@@ -89,7 +91,7 @@ def layers4():
 def labels_many(n=128):
     """n bound labels in rows of 64, and a patch writing all n keys."""
     rows = [pb.labels(64)["children"] for _ in range(n // 64)]
-    rows = [[dict(lb, text={**lb["text"], "$": f"t{r * 64 + k}"}) for k, lb in enumerate(row)] for r, row in enumerate(rows)]
+    rows = [[dict(lb, text=read(f"t{r * 64 + k}", step=1)) for k, lb in enumerate(row)] for r, row in enumerate(rows)]
     kids = [{"type": "row", "wrap": True, "gap": 2, "children": row} for row in rows]
     return {"root": pb.page(kids, kind="col")}, {f"t{k}": k for k in range(n)}, {f"t{k}": k + 1 for k in range(n)}
 
@@ -98,7 +100,7 @@ def binds_many(n=85):
     """n boxes with a bound width, hidden and class each, and one patch moving every binding."""
     def box(k):
         return {"type": "box", "width": {"$": f"w{k % 16}", "min": 0, "max": 100}, "height": 8,
-                "hidden": {"$": f"h{k % 8}", "eq": 1}, "class": ["d", {"$": f"c{k % 8}", "eq": 1, "then": "c"}]}
+                "hidden": read(f"h{k % 8}", eq=1), "class": ["d", pick(read(f"c{k % 8}", eq=1), "c")]}
     kids = [{"type": "row", "wrap": True, "gap": 1, "children": [box(k) for k in range(r, min(r + 64, n))]}
             for r in range(0, n, 64)]
     st = {**{f"w{j}": 20 for j in range(16)}, **{f"h{j}": 0 for j in range(8)}, **{f"c{j}": 0 for j in range(8)}}
@@ -108,7 +110,7 @@ def binds_many(n=85):
 def drag_gate(n=256):
     """A drag whose value flips a hidden subtree of n repeated shapes at every whole step."""
     sub = {"type": "box", "id": "gated", "width": "fill", "height": 100, "padding": 0,
-           "hidden": {"expr": "floor(v) % 2"}, "children": [pb.run_flat(n)["children"][0]]}
+           "hidden": calc("floor(v) % 2"), "children": [pb.run_flat(n)["children"][0]]}
     pad = {"type": "box", "width": "fill", "height": 200, "padding": 0, "class": "d",
            "drag": {"x": {"set": "v", "min": 0, "max": 100}, "start": "press"}}
     return {"root": pb.page([pad, sub], kind="col")}, {"v": 0, "cell": 6}, {"v": 1}

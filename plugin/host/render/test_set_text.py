@@ -15,11 +15,13 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from render_test_util import ROOT, clock_faces_render_binary  # noqa: E402
+sys.path.insert(0, str(Path(__file__).resolve().parents[3] / "tools"))
+from lumilangvalues import calc, read  # noqa: E402
 
-TAPS = {"d": ("diff", {"expr": "a - b"}, "-0.6"), "p": ("t", {"expr": "x + 0.5"}, "10000.1")}
+TAPS = {"d": ("diff", calc("a - b"), "-0.6"), "p": ("t", calc("x + 0.5"), "10000.1")}
 DOC = {"lumilang": 1, "id": "settext", "root": {"type": "col", "children": [
     *({"type": "box", "id": t, "width": 120, "height": 40, "on": {"tap": {"set": {key: v}}}} for t, (key, v, _) in TAPS.items()),
-    *({"type": "label", "id": f"l{t}", "text": {"$": key}} for t, (key, _, _) in TAPS.items())]}}
+    *({"type": "label", "id": f"l{t}", "text": read(key)} for t, (key, _, _) in TAPS.items())]}}
 STATE = {"a": -300, "b": -299.4, "x": 9999.65, "diff": 0, "t": 0}
 
 

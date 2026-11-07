@@ -17,8 +17,8 @@
         "class": "plain",
         "children": [
           { "type": "label", "text": { "param": "label" }, "class": "onacc" },
-          { "type": "label", "text": { "$": "v" }, "class": "chip" },
-          { "type": "box", "width": 10, "height": { "expr": "v * 2" }, "class": ["lit", { "expr": "v > 1", "else": "dim" }] }
+          { "type": "label", "text": "{v}", "class": "chip" },
+          { "type": "box", "width": 10, "height": "{v * 2}", "class": ["lit", "{v > 1 ? '' : 'dim'}"] }
         ]
       }
     },

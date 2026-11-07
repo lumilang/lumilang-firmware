@@ -102,10 +102,10 @@ void hp_set_quiet_ms(uint32_t ms) { s_quiet_ms = ms; }
 struct plug_doc_reader { plug_doc_reader_t *core; char *text; size_t len; };
 struct plug_doc { char *text; size_t len; };
 
-static plug_doc_reader_t *text_begin(void)
+static plug_doc_reader_t *text_begin(bool document)
 {
     plug_doc_reader_t *r = calloc(1, sizeof *r);
-    if (r && !(r->core = plug_doc_luminode_ops.begin())) { free(r); return NULL; }
+    if (r && !(r->core = plug_doc_luminode_ops.begin(document))) { free(r); return NULL; }
     return r;
 }
 
@@ -153,7 +153,7 @@ static bool text_json(const plug_doc_t *d, plug_sink_fn sink, void *ctx)
 /* A text doc read back through the core's reader, for merging trees. */
 static plug_doc_t *core_of(const plug_doc_t *d)
 {
-    plug_doc_reader_t *r = d ? plug_doc_luminode_ops.begin() : NULL;
+    plug_doc_reader_t *r = d ? plug_doc_luminode_ops.begin(false) : NULL;
     if (r) plug_doc_luminode_ops.feed(r, d->text, d->len);
     return r ? plug_doc_luminode_ops.end(r, &(plug_doc_err_t) { 0 }) : NULL;
 }
@@ -165,7 +165,7 @@ static plug_doc_t *text_merge(const plug_doc_t *base, const plug_doc_t *over, bo
 {
     plug_doc_t *b = core_of(base), *o = core_of(over);
     plug_doc_t *m = (!base || b) && (!over || o) ? plug_doc_luminode_ops.merge(b, o, keep_nulls, err) : NULL;
-    plug_doc_reader_t *r = m ? text_begin() : NULL;
+    plug_doc_reader_t *r = m ? text_begin(false) : NULL;
     if (r) plug_doc_luminode_ops.json(m, text_sink, r);
     if (b) plug_doc_luminode_ops.free_doc(b);
     if (o) plug_doc_luminode_ops.free_doc(o);

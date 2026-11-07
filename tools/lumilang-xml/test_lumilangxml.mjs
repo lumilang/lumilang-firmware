@@ -76,9 +76,9 @@ ok(jsonToXml(JSON.parse(block("json"))) === specXml, "... and its JSON example p
 const handXml = `<?xml version="1.0"?>
 <!-- written by hand: single quotes, entities, CDATA, comments, loose spacing -->
 <lumilang version='1'   id="hand">
-  <col class="card  {on eq=1 then=lit}" gap = '0'>
+  <col class="card  {on == 1 ? 'lit' : ''}" gap = '0'>
     <label id="t">Temp &amp; <![CDATA[<humidity>]]></label>
-    <box height="{= rail &lt; 10 ? 0 : rail * 2}" on.tap.emit="{.verb}" on.hold.emit='x'/>
+    <box height="{rail &lt; 10 ? 0 : rail * 2}" on.tap.emit="{$=.verb}" on.hold.emit='x'/>
     <label text="{temp_txt}" when.wide.font="display"/>
   </col>
 </lumilang>`;
@@ -88,7 +88,7 @@ const once = jsonToXml(hand.json);
 ok(jsonToXml(xmlToJson(once).json) === once, "hand-written XML -> JSON -> XML is stable after one pass");
 ok(hand.json.root.children[0].text === "Temp & <humidity>", `element text decodes entities and CDATA (${JSON.stringify(hand.json.root.children[0].text)})`);
 ok(canon(hand.json.root.children[1].on) === canon({ tap: { emit: { $: ".verb" } }, hold: { emit: "x" } }), "dotted attributes build one object");
-ok(canon(hand.json.root.class) === canon(["card", { $: "on", eq: 1, then: "lit" }]), "class is a token list, conditions included");
+ok(canon(hand.json.root.class) === canon(["card", "{on == 1 ? 'lit' : ''}"]), "class is a token list, a value string one token");
 ok(hand.json.root.gap === 0 && hand.json.lumilang === 1, "a number attribute is a number");
 
 const span = (conv, ptr, which = "value") => conv.map.get(ptr)?.[which];
@@ -97,14 +97,15 @@ const idx = (s, needle, from = 0) => { const i = s.indexOf(needle, from); if (i 
 const tv = idx(handXml, "{temp_txt}");
 ok(eq(span(hand, "/root/children/2/text"), [tv, tv + 10]), "an attribute's value maps to the attribute value's span");
 ok(eq(span(hand, "/root/children/2/text", "key"), [tv - 6, tv - 2]), "... and its key to the attribute name");
-ok(eq(span(hand, "/root/children/2/text/$"), [tv + 1, tv + 9]), "a binding's key maps inside the braces");
-const ex = hand.map.get("/root/children/1/height/expr");
+ok(hand.json.root.children[2].text === "{temp_txt}" && hand.json.root.children[1].height === "{rail < 10 ? 0 : rail * 2}", "a value string reads back as written");
+const ex = hand.map.get("/root/children/1/height");
 const rail2 = idx(handXml, "rail * 2");
-ok(ex.chars[hand.json.root.children[1].height.expr.indexOf("rail * 2")] === rail2,
-  "a character after an entity inside an expression maps to its own XML offset");
+ok(ex.chars[hand.json.root.children[1].height.indexOf("rail * 2")] === rail2,
+  "a character after an entity inside a value string maps to its own XML offset");
 ok(eq(span(hand, "/root/children/1/on/hold/emit", "key"), [idx(handXml, "hold.emit") + 5, idx(handXml, "hold.emit") + 9]),
   "a dotted name's last part is that key's span");
-ok(eq(span(hand, "/root/class/1/then"), [idx(handXml, "lit}"), idx(handXml, "lit}") + 3]), "a value inside class maps to its token");
+const pick = "{on == 1 ? 'lit' : ''}";
+ok(eq(span(hand, "/root/class/1"), [idx(handXml, pick), idx(handXml, pick) + pick.length]), "a value string inside class maps to its token");
 
 const proto = { lumilang: 1, id: "constructor", root: { type: "label", toString: "hasOwnProperty", constructor: "x", text: "valueOf" } };
 ok(canon(xmlToJson(jsonToXml(proto)).json) === canon(proto), "keys and values named like Object.prototype members round-trip");
@@ -130,13 +131,13 @@ ok(canon(xmlToJson('<lumilang version="1"><box style="{background-color=accent}"
 refuse('<lumilang id="x">\n  <box style="bg: accent; radius 2mm"/>\n</lumilang>', 2, 27, /expected : after radius 2mm/);
 refuse('<lumilang id="x">\n  <box style="bg: accent; bg: ok"/>\n</lumilang>', 2, 27, /bg is given twice/);
 
-// @req UI-59 - a shapes group: <shapes> holding node elements, its binding and an expr class condition.
+// @req UI-59 - a shapes group: <shapes> holding node elements, its binding and a class picked by a value string.
 const shapesJ = { lumilang: 1, id: "g", root: { type: "shapes", width: "8mm", height: "30mm",
   binding: { level: { expr: "lvl + 4*sin(tick/3)", ease: "follow" } },
-  children: [{ type: "repeat", count: 14, children: [{ type: "box", at: { x: 50, y: { expr: "100 - i * 7" } },
-    class: { expr: "level > i", then: "lit", else: "dim" } }] }] } };
+  children: [{ type: "repeat", count: 14, children: [{ type: "box", at: { x: 50, y: "{100 - i * 7}" },
+    class: "{level > i ? 'lit' : 'dim'}" }] }] } };
 const shapesXml = jsonToXml(shapesJ);
-ok(shapesXml.includes("<shapes ") && shapesXml.includes('class="{= level > i; then=lit else=dim}"'), "a shapes group writes as <shapes> and its expr class as {= …}");
+ok(shapesXml.includes("<shapes ") && shapesXml.includes(`class="{level > i ? 'lit' : 'dim'}"`), "a shapes group writes as <shapes> and its class pick as written");
 ok(canon(xmlToJson(shapesXml).json) === canon(shapesJ), "a shapes group round-trips");
 
 // @req UI-69 - a component's own styles: an optional first <classes> in its <component>, at its pointer.
@@ -154,9 +155,9 @@ refuse('<lumilang id="x">\n  <components>\n    <component name="m">\n      <box 
 const ptsXml = `<lumilang version="1" id="p">
   <polygon>
     <points>0,100 0,40</points>
-    <point x="100" y="{= 40 + lvl}"/>
+    <point x="100" y="{40 + lvl}"/>
     <repeat count="4" period="2000">
-      <point x="{= i * 25}" y="{= 50 + 25 * progress}"/>
+      <point x="{i * 25}" y="{50 + 25 * progress}"/>
     </repeat>
     <points kind="polar">
       26,-9.5 40,-10.7
@@ -165,9 +166,9 @@ const ptsXml = `<lumilang version="1" id="p">
   </polygon>
 </lumilang>`;
 const pc = xmlToJson(ptsXml);
-ok(canon(pc.json.root.points) === canon([[0, 100], [0, 40], { x: 100, y: { expr: "40 + lvl" } },
-  { repeat: { count: 4, period: 2000, x: { expr: "i * 25" }, y: { expr: "50 + 25 * progress" } } },
-  { radius: 26, angle: -9.5 }, { radius: 40, angle: -10.7 }, { radius: { $: "r" }, angle: 90 }]),
+ok(canon(pc.json.root.points) === canon([[0, 100], [0, 40], { x: 100, y: "{40 + lvl}" },
+  { repeat: { count: 4, period: 2000, x: "{i * 25}", y: "{50 + 25 * progress}" } },
+  { radius: 26, angle: -9.5 }, { radius: 40, angle: -10.7 }, { radius: "{r}", angle: 90 }]),
 `<points>, <point> and <repeat> mix in order into points (${JSON.stringify(pc.json.root.points)})`);
 ok(!("children" in pc.json.root), "a shape's point elements are not its children");
 ok(eq(span(pc, "/root/points/1/1"), [idx(ptsXml, "40</points>"), idx(ptsXml, "40</points>") + 2]), "a number in <points> maps to its characters");
@@ -175,11 +176,11 @@ ok(eq(span(pc, "/root/points/5/angle"), [idx(ptsXml, "-10.7"), idx(ptsXml, "-10.
 ok(eq(span(pc, "/root/points/3/repeat/count", "key"), [idx(ptsXml, "count="), idx(ptsXml, "count=") + 5]), "a repeat's count maps to its attribute");
 ok(charsHold(ptsXml, pc) === null, "every point expression's characters read back from the XML");
 const ptsBack = jsonToXml(pc.json);
-ok(ptsBack.includes('<points>0,100 0,40</points>\n    <point x="100" y="{= 40 + lvl}"/>\n    <repeat count="4" period="2000">')
+ok(ptsBack.includes('<points>0,100 0,40</points>\n    <point x="100" y="{40 + lvl}"/>\n    <repeat count="4" period="2000">')
   && ptsBack.includes('<points kind="polar">26,-9.5 40,-10.7</points>\n    <point radius="{r}" angle="90"/>'),
   `jsonToXml picks <points> for number runs, <point> for the rest, <repeat> for generated ones:\n${ptsBack}`);
-ok(jsonToXml({ lumilang: 1, root: { type: "line", points: [[0, { expr: "a" }], { x: 1, y: 2 }] } }).includes('<point x="0" y="{= a}"/>\n    <point x="1" y="2"/>'),
-  "an [x, y] holding an expression is a <point>, and so is a number-only {x, y}");
+ok(jsonToXml({ lumilang: 1, root: { type: "line", points: [[0, "{a}"], { x: 1, y: 2 }] } }).includes('<point x="0" y="{a}"/>\n    <point x="1" y="2"/>'),
+  "an [x, y] holding a value string is a <point>, and so is a number-only {x, y}");
 const noForm = (doc) => { try { jsonToXml(doc); return false; } catch (err) { return err instanceof TypeError; } };
 ok(noForm({ lumilang: 1, root: { type: "line", points: [[1, 2, 3]] } }) && noForm({ lumilang: 1, root: { type: "line", points: "x" } }),
   "a points value with no element form is a TypeError, not a packed attribute");
@@ -203,7 +204,7 @@ refuse('<lumilang id="x">\n  <box w="&nope;"/>\n</lumilang>', 2, 11, /unknown en
 refuse('<lumilang id="x" id="y"/>', 1, 15, /given twice/);
 refuse('<lumilang id="x">\n  <box>hello</box>\n</lumilang>', 2, 8, /text belongs in a <label> or a <button>/);
 ok(xmlToJson('<lumilang version="1" id="b"><button id="up">Up</button></lumilang>').json.root.text === "Up", "a <button>'s text content is its text");
-refuse('<lumilang id="x">\n  <box h="{= a"/>\n</lumilang>', 2, 11, /unterminated \{/);
+refuse('<lumilang id="x">\n  <box h="{a=1"/>\n</lumilang>', 2, 11, /unterminated \{/);   // an object; an open value string reads as written, for the checker
 refuse('<lumilang id="x">\n  <box on="{}" on.tap.emit="a"/>\n</lumilang>', 2, 16, /on is given twice/);
 refuse('<lumilang id="x">\n  <box/>\n  <col/>\n</lumilang>', 3, 4, /root is given twice/);
 refuse('<lumilang id="x">\n  <box', 2, 7, /Expecting/);
@@ -247,10 +248,11 @@ ok(c.mapped.length === 0, "a clean LSP fixture maps to no error");
 
 const e = onXml("expr-error.lumi.json");
 const on = (re) => { const x = e.mapped.find((m) => re.test(m.message)); return x && e.xml.slice(x.range.start, x.range.end); };
-ok(on(/'&' is not an operator/) === "&amp;", `an expression error after entities lands on them in the attribute (${JSON.stringify(on(/is not an operator/))})`);
-ok(on(/'cso' is not a function/) === "cso", `an unknown function lands on its name inside {= } (${JSON.stringify(on(/is not a function/))})`);
-ok(e.mapped.filter((m) => /unexpected character '\}'/.test(m.message)).every((m) => e.xml[m.range.start] === "}" && e.xml[m.range.start - 1] === " "),
-  "an error inside a quoted expr lands on its character");
+ok(on(/`&` is not an operator/) === "&amp;", `an expression error after entities lands on them in the attribute (${JSON.stringify(on(/is not an operator/))})`);
+ok(on(/`cso` is not a function/) === "cso", `an unknown function lands on its name inside its value string (${JSON.stringify(on(/is not a function/))})`);
+const early = e.mapped.filter((m) => /the expression ends too early/.test(m.message));
+ok(early.length && early.every((m) => e.xml[m.range.start] === "}" && e.xml[m.range.start - 1] === " "),
+  "an error inside a value string lands on its character");
 
 ok(printJson({ a: "é\"\n😀" }).text === JSON.stringify({ a: "é\"\n😀" }, null, 2), "printJson escapes as JSON.stringify does");
 

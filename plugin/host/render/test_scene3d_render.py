@@ -8,6 +8,8 @@ MOVING   a box bound to a key that rises past a cuboid: patched from one state t
          state built fresh, so its bounds and its place in the order follow the key.
 KEYED    a face whose corner reads one of eight keys: a patch of another key (its corner not read again) and one of
          its own each equal the state built fresh.
+PICKED   a face whose class is a value string takes the class it picks: a ramp's shades (`wall`) at one state, a plain
+         class (`slab`) at another, a second face beside it its own ramp (`tone`), and a patch equals the state built fresh.
 FACES    a slab face written before the cuboid under it still draws over it, and a pane written after a cuboid is
          covered when turned behind it, and a pane under a tilted slab stays under it though its centroid is nearer:
          top-level faces join the sort, a face's own plane decides; two faces in one plane keep document order.
@@ -38,11 +40,13 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from render_test_util import ROOT, clock_faces_render_binary, patch_step, read_rgb, render_at  # noqa: E402
+sys.path.insert(0, str(Path(__file__).resolve().parents[3] / "tools"))
+from lumilangvalues import calc, read  # noqa: E402
 
 W, H = 480, 320
-CAMERA = {"angle": {"$": "yaw"}, "pitch": 30, "scale": [6, 8], "at": [50, 70], "light": [-0.3, 0.55, 0.78], "levels": [0.4]}
-STATE_CAMERA = {"angle": {"$": "yaw"}, "pitch": {"$": "pitch"}, "scale": [{"$": "sx"}, {"expr": "sx * 4 / 3"}],
-                "at": [50, {"$": "ay"}], "position": [0, 0, {"$": "lift"}], "light": [-0.3, 0.55, 0.78], "levels": [0.4]}
+CAMERA = {"angle": read("yaw"), "pitch": 30, "scale": [6, 8], "at": [50, 70], "light": [-0.3, 0.55, 0.78], "levels": [0.4]}
+STATE_CAMERA = {"angle": read("yaw"), "pitch": read("pitch"), "scale": [read("sx"), calc("sx * 4 / 3")],
+                "at": [50, read("ay")], "position": [0, 0, read("lift")], "light": [-0.3, 0.55, 0.78], "levels": [0.4]}
 RED = lambda px, o: px[o] > 150 and px[o + 1] < 60 and px[o + 2] < 60   # #c02020 in RGB565
 GREEN = lambda px, o: px[o + 1] > 150 and px[o] < 60 and px[o + 2] < 60
 BLUE = lambda px, o: px[o + 2] > 150 and px[o] < 60 and px[o + 1] < 60
@@ -107,11 +111,26 @@ def faces(exe, tmp, fails):
         check(fails, abs(on - lone) <= lone // 20 and on > 100, f"FACES: yaw {yaw} coplanar later face {on} px of {lone}")
 
 
+def picked(exe, tmp, fails):
+    """A face's class picked by a value string: `wall` is a ramp (wall0, wall1), `slab` a plain class. @req FMT-29"""
+    face = {"type": "face", "class": "{sel == 1 ? 'slab' : 'wall'}", "points": [[-2, -2, 3], [2, -2, 3], [2, 2, 3], [-2, 2, 3]]}
+    doc = scene([face])
+    red, green = (pixels(exe, tmp, f"picked{sel}", doc, {"yaw": 30, "sel": sel}, colour) for sel, colour in ((0, RED), (1, GREEN)))
+    check(fails, red > 500 and green > 500, f"PICKED: the picked ramp shows {red} red px at sel 0, the picked class {green} green px at sel 1")
+    other = {"type": "face", "class": "{sel == 0 ? 'tone' : 'wall'}", "points": [[3, -2, 3], [6, -2, 3], [6, 2, 3], [3, 2, 3]]}
+    both = pixels(exe, tmp, "picked_two", scene([face, other]), {"yaw": 30, "sel": 0})
+    check(fails, abs(both - red) <= red // 20, f"PICKED: two faces picking two ramps, only the `wall` one is red: {both} px of {red}")
+    path = Path(tmp) / "picked.json"
+    path.write_text(json.dumps(doc))
+    _, _, same = patch_step(exe, path, W, H, {"yaw": 30, "sel": 0}, {"yaw": 30, "sel": 1}, tmp, "picked_patch")
+    check(fails, same, f"PICKED: sel 0 -> 1 patched {'=' if same else '!='} built")
+
+
 def keyed(exe, tmp, fails):
     """A corner reads `h`, seven faces read k0..k6: more keys than a key mask holds apart, so some share a bit."""
-    tiles = [{"type": "face", "class": "slab", "points": [[x, -4, 0], [x + 0.8, -4, 0], [x + 0.8, -4, {"$": f"k{x}"}], [x, -4, {"$": f"k{x}"}]]}
+    tiles = [{"type": "face", "class": "slab", "points": [[x, -4, 0], [x + 0.8, -4, 0], [x + 0.8, -4, read(f"k{x}")], [x, -4, read(f"k{x}")]]}
              for x in range(7)]
-    lifted = {"type": "face", "class": "pane", "points": [[-3, 0, 0], [-1, 0, 0], [-1, 0, {"$": "h"}], [-3, 0, 0.5]]}
+    lifted = {"type": "face", "class": "pane", "points": [[-3, 0, 0], [-1, 0, 0], [-1, 0, read("h")], [-3, 0, 0.5]]}
     path = Path(tmp) / "keyed.json"
     path.write_text(json.dumps(scene(tiles + [lifted])))
     base = {"yaw": 30, "h": 1, **{f"k{x}": 1 for x in range(7)}}
@@ -133,7 +152,7 @@ def camera_state(exe, tmp, fails):
         _, _, same = patch_step(exe, path, W, H, base, now, tmp, f"cam{k}")
         moved = frame(exe, tmp, f"cam_a{k}", doc, base) != frame(exe, tmp, f"cam_b{k}", doc, now)
         check(fails, same and moved, f"CAMERA: {change} patched {'=' if same else '!='} built")
-    layer = scene([cube], STATE_CAMERA, hidden={"expr": "floor > 0"})
+    layer = scene([cube], STATE_CAMERA, hidden=calc("floor > 0"))
     path = Path(tmp) / "layer.json"
     path.write_text(json.dumps(layer))
     for was, now in (({"floor": 0}, {"floor": 1}), ({"floor": 1}, {"floor": 0})):
@@ -193,7 +212,7 @@ def final(exe, tmp, fails):
           f"FINAL: a drag moves on a colour panel ({rgb}), an e-paper panel paints it final with no settle ({epd})")
 
 
-SLANT = {"angle": {"$": "yaw"}, "pitch": 41.3, "scale": [3, 4], "at": [50, 50], "light": [-0.3, 0.55, 0.78], "levels": [0.4]}
+SLANT = {"angle": read("yaw"), "pitch": 41.3, "scale": [3, 4], "at": [50, 50], "light": [-0.3, 0.55, 0.78], "levels": [0.4]}
 
 
 def wall_order(exe, tmp, fails):
@@ -214,7 +233,7 @@ def wall_order(exe, tmp, fails):
     check(fails, shown >= alone * 0.97 and alone > 300, f"DEEP: a 16-unit face shows {shown} of {alone} px over a slab 40 items away")
 
 
-ROOF_CAMERA = {"angle": {"$": "yaw"}, "pitch": 41.3, "scale": [3, 4], "at": [50, 50], "position": [-5, -4, -10.5],
+ROOF_CAMERA = {"angle": read("yaw"), "pitch": 41.3, "scale": [3, 4], "at": [50, 50], "position": [-5, -4, -10.5],
                "light": [-0.3, 0.55, 0.78], "levels": [0.4]}
 
 
@@ -310,7 +329,7 @@ def main():
         if not (a == b and a > 500):
             fails.append("PACKED")
         moving = scene([{"type": "cuboid", "class": "wall", "position": [0, 0, 0], "size": [3, 3, 3]},
-                        {"type": "box", "class": "dot", "position": [0, 2.5, {"$": "h"}], "width": 30, "height": 30}])
+                        {"type": "box", "class": "dot", "position": [0, 2.5, read("h")], "width": 30, "height": 30}])
         path = Path(tmp) / "moving.json"
         path.write_text(json.dumps(moving))
         for was, now in ((0.5, 2.5), (2.5, 5.0), (5.0, 0.5)):
@@ -319,6 +338,7 @@ def main():
             if not same:
                 fails.append(f"MOVING {was}->{now}")
         keyed(exe, tmp, fails)
+        picked(exe, tmp, fails)
         faces(exe, tmp, fails)
         camera_state(exe, tmp, fails)
         wall_order(exe, tmp, fails)

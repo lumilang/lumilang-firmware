@@ -1,6 +1,6 @@
 """A resolved document split into a head and one entry per screen, each built alone (DESIGN.md section E).
 
-A screen set is a container two or more of whose children are shown by one key: `"hidden": {"expr": "KEY != V"}`,
+A screen set is a container two or more of whose children are shown by one key: `"hidden": "{KEY != V}"`,
 the way every multi-page example in this tree picks a page. The head is the document with each screen's children
 taken out (the screen node keeps its own props, so the layout above it is unchanged) and every component the head
 itself uses; a screen entry is the screen's node and the components only it uses; a component two or more screens
@@ -17,8 +17,8 @@ MAX_SCREENS = 32
 
 def _screen_key(node) -> tuple[str, str] | None:
     hid = node.get("hidden") if isinstance(node, dict) else None
-    if isinstance(hid, dict) and set(hid) == {"expr"} and isinstance(hid["expr"], str):
-        m = SCREEN_HIDDEN.match(hid["expr"])
+    if isinstance(hid, str) and hid.startswith("{") and hid.endswith("}"):
+        m = SCREEN_HIDDEN.match(hid[1:-1])
         if m:
             return m[1], m[2]
     return None

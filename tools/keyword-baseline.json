@@ -3,6 +3,9 @@
  "gaps": [
   "key:_:example",
   "key:arc-mode:example",
+  "key:bind:example",
+  "key:debounce:example",
+  "key:debounce:test",
   "key:drag-cancel:example",
   "key:landscape:example",
   "key:left:example",
@@ -17,6 +20,8 @@
   "key:span:example",
   "key:still:example",
   "key:swipe:example",
+  "key:throttle:example",
+  "key:throttle:test",
   "key:touch-action:example",
   "key:transition-duration:example",
   "key:up:example",

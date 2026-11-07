@@ -30,6 +30,7 @@ import subprocess
 import sys
 import tempfile
 from pathlib import Path
+from lumilangvalues import calc, pick, read  # noqa: E402
 
 ROOT = Path(__file__).resolve().parent.parent
 BASELINE = ROOT / "benchmarks" / "pattern-baseline.json"
@@ -44,7 +45,7 @@ CAP = 127   # the suite's repeat size, held at the old ceiling so its documents 
 CLASSES = {"c": {"background-color": "accent"}, "d": {"background-color": "surface-2"},
            "p": {"fill-color": "accent"}, "on": {"background-color": "on-accent"},
            "k": {"background-color": "surface-2", "border-radius": "1mm",
-                 "while": [{"$": "on", "eq": 1, "background-color": "accent"}]}}
+                 "while": [{"state": read("on", eq=1), "background-color": "accent"}]}}
 
 
 # ---------------------------------------------------------------- the patterns
@@ -65,7 +66,7 @@ def pos(k, n):
 
 
 def sized(at, cls="c"):
-    return {"type": "box", "at": at, "width": {"expr": "cell"}, "height": {"expr": "cell"}, "class": cls}
+    return {"type": "box", "at": at, "width": calc("cell"), "height": calc("cell"), "class": cls}
 
 
 def shapes(kids, **kw):
@@ -80,7 +81,7 @@ def page(kids, kind="box", **kw):
 def tri(k, n):
     """Three point expressions per point pair around a ring, turntable-style: they read `yaw`."""
     a = round(k * 360 / n, 2)
-    return [[{"expr": f"50 + {r} * cos({a + d} - yaw)"}, {"expr": f"50 + {r * 0.8:.2f} * sin({a + d} - yaw)"}]
+    return [[calc(f"50 + {r} * cos({a + d} - yaw)"), calc(f"50 + {r * 0.8:.2f} * sin({a + d} - yaw)")]
             for r, d in ((20 + k % 7, 0), (30 + k % 5, 2.5), (30 + k % 5, -2.5))]
 
 
@@ -94,7 +95,7 @@ def run_flat(n):
     out = []
     for r in range(R):
         for c0 in range(0, C, CAP):
-            at = {"x": {"expr": f"(i+{c0 + 0.5})*100/{C}"}, "y": pos(r, R)}
+            at = {"x": calc(f"(i+{c0 + 0.5})*100/{C}"), "y": pos(r, R)}
             out.append({"type": "repeat", "count": min(CAP, C - c0), "children": [sized(at)]})
     return page(shapes(out))
 
@@ -104,7 +105,7 @@ def run_nested(n):
     out = []
     for r0 in range(0, R, CAP):
         inner = [{"type": "repeat", "count": min(CAP, C - c0), "children": [sized(
-            {"x": {"expr": f"(i+{c0 + 0.5})*100/{C}"}, "y": {"expr": f"(row+{r0 + 0.5})*100/{R}"}})]}
+            {"x": calc(f"(i+{c0 + 0.5})*100/{C}"), "y": calc(f"(row+{r0 + 0.5})*100/{R}")})]}
             for c0 in range(0, C, CAP)]
         out.append({"type": "repeat", "count": min(CAP, R - r0), "as": "row", "children": inner})
     return page(shapes(out))
@@ -116,7 +117,7 @@ def repeat_lines(count, state=False):
     re-measurement used, so its numbers carry over."""
     tip = "50 + (wrap(b * 7, 5) - 2) * 6" + (" + v" if state else "")
     line = {"type": "line", "style": {"stroke-color": "#6a9f2a", "stroke-width": "0.5mm"},
-            "points": [[{"expr": f"2 + b * {96 / (count - 1)}"}, 100], [{"expr": tip}, 0]]}
+            "points": [[calc(f"2 + b * {96 / (count - 1)}"), 100], [calc(tip), 0]]}
     return {"type": "col", "id": "page", "width": "fill", "height": "fill", "padding": 4, "children": [
         {"type": "shapes", "width": "100%", "height": "100%",
          "children": [{"type": "repeat", "count": count, "as": "b", "children": [line]}]}]}
@@ -125,14 +126,14 @@ def repeat_lines(count, state=False):
 def shapes_static(n):
     kids = [{"type": "box", "at": [pos(c, C), pos(r, R)], "width": 6, "height": 6, "class": "c"}
             for r, c, R, C in cells(n)]
-    kids[0]["class"] = ["c", {"$": "sel", "eq": 1, "then": "on"}]
+    kids[0]["class"] = ["c", pick(read("sel", eq=1), "on")]
     return page(shapes(kids))
 
 
 def exprs_many(n):
     R, C = grid(n)
     return page(shapes([{"type": "box", "at": [pos(c, C), pos(r, R)], "width": 5,
-                         "height": {"expr": f"v * {1 + (r * C + c) % 97 / 100:.2f} + {r % 3}"}, "class": "c"}
+                         "height": calc(f"v * {1 + (r * C + c) % 97 / 100:.2f} + {r % 3}"), "class": "c"}
                         for r in range(R) for c in range(C)]))
 
 
@@ -142,29 +143,29 @@ def points_expr(n):
 
 def hidden_shapes(n):
     return page(shapes([{"type": "polygon", "points": tri(k, n), "class": "p",
-                         "hidden": {"expr": f"cos({round(k * 360 / n, 2)} - yaw) < 0"}} for k in range(n)]))
+                         "hidden": calc(f"cos({round(k * 360 / n, 2)} - yaw) < 0")} for k in range(n)]))
 
 
 def group_binding(n):
     R, C = grid(n)
     reps = [{"type": "repeat", "count": min(CAP, C - c0), "children": [{
-        "type": "box", "at": {"x": {"expr": f"(i+{c0 + 0.5})*100/{C}"}, "y": pos(r, R)}, "width": 5, "height": 5,
-        "class": ["d", {"expr": f"lvl > i + {r * C + c0}", "then": "c"}]}]}
+        "type": "box", "at": {"x": calc(f"(i+{c0 + 0.5})*100/{C}"), "y": pos(r, R)}, "width": 5, "height": 5,
+        "class": ["d", pick(calc(f"lvl > i + {r * C + c0}"), "c")]}]}
         for r in range(R) for c0 in range(0, C, CAP)]
-    return page(shapes(reps, binding={"lvl": {"expr": f"clamp(floor(v * {n} / 100), 0, {n})"}}))
+    return page(shapes(reps, binding={"lvl": calc(f"clamp(floor(v * {n} / 100), 0, {n})")}))
 
 
 def repeat_binding(n):
     R, C = grid(n)
     reps = [{"type": "repeat", "count": min(CAP, C - c0), "binding": {"h": {"$": "lv"}}, "children": [{
-        "type": "box", "at": {"x": {"expr": f"(i+{c0 + 0.5})*100/{C}"}, "y": pos(r, R)}, "width": 4,
-        "height": {"expr": "h"}, "class": "c"}]} for r in range(R) for c0 in range(0, C, CAP)]
+        "type": "box", "at": {"x": calc(f"(i+{c0 + 0.5})*100/{C}"), "y": pos(r, R)}, "width": 4,
+        "height": calc("h"), "class": "c"}]} for r in range(R) for c0 in range(0, C, CAP)]
     return page(shapes(reps))
 
 
 def cond_subtree(n):
     panels, per = 4, n // 4
-    return page([{"type": "col", "id": f"p{j}", "width": "fill", "height": "fill", "hidden": {"$": "pg", "ne": j},
+    return page([{"type": "col", "id": f"p{j}", "width": "fill", "height": "fill", "hidden": read("pg", ne=j),
                   "children": [{"type": "label", "text": f"row {j}.{k}"} for k in range(per - 1)]}
                  for j in range(panels)])
 
@@ -180,7 +181,7 @@ def components(n):
 def widgets_boxes(n):
     kids = [{"type": "box", "at": [pos(c, C), pos(r, R)], "width": 6, "height": 6, "class": "c"}
             for r, c, R, C in cells(n)]
-    kids[0]["class"] = ["c", {"$": "sel", "eq": 1, "then": "on"}]
+    kids[0]["class"] = ["c", pick(read("sel", eq=1), "on")]
     return page(kids)
 
 
@@ -199,7 +200,7 @@ def while_looks(n):
 
 def tick_group(n):
     R, C = grid(n)
-    return page(shapes([{"type": "box", "at": {"x": pos(c, C), "y": {"expr": f"{pos(r, R)} + sin(tick * 6 + {c * 10})"}},
+    return page(shapes([{"type": "box", "at": {"x": pos(c, C), "y": calc(f"{pos(r, R)} + sin(tick * 6 + {c * 10})")},
                          "width": 4, "height": 4, "class": "c"} for r in range(R) for c in range(C)]))
 
 
@@ -208,6 +209,7 @@ def tick_group(n):
 EXAMPLES = ROOT / "lumilang" / "examples"
 sys.path.insert(0, str(EXAMPLES))
 from _instrument import ring  # noqa: E402
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "tools"))
 
 TRAIL_SOLID = ("#2d9a56", "#1f6a3b", "#134425", "#0d3019")   # mixed against the scope by hand: drawn under the rings
 TRAIL_FADE = (70, 45, 25, 12)                                 # #3fd476 at these opacities: drawn over them (#1690)
@@ -316,23 +318,23 @@ def press_track(n):
     flag, the stick's two keys and the slide's `past`."""
     R = -(-n // CAP)
     bars = [{"type": "repeat", "count": min(CAP, n - r * CAP), "children": [{
-        "type": "box", "at": {"x": {"expr": f"(i+{r * CAP + 0.5})*100/{n}"}, "y": 50}, "width": 2,
-        "height": {"expr": "20 + (i * 7) % 60"}, "class": ["d", {"expr": f"i + {r * CAP} == hr", "then": "c"}]}]}
+        "type": "box", "at": {"x": calc(f"(i+{r * CAP + 0.5})*100/{n}"), "y": 50}, "width": 2,
+        "height": calc("20 + (i * 7) % 60"), "class": ["d", pick(calc(f"i + {r * CAP} == hr"), "c")]}]}
         for r in range(R)]
-    look = {"while": [{"$": "down", "eq": 1, "color": "accent"}]}
+    look = {"while": [{"state": read("down", eq=1), "color": "accent"}]}
     return page([{"type": "label", "text": {"$": "hr", "min": 0, "max": n - 1, "step": 1}, "style": look},
                  {"type": "box", "width": "fill", "height": "fill", "padding": 0,
                   "drag": {"x": {"set": "hr", "min": 0, "max": n - 1, "step": 1}, "start": "press",
                            "pressed": "down", "release": "restore"},
                   "children": [shapes(bars), {"type": "box", "width": 2, "height": "fill", "class": "c",
-                                              "at": {"x": {"expr": f"(hr + 0.5) * 100 / {n}"}, "y": 50}}]},
+                                              "at": {"x": calc(f"(hr + 0.5) * 100 / {n}"), "y": 50}}]},
                  {"type": "box", "width": 60, "height": 60, "padding": 0, "on": {"threshold": "go"},
                   "drag": {"x": {"set": "jx", "min": -50, "max": 50, "rest": 0, "threshold": 40},
                            "y": {"set": "jy", "min": -50, "max": 50, "rest": 0},
                            "start": "press", "past": "past", "release": "spring"},
                   "children": [{"type": "box", "width": 12, "height": 12, "class": "k",
-                                "style": {"while": [{"$": "past", "eq": 1, "background-color": "accent"}]},
-                                "at": {"x": {"expr": "50 + jx"}, "y": {"expr": "50 + jy"}}}]}],
+                                "style": {"while": [{"state": read("past", eq=1), "background-color": "accent"}]},
+                                "at": {"x": calc("50 + jx"), "y": calc("50 + jy")}}]}],
                 kind="col")
 
 
@@ -354,7 +356,7 @@ def scene3d_plan(count):
                   {"type": "face", "class": "pn", "points": [[x, mid, 0], [x, mid, round(depth / 2, 3)],
                                                              [x, y2, round(depth / 2, 3)], [x, y2, 0]]}]
     items = items[:count]
-    camera = {"angle": {"expr": "yaw + 34.38"}, "pitch": 41.3, "scale": [3.41, 5.12], "at": [50, 50],
+    camera = {"angle": calc("yaw + 34.38"), "pitch": 41.3, "scale": [3.41, 5.12], "at": [50, 50],
               "position": [-6.8, -4.6, -3.44], "levels": [-0.18, 0.18, 0.45, 0.72]}
     scenes = [shapes(items[first:first + 1000], camera=camera, id=f"scene{first // 1000}")
               for first in range(0, count, 1000)]

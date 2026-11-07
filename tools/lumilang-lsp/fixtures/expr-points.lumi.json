@@ -1,0 +1,7 @@
+{
+  "lumilang": 1,
+  "id": "expr_points",
+  "root": { "type": "box", "width": 40, "height": 40, "children": [
+    { "type": "polygon", "width": 40, "height": 40, "points": [[0, 0], [100, 0], { "x": "{8mm + }", "y": 100 }] }
+  ] }
+}

@@ -15,10 +15,10 @@
       { "type": "row", "class": "mark", "children": [
         { "type": "image", "id": "wait_icon", "src": { "$": "sys_icon" }, "alt": "status", "tint": "accent" }
       ] },
-      { "type": "label", "id": "wait_title", "text": { "$": "sys_title" }, "class": "big" },
-      { "type": "label", "id": "wait_detail", "text": { "$": "sys_detail" }, "class": "sub",
-        "hidden": { "$": "sys_more", "eq": 0 } },
-      { "type": "label", "id": "wait_id", "text": { "$": "sys_id" }, "class": "id" }
+      { "type": "label", "id": "wait_title", "text": "{sys_title}", "class": "big" },
+      { "type": "label", "id": "wait_detail", "text": "{sys_detail}", "class": "sub",
+        "hidden": "{sys_more == 0}" },
+      { "type": "label", "id": "wait_id", "text": "{sys_id}", "class": "id" }
     ]
   }
 }

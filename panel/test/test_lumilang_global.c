@@ -12,26 +12,26 @@
 #define HOUR_DOC(extra) \
     "{\"lumilang\":1,\"id\":\"g\",\"globals\":{\"g.time.hour\":12,\"g.time.valid\":0}," extra \
     "\"root\":{\"type\":\"col\",\"children\":[" \
-    "{\"type\":\"label\",\"id\":\"h\",\"text\":{\"$\":\"g.time.hour\"}}," \
-    "{\"type\":\"label\",\"id\":\"v\",\"text\":{\"$\":\"g.time.valid\"}}," \
-    "{\"type\":\"label\",\"id\":\"s\",\"text\":{\"$\":\"plain\"}}]}}"
+    "{\"type\": \"label\", \"id\": \"h\", \"text\": \"{g.time.hour}\"}," \
+    "{\"type\": \"label\", \"id\": \"v\", \"text\": \"{g.time.valid}\"}," \
+    "{\"type\": \"label\", \"id\": \"s\", \"text\": \"{plain}\"}]}}"
 static const char *DOC = HOUR_DOC("");
 static const char *NIGHT =
     "{\"lumilang\":1,\"id\":\"n\",\"globals\":{\"g.time.hour\":12},\"root\":{\"type\":\"col\",\"children\":["
-    "{\"type\":\"label\",\"id\":\"moon\",\"text\":\"moon\",\"hidden\":{\"expr\":\"g.time.hour < 18\"}}]}}";
+    "{\"type\": \"label\", \"id\": \"moon\", \"text\": \"moon\", \"hidden\": \"{g.time.hour < 18}\"}]}}";
 static const char *PLAIN =
-    "{\"lumilang\":1,\"id\":\"p\",\"root\":{\"type\":\"label\",\"id\":\"s\",\"text\":{\"$\":\"plain\"}}}";
+    "{\"lumilang\": 1, \"id\": \"p\", \"root\": {\"type\": \"label\", \"id\": \"s\", \"text\": \"{plain}\"}}";
 static const char *COMP =
     "{\"lumilang\":1,\"id\":\"c\",\"globals\":{\"g.time.hour\":12},"
-    "\"components\":{\"clock\":{\"root\":{\"type\":\"label\",\"text\":{\"$\":\"g.time.hour\"}}}},"
+    "\"components\":{\"clock\": {\"root\": {\"type\": \"label\", \"text\": \"{g.time.hour}\"}}},"
     "\"root\":{\"type\":\"col\",\"children\":[{\"type\":\"clock\",\"id\":\"c1\"}]}}";
 static const char *LOOK =
     "{\"lumilang\":1,\"id\":\"l\",\"globals\":{\"g.time.hour\":12},\"root\":{\"type\":\"col\",\"children\":["
     "{\"type\":\"label\",\"id\":\"h\",\"text\":\"x\","
-    "\"while\":[{\"expr\":\"g.time.hour > 15\",\"opacity\":40,\"duration\":400,\"repeat\":-1}]}]}}";
+    "\"while\":[{\"state\": \"{g.time.hour > 15}\", \"opacity\": 40, \"duration\": 400, \"repeat\": -1}]}]}}";
 static const char *SETTER =
     "{\"lumilang\":1,\"id\":\"w\",\"globals\":{\"g.time.hour\":12},\"root\":{\"type\":\"col\",\"children\":["
-    "{\"type\":\"label\",\"id\":\"h\",\"text\":{\"$\":\"g.time.hour\"}},"
+    "{\"type\": \"label\", \"id\": \"h\", \"text\": \"{g.time.hour}\"},"
     "{\"type\":\"button\",\"id\":\"b\",\"text\":\"x\",\"on\":{\"tap\":{\"set\":{\"g.time.hour\":3}}}}]}}";
 
 int32_t lumilang_trig_debug(bool *building);   // namecheck: ok lumilang.c's own symbol, the first running look's start tick (-1 with none)

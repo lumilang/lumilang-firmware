@@ -19,21 +19,23 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from render_test_util import ROOT, clock_faces_render_binary  # noqa: E402
+sys.path.insert(0, str(Path(__file__).resolve().parents[3] / "tools"))
+from lumilangvalues import calc, read  # noqa: E402
 
 SIZE = "320x240"
 
 DOC = {"lumilang": 1, "id": "geo", "root": {"type": "col", "padding": 0, "gap": 0, "children": [
-    {"type": "box", "id": "track", "width": {"$": "tw"}, "height": 100, "padding": 0, "children": [
-        {"type": "box", "id": "fill", "height": {"expr": "20% + 2"}, "width": {"expr": "vol * 1%"}},
-        {"type": "box", "id": "thumb", "width": 10, "height": 10, "at": {"x": {"expr": "vol"}, "y": 50}},
-        {"type": "box", "id": "late", "width": {"expr": "vol * 1%"}, "height": {"expr": "10% + 1"}, "hidden": {"expr": "show < 1"}},
+    {"type": "box", "id": "track", "width": read("tw"), "height": 100, "padding": 0, "children": [
+        {"type": "box", "id": "fill", "height": calc("20% + 2"), "width": calc("vol * 1%")},
+        {"type": "box", "id": "thumb", "width": 10, "height": 10, "at": {"x": calc("vol"), "y": 50}},
+        {"type": "box", "id": "late", "width": calc("vol * 1%"), "height": calc("10% + 1"), "hidden": calc("show < 1")},
         {"type": "box", "id": "dot", "width": 10, "height": 10,
-         "at": {"radius": {"$": "r"},
+         "at": {"radius": read("r"),
                 "angle": {"expr": "a", "ease": {"duration": 400, "timing-function": "linear"}}}}]},
     {"type": "box", "id": "ring", "width": 200, "height": 100, "padding": 0, "children": [
         {"type": "repeat", "count": 4, "children": [
             {"type": "box", "id": "app", "width": 10, "height": 10,
-             "at": {"radius": 40, "angle": {"expr": "i*360/total + spin"}}}]}]}]}}
+             "at": {"radius": 40, "angle": calc("i*360/total + spin")}}]}]}]}}
 
 A = {"tw": 200, "vol": 25, "r": 40, "a": 0, "spin": 0, "show": 0}
 B = {"tw": 200, "vol": 75, "r": 40, "a": 90, "spin": 90, "show": 0}

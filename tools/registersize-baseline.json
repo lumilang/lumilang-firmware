@@ -1,7 +1,8 @@
 {
  "budget": {"need": 150, "accepts": 60, "note": 150, "total": 800, "lines": 16},
  "entries": {
-  "CI-9": {"total": 1623, "lines": 34, "hash": "490101edda", "approved": "CI-9 is edited for the nightly report and the performance gates, trimming it is its own change, 2026-11-05, #3741"},
+  "CI-9": {"total": 1614, "lines": 34, "hash": "f48b8f8eda", "approved": "CI-9 is edited for the nightly report and the performance gates, trimming it is its own change, 2026-11-05, #3741"},
+  "FMT-30": {"note": 627, "total": 1003, "hash": "da493c826f", "approved": "2026-11-07 decision: the value language float exception, the double bridges and the cold-path rule are listed in FMT-30 with their measured cost; #3963, #3964"},
   "PLG-73": {"need": 193, "note": 328, "hash": "7e173bea06"},
   "WEB-12": {"accepts": [177, 139, 138, 124, 103, 93, 80, 74, 67, 64], "hash": "1d6ac47f8a"}
  }

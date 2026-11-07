@@ -16,17 +16,17 @@ static const char *const BARS =
     "{\"lumilang\":1,\"id\":\"ease\",\"root\":{\"type\":\"col\",\"width\":\"fill\",\"height\":\"fill\",\"children\":["
     BAR("a", "level", ",\"ease\":" EASE) "," BAR("b", "level", ",\"ease\":" EASE) ","
     BAR("c", "plain", "") "," BAR("d", "other", ",\"ease\":" EASE) ","
-    "{\"type\":\"box\",\"id\":\"gate\",\"hidden\":{\"expr\":\"show == 0\"},\"children\":["
+    "{\"type\":\"box\",\"id\":\"gate\",\"hidden\":\"{show == 0}\",\"children\":["
     BAR("g", "level", ",\"ease\":" EASE) "]}]}}";
 
 /* Two instances of one eased entry, each box as tall as twice what its instance reads. */
 static const char *const REPEATED =
     "{\"lumilang\":1,\"id\":\"rep\",\"root\":{\"type\":\"row\",\"children\":["
     "{\"type\":\"repeat\",\"count\":2,\"binding\":{\"lv\":{\"$\":\"levels\",\"ease\":" EASE "}},\"children\":["
-    "{\"type\":\"box\",\"id\":\"c\",\"width\":20,\"height\":{\"expr\":\"lv * 2\"}},"
-    "{\"type\":\"box\",\"id\":\"t\",\"width\":20,\"height\":{\"expr\":\"lv * 3\"}},"
+    "{\"type\": \"box\", \"id\": \"c\", \"width\": 20, \"height\": \"{lv * 2}\"},"
+    "{\"type\": \"box\", \"id\": \"t\", \"width\": 20, \"height\": \"{lv * 3}\"},"
     "{\"type\":\"box\",\"id\":\"holder\",\"width\":200,\"height\":40,\"children\":["
-    "{\"type\":\"box\",\"id\":\"p\",\"width\":10,\"height\":10,\"at\":[{\"expr\":\"lv\"},5]}]}]}]}}";
+    "{\"type\": \"box\", \"id\": \"p\", \"width\": 10, \"height\": 10, \"at\": [\"{lv}\", 5]}]}]}]}}";
 
 static const char *const SNAP =
     "{\"lumilang\":1,\"id\":\"snap\",\"root\":{\"type\":\"col\",\"children\":["
@@ -36,7 +36,7 @@ static const char *const SNAP =
 static const char *const SHARED =
     "{\"lumilang\":1,\"id\":\"share\",\"root\":{\"type\":\"row\",\"width\":200,\"height\":20,\"children\":["
     "{\"type\":\"repeat\",\"count\":1,\"binding\":{\"lv\":{\"$\":\"levels\",\"ease\":" EASE "}},\"children\":["
-    "{\"type\":\"box\",\"id\":\"w\",\"height\":10,\"width\":{\"expr\":\"lv * 1%\"}}]}]}}";
+    "{\"type\": \"box\", \"id\": \"w\", \"height\": 10, \"width\": \"{lv * 1%}\"}]}]}}";
 
 /* A box placing two children by an eased coordinate each. */
 static const char *const PLACED =
