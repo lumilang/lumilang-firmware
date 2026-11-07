@@ -1,5 +1,6 @@
 // @req WEB-4
 // @req WEB-24
+// @req OTA-1
 // The update path writes only an application slot and otadata, and refuses what it cannot keep the board's settings safe by;
 // the Install button and the probe alone are the only writes that replace them (tools/test_page.js runs this).
 
@@ -21,6 +22,8 @@ const {updateWrites, boardPartitions, sameLayout} = unit(source);
 const inFlash = csv => Uint8Array.from(Buffer.concat([partsTable(csv), Buffer.alloc(0xC00, 0xFF)]).subarray(0, 0xC00));   // the 0xC00 bytes a read returns
 const OLD_TABLE = 'panel/partitions.esp32-4mb.csv', CHAIN_TABLE = 'panel/partitions.chain-4mb.csv';
 const OLD_BUILD = {name: 'panel-esp32s3', csv: OLD_TABLE}, CHAIN_BUILD = {name: 'panel-esp32s3', csv: CHAIN_TABLE};
+const ESP32S3_TABLE = 'panel/partitions.csv', ESP32P4_TABLE = 'panel/partitions.esp32p4.csv';   // the P4 moved off the S3's table, so a board on one is not the other's
+const ESP32S3_BUILD = {name: 'panel-esp32s3', csv: ESP32S3_TABLE}, ESP32P4_BUILD = {name: 'panel-esp32s3', csv: ESP32P4_TABLE};
 const say = key => key;
 
 function pick(page, id) {
@@ -84,6 +87,7 @@ module.exports = async function updateScenarios({check, scenario}) {
 
   await scenario('a board whose table differs from the build’s, either way, or cannot be read, gets the card and nothing is written', async function differs() {
     const cases = [['old board, chain build', {table: partsTable(OLD_TABLE), builds: CHAIN_BUILD}, 'different'], ['chain board, old build', {table: partsTable(CHAIN_TABLE), builds: OLD_BUILD}, 'different'],
+      ['P4 board on partitions.csv, P4 build', {table: partsTable(ESP32S3_TABLE), builds: ESP32P4_BUILD}, 'different'], ['P4 board on its own table, partitions.csv build', {table: partsTable(ESP32P4_TABLE), builds: ESP32S3_BUILD}, 'different'],
       ['unreadable table', {table: new Error('read failed'), builds: OLD_BUILD}, 'unreadable'], ['erased flash', {table: Buffer.alloc(0), builds: OLD_BUILD}, 'unreadable'],
       ['garbage', {table: Buffer.alloc(0xC00, 0x5A), builds: OLD_BUILD}, 'unreadable']];
     for (const [name, {table, builds}, kind] of cases) {

@@ -130,6 +130,7 @@ narrower, separate mechanism from the OTA path above.
 | target | file | flash | app slots | plugin storage |
 |---|---|---|---|---|
 | `esp32s3` | `panel/partitions.csv` | 16 MB | `ota_0`/`ota_1`, 3,145,728 B each | `storage`, 1 MB spiffs, unmounted |
+| `esp32p4` | `panel/partitions.esp32p4.csv` | 16 MB | `ota_0`/`ota_1`, 6,291,456 B each | `storage`, 1 MB spiffs, unmounted |
 | `esp32` | `panel/partitions.esp32-4mb.csv` | 4 MB | `ota_0`/`ota_1`, 1,900,544 B each | `pluginstore`, 256 KiB, reserved for PluginFS's raw allocator |
 | `esp32c3` (QEMU) | `panel/partitions.qemu.csv` | 4 MB | one `factory` partition, no OTA pair | `storage`, 256 KiB spiffs |
 

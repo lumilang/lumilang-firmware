@@ -3,6 +3,7 @@
  * @req OTA-5
  * @req OTA-2
  * @req OTA-13
+ * @req OTA-1
  *
  * What a panel will and will not follow.
  *
@@ -185,6 +186,12 @@ static void tables(void)
     ok(store_table_ok("chain-4mb", "esp32c3", "chain-4mb"), "and takes one naming both");
     ok(!store_table_ok("chain-4mb", "esp32c3", NULL), "a board without a loader slot refuses a chain-load manifest");
     ok(!store_table_ok("chain-4mb", "esp32", NULL), "a classic ESP32 still on the single factory slot does too: its move is a USB flash");
+    ok(store_table_ok("esp32p4", "esp32p4", "esp32p4"), "a P4 on its own table takes the manifest naming it");
+    ok(!store_table_ok(NULL, "esp32p4", "esp32p4"), "and refuses one naming none: that image is for the 3 MB slots");
+    ok(!store_table_ok("esp32p4", "esp32p4", NULL), "a P4 still on partitions.csv refuses the 6 MB image before any download");
+    ok(!store_table_ok("esp32p4", "esp32p4", "chain-4mb") && !store_table_ok("chain-4mb", "esp32p4", "esp32p4"),
+       "one table's manifest is not another's");
+    ok(store_table_ok(NULL, "esp32s3", NULL), "an S3, whose manifests name no table, is not asked for one");
 }
 
 static void versions(void)

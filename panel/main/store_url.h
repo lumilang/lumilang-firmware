@@ -105,10 +105,8 @@ bool store_app_ok(const char *manifest_app, const char *running_app);
  */
 bool store_target_ok(const char *manifest_target, const char *running_target);
 
-/* May a manifest naming `manifest_table` (and `manifest_target`) feed a board whose partition
- * table is `running_table` (NULL: a table without a loader slot)? Strict, unlike the two above: a
- * chain-load board takes only a manifest naming its table and a chip, since the chip's own manifest
- * holds an image for another flash layout; any other board takes only a manifest naming no table. @req OTA-11 */
+/* May a manifest naming `manifest_table` (and `manifest_target`) feed a board on `running_table` (NULL: a table no manifest names)?
+ * Strict: a board on a named table takes only a manifest naming it and a chip; any other takes only one naming none. @req OTA-11 */
 bool store_table_ok(const char *manifest_table, const char *manifest_target, const char *running_table);
 
 /* Is `candidate`'s base (the dotted numbers before '+') lower than `running`'s?

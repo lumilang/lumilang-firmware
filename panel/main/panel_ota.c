@@ -448,6 +448,21 @@ static void resolve(const char *base, const char *url, char *out, size_t n)
     strlcat(out, url, n);
 }
 
+/* The table a manifest names for this board, NULL when none does; the P4's is told by its running slot, not claimed by the image. @req OTA-11 */
+static const char *running_table(void)
+{
+    if (panel_chain_table()) {
+        return "chain-4mb";
+    }
+#if CONFIG_IDF_TARGET_ESP32P4
+    const esp_partition_t *slot = esp_ota_get_running_partition();
+    if (slot && slot->size > 0x300000) {
+        return "esp32p4";
+    }
+#endif
+    return NULL;
+}
+
 /* Whether a parsed manifest names an image for this device; fills `version` and `bin` when it does. */
 static bool manifest_accept(const char *url, const cJSON *j, char *version, size_t vn,
                             char *bin, size_t bn)
@@ -480,7 +495,7 @@ static bool manifest_accept(const char *url, const cJSON *j, char *version, size
         ESP_LOGW(TAG, "%s: no image published for '%s' (it offers '%s')", url, PANEL_TARGET ? PANEL_TARGET : "?",
                  target ? target : "?");
     } else if (!store_table_ok(cJSON_GetStringValue(cJSON_GetObjectItem(offer, "table")), target,
-                               panel_chain_table() ? "chain-4mb" : NULL)) {
+                               running_table())) {
         /* @req OTA-11 - otherwise a chain board would order, fail and retry the chip's image at every check. */
         ESP_LOGW(TAG, "%s names no image for this board's flash layout - not installing", url);
     } else if (cJSON_IsString(version_item) && cJSON_IsString(url_item)) {

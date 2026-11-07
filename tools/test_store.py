@@ -475,6 +475,17 @@ def test_a_psram_set_names_the_image_its_target_builds():
                   entry.get("set_id") == plain and "apps" not in entry, str(entry.get("apps")))
 
 
+# @req OTA-1
+def test_an_esp32p4_channel_names_its_table_and_no_other_does():
+    """OTA-11: a set channel for the P4 names the P4's table, so a P4 on the S3's table refuses it before any download;
+    every other target's names none, as every channel did before."""
+    store = json.loads(mkstore.STORE.read_text())
+    entries = [entry for entry in (mkstore.set_entry(row, {}, {}) for row in store["sets"]) if entry.get("set_id")]
+    tables = [(entry["target"], mkstore.channel(entry).get("table")) for entry in entries]
+    check("every store row for the P4 names `esp32p4` and no other row names a table",
+          ("esp32p4", "esp32p4") in tables and all(table == ("esp32p4" if target == "esp32p4" else None) for target, table in tables), str(tables))
+
+
 def test_apps_json_is_bounded_and_matches_the_module_bytes():
     """PLG-79: apps.json lists the python app with the bytes and sha256 of its file, the page points to the plugin-manager
     with no button, and verify() refuses each way the entry or the file can lie - a dropped check fails here."""
@@ -596,6 +607,7 @@ def main():
                test_a_hardware_grant_is_compiled_and_shown,
                test_a_python_app_is_listed_as_pushed_and_experimental,
                test_a_psram_set_names_the_image_its_target_builds,
+               test_an_esp32p4_channel_names_its_table_and_no_other_does,
                test_apps_json_is_bounded_and_matches_the_module_bytes,
                test_a_native_row_is_signed_and_verify_checks_it):
         print(f"{fn.__name__}:")

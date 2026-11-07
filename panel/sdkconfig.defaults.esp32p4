@@ -1,7 +1,9 @@
 # ESP32-P4, read after sdkconfig.defaults for IDF_TARGET=esp32p4 only. @req HW-29
 # boards/waveshare-p4-7b.yml's traps: silicon rev 1.3 (a rev-3 image refuses to boot, and
-# a rev<3 image will not boot rev 3); flash mapped as 16 MB, which panel/partitions.csv
+# a rev<3 image will not boot rev 3); flash mapped as 16 MB, which the table below
 # stays under (sdkconfig.defaults' 16MB); console on USB-Serial-JTAG only.
+# @req OTA-1 - the P4's own table, 6 MB app slots against the S3's 3 MB. A board still on partitions.csv takes its move over USB, once (OTA-11).
+CONFIG_PARTITION_TABLE_CUSTOM_FILENAME="partitions.esp32p4.csv"
 CONFIG_ESP32P4_SELECTS_REV_LESS_V3=y
 CONFIG_ESP32P4_REV_MIN_100=y
 CONFIG_ESP_CONSOLE_USB_SERIAL_JTAG=y

@@ -252,14 +252,7 @@ def test_partition_table_matches_the_layout():
     table = {label: (off, size) for label, _t, _s, off, size
              in mksite.partition_table(
                  (DATA / "panel-partition-table.bin").read_bytes())}
-    csv = {}
-    for line in (ROOT / "panel" / "partitions.csv").read_text().splitlines():
-        line = line.split("#")[0].strip()
-        if not line:
-            continue
-        f = [c.strip() for c in line.split(",")]
-        if len(f) >= 5 and f[0] and not f[0].lower().startswith("name"):
-            csv[f[0]] = (int(f[3], 0), int(f[4], 0))
+    csv = {row[0]: (row[3], row[4]) for row in csv_rows("partitions.csv")}
     check("the fixture partition table is panel/partitions.csv",
           table == csv, f"{len(table)} entries")
     check("nvs is where the defect said it was",
@@ -459,9 +452,10 @@ def test_two_chips_ota_images_share_one_manifest():
         manifest = json.loads(body)
         check("the top level is still the S3's, in the fields an old panel reads",
               [manifest[field] for field in ("version", "url", "target")] == ["0.1.0+testpage", "panel-ota-esp32s3.bin", "esp32s3"])
-        check("the P4 has its own version and url",
-              manifest.get("chips") == {"esp32p4": {"version": "0.1.0+p4set.build", "url": "panel-ota-esp32p4.bin"}},
+        check("the P4 has its own version and url, and names its table",
+              manifest.get("chips") == {"esp32p4": {"version": "0.1.0+p4set.build", "url": "panel-ota-esp32p4.bin", "table": "esp32p4"}},
               str(manifest.get("chips")))
+        check("the S3's top level names no table, so a panel already flashed reads what it read", "table" not in manifest)
         check("it stays inside the panel's read", len(body) < 1024, str(len(body)))
     with tempfile.TemporaryDirectory() as temporary:
         root = site(Path(temporary))
@@ -470,6 +464,7 @@ def test_two_chips_ota_images_share_one_manifest():
         only = mksite.manifest_json((root / "cvsfl" / "firmware" / "firmware.json").read_text())
         check("without an S3 image the P4 leads and no S3 panel is offered it",
               result.returncode == 0 and only["target"] == "esp32p4" and "chips" not in only, result.stderr.strip()[-200:])
+        check("and the manifest it leads names the P4's table, which a P4 on partitions.csv refuses", only.get("table") == "esp32p4", str(only))
 
 
 def test_an_update_image_without_a_build_number_is_not_published():
@@ -1293,6 +1288,89 @@ def test_the_classic_esp32_4mb_class_has_a_first_flash():
               and nvs_of(flash) == (DATA / "nvs-fixture.bin").read_bytes(), [part["offset"] for part in builds[0]["parts"]])
 
 
+TABLE_KINDS = {"app": 0x00, "data": 0x01}
+TABLE_SUBTYPES = {"nvs": 0x02, "ota": 0x00, "phy": 0x01, "ota_0": 0x10, "ota_1": 0x11, "spiffs": 0x82}
+
+
+def csv_rows(name):
+    """(label, type, subtype, offset, size) of a panel/ partition table file, as the build's table image carries them."""
+    rows = []
+    for line in (ROOT / "panel" / name).read_text().splitlines():
+        fields = [field.strip() for field in line.split("#")[0].split(",")]
+        if len(fields) >= 5 and fields[0]:
+            rows.append((fields[0], TABLE_KINDS[fields[1]], TABLE_SUBTYPES[fields[2]], int(fields[3], 0), int(fields[4], 0)))
+    return rows
+
+
+# @req OTA-1
+def test_the_esp32p4_has_its_own_table():
+    """OTA-1: the P4's two slots are 6 MB inside its 16 MB window; nvs, otadata and phy_init stay where the S3's are, so settings
+    survive; targets.json holds the slot the table has; the P4 build selects the file and the S3's choice is untouched."""
+    table, esp32s3_table = {row[0]: row for row in csv_rows("partitions.esp32p4.csv")}, {row[0]: row for row in csv_rows("partitions.csv")}
+    check("the same nvs, otadata and phy_init as the S3's: a move to this table keeps settings",
+          all(table[label] == esp32s3_table[label] for label in ("nvs", "otadata", "phy_init")))
+    slots = [table["ota_0"], table["ota_1"]]
+    check("two app slots of 0x600000 at 0x20000 and 0x620000, 64 KiB aligned", [(row[3], row[4]) for row in slots] == [(0x20000, 0x600000), (0x620000, 0x600000)]
+          and all(row[3] % 0x10000 == 0 for row in slots), str(slots))
+    check("storage is the 1 MiB spiffs partition after them", table["storage"] == ("storage", 1, 0x82, 0xC20000, 0x100000), str(table["storage"]))
+    ordered = sorted(table.values(), key=lambda row: row[3])
+    check("no two partitions overlap and the table ends inside the 24-bit 16 MB window",
+          all(before[3] + before[4] <= after[3] for before, after in zip(ordered, ordered[1:])) and ordered[-1][3] + ordered[-1][4] == 0xD20000 <= 0x1000000)
+    targets = json.loads((ROOT / "plugin" / "targets.json").read_text())["targets"]
+    check("targets.json holds each chip's slot as its table has it",
+          targets["esp32p4"]["app_slot_bytes"] == table["ota_0"][4] and targets["esp32s3"]["app_slot_bytes"] == esp32s3_table["ota_0"][4] == 0x300000,
+          (targets["esp32p4"]["app_slot_bytes"], targets["esp32s3"]["app_slot_bytes"]))
+    check("the P4's build selects its file, and every other chip's stays partitions.csv",
+          'CONFIG_PARTITION_TABLE_CUSTOM_FILENAME="partitions.esp32p4.csv"' in (ROOT / "panel" / "sdkconfig.defaults.esp32p4").read_text().splitlines()
+          and 'CONFIG_PARTITION_TABLE_CUSTOM_FILENAME="partitions.csv"' in (ROOT / "panel" / "sdkconfig.defaults").read_text().splitlines())
+    check("targets.json names the table a manifest carries for the P4, and the firmware says the same word",
+          targets["esp32p4"]["table"] == "esp32p4" and "table" not in targets["esp32s3"]
+          and f'return "{targets["esp32p4"]["table"]}";' in (ROOT / "panel" / "main" / "panel_ota.c").read_text())
+
+
+# @req OTA-1
+def test_the_esp32p4_first_flash_follows_its_own_table():
+    """OTA-1, WEB-39: the P4's first flash is offered for 16 MB only (its table ends at 13.1 MB), the probe in ota_1 at 0x620000,
+    otadata selecting it, nvs kept and storage untouched; a P4 board of 8 MB gets no combined flash."""
+    with tempfile.TemporaryDirectory() as scratch:
+        root = Path(scratch)
+        site(root)
+        panel = parts_dir(root, name="panel-esp32p4", files={"0x2000": "bootloader/bootloader.bin", "0x8000": "partition_table/partition-table.bin",
+                                                             "0xf000": "ota_data_initial.bin", "0x20000": "panel.bin"})
+        (panel / "partition_table" / "partition-table.bin").write_bytes(table_image(csv_rows("partitions.esp32p4.csv")))
+        (root / "firmware" / "probe-esp32p4.bin").write_bytes(app_image(project="probe"))
+        result = run_mksite(root)
+        check("mksite.py ran", result.returncode == 0, result.stderr.strip()[-300:])
+        if result.returncode != 0:
+            return
+        hidden = root / "cvsfl"
+        builds = [build for build in json.loads((hidden / "first-manifest.json").read_text())["builds"] if build["chipFamily"] == "ESP32-P4"]
+        check("the P4 has one first flash, for 16 MB, where the S3's table also served 8", [build["flash"] for build in builds] == [16], builds)
+        if len(builds) != 1:
+            return
+        flash = bytearray(b"\xff" * 0x1000000)
+        flash[NVS_OFF:NVS_OFF + NVS_LEN] = (DATA / "nvs-fixture.bin").read_bytes()
+        flash[OTA_OFF:OTA_OFF + 32] = ota_data_entry(0)
+        flash = apply_parts(flash, hidden, builds[0])
+        probe = (hidden / "firmware" / "probe-esp32p4.bin").read_bytes()
+        check("the probe is in ota_1 at 0x620000", bytes(flash[0x620000:0x620020]) == probe[:32])
+        check("otadata boots ota_1", booted_slot(flash) == 1)
+        check("the parts are the bootloader at 0x2000, the table, otadata, the panel at 0x20000 and the probe",
+              sorted(part["offset"] for part in builds[0]["parts"]) == [0x2000, 0x8000, 0xF000, 0x20000, 0x620000], builds[0]["parts"])
+        check("the bootloader keeps its 16 MB header and nvs is kept",
+              (hidden / "firmware" / "panel-esp32p4" / "bootloader" / "bootloader.bin").read_bytes()[3] >> 4 == mksite.firstflash.HEADER_SIZES.index(16)
+              and nvs_of(flash) == (DATA / "nvs-fixture.bin").read_bytes())
+        check("no part reaches into storage at 0xC20000", all(part["offset"] + part["bytes"] <= 0xC20000 for part in builds[0]["parts"]))
+        check("the build is for the manifest's table: the page compares a board's own table with it (WEB-4)",
+              {row["label"]: (row["offset"], row["size"]) for row in builds[0]["table"]}["ota_1"] == (0x620000, 0x600000))
+        try:
+            mksite.firstflash.compose(hidden / "firmware" / "panel-esp32p4", probe, 8)
+            refused = False
+        except mksite.firstflash.Refused as why:
+            refused = "serves [16]" in str(why)
+        check("a first flash composed for an 8 MB board is refused, naming the 16 MB it serves", refused)
+
+
 def test_a_patched_header_keeps_its_digest():
     """WEB-39: a bootloader with an appended sha256 gets one that matches its new header."""
     image = bytearray(bootloader_image(pad=32))          # the header and one empty segment
@@ -1327,6 +1405,7 @@ def main():
     for test in (test_the_page_embeds_only_board_names, test_the_picker_preselects_what_the_firmware_parses,
                test_the_tab5_line_is_the_one_the_cut_short_test_uses,
                test_the_first_flash_follows_the_flash_size, test_the_classic_esp32_4mb_class_has_a_first_flash,
+               test_the_esp32p4_has_its_own_table, test_the_esp32p4_first_flash_follows_its_own_table,
                test_a_patched_header_keeps_its_digest,
                test_a_class_gets_its_own_image,
                test_a_new_board_of_a_class_needs_no_rule,
