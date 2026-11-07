@@ -63,14 +63,15 @@ def jobs_of(run_list, get=api):
 
 
 def step_times(jobs):
-    """{(job, step): seconds} of the steps that ran, in jobs that did real work."""
+    """{(job, step): seconds} of the steps that ran, in jobs that did real work; the parts of a sharded context are one job, a step is the slowest part's."""
     out = {}
     for job in jobs:
         if job.get("conclusion") not in ("success", "failure") or not real_work(job):
             continue
         for step in job.get("steps", []):
             if step.get("conclusion") in ("success", "failure") and step.get("completed_at") and step["name"] not in BOOKKEEPING:
-                out[(job["name"], step["name"])] = max(secs(step), 0)
+                key = (required_of(job["name"]) or job["name"], step["name"])
+                out[key] = max(out.get(key, 0), secs(step))
     return out
 
 
@@ -140,13 +141,28 @@ def run_wall(run, jobs):
     return (max(ends) - when(run["run_started_at"])).total_seconds() if ends else None
 
 
+def required_of(name):
+    """The required context a job's name belongs to: itself, or the sharded whole it is a part of ("lumilang documents: part 2")."""
+    return next((context for context in REQUIRED if name == context or name.startswith(context + ":")), None)
+
+
 def week_figures(run_list, jobs_list):
+    """(wall of each run, {required context: wall of its slowest part in each run}): a sharded context's own job only aggregates."""
     walls = [wall for wall in (run_wall(run, jobs) for run, jobs in zip(run_list, jobs_list)) if wall is not None]
     per_job = {}
     for jobs in jobs_list:
+        parts, whole = {}, {}
         for job in jobs:
-            if job["name"] in REQUIRED and job.get("completed_at") and real_work(job):
-                per_job.setdefault(job["name"], []).append(secs(job))
+            context = required_of(job["name"])
+            if context:
+                kept = whole if job["name"] == context else parts
+                kept.setdefault(context, [])
+                if job.get("completed_at") and real_work(job):
+                    kept[context].append(secs(job))
+        for context in {*parts, *whole}:
+            seconds = parts[context] if context in parts else whole[context]   # an aggregate beside parts that did nothing is no sample
+            if seconds:
+                per_job.setdefault(context, []).append(max(seconds))
     return walls, per_job
 
 
@@ -225,6 +241,17 @@ def selftest():
     check("+50 % but under +20 s is not named", findings({("logic", "b"): 9}, main) == [])
     check("a new step over 10 s is named, one under it is not",
           len(findings({("logic", "c"): 11}, main)) == 1 and findings({("logic", "c"): 10}, main) == [])
+    parts = [fake_job("lumilang documents: part 1", [("a", 30)]), fake_job("lumilang documents", [("a", 1)]), fake_job("probe logic and board data: part 2", [("a", 30)])]
+    parts[0]["completed_at"], parts[1]["completed_at"], parts[2]["completed_at"] = "2026-10-14T10:03:00Z", "2026-10-14T10:00:05Z", "2026-10-14T10:02:00Z"
+    check("a sharded context's figure is its slowest part, not its aggregate job, and a name that only starts alike is no part",
+          week_figures([], [parts])[1] == {"lumilang documents": [180], "probe logic and board data": [120]} and required_of("probe (esp32)") == "probe (esp32)"
+          and required_of("probe (esp32s3)") == "probe (esp32s3)" and required_of("lumilang documentsX") is None)
+    idle_part = dict(parts[0], steps=[parts[0]["steps"][0]], name="lumilang documents: part 2")
+    check("a run whose parts all did nothing gives no sample, and the aggregate alone still does",
+          week_figures([], [[idle_part, parts[1]]])[1] == {} and week_figures([], [[parts[1]]])[1] == {"lumilang documents": [5]})
+    check("a sharded context's steps are keyed by the context, each by its slowest part",
+          step_times([fake_job("lumilang documents: part 1", [("a", 30)]), fake_job("lumilang documents: part 2", [("a", 1)])]) ==
+          {("lumilang documents", "Should this job do real work (CI-9)"): 0, ("lumilang documents", "a"): 30})
     idle = {"name": "x", "conclusion": "success", "steps": [{"name": "Should this job do real work (CI-9)", "conclusion": "success",
             "started_at": "2026-10-14T10:00:00Z", "completed_at": "2026-10-14T10:00:00Z"}]}
     check("a job that did no real work gives no sample", step_times([idle]) == {})

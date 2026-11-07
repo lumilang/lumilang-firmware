@@ -27,13 +27,13 @@ SPARE = ("ci-trees", "ci9-stop")
 def verdict(jobs):
     """The reason to stop, or None while both are running or passed."""
     bad = [f"{j['name']}: {j['conclusion']}" for j in jobs
-           if (j.get("name") == LOGIC or str(j.get("name")).startswith(VALIDATE)) and j.get("conclusion") in FAILED]   # lumilang documents runs as parts (CI-23)
+           if str(j.get("name")).split(":")[0] in (LOGIC, VALIDATE) and j.get("conclusion") in FAILED]   # both run as parts (CI-23)
     return ", ".join(sorted(bad)) or None
 
 
 def announcement(why):
     """The log line a killed step would otherwise lack: only 'exit code 137' shows there."""
-    names = " and ".join(sorted(part.split(":")[0] for part in why.split(", ")))
+    names = " and ".join(sorted({part.split(":")[0] for part in why.split(", ")}))
     return f"::error::cancelled because {names} failed first (CI-9 stop)\n"
 
 
@@ -139,6 +139,12 @@ def selftest():
     check("both passed: go on", verdict([j(LOGIC, "success"), j(VALIDATE, "success")]) is None)
     check("logic failed: stop", verdict([j(LOGIC, "failure"), j(VALIDATE, None)]) == f"{LOGIC}: failure")
     check("validate timed out: stop", verdict([j(VALIDATE, "cancelled")]) == f"{VALIDATE}: cancelled")
+    check("a failed logic part stops, and is named by its job", verdict([j(f"{LOGIC}: part 2", "failure")]) == f"{LOGIC}: part 2: failure"
+          and announcement(f"{LOGIC}: part 2: failure") == f"::error::cancelled because {LOGIC} failed first (CI-9 stop)\n")
+    check("a passed logic part goes on", verdict([j(f"{LOGIC}: part 1", "success"), j(f"{LOGIC}: part 2", None)]) is None)
+    check("two parts and their aggregate failing name the context once, and a look-alike name is no part",
+          announcement(verdict([j(f"{LOGIC}: part 1", "failure"), j(f"{LOGIC}: part 2", "failure"), j(LOGIC, "failure")]))
+          == f"::error::cancelled because {LOGIC} failed first (CI-9 stop)\n" and verdict([j(f"{LOGIC}X", "failure")]) is None)
     check("another job failing is not this one's business", verdict([j("lvglcmp", "failure")]) is None)
     t = "/w/_temp"
     table = {1: (0, "bash", ["bash"]), 9: (1, "Runner.Listener", []), 10: (9, "Runner.Worker", []),

@@ -366,15 +366,18 @@ def read_runs(runs_per_job, get=actions_api, log=job_log, parallel=None, walls=N
         runs = fetch_runs(get)
         note_walls(walls, runs, runs_per_job)
         wall, total, step = measured(runs, runs_per_job, sampled)
-        wanted = [job["id"] for job in sampled if any(job_step["name"] in parallel for job_step in job["steps"])]
+        wanted = [(job["id"], job.get("run_id")) for job in sampled if any(job_step["name"] in parallel for job_step in job["steps"])]
     except (KeyError, TypeError, ValueError) as e:
         raise CannotAsk(f"the Actions API answered in a shape this does not read: {e!r}") from e
     if not wall:
         raise CannotAsk(f"none of the {len(total)} runs has a finished job")
+    longest = {}   # (run, member) -> the most CPU a job of that run logged: the other parts of a sharded job skipped the member
     with ThreadPoolExecutor(5) as pool:
-        for text in pool.map(log, wanted):
+        for (_job_id, run_id), text in zip(wanted, pool.map(log, [job_id for job_id, _run_id in wanted])):
             for name, seconds in cpu_samples(text, by_sha).items():
-                cpu.setdefault(name, []).append(seconds)
+                longest[run_id, name] = max(longest.get((run_id, name), 0), seconds)
+    for (_run_id, name), seconds in longest.items():
+        cpu.setdefault(name, []).append(seconds)
     return wall, total, step, cpu
 
 
@@ -420,22 +423,30 @@ def measured(runs, n, sampled=None):   # namecheck: ok `n` of the unchanged body
     for jobs in runs:
         done = [j for j in jobs if j["conclusion"] in ("success", "failure") and j.get("completed_at")]
         busy = [j for j in done if real_work(j)]
+        slowest = {}   # a sharded job's parts each report every step, all but one skipped: a step is the longest of them
         for j in done:
             got = wall.setdefault(j["name"], [])
             if j in busy and len(got) < n:
                 got.append(max(secs(j), 0))
-                step_samples(j, step)
+                step_samples(j, slowest)
                 if sampled is not None:
                     sampled.append(j)
+        keep_longest(step, slowest)
         if len(busy) == len(done) and len(total) < n:
             total.append(sum(max(secs(j), 0) * (2 if "heavy" in j.get("labels", []) else 1) for j in done))
     return wall, total, step
 
 
+def keep_longest(step, slowest):
+    """Append each step's longest time in one run to its samples."""
+    for name, seconds in slowest.items():
+        step.setdefault(name, []).append(seconds)
+
+
 def step_samples(job, step):
     for st in job.get("steps", []):
         if st.get("completed_at") and st.get("started_at"):
-            step.setdefault(st["name"], []).append(max(secs(st), 0))
+            step[st["name"]] = max(step.get(st["name"], 0), secs(st))
 
 
 def wall_findings(med, wall, reg, base):
@@ -724,6 +735,12 @@ def selftest_cpu():
     run = {"workflow_runs": [{"id": 1, "conclusion": "success", "created_at": today().isoformat()}]}
     get = lambda path: run if path.startswith("workflows/") else {"jobs": [dict(fake_job("j", 60), id=7)]}
     assert read_runs(1, get, {7: log}.get, member)[3] == {"ok": [8]}
+    skipped = log.replace("7.512 0.488", "0.100 0.000")
+    parts = lambda path: run if path.startswith("workflows/") else {"jobs": [dict(fake_job("j: part 1", 60), id=7, run_id=1), dict(fake_job("j: part 2", 60), id=8, run_id=1)]}
+    assert read_runs(1, parts, {7: log, 8: skipped}.get, member)[3] == {"ok": [8]}, "a member the other parts skipped is not a 0 s sample"
+    short, long_ = fake_job("j: part 2", 60), fake_job("j: part 1", 60)
+    short["steps"][1]["completed_at"] = "2026-10-04T10:00:01Z"
+    assert measured([[short, long_]], 1)[2]["ok"] == [9], "a step is its slowest part's"
     blocked = {"jobs": {"a": {"steps": [{"parallel": [{"name": "ok", "run": "true\n"}]}]}}}
     assert shell_findings(blocked) and not shell_findings({"jobs": {"a": dict(blocked["jobs"]["a"], defaults={"run": {"shell": CPU_SHELL}})}})
     selftest_cpu_shell()
