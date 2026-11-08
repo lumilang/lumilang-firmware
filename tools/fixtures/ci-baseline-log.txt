@@ -1,0 +1,29 @@
+2026-11-08T10:34:47.7946697Z   GH_TOKEN: ***
+2026-11-08T10:34:47.7947531Z   PULL_NUMBER: 3993
+2026-11-08T10:34:47.7948319Z ##[endgroup]
+2026-11-08T10:34:49.1890504Z ##[warning]16 figure(s) raised by an unknown cause, +31123 B: esp32-4mb/dram_static, esp32-4mb/flash_code, esp32-4mb/flash_rodata, esp32c3-4mb/dram_static, esp32c3-4mb/flash_code ...
+2026-11-08T10:34:49.1904110Z | image | figure | baseline (image: budget) | measured | delta |
+2026-11-08T10:34:49.1905505Z |---|---|---:|---:|---:|
+2026-11-08T10:34:49.1906538Z | esp32c3-4mb | image_bytes | 2752512 | 2428928 | 323584 free |
+2026-11-08T10:34:49.1907674Z | esp32c3-4mb | flash_code | 1685018 | 1683204 | -1814 |
+2026-11-08T10:34:49.1908797Z | esp32c3-4mb | flash_rodata | 646910 | 645376 | -1534 |
+2026-11-08T10:34:49.1910055Z | esp32c3-4mb | dram_static | 110250 | 110107 | -143 |
+2026-11-08T10:34:49.1911162Z | esp32c3-4mb | iram_code | 42272 | 42276 | +4 |
+2026-11-08T10:34:49.2033448Z ##[warning]esp32c3-4mb/flash_code shrank -1814 B to 1683204: record the saving so it stays saved
+2026-11-08T10:34:49.2038436Z ##[warning]esp32c3-4mb/flash_rodata shrank -1534 B to 645376: record the saving so it stays saved
+2026-11-08T10:34:49.2043180Z ##[warning]esp32c3-4mb/dram_static shrank -143 B to 110107: record the saving so it stays saved
+2026-11-08T10:34:49.2046297Z record what moved, with its cause (a register id and what it buys, or unknown):
+2026-11-08T10:34:49.2048399Z   python3 tools/imagebudget.py record --why "<ID>: <cause>" esp32c3-4mb/flash_code=1683204 esp32c3-4mb/flash_rodata=645376 esp32c3-4mb/dram_static=110107 esp32c3-4mb/iram_code=42276
+2026-11-08T10:34:51.2750453Z ##[warning]6 figure(s) raised by an unknown cause, +999 B: esp32-4mb/total, esp32c3-4mb/total, esp32p4/total, esp32s3-4mb-quad/total, esp32s3-4mb/total ...
+2026-11-08T10:34:51.2791428Z | image/module | baseline | measured | delta | dead |
+2026-11-08T10:34:51.2850780Z |---|---:|---:|---:|---:|
+2026-11-08T10:34:51.2876154Z | esp32c3-4mb/total | 216580 | 216580 | +0 |  |
+2026-11-08T10:34:51.3064691Z | esp32c3-4mb/panel-hook | 62 | 62 | +0 |  |
+2026-11-08T10:34:52.7191416Z ##[warning]131 figure(s) raised by an unknown cause, +3416 B: esp32-4mb/lumilang.c, esp32-4mb/lumilang_action.inc, esp32-4mb/lumilang_cache.inc, esp32-4mb/lumilang_drag.inc, esp32-4mb/lumilang_dump.c ...
+2026-11-08T10:34:52.7256831Z | image/part | baseline | measured | delta | debug |
+2026-11-08T10:34:52.7326372Z |---|---:|---:|---:|---:|
+2026-11-08T10:34:52.7356424Z | esp32c3-4mb/total | 522797 | 522797 | +0 |  |
+2026-11-08T10:34:52.7426703Z | esp32c3-4mb/lumilang_shapes.inc | 40537 | 40537 | +0 |  |
+2026-11-08T10:34:52.7456324Z | esp32c3-4mb/lumilang_build.inc | 29279 | 29279 | +0 |  |
+2026-11-08T10:34:52.7486107Z | esp32c3-4mb/lumilang_scene3d.inc | 29030 | 29030 | +0 |  |
+2026-11-08T10:34:52.7556351Z | esp32c3-4mb/lumilang.c | 25062 | 25062 | +0 |  |
