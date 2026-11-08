@@ -1,10 +1,10 @@
 #!/usr/bin/env python3
-"""lumilangcensus - the LumiLang flash each shipped image links, per part, held to a baseline that only rises with a named reason.
+"""lumilangcensus - the LumiLang flash each shipped image links, per part, held to a baseline that every change to it records.
 
     lumilangcensus.py measure BUILD_DIR... [--json]  LumiLang flash per part, and the debug parts among them
     lumilangcensus.py check --built FILE [--base REV --pull N | --body FILE]
                                                   hold the images CI built to benchmarks/lumilang-usage.json
-    lumilangcensus.py record --why "ID: reason" TARGET/PART=BYTES...
+    lumilangcensus.py record --why "ID: cause" | unknown [--at SHA] TARGET/PART=BYTES...
                                                   write figures into the baseline (a raise, a saving, a new part;
                                                   0 removes a part no longer linked)
     lumilangcensus.py lower --built FILE             write only the savings into the baseline, never a raise
@@ -15,8 +15,10 @@ Flash is their code, read-only data and initialised data from panel.map, plus ea
 size before the linker merges it (the map charges the merged pool to the first object, so a LumiLang string shows 0x0).
 A part is the source file a symbol is defined in by DWARF (nm -l), so a `.inc` of lumilang/engine/CLAUDE.md's layer table
 is its own part; a symbol with no line is charged to its object file. Every byte lands in exactly one part. A part
-or the total past its baseline by more than 256 B fails and needs a `Budget:` line as imagebudget's does; one under it,
-or no longer linked, only warns, and the scheduled run on main lowers it (`lower`). A debug part (the tree dump, LAB-13)
+or the total past its baseline by any byte fails (two builds of one tree link the same LumiLang, so main's check reads
+baseline equals measured), and a change records what it adds with `record`: the cause, the change, the main commit and
+the date, as imagebudget's does; a raise past 256 B also needs a `Budget:` line. One under it, or no longer linked,
+only warns, and the scheduled run on main lowers it (`lower`). A debug part (the tree dump, LAB-13)
 linked in an image is listed under "debug" in the baseline with its reason, or the check fails. @req CAP-9
 """
 import argparse
@@ -29,9 +31,9 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from imagebudget import Refused, budget_commands, run_command, selftest_result  # noqa: E402
-from imagebudget import REGISTER_ID, publish, raised_without_reason, raises_unnamed, register_ids  # noqa: E402
-# the shared check and lowering apply lvglcensus's TOLERANCE, so this census takes the same one
-from lvglcensus import (TOLERANCE, check_built, gone_modules, lower_figures, map_sections, measure_built,  # noqa: E402
+from imagebudget import check_why, publish, raises_unnamed, record_assignments, record_cases  # noqa: E402
+# the shared check and lowering apply lvglcensus's NOISE and per-PR line, so this census takes the same ones
+from lvglcensus import (NOISE, check_built, gone_modules, line_of, lower_figures, map_sections, measure_built,  # noqa: E402
                         object_files, tool_of)
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -142,10 +144,10 @@ def compare(target, parts, baseline, debug_listed):
             continue
         base = baseline[key][0]
         rows.append((key, base, value, value - base, debug))
-        if value > base + TOLERANCE:
-            failures.append(f"{key} grew {value - base:+} B to {value} (tolerance {TOLERANCE}): "
-                            f"raise it with a reason, or take the growth out")
-        elif value < base - TOLERANCE:
+        if value > base + NOISE:
+            failures.append(f"{key} grew {value - base:+} B to {value} and its baseline holds {base}: "
+                            f"record it with its cause, or take the growth out")
+        elif value < base - NOISE:
             warnings.append(f"{key} shrank {value - base:+} B to {value}: record the saving so it stays saved")
     warnings += [f"{key} is in the baseline and no longer linked: record it as 0, which removes it"
                  for key in gone_modules(target, baseline, parts)]
@@ -166,7 +168,7 @@ def summary(rows):
 
 
 def report(rows, failures, warnings, moved):
-    shown = [row for row in rows if row[0].endswith("/" + TOTAL) or row[3] is None or abs(row[3]) > TOLERANCE or row[4]]
+    shown = [row for row in rows if row[0].endswith("/" + TOTAL) or row[3] is None or abs(row[3]) > NOISE or row[4]]
     publish(summary(rows), failures, moved, "LumiLang flash against the baseline (CAP-9): totals, parts moved or debug",
             "lumilangcensus.py", summary(shown), warnings)
 
@@ -186,7 +188,7 @@ def command_measure(arguments):
 def command_check(arguments):
     baseline, debug_listed = load_baseline()
     failures, warnings, rows, moved = check_built(arguments.built, measure, compare, baseline, debug_listed)
-    failures += raises_unnamed(arguments, baseline, BASELINE.relative_to(ROOT).as_posix())
+    failures += raises_unnamed(arguments, baseline, line_of, BASELINE.relative_to(ROOT).as_posix())
     report(rows, failures, warnings, moved)
     return 1 if failures else 0
 
@@ -201,24 +203,10 @@ def command_lower(arguments):
     return 0
 
 
-def record_figure(figures, key, value, why):
-    """figures[key] = [value, why]; 0 removes it. A raise prints the `Budget:` line the pull request body needs."""
-    before = figures.pop(key, [None])[0]
-    if value:
-        figures[key] = [value, why]
-    if before is not None and value > before:
-        print(f"Budget: {key} {value - before:+} B {why}")
-
-
 def command_record(arguments):
-    if not any(found in register_ids() for found in REGISTER_ID.findall(arguments.why)):
-        raise Refused(f"--why must name a register id that requirements.yml holds: {arguments.why!r}")
+    check_why(arguments.why)
     figures, debug = load_baseline() if BASELINE.exists() else ({}, {})
-    for assignment in arguments.figures:
-        key, _, value = assignment.partition("=")
-        if "/" not in key or not value.isdigit():
-            raise Refused(f"{assignment}: not TARGET/PART=BYTES")
-        record_figure(figures, key, int(value), arguments.why)
+    record_assignments(arguments, BASELINE, figures, line_of, "TARGET/PART")
     write_baseline(figures, debug)
     return 0
 
@@ -251,7 +239,8 @@ def command_selftest(_arguments):
     listed = {f"{target}/lumilang_dump.c": "LAB-13: selftest"}
     build_key = f"{target}/lumilang_build.inc"
     saved = {**baseline, build_key: [baseline[build_key][0] + 4096, "CAP-9: selftest"]}
-    raised = {**baseline, f"{target}/{TOTAL}": [baseline[f"{target}/{TOTAL}"][0] + 4096, "CAP-9: a new screen"]}
+    total_key = f"{target}/{TOTAL}"
+    recorded = {**baseline, build_key: [baseline[build_key][0] + 200, "CAP-9: selftest"], total_key: [baseline[total_key][0] + 200, "CAP-9: selftest"]}
     with_gone = {**saved, f"{target}/gone.c": [768, "CAP-9: selftest"]}
     lowered = lower_figures(target, compare(target, parts, with_gone, listed)[2], parts, with_gone, LOWERED_WHY)
     grown = made_up_image(1024)
@@ -263,8 +252,12 @@ def command_selftest(_arguments):
         ("a symbol DWARF gives no line is charged to its object", parts["lumilang.c"] != 0x200 + 0x4 + 0x10, False),
         ("bss is not flash", "state" in parts, False),
         ("unchanged passes", compare(target, parts, baseline, listed)[0], False),
-        ("growth within tolerance passes", compare(target, made_up_image(200), baseline, listed)[0], False),
-        ("growth within tolerance does not warn", compare(target, made_up_image(200), baseline, listed)[1], False),
+        ("1 B more in one part that is not recorded fails, naming it",
+         [failure for failure in compare(target, made_up_image(1), baseline, listed)[0] if failure.startswith(f"{build_key} grew +1 B")], True),
+        ("200 B more that is not recorded fails, in the total too",
+         [failure for failure in compare(target, made_up_image(200), baseline, listed)[0] if failure.startswith(f"{total_key} grew +200 B")], True),
+        ("growth that is not recorded does not warn", compare(target, made_up_image(200), baseline, listed)[1], False),
+        ("growth that is recorded in the part and the total passes", compare(target, made_up_image(200), recorded, listed)[0], False),
         ("1 KB more in one part fails", compare(target, made_up_image(1024), baseline, listed)[0], True),
         ("a part with no baseline fails", compare(target, parts, {key: baseline[key] for key in baseline if key != build_key}, listed)[0], True),
         ("a saving does not fail", compare(target, parts, saved, listed)[0], False),
@@ -277,11 +270,8 @@ def command_selftest(_arguments):
         ("lowering drops a part no longer linked", [key for key in lowered if key.endswith("/gone.c")], False),
         ("a debug part not listed fails", compare(target, parts, baseline, {})[0], True),
         ("a debug listing for a part not linked warns and does not fail", stale_listing[0] or not stale_listing[1], False),
-        ("a raise without a body line fails", raised_without_reason(raised, baseline, ""), True),
-        ("a raise named in the body passes",
-         raised_without_reason(raised, baseline, f"Budget: {target}/{TOTAL} +4096 B CAP-9 a new screen"), False),
     ]
-    return selftest_result(cases)
+    return selftest_result(cases + record_cases(total_key, baseline[total_key][0], line_of))
 
 
 def main(argv=None):

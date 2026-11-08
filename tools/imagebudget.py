@@ -1,29 +1,36 @@
 #!/usr/bin/env python3
-"""imagebudget - the shipped images' flash and internal RAM, held to a baseline that only falls without a named reason.
+"""imagebudget - the shipped images' flash and internal RAM, held to a baseline that every change to them records.
 
     imagebudget.py measure BUILD_DIR...            the figures of each linked image, read from its panel.map
     imagebudget.py check --built FILE [--base REV --pull N]
                                                    hold the images CI built to benchmarks/image-budget.json
-    imagebudget.py record --why "ID: reason" TARGET/FIGURE=BYTES...
+    imagebudget.py record --why "ID: cause" | unknown [--at SHA] TARGET/FIGURE=BYTES...
                                                    write figures into the baseline (a raise, a saving, a new target)
     imagebudget.py lower --built FILE              write only the savings into the baseline, never a raise
     imagebudget.py selftest                        break each rule on a made-up image and expect a refusal
 
-A figure past its baseline by more than its tolerance fails, so does one the baseline holds that the image no
-longer has, and an image over its slot less 64 KiB; one under it only warns, with the `record` line, and the
-scheduled run on main lowers it (`lower`), so a saving never fails a pull request. A baseline raised in a pull
-request needs a `Budget:` line in its body naming TARGET/FIGURE and a register id. The figures are the linker's
+A figure past its baseline by more than its noise fails, so does one the baseline holds that the image no
+longer has, and an image over its slot less 64 KiB: the noise is what two builds of one tree differ by, none for
+code and RAM, 1 KiB for read-only data (display-fleet#3105), so a change records every byte it adds, and main
+carries no growth no change owns. One under it only warns, with the `record` line, and the scheduled run on main
+lowers it (`lower`), so a saving never fails a pull request. `record` writes the entry's `why` as given plus the
+change from the base's figure, the main commit it was measured at (`--at`, default this branch's merge base) and
+the date; the cause is a register id and what the bytes buy, or `unknown`. A baseline raised in a pull request
+needs a new `why` that carries that change, and past the figure's tolerance (the per-PR line, which stays) a
+`Budget:` line in its body naming TARGET/FIGURE. The figures are the linker's
 own output sections less their alignment fill: flash_code .flash.text; flash_rodata .flash.rodata, .flash.appdesc, .flash.tdata;
 dram_static .dram0.data, .dram0.bss, .noinit; iram_code .iram0.*; image_bytes is panel.bin, held to the slot only
 (signing pads it to 64 KiB steps). @req CAP-7
 """
 import argparse
+import functools
 import json
 import os
 import re
 import subprocess
 import sys
 import tempfile
+import time
 import urllib.error
 import urllib.request
 from pathlib import Path
@@ -42,8 +49,13 @@ SECTIONS = {
     "dram_static": (".dram0.data", ".dram0.bss", ".noinit"),
     "iram_code": (".iram0.text", ".iram0.vectors", ".iram0.data", ".iram0.bss"),
 }
-# read-only data: 1 KiB while a cold and a parked build of one tree differ by ~820 B (display-fleet#3105)
+# the per-PR line: a raise past it needs a `Budget:` line and the owner's go; a smaller one is only recorded
 TOLERANCE = {"flash_code": 256, "flash_rodata": 1024, "dram_static": 32, "iram_code": 32}
+# what two builds of one tree differ by: read-only data moved 4-888 B between runners (display-fleet#3105), the rest not at all
+FIGURE_NOISE = {"flash_code": 0, "flash_rodata": 1024, "dram_static": 0, "iram_code": 0}
+UNKNOWN = "unknown"
+# the tail `record` gives every why: the change from the base, the main commit it was measured at, the date
+RECORDED = re.compile(r"; ([+-]\d+) B \(was (?:\d+|new)\) at [0-9a-f]{7,40}, \d{4}-\d{2}-\d{2}$")
 OUTPUT_SECTION = re.compile(r"^(\.[A-Za-z0-9_.]+)\s+0x[0-9a-f]+\s+0x([0-9a-f]+)", re.M)
 FILL = re.compile(r"^ \*fill\*\s+0x[0-9a-f]+\s+0x([0-9a-f]+)", re.M)
 LOWERED_WHY = "CAP-7: lowered to what the image links, by the scheduled run"
@@ -114,10 +126,10 @@ def compare(target, measured, baseline):
             continue
         base = baseline[key][0]
         rows.append((target, figure, base, value, value - base))
-        if value > base + TOLERANCE[figure]:
-            failures.append(f"{key} grew {value - base:+} B to {value} (tolerance {TOLERANCE[figure]}): "
-                            f"raise it with a reason, or take the growth out")
-        elif value < base - TOLERANCE[figure]:
+        if value > base + FIGURE_NOISE[figure]:
+            failures.append(f"{key} grew {value - base:+} B to {value} and its baseline holds {base}: "
+                            f"record it with its cause, or take the growth out")
+        elif value < base - FIGURE_NOISE[figure]:
             warnings.append(f"{key} shrank {value - base:+} B to {value}: record the saving so it stays saved")
     for key in baseline:
         if key.startswith(target + "/") and key.split("/", 1)[1] not in SECTIONS:
@@ -130,21 +142,93 @@ def budget_lines(body):
     return [line.strip() for line in (body or "").splitlines() if line.strip().lower().startswith("budget:")]
 
 
-def raised_without_reason(baseline, base_baseline, body):
-    """Figures this change raised: each needs a register id in its `why` and a `Budget:` body line naming it."""
+def is_unknown(why):
+    """True for the cause `unknown` as `record` writes it: the word, then `; +N B ...`."""
+    return why.split(";", 1)[0] == UNKNOWN
+
+
+def names_reason(text, known):
+    return any(found in known for found in REGISTER_ID.findall(text))
+
+
+def reason_problem(raised, why, before_why, known):
+    """What is wrong with the `why` of a raise, or None: it is new, names a register id or says `unknown`, and carries the raise."""
+    if why == before_why or not (is_unknown(why) or names_reason(why, known)):
+        return f"its `why` must be new and name a register id, or say `{UNKNOWN}`"
+    recorded = RECORDED.search(why)
+    if not recorded or int(recorded.group(1)) != raised:
+        return "its `why` must carry that raise, the main commit it was measured at and the date: write it with `record`"
+    return None
+
+
+def raised_without_reason(baseline, base_baseline, body, limit):
+    """Figures this change raised: each needs a `why` that `reason_problem` accepts, and past its limit (a function of the key) a `Budget:` body line naming it."""
     known, failures = register_ids(), []
     declared = budget_lines(body)
     for key, (value, why) in sorted(baseline.items()):
         before = base_baseline.get(key)
         if before is None or value <= before[0]:
             continue
-        if not any(found in known for found in REGISTER_ID.findall(why)) or why == before[1]:
-            failures.append(f"{key} raised {value - before[0]:+} B: its `why` must be new and name a register id")
-        named = [line for line in declared if key in line and any(found in known for found in REGISTER_ID.findall(line))]
-        if not named:
-            failures.append(f"{key} raised {value - before[0]:+} B: the PR body needs a line "
-                            f"`Budget: {key} {value - before[0]:+} B <ID> <what it buys>`")
+        raised = value - before[0]
+        problem = reason_problem(raised, why, before[1], known)
+        if problem:
+            failures.append(f"{key} raised {raised:+} B: {problem}")
+        if raised > limit(key) and not any(key in text and (names_reason(text, known) or re.search(rf"\b{UNKNOWN}\b", text))
+                                                      for text in declared):
+            failures.append(f"{key} raised {raised:+} B past its {limit(key)} B line: the PR body needs a line "
+                            f"`Budget: {key} {raised:+} B <ID> <what it buys>`")
     return failures
+
+
+@functools.cache
+def measured_at(at=None, head_ok=False):
+    """The main commit a figure was measured at: `at` as a commit, else this branch's merge base with origin/main, else (the
+    scheduled run, which is on main) HEAD: a branch's own HEAD would read its already edited baseline as the base."""
+    commands = [["rev-parse", "--verify", "--quiet", f"{at}^{{commit}}"]] if at else [["merge-base", "HEAD", "origin/main"]] + (
+        [["rev-parse", "HEAD"]] if head_ok else [])
+    for command in commands:
+        found = subprocess.run(["git", *command], cwd=ROOT, capture_output=True, text=True)
+        if found.returncode == 0 and found.stdout.strip():
+            return found.stdout.strip()
+    raise Refused(f"cannot name the main commit the figures were measured at ({at or 'not a git checkout'}): pass --at SHA")
+
+
+def attributed(why, before, value, at):
+    """why with the change it records, the main commit it was measured at and the date: `ID: cause; +24 B (was 5200) at 09e56b35, 2026-11-07`."""
+    return (f"{why}; {value - (before or 0):+} B (was {'new' if before is None else before}) at {at[:8]}, "
+            f"{time.strftime('%Y-%m-%d', time.gmtime())}")
+
+
+def check_why(why):
+    if why != UNKNOWN and not names_reason(why, register_ids()):
+        raise Refused(f"--why must name a register id that requirements.yml holds, or be `{UNKNOWN}`: {why!r}")
+
+
+def held_at(at, path):
+    """The figures the baseline at `path` holds at the main commit `at`, which a record measures its change from; {} where it has none."""
+    return base_baseline_at(at, Path(path).relative_to(ROOT).as_posix()) or {}
+
+
+def record_assignments(arguments, path, figures, limit, shape):
+    """The TARGET/NAME=BYTES words of a census `record` into figures; 0 removes a figure the image no longer links."""
+    at = measured_at(arguments.at)
+    held = held_at(at, path)
+    for assignment in arguments.figures:
+        key, _, value = assignment.partition("=")
+        if "/" not in key or not value.isdigit():
+            raise Refused(f"{assignment}: not {shape}=BYTES")
+        if int(value) == 0:
+            figures.pop(key, None)
+        else:
+            record_figure(figures, key, int(value), arguments.why, limit, held.get(key, [None])[0], at)
+
+
+def record_figure(figures, key, value, why, limit, held, at):
+    """figures[key] = [value, why with its change]; held is the figure at the base (None: new).
+    A raise past its limit prints the `Budget:` line the PR body needs."""
+    figures[key] = [value, attributed(why, held, value, at)]
+    if held is not None and value - held > limit(key):
+        print(f"Budget: {key} {value - held:+} B {why}")
 
 
 def summary(rows):
@@ -197,13 +281,26 @@ def command_measure(arguments):
 
 
 def moved_figures(target, rows):
-    """TARGET/FIGURE=BYTES for each figure the baseline lacks or that moved past its tolerance."""
+    """TARGET/FIGURE=BYTES for each figure the baseline lacks or that moved past its noise."""
     return [f"{target}/{figure}={value}" for (_, figure, _, value, delta) in rows
-            if figure != "image_bytes" and (delta is None or abs(delta) > TOLERANCE[figure])]
+            if figure != "image_bytes" and (delta is None or abs(delta) > FIGURE_NOISE[figure])]
 
 
-def raises_unnamed(arguments, baseline, path="benchmarks/image-budget.json"):
-    """The rule on raises, against the base's baseline; the body is read only when something was raised."""
+def body_of(arguments):
+    """The pull request's body: the --body file, or the live body of --pull."""
+    return Path(arguments.body).read_text() if arguments.body else pull_request_body(arguments.pull) if arguments.pull else ""
+
+
+def warn_unknown(baseline, raised):
+    """One warning for the raises whose cause is `unknown`: a change nobody owns is said, not passed."""
+    unknown = [key for key in raised if is_unknown(baseline[key][1])]
+    if unknown:
+        print(f"::warning::{len(unknown)} figure(s) raised by an unknown cause, {sum(raised[key] for key in unknown):+} B: "
+              f"{', '.join(unknown[:5])}{' ...' if len(unknown) > 5 else ''}")
+
+
+def raises_unnamed(arguments, baseline, limit, path="benchmarks/image-budget.json"):
+    """The rule on raises, against the base's baseline; the body is read only when something past `limit` was raised."""
     onto = merged_onto(arguments.base)
     if onto != arguments.base:
         print(f"::notice::raises are counted from {onto[:12]}, the main this merge commit was built on, not the event's "
@@ -211,13 +308,10 @@ def raises_unnamed(arguments, baseline, path="benchmarks/image-budget.json"):
     base = base_baseline_at(onto, path)
     if base is None:
         return []
-    raised = [key for key, (value, _) in baseline.items() if key in base and value > base[key][0]]
-    body = ""
-    if raised and arguments.body:
-        body = Path(arguments.body).read_text()
-    elif raised and arguments.pull:
-        body = pull_request_body(arguments.pull)
-    return raised_without_reason(baseline, base, body)
+    raised = {key: value - base[key][0] for key, (value, _) in baseline.items() if key in base and value > base[key][0]}
+    warn_unknown(baseline, raised)
+    past = any(by > limit(key) for key, by in raised.items())
+    return raised_without_reason(baseline, base, body_of(arguments) if past else "", limit)
 
 
 def publish(table, failures, moved, heading, tool, step_table=None, warnings=()):
@@ -233,8 +327,8 @@ def publish(table, failures, moved, heading, tool, step_table=None, warnings=())
     for warning in warnings:
         print(f"::warning::{warning}")
     if moved:
-        print(f"record what moved, with the requirement it serves:\n  python3 tools/{tool} record "
-              f"--why \"<ID>: <what it buys>\" {' '.join(moved)}")
+        print(f"record what moved, with its cause (a register id and what it buys, or unknown):\n  python3 tools/{tool} record "
+              f"--why \"<ID>: <cause>\" {' '.join(moved)}")
 
 
 def report(rows, failures, moved, warnings):
@@ -262,15 +356,22 @@ def command_check(arguments):
     known_targets = json.loads(TARGETS.read_text())["targets"]
     failures += [f"{key} names a target plugin/targets.json no longer has: remove it by hand, with a reason"
                  for key in baseline if key.split("/", 1)[0] not in known_targets]
-    failures += raises_unnamed(arguments, baseline)
+    failures += raises_unnamed(arguments, baseline, line_of)
     report(rows, failures, moved, warnings)
     return 1 if failures else 0
 
 
+def line_of(key):
+    """The per-PR line of a TARGET/FIGURE key."""
+    return TOLERANCE[key.rsplit("/", 1)[1]]
+
+
 def lower_figures(target, rows, baseline):
-    """The baseline with each figure that fell past its tolerance set to what the image links; nothing else moves."""
-    return {**baseline, **{f"{target}/{figure}": [value, LOWERED_WHY] for _, figure, _, value, delta in rows
-                           if figure != "image_bytes" and delta is not None and delta < -TOLERANCE[figure]}}
+    """The baseline with each figure that fell past its noise set to what the image links; nothing else moves."""
+    at = measured_at(head_ok=True)
+    return {**baseline, **{f"{target}/{figure}": [value, attributed(LOWERED_WHY, base, value, at)]
+                           for _, figure, base, value, delta in rows
+                           if figure != "image_bytes" and delta is not None and delta < -FIGURE_NOISE[figure]}}
 
 
 def command_lower(arguments):
@@ -282,19 +383,16 @@ def command_lower(arguments):
 
 
 def command_record(arguments):
-    known = register_ids()
-    if not any(found in known for found in REGISTER_ID.findall(arguments.why)):
-        raise Refused(f"--why must name a register id that requirements.yml holds: {arguments.why!r}")
+    check_why(arguments.why)
+    at = measured_at(arguments.at)
+    held = held_at(at, BASELINE)
     figures = load_baseline() if BASELINE.exists() else {}
     for assignment in arguments.figures:
         key, _, value = assignment.partition("=")
         target, _, figure = key.partition("/")
-        if figure not in SECTIONS or target not in json.loads(TARGETS.read_text())["targets"]:
-            raise Refused(f"{key}: not TARGET/FIGURE with FIGURE one of {', '.join(SECTIONS)}")
-        before = figures.get(key, [None])[0]
-        figures[key] = [int(value), arguments.why]
-        if before is not None and int(value) > before:
-            print(f"Budget: {key} {int(value) - before:+} B {arguments.why}")
+        if figure not in SECTIONS or target not in json.loads(TARGETS.read_text())["targets"] or not value.isdigit():
+            raise Refused(f"{assignment}: not TARGET/FIGURE=BYTES with FIGURE one of {', '.join(SECTIONS)}")
+        record_figure(figures, key, int(value), arguments.why, line_of, held.get(key, [None])[0], at)
     write_baseline(figures)
     return 0
 
@@ -319,14 +417,17 @@ def command_selftest(_arguments):
 
     cases = [
         ("unchanged passes", failures_for()[0], False),
-        ("growth within tolerance passes", failures_for(code=0x100000 + 200)[0], False),
+        ("1 B of code that is not recorded fails", failures_for(code=0x100000 + 1)[0], True),
+        ("200 B of code that is not recorded fails", failures_for(code=0x100000 + 200)[0], True),
+        ("1 B of static DRAM that is not recorded fails", failures_for(bss=0x8000 + 1)[0], True),
+        ("read-only data inside its noise passes", failures_for(rodata=0x80000 + 1000)[0], False),
         ("the same content with other alignment fill passes", failures_for(fill=0x400)[0], False),
         ("1 KB of code fails", failures_for(code=0x100000 + 1024)[0], True),
         ("2 KB of read-only data fails", failures_for(rodata=0x80000 + 2048)[0], True),
         ("64 B of static DRAM fails", failures_for(bss=0x8000 + 64)[0], True),
         ("a saving does not fail", failures_for(code=0x100000 - 4096)[0], False),
         ("a saving warns", not failures_for(code=0x100000 - 4096)[1], False),
-        ("growth within tolerance does not warn", failures_for(code=0x100000 + 200)[1], False),
+        ("a saving of 1 B warns", not failures_for(code=0x100000 - 1)[1], False),
         ("a saving of code next to growth of data still fails", failures_for(code=0x100000 - 4096, rodata=0x80000 + 2048)[0], True),
         ("a saving of data next to growth of code still fails", failures_for(rodata=0x80000 - 4096, code=0x100000 + 1024)[0], True),
     ]
@@ -339,14 +440,32 @@ def command_selftest(_arguments):
     cases.append(("lowering leaves no saving to warn of", compare(target, mixed, lowered)[1], False))
     cases.append(("lowering never raises a figure", [key for key in lowered if lowered[key][0] > baseline[key][0]], False))
     cases.append(("lowering leaves growth failing", not compare(target, mixed, lowered)[0], False))
-    raised = {**baseline, f"{target}/flash_code": [figures["flash_code"] + 4096, "CAP-7: a new screen"]}
-    cases.append(("a raise without a body line fails", raised_without_reason(raised, baseline, ""), True))
-    cases.append(("a raise with no new why fails",
-                  raised_without_reason({**raised, f"{target}/flash_code": [raised[f"{target}/flash_code"][0], "CAP-7: selftest"]},
-                                        baseline, f"Budget: {target}/flash_code +4096 B CAP-7"), True))
-    cases.append(("a raise named in the body passes",
-                  raised_without_reason(raised, baseline, f"Budget: {target}/flash_code +4096 B CAP-7 a new screen"), False))
-    return selftest_result(cases)
+    return selftest_result(cases + record_cases(f"{target}/flash_code", figures["flash_code"], line_of))
+
+
+def record_cases(key, held, limit):
+    """The cases of the rules on a raise of one figure the baseline holds as `held`, the same in each census and the budget."""
+    base = {key: [held, "CAP-7: selftest"]}
+    line = limit(key)
+
+    def raised(by, why="CAP-7: a new screen"):
+        return {key: [held + by, attributed(why, held, held + by, "0123456789abcdef")]}
+
+    body = f"Budget: {key} {line + 1:+} B CAP-7 a new screen"
+    return [
+        ("a raise under its line that records its change needs no body line", raised_without_reason(raised(1), base, "", limit), False),
+        ("a raise past its line without a body line fails", raised_without_reason(raised(line + 1), base, "", limit), True),
+        ("a raise past its line named in the body passes", raised_without_reason(raised(line + 1), base, body, limit), False),
+        ("a raise with no new why fails", raised_without_reason({key: [held + 1, base[key][1]]}, base, "", limit), True),
+        ("a raise whose why does not carry its change fails",
+         raised_without_reason({key: [held + 1, "CAP-7: a new screen"]}, base, "", limit), True),
+        ("a raise whose why carries another change fails",
+         raised_without_reason({key: [held + 2, raised(1)[key][1]]}, base, "", limit), True),
+        ("a raise of unknown cause that records its change passes", raised_without_reason(raised(1, UNKNOWN), base, "", limit), False),
+        ("a raise whose why names no register id and is not unknown fails", raised_without_reason(raised(1, "a new screen"), base, "", limit), True),
+        ("a raise whose why only mentions the word unknown fails", raised_without_reason(raised(1, "a crash, cause unknown"), base, "", limit), True),
+        ("a saving needs no reason", raised_without_reason({key: [held - 1, "CAP-7: selftest"]}, base, "", limit), False),
+    ]
 
 
 def selftest_result(cases):
@@ -366,7 +485,8 @@ def budget_commands(parser, check, record, lower, selftest, figure):
     check_parser.add_argument("--body", help="a file holding the pull request's body, instead of --pull")
     check_parser.set_defaults(run=check)
     record_parser = commands.add_parser("record", help="write figures into the baseline")
-    record_parser.add_argument("--why", required=True, help='"<register id>: what the bytes buy"')
+    record_parser.add_argument("--why", required=True, help='"<register id>: the cause, what the bytes buy", or unknown')
+    record_parser.add_argument("--at", help="the main commit the figures were measured at (default: this branch's merge base with origin/main)")
     record_parser.add_argument("figures", nargs="+", metavar=figure)
     record_parser.set_defaults(run=record)
     lower_parser = commands.add_parser("lower", help="write only the savings into the baseline, never a raise")

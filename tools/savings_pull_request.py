@@ -21,7 +21,7 @@ def run(*command, environment=None):
     return subprocess.run(command, check=True, text=True, capture_output=True, env=environment).stdout.strip()
 
 
-BODY = "Figures below their baselines past the tolerance, lowered by `lower`; none rises (CI-40)."
+BODY = "Figures below their baselines, lowered by `lower`; none rises (CI-40)."
 
 
 def main(argv=None):

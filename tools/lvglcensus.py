@@ -1,11 +1,11 @@
 #!/usr/bin/env python3
-"""lvglcensus - the LVGL each shipped image links, per module, held to a baseline that only rises with a named reason.
+"""lvglcensus - the LVGL each shipped image links, per module, held to a baseline that every change to it records.
 
     lvglcensus.py measure BUILD_DIR... [--json]   LVGL flash per module, what of it a caller outside LVGL reaches,
                                                   and the switch that drops each dead module
     lvglcensus.py check --built FILE [--base REV --pull N | --body FILE]
                                                   hold the images CI built to benchmarks/lvgl-usage.json
-    lvglcensus.py record --why "ID: reason" TARGET/MODULE=BYTES...
+    lvglcensus.py record --why "ID: cause" | unknown [--at SHA] TARGET/MODULE=BYTES...
                                                   write figures into the baseline (a raise, a saving, a new module;
                                                   0 removes a module no longer linked)
     lvglcensus.py lower --built FILE              write only the savings into the baseline, never a raise
@@ -17,8 +17,9 @@ falls in one module. A section is used when a linked section outside LVGL reache
 followed, since comparing a pointer needs nothing behind it. The rest is dead: the baseline's "dead" names each
 module holding any with a reason per image, or the check fails. A module the baseline's "refused" names (a widget or
 monitor the panel replaced) fails any image that links a byte of it. A module or the total past its baseline
-by more than 256 B fails; one under it, or no longer linked, only warns, and the scheduled run on main lowers it
-(`lower`). A raise needs a `Budget:` line as imagebudget's does.
+by any byte fails (two builds of one tree link the same LVGL), so a change records what it adds with `record`, which
+writes its cause, the change, the main commit and the date as imagebudget's does; one under it, or no longer linked,
+only warns, and the scheduled run on main lowers it (`lower`). A raise past 256 B needs a `Budget:` line as imagebudget's does.
 @req CAP-8
 """
 import argparse
@@ -33,15 +34,16 @@ import sys
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from imagebudget import (REGISTER_ID, Refused, budget_commands, built_targets, publish,  # noqa: E402
-                         raised_without_reason, raises_unnamed, register_ids, run_command, selftest_result)
+from imagebudget import (Refused, attributed, budget_commands, built_targets, check_why, measured_at,  # noqa: E402
+                         publish, raises_unnamed, record_assignments, record_cases, run_command, selftest_result)
 
 ROOT = Path(__file__).resolve().parent.parent
 BASELINE = ROOT / "benchmarks" / "lvgl-usage.json"
 SETS = ROOT / "panel" / "sets"
 LVGL_ARCHIVE = "liblvgl__lvgl.a"
 LVGL_OBJECTS = "__idf_lvgl__lvgl.dir"
-TOLERANCE = 256
+TOLERANCE = 256   # the per-PR line: a raise past it needs a `Budget:` line
+NOISE = 0         # two builds of one tree link the same bytes (the same figures on four runs of commits that change no firmware)
 TOTAL = "total"
 LOWERED_WHY = "CAP-8: lowered to what the image links, by the scheduled run"
 NOT_ALLOCATED = re.compile(r"^\.(debug|comment|note|riscv\.attributes|xtensa\.info|xt\.|stab)")
@@ -100,6 +102,11 @@ MODULES = [
     (r"lv_init", "init", None),
     (r"main/lvhook/", "panel-hook", None),
 ]
+
+
+def line_of(_key):
+    """The per-PR line of a figure: the same for every module, part and total."""
+    return TOLERANCE
 
 
 def module_of(source):
@@ -449,10 +456,10 @@ def compare(target, modules, baseline, dead_listed, refused=None):
             continue
         base = baseline[key][0]
         rows.append((key, base, value, value - base, dead))
-        if value > base + TOLERANCE:
-            failures.append(f"{key} grew {value - base:+} B to {value} (tolerance {TOLERANCE}): "
-                            f"raise it with a reason, or take the growth out")
-        elif value < base - TOLERANCE:
+        if value > base + NOISE:
+            failures.append(f"{key} grew {value - base:+} B to {value} and its baseline holds {base}: "
+                            f"record it with its cause, or take the growth out")
+        elif value < base - NOISE:
             warnings.append(f"{key} shrank {value - base:+} B to {value}: record the saving so it stays saved")
     warnings += [f"{key} is in the baseline and no longer linked: record it as 0, which removes it"
                  for key in gone_modules(target, baseline, modules)]
@@ -510,7 +517,7 @@ def summary(rows):
 
 
 def report(rows, failures, moved, warnings):
-    shown = [row for row in rows if row[0].endswith("/" + TOTAL) or row[3] is None or abs(row[3]) > TOLERANCE or row[4]]
+    shown = [row for row in rows if row[0].endswith("/" + TOTAL) or row[3] is None or abs(row[3]) > NOISE or row[4]]
     publish(summary(rows), failures, moved, "LVGL linked against the baseline (CAP-8): totals, modules moved or dead",
             "lvglcensus.py", summary(shown), warnings)
 
@@ -534,7 +541,7 @@ def command_check(arguments):
     baseline, dead_listed, refused = load_baseline()
     failures, warnings, rows, moved = check_built(arguments.built, measure, functools.partial(compare, refused=refused),
                                                   baseline, dead_listed)
-    failures += raises_unnamed(arguments, baseline, BASELINE.relative_to(ROOT).as_posix())
+    failures += raises_unnamed(arguments, baseline, line_of, BASELINE.relative_to(ROOT).as_posix())
     report(rows, failures, moved, warnings)
     return 1 if failures else 0
 
@@ -547,7 +554,7 @@ def check_built(built_file, measure_image, compare_image, baseline, listed):
         failures += target_failures
         warnings += target_warnings
         rows += target_rows
-        moved += [f"{key}={value}" for key, _, value, delta, _ in target_rows if delta is None or abs(delta) > TOLERANCE]
+        moved += [f"{key}={value}" for key, _, value, delta, _ in target_rows if delta is None or abs(delta) > NOISE]
         moved += [f"{key}=0" for key in gone_modules(target, baseline, measured)]
     return failures, warnings, rows, moved
 
@@ -560,10 +567,11 @@ def measure_built(built_file, measure_image=measure):
 
 
 def lower_figures(target, rows, modules, baseline, why=LOWERED_WHY):
-    """The baseline with each figure that fell past its tolerance set to what the image links and each module no
+    """The baseline with each figure that fell set to what the image links and each module no
     longer linked dropped; nothing else moves."""
-    lowered = {**baseline, **{key: [value, why] for key, _, value, delta, _ in rows
-                              if delta is not None and delta < -TOLERANCE}}
+    at = measured_at(head_ok=True)
+    lowered = {**baseline, **{key: [value, attributed(why, base, value, at)] for key, base, value, delta, _ in rows
+                              if delta is not None and delta < -NOISE}}
     for key in gone_modules(target, baseline, modules):
         del lowered[key]
     return lowered
@@ -580,20 +588,9 @@ def command_lower(arguments):
 
 
 def command_record(arguments):
-    if not any(found in register_ids() for found in REGISTER_ID.findall(arguments.why)):
-        raise Refused(f"--why must name a register id that requirements.yml holds: {arguments.why!r}")
+    check_why(arguments.why)
     figures, dead, refused = load_baseline() if BASELINE.exists() else ({}, {}, {})
-    for assignment in arguments.figures:
-        key, _, value = assignment.partition("=")
-        if "/" not in key or not value.isdigit():
-            raise Refused(f"{assignment}: not TARGET/MODULE=BYTES")
-        before = figures.get(key, [None])[0]
-        if int(value) == 0:
-            figures.pop(key, None)
-            continue
-        figures[key] = [int(value), arguments.why]
-        if before is not None and int(value) > before:
-            print(f"Budget: {key} {int(value) - before:+} B {arguments.why}")
+    record_assignments(arguments, BASELINE, figures, line_of, "TARGET/MODULE")
     write_baseline(figures, dead, refused)
     return 0
 
@@ -647,7 +644,6 @@ def command_selftest(_arguments):
     listed = {f"{target}/widget-textarea": "CAP-8: selftest"}
     textarea = modules.get("widget-textarea", {})
     grown = {**modules, "widget-label": {**modules["widget-label"], "flash": modules["widget-label"]["flash"] + 1024}}
-    raised = {**baseline, f"{target}/{TOTAL}": [baseline[f"{target}/{TOTAL}"][0] + 4096, "CAP-8: a new screen"]}
     label = modules["widget-label"]
     saved = {**modules, "widget-label": {**label, "flash": label["flash"] - 1024}}
     grown_textarea = {"widget-textarea": {**textarea, "flash": textarea["flash"] + 1024}}
@@ -678,11 +674,21 @@ def command_selftest(_arguments):
          compare(target, modules, baseline, listed, {"widget-arc": "UI-124: selftest"})[0], False),
         ("a listed dead module a caller now reaches fails",
          compare(target, made_up_image(textarea_called=True), baseline, listed)[0], True),
-        ("a raise without a body line fails", raised_without_reason(raised, baseline, ""), True),
-        ("a raise named in the body passes",
-         raised_without_reason(raised, baseline, f"Budget: {target}/{TOTAL} +4096 B CAP-8 a new screen"), False),
     ]
-    return selftest_result(cases)
+    return selftest_result(cases + growth_cases(target, modules, baseline, listed)
+                           + record_cases(f"{target}/{TOTAL}", baseline[f"{target}/{TOTAL}"][0], line_of))
+
+
+def growth_cases(target, modules, baseline, listed):
+    """One byte more in one module: refused until recorded, naming the module, passing once its figure and the total hold it."""
+    label = modules["widget-label"]
+    one_more = {**modules, "widget-label": {**label, "flash": label["flash"] + 1}}
+    recorded = {**baseline, **{key: [baseline[key][0] + 1, "CAP-8: selftest"] for key in baseline
+                               if key.endswith(("/widget-label", "/" + TOTAL))}}
+    return [("1 B more in one module that is not recorded fails, naming it",
+             [failure for failure in compare(target, one_more, baseline, listed)[0]
+              if failure.startswith(f"{target}/widget-label grew +1 B")], True),
+            ("1 B more that is recorded passes", compare(target, one_more, recorded, listed)[0], False)]
 
 
 def main(argv=None):
