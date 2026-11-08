@@ -476,20 +476,15 @@ static void mem_at(const char *tag)
     fflush(stdout);
 }
 
-/* The lumiexpr interning pool (UI-44 part 2) at a named moment - a SEPARATE
- * heap from mem_at()'s own LV_MEM (lumiexpr_t's mallocs land on the general
- * heap, not LVGL's widget pool), so it needs its own print rather than
- * folding into @@MEM. plugin/host/render/test_expr_pool_dedup.py is what
- * reads this. */
-static void expr_pool_at(const char *ref, const char *tag)
+/* The line point compiles the documents up hold (UI-44) at a named moment, and those of `source`: general heap, not the
+ * LVGL pool @@MEM reports. plugin/host/render/test_expr_pool_dedup.py reads it. */
+static void expr_compiles_at(const char *source, const char *tag)
 {
     if (!MEASURED()) return;
-    printf("@@EXPRPOOL {\"tag\":\"%s\",\"entries\":%d}\n",
-           tag, lumilang_expr_pool_debug_count());
-    if (ref) {
-        printf("@@EXPRPOOLREF {\"tag\":\"%s\",\"src\":\"%s\",\"refcount\":%u}\n",
-               tag, ref,
-               (unsigned) lumilang_expr_pool_debug_refcount(ref, (unsigned) strlen(ref)));
+    printf("@@EXPRS {\"tag\":\"%s\",\"entries\":%d}\n", tag, lumilang_expr_debug_count());
+    if (source) {
+        printf("@@EXPRREF {\"tag\":\"%s\",\"src\":\"%s\",\"compiles\":%d}\n", tag, source,
+               lumilang_expr_debug_compiles_of(source, (unsigned) strlen(source)));
     }
     fflush(stdout);
 }
@@ -726,7 +721,7 @@ typedef struct {
     const char *again2_state;
     int again2_ms;
     int anim_count;
-    const char *expr_pool_ref;
+    const char *expr_ref;
     const char *flow_state_id;
     int bracket_ms;
     int partial;
@@ -859,7 +854,7 @@ static int parse_anim_arg(int argc, char **argv, int *i, render_opts_t *o)
     if (!strcmp(a, "--again2-state") && *i + 1 < argc) { o->again2_state = argv[++*i]; return 1; }
     if (!strcmp(a, "--again2-ms") && *i + 1 < argc)    { o->again2_ms = atoi(argv[++*i]); return 1; }
     if (!strcmp(a, "--anim-count"))                    { o->anim_count = 1; return 1; }
-    if (!strcmp(a, "--expr-pool-ref") && *i + 1 < argc) { o->expr_pool_ref = argv[++*i]; return 1; }
+    if (!strcmp(a, "--expr-ref") && *i + 1 < argc) { o->expr_ref = argv[++*i]; return 1; }
     if (!strcmp(a, "--flow-state") && *i + 1 < argc) { o->flow_state_id = argv[++*i]; return 1; }
     if (!strcmp(a, "--bracket-ms") && *i + 1 < argc)   { o->bracket_ms = atoi(argv[++*i]); return 1; }
     return 0;
@@ -1293,7 +1288,7 @@ static int open_screen(render_opts_t *o)
         heap_print();
         printf("}\n");
         mem_at("open");
-        expr_pool_at(o->expr_pool_ref, "open");
+        expr_compiles_at(o->expr_ref, "open");
         return rep.nodes;
     }
     hp_boot();
@@ -1306,7 +1301,7 @@ static int open_screen(render_opts_t *o)
     for (int i = 0; i < o->n_emits; i++) { hp_emit(o->emits[i]); hp_tick(); }
     if (o->state) plug_refresh(o->state);
     mem_at("open");
-    expr_pool_at(o->expr_pool_ref, "open");
+    expr_compiles_at(o->expr_ref, "open");
     return -1;
 }
 
@@ -1395,14 +1390,14 @@ static void do_again(const render_opts_t *o, int first_nodes)
                now && now->nodes == first_nodes ? "true" : "false",
                now ? now->nodes : -1);
         mem_at("refused");
-        expr_pool_at(o->expr_pool_ref, "refused");
+        expr_compiles_at(o->expr_ref, "refused");
         return;
     }
     printf("@@AGAIN {\"rebuilt\":%s,\"state_changed\":%s}\n",
            lv_screen_active() == before ? "false" : "true",
            o->again_state || o->again_patch ? "true" : "false");
     mem_at("again");
-    expr_pool_at(o->expr_pool_ref, "again");
+    expr_compiles_at(o->expr_ref, "again");
     if (o->anim_count) {
         printf("@@ANIM {\"after\":\"again\",\"running\":%u}\n",
                (unsigned) lv_anim_count_running());

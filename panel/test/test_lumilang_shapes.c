@@ -212,18 +212,18 @@ static void a_replaced_document_gives_back_its_expressions(void)
     lumilang_report_t rep;
     world();
     render("{\"lumilang\":1,\"root\":{\"type\":\"box\"}}", NULL, &rep);
-    int p0 = lumilang_expr_pool_debug_count(), n0 = lumilang_value_debug_keys_live();
+    int p0 = lumilang_expr_debug_count(), n0 = lumilang_value_debug_keys_live();
     render(EXPR_DOC("58"), "{\"y\":10}", &rep);
-    int p1 = lumilang_expr_pool_debug_count(), n = lumilang_value_debug_keys_live();
-    start("one document: two pool entries for three coordinates and one name");
-    if (p1 - p0 != 2 || n - n0 != 1) broke("pool %d, names %d", p1 - p0, n - n0);
+    int p1 = lumilang_expr_debug_count(), n = lumilang_value_debug_keys_live();
+    start("one document: two line compiles for three coordinates and one name");
+    if (p1 - p0 != 2 || n - n0 != 1) broke("compiles %d, names %d", p1 - p0, n - n0);
     else passed();
     render(EXPR_DOC("61"), "{\"y\":10}", &rep);
     render(EXPR_DOC("58"), "{\"y\":20}", &rep);
     render("{\"lumilang\":1,\"root\":{\"type\":\"box\"}}", NULL, &rep);
     n = lumilang_value_debug_keys_live();
     start("three replacements later, an empty screen holds no entry or name");
-    if (lumilang_expr_pool_debug_count() != p0 || n != n0) broke("pool %d, names %d left", lumilang_expr_pool_debug_count() - p0, n - n0);
+    if (lumilang_expr_debug_count() != p0 || n != n0) broke("compiles %d, names %d left", lumilang_expr_debug_count() - p0, n - n0);
     else passed();
 }
 
@@ -484,7 +484,6 @@ static const char *DOC_TWIN_TEXTS =
 static void one_compile_per_text(void)
 {
     lumilang_report_t rep;
-    int texts, nodes;
     world();
     render(DOC_TWIN_TEXTS, NULL, &rep);
     lv_obj_update_layout(lv_screen_active());
@@ -493,15 +492,14 @@ static void one_compile_per_text(void)
     int drawn_a = lvmock_rect_draws();
     if (b) lvmock_fire_draw(b);
     int drawn_b = lvmock_rect_draws();
-    lumilang_scope_debug_compiles(&texts, &nodes);
+    int texts = lumilang_scope_debug_compiles();
     start("four template nodes read two texts: two compiles, each instance draws both boxes");
-    if (texts != 2 || nodes != 4 || drawn_a != 2 || drawn_b != 2)
-        broke("%d compiles for %d nodes, a drew %d, b drew %d", texts, nodes, drawn_a, drawn_b);
+    if (texts != 2 || drawn_a != 2 || drawn_b != 2) broke("%d compiles, a drew %d, b drew %d", texts, drawn_a, drawn_b);
     else passed();
     render("{\"lumilang\":1,\"root\":{\"type\":\"box\"}}", NULL, &rep);
-    lumilang_scope_debug_compiles(&texts, &nodes);
+    texts = lumilang_scope_debug_compiles();
     start("a document with no expression, after it, holds no compile");
-    if (texts || nodes) broke("%d compiles, %d nodes left", texts, nodes);
+    if (texts) broke("%d compiles left", texts);
     else passed();
 }
 
@@ -959,26 +957,27 @@ static void turned_records_project_once(void)
     else passed();
 }
 
-/* Pool entries compared building many_points(n), per coordinate. */
-static double pool_probes(int n)
+/* Compiles compared building many_points(n), per coordinate. */
+static double compile_probes(int n)
 {
     lumilang_report_t rep;
     char *d = many_points(n);
-    uint32_t p0 = lumilang_expr_pool_debug_probes();
+    uint32_t p0 = lumilang_expr_debug_probes();
     world();
     render(d, "{\"k\":1}", &rep);
-    uint32_t got = lumilang_expr_pool_debug_probes() - p0;
+    uint32_t got = lumilang_expr_debug_probes() - p0;
     world();
     free(d);
     return (double) got / n;
 }
 
-/* @req UI-44: interning a point expression costs the same however many the pool holds (#1649). */
-static void a_pool_lookup_does_not_grow_with_the_pool(void)
+/* @req UI-44: a point expression's compile is found by a binary search, not a walk of the table: 1000 coordinates compare
+ * about log2(1000) compiles each, 64 about log2(64) (#1649). */
+static void a_compile_lookup_grows_with_the_logarithm(void)
 {
-    double small = pool_probes(64), large = pool_probes(1000);
-    start("1000 distinct coordinates compare about as many pool entries each as 64 do");
-    if (large > small + 2 || large > 8) broke("%.1f entries compared each for 1000, %.1f for 64", large, small);
+    double small = compile_probes(64), large = compile_probes(1000);
+    start("each coordinate compares at most two binary searches of compiles: 20 for 1000, 12 for 64");
+    if (large > 20.0 || small > 12.0) broke("%.1f compiles compared each for 1000, %.1f for 64", large, small);
     else passed();
 }
 
@@ -1727,7 +1726,7 @@ int main(void)
     repeat_instances_share_a_resolution();
     a_class_costs_the_same_anywhere_in_the_table();
     a_class_named_like_a_word_applies();
-    a_pool_lookup_does_not_grow_with_the_pool();
+    a_compile_lookup_grows_with_the_logarithm();
     a_patched_number_is_parsed_once();
     a_shared_turn_is_computed_once();
     turned_records_project_once();

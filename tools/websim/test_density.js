@@ -1,8 +1,8 @@
 /* A --density 2 frame carries no figure that claims to be a panel's.
  *
  * At d=2 the frame is 4x the pixels and the faces 2x, so render-2x.wasm leaves
- * out the renderer's heap (`@@LUMILANG heap_*`), pool (`@@MEM`), expression pool
- * (`@@EXPRPOOL*`) and theme timing (`@@THEME host_us`) rather than print them
+ * out the renderer's heap (`@@LUMILANG heap_*`), pool (`@@MEM`), expression compiles
+ * (`@@EXPRS`, `@@EXPRREF`) and theme timing (`@@THEME host_us`) rather than print them
  * wrong; at d=1 it prints every one. It is also current: a g.uptime example turns at d=2. render.wasm and its metered twin (MEA-3)
  * are built without LUMILANG_DENSITY and refuse --density 2.
  *
@@ -37,7 +37,7 @@ const doc = readFileSync(join(ex, "espresso.lumi.json"));
 const state = readFileSync(join(ex, "espresso.state.json"), "utf8");
 const theme = JSON.stringify({ seed: "#03a9f4", mode: "dark" });
 const argv = (d) => ["--size", "320x240", "--dpi", "167", ...(d === 2 ? ["--density", "2"] : []), "--no-tree",
-    "--doc", "/doc.lumi.json", "--state", state, "--expr-pool-ref", "x",
+    "--doc", "/doc.lumi.json", "--state", state, "--expr-ref", "x",
     "--theme-msg", theme, "--raw", "/f"];
 
 const fail = [];
@@ -49,13 +49,13 @@ function figures(stdout) {
     for (const line of stdout.split("\n")) {
         const m = line.match(/^@@(\w+) (.*)$/);
         if (!m) continue;
-        if (["MEM", "EXPRPOOL", "EXPRPOOLREF", "REDRAW"].includes(m[1])) seen.add(`@@${m[1]}`);
+        if (["MEM", "EXPRS", "EXPRREF", "REDRAW"].includes(m[1])) seen.add(`@@${m[1]}`);
         for (const f of ["heap_peak", "heap_live", "host_us", "build_us"])
             if (m[2].includes(`"${f}"`)) seen.add(`@@${m[1]} ${f}`);
     }
     return seen;
 }
-const WANT = ["@@MEM", "@@EXPRPOOL", "@@EXPRPOOLREF", "@@LUMILANG heap_peak", "@@LUMILANG heap_live", "@@THEME host_us"];
+const WANT = ["@@MEM", "@@EXPRS", "@@EXPRREF", "@@LUMILANG heap_peak", "@@LUMILANG heap_live", "@@THEME host_us"];
 
 const files = () => new Map([["doc.lumi.json", doc]]);
 for (const d of [1, 2]) {

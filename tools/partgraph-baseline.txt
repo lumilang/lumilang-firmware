@@ -14,7 +14,6 @@ forward: focus_want
 forward: lumip_patch
 forward: fresh_gone_cb
 forward: lumis_counted
-forward: lumis_expr_compile_new
 forward: lumis_param
 forward: lumis_prefix
 forward: lumis_state

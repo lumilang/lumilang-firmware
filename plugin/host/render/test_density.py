@@ -119,7 +119,7 @@ class Tally:
         return not self.fails
 
 
-FIGURES = ("@@MEM ", "@@EXPRPOOL ", "@@EXPRPOOLREF ", "@@REDRAW ", '"host_us"')
+FIGURES = ("@@MEM ", "@@EXPRS ", "@@EXPRREF ", "@@REDRAW ", '"host_us"')
 
 
 def figures(exe, twice):
@@ -127,7 +127,7 @@ def figures(exe, twice):
     ex = ROOT / "lumilang" / "examples" / "espresso"
     theme = json.dumps({"seed": "#03a9f4", "mode": "dark"})
     bad = []
-    args = ["--no-tree", "--redraw", "--expr-pool-ref", "x", "--theme-msg", theme]
+    args = ["--no-tree", "--redraw", "--expr-ref", "x", "--theme-msg", theme]
     for d in (1, 2):
         r = run(twice, ex / "espresso.lumi.json", ex / "espresso.state.json", PANELS[0],
                 args + (["--density", "2"] if d == 2 else []))
