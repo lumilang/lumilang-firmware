@@ -80,5 +80,20 @@ class Esp32BareTargetStaysCaught(unittest.TestCase):
             plugc.refuse_if_over(size, target_entry, "esp32", how)
 
 
+class ShadowFlagIsAlwaysExplicit(unittest.TestCase):
+    """UI-137: a reused build dir keeps a cached PANEL_SHADOW 0, so the flag is passed even when a target names none."""
+
+    def flags(self, target_entry):
+        return plugc.sdk_selection(target_entry, {}, "")[1]
+
+    def test_a_target_naming_no_define_builds_with_shadows(self):
+        self.assertIn("-DPANEL_SHADOW=1 ", self.flags({"chip": "esp32p4"}))
+
+    def test_a_target_naming_zero_keeps_it(self):
+        flags = self.flags({"chip": "esp32s3", "defines": {"PANEL_SHADOW": 0}})
+        self.assertIn("-DPANEL_SHADOW=0 ", flags)
+        self.assertNotIn("-DPANEL_SHADOW=1", flags)
+
+
 if __name__ == "__main__":
     unittest.main()
