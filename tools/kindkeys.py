@@ -115,6 +115,9 @@ KINDS = {
 # listed. It only shrinks: `check` fails on an entry the renderer draws, or that no cell waits on, until it goes.
 # test_lumilang.py reads it too.
 PENDING = {}
+# The same, for one cell: a `kind.place.key` pattern (fnmatch) of a key the renderer draws elsewhere. lumilang-tools #303's table
+# and schema run ahead of the renderer for the lights (UI-134), which is the first to read `fill-glow-at` and a shapes box's `fill-glow`.
+PENDING_CELLS = {"*.*.fill-glow-at": ("#3952", "2026-11-08"), "shapes/box.class.fill-glow": ("#3952", "2026-11-08")}
 
 # Values a key is probed with, each differing from its default; the first one the checker accepts is enough.
 PROBES = {
@@ -149,7 +152,7 @@ PROBES = {
     "clip": [True], "arc-color": ["danger"], "arc-knob": [False], "arc-mode": ["reverse"], "arc-width": [4, 20],
     "track-color": ["danger"], "stroke-color": ["danger"], "stroke-width": [6], "fill-color": ["danger"],
     "fill-pattern": ["lines", "dots"], "fill-alpha": [40], "fill-angle": [90], "fill-blur": [40],
-    "fill-count": [5], "fill-dither": [False], "fill-glow": [60], "fill-grain": [15], "fill-jitter": [60],
+    "fill-count": [5], "fill-dither": [False], "fill-glow": [60], "fill-glow-at": [88], "fill-grain": [15], "fill-jitter": [60],
     "fill-level": [70], "fill-pitch": [14], "fill-seed": [7],
     "gradient-to": ["danger"], "gradient-direction": ["to-bottom"], "gradient-shape": ["radial", "conic"],
     "gradient-via": ["warn"], "gradient-via-at": [20],
@@ -167,6 +170,7 @@ COMPANIONS = {
     "fill-pattern": [{"background-color": "accent"}], "fill-count": [{"fill-pattern": "spokes"}],
     "fill-seed": [{"fill-grain": 15, "background-color": "accent"}],
     "fill-grain": [{"background-color": "accent"}], "fill-glow": [{"background-color": "accent"}],
+    "fill-glow-at": [{"fill-glow": 60, "background-color": "accent"}],
     **{key: [{"gradient-to": "danger", "background-color": "accent"}]
        for key in ("gradient-direction", "gradient-shape", "gradient-via", "fill-dither")},
     "gradient-via-at": [{"gradient-to": "danger", "gradient-via": "warn", "background-color": "accent"}],
@@ -428,6 +432,12 @@ def declared(schema, kind):
     return set(definitions.get(f"shape_{shape}" if shape else f"node_{group}", {}).get("properties", {}))
 
 
+def pending_for(pending, kind, place, key):
+    """The PENDING entry (a key, or a cell pattern) that holds this cell, or None."""
+    name = cell_name(kind, place, key)
+    return next((entry for entry in pending if entry == key or fnmatch.fnmatchcase(name, entry)), None)
+
+
 def table_drift(cells, table, pending):
     """The read cells the table states and the renderer no longer, or not yet, draws; a pending key not yet."""
     out, reads = [], measured_reads(cells)
@@ -435,7 +445,7 @@ def table_drift(cells, table, pending):
         for place in PLACES:
             now, was = set(reads.get(kind, {}).get(place, [])), set(table["reads"].get(kind, {}).get(place, []))
             out += [f"{cell_name(kind, place, key)}: the renderer now draws it; `write` the table" for key in sorted(now - was)]
-            out += [f"{cell_name(kind, place, key)}: the renderer no longer draws it; `write` the table" for key in sorted(was - now) if key not in pending]
+            out += [f"{cell_name(kind, place, key)}: the renderer no longer draws it; `write` the table" for key in sorted(was - now) if pending_for(pending, kind, place, key) is None]
     return out
 
 
@@ -466,31 +476,33 @@ def refused_disagreements(name, cell, refused, declares):
     return out
 
 
-def waiting(key, cell, pending):
-    """A pending key lumilangcheck accepts and the firmware does not draw yet."""
-    return key in pending and cell["accepted"] and not cell["effect"]
+def waiting(kind, place, key, cell, pending):
+    """A pending key or cell lumilangcheck accepts and the firmware does not draw yet."""
+    return pending_for(pending, kind, place, key) is not None and cell["accepted"] and not cell["effect"]
 
 
 def pending_disagreements(cells, pending):
     """A PENDING entry the renderer draws now, or one no cell waits on: either way it goes."""
     out, held = [], set()
     for (kind, place, key), cell in sorted(cells.items()):
-        if key in pending and cell["effect"]:
-            out.append(f"{cell_name(kind, place, key)}: the renderer draws it now; drop `{key}` from PENDING ({pending[key][0]})")
-        if waiting(key, cell, pending):
-            held.add(key)
+        entry = pending_for(pending, kind, place, key)
+        if entry is not None and cell["effect"]:
+            out.append(f"{cell_name(kind, place, key)}: the renderer draws it now; drop `{entry}` from PENDING ({pending[entry][0]})")
+        if waiting(kind, place, key, cell, pending):
+            held.add(entry)
     return out + [f"PENDING entry {key} ({pr}, {since}) names no cell that waits on it; drop it"
                   for key, (pr, since) in sorted(pending.items()) if key not in held]
 
 
-def disagreements(cells, table, schema, pending=PENDING):
+def disagreements(cells, table, schema, pending=None):
     """Every way the table, the checker and the renderer disagree, one line each."""
+    pending = {**PENDING, **PENDING_CELLS} if pending is None else pending
     out = table_drift(cells, table, pending) + pending_disagreements(cells, pending)
     used = {"inert": set(), "refused": set()}
     for (kind, place, key), cell in sorted(cells.items()):
         name = cell_name(kind, place, key)
         inert, refused = matches(table["inert"], name), matches(table["refused"], name)
-        out += [] if waiting(key, cell, pending) else accepted_disagreements(name, cell, inert, refused)
+        out += [] if waiting(kind, place, key, cell, pending) else accepted_disagreements(name, cell, inert, refused)
         out += refused_disagreements(name, cell, refused, place == "node" and key in declared(schema, kind))
         if cell["accepted"] and not cell["effect"]:
             used["inert"] |= {id(entry) for entry in inert}
@@ -554,8 +566,9 @@ def honest():
              ("box", "node", "align"): dict(cell, read=False, rule_passed=False, rule_refused=True),
              ("box", "node", "height"): dict(cell, effect=True),
              ("box", "node", "bind"): dict(cell, read=False, rule_passed=False)}
-    table["reads"]["box"]["node"] += ["height", "bind"]
-    return cells, table, {"bind": ("#1", "2026-11-07")}
+    cells[("box", "node", "glow")] = dict(cell, read=False, rule_passed=False)
+    table["reads"]["box"]["node"] += ["height", "bind", "glow"]
+    return cells, table, {"bind": ("#1", "2026-11-07"), "box.node.glow": ("#1", "2026-11-08")}
 
 
 def selftest():
@@ -577,6 +590,7 @@ def selftest():
         ("a probe refused for its plain drawing's reasons", lambda cells, table, pending: edit(cells, "motion", accepted=False),
          "plain drawing's own reasons"),
         ("a pending key the renderer draws now", lambda cells, table, pending: edit(cells, "bind", effect=True), "draws it now"),
+        ("a pending cell the renderer draws now", lambda cells, table, pending: edit(cells, "glow", effect=True), "draws it now"),
         ("a pending entry no cell waits on", lambda cells, table, pending: pending.update(gap=("#2", "2026-11-07")),
          "names no cell that waits"),
     ]
