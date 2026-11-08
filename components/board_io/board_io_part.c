@@ -1,4 +1,4 @@
-/* @req HW-172 @req PWR-8 @req DEV-43. Strict on purpose, as board_io_out.c: a part read with a wrong shunt reports a wrong current,
+/* @req HW-172 @req PWR-8 @req DEV-43 @req DEV-51. Strict on purpose, as board_io_out.c: a part read with a wrong shunt reports a wrong current,
  * so the value is refused whole, never half read. */
 #include "board_io_part.h"
 #include "board_io_tokens.h"
@@ -45,7 +45,7 @@ static int address_of(const char *token)
     return address >= 0x08 && address <= 0x77 ? address : -1;
 }
 
-typedef enum { PURPOSE_POWER_MONITOR, PURPOSE_CLOCK } purpose_t;
+typedef enum { PURPOSE_POWER_MONITOR, PURPOSE_CLOCK, PURPOSE_LIGHT_SENSOR } purpose_t;
 
 /* Each chip's name on the line, how many values follow its interrupt, and what it is for: a line has one of each purpose. */
 static const struct {
@@ -57,6 +57,7 @@ static const struct {
     [BOARD_IO_PART_RX8130] = {"rx8130", 0, PURPOSE_CLOCK},
     [BOARD_IO_PART_PCF85063] = {"pcf85063", 0, PURPOSE_CLOCK},
     [BOARD_IO_PART_PCF8563] = {"pcf8563", 0, PURPOSE_CLOCK},
+    [BOARD_IO_PART_VEML7700] = {"veml7700", 0, PURPOSE_LIGHT_SENSOR},
 };
 
 /* The chip `name` names, or -1. */

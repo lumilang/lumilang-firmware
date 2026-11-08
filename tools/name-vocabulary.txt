@@ -153,6 +153,9 @@ nm  # nanometres or nautical miles, a unit
 hz  # hertz
 khz  # kilohertz
 mhz  # megahertz
+lux  # the SI unit of illuminance, a whole word
+centilux  # a hundredth of a lux, the unit of the light sensor's reading on up/env
+microlux  # a millionth of a lux, the unit of the VEML7700 datasheet's resolution table
 ledc  # ESP-IDF's LED PWM controller peripheral, the name of its driver and header
 px  # pixels
 dpi  # dots per inch
@@ -167,6 +170,7 @@ min  # mathematical minimum, universal
 max  # mathematical maximum, universal
 # --- shortenings so common in engineering speech that the full word reads worse ---
 config  # configuration, in every tool's own vocabulary
+env  # environment, as in the up/env topic and the json it carries
 init  # initialise, the idiom of every start-up function
 info  # information, a dictionary word
 sync  # synchronise, a dictionary word

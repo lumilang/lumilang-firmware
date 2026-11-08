@@ -1,4 +1,4 @@
-/* @req HW-172 @req PWR-8 @req DEV-43. Every form board_io_part_parse() takes and refuses.
+/* @req HW-172 @req PWR-8 @req DEV-43 @req DEV-51. Every form board_io_part_parse() takes and refuses.
  * cc -Wall -Wextra -Werror -o test_board_io_part test_board_io_part.c ../board_io_part.c -I../include */
 #include "board_io_part.h"
 
@@ -60,6 +60,17 @@ static void test_clocks(void)
     }
 }
 
+static void test_light_sensor(void)
+{
+    board_io_part_t entries[BOARD_IO_PART_MAX];
+    int count = board_io_part_parse("veml7700:touch:0x10:-", entries);
+    check(count == 1 && entries[0].chip == BOARD_IO_PART_VEML7700 && entries[0].address == 0x10 && entries[0].interrupt == -1
+              && board_io_part_find(entries, count, BOARD_IO_PART_VEML7700) == &entries[0],
+          "a VEML7700 on the touch bus reads whole, with no values");
+    count = board_io_part_parse("ina226:touch:0x41:-:5000:1:2,rx8130:touch:0x32:-,veml7700:touch:0x10:-", entries);
+    check(count == 3 && entries[2].chip == BOARD_IO_PART_VEML7700, "a light sensor beside a power monitor and a clock");
+}
+
 static void test_ranges(void)
 {
     board_io_part_t entries[BOARD_IO_PART_MAX];
@@ -69,8 +80,8 @@ static void test_ranges(void)
     count = board_io_part_parse("ina226:touch:0X0F:48:9999999:-1:8", entries);
     check(count == 1 && entries[0].address == 0x0f && entries[0].interrupt == 48 && entries[0].values[0] == 9999999 && entries[0].values[1] == -1
               && entries[0].values[2] == 8, "the largest values, a capital X and upper-case hex read whole");
-    count = board_io_part_parse("ina226:touch:0x41:48:9999999:-1:8,pcf85063:touch:0x51:48", entries);
-    check(count == 2 && entries[1].chip == BOARD_IO_PART_PCF85063 && entries[1].interrupt == 48, "the longest value reads whole");
+    count = board_io_part_parse("ina226:touch:0x41:48:9999999:-1:8,pcf85063:touch:0x51:48,veml7700:touch:0x10:48", entries);
+    check(count == 3 && entries[1].chip == BOARD_IO_PART_PCF85063 && entries[2].interrupt == 48, "the longest value reads whole");
     count = board_io_part_parse("ina226:touch:0x08:0:1:0:1", entries);
     check(count == 1 && entries[0].address == 0x08 && entries[0].interrupt == 0 && entries[0].values[1] == 0, "the smallest values read whole");
     check(board_io_part_find(entries, 0, BOARD_IO_PART_INA226) == NULL, "no entry finds no chip");
@@ -122,6 +133,11 @@ static void test_refused(void)
         "ina226:touch:0x41:-:5000:1:2,pcf8563:touch:0x51:-,rx8130:touch:0x32:-",
         "rx8130:touch:0x41:-,ina226:touch:0x41:-:5000:1:2",              /* two parts at one bus address */
         "ina226:touch:0x51:-:5000:1:2,pcf8563:touch:0X51:-",
+        "veml7700:touch:0x10",                 /* a light sensor without its interrupt field */
+        "veml7700:touch:0x10:-:1",             /* a light sensor takes no values */
+        "veml7700:touch:0x10:-,veml7700:touch:0x11:-",                   /* two light sensors */
+        "veml7700:touch:0x32:-,rx8130:touch:0x32:-",                     /* at the clock's address */
+        "VEML7700:touch:0x10:-",
     };
     for (size_t index = 0; index < sizeof REFUSED / sizeof REFUSED[0]; index++) {
         expect_refused(REFUSED[index]);
@@ -132,6 +148,7 @@ int main(void)
 {
     test_accepted();
     test_clocks();
+    test_light_sensor();
     test_ranges();
     test_refused();
     printf("%d checks, %d failed\n", checks, failures);

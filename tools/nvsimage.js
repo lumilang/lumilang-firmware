@@ -181,13 +181,17 @@ function nvsWake(text = '') {
     && new Set(pins).size === pins.length ? text : '';
 }
 
-// @req HW-172 @req DEV-43. board_io_part_parse()'s form, or "": the panel drops any other at boot, so none is written.
+const NVS_PART_CHIPS = ['ina226', 'rx8130', 'pcf85063', 'pcf8563', 'veml7700'];   // board_io_part.c's CHIPS
+
+// @req HW-172 @req DEV-43 @req DEV-51. board_io_part_parse()'s form, or "": the panel drops any other at boot, so none is written; a chip name it does not know is refused loudly.
 function nvsParts(text = '') {
+  const unknown = text.split(',').map(each => each.split(':')[0]).find(name => name && !NVS_PART_CHIPS.includes(name));
+  if (unknown) throw new Error(`part= names ${unknown}, a chip the panel does not drive: nothing is written for a name it would drop`);
   const head = 'touch:0[xX](?:0[89a-fA-F]|[1-6][0-9a-fA-F]|7[0-7]):(?:[0-9]|[1-3][0-9]|4[0-8]|-)';
-  const item = new RegExp(`^(?:ina226:${head}:[1-9][0-9]{0,6}:(?:1|-1|0):[1-8]|(?:rx8130|pcf85063|pcf8563):${head})$`);
+  const item = new RegExp(`^(?:ina226:${head}:[1-9][0-9]{0,6}:(?:1|-1|0):[1-8]|(?:rx8130|pcf85063|pcf8563|veml7700):${head})$`);
   const items = text.split(',');
   const distinct = (field) => new Set(items.map(field)).size === items.length;
-  return text && items.every(each => item.test(each)) && distinct(each => (each.startsWith('ina226:') ? 'power monitor' : 'clock'))
+  return text && items.every(each => item.test(each)) && distinct(each => (each.startsWith('ina226:') ? 'power monitor' : each.startsWith('veml7700:') ? 'light sensor' : 'clock'))
     && distinct(each => each.toLowerCase().split(':').slice(1, 3).join(':')) ? text : '';
 }
 

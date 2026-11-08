@@ -31,6 +31,7 @@
 #include "board_io_i2c.h"
 #include "board_io_st7701.h"
 #include "board_io_touch.h"
+#include "light_sensor.h"
 #include "panel_env.h"
 #include "panel_ports.h"
 #include "esp_log.h"
@@ -1258,6 +1259,7 @@ static void apply_board_holds(const panel_config_t *config)
         }
     }
     panel_env_start(config->id);   /* @req DEV-32: the board's own sensor, if its file declares one */
+    light_sensor_open(config->parts, config->touch_sda, config->touch_scl);   /* @req DEV-51: a light sensor the line attaches */
     panel_ports_start(config->id);   /* @req HW-58: what the board file lends plugins; opens nothing */
 }
 
