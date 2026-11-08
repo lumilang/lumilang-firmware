@@ -114,7 +114,7 @@ KINDS = {
 # Keys lumilangcheck accepts that the firmware does not read yet: the pull request that makes it read, and the day it was
 # listed. It only shrinks: `check` fails on an entry the renderer draws, or that no cell waits on, until it goes.
 # test_lumilang.py reads it too.
-PENDING = {"bind": ("#3945", "2026-11-07")}
+PENDING = {}
 
 # Values a key is probed with, each differing from its default; the first one the checker accepts is enough.
 PROBES = {
@@ -249,6 +249,11 @@ def add_class(doc, node, name, body):
     doc["classes"][name] = body
 
 
+def control_replaces(kind, place, key):
+    """The key a probed key takes the place of on this kind: `bind` stands for a control's `value`."""
+    return "value" if key == "bind" and place == "node" and kind in ("slider", "arc") else None
+
+
 def document(kind, place, key, value, companion, active, probed=None, flow="row"):
     """The kind's drawing with `companion` and, unless `key` is None, `key: value`, written in `place`, in the parent
     the probed key needs or a `flow`."""
@@ -264,6 +269,7 @@ def document(kind, place, key, value, companion, active, probed=None, flow="row"
     if key is not None:
         extra[key] = value
         node.pop(REPLACES.get(key), None)
+        node.pop(control_replaces(kind, place, key), None)
     doc = placed(kind, node, PARENTS.get(probed or key), flow)
     if place == "node":
         node.update(extra)

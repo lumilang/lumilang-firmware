@@ -1213,7 +1213,7 @@ int32_t lv_arc_get_bg_angle_end(lv_obj_t *o)   { return o ? o->arc_to : 45; }
 int32_t lv_arc_get_min_value(lv_obj_t *o) { return o ? o->arc_min : 0; }
 int32_t lv_arc_get_max_value(lv_obj_t *o) { return o ? o->arc_max : 100; }
 void lv_arc_set_value(lv_obj_t *o, int32_t v) { if (o) o->value = v; }
-void lv_slider_set_range(lv_obj_t *o, int32_t lo, int32_t hi) { (void) o; (void) lo; (void) hi; }
+void lv_slider_set_range(lv_obj_t *object, int32_t low, int32_t high) { if (object) { object->arc_min = low; object->arc_max = high; } }
 void lv_slider_set_value(lv_obj_t *o, int32_t v, bool a) { (void) a; if (o) o->value = v; }
 /* A bar lumilang_bar.inc made reads from its own record (the value follows the lv_obj_t, asserted there); the mock's, from the mock. */
 typedef struct { lv_obj_t base; int32_t value; } lvm_bar_view_t;
@@ -1224,6 +1224,8 @@ int32_t lv_bar_get_value(const lv_obj_t *o)   // namecheck: ok LVGL's own API, a
 }
 int32_t lv_arc_get_value(const lv_obj_t *o)    { return o ? o->value : 0; }
 int32_t lv_slider_get_value(const lv_obj_t *o) { return o ? o->value : 0; }
+int32_t lv_slider_get_min_value(const lv_obj_t *object) { return object->arc_min; }
+int32_t lv_slider_get_max_value(const lv_obj_t *object) { return object->arc_max; }
 
 /* ---------------------------------------------------------------- indev --- */
 

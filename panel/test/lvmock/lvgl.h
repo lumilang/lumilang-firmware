@@ -683,8 +683,8 @@ static inline void lv_obj_scroll_to_view_recursive(lv_obj_t *o, int anim) { (voi
 static inline void lv_obj_scroll_by_bounded(lv_obj_t *o, int32_t dx, int32_t dy, lv_anim_enable_t a) { (void) o; (void) dx; (void) dy; (void) a; }
 static inline int32_t lv_obj_get_scroll_top(lv_obj_t *o) { (void) o; return 0; }
 static inline lv_group_t *lv_obj_get_group(const lv_obj_t *o) { (void) o; return NULL; }
-static inline int32_t lv_slider_get_min_value(const lv_obj_t *o) { (void) o; return 0; }
-static inline int32_t lv_slider_get_max_value(const lv_obj_t *o) { (void) o; return 0; }
+int32_t lv_slider_get_min_value(const lv_obj_t *object);
+int32_t lv_slider_get_max_value(const lv_obj_t *object);
 /* A no-op but for a text field's enter (LV_EVENT_READY, lumilang_input.inc), which runs its handlers. */
 void lv_obj_send_event(lv_obj_t *object, int code, void *parameter);
 static inline void lv_style_init(lv_style_t *s) { (void) s; }

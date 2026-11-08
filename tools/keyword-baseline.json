@@ -3,7 +3,6 @@
  "gaps": [
   "key:_:example",
   "key:arc-mode:example",
-  "key:bind:example",
   "key:debounce:example",
   "key:debounce:test",
   "key:drag-cancel:example",
