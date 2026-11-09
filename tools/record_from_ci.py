@@ -1,12 +1,12 @@
 #!/usr/bin/env python3
-"""record_from_ci - write the flash, RAM, LVGL and LumiLang baselines from what CI measured. @req CAP-9
+"""record_from_ci - write the flash, RAM, LVGL, LumiLang and firmware baselines from what CI measured. @req CAP-9
 
     python3 tools/record_from_ci.py PR-OR-RUN [--why "ID: cause"]   record the failed baseline steps' figures
     python3 tools/record_from_ci.py selftest
 
 CI is the authority: a lab build differs from CI by a few KB. The latest build run on the pull request head (or the
 given run id) is read for each panel job whose step "Flash, internal RAM and LVGL held to their baselines" failed;
-the printed `record` commands (imagebudget, lvglcensus, lumilangcensus; a census that prints none is derived from its
+the printed `record` commands (imagebudget, lvglcensus, lumilangcensus, firmwarecensus; a census that prints none is derived from its
 table) are applied with the tools' own `record`. Refused, with nothing written: a run not finished or cancelled, a head
 that is not this tree's HEAD, a raise past a tool's tolerance (the `Budget:` line the PR body needs is printed).
 """
@@ -21,14 +21,16 @@ ROOT = Path(__file__).resolve().parent.parent
 STEP = "Flash, internal RAM and LVGL held to their baselines"
 IMAGE_TOLERANCE = {"flash_code": 256, "flash_rodata": 1024, "dram_static": 32, "iram_code": 32}
 CENSUS_TOLERANCE = 256
-BASELINES = {"imagebudget": "image-budget.json", "lvglcensus": "lvgl-usage.json", "lumilangcensus": "lumilang-usage.json"}
+BASELINES = {"imagebudget": "image-budget.json", "lvglcensus": "lvgl-usage.json", "lumilangcensus": "lumilang-usage.json",
+             "firmwarecensus": "firmware-usage.json"}
 TOOLS = tuple(BASELINES)
 ESCAPE_CODE = re.compile(r"\x1b\[[0-9;]*[a-zA-Z]")
 STAMP = re.compile(r"^\d{4}-\d\d-\d\dT[\d:.]+Z ?")
-RECORD = re.compile(r'python3 tools/(imagebudget|lvglcensus|lumilangcensus)\.py record --why "[^"]*" (\S+=\d+(?: \S+=\d+)*)\s*$')
+RECORD = re.compile(r'python3 tools/(imagebudget|lvglcensus|lumilangcensus|firmwarecensus)\.py record --why "[^"]*" (\S+=\d+(?: \S+=\d+)*)\s*$')
 ROW = re.compile(r"^\|\s*(.+?)\s*\|\s*(.+?)\s*\|\s*(.+?)\s*\|\s*(.+?)\s*\|\s*(.+?)\s*\|")
 BATCH = 100
-TABLES = (("| image | figure |", "imagebudget"), ("| image/module |", "lvglcensus"), ("| image/part |", "lumilangcensus"))
+TABLES = (("| image | figure |", "imagebudget"), ("| image/module |", "lvglcensus"), ("| image/part |", "lumilangcensus"),
+          ("| image/firmware part |", "firmwarecensus"))
 
 
 class Refused(Exception):
@@ -231,6 +233,8 @@ def selftest(_arguments):
         ("a table gives the moved figures when no command is printed",
          parse_log(table) == {"imagebudget": {"a/flash_code": 3000}}),
         ("a census table gives what passed its tolerance", parse_log(census) == {"lvglcensus": {"a/style": 5900, "a/new": 700}}),
+        ("the firmware census table is its own tool's, not LumiLang's",
+         parse_log(census.replace("image/module", "image/firmware part")) == {"firmwarecensus": {"a/style": 5900, "a/new": 700}}),
         ("a saving is no budget line", over_budget("imagebudget", expected, base) == []),
         ("a raise past the line prints the Budget line",
          over_budget("imagebudget", {"a/flash_code": 3000}, {"a/flash_code": 1000}) == ["Budget: a/flash_code +2000 B <ID> <what it buys>"]),
