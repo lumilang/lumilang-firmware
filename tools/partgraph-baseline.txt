@@ -37,7 +37,6 @@ forward: render_parsed
 forward: render_tree_doc
 forward: s3_build
 forward: s3_patch
-forward: scale_build # build_self() builds a scale as it builds a group (shapes_build): from lumilang_shapes.inc on, which writes its ticks and numbers
 forward: shapes_build
 forward: shapes_cache_stale
 forward: shapes_of
