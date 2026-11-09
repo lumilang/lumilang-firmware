@@ -88,6 +88,9 @@ ONLY_READ_BY = {
 # A bare file name that a toolchain or a build directory resolves, not the repo copy.
 BARE_NOT_READS = ("plugin/host/shim/", "probe/test/host/idf/", "android/broker_ca.pem")
 
+# A step that runs only after the job failed (the red comment, AGT-1) cannot change its verdict: not a read.
+AFTER_FAILURE = ("failure()", "${{ failure() }}")
+
 # Paths a data file names by provenance, never opens.
 NOT_READS = (".claude/",)
 
@@ -254,6 +257,8 @@ def load_jobs(repo):
 def entries(repo, job):
     found, texts = set(), [json.dumps(job.get("env", {}))]
     for step in ci_workflow.steps(job):
+        if str(step.get("if", "")).strip() in AFTER_FAILURE:
+            continue   # it runs once the job is already red, so it decides nothing a change could start the job for
         texts += [_no_comments(str(step.get(key, ""))) for key in ("run", "uses")]
         texts += [json.dumps(step.get(key, {})) for key in ("with", "env")]
         uses = step.get("uses", "")

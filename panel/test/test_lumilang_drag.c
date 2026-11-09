@@ -10,6 +10,7 @@
 
 #include "lumilang_drag_math.h"
 #include "lumilang_zone_math.h"
+#include "theme/lumilang_theme_data.h"   /* LUMILANG_SIN_Q, the table fx_sin_deg() reads: the firmware links it from lumilang_theme.c */
 
 static int checks, fails;
 

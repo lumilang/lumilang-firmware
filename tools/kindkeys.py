@@ -107,6 +107,8 @@ KINDS = {
     "shapes/label": {"type": "label", "text": "Ab"},
     "shapes/polygon": {"type": "polygon", "points": [[10, 10], [90, 10], [50, 90]], "class": ["poly"]},
     "shapes/line": {"type": "line", "points": [[10, 10], [90, 90]], "class": ["stroke"]},
+    # two contours wound the same way: non-zero fills the inner one, even-odd leaves it a hole
+    "shapes/path": {"type": "path", "d": "M10 10 L90 10 L90 90 L10 90 Z M30 30 L70 30 L70 70 L30 70 Z", "class": ["poly"]},
     "shapes/repeat": {"type": "repeat", "count": 2, "children": [{"type": "box", "class": "fill", "width": 20, "height": 20,
                                                                   "at": {"x": "{20 + i * 30 + level}", "y": 50}}]},
 }
@@ -133,6 +135,7 @@ PROBES = {
     "scale-ticks": [5], "scale-labels": [True, False], "scale-major-every": [3],
     "scale-mode": ["horizontal-top", "round-outer"],
     "points": [[[0, 100], [100, 0], [50, 50]]], "rotate": [45],
+    "d": ["M10 10 L90 90 L10 90 Z"], "view": [[0, 0, 50, 50]], "fill-rule": ["even-odd"],
     "needle": [{"value": 40, "length": 40}], "ticks": [{"count": 6, "inner": 30, "outer": 45}],
     "poc-trend": [{"value": {"$": "v"}}], "route": [{"from": "a", "to": "b"}],
     "src": ["mdi:plus"], "fit": ["cover", "fill", "none"], "alt": ["plus"], "tint": ["danger"], "radius": [12],
@@ -211,7 +214,8 @@ def universe(schema):
     """Every key any node kind, class or patch takes."""
     definitions = schema["$defs"]
     keys = set(definitions["style"]["properties"]) | set(definitions["patch"]["properties"])
-    keys |= set(definitions["shape_repeat"]["properties"])
+    for child in ("shape_repeat", "shape_path"):   # the shapes children with keys of their own: a repeat's count, a path's d
+        keys |= set(definitions[child]["properties"])
     for arm in definitions["node"]["allOf"]:
         keys |= set(definitions[arm["then"]["$ref"].rsplit("/", 1)[-1]]["properties"])
     return sorted(keys - set(STRUCTURAL))

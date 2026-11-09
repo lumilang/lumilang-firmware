@@ -41,6 +41,8 @@
 #if !defined(PYTHON_DEV_TEST_BOUNDS)
 _Static_assert(PYTHON_DEV_STALL_NOTE_MS == 2000u && PYTHON_DEV_STALL_END_MS == 60000u && PYTHON_DEV_CALL_MS == 15000u &&
                PYTHON_DEV_CPU_MS == 60000u, "an image carries the contract's bounds; only a host test scales them");
+#else
+uint32_t python_dev_cpu_limit = PYTHON_DEV_CPU_MS;
 #endif
 _Static_assert(CAP_PYTHON_DEV_STDIN_RING >= CAP_PYTHON_DEV_WINDOW * CAP_PYTHON_DEV_CHUNK_BYTES,
                "the stdin ring holds a whole window");
@@ -494,9 +496,9 @@ void python_dev_poll(void)
     uint32_t cpu = now - s.run_start_ms - s.waited_ms;
     bool yield = now - s.yielded_ms >= 100;
     python_dev_unlock();
-    if (!stop && cpu > PYTHON_DEV_CPU_MS) {
+    if (!stop && cpu > PYTHON_DEV_CPU_BOUND) {
         char detail[64];
-        snprintf(detail, sizeof detail, "the %u s CPU budget of one PYRUN ran out", PYTHON_DEV_CPU_MS / 1000u);
+        snprintf(detail, sizeof detail, "the %u s CPU budget of one PYRUN ran out", PYTHON_DEV_CPU_BOUND / 1000u);
         python_dev_end(DEV_BUDGET, detail);
         stop = true;
     }
