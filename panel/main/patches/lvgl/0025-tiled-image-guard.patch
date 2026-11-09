@@ -1,0 +1,23 @@
+lvgl 9.6: tiled images go with LUMILANG_LV_NO_TILED_IMAGE
+
+With LUMILANG_LV_NO_TILED_IMAGE=1 lv_draw_image_tiled_helper() returns at once. A tiled draw needs bg_image_tiled, which nothing in
+LumiLang sets. The row-at-a-time decode (lv_bin_decoder_get_area) stays: LumiLang's in-memory I1, I2 and I4 images draw
+through it, and a guard on it failed the host trap. Unset, nothing differs. A host build with LUMILANG_LV_GUARD_TRAP asserts if a
+tiled image is drawn. Not reported upstream (display-fleet: flash plan row 4).
+
+--- a/src/draw/lv_draw_image.c
++++ b/src/draw/lv_draw_image.c
+@@ -277,6 +277,13 @@
+                                 const lv_area_t * coords, lv_draw_image_core_cb draw_core_cb,
+                                 const lv_image_decoder_args_t * decoder_args)
+ {
++#if defined(LUMILANG_LV_NO_TILED_IMAGE) && LUMILANG_LV_NO_TILED_IMAGE
++    /*A tiled image is decoded in pieces, which this build does not carry*/
++#if defined(LUMILANG_LV_GUARD_TRAP)
++    LV_ASSERT_MSG(false, "a tiled image was drawn in a build without them (LUMILANG_LV_NO_TILED_IMAGE)");
++#endif
++    return;
++#endif
+     if(draw_core_cb == NULL) {
+         LV_LOG_WARN("draw_core_cb is NULL");
+         return;

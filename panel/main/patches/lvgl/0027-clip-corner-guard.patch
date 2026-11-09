@@ -1,0 +1,27 @@
+lvgl 9.6: clip_corner children go with LUMILANG_LV_NO_CLIP_CORNER
+
+With LUMILANG_LV_NO_CLIP_CORNER=1 lv_obj_redraw() reads the clip_corner style as false, so redraw_children_clip_corner() and
+clip_corner_blend() (two off-stack ARGB8888 layers and a mask per rounded parent) fold away. Only the default theme sets
+clip_corner, for dropdown list, msgbox, window, menu and list classes that are not built; LumiLang reads it in lumilang_cache.inc only to refuse a
+cache, and sets it nowhere. This is NOT the opa_layered / transform layer path (refr_obj_layered, draw_layered): LumiLang's
+scale and rotate looks on a box reach that one, so it stays. A host build with LUMILANG_LV_GUARD_TRAP asserts if an object
+states clip_corner. Unset, nothing differs. Not reported upstream (display-fleet: flash plan row 4).
+
+--- a/src/core/lv_refr.c
++++ b/src/core/lv_refr.c
+@@ -259,7 +259,15 @@
+         }
+         else {
+             layer->_clip_area = clip_coords_for_children;
++#if defined(LUMILANG_LV_NO_CLIP_CORNER) && LUMILANG_LV_NO_CLIP_CORNER
++            bool clip_corner = false;   /*no object states clip_corner in this build*/
++#if defined(LUMILANG_LV_GUARD_TRAP)
++            LV_ASSERT_MSG(!lv_obj_get_style_clip_corner_internal(obj, LV_PART_MAIN),
++                          "an object states clip_corner in a build without it (LUMILANG_LV_NO_CLIP_CORNER)");
++#endif
++#else
+             bool clip_corner = lv_obj_get_style_clip_corner_internal(obj, LV_PART_MAIN);
++#endif
+ 
+             int32_t radius = 0;
+             if(clip_corner) {

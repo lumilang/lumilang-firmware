@@ -1,0 +1,30 @@
+lvgl 9.6: the box shadow has a guard of its own, LUMILANG_LV_NO_SHADOW
+
+lv_draw_sw_box_shadow.c hangs on LV_DRAW_SW_COMPLEX, which the masks that round every box also need, so the
+shadow could not go on its own. With LUMILANG_LV_NO_SHADOW=1 the file takes the LV_DRAW_SW_COMPLEX==0 stub LVGL already
+has, so the dispatch in lv_draw_sw.c still links and no other file changes. Nothing in display-fleet sets a shadow
+width (LumiLang draws its own, lumilang_shadow.inc). Unset, as every build is today, nothing differs. A host build with
+LUMILANG_LV_GUARD_TRAP also asserts if a shadow task is ever drawn. Not reported upstream (display-fleet: flash plan row 4).
+
+--- a/src/draw/sw/lv_draw_sw_box_shadow.c
++++ b/src/draw/sw/lv_draw_sw_box_shadow.c
+@@ -12,7 +12,8 @@
+ #include "lv_draw_sw.h"
+ #if LV_USE_DRAW_SW
+ 
+-#if LV_DRAW_SW_COMPLEX
++/*LumiLang: LUMILANG_LV_NO_SHADOW takes the shadow out and keeps the masks (LV_DRAW_SW_COMPLEX)*/
++#if LV_DRAW_SW_COMPLEX && !(defined(LUMILANG_LV_NO_SHADOW) && LUMILANG_LV_NO_SHADOW)
+ 
+ #include "blend/lv_draw_sw_blend_private.h"
+ #include "../../core/lv_global.h"
+@@ -753,6 +754,9 @@
+     LV_UNUSED(coords);
+ 
+     LV_LOG_WARN("LV_DRAW_SW_COMPLEX needs to be enabled");
++#if defined(LUMILANG_LV_GUARD_TRAP)
++    LV_ASSERT_MSG(false, "a box shadow was drawn in a build without one (LUMILANG_LV_NO_SHADOW)");
++#endif
+ }
+ 
+ #endif /*LV_DRAW_SW_COMPLEX*/
