@@ -6,6 +6,8 @@
 # The pool is 48 KB, not the fleet's 96: no PSRAM. 32 KB was decided 2026-10-07; the Wi-Fi hot paths below leave
 # IRAM for flash and pay for the rest: 19,796 B of IRAM code at link, boot heap +3,584 B net (HW-32's note).
 CONFIG_LV_MEM_SIZE=49152
+# No PSRAM, and the e-paper frame is allocated there (panel_display.c), so nothing draws L8.
+CONFIG_LV_DRAW_SW_SUPPORT_L8=n
 
 # 4 MB: no A/B pair holds a ~2 MB image, so the app chain-loads (partitions.chain-4mb.csv). @req OTA-11
 CONFIG_ESPTOOLPY_FLASHSIZE_4MB=y

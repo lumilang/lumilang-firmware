@@ -8,8 +8,8 @@
  * the firmware did. Nothing here is a choice; every line is a copy.
  *
  * source: panel/sets/esp32s3/ship/sdkconfig
- * digest: a949c2cafca45b5b
- * options: 96
+ * digest: d2538d8aef68a31b
+ * options: 88
  *
  * Stale? `plugin/host/lvconf.py check` re-derives it from the most
  * recently built set and fails on any difference.
@@ -58,8 +58,6 @@
 #define CONFIG_LV_DRAW_SW_SUPPORT_ARGB8888_PREMULTIPLIED 1
 #define CONFIG_LV_DRAW_SW_SUPPORT_L8 1
 #define CONFIG_LV_DRAW_SW_SUPPORT_A8 1
-#define CONFIG_LV_DRAW_SW_SUPPORT_I1 1
-#define CONFIG_LV_DRAW_SW_I1_LUM_THRESHOLD 127
 #define CONFIG_LV_DRAW_SW_COMPLEX 1
 #define CONFIG_LV_GRADIENT_MAX_STOPS 2
 #define CONFIG_LV_DRAW_SW_SHADOW_CACHE_SIZE 0
