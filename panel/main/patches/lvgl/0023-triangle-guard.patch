@@ -1,0 +1,30 @@
+lvgl 9.6: lv_draw_sw_triangle goes with LUMILANG_LV_NO_TRIANGLE
+
+With LUMILANG_LV_NO_TRIANGLE=1 lv_draw_sw_triangle() takes the branch it already has for LV_DRAW_SW_COMPLEX==0, so the
+rasteriser and the gradient helper it pulls in are not linked and the dispatch case still links. Nothing in display-fleet
+calls lv_draw_triangle (LumiLang fills polygons itself, lumilang_poly_raster.inc) and no widget that is built draws one.
+Unset, nothing differs. A host build with LUMILANG_LV_GUARD_TRAP asserts if a triangle is ever drawn.
+Not reported upstream (display-fleet: flash plan row 4).
+
+--- a/src/draw/sw/lv_draw_sw_triangle.c
++++ b/src/draw/sw/lv_draw_sw_triangle.c
+@@ -41,7 +41,8 @@
+ 
+ void lv_draw_sw_triangle(lv_draw_task_t * t, const lv_draw_triangle_dsc_t * dsc)
+ {
+-#if LV_DRAW_SW_COMPLEX
++/*LumiLang: LUMILANG_LV_NO_TRIANGLE takes the stub below, as LV_DRAW_SW_COMPLEX == 0 does*/
++#if LV_DRAW_SW_COMPLEX && !(defined(LUMILANG_LV_NO_TRIANGLE) && LUMILANG_LV_NO_TRIANGLE)
+     lv_area_t tri_area;
+     tri_area.x1 = (int32_t)LV_MIN3(dsc->p[0].x, dsc->p[1].x, dsc->p[2].x);
+     tri_area.y1 = (int32_t)LV_MIN3(dsc->p[0].y, dsc->p[1].y, dsc->p[2].y);
+@@ -191,6 +192,9 @@
+     LV_UNUSED(t);
+     LV_UNUSED(dsc);
+     LV_LOG_WARN("Can't draw triangles with LV_DRAW_SW_COMPLEX == 0");
++#if defined(LUMILANG_LV_GUARD_TRAP)
++    LV_ASSERT_MSG(false, "a triangle was drawn in a build without one (LUMILANG_LV_NO_TRIANGLE)");
++#endif
+ #endif /*LV_DRAW_SW_COMPLEX*/
+ }
+ 

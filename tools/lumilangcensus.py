@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """lumilangcensus - the LumiLang flash each shipped image links, per part, held to a baseline that every change to it records.
 
-    lumilangcensus.py measure BUILD_DIR... [--json]  LumiLang flash per part, and the debug parts among them
+    lumilangcensus.py measure BUILD_DIR... [--format human|json]  LumiLang flash per part (tools/sizerecords.py)
     lumilangcensus.py check --built FILE [--base REV --pull N | --body FILE]
                                                   hold the images CI built to benchmarks/lumilang-usage.json
     lumilangcensus.py record --why "ID: cause" | unknown [--at SHA] TARGET/PART=BYTES...
@@ -37,6 +37,7 @@ from functools import partial
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
+import sizerecords  # noqa: E402
 from imagebudget import Refused, budget_commands, run_command, selftest_result  # noqa: E402
 from imagebudget import check_why, publish, raises_unnamed, record_assignments, record_cases  # noqa: E402
 # the shared check and lowering apply lvglcensus's NOISE and per-PR line, so this census takes the same ones
@@ -208,14 +209,9 @@ def report(census, rows, failures, warnings, moved):
 
 
 def command_measure(census, arguments):
-    for directory in arguments.build_directories:
-        parts = measure(directory, census)
-        if arguments.json:
-            print(json.dumps({"build": directory, "parts": parts}))
-            continue
-        print(f"{directory}: {census.name} flash {sum(parts.values())} B in {len(parts)} parts")
-        for part, size in sorted(parts.items(), key=lambda item: -item[1]):
-            print(f"  {part:34} {size:7}{'  debug' if DEBUG_PART.search(part) else ''}")
+    records = [row for directory in arguments.build_directories
+               for row in sizerecords.part_records(sizerecords.chip_of(directory), census.name.lower(), measure(directory, census))]
+    print(sizerecords.render(records, arguments.format))
     return 0
 
 
@@ -356,7 +352,7 @@ def main(census=LUMILANG, argv=None, description=__doc__):
                                partial(command_lower, census), partial(command_selftest, census), "TARGET/PART=BYTES")
     measure_parser = commands.add_parser("measure", help=f"{census.name} flash per part of linked images")
     measure_parser.add_argument("build_directories", nargs="+")
-    measure_parser.add_argument("--json", action="store_true", help="one JSON line per image")
+    sizerecords.add_format(measure_parser)
     measure_parser.set_defaults(run=partial(command_measure, census))
     return run_command(parser, argv, census.tool)
 
