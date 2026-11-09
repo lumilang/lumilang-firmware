@@ -23,6 +23,13 @@
 #ifndef PYTHON_DEV_CPU_MS
 #define PYTHON_DEV_CPU_MS 60000u          /* a PYRUN's interpreter time, waits excluded */
 #endif
+#ifdef PYTHON_DEV_TEST_BOUNDS
+/* Wall time less waits: on a loaded host runner a case whose point is not the budget widens it (megabytes). */
+extern uint32_t python_dev_cpu_limit;
+#define PYTHON_DEV_CPU_BOUND python_dev_cpu_limit
+#else
+#define PYTHON_DEV_CPU_BOUND PYTHON_DEV_CPU_MS
+#endif
 #ifdef ESP_PLATFORM
 #define PYTHON_DEV_WORKER_STACK (32u * 1024u)   /* PSRAM */
 #define PYTHON_DEV_STACK_MARGIN (4u * 1024u)    /* below the stack check, for the C frames a raise still runs */

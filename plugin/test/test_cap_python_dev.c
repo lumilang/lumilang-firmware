@@ -548,7 +548,9 @@ static void case_megabytes(void)
 {
     char source[200];
     snprintf(source, sizeof source, PRINTER, 30000);   /* 3 MB */
+    python_dev_cpu_limit = 60000u;   /* ~130 ms of 1.5 s here; a loaded runner once ran it out at 2.7 MB */
     run_script("m1", source, NULL, 1, 60000);
+    python_dev_cpu_limit = PYTHON_DEV_CPU_MS;
     ok(!strcmp(c.done, "ok") && pattern_ok(30000), "3 MB printed, not a byte lost (%zu bytes, %s)", c.out_length, c.done);
     ok(!c.seq_broken, "seq unbroken across %ld events", c.last_seq);
 }
