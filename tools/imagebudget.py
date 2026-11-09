@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """imagebudget - the shipped images' flash and internal RAM, held to a baseline that every change to them records.
 
-    imagebudget.py measure BUILD_DIR...            the figures of each linked image, read from its panel.map
+    imagebudget.py measure BUILD_DIR... [--format human|json]  each linked image's figures (tools/sizerecords.py)
     imagebudget.py check --built FILE [--base REV --pull N]
                                                    hold the images CI built to benchmarks/image-budget.json
     imagebudget.py record --why "ID: cause" | unknown [--at SHA] TARGET/FIGURE=BYTES...
@@ -275,8 +275,10 @@ def pull_request_body(number):
 
 
 def command_measure(arguments):
-    for directory in arguments.build_directories:
-        print(json.dumps({"build": directory, **measure(directory)}))
+    import sizerecords
+    records = [row for directory in arguments.build_directories
+               for row in sizerecords.image_records(sizerecords.chip_of(directory), measure(directory))]
+    print(sizerecords.render(records, arguments.format))
     return 0
 
 
@@ -510,6 +512,7 @@ def main(argv=None):
     commands = budget_commands(parser, command_check, command_record, command_lower, command_selftest, "TARGET/FIGURE=BYTES")
     measure_parser = commands.add_parser("measure", help="the figures of linked images")
     measure_parser.add_argument("build_directories", nargs="+")
+    measure_parser.add_argument("--format", choices=("human", "json"), default="human")
     measure_parser.set_defaults(run=command_measure)
     return run_command(parser, argv, "imagebudget")
 

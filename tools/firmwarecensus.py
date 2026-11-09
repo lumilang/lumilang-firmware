@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """firmwarecensus - the firmware and plugin flash each shipped image links beside LumiLang, per part, held to a baseline that every change to it records.
 
-    firmwarecensus.py measure BUILD_DIR... [--json]     firmware flash per part
+    firmwarecensus.py measure BUILD_DIR... [--format human|json]  firmware flash per part (tools/sizerecords.py)
     firmwarecensus.py check --built FILE [--base REV --pull N | --body FILE]
                                                   hold the images CI built to benchmarks/firmware-usage.json
     firmwarecensus.py record --why "ID: cause" | unknown [--at SHA] TARGET/PART=BYTES...

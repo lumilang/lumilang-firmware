@@ -34,6 +34,7 @@ import sys
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
+import sizerecords  # noqa: E402
 from imagebudget import (Refused, attributed, budget_commands, built_targets, check_why, measured_at,  # noqa: E402
                          publish, raises_unnamed, record_assignments, record_cases, run_command, selftest_result)
 
@@ -523,17 +524,12 @@ def report(rows, failures, moved, warnings):
 
 
 def command_measure(arguments):
+    records = []
     for directory in arguments.build_directories:
-        modules = measure(directory)
-        if arguments.json:
-            print(json.dumps({"build": directory, "modules": modules}))
-            continue
-        total = sum(row["flash"] for row in modules.values())
-        dead = sum(row["dead"] for row in modules.values())
-        print(f"{directory}: LVGL flash {total} B, used {total - dead}, dead {dead}")
-        for name, row in sorted(modules.items(), key=lambda item: -item[1]["flash"]):
-            print(f"  {name:28} {row['flash']:7} dead {row['dead']:6} {row['switch'] or '':34} "
-                  f"{','.join(row['callers'][:4]) if not row['dead'] else 'pulled by ' + ','.join(row['pulled_by'][:3])}")
+        modules, chip = measure(directory), sizerecords.chip_of(directory)
+        records += sizerecords.part_records(chip, "lvgl", {name: row["flash"] for name, row in modules.items()})
+        records += sizerecords.part_records(chip, "lvgl_unreached", {name: row["dead"] for name, row in modules.items() if row["dead"]})
+    print(sizerecords.render(records, arguments.format))
     return 0
 
 
@@ -696,7 +692,7 @@ def main(argv=None):
     commands = budget_commands(parser, command_check, command_record, command_lower, command_selftest, "TARGET/MODULE=BYTES")
     measure_parser = commands.add_parser("measure", help="LVGL per module of linked images")
     measure_parser.add_argument("build_directories", nargs="+")
-    measure_parser.add_argument("--json", action="store_true", help="one JSON line per image")
+    sizerecords.add_format(measure_parser)
     measure_parser.set_defaults(run=command_measure)
     return run_command(parser, argv, "lvglcensus")
 
