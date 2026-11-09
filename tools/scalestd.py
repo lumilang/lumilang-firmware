@@ -71,10 +71,10 @@ SHADOWED_NEEDLE = shadowed("hand", HAND, {"stroke": 5, "color": "accent", "shade
                                          "from": 135, "to": 45}, "state": {"value": 60}})
 
 
-# lv_dpx(n): n density-independent pixels at this display's dpi, as the C scale's theme look took them (dpi read from
-# 100 mm in pixels, exact for every whole dpi). A length param of 0 takes it; a stated one is rounded as a size is.
+# lv_dpx(n) as the C scale's theme look took it: LVGL's dpi is LV_DPI_DEF (130) on every panel, no display sets its own,
+# so 2 dp is 2 px and 6 dp 5 px. A length param of 0 takes it; a stated one is rounded as a size is.
 def px_or_dp(param, dp):
-    return f"{{{param} > 0 ? ceil({param} - 0.05) : floor(({dp} * floor(100mm * 0.254 + 0.1) + 80) / 160)}}"
+    return f"{{{param} > 0 ? ceil({param} - 0.05) : {max(1, (130 * dp + 80) // 160)}}}"
 
 
 RR = "floor(min(w, h) / 2)"       # the ring's outer radius: half the shorter side, from the top left
@@ -125,7 +125,7 @@ def places(x):
 DERIVED = {
     "sw": px_or_dp("stroke", 2),                # the ring's and every tick's width
     "tl": px_or_dp("tick_length", 6),           # a major tick's length
-    "ml": "{floor(tl * 3 / 5)}",                 # a minor's: three fifths of it
+    "ml": "{tick_length > 0 ? floor(tl * 3 / 5) : tl}",   # a minor's: three fifths of a stated length, else as long
     "into": "{min(sw, 2) / 2}",                  # how far a tick reaches into the ring: half its width, at most a px
     "jo": "{outer ? -into : into - sw}",         # the joint, px past the ring's outer edge
     "je": "{outer ? 0 : -sw}",                   # a part ring's end tick's joint: at the ring's edge
