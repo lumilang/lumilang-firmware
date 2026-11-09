@@ -6,6 +6,8 @@
  "hot": ["^patch_", "frame", "_cb$", "^lumilang_values_apply$", "^value_evaluate$"],
  "staged": {
   "esp32c3-4mb": {
+   "path_keep": {"helpers": ["__gtsf2"], "types": ["float"], "date": "2026-11-09", "issue": "#3964"},
+   "path_read": {"helpers": ["__divsf3", "__gesf2", "__ltsf2", "__mulsf3", "__subsf3"], "types": ["float"], "date": "2026-11-09", "issue": "#3964"},
    "anim_apply": {"helpers": ["__divdi3"], "types": ["int64"], "date": "2026-11-07", "issue": "#3964"},
    "arc_event": {"helpers": ["__addsf3", "__floatsisf", "__gesf2", "__gtsf2", "__lesf2", "__mulsf3", "__subsf3"], "types": ["float"], "date": "2026-11-07", "issue": "#3964"},
    "arc_track": {"helpers": ["__floatsisf"], "types": ["float"], "date": "2026-11-08", "issue": "#3964"},
@@ -88,7 +90,7 @@
    "patch_one": {"helpers": ["__eqsf2", "__truncdfsf2"], "types": ["double", "float"], "date": "2026-11-07", "issue": "#3964"},
    "point_names_read": {"helpers": ["__divsf3", "__floatsisf"], "types": ["float"], "date": "2026-11-07", "issue": "#3964"},
    "q16_divide_round": {"helpers": ["__udivdi3", "__umoddi3"], "types": ["int64"], "date": "2026-11-07", "issue": "#3964"},
-   "rast_fill_soft": {"helpers": ["__divdi3"], "types": ["int64"], "date": "2026-11-07", "issue": "#3964"},
+   "rast_edge_init": {"helpers": ["__divdi3"], "types": ["int64"], "date": "2026-11-09", "issue": "#3964"},
    "rast_fill_whole": {"helpers": ["__divdi3"], "types": ["int64"], "date": "2026-11-07", "issue": "#3964"},
    "resolve_size": {"helpers": ["__floatsidf"], "types": ["double"], "date": "2026-11-07", "issue": "#3964"},
    "run_instance_table": {"helpers": ["__addsf3", "__floatunsisf", "__mulsf3", "__truncdfsf2"], "types": ["double", "float"], "date": "2026-11-07", "issue": "#3964"},
@@ -128,6 +130,7 @@
    "value_size": {"helpers": ["__gtsf2", "__ltsf2", "__mulsf3", "__subsf3"], "types": ["float"], "date": "2026-11-07", "issue": "#3964"}
   },
   "esp32s3": {
+   "path_read": {"helpers": ["__divsf3"], "types": ["float"], "date": "2026-11-09", "issue": "#3964"},
    "anim_apply": {"helpers": ["__divdi3"], "types": ["int64"], "date": "2026-11-07", "issue": "#3964"},
    "at_pos": {"helpers": ["__adddf3", "__gedf2", "__gtdf2", "__ledf2", "__muldf3", "__unorddf2"], "types": ["double"], "date": "2026-11-07", "issue": "#3964"},
    "bar_fill_at": {"helpers": ["__divdi3"], "types": ["int64"], "date": "2026-11-07", "issue": "#3964"},
@@ -200,7 +203,7 @@
    "patch_line_rotate": {"helpers": ["__truncdfsf2"], "types": ["double"], "date": "2026-11-07", "issue": "#3964"},
    "point_names_read": {"helpers": ["__divsf3"], "types": ["float"], "date": "2026-11-07", "issue": "#3964"},
    "q16_divide_round": {"helpers": ["__udivdi3", "__umoddi3"], "types": ["int64"], "date": "2026-11-07", "issue": "#3964"},
-   "rast_fill_soft": {"helpers": ["__divdi3"], "types": ["int64"], "date": "2026-11-07", "issue": "#3964"},
+   "rast_edge_init": {"helpers": ["__divdi3"], "types": ["int64"], "date": "2026-11-09", "issue": "#3964"},
    "rast_fill_whole": {"helpers": ["__divdi3"], "types": ["int64"], "date": "2026-11-07", "issue": "#3964"},
    "rast_stroke": {"helpers": ["__divsf3"], "types": ["float"], "date": "2026-11-07", "issue": "#3964"},
    "resolve_size": {"helpers": ["__floatsidf"], "types": ["double"], "date": "2026-11-07", "issue": "#3964"},
@@ -305,7 +308,7 @@
    "on_tap": {"helpers": ["__floatsidf"], "types": ["double"], "date": "2026-11-07", "issue": "#3964"},
    "patch_line_rotate": {"helpers": ["__truncdfsf2"], "types": ["double"], "date": "2026-11-07", "issue": "#3964"},
    "q16_divide_round": {"helpers": ["__udivdi3", "__umoddi3"], "types": ["int64"], "date": "2026-11-07", "issue": "#3964"},
-   "rast_fill_soft": {"helpers": ["__divdi3"], "types": ["int64"], "date": "2026-11-07", "issue": "#3964"},
+   "rast_edge_init": {"helpers": ["__divdi3"], "types": ["int64"], "date": "2026-11-09", "issue": "#3964"},
    "rast_fill_whole": {"helpers": ["__divdi3"], "types": ["int64"], "date": "2026-11-07", "issue": "#3964"},
    "resolve_size": {"helpers": ["__floatsidf"], "types": ["double"], "date": "2026-11-07", "issue": "#3964"},
    "run_instance_table": {"helpers": ["__truncdfsf2"], "types": ["double"], "date": "2026-11-07", "issue": "#3964"},
@@ -339,6 +342,7 @@
    "truthy": {"helpers": ["__nedf2"], "types": ["double"], "date": "2026-11-07", "issue": "#3964"}
   },
   "esp32s3-4mb": {
+   "path_read": {"helpers": ["__divsf3"], "types": ["float"], "date": "2026-11-09", "issue": "#3964"},
    "anim_apply": {"helpers": ["__divdi3"], "types": ["int64"], "date": "2026-11-07", "issue": "#3964"},
    "at_pos": {"helpers": ["__adddf3", "__gedf2", "__gtdf2", "__ledf2", "__muldf3", "__unorddf2"], "types": ["double"], "date": "2026-11-07", "issue": "#3964"},
    "bar_fill_at": {"helpers": ["__divdi3"], "types": ["int64"], "date": "2026-11-07", "issue": "#3964"},
@@ -411,7 +415,7 @@
    "patch_line_rotate": {"helpers": ["__truncdfsf2"], "types": ["double"], "date": "2026-11-07", "issue": "#3964"},
    "point_names_read": {"helpers": ["__divsf3"], "types": ["float"], "date": "2026-11-07", "issue": "#3964"},
    "q16_divide_round": {"helpers": ["__udivdi3", "__umoddi3"], "types": ["int64"], "date": "2026-11-07", "issue": "#3964"},
-   "rast_fill_soft": {"helpers": ["__divdi3"], "types": ["int64"], "date": "2026-11-07", "issue": "#3964"},
+   "rast_edge_init": {"helpers": ["__divdi3"], "types": ["int64"], "date": "2026-11-09", "issue": "#3964"},
    "rast_fill_whole": {"helpers": ["__divdi3"], "types": ["int64"], "date": "2026-11-07", "issue": "#3964"},
    "rast_stroke": {"helpers": ["__divsf3"], "types": ["float"], "date": "2026-11-07", "issue": "#3964"},
    "resolve_size": {"helpers": ["__floatsidf"], "types": ["double"], "date": "2026-11-07", "issue": "#3964"},
@@ -449,6 +453,7 @@
    "truthy": {"helpers": ["__nedf2"], "types": ["double"], "date": "2026-11-07", "issue": "#3964"}
   },
   "esp32s3-4mb-quad": {
+   "path_read": {"helpers": ["__divsf3"], "types": ["float"], "date": "2026-11-09", "issue": "#3964"},
    "anim_apply": {"helpers": ["__divdi3"], "types": ["int64"], "date": "2026-11-07", "issue": "#3964"},
    "at_pos": {"helpers": ["__adddf3", "__gedf2", "__gtdf2", "__ledf2", "__muldf3", "__unorddf2"], "types": ["double"], "date": "2026-11-07", "issue": "#3964"},
    "bar_fill_at": {"helpers": ["__divdi3"], "types": ["int64"], "date": "2026-11-07", "issue": "#3964"},
@@ -521,7 +526,7 @@
    "patch_line_rotate": {"helpers": ["__truncdfsf2"], "types": ["double"], "date": "2026-11-07", "issue": "#3964"},
    "point_names_read": {"helpers": ["__divsf3"], "types": ["float"], "date": "2026-11-07", "issue": "#3964"},
    "q16_divide_round": {"helpers": ["__udivdi3", "__umoddi3"], "types": ["int64"], "date": "2026-11-07", "issue": "#3964"},
-   "rast_fill_soft": {"helpers": ["__divdi3"], "types": ["int64"], "date": "2026-11-07", "issue": "#3964"},
+   "rast_edge_init": {"helpers": ["__divdi3"], "types": ["int64"], "date": "2026-11-09", "issue": "#3964"},
    "rast_fill_whole": {"helpers": ["__divdi3"], "types": ["int64"], "date": "2026-11-07", "issue": "#3964"},
    "rast_stroke": {"helpers": ["__divsf3"], "types": ["float"], "date": "2026-11-07", "issue": "#3964"},
    "resolve_size": {"helpers": ["__floatsidf"], "types": ["double"], "date": "2026-11-07", "issue": "#3964"},
@@ -559,6 +564,7 @@
    "truthy": {"helpers": ["__nedf2"], "types": ["double"], "date": "2026-11-07", "issue": "#3964"}
   },
   "esp32-4mb": {
+   "path_read": {"helpers": ["__divsf3"], "types": ["float"], "date": "2026-11-09", "issue": "#3964"},
    "anim_apply": {"helpers": ["__divdi3"], "types": ["int64"], "date": "2026-11-07", "issue": "#3964"},
    "at_pos": {"helpers": ["__adddf3", "__gedf2", "__gtdf2", "__ledf2", "__muldf3", "__unorddf2"], "types": ["double"], "date": "2026-11-07", "issue": "#3964"},
    "bar_fill_at": {"helpers": ["__divdi3"], "types": ["int64"], "date": "2026-11-07", "issue": "#3964"},
@@ -634,7 +640,7 @@
    "patch_one": {"helpers": ["__truncdfsf2"], "types": ["double"], "date": "2026-11-07", "issue": "#3964"},
    "point_names_read": {"helpers": ["__divsf3"], "types": ["float"], "date": "2026-11-07", "issue": "#3964"},
    "q16_divide_round": {"helpers": ["__udivdi3", "__umoddi3"], "types": ["int64"], "date": "2026-11-07", "issue": "#3964"},
-   "rast_fill_soft": {"helpers": ["__divdi3"], "types": ["int64"], "date": "2026-11-07", "issue": "#3964"},
+   "rast_edge_init": {"helpers": ["__divdi3"], "types": ["int64"], "date": "2026-11-09", "issue": "#3964"},
    "rast_fill_whole": {"helpers": ["__divdi3"], "types": ["int64"], "date": "2026-11-07", "issue": "#3964"},
    "rast_stroke": {"helpers": ["__divsf3"], "types": ["float"], "date": "2026-11-07", "issue": "#3964"},
    "resolve_size": {"helpers": ["__floatsidf"], "types": ["double"], "date": "2026-11-07", "issue": "#3964"},
