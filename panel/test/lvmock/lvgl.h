@@ -59,6 +59,7 @@
 
 /* ---------------------------------------------------------------- types --- */
 typedef struct { union { uint32_t hex; struct { uint8_t blue, green, red, alpha; }; }; } lv_color_t;   // namecheck: ok LVGL's own channel names
+typedef struct { uint8_t blue, green, red, alpha; } lv_color32_t;   // namecheck: ok LVGL's own channel names
 typedef uint8_t  lv_opa_t;
 typedef uint8_t  lv_dir_t;
 typedef uint16_t lv_style_prop_t;
@@ -805,11 +806,12 @@ typedef struct {
     bool antialias;
     lv_blend_mode_t blend_mode;
     lv_area_t image_area;
+    lv_opa_t opa;
 } lv_draw_image_dsc_t;
 static inline lv_layer_t *lv_draw_layer_create(lv_layer_t *parent, int format, const lv_area_t *area) { (void) format; (void) area; return parent; }
 static inline void lv_draw_mask_rect_dsc_init(lv_draw_mask_rect_dsc_t *d) { d->area = (lv_area_t) { 0, 0, 0, 0 }; d->radius = 0; }   // namecheck: ok LVGL's own API, as the mock declares it
 static inline void lv_draw_mask_rect(lv_layer_t *layer, const lv_draw_mask_rect_dsc_t *d) { (void) layer; (void) d; }   // namecheck: ok LVGL's own API, as the mock declares it
-static inline void lv_draw_image_dsc_init(lv_draw_image_dsc_t *d) { *d = (lv_draw_image_dsc_t) { .src = NULL, .scale_x = 256, .scale_y = 256 }; }   // namecheck: ok LVGL's own API, as the mock declares it
+static inline void lv_draw_image_dsc_init(lv_draw_image_dsc_t *d) { *d = (lv_draw_image_dsc_t) { .src = NULL, .scale_x = 256, .scale_y = 256, .opa = LV_OPA_COVER }; }   // namecheck: ok LVGL's own API, as the mock declares it
 static inline void lv_obj_init_draw_image_dsc(lv_obj_t *o, lv_part_t part, lv_draw_image_dsc_t *d) { (void) o; (void) part; (void) d; }   // namecheck: ok LVGL's own API, as the mock declares it
 static inline void lv_draw_image(lv_layer_t *layer, const lv_draw_image_dsc_t *d, const lv_area_t *area) { (void) layer; (void) d; (void) area; }   // namecheck: ok LVGL's own API, as the mock declares it
 static inline void lv_draw_layer(lv_layer_t *layer, const lv_draw_image_dsc_t *d, const lv_area_t *area) { (void) layer; (void) d; (void) area; }   // namecheck: ok LVGL's own API, as the mock declares it
@@ -898,7 +900,7 @@ lv_event_t *lv_mock_event(lv_obj_t *target, void *user_data, lv_event_code_t cod
  * shows and its recolour. The header and descriptor carry LVGL's own field
  * names, because LVGLImage.py's tables initialise them by name. */
 typedef enum {
-    LV_COLOR_FORMAT_I1 = 0x07, LV_COLOR_FORMAT_I2 = 0x08, LV_COLOR_FORMAT_I4 = 0x09,
+    LV_COLOR_FORMAT_I1 = 0x07, LV_COLOR_FORMAT_I2 = 0x08, LV_COLOR_FORMAT_I4 = 0x09, LV_COLOR_FORMAT_I8 = 0x0A,
     LV_COLOR_FORMAT_A8 = 0x0E, LV_COLOR_FORMAT_ARGB8888 = 0x10,
     LV_COLOR_FORMAT_RGB565 = 0x12, LV_COLOR_FORMAT_RGB565A8 = 0x14
 } lv_color_format_t;
@@ -940,6 +942,11 @@ void lv_obj_set_style_image_recolor(lv_obj_t *o, lv_color_t c, lv_style_selector
 
 lv_result_t lv_image_decoder_get_info(const void *src, lv_image_header_t *header);
 /* Whether a format carries an alpha channel, for the ones the mock names. */
+#define LV_COLOR_FORMAT_IS_INDEXED(cf) ((cf) >= LV_COLOR_FORMAT_I1 && (cf) <= LV_COLOR_FORMAT_I8)
+static inline uint8_t lv_color_format_get_bpp(lv_color_format_t cf)   // namecheck: ok LVGL's own API, as the mock declares it
+{
+    return cf == LV_COLOR_FORMAT_I1 ? 1 : cf == LV_COLOR_FORMAT_I2 ? 2 : cf == LV_COLOR_FORMAT_I4 ? 4 : 8;
+}
 static inline bool lv_color_format_has_alpha(lv_color_format_t cf)   // namecheck: ok LVGL's own API, as the mock declares it
 {
     return cf == LV_COLOR_FORMAT_A8 || cf == LV_COLOR_FORMAT_ARGB8888 || cf == LV_COLOR_FORMAT_RGB565A8;
