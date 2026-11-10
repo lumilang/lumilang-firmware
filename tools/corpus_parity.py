@@ -130,7 +130,8 @@ def print_differing(mine):
         elif result["error"]:
             print(f"   FAILED {result['name']}: {result['error']}")
         elif result["pixels"]:
-            print(f"   PIXELS {result['name']}: {result['pixels']} px differ, box {result['box']}")
+            detail = f"{result['pixels']} px differ, box {result['box']}" if result["pixels"] > 0 else "picture sizes differ"
+            print(f"   PIXELS {result['name']}: {detail}")
     fields = collections.Counter()
     for result in mine:
         fields.update(result["fields"])
