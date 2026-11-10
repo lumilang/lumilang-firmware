@@ -38,7 +38,7 @@ SIDES = ("base", "head")
 
 
 def documents(root, only):
-    """The tracked documents with a root, as research/lv-obj-poc/corpus_keys.py picks them."""
+    """The tracked documents with a root, outside research/, vendored and node_modules copies."""
     listed = subprocess.run(["git", "-C", str(root), "ls-files", "*.lumi.json"], capture_output=True, text=True, check=True).stdout.split()
     picked = []
     for name in listed:
