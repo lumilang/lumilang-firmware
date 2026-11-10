@@ -114,7 +114,7 @@ static const char DOC[] =
 #define STATE_MAX 256
 static char s_state[STATE_MAX];
 
-static lv_obj_t *s_scr;
+static uint64_t s_mine;   /* lumilang_doc_id() of the clock screen while it is up; ui_lock.c says why */
 
 /* Progress arrives from the OTA task, not the LVGL one. LVGL is not thread
  * safe, so the value is stashed and the UI picks it up on its own timer -
@@ -145,12 +145,6 @@ void ui_notify(const char *text)
 {
     s_pct = s_pct < 0 ? 0 : s_pct;
     strlcpy(s_msg, text, sizeof(s_msg));
-}
-
-static void gone(lv_event_t *e)
-{
-    (void) e;
-    s_scr = NULL;
 }
 
 static void build_state(void)
@@ -185,11 +179,7 @@ static void draw(void)
                       "on the glass", esp_err_to_name(err));
         return;
     }
-    lv_obj_t *now = lv_screen_active();
-    if (now != s_scr) {
-        s_scr = now;
-        lv_obj_add_event_cb(now, gone, LV_EVENT_DELETE, NULL);
-    }
+    s_mine = lumilang_doc_id();
 }
 
 /* Every half second, so a seconds hand is never more than half a second
@@ -205,7 +195,7 @@ static void draw(void)
 static void tick(lv_timer_t *t)
 {
     (void) t;
-    if (!s_scr || s_scr != lv_screen_active() || lumilang_touch_down()) {
+    if (!s_mine || lumilang_doc_id() != s_mine || lumilang_touch_down()) {
         return;
     }
     /* And not while the panel is off. @req UI-13

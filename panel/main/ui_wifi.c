@@ -80,7 +80,7 @@ static const char DOC[] =
  * than trusted. Held only for the render that parses it. */
 #define STATE_MAX 2560
 
-static lv_obj_t *s_scr;                  /* the picker, while it is ours */
+static uint64_t s_mine;                  /* lumilang_doc_id() of the picker, while it is ours */
 static lv_timer_t *s_poll;
 static bool s_scanning;
 static char s_status[96] = "Looking for networks...";
@@ -93,12 +93,6 @@ static int             s_aps_n;
 static char            s_ssid[33];
 
 /* ---------------------------------------------------------------- page one */
-
-static void gone(lv_event_t *e)
-{
-    (void) e;
-    s_scr = NULL;
-}
 
 static void build_state(char *out)
 {
@@ -154,17 +148,13 @@ static void draw(void)
         ESP_LOGW(TAG, "%d network(s) past the %d this page draws", rep.truncated,
                  WIFI_ROWS);
     }
-    lv_obj_t *now = lv_screen_active();
-    if (now != s_scr) {
-        s_scr = now;
-        lv_obj_add_event_cb(now, gone, LV_EVENT_DELETE, NULL);
-    }
+    s_mine = lumilang_doc_id();
 }
 
 static void redraw(void)
 {
-    if (!s_scr || s_scr != lv_screen_active()) {
-        return;                    /* somebody else has the glass; see gone() */
+    if (!s_mine || lumilang_doc_id() != s_mine) {
+        return;                    /* somebody else has the glass */
     }
     draw();
 }
@@ -223,7 +213,7 @@ static void start_scan(void)
 static void first_scan(lv_timer_t *t)
 {
     lv_timer_delete(t);
-    if (s_scr && s_scr == lv_screen_active()) {
+    if (s_mine && lumilang_doc_id() == s_mine) {
         start_scan();
     }
 }
