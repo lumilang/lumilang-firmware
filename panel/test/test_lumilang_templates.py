@@ -132,8 +132,8 @@ def compare(tmp, all_cases):
     tool = RENDER / "render_harness"
     for name, tpl_doc, wide_doc, states in all_cases:
         if name in NO_TWIN:
-            verdict(tool.exists() and any(uncompiled(tool, wide_doc, tmp / f"{name}.{i}.state.json", tmp / "b.png") for i in range(2))
-                    and not any(uncompiled(tool, tpl_doc, tmp / f"{name}.{i}.state.json", tmp / "a.png") for i in range(2)),
+            verdict(tool.exists() and any(uncompiled(tool, wide_doc, tmp / f"{name}.{state}.state.json", tmp / "b.png") for state in range(2))
+                    and not any(uncompiled(tool, tpl_doc, tmp / f"{name}.{state}.state.json", tmp / "a.png") for state in range(2)),
                     f"{name}: every value of the template compiles, and its written-out twin is past the panel's value limits (NO_TWIN)", bad)
             continue
         for size in ("800x480", "320x240"):

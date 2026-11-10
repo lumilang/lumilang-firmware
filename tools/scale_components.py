@@ -77,10 +77,10 @@ SHADOWED_NEEDLE = shadowed("hand", HAND, {"stroke": 5, "color": "accent", "shade
                                          "from": 135, "to": 45}, "state": {"value": 60}})
 
 
-def default_length(param, display_points):
-    """A length param: a stated one rounded as a size is, 0 the C scale's theme default of `display_points` dp, which
+def default_length(parameter, display_points):
+    """A length parameter: a stated one rounded as a size is, 0 the C scale's theme default of `display_points` dp, which
     is lv_dpx() at LV_DPI_DEF (130) on every panel: 2 dp is 2 px and 6 dp 5 px."""
-    return f"{{{param} > 0 ? ceil({param} - 0.05) : {max(1, (130 * display_points + 80) // 160)}}}"
+    return f"{{{parameter} > 0 ? ceil({parameter} - 0.05) : {max(1, (130 * display_points + 80) // 160)}}}"
 
 
 RING_RADIUS = "floor(min(w, h) / 2)"          # the ring's outer radius: half the shorter side, from the top left
