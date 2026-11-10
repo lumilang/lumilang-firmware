@@ -101,17 +101,19 @@ def symbol_name(section):
     return (strings.group(1) or "") if strings else SECTION_PREFIX.sub("", section)
 
 
-def place(files, sources):
-    """{part: flash bytes} of files {map name: {section: (bytes, flash)}} given sources {map name: {symbol: file}}.
-    Initialised data is stored in flash; bss and other RAM-only sections are not LumiLang flash."""
-    parts = collections.Counter()
+def place(files, sources, by_symbol=False):
+    """{part: flash bytes} of files {map name: {section: (bytes, flash)}} given sources {map name: {symbol: file}};
+    by_symbol gives {part: {symbol: bytes}}. Initialised data is stored in flash; bss and other RAM-only sections are
+    not LumiLang flash."""
+    parts = collections.defaultdict(collections.Counter)
     for where, sections in files.items():
         for section, (size, flash) in sections.items():
             if flash or section.startswith((".data", ".sdata")):
                 symbol = symbol_name(section)
                 found = sources.get(where, {})
-                parts[found.get(symbol) or found.get(CLONE_SUFFIX.sub("", symbol)) or unit_of(where)] += size
-    return dict(parts)
+                part = found.get(symbol) or found.get(CLONE_SUFFIX.sub("", symbol)) or unit_of(where)
+                parts[part][symbol or section] += size
+    return {part: dict(symbols) if by_symbol else sum(symbols.values()) for part, symbols in parts.items()}
 
 
 def symbol_sources(build_directory, nm, object_path):

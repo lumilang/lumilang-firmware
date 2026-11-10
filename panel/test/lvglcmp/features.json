@@ -1,27 +1,59 @@
 {
- "_comment": "Every LumiLang census part is one feature row (flashcompare). EQ has an LVGL counterpart (same or partial) and is counted from its tier on; FLOOR is what any data-driven renderer needs and a compiled raw app does not (counted: it is the overhead); FONLY has no LVGL counterpart and BOARD is code a colour board never runs (1-bit glass): both are listed apart, out of the headline; FONT is font data, the same tables linked by both arms at every tier, out of the headline on both sides.",
+ "_comment": "Every LumiLang census part is one feature row (flashcompare); a job counts on both sides or on neither. EQ has an LVGL counterpart and is counted from its tier on; FLOOR is what any data-driven renderer needs and a compiled raw app does not (counted: it is the overhead); FONLY has no LVGL counterpart and BOARD is code a colour board never runs (1-bit glass): both are listed apart; FONT is font data, linked by both arms at every tier (--fonts). symbols: the symbols of a part another row holds that this row takes (regex, by name). raw: the raw arm's own functions doing this row's job, counted with LVGL. open: counted although only partly the same job, and which side that favours.",
+ "neither": {
+  "widget-chart": "lv_chart, on in the shipped config and never reached: a job neither side does"
+ },
  "features": [
   {
    "id": "text",
    "tier": 0,
    "class": "EQ",
-   "lvgl": "lv_label (one line, ellipsis, wrap, max lines)",
+   "lvgl": "lv_label (one line, ellipsis, wrap, max lines); the raw arm's own text object (arm_raw.c)",
    "eq": "same",
    "parts": [
     "lumilang_text.inc",
     "lumilang_text_value.inc"
+   ],
+   "raw": [
+    "^(raw_text_event|raw_text_set|raw_text_create|one_line)\\b"
    ]
   },
   {
    "id": "box-paint",
    "tier": 0,
    "class": "EQ",
-   "lvgl": "lv_obj background, border, radius, opacity (style)",
+   "lvgl": "LVGL's complex gradients: radial and conic ramps with a middle stop (sdkconfig.raw0, raw_tier.c)",
    "eq": "same",
    "parts": [
     "lumilang_paint.inc",
     "lumilang_paint_math.h"
-   ]
+   ],
+   "open": {
+    "favours": "LVGL",
+    "why": "dither and grain run inside the shared ramp kernel and cannot be split by symbol"
+   }
+  },
+  {
+   "id": "fill-marks-glow",
+   "tier": 0,
+   "class": "FONLY",
+   "lvgl": "none: patterns (rings, spokes, dots, halftone, lines, streaks) and a box's own glow",
+   "eq": "none",
+   "parts": [],
+   "symbols": {
+    "lumilang_paint_math.h": [
+     "^paint_(family|ring|spoke|dot|halftone)_run\\b",
+     "^paint_(ring|spoke)_mark\\b",
+     "^paint_mark_chunk\\b",
+     "^paint_line_(key|alpha)\\b",
+     "^paint_track_",
+     "^paint_glow_row\\b"
+    ],
+    "lumilang_paint.inc": [
+     "^(fill_mark_named|apply_fill_marks|apply_fill_glow)\\b",
+     "^MARKS\\b"
+    ]
+   }
   },
   {
    "id": "layout",
@@ -58,7 +90,12 @@
     "lumilang_theme.h",
     "lumilang_native.inc",
     "lumilang_icons.inc"
-   ]
+   ],
+   "symbols": {
+    "lumilang_theme.inc": [
+     "^lumilang_json_escape\\b"
+    ]
+   }
   },
   {
    "id": "parser",
@@ -71,7 +108,11 @@
     "luminode.h",
     "lwjson_stream.c",
     "lumilang_words.c"
-   ]
+   ],
+   "open": {
+    "favours": "LVGL",
+    "why": "lv_xml is the nearest counterpart and is not on this basis; a compiled raw app parses nothing"
+   }
   },
   {
    "id": "classes-scope",
@@ -83,7 +124,11 @@
     "lumilang_scope.inc",
     "lumilang_prop.inc",
     "lumilang_style.inc"
-   ]
+   ],
+   "open": {
+    "favours": "LVGL",
+    "why": "shared lv_style_t (counted with LVGL) covers only part of class scopes and conditions"
+   }
   },
   {
    "id": "binding",
@@ -101,7 +146,11 @@
     "lumilang_local.inc",
     "lumilang_trigger.inc",
     "lumilang_action.inc"
-   ]
+   ],
+   "open": {
+    "favours": "LVGL",
+    "why": "lv_observer (off in both) covers subjects only; triggers, actions, globals and locals have none"
+   }
   },
   {
    "id": "budget",
@@ -112,6 +161,24 @@
    "parts": [
     "lumilang_budget.inc"
    ]
+  },
+  {
+   "id": "theme-hold",
+   "tier": 0,
+   "class": "EQ",
+   "lvgl": "the default theme (lv_theme_default): holds a theme's colours and sizes and applies them",
+   "eq": "same",
+   "parts": [
+    "lumilang_theme.inc"
+   ],
+   "symbols": {
+    "lumilang_theme.c": [
+     "^(lumilang_theme_(init|cfg|id|count|name_at|rgb_at|has_ladder|rgb)|lumilang_name_index|tok_index)\\b"
+    ],
+    "lumilang_theme_data.h": [
+     "^LUMILANG_TOKENS$"
+    ]
+   }
   },
   {
    "id": "button-press",
@@ -181,11 +248,18 @@
    "id": "shapes",
    "tier": 1,
    "class": "EQ",
-   "lvgl": "draw-event drawing with lv_draw_rect/line/arc/label, lv_canvas",
+   "lvgl": "draw-event drawing with lv_draw_rect/label/arc/line (raw_tier.c), one lv_obj per shape for partial repaint",
    "eq": "partial",
    "parts": [
     "lumilang_shapes.inc"
-   ]
+   ],
+   "raw": [
+    "^raw_draw_shapes\\b"
+   ],
+   "open": {
+    "favours": "LVGL",
+    "why": "repeats, bound shapes, incremental repaint and the static layer have no one-callback counterpart"
+   }
   },
   {
    "id": "looks-motion",
@@ -198,28 +272,59 @@
     "lumilang_motion.inc",
     "lumilang_motion.c",
     "lumilang_motion_data.h"
-   ]
+   ],
+   "open": {
+    "favours": "LVGL",
+    "why": "while-looks bound to values, timelines and triggers beyond style states, transitions and lv_anim"
+   }
   },
   {
    "id": "drag",
    "tier": 1,
    "class": "EQ",
-   "lvgl": "pressing/gesture events, app code moves the part",
+   "lvgl": "pressing events, the app moves the part and eases it to a step (raw_tier.c)",
    "eq": "partial",
    "parts": [
     "lumilang_drag.inc",
     "lumilang_drag_math.h"
-   ]
+   ],
+   "raw": [
+    "^raw_drag_"
+   ],
+   "open": {
+    "favours": "LVGL",
+    "why": "ring axes, scroll hand-off, cancel and local-state writes beyond the raw arm's follow and snap"
+   }
+  },
+  {
+   "id": "drag-fling-past",
+   "tier": 1,
+   "class": "FONLY",
+   "lvgl": "none: a fling of a dragged part, a threshold part",
+   "eq": "none",
+   "parts": [],
+   "symbols": {
+    "lumilang_drag.inc": [
+     "^(drag_fling_cb|drag_past)\\b"
+    ]
+   }
   },
   {
    "id": "lists",
    "tier": 1,
    "class": "EQ",
-   "lvgl": "scrolling container; recycler written by the app",
+   "lvgl": "scrolling container; the recycler arm_raw.c writes (raw_resync, raw_bind_slot)",
    "eq": "partial",
    "parts": [
     "lumilang_virt.inc"
-   ]
+   ],
+   "raw": [
+    "^(raw_bind_slot|raw_resync|raw_scroll_cb)\\b"
+   ],
+   "open": {
+    "favours": "LVGL",
+    "why": "rows from a template measured once, and subtrees a condition builds later (gates)"
+   }
   },
   {
    "id": "bar-slider-toggle",
@@ -269,10 +374,23 @@
    "id": "polygon-path",
    "tier": 2,
    "class": "EQ",
-   "lvgl": "lv_draw_triangle; paths only with LV_USE_VECTOR_GRAPHIC + ThorVG",
+   "lvgl": "lv_draw_triangle",
    "eq": "partial",
    "parts": [
-    "lumilang_poly_raster.inc",
+    "lumilang_poly_raster.inc"
+   ],
+   "open": {
+    "favours": "LVGL",
+    "why": "concave polygons and covered-area edges beyond a triangle; the rasteriser also strokes lines"
+   }
+  },
+  {
+   "id": "path",
+   "tier": 2,
+   "class": "FONLY",
+   "lvgl": "none without LV_USE_VECTOR_GRAPHIC and ThorVG (off in both)",
+   "eq": "none",
+   "parts": [
     "lumilang_path.inc"
    ]
   },
@@ -280,12 +398,11 @@
    "id": "theme-derivation",
    "tier": 2,
    "class": "FONLY",
-   "lvgl": "none: the default theme takes fixed colours; no OKLCH/APCA solve, no live server theme",
+   "lvgl": "none: the default theme takes fixed colours; no OKLCH/APCA solve, no live server theme (holding and applying one is theme-hold)",
    "eq": "none",
    "parts": [
     "lumilang_theme.c",
-    "lumilang_theme_data.h",
-    "lumilang_theme.inc"
+    "lumilang_theme_data.h"
    ]
   },
   {

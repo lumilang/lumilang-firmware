@@ -85,7 +85,7 @@ static const shot_t SHOTS[] = {
 #endif
 };
 
-#if LVGLCMP_TIER > 0 && LVGLCMP_ARM_raw
+#if LVGLCMP_ARM_raw
 void raw_tier_screen(void);
 #endif
 
@@ -137,7 +137,7 @@ void app_main(void)
         lv_refr_now(display);
         fflush(stdout);
     }
-#if LVGLCMP_TIER > 0 && LVGLCMP_ARM_raw
+#if LVGLCMP_ARM_raw
     raw_tier_screen();   /* the widgets of the tier: drawn once, no hash claimed */
     s_hash = 2166136261u;
     lv_obj_invalidate(lv_screen_active());
