@@ -1,8 +1,7 @@
 /* @req UI-50
  *
- * Where a turned, polar or plain line point lands, against a double-precision reference: the float path (an FPU's)
- * and the integer one (LUMILANG_LINE_Q16, an esp32c3's, #3409) each within 1 px of it, and off it by 1 px only at a
- * rounding tie's width. test_lumilang_line_points.py builds this file twice, once with each.
+ * Where a turned, polar or plain line point lands, against a double-precision reference: the integer path every chip
+ * takes (#3409) within 1 px of it, and off it by 1 px only at a rounding tie's width.
  *
  *     python3 panel/test/test_lumilang_line_points.py
  */
@@ -11,10 +10,6 @@
 
 #include "lumilang_test_util.h"
 #include "luminode.h"
-
-#ifndef LUMILANG_LINE_Q16
-#define LUMILANG_LINE_Q16 0
-#endif
 
 #define BOX_W 200
 #define BOX_H 120
@@ -108,8 +103,7 @@ static void points_land_within_a_pixel(void)
             && line_holds(turn, false, false, seed, why, sizeof why)
             && line_holds(turn, false, true, seed, why, sizeof why);
     }
-    start(LUMILANG_LINE_Q16 ? "Q16: turned, polar and plain points land within 1 px of a reference, 1 px only at a tie"
-                         : "float: turned, polar and plain points land within 1 px of a reference, 1 px only at a tie");
+    start("turned, polar and plain points land within 1 px of a reference, 1 px only at a tie");
     if (!held) broke("%s", why);
     else passed();
     printf("        %ld points, %ld a pixel off at a tie\n", s_points, s_off_by_one);
