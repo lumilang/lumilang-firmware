@@ -10,7 +10,8 @@ LIVE: every lumilang/examples document, re-themed on the glass with Home
 Assistant's default dark theme, is byte-identical to the same document rendered
 in that theme from the start, and one with no hex literal keeps every widget
 and every box. SPLIT: two tokens that shared a colour and now differ are built
-again instead, and still match. BACK: a cleared message draws the panel's own
+again instead, and still match. OVERRIDDEN: a hex colour a later class overrides, on a
+text run or a shapes text, builds the screen again as on a widget. BACK: a cleared message draws the panel's own
 theme again. REPORT: names the theme contract, an unreadable colour is walked and named, an unknown key
 refused, and night ignores colours. PAPER: e-paper is light whatever is stored or served, a refused
 mode reported as ignored; mono on an LCD keeps its dark.
@@ -119,6 +120,22 @@ def check_split(exe, tile):
         fail(f"light and warn were one colour and now are two: rebuilt {rep['rebuilt']}, same frame {live == fresh}")
 
 
+def check_overridden(renderer):
+    classes = {"red": {"color": "#ff2020"}, "token": {"color": "accent"}}
+    holders = {"text run": {"type": "row", "children": [{"type": "label", "text": "red then token", "class": ["red", "token"]},
+                                                        {"type": "label", "text": "plain"}]},
+               "shapes text": {"type": "shapes", "width": "fill", "height": 80,
+                               "children": [{"type": "label", "text": "red then token", "class": ["red", "token"], "at": [50, 50]}]}}
+    for where, holder in holders.items():
+        doc = Path("/tmp/theme_live_overridden.json")
+        doc.write_text(json.dumps({"lumilang": 1, "id": "overridden", "classes": classes,
+                                   "root": {"type": "col", "width": "fill", "height": "fill", "children": [holder]}}))
+        live, report, _ = render(renderer, doc, SIZES[0], "--again-theme-msg", json.dumps(HA_DARK))
+        fresh, _, _ = render(renderer, doc, SIZES[0], "--theme-msg", json.dumps(HA_DARK))
+        if not report["rebuilt"] or live != fresh:
+            fail(f"a hex colour a later class overrides on a {where}: rebuilt {report['rebuilt']}, same frame {live == fresh}")
+
+
 def check_back(exe, tile):
     plain, _, _ = render(exe, tile, SIZES[0])
     back, _, _ = render(exe, tile, SIZES[0], "--theme-msg", json.dumps(HA_DARK), "--again-theme-msg", "null")
@@ -168,8 +185,8 @@ def main():
     exe = render_binary(ROOT, "clock-faces", SIZES[0])
     tile = Path("/tmp/theme_live_tile.json")
     tile.write_text(json.dumps(TILE))
-    for check in (check_live, check_in_place, check_split, check_back, check_report, check_paper):
-        check(exe) if check is check_live else check(exe, tile)
+    for check in (check_live, check_in_place, check_split, check_overridden, check_back, check_report, check_paper):
+        check(exe) if check in (check_live, check_overridden) else check(exe, tile)
     print("FAILED" if FAILS else "all passed")
     return 1 if FAILS else 0
 
