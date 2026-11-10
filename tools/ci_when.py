@@ -3,6 +3,7 @@
 
     python3 tools/ci_when.py [--performance] [--base SHA] [--step JOB/NAME [--traced]] PATH... -- COMMAND...
     python3 tools/ci_when.py [--performance] [--base SHA] --step JOB/NAME --traced --check     a script's first line
+    ... --step JOB/NAME --kept DIR [--kept DIR]...     a step that builds into a tree a runner keeps between jobs
 
 PATH is a prefix. $CI_BASE_SHA is the base when --base is absent; with neither (a push, a lab), an
 unreadable diff, a changed PATH, or an edit of the build.yml step JOB/NAME (a `parallel:` member too),
@@ -17,6 +18,8 @@ merge commit at HEAD was built on (`merged_onto`).
 `run-perf-gates` when it was pushed runs it whatever the diff, and so does a push, a scheduled run and a dispatch
 (whatever --base says); otherwise the diff decides, as for any step. A decision that crashes runs the step, says so,
 and for --check exits 0: a crash is never read as a skip (CI-12).
+--kept DIR: the step builds into DIR, kept on the runner for the next job of any branch; a skip also needs DIR's record
+to say it was built from this checkout's bytes on every path the step reads (tools/ci_kept.py), otherwise it runs.
 """
 import argparse
 import json
@@ -80,7 +83,18 @@ def untraced(step, changed):
     return localgate_scope.unaffected(job, name, changed)
 
 
-def skip_reason(base, paths, step, traced=False):
+def reads_of(step, paths, traced):
+    """Whether a path is one the step reads: its traced reads, or a PATH prefix."""
+    if not traced:
+        return lambda path: path.startswith(tuple(paths))
+    import localgate_scope
+    job, _, name = step.partition("/")
+    _, reads, ignore = localgate_scope.STEPS[job, name]
+    hit = localgate_scope.touches
+    return lambda path: any(hit(path, read) for read in reads) and not any(hit(path, skip) for skip in ignore)
+
+
+def skip_reason(base, paths, step, traced=False, kept=()):
     """Why COMMAND need not run, or "" when it must; exits 2 on a --step build.yml no longer has."""
     diff = subprocess.run(["git", "diff", "--name-only", base, "HEAD"], capture_output=True, text=True)
     changed = diff.stdout.split()
@@ -95,6 +109,12 @@ def skip_reason(base, paths, step, traced=False):
             print(f"ci_when: build.yml has no step {step}; name the step as build.yml does", file=sys.stderr)
             raise SystemExit(2)
         if edited:
+            return ""
+    if kept:
+        import ci_kept
+        foreign = ci_kept.mismatch(step, kept, reads_of(step, paths, traced))
+        if foreign:
+            print(f"ci_when: {foreign}, so {step} runs", file=sys.stderr)
             return ""
     reads = f"nothing {group} reads (traced in tools/localgate_scope.py)" if traced else f"nothing under {' '.join(paths)}"
     return f"this change touches {reads}" + (f" and leaves the step {step} as it was" if step else "")
@@ -126,7 +146,7 @@ def gate_reason(options, check):
     if not options.base:
         return ""
     try:
-        return skip_reason(merged_onto(options.base), options.paths, options.step, options.traced)
+        return skip_reason(merged_onto(options.base), options.paths, options.step, options.traced, options.kept)
     except SystemExit:
         if not check:
             raise
@@ -143,9 +163,10 @@ def parse(argv):
     parser.add_argument("--step", default="")
     parser.add_argument("--traced", action="store_true")
     parser.add_argument("--performance", action="store_true")
+    parser.add_argument("--kept", action="append", default=[])
     parser.add_argument("paths", nargs="*")
     options, command = parser.parse_args(argv[:cut]), argv[cut + 1:]
-    named = command and (options.paths or options.traced) and (options.step or not options.traced)
+    named = command and (options.paths or options.traced) and (options.step or not (options.traced or options.kept))
     return (options, command) if named else None
 
 
@@ -167,10 +188,13 @@ def main():
         return 0 if "--help" in head or "-h" in head else 2
     parsed = parse(argv)
     if parsed is None:
-        print("ci_when: name a PATH, or --traced with --step, and a command after --", file=sys.stderr)
+        print("ci_when: name a PATH, or --traced with --step, and a command after --; --kept needs --step", file=sys.stderr)
         return 2
     options, command = parsed
     reason = decide(options, command == ["--check"])
+    if options.kept:
+        import ci_kept
+        ci_kept.note(options.step, options.kept)   # ran or vouched for: the park step records it
     where = f"main, the nightly run, a dispatch and the {PERFORMANCE_LABEL} label run it" if options.performance else "main runs it"
     if command == ["--check"]:
         if reason:

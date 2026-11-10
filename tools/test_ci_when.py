@@ -1,5 +1,6 @@
 #!/usr/bin/env python3
 """ci_when runs where it can break and says so where it does not. @req CI-12"""
+import functools
 import json
 import os
 import subprocess
@@ -12,11 +13,12 @@ ROOT = TOOL.parent.parent
 
 
 def run(base, paths, command="echo ran", step="", directory=ROOT, traced=False, path="", event="", performance=False, environment=None,
-        both=False):
+        both=False, kept=()):
     """(status, stdout), or stdout and stderr with both. `environment` adds to the env, which has no CI event of its own."""
     tail = ["--check"] if command == "--check" else ["--", *command.split()]
     result = subprocess.run([sys.executable, str(TOOL), *(["--performance"] if performance else []), *(["--base", base] if base else []),
-                             *(["--step", step] if step else []), *(["--traced"] if traced else []), *paths, *tail],
+                             *(["--step", step] if step else []), *(["--traced"] if traced else []),
+                             *[word for tree in kept for word in ("--kept", tree)], *paths, *tail],
                             capture_output=True, text=True, cwd=directory,
                             env={**{name: value for name, value in os.environ.items()
                                     if name not in ("CI_BASE_SHA", "GITHUB_EVENT_PATH", "GITHUB_EVENT_NAME")},
@@ -63,12 +65,16 @@ def step_cases():
                run(base, ["x/"], step="a/t", directory=scratch, path=str(blocker)), lambda status, out: out.strip() == "ran")
 
 
+def git_in(scratch, *args):
+    """git in a throwaway repository, as an identity of its own; its stdout."""
+    return subprocess.run(["git", "-c", "user.email=t@t", "-c", "user.name=t", *args], cwd=scratch, check=True,
+                          capture_output=True, text=True).stdout.strip()
+
+
 def merge_cases():
     """A pull request whose event base.sha predates the main GitHub merged it onto: only the PR's own change counts."""
     with tempfile.TemporaryDirectory(prefix="ci-when-") as scratch:
-        def in_scratch(*args):
-            return subprocess.run(["git", "-c", "user.email=t@t", "-c", "user.name=t", *args], cwd=scratch, check=True,
-                                  capture_output=True, text=True).stdout.strip()
+        in_scratch = functools.partial(git_in, scratch)
         def commit(name, on=None):
             if on:
                 in_scratch("checkout", "-q", on)
@@ -98,6 +104,50 @@ def merge_cases():
                run(stale, ["main/"], directory=scratch, event=pull(own, pull_head=own)), lambda status, out: out.strip() == "ran")
         yield ("no event (a push, a lab): base is taken as given",
                run(stale, ["main/"], directory=scratch), lambda status, out: out.strip() == "ran")
+
+
+def kept_cases():
+    """--kept: a tree a runner kept from another branch's job is rebuilt although the diff leaves the step's reads alone."""
+    with tempfile.TemporaryDirectory(prefix="ci-when-") as scratch:
+        in_scratch = functools.partial(git_in, scratch)
+        def commit(path, text):
+            Path(scratch, path).parent.mkdir(exist_ok=True)
+            Path(scratch, path).write_text(text)
+            in_scratch("add", "-A")
+            in_scratch("commit", "-q", "-m", path)
+            return in_scratch("rev-parse", "HEAD")
+        def job(base, notes, check=True):
+            """One job's build step on this slot: (status, stdout and stderr), the step noted under `notes`."""
+            return run(base, ["src/"], "--check" if check else "echo ran", step="j/build", directory=scratch, both=True,
+                       environment={"RUNNER_TEMP": str(notes)}, kept=["out"])
+        def park(notes, status="success"):
+            subprocess.run([sys.executable, str(TOOL.with_name("ci_kept.py")), "park", status, str(Path(scratch, "park"))], cwd=scratch, check=True,
+                           capture_output=True, env={**os.environ, "RUNNER_TEMP": str(notes)})
+        in_scratch("init", "-q")
+        Path(scratch, ".gitignore").write_text("out/\n")
+        commit("src/a.c", "other branch")
+        Path(scratch, "out").mkdir()
+        Path(scratch, "out/bin").write_text("built from the other branch")
+        job("", Path(scratch, "t0"))   # the other branch's job, on a push: it runs, then parks its tree
+        park(Path(scratch, "t0"))
+        base = commit("src/a.c", "this branch")
+        head = commit("docs/x.md", "a docs-only change")
+        yield ("--kept: a tree parked from other bytes of a read, a diff outside the reads: runs, says why",
+               job(base, Path(scratch, "t1")), lambda status, out: status == 0 and "other bytes" in out and "src/a.c" in out)
+        Path(scratch, "out/bin").write_text("built from this branch")
+        park(Path(scratch, "t1"))
+        commit("docs/y.md", "another docs-only change")
+        yield ("--kept: the same bytes on every read: skips", job(head, Path(scratch, "t2")),
+               lambda status, out: status == 1 and "skipped:" in out)
+        yield ("--kept: the command form skips too", job(head, Path(scratch, "t2"), check=False),
+               lambda status, out: status == 0 and "skipped:" in out and "ran" not in out.split())
+        Path(scratch, "out/bin").write_text("rebuilt by a job that records nothing")
+        yield ("--kept: a file under the tree moved since its record: runs", job(head, Path(scratch, "t3")),
+               lambda status, out: status == 0 and "changed since its record" in out)
+        park(Path(scratch, "t3"), status="failure")
+        yield ("--kept: a failed job drops the record: runs", job(head, Path(scratch, "t4")),
+               lambda status, out: status == 0 and "no record" in out)
+        yield ("--kept without --step: exits 2", run(head, ["src/"], directory=scratch, kept=["out"]), lambda status, out: status == 2)
 
 
 def performance_cases(head):
@@ -156,6 +206,7 @@ if parent and changed:
     cases.append(("a changed path: runs", run(parent[0], [changed[0]]), lambda rc, out: out.strip() == "ran"))
 cases += list(step_cases())
 cases += list(merge_cases())
+cases += list(kept_cases())
 cases += list(performance_cases(head))
 cases += list(crash_cases(head))
 TRACED = "os-e2e/Nine documents at five geometries lay out the way they did"
