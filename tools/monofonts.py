@@ -115,6 +115,28 @@ def crop(w, h, xo, yo, rows):
     return nw, len(rows), xo + left, yo + (h - 1 - bot), [r >> right for r in rows]
 
 
+CHARACTER_MAP_BYTES = 24   # sizeof(lv_font_fmt_txt_cmap_t) on the 32-bit chips; a SPARSE entry is 2
+
+
+def character_map_runs(points):
+    """(start, end, sparse) slices of the sorted `points` as the fewest cmap bytes; pieces never overlap, spans fit uint16."""
+    best = [(0, 0, None)] + [None] * len(points)   # best[end]: (bytes, pieces, (start, sparse)) for points[:end]
+    for end in range(1, len(points) + 1):
+        for start in range(end):
+            if points[end - 1] - points[start] > 0xFFFF:   # LVGL's range_length and list offsets are uint16
+                continue
+            sparse = points[end - 1] - points[start] != end - 1 - start
+            cost = (best[start][0] + CHARACTER_MAP_BYTES + (2 * (end - start) if sparse else 0), best[start][1] + 1)
+            if best[end] is None or cost < best[end][:2]:
+                best[end] = cost + ((start, sparse),)
+    pieces, end = [], len(points)
+    while end:
+        start, sparse = best[end][2]
+        pieces.append((start, end, sparse))
+        end = start
+    return pieces[::-1]
+
+
 def emit(name, opts, notice, line_height, base_line, glyph_list):
     """lv_font_conv's own --format lvgl layout at 1 bpp, no compression, no kerning."""
     bits, dsc, cps = [], [], []
@@ -131,8 +153,20 @@ def emit(name, opts, notice, line_height, base_line, glyph_list):
                    f".ofs_x = {xo}, .ofs_y = {yo}}}")
         idx += len(data)
         cps.append(cp)
-    first = cps[0]
-    offs = ", ".join(f"0x{c - first:x}" for c in cps)
+    if not cps:
+        raise SystemExit(f"{name}: the source has none of the codepoints its range asks for")
+    lists, maps = [], []
+    for start, end, sparse in character_map_runs(cps):
+        first, list_name = cps[start], "NULL"
+        if sparse:
+            list_name = f"unicode_list_{len(maps)}"   # named by its cmap's index, as lv_font_conv does
+            offsets = ", ".join(f"0x{point - first:x}" for point in cps[start:end])
+            lists.append(f"static const uint16_t {list_name}[] = {{\n    {offsets}\n}};\n\n")
+        maps.append(f"""    {{
+        .range_start = {first}, .range_length = {cps[end - 1] - first + 1}, .glyph_id_start = {start + 1},
+        .unicode_list = {list_name}, .glyph_id_ofs_list = NULL, .list_length = {end - start if sparse else 0},
+        .type = LV_FONT_FMT_TXT_CMAP_{"SPARSE_TINY" if sparse else "FORMAT0_TINY"}
+    }}""")
     return f"""/*******************************************************************************
  * Size: {line_height} px
  * Bpp: 1
@@ -150,16 +184,8 @@ static const lv_font_fmt_txt_glyph_dsc_t glyph_dsc[] = {{
 {(","+chr(10)).join(dsc)}
 }};
 
-static const uint16_t unicode_list_0[] = {{
-    {offs}
-}};
-
-static const lv_font_fmt_txt_cmap_t cmaps[] = {{
-    {{
-        .range_start = {first}, .range_length = {cps[-1] - first + 1}, .glyph_id_start = 1,
-        .unicode_list = unicode_list_0, .glyph_id_ofs_list = NULL, .list_length = {len(cps)},
-        .type = LV_FONT_FMT_TXT_CMAP_SPARSE_TINY
-    }}
+{"".join(lists)}static const lv_font_fmt_txt_cmap_t cmaps[] = {{
+{(","+chr(10)).join(maps)}
 }};
 
 static const lv_font_fmt_txt_dsc_t font_dsc = {{
@@ -168,7 +194,7 @@ static const lv_font_fmt_txt_dsc_t font_dsc = {{
     .cmaps = cmaps,
     .kern_dsc = NULL,
     .kern_scale = 0,
-    .cmap_num = 1,
+    .cmap_num = {len(maps)},
     .bpp = 1,
     .kern_classes = 0,
     .bitmap_format = 0,

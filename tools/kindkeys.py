@@ -117,9 +117,7 @@ KINDS = {
 # listed. It only shrinks: `check` fails on an entry the renderer draws, or that no cell waits on, until it goes.
 # test_lumilang.py reads it too.
 PENDING = {}
-# The same, for one cell: a `kind.place.key` pattern (fnmatch) of a key the renderer draws elsewhere. lumilang-tools #303's table
-# and schema run ahead of the renderer for the lights (UI-134), which is the first to read `fill-glow-at` and a shapes box's `fill-glow`.
-PENDING_CELLS = {"*.*.fill-glow-at": ("#3952", "2026-11-08"), "shapes/box.class.fill-glow": ("#3952", "2026-11-08")}
+PENDING_CELLS = {}   # the same, for one cell: a `kind.place.key` pattern (fnmatch) of a key the renderer draws elsewhere
 
 # Values a key is probed with, each differing from its default; the first one the checker accepts is enough.
 PROBES = {
