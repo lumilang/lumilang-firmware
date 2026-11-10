@@ -4,7 +4,7 @@
  * @req UI-33 */
 #include <stdbool.h>
 
-/* Builds the chart and starts counting refreshes, or deletes both; the default display must exist. Idempotent. */
+/* Flips the setting; on this branch nothing is drawn (the chart left with LVGL's object system). Idempotent. */
 void fps_overlay_set_enabled(bool on);
 
 bool fps_overlay_enabled(void);

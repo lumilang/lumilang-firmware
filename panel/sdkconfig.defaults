@@ -260,6 +260,8 @@ CONFIG_LV_USE_BUTTON=n
 CONFIG_LV_USE_BUTTONMATRIX=n
 CONFIG_LV_USE_CALENDAR=n
 CONFIG_LV_USE_CANVAS=n
+# @req UI-33 The FPS overlay draws its own trace (fps_overlay.c), so lv_chart.c and its theme styles leave the image.
+CONFIG_LV_USE_CHART=n
 CONFIG_LV_USE_CHECKBOX=n
 CONFIG_LV_USE_DROPDOWN=n
 CONFIG_LV_USE_IMAGEBUTTON=n
@@ -281,7 +283,7 @@ CONFIG_LV_USE_TABVIEW=n
 CONFIG_LV_USE_TEXTAREA=n
 CONFIG_LV_USE_TILEVIEW=n
 CONFIG_LV_USE_WIN=n
-# @req UI-33 The FPS chart counts refreshes itself (fps_overlay.c): no subject is bound. LV_USE_SYSMON stays at its default, off.
+# @req UI-33 The FPS overlay counts refreshes itself (fps_overlay.c): no subject is bound. LV_USE_SYSMON stays at its default, off.
 CONFIG_LV_USE_OBSERVER=n
 # Colour formats no layer, image or display here uses (kept: RGB888 for gradient fills, ARGB8888 and its PREMULTIPLIED form for layers and antialiased turns, RGB565_SWAPPED for swap_bytes, A8 for turned icons, L8 for e-paper). harness.py ref_lv_config turns XRGB8888 back on for its 32-bit frames.
 # I1: e-paper draws L8 and packs it to 1 bit (epd_frame.h) and I1/I2/I4 pictures decode to ARGB8888; harness.py keeps I1 for the host's --color i1 preview.

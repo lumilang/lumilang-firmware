@@ -8,8 +8,8 @@
  * the firmware did. Nothing here is a choice; every line is a copy.
  *
  * source: panel/sets/esp32s3/ship/sdkconfig
- * digest: d2538d8aef68a31b
- * options: 88
+ * digest: cd5484676a5a623b
+ * options: 87
  *
  * Stale? `plugin/host/lvconf.py check` re-derives it from the most
  * recently built set and fails on any difference.
@@ -92,7 +92,6 @@
 #define CONFIG_LV_FONT_DEFAULT_MONTSERRAT_14 1
 #define CONFIG_LV_USE_FONT_PLACEHOLDER 1
 #define CONFIG_LV_WIDGETS_HAS_DEFAULT_VALUE 1
-#define CONFIG_LV_USE_CHART 1
 #define CONFIG_LV_USE_IMAGE 1
 #define CONFIG_LV_LUMIS_DEFAULT_DRIVER_LETTER 0
 #define CONFIG_LV_CONF_SKIP 1
