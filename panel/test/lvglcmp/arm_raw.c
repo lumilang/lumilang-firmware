@@ -394,6 +394,7 @@ static lv_obj_t *build_list(lv_obj_t *scr, int rows, int step)
 
 /* ------------------------------------------------------------- the arm */
 
+#if LV_USE_SCALE   /* the dial screens need lv_scale; an image without it (lvglcmp chip, tier 0) builds the rest */
 /* One dial as the firmware drew a `scale` node until UI-124: an lv_scale on a plain object's look, its parts as
  * apply_scale_style() and build_scale() set them (lumilang_dial.inc, lumilang_build.inc at 15ac9e2). @req UI-124 */
 static lv_obj_t *build_dial(lv_obj_t *screen, bool knurl, int count, int index)
@@ -430,6 +431,7 @@ static lv_obj_t *build_dial(lv_obj_t *screen, bool knurl, int count, int index)
     s_nodes++;
     return scale;
 }
+#endif
 
 void arm_prepare(cmp_screen_t screen, int n)
 {
@@ -477,7 +479,9 @@ void arm_build(void)
         break;
     case SCREEN_SCALE41:
     case SCREEN_KNURL121:
+#if LV_USE_SCALE
         for (int index = 0; index < s_n; index++) build_dial(scr, s_screen == SCREEN_KNURL121, s_n, index);
+#endif
         break;
     }
     lv_screen_load(scr);

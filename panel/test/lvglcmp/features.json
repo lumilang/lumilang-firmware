@@ -1,0 +1,375 @@
+{
+ "_comment": "Every LumiLang census part is one feature row (flashcompare). EQ has an LVGL counterpart (same or partial) and is counted from its tier on; FLOOR is what any data-driven renderer needs and a compiled raw app does not (counted: it is the overhead); FONLY has no LVGL counterpart and BOARD is code a colour board never runs (1-bit glass): both are listed apart, out of the headline; FONT is font data, the same tables linked by both arms at every tier, out of the headline on both sides.",
+ "features": [
+  {
+   "id": "text",
+   "tier": 0,
+   "class": "EQ",
+   "lvgl": "lv_label (one line, ellipsis, wrap, max lines)",
+   "eq": "same",
+   "parts": [
+    "lumilang_text.inc",
+    "lumilang_text_value.inc"
+   ]
+  },
+  {
+   "id": "box-paint",
+   "tier": 0,
+   "class": "EQ",
+   "lvgl": "lv_obj background, border, radius, opacity (style)",
+   "eq": "same",
+   "parts": [
+    "lumilang_paint.inc",
+    "lumilang_paint_math.h"
+   ]
+  },
+  {
+   "id": "layout",
+   "tier": 0,
+   "class": "EQ",
+   "lvgl": "flex layout, LV_SIZE_CONTENT, percent sizes",
+   "eq": "same",
+   "parts": [
+    "lumilang_layout.inc",
+    "lumilang_flow.inc"
+   ]
+  },
+  {
+   "id": "build",
+   "tier": 0,
+   "class": "FLOOR",
+   "lvgl": "the app's own lv_*_create calls (compiled in)",
+   "eq": "none",
+   "parts": [
+    "lumilang.c",
+    "lumilang_build.inc",
+    "lumilang_internal.h",
+    "lumilang_math.h",
+    "lumilang_imath.h",
+    "lumilang_tables.h",
+    "lumilang_screen.inc",
+    "lumilang_display.inc",
+    "lumilang_document.inc",
+    "lumilang_report.inc",
+    "lumilang_claim.inc",
+    "lumilang_layer.inc",
+    "lumilang_port_esp.c",
+    "lumilang_fonts.c",
+    "lumilang_theme.h",
+    "lumilang_native.inc",
+    "lumilang_icons.inc"
+   ]
+  },
+  {
+   "id": "parser",
+   "tier": 0,
+   "class": "FLOOR",
+   "lvgl": "lv_xml + expat (LVGL 9.3-9.4 only; arm A-xml)",
+   "eq": "partial",
+   "parts": [
+    "luminode.c",
+    "luminode.h",
+    "lwjson_stream.c",
+    "lumilang_words.c"
+   ]
+  },
+  {
+   "id": "classes-scope",
+   "tier": 0,
+   "class": "FLOOR",
+   "lvgl": "lv_style_t shared styles, set in C",
+   "eq": "partial",
+   "parts": [
+    "lumilang_scope.inc",
+    "lumilang_prop.inc",
+    "lumilang_style.inc"
+   ]
+  },
+  {
+   "id": "binding",
+   "tier": 0,
+   "class": "FLOOR",
+   "lvgl": "lv_observer subjects (partial); a raw app sets values in C",
+   "eq": "partial",
+   "parts": [
+    "lumilang_value.inc",
+    "lumilang_value_number.inc",
+    "lumilang_value_use.inc",
+    "lumilang_value.c",
+    "lumilang_set.inc",
+    "lumilang_global.inc",
+    "lumilang_local.inc",
+    "lumilang_trigger.inc",
+    "lumilang_action.inc"
+   ]
+  },
+  {
+   "id": "budget",
+   "tier": 0,
+   "class": "FLOOR",
+   "lvgl": "none: a compiled screen is sized at build time",
+   "eq": "none",
+   "parts": [
+    "lumilang_budget.inc"
+   ]
+  },
+  {
+   "id": "button-press",
+   "tier": 1,
+   "class": "EQ",
+   "lvgl": "lv_button, LV_STATE_PRESSED, events",
+   "eq": "same",
+   "parts": [
+    "lumilang_button.inc",
+    "lumilang_press.inc",
+    "lumilang_hold.inc",
+    "lumilang_hit.inc",
+    "lumilang_hit_math.h",
+    "lumilang_zone.inc",
+    "lumilang_zone_math.h"
+   ]
+  },
+  {
+   "id": "image-icon",
+   "tier": 1,
+   "class": "EQ",
+   "lvgl": "lv_image with recolor; image cache",
+   "eq": "same",
+   "parts": [
+    "lumilang_image.inc",
+    "lumilang_image_object.inc",
+    "lumilang_image_bin.inc",
+    "lumilang_stamp.inc",
+    "lumilang_cache.inc"
+   ]
+  },
+  {
+   "id": "arc",
+   "tier": 1,
+   "class": "EQ",
+   "lvgl": "lv_arc (indicator, knob)",
+   "eq": "same",
+   "parts": [
+    "lumilang_arc.inc"
+   ]
+  },
+  {
+   "id": "line",
+   "tier": 1,
+   "class": "EQ",
+   "lvgl": "lv_line (rounded ends), needle",
+   "eq": "same",
+   "parts": [
+    "lumilang_line_geom.inc",
+    "lumilang_line_frame.inc",
+    "lumilang_line_expr.inc",
+    "lumilang_line_draw.inc"
+   ]
+  },
+  {
+   "id": "scale",
+   "tier": 1,
+   "class": "EQ",
+   "lvgl": "lv_scale (ticks, labels, needle)",
+   "eq": "same",
+   "parts": [
+    "lumilang_scale.inc",
+    "lumilang_dial.inc"
+   ]
+  },
+  {
+   "id": "shapes",
+   "tier": 1,
+   "class": "EQ",
+   "lvgl": "draw-event drawing with lv_draw_rect/line/arc/label, lv_canvas",
+   "eq": "partial",
+   "parts": [
+    "lumilang_shapes.inc"
+   ]
+  },
+  {
+   "id": "looks-motion",
+   "tier": 1,
+   "class": "EQ",
+   "lvgl": "style states, style transitions, lv_anim",
+   "eq": "partial",
+   "parts": [
+    "lumilang_look.inc",
+    "lumilang_motion.inc",
+    "lumilang_motion.c",
+    "lumilang_motion_data.h"
+   ]
+  },
+  {
+   "id": "drag",
+   "tier": 1,
+   "class": "EQ",
+   "lvgl": "pressing/gesture events, app code moves the part",
+   "eq": "partial",
+   "parts": [
+    "lumilang_drag.inc",
+    "lumilang_drag_math.h"
+   ]
+  },
+  {
+   "id": "lists",
+   "tier": 1,
+   "class": "EQ",
+   "lvgl": "scrolling container; recycler written by the app",
+   "eq": "partial",
+   "parts": [
+    "lumilang_virt.inc"
+   ]
+  },
+  {
+   "id": "bar-slider-toggle",
+   "tier": 2,
+   "class": "EQ",
+   "lvgl": "lv_bar, lv_slider, lv_switch",
+   "eq": "same",
+   "parts": [
+    "lumilang_bar.inc",
+    "lumilang_slider.inc",
+    "lumilang_toggle.inc"
+   ]
+  },
+  {
+   "id": "text-input",
+   "tier": 2,
+   "class": "EQ",
+   "lvgl": "lv_textarea + lv_keyboard (buttonmatrix)",
+   "eq": "same",
+   "parts": [
+    "lumilang_input.inc",
+    "lumilang_keyboard_math.h"
+   ]
+  },
+  {
+   "id": "keypad-focus",
+   "tier": 2,
+   "class": "EQ",
+   "lvgl": "lv_group + keypad indev",
+   "eq": "same",
+   "parts": [
+    "lumilang_focus.inc"
+   ]
+  },
+  {
+   "id": "shadow",
+   "tier": 2,
+   "class": "EQ",
+   "lvgl": "box shadow (LV_DRAW_SW_COMPLEX)",
+   "eq": "same",
+   "parts": [
+    "lumilang_shadow.inc",
+    "lumilang_shadow_math.h"
+   ]
+  },
+  {
+   "id": "polygon-path",
+   "tier": 2,
+   "class": "EQ",
+   "lvgl": "lv_draw_triangle; paths only with LV_USE_VECTOR_GRAPHIC + ThorVG",
+   "eq": "partial",
+   "parts": [
+    "lumilang_poly_raster.inc",
+    "lumilang_path.inc"
+   ]
+  },
+  {
+   "id": "theme-derivation",
+   "tier": 2,
+   "class": "FONLY",
+   "lvgl": "none: the default theme takes fixed colours; no OKLCH/APCA solve, no live server theme",
+   "eq": "none",
+   "parts": [
+    "lumilang_theme.c",
+    "lumilang_theme_data.h",
+    "lumilang_theme.inc"
+   ]
+  },
+  {
+   "id": "route",
+   "tier": 2,
+   "class": "FONLY",
+   "lvgl": "none (connector router)",
+   "eq": "none",
+   "parts": [
+    "lumilang_route.c",
+    "lumilang_route.inc"
+   ]
+  },
+  {
+   "id": "scene3d",
+   "tier": 2,
+   "class": "FONLY",
+   "lvgl": "none (LV_USE_3DTEXTURE needs a GPU renderer)",
+   "eq": "none",
+   "parts": [
+    "lumilang_scene3d.inc"
+   ]
+  },
+  {
+   "id": "debug-dump",
+   "tier": 2,
+   "class": "FONLY",
+   "lvgl": "none (tree dump, ships on purpose)",
+   "eq": "none",
+   "parts": [
+    "lumilang_dump.c"
+   ]
+  },
+  {
+   "id": "python-bridge",
+   "tier": 2,
+   "class": "FONLY",
+   "lvgl": "none (the python-host plugin's bridge, PSRAM images only)",
+   "eq": "none",
+   "parts": [
+    "lumilang_python.inc"
+   ]
+  },
+  {
+   "id": "mono-path",
+   "tier": 9,
+   "class": "BOARD",
+   "lvgl": "a 1-bit board's own fonts and LV_COLOR_FORMAT_I1; a colour board never ships them",
+   "eq": "same",
+   "parts": [
+    "lumilang_ink.inc",
+    "mono_d_title_22.c",
+    "mono_d_body_18.c",
+    "mono_d_label_14.c",
+    "mono_d_caption_12.c",
+    "mono_d_display_64.c",
+    "mono_d_numeral_32.c"
+   ]
+  },
+  {
+   "id": "fonts-t0",
+   "tier": 0,
+   "class": "FONT",
+   "lvgl": "the same lv_font_t tables",
+   "eq": "same",
+   "parts": [
+    "hearth_title_22.c",
+    "hearth_body_17.c",
+    "hearth_label_14.c"
+   ]
+  },
+  {
+   "id": "fonts-t1",
+   "tier": 1,
+   "class": "FONT",
+   "lvgl": "the same lv_font_t tables",
+   "eq": "same",
+   "parts": [
+    "hearth_display_62.c",
+    "hearth_numeral_44.c",
+    "hearth_caption_12.c",
+    "icons_regular_24.c",
+    "icons_fill_24.c"
+   ]
+  }
+ ]
+}

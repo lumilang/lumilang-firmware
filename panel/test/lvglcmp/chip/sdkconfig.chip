@@ -1,0 +1,8 @@
+# What the comparison image changes on the board's own configuration: one large app slot, no task watchdog.
+CONFIG_PARTITION_TABLE_SINGLE_APP_LARGE=y
+CONFIG_PARTITION_TABLE_CUSTOM=n
+CONFIG_ESP_TASK_WDT_EN=n
+CONFIG_ESP_MAIN_TASK_STACK_SIZE=16384
+# QEMU boots an unsigned image only without the check on update (system code; no LumiLang or LVGL byte moves).
+CONFIG_SECURE_SIGNED_APPS_NO_SECURE_BOOT=n
+CONFIG_SECURE_SIGNED_ON_UPDATE_NO_SECURE_BOOT=n
