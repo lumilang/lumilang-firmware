@@ -6,19 +6,24 @@
     python3 tools/corpus_parity.py selftest      a doctored head harness must be reported, an equal one must not
 
 The documents are the tracked `*.lumi.json` with a root (`git ls-files`; research/, vendored and node_modules
-copies left out), each with the `.state.json` beside it when there is one, rendered at every size with
-`--dpi 150 --shape rect --band 51` and the compiled theme. Build the head with `HOST_JOBS=2 python3
-lumilang/render_harness/build.py`; build the base the same way in a worktree of the commit the head branched from.
+copies left out; `--only TEXT`: those with TEXT in their path), each with the `.state.json` beside it when there is
+one, rendered at every size with `--dpi 150 --shape rect --band 51` and the compiled theme, lumen-dark. Build the
+head with `HOST_JOBS=2 python3 lumilang/render_harness/build.py`; build the base the same way in a worktree of the main
+commit the head last merged (`git merge-base origin/main HEAD`): an older base turns main's own changes into
+differences.
 
 Prints the documents that differ, then per size `PARITY corpus pixels-<size>: <same>/<total>` and `PARITY corpus
-dump-<size>: <same>/<total>`. A document no harness builds (the same exit on both) counts as the same. DIRECTORY
-(default /tmp/corpus_parity) keeps both sides' pictures and dumps of every case that differs (`--keep`: of every
-case). Exit 1 when a case differs or a render fails, 2 when the measure could not run. Lab tool, not a CI step.
+dump-<size>: <same>/<total>`. A document neither harness builds (the same exit and last output on both) counts as
+the same. DIRECTORY (default /tmp/corpus_parity) keeps both sides' pictures and dumps of every case that differs
+(`--keep`: of every case). Exit 1 when a case differs or a render fails, 2 when the measure could not run (no
+harness, no document). Lab tool, not a CI step.
 @req UI-156
 """
 import argparse
 import collections
 import concurrent.futures
+import contextlib
+import io
 import json
 import subprocess
 import sys
@@ -67,7 +72,7 @@ def render(root, harness, name, size, stem):
         rows = json.loads(dump.read_text())["nodes"]
     except (OSError, ValueError, KeyError):
         rows = []
-    return picture, rows, None
+    return picture, rows, None if rows else "no dump rows"
 
 
 def pixels(base_picture, head_picture):
@@ -94,24 +99,23 @@ def rows_differing(base_rows, head_rows):
 
 
 def built_by_neither(base_error, head_error):
-    """The exit both sides ended on when neither builds the document, else None."""
-    if not (base_error and head_error):
-        return None
-    base_exit, head_exit = base_error.split(":")[0], head_error.split(":")[0]
-    return base_exit if base_exit == head_exit != "timeout" else None
+    """The exit both harnesses end on, with the same last output, when neither builds the document, else None."""
+    alike = base_error and base_error == head_error and base_error.startswith("exit ")
+    return base_error.split(":")[0] if alike else None
 
 
 def case(job):
     """One document at one size on both sides."""
     root, harnesses, name, size, directory, keep = job
-    stem = directory / "work" / (name.replace("/", "__").replace(".lumi.json", "") + "@" + size)
+    stem = directory / (name.replace("/", "__").replace(".lumi.json", "") + "@" + size)
     base_picture, base_rows, base_error = render(root, harnesses[0], name, size, f"{stem}.base")
     head_picture, head_rows, head_error = render(root, harnesses[1], name, size, f"{stem}.head")
-    result = {"name": name, "size": size, "error": base_error or head_error, "pixels": -1, "box": None, "dump": 0, "fields": {}, "neither": None}
+    failed = "; ".join(f"{side} {error}" for side, error in zip(SIDES, (base_error, head_error)) if error)
+    result = {"name": name, "size": size, "error": failed or None, "pixels": -1, "box": None, "dump": 0, "fields": {}, "neither": None}
     neither = built_by_neither(base_error, head_error)
     if neither:
         result.update(error=None, neither=neither, pixels=0)
-    elif not result["error"]:
+    elif not failed:
         result["pixels"], result["box"] = pixels(base_picture, head_picture)
         result["dump"], fields = rows_differing(base_rows, head_rows)
         result["fields"] = dict(fields)
@@ -142,7 +146,7 @@ def print_differing(mine):
 
 
 def print_totals(mine, size):
-    """The two lines a caller reads; whether every case of the size is the same. A 'refused' category (B02) counts here."""
+    """The two lines a caller reads; whether every case of the size is the same. A 'refused' count (issue 4076, B02) joins them here."""
     same = sum(1 for result in mine if not result["error"] and result["pixels"] == 0)
     dump = sum(1 for result in mine if not result["error"] and result["dump"] == 0)
     print(f"PARITY corpus pixels-{size}: {same}/{len(mine)}")
@@ -150,11 +154,19 @@ def print_totals(mine, size):
     return same == len(mine) and dump == len(mine)
 
 
+def could_not_run(message):
+    """The measure could not run: say why and exit 2, never the 1 of a difference."""
+    print(f"corpus_parity: {message}", file=sys.stderr)
+    sys.exit(2)
+
+
 def compare(root, harnesses, options):
-    """Render the corpus of ROOT on both harnesses and print the comparison: (every case the same, the results)."""
+    """Render the corpus of ROOT on both harnesses and print the comparison; whether every case is the same."""
     directory = Path(options.out).resolve()
-    (directory / "work").mkdir(parents=True, exist_ok=True)
+    directory.mkdir(parents=True, exist_ok=True)
     names, sizes = documents(root, options.only), options.sizes.split(",")
+    if not names:
+        could_not_run("no tracked document to draw")
     jobs = [(root, harnesses, name, size, directory, options.keep) for size in sizes for name in names]
     with concurrent.futures.ThreadPoolExecutor(max_workers=options.jobs) as pool:
         results = list(pool.map(case, jobs))
@@ -164,36 +176,47 @@ def compare(root, harnesses, options):
         print(f"== {size}: {len(mine)} documents")
         print_differing(mine)
         same.append(print_totals(mine, size))
-    return all(same), results
+    return all(same)
 
 
 FAKE_HARNESS = '''#!/usr/bin/env python3
 import json, sys
 from PIL import Image
 arguments = sys.argv[1:]
-document = arguments[arguments.index("--doc") + 1]
-if "FAILS" in document and "{side}" == "head":
-    sys.exit(3)
+document, head = arguments[arguments.index("--doc") + 1], "{side}" == "head"
+if "NEITHER" in document or ("FAILS" in document and head) or ("STATE" in document and "--state" not in arguments):
+    sys.exit("cannot build")
 picture = Image.new("RGB", (8, 8), (10, 20, 30))
 rows = [{{"id": "root", "x": 0}}]
-if "PIXEL" in document and "{side}" == "head":
+if "PIXEL" in document and head:
     picture.putpixel((2, 3), (11, 20, 30))
-if "DUMP" in document and "{side}" == "head":
+if "DUMP" in document and head:
     rows[0]["x"] = 1
 picture.save(arguments[arguments.index("--out") + 1])
-json.dump({{"nodes": rows}}, open(arguments[arguments.index("--dump") + 1], "w"))
+if not ("NOROWS" in document and head):
+    json.dump({{"nodes": rows}}, open(arguments[arguments.index("--dump") + 1], "w"))
 '''
+DOCTORED_REPORT = """== 8x8: 7 documents
+   FAILED FAILS.lumi.json: head exit 1: cannot build
+   NEITHER NEITHER.lumi.json: no harness builds it (exit 1); counted as the same
+   FAILED NOROWS.lumi.json: head no dump rows
+   PIXELS PIXEL.lumi.json: 1 px differ, box (2, 3, 3, 4)
+   DUMP   DUMP.lumi.json: 1 rows differ (x)
+   dump fields that differ (rows): x 1
+PARITY corpus pixels-8x8: 4/7
+PARITY corpus dump-8x8: 4/7
+"""
 
 
 def selftest():
-    """A tracked fixture corpus and two fake harnesses: equal ones pass, a doctored head is reported on each measure."""
+    """A tracked fixture corpus and two fake harnesses: equal ones pass, a doctored head gives DOCTORED_REPORT."""
     with tempfile.TemporaryDirectory() as scratch:
         root = Path(scratch) / "repo"
         root.mkdir()
-        corpus = {"SAME.lumi.json": {"root": {}}, "PIXEL.lumi.json": {"root": {}}, "DUMP.lumi.json": {"root": {}},
-                  "FAILS.lumi.json": {"root": {}}, "NOROOT.lumi.json": {}}
-        for name, document in corpus.items():
-            (root / name).write_text(json.dumps(document))
+        for name in ("SAME", "PIXEL", "DUMP", "FAILS", "NOROWS", "NEITHER", "STATE"):
+            (root / f"{name}.lumi.json").write_text('{"root": {}}')
+        (root / "NOROOT.lumi.json").write_text("{}")
+        (root / "STATE.state.json").write_text("{}")
         subprocess.run(["git", "-C", str(root), "init", "-q"], check=True)
         subprocess.run(["git", "-C", str(root), "add", "."], check=True)
         harnesses = []
@@ -203,18 +226,21 @@ def selftest():
             path.chmod(0o755)
             harnesses.append(path)
         options = argparse.Namespace(out=str(Path(scratch) / "out"), sizes="8x8", jobs=2, only=None, keep=False)
-        equal, _ = compare(root, (harnesses[0], harnesses[0]), options)
-        doctored, results = compare(root, harnesses, options)
+        equal = compare(root, (harnesses[0], harnesses[0]), options)
+        with contextlib.redirect_stdout(io.StringIO()) as report:
+            doctored = compare(root, harnesses, options)
+    print(report.getvalue(), end="")
     assert equal, "equal harnesses were reported as different"
-    reported = {result["name"] for result in results if result["error"] or result["pixels"] or result["dump"]}
-    assert not doctored and reported == {"PIXEL.lumi.json", "DUMP.lumi.json", "FAILS.lumi.json"}, f"a doctored head reported {reported}"
-    print("selftest ok: equal harnesses pass; a pixel, a dump row and a failed render are each reported")
+    assert not doctored and report.getvalue() == DOCTORED_REPORT, "a doctored head was not reported as DOCTORED_REPORT has it"
+    unalike = (("exit 1: one", "exit 1: other"), ("timeout", "timeout"), ("no dump rows", "no dump rows"))
+    assert not any(built_by_neither(*errors) for errors in unalike), "two failures that are no shared answer counted as the same"
+    print("selftest ok: equal harnesses pass; a pixel, a dump row, a failed render and a missing dump are each reported")
 
 
 def arguments():
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("command", nargs="?", choices=["selftest"])
-    parser.add_argument("--base", help="render harness built from the commit the head branched from")
+    parser.add_argument("--base", help="render harness built from the main commit the head last merged")
     parser.add_argument("--head", help="render harness built from the tree under test")
     parser.add_argument("--sizes", default="480x480,320x240")
     parser.add_argument("--out", default="/tmp/corpus_parity")
@@ -231,10 +257,8 @@ def main():
         return
     for path in (options.base, options.head):
         if not path or not Path(path).is_file():
-            print(f"corpus_parity: --base and --head must name render harnesses (HOST_JOBS=2 python3 lumilang/render_harness/build.py), not {path}", file=sys.stderr)
-            sys.exit(2)
-    same, _ = compare(ROOT, (Path(options.base).resolve(), Path(options.head).resolve()), options)
-    sys.exit(0 if same else 1)
+            could_not_run(f"--base and --head must name render harnesses (HOST_JOBS=2 python3 lumilang/render_harness/build.py), not {path}")
+    sys.exit(0 if compare(ROOT, (Path(options.base).resolve(), Path(options.head).resolve()), options) else 1)
 
 
 if __name__ == "__main__":
