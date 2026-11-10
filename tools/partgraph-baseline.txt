@@ -44,8 +44,5 @@ forward: shapes_of
 forward: shapes_snap_forget
 forward: shapes_state
 forward: shapes_track
-forward: trig_frame_cb
-forward: trig_tick_cb
 forward: truthy
 forward: value_number
-forward: virt_scroll_cb
