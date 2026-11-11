@@ -17,7 +17,14 @@ dump-<size>: <same>/<total>`. A document neither harness builds (the same exit a
 the same. DIRECTORY (default /tmp/corpus_parity) keeps both sides' pictures and dumps of every case that differs
 (`--keep`: of every case). Exit 1 when a case differs or a render fails, 2 when the measure could not run (no
 harness, no document). Lab tool, not a CI step.
-@req UI-156
+
+A records-only head (`build.py --records 1`, UI-157) draws a document whole from records or refuses it and says why in
+its `@@RECORDS` line. A refusal is neither the same nor a difference: per size the reasons are ranked by documents
+(and by those with no other reason), `RECORDS corpus <size>: drawn <n>, identical <n>, wrongly <n>, refused <n>`
+follows the two PARITY lines, whose totals then count the drawn documents, and DIRECTORY/refused.tsv lists every
+refused document with its reasons. A record's dump row carries `record`, which is not compared. Exit 1 on a document
+drawn wrongly or a failed render, never on a refusal.
+@req UI-156 @req UI-157
 """
 import argparse
 import collections
@@ -25,6 +32,7 @@ import concurrent.futures
 import contextlib
 import io
 import json
+import re
 import subprocess
 import sys
 import tempfile
@@ -35,6 +43,7 @@ from PIL import Image, ImageChops
 ROOT = Path(__file__).resolve().parents[1]
 FIXED = ["--dpi", "150", "--shape", "rect", "--band", "51"]
 SIDES = ("base", "head")
+RECORDS_LINE = re.compile(r"^@@RECORDS (\{.*\})$", re.M)
 
 
 def documents(root, only):
@@ -53,8 +62,18 @@ def documents(root, only):
     return picked
 
 
+def refusal(output):
+    """The reasons a records-only harness refused the document for, as its last @@RECORDS line names them; None when it names none."""
+    lines = RECORDS_LINE.findall(output)
+    try:
+        reasons = json.loads(lines[-1])["reasons"] if lines else []
+    except (ValueError, KeyError):
+        return None
+    return [reason[0] for reason in reasons] or None
+
+
 def render(root, harness, name, size, stem):
-    """One render: (picture, dump rows, the error text or None)."""
+    """One render: (picture, dump rows, the error text or None, the reasons of a records-only refusal or None)."""
     picture, dump = Path(f"{stem}.png"), Path(f"{stem}.json")
     for stale in (picture, dump):
         stale.unlink(missing_ok=True)
@@ -65,14 +84,15 @@ def render(root, harness, name, size, stem):
     try:
         ran = subprocess.run(command, capture_output=True, text=True, timeout=120, cwd=root, check=False)
     except subprocess.TimeoutExpired:
-        return picture, [], "timeout"
+        return picture, [], "timeout", None
     if ran.returncode or not picture.is_file():
-        return picture, [], f"exit {ran.returncode}: {(ran.stdout + ran.stderr)[-200:].strip()}"
+        said = re.sub(r"^@@RECORDS .*\n", "", ran.stdout + ran.stderr, flags=re.M)   # a records-only head's report line is no part of why a build failed
+        return picture, [], f"exit {ran.returncode}: {said[-200:].strip()}", refusal(ran.stderr)
     try:
         rows = json.loads(dump.read_text())["nodes"]
     except (OSError, ValueError, KeyError):
         rows = []
-    return picture, rows, None if rows else "no dump rows"
+    return picture, rows, None if rows else "no dump rows", None
 
 
 def pixels(base_picture, head_picture):
@@ -90,7 +110,7 @@ def rows_differing(base_rows, head_rows):
     fields = collections.Counter()
     differing = abs(len(base_rows) - len(head_rows))
     for base, head in zip(base_rows, head_rows):
-        moved = [key for key in sorted(set(base) | set(head)) if base.get(key) != head.get(key)]
+        moved = [key for key in sorted(set(base) | set(head)) if key != "record" and base.get(key) != head.get(key)]
         differing += bool(moved)
         fields.update(moved)
     if len(base_rows) != len(head_rows):
@@ -108,32 +128,50 @@ def case(job):
     """One document at one size on both sides."""
     root, harnesses, name, size, directory, keep = job
     stem = directory / (name.replace("/", "__").replace(".lumi.json", "") + "@" + size)
-    base_picture, base_rows, base_error = render(root, harnesses[0], name, size, f"{stem}.base")
-    head_picture, head_rows, head_error = render(root, harnesses[1], name, size, f"{stem}.head")
+    base_picture, base_rows, base_error, _ = render(root, harnesses[0], name, size, f"{stem}.base")
+    head_picture, head_rows, head_error, refused = render(root, harnesses[1], name, size, f"{stem}.head")
     failed = "; ".join(f"{side} {error}" for side, error in zip(SIDES, (base_error, head_error)) if error)
-    result = {"name": name, "size": size, "error": failed or None, "pixels": -1, "box": None, "dump": 0, "fields": {}, "neither": None}
+    result = {"name": name, "size": size, "error": failed or None, "pixels": -1, "box": None, "dump": 0, "fields": {}, "neither": None,
+              "refused": None}
     neither = built_by_neither(base_error, head_error)
     if neither:
         result.update(error=None, neither=neither, pixels=0)
+    elif refused and not base_error:
+        result.update(error=None, refused=refused)
     elif not failed:
         result["pixels"], result["box"] = pixels(base_picture, head_picture)
         result["dump"], fields = rows_differing(base_rows, head_rows)
         result["fields"] = dict(fields)
-    if not keep and not result["error"] and result["pixels"] == 0 and result["dump"] == 0:
+    if not keep and not result["error"] and (result["refused"] or (result["pixels"] == 0 and result["dump"] == 0)):
         for side in SIDES:
             for suffix in (".png", ".json"):
                 Path(f"{stem}.{side}{suffix}").unlink(missing_ok=True)
     return result
 
 
+def print_refused(mine):
+    """One size's refusals of a records-only head: the reasons, ranked by documents and by those with no other reason."""
+    refused = [result["refused"] for result in mine if result["refused"]]
+    documents, alone = collections.Counter(), collections.Counter()
+    for reasons in refused:
+        documents.update(set(reasons))
+        if len(set(reasons)) == 1:
+            alone[reasons[0]] += 1
+    if refused:
+        ranked = sorted(documents, key=lambda reason: (-documents[reason], -alone[reason], reason))
+        print(f"   REFUSED {len(refused)} documents; reasons (documents, of them with no other): "
+              + ", ".join(f"{reason} {documents[reason]} ({alone[reason]})" for reason in ranked))
+
+
 def print_differing(mine):
     """One size's cases that differ: failures and pictures first, then dump rows and the fields they differ in."""
+    print_refused(mine)
     for result in mine:
         if result["neither"]:
             print(f"   NEITHER {result['name']}: no harness builds it ({result['neither']}); counted as the same")
         elif result["error"]:
             print(f"   FAILED {result['name']}: {result['error']}")
-        elif result["pixels"]:
+        elif result["pixels"] and not result["refused"]:
             detail = f"{result['pixels']} px differ, box {result['box']}" if result["pixels"] > 0 else "picture sizes differ"
             print(f"   PIXELS {result['name']}: {detail}")
     fields = collections.Counter()
@@ -145,13 +183,23 @@ def print_differing(mine):
         print("   dump fields that differ (rows): " + ", ".join(f"{key} {count}" for key, count in fields.most_common()))
 
 
+def print_records(drawn, refused, size):
+    """A records-only head's line: of the documents it drew, those identical and those drawn wrongly, and how many it refused."""
+    built = [result for result in drawn if not result["neither"] and not result["error"]]
+    identical = sum(1 for result in built if result["pixels"] == 0)
+    print(f"RECORDS corpus {size}: drawn {len(built)}, identical {identical}, wrongly {len(built) - identical}, refused {refused}")
+
+
 def print_totals(mine, size):
-    """The two lines a caller reads; whether every case of the size is the same. A 'refused' count (issue 4076, B02) joins them here."""
-    same = sum(1 for result in mine if not result["error"] and result["pixels"] == 0)
-    dump = sum(1 for result in mine if not result["error"] and result["dump"] == 0)
-    print(f"PARITY corpus pixels-{size}: {same}/{len(mine)}")
-    print(f"PARITY corpus dump-{size}: {dump}/{len(mine)}")
-    return same == len(mine) and dump == len(mine)
+    """The lines a caller reads; whether every case of the size that was drawn is the same. With a records-only head the totals are the documents it did not refuse."""
+    drawn = [result for result in mine if not result["refused"]]
+    same = sum(1 for result in drawn if not result["error"] and result["pixels"] == 0)
+    dump = sum(1 for result in drawn if not result["error"] and result["dump"] == 0)
+    print(f"PARITY corpus pixels-{size}: {same}/{len(drawn)}")
+    print(f"PARITY corpus dump-{size}: {dump}/{len(drawn)}")
+    if len(drawn) < len(mine):
+        print_records(drawn, len(mine) - len(drawn), size)
+    return same == len(drawn) and dump == len(drawn)
 
 
 def could_not_run(message):
@@ -176,6 +224,9 @@ def compare(root, harnesses, options):
         print(f"== {size}: {len(mine)} documents")
         print_differing(mine)
         same.append(print_totals(mine, size))
+    refused = [f"{result['name']}\t{result['size']}\t{' '.join(result['refused'])}\n" for result in results if result["refused"]]
+    if refused:
+        (directory / "refused.tsv").write_text("".join(refused))
     return all(same)
 
 
@@ -186,6 +237,8 @@ arguments = sys.argv[1:]
 document, head = arguments[arguments.index("--doc") + 1], "{side}" == "head"
 if "NEITHER" in document or ("FAILS" in document and head) or ("STATE" in document and "--state" not in arguments):
     sys.exit("cannot build")
+if "REFUSED" in document and head:
+    sys.exit('@@RECORDS {{"refused":1,"reasons":[["kind:scale",2],["key:cache",1]]}}')
 picture = Image.new("RGB", (8, 8), (10, 20, 30))
 rows = [{{"id": "root", "x": 0}}]
 if "PIXEL" in document and head:
@@ -196,7 +249,8 @@ picture.save(arguments[arguments.index("--out") + 1])
 if not ("NOROWS" in document and head):
     json.dump({{"nodes": rows}}, open(arguments[arguments.index("--dump") + 1], "w"))
 '''
-DOCTORED_REPORT = """== 8x8: 7 documents
+DOCTORED_REPORT = """== 8x8: 8 documents
+   REFUSED 1 documents; reasons (documents, of them with no other): key:cache 1 (0), kind:scale 1 (0)
    FAILED FAILS.lumi.json: head exit 1: cannot build
    NEITHER NEITHER.lumi.json: no harness builds it (exit 1); counted as the same
    FAILED NOROWS.lumi.json: head no dump rows
@@ -205,6 +259,7 @@ DOCTORED_REPORT = """== 8x8: 7 documents
    dump fields that differ (rows): x 1
 PARITY corpus pixels-8x8: 4/7
 PARITY corpus dump-8x8: 4/7
+RECORDS corpus 8x8: drawn 4, identical 3, wrongly 1, refused 1
 """
 
 
@@ -213,7 +268,7 @@ def selftest():
     with tempfile.TemporaryDirectory() as scratch:
         root = Path(scratch) / "repo"
         root.mkdir()
-        for name in ("SAME", "PIXEL", "DUMP", "FAILS", "NOROWS", "NEITHER", "STATE"):
+        for name in ("SAME", "PIXEL", "DUMP", "FAILS", "NOROWS", "NEITHER", "STATE", "REFUSED"):
             (root / f"{name}.lumi.json").write_text('{"root": {}}')
         (root / "NOROOT.lumi.json").write_text("{}")
         (root / "STATE.state.json").write_text("{}")
@@ -234,7 +289,7 @@ def selftest():
     assert not doctored and report.getvalue() == DOCTORED_REPORT, "a doctored head was not reported as DOCTORED_REPORT has it"
     unalike = (("exit 1: one", "exit 1: other"), ("timeout", "timeout"), ("no dump rows", "no dump rows"))
     assert not any(built_by_neither(*errors) for errors in unalike), "two failures that are no shared answer counted as the same"
-    print("selftest ok: equal harnesses pass; a pixel, a dump row, a failed render and a missing dump are each reported")
+    print("selftest ok: equal harnesses pass; a pixel, a dump row, a failed render, a missing dump and a refusal are each reported")
 
 
 def arguments():
