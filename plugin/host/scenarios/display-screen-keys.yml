@@ -6,6 +6,8 @@
 # @req LAB-7
 # and the screen itself:
 # @req UI-119
+# and the ring a key shows, doubled while a key is held:
+# @req UI-101
 #
 #     python3 plugin/host/harness.py os --scenario \
 #         plugin/host/scenarios/display-screen-keys.yml --out /tmp/display-screen-keys
@@ -69,11 +71,21 @@ steps:
     target: next
     expect:
       hit: set_home
-  - name: row-wifi
+      ring: 4
+  # Read with the key still down (no frame after it): the release is read in the wait, and then the key acts.
+  - name: row-wifi-held
     do: key
     target: next
+    hold_ms: 450
+    after_ms: 0
     expect:
-      hit: set_wifi
+      hit: set_home
+      ring: 7
+  - name: row-wifi
+    do: wait
+    ms: 500
+    expect:
+      ring: 4
   - name: row-nav
     do: key
     target: next
