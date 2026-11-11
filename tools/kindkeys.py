@@ -132,7 +132,7 @@ PROBES = {
     "value": [70, "xyz"], "min": [50], "max": [60], "from": [90], "to": [180],
     "scale-ticks": [5], "scale-labels": [True, False], "scale-major-every": [3],
     "scale-mode": ["horizontal-top", "round-outer"],
-    "points": [[[0, 100], [100, 0], [50, 50]]], "rotate": [45],
+    "points": [[[0, 100], [100, 0], [50, 50]]], "rotate": [45], "anchor": [[0, 0]], "overflow": [12],
     "d": ["M10 10 L90 90 L10 90 Z"], "view": [[0, 0, 50, 50]], "fill-rule": ["even-odd"],
     "needle": [{"value": 40, "length": 40}], "ticks": [{"count": 6, "inner": 30, "outer": 45}],
     "poc-trend": [{"value": {"$": "v"}}], "route": [{"from": "a", "to": "b"}],
@@ -440,9 +440,32 @@ def pending_for(pending, kind, place, key):
     return next((entry for entry in pending if entry == key or fnmatch.fnmatchcase(name, entry)), None)
 
 
+# The kind and the keys lumilanglib lowers to std library instances before a document reaches the panel (lumilang-tools
+# lower.js): the table keeps their author-facing contract as it was, and the renderer never reads them. @req UI-31
+LOWERED_KINDS = {"scale"}
+LOWERED_KEYS = {("line", "ticks"), ("line", "needle")}
+
+
+def lowered(kind, key):
+    return kind in LOWERED_KINDS or (kind, key) in LOWERED_KEYS
+
+
+def lowered_reads(reads, table):
+    """`reads` with the lowered kind's and keys' cells as the table states them: the renderer measures none of them."""
+    out = {kind: {place: list(keys) for place, keys in places.items()} for kind, places in reads.items()}
+    for kind in LOWERED_KINDS:
+        if kind in table["reads"]:
+            out[kind] = table["reads"][kind]
+    for kind, key in LOWERED_KEYS:
+        for place, keys in table["reads"].get(kind, {}).items():
+            if key in keys and key not in out.setdefault(kind, {}).setdefault(place, []):
+                out[kind][place] = sorted(out[kind][place] + [key])
+    return out
+
+
 def table_drift(cells, table, pending):
     """The read cells the table states and the renderer no longer, or not yet, draws; a pending key not yet."""
-    out, reads = [], measured_reads(cells)
+    out, reads = [], lowered_reads(measured_reads(cells), table)
     for kind in sorted(set(reads) | set(table["reads"])):
         for place in PLACES:
             now, was = set(reads.get(kind, {}).get(place, [])), set(table["reads"].get(kind, {}).get(place, []))
@@ -502,6 +525,8 @@ def disagreements(cells, table, schema, pending=None):
     out = table_drift(cells, table, pending) + pending_disagreements(cells, pending)
     used = {"inert": set(), "refused": set()}
     for (kind, place, key), cell in sorted(cells.items()):
+        if lowered(kind, key):
+            continue
         name = cell_name(kind, place, key)
         inert, refused = matches(table["inert"], name), matches(table["refused"], name)
         out += [] if waiting(kind, place, key, cell, pending) else accepted_disagreements(name, cell, inert, refused)
@@ -517,7 +542,7 @@ def disagreements(cells, table, schema, pending=None):
 
 
 def write_table(cells, table):
-    table = dict(table, reads=measured_reads(cells))
+    table = dict(table, reads=lowered_reads(measured_reads(cells), table))
     text = json.dumps(table, indent=1, ensure_ascii=False)
     TABLE.write_text(re.sub(r"\[\s*((?:\"[^\"]*\",?\s*)+)\]", lambda match: "[" + ", ".join(re.findall(r'"[^"]*"', match[1])) + "]", text) + "\n")
     print(f"kindkeys: wrote {TABLE.relative_to(ROOT)}: "

@@ -580,7 +580,7 @@ static const struct { const char *site, *doc, *state; unsigned counted; } KIND_S
     [KIND_EXPRESSION] = { "an expression's name", KIND_BOX("{\"type\": \"box\", \"id\": \"it\", \"width\": \"{k * 2}\", \"height\": 8}"), "{\"k\":\"hello\"}", 1 },
     [KIND_EXPRESSION_TWICE] = { "an expression's name read again", KIND_BOX("{\"type\": \"box\", \"id\": \"it\", \"width\": \"{k * 2}\", \"height\": \"{k * 2}\"}"), "{\"k\":\"hello\"}", 2 },
     [KIND_REPEAT] = { "an expression's name read in each copy of a repeat", KIND_BOX("{\"type\": \"repeat\", \"count\": 3, \"children\": [{\"type\": \"box\", \"id\": \"it\", \"width\": \"{k * i}\", \"height\": 8}]}"), "{\"k\":\"hello\"}", 3 },
-    [KIND_LINE] = { "a line's point expressions", KIND_BOX("{\"type\": \"line\", \"id\": \"it\", \"width\": 100, \"height\": 100, \"points\": [[\"{k}\", 0], [\"{k}\", 100], [\"{k + 10}\", 50]]}"), "{\"k\":\"hello\"}", 3 },
+    [KIND_LINE] = { "a key three of a line's points read", KIND_BOX("{\"type\": \"line\", \"id\": \"it\", \"width\": 100, \"height\": 100, \"points\": [[\"{k}\", 0], [\"{k}\", 100], [\"{k + 10}\", 50]]}"), "{\"k\":\"hello\"}", 1 },   /* a line reads a key once (UI-84) */
     [KIND_BOOLEAN] = { "a boolean", KIND_BOX("{\"type\": \"box\", \"id\": \"it\", \"width\": \"{k}\", \"height\": 8}"), "{\"k\":true}", 1 },
     [KIND_NULL] = { "a null", KIND_BOX("{\"type\": \"box\", \"id\": \"it\", \"width\": \"{k}\", \"height\": 8}"), "{\"k\":null}", 1 },
     [KIND_IMAGE] = { "an image's name", KIND_BOX("{\"type\":\"image\",\"id\":\"it\",\"width\":8,\"height\":8,\"src\":{\"$\":\"k\"},\"alt\":\"x\"}"), "{\"k\":7}", 1 },

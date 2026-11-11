@@ -29,16 +29,16 @@ RENDER = fc.ROOT / "lumilang" / "render_harness" / "build"
 # scoped key distinct and the unscoped twins wrong; the second patches the first.
 CASES = {
     "components_keys": (
-        {"g": 4, "a.v": 3, "a.name": "alpha", "a.p.w": 5, "a.d.v": 2, "a.lvl": 10, "a.t.w": 5,
-         "b.v": 8, "b.name": "beta", "b.p.w": 9, "b.d.v": 7, "b.lvl": 80, "b.t.w": 9,
+        {"g": 4, "a.v": 3, "a.name": "alpha", "a.p.w": 5, "a.d.v": 2, "a.lvl": 10, "a.t.n": 5,
+         "b.v": 8, "b.name": "beta", "b.p.w": 9, "b.d.v": 7, "b.lvl": 80, "b.t.n": 9,
          "r_0.v": 5, "r_0.name": "r0", "r_0.p.w": 3, "r_0.d.v": 6, "r_0.lvl": 50,
          "r_1.v": 1, "r_1.name": "r1", "r_1.p.w": 12, "r_1.d.v": 4, "r_1.lvl": 0,
-         "q_0.v": 2, "q_1.v": 9, "v": 50, "name": "WRONG", "w": 40, "lvl": 60},
-        {"g": 4, "a.v": 3, "a.name": "ALPHA", "a.p.w": 5, "a.d.v": 3, "a.lvl": 90, "a.t.w": 11,
-         "b.v": 8, "b.name": "beta", "b.p.w": 9, "b.d.v": 9, "b.lvl": 20, "b.t.w": 9,
+         "q_0.v": 2, "q_1.v": 9, "v": 50, "name": "WRONG", "w": 40, "n": 40, "lvl": 60},
+        {"g": 4, "a.v": 3, "a.name": "ALPHA", "a.p.w": 5, "a.d.v": 3, "a.lvl": 90, "a.t.n": 11,
+         "b.v": 8, "b.name": "beta", "b.p.w": 9, "b.d.v": 9, "b.lvl": 20, "b.t.n": 9,
          "r_0.v": 5, "r_0.name": "r0", "r_0.p.w": 7, "r_0.d.v": 6, "r_0.lvl": 50,
          "r_1.v": 1, "r_1.name": "r1", "r_1.p.w": 12, "r_1.d.v": 1, "r_1.lvl": 100,
-         "q_0.v": 2, "q_1.v": 9, "v": 50, "name": "WRONG", "w": 40, "lvl": 60}),
+         "q_0.v": 2, "q_1.v": 9, "v": 50, "name": "WRONG", "w": 40, "n": 40, "lvl": 60}),
     "components_names": (
         {"a.n": 1, "a.v": 3, "a.items": [{"name": "a0"}, {"name": "a1"}], "r_0.n": 4, "r_0.v": 7,
          "r_0.items": [{"name": "p"}], "r_1.n": 0, "r_1.v": 1, "r_1.items": [], "n": 9, "v": 5,
@@ -47,6 +47,11 @@ CASES = {
          "r_0.items": [{"name": "p"}], "r_1.n": 5, "r_1.v": 1, "r_1.items": [], "n": 9, "v": 5,
          "items": [{"name": "WRONG"}]}),
 }
+# No written-out twin: a param's default that reads the instance's other params (std scale's lengths and label decimals)
+# writes out as nested text, past the 255 bytes or 8 levels the panel compiles a value at, and the panel shows such a value
+# as written. Each is held to that, so one whose twin compiles again leaves the list. @req UI-58
+NO_TWIN = {"audio_mixer", "mixer", "pages", "pages_sheet", "physical_controls", "physical_controls-amp",
+           "physical_controls-instruments", "std-instrument"}
 # Reads of a scoped string outside lumilang_scope.inc, per file: b2 and b3 take these down.
 BOUNDARY = {"lumilang_action.inc": 5, "lumilang_build.inc": 3, "lumilang_drag.inc": 4, "lumilang_image.inc": 1,
             "lumilang_internal.h": 3, "lumilang_layer.inc": 1, "lumilang_prop.inc": 4, "lumilang_shapes.inc": 5}
@@ -63,6 +68,13 @@ def pixels(binary, doc, state, size, png, *extra):
     subprocess.run([str(binary), "--doc", str(doc), "--state", str(state), "--size", size, "--out", str(png), *extra],
                    check=True, capture_output=True)
     return png.read_bytes()
+
+
+def uncompiled(binary, doc, state, png):
+    """Whether `doc` at `state` holds a value the panel does not compile, which it then shows as written."""
+    shown = subprocess.run([str(binary), "--doc", str(doc), "--state", str(state), "--size", "800x480", "--out", str(png)],
+                           check=True, capture_output=True, text=True).stderr
+    return "a value that does not compile" in shown
 
 
 def boundary(bad):
@@ -119,6 +131,11 @@ def compare(tmp, all_cases):
     bad = []
     tool = RENDER / "render_harness"
     for name, tpl_doc, wide_doc, states in all_cases:
+        if name in NO_TWIN:
+            verdict(tool.exists() and any(uncompiled(tool, wide_doc, tmp / f"{name}.{state}.state.json", tmp / "b.png") for state in range(2))
+                    and not any(uncompiled(tool, tpl_doc, tmp / f"{name}.{state}.state.json", tmp / "a.png") for state in range(2)),
+                    f"{name}: every value of the template compiles, and its written-out twin is past the panel's value limits (NO_TWIN)", bad)
+            continue
         for size in ("800x480", "320x240"):
             same = tool.exists() and all(
                 pixels(tool, tpl_doc, tmp / f"{name}.{i}.state.json", size, tmp / "a.png")
