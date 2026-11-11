@@ -61,8 +61,13 @@ static void glyph_gaps(const lv_font_t *font, const char *text, char *out, size_
     out[o] = '\0';
 }
 
+#if LUMILANG_RECORDS
+static void extra_fields(lv_obj_t *widget, lv_obj_t *parent, const lv_area_t *area, const char *text, const lv_font_t *font,
+                         int32_t grab_pad, FILE *out)
+#else
 static void extra_fields(lv_obj_t *widget, lv_obj_t *parent, const lv_area_t *area, const char *text, const lv_font_t *font,
                          FILE *out)
+#endif
 {
     int dx, dy;
     bool starved;
@@ -70,11 +75,18 @@ static void extra_fields(lv_obj_t *widget, lv_obj_t *parent, const lv_area_t *ar
     if (dx || dy) fprintf(out, ",\"clip\":[%d,%d]", dx, dy);
     if (starved) fputs(",\"starved\":true", out);
     if (node_offscreen(parent, area)) fputs(",\"off\":true", out);
+#if LUMILANG_RECORDS
+    if (grab_pad >= 0) {   /* a press target's, an object's or a record's */
+        fprintf(out, ",\"grab\":[%d,%d,%d,%d]", (int) area->x1 - (int) grab_pad, (int) area->y1 - (int) grab_pad,
+                (int) lv_area_get_width(area) + 2 * (int) grab_pad, (int) lv_area_get_height(area) + 2 * (int) grab_pad);
+    }
+#else
     int32_t pad;
     if (widget && lumilang_node_grab_area(widget, &pad)) {
         fprintf(out, ",\"grab\":[%d,%d,%d,%d]", (int) area->x1 - (int) pad, (int) area->y1 - (int) pad,
                 (int) lv_area_get_width(area) + 2 * (int) pad, (int) lv_area_get_height(area) + 2 * (int) pad);
     }
+#endif
     /* A transformed widget is drawn through one ARGB layer allocated whole: its box and 5 px area side (#1173). */
     if (widget && lv_obj_get_layer_type(widget) == LV_LAYER_TYPE_TRANSFORM)
         fprintf(out, ",\"layer_bytes\":%d", ((int) lv_area_get_width(area) + 10) * ((int) lv_area_get_height(area) + 10) * 4);
