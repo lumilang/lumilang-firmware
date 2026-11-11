@@ -11,6 +11,7 @@
 #include "epd_variant.h"
 #include "epd_uc8179.h"
 #include "lumilang.h"
+#include "lumilang_dump.h"
 #include "lumilang_theme.h"
 
 #define W 400 /* boards/nm-epd-420.yml */
@@ -364,6 +365,38 @@ static void check_reductions(lv_display_t *d, lv_obj_t *scr)
     lv_refr_now(d);
 }
 
+/* Hazard: no key of a document sets a letter or line space, so only this tells a text's or a run's two apart. @req UI-7 */
+static void check_text_spacing(lv_obj_t *screen)
+{
+    enum { LETTER = 3, LINE = 11 };
+    static const char lines[] = "two\nlines", document[] =
+        "{\"lumilang\":1,\"id\":\"spacing\",\"root\":{\"type\":\"col\",\"children\":[{\"type\":\"row\",\"children\":["
+        "{\"type\":\"label\",\"id\":\"run\",\"text\":\"spaced\"},{\"type\":\"label\",\"text\":\"out\"}]}]}}";
+    lv_obj_t *holder = lv_obj_create(screen);
+    lv_obj_remove_style_all(holder);
+    lv_obj_set_style_text_letter_space(holder, LETTER, 0);
+    lv_obj_set_style_text_line_space(holder, LINE, 0);
+    lv_obj_t *text = lumilang_text_create(holder);
+    lumilang_text_set(text, lines);
+    lv_obj_update_layout(holder);
+    const lv_font_t *font = lv_obj_get_style_text_font(text, LV_PART_MAIN);
+    lv_point_t size, swapped;
+    lv_text_get_size(&size, lines, font, LETTER, LINE, LV_COORD_MAX, LV_TEXT_FLAG_NONE);
+    lv_text_get_size(&swapped, lines, font, LINE, LETTER, LV_COORD_MAX, LV_TEXT_FLAG_NONE);
+    expect(lv_obj_get_width(text) == size.x && lv_obj_get_height(text) == size.y,
+           "a text is as wide as its letter space and as high as its line space make it");
+    expect(swapped.x != size.x && swapped.y != size.y, "which the two spaces swapped do not make it (the check can fail)");
+    lumilang_report_t report;
+    lv_area_t area;
+    lumilang_text_run_t run = {0};
+    lv_obj_t *host = lumilang_load_into(holder, document, NULL, &report) == LUMILANG_OK ? lumilang_text_run_find(holder, "run", 3, &area) : NULL;
+    expect(host && lumilang_text_run(host, 0, &run), "a row of plain labels holds them as runs");
+    if (run.font)
+        lv_text_get_size(&size, "spaced", run.font, LETTER, LINE, LV_COORD_MAX, LV_TEXT_FLAG_NONE);
+    expect(run.font && lv_area_get_width(&run.area) == size.x, "a run is as wide as its parent's letter space makes it");
+    lv_obj_delete(holder);
+}
+
 /* --- a tri-colour SSD1683: RGB565 drawn by LVGL, three inks, two planes (HW-46, UI-102) --- */
 static uint8_t cblack[STRIDE * H], ccolour[STRIDE * H];
 static uint32_t cother;
@@ -705,6 +738,7 @@ int main(void)
     check_uc8179();
     check_colour_stream();
     check_colour();
+    check_text_spacing(scr);   /* last: a document loaded sets the theme up for every screen after it */
     free(buf);
     printf("%s\n", failures ? "FAIL" : "ok    test_epd_frame");
     return failures != 0;

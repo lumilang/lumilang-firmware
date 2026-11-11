@@ -4,7 +4,8 @@
     python3 panel/test/test_epd_frame.py [--frame-only] [--faces T,D] [--out DIR]
 
 1. Builds test_epd_frame.c against harness.py's host LVGL with panel/main/epd_frame.h
-   and runs it: the pack, the wire, what LVGL hands the pack, and the code screen of a board without touch.
+   and runs it: the pack, the wire, what LVGL hands the pack, the code screen of a board without touch, and a text's
+   and a run's letter and line space as LVGL measures them (UI-7).
 2. Boots the shipped set as the NM-EPD-420 with a stored dark theme (HOST_EPD=1
    LUMILANG_THEME=hearth-dark, scenarios/epd-pure.yml: home, the plugin list, settings,
    each light, no label cut short, and idle for 60 s with no flush) and renders lumilang/examples through the render
