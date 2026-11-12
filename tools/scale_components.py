@@ -17,7 +17,8 @@ group's 255 repeat entries an instance). A dial's numbers are a run of `majors` 
 as floor((ticks - 1) / major_every) + 1, 0 with the numbers off (a repeat count is a literal), a bar's numbers alike;
 a dial's tick run is `steps` instances, ticks - 1, which the sender writes alike: its last tick is never the run's (a
 whole ring's last is its first, a part ring's is drawn on its own), so 255 ticks and their numbers are 254 + 1 entries.
-lumilanglib's lowering and tools/std_specialise.mjs write both.
+lumilanglib's lowering and tools/std_specialise.mjs write both. Where a count is not a literal (the index of a repeat of
+instances, a state key, a param), the sender writes a bound instead, and the runs hide what lies past the count.
 """
 import copy
 import json
@@ -245,20 +246,21 @@ def bar(vertical):
 def dial_numbers():
     """The numbers as a run of `majors` instances, instance k at tick k x major_every (a whole number, so its angle is
     that tick's to the bit)."""
-    text = json.dumps(dial_run()["children"][1]).replace("k % major_every != 0", "0").replace("k * st", "k * major_every * st")
+    text = json.dumps(dial_run()["children"][1]).replace("k % major_every != 0", "k * major_every > ticks - 1").replace("k * st", "k * major_every * st")
     text = text.replace("min + k * (max - min)", "min + k * major_every * (max - min)")
     return {"type": "repeat", "count": {"param": "majors"}, "as": "k", "children": [json.loads(text)]}
 
 
 def template_dial():
-    """The ticks a run of `steps` instances, every tick but the last (hidden in dial_run(): a whole ring's last tick is
-    its first, a part ring's is dial_end()'s), the numbers a run of `majors`, the three end ticks."""
+    """The ticks a run of `steps` instances, every tick but the last (a whole ring's last tick is its first, a part
+    ring's is dial_end()'s), the numbers a run of `majors`, the three end ticks; a run longer than its count (a bound the
+    sender wrote) hides the rest."""
     dial = copy.deepcopy(SCALE_DIAL)
     dial["params"]["majors"] = 6
     dial["params"]["steps"] = 5
     dial["example"]["instance"] = {**dial["example"]["instance"], "majors": 0, "steps": 60}   # its numbers are off
     tick = dial_run()["children"][0]
-    tick["hidden"] = tick["hidden"].replace("k == ticks - 1 || ", "")
+    tick["hidden"] = tick["hidden"].replace("k == ticks - 1 || ", "k >= ticks - 1 || ")
     ticks = {**dial_run(), "count": {"param": "steps"}, "children": [tick]}
     dial["root"]["children"][0]["children"] = [ticks, dial_numbers(), dial_end(False, True), dial_end(True, True), dial_end(True, False)]
     return dial
@@ -274,7 +276,7 @@ def template_bar(vertical):
     root = b["root"]
     tick, label = root["children"][0]["children"]
 
-    numbers = json.loads(json.dumps(label).replace("k % major_every != 0", "0").replace("k == ticks - 1", "k * major_every == ticks - 1")
+    numbers = json.loads(json.dumps(label).replace("k % major_every != 0", "k * major_every > ticks - 1").replace("k == ticks - 1", "k * major_every == ticks - 1")
                          .replace("floor(k * ", "floor(k * major_every * ").replace("min + k * (max - min)", "min + k * major_every * (max - min)"))
     b["params"]["majors"] = 6
     ticks = {**root["children"][0], "children": [tick]}
