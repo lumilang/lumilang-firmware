@@ -7,7 +7,7 @@
 
 The documents are the tracked `*.lumi.json` with a root (`git ls-files`; research/, vendored and node_modules
 copies left out; `--only TEXT`: those with TEXT in their path), each with the `.state.json` beside it when there is
-one, rendered at every size with `--dpi 150 --shape rect --band 51` and the compiled theme, lumen-dark. Build the
+one and its `use` inlined as the product sends it (lumilang/libdoc.py), rendered at every size with `--dpi 150 --shape rect --band 51` and the compiled theme, lumen-dark. Build the
 head with `HOST_JOBS=2 python3 lumilang/render_harness/build.py`; build the base the same way in a worktree of the main
 commit the head last merged (`git merge-base origin/main HEAD`): an older base turns main's own changes into
 differences.
@@ -41,6 +41,8 @@ from pathlib import Path
 from PIL import Image, ImageChops
 
 ROOT = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(ROOT / "lumilang"))
+import libdoc  # noqa: E402  a `use` of lumilang/lib/ inlined, as every renderer caller does (FMT-5)
 FIXED = ["--dpi", "150", "--shape", "rect", "--band", "51"]
 SIDES = ("base", "head")
 RECORDS_LINE = re.compile(r"^@@RECORDS (\{.*\})$", re.M)
@@ -78,7 +80,10 @@ def render(root, harness, name, size, stem):
     for stale in (picture, dump):
         stale.unlink(missing_ok=True)
     state = (root / name).with_name(Path(name).name.replace(".lumi.json", ".state.json"))
-    command = [str(harness), "--doc", str(root / name), "--size", size, *FIXED, "--out", str(picture), "--dump", str(dump)]
+    resolved = Path(f"{stem}.d")
+    resolved.mkdir(exist_ok=True)
+    document = libdoc.resolved_path(root / name, resolved)
+    command = [str(harness), "--doc", str(document), "--size", size, *FIXED, "--out", str(picture), "--dump", str(dump)]
     if state.is_file():
         command += ["--state", str(state)]
     try:
