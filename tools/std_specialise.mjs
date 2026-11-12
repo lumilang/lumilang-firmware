@@ -155,7 +155,7 @@ function substituteBindings(v) {
 }
 
 /* ------------------------------------------------------------------ step 1: an instance's parameters folded */
-function foldInstances(doc) {
+function foldInstances(doc, roots = true) {
   const comps = isObj(doc.components) ? doc.components : {};
   const walk = (n) => {
     if (Array.isArray(n)) { n.forEach(walk); return; }
@@ -171,9 +171,11 @@ function foldInstances(doc) {
       // a parameter the instance writes as anything else (a state binding, an expression that reads) is never known,
       // whatever its definition's default: a state read never folds
       for (const [k, v] of Object.entries(n)) if (Object.hasOwn(def.params, k) && typeof v !== "number" && typeof v !== "boolean" && !(typeof v === "string" && typeof settle(v) === "number")) delete known[k];
-      // a dial's `majors` (a repeat count is a literal): floor((ticks - 1) / major_every) + 1
-      if (Object.hasOwn(def.params, "majors") && !Object.hasOwn(n, "majors") && Number.isInteger(known.ticks) && Number.isInteger(known.major_every))
-        n.majors = known.majors = Math.floor((known.ticks - 1) / Math.max(1, known.major_every)) + 1;
+      // a dial's `majors`, its number run's count (a repeat count is a literal): floor((ticks - 1) / major_every) + 1, 0
+      // with its numbers off (every one would be hidden)
+      if (Object.hasOwn(def.params, "majors") && !Object.hasOwn(n, "majors")
+          && (known.labels === 0 || (Number.isInteger(known.ticks) && Number.isInteger(known.major_every))))
+        n.majors = known.majors = known.labels === 0 ? 0 : Math.floor((known.ticks - 1) / Math.max(1, known.major_every)) + 1;
       let moved = true;
       for (let round = 0; moved && round < 12; round++) {
         moved = false;
@@ -193,8 +195,13 @@ function foldInstances(doc) {
     }
     for (const v of Object.values(n)) walk(v);
   };
-  walk(doc.root);
-  (doc.layers || []).forEach((l) => walk(l));
+  if (roots) {
+    walk(doc.root);
+    (doc.layers || []).forEach((l) => walk(l));
+  }
+  // an instance inside a kept definition (a dial in a document's own gauge component) folds alike: what it writes as a
+  // literal is the same in every use of that definition
+  for (const [name, c] of Object.entries(comps)) if (!STD.has(name) && isObj(c)) walk(c.root);
 }
 
 /** Whether a std instance passes a param as a state binding (`{"$": key}`): written out, it would land inside an
@@ -215,12 +222,26 @@ function bindsState(doc) {
 
 const refused = (doc) => check(doc).filter((f) => f.severity === "error").length;
 
+/** `out` with its top-level keys and its definitions in `doc`'s order, new ones after: the panel reads a document in
+ * order, and a definition read after the root costs it RAM (pages_sonos +270 B, nothing else changed). */
+function inOrder(out, doc) {
+  const order = (o, like) => {
+    const r = {};
+    for (const k of Object.keys(like)) if (Object.hasOwn(o, k)) r[k] = o[k];
+    for (const k of Object.keys(o)) if (!Object.hasOwn(r, k)) r[k] = o[k];
+    return r;
+  };
+  const r = order(out, doc);
+  if (isObj(r.components) && isObj(doc.components)) r.components = order(r.components, doc.components);
+  return r;
+}
+
 /** `doc` (a resolved document) with its std scale instances written out and folded, or where lumilangcheck refuses that,
  * with their folded params and `majors` written; `doc` itself when it holds none. */
 function specialise(doc) {
   if (!isObj(doc.components) || !Object.keys(doc.components).some((k) => STD.has(k))) return doc;
   const out = bindsState(doc) ? null : written(doc);
-  if (out && refused(out) <= refused(doc)) return out;
+  if (out && refused(out) <= refused(doc)) return inOrder(out, doc);
   const shared = structuredClone(doc);
   foldInstances(shared);
   return shared;
@@ -247,6 +268,7 @@ function written(doc) {
       for (const t of used) if (!Object.hasOwn(keep, t) && Object.hasOwn(doc.components, t)) { keep[t] = doc.components[t]; grow = true; }
     }
     out.components = { ...(out.components || {}), ...keep };
+    foldInstances(out, false);
   }
   return substituteBindings(foldTree(substituteBindings(foldTree(out))));
 }
