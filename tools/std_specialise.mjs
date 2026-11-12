@@ -20,6 +20,7 @@ const { compileValue, evalValue } = await imp("fvalue.js");
 const { numberOfDigits } = await imp("fnumber.js");
 const { lumilangSchema } = await imp("data.js");
 const { check } = await imp("lumilangcheck.js");
+const { liveParams } = await imp("prune.js");
 const { formatJson } = await import("@lumilang/format");
 const NODE_TYPES = new Set(lumilangSchema.$defs.node.properties.type.enum);
 /** The std components written out here; any other definition stays shared. */
@@ -155,7 +156,7 @@ function substituteBindings(v) {
 }
 
 /* ------------------------------------------------------------------ step 1: an instance's parameters folded */
-function foldInstances(doc, roots = true) {
+function foldInstances(doc, roots = true, live = false) {
   const comps = isObj(doc.components) ? doc.components : {};
   const walk = (n) => {
     if (Array.isArray(n)) { n.forEach(walk); return; }
@@ -189,8 +190,11 @@ function foldInstances(doc, roots = true) {
           moved = true;
         }
       }
+      // a shared instance takes only the params its parts that can show read: a folded param nothing reads costs its parse
+      const read = live ? liveParams(def, n) : null;
+      const wanted = (k) => !read || read.has("\0refused") || read.has(k);
       for (const [k, v] of Object.entries(known)) if (!Object.hasOwn(n, k) || typeof n[k] !== "number") {
-        if (typeof def.params[k] === "string" || Object.hasOwn(n, k)) n[k] = v;
+        if ((typeof def.params[k] === "string" && wanted(k)) || Object.hasOwn(n, k)) n[k] = v;
       }
     }
     for (const v of Object.values(n)) walk(v);
@@ -202,6 +206,25 @@ function foldInstances(doc, roots = true) {
   // an instance inside a kept definition (a dial in a document's own gauge component) folds alike: what it writes as a
   // literal is the same in every use of that definition
   for (const [name, c] of Object.entries(comps)) if (!STD.has(name) && isObj(c)) walk(c.root);
+}
+
+/** Each std definition's computed defaults that every instance of it in `doc` states as a number, written as 0: the
+ * panel never reads them, and their text costs its parse. */
+function shortDefaults(doc) {
+  const comps = doc.components, uses = new Map();
+  const walk = (n) => {
+    if (Array.isArray(n)) { n.forEach(walk); return; }
+    if (!isObj(n)) return;
+    if (typeof n.type === "string" && STD.has(n.type) && isObj(comps[n.type])) uses.set(n.type, [...(uses.get(n.type) ?? []), n]);
+    Object.values(n).forEach(walk);
+  };
+  walk([doc.root, doc.layers, Object.values(comps).map((c) => (isObj(c) ? c.root : null))]);
+  for (const [name, inst] of uses) {
+    const params = comps[name].params;
+    if (!isObj(params)) continue;
+    for (const [k, v] of Object.entries(params))
+      if (typeof v === "string" && v.startsWith("{") && inst.every((n) => typeof n[k] === "number")) params[k] = 0;
+  }
 }
 
 /** Whether a std instance passes a param as a state binding (`{"$": key}`): written out, it would land inside an
@@ -243,7 +266,8 @@ function specialise(doc) {
   const out = bindsState(doc) ? null : written(doc);
   if (out && refused(out) <= refused(doc)) return inOrder(out, doc);
   const shared = structuredClone(doc);
-  foldInstances(shared);
+  foldInstances(shared, true, true);
+  shortDefaults(shared);
   return shared;
 }
 
