@@ -107,7 +107,7 @@
    "scaled_role_v": {"helpers": ["__divsf3", "__eqsf2", "__gesf2", "__lesf2", "__mulsf3"], "types": ["float"], "date": "2026-11-07", "issue": "#3964"},
    "scene_shadow_offset": {"helpers": ["__extendsfdf2", "__mulsf3"], "types": ["double", "float"], "date": "2026-11-07", "issue": "#3964"},
    "set_write": {"helpers": ["__adddf3", "__divdf3", "__gtdf2", "__ltdf2", "__muldf3", "__unorddf2"], "types": ["double"], "date": "2026-11-07", "issue": "#3964"},
-   "shape_init": {"helpers": ["__floatsidf", "__mulsf3"], "types": ["double", "float"], "date": "2026-11-07", "issue": "#3964"},
+   "shape_init": {"helpers": ["__floatsidf"], "types": ["double"], "date": "2026-11-07", "issue": "#3964"},
    "shapes_bindings": {"helpers": ["__addsf3", "__eqsf2", "__extendsfdf2", "__floatsisf", "__mulsf3", "__nedf2", "__subsf3", "__truncdfsf2"], "types": ["double", "float"], "date": "2026-11-07", "issue": "#3964"},
    "shapes_update": {"helpers": ["__addsf3", "__eqsf2", "__floatunsisf", "__mulsf3", "__nesf2", "__subsf3", "__truncdfsf2"], "types": ["double", "float"], "date": "2026-11-07", "issue": "#3964"},
    "size_in_range": {"helpers": ["__eqdf2", "__fixdfsi", "__floatsidf", "__gtdf2", "__ledf2"], "types": ["double"], "date": "2026-11-07", "issue": "#3964"},
