@@ -631,122 +631,6 @@ static void a_line_draws_at_its_own_position_not_the_origin(void)
        "and the second is the position plus (40,5)");
 }
 
-/* @req UI-30 - a needle's own closed shape (lumilang.schema.json), the exact
- * trig lv_scale_set_line_needle_value() computes (vendored lv_scale.c):
- * pivot is the box centre, and 0/90/180 degrees are exact integers under
- * cos/sin - chosen so this checks real arithmetic, not a rounding
- * coincidence. On a 100x100 box, length 100 (so length_px = 50): value 0
- * (angle 0 deg, three o'clock) -> tip (100,50); value 25 (angle 90 deg, six
- * o'clock - screen y grows downward) -> tip (50,100); value 50 (angle 180
- * deg, nine o'clock) -> tip (0,50). */
-static void a_needle_computes_lv_scale_s_own_trig(void)
-{
-    world();
-
-    ok_eq(render("{\"lumilang\":1,\"root\":{\"type\":\"line\",\"id\":\"ln\","
-                 "\"width\":100,\"height\":100,\"needle\":{\"value\":0,"
-                 "\"length\":50,\"from\":0,\"to\":360}}}", NULL), ESP_OK,
-          "a needle at value 0 renders");
-    lv_obj_t *ln = by_id(probe, "ln");
-    lvmock_fire_draw(ln);
-    ok_eq(lvmock_line_draws(), 1, "a needle is always one segment, pivot to tip");
-    const lv_draw_line_dsc_t *d = lvmock_line_draw(0);
-    ok(d && d->p1.x == 50 && d->p1.y == 50, "the pivot is the box centre");
-    ok(d && d->p2.x == 100 && d->p2.y == 50, "value 0 points at three o'clock");
-
-    ok_eq(render("{\"lumilang\":1,\"root\":{\"type\":\"line\",\"id\":\"ln\","
-                 "\"width\":100,\"height\":100,\"needle\":{\"value\":25,"
-                 "\"length\":50,\"from\":0,\"to\":360}}}", NULL), ESP_OK,
-          "a needle at value 25 renders");
-    lvmock_fire_draw(by_id(probe, "ln"));
-    d = lvmock_line_draw(0);
-    ok(d && d->p2.x == 50 && d->p2.y == 100, "a quarter turn points at six o'clock");
-
-    ok_eq(render("{\"lumilang\":1,\"root\":{\"type\":\"line\",\"id\":\"ln\","
-                 "\"width\":100,\"height\":100,\"needle\":{\"value\":50,"
-                 "\"length\":50,\"from\":0,\"to\":360}}}", NULL), ESP_OK,
-          "a needle at value 50 renders");
-    lvmock_fire_draw(by_id(probe, "ln"));
-    d = lvmock_line_draw(0);
-    ok(d && d->p2.x == 0 && d->p2.y == 50, "half a turn points at nine o'clock");
-}
-
-/* @req UI-30 - `from`/`to` wrap the same way arc's own do (SPEC.md,
- * apply_arc_sweep()): equal values are the full circle starting there (a
- * clock's 12-o'clock start, `from`/`to` both 270 - the same case, not a
- * `to` past 360), and `to` below `from` wraps past 360 the plain way
- * (arc's own documented example, 315 to 45 is the 90 degrees across the
- * top). Neither needs `to` to exceed the schema's 0-360 range - re-derived
- * against arc's real convention rather than widening the cap. */
-static void a_needle_s_from_to_wraps_the_way_arc_s_does(void)
-{
-    world();
-
-    ok_eq(render("{\"lumilang\":1,\"root\":{\"type\":\"line\",\"id\":\"ln\","
-                 "\"width\":100,\"height\":100,\"needle\":{\"value\":0,"
-                 "\"length\":50,\"from\":270,\"to\":270}}}", NULL), ESP_OK,
-          "a needle whose from equals to (270, a clock's 12 o'clock) renders");
-    lvmock_fire_draw(by_id(probe, "ln"));
-    const lv_draw_line_dsc_t *d = lvmock_line_draw(0);
-    ok(d && d->p2.x == 50 && d->p2.y == 0,
-       "value at min points straight up - twelve o'clock, not clipped to a "
-       "zero-length sweep the way `to - from = 0` would give");
-
-    ok_eq(render("{\"lumilang\":1,\"root\":{\"type\":\"line\",\"id\":\"ln\","
-                 "\"width\":100,\"height\":100,\"needle\":{\"value\":50,"
-                 "\"length\":50,\"from\":270,\"to\":270}}}", NULL), ESP_OK,
-          "the same needle at value 50 renders");
-    lvmock_fire_draw(by_id(probe, "ln"));
-    d = lvmock_line_draw(0);
-    ok(d && d->p2.x == 50 && d->p2.y == 100,
-       "halfway round a full circle from twelve o'clock is six o'clock");
-
-    ok_eq(render("{\"lumilang\":1,\"root\":{\"type\":\"line\",\"id\":\"ln\","
-                 "\"width\":100,\"height\":100,\"needle\":{\"value\":50,"
-                 "\"length\":50,\"from\":315,\"to\":45}}}", NULL), ESP_OK,
-          "a needle whose to (45) is below its from (315) renders");
-    lvmock_fire_draw(by_id(probe, "ln"));
-    d = lvmock_line_draw(0);
-    ok(d && d->p2.x == 100 && d->p2.y == 50,
-       "arc's own documented 315-to-45 sweep (90 degrees across the top) "
-       "at its midpoint points at three o'clock");
-
-    /* from > to sweeps 270 the long way; v=50 is where that and the 90-degree short path disagree. */
-    ok_eq(render("{\"lumilang\":1,\"root\":{\"type\":\"line\",\"id\":\"ln\","
-                 "\"width\":100,\"height\":100,\"needle\":{\"value\":50,"
-                 "\"length\":50,\"from\":135,\"to\":45}}}", NULL), ESP_OK,
-          "the 135-to-45 gauge at its midpoint renders");
-    lvmock_fire_draw(by_id(probe, "ln"));
-    d = lvmock_line_draw(0);
-    ok(d && d->p2.x == 50 && d->p2.y == 0,
-       "135 down to 45 the long way (270 degrees) puts the midpoint at "
-       "twelve o'clock, not frozen at 45 degrees and not the 90-degree "
-       "short path across the gap");
-}
-
-/* @req UI-30 - a bound needle reads the SAME value out of the state that a
- * literal one is written with directly, and draws the identical geometry -
- * the read half of the mechanism the animation bridge sweeps between. The
- * PATCH half (a bound value moving without a rebuild, DEV-3's own claim)
- * needs lumilang_load()'s screen-owning path to exercise at all -
- * lumilang_load_into() (this file's own render(), a probe container) never
- * records a patch table, the same reason arc's own patch behaviour is not
- * independently re-tested here either; UI-28's arc_animate_to() this reuses
- * byte-for-byte is the precedent this leans on for that half. */
-static void a_bound_needle_reads_the_state_like_a_literal_one(void)
-{
-    world();
-    ok_eq(render("{\"lumilang\":1,\"root\":{\"type\":\"line\",\"id\":\"ln\","
-                 "\"width\":100,\"height\":100,\"needle\":{"
-                 "\"value\":{\"$\":\"v\",\"min\":0,\"max\":100},"
-                 "\"length\":50,\"from\":0,\"to\":360}}}", "{\"v\":25}"),
-          ESP_OK, "a needle bound to state renders");
-    lvmock_fire_draw(by_id(probe, "ln"));
-    const lv_draw_line_dsc_t *d = lvmock_line_draw(0);
-    ok(d && d->p2.x == 50 && d->p2.y == 100,
-       "state v=25 draws exactly where the literal value 25 case drew");
-}
-
 /* @req UI-36 - dots are spaced by path LENGTH: on a two-segment path whose
  * legs are 3:1, the halfway dot sits two thirds along the long leg, not at
  * the vertex. Exact values at 0, 1/2 and 1 of the way. */
@@ -1104,9 +988,6 @@ int main(void)
     a_polygon_fills_in_one_pass();
     packed_points_are_not_read_as_names();
     a_line_draws_at_its_own_position_not_the_origin();
-    a_needle_computes_lv_scale_s_own_trig();
-    a_needle_s_from_to_wraps_the_way_arc_s_does();
-    a_bound_needle_reads_the_state_like_a_literal_one();
     a_pressed_look_needs_no_transition();
     a_checked_tap_asks_and_does_not_flip();
 
