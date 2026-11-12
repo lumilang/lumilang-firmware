@@ -7,8 +7,16 @@ shadowed pair over them (lumilang/lib/std/components/*.json), and keep library.j
 Each is what the engine's C scale, ticks and needle drew for the same parameters, as a document: the arithmetic is
 written once here and reviewed as Python. lumilanglib lowers a `scale`, `line.ticks` and `line.needle` to these
 (lumilang-tools lower.js). @req UI-31 @req UI-30 @req UI-32
+
+Written for the template path (std 2.3): every repeat holds one child, reads its index as `i` (an `as` repeat takes one
+of a group's 255 repeat entries an instance), picks no class by the index, and a tick's points read nothing: tick 0 is
+drawn once in its own box and instance i is placed by a polar `at` and turned by an affine `rotate`. A dial's majors and
+numbers are runs of `majors` instances, a count the sender writes as floor((ticks - 1) / major_every) + 1 (a repeat
+count is a literal); tools/std_specialise.mjs writes it as it folds an instance's literal params.
 """
+import copy
 import json
+import re
 import sys
 from pathlib import Path
 
@@ -226,8 +234,104 @@ def bar(vertical):
     }
 
 
-COMPONENTS = {"ticks": TICKS, "hand": HAND, "shadowed_ticks": SHADOWED_TICKS, "shadowed_needle": SHADOWED_NEEDLE,
-              "scale_dial": SCALE_DIAL, "scale_horizontal": bar(False), "scale_vertical": bar(True)}
+# ------------------------------------------------------------------------------------------- the template forms
+# The forms above, rewritten for the template path: the arithmetic of radii, lengths and angles stays theirs.
+
+def box_local_ticks():
+    """std.ticks: tick 0 a literal line across its own box, the box `width` the tick's length and 1 high, placed on its
+    radius by a polar `at` and turned about its centre by from + i x st."""
+    ticks = copy.deepcopy(TICKS)
+    tick = ticks["root"]["children"][0]["children"][0]
+    tick["points"] = [[0, 50], [100, 50]]
+    tick["width"] = "{(round(2 * outer) - round(2 * inner)) / 2 * 1%}"   # of a square group's side: no w/h in a size
+    tick["height"] = 1
+    tick["at"] = {"radius": "{(round(2 * inner) + round(2 * outer)) / 4}", "angle": "{from + k * st}"}
+    tick["rotate"] = "{from + k * st}"
+    return ticks
+
+
+def dial_ticks(major):
+    """A dial's minor or major ticks as their own run: one line of a literal class, hidden by a cycle of the index,
+    tick 0 across its own box placed by a polar `at` and turned by k x st."""
+    cycle = "k % major_every != 0" if major else "k % major_every == 0"
+    shown = "shown_major" if major else "shown_minor"
+    end = "major_end" if major else "minor_end"
+    return {"type": "repeat", "count": {"param": "ticks"}, "as": "k", "children": [
+        {"type": "line", "class": ["major" if major else "minor", {"param": "look"}, {"param": "look_if"}],
+         "style": {"stroke-width": {"param": "sw"}, "stroke-color": {"param": "tint"}},
+         "hidden": f"{{{cycle} || k == ticks - 1 || k == 0 && part || !{shown}}}",
+         "points": [[0, 50], [100, 50]], "width": f"{{abs({end} - jo)}}", "height": 1,
+         "at": {"radius": f"{{({RING_RADIUS} + ({end} + jo) / 2) * 50 / {RING_RADIUS}}}",
+                "angle": "{wrap(from, 360) + k * st}"},
+         "rotate": "{wrap(from, 360) + k * st}"}]}
+
+
+def dial_majors(numbers):
+    """The major ticks or the numbers as a run of `majors` instances, instance k at tick k x major_every."""
+    if numbers:
+        text = json.dumps(dial_run()["children"][1]).replace("k % major_every != 0", "0").replace("k * st", "k * major_every * st")
+        text = text.replace("min + k * (max - min)", "min + k * major_every * (max - min)")
+        return {"type": "repeat", "count": {"param": "majors"}, "as": "k", "children": [json.loads(text)]}
+    run = dial_ticks(True)
+    line = run["children"][0]
+    line["hidden"] = "{k * major_every == ticks - 1 || k == 0 && part || !shown_major}"
+    line["at"]["angle"] = line["rotate"] = "{wrap(from, 360) + k * major_every * st}"
+    run["count"] = {"param": "majors"}
+    return run
+
+
+def template_dial():
+    dial = copy.deepcopy(SCALE_DIAL)
+    dial["params"]["majors"] = 6
+    dial["root"]["children"][0]["children"] = [dial_ticks(False), dial_majors(False), dial_majors(True), dial_end(False, True),
+                                               dial_end(True, True), dial_end(True, False)]
+    return dial
+
+
+def template_bar(vertical):
+    """A bar's one repeat (a tick picking major or minor per instance, and a number) split into a minor run, a major run
+    (each one box of a literal class and a constant length) and a number run; a computed anchor becomes a param."""
+    b = bar(vertical)
+    root = b["root"]
+    tick, label = root["children"][0]["children"]
+
+    def run(major):
+        t = copy.deepcopy(tick)
+        t["class"] = ["major" if major else "minor", {"param": "look"}, {"param": "look_if"}]
+        t["hidden"] = "{k % major_every ? 1 : tl <= 0}" if major else "{k % major_every ? ml <= 0 : 1}"
+        text = json.dumps(t).replace("(k % major_every ? slm : sl)", "sl" if major else "slm")
+        return {"type": "repeat", "count": {"param": "ticks"}, "as": "k", "children": [json.loads(text)]}
+
+    label = copy.deepcopy(label)
+    for n, a in enumerate(label["anchor"]):
+        if isinstance(a, str) and "{" in a:
+            key = "anchor_x" if n == 0 else "anchor_y"
+            b["params"][key] = a
+            label["anchor"][n] = {"param": key}
+    root["children"] = [run(False), run(True), {"type": "repeat", "count": {"param": "ticks"}, "as": "k", "children": [label]},
+                        *root["children"][1:]]
+    return b
+
+
+def no_as(repeat):
+    """A run without `as`, its index read as `i`."""
+    if repeat.get("type") != "repeat" or repeat.get("as") != "k":
+        return repeat
+    text = json.dumps({key: value for key, value in repeat.items() if key != "as"})
+    return json.loads(re.sub(r'("[^"]*\{[^"]*")', lambda m: re.sub(r"\bk\b", "i", m.group(1)), text))
+
+
+def strip_as(component):
+    root = component["root"]
+    groups = [root] if root.get("type") == "shapes" else [c for c in root.get("children", []) if c.get("type") == "shapes"]
+    for group in groups:
+        group["children"] = [no_as(child) for child in group["children"]]
+    return component
+
+
+COMPONENTS = {"ticks": strip_as(box_local_ticks()), "hand": HAND, "shadowed_ticks": SHADOWED_TICKS,
+              "shadowed_needle": SHADOWED_NEEDLE, "scale_dial": strip_as(template_dial()),
+              "scale_horizontal": strip_as(template_bar(False)), "scale_vertical": strip_as(template_bar(True))}
 
 
 def main(output):
@@ -235,7 +339,7 @@ def main(output):
     library_path = output.parent / "library.json"
     library = json.loads(library_path.read_text())
     library["export"] = sorted(set(library["export"]) | set(COMPONENTS))
-    library["version"] = "2.2.0"
+    library["version"] = "2.3.0"
     library_path.write_text(json.dumps(library, indent=2) + "\n")
     for name, component in COMPONENTS.items():
         (output / f"{name}.json").write_text(json.dumps(component, indent=2) + "\n")
