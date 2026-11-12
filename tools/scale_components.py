@@ -258,25 +258,20 @@ def template_dial():
 
 
 def template_bar(vertical):
-    """A bar's one repeat (a tick picking major or minor per instance, and a number) split into a minor run, a major run
-    (each one box of a literal class and a constant length) and a number run of `majors` instances (instance k at tick
-    k x major_every, a whole number, so its place and text are that tick's to the bit), its anchor computed as before (an
-    anchor given as a param is not one the engine reads: anchor_part() takes a number or an expression)."""
+    """A bar's one repeat (a tick picking major or minor per instance, and a number) split into the tick run (its tick as
+    before: one run of boxes, each picking its class and length) and a number run of `majors` instances (instance k at
+    tick k x major_every, a whole number, so its place and text are that tick's to the bit), its anchor computed as before
+    (an anchor given as a param is not one the engine reads: anchor_part() takes a number or an expression). Splitting
+    the ticks into a minor and a major run costs a second run's instances and saves nothing a template run keeps."""
     b = bar(vertical)
     root = b["root"]
     tick, label = root["children"][0]["children"]
 
-    def run(major):
-        t = copy.deepcopy(tick)
-        t["class"] = ["major" if major else "minor", {"param": "look"}, {"param": "look_if"}]
-        t["hidden"] = "{k % major_every ? 1 : tl <= 0}" if major else "{k % major_every ? ml <= 0 : 1}"
-        text = json.dumps(t).replace("(k % major_every ? slm : sl)", "sl" if major else "slm")
-        return {"type": "repeat", "count": {"param": "ticks"}, "as": "k", "children": [json.loads(text)]}
-
     numbers = json.loads(json.dumps(label).replace("k % major_every != 0", "0").replace("k == ticks - 1", "k * major_every == ticks - 1")
                          .replace("floor(k * ", "floor(k * major_every * ").replace("min + k * (max - min)", "min + k * major_every * (max - min)"))
     b["params"]["majors"] = 6
-    root["children"] = [run(False), run(True), {"type": "repeat", "count": {"param": "majors"}, "as": "k", "children": [numbers]},
+    ticks = {**root["children"][0], "children": [tick]}
+    root["children"] = [ticks, {"type": "repeat", "count": {"param": "majors"}, "as": "k", "children": [numbers]},
                         *root["children"][1:]]
     return b
 
