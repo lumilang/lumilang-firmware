@@ -8,12 +8,14 @@ Each is what the engine's C scale, ticks and needle drew for the same parameters
 written once here and reviewed as Python. lumilanglib lowers a `scale`, `line.ticks` and `line.needle` to these
 (lumilang-tools lower.js). @req UI-31 @req UI-30 @req UI-32
 
-Written for the template path (std 2.3): every repeat holds one child, reads its index as `i` (an `as` repeat takes one
-of a group's 255 repeat entries an instance), picks no class by the index, and a tick's points read nothing: tick 0 is
-on the first angle and instance i is turned about the group's centre by an affine `rotate` (its points are shared by
-every instance of a box size). A dial's majors and
-numbers are runs of `majors` instances, a count the sender writes as floor((ticks - 1) / major_every) + 1 (a repeat
-count is a literal); tools/std_specialise.mjs writes it as it folds an instance's literal params.
+Written for the template path (std 2.3): every repeat holds one child. A dial's ticks are one run of the line above,
+its index `k` (inside `points`, `i` is the point's own index: SPEC "Line"), so each tick lands where the C scale put it
+and a run keeps each instance's pixels and paint, not its record. A turn of tick 0 would not: a shape turns about its
+box's centre, and a dial's ring is centred on its box's top-left square, half a pixel off that centre in a square box
+and further in any other. A repeat that names no index in its points reads it as `i` (an `as` repeat counts one of a
+group's 255 repeat entries an instance). A dial's numbers are a run of `majors` instances, a count the sender writes
+as floor((ticks - 1) / major_every) + 1, 0 with the numbers off (a repeat count is a literal), a bar's numbers alike;
+lumilanglib's lowering and tools/std_specialise.mjs write it.
 """
 import copy
 import json
@@ -238,54 +240,28 @@ def bar(vertical):
 # ------------------------------------------------------------------------------------------- the template forms
 # The forms above, rewritten for the template path: the arithmetic of radii, lengths and angles stays theirs.
 
-def shared_ticks():
-    """std.ticks: tick 0's points on the angle `from` (they read no index), instance i turned about the group's centre by
-    i x st: every instance of a box size shares tick 0's points."""
-    ticks = copy.deepcopy(TICKS)
-    tick = ticks["root"]["children"][0]["children"][0]
-    tick["points"] = [polar("inner", "from"), polar("outer", "from")]
-    tick["rotate"] = "{k * st}"
-    return ticks
-
-
-def dial_ticks(major):
-    """A dial's minor or major ticks as their own run: one line of a literal class, hidden by a cycle of the index,
-    tick 0's points on the dial's first angle and instance k turned by k x st about the group's centre."""
-    cycle = "k % major_every != 0" if major else "k % major_every == 0"
-    shown = "shown_major" if major else "shown_minor"
-    end = "major_end" if major else "minor_end"
-    return {"type": "repeat", "count": {"param": "ticks"}, "as": "k", "children": [
-        {"type": "line", "class": ["major" if major else "minor", {"param": "look"}, {"param": "look_if"}],
-         "style": {"stroke-width": {"param": "sw"}, "stroke-color": {"param": "tint"}},
-         "hidden": f"{{{cycle} || k == ticks - 1 || k == 0 && part || !{shown}}}",
-         "points": [dial_point("jo", "wrap(from, 360)"), dial_point(end, "wrap(from, 360)")], "rotate": "{k * st}"}]}
-
-
-def dial_majors(numbers):
-    """The major ticks or the numbers as a run of `majors` instances, instance k at tick k x major_every."""
-    if numbers:
-        text = json.dumps(dial_run()["children"][1]).replace("k % major_every != 0", "0").replace("k * st", "k * major_every * st")
-        text = text.replace("min + k * (max - min)", "min + k * major_every * (max - min)")
-        return {"type": "repeat", "count": {"param": "majors"}, "as": "k", "children": [json.loads(text)]}
-    run = dial_ticks(True)
-    line = run["children"][0]
-    line["hidden"] = "{k * major_every == ticks - 1 || k == 0 && part || !shown_major}"
-    line["rotate"] = "{k * major_every * st}"
-    run["count"] = {"param": "majors"}
-    return run
+def dial_numbers():
+    """The numbers as a run of `majors` instances, instance k at tick k x major_every (a whole number, so its angle is
+    that tick's to the bit)."""
+    text = json.dumps(dial_run()["children"][1]).replace("k % major_every != 0", "0").replace("k * st", "k * major_every * st")
+    text = text.replace("min + k * (max - min)", "min + k * major_every * (max - min)")
+    return {"type": "repeat", "count": {"param": "majors"}, "as": "k", "children": [json.loads(text)]}
 
 
 def template_dial():
     dial = copy.deepcopy(SCALE_DIAL)
     dial["params"]["majors"] = 6
-    dial["root"]["children"][0]["children"] = [dial_ticks(False), dial_majors(False), dial_majors(True), dial_end(False, True),
-                                               dial_end(True, True), dial_end(True, False)]
+    dial["example"]["instance"] = {**dial["example"]["instance"], "majors": 0}   # its numbers are off
+    ticks = {**dial_run(), "children": dial_run()["children"][:1]}
+    dial["root"]["children"][0]["children"] = [ticks, dial_numbers(), dial_end(False, True), dial_end(True, True), dial_end(True, False)]
     return dial
 
 
 def template_bar(vertical):
     """A bar's one repeat (a tick picking major or minor per instance, and a number) split into a minor run, a major run
-    (each one box of a literal class and a constant length) and a number run; a computed anchor becomes a param."""
+    (each one box of a literal class and a constant length) and a number run of `majors` instances (instance k at tick
+    k x major_every, a whole number, so its place and text are that tick's to the bit), its anchor computed as before (an
+    anchor given as a param is not one the engine reads: anchor_part() takes a number or an expression)."""
     b = bar(vertical)
     root = b["root"]
     tick, label = root["children"][0]["children"]
@@ -297,20 +273,18 @@ def template_bar(vertical):
         text = json.dumps(t).replace("(k % major_every ? slm : sl)", "sl" if major else "slm")
         return {"type": "repeat", "count": {"param": "ticks"}, "as": "k", "children": [json.loads(text)]}
 
-    label = copy.deepcopy(label)
-    for n, a in enumerate(label["anchor"]):
-        if isinstance(a, str) and "{" in a:
-            key = "anchor_x" if n == 0 else "anchor_y"
-            b["params"][key] = a
-            label["anchor"][n] = {"param": key}
-    root["children"] = [run(False), run(True), {"type": "repeat", "count": {"param": "ticks"}, "as": "k", "children": [label]},
+    numbers = json.loads(json.dumps(label).replace("k % major_every != 0", "0").replace("k == ticks - 1", "k * major_every == ticks - 1")
+                         .replace("floor(k * ", "floor(k * major_every * ").replace("min + k * (max - min)", "min + k * major_every * (max - min)"))
+    b["params"]["majors"] = 6
+    root["children"] = [run(False), run(True), {"type": "repeat", "count": {"param": "majors"}, "as": "k", "children": [numbers]},
                         *root["children"][1:]]
     return b
 
 
 def no_as(repeat):
-    """A run without `as`, its index read as `i`."""
-    if repeat.get("type") != "repeat" or repeat.get("as") != "k":
+    """A run without `as`, its index read as `i`; one whose points read the index keeps it."""
+    if repeat.get("type") != "repeat" or repeat.get("as") != "k" or any(re.search(r"\bk\b", json.dumps(child.get("points", [])))
+                                                                       for child in repeat["children"]):
         return repeat
     text = json.dumps({key: value for key, value in repeat.items() if key != "as"})
     return json.loads(re.sub(r'("[^"]*\{[^"]*")', lambda m: re.sub(r"\bk\b", "i", m.group(1)), text))
@@ -324,7 +298,7 @@ def strip_as(component):
     return component
 
 
-COMPONENTS = {"ticks": strip_as(shared_ticks()), "hand": HAND, "shadowed_ticks": SHADOWED_TICKS,
+COMPONENTS = {"ticks": strip_as(copy.deepcopy(TICKS)), "hand": HAND, "shadowed_ticks": SHADOWED_TICKS,
               "shadowed_needle": SHADOWED_NEEDLE, "scale_dial": strip_as(template_dial()),
               "scale_horizontal": strip_as(template_bar(False)), "scale_vertical": strip_as(template_bar(True))}
 
