@@ -10,7 +10,8 @@ written once here and reviewed as Python. lumilanglib lowers a `scale`, `line.ti
 
 Written for the template path (std 2.3): every repeat holds one child, reads its index as `i` (an `as` repeat takes one
 of a group's 255 repeat entries an instance), picks no class by the index, and a tick's points read nothing: tick 0 is
-drawn once in its own box and instance i is placed by a polar `at` and turned by an affine `rotate`. A dial's majors and
+on the first angle and instance i is turned about the group's centre by an affine `rotate` (its points are shared by
+every instance of a box size). A dial's majors and
 numbers are runs of `majors` instances, a count the sender writes as floor((ticks - 1) / major_every) + 1 (a repeat
 count is a literal); tools/std_specialise.mjs writes it as it folds an instance's literal params.
 """
@@ -237,22 +238,19 @@ def bar(vertical):
 # ------------------------------------------------------------------------------------------- the template forms
 # The forms above, rewritten for the template path: the arithmetic of radii, lengths and angles stays theirs.
 
-def box_local_ticks():
-    """std.ticks: tick 0 a literal line across its own box, the box `width` the tick's length and 1 high, placed on its
-    radius by a polar `at` and turned about its centre by from + i x st."""
+def shared_ticks():
+    """std.ticks: tick 0's points on the angle `from` (they read no index), instance i turned about the group's centre by
+    i x st: every instance of a box size shares tick 0's points."""
     ticks = copy.deepcopy(TICKS)
     tick = ticks["root"]["children"][0]["children"][0]
-    tick["points"] = [[0, 50], [100, 50]]
-    tick["width"] = "{(round(2 * outer) - round(2 * inner)) / 2 * 1%}"   # of a square group's side: no w/h in a size
-    tick["height"] = 1
-    tick["at"] = {"radius": "{(round(2 * inner) + round(2 * outer)) / 4}", "angle": "{from + k * st}"}
-    tick["rotate"] = "{from + k * st}"
+    tick["points"] = [polar("inner", "from"), polar("outer", "from")]
+    tick["rotate"] = "{k * st}"
     return ticks
 
 
 def dial_ticks(major):
     """A dial's minor or major ticks as their own run: one line of a literal class, hidden by a cycle of the index,
-    tick 0 across its own box placed by a polar `at` and turned by k x st."""
+    tick 0's points on the dial's first angle and instance k turned by k x st about the group's centre."""
     cycle = "k % major_every != 0" if major else "k % major_every == 0"
     shown = "shown_major" if major else "shown_minor"
     end = "major_end" if major else "minor_end"
@@ -260,10 +258,7 @@ def dial_ticks(major):
         {"type": "line", "class": ["major" if major else "minor", {"param": "look"}, {"param": "look_if"}],
          "style": {"stroke-width": {"param": "sw"}, "stroke-color": {"param": "tint"}},
          "hidden": f"{{{cycle} || k == ticks - 1 || k == 0 && part || !{shown}}}",
-         "points": [[0, 50], [100, 50]], "width": f"{{abs({end} - jo)}}", "height": 1,
-         "at": {"radius": f"{{({RING_RADIUS} + ({end} + jo) / 2) * 50 / {RING_RADIUS}}}",
-                "angle": "{wrap(from, 360) + k * st}"},
-         "rotate": "{wrap(from, 360) + k * st}"}]}
+         "points": [dial_point("jo", "wrap(from, 360)"), dial_point(end, "wrap(from, 360)")], "rotate": "{k * st}"}]}
 
 
 def dial_majors(numbers):
@@ -275,7 +270,7 @@ def dial_majors(numbers):
     run = dial_ticks(True)
     line = run["children"][0]
     line["hidden"] = "{k * major_every == ticks - 1 || k == 0 && part || !shown_major}"
-    line["at"]["angle"] = line["rotate"] = "{wrap(from, 360) + k * major_every * st}"
+    line["rotate"] = "{k * major_every * st}"
     run["count"] = {"param": "majors"}
     return run
 
@@ -329,7 +324,7 @@ def strip_as(component):
     return component
 
 
-COMPONENTS = {"ticks": strip_as(box_local_ticks()), "hand": HAND, "shadowed_ticks": SHADOWED_TICKS,
+COMPONENTS = {"ticks": strip_as(shared_ticks()), "hand": HAND, "shadowed_ticks": SHADOWED_TICKS,
               "shadowed_needle": SHADOWED_NEEDLE, "scale_dial": strip_as(template_dial()),
               "scale_horizontal": strip_as(template_bar(False)), "scale_vertical": strip_as(template_bar(True))}
 

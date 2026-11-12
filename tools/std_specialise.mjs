@@ -6,7 +6,7 @@
 // branch and a shapes group's binding that folded to a number substituted into its group. A param bound to state, or
 // written as an expression that reads, never folds. Where the written-out document is one lumilangcheck refuses (a value
 // past the panel's 255 bytes or 8 levels: a param that reads w, h or a unit is inlined as text; a definition both
-// written out and kept), the instances stay shared and only their folded params and `majors` are written. Nothing is folded across w/h, the index, state, g.uptime, a unit
+// written out and kept), or where an instance binds a param to state, the instances stay shared and only their folded params and `majors` are written. Nothing is folded across w/h, the index, state, g.uptime, a unit
 // (mm needs the panel's dpi), fixed()/pad() or rand(). A document with no std scale definition is left as it is.
 // Each FILE is rewritten in place; with none, one document is read from stdin and written to stdout.
 import fs from "node:fs";
@@ -197,13 +197,30 @@ function foldInstances(doc) {
   (doc.layers || []).forEach((l) => walk(l));
 }
 
+/** Whether a std instance passes a param as a state binding (`{"$": key}`): written out, it would land inside an
+ * expression, where a binding cannot stand; such a document keeps its instances shared. */
+function bindsState(doc) {
+  let found = false;
+  const walk = (n) => {
+    if (found || !n || typeof n !== "object") return;
+    if (Array.isArray(n)) { n.forEach(walk); return; }
+    if (typeof n.type === "string" && STD.has(n.type) && Object.hasOwn(doc.components, n.type))
+      found = Object.entries(n).some(([k, v]) => k !== "children" && JSON.stringify(v ?? null).includes('"$"'));
+    Object.values(n).forEach(walk);
+  };
+  walk(doc.root);
+  walk(doc.layers);
+  return found;
+}
+
 const refused = (doc) => check(doc).filter((f) => f.severity === "error").length;
 
 /** `doc` (a resolved document) with its std scale instances written out and folded, or where lumilangcheck refuses that,
  * with their folded params and `majors` written; `doc` itself when it holds none. */
 function specialise(doc) {
-  const out = written(doc);
-  if (out === doc || refused(out) <= refused(doc)) return out;
+  if (!isObj(doc.components) || !Object.keys(doc.components).some((k) => STD.has(k))) return doc;
+  const out = bindsState(doc) ? null : written(doc);
+  if (out && refused(out) <= refused(doc)) return out;
   const shared = structuredClone(doc);
   foldInstances(shared);
   return shared;
