@@ -15,7 +15,9 @@ box's centre, and a dial's ring is centred on its box's top-left square, half a 
 and further in any other. A repeat that names no index in its points reads it as `i` (an `as` repeat counts one of a
 group's 255 repeat entries an instance). A dial's numbers are a run of `majors` instances, a count the sender writes
 as floor((ticks - 1) / major_every) + 1, 0 with the numbers off (a repeat count is a literal), a bar's numbers alike;
-lumilanglib's lowering and tools/std_specialise.mjs write it.
+a dial's tick run is `steps` instances, ticks - 1, which the sender writes alike: its last tick is never the run's (a
+whole ring's last is its first, a part ring's is drawn on its own), so 255 ticks and their numbers are 254 + 1 entries.
+lumilanglib's lowering and tools/std_specialise.mjs write both.
 """
 import copy
 import json
@@ -249,10 +251,15 @@ def dial_numbers():
 
 
 def template_dial():
+    """The ticks a run of `steps` instances, every tick but the last (hidden in dial_run(): a whole ring's last tick is
+    its first, a part ring's is dial_end()'s), the numbers a run of `majors`, the three end ticks."""
     dial = copy.deepcopy(SCALE_DIAL)
     dial["params"]["majors"] = 6
-    dial["example"]["instance"] = {**dial["example"]["instance"], "majors": 0}   # its numbers are off
-    ticks = {**dial_run(), "children": dial_run()["children"][:1]}
+    dial["params"]["steps"] = 5
+    dial["example"]["instance"] = {**dial["example"]["instance"], "majors": 0, "steps": 60}   # its numbers are off
+    tick = dial_run()["children"][0]
+    tick["hidden"] = tick["hidden"].replace("k == ticks - 1 || ", "")
+    ticks = {**dial_run(), "count": {"param": "steps"}, "children": [tick]}
     dial["root"]["children"][0]["children"] = [ticks, dial_numbers(), dial_end(False, True), dial_end(True, True), dial_end(True, False)]
     return dial
 

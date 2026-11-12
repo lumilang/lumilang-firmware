@@ -1,7 +1,7 @@
 // std_specialise.mjs [FILE...] : documents as lumilanglib resolved them (lumilang/libdoc.py), their instances of the std scale
 // family written for the template path: every literal param of an instance, and every default that reads only such
 // params, folded to a number with lumilang-tools' float32 evaluator (fvalue.js over fnumber.js, held bit for bit to the
-// engine's lumilang_value_number.inc by test_value_v5.mjs); a dial's `majors` count written; the instance written out
+// engine's lumilang_value_number.inc by test_value_v5.mjs); a dial's `majors` and `steps` counts written; the instance written out
 // (lumilangexpand.js, SPEC section 6); then every name-free subtree folded, a pick with a constant condition taking its
 // branch and a shapes group's binding that folded to a number substituted into its group. A param bound to state, or
 // written as an expression that reads, never folds. Where the written-out document is one lumilangcheck refuses (a value
@@ -177,6 +177,9 @@ function foldInstances(doc, roots = true, live = false) {
       if (Object.hasOwn(def.params, "majors") && !Object.hasOwn(n, "majors")
           && (known.labels === 0 || (Number.isInteger(known.ticks) && Number.isInteger(known.major_every))))
         n.majors = known.majors = known.labels === 0 ? 0 : Math.floor((known.ticks - 1) / Math.max(1, known.major_every)) + 1;
+      // a dial's `steps`, its tick run's count: ticks - 1 (its last tick is never the run's)
+      if (Object.hasOwn(def.params, "steps") && !Object.hasOwn(n, "steps") && Number.isInteger(known.ticks) && known.ticks >= 1)
+        n.steps = known.steps = known.ticks - 1;
       let moved = true;
       for (let round = 0; moved && round < 12; round++) {
         moved = false;
