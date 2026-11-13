@@ -148,8 +148,7 @@ def object_flags(cflags):
     object's key, so the serial test_lumilang_algo step (--wrap) leaves lumilang.c compiled for every parallel step after it,
     not one compile each."""
     # -ffp-contract=off as the ESP-IDF port compiles lumilang.c: no fused multiply-add, one float answer everywhere (FMT-30)
-    # LUMILANG_RECORDS=0: these tests prove the object path, and lumilang.c refuses records against the fake LVGL
-    return [*WARN, "-O1", "-ffp-contract=off", "-DLUMILANG_RECORDS=0", *(flag for flag in cflags if not flag.startswith("-Wl,"))] + \
+    return [*WARN, "-O1", "-ffp-contract=off", *(flag for flag in cflags if not flag.startswith("-Wl,"))] + \
         [f"-I{path}" for path in INCLUDES] + [f"-I{harness.lwjson_dir()}"]
 
 
