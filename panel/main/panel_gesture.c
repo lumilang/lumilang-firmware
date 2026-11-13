@@ -264,6 +264,15 @@ static void unpin_scrollables(lv_obj_t *obj)
     }
 }
 
+/* Both layers' scrolling objects, and LumiLang's record scrollers, which carry no flag. */
+static void hold_scrollables(bool hold)
+{
+    void (*walk)(lv_obj_t *) = hold ? pin_scrollables : unpin_scrollables;
+    walk(lv_screen_active());
+    walk(lv_layer_top());
+    lumilang_scroll_hold(hold);
+}
+
 /* ----------------------------------------------------------- the pointer --- */
 
 /* @req UI-101: a finger is the pointer, and the ring belongs to the keys. */
@@ -323,11 +332,9 @@ static void read_cb(lv_indev_t *indev, lv_indev_data_t *data)
      * whole reason this wrapper exists - by the time a widget could answer,
      * the 2 mm scroll threshold has already been crossed. @req UI-5 */
     if (press_edge && !gest_scroll_allowed(&s_g, x, y)) {
-        pin_scrollables(lv_screen_active());
-        pin_scrollables(lv_layer_top());
+        hold_scrollables(true);
     } else if (!pressed && s_g.down) {
-        unpin_scrollables(lv_screen_active());
-        unpin_scrollables(lv_layer_top());
+        hold_scrollables(false);
     }
 
     gest_phase_t before = s_g.phase;
@@ -416,8 +423,7 @@ void panel_gesture_enable(bool on)
         /* And give back anything the bottom strip was holding still. A stroke
          * abandoned here never sees its release sample, and a list that stayed
          * pinned would read as a list that had stopped working. @req UI-5 */
-        unpin_scrollables(lv_screen_active());
-        unpin_scrollables(lv_layer_top());
+        hold_scrollables(false);
         handle_kill();
     }
 }
