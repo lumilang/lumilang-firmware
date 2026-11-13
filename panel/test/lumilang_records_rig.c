@@ -4,16 +4,19 @@
 #include <string.h>
 
 #include "lvgl.h"
+#include "core/lv_global.h"
+#include "misc/lv_anim_private.h"   /* the running list: a sweep's frames taken by hand */
 #include "lumilang_icons.h"
+#include "lumilang_input.h"
 #include "images/icons_compiled.h"
 #include "lumilang_records_rig.h"
 
 static uint32_t s_now = 1000;
 static lv_display_t *s_display;
 static uint8_t *s_pixels;
-static lv_indev_t *s_pointer;
+static lv_indev_t *s_pointer, *s_keypad;
 static lv_point_t s_at;
-static bool s_down;
+static bool s_down, s_by_hand;
 
 static uint32_t clock_read(void) { return s_now; }
 
@@ -56,17 +59,28 @@ void rig_boot(int32_t width, int32_t height)
         lv_indev_set_mode(s_pointer, LV_INDEV_MODE_EVENT);
     }
     lv_indev_set_display(s_pointer, s_display);
+    if (s_keypad) lv_indev_set_display(s_keypad, s_display);
     s_down = false;
 }
 
 uint32_t rig_now(void) { return s_now; }
 
+/* By hand each sweep last ran now: lv_refr_now() runs animations too, and must find no time passed. */
+static void sweeps_held(void)
+{
+    lv_ll_t *list = &LV_GLOBAL_DEFAULT()->anim_state.anim_ll;
+    for (lv_anim_t *sweep = s_by_hand ? lv_ll_get_head(list) : NULL; sweep; sweep = lv_ll_get_next(list, sweep))
+        sweep->last_timer_run = s_now;
+}
+
 void rig_run(uint32_t ms)
 {
     while (s_now < ms) {
         s_now = ms - s_now > 5 ? s_now + 5 : ms;
+        sweeps_held();
         lv_timer_handler();
     }
+    sweeps_held();
     lv_refr_now(s_display);
 }
 
@@ -117,4 +131,52 @@ bool rig_key(const char *name, int32_t *x, int32_t *y)
         return true;
     }
     return false;
+}
+
+static void keypad_read(lv_indev_t *indev, lv_indev_data_t *data)
+{
+    (void) indev;
+    data->state = LV_INDEV_STATE_RELEASED;
+}
+
+void rig_keypad(void)
+{
+    if (s_keypad) return;
+    s_keypad = lv_indev_create();
+    lv_indev_set_type(s_keypad, LV_INDEV_TYPE_KEYPAD);
+    lv_indev_set_read_cb(s_keypad, keypad_read);
+    lv_indev_set_mode(s_keypad, LV_INDEV_MODE_EVENT);
+    lv_indev_set_display(s_keypad, s_display);
+    lumilang_focus_start(s_keypad, false, false);
+}
+
+void rig_sweeps_by_hand(void) { s_by_hand = true; }
+
+/* The `index`th sweep still running, in start order: LVGL puts the newest first. Endless animations are no sweep. */
+static lv_anim_t *sweep_at(int index)
+{
+    lv_ll_t *list = &LV_GLOBAL_DEFAULT()->anim_state.anim_ll;
+    for (lv_anim_t *sweep = lv_ll_get_tail(list); sweep; sweep = lv_ll_get_prev(list, sweep))
+        if (sweep->repeat_cnt != LV_ANIM_REPEAT_INFINITE && index-- == 0) return sweep;
+    return NULL;
+}
+
+int rig_sweeps(void)
+{
+    int count = 0;
+    while (sweep_at(count)) count++;
+    return count;
+}
+
+int32_t rig_sweep_end(int index)
+{
+    lv_anim_t *sweep = sweep_at(index);
+    return sweep ? sweep->end_value : 0;
+}
+
+void rig_sweep_to(int index, int32_t value)
+{
+    lv_anim_t *sweep = sweep_at(index);
+    if (sweep && sweep->exec_cb) sweep->exec_cb(sweep->var, value);
+    rig_run(s_now);
 }

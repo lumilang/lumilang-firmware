@@ -23,6 +23,10 @@ PYTHON, MATH = ENGINE / "lumilang_python.inc", ENGINE / "lumilang_math.h"
 BUILD, TREE_READ = ENGINE / "lumilang_build.inc", ENGINE / "lumilang_tree_read.inc"
 INPUT, KEYS = ENGINE / "lumilang_input.inc", ENGINE / "lumilang_keyboard_math.h"
 DRAG, TREE_INPUT = ENGINE / "lumilang_drag.inc", ENGINE / "lumilang_tree_input.inc"
+LOCAL, SET, KINDS = ENGINE / "lumilang_local.inc", ENGINE / "lumilang_set.inc", ENGINE / "lumilang_tree_kinds.inc"
+DRAG_MATH = ENGINE / "lumilang_drag_math.h"
+TREE_ZONE, TREE_DRAG, TREE_FOCUS = (ENGINE / name for name in ("lumilang_tree_input_zone.inc", "lumilang_tree_input_drag.inc",
+                                                              "lumilang_tree_focus.inc"))
 LUMILANG_CC = ROOT / "panel" / "test" / "lumilang_cc.py"   # namecheck: ok the module lumilang_cc.py, by its name
 
 # driver: [(claim, the text its FAIL line carries (a final newline: the line ends there), [(file, old, new), ...])]
@@ -154,6 +158,76 @@ MUTATIONS = {
         ("a cross-axis first travel is the scroll's", "a first travel across the axis gives the press to the scroll", [
             (DRAG, "    if (verdict == DRAG_YIELD) drag_yield();\n    else if (verdict == DRAG_TAKE) drag_claim();",
              "    if (verdict == DRAG_YIELD) drag_claim();\n    else if (verdict == DRAG_TAKE) drag_claim();")]),
+    ],
+    "test_lumilang_bind": [
+        ("a fractional key reads to two places beside bind", "bind reads a fractional key", [
+            (VALUE, "c->decimals = (int8_t) (whole < 6 ? whole : 6);", "c->decimals = (int8_t) (whole < 5 ? whole + 1 : 6);")]),
+        ("a bound slider follows a server value", "and follows a server value when no finger holds it", [
+            (KINDS, "    int32_t reading = LV_CLAMP(low, raw, high);", "    int32_t reading = LV_CLAMP(low, have->value, high);")]),
+        ("a finger writes the key continuously", "a finger writes the key and every bound node follows", [
+            (DRAG, "    for (int k = 0; k < s_drag.n; k++) local_put_num(s_drag.key[k], s_drag.v[k], held);",
+             "    for (int k = 0; k < s_drag.n; k++) local_put_num(s_drag.key[k], drag_snap(&s_drag.axis[k], s_drag.v[k]), held);")]),
+        ("a bound label reads the landing value", "and a bound label reads the value a release would land on", [
+            (DRAG, '        snprintf(buf, cap, "%.6g", drag_snap(a, lumiv_dbl(value)));', '        snprintf(buf, cap, "%.6g", lumiv_dbl(value));')]),
+        ("a step of 0.5 reads in halves", "a step of 0.5 reads in halves", [
+            (DRAG, "    a->step = num_or(lumiv_get(part, LUMIK_STEP), 0.0);", "    a->step = num_or(lumiv_get(part, LUMIK_STEP), 0.0) * 2.0;")]),
+        ("a release lands on the step", "a release lands on the step", [
+            (DRAG, "        double to = drag_snap(a, s_drag.v[k]);", "        double to = s_drag.v[k];")]),
+        ("bind reports nothing by itself", "bind never reaches the outside by itself", [
+            (DRAG, "    if (verb) lumiev_report(NULL, verb, key, &v);", '    lumiev_report(NULL, verb ? verb : "bound", key, &v);')]),
+        ("a held key keeps back a server value", "a server value for a key the finger holds is kept back", [
+            (LOCAL, "        if (!l->held && gives) local_drop(l);", "        if (l->held || gives) local_drop(l);")]),
+        ("a lifted key is pending", "after the lift the local value is pending", [
+            (LOCAL, "        if (!l->held && gives) local_drop(l);", "        if (!l->held && (gives || 1)) local_drop(l);")]),
+        ("a tap on a bound track sets the value", "a tap on the track sets the value where it landed", [
+            (DRAG, "if (!s_drag.n || s_drag.relative || s_drag.axis[0].kind > DRAG_Y || drag_on_tap()) {", "if (1) {")]),
+        ("a tall slider runs bottom to top", "a slider taller than wide runs bottom to top", [
+            (DRAG, "    axis->reverse = axis->kind == DRAG_Y || (axis->kind == DRAG_X", "    axis->reverse = false || (axis->kind == DRAG_X")]),
+        ("bind makes an arc a drag", "bind makes an arc adjustable", [
+            (TREE_ZONE, "    bool bound = (r->kind == TK_SLIDER || r->kind == TK_ARC) && control_bound(",
+             "    bool bound = (r->kind == TK_SLIDER) && control_bound(")]),
+        ("a finger on the ring writes by its angle", "a finger on the ring writes the key by its angle", [
+            (TREE_DRAG, "        arc_track_in(&ring, axis);", "        (void) ring, (void) axis;")]),
+        ("an arc lands on a fractional step", "and lands on a fractional step", [
+            (DRAG, "        double to = drag_snap(a, s_drag.v[k]);", "        double to = s_drag.v[k];")]),
+        ("an instance's bound key is its scope's", "an instance's bound key is composed in its scope", [
+            (SET, "    return lumis_compose(s_scopes_owned, LUMIS_INDEX(fs), LUMIS_KEY, k, klen, out, cap) >= 0;",
+             "    return lumis_compose(s_scopes_owned, LUMIS_INDEX(fs * 0), LUMIS_KEY, k, klen, out, cap) >= 0;")]),
+        ("a key's commit writes the bound key", "a key's commit writes the bound key", [
+            (TREE_FOCUS, "    if (reading) bind_write(", "    if (reading && 0) bind_write(")]),
+    ],
+    "test_lumilang_fling": [
+        ("a flung release starts one sweep", "a flung release starts one sweep, reports nothing yet", [
+            (DRAG, '        else anim_run(&s_drag_anim_var, drag_fling_cb, 0, (int32_t) m.ms, m, 0);', "        else drag_fling_cb(&s_drag_anim_var, (int32_t) m.ms);")]),
+        ("a fling runs for some time", "and runs for some time", [
+            (DRAG, "        if (!spring) ms = LV_MAX(ms, drag_fling_ms(a,", "        if (!spring) ms = LV_MAX(ms, 0 * drag_fling_ms(a,")]),
+        ("a fling follows the decay", "the value follows the decay", [
+            (DRAG_MATH, "1099511627776.0 / DRAG_FLING_TAU_MS + 0.5))", "1099511627776.0 / (2 * DRAG_FLING_TAU_MS) + 0.5))")]),
+        ("every fling frame moves less than the last", "and every frame moves it on, by no more than the one before", [
+            (DRAG_MATH, "    return start + (to - start) * ((float) fraction * 0x1p-30f);",
+             "    return start + (to - start) * ((float) fraction * 0x1p-30f) - (float) ((elapsed / 33) & 1);")]),
+        ("a fling reports nothing before it lands", "nothing is reported before it lands", [
+            (DRAG, "        s_drag.cur[k] = drag_keep(&s_drag.axis[k], drag_fling_at((float) s_drag.v0[k], (float) s_drag.to[k], t, s_drag.fling_ms));",
+             "        s_drag.cur[k] = drag_keep(&s_drag.axis[k], drag_fling_at((float) s_drag.v0[k], (float) s_drag.to[k], t, s_drag.fling_ms));"
+             " drag_report(drag_verb(drag_node(), LUMIK_DRAG_END), s_drag.key[k], s_drag.cur[k]);")]),
+        ("a fling lands and reports once", "it lands on the rest, and on.drag-end reports it once", [
+            (DRAG, "            local_put_num(s_drag.key[k], v, false);\n            drag_report(verb, s_drag.key[k], v);",
+             "            local_put_num(s_drag.key[k], v, false);\n            (void) verb;")]),
+        ("a faster finger rests at the cap", "a faster finger rests at the cap", [
+            (DRAG_MATH, "#define DRAG_FLING_RANGES_PER_S 2.5f", "#define DRAG_FLING_RANGES_PER_S 3.5f")]),
+        ("a fling stops at the end", "a fling past the end stops at the end", [
+            (DRAG_MATH, "    return a->wrap ? t : drag_clamp(t, a->min, a->max);", "    return t;"),
+            (DRAG_MATH, "    if (!wrap) return drag_clamp(v, a->min, a->max);", "    if (!wrap) return v;")]),
+        ("a stopped finger does not fling", "a finger that stopped before lifting stays where it lifted", [
+            (DRAG, "while (i < last && s_drag.hist_ms[last] - s_drag.hist_ms[i] > 100) i++;",
+             "while (i < last && s_drag.hist_ms[last] - s_drag.hist_ms[i] > 1000) i++;")]),
+        ("a fling is under way after the lift", "setup: the fling is under way", [
+            (DRAG, '        else anim_run(&s_drag_anim_var, drag_fling_cb, 0, (int32_t) m.ms, m, 0);', "        else drag_fling_cb(&s_drag_anim_var, (int32_t) m.ms);")]),
+        ("a touch stops a fling where it stands", "a touch stops it where it stands", [
+            (DRAG, "    if (!lv_anim_get(&s_drag_anim_var, drag_ease_cb) && !lv_anim_get(&s_drag_anim_var, drag_fling_cb)) return;",
+             "    if (1) return;")]),
+        ("the lift's own sample is read", "a flick whose last move is in the lift's own sample", [
+            (DRAG, "    drag_track();   /* read where the finger left", "    (void) 0;   /* read where the finger left")]),
     ],
     "test_lumilang_shift": [
         ("every Latin-1 character takes its Unicode capital", "every character of U+0001..U+00FF takes its Unicode capital", [

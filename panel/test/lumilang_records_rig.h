@@ -33,6 +33,18 @@ void rig_press_taken(void);
 /* The centre of the keyboard's key called `name` (its dump id without "sys_kb."); false: no keyboard up or no such key. */
 bool rig_key(const char *name, int32_t *x, int32_t *y);
 
+/* Keypad focus started once (lumilang_focus_start()), after the first boot and before the load it should focus; keys then
+ * go through lumilang_focus_key(). */
+void rig_keypad(void);
+
+/* From now on a sweep moves only by rig_sweep_to(): through rig_run() no time passes for a running sweep. */
+void rig_sweeps_by_hand(void);
+/* How many sweeps (finite animations) run; the `index`th one's end value in start order (a fling's length in ms); its
+ * frame at `value` handed to it as LVGL's timer hands one, then a frame drawn. */
+int rig_sweeps(void);
+int32_t rig_sweep_end(int index);
+void rig_sweep_to(int index, int32_t value);
+
 /* The world every test boots: 480 x 320 at 150 dpi, a rectangle with no insets, scale 1. */
 static inline void world(void)
 {
