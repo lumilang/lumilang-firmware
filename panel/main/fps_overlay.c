@@ -5,6 +5,10 @@
  * state patch (lumilang_patch_into()), never loaded again. */
 #include "fps_overlay.h"
 
+#include <stdio.h>
+
+#include "esp_log.h"
+#include "lumilang.h"
 #include "lvgl.h"
 
 /* Width shows a few seconds on the smallest board (320x240) and stays clear of the centre a sheet or pill wants. */
@@ -46,11 +50,6 @@ static bool view_show(uint32_t fps)
     return true;
 }
 #else
-#include <stdio.h>
-
-#include "esp_log.h"
-#include "lumilang.h"
-
 static const char *TAG = "fps";
 
 /* The chart's look: 2 px border and 1 px inset, 30 samples of 0..60 fps over the inset box. */
