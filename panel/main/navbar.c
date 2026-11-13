@@ -113,9 +113,10 @@ static const char *HINT_DOC =
     "{\"lumilang\":1,\"id\":\"sys_hold_hint\","
     "\"classes\":{\"hint\":{\"background-color\":\"surface-1\",\"color\":\"fg\",\"font\":\"title\","
     "\"border-radius\":\"1mm\"}},"
-    "\"root\":{\"type\":\"column\",\"width\":\"fill\",\"height\":\"fill\",\"class\":\"hint\","
-    "\"justify\":\"center\",\"align\":\"center\",\"padding\":\"2mm\","
-    "\"children\":[{\"type\":\"label\",\"text\":\"Keep holding for settings\"}]}}";
+    "\"root\":{\"type\":\"col\",\"width\":\"fill\",\"height\":\"fill\",\"class\":\"hint\","
+    "\"justify\":\"center\",\"padding\":\"2mm\","
+    "\"children\":[{\"type\":\"label\",\"width\":\"fill\",\"max-lines\":2,\"text-align\":\"center\","
+    "\"text\":\"Keep holding for settings\"}]}}";
 
 /* The top layer belongs to the display, and the host harness opens a display
  * per geometry; a bar pointer that outlived its display was the first thing
