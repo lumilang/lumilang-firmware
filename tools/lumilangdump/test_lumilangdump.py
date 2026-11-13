@@ -1,33 +1,32 @@
 #!/usr/bin/env python3
 """UI-65's accepts through render_harness --dump: with tools/lumilangdump linked the
 overflowing fixture is flagged and correct examples are not; without it, no
-judgement appears at all.  python3 tools/lumilangdump/test_lumilangdump.py  @req UI-65"""
+judgement appears at all.  python3 tools/lumilangdump/test_lumilangdump.py [--records]  @req UI-65
+(--records: the same accepts on the records-only build, UI-157)"""
 import json
 import subprocess
 import sys
 import tempfile
 from pathlib import Path
 
-HERE = Path(__file__).resolve().parent
-ROOT = HERE.parent.parent
-sys.path.insert(0, str(ROOT / "lumilang" / "render_harness"))
-import build  # noqa: E402
+from test_ha_dump import HERE, ROOT, build, harness, libdoc  # the lumilangdump harness; `use` inlined as the product sends it
 
 JUDGEMENTS = ("clip", "starved", "off", "glyph_gap")
 CLEAN = ("thermostat", "clock-face", "slider", "carousel")
 
 
 def dump(exe, doc, out):
+    doc = libdoc.resolved_path(doc, out)
     subprocess.run([str(exe), "--doc", str(doc), "--size", "320x240", "--out", str(out / "r.png"),
                     "--dump", str(out / "d.json")], check=True, capture_output=True)
     return {n.get("name") or f"#{i}": n for i, n in enumerate(json.loads((out / "d.json").read_text())["nodes"])}
 
 
 def main():
-    build.main(extra_srcs=[HERE / "lumilangdump.c"], variant="-lumilangdump")
-    build.main()
-    internal = build.BUILD / "render_harness-lumilangdump"
-    shipped = build.BUILD / "render_harness"
+    records = 1 if "--records" in sys.argv[1:] else None
+    internal = harness(records)
+    build.main(records=records)
+    shipped = build.BUILD / ("render_harness-records1" if records else "render_harness")
     fixture = HERE / "light-brightness.lumi.json"
     fails = []
 
