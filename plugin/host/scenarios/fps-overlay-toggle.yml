@@ -1,4 +1,4 @@
-# The FPS chart settings row: off by default, flips on one tap.
+# The FPS graph settings row: off by default, flips on one tap.
 #
 # a scenario is a file, not a script:
 # @req LAB-6
@@ -11,7 +11,7 @@
 #         plugin/host/scenarios/fps-overlay-toggle.yml --out /tmp/fps-overlay-toggle
 
 scenario: fps-overlay-toggle
-title: The FPS chart settings row reads off by default and flips on one tap
+title: The FPS graph settings row reads off by default and flips on one tap
 
 panel:
   size: 320x240
@@ -59,6 +59,11 @@ steps:
     expect:
       text:
         set_fpsv: "off"
+
+  - name: reveal-fps
+    # At 320x240 the row sits below the glass, and a tap there lands on nothing.
+    do: scroll_to
+    target: set_fps
 
   - name: tap-fps
     do: tap
