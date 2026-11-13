@@ -1,9 +1,12 @@
 /* @req UI-33
  * The FPS chart counts the display's own finished refreshes and charts them once a sample, as LVGL's monitor did,
- * with no monitor linked; off, neither the chart nor the count exists. */
+ * with no monitor linked; off, neither the chart nor the count exists. A records image builds no chart (LV_USE_CHART 0,
+ * the lumilang component), so there the overlay stays off until it is a LumiLang document. */
 #include "fps_overlay.h"
 
 #include "lvgl.h"
+
+#if LV_USE_CHART
 
 /* Width shows a few seconds on the smallest board (320x240) and stays clear of the centre a sheet or pill wants. */
 #define FPS_OVERLAY_W       80
@@ -75,3 +78,9 @@ void fps_overlay_set_enabled(bool on)
     if (on) create(display);
     else destroy(display);
 }
+
+#else
+bool fps_overlay_enabled(void) { return false; }
+
+void fps_overlay_set_enabled(bool on) { (void) on; }
+#endif
