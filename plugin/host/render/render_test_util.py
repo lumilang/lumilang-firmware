@@ -28,7 +28,10 @@ def render_binary(root, plugin, size, twice=False):
     if r.returncode != 0:
         sys.exit(f"harness.py render {plugin}: {r.returncode}\n{r.stdout}\n{r.stderr}")
 
-    exe = root / "plugin" / "host" / "build" / "t2" / f"t2-{plugin}{'-2x' if twice else ''}" / "render"
+    sys.path.insert(0, str(root / "plugin" / "host"))
+    import harness   # its records_parts(): LUMILANG_RECORDS=1 builds under a name of its own
+    name, _ = harness.records_parts(f"t2-{plugin}{'-2x' if twice else ''}")
+    exe = root / "plugin" / "host" / "build" / "t2" / name / "render"
     if not exe.exists():
         sys.exit(f"expected binary not found: {exe}")
     return exe
