@@ -1,0 +1,474 @@
+#!/usr/bin/env python3
+"""Show each lumilang host test that runs on the records build failing at the line that decides its claim.
+
+    python3 panel/test/redcheck_records.py [--list] [driver ...]
+
+Evidence for the suite, not part of it (redcheck_lumilang_action.py's shape): for each claim of a test built with
+lumilang_cc.run(records=True), it breaks the engine at the line that decides the claim, runs the test's driver and wants
+the claim's own check reported FAIL; then it puts back the bytes it read, in a `finally`. A claim whose check stays green
+prints NOT RED, a mutation that does not build BROKEN MUTATION, a claim already failing unmutated NOT GREEN FIRST; each
+exits non-zero. Judged per check, so another check's failure neither hides nor fakes a claim's. Not in CI: it rewrites
+source files and rebuilds lumilang.c once per claim.
+"""
+import argparse
+import subprocess
+import sys
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parent.parent.parent
+ENGINE = ROOT / "lumilang" / "engine"
+NUMBER, VALUE, SCOPE, LUMILANG = (ENGINE / name for name in ("lumilang_value_number.inc", "lumilang_value.inc", "lumilang_scope.inc",
+                                                         "lumilang.c"))
+PYTHON, MATH = ENGINE / "lumilang_python.inc", ENGINE / "lumilang_math.h"
+BUILD, TREE_READ = ENGINE / "lumilang_build.inc", ENGINE / "lumilang_tree_read.inc"
+INPUT, KEYS = ENGINE / "lumilang_input.inc", ENGINE / "lumilang_keyboard_math.h"
+DRAG, TREE_INPUT = ENGINE / "lumilang_drag.inc", ENGINE / "lumilang_tree_input.inc"
+LOCAL, SET, KINDS = ENGINE / "lumilang_local.inc", ENGINE / "lumilang_set.inc", ENGINE / "lumilang_tree_kinds.inc"
+DRAG_MATH, ACTION = ENGINE / "lumilang_drag_math.h", ENGINE / "lumilang_action.inc"
+TEXT, OTA = ENGINE / "lumilang_text.inc", ROOT / "panel" / "main" / "ota_screen.c"
+STAMP, LUMINODE = ENGINE / "lumilang_stamp.inc", ENGINE / "luminode.c"
+TREE_ZONE, TREE_DRAG, TREE_FOCUS = (ENGINE / name for name in ("lumilang_tree_input_zone.inc", "lumilang_tree_input_drag.inc",
+                                                              "lumilang_tree_focus.inc"))
+LUMILANG_CC = ROOT / "panel" / "test" / "lumilang_cc.py"   # namecheck: ok the module lumilang_cc.py, by its name
+
+# driver: [(claim, the text its FAIL line carries (a final newline: the line ends there), [(file, old, new), ...])]
+MUTATIONS = {
+    "test_lumilang_expr": [
+        ("arithmetic", "1+2 = 3", [(NUMBER, "return number_hold(a + b);", "return number_hold(a - b);")]),
+        ("+ - * / are IEEE single", "IEEE single on 40,000", [
+            (NUMBER, "return number_hold(a * b);", "return number_hold(a * b * 1.0000001f);")]),
+        ("comparisons", "3 == 3 = 1", [
+            (VALUE, "value_equal(c, a, b) == (op == OP_EQUAL)", "value_equal(c, a, b) == (op == OP_UNEQUAL)")]),
+        ("a pick and its last branch", "0 ? 1 : 0 ? 2 : 3 = 3", [
+            (VALUE, "top[-1] = value_truthy(c, top[-1]) ? top[0] : top[1];",
+             "top[-1] = value_truthy(c, top[-1]) ? top[1] : top[0];")]),
+        ("|| and && give the deciding operand", "zero || 50 is 50", [
+            (VALUE, "top[-1] = value_truthy(c, a) == (op == OP_OR) ? a : b;",
+             "top[-1] = value_truthy(c, a) == (op == OP_OR) ? b : a;")]),
+        ("functions", "min(3, -2) = -2", [(NUMBER, "case OP_MIN:           return first < second ? a : b;",
+                                          "case OP_MIN:           return first > second ? a : b;")]),
+        ("out of a domain a stated 0", "sqrt(-1) = 0", [
+            (NUMBER, "if (!(value > 0.0f) || !float_parts(value, &mantissa, &exponent)) return 0.0f;",
+             "if (!(value > -2.0f) || !float_parts(value, &mantissa, &exponent)) return 0.0f;")]),
+        ("functions within their bounds", "hypot(x, y) within", [
+            (NUMBER, "return number_square_root(number_hold(a * a + b * b));",
+             "return number_square_root(number_hold(a * a + b * b)) * 1.000001f;")]),
+        ("lumilang_round_float() is lroundf", "lumilang_round_float() is lroundf", [
+            (MATH, "return whole + (int32_t) ((value - (float) whole) * 2.0f);",
+             "return whole + (int32_t) ((value - (float) whole) * 2.5f);")]),
+        ("trig results computed each time", "and each one is computed", [
+            (NUMBER, "LUMILANG_COUNT(s_fx_trig_runs++);", "LUMILANG_COUNT((void) 0);")]),
+        ("a key named three times is one key", "a key named three times is one key", [
+            (VALUE, "        while (k < c->keys && c->ids[k] != id) k++;", "        k = c->keys;")]),
+        ("window-blinds' edges", "window-blinds' slat edges", [
+            (NUMBER, "case OP_MAX:           return first > second ? a : b;",
+             "case OP_MAX:           return first < second ? a : b;")]),
+        ("units", "50% is a half", [(VALUE, "number_hold(x * s_percent_full) / 100.0f", "number_hold(x * s_percent_full) / 99.0f")]),
+        ("g.uptime wraps", "and wraps at 15,120,000 ms", [
+            (VALUE, "(int32_t) (c->uptime % UPTIME_WRAP_MS)", "(int32_t) c->uptime")]),
+        ("rand()'s seed is its floor", "a seed's floor decides", [
+            (NUMBER, "number_hash((uint32_t) (int32_t) number_whole(OP_FLOOR,",
+             "number_hash((uint32_t) (int32_t) number_whole(OP_ROUND,")]),
+        ("a malformed program is refused", "\"@\" is refused", [
+            (VALUE, "if (!is_letter(ch) && ch != '/' && ch != '.') return false;",
+             "if (!is_letter(ch) && ch != '/' && ch != '.' && ch != '@') return false;")]),
+        ("eight keys at most", "eight keys are one program's most", [
+            (VALUE, "if (k >= VALUE_KEYS || ++c->texts > VALUE_TEXTS)", "if (k >= VALUE_KEYS - 1 || ++c->texts > VALUE_TEXTS)")]),
+        ("seven levels of nesting", "eight are refused", [
+            (VALUE, "if (++c->depth > VALUE_DEPTH_MAX || !compile_binary(c)) return false;",
+             "if (++c->depth > VALUE_DEPTH_MAX + 1 || !compile_binary(c)) return false;")]),
+        ("a literal keeps its nonzero bytes", "0.5 is 3 program bytes", [
+            (VALUE, "unsigned bytes = bits ? 4 - (unsigned) __builtin_ctz(bits) / 8 : 0;", "unsigned bytes = bits ? 4 : 0;")]),
+        ("a constant program is folded", "level + 1", [
+            (VALUE, "return code->valid && !code->n_names && !value_holds(code, OP_INDEX, OP_PERCENT)",
+             "return code->valid && !value_holds(code, OP_INDEX, OP_PERCENT)")]),
+        ("index classes", "i * i is class 0", [(VALUE, "        return !(under.indexed && top.indexed);", "        return true;")]),
+        ("a compile short of memory", "a compile short of memory says so", [
+            (VALUE, "? VALUE_NO_MEMORY : VALUE_REFUSED;", "? VALUE_REFUSED : VALUE_REFUSED;"),
+            (VALUE, "    if (!program) return VALUE_NO_MEMORY;", "    if (!program) return VALUE_REFUSED;")]),
+        ("a number past the float's range is held", "no operator makes NaN or infinity", [
+            (NUMBER, "return bits & 0x7FFFFFu ? 0.0f : number_held(bits >> 31);", "return value;")]),
+        ("a literal reads as strtof() reads it", "100,000 decimals read as strtof()", [
+            (VALUE, "uint32_t bits = float_bits(number_of_text(from, (unsigned) (c->at - from)));",
+             "uint32_t bits = float_bits(number_of_text(from, (unsigned) (c->at - from)) * 1.0000001f);")]),
+        ("a number's text", "{fixed(3.14159, 20)}", [
+            (VALUE, "c->decimals = (int8_t) (whole < 6 ? whole : 6);", "c->decimals = (int8_t) (whole < 5 ? whole : 5);")]),
+    ],
+    "test_lumilang_value_v5": [
+        ("a label shows fixed()'s decimals", "1 thermostat: fixed() keeps one decimal", [
+            (VALUE, "c->decimals = (int8_t) (whole < 6 ? whole : 6);", "c->decimals = (int8_t) (whole < 5 ? whole + 1 : 6);")]),
+        ("a label shows pad()'s zeros", "2 clock: pad() zero-fills", [
+            (VALUE, "c->pad = (int8_t) (whole > 0 ? whole : 0);", "c->pad = (int8_t) (whole > 1 ? whole - 1 : 0);")]),
+        ("a width in px", "3 a width in px", [(VALUE, '{ "px", "px", 0 }', '{ "px", "px", OP_MM }')]),
+        ("a width in mm", "6 a width in mm", [
+            (VALUE, "float_bits(op == OP_MM ? number_of_mm(x) :", "float_bits(op == OP_MM ? number_of_mm(x) * 2.0f :")]),
+        ("a bare number is px", "a bare number is px", [
+            (BUILD, "    out->px = size_round(r.number);", "    out->px = size_round(r.number * 2.0f);")]),
+        ("a text result goes through the width's reader", "11 a text result", [
+            (BUILD, "        if (value_size_text(r.chars, r.length, out)) return true;",
+             "        if (0 && value_size_text(r.chars, r.length, out)) return true;")]),
+        ("a pick between two classes", "4 a pick between two classes", [
+            (SCOPE, "return lumiv_ok(own) ? own : lumiv_get_name(c->styles, nm, len);", "return lumiv_ok(own) ? own : lumiv_none();")]),
+        ("a pick on a text state", "5 a pick on a text state", [
+            (VALUE, "            && !memcmp(c->text[VALUE_TEXT_INDEX(a)].chars,", "            || !memcmp(c->text[VALUE_TEXT_INDEX(a)].chars,")]),
+        ("a hidden flag", "9 a hidden flag", [
+            (TREE_READ, "hidden = lumiv_ok(hv) && (lumiv_is_true(hv) || truthy(c, hv));", "hidden = lumiv_ok(hv) && lumiv_is_true(hv);")]),
+    ],
+    "test_lumilang_press": [
+        ("pressed is 1 from touch-down", "pressed is 1 from touch-down", [
+            (DRAG, 'local_put(s_drag.flag, (unsigned) strlen(s_drag.flag), "1", true);',
+             'local_put(s_drag.flag, (unsigned) strlen(s_drag.flag), "0", true);')]),
+        ("a moving finger's value is not snapped", "while the finger moves the value is the finger's", [
+            (DRAG, "    for (int k = 0; k < s_drag.n; k++) local_put_num(s_drag.key[k], s_drag.v[k], held);",
+             "    for (int k = 0; k < s_drag.n; k++) local_put_num(s_drag.key[k], held ? drag_snap(&s_drag.axis[k], s_drag.v[k]) : s_drag.v[k], held);")]),
+        ("on.drag reports the snapped value", "on.drag reports the snapped value once", [
+            (DRAG, "        double v = drag_snap(&s_drag.axis[k], s_drag.v[k]);\n        if (v == s_drag.emitted[k])",
+             "        double v = s_drag.v[k];\n        if (v == s_drag.emitted[k])")]),
+        ("not again within 250 ms", "and not again within 250 ms", [
+            (DRAG, "if (now - s_drag.emitted_ms < 250) return;", "if (now - s_drag.emitted_ms < 10) return;")]),
+        ("again after 250 ms when the snapped value moved", "and again after it, when the snapped value moved", [
+            (DRAG, "if (now - s_drag.emitted_ms < 250) return;", "if (now - s_drag.emitted_ms < 500) return;")]),
+        ("not when the snapped value did not move", "but not when the snapped value did not move", [
+            (DRAG, "        if (v == s_drag.emitted[k]) continue;", "        if (0) continue;")]),
+        ("the lift reports where the finger lifted", "the lift reports once, the snapped value at the point", [
+            (DRAG, "    drag_track();   /* read where the finger left", "    (void) 0;   /* read where the finger left")]),
+        ("keep holds the snapped value", "keep: the key holds the snapped value", [
+            (DRAG, "        s_drag.v[k] = to;\n", "        (void) to;\n")]),
+        ("restore puts back what the press replaced", "restore puts back the value the press replaced", [
+            (DRAG, "if (s_drag.release == DRAG_RESTORE || s_drag.release == DRAG_CLEAR || !s_drag.n) {",
+             "if (s_drag.release == DRAG_CLEAR || !s_drag.n) {")]),
+        ("clear reports nothing and leaves the server's value", "the server's value shows, and reports nothing", [
+            (DRAG, "if (s_drag.release == DRAG_RESTORE || s_drag.release == DRAG_CLEAR || !s_drag.n) {",
+             "if (s_drag.release == DRAG_RESTORE || !s_drag.n) {")]),
+        ("restore puts back an earlier drag's value", "restore puts back an earlier drag's value", [
+            (DRAG, 'drag_put_back(s_drag.key[k], s_drag.release == DRAG_RESTORE ? s_drag.before[k] : "");',
+             'drag_put_back(s_drag.key[k], "");')]),
+        ("clear leaves no earlier drag's value", "clear leaves none, so the server's value shows\n", [
+            (DRAG, 'drag_put_back(s_drag.key[k], s_drag.release == DRAG_RESTORE ? s_drag.before[k] : "");',
+             "drag_put_back(s_drag.key[k], s_drag.before[k]);")]),
+        ("a tap on an absolute drag sets the value", "a tap on an absolute drag sets the value", [
+            (DRAG, "if (!s_drag.n || s_drag.relative || s_drag.axis[0].kind > DRAG_Y || drag_on_tap()) {", "if (1) {")]),
+        ("a tap on a relative drag moves nothing", "on a relative drag a tap moves nothing", [
+            (DRAG, "if (!s_drag.n || s_drag.relative || s_drag.axis[0].kind > DRAG_Y || drag_on_tap()) {",
+             "if (!s_drag.n || s_drag.axis[0].kind > DRAG_Y || drag_on_tap()) {")]),
+        ("a press taken away is a cancel", "a drag taken away reports on.drag-cancel", [
+            (TREE_INPUT, "    else tree_drag_end(LV_EVENT_PRESS_LOST);\n    s_tree.scroller = -1;",
+             "    else tree_drag_end(LV_EVENT_RELEASED);\n    s_tree.scroller = -1;")]),
+        ("a cancel puts the flag back", "and puts the key and the flag back", [
+            (DRAG, "        drag_report(verb, s_drag.key[k], s_drag.v0[k]);\n    }\n    drag_flag(false);",
+             "        drag_report(verb, s_drag.key[k], s_drag.v0[k]);\n    }")]),
+        ("a cross-axis first travel is the scroll's", "a first travel across the axis gives the press to the scroll", [
+            (DRAG, "    if (verdict == DRAG_YIELD) drag_yield();\n    else if (verdict == DRAG_TAKE) drag_claim();",
+             "    if (verdict == DRAG_YIELD) drag_claim();\n    else if (verdict == DRAG_TAKE) drag_claim();")]),
+    ],
+    "test_lumilang_bind": [
+        ("a fractional key reads to two places beside bind", "bind reads a fractional key", [
+            (VALUE, "c->decimals = (int8_t) (whole < 6 ? whole : 6);", "c->decimals = (int8_t) (whole < 5 ? whole + 1 : 6);")]),
+        ("a bound slider follows a server value", "and follows a server value when no finger holds it", [
+            (KINDS, "    int32_t reading = LV_CLAMP(low, raw, high);", "    int32_t reading = LV_CLAMP(low, have->value, high);")]),
+        ("a finger writes the key continuously", "a finger writes the key and every bound node follows", [
+            (DRAG, "    for (int k = 0; k < s_drag.n; k++) local_put_num(s_drag.key[k], s_drag.v[k], held);",
+             "    for (int k = 0; k < s_drag.n; k++) local_put_num(s_drag.key[k], drag_snap(&s_drag.axis[k], s_drag.v[k]), held);")]),
+        ("a bound label reads the landing value", "and a bound label reads the value a release would land on", [
+            (DRAG, '        snprintf(buf, cap, "%.6g", drag_snap(a, lumiv_dbl(value)));', '        snprintf(buf, cap, "%.6g", lumiv_dbl(value));')]),
+        ("a step of 0.5 reads in halves", "a step of 0.5 reads in halves", [
+            (DRAG, "    a->step = num_or(lumiv_get(part, LUMIK_STEP), 0.0);", "    a->step = num_or(lumiv_get(part, LUMIK_STEP), 0.0) * 2.0;")]),
+        ("a release lands on the step", "a release lands on the step", [
+            (DRAG, "        double to = drag_snap(a, s_drag.v[k]);", "        double to = s_drag.v[k];")]),
+        ("bind reports nothing by itself", "bind never reaches the outside by itself", [
+            (DRAG, "    if (verb) lumiev_report(NULL, verb, key, &v);", '    lumiev_report(NULL, verb ? verb : "bound", key, &v);')]),
+        ("a held key keeps back a server value", "a server value for a key the finger holds is kept back", [
+            (LOCAL, "        if (!l->held && gives) local_drop(l);", "        if (l->held || gives) local_drop(l);")]),
+        ("a lifted key is pending", "after the lift the local value is pending", [
+            (LOCAL, "        if (!l->held && gives) local_drop(l);", "        if (!l->held && (gives || 1)) local_drop(l);")]),
+        ("a tap on a bound track sets the value", "a tap on the track sets the value where it landed", [
+            (DRAG, "if (!s_drag.n || s_drag.relative || s_drag.axis[0].kind > DRAG_Y || drag_on_tap()) {", "if (1) {")]),
+        ("a tall slider runs bottom to top", "a slider taller than wide runs bottom to top", [
+            (DRAG, "    axis->reverse = axis->kind == DRAG_Y || (axis->kind == DRAG_X", "    axis->reverse = false || (axis->kind == DRAG_X")]),
+        ("bind makes an arc a drag", "bind makes an arc adjustable", [
+            (TREE_ZONE, "    bool bound = (r->kind == TK_SLIDER || r->kind == TK_ARC) && control_bound(",
+             "    bool bound = (r->kind == TK_SLIDER) && control_bound(")]),
+        ("a finger on the ring writes by its angle", "a finger on the ring writes the key by its angle", [
+            (TREE_DRAG, "        arc_track_in(&ring, axis);", "        (void) ring, (void) axis;")]),
+        ("an arc lands on a fractional step", "and lands on a fractional step", [
+            (DRAG, "        double to = drag_snap(a, s_drag.v[k]);", "        double to = s_drag.v[k];")]),
+        ("an instance's bound key is its scope's", "an instance's bound key is composed in its scope", [
+            (SET, "    return lumis_compose(s_scopes_owned, LUMIS_INDEX(fs), LUMIS_KEY, k, klen, out, cap) >= 0;",
+             "    return lumis_compose(s_scopes_owned, LUMIS_INDEX(fs * 0), LUMIS_KEY, k, klen, out, cap) >= 0;")]),
+        ("a key's commit writes the bound key", "a key's commit writes the bound key", [
+            (TREE_FOCUS, "    if (reading) bind_write(", "    if (reading && 0) bind_write(")]),
+    ],
+    "test_lumilang_fling": [
+        ("a flung release starts one sweep", "a flung release starts one sweep, reports nothing yet", [
+            (DRAG, '        else anim_run(&s_drag_anim_var, drag_fling_cb, 0, (int32_t) m.ms, m, 0);', "        else drag_fling_cb(&s_drag_anim_var, (int32_t) m.ms);")]),
+        ("a fling runs for some time", "and runs for some time", [
+            (DRAG, "        if (!spring) ms = LV_MAX(ms, drag_fling_ms(a,", "        if (!spring) ms = LV_MAX(ms, 0 * drag_fling_ms(a,")]),
+        ("a fling follows the decay", "the value follows the decay", [
+            (DRAG_MATH, "1099511627776.0 / DRAG_FLING_TAU_MS + 0.5))", "1099511627776.0 / (2 * DRAG_FLING_TAU_MS) + 0.5))")]),
+        ("every fling frame moves less than the last", "and every frame moves it on, by no more than the one before", [
+            (DRAG_MATH, "    return start + (to - start) * ((float) fraction * 0x1p-30f);",
+             "    return start + (to - start) * ((float) fraction * 0x1p-30f) + (float) ((elapsed / 33) & 1);")]),
+        ("a fling reports nothing before it lands", "nothing is reported before it lands", [
+            (DRAG, "        s_drag.cur[k] = drag_keep(&s_drag.axis[k], drag_fling_at((float) s_drag.v0[k], (float) s_drag.to[k], t, s_drag.fling_ms));",
+             "        s_drag.cur[k] = drag_keep(&s_drag.axis[k], drag_fling_at((float) s_drag.v0[k], (float) s_drag.to[k], t, s_drag.fling_ms));"
+             " drag_report(drag_verb(drag_node(), LUMIK_DRAG_END), s_drag.key[k], s_drag.cur[k]);")]),
+        ("a fling lands and reports once", "it lands on the rest, and on.drag-end reports it once", [
+            (DRAG, "            local_put_num(s_drag.key[k], v, false);\n            drag_report(verb, s_drag.key[k], v);",
+             "            local_put_num(s_drag.key[k], v, false);\n            (void) verb;")]),
+        ("a faster finger rests at the cap", "a faster finger rests at the cap", [
+            (DRAG_MATH, "#define DRAG_FLING_RANGES_PER_S 2.5f", "#define DRAG_FLING_RANGES_PER_S 3.5f")]),
+        ("a fling stops at the end", "a fling past the end stops at the end", [
+            (DRAG_MATH, "    return a->wrap ? t : drag_clamp(t, a->min, a->max);", "    return t;"),
+            (DRAG_MATH, "    if (!wrap) return drag_clamp(v, a->min, a->max);", "    if (!wrap) return v;")]),
+        ("a stopped finger does not fling", "a finger that stopped before lifting stays where it lifted", [
+            (DRAG, "while (i < last && s_drag.hist_ms[last] - s_drag.hist_ms[i] > 100) i++;",
+             "while (i < last && s_drag.hist_ms[last] - s_drag.hist_ms[i] > 1000) i++;")]),
+        ("a fling is under way after the lift", "setup: the fling is under way", [
+            (DRAG, '        else anim_run(&s_drag_anim_var, drag_fling_cb, 0, (int32_t) m.ms, m, 0);', "        else drag_fling_cb(&s_drag_anim_var, (int32_t) m.ms);")]),
+        ("a touch stops a fling where it stands", "a touch stops it where it stands", [
+            (DRAG, "    if (!lv_anim_get(&s_drag_anim_var, drag_ease_cb) && !lv_anim_get(&s_drag_anim_var, drag_fling_cb)) return;",
+             "    if (1) return;")]),
+        ("the lift's own sample is read", "a flick whose last move is in the lift's own sample", [
+            (DRAG, "    drag_track();   /* read where the finger left", "    (void) 0;   /* read where the finger left")]),
+    ],
+    "test_lumilang_shift": [
+        ("every Latin-1 character takes its Unicode capital", "every character of U+0001..U+00FF takes its Unicode capital", [
+            (KEYS, "out[0] = (char) (first - 32);", "out[0] = (char) (first - 31);")]),
+        ("a character with no capital stays", "a character with no capital in the faces", [
+            (KEYS, "second <= 0xBE && second != 0xB7", "second <= 0xBF && second != 0xB7")]),
+        ("shift is for one capital", "shift is for one capital", [
+            (INPUT, "    if (s_live->shift == 1) s_live->shift = 0;\n}", "    if (0) s_live->shift = 0;\n}")]),
+        ("shift tapped again is off", "shift tapped again before a letter is off", [
+            (INPUT, "s_live->shift = hold ? 2 : s_live->shift ? 0 : 1;", "s_live->shift = hold ? 2 : 1;")]),
+        ("shift carries to the accents page", "shift carries to the accents page", [
+            (INPUT, "    if (key->action == KEY_PAGE) {\n", "    if (key->action == KEY_PAGE) {\n        s_live->shift = 0;\n")]),
+        ("a held shift is for all", "a held shift is for all", [
+            (INPUT, "s_live->shift = hold ? 2 : s_live->shift ? 0 : 1;", "s_live->shift = hold ? 1 : s_live->shift ? 0 : 1;")]),
+        ("a tap lets go of a held shift", "and a tap on shift lets go of it", [
+            (INPUT, "s_live->shift = hold ? 2 : s_live->shift ? 0 : 1;", "s_live->shift = hold ? 2 : s_live->shift == 1 ? 0 : 1;")]),
+    ],
+    "test_lumilang_swipe": [
+        ("a swipe's set shows its page", "a left swipe shows page 1", [
+            (ACTION, "bool reported = s_swipe[i].set && swipe_set(", "bool reported = 0 && s_swipe[i].set && swipe_set(")]),
+        ("a literal set shows its page", "a right swipe's literal set", [
+            (SET, "    if (!lumiv_is_expr_binding(value)) return literal_text(value, out, cap);",
+             "    if (!lumiv_is_expr_binding(value)) return ((void) literal_text(value, out, cap), false);")]),
+        ("swipes move one page each", "five swipes are five changes", [
+            (SET, "bool wrote = local_put(key, (unsigned) strlen(key), text, false);",
+             'bool wrote = local_put(key, (unsigned) strlen(key), "1", false);')]),
+        ("a set-only swipe is claimed with no verb", "a set-only swipe is claimed", [
+            (ACTION, 'return s_swipe[i].verb ? s_swipe[i].verb : "";', "return s_swipe[i].verb ? s_swipe[i].verb : NULL;")]),
+        ("a page shows alone", "page 0 at first", [
+            (TREE_READ, "hidden = lumiv_ok(hv) && (lumiv_is_true(hv) || truthy(c, hv));", "hidden = lumiv_ok(hv) && lumiv_is_true(hv);")]),
+        ("a second swipe in the frame reads the first's write", "two swipes inside one frame still move two pages", [
+            (SCOPE, "        v = local_get(name, len);\n    } else if", "        v = lumiv_none();\n    } else if")]),
+        ("an emit beside a set reports the value set", "then one report: page.show", [
+            (SET, "        double num = lumiv_dbl(now);", "        double num = lumiv_dbl(now) + 1;")]),
+        ("an emit-only swipe emits from swipe.<dir>", "emits its verb from swipe.left", [
+            (ACTION, "verb_report(NULL, s_swipe[i].verb, SWIPE_FROM[i]);",
+             "verb_report(NULL, s_swipe[i].verb, SWIPE_FROM[(i + 1) % 3]);")]),
+        ("an emit-only swipe writes nothing", "the page stays where the server put it", [
+            (ACTION, "verb_report(NULL, s_swipe[i].verb, SWIPE_FROM[i]);",
+             'verb_report(NULL, s_swipe[i].verb, SWIPE_FROM[i]);\n        local_put("page", 4, "1", false);\n'
+             '        local_repaint(false, false);')]),
+        ("a deleted screen claims no swipe", "by nobody once its screen is deleted", [
+            (LUMILANG, "    memset(s_swipe, 0, sizeof(s_swipe));\n}", "}")]),
+    ],
+    "test_ota_screen": [
+        ("an update lets the document go", "an accepted update clears the glass before it writes", [
+            (OTA, "    lumilang_unload();\n    panel_display_full_next();", "    panel_display_full_next();")]),
+        ("the notice is one label", "one label is the screen up, and costs less", [
+            (LUMILANG, "    ground_label(screen);   /* after", "    ground_label(screen);\n    ground_label(screen);   /* after")]),
+        ("the notice costs less than the document", "one label is the screen up, and costs less", [
+            (LUMILANG, "    screen_replace(screen, old);   /* ours", "    lv_screen_load(screen); (void) old;   /* ours"),
+            (LUMILANG, "    if (s_tracked_scr) lv_obj_delete(s_tracked_scr);   /* ours, not up",
+             "    if (0) lv_obj_delete(s_tracked_scr);   /* ours, not up")]),
+        ("the notice says the update started", "it says the update started", [
+            (LUMILANG, "    if (label && strcmp(text_get(label), notice)) text_set(label, notice);",
+             "    if (0) text_set(label, notice);")]),
+        ("the dump reads the notice's text", "it says the update started", [
+            (TEXT, "bool lumilang_text_is(lv_obj_t *object) { return text_is(object); }",
+             "bool lumilang_text_is(lv_obj_t *object) { (void) object; return false; }")]),
+        ("the top layer is hidden", "and the top layer is hidden", [
+            (LUMILANG, "    lv_obj_add_flag(lv_layer_top(), LV_OBJ_FLAG_HIDDEN);\n    ground_label",
+             "    lv_obj_add_flag(lv_layer_top(), 0);\n    ground_label")]),
+        ("a render while it holds the glass is refused", "a render while the update holds the glass is refused", [
+            (LUMILANG, "    if (s_unloaded) return LUMILANG_ERR_INVALID_STATE;", "    if (0) return LUMILANG_ERR_INVALID_STATE;")]),
+        ("a backlit panel shows each percentage", "a backlit panel shows each percentage", [
+            (OTA, "panel_display_is_epd() ? percent / EPD_STEP * EPD_STEP : percent", "percent / EPD_STEP * EPD_STEP")]),
+        ("e-paper shows 0, 50 and 100 %", "e-paper changes its text only", [
+            (OTA, "panel_display_is_epd() ? percent / EPD_STEP * EPD_STEP : percent", "panel_display_is_epd() ? percent : percent")]),
+        ("a failure is said", "a failure is said on the indicator", [
+            (OTA, "    lumilang_unload_notice(text);\n    s_restore_ms", "    s_restore_ms")]),
+        ("the failure stays 3 s", "for 3 s, with the document still let go", [
+            (OTA, "    s_restore_ms = now_ms() + FAILED_MS;", "    s_restore_ms = now_ms() + FAILED_MS / 2;")]),
+        ("the view and input come back", "then the app renders again, the indicator is gone and input is back", [
+            (LUMILANG, "    if (s_hid_top) lv_obj_remove_flag(lv_layer_top(), LV_OBJ_FLAG_HIDDEN);",
+             "    if (s_hid_top) lv_obj_remove_flag(lv_layer_top(), 0);")]),
+        ("no app gets the lock screen", "with no app in front the lock screen comes back", [
+            (OTA, "    else ui_lock_show();", "    else (void) 0;")]),
+        ("a failure with nothing cleared changes nothing", "a failure with no update cleared leaves the glass alone", [
+            (OTA, "    } else if (!updating && s_phase == SHOWN) {\n        fail();",
+             "    } else if (!updating && s_phase != FAILED) {\n        if (s_phase == IDLE) clear();\n        fail();")]),
+        ("a stalled update fails", "two minutes without progress is a failure", [
+            (OTA, "        if (now_ms() - atomic_load(&s_heard_ms) > STALL_MS) ota_screen_failed(",
+             "        if (0) ota_screen_failed(")]),
+        ("a store version clears once", "a store version clears once unasked", [
+            (OTA, "    return asked || !again;", "    return asked || again;")]),
+    ],
+    "test_lumilang_stamp": [
+        ("a tap's emit carries origin 'p'", "a tap writes the local page and reports it", [(STAMP, "    *origin = 'p';", "    *origin = 'h';")]),
+        ("an older patch is dropped whole", "a patch older than the tap's stamp is dropped whole", [
+            (STAMP, "        if (!stamp_beats(carried, rec)) return false;", "        (void) stamp_beats(carried, rec);")]),
+        ("a newer patch replaces the tap", "a newer patch replaces the tap", [
+            (LOCAL, "            if (!l->held && (adopted >> sh) & 1u) local_drop(l);", "            (void) adopted;")]),
+        ("and in place", "a newer patch replaces the tap", [
+            (LUMILANG, "    if (same_keys() && patch_or_skip(state_json, report)) return LUMILANG_OK;",
+             "    if (0 && same_keys() && patch_or_skip(state_json, report)) return LUMILANG_OK;")]),
+        ("a late copy cannot undo a tap", "a late copy of the state cannot undo a tap", [
+            (LOCAL, "            l->server = sig;\n            if (!l->held && (adopted >> sh) & 1u) local_drop(l);",
+             "            if (!l->held && ((adopted >> sh) & 1u || sig != l->server)) local_drop(l);\n"
+             "            l->server = sig;")]),
+        ("the other keys of that state still land", "the other keys of that state still land", [
+            (LUMILANG, "    if (!state_json && !s_state_owned) {", "    if (s_n_local || (!state_json && !s_state_owned)) {")]),
+        ("the record's own stamp is not dropped", "a state whose page is older than the record is dropped", [
+            (STAMP, "        if (stamp_same(carried, rec)) continue;", "        (void) stamp_same(carried, rec);")]),
+        ("counters compare modulo 2^16", "counters compare modulo 2^16", [(STAMP, "    return d && d < 0x8000u;", "    return d && a > b;")]),
+        ("an unstamped message counts as the newest", "an unstamped one naming one counts as the newest", [
+            (STAMP, "        stamp_t carried = stamp_carried(per, msg, k, len);\n",
+             "        stamp_t carried = stamp_carried(per, msg, k, len);\n        if (!msg.ok) return false;\n")]),
+        ("an unshared key is never stamped", "a key the document did not list as shared is never stamped", [
+            (STAMP, "        if (s_shared[i].h == h) return (int) i;\n    return -1;",
+             "        if (s_shared[i].h == h) return (int) i;\n    return cnt ? 0 : -1;")]),
+        ("the counter passes every stamp it sees", "a panel's counter goes past the largest stamp", [
+            (STAMP, "    if (msg.ok) clock_see(msg.n);", "    if (0) clock_see(msg.n);")]),
+        ("a new document starts the records over", "a new document drops the records", [
+            (STAMP, "        atomic_store(&s_shared[n].rec, 0);\n", "")]),
+    ],
+    "test_lumilang_oom": [
+        ("a document with room builds", "with room, the big document builds", [
+            (LUMILANG, "    if (s_mem_refused == mark) return LUMILANG_OK;", "    if (s_mem_refused == mark && nodes < 0) return LUMILANG_OK;")]),
+        ("the reserve is never touched", "refused for memory, the reserve never touched", [
+            (LUMINODE, "    size_t want = n + LUMINODE_HEAP_RESERVE, free_now", "    size_t want = n, free_now")]),
+        ("a refusal does not stick", "with the memory back, the same document builds", [
+            (LUMILANG, "    if (s_mem_refused == mark) return LUMILANG_OK;", "    if (s_mem_refused == mark && !s_mem_refused) return LUMILANG_OK;")]),
+        ("a failed allocation refuses the document", "failed in turn, refuses the document whole", [
+            (LUMILANG, "    if (s_mem_refused == mark) return LUMILANG_OK;", "    if (s_mem_refused == mark || nodes > 1) return LUMILANG_OK;")]),
+        ("a sheet short of memory is refused", "a sheet is refused the same", [
+            (LUMILANG, "        style_ground(parent);\n        parsed_free(p);\n        return err;",
+             "        style_ground(parent);\n        (void) p;\n        return err;")]),
+    ],
+    "test_lumilang_value_corpus": [
+        ("every corpus case reads as the corpus says", "every corpus case reads", [
+            (NUMBER, "return number_hold(a + b);", "return number_hold(a - b);")]),
+        ("each case's keys and refusal", "keys and refusal are what the compiler extracts", [
+            (VALUE, "if (length >= VALUE_KEY_LENGTH) return false;", "if (length >= 4) return false;")]),
+    ],
+    "test_lumilang_python_caps": [
+        ("python is not announced before it is up", "python is not announced before", [
+            (LUMILANG, "    if (lumilang_python_ready()) return CAPS_NAMED(", "    if (1) return CAPS_NAMED(")]),
+        ("it comes up", "it comes up", [
+            (PYTHON, "    return cap_python_up(&PYTHON_HOST);", "    return (void) cap_python_up(&PYTHON_HOST), false;")]),
+        ("and is announced once it is", "and is announced once it is", [
+            (LUMILANG, "    if (lumilang_python_ready()) return CAPS_NAMED(", "    if (0) return CAPS_NAMED(")]),
+    ],
+    "test_lumilang_cc": [
+        ("a source naming no test macro is one object", "is one object for every test", [
+            (LUMILANG_CC, "    made = _object(source, [flag for flag in flags if flag not in private])", "    made = _object(source, flags)")]),
+        ("a test's macros reach only the sources that name them", "a source naming one is built with the test's flags", [
+            (LUMILANG_CC, "    return _object(source, flags) if _names_any(", "    return _object(source, flags) if False and _names_any(")]),
+        ("an unlisted deprecated call fails", "no row lists fails", [
+            (LUMILANG_CC, "for key, count in (found - listed).items()]", "for key, count in (found - found).items()]")]),
+        ("a row whose call is gone fails", "a row whose call is gone fails", [
+            (LUMILANG_CC, "for key, count in (listed - found).items()]", "for key, count in (listed - listed).items()]")]),
+        ("the records build is another object", "the records build is another object", [
+            (LUMILANG_CC, '    if records:\n        return [*flags, "-DLUMILANG_RECORDS=1"', '    if False:\n        return [*flags, "-DLUMILANG_RECORDS=1"')]),
+    ],
+    "test_lumilang_scope": [
+        ("a copy's scope ends _<i>", "a, a.p, then a copy per i", [
+            (SCOPE, "    if (up.copy) sn += snprintf(", "    if (0 && up.copy) sn += snprintf(")]),
+        ("every fixture's scopes are lumilangexpand.js's", "equal lumilangexpand.js", [
+            (SCOPE, "    if (i >= total || b->err) return false;", "    if (i >= total - (total > 2) || b->err) return false;")]),
+        ("a key takes its scope's prefix", "lvl in a reads a.lvl", [
+            (SCOPE, "    LUMILANG_TRACE_READ(pre, plen, name, len);", "    LUMILANG_TRACE_READ(pre, plen, name, len);\n    plen = 0;")]),
+        ("/key reads the document's key", "/lvl in a is the document's lvl", [
+            (SCOPE, "    if (*n && **p == '/') { (*p)++; (*n)--; return 0; }", "    if (0 && *n && **p == '/') { (*p)++; (*n)--; return 0; }")]),
+        (".key is the key as written", ".it in a is the key as written", [
+            (SCOPE, "    return !verb && (local || (*n && **p == '.')) ? 0 : s;", "    return !verb && local ? 0 : s;")]),
+        ("a prefix past 96 is refused", "a prefix past 96 is refused", [
+            (SCOPE, "    if (up.plen + idn + 5u >= XP_PREFIX) {", "    if (0 && up.plen + idn + 5u >= XP_PREFIX) {")]),
+        ("nesting stops at eight", "a 9th nests no further", [
+            (SCOPE, "!ids || up.depth >= XP_DEPTH) return false;", "!ids || up.depth >= XP_DEPTH + 1) return false;")]),
+        ("the written-out document nests at most 32", "and one a level deeper is refused", [
+            (SCOPE, "    if (b->level + 1 > LUMINODE_MAX_DEPTH) { b->err = LUMINODE_E_TOO_DEEP; return; }\n",
+             "    if (b->level + 1 > LUMINODE_MAX_DEPTH + 1) { b->err = LUMINODE_E_TOO_DEEP; return; }\n")]),
+    ],
+}
+
+
+def run(driver):
+    """The driver's exit code and output; a run past 15 minutes is a failure."""
+    try:
+        done = subprocess.run([sys.executable, str(ROOT / "panel" / "test" / f"{driver}.py")], cwd=ROOT,
+                              capture_output=True, text=True, timeout=900)
+        return done.returncode, done.stdout + done.stderr
+    except subprocess.TimeoutExpired:
+        return -1, "timed out"
+
+
+def mutate(edits, kept):
+    """Each edit applied to the bytes on disk, the bytes first read of each file kept in `kept` for the restore."""
+    for path, old, new in edits:
+        text = path.read_text()
+        kept.setdefault(path, text)
+        if text.count(old) != 1:
+            raise ValueError(f"{path.name}: {old[:60]!r} found {text.count(old)} times")
+        path.write_text(text.replace(old, new))
+
+
+def failing(out, text):
+    """Whether a FAIL line of `out` carries `text`; a `text` ending in a newline must end the line."""
+    return any("FAIL" in line and text in line + "\n" for line in out.splitlines())
+
+
+def check_driver(driver, only=""):
+    """Every claim of `driver`, one line each; the count that did not go red."""
+    _, before = run(driver)
+    missed = 0
+    for claim, text, edits in (entry for entry in MUTATIONS[driver] if only in entry[0]):
+        kept = {}
+        if failing(before, text):
+            verdict = "NOT GREEN FIRST"
+        else:
+            try:
+                mutate(edits, kept)
+                code, out = run(driver)
+            except ValueError as stale:
+                code, out = None, str(stale)
+            finally:
+                for path, original in kept.items():
+                    path.write_text(original)
+            broken = code is None or " error: " in out or "lumilang_cc_deprecated.tsv" in out
+            verdict = "RED" if failing(out, text) else "BROKEN MUTATION" if broken else "NOT RED"
+        missed += verdict != "RED"
+        print(f"{verdict:<16} {driver}: {claim}", flush=True)
+    return missed
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
+    parser.add_argument("drivers", nargs="*", help="the drivers to mutate (default: all)")
+    parser.add_argument("--list", action="store_true", help="print each driver's claims and stop")
+    parser.add_argument("--claim", default="", help="only the claims whose name holds this text")
+    args = parser.parse_args()
+    drivers = args.drivers or list(MUTATIONS)
+    if args.list:
+        for driver in drivers:
+            for claim, text, _ in MUTATIONS[driver]:
+                print(f"{driver}: {claim} (FAIL line: {text})")
+        return 0
+    return int(sum(check_driver(driver, args.claim) for driver in drivers) > 0)
+
+
+if __name__ == "__main__":
+    sys.exit(main())

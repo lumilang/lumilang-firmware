@@ -55,8 +55,41 @@ check(lumilang_cc._object(warns, flags).exists(), "the fixed source then builds 
 wrap = ["-Wl,--wrap=malloc"]
 check(lumilang_cc.object_flags(wrap) == lumilang_cc.object_flags([]), "a link-only flag compiles the same object")
 check(lumilang_cc.object_flags(["-DX", *wrap]) != lumilang_cc.object_flags(wrap), "a compile flag is another object")
+check(lumilang_cc.object_flags([], records=True) != lumilang_cc.object_flags([]), "the records build is another object")
 unoptimised = lumilang_cc.object_flags(["-O0"])
 check(unoptimised.index("-O0") > unoptimised.index("-O1"), "a caller's -O comes after -O1, so it wins")
+
+private = ["-DTEST_ONLY=2"]
+plain = tmp / "plain.c"
+plain.write_text("int plain(void) { return 1; }\n")
+check(lumilang_cc._shared_object(plain, [*flags, *private], private) == lumilang_cc._object(plain, flags),
+      "a source naming none of a test's macros is one object for every test")
+reads = tmp / "reads.c"
+reads.write_text("#ifdef TEST_ONLY\nint reads(void) { return TEST_ONLY; }\n#endif\n")
+check(lumilang_cc._shared_object(reads, [*flags, *private], private) == lumilang_cc._object(reads, [*flags, *private]),
+      "a source naming one is built with the test's flags")
+
+lumilang_cc.DEPRECATED = tmp / "deprecated.tsv"
+header = "file\tfunction\tcall\tcount\tobject_build\n"
+lumilang_cc.DEPRECATED.write_text(header)
+old = tmp / "old.c"
+old.write_text("__attribute__((deprecated)) int lv_old(void);\nint answer(void) { return lv_old(); }\n")
+listed = [*flags, lumilang_cc.LISTED]
+
+
+def refused(source, what):
+    try:
+        lumilang_cc._object(source, listed)
+        check(False, what)
+    except subprocess.CalledProcessError:
+        check(True, what)
+
+
+refused(old, "a deprecated LVGL call no row lists fails")
+lumilang_cc.DEPRECATED.write_text(f"{header}{lumilang_cc._relative(old)}\tanswer\tlv_old\t1\tno\n")
+check(lumilang_cc._object(old, listed).exists(), "a listed one builds and is kept")
+old.write_text("int answer(void) { return 1; }\n")
+refused(old, "a row whose call is gone fails")
 shutil.rmtree(tmp)
 shutil.rmtree(os.environ["LUMILANG_CC_CACHE"])
 print(f"lumilang_cc: {len(bad)} failed")
