@@ -197,6 +197,10 @@ MUTATIONS = {
              "    return lumis_compose(s_scopes_owned, LUMIS_INDEX(fs * 0), LUMIS_KEY, k, klen, out, cap) >= 0;")]),
         ("a key's commit writes the bound key", "a key's commit writes the bound key", [
             (TREE_FOCUS, "    if (reading) bind_write(", "    if (reading && 0) bind_write(")]),
+        ("beside value, bind is ignored and counted", "beside value, bind is ignored and counted", [
+            (TREE_ZONE, "    bind_refused(c, bind, bound);", "    bind_refused(c, lumiv_none(), bound);")]),
+        ("a bar takes no bind", "a bar takes no bind", [
+            (TREE_ZONE, "    bind_refused(c, bind, bound);", "    bind_refused(c, lumiv_none(), bound);")]),
     ],
     "test_lumilang_fling": [
         ("a flung release starts one sweep", "a flung release starts one sweep, reports nothing yet", [
