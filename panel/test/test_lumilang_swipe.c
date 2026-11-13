@@ -1,7 +1,7 @@
 /*
  * UI-53 - a document swipe writes its `set` on the panel, as a tap's does,
  * with no round trip; an `emit` beside it reports what it wrote, and an
- * emit-only swipe is what it was.
+ * emit-only swipe is what it was. Drawn on the records build.
  *
  *     python3 panel/test/test_lumilang_swipe.py
  *
@@ -9,7 +9,8 @@
  * the two callbacks counted here are everything that leaves the renderer for
  * MQTT, so "no traffic" is both counts at zero. @req UI-53 @req UI-57
  */
-#include "lumilang_test_util.h"
+#include "lumilang_input.h"
+#include "lumilang_records_rig.h"
 
 static char got[160];
 static lumilang_report_t rep;
@@ -49,35 +50,34 @@ static void listen(void)
 
 #define NEXT "\"{page >= 2 ? 0 : page + 1}\""
 
-/* The page on the glass: `now`'s text, and which page was built. */
+/* The page on the glass: `now`'s text, and which page is shown. */
 static bool shows(int page)
 {
-    lv_obj_t *now = by_id(lv_screen_active(), "now");
-    const char *t = now ? lv_label_get_text(now) : "";
-    char want[4], id[4];
+    char text[16], want[4], id[4];
+    snprintf(text, sizeof text, "%s", rig_text("now"));   /* the rig's next read reuses its text */
     snprintf(want, sizeof want, "%d", page);
-    int built = -1, n = 0;
-    for (int k = 0; k < 3; k++) {
-        snprintf(id, sizeof id, "p%d", k);
-        if (by_id(lv_screen_active(), id)) { built = k; n++; }
+    int shown = -1, count = 0;
+    for (int page_index = 0; page_index < 3; page_index++) {
+        snprintf(id, sizeof id, "p%d", page_index);
+        if (rig_width(id) >= 0) { shown = page_index; count++; }
     }
-    snprintf(got, sizeof got, "now reads '%s', page %d built (%d built), %d verb(s), %d value(s)",
-             t, built, n, s_verbs, s_values);
-    return !strcmp(t, want) && built == page && n == 1;
+    snprintf(got, sizeof got, "now reads '%s', page %d shown (%d shown), %d verb(s), %d value(s)",
+             text, shown, count, s_verbs, s_values);
+    return !strcmp(text, want) && shown == page && count == 1;
 }
 
 static void swipe(const char *dir)
 {
     lumilang_swipe(dir);
-    lvmock_run_async();
+    rig_run(rig_now() + 5);
 }
 
 static void a_swipe_sets_the_page_with_no_traffic(void)
 {
     world();
-    render_t r = render(PAGES("{\"left\":{\"set\":{\"page\":" NEXT "}},\"right\":{\"set\":{\"page\":0}}}"), "{\"page\":0}", &rep);
+    rig_load(PAGES("{\"left\":{\"set\":{\"page\":" NEXT "}},\"right\":{\"set\":{\"page\":0}}}"), "{\"page\":0}", &rep);
     listen();
-    expect("page 0 at first", rebuilt(&r) && shows(0));
+    expect("page 0 at first", shows(0));
     swipe("left");
     expect("a left swipe shows page 1, and nothing is sent", shows(1) && !s_verbs && !s_values);
     swipe("right");
@@ -91,22 +91,22 @@ static void a_swipe_sets_the_page_with_no_traffic(void)
 static void rapid_swipes_change_once_each(void)
 {
     world();
-    render(PAGES("{\"left\":{\"set\":{\"page\":" NEXT "}}}"), "{\"page\":0}", &rep);
+    rig_load(PAGES("{\"left\":{\"set\":{\"page\":" NEXT "}}}"), "{\"page\":0}", &rep);
     listen();
     const int want[] = { 1, 2, 0, 1, 2 };
     bool each = true;
-    for (unsigned i = 0; i < 5; i++) { swipe("left"); each = each && shows(want[i]); }
+    for (unsigned swipe_index = 0; swipe_index < 5; swipe_index++) { swipe("left"); each = each && shows(want[swipe_index]); }
     expect("five swipes are five changes, each one page on", each);
     lumilang_swipe("left");
-    lumilang_swipe("left");   /* the second before the first's rebuild ran */
-    lvmock_run_async();
+    lumilang_swipe("left");   /* the second before the first's frame ran */
+    rig_run(rig_now() + 5);
     expect("two swipes inside one frame still move two pages, read from the written key", shows(1));
 }
 
 static void an_emit_beside_the_set_reports_it(void)
 {
     world();
-    render(PAGES("{\"left\":{\"set\":{\"page\":" NEXT "},\"emit\":\"page.show\"}}"), "{\"page\":2}", &rep);
+    rig_load(PAGES("{\"left\":{\"set\":{\"page\":" NEXT "},\"emit\":\"page.show\"}}"), "{\"page\":2}", &rep);
     listen();
     swipe("left");
     bool page = shows(0);
@@ -118,10 +118,10 @@ static void an_emit_beside_the_set_reports_it(void)
 static void an_emit_only_swipe_is_unchanged(void)
 {
     world();
-    render(PAGES("{\"left\":{\"emit\":\"page.next\"}}"), "{\"page\":0}", &rep);
+    rig_load(PAGES("{\"left\":{\"emit\":\"page.next\"}}"), "{\"page\":0}", &rep);
     listen();
     bool claimed = lumilang_swipe("left");
-    lvmock_run_async();
+    rig_run(rig_now() + 5);
     snprintf(got, sizeof got, "claimed %d, %d verb(s) %s from %s, %d value(s)", claimed, s_verbs,
              s_verb, s_from, s_values);
     expect("an old document's swipe emits its verb from swipe.left, once, and writes nothing",
@@ -133,12 +133,10 @@ static void an_emit_only_swipe_is_unchanged(void)
 static void a_screen_somebody_else_deletes_claims_no_swipe(void)
 {
     world();
-    render(PAGES("{\"left\":{\"emit\":\"page.next\"}}"), "{\"page\":0}", &rep);
+    rig_load(PAGES("{\"left\":{\"emit\":\"page.next\"}}"), "{\"page\":0}", &rep);
     listen();
     bool claimed = lumilang_swipe_verb("left") != NULL;
-    lv_obj_t *old = lv_screen_active(), *mine = lv_obj_create(NULL);
-    lv_screen_load(mine);
-    lv_obj_delete(old);
+    rig_screen_replace();
     bool still = lumilang_swipe_verb("left") != NULL, reported = lumilang_swipe("left");
     snprintf(got, sizeof got, "claimed %d before; after: claimed %d, swipe reported %d, %d verb(s)", claimed, still, reported, s_verbs);
     expect("a swipe is claimed while its document is up, and by nobody once its screen is deleted", claimed && !still && !reported && !s_verbs);

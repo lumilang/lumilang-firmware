@@ -10,8 +10,7 @@
  */
 #include <stdlib.h>
 
-#pragma GCC diagnostic ignored "-Wunused-function"   /* the util's render helpers: no widget is built here */
-#include "lumilang_test_util.h"
+#include "lumilang_records_rig.h"
 #include "luminode.h"
 
 /* lumilang_internal.h's, which a test cannot include. */

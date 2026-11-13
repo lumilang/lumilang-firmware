@@ -4,17 +4,28 @@ translation unit and are otherwise one cc line.
 Each source compiles to an object kept in a cache and reused while it, every
 header it read and its flags are byte-identical, so the eight steps that share
 these sources (#1252) compile lumilang.c once. An object only enters the cache
-through a -Wall -Wextra -Werror compile that passed.
+through a -Wall -Wextra -Werror compile that passed. A test's own -D and -I flags
+reach its source, lumilang.c and any source whose files name one of its macros; the
+rest (theme faces, parser, rig) is one object for every test.
 
 lumilang.c reads its document through luminode (FMT-2), so the parser and the two
 generated tables build with it. theme/lumilang_theme.c is the real thing rather
 than a stub: it is portable C with no LVGL in it, so lumilang_token() answers
 from the real UI-11 derivation.
 
+A test run with `records` links the records build (LUMILANG_RECORDS=1) over the real
+host LVGL instead (lumilang_records_rig.h); its objects key on that flag set, so the
+two builds never share one. LVGL 9.6 deprecates calls the object path still makes:
+such a compile passes only if its deprecation warnings are exactly the rows of
+lumilang_cc_deprecated.tsv for the files it read (file, function, call, count), and a
+row whose call is gone fails it too, so each row leaves with its deletion step.
+
 @req CI-19
 """
+import collections
 import hashlib
 import os
+import re
 import subprocess
 import sys
 import tempfile
@@ -45,22 +56,37 @@ INCLUDES = [
 
 WARN = ["-Wall", "-Wextra", "-Werror"]
 EXTS = (".o", ".d", ".sum")
+# A records compile lets LVGL's deprecations through only to be held to DEPRECATED's rows.
+LISTED = "-Wno-error=deprecated-declarations"
+DEPRECATED = HERE / "lumilang_cc_deprecated.tsv"
+WARNED_CALL = re.compile(r"^(?P<file>[^:\s]+):\d+:\d+: warning: '(?P<call>lv_\w+)' is deprecated")
+FUNCTION = re.compile(r"^(?P<file>[^:\s]+): In function '(?P<function>[^']+)':")
 
 
-def sources(test_c):
-    """The panel sources a lumilang host test links, ahead of its own `test_c`."""
+# What either build links beside lumilang.c.
+ENGINE_SOURCES = [
+    ENGINE / "luminode.c",
+    ENGINE / "luminode_merge.c",
+    PORT_HOST / "lumilang_port_host.c",
+    MAIN / "plug_doc.c",
+    ENGINE / "generated" / "lumilang_words.c",
+    ENGINE / "generated" / "lumilang_value.c",
+]
+
+
+def sources(test_source, records=False):
+    """The panel sources a lumilang host test links, ahead of its own `test_source`; with `records`, the records
+    build's over the real host LVGL (whose library run() links)."""
+    if records:
+        return [HERE / test_source, HERE / "lumilang_records_rig.c", HERE / "lvmock" / "esp_stub.c", ENGINE / "lumilang.c",
+                ENGINE / "lumilang_dump.c", *ENGINE_SOURCES, *harness.theme_sources()]
     return [
-        HERE / test_c,
+        HERE / test_source,
         HERE / "lvmock" / "lv_mock.c",
         HERE / "lvmock" / "lumilang_fonts_stub.c",
         HERE / "lvmock" / "esp_stub.c",
         ENGINE / "lumilang.c",
-        ENGINE / "luminode.c",
-        ENGINE / "luminode_merge.c",
-        PORT_HOST / "lumilang_port_host.c",
-        MAIN / "plug_doc.c",
-        ENGINE / "generated" / "lumilang_words.c",
-        ENGINE / "generated" / "lumilang_value.c",
+        *ENGINE_SOURCES,
         ENGINE / "theme" / "lumilang_theme.c",
         ENGINE / "theme" / "lumilang_motion.c",
         ENGINE / "theme" / "lumilang_route.c",
@@ -80,18 +106,77 @@ def _cache():
     return path
 
 
+def _read_files(dependency_file):
+    """The files a compile read, from the .d file it wrote."""
+    return dependency_file.read_text().replace("\\\n", " ").split(":", 1)[1].split()
+
+
 def _digest(dep):
-    """One hash over the files a compile read, from the .d file it wrote."""
+    """One hash over the files a compile read."""
     h = hashlib.sha256()
-    for f in dep.read_text().replace("\\\n", " ").split(":", 1)[1].split():
-        h.update(Path(f).read_bytes())
+    for path in _read_files(dep):
+        h.update(Path(path).read_bytes())
     return h.hexdigest()
+
+
+def _names_any(dependency_file, macros):
+    """Whether a file the compile read names one of `macros`."""
+    return any(macro.encode() in Path(path).read_bytes() for path in _read_files(dependency_file) for macro in macros)
+
+
+def _relative(path):
+    return os.path.relpath(Path(path).resolve(), ROOT)
+
+
+def _warned_calls(stderr):
+    """{(file, function, call): count} of the LVGL deprecation warnings in a compile's C-locale stderr."""
+    found, function = collections.Counter(), ""
+    for line in stderr.splitlines():
+        if match := FUNCTION.match(line):
+            function = match["function"]
+        elif match := WARNED_CALL.match(line):
+            found[(_relative(match["file"]), function, match["call"])] += 1
+    return found
+
+
+def _unlisted(stderr, dependency_file):
+    """What the compile's deprecations and DEPRECATED's rows for the files it read disagree on, one line each."""
+    read = {_relative(path) for path in _read_files(dependency_file)}
+    rows = [line.split("\t") for line in DEPRECATED.read_text().splitlines()[1:] if line]
+    listed = collections.Counter({(file, function, call): int(count) for file, function, call, count, _ in rows
+                                  if file in read})
+    found = _warned_calls(stderr)
+    return ([f"{' '.join(key)} x{count}: deprecated in LVGL 9.6, not in {DEPRECATED.name}"
+             for key, count in (found - listed).items()]
+            + [f"{' '.join(key)} x{count}: in {DEPRECATED.name}, no longer compiled: drop its row"
+               for key, count in (listed - found).items()]
+            + [f"{row[0]}: in {DEPRECATED.name}, no such file: drop its rows" for row in rows if not (ROOT / row[0]).exists()])
+
+
+def _shared_object(source, flags, private):
+    """`source` built with `flags` less a test's `private` ones, one object for every test, unless a file it read names
+    one of their macros; then with them all."""
+    macros = [flag[2:].split("=", 1)[0] for flag in private if flag.startswith("-D")]
+    made = _object(source, [flag for flag in flags if flag not in private])
+    return _object(source, flags) if _names_any(made.with_suffix(".d"), macros) else made
+
+
+def _compile(src, flags, mine):
+    """`src` compiled to `mine`.o and .d; a failure raises, and so do deprecations with LISTED other than the listed."""
+    command = [harness.CC, *flags, "-MMD", "-MF", f"{mine}.d", "-c", "-o", f"{mine}.o", str(src)]
+    done = subprocess.run(command, capture_output=True, text=True, env=dict(os.environ, LC_ALL="C"))
+    wrong = _unlisted(done.stderr, Path(f"{mine}.d")) if LISTED in flags and not done.returncode else []
+    if done.returncode or wrong:
+        sys.stderr.write(done.stderr if done.returncode else "".join(f"{_relative(src)}: {line}\n" for line in wrong))
+        raise subprocess.CalledProcessError(done.returncode or 1, command)
+    sys.stderr.write("" if LISTED in flags else done.stderr)
 
 
 def _object(src, flags):
     """`src` as an object built with `flags`, from the cache while nothing it read has changed."""
     cache = _cache()
-    tag = hashlib.sha256("\0".join([_cc_id(), str(src), *flags]).encode()).hexdigest()[:24]
+    listed = [DEPRECATED.read_text()] if LISTED in flags else []   # a changed list judges every object again
+    tag = hashlib.sha256("\0".join([_cc_id(), str(src), *flags, *listed]).encode()).hexdigest()[:24]
     obj, dep, seal = (cache / f"{tag}{ext}" for ext in EXTS)
     try:
         if obj.exists() and seal.read_text() == _digest(dep):
@@ -100,7 +185,7 @@ def _object(src, flags):
         pass
     mine = cache / f"{tag}.{os.getpid()}"
     try:
-        subprocess.run([harness.CC, *flags, "-MMD", "-MF", f"{mine}.d", "-c", "-o", f"{mine}.o", str(src)], check=True)
+        _compile(src, flags, mine)
         Path(f"{mine}.sum").write_text(_digest(Path(f"{mine}.d")))
         for ext in EXTS:  # the seal last: a reader that sees it sees both
             os.replace(f"{mine}{ext}", cache / f"{tag}{ext}")
@@ -143,41 +228,54 @@ def resolved_docs(docs, tmp):
     return libdoc.resolved_paths(docs, tmp / "lib")
 
 
-def object_flags(cflags):
+def object_flags(cflags, records=False):   # namecheck: ok cflags is the compiler's word, every driver passes it by name
     """The compile line's flags; an -O in `cflags` replaces -O1. A -Wl, flag is the link's alone and stays out of the
     object's key, so the serial test_lumilang_algo step (--wrap) leaves lumilang.c compiled for every parallel step after it,
-    not one compile each."""
+    not one compile each. `records`: the records build's, the real LVGL's headers in place of the fake's."""
     # -ffp-contract=off as the ESP-IDF port compiles lumilang.c: no fused multiply-add, one float answer everywhere (FMT-30)
-    return [*WARN, "-O1", "-ffp-contract=off", *(flag for flag in cflags if not flag.startswith("-Wl,"))] + \
-        [f"-I{path}" for path in INCLUDES] + [f"-I{harness.lwjson_dir()}"]
+    flags = [*WARN, "-O1", "-ffp-contract=off", *(flag for flag in cflags if not flag.startswith("-Wl,"))]
+    if records:
+        return [*flags, "-DLUMILANG_RECORDS=1", LISTED, *(f"-I{path}" for path in INCLUDES if path.name != "lvmock"),
+                f"-I{harness.lwjson_dir()}", f"-I{harness.mdi_dir()}", *harness.lv_flags()]
+    return [*flags, *(f"-I{path}" for path in INCLUDES), f"-I{harness.lwjson_dir()}"]
 
 
-def run(name, doc, env=None, cflags=()):
+def run(name, doc, env=None, cflags=(), records=False):   # namecheck: ok cflags, as object_flags
     """Build `name`.c with the panel and run it; `env` overlays the child's,
-    `cflags` are added to the compile line (a -Wl, flag to the link alone). None: argv asked for help or
-    `--where`, which it printed instead, so the caller has nothing to check."""
+    `cflags` are added to the compile line (a -Wl, flag to the link alone), `records` builds it on the records build.
+    None: argv asked for help or `--where`, which it printed instead, so the caller has nothing to check."""
     args = sys.argv[1:]
     if "-h" in args or "--help" in args:
         print(doc)
         return None
 
-    srcs = sources(f"{name}.c")
+    srcs = sources(f"{name}.c", records)
     if "--where" in args:
         print(f"cc     {harness.CC}")
         for s in srcs:
             print(f"src    {s}")
         return None
 
-    flags = object_flags(cflags)
+    flags = object_flags(cflags, records)
+    private = [flag for flag in cflags if flag.startswith(("-D", "-I"))]
+
+    def build(source):
+        own = source in (srcs[0], ENGINE / "lumilang.c") or not private
+        return _object(source, flags) if own else _shared_object(source, flags, private)
+
+    link = []
+    if records:
+        library = harness.build_lvgl(quiet=True)
+        link = [str(library), f"-Wl,-rpath,{library.parent}"]
     try:
         with ThreadPoolExecutor(min(8, os.cpu_count() or 1)) as pool:
-            objs = list(pool.map(lambda s: _object(s, flags), srcs))
+            objects = list(pool.map(build, srcs))
     except subprocess.CalledProcessError as e:
         return e.returncode
     out = Path(tempfile.mkdtemp(prefix=f"{name}-")) / name
-    build = subprocess.run([harness.CC, *cflags, "-o", str(out), *map(str, objs), "-lm"])
-    if build.returncode:
-        return build.returncode
+    linked = subprocess.run([harness.CC, *cflags, "-o", str(out), *map(str, objects), *link, "-lm"])
+    if linked.returncode:
+        return linked.returncode
 
     proc = subprocess.run([str(out)], env=dict(os.environ, **(env or {})))
     if "--keep" in args:
@@ -194,8 +292,8 @@ def case_file(tmp, lines):
     return str(tmp / "cases")
 
 
-def run_then(name, doc, compare, env=None, cflags=()):
+def run_then(name, doc, compare, env=None, cflags=(), records=False):   # namecheck: ok cflags, as object_flags
     """run() `name`.c, then `compare()` (the failures it found); the exit code, 0 only if both passed.
     Help and `--where` print and compare nothing."""
-    rc = run(name, doc, env, cflags)
-    return 0 if rc is None else rc or int(bool(compare()))
+    code = run(name, doc, env, cflags, records)
+    return 0 if code is None else code or int(bool(compare()))
