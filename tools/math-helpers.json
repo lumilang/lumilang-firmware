@@ -9,7 +9,6 @@
    "path_keep": {"helpers": ["__gtsf2"], "types": ["float"], "date": "2026-11-09", "issue": "#3964"},
    "path_read": {"helpers": ["__divsf3", "__gesf2", "__ltsf2", "__mulsf3", "__subsf3"], "types": ["float"], "date": "2026-11-09", "issue": "#3964"},
    "at_pos": {"helpers": ["__adddf3", "__gedf2", "__gtdf2", "__ledf2", "__muldf3", "__unorddf2"], "types": ["double"], "date": "2026-11-07", "issue": "#3964"},
-   "bind_changed": {"helpers": ["__divsf3", "__extendsfdf2", "__floatsisf"], "types": ["double", "float"], "date": "2026-11-08", "issue": "#3964"},
    "bound_range_of": {"helpers": ["__subdf3"], "types": ["double"], "date": "2026-11-07", "issue": "#3964"},
    "bound_value": {"helpers": ["__floatsidf"], "types": ["double"], "date": "2026-11-07", "issue": "#3964"},
    "build_line_rotate": {"helpers": ["__extendsfdf2", "__truncdfsf2"], "types": ["double"], "date": "2026-11-07", "issue": "#3964"},
@@ -123,7 +122,6 @@
   "esp32s3": {
    "path_read": {"helpers": ["__divsf3"], "types": ["float"], "date": "2026-11-09", "issue": "#3964"},
    "at_pos": {"helpers": ["__adddf3", "__gedf2", "__gtdf2", "__ledf2", "__muldf3", "__unorddf2"], "types": ["double"], "date": "2026-11-07", "issue": "#3964"},
-   "bind_changed": {"helpers": ["__divsf3", "__extendsfdf2"], "types": ["double", "float"], "date": "2026-11-08", "issue": "#3964"},
    "bound_range_of": {"helpers": ["__subdf3"], "types": ["double"], "date": "2026-11-07", "issue": "#3964"},
    "bound_value$isra$0": {"helpers": ["__floatsidf"], "types": ["double"], "date": "2026-11-07", "issue": "#3964"},
    "build_line_rotate": {"helpers": ["__extendsfdf2", "__truncdfsf2"], "types": ["double"], "date": "2026-11-07", "issue": "#3964"},
@@ -217,7 +215,6 @@
   },
   "esp32p4": {
    "at_pos": {"helpers": ["__adddf3", "__gedf2", "__gtdf2", "__ledf2", "__muldf3", "__unorddf2"], "types": ["double"], "date": "2026-11-07", "issue": "#3964"},
-   "bind_changed": {"helpers": ["__extendsfdf2"], "types": ["double"], "date": "2026-11-08", "issue": "#3964"},
    "bound_range_of": {"helpers": ["__subdf3"], "types": ["double"], "date": "2026-11-07", "issue": "#3964"},
    "bound_value": {"helpers": ["__floatsidf"], "types": ["double"], "date": "2026-11-07", "issue": "#3964"},
    "build_line_rotate": {"helpers": ["__extendsfdf2", "__truncdfsf2"], "types": ["double"], "date": "2026-11-07", "issue": "#3964"},
@@ -305,7 +302,6 @@
   "esp32s3-4mb": {
    "path_read": {"helpers": ["__divsf3"], "types": ["float"], "date": "2026-11-09", "issue": "#3964"},
    "at_pos": {"helpers": ["__adddf3", "__gedf2", "__gtdf2", "__ledf2", "__muldf3", "__unorddf2"], "types": ["double"], "date": "2026-11-07", "issue": "#3964"},
-   "bind_changed": {"helpers": ["__divsf3", "__extendsfdf2"], "types": ["double", "float"], "date": "2026-11-08", "issue": "#3964"},
    "bound_range_of": {"helpers": ["__subdf3"], "types": ["double"], "date": "2026-11-07", "issue": "#3964"},
    "bound_value$isra$0": {"helpers": ["__floatsidf"], "types": ["double"], "date": "2026-11-07", "issue": "#3964"},
    "build_line_rotate": {"helpers": ["__extendsfdf2", "__truncdfsf2"], "types": ["double"], "date": "2026-11-07", "issue": "#3964"},
@@ -400,7 +396,6 @@
   "esp32s3-4mb-quad": {
    "path_read": {"helpers": ["__divsf3"], "types": ["float"], "date": "2026-11-09", "issue": "#3964"},
    "at_pos": {"helpers": ["__adddf3", "__gedf2", "__gtdf2", "__ledf2", "__muldf3", "__unorddf2"], "types": ["double"], "date": "2026-11-07", "issue": "#3964"},
-   "bind_changed": {"helpers": ["__divsf3", "__extendsfdf2"], "types": ["double", "float"], "date": "2026-11-08", "issue": "#3964"},
    "bound_range_of": {"helpers": ["__subdf3"], "types": ["double"], "date": "2026-11-07", "issue": "#3964"},
    "bound_value$isra$0": {"helpers": ["__floatsidf"], "types": ["double"], "date": "2026-11-07", "issue": "#3964"},
    "build_line_rotate": {"helpers": ["__extendsfdf2", "__truncdfsf2"], "types": ["double"], "date": "2026-11-07", "issue": "#3964"},
@@ -495,7 +490,6 @@
   "esp32-4mb": {
    "path_read": {"helpers": ["__divsf3"], "types": ["float"], "date": "2026-11-09", "issue": "#3964"},
    "at_pos": {"helpers": ["__adddf3", "__gedf2", "__gtdf2", "__ledf2", "__muldf3", "__unorddf2"], "types": ["double"], "date": "2026-11-07", "issue": "#3964"},
-   "bind_changed": {"helpers": ["__divsf3", "__extendsfdf2"], "types": ["double", "float"], "date": "2026-11-08", "issue": "#3964"},
    "bound_range_of": {"helpers": ["__subdf3"], "types": ["double"], "date": "2026-11-07", "issue": "#3964"},
    "bound_value$isra$0": {"helpers": ["__floatsidf"], "types": ["double"], "date": "2026-11-07", "issue": "#3964"},
    "build_line_rotate": {"helpers": ["__extendsfdf2", "__truncdfsf2"], "types": ["double"], "date": "2026-11-07", "issue": "#3964"},

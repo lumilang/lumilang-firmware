@@ -237,8 +237,7 @@ def object_flags(cflags, records=False):   # namecheck: ok cflags is the compile
     if records:
         return [*flags, "-DLUMILANG_RECORDS=1", LISTED, *(f"-I{path}" for path in INCLUDES if path.name != "lvmock"),
                 f"-I{harness.lwjson_dir()}", f"-I{harness.mdi_dir()}", *harness.lv_flags()]
-    # LUMILANG_RECORDS=0: these tests prove the object path, and lumilang.c refuses records against the fake LVGL
-    return [*flags, "-DLUMILANG_RECORDS=0", *(f"-I{path}" for path in INCLUDES), f"-I{harness.lwjson_dir()}"]
+    return [*flags, *(f"-I{path}" for path in INCLUDES), f"-I{harness.lwjson_dir()}"]
 
 
 def run(name, doc, env=None, cflags=(), records=False):   # namecheck: ok cflags, as object_flags

@@ -18,7 +18,6 @@ lumilang/engine/lumilang_build.inc	build_self	lv_obj_remove_flag	1	yes
 lumilang/engine/lumilang_build.inc	build_text	lv_obj_add_flag	1	yes
 lumilang/engine/lumilang_build.inc	container_defaults	lv_obj_remove_flag	1	yes
 lumilang/engine/lumilang_build.inc	percent_hide	lv_obj_has_flag	1	yes
-lumilang/engine/lumilang_build.inc	runs_host_ok	lv_obj_has_flag	1	yes
 lumilang/engine/lumilang_build.inc	set_clip_flag	lv_obj_add_flag	1	yes
 lumilang/engine/lumilang_build.inc	share_hidden	lv_obj_add_flag	1	yes
 lumilang/engine/lumilang_build.inc	share_hidden	lv_obj_remove_flag	1	yes
@@ -38,7 +37,6 @@ lumilang/engine/lumilang_hit.inc	hit_items_attach	lv_obj_add_flag	1	yes
 lumilang/engine/lumilang_image.inc	image_placeholder	lv_obj_remove_flag	1	yes
 lumilang/engine/lumilang_ink.inc	ink_set_hidden	lv_obj_add_flag	1	yes
 lumilang/engine/lumilang_ink.inc	ink_set_hidden	lv_obj_remove_flag	1	yes
-lumilang/engine/lumilang_ink.inc	subtree_ink	lv_obj_has_flag	2	yes
 lumilang/engine/lumilang_input.inc	build_input	lv_obj_add_flag	1	yes
 lumilang/engine/lumilang_input.inc	keyboard_show	lv_obj_add_flag	2	yes
 lumilang/engine/lumilang_input.inc	keyboard_show	lv_obj_remove_flag	2	yes
@@ -60,7 +58,6 @@ lumilang/engine/lumilang_screen.inc	restore_one	lv_obj_has_flag	1	yes
 lumilang/engine/lumilang_slider.inc	slider_follow	lv_obj_has_flag	1	yes
 lumilang/engine/lumilang_style.inc	plain_reach	lv_obj_has_flag	1	yes
 lumilang/engine/lumilang_style.inc	style_ground	lv_obj_remove_flag	1	yes
-lumilang/engine/lumilang_text.inc	runs_draw	lv_obj_has_flag	1	yes
 lumilang/engine/lumilang_tree_island.inc	tree_root_hook	lv_obj_add_flag	3	no
 lumilang/engine/lumilang_tree_island.inc	tree_root_hook	lv_obj_remove_flag	1	no
 lumilang/engine/lumilang_tree_island.inc	tree_unhook	lv_obj_remove_flag	1	no
