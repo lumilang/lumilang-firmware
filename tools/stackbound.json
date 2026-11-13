@@ -580,11 +580,6 @@
       "bytes": 80,
       "why": "a moved record's subtree, LUMILANG_MAX_DEPTH levels."
     },
-    "lumilang.c:tree_ink": {
-      "depth": 14,
-      "bytes": 48,
-      "why": "what a hidden flip's subtree paints (tree_record_flipped), LUMILANG_MAX_DEPTH levels."
-    },
     "lumilang.c:tlook_opa_from": {
       "depth": 14,
       "bytes": 32,
