@@ -336,6 +336,8 @@ def check(scn, path):
                 raise Refused(f"{path}: step {n} ({st.get('name')}) drags "
                               f"from nowhere - name a `target:` or give both "
                               f"`x:` and `y:`")
+        if "document_room" in (st.get("expect") or {}):
+            document_room(st["expect"]["document_room"])
         unknown = set(st.get("expect") or {}) - KNOWN_EXPECT
         if unknown:
             raise Refused(
@@ -477,17 +479,26 @@ LUMINODE_HEAP_RESERVE = int(re.search(r"#define LUMINODE_HEAP_RESERVE (\d+)u",
                                    (ROOT / "lumilang" / "include" / "luminode.h").read_text()).group(1))
 
 
+def document_room(board):
+    """@req CAP-6: the bytes luminode_mem() draws documents from on `board`, its PSRAM (lumilang_port_esp.c caps_of)."""
+    found = re.search(r"^\s*psram_mb:\s*(\d+)", (ROOT / "boards" / f"{board}.yml").read_text(), re.M)
+    if not found or not int(found[1]):
+        raise Refused(f"boards/{board}.yml states no PSRAM: there documents live in internal RAM, whose room no file states")
+    return int(found[1]) << 20
+
+
 def roomed(step, want):
     """@req CAP-6: records live in the heap luminode_mem() draws on, not LVGL's pool: none refused, and what the heap holds
     here, documents included, fits the board's room with the reserve kept."""
     if "document_room" not in want:
         return []
-    print(f"     heap {step['heap_used']} B held, {step.get('heap_refused')} refused; room {want['document_room']} B less "
-          f"the {LUMINODE_HEAP_RESERVE} B reserve")
+    room = document_room(want["document_room"])
+    print(f"     heap {step['heap_used']} B held, {step.get('heap_refused')} refused; {want['document_room']}'s room {room} B "
+          f"less the {LUMINODE_HEAP_RESERVE} B reserve")
     bad = [f"{step['heap_refused']} allocation(s) refused where documents live; a build that met one is refused whole"]\
         if step.get("heap_refused") else []
-    if step["heap_used"] + LUMINODE_HEAP_RESERVE > want["document_room"]:
-        bad.append(f"the heap holds {step['heap_used']} B, more than the board's {want['document_room']} B room for "
+    if step["heap_used"] + LUMINODE_HEAP_RESERVE > room:
+        bad.append(f"the heap holds {step['heap_used']} B, more than {want['document_room']}'s {room} B room for "
                    f"documents less the {LUMINODE_HEAP_RESERVE} B reserve")
     return bad
 
