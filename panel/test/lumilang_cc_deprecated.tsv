@@ -26,7 +26,7 @@ lumilang/engine/lumilang_drag.inc	apply_drag	lv_obj_remove_flag	2	yes
 lumilang/engine/lumilang_drag.inc	chain_give	lv_obj_add_flag	2	yes
 lumilang/engine/lumilang_drag.inc	chain_take	lv_obj_has_flag	2	yes
 lumilang/engine/lumilang_drag.inc	chain_take	lv_obj_remove_flag	1	yes
-lumilang/engine/lumilang_dump.c	dump_node_body	lv_obj_has_flag	3	yes
+lumilang/engine/lumilang_dump.c	dump_node_body	lv_obj_has_flag	4	yes
 lumilang/engine/lumilang_dump.c	dump_node_skip	lv_obj_has_flag	1	yes
 lumilang/engine/lumilang_dump.c	scroll_of	lv_obj_has_flag	1	yes
 lumilang/engine/lumilang_focus.inc	focus_join	lv_obj_remove_flag	1	yes
