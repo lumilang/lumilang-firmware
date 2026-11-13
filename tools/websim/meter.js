@@ -1,8 +1,8 @@
 /* Per call, scope and widget counts from a wasmmeter.py module. @req MEA-3 */
 
-// Must match names in wasmmeter.py's DEFAULT_SCOPES.
-const DRAW = "lv_obj_redraw";
-const WIDGET = "widget_text";
+// Must match wasmmeter.py's DEFAULT_SCOPES and RECORDS_SCOPES: a draw scope and the scope naming its @@W line, one arg.
+const ROW_OF_DRAW = { lv_obj_redraw: "widget_text", tree_draw: "tree_dump_fields" };
+const ROWS = new Set(Object.values(ROW_OF_DRAW));
 
 /** null for an unmetered module; pass it to wasi.js's run()/resident(). */
 export function createMeter(module) {
@@ -10,7 +10,7 @@ export function createMeter(module) {
   if (!sec.length) return null;
   const names = new TextDecoder().decode(sec[0]).split("\n");
   let count = null;
-  let base, stack, depth, scopes, draws, order;
+  let base, stack, depth, scopes, draws, order, rows, drawn;
   const now = () => (count ? Number(count.value) : 0);
 
   const reset = () => {
@@ -20,30 +20,41 @@ export function createMeter(module) {
     scopes = Object.fromEntries(names.map((n) => [n, 0]));
     draws = new Map();
     order = [];
+    rows = 0;
+    drawn = 0;
   };
   reset();
 
   const enter = (id, arg) => {
     depth[id]++;
     stack.push({ id, arg, t0: now(), inner: 0 });
-    if (names[id] === WIDGET) order.push(arg);
+    // A row asked for inside another (a records screen's text reads its records' rows) is no @@W line of its own.
+    if (ROWS.has(names[id]) && rows++ === 0) order.push(`${names[id]}:${arg}`);
   };
   const leave = (id) => {
     const f = stack.pop();
     const span = now() - f.t0;
     if (--depth[id] === 0) scopes[names[id]] += span;
-    if (names[id] !== DRAW) return;
-    draws.set(f.arg, (draws.get(f.arg) || 0) + span - f.inner);
-    for (let i = stack.length - 1; i >= 0; i--) {
-      if (names[stack[i].id] === DRAW) { stack[i].inner += span; break; }
+    if (ROWS.has(names[id])) rows--;
+    const row = ROW_OF_DRAW[names[id]];
+    if (!row) return;
+    const key = `${row}:${f.arg}`;
+    draws.set(key, (draws.get(key) || 0) + span - f.inner);
+    let enclosed = false;
+    for (let frame = stack.length - 1; frame >= 0 && !enclosed; frame--) {
+      enclosed = Boolean(ROW_OF_DRAW[names[stack[frame].id]]);
+      if (enclosed) stack[frame].inner += span;
     }
+    if (!enclosed) drawn += span;
   };
 
-  // widgets[i].node indexes the tree dump's @@W lines, -1 for none.
+  // widgets[i].node indexes the tree dump's @@W lines, -1 for none; obj is an object's address or a record's index;
+  // drawn: the outermost draws of either kind, which the widgets' draws sum to.
   const read = () => ({
     total: now() - base,
     scopes: { ...scopes },
-    widgets: [...draws].map(([obj, draw]) => ({ obj, draw, node: order.indexOf(obj) })),
+    drawn,
+    widgets: [...draws].map(([key, draw]) => ({ obj: Number(key.split(":")[1]), draw, node: order.indexOf(key) })),
   });
 
   return {
