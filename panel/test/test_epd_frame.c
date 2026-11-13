@@ -366,7 +366,7 @@ static void check_reductions(lv_display_t *d, lv_obj_t *scr)
     lv_refr_now(d);
 }
 
-/* Hazard: no key of a document sets a letter or line space, so only this tells a text's or a label record's two apart. @req UI-7 */
+/* Hazard: no document key sets a letter or line space; a text takes its parent's, a label record none (DEC-264). @req UI-7 */
 static void check_text_spacing(lv_obj_t *screen)
 {
     enum { LETTER = 3, LINE = 11 };
@@ -387,13 +387,19 @@ static void check_text_spacing(lv_obj_t *screen)
     expect(lv_obj_get_width(text) == size.x && lv_obj_get_height(text) == size.y,
            "a text is as wide as its letter space and as high as its line space make it");
     expect(swapped.x != size.x && swapped.y != size.y, "which the two spaces swapped do not make it (the check can fail)");
+    lv_text_get_size(&swapped, lines, font, 0, 0, LV_COORD_MAX, LV_TEXT_FLAG_NONE);
+    expect(swapped.x != size.x, "which a text in a plain parent is not (the record check below can fail)");
     lumilang_report_t report;
-    lv_area_t area;
+    lv_area_t area, plain_area;
     bool drawn = lumilang_load_into(holder, document, NULL, &report) == LUMILANG_OK && lumilang_tree_find_debug("run", 3, &area);
     expect(drawn, "a row of plain labels draws each as a label record");
-    lv_text_get_size(&size, "spaced", font, LETTER, LINE, LV_COORD_MAX, LV_TEXT_FLAG_NONE);
-    expect(drawn && lv_area_get_width(&area) == size.x, "a label record is as wide as its parent's letter space makes it");
     lv_obj_delete(holder);
+    lv_obj_t *plain = lv_obj_create(screen);
+    lv_obj_remove_style_all(plain);
+    drawn = drawn && lumilang_load_into(plain, document, NULL, &report) == LUMILANG_OK && lumilang_tree_find_debug("run", 3, &plain_area);
+    expect(drawn && lv_area_get_width(&area) == lv_area_get_width(&plain_area) && lv_area_get_height(&area) == lv_area_get_height(&plain_area),
+           "a label record is as big in a spaced parent as in a plain one: its glyph advances, no letter space");
+    lv_obj_delete(plain);
 }
 
 /* --- a tri-colour SSD1683: RGB565 drawn by LVGL, three inks, two planes (HW-46, UI-102) --- */
