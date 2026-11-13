@@ -20,7 +20,8 @@ ENGINE = ROOT / "lumilang" / "engine"
 NUMBER, VALUE, SCOPE, LUMILANG = (ENGINE / name for name in ("lumilang_value_number.inc", "lumilang_value.inc", "lumilang_scope.inc",
                                                          "lumilang.c"))
 PYTHON, MATH = ENGINE / "lumilang_python.inc", ENGINE / "lumilang_math.h"
-BUILD, TREE_READ = ENGINE / "lumilang_build.inc", ENGINE / "lumilang_tree_read.inc"
+BUILD, TREE_READ, TREE_BUILD = (ENGINE / name for name in ("lumilang_build.inc", "lumilang_tree_read.inc",
+                                                           "lumilang_tree_build.inc"))
 INPUT, KEYS = ENGINE / "lumilang_input.inc", ENGINE / "lumilang_keyboard_math.h"
 DRAG, TREE_INPUT = ENGINE / "lumilang_drag.inc", ENGINE / "lumilang_tree_input.inc"
 LOCAL, SET, KINDS = ENGINE / "lumilang_local.inc", ENGINE / "lumilang_set.inc", ENGINE / "lumilang_tree_kinds.inc"
@@ -33,10 +34,192 @@ REPORT, DISPLAY = ENGINE / "lumilang_report.inc", ENGINE / "lumilang_display.inc
 SHAPES, SCENE = ENGINE / "lumilang_shapes.inc", ENGINE / "lumilang_scene3d.inc"
 MOTION, PROPERTY, TREE_DOCUMENT = (ENGINE / name for name in ("lumilang_motion.inc", "lumilang_prop.inc",
                                                                 "lumilang_tree_document.inc"))
+LINE_DRAW, LINE_GEOM, FLOW = (ENGINE / name for name in ("lumilang_line_draw.inc", "lumilang_line_geom.inc", "lumilang_flow.inc"))
+ROUTE, TREE_ROUTE, TREE_DUMP, TREE_LAYOUT = (ENGINE / name for name in ("lumilang_route.inc", "lumilang_tree_route.inc",
+                                                                     "lumilang_tree_dump.inc", "lumilang_tree_layout.inc"))
 LUMILANG_CC = ROOT / "panel" / "test" / "lumilang_cc.py"   # namecheck: ok the module lumilang_cc.py, by its name
 
 # driver: [(claim, the text its FAIL line carries (a final newline: the line ends there), [(file, old, new), ...])]
 MUTATIONS = {
+    "test_lumilang_action": [
+        ('two points is one segment', 'two points is one segment', [
+            (LINE_DRAW, '    uint8_t segs = ld->closed ? ld->n : ld->n - 1;',
+             '    uint8_t segs = ld->closed ? ld->n : ld->n - 2;'),
+        ]),
+        ('the first point is 0%,50% of a 40x10 box: (0,5)', 'the first point is 0%,50% of a 40x10 box: (0,5)', [
+            (LINE_DRAW, '        lv_value_precise_t x1 = start->x + area->x1, y1 = start->y + area->y1;',
+             '        lv_value_precise_t x1 = start->x + area->x1, y1 = start->y + area->y1 - (segment ? 0 : 4);'),
+        ]),
+        ('the second is 100%,50%: (40,5)', 'the second is 100%,50%: (40,5)', [
+            (LINE_DRAW, '        lv_value_precise_t x2 = end->x + area->x1, y2 = end->y + area->y1;',
+             '        lv_value_precise_t x2 = end->x + area->x1, y2 = end->y + area->y1 - (segment + 1 < segs ? 0 : 4);'),
+        ]),
+        ('the default stroke width is 2px, unstyled', 'the default stroke width is 2px, unstyled', [
+            (BUILD, '    line->width = LUMILANG_PX(2);',
+             '    line->width = LUMILANG_PX(3);'),
+        ]),
+        ('three points is two segments', 'three points is two segments', [
+            (LINE_DRAW, '    uint8_t segs = ld->closed ? ld->n : ld->n - 1;',
+             '    uint8_t segs = ld->closed ? ld->n : ld->n > 2 ? ld->n - 2 : ld->n - 1;'),
+        ]),
+        ('line_w reaches the second segment too, not only the first', 'line_w reaches the second segment too, not only the first', [
+            (LINE_DRAW, '                 track, opacity, ld->width, true, NULL);',
+             '                 track, opacity, segment ? LUMILANG_PX(2) : ld->width, true, NULL);'),
+        ]),
+        ('one point is not a line, drawn or not', 'one point is not a line, drawn or not', [
+            (BUILD, '    if (n < 2) {\n        LUMILOG(W, 24, "line has fewer than 2 points; nothing to draw");\n        c->rep->ignored_props++;',
+             '    if (n < 1) {\n        LUMILOG(W, 24, "line has fewer than 2 points; nothing to draw");\n        c->rep->ignored_props++;'),
+            (LINE_DRAW, '    uint8_t segs = ld->closed ? ld->n : ld->n - 1;',
+             '    uint8_t segs = ld->closed || ld->n == 1 ? ld->n : ld->n - 1;'),
+            (LINE_DRAW, '    if (ld->n < 2 || !line_in_pass(ld, layer, area) || opacity <= LV_OPA_MIN) return;',
+             '    if (ld->n < 1 || !line_in_pass(ld, layer, area) || opacity <= LV_OPA_MIN) return;'),
+        ]),
+        ('and is reported the same way', 'and is reported the same way', [
+            (BUILD, '    if (n < 2) {\n        LUMILOG(W, 24, "line has fewer than 2 points; nothing to draw");\n        c->rep->ignored_props++;',
+             '    if (n < 2) {\n        LUMILOG(W, 24, "line has fewer than 2 points; nothing to draw");'),
+        ]),
+        ('an unclipped 3-point polygon fills in spans, no triangle draw', 'an unclipped 3-point polygon fills in spans, no triangle draw', [
+            (LINE_DRAW, '    rast_fill(layer, fx, n, color, opa, snap, clip, 0);',
+             '    if (clip) rast_fill(layer, fx, n, color, opa, snap, clip, 0);'),
+        ]),
+        ('a clipped 3-point polygon fills in spans too', 'a clipped 3-point polygon fills in spans too', [
+            (LINE_DRAW, '    rast_fill(layer, fx, n, color, opa, snap, clip, 0);',
+             '    if (!clip) rast_fill(layer, fx, n, color, opa, snap, clip, 0);'),
+        ]),
+        ('a 4-point polygon fills one span per row of its 40px box', 'a 4-point polygon fills one span per row of its 40px box', [
+            (LINE_DRAW, '    for (uint8_t i = 0; i < n; i++) fx[i] = (rast_pt_t) { (int32_t) pt[i].x * RAST_PX, (int32_t) pt[i].y * RAST_PX };',
+             '    for (uint8_t i = 0; i < n; i++) fx[i] = (rast_pt_t) { (int32_t) pt[i].x * RAST_PX, (int32_t) pt[i].y * RAST_PX - (n == 4 ? i / 2 * RAST_PX : 0) };'),
+        ]),
+        ('a zero-area 3-point polygon draws nothing', 'a zero-area 3-point polygon draws nothing', [
+            (LINE_DRAW, '    rast_fill(layer, fx, n, color, opa, snap, clip, 0);',
+             '    if (n == 3) fx[1].x += 8 * RAST_PX;\n    rast_fill(layer, fx, n, color, opa, snap, clip, 0);'),
+        ]),
+        ("moved to (200,80), the first point is the object's position plus its own local (0,5)", "moved to (200,80), the first point is the object's position plus its own local (0,5)", [
+            (LINE_DRAW, '        lv_value_precise_t x1 = start->x + area->x1, y1 = start->y + area->y1;',
+             '        lv_value_precise_t x1 = start->x + (segment ? area->x1 : 0), y1 = start->y + (segment ? area->y1 : 0);'),
+        ]),
+        ('and the second is the position plus (40,5)', 'and the second is the position plus (40,5)', [
+            (LINE_DRAW, '        lv_value_precise_t x2 = end->x + area->x1, y2 = end->y + area->y1;',
+             '        lv_value_precise_t x2 = end->x, y2 = end->y;'),
+        ]),
+        ('halfway by length is 40 along the 60-unit leg, not the vertex', 'halfway by length is 40 along the 60-unit leg, not the vertex', [
+            (FLOW, '    double along = loops + (double) particle / count;',
+             '    double along = loops + (double) particle / (count + 1);'),
+        ]),
+        ('the connector takes no flex cell', 'the connector takes no flex cell', [
+            (TREE_LAYOUT, 'static bool tree_placed(const tree_node_t *r) { return tree_shown(r) && !tree_routed(r); }',
+             'static bool tree_placed(const tree_node_t *r) { return tree_shown(r); }'),
+        ]),
+        ('one line is routed', 'one line is routed\n', [
+            (ROUTE, '    if (fp == s_rt->fp) return s_rt->n;',
+             '    if (fp == s_rt->fp) return 0;'),
+            (ROUTE, '    for (line_draw_t *ld = s_route_head; ld; ld = ld->x->r_next) route_take(ld);\n    return s_rt->n;',
+             '    for (line_draw_t *ld = s_route_head; ld; ld = ld->x->r_next) route_take(ld);\n    return 0;'),
+        ]),
+        ("the route leaves a's east side centre (40,10)", "the route leaves a's east side centre (40,10)", [
+            (ROUTE, '        ld->pt[k].x = (lv_value_precise_t) (r->pt[k].x - a.x1);',
+             '        ld->pt[k].x = (lv_value_precise_t) (r->pt[k].x - a.x1 - (k ? 0 : 20));'),
+        ]),
+        ("and arrives at b's west side centre (0,10)", "and arrives at b's west side centre (0,10)", [
+            (ROUTE, '        ld->pt[k].x = (lv_value_precise_t) (r->pt[k].x - a.x1);',
+             '        ld->pt[k].x = (lv_value_precise_t) (r->pt[k].x - a.x1 + (k + 1 < n ? 0 : 20));'),
+        ]),
+        ('no side ran out of room', 'no side ran out of room', [
+            (ROUTE, '    int n = s_rt->out.n_findings;',
+             '    int n = s_rt->out.n_findings + 1;'),
+        ]),
+        ('and that route is dropped, not drawn', 'and that route is dropped, not drawn', [
+            (TREE_ROUTE, '    return found == TREE_NONE ? NULL : (lv_obj_t *) (uintptr_t) (found + 1u);',
+             '    return (lv_obj_t *) (uintptr_t) ((found == TREE_NONE ? 0u : found) + 1u);'),
+        ]),
+        ('the oldest sample is at the left edge, 0 at the bottom', 'the oldest sample is at the left edge, 0 at the bottom', [
+            (LINE_GEOM, '        ld->pt[i].y = (lv_value_precise_t) (h - (int32_t) ((int64_t) (v - ld->x->trend_min) * h / range));',
+             '        ld->pt[i].y = (lv_value_precise_t) ((i ? h : 0) - (int32_t) ((int64_t) (v - ld->x->trend_min) * h / range));'),
+        ]),
+        ('and the newest is at the right edge, still at the bottom', 'and the newest is at the right edge, still at the bottom', [
+            (LINE_GEOM, '        ld->pt[i].x = (lv_value_precise_t) (i * w / (ld->x->trend_count - 1));',
+             '        ld->pt[i].x = (lv_value_precise_t) (i * w / ld->x->trend_count);'),
+        ]),
+        ('its oldest sample is at the top too - seeded, not spiking from zero', 'its oldest sample is at the top too - seeded, not spiking from zero', [
+            (BUILD, '    for (int32_t index = 0; index < count; index++) ld->trend_val[index] = first_reading;',
+             '    for (int32_t index = 0; index < count; index++) ld->trend_val[index] = index ? first_reading : range.min;'),
+        ]),
+        ('and so is its newest', 'and so is its newest', [
+            (BUILD, '    for (int32_t index = 0; index < count; index++) ld->trend_val[index] = first_reading;',
+             '    for (int32_t index = 0; index < count; index++) ld->trend_val[index] = index + 1 < count ? first_reading : range.min;'),
+        ]),
+        ("a button's `on.tap` verb is read back off the widget", "a button's `on.tap` verb is read back off the widget", [
+            (TREE_DUMP, '    row->tap = tree_verb_text(&c, lumiv_get(P(&c, node, LUMIK_ON), LUMIK_TAP), tap, sizeof tap);',
+             '    row->tap = tree_verb_text(&c, lumiv_get(P(&c, node, LUMIK_ON), LUMIK_HOLD), tap, sizeof tap);'),
+        ]),
+        ("a slider's `on.change` verb is read back off the widget", "a slider's `on.change` verb is read back off the widget", [
+            (TREE_DUMP, '    row->change = tree_verb_text(&c, lumiv_get(P(&c, node, LUMIK_ON), LUMIK_CHANGE), change, sizeof change);',
+             '    row->change = tree_verb_text(&c, lumiv_get(P(&c, node, LUMIK_ON), LUMIK_TAP), change, sizeof change);'),
+        ]),
+        ('an `on.hold` verb is read back off the widget', 'an `on.hold` verb is read back off the widget', [
+            (TREE_DUMP, '    row->hold = tree_verb_text(&c, lumiv_get(P(&c, node, LUMIK_ON), LUMIK_HOLD), hold, sizeof hold);',
+             '    row->hold = tree_verb_text(&c, lumiv_get(P(&c, node, LUMIK_ON), LUMIK_TAP), hold, sizeof hold);'),
+        ]),
+        ('a node with no action carries no tap verb', 'a node with no action carries no tap verb', [
+            (TREE_DUMP, '    row->tap = tree_verb_text(&c, lumiv_get(P(&c, node, LUMIK_ON), LUMIK_TAP), tap, sizeof tap);',
+             '    row->tap = tree_verb_text(&c, lumiv_get(P(&c, node, LUMIK_ON), LUMIK_TAP), tap, sizeof tap);\n    if (!row->tap) row->tap = "stray";'),
+        ]),
+        ("a node's `note` is read back off the widget", "a node's `note` is read back off the widget", [
+            (TREE_DUMP, '    row->note = tree_dump_note(&c, node);',
+             '    row->note = tree_dump_note(&c, node) ? "stray" : NULL;'),
+        ]),
+        ('and carries no note at all', 'and carries no note at all', [
+            (TREE_DUMP, '    return length ? name_of(c, note) : NULL;',
+             '    return length || lumiv_is_str(note) ? name_of(c, note) : NULL;'),
+        ]),
+        ('a `nav` target arrives at the reader as `nav.<target>`', 'a `nav` target arrives at the reader as `nav.<target>`', [
+            (ACTION, '        const char *verb = names_printf(c->names, "nav.%.*s", (int) len, sp);',
+             '        const char *verb = names_printf(c->names, "%.*s", (int) len, sp);'),
+        ]),
+        ('and without `components` a leading slash is part of it', 'and without `components` a leading slash is part of it', [
+            (ACTION, '    return !c->scopes->rewrites || (!s && !slash);',
+             '    (void) c;\n    return !s && !slash;'),
+        ]),
+        ("and carries the state's verb, not the binding", "and carries the state's verb, not the binding", [
+            (ACTION, '    lumiv_t named = bound(context, emit);',
+             '    lumiv_t named = emit;'),
+        ]),
+        ('a node with a tap verb is made clickable', 'a node with a tap verb is made clickable', [
+            (TREE_DUMP, '    row->clickable = tree_takes_press(r) || row->drag',
+             '    row->clickable = (tree_takes_press(r) && r->kind == TK_SLIDER) || row->drag'),
+        ]),
+        ('it is built checked exactly when its binding is true', 'it is built checked exactly when its binding is true', [
+            (TREE_DUMP, '    row->checked = (r->state & TST_CHECKED) != 0;',
+             '    row->checked = (r->state & TST_CHECKED) == 0;'),
+        ]),
+        ('and `cols` on a col is reported by build()', 'and `cols` on a col is reported by build()', [
+            (BUILD, '        LUMILOG(W, 34, "\'columns\' on a %.*s is not read here; it is a row\'s",\n                 (int) tlen, tname);\n        c->rep->ignored_props++;',
+             '        LUMILOG(W, 34, "\'columns\' on a %.*s is not read here; it is a row\'s",\n                 (int) tlen, tname);'),
+        ]),
+        ('and `span` outside a grid is reported by build()', 'and `span` outside a grid is reported by build()', [
+            (BUILD, '"col" : "non-container");\n    c->rep->ignored_props++;\n}',
+             '"col" : "non-container");\n    (void) c;\n}'),
+        ]),
+        ('the simplified rail still starts where the route starts',
+         'the simplified rail still starts where the route starts', [
+            (ROUTE, '        ld->pt[k].x = (lv_value_precise_t) (r->pt[k].x - a.x1);',
+             '        ld->pt[k].x = (lv_value_precise_t) (r->pt[k].x - a.x1 - (k ? 0 : 20));'),
+        ]),
+        ('and still ends where it ends', 'and still ends where it ends', [
+            (ROUTE, '        ld->pt[k].x = (lv_value_precise_t) (r->pt[k].x - a.x1);',
+             '        ld->pt[k].x = (lv_value_precise_t) (r->pt[k].x - a.x1 + (k + 1 < n ? 0 : 20));'),
+        ]),
+        ("and it is the object's ONE callback, so no repeat was registered",
+         "and it is the object's ONE callback, so no repeat was registered", [
+            (TREE_INPUT, '        tree_fire(c, pressed, LUMIK_HOLD);\n',
+             '        tree_fire(c, pressed, LUMIK_HOLD);\n        tree_fire(c, pressed, LUMIK_HOLD);\n'),
+        ]),
+        ('and that is not counted: a key the state does not hold keeps the default quietly',
+         'and that is not counted: a key the state does not hold keeps the default quietly', [
+            (TREE_BUILD, '    if (tree_action_fires(lumiv_get(on, LUMIK_TAP))) r->flags |= TF_TAP;     /* values: a `set` to write or a verb to report */',
+             '    if (tree_action_fires(lumiv_get(on, LUMIK_TAP)) && (action_verb(c, NULL, lumiv_get(on, LUMIK_TAP)) || true)) r->flags |= TF_TAP;     /* values: a `set` to write or a verb to report */'),
+        ]),
+    ],
     "test_lumilang_expr": [
         ("arithmetic", "1+2 = 3", [(NUMBER, "return number_hold(a + b);", "return number_hold(a - b);")]),
         ("+ - * / are IEEE single", "IEEE single on 40,000", [

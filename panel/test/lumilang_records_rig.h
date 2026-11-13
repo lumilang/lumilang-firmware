@@ -32,6 +32,8 @@ void rig_screen_replace(void);
  * record rows a document loaded into it shows (0: none). */
 void *rig_pane(bool on_top);
 int rig_rows_in(void *pane);
+/* `pane` deleted with what it holds, as a sheet's container goes. */
+void rig_pane_delete(void *pane);
 /* As rig_record(), among the records `pane` draws; a NULL pane is the screen's then the top layer's. */
 bool rig_record_in(void *pane, const char *id, lumilang_dump_record_t *row);
 /* The screen up, as an address to compare; how many objects it holds; the texts the dump reads off LumiLang's own text
@@ -70,6 +72,8 @@ void rig_sweep_to(int index, int32_t value);
 /* The value a bar on `min`..`max` shows, read off its drawn fill (the theme's accent along its middle row, a whole
  * number of pixels, SPEC "Range and reading") to the nearest whole number; -1 when it is not shown. */
 int32_t rig_bar(const char *id, int32_t min, int32_t max);
+/* The colour (RGB565) the last frame drew at (`x`, `y`) of the display; 0 off the display. */
+uint16_t rig_pixel(int32_t x, int32_t y);
 
 /* The world every test boots: 480 x 320 at 150 dpi, a rectangle with no insets, scale 1. */
 static inline void world(void)
