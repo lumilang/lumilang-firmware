@@ -67,6 +67,9 @@ void rig_sweeps_by_hand(void);
 int rig_sweeps(void);
 int32_t rig_sweep_end(int index);
 void rig_sweep_to(int index, int32_t value);
+/* The value a bar on `min`..`max` shows, read off its drawn fill (the theme's accent along its middle row, a whole
+ * number of pixels, SPEC "Range and reading") to the nearest whole number; -1 when it is not shown. */
+int32_t rig_bar(const char *id, int32_t min, int32_t max);
 
 /* The world every test boots: 480 x 320 at 150 dpi, a rectangle with no insets, scale 1. */
 static inline void world(void)

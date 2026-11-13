@@ -7,6 +7,7 @@
 #include "lvgl.h"
 #include "core/lv_global.h"
 #include "misc/lv_anim_private.h"   /* the running list: a sweep's frames taken by hand */
+#include "lumilang_colors.h"
 #include "lumilang_icons.h"
 #include "lumilang_input.h"
 #include "images/icons_compiled.h"
@@ -266,4 +267,16 @@ int rig_rows_in(void *pane)
 bool rig_record_in(void *pane, const char *id, lumilang_dump_record_t *row)
 {
     return pane ? row_of(pane, id, row) : rig_record(id, row);
+}
+
+int32_t rig_bar(const char *id, int32_t min, int32_t max)
+{
+    lumilang_dump_record_t row;
+    if (!rig_record(id, &row) || row.area.x2 < row.area.x1) return -1;
+    int32_t width = row.area.x2 - row.area.x1 + 1, columns = lv_display_get_horizontal_resolution(s_display);
+    const uint16_t *line = (const uint16_t *) s_pixels + (size_t) ((row.area.y1 + row.area.y2) / 2) * (size_t) columns;
+    uint16_t accent = lv_color_to_u16(lumilang_token("accent"));
+    int32_t fill = 0;
+    while (fill < width && line[row.area.x1 + fill] == accent) fill++;
+    return min + (2 * fill * (max - min) + width) / (2 * width);
 }

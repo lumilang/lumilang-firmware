@@ -31,6 +31,8 @@ TREE_ZONE, TREE_DRAG, TREE_FOCUS = (ENGINE / name for name in ("lumilang_tree_in
                                                               "lumilang_tree_focus.inc"))
 REPORT, DISPLAY = ENGINE / "lumilang_report.inc", ENGINE / "lumilang_display.inc"
 SHAPES, SCENE = ENGINE / "lumilang_shapes.inc", ENGINE / "lumilang_scene3d.inc"
+MOTION, PROPERTY, TREE_DOCUMENT = (ENGINE / name for name in ("lumilang_motion.inc", "lumilang_prop.inc",
+                                                                "lumilang_tree_document.inc"))
 LUMILANG_CC = ROOT / "panel" / "test" / "lumilang_cc.py"   # namecheck: ok the module lumilang_cc.py, by its name
 
 # driver: [(claim, the text its FAIL line carries (a final newline: the line ends there), [(file, old, new), ...])]
@@ -492,6 +494,83 @@ MUTATIONS = {
         ('a camera past its range is held and counted', 'are held at 1000 and 1000, four counted', [
             (SCENE, '        s_guard.camera_held++;\n',
              '')]),
+    ],
+    "test_lumilang_ease": [
+        ('the document builds', 'the document builds', [
+            (KINDS, '        have->ease = ease_slot_of(value);\n    }\n    return true;',
+             '        have->ease = ease_slot_of(value);\n        tree_refused("ease");\n        return false;\n    }\n    return true;')]),
+        ('a document at rest sweeps nothing', 'a document at rest sweeps nothing', [
+            (PROPERTY, '    s_ease = grown;\n',
+             '    s_ease = grown;\n    { lv_anim_t idle; lv_anim_init(&idle); lv_anim_set_duration(&idle, 400); lv_anim_start(&idle); }\n')]),
+        ('one animation per eased binding that moved', 'one animation per eased binding that moved', [
+            (MOTION, '    if (m.ms) anim_run(s, s_patch_hooks.ease_frame, 0, EASE_SPAN, m, 0);',
+             '    if (m.ms) anim_run(s, s_patch_hooks.ease_frame, 0, EASE_SPAN, m, 0);\n    if (m.ms) anim_run(&s->to, NULL, 0, 1, m, 0);')]),
+        ('a sweep starts from where the value was', 'a sweep starts from where the value was', [
+            (MOTION, '    s->from = (float) from;',
+             '    s->from = (float) to;\n    (void) from;')]),
+        ('a frame moves the reader of its own binding', 'a frame moves the reader of its own binding', [
+            (KINDS, '        if (have->ease != fed) continue;',
+             '        if (have->ease == fed) continue;')]),
+        ('and the others stay where their own sweeps are', 'and the others stay where their own sweeps are', [
+            (KINDS, '        if (have->ease != fed) continue;',
+             '        if (!have->ease) continue;')]),
+        ('a binding under a node that shows is a reader too', 'a binding under a node that shows is a reader too', [
+            (KINDS, '        if (have->ease != fed) continue;',
+             '        if (have->ease != fed) break;')]),
+        ('a retarget starts from where the value is, and replaces the sweep', 'a retarget starts from where the value is, and replaces the sweep', [
+            (MOTION, '    double from = ease_now(s);',
+             '    double from = s->to;')]),
+        ('and the reader goes on from there', 'and the reader goes on from there', [
+            (MOTION, '    double from = ease_now(s);',
+             '    double from = s->from;')]),
+        ('the end of the sweep is the target', 'the end of the sweep is the target', [
+            (LUMILANG, '    if (s->p == p) return;',
+             '    if (s->p == p || p == EASE_SPAN) return;')]),
+        ('the readers outside a hidden node still sweep', 'the readers outside a hidden node still sweep', [
+            (KINDS, '    const ease_slot_t *slot = ease_find(binding, ease_key(scope, 0));',
+             '    const ease_slot_t *slot = s_tree.unbuilt ? NULL : ease_find(binding, ease_key(scope, 0));')]),
+        ('a node shown after the sweep shows the value it ended on', 'a node shown after the sweep shows the value it ended on', [
+            (KINDS, '    tree_reading_set(c, have, value, false);\n',
+             '    tree_reading_set(c, have, value, false);\n    if (lumiv_eased(value)) have->value = have->min;\n')]),
+        ('each instance reads its own entry', 'each instance reads its own entry', [
+            (MOTION, '    double raw = lumiv_dbl(el);',
+             '    double raw = lumiv_dbl(el) + 1.0;')]),
+        ('one animation per eased instance that moved', 'one animation per eased instance that moved', [
+            (MOTION, '    } else if (s && (float) raw != s->to) ease_retarget(s, raw);',
+             '    } else if (s) ease_retarget(s, raw);')]),
+        ('an expression reading an eased name reads the eased value, in its own instance', 'an expression reading an eased name reads the eased value, in its own instance', [
+            (TREE_DOCUMENT, '(uint16_t) ease_key(LUMIS_INDEX(s_tree.n[at].scope), repeat_i_of(context)) == instance)',
+             '(uint16_t) ease_key(LUMIS_INDEX(s_tree.n[at].scope), repeat_i_of(context)) != instance)')]),
+        ('and every expression reading it, by the one animation', 'and every expression reading it, by the one animation', [
+            (TREE_DOCUMENT, '            tree_patch_record(context, at, node, context->state, now, relayout);',
+             '            if (!*relayout) tree_patch_record(context, at, node, context->state, now, relayout);')]),
+        ('a position reading it too: `at` puts the centre at that percent of the box', 'a position reading it too: `at` puts the centre at that percent of the box', [
+            (BUILD, '        if (!polar) units[k] = (int32_t) lround(v[k] * AT_UNIT);',
+             '        if (!polar) units[k] = (int32_t) lround(v[k] * AT_UNIT) + AT_UNIT;')]),
+        ('and the target at the end of it', 'and the target at the end of it', [
+            (LUMILANG, '    if (s->p == p) return;',
+             '    if (s->p == p || p == EASE_SPAN) return;')]),
+        ('the other instance sweeps alone', 'the other instance sweeps alone', [
+            (TREE_DOCUMENT, '(uint16_t) ease_key(LUMIS_INDEX(s_tree.n[at].scope), repeat_i_of(context)) == instance)',
+             '(uint16_t) ease_key(LUMIS_INDEX(s_tree.n[at].scope), 0) == instance)')]),
+        ('an ease of 0 ms snaps: no sweep, the target at once', 'an ease of 0 ms snaps: no sweep, the target at once', [
+            (MOTION, '    s->p = m.ms ? 0 : EASE_SPAN;',
+             '    s->p = 0;')]),
+        ('only the coordinate that moved sweeps', 'only the coordinate that moved sweeps', [
+            (MOTION, '    } else if (s && (float) raw != s->to) ease_retarget(s, raw);',
+             '    } else if (s) ease_retarget(s, raw);')]),
+        ('an eased x coordinate places the widget through the sweep', 'an eased x coordinate places the widget through the sweep', [
+            (TREE_DOCUMENT, '        bool named = (lumiv_ok(comp[0]) && comp[0].h == binding) || (lumiv_ok(comp[1]) && comp[1].h == binding);',
+             '        bool named = lumiv_ok(comp[1]) && comp[1].h == binding;')]),
+        ('an eased y coordinate does too, and moves only its own widget', 'an eased y coordinate does too, and moves only its own widget', [
+            (TREE_DOCUMENT, '        bool named = (lumiv_ok(comp[0]) && comp[0].h == binding) || (lumiv_ok(comp[1]) && comp[1].h == binding);',
+             '        bool named = lumiv_ok(comp[0]) && comp[0].h == binding;')]),
+        ('a share of its row', 'a share of its row', [
+            (MOTION, '    double raw = lumiv_dbl(el);',
+             '    double raw = lumiv_dbl(el) + 1.0;')]),
+        ('an eased share is placed with its box through the sweep', 'an eased share is placed with its box through the sweep', [
+            (TREE_DOCUMENT, '        if (relayout) tree_relayout();\n        tree_leave(was);',
+             '        if (relayout && !relayout) tree_relayout();\n        tree_leave(was);')]),
     ],
 }
 
