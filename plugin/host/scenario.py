@@ -336,7 +336,6 @@ def check(scn, path):
                 raise Refused(f"{path}: step {n} ({st.get('name')}) drags "
                               f"from nowhere - name a `target:` or give both "
                               f"`x:` and `y:`")
-        _check_room(st)
         unknown = set(st.get("expect") or {}) - KNOWN_EXPECT
         if unknown:
             raise Refused(
@@ -484,12 +483,6 @@ def document_room(board):
     if not found or not int(found[1]):
         raise Refused(f"boards/{board}.yml states no PSRAM: there documents live in internal RAM, whose room no file states")
     return int(found[1]) << 20
-
-
-def _check_room(step):
-    """A room the step names is read at load, so a board without one is refused before anything runs."""
-    if "document_room" in (step.get("expect") or {}):
-        document_room(step["expect"]["document_room"])
 
 
 def roomed(step, want):
