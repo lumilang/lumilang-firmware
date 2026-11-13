@@ -19,10 +19,11 @@ comment, outside the scope, or a `#` line beside another `#` line (commentcheck 
 block); (2) its STEP is no ledger row; (3) a call is not in tools/lv-obj-names.txt; (4) a function named
 whole is defined again in the scope, or an `.arm` function is gone; (5) the taker is not named on the
 marker's line or in the next 3 code lines, or a `none` marker is not on an `.arm` function it names.
-diff fails when (6) per call, what the diff removes, net of lines added back verbatim, differs from the
-counts of the markers it adds; (7) a marked step's ledger row disagrees with the diff's calls or call
-lines (the route's `lv_obj_[a-z_]+(` lines, base minus head), or a row changes with no marker of its
-step; (8) a marker the diff removes does not come back with its STEP and calls.
+diff fails when (6) per call, the occurrences on the diff's removed lines minus those on its added code
+lines differ from the counts of the markers it adds (a line edited or moved with its call removes none);
+(7) a marked step's ledger row disagrees with the diff's calls or call lines (the route's
+`lv_obj_[a-z_]+(` lines, base minus head), or a row changes with no marker of its step; (8) a marker the
+diff removes does not come back with its STEP and calls.
 
 Exit 0 clean, 1 a rule failed, 2 the question could not be asked. DEC-273. @req CI-48
 """
@@ -341,17 +342,18 @@ def marker_calls(changes, side):
     return counts
 
 
+def held_calls(lines):
+    return collections.Counter(call[:-1] for text in lines for call in CALL.findall(text))
+
+
 def removed_calls(changes):
-    """(Counter of calls removed net of lines added back verbatim, call lines base minus head)."""
-    removed = collections.Counter(" ".join(text.split()) for sides in changes.values() for text in sides[0])
-    added = collections.Counter(" ".join(text.split()) for sides in changes.values() for text in sides[1])
-    calls = collections.Counter()
-    for text, count in removed.items():
-        for call in CALL.findall(text):
-            calls[call[:-1]] += count - min(count, added[text])
-    call_lines = sum(count for text, count in removed.items() if CALL_LINE.search(text))
-    call_lines -= sum(count for text, count in added.items() if CALL_LINE.search(text))
-    return +calls, call_lines
+    """(Counter of calls the removed lines hold beyond the added code lines, call lines base minus head)."""
+    removed = [text for sides in changes.values() for text in sides[0]]
+    added = [text for sides in changes.values() for text in sides[1]]
+    call_lines = sum(1 for text in removed if CALL_LINE.search(text))
+    call_lines -= sum(1 for text in added if CALL_LINE.search(text))
+    # a marker miswritten with `(` must not cancel the call it names
+    return held_calls(removed) - held_calls(text for text in added if not TAG.search(text)), call_lines
 
 
 def ledger_at(root, revision):
@@ -444,7 +446,8 @@ static void knob_record_hide(int record)
 """
 PART = "lumilang/engine/lumilang_knob.inc"
 SCRIPT = "lumilang/render_harness/build.py"
-LEDGER_GOOD = "\t".join(HEADER) + "\nD1\tlv-obj-del-d1-dead-arms\t-\t4\t4\n"
+LEDGER_EMPTY = "\t".join(HEADER) + "\n"
+LEDGER_GOOD = LEDGER_EMPTY + "D1\tlv-obj-del-d1-dead-arms\t-\t4\t4\n"
 HIDE = "/* @lv-obj-del D1 knob_hide: lv_obj_add_flag lv_obj_set_style_bg_opa*2 -> knob_record_hide */"
 ARM = "    /* @lv-obj-del D1 knob_at.arm: lv_obj_get_width -> none */"
 LONG = "# " + " ".join(["the object arm is gone and this comment says why at some length"] * 4)
@@ -452,6 +455,8 @@ PYTHON_MARKER = "# @lv-obj-del D1 knob_hide: lv_obj_del -> arm_records"
 PYTHON_FUNCTION = "def arm_records(flags):\n    %s\n"
 KNOB_AT, KNOB_HIDE, KNOB_RECORD = BASE_PART.split("\n\n")
 GOOD_AT, GOOD_RECORD = GOOD_PART.split("\n\n")
+EDITED_PART = (BASE_PART.replace("{\n#if", "{\n    int width = lv_obj_get_width(knob);\n#if")
+               .replace("lv_obj_get_width(knob) + value", "width + value").replace("knob, 1)", "knob, NULL)"))
 
 # (case, file, its text on the good tree, the rule check must report or 0 for none,
 #  commentcheck's verdict on the same tree: None not asked, True it fails, False it passes)
@@ -490,7 +495,15 @@ DIFF_CASES = [
     ("the ledger row miscounts the call lines", "base", {LEDGER: LEDGER_GOOD.replace("\t4\t", "\t5\t")}, 7),
     ("call lines moved verbatim to another file need no marker", "base",
      {PART: KNOB_AT + "\n\n" + KNOB_RECORD, "lumilang/engine/lumilang_knob_hide.inc": KNOB_HIDE + "\n",
-      LEDGER: "\t".join(HEADER) + "\n"}, 0),
+      LEDGER: LEDGER_EMPTY}, 0),
+    ("an edited line that keeps its call removes none: a call hoisted to a local, an argument changed", "base",
+     {PART: EDITED_PART, LEDGER: LEDGER_EMPTY}, 0),
+    ("a deleted call needs its marker beside an edited line keeping the same call", "base",
+     {PART: BASE_PART.replace("    lv_obj_set_style_bg_opa(knob, 0, 0);\n", "").replace("knob, 0, 1)", "knob, 255, 1)"),
+      LEDGER: LEDGER_EMPTY}, 6),
+    ("a marker miswritten with ( cancels no removed call", "base",
+     {PART: BASE_PART.replace("lv_obj_add_flag(knob, 1);", "/* @lv-obj-del D1 knob_hide: lv_obj_add_flag() -> none */"),
+      LEDGER: LEDGER_EMPTY}, 6),
     ("N6 a later commit drops a marker", "step", {PART: GOOD_PART.replace(ARM + "\n", "")}, 8),
     ("a marker moved with its code", "step", {PART: GOOD_RECORD + "\n" + GOOD_AT + "\n"}, 0),
 ]
@@ -510,7 +523,7 @@ def build_fixture(root):
     """{"base": sha, "step": sha}: a part with object arms, then the good step that deletes them."""
     git(root, "init", "-q")
     scratch(root, {NAMES: "lv_obj_add_flag\nlv_obj_del\nlv_obj_get_width\nlv_obj_set_style_bg_opa\n",
-                   LEDGER: "\t".join(HEADER) + "\n", PART: BASE_PART, SCRIPT: PYTHON_FUNCTION % "return flags"}, "base")
+                   LEDGER: LEDGER_EMPTY, PART: BASE_PART, SCRIPT: PYTHON_FUNCTION % "return flags"}, "base")
     base = git(root, "rev-parse", "HEAD").strip()
     scratch(root, {PART: GOOD_PART, LEDGER: LEDGER_GOOD}, "step")
     return {"base": base, "step": git(root, "rev-parse", "HEAD").strip()}
