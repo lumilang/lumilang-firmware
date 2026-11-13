@@ -24,7 +24,7 @@ BUILD, TREE_READ = ENGINE / "lumilang_build.inc", ENGINE / "lumilang_tree_read.i
 INPUT, KEYS = ENGINE / "lumilang_input.inc", ENGINE / "lumilang_keyboard_math.h"
 DRAG, TREE_INPUT = ENGINE / "lumilang_drag.inc", ENGINE / "lumilang_tree_input.inc"
 LOCAL, SET, KINDS = ENGINE / "lumilang_local.inc", ENGINE / "lumilang_set.inc", ENGINE / "lumilang_tree_kinds.inc"
-DRAG_MATH = ENGINE / "lumilang_drag_math.h"
+DRAG_MATH, ACTION = ENGINE / "lumilang_drag_math.h", ENGINE / "lumilang_action.inc"
 TREE_ZONE, TREE_DRAG, TREE_FOCUS = (ENGINE / name for name in ("lumilang_tree_input_zone.inc", "lumilang_tree_input_drag.inc",
                                                               "lumilang_tree_focus.inc"))
 LUMILANG_CC = ROOT / "panel" / "test" / "lumilang_cc.py"   # namecheck: ok the module lumilang_cc.py, by its name
@@ -244,6 +244,32 @@ MUTATIONS = {
             (INPUT, "s_live->shift = hold ? 2 : s_live->shift ? 0 : 1;", "s_live->shift = hold ? 1 : s_live->shift ? 0 : 1;")]),
         ("a tap lets go of a held shift", "and a tap on shift lets go of it", [
             (INPUT, "s_live->shift = hold ? 2 : s_live->shift ? 0 : 1;", "s_live->shift = hold ? 2 : s_live->shift == 1 ? 0 : 1;")]),
+    ],
+    "test_lumilang_swipe": [
+        ("a swipe's set shows its page", "a left swipe shows page 1", [
+            (ACTION, "bool reported = s_swipe[i].set && swipe_set(", "bool reported = 0 && s_swipe[i].set && swipe_set(")]),
+        ("a literal set shows its page", "a right swipe's literal set", [
+            (SET, "    if (!lumiv_is_expr_binding(value)) return literal_text(value, out, cap);",
+             "    if (!lumiv_is_expr_binding(value)) return false;")]),
+        ("swipes move one page each", "five swipes are five changes", [
+            (SET, "bool wrote = local_put(key, (unsigned) strlen(key), text, false);",
+             'bool wrote = local_put(key, (unsigned) strlen(key), "1", false);')]),
+        ("a set-only swipe is claimed with no verb", "a set-only swipe is claimed", [
+            (ACTION, 'return s_swipe[i].verb ? s_swipe[i].verb : "";', "return s_swipe[i].verb ? s_swipe[i].verb : NULL;")]),
+        ("a page shows alone", "page 0 at first", [
+            (TREE_READ, "hidden = lumiv_ok(hv) && (lumiv_is_true(hv) || truthy(c, hv));", "hidden = lumiv_ok(hv) && lumiv_is_true(hv);")]),
+        ("a second swipe in the frame reads the first's write", "two swipes inside one frame still move two pages", [
+            (SCOPE, "        v = local_get(name, len);\n    } else if", "        v = lumiv_none();\n    } else if")]),
+        ("an emit beside a set reports the value set", "then one report: page.show", [
+            (SET, "        double num = lumiv_dbl(now);", "        double num = lumiv_dbl(now) + 1;")]),
+        ("an emit-only swipe emits from swipe.<dir>", "emits its verb from swipe.left", [
+            (ACTION, "verb_report(NULL, s_swipe[i].verb, SWIPE_FROM[i]);",
+             "verb_report(NULL, s_swipe[i].verb, SWIPE_FROM[(i + 1) % 3]);")]),
+        ("an emit-only swipe writes nothing", "the page stays where the server put it", [
+            (ACTION, "verb_report(NULL, s_swipe[i].verb, SWIPE_FROM[i]);",
+             'verb_report(NULL, s_swipe[i].verb, SWIPE_FROM[i]);\n        local_put("page", 4, "1", false);')]),
+        ("a deleted screen claims no swipe", "by nobody once its screen is deleted", [
+            (LUMILANG, "    memset(s_swipe, 0, sizeof(s_swipe));\n}", "}")]),
     ],
     "test_lumilang_value_corpus": [
         ("every corpus case reads as the corpus says", "every corpus case reads", [

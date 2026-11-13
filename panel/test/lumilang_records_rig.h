@@ -24,6 +24,8 @@ bool rig_record(const char *id, lumilang_dump_record_t *row);
 const char *rig_text(const char *id);
 /* That record's width in px; -1 when none is shown. */
 int32_t rig_width(const char *id);
+/* Another screen loaded and the document's own deleted under LumiLang, as a system screen does it. */
+void rig_screen_replace(void);
 /* The finger at (`x`, `y`), down or lifted, at tick `ms`: the clock runs there, then the touch is read once; the panel
  * is read at no other time. */
 void rig_finger(int32_t x, int32_t y, bool down, uint32_t ms);

@@ -189,3 +189,10 @@ void rig_sweep_to(int index, int32_t value)
     if (sweep && sweep->exec_cb) sweep->exec_cb(sweep->var, value);
     rig_run(s_now);
 }
+
+void rig_screen_replace(void)
+{
+    lv_obj_t *old = lv_screen_active();
+    lv_screen_load(lv_obj_create(NULL));
+    lv_obj_delete(old);
+}
