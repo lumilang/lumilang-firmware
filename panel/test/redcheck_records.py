@@ -29,6 +29,8 @@ TEXT, OTA = ENGINE / "lumilang_text.inc", ROOT / "panel" / "main" / "ota_screen.
 STAMP, LUMINODE = ENGINE / "lumilang_stamp.inc", ENGINE / "luminode.c"
 TREE_ZONE, TREE_DRAG, TREE_FOCUS = (ENGINE / name for name in ("lumilang_tree_input_zone.inc", "lumilang_tree_input_drag.inc",
                                                               "lumilang_tree_focus.inc"))
+REPORT, DISPLAY = ENGINE / "lumilang_report.inc", ENGINE / "lumilang_display.inc"
+SHAPES, SCENE = ENGINE / "lumilang_shapes.inc", ENGINE / "lumilang_scene3d.inc"
 LUMILANG_CC = ROOT / "panel" / "test" / "lumilang_cc.py"   # namecheck: ok the module lumilang_cc.py, by its name
 
 # driver: [(claim, the text its FAIL line carries (a final newline: the line ends there), [(file, old, new), ...])]
@@ -406,6 +408,90 @@ MUTATIONS = {
         ("the written-out document nests at most 32", "and one a level deeper is refused", [
             (SCOPE, "    if (b->level + 1 > LUMINODE_MAX_DEPTH) { b->err = LUMINODE_E_TOO_DEEP; return; }\n",
              "    if (b->level + 1 > LUMINODE_MAX_DEPTH + 1) { b->err = LUMINODE_E_TOO_DEEP; return; }\n")]),
+    ],
+    "test_lumilang_guard": [
+        ("an app's five events reach the host, none local", 'a state-bound emit reach the host, none marked local', [
+            (REPORT, '    return s_doc_local;\n}',
+             '    return true;\n}')]),
+        ('a local load marks all five local', 'all five marked local', [
+            (LUMILANG, '    p->local = s_loading_local;\n',
+             '    p->local = false;\n')]),
+        ("an app's state cannot patch a local screen", "an app's state cannot patch a local screen", [
+            (LUMILANG, '    if (!retained_up() || s_doc_local) return LUMILANG_ERR_INVALID_STATE;',
+             '    if (!retained_up()) return LUMILANG_ERR_INVALID_STATE;')]),
+        ("a local text sent by an app is rebuilt as the app's", 'is rebuilt as its own, not patched into the local one', [
+            (LUMILANG, ' && fp == s_doc_fingerprint && s_doc_local == s_loading_local;',
+             ' && fp == s_doc_fingerprint;')]),
+        ("a local sheet's events are local, an app pane's not", 'a local sheet over an app marks its events local', [
+            (REPORT, 'if (s_sheets[slot].at == at) return s_sheets[slot].p.local;',
+             'if (s_sheets[slot].at == at) return s_doc_local;')]),
+        ('a document swipe reaches the host, not local', 'a document swipe reaches the host, not marked local', [
+            (ACTION, '    if (!reported && s_swipe[i].verb) verb_report(',
+             '    if (reported && s_swipe[i].verb) verb_report(')]),
+        ('a verb reaches the host as written', 'a verb, however it is spelled, reaches the host unchanged', [
+            (REPORT, 'LUMILANG_EVENT_VALUE : LUMILANG_EVENT_VERB, .verb = verb, .from = from,',
+             "LUMILANG_EVENT_VALUE : LUMILANG_EVENT_VERB, .verb = verb + (*verb == '.'), .from = from,")]),
+        ('a huge bound width is held at 4096', 'n_width_state_huge.lumi.json: its size is 4096 px', [
+            (DISPLAY, '    double held = v > LUMILANG_SIZE_MAX ? LUMILANG_SIZE_MAX : lo;',
+             '    double held = v > LUMILANG_SIZE_MAX ? LUMILANG_SIZE_MAX - 1 : lo;')]),
+        ('a negative bound width is held at 0', 'n_width_state_neg.lumi.json: its size is 0 px', [
+            (DISPLAY, '    double held = v > LUMILANG_SIZE_MAX ? LUMILANG_SIZE_MAX : lo;',
+             '    double held = v > LUMILANG_SIZE_MAX ? LUMILANG_SIZE_MAX : lo + 1;')]),
+        ('a huge computed width is held at 4096', 'n_width_expr_huge.lumi.json: its size is 4096 px', [
+            (DISPLAY, '    double held = v > LUMILANG_SIZE_MAX ? LUMILANG_SIZE_MAX : lo;',
+             '    double held = v > LUMILANG_SIZE_MAX ? LUMILANG_SIZE_MAX - 1 : lo;')]),
+        ('4096 px is kept', '4096 px is the edge itself: kept, not counted', [
+            (DISPLAY, '    if (v >= lo && v <= LUMILANG_SIZE_MAX) return v;',
+             '    if (v >= lo && v < LUMILANG_SIZE_MAX) return v;'),
+            (DISPLAY, '    return v >= lo && v <= LUMILANG_SIZE_MAX ? v :',
+             '    return v >= lo && v < LUMILANG_SIZE_MAX ? v :')]),
+        ('4097 px is held and counted', '4097 px is held at 4096 and counted', [
+            (DISPLAY, '    s_guard.sizes_clamped++;\n    LUMILOG(W, 129,',
+             '    LUMILOG(W, 129,')]),
+        ('an expression of 4096 is kept', 'an expression of 4096 is the edge too', [
+            (DISPLAY, '    if (v >= lo && v <= LUMILANG_SIZE_MAX) return v;',
+             '    if (v >= lo && v < LUMILANG_SIZE_MAX) return v;'),
+            (DISPLAY, '    return v >= lo && v <= LUMILANG_SIZE_MAX ? v :',
+             '    return v >= lo && v < LUMILANG_SIZE_MAX ? v :')]),
+        ('an expression of 4097 is held and counted', 'an expression of 4097 is held at 4096 and counted', [
+            (DISPLAY, '    s_guard.sizes_clamped++;\n    LUMILOG(W, 129,',
+             '    LUMILOG(W, 129,')]),
+        ('100mm is 591 px', '100mm is 591 px at 150 dpi: kept, not counted', [
+            (DISPLAY, '    return LUMILANG_PX((int32_t) lumim_millimetres_px(milli, dpi));',
+             '    return LUMILANG_PX((int32_t) lumim_millimetres_px(milli, dpi) + 1);')]),
+        ('1000mm is held at 4096 and counted', '1000mm is 5906 px: held at 4096 and counted', [
+            (DISPLAY, '    if (milli > LUMILANG_SIZE_MAX * 25400u / dpi) return mm_to_px(milli / 1000.0);',
+             '    if (milli > LUMILANG_SIZE_MAX * 25400u / dpi) return LUMILANG_PX(LUMILANG_SIZE_MAX);')]),
+        ('max-lines 1e30 is held at 16', 'max-lines 1e30 is held at 16', [
+            (BUILD, '    s_guard.sizes_clamped++;\n    LUMILOG(W, 133,',
+             '    LUMILOG(W, 133,')]),
+        ("a line's height hug is its group's", "a line's height 'hug' is its group's", [
+            (SHAPES, '        s_guard.sizes_clamped++;\n        LUMILOG(W, 132,',
+             '        LUMILOG(W, 132,')]),
+        ("a repeat's count 1000 is held at 255", "a repeat's count 1000 is held at 255", [
+            (BUILD, '        s_guard.sizes_clamped++;\n        LUMILOG(W, 171,',
+             '        LUMILOG(W, 171,')]),
+        ("a shapes group's repeat count 1000 is held at 255", "a shapes group's repeat count 1000 is held at 255", [
+            (BUILD, '        s_guard.sizes_clamped++;\n        LUMILOG(W, 171,',
+             '        LUMILOG(W, 171,')]),
+        ('a repeated member name is refused and counted', 'a corpus document with a repeated member name is refused', [
+            (LUMINODE, '__atomic_add_fetch(&luminode_duplicates_refused, 1u, __ATOMIC_RELAXED);',
+             '__atomic_add_fetch(&luminode_duplicates_refused, 0u, __ATOMIC_RELAXED);')]),
+        ('a state with a repeated key is not read', 'a state with a repeated key is not read', [
+            (LUMINODE, '    fail(b, LUMINODE_E_DUPLICATE);',
+             '    (void) b;')]),
+        ('a 72 KB state is refused as a load and a patch', 'a 72 KB state is refused as a load and as a patch', [
+            (LUMILANG, '    if (bytes <= LUMILANG_STATE_MAX_BYTES) return false;',
+             '    if (bytes <= 3u * LUMILANG_STATE_MAX_BYTES) return false;')]),
+        ("the readings example's state goes through", 'the example state ha_widgets_readings', [
+            (LUMILANG, '    if (bytes <= LUMILANG_STATE_MAX_BYTES) return false;',
+             '    if (bytes <= LUMILANG_STATE_MAX_BYTES / 256u) return false;')]),
+        ("the camera example's state goes through", 'the example state ha_widgets_camera', [
+            (LUMILANG, '    if (bytes <= LUMILANG_STATE_MAX_BYTES) return false;',
+             '    if (bytes <= LUMILANG_STATE_MAX_BYTES / 256u) return false;')]),
+        ('a camera past its range is held and counted', 'are held at 1000 and 1000, four counted', [
+            (SCENE, '        s_guard.camera_held++;\n',
+             '')]),
     ],
 }
 

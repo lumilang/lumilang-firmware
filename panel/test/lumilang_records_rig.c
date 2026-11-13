@@ -99,6 +99,11 @@ bool rig_record(const char *id, lumilang_dump_record_t *row)
     return row_of(lv_screen_active(), id, row) || row_of(lv_layer_top(), id, row);
 }
 
+bool rig_row(int index, lumilang_dump_record_t *row)
+{
+    return lumilang_dump_record_fn && lumilang_dump_record_fn(lv_screen_active(), index, row);
+}
+
 const char *rig_text(const char *id)
 {
     lumilang_dump_record_t row;
@@ -256,4 +261,9 @@ int rig_rows_in(void *pane)
     int rows = 0;
     while (lumilang_dump_record_fn && lumilang_dump_record_fn(pane, rows, &row)) rows++;
     return rows;
+}
+
+bool rig_record_in(void *pane, const char *id, lumilang_dump_record_t *row)
+{
+    return pane ? row_of(pane, id, row) : rig_record(id, row);
 }

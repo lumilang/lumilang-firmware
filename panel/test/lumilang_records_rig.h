@@ -20,6 +20,8 @@ void rig_run(uint32_t ms);
 uint32_t rig_now(void);
 /* The shown record the document calls `id` as its dump row, the screen's then the top layer's; false: none shown. */
 bool rig_record(const char *id, lumilang_dump_record_t *row);
+/* The screen's `index`th dump row, hidden ones too, in the dump's order (the root first); false: past the last. */
+bool rig_row(int index, lumilang_dump_record_t *row);
 /* That record's text as drawn; "(none)" when none is shown or it has no text. */
 const char *rig_text(const char *id);
 /* That record's width in px; -1 when none is shown. */
@@ -30,6 +32,8 @@ void rig_screen_replace(void);
  * record rows a document loaded into it shows (0: none). */
 void *rig_pane(bool on_top);
 int rig_rows_in(void *pane);
+/* As rig_record(), among the records `pane` draws; a NULL pane is the screen's then the top layer's. */
+bool rig_record_in(void *pane, const char *id, lumilang_dump_record_t *row);
 /* The screen up, as an address to compare; how many objects it holds; the texts the dump reads off LumiLang's own text
  * objects among them, one line each; whether the top layer is hidden. */
 const void *rig_screen(void);
