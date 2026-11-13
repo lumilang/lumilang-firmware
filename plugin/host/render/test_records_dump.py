@@ -134,6 +134,27 @@ def field_tap(exe, doc, state, out):
     return field["cx"], field["cy"]
 
 
+def judged(page, shipped, records):
+    """One page's failures: no proof on the object build, a difference not listed, a listed one gone; the control."""
+    fails = []
+    what, shows = PROOF[page]
+    if not shows(shipped[0]):
+        fails.append(f"{page}: the object build shows no {what}, so the page proves nothing")
+    found = differences(shipped, records)
+    listed = {plane for listed_page, plane in DIFFERENCES if listed_page == page}
+    fails += [f"{page} {plane}: {detail}" for plane, detail in found.items() if plane not in listed]
+    fails += [f"{page} {plane}: listed as differing ({DIFFERENCES[(page, plane)]}) but the same now; take it off the list"
+              for plane in listed - set(found)]
+    print(f"{'FAIL' if set(found) - listed else 'ok  '} {page}: screen {len(records[0]['screen'])} rows, top {len(records[0]['top'])} rows"
+          + "".join(f"; listed {plane}: {DIFFERENCES[(page, plane)]}" for plane in found if plane in listed))
+    if page == "nested":
+        control = (json.loads(json.dumps(records[0])), records[1], records[2])
+        control[0]["screen"][1]["y"] += 1
+        if "screen" not in differences(shipped, control):
+            fails.append("control: a row moved by 1 px is not seen")
+    return fails
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     parser.add_argument("--keep", help="write both sides' rows of every page here")
@@ -156,24 +177,7 @@ def main():
             if options.keep:
                 (out / f"{page}.json").write_text(json.dumps({"shipped": shipped[:2], "records": records[:2],
                                                               "uicheck": sorted(map(list, shipped[2] ^ records[2]))}, indent=1))
-            what, shows = PROOF[page]
-            if not shows(shipped[0]):
-                fails.append(f"{page}: the object build shows no {what}, so the page proves nothing")
-            found = differences(shipped, records)
-            for plane, detail in found.items():
-                if (page, plane) not in DIFFERENCES:
-                    fails.append(f"{page} {plane}: {detail}")
-            for (listed_page, plane), cause in DIFFERENCES.items():
-                if listed_page == page and plane not in found:
-                    fails.append(f"{page} {plane}: listed as differing ({cause}) but the same now; take it off the list")
-            print(f"{'ok  ' if not set(found) - {plane for listed_page, plane in DIFFERENCES if listed_page == page} else 'FAIL'} "
-                  f"{page}: screen {len(records[0]['screen'])} rows, top {len(records[0]['top'])} rows"
-                  + "".join(f"; listed {plane}: {DIFFERENCES[(page, plane)]}" for plane in found if (page, plane) in DIFFERENCES))
-            if page == "nested":
-                control = (json.loads(json.dumps(records[0])), records[1], records[2])
-                control[0]["screen"][1]["y"] += 1
-                if "screen" not in differences(shipped, control):
-                    fails.append("control: a row moved by 1 px is not seen")
+            fails += judged(page, shipped, records)
     for fail in fails:
         print(f"FAIL {fail}")
     print(f"records dump: {len(fails)} failure(s)")
