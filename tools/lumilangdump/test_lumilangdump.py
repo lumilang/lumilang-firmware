@@ -9,11 +9,7 @@ import sys
 import tempfile
 from pathlib import Path
 
-HERE = Path(__file__).resolve().parent
-ROOT = HERE.parent.parent
-sys.path[:0] = [str(ROOT / "lumilang" / "render_harness"), str(ROOT / "lumilang")]
-import build  # noqa: E402
-import libdoc  # noqa: E402  a `use` inlined as the product sends it (FMT-5); records draw no `ticks`/`needle` key
+from test_ha_dump import HERE, ROOT, build, harness, libdoc  # the lumilangdump harness; `use` inlined as the product sends it
 
 JUDGEMENTS = ("clip", "starved", "off", "glyph_gap")
 CLEAN = ("thermostat", "clock-face", "slider", "carousel")
@@ -28,11 +24,9 @@ def dump(exe, doc, out):
 
 def main():
     records = 1 if "--records" in sys.argv[1:] else None
-    suffix = "-records1" if records else ""
-    build.main(extra_srcs=[HERE / "lumilangdump.c"], variant="-lumilangdump", records=records)
+    internal = harness(records)
     build.main(records=records)
-    internal = build.BUILD / f"render_harness-lumilangdump{suffix}"
-    shipped = build.BUILD / f"render_harness{suffix}"
+    shipped = build.BUILD / ("render_harness-records1" if records else "render_harness")
     fixture = HERE / "light-brightness.lumi.json"
     fails = []
 
