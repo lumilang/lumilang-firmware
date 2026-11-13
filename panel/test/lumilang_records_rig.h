@@ -26,6 +26,10 @@ const char *rig_text(const char *id);
 int32_t rig_width(const char *id);
 /* Another screen loaded and the document's own deleted under LumiLang, as a system screen does it. */
 void rig_screen_replace(void);
+/* A container for lumilang_load_into(): the left half of the top layer, else the right half of the screen; how many
+ * record rows a document loaded into it shows (0: none). */
+void *rig_pane(bool on_top);
+int rig_rows_in(void *pane);
 /* The screen up, as an address to compare; how many objects it holds; the texts the dump reads off LumiLang's own text
  * objects among them, one line each; whether the top layer is hidden. */
 const void *rig_screen(void);

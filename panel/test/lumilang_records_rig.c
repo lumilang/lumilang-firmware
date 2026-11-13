@@ -240,3 +240,20 @@ uint32_t rig_memory_used(void)
     lv_mem_monitor(&monitor);
     return (uint32_t) (monitor.total_size - monitor.free_size + mallinfo2().uordblks);
 }
+
+void *rig_pane(bool on_top)
+{
+    lv_obj_t *pane = lv_obj_create(on_top ? lv_layer_top() : lv_screen_active());
+    int32_t half = lv_display_get_horizontal_resolution(s_display) / 2;
+    lv_obj_set_pos(pane, on_top ? 0 : half, 0);
+    lv_obj_set_size(pane, half, lv_display_get_vertical_resolution(s_display));
+    return pane;
+}
+
+int rig_rows_in(void *pane)
+{
+    lumilang_dump_record_t row;
+    int rows = 0;
+    while (lumilang_dump_record_fn && lumilang_dump_record_fn(pane, rows, &row)) rows++;
+    return rows;
+}

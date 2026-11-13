@@ -26,7 +26,7 @@ DRAG, TREE_INPUT = ENGINE / "lumilang_drag.inc", ENGINE / "lumilang_tree_input.i
 LOCAL, SET, KINDS = ENGINE / "lumilang_local.inc", ENGINE / "lumilang_set.inc", ENGINE / "lumilang_tree_kinds.inc"
 DRAG_MATH, ACTION = ENGINE / "lumilang_drag_math.h", ENGINE / "lumilang_action.inc"
 TEXT, OTA = ENGINE / "lumilang_text.inc", ROOT / "panel" / "main" / "ota_screen.c"
-STAMP = ENGINE / "lumilang_stamp.inc"
+STAMP, LUMINODE = ENGINE / "lumilang_stamp.inc", ENGINE / "luminode.c"
 TREE_ZONE, TREE_DRAG, TREE_FOCUS = (ENGINE / name for name in ("lumilang_tree_input_zone.inc", "lumilang_tree_input_drag.inc",
                                                               "lumilang_tree_focus.inc"))
 LUMILANG_CC = ROOT / "panel" / "test" / "lumilang_cc.py"   # namecheck: ok the module lumilang_cc.py, by its name
@@ -344,6 +344,19 @@ MUTATIONS = {
             (STAMP, "    if (msg.ok) clock_see(msg.n);", "    if (0) clock_see(msg.n);")]),
         ("a new document starts the records over", "a new document drops the records", [
             (STAMP, "        atomic_store(&s_shared[n].rec, 0);\n", "")]),
+    ],
+    "test_lumilang_oom": [
+        ("a document with room builds", "with room, the big document builds", [
+            (LUMILANG, "    if (s_mem_refused == mark) return LUMILANG_OK;", "    if (s_mem_refused == mark && nodes < 0) return LUMILANG_OK;")]),
+        ("the reserve is never touched", "refused for memory, the reserve never touched", [
+            (LUMINODE, "    size_t want = n + LUMINODE_HEAP_RESERVE, free_now", "    size_t want = n, free_now")]),
+        ("a refusal does not stick", "with the memory back, the same document builds", [
+            (LUMILANG, "    if (s_mem_refused == mark) return LUMILANG_OK;", "    if (s_mem_refused == mark && !s_mem_refused) return LUMILANG_OK;")]),
+        ("a failed allocation refuses the document", "failed in turn, refuses the document whole", [
+            (LUMILANG, "    if (s_mem_refused == mark) return LUMILANG_OK;", "    if (s_mem_refused == mark || nodes > 1) return LUMILANG_OK;")]),
+        ("a sheet short of memory is refused", "a sheet is refused the same", [
+            (LUMILANG, "        err = mem_verdict(mark, report->nodes);\n        if (err == LUMILANG_OK) err = draw_room(parent",
+             "        err = ((void) mem_verdict(mark, report->nodes), LUMILANG_OK);\n        if (err == LUMILANG_OK) err = draw_room(parent")]),
     ],
     "test_lumilang_value_corpus": [
         ("every corpus case reads as the corpus says", "every corpus case reads", [

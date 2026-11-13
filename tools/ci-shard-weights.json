@@ -55,7 +55,6 @@
   "A component instance's scope is the one it is written out in": 17,
   "A component read through its scope is its written-out twin": 297,
   "A document reads the global state it declares, and nothing else moves it": 15,
-  "A document too big to build is refused, not half built": 46,
   "A finger's write reads again only what reads a key it wrote": 2,
   "A fuzz finding stays found, and an open one stays marked": 79,
   "A hand-built image is not replaced by the store": 121,
