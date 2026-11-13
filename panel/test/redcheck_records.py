@@ -186,8 +186,8 @@ MUTATIONS = {
         ("a tall slider runs bottom to top", "a slider taller than wide runs bottom to top", [
             (DRAG, "    axis->reverse = axis->kind == DRAG_Y || (axis->kind == DRAG_X", "    axis->reverse = false || (axis->kind == DRAG_X")]),
         ("bind makes an arc a drag", "bind makes an arc adjustable", [
-            (TREE_ZONE, "    bool bound = (r->kind == TK_SLIDER || r->kind == TK_ARC) && control_bound(",
-             "    bool bound = (r->kind == TK_SLIDER) && control_bound(")]),
+            (TREE_ZONE, "    bool binds = r->kind == TK_SLIDER || r->kind == TK_ARC;",
+             "    bool binds = r->kind == TK_SLIDER;")]),
         ("a finger on the ring writes by its angle", "a finger on the ring writes the key by its angle", [
             (TREE_DRAG, "        arc_track_in(&ring, axis);", "        (void) ring, (void) axis;")]),
         ("an arc lands on a fractional step", "and lands on a fractional step", [
