@@ -17,4 +17,5 @@ non-template node of the shipped dump (`lumilang/TREEDUMP.md`: `@@W`/`@@TW`, and
 Linked by: the QEMU image and bench images (`CONFIG_PANEL_DEBUG_DUMP`), the
 host harness and render_harness with `--lumilangdump`, and render-debug.wasm
 (`wasmsim.py build --debug`; CI artifact `websim-debug`, never published).
-`python3 tools/lumilangdump/test_lumilangdump.py` holds UI-65's accepts.
+`python3 tools/lumilangdump/test_lumilangdump.py` holds UI-65's accepts (`--records`: on the records-only build, whose
+record rows carry their parent row's box, a scrolling record above them, a starved flex weight and a scaled look's layer).

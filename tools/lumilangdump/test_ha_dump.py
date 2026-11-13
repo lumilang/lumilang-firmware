@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """UI-65's judgements over the HA library: every ha_widgets page on every board, in each state, at rest and mid-motion.
 
-    python3 tools/lumilangdump/test_ha_dump.py [--list] [--page NAME] [--board WxH] [--jobs N]
+    python3 tools/lumilangdump/test_ha_dump.py [--list] [--page NAME] [--board WxH] [--jobs N] [--records]
 
 Each gallery page (lumilang/examples/ha_widgets*) is resolved against lumilang/lib
 (lumilanglib) and dumped by render_harness-lumilangdump on the five TOUCH.md 13
@@ -51,10 +51,10 @@ class Refused(Exception):
     """render_harness hung or failed on one page, board and state: itself a finding."""
 
 
-def harness():
-    """render_harness with lumilangdump linked in, built if it is stale."""
-    build.main(extra_srcs=[HERE / "lumilangdump.c"], variant="-lumilangdump")
-    return build.BUILD / "render_harness-lumilangdump"
+def harness(records=None):
+    """render_harness with lumilangdump linked in, built if it is stale; `records` 1: the records-only build (UI-157)."""
+    build.main(extra_srcs=[HERE / "lumilangdump.c"], variant="-lumilangdump", records=records)
+    return build.BUILD / ("render_harness-lumilangdump" + ("-records1" if records else ""))
 
 
 def flipped(st):
@@ -191,11 +191,12 @@ def main():
     ap.add_argument("--page", help="one gallery page, e.g. ha_widgets_weather")
     ap.add_argument("--board", help="one board, e.g. 480x320")
     ap.add_argument("--jobs", type=int, help="renders at once (default: the CPUs)")
+    ap.add_argument("--records", action="store_true", help="judge the records-only build (UI-157) instead of the object build")
     args = ap.parse_args()
-    exe = harness()
+    harness_binary = harness(1 if args.records else None)
     with tempfile.TemporaryDirectory(prefix="hadump") as t:
-        seen = controls_seen(exe, Path(t))
-        findings = run_all(exe, Path(t), args.page, args.board, args.jobs)
+        seen = controls_seen(harness_binary, Path(t))
+        findings = run_all(harness_binary, Path(t), args.page, args.board, args.jobs)
     for what, ok in seen.items():
         if not ok:
             print(f"FAIL  the {what} control reads nothing: the {what} check sees nothing")
