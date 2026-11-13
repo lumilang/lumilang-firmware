@@ -1,2 +1,3 @@
 step	branch	commit	call_lines	calls
 D1	lv-obj-del-d1-dead-arms	-	15	18
+D1b	lv-obj-del-d1b-shapes	-	7	8
