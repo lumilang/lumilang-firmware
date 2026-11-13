@@ -84,7 +84,7 @@ def sources(test_source, records=False):
         HERE / test_source,
         HERE / "lvmock" / "lv_mock.c",
         HERE / "lvmock" / "lumilang_fonts_stub.c",
-        HERE / "lvmock" / "esp_stub.c",
+        HERE / "esp_stub.c",
         ENGINE / "lumilang.c",
         *ENGINE_SOURCES,
         ENGINE / "theme" / "lumilang_theme.c",
