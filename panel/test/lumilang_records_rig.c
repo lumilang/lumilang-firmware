@@ -61,6 +61,7 @@ void rig_boot(int32_t width, int32_t height)
     lv_indev_set_display(s_pointer, s_display);
     if (s_keypad) lv_indev_set_display(s_keypad, s_display);
     s_down = false;
+    rig_run(s_now + 5);   /* the old screen's delayed work (the keyboard's close) lands before the next document */
 }
 
 uint32_t rig_now(void) { return s_now; }
@@ -115,6 +116,14 @@ void rig_finger(int32_t x, int32_t y, bool down, uint32_t ms)
     s_down = down;
     lv_indev_read(s_pointer);
     lv_timer_pause(lv_indev_get_read_timer(s_pointer));   /* a press resumes it: no sample but the test's */
+}
+
+void rig_finger_on(const char *id, bool down, int32_t x, int32_t y, uint32_t ms)
+{
+    lumilang_dump_record_t row;
+    if (!rig_record(id, &row)) return;
+    rig_finger(row.area.x1 + x, row.area.y1 + y, down, ms);
+    rig_run(rig_now());
 }
 
 void rig_press_taken(void) { lv_indev_wait_release(s_pointer); }

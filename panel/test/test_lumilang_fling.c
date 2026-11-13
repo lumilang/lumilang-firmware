@@ -57,10 +57,7 @@ static void boot_track(void)
 /* The finger at `x` px along the track, 5 px down it, down or lifted, `ms` after the boot. */
 static void finger(int32_t x, bool down, uint32_t ms)
 {
-    lumilang_dump_record_t row;
-    if (!rig_record("track", &row)) return;
-    rig_finger(row.area.x1 + x, row.area.y1 + 5, down, s_boot + ms);
-    rig_run(rig_now());
+    rig_finger_on("track", down, x, 5, s_boot + ms);
 }
 
 /* The finger down at `x`, then a move every `gap` ms to each of `positions`, lifted where the last one is `lift_after` ms on. */

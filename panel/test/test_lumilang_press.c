@@ -70,18 +70,9 @@ static void boot_with(const char *doc)
     s_boot = rig_now();
 }
 
-/* The finger at (`x`, `y`) of the record `id`, down or lifted, `ms` after the boot; then a frame. */
-static void finger_on(const char *id, bool down, int32_t x, int32_t y, uint32_t ms)
-{
-    lumilang_dump_record_t row;
-    if (!rig_record(id, &row)) return;
-    rig_finger(row.area.x1 + x, row.area.y1 + y, down, s_boot + ms);
-    rig_run(rig_now());
-}
-
 static void finger(bool down, int32_t x, int32_t y, uint32_t ms)
 {
-    finger_on("track", down, x, y, ms);
+    rig_finger_on("track", down, x, y, s_boot + ms);
 }
 
 /* Release sweeps run out. */
@@ -188,9 +179,9 @@ static void given_to_the_scroll(void)
 
 static void drag_on(const char *id, int32_t from, int32_t to, uint32_t ms)
 {
-    finger_on(id, true, from, 5, ms);
-    finger_on(id, true, to, 5, ms + 20);
-    finger_on(id, false, to, 5, ms + 40);
+    rig_finger_on(id, true, from, 5, s_boot + ms);
+    rig_finger_on(id, true, to, 5, s_boot + ms + 20);
+    rig_finger_on(id, false, to, 5, s_boot + ms + 40);
     settle();
 }
 

@@ -94,7 +94,6 @@ static void tap(int32_t x, int32_t y)
 
 static void open_keys(void)
 {
-    if (lumilang_keyboard_open()) tap(0, 0);   /* the records keyboard outlives its screen: close it first */
     world();
     rig_boot(480, 480);
     lumilang_set_dpi(170);

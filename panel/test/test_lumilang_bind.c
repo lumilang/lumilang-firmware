@@ -60,18 +60,9 @@ static void settle(void)
     rig_run(rig_now() + 1000);
 }
 
-/* The finger at (`x`, `y`) of the record `id`, down or lifted, `ms` after the boot; then a frame. */
-static void finger_on(const char *id, bool down, int32_t x, int32_t y, uint32_t ms)
-{
-    lumilang_dump_record_t row;
-    if (!rig_record(id, &row)) return;
-    rig_finger(row.area.x1 + x, row.area.y1 + y, down, s_boot + ms);
-    rig_run(rig_now());
-}
-
 static void finger(bool down, int32_t x, int32_t y, uint32_t ms)
 {
-    finger_on("ctl", down, x, y, ms);
+    rig_finger_on("ctl", down, x, y, s_boot + ms);
 }
 
 /* The whole number a slider's dump row gives for its value. */
@@ -197,8 +188,8 @@ static void a_scoped_instance_writes_its_own_key(void)
              "{\"type\":\"bar\",\"id\":\"level\",\"height\":\"6mm\",\"value\":{\"$\":\"a.gain\",\"min\":0,\"max\":100}},"
              "{\"type\":\"label\",\"id\":\"gain\",\"text\":\"{a.gain + 0}\"}]}}", "{}", &report);
     s_boot = rig_now();
-    finger_on("a.ctl", true, 50, 5, 1000);
-    finger_on("a.ctl", true, 100, 5, 1020);   /* 50 of 0..100 */
+    rig_finger_on("a.ctl", true, 50, 5, s_boot + 1000);
+    rig_finger_on("a.ctl", true, 100, 5, s_boot + 1020);   /* 50 of 0..100 */
     snprintf(got, sizeof got, "a.gain reads '%s'; want 50", rig_text("gain"));
     expect("an instance's bound key is composed in its scope", !strcmp(rig_text("gain"), "50"));
 }

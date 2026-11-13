@@ -205,7 +205,7 @@ MUTATIONS = {
             (DRAG_MATH, "1099511627776.0 / DRAG_FLING_TAU_MS + 0.5))", "1099511627776.0 / (2 * DRAG_FLING_TAU_MS) + 0.5))")]),
         ("every fling frame moves less than the last", "and every frame moves it on, by no more than the one before", [
             (DRAG_MATH, "    return start + (to - start) * ((float) fraction * 0x1p-30f);",
-             "    return start + (to - start) * ((float) fraction * 0x1p-30f) - (float) ((elapsed / 33) & 1);")]),
+             "    return start + (to - start) * ((float) fraction * 0x1p-30f) + (float) ((elapsed / 33) & 1);")]),
         ("a fling reports nothing before it lands", "nothing is reported before it lands", [
             (DRAG, "        s_drag.cur[k] = drag_keep(&s_drag.axis[k], drag_fling_at((float) s_drag.v0[k], (float) s_drag.to[k], t, s_drag.fling_ms));",
              "        s_drag.cur[k] = drag_keep(&s_drag.axis[k], drag_fling_at((float) s_drag.v0[k], (float) s_drag.to[k], t, s_drag.fling_ms));"
