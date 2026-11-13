@@ -1,4 +1,5 @@
 /* lumilang_records_rig.h over the real host LVGL. @req UI-157 */
+#include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 
@@ -10,6 +11,9 @@
 static uint32_t s_now = 1000;
 static lv_display_t *s_display;
 static uint8_t *s_pixels;
+static lv_indev_t *s_pointer;
+static lv_point_t s_at;
+static bool s_down;
 
 static uint32_t clock_read(void) { return s_now; }
 
@@ -18,6 +22,14 @@ static void flush(lv_display_t *display, const lv_area_t *area, uint8_t *pixels)
     (void) area;
     (void) pixels;
     lv_display_flush_ready(display);
+}
+
+static void pointer_read(lv_indev_t *indev, lv_indev_data_t *data)
+{
+    (void) indev;
+    lumilang_touch_sample(s_at.x, s_at.y, s_down, lv_tick_get());
+    data->point = s_at;
+    data->state = s_down ? LV_INDEV_STATE_PRESSED : LV_INDEV_STATE_RELEASED;
 }
 
 void rig_boot(int32_t width, int32_t height)
@@ -37,6 +49,14 @@ void rig_boot(int32_t width, int32_t height)
     lv_display_set_buffers(s_display, s_pixels, NULL, bytes, LV_DISPLAY_RENDER_MODE_FULL);
     lv_display_set_default(s_display);
     lumilang_icons_set(&icons_compiled);
+    if (!s_pointer) {
+        s_pointer = lv_indev_create();
+        lv_indev_set_type(s_pointer, LV_INDEV_TYPE_POINTER);
+        lv_indev_set_read_cb(s_pointer, pointer_read);
+        lv_indev_set_mode(s_pointer, LV_INDEV_MODE_EVENT);
+    }
+    lv_indev_set_display(s_pointer, s_display);
+    s_down = false;
 }
 
 uint32_t rig_now(void) { return s_now; }
@@ -72,4 +92,26 @@ int32_t rig_width(const char *id)
 {
     lumilang_dump_record_t row;
     return rig_record(id, &row) ? row.area.x2 - row.area.x1 + 1 : -1;
+}
+
+void rig_finger(int32_t x, int32_t y, bool down, uint32_t ms)
+{
+    rig_run(ms);
+    s_at = (lv_point_t) { x, y };
+    s_down = down;
+    lv_indev_read(s_pointer);
+}
+
+bool rig_key(const char *name, int32_t *x, int32_t *y)
+{
+    char want[32], found[32];
+    snprintf(want, sizeof want, "sys_kb.%s", name);
+    for (int index = 0, count = lumilang_keyboard_keys(NULL); index < count; index++) {
+        lv_area_t area;
+        if (!lumilang_keyboard_key(NULL, index, &area, found) || strcmp(found, want)) continue;
+        *x = (area.x1 + area.x2) / 2;
+        *y = (area.y1 + area.y2) / 2;
+        return true;
+    }
+    return false;
 }

@@ -24,6 +24,10 @@ bool rig_record(const char *id, lumilang_dump_record_t *row);
 const char *rig_text(const char *id);
 /* That record's width in px; -1 when none is shown. */
 int32_t rig_width(const char *id);
+/* The finger at (`x`, `y`), down or lifted, at tick `ms`: the clock runs there, then the touch is read at once. */
+void rig_finger(int32_t x, int32_t y, bool down, uint32_t ms);
+/* The centre of the keyboard's key called `name` (its dump id without "sys_kb."); false: no keyboard up or no such key. */
+bool rig_key(const char *name, int32_t *x, int32_t *y);
 
 /* The world every test boots: 480 x 320 at 150 dpi, a rectangle with no insets, scale 1. */
 static inline void world(void)

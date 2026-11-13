@@ -21,6 +21,7 @@ NUMBER, VALUE, SCOPE, LUMILANG = (ENGINE / name for name in ("lumilang_value_num
                                                          "lumilang.c"))
 PYTHON, MATH = ENGINE / "lumilang_python.inc", ENGINE / "lumilang_math.h"
 BUILD, TREE_READ = ENGINE / "lumilang_build.inc", ENGINE / "lumilang_tree_read.inc"
+INPUT, KEYS = ENGINE / "lumilang_input.inc", ENGINE / "lumilang_keyboard_math.h"
 LUMILANG_CC = ROOT / "panel" / "test" / "lumilang_cc.py"   # namecheck: ok the module lumilang_cc.py, by its name
 
 # driver: [(claim, the text its FAIL line carries, [(file, old, new), ...])]
@@ -105,6 +106,22 @@ MUTATIONS = {
             (VALUE, "            && !memcmp(c->text[VALUE_TEXT_INDEX(a)].chars,", "            || !memcmp(c->text[VALUE_TEXT_INDEX(a)].chars,")]),
         ("a hidden flag", "9 a hidden flag", [
             (TREE_READ, "hidden = lumiv_ok(hv) && (lumiv_is_true(hv) || truthy(c, hv));", "hidden = lumiv_ok(hv) && lumiv_is_true(hv);")]),
+    ],
+    "test_lumilang_shift": [
+        ("every Latin-1 character takes its Unicode capital", "every character of U+0001..U+00FF takes its Unicode capital", [
+            (KEYS, "out[0] = (char) (first - 32);", "out[0] = (char) (first - 31);")]),
+        ("a character with no capital stays", "a character with no capital in the faces", [
+            (KEYS, "second <= 0xBE && second != 0xB7", "second <= 0xBF && second != 0xB7")]),
+        ("shift is for one capital", "shift is for one capital", [
+            (INPUT, "    if (s_live->shift == 1) s_live->shift = 0;\n}", "    if (0) s_live->shift = 0;\n}")]),
+        ("shift tapped again is off", "shift tapped again before a letter is off", [
+            (INPUT, "s_live->shift = hold ? 2 : s_live->shift ? 0 : 1;", "s_live->shift = hold ? 2 : 1;")]),
+        ("shift carries to the accents page", "shift carries to the accents page", [
+            (INPUT, "    if (key->action == KEY_PAGE) {\n", "    if (key->action == KEY_PAGE) {\n        s_live->shift = 0;\n")]),
+        ("a held shift is for all", "a held shift is for all", [
+            (INPUT, "s_live->shift = hold ? 2 : s_live->shift ? 0 : 1;", "s_live->shift = hold ? 1 : s_live->shift ? 0 : 1;")]),
+        ("a tap lets go of a held shift", "and a tap on shift lets go of it", [
+            (INPUT, "s_live->shift = hold ? 2 : s_live->shift ? 0 : 1;", "s_live->shift = hold ? 2 : s_live->shift == 1 ? 0 : 1;")]),
     ],
     "test_lumilang_value_corpus": [
         ("every corpus case reads as the corpus says", "every corpus case reads", [
