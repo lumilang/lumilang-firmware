@@ -36,7 +36,8 @@ WHAT "INTRODUCES" MEANS, and why it is not "is not on main". An id this branch
 adds is one that appears on a `+` line of its own diff against the merge base
 with the branch it lands on - `main`, or the branch its open pull request
 merges into, which is how GitHub reads every other pull request's files -
-either as `- id: X` in `requirements.yml`, or as an added `requirements/X.md`. That is deliberately not "an id here that main lacks":
+either as `- id: X` in `requirements.yml`, or as an added `requirements/X.md`.
+That is deliberately not "an id here that main lacks":
 `HW-16` was on `main` and on the branch both, and the whole point is that the
 branch *added* its own. Reading the diff rather than the file is what tells
 those apart, and it is also what makes merging `main` in the honest fix - once
@@ -708,8 +709,10 @@ def pull_base_case():
         against_base = {row.split()[0] for row in faults(added_here("base", root)[0], claims)}
     pulls = [(1, "base", "1" * 40, TRUNK, ""), (3, "stacked", "3" * 40, "base", "")]
     return [
-        ("read against main, the base's id reads as the stack's own (the case is real)", against_trunk == {"UI-157", "UI-200"}),
-        ("read against its pull request's base, an id that base holds is not the stack's", "UI-157" not in against_base),
+        ("read against main, the base's id reads as the stack's own (the case is real)",
+         against_trunk == {"UI-157", "UI-200"}),
+        ("read against its pull request's base, an id that base holds is not the stack's",
+         "UI-157" not in against_base),
         ("an id the stack adds itself still collides with another pull request's", against_base == {"UI-200"}),
         ("the own pull request's base is found, and none for a branch with no pull request",
          own_base(("stacked", None, None), pulls) == "base" and own_base(("elsewhere", None, None), pulls) is None),
