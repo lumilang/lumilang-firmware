@@ -22,6 +22,7 @@ static uint8_t wire[STRIDE * H];
 static lv_area_t sent;
 static int flushes;
 static uint32_t greys;
+bool lumilang_tree_find_debug(const char *id, size_t len, lv_area_t *box);   /* a record's box by its id (lumilang_tree_dump.inc) */
 static int failures;
 
 /* The SSD1683 command stream, as epd_panel.c's send() would put it on the SPI bus. */
@@ -365,7 +366,7 @@ static void check_reductions(lv_display_t *d, lv_obj_t *scr)
     lv_refr_now(d);
 }
 
-/* Hazard: no key of a document sets a letter or line space, so only this tells a text's or a run's two apart. @req UI-7 */
+/* Hazard: no key of a document sets a letter or line space, so only this tells a text's or a label record's two apart. @req UI-7 */
 static void check_text_spacing(lv_obj_t *screen)
 {
     enum { LETTER = 3, LINE = 11 };
@@ -388,12 +389,10 @@ static void check_text_spacing(lv_obj_t *screen)
     expect(swapped.x != size.x && swapped.y != size.y, "which the two spaces swapped do not make it (the check can fail)");
     lumilang_report_t report;
     lv_area_t area;
-    lumilang_text_run_t run = {0};
-    lv_obj_t *host = lumilang_load_into(holder, document, NULL, &report) == LUMILANG_OK ? lumilang_text_run_find(holder, "run", 3, &area) : NULL;
-    expect(host && lumilang_text_run(host, 0, &run), "a row of plain labels holds them as runs");
-    if (run.font)
-        lv_text_get_size(&size, "spaced", run.font, LETTER, LINE, LV_COORD_MAX, LV_TEXT_FLAG_NONE);
-    expect(run.font && lv_area_get_width(&run.area) == size.x, "a run is as wide as its parent's letter space makes it");
+    bool drawn = lumilang_load_into(holder, document, NULL, &report) == LUMILANG_OK && lumilang_tree_find_debug("run", 3, &area);
+    expect(drawn, "a row of plain labels draws each as a label record");
+    lv_text_get_size(&size, "spaced", font, LETTER, LINE, LV_COORD_MAX, LV_TEXT_FLAG_NONE);
+    expect(drawn && lv_area_get_width(&area) == size.x, "a label record is as wide as its parent's letter space makes it");
     lv_obj_delete(holder);
 }
 
