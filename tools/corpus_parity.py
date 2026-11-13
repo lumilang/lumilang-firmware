@@ -1,13 +1,14 @@
 #!/usr/bin/env python3
 """corpus_parity - every tracked document drawn by a base and a head render harness, pictures and dumps compared.
 
-    python3 tools/corpus_parity.py --base HARNESS --head HARNESS [--sizes 480x480,320x240] [--out DIRECTORY]
-                                   [--jobs 2] [--only TEXT] [--keep]
+    python3 tools/corpus_parity.py --base HARNESS --head HARNESS [--sizes 480x480,320x240] [--shape rect]
+                                   [--out DIRECTORY] [--jobs 2] [--only TEXT] [--keep]
     python3 tools/corpus_parity.py selftest      a doctored head harness must be reported, an equal one must not
 
 The documents are the tracked `*.lumi.json` with a root (`git ls-files`; research/, vendored and node_modules
 copies left out; `--only TEXT`: those with TEXT in their path), each with the `.state.json` beside it when there is
-one and its `use` inlined as the product sends it (lumilang/libdoc.py), rendered at every size with `--dpi 150 --shape rect --band 51` and the compiled theme, lumen-dark. Build the
+one and its `use` inlined as the product sends it (lumilang/libdoc.py), rendered at every size with `--dpi 150 --band 51`, the
+`--shape` given (rect unless `round`) and the compiled theme, lumen-dark. Build the
 head with `HOST_JOBS=2 python3 lumilang/render_harness/build.py`; build the base the same way in a worktree of the main
 commit the head last merged (`git merge-base origin/main HEAD`): an older base turns main's own changes into
 differences.
@@ -43,7 +44,7 @@ from PIL import Image, ImageChops
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "lumilang"))
 import libdoc  # noqa: E402  a `use` of lumilang/lib/ inlined, as every renderer caller does (FMT-5)
-FIXED = ["--dpi", "150", "--shape", "rect", "--band", "51"]
+FIXED = ["--dpi", "150", "--band", "51"]
 SIDES = ("base", "head")
 RECORDS_LINE = re.compile(r"^@@RECORDS (\{.*\})$", re.M)
 
@@ -74,7 +75,7 @@ def refusal(output):
     return [reason[0] for reason in reasons] or None
 
 
-def render(root, harness, name, size, stem):
+def render(root, harness, name, size, shape, stem):
     """One render: (picture, dump rows, the error text or None, the reasons of a records-only refusal or None)."""
     picture, dump = Path(f"{stem}.png"), Path(f"{stem}.json")
     for stale in (picture, dump):
@@ -83,7 +84,7 @@ def render(root, harness, name, size, stem):
     resolved = Path(f"{stem}.d")
     resolved.mkdir(exist_ok=True)
     document = libdoc.resolved_path(root / name, resolved)
-    command = [str(harness), "--doc", str(document), "--size", size, *FIXED, "--out", str(picture), "--dump", str(dump)]
+    command = [str(harness), "--doc", str(document), "--size", size, "--shape", shape, *FIXED, "--out", str(picture), "--dump", str(dump)]
     if state.is_file():
         command += ["--state", str(state)]
     try:
@@ -131,10 +132,10 @@ def built_by_neither(base_error, head_error):
 
 def case(job):
     """One document at one size on both sides."""
-    root, harnesses, name, size, directory, keep = job
+    root, harnesses, name, size, shape, directory, keep = job
     stem = directory / (name.replace("/", "__").replace(".lumi.json", "") + "@" + size)
-    base_picture, base_rows, base_error, _ = render(root, harnesses[0], name, size, f"{stem}.base")
-    head_picture, head_rows, head_error, refused = render(root, harnesses[1], name, size, f"{stem}.head")
+    base_picture, base_rows, base_error, _ = render(root, harnesses[0], name, size, shape, f"{stem}.base")
+    head_picture, head_rows, head_error, refused = render(root, harnesses[1], name, size, shape, f"{stem}.head")
     failed = "; ".join(f"{side} {error}" for side, error in zip(SIDES, (base_error, head_error)) if error)
     result = {"name": name, "size": size, "error": failed or None, "pixels": -1, "box": None, "dump": 0, "fields": {}, "neither": None,
               "refused": None}
@@ -220,7 +221,7 @@ def compare(root, harnesses, options):
     names, sizes = documents(root, options.only), options.sizes.split(",")
     if not names:
         could_not_run("no tracked document to draw")
-    jobs = [(root, harnesses, name, size, directory, options.keep) for size in sizes for name in names]
+    jobs = [(root, harnesses, name, size, options.shape, directory, options.keep) for size in sizes for name in names]
     with concurrent.futures.ThreadPoolExecutor(max_workers=options.jobs) as pool:
         results = list(pool.map(case, jobs))
     same = []
@@ -285,7 +286,7 @@ def selftest():
             path.write_text(FAKE_HARNESS.format(side=side))
             path.chmod(0o755)
             harnesses.append(path)
-        options = argparse.Namespace(out=str(Path(scratch) / "out"), sizes="8x8", jobs=2, only=None, keep=False)
+        options = argparse.Namespace(out=str(Path(scratch) / "out"), sizes="8x8", shape="rect", jobs=2, only=None, keep=False)
         equal = compare(root, (harnesses[0], harnesses[0]), options)
         with contextlib.redirect_stdout(io.StringIO()) as report:
             doctored = compare(root, harnesses, options)
@@ -303,6 +304,7 @@ def arguments():
     parser.add_argument("--base", help="render harness built from the main commit the head last merged")
     parser.add_argument("--head", help="render harness built from the tree under test")
     parser.add_argument("--sizes", default="480x480,320x240")
+    parser.add_argument("--shape", default="rect", choices=["rect", "round"], help="the panel's shape at every size")
     parser.add_argument("--out", default="/tmp/corpus_parity")
     parser.add_argument("--jobs", type=int, default=2)
     parser.add_argument("--only")
