@@ -22,9 +22,10 @@ NUMBER, VALUE, SCOPE, LUMILANG = (ENGINE / name for name in ("lumilang_value_num
 PYTHON, MATH = ENGINE / "lumilang_python.inc", ENGINE / "lumilang_math.h"
 BUILD, TREE_READ = ENGINE / "lumilang_build.inc", ENGINE / "lumilang_tree_read.inc"
 INPUT, KEYS = ENGINE / "lumilang_input.inc", ENGINE / "lumilang_keyboard_math.h"
+DRAG, TREE_INPUT = ENGINE / "lumilang_drag.inc", ENGINE / "lumilang_tree_input.inc"
 LUMILANG_CC = ROOT / "panel" / "test" / "lumilang_cc.py"   # namecheck: ok the module lumilang_cc.py, by its name
 
-# driver: [(claim, the text its FAIL line carries, [(file, old, new), ...])]
+# driver: [(claim, the text its FAIL line carries (a final newline: the line ends there), [(file, old, new), ...])]
 MUTATIONS = {
     "test_lumilang_expr": [
         ("arithmetic", "1+2 = 3", [(NUMBER, "return number_hold(a + b);", "return number_hold(a - b);")]),
@@ -106,6 +107,53 @@ MUTATIONS = {
             (VALUE, "            && !memcmp(c->text[VALUE_TEXT_INDEX(a)].chars,", "            || !memcmp(c->text[VALUE_TEXT_INDEX(a)].chars,")]),
         ("a hidden flag", "9 a hidden flag", [
             (TREE_READ, "hidden = lumiv_ok(hv) && (lumiv_is_true(hv) || truthy(c, hv));", "hidden = lumiv_ok(hv) && lumiv_is_true(hv);")]),
+    ],
+    "test_lumilang_press": [
+        ("pressed is 1 from touch-down", "pressed is 1 from touch-down", [
+            (DRAG, 'local_put(s_drag.flag, (unsigned) strlen(s_drag.flag), "1", true);',
+             'local_put(s_drag.flag, (unsigned) strlen(s_drag.flag), "0", true);')]),
+        ("a moving finger's value is not snapped", "while the finger moves the value is the finger's", [
+            (DRAG, "    for (int k = 0; k < s_drag.n; k++) local_put_num(s_drag.key[k], s_drag.v[k], held);",
+             "    for (int k = 0; k < s_drag.n; k++) local_put_num(s_drag.key[k], held ? drag_snap(&s_drag.axis[k], s_drag.v[k]) : s_drag.v[k], held);")]),
+        ("on.drag reports the snapped value", "on.drag reports the snapped value once", [
+            (DRAG, "        double v = drag_snap(&s_drag.axis[k], s_drag.v[k]);\n        if (v == s_drag.emitted[k])",
+             "        double v = s_drag.v[k];\n        if (v == s_drag.emitted[k])")]),
+        ("not again within 250 ms", "and not again within 250 ms", [
+            (DRAG, "if (now - s_drag.emitted_ms < 250) return;", "if (now - s_drag.emitted_ms < 10) return;")]),
+        ("again after 250 ms when the snapped value moved", "and again after it, when the snapped value moved", [
+            (DRAG, "if (now - s_drag.emitted_ms < 250) return;", "if (now - s_drag.emitted_ms < 500) return;")]),
+        ("not when the snapped value did not move", "but not when the snapped value did not move", [
+            (DRAG, "        if (v == s_drag.emitted[k]) continue;", "        if (0) continue;")]),
+        ("the lift reports where the finger lifted", "the lift reports once, the snapped value at the point", [
+            (DRAG, "    drag_track();   /* read where the finger left", "    (void) 0;   /* read where the finger left")]),
+        ("keep holds the snapped value", "keep: the key holds the snapped value", [
+            (DRAG, "        s_drag.v[k] = to;\n", "        (void) to;\n")]),
+        ("restore puts back what the press replaced", "restore puts back the value the press replaced", [
+            (DRAG, "if (s_drag.release == DRAG_RESTORE || s_drag.release == DRAG_CLEAR || !s_drag.n) {",
+             "if (s_drag.release == DRAG_CLEAR || !s_drag.n) {")]),
+        ("clear reports nothing and leaves the server's value", "the server's value shows, and reports nothing", [
+            (DRAG, "if (s_drag.release == DRAG_RESTORE || s_drag.release == DRAG_CLEAR || !s_drag.n) {",
+             "if (s_drag.release == DRAG_RESTORE || !s_drag.n) {")]),
+        ("restore puts back an earlier drag's value", "restore puts back an earlier drag's value", [
+            (DRAG, 'drag_put_back(s_drag.key[k], s_drag.release == DRAG_RESTORE ? s_drag.before[k] : "");',
+             'drag_put_back(s_drag.key[k], "");')]),
+        ("clear leaves no earlier drag's value", "clear leaves none, so the server's value shows\n", [
+            (DRAG, 'drag_put_back(s_drag.key[k], s_drag.release == DRAG_RESTORE ? s_drag.before[k] : "");',
+             "drag_put_back(s_drag.key[k], s_drag.before[k]);")]),
+        ("a tap on an absolute drag sets the value", "a tap on an absolute drag sets the value", [
+            (DRAG, "if (!s_drag.n || s_drag.relative || s_drag.axis[0].kind > DRAG_Y || drag_on_tap()) {", "if (1) {")]),
+        ("a tap on a relative drag moves nothing", "on a relative drag a tap moves nothing", [
+            (DRAG, "if (!s_drag.n || s_drag.relative || s_drag.axis[0].kind > DRAG_Y || drag_on_tap()) {",
+             "if (!s_drag.n || s_drag.axis[0].kind > DRAG_Y || drag_on_tap()) {")]),
+        ("a press taken away is a cancel", "a drag taken away reports on.drag-cancel", [
+            (TREE_INPUT, "    else tree_drag_end(LV_EVENT_PRESS_LOST);\n    s_tree.scroller = -1;",
+             "    else tree_drag_end(LV_EVENT_RELEASED);\n    s_tree.scroller = -1;")]),
+        ("a cancel puts the flag back", "and puts the key and the flag back", [
+            (DRAG, "        drag_report(verb, s_drag.key[k], s_drag.v0[k]);\n    }\n    drag_flag(false);",
+             "        drag_report(verb, s_drag.key[k], s_drag.v0[k]);\n    }")]),
+        ("a cross-axis first travel is the scroll's", "a first travel across the axis gives the press to the scroll", [
+            (DRAG, "    if (verdict == DRAG_YIELD) drag_yield();\n    else if (verdict == DRAG_TAKE) drag_claim();",
+             "    if (verdict == DRAG_YIELD) drag_claim();\n    else if (verdict == DRAG_TAKE) drag_claim();")]),
     ],
     "test_lumilang_shift": [
         ("every Latin-1 character takes its Unicode capital", "every character of U+0001..U+00FF takes its Unicode capital", [
@@ -192,8 +240,8 @@ def mutate(edits, kept):
 
 
 def failing(out, text):
-    """Whether a FAIL line of `out` carries `text`."""
-    return any("FAIL" in line and text in line for line in out.splitlines())
+    """Whether a FAIL line of `out` carries `text`; a `text` ending in a newline must end the line."""
+    return any("FAIL" in line and text in line + "\n" for line in out.splitlines())
 
 
 def check_driver(driver, only=""):

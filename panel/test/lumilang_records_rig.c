@@ -100,7 +100,10 @@ void rig_finger(int32_t x, int32_t y, bool down, uint32_t ms)
     s_at = (lv_point_t) { x, y };
     s_down = down;
     lv_indev_read(s_pointer);
+    lv_timer_pause(lv_indev_get_read_timer(s_pointer));   /* a press resumes it: no sample but the test's */
 }
+
+void rig_press_taken(void) { lv_indev_wait_release(s_pointer); }
 
 bool rig_key(const char *name, int32_t *x, int32_t *y)
 {

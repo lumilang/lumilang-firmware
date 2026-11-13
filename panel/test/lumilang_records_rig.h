@@ -24,8 +24,12 @@ bool rig_record(const char *id, lumilang_dump_record_t *row);
 const char *rig_text(const char *id);
 /* That record's width in px; -1 when none is shown. */
 int32_t rig_width(const char *id);
-/* The finger at (`x`, `y`), down or lifted, at tick `ms`: the clock runs there, then the touch is read at once. */
+/* The finger at (`x`, `y`), down or lifted, at tick `ms`: the clock runs there, then the touch is read once; the panel
+ * is read at no other time. */
 void rig_finger(int32_t x, int32_t y, bool down, uint32_t ms);
+/* The press taken from the document, as a hold takes it (lv_indev_wait_release()): no move reaches it, and the lift is
+ * its PRESS_LOST. */
+void rig_press_taken(void);
 /* The centre of the keyboard's key called `name` (its dump id without "sys_kb."); false: no keyboard up or no such key. */
 bool rig_key(const char *name, int32_t *x, int32_t *y);
 
