@@ -252,7 +252,7 @@ MUTATIONS = {
             (ACTION, "bool reported = s_swipe[i].set && swipe_set(", "bool reported = 0 && s_swipe[i].set && swipe_set(")]),
         ("a literal set shows its page", "a right swipe's literal set", [
             (SET, "    if (!lumiv_is_expr_binding(value)) return literal_text(value, out, cap);",
-             "    if (!lumiv_is_expr_binding(value)) return false;")]),
+             "    if (!lumiv_is_expr_binding(value)) return ((void) literal_text(value, out, cap), false);")]),
         ("swipes move one page each", "five swipes are five changes", [
             (SET, "bool wrote = local_put(key, (unsigned) strlen(key), text, false);",
              'bool wrote = local_put(key, (unsigned) strlen(key), "1", false);')]),
@@ -269,7 +269,8 @@ MUTATIONS = {
              "verb_report(NULL, s_swipe[i].verb, SWIPE_FROM[(i + 1) % 3]);")]),
         ("an emit-only swipe writes nothing", "the page stays where the server put it", [
             (ACTION, "verb_report(NULL, s_swipe[i].verb, SWIPE_FROM[i]);",
-             'verb_report(NULL, s_swipe[i].verb, SWIPE_FROM[i]);\n        local_put("page", 4, "1", false);')]),
+             'verb_report(NULL, s_swipe[i].verb, SWIPE_FROM[i]);\n        local_put("page", 4, "1", false);\n'
+             '        local_settle_arm();')]),
         ("a deleted screen claims no swipe", "by nobody once its screen is deleted", [
             (LUMILANG, "    memset(s_swipe, 0, sizeof(s_swipe));\n}", "}")]),
     ],
