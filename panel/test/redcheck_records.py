@@ -20,7 +20,7 @@ ENGINE = ROOT / "lumilang" / "engine"
 NUMBER, VALUE, SCOPE, LUMILANG = (ENGINE / name for name in ("lumilang_value_number.inc", "lumilang_value.inc", "lumilang_scope.inc",
                                                          "lumilang.c"))
 PYTHON, MATH = ENGINE / "lumilang_python.inc", ENGINE / "lumilang_math.h"
-LUMILANG_CC = ROOT / "panel" / "test" / "lumilang_cc.py"
+LUMILANG_CC = ROOT / "panel" / "test" / "lumilang_cc.py"   # namecheck: ok the module lumilang_cc.py, by its name
 
 # driver: [(claim, the text its FAIL line carries, [(file, old, new), ...])]
 MUTATIONS = {
@@ -100,8 +100,16 @@ MUTATIONS = {
             (LUMILANG, "    if (lumilang_python_ready()) return CAPS_NAMED(", "    if (0) return CAPS_NAMED(")]),
     ],
     "test_lumilang_cc": [
+        ("a source naming no test macro is one object", "is one object for every test", [
+            (LUMILANG_CC, "    made = _object(source, [flag for flag in flags if flag not in private])", "    made = _object(source, flags)")]),
+        ("a test's macros reach only the sources that name them", "a source naming one is built with the test's flags", [
+            (LUMILANG_CC, "    return _object(source, flags) if _names_any(", "    return _object(source, flags) if False and _names_any(")]),
+        ("an unlisted deprecated call fails", "no row lists fails", [
+            (LUMILANG_CC, "for key, count in (found - listed).items()]", "for key, count in (found - found).items()]")]),
+        ("a row whose call is gone fails", "a row whose call is gone fails", [
+            (LUMILANG_CC, "for key, count in (listed - found).items()]", "for key, count in (listed - listed).items()]")]),
         ("the records build is another object", "the records build is another object", [
-            (LUMILANG_CC, "    if records:\n        # lvmock", "    if False:\n        # lvmock")]),
+            (LUMILANG_CC, '    if records:\n        return [*flags, "-DLUMILANG_RECORDS=1"', '    if False:\n        return [*flags, "-DLUMILANG_RECORDS=1"')]),
     ],
     "test_lumilang_scope": [
         ("a copy's scope ends _<i>", "a, a.p, then a copy per i", [

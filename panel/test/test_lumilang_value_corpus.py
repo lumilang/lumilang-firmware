@@ -11,4 +11,5 @@ import sys
 from lumilang_cc import ROOT, run
 
 if __name__ == "__main__":
-    sys.exit(run("test_lumilang_value_corpus", __doc__, cflags=["-DLUMILANG_TEST_HOOKS=1", f'-DLUMILANG_ROOT="{ROOT}"'], records=True))
+    sys.exit(run("test_lumilang_value_corpus", __doc__, env={"LUMILANG_VALUE_CORPUS": str(ROOT / "lumilang" / "value_corpus.json")},
+                 records=True))

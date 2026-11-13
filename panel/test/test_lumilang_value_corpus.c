@@ -74,13 +74,20 @@ static bool corpus_key(const char *key, unsigned len, float *number, const char 
     return true;
 }
 
+/* The corpus file the driver names in $LUMILANG_VALUE_CORPUS, into `text`; its length, 0 when it cannot be read. */
+static size_t corpus_read(char *text, size_t cap)
+{
+    const char *path = getenv("LUMILANG_VALUE_CORPUS");
+    FILE *file = path ? fopen(path, "rb") : NULL;
+    size_t length = file ? fread(text, 1, cap, file) : 0;
+    if (file) fclose(file);
+    return length;
+}
+
 static void corpus(void)
 {
-    FILE *f = fopen(LUMILANG_ROOT "/lumilang/value_corpus.json", "rb");
     static char text[131072];
-    size_t len = f ? fread(text, 1, sizeof text, f) : 0;
-    if (f) fclose(f);
-    s_corpus = luminode_parse(text, len, NULL);
+    s_corpus = luminode_parse(text, corpus_read(text, sizeof text), NULL);
     expect("the corpus parses", s_corpus != NULL);
     if (!s_corpus) return;
     uint16_t root = luminode_root(s_corpus);
