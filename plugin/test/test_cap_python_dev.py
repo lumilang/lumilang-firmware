@@ -131,11 +131,11 @@ def dev_package() -> Path | None:
     return Path(made.stdout.strip())
 
 
-def compile_and_link(out: Path, ours: list, theirs: list, includes: list, name: str, defines=()) -> Path | None:
+def compile_and_link(out: Path, ours: list, theirs: list, includes: list, name: str, defines=(), libs=()) -> Path | None:
     flags = ["-std=gnu99", "-O1", "-g", "-pthread", "-DPANEL_PYTHON=1", "-DPANEL_DEV_PYTHON=1", "-DCAP_PYTHON_BLE=1",
              *BOUNDS, *defines,
              *sanitize(), *[f"-I{include}" for include in includes]]
-    return link_python(out, ours, theirs, flags, name, link=["-pthread"], libs=["-lcurl", "-lm"],
+    return link_python(out, ours, theirs, flags, name, link=["-pthread"], libs=[*libs, "-lcurl", "-lm"],
                        threads=min(4, os.cpu_count() or 4))
 
 
@@ -151,18 +151,23 @@ def session_sources(swap=None) -> list:
 
 
 def build_render(out: Path) -> Path | None:
-    """test_cap_python_dev_render.c over lumilang.c and panel/test's mocked LVGL (lumilang_cc.py's set)."""
+    """test_cap_python_dev_render.c over the records build of lumilang.c and the real host LVGL (lumilang_cc.py's records set)."""
     package = dev_package()
     if not package:
         return None
     sys.path.insert(0, str(ROOT / "panel" / "test"))
     import lumilang_cc
-    engine = [source for source in lumilang_cc.sources("unused.c")[1:]]
+    harness = lumilang_cc.harness
+    engine = lumilang_cc.sources("unused.c", records=True)[1:]
     ours = session_sources() + [ROOT / "plugin/test/test_cap_python_dev_render.c"]
-    includes = [*lumilang_cc.INCLUDES, lumilang_cc.harness.lwjson_dir(), ROOT / "panel" / "test", CAP / "port", package,
-                CAP / "include", CAP, CAPS / "cap_i2c" / "include", CAPS / "cap_https" / "include",
-                CAPS / "cap_tcp" / "include", CAPS / "cap_network" / "include", CAPS / "cap_ble" / "include", HOST / "fakes"]
-    return compile_and_link(out, ours, engine + third_party(package), includes, "test_cap_python_dev_render")
+    includes = [*(path for path in lumilang_cc.INCLUDES if path.name != "lvmock"), harness.lwjson_dir(), harness.mdi_dir(),
+                ROOT / "panel" / "test", CAP / "port", package, CAP / "include", CAP, CAPS / "cap_i2c" / "include",
+                CAPS / "cap_https" / "include", CAPS / "cap_tcp" / "include", CAPS / "cap_network" / "include",
+                CAPS / "cap_ble" / "include", HOST / "fakes"]
+    library = harness.build_lvgl(quiet=True)
+    return compile_and_link(out, ours, engine + third_party(package), includes, "test_cap_python_dev_render",
+                            defines=("-DLUMILANG_RECORDS=1", *harness.lv_flags()),
+                            libs=(str(library), f"-Wl,-rpath,{library.parent}"))
 
 
 def build(out: Path, swap: dict | None = None) -> Path | None:
