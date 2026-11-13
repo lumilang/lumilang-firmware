@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Build and run test_lumilang_python_caps.c: the python capability is announced once it is up, with LVGL faked.
+"""Build and run test_lumilang_python_caps.c: the python capability is announced once it is up, on the records build.
 
     python3 panel/test/test_lumilang_python_caps.py            build and run
     python3 panel/test/test_lumilang_python_caps.py --keep     ...and keep the binary
@@ -15,4 +15,4 @@ from lumilang_cc import ROOT, run
 
 if __name__ == "__main__":
     sys.exit(run("test_lumilang_python_caps", __doc__,
-                 cflags=["-DPANEL_PYTHON=1", f"-I{ROOT / 'plugin' / 'caps' / 'cap_python' / 'include'}"]))
+                 cflags=["-DPANEL_PYTHON=1", f"-I{ROOT / 'plugin' / 'caps' / 'cap_python' / 'include'}"], records=True))

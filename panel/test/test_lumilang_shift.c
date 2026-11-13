@@ -1,8 +1,9 @@
 /* UI-106: the keyboard's shift. Shift is "one capital, held for all" (SPEC, The keyboard is the device's), and a capital is
  * what Unicode makes of the letter: keyboard_upper() against the case table of U+0000..U+00FF generated from Unicode (a
- * letter with no capital in that block, like the sharp s and y-diaeresis, stays), then a shift tapped on the keys. @req UI-106 */
-#include "lumilang_test_util.h"
-#include "lumilang_dump.h"
+ * letter with no capital in that block, like the sharp s and y-diaeresis, stays), then a shift tapped on the keys of the
+ * records build. @req UI-106 */
+#include "lumilang_records_rig.h"
+#include "lumilang_input.h"
 #include "lumilang_keyboard_math.h"
 
 static char got[320];
@@ -72,13 +73,10 @@ static void other_characters_stay(void)
     check("a character with no capital in the faces (euro, a with macron, sharp s, y-diaeresis, division sign, cyrillic a) stays", !wrong, got);
 }
 
-static char s_text[260];
-
 /* The field's text as the glass shows it. */
 static const char *shown(void)
 {
-    const char *text = lumilang_input_text(by_id(lv_screen_active(), "f"), s_text, sizeof s_text);
-    return text ? text : "(no field)";
+    return rig_text("f");
 }
 
 static void key(lumilang_key_role_t role, int times)
@@ -86,15 +84,24 @@ static void key(lumilang_key_role_t role, int times)
     for (int turn = 0; turn < times; turn++) lumilang_focus_key(role);
 }
 
+/* A tap at (`x`, `y`): down, lifted 50 ms later. */
+static void tap(int32_t x, int32_t y)
+{
+    rig_finger(x, y, true, rig_now() + 20);
+    rig_finger(x, y, false, rig_now() + 50);
+    rig_run(rig_now() + 5);
+}
+
 static void open_keys(void)
 {
     world();
-    lvmock_boot(480, 480);
+    rig_boot(480, 480);
     lumilang_set_dpi(170);
-    render_t built = render("{\"lumilang\":1,\"id\":\"t\",\"root\":{\"type\":\"col\",\"children\":["
-                            "{\"type\":\"input\",\"id\":\"f\",\"kind\":\"text\"}]}}", NULL, &report);
-    check("setup: the document built", rebuilt(&built), "nothing was built");
-    lvmock_fire(by_id(lv_screen_active(), "f"), LV_EVENT_CLICKED);
+    rig_load("{\"lumilang\":1,\"id\":\"t\",\"root\":{\"type\":\"col\",\"children\":["
+             "{\"type\":\"input\",\"id\":\"f\",\"kind\":\"text\"}]}}", NULL, &report);
+    lumilang_dump_record_t field;
+    check("setup: the document built", rig_record("f", &field), "no field is shown");
+    tap((field.area.x1 + field.area.x2) / 2, (field.area.y1 + field.area.y2) / 2);
     key(LUMILANG_KEY_NEXT, 1);   /* the ring on q */
 }
 
@@ -131,26 +138,15 @@ static void shift_on_the_accents(void)
     expect("shift carries to the accents page: a grave capital, then the next accent small", !strcmp(shown(), "\xC3\x80\xC3\xA9"));
 }
 
-static lv_obj_t *sheet_of_keys(void)
-{
-    return by_id(lv_layer_top(), "sys_kb.sheet");
-}
-
-/* A finger on the key called `name` for a long press: the keyboard's shift is held. */
+/* A finger on the key called `name` for a long press, read every 20 ms as a touch panel does: the keyboard's shift is held. */
 static void hold_key(const char *name)
 {
-    lv_obj_t *sheet = sheet_of_keys();
-    char want[32], found[32];
-    snprintf(want, sizeof want, "sys_kb.%s", name);
-    for (int index = 0, count = lumilang_keyboard_keys(sheet); index < count; index++) {
-        lv_area_t area = { 0 };
-        if (!lumilang_keyboard_key(sheet, index, &area, found) || strcmp(found, want)) continue;
-        lvmock_point((area.x1 + area.x2) / 2, (area.y1 + area.y2) / 2);
-        lvmock_fire(sheet, LV_EVENT_PRESSED);
-        lvmock_fire(sheet, LV_EVENT_LONG_PRESSED);
-        lvmock_fire(sheet, LV_EVENT_RELEASED);
-        return;
-    }
+    int32_t x, y;
+    if (!rig_key(name, &x, &y)) return;
+    uint32_t down = rig_now() + 20;
+    for (uint32_t ms = down; ms <= down + 1000; ms += 20) rig_finger(x, y, true, ms);
+    rig_finger(x, y, false, rig_now() + 20);
+    rig_run(rig_now() + 5);
 }
 
 static void shift_held_for_all(void)
