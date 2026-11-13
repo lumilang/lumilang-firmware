@@ -3,11 +3,9 @@
 # A raise is a hand-added line with `# <reason>`.
 forward: anim_exec_cb
 forward: bound_group
-forward: build
 forward: cost_node
 forward: cost_walk
 forward: expr_reads_in
-forward: focus_join
 forward: focus_prune
 forward: focus_return
 forward: focus_want
@@ -16,7 +14,6 @@ forward: lumis_param
 forward: lumis_prefix
 forward: lumis_state
 forward: lumis_value
-forward: image_build
 forward: look_any
 forward: look_begin
 forward: look_carry_add
@@ -28,12 +25,10 @@ forward: look_layer_guard
 forward: look_restate
 forward: look_scale_of
 forward: look_stop
-forward: record_cond_refs
 forward: render_into
 forward: render_parsed
 forward: render_tree_doc
 forward: s3_build
-forward: shapes_build
 forward: shapes_cache_stale
 forward: shapes_of
 forward: shapes_snap_forget
