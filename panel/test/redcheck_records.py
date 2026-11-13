@@ -20,7 +20,8 @@ ENGINE = ROOT / "lumilang" / "engine"
 NUMBER, VALUE, SCOPE, LUMILANG = (ENGINE / name for name in ("lumilang_value_number.inc", "lumilang_value.inc", "lumilang_scope.inc",
                                                          "lumilang.c"))
 PYTHON, MATH = ENGINE / "lumilang_python.inc", ENGINE / "lumilang_math.h"
-BUILD, TREE_READ = ENGINE / "lumilang_build.inc", ENGINE / "lumilang_tree_read.inc"
+BUILD, TREE_READ, TREE_BUILD = (ENGINE / name for name in ("lumilang_build.inc", "lumilang_tree_read.inc",
+                                                           "lumilang_tree_build.inc"))
 INPUT, KEYS = ENGINE / "lumilang_input.inc", ENGINE / "lumilang_keyboard_math.h"
 DRAG, TREE_INPUT = ENGINE / "lumilang_drag.inc", ENGINE / "lumilang_tree_input.inc"
 LOCAL, SET, KINDS = ENGINE / "lumilang_local.inc", ENGINE / "lumilang_set.inc", ENGINE / "lumilang_tree_kinds.inc"
@@ -198,6 +199,25 @@ MUTATIONS = {
         ('and `span` outside a grid is reported by build()', 'and `span` outside a grid is reported by build()', [
             (BUILD, '"col" : "non-container");\n    c->rep->ignored_props++;\n}',
              '"col" : "non-container");\n    (void) c;\n}'),
+        ]),
+        ('the simplified rail still starts where the route starts',
+         'the simplified rail still starts where the route starts', [
+            (ROUTE, '        ld->pt[k].x = (lv_value_precise_t) (r->pt[k].x - a.x1);',
+             '        ld->pt[k].x = (lv_value_precise_t) (r->pt[k].x - a.x1 - (k ? 0 : 20));'),
+        ]),
+        ('and still ends where it ends', 'and still ends where it ends', [
+            (ROUTE, '        ld->pt[k].x = (lv_value_precise_t) (r->pt[k].x - a.x1);',
+             '        ld->pt[k].x = (lv_value_precise_t) (r->pt[k].x - a.x1 + (k + 1 < n ? 0 : 20));'),
+        ]),
+        ("and it is the object's ONE callback, so no repeat was registered",
+         "and it is the object's ONE callback, so no repeat was registered", [
+            (TREE_INPUT, '        tree_fire(c, pressed, LUMIK_HOLD);\n',
+             '        tree_fire(c, pressed, LUMIK_HOLD);\n        tree_fire(c, pressed, LUMIK_HOLD);\n'),
+        ]),
+        ('and that is not counted: a key the state does not hold keeps the default quietly',
+         'and that is not counted: a key the state does not hold keeps the default quietly', [
+            (TREE_BUILD, '    if (tree_action_fires(lumiv_get(on, LUMIK_TAP))) r->flags |= TF_TAP;     /* values: a `set` to write or a verb to report */',
+             '    if (tree_action_fires(lumiv_get(on, LUMIK_TAP)) && (action_verb(c, NULL, lumiv_get(on, LUMIK_TAP)) || true)) r->flags |= TF_TAP;     /* values: a `set` to write or a verb to report */'),
         ]),
     ],
     "test_lumilang_expr": [

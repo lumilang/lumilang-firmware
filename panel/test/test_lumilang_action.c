@@ -198,7 +198,8 @@ static void a_hold_is_registered_once(void)
           "a button carrying all three verbs renders");
     ok_str(tap_of("b"), "t", "its tap verb is the tap verb");
     ok_str(hold_of("b"), "h", "its hold verb is the hold verb");
-    ok_str(change_of("b"), "c", "its change verb is the change verb");
+    ok(found("b") && !s_row.change && g_rep.ignored_props == 1,
+       "and no change verb: a button has no value to change, so its `on.change` is counted unread");
 }
 
 /* @req UI-5 */
@@ -272,7 +273,7 @@ static void a_set_action_is_refused_and_counted(void)
                  "{\"other\":1}"), ESP_OK,
           "a button bound to a verb the state does not carry renders");
     ok_null(tap_of("s"), "and emits nothing");
-    ok_eq(g_rep.ignored_props, 1, "and that is counted too");
+    ok_eq(g_rep.ignored_props, 0, "and that is not counted: a key the state does not hold keeps the default quietly");
 }
 
 /* A `nav` verb lives in the document's arena, sized for every one it names:
@@ -668,8 +669,9 @@ static void a_route_is_simplified_to_its_own_stroke(void)
     ok(lumilang_line_flow_point(NULL, 0, &x, &y) && x >= 0,
        "the drawn segments are fewer than the chords the router flattened, so "
        "ld->n was thinned with the points and not left behind");
-    ok(ink(ax + 41, ay + 10), "the simplified rail still starts where the route starts");
-    ok(ink(bx - 2, by + 10), "and still ends where it ends");
+    /* The 12 px stroke's round cap inks 6 px into each box: a rail longer than its route inks past that. */
+    ok(ink(ax + 41, ay + 10) && !ink(ax + 30, ay + 10), "the simplified rail still starts where the route starts");
+    ok(ink(bx - 2, by + 10) && !ink(bx + 10, by + 10), "and still ends where it ends");
 }
 
 /* @req PLG-92 - a change carries its value to the plugin's second callback,
