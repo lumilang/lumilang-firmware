@@ -135,6 +135,14 @@ static lv_obj_t *find_target(const char *id)
     return o ? o : by_id(lv_layer_top(), id);
 }
 
+#if LUMILANG_RECORDS   /* a record has no widget: the engine answers for it by id (lumilang_tree_dump.inc) */
+bool lumilang_tree_find_debug(const char *id, size_t length, lv_area_t *box);
+bool lumilang_tree_pressed_debug(char *id, size_t id_room, char *verb, size_t verb_room);
+bool lumilang_tree_scrolling_debug(char *id, size_t id_room);
+bool lumilang_tree_focused_debug(char *id, size_t id_room);
+bool lumilang_tree_reveal_debug(const char *id, size_t length, lv_area_t *box, lv_area_t *seen, char *scrolled, size_t scrolled_room);
+#endif
+
 /* What LVGL decided was under the finger.
  *
  * Read out of the widget rather than computed here: LV_STATE_PRESSED is set by
@@ -154,6 +162,42 @@ static lv_obj_t *pressed_obj(lv_obj_t *o)
         }
     }
     return lv_obj_has_state(o, LV_STATE_PRESSED) ? o : NULL;
+}
+
+/* What took the press, its id and tap verb ("" none): the record holding it, else the widget LVGL marked pressed. */
+static void pressed_names(char *hit, size_t hit_room, char *verb, size_t verb_room)
+{
+#if LUMILANG_RECORDS
+    if (lumilang_tree_pressed_debug(hit, hit_room, verb, verb_room)) {
+        return;
+    }
+#endif
+    lv_obj_t *pressed = pressed_obj(lv_screen_active());
+    if (!pressed) {
+        pressed = pressed_obj(lv_layer_top());
+    }
+    const char *name = pressed ? lumilang_obj_id(pressed) : NULL, *tap = NULL, *change = NULL;
+    if (pressed) {
+        lumilang_node_verbs(pressed, &tap, &change);
+    }
+    snprintf(hit, hit_room, "%s", name ? name : "");
+    snprintf(verb, verb_room, "%s", tap ? tap : "");
+}
+
+/* The view a stroke scrolls, by name: a record scroller, else the widget LVGL's input device scrolls; untouched: none. */
+static void scrolling_name(char *scrolled, size_t scrolled_room)
+{
+#if LUMILANG_RECORDS
+    if (lumilang_tree_scrolling_debug(scrolled, scrolled_room)) {
+        return;
+    }
+#endif
+    lv_indev_t *pointer = lv_indev_get_next(NULL);
+    lv_obj_t *scroller = pointer ? lv_indev_get_scroll_obj(pointer) : NULL;
+    if (scroller) {
+        const char *name = lumilang_obj_id(scroller);
+        snprintf(scrolled, scrolled_room, "%s", name ? name : "?");
+    }
 }
 
 /* One press, delivered the way a finger delivers one.
@@ -188,6 +232,11 @@ static int deliver_key(cJSON *run, const char *which, int32_t hold, int32_t afte
     pump_ms(hold);
     host_board_key(gpio, false);
     pump_ms(after);
+#if LUMILANG_RECORDS
+    if (lumilang_tree_focused_debug(hit, hitn)) {
+        return 0;   /* a focused record has no widget in the group */
+    }
+#endif
     lv_obj_t *f = NULL;
     for (lv_indev_t *in = lv_indev_get_next(NULL); in; in = lv_indev_get_next(in)) {
         if (lv_indev_get_type(in) == LV_INDEV_TYPE_KEYPAD && lv_indev_get_group(in)) {
@@ -220,6 +269,23 @@ static bool text_run_area(const char *id, lv_area_t *area)
     return lumilang_text_run_find(lv_screen_active(), id, length, area) || lumilang_text_run_find(lv_layer_top(), id, length, area);
 }
 
+/* The box a finger aims at for `id`: its widget's, a record's (which has none), a keyboard key's or a text run's. */
+/* @lv-obj-del A5a deliver_tap.arm,deliver_drag.arm: lv_obj_get_coords -> target_area */
+static bool target_area(const char *id, lv_area_t *area)
+{
+    lv_obj_t *target = find_target(id);
+    if (target) {
+        lv_obj_get_coords(target, area);
+        return true;
+    }
+#if LUMILANG_RECORDS
+    if (lumilang_tree_find_debug(id, strlen(id), area)) {
+        return true;
+    }
+#endif
+    return keyboard_key_area(id, area) || text_run_area(id, area);
+}
+
 /* The widget named `id`, else the parent of the text run so named, which reveal() brings into view for it. */
 static lv_obj_t *target_or_run_parent(const char *id)
 {
@@ -232,11 +298,8 @@ static int deliver_tap(const char *id, int32_t across, int32_t hold, int32_t gap
                        char *hit, size_t hitn, char *verb, size_t verbn,
                        int32_t *out_x, int32_t *out_y)
 {
-    lv_obj_t *t = find_target(id);
     lv_area_t a;
-    if (t) {
-        lv_obj_get_coords(t, &a);
-    } else if (!keyboard_key_area(id, &a) && !text_run_area(id, &a)) {
+    if (!target_area(id, &a)) {
         return 1;
     }
     int32_t x = a.x1 + (a.x2 - a.x1) * across / 100;   /* a segmented field takes the segment under the finger */
@@ -249,20 +312,7 @@ static int deliver_tap(const char *id, int32_t across, int32_t hold, int32_t gap
      * bench holds a synthesised tap for 120 ms and why main.c caps the UI
      * loop's wait at 10 ms there. */
     pump_ms(s_tick_ms * 3);
-    lv_obj_t *p = pressed_obj(lv_screen_active());
-    if (!p) {
-        p = pressed_obj(lv_layer_top());
-    }
-    if (p) {
-        const char *n = lumilang_obj_id(p);
-        const char *tap = NULL, *change = NULL;
-        lumilang_node_verbs(p, &tap, &change);
-        snprintf(hit, hitn, "%s", n ? n : "");
-        snprintf(verb, verbn, "%s", tap ? tap : "");
-    } else {
-        snprintf(hit, hitn, "%s", "");
-        snprintf(verb, verbn, "%s", "");
-    }
+    pressed_names(hit, hitn, verb, verbn);
     if (hold > s_tick_ms * 3) {
         pump_ms(hold - s_tick_ms * 3);
     }
@@ -300,11 +350,8 @@ static int deliver_drag(const char *id, int32_t sx, int32_t sy,
                         int32_t *out_x, int32_t *out_y)
 {
     if (id && id[0]) {
-        lv_obj_t *o = find_target(id);
         lv_area_t a;
-        if (o) {
-            lv_obj_get_coords(o, &a);
-        } else if (!text_run_area(id, &a)) {
+        if (!target_area(id, &a)) {
             return 1;
         }
         sx = (int32_t) ((a.x1 + a.x2) / 2);
@@ -315,18 +362,7 @@ static int deliver_drag(const char *id, int32_t sx, int32_t sy,
     g_board_pointer.y = sy;
     g_board_pointer.pressed = true;
     pump_ms(s_tick_ms * 3);
-
-    lv_obj_t *p = pressed_obj(lv_screen_active());
-    if (!p) {
-        p = pressed_obj(lv_layer_top());
-    }
-    if (p) {
-        const char *n = lumilang_obj_id(p);
-        const char *tap = NULL, *change = NULL;
-        lumilang_node_verbs(p, &tap, &change);
-        snprintf(hit, hitn, "%s", n ? n : "");
-        snprintf(verb, verbn, "%s", tap ? tap : "");
-    }
+    pressed_names(hit, hitn, verb, verbn);
 
     /* Ten samples, because a finger is not a teleport: a stroke delivered as
      * one jump would cross every threshold in one read and tell us nothing
@@ -336,12 +372,7 @@ static int deliver_drag(const char *id, int32_t sx, int32_t sy,
         g_board_pointer.y = sy + dy * i / 10;
         pump_ms(s_tick_ms * 2);
         if (!scrolled[0]) {
-            lv_indev_t *indev = lv_indev_get_next(NULL);
-            lv_obj_t *s = indev ? lv_indev_get_scroll_obj(indev) : NULL;
-            if (s) {
-                const char *n = lumilang_obj_id(s);
-                snprintf(scrolled, scrn, "%s", n ? n : "?");
-            }
+            scrolling_name(scrolled, scrn);
         }
     }
 
@@ -351,6 +382,28 @@ static int deliver_drag(const char *id, int32_t sx, int32_t sy,
     *out_y = sy + dy;
     return 0;
 }
+
+#if LUMILANG_RECORDS
+/* reveal() for a record, which has no widget: the engine's move (tree_into_view()) and the same centre test. */
+static int reveal_record(const char *id, int32_t gap, char *scrolled, size_t scrolled_room, char *why, size_t why_room,
+                         int32_t *out_x, int32_t *out_y)
+{
+    lv_area_t box, seen;
+    if (!lumilang_tree_reveal_debug(id, strlen(id), &box, &seen, scrolled, scrolled_room)) {
+        return 1;
+    }
+    pump_ms(gap);
+    *out_x = (box.x1 + box.x2) / 2;
+    *out_y = (box.y1 + box.y2) / 2;
+    if (*out_x >= seen.x1 && *out_x <= seen.x2 && *out_y >= seen.y1 && *out_y <= seen.y2) {
+        return 0;
+    }
+    snprintf(why, why_room, "'%s' is at y %d..%d, and the centre a tap would press (%d,%d) is outside the %d..%d of it that "
+             "its ancestors leave (y2 < y1: none of it).", id, (int) box.y1, (int) box.y2, (int) *out_x, (int) *out_y,
+             (int) seen.y1, (int) seen.y2);
+    return 2;
+}
+#endif
 
 /* One widget, put where a finger can reach it - and no arithmetic anywhere.
  *
@@ -739,6 +792,11 @@ static int step_scroll_to(int32_t index, const char *name, const char *target, i
 {
     char why[512] = "";
     int rv = reveal(target, after, scrolled, n, why, sizeof(why), x, y);
+#if LUMILANG_RECORDS
+    if (rv == 1) {
+        rv = reveal_record(target, after, scrolled, n, why, sizeof(why), x, y);
+    }
+#endif
     if (rv == 1) {
         fprintf(stderr, "scenario: step %d (%s) scrolls to '%s', which is not in this tree at "
                         "all. The dump of the step before it says what is - and a row a "
