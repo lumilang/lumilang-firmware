@@ -273,10 +273,18 @@ int32_t rig_bar(const char *id, int32_t min, int32_t max)
 {
     lumilang_dump_record_t row;
     if (!rig_record(id, &row) || row.area.x2 < row.area.x1) return -1;
-    int32_t width = row.area.x2 - row.area.x1 + 1, columns = lv_display_get_horizontal_resolution(s_display);
-    const uint16_t *line = (const uint16_t *) s_pixels + (size_t) ((row.area.y1 + row.area.y2) / 2) * (size_t) columns;
+    int32_t width = row.area.x2 - row.area.x1 + 1, middle = (row.area.y1 + row.area.y2) / 2;
     uint16_t accent = lv_color_to_u16(lumilang_token("accent"));
     int32_t fill = 0;
-    while (fill < width && line[row.area.x1 + fill] == accent) fill++;
+    while (fill < width && rig_pixel(row.area.x1 + fill, middle) == accent) fill++;
     return min + (2 * fill * (max - min) + width) / (2 * width);
+}
+
+void rig_pane_delete(void *pane) { lv_obj_delete(pane); }
+
+uint16_t rig_pixel(int32_t x, int32_t y)
+{
+    int32_t columns = lv_display_get_horizontal_resolution(s_display), lines = lv_display_get_vertical_resolution(s_display);
+    if (x < 0 || y < 0 || x >= columns || y >= lines) return 0;
+    return ((const uint16_t *) s_pixels)[(size_t) y * (size_t) columns + (size_t) x];
 }
