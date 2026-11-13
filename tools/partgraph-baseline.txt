@@ -12,7 +12,6 @@ forward: focus_prune
 forward: focus_return
 forward: focus_want
 forward: lumip_patch
-forward: fresh_gone_cb
 forward: lumis_counted
 forward: lumis_param
 forward: lumis_prefix
