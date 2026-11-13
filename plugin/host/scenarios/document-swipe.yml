@@ -1,0 +1,73 @@
+# A document's own swipes (`on.swipe`) set its page on the panel: left steps through three pages and wraps to the
+# first, right goes back to the first.
+#
+# a document's swipes reach it as its own verbs:
+# @req UI-53
+# a scenario is a file, not a script:
+# @req LAB-6
+#
+#     python3 plugin/host/harness.py os --scenario plugin/host/scenarios/document-swipe.yml --out /tmp/document-swipe
+
+scenario: document-swipe
+title: A document's swipes turn its pages
+
+panel:
+  size: 320x240
+  shape: rect
+  nav: gesture
+time:
+  tick: 33
+  settle: 3000
+
+wifi:
+  creds: true
+  join: false
+
+images:
+  - name: swipe
+    set: [launcher, plugin-manager, calculator, clock-face]
+    version: 0.1.0
+    boots: true
+
+steps:
+  - name: show
+    do: doc
+    doc: plugin/host/scenarios/document-swipe.lumi.json
+    state: {page: 0}
+    expect:
+      text: {now: "0"}
+  - name: next
+    do: drag
+    x: 240
+    y: 120
+    dx: -160
+    expect:
+      text: {now: "1"}
+  - name: next-again
+    do: drag
+    x: 240
+    y: 120
+    dx: -160
+    expect:
+      text: {now: "2"}
+  - name: wraps
+    do: drag
+    x: 240
+    y: 120
+    dx: -160
+    expect:
+      text: {now: "0"}
+  - name: next-once-more
+    do: drag
+    x: 240
+    y: 120
+    dx: -160
+    expect:
+      text: {now: "1"}
+  - name: back-to-first
+    do: drag
+    x: 80
+    y: 120
+    dx: 160
+    expect:
+      text: {now: "0"}
