@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Build and run test_lumilang_swipe.c: a document swipe's local `set`, LVGL faked.
+"""Build and run test_lumilang_swipe.c: a document swipe's local `set`, on the records build.
 
     python3 panel/test/test_lumilang_swipe.py            build and run
     python3 panel/test/test_lumilang_swipe.py --help     this text
@@ -15,4 +15,4 @@ import sys
 from lumilang_cc import run
 
 if __name__ == "__main__":
-    sys.exit(run("test_lumilang_swipe", __doc__))
+    sys.exit(run("test_lumilang_swipe", __doc__, records=True))

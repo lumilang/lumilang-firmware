@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Build and run test_lumilang_press.c: a drag's release, tap and cancel, LVGL faked.
+"""Build and run test_lumilang_press.c: a drag's release, tap and cancel on the records build.
 
     python3 panel/test/test_lumilang_press.py            build and run
     python3 panel/test/test_lumilang_press.py --help     this text
@@ -13,4 +13,4 @@ import sys
 from lumilang_cc import run
 
 if __name__ == "__main__":
-    sys.exit(run("test_lumilang_press", __doc__))
+    sys.exit(run("test_lumilang_press", __doc__, records=True))

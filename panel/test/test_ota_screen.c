@@ -1,11 +1,12 @@
 /*
  * OTA-14 on the host: an accepted update clears the glass - the document, its state and its screen gone and
- * every render refused - shows one label, and a failure puts the app's view back after 3 s.
+ * every render refused - shows one label, and a failure puts the app's view back after 3 s. On the records build; the
+ * UI task's pass draws a frame after each service.
  * @req OTA-14
  *
  *     python3 panel/test/test_ota_screen.py
  */
-#include "lumilang_test_util.h"
+#include "lumilang_records_rig.h"
 #include "ota_screen.c"   /* the module itself; the UI task it waits on is run by the fake vTaskDelay below */
 
 static const char *APP_DOC =
@@ -17,13 +18,14 @@ static int64_t s_clock_us;
 static bool s_epd, s_gestures = true, s_has_app = true;
 static int s_settings_hidden, s_refreshes, s_locks;
 static const plug_entry_t s_app;
-static render_t s_last;
+static bool s_rebuilt;
 
 int64_t esp_timer_get_time(void) { return s_clock_us; }
 void vTaskDelay(TickType_t ticks)   // namecheck: ok FreeRTOS names it; the UI task runs a pass
 {
     s_clock_us += (int64_t) ticks * 1000;
     ota_screen_service();
+    rig_run(rig_now() + ticks);
 }
 bool panel_display_is_epd(void) { return s_epd; }
 void panel_display_full_next(void) {}
@@ -35,23 +37,17 @@ bool plug_view_on_glass(void) { return s_has_app; }
 void plug_refresh(const char *state_json)
 {
     lumilang_report_t report;
+    const void *before = rig_screen();
     s_refreshes++;
-    s_last = render(APP_DOC, state_json, &report);
+    rig_load(APP_DOC, state_json, &report);
+    s_rebuilt = rig_screen() != before;
 }
 
 static char got[200];
 
-/* Whether the object with this serial was deleted since the last trace reset. */
-static bool deleted(int serial)
-{
-    char line[32];
-    snprintf(line, sizeof line, "delete #%d", serial);
-    return lvmock_find(line, 0) >= 0;
-}
-
 static const char *shown(void)
 {
-    return lvmock_all_text(lv_screen_active());
+    return rig_shown();
 }
 
 static void up(void)
@@ -72,32 +68,36 @@ static void pass_ms(int ms)
 {
     s_clock_us += (int64_t) ms * 1000;
     ota_screen_service();
+    rig_run(rig_now() + (uint32_t) ms);
 }
 
 static void clear_lets_the_document_go(void)
 {
     up();
-    size_t before = lvmock_pool_used();
+    uint32_t before = rig_memory_used();
     uint64_t doc = lumilang_doc_id();
     bool cleared = ota_screen_begin();
-    snprintf(got, sizeof got, "cleared %d, doc %llx -> %llx, pool %zu -> %zu, text '%s'", cleared,
-             (unsigned long long) doc, (unsigned long long) lumilang_doc_id(), before, lvmock_pool_used(), shown());
+    snprintf(got, sizeof got, "cleared %d, doc %llx -> %llx, memory %u -> %u, %d objects, text '%s'", cleared,
+             (unsigned long long) doc, (unsigned long long) lumilang_doc_id(), (unsigned) before, (unsigned) rig_memory_used(),
+             rig_children(), shown());
     expect("an accepted update clears the glass before it writes", cleared && doc && !lumilang_doc_id());
-    lv_obj_t *notice = lv_screen_active();
+    const void *notice = rig_screen();
     expect("one label is the screen up, and costs less than the document did",
-           lv_obj_get_child_count(notice) == 1 && lvmock_pool_used() < before);
+           rig_children() == 1 && rig_memory_used() < before);
     expect("it says the update started", !strcmp(shown(), "Updating firmware\n0 %"));
     snprintf(got, sizeof got, "settings hidden %d, gestures %d, top layer hidden %d", s_settings_hidden,
-             s_gestures, lv_obj_has_flag(lv_layer_top(), LV_OBJ_FLAG_HIDDEN));
+             s_gestures, rig_top_hidden());
     expect("the settings sheet goes, gestures stop, and the top layer is hidden",
-           s_settings_hidden == 1 && !s_gestures && lv_obj_has_flag(lv_layer_top(), LV_OBJ_FLAG_HIDDEN));
+           s_settings_hidden == 1 && !s_gestures && rig_top_hidden());
 
     lumilang_report_t report;
-    lvmock_trace_reset();
+    uint32_t held = rig_memory_used();
     lumilang_err_t result = lumilang_load(APP_DOC, NULL, &report);
-    snprintf(got, sizeof got, "%s, %d widgets built", lumilang_err_name(result), lvmock_created());
+    rig_run(rig_now() + 5);
+    snprintf(got, sizeof got, "%s, memory %u -> %u, %d objects", lumilang_err_name(result), (unsigned) held,
+             (unsigned) rig_memory_used(), rig_children());
     expect("a render while the update holds the glass is refused and builds nothing",
-           result == LUMILANG_ERR_INVALID_STATE && lvmock_created() == 0 && lv_screen_active() == notice);
+           result == LUMILANG_ERR_INVALID_STATE && rig_memory_used() == held && rig_children() == 1 && rig_screen() == notice);
 }
 
 static void progress_on_lcd_and_paper(void)
@@ -125,7 +125,7 @@ static void failure_puts_the_view_back(void)
 {
     up();
     ota_screen_begin();
-    int notice = lvmock_serial(lv_screen_active());
+    rig_watch_screen();
     ota_screen_failed("the flash would not take it");
     pass_ms(10);
     snprintf(got, sizeof got, "'%s'", shown());
@@ -134,12 +134,12 @@ static void failure_puts_the_view_back(void)
     snprintf(got, sizeof got, "refreshes %d, doc %llx", s_refreshes, (unsigned long long) lumilang_doc_id());
     expect("for 3 s, with the document still let go", s_refreshes == 0 && !lumilang_doc_id());
     pass_ms(20);
+    lumilang_dump_record_t row;
     snprintf(got, sizeof got, "refreshes %d, doc %llx, notice deleted %d, gestures %d, top hidden %d", s_refreshes,
-             (unsigned long long) lumilang_doc_id(), deleted(notice), s_gestures,
-             lv_obj_has_flag(lv_layer_top(), LV_OBJ_FLAG_HIDDEN));
+             (unsigned long long) lumilang_doc_id(), rig_watched_gone(), s_gestures, rig_top_hidden());
     expect("then the app renders again, the indicator is gone and input is back",
-           s_refreshes == 1 && rebuilt(&s_last) && by_id(lv_screen_active(), "a") && deleted(notice) && s_gestures
-               && !lv_obj_has_flag(lv_layer_top(), LV_OBJ_FLAG_HIDDEN));
+           s_refreshes == 1 && s_rebuilt && rig_record("a", &row) && rig_watched_gone() && s_gestures
+               && !rig_top_hidden());
 }
 
 static void no_app_gets_the_lock_screen(void)

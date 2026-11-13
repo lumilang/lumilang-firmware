@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Build and run test_lumilang_stamp.c: the stamp rule for a document's `shared` keys (PRO-7), with LVGL faked.
+"""Build and run test_lumilang_stamp.c: the stamp rule for a document's `shared` keys (PRO-7), on the records build.
 
     python3 panel/test/test_lumilang_stamp.py            build and run
     python3 panel/test/test_lumilang_stamp.py --keep     ...and keep the binary
@@ -15,4 +15,4 @@ import sys
 from lumilang_cc import run
 
 if __name__ == "__main__":
-    sys.exit(run("test_lumilang_stamp", __doc__))
+    sys.exit(run("test_lumilang_stamp", __doc__, records=True))

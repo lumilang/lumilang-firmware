@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Build and run test_lumilang_scope.c: UI-58's component scopes, LVGL faked.
+"""Build and run test_lumilang_scope.c: UI-58's component scopes, on the records build.
 
     python3 panel/test/test_lumilang_scope.py          build and run everything
     python3 panel/test/test_lumilang_scope.py --help   this text
@@ -141,4 +141,4 @@ if __name__ == "__main__":
     tmp = fc.tmpdir("scope-")
     docs = fc.resolved_docs(DOCS + [f for f in TREE if f not in DOCS], tmp)
     env = {"LUMILANG_FIXTURES": ":".join(map(str, docs)), "LUMILANG_OUT": str(tmp)}
-    raise SystemExit(fc.run_then("test_lumilang_scope", __doc__, lambda: compare(tmp, docs), env))
+    raise SystemExit(fc.run_then("test_lumilang_scope", __doc__, lambda: compare(tmp, docs), env, records=True))
