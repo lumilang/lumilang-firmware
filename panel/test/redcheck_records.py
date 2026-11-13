@@ -20,6 +20,7 @@ ENGINE = ROOT / "lumilang" / "engine"
 NUMBER, VALUE, SCOPE, LUMILANG = (ENGINE / name for name in ("lumilang_value_number.inc", "lumilang_value.inc", "lumilang_scope.inc",
                                                          "lumilang.c"))
 PYTHON, MATH = ENGINE / "lumilang_python.inc", ENGINE / "lumilang_math.h"
+BUILD, TREE_READ = ENGINE / "lumilang_build.inc", ENGINE / "lumilang_tree_read.inc"
 LUMILANG_CC = ROOT / "panel" / "test" / "lumilang_cc.py"   # namecheck: ok the module lumilang_cc.py, by its name
 
 # driver: [(claim, the text its FAIL line carries, [(file, old, new), ...])]
@@ -84,6 +85,26 @@ MUTATIONS = {
              "uint32_t bits = float_bits(number_of_text(from, (unsigned) (c->at - from)) * 1.0000001f);")]),
         ("a number's text", "{fixed(3.14159, 20)}", [
             (VALUE, "c->decimals = (int8_t) (whole < 6 ? whole : 6);", "c->decimals = (int8_t) (whole < 5 ? whole : 5);")]),
+    ],
+    "test_lumilang_value_v5": [
+        ("a label shows fixed()'s decimals", "1 thermostat: fixed() keeps one decimal", [
+            (VALUE, "c->decimals = (int8_t) (whole < 6 ? whole : 6);", "c->decimals = (int8_t) (whole < 5 ? whole + 1 : 6);")]),
+        ("a label shows pad()'s zeros", "2 clock: pad() zero-fills", [
+            (VALUE, "c->pad = (int8_t) (whole > 0 ? whole : 0);", "c->pad = (int8_t) (whole > 1 ? whole - 1 : 0);")]),
+        ("a width in px", "3 a width in px", [(VALUE, '{ "px", "px", 0 }', '{ "px", "px", OP_MM }')]),
+        ("a width in mm", "6 a width in mm", [
+            (VALUE, "float_bits(op == OP_MM ? number_of_mm(x) :", "float_bits(op == OP_MM ? number_of_mm(x) * 2.0f :")]),
+        ("a bare number is px", "a bare number is px", [
+            (BUILD, "    out->px = size_round(r.number);", "    out->px = size_round(r.number * 2.0f);")]),
+        ("a text result goes through the width's reader", "11 a text result", [
+            (BUILD, "        if (value_size_text(r.chars, r.length, out)) return true;",
+             "        if (0 && value_size_text(r.chars, r.length, out)) return true;")]),
+        ("a pick between two classes", "4 a pick between two classes", [
+            (SCOPE, "return lumiv_ok(own) ? own : lumiv_get_name(c->styles, nm, len);", "return lumiv_ok(own) ? own : lumiv_none();")]),
+        ("a pick on a text state", "5 a pick on a text state", [
+            (VALUE, "            && !memcmp(c->text[VALUE_TEXT_INDEX(a)].chars,", "            || !memcmp(c->text[VALUE_TEXT_INDEX(a)].chars,")]),
+        ("a hidden flag", "9 a hidden flag", [
+            (TREE_READ, "hidden = lumiv_ok(hv) && (lumiv_is_true(hv) || truthy(c, hv));", "hidden = lumiv_ok(hv) && lumiv_is_true(hv);")]),
     ],
     "test_lumilang_value_corpus": [
         ("every corpus case reads as the corpus says", "every corpus case reads", [

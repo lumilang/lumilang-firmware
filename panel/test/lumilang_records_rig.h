@@ -9,10 +9,21 @@
 #include "esp_err.h"
 #include "lumilang.h"
 #include "lumilang_debug.h"
+#include "lumilang_dump.h"
 #include "lumilang_test_check.h"
 
 /* A fresh display of `width` x `height`, LVGL started on the first call; a test's every boot. */
 void rig_boot(int32_t width, int32_t height);
+/* The clock at `ms` (never back), LVGL's timers run up to it in 5 ms steps, then a frame drawn. */
+void rig_run(uint32_t ms);
+/* The clock's present tick. */
+uint32_t rig_now(void);
+/* The shown record the document calls `id` as its dump row, the screen's then the top layer's; false: none shown. */
+bool rig_record(const char *id, lumilang_dump_record_t *row);
+/* That record's text as drawn; "(none)" when none is shown or it has no text. */
+const char *rig_text(const char *id);
+/* That record's width in px; -1 when none is shown. */
+int32_t rig_width(const char *id);
 
 /* The world every test boots: 480 x 320 at 150 dpi, a rectangle with no insets, scale 1. */
 static inline void world(void)
@@ -23,4 +34,13 @@ static inline void world(void)
     lumilang_set_scale(1.0f);
     lumilang_set_safe_inset(0);
     lumilang_set_bar_inset(0);
+}
+
+/* `doc` loaded with `state` and drawn once; a refusal breaks the fixture, as lumilang_test_util.h's render() does. */
+static inline void rig_load(const char *doc, const char *state, lumilang_report_t *report)
+{
+    if (lumilang_load(doc, state, report) != ESP_OK)
+        broke("lumilang_load() refused a document this check depends on - doc \"%.60s%s\", state \"%s\". Nothing below this "
+              "line means anything.", doc, strlen(doc) > 60 ? "..." : "", state ? state : "(none)");
+    rig_run(rig_now() + 5);
 }
