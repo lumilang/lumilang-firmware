@@ -34,8 +34,9 @@ working.
 
 WHAT "INTRODUCES" MEANS, and why it is not "is not on main". An id this branch
 adds is one that appears on a `+` line of its own diff against the merge base
-with `main` - either as `- id: X` in `requirements.yml`, or as an added
-`requirements/X.md`. That is deliberately not "an id here that main lacks":
+with the branch it lands on - `main`, or the branch its open pull request
+merges into, which is how GitHub reads every other pull request's files -
+either as `- id: X` in `requirements.yml`, or as an added `requirements/X.md`. That is deliberately not "an id here that main lacks":
 `HW-16` was on `main` and on the branch both, and the whole point is that the
 branch *added* its own. Reading the diff rather than the file is what tells
 those apart, and it is also what makes merging `main` in the honest fix - once
@@ -62,6 +63,7 @@ import re
 import shutil
 import subprocess
 import sys
+import tempfile
 import urllib.error
 import urllib.parse
 import urllib.request
@@ -103,27 +105,34 @@ class CannotAsk(Exception):
 
 # --- git: what this branch adds ------------------------------------------
 
-def git(*args, check=True):
+def git(*args, check=True, root=ROOT):
     try:
-        r = subprocess.run(["git", "-C", str(ROOT), *args],
-                           capture_output=True, text=True, timeout=60)
-    except (OSError, subprocess.SubprocessError) as e:
-        raise CannotAsk(f"git could not run: {e}") from e
-    if check and r.returncode != 0:
+        done = subprocess.run(["git", "-C", str(root), *args],
+                              capture_output=True, text=True, timeout=60)
+    except (OSError, subprocess.SubprocessError) as error:
+        raise CannotAsk(f"git could not run: {error}") from error
+    if check and done.returncode != 0:
         raise CannotAsk(f"git {' '.join(args)} failed: "
-                        f"{r.stderr.strip() or r.returncode}")
-    return r.stdout
+                        f"{done.stderr.strip() or done.returncode}")
+    return done.stdout
 
 
-def trunk_ref():
-    """The ref naming the trunk here. `origin/main` in a normal clone; `main`
-    when there is no remote. Neither present is a CannotAsk and not a pass:
+def resolved(branch, root=ROOT):
+    """`origin/<branch>` in a normal clone, `<branch>` when there is no remote, None when neither is here."""
+    for candidate in (f"origin/{branch}", branch):
+        if git("rev-parse", "--verify", "--quiet", f"{candidate}^{{commit}}",
+               check=False, root=root).strip():
+            return candidate
+    return None
+
+
+def trunk_branch(root=ROOT):
+    """The ref naming the trunk here. Not present is a CannotAsk and not a pass:
     a shallow CI checkout with no trunk fetched is exactly the situation where
     silence would be mistaken for agreement."""
-    for ref in (f"origin/{TRUNK}", TRUNK):
-        if git("rev-parse", "--verify", "--quiet", f"{ref}^{{commit}}",
-               check=False).strip():
-            return ref
+    found = resolved(TRUNK, root)
+    if found:
+        return found
     raise CannotAsk(
         f"neither origin/{TRUNK} nor {TRUNK} is in this checkout, so there is "
         f"nothing to measure this branch against. In CI that means the "
@@ -131,14 +140,22 @@ def trunk_ref():
         f"before this step.")
 
 
-def base_of(ref):
-    """The merge base with the trunk, which is what a diff has to be read
-    against. Falls back to the trunk itself only when the two share no
+def landing_branch(pull_base, root=ROOT):
+    """The branch this one lands on: its open pull request's base, as GitHub
+    reads every other pull request against its own, so an id that branch
+    already holds is not allocated here; the trunk when the pull request
+    targets it, none is open yet, or its base is not in this checkout."""
+    return (pull_base and pull_base != TRUNK and resolved(pull_base, root)) or trunk_branch(root)
+
+
+def base_of(target, root=ROOT):
+    """The merge base with `target`, which is what a diff has to be read
+    against. Falls back to `target` itself only when the two share no
     history at all, which is a different repository rather than a branch."""
-    b = git("merge-base", "HEAD", ref, check=False).strip()
-    if not b and deepen.deepen("merge-base", "HEAD", ref, root=ROOT):
-        b = git("merge-base", "HEAD", ref, check=False).strip()
-    return b or ref
+    merge_base = git("merge-base", "HEAD", target, check=False, root=root).strip()
+    if not merge_base and deepen.deepen("merge-base", "HEAD", target, root=root):
+        merge_base = git("merge-base", "HEAD", target, check=False, root=root).strip()
+    return merge_base or target
 
 
 def new_ids(shown_as_added, defined_before):
@@ -146,17 +163,16 @@ def new_ids(shown_as_added, defined_before):
     return set(shown_as_added) - set(defined_before)
 
 
-def added_here():
+def added_here(pull_base=None, root=ROOT):
     """(ids this working tree adds, the base it was compared against).
 
     The working tree and not HEAD: an id being typed right now should fail
     before it is committed, not after it is pushed."""
-    ref = trunk_ref()
-    base = base_of(ref)
-    ids = new_ids(REG_ID.findall(git("diff", "-U0", base, "--", "requirements.yml")),
-                  set(ANY_ID.findall(git("show", f"{base}:requirements.yml", check=False))))
+    base = base_of(landing_branch(pull_base, root), root)
+    ids = new_ids(REG_ID.findall(git("diff", "-U0", base, "--", "requirements.yml", root=root)),
+                  set(ANY_ID.findall(git("show", f"{base}:requirements.yml", check=False, root=root))))
     for line in git("diff", "--name-status", base, "--",
-                    f"{PROSE}/").splitlines():
+                    f"{PROSE}/", root=root).splitlines():
         parts = line.split("\t")
         if not parts or not parts[0] or parts[0][0] not in ("A", "R", "C"):
             continue
@@ -254,14 +270,14 @@ def api_pages(path):
 
 
 def open_prs():
-    """[(number, head_ref, head_sha, title)] for every open pull request.
+    """[(number, head_ref, head_sha, base_ref, title)] for every open pull request.
 
     The head sha is carried because it is the one way to recognise this
     branch's own pull request that needs nothing from the environment - see
     `mine_too`."""
     out = []
     for batch in api_pages(f"/repos/{slug()}/pulls?state=open"):
-        out += [(p["number"], p["head"]["ref"], p["head"]["sha"], p["title"])
+        out += [(p["number"], p["head"]["ref"], p["head"]["sha"], p["base"]["ref"], p["title"])
                 for p in batch]
     return out
 
@@ -301,7 +317,7 @@ def added_by(number):
                     # "we both add UI-36" from "we both add the SAME UI-36".
                     ids[m.group(1)] = f.get("sha")
             if name == "requirements.yml" and f.get("status") != "removed":
-                for new_id in new_ids(register_ids_of(number, f), ids_on(trunk_ref())):
+                for new_id in new_ids(register_ids_of(number, f), ids_on(trunk_branch())):
                     ids.setdefault(new_id, None)
     return ids
 
@@ -346,7 +362,12 @@ def prose_blob(i):
     return git("hash-object", str(path), check=False).strip() or None
 
 
-def elsewhere(me):
+def own_base(me, pulls):
+    """The branch this branch's own open pull request merges into, or None."""
+    return next((base for number, head, sha, base, _title in pulls if mine_too(me, number, head, sha)), None)
+
+
+def elsewhere(me, pulls):
     """({id: [what claims it]}, did anything recognise this branch).
 
     Every id anyone else is adding, plus the trunk's own. This branch's own
@@ -355,25 +376,25 @@ def elsewhere(me):
     matched" and "I could not tell who I am" have to be distinguishable, or
     the second one silently becomes a verdict."""
     claims, recognised = {}, False
-    for i in ids_on(trunk_ref()):
-        claims.setdefault(i, []).append(f"{TRUNK}")
+    for taken in ids_on(trunk_branch()):
+        claims.setdefault(taken, []).append(f"{TRUNK}")
     asked = []
-    for number, head, sha, _title in open_prs():
+    for number, head, sha, _base, _title in pulls:
         if mine_too(me, number, head, sha):
             recognised = True
         elif not built_on(sha):
             asked.append((number, head))
     with ThreadPoolExecutor(8) as pool:  # one API read per open PR, and each waits on the network
-        added = list(pool.map(added_by, [n for n, _ in asked]))
+        added = list(pool.map(added_by, [number for number, _ in asked]))
     for (number, head), found in zip(asked, added):
-        for i, blob in found.items():
-            if blob and blob == prose_blob(i):
+        for added_id, blob in found.items():
+            if blob and blob == prose_blob(added_id):
                 # Byte-identical prose: the same allocation reached through two
                 # refs. A stack whose branches have been rebuilt looks exactly
                 # like this from below, because the open pull requests still
                 # point at the line they were built on.
                 continue
-            claims.setdefault(i, []).append(f"PR #{number} ({head})")
+            claims.setdefault(added_id, []).append(f"PR #{number} ({head})")
     return claims, recognised
 
 
@@ -486,9 +507,10 @@ def crossed(claims, mine):
 
 def cmd_check(_args):
     try:
-        mine, base = added_here()
         me = whoami()
-        claims, recognised = elsewhere(me)
+        pulls = open_prs()
+        mine, base = added_here(own_base(me, pulls))
+        claims, recognised = elsewhere(me, pulls)
         if unidentified(mine, me, recognised):
             raise CannotAsk(CANNOT_IDENTIFY)
     except CannotAsk as e:
@@ -523,9 +545,10 @@ def cmd_check(_args):
 
 def cmd_show(_args):
     try:
-        mine, base = added_here()
         me = whoami()
-        claims, recognised = elsewhere(me)
+        pulls = open_prs()
+        mine, base = added_here(own_base(me, pulls))
+        claims, recognised = elsewhere(me, pulls)
     except CannotAsk as e:
         print(f"reqidcheck: could not ask — {e}")
         return 2
@@ -653,6 +676,46 @@ def same_allocation_case():
     return bad
 
 
+def pull_base_case():
+    """A branch stacked on another branch, in a scratch repository: the base
+    adds UI-157 and edits it after the stack was cut, the stack edits it too and
+    adds UI-200, which a rival pull request also adds. Read against main the
+    base's id reads as the stack's; read against its pull request's base only
+    its own is, and that one still collides. [(what was checked, did it hold)]."""
+    with tempfile.TemporaryDirectory(prefix="reqidcheck-") as directory:
+        root = Path(directory)
+
+        def commit(files, message):
+            for name, text in files.items():
+                (root / name).parent.mkdir(parents=True, exist_ok=True)
+                (root / name).write_text(text)
+            git("add", "-A", root=root)
+            git("-c", "user.name=t", "-c", "user.email=t@t", "-c", "core.hooksPath=/dev/null",
+                "commit", "-q", "-m", message, root=root)
+
+        git("init", "-q", "-b", TRUNK, root=root)
+        commit({"requirements.yml": "  - id: REG-1\n"}, "trunk")
+        git("checkout", "-q", "-b", "base", root=root)
+        commit({"requirements.yml": "  - id: REG-1\n  - id: UI-157\n", "requirements/UI-157.md": "one\n"}, "base")
+        git("checkout", "-q", "-b", "stacked", root=root)
+        git("checkout", "-q", "base", root=root)
+        commit({"requirements/UI-157.md": "two\n"}, "the base moves on")
+        git("checkout", "-q", "stacked", root=root)
+        commit({"requirements.yml": "  - id: REG-1\n  - id: UI-157\n  - id: UI-200\n",
+                "requirements/UI-157.md": "one, edited\n", "requirements/UI-200.md": "mine\n"}, "stacked")
+        claims = {"UI-157": ["PR #1 (base)"], "UI-200": ["PR #2 (a-rival)"]}
+        against_trunk = {row.split()[0] for row in faults(added_here(None, root)[0], claims)}
+        against_base = {row.split()[0] for row in faults(added_here("base", root)[0], claims)}
+    pulls = [(1, "base", "1" * 40, TRUNK, ""), (3, "stacked", "3" * 40, "base", "")]
+    return [
+        ("read against main, the base's id reads as the stack's own (the case is real)", against_trunk == {"UI-157", "UI-200"}),
+        ("read against its pull request's base, an id that base holds is not the stack's", "UI-157" not in against_base),
+        ("an id the stack adds itself still collides with another pull request's", against_base == {"UI-200"}),
+        ("the own pull request's base is found, and none for a branch with no pull request",
+         own_base(("stacked", None, None), pulls) == "base" and own_base(("elsewhere", None, None), pulls) is None),
+    ]
+
+
 def cmd_selftest(_args):
     """Break it the ways `check` claims to catch. No network: the controls
     are handed the two sets `check` would have read, which is the whole of
@@ -738,7 +801,7 @@ def cmd_selftest(_args):
         print("  ok    `could not ask` is an exception, so it cannot be "
               "returned as agreement")
 
-    identity = identity_controls()
+    identity = identity_controls() + [(what, lambda held=held: held) for what, held in pull_base_case()]
     for what, fn in identity:
         if fn():
             print(f"  ok    caught: {what}")
