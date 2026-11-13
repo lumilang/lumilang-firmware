@@ -619,6 +619,11 @@
       "depth": 9,
       "bytes": 80,
       "why": "LUMILANG_NODE_CLASSES + 1 levels of nested `class` lists: past LUMILANG_NODE_CLASSES it returns true before it recurses."
+    },
+    "lumilang.c:tree_cover_key": {
+      "depth": 3,
+      "bytes": 448,
+      "why": "TREE_COVER_DEPTH (lumilang_tree_island_cover.inc) levels of the cover walk over a node's members: a node's key, a class's key under its `style` or a picked `class`, a `while` entry's key; one deeper is refused as limit:nesting. Without the cap only the parser's LUMINODE_MAX_DEPTH (32) bounded it, 14336 B at this level."
     }
   }
 }
