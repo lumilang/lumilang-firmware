@@ -51,6 +51,7 @@
  * expectations in the scenario. Keeping the judge out of the driver is what
  * lets a person add an expectation without recompiling anything.
  */
+#include <malloc.h>
 #include <signal.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -537,6 +538,7 @@ static void step_record(int32_t index, const char *file, const char *name,
     int glass_turn, stored_turn;
     char setup_rotation[16];
     rotation_facts(&glass_turn, &stored_turn, setup_rotation, sizeof setup_rotation);
+    struct mallinfo2 heap = mallinfo2();   /* where documents live; a block past the mmap threshold counts in hblkhd only */
 
     printf("@@STEP {\"i\":%d,\"file\":\"%s\",\"name\":\"%s\",\"do\":\"%s\","
            "\"target\":\"%s\",\"hit\":\"%s\",\"verb\":\"%s\","
@@ -545,7 +547,7 @@ static void step_record(int32_t index, const char *file, const char *name,
            "\"follow\":\"%s\",\"restarts\":%d,\"installs\":%d,\"aborts\":%d,"
            "\"ota_state\":%d,\"ota_confirmed\":%s,\"ota_fetches\":%d,"
            "\"store_calls\":%d,\"backlight\":%s,\"light_level\":%d,\"display\":\"%s\","
-           "\"lv_used_pct\":%d,\"flushes\":%u,\"bg\":\"#%06x\","
+           "\"lv_used_pct\":%d,\"heap_used\":%zu,\"heap_refused\":%u,\"flushes\":%u,\"bg\":\"#%06x\","
            "\"rotation\":%d,\"stored_rotation\":%d,\"setup_rot\":\"%s\"}\n",
            (int) index, e_file, e_name, action, e_target, e_hit, e_verb,
            e_scrolled, (int) x, (int) y,
@@ -559,7 +561,7 @@ static void step_record(int32_t index, const char *file, const char *name,
             * doing: a reflective panel's "off" is the updates stopping and
             * its light never moves. @req UI-13 */
            wake_present_name(panel_present()),
-           (int) host_os_lv_used_pct(), (unsigned) perf.flushes,
+           (int) host_os_lv_used_pct(), heap.uordblks + heap.hblkhd, lumilang_mem_debug_refused(), (unsigned) perf.flushes,
            (unsigned) lumilang_theme_rgb("bg"), glass_turn, stored_turn, setup_rotation);
     fflush(stdout);
 }

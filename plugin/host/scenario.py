@@ -246,7 +246,8 @@ def read_document(path):
 KNOWN_EXPECT = {"image", "open", "at_home", "present", "absent", "text",
                 "min_nodes", "follows", "ota", "hit", "ring", "verb", "uicheck",
                 "dispatched", "display", "scrolled", "resident", "flushes",
-                "theme", "bg", "rotation", "stored_rotation", "setup_line", "light_level"}
+                "theme", "bg", "rotation", "stored_rotation", "setup_line", "light_level",
+                "document_room"}
 KNOWN_STEP = {"name", "do", "target", "taps", "ms", "after_ms", "hold_ms",
               "x", "y", "dx", "dy", "across", "line", "expect", "doc", "state"}
 OTA_STATES = {1: "pending_verify", 3: "invalid"}   # esp_ota_img_states_t; any other value reads as valid
@@ -471,6 +472,26 @@ def turned(step, want):
             if key in want and str(got[key]).removeprefix("rot=") != str(want[key])]
 
 
+# What luminode_mem() keeps free where documents live (lumilang/include/luminode.h): a build that would cut into it is refused.
+LUMINODE_HEAP_RESERVE = int(re.search(r"#define LUMINODE_HEAP_RESERVE (\d+)u",
+                                   (ROOT / "lumilang" / "include" / "luminode.h").read_text()).group(1))
+
+
+def roomed(step, want):
+    """@req CAP-6: records live in the heap luminode_mem() draws on, not LVGL's pool: none refused, and what the heap holds
+    here, documents included, fits the board's room with the reserve kept."""
+    if "document_room" not in want:
+        return []
+    print(f"     heap {step['heap_used']} B held, {step.get('heap_refused')} refused; room {want['document_room']} B less "
+          f"the {LUMINODE_HEAP_RESERVE} B reserve")
+    bad = [f"{step['heap_refused']} allocation(s) refused where documents live; a build that met one is refused whole"]\
+        if step.get("heap_refused") else []
+    if step["heap_used"] + LUMINODE_HEAP_RESERVE > want["document_room"]:
+        bad.append(f"the heap holds {step['heap_used']} B, more than the board's {want['document_room']} B room for "
+                   f"documents less the {LUMINODE_HEAP_RESERVE} B reserve")
+    return bad
+
+
 def lit(step, want):
     """@req UI-120: the level the backlight was last told to show."""
     return [f"the backlight level: expected {want['light_level']!r}, got {step.get('light_level')!r}"] \
@@ -518,7 +539,7 @@ def grade(step, want, ctx):
     if "verb" in want and step["verb"] != want["verb"]:
         say("the verb the widget carried", step["verb"], want["verb"])
     bad += _grade_scrolled(step, want)
-    bad += paper(step, want) + turned(step, want) + lit(step, want)
+    bad += paper(step, want) + turned(step, want) + lit(step, want) + roomed(step, want)
     if "display" in want and step.get("display") != want["display"]:
         say("what the panel is doing", step.get("display"), want["display"])
     if "dispatched" in want:

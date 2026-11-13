@@ -90,6 +90,8 @@ steps:
     expect:
       present: [set_wifi, set_nav, set_close]
       resident: [calc_readout, keq]
+      # Records live in PSRAM here, not the pool (boards/dlc35010r.yml: psram_mb 8).
+      document_room: 8388608
 
   - name: close-sheet
     # Closed is deleted: nothing of the sheet outlives it.
@@ -149,3 +151,4 @@ steps:
     expect:
       present: [set_wifi, set_nav, set_close]
       resident: [status, search]
+      document_room: 8388608
