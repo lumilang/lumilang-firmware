@@ -11,13 +11,11 @@ forward: focus_join
 forward: focus_prune
 forward: focus_return
 forward: focus_want
-forward: lumip_patch
 forward: lumis_counted
 forward: lumis_param
 forward: lumis_prefix
 forward: lumis_state
 forward: lumis_value
-forward: gate_flip
 forward: image_build
 forward: look_any
 forward: look_begin
@@ -35,7 +33,6 @@ forward: render_into
 forward: render_parsed
 forward: render_tree_doc
 forward: s3_build
-forward: s3_patch
 forward: shapes_build
 forward: shapes_cache_stale
 forward: shapes_of

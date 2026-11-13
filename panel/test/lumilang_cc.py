@@ -53,7 +53,7 @@ def sources(test_c):
         HERE / test_c,
         HERE / "lvmock" / "lv_mock.c",
         HERE / "lvmock" / "lumilang_fonts_stub.c",
-        HERE / "lvmock" / "esp_stub.c",
+        HERE / "esp_stub.c",
         ENGINE / "lumilang.c",
         ENGINE / "luminode.c",
         ENGINE / "luminode_merge.c",
