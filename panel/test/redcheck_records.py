@@ -270,7 +270,7 @@ MUTATIONS = {
         ("an emit-only swipe writes nothing", "the page stays where the server put it", [
             (ACTION, "verb_report(NULL, s_swipe[i].verb, SWIPE_FROM[i]);",
              'verb_report(NULL, s_swipe[i].verb, SWIPE_FROM[i]);\n        local_put("page", 4, "1", false);\n'
-             '        local_settle_arm();')]),
+             '        local_repaint(false, false);')]),
         ("a deleted screen claims no swipe", "by nobody once its screen is deleted", [
             (LUMILANG, "    memset(s_swipe, 0, sizeof(s_swipe));\n}", "}")]),
     ],
@@ -355,8 +355,8 @@ MUTATIONS = {
         ("a failed allocation refuses the document", "failed in turn, refuses the document whole", [
             (LUMILANG, "    if (s_mem_refused == mark) return LUMILANG_OK;", "    if (s_mem_refused == mark || nodes > 1) return LUMILANG_OK;")]),
         ("a sheet short of memory is refused", "a sheet is refused the same", [
-            (LUMILANG, "        err = mem_verdict(mark, report->nodes);\n        if (err == LUMILANG_OK) err = draw_room(parent",
-             "        err = ((void) mem_verdict(mark, report->nodes), LUMILANG_OK);\n        if (err == LUMILANG_OK) err = draw_room(parent")]),
+            (LUMILANG, "        style_ground(parent);\n        parsed_free(p);\n        return err;",
+             "        style_ground(parent);\n        (void) p;\n        return err;")]),
     ],
     "test_lumilang_value_corpus": [
         ("every corpus case reads as the corpus says", "every corpus case reads", [
