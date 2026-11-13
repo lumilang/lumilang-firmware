@@ -113,7 +113,7 @@ def _luminode(d):
 
 
 ARMS = {
-    "lumilang": lambda cj: [HERE / "arm_lumilang.c", ENGINE / "lumilang.c",
+    "lumilang": lambda cj: [HERE / "arm_lumilang.c", ENGINE / "lumilang.c", ENGINE / "lumilang_dump.c",   # the records engine calls the dump
                          THEME / "lumilang_theme.c", THEME / "lumilang_motion.c", THEME / "lumilang_route.c",
                          MAIN / "images" / "icons_compiled.c"]
                         + _luminode(ENGINE) + LUMILANG_FONTS,
