@@ -25,6 +25,8 @@ INPUT, KEYS = ENGINE / "lumilang_input.inc", ENGINE / "lumilang_keyboard_math.h"
 DRAG, TREE_INPUT = ENGINE / "lumilang_drag.inc", ENGINE / "lumilang_tree_input.inc"
 LOCAL, SET, KINDS = ENGINE / "lumilang_local.inc", ENGINE / "lumilang_set.inc", ENGINE / "lumilang_tree_kinds.inc"
 DRAG_MATH, ACTION = ENGINE / "lumilang_drag_math.h", ENGINE / "lumilang_action.inc"
+TEXT, OTA = ENGINE / "lumilang_text.inc", ROOT / "panel" / "main" / "ota_screen.c"
+STAMP = ENGINE / "lumilang_stamp.inc"
 TREE_ZONE, TREE_DRAG, TREE_FOCUS = (ENGINE / name for name in ("lumilang_tree_input_zone.inc", "lumilang_tree_input_drag.inc",
                                                               "lumilang_tree_focus.inc"))
 LUMILANG_CC = ROOT / "panel" / "test" / "lumilang_cc.py"   # namecheck: ok the module lumilang_cc.py, by its name
@@ -271,6 +273,77 @@ MUTATIONS = {
         ("a deleted screen claims no swipe", "by nobody once its screen is deleted", [
             (LUMILANG, "    memset(s_swipe, 0, sizeof(s_swipe));\n}", "}")]),
     ],
+    "test_ota_screen": [
+        ("an update lets the document go", "an accepted update clears the glass before it writes", [
+            (OTA, "    lumilang_unload();\n    panel_display_full_next();", "    panel_display_full_next();")]),
+        ("the notice is one label", "one label is the screen up, and costs less", [
+            (LUMILANG, "    ground_label(screen);   /* after", "    ground_label(screen);\n    ground_label(screen);   /* after")]),
+        ("the notice costs less than the document", "one label is the screen up, and costs less", [
+            (LUMILANG, "    screen_replace(screen, old);   /* ours", "    lv_screen_load(screen); (void) old;   /* ours"),
+            (LUMILANG, "    if (s_tracked_scr) lv_obj_delete(s_tracked_scr);   /* ours, not up",
+             "    if (0) lv_obj_delete(s_tracked_scr);   /* ours, not up")]),
+        ("the notice says the update started", "it says the update started", [
+            (LUMILANG, "    if (label && strcmp(text_get(label), notice)) text_set(label, notice);",
+             "    if (0) text_set(label, notice);")]),
+        ("the dump reads the notice's text", "it says the update started", [
+            (TEXT, "bool lumilang_text_is(lv_obj_t *object) { return text_is(object); }",
+             "bool lumilang_text_is(lv_obj_t *object) { (void) object; return false; }")]),
+        ("the top layer is hidden", "and the top layer is hidden", [
+            (LUMILANG, "    lv_obj_add_flag(lv_layer_top(), LV_OBJ_FLAG_HIDDEN);\n    ground_label",
+             "    lv_obj_add_flag(lv_layer_top(), 0);\n    ground_label")]),
+        ("a render while it holds the glass is refused", "a render while the update holds the glass is refused", [
+            (LUMILANG, "    if (s_unloaded) return LUMILANG_ERR_INVALID_STATE;", "    if (0) return LUMILANG_ERR_INVALID_STATE;")]),
+        ("a backlit panel shows each percentage", "a backlit panel shows each percentage", [
+            (OTA, "panel_display_is_epd() ? percent / EPD_STEP * EPD_STEP : percent", "percent / EPD_STEP * EPD_STEP")]),
+        ("e-paper shows 0, 50 and 100 %", "e-paper changes its text only", [
+            (OTA, "panel_display_is_epd() ? percent / EPD_STEP * EPD_STEP : percent", "panel_display_is_epd() ? percent : percent")]),
+        ("a failure is said", "a failure is said on the indicator", [
+            (OTA, "    lumilang_unload_notice(text);\n    s_restore_ms", "    s_restore_ms")]),
+        ("the failure stays 3 s", "for 3 s, with the document still let go", [
+            (OTA, "    s_restore_ms = now_ms() + FAILED_MS;", "    s_restore_ms = now_ms() + FAILED_MS / 2;")]),
+        ("the view and input come back", "then the app renders again, the indicator is gone and input is back", [
+            (LUMILANG, "    if (s_hid_top) lv_obj_remove_flag(lv_layer_top(), LV_OBJ_FLAG_HIDDEN);",
+             "    if (s_hid_top) lv_obj_remove_flag(lv_layer_top(), 0);")]),
+        ("no app gets the lock screen", "with no app in front the lock screen comes back", [
+            (OTA, "    else ui_lock_show();", "    else (void) 0;")]),
+        ("a failure with nothing cleared changes nothing", "a failure with no update cleared leaves the glass alone", [
+            (OTA, "    } else if (!updating && s_phase == SHOWN) {\n        fail();",
+             "    } else if (!updating && s_phase != FAILED) {\n        if (s_phase == IDLE) clear();\n        fail();")]),
+        ("a stalled update fails", "two minutes without progress is a failure", [
+            (OTA, "        if (now_ms() - atomic_load(&s_heard_ms) > STALL_MS) ota_screen_failed(",
+             "        if (0) ota_screen_failed(")]),
+        ("a store version clears once", "a store version clears once unasked", [
+            (OTA, "    return asked || !again;", "    return asked || again;")]),
+    ],
+    "test_lumilang_stamp": [
+        ("a tap's emit carries origin 'p'", "a tap writes the local page and reports it", [(STAMP, "    *origin = 'p';", "    *origin = 'h';")]),
+        ("an older patch is dropped whole", "a patch older than the tap's stamp is dropped whole", [
+            (STAMP, "        if (!stamp_beats(carried, rec)) return false;", "        (void) stamp_beats(carried, rec);")]),
+        ("a newer patch replaces the tap", "a newer patch replaces the tap", [
+            (LOCAL, "            if (!l->held && (adopted >> sh) & 1u) local_drop(l);", "            (void) adopted;")]),
+        ("and in place", "a newer patch replaces the tap", [
+            (LUMILANG, "    if (same_keys() && patch_or_skip(state_json, report)) return LUMILANG_OK;",
+             "    if (0 && same_keys() && patch_or_skip(state_json, report)) return LUMILANG_OK;")]),
+        ("a late copy cannot undo a tap", "a late copy of the state cannot undo a tap", [
+            (LOCAL, "            l->server = sig;\n            if (!l->held && (adopted >> sh) & 1u) local_drop(l);",
+             "            if (!l->held && ((adopted >> sh) & 1u || sig != l->server)) local_drop(l);\n"
+             "            l->server = sig;")]),
+        ("the other keys of that state still land", "the other keys of that state still land", [
+            (LUMILANG, "    if (!state_json && !s_state_owned) {", "    if (s_n_local || (!state_json && !s_state_owned)) {")]),
+        ("the record's own stamp is not dropped", "a state whose page is older than the record is dropped", [
+            (STAMP, "        if (stamp_same(carried, rec)) continue;", "        (void) stamp_same(carried, rec);")]),
+        ("counters compare modulo 2^16", "counters compare modulo 2^16", [(STAMP, "    return d && d < 0x8000u;", "    return d && a > b;")]),
+        ("an unstamped message counts as the newest", "an unstamped one naming one counts as the newest", [
+            (STAMP, "        stamp_t carried = stamp_carried(per, msg, k, len);\n",
+             "        stamp_t carried = stamp_carried(per, msg, k, len);\n        if (!msg.ok) return false;\n")]),
+        ("an unshared key is never stamped", "a key the document did not list as shared is never stamped", [
+            (STAMP, "        if (s_shared[i].h == h) return (int) i;\n    return -1;",
+             "        if (s_shared[i].h == h) return (int) i;\n    return cnt ? 0 : -1;")]),
+        ("the counter passes every stamp it sees", "a panel's counter goes past the largest stamp", [
+            (STAMP, "    if (msg.ok) clock_see(msg.n);", "    if (0) clock_see(msg.n);")]),
+        ("a new document starts the records over", "a new document drops the records", [
+            (STAMP, "        atomic_store(&s_shared[n].rec, 0);\n", "")]),
+    ],
     "test_lumilang_value_corpus": [
         ("every corpus case reads as the corpus says", "every corpus case reads", [
             (NUMBER, "return number_hold(a + b);", "return number_hold(a - b);")]),
@@ -361,8 +434,8 @@ def check_driver(driver, only=""):
             finally:
                 for path, original in kept.items():
                     path.write_text(original)
-            verdict = ("RED" if failing(out, text) else "BROKEN MUTATION" if code is None or " error: " in out else
-                       "NOT RED")
+            broken = code is None or " error: " in out or "lumilang_cc_deprecated.tsv" in out
+            verdict = "RED" if failing(out, text) else "BROKEN MUTATION" if broken else "NOT RED"
         missed += verdict != "RED"
         print(f"{verdict:<16} {driver}: {claim}", flush=True)
     return missed

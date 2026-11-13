@@ -1,4 +1,5 @@
 /* lumilang_records_rig.h over the real host LVGL. @req UI-157 */
+#include <malloc.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -40,6 +41,7 @@ void rig_boot(int32_t width, int32_t height)
     if (!lv_is_initialized()) {
         lv_init();
         lv_tick_set_cb(clock_read);
+        setvbuf(stdout, NULL, _IONBF, 0);   /* else its buffer is malloc'd at the first print, inside a memory read */
     }
     if (s_display) lv_display_delete(s_display);
     lv_theme_default_deinit();   /* else lv_display_create() keeps the last display's theme paddings */
@@ -195,4 +197,46 @@ void rig_screen_replace(void)
     lv_obj_t *old = lv_screen_active();
     lv_screen_load(lv_obj_create(NULL));
     lv_obj_delete(old);
+}
+
+const void *rig_screen(void) { return lv_screen_active(); }
+
+int rig_children(void) { return (int) lv_obj_get_child_count(lv_screen_active()); }
+
+const char *rig_shown(void)
+{
+    static char shown[256];
+    shown[0] = 0;
+    lv_obj_t *screen = lv_screen_active();
+    for (uint32_t index = 0; index < lv_obj_get_child_count(screen); index++) {
+        lv_obj_t *child = lv_obj_get_child(screen, (int32_t) index);
+        if (lumilang_text_is(child))
+            snprintf(shown + strlen(shown), sizeof shown - strlen(shown), "%s%s", shown[0] ? "\n" : "", lumilang_text_shown(child));
+    }
+    return shown;
+}
+
+bool rig_top_hidden(void) { return lv_obj_is_hidden(lv_layer_top()); }
+
+static bool s_watched_gone;
+
+static void watched_deleted(lv_event_t *event)
+{
+    (void) event;
+    s_watched_gone = true;
+}
+
+void rig_watch_screen(void)
+{
+    s_watched_gone = false;
+    lv_obj_add_event_cb(lv_screen_active(), watched_deleted, LV_EVENT_DELETE, NULL);
+}
+
+bool rig_watched_gone(void) { return s_watched_gone; }
+
+uint32_t rig_memory_used(void)
+{
+    lv_mem_monitor_t monitor;
+    lv_mem_monitor(&monitor);
+    return (uint32_t) (monitor.total_size - monitor.free_size + mallinfo2().uordblks);
 }

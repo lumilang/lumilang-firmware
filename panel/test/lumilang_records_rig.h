@@ -26,6 +26,17 @@ const char *rig_text(const char *id);
 int32_t rig_width(const char *id);
 /* Another screen loaded and the document's own deleted under LumiLang, as a system screen does it. */
 void rig_screen_replace(void);
+/* The screen up, as an address to compare; how many objects it holds; the texts the dump reads off LumiLang's own text
+ * objects among them, one line each; whether the top layer is hidden. */
+const void *rig_screen(void);
+int rig_children(void);
+const char *rig_shown(void);
+bool rig_top_hidden(void);
+/* The screen up watched from now on: whether it has been deleted since. */
+void rig_watch_screen(void);
+bool rig_watched_gone(void);
+/* Bytes LVGL's pool and the C heap hold: a records document lives in the heap, its screen in the pool. */
+uint32_t rig_memory_used(void);
 /* The finger at (`x`, `y`), down or lifted, at tick `ms`: the clock runs there, then the touch is read once; the panel
  * is read at no other time. */
 void rig_finger(int32_t x, int32_t y, bool down, uint32_t ms);
