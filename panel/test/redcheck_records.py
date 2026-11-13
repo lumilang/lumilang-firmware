@@ -1,0 +1,193 @@
+#!/usr/bin/env python3
+"""Show each lumilang host test that runs on the records build failing at the line that decides its claim.
+
+    python3 panel/test/redcheck_records.py [--list] [driver ...]
+
+Evidence for the suite, not part of it (redcheck_lumilang_action.py's shape): for each claim of a test built with
+lumilang_cc.run(records=True), it breaks the engine at the line that decides the claim, runs the test's driver and wants
+the claim's own check reported FAIL; then it puts back the bytes it read, in a `finally`. A claim whose check stays green
+prints NOT RED, a mutation that does not build BROKEN MUTATION, a claim already failing unmutated NOT GREEN FIRST; each
+exits non-zero. Judged per check, so another check's failure neither hides nor fakes a claim's. Not in CI: it rewrites
+source files and rebuilds lumilang.c once per claim.
+"""
+import argparse
+import subprocess
+import sys
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parent.parent.parent
+ENGINE = ROOT / "lumilang" / "engine"
+NUMBER, VALUE, SCOPE, LUMILANG = (ENGINE / name for name in ("lumilang_value_number.inc", "lumilang_value.inc", "lumilang_scope.inc",
+                                                         "lumilang.c"))
+PYTHON, MATH = ENGINE / "lumilang_python.inc", ENGINE / "lumilang_math.h"
+LUMILANG_CC = ROOT / "panel" / "test" / "lumilang_cc.py"
+
+# driver: [(claim, the text its FAIL line carries, [(file, old, new), ...])]
+MUTATIONS = {
+    "test_lumilang_expr": [
+        ("arithmetic", "1+2 = 3", [(NUMBER, "return number_hold(a + b);", "return number_hold(a - b);")]),
+        ("+ - * / are IEEE single", "IEEE single on 40,000", [
+            (NUMBER, "return number_hold(a * b);", "return number_hold(a * b * 1.0000001f);")]),
+        ("comparisons", "3 == 3 = 1", [
+            (VALUE, "value_equal(c, a, b) == (op == OP_EQUAL)", "value_equal(c, a, b) == (op == OP_UNEQUAL)")]),
+        ("a pick and its last branch", "0 ? 1 : 0 ? 2 : 3 = 3", [
+            (VALUE, "top[-1] = value_truthy(c, top[-1]) ? top[0] : top[1];",
+             "top[-1] = value_truthy(c, top[-1]) ? top[1] : top[0];")]),
+        ("|| and && give the deciding operand", "zero || 50 is 50", [
+            (VALUE, "top[-1] = value_truthy(c, a) == (op == OP_OR) ? a : b;",
+             "top[-1] = value_truthy(c, a) == (op == OP_OR) ? b : a;")]),
+        ("functions", "min(3, -2) = -2", [(NUMBER, "case OP_MIN:           return first < second ? a : b;",
+                                          "case OP_MIN:           return first > second ? a : b;")]),
+        ("out of a domain a stated 0", "sqrt(-1) = 0", [
+            (NUMBER, "if (!(value > 0.0f) || !float_parts(value, &mantissa, &exponent)) return 0.0f;",
+             "if (!(value > -2.0f) || !float_parts(value, &mantissa, &exponent)) return 0.0f;")]),
+        ("functions within their bounds", "hypot(x, y) within", [
+            (NUMBER, "return number_square_root(number_hold(a * a + b * b));",
+             "return number_square_root(number_hold(a * a + b * b)) * 1.000001f;")]),
+        ("lumilang_round_float() is lroundf", "lumilang_round_float() is lroundf", [
+            (MATH, "return whole + (int32_t) ((value - (float) whole) * 2.0f);",
+             "return whole + (int32_t) ((value - (float) whole) * 2.5f);")]),
+        ("trig results computed each time", "and each one is computed", [
+            (NUMBER, "LUMILANG_COUNT(s_fx_trig_runs++);", "LUMILANG_COUNT((void) 0);")]),
+        ("a key named three times is one key", "a key named three times is one key", [
+            (VALUE, "        while (k < c->keys && c->ids[k] != id) k++;", "        k = c->keys;")]),
+        ("window-blinds' edges", "window-blinds' slat edges", [
+            (NUMBER, "case OP_MAX:           return first > second ? a : b;",
+             "case OP_MAX:           return first < second ? a : b;")]),
+        ("units", "50% is a half", [(VALUE, "number_hold(x * s_percent_full) / 100.0f", "number_hold(x * s_percent_full) / 99.0f")]),
+        ("g.uptime wraps", "and wraps at 15,120,000 ms", [
+            (VALUE, "(int32_t) (c->uptime % UPTIME_WRAP_MS)", "(int32_t) c->uptime")]),
+        ("rand()'s seed is its floor", "a seed's floor decides", [
+            (NUMBER, "number_hash((uint32_t) (int32_t) number_whole(OP_FLOOR,",
+             "number_hash((uint32_t) (int32_t) number_whole(OP_ROUND,")]),
+        ("a malformed program is refused", "\"@\" is refused", [
+            (VALUE, "if (!is_letter(ch) && ch != '/' && ch != '.') return false;",
+             "if (!is_letter(ch) && ch != '/' && ch != '.' && ch != '@') return false;")]),
+        ("eight keys at most", "eight keys are one program's most", [
+            (VALUE, "if (k >= VALUE_KEYS || ++c->texts > VALUE_TEXTS)", "if (k >= VALUE_KEYS - 1 || ++c->texts > VALUE_TEXTS)")]),
+        ("seven levels of nesting", "eight are refused", [
+            (VALUE, "if (++c->depth > VALUE_DEPTH_MAX || !compile_binary(c)) return false;",
+             "if (++c->depth > VALUE_DEPTH_MAX + 1 || !compile_binary(c)) return false;")]),
+        ("a literal keeps its nonzero bytes", "0.5 is 3 program bytes", [
+            (VALUE, "unsigned bytes = bits ? 4 - (unsigned) __builtin_ctz(bits) / 8 : 0;", "unsigned bytes = bits ? 4 : 0;")]),
+        ("a constant program is folded", "level + 1", [
+            (VALUE, "return code->valid && !code->n_names && !value_holds(code, OP_INDEX, OP_PERCENT)",
+             "return code->valid && !value_holds(code, OP_INDEX, OP_PERCENT)")]),
+        ("index classes", "i * i is class 0", [(VALUE, "        return !(under.indexed && top.indexed);", "        return true;")]),
+        ("a compile short of memory", "a compile short of memory says so", [
+            (VALUE, "? VALUE_NO_MEMORY : VALUE_REFUSED;", "? VALUE_REFUSED : VALUE_REFUSED;"),
+            (VALUE, "    if (!program) return VALUE_NO_MEMORY;", "    if (!program) return VALUE_REFUSED;")]),
+        ("a number past the float's range is held", "no operator makes NaN or infinity", [
+            (NUMBER, "return bits & 0x7FFFFFu ? 0.0f : number_held(bits >> 31);", "return value;")]),
+        ("a literal reads as strtof() reads it", "100,000 decimals read as strtof()", [
+            (VALUE, "uint32_t bits = float_bits(number_of_text(from, (unsigned) (c->at - from)));",
+             "uint32_t bits = float_bits(number_of_text(from, (unsigned) (c->at - from)) * 1.0000001f);")]),
+        ("a number's text", "{fixed(3.14159, 20)}", [
+            (VALUE, "c->decimals = (int8_t) (whole < 6 ? whole : 6);", "c->decimals = (int8_t) (whole < 5 ? whole : 5);")]),
+    ],
+    "test_lumilang_value_corpus": [
+        ("every corpus case reads as the corpus says", "every corpus case reads", [
+            (NUMBER, "return number_hold(a + b);", "return number_hold(a - b);")]),
+        ("each case's keys and refusal", "keys and refusal are what the compiler extracts", [
+            (VALUE, "if (length >= VALUE_KEY_LENGTH) return false;", "if (length >= 4) return false;")]),
+    ],
+    "test_lumilang_python_caps": [
+        ("python is not announced before it is up", "python is not announced before", [
+            (LUMILANG, "    if (lumilang_python_ready()) return CAPS_NAMED(", "    if (1) return CAPS_NAMED(")]),
+        ("it comes up", "it comes up", [
+            (PYTHON, "    return cap_python_up(&PYTHON_HOST);", "    return (void) cap_python_up(&PYTHON_HOST), false;")]),
+        ("and is announced once it is", "and is announced once it is", [
+            (LUMILANG, "    if (lumilang_python_ready()) return CAPS_NAMED(", "    if (0) return CAPS_NAMED(")]),
+    ],
+    "test_lumilang_cc": [
+        ("the records build is another object", "the records build is another object", [
+            (LUMILANG_CC, "    if records:\n        # lvmock", "    if False:\n        # lvmock")]),
+    ],
+    "test_lumilang_scope": [
+        ("a copy's scope ends _<i>", "a, a.p, then a copy per i", [
+            (SCOPE, "    if (up.copy) sn += snprintf(", "    if (0 && up.copy) sn += snprintf(")]),
+        ("every fixture's scopes are lumilangexpand.js's", "equal lumilangexpand.js", [
+            (SCOPE, "    if (i >= total || b->err) return false;", "    if (i >= total - (total > 2) || b->err) return false;")]),
+        ("a key takes its scope's prefix", "lvl in a reads a.lvl", [
+            (SCOPE, "    LUMILANG_TRACE_READ(pre, plen, name, len);", "    LUMILANG_TRACE_READ(pre, plen, name, len);\n    plen = 0;")]),
+        ("/key reads the document's key", "/lvl in a is the document's lvl", [
+            (SCOPE, "    if (*n && **p == '/') { (*p)++; (*n)--; return 0; }", "    if (0 && *n && **p == '/') { (*p)++; (*n)--; return 0; }")]),
+        (".key is the key as written", ".it in a is the key as written", [
+            (SCOPE, "    return !verb && (local || (*n && **p == '.')) ? 0 : s;", "    return !verb && local ? 0 : s;")]),
+        ("a prefix past 96 is refused", "a prefix past 96 is refused", [
+            (SCOPE, "    if (up.plen + idn + 5u >= XP_PREFIX) {", "    if (0 && up.plen + idn + 5u >= XP_PREFIX) {")]),
+        ("nesting stops at eight", "a 9th nests no further", [
+            (SCOPE, "!ids || up.depth >= XP_DEPTH) return false;", "!ids || up.depth >= XP_DEPTH + 1) return false;")]),
+        ("the written-out document nests at most 32", "and one a level deeper is refused", [
+            (SCOPE, "    if (b->level + 1 > LUMINODE_MAX_DEPTH) { b->err = LUMINODE_E_TOO_DEEP; return; }\n",
+             "    if (b->level + 1 > LUMINODE_MAX_DEPTH + 1) { b->err = LUMINODE_E_TOO_DEEP; return; }\n")]),
+    ],
+}
+
+
+def run(driver):
+    """The driver's exit code and output; a run past 15 minutes is a failure."""
+    try:
+        done = subprocess.run([sys.executable, str(ROOT / "panel" / "test" / f"{driver}.py")], cwd=ROOT,
+                              capture_output=True, text=True, timeout=900)
+        return done.returncode, done.stdout + done.stderr
+    except subprocess.TimeoutExpired:
+        return -1, "timed out"
+
+
+def mutate(edits, kept):
+    """Each edit applied to the bytes on disk, the bytes first read of each file kept in `kept` for the restore."""
+    for path, old, new in edits:
+        text = path.read_text()
+        kept.setdefault(path, text)
+        if text.count(old) != 1:
+            raise ValueError(f"{path.name}: {old[:60]!r} found {text.count(old)} times")
+        path.write_text(text.replace(old, new))
+
+
+def failing(out, text):
+    """Whether a FAIL line of `out` carries `text`."""
+    return any("FAIL" in line and text in line for line in out.splitlines())
+
+
+def check_driver(driver, only=""):
+    """Every claim of `driver`, one line each; the count that did not go red."""
+    _, before = run(driver)
+    missed = 0
+    for claim, text, edits in (entry for entry in MUTATIONS[driver] if only in entry[0]):
+        kept = {}
+        if failing(before, text):
+            verdict = "NOT GREEN FIRST"
+        else:
+            try:
+                mutate(edits, kept)
+                code, out = run(driver)
+            except ValueError as stale:
+                code, out = None, str(stale)
+            finally:
+                for path, original in kept.items():
+                    path.write_text(original)
+            verdict = ("RED" if failing(out, text) else "BROKEN MUTATION" if code is None or " error: " in out else
+                       "NOT RED")
+        missed += verdict != "RED"
+        print(f"{verdict:<16} {driver}: {claim}", flush=True)
+    return missed
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
+    parser.add_argument("drivers", nargs="*", help="the drivers to mutate (default: all)")
+    parser.add_argument("--list", action="store_true", help="print each driver's claims and stop")
+    parser.add_argument("--claim", default="", help="only the claims whose name holds this text")
+    args = parser.parse_args()
+    drivers = args.drivers or list(MUTATIONS)
+    if args.list:
+        for driver in drivers:
+            for claim, text, _ in MUTATIONS[driver]:
+                print(f"{driver}: {claim} (FAIL line: {text})")
+        return 0
+    return int(sum(check_driver(driver, args.claim) for driver in drivers) > 0)
+
+
+if __name__ == "__main__":
+    sys.exit(main())

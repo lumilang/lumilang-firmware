@@ -8,7 +8,7 @@
 #include <math.h>
 #include <stdlib.h>
 
-#include "lumilang_test_util.h"
+#include "lumilang_records_rig.h"
 #include "lumilang_debug.h"
 #include "luminode.h"
 
@@ -135,9 +135,6 @@ static void corpus(void)
 
 int main(void)
 {
-    (void) rebuilt;
-    (void) render;
-    (void) by_id;
     world();
     corpus();
     return tally();
