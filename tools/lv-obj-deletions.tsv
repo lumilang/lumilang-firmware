@@ -1,3 +1,4 @@
 step	branch	commit	call_lines	calls
 L1	lv-obj-del-launcher-crash	-	1	1
 A5a	lv-obj-del-a5a-os-records	-	1	1
+D1	lv-obj-del-d1-dead-arms	-	15	18
