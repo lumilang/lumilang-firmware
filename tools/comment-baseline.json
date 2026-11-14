@@ -1350,23 +1350,11 @@
    "lines": 16,
    "words": 166
   },
-  "panel/main/panel_gesture.c::6df4f1c609": {
-   "file": "panel/main/panel_gesture.c",
-   "line": 102,
-   "lines": 11,
-   "words": 119
-  },
   "panel/main/panel_gesture.c::8a63f5023a": {
    "file": "panel/main/panel_gesture.c",
    "line": 685,
    "lines": 7,
    "words": 101
-  },
-  "panel/main/panel_gesture.c::9ca9de267e": {
-   "file": "panel/main/panel_gesture.c",
-   "line": 209,
-   "lines": 28,
-   "words": 327
   },
   "panel/main/panel_gesture.c::a3f113e0cd": {
    "file": "panel/main/panel_gesture.c",
@@ -4832,6 +4820,6 @@
   }
  },
  "gate_words": 100,
- "measured": 5408,
+ "measured": 5409,
  "why": "Today's over-long comments, so that tomorrow's may not add more. See tools/commentcheck.py. These may only go down."
 }

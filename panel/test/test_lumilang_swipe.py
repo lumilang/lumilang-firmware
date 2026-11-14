@@ -6,9 +6,10 @@
 
 A swipe writes its key and the page changes with nothing sent; rapid swipes
 change once each; an `emit` beside the set reports the value; an emit-only
-swipe is unchanged.
+swipe is unchanged. A drag or `touch-action: none` claims its gesture strip
+back where panel_gesture.c asks.
 
-@req UI-53
+@req UI-53 @req UI-4
 """
 import sys
 

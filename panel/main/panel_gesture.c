@@ -99,27 +99,6 @@ static int32_t mm(double v)
 
 /* ------------------------------------------------------------- exclusion --- */
 
-/* Does the point land inside a node that claimed its rect back?
- *
- * lumilang.c marks such a node with LV_OBJ_FLAG_USER_1 and nothing else in this
- * application uses that flag. Walking the live tree at press time, rather than
- * keeping a registry of rectangles, means there is no lifetime to get wrong:
- * a widget that has been deleted is not in the tree to be found, which is the
- * failure mode a registry of lv_obj_t* would have had the first time a screen
- * was replaced mid-gesture.
- *
- * The walk is bounded by the widget count, which CAP-1 already bounds, and it
- * happens once per press rather than once per sample. */
-static bool claims_back(lv_obj_t *obj, int32_t x, int32_t y)
-{
-    if (lv_obj_has_flag(obj, LV_OBJ_FLAG_USER_1)) {
-        /* A shaped drag claims its shape, not its box. @req UI-88 */
-        lv_point_t p = { x, y };
-        return lv_obj_hit_test(obj, &p);
-    }
-    return false;
-}
-
 /* Whether `pred` holds for any node under the point, walking down from `obj`. */
 static bool any_at(lv_obj_t *obj, int32_t x, int32_t y, bool (*pred)(lv_obj_t *, int32_t, int32_t))
 {
@@ -141,11 +120,6 @@ static bool any_at(lv_obj_t *obj, int32_t x, int32_t y, bool (*pred)(lv_obj_t *,
         }
     }
     return false;
-}
-
-static bool excluded_at(lv_obj_t *obj, int32_t x, int32_t y)
-{
-    return any_at(obj, x, y, claims_back);
 }
 
 /* Does a container that scrolls sideways, and has somewhere to scroll to, own the point? The screen is
@@ -172,7 +146,7 @@ static void slide(lv_obj_t *scr, int32_t dx)
 static bool pan_owned(lv_obj_t *scr, int32_t x, int32_t y)
 {
     return gest_edge_at(&s_g, x, y) != GEST_EDGE_NONE || !lumilang_swipe_verb("left") || !lumilang_swipe_verb("right") ||
-           excluded_at(scr, x, y) || any_at(scr, x, y, scrolls_sideways);
+           lumilang_strip_claimed(x, y) || any_at(scr, x, y, scrolls_sideways);
 }
 
 /* The page drag, one sample: the screen follows the finger while it is
@@ -206,34 +180,10 @@ static void pan_feed(lv_indev_t *indev, int32_t x, int32_t y, bool pressed, uint
 
 /* --------------------------------------------------- the bottom strip ----- */
 
-/* Hold every scrolling view still for the length of one stroke. @req UI-5
- *
- * Both layers, and the second one is not belt and braces: the settings sheet
- * and the navigation bar are on lv_layer_top() (panel_gesture.h says why),
- * and the sheet is the only scrolling view this application has. A walk that
- * covered the active screen alone therefore pinned nothing that could move,
- * and the rule this function exists to enforce - that a stroke starting in
- * the bottom strip belongs to the gesture layer and not to the scroll layer -
- * was true only because nothing scrolled. It was found by writing the
- * precedence down (lumilang/TOUCH.md) and then testing each boundary.
- *
- * gesture.c decides *whether* (gest_scroll_allowed); this is the whole of
- * *how*. LVGL picks the object a stroke will scroll on the first sample that
- * exceeds the drag threshold, by walking up from the widget under the finger
- * looking for LV_OBJ_FLAG_SCROLLABLE. Taking the flag off before that walk
- * happens means the walk finds nothing and the stroke is not a scroll - and
- * nothing else changes: the flag has no bearing on hit testing, so the press
- * still reaches the widget under it and still becomes a click on release.
- * That is exactly the rule's "a press that does not move is still an ordinary
- * tap", with no deferral and no second recogniser to wait for.
- *
- * Which objects were pinned is recorded on the objects, in LV_OBJ_FLAG_USER_2,
- * rather than in a table of lv_obj_t* here. The reason is the one excluded_at()
- * gives above: a screen can be replaced mid-stroke, and the first thing a table
- * of pointers would hold afterwards is a widget that has been deleted. A flag
- * is true for exactly as long as the object is, and an object that went away
- * took its flag with it.
- */
+/* Hold every scrolling view still for one stroke from the bottom strip, so it stays the gesture layer's: LVGL picks
+ * a scroller on the first sample past its drag threshold, so LV_OBJ_FLAG_SCROLLABLE comes off on the press, and
+ * USER_2 marks what was pinned on the object itself, as a screen replaced mid-stroke leaves no stale pointer. Both
+ * layers: the settings sheet on the top layer is the panel's one scrolling view. @req UI-5 */
 static void pin_scrollables(lv_obj_t *obj)
 {
     if (!obj) {
@@ -318,13 +268,12 @@ static void read_cb(lv_indev_t *indev, lv_indev_data_t *data)
 
     int32_t x = data->point.x, y = data->point.y;
 
-    /* The exclusion question is only worth asking on the press sample, and
-     * only when the press is actually in a strip - otherwise this would walk
-     * the widget tree on every pointer read for no reason. */
+    /* Asked on the press sample in a strip alone: the records' walk is per press, not per pointer read. */
     bool excl = false;
     bool press_edge = pressed && !s_g.down;
     if (press_edge && gest_edge_at(&s_g, x, y) != GEST_EDGE_NONE) {
-        excl = excluded_at(lv_screen_active(), x, y);
+        /* @lv-obj-del TA1 claims_back,excluded_at: lv_obj_has_flag lv_obj_hit_test -> lumilang_strip_claimed */
+        excl = lumilang_strip_claimed(x, y);   /* @req UI-4: a drag or `touch-action: none` claimed it back */
     }
 
     /* The bottom strip is not shared with the scroll recogniser. Decided on
