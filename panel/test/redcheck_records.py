@@ -943,7 +943,7 @@ MUTATIONS = {
     ],
     "test_lumilang_ease": [
         ('the sweep holds every scale in 32 bits', 'the sweep holds a reading (its own grid) exactly in 32 bits', [
-            (MATH, '    int32_t whole = from + (span >> 10) * p + (part >> 10);', '    int32_t whole = from + (span >> 10) * p;')]),
+            (MATH, '    int32_t whole = from + (span >> 10) * p + (part >> 10), below = part & 1023;', '    int32_t whole = from + (span >> 10) * p, below = part & 1023;')]),
         ('the document builds', 'the document builds', [
             (KINDS, '        have->ease = ease_slot_of(value);\n    }\n    return true;',
              '        have->ease = ease_slot_of(value);\n        tree_refused("ease");\n        return false;\n    }\n    return true;')]),
@@ -966,11 +966,11 @@ MUTATIONS = {
             (KINDS, '        if (have->ease != fed) continue;',
              '        if (have->ease != fed) break;')]),
         ('a retarget starts from where the value is, and replaces the sweep', 'a retarget starts from where the value is, and replaces the sweep', [
-            (MOTION, '    if (to != s->to) ease_go(s, ease_now(s, 0), to, s->shift);',
-             '    if (to != s->to) ease_go(s, s->to, to, s->shift);')]),
+            (MOTION, '    if (raw != s->to) ease_go(s, ease_now(s), raw, 0);',
+             '    if (raw != s->to) ease_go(s, s->to, raw, 0);')]),
         ('and the reader goes on from there', 'and the reader goes on from there', [
-            (MOTION, '    if (to != s->to) ease_go(s, ease_now(s, 0), to, s->shift);',
-             '    if (to != s->to) ease_go(s, s->from, to, s->shift);')]),
+            (MOTION, '    if (raw != s->to) ease_go(s, ease_now(s), raw, 0);',
+             '    if (raw != s->to) ease_go(s, s->from, raw, 0);')]),
         ('the end of the sweep is the target', 'the end of the sweep is the target', [
             (LUMILANG, '    if (s->p == p) return;',
              '    if (s->p == p || p == EASE_SPAN) return;')]),
@@ -984,8 +984,8 @@ MUTATIONS = {
             (MOTION, '    double raw = lumiv_dbl(el);',
              '    double raw = lumiv_dbl(el) + 1.0;')]),
         ('one animation per eased instance that moved', 'one animation per eased instance that moved', [
-            (MOTION, '    } else if (s && (float) raw != s->to) ease_retarget(s, raw);',
-             '    } else if (s) ease_retarget(s, raw);')]),
+            (MOTION, "    if (number_scaled(target, 1, s->shift) != s->to) {   /* a target past the slot's 2^29",
+             "    if (s) {   /* a target past the slot's 2^29")]),
         ('an expression reading an eased name reads the eased value, in its own instance', 'an expression reading an eased name reads the eased value, in its own instance', [
             (TREE_DOCUMENT, '(uint16_t) ease_key(LUMIS_INDEX(s_tree.n[at].scope), repeat_i_of(context)) == instance)',
              '(uint16_t) ease_key(LUMIS_INDEX(s_tree.n[at].scope), repeat_i_of(context)) != instance)')]),
@@ -1005,8 +1005,8 @@ MUTATIONS = {
             (MOTION, '    s->p = m.ms ? 0 : EASE_SPAN;',
              '    s->p = 0;')]),
         ('only the coordinate that moved sweeps', 'only the coordinate that moved sweeps', [
-            (MOTION, '    } else if (s && (float) raw != s->to) ease_retarget(s, raw);',
-             '    } else if (s) ease_retarget(s, raw);')]),
+            (MOTION, "    if (number_scaled(target, 1, s->shift) != s->to) {   /* a target past the slot's 2^29",
+             "    if (s) {   /* a target past the slot's 2^29")]),
         ('an eased x coordinate places the widget through the sweep', 'an eased x coordinate places the widget through the sweep', [
             (TREE_DOCUMENT, '        bool named = (lumiv_ok(comp[0]) && comp[0].h == binding) || (lumiv_ok(comp[1]) && comp[1].h == binding);',
              '        bool named = lumiv_ok(comp[1]) && comp[1].h == binding;')]),
