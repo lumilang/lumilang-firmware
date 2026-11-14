@@ -1468,14 +1468,6 @@ static int64_t ph_ns(void)
     return (int64_t) t.tv_sec * 1000000000LL + t.tv_nsec;
 }
 
-static int ph_objs(lv_obj_t *o)
-{
-    int n = 1;
-    uint32_t k = lv_obj_get_child_count(o);
-    for (uint32_t i = 0; i < k; i++) n += ph_objs(lv_obj_get_child(o, (int32_t) i));
-    return n;
-}
-
 static void ph_mem(const char *tag, int64_t ns)
 {
     lv_mem_monitor_t m;
@@ -1625,7 +1617,8 @@ static int run_phases(const render_opts_t *o)
     t1 = ph_ns();
     ph_mem("draw", t1 - t0);
     inv_frame(0, 1);
-    printf(",\"nodes\":%d,\"objs\":%d,\"draw_px\":%llu", rep.nodes, ph_objs(lv_screen_active()),
+    /* @lv-obj-del RH3 ph_objs: lv_obj_get_child_count lv_obj_get_child -> lumilang_tree_records_debug */
+    printf(",\"nodes\":%d,\"records\":%u,\"draw_px\":%llu", rep.nodes, (unsigned) lumilang_tree_records_debug(),
            (unsigned long long) s_ph_px);
     uint64_t px0 = s_ph_px;
     ph_intro(t, 30);
