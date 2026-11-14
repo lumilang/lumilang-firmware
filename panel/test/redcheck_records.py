@@ -31,7 +31,7 @@ STAMP, LUMINODE = ENGINE / "lumilang_stamp.inc", ENGINE / "luminode.c"
 TREE_ZONE, TREE_DRAG, TREE_FOCUS = (ENGINE / name for name in ("lumilang_tree_input_zone.inc", "lumilang_tree_input_drag.inc",
                                                               "lumilang_tree_focus.inc"))
 REPORT, DISPLAY, BUDGET = (ENGINE / name for name in ("lumilang_report.inc", "lumilang_display.inc", "lumilang_budget.inc"))
-SHAPES, SCENE = ENGINE / "lumilang_shapes.inc", ENGINE / "lumilang_scene3d.inc"
+SHAPES, SCENE, TREE_ISLAND = ENGINE / "lumilang_shapes.inc", ENGINE / "lumilang_scene3d.inc", ENGINE / "lumilang_tree_island.inc"
 MOTION, PROPERTY, TREE_DOCUMENT = (ENGINE / name for name in ("lumilang_motion.inc", "lumilang_prop.inc",
                                                                 "lumilang_tree_document.inc"))
 TREE_FIELD, TREE_VALUES, FOCUS = (ENGINE / name for name in ("lumilang_tree_field.inc", "lumilang_tree_values.inc",
@@ -956,8 +956,8 @@ MUTATIONS = {
             (TREE_DOCUMENT, '    return scrim != TREE_NONE;\n}',
              '    return false;\n}')]),
         ('a layer goes with its screen', 'a layer is gone from the top layer once its screen is deleted by somebody else', [
-            (LUMILANG, '        layers_clear();\n        forget_document();',
-             '        forget_document();')]),
+            (TREE_ISLAND, '        tree_drop(tree, false);\n        s_tree_screen_gone(event);', '        s_tree_screen_gone(event);'),
+            (LUMILANG, '        s_tracked_scr = NULL;\n        forget_document();', '        s_tracked_scr = NULL;')]),
         ("a sheet leaves the screen's patching", "a sheet rendered over the screen does not make the screen's next value rebuild", [
             (LUMILANG, '    sheet_clear(parent, true);\n    parsed_t p;\n    lumilang_err_t err = adopt_doc(doc, fp, len, state_json, &p);',
              '    sheet_clear(parent, true);\n    s_fp_describes_screen = false;\n    parsed_t p;\n    lumilang_err_t err = adopt_doc(doc, fp, len, state_json, &p);')]),
@@ -1450,20 +1450,20 @@ MUTATIONS = {
             (KEYS, "(character >= 'a' && character <= 'f') || (character >= 'A' && character <= 'F');",
              "(character >= 'a' && character <= 'g') || (character >= 'A' && character <= 'F');")]),
         ("a key board's back reports the layer's dismiss", "a key board's back reports the layer's dismiss", [
-            (FOCUS, '    return layers_back();   /* @req UI-111 */',
+            (FOCUS, '    return tree_layers_back();   /* @req UI-111 */',
              '    return false;   /* @req UI-111 */')]),
         ("a touch panel's back does the same", "a touch panel's back does the same", [
-            (FOCUS, '    return lumilang_keyboard_back() || layers_back();',
+            (FOCUS, '    return lumilang_keyboard_back() || tree_layers_back();',
              '    return lumilang_keyboard_back();')]),
         ("a layer dismissed by its own button is not back's: the app's back", "a layer dismissed by its own button is not back's", [
             (TREE_VALUES, '    *asked = lumiv_is_str(dismiss) && lumiv_vocab(dismiss) == LUMIVV_TAP_OUTSIDE;',
              '    *asked = lumiv_is_str(dismiss);')]),
         ("a touch panel's back closes the keyboard first", "a touch panel's back closes the keyboard first", [
-            (FOCUS, '    return lumilang_keyboard_back() || layers_back();',
-             '    return layers_back();')]),
+            (FOCUS, '    return lumilang_keyboard_back() || tree_layers_back();',
+             '    return tree_layers_back();')]),
         ("and with nothing up, back is the app's", "and with nothing up, back is the app's", [
-            (FOCUS, '    return lumilang_keyboard_back() || layers_back();',
-             '    return lumilang_keyboard_back() || layers_back() || true;')]),
+            (FOCUS, '    return lumilang_keyboard_back() || tree_layers_back();',
+             '    return lumilang_keyboard_back() || tree_layers_back() || true;')]),
         ('five steps in 1.3 s, none for the release', 'five steps in 1.3 s, none for the release', [
             (ACTION, '#define LUMILANG_REPEAT_MS  200u',
              '#define LUMILANG_REPEAT_MS  100u')]),
