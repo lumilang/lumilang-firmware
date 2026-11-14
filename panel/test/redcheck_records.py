@@ -75,6 +75,9 @@ SHAPES_RUN_TURN_FIRST = [(SHAPES, '    if (placed->ld) placed->ld->rot = run_tur
 SHAPES_RUN_TURN_STEP = [(SHAPES, 'TURN_LINEAR) placed->ld->rot = record->l.rot + (float) instance * known->step;\n    else if (!known || !instance || known->turn != TURN_SAME) placed->ld->rot = (float) rotate_value(context, turn, placed->i', 'TURN_LINEAR) placed->ld->rot = record->l.rot + (float) instance * known->step * 2.0f;\n    else if (!known || !instance || known->turn != TURN_SAME) placed->ld->rot = (float) rotate_value(context, turn, placed->i')]
 SHAPES_SAME_PIXELS_MOVED = [(SHAPES, '    return was->hidden != sh->hidden || memcmp(&was->box,', '    return 1 || was->hidden != sh->hidden || memcmp(&was->box,')]
 SHAPES_TRACE_EVERY_KEY = [(SHAPES, '    s_tr_bits |= i == g->n_key ? 0xFF : i < SHAPES_KEY_EXACT ? 1u << i : SHAPES_KEY_REST;', '    s_tr_bits |= i == g->n_key ? 0xFF : 0xFF;')]
+SHAPES_COMPILE_NEVER_FOUND = [(SCOPE, '        else high = middle;\n    }\n    return low;', '        else high = middle;\n    }\n    return (uint16_t) (low * 0u + table->n_u);')]
+SHAPES_FLOATS_NOT_KEPT = [(SHAPES, '    if (!shape_points_keep((const uint16_t *) line_src(line), count)) return false;', '    if (count || !shape_points_keep((const uint16_t *) line_src(line), count)) return false;')]
+SHAPES_TURN_OFF_BY_ONE = [(SHAPES, '    if (sh->ld && sh->ld->n >= 2 && lumiv_ok(rv)) sh->ld->rot = (float) rotate_value(c, rv, sh->i, sh->total, NULL);', '    if (sh->ld && sh->ld->n >= 2 && lumiv_ok(rv)) sh->ld->rot = (float) rotate_value(c, rv, sh->i, sh->total, NULL) + 1.0f;')]
 SHAPES_CAP_TIGHT = (SHAPES, '    if (n > LUMILANG_SHAPES_MAX) {\n', '    if (n >= LUMILANG_SHAPES_MAX) {\n')
 SHAPES_CAP_LOOSE = (SHAPES, '    if (n > LUMILANG_SHAPES_MAX) {\n', '    if (n > LUMILANG_SHAPES_MAX + 1) {\n')
 MUTATIONS = {
@@ -1016,6 +1019,13 @@ MUTATIONS = {
         ('a repeat hidden by its index and a', 'a repeat hidden by its index and a key, patched 2 times, draws and marks as its instances written out\n', SHAPES_RUN_TURN_STEP),
         ('a repeat a closed polygon turned and hidden', 'a repeat a closed polygon turned and hidden by its index, patched 3 times, draws and marks as its instances written out\n', SHAPES_RUN_TURN_STEP),
         ('a repeat lit by a condition on its', 'a repeat lit by a condition on its index and a bound value, patched 4 times, draws and marks as its instances written out\n', SHAPES_RUN_BOX_FIRST),
+        ('one document: two line compiles for three coordinates', 'one document: two line compiles for three coordinates and one name\n', SHAPES_COMPILE_NEVER_FOUND),
+        ('four template nodes read two texts: two compiles,', 'four template nodes read two texts: two compiles, each instance draws both boxes\n', SHAPES_COMPILE_NEVER_FOUND),
+        ('a frame widens the box whose width reads', 'a frame widens the box whose width reads the clock from 10 to 30 px\n', SHAPES_COMPILE_NEVER_FOUND),
+        ('such a line holds under 64 B of', 'such a line holds under 64 B of heap an instance on the host\n', SHAPES_FLOATS_NOT_KEPT),
+        ('and each holds under 80 B of heap', 'and each holds under 80 B of heap on the host\n', SHAPES_FLOATS_NOT_KEPT),
+        ('and such a bar holds under 128 B', 'and such a bar holds under 128 B of heap an instance on the host\n', SHAPES_FLOATS_NOT_KEPT),
+        ('a repeat turned by a step a float', 'a repeat turned by a step a float cannot add, patched 1 times, draws and marks as its instances written out\n', SHAPES_TURN_OFF_BY_ONE),
     ],
     "test_lumilang_repeat": [
         ('instances take numbered ids', 'a `repeat` block builds `count` instances with `<id>_<n>` ids', [(BUILD, '    snprintf(id, sizeof id, "%.*s_%d", (int) (ilen > 19 ? 19u : ilen), isp, n);',
