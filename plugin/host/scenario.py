@@ -478,26 +478,36 @@ LUMINODE_HEAP_RESERVE = int(re.search(r"#define LUMINODE_HEAP_RESERVE (\d+)u",
 
 
 def document_room(board):
-    """@req CAP-6: the bytes luminode_mem() draws documents from on `board`, its PSRAM (lumilang_port_esp.c caps_of)."""
-    found = re.search(r"^\s*psram_mb:\s*(\d+)", (ROOT / "boards" / f"{board}.yml").read_text(), re.M)
-    if not found or not int(found[1]):
-        raise Refused(f"boards/{board}.yml states no PSRAM: there documents live in internal RAM, whose room no file states")
-    return int(found[1]) << 20
+    """@req CAP-6: (bytes, what they are) luminode_mem() draws documents from on `board`: its PSRAM (lumilang_port_esp.c
+    caps_of), else an upper bound in internal RAM, its image's free DRAM at link time (tools/imagebudget.py's dram_free
+    in benchmarks/image-budget.json) less its draw buffers (plugin/targets.json PANEL_DRAW_BUFFER_BYTES)."""
+    text = (ROOT / "boards" / f"{board}.yml").read_text()
+    found = re.search(r"^\s*psram_mb:\s*(\d+)", text, re.M)
+    if found and int(found[1]):
+        return int(found[1]) << 20, f"{board}'s PSRAM"
+    image = re.search(r"^\s*image_class:\s*(\S+)", text, re.M)
+    free = json.loads((ROOT / "benchmarks" / "image-budget.json").read_text())["figures"].get(f"{image[1]}/dram_free") if image else None
+    if not free:
+        raise Refused(f"boards/{board}.yml states no PSRAM and its image's free DRAM is not recorded (imagebudget dram_free)")
+    buffers = json.loads((ROOT / "plugin" / "targets.json").read_text())["targets"][image[1]]["defines"]["PANEL_DRAW_BUFFER_BYTES"]
+    return free[0] - buffers, (f"{board}'s UPPER BOUND, {image[1]}'s {free[0]} B of free DRAM at link time less {buffers} B of "
+                               "draw buffers (Wi-Fi, LwIP, MQTT and task stacks take more after boot; this host's heap is "
+                               "64-bit, where records take more bytes than on the chip, so the check is conservative)")
 
 
 def roomed(step, want):
     """@req CAP-6: records live in the heap luminode_mem() draws on, not LVGL's pool: none refused, and what the heap holds
-    here, documents included, fits the board's room with the reserve kept."""
-    if "document_room" not in want:
-        return []
-    room = document_room(want["document_room"])
-    print(f"     heap {step['heap_used']} B held, {step.get('heap_refused')} refused; {want['document_room']}'s room {room} B "
-          f"less the {LUMINODE_HEAP_RESERVE} B reserve")
+    here, documents included, fits each named board's room with the reserve kept."""
     bad = [f"{step['heap_refused']} allocation(s) refused where documents live; a build that met one is refused whole"]\
-        if step.get("heap_refused") else []
-    if step["heap_used"] + LUMINODE_HEAP_RESERVE > room:
-        bad.append(f"the heap holds {step['heap_used']} B, more than {want['document_room']}'s {room} B room for "
-                   f"documents less the {LUMINODE_HEAP_RESERVE} B reserve")
+        if "document_room" in want and step.get("heap_refused") else []
+    boards = want.get("document_room", [])
+    for board in [boards] if isinstance(boards, str) else boards:
+        room, what = document_room(board)
+        print(f"     heap {step['heap_used']} B held, {step.get('heap_refused')} refused; {what}: {room} B less the "
+              f"{LUMINODE_HEAP_RESERVE} B reserve")
+        if step["heap_used"] + LUMINODE_HEAP_RESERVE > room:
+            bad.append(f"the heap holds {step['heap_used']} B, more than {what}: {room} B for documents less the "
+                       f"{LUMINODE_HEAP_RESERVE} B reserve")
     return bad
 
 
