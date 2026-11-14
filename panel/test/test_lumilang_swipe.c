@@ -1,13 +1,13 @@
 /*
- * UI-53 - a document swipe writes its `set` on the panel, as a tap's does,
- * with no round trip; an `emit` beside it reports what it wrote, and an
- * emit-only swipe is what it was. Drawn on the records build.
+ * UI-53 - a document swipe writes its `set` on the panel with no round trip;
+ * an `emit` beside it reports what it wrote. Drawn on the records build.
  *
  *     python3 panel/test/test_lumilang_swipe.py
  *
  * lumilang_swipe() is what panel_gesture.c calls once per committed edge stroke;
  * the two callbacks counted here are everything that leaves the renderer for
- * MQTT, so "no traffic" is both counts at zero. @req UI-53 @req UI-57
+ * MQTT, so "no traffic" is both counts at zero; it asks lumilang_strip_claimed()
+ * on a press in a strip. @req UI-53 @req UI-57 @req UI-4
  */
 #include "lumilang_input.h"
 #include "lumilang_records_rig.h"
@@ -142,6 +142,27 @@ static void a_screen_somebody_else_deletes_claims_no_swipe(void)
     expect("a swipe is claimed while its document is up, and by nobody once its screen is deleted", claimed && !still && !reported && !s_verbs);
 }
 
+/* A record's centre claimed, as panel_gesture.c asks it, and its dump row's gesture field saying so. */
+static bool claimed_on(const char *id)
+{
+    lumilang_dump_record_t row;
+    if (!rig_record(id, &row)) return false;
+    return lumilang_strip_claimed((row.area.x1 + row.area.x2) / 2, (row.area.y1 + row.area.y2) / 2) && row.strip_claimed;
+}
+
+static void a_drag_or_touch_action_none_claims_the_strip(void)
+{
+    world();
+    rig_load("{\"lumilang\":1,\"root\":{\"type\":\"col\",\"children\":["
+             "{\"type\":\"box\",\"id\":\"claim\",\"width\":40,\"height\":40,\"touch-action\":\"none\"},"
+             "{\"type\":\"box\",\"id\":\"pad\",\"width\":40,\"height\":40,\"drag\":{\"x\":{\"set\":\"v\",\"min\":0,\"max\":10}}},"
+             "{\"type\":\"box\",\"id\":\"plain\",\"width\":40,\"height\":40}]}}", "{\"v\":0}", &rep);
+    bool claim = claimed_on("claim"), drag = claimed_on("pad"), plain = claimed_on("plain");
+    snprintf(got, sizeof got, "excluded %d; touch-action %d, drag %d, plain %d", rep.excluded, claim, drag, plain);
+    expect("the touch-action node and the drag claim their strip, counted once each, and the plain one does not",
+           rep.excluded == 2 && claim && drag && !plain);
+}
+
 RUN_ALL(a_swipe_sets_the_page_with_no_traffic, rapid_swipes_change_once_each,
         an_emit_beside_the_set_reports_it, an_emit_only_swipe_is_unchanged,
-        a_screen_somebody_else_deletes_claims_no_swipe)
+        a_screen_somebody_else_deletes_claims_no_swipe, a_drag_or_touch_action_none_claims_the_strip)
