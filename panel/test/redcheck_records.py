@@ -1077,7 +1077,7 @@ MUTATIONS = {
             (MOTION, '    if (m.ms) anim_run(s, s_patch_hooks.ease_frame, 0, EASE_SPAN, m, 0);',
              '    if (m.ms) anim_run(s, s_patch_hooks.ease_frame, 0, EASE_SPAN, m, 0);\n    if (m.ms) anim_run(&s->to, NULL, 0, 1, m, 0);')]),
         ('a sweep starts from where the value was', 'a sweep starts from where the value was', [
-            (MOTION, '    s->from = m.ms ? from : to;',
+            (MOTION, '    s->from = from;',
              '    s->from = to;\n    (void) from;')]),
         ('a frame moves the reader of its own binding', 'a frame moves the reader of its own binding', [
             (KINDS, '        if (have->ease != fed) continue;',
