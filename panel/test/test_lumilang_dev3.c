@@ -143,6 +143,66 @@ static int32_t height_of(const char *id)
     return rig_record(id, &row) ? row.area.y2 - row.area.y1 + 1 : -1;
 }
 
+/* =========================================== a look on an arc's strokes === */
+/* An arc at `value` in `classes` ("ring": a 12 px stroke, no knob; "lit": both strokes in other colours) and `look`. */
+static const char ARC_DOCUMENT[] =
+    "{\"lumilang\":1,\"id\":\"ring\",\"classes\":{\"ring\":{\"arc-width\":12,\"arc-knob\":false},"
+    "\"lit\":{\"arc-color\":\"danger\",\"track-color\":\"accent-container\"}},\"root\":{\"type\":\"col\",\"children\":["
+    "{\"type\":\"arc\",\"id\":\"dial\",\"width\":100,\"height\":100,\"value\":%s,\"class\":%s%s}]}}";
+
+/* The dial's drawn middle row from its left edge to its centre, folded to one number. */
+static uint32_t ring_ink(void)
+{
+    lumilang_dump_record_t row;
+    if (!rig_record("dial", &row)) return 0;
+    int32_t middle = (row.area.y1 + row.area.y2) / 2;
+    uint32_t ink = 0;
+    for (int32_t x = row.area.x1; x <= (row.area.x1 + row.area.x2) / 2; x++) ink = ink * 31u + rig_pixel(x, middle);
+    return ink;
+}
+
+static uint32_t arc_drawn(const char *value, const char *classes, const char *look)
+{
+    char doc[sizeof ARC_DOCUMENT + 160];
+    lumilang_report_t report;
+    snprintf(doc, sizeof doc, ARC_DOCUMENT, value, classes, look);
+    rig_load(doc, "{\"lit\":0}", &report);
+    rig_run(rig_now() + 600);
+    return ring_ink();
+}
+
+/* @req UI-66 - a look that holds sets an arc's lit or unlit stroke as a class does, and lets it go when it stops. */
+static void a_look_sets_an_arcs_strokes(void)
+{
+    static const struct { const char *name, *value, *look; } CASES[] = {
+        { "a look that holds sets an arc's arc-color as a class does, and lets it go", "100",
+          ",\"while\":[{\"state\":\"{lit == 1}\",\"duration\":0,\"arc-color\":\"danger\"}]" },
+        { "a look that holds sets an arc's track-color as a class does, and lets it go", "0",
+          ",\"while\":[{\"state\":\"{lit == 1}\",\"duration\":0,\"track-color\":\"accent-container\"}]" },
+    };
+    for (size_t index = 0; index < sizeof CASES / sizeof CASES[0]; index++) {
+        lumilang_report_t report;
+        esp_err_t status;
+        world();
+        uint32_t twin = arc_drawn(CASES[index].value, "[\"ring\",\"lit\"]", "");
+        uint32_t bare = arc_drawn(CASES[index].value, "\"ring\"", "");
+        uint32_t before = arc_drawn(CASES[index].value, "\"ring\"", CASES[index].look);
+        patch_state("{\"lit\":1}", &report, &status);
+        rig_run(rig_now() + 600);
+        uint32_t holds = ring_ink();
+        patch_state("{\"lit\":0}", &report, &status);
+        rig_run(rig_now() + 600);
+        uint32_t after = ring_ink();
+        start(CASES[index].name);
+        if (twin == bare) broke("the class drew the bare arc's row, so the row reads nothing");
+        else if (holds != twin || before != bare || after != bare)
+            broke("the row is %s before, %s while the look holds, %s after; want the bare arc's, the class's, the bare arc's.",
+                  before == bare ? "bare" : "other", holds == twin ? "the class's" : holds == bare ? "bare" : "other",
+                  after == bare ? "bare" : after == twin ? "the class's" : "other");
+        else passed();
+    }
+}
+
 /* ================================================== the fast path holds === */
 
 static void a_state_only_change_does_not_rebuild_the_tree(void)
@@ -821,6 +881,7 @@ int main(void)
     a_streamed_document_is_the_same_document();
     a_state_given_as_a_tree_is_the_state();
     a_refused_document_says_where();
+    a_look_sets_an_arcs_strokes();
     printf("\nDEV-3: %d check(s), %d failure(s)\n", checks, fails);
     return fails ? 1 : 0;
 }
