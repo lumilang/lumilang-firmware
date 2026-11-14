@@ -935,8 +935,8 @@ MUTATIONS = {
              '    unsigned length = number_text(value, decimals < 0 ? 4 : decimals + 1, pad, out);')]),
         ('text lists are patched in place', 'a state that moved their keys patches them in place, building nothing', [TEXT_PATCH_DROPPED]),
         ('another key passes every list over', 'a state that moved another key passes every list over', [
-            (TREE_DOCUMENT, '    if (!s_wr_on || !r->keys || (r->keys & write_mask())) return false;',
-             '    if (1) return false;')]),
+            (TREE_DOCUMENT, '    if (!keys || (keys & write_mask())) return false;',
+             '    if (keys || !(keys & write_mask())) return false;')]),
         ('a key with no value prints nothing', 'a key with no value prints nothing, in place', [
             (VALUE, '    else if (v != VALUE_ABSENT) value_format(',
              '    else value_format(')]),
