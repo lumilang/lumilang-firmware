@@ -129,9 +129,13 @@ static void on_event(const lumilang_event_t *event)
     else on_emit(event->verb, event->from);
 }
 
+/* The panel's own parts over the app, bottom to top. @req UI-162 */
+static const char *const s_layer_names[] = { "sys_settings", "sys_nav", "sys_overlay", "sys_gesture", "sys_console", "sys_fps" };
+
 /* What the renderer needs from the panel once the display is up. */
 static void lumilang_hooks(void)
 {
+    lumilang_layers_name(s_layer_names, sizeof s_layer_names / sizeof s_layer_names[0]);
     lumilang_on_event(on_event);
 #if PANEL_PYTHON
     lumilang_python_up();   /* @req PLG-102 */

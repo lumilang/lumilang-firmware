@@ -447,6 +447,35 @@ static bool drawn_rows(int n, int h)
     return at;
 }
 
+/* A box at the group's bound radius, half its shorter side, across a group whose height is a state key's. */
+static const char *DOC_RADIUS =
+    "{\"lumilang\":1,\"classes\":{\"c\":{\"background-color\":\"ok\"}},\"root\":{\"type\":\"box\",\"width\":200,\"height\":200,\"children\":["
+    "{\"type\":\"shapes\",\"id\":\"meter\",\"width\":100,\"height\":\"{gh}\",\"binding\":{\"r\":\"{floor(min(w, h) / 2)}\"},\"children\":["
+    "{\"type\":\"box\",\"width\":10,\"height\":10,\"class\":\"c\",\"at\":{\"x\":\"{r * 100 / w}\",\"y\":50}}]}]}}";
+
+/* Whether the frame painted one rectangle, centred `x` px from the group's left edge. */
+static bool drawn_once_at(int32_t x)
+{
+    const lv_area_t *area = rect_draw(0);
+    return rect_draws() == 1 && area && (area->x1 + area->x2) / 2 >= x - 1 && (area->x1 + area->x2) / 2 <= x + 1;
+}
+
+/* @req UI-31: a group's `binding` reads its laid-out size as `w` and `h`, and again once a patch resizes it. */
+static void a_binding_reads_the_group_size(void)
+{
+    lumilang_report_t report;
+    if (!meter_laid_out(DOC_RADIUS, "{\"gh\":60}")) { start("the radius group builds"); broke("no record with id 'meter'"); return; }
+    frame_over("meter");
+    start("a binding of half the shorter side, 100 x 60 px: the box sits 30 px in");
+    if (!drawn_once_at(30)) broke("%d rect(s), the first centred at x %d", rect_draws(), rect_draw(0) ? (int) ((rect_draw(0)->x1 + rect_draw(0)->x2) / 2) : -1);
+    else passed();
+    render(DOC_RADIUS, "{\"gh\":40}", &report);
+    frame_over("meter");
+    start("resized to 40 px high by a patch, the binding reads it: 20 px in");
+    if (!drawn_once_at(20)) broke("%d rect(s), the first centred at x %d", rect_draws(), rect_draw(0) ? (int) ((rect_draw(0)->x1 + rect_draw(0)->x2) / 2) : -1);
+    else passed();
+}
+
 /* @req UI-59: a repeat's instances kept as records still read their own `i`, at a patch and after a resize. */
 static void repeat_records_read_their_instance(void)
 {
@@ -602,11 +631,14 @@ static const char *DOC_TWIN_TEXTS =
     "]}}},\"root\":{\"type\":\"col\",\"children\":[{\"type\":\"dot\",\"id\":\"a\",\"x\":20},{\"type\":\"dot\",\"id\":\"b\",\"x\":80}]}}";
 
 /* A text read by several template nodes, in several instances, is compiled once; a replaced document gives its
- * compiles back. @req UI-58 @req DEV-22 */
+ * compiles back: the world after it holds the heap the world before it held. @req UI-58 @req DEV-22 */
 static void one_compile_per_text(void)
 {
     lumilang_report_t report;
+    cmp_heap_t heap;
     world();
+    cmp_heap_read(&heap);
+    long held_before = (long) heap.live;
     render(DOC_TWIN_TEXTS, NULL, &report);
     int drawn_a = frame_over("a"), drawn_b = frame_over("b");
     int texts = lumilang_scope_debug_compiles();
@@ -615,8 +647,11 @@ static void one_compile_per_text(void)
     else passed();
     render("{\"lumilang\":1,\"root\":{\"type\":\"box\"}}", NULL, &report);
     texts = lumilang_scope_debug_compiles();
+    world();
+    cmp_heap_read(&heap);
+    long kept = (long) heap.live - held_before;
     start("a document with no expression, after it, holds no compile");
-    if (texts) broke("%d compiles left", texts);
+    if (texts || kept) broke("%d compiles left, %ld B of heap kept past the world before", texts, kept);
     else passed();
 }
 
@@ -1774,6 +1809,7 @@ int main(void)
     a_record_that_reads_invalidates_old_and_new();
     a_box_record_follows_a_theme_change();
     repeat_records_read_their_instance();
+    a_binding_reads_the_group_size();
     records_repaint_only_what_changed();
     stated_defaults_draw_as_none();
     a_replaced_document_gives_back_its_expressions();

@@ -16,7 +16,7 @@
  * exactly as WEB-8's docs card runs it), one retune on almost every call,
  * spanning more than one of solar_link's own ~3000ms loop periods at the
  * default reading. `--flow-state` reads line_flow_run()'s own
- * phase_ms/loop_ms (lumilang_line_flow_state(), @req UI-36) after each call
+ * phase_ms/loop_ms (lumilang_line_debug_state(), @req UI-36) after each call
  * and this checks it against an independent reconstruction of where the
  * flow should be if no retune ever lost time - flooring drifts this past
  * 200ms before frame 200; a single-frame or single-retune check would not

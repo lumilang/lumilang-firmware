@@ -246,7 +246,8 @@ def read_document(path):
 KNOWN_EXPECT = {"image", "open", "at_home", "present", "absent", "text",
                 "min_nodes", "follows", "ota", "hit", "ring", "verb", "uicheck",
                 "dispatched", "display", "scrolled", "resident", "flushes",
-                "theme", "bg", "rotation", "stored_rotation", "setup_line", "light_level"}
+                "theme", "bg", "rotation", "stored_rotation", "setup_line", "light_level",
+                "document_room"}
 KNOWN_STEP = {"name", "do", "target", "taps", "ms", "after_ms", "hold_ms",
               "x", "y", "dx", "dy", "across", "line", "expect", "doc", "state"}
 OTA_STATES = {1: "pending_verify", 3: "invalid"}   # esp_ota_img_states_t; any other value reads as valid
@@ -471,6 +472,46 @@ def turned(step, want):
             if key in want and str(got[key]).removeprefix("rot=") != str(want[key])]
 
 
+# What luminode_mem() keeps free where documents live (lumilang/include/luminode.h): a build that would cut into it is refused.
+LUMINODE_HEAP_RESERVE = int(re.search(r"#define LUMINODE_HEAP_RESERVE (\d+)u",
+                                   (ROOT / "lumilang" / "include" / "luminode.h").read_text()).group(1))
+
+
+def document_room(board):
+    """@req CAP-6: (bytes, what they are) luminode_mem() draws documents from on `board`: its PSRAM (lumilang_port_esp.c
+    caps_of), else an upper bound in internal RAM, its image's free DRAM at link time (tools/imagebudget.py's dram_free
+    in benchmarks/image-budget.json) less its draw buffers (plugin/targets.json PANEL_DRAW_BUFFER_BYTES)."""
+    text = (ROOT / "boards" / f"{board}.yml").read_text()
+    found = re.search(r"^\s*psram_mb:\s*(\d+)", text, re.M)
+    if found and int(found[1]):
+        return int(found[1]) << 20, f"{board}'s PSRAM"
+    image = re.search(r"^\s*image_class:\s*(\S+)", text, re.M)
+    free = json.loads((ROOT / "benchmarks" / "image-budget.json").read_text())["figures"].get(f"{image[1]}/dram_free") if image else None
+    if not free:
+        raise Refused(f"boards/{board}.yml states no PSRAM and its image's free DRAM is not recorded (imagebudget dram_free)")
+    buffers = json.loads((ROOT / "plugin" / "targets.json").read_text())["targets"][image[1]]["defines"]["PANEL_DRAW_BUFFER_BYTES"]
+    return free[0] - buffers, (f"{board}'s UPPER BOUND, {image[1]}'s {free[0]} B of free DRAM at link time less {buffers} B of "
+                               "draw buffers (Wi-Fi, LwIP, MQTT and task stacks take more after boot; this host's heap is "
+                               "64-bit, where records take more bytes than on the chip, so the check is conservative)")
+
+
+def roomed(step, want):
+    """@req CAP-6: records live in the heap luminode_mem() draws on, not LVGL's pool: none refused, and the most LumiLang's own
+    blocks held during the step (host_scenario.c's cmp_heap account, as the RAM census counts) fits each named board's
+    room with the reserve kept."""
+    bad = [f"{step['heap_refused']} allocation(s) refused where documents live; a build that met one is refused whole"]\
+        if "document_room" in want and step.get("heap_refused") else []
+    boards = want.get("document_room", [])
+    for board in [boards] if isinstance(boards, str) else boards:
+        room, what = document_room(board)
+        print(f"     LumiLang's heap {step['heap_live']} B held, at most {step['heap_peak']} B during the step, "
+              f"{step.get('heap_refused')} refused; {what}: {room} B less the {LUMINODE_HEAP_RESERVE} B reserve")
+        if step["heap_peak"] + LUMINODE_HEAP_RESERVE > room:
+            bad.append(f"LumiLang's heap reached {step['heap_peak']} B, more than {what}: {room} B for documents less the "
+                       f"{LUMINODE_HEAP_RESERVE} B reserve")
+    return bad
+
+
 def lit(step, want):
     """@req UI-120: the level the backlight was last told to show."""
     return [f"the backlight level: expected {want['light_level']!r}, got {step.get('light_level')!r}"] \
@@ -518,7 +559,7 @@ def grade(step, want, ctx):
     if "verb" in want and step["verb"] != want["verb"]:
         say("the verb the widget carried", step["verb"], want["verb"])
     bad += _grade_scrolled(step, want)
-    bad += paper(step, want) + turned(step, want) + lit(step, want)
+    bad += paper(step, want) + turned(step, want) + lit(step, want) + roomed(step, want)
     if "display" in want and step.get("display") != want["display"]:
         say("what the panel is doing", step.get("display"), want["display"])
     if "dispatched" in want:

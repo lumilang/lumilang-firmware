@@ -3,6 +3,10 @@
  * Expectations come from SPEC, "A binding may ease its own value" ("every expression ... reading that entry's name reads the eased value", "the
  * device keeps one animation per eased binding (per `repeat` instance), however many widgets read it", "a value
  * arriving mid-sweep sweeps on from where it is"). @req UI-49 */
+#include <math.h>
+#include <stdlib.h>
+
+#include "lumilang_math.h"
 #include "lumilang_records_rig.h"
 
 static char got[160];
@@ -44,6 +48,11 @@ static const char *const PLACED =
     "{\"lumilang\":1,\"id\":\"placed\",\"root\":{\"type\":\"box\",\"width\":200,\"height\":200,\"children\":["
     "{\"type\":\"box\",\"id\":\"px\",\"width\":10,\"height\":10,\"at\":[{\"$\":\"x\",\"ease\":" EASE "},50]},"
     "{\"type\":\"box\",\"id\":\"py\",\"width\":10,\"height\":10,\"at\":[50,{\"$\":\"y\",\"ease\":" EASE "}]}]}}";
+
+/* A bar on a follow ease: a steady cadence sweeps for its period, anything else for the value role's 300 ms. */
+static const char *const FOLLOW =
+    "{\"lumilang\":1,\"id\":\"follow\",\"root\":{\"type\":\"col\",\"children\":["
+    BAR("f", "v", ",\"ease\":\"follow\"") "]}}";
 
 static lumilang_report_t report;
 
@@ -210,4 +219,93 @@ static void placed(void)
     expect("an eased y coordinate does too, and moves only its own widget", left("py") == 0 && top("py") == -20 && left("px") == -50 && top("px") == 0);
 }
 
-RUN_ALL(bars, parked, instances, snapped, placed, shared)
+/* fixed_sweep() against the exact sweep in 64 bits at both ends of every scale a slot is read on (SPEC): a reading held at
+ * 2^29 steps, a size of 4096 px or 32767 hundredths, a `rotate` and an `at` of any finite number, a name to +-3.4e38.
+ * Each pair shares the shift a retarget picks; p runs the curve to 1300, an overshoot's peak. @req UI-49 */
+static int64_t swept(int64_t from, int64_t to, int64_t p)
+{
+    int64_t number = from * 1024 + (to - from) * p, whole = number / 1024, rest = number % 1024;
+    return whole + (2 * (rest < 0 ? -rest : rest) >= 1024 ? (number < 0 ? -1 : 1) : 0);
+}
+
+/* The shift a slot holds `from` and `to` at: 0 for a whole-number reader, else the finer both keep, as a retarget picks. */
+static int pair_shift(bool whole, double from, double to)
+{
+    if (whole) return 0;
+    int a = fixed_sweep_shift((float) from), b = fixed_sweep_shift((float) to);
+    return a < b ? a : b;
+}
+
+/* One pair swept over the curve against swept(); false, `got` saying where. */
+static bool pair_holds(bool whole, double from, double to, int *cases)
+{
+    static const int32_t P[] = { 0, 1, 512, 1023, 1024, 1300 };
+    int shift = pair_shift(whole, from, to);
+    int64_t f = llround(ldexp(whole ? from : (float) from, shift)), t = llround(ldexp(whole ? to : (float) to, shift));
+    if (llabs(f) > (1 << 29) || llabs(t) > (1 << 29)) {
+        snprintf(got, sizeof got, "%g -> %g at shift %d is %lld -> %lld steps, past 2^29", from, to, shift, (long long) f, (long long) t);
+        return false;
+    }
+    for (size_t k = 0; k < sizeof P / sizeof P[0]; k++) {
+        int64_t want = swept(f, t, P[k]), have = fixed_sweep((int32_t) f, (int32_t) t, P[k]);
+        ++*cases;
+        if (have != want) {
+            snprintf(got, sizeof got, "%g -> %g at shift %d, p %d: %lld, want %lld", from, to, shift, P[k], (long long) have,
+                     (long long) want);
+            return false;
+        }
+    }
+    return true;
+}
+
+static void ranges(void)
+{
+    static const struct { const char *scale; bool whole; double v[8]; int n; } SCALES[] = {
+        { "a reading (its own grid)", true, { 536870912.0, -536870912.0, 536870911.0, 1.0, 0.0, -7.0 }, 6 },
+        { "a size (whole px or hundredths)", true, { 4096.0, -4096.0, 32767.0, -32767.0, 1.0, 0.0 }, 6 },
+        { "a turn (its own scale)", false, { 0.0, 359.99, -720.0, 131071.0, 131072.0, 1e6, 1e30, -3.4e38 }, 8 },
+        { "an at coordinate (its own scale)", false, { 0.0, 100.0, -1e6, 33.333, 1e30, -1e30, 50.0 }, 7 },
+        { "a name (its own scale)", false, { 3.4e38, -3.4e38, 1e-30, -1e-30, 0.001, 1.0, 0.0 }, 7 },
+    };
+    for (size_t at = 0; at < sizeof SCALES / sizeof SCALES[0]; at++) {
+        int cases = 0;
+        bool holds = true;
+        got[0] = '\0';
+        for (int a = 0; a < SCALES[at].n && holds; a++)
+            for (int b = 0; b < SCALES[at].n && holds; b++)
+                holds = pair_holds(SCALES[at].whole, SCALES[at].v[a], SCALES[at].v[b], &cases);
+        char what[96];
+        snprintf(what, sizeof what, "the sweep holds %s exactly in 32 bits (%d cases)", SCALES[at].scale, cases);
+        expect(what, holds && cases > 0);
+    }
+}
+
+/* A slot keeps the tick's low 24 bits: 4 h 40 min is 2^24 ms + 22,784 ms, so a cadence of 22,784 ms is what it
+ * would read if the gap were not held (ease_tick()). */
+#define CADENCE_MS 22784u
+#define LATE_MS (((4u * 60u) + 40u) * 60u * 1000u)
+
+/* First: a sweep runs with the clock until a test takes sweeps by hand (rig_sweeps_by_hand()), for the rest of the run. */
+static void late(void)
+{
+    world();
+    uint32_t start = rig_now();
+    load(FOLLOW, "{\"v\":0}");
+    rig_run(start + CADENCE_MS);
+    load(FOLLOW, "{\"v\":10}");
+    rig_run(start + 2 * CADENCE_MS);
+    load(FOLLOW, "{\"v\":20}");
+    rig_run(rig_now() + 400);
+    snprintf(got, sizeof got, "f %d 400 ms into the second retarget on the cadence; want under 20", bar("f"));
+    expect("a steady cadence sweeps for the follow period", bar("f") >= 10 && bar("f") < 20);
+    rig_run(start + 2 * CADENCE_MS + 2000);
+    rig_run(start + 2 * CADENCE_MS + LATE_MS);
+    load(FOLLOW, "{\"v\":30}");
+    int first = bar("f");
+    rig_run(rig_now() + 400);
+    snprintf(got, sizeof got, "f %d at the retarget 4 h 40 min later, %d 400 ms on; want 20 or 21, then 30", first, bar("f"));
+    expect("a retarget 4 h 40 min later starts where the value rests", first == 20 || first == 21);
+    expect("and sweeps for the value role, not a follow period it never had", bar("f") == 30);
+}
+
+RUN_ALL(late, bars, parked, instances, snapped, placed, shared, ranges)

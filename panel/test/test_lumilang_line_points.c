@@ -8,6 +8,7 @@
 #include <math.h>
 #include <stdlib.h>
 
+#include "lumilang_imath.h"
 #include "lumilang_records_rig.h"
 #include "luminode.h"
 
@@ -105,4 +106,21 @@ static void points_land_within_a_pixel(void)
     printf("        %ld points, %ld a pixel off at a tie\n", s_points, s_off_by_one);
 }
 
-RUN_ALL(points_land_within_a_pixel)
+/* A moved line's dirty list (lumilang_line_frame.inc) counts a part of the screen's pixels in 32 bits: lumim_area_px()
+ * against the 64-bit product line_area_px() took before, every side 0..4096 against every other and 0..65535 against
+ * the largest. @req FMT-30 */
+static void screen_parts_count_in_32_bits(void)
+{
+    char why[160] = "";
+    long cases = 0;
+    for (uint32_t width = 0; width <= 4096; width++)
+        for (uint32_t height = 0; height <= 4096; height++, cases++)
+            if ((int64_t) lumim_area_px(width, height) != (int64_t) width * height && !why[0])
+                snprintf(why, sizeof why, "%u x %u px gave %u", (unsigned) width, (unsigned) height, (unsigned) lumim_area_px(width, height));
+    for (uint32_t side = 0; side <= 65535; side++, cases += 2)
+        if (((int64_t) lumim_area_px(side, 65535) != (int64_t) side * 65535 || (int64_t) lumim_area_px(65535, side) != (int64_t) side * 65535) && !why[0])
+            snprintf(why, sizeof why, "%u x 65535 px gave %u", (unsigned) side, (unsigned) lumim_area_px(side, 65535));
+    check("a part of the screen's pixels in 32 bits equals the 64-bit product, every side to 4096 and to 65535", !why[0] && cases == 4097L * 4097 + 2 * 65536, why);
+}
+
+RUN_ALL(points_land_within_a_pixel, screen_parts_count_in_32_bits)
