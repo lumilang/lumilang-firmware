@@ -14,6 +14,15 @@
 
 /* A fresh display of `width` x `height`, LVGL started on the first call; a test's every boot. */
 void rig_boot(int32_t width, int32_t height);
+/* From the next rig_boot() on, a display that draws only what was marked (LVGL's DIRECT mode) over the same whole-frame
+ * buffer, so each marked area is seen; the default display draws whole frames and marks the screen for any change. */
+void rig_direct(bool on);
+/* The areas the display has been told to redraw since rig_inv_reset(), on a DIRECT display: how many, and the
+ * `index`th of the first RIG_INV_KEPT as x1, y1, x2, y2 (false past them). */
+#define RIG_INV_KEPT 32   /* the length of LVGL's own list */
+void rig_inv_reset(void);
+int rig_inv_areas(void);
+bool rig_inv_area(int index, int32_t corners[4]);
 /* The clock at `ms` (never back), LVGL's timers run up to it in 5 ms steps, then a frame drawn. */
 void rig_run(uint32_t ms);
 /* The clock's present tick. */
@@ -26,11 +35,15 @@ bool rig_row(int index, lumilang_dump_record_t *row);
 const char *rig_text(const char *id);
 /* That record's width in px; -1 when none is shown. */
 int32_t rig_width(const char *id);
+/* How far that record sits from centred in its parent, as a centre alignment's offset: what `at` places; false: none
+ * shown. */
+bool rig_offset(const char *id, int32_t *x, int32_t *y);
 /* Another screen loaded and the document's own deleted under LumiLang, as a system screen does it. */
 void rig_screen_replace(void);
 /* Another screen shown, the document's kept behind it, as a settings screen covers it. */
 void rig_screen_other(void);
-/* How many areas the display has been asked to redraw since the last frame drew. */
+/* How often the display has been asked to redraw, an area marked by LVGL or by the records, since the last frame
+ * drew. */
 int rig_invalidated(void);
 /* A container for lumilang_load_into(): the left half of the top layer, else the right half of the screen; how many
  * record rows a document loaded into it shows (0: none). */

@@ -187,7 +187,6 @@
    "lvgl": "lv_button, LV_STATE_PRESSED, events",
    "eq": "same",
    "parts": [
-    "lumilang_button.inc",
     "lumilang_press.inc",
     "lumilang_hold.inc",
     "lumilang_hit.inc",

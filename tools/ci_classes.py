@@ -82,7 +82,7 @@ def path_class(path, subs):
         return "submodule", ("sub",) + POINTER_GROUPS.get(path, ())
     if path in SHARED or path.startswith(SHARED):
         return None, ()
-    if path.startswith(("requirements/",)) or path == "requirements.yml":
+    if path.startswith(("requirements/", "decisions/")) or path == "requirements.yml":
         return "register", CLASS_GROUPS["register"]
     if DOCUMENT.match(path):
         return "document", CLASS_GROUPS["document"]
@@ -176,6 +176,7 @@ def _cases():
     yield "an agent's CLAUDE.md in a build tree is prose", ["probe/CLAUDE.md", "panel/CLAUDE.md"], "prose", set()
     yield "an image in a prose tree runs the register checks", ["research/a-shots/a.png"], "register", {"reg", "ids"}
     yield "a requirement runs the register checks", ["requirements/CI-9.md"], "register", {"reg", "ids"}
+    yield "a decision runs the register checks", ["decisions/DEC-1.md"], "register", {"reg", "ids"}
     yield "a document runs its own checks and the site", ["lumilang/examples/thermostat/thermostat.lumi.json"], \
         "document", {"doc", "site", "npm", "reg"}
     yield "a shared example script is lumilang code", ["lumilang/examples/check_examples.py"], "lumilang", \
