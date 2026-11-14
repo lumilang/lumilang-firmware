@@ -1,8 +1,0 @@
-{
-  "url": "https://github.com/nayuki/QR-Code-generator.git",
-  "commit": "720f62bddb7226106071d4728c292cb1df519ceb",
-  "patches": [],
-  "license": "MIT",
-  "source": "https://github.com/nayuki/QR-Code-generator/releases/tag/v1.8.0",
-  "why": "the screen proof's QR code (HW-39): c/qrcodegen.c, one file, no allocation"
-}

@@ -8,8 +8,6 @@
 #include "host_common.h"
 #include "panel.h"
 
-void panel_proof_start(void) {}
-
 void panel_setup_console_seen(bool *u0, bool *usj)
 {
     *u0 = false;

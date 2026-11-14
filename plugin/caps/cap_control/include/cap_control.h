@@ -151,10 +151,6 @@ const char *cap_control_caps(void);
  * until the panel collected it a few seconds after boot. @req HW-37 */
 const char *cap_control_fingerprint(void);
 
-/* Show the setup's screen proof, {"url","digits","colours"} (url absent without consent);
- * false when refused or there is no panel. Any task. @req HW-39 */
-bool cap_control_proof(const char *json);
-
 /* Put a line on the panel's console strip. The strip belongs to the core -
  * an app that could replace it could remove it, and NET-3 exists to stop
  * that - so this is a plugin's way to write to it, not to own it. */
