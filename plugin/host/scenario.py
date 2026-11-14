@@ -496,17 +496,18 @@ def document_room(board):
 
 
 def roomed(step, want):
-    """@req CAP-6: records live in the heap luminode_mem() draws on, not LVGL's pool: none refused, and what the heap holds
-    here, documents included, fits each named board's room with the reserve kept."""
+    """@req CAP-6: records live in the heap luminode_mem() draws on, not LVGL's pool: none refused, and the most LumiLang's own
+    blocks held during the step (host_scenario.c's cmp_heap account, as the RAM census counts) fits each named board's
+    room with the reserve kept."""
     bad = [f"{step['heap_refused']} allocation(s) refused where documents live; a build that met one is refused whole"]\
         if "document_room" in want and step.get("heap_refused") else []
     boards = want.get("document_room", [])
     for board in [boards] if isinstance(boards, str) else boards:
         room, what = document_room(board)
-        print(f"     heap {step['heap_used']} B held, {step.get('heap_refused')} refused; {what}: {room} B less the "
-              f"{LUMINODE_HEAP_RESERVE} B reserve")
-        if step["heap_used"] + LUMINODE_HEAP_RESERVE > room:
-            bad.append(f"the heap holds {step['heap_used']} B, more than {what}: {room} B for documents less the "
+        print(f"     LumiLang's heap {step['heap_live']} B held, at most {step['heap_peak']} B during the step, "
+              f"{step.get('heap_refused')} refused; {what}: {room} B less the {LUMINODE_HEAP_RESERVE} B reserve")
+        if step["heap_peak"] + LUMINODE_HEAP_RESERVE > room:
+            bad.append(f"LumiLang's heap reached {step['heap_peak']} B, more than {what}: {room} B for documents less the "
                        f"{LUMINODE_HEAP_RESERVE} B reserve")
     return bad
 

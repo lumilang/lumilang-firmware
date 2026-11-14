@@ -13,7 +13,12 @@ typedef struct {
 
 void cmp_heap_read(cmp_heap_t *out);
 
-/* Drop the high-water mark to whatever is live now, so the next operation's
+/* realloc() into the account and into LumiLang's own inside it: lumilang_port_host.c's, where this file is linked. */
+void *cmp_heap_lumilang_realloc(void *p, size_t n);
+/* LumiLang's own account: the blocks cmp_heap_lumilang_realloc() handed out, still held. */
+void cmp_heap_read_lumilang(cmp_heap_t *out);
+
+/* Drop both high-water marks to whatever is live now, so the next operation's
  * peak is that operation's and not the run's. */
 void cmp_heap_mark(void);
 
