@@ -43,7 +43,7 @@ import loopscan  # noqa: E402  the engine's C reader: lex() and definitions()
 ROOT = Path(__file__).resolve().parent.parent
 SCOPE = ("lumilang/engine", "lumilang/render_harness", "tools/lumilangdump", "plugin/host/render", "plugin/host/os",
          "panel/test/lvglcmp", "lumilang/fuzz",
-         "panel/main/panel_gesture.c", "panel/main/ui_settings.c", "panel/main/ctrl_channel.c")
+         "panel/main/panel_gesture.c", "panel/main/ui_settings.c", "panel/main/ctrl_channel.c", "panel/main/navbar.c")
 NAMES = "tools/lv-obj-names.txt"
 LEDGER = "tools/lv-obj-deletions.tsv"
 HEADER = ["step", "branch", "commit", "call_lines", "calls"]

@@ -61,10 +61,7 @@ nav_mode_t  navbar_mode(void);
  * buttons, 0 otherwise. */
 int         navbar_inset_px(void);
 
-/* Keep the bar above whatever else was just put on the top layer. */
-void        navbar_raise(void);
-
-/* "Keep holding for settings", centred on the top layer while shown (UI-116). */
+/* "Keep holding for settings", centred on the glass while shown (UI-116). */
 void        navbar_hold_hint(bool on);
 
 /* The bar's own verbs, from main.c's emit routing. `sys.nav.expand` opens the
