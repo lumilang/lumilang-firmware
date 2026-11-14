@@ -57,6 +57,8 @@ TEXT_PATCH_DROPPED = (TREE_DOCUMENT, '    if (r->bound & TREE_READS_TEXT) moved 
                       '    if (0) moved |= tree_patch_text(c, r, node, relayout);')
 
 # driver: [(claim, the text its FAIL line carries (a final newline: the line ends there), [(file, old, new), ...])]
+SHAPES_CAP_TIGHT = (SHAPES, '    if (n > LUMILANG_SHAPES_MAX) {\n', '    if (n >= LUMILANG_SHAPES_MAX) {\n')
+SHAPES_CAP_LOOSE = (SHAPES, '    if (n > LUMILANG_SHAPES_MAX) {\n', '    if (n > LUMILANG_SHAPES_MAX + 1) {\n')
 MUTATIONS = {
     "test_lumilang_action": [
         ("the thinned rail's count goes with its points", 'the drawn segments are fewer than the chords the router flattened', [
@@ -936,6 +938,16 @@ MUTATIONS = {
         ('a refusal says where', 'a document that does not parse is refused at its line and column', [
             (LUMILANG, '    if (doc) return render_tree_doc(doc, fp, len, state_json, report);\n    broke_at(report, at);',
              '    if (doc) return render_tree_doc(doc, fp, len, state_json, report);\n    (void) at;')]),
+    ],
+    "test_lumilang_shapes": [
+        ('templates count to the cap', 'four templates of 16 x 16 boxes: 1024 drawn', [SHAPES_CAP_TIGHT]),
+        ('one past the cap beside templates', 'one box more beside the templates, 1025: none drawn', [SHAPES_CAP_LOOSE]),
+        ('nested instances count to the cap', '16 rows of 16 instances of 4 boxes: 1024 drawn', [SHAPES_CAP_TIGHT]),
+        ('one past the cap nested', 'one box more, 1025: none drawn', [SHAPES_CAP_LOOSE]),
+        ('240 repeat entries draw', '16 rows of 15 inner repeats, 240 entries: 240 drawn', [(SHAPES, '    if (reps > SHAPES_REPS_MAX) {   /* a shape past the table would lose its outer index */\n',
+             '    if (reps > SHAPES_REPS_MAX / 2) {   /* a shape past the table would lose its outer index */\n')]),
+        ('256 repeat entries draw nothing', '16 rows of 16, 256 entries: none drawn (F113)', [(SHAPES, '    if (reps > SHAPES_REPS_MAX) {   /* a shape past the table would lose its outer index */\n',
+             '    if (reps > SHAPES_REPS_MAX + 32) {   /* a shape past the table would lose its outer index */\n')]),
     ],
     "test_lumilang_repeat": [
         ('instances take numbered ids', 'a `repeat` block builds `count` instances with `<id>_<n>` ids', [(BUILD, '    snprintf(id, sizeof id, "%.*s_%d", (int) (ilen > 19 ? 19u : ilen), isp, n);',
