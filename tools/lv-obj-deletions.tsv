@@ -16,3 +16,4 @@ PI2	lv-obj-del-paint-input	-	1	2
 PI3	lv-obj-del-paint-input	-	8	8
 RD1	lv-obj-readers-dump	-	12	13
 RD2	lv-obj-readers-dump	-	10	10
+RH1	lv-obj-readers-dump	-	8	10
