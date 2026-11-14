@@ -10,6 +10,7 @@
  */
 #include <stdlib.h>
 
+#include "lumilang_assets.h"
 #include "lumilang_doc.h"
 #include "lumilang_records_rig.h"
 #include "luminode.h"
@@ -764,6 +765,38 @@ static void a_closed_layer_holds_nothing(void)
     else passed();
 }
 
+#define DOC_PICTURE "{\"lumilang\":1,\"root\":{\"type\":\"image\",\"id\":\"pic\",\"src\":\"https://example.invalid/a.png\",\"width\":40,\"height\":40}}"
+
+/* The slots the host is asked to fetch a picture into. */
+static int pictures_wanted(void)
+{
+    lumilang_image_want_t want;
+    int count = 0;
+    while (lumilang_image_want((size_t) count, &want)) count++;
+    return count;
+}
+
+/* @req UI-162 */
+static void two_layers_showing_one_picture_fetch_it_each(void)
+{
+    lumilang_report_t report;
+    world();
+    rig_load(DOC_TAPPED("app"), NULL, &report);
+    esp_err_t low = lumilang_layer_load("low", DOC_PICTURE, NULL, &report), high = lumilang_layer_load("high", DOC_PICTURE, NULL, &report);
+    rig_run(rig_now() + 5);
+    int both = pictures_wanted();
+    lumilang_layer_close("low");
+    rig_run(rig_now() + 5);
+    int one = pictures_wanted();
+    lumilang_layer_close("high");
+    rig_run(rig_now() + 5);
+    start("two layers up showing one picture each have a slot the host fetches into, and one closing keeps the other's");
+    if (low != ESP_OK || high != ESP_OK || both != 2 || one != 1 || pictures_wanted())
+        broke("loads %s and %s, %d slot(s) with both up (want 2), %d with one (want 1), %d with none.", esp_err_to_name(low),
+              esp_err_to_name(high), both, one, pictures_wanted());
+    else passed();
+}
+
 static void a_state_patch_over_a_foreign_screen_is_refused(void)
 {
     lumilang_report_t rep;
@@ -928,6 +961,7 @@ int main(void)
     the_overlay_takes_a_state_without_a_load();
     the_layers_stack_in_their_named_order();
     a_closed_layer_holds_nothing();
+    two_layers_showing_one_picture_fetch_it_each();
     a_streamed_document_is_the_same_document();
     a_state_given_as_a_tree_is_the_state();
     a_refused_document_says_where();
