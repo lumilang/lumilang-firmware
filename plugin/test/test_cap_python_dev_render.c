@@ -1,9 +1,9 @@
 /* @req DEV-49
  *
- * lumilang.render() and lumilang.document() against the real renderer: lumilang.c (lumilang_python.inc's dev renderer, the one a
- * PANEL_DEV_PYTHON=1 image links) over panel/test's mocked LVGL, the real MicroPython and the dev session. The widget
- * tree is read back from the mock (each widget's id and label text) after every step: a document a script rendered is
- * on it, a refused one is not, and the one before it stays.
+ * lumilang.render() and lumilang.document() against the real renderer: the records build of lumilang.c (lumilang_python.inc's dev
+ * renderer, the one a PANEL_DEV_PYTHON=1 image links) over the real host LVGL, the real MicroPython and the dev session.
+ * The screen is read back from its record rows (each row's id and text) after every step: a document a script rendered
+ * is on it, a refused one is not, and the one before it stays.
  *
  *     test_cap_python_dev_render
  */
@@ -13,15 +13,7 @@
 #include <string.h>
 
 #include "cap_python_dev.h"
-#include "lumilang.h"
-/* The shared helpers this test uses a part of. */
-#pragma GCC diagnostic push
-#pragma GCC diagnostic ignored "-Wunused-function"
-#ifdef __clang__
-#pragma clang diagnostic ignored "-Wunneeded-internal-declaration"
-#endif
-#include "lumilang_test_util.h"
-#pragma GCC diagnostic pop
+#include "lumilang_records_rig.h"
 #include "python_dev.h"
 #include "python_dev_event.h"
 
@@ -103,32 +95,25 @@ static void run(const char *sid, const char *source)
     for (int spin = 0; !s_done[0] && spin < 5000; spin++) pass();
 }
 
-/* The tree as the mock holds it: "id:text" per labelled widget, depth first. */
-static void tree(lv_obj_t *widget, char *out, size_t room)
-{
-    const char *id = lumilang_obj_id(widget);
-    const lv_obj_class_t *kind = lv_obj_get_class(widget);
-    bool holds_text = lv_obj_check_type(widget, &lv_label_class) || (kind && !strcmp(kind->name, "lumilang_text"));   /* the mock's label, or LumiLang's own text */
-    const char *text = holds_text ? lv_label_get_text(widget) : NULL;
-    if (id || text) {
-        size_t used = strlen(out);
-        snprintf(out + used, room - used, "[%s:%s]", id ? id : "", text ? text : "");
-    }
-    for (uint32_t index = 0; index < lv_obj_get_child_count(widget); index++) tree(lv_obj_get_child(widget, index), out, room);
-}
-
+/* The screen as its shown record rows read after a frame: "id:text" per row with an id or a text, in row order. */
 static const char *screen(void)
 {
     static char out[4096];
     out[0] = '\0';
-    tree(lv_screen_active(), out, sizeof out);
+    rig_run(rig_now() + 5);
+    lumilang_dump_record_t row;
+    for (int index = 0; rig_row(index, &row); index++) {
+        const char *id = row.id && row.id[0] ? row.id : NULL, *text = row.text && row.text[0] ? row.text : NULL;
+        size_t used = strlen(out);
+        if (!row.hidden && (id || text)) snprintf(out + used, sizeof out - used, "[%s:%s]", id ? id : "", text ? text : "");
+    }
     return out;
 }
 
 static void render_from_python(void)
 {
     lumilang_report_t report;
-    render("{\"lumilang\":1,\"root\":{\"type\":\"label\",\"id\":\"before\",\"text\":\"pushed\"}}", NULL, &report);
+    rig_load("{\"lumilang\":1,\"root\":{\"type\":\"label\",\"id\":\"before\",\"text\":\"pushed\"}}", NULL, &report);
     check("a pushed document is up first", strstr(screen(), "[before:pushed]") != NULL, screen());
 
     run("r1", "import lumilang\n"
