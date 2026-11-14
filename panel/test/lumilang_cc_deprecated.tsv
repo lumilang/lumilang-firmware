@@ -4,8 +4,6 @@ lumilang/engine/lumilang.c	lumilang_overlay_load	lv_obj_remove_flag	1	yes
 lumilang/engine/lumilang.c	lumilang_resume	lv_obj_remove_flag	1	yes
 lumilang/engine/lumilang.c	lumilang_unload	lv_obj_add_flag	1	yes
 lumilang/engine/lumilang.c	lumilang_unload	lv_obj_has_flag	1	yes
-lumilang/engine/lumilang.c	scrolls_within	lv_obj_has_flag	1	yes
-lumilang/engine/lumilang.c	text_sub_hidden	lv_obj_has_flag	1	yes
 lumilang/engine/lumilang_action.inc	on_tap	lv_obj_has_flag	1	yes
 lumilang/engine/lumilang_arc.inc	arc_turn	lv_obj_has_flag	1	yes
 lumilang/engine/lumilang_build.inc	apply_actions	lv_obj_add_flag	1	yes
@@ -27,7 +25,6 @@ lumilang/engine/lumilang_drag.inc	chain_give	lv_obj_add_flag	2	yes
 lumilang/engine/lumilang_drag.inc	chain_take	lv_obj_has_flag	2	yes
 lumilang/engine/lumilang_drag.inc	chain_take	lv_obj_remove_flag	1	yes
 lumilang/engine/lumilang_dump.c	dump_node_body	lv_obj_has_flag	4	yes
-lumilang/engine/lumilang_dump.c	dump_node_skip	lv_obj_has_flag	1	yes
 lumilang/engine/lumilang_dump.c	scroll_of	lv_obj_has_flag	1	yes
 lumilang/engine/lumilang_focus.inc	focus_join	lv_obj_remove_flag	1	yes
 lumilang/engine/lumilang_focus.inc	focus_show	lv_obj_has_flag	1	yes
@@ -35,8 +32,6 @@ lumilang/engine/lumilang_focus.inc	shown	lv_obj_has_flag	1	yes
 lumilang/engine/lumilang_hit.inc	apply_hit	lv_obj_add_flag	2	yes
 lumilang/engine/lumilang_hit.inc	hit_items_attach	lv_obj_add_flag	1	yes
 lumilang/engine/lumilang_image.inc	image_placeholder	lv_obj_remove_flag	1	yes
-lumilang/engine/lumilang_ink.inc	ink_set_hidden	lv_obj_add_flag	1	yes
-lumilang/engine/lumilang_ink.inc	ink_set_hidden	lv_obj_remove_flag	1	yes
 lumilang/engine/lumilang_input.inc	build_input	lv_obj_add_flag	1	yes
 lumilang/engine/lumilang_input.inc	keyboard_show	lv_obj_add_flag	2	yes
 lumilang/engine/lumilang_input.inc	keyboard_show	lv_obj_remove_flag	2	yes
