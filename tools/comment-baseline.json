@@ -480,24 +480,6 @@
    "lines": 46,
    "words": 473
   },
-  "lumilang/render_harness/render_harness.c::810c8fae3a": {
-   "file": "lumilang/render_harness/render_harness.c",
-   "line": 164,
-   "lines": 14,
-   "words": 158
-  },
-  "lumilang/render_harness/render_harness.c::b51c59916a": {
-   "file": "lumilang/render_harness/render_harness.c",
-   "line": 145,
-   "lines": 15,
-   "words": 185
-  },
-  "lumilang/render_harness/render_harness.c::b9b0a689d7": {
-   "file": "lumilang/render_harness/render_harness.c",
-   "line": 187,
-   "lines": 38,
-   "words": 377
-  },
   "lumilang/render_harness/shim.c::778c75ac9c": {
    "file": "lumilang/render_harness/shim.c",
    "line": 1,
