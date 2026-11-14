@@ -47,33 +47,28 @@ static const char *text_of(const char *id)
     return rig_record_in(rig_overlay(), id, &row) && row.text ? row.text : "(none)";
 }
 
-/* The picture for `ask` on `geometry` in the overlay, its state from `view`; false when lumilang refused either. */
-static bool show(const confirm_geometry_t *geometry, const confirm_ask_t *ask, const confirm_view_t *view, bool paper)
+/* The picture's state for `ask` and `view` loaded with its document (`load`) or patched over it; false when lumilang
+ * refused it. */
+static bool put(const confirm_geometry_t *geometry, const confirm_ask_t *ask, const confirm_view_t *view, bool paper, bool load)
 {
-    document_text_t document = {0};
-    confirm_pattern_document(&document, geometry, ask, paper);
-    document.text = malloc(document.size = document.used + 1);
-    document.used = 0;
-    confirm_pattern_document(&document, geometry, ask, paper);
-    char state[256];
+    char state[512];
     document_text_t text = {.text = state, .size = sizeof state};
     confirm_pattern_state(&text, geometry, ask, view, paper);
     lumilang_report_t report;
-    bool shown = document.used < document.size && text.used < text.size &&
-                 lumilang_overlay_load("confirm", document.text, state, &report) == LUMILANG_OK;
-    free(document.text);
+    bool done = text.used < text.size && (load ? lumilang_overlay_load("confirm", CONFIRM_PATTERN_DOCUMENT, state, &report) :
+                                                 lumilang_overlay_patch(state)) == LUMILANG_OK;
     rig_run(rig_now() + 20);
-    return shown;
+    return done;
+}
+
+static bool show(const confirm_geometry_t *geometry, const confirm_ask_t *ask, const confirm_view_t *view, bool paper)
+{
+    return put(geometry, ask, view, paper, true);
 }
 
 static bool patch(const confirm_geometry_t *geometry, const confirm_ask_t *ask, const confirm_view_t *view)
 {
-    char state[256];
-    document_text_t text = {.text = state, .size = sizeof state};
-    confirm_pattern_state(&text, geometry, ask, view, false);
-    bool patched = text.used < text.size && lumilang_overlay_patch(state) == LUMILANG_OK;
-    rig_run(rig_now() + 20);
-    return patched;
+    return put(geometry, ask, view, false, false);
 }
 
 static confirm_geometry_t glass(int width, int height, int dpi, bool round)
@@ -169,7 +164,7 @@ static void paper_black_and_white(bool shown)
     expect("a mark in each of the four corners", rig_pixel(0, 0) == INK && rig_pixel(right, 0) == INK &&
            rig_pixel(0, bottom) == INK && rig_pixel(right, bottom) == INK);
     snprintf(got, sizeof got, "the countdown reads '%s'", text_of("confirm_count"));
-    expect("it asks for patience, with no seconds counted", !strcmp(text_of("confirm_count"), PATIENCE));
+    expect("it asks for patience, with no seconds counted", !strcmp(text_of("confirm_count"), "E-paper refreshes slowly: wait up to 15 s."));
 }
 
 static void paper_strip(void)

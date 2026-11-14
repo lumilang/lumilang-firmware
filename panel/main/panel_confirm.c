@@ -41,7 +41,7 @@ static confirm_counters_t s_counted;   /* the counts when the test began */
 static confirm_geometry_t s_geometry;
 static bool s_asking;                  /* a trial runs: the pattern is up, or its document was refused (logged) */
 static confirm_view_t s_view;
-#define CONFIRM_STATE_BYTES 256        /* the picture's state: the longest hint and the patience line fit twice */
+#define CONFIRM_STATE_BYTES 512        /* the picture's state: about 300 B of numbers and the longest ask, 66 B */
 static int64_t s_started_ms;
 
 static int64_t now_ms(void)
@@ -90,14 +90,27 @@ static confirm_input_t input_here(void)
     return input;
 }
 
-/* The picture's state as s_view and the ask say, patched into the overlay. */
+/* The picture's whole state as s_view and the ask say, loaded with its document or patched over it. */
+static lumilang_err_t put_state(bool load)
+{
+    document_text_t state = {.text = malloc(CONFIRM_STATE_BYTES), .size = CONFIRM_STATE_BYTES};
+    lumilang_report_t report;
+    lumilang_err_t result = LUMILANG_ERR_NO_MEM;
+    if (state.text) {
+        confirm_pattern_state(&state, &s_geometry, s_ask, &s_view, panel_display_is_epd());
+    }
+    if (state.text && state.used < state.size) {   /* "confirm": the name a tree dump and a scenario tap use */
+        result = load ? lumilang_overlay_load("confirm", CONFIRM_PATTERN_DOCUMENT, state.text, &report) : lumilang_overlay_patch(state.text);
+    }
+    free(state.text);
+    return result;
+}
+
 static void repaint(void)
 {
-    char text[CONFIRM_STATE_BYTES];
-    document_text_t state = {.text = text, .size = sizeof(text)};
-    confirm_pattern_state(&state, &s_geometry, s_ask, &s_view, panel_display_is_epd());
-    if (state.used >= state.size || lumilang_overlay_patch(text) != LUMILANG_OK) {
-        ESP_LOGW(TAG, "the board-settings picture missed a change (%u bytes of state)", (unsigned) state.used);
+    lumilang_err_t result = put_state(false);
+    if (result != LUMILANG_OK) {
+        ESP_LOGW(TAG, "the board-settings picture missed a change (%s)", lumilang_err_name(result));
     }
 }
 
@@ -190,31 +203,6 @@ static void listen(bool on)
     }
 }
 
-/* The pattern in the overlay, its state from s_view. */
-static void show_pattern(void)
-{
-    bool paper = panel_display_is_epd();
-    document_text_t document = {0};
-    confirm_pattern_document(&document, &s_geometry, s_ask, paper);   /* no text: sizes it */
-    document.size = document.used + 1;
-    document.used = 0;
-    document.text = malloc(document.size);
-    char state[CONFIRM_STATE_BYTES];
-    document_text_t view = {.text = state, .size = sizeof(state)};
-    confirm_pattern_state(&view, &s_geometry, s_ask, &s_view, paper);
-    lumilang_report_t report;
-    lumilang_err_t result = LUMILANG_ERR_NO_MEM;
-    if (document.text && view.used < view.size) {
-        confirm_pattern_document(&document, &s_geometry, s_ask, paper);
-        result = lumilang_overlay_load("confirm", document.text, state, &report);   /* the name a tree dump and a scenario tap use */
-    }
-    free(document.text);
-    if (result != LUMILANG_OK) {
-        ESP_LOGE(TAG, "the board-settings picture is not shown (%s): the trial reverts unless the page answers",
-                 lumilang_err_name(result));
-    }
-}
-
 static void begin(void)
 {
     lv_display_t *display = lv_display_get_default();
@@ -240,7 +228,10 @@ static void begin(void)
     screen_confirm_asking(s_ask->input);
     s_view = (confirm_view_t) {.hint = CONFIRM_HINT_ASK, .seconds = confirm_seconds_left(s_ask, now_ms())};
     s_asking = true;
-    show_pattern();
+    lumilang_err_t shown = put_state(true);
+    if (shown != LUMILANG_OK) {
+        ESP_LOGE(TAG, "the board-settings picture is not shown (%s): the trial reverts unless the page answers", lumilang_err_name(shown));
+    }
     panel_gesture_enable(false);
     listen(true);
     panel_display_full_next();
