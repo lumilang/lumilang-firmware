@@ -684,6 +684,86 @@ static void the_overlay_takes_a_state_without_a_load(void)
     else passed();
 }
 
+static char s_heard[16];
+static void heard(const lumilang_event_t *event) { snprintf(s_heard, sizeof s_heard, "%s", event->verb ? event->verb : ""); }
+
+/* The verb a tap at (`x`, `y`) reported; "" none. */
+static const char *tapped(int32_t x, int32_t y)
+{
+    s_heard[0] = '\0';
+    rig_tap(x, y);
+    return s_heard;
+}
+
+#define DOC_TAPPED(verb) "{\"lumilang\":1,\"root\":{\"type\":\"row\",\"id\":\"" verb "\",\"width\":\"fill\",\"height\":\"fill\",\"on\":{\"tap\":\"" verb "\"}}}"
+#define DOC_CORNER "{\"lumilang\":1,\"root\":{\"type\":\"row\",\"id\":\"corner\",\"width\":40,\"height\":40,\"on\":{\"tap\":\"corner\"}}}"
+
+/* @req UI-162 */
+static void the_layers_stack_in_their_named_order(void)
+{
+    lumilang_report_t report;
+    lumilang_dump_record_t row;
+    world();
+    lumilang_on_event(heard);
+    rig_load(DOC_TAPPED("app"), NULL, &report);
+    esp_err_t low = lumilang_layer_load("low", DOC_CORNER, NULL, &report), high = lumilang_layer_load("high", DOC_TAPPED("high"), NULL, &report);
+    rig_run(rig_now() + 5);
+    bool named = rig_record_in(rig_overlay(), "low", &row) && rig_record_in(rig_overlay(), "corner", &row) && rig_record_in(rig_overlay(), "high", &row);
+    const char *centre = tapped(240, 160);
+    start("a press goes to the topmost layer that takes it, and the dump names each layer's document by its layer");
+    if (low != ESP_OK || high != ESP_OK || !named || strcmp(centre, "high"))
+        broke("loads %s and %s, named %d, the tap went to \"%s\".", esp_err_to_name(low), esp_err_to_name(high), named, centre);
+    else passed();
+    lumilang_layer_close("high");
+    rig_run(rig_now() + 5);
+    bool gone = !rig_record_in(rig_overlay(), "high", &row), shown = rig_record_in(rig_overlay(), "corner", &row);
+    int32_t x = (row.area.x1 + row.area.x2) / 2, y = (row.area.y1 + row.area.y2) / 2;
+    char corner[sizeof s_heard];
+    snprintf(corner, sizeof corner, "%s", tapped(x, y));
+    const char *far = tapped(x < 240 ? 470 : 10, y < 160 ? 310 : 10);
+    start("closed, a layer is off the glass, and a press the layer below leaves reaches the app");
+    if (!gone || !shown || strcmp(far, "app") || strcmp(corner, "corner")) broke("gone %d, shown %d, the far tap went to \"%s\", the corner's to \"%s\".", gone, shown, far, corner);
+    else passed();
+    rig_load(DOC_TAPPED("other"), NULL, &report);
+    start("the app replacing its document leaves a layer up");
+    if (!rig_record_in(rig_overlay(), "corner", &row)) broke("the layer went with the app's document.");
+    else passed();
+    lumilang_layer_close("low");
+    rig_run(rig_now() + 5);
+    lumilang_on_event(NULL);
+}
+
+/* @req UI-162 */
+static void a_closed_layer_holds_nothing(void)
+{
+    lumilang_report_t report;
+    world();
+    rig_load(DOC_TAPPED("app"), NULL, &report);
+    lumilang_layer_load("low", DOC_CORNER, NULL, &report);   /* once first: a first build allocates what every later one reuses */
+    rig_run(rig_now() + 5);
+    lumilang_layer_close("low");
+    rig_run(rig_now() + 5);
+    uint32_t closed = rig_memory_used();
+    lumilang_layer_load("low", DOC_CORNER, NULL, &report);
+    rig_run(rig_now() + 5);
+    uint32_t up = rig_memory_used();
+    lumilang_layer_close("low");
+    rig_run(rig_now() + 5);
+    start("a layer with no document up holds none");
+    printf("  C heap and LVGL pool in use: %u B closed, %u B with the layer up, %u B closed again [host, 480x320]\n", closed, up, rig_memory_used());
+    if (rig_memory_used() > closed) broke("%u B closed, %u B up, %u B closed again.", closed, up, rig_memory_used());
+    else passed();
+    start("a load, patch or close naming no layer is refused, and so is a patch with none up");
+    esp_err_t nowhere = lumilang_layer_load("nowhere", DOC_CORNER, NULL, &report), empty = lumilang_layer_patch("low", "{}");
+    lumilang_layer_close("nowhere");
+    if (nowhere != ESP_ERR_INVALID_ARG || lumilang_layer_patch("nowhere", "{}") != ESP_ERR_INVALID_STATE || empty != ESP_ERR_INVALID_STATE)
+        broke("load %s, patch with none up %s.", esp_err_to_name(nowhere), esp_err_to_name(empty));
+    else passed();
+    start("the layers are named once");
+    if (lumilang_layers_name((const char *const[]) { "again" }, 1) != ESP_ERR_INVALID_ARG) broke("a second naming was taken.");
+    else passed();
+}
+
 static void a_state_patch_over_a_foreign_screen_is_refused(void)
 {
     lumilang_report_t rep;
@@ -816,6 +896,7 @@ static void a_text_list_key_with_no_value_prints_nothing_in_place(void)
 int main(void)
 {
     printf("DEV-3 — \"updating a subject redraws only the widgets bound to it\"\n\n");
+    lumilang_layers_name((const char *const[]) { "low", "sys_overlay", "high" }, 3);
     a_state_only_change_does_not_rebuild_the_tree();
     a_state_only_change_updates_the_widgets_bound_to_it();
     a_checked_flip_patches_without_rebuilding();
@@ -845,6 +926,8 @@ int main(void)
     a_render_reports_its_depth();
     a_state_patch_over_a_foreign_screen_is_refused();
     the_overlay_takes_a_state_without_a_load();
+    the_layers_stack_in_their_named_order();
+    a_closed_layer_holds_nothing();
     a_streamed_document_is_the_same_document();
     a_state_given_as_a_tree_is_the_state();
     a_refused_document_says_where();
