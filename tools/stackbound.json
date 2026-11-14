@@ -580,6 +580,11 @@
       "bytes": 80,
       "why": "a moved record's subtree, LUMILANG_MAX_DEPTH levels."
     },
+    "lumilang.c:tree_ink": {
+      "depth": 14,
+      "bytes": 48,
+      "why": "what a flipped record's subtree paints (tree_ink_repaint), LUMILANG_MAX_DEPTH levels."
+    },
     "lumilang.c:tlook_opa_from": {
       "depth": 14,
       "bytes": 32,
@@ -617,8 +622,8 @@
     },
     "lumilang.c:tree_cover_key": {
       "depth": 3,
-      "bytes": 448,
-      "why": "TREE_COVER_DEPTH (lumilang_tree_island_cover.inc) levels of the cover walk over a node's members: a node's key, a class's key under its `style` or a picked `class`, a `while` entry's key; one deeper is refused as limit:nesting. Without the cap only the parser's LUMINODE_MAX_DEPTH (32) bounded it, 14336 B at this level."
+      "bytes": 480,
+      "why": "TREE_COVER_DEPTH (lumilang_tree_island_cover.inc) levels of the cover walk over a node's members: a node's key, a class's key under its `style` or a picked `class`, a `while` entry's key; one deeper is refused as limit:nesting. Without the cap only the parser's LUMINODE_MAX_DEPTH (32) bounded it, 15360 B at this level."
     }
   }
 }
