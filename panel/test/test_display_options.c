@@ -160,6 +160,8 @@ void panel_nvs_erase(const char *space, const char *key)
 
 bool panel_ota_unconfirmed(void) { return false; }
 void panel_confirm_wake(void) {}
+static bool s_checking;
+bool panel_confirm_showing(void) { return s_checking; }
 void panel_confirm_restart(void) { s_restarts++; }
 void panel_setup_mqtt_connected(void) {}
 const char *panel_confirm_firmware(void) { return "0.9.0+test"; }
@@ -503,6 +505,12 @@ static void check_hand_over(void)
     expect(!display_options_active() && !s_overlay_up && s_test_requested < 0, "Test closes the screen");
     display_options_service();
     expect(s_test_requested == DISPLAY_TEST_ALIGN, "and asks for the test a pass later");
+    open_screen();
+    verb(DISPLAY_OPTIONS_VERB ".close");
+    s_checking = true;
+    open_screen();
+    expect(!display_options_active() && !s_overlay_up, "a board-settings check on the glass: the screen does not open over it");
+    s_checking = false;
     open_screen();
     verb(DISPLAY_OPTIONS_VERB ".close");
     expect(!display_options_active() && !s_overlay_up, "Close leaves");
