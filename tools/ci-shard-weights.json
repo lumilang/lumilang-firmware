@@ -47,7 +47,6 @@
   "idfcheck reads every container, and every pin": 3
  },
  "os-e2e": {
-  "A `repeat` block builds and patches N instances independently": 2,
   "A binding's own ease, every curve, frame by frame": 15,
   "A bound value keeps its fractions": 93,
   "A cached surface is blitted pixel for pixel and drawn directly when PSRAM is short": 14,
@@ -80,7 +79,6 @@
   "A shapes group draws its widget twin": 1,
   "A shapes group is one widget and repaints per child": 3,
   "A split document draws every screen as the whole one": 1,
-  "A state change patches the widgets bound to it": 5,
   "A state given to harness.py render reaches the picture": 18,
   "A state look is its body, and a press eases back": 1,
   "A stretch into a hugging parent is never zero": 1,
