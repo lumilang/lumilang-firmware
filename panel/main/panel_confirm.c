@@ -22,6 +22,8 @@
 #include "panel_outputs_esp.h"
 #include "board_io_orient.h"
 #include "confirm_pattern.h"
+#include "display_options.h"
+#include "display_test.h"
 #include "panel_gesture.h"
 #include "screen_confirm.h"
 #include "store_url.h"
@@ -203,6 +205,11 @@ static void listen(bool on)
     }
 }
 
+bool panel_confirm_showing(void)
+{
+    return s_asking;
+}
+
 static void begin(void)
 {
     lv_display_t *display = lv_display_get_default();
@@ -227,6 +234,8 @@ static void begin(void)
     }
     screen_confirm_asking(s_ask->input);
     s_view = (confirm_view_t) {.hint = CONFIRM_HINT_ASK, .seconds = confirm_seconds_left(s_ask, now_ms())};
+    display_test_stop();   /* the check takes the one overlay; neither screen comes back over it */
+    display_options_close();
     s_asking = true;
     lumilang_err_t shown = put_state(true);
     if (shown != LUMILANG_OK) {
