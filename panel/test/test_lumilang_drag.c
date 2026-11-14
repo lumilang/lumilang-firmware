@@ -302,7 +302,7 @@ static void slop(void)
 static int pick(const zone_box_t *k, int n, int32_t x, int32_t y)
 {
     int best = -1;
-    int64_t d2 = INT64_MAX;
+    int32_t d2 = INT32_MAX;
     for (int i = 0; i < n; i++)
         if (zone_holds(k[i], 9, x, y) && zone_d2(k[i], x, y) < d2) best = i, d2 = zone_d2(k[i], x, y);
     return best;
@@ -316,6 +316,7 @@ static void grab(void)
     near(zone_holds(k[0], 0, -6, 12), 0, "and without a pad does not");
     near(pick(k, 3, 12, 28), 0, "4 px below the upper key, in both pads: the upper key's centre is nearer");
     near(pick(k, 3, 12, 32), 2, "8 px below it: the lower key, across rows");
+    near(zone_d2((zone_box_t) { 0, 0, 0, 0 }, 30000, -30000), 2.0 * INT16_MAX * INT16_MAX, "far off on both axes it caps, in 32 bits");
     int32_t x = -6, y = 30;
     zone_clamp(k[0], &x, &y);
     near(x, 0, "a point off the box moves in to its edge");

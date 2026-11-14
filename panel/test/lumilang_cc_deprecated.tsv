@@ -23,6 +23,3 @@ lumilang/engine/lumilang_style.inc	style_ground	lv_obj_remove_flag	1	yes
 lumilang/engine/lumilang_tree_island.inc	tree_root_hook	lv_obj_add_flag	3	no
 lumilang/engine/lumilang_tree_island.inc	tree_root_hook	lv_obj_remove_flag	1	no
 lumilang/engine/lumilang_tree_island.inc	tree_unhook	lv_obj_remove_flag	1	no
-lumilang/engine/lumilang_zone.inc	zone_restore	lv_obj_add_flag	1	yes
-lumilang/engine/lumilang_zone.inc	zone_suppress	lv_obj_has_flag	1	yes
-lumilang/engine/lumilang_zone.inc	zone_suppress	lv_obj_remove_flag	1	yes
