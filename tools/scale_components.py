@@ -17,7 +17,7 @@ group's 255 repeat entries an instance). A dial's numbers are a run of `majors` 
 as floor((ticks - 1) / major_every) + 1, 0 with the numbers off (a repeat count is a literal), a bar's numbers alike;
 a dial's tick run is `steps` instances, ticks - 1, which the sender writes alike: its last tick is never the run's (a
 whole ring's last is its first, a part ring's is drawn on its own), so 255 ticks and their numbers are 254 + 1 entries.
-lumilanglib's lowering and tools/std_specialise.mjs write both. A count no sender can fold (the index of a repeat of
+lumilanglib's resolve writes both (lower.js, specialise.js). A count no sender can fold (the index of a repeat of
 instances, a state key, a param) goes to a twin run instead, `steps_bound` or `majors_bound` instances long, which hides
 what lies past the count; the sender writes the other run's count 0, and resolve sends only the runs a use can show.
 """
@@ -278,19 +278,19 @@ def template_bar(vertical):
     tick k x major_every, a whole number, so its place and text are that tick's to the bit), its anchor computed as before
     (an anchor given as a param is not one the engine reads: anchor_part() takes a number or an expression). Splitting
     the ticks into a minor and a major run costs a second run's instances and saves nothing a template run keeps."""
-    b = bar(vertical)
-    root = b["root"]
+    component = bar(vertical)
+    root = component["root"]
     tick, label = root["children"][0]["children"]
 
     def numbers(past):
         return json.loads(json.dumps(label).replace("k % major_every != 0", past).replace("k == ticks - 1", "k * major_every == ticks - 1")
                           .replace("floor(k * ", "floor(k * major_every * ").replace("min + k * (max - min)", "min + k * major_every * (max - min)"))
-    b["params"].update({"majors": 6, "majors_bound": 0})
+    component["params"].update({"majors": 6, "majors_bound": 0})
     ticks = {**root["children"][0], "children": [tick]}
     root["children"] = [ticks, {"type": "repeat", "count": {"param": "majors"}, "as": "k", "children": [numbers("0")]},
                         {"type": "repeat", "count": {"param": "majors_bound"}, "as": "k", "children": [numbers(PAST_NUMBERS)]},
                         *root["children"][1:]]
-    return b
+    return component
 
 
 def no_as(repeat):
@@ -299,12 +299,12 @@ def no_as(repeat):
                                                                        for child in repeat["children"]):
         return repeat
     text = json.dumps({key: value for key, value in repeat.items() if key != "as"})
-    return json.loads(re.sub(r'("[^"]*\{[^"]*")', lambda m: re.sub(r"\bk\b", "i", m.group(1)), text))
+    return json.loads(re.sub(r'("[^"]*\{[^"]*")', lambda match: re.sub(r"\bk\b", "i", match.group(1)), text))
 
 
 def strip_as(component):
     root = component["root"]
-    groups = [root] if root.get("type") == "shapes" else [c for c in root.get("children", []) if c.get("type") == "shapes"]
+    groups = [root] if root.get("type") == "shapes" else [child for child in root.get("children", []) if child.get("type") == "shapes"]
     for group in groups:
         group["children"] = [no_as(child) for child in group["children"]]
     return component
@@ -328,4 +328,7 @@ def main(output):
 
 
 if __name__ == "__main__":
+    if len(sys.argv) != 2 or sys.argv[1] in ("-h", "--help"):
+        print(__doc__)
+        sys.exit(0 if sys.argv[1:] in (["-h"], ["--help"]) else 2)
     main(sys.argv[1])
