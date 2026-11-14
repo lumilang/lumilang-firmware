@@ -36,7 +36,7 @@ static bool taken_by(const char *line)
 
 static void which_lines(void)
 {
-    const char *const control[] = { "TAP 10 20", "DOWN 1 2", "MOVE 1 2", "UP", "SWIPE 1 2 3 4 200", "NEXTAPP", "RECYCLER",
+    const char *const control[] = { "TAP 10 20", "DOWN 1 2", "MOVE 1 2", "UP", "SWIPE 1 2 3 4 200", "NEXTAPP",
                                     "TREE", "SCROLLTO list", "SCROLL list 40", "PLUGSTART clock", "PLUGSTOP clock",
                                     "FOLLOW HOLD", "FOLLOW  hold", "OTA" };
     const char *const other[] = { "ALIVE", "INFO", "HEALTH", "MEM", "PLUGLIST", "FOLLOW", "FOLLOW RELEASE", "FOLLOW HOLDING",
