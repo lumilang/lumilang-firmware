@@ -84,14 +84,6 @@ static void key(lumilang_key_role_t role, int times)
     for (int turn = 0; turn < times; turn++) lumilang_focus_key(role);
 }
 
-/* A tap at (`x`, `y`): down, lifted 50 ms later. */
-static void tap(int32_t x, int32_t y)
-{
-    rig_finger(x, y, true, rig_now() + 20);
-    rig_finger(x, y, false, rig_now() + 50);
-    rig_run(rig_now() + 5);
-}
-
 static void open_keys(void)
 {
     world();
@@ -101,7 +93,7 @@ static void open_keys(void)
              "{\"type\":\"input\",\"id\":\"f\",\"kind\":\"text\"}]}}", NULL, &report);
     lumilang_dump_record_t field;
     check("setup: the document built", rig_record("f", &field), "no field is shown");
-    tap((field.area.x1 + field.area.x2) / 2, (field.area.y1 + field.area.y2) / 2);
+    rig_tap((field.area.x1 + field.area.x2) / 2, (field.area.y1 + field.area.y2) / 2);
     key(LUMILANG_KEY_NEXT, 1);   /* the ring on q */
 }
 

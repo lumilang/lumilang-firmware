@@ -7,7 +7,7 @@
  */
 #include <stdlib.h>
 
-#include "lumilang_test_util.h"
+#include "lumilang_records_rig.h"
 #include "panel_globals.c"   /* the injector itself, its port swapped for the fake clock below */
 
 bool panel_time_now(time_t *out) { (void) out; return false; }
@@ -25,7 +25,7 @@ static bool fake_now(int64_t *ms) { *ms = s_ms; return s_synced; }
 /* `seconds` of wall clock in the UI loop's 100 ms steps, the injector serviced at each, as main.c does. */
 static void run_clock(int seconds)
 {
-    for (int i = 0; i < seconds * 10; i++) {
+    for (int step = 0; step < seconds * 10; step++) {
         s_ms += 100;
         s_fires += panel_globals_service();
     }
@@ -49,30 +49,25 @@ static void open_doc(const char *doc)
 {
     lumilang_report_t rep;
     world();
-    lvmock_defer_async(true);
     s_ms = 1759399200000LL + 500;   /* 2025-10-02 10:00:00.5 UTC */
     s_fires = 0;
     s_synced = true;
     s_paper = false;
     panel_globals_battery(&(panel_battery_t) { .shown = PANEL_BATTERY_NONE });
     panel_globals_init(fake_now);
-    render(doc, NULL, &rep);
+    rig_load(doc, NULL, &rep);
 }
 
 static void an_hour_document_patches_once_an_hour(void)
 {
     open_doc(DECL("\"g.time.hour\":12", "g.time.hour"));
-    int before = patches();
-    render_t was = { .screen_before = lvmock_serial(lv_screen_active()) };
-    lvmock_trace_reset();
+    int before = patches(), builds = lumilang_builds_debug();
     run_clock(3600);
-    was.created = lvmock_created();
-    was.screen_after = lvmock_serial(lv_screen_active());
-    const char *hour = lv_label_get_text(by_id(lv_screen_active(), "l"));
+    const char *hour = rig_text("l");
     snprintf(got, sizeof got, "hour \"%s\", %d patches, %d timer callbacks, period %u ms", hour,
              patches() - before, s_fires, (unsigned) panel_globals_period());
     expect("binding only g.time.hour, an hour of seconds is one patch and a minute timer, no seconds",
-           patches() - before == 1 && s_fires <= 61 && panel_globals_period() > 1000 && !strcmp(hour, "11") && !rebuilt(&was));
+           patches() - before == 1 && s_fires <= 61 && panel_globals_period() > 1000 && !strcmp(hour, "11") && lumilang_builds_debug() == builds);
 }
 
 static void a_document_without_globals_runs_no_timer(void)
@@ -104,9 +99,8 @@ static void before_a_sync_only_valid_is_fed(void)
           "{\"type\": \"label\", \"id\": \"v\", \"text\": \"{g.time.valid}\"}]}}");
     s_synced = false;
     run_clock(120);
-    snprintf(got, sizeof got, "text \"%s\"", lvmock_all_text(lv_screen_active()));
-    expect("an unsynced clock shows the declared defaults and valid 0", strstr(lvmock_all_text(lv_screen_active()), "12") &&
-           strstr(lvmock_all_text(lv_screen_active()), "0"));
+    snprintf(got, sizeof got, "text \"%s\"", rig_all_text());
+    expect("an unsynced clock shows the declared defaults and valid 0", strstr(rig_all_text(), "12") && strstr(rig_all_text(), "0"));
 }
 
 static void the_table_is_the_contract(void)
@@ -138,7 +132,7 @@ static void take(uint8_t percent, uint8_t shown)
     panel_globals_battery(&reading);
 }
 
-static const char *level_text(void) { return lv_label_get_text(by_id(lv_screen_active(), "l")); }
+static const char *level_text(void) { return rig_text("l"); }
 
 /* An LCD stays awake: one reading a second; the level moves in steps of 5 and at most once a minute. */
 static void a_discharge_on_an_lcd_patches_a_step_at_a_time(void)
@@ -205,14 +199,14 @@ static void a_board_without_a_cell_feeds_present_zero_only(void)
              "{\"type\": \"label\", \"id\": \"s\", \"text\": \"{g.batt.state}\"},{\"type\": \"label\", \"id\": \"a\", \"text\": \"{g.batt.alert}\"},"
              "{\"type\": \"label\", \"id\": \"e\", \"text\": \"{g.batt.est}\"}]}}");
     panel_globals_battery(&(panel_battery_t) { .shown = PANEL_BATTERY_NONE });
-    lv_obj_t *screen = lv_screen_active();
-    snprintf(got, sizeof got, "present %s, level %s, state %s, alert %s, est %s; glass 0x%04x", lv_label_get_text(by_id(screen, "p")),
-             lv_label_get_text(by_id(screen, "l")), lv_label_get_text(by_id(screen, "s")), lv_label_get_text(by_id(screen, "a")),
-             lv_label_get_text(by_id(screen, "e")), (unsigned) panel_globals_battery_glass());
+    char shown[5][8];   /* rig_text() reuses one buffer: each copied before the next read */
+    const char *const IDS[5] = { "p", "l", "s", "a", "e" };
+    for (int label = 0; label < 5; label++) snprintf(shown[label], sizeof shown[label], "%s", rig_text(IDS[label]));
+    snprintf(got, sizeof got, "present %s, level %s, state %s, alert %s, est %s; glass 0x%04x", shown[0], shown[1], shown[2],
+             shown[3], shown[4], (unsigned) panel_globals_battery_glass());
     expect("a board that measures no cell feeds g.batt.present 0, and the other four show the document's defaults",
-           !strcmp(lv_label_get_text(by_id(screen, "p")), "0") && !strcmp(lv_label_get_text(by_id(screen, "l")), "77") &&
-           !strcmp(lv_label_get_text(by_id(screen, "s")), "3") && !strcmp(lv_label_get_text(by_id(screen, "a")), "2") &&
-           !strcmp(lv_label_get_text(by_id(screen, "e")), "2") && panel_globals_battery_glass() == PANEL_BATTERY_NONE);
+           !strcmp(shown[0], "0") && !strcmp(shown[1], "77") && !strcmp(shown[2], "3") && !strcmp(shown[3], "2") &&
+           !strcmp(shown[4], "2") && panel_globals_battery_glass() == PANEL_BATTERY_NONE);
 }
 
 /* The RTC record holds the glass's battery: a wake whose reading lands on the same step may skip its build, one whose
@@ -284,7 +278,7 @@ static void an_ignored_set_costs(void)
     open_doc(DECL("\"g.time.hour\":12", "g.time.hour"));
     struct timespec a, b;
     clock_gettime(CLOCK_MONOTONIC, &a);
-    for (int i = 0; i < 1000000; i++) lumilang_value_set_number("g.time.minute", i & 1);
+    for (int set = 0; set < 1000000; set++) lumilang_value_set_number("g.time.minute", set & 1);
     clock_gettime(CLOCK_MONOTONIC, &b);
     double ns = ((b.tv_sec - a.tv_sec) * 1e9 + (b.tv_nsec - a.tv_nsec)) / 1e6;
     int r = lumilang_values_apply();
