@@ -549,6 +549,81 @@
       "depth": 16,
       "bytes": 48,
       "why": "frees what parse_value built, one level per nesting level, so the same CONFIG_CJSON_NESTING_LIMIT: 32 B a level."
+    },
+    "lumilang.c:tree_draw": {
+      "depth": 14,
+      "bytes": 416,
+      "why": "LUMILANG_MAX_DEPTH (lumilang.h) levels of the records' draw on the LVGL task: a document nested deeper is refused at load (cost_walk) and a record's children draw one level under it. A plain level is tree_draw's frame, a scaled look's adds tree_draw_layered's; every rect, label and image descriptor sits in a TREE_LEAF helper (lumilang_tree.inc) off the level. With them inlined a level was 1024 B, 14 of them past the task's 12288 B. A repeat's band recurses through s_tree_repeat.draw, a pointer this walk does not follow."
+    },
+    "lumilang.c:tree_layout": {
+      "depth": 14,
+      "bytes": 320,
+      "why": "LUMILANG_MAX_DEPTH levels of the records' layout on the LVGL task, one per record level; a layer's scrim and sheet are laid out from the top, not nested."
+    },
+    "lumilang.c:tree_content": {
+      "depth": 14,
+      "bytes": 256,
+      "why": "LUMILANG_MAX_DEPTH levels of a record's content measure, tree_content -> tree_grid_rows -> tree_measure once a record level."
+    },
+    "lumilang.c:tree_add_child": {
+      "depth": 14,
+      "bytes": 368,
+      "why": "LUMILANG_MAX_DEPTH levels of the records' build, tree_add_child -> tree_add -> tree_children once a document level (cost_walk refuses deeper at load); a repeat's children are one direct tree_add_child call inside the level its repeat counts."
+    },
+    "lumilang.c:tree_cover_node": {
+      "depth": 14,
+      "bytes": 192,
+      "why": "LUMILANG_MAX_DEPTH levels of the cover walk over the document's nodes, an instance read as its definition's root, one level as cost_walk counts it."
+    },
+    "lumilang.c:tree_shift": {
+      "depth": 14,
+      "bytes": 80,
+      "why": "a moved record's subtree, LUMILANG_MAX_DEPTH levels."
+    },
+    "lumilang.c:tree_ink": {
+      "depth": 14,
+      "bytes": 48,
+      "why": "what a flipped record's subtree paints (tree_ink_repaint), LUMILANG_MAX_DEPTH levels."
+    },
+    "lumilang.c:tlook_opa_from": {
+      "depth": 14,
+      "bytes": 32,
+      "why": "a record's ancestors, at most LUMILANG_MAX_DEPTH."
+    },
+    "lumilang.c:tree_hugs": {
+      "depth": 14,
+      "bytes": 32,
+      "why": "a record's ancestors, at most LUMILANG_MAX_DEPTH."
+    },
+    "lumilang.c:tree_route_gap": {
+      "depth": 14,
+      "bytes": 48,
+      "why": "the records from the root down to a routed line, at most LUMILANG_MAX_DEPTH."
+    },
+    "lumilang.c:tree_tint_below": {
+      "depth": 14,
+      "bytes": 48,
+      "why": "a record's subtree, LUMILANG_MAX_DEPTH levels."
+    },
+    "lumilang.c:tree_flows_restart": {
+      "depth": 14,
+      "bytes": 32,
+      "why": "a record's subtree, LUMILANG_MAX_DEPTH levels."
+    },
+    "lumilang.c:tree_picks_fold": {
+      "depth": 9,
+      "bytes": 64,
+      "why": "LUMILANG_NODE_CLASSES + 1 levels of nested `class` lists: past LUMILANG_NODE_CLASSES it returns before it recurses."
+    },
+    "lumilang.c:tree_pick_looks": {
+      "depth": 9,
+      "bytes": 80,
+      "why": "LUMILANG_NODE_CLASSES + 1 levels of nested `class` lists: past LUMILANG_NODE_CLASSES it returns true before it recurses."
+    },
+    "lumilang.c:tree_cover_key": {
+      "depth": 3,
+      "bytes": 480,
+      "why": "TREE_COVER_DEPTH (lumilang_tree_island_cover.inc) levels of the cover walk over a node's members: a node's key, a class's key under its `style` or a picked `class`, a `while` entry's key; one deeper is refused as limit:nesting. Without the cap only the parser's LUMINODE_MAX_DEPTH (32) bounded it, 15360 B at this level."
     }
   }
 }

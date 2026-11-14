@@ -26,7 +26,8 @@ static void on_value(const char *verb, const char *from, double value)
 
 /* The bars' keys as text, last so the tracks keep their place; sums, as a lone {lv} reads the snapped readout (UI-57). */
 #define SHOWN \
-    "{\"type\":\"label\",\"id\":\"level-text\",\"text\":\"{lv + 0}\"},{\"type\":\"label\",\"id\":\"down-text\",\"text\":\"{flag + 0}\"}"
+    "{\"type\":\"label\",\"id\":\"level-text\",\"text\":\"{lv + 0}\"},{\"type\":\"label\",\"id\":\"down-text\",\"text\":\"{flag + 0}\"}," \
+    "{\"type\":\"label\",\"id\":\"lone-text\",\"text\":\"{lv}\"}"
 
 /* A 200 px track writing `lv` from 0 to 1000 in steps of 30; `extra` is more of the drag object; bars show `lv` and `down`. */
 #define DOC(extra, part_extra, events) \
@@ -103,6 +104,8 @@ static void kept(void)
     finger(true, 100, 5, 1020);   /* 500, past the slop: the drag's, writing */
     snprintf(got, sizeof got, "the value bar reads %d; want 500: the live value is continuous", shown("level"));
     expect("while the finger moves the value is the finger's, not snapped", shown("level") == 500);
+    snprintf(got, sizeof got, "the lone {lv} reads %d; want 510, the snapped readout", shown("lone"));
+    expect("and a label of the lone key reads it snapped", shown("lone") == 510);
     logged();
     expect("on.drag reports the snapped value once the finger has moved", s_count == 1 && reported(0, "track.move", 510));
     finger(true, 110, 5, 1040);   /* 550 snaps to 540, 20 ms on */

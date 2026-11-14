@@ -34,7 +34,6 @@
     "cap_control_device",
     "cap_control_caps",
     "cap_control_fingerprint",
-    "cap_control_proof",
     "cap_control_link_event",
     "cap_control_sleep_kind",
     "cap_control_power_config",

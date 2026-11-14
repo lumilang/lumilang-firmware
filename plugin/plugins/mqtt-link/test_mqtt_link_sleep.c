@@ -57,9 +57,9 @@ static void first_wake(void)
     topic(announce, sizeof announce, "announce");
     hp_check(fake_mqtt_published(announce, NULL, NULL) != NULL, "a first wake announces itself");
     hp_check(s_events[CAP_CONTROL_LINK_UP] == 1, "and tells the core the session is up");
-    char proof[96];
-    snprintf(proof, sizeof proof, "disp/%s/dn/setup/proof", cap_mqtt_id());
-    hp_eq_int(fake_mqtt_subscribe_qos(proof), 0, "a subscription is QoS 0: no backlog while it sleeps");
+    char subscribed[96];
+    snprintf(subscribed, sizeof subscribed, "disp/%s/dn/config/power", cap_mqtt_id());
+    hp_eq_int(fake_mqtt_subscribe_qos(subscribed), 0, "a subscription is QoS 0: no backlog while it sleeps");
     fake_mqtt_subscribed();
     hp_check(s_events[CAP_CONTROL_LINK_SUBSCRIBED] == 1, "and when the broker answered them");
     char power[96];
@@ -121,9 +121,9 @@ static void awake_panel(void)
     const char report[] = "{\"mode\":\"off\",\"batt\":{\"mv\":7420,\"pct\":17,\"ma\":-128}}";
     hp_check(!cap_control_power_report(report, sizeof report - 1), "its power report is refused before the session is up, so the core offers it again");
     fake_mqtt_connect();
-    char proof[96];
-    snprintf(proof, sizeof proof, "disp/%s/dn/setup/proof", cap_mqtt_id());
-    hp_eq_int(fake_mqtt_subscribe_qos(proof), 1, "and subscribes at QoS 1, as before");
+    char subscribed[96];
+    snprintf(subscribed, sizeof subscribed, "disp/%s/dn/config/power", cap_mqtt_id());
+    hp_eq_int(fake_mqtt_subscribe_qos(subscribed), 1, "and subscribes at QoS 1, as before");
     hp_check(cap_control_power_report(report, sizeof report - 1), "once connected the report goes");
     handed_off();
     char power[96];
