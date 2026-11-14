@@ -1,0 +1,73 @@
+# A slider that claimed the left strip back keeps a stroke from the very edge, one that did not loses it to back,
+# and a sideways scroller on a paged screen scrolls where its document has a page to turn; the right strip's
+# leftward stroke is still the document's swipe.
+#
+# @req UI-4
+# @req UI-98
+#
+#     python3 plugin/host/harness.py os --records --scenario plugin/host/scenarios/strip-claims.yml --out /tmp/strip-claims
+
+scenario: strip-claims
+title: A claimed slider in the left strip and a sideways scroller on a paged screen
+panel:
+  size: 320x240
+  shape: rect
+  nav: gesture
+time:
+  tick: 33
+  settle: 3000
+wifi:
+  creds: true
+  join: false
+images:
+  - name: x1
+    set: [launcher, plugin-manager, calculator]
+    version: 0.1.0
+    boots: true
+steps:
+  - name: claim-show
+    do: doc
+    doc: plugin/host/scenarios/strip-claims-slider.lumi.json
+    state: {v: 10}
+    expect:
+      text: {val: "10"}
+  - name: claim-drag
+    do: drag
+    x: 2
+    y: 34
+    dx: 160
+    expect:
+      absent: [sys_said]
+  - name: plain-show
+    do: doc
+    doc: plugin/host/scenarios/strip-claims-plain.lumi.json
+    state: {v: 10}
+    expect:
+      text: {val: "10"}
+  - name: plain-drag
+    do: drag
+    x: 2
+    y: 34
+    dx: 160
+    expect:
+      present: [sys_said]
+  - name: scroll-show
+    do: doc
+    doc: plugin/host/scenarios/strip-claims-scroller.lumi.json
+    state: {page: 0}
+    expect:
+      text: {now: "0"}
+  - name: scroll-inside
+    do: drag
+    x: 240
+    y: 100
+    dx: -160
+    expect:
+      text: {now: "0"}
+  - name: scroll-edge
+    do: drag
+    x: 318
+    y: 100
+    dx: -160
+    expect:
+      text: {now: "1"}
