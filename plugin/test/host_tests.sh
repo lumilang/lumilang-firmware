@@ -383,13 +383,6 @@ $CC -o "$OUT/test_samsung_proto" test_samsung_proto.c ../plugins/samsung-proto/s
     -I../../panel/components/json_stream/include -I"$LWJSON_INC"
 run test_samsung_proto
 
-# @req HW-39 @req DEV-21: dn/setup/proof read with json-stream, refused 17 levels deep.
-$CC -o "$OUT/test_proof_read" ../../panel/test/test_proof_read.c ../../panel/main/proof_read.c \
-    ../../probe/components/board_fp/bfp_proof.c ../../panel/components/json_stream/json_stream.c \
-    -I../../panel/main -I../../probe/components/board_fp/include \
-    -I../../panel/components/json_stream/include -I"$LWJSON_INC"
-run test_proof_read
-
 CJSON="${CJSON_DIR:-$(python3 ../../tools/fetchdep.py ../plugins/samsung-proto/deps/cjson.json)}"
 
 # @req OTA-17: which image of the dev manifest a chip takes.

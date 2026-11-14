@@ -1,20 +1,28 @@
-// std_specialise.mjs [FILE...] : documents as lumilanglib resolved them (lumilang/libdoc.py), their instances of the std scale
-// family written for the template path: every literal param of an instance, and every default that reads only such
-// params, folded to a number with lumilang-tools' float32 evaluator (fvalue.js over fnumber.js, held bit for bit to the
-// engine's lumilang_value_number.inc by test_value_v5.mjs); a dial's `majors` and `steps` counts written; the instance written out
-// (lumilangexpand.js, SPEC section 6); then every name-free subtree folded, a pick with a constant condition taking its
-// branch and a shapes group's binding that folded to a number substituted into its group. A param bound to state, or
-// written as an expression that reads, never folds. Where the written-out document is one lumilangcheck refuses (a value
-// past the panel's 255 bytes or 8 levels: a param that reads w, h or a unit is inlined as text; a definition both
-// written out and kept), or where an instance binds a param to state, the instances stay shared and only their folded params and `majors` are written. Nothing is folded across w/h, the index, state, g.uptime, a unit
-// (mm needs the panel's dpi), fixed()/pad() or rand(). A document with no std scale definition is left as it is.
-// Each FILE is rewritten in place; with none, one document is read from stdin and written to stdout.
+// std_specialise.mjs [--help] [FILE...] : documents as lumilanglib resolved them (lumilang/libdoc.py), their instances of the
+// std scale family written for the template path: every literal param of an instance, and every default that reads only
+// such params, folded to a number with lumilang-tools' float32 evaluator (fvalue.js over fnumber.js, held bit for bit to the
+// engine's lumilang_value_number.inc by test_value_v5.mjs); a dial's `majors` and `steps` counts written; the instance
+// written out (lumilangexpand.js, SPEC section 6); then every subtree folded that reads no name, or only the index of a
+// repeat with a literal count and gives one number at every index of it (each index evaluated, bit for bit), a pick
+// with a constant condition taking its branch and a shapes group's binding that folded to a number substituted into
+// its group; what draws nothing left out (a class name whose class is empty, an empty `class` or `style`, `hidden:
+// false`). A param bound to state, or written as an expression that reads, never folds. Where the written-out
+// document is one lumilangcheck refuses (a value past the panel's 255 bytes or 8 levels: a param that reads w, h or a unit
+// is inlined as text; a definition both written out and kept), or where an instance binds a param to state, the
+// instances stay shared and only their folded params and `majors` are written. Nothing is folded across w/h, state,
+// g.uptime, a unit (mm needs the panel's dpi), fixed()/pad() or rand(). A document with no std scale definition is left
+// as it is. Each FILE is rewritten in place; with none, one document is read from stdin and written to stdout.
 import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 
 const PKG = path.join(path.dirname(fileURLToPath(import.meta.url)), "..", "node_modules", "@LumiLang", "lumilangcheck");
 const imp = (m) => import(pathToFileURL(path.join(PKG, m)).href);
+
+if (process.argv[2] === "--help") {
+  process.stdout.write(`${fs.readFileSync(fileURLToPath(import.meta.url), "utf8").split("\nimport ")[0].replace(/^\/\/ ?/gm, "")}\n`);
+  process.exit(0);
+}
 const { expand } = await imp("lumilangexpand.js");
 const { compileValue, evalValue } = await imp("fvalue.js");
 const { numberOfDigits } = await imp("fnumber.js");
@@ -44,26 +52,36 @@ function literal(x) {
   return neg && a !== 0 ? `(-${text})` : text;
 }
 
-/** A number for a constant expression text, or undefined. */
-function constant(text) {
+/** The one number expression `text` gives, bit for bit, at every index of the repeat `index` ({name, count}) where it
+ * reads that index alone, or with no name at all; else undefined. */
+function constant(text, index = null) {
   const c = compileValue(`{${text}}`);
-  if (c.kind !== "ok" || c.names.length || c.tick || (c.units && c.units.length)) return undefined;
-  const r = evalValue(c, {});
-  return r.text || r.nil || r.missing || r.dec >= 0 || r.pad ? undefined : r.num;
+  if (c.kind !== "ok" || c.tick || (c.units && c.units.length)) return undefined;
+  if (c.names.length && !(index && c.names.every((x) => x === index.name))) return undefined;
+  let number;
+  for (let instance = 0; instance < (c.names.length ? index.count : 1); instance++) {
+    const r = evalValue(c, { lookup: () => instance });
+    if (r.text || r.nil || r.missing || r.dec >= 0 || r.pad || !Number.isFinite(r.num)) return undefined;
+    if (instance && bits(r.num) !== bits(number)) return undefined;
+    number = r.num;
+  }
+  return number;
 }
 
 /* ------------------------------------------------------------------ step 3: folding inside one value string */
 const FREE = new Set(["var", "has", "i", "total", "tick"]);
 const NOFOLD_CALLS = new Set(["fixed", "pad", "rand"]);
-function hasFree(n) {
-  if (!n || typeof n !== "object") return false;
-  if (FREE.has(n.t) || n.t === "tpl") return true;
-  if (n.t === "num" && n.unit) return true;
-  if (n.t === "call" && NOFOLD_CALLS.has(n.name)) return true;
-  return Object.values(n).some((v) => (Array.isArray(v) ? v.some(hasFree) : typeof v === "object" && hasFree(v)));
+/** Whether subexpression `n` reads nothing but the index of `index` (null: nothing at all): no other name, no unit,
+ * clock, text template or call whose result must stay. */
+function readsOnly(n, index) {
+  if (!n || typeof n !== "object") return true;
+  if (n.t === "var") return index !== null && n.name === index.name;
+  if (FREE.has(n.t) || n.t === "tpl" || (n.t === "num" && n.unit) || (n.t === "call" && NOFOLD_CALLS.has(n.name))) return false;
+  return Object.values(n).every((v) => (Array.isArray(v) ? v.every((x) => readsOnly(x, index)) : readsOnly(v, index)));
 }
 
-function foldString(s) {
+/** `s` with every subexpression that reads nothing, or only the index of the repeat `index`, written as its number. */
+function foldString(s, index = null) {
   const c = compileValue(s);
   if (c.kind !== "ok") return s;
   const edits = [];
@@ -71,15 +89,15 @@ function foldString(s) {
     if (!n || typeof n !== "object") return;
     if (Array.isArray(n)) { n.forEach(visit); return; }
     if (n.t === "tpl") { n.parts.forEach(visit); return; }
-    if (typeof n.at === "number" && n.t !== "num" && !hasFree(n)) {
-      const v = constant(s.slice(n.at, n.end));
+    if (typeof n.at === "number" && n.t !== "num" && readsOnly(n, index)) {
+      const v = constant(s.slice(n.at, n.end), index);
       if (v !== undefined) { edits.push([n.at, n.end, literal(v)]); return; }
     }
-    if (n.t === "tern" && !hasFree(n.cond)) {
-      const v = constant(s.slice(n.cond.at, n.cond.end));
+    if (n.t === "tern" && readsOnly(n.cond, index)) {
+      const v = constant(s.slice(n.cond.at, n.cond.end), index);
       if (v !== undefined) {
         const pick = v !== 0 ? n.yes : n.no;
-        const inner = foldString(`{${s.slice(pick.at, pick.end)}}`).slice(1, -1);
+        const inner = foldString(`{${s.slice(pick.at, pick.end)}}`, index).slice(1, -1);
         edits.push([n.at, n.end, `(${inner})`]);
         return;
       }
@@ -92,8 +110,8 @@ function foldString(s) {
 }
 
 /** A whole value string that folded to one literal: a number (or a quoted text) in place of the string. */
-function settle(s) {
-  const t = foldString(s);
+function settle(s, index = null) {
+  const t = foldString(s, index);
   const m = /^\{\(?(-?[0-9.]+)\)?\}$/.exec(t);
   if (m) return Number(m[1]);
   const q = /^\{\('([^'{}]*)'\)\}$/.exec(t) || /^\{'([^'{}]*)'\}$/.exec(t);
@@ -102,15 +120,17 @@ function settle(s) {
 }
 
 const FLAGS = new Set(["hidden", "disabled", "checked"]);
-function foldTree(v, key = null) {
-  if (Array.isArray(v)) return v.map((x) => foldTree(x, key));
+/** `v` with its value strings folded; `index` is the innermost repeat with an `as` and a literal count around them. */
+function foldTree(v, key = null, index = null) {
+  if (Array.isArray(v)) return v.map((x) => foldTree(x, key, index));
   if (isObj(v)) {
+    const inner = v.type === "repeat" && typeof v.as === "string" && Number.isInteger(v.count) ? { name: v.as, count: v.count } : index;
     const o = {};
-    for (const [k, x] of Object.entries(v)) o[k] = k === "expr" && typeof x === "string" ? foldString(`{${x}}`).slice(1, -1) : foldTree(x, k);
+    for (const [k, x] of Object.entries(v)) o[k] = k === "expr" && typeof x === "string" ? foldString(`{${x}}`, index).slice(1, -1) : foldTree(x, k, k === "children" ? inner : index);
     return o;
   }
   if (typeof v === "string" && v.includes("{") && key !== "id") {
-    const t = settle(v);
+    const t = settle(v, index);
     return FLAGS.has(key) && typeof t === "number" ? t !== 0 : t;
   }
   return v;
@@ -274,6 +294,31 @@ function specialise(doc) {
   return shared;
 }
 
+/** `doc` without what draws nothing, which the written-out instances carry: a class name whose class is empty, an
+ * empty `class` or `style`, `hidden: false` (no class or style states `hidden`), and an empty class nothing names now. */
+function withoutNoops(doc) {
+  const classes = isObj(doc.classes) ? doc.classes : {};
+  const empty = new Set(Object.keys(classes).filter((k) => isObj(classes[k]) && !Object.keys(classes[k]).length));
+  const hides = JSON.stringify(classes).includes('"hidden"');
+  const walk = (n) => {
+    if (Array.isArray(n)) { n.forEach(walk); return; }
+    if (!isObj(n)) return;
+    if (typeof n.type === "string") {
+      if (Array.isArray(n.class)) n.class = n.class.filter((c) => !(typeof c === "string" && empty.has(c)));
+      if (typeof n.class === "string" && empty.has(n.class)) delete n.class;
+      if (Array.isArray(n.class) && !n.class.length) delete n.class;
+      if (isObj(n.style) && !Object.keys(n.style).length) delete n.style;
+      if (n.hidden === false && !hides && !(isObj(n.style) && Object.hasOwn(n.style, "hidden"))) delete n.hidden;
+    }
+    Object.values(n).forEach(walk);
+  };
+  walk([doc.root, doc.layers, Object.values(doc.components ?? {})]);
+  const named = JSON.stringify({ ...doc, classes: undefined });
+  for (const k of empty) if (!named.includes(JSON.stringify(k).slice(1, -1))) delete classes[k];
+  if (isObj(doc.classes) && !Object.keys(doc.classes).length) delete doc.classes;
+  return doc;
+}
+
 /** `doc` with its std scale instances written out and folded. */
 function written(doc) {
   if (!isObj(doc.components) || !Object.keys(doc.components).some((k) => STD.has(k))) return doc;
@@ -297,7 +342,7 @@ function written(doc) {
     out.components = { ...(out.components || {}), ...keep };
     foldInstances(out, false);
   }
-  return substituteBindings(foldTree(substituteBindings(foldTree(out))));
+  return withoutNoops(substituteBindings(foldTree(substituteBindings(foldTree(out)))));
 }
 
 const files = process.argv.slice(2);

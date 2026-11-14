@@ -103,20 +103,23 @@ scenario('after the install the page says what the glass asks, counts down, and 
 
 scenario('a proof the panel shows is answered on the page in the open, with one field and one button (WEB-82)', async function proofOpen() {
   const local = await pickedAndStored({wifi: false});
-  await confirmOnGlass(local, {state: 'kept', input: 'keys'});
+  await confirmOnGlass(local, null);
   const field = page => page.$('fpHelp').open === true && page.$('fpProof').innerHTML.includes('id="fpDigits"') && page.$('fpProof').innerHTML.includes('id="fpDigitsGo"');
   check(proofSent(local) && field(local), 'digits only: the fold is open on the field and Check');
   check(!/<button class="(btn|mini)" id="fp(ProofSkip|Mirror|Blank)"/.test(local.$('fpProof').innerHTML), 'the other answers are links');
-  const qr = await fpSession.oneGo({identify: true, fp: BOARD});
+  const qr = await fpSession.oneGo({identify: true, fp: BOARD, verdict: null});
   check(proofSent(qr) && field(qr) && qr.$('fpProof').innerHTML.includes('id="fpScanned"'), 'with a QR code: the same, and I scanned it');
 });
 
-scenario('without a passed touch test the person is told to enter the number shown on the panel; after one, no number is asked (WEB-25)', async function proofNumber() {
+scenario('a panel that gives no verdict on the glass asks for the number it shows; a setting kept by corners, key or code asks none (WEB-25)', async function proofNumber() {
   const said = page => page.$('fpProof').textContent.replace(/\s+/g, ' ');
   const EN = 'Enter the number shown on the panel here to confirm that the screen works.';
-  const noTouch = await pickedAndStored({wifi: false});
-  await confirmOnGlass(noTouch, {state: 'kept', input: 'keys'});
-  check(said(noTouch).startsWith(EN) && (noTouch.$('fpProof').innerHTML.match(/class="btn"/g) || []).length === 1, 'no touch: the instruction, the field and one button: ' + said(noTouch));
+  const silent = await pickedAndStored({wifi: false});
+  await confirmOnGlass(silent, null);
+  check(said(silent).startsWith(EN) && (silent.$('fpProof').innerHTML.match(/class="btn"/g) || []).length === 1, 'no verdict: the instruction, the field and one button: ' + said(silent));
+  const key = await pickedAndStored({wifi: false});
+  await confirmOnGlass(key, {state: 'kept', input: 'keys'});
+  check(!proofSent(key) && !said(key).includes('number'), 'kept by a key: no proof, no number');
   const fallback = await pickedAndStored({wifi: false});
   fallback.sim.say({t: 'confirm', state: 'asking', input: 'touch', seconds: 30, target_px: 74});
   await fallback.clock.advance(50);
@@ -126,15 +129,15 @@ scenario('without a passed touch test the person is told to enter the number sho
   await fallback.clock.advance(300);
   fallback.click('wifiSkip');
   await fallback.clock.advance(300);
-  check(proofSent(fallback) && said(fallback).startsWith(EN), 'touch present but the touch test given up: the same text: ' + said(fallback));
+  check(!proofSent(fallback) && !said(fallback).includes('number'), 'touch given up and the code typed: no proof, no number: ' + said(fallback));
   const touched = await pickedAndStored({wifi: false});
   await confirmOnGlass(touched);
   check(!proofSent(touched) && !said(touched).includes('number') && !touched.$('fpProof').innerHTML.includes('fpDigits'), 'touch passed: no number, no field');
   const german = await pickedAndStored({wifi: false, lang: 'de-DE'});
-  await confirmOnGlass(german, {state: 'kept', input: 'keys'});
+  await confirmOnGlass(german, null);
   check(said(german).startsWith('Gib die Zahl, die am Panel steht, hier ein, um zu prüfen, dass der Bildschirm funktioniert.'), 'German: ' + said(german));
   const mutant = await pickedAndStored({wifi: false, mutate: [["'<p><strong>' + tx('proof.digits') + '</strong></p>'", "''"]]});
-  await confirmOnGlass(mutant, {state: 'kept', input: 'keys'});
+  await confirmOnGlass(mutant, null);
   check(!said(mutant).startsWith(EN), 'mutation: a card without the instruction is caught');
 });
 
@@ -311,7 +314,7 @@ scenario('an e-paper board without touch (HW-134, HW-106): the code is typed her
   check(page.sim.sent.includes('screen confirm 47') && sayings(page) === 'Kept: the screen confirmed this setup. Touch was not confirmed, so this setup is not marked as verified.' && !proofSent(page),
         'the right code keeps it: ' + sayings(page));
   await afterWifi(page);
-  check(proofSent(page), 'and the proof follows the Wi-Fi step as before');
+  check(!proofSent(page) && page.$('ssHelp').hidden === false, 'and the check ends after the Wi-Fi step, with no proof');
 });
 
 scenario('three wrong codes is not confirmed: try again, or install anyway and the next test is skipped (HW-106)', async function wrongCodes() {
@@ -357,7 +360,7 @@ scenario('a board with keys: a key or the code, either keeps it (HW-106)', async
   key.sim.say({t: 'confirm', state: 'kept', input: 'keys'});
   await key.clock.advance(50);
   await afterWifi(key);
-  check(sayings(key) === 'Kept: the screen confirmed this setup. Touch was not confirmed, so this setup is not marked as verified.' && proofSent(key), 'and a key press keeps it');
+  check(sayings(key) === 'Kept: the screen confirmed this setup. Touch was not confirmed, so this setup is not marked as verified.' && !proofSent(key), 'and a key press keeps it, with no proof after');
 });
 
 scenario('Skip the check keeps the setup unverified and asks no second check; nothing is posted as evidence (HW-106)', async function skipCheck() {
@@ -523,7 +526,7 @@ scenario('Pick my board: the whole setup completes and nothing reaches the servi
   await P.ready;
   await P.clock.advance(60);
   P.$('boardList').querySelectorAll('[data-pick]').find(x => x.dataset.pick === 'esp32-4848s040c').click();
-  const proof = await fpFinish(P, {state: 'kept', input: 'keys'});
+  const proof = await fpFinish(P, null);
   check(proof[0] === 'proof' && proof[1] === '-' && /^\d\d$/.test(proof[2]), 'no URL, the page picks the digits: ' + proof.join(' '));
   check(!P.$('fpProof').innerHTML.includes('Scan this code'), 'and asks for no scan');
   P.$('fpDigits').value = proof[2];
@@ -959,22 +962,24 @@ scenario('Identify: the session sends the record, the answers and the client, an
   check(P.$('fpDelete').hidden === false && P.$('fpDelete').textContent === "Delete this setup's record", 'the delete button from here on');
 });
 
-scenario('Identify: success links the fingerprint, then "scan to add" with the QR, or the digits at a lower score', async function fp4b() {
+scenario('Identify: success links the fingerprint, and the glass that kept it ends the check with no proof line (WEB-25)', async function fp4b() {
   const P = await fpSession.oneGo({identify: true, fp: BOARD, ssid: SSID, pass: PASS});
   const out = outcomes(P)[0] || {headers: {}, body: '{}'}, o = JSON.parse(out.body);
   check(out.headers.authorization === 'Bearer k1', 'the outcome is posted with the session key');
   check(JSON.stringify(o.confirmed) === '{"board":"esp32-4848s040c","variant":null,"how":"accepted"}' && o.success === true,
         'the soft confirmation: ' + out.body);
-  const proof = P.sim.sent.find(l => l.indexOf('proof ') === 0) || '';
-  check(proof === 'proof HTTPS://API.TEST/S/0123456789ABCDEFGHJKMNPQRS 47 gbr', 'the proof line: ' + proof);
-  const shown = P.$('fpProof').innerHTML;
+  check(!P.sim.sent.some(l => l.startsWith('proof ')) && P.$('fpCheck').dataset.state === 'done', 'kept on the glass: the service offered a proof link, and none is sent');
+  const old = await fpSession.oneGo({identify: true, fp: BOARD, verdict: null});
+  const proof = old.sim.sent.find(l => l.indexOf('proof ') === 0) || '';
+  check(proof === 'proof HTTPS://API.TEST/S/0123456789ABCDEFGHJKMNPQRS 47 gbr', 'a panel that gives no verdict gets the proof line: ' + proof);
+  const shown = old.$('fpProof').innerHTML;
   check(shown.includes('Scan this code with your phone to add this display to the database.'), 'the scan request, word for word');
   check(['fpScanned', 'fpDigits', 'fpProofSkip', 'fpBlank'].every(w => shown.includes(w)), 'scan, digits, skip, or nothing shows');
-  P.$('fpDigits').value = '47';
-  P.click('fpDigitsGo');
-  await P.clock.advance(50);
-  const second = outcomes(P)[1] || {body: '{}'}, o2 = JSON.parse(second.body);
-  check(o2.proof === 'digits' && o2.digits === '47' && o2.success === true, 'typed digits go to the outcome as proof "digits": ' + second.body);
+  old.$('fpDigits').value = '47';
+  old.click('fpDigitsGo');
+  await old.clock.advance(50);
+  const second = outcomes(old)[1] || {body: '{}'}, o2 = JSON.parse(second.body);
+  check(o2.proof === 'digits' && o2.digits === '47', 'typed digits go to the outcome as proof "digits": ' + second.body);
 });
 
 scenario('Contribute: last and optional; Send stays off until the licence is ticked; multipart with the photo', async function fp4e() {
@@ -1010,11 +1015,11 @@ scenario('Contribute: last and optional; Send stays off until the licence is tic
 });
 
 scenario('Contribute refuses a shop link that is not https or carries credentials, and Skip sends nothing', async function fp4f() {
-  const P = await fpSession.oneGo({identify: true, fp: BOARD});
+  const P = await fpSession.oneGo({identify: true, fp: BOARD, verdict: null});
   P.click('fpProofSkip');
   await P.clock.advance(10);
   check(P.$('fpProof').innerHTML.includes('Skipped'), 'the proof can be skipped');
-  check(P.$('ssHelp').hidden === false && P.$('ssHelp').innerHTML.includes('Get help'), 'a kept setup offers Get help too (WEB-37)');
+  check(P.$('ssHelp').hidden === false && P.$('ssHelp').innerHTML.includes('Get help'), 'a finished check offers Get help too (WEB-37)');
   P.$('fpLicence').checked = true;
   P.$('fpLicence').onchange();
   for (const bad of ['http://shop.example/x', 'https://me:pw@shop.example/x']) {
@@ -1064,7 +1069,7 @@ scenario('"Delete this setup’s record" deletes it by its key, says so, and not
   check(P.$('banner').innerHTML.includes("Deleted this setup's record"), 'confirmed on screen: ' + P.$('banner').innerHTML);
   check(JSON.parse(P.store.get('df.identify')).length === 0 && P.$('fpDelete').hidden === true, 'nothing left to delete');
   await fpAccept(P);
-  const proof = await fpFinish(P, {state: 'kept', input: 'keys'});
+  const proof = await fpFinish(P, null);
   check(proof[1] === '-' && sent(P).length === n0 + 1, 'no QR, and nothing more is sent: ' + bodies(P));
   const Q = await detected({identify: true, svc: fpSession.service({deleteFails: true})});
   Q.click('fpDelete');
@@ -1160,7 +1165,7 @@ scenario('Another way: an import with no passed probe reads the board and says w
 scenario('"I can’t see anything" is a failure at the screen stage', async function fp8() {
   const P = await detected({identify: true});
   await fpAccept(P);
-  await fpFinish(P);
+  await fpFinish(P, null);
   P.click('fpBlank');
   await P.clock.advance(50);
   const last = outcomes(P).slice(-1)[0];
@@ -1177,7 +1182,7 @@ scenario('a service that is down is said once and never stops the flow', async f
   check(P.$('fpSvc').textContent.includes('could not be reached') && P.$('fpSvc').textContent.includes('nothing is recorded'),
         'healthy at load, refused on identify: said once: ' + P.$('fpSvc').textContent);
   await fpAccept(P);
-  const proof = await fpFinish(P, {state: 'kept', input: 'keys'});
+  const proof = await fpFinish(P, null);
   check(proof[1] === '-' && /^\d\d$/.test(proof[2]), 'without the service the page picks the digits: ' + proof.join(' '));
   P.$('fpDigits').value = proof[2];
   P.click('fpDigitsGo');
@@ -1189,7 +1194,7 @@ scenario('a service that is down is said once and never stops the flow', async f
 scenario('a panel that cannot draw the check is asked about plainly', async function fp11() {
   const P = await detected({page: {probe: {mode: 'boot-report', fp: BOARD, oldPanel: true}}});
   await fpAccept(P);
-  await fpFinish(P, {state: 'kept', input: 'keys'});
+  await fpFinish(P, null);
   check(P.$('fpProof').innerHTML.includes('cannot draw the screen check') && !P.$('fpProof').innerHTML.includes('fpDigits'),
         'no digits are asked for that the panel never showed');
   P.click('fpLooks');
@@ -1361,7 +1366,7 @@ scenario('the probe-level body carries the probe’s log and the typed events, n
   P.sim.raw('token: eyJhbGciOiJIUzI1NiJ9.eyJzdWIiOiIxIn0.abc');
   await P.clock.advance(10);
   await fpAccept(P);
-  await fpFinish(P);
+  await fpFinish(P, null);
   P.click('fpScanned');
   await P.clock.advance(10);
   const ups = sent(P).filter(r => r.url.endsWith('/s1/probe'));

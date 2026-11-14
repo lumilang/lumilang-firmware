@@ -39,7 +39,7 @@ def build_native():
              + [f"-I{p}" for p in wasmsim.app_includes() if p.exists()] + wasmsim.lv_flags())
     exe = wasmsim.BUILD / "native" / "render"
     objs, _ = harness.compile_all(units, flags, exe.parent, "native")
-    harness.link(objs, exe, extra=["-pthread", "-lm", "-Wl,--gc-sections"])
+    harness.link(objs, exe, extra=["-pthread", "-lm", "-Wl,--gc-sections", *wasmsim.HEAP_WRAP])   # cmp_heap.c, as the module counts its heap
     return exe
 
 

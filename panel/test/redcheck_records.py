@@ -31,7 +31,7 @@ STAMP, LUMINODE = ENGINE / "lumilang_stamp.inc", ENGINE / "luminode.c"
 TREE_ZONE, TREE_DRAG, TREE_FOCUS = (ENGINE / name for name in ("lumilang_tree_input_zone.inc", "lumilang_tree_input_drag.inc",
                                                               "lumilang_tree_focus.inc"))
 REPORT, DISPLAY, BUDGET = (ENGINE / name for name in ("lumilang_report.inc", "lumilang_display.inc", "lumilang_budget.inc"))
-SHAPES, SCENE = ENGINE / "lumilang_shapes.inc", ENGINE / "lumilang_scene3d.inc"
+SHAPES, SCENE, TREE_ISLAND = ENGINE / "lumilang_shapes.inc", ENGINE / "lumilang_scene3d.inc", ENGINE / "lumilang_tree_island.inc"
 MOTION, PROPERTY, TREE_DOCUMENT = (ENGINE / name for name in ("lumilang_motion.inc", "lumilang_prop.inc",
                                                                 "lumilang_tree_document.inc"))
 TREE_FIELD, TREE_VALUES, FOCUS = (ENGINE / name for name in ("lumilang_tree_field.inc", "lumilang_tree_values.inc",
@@ -936,8 +936,8 @@ MUTATIONS = {
             (TREE_DOCUMENT, '    return scrim != TREE_NONE;\n}',
              '    return false;\n}')]),
         ('a layer goes with its screen', 'a layer is gone from the top layer once its screen is deleted by somebody else', [
-            (LUMILANG, '        layers_clear();\n        forget_document();',
-             '        forget_document();')]),
+            (TREE_ISLAND, '        tree_drop(tree, false);\n        s_tree_screen_gone(event);', '        s_tree_screen_gone(event);'),
+            (LUMILANG, '        s_tracked_scr = NULL;\n        forget_document();', '        s_tracked_scr = NULL;')]),
         ("a sheet leaves the screen's patching", "a sheet rendered over the screen does not make the screen's next value rebuild", [
             (LUMILANG, '    sheet_clear(parent, true);\n    parsed_t p;\n    lumilang_err_t err = adopt_doc(doc, fp, len, state_json, &p);',
              '    sheet_clear(parent, true);\n    s_fp_describes_screen = false;\n    parsed_t p;\n    lumilang_err_t err = adopt_doc(doc, fp, len, state_json, &p);')]),
@@ -1167,6 +1167,15 @@ MUTATIONS = {
              '    lumiv_t reading = bound(c, value);\n    (void) reading;')]),
     ],
     "test_lumilang_ease": [
+        ('a steady cadence sweeps for the follow period', 'a steady cadence sweeps for the follow period', [
+            (MOTION, '    uint32_t period = follow_step(last_ms, interval_ms);', '    uint32_t period = follow_step(last_ms, interval_ms) * 0;')]),
+        ('a retarget 4 h 40 min later starts where the value rests', 'a retarget 4 h 40 min later starts where the value rests', [
+            (MOTION, '    if (raw != s->to) ease_go(s, ease_now(s), raw, 0);',
+             '    if (raw != s->to) ease_go(s, s->from, raw, 0);')]),
+        ('a retarget 4 h 40 min later sweeps for the value role', 'and sweeps for the value role, not a follow period it never had', [
+            (PROPERTY, '    if (since < EASE_HELD) return now;', '    if (since < EASE_HELD || since) return now;')]),
+        ('the sweep holds every scale in 32 bits', 'the sweep holds a reading (its own grid) exactly in 32 bits', [
+            (MATH, '    int32_t whole = from + (span >> 10) * p + (part >> 10), below = part & 1023;', '    int32_t whole = from + (span >> 10) * p, below = part & 1023;')]),
         ('the document builds', 'the document builds', [
             (KINDS, '        have->ease = ease_slot_of(value);\n    }\n    return true;',
              '        have->ease = ease_slot_of(value);\n        tree_refused("ease");\n        return false;\n    }\n    return true;')]),
@@ -1177,8 +1186,8 @@ MUTATIONS = {
             (MOTION, '    if (m.ms) anim_run(s, s_patch_hooks.ease_frame, 0, EASE_SPAN, m, 0);',
              '    if (m.ms) anim_run(s, s_patch_hooks.ease_frame, 0, EASE_SPAN, m, 0);\n    if (m.ms) anim_run(&s->to, NULL, 0, 1, m, 0);')]),
         ('a sweep starts from where the value was', 'a sweep starts from where the value was', [
-            (MOTION, '    s->from = (float) from;',
-             '    s->from = (float) to;\n    (void) from;')]),
+            (MOTION, '    s->from = from;',
+             '    s->from = to;\n    (void) from;')]),
         ('a frame moves the reader of its own binding', 'a frame moves the reader of its own binding', [
             (KINDS, '        if (have->ease != fed) continue;',
              '        if (have->ease == fed) continue;')]),
@@ -1189,11 +1198,11 @@ MUTATIONS = {
             (KINDS, '        if (have->ease != fed) continue;',
              '        if (have->ease != fed) break;')]),
         ('a retarget starts from where the value is, and replaces the sweep', 'a retarget starts from where the value is, and replaces the sweep', [
-            (MOTION, '    double from = ease_now(s);',
-             '    double from = s->to;')]),
+            (MOTION, '    if (raw != s->to) ease_go(s, ease_now(s), raw, 0);',
+             '    if (raw != s->to) ease_go(s, s->to, raw, 0);')]),
         ('and the reader goes on from there', 'and the reader goes on from there', [
-            (MOTION, '    double from = ease_now(s);',
-             '    double from = s->from;')]),
+            (MOTION, '    if (raw != s->to) ease_go(s, ease_now(s), raw, 0);',
+             '    if (raw != s->to) ease_go(s, s->from, raw, 0);')]),
         ('the end of the sweep is the target', 'the end of the sweep is the target', [
             (LUMILANG, '    if (s->p == p) return;',
              '    if (s->p == p || p == EASE_SPAN) return;')]),
@@ -1207,8 +1216,8 @@ MUTATIONS = {
             (MOTION, '    double raw = lumiv_dbl(el);',
              '    double raw = lumiv_dbl(el) + 1.0;')]),
         ('one animation per eased instance that moved', 'one animation per eased instance that moved', [
-            (MOTION, '    } else if (s && (float) raw != s->to) ease_retarget(s, raw);',
-             '    } else if (s) ease_retarget(s, raw);')]),
+            (MOTION, "    if (number_scaled(target, 1, s->shift) != s->to) {   /* a target past the slot's 2^29",
+             "    if (s) {   /* a target past the slot's 2^29")]),
         ('an expression reading an eased name reads the eased value, in its own instance', 'an expression reading an eased name reads the eased value, in its own instance', [
             (TREE_DOCUMENT, '(uint16_t) ease_key(LUMIS_INDEX(s_tree.n[at].scope), repeat_i_of(context)) == instance)',
              '(uint16_t) ease_key(LUMIS_INDEX(s_tree.n[at].scope), repeat_i_of(context)) != instance)')]),
@@ -1228,8 +1237,8 @@ MUTATIONS = {
             (MOTION, '    s->p = m.ms ? 0 : EASE_SPAN;',
              '    s->p = 0;')]),
         ('only the coordinate that moved sweeps', 'only the coordinate that moved sweeps', [
-            (MOTION, '    } else if (s && (float) raw != s->to) ease_retarget(s, raw);',
-             '    } else if (s) ease_retarget(s, raw);')]),
+            (MOTION, "    if (number_scaled(target, 1, s->shift) != s->to) {   /* a target past the slot's 2^29",
+             "    if (s) {   /* a target past the slot's 2^29")]),
         ('an eased x coordinate places the widget through the sweep', 'an eased x coordinate places the widget through the sweep', [
             (TREE_DOCUMENT, '        bool named = (lumiv_ok(comp[0]) && comp[0].h == binding) || (lumiv_ok(comp[1]) && comp[1].h == binding);',
              '        bool named = lumiv_ok(comp[1]) && comp[1].h == binding;')]),
@@ -1385,20 +1394,20 @@ MUTATIONS = {
             (KEYS, "(character >= 'a' && character <= 'f') || (character >= 'A' && character <= 'F');",
              "(character >= 'a' && character <= 'g') || (character >= 'A' && character <= 'F');")]),
         ("a key board's back reports the layer's dismiss", "a key board's back reports the layer's dismiss", [
-            (FOCUS, '    return layers_back();   /* @req UI-111 */',
+            (FOCUS, '    return tree_layers_back();   /* @req UI-111 */',
              '    return false;   /* @req UI-111 */')]),
         ("a touch panel's back does the same", "a touch panel's back does the same", [
-            (FOCUS, '    return lumilang_keyboard_back() || layers_back();',
+            (FOCUS, '    return lumilang_keyboard_back() || tree_layers_back();',
              '    return lumilang_keyboard_back();')]),
         ("a layer dismissed by its own button is not back's: the app's back", "a layer dismissed by its own button is not back's", [
             (TREE_VALUES, '    *asked = lumiv_is_str(dismiss) && lumiv_vocab(dismiss) == LUMIVV_TAP_OUTSIDE;',
              '    *asked = lumiv_is_str(dismiss);')]),
         ("a touch panel's back closes the keyboard first", "a touch panel's back closes the keyboard first", [
-            (FOCUS, '    return lumilang_keyboard_back() || layers_back();',
-             '    return layers_back();')]),
+            (FOCUS, '    return lumilang_keyboard_back() || tree_layers_back();',
+             '    return tree_layers_back();')]),
         ("and with nothing up, back is the app's", "and with nothing up, back is the app's", [
-            (FOCUS, '    return lumilang_keyboard_back() || layers_back();',
-             '    return lumilang_keyboard_back() || layers_back() || true;')]),
+            (FOCUS, '    return lumilang_keyboard_back() || tree_layers_back();',
+             '    return lumilang_keyboard_back() || tree_layers_back() || true;')]),
         ('five steps in 1.3 s, none for the release', 'five steps in 1.3 s, none for the release', [
             (ACTION, '#define LUMILANG_REPEAT_MS  200u',
              '#define LUMILANG_REPEAT_MS  100u')]),

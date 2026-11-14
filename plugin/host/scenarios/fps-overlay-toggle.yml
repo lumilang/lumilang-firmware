@@ -6,6 +6,8 @@
 # @req LAB-7
 # and the row itself:
 # @req UI-33
+# and LumiLang's heap within a board's room:
+# @req CAP-6
 #
 #     python3 plugin/host/harness.py os --scenario \
 #         plugin/host/scenarios/fps-overlay-toggle.yml --out /tmp/fps-overlay-toggle
@@ -52,6 +54,8 @@ steps:
     y: 2
     dy: 150
     expect:
+      # The launcher is the esp32c3-4mb image's own app, and that board has no PSRAM.
+      document_room: esp32-2424s012
       present: [set_fps, set_fpsv]
 
   - name: fps-off-by-default
@@ -69,5 +73,6 @@ steps:
     do: tap
     target: set_fps
     expect:
+      document_room: esp32-2424s012
       text:
         set_fpsv: "on"

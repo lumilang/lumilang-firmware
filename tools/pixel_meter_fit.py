@@ -127,7 +127,7 @@ def measure(executable, name, argv):
             for symbol in PHASE_SYMBOLS + FUNCTIONS}
     return {"name": name, "ir_draw": cost["ph_draw"], "ir_frames": cost["ph_intro"] + cost["ph_settle"] + cost["ph_steady"],
             "screen_px": meter["screen_px"], "draws": meter["draws"], "first": meter["first"], "total": meter["total"],
-            "nodes": phases.get("nodes", 0), "objs": phases.get("objs", 0),
+            "nodes": phases.get("nodes", 0), "records": phases.get("records", 0),
             "fns": {function: cost[function] for function in FUNCTIONS if cost[function]}}
 
 

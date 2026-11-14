@@ -20,7 +20,11 @@ needs a new `why` that carries that change, and past the figure's tolerance (the
 `Budget:` line in its body naming TARGET/FIGURE. The figures are the linker's
 own output sections less their alignment fill: flash_code .flash.text; flash_rodata .flash.rodata, .flash.appdesc, .flash.tdata;
 dram_static .dram0.data, .dram0.bss, .noinit; iram_code .iram0.*; image_bytes is panel.bin, held to the slot only
-(signing pads it to 64 KiB steps). @req CAP-7
+(signing pads it to 64 KiB steps). An image of a target without PSRAM also holds dram_free, its internal DRAM bank
+(dram0_0_seg) less every output section in it, fill included, and on a chip that cuts IRAM from the same bank (all but
+the classic ESP32) less the IRAM sections too, in place of .dram0.dummy, the DRAM span that aliases them: the room documents live in there, a little under esp_idf_size's free DRAM, which leaves
+out the IRAM end padding, .noinit and the heap start marker. Its
+fall is the cost: it fails, and its rise warns. @req CAP-7
 """
 import argparse
 import functools
@@ -50,9 +54,12 @@ SECTIONS = {
     "iram_code": (".iram0.text", ".iram0.vectors", ".iram0.data", ".iram0.bss"),
 }
 # the per-PR line: a raise past it needs a `Budget:` line and the owner's go; a smaller one is only recorded
-TOLERANCE = {"flash_code": 256, "flash_rodata": 1024, "dram_static": 32, "iram_code": 32}
+TOLERANCE = {"flash_code": 256, "flash_rodata": 1024, "dram_static": 32, "iram_code": 32, "dram_free": 32}
 # what two builds of one tree differ by: read-only data moved 4-888 B between runners (display-fleet#3105), the rest not at all
-FIGURE_NOISE = {"flash_code": 0, "flash_rodata": 1024, "dram_static": 0, "iram_code": 0}
+FIGURE_NOISE = {"flash_code": 0, "flash_rodata": 1024, "dram_static": 0, "iram_code": 0, "dram_free": 0}
+ROOM = "dram_free"   # the one figure whose fall is the cost
+REGION = re.compile(r"^(\w+)\s+0x([0-9a-f]+)\s+0x([0-9a-f]+)", re.M)
+PLACED = re.compile(r"^(\.[A-Za-z0-9_.]+)\s+0x([0-9a-f]+)\s+0x([0-9a-f]+)", re.M)
 UNKNOWN = "unknown"
 # the tail `record` gives every why: the change from the base, the main commit it was measured at, the date
 RECORDED = re.compile(r"; ([+-]\d+) B \(was (?:\d+|new)\) at [0-9a-f]{7,40}, \d{4}-\d{2}-\d{2}$")
@@ -78,6 +85,24 @@ def map_figures(map_text):
     return {figure: sum(sizes.get(name, 0) for name in names) for figure, names in SECTIONS.items()}
 
 
+def room_figure(map_text, target):
+    """{ROOM: bytes} for an image of a target without PSRAM, else {}: its DRAM bank less what the link put in it."""
+    spec = json.loads(TARGETS.read_text())["targets"].get(target, {})
+    regions = {name: (int(origin, 16), int(length, 16)) for name, origin, length in REGION.findall(
+        map_text.split("Linker script and memory map")[0])}
+    if spec.get("psram_bytes", 1) or "dram0_0_seg" not in regions:
+        return {}
+    banks = [regions["dram0_0_seg"]] + ([regions["iram0_0_seg"]] if spec["chip"] != "esp32" and "iram0_0_seg" in regions else [])
+    held = sum(int(size, 16) for name, address, size in PLACED.findall(map_text)
+               if name != ".dram0.dummy" and any(origin <= int(address, 16) < origin + length for origin, length in banks))
+    return {ROOM: regions["dram0_0_seg"][1] - held}
+
+
+def cost(figure, value, base):
+    """What a figure moved by against its base, as a cost: free room falling, anything else rising."""
+    return base - value if figure == ROOM else value - base
+
+
 def measure(build_directory):
     build_directory = Path(build_directory)
     map_file, image = build_directory / "panel.map", build_directory / "panel.bin"
@@ -88,6 +113,12 @@ def measure(build_directory):
         raise Refused(f"{map_file} names no .flash.text: not a linker map this tool can read")
     figures["image_bytes"] = image.stat().st_size
     return figures
+
+
+def measure_target(target):
+    """measure() of the target's ship image, with its free DRAM when it has no PSRAM."""
+    build_directory = SETS / target / "ship" / "build"
+    return {**measure(build_directory), **room_figure((build_directory / "panel.map").read_text(errors="replace"), target)}
 
 
 def slot_bytes(target):
@@ -117,7 +148,7 @@ def compare(target, measured, baseline):
         failures.append(f"{target}/image_bytes {measured['image_bytes']} is over its budget {budget} "
                         f"(slot less {SLOT_RESERVE_BYTES}): shrink the image")
     rows.append((target, "image_bytes", budget, measured["image_bytes"], measured["image_bytes"] - budget))
-    for figure in SECTIONS:
+    for figure in [name for name in measured if name != "image_bytes"]:
         key = f"{target}/{figure}"
         value = measured[figure]
         if key not in baseline:
@@ -126,13 +157,13 @@ def compare(target, measured, baseline):
             continue
         base = baseline[key][0]
         rows.append((target, figure, base, value, value - base))
-        if value > base + FIGURE_NOISE[figure]:
-            failures.append(f"{key} grew {value - base:+} B to {value} and its baseline holds {base}: "
-                            f"record it with its cause, or take the growth out")
-        elif value < base - FIGURE_NOISE[figure]:
-            warnings.append(f"{key} shrank {value - base:+} B to {value}: record the saving so it stays saved")
+        if cost(figure, value, base) > FIGURE_NOISE[figure]:
+            failures.append(f"{key} {'fell' if figure == ROOM else 'grew'} {value - base:+} B to {value} and its baseline holds "
+                            f"{base}: record it with its cause, or take the growth out")
+        elif cost(figure, value, base) < -FIGURE_NOISE[figure]:
+            warnings.append(f"{key} {'rose' if figure == ROOM else 'shrank'} {value - base:+} B to {value}: record the saving so it stays saved")
     for key in baseline:
-        if key.startswith(target + "/") and key.split("/", 1)[1] not in SECTIONS:
+        if key.startswith(target + "/") and key.split("/", 1)[1] not in measured:
             failures.append(f"{key} is in the baseline and no longer measured: remove it by record, with a reason")
     return failures, warnings, rows
 
@@ -167,10 +198,10 @@ def raised_without_reason(baseline, base_baseline, body, limit):
     declared = budget_lines(body)
     for key, (value, why) in sorted(baseline.items()):
         before = base_baseline.get(key)
-        if before is None or value <= before[0]:
+        if before is None or cost(key.rsplit("/", 1)[1], value, before[0]) <= 0:
             continue
-        raised = value - before[0]
-        problem = reason_problem(raised, why, before[1], known)
+        raised = cost(key.rsplit("/", 1)[1], value, before[0])
+        problem = reason_problem(value - before[0], why, before[1], known)
         if problem:
             failures.append(f"{key} raised {raised:+} B: {problem}")
         if raised > limit(key) and not any(key in text and (names_reason(text, known) or re.search(rf"\b{UNKNOWN}\b", text))
@@ -350,7 +381,7 @@ def command_check(arguments):
     baseline = load_baseline()
     failures, warnings, rows, moved = [], [], [], []
     for target in built_targets(arguments.built):
-        target_failures, target_warnings, target_rows = compare(target, measure(SETS / target / "ship" / "build"), baseline)
+        target_failures, target_warnings, target_rows = compare(target, measure_target(target), baseline)
         failures += target_failures
         warnings += target_warnings
         rows += target_rows
@@ -373,13 +404,13 @@ def lower_figures(target, rows, baseline):
     at = measured_at(head_ok=True)
     return {**baseline, **{f"{target}/{figure}": [value, attributed(LOWERED_WHY, base, value, at)]
                            for _, figure, base, value, delta in rows
-                           if figure != "image_bytes" and delta is not None and delta < -FIGURE_NOISE[figure]}}
+                           if figure != "image_bytes" and delta is not None and cost(figure, value, base) < -FIGURE_NOISE[figure]}}
 
 
 def command_lower(arguments):
     baseline = load_baseline()
     for target in built_targets(arguments.built):
-        baseline = lower_figures(target, compare(target, measure(SETS / target / "ship" / "build"), baseline)[2], baseline)
+        baseline = lower_figures(target, compare(target, measure_target(target), baseline)[2], baseline)
     write_baseline(baseline)
     return 0
 
@@ -392,8 +423,8 @@ def command_record(arguments):
     for assignment in arguments.figures:
         key, _, value = assignment.partition("=")
         target, _, figure = key.partition("/")
-        if figure not in SECTIONS or target not in json.loads(TARGETS.read_text())["targets"] or not value.isdigit():
-            raise Refused(f"{assignment}: not TARGET/FIGURE=BYTES with FIGURE one of {', '.join(SECTIONS)}")
+        if figure not in [*SECTIONS, ROOM] or target not in json.loads(TARGETS.read_text())["targets"] or not value.isdigit():
+            raise Refused(f"{assignment}: not TARGET/FIGURE=BYTES with FIGURE one of {', '.join([*SECTIONS, ROOM])}")
         record_figure(figures, key, int(value), arguments.why, line_of, held.get(key, [None])[0], at)
     write_baseline(figures)
     return 0
@@ -442,6 +473,15 @@ def command_selftest(_arguments):
     cases.append(("lowering leaves no saving to warn of", compare(target, mixed, lowered)[1], False))
     cases.append(("lowering never raises a figure", [key for key in lowered if lowered[key][0] > baseline[key][0]], False))
     cases.append(("lowering leaves growth failing", not compare(target, mixed, lowered)[0], False))
+    bank = "Memory Configuration\n\niram0_0_seg      0x40380000         0x0004e710         xr\n" \
+           "dram0_0_seg      0x3fc80000         0x0004e710         rw\nLinker script and memory map\n"
+    room = room_figure(bank + made_up_map(), target)
+    cases.append(("free DRAM is the bank less IRAM and DRAM", room != {ROOM: 0x4e710 - 0x9000 - 0x2000 - 0x8000}, False))
+    roomed = {**baseline, f"{target}/{ROOM}": [room.get(ROOM, 0), "CAP-7: selftest"]}
+    fell = {**figures, ROOM: room.get(ROOM, 0) - 1}
+    cases.append(("1 B less free DRAM that is not recorded fails", compare(target, fell, roomed)[0], True))
+    cases.append(("more free DRAM warns", not compare(target, {**figures, ROOM: room.get(ROOM, 0) + 8}, roomed)[1], False))
+    cases.append(("a target with PSRAM has no free DRAM figure", room_figure(bank + made_up_map(), "esp32s3"), False))
     return selftest_result(cases + record_cases(f"{target}/flash_code", figures["flash_code"], line_of))
 
 
