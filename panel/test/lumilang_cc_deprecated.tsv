@@ -12,7 +12,6 @@ lumilang/engine/lumilang_dump.c	dump_node_body	lv_obj_has_flag	4	yes
 lumilang/engine/lumilang_dump.c	scroll_of	lv_obj_has_flag	1	yes
 lumilang/engine/lumilang_focus.inc	focus_show	lv_obj_has_flag	1	yes
 lumilang/engine/lumilang_focus.inc	shown	lv_obj_has_flag	1	yes
-lumilang/engine/lumilang_layer.inc	layers_back	lv_obj_has_flag	1	yes
 lumilang/engine/lumilang_line_draw.inc	line_parent_clip	lv_obj_has_flag	1	no
 lumilang/engine/lumilang_screen.inc	keep_one	lv_obj_has_flag	1	yes
 lumilang/engine/lumilang_screen.inc	keeps	lv_obj_has_flag_any	1	yes

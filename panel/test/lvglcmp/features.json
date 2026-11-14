@@ -84,7 +84,6 @@
     "lumilang_document.inc",
     "lumilang_report.inc",
     "lumilang_claim.inc",
-    "lumilang_layer.inc",
     "lumilang_port_esp.c",
     "lumilang_fonts.c",
     "lumilang_theme.h",
