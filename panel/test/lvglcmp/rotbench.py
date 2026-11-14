@@ -64,8 +64,8 @@ BLADE = ((8, -12), (40, -30), (46, -14), (45, 2), (34, 14), (8, 12))
 
 def _blades(turn):
     return [{"type": "polygon", "style": {"fill-color": "#6ea8ff"}, "rotate": turn,
-             "points": [{"radius": r, "angle": deg + 120 * k} for r, deg in BLADE]}
-            for k in range(3)]
+             "points": [{"radius": radius, "angle": angle + 120 * blade} for radius, angle in BLADE]}
+            for blade in range(3)]
 
 
 def _look(spin):
@@ -84,9 +84,9 @@ def _look(spin):
     return look
 
 
-def _item(k, kind, size, spin):
+def _item(index, kind, size, spin):
     # @lv-obj-del RH2 xform_walk: lv_obj_get_child_count lv_obj_get_child -> _look
-    node = {"id": f"sp{k}", "width": size, "height": size}
+    node = {"id": f"sp{index}", "width": size, "height": size}
     if spin:
         # @lv-obj-del RH2 xf_rot,xf_scale,xform_start: lv_obj_set_style_transform_rotation lv_obj_set_style_transform_scale*2 -> _look
         node["while"] = [_look(spin)]
@@ -103,11 +103,11 @@ def _item(k, kind, size, spin):
     return node
 
 
-def document(n, kind, size, drawn=None, spin=None):
+def document(count, kind, size, drawn=None, spin=None):
     """`drawn` is the px an item covers once scaled; its row and gaps leave
     room for that turned by 45 degrees, so no parent clips the layer."""
     reach = (drawn or size) * 1415 // 1000 + 3
-    items = [_item(k, kind, size, spin) for k in range(n)]
+    items = [_item(index, kind, size, spin) for index in range(count)]
     col = {"type": "col", "width": "fill", "height": "fill", "gap": 8, "align": "center",
            "justify": "center", "children": []}
     while items:
@@ -148,9 +148,9 @@ class Refused(Exception):
     """The build refused the case's document; the reason it logged."""
 
 
-def _render(exe, doc, tick, *more):
+def _render(render_binary, doc, tick, *more):
     """render's stdout; Refused when the build refuses the document, else the run ends saying why."""
-    argv = rate.render_argv(exe, doc, SPIN_STATE, tick) + list(more)
+    argv = rate.render_argv(render_binary, doc, SPIN_STATE, tick) + list(more)
     done = subprocess.run(argv, capture_output=True, text=True)
     refusal = re.search(r"refusing a .*?: (\S+) in this records-only build", done.stderr)
     if refusal:
@@ -160,9 +160,9 @@ def _render(exe, doc, tick, *more):
     return done.stdout
 
 
-def _frame(exe, doc, tick):
+def _frame(render_binary, doc, tick):
     """(pool high-water once drawn, px flushed so far, bands flushed so far)."""
-    out = _render(exe, doc, tick, "--partial", "--board-loop", "--redraw")
+    out = _render(render_binary, doc, tick, "--partial", "--board-loop", "--redraw")
     pool = re.search(r'^@@MEM \{"tag":"drawn".*"max_used":(\d+)', out, re.M)
     drew = re.search(r'^@@REDRAW \{"px":(\d+),"flushes":(\d+)', out, re.M)
     if not pool or not drew:
@@ -170,35 +170,35 @@ def _frame(exe, doc, tick):
     return int(pool.group(1)), int(drew.group(1)), int(drew.group(2))
 
 
-def measure(exe, name, mhz, tmp, shots):
-    n, kind, size, spin, still_kind = CASES[name]
+def measure(render_binary, name, mhz, scratch, shots):
+    count, kind, size, spin, still_kind = CASES[name]
     covers = drawn(name)
-    doc = Path(tmp) / f"{name}.lumi.json"
+    doc = Path(scratch) / f"{name}.lumi.json"
     # @lv-obj-del RH2 xform_start: lv_obj_set_style_transform_pivot_x lv_obj_set_style_transform_pivot_y -> document
-    doc.write_text(json.dumps(document(n, kind, size, covers, spin)))
-    still = Path(tmp) / f"{name}.still.lumi.json"
-    still.write_text(json.dumps(document(n, still_kind, size, covers)))
+    doc.write_text(json.dumps(document(count, kind, size, covers, spin)))
+    still = Path(scratch) / f"{name}.still.lumi.json"
+    still.write_text(json.dumps(document(count, still_kind, size, covers)))
     try:
-        peak, px0, fl0 = _frame(exe, doc, T0)
+        peak, pixels_before, flushes_before = _frame(render_binary, doc, T0)
     except Refused as refusal:
         return {"case": name, "not_drawn": str(refusal)}
-    _, px1, fl1 = _frame(exe, doc, T1)
+    _, pixels_after, flushes_after = _frame(render_binary, doc, T1)
     control = name.startswith("ctl-")
-    if (px1 == px0) != control:
+    if (pixels_after == pixels_before) != control:
         sys.exit(f"{name}: {'a negative control redrew' if control else 'nothing was redrawn'}"
                  f" between {T0} and {T1} ms - a still case's cost would read as zero")
     if control:
         return {"case": name, "refused": True}
-    per_s = rate.ir(exe, doc, [SPIN_STATE] * 3, T1, None, tmp) - rate.ir(exe, doc, [SPIN_STATE] * 3, T0, None, tmp)
-    at_rest = _frame(exe, still, T1)[0]
+    ir_per_second = rate.ir(render_binary, doc, [SPIN_STATE] * 3, T1, None, scratch) - rate.ir(render_binary, doc, [SPIN_STATE] * 3, T0, None, scratch)
+    at_rest = _frame(render_binary, still, T1)[0]
     frames = T1 // FRAME_MS - T0 // FRAME_MS
     for dt in (0, 42, 83) if shots else ():
-        _render(exe, doc, T0 + dt, "--png", str(Path(shots) / f"{name}-t{dt}"))
-    return {"case": name, "n": n, "kind": kind, "box": size, "drawn": covers,
-            "ir_per_s": per_s, "pct": round(100 * per_s / (mhz * 1e6), 2),
-            "ir_per_frame": per_s // frames, "pool_peak": peak, "pool_still": at_rest,
-            "pool_extra": peak - at_rest, "px_per_frame": (px1 - px0) // frames,
-            "flushes_per_frame": round((fl1 - fl0) / frames, 1)}
+        _render(render_binary, doc, T0 + dt, "--png", str(Path(shots) / f"{name}-t{dt}"))
+    return {"case": name, "n": count, "kind": kind, "box": size, "drawn": covers,
+            "ir_per_s": ir_per_second, "pct": round(100 * ir_per_second / (mhz * 1e6), 2),
+            "ir_per_frame": ir_per_second // frames, "pool_peak": peak, "pool_still": at_rest,
+            "pool_extra": peak - at_rest, "px_per_frame": (pixels_after - pixels_before) // frames,
+            "flushes_per_frame": round((flushes_after - flushes_before) / frames, 1)}
 
 
 def _summary(r):
@@ -227,10 +227,10 @@ def main():
         ap.error(f"no such case: {', '.join(bad)}")
     if opts.shots:
         Path(opts.shots).mkdir(parents=True, exist_ok=True)
-    exe = rate.clock_faces_render_binary(rate.ROOT, rate.SIZE)
-    with tempfile.TemporaryDirectory() as tmp:
+    render_binary = rate.clock_faces_render_binary(rate.ROOT, rate.SIZE)
+    with tempfile.TemporaryDirectory() as scratch:
         for name in wanted:
-            r = measure(exe, name, opts.mhz, tmp, opts.shots)
+            r = measure(render_binary, name, opts.mhz, scratch, opts.shots)
             print(json.dumps(r) if opts.json else _summary(r), flush=True)
     return 0
 
