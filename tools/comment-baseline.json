@@ -4854,11 +4854,11 @@
    "lines": 24,
    "words": 236
   },
-  "lumilang/test_render_boundary.py::0606552ede": {
+  "lumilang/test_render_boundary.py::71383add2e": {
    "file": "lumilang/test_render_boundary.py",
    "line": 360,
-   "lines": 39,
-   "words": 465
+   "lines": 36,
+   "words": 446
   }
  },
  "gate_words": 100,
