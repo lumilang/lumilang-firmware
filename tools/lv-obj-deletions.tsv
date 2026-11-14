@@ -11,3 +11,4 @@ CF1	lv-obj-del-core-files	-	45	47
 BL1	lv-obj-del-build-lists	-	394	425
 BL2	lv-obj-del-build-lists	-	14	16
 WG1	lv-obj-del-widgets	-	110	123
+PI1	lv-obj-del-paint-input	-	50	56
