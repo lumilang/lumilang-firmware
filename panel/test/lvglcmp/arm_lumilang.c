@@ -384,27 +384,13 @@ void arm_update(int step)
     }
 }
 
-static lv_obj_t *find_by_id(lv_obj_t *o, const char *id)
-{
-    const char *name = lumilang_obj_id(o);
-    if (name && !strcmp(name, id)) return o;
-    uint32_t n = lv_obj_get_child_count(o);
-    for (uint32_t i = 0; i < n; i++) {
-        lv_obj_t *hit = find_by_id(lv_obj_get_child(o, i), id);
-        if (hit) return hit;
-    }
-    return NULL;
-}
-
 void arm_scroll(int px)
 {
-    lv_obj_t *o = find_by_id(lv_screen_active(), s_scroll_id);
-    if (!o) { printf("@@SCROLL {\"found\":false}\n"); return; }
-    if (lv_obj_get_scroll_dir(o) == LV_DIR_HOR) lv_obj_scroll_to_x(o, px, LV_ANIM_OFF);
-    else lv_obj_scroll_to_y(o, px, LV_ANIM_OFF);
-    /* The virtualised container realises its new window from the scroll
-     * callback, which LVGL delivers during the scroll above; nothing else is
-     * needed here. This call is the measured scroll step. */
+    /* @lv-obj-del FS1 arm_scroll.arm: lv_obj_get_child_count lv_obj_get_child -> lumilang_tree_scroller_debug */
+    void *scroller = lumilang_tree_scroller_debug(s_scroll_id, strlen(s_scroll_id));
+    if (!scroller) { printf("@@SCROLL {\"found\":false}\n"); return; }
+    /* @lv-obj-del FS1 arm_scroll.arm: lv_obj_get_scroll_dir lv_obj_scroll_to_x lv_obj_scroll_to_y -> lumilang_tree_scroll_debug */
+    lumilang_tree_scroll_debug(scroller, px, NULL);
 }
 
 void arm_swap(cmp_screen_t to, int n)
