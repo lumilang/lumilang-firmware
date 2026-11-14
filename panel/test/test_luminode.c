@@ -339,7 +339,7 @@ static cJSON *oracle(const char *text)
 
 static int n_docs;
 static void piece_invariant(const char *name, const char *text, size_t len);
-static void round_trip(const char *name, const luminode_doc_t *d);
+static void round_trip(const char *name, const luminode_doc_t *tree, bool as_document);
 
 static void one_document(const char *path)
 {
@@ -366,9 +366,12 @@ static void one_document(const char *path)
         spans_are_inside(d, root);
         keys_resolve(d, root);
         piece_invariant(path, text, len);
-        round_trip(path, d);
+        round_trip(path, d, false);
         luminode_free(d);
         n_docs++;
+        luminode_doc_t *programs = luminode_parse_document_at(text, len, &err, NULL);   /* a JSON file that is no document is refused */
+        if (programs) round_trip(path, programs, true);
+        luminode_free(programs);
     }
     cJSON_Delete(c);
     free(text);
@@ -547,7 +550,7 @@ static void vocabularies(void)
         { "{\"width\":\"100.5%\"}",    LUMIVV_FREE },   /* past the whole */
         { "{\"width\":\"100.00%\"}",   LUMIVV_PCT },
         { "{\"width\":\"0.01%\"}",     LUMIVV_PCT },
-        { "{\"width\":\"100\"}",       LUMIVV_PX },
+        { "{\"width\":\"100\"}",       LUMIVV_FREE },   /* a bare integer string reads as text */
         { "{\"width\":\"12x\"}",       LUMIVV_FREE },
         /* hex colour, from the generated digit count */
         { "{\"background-color\":\"#aabbcc\"}",  LUMIVV_HEX },
@@ -956,7 +959,7 @@ static void conformance(const char *dir)
         if (n[0] == 'y') ok(!!d != y_refused_by_design(n), "a y_ file: %s", luminode_strerror(err));
         if (n[0] == 'i' && d) ok(!strncmp(n, "i_number_", 9), "an i_ file other than a number was accepted");
         piece_invariant(n, text, len);
-        if (d) round_trip(n, d);
+        if (d) round_trip(n, d, false);
         luminode_free(d);
         free(text);
         files++;
@@ -1422,10 +1425,11 @@ static bool grow_sink(void *ctx, const char *p, size_t n)
 
 /* A merge raises the members' events with no text: its tree is the one a streamed parse of the written text builds,
  * merged with nothing and with itself. @req CAP-6 */
-static void merge_is_its_text(const luminode_doc_t *doc, const grow_t *written)
+static void merge_is_its_text(const luminode_doc_t *doc, const grow_t *written, bool document)
 {
     if (!written->p || luminode_type(doc, luminode_root(doc)) != LUMIN_OBJECT) return;
     luminode_stream_t *stream = luminode_stream_new();
+    if (stream && document) luminode_stream_document(stream);
     if (stream) luminode_stream_feed(stream, written->p, written->n);
     luminode_err_t refusal = LUMINODE_OK;
     luminode_doc_t *text = luminode_stream_finish(stream, &refusal), *alone = luminode_merge(doc, NULL, true, NULL),
@@ -1438,18 +1442,18 @@ static void merge_is_its_text(const luminode_doc_t *doc, const grow_t *written)
     luminode_free(self);
 }
 
-/* What luminode_write() says parses back to the same document. */
-static void round_trip(const char *name, const luminode_doc_t *d)
+/* What luminode_write() says parses back to the same document; a `document` parse's value programs as their strings. */
+static void round_trip(const char *name, const luminode_doc_t *tree, bool as_document)
 {
     grow_t g = { 0 };
-    bool wrote = luminode_write(d, grow_sink, &g);
+    bool wrote = luminode_write(tree, grow_sink, &g);
     luminode_err_t err = LUMINODE_OK;
-    luminode_doc_t *back = wrote ? luminode_parse(g.p, g.n, &err) : NULL;
+    luminode_doc_t *back = !wrote ? NULL : as_document ? luminode_parse_document_at(g.p, g.n, &err, NULL) : luminode_parse(g.p, g.n, &err);
     start(name);
-    ok(back && luminode_same(d, back), "written back it is not the same document: %s",
+    ok(back && luminode_same(tree, back), "written back it is not the same document%s: %s", as_document ? " (value programs)" : "",
        back ? "differs" : luminode_strerror(err));
     luminode_free(back);
-    merge_is_its_text(d, &g);
+    merge_is_its_text(tree, &g, as_document);
     free(g.p);
 }
 
@@ -2040,6 +2044,10 @@ static void members_moved(void)
 /* A document's old read forms, refused with one reason where they stand; the references VALUE_REFERENCES keeps (luminode.c),
  * and an old form carrying `min`, `max` or `ease`, read as before; state is no document; a root member (a script) holding
  * braces stays text. @req FMT-29 */
+static void value_programs_write_back(void);
+static void long_value_programs_write_back(void);
+static void braces_outside_the_value_roots_stay_text(void);
+static void millimetres_round_half_up_past_three_decimals(void);
 static void old_value_forms(void)
 {
     static const char *const refused[] = {
@@ -2097,7 +2105,8 @@ static void old_value_forms(void)
         uint16_t script = document ? luminode_find_name(document, luminode_root(document), NULL, 0, "script", 6) : 0;
         uint16_t text = document ? luminode_get(document, luminode_get(document, luminode_root(document), LUMIK_ROOT), LUMIK_TEXT) : 0;
         ok(document && script && luminode_type(document, script) == LUMIN_STRING, "the script, a root member, stays text");
-        ok(document && text && luminode_type(document, text) == LUMIN_OBJECT && luminode_get(document, text, LUMIK_EXPR), "a node's string with a brace is its expr");
+        ok(document && text && luminode_type(document, text) == LUMIN_PROGRAM && !strcmp(luminode_program(document, text), "{t}"),
+           "a node's string with a brace is one value program node");
         luminode_free(document);
     }
 }
@@ -2139,6 +2148,10 @@ int main(int argc, char **argv)
     long_numbers();
     members_moved();
     old_value_forms();
+    value_programs_write_back();
+    long_value_programs_write_back();
+    braces_outside_the_value_roots_stay_text();
+    millimetres_round_half_up_past_three_decimals();
 
     for (int i = 1; i < argc; i++) {
         if (!strcmp(argv[i], "--jsontestsuite") && i + 1 < argc) conformance(argv[++i]);
@@ -2149,4 +2162,78 @@ int main(int argc, char **argv)
            n_docs, checks, failures);
     printf("\n");
     return failures ? 1 : 0;
+}
+
+/* A value program written back is the string it was read from: escapes and UTF-8 decoded once, written escaped again. */
+static void value_programs_write_back(void)
+{
+    static const struct { const char *json, *text; } cases[] = {
+        { "{\"lumilang\":1,\"root\":{\"type\":\"label\",\"text\":\"{'a \\\"b\\\" \\\\ c\\n' + t}\"}}", "{'a \"b\" \\ c\n' + t}" },
+        { "{\"lumilang\":1,\"root\":{\"type\":\"label\",\"text\":\"{'a \\\\{b\\\\' ' + t + '\\u00b0'}\"}}", "{'a \\{b\\' ' + t + '\u00b0'}" },
+        { "{\"lumilang\":1,\"root\":{\"type\":\"label\",\"text\":\"{'°C ' + t}\"}}", "{'°C ' + t}" },
+    };
+    for (size_t index = 0; index < sizeof cases / sizeof *cases; index++) {
+        start(cases[index].json);
+        luminode_err_t error = LUMINODE_OK;
+        luminode_doc_t *document = luminode_parse_document_at(cases[index].json, strlen(cases[index].json), &error, NULL);
+        uint16_t text = document ? luminode_get(document, luminode_get(document, luminode_root(document), LUMIK_ROOT), LUMIK_TEXT) : 0;
+        ok(text && luminode_program(document, text) && !strcmp(luminode_program(document, text), cases[index].text),
+           "one value program node holding the decoded text: %s", luminode_strerror(error));
+        if (document) round_trip(cases[index].json, document, true);
+        luminode_free(document);
+    }
+}
+
+/* A text of 300 B is past the decode buffer: with an escape it is kept raw, flagged, and written back as read. */
+static void long_value_programs_write_back(void)
+{
+    for (int escaped = 0; escaped < 2; escaped++) {
+        char long_text[400];
+        int length = snprintf(long_text, sizeof long_text, "{\"lumilang\":1,\"root\":{\"type\":\"label\",\"text\":\"{'%s%0290d' + t}\"}}",
+                              escaped ? "\\\\" : "", 0);
+        const char *name = escaped ? "a 300-byte value with an escape" : "a 300-byte value";
+        start(name);
+        luminode_err_t error = LUMINODE_OK;
+        luminode_doc_t *document = luminode_parse_document_at(long_text, (size_t) length, &error, NULL);
+        uint16_t text = document ? luminode_get(document, luminode_get(document, luminode_root(document), LUMIK_ROOT), LUMIK_TEXT) : 0;
+        ok(text && luminode_program(document, text) && !(luminode_meta(document, text) & LUMINODE_F_ESCAPED) == !escaped,
+           "a program, flagged raw only with its escape: %s", luminode_strerror(error));
+        if (document) round_trip(name, document, true);
+        luminode_free(document);
+    }
+}
+
+/* A brace outside root, components, layers, classes and `on` stays text. */
+static void braces_outside_the_value_roots_stay_text(void)
+{
+    static const char outside[] = "{\"lumilang\":1,\"globals\":{\"x\":\"{y}\"},\"meta\":{\"title\":\"{z}\"},\"root\":{\"type\":\"label\",\"text\":\"{t}\"}}";
+    start("braces in globals and meta");
+    luminode_err_t error = LUMINODE_OK;
+    luminode_doc_t *document = luminode_parse_document_at(outside, sizeof outside - 1, &error, NULL);
+    unsigned programs = 0, strings = 0;
+    for (uint16_t node = 1; document && node < luminode_end(document, luminode_root(document)); node = luminode_step(document, node)) {
+        programs += luminode_program(document, node) != NULL;
+        strings += luminode_type(document, node) == LUMIN_STRING;
+    }
+    ok(document && programs == 1 && strings >= 3, "only root's brace is a program: %u program(s), %u string(s), %s", programs, strings,
+       luminode_strerror(error));
+    luminode_free(document);
+}
+
+/* Millimetres past three decimals round half up into the node; past INT32_MAX thousandths they are held there. */
+static void millimetres_round_half_up_past_three_decimals(void)
+{
+    static const struct { const char *text; int32_t milli; } lengths[] = {
+        { "{\"width\":\"1.2345mm\"}", 1235 }, { "{\"width\":\"1.2344999mm\"}", 1234 }, { "{\"width\":\"0.0005mm\"}", 1 },
+        { "{\"width\":\"2147483.647mm\"}", 2147483647 }, { "{\"width\":\"9999999mm\"}", 2147483647 },
+    };
+    for (size_t index = 0; index < sizeof lengths / sizeof *lengths; index++) {
+        start(lengths[index].text);
+        luminode_err_t error = LUMINODE_OK;
+        luminode_doc_t *document = luminode_parse(lengths[index].text, strlen(lengths[index].text), &error);
+        uint16_t width = document ? luminode_get(document, luminode_root(document), LUMIK_WIDTH) : 0;
+        ok(width && luminode_vocab(document, width) == LUMIVV_MM && luminode_is_value(document, width) && luminode_int(document, width) == lengths[index].milli,
+           "held as %d thousandths: %s", (int) lengths[index].milli, luminode_strerror(error));
+        luminode_free(document);
+    }
 }
