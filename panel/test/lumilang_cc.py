@@ -44,7 +44,6 @@ ENGINE = ROOT / "lumilang" / "engine"
 PORT_HOST = ROOT / "lumilang" / "ports" / "host"
 
 INCLUDES = [
-    HERE / "lvmock",                    # lvgl.h, before anything else
     MAIN,
     ROOT / "lumilang" / "include",
     ENGINE / "generated",
@@ -78,7 +77,7 @@ def sources(test_source, records=False):
     """The panel sources a lumilang host test links, ahead of its own `test_source`; with `records`, the records
     build's over the real host LVGL (whose library run() links)."""
     if records:
-        return [HERE / test_source, HERE / "lumilang_records_rig.c", HERE / "lvmock" / "esp_stub.c", ENGINE / "lumilang.c",
+        return [HERE / test_source, HERE / "lumilang_records_rig.c", HERE / "esp_stub.c", ENGINE / "lumilang.c",
                 ENGINE / "lumilang_dump.c", *ENGINE_SOURCES, *harness.theme_sources()]
     return [
         HERE / test_source,
@@ -231,11 +230,12 @@ def resolved_docs(docs, tmp):
 def object_flags(cflags, records=False):   # namecheck: ok cflags is the compiler's word, every driver passes it by name
     """The compile line's flags; an -O in `cflags` replaces -O1. A -Wl, flag is the link's alone and stays out of the
     object's key, so the serial test_lumilang_algo step (--wrap) leaves lumilang.c compiled for every parallel step after it,
-    not one compile each. `records`: the records build's, the real LVGL's headers in place of the fake's."""
+    not one compile each. `records`: the records build's over the real LVGL's headers, with the test seams
+    (LUMILANG_TEST_HOOKS) the render harness leaves out."""
     # -ffp-contract=off as the ESP-IDF port compiles lumilang.c: no fused multiply-add, one float answer everywhere (FMT-30)
     flags = [*WARN, "-O1", "-ffp-contract=off", *(flag for flag in cflags if not flag.startswith("-Wl,"))]
     if records:
-        return [*flags, "-DLUMILANG_RECORDS=1", LISTED, *(f"-I{path}" for path in INCLUDES if path.name != "lvmock"),
+        return [*flags, "-DLUMILANG_RECORDS=1", "-DLUMILANG_TEST_HOOKS=1", LISTED, *(f"-I{path}" for path in INCLUDES),
                 f"-I{harness.lwjson_dir()}", f"-I{harness.mdi_dir()}", *harness.lv_flags()]
     return [*flags, *(f"-I{path}" for path in INCLUDES), f"-I{harness.lwjson_dir()}"]
 

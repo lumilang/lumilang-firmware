@@ -7,7 +7,7 @@
  */
 #include <stdlib.h>
 
-#include "lumilang_test_util.h"
+#include "lumilang_records_rig.h"
 
 #define HOUR_DOC(extra) \
     "{\"lumilang\":1,\"id\":\"g\",\"globals\":{\"g.time.hour\":12,\"g.time.valid\":0}," extra \
@@ -34,17 +34,14 @@ static const char *SETTER =
     "{\"type\": \"label\", \"id\": \"h\", \"text\": \"{g.time.hour}\"},"
     "{\"type\":\"button\",\"id\":\"b\",\"text\":\"x\",\"on\":{\"tap\":{\"set\":{\"g.time.hour\":3}}}}]}}";
 
-int32_t lumilang_trig_debug(bool *building);   // namecheck: ok lumilang.c's own symbol, the first running look's start tick (-1 with none)
 
 static char got[256];
 static int wants;
 static void on_want(void) { wants++; lumilang_value_set_number("g.time.valid", 1); }
 
-static const char *text(const char *id)
-{
-    lv_obj_t *o = by_id(lv_screen_active(), id);
-    return o ? lv_label_get_text(o) : "(none)";
-}
+static const char *text(const char *id) { return rig_text(id); }
+
+static void render(const char *doc, const char *state, lumilang_report_t *report) { rig_load(doc, state, report); }
 
 static int patches(void)
 {
@@ -55,7 +52,6 @@ static int patches(void)
 static void reset(void)
 {
     world();
-    lvmock_defer_async(true);
     lumilang_value_clear("g.time.hour");
     lumilang_value_clear("g.time.valid");
     lumilang_values_on_want(NULL);
@@ -76,34 +72,49 @@ static void a_moved_global_patches_in_place_once(void)
     lumilang_report_t rep;
     reset();
     lumilang_load(DOC, "{\"plain\":\"p\"}", &rep);
-    int before = patches();
-    render_t was = { .screen_before = lvmock_serial(lv_screen_active()) };
-    lvmock_trace_reset();
+    rig_run(rig_now() + 5);
+    int before = patches(), builds = lumilang_builds_debug();
     lumilang_value_set_number("g.time.hour", 7);
     int r = lumilang_values_apply();
-    was.created = lvmock_created();
-    was.screen_after = lvmock_serial(lv_screen_active());
-    char laid_out[24];
-    snprintf(laid_out, sizeof laid_out, "layout #%d", was.screen_after);
-    snprintf(got, sizeof got, "apply %d, hour \"%s\", built %d, screen #%d -> #%d, patches +%d", r, text("h"),
-             was.created, was.screen_before, was.screen_after, patches() - before);
+    int32_t straight_after = rig_width("h");   /* read before any frame: "12" was two digits wide */
+    snprintf(got, sizeof got, "apply %d, hour \"%s\", builds +%d, patches +%d", r, text("h"), lumilang_builds_debug() - builds,
+             patches() - before);
     expect("a moved global is patched into the widget bound to it, with no widget built",
-           r == 1 && !strcmp(text("h"), "7") && !rebuilt(&was) && patches() == before + 1);
-    expect("and the screen is laid out at once, so a dump straight after describes it", lvmock_find(laid_out, 0) >= 0);
+           r == 1 && !strcmp(text("h"), "7") && lumilang_builds_debug() == builds && patches() == before + 1);
+    rig_run(rig_now() + 5);
+    snprintf(got, sizeof got, "width %d straight after the apply, %d after a frame", (int) straight_after, (int) rig_width("h"));
+    expect("and the screen is laid out at once, so a dump straight after describes it", straight_after == rig_width("h"));
+}
+
+/* The ink `id` draws: each pixel's distance from the ground beside it, summed; a look that fades it lowers it. */
+static long drawn_ink(const char *id)
+{
+    lumilang_dump_record_t row;
+    if (!rig_record(id, &row)) return -1;
+    uint16_t ground = rig_pixel(row.area.x2 + 1, row.area.y1);
+    long ink = 0;
+    for (int32_t y = row.area.y1; y <= row.area.y2; y++)
+        for (int32_t x = row.area.x1; x <= row.area.x2; x++) {
+            uint16_t pixel = rig_pixel(x, y);
+            ink += labs((long) (pixel >> 11) - (ground >> 11)) + labs((long) (pixel >> 5 & 63) - (ground >> 5 & 63)) +
+                   labs((long) (pixel & 31) - (ground & 31));
+        }
+    return ink;
 }
 
 static void a_moved_global_restates_the_looks_that_read_it(void)
 {
     lumilang_report_t report;
-    bool building;
     reset();
     lumilang_load(LOOK, NULL, &report);
-    int32_t idle = lumilang_trig_debug(&building);
+    rig_run(rig_now() + 200);
+    long idle = drawn_ink("h");
     lumilang_value_set_number("g.time.hour", 20);
     int applied = lumilang_values_apply();
-    int32_t started = lumilang_trig_debug(&building);
-    snprintf(got, sizeof got, "apply %d, look start %d before and %d after", applied, (int) idle, (int) started);
-    expect("a patched global starts the look whose condition it makes true", applied == 1 && idle == -1 && started >= 0);
+    rig_run(rig_now() + 200);
+    long faded = drawn_ink("h");
+    snprintf(got, sizeof got, "apply %d, ink %ld before and %ld 200 ms after", applied, idle, faded);
+    expect("a patched global starts the look whose condition it makes true", applied == 1 && idle > 0 && faded >= 0 && faded < idle);
 }
 
 static void a_feed_while_another_screen_shows_patches_nothing(void)
@@ -111,11 +122,11 @@ static void a_feed_while_another_screen_shows_patches_nothing(void)
     lumilang_report_t report;
     reset();
     lumilang_load(DOC, "{\"plain\":\"p\"}", &report);
-    lv_screen_load(lv_obj_create(NULL));
+    rig_screen_other();
     int before = patches();
     lumilang_value_set_number("g.time.hour", 7);
     int applied = lumilang_values_apply();
-    lvmock_run_async();
+    rig_run(rig_now() + 5);
     snprintf(got, sizeof got, "apply %d, patches +%d", applied, patches() - before);
     expect("a feed while the document's screen is not the one shown is no patch and no rebuild",
            applied == 0 && patches() == before);
@@ -128,16 +139,16 @@ static void a_set_nothing_reads_costs_nothing(void)
     lumilang_load(DOC, "{\"plain\":\"p\"}", &rep);
     lumilang_value_set_number("g.time.hour", 7);
     lumilang_values_apply();
-    int before = patches();
-    lvmock_trace_reset();
-    lvmock_inv_reset();
+    rig_run(rig_now() + 5);
+    int before = patches(), builds = lumilang_builds_debug();
     lumilang_value_set_number("g.time.hour", 7);        /* unchanged */
     lumilang_value_set_number("g.time.second", 41);     /* not declared */
     int r = lumilang_values_apply();
-    snprintf(got, sizeof got, "apply %d, patches +%d, built %d, invalidated %d area(s) %d whole",
-             r, patches() - before, lvmock_created(), lvmock_inv_areas(), lvmock_inv_wholes());
+    int invalidated = rig_invalidated();
+    snprintf(got, sizeof got, "apply %d, patches +%d, builds +%d, invalidated %d area(s)",
+             r, patches() - before, lumilang_builds_debug() - builds, invalidated);
     expect("an unchanged or undeclared global is no patch, no build and no redraw",
-           r == 0 && patches() == before && lvmock_created() == 0 && !lvmock_inv_areas() && !lvmock_inv_wholes());
+           r == 0 && patches() == before && lumilang_builds_debug() == builds && !invalidated);
     snprintf(got, sizeof got, "hour %d second %d", lumilang_value_wanted("g.time.hour"),
              lumilang_value_wanted("g.time.second"));
     expect("the host can ask which keys the document on the glass wants",
@@ -160,20 +171,20 @@ static void the_host_hears_the_wanted_set_before_the_build_reads_it(void)
            plain_wants == 0 && wants == 1 && !strcmp(text("v"), "1"));
 }
 
-static void a_structural_flip_rebuilds_from_the_retained_document(void)
+static void a_structural_flip_is_one_patch_pass(void)
 {
     lumilang_report_t rep;
     reset();
     lumilang_value_set_number("g.time.hour", 10);
     lumilang_load(NIGHT, NULL, &rep);
-    bool day = by_id(lv_screen_active(), "moon") == NULL || lv_obj_has_flag(by_id(lv_screen_active(), "moon"), LV_OBJ_FLAG_HIDDEN);
+    lumilang_dump_record_t moon;
+    bool day = !rig_record("moon", &moon);   /* hidden or not built: no shown row */
     lumilang_value_set_number("g.time.hour", 20);
     int r = lumilang_values_apply();
-    lvmock_run_async();
-    lv_obj_t *moon = by_id(lv_screen_active(), "moon");
-    snprintf(got, sizeof got, "day hid it %d, apply %d, moon %p", day, r, (void *) moon);
-    expect("a global that flips a `hidden` rebuilds, as a state key does",
-           day && r == 2 && moon && !lv_obj_has_flag(moon, LV_OBJ_FLAG_HIDDEN));
+    rig_run(rig_now() + 5);
+    bool shown = rig_record("moon", &moon);
+    snprintf(got, sizeof got, "day hid it %d, apply %d, moon shown %d", day, r, shown);
+    expect("a global that flips a `hidden` is one patch pass, as a state key's is", day && r == 1 && shown);
 }
 
 static void a_component_reads_the_global_unscoped(void)
@@ -182,9 +193,8 @@ static void a_component_reads_the_global_unscoped(void)
     reset();
     lumilang_value_set_number("g.time.hour", 9);
     lumilang_load(COMP, NULL, &rep);
-    snprintf(got, sizeof got, "text \"%s\"", lvmock_all_text(lv_screen_active()));
-    expect("inside a component a declared global is the host's, not `c1.g.time.hour`",
-           strstr(lvmock_all_text(lv_screen_active()), "9") != NULL);
+    snprintf(got, sizeof got, "text \"%s\"", rig_all_text());
+    expect("inside a component a declared global is the host's, not `c1.g.time.hour`", strstr(rig_all_text(), "9") != NULL);
 }
 
 static void a_document_cannot_write_a_global(void)
@@ -193,8 +203,9 @@ static void a_document_cannot_write_a_global(void)
     reset();
     lumilang_value_set_number("g.time.hour", 5);
     lumilang_load(SETTER, NULL, &rep);
-    lvmock_fire(by_id(lv_screen_active(), "b"), LV_EVENT_CLICKED);
-    lvmock_run_async();
+    rig_finger_on("b", true, 4, 4, rig_now() + 10);
+    rig_finger_on("b", false, 4, 4, rig_now() + 50);
+    rig_run(rig_now() + 5);
     snprintf(got, sizeof got, "hour \"%s\"", text("h"));
     expect("a `set` naming a global is dropped: the host's value stays", !strcmp(text("h"), "5"));
 }
@@ -226,7 +237,7 @@ static void an_ignored_set_is_cheap(void)
     reset();
     lumilang_load(DOC, "{\"plain\":\"p\"}", &rep);
     int before = patches();
-    for (int i = 0; i < 100000; i++) {
+    for (int set = 0; set < 100000; set++) {
         lumilang_value_set_number("g.time.hour", 7);
         lumilang_values_apply();
     }
@@ -237,5 +248,5 @@ static void an_ignored_set_is_cheap(void)
 RUN_ALL(a_declared_global_reads_its_default_until_the_host_feeds_it, a_moved_global_patches_in_place_once,
         a_moved_global_restates_the_looks_that_read_it, a_feed_while_another_screen_shows_patches_nothing,
         a_set_nothing_reads_costs_nothing, the_host_hears_the_wanted_set_before_the_build_reads_it,
-        a_structural_flip_rebuilds_from_the_retained_document, a_component_reads_the_global_unscoped,
+        a_structural_flip_is_one_patch_pass, a_component_reads_the_global_unscoped,
         a_document_cannot_write_a_global, the_registry_is_bounded_and_says_so, an_ignored_set_is_cheap)

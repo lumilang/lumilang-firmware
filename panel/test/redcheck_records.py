@@ -34,14 +34,54 @@ REPORT, DISPLAY = ENGINE / "lumilang_report.inc", ENGINE / "lumilang_display.inc
 SHAPES, SCENE = ENGINE / "lumilang_shapes.inc", ENGINE / "lumilang_scene3d.inc"
 MOTION, PROPERTY, TREE_DOCUMENT = (ENGINE / name for name in ("lumilang_motion.inc", "lumilang_prop.inc",
                                                                 "lumilang_tree_document.inc"))
+TREE_FIELD, TREE_VALUES, FOCUS = (ENGINE / name for name in ("lumilang_tree_field.inc", "lumilang_tree_values.inc",
+                                                             "lumilang_focus.inc"))
 LINE_DRAW, LINE_GEOM, FLOW = (ENGINE / name for name in ("lumilang_line_draw.inc", "lumilang_line_geom.inc", "lumilang_flow.inc"))
 ROUTE, TREE_ROUTE, TREE_DUMP, TREE_LAYOUT = (ENGINE / name for name in ("lumilang_route.inc", "lumilang_tree_route.inc",
                                                                      "lumilang_tree_dump.inc", "lumilang_tree_layout.inc"))
+GLOBAL, TREE_LOOKS = ENGINE / "lumilang_global.inc", ENGINE / "lumilang_tree_looks.inc"
+TREE_BOUND, TREE_TOGGLE = ENGINE / "lumilang_tree_values_bound.inc", ENGINE / "lumilang_tree_toggle.inc"
+TREE_SHAPES, VALUE_USE = ENGINE / "lumilang_tree_shapes.inc", ENGINE / "lumilang_value_use.inc"
+PANEL_GLOBALS, PANEL_TIME = (ROOT / "panel" / "main" / name for name in ("panel_globals.c", "panel_time.h"))
 LUMILANG_CC = ROOT / "panel" / "test" / "lumilang_cc.py"   # namecheck: ok the module lumilang_cc.py, by its name
+
+# Edits more than one claim mutates: a load of the same document builds again; a changed document is taken for the
+# one up; a patch leaves a bound height, a label's text, as they were.
+SAME_DOCUMENT_REBUILT = (LUMILANG, '    if (same_keys() && same_document(doc_json)) {',
+                         '    if (0 && same_keys() && same_document(doc_json)) {')
+CHANGED_DOCUMENT_KEPT = (LUMILANG, '    return s_doc_owned && len == s_doc_len && fp == s_doc_fingerprint && s_doc_local == s_loading_local;',
+                         '    (void) len, (void) fp;\n    return s_doc_owned && s_doc_local == s_loading_local;')
+HEIGHT_PATCH_DROPPED = (TREE_BOUND, 'static int tree_bound_height(ctx_t *context, tree_node_t *record, lumiv_t node, bool build)\n{\n    (void) build;',
+                        'static int tree_bound_height(ctx_t *context, tree_node_t *record, lumiv_t node, bool build)\n{\n    if (!build) return 0;')
+TEXT_PATCH_DROPPED = (TREE_DOCUMENT, '    if (r->bound & TREE_READS_TEXT) moved |= tree_patch_text(c, r, node, relayout);',
+                      '    if (0) moved |= tree_patch_text(c, r, node, relayout);')
 
 # driver: [(claim, the text its FAIL line carries (a final newline: the line ends there), [(file, old, new), ...])]
 MUTATIONS = {
     "test_lumilang_action": [
+        ("the thinned rail's count goes with its points", 'the drawn segments are fewer than the chords the router flattened', [
+            (ROUTE, '    ld->n = w;\n}',
+             '    ld->n = n;\n}')]),
+        ('the start of the path is its first point', 'the start of the path is its first point', [
+            (FLOW, '        double fraction = (target - (index ? path->segment[index - 1].end : 0)) / segment->length;',
+             '        double fraction = (target - (index ? path->segment[index - 1].end : -10)) / segment->length;'),
+        ]),
+        ('the end of the path is its last point', 'the end of the path is its last point', [
+            (FLOW, '    uint8_t low = 0, high = (uint8_t) (line->n - 2);',
+             '    uint8_t low = 0, high = (uint8_t) (line->n - 3);'),
+        ]),
+        ('two different names are two different arena slots', 'two different names are two different arena slots, both reachable', [
+            (TREE_VALUES, '    return part || !given || whole >= capacity ? out : given;',
+             '    return part || !given || whole >= capacity || out ? out : given;'),
+        ]),
+        ('the note and the id are one arena slot', 'the note and the id are one arena slot, not two copies', [
+            (TREE_VALUES, '    return part || !given || whole >= capacity ? out : given;',
+             '    return part || !given || whole >= capacity || out ? out : given;'),
+        ]),
+        ('a decoded name already in the arena is returned', 'a decoded name already in the arena is returned, not copied again', [
+            (ACTION, '        if (!strcmp(n->buf + at, s)) return n->buf + at;',
+             '        if (0 && !strcmp(n->buf + at, s)) return n->buf + at;'),
+        ]),
         ('two points is one segment', 'two points is one segment', [
             (LINE_DRAW, '    uint8_t segs = ld->closed ? ld->n : ld->n - 1;',
              '    uint8_t segs = ld->closed ? ld->n : ld->n - 2;'),
@@ -594,7 +634,93 @@ MUTATIONS = {
             (SCOPE, "    if (b->level + 1 > LUMINODE_MAX_DEPTH) { b->err = LUMINODE_E_TOO_DEEP; return; }\n",
              "    if (b->level + 1 > LUMINODE_MAX_DEPTH + 1) { b->err = LUMINODE_E_TOO_DEEP; return; }\n")]),
     ],
+    "test_lumilang_global": [
+        ('a global with no host value shows its default', 'shows its declared default, not a state key of that name', [
+            (GLOBAL, '    *out = lumiv_ok(v) ? v : d;',
+             '    *out = v;')]),
+        ('a moved global is patched, nothing built', 'a moved global is patched into the widget bound to it', [
+            (LUMILANG, '    if (fast_patch(s_state_owned)) {\n        s_g_patches++;',
+             '    if (s_g_moved && fast_patch(s_state_owned)) {\n        s_g_patches++;')]),
+        ('a patched global starts its look', 'a patched global starts the look whose condition it makes true', [
+            (TREE_LOOKS, '            else if (en->cond == LC_BIND || en->cond == LC_CHANGE) any |= look_eval(&n, en, c, now);',
+             '            else if (en->cond == LC_CHANGE) any |= look_eval(&n, en, c, now);')]),
+        ('a feed under another screen patches nothing', "a feed while the document's screen is not the one shown", [
+            (LUMILANG, '    if (!retained_up()) return 0;\n    if (fast_patch(s_state_owned)) {',
+             '    if (fast_patch(s_state_owned)) {')]),
+        ('an undeclared global costs nothing', 'an unchanged or undeclared global is no patch, no build and no redraw', [
+            (GLOBAL, '    if (s_g_want & (1u << (g - s_global))) s_g_moved = true;',
+             '    s_g_moved = true;')]),
+        ('the host asks which keys are wanted', 'the host can ask which keys the document on the glass wants', [
+            (GLOBAL, '    return g && (s_g_want & (1u << (g - s_global)));',
+             '    return g != NULL;')]),
+        ('the want callback only on a change', 'the want callback is silent for a document with no globals', [
+            (GLOBAL, '        if (s_g_want_cb) s_g_want_cb();',
+             '        (void) s_g_want_cb;')]),
+        ('a hidden flip is one patch pass', 'a global that flips a `hidden` is one patch pass', [
+            (LUMILANG, '    if (fast_patch(s_state_owned)) {\n        s_g_patches++;',
+             '    if (s_g_moved && fast_patch(s_state_owned)) {\n        s_g_patches++;')]),
+        ('a component reads the global unscoped', "inside a component a declared global is the host's", [
+            (SCOPE, '    if (global_of(lumis_globals(t), name, len, &g)) {',
+             '    if (LUMIS_INDEX(s) == 0 && global_of(lumis_globals(t), name, len, &g)) {')]),
+        ('a set naming a global is dropped', "a `set` naming a global is dropped: the host's value stays", [
+            (LOCAL, '    if (global_is(owned_globals(), key, klen)) {\n',
+             '    if (global_is(owned_globals(), key, klen)) {\n        char name[LUMILANG_NAME_LENGTH];\n        snprintf(name, sizeof name, "%.*s", (int) klen, key);\n        return lumilang_value_set_number(name, atof(lit)) && lumilang_values_apply() >= 0;\n')]),
+        ('the registry refuses past its bounds', 'past LUMILANG_GLOBAL_MAX keys or 15 bytes a set is refused', [
+            (GLOBAL, 'strpbrk(key, "\\"\\\\")',
+             'strpbrk(key, "\\\\")')]),
+        ('unchanged sets make one patch', 'a hundred thousand unchanged sets make at most one patch', [
+            (GLOBAL, '        return true;\n    g->kind = kind;',
+             '        (void) 0;\n    g->kind = kind;')]),
+    ],
+    "test_panel_globals": [
+        ('an hour document is fed once a minute', 'binding only g.time.hour, an hour of seconds is one patch', [
+            (PANEL_GLOBALS, ': (uint32_t) (60000 - ms % 60000) + 20;',
+             ': 1000u;')]),
+        ('no time global, no timer', 'a document that declares no time global costs no feeding at all', [
+            (PANEL_GLOBALS, '    s_period = !want ? 0 :',
+             '    s_period = !want ? 60000 :')]),
+        ('seconds tick only while declared', 'g.time.second is a 1 s timer only while a document declares it', [
+            (PANEL_GLOBALS, '(want & (1u << K_SECOND)) ? 1000 :',
+             '(want & (1u << K_SECOND)) ? 2000 :')]),
+        ('before a sync only valid is fed', 'an unsynced clock shows the declared defaults and valid 0', [
+            (PANEL_GLOBALS, '        if (valid || k == K_VALID) lumilang_value_set_number(KEY[k], v[k]);',
+             '        if (valid || k != K_VALID) lumilang_value_set_number(KEY[k], v[k]);')]),
+        ('the table is the contract', "the injector's keys are globals.json's time and battery keys", [
+            (PANEL_GLOBALS, '[K_WEEKDAY] = "g.time.weekday"',
+             '[K_WEEKDAY] = "g.time.wday"')]),
+        ('an LCD level moves once a minute', 'a discharge from 100 to 0 % estimated from the voltage', [
+            (PANEL_GLOBALS, '#define LCD_LEVEL_MS 60000',
+             '#define LCD_LEVEL_MS 0')]),
+        ('e-paper levels are steps of 10', 'a discharge from 100 to 0 % on e-paper is at most 11 level steps', [
+            (PANEL_GLOBALS, 'unsigned step = paper ? 10 :',
+             'unsigned step = paper ? 5 :')]),
+        ('no battery key, no patch', 'a discharge while no document declares a battery key makes no patch', [
+            (PANEL_GLOBALS, '    return s_clock && wanted_of(BATTERY_KEY, B_N);\n}',
+             '    return s_clock != NULL;\n}')]),
+        ('no cell feeds present 0 only', 'a board that measures no cell feeds g.batt.present 0', [
+            (PANEL_GLOBALS, '        else lumilang_value_clear(BATTERY_KEY[at]);',
+             '        else lumilang_value_set_number(BATTERY_KEY[at], 0);')]),
+        ('a step while asleep is a new glass', 'a step that moved while the panel slept is a new glass at the next wake', [
+            (PANEL_GLOBALS, '.estimate = (facts >> 5) & 3u, .shown',
+             '.estimate = (facts >> 4) & 3u, .shown')]),
+        ('a level moves past its margin', 'a step moves once the reading passes its boundary by 2 points', [
+            (PANEL_GLOBALS, 'margin = paper ? 3 : 2,',
+             'margin = paper ? 3 : 1,')]),
+        ('a clock stepped back still feeds', 'a clock stepped back is fed again at once', [
+            (PANEL_GLOBALS, '    if (ms < s_due && s_due - ms <= s_period) return false;',
+             '    if (ms < s_due) return false;')]),
+        ('a zone is a POSIX rule or refused', 'a POSIX rule is taken and anything else refused', [
+            (PANEL_TIME, '0123456789+-,./:<>"',
+             '0123456789+-,./:<>%"')]),
+        ('an ignored set patches nothing', 'a million sets of a key nothing declares patch nothing', [
+            (GLOBAL, '    if (s_g_want & (1u << (g - s_global))) s_g_moved = true;',
+             '    s_g_moved = true;')]),
+    ],
     "test_lumilang_guard": [
+        ('a percent of a hugging parent is counted', 'a 50% height in a hugging col is a fixed share of the col measured', [
+            (TREE_LAYOUT, '        s_guard.percent_of_content += counts && tree_hugs(parent, axis == 0);',
+             '        s_guard.percent_of_content += counts && tree_hugs(parent, axis == 0) && !counts;'),
+        ]),
         ("an app's five events reach the host, none local", 'a state-bound emit reach the host, none marked local', [
             (REPORT, '    return s_doc_local;\n}',
              '    return true;\n}')]),
@@ -678,6 +804,266 @@ MUTATIONS = {
             (SCENE, '        s_guard.camera_held++;\n',
              '')]),
     ],
+    "test_lumilang_line_points": [
+        ('points land within 1 px of a reference', 'turned, polar and plain points land within 1 px of a reference', [
+            (LINE_GEOM, '    return (int32_t) (value >= 0 ? (value + 32768) >> 16 : -((-value + 32768) >> 16));',
+             '    return (int32_t) (value >= 0 ? (value + 49152) >> 16 : -((-value + 32768) >> 16));'),
+        ]),
+    ],
+    "test_lumilang_dev3": [
+        ('a state-only change builds nothing', 'a state-only change does not rebuild the tree', [SAME_DOCUMENT_REBUILT]),
+        ('a patch reports the screen up', 'and answers with the report of the screen that is up', [
+            (LUMILANG, '    if (fed && server_pass(st)) {\n        *report = s_last_report;',
+             '    if (fed && server_pass(st)) {\n        (void) s_last_report;')]),
+        ('the bound widgets move', 'a state-only change updates the widgets bound to it', [TEXT_PATCH_DROPPED]),
+        ('and move back', 'and moves them back when the state moves back', [
+            (TREE_READ, '    r->state &= (uint8_t) ~(r->kind == TK_TOGGLE ? TST_DISABLED : TST_DISABLED | TST_CHECKED);',
+             '    r->state &= (uint8_t) ~(r->kind == TK_TOGGLE ? 0 : TST_CHECKED);')]),
+        ('a checked flip is patched', 'a checked flip patches the node without a rebuild', [
+            (TREE_READ, '    if (lumiv_ok(chk) && (lumiv_is_true(chk) || truthy(c, chk))) r->state |= TST_CHECKED;',
+             '    if (0) r->state |= TST_CHECKED;')]),
+        ('and unchecked', 'and back\n', [
+            (TREE_READ, '    r->state &= (uint8_t) ~(r->kind == TK_TOGGLE ? TST_DISABLED : TST_DISABLED | TST_CHECKED);',
+             '    r->state &= (uint8_t) ~(r->kind == TK_TOGGLE ? TST_DISABLED : TST_DISABLED);')]),
+        ('a conditional flip is patched', 'a conditional flip is patched in place, nothing built', [
+            (TREE_DOCUMENT, '    if (!(s_tree.n[at].bound & TREE_READS_HIDDEN)) return true;   /* a `hidden` that reads no state stays */',
+             '    if (1) return true;   /* a `hidden` that reads no state stays */')]),
+        ('a class pick is patched', 'a conditional style class is patched in place, nothing built', [
+            (TREE_DOCUMENT, '    if (fold == r->picks) return true;\n    if (*held)',
+             '    if (1) return true;\n    if (*held)')]),
+        ('a border pick is patched', 'a pick that moves a border its always-on class states', [
+            (TREE_DOCUMENT, '    if (fold == r->picks) return true;\n    if (*held)',
+             '    if (1) return true;\n    if (*held)')]),
+        ('a value beside a list is patched', 'a value beside an `each` whose rows read only their item is patched', [SAME_DOCUMENT_REBUILT]),
+        ('rows that read a key read it', 'and a list whose rows read a state key reads its new value', [TEXT_PATCH_DROPPED]),
+        ('a changed document is built', 'a changed document falls back to a rebuild', [CHANGED_DOCUMENT_KEPT]),
+        ('a bound height is patched', 'a bound height patches without rebuilding', [SAME_DOCUMENT_REBUILT]),
+        ('the box takes the new height', 'and moves the box to the new height', [HEIGHT_PATCH_DROPPED]),
+        ('an absent height builds at min', 'a bound height with no state value uses `min` at build', [
+            (BUILD, '    int32_t min = lumiv_ok(a) ? lumiv_int(a, 0) : 0;',
+             '    int32_t min = lumiv_ok(a) ? lumiv_int(a, 0) + 1 : 0;')]),
+        ('an absent height stays on a patch', 'and the same absent value does not move it on a patch', [
+            (LUMILANG, '    if (state_unchanged(st)) {\n        luminode_free(st);\n        *report = s_last_report;\n        return true;',
+             '    if (state_unchanged(st)) {\n        luminode_free(st);\n        *report = s_last_report;\n        return false;')]),
+        ('an expression height is patched', 'an expr-arm bound height patches without rebuilding', [SAME_DOCUMENT_REBUILT]),
+        ('an unresolved expression height builds at min', 'an expr-arm bound height with no state value uses `min` at build', [
+            (BUILD, '    int32_t min = lumiv_ok(a) ? lumiv_int(a, 0) : 0;',
+             '    int32_t min = lumiv_ok(a) ? lumiv_int(a, 0) + 1 : 0;')]),
+        ('an unresolved expression height stays on a patch', 'and the same unresolved name does not move it on a patch', [
+            (LUMILANG, '    if (state_unchanged(st)) {\n        luminode_free(st);\n        *report = s_last_report;\n        return true;',
+             '    if (state_unchanged(st)) {\n        luminode_free(st);\n        *report = s_last_report;\n        return false;')]),
+        ('a patch needs no document text', 'lumilang_patch() moves bound values with the document text freed', [
+            (LUMILANG, '    if (same_keys() && patch_or_skip(state_json, report)) return LUMILANG_OK;\n    WHY_SCREEN("keys");',
+             '    if (0 && same_keys() && patch_or_skip(state_json, report)) return LUMILANG_OK;\n    WHY_SCREEN("keys");')]),
+        ('a structural state is patched', 'a structural state is patched from the retained parsed tree, nothing built', [
+            (TREE_DOCUMENT, '    if (!(s_tree.n[at].bound & TREE_READS_HIDDEN)) return true;   /* a `hidden` that reads no state stays */',
+             '    if (1) return true;   /* a `hidden` that reads no state stays */')]),
+        ('and the bar comes back', 'and the bar comes back when the state moves back', [
+            (TREE_READ, '    r->flags = (uint8_t) (hidden ? r->flags | TF_HIDDEN : r->flags & ~TF_HIDDEN);',
+             '    r->flags = (uint8_t) (hidden || was ? r->flags | TF_HIDDEN : r->flags & ~TF_HIDDEN);')]),
+        ('the same text is not parsed again', 'the same text with a structural state is patched, the text not parsed again', [SAME_DOCUMENT_REBUILT]),
+        ('a hidden flip hides that subtree alone', 'a `hidden` that flips hides that subtree alone, kept', [
+            (TREE_DOCUMENT, '    if (!(s_tree.n[at].bound & TREE_READS_HIDDEN)) return true;   /* a `hidden` that reads no state stays */',
+             '    if (1) return true;   /* a `hidden` that reads no state stays */')]),
+        ('flipping back shows the same subtree', 'flipping back shows the same subtree in its place', [
+            (TREE_READ, '    r->flags = (uint8_t) (hidden ? r->flags | TF_HIDDEN : r->flags & ~TF_HIDDEN);',
+             '    r->flags = (uint8_t) (hidden || was ? r->flags | TF_HIDDEN : r->flags & ~TF_HIDDEN);')]),
+        ('the shown subtree is patched', 'and the subtree it shows is patched like the rest', [TEXT_PATCH_DROPPED]),
+        ('a gate after a connector screen hides in place', 'a gate on the screen that replaced a connector screen hides in place', [
+            (TREE_DOCUMENT, '    if (!(s_tree.n[at].bound & TREE_READS_HIDDEN)) return true;   /* a `hidden` that reads no state stays */',
+             '    if (1) return true;   /* a `hidden` that reads no state stays */')]),
+        ('a button text whose key leaves prints nothing', "a button's text whose key leaves the state prints nothing in place", [TEXT_PATCH_DROPPED]),
+        ('and its new text when the key comes back', 'and shown with its new text when the key comes back', [TEXT_PATCH_DROPPED]),
+        ('a button built without its key shows it later', "a button built without its text's key shows it when the key comes", [TEXT_PATCH_DROPPED]),
+        ('a text list builds joined', 'a text list builds joined: keys, expressions with digits, a step', [
+            (VALUE, '    unsigned length = number_text(value, decimals < 0 ? 4 : decimals, pad, out);',
+             '    unsigned length = number_text(value, decimals < 0 ? 4 : decimals + 1, pad, out);')]),
+        ('text lists are patched in place', 'a state that moved their keys patches them in place, building nothing', [TEXT_PATCH_DROPPED]),
+        ('another key passes every list over', 'a state that moved another key passes every list over', [
+            (TREE_DOCUMENT, '    if (!s_wr_on || !r->keys || (r->keys & write_mask())) return false;',
+             '    if (1) return false;')]),
+        ('a key with no value prints nothing', 'a key with no value prints nothing, in place', [
+            (VALUE, '    else if (v != VALUE_ABSENT) value_format(',
+             '    else value_format(')]),
+        ('a moved verb is patched', 'a bound verb that moves inside a subtree its `hidden` gates is patched in place', [
+            (LUMILANG, '    if (same_keys() && patch_or_skip(state_json, report)) return LUMILANG_OK;\n    WHY_SCREEN("keys");',
+             '    if (0 && same_keys() && patch_or_skip(state_json, report)) return LUMILANG_OK;\n    WHY_SCREEN("keys");')]),
+        ('a hidden animation stops redrawing', 'a subtree that animates stops redrawing when its `hidden` hides it', [
+            (TREE_DOCUMENT, '    if (!(s_tree.n[at].bound & TREE_READS_HIDDEN)) return true;   /* a `hidden` that reads no state stays */',
+             '    if (1) return true;   /* a `hidden` that reads no state stays */')]),
+        ('a page its key leaves hides', 'a page its key leaves is hidden and the next one shown', [
+            (TREE_DOCUMENT, '    if (!(s_tree.n[at].bound & TREE_READS_HIDDEN)) return true;   /* a `hidden` that reads no state stays */',
+             '    if (1) return true;   /* a `hidden` that reads no state stays */')]),
+        ('a value under a layer is patched', 'a value under an open layer patches the screen and the layer', [
+            (TREE_DOCUMENT, '        if (scrim == TREE_NONE || s_tree.n[scrim].node != layer.h) return true;',
+             '        if (1) return true;')]),
+        ('a dismissed layer goes', 'and dismissing the layer takes it away', [
+            (TREE_DOCUMENT, '    return scrim != TREE_NONE;\n}',
+             '    return false;\n}')]),
+        ('a layer goes with its screen', 'a layer is gone from the top layer once its screen is deleted by somebody else', [
+            (LUMILANG, '        layers_clear();\n        forget_document();',
+             '        forget_document();')]),
+        ("a sheet leaves the screen's patching", "a sheet rendered over the screen does not make the screen's next value rebuild", [
+            (LUMILANG, '    sheet_clear(parent, true);\n    parsed_t p;\n    lumilang_err_t err = adopt_doc(doc, fp, len, state_json, &p);',
+             '    sheet_clear(parent, true);\n    s_fp_describes_screen = false;\n    parsed_t p;\n    lumilang_err_t err = adopt_doc(doc, fp, len, state_json, &p);')]),
+        ('a render reports its depth', 'a render reports the widget levels the document nests', [
+            (LUMILANG, '    report->depth = parsed->depth;',
+             '    report->depth = parsed->depth / 4;')]),
+        ('a foreign screen is refused', 'lumilang_patch() refuses a screen lumilang_load() did not build', [
+            (LUMILANG, '    if (!retained_up() || s_doc_local) return LUMILANG_ERR_INVALID_STATE;',
+             '    if (s_doc_local) return LUMILANG_ERR_INVALID_STATE;')]),
+        ('a streamed document is the same', 'a document read in five-byte pieces renders as its text does', [
+            (LUMILANG, '    s_doc_fingerprint = p->doc_fingerprint;',
+             '    s_doc_fingerprint = p->doc_fingerprint + 1;')]),
+        ('a state tree is patched', 'a state given as a tree patches in place as its text does', [
+            (LUMILANG, '    luminode_doc_t *st = given ? given_state() : state_json ?',
+             '    luminode_doc_t *st = given ? NULL : state_json ?')]),
+        ('a structural state tree is patched', 'and a structural one given as a tree is patched in place too', [
+            (LUMILANG, '    luminode_doc_t *st = given ? given_state() : state_json ?',
+             '    luminode_doc_t *st = given ? NULL : state_json ?')]),
+        ('a refusal says where', 'a document that does not parse is refused at its line and column', [
+            (LUMILANG, '    if (doc) return render_tree_doc(doc, fp, len, state_json, report);\n    broke_at(report, at);',
+             '    if (doc) return render_tree_doc(doc, fp, len, state_json, report);\n    (void) at;')]),
+    ],
+    "test_lumilang_repeat": [
+        ('instances take numbered ids', 'a `repeat` block builds `count` instances with `<id>_<n>` ids', [(BUILD, '    snprintf(id, sizeof id, "%.*s_%d", (int) (ilen > 19 ? 19u : ilen), isp, n);',
+             '    snprintf(id, sizeof id, "%.*s-%d", (int) (ilen > 19 ? 19u : ilen), isp, n);')]),
+        ('no fourth instance', "and no fourth instance, no shared 'slat' id", [(BUILD, '    w->rs = (repeat_scope_t) { true, -1, repeat_count(node), lumiv_get(node, LUMIK_BINDING) };',
+             '    w->rs = (repeat_scope_t) { true, -1, repeat_count(node) + 1, lumiv_get(node, LUMIK_BINDING) };')]),
+        ('each instance reads its own i', "each instance's own `h`-expr resolves against its OWN `i`", [(SCOPE, '        *i = c->repeat_i;\n',
+             '        *i = c->repeat_i / 4;\n')]),
+        ('noise builds nothing', 'a `repeat` document does not rebuild on an unrelated state change', [SAME_DOCUMENT_REBUILT]),
+        ('noise moves no height', 'and the heights this noise does not touch stay put', [(TREE_SHAPES, '    return tree_frame_add(first, end, lumip_repeat_pack(c->repeat_i, c->repeat_total, c->repeat_binding.h));',
+             '    return tree_frame_add(first, end, lumip_repeat_pack(c->repeat_i / 4, c->repeat_total, c->repeat_binding.h));')]),
+        ('a patch moves the instance sel leaves', 'moving `sel` off instance 0 does not rebuild, and patches only it', [HEIGHT_PATCH_DROPPED]),
+        ('a patch moves only the instance sel reaches', 'moving `sel` onto instance 2 moves only instance 2', [(TREE_SHAPES, '    return tree_frame_add(first, end, lumip_repeat_pack(c->repeat_i, c->repeat_total, c->repeat_binding.h));',
+             '    return tree_frame_add(first, end, lumip_repeat_pack(c->repeat_i / 4, c->repeat_total, c->repeat_binding.h));')]),
+        ('a swap takes the instances down', 'swapping away from a `repeat` document tears down its instances', [CHANGED_DOCUMENT_KEPT]),
+        ('swapping back builds them again', 'and swapping back rebuilds a fresh set of instances', [CHANGED_DOCUMENT_KEPT]),
+        ('window blinds built', 'the real window-blinds h-expr builds all 9 slats correctly', [(SCOPE, '        *i = c->repeat_i;\n',
+             '        *i = c->repeat_i / 4;\n')]),
+        ('window blinds patched', 'a drop/tilt-equivalent state change (edge0/pitch) patches all 9', [HEIGHT_PATCH_DROPPED]),
+        ('window blinds swapped away', 'swapping away from window-blinds tears down all 9 instances', [CHANGED_DOCUMENT_KEPT]),
+        ("a patch reads the instance's binding slot", "an h-expr reads its instance's binding slot on a patch too", [(TREE_SHAPES, '    return tree_frame_add(first, end, lumip_repeat_pack(c->repeat_i, c->repeat_total, c->repeat_binding.h));',
+             '    return tree_frame_add(first, end, lumip_repeat_pack(c->repeat_i, c->repeat_total, c->repeat_binding.h & 0));')]),
+        ('a text from its own slot', 'a string array in repeat.binding labels each instance from its own slot', [(SCOPE, '    return repeat_binding_el(c->repeat_binding, name, len, c->state, c->scopes, c->repeat_i, entry);',
+             '    return repeat_binding_el(c->repeat_binding, name, len, c->state, c->scopes, c->repeat_i / 4, entry);')]),
+        ('a changed label patched', 'a changed label array patches only its instance', [TEXT_PATCH_DROPPED]),
+        ('a verb from its own slot', "each instance's tap emits its own slot of the verb array", [(SCOPE, '    return repeat_binding_el(c->repeat_binding, name, len, c->state, c->scopes, c->repeat_i, entry);',
+             '    return repeat_binding_el(c->repeat_binding, name, len, c->state, c->scopes, c->repeat_i / 4, entry);')]),
+        ('the same state builds nothing', 'the identical state again builds nothing', [SAME_DOCUMENT_REBUILT]),
+        ('a changed verb array is taken', 'and a changed verb array has app_2 emit its new verb', [(SCOPE, '    return repeat_binding_el(c->repeat_binding, name, len, c->state, c->scopes, c->repeat_i, entry);',
+             '    return repeat_binding_el(c->repeat_binding, name, len, c->state, c->scopes, c->repeat_i / 4, entry);')]),
+        ('two children give pairs in order', 'a repeat of two children puts count pairs, in order, in its parent', [(BUILD, '    snprintf(id, sizeof id, "%.*s_%d", (int) (ilen > 19 ? 19u : ilen), isp, n);',
+             '    snprintf(id, sizeof id, "%.*s-%d", (int) (ilen > 19 ? 19u : ilen), isp, n);')]),
+        ('at polar and cartesian', '`at` {radius 40, angle 90} and [50, 90] sit 40% of the content below its centre', [(BUILD, '    *dx = lumim_scale_rounded(x, w, 100 * AT_UNIT);',
+             '    *dx = lumim_scale_rounded(x, w, 100 * AT_UNIT) + 1;')]),
+        ('at in a row reported', 'and inside a row it is not placed, and is reported', [(BUILD, '    LUMILOG(W, 37, "\'at\' places a widget in a box, not a row, col or grid; not placed");\n    c->rep->ignored_props++;',
+             '    LUMILOG(W, 37, "\'at\' places a widget in a box, not a row, col or grid; not placed");\n    (void) c;')]),
+        ('a resized box places its at child again', 'a resized box moves its `at` child', [(TREE_LAYOUT, '    at_offset(tree_lay(q)->at, f->cw, f->ch, &dx, &dy);',
+             '    at_offset(tree_lay(q)->at, f->cw, f->ch > 100 ? 100 : f->ch, &dx, &dy);')]),
+        ('an unchanged size redraws nothing', 'and a patch that leaves its size unchanged redraws nothing', [(TREE_DOCUMENT, '    if (moved) tree_invalidate(r, 0);\n}',
+             '    if (1) tree_invalidate(r, 0);\n}')]),
+        ('a written at: half', 'FAIL  half\n', [(BUILD, '    *dy = lumim_scale_rounded(y, h, 100 * AT_UNIT);',
+             '    *dy = y * h / (100 * AT_UNIT);')]),
+        ('a written at: held', 'FAIL  held\n', [(BUILD, '    *dy = lumim_scale_rounded(y, h, 100 * AT_UNIT);',
+             '    *dy = y * h / (100 * AT_UNIT);')]),
+        ('a written at: whole', 'FAIL  whole\n', [(BUILD, '    *dy = lumim_scale_rounded(y, h, 100 * AT_UNIT);',
+             '    *dy = y * h / (100 * AT_UNIT);')]),
+        ('a written at: exponent', 'FAIL  exponent\n', [(BUILD, '    *dx = lumim_scale_rounded(x, w, 100 * AT_UNIT);',
+             '    *dx = lumim_scale_rounded(x, w, 100 * AT_UNIT) + 1;')]),
+        ('at: plain_0', 'FAIL  plain_0\n', [(BUILD, '    *dx = lumim_scale_rounded(x, w, 100 * AT_UNIT);',
+             '    *dx = lumim_scale_rounded(x, w, 100 * AT_UNIT) + 1;')]),
+        ('at: plain_1', 'FAIL  plain_1\n', [(BUILD, '    *dx = lumim_scale_rounded(x, w, 100 * AT_UNIT);',
+             '    *dx = lumim_scale_rounded(x, w, 100 * AT_UNIT) + 1;')]),
+        ('at: plain_2', 'FAIL  plain_2\n', [(BUILD, '    *dx = lumim_scale_rounded(x, w, 100 * AT_UNIT);',
+             '    *dx = lumim_scale_rounded(x, w, 100 * AT_UNIT) + 1;')]),
+        ('a unit in at: step_0', 'FAIL  step_0\n', [(BUILD, '            v = 0.0;\n            at_unit_refused();',
+             '            v = 50.0;\n            at_unit_refused();')]),
+        ('a unit in at: step_1', 'FAIL  step_1\n', [(BUILD, '            v = 0.0;\n            at_unit_refused();',
+             '            v = 50.0;\n            at_unit_refused();')]),
+        ('a unit in at: step_2', 'FAIL  step_2\n', [(BUILD, '            v = 0.0;\n            at_unit_refused();',
+             '            v = 50.0;\n            at_unit_refused();')]),
+        ('a unit in at: fifty', 'FAIL  fifty\n', [(BUILD, '            v = 0.0;\n            at_unit_refused();',
+             '            v = 50.0;\n            at_unit_refused();')]),
+        ('a unit in at: mm', 'FAIL  mm\n', [(BUILD, '            v = 0.0;\n            at_unit_refused();',
+             '            v = 50.0;\n            at_unit_refused();')]),
+        ('a unit in at: wide', 'FAIL  wide\n', [(BUILD, '            v = 0.0;\n            at_unit_refused();',
+             '            v = 50.0;\n            at_unit_refused();')]),
+        ('a unit in at: down', 'FAIL  down\n', [(BUILD, '            v = 0.0;\n            at_unit_refused();',
+             '            v = 50.0;\n            at_unit_refused();')]),
+        ('a unit in at: ring', 'FAIL  ring\n', [(BUILD, '            v = 0.0;\n            at_unit_refused();',
+             '            v = 50.0;\n            at_unit_refused();')]),
+        ('a unit in at: state', 'FAIL  state\n', [(BUILD, '            v = 0.0;\n            at_unit_refused();',
+             '            v = 50.0;\n            at_unit_refused();')]),
+        ('a refused coordinate counted once', 'each refused coordinate is counted once at build', [(BUILD, '    unsigned counted = ++s_guard.units_refused;',
+             '    unsigned counted = s_guard.units_refused;')]),
+        ('a refused coordinate stays put', 'and a refused coordinate stays put when the state it names changes', [(BUILD, '        if (s_units_read && !(s_group_width >= 0 && s_units_read == UNIT_MM)) {',
+             '        if (s_units_read && reads && !(s_group_width >= 0 && s_units_read == UNIT_MM)) {')]),
+        ('counted: a width', 'a width is counted 1 time(s) at build', [(DISPLAY, '    unsigned counted = ++s_guard.kinds_refused;',
+             '    unsigned counted = s_guard.kinds_refused;')]),
+        ('counted: a height', 'a height is counted 1 time(s) at build', [(DISPLAY, '    unsigned counted = ++s_guard.kinds_refused;',
+             '    unsigned counted = s_guard.kinds_refused;')]),
+        ('counted: a flag', 'a flag is counted 1 time(s) at build', [(DISPLAY, '    unsigned counted = ++s_guard.kinds_refused;',
+             '    unsigned counted = s_guard.kinds_refused;')]),
+        ("counted: a bar's value", "a bar's value is counted 1 time(s) at build", [(DISPLAY, '    unsigned counted = ++s_guard.kinds_refused;',
+             '    unsigned counted = s_guard.kinds_refused;')]),
+        ("counted: a toggle's value", "a toggle's value is counted 1 time(s) at build", [(DISPLAY, '    unsigned counted = ++s_guard.kinds_refused;',
+             '    unsigned counted = s_guard.kinds_refused;')]),
+        ('counted: a rotation', 'a rotation is counted 1 time(s) at build', [(DISPLAY, '    unsigned counted = ++s_guard.kinds_refused;',
+             '    unsigned counted = s_guard.kinds_refused;')]),
+        ('counted: an at coordinate', 'an at coordinate is counted 1 time(s) at build', [(DISPLAY, '    unsigned counted = ++s_guard.kinds_refused;',
+             '    unsigned counted = s_guard.kinds_refused;')]),
+        ("counted: an expression's name", "an expression's name is counted 1 time(s) at build", [(DISPLAY, '    unsigned counted = ++s_guard.kinds_refused;',
+             '    unsigned counted = s_guard.kinds_refused;')]),
+        ("counted: an expression's name read again", "an expression's name read again is counted 2 time(s) at build", [(DISPLAY, '    unsigned counted = ++s_guard.kinds_refused;',
+             '    unsigned counted = s_guard.kinds_refused;')]),
+        ("counted: an expression's name read in each copy of a repeat", "an expression's name read in each copy of a repeat is counted 3 time(s) at build", [(DISPLAY, '    unsigned counted = ++s_guard.kinds_refused;',
+             '    unsigned counted = s_guard.kinds_refused;')]),
+        ("counted: a key three of a line's points read", "a key three of a line's points read is counted 1 time(s) at build", [(DISPLAY, '    unsigned counted = ++s_guard.kinds_refused;',
+             '    unsigned counted = s_guard.kinds_refused;')]),
+        ('counted: a boolean', 'a boolean is counted 1 time(s) at build', [(DISPLAY, '    unsigned counted = ++s_guard.kinds_refused;',
+             '    unsigned counted = s_guard.kinds_refused;')]),
+        ('counted: a null', 'a null is counted 1 time(s) at build', [(DISPLAY, '    unsigned counted = ++s_guard.kinds_refused;',
+             '    unsigned counted = s_guard.kinds_refused;')]),
+        ('counted: a string a parameter hands an expression', 'a string a parameter hands an expression is counted 1 time(s) at build', [(DISPLAY, '    unsigned counted = ++s_guard.kinds_refused;',
+             '    unsigned counted = s_guard.kinds_refused;')]),
+        ('counted: a boolean a parameter hands an expression', 'a boolean a parameter hands an expression is counted 1 time(s) at build', [(DISPLAY, '    unsigned counted = ++s_guard.kinds_refused;',
+             '    unsigned counted = s_guard.kinds_refused;')]),
+        ('counted: an object a parameter hands an expression', 'an object a parameter hands an expression is counted 1 time(s) at build', [(DISPLAY, '    unsigned counted = ++s_guard.kinds_refused;',
+             '    unsigned counted = s_guard.kinds_refused;')]),
+        ('counted: a string passed on through a second component', 'a string passed on through a second component is counted 1 time(s) at build', [(DISPLAY, '    unsigned counted = ++s_guard.kinds_refused;',
+             '    unsigned counted = s_guard.kinds_refused;')]),
+        ('counted: a default string an expression reads', 'a default string an expression reads is counted 1 time(s) at build', [(DISPLAY, '    unsigned counted = ++s_guard.kinds_refused;',
+             '    unsigned counted = s_guard.kinds_refused;')]),
+        ('counted: a required parameter nothing passed, which reads null', 'a required parameter nothing passed, which reads null is counted 1 time(s) at build', [(DISPLAY, '    unsigned counted = ++s_guard.kinds_refused;',
+             '    unsigned counted = s_guard.kinds_refused;')]),
+        ("not counted: a pick's condition", "a pick's condition is counted 0 time(s) at build", [(VALUE, '    return value_is_text(v) ? c->text[VALUE_TEXT_INDEX(v)].length != 0 : !value_is_tag(v) && v << 1;',
+             '    return value_is_text(v) ? (kind_refused(), c->text[VALUE_TEXT_INDEX(v)].length != 0) : !value_is_tag(v) && v << 1;')]),
+        ('not counted: a key the state does not hold', 'a key the state does not hold is counted 0 time(s) at build', [(VALUE_USE, '    if (!lumiv_is_str(node)) {\n        if (lumiv_ok(node)) kind_refused();\n        return false;\n    }\n    unsigned n = 0;\n    out->chars',
+             '    if (!lumiv_is_str(node)) {\n        kind_refused();\n        return false;\n    }\n    unsigned n = 0;\n    out->chars')]),
+        ('not counted: numbers where numbers are read', 'numbers where numbers are read is counted 0 time(s) at build', [(VALUE_USE, '    if (r.is_text) kind_refused();\n    *out = r.number;', '    kind_refused();\n    *out = r.number;')]),
+        ("not counted: an image's key the state does not hold", "an image's key the state does not hold is counted 0 time(s) at build", [(TREE_BOUND, '    if (!name && lumiv_is_obj(value)) return reads | tree_picture_inline(context, record, node, value, build);',
+             '    if (!name && !lumiv_is_obj(value)) kind_refused();\n    if (!name && lumiv_is_obj(value)) return reads | tree_picture_inline(context, record, node, value, build);')]),
+        ('not counted: a picture bound to an object', 'a picture bound to an object is counted 0 time(s) at build', [(TREE_BOUND, '    if (!name && lumiv_is_obj(value)) return reads | tree_picture_inline(context, record, node, value, build);',
+             '    if (!name && lumiv_is_obj(value)) return kind_refused(), reads | tree_picture_inline(context, record, node, value, build);')]),
+        ('not counted: a number a parameter hands an expression', 'a number a parameter hands an expression is counted 0 time(s) at build', [(SCOPE, '    if (lumiv_is_num(pv)) return *v = lumiv_number(pv), true;',
+             '    if (lumiv_is_num(pv)) return kind_refused(), *v = lumiv_number(pv), true;')]),
+        ('not counted: a state number a parameter hands an expression', 'a state number a parameter hands an expression is counted 0 time(s) at build', [(VALUE_USE, '        if (!r.is_text) return parameter_memo_keep(memo, !reads, r.number), *out = r, true;',
+             '        if (!r.is_text) return kind_refused(), parameter_memo_keep(memo, !reads, r.number), *out = r, true;')]),
+        ('a width bound to a string', 'a width bound to a string is 0 wide', [(BUILD, '        if (!value_size(c, v, i, total, &s)) s = (size_val_t) { min, 0, false };',
+             '        if (!value_size(c, v, i, total, &s)) s = (size_val_t) { min + 1, 0, false };')]),
+        ('a flag bound to a string', 'a flag bound to a string stays off', [(VALUE_USE, '    if (r.is_text) kind_refused();\n    *out = r.number;',
+             '    if (r.is_text) kind_refused();\n    *out = r.is_text ? 1.0f : r.number;')]),
+        ('a bar bound to a string', 'a bar bound to a string stands at its minimum', [(KINDS, '    int32_t raw = bound_reading(bound(c, value), range, range.min);',
+             '    int32_t raw = bound_reading(bound(c, value), range, range.max);')]),
+        ('an at coordinate bound to a string', 'an at coordinate bound to a string is 0 percent', [(VALUE_USE, '    if (r.is_text) kind_refused();\n    *out = r.number;',
+             '    if (r.is_text) kind_refused();\n    *out = r.is_text ? 1.0f : r.number;')]),
+        ('a width patched to a string', 'a width patched from a number to a string is counted and reads 0', [(DISPLAY, '    unsigned counted = ++s_guard.kinds_refused;',
+             '    unsigned counted = s_guard.kinds_refused;')]),
+        ('a toggle patched to a string', 'and a toggle patched from a number to a string', [(TREE_TOGGLE, '    lumiv_t reading = bound(c, value);\n    read_as_number(reading);',
+             '    lumiv_t reading = bound(c, value);\n    (void) reading;')]),
+    ],
     "test_lumilang_ease": [
         ('the document builds', 'the document builds', [
             (KINDS, '        have->ease = ease_slot_of(value);\n    }\n    return true;',
@@ -755,6 +1141,172 @@ MUTATIONS = {
             (TREE_DOCUMENT, '        if (relayout) tree_relayout();\n        tree_leave(was);',
              '        if (relayout && !relayout) tree_relayout();\n        tree_leave(was);')]),
     ],
+    "test_lumilang_input": [
+        ("the server's value", "FAIL  the server's value\n", [
+            (INPUT, '    if (lumiv_ok(value)) input_value(field, bound(c, value));\n}\n#endif',
+             '    if (lumiv_ok(value)) (void) bound(c, value);\n}\n#endif')]),
+        ('the keyboard is up', 'the keyboard is up', [
+            (TREE_FIELD, '        keyboard_show_field(field, tree_field_id(c, at, true, id, sizeof id));',
+             '        if (field->kind == LUMIVV_NUMBER) keyboard_show_field(field, tree_field_id(c, at, true, id, sizeof id));')]),
+        ('q typed', 'q typed', [
+            (INPUT, '    if (key->action == KEY_TYPE || key->action == KEY_SPACE) keyboard_type(',
+             '    if (key->action == KEY_SPACE) keyboard_type(')]),
+        ('a server change waits while someone types', 'a server change waits while someone types', [
+            (INPUT, '    if (field->typed) return false;\n    char text[LUMILANG_INPUT_BYTES];',
+             '    char text[LUMILANG_INPUT_BYTES];')]),
+        ('max-length refuses the fifth character', 'max-length refuses the fifth character', [
+            (KEYS, 'keyboard_char_count(text) >= max_chars ||',
+             'keyboard_char_count(text) > max_chars ||')]),
+        ('one report with the text', 'one report with the text', [
+            (INPUT, '    s_keyboard_hooks.submitted(field);',
+             '    if (field->kind != LUMIVV_TEXT) s_keyboard_hooks.submitted(field);')]),
+        ('the keyboard closes', 'the keyboard closes', [
+            (INPUT, '    keyboard_close();                /* and wipes a draft the rebuild left */',
+             '    if (!field || input_secret(field)) keyboard_close();')]),
+        ("after enter the server's value shows again, a control character removed", "after enter the server's value shows again, a control character removed", [
+            (INPUT, '    unsigned removed = keyboard_clean(text);',
+             '    unsigned removed = 0;')]),
+        ('the pin shows bullets', 'the pin shows bullets', [
+            (INPUT, '    if (!input_secret(field)) return field->text;',
+             '    if (field->kind != LUMIVV_PASSWORD) return field->text;')]),
+        ('two digits are short of min-length 3: no report', 'two digits are short of min-length 3: no report', [
+            (INPUT, '    return keyboard_char_count(field->text) >= field->min_chars && keyboard_pattern_matches(field->text, field->pattern);',
+             '    return keyboard_char_count(field->text) >= field->min_chars - 1u && keyboard_pattern_matches(field->text, field->pattern);')]),
+        ("'040' reported as text, a secret, the field wiped", "'040' reported as text, a secret, the field wiped", [
+            (INPUT, '    if (field && input_secret(field)) memset(field->text, 0, sizeof field->text);',
+             '    if (field && field->kind == LUMIVV_PASSWORD) memset(field->text, 0, sizeof field->text);')]),
+        ('the placeholder while empty', 'the placeholder while empty', [
+            (INPUT, '    if (*placeholder) return field->placeholder;',
+             '    if (*placeholder) return "";')]),
+        ('three bullets', 'three bullets', [
+            (INPUT, 'for (unsigned count = keyboard_char_count(field->text); count-- &&',
+             'for (unsigned count = keyboard_char_count(field->text) - 1u; count-- &&')]),
+        ('back closes the keyboard', 'back closes the keyboard', [
+            (INPUT, '    if (KEYBOARD_DOWN) return false;\n    keyboard_close();\n    return true;',
+             '    if (KEYBOARD_DOWN) return false;\n    return true;')]),
+        ("a second back is the system's", "a second back is the system's", [
+            (INPUT, '    if (KEYBOARD_DOWN) return false;\n    keyboard_close();\n    return true;',
+             '    if (KEYBOARD_DOWN) return true;\n    keyboard_close();\n    return true;')]),
+        ('z where y is in English', 'z where y is in English', [
+            (INPUT, '    s_kb.language = keyboard_language_of(tag);',
+             '    s_kb.language = keyboard_language_of(tag + strlen(tag));')]),
+        ('four rows of four columns, space two wide', 'four rows of four columns, space two wide', [
+            (INPUT, 's_live->form = px_versus_tenth_millimetres(width, 600) >= 0 ? KEYBOARD_FULL : KEYBOARD_COMPACT;',
+             's_live->form = px_versus_tenth_millimetres(width, 400) >= 0 ? KEYBOARD_FULL : KEYBOARD_COMPACT;')]),
+        ('two taps on abc are b, another key starts a new letter', 'two taps on abc are b, another key starts a new letter', [
+            (INPUT, 'bool again = s_live->cycle_key == index &&',
+             'bool again = s_live->cycle_key != index &&')]),
+        ('72 mm wide: the full rows', '72 mm wide: the full rows', [
+            (INPUT, 's_live->form = px_versus_tenth_millimetres(width, 600) >= 0 ? KEYBOARD_FULL : KEYBOARD_COMPACT;',
+             's_live->form = px_versus_tenth_millimetres(width, 800) >= 0 ? KEYBOARD_FULL : KEYBOARD_COMPACT;')]),
+        ('the typing carried over, the keyboard still up', 'the typing carried over, the keyboard still up', [
+            (INPUT, '    memcpy(field->text, before->text, sizeof field->text);\n    field->typed = before->typed;',
+             '    field->typed = before->typed;')]),
+        ('the keys type into the rebuilt field', 'the keys type into the rebuilt field', [
+            (INPUT, '    draft_drop();\n    s_kb.typing = field;\n    return true;',
+             '    draft_drop();\n    return true;')]),
+        ('no field to type into: the keyboard closed', 'no field to type into: the keyboard closed', [
+            (INPUT, '    if (!s_kb.typing) keyboard_close();',
+             '    if (!s_kb.typing && KEYBOARD_DOWN) keyboard_close();')]),
+        ('the field is gone and so is the keyboard', 'the field is gone and so is the keyboard', [
+            (INPUT, '    keyboard_close();                /* and wipes a draft the rebuild left */',
+             '    if (field) keyboard_close();'),
+            (INPUT, '    if (!s_kb.typing) keyboard_close();',
+             '    if (!s_kb.typing && KEYBOARD_DOWN) keyboard_close();')]),
+        ("the server's number with one place", "the server's number with one place", [
+            (INPUT, '    if (number) snprintf(text, cap, "%.*f", field->decimals, value);',
+             '    if (number) snprintf(text, cap, "%.*f", field->decimals + 1, value);')]),
+        ('the pad has its sign and point keys', 'the pad has its sign and point keys', [
+            (INPUT, '    return (field->min < 0 ? KEYBOARD_NUMBER_SIGN : 0u) | (field->decimals ? KEYBOARD_NUMBER_POINT : 0u);',
+             '    return (field->min < -10 ? KEYBOARD_NUMBER_SIGN : 0u) | (field->decimals ? KEYBOARD_NUMBER_POINT : 0u);')]),
+        ('four columns across 480 px: a digit over 100 px, the 0 three of them', 'four columns across 480 px: a digit over 100 px, the 0 three of them', [
+            (KEYS, '{ .text = "0", .action = KEY_TYPE, .span = 3 }',
+             '{ .text = "0", .action = KEY_TYPE, .span = 2 }')]),
+        ('one place, one point', 'one place, one point', [
+            (KEYS, "    if (character == '.') return decimals > 0 && !point;",
+             "    if (character == '.') return decimals > 0;")]),
+        ('-21.7 is below min -5: no report, the keyboard stays', '-21.7 is below min -5: no report, the keyboard stays', [
+            (INPUT, '&& value >= field->min && value <= field->max;',
+             '&& value <= field->max;')]),
+        ('21.7 reported once as a number, no text', '21.7 reported once as a number, no text', [
+            (INPUT, '    if (!strncmp(field->verb, "nav.", 4) || field->kind == LUMIVV_NUMBER) {',
+             '    if (!strncmp(field->verb, "nav.", 4)) {')]),
+        ('0 to 100 with no places: no sign, no point', '0 to 100 with no places: no sign, no point', [
+            (INPUT, '    return (field->min < 0 ? KEYBOARD_NUMBER_SIGN : 0u) | (field->decimals ? KEYBOARD_NUMBER_POINT : 0u);',
+             '    return (field->min < 0 ? KEYBOARD_NUMBER_SIGN : 0u) | KEYBOARD_NUMBER_POINT;')]),
+        ('-12.5', 'FAIL  -12.5\n', [
+            (KEYS, "    bool negative = *text == '-', point = false;",
+             "    bool negative = *text == '+', point = false;")]),
+        ('.5', 'FAIL  .5\n', [
+            (KEYS, "        if (*text == '.' && !point) {",
+             "        if (*text == '.' && !point && digits) {")]),
+        ('a lone sign, a lone point, two points', 'a lone sign, a lone point, two points', [
+            (KEYS, '    if (!digits) return false;\n    *out =',
+             '    if (!digits && !negative) return false;\n    *out =')]),
+        ("the label of the server's value", "the label of the server's value", [
+            (INPUT, '    return option->label[0] ? option->label : option->value;',
+             '    return option->value;')]),
+        ('one key per option', 'one key per option', [
+            (INPUT, '    if (input_choice(field)) return field->choices->count | (field->kind == LUMIVV_MULTISELECT ? KEYBOARD_CHOICES_ENTER : 0u);',
+             '    if (input_choice(field)) return (field->choices->count + 1u) | (field->kind == LUMIVV_MULTISELECT ? KEYBOARD_CHOICES_ENTER : 0u);')]),
+        ('the value reported once as text, the list closed', 'the value reported once as text, the list closed', [
+            (INPUT, '        input_pick(field, key->page);\n        keyboard_submit(field);',
+             '        input_pick(field, key->page);\n        keyboard_invalidate_preview();')]),
+        ("the server's next value shows", "the server's next value shows", [
+            (INPUT, '    if (field) field->typed = false;\n    keyboard_close();',
+             '    if (field && !input_choice(field)) field->typed = false;\n    keyboard_close();')]),
+        ('a value no option has shows nothing chosen', 'a value no option has shows nothing chosen', [
+            (INPUT, '        LUMILOG(W, 158, "input: a choice field\'s value is not one of its options; none shows chosen");',
+             '        { snprintf(field->text, sizeof field->text, "%s", field->choices->option[0].value); LUMILOG(W, 158, "input: a choice field\'s value is not one of its options; none shows chosen"); }')]),
+        ('cool reported, no keyboard', 'cool reported, no keyboard', [
+            (TREE_FIELD, '0,\n                       field->choices->count - 1);',
+             '0,\n                       field->choices->count - 2);')]),
+        ('the ticked label', 'the ticked label', [
+            (INPUT, '"%s%s", at ? ", " : "", input_option_label(field, index));',
+             '"%s%s", at ? ", " : "", field->choices->option[index].value);')]),
+        ('three options and OK', 'three options and OK', [
+            (INPUT, '    if (input_choice(field)) return field->choices->count | (field->kind == LUMIVV_MULTISELECT ? KEYBOARD_CHOICES_ENTER : 0u);',
+             '    if (input_choice(field)) return field->choices->count | (field->kind == LUMIVV_MULTISELECT ? 0u : 0u);')]),
+        ("ticked in the options' order, nothing sent yet", "ticked in the options' order, nothing sent yet", [
+            (INPUT, '        if (input_ticked(field, option) == (option != index)) {',
+             '        if (input_ticked(field, option) == (option != index) && option != index) {')]),
+        ('the ticked values reported once, joined', 'the ticked values reported once, joined', [
+            (INPUT, '    if (field->kind == LUMIVV_MULTISELECT) return true;',
+             '    if (field->kind == LUMIVV_MULTISELECT) return false;')]),
+        ('q is no e-mail address: nothing sent, the keyboard stays', 'q is no e-mail address: nothing sent, the keyboard stays', [
+            (INPUT, '    return keyboard_char_count(field->text) >= field->min_chars && keyboard_pattern_matches(field->text, field->pattern);',
+             '    return keyboard_char_count(field->text) >= field->min_chars;')]),
+        ('name@host.tld', 'name@host.tld', [
+            (KEYS, '    return labels >= 2;',
+             '    return labels >= 1;')]),
+        ('digits, hostname, hexadecimal', 'digits, hostname, hexadecimal', [
+            (KEYS, "(character >= 'a' && character <= 'f') || (character >= 'A' && character <= 'F');",
+             "(character >= 'a' && character <= 'g') || (character >= 'A' && character <= 'F');")]),
+        ("a key board's back reports the layer's dismiss", "a key board's back reports the layer's dismiss", [
+            (FOCUS, '    return layers_back();   /* @req UI-111 */',
+             '    return false;   /* @req UI-111 */')]),
+        ("a touch panel's back does the same", "a touch panel's back does the same", [
+            (FOCUS, '    return lumilang_keyboard_back() || layers_back();',
+             '    return lumilang_keyboard_back();')]),
+        ("a layer dismissed by its own button is not back's: the app's back", "a layer dismissed by its own button is not back's", [
+            (TREE_VALUES, '    *asked = lumiv_is_str(dismiss) && lumiv_vocab(dismiss) == LUMIVV_TAP_OUTSIDE;',
+             '    *asked = lumiv_is_str(dismiss);')]),
+        ("a touch panel's back closes the keyboard first", "a touch panel's back closes the keyboard first", [
+            (FOCUS, '    return lumilang_keyboard_back() || layers_back();',
+             '    return layers_back();')]),
+        ("and with nothing up, back is the app's", "and with nothing up, back is the app's", [
+            (FOCUS, '    return lumilang_keyboard_back() || layers_back();',
+             '    return lumilang_keyboard_back() || layers_back() || true;')]),
+        ('five steps in 1.3 s, none for the release', 'five steps in 1.3 s, none for the release', [
+            (ACTION, '#define LUMILANG_REPEAT_MS  200u',
+             '#define LUMILANG_REPEAT_MS  100u')]),
+        ('a short press is one tap', 'a short press is one tap', [
+            (TREE_INPUT, '    s_repeat.steps = 0;\n    s_tree_scroll.sum',
+             '    s_repeat.steps = 1;\n    s_tree_scroll.sum')]),
+        ('the run stops at 50 steps', 'the run stops at 50 steps', [
+            (ACTION, '#define LUMILANG_REPEAT_MAX 50u',
+             '#define LUMILANG_REPEAT_MAX 51u')]),
+    ],
 }
 
 
@@ -784,22 +1336,26 @@ def failing(out, text):
 
 
 def check_driver(driver, only=""):
-    """Every claim of `driver`, one line each; the count that did not go red."""
+    """Every claim of `driver`, one line each; the count that did not go red. A mutation several claims share runs once."""
     _, before = run(driver)
     missed = 0
+    ran = {}
     for claim, text, edits in (entry for entry in MUTATIONS[driver] if only in entry[0]):
         kept = {}
         if failing(before, text):
             verdict = "NOT GREEN FIRST"
         else:
-            try:
-                mutate(edits, kept)
-                code, out = run(driver)
-            except ValueError as stale:
-                code, out = None, str(stale)
-            finally:
-                for path, original in kept.items():
-                    path.write_text(original)
+            key = repr(edits)
+            if key not in ran:
+                try:
+                    mutate(edits, kept)
+                    ran[key] = run(driver)
+                except ValueError as stale:
+                    ran[key] = None, str(stale)
+                finally:
+                    for path, original in kept.items():
+                        path.write_text(original)
+            code, out = ran[key]
             broken = code is None or " error: " in out or "lumilang_cc_deprecated.tsv" in out
             verdict = "RED" if failing(out, text) else "BROKEN MUTATION" if broken else "NOT RED"
         missed += verdict != "RED"

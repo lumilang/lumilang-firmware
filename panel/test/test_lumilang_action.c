@@ -14,6 +14,7 @@
 
 #include "lumilang_doc.h"   /* lumilang_load_parsed_into(): a document the test parsed itself */
 #include "lumilang_records_rig.h"
+#include "theme/lumilang_route_data.h"   /* LUMILANG_ROUTE_CURVE_SEGMENTS */
 #include "luminode.h"
 
 static char got[160];
@@ -535,13 +536,13 @@ static void flow_dots_are_spaced_by_length(void)
                  "\"points\":[[0,0],[60,0],[60,20]],"
                  "\"motion\":{\"kind\":\"flow\",\"count\":2}}]}}", NULL), ESP_OK,
           "a line with a flow renders");
-    int32_t x = -1, y = -1;   /* the walk's ends wait for a records arm of lumilang_line_flow_point() */
-    ok_eq(lumilang_line_flow_point(NULL, 0, &x, &y) && x == 0 && y == 0, 1,
+    int32_t x = -1, y = -1;
+    ok_eq(lumilang_line_debug_flow("l", 0, &x, &y) && x == 0 && y == 0, 1,
           "the start of the path is its first point");
     origin("l", &x, &y);
     ok_eq(ink(x + 40, y + 2) && !ink(x + 50, y + 2), 1,
           "halfway by length is 40 along the 60-unit leg, not the vertex");
-    ok_eq(lumilang_line_flow_point(NULL, 1000, &x, &y) && x == 60 && y == 20, 1,
+    ok_eq(lumilang_line_debug_flow("l", 1000, &x, &y) && x == 60 && y == 20, 1,
           "the end of the path is its last point");
     ok_eq(found("nope"), 0,
           "a node that is not a line has no path");
@@ -651,8 +652,8 @@ static void a_route_takes_no_grid_cell(void)
     ok(found("ab") && s_row.span == 0, "the connector is given no cell");
 }
 
-/* @req UI-37 - the router flattens a curve into LUMILANG_ROUTE_CURVE_SEGMENTS chords whatever the rail's size; route_take()
- * thins them to the ones the stroke can tell apart, and the drawn rail must end where the route does. */
+/* @req UI-37 - the router flattens a curve into at most LUMILANG_ROUTE_CURVE_SEGMENTS chords at the stroke's tolerance;
+ * route_take() thins them again over the whole path, and the drawn rail must end where the route does. */
 static void a_route_is_simplified_to_its_own_stroke(void)
 {
     world();
@@ -665,13 +666,19 @@ static void a_route_is_simplified_to_its_own_stroke(void)
     int32_t ax, ay, bx, by;
     origin("a", &ax, &ay);
     origin("b", &bx, &by);
-    int32_t x = -1, y = -1;   /* the drawn segments wait for a records reader of a line's points */
-    ok(lumilang_line_flow_point(NULL, 0, &x, &y) && x >= 0,
-       "the drawn segments are fewer than the chords the router flattened, so "
-       "ld->n was thinned with the points and not left behind");
     /* The 12 px stroke's round cap inks 6 px into each box: a rail longer than its route inks past that. */
     ok(ink(ax + 41, ay + 10) && !ink(ax + 30, ay + 10), "the simplified rail still starts where the route starts");
     ok(ink(bx - 2, by + 10) && !ink(bx + 10, by + 10), "and still ends where it ends");
+    /* A level rail is one chord: this bend from a's foot to b's head is flattened to every chord, then thinned. */
+    world();
+    (void) render_route("\"classes\":{\"rail\":{\"stroke-width\":2}},",
+                        "\"class\":\"rail\",\"route\":{\"from\":\"a.s\",\"to\":\"b.n\",\"shape\":\"curve\"}");
+    lumilang_route_refresh();
+    rig_run(rig_now() + 5);
+    int held = lumilang_line_debug_points("ab", NULL, 0);
+    ok(held >= 2 && held - 1 < LUMILANG_ROUTE_CURVE_SEGMENTS,
+       "the drawn segments are fewer than the chords the router flattened, so "
+       "ld->n was thinned with the points and not left behind");
 }
 
 /* @req PLG-92 - a change carries its value to the plugin's second callback,
