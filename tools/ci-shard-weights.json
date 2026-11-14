@@ -51,7 +51,7 @@
   "A bound value keeps its fractions": 93,
   "A cached surface is blitted pixel for pixel and drawn directly when PSRAM is short": 14,
   "A component instance is its nodes written out, scoped by its id": 4,
-  "A component instance's scope is the one it is written out in": 17,
+  "A component instance's scope is the one it is written out in": 46,
   "A component read through its scope is its written-out twin": 297,
   "A document reads the global state it declares, and nothing else moves it": 15,
   "A finger's write reads again only what reads a key it wrote": 2,

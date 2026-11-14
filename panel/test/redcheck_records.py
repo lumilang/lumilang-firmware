@@ -30,7 +30,7 @@ TEXT, OTA = ENGINE / "lumilang_text.inc", ROOT / "panel" / "main" / "ota_screen.
 STAMP, LUMINODE = ENGINE / "lumilang_stamp.inc", ENGINE / "luminode.c"
 TREE_ZONE, TREE_DRAG, TREE_FOCUS = (ENGINE / name for name in ("lumilang_tree_input_zone.inc", "lumilang_tree_input_drag.inc",
                                                               "lumilang_tree_focus.inc"))
-REPORT, DISPLAY = ENGINE / "lumilang_report.inc", ENGINE / "lumilang_display.inc"
+REPORT, DISPLAY, BUDGET = (ENGINE / name for name in ("lumilang_report.inc", "lumilang_display.inc", "lumilang_budget.inc"))
 SHAPES, SCENE = ENGINE / "lumilang_shapes.inc", ENGINE / "lumilang_scene3d.inc"
 MOTION, PROPERTY, TREE_DOCUMENT = (ENGINE / name for name in ("lumilang_motion.inc", "lumilang_prop.inc",
                                                                 "lumilang_tree_document.inc"))
@@ -633,6 +633,18 @@ MUTATIONS = {
         ("the written-out document nests at most 32", "and one a level deeper is refused", [
             (SCOPE, "    if (b->level + 1 > LUMINODE_MAX_DEPTH) { b->err = LUMINODE_E_TOO_DEEP; return; }\n",
              "    if (b->level + 1 > LUMINODE_MAX_DEPTH + 1) { b->err = LUMINODE_E_TOO_DEEP; return; }\n")]),
+        ("a widget nests as deep as lumilangcheck counts it", "cost_walk()'s widget depth is lumilangcheck's widgetDepth()", [
+            (BUDGET, "    if (++s_cost_depth > s_cost_most) s_cost_most = s_cost_depth;",
+             "    if (++s_cost_depth > s_cost_most) s_cost_most = s_cost_depth + 1;")]),
+        ("at most 12 files name a component scope", "file(s) name a component scope (at most", [
+            (MATH, "#ifndef LUMILANG_MATH_H\n", "#ifndef LUMILANG_MATH_H\n/* lumis_build() */\n")]),
+        ("at most 5 places read a state name", "lumis_state call(s) (at most", [
+            (SCOPE, "    v = lumis_state(state, t, s, name, len, local);\n",
+             "    v = lumis_state(state, t, s, name, len, local);\n    v = lumis_state(state, t, s, name, len, local);\n")]),
+        ("one call puts a scope's prefix on a name", "a scope's prefix is put on a name by one call", [
+            (SCOPE, "    if (!lumiv_ok(v)) v = lumiv_get_name2(state, pre, plen, name, len);\n",
+             "    if (!lumiv_ok(v)) v = lumiv_get_name2(state, pre, plen, name, len);\n"
+             "    if (!lumiv_ok(v)) v = lumiv_get_name2(state, pre, plen, name, len);\n")]),
     ],
     "test_lumilang_global": [
         ('a global with no host value shows its default', 'shows its declared default, not a state key of that name', [
