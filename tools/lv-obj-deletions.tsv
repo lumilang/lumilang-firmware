@@ -13,3 +13,4 @@ BL2	lv-obj-del-build-lists	-	14	16
 WG1	lv-obj-del-widgets	-	110	123
 PI1	lv-obj-del-paint-input	-	50	56
 PI2	lv-obj-del-paint-input	-	1	2
+PI3	lv-obj-del-paint-input	-	8	8
