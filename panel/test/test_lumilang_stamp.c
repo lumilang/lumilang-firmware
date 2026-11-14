@@ -1,14 +1,15 @@
 /*
  * The stamp rule for a document's `shared` keys (PRO-7): the newest change wins per key, a late or repeated
  * message is dropped whole, a remote change replaces a local value even when the server's value is the same,
- * and nothing here ever emits.
+ * and nothing here ever emits. On the records build.
  * @req PRO-7
  *
  *     python3 panel/test/test_lumilang_stamp.py
  */
 #include <stdlib.h>
 
-#include "lumilang_test_util.h"
+#include "lumilang_records_rig.h"
+#include "lumilang_doc.h"
 #include "luminode.h"
 
 #define DOC(id) \
@@ -20,6 +21,7 @@
 static char got[256];
 static int emits;
 static char last_from[32];
+static lumilang_report_t rep;
 
 static void on_value(const char *verb, const char *from, double value)
 {
@@ -31,8 +33,7 @@ static void on_value(const char *verb, const char *from, double value)
 
 static const char *text(const char *id)
 {
-    lv_obj_t *o = by_id(lv_screen_active(), id);
-    return o ? lv_label_get_text(o) : "(none)";
+    return rig_text(id);
 }
 
 static bool admit(const char *json)
@@ -46,30 +47,28 @@ static bool admit(const char *json)
 /* The state the way the plugin hands it on after admitting a message; whether the screen was built again. */
 static bool apply(const char *state)
 {
-    lumilang_report_t rep;
-    render_t was = { .screen_before = lvmock_serial(lv_screen_active()) };
-    lvmock_trace_reset();
+    rig_watch_screen();
     lumilang_patch(state, &rep);
-    lvmock_run_async();
-    was.created = lvmock_created();
-    was.screen_after = lvmock_serial(lv_screen_active());
-    return rebuilt(&was);
+    rig_run(rig_now() + 5);
+    return rig_watched_gone();
 }
 
 static void tap(void)
 {
-    lvmock_fire(by_id(lv_screen_active(), "next"), LV_EVENT_CLICKED);
-    lvmock_run_async();
+    lumilang_dump_record_t button;
+    if (!rig_record("next", &button)) return;
+    int32_t x = (button.area.x1 + button.area.x2) / 2, y = (button.area.y1 + button.area.y2) / 2;
+    rig_finger(x, y, true, rig_now() + 20);
+    rig_finger(x, y, false, rig_now() + 50);
+    rig_run(rig_now() + 5);
 }
 
 /* A fresh document: records empty, page 0 from the server. */
 static void fresh(const char *doc)
 {
-    lumilang_report_t rep;
     world();
-    lvmock_defer_async(true);
     listen_events(NULL, on_value);
-    render(doc, "{\"page\":0,\"vol\":5}", &rep);
+    rig_load(doc, "{\"page\":0,\"vol\":5}", &rep);
     emits = 0;
 }
 
@@ -164,8 +163,7 @@ static void the_counter_passes_every_stamp_it_sees_and_a_new_document_starts_the
     unsigned n = lumilang_stamp_emit("page", &o);
     snprintf(got, sizeof got, "counter after 500: %u", n);
     expect("a panel's counter goes past the largest stamp it has seen", n > 500 && n < 520);
-    lumilang_report_t rep;
-    lumilang_load(DOC("g"), "{\"page\":0}", &rep);   /* another document */
+    rig_load(DOC("g"), "{\"page\":0}", &rep);   /* another document */
     bool again = admit("{\"page\":1,\"~o\":\"h\",\"~n\":3}");
     snprintf(got, sizeof got, "a stamp older than the old document's record: %d", again);
     expect("a new document drops the records with its local keys", again);

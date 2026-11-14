@@ -453,7 +453,6 @@
    "lvgl": "a 1-bit board's own fonts and LV_COLOR_FORMAT_I1; a colour board never ships them",
    "eq": "same",
    "parts": [
-    "lumilang_ink.inc",
     "mono_d_title_22.c",
     "mono_d_body_18.c",
     "mono_d_label_14.c",
