@@ -34,8 +34,8 @@
  * prev/current/next carousel is out and a two-wide window is what is left.
  *
  * TWO PANES AND NOT MORE, for a second and independent reason: lumilang.c holds
- * `LUMILANG_SHEETS` (3) containers it has rendered a document into, and the
- * settings sheet is one of them. Two panes leaves exactly one spare. A third
+ * `LUMILANG_SHEETS` (4) containers it has rendered a document into; the settings
+ * sheet and the FPS graph take two. Two panes leave none. A third
  * pane would be refused by lumilang_load_into() with "no sheet slot left"
  * rather than by the pool, and the two bounds happen to agree.
  *
