@@ -51,15 +51,7 @@ PROOF = {
                and {row["name"]: row["scroll"] for row in planes["screen"] if row["name"] in ("outer", "inner")} == {"outer": "y", "inner": "x"}),
 }
 # What records do not dump yet: (page, plane, cause). A listed difference that is gone fails, so the list only shrinks.
-DIFFERENCES = {
-    ("pages_sheet", "top"): "the object build measures the sheet's list by an item-0 template it lays out on the top layer 0 px wide "
-                            "in LVGL's default font, so its window holds 8 items where records hold 7 and its scroll range is "
-                            "124 px, not 172: an object build defect (DEC-264)",
-    ("pages_sheet", "template"): "that 0 px label in LVGL's default colours is the object build's template; records lay item 0 out "
-                                 "as wide as the list (DEC-264)",
-    ("choice-fields", "screen"): "records give the one screen object LVGL's focus for the field record holding it, and an input "
-                                 "record a grab area (it takes a tap), where the field object takes no zone",
-}
+DIFFERENCES = {}
 
 
 def build(records):

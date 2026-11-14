@@ -8,7 +8,6 @@
  *     disp/<id>/up/{announce,device}  retained on connect: what it is, what it is made of (DEV-18, DEV-28)
  *     disp/<id>/up/{health,input,env}  retained every MQTT_LINK_HEALTH_S (DEV-12/UI-90/DEV-32)
  *     disp/<id>/up/fingerprint  retained once per connection (HW-37)
- *     disp/<id>/dn/setup/proof  the setup's screen proof (HW-39)
  *     disp/<ident>/up/probe  echoed back where the broker grants disp/<ident>/, which then is <id> (DEV-35)
  */
 /* @req DEV-35 */
@@ -903,26 +902,7 @@ static void publish_fingerprint(void)
     }
 }
 
-/* The setup's screen proof from Home Assistant; the core validates it. @req HW-39 */
-#define PROOF_MAX 512
 #define POWER_CONFIG_MAX 704   /* power_config.h's POWER_CONFIG_JSON_MAX with room for the stamps a sender adds */
-static void on_proof(const char *leaf, char *msg, size_t n)
-{
-    (void) leaf;
-    char json[PROOF_MAX + 1];
-    if (!msg || n > PROOF_MAX) {
-        ESP_LOGW(TAG, "setup/proof over %d bytes, dropped", PROOF_MAX);
-        heap_caps_free(msg);   /* the subscriber owns what it is handed */
-        return;
-    }
-    memcpy(json, msg, n);
-    json[n] = '\0';
-    heap_caps_free(msg);
-    if (!cap_control_proof(json)) {
-        ESP_LOGW(TAG, "setup/proof refused");
-    }
-}
-
 /* The announce, retained at QoS 1: on every connect, and again when the glass turns (DEV-25). */
 static void publish_announce(void)
 {
@@ -1887,7 +1867,6 @@ static esp_err_t init(void)
         return cfg;
     }
 
-    cap_mqtt_subscribe("setup/proof", PROOF_MAX, on_proof);
     cap_mqtt_subscribe("config/power", POWER_CONFIG_MAX, on_power_config);
     cap_mqtt_subscribe_pieces("brightness", BRIGHTNESS_COMMAND_MAX - 1, on_brightness_piece);   /* @req DEV-47 */
     char *declared = heap_caps_malloc(CAP_CONTROL_OUTPUTS_MAX, MALLOC_CAP_8BIT);   /* a panel with no output subscribes to nothing */
@@ -1961,7 +1940,6 @@ static void stop(void)
     }
     ca_drop();
     drop_identity();
-    cap_mqtt_unsubscribe(on_proof);
     cap_mqtt_unsubscribe(on_power_config);
     cap_mqtt_unsubscribe_pieces(on_brightness_piece);
     cap_mqtt_unsubscribe_pieces(on_output_piece);

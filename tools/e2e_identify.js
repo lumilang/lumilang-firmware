@@ -406,11 +406,8 @@ async function pick({board, library}) {
   await P.clock.advance(10);
   const proof = await fpFinish(P, {state: 'kept', input: 'keys'});
   await settle(P);
-  P.$('fpDigits').value = proof[2];
-  P.click('fpDigitsGo');
-  await settle(P);
   const health = P.requests.filter(request => new URL(request.url).pathname === '/v1/health').length;   // fpflow.js health(): carries nothing
-  return {page: P.requests.length - health, server: running.counted.n - n - health, proof, works: P.$('fpProof').innerHTML.includes('screen works')};
+  return {page: P.requests.length - health, server: running.counted.n - n - health, proof, works: P.$('ssHelp').hidden === false};   // Get help follows the check (WEB-37)
 }
 
 // HW-72, WEB-30: a picked board kept on its glass prints its report (as QEMU printed one); the page posts it to the
