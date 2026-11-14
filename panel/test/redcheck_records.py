@@ -798,6 +798,8 @@ MUTATIONS = {
         ]),
     ],
     "test_lumilang_ease": [
+        ('the sweep holds every scale in 32 bits', 'the sweep holds a reading (its own grid) exactly in 32 bits', [
+            (MATH, '    int32_t whole = from + (span >> 10) * p + (part >> 10);', '    int32_t whole = from + (span >> 10) * p;')]),
         ('the document builds', 'the document builds', [
             (KINDS, '        have->ease = ease_slot_of(value);\n    }\n    return true;',
              '        have->ease = ease_slot_of(value);\n        tree_refused("ease");\n        return false;\n    }\n    return true;')]),
@@ -808,8 +810,8 @@ MUTATIONS = {
             (MOTION, '    if (m.ms) anim_run(s, s_patch_hooks.ease_frame, 0, EASE_SPAN, m, 0);',
              '    if (m.ms) anim_run(s, s_patch_hooks.ease_frame, 0, EASE_SPAN, m, 0);\n    if (m.ms) anim_run(&s->to, NULL, 0, 1, m, 0);')]),
         ('a sweep starts from where the value was', 'a sweep starts from where the value was', [
-            (MOTION, '    s->from = (float) from;',
-             '    s->from = (float) to;\n    (void) from;')]),
+            (MOTION, '    s->from = m.ms ? from : to;',
+             '    s->from = to;\n    (void) from;')]),
         ('a frame moves the reader of its own binding', 'a frame moves the reader of its own binding', [
             (KINDS, '        if (have->ease != fed) continue;',
              '        if (have->ease == fed) continue;')]),
@@ -820,11 +822,11 @@ MUTATIONS = {
             (KINDS, '        if (have->ease != fed) continue;',
              '        if (have->ease != fed) break;')]),
         ('a retarget starts from where the value is, and replaces the sweep', 'a retarget starts from where the value is, and replaces the sweep', [
-            (MOTION, '    double from = ease_now(s);',
-             '    double from = s->to;')]),
+            (MOTION, '    if (to != s->to) ease_go(s, ease_now(s, 0), to, s->shift);',
+             '    if (to != s->to) ease_go(s, s->to, to, s->shift);')]),
         ('and the reader goes on from there', 'and the reader goes on from there', [
-            (MOTION, '    double from = ease_now(s);',
-             '    double from = s->from;')]),
+            (MOTION, '    if (to != s->to) ease_go(s, ease_now(s, 0), to, s->shift);',
+             '    if (to != s->to) ease_go(s, s->from, to, s->shift);')]),
         ('the end of the sweep is the target', 'the end of the sweep is the target', [
             (LUMILANG, '    if (s->p == p) return;',
              '    if (s->p == p || p == EASE_SPAN) return;')]),
