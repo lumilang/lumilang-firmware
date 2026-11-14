@@ -1413,9 +1413,8 @@ static void draw_and_dump(const render_opts_t *o, int w, int h)
     mem_at("drawn");
     bench_report(o);
     if (o->flow_state_id) {
-        lv_obj_t *line = find_by_id(lv_screen_active(), o->flow_state_id);
         uint32_t phase_ms = 0, loop_ms = 0;
-        bool ok = line && lumilang_line_flow_state(line, &phase_ms, &loop_ms);
+        bool ok = lumilang_line_debug_state(o->flow_state_id, &phase_ms, &loop_ms);
         printf("@@FLOW {\"id\":\"%s\",\"ok\":%s,\"phase_ms\":%u,\"loop_ms\":%u}\n",
                o->flow_state_id, ok ? "true" : "false", phase_ms, loop_ms);
     }
