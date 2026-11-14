@@ -17,7 +17,7 @@ group's 255 repeat entries an instance). A dial's numbers are a run of `majors` 
 as floor((ticks - 1) / major_every) + 1, 0 with the numbers off (a repeat count is a literal), a bar's numbers alike;
 a dial's tick run is `steps` instances, ticks - 1, which the sender writes alike: its last tick is never the run's (a
 whole ring's last is its first, a part ring's is drawn on its own), so 255 ticks and their numbers are 254 + 1 entries.
-lumilanglib's lowering and tools/std_specialise.mjs write both. A count no sender can fold (the index of a repeat of
+lumilanglib's resolve writes both (lower.js, specialise.js). A count no sender can fold (the index of a repeat of
 instances, a state key, a param) goes to a twin run instead, `steps_bound` or `majors_bound` instances long, which hides
 what lies past the count; the sender writes the other run's count 0, and resolve sends only the runs a use can show.
 """
