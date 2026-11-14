@@ -1,7 +1,8 @@
 #!/usr/bin/env python3
 """The panel's own screen documents (panel/main/screens) as screenpack packs them: each entry reads back as its file
 minified, every `sys.` verb a document emits is a string panel/main defines, and the board-settings check's document
-says what confirm_pattern.c measures for it. No C literal in panel/main holds a document but the fallbacks below.
+says what confirm_pattern.c measures for it, the navigation bar's height navbar.h's inset and the console's line count
+net_console.c's. No C literal in panel/main holds a document but the fallbacks below.
 
     python3 panel/test/test_builtin_docs.py          run
     python3 panel/test/test_builtin_docs.py --help   this text
@@ -35,7 +36,7 @@ def emitted(value):
 
 
 def macro(source, name):
-    found = re.search(rf'#define {name}\s+("[^"]*"|\d+)', source)
+    found = re.search(rf'#define {name}\s+("[^"]*"|[\d.]+)', source)
     return found.group(1).strip('"') if found else None
 
 
@@ -64,10 +65,33 @@ def confirm_failures(sources):
         yield "confirm: the document's miss count is not screen_confirm.h's CONFIRM_MISSES"
 
 
+def node(value, key, wanted):
+    """The first node in a document whose `key` is `wanted`."""
+    if isinstance(value, list):
+        return next(filter(None, (node(item, key, wanted) for item in value)), None)
+    if isinstance(value, dict):
+        if value.get(key) == wanted:
+            return value
+        return next(filter(None, (node(item, key, wanted) for item in value.values())), None)
+    return None
+
+
+def layer_failures(sources):
+    """The layer documents against the sizes the C beside them counts on."""
+    navigation = json.loads((MAIN / "screens" / "sys_nav.lumi.json").read_text(encoding="utf-8"))
+    inset = float(macro(sources["navbar.h"], "NAVBAR_TARGET_MM")) + 2 * float(macro(sources["navbar.h"], "NAVBAR_PAD_MM"))
+    if (node(navigation, "id", "nav_bar") or {}).get("height") != f"{inset:g}mm":
+        yield f"sys_nav: the bar is not navbar.h's inset of {inset:g}mm"
+    console = json.loads((MAIN / "screens" / "sys_console.lumi.json").read_text(encoding="utf-8"))
+    if (node(console, "id", "sys_lines") or {}).get("max-lines") != int(macro(sources["net_console.c"], "LINES")):
+        yield "sys_console: the strip's max-lines is not net_console.c's LINES"
+
+
 def failures():
     sources = {path.name: path.read_text(encoding="utf-8") for path in MAIN.glob("*.[ch]")}
     yield from entry_failures(sources)
     yield from confirm_failures(sources)
+    yield from layer_failures(sources)
     for name, source in sources.items():
         for literal in re.findall(r'const char\s*\*?\s*(\w+)(?:\[\])?\s*=\s*"\{\\"lumilang\\"', source):
             if literal not in FALLBACKS:

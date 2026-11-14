@@ -1,5 +1,6 @@
 /* The panel's console strip (NET-3) and FPS graph (UI-33) as documents in their named layers, on the records build:
- * what each shows, where, that a press passes through them, that each is loaded once and patched after, and that a screen swap keeps them.
+ * what each shows, where, that a press passes through them, that each is loaded once from the packed screens and patched
+ * after, and that a screen swap keeps them.
  * @req NET-3 @req UI-33 @req UI-162 */
 #include <stdio.h>
 #include <string.h>
@@ -15,8 +16,13 @@ static lumilang_err_t counted_layer_load(const char *name, const char *doc_json,
 }
 
 #define lumilang_layer_load counted_layer_load
+#define TAG builtin_doc_tag   /* each panel file names its own TAG */
+#include "../main/builtin_doc.c"
+#undef TAG
 #include "../main/fps_overlay.c"
 #include "../main/net_console.c"
+#include "lumibundle.c"
+#include "lumibundle_host.c"
 
 static const char *const LAYER_NAMES[] = {"sys_settings", "sys_nav", "sys_overlay", "sys_gesture", "sys_console", "sys_fps"};
 static char s_heard[32];

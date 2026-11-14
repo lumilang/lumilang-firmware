@@ -31,3 +31,11 @@ char *builtin_doc(const char *name)
     free(text);
     return NULL;
 }
+
+lumilang_err_t builtin_layer_load(const char *name, const char *state_json, lumilang_report_t *report)
+{
+    char *text = builtin_doc(name);
+    lumilang_err_t result = text ? lumilang_layer_load(name, text, state_json, report) : LUMILANG_ERR_NO_MEM;
+    free(text);   /* lumilang reads a document's text only while it parses it */
+    return result;
+}
