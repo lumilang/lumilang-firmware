@@ -37,11 +37,32 @@ MOTION, PROPERTY, TREE_DOCUMENT = (ENGINE / name for name in ("lumilang_motion.i
 LINE_DRAW, LINE_GEOM, FLOW = (ENGINE / name for name in ("lumilang_line_draw.inc", "lumilang_line_geom.inc", "lumilang_flow.inc"))
 ROUTE, TREE_ROUTE, TREE_DUMP, TREE_LAYOUT = (ENGINE / name for name in ("lumilang_route.inc", "lumilang_tree_route.inc",
                                                                      "lumilang_tree_dump.inc", "lumilang_tree_layout.inc"))
+TREE_VALUES = ENGINE / "lumilang_tree_values.inc"
 LUMILANG_CC = ROOT / "panel" / "test" / "lumilang_cc.py"   # namecheck: ok the module lumilang_cc.py, by its name
 
 # driver: [(claim, the text its FAIL line carries (a final newline: the line ends there), [(file, old, new), ...])]
 MUTATIONS = {
     "test_lumilang_action": [
+        ('the start of the path is its first point', 'the start of the path is its first point', [
+            (FLOW, '        double fraction = (target - (index ? path->segment[index - 1].end : 0)) / segment->length;',
+             '        double fraction = (target - (index ? path->segment[index - 1].end : -10)) / segment->length;'),
+        ]),
+        ('the end of the path is its last point', 'the end of the path is its last point', [
+            (FLOW, '    uint8_t low = 0, high = (uint8_t) (line->n - 2);',
+             '    uint8_t low = 0, high = (uint8_t) (line->n - 3);'),
+        ]),
+        ('two different names are two different arena slots', 'two different names are two different arena slots, both reachable', [
+            (TREE_VALUES, '    return part || !given || whole >= capacity ? out : given;',
+             '    return part || !given || whole >= capacity || out ? out : given;'),
+        ]),
+        ('the note and the id are one arena slot', 'the note and the id are one arena slot, not two copies', [
+            (TREE_VALUES, '    return part || !given || whole >= capacity ? out : given;',
+             '    return part || !given || whole >= capacity || out ? out : given;'),
+        ]),
+        ('a decoded name already in the arena is returned', 'a decoded name already in the arena is returned, not copied again', [
+            (ACTION, '        if (!strcmp(n->buf + at, s)) return n->buf + at;',
+             '        if (0 && !strcmp(n->buf + at, s)) return n->buf + at;'),
+        ]),
         ('two points is one segment', 'two points is one segment', [
             (LINE_DRAW, '    uint8_t segs = ld->closed ? ld->n : ld->n - 1;',
              '    uint8_t segs = ld->closed ? ld->n : ld->n - 2;'),
@@ -595,6 +616,10 @@ MUTATIONS = {
              "    if (b->level + 1 > LUMINODE_MAX_DEPTH + 1) { b->err = LUMINODE_E_TOO_DEEP; return; }\n")]),
     ],
     "test_lumilang_guard": [
+        ('a percent of a hugging parent is counted', 'a 50% height in a hugging col is a fixed share of the col measured', [
+            (TREE_LAYOUT, '        s_guard.percent_of_content += counts && tree_hugs(parent, axis == 0);',
+             '        s_guard.percent_of_content += counts && tree_hugs(parent, axis == 0) && !counts;'),
+        ]),
         ("an app's five events reach the host, none local", 'a state-bound emit reach the host, none marked local', [
             (REPORT, '    return s_doc_local;\n}',
              '    return true;\n}')]),
@@ -677,6 +702,12 @@ MUTATIONS = {
         ('a camera past its range is held and counted', 'are held at 1000 and 1000, four counted', [
             (SCENE, '        s_guard.camera_held++;\n',
              '')]),
+    ],
+    "test_lumilang_line_points": [
+        ('points land within 1 px of a reference', 'turned, polar and plain points land within 1 px of a reference', [
+            (LINE_GEOM, '    return (int32_t) (value >= 0 ? (value + 32768) >> 16 : -((-value + 32768) >> 16));',
+             '    return (int32_t) (value >= 0 ? (value + 49152) >> 16 : -((-value + 32768) >> 16));'),
+        ]),
     ],
     "test_lumilang_ease": [
         ('the document builds', 'the document builds', [
