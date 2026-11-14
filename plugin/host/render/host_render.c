@@ -1113,7 +1113,7 @@ static int window_moved(const lumilang_virt_t *vt, int *first, int *n)
 }
 
 /* STEP px a frame from FROM to TO, the records and the virtual window sampled after each. */
-static void sweep_walk(void *scroller, const lumilang_virt_t *window, int from, int to, int step, sweep_stat_t *st)
+static void sweep_walk(void *scroller, const lumilang_virt_t *window, int from, int to, int step, sweep_stat_t *stats)
 {
     int last_first = window ? window->real_first : 0, last_n = window ? window->real_n : 0;
     int dir = to >= from ? 1 : -1, px = from;
@@ -1121,13 +1121,13 @@ static void sweep_walk(void *scroller, const lumilang_virt_t *window, int from, 
         px += dir * step;
         if ((to - px) * dir < 0) px = to;
         sweep_step(scroller, px, &window);
-        st->steps++;
+        stats->steps++;
         /* @lv-obj-del RH1 sweep_walk.arm,tree_nodes: lv_obj_get_child_count*2 lv_obj_get_child -> lumilang_tree_records_debug */
         uint32_t records = lumilang_tree_records_debug();
-        if (records > st->records) st->records = records;
-        st->moves += window_moved(window, &last_first, &last_n);
+        if (records > stats->records) stats->records = records;
+        stats->moves += window_moved(window, &last_first, &last_n);
         if (s_ph_hash)   /* --phases-hash: every step's whole panel folded in */
-            for (size_t i = 0, k = (size_t) s_w * s_h * 3; i < k; i++) st->fnv = (st->fnv ^ s_rgb[i]) * 1099511628211ULL;
+            for (size_t byte = 0, bytes = (size_t) s_w * s_h * 3; byte < bytes; byte++) stats->fnv = (stats->fnv ^ s_rgb[byte]) * 1099511628211ULL;
     }
 }
 
