@@ -37,7 +37,8 @@ SITE_STEP = "The LumiLang documentation site"
 MAKE_LANE = ("Probe console steps", "Probe records against the golden records", "Detect my board end to end on the host probe")   # all make into probe/test/host/build
 RECORDS_LANE = ("The records build the records drivers share is compiled once", "What an expression compiles to, with LVGL faked away",
                 "A state change, a repeat and a text field behave as written on the records build",
-                "A component instance's scope is the one it is written out in", "A document reads the global state it declares, and nothing else moves it")   # one lumilang_cc cache per job
+                "A component instance's scope is the one it is written out in", "A document reads the global state it declares, and nothing else moves it",
+                "A shapes group is one widget and repaints per child")   # one lumilang_cc cache per job
 PINNED = {"os-e2e": dict.fromkeys(RECORDS_LANE, 1),
           "logic": {SITE_STEP: 1, "The lumilang-tools packages pack, and each command runs from its tarball via npx": 1,
                     "Probe records against the golden records": 1, "Probe console steps": 2, "Detect my board end to end on the host probe": 3}}   # the make lane in three parts; the site's upload reads docs/dist
