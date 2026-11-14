@@ -108,7 +108,7 @@ FASTPATH = os.environ.get("LUMILANG_FASTPATH_DIR")
 # takes luminode only if that checkout has it.
 def _luminode(d):
     d = Path(d)
-    return [d / "luminode.c", d / "generated" / "lumilang_words.c",
+    return [d / "luminode.c", d / "luminode_merge.c", d / "generated" / "lumilang_words.c",
             d / "generated" / "lumilang_value.c", ROOT / "lumilang" / "ports" / "host" / "lumilang_port_host.c"]
 
 
