@@ -4,10 +4,11 @@
  *     python3 panel/test/test_lumilang_input.py
  *
  * The keys are driven by role (lumilang_focus_key), the path a keypad board takes and one that needs no pointer:
- * the first key shows the ring on the first key of the page, act types the key under the ring.
+ * the first key shows the ring on the first key of the page, act types the key under the ring. On the records build a
+ * finger opens a field and holds a stepper, and the glass is read off the dump rows.
  */
-#include "lumilang_test_util.h"
-#include "lumilang_dump.h"
+#include "lumilang_records_rig.h"
+#include "lumilang_input.h"
 #include "lumilang_keyboard_math.h"   /* the number parse, pure */
 
 static char got[1024];
@@ -41,11 +42,32 @@ static void on_event(const lumilang_event_t *event)
     "{\"lumilang\":1,\"id\":\"t\",\"root\":{\"type\":\"col\",\"children\":[" \
     "{\"type\":\"input\",\"id\":\"f\",\"kind\":\"" kind "\"" more ",\"on\":{\"submit\":\"f.set\"}}]}}"
 
+/* The field's text as the glass shows it: its value, its bullets or its placeholder; "" when it shows none. */
 static const char *shown(void)
 {
-    static char out[260];
-    const char *text = lumilang_input_text(by_id(lv_screen_active(), "f"), out, sizeof out);
-    return text ? text : "(no field)";
+    lumilang_dump_record_t field;
+    if (!rig_record("f", &field)) return "(no field)";
+    const char *text = rig_text("f");
+    return strcmp(text, "(none)") ? text : "";
+}
+
+static void render(const char *doc, const char *state, lumilang_report_t *report)
+{
+    rig_load(doc, state, report);
+}
+
+/* A state patch, then a frame. */
+static void patch(const char *state)
+{
+    lumilang_patch(state, &rep);
+    rig_run(rig_now() + 5);
+}
+
+/* A tap on the record `id` at `share` thousandths of its width, along its middle. */
+static void tap_on(const char *id, int32_t share)
+{
+    lumilang_dump_record_t row;
+    if (rig_record(id, &row)) rig_tap(row.area.x1 + (row.area.x2 - row.area.x1) * share / 1000, (row.area.y1 + row.area.y2) / 2);
 }
 
 static void key(lumilang_key_role_t role, int times)
@@ -56,7 +78,7 @@ static void key(lumilang_key_role_t role, int times)
 /* Open the field's keyboard and show the ring on its first key. */
 static void open_keys(void)
 {
-    lvmock_fire(by_id(lv_screen_active(), "f"), LV_EVENT_CLICKED);
+    tap_on("f", 500);
     key(LUMILANG_KEY_NEXT, 1);
 }
 
@@ -72,7 +94,7 @@ static void test_text(void)
     key(LUMILANG_KEY_ACT, 1);                       /* q */
     snprintf(got, sizeof got, "shows '%s'", shown());
     expect("q typed", !strcmp(shown(), "Abq"));
-    lumilang_patch("{\"name\":\"Server\"}", &rep);
+    patch("{\"name\":\"Server\"}");
     snprintf(got, sizeof got, "shows '%s'", shown());
     expect("a server change waits while someone types", !strcmp(shown(), "Abq"));
     key(LUMILANG_KEY_RIGHT, 1);
@@ -85,7 +107,7 @@ static void test_text(void)
     expect("one report with the text", s_texts == 1 && !strcmp(s_text, "Abqw") && !strcmp(s_verb, "f.set")
            && !strcmp(s_from, "f") && !s_secret);
     expect("the keyboard closes", !lumilang_keyboard_open());
-    lumilang_patch("{\"name\":\"Ser\\u0001ver\"}", &rep);
+    patch("{\"name\":\"Ser\\u0001ver\"}");
     snprintf(got, sizeof got, "shows '%s'", shown());
     expect("after enter the server's value shows again, a control character removed", !strcmp(shown(), "Serv"));
     passed();
@@ -147,31 +169,16 @@ static void test_language(void)
     passed();
 }
 
-static lv_obj_t *keyboard_sheet(void)
-{
-    lv_obj_t *top = lv_layer_top(), *sheet = NULL;
-    for (uint32_t index = 0; !sheet && index < lv_obj_get_child_count(top); index++)
-        sheet = by_id(lv_obj_get_child(top, index), "sys_kb.sheet");
-    return sheet;
-}
-
+/* The keyboard up: its keys on the records sheet. */
 static int keyboard_keys(void)
 {
-    return lumilang_keyboard_keys(keyboard_sheet());
-}
-
-/* The width of key `index` on the sheet, in px. */
-static int32_t key_width(int index)
-{
-    lv_area_t area = { 0 };
-    char name[32];
-    return lumilang_keyboard_key(keyboard_sheet(), index, &area, name) ? lv_area_get_width(&area) : 0;
+    return lumilang_keyboard_keys(NULL);
 }
 
 static void test_compact(void)
 {
     start("a 49 mm wide panel types on a multi-tap pad");
-    lvmock_boot(320, 240);
+    rig_boot(320, 240);
     lumilang_set_dpi(167);
     render(FIELD("text", ""), NULL, &rep);
     open_keys();
@@ -184,7 +191,7 @@ static void test_compact(void)
     snprintf(got, sizeof got, "shows '%s'", shown());
     expect("two taps on abc are b, another key starts a new letter", !strcmp(shown(), "bd"));
     lumilang_focus_back();
-    lvmock_boot(480, 480);
+    rig_boot(480, 480);
     lumilang_set_dpi(170);
     render(FIELD("text", ""), NULL, &rep);
     open_keys();
@@ -197,38 +204,36 @@ static void test_compact(void)
 static void test_rebuild(void)
 {
     start("a rebuild under the keyboard keeps the typing; a document without the field closes it");
-    lvmock_defer_async(true);
     render(FIELD("text", ""), NULL, &rep);
     open_keys();
     key(LUMILANG_KEY_ACT, 2);
     render(FIELD("text", ",\"placeholder\":\"new\""), NULL, &rep);   /* new text: the document is built again */
-    lvmock_run_async();
+    rig_run(rig_now() + 5);
     snprintf(got, sizeof got, "shows '%s', keyboard %d", shown(), lumilang_keyboard_open());
     expect("the typing carried over, the keyboard still up", !strcmp(shown(), "qq") && lumilang_keyboard_open());
     key(LUMILANG_KEY_ACT, 1);
     snprintf(got, sizeof got, "shows '%s'", shown());
     expect("the keys type into the rebuilt field", !strcmp(shown(), "qqq"));
     render("{\"lumilang\":1,\"id\":\"t\",\"root\":{\"type\":\"label\",\"text\":\"gone\"}}", NULL, &rep);
-    lvmock_run_async();
+    rig_run(rig_now() + 5);
     expect("no field to type into: the keyboard closed", !lumilang_keyboard_open());
-    lvmock_defer_async(false);
     passed();
 }
 
 static void test_submit_set(void)
 {
     start("enter's `set` hides the field it came from: the keyboard closes, nothing is left");
-    lvmock_defer_async(true);
     render("{\"lumilang\":1,\"id\":\"t\",\"root\":{\"type\":\"col\",\"children\":[{\"type\":\"input\",\"id\":\"f\","
            "\"hidden\":\"{open == 0}\",\"on\":{\"submit\":{\"set\":{\"open\":0}}}}]}}", "{\"open\":1}", &rep);
     open_keys();
     key(LUMILANG_KEY_ACT, 1);
     key(LUMILANG_KEY_PREV, 1);                       /* wraps to enter */
     key(LUMILANG_KEY_ACT, 1);
-    lvmock_run_async();
-    snprintf(got, sizeof got, "keyboard %d, field %p", lumilang_keyboard_open(), (void *) by_id(lv_screen_active(), "f"));
-    expect("the field is gone and so is the keyboard", !lumilang_keyboard_open() && !by_id(lv_screen_active(), "f"));
-    lvmock_defer_async(false);
+    rig_run(rig_now() + 5);
+    lumilang_dump_record_t field;
+    bool shown_field = rig_record("f", &field);
+    snprintf(got, sizeof got, "keyboard %d, field shown %d", lumilang_keyboard_open(), shown_field);
+    expect("the field is gone and so is the keyboard", !lumilang_keyboard_open() && !shown_field);
     passed();
 }
 
@@ -242,8 +247,8 @@ static void test_number(void)
     open_keys();                                  /* 1 2 3 delete / 4 5 6 sign / 7 8 9 . / 0 enter */
     snprintf(got, sizeof got, "%d keys", keyboard_keys());
     expect("the pad has its sign and point keys", keyboard_keys() == 14);
-    snprintf(got, sizeof got, "key 1 is %d px, 0 is %d px", (int) key_width(0), (int) key_width(12));
-    expect("four columns across 480 px: a digit over 100 px, the 0 three of them", key_width(0) > 100 && key_width(12) > 3 * 100);
+    snprintf(got, sizeof got, "key 1 is %d px, 0 is %d px", (int) rig_key_width(0), (int) rig_key_width(12));
+    expect("four columns across 480 px: a digit over 100 px, the 0 three of them", rig_key_width(0) > 100 && rig_key_width(12) > 3 * 100);
     key(LUMILANG_KEY_ACT, 1);                        /* 1: a second place */
     key(LUMILANG_KEY_NEXT, 3);
     key(LUMILANG_KEY_ACT, 1);                        /* delete */
@@ -301,10 +306,10 @@ static void test_select(void)
     snprintf(got, sizeof got, "%d text(s) '%s', keyboard %d, shows '%s'", s_texts, s_text, lumilang_keyboard_open(), shown());
     expect("the value reported once as text, the list closed", s_texts == 1 && !strcmp(s_text, "off") && !lumilang_keyboard_open()
            && !strcmp(shown(), "off"));
-    lumilang_patch("{\"m\":\"cool\"}", &rep);
+    patch("{\"m\":\"cool\"}");
     snprintf(got, sizeof got, "shows '%s'", shown());
     expect("the server's next value shows", !strcmp(shown(), "Cool"));
-    lumilang_patch("{\"m\":\"auto\"}", &rep);
+    patch("{\"m\":\"auto\"}");
     snprintf(got, sizeof got, "shows '%s'", shown());
     expect("a value no option has shows nothing chosen", !strcmp(shown(), ""));
     passed();
@@ -315,7 +320,7 @@ static void test_segmented(void)
     start("a segmented field picks in place, with no list, and reports at once (UI-109)");
     s_texts = 0;
     render(FIELD("segmented", MODES ",\"value\":\"heat\""), NULL, &rep);
-    lvmock_fire(by_id(lv_screen_active(), "f"), LV_EVENT_CLICKED);   /* no pointer: a key's act takes the next one */
+    tap_on("f", 833);                             /* a finger on the third segment */
     snprintf(got, sizeof got, "%d text(s) '%s', keyboard %d, shows '%s'", s_texts, s_text, lumilang_keyboard_open(), shown());
     expect("cool reported, no keyboard", s_texts == 1 && !strcmp(s_text, "cool") && !lumilang_keyboard_open() && !strcmp(shown(), "Cool"));
     passed();
@@ -394,37 +399,33 @@ static void test_back(void)
 
 static const char *value_shown(void)
 {
-    return lv_label_get_text(by_id(lv_screen_active(), "v"));
+    return rig_text("v");
 }
 
-/* Hold `up` for `ms`, LVGL's repeat every 100 ms from the long press at 400 ms, then let go. */
-static void hold_up(uint32_t start, uint32_t ms)
+/* A finger on `up` for `ms`, read every 20 ms as a touch panel does, then let go. */
+static void hold_up(uint32_t ms)
 {
-    lv_obj_t *up = by_id(lv_screen_active(), "up");
-    lvmock_tick(start);
-    lvmock_fire(up, LV_EVENT_PRESSED);
-    for (uint32_t at = 500; at <= ms; at += 100) {
-        lvmock_tick(start + at);
-        lvmock_fire(up, LV_EVENT_LONG_PRESSED_REPEAT);
-    }
-    lvmock_fire(up, LV_EVENT_CLICKED);
-    lvmock_run_async();
+    lumilang_dump_record_t up;
+    if (!rig_record("up", &up)) return;
+    int32_t x = (up.area.x1 + up.area.x2) / 2, y = (up.area.y1 + up.area.y2) / 2;
+    uint32_t down = rig_now() + 20;
+    for (uint32_t at = down; at <= down + ms; at += 20) rig_finger(x, y, true, at);
+    rig_finger(x, y, false, rig_now() + 20);
+    rig_run(rig_now() + 5);
 }
 
 static void test_repeat(void)
 {
     start("a held stepper runs every 200 ms, its release is no extra tap, and a run stops at 50 (UI-108)");
     render(STEPPER, "{\"t\":0}", &rep);
-    hold_up(1000, 1300);                          /* repeats at 500..1300 ms: through at 500, 700, 900, 1100, 1300 */
+    hold_up(1300);                                /* repeats at 500..1300 ms: through at 500, 700, 900, 1100, 1300 */
     snprintf(got, sizeof got, "shows '%s'", value_shown());
     expect("five steps in 1.3 s, none for the release", !strcmp(value_shown(), "5"));
-    lvmock_tick(5000);
-    lvmock_fire(by_id(lv_screen_active(), "up"), LV_EVENT_PRESSED);
-    lvmock_fire(by_id(lv_screen_active(), "up"), LV_EVENT_CLICKED);
-    lvmock_run_async();
+    rig_run(rig_now() + 1000);
+    tap_on("up", 500);
     snprintf(got, sizeof got, "shows '%s'", value_shown());
     expect("a short press is one tap", !strcmp(value_shown(), "6"));
-    hold_up(10000, 20500);                        /* 100 steps' worth of holding */
+    hold_up(10500);                               /* 100 steps' worth of holding */
     snprintf(got, sizeof got, "shows '%s'", value_shown());
     expect("the run stops at 50 steps", !strcmp(value_shown(), "56"));
     passed();
@@ -433,10 +434,9 @@ static void test_repeat(void)
 static void setup(void)
 {
     world();
-    lvmock_boot(480, 480);
+    rig_boot(480, 480);
     lumilang_set_dpi(170);
     lumilang_on_event(on_event);
-    (void) rebuilt;
 }
 
 RUN_ALL(setup, test_back, test_repeat, test_text, test_pin, test_password, test_language, test_compact, test_rebuild, test_submit_set,
