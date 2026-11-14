@@ -8,7 +8,7 @@
 #include <math.h>
 #include <stdlib.h>
 
-#include "lumilang_test_util.h"
+#include "lumilang_records_rig.h"
 #include "luminode.h"
 
 #define BOX_W 200
@@ -58,41 +58,39 @@ static bool line_holds(double turn, bool polar, bool packed, uint32_t seed, char
     int at = snprintf(doc, sizeof doc,
                       "{\"lumilang\":1,\"root\":{\"type\":\"line\",\"id\":\"ln\",\"width\":%d,\"height\":%d,"
                       "\"rotate\":%.4f,\"points\":[", BOX_W, BOX_H, turn);
-    for (int k = 0; k < POINTS; k++) {
+    for (int point = 0; point < POINTS; point++) {
         seed = seed * 1664525u + 1013904223u;
-        a[k] = polar ? (seed >> 8) % 5001u / 100.0 : (seed >> 8) % 10001u / 100.0;
+        a[point] = polar ? (seed >> 8) % 5001u / 100.0 : (seed >> 8) % 10001u / 100.0;
         seed = seed * 1664525u + 1013904223u;
-        b[k] = polar ? (seed >> 8) % 360001u / 1000.0 - 180.0 : (seed >> 8) % 10001u / 100.0;
+        b[point] = polar ? (seed >> 8) % 360001u / 1000.0 - 180.0 : (seed >> 8) % 10001u / 100.0;
         const char *form = polar ? "%s{\"radius\":%.2f,\"angle\":%.3f}" : "%s[%.2f,%.2f]";
-        at += snprintf(doc + at, sizeof doc - (size_t) at, form, k ? "," : "", a[k], b[k]);
+        at += snprintf(doc + at, sizeof doc - (size_t) at, form, point ? "," : "", a[point], b[point]);
     }
     snprintf(doc + at, sizeof doc - (size_t) at, "]}}");
     luminode_pack_points = packed;
     lumilang_report_t report;
-    (void) render(doc, NULL, &report);
+    esp_err_t built = lumilang_load(doc, NULL, &report);
     luminode_pack_points = false;
-    lv_obj_t *line = by_id(lv_screen_active(), "ln");
-    if (!line) {
+    rig_run(rig_now() + 5);
+    int32_t drawn[2 * POINTS];
+    int held = built == ESP_OK ? lumilang_line_debug_points("ln", drawn, POINTS) : -1;
+    if (held < 0) {
         snprintf(why, size, "the line did not build: %.80s", doc);
         return false;
     }
-    lvmock_fire_draw(line);
-    if (lvmock_line_draws() != POINTS - 1) {
-        snprintf(why, size, "%d segments drawn, not %d", lvmock_line_draws(), POINTS - 1);
+    if (held - 1 != POINTS - 1) {   /* an open line draws a segment between each two points it holds */
+        snprintf(why, size, "%d segments drawn, not %d", held - 1, POINTS - 1);
         return false;
     }
-    for (int k = 0; k < POINTS; k++) {
-        const lv_draw_line_dsc_t *segment = lvmock_line_draw(k < POINTS - 1 ? k : k - 1);
-        lv_point_precise_t got = k < POINTS - 1 ? segment->p1 : segment->p2;
-        if (!point_holds((long) got.x, (long) got.y, reference(a[k], b[k], polar, turn), why, size)) return false;
-    }
+    for (int point = 0; point < POINTS; point++)
+        if (!point_holds(drawn[2 * point], drawn[2 * point + 1], reference(a[point], b[point], polar, turn), why, size))
+            return false;
     return true;
 }
 
 static void points_land_within_a_pixel(void)
 {
     world();
-    (void) rebuilt;   /* the harness's, unused here */
     char why[160] = "";
     bool held = true;
     uint32_t seed = 0x3409u;
@@ -103,9 +101,7 @@ static void points_land_within_a_pixel(void)
             && line_holds(turn, false, false, seed, why, sizeof why)
             && line_holds(turn, false, true, seed, why, sizeof why);
     }
-    start("turned, polar and plain points land within 1 px of a reference, 1 px only at a tie");
-    if (!held) broke("%s", why);
-    else passed();
+    check("turned, polar and plain points land within 1 px of a reference, 1 px only at a tie", held, why);
     printf("        %ld points, %ld a pixel off at a tie\n", s_points, s_off_by_one);
 }
 
