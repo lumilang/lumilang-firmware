@@ -26,7 +26,7 @@ DOC = {"lumilang": 1, "id": "sk", "root": {"type": "col", "width": "fill", "heig
     {"type": "col", "width": "fill", "height": "hug", "each": {"$": "rows", "limit": 3}, "children": [ROW]},
     {"type": "line", "width": "fill", "height": "fill", "poc-trend": {"value": {"$": "v"}, "min": 0, "max": 100}}]}}
 BASE = {"v": 40, "rows": [{"area": "Hall"}, {"area": "Garden"}], **{f"t{label}": label for label in range(12)}}
-WANT = 24   # the records whose key shares no bucket with `note` (13 of them), passed over by each of the two patches
+WANT = 28   # records whose key shares none of the 30 hashed buckets with `note` (14), passed over by both patches
 TINTS = {"lumilang": 1, "id": "st", "root": {"type": "col", "width": "fill", "height": "fill", "children": [
     {"type": "label", "text": read("note")},
     *({"type": "image", "src": "play", "alt": "Icon", "tint": read(key)} for key in ("hue", "unset"))]}}
