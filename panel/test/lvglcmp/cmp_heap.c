@@ -43,8 +43,15 @@ void  *__real_calloc(size_t n, size_t m);
 
 typedef struct { size_t size; size_t guard; } hdr_t;
 #define GUARD ((size_t) 0x6c76676c636d7000ull)   /* "lvglcmp\0" */
+#define LUMILANG ((size_t) 1)   /* in the guard's free low bit: a block lumilang_port_realloc() handed out */
 
-static cmp_heap_t s_h;
+static cmp_heap_t s_h, s_lumilang;
+
+/* Whether this file handed `h` out, LumiLang's or not. */
+static int ours(const hdr_t *h)
+{
+    return (h->guard & ~LUMILANG) == GUARD;
+}
 
 /* The one request a test has refused (cmp_heap_fail_nth). */
 static long s_asks, s_fail_nth;
@@ -54,11 +61,11 @@ static int refused(void)
     return ++s_asks == s_fail_nth;
 }
 
-static void took(size_t n)
+static void took(cmp_heap_t *account, size_t n)
 {
-    s_h.live += n;
-    s_h.calls++;
-    if (s_h.live > s_h.peak) s_h.peak = s_h.live;
+    account->live += n;
+    account->calls++;
+    if (account->live > account->peak) account->peak = account->live;
 }
 
 static size_t s_fail_at;   /* 0, or refuse every allocation this size or larger */
@@ -75,7 +82,7 @@ void *__wrap_malloc(size_t n)
     if (!h) return NULL;
     h->size = n;
     h->guard = GUARD;
-    took(n);
+    took(&s_h, n);
     return (void *) (h + 1);
 }
 
@@ -89,7 +96,7 @@ void *__wrap_calloc(size_t n, size_t m)
     memset(h + 1, 0, want);
     h->size = want;
     h->guard = GUARD;
-    took(want);
+    took(&s_h, want);
     return (void *) (h + 1);
 }
 
@@ -101,8 +108,9 @@ void __wrap_free(void *p)
      * from an unwrapped translation unit - is passed straight through rather
      * than decremented, because subtracting a size read out of somebody
      * else's memory is how an accounting bug becomes a crash. */
-    if (h->guard != GUARD) { __real_free(p); return; }
+    if (!ours(h)) { __real_free(p); return; }
     s_h.live -= h->size;
+    if (h->guard & LUMILANG) s_lumilang.live -= h->size;
     h->guard = 0;
     __real_free(h);
 }
@@ -111,17 +119,32 @@ void *__wrap_realloc(void *p, size_t n)
 {
     if (!p) return __wrap_malloc(n);
     hdr_t *h = (hdr_t *) p - 1;
-    if (h->guard != GUARD) return __real_realloc(p, n);
+    if (!ours(h)) return __real_realloc(p, n);
     if (n > SIZE_MAX - sizeof(hdr_t)) return NULL;
-    size_t was = h->size;
+    size_t was = h->size, guard = h->guard;
     if (n > was && refused()) return NULL;
     hdr_t *nh = __real_realloc(h, sizeof(hdr_t) + n);
     if (!nh) return NULL;
     nh->size = n;
-    nh->guard = GUARD;
+    nh->guard = guard;
     s_h.live -= was;
-    took(n);
+    took(&s_h, n);
+    if (guard & LUMILANG) {
+        s_lumilang.live -= was;
+        took(&s_lumilang, n);
+    }
     return (void *) (nh + 1);
+}
+
+void *cmp_heap_lumilang_realloc(void *p, size_t n)
+{
+    void *t = __wrap_realloc(p, n);
+    hdr_t *h = t ? (hdr_t *) t - 1 : NULL;
+    if (h && ours(h) && !(h->guard & LUMILANG)) {
+        h->guard |= LUMILANG;
+        took(&s_lumilang, n);
+    }
+    return t;
 }
 
 /* strdup is a libc function that returns a malloc'd block; wrapped so that
@@ -148,7 +171,13 @@ void *cmp_heap_untracked_zeroed(size_t n, size_t m)
 
 void cmp_heap_read(cmp_heap_t *out) { *out = s_h; }
 
-void cmp_heap_mark(void) { s_h.peak = s_h.live; }
+void cmp_heap_read_lumilang(cmp_heap_t *out) { *out = s_lumilang; }
+
+void cmp_heap_mark(void)
+{
+    s_h.peak = s_h.live;
+    s_lumilang.peak = s_lumilang.live;
+}
 
 long cmp_heap_fail_nth(long n)
 {

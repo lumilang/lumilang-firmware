@@ -21,9 +21,8 @@ owns it, not its wire format.
 | `ALIVE` | `@@HERE` — a bare connectivity echo, no plugin required. Was `PING`/`@@PONG` until `@req LAB-16`: that name collided with net-scan's own registered `PING <ip>` (a real network probe) and, matched before `cap_control_dispatch()` ever ran, made net-scan's verb permanently unreachable whenever both were composed. Renamed so the two no longer share a name — `PING <ip>` now reaches net-scan below |
 | `TAP`/`DOWN`/`MOVE`/`UP`/`SWIPE` | inject a stroke that owns the pointer until LVGL has read its release, whatever the touch controller says (`ctrl_stroke.c`, `LAB-23`); `@@TAPEND press=1 release=1` follows the read; at most 6 queued, else `@@ERR stroke queue full` |
 | `NEXTAPP` | hand the screen to the next app in the composed set |
-| `RECYCLER` | open the swipe strip (`UI-23`) |
-| `TREE` | dump the widget tree on screen, with tap coordinates |
-| `SCROLLTO`/`SCROLL` | scroll a named widget into view, or by a pixel amount |
+| `TREE` | dump the node tree on screen, with tap coordinates |
+| `SCROLLTO`/`SCROLL` | scroll a node, by its id on the screen or a sheet, into view, or a scroller to a pixel offset |
 | `PLUGLIST` | every plugin in this set plus what PluginFS holds beyond it, running or not |
 | `PLUGSTART <id>`/`PLUGSTOP <id>` | start or stop one plugin without reflashing (`PLG-37`) |
 | `PLUGRM <id>` | remove a plugin PluginFS holds (`PLG-12`) |
@@ -45,7 +44,7 @@ owns it, not its wire format.
 | `CRASH fault\|abort\|overflow\|twdt` | reset the panel on purpose, to prove the fault report (`DEV-21`; `PANEL_CRASH_TEST` builds only, registered through `cap_control`) |
 | `WDOG hang\|spin\|state\|lapse <ms>\|fire` | stop the display loop (blocked, busy), read the watchdogs, shorten the control period, run the stall's expiry path (`DEV-27`, `DEV-41`; `PANEL_CRASH_TEST` builds only) |
 
-Control (`DEV-41`): the first of `TAP`, `DOWN`, `MOVE`, `UP`, `SWIPE`, `NEXTAPP`, `RECYCLER`, `TREE`, `SCROLL`, `SCROLLTO`, `PLUGSTART`, `PLUGSTOP`, `FOLLOW HOLD` or a `dn/ota` message starts a five-minute period that each further one restarts; the panel restarts when it lapses (cause `agent control lapsed`), and `FOLLOW RELEASE` ends it. Queries and plugin verbs never count (`panel/main/control_lapse.c`).
+Control (`DEV-41`): the first of `TAP`, `DOWN`, `MOVE`, `UP`, `SWIPE`, `NEXTAPP`, `TREE`, `SCROLL`, `SCROLLTO`, `PLUGSTART`, `PLUGSTOP`, `FOLLOW HOLD` or a `dn/ota` message starts a five-minute period that each further one restarts; the panel restarts when it lapses (cause `agent control lapsed`), and `FOLLOW RELEASE` ends it. Queries and plugin verbs never count (`panel/main/control_lapse.c`).
 
 ## Bench only (`panel/main/sim_control.c`, `PANEL_SIM` builds)
 

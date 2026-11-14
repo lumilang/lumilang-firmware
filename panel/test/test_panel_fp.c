@@ -13,8 +13,6 @@
 
 static uint64_t s_touched;
 
-void panel_proof_start(void) {}   /* panel_lumip_start()'s other half, not under test here */
-
 static void touch(int g)
 {
     if (g >= 0 && g < 64) {

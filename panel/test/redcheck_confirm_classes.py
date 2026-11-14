@@ -67,7 +67,7 @@ COMMANDS = [
     "../../components/board_io/board_io_orient.c ../../components/board_io/board_io_power.c ../main/wake_line.c ../main/hex_text.c ../../components/board_io/board_io_wake.c "
     "../../components/board_io/board_io_out.c ../../components/board_io/board_io_part.c "
     "../../$H/fakes/fake_cap_keep.c ../../$H/platform/fake_uart.c ../../$H/core/host_shim.c ../../$H/core/host_tasks.c "
-    "../../$F/bfp_core.c ../../$F/bfp_proof.c -I../../$H/shim -I../../$H/core -I../../$H/fakes -I../../$H/platform -I../main "
+    "../../$F/bfp_core.c -I../../$H/shim -I../../$H/core -I../../$H/fakes -I../../$H/platform -I../main "
     "-I../../$F/include -I../../components/board_io/include -I../components/plug/include -I../../plugin/caps/cap_keep/include "
     "&& /tmp/redcheck_setup_door",
 ]

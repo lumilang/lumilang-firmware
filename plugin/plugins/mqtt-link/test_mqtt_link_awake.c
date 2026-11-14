@@ -26,9 +26,9 @@ int main(void)
     hp_check(cap_control_sleep_kind() == CAP_CONTROL_SLEEP_NONE, "the core says it never sleeps");
     hp_check(!fake_mqtt_keeps_session(), "so the session starts clean");
     fake_mqtt_connect();
-    char proof[96];
-    snprintf(proof, sizeof proof, "disp/%s/dn/setup/proof", cap_mqtt_id());
-    hp_eq_int(fake_mqtt_subscribe_qos(proof), 1, "and subscriptions are QoS 1");
+    char subscribed[96];
+    snprintf(subscribed, sizeof subscribed, "disp/%s/dn/config/power", cap_mqtt_id());
+    hp_eq_int(fake_mqtt_subscribe_qos(subscribed), 1, "and subscriptions are QoS 1");
     char announce[96];
     snprintf(announce, sizeof announce, "disp/%s/up/announce", cap_mqtt_id());
     hp_check(fake_mqtt_published(announce, NULL, NULL) != NULL, "and the announce goes out");

@@ -275,7 +275,7 @@ const char *cap_control_caps(void)
     return ctrl_caps();
 }
 
-/* The panel's fingerprint record and its screen proof; weak like ctrl_health(). @req HW-37 @req HW-39 */
+/* The panel's fingerprint record; weak like ctrl_health(). @req HW-37 */
 __attribute__((weak)) const char *ctrl_fingerprint(void)
 {
     return NULL;
@@ -284,17 +284,6 @@ __attribute__((weak)) const char *ctrl_fingerprint(void)
 const char *cap_control_fingerprint(void)
 {
     return ctrl_fingerprint();
-}
-
-__attribute__((weak)) bool ctrl_proof(const char *json)
-{
-    (void) json;
-    return false;
-}
-
-bool cap_control_proof(const char *json)
-{
-    return json && ctrl_proof(json);
 }
 
 /* The core's sleep, when it has one. Weak like the rest: an image that never sleeps answers as below. @req PWR-2 */
