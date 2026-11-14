@@ -93,6 +93,7 @@ SHAPES_RUN_DRAW_LAST_FRAMED = [(SHAPES, '        for (uint32_t instance = from; 
 SHAPES_STEP_X_PLUS_ONE = [(SHAPES, '    int32_t dx = places ? places[2u * at] : (int32_t) instance * table->step_x;', '    int32_t dx = places ? places[2u * at] : (int32_t) instance * (table->step_x + 1);'), (SHAPES, '    int32_t dx = (int32_t) instance * table->step_x, dy', '    int32_t dx = (int32_t) instance * (table->step_x + 1), dy')]
 SHAPES_STROKES_WIDE_NEVER = [(SHAPES, 'static bool strokes_wide(ctx_t *context, lumiv_t node)\n{', 'static bool strokes_wide(ctx_t *context, lumiv_t node)\n{\n    if (lumiv_ok(node)) return false;')]
 SHAPES_VIS_IGNORES_HIDDEN = [(SHAPES, '    sh->vis = !sh->hidden && (sh->ld ?', '    sh->vis = (sh->ld ?')]
+SHAPES_FILL_TOKEN_SHIFTED = [(SHAPES, '        p->bg = token_of(v);\n        p->bg_opa = LV_OPA_COVER;\n        shape_hairline(', '        p->bg = token_of(v);\n        p->bg.red ^= 0x10;\n        p->bg_opa = LV_OPA_COVER;\n        shape_hairline(')]
 SHAPES_CAP_TIGHT = (SHAPES, '    if (n > LUMILANG_SHAPES_MAX) {\n', '    if (n >= LUMILANG_SHAPES_MAX) {\n')
 SHAPES_CAP_LOOSE = (SHAPES, '    if (n > LUMILANG_SHAPES_MAX) {\n', '    if (n > LUMILANG_SHAPES_MAX + 1) {\n')
 MUTATIONS = {
@@ -1047,7 +1048,7 @@ MUTATIONS = {
         ('and between them the areas still cover every', 'and between them the areas still cover every relit cell\n', SHAPES_DIRTY_FULL_DROPS),
         ("a box's expr class in a bindingless repeat", "a box's expr class in a bindingless repeat is re-read per instance: cells 1..3 go dim, one lit cell left\n", SHAPES_PATCH_INSTANCE_ZERO),
         ('and is not drawn: the static box alone', 'and is not drawn: the static box alone\n', SHAPES_VIS_IGNORES_HIDDEN),
-        ("both boxes are drawn in the new theme's", "both boxes are drawn in the new theme's `ok`\n", SHAPES_RANGE_DRAWS_LAST),
+        ("both boxes are drawn in the new theme's", "both boxes are drawn in the new theme's `ok`\n", SHAPES_FILL_TOKEN_SHIFTED),
         ('five instances, each at its own i', 'five instances, each at its own i\n', SHAPES_AT_INDEX_ZERO),
         ('a box 70,000 px high covers the group,', 'a box 70,000 px high covers the group, not a 16-bit remainder of it\n', SHAPES_PATCH_AS_FRAME),
         ('defaults stated or not, the same three boxes', 'defaults stated or not, the same three boxes\n', SHAPES_PERCENT_SHORT),
