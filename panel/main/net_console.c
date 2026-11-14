@@ -25,12 +25,12 @@
 
 /* A strip along the bottom of the glass that takes no press, so the app under it keeps its touches. */
 static const char CONSOLE[] =
-    "{\"lumilang\":1,\"id\":\"sys_console\","
+    "{\"lumilang\":1,"
     "\"classes\":{\"strip\":{\"background-color\":\"bg\",\"background-opacity\":80,\"padding\":4},"
     "\"said\":{\"color\":\"ok\",\"font\":\"label\"}},"
     "\"root\":{\"type\":\"col\",\"width\":\"fill\",\"height\":\"fill\",\"justify\":\"end\",\"children\":["
     "{\"type\":\"col\",\"class\":\"strip\",\"width\":\"fill\",\"height\":74,\"children\":["
-    "{\"type\":\"label\",\"id\":\"sys_console_lines\",\"class\":\"said\",\"width\":\"fill\",\"max-lines\":4,"
+    "{\"type\":\"label\",\"id\":\"sys_console\",\"class\":\"said\",\"width\":\"fill\",\"max-lines\":4,"
     "\"text-overflow\":\"clip\",\"text\":\"{lines}\"}]}]}}";
 #define STATE_OPEN "{\"lines\":\""
 #define STATE_CLOSE "\"}"
@@ -63,7 +63,7 @@ void net_console_service(void)
     if (!s_dirty) {
         return;
     }
-    /* every line's `"` and `\` escaped twice over, and the "\n" between them */
+    /* room for every line with each `"` and `\` escaped to two bytes, and a "\n" after each */
     char state[sizeof STATE_OPEN STATE_CLOSE + LINES * (2 * (COLS - 1) + 2)] = STATE_OPEN;
     size_t at = sizeof STATE_OPEN - 1;
 
