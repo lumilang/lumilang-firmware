@@ -14,6 +14,15 @@
 
 /* A fresh display of `width` x `height`, LVGL started on the first call; a test's every boot. */
 void rig_boot(int32_t width, int32_t height);
+/* From the next rig_boot() on, a display that draws only what was marked (LVGL's DIRECT mode) over the same whole-frame
+ * buffer, so each marked area is seen; the default display draws whole frames and marks the screen for any change. */
+void rig_direct(bool on);
+/* The areas the display has been told to redraw since rig_inv_reset(), on a DIRECT display: how many, and the
+ * `index`th of the first RIG_INV_KEPT as x1, y1, x2, y2 (false past them). */
+#define RIG_INV_KEPT 32   /* the length of LVGL's own list */
+void rig_inv_reset(void);
+int rig_inv_areas(void);
+bool rig_inv_area(int index, int32_t corners[4]);
 /* The clock at `ms` (never back), LVGL's timers run up to it in 5 ms steps, then a frame drawn. */
 void rig_run(uint32_t ms);
 /* The clock's present tick. */
