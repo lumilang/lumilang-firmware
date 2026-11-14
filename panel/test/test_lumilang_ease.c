@@ -71,10 +71,8 @@ static int wide(const char *id)
 /* Where the record's centre sits from its parent's centre, along x or y: what `at` places. */
 static int offset(const char *id, bool along_y)
 {
-    lumilang_dump_record_t row;
-    if (!rig_record(id, &row)) return -1;
-    return along_y ? (int) ((row.area.y1 + row.area.y2) - (row.parent_box.y1 + row.parent_box.y2)) / 2
-                   : (int) ((row.area.x1 + row.area.x2) - (row.parent_box.x1 + row.parent_box.x2)) / 2;
+    int32_t x, y;
+    return rig_offset(id, &x, &y) ? (int) (along_y ? y : x) : -1;
 }
 
 static int left(const char *id)

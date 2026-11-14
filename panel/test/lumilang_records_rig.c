@@ -7,7 +7,6 @@
 #include "lvgl.h"
 #include "core/lv_global.h"
 #include "misc/lv_anim_private.h"   /* the running list: a sweep's frames taken by hand */
-#include "display/lv_display_private.h"   /* inv_p: the areas waiting for the next frame */
 #include "lumilang_colors.h"
 #include "lumilang_icons.h"
 #include "lumilang_input.h"
@@ -20,8 +19,15 @@ static uint8_t *s_pixels;
 static lv_indev_t *s_pointer, *s_keypad;
 static lv_point_t s_at;
 static bool s_down, s_by_hand;
+static int s_asked;
 
 static uint32_t clock_read(void) { return s_now; }
+
+static void redraw_asked(lv_event_t *event)
+{
+    (void) event;
+    s_asked++;
+}
 
 static void flush(lv_display_t *display, const lv_area_t *area, uint8_t *pixels)
 {
@@ -55,6 +61,7 @@ void rig_boot(int32_t width, int32_t height)
     lv_display_set_flush_cb(s_display, flush);
     lv_display_set_buffers(s_display, s_pixels, NULL, bytes, LV_DISPLAY_RENDER_MODE_FULL);
     lv_display_set_default(s_display);
+    lv_display_add_event_cb(s_display, redraw_asked, LV_EVENT_REFR_REQUEST, NULL);
     lumilang_icons_set(&icons_compiled);
     if (!s_pointer) {
         s_pointer = lv_indev_create();
@@ -87,6 +94,7 @@ void rig_run(uint32_t ms)
     }
     sweeps_held();
     lv_refr_now(s_display);
+    s_asked = 0;
 }
 
 static bool row_of(lv_obj_t *object, const char *id, lumilang_dump_record_t *row)
@@ -116,6 +124,15 @@ int32_t rig_width(const char *id)
 {
     lumilang_dump_record_t row;
     return rig_record(id, &row) ? row.area.x2 - row.area.x1 + 1 : -1;
+}
+
+bool rig_offset(const char *id, int32_t *x, int32_t *y)
+{
+    lumilang_dump_record_t row;
+    if (!rig_record(id, &row)) return false;
+    *x = row.area.x1 - row.parent_box.x1 - ((row.parent_box.x2 - row.parent_box.x1) - (row.area.x2 - row.area.x1)) / 2;
+    *y = row.area.y1 - row.parent_box.y1 - ((row.parent_box.y2 - row.parent_box.y1) - (row.area.y2 - row.area.y1)) / 2;
+    return true;
 }
 
 void rig_finger(int32_t x, int32_t y, bool down, uint32_t ms)
@@ -225,7 +242,7 @@ void rig_sweep_to(int index, int32_t value)
 
 void rig_screen_other(void) { lv_screen_load(lv_obj_create(NULL)); }
 
-int rig_invalidated(void) { return (int) s_display->inv_p; }
+int rig_invalidated(void) { return s_asked; }
 
 void rig_screen_replace(void)
 {
