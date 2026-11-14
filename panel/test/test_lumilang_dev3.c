@@ -831,6 +831,31 @@ static void a_layer_that_covers_the_glass_hides_what_lies_beneath(void)
     rig_run(rig_now() + 5);
 }
 
+/* @req UI-162 */
+static void a_layer_stays_up_when_the_screen_is_swapped(void)
+{
+    lumilang_report_t report;
+    world();
+    rig_load(DOC_SHAPES("app"), NULL, &report);
+    lumilang_layer_load("low", DOC_SHAPES("low"), NULL, &report);
+    rig_run(rig_now() + 5);
+    uint32_t before = lumilang_shapes_drawn;
+    rig_screen_replace();
+    rig_run(rig_now() + 5);
+    uint32_t swapped = lumilang_shapes_drawn - before;
+    before = lumilang_shapes_drawn;
+    rig_load(DOC_SHAPES("next"), NULL, &report);
+    rig_run(rig_now() + 5);
+    uint32_t loaded = lumilang_shapes_drawn - before;
+    esp_err_t patched = lumilang_layer_patch("low", "{}");
+    start("a layer up when the screen is swapped stays up and drawn, over the next app too");
+    if (swapped != 1 || loaded != 2 || patched != ESP_OK)
+        broke("shapes drawn (want 1, 2): %u once the screen was swapped, %u over the next app; a patch %s.", swapped, loaded, esp_err_to_name(patched));
+    else passed();
+    lumilang_layer_close("low");
+    rig_run(rig_now() + 5);
+}
+
 static void a_state_patch_over_a_foreign_screen_is_refused(void)
 {
     lumilang_report_t rep;
@@ -997,6 +1022,7 @@ int main(void)
     a_closed_layer_holds_nothing();
     two_layers_showing_one_picture_fetch_it_each();
     a_layer_that_covers_the_glass_hides_what_lies_beneath();
+    a_layer_stays_up_when_the_screen_is_swapped();
     a_streamed_document_is_the_same_document();
     a_state_given_as_a_tree_is_the_state();
     a_refused_document_says_where();
