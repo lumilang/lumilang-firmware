@@ -80,7 +80,6 @@
   "A shapes group draws its widget twin": 1,
   "A shapes group is one widget and repaints per child": 3,
   "A split document draws every screen as the whole one": 1,
-  "A state change patches the widgets bound to it": 5,
   "A state given to harness.py render reaches the picture": 18,
   "A state look is its body, and a press eases back": 1,
   "A stretch into a hugging parent is never zero": 1,

@@ -40,6 +40,7 @@ LINE_DRAW, LINE_GEOM, FLOW = (ENGINE / name for name in ("lumilang_line_draw.inc
 ROUTE, TREE_ROUTE, TREE_DUMP, TREE_LAYOUT = (ENGINE / name for name in ("lumilang_route.inc", "lumilang_tree_route.inc",
                                                                      "lumilang_tree_dump.inc", "lumilang_tree_layout.inc"))
 GLOBAL, TREE_LOOKS = ENGINE / "lumilang_global.inc", ENGINE / "lumilang_tree_looks.inc"
+TREE_BOUND = ENGINE / "lumilang_tree_values_bound.inc"
 PANEL_GLOBALS, PANEL_TIME = (ROOT / "panel" / "main" / name for name in ("panel_globals.c", "panel_time.h"))
 LUMILANG_CC = ROOT / "panel" / "test" / "lumilang_cc.py"   # namecheck: ok the module lumilang_cc.py, by its name
 
@@ -796,6 +797,149 @@ MUTATIONS = {
             (LINE_GEOM, '    return (int32_t) (value >= 0 ? (value + 32768) >> 16 : -((-value + 32768) >> 16));',
              '    return (int32_t) (value >= 0 ? (value + 49152) >> 16 : -((-value + 32768) >> 16));'),
         ]),
+    ],
+    "test_lumilang_dev3": [
+        ('a state-only change builds nothing', 'a state-only change does not rebuild the tree', [
+            (LUMILANG, '    if (same_keys() && same_document(doc_json)) {',
+             '    if (0 && same_keys() && same_document(doc_json)) {')]),
+        ('a patch reports the screen up', 'and answers with the report of the screen that is up', [
+            (LUMILANG, '    if (fed && server_pass(st)) {\n        *report = s_last_report;',
+             '    if (fed && server_pass(st)) {\n        (void) s_last_report;')]),
+        ('the bound widgets move', 'a state-only change updates the widgets bound to it', [
+            (TREE_DOCUMENT, '    if (r->bound & TREE_READS_TEXT) moved |= tree_patch_text(c, r, node, relayout);',
+             '    if (0) moved |= tree_patch_text(c, r, node, relayout);')]),
+        ('and move back', 'and moves them back when the state moves back', [
+            (TREE_READ, '    r->state &= (uint8_t) ~(r->kind == TK_TOGGLE ? TST_DISABLED : TST_DISABLED | TST_CHECKED);',
+             '    r->state &= (uint8_t) ~(r->kind == TK_TOGGLE ? 0 : TST_CHECKED);')]),
+        ('a checked flip is patched', 'a checked flip patches the node without a rebuild', [
+            (TREE_READ, '    if (lumiv_ok(chk) && (lumiv_is_true(chk) || truthy(c, chk))) r->state |= TST_CHECKED;',
+             '    if (0) r->state |= TST_CHECKED;')]),
+        ('and unchecked', 'and back\n', [
+            (TREE_READ, '    r->state &= (uint8_t) ~(r->kind == TK_TOGGLE ? TST_DISABLED : TST_DISABLED | TST_CHECKED);',
+             '    r->state &= (uint8_t) ~(r->kind == TK_TOGGLE ? TST_DISABLED : TST_DISABLED);')]),
+        ('a conditional flip is patched', 'a conditional flip is patched in place, nothing built', [
+            (TREE_DOCUMENT, '    if (!(s_tree.n[at].bound & TREE_READS_HIDDEN)) return true;   /* a `hidden` that reads no state stays */',
+             '    if (1) return true;   /* a `hidden` that reads no state stays */')]),
+        ('a class pick is patched', 'a conditional style class is patched in place, nothing built', [
+            (TREE_DOCUMENT, '    if (fold == r->picks) return true;\n    if (*held)',
+             '    if (1) return true;\n    if (*held)')]),
+        ('a border pick is patched', 'a pick that moves a border its always-on class states', [
+            (TREE_DOCUMENT, '    if (fold == r->picks) return true;\n    if (*held)',
+             '    if (1) return true;\n    if (*held)')]),
+        ('a value beside a list is patched', 'a value beside an `each` whose rows read only their item is patched', [
+            (LUMILANG, '    if (same_keys() && same_document(doc_json)) {',
+             '    if (0 && same_keys() && same_document(doc_json)) {')]),
+        ('rows that read a key read it', 'and a list whose rows read a state key reads its new value', [
+            (TREE_DOCUMENT, '    if (r->bound & TREE_READS_TEXT) moved |= tree_patch_text(c, r, node, relayout);',
+             '    if (0) moved |= tree_patch_text(c, r, node, relayout);')]),
+        ('a changed document is built', 'a changed document falls back to a rebuild', [
+            (LUMILANG, '    return s_doc_owned && len == s_doc_len && fp == s_doc_fingerprint && s_doc_local == s_loading_local;',
+             '    (void) len, (void) fp;\n    return s_doc_owned && s_doc_local == s_loading_local;')]),
+        ('a bound height is patched', 'a bound height patches without rebuilding', [
+            (LUMILANG, '    if (same_keys() && same_document(doc_json)) {',
+             '    if (0 && same_keys() && same_document(doc_json)) {')]),
+        ('the box takes the new height', 'and moves the box to the new height', [
+            (TREE_BOUND, 'static int tree_bound_height(ctx_t *context, tree_node_t *record, lumiv_t node, bool build)\n{\n    (void) build;',
+             'static int tree_bound_height(ctx_t *context, tree_node_t *record, lumiv_t node, bool build)\n{\n    if (!build) return 0;')]),
+        ('an absent height builds at min', 'a bound height with no state value uses `min` at build', [
+            (BUILD, '    int32_t min = lumiv_ok(a) ? lumiv_int(a, 0) : 0;',
+             '    int32_t min = lumiv_ok(a) ? lumiv_int(a, 0) + 1 : 0;')]),
+        ('an absent height stays on a patch', 'and the same absent value does not move it on a patch', [
+            (LUMILANG, '    if (state_unchanged(st)) {\n        luminode_free(st);\n        *report = s_last_report;\n        return true;',
+             '    if (state_unchanged(st)) {\n        luminode_free(st);\n        *report = s_last_report;\n        return false;')]),
+        ('an expression height is patched', 'an expr-arm bound height patches without rebuilding', [
+            (LUMILANG, '    if (same_keys() && same_document(doc_json)) {',
+             '    if (0 && same_keys() && same_document(doc_json)) {')]),
+        ('an unresolved expression height builds at min', 'an expr-arm bound height with no state value uses `min` at build', [
+            (BUILD, '    int32_t min = lumiv_ok(a) ? lumiv_int(a, 0) : 0;',
+             '    int32_t min = lumiv_ok(a) ? lumiv_int(a, 0) + 1 : 0;')]),
+        ('an unresolved expression height stays on a patch', 'and the same unresolved name does not move it on a patch', [
+            (LUMILANG, '    if (state_unchanged(st)) {\n        luminode_free(st);\n        *report = s_last_report;\n        return true;',
+             '    if (state_unchanged(st)) {\n        luminode_free(st);\n        *report = s_last_report;\n        return false;')]),
+        ('a patch needs no document text', 'lumilang_patch() moves bound values with the document text freed', [
+            (LUMILANG, '    if (same_keys() && patch_or_skip(state_json, report)) return LUMILANG_OK;\n    WHY_SCREEN("keys");',
+             '    if (0 && same_keys() && patch_or_skip(state_json, report)) return LUMILANG_OK;\n    WHY_SCREEN("keys");')]),
+        ('a structural state is patched', 'a structural state is patched from the retained parsed tree, nothing built', [
+            (TREE_DOCUMENT, '    if (!(s_tree.n[at].bound & TREE_READS_HIDDEN)) return true;   /* a `hidden` that reads no state stays */',
+             '    if (1) return true;   /* a `hidden` that reads no state stays */')]),
+        ('and the bar comes back', 'and the bar comes back when the state moves back', [
+            (TREE_READ, '    r->flags = (uint8_t) (hidden ? r->flags | TF_HIDDEN : r->flags & ~TF_HIDDEN);',
+             '    r->flags = (uint8_t) (hidden || was ? r->flags | TF_HIDDEN : r->flags & ~TF_HIDDEN);')]),
+        ('the same text is not parsed again', 'the same text with a structural state is patched, the text not parsed again', [
+            (LUMILANG, '    if (same_keys() && same_document(doc_json)) {',
+             '    if (0 && same_keys() && same_document(doc_json)) {')]),
+        ('a hidden flip hides that subtree alone', 'a `hidden` that flips hides that subtree alone, kept', [
+            (TREE_DOCUMENT, '    if (!(s_tree.n[at].bound & TREE_READS_HIDDEN)) return true;   /* a `hidden` that reads no state stays */',
+             '    if (1) return true;   /* a `hidden` that reads no state stays */')]),
+        ('flipping back shows the same subtree', 'flipping back shows the same subtree in its place', [
+            (TREE_READ, '    r->flags = (uint8_t) (hidden ? r->flags | TF_HIDDEN : r->flags & ~TF_HIDDEN);',
+             '    r->flags = (uint8_t) (hidden || was ? r->flags | TF_HIDDEN : r->flags & ~TF_HIDDEN);')]),
+        ('the shown subtree is patched', 'and the subtree it shows is patched like the rest', [
+            (TREE_DOCUMENT, '    if (r->bound & TREE_READS_TEXT) moved |= tree_patch_text(c, r, node, relayout);',
+             '    if (0) moved |= tree_patch_text(c, r, node, relayout);')]),
+        ('a gate after a connector screen hides in place', 'a gate on the screen that replaced a connector screen hides in place', [
+            (TREE_DOCUMENT, '    if (!(s_tree.n[at].bound & TREE_READS_HIDDEN)) return true;   /* a `hidden` that reads no state stays */',
+             '    if (1) return true;   /* a `hidden` that reads no state stays */')]),
+        ('a button text whose key leaves prints nothing', "a button's text whose key leaves the state prints nothing in place", [
+            (TREE_DOCUMENT, '    if (r->bound & TREE_READS_TEXT) moved |= tree_patch_text(c, r, node, relayout);',
+             '    if (0) moved |= tree_patch_text(c, r, node, relayout);')]),
+        ('and its new text when the key comes back', 'and shown with its new text when the key comes back', [
+            (TREE_DOCUMENT, '    if (r->bound & TREE_READS_TEXT) moved |= tree_patch_text(c, r, node, relayout);',
+             '    if (0) moved |= tree_patch_text(c, r, node, relayout);')]),
+        ('a button built without its key shows it later', "a button built without its text's key shows it when the key comes", [
+            (TREE_DOCUMENT, '    if (r->bound & TREE_READS_TEXT) moved |= tree_patch_text(c, r, node, relayout);',
+             '    if (0) moved |= tree_patch_text(c, r, node, relayout);')]),
+        ('a text list builds joined', 'a text list builds joined: keys, expressions with digits, a step', [
+            (VALUE, '    unsigned length = number_text(value, decimals < 0 ? 4 : decimals, pad, out);',
+             '    unsigned length = number_text(value, decimals < 0 ? 4 : decimals + 1, pad, out);')]),
+        ('text lists are patched in place', 'a state that moved their keys patches them in place, building nothing', [
+            (TREE_DOCUMENT, '    if (r->bound & TREE_READS_TEXT) moved |= tree_patch_text(c, r, node, relayout);',
+             '    if (0) moved |= tree_patch_text(c, r, node, relayout);')]),
+        ('another key passes every list over', 'a state that moved another key passes every list over', [
+            (TREE_DOCUMENT, '    if (!s_wr_on || !r->keys || (r->keys & write_mask())) return false;',
+             '    if (1) return false;')]),
+        ('a key with no value prints nothing', 'a key with no value prints nothing, in place', [
+            (VALUE, '    else if (v != VALUE_ABSENT) value_format(',
+             '    else value_format(')]),
+        ('a moved verb is patched', 'a bound verb that moves inside a subtree its `hidden` gates is patched in place', [
+            (LUMILANG, '    if (same_keys() && patch_or_skip(state_json, report)) return LUMILANG_OK;\n    WHY_SCREEN("keys");',
+             '    if (0 && same_keys() && patch_or_skip(state_json, report)) return LUMILANG_OK;\n    WHY_SCREEN("keys");')]),
+        ('a hidden animation stops redrawing', 'a subtree that animates stops redrawing when its `hidden` hides it', [
+            (TREE_DOCUMENT, '    if (!(s_tree.n[at].bound & TREE_READS_HIDDEN)) return true;   /* a `hidden` that reads no state stays */',
+             '    if (1) return true;   /* a `hidden` that reads no state stays */')]),
+        ('a page its key leaves hides', 'a page its key leaves is hidden and the next one shown', [
+            (TREE_DOCUMENT, '    if (!(s_tree.n[at].bound & TREE_READS_HIDDEN)) return true;   /* a `hidden` that reads no state stays */',
+             '    if (1) return true;   /* a `hidden` that reads no state stays */')]),
+        ('a value under a layer is patched', 'a value under an open layer patches the screen and the layer', [
+            (TREE_DOCUMENT, '        if (scrim == TREE_NONE || s_tree.n[scrim].node != layer.h) return true;',
+             '        if (1) return true;')]),
+        ('a dismissed layer goes', 'and dismissing the layer takes it away', [
+            (TREE_DOCUMENT, '    return scrim != TREE_NONE;\n}',
+             '    return false;\n}')]),
+        ('a layer goes with its screen', 'a layer is gone from the top layer once its screen is deleted by somebody else', [
+            (LUMILANG, '        layers_clear();\n        forget_document();',
+             '        forget_document();')]),
+        ("a sheet leaves the screen's patching", "a sheet rendered over the screen does not make the screen's next value rebuild", [
+            (LUMILANG, '    sheet_clear(parent, true);\n    parsed_t p;\n    lumilang_err_t err = adopt_doc(doc, fp, len, state_json, &p);',
+             '    sheet_clear(parent, true);\n    s_fp_describes_screen = false;\n    parsed_t p;\n    lumilang_err_t err = adopt_doc(doc, fp, len, state_json, &p);')]),
+        ('a render reports its depth', 'a render reports the widget levels the document nests', [
+            (LUMILANG, '    report->depth = parsed->depth;',
+             '    report->depth = parsed->depth / 4;')]),
+        ('a foreign screen is refused', 'lumilang_patch() refuses a screen lumilang_load() did not build', [
+            (LUMILANG, '    if (!retained_up() || s_doc_local) return LUMILANG_ERR_INVALID_STATE;',
+             '    if (s_doc_local) return LUMILANG_ERR_INVALID_STATE;')]),
+        ('a streamed document is the same', 'a document read in five-byte pieces renders as its text does', [
+            (LUMILANG, '    s_doc_fingerprint = p->doc_fingerprint;',
+             '    s_doc_fingerprint = p->doc_fingerprint + 1;')]),
+        ('a state tree is patched', 'a state given as a tree patches in place as its text does', [
+            (LUMILANG, '    luminode_doc_t *st = given ? given_state() : state_json ?',
+             '    luminode_doc_t *st = given ? NULL : state_json ?')]),
+        ('a structural state tree is patched', 'and a structural one given as a tree is patched in place too', [
+            (LUMILANG, '    luminode_doc_t *st = given ? given_state() : state_json ?',
+             '    luminode_doc_t *st = given ? NULL : state_json ?')]),
+        ('a refusal says where', 'a document that does not parse is refused at its line and column', [
+            (LUMILANG, '    if (doc) return render_tree_doc(doc, fp, len, state_json, report);\n    broke_at(report, at);',
+             '    if (doc) return render_tree_doc(doc, fp, len, state_json, report);\n    (void) at;')]),
     ],
     "test_lumilang_ease": [
         ('the document builds', 'the document builds', [
