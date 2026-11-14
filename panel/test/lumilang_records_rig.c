@@ -7,6 +7,7 @@
 #include "lvgl.h"
 #include "core/lv_global.h"
 #include "misc/lv_anim_private.h"   /* the running list: a sweep's frames taken by hand */
+#include "display/lv_display_private.h"   /* inv_p: the areas waiting for the next frame */
 #include "lumilang_colors.h"
 #include "lumilang_icons.h"
 #include "lumilang_input.h"
@@ -150,6 +151,30 @@ bool rig_key(const char *name, int32_t *x, int32_t *y)
     return false;
 }
 
+int32_t rig_key_width(int index)
+{
+    lv_area_t area = { 0 };
+    char name[32];
+    return lumilang_keyboard_key(NULL, index, &area, name) ? area.x2 - area.x1 + 1 : 0;
+}
+
+void rig_tap(int32_t x, int32_t y)
+{
+    rig_finger(x, y, true, rig_now() + 20);
+    rig_finger(x, y, false, rig_now() + 50);
+    rig_run(rig_now() + 5);
+}
+
+const char *rig_all_text(void)
+{
+    static char all[512];
+    lumilang_dump_record_t row;
+    all[0] = 0;
+    for (int index = 0; rig_row(index, &row); index++)
+        if (!row.hidden && row.text && row.type && !strcmp(row.type, "label")) strlcat(all, row.text, sizeof all);
+    return all;
+}
+
 static void keypad_read(lv_indev_t *indev, lv_indev_data_t *data)
 {
     (void) indev;
@@ -197,6 +222,10 @@ void rig_sweep_to(int index, int32_t value)
     if (sweep && sweep->exec_cb) sweep->exec_cb(sweep->var, value);
     rig_run(s_now);
 }
+
+void rig_screen_other(void) { lv_screen_load(lv_obj_create(NULL)); }
+
+int rig_invalidated(void) { return (int) s_display->inv_p; }
 
 void rig_screen_replace(void)
 {
