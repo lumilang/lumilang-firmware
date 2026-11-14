@@ -30,7 +30,7 @@ static const char CONSOLE[] =
     "\"said\":{\"color\":\"ok\",\"font\":\"label\"}},"
     "\"root\":{\"type\":\"col\",\"width\":\"fill\",\"height\":\"fill\",\"justify\":\"end\",\"children\":["
     "{\"type\":\"col\",\"class\":\"strip\",\"width\":\"fill\",\"height\":74,\"children\":["
-    "{\"type\":\"label\",\"id\":\"sys_console\",\"class\":\"said\",\"width\":\"fill\",\"max-lines\":4,"
+    "{\"type\":\"label\",\"id\":\"sys_lines\",\"class\":\"said\",\"width\":\"fill\",\"max-lines\":4,"
     "\"text-overflow\":\"clip\",\"text\":\"{lines}\"}]}]}}";
 #define STATE_OPEN "{\"lines\":\""
 #define STATE_CLOSE "\"}"
