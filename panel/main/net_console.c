@@ -23,10 +23,10 @@
 #define LINES 4
 #define COLS  52
 
-/* A strip along the bottom of the glass that takes no press, so the app under it keeps its touches. */
+/* An opaque strip along the bottom of the glass, legible over any app, that takes no press, so the app keeps its touches. */
 static const char CONSOLE[] =
     "{\"lumilang\":1,"
-    "\"classes\":{\"strip\":{\"background-color\":\"bg\",\"background-opacity\":80,\"padding\":4},"
+    "\"classes\":{\"strip\":{\"background-color\":\"surface-1\",\"padding\":4},"
     "\"said\":{\"color\":\"ok\",\"font\":\"label\"}},"
     "\"root\":{\"type\":\"col\",\"width\":\"fill\",\"height\":\"fill\",\"justify\":\"end\",\"children\":["
     "{\"type\":\"col\",\"class\":\"strip\",\"width\":\"fill\",\"height\":74,\"children\":["
