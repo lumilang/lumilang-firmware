@@ -20,8 +20,13 @@ such a compile passes only if its deprecation warnings are exactly the rows of
 lumilang_cc_deprecated.tsv for the files it read (file, function, call, count), and a
 row whose call is gone fails it too, so each row leaves with its deletion step.
 
+    python3 panel/test/lumilang_cc.py records    the records build every records driver without a -D or -I flag of its
+                                              own links, compiled into the cache with the host LVGL; CI runs it once
+                                              before the records steps, which then compile only their drivers
+
 @req CI-19
 """
+import argparse
 import collections
 import hashlib
 import os
@@ -73,12 +78,17 @@ ENGINE_SOURCES = [
 ]
 
 
+def records_sources():
+    """What every records driver links beside its own source and the host LVGL library."""
+    return [HERE / "lumilang_records_rig.c", HERE / "esp_stub.c", ENGINE / "lumilang.c", ENGINE / "lumilang_dump.c",
+            *ENGINE_SOURCES, *harness.theme_sources()]
+
+
 def sources(test_source, records=False):
     """The panel sources a lumilang host test links, ahead of its own `test_source`; with `records`, the records
     build's over the real host LVGL (whose library run() links)."""
     if records:
-        return [HERE / test_source, HERE / "lumilang_records_rig.c", HERE / "esp_stub.c", ENGINE / "lumilang.c",
-                ENGINE / "lumilang_dump.c", *ENGINE_SOURCES, *harness.theme_sources()]
+        return [HERE / test_source, *records_sources()]
     return [
         HERE / test_source,
         HERE / "lvmock" / "lv_mock.c",
@@ -240,6 +250,24 @@ def object_flags(cflags, records=False):   # namecheck: ok cflags is the compile
     return [*flags, *(f"-I{path}" for path in INCLUDES), f"-I{harness.lwjson_dir()}"]
 
 
+def _built(build, paths):
+    """`build` of each source path, eight at a time; a failed compile raises CalledProcessError."""
+    with ThreadPoolExecutor(min(8, os.cpu_count() or 1)) as pool:
+        return list(pool.map(build, paths))
+
+
+def build_records():
+    """records_sources() and the host LVGL built into the cache, as run() builds them for a driver whose own flags
+    are link flags or none; the compile's exit code."""
+    harness.build_lvgl(quiet=True)
+    flags = object_flags((), records=True)
+    try:
+        _built(lambda source: _object(source, flags), records_sources())
+    except subprocess.CalledProcessError as error:
+        return error.returncode
+    return 0
+
+
 def run(name, doc, env=None, cflags=(), records=False):   # namecheck: ok cflags, as object_flags
     """Build `name`.c with the panel and run it; `env` overlays the child's,
     `cflags` are added to the compile line (a -Wl, flag to the link alone), `records` builds it on the records build.
@@ -268,10 +296,9 @@ def run(name, doc, env=None, cflags=(), records=False):   # namecheck: ok cflags
         library = harness.build_lvgl(quiet=True)
         link = [str(library), f"-Wl,-rpath,{library.parent}"]
     try:
-        with ThreadPoolExecutor(min(8, os.cpu_count() or 1)) as pool:
-            objects = list(pool.map(build, srcs))
-    except subprocess.CalledProcessError as e:
-        return e.returncode
+        objects = _built(build, srcs)
+    except subprocess.CalledProcessError as error:
+        return error.returncode
     out = Path(tempfile.mkdtemp(prefix=f"{name}-")) / name
     linked = subprocess.run([harness.CC, *cflags, "-o", str(out), *map(str, objects), *link, "-lm"])
     if linked.returncode:
@@ -297,3 +324,10 @@ def run_then(name, doc, compare, env=None, cflags=(), records=False):   # namech
     Help and `--where` print and compare nothing."""
     code = run(name, doc, env, cflags, records)
     return 0 if code is None else code or int(bool(compare()))
+
+
+if __name__ == "__main__":
+    parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    parser.add_argument("command", choices=["records"], help="compile the records build the records drivers share")
+    parser.parse_args()
+    sys.exit(build_records())

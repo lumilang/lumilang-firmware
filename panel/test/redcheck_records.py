@@ -30,7 +30,7 @@ TEXT, OTA = ENGINE / "lumilang_text.inc", ROOT / "panel" / "main" / "ota_screen.
 STAMP, LUMINODE = ENGINE / "lumilang_stamp.inc", ENGINE / "luminode.c"
 TREE_ZONE, TREE_DRAG, TREE_FOCUS = (ENGINE / name for name in ("lumilang_tree_input_zone.inc", "lumilang_tree_input_drag.inc",
                                                               "lumilang_tree_focus.inc"))
-REPORT, DISPLAY = ENGINE / "lumilang_report.inc", ENGINE / "lumilang_display.inc"
+REPORT, DISPLAY, BUDGET = (ENGINE / name for name in ("lumilang_report.inc", "lumilang_display.inc", "lumilang_budget.inc"))
 SHAPES, SCENE = ENGINE / "lumilang_shapes.inc", ENGINE / "lumilang_scene3d.inc"
 MOTION, PROPERTY, TREE_DOCUMENT = (ENGINE / name for name in ("lumilang_motion.inc", "lumilang_prop.inc",
                                                                 "lumilang_tree_document.inc"))
@@ -57,6 +57,29 @@ TEXT_PATCH_DROPPED = (TREE_DOCUMENT, '    if (r->bound & TREE_READS_TEXT) moved 
                       '    if (0) moved |= tree_patch_text(c, r, node, relayout);')
 
 # driver: [(claim, the text its FAIL line carries (a final newline: the line ends there), [(file, old, new), ...])]
+SHAPES_NO_TEMPLATE = (SHAPES, '    unsigned parts = LUMILANG_TPL_OFF ? 0u : run_parts(repeat, &nested, &inner);\n', '    unsigned parts = run_parts(repeat, &nested, &inner) * 0u;\n')
+SHAPES_COMPILE_LOOKUP_LINEAR = [(SCOPE, '        uint16_t middle = (uint16_t) ((low + high) / 2u);\n        LUMILANG_COUNT(s_expr_probes++);', '        uint16_t middle = low;\n        LUMILANG_COUNT(s_expr_probes++);')]
+SHAPES_DIRTY_NEW_DROPPED = [(SHAPES, '    if (sh->vis) dirty_add(d, &sh->drawn);\n}', '    if (0 && sh->vis) dirty_add(d, &sh->drawn);\n}')]
+SHAPES_DIRTY_OLD_DROPPED = [(SHAPES, '    if (had) dirty_add(d, before);\n', '    if (0 && had) dirty_add(d, before);\n')]
+SHAPES_EASED_RECORDABLE = [(SHAPES, '    if (shape->pts_dyn || shape->paint.shadow) return false;   /* a shadow', '    if (shape->paint.shadow) return false;   /* a shadow')]
+SHAPES_FLUSH_WHOLE = [(SHAPES, '        lv_area_t a = area_on_screen(&d->a[k], &cc);', '        lv_area_t a = cc;')]
+SHAPES_HIDDEN_EVALUATED = [(SHAPES, '    if (sh->hidden && dyn) {   /* nothing more', '    if (sh->hidden && dyn && 0) {   /* nothing more')]
+SHAPES_MOVED_KEYS_ALL = [(SHAPES, '        if (h == g->key[i].sig) continue;\n        g->key[i].sig = h;', '        g->key[i].sig = h;')]
+SHAPES_PICK_SAME_RESOLVED = [(SHAPES, '    if (!known || picks != p->picks) {', '    if (1 || !known || picks != p->picks) {')]
+SHAPES_REBUILD = [(LUMILANG, '    if (same_keys() && same_document(doc_json)) {', '    if (0 && same_keys() && same_document(doc_json)) {')]
+SHAPES_RUN_BOX_FIRST = [(SHAPES, '    placed->box = box ? *box : run_box(table, record, instance);', '    placed->box = box ? *box : run_box(table, record, 0);')]
+SHAPES_RUN_HIDDEN_FIRST = [(SHAPES, '    placed->hidden = run_hidden(table, instance);', '    placed->hidden = run_hidden(table, 0);')]
+SHAPES_RUN_PIXELS_FIRST = [(SHAPES, '    run_pixels_load(table, placed->ld, instance);', '    run_pixels_load(table, placed->ld, 0);')]
+SHAPES_RUN_SHARED_ANY_SIZE = [(SHAPES, '    bool shared = known && known->share && known->shared_w == w && known->shared_h == h;', '    bool shared = known && known->share && (w | h | 1);')]
+SHAPES_RUN_TURN_FIRST = [(SHAPES, '    if (placed->ld) placed->ld->rot = run_turn(table, record, instance);', '    if (placed->ld) placed->ld->rot = run_turn(table, record, 0);')]
+SHAPES_RUN_TURN_STEP = [(SHAPES, 'TURN_LINEAR) placed->ld->rot = record->l.rot + (float) instance * known->step;\n    else if (!known || !instance || known->turn != TURN_SAME) placed->ld->rot = (float) rotate_value(context, turn, placed->i', 'TURN_LINEAR) placed->ld->rot = record->l.rot + (float) instance * known->step * 2.0f;\n    else if (!known || !instance || known->turn != TURN_SAME) placed->ld->rot = (float) rotate_value(context, turn, placed->i')]
+SHAPES_SAME_PIXELS_MOVED = [(SHAPES, '    return was->hidden != sh->hidden || memcmp(&was->box,', '    return 1 || was->hidden != sh->hidden || memcmp(&was->box,')]
+SHAPES_TRACE_EVERY_KEY = [(SHAPES, '    s_tr_bits |= i == g->n_key ? 0xFF : i < SHAPES_KEY_EXACT ? 1u << i : SHAPES_KEY_REST;', '    s_tr_bits |= i == g->n_key ? 0xFF : 0xFF;')]
+SHAPES_COMPILE_NEVER_FOUND = [(SCOPE, '        else high = middle;\n    }\n    return low;', '        else high = middle;\n    }\n    return (uint16_t) (low * 0u + table->n_u);')]
+SHAPES_FLOATS_NOT_KEPT = [(SHAPES, '    if (!shape_points_keep((const uint16_t *) line_src(line), count)) return false;', '    if (count || !shape_points_keep((const uint16_t *) line_src(line), count)) return false;')]
+SHAPES_TURN_OFF_BY_ONE = [(SHAPES, '    if (sh->ld && sh->ld->n >= 2 && lumiv_ok(rv)) sh->ld->rot = (float) rotate_value(c, rv, sh->i, sh->total, NULL);', '    if (sh->ld && sh->ld->n >= 2 && lumiv_ok(rv)) sh->ld->rot = (float) rotate_value(c, rv, sh->i, sh->total, NULL) + 1.0f;')]
+SHAPES_CAP_TIGHT = (SHAPES, '    if (n > LUMILANG_SHAPES_MAX) {\n', '    if (n >= LUMILANG_SHAPES_MAX) {\n')
+SHAPES_CAP_LOOSE = (SHAPES, '    if (n > LUMILANG_SHAPES_MAX) {\n', '    if (n > LUMILANG_SHAPES_MAX + 1) {\n')
 MUTATIONS = {
     "test_lumilang_action": [
         ("the thinned rail's count goes with its points", 'the drawn segments are fewer than the chords the router flattened', [
@@ -633,6 +656,18 @@ MUTATIONS = {
         ("the written-out document nests at most 32", "and one a level deeper is refused", [
             (SCOPE, "    if (b->level + 1 > LUMINODE_MAX_DEPTH) { b->err = LUMINODE_E_TOO_DEEP; return; }\n",
              "    if (b->level + 1 > LUMINODE_MAX_DEPTH + 1) { b->err = LUMINODE_E_TOO_DEEP; return; }\n")]),
+        ("a widget nests as deep as lumilangcheck counts it", "cost_walk()'s widget depth is lumilangcheck's widgetDepth()", [
+            (BUDGET, "    if (++s_cost_depth > s_cost_most) s_cost_most = s_cost_depth;",
+             "    if (++s_cost_depth > s_cost_most) s_cost_most = s_cost_depth + 1;")]),
+        ("at most 12 files name a component scope", "file(s) name a component scope (at most", [
+            (MATH, "#ifndef LUMILANG_MATH_H\n", "#ifndef LUMILANG_MATH_H\n/* lumis_build() */\n")]),
+        ("at most 5 places read a state name", "lumis_state call(s) (at most", [
+            (SCOPE, "    v = lumis_state(state, t, s, name, len, local);\n",
+             "    v = lumis_state(state, t, s, name, len, local);\n    v = lumis_state(state, t, s, name, len, local);\n")]),
+        ("one call puts a scope's prefix on a name", "a scope's prefix is put on a name by one call", [
+            (SCOPE, "    if (!lumiv_ok(v)) v = lumiv_get_name2(state, pre, plen, name, len);\n",
+             "    if (!lumiv_ok(v)) v = lumiv_get_name2(state, pre, plen, name, len);\n"
+             "    if (!lumiv_ok(v)) v = lumiv_get_name2(state, pre, plen, name, len);\n")]),
     ],
     "test_lumilang_global": [
         ('a global with no host value shows its default', 'shows its declared default, not a state key of that name', [
@@ -924,6 +959,73 @@ MUTATIONS = {
         ('a refusal says where', 'a document that does not parse is refused at its line and column', [
             (LUMILANG, '    if (doc) return render_tree_doc(doc, fp, len, state_json, report);\n    broke_at(report, at);',
              '    if (doc) return render_tree_doc(doc, fp, len, state_json, report);\n    (void) at;')]),
+    ],
+    "test_lumilang_shapes": [
+        ('templates count to the cap', 'four templates of 16 x 16 boxes: 1024 drawn', [SHAPES_CAP_TIGHT]),
+        ('one past the cap beside templates', 'one box more beside the templates, 1025: none drawn', [SHAPES_CAP_LOOSE]),
+        ('nested instances count to the cap', '16 rows of 16 instances of 4 boxes: 1024 drawn', [SHAPES_CAP_TIGHT]),
+        ('one past the cap nested', 'one box more, 1025: none drawn', [SHAPES_CAP_LOOSE]),
+        ('240 repeat entries draw', '16 rows of 15 inner repeats, 240 entries: 240 drawn', [(SHAPES, '    if (reps > SHAPES_REPS_MAX) {   /* a shape past the table would lose its outer index */\n',
+             '    if (reps > SHAPES_REPS_MAX / 2) {   /* a shape past the table would lose its outer index */\n')]),
+        ('256 repeat entries draw nothing', '16 rows of 16, 256 entries: none drawn (F113)', [(SHAPES, '    if (reps > SHAPES_REPS_MAX) {   /* a shape past the table would lose its outer index */\n',
+             '    if (reps > SHAPES_REPS_MAX + 32) {   /* a shape past the table would lose its outer index */\n')]),
+        ('a third level is counted', 'a repeat three deep is not drawn, its siblings are (F112)', [(SHAPES, '                LUMILOG(W, 112, "a repeat nests one level deep in a shapes group; this one is not drawn");\n                c->rep->ignored_props++;\n', '                LUMILOG(W, 112, "a repeat nests one level deep in a shapes group; this one is not drawn");\n                (void) c;\n')]),
+        ('an even box holds no heap', 'a box placed in even steps holds no heap an instance', [SHAPES_NO_TEMPLATE]),
+        ('a cosine box holds its place', 'one placed by a cosine holds its place, 4 B an instance', [SHAPES_NO_TEMPLATE]),
+        ('a hidden instance holds a bit', 'one hidden by a bound value holds a bit, 1 B at most, an instance', [SHAPES_NO_TEMPLATE]),
+        ('a sized instance holds 8 B', 'one sized by its index holds its size and its place, 8 B at most, an instance', [SHAPES_NO_TEMPLATE]),
+        ('a label instance holds 8 B', "one label holds its place and its text's start, 8 B at most, an instance", [SHAPES_NO_TEMPLATE]),
+        ('a level change patches the group without a', 'a level change patches the group without a rebuild\n', SHAPES_REBUILD),
+        ('cells 5..7 relight: the marked areas cover them', 'cells 5..7 relight: the marked areas cover them and no other cell\n', SHAPES_FLUSH_WHOLE),
+        ('never the whole group', 'never the whole group\n', SHAPES_FLUSH_WHOLE),
+        ('the frame after, drawing only those areas, redraws', 'the frame after, drawing only those areas, redraws only the relit cells\n', SHAPES_FLUSH_WHOLE),
+        ('a key the group never reads changes nothing', 'a key the group never reads changes nothing on the glass\n', SHAPES_REBUILD),
+        ('cell 4 takes the class stating width 18:', 'cell 4 takes the class stating width 18: its area grows to it\n', SHAPES_DIRTY_NEW_DROPPED),
+        ("a record's moved box invalidates its old area", "a record's moved box invalidates its old area and its new one, patched\n", SHAPES_FLUSH_WHOLE),
+        ('hidden, it invalidates the area it painted', 'hidden, it invalidates the area it painted\n', SHAPES_DIRTY_OLD_DROPPED),
+        ('hidden and moved, it invalidates nothing', 'hidden and moved, it invalidates nothing\n', SHAPES_REBUILD),
+        ('shown again, it invalidates where it now is', 'shown again, it invalidates where it now is\n', SHAPES_DIRTY_NEW_DROPPED),
+        ('instances 3 and 4 hide: the marked areas', 'instances 3 and 4 hide: the marked areas cover their rows, no other\n', SHAPES_DIRTY_OLD_DROPPED),
+        ('resized to 200 px by a patch, the', 'resized to 200 px by a patch, the three shown re-place by their own i\n', SHAPES_REBUILD),
+        ('a moved box and an unchanged class: nothing', 'a moved box and an unchanged class: nothing over the polygon is marked\n', SHAPES_SAME_PIXELS_MOVED),
+        ('seven coordinates reading `k` look `k` up once', 'seven coordinates reading `k` look `k` up once a patch, and the polygon moves\n', SHAPES_DIRTY_NEW_DROPPED),
+        ('with a device-written key held, still once a', 'with a device-written key held, still once a patch\n', SHAPES_DIRTY_NEW_DROPPED),
+        ('a device key written next, the polygon reads', 'a device key written next, the polygon reads its value\n', SHAPES_DIRTY_NEW_DROPPED),
+        ('a patch of a key no shape reads', 'a patch of a key no shape reads evaluates no coordinate, the group looking once at each key it reads\n', SHAPES_MOVED_KEYS_ALL),
+        ('a moved global its polygon reads patches it:', 'a moved global its polygon reads patches it: the polygon is read again and drawn where it now is\n', SHAPES_DIRTY_NEW_DROPPED),
+        ('hidden, its three coordinates are not evaluated', 'hidden, its three coordinates are not evaluated\n', SHAPES_HIDDEN_EVALUATED),
+        ('shown, it is evaluated and marks where it', 'shown, it is evaluated and marks where it now is, the shape whose keys stayed not read (#1608)\n', SHAPES_TRACE_EVERY_KEY),
+        ('a box hidden through a patch of its', 'a box hidden through a patch of its width shows at that width on the frame the clock shows it\n', SHAPES_DIRTY_NEW_DROPPED),
+        ('`k` moving within one branch resolves no class,', '`k` moving within one branch resolves no class, and both polygons move\n', SHAPES_PICK_SAME_RESOLVED),
+        ('`k` past 50 resolves the one class that', '`k` past 50 resolves the one class that reads it\n', SHAPES_REBUILD),
+        ('`v` resolves the class that reads it, and', '`v` resolves the class that reads it, and its polygon is repainted where it stands\n', SHAPES_REBUILD),
+        ('eight instances flipping to one branch resolve it', 'eight instances flipping to one branch resolve it once\n', SHAPES_REBUILD),
+        ('twelve instances hidden by `v` read no box,', 'twelve instances hidden by `v` read no box, so walk no class\n', SHAPES_REBUILD),
+        ('each coordinate compares at most two binary searches', 'each coordinate compares at most two binary searches of compiles: 20 for 1000, 12 for 64\n', SHAPES_COMPILE_LOOKUP_LINEAR),
+        ("4 lines whose points read the repeat's `as`", "4 lines whose points read the repeat's `as` draw the pixels of the 4 lines written out\n", SHAPES_RUN_PIXELS_FIRST),
+        ('a patch moving `x0`, not a rebuild, moves', 'a patch moving `x0`, not a rebuild, moves them as it moves the lines written out\n', SHAPES_RUN_PIXELS_FIRST),
+        ('4 lines whose points read only `as` draw', '4 lines whose points read only `as` draw the lines written out, and again resized\n', SHAPES_RUN_PIXELS_FIRST),
+        ('4 lines whose x reads only `as` and', '4 lines whose x reads only `as` and y a key draw the lines written out, fresh and patched\n', SHAPES_RUN_PIXELS_FIRST),
+        ('4 kept lines near band edges draw in', '4 kept lines near band edges draw in each of ten bands what the written-out lines draw\n', SHAPES_RUN_PIXELS_FIRST),
+        ('4 bars reading keys in points, turn, class', '4 bars reading keys in points, turn, class and hiding draw and mark as written out over 6 patches\n', SHAPES_RUN_HIDDEN_FIRST),
+        ('3 spokes whose points read the box draw', '3 spokes whose points read the box draw the spokes written out, and again resized\n', SHAPES_RUN_SHARED_ANY_SIZE),
+        ('a repeat hidden by a bound value, patched', 'a repeat hidden by a bound value, patched 4 times, draws and marks as its instances written out\n', SHAPES_RUN_BOX_FIRST),
+        ('a repeat placed by a key, patched 4', 'a repeat placed by a key, patched 4 times, draws and marks as its instances written out\n', SHAPES_RUN_BOX_FIRST),
+        ('a repeat turned by a key, patched 3', 'a repeat turned by a key, patched 3 times, draws and marks as its instances written out\n', SHAPES_EASED_RECORDABLE),
+        ('a repeat turned by a line of its', 'a repeat turned by a line of its index, patched 2 times, draws and marks as its instances written out\n', SHAPES_RUN_TURN_FIRST),
+        ('a repeat turned by a line of both', 'a repeat turned by a line of both its indexes, patched 1 times, draws and marks as its instances written out\n', SHAPES_RUN_TURN_FIRST),
+        ('a repeat turned by a line of one', 'a repeat turned by a line of one index and bent by the other, patched 1 times, draws and marks as its instances written out\n', SHAPES_RUN_TURN_FIRST),
+        ('a repeat turned by a line and hidden', 'a repeat turned by a line and hidden by its index, patched 2 times, draws and marks as its instances written out\n', SHAPES_RUN_TURN_FIRST),
+        ('a repeat hidden by its index and a', 'a repeat hidden by its index and a key, patched 2 times, draws and marks as its instances written out\n', SHAPES_RUN_TURN_STEP),
+        ('a repeat a closed polygon turned and hidden', 'a repeat a closed polygon turned and hidden by its index, patched 3 times, draws and marks as its instances written out\n', SHAPES_RUN_TURN_STEP),
+        ('a repeat lit by a condition on its', 'a repeat lit by a condition on its index and a bound value, patched 4 times, draws and marks as its instances written out\n', SHAPES_RUN_BOX_FIRST),
+        ('one document: two line compiles for three coordinates', 'one document: two line compiles for three coordinates and one name\n', SHAPES_COMPILE_NEVER_FOUND),
+        ('four template nodes read two texts: two compiles,', 'four template nodes read two texts: two compiles, each instance draws both boxes\n', SHAPES_COMPILE_NEVER_FOUND),
+        ('a frame widens the box whose width reads', 'a frame widens the box whose width reads the clock from 10 to 30 px\n', SHAPES_COMPILE_NEVER_FOUND),
+        ('such a line holds under 64 B of', 'such a line holds under 64 B of heap an instance on the host\n', SHAPES_FLOATS_NOT_KEPT),
+        ('and each holds under 80 B of heap', 'and each holds under 80 B of heap on the host\n', SHAPES_FLOATS_NOT_KEPT),
+        ('and such a bar holds under 128 B', 'and such a bar holds under 128 B of heap an instance on the host\n', SHAPES_FLOATS_NOT_KEPT),
+        ('a repeat turned by a step a float', 'a repeat turned by a step a float cannot add, patched 1 times, draws and marks as its instances written out\n', SHAPES_TURN_OFF_BY_ONE),
     ],
     "test_lumilang_repeat": [
         ('instances take numbered ids', 'a `repeat` block builds `count` instances with `<id>_<n>` ids', [(BUILD, '    snprintf(id, sizeof id, "%.*s_%d", (int) (ilen > 19 ? 19u : ilen), isp, n);',

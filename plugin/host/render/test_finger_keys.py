@@ -38,7 +38,18 @@ DOC = {"lumilang": 1, "id": "fk", "components": {"knob": KNOB}, "root": {"type":
                                  for k, n in enumerate(GATE_KEYS)]},
     {"type": "knob", "id": "a"}, {"type": "knob", "id": "b"}]}}
 STATE = {"v": 0, "a.v": 0, "b.v": 0, "w": 1, **{f"t{k}": k for k in range(12)}, **{n: 1 for n in GATE_KEYS}}
-WANT = 500   # a drag passed over 217-242 before its gates were (main), 644-698 after
+WRITES = 12   # a 12-frame drag across a pad writes its value on every frame
+# What reads which keys, entry by entry, as DOC is built: a write passes over every entry reading none of its keys.
+READERS = [("val", {"v"}), ("e1", {"w", "v"}), ("e2", {"w", "v"})] + [(f"t{k}", {f"t{k}"}) for k in range(12)] \
+    + [(f"g{k}", {n}) for k, n in enumerate(GATE_KEYS)] \
+    + [(f"{knob}.{entry}", {f"{knob}.{key}"}) for knob in ("a", "b") for entry, key in (("kval", "v"), ("lit", "down"))]
+
+
+def passed_over(pad_name):
+    """The entries one drag on `pad_name` passes over: each of WRITES writes reads none of them (#4154)."""
+    scope = pad_name.rpartition(".")[0]
+    written = {f"{scope}.{key}" if scope else key for key in ("v", "down")}
+    return WRITES * sum(not keys & written for _, keys in READERS)
 HELD_AT_MOST = 125   # past the track's end 2 of 12 writes move a key (92 passed over); reading all twelve passes over 552
 ARGS = ["--size", "480x320", "--dpi", "150", "--partial", "--state", json.dumps(STATE)]
 
@@ -60,8 +71,9 @@ def check_across(renderer, doc, pad, fails):
         fails.append(f"{what}: exit {code}, no @@KEYS")
     elif keys["missed"]:
         fails.append(f"{what}: {keys['missed']} passed-over properties or looks would have moved")
-    elif keys["skipped"] < WANT:
-        fails.append(f"{what}: {keys['skipped']} passed over, want {WANT}: the unread labels and the 8 unread gates on each of 12 writes")
+    elif keys["skipped"] != passed_over(pad["name"]):
+        fails.append(f"{what}: {keys['skipped']} passed over, want {passed_over(pad['name'])}: each entry reading no key it"
+                     f" writes, once on each of {WRITES} writes")
     else:
         print(f"ok   {what}: {keys['skipped']} passed over, none would have moved")
 
