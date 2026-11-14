@@ -118,6 +118,14 @@ states.
 A measurement that cannot go red is a claim about the past wearing the tense of
 the present.
 
+The same holds before a number exists. A benchmark or study of a feature runs
+only once it is on `main` (2026-11-07): an open PR's head can still change,
+and so can the guide it is judged against. Check `git log origin/main` first;
+if the feature is not there, say so and wait. A branch point is measured
+once: its baseline (binaries, picture hashes, tables) is saved where later
+agents read it, and briefs name that path instead of re-measuring it
+(2026-11-11).
+
 ## Case three: a default that four commits mistook for a decision
 
 The 64 KB LVGL pool was cited across a whole session as the ceiling on widgets
