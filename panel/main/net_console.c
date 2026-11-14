@@ -1,11 +1,11 @@
 /*
- * A six-line console on LVGL's top layer.
+ * A four-line console over every view: the document in the layer sys_console.
  *
  * Two tasks are involved and only one of them may touch LVGL: whoever answers
  * a control verb runs on the channel's reader task, and everything here that
  * draws runs on the LVGL task via sim_control_service(). So logging copies
  * into a ring and sets a flag, and the flag is what crosses the boundary -
- * not a widget pointer.
+ * not the document's state.
  */
 /* @req NET-3 */
 #include "net_console.h"
@@ -15,24 +15,31 @@
 #include <string.h>
 
 #include "freertos/FreeRTOS.h"
-#include "lvgl.h"
 
-#include "board.h"
 #include "lumilang.h"
 
-/* Four lines at the only small font this build carries. A strip any taller
- * starts competing with the app for the screen, which would make the
- * console something people want removed. */
+/* Four lines of label type. A strip any taller starts competing with the app
+ * for the screen, which would make the console something people want removed. */
 #define LINES 4
 #define COLS  52
+
+/* An opaque strip along the bottom of the glass, legible over any app, that takes no press, so the app keeps its touches. */
+static const char CONSOLE[] =
+    "{\"lumilang\":1,"
+    "\"classes\":{\"strip\":{\"background-color\":\"surface-1\",\"padding\":4},"
+    "\"said\":{\"color\":\"ok\",\"font\":\"label\"}},"
+    "\"root\":{\"type\":\"col\",\"width\":\"fill\",\"height\":\"fill\",\"justify\":\"end\",\"children\":["
+    "{\"type\":\"col\",\"class\":\"strip\",\"width\":\"fill\",\"height\":74,\"children\":["
+    "{\"type\":\"label\",\"id\":\"sys_lines\",\"class\":\"said\",\"width\":\"fill\",\"max-lines\":4,"
+    "\"text-overflow\":\"clip\",\"text\":\"{lines}\"}]}]}}";
+#define STATE_OPEN "{\"lines\":\""
+#define STATE_CLOSE "\"}"
 
 static char s_ring[LINES][COLS];
 static int s_head;                       /* next slot to write */
 static volatile bool s_dirty;
+static bool s_up;
 static portMUX_TYPE s_lock = portMUX_INITIALIZER_UNLOCKED;
-
-static lv_obj_t *s_panel;
-static lv_obj_t *s_label;
 
 void net_console_log(const char *fmt, ...)
 {
@@ -41,6 +48,8 @@ void net_console_log(const char *fmt, ...)
     va_start(ap, fmt);
     vsnprintf(line, sizeof(line), fmt, ap);
     va_end(ap);
+    for (char *at = line; *at; at++)
+        if ((unsigned char) *at < 0x20) *at = ' ';   /* one line each, and the state's escaping never grows past twice */
 
     portENTER_CRITICAL(&s_lock);
     memcpy(s_ring[s_head], line, sizeof(line));
@@ -49,58 +58,36 @@ void net_console_log(const char *fmt, ...)
     portEXIT_CRITICAL(&s_lock);
 }
 
-static void build(void)
-{
-    /* The top layer, so it survives a view being replaced - and it does not
-     * take input, because the console is something to read while somebody
-     * else drives, not a control. */
-    lv_obj_t *top = lv_layer_top();
-    s_panel = lv_obj_create(top);
-    lv_obj_remove_flag(s_panel, LV_OBJ_FLAG_CLICKABLE);
-    lv_obj_remove_flag(s_panel, LV_OBJ_FLAG_SCROLLABLE);
-    lv_obj_set_size(s_panel, BOARD_LCD_H_RES, 74);
-    lv_obj_align(s_panel, LV_ALIGN_BOTTOM_MID, 0, 0);
-    lv_obj_set_style_bg_color(s_panel, lv_color_hex(0x0b0f14), 0);
-    lv_obj_set_style_bg_opa(s_panel, LV_OPA_80, 0);
-    lv_obj_set_style_border_width(s_panel, 0, 0);
-    lv_obj_set_style_radius(s_panel, 0, 0);
-    lv_obj_set_style_pad_all(s_panel, 4, 0);
-
-    s_label = lumilang_text_create(s_panel);
-    lv_obj_set_width(s_label, BOARD_LCD_H_RES - 8);
-    lumilang_text_set_mode(s_label, LUMILANG_TEXT_CLIP);
-    lv_obj_set_style_text_color(s_label, lv_color_hex(0x7fd6a2), 0);
-    lv_obj_set_style_text_font(s_label, &lv_font_montserrat_14, 0);
-    lv_obj_set_style_text_line_space(s_label, 1, 0);
-}
-
 void net_console_service(void)
 {
     if (!s_dirty) {
         return;
     }
-    char text[LINES * COLS];
-    size_t at = 0;
+    /* room for every line with each `"` and `\` escaped to two bytes, and a "\n" after each */
+    char state[sizeof STATE_OPEN STATE_CLOSE + LINES * (2 * (COLS - 1) + 2)] = STATE_OPEN;
+    size_t at = sizeof STATE_OPEN - 1;
 
     portENTER_CRITICAL(&s_lock);
     s_dirty = false;
-    for (int i = 0; i < LINES; i++) {
-        const char *l = s_ring[(s_head + i) % LINES];
-        if (!l[0]) {
+    for (int slot = 0; slot < LINES; slot++) {
+        const char *line = s_ring[(s_head + slot) % LINES];
+        if (!line[0]) {
             continue;
         }
-        int n = snprintf(text + at, sizeof(text) - at, "%s\n", l);
-        if (n > 0) {
-            at += (size_t) n;
+        if (at > sizeof STATE_OPEN - 1) {
+            memcpy(state + at, "\\n", 2);
+            at += 2;
         }
+        lumilang_json_escape(state + at, sizeof(state) - at - (sizeof STATE_CLOSE - 1), line);
+        at += strlen(state + at);
     }
     portEXIT_CRITICAL(&s_lock);
+    memcpy(state + at, STATE_CLOSE, sizeof STATE_CLOSE);
 
-    if (at && text[at - 1] == '\n') {
-        text[at - 1] = '\0';
+    lumilang_err_t result = s_up ? lumilang_layer_patch("sys_console", state) : LUMILANG_ERR_INVALID_STATE;
+    if (result != LUMILANG_OK) {
+        lumilang_report_t report;
+        result = lumilang_layer_load("sys_console", CONSOLE, state, &report);   /* first, or after the display went */
     }
-    if (!s_panel) {
-        build();
-    }
-    lumilang_text_set(s_label, text);
+    s_up = result == LUMILANG_OK;
 }
