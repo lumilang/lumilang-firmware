@@ -161,7 +161,6 @@ static void lumip_task(void *arg)
 
 void panel_lumip_start(void)
 {
-    panel_proof_start();
 #if !PANEL_SIM
     panel_config_t c;
     panel_config_load(&c);   /* the board the panel drives: this runs only once it started one */
@@ -178,8 +177,5 @@ const char *ctrl_fingerprint(void)
     return NULL;
 }
 
-void panel_lumip_start(void)
-{
-    panel_proof_start();
-}
+void panel_lumip_start(void) {}
 #endif

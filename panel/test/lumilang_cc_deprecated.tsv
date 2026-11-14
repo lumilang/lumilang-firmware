@@ -9,12 +9,10 @@ lumilang/engine/lumilang_arc.inc	arc_turn	lv_obj_has_flag	1	yes
 lumilang/engine/lumilang_drag.inc	chain_give	lv_obj_add_flag	2	yes
 lumilang/engine/lumilang_drag.inc	chain_take	lv_obj_has_flag	2	yes
 lumilang/engine/lumilang_drag.inc	chain_take	lv_obj_remove_flag	1	yes
-lumilang/engine/lumilang_dump.c	dump_node_body	lv_obj_has_flag	4	yes
+lumilang/engine/lumilang_dump.c	dump_node_body	lv_obj_has_flag	3	yes
 lumilang/engine/lumilang_dump.c	scroll_of	lv_obj_has_flag	1	yes
 lumilang/engine/lumilang_focus.inc	focus_show	lv_obj_has_flag	1	yes
 lumilang/engine/lumilang_focus.inc	shown	lv_obj_has_flag	1	yes
-lumilang/engine/lumilang_hit.inc	apply_hit	lv_obj_add_flag	2	yes
-lumilang/engine/lumilang_hit.inc	hit_items_attach	lv_obj_add_flag	1	yes
 lumilang/engine/lumilang_layer.inc	layers_back	lv_obj_has_flag	1	yes
 lumilang/engine/lumilang_line_draw.inc	line_parent_clip	lv_obj_has_flag	1	no
 lumilang/engine/lumilang_screen.inc	keep_one	lv_obj_has_flag	1	yes
@@ -25,6 +23,3 @@ lumilang/engine/lumilang_style.inc	style_ground	lv_obj_remove_flag	1	yes
 lumilang/engine/lumilang_tree_island.inc	tree_root_hook	lv_obj_add_flag	3	no
 lumilang/engine/lumilang_tree_island.inc	tree_root_hook	lv_obj_remove_flag	1	no
 lumilang/engine/lumilang_tree_island.inc	tree_unhook	lv_obj_remove_flag	1	no
-lumilang/engine/lumilang_zone.inc	zone_restore	lv_obj_add_flag	1	yes
-lumilang/engine/lumilang_zone.inc	zone_suppress	lv_obj_has_flag	1	yes
-lumilang/engine/lumilang_zone.inc	zone_suppress	lv_obj_remove_flag	1	yes

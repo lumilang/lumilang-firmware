@@ -6,10 +6,9 @@
 1. test_fp.c: board_fp's class table, R/O/B gating, decay raw values and classes, I2C entry and the
    record budget, for esp32, esp32s3, esp32c3 and esp32p4; every record it prints is validated here, and the
    external-pull formula against probe/test/vectors/external_pull.json (the package's twins hold the same file).
-2. test_fp_qr.c: the proof drawn per display class and decoded back with quirc.
-3. probe/test/fp_runs/*.log: fp lines captured from booted images (QEMU), each validated, and the rescans of one boot within distance 0.15 of each other
+2. probe/test/fp_runs/*.log: fp lines captured from booted images (QEMU), each validated, and the rescans of one boot within distance 0.15 of each other
    (the package's §2.1 distance; without the package, identical pins).
-4. No pad hold anywhere the probe compiles: a held pull is the one way one could reach a strap latch (HW-12).
+3. No pad hold anywhere the probe compiles: a held pull is the one way one could reach a strap latch (HW-12).
 
 Records are validated against probe/FINGERPRINT.md §1 by `validate()` below and, with
 $BOARD_FINGERPRINT_PY set to the package's python/ directory, by its own parse_record.
@@ -25,8 +24,6 @@ import tempfile
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
-sys.path.insert(0, str(ROOT / "tools"))
-import fetchdep  # noqa: E402
 
 FP = ROOT / "probe" / "components" / "board_fp"
 RUNS = Path(__file__).resolve().parent / "fp_runs"
@@ -310,9 +307,7 @@ def time_budget(fails):
 
 
 def c_tests(tmp, fails):
-    """test_fp.c and test_fp_qr.c; the records test_fp.c prints."""
-    qrgen = fetchdep.source_dir(FP / "deps" / "qrcodegen.json") / "c"
-    quirc = fetchdep.source_dir(Path(__file__).resolve().parent / "deps" / "quirc.json") / "lib"
+    """test_fp.c; the records it prints."""
     exe = build(tmp, "test_fp", [Path(__file__).with_name("test_fp.c"), FP / "bfp_core.c"], [FP / "include"])
     r = subprocess.run([str(exe)], capture_output=True, text=True)
     print("\n".join(line for line in r.stdout.splitlines() if not line.startswith("RECORD ")))
@@ -321,15 +316,6 @@ def c_tests(tmp, fails):
     pull_vectors(exe, fails)
     time_budget(fails)
     records = [("test_fp", line[7:]) for line in r.stdout.splitlines() if line.startswith("RECORD ")]
-    objs = []   # quirc is third-party: built without our warning flags
-    for c in sorted(quirc.glob("*.c")):
-        objs.append(Path(tmp) / (c.stem + ".o"))
-        subprocess.run(["cc", "-O2", "-w", "-c", "-o", str(objs[-1]), str(c), f"-I{quirc}"], check=True)
-    exe = build(tmp, "test_fp_qr", [Path(__file__).with_name("test_fp_qr.c"), FP / "bfp_qr.c", FP / "bfp_proof.c",
-                                    qrgen / "qrcodegen.c", *objs], [FP / "include", qrgen, quirc], ["-lm"])
-    r = subprocess.run([str(exe)], capture_output=True, text=True)
-    print(r.stdout, end="")
-    fails += ["test_fp_qr"] if r.returncode else []
     return records
 
 

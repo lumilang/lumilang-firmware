@@ -77,7 +77,7 @@ static void hit_case(const char *name, const blob_t *blob, int width, int height
     }
 }
 
-/* lumilang_hit.inc's polygon_covers(): points and the pixel doubled, a pixel by its centre, the pad doubled. */
+/* A polygon's outline with a pad: points and the pixel doubled, a pixel by its centre, the pad doubled. */
 static bool covers(const int *points, int count, int x, int y, int pad)
 {
     hit_pt_t pad_index[16];

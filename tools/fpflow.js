@@ -718,7 +718,7 @@ function makeFingerprint(env) {
     F.t.flash1 = now();
     F.outcome = compact({confirmed: confirmed(), success: verified() || null});
     const pr = proofOf(identifying() && F.raw ? await report('outcome') : null);
-    if (!pr && F.confirm && F.confirm.touched) { proofNotAsked(); return; }   // @req WEB-25 four corners touched already proved this screen
+    if (F.confirm && F.confirm.state === 'kept') { proofNotAsked(); return; }   // @req WEB-25 the glass kept it (corners, key or code): no proof
     F.digits = pr ? pr.digits : digits();
     F.proof = {url: pr ? pr.url : null};
     F.t.screen0 = now();

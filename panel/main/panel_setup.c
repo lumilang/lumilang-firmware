@@ -31,7 +31,6 @@
 
 #include "board_fp.h"
 #include "hex_text.h"
-#include "bfp_qr.h"
 #include "epd_check.h"
 #include "panel.h"
 #include "panel_charge.h"
@@ -1484,21 +1483,6 @@ static void cmd_screen(char *args)   // namecheck: ok the door's cmd_<verb> tabl
     panel_confirm_command(args);   /* @req HW-72 */
 }
 
-/* @req HW-39. `proof <url|-> <digits> [colours]`: the screen proof the page sends after a setup. */
-static void cmd_proof(char *args)
-{
-    bfp_proof_t p;
-    const char *why = bfp_proof_parse_line(args, &p);
-    if (!why && !panel_proof_request(&p)) {
-        why = "no panel to draw it on";
-    }
-    if (why) {
-        emit("{\"t\":\"proof\",\"ok\":false,\"err\":\"%s\"}", why);
-    } else {
-        emit("{\"t\":\"proof\",\"ok\":true,\"qr\":%s}", p.url[0] ? "true" : "false");
-    }
-}
-
 /* @req HW-52. Which firmware and build answers, for the page's gate (WEB-28): the build is the ELF sha256's first 8 bytes. */
 static void cmd_hello(char *args)   // namecheck: ok COMMANDS' handler shape
 {
@@ -1554,8 +1538,6 @@ static void cmd_help(char *args)
          "panel follows; 'follow default' returns to the compiled-in "
          "channel. Installing a plugin is following a different "
          "manifest - see the store.\"}");
-    emit("{\"t\":\"help\",\"cmd\":\"proof <url|-> <digits> [rgb]  the setup's screen proof: "
-         "a QR code, the digits and a this-way-up arrow, until a touch or 10 minutes\"}");
     emit("{\"t\":\"help\",\"cmd\":\"screen [ack|refused <id> | share 0|1 | confirm <digits> | skip]  the reports a kept or "
          "reverted configuration left, sharing them, the digits a board without input shows\"}");
     emit("{\"t\":\"help\",\"cmd\":\"epd                 what the e-paper's power, reset, BUSY and first refresh showed\"}");
@@ -1575,7 +1557,7 @@ static const struct {
 } COMMANDS[] = {
     {"setup", cmd_setup},   {"id", cmd_id},         {"who", cmd_id},
     {"forget", cmd_forget}, {"wifi", cmd_wifi},     {"keep", cmd_keep}, {"ident", cmd_ident},
-    {"follow", cmd_follow}, {"restart", cmd_restart}, {"help", cmd_help}, {"proof", cmd_proof},
+    {"follow", cmd_follow}, {"restart", cmd_restart}, {"help", cmd_help},
     {"screen", cmd_screen}, {"?", cmd_help}, {"hello", cmd_hello}, {"epd", cmd_epd},
 };
 

@@ -11,3 +11,13 @@ CF1	lv-obj-del-core-files	-	45	47
 BL1	lv-obj-del-build-lists	-	394	425
 BL2	lv-obj-del-build-lists	-	14	16
 WG1	lv-obj-del-widgets	-	110	123
+PI1	lv-obj-del-paint-input	-	50	56
+PI2	lv-obj-del-paint-input	-	1	2
+PI3	lv-obj-del-paint-input	-	8	8
+A4a	lv-obj-del-a4-panel-calls	-	24	29
+RD1	lv-obj-readers-dump	-	12	13
+RD2	lv-obj-readers-dump	-	10	10
+RH1	lv-obj-readers-dump	-	8	10
+RH2	lv-obj-readers-dump	-	7	7
+FZ1	lv-obj-readers-dump	-	7	7
+RH3	lv-obj-readers-dump	-	2	2

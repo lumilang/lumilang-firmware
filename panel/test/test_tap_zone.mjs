@@ -3,7 +3,7 @@
  * finger's width round it, across rows and past its row's box; the nearest
  * centre wins where grab areas overlap; a drawn box always wins; `zone.pad`
  * replaces the default and 0 turns it off; a thin drag track's pad reaches
- * past its parent; a key drawn over a drag takes a tap, and hands a moving press to the drag. @req UI-64 @req UI-57
+ * past its parent; a key drawn over a drag takes a tap, hands a moving press to the drag, and a drag crossing it stays the drag's. @req UI-64 @req UI-57
  *
  *   node panel/test/test_tap_zone.mjs [render.wasm]
  */
@@ -88,6 +88,10 @@ async function keyOverDrag() {
   check(await pressed(layout, x, y, []) === "over.tap", "a press on the key held still is the key's tap");
   const moved = await pressed(layout, x, y, [30, 80]);
   check(moved === "vol.set:96", `a press on the key moved along the track is the track's drag, not the key's tap (${moved})`);
+  const start = Math.round(widgets.vol.x + 8);
+  check(start + 24 < widgets.over.x, "the crossing press starts on the track, clear of the key's grab area");
+  const crossed = await pressed(layout, start, y, [x - start, widgets.over.x + widgets.over.w + 24 - start]);
+  check(/^vol\.set:\d+$/.test(crossed), `a drag that starts on the track and crosses the key stays the track's, no tap (${crossed})`);
 }
 
 for (const scenario of [keypad, explicitPads, holdOnlyKey, thinTrack, keyOverDrag]) await scenario();

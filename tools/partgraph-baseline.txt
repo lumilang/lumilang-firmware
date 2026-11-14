@@ -13,16 +13,10 @@ forward: lumis_param
 forward: lumis_prefix
 forward: lumis_state
 forward: lumis_value
-forward: look_any
 forward: look_begin
 forward: look_carry_add
 forward: look_carry_drop
-forward: look_draw
 forward: look_forget
-forward: look_image_scale
-forward: look_layer_guard
-forward: look_restate
-forward: look_scale_of
 forward: look_stop
 forward: render_into
 forward: render_parsed

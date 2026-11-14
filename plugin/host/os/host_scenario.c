@@ -136,7 +136,6 @@ static lv_obj_t *find_target(const char *id)
 }
 
 #if LUMILANG_RECORDS   /* a record has no widget: the engine answers for it by id (lumilang_tree_dump.inc) */
-bool lumilang_tree_find_debug(const char *id, size_t length, lv_area_t *box);
 bool lumilang_tree_pressed_debug(char *id, size_t id_room, char *verb, size_t verb_room);
 bool lumilang_tree_scrolling_debug(char *id, size_t id_room);
 bool lumilang_tree_focused_debug(char *id, size_t id_room);
@@ -811,7 +810,7 @@ static int step_scroll_to(int32_t index, const char *name, const char *target, i
     return rv ? 3 : 0;
 }
 
-/* `console`: a line on the serial door, as the flashing page types it (`proof ...`, HW-39). */
+/* `console`: a line on the serial door, as the flashing page types it (`screen ...`, HW-72). */
 static int step_console(int32_t index, const char *name, const char *line, int32_t after)
 {
     if (!panel_setup_feed(line)) {
