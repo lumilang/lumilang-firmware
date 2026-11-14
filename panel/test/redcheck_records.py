@@ -20,7 +20,8 @@ ENGINE = ROOT / "lumilang" / "engine"
 NUMBER, VALUE, SCOPE, LUMILANG = (ENGINE / name for name in ("lumilang_value_number.inc", "lumilang_value.inc", "lumilang_scope.inc",
                                                          "lumilang.c"))
 PYTHON, MATH = ENGINE / "lumilang_python.inc", ENGINE / "lumilang_math.h"
-BUILD, TREE_READ = ENGINE / "lumilang_build.inc", ENGINE / "lumilang_tree_read.inc"
+BUILD, TREE_READ, TREE_BUILD = (ENGINE / name for name in ("lumilang_build.inc", "lumilang_tree_read.inc",
+                                                           "lumilang_tree_build.inc"))
 INPUT, KEYS = ENGINE / "lumilang_input.inc", ENGINE / "lumilang_keyboard_math.h"
 DRAG, TREE_INPUT = ENGINE / "lumilang_drag.inc", ENGINE / "lumilang_tree_input.inc"
 LOCAL, SET, KINDS = ENGINE / "lumilang_local.inc", ENGINE / "lumilang_set.inc", ENGINE / "lumilang_tree_kinds.inc"
@@ -29,10 +30,196 @@ TEXT, OTA = ENGINE / "lumilang_text.inc", ROOT / "panel" / "main" / "ota_screen.
 STAMP, LUMINODE = ENGINE / "lumilang_stamp.inc", ENGINE / "luminode.c"
 TREE_ZONE, TREE_DRAG, TREE_FOCUS = (ENGINE / name for name in ("lumilang_tree_input_zone.inc", "lumilang_tree_input_drag.inc",
                                                               "lumilang_tree_focus.inc"))
+REPORT, DISPLAY = ENGINE / "lumilang_report.inc", ENGINE / "lumilang_display.inc"
+SHAPES, SCENE = ENGINE / "lumilang_shapes.inc", ENGINE / "lumilang_scene3d.inc"
+MOTION, PROPERTY, TREE_DOCUMENT = (ENGINE / name for name in ("lumilang_motion.inc", "lumilang_prop.inc",
+                                                                "lumilang_tree_document.inc"))
+LINE_DRAW, LINE_GEOM, FLOW = (ENGINE / name for name in ("lumilang_line_draw.inc", "lumilang_line_geom.inc", "lumilang_flow.inc"))
+ROUTE, TREE_ROUTE, TREE_DUMP, TREE_LAYOUT = (ENGINE / name for name in ("lumilang_route.inc", "lumilang_tree_route.inc",
+                                                                     "lumilang_tree_dump.inc", "lumilang_tree_layout.inc"))
 LUMILANG_CC = ROOT / "panel" / "test" / "lumilang_cc.py"   # namecheck: ok the module lumilang_cc.py, by its name
 
 # driver: [(claim, the text its FAIL line carries (a final newline: the line ends there), [(file, old, new), ...])]
 MUTATIONS = {
+    "test_lumilang_action": [
+        ('two points is one segment', 'two points is one segment', [
+            (LINE_DRAW, '    uint8_t segs = ld->closed ? ld->n : ld->n - 1;',
+             '    uint8_t segs = ld->closed ? ld->n : ld->n - 2;'),
+        ]),
+        ('the first point is 0%,50% of a 40x10 box: (0,5)', 'the first point is 0%,50% of a 40x10 box: (0,5)', [
+            (LINE_DRAW, '        lv_value_precise_t x1 = start->x + area->x1, y1 = start->y + area->y1;',
+             '        lv_value_precise_t x1 = start->x + area->x1, y1 = start->y + area->y1 - (segment ? 0 : 4);'),
+        ]),
+        ('the second is 100%,50%: (40,5)', 'the second is 100%,50%: (40,5)', [
+            (LINE_DRAW, '        lv_value_precise_t x2 = end->x + area->x1, y2 = end->y + area->y1;',
+             '        lv_value_precise_t x2 = end->x + area->x1, y2 = end->y + area->y1 - (segment + 1 < segs ? 0 : 4);'),
+        ]),
+        ('the default stroke width is 2px, unstyled', 'the default stroke width is 2px, unstyled', [
+            (BUILD, '    line->width = LUMILANG_PX(2);',
+             '    line->width = LUMILANG_PX(3);'),
+        ]),
+        ('three points is two segments', 'three points is two segments', [
+            (LINE_DRAW, '    uint8_t segs = ld->closed ? ld->n : ld->n - 1;',
+             '    uint8_t segs = ld->closed ? ld->n : ld->n > 2 ? ld->n - 2 : ld->n - 1;'),
+        ]),
+        ('line_w reaches the second segment too, not only the first', 'line_w reaches the second segment too, not only the first', [
+            (LINE_DRAW, '                 track, opacity, ld->width, true, NULL);',
+             '                 track, opacity, segment ? LUMILANG_PX(2) : ld->width, true, NULL);'),
+        ]),
+        ('one point is not a line, drawn or not', 'one point is not a line, drawn or not', [
+            (BUILD, '    if (n < 2) {\n        LUMILOG(W, 24, "line has fewer than 2 points; nothing to draw");\n        c->rep->ignored_props++;',
+             '    if (n < 1) {\n        LUMILOG(W, 24, "line has fewer than 2 points; nothing to draw");\n        c->rep->ignored_props++;'),
+            (LINE_DRAW, '    uint8_t segs = ld->closed ? ld->n : ld->n - 1;',
+             '    uint8_t segs = ld->closed || ld->n == 1 ? ld->n : ld->n - 1;'),
+            (LINE_DRAW, '    if (ld->n < 2 || !line_in_pass(ld, layer, area) || opacity <= LV_OPA_MIN) return;',
+             '    if (ld->n < 1 || !line_in_pass(ld, layer, area) || opacity <= LV_OPA_MIN) return;'),
+        ]),
+        ('and is reported the same way', 'and is reported the same way', [
+            (BUILD, '    if (n < 2) {\n        LUMILOG(W, 24, "line has fewer than 2 points; nothing to draw");\n        c->rep->ignored_props++;',
+             '    if (n < 2) {\n        LUMILOG(W, 24, "line has fewer than 2 points; nothing to draw");'),
+        ]),
+        ('an unclipped 3-point polygon fills in spans, no triangle draw', 'an unclipped 3-point polygon fills in spans, no triangle draw', [
+            (LINE_DRAW, '    rast_fill(layer, fx, n, color, opa, snap, clip, 0);',
+             '    if (clip) rast_fill(layer, fx, n, color, opa, snap, clip, 0);'),
+        ]),
+        ('a clipped 3-point polygon fills in spans too', 'a clipped 3-point polygon fills in spans too', [
+            (LINE_DRAW, '    rast_fill(layer, fx, n, color, opa, snap, clip, 0);',
+             '    if (!clip) rast_fill(layer, fx, n, color, opa, snap, clip, 0);'),
+        ]),
+        ('a 4-point polygon fills one span per row of its 40px box', 'a 4-point polygon fills one span per row of its 40px box', [
+            (LINE_DRAW, '    for (uint8_t i = 0; i < n; i++) fx[i] = (rast_pt_t) { (int32_t) pt[i].x * RAST_PX, (int32_t) pt[i].y * RAST_PX };',
+             '    for (uint8_t i = 0; i < n; i++) fx[i] = (rast_pt_t) { (int32_t) pt[i].x * RAST_PX, (int32_t) pt[i].y * RAST_PX - (n == 4 ? i / 2 * RAST_PX : 0) };'),
+        ]),
+        ('a zero-area 3-point polygon draws nothing', 'a zero-area 3-point polygon draws nothing', [
+            (LINE_DRAW, '    rast_fill(layer, fx, n, color, opa, snap, clip, 0);',
+             '    if (n == 3) fx[1].x += 8 * RAST_PX;\n    rast_fill(layer, fx, n, color, opa, snap, clip, 0);'),
+        ]),
+        ("moved to (200,80), the first point is the object's position plus its own local (0,5)", "moved to (200,80), the first point is the object's position plus its own local (0,5)", [
+            (LINE_DRAW, '        lv_value_precise_t x1 = start->x + area->x1, y1 = start->y + area->y1;',
+             '        lv_value_precise_t x1 = start->x + (segment ? area->x1 : 0), y1 = start->y + (segment ? area->y1 : 0);'),
+        ]),
+        ('and the second is the position plus (40,5)', 'and the second is the position plus (40,5)', [
+            (LINE_DRAW, '        lv_value_precise_t x2 = end->x + area->x1, y2 = end->y + area->y1;',
+             '        lv_value_precise_t x2 = end->x, y2 = end->y;'),
+        ]),
+        ('halfway by length is 40 along the 60-unit leg, not the vertex', 'halfway by length is 40 along the 60-unit leg, not the vertex', [
+            (FLOW, '    double along = loops + (double) particle / count;',
+             '    double along = loops + (double) particle / (count + 1);'),
+        ]),
+        ('the connector takes no flex cell', 'the connector takes no flex cell', [
+            (TREE_LAYOUT, 'static bool tree_placed(const tree_node_t *r) { return tree_shown(r) && !tree_routed(r); }',
+             'static bool tree_placed(const tree_node_t *r) { return tree_shown(r); }'),
+        ]),
+        ('one line is routed', 'one line is routed\n', [
+            (ROUTE, '    if (fp == s_rt->fp) return s_rt->n;',
+             '    if (fp == s_rt->fp) return 0;'),
+            (ROUTE, '    for (line_draw_t *ld = s_route_head; ld; ld = ld->x->r_next) route_take(ld);\n    return s_rt->n;',
+             '    for (line_draw_t *ld = s_route_head; ld; ld = ld->x->r_next) route_take(ld);\n    return 0;'),
+        ]),
+        ("the route leaves a's east side centre (40,10)", "the route leaves a's east side centre (40,10)", [
+            (ROUTE, '        ld->pt[k].x = (lv_value_precise_t) (r->pt[k].x - a.x1);',
+             '        ld->pt[k].x = (lv_value_precise_t) (r->pt[k].x - a.x1 - (k ? 0 : 20));'),
+        ]),
+        ("and arrives at b's west side centre (0,10)", "and arrives at b's west side centre (0,10)", [
+            (ROUTE, '        ld->pt[k].x = (lv_value_precise_t) (r->pt[k].x - a.x1);',
+             '        ld->pt[k].x = (lv_value_precise_t) (r->pt[k].x - a.x1 + (k + 1 < n ? 0 : 20));'),
+        ]),
+        ('no side ran out of room', 'no side ran out of room', [
+            (ROUTE, '    int n = s_rt->out.n_findings;',
+             '    int n = s_rt->out.n_findings + 1;'),
+        ]),
+        ('and that route is dropped, not drawn', 'and that route is dropped, not drawn', [
+            (TREE_ROUTE, '    return found == TREE_NONE ? NULL : (lv_obj_t *) (uintptr_t) (found + 1u);',
+             '    return (lv_obj_t *) (uintptr_t) ((found == TREE_NONE ? 0u : found) + 1u);'),
+        ]),
+        ('the oldest sample is at the left edge, 0 at the bottom', 'the oldest sample is at the left edge, 0 at the bottom', [
+            (LINE_GEOM, '        ld->pt[i].y = (lv_value_precise_t) (h - (int32_t) ((int64_t) (v - ld->x->trend_min) * h / range));',
+             '        ld->pt[i].y = (lv_value_precise_t) ((i ? h : 0) - (int32_t) ((int64_t) (v - ld->x->trend_min) * h / range));'),
+        ]),
+        ('and the newest is at the right edge, still at the bottom', 'and the newest is at the right edge, still at the bottom', [
+            (LINE_GEOM, '        ld->pt[i].x = (lv_value_precise_t) (i * w / (ld->x->trend_count - 1));',
+             '        ld->pt[i].x = (lv_value_precise_t) (i * w / ld->x->trend_count);'),
+        ]),
+        ('its oldest sample is at the top too - seeded, not spiking from zero', 'its oldest sample is at the top too - seeded, not spiking from zero', [
+            (BUILD, '    for (int32_t index = 0; index < count; index++) ld->trend_val[index] = first_reading;',
+             '    for (int32_t index = 0; index < count; index++) ld->trend_val[index] = index ? first_reading : range.min;'),
+        ]),
+        ('and so is its newest', 'and so is its newest', [
+            (BUILD, '    for (int32_t index = 0; index < count; index++) ld->trend_val[index] = first_reading;',
+             '    for (int32_t index = 0; index < count; index++) ld->trend_val[index] = index + 1 < count ? first_reading : range.min;'),
+        ]),
+        ("a button's `on.tap` verb is read back off the widget", "a button's `on.tap` verb is read back off the widget", [
+            (TREE_DUMP, '    row->tap = tree_verb_text(&c, lumiv_get(P(&c, node, LUMIK_ON), LUMIK_TAP), tap, sizeof tap);',
+             '    row->tap = tree_verb_text(&c, lumiv_get(P(&c, node, LUMIK_ON), LUMIK_HOLD), tap, sizeof tap);'),
+        ]),
+        ("a slider's `on.change` verb is read back off the widget", "a slider's `on.change` verb is read back off the widget", [
+            (TREE_DUMP, '    row->change = tree_verb_text(&c, lumiv_get(P(&c, node, LUMIK_ON), LUMIK_CHANGE), change, sizeof change);',
+             '    row->change = tree_verb_text(&c, lumiv_get(P(&c, node, LUMIK_ON), LUMIK_TAP), change, sizeof change);'),
+        ]),
+        ('an `on.hold` verb is read back off the widget', 'an `on.hold` verb is read back off the widget', [
+            (TREE_DUMP, '    row->hold = tree_verb_text(&c, lumiv_get(P(&c, node, LUMIK_ON), LUMIK_HOLD), hold, sizeof hold);',
+             '    row->hold = tree_verb_text(&c, lumiv_get(P(&c, node, LUMIK_ON), LUMIK_TAP), hold, sizeof hold);'),
+        ]),
+        ('a node with no action carries no tap verb', 'a node with no action carries no tap verb', [
+            (TREE_DUMP, '    row->tap = tree_verb_text(&c, lumiv_get(P(&c, node, LUMIK_ON), LUMIK_TAP), tap, sizeof tap);',
+             '    row->tap = tree_verb_text(&c, lumiv_get(P(&c, node, LUMIK_ON), LUMIK_TAP), tap, sizeof tap);\n    if (!row->tap) row->tap = "stray";'),
+        ]),
+        ("a node's `note` is read back off the widget", "a node's `note` is read back off the widget", [
+            (TREE_DUMP, '    row->note = tree_dump_note(&c, node);',
+             '    row->note = tree_dump_note(&c, node) ? "stray" : NULL;'),
+        ]),
+        ('and carries no note at all', 'and carries no note at all', [
+            (TREE_DUMP, '    return length ? name_of(c, note) : NULL;',
+             '    return length || lumiv_is_str(note) ? name_of(c, note) : NULL;'),
+        ]),
+        ('a `nav` target arrives at the reader as `nav.<target>`', 'a `nav` target arrives at the reader as `nav.<target>`', [
+            (ACTION, '        const char *verb = names_printf(c->names, "nav.%.*s", (int) len, sp);',
+             '        const char *verb = names_printf(c->names, "%.*s", (int) len, sp);'),
+        ]),
+        ('and without `components` a leading slash is part of it', 'and without `components` a leading slash is part of it', [
+            (ACTION, '    return !c->scopes->rewrites || (!s && !slash);',
+             '    (void) c;\n    return !s && !slash;'),
+        ]),
+        ("and carries the state's verb, not the binding", "and carries the state's verb, not the binding", [
+            (ACTION, '    lumiv_t named = bound(context, emit);',
+             '    lumiv_t named = emit;'),
+        ]),
+        ('a node with a tap verb is made clickable', 'a node with a tap verb is made clickable', [
+            (TREE_DUMP, '    row->clickable = tree_takes_press(r) || row->drag',
+             '    row->clickable = (tree_takes_press(r) && r->kind == TK_SLIDER) || row->drag'),
+        ]),
+        ('it is built checked exactly when its binding is true', 'it is built checked exactly when its binding is true', [
+            (TREE_DUMP, '    row->checked = (r->state & TST_CHECKED) != 0;',
+             '    row->checked = (r->state & TST_CHECKED) == 0;'),
+        ]),
+        ('and `cols` on a col is reported by build()', 'and `cols` on a col is reported by build()', [
+            (BUILD, '        LUMILOG(W, 34, "\'columns\' on a %.*s is not read here; it is a row\'s",\n                 (int) tlen, tname);\n        c->rep->ignored_props++;',
+             '        LUMILOG(W, 34, "\'columns\' on a %.*s is not read here; it is a row\'s",\n                 (int) tlen, tname);'),
+        ]),
+        ('and `span` outside a grid is reported by build()', 'and `span` outside a grid is reported by build()', [
+            (BUILD, '"col" : "non-container");\n    c->rep->ignored_props++;\n}',
+             '"col" : "non-container");\n    (void) c;\n}'),
+        ]),
+        ('the simplified rail still starts where the route starts',
+         'the simplified rail still starts where the route starts', [
+            (ROUTE, '        ld->pt[k].x = (lv_value_precise_t) (r->pt[k].x - a.x1);',
+             '        ld->pt[k].x = (lv_value_precise_t) (r->pt[k].x - a.x1 - (k ? 0 : 20));'),
+        ]),
+        ('and still ends where it ends', 'and still ends where it ends', [
+            (ROUTE, '        ld->pt[k].x = (lv_value_precise_t) (r->pt[k].x - a.x1);',
+             '        ld->pt[k].x = (lv_value_precise_t) (r->pt[k].x - a.x1 + (k + 1 < n ? 0 : 20));'),
+        ]),
+        ("and it is the object's ONE callback, so no repeat was registered",
+         "and it is the object's ONE callback, so no repeat was registered", [
+            (TREE_INPUT, '        tree_fire(c, pressed, LUMIK_HOLD);\n',
+             '        tree_fire(c, pressed, LUMIK_HOLD);\n        tree_fire(c, pressed, LUMIK_HOLD);\n'),
+        ]),
+        ('and that is not counted: a key the state does not hold keeps the default quietly',
+         'and that is not counted: a key the state does not hold keeps the default quietly', [
+            (TREE_BUILD, '    if (tree_action_fires(lumiv_get(on, LUMIK_TAP))) r->flags |= TF_TAP;     /* values: a `set` to write or a verb to report */',
+             '    if (tree_action_fires(lumiv_get(on, LUMIK_TAP)) && (action_verb(c, NULL, lumiv_get(on, LUMIK_TAP)) || true)) r->flags |= TF_TAP;     /* values: a `set` to write or a verb to report */'),
+        ]),
+    ],
     "test_lumilang_expr": [
         ("arithmetic", "1+2 = 3", [(NUMBER, "return number_hold(a + b);", "return number_hold(a - b);")]),
         ("+ - * / are IEEE single", "IEEE single on 40,000", [
@@ -186,8 +373,8 @@ MUTATIONS = {
         ("a tall slider runs bottom to top", "a slider taller than wide runs bottom to top", [
             (DRAG, "    axis->reverse = axis->kind == DRAG_Y || (axis->kind == DRAG_X", "    axis->reverse = false || (axis->kind == DRAG_X")]),
         ("bind makes an arc a drag", "bind makes an arc adjustable", [
-            (TREE_ZONE, "    bool bound = (r->kind == TK_SLIDER || r->kind == TK_ARC) && control_bound(",
-             "    bool bound = (r->kind == TK_SLIDER) && control_bound(")]),
+            (TREE_ZONE, "    bool binds = r->kind == TK_SLIDER || r->kind == TK_ARC;",
+             "    bool binds = r->kind == TK_SLIDER;")]),
         ("a finger on the ring writes by its angle", "a finger on the ring writes the key by its angle", [
             (TREE_DRAG, "        arc_track_in(&ring, axis);", "        (void) ring, (void) axis;")]),
         ("an arc lands on a fractional step", "and lands on a fractional step", [
@@ -197,6 +384,10 @@ MUTATIONS = {
              "    return lumis_compose(s_scopes_owned, LUMIS_INDEX(fs * 0), LUMIS_KEY, k, klen, out, cap) >= 0;")]),
         ("a key's commit writes the bound key", "a key's commit writes the bound key", [
             (TREE_FOCUS, "    if (reading) bind_write(", "    if (reading && 0) bind_write(")]),
+        ("beside value, bind is ignored and counted", "beside value, bind is ignored and counted", [
+            (TREE_ZONE, "    bind_refused(c, bind, bound);", "    bind_refused(c, lumiv_none(), bound);")]),
+        ("a bar takes no bind", "a bar takes no bind", [
+            (TREE_ZONE, "    bind_refused(c, bind, bound);", "    bind_refused(c, lumiv_none(), bound);")]),
     ],
     "test_lumilang_fling": [
         ("a flung release starts one sweep", "a flung release starts one sweep, reports nothing yet", [
@@ -402,6 +593,167 @@ MUTATIONS = {
         ("the written-out document nests at most 32", "and one a level deeper is refused", [
             (SCOPE, "    if (b->level + 1 > LUMINODE_MAX_DEPTH) { b->err = LUMINODE_E_TOO_DEEP; return; }\n",
              "    if (b->level + 1 > LUMINODE_MAX_DEPTH + 1) { b->err = LUMINODE_E_TOO_DEEP; return; }\n")]),
+    ],
+    "test_lumilang_guard": [
+        ("an app's five events reach the host, none local", 'a state-bound emit reach the host, none marked local', [
+            (REPORT, '    return s_doc_local;\n}',
+             '    return true;\n}')]),
+        ('a local load marks all five local', 'all five marked local', [
+            (LUMILANG, '    p->local = s_loading_local;\n',
+             '    p->local = false;\n')]),
+        ("an app's state cannot patch a local screen", "an app's state cannot patch a local screen", [
+            (LUMILANG, '    if (!retained_up() || s_doc_local) return LUMILANG_ERR_INVALID_STATE;',
+             '    if (!retained_up()) return LUMILANG_ERR_INVALID_STATE;')]),
+        ("a local text sent by an app is rebuilt as the app's", 'is rebuilt as its own, not patched into the local one', [
+            (LUMILANG, ' && fp == s_doc_fingerprint && s_doc_local == s_loading_local;',
+             ' && fp == s_doc_fingerprint;')]),
+        ("a local sheet's events are local, an app pane's not", 'a local sheet over an app marks its events local', [
+            (REPORT, 'if (s_sheets[slot].at == at) return s_sheets[slot].p.local;',
+             'if (s_sheets[slot].at == at) return s_doc_local;')]),
+        ('a document swipe reaches the host, not local', 'a document swipe reaches the host, not marked local', [
+            (ACTION, '    if (!reported && s_swipe[i].verb) verb_report(',
+             '    if (reported && s_swipe[i].verb) verb_report(')]),
+        ('a verb reaches the host as written', 'a verb, however it is spelled, reaches the host unchanged', [
+            (REPORT, 'LUMILANG_EVENT_VALUE : LUMILANG_EVENT_VERB, .verb = verb, .from = from,',
+             "LUMILANG_EVENT_VALUE : LUMILANG_EVENT_VERB, .verb = verb + (*verb == '.'), .from = from,")]),
+        ('a huge bound width is held at 4096', 'n_width_state_huge.lumi.json: its size is 4096 px', [
+            (DISPLAY, '    double held = v > LUMILANG_SIZE_MAX ? LUMILANG_SIZE_MAX : lo;',
+             '    double held = v > LUMILANG_SIZE_MAX ? LUMILANG_SIZE_MAX - 1 : lo;')]),
+        ('a negative bound width is held at 0', 'n_width_state_neg.lumi.json: its size is 0 px', [
+            (DISPLAY, '    double held = v > LUMILANG_SIZE_MAX ? LUMILANG_SIZE_MAX : lo;',
+             '    double held = v > LUMILANG_SIZE_MAX ? LUMILANG_SIZE_MAX : lo + 1;')]),
+        ('a huge computed width is held at 4096', 'n_width_expr_huge.lumi.json: its size is 4096 px', [
+            (DISPLAY, '    double held = v > LUMILANG_SIZE_MAX ? LUMILANG_SIZE_MAX : lo;',
+             '    double held = v > LUMILANG_SIZE_MAX ? LUMILANG_SIZE_MAX - 1 : lo;')]),
+        ('4096 px is kept', '4096 px is the edge itself: kept, not counted', [
+            (DISPLAY, '    if (v >= lo && v <= LUMILANG_SIZE_MAX) return v;',
+             '    if (v >= lo && v < LUMILANG_SIZE_MAX) return v;'),
+            (DISPLAY, '    return v >= lo && v <= LUMILANG_SIZE_MAX ? v :',
+             '    return v >= lo && v < LUMILANG_SIZE_MAX ? v :')]),
+        ('4097 px is held and counted', '4097 px is held at 4096 and counted', [
+            (DISPLAY, '    s_guard.sizes_clamped++;\n    LUMILOG(W, 129,',
+             '    LUMILOG(W, 129,')]),
+        ('an expression of 4096 is kept', 'an expression of 4096 is the edge too', [
+            (DISPLAY, '    if (v >= lo && v <= LUMILANG_SIZE_MAX) return v;',
+             '    if (v >= lo && v < LUMILANG_SIZE_MAX) return v;'),
+            (DISPLAY, '    return v >= lo && v <= LUMILANG_SIZE_MAX ? v :',
+             '    return v >= lo && v < LUMILANG_SIZE_MAX ? v :')]),
+        ('an expression of 4097 is held and counted', 'an expression of 4097 is held at 4096 and counted', [
+            (DISPLAY, '    s_guard.sizes_clamped++;\n    LUMILOG(W, 129,',
+             '    LUMILOG(W, 129,')]),
+        ('100mm is 591 px', '100mm is 591 px at 150 dpi: kept, not counted', [
+            (DISPLAY, '    return LUMILANG_PX((int32_t) lumim_millimetres_px(milli, dpi));',
+             '    return LUMILANG_PX((int32_t) lumim_millimetres_px(milli, dpi) + 1);')]),
+        ('1000mm is held at 4096 and counted', '1000mm is 5906 px: held at 4096 and counted', [
+            (DISPLAY, '    if (milli > LUMILANG_SIZE_MAX * 25400u / dpi) return mm_to_px(milli / 1000.0);',
+             '    if (milli > LUMILANG_SIZE_MAX * 25400u / dpi) return LUMILANG_PX(LUMILANG_SIZE_MAX);')]),
+        ('max-lines 1e30 is held at 16', 'max-lines 1e30 is held at 16', [
+            (BUILD, '    s_guard.sizes_clamped++;\n    LUMILOG(W, 133,',
+             '    LUMILOG(W, 133,')]),
+        ("a line's height hug is its group's", "a line's height 'hug' is its group's", [
+            (SHAPES, '        s_guard.sizes_clamped++;\n        LUMILOG(W, 132,',
+             '        LUMILOG(W, 132,')]),
+        ("a repeat's count 1000 is held at 255", "a repeat's count 1000 is held at 255", [
+            (BUILD, '        s_guard.sizes_clamped++;\n        LUMILOG(W, 171,',
+             '        LUMILOG(W, 171,')]),
+        ("a shapes group's repeat count 1000 is held at 255", "a shapes group's repeat count 1000 is held at 255", [
+            (BUILD, '        s_guard.sizes_clamped++;\n        LUMILOG(W, 171,',
+             '        LUMILOG(W, 171,')]),
+        ('a repeated member name is refused and counted', 'a corpus document with a repeated member name is refused', [
+            (LUMINODE, '__atomic_add_fetch(&luminode_duplicates_refused, 1u, __ATOMIC_RELAXED);',
+             '__atomic_add_fetch(&luminode_duplicates_refused, 0u, __ATOMIC_RELAXED);')]),
+        ('a state with a repeated key is not read', 'a state with a repeated key is not read', [
+            (LUMINODE, '    fail(b, LUMINODE_E_DUPLICATE);',
+             '    (void) b;')]),
+        ('a 72 KB state is refused as a load and a patch', 'a 72 KB state is refused as a load and as a patch', [
+            (LUMILANG, '    if (bytes <= LUMILANG_STATE_MAX_BYTES) return false;',
+             '    if (bytes <= 3u * LUMILANG_STATE_MAX_BYTES) return false;')]),
+        ("the readings example's state goes through", 'the example state ha_widgets_readings', [
+            (LUMILANG, '    if (bytes <= LUMILANG_STATE_MAX_BYTES) return false;',
+             '    if (bytes <= LUMILANG_STATE_MAX_BYTES / 256u) return false;')]),
+        ("the camera example's state goes through", 'the example state ha_widgets_camera', [
+            (LUMILANG, '    if (bytes <= LUMILANG_STATE_MAX_BYTES) return false;',
+             '    if (bytes <= LUMILANG_STATE_MAX_BYTES / 256u) return false;')]),
+        ('a camera past its range is held and counted', 'are held at 1000 and 1000, four counted', [
+            (SCENE, '        s_guard.camera_held++;\n',
+             '')]),
+    ],
+    "test_lumilang_ease": [
+        ('the document builds', 'the document builds', [
+            (KINDS, '        have->ease = ease_slot_of(value);\n    }\n    return true;',
+             '        have->ease = ease_slot_of(value);\n        tree_refused("ease");\n        return false;\n    }\n    return true;')]),
+        ('a document at rest sweeps nothing', 'a document at rest sweeps nothing', [
+            (PROPERTY, '    s_ease = grown;\n',
+             '    s_ease = grown;\n    { lv_anim_t idle; lv_anim_init(&idle); lv_anim_set_duration(&idle, 400); lv_anim_start(&idle); }\n')]),
+        ('one animation per eased binding that moved', 'one animation per eased binding that moved', [
+            (MOTION, '    if (m.ms) anim_run(s, s_patch_hooks.ease_frame, 0, EASE_SPAN, m, 0);',
+             '    if (m.ms) anim_run(s, s_patch_hooks.ease_frame, 0, EASE_SPAN, m, 0);\n    if (m.ms) anim_run(&s->to, NULL, 0, 1, m, 0);')]),
+        ('a sweep starts from where the value was', 'a sweep starts from where the value was', [
+            (MOTION, '    s->from = (float) from;',
+             '    s->from = (float) to;\n    (void) from;')]),
+        ('a frame moves the reader of its own binding', 'a frame moves the reader of its own binding', [
+            (KINDS, '        if (have->ease != fed) continue;',
+             '        if (have->ease == fed) continue;')]),
+        ('and the others stay where their own sweeps are', 'and the others stay where their own sweeps are', [
+            (KINDS, '        if (have->ease != fed) continue;',
+             '        if (!have->ease) continue;')]),
+        ('a binding under a node that shows is a reader too', 'a binding under a node that shows is a reader too', [
+            (KINDS, '        if (have->ease != fed) continue;',
+             '        if (have->ease != fed) break;')]),
+        ('a retarget starts from where the value is, and replaces the sweep', 'a retarget starts from where the value is, and replaces the sweep', [
+            (MOTION, '    double from = ease_now(s);',
+             '    double from = s->to;')]),
+        ('and the reader goes on from there', 'and the reader goes on from there', [
+            (MOTION, '    double from = ease_now(s);',
+             '    double from = s->from;')]),
+        ('the end of the sweep is the target', 'the end of the sweep is the target', [
+            (LUMILANG, '    if (s->p == p) return;',
+             '    if (s->p == p || p == EASE_SPAN) return;')]),
+        ('the readers outside a hidden node still sweep', 'the readers outside a hidden node still sweep', [
+            (KINDS, '    const ease_slot_t *slot = ease_find(binding, ease_key(scope, 0));',
+             '    const ease_slot_t *slot = s_tree.unbuilt ? NULL : ease_find(binding, ease_key(scope, 0));')]),
+        ('a node shown after the sweep shows the value it ended on', 'a node shown after the sweep shows the value it ended on', [
+            (KINDS, '    tree_reading_set(c, have, value, false);\n',
+             '    tree_reading_set(c, have, value, false);\n    if (lumiv_eased(value)) have->value = have->min;\n')]),
+        ('each instance reads its own entry', 'each instance reads its own entry', [
+            (MOTION, '    double raw = lumiv_dbl(el);',
+             '    double raw = lumiv_dbl(el) + 1.0;')]),
+        ('one animation per eased instance that moved', 'one animation per eased instance that moved', [
+            (MOTION, '    } else if (s && (float) raw != s->to) ease_retarget(s, raw);',
+             '    } else if (s) ease_retarget(s, raw);')]),
+        ('an expression reading an eased name reads the eased value, in its own instance', 'an expression reading an eased name reads the eased value, in its own instance', [
+            (TREE_DOCUMENT, '(uint16_t) ease_key(LUMIS_INDEX(s_tree.n[at].scope), repeat_i_of(context)) == instance)',
+             '(uint16_t) ease_key(LUMIS_INDEX(s_tree.n[at].scope), repeat_i_of(context)) != instance)')]),
+        ('and every expression reading it, by the one animation', 'and every expression reading it, by the one animation', [
+            (TREE_DOCUMENT, '            tree_patch_record(context, at, node, context->state, now, relayout);',
+             '            if (!*relayout) tree_patch_record(context, at, node, context->state, now, relayout);')]),
+        ('a position reading it too: `at` puts the centre at that percent of the box', 'a position reading it too: `at` puts the centre at that percent of the box', [
+            (BUILD, '        if (!polar) units[k] = (int32_t) lround(v[k] * AT_UNIT);',
+             '        if (!polar) units[k] = (int32_t) lround(v[k] * AT_UNIT) + AT_UNIT;')]),
+        ('and the target at the end of it', 'and the target at the end of it', [
+            (LUMILANG, '    if (s->p == p) return;',
+             '    if (s->p == p || p == EASE_SPAN) return;')]),
+        ('the other instance sweeps alone', 'the other instance sweeps alone', [
+            (TREE_DOCUMENT, '(uint16_t) ease_key(LUMIS_INDEX(s_tree.n[at].scope), repeat_i_of(context)) == instance)',
+             '(uint16_t) ease_key(LUMIS_INDEX(s_tree.n[at].scope), 0) == instance)')]),
+        ('an ease of 0 ms snaps: no sweep, the target at once', 'an ease of 0 ms snaps: no sweep, the target at once', [
+            (MOTION, '    s->p = m.ms ? 0 : EASE_SPAN;',
+             '    s->p = 0;')]),
+        ('only the coordinate that moved sweeps', 'only the coordinate that moved sweeps', [
+            (MOTION, '    } else if (s && (float) raw != s->to) ease_retarget(s, raw);',
+             '    } else if (s) ease_retarget(s, raw);')]),
+        ('an eased x coordinate places the widget through the sweep', 'an eased x coordinate places the widget through the sweep', [
+            (TREE_DOCUMENT, '        bool named = (lumiv_ok(comp[0]) && comp[0].h == binding) || (lumiv_ok(comp[1]) && comp[1].h == binding);',
+             '        bool named = lumiv_ok(comp[1]) && comp[1].h == binding;')]),
+        ('an eased y coordinate does too, and moves only its own widget', 'an eased y coordinate does too, and moves only its own widget', [
+            (TREE_DOCUMENT, '        bool named = (lumiv_ok(comp[0]) && comp[0].h == binding) || (lumiv_ok(comp[1]) && comp[1].h == binding);',
+             '        bool named = lumiv_ok(comp[0]) && comp[0].h == binding;')]),
+        ('a share of its row', 'a share of its row', [
+            (MOTION, '    double raw = lumiv_dbl(el);',
+             '    double raw = lumiv_dbl(el) + 1.0;')]),
+        ('an eased share is placed with its box through the sweep', 'an eased share is placed with its box through the sweep', [
+            (TREE_DOCUMENT, '        if (relayout) tree_relayout();\n        tree_leave(was);',
+             '        if (relayout && !relayout) tree_relayout();\n        tree_leave(was);')]),
     ],
 }
 
