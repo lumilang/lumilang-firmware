@@ -1,5 +1,5 @@
 /* The panel's console strip (NET-3) and FPS graph (UI-33) as documents in their named layers, on the records build:
- * what each shows, where, that a press passes through them, and that each is loaded once and patched after.
+ * what each shows, where, that a press passes through them, that each is loaded once and patched after, and that a screen swap keeps them.
  * @req NET-3 @req UI-33 @req UI-162 */
 #include <stdio.h>
 #include <string.h>
@@ -76,6 +76,20 @@ static void the_console_shows_the_last_four_lines_along_the_bottom(void)
     else passed();
 }
 
+static void the_console_survives_a_screen_swap(void)
+{
+    lumilang_report_t report;
+    lumilang_dump_record_t row;
+    rig_screen_replace();
+    rig_load("{\"lumilang\":1,\"root\":{\"type\":\"row\",\"id\":\"other\",\"width\":\"fill\",\"height\":\"fill\"}}", NULL, &report);
+    net_console_log("after the swap");
+    net_console_service();
+    rig_run(rig_now() + 5);
+    start("after the screen is swapped and another app loads, a logged line still shows");
+    if (strcmp(console_text(&row), "line 7\nline 8\nline 9\nafter the swap")) broke("it shows \"%s\".", row.text ? row.text : "(none)");
+    else passed();
+}
+
 static void the_fps_graph_is_a_trend_in_the_top_right_corner(void)
 {
     lumilang_dump_record_t row;
@@ -113,6 +127,7 @@ int main(void)
     world();
     lumilang_layers_name(LAYER_NAMES, sizeof LAYER_NAMES / sizeof LAYER_NAMES[0]);
     the_console_shows_the_last_four_lines_along_the_bottom();
+    the_console_survives_a_screen_swap();
     the_fps_graph_is_a_trend_in_the_top_right_corner();
     printf("\nNET-3 and UI-33: %d check(s), %d failure(s)\n", checks, fails);
     return fails ? 1 : 0;
