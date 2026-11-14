@@ -534,12 +534,6 @@
    "lines": 29,
    "words": 336
   },
-  "lumilang/test_render_boundary.py::d60be42b7d": {
-   "file": "lumilang/test_render_boundary.py",
-   "line": 360,
-   "lines": 48,
-   "words": 560
-  },
   "lumilang/vivid/vividbench.c::59fe7fdd59": {
    "file": "lumilang/vivid/vividbench.c",
    "line": 1,
@@ -2081,12 +2075,6 @@
    "line": 1676,
    "lines": 32,
    "words": 368
-  },
-  "panel/test/test_lumilang_dev3.c::0db3b9341b": {
-   "file": "panel/test/test_lumilang_dev3.c",
-   "line": 1,
-   "lines": 46,
-   "words": 430
   },
   "panel/test/test_luminode.c::3bd0529e79": {
    "file": "panel/test/test_luminode.c",
@@ -4853,6 +4841,12 @@
    "line": 1,
    "lines": 24,
    "words": 236
+  },
+  "lumilang/test_render_boundary.py::0606552ede": {
+   "file": "lumilang/test_render_boundary.py",
+   "line": 360,
+   "lines": 39,
+   "words": 465
   }
  },
  "gate_words": 100,
