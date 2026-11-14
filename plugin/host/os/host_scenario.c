@@ -807,7 +807,7 @@ static int step_scroll_to(int32_t index, const char *name, const char *target, i
     return rv ? 3 : 0;
 }
 
-/* `console`: a line on the serial door, as the flashing page types it (`proof ...`, HW-39). */
+/* `console`: a line on the serial door, as the flashing page types it (`screen ...`, HW-72). */
 static int step_console(int32_t index, const char *name, const char *line, int32_t after)
 {
     if (!panel_setup_feed(line)) {
