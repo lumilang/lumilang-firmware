@@ -18,8 +18,9 @@ static lv_display_t *s_display;
 static uint8_t *s_pixels;
 static lv_indev_t *s_pointer, *s_keypad;
 static lv_point_t s_at;
-static bool s_down, s_by_hand;
-static int s_asked;
+static bool s_down, s_by_hand, s_direct;
+static int s_asked, s_marked;
+static lv_area_t s_marks[RIG_INV_KEPT];
 
 static uint32_t clock_read(void) { return s_now; }
 
@@ -27,6 +28,26 @@ static void redraw_asked(lv_event_t *event)
 {
     (void) event;
     s_asked++;
+}
+
+static void area_marked(lv_event_t *event)
+{
+    if (s_marked < RIG_INV_KEPT) s_marks[s_marked] = *(const lv_area_t *) lv_event_get_param(event);
+    s_marked++;
+}
+
+void rig_direct(bool on) { s_direct = on; }
+
+void rig_inv_reset(void) { s_marked = 0; }
+
+int rig_inv_areas(void) { return s_marked; }
+
+bool rig_inv_area(int index, int32_t corners[4])
+{
+    if (index < 0 || index >= s_marked || index >= RIG_INV_KEPT) return false;
+    const lv_area_t *area = &s_marks[index];
+    corners[0] = area->x1, corners[1] = area->y1, corners[2] = area->x2, corners[3] = area->y2;
+    return true;
 }
 
 static void flush(lv_display_t *display, const lv_area_t *area, uint8_t *pixels)
@@ -59,9 +80,10 @@ void rig_boot(int32_t width, int32_t height)
     s_display = lv_display_create(width, height);
     lv_display_set_color_format(s_display, LV_COLOR_FORMAT_RGB565);
     lv_display_set_flush_cb(s_display, flush);
-    lv_display_set_buffers(s_display, s_pixels, NULL, bytes, LV_DISPLAY_RENDER_MODE_FULL);
+    lv_display_set_buffers(s_display, s_pixels, NULL, bytes, s_direct ? LV_DISPLAY_RENDER_MODE_DIRECT : LV_DISPLAY_RENDER_MODE_FULL);
     lv_display_set_default(s_display);
     lv_display_add_event_cb(s_display, redraw_asked, LV_EVENT_REFR_REQUEST, NULL);
+    lv_display_add_event_cb(s_display, area_marked, LV_EVENT_INVALIDATE_AREA, NULL);
     lumilang_icons_set(&icons_compiled);
     if (!s_pointer) {
         s_pointer = lv_indev_create();
