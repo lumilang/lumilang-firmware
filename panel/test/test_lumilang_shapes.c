@@ -631,11 +631,14 @@ static const char *DOC_TWIN_TEXTS =
     "]}}},\"root\":{\"type\":\"col\",\"children\":[{\"type\":\"dot\",\"id\":\"a\",\"x\":20},{\"type\":\"dot\",\"id\":\"b\",\"x\":80}]}}";
 
 /* A text read by several template nodes, in several instances, is compiled once; a replaced document gives its
- * compiles back. @req UI-58 @req DEV-22 */
+ * compiles back: the world after it holds the heap the world before it held. @req UI-58 @req DEV-22 */
 static void one_compile_per_text(void)
 {
     lumilang_report_t report;
+    cmp_heap_t heap;
     world();
+    cmp_heap_read(&heap);
+    long held_before = (long) heap.live;
     render(DOC_TWIN_TEXTS, NULL, &report);
     int drawn_a = frame_over("a"), drawn_b = frame_over("b");
     int texts = lumilang_scope_debug_compiles();
@@ -644,8 +647,11 @@ static void one_compile_per_text(void)
     else passed();
     render("{\"lumilang\":1,\"root\":{\"type\":\"box\"}}", NULL, &report);
     texts = lumilang_scope_debug_compiles();
+    world();
+    cmp_heap_read(&heap);
+    long kept = (long) heap.live - held_before;
     start("a document with no expression, after it, holds no compile");
-    if (texts) broke("%d compiles left", texts);
+    if (texts || kept) broke("%d compiles left, %ld B of heap kept past the world before", texts, kept);
     else passed();
 }
 

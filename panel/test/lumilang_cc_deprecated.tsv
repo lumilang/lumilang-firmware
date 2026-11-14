@@ -1,9 +1,8 @@
 file	function	call	count	object_build
-lumilang/engine/lumilang.c	lumilang_overlay_close	lv_obj_add_flag	1	yes
-lumilang/engine/lumilang.c	lumilang_overlay_load	lv_obj_remove_flag	1	yes
 lumilang/engine/lumilang.c	lumilang_resume	lv_obj_remove_flag	1	yes
 lumilang/engine/lumilang.c	lumilang_unload	lv_obj_add_flag	1	yes
 lumilang/engine/lumilang.c	lumilang_unload	lv_obj_has_flag	1	yes
+lumilang/engine/lumilang.c	layer_load	lv_obj_add_flag	1	yes
 lumilang/engine/lumilang_action.inc	on_tap	lv_obj_has_flag	1	yes
 lumilang/engine/lumilang_arc.inc	arc_turn	lv_obj_has_flag	1	yes
 lumilang/engine/lumilang_drag.inc	chain_give	lv_obj_add_flag	2	yes
@@ -13,7 +12,6 @@ lumilang/engine/lumilang_dump.c	dump_node_body	lv_obj_has_flag	3	yes
 lumilang/engine/lumilang_dump.c	scroll_of	lv_obj_has_flag	1	yes
 lumilang/engine/lumilang_focus.inc	focus_show	lv_obj_has_flag	1	yes
 lumilang/engine/lumilang_focus.inc	shown	lv_obj_has_flag	1	yes
-lumilang/engine/lumilang_layer.inc	layers_back	lv_obj_has_flag	1	yes
 lumilang/engine/lumilang_line_draw.inc	line_parent_clip	lv_obj_has_flag	1	no
 lumilang/engine/lumilang_style.inc	plain_reach	lv_obj_has_flag	1	yes
 lumilang/engine/lumilang_style.inc	style_ground	lv_obj_remove_flag	1	yes

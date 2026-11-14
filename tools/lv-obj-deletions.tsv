@@ -23,4 +23,9 @@ FZ1	lv-obj-readers-dump	-	7	7
 RH3	lv-obj-readers-dump	-	2	2
 FO1	lv-obj-del-a6-navbar	-	8	8
 DR1	lv-obj-del-a6-navbar	-	4	5
+CC1	lv-obj-readers-ctrl	-	9	9
+FS1	lv-obj-readers-ctrl	-	6	7
 SK1	lv-obj-del-p-scroll-keep	-	22	25
+LY1	lv-obj-shell-layers	-	4	7
+IS1	lv-obj-shell-layers	-	2	2
+OL1	lv-obj-del-a8-layers2	-	4	5

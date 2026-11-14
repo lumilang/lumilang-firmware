@@ -448,11 +448,15 @@ def states_of(pattern, n):
 
 def gen(out):
     out = Path(out)
+    sys.path.insert(0, str(ROOT / "lumilang"))
+    import libdoc
     out.mkdir(parents=True, exist_ok=True)
     for case, p, n in cases():
         stem = case.replace("@", "_")
         st, touch, unrel = states_of(p, n)
-        (out / f"{stem}.lumi.json").write_text(json.dumps(doc_of(p, n), separators=(",", ":")) + "\n")
+        document = out / f"{stem}.lumi.json"
+        document.write_text(json.dumps(doc_of(p, n), separators=(",", ":")) + "\n")
+        document.write_text(libdoc.resolved_text(document))   # a line's ticks and needle reach a panel lowered
         for tag, s in (("state", st), ("touch", touch), ("unrel", unrel)):
             (out / f"{stem}.{tag}.json").write_text(json.dumps(s, sort_keys=True) + "\n")
     return out
