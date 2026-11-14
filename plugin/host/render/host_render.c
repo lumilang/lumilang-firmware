@@ -1621,10 +1621,8 @@ static int run_phases(const render_opts_t *o)
     ph_steady(t, n);
     ph_frames_print("steady", t, n, s_ph_px - px);
     /* the caches: since boot, and held now */
-    printf(",\"steady_shapes\":%u,\"cache_fills\":%u,\"cache_blits\":%u,\"backdrop_fills\":%u,\"backdrop_blits\":%u,"
-           "\"backdrop_refused\":%u,\"cache_bytes\":%zu", (unsigned) (lumilang_shapes_drawn - drawn),
-           (unsigned) lumilang_cache_fills, (unsigned) lumilang_cache_blits, (unsigned) lumilang_backdrop_fills,
-           (unsigned) lumilang_backdrop_blits, (unsigned) lumilang_backdrop_refused, lumilang_cache_debug_bytes());
+    printf(",\"steady_shapes\":%u,\"cache_fills\":%u,\"cache_blits\":%u,\"cache_bytes\":%zu", (unsigned) (lumilang_shapes_drawn - drawn),
+           (unsigned) lumilang_cache_fills, (unsigned) lumilang_cache_blits, lumilang_cache_debug_bytes());
     lumilang_cache_policy_t policy;
     lumilang_scaled_stats_t scaled;
     lumilang_get_cache_policy(&policy);

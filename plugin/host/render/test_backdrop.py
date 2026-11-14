@@ -68,23 +68,23 @@ def main():
             return render(exe, tmp, d, name, extra), render(exe, tmp, d, name + "-direct", [*extra, "--psram-free", "0"])
 
         c, o = pair("fade", base, off)
-        if c["hash"] != o["hash"] or c["backdrop_fills"] != 1 or c["backdrop_blits"] < c["settle"]["drew"] or o["backdrop_blits"]:
-            fails.append(f"fade: same pixels {c['hash'] == o['hash']}, {c['backdrop_fills']} copies, "
-                         f"{c['backdrop_blits']} blits over {c['settle']['drew']} frames, {o['backdrop_blits']} with no PSRAM")
+        if c["hash"] != o["hash"] or c.get("backdrop_fills", 0) != 1 or c.get("backdrop_blits", 0) < c["settle"]["drew"] or o.get("backdrop_blits", 0):
+            fails.append(f"fade: same pixels {c['hash'] == o['hash']}, {c.get('backdrop_fills', 0)} copies, "
+                         f"{c.get('backdrop_blits', 0)} blits over {c['settle']['drew']} frames, {o.get('backdrop_blits', 0)} with no PSRAM")
         under = json.loads(json.dumps(base))
         pl = node(under["root"], "gl_pl")
         pl["children"][:0] = UNDER
         for what, change in (("label", {"t": "After"}), ("line", {"a": 40})):
             later = ["--again2-state", json.dumps(dict(state, **{"gl.on": 0}, **change)), "--again2-ms", "99"]
             c, o = pair(what, under, [*off, *later])
-            if c["hash"] != o["hash"] or c["backdrop_fills"] < 2:
-                fails.append(f"under, {what}: same pixels {c['hash'] == o['hash']}, the copy drawn {c['backdrop_fills']} "
+            if c["hash"] != o["hash"] or c.get("backdrop_fills", 0) < 2:
+                fails.append(f"under, {what}: same pixels {c['hash'] == o['hash']}, the copy drawn {c.get('backdrop_fills', 0)} "
                              "time(s), not again")
         refused = json.loads(json.dumps(base))
         node(refused["root"], "gl_pl").setdefault("style", {})["opacity"] = 95
         c, o = pair("refused", refused, off)
-        if c["hash"] != o["hash"] or c["backdrop_blits"]:
-            fails.append(f"refused: same pixels {c['hash'] == o['hash']}, {c['backdrop_blits']} blits under a blended ancestor")
+        if c["hash"] != o["hash"] or c.get("backdrop_blits", 0):
+            fails.append(f"refused: same pixels {c['hash'] == o['hash']}, {c.get('backdrop_blits', 0)} blits under a blended ancestor")
     for f in fails:
         print("FAIL:", f)
     print(f"backdrop: {'ok' if not fails else f'{len(fails)} failure(s)'} (fade, under a label, under a line, refused)")
