@@ -275,9 +275,12 @@ static void display_open(int w, int h, int dpi)
      * which is the point of the tier. */
     lumilang_set_shape(s_shape);
     lumilang_set_scale(s_scale);
-    /* After the display, because the bar lives on its top layer - and the
-     * mode is applied with the shape, so a round panel asked for buttons
-     * gets what a device would give it. */
+    /* The panel's layers, named once as main.c names them; the bar is drawn in
+     * one of them, and the mode is applied with the shape, so a round panel
+     * asked for buttons gets what a device would give it. @req UI-162 */
+    static const char *const layer_names[] = { "sys_settings", "sys_nav", "sys_overlay", "sys_gesture", "sys_console", "sys_fps" };
+    static bool named;
+    named = named || lumilang_layers_name(layer_names, sizeof layer_names / sizeof layer_names[0]) == LUMILANG_OK;
     navbar_apply(navbar_mode_from(s_nav), !strcmp(s_shape, "round"));
 }
 
