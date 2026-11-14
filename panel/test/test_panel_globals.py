@@ -21,4 +21,4 @@ CONTRACT = Path(__file__).resolve().parents[2] / "lumilang-tools" / "packages" /
 if __name__ == "__main__":
     contract = json.loads(CONTRACT.read_text())["keys"]
     keys = {name: ",".join(key for key, entry in contract.items() if entry["contract"] == name) for name in ("time", "battery")}
-    sys.exit(run("test_panel_globals", __doc__, env={**os.environ, "GLOBALS_KEYS": keys["time"], "BATTERY_KEYS": keys["battery"], "TZ": "UTC"}))
+    sys.exit(run("test_panel_globals", __doc__, env={**os.environ, "GLOBALS_KEYS": keys["time"], "BATTERY_KEYS": keys["battery"], "TZ": "UTC"}, records=True))
