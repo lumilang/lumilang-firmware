@@ -4,8 +4,8 @@
     python3 panel/test/test_epd_frame.py [--frame-only] [--faces T,D] [--out DIR]
 
 1. Builds test_epd_frame.c against harness.py's host LVGL with panel/main/epd_frame.h
-   and runs it: the pack, the wire, what LVGL hands the pack, the code screen of a board without touch, and a text's
-   and a run's letter and line space as LVGL measures them (UI-7).
+   and runs it: the pack, the wire, what LVGL hands the pack, and a text's and a run's letter and line space as LVGL
+   measures them (UI-7). The code screen of a board without touch is test_confirm_pattern.py's.
 2. Boots the shipped set as the NM-EPD-420 with a stored dark theme (HOST_EPD=1
    LUMILANG_THEME=hearth-dark, scenarios/epd-pure.yml: home, the plugin list, settings,
    each light, no label cut short, and idle for 60 s with no flush) and renders lumilang/examples through the render
@@ -19,7 +19,7 @@
    inks as LVGL's RGB565 widens them, no dither, no blend; and lumilang's `light` token lands on the yellow ink.
 Exit 0 passed, 1 failed, 2 could not build.
 
-@req HW-23 @req UI-96 @req UI-97 @req HW-46 @req UI-102 @req HW-106
+@req HW-23 @req UI-96 @req UI-97 @req HW-46 @req UI-102
 """
 import json
 import os
@@ -50,8 +50,8 @@ def frame_test():
         flags = ([harness.OPT, "-std=gnu17", "-g", f"-I{ROOT / 'panel' / 'main'}", f"-I{ROOT / 'components' / 'board_io' / 'include'}",
                   f"-I{harness.HOST / 'shim'}"]
                  + [f"-I{path}" for path in harness.ENGINE_INCS + [harness.lwjson_dir()]] + harness.lv_flags() + harness.MONO_FLAGS)
-        sources = [ROOT / "panel" / "test" / "test_epd_frame.c", ROOT / "panel" / "main" / "confirm_pattern.c"]
-        sources += harness.engine_sources() + [harness.PORT_HOST_SRC]   # its texts are LumiLang's, in the faces it draws with (HW-106)
+        sources = [ROOT / "panel" / "test" / "test_epd_frame.c"]
+        sources += harness.engine_sources() + [harness.PORT_HOST_SRC]   # its texts are LumiLang's, in the faces it draws with
         objects, _ = harness.compile_all([(path, "epd_frame__" + path.stem) for path in sources], flags,
                                       harness.BUILD / "obj-epd-frame", "test_epd_frame")
         harness.link(objects, exe, extra=[str(lib), f"-Wl,-rpath,{lib.parent}"])
