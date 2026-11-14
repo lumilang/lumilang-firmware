@@ -28,6 +28,10 @@ const char *rig_text(const char *id);
 int32_t rig_width(const char *id);
 /* Another screen loaded and the document's own deleted under LumiLang, as a system screen does it. */
 void rig_screen_replace(void);
+/* Another screen shown, the document's kept behind it, as a settings screen covers it. */
+void rig_screen_other(void);
+/* How many areas the display has been asked to redraw since the last frame drew. */
+int rig_invalidated(void);
 /* A container for lumilang_load_into(): the left half of the top layer, else the right half of the screen; how many
  * record rows a document loaded into it shows (0: none). */
 void *rig_pane(bool on_top);
@@ -58,6 +62,14 @@ void rig_press_taken(void);
 /* The centre of the keyboard's key called `name` (its dump id without "sys_kb."); false: no keyboard up or no such key. */
 bool rig_key(const char *name, int32_t *x, int32_t *y);
 
+/* The width in px of the keyboard's key `index` on its sheet; 0 none. */
+int32_t rig_key_width(int index);
+/* A tap at (`x`, `y`): down, lifted 50 ms later, then a frame. */
+void rig_tap(int32_t x, int32_t y);
+/* Every shown label's text, one after another: what the glass reads (a box's row repeats its first text, and a
+ * button's caption is a label row of its own). */
+const char *rig_all_text(void);
+
 /* Keypad focus started once (lumilang_focus_start()), after the first boot and before the load it should focus; keys then
  * go through lumilang_focus_key(). */
 void rig_keypad(void);
@@ -74,6 +86,8 @@ void rig_sweep_to(int index, int32_t value);
 int32_t rig_bar(const char *id, int32_t min, int32_t max);
 /* The colour (RGB565) the last frame drew at (`x`, `y`) of the display; 0 off the display. */
 uint16_t rig_pixel(int32_t x, int32_t y);
+/* lumilang.c's own count of screens built (LUMILANG_TEST_COUNTERS): a patch leaves it where it was. */
+int lumilang_builds_debug(void);
 
 /* The world every test boots: 480 x 320 at 150 dpi, a rectangle with no insets, scale 1. */
 static inline void world(void)
