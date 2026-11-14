@@ -94,6 +94,10 @@ SHAPES_STEP_X_PLUS_ONE = [(SHAPES, '    int32_t dx = places ? places[2u * at] : 
 SHAPES_STROKES_WIDE_NEVER = [(SHAPES, 'static bool strokes_wide(ctx_t *context, lumiv_t node)\n{', 'static bool strokes_wide(ctx_t *context, lumiv_t node)\n{\n    if (lumiv_ok(node)) return false;')]
 SHAPES_VIS_IGNORES_HIDDEN = [(SHAPES, '    sh->vis = !sh->hidden && (sh->ld ?', '    sh->vis = (sh->ld ?')]
 SHAPES_FILL_TOKEN_SHIFTED = [(SHAPES, '        p->bg = token_of(v);\n        p->bg_opa = LV_OPA_COVER;\n        shape_hairline(', '        p->bg = token_of(v);\n        p->bg.red ^= 0x10;\n        p->bg_opa = LV_OPA_COVER;\n        shape_hairline(')]
+SHAPES_COMPILES_LEAKED = [(LUMILANG, '    names_free(&s_names_owned);\n    lumis_free(&s_scopes_owned);\n    s_doc_owned   = p->doc;', '    names_free(&s_names_owned);\n    s_scopes_owned = NULL;\n    s_doc_owned   = p->doc;')]
+SHAPES_FRAME_MARKS_UNMOVED = [(SHAPES, '    if (!moved || all) return;\n    shape_moving(g, k, sh);\n    shape_dirty(d, sh, had, &before, &paint);', '    if ((!moved && !frame) || all) return;\n    shape_moving(g, k, sh);\n    if (moved) shape_dirty(d, sh, had, &before, &paint);\n    else dirty_add(d, &sh->drawn);')]
+SHAPES_WORD_PICKED_REFUSED = [(SCOPE, 'static lumiv_t class_by_name(const ctx_t *c, lumiv_t v, const char *nm, unsigned len)\n{\n', 'static lumiv_t class_by_name(const ctx_t *c, lumiv_t v, const char *nm, unsigned len)\n{\n    const char *word = nm;\n    unsigned word_length = len;\n    for (int key = 0; word && key < LUMIK__COUNT; key++)\n        if (lumilang_value_id(key, word, word_length) != LUMIVV_FREE) return lumiv_none();\n')]
+SHAPES_WORD_PLAIN_REFUSED = [(PROPERTY, 'static __attribute__((noinline)) lumiv_t class_named(const ctx_t *context, lumiv_t name)\n{\n', 'static __attribute__((noinline)) lumiv_t class_named(const ctx_t *context, lumiv_t name)\n{\n    unsigned word_length = 0;\n    const char *word = lumiv_span(name, &word_length);\n    for (int key = 0; word && key < LUMIK__COUNT; key++)\n        if (lumilang_value_id(key, word, word_length) != LUMIVV_FREE) return lumiv_none();\n')]
 SHAPES_CAP_TIGHT = (SHAPES, '    if (n > LUMILANG_SHAPES_MAX) {\n', '    if (n >= LUMILANG_SHAPES_MAX) {\n')
 SHAPES_CAP_LOOSE = (SHAPES, '    if (n > LUMILANG_SHAPES_MAX) {\n', '    if (n > LUMILANG_SHAPES_MAX + 1) {\n')
 MUTATIONS = {
@@ -1071,6 +1075,13 @@ MUTATIONS = {
         ('but one reading an eased binding, or whose', 'but one reading an eased binding, or whose class strokes past 255 px, stays a whole shape (over 200 B)\n', SHAPES_STROKES_WIDE_NEVER),
         ('a repeat box that turns by a line,', 'a repeat box that turns by a line, which a box does not use, patched 1 times, draws and marks as its instances written out\n', SHAPES_STEP_X_PLUS_ONE),
         ('a repeat sized by its index, patched 1', 'a repeat sized by its index, patched 1 times, draws and marks as its instances written out\n', SHAPES_PLACES_PLUS_ONE),
+        ('a document with no expression, after it, holds', 'a document with no expression, after it, holds no compile\n', SHAPES_COMPILES_LEAKED),
+        ('a frame that lands it on the same', 'a frame that lands it on the same pixels marks nothing\n', SHAPES_FRAME_MARKS_UNMOVED),
+        ('and the next frame keeps that width', 'and the next frame keeps that width\n', SHAPES_FRAME_MARKS_UNMOVED),
+        ('every vocabulary word names a class as a', 'every vocabulary word names a class as a condition in a list\n', SHAPES_WORD_PICKED_REFUSED),
+        ('every vocabulary word names a class as a', 'every vocabulary word names a class as a condition in a list, 40 classes before it (indexed)\n', SHAPES_WORD_PICKED_REFUSED),
+        ('every vocabulary word names a class as a', 'every vocabulary word names a class as a plain name\n', SHAPES_WORD_PLAIN_REFUSED),
+        ('every vocabulary word names a class as a', 'every vocabulary word names a class as a plain name, 40 classes before it (indexed)\n', SHAPES_WORD_PLAIN_REFUSED),
     ],
     "test_lumilang_repeat": [
         ('instances take numbered ids', 'a `repeat` block builds `count` instances with `<id>_<n>` ids', [(BUILD, '    snprintf(id, sizeof id, "%.*s_%d", (int) (ilen > 19 ? 19u : ilen), isp, n);',
