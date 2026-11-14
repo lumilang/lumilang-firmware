@@ -128,7 +128,7 @@
   },
   ".github/workflows/build.yml::4c006a4996": {
    "file": ".github/workflows/build.yml",
-   "line": 3545,
+   "line": 3546,
    "lines": 15,
    "words": 146
   },
@@ -404,13 +404,13 @@
   },
   "lumilang/engine/lumilang_dump.c::84173b7248": {
    "file": "lumilang/engine/lumilang_dump.c",
-   "line": 591,
+   "line": 488,
    "lines": 23,
    "words": 267
   },
   "lumilang/engine/lumilang_dump.c::87e6abbaf2": {
    "file": "lumilang/engine/lumilang_dump.c",
-   "line": 87,
+   "line": 77,
    "lines": 10,
    "words": 127
   },
@@ -506,19 +506,19 @@
   },
   "lumilang/test_render_boundary.py::2eb2b97841": {
    "file": "lumilang/test_render_boundary.py",
-   "line": 291,
+   "line": 290,
    "lines": 15,
    "words": 174
   },
   "lumilang/test_render_boundary.py::49865600ef": {
    "file": "lumilang/test_render_boundary.py",
-   "line": 629,
+   "line": 619,
    "lines": 13,
    "words": 166
   },
   "lumilang/test_render_boundary.py::6b98b077d0": {
    "file": "lumilang/test_render_boundary.py",
-   "line": 454,
+   "line": 444,
    "lines": 22,
    "words": 259
   },
@@ -536,7 +536,7 @@
   },
   "lumilang/test_render_boundary.py::d60be42b7d": {
    "file": "lumilang/test_render_boundary.py",
-   "line": 361,
+   "line": 360,
    "lines": 48,
    "words": 560
   },
@@ -1920,6 +1920,12 @@
    "lines": 7,
    "words": 105
   },
+  "panel/test/esp_stub.c::cc044aea4b": {
+   "file": "panel/test/esp_stub.c",
+   "line": 1,
+   "lines": 15,
+   "words": 141
+  },
   "panel/test/lumilangprof/report.py::007738e012": {
    "file": "panel/test/lumilangprof/report.py",
    "line": 49,
@@ -1998,89 +2004,29 @@
    "lines": 14,
    "words": 139
   },
-  "panel/test/lvmock/esp_stub.c::cc044aea4b": {
-   "file": "panel/test/lvmock/esp_stub.c",
-   "line": 1,
-   "lines": 15,
-   "words": 141
-  },
-  "panel/test/lvmock/lumilang_fonts_stub.c::8f4250fa52": {
-   "file": "panel/test/lvmock/lumilang_fonts_stub.c",
-   "line": 1,
-   "lines": 18,
-   "words": 177
-  },
-  "panel/test/lvmock/lv_mock.c::a48b33c9fb": {
-   "file": "panel/test/lvmock/lv_mock.c",
-   "line": 1,
-   "lines": 16,
-   "words": 129
-  },
-  "panel/test/lvmock/lv_mock.h::026f12ee7a": {
-   "file": "panel/test/lvmock/lv_mock.h",
-   "line": 159,
-   "lines": 15,
-   "words": 146
-  },
-  "panel/test/lvmock/lv_mock.h::53bc74b172": {
-   "file": "panel/test/lvmock/lv_mock.h",
-   "line": 102,
-   "lines": 14,
-   "words": 147
-  },
-  "panel/test/lvmock/lv_mock.h::a9b74e4007": {
-   "file": "panel/test/lvmock/lv_mock.h",
-   "line": 42,
-   "lines": 15,
-   "words": 173
-  },
-  "panel/test/lvmock/lv_mock.h::d3e7cdd30a": {
-   "file": "panel/test/lvmock/lv_mock.h",
-   "line": 2,
-   "lines": 36,
-   "words": 320
-  },
-  "panel/test/lvmock/lvgl.h::b0f2ba81a3": {
-   "file": "panel/test/lvmock/lvgl.h",
-   "line": 7,
-   "lines": 26,
-   "words": 232
-  },
   "panel/test/pluginfs_mock.h::f7e42705bb": {
    "file": "panel/test/pluginfs_mock.h",
    "line": 2,
    "lines": 19,
    "words": 183
   },
-  "panel/test/test_lumilang_action.c::3cf5aaa294": {
-   "file": "panel/test/test_lumilang_action.c",
-   "line": 222,
-   "lines": 11,
-   "words": 131
-  },
   "panel/test/test_lumilang_action.c::6eb11d77fb": {
    "file": "panel/test/test_lumilang_action.c",
-   "line": 461,
+   "line": 370,
    "lines": 9,
    "words": 102
   },
   "panel/test/test_lumilang_action.c::7fc615d6b1": {
    "file": "panel/test/test_lumilang_action.c",
-   "line": 419,
+   "line": 333,
    "lines": 7,
    "words": 101
   },
   "panel/test/test_lumilang_action.c::b40cf91ccf": {
    "file": "panel/test/test_lumilang_action.c",
-   "line": 607,
+   "line": 501,
    "lines": 9,
    "words": 114
-  },
-  "panel/test/test_lumilang_action.c::d103fd72ac": {
-   "file": "panel/test/test_lumilang_action.c",
-   "line": 1,
-   "lines": 64,
-   "words": 618
   },
   "panel/test/test_lumilang_algo.c::01e4563c35": {
    "file": "panel/test/test_lumilang_algo.c",
@@ -4922,6 +4868,6 @@
   }
  },
  "gate_words": 100,
- "measured": 5497,
+ "measured": 5408,
  "why": "Today's over-long comments, so that tomorrow's may not add more. See tools/commentcheck.py. These may only go down."
 }
